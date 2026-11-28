@@ -149,7 +149,14 @@ The golden backup holds no `/data/harmony`. Neither kind is a stock image: to re
 
 ## 4. Deploy HarmonyNG Firmware
 
-Run the deployment script to push `hub_daemon`, the WebUI, network manager, and kernel modules to the Hub:
+A Hub that still runs the stock firmware (a freshly rooted Hub, or a Hub on HarmonyNG 3) first
+switches to the Linux 6.18 system with `python tools/install_kernel6.py <YOUR_HUB_IP>` (see
+[The Linux 6.18 Hub system](#the-linux-618-hub-system) below); the tool runs the deployment
+itself at the end. `deploy_hub.py` refuses a Hub on the stock kernel: its binaries need the 6.18
+system and do not start there.
+
+On a Hub that runs the 6.18 system, the deployment script pushes `hub_daemon`, the WebUI and the
+scripts:
 
 ```bash
 # Cross-platform (Windows, Linux, macOS):
@@ -167,7 +174,7 @@ Other options: `--key <file>` or `-k` (the SSH private key; default: the file na
 The installer automatically:
 1. Validates available flash memory before writing.
 2. Installs `hub_daemon` (Hub micro-daemon) to `/data/harmony/bin/`.
-3. Deploys startup scripts and USB Ethernet kernel drivers.
+3. Deploys the startup scripts, and the rescue BusyBox of the fallback boot to `/cache/kernel6` (`bin/busybox` of a git checkout, the `LINK=static` build; `tools/bin/busybox` of the release bundle).
 4. Deploys the lightweight Web UI to `/cache/www/`.
 5. **Auto-extracts Remote UI Icons**: If the icon archive is not yet built (`icons.tar.gz` in the folder of the release bundle, `build/icons.tar.gz` in a git checkout), the script asks:
    ```text
@@ -256,6 +263,10 @@ python tools/install_kernel6.py <YOUR_HUB_IP>
 ```
 
 On a stock Hub the tool first backs up the kernel, root, data, cache and mfg partitions to `backups/<hub>-<date>/`, removes the stock-era HarmonyNG binaries (and, if the data partition is still short of room, the web UI and icons), stages the new system, writes the kernel and restarts. On a Hub with an older 6.18 install it merges the data and cache partitions into one (everything in `/cache` except the boot flags goes). On a Hub that already has one data partition it updates the kernel and root file system. In every case the Hub writes its root file system at the first boot (a few minutes, **do not cut the power**). The tool then waits for it and runs `deploy_hub.py`.
+
+The tool counts the room on the Hub itself before it changes anything (also before the backup): the free space of the data partition plus about half of the files it may remove (the flash stores them compressed) must hold the root file system image. The rescue BusyBox (the static shell of the fallback boot, about 1.3 MB) goes next to the image when there is room left, else into `/cache/kernel6` after the first boot. A factory reset of a 6.18 Hub removes it; the next `deploy_hub.py` puts it back. When the kernel write fails, the tool says whether anything was written: "wrote nothing" leaves the old kernel whole; otherwise do not restart the Hub and run the tool again.
+
+Hubs with 32 MB of RAM (the older ones; about 30 MB usable): whether the 6.18 system with HarmonyNG, and an online update (package, unpacked package and kernel image in RAM at once), fit in that memory has not been measured yet. The tools do not refuse such a Hub.
 
 Back to the stock firmware, as it was at the switch:
 
