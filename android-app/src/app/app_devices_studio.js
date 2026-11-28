@@ -1731,7 +1731,10 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
       if (newId) this.selectedIrDeviceId = String(newId);
       this.renderIrView(newId);
     } catch (err) {
-      fail(tf('error_msg', { error: err.message }));
+      /* a 400 without a text (the Hub's {"ok":false}): say what to check */
+      const d = err.data;
+      const said = d && typeof d === 'object' && (d.error || d.message || d.reply);
+      fail(err.status === 400 && !said ? t('tpl_hub_refused') : tf('error_msg', { error: err.message }));
     } finally {
       this._tplCreating = false;
       if (btn) btn.disabled = false;

@@ -8,6 +8,7 @@
 //   brackets), a number field takes whole numbers, a field keyed port 1 to 65535
 // - {{constructor}} is no value; the device name is made unique
 // - required setup fields are reported; "Create device" posts the combined device as JSON, once
+// - a refusal without a text gives a sentence; the Hub's own text is shown as is
 // - template text is shown escaped
 // Runs in Node with a stand-in DOM and a stubbed fetch: no browser, no Hub.
 import assert from 'node:assert/strict';
@@ -42,9 +43,11 @@ const INDEX = { schema: 1, templates: [
   { id: 'odd', name: 'Odd', file: '../../etc/passwd' }] };
 
 const calls = [];
+let hubReply = null;   // { status, body } for /api/new-device, else ok
 globalThis.fetch = async (url, opts = {}) => {
   const u = String(url);
   calls.push({ url: u, body: opts.body });
+  if (hubReply && u.includes('/api/new-device')) return new Response(JSON.stringify(hubReply.body), { status: hubReply.status });
   if (u.startsWith('https://cdn.jsdelivr.net/')) return new Response('down', { status: 503 });
   if (u.endsWith('devices/index.json')) return new Response(JSON.stringify(INDEX), { status: 200 });
   if (u.endsWith('devices/demo-avr.json')) return new Response(JSON.stringify(TPL), { status: 200 });
@@ -174,6 +177,19 @@ await t.check('Create device posts the combined device as JSON', async () => {
   assert.equal(p.tcp.netHost, '10.0.0.9');
   assert.equal(p.http, undefined);
   assert.deepEqual(p.commands.map(c => `${c.name}:${c.transport}`), ['PowerOn:tcp', 'Home:plugin']);
+});
+
+await t.check('a refused save says what to check; the Hub\'s own text is shown', async () => {
+  const { t: tr } = await import('../android-app/src/i18n.js');
+  const stat = document.getElementById('tplSetupStatus');
+  hubReply = { status: 400, body: { ok: false } };
+  await app.createDeviceFromTemplate();
+  assert.ok(stat.innerHTML.includes(tr('tpl_hub_refused')), stat.innerHTML);
+  assert.doesNotMatch(stat.innerHTML, /ok&quot;:false|"ok":false/);
+  hubReply = { status: 400, body: { ok: false, error: 'Two commands are named "Home"' } };
+  await app.createDeviceFromTemplate();
+  assert.match(stat.innerHTML, /Two commands are named/);
+  hubReply = null;
 });
 
 console.warn = quietWarn;

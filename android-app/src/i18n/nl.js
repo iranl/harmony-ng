@@ -2183,5 +2183,6 @@ export default {
     "tpl_create": "Apparaat aanmaken",
     "tpl_field_required": "Vul in: {field}",
     "tpl_field_invalid": "Geen geldige waarde: {field}",
+    "tpl_hub_refused": "De Hub heeft het apparaat geweigerd: controleer het adres en de poort.",
     "tpl_created": "Apparaat aangemaakt vanuit het sjabloon",
 };

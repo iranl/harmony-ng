@@ -2183,5 +2183,6 @@ export default {
     "tpl_create": "Crea dispositivo",
     "tpl_field_required": "Compila: {field}",
     "tpl_field_invalid": "Valore non valido: {field}",
+    "tpl_hub_refused": "L'Hub ha rifiutato il dispositivo: controlla l'indirizzo e la porta.",
     "tpl_created": "Dispositivo creato dal modello",
 };

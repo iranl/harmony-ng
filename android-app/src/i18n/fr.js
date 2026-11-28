@@ -2183,5 +2183,6 @@ export default {
     "tpl_create": "Créer l'appareil",
     "tpl_field_required": "À remplir : {field}",
     "tpl_field_invalid": "Valeur non valide : {field}",
+    "tpl_hub_refused": "Le Hub a refusé l'appareil : vérifiez l'adresse et le port.",
     "tpl_created": "Appareil créé depuis le modèle",
 };

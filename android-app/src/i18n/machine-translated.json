@@ -968,6 +968,7 @@
     "tpl_create",
     "tpl_field_required",
     "tpl_created",
+    "tpl_hub_refused",
     "tpl_field_invalid"
   ],
   "fr": [
@@ -1938,6 +1939,7 @@
     "tpl_create",
     "tpl_field_required",
     "tpl_created",
+    "tpl_hub_refused",
     "tpl_field_invalid"
   ],
   "nl": [
@@ -2908,6 +2910,7 @@
     "tpl_create",
     "tpl_field_required",
     "tpl_created",
+    "tpl_hub_refused",
     "tpl_field_invalid"
   ],
   "es": [
@@ -3878,6 +3881,7 @@
     "tpl_create",
     "tpl_field_required",
     "tpl_created",
+    "tpl_hub_refused",
     "tpl_field_invalid"
   ],
   "it": [
@@ -4848,6 +4852,7 @@
     "tpl_create",
     "tpl_field_required",
     "tpl_created",
+    "tpl_hub_refused",
     "tpl_field_invalid"
   ]
 }
