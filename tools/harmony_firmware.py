@@ -130,6 +130,31 @@ def is_cert_error(exc: object) -> bool:
 
 
 
+def print_cert_tip(err: object) -> None:
+    """Point to install-certs, only for the error a Python without root certificates gives
+    ("unable to get local issuer certificate", e.g. a python.org macOS build). Installing roots
+    does not help with an expired certificate, a wrong host name or clock, or a proxy that
+    inspects TLS, so those get no tip."""
+    text = f"{err} {getattr(err, 'reason', '')}".lower()
+    if "unable to get local issuer certificate" in text:
+        python = "python" if sys.platform == "win32" else "python3"
+        print(f"[*] Tip: this Python has no root certificates. Run '{python} tools/harmony_firmware.py "
+              f"install-certs' to install them.", file=sys.stderr)
+
+
+def report_query_error(err: BaseException) -> None:
+    """Say why a query of Logitech's update service failed."""
+    if is_cert_error(err):
+        print(f"[-] Failed to query Logitech update service due to SSL certificate error: {err}", file=sys.stderr)
+        print_cert_tip(err)
+    elif isinstance(err, urllib.error.HTTPError):
+        print(f"[-] Logitech update service answered HTTP {err.code} ({err.reason}).", file=sys.stderr)
+    elif isinstance(err, (urllib.error.URLError, OSError)):
+        print(f"[-] Error connecting to Logitech update service: {err}", file=sys.stderr)
+    else:
+        print(f"[-] Unexpected answer from Logitech update service: {err}", file=sys.stderr)
+
+
 def describe_ca_source(source: str) -> str:
     if source == "bundled":
         return f"the bundled CA file ({bundled_cacert()})"
@@ -348,12 +373,7 @@ def query_latest_remote_firmware(silent_on_empty: bool = False) -> tuple[Optiona
             return res, skin
     if not silent_on_empty:
         if errors:
-            last_err = errors[-1]
-            if is_cert_error(last_err):
-                print(f"[-] Failed to query Logitech update service due to SSL certificate error: {last_err}", file=sys.stderr)
-                print("[*] Tip: Run 'python tools/harmony_firmware.py install-certs' to configure root certificates.", file=sys.stderr)
-            else:
-                print(f"[-] Error connecting to Logitech update service: {last_err}", file=sys.stderr)
+            report_query_error(errors[-1])
         else:
             print(f"[-] Logitech's update service returned no firmware for the remote skins ({REMOTE_FALLBACK_SKINS}).", file=sys.stderr)
     return None, DEFAULT_ELITE_SKIN
@@ -409,8 +429,7 @@ def download_file(url: str, dest_path: pathlib.Path, progress_desc: str = "Downl
         if temp_path.is_file():
             temp_path.unlink()
         print(f"\n[-] Download failed: {e}", file=sys.stderr)
-        if is_cert_error(e):
-            print("[*] Tip: Run 'python tools/harmony_firmware.py install-certs' to configure root certificates.", file=sys.stderr)
+        print_cert_tip(e)
         return False
     return False
 
@@ -901,7 +920,7 @@ def main():
             sys.exit(0)
         else:
             print(f"[-] SSL Certificate Check: FAIL ({msg})", file=sys.stderr)
-            print("[*] Tip: Run 'python tools/harmony_firmware.py install-certs' to install certificates.", file=sys.stderr)
+            print_cert_tip(msg)
             sys.exit(1)
 
     # ACTION: install-certs

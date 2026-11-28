@@ -365,6 +365,49 @@ class FirmwareCertificates(unittest.TestCase):
         self.assertEqual(len(self.runs), 1, [cmd for cmd, _ in self.runs])
         self.assertIn("Install Certificates.command", " ".join(self.runs[0][0]))
 
+    def test_install_tip_only_without_root_certificates(self):
+        expired = lambda: urllib.error.URLError(ssl.SSLCertVerificationError(
+            1, "[SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: certificate has expired (_ssl.c:1035)"))
+        dest = pathlib.Path(self.tmp.name) / "fw.hfw2"
+        with patch.object(sys, "platform", "darwin"), patch("urllib.request.urlopen", side_effect=Urlopen(fail_first=99)):
+            _, err = self.call_quiet(fw.download_file, "https://example.invalid/fw.hfw2", dest)
+            self.assertIn("Run 'python3 tools/harmony_firmware.py install-certs'", err)
+            (_res, _skin), err = self.call_quiet(fw.query_latest_remote_firmware)
+            self.assertIn("Run 'python3 tools/harmony_firmware.py install-certs'", err)
+        # On Windows the command is "python" (patched only around the message: ssl reads sys.platform)
+        with patch.object(sys, "platform", "win32"):
+            _, err = self.call_quiet(fw.print_cert_tip, local_issuer_error())
+        self.assertIn("Run 'python tools/harmony_firmware.py install-certs'", err)
+        with patch("urllib.request.urlopen", side_effect=Urlopen(fail_first=99, error=expired)):
+            _, err = self.call_quiet(fw.download_file, "https://example.invalid/fw.hfw2", dest)
+            self.assertIn("certificate has expired", err)
+            self.assertNotIn("install-certs", err)
+            (_res, _skin), err = self.call_quiet(fw.query_latest_remote_firmware)
+            self.assertIn("SSL certificate error", err)
+            self.assertNotIn("install-certs", err)
+            code, _out, err = self.run_main("check-certs")
+            self.assertEqual(code, 1)
+            self.assertIn("FAIL", err)
+            self.assertNotIn("install-certs", err)
+        with patch("urllib.request.urlopen", side_effect=Urlopen(fail_first=99)):
+            code, _out, err = self.run_main("check-certs")
+        self.assertEqual(code, 1)
+        self.assertIn("install-certs", err)
+
+    def test_remote_query_names_the_kind_of_error(self):
+        http_500 = lambda: urllib.error.HTTPError("https://x", 500, "Internal Server Error", {}, io.BytesIO(b""))
+        cases = [(Urlopen(fail_first=99, error=http_500), "answered HTTP 500"),
+                 (Urlopen(body=b"<html>maintenance</html>"), "Unexpected answer"),
+                 (Urlopen(fail_first=99, error=lambda: urllib.error.URLError(TimeoutError("timed out"))),
+                  "Error connecting")]
+        for opener, want in cases:
+            with self.subTest(want=want), patch("urllib.request.urlopen", side_effect=opener):
+                (res, _skin), err = self.call_quiet(fw.query_latest_remote_firmware)
+                self.assertIsNone(res)
+                self.assertIn(want, err)
+                if want != "Error connecting":
+                    self.assertNotIn("Error connecting", err)
+
     def test_remote_query_reports_connection_error(self):
         opener = Urlopen(fail_first=99, error=lambda: urllib.error.URLError("Connection refused"))
         with patch("urllib.request.urlopen", side_effect=opener):
