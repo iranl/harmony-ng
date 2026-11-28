@@ -284,12 +284,24 @@ class UsbWifi(unittest.TestCase):
         conf, ath0 = self.confs()
         self.assertEqual(conf, ath0)
         self.assertTrue(conf.startswith("ctrl_interface=/var/run/wpa_supplicant\nupdate_config=1\n"))
-        # the old file had no band tag: kept as it was, below the new network
-        self.assertEqual(self.summary(), [('"NewNet"', "2", '"hng-2g"'), ('"OldNet"', "1", "")])
+        # the old file had no band tag; the built-in radio was on it, so it is tagged 2.4 GHz now
+        self.assertEqual(self.summary(), [('"NewNet"', "2", '"hng-2g"'), ('"OldNet"', "1", '"hng-2g"')])
         self.assertEqual(self.networks()[1].get("psk"), '"oldpassword1"')
         # the same network again: not listed twice
         self.assertTrue(hid.provision_wifi("NewNet", "goodpassword"))
-        self.assertEqual(self.summary(), [('"NewNet"', "2", '"hng-2g"'), ('"OldNet"', "1", "")])
+        self.assertEqual(self.summary(), [('"NewNet"', "2", '"hng-2g"'), ('"OldNet"', "1", '"hng-2g"')])
+
+    def test_untagged_old_network_counts_as_24ghz(self):
+        # a file from before the band tags (v3, stock, an import), the adapter in use from the
+        # start: two 5 GHz networks saved after it must not push the old network out
+        (self.root / "tmp" / "harmony_wifi_adapter").write_text("mt7601u\n")
+        (self.root / "freq").write_text("5180\n")
+        hid = self.hid()
+        self.assertTrue(hid.provision_wifi("Fast5a", "goodpassword"))
+        self.assertEqual(self.summary(), [('"Fast5a"', "2", '"hng-5g"'), ('"OldNet"', "1", "")])
+        self.assertTrue(hid.provision_wifi("Fast5b", "goodpassword"))
+        self.assertEqual(self.summary(), [('"Fast5b"', "3", '"hng-5g"'), ('"Fast5a"', "2", '"hng-5g"'),
+                                          ('"OldNet"', "1", "")], "the untagged network stays as the 2.4 GHz one")
 
     def test_one_24ghz_network_always_kept(self):
         hid = self.hid()

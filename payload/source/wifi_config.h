@@ -68,9 +68,12 @@ int wifi_config_text(char *buf, size_t len, const char *ssid, const char *psk, i
 /* The file for new_text's one network (highest priority, tagged with band: WIFI_BAND_24,
  * WIFI_BAND_5 or 0 = not known) followed by fallbacks from prev_text (may be NULL): the network
  * of highest priority there that is not the new one, and, when neither is tagged 2.4 GHz, the
- * first 2.4 GHz one, so the Hub's own radio always has a network to go back to. 0, or -1 when
- * out is too small or new_text has no network. */
-int wifi_config_merge(char *out, size_t len, const char *new_text, const char *prev_text, int band);
+ * first 2.4 GHz one, so the Hub's own radio always has a network to go back to. A network
+ * without a tag counts as 2.4 GHz when no tagged one is there (it was stored before the tags,
+ * by the built-in radio); in_use_24 (may be NULL or empty) names the network the built-in radio
+ * is on, tagged 2.4 GHz here. 0, or -1 when out is too small or new_text has no network. */
+int wifi_config_merge(char *out, size_t len, const char *new_text, const char *prev_text, int band,
+                      const char *in_use_24);
 
 /* 0 when the Hub associated with the network; -1 with the reason in err otherwise (nothing
  * changed then). Refused at once when another test or apply runs. */
