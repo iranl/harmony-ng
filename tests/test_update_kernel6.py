@@ -6,6 +6,11 @@ uname, df, the download, the signature check and hub_util are stubs.
 The root file system must be staged in /cache before the kernel is written (a failure leaves the
 old kernel with the old root file system), nothing may be written when a file does not match the
 signed manifest or /cache is too small, and a kernel write that fails removes the staged image.
+
+DoApplyKernel6: the whole "update.sh apply" in the sandbox of tests/test_update_apply.py, as a
+6.18 Hub, after a kernel write that failed twice: the update fails (state failed, version not
+recorded, the services restart, the mark is set); the same version again, once the restarted
+daemon recorded it, runs and writes the kernel; an older release is still refused.
 """
 
 from __future__ import annotations
@@ -13,8 +18,12 @@ from __future__ import annotations
 import pathlib
 import re
 import subprocess
+import sys
 import tempfile
 import unittest
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import test_update_apply as tua  # noqa: E402
 
 REPO_DIR = pathlib.Path(__file__).resolve().parent.parent
 SCRIPT = REPO_DIR / "payload" / "scripts" / "update.sh"
@@ -150,6 +159,86 @@ echo "rc=$?"
         out = self.run_it()
         self.assertIn("rc=1", out)
         self.assertEqual(self.calls(), [])
+
+
+# the package's hub_util: ota-verify as in test_update_apply.py; flash-image fails while
+# <root>/flash_fail exists
+K6_HUB_UTIL = """#!/bin/sh
+case "$1" in
+  ota-verify) [ $# -eq 3 ] && sed -n 's/.*"version": *"\\([^"]*\\)".*/\\1/p' "$2"; exit 0 ;;
+  flash-image) [ -e "@ROOT@/flash_fail" ] && { echo "flash-image: write failed at 0x30000" >&2; exit 1; }; exit 0 ;;
+esac
+exit 1
+"""
+
+
+class DoApplyKernel6(unittest.TestCase):
+    def setUp(self):
+        u = self.u = tua.UpdateApply("run_apply")
+        u.setUp()
+        r = self.root = u.root
+        # the sandbox also for /proc and for the whole-root search of cleanup_stale
+        text = u.script.read_text()
+        text = re.sub(r"(?<![\w./])/proc/", f"{r}/proc/", text).replace("find / -xdev", f"find {r} -xdev")
+        u.script.write_text(text)
+        u.write(r / "proc/mtd", 'dev:    size   erasesize  name\nmtd1: 000f0000 00010000 "kernel"\n'
+                                'mtd2: 00300000 00010000 "kernel2"\nmtd3: 00500000 00010000 "root"\n')
+        u.write(r / "proc/mounts", "overlay / overlay rw 0 0\n")
+        u.write(r / "proc/uptime", "500.00 400.00\n")
+        u.write(r / "fakebin/uname", "#!/bin/sh\necho 6.18.65-harmony\n", 0o755)
+        u.new_files["bin/hub_util"] = K6_HUB_UTIL.replace("@ROOT@", str(r))
+        u.serve_bundle()
+        u.write(r / "serve/manifest.json",
+                f'{{"version": "{tua.NEW_VER}", "files": {{"kernel6/harmony-hub-flash.uImage": {{}}, '
+                '"kernel6/harmony-hub-rootfs.sqfs": {}}}\n')
+        u.write(r / "serve/kernel6/harmony-hub-flash.uImage", "K" * 4096)
+        u.write(r / "serve/kernel6/harmony-hub-rootfs.sqfs", "R" * 4096)
+        self.mark = r / "tmp/harmony_kernel_incomplete"
+
+    def tearDown(self):
+        self.u.tearDown()
+
+    def apply(self):
+        (self.root / "tmp/restarted").unlink(missing_ok=True)
+        return self.u.run_apply()
+
+    def fail_twice(self):
+        (self.root / "flash_fail").write_text("")
+        a = self.apply()
+        (self.root / "flash_fail").unlink()
+        return a
+
+    def test_failed_kernel_write_fails_the_update(self):
+        a = self.fail_twice()
+        self.assertNotEqual(a.returncode, 0, a.stdout)
+        self.assertIn("kernel partition is incomplete", a.stdout)
+        self.assertNotIn("applied successfully", a.stdout)
+        self.assertIn("state=failed", (self.root / "tmp/hub_update.state").read_text())
+        self.assertEqual(self.u.version(), tua.OLD_VER, "the version is not recorded")
+        self.assertTrue(self.mark.exists())
+        self.assertFalse((self.root / "cache/kernel6/rootfs.sqfs").exists(), "no new root under an old kernel")
+        self.assertIn("init.sh restart", self.u.restarted(), "the services restart, no reboot")
+
+    def test_same_version_again_writes_the_kernel(self):
+        self.fail_twice()
+        # the restarted (new) hub_daemon writes its own version
+        self.u.write(self.u.data / "VERSION", tua.NEW_VER + "\n")
+        b = self.apply()
+        self.assertEqual(b.returncode, 0, b.stdout + b.stderr)
+        self.assertNotIn("not newer", b.stdout)
+        self.assertIn("Linux 6.18 kernel written", b.stdout)
+        self.assertFalse(self.mark.exists(), "a written kernel removes the mark")
+        self.assertTrue((self.root / "cache/kernel6/rootfs.sqfs").exists())
+        self.assertIn("safe_reboot.sh", self.u.restarted(), "the new kernel needs a reboot")
+
+    def test_mark_lets_no_older_version_through(self):
+        self.mark.write_text("")
+        newer = tua.NEW_VER + ".1"   # same major version, newer than the release
+        self.u.write(self.u.data / "VERSION", newer + "\n")
+        c = self.apply()
+        self.assertNotEqual(c.returncode, 0)
+        self.assertIn("not newer", c.stdout)
+        self.assertEqual(self.u.version(), newer)
 
 
 if __name__ == "__main__":

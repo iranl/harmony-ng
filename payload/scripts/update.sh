@@ -818,8 +818,10 @@ do_apply() {
   fi
 
   # Guard against update to lower or equal version
-  # (an earlier apply of this version left the kernel incomplete: it may run again)
-  if ! is_version_newer "$NEW_VER" "$LOCAL_VER" && [ ! -e /tmp/harmony_kernel_incomplete ]; then
+  # (an earlier apply of this version left the kernel incomplete: the same version, which the
+  # restarted daemon already recorded, may run again; an older one never)
+  if ! is_version_newer "$NEW_VER" "$LOCAL_VER" && \
+     { [ ! -e /tmp/harmony_kernel_incomplete ] || [ "${NEW_VER#v}" != "${LOCAL_VER#v}" ]; }; then
     echo "[-] Remote version v${NEW_VER} is not newer than current v${LOCAL_VER}. Aborting update."
     return 1
   fi
