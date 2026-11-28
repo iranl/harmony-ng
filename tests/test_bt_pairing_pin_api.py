@@ -130,6 +130,23 @@ def main():
                     check(st == want, "pin.state %s: %d" % (state, want), str(st))
                 st, _ = hub.http_post("/api/bt-pairing-pin", {"cancel": True})
                 check(st == 200, "cancel is taken whatever the state", str(st))
+
+                # #297 follow-up (iranl's note 3): a status file over 4 KB is read whole (a 4 KB
+                # buffer cut it, the parse failed and the 409 check passed everything through)
+                big = json.loads(sample_text())
+                big["hosts"] = [dict(big["hosts"][0], addr="AA:BB:CC:DD:%02X:%02X" % (i // 256, i % 256),
+                                     name="Host %02d %s" % (i, "x" * 40)) for i in range(40)]
+                for state, want in (("none", 409), ("required", 409), ("waiting", 200)):
+                    big["pin"] = {"state": state}
+                    with open(BT_STATUS_FILE + ".tmp", "w") as f:
+                        json.dump(big, f)
+                    os.replace(BT_STATUS_FILE + ".tmp", BT_STATUS_FILE)
+                    size = os.path.getsize(BT_STATUS_FILE)
+                    st, _ = hub.http_post("/api/bt-pairing-pin", {"pin": "1234"})
+                    check(4096 < size < 32768 and st == want, "pin.state %s in a %d byte status: %d" % (state, size, want), str(st))
+                st, r = hub.http_get("/api/remote-status")
+                check(st == 200 and r.get("state") == big["state"],
+                      "GET /api/remote-status reads the same long file (state %s, not idle)" % big["state"], "%s %s" % (st, r.get("state")))
                 remove_status()
 
             print("[-] device command PS3:<hex>")

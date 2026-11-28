@@ -51,6 +51,9 @@ void bt_pin_request(bd_addr_t addr) {
 void bt_pin_link_dropped(const uint8_t addr[6], uint8_t reason) {
     if (!g_host_pairing) return;
     pin_refusal_t what = pin_on_disconnect(addr);
+    /* the held host gave up (or none was held): its 25 s wait is over, take the timer out of the
+     * run loop now instead of letting it fire for nothing. A held request of another host keeps it. */
+    if (pin_state() != PIN_STATE_WAITING) btstack_run_loop_remove_timer(&s_pin_timer);
     if (what == PIN_REFUSED_NONE) return;
     /* got 0000 or the typed code and dropped the link without a key: it wants (another try at) its own code */
     char msg[192];
