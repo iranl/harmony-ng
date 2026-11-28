@@ -2,7 +2,8 @@
 // - the index comes from jsDelivr, else raw.githubusercontent; entries with an odd file are left out
 // - the device: ticked transports in the template's order, the earlier transport's command wins a
 //   name, {{key}} filled in (a whole-string number stays a number), plugin default commands added
-// - a template command wins over a plugin default of the same name, whatever the transport order
+// - plugin default commands stand at the plugin's place in the transport order: plugin first,
+//   the default wins a name; another transport first, its template command wins (case ignored)
 // - typed values trimmed, a host typed as a URL cut to the host, a number field takes whole numbers
 // - {{constructor}} is no value; the device name is made unique
 // - required setup fields are reported; "Create device" posts the combined device as JSON, once
@@ -82,14 +83,21 @@ await t.check('device: template order decides, placeholders filled', async () =>
   assert.equal(httpOnly.tcp, undefined);
 });
 
-await t.check('a template command wins over a plugin default, whatever the order', async () => {
-  const T2 = { ...TPL, transports: { plugin: { id: 'demo-plug', default_commands: true }, ir: {} },
-    commands: [{ name: 'home', transport: 'ir', keyCode: 'G:GoVideoO1 32 Bit:()(0xE0E07D82)():3' }] };
-  const d = tpl.buildDeviceFromTemplate(T2, ['plugin', 'ir'], {}, PLUG);
-  const home = d.commands.filter(c => c.name.toLowerCase() === 'home');
-  assert.equal(home.length, 1, 'one command per name (case ignored)');
-  assert.equal(home[0].transport, 'ir', 'the template IR command, not the plugin default');
-  assert.ok(d.commands.some(c => c.name === 'PowerOn' && c.transport === 'plugin'), 'free names still get the default');
+await t.check('plugin defaults at the plugin\'s place in the transport order', async () => {
+  const cmds = [{ name: 'home', transport: 'ir', keyCode: 'G:GoVideoO1 32 Bit:()(0xE0E07D82)():3' }];
+  const plugFirst = { ...TPL, transports: { plugin: { id: 'demo-plug', default_commands: true }, ir: {} }, commands: cmds };
+  const irFirst = { ...TPL, transports: { ir: {}, plugin: { id: 'demo-plug', default_commands: true } }, commands: cmds };
+  for (const [T2, want] of [[plugFirst, 'plugin'], [irFirst, 'ir']]) {
+    const d = tpl.buildDeviceFromTemplate(T2, ['plugin', 'ir'], {}, PLUG);
+    const home = d.commands.filter(c => c.name.toLowerCase() === 'home');
+    assert.equal(home.length, 1, 'one command per name (case ignored)');
+    assert.equal(home[0].transport, want, `the first transport keeps Home (${Object.keys(T2.transports)[0]} first)`);
+    assert.ok(d.commands.some(c => c.name === 'PowerOn' && c.transport === 'plugin'), 'free names still get the default');
+  }
+  /* a template's own plugin command comes before the plugin's default of that name */
+  const own = { ...plugFirst, commands: [{ name: 'POWERON', transport: 'plugin', keyCode: 'PLUGIN:demo-plug:mine' }] };
+  const d2 = tpl.buildDeviceFromTemplate(own, ['plugin'], {}, PLUG);
+  assert.deepEqual(d2.commands.map(c => `${c.name}:${c.keyCode}`), ['POWERON:PLUGIN:demo-plug:mine', 'Home:PLUGIN:demo-plug:home']);
 });
 
 await t.check('typed values: trimmed, host from a URL, whole numbers only', async () => {

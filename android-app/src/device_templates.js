@@ -118,12 +118,12 @@ export function uniqueDeviceName(name, taken) {
   }
 }
 
-/* The combined device for the ticked transports (picked), in the template's order. The
-   template's own commands come first, in that order (of two with one name, case ignored, the
-   earlier transport's is kept: the Hub takes one command per name); the plugin's default
-   commands ("default_commands": true, pluginDef: the installed plugin) only fill names still
-   free, so a template command always wins over a plugin default. name: the device's name
-   (default the template's). */
+/* The combined device for the ticked transports (picked), in the template's order. Commands
+   are taken transport by transport in that order, and of two with one name (case ignored: the
+   Hub keeps one command per name) the earlier transport's is kept (harmony-ng-plugins
+   devices/README.md). The plugin's default commands ("default_commands": true, pluginDef: the
+   installed plugin) stand at the plugin's place, after the template's own plugin commands.
+   name: the device's name (default the template's). */
 export function buildDeviceFromTemplate(t, picked, values, pluginDef = null, name = '') {
   const order = templateTransports(t).map(x => x.key).filter(k => picked.includes(k));
   const str = v => (typeof v === 'string' ? v : '');
@@ -157,12 +157,12 @@ export function buildDeviceFromTemplate(t, picked, values, pluginDef = null, nam
     for (const c of t.commands) {
       if (c && c.transport === k && typeof c.name === 'string' && c.name) add(c, k);
     }
-  }
-  if (order.includes('plugin') && plug.default_commands && pluginDef) {
-    for (const c of pluginDef.device_definition?.default_commands || []) {
-      if (!c || typeof c.name !== 'string' || !c.name) continue;
-      add({ name: c.name, keyCode: c.keyCode || `PLUGIN:${plug.id}:${c.name}`,
-        ...(Array.isArray(c.range) ? { range: c.range } : {}) }, 'plugin');
+    if (k === 'plugin' && plug.default_commands && pluginDef) {
+      for (const c of pluginDef.device_definition?.default_commands || []) {
+        if (!c || typeof c.name !== 'string' || !c.name) continue;
+        add({ name: c.name, keyCode: c.keyCode || `PLUGIN:${plug.id}:${c.name}`,
+          ...(Array.isArray(c.range) ? { range: c.range } : {}) }, 'plugin');
+      }
     }
   }
   dev.commands = commands;
