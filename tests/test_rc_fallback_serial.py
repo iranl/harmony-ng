@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""build/kernel6/rc.sh keeps the serial console in the fallback boot.
+"""build/kernel6/rc.sh: the fallback boot keeps the serial console; a root file system boot removes
+a system image copy an update staged and never used.
 
 The fallback boot (no root file system of ours) has a static BusyBox and nothing else that runs:
 wpa_supplicant, dropbear, the BlueZ tools and HarmonyNG link the root file system's C library,
@@ -54,6 +55,25 @@ class FallbackSerial(unittest.TestCase):
         (self.root / "flags" / "serial-console").unlink()
         (self.root / "cmdline").write_text("console=ttyATH0,115200 harmony.serial=1\n")
         self.assertEqual(self.serial(1), "SERIAL=1")
+
+
+class StagedCopyAtBoot(unittest.TestCase):
+    def test_root_file_system_boot_removes_the_staged_copy(self):
+        # a power cut during an update leaves /cache/kernel6/rootfs.sqfs.new (update.sh
+        # kernel6_fetch): the block of the root file system boot that sets up /cache removes it
+        text = RC.read_text()
+        start = text.index("    mkdir -p /cache/bin /cache/kernel6\n")
+        end = text.index('    if [ "$(readlink /cache/bin/busybox)"', start)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            block = text[start:end].replace("/cache/", f"{root}/cache/")
+            (root / "cache/kernel6").mkdir(parents=True)
+            (root / "cache/kernel6/rootfs.sqfs.new").write_text("R" * 100)
+            (root / "cache/kernel6/rootfs.sqfs").write_text("staged")
+            out = subprocess.run(["sh", "-c", block], capture_output=True, text=True, timeout=10)
+            self.assertEqual(out.returncode, 0, out.stderr)
+            self.assertFalse((root / "cache/kernel6/rootfs.sqfs.new").exists())
+            self.assertTrue((root / "cache/kernel6/rootfs.sqfs").exists(), "the staged root stays for init")
 
 
 if __name__ == "__main__":

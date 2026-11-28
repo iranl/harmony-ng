@@ -391,6 +391,31 @@ class DoApplyKernel6(unittest.TestCase):
         self.assertEqual(self.u.version(), tua.NEW_VER)
         self.assertTrue((self.root / "cache/kernel6/rootfs.sqfs").exists())
 
+    def test_kill_9_during_the_install_leaves_no_staged_copy(self):
+        """The apply subshell killed with -9 (an OOM kill) skips its EXIT trap: apply_locked
+        removes the staged system image copy"""
+        r = self.root
+        self.u.write(r / "fakebin/cp", '#!/bin/sh\nfor last; do :; done\n'
+                     'case "$last" in */hub_rf.new) kill -9 $PPID; exit 1 ;; esac\nexec /bin/cp "$@"\n', 0o755)
+        a = self.apply()
+        self.assertNotEqual(a.returncode, 0)
+        self.assertFalse((r / "cache/kernel6/rootfs.sqfs.new").exists())
+
+    def test_failed_package_copy_leaves_no_staged_copy(self):
+        """The system image staged, then a package file cannot be written: the EXIT trap removes
+        the staged copy"""
+        a = self.u.run_apply(fail_cp="hub_rf")
+        self.assertNotEqual(a.returncode, 0)
+        self.assertIn("Could not write", a.stdout + a.stderr)
+        self.assertFalse((self.root / "cache/kernel6/rootfs.sqfs.new").exists())
+
+    def test_cleanup_removes_a_staged_copy(self):
+        new = self.root / "cache/kernel6/rootfs.sqfs.new"
+        self.u.write(new, "R" * 4096)
+        env = {"PATH": f"{self.root / 'fakebin'}:/usr/bin:/bin"}
+        subprocess.run(["sh", str(self.u.script), "cleanup"], capture_output=True, text=True, timeout=60, env=env)
+        self.assertFalse(new.exists())
+
     def test_system_image_failures_stop_before_the_install(self):
         """A failed download or check of the system image, or no room for it: the update fails
         with nothing installed and the version unchanged, so it can run again"""

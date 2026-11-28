@@ -72,6 +72,9 @@ if [ $ROOTFS = 1 ]; then
     # A static copy left from before moves to /cache/kernel6/busybox: the fallback boot
     # (build/kernel6/init.c) runs this script with it, and its initramfs has no /bin/busybox.
     mkdir -p /cache/bin /cache/kernel6
+    # a copy of the next root file system that an update staged and never used (power cut or
+    # kill -9 during the update, update.sh kernel6_fetch): up to 4 MB of flash
+    rm -f /cache/kernel6/rootfs.sqfs.new
     if [ "$(readlink /cache/bin/busybox)" != /bin/busybox ]; then
         if [ -f /cache/bin/busybox ] && [ ! -L /cache/bin/busybox ] && [ ! -e /cache/kernel6/busybox ]; then
             mv /cache/bin/busybox /cache/kernel6/busybox

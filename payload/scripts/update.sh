@@ -738,8 +738,8 @@ cleanup_stale() {
 # signature check, room in /cache, and the root file system copied to
 # /cache/kernel6/rootfs.sqfs.new. Any failure there stops the update with nothing changed, so it
 # can run again (the version is not recorded). The copy leaves the RAM with only the kernel image
-# (at most 1.875 MB) while the package installs; do_apply's EXIT trap removes rootfs.sqfs.new when
-# the update stops. apply_kernel6, after the install, stages the root file system
+# (at most 1.875 MB) while the package installs; apply_locked removes rootfs.sqfs.new when the
+# update fails, rc.sh at the next boot after a power cut. apply_kernel6, after the install, stages the root file system
 # (/cache/kernel6/rootfs.sqfs: the kernel's init writes it at the next boot, before it mounts it,
 # build/kernel6/init.c), then writes the kernel. Staged first: a failure leaves the old kernel
 # with the old root file system.
@@ -866,7 +866,9 @@ do_apply() {
   touch /tmp/hub_updating.flag 2>/dev/null || true
   set_update_state running
   TMPDIR="/tmp/ota_update"
-  trap 'rm -f $INSTALLING /tmp/hub_updating.flag /cache/kernel6/rootfs.sqfs.new; rm -rf "$TMPDIR" 2>/dev/null' EXIT
+  # (a staged system image copy that was not used, kernel6_fetch: apply_locked removes it when the
+  # update fails, also after a kill -9 that skips this trap)
+  trap 'rm -f $INSTALLING /tmp/hub_updating.flag; rm -rf "$TMPDIR" 2>/dev/null' EXIT
   # A kill ends the install (the file being copied stays the old one)
   trap 'exit 1' INT TERM
   echo "[*] Starting software update from ${REPO}..."
@@ -939,8 +941,8 @@ do_apply() {
     mkdir -p "$TMPDIR/pkg" 2>/dev/null
     if $TAR -xzf "$TMPDIR/hub_ota.tar.gz" -C "$TMPDIR/pkg/" 2>/dev/null; then
       # With the system image staged (kernel6_fetch), the package must still fit: otherwise the
-      # install would stop half way on every try. Nothing installed yet; the EXIT trap removes
-      # the staged copy.
+      # install would stop half way on every try. Nothing installed yet; apply_locked removes the
+      # staged copy.
       if [ "$K6" = 1 ]; then
         _need=$(install_room_kb "$TMPDIR/pkg")
         _free=$(df -k /data/harmony 2>/dev/null | awk 'NR == 2 { print $4 }')
@@ -1345,11 +1347,12 @@ apply_locked() {
   ( do_apply )
   _rc=$?
   # A kill -9 of the subshell skips its EXIT trap: the flag must not stay behind (a running update
-  # for 30 minutes), nor the package in RAM (an OOM kill is the likely cause). A "<file>.new" being
+  # for 30 minutes), nor the package in RAM (an OOM kill is the likely cause), nor the staged
+  # system image copy (up to 4 MB of flash, kernel6_fetch). A "<file>.new" of the package being
   # copied stays on flash until the next apply removes it. The last "[-]" line says it ended (a
   # TERM prints none of its own).
   if [ $_rc -ne 0 ]; then
-    rm -f /tmp/hub_updating.flag 2>/dev/null
+    rm -f /tmp/hub_updating.flag /cache/kernel6/rootfs.sqfs.new 2>/dev/null
     rm -rf /tmp/ota_update 2>/dev/null
     echo "[-] The software update ended with exit code $_rc."
     set_update_state failed
