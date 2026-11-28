@@ -253,7 +253,7 @@ static int combined_commands_duplicate(const cJSON *p, char *dup, size_t dup_sz)
     if (parsed) cmds = parsed;
     int found = 0;
     const cJSON *a = NULL;
-    cJSON_ArrayForEach(a, cJSON_IsArray(cmds) ? cmds : NULL) {
+    cJSON_ArrayForEach(a, (cJSON_IsArray(cmds) ? cmds : NULL)) {
         const cJSON *an = cJSON_GetObjectItemCaseSensitive(a, "name");
         if (!cJSON_IsString(an) || !an->valuestring[0]) continue;
         for (const cJSON *b = a->next; b && !found; b = b->next) {
