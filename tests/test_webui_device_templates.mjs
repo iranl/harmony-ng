@@ -4,7 +4,7 @@
 //   name, {{key}} filled in (a whole-string number stays a number), plugin default commands added
 // - plugin default commands stand at the plugin's place in the transport order: plugin first,
 //   the default wins a name; another transport first, its template command wins (case ignored)
-// - typed values trimmed, a host typed as a URL cut to the host (also with a user, a port or IPv6
+// - typed values trimmed (not a password), a host typed as a URL cut to the host (also with a user, a port or IPv6
 //   brackets), a number field takes whole numbers, a field keyed port 1 to 65535
 // - {{constructor}} is no value; the device name is made unique, also when the field is emptied
 // - required setup fields are reported; "Create device" posts the combined device as JSON, once
@@ -108,7 +108,7 @@ await t.check('typed values: trimmed, host from a URL, whole numbers only', asyn
   const T3 = { ...TPL, setup: { fields: [...TPL.setup.fields, { key: 'host', label: 'dup' }, { key: 'port2', type: 'number', min: 1, max: 65535 }] } };
   const v = tpl.setupValues(T3, { host: ' http://10.0.0.5/api ', port: '8080.5', psk: ' k ', port2: '70000' });
   assert.equal(v.host, '10.0.0.5');
-  assert.equal(v.psk, 'k');
+  assert.equal(v.psk, ' k ', 'a password is taken as typed');
   assert.deepEqual(tpl.badSetupFields(T3, v).map(f => f.key), ['port', 'port2']);
   assert.equal(tpl.setupFields(T3).filter(f => f.key === 'host').length, 1, 'a key once');
   assert.deepEqual(tpl.setupFields({ setup: { fields: 'x' } }), [], 'fields that are no list');

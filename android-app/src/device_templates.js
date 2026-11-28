@@ -106,15 +106,17 @@ function numberRange(f) {
   };
 }
 
-/* The setup values typed in, by field type, trimmed (empty: the default). A number field takes
-   only a whole number (else NaN, reported by badSetupFields); a host field keeps only the host
-   (hostFromTyped). */
+/* The setup values typed in, by field type, trimmed except a password (empty: the default). A
+   number field takes only a whole number (else NaN, reported by badSetupFields); a host field
+   keeps only the host (hostFromTyped). */
 export function setupValues(t, typed) {
   const out = {};
   for (const f of setupFields(t)) {
+    /* a password is taken as typed: spaces may be part of it */
+    const trim = x => (f.type === 'password' ? x : x.trim());
     let v = typed[f.key];
-    v = v === undefined || v === null ? '' : String(v).trim();
-    if (v === '') v = f.default !== undefined ? String(f.default).trim() : '';
+    v = v === undefined || v === null ? '' : trim(String(v));
+    if (v === '') v = f.default !== undefined ? trim(String(f.default)) : '';
     if (f.type === 'number') {
       out[f.key] = v === '' ? '' : (/^-?\d+$/.test(v) ? Number(v) : NaN);
     } else {
