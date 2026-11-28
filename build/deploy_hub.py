@@ -282,6 +282,13 @@ class HubDeployer:
             return True
         return False
 
+    def rescue_busybox(self) -> pathlib.Path | None:
+        """The static BusyBox for /cache/kernel6: bin/ of a checkout (payload/bin, the LINK=static
+        build), tools/bin of a release bundle (where release.yml puts it, next to the stock-Hub
+        tools)."""
+        base = self.script_dir if self.bundle_layout else self.repo_root
+        return next((p for p in (self.bin_dir / "busybox", base / "tools" / "bin" / "busybox") if p.is_file()), None)
+
     def deploy_file_if_changed(self, src: pathlib.Path, dst: str, perm: str = "755", selftest: str = "") -> bool:
         """Upload src to dst when the MD5 differs. selftest: shell run on the uploaded copy ($s) before
         it replaces dst; it ends the install with "selftest-failed"."""
@@ -682,8 +689,8 @@ class HubDeployer:
             # The static BusyBox (LINK=static build/build_busybox.sh) is the fallback boot's rescue
             # copy (build/kernel6/init.c, rc.sh); /cache/bin/busybox links to the root file
             # system's own
-            local_bb = self.bin_dir / "busybox"
-            if local_bb.is_file():
+            local_bb = self.rescue_busybox()
+            if local_bb:
                 print("[*] Syncing the rescue BusyBox to /cache/kernel6/...")
                 if not self.dry_run:
                     self.run_ssh("mkdir -p /cache/kernel6 2>/dev/null")
@@ -719,7 +726,7 @@ class HubDeployer:
                 for sc in self.scripts_dir.iterdir():
                     if sc.is_file():
                         self.deploy_file_if_changed(sc, f"/data/harmony/{sc.name}", "755")
-                # What the Linux 6.18 system no longer uses (a no-op on the stock kernel)
+                # What the Linux 6.18 system no longer uses (update.sh cleanup)
                 if not self.dry_run:
                     self.run_ssh("sh /data/harmony/update.sh cleanup >/dev/null 2>&1 || true")
 
