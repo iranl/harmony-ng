@@ -447,7 +447,8 @@ monitor_wifi() {
   fi
 
   # 3. Check WPA association status
-  wpa_st=$(wpa_cli -i ath0 status 2>/dev/null | grep '^wpa_state=' | cut -d= -f2)
+  wpa_status=$(wpa_cli -i ath0 status 2>/dev/null)
+  wpa_st=$(echo "$wpa_status" | grep '^wpa_state=' | cut -d= -f2)
   if [ "$wpa_st" != "COMPLETED" ]; then
     wifi_disc_count=$(expr "$wifi_disc_count" + 1 2>/dev/null || echo 1)
     if [ "$wifi_disc_count" -eq 3 ]; then
@@ -467,6 +468,26 @@ monitor_wifi() {
   fi
 
   wifi_disc_count=0
+
+  # 3b. On a fallback network (not the file's first one, id 0: wifi_config.c writes the Hub's
+  # own network first). wpa_supplicant is built without bgscan, so it does not scan while
+  # connected and would stay on the fallback until that one drops. A scan every
+  # FALLBACK_SCAN_CYCLES cycles (about 5 minutes) lets it go back by itself once the preferred
+  # network is visible again.
+  wpa_id=$(echo "$wpa_status" | grep '^id=' | cut -d= -f2)
+  if [ -n "$wpa_id" ] && [ "$wpa_id" != 0 ]; then
+    if [ -z "$fallback_scan_cycle" ]; then
+      log "Wi-Fi is on a fallback network (id $wpa_id): scanning for the preferred one every few minutes"
+      fallback_scan_cycle=0
+    fi
+    fallback_scan_cycle=$(expr "$fallback_scan_cycle" + 1 2>/dev/null || echo 1)
+    if [ "$fallback_scan_cycle" -ge "${FALLBACK_SCAN_CYCLES:-100}" ]; then
+      fallback_scan_cycle=0
+      wpa_cli -i ath0 scan >/dev/null 2>&1 || true
+    fi
+  else
+    fallback_scan_cycle=""
+  fi
 
   # 4. Check IP address on ath0
   wifi_ip=$(ifconfig ath0 2>/dev/null | grep 'inet addr' | awk -F: '{print $2}' | awk '{print $1}')

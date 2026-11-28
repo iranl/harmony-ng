@@ -291,6 +291,28 @@ class NetworkManagerScript(unittest.TestCase):
         self.assertIn("ENSURE_WIFI", out)
         self.assertNotIn("GADGET_start", self.netlog(), "a USB hub is still plugged in: host mode stays")
 
+    def wifi_up_env(self, net_id: int) -> str:
+        # Wi-Fi associated on the network block net_id of the file, ath0 with an address
+        return ("ifconfig() { [ \"$1\" = ath0 ] && echo '          inet addr:192.0.2.10  Bcast:192.0.2.255'; return 0; }\n"
+                "ps() { echo ' 99 root wpa_supplicant -s -iath0'; }\n"
+                f"wpa_cli() {{ case \"$3\" in status) printf 'id={net_id}\\nssid=Net\\nwpa_state=COMPLETED\\n' ;; "
+                f"scan) echo SCAN >> '{self.root}/scans' ;; esac; }}\n"
+                "route() { echo '0.0.0.0 192.0.2.1 0.0.0.0 UG 0 0 0 ath0'; }\nping() { return 0; }\n")
+
+    def test_on_a_fallback_network_scans_now_and_then(self):
+        # wpa_supplicant (no bgscan) does not scan while connected: on a fallback the monitor asks
+        # for a scan every FALLBACK_SCAN_CYCLES cycles, so it goes back to the preferred network
+        scans = self.root / "scans"
+        self.run_sh(self.wifi_up_env(1) + "FALLBACK_SCAN_CYCLES=3\n"
+                    "for i in 1 2 3 4 5 6 7; do monitor_wifi; done")
+        self.assertEqual(scans.read_text().count("SCAN") if scans.exists() else 0, 2)
+        self.assertEqual(self.netlog().count("fallback network"), 1, "logged once, not every cycle")
+        # on the Hub's own network (the first block, id 0): no scan
+        scans.unlink()
+        self.run_sh(self.wifi_up_env(0) + "FALLBACK_SCAN_CYCLES=3\n"
+                    "for i in 1 2 3 4 5 6 7; do monitor_wifi; done")
+        self.assertFalse(scans.exists())
+
     def test_onboard_ethernet_ignores_usb_port(self):
         self.conf.write_text('ETH_ENABLED=1\nETH_MODE="dhcp"\n')
         self.udc(57)
