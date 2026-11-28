@@ -705,34 +705,74 @@ export class HarmonyAppEventsNav extends HarmonyAppIconPicker {
       try {
         const initialBtSt = await this.client.getBtStatus().catch(() => null);
         const initialHosts = new Set(((initialBtSt?.hosts) || []).map(h => (h.addr || '').toLowerCase()));
-        await this.client.setBtPairing(true, 'Harmony Keyboard', devId);
+        const profile = document.getElementById('curDevBtPairProfile')?.value || 'keyboard';
+        await this.client.setBtPairing(true, 'Harmony Keyboard', devId, profile);
+        if (profile === 'ps3') showToast(t('bt_discoverable_ps3'), 'success');
 
-        // Start polling for pairing completion
+        // Start polling for pairing completion. The poll follows pairing mode (host.pairing): a PIN
+        // host needs two rounds and pairing mode lasts up to 360 s (390 s with a held PIN request).
+        // A failed status read is no end. Without host.pairing ever seen on, the old 92 s apply.
         if (this._btPairPollTimer) clearInterval(this._btPairPollTimer);
         let pollAttempts = 0;
+        let seenPairing = false;
+        let ticksSincePairingEnded = -1;
+        const stopPoll = () => {
+          clearInterval(this._btPairPollTimer);
+          this._btPairPollTimer = null;
+          if (helpBox) helpBox.style.display = 'none';
+          if (startBtn) startBtn.disabled = false;
+        };
         this._btPairPollTimer = setInterval(async () => {
           pollAttempts++;
-          if (pollAttempts > 45) {
-            clearInterval(this._btPairPollTimer);
-            this._btPairPollTimer = null;
-            if (helpBox) helpBox.style.display = 'none';
-            if (startBtn) startBtn.disabled = false;
+          if (pollAttempts > (seenPairing ? 200 : 45)) {
+            stopPoll();
             return;
           }
           try {
             const btSt = await this.client.getBtStatus().catch(() => null);
-            let newlyPairedAddr = '';
-
-            // 1. Check if an active host is connected
-            if (btSt?.host?.connected && btSt?.host?.addr && btSt.host.addr !== '00:00:00:00:00:00') {
-              newlyPairedAddr = btSt.host.addr;
-            } else if (btSt?.hosts && btSt.hosts.length > 0) {
-              // 2. Check if any host is connected or newly added
-              const connectedHost = btSt.hosts.find(h => h.connected && h.addr && h.addr !== '00:00:00:00:00:00');
-              const newHost = btSt.hosts.find(h => h.addr && !initialHosts.has(h.addr.toLowerCase()) && h.addr !== '00:00:00:00:00:00');
-              if (connectedHost) newlyPairedAddr = connectedHost.addr;
-              else if (newHost) newlyPairedAddr = newHost.addr;
+            if (btSt?.host?.pairing === true) {
+              seenPairing = true;
+              ticksSincePairingEnded = -1;
+            } else if (btSt && seenPairing && ticksSincePairingEnded < 0) {
+              ticksSincePairingEnded = 0;
             }
+            let newlyPairedAddr = '';
+            // A legacy PIN host (e.g. a PS3) that refused 0000 asks for the code it shows
+            const pin = btSt?.pin;
+            const pinName = pin?.name || pin?.addr || t('bluetooth_host_default');
+            if (pin?.state === 'waiting' && !this._btPinPrompted) {
+              this._btPinPrompted = true;
+              // Spaces are dropped (a code typed in groups); anything else asks again. Only a
+              // dismissed prompt cancels the request.
+              let ask = tf('bt_pin_waiting', { name: pinName });
+              for (;;) {
+                const answer = window.prompt(ask);
+                if (answer === null || answer === undefined) {
+                  await this.client.cancelBtPairingPin().catch(() => {});
+                  break;
+                }
+                const code = String(answer).replace(/\s+/g, '');
+                if (/^\d{1,16}$/.test(code)) {
+                  await this.client.sendBtPairingPin(code).catch(err => showToast(tf('error_msg', { error: err.message }), 'error'));
+                  break;
+                }
+                ask = t('bt_pin_invalid') + '\n' + tf('bt_pin_waiting', { name: pinName });
+              }
+            } else if (pin?.state !== 'waiting') {
+              this._btPinPrompted = false;
+            }
+            if (pin?.state === 'required' && statusMsg) {
+              statusMsg.textContent = tf(pin.reason === 'wrong_pin' ? 'bt_pin_wrong' : 'bt_pin_required', { name: pinName });
+            }
+            // A host in the table is not paired yet: one that refused the PIN stays with paired false.
+            // Only a host that was not in the table when pairing started is the new one: a host paired
+            // earlier can reconnect by itself during pairing mode. A known host that pairs again gets a
+            // new link key and hub_btstack links the device to it (the inventory check below).
+            const newHosts = (btSt?.hosts || []).filter(h => h.paired !== false && h.addr &&
+              h.addr !== '00:00:00:00:00:00' && !initialHosts.has(h.addr.toLowerCase()));
+            const activeAddr = btSt?.host?.connected ? (btSt.host.addr || '').toLowerCase() : '';
+            const pick = newHosts.find(h => h.addr.toLowerCase() === activeAddr) || newHosts.find(h => h.connected) || newHosts[0];
+            if (pick) newlyPairedAddr = pick.addr;
 
             if (newlyPairedAddr) {
               clearInterval(this._btPairPollTimer);
@@ -764,7 +804,10 @@ export class HarmonyAppEventsNav extends HarmonyAppIconPicker {
                 if (startBtn) startBtn.disabled = false;
                 this.updateStudioDeviceView();
               }, 1200);
+              return;
             }
+            // Pairing mode ended without a new host: a few more ticks for the Hub's own device link
+            if (ticksSincePairingEnded >= 0 && ++ticksSincePairingEnded > 3) stopPoll();
           } catch { }
         }, 2000);
       } catch (err) {
