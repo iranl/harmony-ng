@@ -79,6 +79,7 @@ export class HarmonyAppHubsNetwork extends HarmonyAppAuthUsers {
       const localVer = stat.local_version || ('v' + (sys.version || APP_VERSION));
       const targetRemote = remoteVer || '';
       const hasUpdate = Boolean(targetRemote && localVer && this.isVersionOlder(localVer, targetRemote));
+      const kernelState = this.kernelRetryState(stat);
 
       let remotesInfo = '';
       if (rfStat?.slots && Array.isArray(rfStat.slots)) {
@@ -98,7 +99,10 @@ export class HarmonyAppHubsNetwork extends HarmonyAppAuthUsers {
           remotesInfo +
           tf('ver_local_hub', { value: localVer }) + '\n' +
           tf('ver_online', { value: remoteVer || t('unknown_lc') }) + '\n' +
-          tf('ver_status', { value: hasUpdate ? `⚠️ ${t('update_available_short')}` : `✓ ${t('up_to_date')}` });
+          tf('ver_status', {
+            value: kernelState ? `⚠️ ${t(kernelState === 'incomplete' ? 'hub_kernel_incomplete_desc' : 'hub_kernel_retry_desc')}`
+              : hasUpdate ? `⚠️ ${t('update_available_short')}` : `✓ ${t('up_to_date')}`
+          });
       }
     } catch (err) {
       if (log) log.textContent = tf('version_info_failed', { error: err.message });

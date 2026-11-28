@@ -186,4 +186,43 @@ await check.check('the next major version: banner once per version, dismissable,
   assert.equal(document.getElementById('btnHubUpdateDismiss').style.display, 'none', 'no dismiss button');
 });
 
+await check.check('a failed kernel step: banner for the same version, and the card says so', async () => {
+  for (const n of [...body.walk()]) if (n.id && n.parentNode) n.parentNode.removeChild(n);
+  for (const id of ['hubUpdateBanner', 'hubUpdateTitle', 'hubUpdateDesc', 'btnHubUpdateBanner', 'btnHubUpdateDismiss',
+    'updateLog']) {
+    const el = document.createElement(id.startsWith('btn') ? 'button' : 'div');
+    el.id = id;
+    el.style.display = 'none';
+    body.appendChild(el);
+  }
+  const own = Object.create(HarmonyAppHubsNetwork.prototype);
+  own.onlineVersion = '4.0.0';
+  own.onlineNextMajor = '';
+  own.isUpdating = false;
+  own.pollTimerActive = false;
+  own.updateChannel = 'stable';
+  let status = { current_version: '4.0.0', remote_version: '4.0.0', update_available: true, kernel_incomplete: true };
+  own.client = { getUpdateStatus: async () => status, getRfStatus: async () => null, getSystemInfo: async () => ({}) };
+  own.fetchOnlineHubVersion = async () => '4.0.0';
+  const app = new Proxy(own, { get: (t, k) => (k in t ? t[k] : () => {}) });
+  const banner = document.getElementById('hubUpdateBanner');
+  await own.checkBanners.call(app);
+  assert.equal(banner.style.display, 'flex', 'incomplete kernel: banner although the versions are equal');
+  assert.equal(own.bannerReleaseUrl, '', 'installs, no release page');
+  assert.match(document.getElementById('hubUpdateDesc').textContent, /restart/i);
+  // the kernel was not written (retry mark): update_available with the installed version
+  status = { current_version: '4.0.0', remote_version: '4.0.0', update_available: true, kernel_incomplete: false };
+  banner.style.display = 'none';
+  await own.checkBanners.call(app);
+  assert.equal(banner.style.display, 'flex', 'retry: banner');
+  assert.match(document.getElementById('hubUpdateDesc').textContent, /not written/);
+  await own.showSoftwareVersions.call(app);
+  assert.match(document.getElementById('updateLog').textContent, /not written/, 'the card status line');
+  // up to date: no banner
+  status = { current_version: '4.0.0', remote_version: '4.0.0', update_available: false, kernel_incomplete: false };
+  banner.style.display = 'none';
+  await own.checkBanners.call(app);
+  assert.equal(banner.style.display, 'none', 'up to date: no banner');
+});
+
 check.finish();

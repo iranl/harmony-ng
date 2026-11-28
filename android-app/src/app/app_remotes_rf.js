@@ -648,6 +648,17 @@ export class HarmonyAppRemotesRf extends HarmonyAppRemotesScreen {
     return '';
   }
 
+  /* A failed kernel step of an update (6.18 Hub, payload/scripts/update.sh): 'incomplete' when the
+   * kernel partition holds no bootable kernel (kernel_incomplete), 'retry' when the kernel was not
+   * written and the same version is offered again (update_available with the installed version),
+   * else ''. Install Update runs that version again. */
+  kernelRetryState(st) {
+    if (st?.kernel_incomplete) return 'incomplete';
+    const clean = (v) => String(v || '').replace(/^v/, '').trim();
+    const local = clean(st?.current_version || st?.version || st?.local_version);
+    return st?.update_available && local && clean(st?.remote_version) === local ? 'retry' : '';
+  }
+
   /* The release page when version target is not installed as an online update (another major
    * version, or its notice or the Hub says so), else '' */
   bundleOnlyUrl(localVer, target, updateStat = null) {
@@ -770,7 +781,21 @@ export class HarmonyAppRemotesRf extends HarmonyAppRemotesScreen {
         const dismissBtn = document.getElementById('btnHubUpdateDismiss');
         if (dismissBtn) dismissBtn.style.display = showNext ? '' : 'none';
         this.bannerNextMajor = showNext ? nextMajor : '';
-        if ((isUpdateAvail || showNextBanner) && !updateStat?.updating) {
+        const kernelState = this.kernelRetryState(updateStat);
+        if (kernelState && !updateStat?.updating) {
+          // the update did not write the kernel: the same version again (no release page)
+          hubBanner.style.display = 'flex';
+          this.bannerReleaseUrl = '';
+          this.bannerNextMajor = '';
+          if (dismissBtn) dismissBtn.style.display = 'none';
+          const title = document.getElementById('hubUpdateTitle');
+          const desc = document.getElementById('hubUpdateDesc');
+          const btn = document.getElementById('btnHubUpdateBanner');
+          if (title) title.textContent = t('hub_kernel_update_title');
+          if (desc) desc.textContent = t(kernelState === 'incomplete' ? 'hub_kernel_incomplete_desc' : 'hub_kernel_retry_desc');
+          if (btn) btn.textContent = t('update_hub_btn');
+          this.showBundleNotice('', '');
+        } else if ((isUpdateAvail || showNextBanner) && !updateStat?.updating) {
           hubBanner.style.display = 'flex';
           const title = document.getElementById('hubUpdateTitle');
           const desc = document.getElementById('hubUpdateDesc');

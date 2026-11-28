@@ -971,7 +971,10 @@
     "update_channel_beta",
     "update_channel_beta_warn",
     "update_bundle_only",
-    "update_open_release"
+    "update_open_release",
+    "hub_kernel_update_title",
+    "hub_kernel_incomplete_desc",
+    "hub_kernel_retry_desc"
   ],
   "fr": [
     "map_action_help",
@@ -1944,7 +1947,10 @@
     "update_channel_beta",
     "update_channel_beta_warn",
     "update_bundle_only",
-    "update_open_release"
+    "update_open_release",
+    "hub_kernel_update_title",
+    "hub_kernel_incomplete_desc",
+    "hub_kernel_retry_desc"
   ],
   "nl": [
     "map_action_help",
@@ -2917,7 +2923,10 @@
     "update_channel_beta",
     "update_channel_beta_warn",
     "update_bundle_only",
-    "update_open_release"
+    "update_open_release",
+    "hub_kernel_update_title",
+    "hub_kernel_incomplete_desc",
+    "hub_kernel_retry_desc"
   ],
   "es": [
     "map_action_help",
@@ -3890,7 +3899,10 @@
     "update_channel_beta",
     "update_channel_beta_warn",
     "update_bundle_only",
-    "update_open_release"
+    "update_open_release",
+    "hub_kernel_update_title",
+    "hub_kernel_incomplete_desc",
+    "hub_kernel_retry_desc"
   ],
   "it": [
     "map_action_help",
@@ -4863,6 +4875,9 @@
     "update_channel_beta",
     "update_channel_beta_warn",
     "update_bundle_only",
-    "update_open_release"
+    "update_open_release",
+    "hub_kernel_update_title",
+    "hub_kernel_incomplete_desc",
+    "hub_kernel_retry_desc"
   ]
 }
