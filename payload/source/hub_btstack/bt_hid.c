@@ -342,7 +342,7 @@ bool send_host_ps3_code(unsigned int code) {
          * the host paired with (bt_host_profiles): a PS3 paired before that file, or whose pairing
          * did not end in pairing mode, has none saved and counts as a keyboard host */
         char msg[192];
-        char who[24] = "no target host"; /* formatted here: the tests that build bt_hid.c have no bd_addr_to_str */
+        char who[24] = "the target host"; /* formatted here: the tests that build bt_hid.c have no bd_addr_to_str */
         if (g_active_host_idx >= 0 && g_active_host_idx < MAX_HOST_CONNS) {
             const uint8_t *a = g_hosts[g_active_host_idx].addr;
             snprintf(who, sizeof(who), "%02X:%02X:%02X:%02X:%02X:%02X", a[0], a[1], a[2], a[3], a[4], a[5]);
