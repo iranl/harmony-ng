@@ -40,7 +40,7 @@ void bt_pin_request(bd_addr_t addr) {
         log_msg(msg);
         gap_pin_code_negative(held);
     }
-    pairing_timeout_restart();
+    pairing_timeout_hold_pin();
     btstack_run_loop_remove_timer(&s_pin_timer);
     btstack_run_loop_set_timer_handler(&s_pin_timer, pin_timer_handler);
     btstack_run_loop_set_timer(&s_pin_timer, PIN_WAIT_MS);
@@ -96,6 +96,7 @@ void bt_pin_command(const char *cmd) {
 void bt_pin_pairing_end(void) {
     bd_addr_t addr;
     btstack_run_loop_remove_timer(&s_pin_timer);
-    if (pin_take_cancel(addr)) gap_pin_code_negative(addr);
+    /* the host keeps its mark: paired again, it is asked for its code at the first try */
+    if (pin_take_end(addr)) gap_pin_code_negative(addr);
     pin_session_end();
 }

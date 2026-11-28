@@ -95,13 +95,15 @@ bool pin_take_reply(const char *pin, uint8_t addr_out[6]) {
     return true;
 }
 
-bool pin_take_cancel(uint8_t addr_out[6]) {
-    if (s_pin_state != PIN_STATE_WAITING) {
-        s_pin_state = PIN_STATE_NONE;
-        return false;
-    }
-    memcpy(addr_out, s_pin_addr, 6);
+bool pin_take_end(uint8_t addr_out[6]) {
+    bool held = s_pin_state == PIN_STATE_WAITING;
+    if (held) memcpy(addr_out, s_pin_addr, 6);
     s_pin_state = PIN_STATE_NONE;
+    return held;
+}
+
+bool pin_take_cancel(uint8_t addr_out[6]) {
+    if (!pin_take_end(addr_out)) return false;
     /* the user gave up on the code: the next pairing of that host starts with 0000 again */
     pin_list_drop(s_pin_need, &s_pin_nneed, addr_out);
     return true;

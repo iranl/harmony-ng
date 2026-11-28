@@ -85,6 +85,10 @@ static void test_pin(void) {
     CHECK(pin_on_disconnect(ADDR_B), "(B refuses 0000 again)");
     pin_session_end();
     CHECK(pin_on_request(ADDR_B, 0) == PIN_ACTION_WAIT, "B, which refused 0000 before, is asked for its code in the next session");
+    CHECK(pin_take_end(a) && memcmp(a, ADDR_B, 6) == 0 && pin_state() == PIN_STATE_NONE, "pairing mode ends while B is held: rejected");
+    pin_session_end();
+    CHECK(!pin_take_end(a), "nothing held: nothing to reject");
+    CHECK(pin_on_request(ADDR_B, 0) == PIN_ACTION_WAIT, "B keeps its mark: held at the first request of the next session");
     pin_forget(ADDR_B);
     CHECK(pin_state() == PIN_STATE_NONE && pin_on_request(ADDR_B, 0) == PIN_ACTION_DEFAULT, "forgetting B drops its PIN state: 0000 first again");
     pin_session_end();
@@ -255,6 +259,80 @@ static void test_glue(void) {
     s_fake_on_add_timer = NULL;
 }
 
+/* Review of #297, pass 2, finding 1: the pairing limit against a held PIN request */
+static void test_limit(void) {
+    printf("[-] pairing mode's time and a held PIN request\n");
+    s_fake_on_add_timer = on_add_timer;
+    pin_reset();
+    const uint32_t T = SEC(20000);
+    s_now_ms = T;
+    execute_btstack_cmd("pair_host_on Probe");
+    CHECK(s_pair_deadline == T + PAIRING_TIMEOUT_MS, "pair_host_on: 180 s");
+    clock_to(T + SEC(100));
+    bt_pin_request((uint8_t *)ADDR_A);
+    clock_to(T + SEC(101));
+    bt_pin_link_dropped(ADDR_A, 0x05);
+    CHECK(s_pair_deadline == T + SEC(281), "A refuses 0000 at 101 s: 180 s again (ends at 281 s)");
+    clock_to(T + SEC(270));
+    reset_calls();
+    bt_pin_request((uint8_t *)ADDR_A);
+    CHECK(pin_state() == PIN_STATE_WAITING && s_pair_deadline == T + SEC(270) + PAIRING_PIN_HOLD_MS,
+          "A asks again at 270 s and is held: pairing mode stays on until its wait is over");
+    clock_to(T + SEC(281));
+    CHECK(g_host_pairing && pin_state() == PIN_STATE_WAITING && s_ncalls == 0, "at 281 s pairing mode is still on, A still waits for its code");
+    clock_to(T + SEC(270) + PIN_WAIT_MS);
+    CHECK(count_calls("pin_negative 00:11:22:33:44:01") == 1 && g_host_pairing, "no code: A is rejected after its full 25 s");
+    clock_to(T + SEC(270) + PAIRING_PIN_HOLD_MS);
+    CHECK(!g_host_pairing, "then pairing mode ends");
+
+    s_now_ms = T + SEC(1000);
+    execute_btstack_cmd("pair_host_on Probe");
+    reset_calls();
+    bt_pin_request((uint8_t *)ADDR_A);
+    CHECK(s_ncalls == 0 && pin_state() == PIN_STATE_WAITING, "next session: A is asked for its code at once, no 0000 round");
+    reset_calls();
+    execute_btstack_cmd("pair_host_off");
+    CHECK(count_calls("pin_negative 00:11:22:33:44:01") == 1, "pair_host_off while A is held: A is rejected");
+    s_now_ms = T + SEC(1100);
+    execute_btstack_cmd("pair_host_on Probe");
+    reset_calls();
+    bt_pin_request((uint8_t *)ADDR_A);
+    CHECK(s_ncalls == 0 && pin_state() == PIN_STATE_WAITING, "and keeps its mark: held at once in the session after");
+    execute_btstack_cmd("pair_host_off");
+    pin_reset();
+
+    const uint32_t U = SEC(30000);
+    s_now_ms = U;
+    execute_btstack_cmd("pair_host_on Probe");
+    clock_to(U + SEC(5));
+    bt_pin_request((uint8_t *)ADDR_A);
+    clock_to(U + SEC(6));
+    bt_pin_link_dropped(ADDR_A, 0x05);
+    clock_to(U + SEC(185));
+    bt_pin_request((uint8_t *)ADDR_C);
+    clock_to(U + SEC(185.5));
+    bt_pin_link_dropped(ADDR_C, 0x05);
+    CHECK(s_pair_deadline == U + PAIRING_MAX_MS, "C refuses 0000 at 185.5 s: pairing mode gets what is left, up to 360 s");
+    clock_to(U + SEC(190));
+    CHECK(g_host_pairing, "at 190 s it is still on (C was told to pair again)");
+    clock_to(U + SEC(350));
+    bt_pin_request((uint8_t *)ADDR_C);
+    CHECK(s_pair_deadline == U + SEC(350) + PAIRING_PIN_HOLD_MS, "C held at 350 s: on past 360 s until its wait is over");
+    bt_pin_link_dropped(ADDR_C, 0x05);
+    bt_pin_request((uint8_t *)ADDR_A);
+    clock_to(U + SEC(352));
+    bt_pin_link_dropped(ADDR_B, 0x05);
+    pairing_timeout_restart();
+    CHECK(s_pair_deadline == U + SEC(350) + PAIRING_PIN_HOLD_MS, "a restart near the limit does not cut a held request short");
+    clock_to(U + SEC(375));
+    bt_pin_request((uint8_t *)ADDR_C);
+    CHECK(s_pair_deadline == U + PAIRING_MAX_MS + PAIRING_PIN_HOLD_MS, "held requests never keep it on past 360 s plus one wait");
+    clock_to(U + PAIRING_MAX_MS + PAIRING_PIN_HOLD_MS);
+    CHECK(!g_host_pairing, "and then it ends");
+    pin_reset();
+    s_fake_on_add_timer = NULL;
+}
+
 static void test_hosts(void) {
     printf("[-] a PS3 host gets BD Remote reports\n");
     setup_hosts();
@@ -308,14 +386,6 @@ static void test_hosts(void) {
     CHECK(!g_host_pairing && g_pairing_profile == BT_PROFILE_KEYBOARD, "pair_host_off goes back to the keyboard");
     execute_btstack_cmd("pair_host_on Living Room");
     CHECK(g_pairing_profile == BT_PROFILE_KEYBOARD && strcmp(g_host_name, "Living Room") == 0, "pair_host_on without a profile is the keyboard");
-    s_now_ms += PAIRING_TIMEOUT_MS - 1000;
-    g_pairing_timer.armed = false;
-    pairing_timeout_restart();
-    CHECK(g_pairing_timer.armed, "a refusal before the limit restarts the pairing timeout");
-    s_now_ms += PAIRING_TIMEOUT_MS - 1000;
-    g_pairing_timer.armed = false;
-    pairing_timeout_restart();
-    CHECK(!g_pairing_timer.armed, "a refusal that would run past PAIRING_MAX_MS does not restart it");
     execute_btstack_cmd("pair_host_off");
     execute_btstack_cmd("pin_reply 842631");
     CHECK(log_has("pin_reply: no PIN request is waiting, ignored"), "pin_reply goes to the PIN handler (nothing held: ignored)");
@@ -363,6 +433,7 @@ int main(void) {
     test_reports();
     test_hosts();
     test_glue();
+    test_limit();
     if (g_bthid_fifo_fd >= 0) close(g_bthid_fifo_fd);
     if (system("rm -rf " TEST_DIR) != 0) return 1;
     if (s_fail) return 1;

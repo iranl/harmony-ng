@@ -45,9 +45,12 @@ bool pin_on_disconnect(const uint8_t addr[6]);
 /* The digits for the held request: true and the host's address when one waits and pin is
  * 1..PIN_MAX_LEN digits. The request is answered then (state back to NONE). */
 bool pin_take_reply(const char *pin, uint8_t addr_out[6]);
-/* The user cancelled (or pairing mode ended): true and the address when a request was held,
- * which then gets a negative reply; that host gets 0000 first again next time */
+/* The user cancelled: true and the address when a request was held, which then gets a negative
+ * reply; that host gets 0000 first again next time */
 bool pin_take_cancel(uint8_t addr_out[6]);
+/* Pairing mode ended: as pin_take_cancel, but the host keeps its mark (it refused 0000), so the
+ * next pairing asks for its code at the first try */
+bool pin_take_end(uint8_t addr_out[6]);
 /* The host was forgotten (host_forget): drop everything known about its PIN */
 void pin_forget(const uint8_t addr[6]);
 /* The held request's time is up: true and the address (negative reply) */

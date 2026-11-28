@@ -1574,9 +1574,11 @@ Start the pairing again on the host: its next PIN request is held (`pin.state` `
 this route sends the code, cancels, or 25 s pass (then the request is rejected and the state is
 `required` again; also when the host drops the link while it waits). Hosts that refused `0000`
 are remembered until `hub_btstack` restarts, so pairing them again asks for the code at the first
-try; a cancelled entry and Forget clear that. A second host's PIN request replaces a held one,
-which is then rejected. Each refusal restarts the 180 s, up to 360 s after pairing mode was
-turned on. If the host shows no code, send `0000`.
+try; a cancelled entry and Forget clear that (pairing mode ending while a request is held does
+not). A second host's PIN request replaces a held one, which is then rejected. Each refusal gives
+pairing mode 180 s again, but it ends at the latest 360 s after it was turned on; a held request
+keeps it on until its 25 s are over (at most 30 s past the 360 s). If the host shows no code,
+send `0000`.
 - **Request Body**: `{"pin": "842631"}` (a string of 1 to 16 digits; the Enter a host asks for is
   only the keyboard's way to end the entry), or `{"cancel": true}`
 - **Response `200 OK`**: `{"ok": true, "cancelled": false}`: handed to `hub_btstack`, not yet

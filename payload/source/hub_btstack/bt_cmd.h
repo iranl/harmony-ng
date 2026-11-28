@@ -2,6 +2,7 @@
 #define HARMONY_BT_CMD_H
 
 #include "bt_state.h"
+#include "bt_pin.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -19,10 +20,15 @@ void cmd_poll_timeout(btstack_timer_source_t *ts);
 #define PAIRING_TIMEOUT_MS (180 * 1000)
 void pairing_mode_off(const char *reason);
 void pairing_timeout_cancel(void);
-/* Pairing mode restarts its timeout (a host refused 0000: the user pairs it again), but never
- * past PAIRING_MAX_MS after pair_host_on: a host that keeps retrying cannot keep it on */
+/* Pairing mode gets PAIRING_TIMEOUT_MS again when a host refuses 0000 (the user pairs it again),
+ * but runs no longer than PAIRING_MAX_MS after pair_host_on: a host that keeps retrying cannot
+ * keep it on. Near the limit it gets what is left. */
 #define PAIRING_MAX_MS (2 * PAIRING_TIMEOUT_MS)
 void pairing_timeout_restart(void);
+/* A PIN request is held (bt_pin.h): pairing mode stays on until the wait for the code is over,
+ * PIN_WAIT_MS plus a margin, even past PAIRING_MAX_MS, but never past PAIRING_MAX_MS plus that */
+#define PAIRING_PIN_HOLD_MS (PIN_WAIT_MS + 5000)
+void pairing_timeout_hold_pin(void);
 
 /* In bt_main.c (it touches the SDP records):
  * what the Hub offers itself as while pairing: name, class of device and SDP records of the

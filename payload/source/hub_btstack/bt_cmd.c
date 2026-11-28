@@ -120,15 +120,35 @@ static void pairing_timeout_handler(btstack_timer_source_t *ts) {
 }
 
 static uint32_t s_pairing_started_ms;
+/* When the pairing timer fires; it runs whenever pairing mode is on */
+static uint32_t s_pairing_ends_ms;
 
-void pairing_timeout_restart(void) {
-    if (!g_host_pairing) return;
-    uint32_t used = btstack_run_loop_get_time_ms() - s_pairing_started_ms;
-    if (used >= PAIRING_MAX_MS - PAIRING_TIMEOUT_MS) return; /* the timer already runs to the limit */
+static void pairing_timer_arm(uint32_t ms) {
+    s_pairing_ends_ms = btstack_run_loop_get_time_ms() + ms;
     btstack_run_loop_remove_timer(&g_pairing_timer);
     btstack_run_loop_set_timer_handler(&g_pairing_timer, pairing_timeout_handler);
-    btstack_run_loop_set_timer(&g_pairing_timer, PAIRING_TIMEOUT_MS);
+    btstack_run_loop_set_timer(&g_pairing_timer, ms);
     btstack_run_loop_add_timer(&g_pairing_timer);
+}
+
+/* Keep pairing mode on for want_ms from now, but not past limit_ms after pair_host_on, and never
+ * shorter than it runs already */
+static void pairing_timer_extend(uint32_t want_ms, uint32_t limit_ms) {
+    if (!g_host_pairing) return;
+    uint32_t now = btstack_run_loop_get_time_ms();
+    uint32_t used = now - s_pairing_started_ms;
+    if (used >= limit_ms) return;
+    uint32_t ms = limit_ms - used < want_ms ? limit_ms - used : want_ms;
+    if ((int32_t)(now + ms - s_pairing_ends_ms) <= 0) return;
+    pairing_timer_arm(ms);
+}
+
+void pairing_timeout_restart(void) {
+    pairing_timer_extend(PAIRING_TIMEOUT_MS, PAIRING_MAX_MS);
+}
+
+void pairing_timeout_hold_pin(void) {
+    pairing_timer_extend(PAIRING_PIN_HOLD_MS, PAIRING_MAX_MS + PAIRING_PIN_HOLD_MS);
 }
 
 /* ---- Generic Classic BT page (fire-and-forget connection request) --------
@@ -650,10 +670,7 @@ void execute_btstack_cmd(const char *cmd_in) {
         /* Pairing mode used to stay on until switched off, discoverable and accepting any
          * pairing request; end it after PAIRING_TIMEOUT_MS */
         s_pairing_started_ms = btstack_run_loop_get_time_ms();
-        btstack_run_loop_remove_timer(&g_pairing_timer);
-        btstack_run_loop_set_timer_handler(&g_pairing_timer, pairing_timeout_handler);
-        btstack_run_loop_set_timer(&g_pairing_timer, PAIRING_TIMEOUT_MS);
-        btstack_run_loop_add_timer(&g_pairing_timer);
+        pairing_timer_arm(PAIRING_TIMEOUT_MS);
         char msg[128];
         snprintf(msg, sizeof(msg), "Classic HID Host pairing enabled as '%s' (%s, %d s)",
                  profile == BT_PROFILE_PS3 ? PS3_REMOTE_NAME : g_host_name, bt_profile_name(profile), PAIRING_TIMEOUT_MS / 1000);
