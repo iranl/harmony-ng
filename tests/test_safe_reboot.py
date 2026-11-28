@@ -7,7 +7,8 @@ A stand-in supervisor loop (the shape of the init.sh loops: exit on /tmp/harmony
 otherwise keep restarting the daemon) is started and its pid recorded in
 /tmp/harmony_supervisors.pid, as init.sh does. When reboot -f runs, the loop must be
 gone and the stop flag set; otherwise the loop starts hub_rf again inside the reboot
-window.
+window. With /tmp/harmony_kernel_incomplete (a failed kernel write) it refuses and stops nothing,
+unless --force.
 """
 
 from __future__ import annotations
@@ -85,13 +86,13 @@ class SafeReboot(unittest.TestCase):
             f.write(f"{pid}\n")
         return pid
 
-    def run_script(self) -> None:
+    def run_script(self, *args: str) -> None:
         text = SCRIPT.read_text()
         text = re.sub(r"(?<![\w./$-])/(" + DEVICE_DIRS + r")/", lambda m: f"{self.root}/{m.group(1)}/", text)
         script = pathlib.Path(self.tmp.name) / "safe_reboot.sh"
         script.write_text(text)
         env = dict(os.environ, PATH=f"{self.stub}:/usr/bin:/bin")
-        subprocess.run(["sh", str(script)], env=env, capture_output=True, text=True, timeout=30)
+        subprocess.run(["sh", str(script), *args], env=env, capture_output=True, text=True, timeout=30)
 
     def test_supervisors_stopped_before_reboot(self):
         pid = self.start_supervisor()
@@ -110,6 +111,19 @@ class SafeReboot(unittest.TestCase):
     def test_runs_without_supervisors(self):
         self.run_script()
         self.assertTrue(self.at_reboot.exists(), "reboot -f must still run when no supervisor pid file exists")
+
+    def test_refused_while_the_kernel_is_incomplete(self):
+        # /tmp/harmony_kernel_incomplete (update.sh): no bootable kernel, a restart would not come
+        # back; nothing is stopped either. --force restarts anyway.
+        (self.root / "tmp" / "harmony_kernel_incomplete").write_text("")
+        pid = self.start_supervisor()
+        time.sleep(0.3)
+        self.run_script()
+        self.assertFalse(self.at_reboot.exists(), "reboot -f ran with the kernel partition incomplete")
+        self.assertFalse((self.root / "tmp" / "harmony_stop").exists())
+        self.assertTrue(alive(pid), "the services were stopped although nothing restarts")
+        self.run_script("--force")
+        self.assertTrue(self.at_reboot.exists(), "--force must restart")
 
 
 if __name__ == "__main__":
