@@ -101,14 +101,182 @@ REMOTE_FALLBACK_SKINS = [111, 112, 102, 105, 99]
 # Logitech SUS Client
 # ==============================================================================
 
-def get_ssl_context() -> ssl.SSLContext:
-    """Normal certificate and host name checks. Both the update service and the download host
-    (CloudFront) have valid public certificates; with checks off, anyone on the path could hand
-    the tool a firmware image to flash, together with its MD5 values."""
-    return ssl.create_default_context()
+def is_cert_error(exc: object) -> bool:
+    """Check if an exception is an SSL certificate verification failure."""
+    if isinstance(exc, (ssl.SSLCertVerificationError, ssl.CertificateError)):
+        return True
+    if isinstance(exc, ssl.SSLError):
+        reason = (getattr(exc, "reason", "") or "")
+        target = f"{reason} {exc}".lower()
+        if "certificate_verify_failed" in target or "certificate verify failed" in target:
+            return True
+    if isinstance(exc, urllib.error.URLError):
+        reason = getattr(exc, "reason", None)
+        if isinstance(reason, BaseException) and reason is not exc:
+            if is_cert_error(reason):
+                return True
+        elif isinstance(reason, str):
+            r_lower = reason.lower()
+            if "certificate verify failed" in r_lower or "certificate_verify_failed" in r_lower:
+                return True
+        msg = str(exc).lower()
+        if "certificate verify failed" in msg or "certificate_verify_failed" in msg:
+            return True
+    if isinstance(exc, str):
+        exc_lower = exc.lower()
+        if "certificate verify failed" in exc_lower or "certificate_verify_failed" in exc_lower:
+            return True
+    return False
 
 
-def query_latest_firmware(skin_id: int, silent_on_empty: bool = False) -> Optional[dict[str, Any]]:
+
+def check_python_certificates() -> tuple[bool, str]:
+    """Check if Python's SSL context can verify public HTTPS certificates."""
+    try:
+        ctx = get_ssl_context(fallback_repo_bundle=False)
+        req = urllib.request.Request("https://sus.dhg.myharmony.com", headers={"User-Agent": "Mozilla/5.0"})
+        with urllib.request.urlopen(req, timeout=5, context=ctx) as probe:
+            probe.read(1)
+        return True, "Valid certificates available in system/Python store"
+    except urllib.error.HTTPError as e:
+        # HTTP status response confirms TLS handshake and certificate check passed
+        try:
+            e.read(1)
+            e.close()
+        except Exception:
+            pass
+        return True, "Valid certificates available in system/Python store"
+    except Exception as e:
+        if is_cert_error(e):
+            return False, f"Certificate verification failed: {e}"
+        paths = ssl.get_default_verify_paths()
+        has_ca = bool((paths.cafile and os.path.exists(paths.cafile)) or
+                      (paths.capath and os.path.isdir(paths.capath)) or
+                      (sys.platform == "win32"))
+        if has_ca:
+            return True, f"CA certificates present (network probe skipped: {e})"
+        return False, f"No default CA certificates found in Python installation ({e})"
+
+
+def install_python_certificates(verbose: bool = True) -> bool:
+    """Install or configure root certificates for Python (via certifi / macOS script)."""
+    success = False
+
+    # 1. On macOS, try the python.org Install Certificates.command script
+    if sys.platform == "darwin":
+        cmd_candidates = [
+            pathlib.Path(sys.executable).parent / "Install Certificates.command",
+            pathlib.Path(f"/Applications/Python {sys.version_info.major}.{sys.version_info.minor}/Install Certificates.command"),
+        ]
+        for script in cmd_candidates:
+            if script.is_file():
+                if verbose:
+                    print(f"[*] Running macOS certificate installer: {script}")
+                try:
+                    res = subprocess.run(["/bin/sh", str(script)], capture_output=True, text=True)
+                    if res.returncode == 0:
+                        if verbose:
+                            print("[+] Successfully installed certificates via macOS script.")
+                        success = True
+                        break
+                    elif verbose:
+                        print(f"[-] Script failed ({res.returncode}): {res.stderr.strip()}", file=sys.stderr)
+                except Exception as e:
+                    if verbose:
+                        print(f"[-] Failed to execute {script}: {e}", file=sys.stderr)
+
+    # 2. Try pip install certifi across all platforms
+    if verbose:
+        print("[*] Installing/updating 'certifi' via pip...")
+    try:
+        res = subprocess.run([sys.executable, "-m", "pip", "install", "--upgrade", "certifi"],
+                             capture_output=True, text=True)
+        if res.returncode == 0:
+            if verbose:
+                print("[+] Successfully installed 'certifi' package.")
+            success = True
+        elif verbose:
+            print(f"[-] pip install failed (exit {res.returncode}): {res.stderr.strip()}", file=sys.stderr)
+    except Exception as e:
+        if verbose:
+            print(f"[-] Failed to run pip: {e}", file=sys.stderr)
+
+    # 3. On macOS, if certifi is now importable, symlink it to OpenSSL cafile if possible
+    if sys.platform == "darwin":
+        try:
+            import certifi
+            openssl_dir, openssl_cafile = os.path.split(ssl.get_default_verify_paths().openssl_cafile or "")
+            if openssl_dir and openssl_cafile and os.path.isdir(openssl_dir):
+                target = os.path.join(openssl_dir, openssl_cafile)
+                if not os.path.exists(target):
+                    try:
+                        os.symlink(certifi.where(), target)
+                        if verbose:
+                            print(f"[+] Linked OpenSSL cafile {target} -> {certifi.where()}")
+                    except OSError:
+                        pass
+        except ImportError:
+            pass
+
+    return success
+
+
+def get_ssl_context(fallback_repo_bundle: bool = True) -> ssl.SSLContext:
+    """Create an SSL context with certificate verification.
+
+    Order of resolution:
+    1. 'certifi' package if installed (standard across all OS platforms)
+    2. Default system SSL context (Windows CryptoAPI, Linux ca-certificates)
+    3. Auto-install certificates on macOS if unconfigured
+    4. Repo-bundled curated CA bundle (payload/config/cacert.pem)
+    """
+    try:
+        import certifi
+        cafile = certifi.where()
+        if os.path.isfile(cafile):
+            return ssl.create_default_context(cafile=cafile)
+    except ImportError:
+        pass
+
+    # Detect missing certificates upfront on macOS
+    if sys.platform == "darwin":
+        paths = ssl.get_default_verify_paths()
+        has_ca = bool((paths.cafile and os.path.exists(paths.cafile)) or
+                      (paths.openssl_cafile and os.path.exists(paths.openssl_cafile)))
+        if not has_ca:
+            print("[!] Detected macOS Python without root certificates. Installing...", file=sys.stderr)
+            if install_python_certificates(verbose=True):
+                try:
+                    import certifi
+                    return ssl.create_default_context(cafile=certifi.where())
+                except ImportError:
+                    pass
+
+    repo_cacert = REPO_DIR / "payload" / "config" / "cacert.pem"
+    try:
+        ctx = ssl.create_default_context()
+        if not fallback_repo_bundle:
+            return ctx
+    except Exception:
+        ctx = None
+
+    if fallback_repo_bundle and repo_cacert.is_file():
+        paths = ssl.get_default_verify_paths()
+        needs_fallback = bool(sys.platform != "win32" and not (
+            (paths.cafile and os.path.exists(paths.cafile)) or
+            (paths.capath and os.path.isdir(paths.capath)) or
+            (paths.openssl_cafile and os.path.exists(paths.openssl_cafile))
+        ))
+        if needs_fallback:
+            return ssl.create_default_context(cafile=str(repo_cacert))
+
+    return ctx if ctx is not None else (
+        ssl.create_default_context(cafile=str(repo_cacert)) if repo_cacert.is_file() else ssl.create_default_context()
+    )
+
+
+def query_latest_firmware(skin_id: int, silent_on_empty: bool = False,
+                           record_error: Optional[list] = None) -> Optional[dict[str, Any]]:
     """Query Logitech SUS for the latest image update result for a given skin ID."""
     url = f"{SUS_BASE_URL}product/{skin_id}/unit/0/image/latest?trigger=usb&channel=production"
     headers = {
@@ -116,8 +284,22 @@ def query_latest_firmware(skin_id: int, silent_on_empty: bool = False) -> Option
         "Logitech-SUS-Key": SUS_API_KEY,
     }
     req = urllib.request.Request(url, headers=headers)
+    ctx = get_ssl_context()
     try:
-        with urllib.request.urlopen(req, timeout=10, context=get_ssl_context()) as resp:
+        try:
+            resp_cm = urllib.request.urlopen(req, timeout=10, context=ctx)
+        except Exception as e:
+            if is_cert_error(e):
+                repo_cacert = REPO_DIR / "payload" / "config" / "cacert.pem"
+                if repo_cacert.is_file():
+                    fallback_ctx = ssl.create_default_context(cafile=str(repo_cacert))
+                    resp_cm = urllib.request.urlopen(req, timeout=10, context=fallback_ctx)
+                else:
+                    raise
+            else:
+                raise
+
+        with resp_cm as resp:
             body = resp.read()
             # The service answers 204 with no body for products it no longer offers on that endpoint
             # (e.g. skin 99 retired in favor of skins 111/112).
@@ -131,9 +313,14 @@ def query_latest_firmware(skin_id: int, silent_on_empty: bool = False) -> Option
             if result and result.get("URI"):
                 return result
     except urllib.error.HTTPError as e:
-        if e.code != 404 and not silent_on_empty:
-            print(f"[-] HTTP Error {e.code} querying skin {skin_id}: {e.reason}", file=sys.stderr)
+        if e.code != 404:
+            if record_error is not None:
+                record_error.append(e)
+            if not silent_on_empty:
+                print(f"[-] HTTP Error {e.code} querying skin {skin_id}: {e.reason}", file=sys.stderr)
     except Exception as e:
+        if record_error is not None:
+            record_error.append(e)
         if not silent_on_empty:
             print(f"[-] Error querying skin {skin_id}: {e}", file=sys.stderr)
     return None
@@ -141,12 +328,21 @@ def query_latest_firmware(skin_id: int, silent_on_empty: bool = False) -> Option
 
 def query_latest_remote_firmware(silent_on_empty: bool = False) -> tuple[Optional[dict[str, Any]], int]:
     """Query Logitech SUS for latest remote firmware, falling back across compatible skins."""
+    errors: list[Exception] = []
     for skin in REMOTE_FALLBACK_SKINS:
-        res = query_latest_firmware(skin, silent_on_empty=True)
+        res = query_latest_firmware(skin, silent_on_empty=True, record_error=errors)
         if res and res.get("URI"):
             return res, skin
     if not silent_on_empty:
-        print(f"[-] Logitech's update service returned no firmware for the remote skins ({REMOTE_FALLBACK_SKINS}).", file=sys.stderr)
+        if errors:
+            last_err = errors[-1]
+            if is_cert_error(last_err):
+                print(f"[-] Failed to query Logitech update service due to SSL certificate error: {last_err}", file=sys.stderr)
+                print("[*] Tip: Run 'python tools/harmony_firmware.py install-certs' to configure root certificates.", file=sys.stderr)
+            else:
+                print(f"[-] Error connecting to Logitech update service: {last_err}", file=sys.stderr)
+        else:
+            print(f"[-] Logitech's update service returned no firmware for the remote skins ({REMOTE_FALLBACK_SKINS}).", file=sys.stderr)
     return None, DEFAULT_ELITE_SKIN
 
 
@@ -158,8 +354,22 @@ def download_file(url: str, dest_path: pathlib.Path, progress_desc: str = "Downl
     headers = {"User-Agent": "Mozilla/5.0"}
     req = urllib.request.Request(url, headers=headers)
 
+    ctx = get_ssl_context()
     try:
-        with urllib.request.urlopen(req, timeout=60, context=get_ssl_context()) as resp:
+        try:
+            resp_cm = urllib.request.urlopen(req, timeout=60, context=ctx)
+        except Exception as e:
+            if is_cert_error(e):
+                repo_cacert = REPO_DIR / "payload" / "config" / "cacert.pem"
+                if repo_cacert.is_file():
+                    fallback_ctx = ssl.create_default_context(cafile=str(repo_cacert))
+                    resp_cm = urllib.request.urlopen(req, timeout=60, context=fallback_ctx)
+                else:
+                    raise
+            else:
+                raise
+
+        with resp_cm as resp:
             total_size = int(resp.headers.get("Content-Length", 0))
             downloaded = 0
             block_size = 65536
@@ -199,6 +409,8 @@ def download_file(url: str, dest_path: pathlib.Path, progress_desc: str = "Downl
         if temp_path.is_file():
             temp_path.unlink()
         print(f"\n[-] Download failed: {e}", file=sys.stderr)
+        if is_cert_error(e):
+            print("[*] Tip: Run 'python tools/harmony_firmware.py install-certs' to configure root certificates.", file=sys.stderr)
         return False
     return False
 
@@ -673,10 +885,42 @@ def main():
     sub_flash.add_argument("--force", action="store_true",
                            help="Flash even if the bundle's intended skins do not list the skin the device reports")
 
+    # 5. check-certs
+    subparsers.add_parser("check-certs", help="Check Python SSL root certificate installation")
+
+    # 6. install-certs
+    subparsers.add_parser("install-certs", help="Install or update Python SSL certificates (via certifi / macOS installer)")
+
     args = parser.parse_args()
 
+    # ACTION: check-certs
+    if args.action == "check-certs":
+        ok, msg = check_python_certificates()
+        if ok:
+            print(f"[+] SSL Certificate Check: PASS ({msg})")
+            sys.exit(0)
+        else:
+            print(f"[-] SSL Certificate Check: FAIL ({msg})", file=sys.stderr)
+            print("[*] Tip: Run 'python tools/harmony_firmware.py install-certs' to install certificates.", file=sys.stderr)
+            sys.exit(1)
+
+    # ACTION: install-certs
+    elif args.action == "install-certs":
+        print("[*] Installing Python SSL root certificates...")
+        if install_python_certificates(verbose=True):
+            ok, msg = check_python_certificates()
+            if ok:
+                print(f"[+] Certificates successfully verified: {msg}")
+                sys.exit(0)
+            else:
+                print(f"[-] Installed certificates, but verification failed: {msg}", file=sys.stderr)
+                sys.exit(1)
+        else:
+            print("[-] Certificate installation failed.", file=sys.stderr)
+            sys.exit(1)
+
     # ACTION: check
-    if args.action == "check":
+    elif args.action == "check":
         skins_to_check = SKIN_NAMES.keys() if args.all_skins else [DEFAULT_HUB_SKIN, DEFAULT_ELITE_SKIN]
         print(f"[*] Querying Logitech SUS Platform for latest firmware:\n")
         print(f"{'Skin':<5} {'Device Name':<42} {'Version':<12} {'Size (B)':<10} {'URL'}")
