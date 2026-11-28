@@ -318,8 +318,9 @@ class WriteKernel(unittest.TestCase):
     def test_nothing_written_in_update_mode_removes_the_staged_root(self):
         # the old 6.18 kernel's init would write a staged root at its next boot
         hub, err = self.run_flash("3", staged_root="/cache/kernel6/rootfs.sqfs")
-        self.assertIn("may be restarted", err)
+        self.assertIn("started again", err)
         self.assertTrue(any(c.startswith("rm -f '/cache/kernel6/rootfs.sqfs'") for c in hub.cmds), hub.cmds)
+        self.assertTrue(any("init.sh start" in c for c in hub.cmds), "the services run again")
         _hub, err = self.run_flash("127")
         self.assertIn("wrote nothing", err, "hub_util did not run: nothing written")
 
@@ -354,9 +355,15 @@ class RunAgain(unittest.TestCase):
                 if remote.startswith("md5sum") and "rootfs.sqfs" in remote:
                     self.cmds.append(remote)
                     return f"{md5}  x\n" if md5 else ""
-                if remote.startswith(("ls /lib/firmware", "[ -d /cache-import/kernel6 ]")):
+                if remote.startswith("ls /lib/firmware"):
                     self.cmds.append(remote)
-                    return "ok\n" if remote.startswith("ls") else "y\n"
+                    return "ok\n"
+                if remote.startswith(f"cat {ik.BACKUP_MARK}"):
+                    self.cmds.append(remote)
+                    return self.mark
+                if remote.startswith("for f in"):   # sizes of stale staged files
+                    self.cmds.append(remote)
+                    return self.stale_out
                 return super().run(remote, check, timeout)
 
             def pull(self, remote, local):
@@ -365,31 +372,100 @@ class RunAgain(unittest.TestCase):
 
             def mtd(self, name):
                 return "/dev/mtd1"
-        return Again(root, free=free)
+        h = Again(root, free=free)
+        h.mark, h.stale_out = "", "0\n"
+        return h
 
     def test_stock_rerun_uses_the_staged_image(self):
-        hub = self.hub(self.md5, free="890")   # what the first run left free
+        # after a failed kernel write the first run's image takes the room: the second run needs
+        # only the scripts' room and takes no second backup (the first one, named by the mark in
+        # RAM, is the stock one)
+        hub = self.hub(self.md5, free="50")
+        bk = self.root / "bk" / "hub.invalid-20261128-120000"
+        bk.mkdir(parents=True)
+        for p in ik.BACKUP_PARTS:
+            (bk / f"{p}.bin").write_bytes(b"")
+        hub.mark = bk.name + "\n"
         inst = ik.Installer(hub, self.root, self.root, None, self.root / "bk")
         inst.rescue_bb = None
         wrote = []
         inst.write_kernel = lambda staged_root="": wrote.append(staged_root)
         inst.restart = lambda: None
-        scripts = self.root
         for s in ik.RESCUE_SCRIPTS:
-            (scripts / s).write_text("#!/bin/sh\n")
+            (self.root / s).write_text("#!/bin/sh\n")
         inst.from_stock()
         self.assertEqual(wrote, [""], "reached the kernel write")
         self.assertNotIn("/cache-import/kernel6/rootfs.sqfs.new", hub.pushed, "the staged image is kept")
         self.assertFalse([c for c in hub.cmds if c.startswith("pull ")], "no second backup")
 
-    def test_another_staged_image_goes_before_the_room_check(self):
+    def test_stock_run_without_a_complete_backup_backs_up(self):
+        # a mark whose backup is not on this PC (deleted, another PC) is no reason to skip it
+        hub = self.hub(self.md5, free="5000")
+        hub.mark = "hub.invalid-20261128-120000\n"
+        inst = ik.Installer(hub, self.root, self.root, None, self.root / "bk")
+        inst.rescue_bb = None
+        inst.write_kernel = lambda staged_root="": None
+        inst.restart = lambda: None
+        for s in ik.RESCUE_SCRIPTS:
+            (self.root / s).write_text("#!/bin/sh\n")
+        inst.from_stock()
+        self.assertEqual(len([c for c in hub.cmds if c.startswith("pull ")]), 6)
+        self.assertTrue(any(c.startswith("echo 'hub.invalid-") and ik.BACKUP_MARK in c for c in hub.cmds),
+                        "the mark names the new backup")
+
+    def test_update_rerun_with_the_image_staged_needs_no_room_for_it(self):
+        hub = self.hub(self.md5, free="50")
+        inst = ik.Installer(hub, self.root, self.root, None, self.root / "bk")
+        inst.rescue_bb = None
+        wrote = []
+        inst.write_kernel = lambda staged_root="": wrote.append(staged_root)
+        inst.restart = lambda: None
+        for s in ik.RESCUE_SCRIPTS:
+            (self.root / s).write_text("#!/bin/sh\n")
+        inst.update()
+        self.assertEqual(wrote, ["/cache/kernel6/rootfs.sqfs"])
+
+    def test_another_staged_image_goes_after_the_checks(self):
+        # another run's image is only noted (its room counts); stage() removes it before the push,
+        # a refusal removes nothing
         hub = self.hub("0" * 32, free="5000")
+        hub.stale_out = "3000\n"
         inst = ik.Installer(hub, self.root, self.root, None, self.root / "bk")
         inst.prepare_staged("/cache/kernel6")
         self.assertFalse(inst.rootfs_staged)
-        rm = next(c for c in hub.cmds if c.startswith("rm -f"))
-        self.assertIn("'/cache/kernel6/rootfs.sqfs'", rm)
-        self.assertIn("'/cache/kernel6/rootfs.sqfs.failed'", rm)
+        self.assertIn("/cache/kernel6/rootfs.sqfs", inst.stale)
+        self.assertEqual(inst.stale_kb, 3000)
+        self.assertFalse([c for c in hub.cmds if c.startswith("rm ")], hub.cmds)
+        for s in ik.RESCUE_SCRIPTS:
+            (self.root / s).write_text("#!/bin/sh\n")
+        inst.rescue_bb = None
+        inst.stage("/cache/kernel6", "/cache/kernel6")
+        first = next(c for c in hub.cmds if c.startswith("mkdir -p"))
+        self.assertIn("'/cache/kernel6/rootfs.sqfs'", first)
+        self.assertIn("'/cache/kernel6/rootfs.sqfs.failed'", first)
+
+    def test_refusal_removes_nothing(self):
+        hub = self.hub("0" * 32, free="")
+        inst = ik.Installer(hub, self.root, self.root, None, self.root / "bk")
+        with self.assertRaises(SystemExit) as ctx:
+            inst.update()
+        self.assertIn("Nothing was changed", str(ctx.exception))
+        self.assertFalse([c for c in hub.cmds if c.startswith("rm ") or "rm -f" in c], hub.cmds)
+
+    def test_old_layout_usb_mount_of_a_run_before(self):
+        # a second run in the same boot finds the data partition mounted at /tmp/k6data
+        hub = self.hub("", free="")
+        real = hub.run
+
+        def run(remote, check=True, timeout=600):
+            if remote == "cat /proc/mounts":
+                return "mtd:data /tmp/k6data jffs2 rw 0 0\n"
+            return real(remote, check, timeout)
+        hub.run = run
+        inst = ik.Installer(hub, self.root, self.root, None, self.root / "bk")
+        with self.assertRaises(SystemExit):
+            inst.from_old_layout()   # refused for room later, not by a second mount
+        self.assertFalse([c for c in hub.cmds if "mount -t jffs2" in c], hub.cmds)
 
     def test_update_refused_for_room_before_the_stop(self):
         hub = self.hub("", free="100")
@@ -450,7 +526,7 @@ class UpdateDuringOta(unittest.TestCase):
             inst = ik.Installer(hub, pathlib.Path(d), pathlib.Path(d), None, pathlib.Path(d))
             with self.assertRaises(SystemExit) as ctx:
                 inst.refuse_during_update()
-        self.assertIn("an update runs", str(ctx.exception))
+        self.assertIn("an update or a restart runs", str(ctx.exception))
         self.assertFalse([c for c in hub.cmds if "killall" in c], hub.cmds)
 
 
