@@ -658,7 +658,8 @@
     "bt_pin_waiting",
     "bt_pin_required",
     "bt_pair_select_device",
-    "btkey_cat_ps3"
+    "btkey_cat_ps3",
+    "plg_needs_version"
   ],
   "fr": [
     "map_action_help",
@@ -1318,7 +1319,8 @@
     "bt_pin_waiting",
     "bt_pin_required",
     "bt_pair_select_device",
-    "btkey_cat_ps3"
+    "btkey_cat_ps3",
+    "plg_needs_version"
   ],
   "nl": [
     "map_action_help",
@@ -1978,7 +1980,8 @@
     "bt_pin_waiting",
     "bt_pin_required",
     "bt_pair_select_device",
-    "btkey_cat_ps3"
+    "btkey_cat_ps3",
+    "plg_needs_version"
   ],
   "es": [
     "map_action_help",
@@ -2638,7 +2641,8 @@
     "bt_pin_waiting",
     "bt_pin_required",
     "bt_pair_select_device",
-    "btkey_cat_ps3"
+    "btkey_cat_ps3",
+    "plg_needs_version"
   ],
   "it": [
     "map_action_help",
@@ -3298,6 +3302,7 @@
     "bt_pin_waiting",
     "bt_pin_required",
     "bt_pair_select_device",
-    "btkey_cat_ps3"
+    "btkey_cat_ps3",
+    "plg_needs_version"
   ]
 }
