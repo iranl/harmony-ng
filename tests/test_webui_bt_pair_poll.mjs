@@ -1,0 +1,146 @@
+// Legacy web UI, device setup page, Bluetooth pairing (PR #297 review, pass 2, finding 2):
+// - the pairing poll follows pairing mode (bt-status host.pairing), which lasts up to 360 s (390 s
+//   with a held PIN request): a PIN host's second request still gets its prompt; a failed status
+//   read is no end; the poll stops a few ticks after pairing mode ends
+// - the PIN prompt: spaces are dropped, anything else that is not 1 to 16 digits asks again with
+//   the invalid-entry text, and only a dismissed prompt cancels the held request
+// setInterval and window.prompt are the test's own: each 2 s tick is run by hand.
+// Runs in Node with a stand-in DOM: no browser, no Hub.
+import assert from 'node:assert/strict';
+import { installFakeDom, makeChecker, tick, allowJsonImports } from './webui_fake_dom.mjs';
+
+const { body } = installFakeDom();
+await allowJsonImports();
+globalThis.location.hash = '';
+const PS3 = '00:11:22:33:44:03';
+const NONE = { state: 'none', addr: '', name: '' };
+const status = (pairing, pin = NONE, hosts = []) => ({
+  pid: 42, backend: 'btstack', state: 'running',
+  host: { addr: '', name: '', connected: false, pairing },
+  hosts, pin, remote: { addr: '00:00:00:00:00:00', connected: false },
+});
+let current = status(false);
+let statusFails = false;
+let posts = [];
+globalThis.fetch = async (url, opts) => {
+  const path = new URL(String(url), 'http://192.168.1.20/').pathname;
+  if (opts && opts.method === 'POST') {
+    posts.push(path + ' ' + opts.body);
+    return new Response(JSON.stringify({ ok: true, cancelled: false }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  }
+  if (path === '/api/bt-status' && statusFails) throw new TypeError('Failed to fetch');
+  const reply = path === '/api/bt-status' ? current
+    : path === '/api/inventory' ? { devices: [{ id: '7', name: 'PlayStation', type: 'BT' }], activities: [] } : {};
+  return new Response(JSON.stringify(reply), { status: 200, headers: { 'Content-Type': 'application/json' } });
+};
+const intervals = [];
+globalThis.setInterval = (fn) => { intervals.push({ fn, on: true }); return intervals.length; };
+globalThis.clearInterval = (id) => { if (intervals[id - 1]) intervals[id - 1].on = false; };
+let answers = [], prompts = [];
+globalThis.prompt = (text) => { prompts.push(text); return answers.length ? answers.shift() : null; };
+globalThis.alert = () => {};
+
+for (const [id, tag] of [['btnCurDevBtStartPair', 'button'], ['btnCurDevBtCancelPair', 'button'], ['curDevBtPairHelp', 'div'],
+  ['curDevBtPairStatusMsg', 'div'], ['curDevBtPairProfile', 'select']]) {
+  const e = document.createElement(tag); e.id = id; body.appendChild(e);
+}
+const quiet = [console.error, console.warn];
+console.error = console.warn = () => {};
+const { HarmonyApp } = await import('../android-app/src/app.js');
+const app = new HarmonyApp();
+const startBtn = document.getElementById('btnCurDevBtStartPair');
+if (!(startBtn.listeners.click || []).length) app.bindNavigationAndDeviceEvents();
+[console.error, console.warn] = quiet;
+app.inventory = { devices: [{ id: '7', name: 'PlayStation', type: 'BT' }] };
+app.currentTab = 'ir-studio';
+app.selectedIrDeviceId = '7';
+const en = (await import('../android-app/src/i18n/en.js')).default;
+
+const start = async () => {
+  intervals.length = 0; posts = []; prompts = []; answers = [];
+  app._btPairPollTimer = null; app._btPinPrompted = false;
+  current = status(true);
+  await startBtn.fire('click');
+  await tick(10);
+};
+// one 2 s tick of the poll with the given status; false once the poll has stopped
+const pollTick = async (st) => {
+  if (st) current = st;
+  const iv = intervals[intervals.length - 1];
+  if (!iv || !iv.on) return false;
+  await iv.fn();
+  await tick(5);
+  return iv.on;
+};
+const pins = () => posts.filter(p => p.startsWith('/api/bt-pairing-pin'));
+const held = status(true, { state: 'waiting', addr: PS3, name: '' }, [{ addr: PS3, name: 'Host ' + PS3, connected: true, paired: false }]);
+
+const t = makeChecker('Legacy web UI: device setup page, Bluetooth pairing poll and PIN prompt');
+
+await t.check('a code typed with spaces is sent without them, no cancel', async () => {
+  await start();
+  answers = ['1234 5678'];
+  await pollTick(held);
+  assert.deepEqual(pins(), ['/api/bt-pairing-pin {"pin":"12345678"}']);
+});
+
+await t.check('a bad entry asks again with the invalid-entry text; only the good code is sent', async () => {
+  await start();
+  answers = ['12a4', '842631'];
+  await pollTick(held);
+  assert.equal(prompts.length, 2);
+  assert.ok(prompts[1].includes(en.bt_pin_invalid), prompts[1]);
+  assert.deepEqual(pins(), ['/api/bt-pairing-pin {"pin":"842631"}']);
+});
+
+await t.check('a dismissed prompt cancels the held request', async () => {
+  await start();
+  answers = [null];
+  await pollTick(held);
+  assert.deepEqual(pins(), ['/api/bt-pairing-pin {"cancel":true}']);
+});
+
+await t.check('the poll runs as long as pairing mode: a second PIN request at 300 s still gets its prompt', async () => {
+  await start();
+  let n = 0;
+  while (n < 149 && await pollTick(status(true))) n++;
+  assert.equal(n, 149, 'the poll was still running at 298 s');
+  answers = ['842631'];
+  assert.ok(await pollTick(held));
+  assert.deepEqual(pins(), ['/api/bt-pairing-pin {"pin":"842631"}']);
+});
+
+await t.check('failed status reads do not stop it', async () => {
+  await start();
+  await pollTick(status(true));
+  statusFails = true;
+  let alive = true;
+  for (let i = 0; i < 60 && alive; i++) alive = await pollTick();
+  statusFails = false;
+  assert.ok(alive);
+});
+
+await t.check('it stops a few ticks after pairing mode ends with nothing paired', async () => {
+  await start();
+  await pollTick(status(true));
+  let n = 0;
+  while (await pollTick(status(false)) && n < 50) n++;
+  assert.ok(n >= 2 && n <= 4, `stopped after ${n + 1} ticks`);
+  assert.equal(startBtn.disabled, false);
+});
+
+await t.check('never past 400 s, even if the status keeps saying pairing', async () => {
+  await start();
+  let n = 0;
+  while (await pollTick(status(true)) && n < 400) n++;
+  assert.equal(n + 1, 201);
+});
+
+await t.check('a status without pairing mode ever on keeps the old 92 s', async () => {
+  await start();
+  let n = 0;
+  while (await pollTick(status(false)) && n < 400) n++;
+  assert.equal(n + 1, 46);
+});
+
+t.finish();

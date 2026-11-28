@@ -709,29 +709,55 @@ export class HarmonyAppEventsNav extends HarmonyAppIconPicker {
         await this.client.setBtPairing(true, 'Harmony Keyboard', devId, profile);
         if (profile === 'ps3') showToast(t('bt_discoverable_ps3'), 'success');
 
-        // Start polling for pairing completion
+        // Start polling for pairing completion. The poll follows pairing mode (host.pairing): a PIN
+        // host needs two rounds and pairing mode lasts up to 360 s (390 s with a held PIN request).
+        // A failed status read is no end. Without host.pairing ever seen on, the old 92 s apply.
         if (this._btPairPollTimer) clearInterval(this._btPairPollTimer);
         let pollAttempts = 0;
+        let seenPairing = false;
+        let ticksSincePairingEnded = -1;
+        const stopPoll = () => {
+          clearInterval(this._btPairPollTimer);
+          this._btPairPollTimer = null;
+          if (helpBox) helpBox.style.display = 'none';
+          if (startBtn) startBtn.disabled = false;
+        };
         this._btPairPollTimer = setInterval(async () => {
           pollAttempts++;
-          if (pollAttempts > 45) {
-            clearInterval(this._btPairPollTimer);
-            this._btPairPollTimer = null;
-            if (helpBox) helpBox.style.display = 'none';
-            if (startBtn) startBtn.disabled = false;
+          if (pollAttempts > (seenPairing ? 200 : 45)) {
+            stopPoll();
             return;
           }
           try {
             const btSt = await this.client.getBtStatus().catch(() => null);
+            if (btSt?.host?.pairing === true) {
+              seenPairing = true;
+              ticksSincePairingEnded = -1;
+            } else if (btSt && seenPairing && ticksSincePairingEnded < 0) {
+              ticksSincePairingEnded = 0;
+            }
             let newlyPairedAddr = '';
             // A legacy PIN host (e.g. a PS3) that refused 0000 asks for the code it shows
             const pin = btSt?.pin;
             const pinName = pin?.name || pin?.addr || t('bluetooth_host_default');
             if (pin?.state === 'waiting' && !this._btPinPrompted) {
               this._btPinPrompted = true;
-              const code = (window.prompt(tf('bt_pin_waiting', { name: pinName })) || '').trim();
-              if (/^\d{1,16}$/.test(code)) await this.client.sendBtPairingPin(code).catch(err => showToast(tf('error_msg', { error: err.message }), 'error'));
-              else await this.client.cancelBtPairingPin().catch(() => {});
+              // Spaces are dropped (a code typed in groups); anything else asks again. Only a
+              // dismissed prompt cancels the request.
+              let ask = tf('bt_pin_waiting', { name: pinName });
+              for (;;) {
+                const answer = window.prompt(ask);
+                if (answer === null || answer === undefined) {
+                  await this.client.cancelBtPairingPin().catch(() => {});
+                  break;
+                }
+                const code = String(answer).replace(/\s+/g, '');
+                if (/^\d{1,16}$/.test(code)) {
+                  await this.client.sendBtPairingPin(code).catch(err => showToast(tf('error_msg', { error: err.message }), 'error'));
+                  break;
+                }
+                ask = t('bt_pin_invalid') + '\n' + tf('bt_pin_waiting', { name: pinName });
+              }
             } else if (pin?.state !== 'waiting') {
               this._btPinPrompted = false;
             }
@@ -781,7 +807,10 @@ export class HarmonyAppEventsNav extends HarmonyAppIconPicker {
                 if (startBtn) startBtn.disabled = false;
                 this.updateStudioDeviceView();
               }, 1200);
+              return;
             }
+            // Pairing mode ended without a new host: a few more ticks for the Hub's own device link
+            if (ticksSincePairingEnded >= 0 && ++ticksSincePairingEnded > 3) stopPoll();
           } catch { }
         }, 2000);
       } catch (err) {
