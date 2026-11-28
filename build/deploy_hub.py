@@ -440,14 +440,28 @@ class HubDeployer:
                 else:
                     print(f"[-] Hub services are NOT running. Start them with: ssh {self.hub_user}@{self.hub_host} /data/harmony/init.sh start", file=sys.stderr)
 
-    def wait_for_services(self) -> str:
-        """PIDs of the Hub daemons once they run (up to about 11 s), or "" """
-        for attempt in range(5):
-            time.sleep(3 if attempt == 0 else 2)
-            procs = self.run_ssh("pidof hub_daemon hub_rf hub_btstack 2>/dev/null || true").stdout.strip()
-            if procs:
-                return procs
+    SERVICES = "hub_daemon hub_rf hub_btstack"
+
+    def service_pids(self) -> set[str]:
+        """PIDs of the Hub daemons running now"""
+        out = self.run_ssh(f"pidof {self.SERVICES} 2>/dev/null || true").stdout
+        return set(out.split())
+
+    def wait_for_services(self, old: frozenset[str] = frozenset(), timeout: float = 60) -> str:
+        """PIDs of the Hub daemons once hub_daemon runs as a new process (not one of old, the PIDs
+        from before the restart), or "" after timeout seconds. "init.sh restart" stops the old
+        ones first (up to about 10 s: plugins get 5 s to end) and the start takes a few more
+        seconds: a check after 11 s found none on a healthy Hub, or found the old ones."""
+        time.sleep(3)
+        for attempt in range(int(timeout // 2)):
+            if attempt:
+                time.sleep(2)
+            out = self.run_ssh("pidof hub_daemon 2>/dev/null || true").stdout.split()
+            if any(p not in old for p in out):
+                return " ".join(sorted(self.service_pids(), key=int))
         return ""
+
+    FLUSH_CMD = "/data/harmony/bin/hub_sync 2>/dev/null || /cache/bin/sync 2>/dev/null || sync 2>/dev/null || true"
 
     RESTART_CMD = (
         "chmod +x /data/harmony/bin/* /data/harmony/*.sh /data/harmony/init.sh 2>/dev/null || true; "
@@ -459,6 +473,55 @@ class HubDeployer:
         "rm -f /tmp/harmony_stop 2>/dev/null || true; "
         "if [ -x /data/harmony/init.sh ]; then /data/harmony/init.sh restart >/dev/null 2>&1 & fi"
     )
+
+    def finish_services(self) -> bool:
+        """Step 5: reboot, hot restart, or (web UI only) just flush the flash. False when the
+        services did not come back after a restart."""
+        # Safe reboot OR hot service restart (none for the web UI alone: hub_daemon reads the
+        # files in /cache/www at each request, so the new ones are served at once)
+        if self.dry_run:
+            if self.reboot_hub:
+                action = "reboot the Hub (safe_reboot.sh)"
+            elif self.webui_only:
+                action = "flush the NOR flash buffers (web UI only: no service restart)"
+            else:
+                action = "restart hub services (init.sh restart)"
+            print(f"[5/5] [dry-run] would {action}")
+            print(f"=== Dry run for {self.hub_host} complete: nothing was changed. ===")
+        elif self.webui_only and not self.reboot_hub:
+            print("[5/5] Flushing NOR flash buffers (web UI only: services keep running)...")
+            self.run_ssh(self.FLUSH_CMD)
+            procs = " ".join(sorted(self.service_pids(), key=int))
+            if procs:
+                print(f"=== Web UI deployed to {self.hub_host}: served now, no restart (PIDs: {procs}). ===")
+            else:
+                print(f"[!] Web UI deployed to {self.hub_host}, but no Hub service is running: start them with "
+                      f"ssh {self.hub_user}@{self.hub_host} /data/harmony/init.sh start", file=sys.stderr)
+        elif self.reboot_hub:
+            print("[5/5] Verifying system shell and flushing NOR flash buffers (rebooting)...")
+            reboot_cmd = (
+                'if ! /bin/sh -c "true" 2>/dev/null; then echo "[-] CRITICAL: /bin/sh verification failed. Aborting reboot!"; exit 1; fi; '
+                "chmod +x /data/harmony/safe_reboot.sh 2>/dev/null || true; "
+                "ln -sf /data/harmony/safe_reboot.sh /data/harmony/bin/safe_reboot.sh 2>/dev/null || true; "
+                "ln -sf /data/harmony/bin/hub_sync /data/harmony/bin/sync 2>/dev/null || true; "
+                "(sleep 2 && /data/harmony/safe_reboot.sh) >/dev/null 2>&1 &"
+            )
+            self.services_stopped = False
+            self.run_ssh(reboot_cmd)
+            print(f"=== Deployment to {self.hub_host} Complete! Hub is rebooting safely. ===")
+        else:
+            print("[5/5] Flushing NOR flash buffers and hot-restarting services (no reboot)...")
+            old = frozenset(self.service_pids())
+            self.services_stopped = False
+            self.run_ssh(self.RESTART_CMD)
+            procs = self.wait_for_services(old)
+            if procs:
+                print(f"=== Deployment to {self.hub_host} Complete! Hub services running (PIDs: {procs}). ===")
+            else:
+                print(f"[-] Deployment to {self.hub_host}: files copied, but hub_daemon did not start again "
+                      f"within 60 s of the restart. Check /tmp/harmony-init.log on the Hub.", file=sys.stderr)
+                return False
+        return True
 
     def _deploy(self) -> bool:
         print("=== Harmony Hub Firmware Deployment ===")
@@ -956,34 +1019,9 @@ class HubDeployer:
         if not self.dry_run:
             self.run_ssh("chmod 755 /cache/www /cache/www/assets 2>/dev/null || true")
 
-        # 5. Safe reboot OR hot service restart
-        if self.dry_run:
-            action = "reboot the Hub (safe_reboot.sh)" if self.reboot_hub else "restart hub services (init.sh start)"
-            print(f"[5/5] [dry-run] would {action}")
-            print(f"=== Dry run for {self.hub_host} complete: nothing was changed. ===")
-        elif self.reboot_hub:
-            print("[5/5] Verifying system shell and flushing NOR flash buffers (rebooting)...")
-            reboot_cmd = (
-                'if ! /bin/sh -c "true" 2>/dev/null; then echo "[-] CRITICAL: /bin/sh verification failed. Aborting reboot!"; exit 1; fi; '
-                "chmod +x /data/harmony/safe_reboot.sh 2>/dev/null || true; "
-                "ln -sf /data/harmony/safe_reboot.sh /data/harmony/bin/safe_reboot.sh 2>/dev/null || true; "
-                "ln -sf /data/harmony/bin/hub_sync /data/harmony/bin/sync 2>/dev/null || true; "
-                "(sleep 2 && /data/harmony/safe_reboot.sh) >/dev/null 2>&1 &"
-            )
-            self.services_stopped = False
-            self.run_ssh(reboot_cmd)
-            print(f"=== Deployment to {self.hub_host} Complete! Hub is rebooting safely. ===")
-        else:
-            print("[5/5] Flushing NOR flash buffers and hot-restarting services (no reboot)...")
-            self.services_stopped = False
-            self.run_ssh(self.RESTART_CMD)
-            procs = self.wait_for_services()
-            if procs:
-                print(f"=== Deployment to {self.hub_host} Complete! Hub services running (PIDs: {procs}). ===")
-            else:
-                print(f"[-] Deployment to {self.hub_host}: files copied, but no Hub service is running "
-                      f"(pidof found none). Check /tmp/harmony-init.log on the Hub.", file=sys.stderr)
-                return False
+        # 5. Reboot, hot restart, or nothing to restart (web UI only)
+        if not self.finish_services():
+            return False
 
         if self.deploy_failures:
             print("[-] These files were not deployed; Hub runs with old copies:", file=sys.stderr)
@@ -995,6 +1033,9 @@ class HubDeployer:
 
 
 def main() -> None:
+    # progress (stdout) and errors (stderr) in the order they happen, also through a pipe or a log
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(line_buffering=True)
     parser = argparse.ArgumentParser(description="Deploy firmware, WebUI, and configuration to Logitech Harmony Hub")
     parser.add_argument("host", nargs="?", help="Harmony Hub IP or hostname")
     parser.add_argument("--host", "-H", dest="flag_host", help="Harmony Hub IP or hostname (alternative)")
@@ -1008,7 +1049,7 @@ def main() -> None:
     )
     parser.add_argument("--ui-legacy", "--legacy-ui", "--old-ui", action="store_true", help="Alias for --ui=legacy")
     parser.add_argument("--ui-new", "--new-ui", action="store_true", help="Alias for --ui=new")
-    parser.add_argument("--webui-only", "--ui-only", action="store_true", help="Deploy Web UI assets only to /cache/www")
+    parser.add_argument("--webui-only", "--ui-only", action="store_true", help="Deploy Web UI assets only to /cache/www (no service restart: served at once)")
     parser.add_argument("--reboot", action="store_true", help="Reboot Hub safely after deployment (default: hot restart)")
     parser.add_argument("--dry-run", "-n", action="store_true", help="Read Hub state and report changes without modifying Hub")
     parser.add_argument("--no-backup", action="store_true", help="Skip pre-deployment backup")

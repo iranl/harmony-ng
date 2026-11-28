@@ -350,8 +350,24 @@ fi
 _net_mgr=""
 [ -x /data/harmony/network_manager.sh ] && _net_mgr=/data/harmony/network_manager.sh
 [ -z "$_net_mgr" ] && [ -x /data/harmony/bin/network_manager.sh ] && _net_mgr=/data/harmony/bin/network_manager.sh
+# Once per boot. "init.sh stop" leaves the network as it is (Wi-Fi, DHCP, the monitor), so a later
+# start (init.sh restart, which every deploy runs) only starts the monitor again if it is gone.
+# The boot sequence run again on a Hub already on the network switched the USB port to host
+# mode a second time (start_usb_eth.sh) and waited for a USB computer while Wi-Fi was up.
+NET_BOOTED=/tmp/harmony_network_booted
 if [ -n "$_net_mgr" ]; then
-  "$_net_mgr" boot >> "$LOG" 2>&1 &
+  if [ ! -f "$NET_BOOTED" ]; then
+    touch "$NET_BOOTED" 2>/dev/null || true
+    "$_net_mgr" boot >> "$LOG" 2>&1 &
+  else
+    _mon=$(cat /var/run/hub_net_monitor.pid 2>/dev/null)
+    if [ -n "$_mon" ] && [ -d "/proc/$_mon" ]; then
+      echo "$(date) network already set up this boot, monitor running (PID $_mon)" >> "$LOG"
+    else
+      echo "$(date) network already set up this boot, starting its monitor again" >> "$LOG"
+      "$_net_mgr" start_monitor >> "$LOG" 2>&1
+    fi
+  fi
 fi
 
 # 6. Unified Hub Daemon (WebUI & API on 8089)

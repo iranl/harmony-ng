@@ -7,6 +7,9 @@ the deployment after the services were stopped. The services must then be starte
 When pidof finds no service at the end, the run must not report success. After the stop,
 the files of the removed recovery access point are deleted and no hub_portal or hub_dhcpd
 link is made.
+A --webui-only deploy restarts nothing (hub_daemon reads /cache/www at each request): a
+restart there took the Hub off the network. After a restart only a new hub_daemon (a PID not
+running before it) counts as the services being back.
 """
 
 from __future__ import annotations
@@ -139,6 +142,55 @@ class DeployHubRestart(unittest.TestCase):
         for c in links:
             self.assertNotIn("hub_portal", c)
             self.assertNotIn("hub_dhcpd", c)
+
+    def test_webui_only_restarts_nothing(self):
+        d = self.make(ui="legacy")
+        d.webui_only = True
+        d.www_dir = REPO_DIR / "nonexistent_www"
+        result, out = self.run_deploy(d, lambda cmd: subprocess.CompletedProcess(cmd, 0, "", ""))
+        self.assertIs(result, True, out)
+        for c in self.ssh:
+            self.assertNotIn("init.sh restart", c, "a web UI deploy restarted the services")
+            self.assertNotIn("init.sh stop", c, "a web UI deploy stopped the services")
+            self.assertNotIn("safe_reboot", c)
+        self.assertIn(deploy_hub.HubDeployer.FLUSH_CMD, self.ssh, "the flash was not flushed")
+        self.assertIn("no restart", out)
+
+    def test_webui_only_dry_run_says_no_restart(self):
+        d = self.make(ui="legacy")
+        d.webui_only = True
+        d.dry_run = True
+        d.www_dir = REPO_DIR / "nonexistent_www"
+        _, out = self.run_deploy(d, lambda cmd: subprocess.CompletedProcess(cmd, 0, "", ""))
+        self.assertIn("no service restart", out)
+        self.assertNotIn("restart hub services", out)
+
+    def test_old_daemon_pids_do_not_count_as_restarted(self):
+        """pidof still showing the PIDs from before the restart is not a restart"""
+        d = self.make()
+        seq = iter(["5 6 7", "5", "5", "", "", "42", "42 43 44"])
+
+        def fake_ssh(cmd):
+            self.ssh.append(cmd)
+            return subprocess.CompletedProcess(cmd, 0, next(seq) if cmd.startswith("pidof") else "", "")
+
+        d.run_ssh = fake_ssh
+        d.services_stopped = True  # a full deploy stopped them; the old PIDs are read anyway
+        with mock.patch.object(deploy_hub.time, "sleep", lambda s: None), \
+             contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertTrue(d.finish_services())
+        self.assertIn("42 43 44", out.getvalue())
+        polls = [c for c in self.ssh if c == "pidof hub_daemon 2>/dev/null || true"]
+        self.assertEqual(len(polls), 5, "returned before a new hub_daemon ran")
+
+    def test_restart_waits_long_enough(self):
+        """A restart takes 10-20 s on the Hub; the wait covers at least 45 s"""
+        d = self.make(pidof="")
+        sleeps: list[float] = []
+        with mock.patch.object(deploy_hub.time, "sleep", sleeps.append):
+            self.assertEqual(d.wait_for_services(), "")
+        self.assertGreaterEqual(sum(sleeps), 45)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
