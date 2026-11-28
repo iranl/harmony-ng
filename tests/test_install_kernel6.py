@@ -557,13 +557,24 @@ class RollbackWait(unittest.TestCase):
             self.assertIn("state=gone", out)
             # gone during the write: not "still writing" for ever, and not "did not happen"
             self.assertEqual(rk.restore_state(out), ("stopped", "restore: writing root"))
+            # the log is read with builtins: the same answer with no grep or tail in PATH
+            import os
+            noext = subprocess.run(["/bin/sh", "-c", rk.poll_cmd(str(p.pid), boot, str(log))], capture_output=True,
+                                   text=True, check=False, env={**os.environ, "PATH": "/nonexistent"}).stdout
+            self.assertIn("wrote=1", noext)
+            self.assertIn("last=restore: writing root", noext)
+            log.unlink()
+            self.assertIn("nolog=1", run(p.pid, boot))
 
     def test_states(self):
         self.assertEqual(rk.restore_state("state=gone\nrel=2.6.31-g89d565c\nwrote=\nlast=\n")[0], "done")
         self.assertEqual(rk.restore_state("state=gone\nrel=6.18.65-harmony\nwrote=3\n"
                                           "last=restore: written, restarting\n")[0], "restarting")
-        # grep could not run (root partition rewritten) and the process is gone: stopped, not "did not happen"
-        self.assertEqual(rk.restore_state("state=gone\nrel=\nwrote=\nlast=\n")[0], "stopped")
+        # written and hub_util still there (reboot() blocked): restarting, not "still writing"
+        self.assertEqual(rk.restore_state("state=run\nrel=6.18.65-harmony\nwrote=3\n"
+                                          "last=restore: written, restarting\n")[0], "restarting")
+        # the Hub restarted into 6.18: the log is gone
+        self.assertEqual(rk.restore_state("state=gone\nrel=6.18.65-harmony\nnolog=1\n")[0], "no_log")
         self.assertEqual(rk.restore_state("state=gone\nrel=6.18.65-harmony\nwrote=0\n"
                                           "last=restore: nothing written\n")[0], "not_started")
         self.assertEqual(rk.restore_state(""), ("", ""), "no answer: ask again")
@@ -599,8 +610,10 @@ class RollbackWait(unittest.TestCase):
 
         def sleep(sec):
             t[0] += sec
-        rk.wait_restore(Hub(), "123", "b", sleep=sleep, now=lambda: t[0])   # returns at the limit
+        with self.assertRaises(SystemExit) as ctx:   # ends at the limit
+            rk.wait_restore(Hub(), "123", "b", sleep=sleep, now=lambda: t[0])
         self.assertLess(t[0], 60 + 600 + 20)
+        self.assertIn("did not restart", str(ctx.exception))
 
 
 class DatacacheImage(unittest.TestCase):

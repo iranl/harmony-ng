@@ -115,37 +115,42 @@ def keyvals(out: str) -> dict:
 
 
 def poll_cmd(pid: str, boot: str, log: str = "/tmp/rb/log") -> str:
-    """Whether hub_util restore still runs, asked first with shell builtins only (read, [, echo):
-    while the root partition is rewritten, nothing may be loadable from it. The boot id keeps a
-    pid of another boot from counting. Without a pid: ps, as before."""
+    """Whether hub_util restore still runs and what its log says, read with shell builtins only
+    (read, [, case, echo, $((...))): while the root partition is rewritten, nothing may be
+    loadable from it. The boot id keeps a pid of another boot from counting. Without a pid: ps,
+    as before. "nolog=1" when the log is gone (the Hub restarted)."""
     if pid.isdigit():
         same_boot = f'b=""; read b < /proc/sys/kernel/random/boot_id 2>/dev/null; [ "$b" = "{boot}" ] && ' if boot else ""
-        alive = f'if {same_boot}[ -d /proc/{pid} ]; then echo state=run; else echo state=gone; fi' 
+        alive = f"if {same_boot}[ -d /proc/{pid} ]; then echo state=run; else echo state=gone; fi"
     else:
         alive = ("if [ \"$(ps | grep -c '[r]b/hub_util restore')\" != 0 ]; then echo state=run; "
                  "else echo state=gone; fi")
-    return (f"{alive}; echo \"rel=$(uname -r 2>/dev/null)\"; "
-            f"echo \"wrote=$(grep -c 'restore: writing' {log} 2>/dev/null)\"; "
-            f"echo \"last=$(tail -n 1 {log} 2>/dev/null)\"")
+    logread = (f'if [ -f {log} ]; then w=0; l=""; while IFS= read -r x; do l="$x"; '
+               f'case "$x" in "restore: writing"*) w=$((w + 1));; esac; done < {log}; '
+               'echo "wrote=$w"; echo "last=$l"; else echo nolog=1; fi')
+    return f'{alive}; echo "rel=$(uname -r 2>/dev/null)"; {logread}'
 
 
 def restore_state(out: str) -> tuple[str, str]:
-    """From poll_cmd's output: ("done", kernel) on the stock kernel, ("writing", last log line)
-    while hub_util restore runs, ("restarting", last line) when it wrote everything and restarts
-    the Hub, ("stopped", last line) when it ended during the write on the 6.18 system (also when
-    grep could not run: the root partition is being rewritten), ("not_started", last line) when
-    it wrote nothing, ("", "") without an answer."""
+    """From poll_cmd's output: ("done", kernel) on the stock kernel, ("restarting", last log
+    line) when hub_util restore wrote everything and restarts the Hub (whether or not it is
+    still there), ("writing", last line) while it runs, ("stopped", last line) when it ended
+    during the write on the 6.18 system, ("not_started", last line) when it wrote nothing,
+    ("no_log", "") when the Hub runs the 6.18 system without the log (it restarted), ("", "")
+    without an answer."""
     kv = keyvals(out)
     rel, last = kv.get("rel", "").strip(), kv.get("last", "").strip()
     if rel.startswith("2.6.31"):
         return "done", rel
     if "state" not in kv:
         return "", ""
-    if kv["state"] == "run":
-        return "writing", last
     if last.startswith("restore: written"):
         return "restarting", last
-    if kv.get("wrote", "").strip() != "0":
+    if kv["state"] == "run":
+        return "writing", last
+    if "nolog" in kv:
+        return "no_log", ""
+    if kv.get("wrote", "").strip() not in ("", "0"):
         return "stopped", last
     return "not_started", last
 
@@ -155,6 +160,7 @@ def wait_restore(hub, pid: str, boot: str, sleep=time.sleep, now=time.time) -> N
     # 2026-11-28).
     sleep(60)
     end = now() + 600
+    state = ""
     while now() < end:
         if hub.reachable():
             try:
@@ -171,14 +177,20 @@ def wait_restore(hub, pid: str, boot: str, sleep=time.sleep, now=time.time) -> N
             elif state == "restarting":
                 print(f"  written, the Hub restarts: {info}")   # no new limit: the restart must come
             elif state == "stopped":
-                raise SystemExit(f"Error: hub_util restore ended during the write ({info or 'no log'}): the flash is "
+                raise SystemExit(f"Error: hub_util restore ended during the write ({info}): the flash is "
                                  "incomplete. Do not restart or unplug the Hub: run this tool again now, while the "
                                  "6.18 system still answers (else the serial console, "
                                  "docs/OFFLINE_UNBRICK_AND_ROOT_GUIDE.md).")
             elif state == "not_started":
                 raise SystemExit("Error: the Hub still runs the 6.18 system: the restore did not happen "
-                                 f"({info or 'no log'}). See /tmp/rb/log (gone after a restart) or run it by hand.")
+                                 f"({info or 'no log'}). See /tmp/rb/log or run it by hand.")
+            elif state == "no_log":
+                raise SystemExit("Error: the Hub restarted and runs the 6.18 system; the restore's log is gone, so "
+                                 "it did not finish. Run this tool again.")
         sleep(10)
+    if state == "restarting":
+        raise SystemExit("Error: the stock firmware is written, but the Hub did not restart: unplug it and plug "
+                         "it in again.")
     print("The Hub does not answer over SSH: the write may still be running (do not cut the power), or the "
           "stock firmware of the backup does not run SSH on this network. Check its light; the serial "
           "console shows the boot.")
