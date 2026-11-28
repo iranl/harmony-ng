@@ -10,8 +10,10 @@ record the contexts with urllib.request.urlopen replaced; no test opens a networ
 from __future__ import annotations
 
 import contextlib
+import importlib.util
 import io
 import pathlib
+import shutil
 import ssl
 import sys
 import tempfile
@@ -171,6 +173,43 @@ class FirmwareCertificates(unittest.TestCase):
         self.assertIn("certificate verify failed", err)
         for ctx in opener.contexts:
             self.assert_verified(ctx)
+
+    def load_release_copy(self, bundle: str) -> object:
+        """The tool as the release bundles ship it: tools/harmony_firmware.py, CA file in config/."""
+        root = pathlib.Path(self.tmp.name) / bundle
+        (root / "tools").mkdir(parents=True)
+        (root / "config").mkdir()
+        for name in ("harmony_firmware.py", "harmony_hid.py"):
+            shutil.copy(REPO_DIR / "tools" / name, root / "tools" / name)
+        shutil.copy(BUNDLED_CA, root / "config" / "cacert.pem")
+        spec = importlib.util.spec_from_file_location(f"harmony_firmware_{bundle}", root / "tools" / "harmony_firmware.py")
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        self.assertEqual(mod.REPO_DIR, root)
+        return mod
+
+    def test_release_bundle_retry_uses_config_cacert(self):
+        mod = self.load_release_copy("harmony-hub-v3.1.1")
+        opener = Urlopen(fail_first=1)
+        with patch("urllib.request.urlopen", side_effect=opener):
+            res, _ = self.call_quiet(mod.query_latest_firmware, 111)
+        self.assertIsNotNone(res, "no retry in the release layout")
+        self.assertEqual(len(opener.contexts), 2)
+        self.assert_verified(opener.contexts[-1])
+        self.assertEqual(ca_set(opener.contexts[-1]), bundled_ca_set())
+
+        dest = pathlib.Path(self.tmp.name) / "fw.hfw2"
+        opener = Urlopen(body=b"firmware", fail_first=1)
+        with patch("urllib.request.urlopen", side_effect=opener):
+            ok, _ = self.call_quiet(mod.download_file, "https://example.invalid/fw.hfw2", dest)
+        self.assertTrue(ok)
+        self.assertEqual(ca_set(opener.contexts[-1]), bundled_ca_set())
+
+    def test_release_bundles_ship_the_ca_file(self):
+        text = (REPO_DIR / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
+        for staging in ("staging_hub", "staging_remote"):
+            with self.subTest(staging=staging):
+                self.assertRegex(text, rf"cp -[rf]+ payload/config/(\*|cacert\.pem) {staging}/config/")
 
     def test_remote_query_reports_connection_error(self):
         opener = Urlopen(fail_first=99, error=lambda: urllib.error.URLError("Connection refused"))

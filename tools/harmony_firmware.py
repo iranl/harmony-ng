@@ -221,6 +221,15 @@ def install_python_certificates(verbose: bool = True) -> bool:
     return success
 
 
+def bundled_cacert() -> Optional[pathlib.Path]:
+    """The CA file shipped with the tools: payload/config/cacert.pem in a repository checkout,
+    config/cacert.pem in the Hub and remote release bundles (.github/workflows/release.yml)."""
+    for path in (REPO_DIR / "payload" / "config" / "cacert.pem", REPO_DIR / "config" / "cacert.pem"):
+        if path.is_file():
+            return path
+    return None
+
+
 def get_ssl_context(fallback_repo_bundle: bool = True) -> ssl.SSLContext:
     """Create an SSL context with certificate verification.
 
@@ -252,7 +261,7 @@ def get_ssl_context(fallback_repo_bundle: bool = True) -> ssl.SSLContext:
                 except ImportError:
                     pass
 
-    repo_cacert = REPO_DIR / "payload" / "config" / "cacert.pem"
+    repo_cacert = bundled_cacert()
     try:
         ctx = ssl.create_default_context()
         if not fallback_repo_bundle:
@@ -260,7 +269,7 @@ def get_ssl_context(fallback_repo_bundle: bool = True) -> ssl.SSLContext:
     except Exception:
         ctx = None
 
-    if fallback_repo_bundle and repo_cacert.is_file():
+    if fallback_repo_bundle and repo_cacert:
         paths = ssl.get_default_verify_paths()
         needs_fallback = bool(sys.platform != "win32" and not (
             (paths.cafile and os.path.exists(paths.cafile)) or
@@ -271,7 +280,7 @@ def get_ssl_context(fallback_repo_bundle: bool = True) -> ssl.SSLContext:
             return ssl.create_default_context(cafile=str(repo_cacert))
 
     return ctx if ctx is not None else (
-        ssl.create_default_context(cafile=str(repo_cacert)) if repo_cacert.is_file() else ssl.create_default_context()
+        ssl.create_default_context(cafile=str(repo_cacert)) if repo_cacert else ssl.create_default_context()
     )
 
 
@@ -290,8 +299,8 @@ def query_latest_firmware(skin_id: int, silent_on_empty: bool = False,
             resp_cm = urllib.request.urlopen(req, timeout=10, context=ctx)
         except Exception as e:
             if is_cert_error(e):
-                repo_cacert = REPO_DIR / "payload" / "config" / "cacert.pem"
-                if repo_cacert.is_file():
+                repo_cacert = bundled_cacert()
+                if repo_cacert:
                     fallback_ctx = ssl.create_default_context(cafile=str(repo_cacert))
                     resp_cm = urllib.request.urlopen(req, timeout=10, context=fallback_ctx)
                 else:
@@ -360,8 +369,8 @@ def download_file(url: str, dest_path: pathlib.Path, progress_desc: str = "Downl
             resp_cm = urllib.request.urlopen(req, timeout=60, context=ctx)
         except Exception as e:
             if is_cert_error(e):
-                repo_cacert = REPO_DIR / "payload" / "config" / "cacert.pem"
-                if repo_cacert.is_file():
+                repo_cacert = bundled_cacert()
+                if repo_cacert:
                     fallback_ctx = ssl.create_default_context(cafile=str(repo_cacert))
                     resp_cm = urllib.request.urlopen(req, timeout=60, context=fallback_ctx)
                 else:
