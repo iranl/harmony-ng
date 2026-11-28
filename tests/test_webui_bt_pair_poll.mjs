@@ -4,6 +4,8 @@
 //   read is no end; the poll stops a few ticks after pairing mode ends
 // - the PIN prompt: spaces are dropped, anything else that is not 1 to 16 digits asks again with
 //   the invalid-entry text, and only a dismissed prompt cancels the held request
+// - (pass 2, smaller point) only a host that was not known when pairing started is linked to the
+//   device: a host paired earlier that reconnects during pairing mode is not
 // setInterval and window.prompt are the test's own: each 2 s tick is run by hand.
 // Runs in Node with a stand-in DOM: no browser, no Hub.
 import assert from 'node:assert/strict';
@@ -56,10 +58,10 @@ app.currentTab = 'ir-studio';
 app.selectedIrDeviceId = '7';
 const en = (await import('../android-app/src/i18n/en.js')).default;
 
-const start = async () => {
+const start = async (before = status(false)) => {
   intervals.length = 0; posts = []; prompts = []; answers = [];
   app._btPairPollTimer = null; app._btPinPrompted = false;
-  current = status(true);
+  current = before;
   await startBtn.fire('click');
   await tick(10);
 };
@@ -73,6 +75,7 @@ const pollTick = async (st) => {
   return iv.on;
 };
 const pins = () => posts.filter(p => p.startsWith('/api/bt-pairing-pin'));
+const links = () => posts.filter(p => p.startsWith('/api/bt-link-device'));
 const held = status(true, { state: 'waiting', addr: PS3, name: '' }, [{ addr: PS3, name: 'Host ' + PS3, connected: true, paired: false }]);
 
 const t = makeChecker('Legacy web UI: device setup page, Bluetooth pairing poll and PIN prompt');
@@ -141,6 +144,26 @@ await t.check('a status without pairing mode ever on keeps the old 92 s', async 
   let n = 0;
   while (await pollTick(status(false)) && n < 400) n++;
   assert.equal(n + 1, 46);
+});
+
+const SHIELD = { addr: '00:11:22:33:44:02', name: 'Shield', connected: false, paired: true };
+const NEW = { addr: '00:11:22:33:44:05', name: 'Living TV', connected: false, paired: true };
+
+await t.check('a host paired before that reconnects during pairing mode is not linked to the device', async () => {
+  await start(status(false, NONE, [SHIELD]));
+  const back = { ...SHIELD, connected: true };
+  const st = status(true, NONE, [back]);
+  st.host = { addr: SHIELD.addr, name: 'Shield', connected: true, pairing: true };
+  await pollTick(st);
+  assert.deepEqual(links(), []);
+});
+
+await t.check('the new host is linked, also while a known host is connected', async () => {
+  await start(status(false, NONE, [SHIELD]));
+  const st = status(false, NONE, [{ ...SHIELD, connected: true }, { ...NEW, connected: true }]);
+  st.host = { addr: SHIELD.addr, name: 'Shield', connected: true, pairing: false };
+  await pollTick(st);
+  assert.deepEqual(links(), ['/api/bt-link-device {"bdaddr":"00:11:22:33:44:05","deviceId":"7"}']);
 });
 
 t.finish();

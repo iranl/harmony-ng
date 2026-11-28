@@ -762,20 +762,15 @@ export class HarmonyAppEventsNav extends HarmonyAppIconPicker {
               this._btPinPrompted = false;
             }
             if (pin?.state === 'required' && statusMsg) statusMsg.textContent = tf('bt_pin_required', { name: pinName });
-            // A host in the table is not paired yet: one that refused the PIN stays with paired false
-            const pairedHosts = (btSt?.hosts || []).filter(h => h.paired !== false);
-            const isPaired = addr => pairedHosts.some(h => (h.addr || '').toLowerCase() === addr.toLowerCase());
-
-            // 1. Check if an active host is connected
-            if (btSt?.host?.connected && btSt?.host?.addr && btSt.host.addr !== '00:00:00:00:00:00' && isPaired(btSt.host.addr)) {
-              newlyPairedAddr = btSt.host.addr;
-            } else if (pairedHosts.length > 0) {
-              // 2. Check if any host is connected or newly added
-              const connectedHost = pairedHosts.find(h => h.connected && h.addr && h.addr !== '00:00:00:00:00:00');
-              const newHost = pairedHosts.find(h => h.addr && !initialHosts.has(h.addr.toLowerCase()) && h.addr !== '00:00:00:00:00:00');
-              if (connectedHost) newlyPairedAddr = connectedHost.addr;
-              else if (newHost) newlyPairedAddr = newHost.addr;
-            }
+            // A host in the table is not paired yet: one that refused the PIN stays with paired false.
+            // Only a host that was not in the table when pairing started is the new one: a host paired
+            // earlier can reconnect by itself during pairing mode. A known host that pairs again gets a
+            // new link key and hub_btstack links the device to it (the inventory check below).
+            const newHosts = (btSt?.hosts || []).filter(h => h.paired !== false && h.addr &&
+              h.addr !== '00:00:00:00:00:00' && !initialHosts.has(h.addr.toLowerCase()));
+            const activeAddr = btSt?.host?.connected ? (btSt.host.addr || '').toLowerCase() : '';
+            const pick = newHosts.find(h => h.addr.toLowerCase() === activeAddr) || newHosts.find(h => h.connected) || newHosts[0];
+            if (pick) newlyPairedAddr = pick.addr;
 
             if (newlyPairedAddr) {
               clearInterval(this._btPairPollTimer);
