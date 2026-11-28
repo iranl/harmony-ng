@@ -1,0 +1,6 @@
+{
+  "version": "3.1.0",
+  "ota_installable": true,
+  "channel": "stable",
+  "release_url": "https://github.com/iranl/harmony-ng/releases/tag/v3.1.0"
+}
