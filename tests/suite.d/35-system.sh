@@ -15,3 +15,5 @@ build_test -Wall -Wextra -O2 -pthread -I"$REPO_ROOT/payload/source" -DSNTP_UNCON
 python3 "$SCRIPT_DIR/test_factory_reset_wipe.py"
 # A kernel write that failed: no route restarts the Hub, the update stays offered (port 9147)
 python3 "$SCRIPT_DIR/test_kernel_incomplete_gates.py"
+# The Linux 6.18 fallback boot keeps the serial console (its only shell)
+python3 "$SCRIPT_DIR/test_rc_fallback_serial.py"

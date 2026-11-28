@@ -51,6 +51,11 @@ up "start"
 SERIAL=0
 [ -f $F/serial-console ] && SERIAL=1
 grep -qw 'harmony.serial=1' /proc/cmdline && SERIAL=1
+# The fallback boot is a shell on the serial console and nothing else: its user space beyond the
+# static BusyBox (wpa_supplicant, dropbear, the BlueZ tools, HarmonyNG) links the root file
+# system's C library, which it does not have, and it has no drivers (no network, no SSH).
+# Bluetooth would only take the UART, and with it that shell, away.
+[ $ROOTFS = 0 ] && SERIAL=1
 # data and cache on a USB stick (usb_storage.sh): the port stays in host mode for it; with the
 # stick missing at boot (init: usb-missing) the rescue, no HarmonyNG on the flash's old data
 USBDATA=0
