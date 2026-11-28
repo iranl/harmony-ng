@@ -797,7 +797,7 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode, 
      * path, and an IR device whose type happens to match a plugin name stays IR */
     char plugin_id[64] = {0};
     int is_plugin = plugin_mgr_device_plugin_id(target_dev, plugin_id, sizeof(plugin_id));
-    const int dev_is_plugin = is_plugin; /* the device itself, not a PLUGIN: keyCode below */
+    int dev_is_plugin = is_plugin; /* the device itself, not a PLUGIN: keyCode below */
     /* HTTP and TCP devices by their type only (net_device.h): a name with "mqtt" in it does
      * not make one an MQTT device */
     int net_kind = is_plugin ? NET_KIND_NONE : net_device_kind(target_dev);
@@ -835,7 +835,9 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode, 
         }
     }
 
-    if (!target_cmd && !is_mqtt && !is_plugin) {
+    /* a combined device sends only its saved commands, each over its own transport */
+    int combined = device_is_combined(target_dev);
+    if (!target_cmd && (combined || (!is_mqtt && !is_plugin))) {
         return -6;
     }
 
@@ -876,6 +878,23 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode, 
 
     if (strncmp(keycode_str, "G:MQTT", 6) == 0) is_mqtt = 1;
 
+    /* Combined device: the command's transport decides, not the guesses above or below; the
+     * plugin's settings (infrared alternative, range) apply only to a plugin command */
+    if (combined) {
+        int tr = device_command_transport(target_dev, target_cmd);
+        if (!tr) {
+            printf("[!] Command '%s' of device '%s' not sent: its transport is not on the device's list\n",
+                   command, dev_name[0] ? dev_name : target);
+            return HW_ERR_TRANSPORT_OFF;
+        }
+        is_plugin = tr == DEV_TR_PLUGIN;
+        /* the infrared alternative reads the plugin's config: only with a plugin on the device */
+        dev_is_plugin = dev_is_plugin && tr == DEV_TR_PLUGIN;
+        is_mqtt = tr == DEV_TR_MQTT;
+        is_bt = tr == DEV_TR_BT;
+        net_kind = tr == DEV_TR_HTTP ? NET_KIND_HTTP : tr == DEV_TR_TCP ? NET_KIND_TCP : NET_KIND_NONE;
+    }
+
     /* The infrared alternative of a plugin device's command: while the device's config field
      * named by the command's irWhen is on, the command goes out as infrared with irKeyCode, the
      * way an IR device's command does (a TV that ignores some keys over its network API). Only
@@ -907,10 +926,10 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode, 
         }
     }
 
-    if (strncmp(keycode_str, "HID:", 4) == 0 || strncmp(keycode_str, "hid:", 4) == 0 ||
+    if (!combined && (strncmp(keycode_str, "HID:", 4) == 0 || strncmp(keycode_str, "hid:", 4) == 0 ||
         strncasecmp(keycode_str, "G:HID", 5) == 0 ||
         strcasecmp(command, "Connect") == 0 || strcasecmp(command, "Disconnect") == 0 ||
-        strcasecmp(command, "BT_CONNECT") == 0 || strcasecmp(command, "BT_DISCONNECT") == 0) {
+        strcasecmp(command, "BT_CONNECT") == 0 || strcasecmp(command, "BT_DISCONNECT") == 0)) {
         is_bt = 1;
     }
 
@@ -1072,7 +1091,23 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode, 
                                 (page == 0x0C && usage > 0 && usage <= 0x3FF))) {
                 hid_parsed = 0;
             }
-            if (hid_parsed) {
+            /* "PS3:<hex>": a Sony BD Remote key code, for a host paired with the PS3 profile */
+            unsigned int ps3_code = 0;
+            char ps3_end = 0;
+            int ps3_parsed = !hid_parsed && strncasecmp(keycode_str, "PS3:", 4) == 0 &&
+                             sscanf(keycode_str + 4, "%x%c", &ps3_code, &ps3_end) == 1 && ps3_code <= 0xFF;
+            if (ps3_parsed) {
+                if (action == HW_BTN_ACTION_PRESS) {
+                    snprintf(pipe_cmd, sizeof(pipe_cmd), "PS3_DOWN %02X\n", ps3_code);
+                } else if (action == HW_BTN_ACTION_RELEASE) {
+                    snprintf(pipe_cmd, sizeof(pipe_cmd), "RELEASE\n");
+                } else if (action == HW_BTN_ACTION_REPEAT) {
+                    pipe_cmd[0] = '\0';
+                    ret = 0;
+                } else {
+                    snprintf(pipe_cmd, sizeof(pipe_cmd), "PS3 %02X\n", ps3_code);
+                }
+            } else if (hid_parsed) {
                 if (page == 0x07) {
                     /* KBD_DOWN keeps the key pressed until RELEASE; a raw report
                      * is released by hub_btstack after 30 ms, so a held key never
@@ -1221,10 +1256,12 @@ int hw_device_command_needs_value(const char *target, int match_mode, const char
         if (!cJSON_IsString(cn) || strcasecmp(cn->valuestring, command) != 0) continue;
         const cJSON *kc = cJSON_GetObjectItemCaseSensitive(c, "keyCode");
         if (!cJSON_IsString(kc)) kc = cJSON_GetObjectItemCaseSensitive(c, "raw");
-        int plugin = plugin_mgr_device_plugin_id(dev, NULL, 0) ||
-                     (cJSON_IsString(kc) && strncasecmp(kc->valuestring, "PLUGIN:", 7) == 0);
+        /* a combined device: the command's own transport, as the sender decides */
+        int plugin = device_is_combined(dev) ? device_command_transport(dev, c) == DEV_TR_PLUGIN
+                                             : (plugin_mgr_device_plugin_id(dev, NULL, 0) ||
+                                                (cJSON_IsString(kc) && strncasecmp(kc->valuestring, "PLUGIN:", 7) == 0));
         /* A command sent as infrared ignores the value: no value needed while its switch is on */
-        needs = plugin && !cmd_ir_alt_active(dev, c) &&
+        needs = plugin && !(plugin_mgr_device_plugin_id(dev, NULL, 0) && cmd_ir_alt_active(dev, c)) &&
                 cmd_range_valid(cJSON_GetObjectItemCaseSensitive(c, "range"));
         break;
     }
@@ -1300,7 +1337,7 @@ static int device_command_exists_in(const cJSON *root, const char *target, int m
     if (j_dmfg && cJSON_IsString(j_dmfg) && strcasestr(j_dmfg->valuestring, "mqtt")) is_mqtt = 1;
     cJSON *j_mtop = cJSON_GetObjectItemCaseSensitive(target_dev, "mqttTopic");
     if (j_mtop && cJSON_IsString(j_mtop) && j_mtop->valuestring && j_mtop->valuestring[0]) is_mqtt = 1;
-    if (is_mqtt && !net_device_kind(target_dev)) return 1;
+    if (is_mqtt && !net_device_kind(target_dev) && !device_is_combined(target_dev)) return 1;
 
     /* Connect and Disconnect are found in the list like any command, as the sender looks them
      * up (the sanitizer adds both to every Bluetooth device). Accepted for any device, a job
@@ -1331,6 +1368,25 @@ static int device_command_exists_in(const cJSON *root, const char *target, int m
         }
     }
     return 0;
+}
+
+int hw_device_command_transport_off(const char *target, int match_mode, const char *command) {
+    if (!target || !target[0] || !command || !command[0]) return 0;
+    struct cfg_snap *snap = NULL;
+    const cJSON *root = get_device_list_acquire(&snap);
+    if (!root) return 0;
+    int off = 0;
+    const cJSON *devs = cJSON_GetObjectItemCaseSensitive(root, "devices");
+    const cJSON *dev = cJSON_IsArray(devs) ? find_device(devs, target, match_mode, NULL, 0) : NULL;
+    const cJSON *c = NULL;
+    cJSON_ArrayForEach(c, ((dev && device_is_combined(dev)) ? cJSON_GetObjectItemCaseSensitive(dev, "commands") : NULL)) {
+        const cJSON *cn = cJSON_GetObjectItemCaseSensitive(c, "name");
+        if (!cJSON_IsString(cn) || strcasecmp(cn->valuestring, command) != 0) continue;
+        off = device_command_transport(dev, c) == 0;
+        break;
+    }
+    release_device_list(&snap);
+    return off;
 }
 
 int hw_device_command_exists(const char *target, int match_mode, const char *command) {
@@ -1382,8 +1438,9 @@ static int device_bt_host_in(const cJSON *root, const char *device_id, char *out
         }
         /* Same fallback as the send path: a BT device without an address uses the default host */
         cJSON *j_type = cJSON_GetObjectItemCaseSensitive(dev, "type");
-        int is_bt = j_type && cJSON_IsString(j_type) && j_type->valuestring &&
-                    (strcasecmp(j_type->valuestring, "BT") == 0 || strcasestr(j_type->valuestring, "bluetooth"));
+        int is_bt = (j_type && cJSON_IsString(j_type) && j_type->valuestring &&
+                     (strcasecmp(j_type->valuestring, "BT") == 0 || strcasestr(j_type->valuestring, "bluetooth"))) ||
+                    (device_is_combined(dev) && (device_transports(dev, NULL) & DEV_TR_BT));
         if (!is_bt) return 0;
         FILE *tf = fopen("/data/harmony/bthid_host_target", "r");
         if (!tf) return 0;
