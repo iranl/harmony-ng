@@ -3941,6 +3941,8 @@ paths:
                 message: Wi-Fi settings verified and applied
         '400':
           description: 'Missing or empty SSID, an SSID or password that cannot be used, or the connection test failed ("Wi-Fi test connection failed: <reason>. Settings not changed.")'
+        '409':
+          description: apply reboot while the last update left the kernel partition incomplete (kernel_incomplete of GET /api/update-status); nothing is saved
         '500':
           description: The settings could not be saved
 
@@ -4015,6 +4017,9 @@ paths:
               schema:
                 type: object
                 properties:
+                  kernel_incomplete:
+                    type: boolean
+                    description: The last update could not write the Linux 6.18 kernel and the kernel partition holds no bootable kernel; update_available stays true and the routes that reboot answer 409 (system-action reboot and factory_reset, wifi-save with apply reboot) until an update writes it (see docs/API.md 2.1)
                   updating:
                     type: boolean
                     description: true while update_state is running or restarting

@@ -572,6 +572,12 @@ Returns running version, commit hash, build date, architecture, and whether an u
   `updating` is `true` for `running` and `restarting`, here and in `GET /api/status`. While it is
   `true`, a second `POST /api/update-apply` gets `409` with `"status": "busy"` and a reboot through
   `POST /api/system-action` gets `409`.
+  `kernel_incomplete` is `true` after an update whose Linux 6.18 kernel write failed twice
+  (`/tmp/harmony_kernel_incomplete`): the kernel partition holds no bootable kernel. Until an
+  update writes the kernel, `update_available` stays `true` (the same version may be applied
+  again; the restarted daemon already reports it), and every route that ends in a reboot answers
+  `409` with an `error` naming the kernel: `POST /api/system-action` with `reboot` or
+  `factory_reset`, and `POST /api/wifi-save` with `"apply": "reboot"` (nothing saved).
   `fw_version` and `firmware` are the Logitech base firmware read from `/etc/version`.
 
 ### 2.2 Check for Updates

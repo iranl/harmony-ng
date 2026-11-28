@@ -5,6 +5,7 @@
 #include "cJSON.h"
 #include "wpa_conf.h"
 #include "wifi_config.h"
+#include "http_api_ota.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -401,6 +402,14 @@ int http_api_network_handle(int client_fd, const char *method, const char *clean
 
                 const char *app_mode = (p_app && cJSON_IsString(p_app)) ? p_app->valuestring : "save";
                 int should_apply = (strcmp(app_mode, "reconfigure") == 0 || strcmp(app_mode, "apply") == 0 || strcmp(app_mode, "1") == 0 || strcmp(app_mode, "reboot") == 0);
+                if (strcmp(app_mode, "reboot") == 0 && ota_kernel_incomplete()) {
+                    /* the save would end in a reboot, and the kernel partition is incomplete */
+                    cJSON_Delete(params);
+                    send_json_error(client_fd, 409, "The last update could not write the kernel: the Hub would not start. "
+                                    "Run the update again first. Nothing was saved.");
+                    close(client_fd);
+                    return 1;
+                }
 
                 if (p_pass && cJSON_IsString(p_pass) && p_pass->valuestring[0]) {
                     snprintf(esc_pass, sizeof(esc_pass), "%s", p_pass->valuestring);

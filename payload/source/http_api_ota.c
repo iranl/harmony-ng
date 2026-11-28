@@ -182,8 +182,11 @@ static const char *update_state_now(char *target, size_t target_sz) {
     return update_run_active(state, since) ? "running" : "idle";
 }
 
+/* the test build reads it from HARMONY_TEST_KERNEL_INCOMPLETE, never the host's /tmp */
+static const char *kernel_incomplete_path(void) { OTA_PATH("HARMONY_TEST_KERNEL_INCOMPLETE", KERNEL_INCOMPLETE_FLAG); }
+
 int ota_kernel_incomplete(void) {
-    return access(KERNEL_INCOMPLETE_FLAG, F_OK) == 0;
+    return access(kernel_incomplete_path(), F_OK) == 0;
 }
 
 int ota_update_busy(void) {

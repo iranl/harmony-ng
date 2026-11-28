@@ -13,3 +13,5 @@ build_test -Wall -Wextra -O2 -pthread -I"$REPO_ROOT/payload/source" -DSNTP_UNCON
     -o "$BUILD_DIR/test_sntp_agreement_local" "$SCRIPT_DIR/test_sntp_agreement.c" "$REPO_ROOT/payload/source/hub_ntp.c" && "$BUILD_DIR/test_sntp_agreement_local"
 # Factory reset: one script per device, it deletes the secrets; every other way runs it
 python3 "$SCRIPT_DIR/test_factory_reset_wipe.py"
+# A kernel write that failed: no route restarts the Hub, the update stays offered (port 9147)
+python3 "$SCRIPT_DIR/test_kernel_incomplete_gates.py"

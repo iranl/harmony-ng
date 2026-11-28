@@ -19,7 +19,8 @@ cJSON *ota_update_apply_blocked(void);
 int ota_update_busy(void);
 
 /* update.sh apply_kernel6: the last kernel write failed and left the kernel partition without a
- * bootable kernel (the header block is erased first). Until an apply succeeds: no reboot, and
+ * bootable kernel (the header block is erased first). Until an apply succeeds: no reboot (the
+ * system action reboot, factory reset, and the Wi-Fi save with apply "reboot" answer 409), and
  * the update stays offered (the restarted daemon already reports the new version). */
 #define KERNEL_INCOMPLETE_FLAG "/tmp/harmony_kernel_incomplete"
 int ota_kernel_incomplete(void);
