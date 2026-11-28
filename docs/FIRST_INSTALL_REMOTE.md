@@ -109,6 +109,7 @@ The tool automatically:
 > ```
 > `extract-icons` needs 7-Zip (`7z` or `7zz` in the PATH) and downloads the remote firmware to `firmware/` when no bundle is there yet. The archive is for the Hub deploy, which looks for `build/icons.tar.gz` in a git checkout and for `icons.tar.gz` in the folder of the Hub release bundle (there: `--archive icons.tar.gz`).
 > `flash` writes a bundle only when its intended skins list the skin the device reports over USB (a remote without a bundle of its own gets the remote bundle the tool picks for it); `--force` overrides that check.
+> Certificates: queries and downloads always check certificates, with the system CA store first, then the `certifi` package when installed, then the CA file shipped with the tools (`config/cacert.pem` in a release bundle). `check-certs` says which one verifies Logitech's service; `install-certs` installs root certificates for Python (the python.org macOS installer, otherwise `pip install certifi`) and does nothing when the system store already works.
 
 ---
 

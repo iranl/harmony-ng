@@ -1,11 +1,17 @@
 #!/usr/bin/env python3
-"""payload/scripts/update.sh apply_kernel6: the Linux 6.18 system image of a release, on a Hub that
-runs it. The function runs alone in a harness: /proc and /cache move into a temporary root,
-uname, df, the download, the signature check and hub_util are stubs.
+"""payload/scripts/update.sh kernel6_fetch and apply_kernel6: the Linux 6.18 system image of a
+release, on a Hub that runs it. The two functions run alone in a harness (kernel6_fetch, and
+apply_kernel6 when it returned 0): /proc and /cache move into a temporary root, uname, df, the
+download, the signature check and hub_util are stubs.
 
 The root file system must be staged in /cache before the kernel is written (a failure leaves the
 old kernel with the old root file system), nothing may be written when a file does not match the
 signed manifest or /cache is too small, and a kernel write that fails removes the staged image.
+
+DoApplyKernel6: the whole "update.sh apply" in the sandbox of tests/test_update_apply.py, as a
+6.18 Hub, after a kernel write that failed twice: the update fails (state failed, version not
+recorded, the services restart, the mark is set); the same version again, once the restarted
+daemon recorded it, runs and writes the kernel; an older release is still refused.
 """
 
 from __future__ import annotations
@@ -13,8 +19,12 @@ from __future__ import annotations
 import pathlib
 import re
 import subprocess
+import sys
 import tempfile
 import unittest
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import test_update_apply as tua  # noqa: E402
 
 REPO_DIR = pathlib.Path(__file__).resolve().parent.parent
 SCRIPT = REPO_DIR / "payload" / "scripts" / "update.sh"
@@ -31,7 +41,7 @@ class ApplyKernel6(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         r = self.root = pathlib.Path(self.tmp.name)
-        for d in ("proc", "cache/kernel6", "tmpdir", "serve", "stub", "tmp"):
+        for d in ("proc", "cache/kernel6", "tmpdir", "serve", "stub", "tmp", "data/harmony"):
             (r / d).mkdir(parents=True)
         (r / "proc/mtd").write_text(
             'dev:    size   erasesize  name\nmtd1: 000f0000 00010000 "kernel"\n'
@@ -45,33 +55,49 @@ class ApplyKernel6(unittest.TestCase):
         self.log = r / "calls"
         stubs = {
             "uname": "echo 6.18.65-harmony",
-            "df": 'echo "Filesystem 1K-blocks Used Available"; echo "mtd:cache 5120 0 ${CACHE_FREE:-4000}"',
+            # CACHE_FREE KB free, less what a rootfs.sqfs.new in /cache takes
+            "df": f'free=${{CACHE_FREE:-4000}}; n="{r}/cache/kernel6/rootfs.sqfs.new"; '
+                  '[ -f "$n" ] && free=$((free - $(wc -c < "$n") / 1024)); '
+                  'echo "Filesystem 1K-blocks Used Available"; echo "mtd:cache 5120 0 $free"',
             "killall": "exit 0",
             "sleep": "exit 0",
+            # MV_FAIL=1: staging the root file system fails
+            "mv": '[ "${MV_FAIL:-}" = 1 ] && exit 1; exec /bin/mv "$@"',
         }
         for name, body in stubs.items():
             f = r / "stub" / name
             f.write_text(f"#!/bin/sh\n{body}\n")
             f.chmod(0o755)
         hub_util = r / "stub" / "hub_util"
-        # FLASH_RC: every write's exit code; FLASH_FAIL_ONCE=1: only the first write fails.
-        # Each call records whether the services' stop flag was there.
+        # FLASH_RC: every write's exit code (FLASH_RC2: the second write's, when set);
+        # FLASH_FAIL_ONCE=1: only the first write fails.
+        # Each call records whether the services' stop flag was there, and in <root>/mark_seen
+        # whether the incomplete mark was.
         hub_util.write_text(
             f"#!/bin/sh\nstop=no; [ -e '{r}/tmp/harmony_stop' ] && stop=yes\n"
             f"echo \"hub_util $* stop=$stop\" >> '{self.log}'\n"
+            f"if [ -e '{r}/tmp/harmony_kernel_incomplete' ]; then echo yes; else echo no; fi >> '{r}/mark_seen'\n"
             f"if [ \"${{FLASH_FAIL_ONCE:-}}\" = 1 ] && [ ! -e '{r}/failed_once' ]; then : > '{r}/failed_once'; exit 1; fi\n"
+            f"if [ -n \"${{FLASH_RC2:-}}\" ] && [ -e '{r}/first_done' ]; then exit $FLASH_RC2; fi\n"
+            f": > '{r}/first_done'\n"
             "exit ${FLASH_RC:-0}\n")
         hub_util.chmod(0o755)
-        func = function_text("apply_kernel6")
-        func = re.sub(r"(?<![\w/.-])/(proc|cache|tmp)/", lambda m: f"{r}{m.group(0)}", func)
+        func = "".join(function_text(n) for n in ("kernel6_fetch", "kernel6_incomplete", "kernel6_not_written",
+                                                  "kernel6_flash", "apply_kernel6"))
+        func = re.sub(r"(?<![\w/.-])/(proc|cache|tmp|data)/", lambda m: f"{r}{m.group(0)}", func)
         harness = f"""
 TMPDIR='{r}/tmpdir'
+NEW_VER=9.9.9
 REPO=http://pkg.invalid
 TIMESTAMP=1
 HUB_UTIL='{r}/stub/hub_util'
 download_retry() {{ cp "{r}/serve/$(basename "${{1%%\\?*}}")" "$2"; }}
 verify_files() {{ [ "${{BAD_SIG:-}}" != 1 ]; }}
 {func}
+kernel6_fetch
+f=$?
+echo "fetch=$f"
+[ $f = 0 ] || exit 0
 apply_kernel6
 echo "rc=$?"
 """
@@ -95,20 +121,24 @@ echo "rc=$?"
     def test_stages_root_then_writes_kernel(self):
         out = self.run_it()
         self.assertIn("rc=0", out)
+        self.assertFalse((self.root / "cache/kernel6/rootfs.sqfs.new").exists())
         self.assertEqual(self.staged().read_bytes(), b"R" * 2048)
         self.assertEqual(len(self.calls()), 1)
         self.assertRegex(self.calls()[0], r"flash-image \S+harmony-hub-flash.uImage /dev/mtd1 /dev/mtd2 stop=yes$")
         self.assertFalse((self.root / "cache/kernel6/modules").exists())  # root file system boot
 
     def test_bad_signature_changes_nothing(self):
+        # before anything is installed: the update stops (fetch 1), nothing is written
         out = self.run_it(BAD_SIG="1")
-        self.assertIn("rc=1", out)
+        self.assertIn("fetch=1", out)
+        self.assertIn("Nothing was changed", out)
+        self.assertFalse((self.root / "cache/kernel6/rootfs.sqfs.new").exists())
         self.assertFalse(self.staged().exists())
         self.assertEqual(self.calls(), [])
 
     def test_no_room_in_cache_writes_no_kernel(self):
         out = self.run_it(CACHE_FREE="1")
-        self.assertIn("rc=1", out)
+        self.assertIn("fetch=1", out)
         self.assertFalse(self.staged().exists())
         self.assertEqual(self.calls(), [])
 
@@ -121,6 +151,8 @@ echo "rc=$?"
         err = [l for l in out.splitlines() if l.startswith("[-]")]
         self.assertEqual(len(err), 1)
         self.assertIn("kernel partition is incomplete", err[0])
+        self.assertTrue((self.root / "tmp/harmony_kernel_incomplete").exists(),
+                        "the mark that allows the same version again and blocks a reboot")
 
     def test_kernel_write_retried_with_the_services_stopped(self):
         out = self.run_it(FLASH_FAIL_ONCE="1")
@@ -129,11 +161,25 @@ echo "rc=$?"
         self.assertTrue(all(c.endswith("stop=yes") for c in self.calls()), self.calls())
         self.assertTrue(self.staged().exists(), "the retry worked: the root stays staged")
 
+    def test_incomplete_mark_exists_while_the_kernel_is_written(self):
+        """The reboot routes (safe_reboot.sh, the web UI and the API) check the mark: it must be
+        there during every try of the write, not only after a failed one"""
+        out = self.run_it(FLASH_FAIL_ONCE="1")
+        self.assertIn("rc=0", out)
+        self.assertEqual((self.root / "mark_seen").read_text().split(), ["yes", "yes"])
+        self.assertFalse((self.root / "tmp/harmony_kernel_incomplete").exists())
+
+    def test_written_kernel_clears_the_incomplete_mark(self):
+        (self.root / "tmp/harmony_kernel_incomplete").write_text("")
+        self.assertIn("rc=0", self.run_it())
+        self.assertFalse((self.root / "tmp/harmony_kernel_incomplete").exists())
+
     def test_old_flash_layout_is_left_to_the_install_tool(self):
         mtd = self.root / "proc/mtd"
         mtd.write_text(mtd.read_text() + 'mtd4: 00500000 00010000 "data"\nmtd5: 00500000 00010000 "cache"\n')
         out = self.run_it()
-        self.assertIn("rc=1", out)
+        self.assertIn("fetch=0", out)
+        self.assertIn("rc=1", out)   # nothing to write: the update goes on without it
         self.assertIn("install_kernel6.py", out)
         self.assertFalse(self.staged().exists())
         self.assertEqual(self.calls(), [])
@@ -143,6 +189,479 @@ echo "rc=$?"
         out = self.run_it()
         self.assertIn("rc=1", out)
         self.assertEqual(self.calls(), [])
+
+    def test_copy_left_by_a_cut_update_does_not_block(self):
+        # a power cut or kill -9 during the install leaves rootfs.sqfs.new (no EXIT trap): the
+        # next update removes it before it measures the room
+        (self.root / "cache/kernel6/rootfs.sqfs.new").write_bytes(b"S" * 200 * 1024)
+        out = self.run_it(CACHE_FREE="100")
+        self.assertIn("rc=0", out)
+        self.assertEqual(self.staged().read_bytes(), b"R" * 2048)
+
+    def test_kernel_refused_before_any_erase_keeps_the_old_system(self):
+        # flash-image exit code 3 on both tries: nothing was erased, the old kernel is whole
+        out = self.run_it(FLASH_RC="3")
+        self.assertIn("rc=3", out)
+        self.assertEqual((self.root / "data/harmony/kernel_retry").read_text().strip(), "9.9.9",
+                         "the mark names the version whose kernel step did not run")
+        self.assertEqual(len(self.calls()), 2)
+        self.assertFalse(self.staged().exists(), "never a new root under an old kernel")
+        self.assertTrue((self.root / "data/harmony/kernel_retry").exists())
+        self.assertFalse((self.root / "tmp/harmony_kernel_incomplete").exists())
+        err = [l for l in out.splitlines() if l.startswith("[-]")]
+        self.assertEqual(len(err), 1)
+        self.assertIn("can be restarted", err[0])
+        self.assertNotIn("do not restart", out)
+
+    def test_marks_that_cannot_be_written_do_not_end_the_shell(self):
+        """A mark that cannot be written (here a directory in its place) gives a warning, and
+        apply_kernel6 still returns, so do_apply's clean-up runs"""
+        (self.root / "data/harmony/kernel_retry").mkdir()
+        out = self.run_it(FLASH_RC="3")
+        self.assertIn("rc=3", out)
+        self.assertRegex(out, r"\[!\] The mark \S*/data/harmony/kernel_retry could not be written")
+        (self.root / "data/harmony/kernel_retry").rmdir()
+        (self.root / "cache/kernel6/rootfs.sqfs.new").unlink(missing_ok=True)
+        (self.root / "tmp/harmony_kernel_incomplete").mkdir()
+        out = self.run_it(FLASH_RC="1")
+        self.assertIn("rc=2", out)
+        self.assertRegex(out, r"\[!\] The mark \S*/tmp/harmony_kernel_incomplete could not be written")
+
+    def test_nothing_written_on_an_incomplete_kernel_stays_incomplete(self):
+        # an earlier apply left the kernel partition incomplete: a run that writes nothing (both
+        # tries exit 3, or the root file system not staged) must not say the Hub can restart
+        for env in ({"FLASH_RC": "3"}, {"MV_FAIL": "1"}):
+            (self.root / "tmp/harmony_kernel_incomplete").write_text("")
+            out = self.run_it(**env)
+            self.assertIn("rc=2", out, env)
+            self.assertIn("kernel partition is incomplete", out, env)
+            self.assertNotIn("can be restarted", out, env)
+            self.assertTrue((self.root / "tmp/harmony_kernel_incomplete").exists(), env)
+            self.assertFalse((self.root / "data/harmony/kernel_retry").exists(), env)
+            (self.root / "cache/kernel6/rootfs.sqfs.new").unlink(missing_ok=True)
+
+    def test_refusal_after_a_failed_write_is_still_incomplete(self):
+        # the first try may have erased the header block: a second one refused early changes nothing
+        for first, second in (("1", "3"), ("3", "1")):
+            for f in ("first_done", "failed_once"):
+                (self.root / f).unlink(missing_ok=True)
+            (self.root / "tmp/harmony_kernel_incomplete").unlink(missing_ok=True)
+            out = self.run_it(FLASH_RC=first, FLASH_RC2=second)
+            self.assertIn("rc=2", out, (first, second))
+            self.assertTrue((self.root / "tmp/harmony_kernel_incomplete").exists(), (first, second))
+            (self.root / "cache/kernel6/rootfs.sqfs.new").unlink(missing_ok=True)
+
+    def test_root_not_staged_writes_no_kernel(self):
+        # the old system stays whole: 3, the retry mark, no kernel write, no new root
+        out = self.run_it(MV_FAIL="1")
+        self.assertIn("rc=3", out)
+        self.assertEqual(self.calls(), [])
+        self.assertFalse(self.staged().exists())
+        self.assertTrue((self.root / "data/harmony/kernel_retry").exists())
+        self.assertFalse((self.root / "tmp/harmony_kernel_incomplete").exists())
+        err = [l for l in out.splitlines() if l.startswith("[-]")]
+        self.assertEqual(len(err), 1)
+        self.assertIn("can be restarted", err[0])
+
+
+# the package's hub_util: ota-verify as in test_update_apply.py; flash-image fails while
+# <root>/flash_fail exists (exit 1), or refuses before writing while <root>/flash_rc3 exists (exit 3)
+K6_HUB_UTIL = """#!/bin/sh
+case "$1" in
+  ota-verify) [ $# -eq 3 ] && sed -n 's/.*"version": *"\\([^"]*\\)".*/\\1/p' "$2"; exit 0 ;;
+  flash-image) [ -e "@ROOT@/flash_fail" ] && { echo "flash-image: write failed at 0x30000" >&2; exit 1; }
+               [ -e "@ROOT@/flash_rc3" ] && { echo "flash-image: refused before anything was written" >&2; exit 3; }
+               exit 0 ;;
+esac
+exit 1
+"""
+
+
+# One flash budget for <root>/data and <root>/cache (the 6.18 layout has one data partition):
+# cp fails (half a file written) past <root>/budget bytes, df reports what is left
+BUDGET_CP = """#!/bin/sh
+for last; do :; done
+for src; do break; done
+case "$last" in
+  @ROOT@/data/*|@ROOT@/cache/*)
+    if [ -f "$src" ]; then
+      used=$(find @ROOT@/data @ROOT@/cache -type f ! -path "$last" -printf '%s\\n' | awk '{s += $1} END {print s + 0}')
+      if [ $((used + $(wc -c < "$src"))) -gt $(cat @ROOT@/budget) ]; then
+        head -c $(( $(wc -c < "$src") / 2 )) "$src" > "$last"
+        echo "cp: write error: No space left on device" >&2; exit 1
+      fi
+    fi ;;
+esac
+exec /bin/cp "$@"
+"""
+BUDGET_DF = """#!/bin/sh
+used=$(find @ROOT@/data @ROOT@/cache -type f -printf '%s\\n' | awk '{s += $1} END {print s + 0}')
+echo "Filesystem 1K-blocks Used Available"; echo "mtd:data 9999 0 $(( ($(cat @ROOT@/budget) - used) / 1024 ))"
+"""
+
+
+class DoApplyKernel6(unittest.TestCase):
+    def setUp(self):
+        u = self.u = tua.UpdateApply("run_apply")
+        u.setUp()
+        r = self.root = u.root
+        # the sandbox also for /proc and for the whole-root search of cleanup_stale
+        text = u.script.read_text()
+        text = re.sub(r"(?<![\w./])/proc/", f"{r}/proc/", text).replace("find / -xdev", f"find {r} -xdev")
+        u.script.write_text(text)
+        u.write(r / "proc/mtd", 'dev:    size   erasesize  name\nmtd1: 000f0000 00010000 "kernel"\n'
+                                'mtd2: 00300000 00010000 "kernel2"\nmtd3: 00500000 00010000 "root"\n')
+        u.write(r / "proc/mounts", "overlay / overlay rw 0 0\n")
+        u.write(r / "proc/uptime", "500.00 400.00\n")
+        u.write(r / "fakebin/uname", "#!/bin/sh\necho 6.18.65-harmony\n", 0o755)
+        u.new_files["bin/hub_util"] = K6_HUB_UTIL.replace("@ROOT@", str(r))
+        u.serve_bundle()
+        u.write(r / "serve/manifest.json",
+                f'{{"version": "{tua.NEW_VER}", "files": {{"kernel6/harmony-hub-flash.uImage": {{}}, '
+                '"kernel6/harmony-hub-rootfs.sqfs": {}}}\n')
+        u.write(r / "serve/kernel6/harmony-hub-flash.uImage", "K" * 4096)
+        u.write(r / "serve/kernel6/harmony-hub-rootfs.sqfs", "R" * 4096)
+        self.mark = r / "tmp/harmony_kernel_incomplete"
+
+    def tearDown(self):
+        self.u.tearDown()
+
+    def apply(self):
+        (self.root / "tmp/restarted").unlink(missing_ok=True)
+        return self.u.run_apply()
+
+    def fail_twice(self):
+        (self.root / "flash_fail").write_text("")
+        a = self.apply()
+        (self.root / "flash_fail").unlink()
+        return a
+
+    def test_failed_kernel_write_fails_the_update(self):
+        a = self.fail_twice()
+        self.assertNotEqual(a.returncode, 0, a.stdout)
+        self.assertIn("kernel partition is incomplete", a.stdout)
+        self.assertNotIn("applied successfully", a.stdout)
+        self.assertIn("state=failed", (self.root / "tmp/hub_update.state").read_text())
+        self.assertEqual(self.u.version(), tua.OLD_VER, "the version is not recorded")
+        self.assertTrue(self.mark.exists())
+        self.assertFalse((self.root / "cache/kernel6/rootfs.sqfs").exists(), "no new root under an old kernel")
+        self.assertIn("init.sh restart", self.u.restarted(), "the services restart, no reboot")
+
+    def test_same_version_again_writes_the_kernel(self):
+        self.fail_twice()
+        # the restarted (new) hub_daemon writes its own version
+        self.u.write(self.u.data / "VERSION", tua.NEW_VER + "\n")
+        b = self.apply()
+        self.assertEqual(b.returncode, 0, b.stdout + b.stderr)
+        self.assertNotIn("not newer", b.stdout)
+        self.assertIn("Linux 6.18 kernel written", b.stdout)
+        self.assertFalse(self.mark.exists(), "a written kernel removes the mark")
+        self.assertTrue((self.root / "cache/kernel6/rootfs.sqfs").exists())
+        self.assertIn("safe_reboot.sh", self.u.restarted(), "the new kernel needs a reboot")
+
+    def test_nothing_written_fails_and_survives_a_restart(self):
+        """Both kernel writes refused before anything was erased (exit 3): the update fails, the
+        version is not recorded, the services restart, the retry mark is on flash. After a restart
+        (/tmp cleared) with the new daemon's version recorded, the same version runs again"""
+        (self.root / "flash_rc3").write_text("")
+        a = self.apply()
+        (self.root / "flash_rc3").unlink()
+        self.assertNotEqual(a.returncode, 0, a.stdout)
+        self.assertIn("can be restarted", a.stdout)
+        self.assertNotIn("applied successfully", a.stdout)
+        self.assertIn("state=failed", (self.root / "tmp/hub_update.state").read_text())
+        self.assertEqual(self.u.version(), tua.OLD_VER)
+        retry = self.root / "data/harmony/kernel_retry"
+        self.assertTrue(retry.exists())
+        self.assertFalse(self.mark.exists())
+        self.assertFalse((self.root / "cache/kernel6/rootfs.sqfs").exists())
+        self.assertIn("init.sh restart", self.u.restarted())
+        # the restart: RAM cleared, the new hub_daemon records its version
+        for f in (self.root / "tmp").iterdir():
+            if f.is_file():
+                f.unlink()
+        self.u.write(self.u.data / "VERSION", tua.NEW_VER + "\n")
+        b = self.apply()
+        self.assertEqual(b.returncode, 0, b.stdout + b.stderr)
+        self.assertNotIn("not newer", b.stdout)
+        self.assertIn("Linux 6.18 kernel written", b.stdout)
+        self.assertFalse(retry.exists(), "a written kernel removes the retry mark")
+        self.assertIn("safe_reboot.sh", self.u.restarted())
+
+    def budget(self, free_kb: int, root_kb: int = 1024, icons: str = "I" * 300 * 1024,
+               installed_icons: str | None = None):
+        """One flash budget; icons: the package's icon archive (by default a new one, the largest
+        file); installed_icons: what /cache/icons.tar.gz holds before (default: the test's small
+        old one)"""
+        r = self.root
+        self.u.write(r / "fakebin/cp", BUDGET_CP.replace("@ROOT@", str(r)), 0o755)
+        self.u.write(r / "fakebin/df", BUDGET_DF.replace("@ROOT@", str(r)), 0o755)
+        self.u.new_files["icons.tar.gz"] = icons
+        if installed_icons is not None:
+            self.u.write(r / "cache/icons.tar.gz", installed_icons)
+        self.u.serve_bundle()
+        self.u.write(r / "serve/kernel6/harmony-hub-rootfs.sqfs", "R" * root_kb * 1024)
+        used = sum(f.stat().st_size for d in ("data", "cache") for f in (r / d).rglob("*") if f.is_file())
+        (r / "budget").write_text(str(used + free_kb * 1024))
+
+    def test_package_that_does_not_fit_beside_the_staged_root_changes_nothing(self):
+        """Room for the root image but not for the package beside it: stop before the install
+        (before, the install stopped half way on every try)"""
+        self.budget(1150)
+        before = self.u.installed()
+        a = self.apply()
+        self.assertNotEqual(a.returncode, 0)
+        self.assertIn("Nothing was changed", a.stdout)
+        self.assertNotIn("Could not write", a.stdout)
+        self.assertEqual(self.u.installed(), before)
+        self.assertEqual(self.u.version(), tua.OLD_VER)
+        self.assertFalse((self.root / "cache/kernel6/rootfs.sqfs.new").exists())
+
+    def test_retry_after_a_failed_kernel_write_is_not_refused(self):
+        """The retry is the only way out while the kernel partition is incomplete: its files are
+        installed already (same MD5), so the room check must not ask for them again. 1700 KB:
+        run 1 passes the check and fails the kernel write; before, the retry was refused here"""
+        self.budget(1700)
+        (self.root / "flash_fail").write_text("")
+        a = self.apply()
+        (self.root / "flash_fail").unlink()
+        self.assertIn("kernel partition is incomplete", a.stdout)
+        self.u.write(self.u.data / "VERSION", tua.NEW_VER + "\n")   # the restarted daemon
+        b = self.apply()
+        self.assertEqual(b.returncode, 0, b.stdout + b.stderr)
+        self.assertNotIn("Nothing was changed", b.stdout)
+        self.assertIn("Linux 6.18 kernel written", b.stdout)
+        self.assertFalse(self.mark.exists())
+
+    def test_unchanged_large_icon_archive_needs_no_room(self):
+        """An icon archive the update does not change (1.6 MB, as in a real package) is not
+        written, so it needs no room: 1700 KB free fits a 1 MB root image and the package (before,
+        the check asked for the whole archive again and refused)"""
+        icons = "".join(chr(65 + i % 26) for i in range(1600 * 1024))
+        self.budget(1700, icons=icons, installed_icons=icons)
+        a = self.apply()
+        self.assertEqual(a.returncode, 0, a.stdout + a.stderr)
+        self.assertEqual(self.u.version(), tua.NEW_VER)
+
+    def test_package_and_root_that_fit_are_installed(self):
+        self.budget(1800)
+        a = self.apply()
+        self.assertEqual(a.returncode, 0, a.stdout + a.stderr)
+        self.assertEqual(self.u.version(), tua.NEW_VER)
+        self.assertTrue((self.root / "cache/kernel6/rootfs.sqfs").exists())
+
+    def test_kill_9_during_the_install_leaves_no_staged_copy(self):
+        """The apply subshell killed with -9 (an OOM kill) skips its EXIT trap: apply_locked
+        removes the staged system image copy"""
+        r = self.root
+        self.u.write(r / "fakebin/cp", '#!/bin/sh\nfor last; do :; done\n'
+                     'case "$last" in */hub_rf.new) kill -9 $PPID; exit 1 ;; esac\nexec /bin/cp "$@"\n', 0o755)
+        a = self.apply()
+        self.assertNotEqual(a.returncode, 0)
+        self.assertFalse((r / "cache/kernel6/rootfs.sqfs.new").exists())
+
+    def test_failed_package_copy_leaves_no_staged_copy(self):
+        """The system image staged, then a package file cannot be written: apply_locked removes
+        the staged copy"""
+        a = self.u.run_apply(fail_cp="hub_rf")
+        self.assertNotEqual(a.returncode, 0)
+        self.assertIn("Could not write", a.stdout + a.stderr)
+        self.assertFalse((self.root / "cache/kernel6/rootfs.sqfs.new").exists())
+
+    def test_cleanup_removes_a_staged_copy(self):
+        new = self.root / "cache/kernel6/rootfs.sqfs.new"
+        self.u.write(new, "R" * 4096)
+        env = {"PATH": f"{self.root / 'fakebin'}:/usr/bin:/bin"}
+        subprocess.run(["sh", str(self.u.script), "cleanup"], capture_output=True, text=True, timeout=60, env=env)
+        self.assertFalse(new.exists())
+
+    def test_system_image_failures_stop_before_the_install(self):
+        """A failed download or check of the system image, or no room for it: the update fails
+        with nothing installed and the version unchanged, so it can run again"""
+        before = self.u.installed()
+        img = self.root / "serve/kernel6/harmony-hub-flash.uImage"
+        for how in ("download", "room"):
+            if how == "download":
+                img.rename(img.with_suffix(".gone"))
+                path = self.root / "fakebin/df"
+                if path.exists():
+                    path.unlink()
+            else:
+                img.with_suffix(".gone").rename(img)
+                self.u.write(self.root / "fakebin/df",
+                             '#!/bin/sh\necho "Filesystem 1K-blocks Used Available"; echo "x 10 10 0"\n', 0o755)
+            a = self.apply()
+            self.assertNotEqual(a.returncode, 0, how)
+            self.assertIn("Nothing was changed", a.stdout, how)
+            self.assertNotIn("applied successfully", a.stdout, how)
+            self.assertEqual(self.u.version(), tua.OLD_VER, how)
+            self.assertEqual(self.u.installed(), before, how)
+            self.assertIn("state=failed", (self.root / "tmp/hub_update.state").read_text(), how)
+            self.assertEqual(self.u.restarted(), "", how)
+
+    def test_complete_update_settles_the_retry_mark(self):
+        """A later update that completes (here a release without a system image) removes the retry
+        mark; an incomplete kernel keeps its mark until a kernel is written"""
+        retry = self.root / "data/harmony/kernel_retry"
+        retry.write_text(tua.NEW_VER + "\n")
+        self.mark.write_text("")
+        self.u.write(self.root / "serve/manifest.json", f'{{"version": "{tua.NEW_VER}", "files": {{}}}}\n')
+        a = self.apply()
+        self.assertEqual(a.returncode, 0, a.stdout + a.stderr)
+        self.assertEqual(self.u.version(), tua.NEW_VER)
+        self.assertFalse(retry.exists())
+        self.assertTrue(self.mark.exists())
+
+    def test_failed_kernel_step_waits_for_an_activity_switch(self):
+        """After code 2 or 3 the services restart, as at the normal end not in the middle of an
+        activity switch: the package's busybox answers the activity query "busy" twice"""
+        r = self.root
+        busy = '{"activity":"10","state":1,"busy":true,"queued":null,"sending":true}'
+        idle = '{"activity":"10","state":2,"busy":false,"queued":null,"sending":false}'
+        anchor = '    rel="${url%%\\?*}"; rel="${rel#*/ota/}"'
+        self.assertIn(anchor, tua.FAKE_BUSYBOX)
+        answer = ('    case "$url" in *127.0.0.1:8089/api/activity*)\n'
+                  f'      n=$(cat "{r}/act_calls" 2>/dev/null || echo 0); echo $((n + 1)) > "{r}/act_calls"\n'
+                  f"      [ $n -lt 2 ] && echo '{busy}' || echo '{idle}'; exit 0 ;;\n"
+                  '    esac\n')
+        self.u.new_files["bin/busybox"] = tua.FAKE_BUSYBOX.replace(anchor, answer + anchor)
+        self.u.serve_bundle()
+        (r / "flash_rc3").write_text("")
+        a = self.apply()
+        (r / "flash_rc3").unlink()
+        self.assertIn("can be restarted", a.stdout)
+        self.assertIn("An activity switch is running", a.stdout)
+        self.assertIn("init.sh restart", self.u.restarted())
+
+    def test_kill_during_the_kernel_write(self):
+        """The apply subshell killed with -9 while flash-image runs: apply_locked waits for the
+        orphaned writer before it lets go of the lock, keeps the incomplete mark (set before the
+        first try), drops the staged root file system and starts the services again"""
+        r = self.root
+        self.u.new_files["bin/hub_util"] = (
+            "#!/bin/sh\n"
+            "case \"$1\" in\n"
+            "  ota-verify) [ $# -eq 3 ] && sed -n 's/.*\"version\": *\"\\([^\"]*\\)\".*/\\1/p' \"$2\"; exit 0 ;;\n"
+            # the kill comes once the apply shell has noted the writer's pid, as an outside kill would
+            f"  flash-image) while [ ! -s '{r}/tmp/harmony_kernel_step' ]; do /bin/sleep 0.01; done\n"
+            f"    kill -9 $PPID; /bin/sleep 1\n"
+            f"    [ -d '{r}/tmp/ota_update.lock' ] && : > '{r}/writer_done'; exit 1 ;;\n"
+            "esac\nexit 1\n")
+        # the harness's sleep returns at once, so kernel6_killed's wait (counted in sleeps) would
+        # end before the writer: a short real sleep makes it wait as on the Hub
+        self.u.write(r / "fakebin/sleep", "#!/bin/sh\nexec /bin/sleep 0.05\n", 0o755)
+        self.u.serve_bundle()
+        a = self.apply()
+        self.assertEqual(a.returncode, 137, a.stdout)
+        self.assertTrue((r / "writer_done").exists(), "the lock was let go before flash-image ended")
+        self.assertIn("stopped during the kernel write", a.stdout)
+        self.assertTrue(self.mark.exists(), "no incomplete mark after a kill during the kernel write")
+        self.assertFalse((r / "cache/kernel6/rootfs.sqfs").exists())
+        self.assertFalse((r / "tmp/harmony_stop").exists())
+        self.assertFalse((r / "tmp/harmony_kernel_step").exists())
+        self.assertIn("init.sh restart", self.u.restarted())
+
+    def test_retry_mark_of_another_version_is_dropped(self):
+        """A retry mark that names neither the running version nor the release (another version
+        was put on since, by a deploy or a restore) lets nothing through and goes"""
+        retry = self.root / "data/harmony/kernel_retry"
+        retry.write_text("1.0.0\n")
+        self.u.write(self.u.data / "VERSION", tua.NEW_VER + "\n")
+        a = self.apply()
+        self.assertIn("not newer", a.stdout)
+        self.assertFalse(retry.exists())
+
+    def test_mark_lets_no_older_version_through(self):
+        self.mark.write_text("")
+        newer = tua.NEW_VER + ".1"   # same major version, newer than the release
+        self.u.write(self.u.data / "VERSION", newer + "\n")
+        c = self.apply()
+        self.assertNotEqual(c.returncode, 0)
+        self.assertIn("not newer", c.stdout)
+        self.assertEqual(self.u.version(), newer)
+
+
+class InstallRoomKb(unittest.TestCase):
+    """install_room_kb() alone on a crafted package, with the KB it must answer worked out by hand
+    (sizes in KB; growth G and highest point P walked in install_bundle's order):
+      scripts: init.sh 10 -> 12 (P 12, G 2); rcS.local new to /data/harmony (P 12, G 6);
+               update.sh the same (skipped); rcS.local to /etc/init.d the same (skipped);
+      config/cacert.pem the same (skipped);
+      bin: hub_util 60 -> 66 (P 72, G 12); hub_daemon 500 -> 520 (P 532, G 32); hub_sync,
+           register_ehci, eth_fix: the installed names are links, so each is a full copy of 66
+           (G 98, 164, 230; P stays 532);
+      lib: libbearssl the same (skipped);
+      icons.tar.gz: A the same (skipped) / B changed, 1600 over 1600 (P 230 + 1600 = 1830);
+      www: 300 -> 310 (G 240) / C 300 -> 2300 (G 2230, above P);
+    answer = P + 64: A 596, B 1894, C 2294.
+    D: bin/busybox goes to /cache/bin/busybox (there the same: skipped, 64), not /data/harmony/bin.
+    E: bin/dropbearmulti_ed25519 goes to /data/harmony/bin/dropbearmulti, 40 -> 50 (114), and only
+       when root has an Ed25519 key (install_bundle skips it otherwise: 64)."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = r = pathlib.Path(self.tmp.name)
+        text = SCRIPT.read_text()
+        bins = re.search(r"^BUNDLE_BINS=.*$", text, re.M).group(0)
+        funcs = "".join(function_text(n) for n in ("file_md5", "pkg_dropbear", "has_ed25519_user_key",
+                                                  "icons_dest", "install_room_kb"))
+        body = re.sub(r"(?<![\w/.-])/(data|cache|etc)/", lambda m: f"{r}{m.group(0)}", bins + "\n" + funcs)
+        (r / "f.sh").write_text(body + '\ninstall_room_kb "$1"\n')
+        self.pkg = r / "pkg"
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def put(self, rel: str, kb: int, fill: str):
+        p = self.root / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(fill * (kb * 1024))
+
+    def scenario(self, icons_changed: bool, www_new_kb: int) -> int:
+        P = "pkg/"
+        self.put("data/harmony/init.sh", 10, "a"); self.put(P + "scripts/init.sh", 12, "A")
+        self.put("data/harmony/update.sh", 20, "u"); self.put(P + "scripts/update.sh", 20, "u")
+        self.put("etc/init.d/rcS.local", 4, "r"); self.put(P + "scripts/rcS.local", 4, "r")
+        self.put("data/harmony/cacert.pem", 100, "c"); self.put(P + "config/cacert.pem", 100, "c")
+        self.put("data/harmony/bin/hub_util", 60, "h"); self.put(P + "bin/hub_util", 66, "H")
+        self.put("data/harmony/bin/hub_daemon", 500, "d"); self.put(P + "bin/hub_daemon", 520, "D")
+        for name in ("hub_sync", "register_ehci", "eth_fix"):
+            (self.root / "data/harmony/bin" / name).symlink_to("hub_util")
+            self.put(P + f"bin/{name}", 66, "H")
+        self.put("data/harmony/lib/libbearssl.so.0", 200, "l"); self.put(P + "lib/libbearssl.so.0", 200, "l")
+        self.put("cache/icons.tar.gz", 1600, "i"); self.put(P + "icons.tar.gz", 1600, "I" if icons_changed else "i")
+        self.put("cache/www/index.html.gz", 300, "w"); self.put(P + "www/index.html.gz", www_new_kb, "W")
+        out = subprocess.run(["sh", str(self.root / "f.sh"), str(self.pkg)], capture_output=True, text=True, timeout=60)
+        self.assertEqual(out.stderr, "")
+        return int(out.stdout.strip())
+
+    def run_fn(self) -> int:
+        out = subprocess.run(["sh", str(self.root / "f.sh"), str(self.pkg)], capture_output=True, text=True, timeout=60)
+        self.assertEqual(out.stderr, "")
+        return int(out.stdout.strip())
+
+    def test_d_busybox_destination(self):
+        self.put("cache/bin/busybox", 100, "b"); self.put("pkg/bin/busybox", 100, "b")
+        self.assertEqual(self.run_fn(), 64)
+
+    def test_e_dropbear_name_and_key_gate(self):
+        self.put("data/harmony/bin/dropbearmulti", 40, "o"); self.put("pkg/bin/dropbearmulti_ed25519", 50, "n")
+        self.assertEqual(self.run_fn(), 64, "no Ed25519 key: install_bundle keeps the old server")
+        home = self.root / "home/root"
+        (home / ".ssh").mkdir(parents=True)
+        (home / ".ssh/authorized_keys").write_text(tua.ED_KEY + "\n")
+        (self.root / "etc").mkdir(exist_ok=True)
+        (self.root / "etc/passwd").write_text(f"root:x:0:0:root:{home}:/bin/sh\n")
+        self.assertEqual(self.run_fn(), 114)
+
+    def test_a_icons_unchanged(self):
+        self.assertEqual(self.scenario(False, 310), 596)
+
+    def test_b_icons_changed_after_three_full_link_copies(self):
+        self.assertEqual(self.scenario(True, 310), 1894)
+
+    def test_c_web_ui_growth_above_the_highest_point(self):
+        self.assertEqual(self.scenario(False, 2300), 2294)
 
 
 if __name__ == "__main__":

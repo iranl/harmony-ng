@@ -376,8 +376,10 @@ export class HarmonyAppPlugins extends HarmonyAppHubsNetwork {
 
     container.innerHTML = this.marketplaceCatalog.map(item => {
       const installed = installedMap.get(item.id);
-      const isUpToDate = installed && installed.version === item.version;
-      const isUpdateAvailable = installed && installed.version !== item.version;
+      // only a newer catalog release is an update (a Hub may hold a newer one than the catalog
+      // offers it, e.g. a release for a newer HarmonyNG installed before its minimum was known)
+      const isUpdateAvailable = Boolean(installed && item.version && this.isVersionOlder(installed.version || '0', item.version));
+      const isUpToDate = installed && !isUpdateAvailable;
 
       return `
         <div class="card" style="margin-bottom: 12px; padding: 14px;">
@@ -394,6 +396,8 @@ export class HarmonyAppPlugins extends HarmonyAppHubsNetwork {
             <div>
               ${isUpToDate
                 ? `<span class="badge" style="color: var(--success); border: 1px solid var(--success); background: transparent;">${t('plg_installed_check')}</span>`
+                : item.compatible === false
+                  ? `<span class="badge" style="color: var(--warning); border: 1px solid var(--warning); background: transparent;" title="${escapeHtml(item.incompatible_reason || '')}">${tfHtml('plg_needs_version', { version: String(item.min_harmony_version || '').replace(/^v/, '') })}</span>`
                 : (isUpdateAvailable
                   ? `<button type="button" class="btn btn-xs btn-primary btn-install-plugin" data-url="${escapeHtml(item.download_url || '')}" data-sha="${escapeHtml(item.sha256 || '')}" data-id="${escapeHtml(item.id)}">${tfHtml('plg_update_to', { version: item.version })}</button>`
                   : `<button type="button" class="btn btn-xs btn-primary btn-install-plugin" data-url="${escapeHtml(item.download_url || '')}" data-sha="${escapeHtml(item.sha256 || '')}" data-id="${escapeHtml(item.id)}">${t('plg_install')}</button>`
@@ -425,6 +429,7 @@ export class HarmonyAppPlugins extends HarmonyAppHubsNetwork {
     });
   }
 
+  /* Installs a plugin and reports it in toasts; returns the reason of a failure, '' when it worked */
   async installPluginWithFallback(downloadUrl, pluginId, sha256 = '') {
     try {
       showToast(tf('plg_downloading_installing', { id: pluginId }), 'info');
@@ -440,7 +445,7 @@ export class HarmonyAppPlugins extends HarmonyAppHubsNetwork {
       // installing) is never retried from the browser
       if (err.status !== 502 || !sha256) {
         showToast(tf('plg_installation_failed', { error: err.message }), 'error');
-        return;
+        return err.message || 'failed';
       }
       console.warn('Hub direct download failed, attempting client-side browser proxy fallback:', err);
       try {
@@ -457,8 +462,10 @@ export class HarmonyAppPlugins extends HarmonyAppHubsNetwork {
         this.switchPluginTab('installed');
       } catch (fallbackErr) {
         showToast(tf('plg_installation_failed', { error: fallbackErr.message }), 'error');
+        return fallbackErr.message || 'failed';
       }
     }
+    return '';
   }
 
   async handlePluginArchiveUpload(file) {
@@ -635,7 +642,48 @@ export class HarmonyAppPlugins extends HarmonyAppHubsNetwork {
     nameInput?.focus();
   }
 
-  handleDeviceTypeChanged(selectedType) {
+  /* The plugin of a pluginId, installed first when it is not (after a confirmation): the
+     installed plugin, or null when it is not installed (refused, failed, not in a repository).
+     report (optional): onInstall() is called once the user said yes, and report.reason is set to
+     'not_offered', 'declined' or 'failed' (report.error: why) when it returns null. */
+  async ensurePluginInstalled(pluginId, report = {}) {
+    const find = () => (this.installedPlugins || []).find(p => p.id === pluginId) || null;
+    if (find()) return find();
+    let entry = null;
+    try {
+      const res = await this.client.getPluginMarketplace();
+      const list = Array.isArray(res) ? res : (res?.marketplace || res?.plugins || []);
+      entry = list.find(p => p && p.id === pluginId) || null;
+    } catch (_) { /* reported below */ }
+    if (!entry || !entry.download_url) {
+      showToast(tf('combined_plugin_not_found', { id: pluginId }), 'error');
+      report.reason = 'not_offered';
+      return null;
+    }
+    const name = entry.device_definition?.display_name || entry.name || pluginId;
+    if (!await showConfirm(tf('combined_plugin_install_confirm', { name }), { title: t('plg_install') })) {
+      report.reason = 'declined';
+      return null;
+    }
+    if (typeof report.onInstall === 'function') report.onInstall();
+    const error = await this.installPluginWithFallback(entry.download_url, pluginId, entry.sha256 || '');
+    try {
+      const res = await this.client.getPlugins();
+      this.installedPlugins = Array.isArray(res) ? res : (res?.plugins || []);
+    } catch (_) { /* the check below fails */ }
+    this.updateDeviceStudioPluginTypes();
+    const plug = find();
+    if (!plug) {
+      report.reason = 'failed';
+      report.error = error || '';
+    }
+    return plug;
+  }
+
+  /* fromCombined: called by updateNewDeviceTransports for the plugin of a combined device */
+  handleDeviceTypeChanged(selectedType, fromCombined = false) {
+    if (!fromCombined && typeof this.updateNewDeviceTransports === 'function') this.updateNewDeviceTransports();
+    if (!fromCombined && selectedType === 'Combined') return;
     let wrap = document.getElementById('newDevicePluginConfigWrap');
     if (!wrap) {
       const row = document.createElement('div');

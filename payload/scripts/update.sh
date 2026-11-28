@@ -47,7 +47,15 @@ else
   TOKEN_ARG="${3:-}"
 fi
 
-DEFAULT_OTA="https://raw.githubusercontent.com/iranl/harmony-ng/ota4"
+OTA_STABLE="https://raw.githubusercontent.com/iranl/harmony-ng/ota4"
+OTA_BETA="https://raw.githubusercontent.com/iranl/harmony-ng/ota-beta"
+DEFAULT_OTA="$OTA_STABLE"
+# Update channel (POST /api/update-channel): "beta" follows the pre-releases and drafts (branch
+# ota-beta, scripts/publish_ota.py --channel beta) as well as the full releases
+# (pick_official_branch); anything else the stable releases
+UPDATE_CHANNEL=stable
+[ -f /data/harmony/update_channel ] && [ "$(tr -d ' \r\n' < /data/harmony/update_channel 2>/dev/null)" = beta ] && UPDATE_CHANNEL=beta
+[ "$UPDATE_CHANNEL" = beta ] && DEFAULT_OTA="$OTA_BETA"
 # A usable update source: http(s):// and URL characters only (it ends up in wget arguments).
 repo_ok() {
   case "$1" in
@@ -75,7 +83,9 @@ REPO="${REPO%/bin/mips}"
 REPO="${REPO%/}"
 [ -z "$REPO" ] && REPO="$DEFAULT_OTA"
 # the v3 releases' official source (a setting kept from before the migration): v4 is on ota4
-[ "$REPO" = "https://raw.githubusercontent.com/iranl/harmony-ng/ota" ] && REPO="$DEFAULT_OTA"
+[ "$REPO" = "https://raw.githubusercontent.com/iranl/harmony-ng/ota" ] && REPO="$OTA_STABLE"
+# the web UI passes the stable URL by default: on the beta channel that means the beta branch
+[ "$UPDATE_CHANNEL" = beta ] && [ "$REPO" = "$OTA_STABLE" ] && REPO="$OTA_BETA"
 
 
 TIMESTAMP=$(date +%s 2>/dev/null || echo 1)
@@ -182,8 +192,11 @@ download_retry() {
       rm -f "$FETCH_ERR" 2>/dev/null
       return 0
     fi
-    sleep 1
     i=$((i + 1))
+    # a wait between attempts only: after the last one it only delays the caller
+    if [ $i -le $max_attempts ]; then
+      sleep 1
+    fi
   done
   rm -f "$FETCH_ERR" 2>/dev/null
   return 1
@@ -321,6 +334,60 @@ install_bundle() {
   return 0
 }
 
+# install_room_kb PKG: the KB the package install needs on flash beyond what is there, walking
+# the files in the order install_bundle writes them, with install_file's own rules: a file that is
+# already installed (same MD5, not a link) is skipped and needs nothing; a destination that is a
+# link (hub_sync, register_ehci, eth_fix until link_hub_util makes them links again; the root
+# file system's tools) gets a full copy; any other file needs its new copy beside the old one.
+# The result is the highest point reached (what the files before it added, plus the new copy),
+# plus what the web UI adds, plus 64 KB. An estimate in raw bytes: JFFS2 compresses, so the real
+# need is lower; a file that shrinks is not counted back. Used when the system image is staged
+# before the install (kernel6_fetch).
+install_room_kb() {
+  _irk_pkg="$1"
+  _irk() {
+    [ -f "$1" ] || return 0
+    _n=$(wc -c < "$1")
+    _o=0
+    if [ -f "$2" ] && [ ! -L "$2" ]; then
+      [ "$(file_md5 "$2")" = "$(file_md5 "$1")" ] && return 0
+      _o=$(wc -c < "$2")
+    fi
+    [ $((_grow + _n)) -gt "$_peak" ] && _peak=$((_grow + _n))
+    [ "$_n" -gt "$_o" ] && _grow=$((_grow + _n - _o))
+    return 0
+  }
+  _grow=0
+  _peak=0
+  for _f in "$_irk_pkg/scripts/"*; do _irk "$_f" "/data/harmony/${_f##*/}"; done
+  _irk "$_irk_pkg/scripts/rcS.local" /etc/init.d/rcS.local
+  if [ -f "$_irk_pkg/config/cacert.pem" ]; then
+    _irk "$_irk_pkg/config/cacert.pem" /data/harmony/cacert.pem
+  else
+    _irk "$_irk_pkg/cacert.pem" /data/harmony/cacert.pem
+  fi
+  for _b in hub_util $BUNDLE_BINS; do
+    _src="$_irk_pkg/bin/$_b"
+    if [ "$_b" = dropbearmulti ]; then
+      _src=$(pkg_dropbear "$_irk_pkg")
+      [ -n "$_src" ] && ! has_ed25519_user_key && continue
+    fi
+    [ -n "$_src" ] && _irk "$_src" "/data/harmony/bin/$_b"
+  done
+  for _f in "$_irk_pkg/lib/"*; do _irk "$_f" "/data/harmony/lib/${_f##*/}"; done
+  _irk "$_irk_pkg/bin/busybox" /cache/bin/busybox
+  [ "$(icons_dest)" = /cache/icons.tar.gz ] && _irk "$_irk_pkg/icons.tar.gz" /cache/icons.tar.gz
+  if [ -d "$_irk_pkg/www" ]; then
+    _w=$(du -sk "$_irk_pkg/www" 2>/dev/null | awk '{ print $1 }')
+    _ow=$(du -sk /cache/www 2>/dev/null | awk '{ print $1 }')
+    if [ "${_w:-0}" -gt "${_ow:-0}" ]; then
+      _grow=$((_grow + (_w - ${_ow:-0}) * 1024))
+      [ "$_grow" -gt "$_peak" ] && _peak=$_grow
+    fi
+  fi
+  echo $(( _peak / 1024 + 64 ))
+}
+
 # Where the icon archive goes: /cache (on the USB stick when the Hub keeps its data and cache
 # there: build/kernel6/usb_storage.sh)
 icons_dest() {
@@ -426,14 +493,74 @@ is_version_newer() {
   }'
 }
 
+# source_version URL [quick|follow]: the release the source's VERSION file names, "" when it
+# cannot be read (v2 checks v2/VERSION first). quick: v2/VERSION once, then the plain VERSION
+# once (an official branch that is only compared: a missing branch must not cost the retries and
+# their waits). follow: the same with a second try of v2/VERSION (the official branch the Hub
+# follows: one failed read must not move a beta Hub to the stable branch). A v4 branch has only
+# the plain VERSION (scripts/publish_ota.py); on a v3 branch it says 1.14.0 (for 1.x Hubs), which
+# matches no 2.x or newer Hub.
+source_version() {
+  _sv=""
+  if [ "$2" = quick ] || [ "$2" = follow ]; then
+    _tries=1
+    [ "$2" = follow ] && _tries=2
+    { download_retry "$1/v2/VERSION?_=${TIMESTAMP}" /tmp/ota_ver.$$ 8 $_tries || \
+      download_retry "$1/VERSION?_=${TIMESTAMP}" /tmp/ota_ver.$$ 8 1; } && _sv=$(cat /tmp/ota_ver.$$ | tr -d '\r\n v')
+  elif download_retry "$1/v2/VERSION?_=${TIMESTAMP}" /tmp/ota_ver.$$ 8 2 || \
+     download_retry "$1/VERSION_V2?_=${TIMESTAMP}" /tmp/ota_ver.$$ 8 2 || \
+     download_retry "$1/VERSION?_=${TIMESTAMP}" /tmp/ota_ver.$$ 8 3; then
+    _sv=$(cat /tmp/ota_ver.$$ | tr -d '\r\n v')
+  fi
+  rm -f /tmp/ota_ver.$$ 2>/dev/null
+  echo "$_sv"
+}
+
+# The two official branches. A Hub on beta follows whichever holds the newer release: ota-beta
+# may not exist yet, and a full release goes to the stable branch only. fetch-remote-ota and repair-tls want
+# the files of the Hub's own version, which after a channel switch can be on the other branch.
+# PICKED_VER: the version read for the branch kept (do_check does not read it again).
+PICKED_REPO=""
+PICKED_VER=""
+pick_official_branch() {
+  [ "$REPO" = "$OTA_STABLE" ] || [ "$REPO" = "$OTA_BETA" ] || return 0
+  case "$CMD" in
+    fetch-remote|fetch-remote-ota|repair-tls)
+      _own=$(get_local_version)
+      _other="$OTA_STABLE"
+      [ "$REPO" = "$OTA_STABLE" ] && _other="$OTA_BETA"
+      # the branch the Hub follows gets the second try, as in check and apply: one failed read
+      # must not move it to the other branch; that one is only compared (one try each)
+      if [ "$(source_version "$REPO" follow)" != "${_own#v}" ] && [ "$(source_version "$_other" quick)" = "${_own#v}" ]; then
+        REPO="$_other"
+      fi
+      ;;
+    check|apply)
+      [ "$REPO" = "$OTA_BETA" ] || return 0
+      # ota-beta is followed only while it holds a release of the Hub's own major version (a
+      # pre-release of another major version is never followed)
+      _bv=$(source_version "$OTA_BETA" follow)
+      _stv=$(source_version "$OTA_STABLE")
+      _own=$(get_local_version)
+      if [ -z "$_bv" ] || [ "$(echo "$_bv" | cut -d. -f1)" != "$(echo "${_own#v}" | cut -d. -f1)" ] || \
+         { [ -n "$_stv" ] && is_version_newer "$_stv" "$_bv"; }; then
+        REPO="$OTA_STABLE"
+        PICKED_VER="$_stv"
+      else
+        PICKED_VER="$_bv"
+      fi
+      PICKED_REPO="$REPO"
+      ;;
+  esac
+}
+
 do_check() {
   LOCAL_VER=$(get_local_version)
-  REMOTE_VER=""
 
-  # 1. The source's VERSION file, with retries (v4 has its own branch, ota4: no v2/ files there)
-  if download_retry "${REPO}/VERSION?_=${TIMESTAMP}" /tmp/ota_ver.$$ 8 3; then
-    REMOTE_VER=$(cat /tmp/ota_ver.$$ | tr -d '\r\n v')
-  fi
+  # 1. The source's VERSION file, with retries (read already when the branch was picked)
+  REMOTE_VER=""
+  [ "$REPO" = "$PICKED_REPO" ] && REMOTE_VER="$PICKED_VER"
+  [ -n "$REMOTE_VER" ] || REMOTE_VER=$(source_version "$REPO")
 
   # 2. Fallback: the GitHub releases API of the same repo (only for a raw.githubusercontent.com
   #    source: another mirror has no releases to ask, and the official ones are not its releases)
@@ -448,14 +575,30 @@ do_check() {
     fi
   fi
 
-  rm -f /tmp/ota_ver.$$ /tmp/gh_rel.$$ 2>/dev/null
+  rm -f /tmp/gh_rel.$$ 2>/dev/null
 
   if [ -z "$REMOTE_VER" ]; then
     echo "{\"ok\":false,\"error\":\"Could not fetch remote version from ${REPO}\"}"
     return 1
   fi
 
-  # Major version guard: 1.x cannot OTA-update to 2.x
+  # The release's notice (release.json, scripts/publish_ota.py): whether it installs over the
+  # air. Optional: an older source has none. It is not signed, so it only words the notice
+  # (apply decides on the signed manifest), counts only for the version found, and names no
+  # page: the page is always the project's GitHub release.
+  INSTALLABLE=1
+  RELEASE_URL="https://github.com/iranl/harmony-ng/releases/tag/v${REMOTE_VER}"
+  if download_retry "${REPO}/v2/release.json?_=${TIMESTAMP}" /tmp/ota_rel.$$ 8 1 || \
+     download_retry "${REPO}/release.json?_=${TIMESTAMP}" /tmp/ota_rel.$$ 8 1; then
+    if grep -q "\"version\": *\"v*${REMOTE_VER}\"" /tmp/ota_rel.$$ && \
+       grep -q '"ota_installable": *false' /tmp/ota_rel.$$; then
+      INSTALLABLE=0
+    fi
+  fi
+  rm -f /tmp/ota_rel.$$ 2>/dev/null
+
+  # Another major version (3.x to 4.x: another system) is shown, but installed with the release
+  # bundle only. 1.x Hubs with hub_daemon installed are 2.x (healed here).
   LOCAL_MAJOR=$(echo "$LOCAL_VER" | cut -d. -f1)
   REMOTE_MAJOR=$(echo "$REMOTE_VER" | cut -d. -f1)
   if [ -n "$LOCAL_MAJOR" ] && [ -n "$REMOTE_MAJOR" ] && [ "$LOCAL_MAJOR" != "$REMOTE_MAJOR" ]; then
@@ -463,11 +606,24 @@ do_check() {
       LOCAL_VER="2.0.0"
       LOCAL_MAJOR="2"
       echo "2.0.0" > /data/harmony/VERSION 2>/dev/null || true
-    else
-      echo "{\"ok\":false,\"error\":\"Major upgrade from v${LOCAL_VER} to v${REMOTE_VER} requires force deploy script\"}"
-      return 1
     fi
+    [ "$LOCAL_MAJOR" != "$REMOTE_MAJOR" ] && INSTALLABLE=0
   fi
+
+  # The next major version (v4, the Linux 6.18 system) has a branch of its own (ota4); the v3
+  # branch names it in VERSION_V4 (scripts/publish_ota.py --v4-pointer-branch). It is shown,
+  # and installed with the release bundle only.
+  NEXT_MAJOR=""
+  _v4src="$REPO"
+  [ "$REPO" = "$OTA_BETA" ] && _v4src="$OTA_STABLE"
+  if download_retry "${_v4src}/VERSION_V4?_=${TIMESTAMP}" /tmp/ota_v4.$$ 8 1; then
+    _v4=$(tr -d '\r\n v' < /tmp/ota_v4.$$)
+    case "$_v4" in
+      ""|*[!0-9.]*) ;;
+      *) [ "$(echo "$_v4" | cut -d. -f1)" != "$LOCAL_MAJOR" ] && is_version_newer "$_v4" "$LOCAL_VER" && NEXT_MAJOR="$_v4" ;;
+    esac
+  fi
+  rm -f /tmp/ota_v4.$$ 2>/dev/null
 
   mkdir -p /data/harmony 2>/dev/null || true
   echo "$REMOTE_VER" > /data/harmony/latest_version
@@ -486,9 +642,13 @@ available=${HAS_UPDATE}
 local_version=${LOCAL_VER}
 remote_version=${REMOTE_VER}
 source=${REPO}
+channel=${UPDATE_CHANNEL}
+ota_installable=${INSTALLABLE}
+release_url=${RELEASE_URL}
+next_major=${NEXT_MAJOR}
 EOF
 
-  echo "{\"ok\":true,\"local_version\":\"${LOCAL_VER}\",\"remote_version\":\"${REMOTE_VER}\",\"update_available\":$([ $HAS_UPDATE -eq 1 ] && echo true || echo false)}"
+  echo "{\"ok\":true,\"local_version\":\"${LOCAL_VER}\",\"remote_version\":\"${REMOTE_VER}\",\"update_available\":$([ $HAS_UPDATE -eq 1 ] && echo true || echo false),\"ota_installable\":$([ $INSTALLABLE -eq 1 ] && echo true || echo false),\"release_url\":\"${RELEASE_URL}\",\"next_major_version\":\"${NEXT_MAJOR}\",\"channel\":\"${UPDATE_CHANNEL}\"}"
   return 0
 }
 
@@ -588,7 +748,7 @@ cleanup_stale() {
   uname -r | grep -q harmony || return 0
   # the fallback boot (no overlay root) loads its drivers from /cache/kernel6/modules
   grep -q '^overlay / overlay' /proc/mounts && rm -rf /cache/kernel6/modules 2>/dev/null
-  rm -rf /cache/kernel6/rootfs.sqfs.failed /cache/busybox /cache/codex_* \
+  rm -rf /cache/kernel6/rootfs.sqfs.failed /cache/kernel6/rootfs.sqfs.new /cache/busybox /cache/codex_* \
          /data/codex /data/codex_p /data/codex_rf /data/hub_rf /data/dropbearmulti \
          /data/test_hub_tx /data/rf_pair_test /data/remote_ui.ota.gz 2>/dev/null
   # through the overlay root (not its upper directory, which may not change while mounted)
@@ -596,31 +756,42 @@ cleanup_stale() {
   return 0
 }
 
-# A release with the Linux 6.18 system image (kernel6/ in the manifest, scripts/publish_ota.py), on
-# a Hub that runs it: the root file system is staged in /cache/kernel6/rootfs.sqfs (the kernel's
-# init writes it at the next boot, before it mounts it: build/kernel6/init.c), then the kernel is
-# written. Staged first: a failure leaves the old kernel with the old root file system. Returns 0
-# when the system was updated and needs a reboot, 1 when it was not updated (the old system
-# stays), 2 when the kernel write failed and left the kernel partition incomplete.
-apply_kernel6() {
-  uname -r | grep -q harmony || return 1
-  grep -q '"kernel6/harmony-hub-flash.uImage"' "$TMPDIR/manifest.json" 2>/dev/null || return 1
-  grep -q '"kernel6/harmony-hub-rootfs.sqfs"' "$TMPDIR/manifest.json" 2>/dev/null || return 1
+# A release with the Linux 6.18 system image (kernel6/ in the manifest, scripts/publish_ota.py),
+# on a Hub that runs it, in two steps. kernel6_fetch runs before anything is installed: download,
+# signature check, room in /cache, and the root file system copied to
+# /cache/kernel6/rootfs.sqfs.new. Any failure there stops the update with nothing changed, so it
+# can run again (the version is not recorded). The copy leaves the RAM with only the kernel image
+# (at most 1.875 MB) while the package installs; apply_locked removes rootfs.sqfs.new when the
+# update fails, rc.sh at the next boot after a power cut. apply_kernel6, after the install,
+# stages the root file system (/cache/kernel6/rootfs.sqfs: the kernel's init writes it at the
+# next boot, before it mounts it, build/kernel6/init.c), then writes the kernel. Staged first: a failure leaves the old kernel
+# with the old root file system.
+# kernel6_fetch: 0 with K6=1 when the image is ready, 0 with K6=0 when there is none to write (no
+# 6.18 system, no image in the release, the old flash layout), 1 when the update must stop.
+K6=0
+kernel6_fetch() {
+  K6=0
+  # a copy left by an update that was cut (power, kill -9: no EXIT trap) would count against the
+  # room below
+  rm -f /cache/kernel6/rootfs.sqfs.new 2>/dev/null
+  uname -r | grep -q harmony || return 0
+  grep -q '"kernel6/harmony-hub-flash.uImage"' "$TMPDIR/manifest.json" 2>/dev/null || return 0
+  grep -q '"kernel6/harmony-hub-rootfs.sqfs"' "$TMPDIR/manifest.json" 2>/dev/null || return 0
   # The switch to the one data partition (stock data + cache, build/kernel6/init.c) is done by
   # the install tool only (tools/install_kernel6.py), never by an update
   if grep -q '"cache"' /proc/mtd; then
     echo "[-] This Hub still has the old flash layout (separate cache partition): the system image is not updated."
     echo "    Run the install tool from a PC: python tools/install_kernel6.py <hub-ip>"
-    return 1
+    return 0
   fi
   echo "[*] Linux 6.18 system image in the release: kernel and root file system..."
   for _f in harmony-hub-flash.uImage harmony-hub-rootfs.sqfs; do
     if ! download_retry "${REPO}/kernel6/${_f}?_=${TIMESTAMP}" "$TMPDIR/$_f" 35 3 signed; then
-      echo "[-] kernel6/$_f not downloaded: the system image is not updated"
+      echo "[-] kernel6/$_f could not be downloaded. Nothing was changed: run the update again."
       return 1
     fi
     if ! verify_files "kernel6/$_f=$TMPDIR/$_f"; then
-      echo "[-] kernel6/$_f does not match the signed manifest: the system image is not updated"
+      echo "[-] kernel6/$_f does not match the signed manifest. Nothing was changed."
       return 1
     fi
   done
@@ -631,15 +802,89 @@ apply_kernel6() {
   # /cache/kernel6 is on flash also when /cache is on a USB stick (usb_storage.sh)
   _free=$(df -k /cache/kernel6 2>/dev/null | awk 'NR == 2 { print $4 }')
   if [ "${_free:-0}" -lt "$_need" ]; then
-    echo "[-] /cache has ${_free} KB free, the root file system needs ${_need} KB: the system image is not updated"
+    echo "[-] /cache has ${_free} KB free, the root file system needs ${_need} KB. Nothing was changed: free space and run the update again."
     return 1
   fi
-  mkdir -p /cache/kernel6
-  if ! { cp "$TMPDIR/harmony-hub-rootfs.sqfs" /cache/kernel6/rootfs.sqfs.new &&
-         mv -f /cache/kernel6/rootfs.sqfs.new /cache/kernel6/rootfs.sqfs; }; then
-    rm -f /cache/kernel6/rootfs.sqfs.new /cache/kernel6/rootfs.sqfs
-    echo "[-] The root file system could not be stored in /cache: the system image is not updated"
+  if ! cp "$TMPDIR/harmony-hub-rootfs.sqfs" /cache/kernel6/rootfs.sqfs.new; then
+    rm -f /cache/kernel6/rootfs.sqfs.new
+    echo "[-] The root file system could not be stored in /cache. Nothing was changed: free space and run the update again."
     return 1
+  fi
+  rm -f "$TMPDIR/harmony-hub-rootfs.sqfs"
+  K6=1
+  return 0
+}
+
+# The marks are written with echo in a group: a redirection that fails on a special builtin
+# (": > file") ends the shell, and the caller's clean-up (services restart) would not run.
+
+# The kernel partition holds no bootable kernel (the header block is erased first): one "[-]"
+# line (the first one is the update's error in the web UI) and the mark
+# /tmp/harmony_kernel_incomplete (no reboot route). 2 fails the update.
+kernel6_incomplete() {
+  echo "[-] The kernel could not be written and the kernel partition is incomplete: do not restart the Hub. Run the update again, or the install tool from a PC (tools/install_kernel6.py)."
+  { echo > /tmp/harmony_kernel_incomplete; } 2>/dev/null || echo "[!] The mark /tmp/harmony_kernel_incomplete could not be written."
+  return 2
+}
+
+# The kernel was not written in this run: $1 is the line to show. A kernel partition an earlier
+# apply left incomplete is still incomplete (2). Otherwise the old system stays whole (3) and the
+# mark /data/harmony/kernel_retry, on flash so that a restart keeps it, holds the version whose
+# kernel step did not run: that version may run again (rewritten only when it differs).
+kernel6_not_written() {
+  [ "$K6_WAS_INCOMPLETE" = 1 ] && { kernel6_incomplete; return 2; }
+  echo "$1"
+  [ "$(cat /data/harmony/kernel_retry 2>/dev/null)" = "$NEW_VER" ] ||
+    { echo "$NEW_VER" > /data/harmony/kernel_retry; } 2>/dev/null ||
+    echo "[!] The mark /data/harmony/kernel_retry could not be written: after a restart the update is not offered again."
+  return 3
+}
+
+# apply_kernel6: 0 when the system was updated and needs a reboot, 1 when there was nothing to
+# write (K6=0), 2 when the kernel partition is incomplete (kernel6_incomplete), 3 when the kernel
+# was not written and the old system stays whole (the root file system not staged, or both tries
+# of flash-image ended before anything was erased: its exit code 3; kernel6_not_written). With 2
+# and 3 the update fails; the restarted (new) hub_daemon records the new version, and either mark
+# lets the same version be applied again and keeps the update offered. A written kernel removes
+# both.
+# one try of the kernel write, in the background with its pid in /tmp/harmony_kernel_step: if
+# this shell is killed meanwhile, apply_locked waits for the orphaned writer (kernel6_killed)
+kernel6_flash() {
+  "$HUB_UTIL" flash-image "$TMPDIR/harmony-hub-flash.uImage" "/dev/$_k" "/dev/$_k2" &
+  _fp=$!
+  { echo "$_fp" > /tmp/harmony_kernel_step; } 2>/dev/null
+  wait "$_fp"
+}
+
+# apply_locked, after the apply subshell died inside the kernel step (kill -9, an OOM kill; TERM):
+# the kernel partition may be half written. Wait for a flash-image still running (at most 5
+# minutes; the lock stays meanwhile, so no second writer starts), keep the incomplete mark (set
+# before the first try), drop the staged root file system (never a new root under an unknown
+# kernel), and start the services the kernel step stopped.
+kernel6_killed() {
+  _fp=$(cat /tmp/harmony_kernel_step 2>/dev/null)
+  _n=0
+  while [ -n "$_fp" ] && [ $_n -lt 300 ] && kill -0 "$_fp" 2>/dev/null; do
+    sleep 1
+    _n=$((_n + 1))
+  done
+  { echo > /tmp/harmony_kernel_incomplete; } 2>/dev/null
+  rm -f /tmp/harmony_kernel_step /cache/kernel6/rootfs.sqfs 2>/dev/null
+  echo "[-] The update was stopped during the kernel write: the kernel partition may be incomplete. Do not restart the Hub; run the update again, or the install tool from a PC (tools/install_kernel6.py)."
+  rm -f /tmp/harmony_stop 2>/dev/null
+  [ -x /data/harmony/init.sh ] && /data/harmony/init.sh restart >/dev/null 2>&1 </dev/null &
+  return 0
+}
+
+apply_kernel6() {
+  [ "$K6" = 1 ] || return 1
+  # an earlier run left the kernel partition incomplete (before this run sets the mark itself)
+  K6_WAS_INCOMPLETE=0
+  [ -e /tmp/harmony_kernel_incomplete ] && K6_WAS_INCOMPLETE=1
+  if ! mv -f /cache/kernel6/rootfs.sqfs.new /cache/kernel6/rootfs.sqfs; then
+    rm -f /cache/kernel6/rootfs.sqfs.new /cache/kernel6/rootfs.sqfs
+    kernel6_not_written "[-] The root file system could not be staged in /cache: the kernel was not written and the old system stays (the Hub can be restarted). Run the update again."
+    return $?
   fi
   # the CC2544 shares the SPI bus with the flash (hub_util refuses while hub_rf runs); the stop
   # flag keeps init.sh's supervisor from starting them again during the write and its retry
@@ -648,20 +893,36 @@ apply_kernel6() {
   sleep 1
   _k=$(grep '"kernel"' /proc/mtd | cut -d: -f1)
   _k2=$(grep '"kernel2"' /proc/mtd | cut -d: -f1)
-  if ! "$HUB_UTIL" flash-image "$TMPDIR/harmony-hub-flash.uImage" "/dev/$_k" "/dev/$_k2"; then
+  # From here the kernel partition may change: the incomplete mark first, so that it stays if
+  # this shell is killed during the write (kernel6_killed). It goes when the kernel is written,
+  # or when both tries wrote nothing and no earlier run had left it.
+  { echo > /tmp/harmony_kernel_incomplete; } 2>/dev/null
+  # flash-image exit code 3: refused or failed before anything was erased or written (the old
+  # kernel is whole); any other failure may have erased the header block
+  kernel6_flash
+  _rc1=$?
+  if [ $_rc1 != 0 ]; then
     # blocks that already match are skipped: a second try is cheap and may finish the write
     echo "[!] The kernel write failed: trying once more..."
     killall -9 hub_rf hub_btstack 2>/dev/null
     sleep 2
-    if ! "$HUB_UTIL" flash-image "$TMPDIR/harmony-hub-flash.uImage" "/dev/$_k" "/dev/$_k2"; then
+    kernel6_flash
+    _rc2=$?
+    if [ $_rc2 != 0 ]; then
       # never a new root under an old kernel
-      rm -f /cache/kernel6/rootfs.sqfs
-      # the header block was erased first: the kernel partition holds no bootable kernel now. One
-      # line: the first "[-]" line is the update's error in the web UI. 2 fails the update.
-      echo "[-] The kernel could not be written and the kernel partition is incomplete: do not restart the Hub. Run the update again, or the install tool from a PC (tools/install_kernel6.py)."
+      rm -f /cache/kernel6/rootfs.sqfs /tmp/harmony_kernel_step
+      if [ $_rc1 = 3 ] && [ $_rc2 = 3 ]; then
+        [ "$K6_WAS_INCOMPLETE" = 1 ] || rm -f /tmp/harmony_kernel_incomplete
+        kernel6_not_written "[-] The kernel was not written (nothing was erased) and the old system stays (the Hub can be restarted). Run the update again."
+        return $?
+      fi
+      # the header block was erased: the restarted (new) hub_daemon records the new version, the
+      # mark lets the same version be applied again, keeps the update offered and blocks reboots
+      kernel6_incomplete
       return 2
     fi
   fi
+  rm -f /tmp/harmony_kernel_incomplete /data/harmony/kernel_retry /tmp/harmony_kernel_step
   echo "[+] Linux 6.18 kernel written; the root file system is written at the next boot."
   return 0
 }
@@ -670,6 +931,8 @@ do_apply() {
   touch /tmp/hub_updating.flag 2>/dev/null || true
   set_update_state running
   TMPDIR="/tmp/ota_update"
+  # (a staged system image copy that was not used, kernel6_fetch: apply_locked removes it when the
+  # update fails, also after a kill -9 that skips this trap)
   trap 'rm -f $INSTALLING /tmp/hub_updating.flag; rm -rf "$TMPDIR" 2>/dev/null' EXIT
   # A kill ends the install (the file being copied stays the old one)
   trap 'exit 1' INT TERM
@@ -687,6 +950,12 @@ do_apply() {
   fi
   echo "[+] Release manifest v${NEW_VER} signed by a release key."
 
+  # A release made for the release bundle only (signed: scripts/publish_ota.py --install-tool-only)
+  if grep -q '"ota_installable": *false' "$TMPDIR/manifest.json" 2>/dev/null; then
+    echo "[-] v${NEW_VER} is not installed as an online update: install it with the release bundle (https://github.com/iranl/harmony-ng/releases/tag/v${NEW_VER}). Nothing was changed."
+    return 1
+  fi
+
   # Major version guard
   LOCAL_MAJOR=$(echo "$LOCAL_VER" | cut -d. -f1)
   NEW_MAJOR=$(echo "$NEW_VER" | cut -d. -f1)
@@ -696,18 +965,36 @@ do_apply() {
       LOCAL_MAJOR="2"
       echo "2.0.0" > /data/harmony/VERSION 2>/dev/null || true
     else
-      echo "[-] Major upgrade from v${LOCAL_VER} to v${NEW_VER} requires force deploy script. Aborting."
+      echo "[-] v${NEW_VER} is a new major version: install it with the release bundle (https://github.com/iranl/harmony-ng/releases/tag/v${NEW_VER}). Nothing was changed."
       return 1
     fi
   fi
 
   # Guard against update to lower or equal version
-  if ! is_version_newer "$NEW_VER" "$LOCAL_VER"; then
+  # (an earlier apply of this version did not write the kernel, apply_kernel6: the same version,
+  # which the restarted daemon already recorded, may run again; an older one never. The retry
+  # mark counts only for the version it names: one that names neither the running version nor
+  # this release was left by another version, which deploy_hub.py or a restore put on since, and
+  # goes)
+  _retry=$(cat /data/harmony/kernel_retry 2>/dev/null)
+  if [ -e /data/harmony/kernel_retry ] && [ "${_retry#v}" != "${LOCAL_VER#v}" ] && [ "${_retry#v}" != "${NEW_VER#v}" ]; then
+    rm -f /data/harmony/kernel_retry 2>/dev/null
+    _retry=""
+  fi
+  if ! is_version_newer "$NEW_VER" "$LOCAL_VER" && \
+     { { [ ! -e /tmp/harmony_kernel_incomplete ] && [ -z "$_retry" ]; } || \
+       [ "${NEW_VER#v}" != "${LOCAL_VER#v}" ]; }; then
     echo "[-] Remote version v${NEW_VER} is not newer than current v${LOCAL_VER}. Aborting update."
     return 1
   fi
 
   echo "[*] Updating Hub from v${LOCAL_VER} to v${NEW_VER}..."
+
+  # The Linux 6.18 system image first: its download, check and room before anything is installed
+  if ! kernel6_fetch; then
+    rm -rf "$TMPDIR" 2>/dev/null
+    return 1
+  fi
 
   # 2. Attempt unified RAM bundle update (hub_ota.tar.gz)
   OTA_BUNDLE_OK=0
@@ -726,6 +1013,18 @@ do_apply() {
 
     mkdir -p "$TMPDIR/pkg" 2>/dev/null
     if $TAR -xzf "$TMPDIR/hub_ota.tar.gz" -C "$TMPDIR/pkg/" 2>/dev/null; then
+      # With the system image staged (kernel6_fetch), the package must still fit: otherwise the
+      # install would stop half way on every try. Nothing installed yet; apply_locked removes the
+      # staged copy.
+      if [ "$K6" = 1 ]; then
+        _need=$(install_room_kb "$TMPDIR/pkg")
+        _free=$(df -k /data/harmony 2>/dev/null | awk 'NR == 2 { print $4 }')
+        if [ "${_free:-0}" -lt "$_need" ]; then
+          rm -rf "$TMPDIR" 2>/dev/null
+          echo "[-] With the system image staged, the package needs about ${_need} KB on flash and ${_free:-0} KB are free. Nothing was changed: free space and run the update again."
+          return 1
+        fi
+      fi
       # Verified: prepare the flash (nothing is touched before this point)
       mkdir -p /data/harmony/bin /cache/bin /cache/www 2>/dev/null
       # Prune redundant/bloated binaries to ensure flash space
@@ -897,16 +1196,21 @@ do_apply() {
   apply_kernel6
   case $? in
     0) K6_REBOOT=1 ;;
-    2)
+    2|3)
       rm -rf "$TMPDIR" 2>/dev/null
-      # the services again (no reboot!): the web UI shows the error
+      # the services again (no reboot!): the web UI shows the error. As at the normal end, not in
+      # the middle of an activity switch
+      wait_activity_switch
       rm -f /tmp/harmony_stop 2>/dev/null
       [ -x /data/harmony/init.sh ] && /data/harmony/init.sh restart >/dev/null 2>&1 </dev/null &
       return 1
       ;;
   esac
 
-  # 6b. Record new version (Hub and remote version metadata), only after a complete install
+  # 6b. Record new version (Hub and remote version metadata), only after a complete install. An
+  # earlier apply that left the kernel unwritten but whole is settled now (its retry mark goes;
+  # an incomplete kernel keeps its mark until a kernel is written)
+  rm -f /data/harmony/kernel_retry 2>/dev/null
   if ! { echo "$NEW_VER" > /data/harmony/VERSION.new && mv -f /data/harmony/VERSION.new /data/harmony/VERSION; }; then
     rm -f /data/harmony/VERSION.new 2>/dev/null
     echo "[-] Could not record version v${NEW_VER} in /data/harmony/VERSION."
@@ -1118,11 +1422,14 @@ apply_locked() {
   ( do_apply )
   _rc=$?
   # A kill -9 of the subshell skips its EXIT trap: the flag must not stay behind (a running update
-  # for 30 minutes), nor the package in RAM (an OOM kill is the likely cause). A "<file>.new" being
+  # for 30 minutes), nor the package in RAM (an OOM kill is the likely cause), nor the staged
+  # system image copy (up to 4 MB of flash, kernel6_fetch). A "<file>.new" of the package being
   # copied stays on flash until the next apply removes it. The last "[-]" line says it ended (a
   # TERM prints none of its own).
   if [ $_rc -ne 0 ]; then
-    rm -f /tmp/hub_updating.flag 2>/dev/null
+    # died inside the kernel step: the lock stays until a running writer ended
+    [ -e /tmp/harmony_kernel_step ] && kernel6_killed
+    rm -f /tmp/hub_updating.flag /cache/kernel6/rootfs.sqfs.new 2>/dev/null
     rm -rf /tmp/ota_update 2>/dev/null
     echo "[-] The software update ended with exit code $_rc."
     set_update_state failed
@@ -1130,6 +1437,8 @@ apply_locked() {
   rm -rf "$APPLY_LOCK" 2>/dev/null
   return $_rc
 }
+
+pick_official_branch
 
 case "$CMD" in
   check)

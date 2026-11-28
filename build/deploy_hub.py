@@ -227,6 +227,11 @@ class HubDeployer:
     def run_ssh(self, cmd_str: str) -> subprocess.CompletedProcess[str]:
         return subprocess.run(self.get_ssh_cmd(cmd_str), capture_output=True, text=True)
 
+    def kernel_incomplete(self) -> bool:
+        """The Hub's last update left the kernel partition without a bootable kernel (update.sh)"""
+        res = self.run_ssh("[ -e /tmp/harmony_kernel_incomplete ] && echo incomplete")
+        return res.stdout.strip() == "incomplete"
+
     def ed25519_login_problem(self) -> str | None:
         """Why the Ed25519-only server would lock this PC out, or None. root's authorized_keys must
         hold an Ed25519 key, and this PC must log in with one (an Ed25519 line of another PC lets
@@ -281,6 +286,13 @@ class HubDeployer:
             print(f"    [dry-run] would {msg}")
             return True
         return False
+
+    def rescue_busybox(self) -> pathlib.Path | None:
+        """The static BusyBox for /cache/kernel6: bin/ of a checkout (payload/bin, the LINK=static
+        build), tools/bin of a release bundle (where release.yml puts it, next to the stock-Hub
+        tools)."""
+        base = self.script_dir if self.bundle_layout else self.repo_root
+        return next((p for p in (self.bin_dir / "busybox", base / "tools" / "bin" / "busybox") if p.is_file()), None)
 
     def deploy_file_if_changed(self, src: pathlib.Path, dst: str, perm: str = "755", selftest: str = "") -> bool:
         """Upload src to dst when the MD5 differs. selftest: shell run on the uploaded copy ($s) before
@@ -682,8 +694,8 @@ class HubDeployer:
             # The static BusyBox (LINK=static build/build_busybox.sh) is the fallback boot's rescue
             # copy (build/kernel6/init.c, rc.sh); /cache/bin/busybox links to the root file
             # system's own
-            local_bb = self.bin_dir / "busybox"
-            if local_bb.is_file():
+            local_bb = self.rescue_busybox()
+            if local_bb:
                 print("[*] Syncing the rescue BusyBox to /cache/kernel6/...")
                 if not self.dry_run:
                     self.run_ssh("mkdir -p /cache/kernel6 2>/dev/null")
@@ -719,7 +731,7 @@ class HubDeployer:
                 for sc in self.scripts_dir.iterdir():
                     if sc.is_file():
                         self.deploy_file_if_changed(sc, f"/data/harmony/{sc.name}", "755")
-                # What the Linux 6.18 system no longer uses (a no-op on the stock kernel)
+                # What the Linux 6.18 system no longer uses (update.sh cleanup)
                 if not self.dry_run:
                     self.run_ssh("sh /data/harmony/update.sh cleanup >/dev/null 2>&1 || true")
 
@@ -909,12 +921,20 @@ class HubDeployer:
         if not self.dry_run:
             self.run_ssh("chmod 755 /cache/www /cache/www/assets 2>/dev/null || true")
 
-        # 5. Safe reboot OR hot service restart
+        # 5. Safe reboot OR hot service restart. Not a reboot while the Hub's last update left the
+        # kernel partition incomplete (update.sh, /tmp/harmony_kernel_incomplete): safe_reboot.sh
+        # refuses then, and the services would stay stopped
+        reboot = self.reboot_hub
+        if reboot and not self.dry_run and self.kernel_incomplete():
+            print("[!] The Hub's last update could not write the kernel: the kernel partition is incomplete and a "
+                  "restart would not come back. No reboot: the services restart instead. Run the update again "
+                  "(web UI: Install Update), or tools/install_kernel6.py from a PC.", file=sys.stderr)
+            reboot = False
         if self.dry_run:
             action = "reboot the Hub (safe_reboot.sh)" if self.reboot_hub else "restart hub services (init.sh start)"
             print(f"[5/5] [dry-run] would {action}")
             print(f"=== Dry run for {self.hub_host} complete: nothing was changed. ===")
-        elif self.reboot_hub:
+        elif reboot:
             print("[5/5] Verifying system shell and flushing NOR flash buffers (rebooting)...")
             reboot_cmd = (
                 'if ! /bin/sh -c "true" 2>/dev/null; then echo "[-] CRITICAL: /bin/sh verification failed. Aborting reboot!"; exit 1; fi; '

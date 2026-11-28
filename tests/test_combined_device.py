@@ -1,0 +1,644 @@
+#!/usr/bin/env python3
+"""
+Combined devices (payload/source/net_device.h): one device, a transport per command.
+
+- device-save keeps the settings of each listed transport (IR controlPort, plugin + config, the
+  "http" and "tcp" connections) and drops those of transports it does not list;
+- every command keeps the fields of its own transport: IR port/repeats only on IR commands,
+  HTTP:/TCP: keyCodes and request fields only on HTTP/TCP commands; an unknown transport falls
+  back to the device's first one;
+- a transport taken off the list keeps its commands (not sent: ir-send says why) and its
+  connection; ticking it again sends them again;
+- a save with another type (the plugin settings form: "plugin:<id>") keeps the device combined;
+- two commands of one name are refused (400, naming it);
+- command-save without "transport" puts a Pronto code on IR, not on the first transport;
+- a plugin device converted to combined keeps its commands' infrared alternative (irKeyCode);
+- an HTTP command (and the connection test) uses the "http" connection, a TCP command the "tcp"
+  one, on two ports of one host; the command's own headers win over the connection's;
+- httpPassword inside "http" is never returned (hasHttpPassword) and a save without it keeps it;
+- in dry run, IR and plugin commands go to their own senders;
+- command-save and commands-batch set the transport; a plain HTTP device turned into a combined
+  one keeps its connection (moved into "http") and its commands (marked "http");
+- a plain HTTP device saves as before (no "transport" on its commands).
+"""
+
+import json
+import os
+import shutil
+import sys
+import tempfile
+import time
+from urllib.parse import urlencode
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from hub_harness import HubHarness, SAMPLE_CONFIG  # noqa: E402
+from test_net_device_command import REQUESTS, TcpRecorder, http_server  # noqa: E402
+from key_pipe_reader import KeyPipeReader  # noqa: E402
+
+PORT = 8976
+
+
+# stored before this firmware: a combined device that already holds two commands of one name
+OLD_PAIR = {"id": "66", "name": "Old pair", "type": "Combined", "transports": ["plugin", "ir"], "plugin": "samsung-tv",
+            "commands": [{"name": "HDMI 2", "transport": "plugin", "keyCode": "PLUGIN:samsung-tv:KEY_HDMI2"},
+                         {"name": "hdmi 2", "transport": "ir", "keyCode": "G:GoVideoO1 32 Bit:()(0xE0E07D82)():3"}]}
+
+
+def config_dir():
+    d = tempfile.mkdtemp(prefix="combined_dev_")
+    for name in ("activities.json", "settings.json"):
+        shutil.copy(os.path.join(SAMPLE_CONFIG, name), os.path.join(d, name))
+    with open(os.path.join(SAMPLE_CONFIG, "devices.json")) as f:
+        dj = json.load(f)
+    dj["devices"].append(OLD_PAIR)
+    with open(os.path.join(d, "devices.json"), "w") as f:
+        json.dump(dj, f)
+    return d
+
+
+PRONTO = ("0000 0067 0000 000d 0060 0018 0030 0018 0018 0018 0030 0018 0018 0018 0030 0018 0018 0018 "
+          "0018 0018 0030 0018 0018 0018 0018 0018 0018 0018 0018 03a0")
+
+
+def main():
+    failures = []
+
+    def check(cond, name, detail=""):
+        print("  %s %s%s" % ("PASS" if cond else "FAIL", name, "" if cond or not detail else ": " + str(detail)))
+        if not cond:
+            failures.append(name)
+
+    cfg = config_dir()
+    tmp = tempfile.mkdtemp(prefix="combined_log_")
+    log = os.path.join(tmp, "hub.log")
+    web = http_server()
+    tcp = TcpRecorder()
+    wport = web.server_address[1]
+    ports = "%d,%d" % (wport, tcp.port)
+    pronto = PRONTO
+
+    def log_text():
+        time.sleep(0.3)
+        return open(log, errors="replace").read()
+
+    try:
+        with HubHarness(port=PORT, config_dir=cfg, log_path=log, env={"HARMONY_TEST_NET_LOOPBACK_PORTS": ports}) as hub:
+            def dev_by_id(dev_id):
+                st, r = hub.http_get("/api/devices")
+                return next((d for d in r.get("devices", []) if d.get("id") == dev_id), None)
+
+            dev = {"id": "60", "name": "Living Receiver", "type": "Combined",
+                   "transports": ["tcp", "http", "ir", "plugin"],
+                   "controlPort": 2, "plugin": "samsung-tv", "config": {"host": "10.0.0.9"},
+                   "mqttTopic": "should/be/dropped",
+                   "http": {"netHost": "127.0.0.1", "netPort": wport, "httpAuthType": "basic",
+                            "httpUser": "u", "httpPassword": "p",
+                            "httpHeaders": [{"name": "X-Dev", "value": "d"}, {"name": "SOAPACTION", "value": "dev"}]},
+                   "tcp": {"netHost": "127.0.0.1", "netPort": tcp.port},
+                   "commands": [
+                       {"name": "PowerOn", "transport": "tcp", "tcpPayload": "PWON\\r", "port": 3, "repeats": 5},
+                       {"name": "Play", "transport": "http", "httpMethod": "POST", "httpPath": "/ctl",
+                        "httpBody": "<x/>", "httpHeaders": [{"name": "SOAPACTION", "value": "cmd#Play"}]},
+                       {"name": "HDMI 1", "transport": "ir", "keyCode": pronto, "port": 4},
+                       {"name": "Home", "transport": "plugin", "keyCode": "PLUGIN:samsung-tv:KEY_HOME"},
+                       {"name": "Odd", "transport": "fax", "tcpPayload": "X"}]}
+            st, r = hub.http_post("/api/device-save", dev)
+            check(st == 200 and r.get("ok") is not False, "combined device saved", (st, r))
+            d = dev_by_id("60") or {}
+            check(d.get("type") == "Combined" and d.get("transports") == ["tcp", "http", "ir", "plugin"],
+                  "type and transports kept", (d.get("type"), d.get("transports")))
+            check(d.get("controlPort") == 2 and d.get("plugin") == "samsung-tv" and
+                  d.get("config", {}).get("host") == "10.0.0.9", "IR port and plugin settings kept", d)
+            check("mqttTopic" not in d and "netHost" not in d, "settings of unlisted transports dropped", d)
+            h = d.get("http", {})
+            check(h.get("netPort") == wport and h.get("httpPassword") == "" and h.get("hasHttpPassword") is True,
+                  "http connection kept, password hidden", h)
+            check(d.get("tcp", {}).get("netPort") == tcp.port, "tcp connection kept", d.get("tcp"))
+            cmds = {c["name"]: c for c in d.get("commands", [])}
+            p_on = cmds.get("PowerOn", {})
+            check(p_on.get("transport") == "tcp" and p_on.get("keyCode") == "TCP:PowerOn" and
+                  "port" not in p_on and "repeats" not in p_on, "TCP command: TCP keyCode, no IR fields", p_on)
+            play = cmds.get("Play", {})
+            check(play.get("keyCode") == "HTTP:Play" and play.get("httpHeaders") == [{"name": "SOAPACTION", "value": "cmd#Play"}],
+                  "HTTP command keeps its own headers", play)
+            hdmi = cmds.get("HDMI 1", {})
+            check(hdmi.get("transport") == "ir" and hdmi.get("port") == 4 and hdmi.get("keyCode") == pronto,
+                  "IR command keeps port and code", hdmi)
+            check(cmds.get("Home", {}).get("transport") == "plugin", "plugin command", cmds.get("Home"))
+            odd = cmds.get("Odd", {})
+            check(odd.get("transport") == "tcp" and odd.get("keyCode") == "TCP:Odd", "unlisted transport falls back to the first", odd)
+
+            # password kept on a save without it
+            st, r = hub.http_post("/api/device-save", {"id": "60", "http": {"netHost": "127.0.0.1", "netPort": wport}})
+            check(st == 200, "save without the password", (st, r))
+
+            REQUESTS.clear()
+            st, r = hub.http_post("/api/device-net-test", {"id": "60", "command": "Play"}, timeout=15)
+            check(st == 200 and r.get("ok") is True, "HTTP command test", (st, r))
+            req = REQUESTS[-1] if REQUESTS else {}
+            hh = req.get("headers", {})
+            check(req.get("method") == "POST" and req.get("path") == "/ctl" and req.get("body") == b"<x/>",
+                  "HTTP command sent to the http connection", req)
+            check(hh.get("SOAPACTION") == "cmd#Play" and hh.get("X-Dev") == "d", "command header wins, device header kept", hh)
+            check(hh.get("Authorization") == "Basic dTpw", "stored password used", hh.get("Authorization"))
+
+            st, r = hub.http_post("/api/device-net-test", {"id": "60", "command": "PowerOn"}, timeout=15)
+            check(st == 200 and r.get("ok") is True and tcp.got and tcp.got[-1] == b"PWON\r",
+                  "TCP command sent to the tcp connection", (r, tcp.got[-1:]))
+            st, r = hub.http_post("/api/device-net-test", {"id": "60", "transport": "http"}, timeout=15)
+            check(st == 200 and r.get("ok") is True, "connection test of the http connection", (st, r))
+            st, r = hub.http_post("/api/device-net-test", {"id": "60"}, timeout=15)
+            check(st == 400, "connection test needs a transport on a combined device", st)
+            st, r = hub.http_post("/api/device-net-test", {"id": "60", "command": "HDMI 1"}, timeout=15)
+            check(st == 400, "IR command is not a net test", st)
+
+            # dry run: each command over its own sender
+            for name in ("HDMI 1", "Home", "Play", "PowerOn"):
+                st, r = hub.http_post("/api/ir-send", {"deviceId": "60", "command": name}, timeout=5)
+                check(st == 200, "ir-send " + name, (st, r))
+            text = log_text()
+            check("port_mask 0x04" in text, "IR command over IR with its own port")
+            check("Plugin command simulated: plugin=samsung-tv dev=60" in text and "cmd=KEY_HOME" in text,
+                  "plugin command to the plugin")
+            check("[DRY-RUN] HTTP POST http://127.0.0.1:%d/ctl" % wport in text, "HTTP command in dry run")
+            check("[DRY-RUN] TCP 127.0.0.1:%d" % tcp.port in text, "TCP command in dry run")
+
+            # command-save and commands-batch
+            st, r = hub.http_post("/api/command-save", {"deviceId": "60", "name": "VolUp", "raw": "",
+                                                        "transport": "tcp", "tcpPayload": "MVUP\\r"})
+            st, r = hub.http_post("/api/command-save", {"deviceId": "60", "name": "Back", "raw": pronto,
+                                                        "transport": "ir", "port": 1, "repeats": 2})
+            st, r = hub.http_post("/api/commands-batch", {"deviceId": "60", "commands": [
+                {"name": "Status", "raw": "", "transport": "http", "httpPath": "/status"},
+                {"name": "Menu", "raw": "PLUGIN:samsung-tv:KEY_MENU"}]})
+            cmds = {c["name"]: c for c in (dev_by_id("60") or {}).get("commands", [])}
+            v = cmds.get("VolUp", {})
+            check(v.get("transport") == "tcp" and v.get("tcpPayload") == "MVUP\\r", "command-save TCP command", v)
+            b = cmds.get("Back", {})
+            check(b.get("transport") == "ir" and b.get("port") == 1 and b.get("repeats") == 2, "command-save IR command", b)
+            s = cmds.get("Status", {})
+            check(s.get("transport") == "http" and s.get("httpPath") == "/status", "batch HTTP command", s)
+            m = cmds.get("Menu", {})
+            check(m.get("transport") == "plugin" and "port" not in m, "batch PLUGIN: code goes to the plugin", m)
+
+            # a code without "transport": a Pronto code is IR, not the first transport (tcp)
+            st, r = hub.http_post("/api/command-save", {"deviceId": "60", "name": "Learned", "raw": pronto})
+            cmds = {c["name"]: c for c in (dev_by_id("60") or {}).get("commands", [])}
+            check(cmds.get("Learned", {}).get("transport") == "ir", "command-save: a Pronto code goes on IR", cmds.get("Learned"))
+
+            # the plugin settings form saves with type plugin:<id>: the device stays combined
+            st, r = hub.http_post("/api/device-save", {"id": "60", "type": "plugin:samsung-tv", "config": {"host": "10.0.0.10"}})
+            d = dev_by_id("60") or {}
+            cmds = {c["name"]: c for c in d.get("commands", [])}
+            check(st == 200 and d.get("type") == "Combined" and d.get("transports") == ["tcp", "http", "ir", "plugin"] and
+                  d.get("tcp", {}).get("netPort") == tcp.port and cmds.get("PowerOn", {}).get("transport") == "tcp" and
+                  d.get("config", {}).get("host") == "10.0.0.10",
+                  "a plugin settings save keeps the device combined", (st, d.get("type"), d.get("transports"), d.get("config")))
+
+            # taking tcp off the list: its command and connection stay, the command is not sent
+            st, r = hub.http_post("/api/device-save", {"id": "60", "transports": ["http", "ir", "plugin"]})
+            d = dev_by_id("60") or {}
+            cmds = {c["name"]: c for c in d.get("commands", [])}
+            check(st == 200 and cmds.get("PowerOn", {}).get("transport") == "tcp" and
+                  cmds.get("PowerOn", {}).get("tcpPayload") == "PWON\\r" and d.get("tcp", {}).get("netPort") == tcp.port,
+                  "tcp off the list: command and connection kept", (cmds.get("PowerOn"), d.get("tcp")))
+            st, r = hub.http_post("/api/ir-send", {"deviceId": "60", "command": "PowerOn"}, timeout=5)
+            check(st == 409 and "transport" in str(r.get("error", "")), "a command of a transport off the list is not sent", (st, r))
+            st, r = hub.http_post("/api/device-save", {"id": "60", "transports": ["tcp", "http", "ir", "plugin"]})
+            st, r = hub.http_post("/api/ir-send", {"deviceId": "60", "command": "PowerOn"}, timeout=5)
+            check(st == 200, "tcp ticked again: the command is sent again", (st, r))
+            st, r = hub.http_post("/api/ir-send", {"deviceId": "60", "command": "Nope"}, timeout=5)
+            check(r.get("error") == "The device has no command of that name", "a missing command says so", (st, r))
+
+            # two commands of one name: only the first could be sent
+            st, r = hub.http_post("/api/device-save", {
+                "id": "62", "name": "TV D", "type": "Combined", "transports": ["plugin", "ir"], "plugin": "samsung-tv",
+                "commands": [{"name": "HDMI 2", "transport": "plugin", "keyCode": "PLUGIN:samsung-tv:KEY_HDMI2"},
+                             {"name": "hdmi 2", "transport": "ir", "keyCode": pronto}]})
+            check(st == 400 and "HDMI 2" in str(r.get("error", "")) and dev_by_id("62") is None,
+                  "two commands of one name: 400 naming it", (st, r))
+
+            # every route checks names as the sender matches them (second review, point 2): case
+            # ignored, names as stored ('<', '>' and control characters dropped), on the device as it
+            # will be saved
+            ir2 = "G:GoVideoO1 32 Bit:()(0xE0E07D82)():3"
+
+            def tv(dev_id, cmds=None):
+                return {"id": dev_id, "name": "TV " + dev_id, "type": "Combined", "transports": ["plugin", "ir"],
+                        "plugin": "samsung-tv",
+                        "commands": cmds or [{"name": "Home", "transport": "plugin", "keyCode": "PLUGIN:samsung-tv:KEY_HOME"},
+                                             {"name": "HDMI 2", "transport": "plugin", "keyCode": "PLUGIN:samsung-tv:KEY_HDMI2"}]}
+
+            def names(dev_id):
+                return [(c["name"], c.get("transport")) for c in (dev_by_id(dev_id) or {}).get("commands", [])]
+
+            hub.http_post("/api/device-save", tv("70"))
+            st, r = hub.http_post("/api/command-save", {"deviceId": "70", "name": "hdmi 2", "raw": ir2, "transport": "ir"})
+            check(st == 200 and names("70") == [("Home", "plugin"), ("hdmi 2", "ir")],
+                  "command-save 'hdmi 2' replaces 'HDMI 2', no second one", (st, names("70")))
+            st, r = hub.http_post("/api/command-save", {"deviceId": "70", "name": "Ho<me", "raw": "PLUGIN:samsung-tv:KEY_HOME"})
+            check(names("70") == [("Home", "plugin"), ("hdmi 2", "ir")], "command-save 'Ho<me' is 'Home'", names("70"))
+            st, r = hub.http_post("/api/command-save", {"deviceId": "70", "oldName": "Home", "name": "HDMI 2", "raw": ir2,
+                                                        "transport": "ir"})
+            check(st == 400 and "unique" in str(r.get("error", "")) and names("70") == [("Home", "plugin"), ("hdmi 2", "ir")],
+                  "rename onto another command's name: 400, nothing saved", (st, r, names("70")))
+            hub.http_post("/api/device-save", tv("76", [
+                {"name": "HDMI 2", "transport": "plugin", "keyCode": "PLUGIN:samsung-tv:KEY_HDMI2"},
+                {"name": "Home", "transport": "plugin", "keyCode": "PLUGIN:samsung-tv:KEY_HOME"}]))
+            st, r = hub.http_post("/api/command-save", {"deviceId": "76", "oldName": "Home", "name": "HDMI 2", "raw": ir2,
+                                                        "transport": "ir"})
+            check(st == 400 and names("76") == [("HDMI 2", "plugin"), ("Home", "plugin")],
+                  "rename onto an earlier command's name: 400, neither command changed", (st, r, names("76")))
+            st, r = hub.http_post("/api/command-save", {"deviceId": "76", "oldName": "home", "name": "Start",
+                                                        "raw": "PLUGIN:samsung-tv:KEY_HOME"})
+            check(st == 200 and names("76") == [("HDMI 2", "plugin"), ("Start", "plugin")], "rename by oldName (case ignored)",
+                  (st, names("76")))
+            hub.http_post("/api/device-save", tv("71"))
+            st, r = hub.http_post("/api/commands-batch", {"deviceId": "71", "commands": [
+                {"name": "hdmi 2", "raw": ir2, "transport": "ir"}, {"name": "Home>", "raw": ir2, "transport": "ir"},
+                {"name": "Vol", "raw": "PLUGIN:samsung-tv:KEY_VOLUP", "transport": "plugin"},
+                {"name": "VOL", "raw": ir2, "transport": "ir"}]})
+            check(st == 200 and sorted(n.lower() for n, _ in names("71")) == ["hdmi 2", "home", "vol"],
+                  "commands-batch: one command per name", (st, names("71")))
+            pair = [{"name": "HDMI 2", "transport": "plugin", "keyCode": "PLUGIN:samsung-tv:KEY_HDMI2"},
+                    {"name": "HDMI 2", "transport": "ir", "keyCode": ir2}]
+            for label, body in (("no type", {"id": "70", "commands": pair}),
+                                ("type plugin:<id>", {"id": "70", "type": "plugin:samsung-tv", "commands": pair})):
+                before = names("70")
+                st, r = hub.http_post("/api/device-save", body)
+                check(st == 400 and "HDMI 2" in str(r.get("error", "")) and names("70") == before,
+                      "device-save of a stored combined device (%s) with a pair: 400" % label, (st, r, names("70")))
+            for i, other in enumerate(("Ho<me", "Home>", "Ho\tme")):
+                did = str(72 + i)
+                st, r = hub.http_post("/api/device-save", tv(did, [
+                    {"name": "Home", "transport": "plugin", "keyCode": "PLUGIN:samsung-tv:KEY_HOME"},
+                    {"name": other, "transport": "ir", "keyCode": ir2}]))
+                check(st == 400 and dev_by_id(did) is None, "new device with 'Home' and %r: 400" % other, (st, r))
+            hub.http_post("/api/device-save", {"id": "75", "name": "Plain pair", "type": "plugin:samsung-tv", "plugin": "samsung-tv",
+                                               "commands": [{"name": "HDMI 2", "keyCode": "PLUGIN:samsung-tv:KEY_HDMI2"},
+                                                            {"name": "HDMI 2", "keyCode": ir2}]})
+            st, r = hub.http_post("/api/device-save", {"id": "75", "type": "Combined"})
+            check(st == 400 and (dev_by_id("75") or {}).get("type") != "Combined",
+                  "Convert of a plugin device holding a pair: 400, still a plugin device", (st, r, (dev_by_id("75") or {}).get("type")))
+            st, r = hub.http_post("/api/device-save", {"id": "66", "name": "Old pair renamed"})
+            check(st == 200 and (dev_by_id("66") or {}).get("name") == "Old pair renamed",
+                  "a device that holds a pair from before still takes other changes", (st, r))
+
+            # a plugin device with an infrared alternative, converted: irKeyCode stays on the command
+            st, r = hub.http_post("/api/device-save", {
+                "id": "63", "name": "TV E", "type": "plugin:samsung-tv", "plugin": "samsung-tv",
+                "commands": [{"name": "HDMI 2", "keyCode": "PLUGIN:samsung-tv:KEY_HDMI2", "irKeyCode": pronto}]})
+            before = ((dev_by_id("63") or {}).get("commands") or [{}])[0]
+            st, r = hub.http_post("/api/device-save", {"id": "63", "type": "Combined"})
+            after = ((dev_by_id("63") or {}).get("commands") or [{}])[0]
+            check(before.get("irKeyCode") == pronto and after.get("irKeyCode") == pronto and after.get("transport") == "plugin",
+                  "converted plugin device keeps irKeyCode", (before, after))
+
+            # a command's transport on save (second review, point 3): a code saved over an existing
+            # command without "transport" goes by the code when it plainly belongs to another listed
+            # transport; a "transport" the device does not list (other than the command's own) or does
+            # not know is refused with 400 and nothing is saved
+            form_hdr = {"Content-Type": "application/x-www-form-urlencoded"}
+            hub.http_post("/api/device-save", {
+                "id": "64", "name": "TV T", "type": "Combined", "transports": ["plugin", "ir"], "plugin": "samsung-tv",
+                "commands": [{"name": "HDMI 2", "transport": "plugin", "keyCode": "PLUGIN:samsung-tv:KEY_HDMI2"},
+                             {"name": "Home", "transport": "plugin", "keyCode": "PLUGIN:samsung-tv:KEY_HOME"},
+                             {"name": "Menu", "transport": "plugin", "keyCode": "PLUGIN:samsung-tv:KEY_MENU"}]})
+            st, r = hub.http_post("/ir/command", None, headers=form_hdr,
+                                  raw=urlencode({"deviceId": "64", "name": "HDMI 2", "raw": pronto}).encode())
+            cmds = {c["name"]: c for c in (dev_by_id("64") or {}).get("commands", [])}
+            check(st == 200 and cmds.get("HDMI 2", {}).get("transport") == "ir",
+                  "learned code over a plugin command goes on IR", (st, cmds.get("HDMI 2")))
+            st, r = hub.http_post("/api/commands-batch", {"deviceId": "64", "commands": [
+                {"name": "Home", "raw": "G:GoVideoO1 32 Bit:()(0xE0E0E01F)():3"}]})
+            cmds = {c["name"]: c for c in (dev_by_id("64") or {}).get("commands", [])}
+            check(cmds.get("Home", {}).get("transport") == "ir", "batch: IR code over a plugin command goes on IR", cmds.get("Home"))
+            st, r = hub.http_post("/api/command-save", {"deviceId": "64", "name": "Menu", "raw": "FADE_UP"})
+            cmds = {c["name"]: c for c in (dev_by_id("64") or {}).get("commands", [])}
+            check(cmds.get("Menu", {}).get("transport") == "plugin", "a text that only looks like IR keeps the stored transport",
+                  cmds.get("Menu"))
+            for n, raw, want in (("c1", "FADE_UP", "plugin"), ("c2", "F1_PRESS", "plugin"), ("c3", "CAFE mode", "plugin"),
+                                 ("c4", "2024 show", "plugin"), ("c5", "f38000P100S200", "ir"), ("c6", pronto, "ir"),
+                                 ("c7", "0000 006D 0000 0001", "plugin")):
+                hub.http_post("/api/command-save", {"deviceId": "64", "name": n, "raw": raw})
+                c = next((x for x in (dev_by_id("64") or {}).get("commands", []) if x["name"] == n), {})
+                check(c.get("transport") == want, "code %r without transport: %s" % (raw, want), c)
+            before = dev_by_id("64")
+            for t in ("http", "infrared", 5):
+                st, r = hub.http_post("/api/command-save", {"deviceId": "64", "name": "New_" + str(t), "raw": pronto, "transport": t})
+                check(st == 400 and "transport" in str(r.get("error", "")), "command-save transport %r: 400" % (t,), (st, r))
+            st, r = hub.http_post("/api/commands-batch", {"deviceId": "64", "commands": [
+                {"name": "B1", "raw": pronto, "transport": "ir"}, {"name": "B2", "raw": pronto, "transport": "tcp"}]})
+            check(st == 400 and dev_by_id("64") == before, "batch with an unlisted transport: 400, nothing saved", (st, r))
+            # a command kept while its transport is off the list: saved with its own transport it stays
+            hub.http_post("/api/device-save", {
+                "id": "65", "name": "Amp T", "type": "Combined", "transports": ["plugin", "ir", "http"], "plugin": "samsung-tv",
+                "controlPort": 4, "http": {"netHost": "127.0.0.1", "netPort": wport},
+                "commands": [{"name": "Home", "transport": "plugin", "keyCode": "PLUGIN:samsung-tv:KEY_HOME"},
+                             {"name": "Vol+", "transport": "ir", "keyCode": pronto, "port": 2},
+                             {"name": "Play", "transport": "http", "httpMethod": "POST", "httpPath": "/ctl"}]})
+            hub.http_post("/api/device-save", {"id": "65", "transports": ["plugin"]})
+            for n, tr in (("Vol+", "ir"), ("Play", "http")):
+                c = next(x for x in dev_by_id("65")["commands"] if x["name"] == n)
+                st, r = hub.http_post("/ir/command", None, headers=form_hdr, raw=urlencode(
+                    {"deviceId": "65", "name": n, "oldName": n, "raw": c.get("raw") or c.get("keyCode"), "mode": "plugin",
+                     "transport": tr}).encode())
+                c2 = next(x for x in dev_by_id("65")["commands"] if x["name"] == n)
+                check(st == 200 and c2.get("transport") == tr and (c2.get("port") == 2 if tr == "ir" else c2.get("httpPath") == "/ctl"),
+                      "%s saved with its own (unticked) transport keeps it" % n, (st, c2))
+
+            # each transport's own send path, and what keeps the settings of a transport taken off
+            # the list (second review, suggestions: tests that catch a change of the fix commit)
+            pdir = os.path.join(hub.data_dir, "plugins", "samsung-tv")
+            os.makedirs(pdir, exist_ok=True)
+            with open(os.path.join(pdir, "manifest.json"), "w") as f:
+                json.dump({"id": "samsung-tv", "name": "Samsung TV", "version": "1.1.0", "entrypoint": "bin/drv",
+                           "device_definition": {
+                               "device_type": "samsung_tv", "display_name": "Samsung TV",
+                               "config_fields": [{"key": "host", "type": "string"},
+                                                 {"key": "hdmi_via_ir", "type": "boolean"}],
+                               "default_commands": [
+                                   {"name": "HDMI 2", "keyCode": "PLUGIN:samsung-tv:KEY_HDMI2", "irKeyCode": ir2,
+                                    "irWhen": "hdmi_via_ir"},
+                                   {"name": "Volume", "keyCode": "PLUGIN:samsung-tv:SET_VOLUME", "range": [0, 100]}]}}, f)
+            ws = hub.ws()
+            ws.drain()
+            with KeyPipeReader(hub.mock_dir) as pipe:
+                # hub_daemon sends one RELEASE once the key pipe opens (tried once a second after
+                # start): let it arrive before the sends below
+                time.sleep(1.5)
+                hub.http_post("/api/device-save", {
+                    "id": "80", "name": "Six", "type": "Combined", "transports": ["ir", "bt", "mqtt", "plugin"],
+                    "controlPort": 4, "bdaddr": "00:11:22:33:44:55", "mqttTopic": "home/six/{command}",
+                    "plugin": "samsung-tv", "config": {"host": "10.0.0.9", "hdmi_via_ir": True},
+                    "commands": [{"name": "IrKey", "transport": "ir", "keyCode": ir2},
+                                 {"name": "BtKey", "transport": "bt", "keyCode": "HID:07:52"},
+                                 {"name": "MqKey", "transport": "mqtt", "keyCode": ""},
+                                 {"name": "HDMI 2", "transport": "plugin", "keyCode": "PLUGIN:samsung-tv:KEY_HDMI2",
+                                  "irKeyCode": ir2, "irWhen": "hdmi_via_ir"}]})
+
+                def sent(name, action=None):
+                    time.sleep(0.3)
+                    mark = len(open(log, errors="replace").read())
+                    with pipe.lock:
+                        pipe.commands.clear()
+                    body = {"deviceId": "80", "command": name}
+                    if action:
+                        body["action"] = action
+                    st, r = hub.http_post("/api/ir-send", body, timeout=5)
+                    time.sleep(0.3)
+                    text = open(log, errors="replace").read()[mark:]
+                    with pipe.lock:
+                        keys = [c["command"] for c in pipe.commands]
+                    events = []
+                    while True:
+                        try:
+                            m = ws.recv_json(timeout=0.2)
+                        except Exception:
+                            break
+                        if not m:
+                            break
+                        if m.get("type") == "button":
+                            events.append("%s/%s" % (m.get("button") or m.get("command"), m.get("action")))
+                    return st, text, keys, events
+
+                st, text, keys, ev = sent("BtKey", "press")
+                check(st == 200 and keys == ["KBD_DOWN 52"] and "IR Keycode simulated" not in text,
+                      "Bluetooth command goes through the key pipe", (st, keys, text[-300:]))
+                st, text, keys, ev = sent("BtKey", "release")
+                check(keys == ["RELEASE"], "Bluetooth release through the key pipe", keys)
+                st, text, keys, ev = sent("MqKey")
+                check(st == 200 and "MqKey/press" in ev and "IR Keycode simulated" not in text and not keys,
+                      "MQTT command is a button event", (st, ev, keys, text[-300:]))
+                st, text, keys, ev = sent("HDMI 2")
+                check("IR Keycode simulated: %s" % ir2 in text and "Plugin command simulated" not in text,
+                      "plugin command with its infrared alternative on: sent as IR", text[-400:])
+                hub.http_post("/api/device-save", {"id": "80", "config": {"host": "10.0.0.9", "hdmi_via_ir": False}})
+                st, text, keys, ev = sent("HDMI 2")
+                check("Plugin command simulated" in text and "cmd=KEY_HDMI2" in text, "infrared alternative off: to the plugin",
+                      text[-400:])
+                st, text, keys, ev = sent("IrKey")
+                check("port_mask 0x04" in text and not keys, "IR command over IR with the device's port", text[-300:])
+
+            # the plugin's manifest fills only a plugin command: an IR command named like a manifest
+            # command gets neither its range nor its infrared alternative
+            st, r = hub.http_post("/api/device-save", {"id": "80", "commands": (dev_by_id("80") or {}).get("commands", []) + [
+                {"name": "Volume", "transport": "ir", "keyCode": ir2}]})
+            vol = next((c for c in (dev_by_id("80") or {}).get("commands", []) if c["name"] == "Volume"), {})
+            check(st == 200 and vol.get("transport") == "ir" and "range" not in vol and "irKeyCode" not in vol,
+                  "manifest range not put on an IR command", (st, vol))
+            hub.http_post("/api/command-save", {"deviceId": "80", "name": "Volume2", "raw": ir2, "transport": "ir"})
+            st, r = hub.http_post("/api/commands-batch", {"deviceId": "80", "commands": [
+                {"name": "HDMI 2b", "raw": ir2, "transport": "ir"}, {"name": "Empty", "raw": "", "transport": "plugin"}]})
+            cmds = {c["name"]: c for c in (dev_by_id("80") or {}).get("commands", [])}
+            check("irKeyCode" not in cmds.get("HDMI 2b", {}) and "Empty" not in cmds,
+                  "batch: no manifest fill on IR, no plugin command without a code", (r, cmds.get("HDMI 2b"), cmds.get("Empty")))
+            # a transport taken off the list keeps its settings while a command names it
+            st, r = hub.http_post("/api/device-save", {"id": "80", "transports": ["plugin"]})
+            d = dev_by_id("80") or {}
+            check(d.get("controlPort") == 4 and d.get("mqttTopic") == "home/six/{command}" and
+                  d.get("bdaddr") == "00:11:22:33:44:55" and "btAutoReconnect" in d,
+                  "unticked ir, bt and mqtt keep their settings", d)
+            time.sleep(0.4)
+            ws.send_json({"action": "send_command", "deviceId": "80", "command": "IrKey", "id": "off1"})
+            ack = None
+            end = time.time() + 3
+            while time.time() < end and ack is None:
+                try:
+                    m = ws.recv_json(timeout=0.5)
+                except Exception:
+                    break
+                if m and m.get("id") == "off1":
+                    ack = m
+            check(ack is not None and ack.get("ok") is False and ack.get("code") == 409,
+                  "WebSocket: a command of an unticked transport is 409", ack)
+            hub.http_post("/api/device-save", {"id": "80", "transports": ["ir", "bt", "mqtt", "plugin"]})
+            time.sleep(0.4)
+            mark = len(open(log, errors="replace").read())
+            st, r = hub.http_post("/api/ir-send", {"deviceId": "80", "command": "IrKey"}, timeout=5)
+            time.sleep(0.3)
+            check(st == 200 and "port_mask 0x04" in open(log, errors="replace").read()[mark:],
+                  "ticked again: sent with the kept port", st)
+            ws.close()
+
+            # a kept connection can be removed (second review, suggestion): "http": null drops it,
+            # with its user and password, once no transport lists it and no command names it
+            def stored_dev(dev_id):
+                with open(os.path.join(hub.data_dir, "config", "devices.json")) as f:
+                    return next((d for d in json.load(f)["devices"] if str(d.get("id")) == dev_id), {})
+
+            hub.http_post("/api/device-save", {
+                "id": "81", "name": "Lamp C", "type": "Combined", "transports": ["plugin", "http"], "plugin": "samsung-tv",
+                "http": {"netHost": "127.0.0.1", "netPort": wport, "httpAuthType": "basic", "httpUser": "u", "httpPassword": "pw"},
+                "commands": [{"name": "Home", "transport": "plugin", "keyCode": "PLUGIN:samsung-tv:KEY_HOME"},
+                             {"name": "On", "transport": "http", "httpPath": "/on"}]})
+            st, r = hub.http_post("/api/device-save", {"id": "81", "http": None})
+            check(st == 400 and stored_dev("81").get("http", {}).get("httpPassword") == "pw",
+                  "http: null while http is listed: 400, connection kept", (st, r))
+            hub.http_post("/api/device-save", {"id": "81", "transports": ["plugin"]})
+            st, r = hub.http_post("/api/device-save", {"id": "81", "http": None})
+            check(st == 400 and "http" in stored_dev("81"), "http: null while a command names it: 400", (st, r))
+            hub.http_post("/api/command-delete", {"deviceId": "81", "command": "On"})
+            st, r = hub.http_post("/api/device-save", {"id": "81", "http": None})
+            d = stored_dev("81")
+            check(st == 200 and "http" not in d and "http" not in (dev_by_id("81") or {}) and
+                  [c["name"] for c in d.get("commands", [])] == ["Home"],
+                  "http: null once nothing uses it: connection and password removed", (st, r, d.get("http")))
+
+            # a combined device stays combined, so a save with another type is refused (second
+            # review, suggestion "Convert is one way" and the smaller point on plugin:<other id>)
+            hub.http_post("/api/device-save", {"id": "82", "name": "TV Y", "type": "Combined", "transports": ["plugin", "ir"],
+                                               "plugin": "samsung-tv", "commands": []})
+            for t in ("IR", "HTTP", "BT", "Generic", "plugin", "plugin:other-plug"):
+                st, r = hub.http_post("/api/device-save", {"id": "82", "type": t, "name": "TV Y " + t})
+                d = dev_by_id("82") or {}
+                check(st == 400 and "combined" in str(r.get("error", "")).lower() and d.get("name") == "TV Y" and
+                      d.get("plugin") == "samsung-tv" and d.get("type") == "Combined", "type %r on a combined device: 400" % t, (st, r, d.get("plugin")))
+            for t in ("Combined", "combined", "", "plugin:samsung-tv"):
+                st, r = hub.http_post("/api/device-save", {"id": "82", "type": t, "isPowerAlwaysOn": True})
+                check(st == 200 and (dev_by_id("82") or {}).get("type") == "Combined", "type %r on a combined device: 200" % t, (st, r))
+            st, r = hub.http_post("/api/device-save", {"id": "82", "plugin": "kodi"})
+            check(st == 200 and (dev_by_id("82") or {}).get("plugin") == "kodi", "the plugin field still changes the plugin", (st, r))
+
+            # a command of an unticked transport is refused by every send path up front (second
+            # review, smaller point): REST 409, a queued WebSocket send 409 (it was acked "started"
+            # and skipped later), an activity dry run marks the step
+            hub.http_post("/api/device-save", {
+                "id": "83", "name": "Amp Q", "type": "Combined", "transports": ["plugin", "tcp"], "plugin": "samsung-tv",
+                "tcp": {"netHost": "127.0.0.1", "netPort": tcp.port},
+                "commands": [{"name": "Home", "transport": "plugin", "keyCode": "PLUGIN:samsung-tv:KEY_HOME"},
+                             {"name": "Play", "transport": "tcp", "tcpPayload": "PLAY"}]})
+            hub.http_post("/api/device-save", {"id": "83", "transports": ["plugin"]})
+            st, r = hub.http_post("/api/ir-send", {"deviceId": "83", "command": "Play"}, timeout=5)
+            check(st == 409 and "transport" in str(r.get("error", "")), "REST: an unticked transport's command is 409", (st, r))
+            ws = hub.ws()
+            ws.drain()
+            time.sleep(0.4)
+            mark = len(open(log, errors="replace").read())
+            ws.send_json({"action": "send_command", "deviceId": "83", "command": ["Home", "Play"], "id": "q1"})
+            ack = None
+            end = time.time() + 3
+            while time.time() < end and ack is None:
+                try:
+                    m = ws.recv_json(timeout=0.5)
+                except Exception:
+                    break
+                if m and m.get("id") == "q1":
+                    ack = m
+            time.sleep(1.0)
+            check(ack is not None and ack.get("ok") is False and ack.get("code") == 409 and
+                  "Plugin command simulated: plugin=samsung-tv dev=83" not in open(log, errors="replace").read()[mark:],
+                  "queued send with an unticked transport's command: 409, nothing sent", ack)
+            ws.close()
+            st, r = hub.http_post("/api/activity-save", {
+                "id": "33", "name": "Amp Q on", "type": "Custom", "devices": ["83"], "deviceIds": ["83"],
+                "startSequence": [{"type": "Command", "deviceId": "83", "command": "Home"},
+                                  {"type": "Command", "deviceId": "83", "command": "Play"}], "stopSequence": []})
+            st, r = hub.http_post("/api/activity", {"activity": "33", "dry_run": True})
+            steps = [(x.get("command"), x.get("notSent")) for x in (r.get("steps") or []) if x.get("deviceId") == "83"]
+            check(st == 200 and ("Play", "transport off") in steps and ("Home", None) in steps,
+                  "activity dry run marks the step that will not be sent", (st, steps))
+
+            # a queued send asks for a value only for a plugin command with a range: an IR command of a
+            # combined device that carries its own range is sent like a single one (second review,
+            # smaller point on hw_device_command_needs_value())
+            hub.http_post("/api/device-save", {
+                "id": "84", "name": "TV R", "type": "Combined", "transports": ["ir", "plugin"], "plugin": "samsung-tv",
+                "commands": [{"name": "VolIr", "transport": "ir", "keyCode": ir2, "range": [0, 100]},
+                             {"name": "VolPl", "transport": "plugin", "keyCode": "PLUGIN:samsung-tv:SET_VOLUME", "range": [0, 100]}]})
+            ws = hub.ws()
+            ws.drain()
+            acks = {}
+            for rid, cmd in (("v1", ["VolIr", "VolIr"]), ("v2", ["VolPl", "VolPl"])):
+                time.sleep(1.5)
+                ws.send_json({"action": "send_command", "deviceId": "84", "command": cmd, "id": rid})
+                end = time.time() + 3
+                while time.time() < end and rid not in acks:
+                    try:
+                        m = ws.recv_json(timeout=0.5)
+                    except Exception:
+                        break
+                    if m and m.get("id") == rid:
+                        acks[rid] = m
+            ws.close()
+            check(acks.get("v1", {}).get("ok") is True, "queued IR command with its own range: sent", acks.get("v1"))
+            check(acks.get("v2", {}).get("ok") is False and acks.get("v2", {}).get("code") == 400,
+                  "queued plugin command with a range: value required", acks.get("v2"))
+
+            # the infrared alternative belongs to the device's plugin: a combined device without a
+            # plugin does not send a plugin command's irKeyCode (second review, smaller point)
+            hub.http_post("/api/device-save", {
+                "id": "85", "name": "No plugin", "type": "Combined", "transports": ["plugin", "ir"],
+                "config": {"hdmi_via_ir": True},
+                "commands": [{"name": "HDMI 2", "transport": "plugin", "keyCode": "PLUGIN:samsung-tv:KEY_HDMI2",
+                              "irKeyCode": ir2, "irWhen": "hdmi_via_ir"}]})
+            time.sleep(0.4)
+            mark = len(open(log, errors="replace").read())
+            st, r = hub.http_post("/api/ir-send", {"deviceId": "85", "command": "HDMI 2"}, timeout=5)
+            time.sleep(0.3)
+            check("IR Keycode simulated" not in open(log, errors="replace").read()[mark:],
+                  "no plugin on the device: the infrared alternative is not used", (st, r))
+
+            # a plain HTTP device: unchanged, then turned into a combined one
+            plain = {"id": "61", "name": "Lamp", "type": "HTTP", "netHost": "127.0.0.1", "netPort": wport,
+                     "httpAuthType": "bearer", "httpToken": "t0k",
+                     "commands": [{"name": "On", "httpPath": "/on",
+                                   "httpHeaders": [{"name": "X-Cmd", "value": "1"}]}]}
+            hub.http_post("/api/device-save", plain)
+            d = dev_by_id("61") or {}
+            on = (d.get("commands") or [{}])[0]
+            check(d.get("type") == "HTTP" and "transport" not in on and "transports" not in d,
+                  "plain HTTP device saves as before", d)
+            check(on.get("httpHeaders") == [{"name": "X-Cmd", "value": "1"}], "plain HTTP command keeps its headers", on)
+            st, r = hub.http_post("/api/device-save", {"id": "61", "type": "Combined"})
+            d = dev_by_id("61") or {}
+            on = (d.get("commands") or [{}])[0]
+            check(d.get("transports") == ["http"] and d.get("http", {}).get("netPort") == wport and
+                  d.get("http", {}).get("hasHttpToken") is True and "netHost" not in d,
+                  "converted: connection moved into http", d)
+            check(on.get("transport") == "http" and on.get("keyCode") == "HTTP:On", "converted: command marked http", on)
+            REQUESTS.clear()
+            st, r = hub.http_post("/api/device-net-test", {"id": "61", "command": "On"}, timeout=15)
+            req = REQUESTS[-1] if REQUESTS else {}
+            check(r.get("ok") is True and req.get("headers", {}).get("Authorization") == "Bearer t0k",
+                  "converted: token still sent", (r, req.get("headers")))
+
+            # a new combined device in one JSON request (the web UI's device templates)
+            st, r = hub.http_post("/api/new-device", {
+                "name": "Kodi", "manufacturer": "Kodi", "model": "21", "type": "Combined", "transports": ["http", "bt"],
+                "http": {"netHost": "127.0.0.1", "netPort": wport, "httpAuthType": "basic",
+                         "httpUser": "kodi", "httpPassword": "pw"},
+                "commands": [{"name": "Home", "transport": "http", "httpMethod": "POST", "httpPath": "/jsonrpc",
+                              "httpBody": '{"jsonrpc":"2.0","id":1,"method":"Input.Home"}'}]})
+            new_id = r.get("deviceId") if isinstance(r, dict) else None
+            d = dev_by_id(new_id) or {}
+            names = {c["name"]: c for c in d.get("commands", [])}
+            check(st == 200 and d.get("transports") == ["http", "bt"] and d.get("http", {}).get("hasHttpPassword") is True,
+                  "new combined device from one JSON request", (st, r, d))
+            check(names.get("Home", {}).get("keyCode") == "HTTP:Home" and names.get("Connect", {}).get("transport") == "bt",
+                  "its HTTP command, and Connect added for bt", names)
+            REQUESTS.clear()
+            st, r = hub.http_post("/api/device-net-test", {"id": new_id, "command": "Home"}, timeout=15)
+            req = REQUESTS[-1] if REQUESTS else {}
+            check(r.get("ok") is True and req.get("headers", {}).get("Authorization") == "Basic a29kaTpwdw==",
+                  "new combined device sends with its password", (r, req.get("headers")))
+
+            st, _ = hub.http_post("/api/device-save", {"id": "60", "transports": ["fax"]})
+            check(st == 400, "400 for an unknown transport", st)
+            st, _ = hub.http_post("/api/device-save", {"id": "60", "http": {"netPort": 70000}})
+            check(st == 400, "400 for a bad port in http", st)
+    finally:
+        web.shutdown()
+        shutil.rmtree(cfg, ignore_errors=True)
+
+    if failures:
+        print("FAILED: %d check(s): %s" % (len(failures), ", ".join(failures)))
+        if os.path.exists(log):
+            print(open(log, errors="replace").read()[-3000:])
+        sys.exit(1)
+    shutil.rmtree(tmp, ignore_errors=True)
+    print("all combined device checks passed")
+
+
+if __name__ == "__main__":
+    main()

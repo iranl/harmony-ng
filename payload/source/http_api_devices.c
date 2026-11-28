@@ -232,6 +232,73 @@ static void apply_net_fields(const cJSON *p, cJSON *dev) {
     if (net_device_kind(dev)) cJSON_DeleteItemFromObjectCaseSensitive(dev, "controlPort");
 }
 
+/* "transports" of the body: an array of known names (net_device.h), at least one */
+static int device_transports_field_valid(const cJSON *p) {
+    const cJSON *j = cJSON_GetObjectItemCaseSensitive(p, "transports");
+    if (!j) return 1;
+    if (!cJSON_IsArray(j) || cJSON_GetArraySize(j) == 0) return 0;
+    const cJSON *t = NULL;
+    cJSON_ArrayForEach(t, j) {
+        if (!cJSON_IsString(t) || !device_transport_bit(t->valuestring)) return 0;
+    }
+    return 1;
+}
+
+/* A "type" a save may carry for a stored combined device: "Combined", or "plugin:<id>" of the
+ * plugin the device has after this save (the new web UI's plugin settings form sends it). A
+ * combined device stays combined (there is no way back but deleting it), so any other type would
+ * be ignored: it is refused, and "plugin:<id>" does not replace the plugin (the "plugin" field
+ * does). An empty type is no type. */
+static int combined_type_ok(const cJSON *j_type, const cJSON *p, const cJSON *dev) {
+    if (!cJSON_IsString(j_type) || !j_type->valuestring[0]) return 1;
+    const char *t = j_type->valuestring;
+    if (strcasecmp(t, "Combined") == 0) return 1;
+    if (strncasecmp(t, "plugin:", 7) != 0) return 0;
+    const cJSON *jp = cJSON_GetObjectItemCaseSensitive(p, "plugin");
+    if (!cJSON_IsString(jp)) jp = cJSON_GetObjectItemCaseSensitive(dev, "plugin");
+    const char *pid = cJSON_IsString(jp) ? jp->valuestring : "";
+    if (strncasecmp(pid, "plugin:", 7) == 0) pid += 7;
+    return pid[0] && strcmp(t + 7, pid) == 0;
+}
+
+/* The one transport of a device that is not combined, as the sender picks it (hw_action.c) */
+static int device_single_transport(const cJSON *dev) {
+    if (plugin_mgr_device_plugin_id(dev, NULL, 0)) return DEV_TR_PLUGIN;
+    int kind = net_device_kind(dev);
+    if (kind) return kind == NET_KIND_HTTP ? DEV_TR_HTTP : DEV_TR_TCP;
+    const cJSON *jt = cJSON_GetObjectItemCaseSensitive(dev, "type");
+    const char *t = cJSON_IsString(jt) ? jt->valuestring : "";
+    const cJSON *jm = cJSON_GetObjectItemCaseSensitive(dev, "mqttEnabled");
+    if (strcasecmp(t, "MQTT") == 0 || cJSON_IsTrue(jm) || (cJSON_IsNumber(jm) && jm->valueint > 0)) return DEV_TR_MQTT;
+    if (strcasecmp(t, "BT") == 0 || strcasestr(t, "bluetooth") || strcasecmp(t, "BTHID") == 0) return DEV_TR_BT;
+    return DEV_TR_IR;
+}
+
+/* A device that becomes combined keeps what it had: its transport is listed, its HTTP or TCP
+ * connection moves into "http" / "tcp", and each command is marked with that transport */
+static void device_convert_to_combined(cJSON *dev, int old_tr) {
+    if (old_tr == DEV_TR_HTTP || old_tr == DEV_TR_TCP) {
+        static const char *const keys[] = { "netHost", "netPort", "netTls", "netTlsVerify", "netTimeoutMs",
+                                             "httpHeaders", "httpAuthType", "httpUser", "httpPassword", "httpToken" };
+        const char *bk = old_tr == DEV_TR_HTTP ? "http" : "tcp";
+        cJSON_DeleteItemFromObjectCaseSensitive(dev, bk);
+        cJSON *blk = cJSON_AddObjectToObject(dev, bk);
+        for (size_t i = 0; i < sizeof(keys) / sizeof(keys[0]); i++) {
+            cJSON *j = cJSON_DetachItemFromObjectCaseSensitive(dev, keys[i]);
+            if (j) cJSON_AddItemToObject(blk, keys[i], j);
+        }
+    }
+    if (!cJSON_GetObjectItemCaseSensitive(dev, "transports")) {
+        cJSON *arr = cJSON_AddArrayToObject(dev, "transports");
+        cJSON_AddItemToArray(arr, cJSON_CreateString(device_transport_name(old_tr)));
+    }
+    cJSON *c = NULL;
+    cJSON_ArrayForEach(c, cJSON_GetObjectItemCaseSensitive(dev, "commands")) {
+        if (!cJSON_GetObjectItemCaseSensitive(c, "transport"))
+            cJSON_AddStringToObject(c, "transport", device_transport_name(old_tr));
+    }
+}
+
 /* Every timing field present in the body has a usable type */
 static int device_int_fields_valid(const cJSON *p) {
     static const char *const keys[] = {
@@ -288,10 +355,20 @@ static int tree_uses_device(const cJSON *j, const char *dev_id) {
     return 0;
 }
 
+/* An activity's own key layer in a remote map, "layers" -> "<activity id>": digits only. The
+ * other layers are named, and belong to no activity (rf_keymap.h). */
+static int activity_layer_key(const char *key) {
+    if (!key || !key[0]) return 0;
+    for (const char *p = key; *p; p++) {
+        if (*p < '0' || *p > '9') return 0;
+    }
+    return 1;
+}
+
 /* A section of a remote map that no longer has its activity ("activities/<id>") or its device
- * ("devices/<id>", a page left from before deleted devices' pages were removed): no editor shows
- * it, so its bindings cannot be changed and must not hold a device. "-1" and "default" are the
- * fallback sections. */
+ * ("devices/<id>", a page left from before deleted devices' pages were removed), or a key layer
+ * ("layers/<name>"): no editor shows it, so its bindings cannot be changed and must not hold a
+ * device. "-1" and "default" are the fallback sections. */
 static int stale_section(const char *path, const cJSON *act_ids, const cJSON *dev_ids) {
     const char *id;
     const cJSON *ids;
@@ -299,6 +376,8 @@ static int stale_section(const char *path, const cJSON *act_ids, const cJSON *de
         id = path + 11;
         ids = act_ids;
         if (strcmp(id, "-1") == 0 || strcmp(id, "default") == 0) return 0;
+    } else if (strncmp(path, "layers/", 7) == 0) {
+        return 1; /* no editor shows a key layer yet (ROADMAP 2.14): its bindings hold no device */
     } else if (strncmp(path, "devices/", 8) == 0) {
         id = path + 8;
         ids = dev_ids;
@@ -625,6 +704,18 @@ int remote_maps_drop_section(const char *section, const char *id) {
                     }
                 }
             }
+            /* an activity's own key layer goes with it, as do those of activities deleted before
+             * layers went with them: a new activity given the id would get the old bindings */
+            cJSON *lay = (map && strcmp(section, "activities") == 0) ? cJSON_GetObjectItemCaseSensitive(map, "layers") : NULL;
+            if (cJSON_IsObject(lay)) {
+                for (cJSON *c = lay->child, *next; c; c = next) {
+                    next = c->next;
+                    if (c->string && activity_layer_key(c->string) && (strcmp(c->string, id) == 0 || !id_listed(ids, c->string))) {
+                        cJSON_Delete(cJSON_DetachItemViaPointer(lay, c));
+                        removed++;
+                    }
+                }
+            }
             if (!removed) {
                 cJSON_Delete(map);
                 break;
@@ -911,8 +1002,11 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
         cJSON_AddBoolToObject(resp, "ok", rc == 0);
         if (dev_id[0]) cJSON_AddStringToObject(resp, "deviceId", dev_id);
         if (cmd_name[0]) cJSON_AddStringToObject(resp, "command", cmd_name);
-        if (rc != 0) cJSON_AddStringToObject(resp, "error", rc == HW_ERR_QUEUE_FULL ? "send queue full" : "IR transmit failed");
-        send_cjson_resp(client_fd, rc == 0 ? 200 : rc == HW_ERR_QUEUE_FULL ? 503 : 500, resp);
+        if (rc != 0) cJSON_AddStringToObject(resp, "error", rc == HW_ERR_QUEUE_FULL ? "send queue full" :
+                                                          rc == -6 ? "The device has no command of that name" :
+                                                          rc == HW_ERR_TRANSPORT_OFF ? "The command's transport is not on the device's list" :
+                                                          "IR transmit failed");
+        send_cjson_resp(client_fd, rc == 0 ? 200 : rc == HW_ERR_QUEUE_FULL ? 503 : rc == HW_ERR_TRANSPORT_OFF ? 409 : 500, resp);
         cJSON_Delete(resp);
         close(client_fd);
         return 1;
@@ -1098,6 +1192,10 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
         else if (cJSON_IsNumber(jid)) snprintf(dev_id, sizeof(dev_id), "%ld", (long)jid->valuedouble);
         cJSON *jcmd = req_j ? cJSON_GetObjectItemCaseSensitive(req_j, "command") : NULL;
         if (cJSON_IsString(jcmd)) snprintf(cmd_name, sizeof(cmd_name), "%s", jcmd->valuestring);
+        /* a combined device: which of its connections ("http" | "tcp"); a command names its own */
+        cJSON *jtr = req_j ? cJSON_GetObjectItemCaseSensitive(req_j, "transport") : NULL;
+        int tr_bit = cJSON_IsString(jtr) ? device_transport_bit(jtr->valuestring) : 0;
+        int want = tr_bit == DEV_TR_HTTP ? NET_KIND_HTTP : tr_bit == DEV_TR_TCP ? NET_KIND_TCP : 0;
         cJSON_Delete(req_j);
 
         /* copies of the device and command: the list is not held while the request runs */
@@ -1124,12 +1222,13 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
 
         if (!dev) {
             send_json_error(client_fd, 404, "No device with that id");
-        } else if (!net_device_kind(dev)) {
+        } else if (!net_device_kind(dev) && !(device_is_combined(dev) &&
+                   (want || cmd) && net_device_conn(dev, cmd, want, &(int){0}))) {
             send_json_error(client_fd, 400, "Not an HTTP or TCP device");
         } else if (cmd_name[0] && !cmd && !forget) {
             send_json_error(client_fd, 404, "The device has no command of that name");
         } else if (forget) {
-            int rc = net_action_forget_pin(dev);
+            int rc = net_action_forget_pin(dev, want);
             cJSON *resp_j = cJSON_CreateObject();
             cJSON_AddBoolToObject(resp_j, "ok", rc >= 0);
             cJSON_AddBoolToObject(resp_j, "removed", rc == 0);
@@ -1137,7 +1236,7 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
             cJSON_Delete(resp_j);
         } else {
             const cJSON *dn = cJSON_GetObjectItemCaseSensitive(dev, "name");
-            cJSON *resp_j = net_action_test(dev, cmd, dev_id, cJSON_IsString(dn) ? dn->valuestring : dev_id);
+            cJSON *resp_j = net_action_test(dev, cmd, want, dev_id, cJSON_IsString(dn) ? dn->valuestring : dev_id);
             send_cjson_resp(client_fd, 200, resp_j);
             cJSON_Delete(resp_j);
         }
@@ -1213,7 +1312,9 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
             cJSON_Delete(p);
             p = NULL;
         }
-        if (p && !device_net_fields_valid(p)) {
+        if (p && (!device_net_fields_valid(p) || !device_transports_field_valid(p) ||
+                  !device_net_fields_valid(cJSON_GetObjectItemCaseSensitive(p, "http")) ||
+                  !device_net_fields_valid(cJSON_GetObjectItemCaseSensitive(p, "tcp")))) {
             /* an HTTP/TCP host, port, header or credential that cannot be used (400) */
             cJSON_Delete(p);
             p = NULL;
@@ -1223,6 +1324,7 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
             cJSON_Delete(p);
             p = NULL;
         }
+        char bad_msg[192] = "";
         int success = 0;
         int save_failed = 0; /* valid request, devices.json could not be written: 500, not 400 */
         char dev_id_out[32] = {0};
@@ -1308,6 +1410,7 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                         break;
                     }
                 }
+                int dev_existed = found_dev != NULL;
                 if (!found_dev) {
                     found_dev = cJSON_CreateObject();
                     cJSON_AddStringToObject(found_dev, "id", dev_id);
@@ -1322,6 +1425,13 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                     }
                     cJSON_AddItemToObject(found_dev, "commands", cJSON_CreateArray());
                     cJSON_AddItemToArray(devs, found_dev);
+                }
+                int was_combined = device_is_combined(found_dev);
+                int old_tr = was_combined ? 0 : device_single_transport(found_dev);
+                if (dev_existed && was_combined && !combined_type_ok(j_type, p, found_dev)) {
+                    snprintf(bad_msg, sizeof(bad_msg), "A combined device stays combined: type must be Combined (or "
+                             "plugin:<its plugin>); to change the plugin send \"plugin\"");
+                    goto device_save_done;
                 }
                 if (j_cp != NULL) {
                     cJSON_DeleteItemFromObjectCaseSensitive(found_dev, "controlPort");
@@ -1343,7 +1453,10 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                     cJSON_DeleteItemFromObjectCaseSensitive(found_dev, "name");
                     cJSON_AddStringToObject(found_dev, "name", j_name->valuestring);
                 }
-                if (j_type && cJSON_IsString(j_type)) {
+                /* A combined device stays combined: a save with another type (the plugin settings
+                 * form sends "plugin:<id>") changes only what it carries, it does not turn the
+                 * device back into a single-transport one and drop the other transports */
+                if (j_type && cJSON_IsString(j_type) && !was_combined) {
                     cJSON_DeleteItemFromObjectCaseSensitive(found_dev, "type");
                     cJSON_AddStringToObject(found_dev, "type", j_type->valuestring);
                 }
@@ -1489,7 +1602,28 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                     cJSON_AddItemToObject(found_dev, "powerOffSequence", pf_copy);
                 }
 
-                apply_net_fields(p, found_dev);
+                int now_combined = device_is_combined(found_dev);
+                if (now_combined) {
+                    if (!was_combined) device_convert_to_combined(found_dev, old_tr);
+                    cJSON *j_tr = cJSON_GetObjectItemCaseSensitive(p, "transports");
+                    if (j_tr) {
+                        cJSON_DeleteItemFromObjectCaseSensitive(found_dev, "transports");
+                        cJSON_AddItemToObject(found_dev, "transports", cJSON_Duplicate(j_tr, 1));
+                    }
+                    static const char *const blocks[] = { "http", "tcp" };
+                    for (int bi = 0; bi < 2; bi++) {
+                        const cJSON *pb = cJSON_GetObjectItemCaseSensitive(p, blocks[bi]);
+                        if (!cJSON_IsObject(pb)) continue;
+                        cJSON *db = cJSON_GetObjectItemCaseSensitive(found_dev, blocks[bi]);
+                        if (!cJSON_IsObject(db)) {
+                            cJSON_DeleteItemFromObjectCaseSensitive(found_dev, blocks[bi]);
+                            db = cJSON_AddObjectToObject(found_dev, blocks[bi]);
+                        }
+                        apply_net_fields(pb, db);
+                    }
+                } else {
+                    apply_net_fields(p, found_dev);
+                }
 
                 /* Plugin identification and settings persistence */
                 cJSON *j_config = cJSON_GetObjectItemCaseSensitive(p, "config");
@@ -1579,9 +1713,9 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                     }
                 }
 
-                /* Plugin devices do not use IR controlPort */
+                /* Plugin devices do not use IR controlPort (a combined one may) */
                 if (is_dev_plugin) {
-                    cJSON_DeleteItemFromObjectCaseSensitive(found_dev, "controlPort");
+                    if (!now_combined) cJSON_DeleteItemFromObjectCaseSensitive(found_dev, "controlPort");
 
                     if (resolved_plug[0]) {
                         cJSON_DeleteItemFromObjectCaseSensitive(found_dev, "plugin");
@@ -1633,6 +1767,8 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                                         if (!raw && kc && cJSON_IsString(kc)) {
                                             cJSON_AddStringToObject(cmd_it, "raw", kc->valuestring);
                                         }
+                                        if (now_combined && !cJSON_GetObjectItemCaseSensitive(cmd_it, "transport"))
+                                            cJSON_AddStringToObject(cmd_it, "transport", "plugin");
                                     }
                                     cJSON_DeleteItemFromObjectCaseSensitive(found_dev, "commands");
                                     cJSON_AddItemToObject(found_dev, "commands", cloned_cmds);
@@ -1645,6 +1781,8 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                                 cJSON_ArrayForEach(cmd_it, cur_cmds) {
                                     cJSON *cn = cJSON_GetObjectItemCaseSensitive(cmd_it, "name");
                                     if (!cJSON_IsString(cn)) continue;
+                                    /* on a combined device only a plugin command takes the manifest's */
+                                    if (now_combined && device_command_transport(found_dev, cmd_it) != DEV_TR_PLUGIN) continue;
                                     int known = 0;
                                     const cJSON *sc = NULL;
                                     cJSON_ArrayForEach(sc, (cJSON_IsArray(stored_cmds) ? stored_cmds : NULL)) {
@@ -1663,13 +1801,40 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                 }
 
                 cJSON_Delete(stored_cmds);
-                if (config_store_save_devices(root) == 0) {
+                /* "http": null or "tcp": null removes a combined device's kept connection (with its
+                 * user and password) once no transport lists it and no command names it; while one
+                 * still does, the save is refused (the commands would have nowhere to go) */
+                for (int bi = 0; device_is_combined(found_dev) && bi < 2 && !bad_msg[0]; bi++) {
+                    const char *bk = bi ? "tcp" : "http";
+                    if (!cJSON_IsNull(cJSON_GetObjectItemCaseSensitive(p, bk))) continue;
+                    int bit = bi ? DEV_TR_TCP : DEV_TR_HTTP;
+                    int used = device_transports(found_dev, NULL) & bit;
+                    const cJSON *uc = NULL;
+                    cJSON_ArrayForEach(uc, cJSON_GetObjectItemCaseSensitive(found_dev, "commands")) {
+                        const cJSON *ut = cJSON_GetObjectItemCaseSensitive(uc, "transport");
+                        if (cJSON_IsString(ut) && device_transport_bit(ut->valuestring) == bit) used = 1;
+                    }
+                    if (used) snprintf(bad_msg, sizeof(bad_msg), "The %s connection is still listed or used by a command", bk);
+                    else cJSON_DeleteItemFromObjectCaseSensitive(found_dev, bk);
+                }
+                /* A combined device keeps each command name once (case ignored, names as stored):
+                 * checked on the device as it will be saved, after the merge with the stored one,
+                 * whenever this save sets its commands or makes it combined. A save of other
+                 * fields still works on a device that holds such a pair from before. */
+                char dup_name[128];
+                if (bad_msg[0]) {
+                    /* refused above: nothing saved */
+                } else if (device_is_combined(found_dev) && (j_cmds || !was_combined) &&
+                           device_commands_duplicate(found_dev, dup_name, sizeof(dup_name))) {
+                    snprintf(bad_msg, sizeof(bad_msg), "Two commands are named \"%s\": a name must be unique on a device", dup_name);
+                } else if (config_store_save_devices(root) == 0) {
                     root = NULL;
                     success = 1;
                 } else {
                     save_failed = 1;
                 }
             }
+        device_save_done:
             cJSON_Delete(root); /* NULL once the store took it */
             config_store_unlock();
             cJSON_Delete(p);
@@ -1681,6 +1846,7 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
             cJSON_AddStringToObject(resp, "id", dev_id_out);
         }
         if (save_failed) cJSON_AddStringToObject(resp, "error", "Could not save the devices (flash full?)");
+        else if (bad_msg[0]) cJSON_AddStringToObject(resp, "error", bad_msg);
         send_cjson_resp(client_fd, success ? 200 : (save_failed ? 500 : 400), resp);
         cJSON_Delete(resp);
         close(client_fd);

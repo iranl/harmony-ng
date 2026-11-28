@@ -5,6 +5,12 @@ build_test -Wall -Wextra -Wno-format-truncation -O1 -g -fsanitize=address,undefi
     "$REPO_ROOT/payload/source/hub_btstack/bt_reconnect_queue.c" "$REPO_ROOT/payload/source/hub_btstack/bt_status_json.c" \
     "$REPO_ROOT/payload/source/hub_btstack/bt_le_pair_window.c" "$REPO_ROOT/payload/source/cJSON.c" -lm \
     && "$BUILD_DIR/test_bt_listen_remote"
+# is_bt_device_id() of hub_btstack follows devices.json (a device converted to combined)
+build_test -Wall -Wextra -Wno-format-truncation -O1 -g -fsanitize=address,undefined -pthread -I"$REPO_ROOT/payload/source" -I"$REPO_ROOT/payload/source/hub_btstack" \
+    -o "$BUILD_DIR/test_bt_device_id_cache" "$SCRIPT_DIR/test_bt_device_id_cache.c" \
+    "$REPO_ROOT/payload/source/hub_btstack/bt_reconnect_queue.c" "$REPO_ROOT/payload/source/hub_btstack/bt_status_json.c" \
+    "$REPO_ROOT/payload/source/hub_btstack/bt_le_pair_window.c" "$REPO_ROOT/payload/source/cJSON.c" -lm \
+    && "$BUILD_DIR/test_bt_device_id_cache"
 # the test plays bt_main.c and bt_remote.c: every place there that makes the remote ready tells
 # bt_listen.c (the next line calls bt_listen_remote_ready())
 awk '/app_state = APP_READY;/ { want = FILENAME ":" FNR; next }

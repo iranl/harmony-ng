@@ -11,7 +11,8 @@ What it does depends on what the Hub runs:
                           removes the stock-era HarmonyNG binaries (they do not run on 6.18) and,
                           when the data partition is still short of room, the other files a
                           deploy puts back (web UI, icons), stages the root file system image
-                          in the data partition, writes the 6.18 kernel and restarts.
+                          in the data partition (the rescue BusyBox too when it fits, else after
+                          the first boot), writes the 6.18 kernel and restarts.
   6.18, old flash layout  the switch to one data partition (stock data + cache): stages the
   (a "cache" partition)   image and the boot flags in the data partition, writes the kernel and
                           restarts. Everything else in /cache goes (a deploy puts it back).
@@ -62,6 +63,28 @@ STOCK_ERA_BIN = ("for f in /data/harmony/bin/*; do case \"${f##*/}\" in dropbear
 REDEPLOYABLE = ("/data/harmony/www", "/data/harmony/icons.tar.gz", "/data/harmony/remote_ui.ota.gz")
 
 STOCK, OLD_LAYOUT, CURRENT = "stock", "old-layout", "current"
+# marks of a failed OTA kernel step (payload/scripts/update.sh): a written kernel clears them
+KERNEL_MARKS = "/tmp/harmony_kernel_incomplete /data/harmony/kernel_retry"
+# the switch's backup: the partitions, and the mark (RAM) that names it for a run after it
+BACKUP_PARTS = ("kernel", "kernel2", "root", "mfg", "data", "cache")
+BACKUP_MARK = "/tmp/k6_backup_done"
+
+
+def complete_backup(d: pathlib.Path) -> bool:
+    return all((d / f"{p}.bin").is_file() for p in BACKUP_PARTS)
+
+
+def size_walk_cmd(paths: tuple[str, ...]) -> str:
+    """Shell command that prints the KB of the regular files under paths (sizes from "ls -ld",
+    links not followed, dropbear*, scp and ssh left out). Shell builtins, ls and awk only: it runs
+    on the stock BusyBox 1.13.4."""
+    return ('walk() { for f in "$1"/* "$1"/.[!.]* "$1"/..?*; do '
+            'if [ -L "$f" ]; then :; '
+            'elif [ -f "$f" ]; then case "${f##*/}" in dropbear*|scp|ssh) ;; *) ls -ld "$f" ;; esac; '
+            'elif [ -d "$f" ]; then walk "$f"; fi; done; }; '
+            'for p in ' + " ".join(f"'{p}'" for p in paths) + '; do '
+            'if [ -L "$p" ]; then :; elif [ -f "$p" ]; then ls -ld "$p"; elif [ -d "$p" ]; then walk "$p"; fi; '
+            "done 2>/dev/null | awk '{ s += $5 } END { print int(s / 1024) }'")
 
 
 def detect_mode(uname_r: str, proc_mtd: str) -> str:
@@ -157,6 +180,11 @@ class Installer:
         # checkout's LINK=static build
         self.rescue_bb = next((p for p in (HERE / "bin" / "busybox", HERE.parent / "payload" / "bin" / "busybox")
                                if p.is_file()), None)
+        self.busybox_later = False
+        self.rootfs_staged = False   # an earlier run staged this very image (prepare_staged)
+        self.stale: tuple[str, ...] = ()   # staged files of another run, removed by stage()
+        self.stale_kb = 0
+        self.backup_dir: pathlib.Path | None = None   # the stock-mode backup of this run
 
     def check_files(self) -> None:
         missing = [p for p in (self.flash, self.rootfs, self.hub_util, *(self.scripts / s for s in RESCUE_SCRIPTS))
@@ -172,6 +200,41 @@ class Installer:
                      "do kill -9 $p; done; killall -15 hub_rf 2>/dev/null; sleep 1; "
                      "killall -9 hub_rf hub_btstack hub_daemon hal luaworks 2>/dev/null; sleep 2; true")
 
+    def prepare_staged(self, kernel6_dir: str) -> None:
+        """What an earlier run of this tool left in kernel6_dir (one that stopped at the kernel
+        write and said to run it again): the same image is kept and counts as staged. Anything
+        else staged there is only noted here (stale, stale_kb): the room checks count its space,
+        and stage() removes it after every check, right before the push. A refusal removes
+        nothing (an update may have staged that image for the next boot)."""
+        have = self.hub.run(f"md5sum '{kernel6_dir}/rootfs.sqfs' 2>/dev/null; true").split()[:1]
+        self.rootfs_staged = have == [md5_file(self.rootfs)]
+        names = ("rootfs.sqfs.new", "rootfs.sqfs.failed", "busybox.new") + (() if self.rootfs_staged else ("rootfs.sqfs",))
+        self.stale = tuple(f"{kernel6_dir}/{n}" for n in names)
+        out = self.hub.run("for f in " + " ".join(f"'{p}'" for p in self.stale) + "; do "
+                           "[ -f \"$f\" ] && ls -ld \"$f\"; done 2>/dev/null | "
+                           # a cut busybox.new is stored compressed (JFFS2): its delete frees about half
+                           "awk '{ if ($NF ~ /busybox\\.new$/) s += $5 / 2; else s += $5 } END { print int(s / 1024) }'; "
+                           "true").strip()
+        self.stale_kb = int(out) if out.isdigit() else 0
+        if self.rootfs_staged:
+            print(f"  the root file system image is staged already ({kernel6_dir}): kept")
+
+    def room_kb(self, path: str) -> int:
+        """Free KB plus what stage() will remove first (prepare_staged); -1: not measurable."""
+        free = self.free_kb(path)
+        return free + self.stale_kb if free >= 0 else -1
+
+    def refuse_during_update(self) -> None:
+        """An OTA update stages its own system image and stops the services itself: never both.
+        Nor while safe_reboot.sh runs (an update that wrote its kernel restarts the Hub with it)."""
+        if self.hub.run("ps | grep -c -e '[u]pdate.sh apply' -e '[s]afe_reboot.sh'; true").strip() not in ("", "0"):
+            raise SystemExit("Error: an update or a restart runs on the Hub: run this again when it has ended. "
+                             "Nothing was changed.")
+
+    def start_services(self) -> None:
+        """After a refusal on a 6.18 Hub: HarmonyNG back (best effort)."""
+        self.hub.run("rm -f /tmp/harmony_stop; (/data/harmony/init.sh start >/dev/null 2>&1 &); true", check=False)
+
     def free_kb(self, path: str) -> int:
         # the stock BusyBox has no df: HarmonyNG's own in /cache/bin, else (a freshly rooted stock
         # Hub without HarmonyNG) the static hub_util's df
@@ -185,48 +248,103 @@ class Installer:
         return int(out) if out.isdigit() else -1   # -1: could not be measured
 
     def size_kb(self, paths: tuple[str, ...]) -> int:
-        """KB the files under paths take (ls and awk: the stock BusyBox has no du)"""
-        out = self.hub.run("ls -lR " + " ".join(f"'{p}'" for p in paths) +
-                           " 2>/dev/null | awk '$1 ~ /^-/ { s += $5 } END { print int(s / 1024) }'; true").strip()
-        return int(out) if out.isdigit() else 0
+        """KB the files under paths add up to by their sizes, without the SSH server STOCK_ERA_BIN
+        keeps (dropbear*, scp, ssh) and without following links. The stock BusyBox 1.13.4 has no
+        du, find or "ls -R" (the plain ls of an SSH command on a v3 Hub is the stock one): the
+        shell walks the tree and "ls -ld" gives each size, as tools/backup_hub.py does. -1 when
+        the Hub gives no number."""
+        out = self.hub.run(size_walk_cmd(paths)).strip()
+        return int(out) if out.isdigit() else -1
 
     def need_kb(self) -> int:
-        """Room the staged files need: the root file system image, the rescue BusyBox, a margin"""
-        bb = self.rescue_bb.stat().st_size if self.rescue_bb else 0
-        return (self.rootfs.stat().st_size + bb) // 1024 + 256
+        """Room the root file system image needs, with a margin. The rescue BusyBox comes after it,
+        only when there is room left (stage), else after the first boot (push_rescue_busybox).
+        An image an earlier run staged (prepare_staged) is there already: then only the scripts."""
+        return 32 if self.rootfs_staged else self.rootfs.stat().st_size // 1024 + 256
+
+    def busybox_kb(self) -> int:
+        return self.rescue_bb.stat().st_size // 1024 + 64 if self.rescue_bb else 0
 
     def make_room(self, data_top: str, need_kb: int, prefix: str, always: tuple[str, ...],
-                  if_short: tuple[str, ...]) -> None:
-        """Removes always, then what a deploy puts back (if_short) until the data partition has
-        need_kb free. prefix: where /data is seen from here ('' through the running root)."""
+                  if_short: tuple[str, ...], first: str = "") -> None:
+        """Runs first (a shell command) and removes always, then what a deploy puts back (if_short)
+        until the data partition has need_kb free. prefix: where /data is seen from here (''
+        through the running root). Nothing is removed when the free space cannot be measured."""
+        if self.free_kb(data_top) < 0:
+            raise SystemExit("Error: the free space of the data partition could not be measured: nothing was "
+                             "removed or staged.")
+        removed = bool(first or always)
+        if first:
+            self.hub.run(first)
         if always:
             self.hub.run("rm -rf " + " ".join(f"'{prefix}{p}'" for p in always) + "; true")
         for p in if_short:
-            if self.free_kb(data_top) >= need_kb:
+            if self.room_kb(data_top) >= need_kb:
                 break
             print(f"  removing {p} for room (the deploy puts it back)")
             self.hub.run(f"rm -rf '{prefix}{p}'; true")
-        free = self.free_kb(data_top)
+            removed = True
+        free = self.room_kb(data_top)
+        # HarmonyNG is stopped by then and, on a stock Hub, its binaries are gone: no web UI left
+        kernel = ("the kernel partition is incomplete from an earlier run: do not restart the Hub"
+                  if removed and self.hub.run("[ -e /tmp/harmony_kernel_incomplete ] && echo y; true",
+                                              check=False).strip() == "y" else "the kernel was not touched")
+        how = (f" HarmonyNG is stopped and files a deploy puts back were removed already ({kernel}): free room "
+               "over SSH (for example in /data/harmony/plugins or the custom icons) or deploy the release you "
+               "had before, then run this again." if removed else
+               " Remove plugins or custom icons (or move them to a USB stick) and run this again.")
         if free < 0:
-            raise SystemExit("Error: the free space of the data partition could not be measured: nothing was staged.")
+            raise SystemExit("Error: the free space of the data partition could not be measured: nothing was staged."
+                             + how)
         if free < need_kb:
             raise SystemExit(f"Error: the data partition has {free} KB free, the root file system image needs "
-                             f"{need_kb} KB. Remove plugins or custom icons (or move them to a USB stick) and "
-                             "run this again.")
+                             f"{need_kb} KB.{how}")
 
-    def stage(self, kernel6_dir: str) -> None:
-        """The root file system image and the rescue scripts to kernel6_dir on the Hub."""
-        self.hub.run(f"mkdir -p '{kernel6_dir}'; rm -f '{kernel6_dir}/rootfs.sqfs.failed'")
+    def stage(self, kernel6_dir: str, data_top: str) -> None:
+        """The root file system image and the rescue scripts to kernel6_dir on the Hub, then the
+        rescue BusyBox when the data partition (data_top) still has room for it. Else it waits for
+        the first boot of the 6.18 system (one data partition, about 10 MB; push_rescue_busybox)."""
+        stale = " ".join(f"'{p}'" for p in self.stale)
+        self.hub.run(f"mkdir -p '{kernel6_dir}'; rm -f '{kernel6_dir}/rootfs.sqfs.failed' {stale}; true")
         for s in RESCUE_SCRIPTS:
             self.hub.push((self.scripts / s).read_bytes().replace(b"\r\n", b"\n"), f"{kernel6_dir}/{s}")
-        self.hub.push(self.rootfs, f"{kernel6_dir}/rootfs.sqfs.new")
-        self.hub.run(f"chmod 755 '{kernel6_dir}'/*.sh; mv -f '{kernel6_dir}/rootfs.sqfs.new' '{kernel6_dir}/rootfs.sqfs'")
-        if self.rescue_bb:
-            self.hub.push(self.rescue_bb, f"{kernel6_dir}/busybox")
-            self.hub.run(f"chmod 755 '{kernel6_dir}/busybox'")
-        else:
+        self.hub.run(f"chmod 755 '{kernel6_dir}'/*.sh")
+        if not self.rootfs_staged:
+            self.hub.push(self.rootfs, f"{kernel6_dir}/rootfs.sqfs.new")
+            self.hub.run(f"mv -f '{kernel6_dir}/rootfs.sqfs.new' '{kernel6_dir}/rootfs.sqfs'")
+        if not self.rescue_bb:
             print("[!] No static BusyBox (tools/bin/busybox, or LINK=static build/build_busybox.sh mips): the "
                   "fallback boot will have no rescue shell")
+            return
+        if self.hub.run(f"md5sum '{kernel6_dir}/busybox' 2>/dev/null; true").split()[:1] == [md5_file(self.rescue_bb)]:
+            return
+        if self.free_kb(data_top) < self.busybox_kb():
+            self.busybox_later = True
+            print("[!] No room for the rescue BusyBox next to the root file system image: it goes to "
+                  "/cache/kernel6 after the first boot. Until then the fallback boot has no rescue shell.")
+            return
+        try:
+            self.push_busybox(kernel6_dir)
+        except SystemExit as e:   # optional: the switch goes on without it
+            self.hub.run(f"rm -f '{kernel6_dir}/busybox.new'; true", check=False)
+            self.busybox_later = True
+            print(f"[!] The rescue BusyBox could not be staged ({e}): it goes to /cache/kernel6 after the first boot.")
+
+    def push_busybox(self, kernel6_dir: str) -> None:
+        """The rescue BusyBox as busybox.new, then renamed: a cut copy never replaces a good one."""
+        self.hub.push(self.rescue_bb, f"{kernel6_dir}/busybox.new")
+        self.hub.run(f"chmod 755 '{kernel6_dir}/busybox.new' && mv -f '{kernel6_dir}/busybox.new' '{kernel6_dir}/busybox'")
+
+    def push_rescue_busybox(self) -> None:
+        """After the first boot: the rescue BusyBox stage() had no room for."""
+        if not self.busybox_later:
+            return
+        try:
+            self.push_busybox("/cache/kernel6")
+            print("  rescue BusyBox in /cache/kernel6")
+        except SystemExit as e:
+            print(f"[!] The rescue BusyBox could not be copied ({e}): build/deploy_hub.py puts it in "
+                  "/cache/kernel6; until then the fallback boot has no rescue shell.")
 
     def firmware_from_stock_root(self, target: str) -> None:
         """PSKEY files and CC2544 firmware from --stock-root, for a Hub whose stock root is gone."""
@@ -242,12 +360,47 @@ class Installer:
                 print(f"[!] {name} is not on the Hub and no --stock-root has it: "
                       + ("Bluetooth will not start" if name.endswith(".psr") else "/dev/rffw cannot reflash the CC2544"))
 
-    def write_kernel(self) -> None:
+    def write_kernel(self, staged_root: str = "") -> None:
+        """flash-image (build/flash_image.c): 0 written, 3 nothing written (the old kernel is
+        whole; 2, 126 and 127: it did not run), else the kernel partition may be incomplete. A
+        written kernel clears the marks of a failed OTA kernel step (update.sh), which would keep
+        refusing every reboot route. staged_root: the system image the old 6.18 kernel would write
+        at its next boot (update mode); it goes when nothing was written, as update.sh does."""
         self.hub.push(self.hub_util, "/tmp/k6_hub_util")
         self.hub.push(self.flash, "/tmp/k6_flash.uImage")
         k, k2 = self.hub.mtd("kernel"), self.hub.mtd("kernel2")
-        self.hub.run(f"chmod 755 /tmp/k6_hub_util; killall -9 hub_rf hub_btstack 2>/dev/null; sleep 1; "
-                     f"/tmp/k6_hub_util flash-image /tmp/k6_flash.uImage {k} {k2}")
+        try:
+            out = self.hub.run(f"chmod 755 /tmp/k6_hub_util; killall -9 hub_rf hub_btstack 2>/dev/null; sleep 1; "
+                               f"/tmp/k6_hub_util flash-image /tmp/k6_flash.uImage {k} {k2} 2>&1; echo \"rc=$?\"",
+                               check=False)
+        except subprocess.TimeoutExpired:
+            out = ""
+        for ln in out.splitlines():
+            if not ln.startswith("rc="):
+                print(f"  {ln}")
+        rc = next((ln[3:].strip() for ln in reversed(out.splitlines()) if ln.startswith("rc=")), "")
+        if rc == "0":
+            self.hub.run(f"rm -f {KERNEL_MARKS}; true", check=False)
+            return
+        incomplete = self.hub.run("[ -e /tmp/harmony_kernel_incomplete ] && echo y; true",
+                                  check=False).strip() == "y"
+        if rc in ("2", "3", "126", "127") and not incomplete:
+            if staged_root:
+                # never a new root under the old kernel (build/kernel6/init.c writes it at any boot)
+                self.hub.run(f"rm -f '{staged_root}'; true", check=False)
+                self.start_services()
+                raise SystemExit(f"Error: flash-image wrote nothing (exit {rc}): the old kernel is whole, the staged "
+                                 "root file system image was removed again and HarmonyNG started again. Run this "
+                                 "tool again.")
+            keep = (f" The backup for tools/rollback_kernel6.py is {self.backup_dir}: keep it (a run after a "
+                    "restart backs up the Hub as it is now)." if self.backup_dir else "")
+            raise SystemExit(f"Error: flash-image wrote nothing (exit {rc}): the old kernel is whole.{keep} The Hub "
+                             "may be restarted (files removed for room come back with a deploy). The staged files "
+                             "stay (the next run uses them). Run this tool again.")
+        self.hub.run(": > /tmp/harmony_kernel_incomplete; true", check=False)
+        raise SystemExit(f"Error: flash-image failed (exit {rc or 'unknown'}): the kernel partition may be "
+                         "incomplete. Do not restart or unplug the Hub: run this tool again now (or use the "
+                         "serial console, docs/OFFLINE_UNBRICK_AND_ROOT_GUIDE.md).")
 
     def restart(self) -> None:
         self.hub.run("(/data/harmony/bin/hub_sync || /tmp/k6_hub_util sync || sync) 2>/dev/null; sleep 2; "
@@ -276,13 +429,18 @@ class Installer:
 
     def from_stock_room(self) -> int:
         """The KB the switch needs in the stock data partition (the stock union root writes to its
-        top: /kernel6, /cache-import). Measured before anything goes: a refusal leaves HarmonyNG
-        as it was."""
+        top: /kernel6, /cache-import). Measured before anything goes (also before the backup): a
+        refusal leaves HarmonyNG as it was. What the delete frees is an estimate: JFFS2 stores the
+        files compressed, so about half of their sizes (the root file system image is squashfs and
+        takes its full size)."""
         need = self.need_kb()
-        free = self.free_kb("/data")
+        free = self.room_kb("/data")
         if free < 0:
             raise SystemExit("Error: the free space of the data partition could not be measured: nothing was changed.")
-        if free + self.size_kb(STOCK_ERA + ("/data/harmony/bin",) + REDEPLOYABLE) < need:
+        files = self.size_kb(STOCK_ERA + ("/data/harmony/bin",) + REDEPLOYABLE)
+        if files < 0:
+            raise SystemExit("Error: the files in the data partition could not be counted: nothing was changed.")
+        if free + files // 2 < need:
             raise SystemExit(f"Error: the data partition has {free} KB free and not enough files a deploy puts "
                              f"back to reach the {need} KB the 6.18 system needs. Nothing was changed. Remove "
                              "plugins or custom icons (or move them to a USB stick) and run this again.")
@@ -293,19 +451,38 @@ class Installer:
         if h.run("ls /lib/firmware/csr8811-a06.psr /lib/firmware/csr8811-a08.psr "
                  "/lib/firmware/csr8811-a08-pb1.psr >/dev/null 2>&1 && echo ok; true").strip() != "ok":
             raise SystemExit("Error: the stock PSKEY files are missing from /lib/firmware")
-        bk = self.backups / f"{h.host}-{datetime.datetime.now():%Y%m%d-%H%M%S}"
-        print(f"=== Backing up to {bk} ===")
-        bk.mkdir(parents=True)
-        for part in ("kernel", "kernel2", "root", "mfg", "data", "cache"):
-            h.pull(h.mtd(part), bk / f"{part}.bin")
-            print(f"  {part}: {(bk / f'{part}.bin').stat().st_size} bytes")
-        print("=== Stopping HarmonyNG, making room in the data partition ===")
+        self.prepare_staged("/cache-import/kernel6")
         need = self.from_stock_room()
+        # A run before this one in the same boot took the backup (BACKUP_MARK, in RAM: a restart
+        # clears it) and may have removed files since: that backup is the stock one, if it is here
+        # and HarmonyNG is not back (STOCK_ERA_BIN removed hub_daemon, a deploy puts it back)
+        prev = h.run(f"[ -e /data/harmony/bin/hub_daemon ] || cat {BACKUP_MARK} 2>/dev/null; true").strip()
+        bk = self.backups / prev if prev and "/" not in prev and prev not in (".", "..") else None
+        if bk and complete_backup(bk):
+            print(f"=== A run before this one backed the Hub up: no new backup. Backup for "
+                  f"tools/rollback_kernel6.py: {bk} ===")
+        else:
+            prepared = self.rootfs_staged or h.run(
+                "{ [ -d /data/harmony ] && [ ! -e /data/harmony/bin/hub_daemon ]; } || "
+                "[ -e /tmp/harmony_kernel_incomplete ] && echo y; true").strip() == "y"
+            if prepared:
+                older = sorted(str(d) for d in self.backups.glob(f"{h.host}-*") if complete_backup(d))
+                print("[!] An earlier run removed HarmonyNG's binaries (or left the kernel incomplete): this "
+                      "backup is not the Hub as it was. For a rollback keep the backup of the first run"
+                      + (": " + ", ".join(older) if older else " (none found in this folder)") + ".")
+            bk = self.backups / f"{h.host}-{datetime.datetime.now():%Y%m%d-%H%M%S}"
+            print(f"=== Backing up to {bk} ===")
+            bk.mkdir(parents=True)
+            for part in BACKUP_PARTS:
+                h.pull(h.mtd(part), bk / f"{part}.bin")
+                print(f"  {part}: {(bk / f'{part}.bin').stat().st_size} bytes")
+            h.run(f"echo '{bk.name}' > {BACKUP_MARK}")
+        self.backup_dir = bk
+        print("=== Stopping HarmonyNG, making room in the data partition ===")
         self.stop_services()
-        h.run(STOCK_ERA_BIN)
-        self.make_room("/data", need, "", STOCK_ERA, REDEPLOYABLE)
+        self.make_room("/data", need, "", STOCK_ERA, REDEPLOYABLE, first=STOCK_ERA_BIN)
         print("=== Staging the 6.18 system ===")
-        self.stage("/cache-import/kernel6")
+        self.stage("/cache-import/kernel6", "/data")
         h.run("mkdir -p /kernel6/firmware && cp " + " ".join(f"/lib/firmware/{n}" for n in STOCK_FIRMWARE[:3])
               + " /kernel6/firmware/ && { cp /lib/firmware/cc2544.bin /kernel6/firmware/ 2>/dev/null; true; }")
         print("=== Writing the 6.18 kernel ===")
@@ -322,16 +499,25 @@ class Installer:
         elif " /mnt/data jffs2 " in mounts:
             top = "/mnt/data"
             prefix = "/mnt/data/upper" if h.run("[ -d /mnt/data/upper ] && echo y; true").strip() else "/mnt/data"
+        elif " /tmp/k6data jffs2 " in mounts:   # mounted by a run before this one
+            top, prefix = "/tmp/k6data", "/tmp/k6data/upper"
         else:   # data and cache on a USB stick: the flash data partition is not mounted
             h.run("mkdir -p /tmp/k6data && mount -t jffs2 mtd:data /tmp/k6data")
             top, prefix = "/tmp/k6data", "/tmp/k6data/upper"
+        self.prepare_staged(f"{top}/cache-import/kernel6")
+        need = self.need_kb()
+        if self.free_kb(top) < 0:
+            raise SystemExit("Error: the free space of the data partition could not be measured: nothing was changed.")
         print("=== Stopping HarmonyNG ===")
         self.stop_services()
-        need = self.need_kb()
         # the 6.18 binaries in /data/harmony/bin work: they go only when room is short
-        self.make_room(top, need, prefix, (), REDEPLOYABLE + ("/data/harmony/bin",))
+        try:
+            self.make_room(top, need, prefix, (), REDEPLOYABLE + ("/data/harmony/bin",))
+        except SystemExit:
+            self.start_services()
+            raise
         print("=== Staging the 6.18 system and the boot flags ===")
-        self.stage(f"{top}/cache-import/kernel6")
+        self.stage(f"{top}/cache-import/kernel6", top)
         for flag in KEEP_FLAGS:
             h.run(f"[ -f /cache/kernel6/{flag} ] && cp /cache/kernel6/{flag} '{top}/cache-import/kernel6/'; true")
         self.firmware_from_stock_root(f"{prefix}/kernel6/firmware")
@@ -341,16 +527,21 @@ class Installer:
         self.restart()
 
     def update(self) -> None:
+        # measured before the services stop: a refusal leaves the Hub running
+        self.prepare_staged("/cache/kernel6")
+        need = 32 if self.rootfs_staged else self.rootfs.stat().st_size // 1024 + 128
+        free = self.room_kb("/cache/kernel6")
+        if free < need:
+            raise SystemExit((f"Error: /cache has {free} KB free, the root file system image needs {need} KB"
+                              if free >= 0 else "Error: the free space of /cache could not be measured")
+                             + ". Nothing was changed.")
         print("=== Stopping HarmonyNG ===")
         self.stop_services()
-        need = self.rootfs.stat().st_size // 1024 + 128
-        if self.free_kb("/cache/kernel6") < need:
-            raise SystemExit(f"Error: /cache has less than {need} KB free for the root file system image")
         print("=== Staging the root file system and the rescue scripts ===")
-        self.stage("/cache/kernel6")
+        self.stage("/cache/kernel6", "/cache/kernel6")
         self.firmware_from_stock_root("/kernel6/firmware")
         print("=== Writing the kernel ===")
-        self.write_kernel()
+        self.write_kernel(staged_root="/cache/kernel6/rootfs.sqfs")
         print("=== Restarting ===")
         self.restart()
 
@@ -395,6 +586,7 @@ def main() -> None:
     print(f"=== {a.host}: " + {STOCK: "stock kernel: switch to the Linux 6.18 system",
                                 OLD_LAYOUT: "6.18 system, old flash layout: switch to one data partition",
                                 CURRENT: "6.18 system: update"}[mode] + " ===")
+    inst.refuse_during_update()
     if mode != CURRENT and not a.yes:
         print("The Hub restarts and writes its flash; do not cut its power until it is back (a few minutes).")
         if mode == OLD_LAYOUT:
@@ -403,6 +595,7 @@ def main() -> None:
             raise SystemExit("Nothing changed.")
     {STOCK: inst.from_stock, OLD_LAYOUT: inst.from_old_layout, CURRENT: inst.update}[mode]()
     inst.wait_back()
+    inst.push_rescue_busybox()
     deploy = find_deploy_tool()
     if a.no_deploy or not deploy:
         print("Done." + ("" if a.no_deploy else " Run build/deploy_hub.py to install HarmonyNG."))

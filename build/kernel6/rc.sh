@@ -51,6 +51,12 @@ up "start"
 SERIAL=0
 [ -f $F/serial-console ] && SERIAL=1
 grep -qw 'harmony.serial=1' /proc/cmdline && SERIAL=1
+# The fallback boot is a shell on the serial console and nothing else: its user space beyond the
+# static BusyBox (wpa_supplicant, dropbear, the BlueZ tools, HarmonyNG) links the root file
+# system's C library, which it does not have, so no network or SSH comes up even with drivers
+# (and once an update ran there are none: /cache/kernel6/modules goes). Bluetooth would only take
+# the UART, and with it that shell, away.
+[ $ROOTFS = 0 ] && SERIAL=1
 # data and cache on a USB stick (usb_storage.sh): the port stays in host mode for it; with the
 # stick missing at boot (init: usb-missing) the rescue, no HarmonyNG on the flash's old data
 USBDATA=0
@@ -67,6 +73,9 @@ if [ $ROOTFS = 1 ]; then
     # A static copy left from before moves to /cache/kernel6/busybox: the fallback boot
     # (build/kernel6/init.c) runs this script with it, and its initramfs has no /bin/busybox.
     mkdir -p /cache/bin /cache/kernel6
+    # a copy of the next root file system that an update staged and never used (power cut or
+    # kill -9 during the update, update.sh kernel6_fetch): up to 4 MB of flash
+    rm -f /cache/kernel6/rootfs.sqfs.new
     if [ "$(readlink /cache/bin/busybox)" != /bin/busybox ]; then
         if [ -f /cache/bin/busybox ] && [ ! -L /cache/bin/busybox ] && [ ! -e /cache/kernel6/busybox ]; then
             mv /cache/bin/busybox /cache/kernel6/busybox
@@ -76,6 +85,12 @@ if [ $ROOTFS = 1 ]; then
     # /cache/bin comes first in PATH: an applet link of an older BusyBox named modprobe would
     # hide /sbin/modprobe (modules.dep) and load the drivers without what they need
     for a in modprobe depmod; do [ -L /cache/bin/$a ] && rm -f /cache/bin/$a; done
+    # the fallback boot runs its scripts from /cache/kernel6 (an OTA updates only this root, a
+    # factory reset erases them): the root file system's copies when they differ
+    for s in rc.sh udhcpc.sh modprobe.sh usb_gadget.sh; do
+        cmp -s /usr/lib/kernel6/$s /cache/kernel6/$s 2>/dev/null ||
+            { cp /usr/lib/kernel6/$s /cache/kernel6/$s.new && mv -f /cache/kernel6/$s.new /cache/kernel6/$s; }
+    done
     if [ -d /data/harmony/bin ] && [ "$(readlink /data/harmony/bin/dropbearmulti)" != /usr/sbin/dropbearmulti ]; then
         ln -sf /usr/sbin/dropbearmulti /data/harmony/bin/dropbearmulti
     fi
@@ -280,7 +295,7 @@ klogd
 # (CONFIG_PANIC_TIMEOUT). Killed, the Hub restarts 15 s later: it runs as "busybox", because
 # HarmonyNG scripts before the 6.18 system (rcS.local, init.sh) "killall -9 watchdog" (the stock
 # one), which restarted the Hub over and over after an update of the system alone.
-[ -c /dev/watchdog ] && /bin/busybox watchdog -T 15 -t 5 /dev/watchdog
+[ -c /dev/watchdog ] && $B watchdog -T 15 -t 5 /dev/watchdog
 # Crash records of the last warm reset (pstore/ramoops, DTS reserved-memory): the kernel log up
 # to the reset (console-ramoops-0) and oops/panic dumps (dmesg-ramoops-N) go to flash, the five
 # newest kept; then the RAM copies are cleared

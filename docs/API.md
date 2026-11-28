@@ -197,7 +197,8 @@ Returns active network interface, Wi-Fi (`ath0`), USB Ethernet (`eth0`/`usb0`), 
   - `config`: the stored Ethernet settings (`ethernet.conf`, written by `POST /api/ethernet-save`,
     8.3); only `usb_wifi_setup` when there is no file. `usb_wifi_setup` is always there: `false`
     when `ethernet.conf` holds `USB_WIFI_SETUP=0`, else `true` (the default).
-  - `ifconfig`: the text output of `/sbin/ifconfig`.
+  - `ifconfig`: the text output of `/sbin/ifconfig` (at most 8191 bytes). The Hub gives the program
+    1 s and then kills it: the text then holds what it printed until then, empty when nothing.
 
 #### `GET /api/usb-storage`
 The Hub's data and cache on a USB stick (Linux 6.18 system, `build/kernel6/usb_storage.sh`). An
@@ -557,10 +558,26 @@ Returns running version, commit hash, build date, architecture, and whether an u
     "bt_version": "BTstack v1.5 (UART)",
     "arch": "mips (AR9330)",
     "update_available": false,
+    "ota_installable": true,
+    "release_url": "https://github.com/iranl/harmony-ng/releases/tag/v1.0.4",
+    "next_major_version": "",
+    "channel": "stable",
     "updating": false,
     "update_state": "idle"
   }
   ```
+  `ota_installable` is `false` when the release in `remote_version` is shown but not installed as
+  an online update: another major version (a new system: the release bundle installs it), or a
+  release published with `scripts/publish_ota.py --install-tool-only` (its `release.json` says so,
+  and its signed manifest has `"ota_installable": false`, which `update.sh apply` refuses).
+  Hubs on 3.0.0 or older do not read that flag and install such a release of their own major
+  version. `release_url` is the release's page on GitHub, for the notice; it is always built from
+  the version (`release.json` is not signed, and counts only when its `version` is the one found).
+  `next_major_version` is the next major release (v4, the Linux 6.18 system) when the v3 branch
+  names one in `VERSION_V4` (it has a branch of its own, `ota4`), else `""`: shown, and installed
+  with the release bundle only. `channel` is the update channel (`stable` or `beta`,
+  `POST /api/update-channel`).
+
   `update_state` is the state of the last `POST /api/update-apply` since the Hub started:
   - `running`: `update.sh apply` downloads and installs (`/tmp/hub_updating.flag` exists and the
     run started less than 30 minutes ago, counted on the uptime clock, which SNTP does not step).
@@ -582,6 +599,22 @@ Returns running version, commit hash, build date, architecture, and whether an u
   `updating` is `true` for `running` and `restarting`, here and in `GET /api/status`. While it is
   `true`, a second `POST /api/update-apply` gets `409` with `"status": "busy"` and a reboot through
   `POST /api/system-action` gets `409`.
+  `kernel_incomplete` is `true` after an update whose Linux 6.18 kernel write failed twice
+  (`/tmp/harmony_kernel_incomplete`): the kernel partition holds no bootable kernel. Until an
+  update writes the kernel, `update_available` stays `true` (the same version may be applied
+  again; the restarted daemon already reports it), and every route that ends in a reboot answers
+  `409` with an `error` naming the kernel: `POST /api/system-action` with `reboot` or
+  `factory_reset`, `POST /api/wifi-save` with `"apply": "reboot"` (nothing saved), and
+  `POST /api/usb-storage` with `"action": "setup"` (nothing changed). When the
+  update installed the package but did not write the kernel and the old system stays whole
+  (`/data/harmony/kernel_retry`, on flash: it survives a restart; it holds that release's version
+  and counts only while that version runs), `update_available` stays `true` the same way,
+  `kernel_incomplete` is `false` and the Hub may be restarted; the mark goes when an update records
+  its version or writes the kernel, or when an update finds one of another version. A run that writes nothing on a kernel partition
+  an earlier run left incomplete keeps it incomplete. `tools/install_kernel6.py` writing the
+  kernel from a PC removes both marks; when its write fails after the erase it sets
+  `/tmp/harmony_kernel_incomplete`. A failed download, signature check or lack of room for
+  the system image stops the update before anything is installed (`failed`, version unchanged).
   `fw_version` and `firmware` are the Logitech base firmware read from `/etc/version`.
 
 ### 2.2 Check for Updates
@@ -592,7 +625,8 @@ Checks for newer release bundles (also answered as `/api/update-check-state`).
   {"repo": "https://raw.githubusercontent.com/iranl/harmony-ng/ota4", "token": "ghp_example", "remote_version": "2.4.2"}
   ```
   - `repo`: the update source, the base URL under which `VERSION`, `manifest.json` and the bundle
-    files are published. Default: the official `ota` branch. Only the characters `A-Z a-z 0-9 / . :
+    files are published. Default: the official `ota4` branch (the Linux 6.18 releases; a v3
+    source `.../ota` is read as `ota4`). Only the characters `A-Z a-z 0-9 / . :
     - _ @ ~` are taken; any other value is ignored (the default is used).
   - `token`: sent as `Authorization: token <token>` with every download (a private repository).
     Letters, digits, `-` and `_` only, else ignored.
@@ -606,9 +640,30 @@ Checks for newer release bundles (also answered as `/api/update-check-state`).
     "remote_version": "1.0.4",
     "message": "Hub binaries and WebUI are up to date (v1.0.4).",
     "has_update": false,
-    "update_available": false
+    "update_available": false,
+    "ota_installable": true,
+    "release_url": "https://github.com/iranl/harmony-ng/releases/tag/v1.0.4",
+    "next_major_version": "",
+    "channel": "stable"
   }
   ```
+  For a release that is not installed online (`ota_installable` false, see 2.1), `message` says
+  so and names `release_url`.
+
+#### `POST /api/update-channel`
+Chooses the releases the update check and the online update follow (admin):
+`{"channel": "stable"}` (the default: full releases, branch `ota4`) or `{"channel": "beta"}` (the
+newer of branch `ota-beta`, the pre-releases and drafts, which are tested less, and branch `ota4`).
+A pre-release of another major version on `ota-beta` is never followed (`ota-beta` carries the
+v4 pre-releases; v3 releases, on branch `ota`, have no beta); the legacy web UI shows the
+channel select from v4 on. The channel applies to the
+default source only: a custom source is followed as it is. A change
+clears the stored latest version. Answers `{"ok": true, "channel": "beta"}`, or `400` for another
+value. A pre-release or draft published later as a full release goes to the stable channel
+unchanged (`.github/workflows/release-promote.yml`: branch `ota4` with the `VERSION_V4` pointer on
+`ota` for a v4 release, `ota` for a v3 one), unless the stable branch holds the same or
+a newer release. Back on stable after installing a newer pre-release, the Hub stays on it (nothing older
+is offered) until a full release passes it.
 
 ### 2.3 Apply Update
 #### `POST /api/update-apply`
@@ -617,7 +672,7 @@ Executes `/data/harmony/update.sh` in the background and restarts services.
   `update-check`. `repo` chooses the server the new firmware is downloaded from, so like every
   route that changes the Hub this one is for admins once authentication is on (11.5). With
   authentication off (the default after install) any client on the LAN may call it.
-- **Signed releases only**: the update source (the official `ota` branch, or `repo`) must publish `manifest.json` and `manifest.json.sig`, the Ed25519 signature of the manifest by a release key built into the Hub firmware (`payload/source/ota_keys.h`). `update.sh` checks the signature with `hub_util ota-verify`, takes the version from the signed manifest, and installs a file only when its SHA-256 matches the manifest. Without a valid signature nothing is changed, whatever server `repo` names. Downloads use `hub_fetch`, which checks the server certificate against the CA bundle (`/data/harmony/cacert.pem`); a Hub without `hub_fetch` (the first update from an older release) or without the bundle falls back to BusyBox `wget`, which checks no certificate. The signature check does not depend on TLS either way. When the certificate check fails, a file the signature covers (the manifest, its signature, the package and the files checked against the manifest) is fetched again without it and without the token of a private source, and the signature decides; the version check (`VERSION` files, the GitHub release list) is not fetched that way, since nothing signs it, and fails instead.
+- **Signed releases only**: the update source (the official `ota4` branch, or `repo`) must publish `manifest.json` and `manifest.json.sig`, the Ed25519 signature of the manifest by a release key built into the Hub firmware (`payload/source/ota_keys.h`). `update.sh` checks the signature with `hub_util ota-verify`, takes the version from the signed manifest, and installs a file only when its SHA-256 matches the manifest. Without a valid signature nothing is changed, whatever server `repo` names. Downloads use `hub_fetch`, which checks the server certificate against the CA bundle (`/data/harmony/cacert.pem`); a Hub without `hub_fetch` (the first update from an older release) or without the bundle falls back to BusyBox `wget`, which checks no certificate. The signature check does not depend on TLS either way. When the certificate check fails, a file the signature covers (the manifest, its signature, the package and the files checked against the manifest) is fetched again without it and without the token of a private source, and the signature decides; the version check (`VERSION` files, the GitHub release list) is not fetched that way, since nothing signs it, and fails instead.
 - **Services restart, no reboot**: once every file is installed, `update.sh` restarts the Hub services with `init.sh restart`, as `build/deploy_hub.py` does by default. An update has no kernel modules. Waiting for the next boot: a new `rcS.local`, the running SSH server (it keeps its old binary) and the USB port mode chosen at boot. `update.sh` removes what a reboot used to clear and the new daemon would reuse: the icons extracted from the old `icons.tar.gz` (`/tmp/www/assets/icons`) and a remote image kept for a resume (`/tmp/remote_ui.ota.gz`, `/tmp/remote_manifest.json*`). Without an executable `init.sh` it reboots the Hub (`safe_reboot.sh`) instead.
 - **Not during an activity switch**: the update ends with a services restart, which must not cut an activity switch in the middle. While a switch runs, a request is queued behind it, or the steps after the switch point are still being sent, the request is refused with **`409 Conflict`** and starts nothing:
   ```json
@@ -798,12 +853,14 @@ Deletes a device that nothing uses any more. References are not removed: while a
 `remote_slot6_map.json`, `bt_remote_map.json`) names the device, the delete is refused and nothing
 changes. Not counted, so a device never becomes impossible to delete: the map's own page for the
 device (`devices/<id>`, removed from the maps together with the device, so a new device given the
-same id starts without it), map sections of activities and pages of devices that no longer exist,
+same id starts without it), map sections of activities and pages of devices that no longer exist, key layers (`layers/<name>`:
+no editor shows them yet, so a device a layer binds can still be deleted; the binding then sends nothing),
 and the map of a touchscreen slot that has no remote: a slot counts when `hub_rf` reports it active
 (`GET /api/rf/status`, asked for at most 1.5 s), or, not active, when its
 `remote_slot<N>_version.json` still names a remote (`remote_id` or `skin`; an unpair clears both);
 when `hub_rf` does not answer, when that file exists. Any other slot does not count. Deleting an activity
-(`POST /api/activity-delete`) removes its sections (`activities/<id>`) from the three maps; a device
+(`POST /api/activity-delete`) removes its sections (`activities/<id>`) and its own key layer (`layers/<id>`, with those of
+activities deleted earlier, so a new activity given the id starts without them; named layers stay) from the maps; a device
 delete removes its page and pages of devices deleted earlier. Both only once the configuration in
 memory no longer has the activity or device. The maps are written compact (as the editors save
 them, so a large map stays under the 200000 bytes `GET /api/rf-mapping` reads), to a temporary
@@ -955,7 +1012,9 @@ name. `tcpFormat` `text` decodes `\r`, `\n`, `\t`, `\\` and `\xHH`; `hex` sends 
 bytes (spaces and `:` between them are ignored). An HTTP request has `Connection: close`, the
 device's headers, `Authorization: Basic ...` or `Bearer ...`, and a `Content-Type`
 (`httpContentType`, else `application/json` for a body starting with `{` or `[`, else
-`text/plain`). Redirects are not followed.
+`text/plain`). Redirects are not followed. A command may carry its own `httpHeaders` (a
+`SOAPACTION` per action): they are sent first, and a device header of the same name is left out
+(8 headers in all).
 
 TLS (BearSSL, TLS 1.0 to 1.2) checks the certificate by `netTlsVerify`:
 - `verify`: it must chain to a CA in `/data/harmony/cacert.pem` and name `netHost` (a certificate
@@ -995,9 +1054,76 @@ Runs a command of an HTTP or TCP device now and waits for it (up to about 4 time
   command of that name.
 
 #### `POST /api/device-net-pin-forget`
-- **Request Body**: `{"id": "50"}`.
+- **Request Body**: `{"id": "50"}` (a combined device also names the connection:
+  `"transport": "http"` or `"tcp"`).
 - **Response `200 OK`**: `{"ok": true, "removed": true}` (`removed` false when no key was
   pinned for the device's host and port).
+
+### 3.10 Combined Devices
+A device of type `Combined` sends each command over its own transport, so one device can mix
+infrared, Bluetooth, HTTP, TCP, MQTT and plugin commands (a TV driven by its plugin, with IR for
+the inputs the plugin cannot select; a receiver on Telnet and HTTP).
+- `transports`: the ones the device uses, in order, from `ir`, `bt`, `http`, `tcp`, `mqtt`,
+  `plugin`. The first is the transport of a command that names none (or an unknown name).
+- The settings of each listed transport are the usual device fields: `controlPort` (IR),
+  `bdaddr` and the `bt*` fields (BT), `mqttTopic` and `mqttPulseMs` (MQTT), `plugin` and `config`
+  (plugin). The HTTP and TCP connections are the objects `http` and `tcp`, with the fields of an
+  HTTP or TCP device (3.9): `netHost`, `netPort`, `netTls`, `httpHeaders`, `httpAuthType`, and so
+  on. `http.httpPassword` and `http.httpToken` are never returned (`hasHttpPassword`,
+  `hasHttpToken` inside `http`), and a save without them keeps the stored ones for the same
+  address. A save keeps the settings of the listed transports, and of a transport taken off
+  the list while a command still names it (or, for HTTP / TCP, while its connection object is
+  there): ticking it again restores it. `"http": null` (or `"tcp": null`) removes a kept
+  connection, with its credentials, once no transport lists it and no command names it; while
+  one still does, the save is refused with `400`.
+- Each command has `transport` and the fields of that transport only: `keyCode`, `port` and
+  `repeats` (IR), `HID:` codes (BT), `PLUGIN:<id>:<sub>` (plugin), `HTTP:<name>` with the
+  request fields, or `TCP:<name>` with `tcpPayload` (3.9). Connect and Disconnect are added (BT)
+  when `bt` is listed. A plugin command keeps its infrared alternative (`irKeyCode`, `irWhen`).
+- A command whose `transport` is taken off the list keeps it and is not sent while it is off:
+  `POST /api/ir-send` answers `409` with `"error": "The command's transport is not on the
+  device's list"` (a command name the device does not have: `"The device has no command of that
+  name"`, `500`), as does a WebSocket or MQTT `send_command`, also a queued one (a list of
+  commands or `num_repeats`: the whole job is refused). An activity dry run marks such a step
+  with `"notSent": "transport off"`; the run skips it.
+- Command names are unique on a combined device, compared as the sender looks them up: case
+  ignored, as stored (without `<`, `>` and control characters). A `device-save` that sets the
+  commands, or converts a device, and leaves two of one name is refused with `400` and an
+  `error` naming it (a save of other fields still works on a device that has such a pair from
+  before). `command-save` and `commands-batch` take a name that differs only that way as the
+  existing command (`hdmi 2` updates `HDMI 2`); a rename onto another command's name is `400`.
+- `POST /api/command-save` and `POST /api/commands-batch` take `transport` per command: one the
+  device lists, or the command's own while it is off the list (an edit that keeps it there).
+  Any other or unknown `transport` is refused with `400` (in a batch, nothing is saved). Without
+  `transport` the code tells (`PLUGIN:`, `G:MQTT`, `HID:`, `HTTP:`, `TCP:`; a `G:` code, raw
+  timings `F<carrier>P..S..` or Pronto hex of 6 or more 4-digit words is IR): a stored command
+  keeps its transport unless its new code plainly belongs to another listed one (a learned IR
+  code saved over a plugin command goes on IR); a new command takes its code's transport when
+  listed, else the device's first. A command without a code is taken only for HTTP and TCP.
+- A save with `"type": "Combined"` turns a device of one transport into a combined one: that
+  transport is listed (unless the save lists them), an HTTP or TCP connection moves into
+  `http` / `tcp`, and every command gets that transport (a plugin device's commands keep their
+  `irKeyCode`). A combined device stays combined (there is no way back but deleting it): a save
+  may carry `type` `Combined` or `plugin:<its plugin>` (the plugin settings form sends that) and
+  then updates the fields it carries; any other `type` is refused with `400`. The plugin is
+  changed with the `plugin` field, not with `plugin:<other id>`.
+- Plugin manifest ranges and the infrared alternative apply only to the plugin commands of a
+  combined device.
+- Older firmware loads a combined device as an IR device, and its next save drops `transports`,
+  `http`, `tcp` and each command's `transport`: after an update that saved combined devices there
+  is no way back to an older release without losing them.
+- `POST /api/device-net-test` runs an HTTP or TCP command over its connection; without
+  `command` it needs `"transport": "http"` or `"tcp"` (else `400`).
+
+```json
+{"id": "12", "name": "Receiver", "type": "Combined", "transports": ["tcp", "http", "ir"],
+ "controlPort": 1, "tcp": {"netHost": "192.0.2.10", "netPort": 23},
+ "http": {"netHost": "192.0.2.10", "netPort": 8080},
+ "commands": [
+   {"name": "PowerOn", "transport": "tcp", "tcpPayload": "PWON\\r"},
+   {"name": "Status", "transport": "http", "httpPath": "/goform/formMainZone_MainZoneXml.xml"},
+   {"name": "HDMI 1", "transport": "ir", "keyCode": "0000 006D ...", "port": 2}]}
+```
 
 ---
 
@@ -1488,7 +1614,13 @@ Returns `hub_btstack`'s status (`/tmp/hub_btstack_status.json`) with four fields
 `ok`, `running` (the `hub_btstack` process is alive), `connected` (any host connected) and
 `pairing` (pairing mode on). `hosts` lists every known host (paired, or only named in
 `devices.json`) with its address (`addr`), name, `connected`, `paired` (whether a link key is
-stored for it) and `cid`; `host` is the host keys go to. `target` and `remote` are the
+stored for it), `cid` and `profile` (what it paired the Hub as: `keyboard`, or `ps3` for the
+BD Remote Control, section 6.2); `host` is the host keys go to. `pin` is legacy PIN pairing
+(section 6.2a): `state` `none`, `required` (the host `addr`/`name` refused PIN 0000 or the code
+entered for it: pair it again from the host) or `waiting` (its PIN request is held for the code it
+shows). `reason` says why the state is `required`: `default_refused` (it refused 0000) or
+`wrong_pin` (it refused the code entered); `null` otherwise (also when the 25 s ran out or the
+held host dropped the link). `target` and `remote` are the
 Bluetooth LE remote, not a host; `state` is that link's state. `hub_btstack` writes the file in
 `update_status()` through `bt_status_json.c`; the tests and fixtures use the same writer
 (`tests/bt_status_sample.c`).
@@ -1503,9 +1635,10 @@ Bluetooth LE remote, not a host; `state` is that link's state. `hub_btstack` wri
     "last_seen": 0,
     "remote": {"connected": true, "addr": "11:22:33:44:55:66"},
     "host": {"connected": true, "addr": "AA:BB:CC:DD:EE:FF", "name": "Media Player", "pairing": false},
+    "pin": {"state": "none", "addr": "", "name": "", "reason": null},
     "hosts": [
-      {"addr": "AA:BB:CC:DD:EE:01", "name": "Television", "connected": false, "paired": true, "cid": 2},
-      {"addr": "AA:BB:CC:DD:EE:FF", "name": "Media Player", "connected": true, "paired": true, "cid": 6}
+      {"addr": "AA:BB:CC:DD:EE:01", "name": "Television", "connected": false, "paired": true, "cid": 2, "profile": "keyboard"},
+      {"addr": "AA:BB:CC:DD:EE:FF", "name": "Media Player", "connected": true, "paired": true, "cid": 6, "profile": "keyboard"}
     ],
     "ok": true,
     "running": true,
@@ -1523,17 +1656,57 @@ Puts hub HID keyboard emulator into pairing/discoverable mode for target device.
   {
     "enable": true,
     "name": "Harmony Keyboard",
-    "deviceId": "70321456"
+    "deviceId": "70321456",
+    "profile": "keyboard"
   }
   ```
   - `deviceId` (read from `targetDev` first, when the body has it): the device the new host is
     linked to. Required to turn pairing mode on.
   - `name` (default `Harmony Keyboard`): the name the Hub shows to the host.
+  - `profile` (default `keyboard`): what the Hub pairs as. `keyboard` is the keyboard, consumer
+    keys and mouse (Android TV, Fire TV, Apple TV, PC). `ps3` is Sony's BD Remote Control for a
+    PlayStation 3 (Settings > Accessory Settings > Manage Bluetooth Devices > Register New Device),
+    as the stock firmware's `ps3` type did: name `BD Remote Control`, class of device 0x00050C,
+    the remote's HID SDP record and report descriptor (the stock `hal` record's values); the
+    Device ID record is Sony's 054C:0306 (the real remote's; the stock `hal` kept its Logitech
+    one). `name` is not shown then. The host keeps the profile it paired with
+    (`/data/harmony/bt_host_profiles`, `hosts[].profile`, in the config bundle); keys
+    for a `ps3` host become BD Remote reports (see BLUETOOTH_HID_CODES.md). `ps3` is for a
+    PlayStation 3 only: a PlayStation 5 pairs with it (Secure Simple Pairing, no PIN request) but
+    drops every BD Remote report.
   - Turning pairing mode on disconnects the connected hosts (their link keys are kept). It ends by
     itself after 180 s, or with `"enable": false`.
-- **Response `200 OK`**: `{"ok": true, "pairing": true}`
+- **Response `200 OK`**: `{"ok": true, "pairing": true, "profile": "keyboard"}`
 - **Error `400`**: `"enable": true` without a target device
-  (`"Target device is required for Bluetooth pairing"`).
+  (`"Target device is required for Bluetooth pairing"`), or a `profile` other than `keyboard`
+  and `ps3`.
+
+### 6.2a Pairing PIN
+#### `POST /api/bt-pairing-pin`
+The code a host shows while it pairs the Hub with legacy PIN pairing (a PlayStation 3 registering
+a keyboard, older PCs and set-top boxes). Hosts with Secure Simple Pairing (Android TV, current
+PCs) never ask for a PIN. Admin only.
+
+`hub_btstack` answers a host's first PIN request with `0000` at once, so hosts that take it pair
+as before. A host that drops the link after `0000` without a link key refused it:
+`GET /api/bt-status` shows `pin.state` `required` for it, and pairing mode starts its 180 s again.
+Start the pairing again on the host: its next PIN request is held (`pin.state` `waiting`) until
+this route sends the code, cancels, or 25 s pass (then the request is rejected and the state is
+`required` again; also when the host drops the link while it waits, or after a wrong code). Hosts that refused `0000`
+are remembered until `hub_btstack` restarts, so pairing them again asks for the code at the first
+try; a cancelled entry and Forget clear that (pairing mode ending while a request is held does
+not). A second host's PIN request replaces a held one, which is then rejected. Each refusal gives
+pairing mode 180 s again, but it ends at the latest 360 s after it was turned on; a held request
+keeps it on until its 25 s are over (at most 30 s past the 360 s). If the host shows no code,
+send `0000`.
+- **Request Body**: `{"pin": "842631"}` (a string of 1 to 16 digits; the Enter a host asks for is
+  only the keyboard's way to end the entry), or `{"cancel": true}`
+- **Response `200 OK`**: `{"ok": true, "cancelled": false}`: handed to `hub_btstack`, not yet
+  accepted by the host (`GET /api/bt-status` shows the outcome: the host in `hosts[]` with
+  `paired: true`, or `pin.state` `required` again)
+- **Errors**: `400` for a PIN that is not 1 to 16 digits (a JSON number is refused: it loses
+  leading zeros); `409` for a PIN while `pin.state` is not `waiting` (a cancel is always taken);
+  `503` while `hub_btstack` is not running; `500` when `hub_btstack` did not take the command.
 
 ### 6.3 Connect Host
 #### `POST /api/bt-connect`
@@ -2023,6 +2196,77 @@ Returns physical button and screen mappings for the remote in the slot (1 to 6).
 Saves button assignments for the specified slot. The body must be one JSON object of less than 262144 bytes (256 KB): `400` otherwise, `413` when larger; the stored mapping is then kept.
 - **Query Parameter**: `slot` (`1` or `2`, defaults to `1`).
 
+#### Key layers: other keys within one activity
+A slot's mapping may hold a top-level `"layers"` object beside `"activities"`. A layer is a set of key bindings that, while
+it is on, come before the running activity's own: a key the layer binds uses the layer's binding, a key it leaves out
+keeps the activity's, and a key it binds to `{}` sends nothing. So a few keys can mean something else for a while,
+such as the arrows, OK and Back driving a TV's own menu during an activity that sends them to a set-top box.
+In an older mapping without an `"activities"` object, where the activities are the top-level entries, `"layers"` is
+not one of them, as `"devices"` is not.
+- **The activity's own layer** is `layers` → `<activity id>`. A key bound as
+  `{"action": "layer_toggle", "on": {"deviceId": "3", "command": "Green"}, "off": {"deviceId": "3", "command": "Blue"}}`
+  turns it on and sends `on`; pressed again, it turns the layer off and sends `off`. Held, it turns the layer over once:
+  the holds and the release send the command of the press. Bind it in the activity, not in the layer. With no activity
+  running the key sends nothing.
+- **A named layer** is `layers` → `<name>` (letters, digits, `_` and `-`, at most 23 characters, not digits only: those
+  are the activities' own), for any activity. It is turned on through `POST /api/rf/layer`. A `layer_toggle` key pressed while any layer is on turns it off and sends `off`.
+- **Off** (`PowerOffActivity`) stops the activity, once for a press however long it is held, unless the layer that is
+  on binds it: then it is that binding, for the press and for its holds (bound to `{}`, Off does nothing). This is for the remotes that send Off as a key, the
+  Companion and the Smart Control. A touchscreen remote (Elite, Ultimate) stops the activity itself when Off is
+  pressed and does not send the key, so a layer's Off binding never runs there.
+- **A key's holds and its release** send the command its press sent, also when the layer or the activity has changed
+  in between, so no device is left with a key held. A key whose press sent no command sends none while it is held
+  or when it is released, and a key that starts an activity starts it once, however long it is held. A hold or a
+  release that comes 2 s or more after the key's last press or hold is no longer that press's (its release was lost,
+  and the press of this frame too): it is looked up as the key is bound then. A hold whose press was lost is taken
+  for the press: it acts once, and the holds after it are its own.
+- A layer belongs to the run of the activity it was turned on in: every slot's layer goes off when the Hub begins a
+  switch, to another activity or to none (a stop). Asking again for the activity that runs (or a stop while off) is
+  no switch: nothing is sent, and a layer that is on stays. The daemon counts the switches it
+  begins in `/tmp/activity_switches`, and `hub_rf` checks that count at every key and every read, so a layer turned
+  on after a switch stays on until the next one. While an activity is being started or stopped no layer comes on: a
+  `layer_toggle` key then sends nothing, unless a layer is still on, which it turns off. A Help re-send of the running
+  activity is no switch: a layer comes on during it, and one that is on stays. It is kept in memory only, so it is off
+  after `hub_rf` restarts.
+```json
+{
+  "activities": {
+    "1": {
+      "DirectionUp": {"action": "device_cmd", "deviceId": "2", "command": "DirectionUp"},
+      "Guide": {"action": "layer_toggle", "on": {"deviceId": "3", "command": "Green"}, "off": {"deviceId": "3", "command": "Blue"}}
+    }
+  },
+  "layers": {
+    "1": {"DirectionUp": {"action": "device_cmd", "deviceId": "3", "command": "DirectionUp"}},
+    "amp": {
+      "DirectionUp": {"action": "device_cmd", "deviceId": "1", "command": "DirectionUp"},
+      "PowerOffActivity": {"action": "device_cmd", "deviceId": "1", "command": "PowerToggle"},
+      "Dvr": {}
+    }
+  }
+}
+```
+
+#### `GET /api/rf/layer` or `POST /api/rf/layer?slot={1..6}&on={0|1}[&name={layer}]`
+Reads every slot's key layer, or sets one without sending any key. Open to the `user` role (11.5), as a key press is;
+`HEAD` is not routed.
+- **Query Parameters** (POST; `GET` takes none): `slot` (1 to 6), `on` (`1` on, `0` off), `name` (optional: a named
+  layer; left out or empty, the running activity's own). Each may come in a JSON body instead (`{"slot": 1, "on": 1}`;
+  `on` also `true`/`false`); the query wins. `on=1` with no activity running, or while one is being
+  started or stopped, leaves the layer off (a Help re-send of the running activity is no start). `on=0` with a `name` turns off that layer only: when another layer is on, or none, nothing
+  changes (still `200`); `on=0` without a `name` turns off whatever layer is on. A `name` the slot's mapping lacks is
+  a `400` with either.
+- **Response `200 OK`** (both methods): each slot's state; `activity` is the activity the layer was turned on in and
+  `name` its name, both `""` when it is off or the activity's own.
+  ```json
+  {"ok": true, "slots": [{"slot": 1, "on": false, "activity": "", "name": ""},
+                         {"slot": 2, "on": true, "activity": "1", "name": "amp"}]}
+  ```
+  The list has an entry for each of the 6 slots.
+- **Response `400`** (POST): no `slot` or one outside 1 to 6 (`0` and `all` too), no `on` or one other than `0` or `1`, or a name that has
+  other characters, is digits only, or is not a layer of the slot's mapping. Nothing is changed; the body is the same,
+  with `"ok": false`.
+
 #### `POST /api/rf-mapping-copy?from={1..6}&to={1..6}`
 Copies entire button mapping configuration from one remote slot to another.
 - **Query Parameters**: `from` (source slot, 1 to 6, default 1), `to` (destination slot, 1 to 6, default 2). Both may also be given in a JSON body (`{"from": 1, "to": 2}`), which wins over the query.
@@ -2339,7 +2583,8 @@ Exports complete hub configuration bundle or individual configuration elements.
   - `bundle` (Full JSON snapshot of devices, activities, settings, MQTT, network, mappings, keys:
     one object with `version` (1), `timestamp`, one member per target below whose file exists,
     under the target's name (`devices`, `activities`, `settings` and `mqtt` are always there, empty
-    when the file is missing), `hub_id` when the Hub has that file, and `btstack_keys`, the
+    when the file is missing), `hub_id` when the Hub has that file, `bt_host_profiles` (what each
+    Bluetooth host paired the Hub as, text) when it exists, and `btstack_keys`, the
     Bluetooth link keys as base64. The header `X-Checksum-CRC32` carries the CRC32 of the body)
   - `devices`
   - `activities`
@@ -3079,8 +3324,8 @@ With authentication on, each request is checked before its route runs:
 
   | Method | Paths |
   | --- | --- |
-  | `GET`, `HEAD` | `/api/status`, `/api/auth/me`, `/api/activities`, `/api/activity`, `/api/current_activity`, `/api/devices`, `/api/inventory`, `/api/icons`, `/api/icons/...`, `/api/icons/archive`, `/api/custom-icons`, `/api/ui-remote-layout`, `/assets/...` |
-  | `POST` | `/api/auth/logout`, `/api/activity`, `/api/activity-start`, `/api/activity-stop`, `/api/poweroff`, `/api/activity-cancel`, `/api/ir-send`, `/ir/send`, `/api/ir-raw`, `/api/button-press`, `/api/mqtt-publish`, `/api/bt-key`, `/api/bt-text`, `/api/bt-mouse`, `/api/v1/bt/mouse` |
+  | `GET`, `HEAD` | `/api/status`, `/api/auth/me`, `/api/activities`, `/api/activity`, `/api/current_activity`, `/api/devices`, `/api/inventory`, `/api/icons`, `/api/icons/...`, `/api/icons/archive`, `/api/custom-icons`, `/api/ui-remote-layout`, `/api/rf/layer` (`GET` only), `/assets/...` |
+  | `POST` | `/api/auth/logout`, `/api/activity`, `/api/activity-start`, `/api/activity-stop`, `/api/poweroff`, `/api/activity-cancel`, `/api/ir-send`, `/ir/send`, `/api/ir-raw`, `/api/button-press`, `/api/mqtt-publish`, `/api/bt-key`, `/api/bt-text`, `/api/bt-mouse`, `/api/v1/bt/mouse`, `/api/rf/layer` |
 
   `/api/bt-key` and `/api/bt-text` are not REST routes: the two entries only decide whether a
   `user` may send the WebSocket `bt_key` and `bt_text` actions.

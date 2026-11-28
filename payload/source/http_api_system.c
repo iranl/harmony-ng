@@ -535,6 +535,14 @@ int http_api_system_handle(int client_fd, const char *method, const char *clean_
                     close(client_fd);
                     return 1;
                 }
+                if (ota_kernel_incomplete()) {
+                    /* no kernel to boot: the update again (or tools/install_kernel6.py) first */
+                    cJSON_Delete(params);
+                    send_json_error(client_fd, 409, "The last update could not write the kernel: the Hub would not start. "
+                                    "Run the update again first. Reboot blocked.");
+                    close(client_fd);
+                    return 1;
+                }
                 cJSON_Delete(params);
                 cJSON *resp = cJSON_CreateObject();
                 cJSON_AddBoolToObject(resp, "ok", 1);
@@ -553,6 +561,14 @@ int http_api_system_handle(int client_fd, const char *method, const char *clean_
                 cJSON *p_conf = cJSON_GetObjectItemCaseSensitive(params, "confirm");
                 if (p_conf && cJSON_IsString(p_conf) && strcmp(p_conf->valuestring, "RESET") == 0) {
                     cJSON_Delete(params);
+                    /* the reset ends in a reboot: with the kernel partition incomplete the Hub would
+                     * not start again */
+                    if (ota_kernel_incomplete()) {
+                        send_json_error(client_fd, 409, "The last update could not write the kernel: the Hub would not start. "
+                                        "Run the update again first. Factory reset blocked.");
+                        close(client_fd);
+                        return 1;
+                    }
                     /* The installers do not put the script here: say so instead of answering
                      * "initiated" for a reset that never runs */
                     if (access("/data/harmony/bin/factory_reset.sh", X_OK) != 0) {

@@ -95,7 +95,7 @@ The script automatically:
 
 Before it starts:
 - The script asks you to type `RESTORE` before it changes anything (`--force` skips the question).
-- A factory-reset Hub has no BusyBox with `tar`, so the script copies one from the PC: `bin/busybox` of the release bundle. In a git checkout build it first with `./build/build_busybox.sh mips`; without it the restore stops.
+- A factory-reset Hub has no BusyBox with `tar`, so the script copies one from the PC: `tools/bin/busybox` of the release bundle. In a git checkout build it first with `LINK=static ./build/build_busybox.sh mips` (it writes `payload/bin/busybox`); without it the restore stops.
 - The PC must reach the Hub's Wi-Fi address (port 8088 or 22), so both must be on the same network.
 - Without `--backup` the script takes `backups/stock_hub_backup_latest.tar`. Every run of `tools/root_hub_usb.py` replaces that file, so if you rooted the Hub again after the reset, name the dated backup with `--backup`.
 
@@ -106,8 +106,9 @@ If you wish to reinstall HarmonyNG after a clean reset:
 # 1. Provision Wi-Fi and gain root over USB (with automatic stock backup):
 python tools/root_hub_usb.py --wifi-ssid "YourNetwork"   # asks for the Wi-Fi password
 
-# 2. Deploy HarmonyNG firmware (from the extracted release zip: python deploy_hub.py <HUB_IP>):
-python build/deploy_hub.py <HUB_IP>
+# 2. Switch to the Linux 6.18 system and deploy HarmonyNG (the tool runs the deployment itself;
+#    deploy_hub.py alone refuses a Hub on the stock kernel):
+python tools/install_kernel6.py <HUB_IP>
 ```
 
 The backup that step 1 takes is of the reset Hub, and it replaces `backups/stock_hub_backup_latest.tar`. The dated `stock_hub_backup_<timestamp>.tar` files of earlier runs stay; pass `--no-backup` in step 1 to keep the latest one as it is.

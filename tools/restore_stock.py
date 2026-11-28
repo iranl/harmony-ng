@@ -356,7 +356,10 @@ def restore_stock_configuration(
     machine = arch.stdout.strip()
     if arch.returncode != 0 or not machine.startswith("mips"):
         raise RuntimeError(f"{hub_ip} is not a Harmony Hub (uname -m: {machine or 'no answer'}); nothing was changed")
-    rel = run_ssh_cmd(target, "uname -r", ssh_opts).stdout.strip()
+    rel_res = run_ssh_cmd(target, "uname -r", ssh_opts)
+    rel = rel_res.stdout.strip() if rel_res.returncode == 0 else ""
+    if not rel:
+        raise RuntimeError(f"{hub_ip} did not say which kernel it runs (uname -r); nothing was changed")
     if "harmony" in rel:
         raise RuntimeError(f"{hub_ip} runs the Linux 6.18 system; nothing was changed. Back to the stock firmware "
                            "with tools/rollback_kernel6.py and the backup tools/install_kernel6.py made")

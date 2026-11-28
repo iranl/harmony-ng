@@ -5,6 +5,7 @@
 #include "cJSON.h"
 #include "wpa_conf.h"
 #include "wifi_config.h"
+#include "http_api_ota.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -45,6 +46,16 @@ static const char *static_address_error(const char *ip_s, const char *mask_s, co
         }
     }
     return NULL;
+}
+
+/* The interface dump in GET /api/network-status: the program, and how long it may take */
+#define IFCONFIG_MAX_MS 1000
+static const char *ifconfig_path(void) {
+#ifdef TEST_HARNESS
+    const char *t = getenv("HARMONY_IFCONFIG");
+    if (t && t[0]) return t;
+#endif
+    return "/sbin/ifconfig";
 }
 
 /* RAM files of the background jobs (/tmp; the test build: HARMONY_TEST_TMP_DIR) */
@@ -301,12 +312,13 @@ int http_api_network_handle(int client_fd, const char *method, const char *clean
         cJSON_AddBoolToObject(st, "wifi_usb_adapter", access("/tmp/harmony_wifi_adapter", F_OK) == 0);
         cJSON_AddItemToObject(st, "config", cfg);
 
-        char ifconfig_buf[8192] = {0};
-        FILE *pif = popen("/sbin/ifconfig 2>/dev/null", "r");
-        if (pif) {
-            size_t r = fread(ifconfig_buf, 1, sizeof(ifconfig_buf) - 1, pif);
-            ifconfig_buf[r] = '\0';
-            pclose(pif);
+        /* The ifconfig text is only shown in the web UI: a program that hangs, or is slow to
+         * start, must not hold back the answer, so it gets IFCONFIG_MAX_MS and is then killed
+         * (the text keeps what it printed until then) */
+        char ifconfig_buf[8192];
+        char *ifc_argv[] = { (char *)ifconfig_path(), NULL };
+        if (run_argv_capture(ifc_argv, ifconfig_buf, sizeof(ifconfig_buf), IFCONFIG_MAX_MS) == RUN_TOO_SLOW) {
+            printf("[!] network-status: %s still running after %d ms, killed\n", ifc_argv[0], IFCONFIG_MAX_MS);
         }
         cJSON_AddStringToObject(st, "ifconfig", ifconfig_buf);
 
@@ -401,6 +413,14 @@ int http_api_network_handle(int client_fd, const char *method, const char *clean
 
                 const char *app_mode = (p_app && cJSON_IsString(p_app)) ? p_app->valuestring : "save";
                 int should_apply = (strcmp(app_mode, "reconfigure") == 0 || strcmp(app_mode, "apply") == 0 || strcmp(app_mode, "1") == 0 || strcmp(app_mode, "reboot") == 0);
+                if (strcmp(app_mode, "reboot") == 0 && ota_kernel_incomplete()) {
+                    /* the save would end in a reboot, and the kernel partition is incomplete */
+                    cJSON_Delete(params);
+                    send_json_error(client_fd, 409, "The last update could not write the kernel: the Hub would not start. "
+                                    "Run the update again first. Nothing was saved.");
+                    close(client_fd);
+                    return 1;
+                }
 
                 if (p_pass && cJSON_IsString(p_pass) && p_pass->valuestring[0]) {
                     snprintf(esc_pass, sizeof(esc_pass), "%s", p_pass->valuestring);
@@ -443,7 +463,11 @@ int http_api_network_handle(int client_fd, const char *method, const char *clean
                 }
 
                 if (reboot_after) {
+#ifndef TEST_HARNESS
                     system("/data/harmony/bin/safe_reboot.sh 2>/dev/null || (killall -9 hub_rf hub_btstack 2>/dev/null; /data/harmony/bin/hub_sync 2>/dev/null; sleep 2; reboot -f) &");
+#else
+                    printf("[*] reboot (test build, not run)\n"); /* never reboot the test host */
+#endif
                 }
 
                 cJSON_Delete(params);
@@ -497,6 +521,13 @@ int http_api_network_handle(int client_fd, const char *method, const char *clean
         cJSON_Delete(params);
         if (!action[0]) {
             send_json_error(client_fd, 400, "action must be scan, setup or disable");
+            close(client_fd);
+            return 1;
+        }
+        if (strcmp(action, "setup") == 0 && ota_kernel_incomplete()) {
+            /* the setup ends in a reboot, and the kernel partition is incomplete */
+            send_json_error(client_fd, 409, "The last update could not write the kernel: the Hub would not start. "
+                            "Run the update again first. Nothing was changed.");
             close(client_fd);
             return 1;
         }

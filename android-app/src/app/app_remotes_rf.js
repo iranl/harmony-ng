@@ -1,5 +1,5 @@
 import { HarmonyClient } from '../api.js';
-import { otaSource, setOtaSource, githubReleasesApi } from '../update_source.js';
+import { otaSource, setOtaSource, githubReleasesApi, DEFAULT_OTA_URL, BETA_OTA_URL, V3_OTA_URL } from '../update_source.js';
 import { getSavedHubs, saveHub, deleteHub, getActiveHub, setActiveHubId } from '../storage.js';
 import { RemoteEngine } from '../remote-engine.js';
 import {
@@ -603,13 +603,39 @@ export class HarmonyAppRemotesRf extends HarmonyAppRemotesScreen {
    * update source first (its signed manifest is what gets installed), GitHub releases only when
    * that cannot be read and the source is a GitHub repo. */
   async fetchOnlineHubVersion(token = '') {
-    const base = otaSource();
-    for (const file of ['VERSION']) {
+    const plain = (v) => (/^\d+(\.\d+)*$/.test(v) ? v : '');
+    const read = async (url) => {
       try {
-        const res = await fetch(`${base}/${file}?_=${Date.now()}`, { cache: 'no-cache' });
-        const ver = res.ok ? (await res.text()).trim().replace(/^v/, '') : '';
-        if (/^\d+(\.\d+)*$/.test(ver)) return ver;
+        const res = await fetch(`${url}?_=${Date.now()}`, { cache: 'no-cache' });
+        return res.ok ? plain((await res.text()).trim().replace(/^v/, '')) : '';
+      } catch (_) { return ''; }
+    };
+    // a v4 branch (ota4, ota-beta) has only the plain VERSION (scripts/publish_ota.py)
+    const base = otaSource();
+    let src = base;
+    let ver = await read(`${base}/VERSION`);
+    // beta on the official source: the newer of ota-beta (pre-releases and drafts) and ota4
+    // (ota-beta may not exist; a full release goes to ota4 only), as update.sh does. A
+    // pre-release of another major version is never followed: before the first v4 full release
+    // only a v4 one (a v3 pre-release there says 1.14.0 in VERSION).
+    if (this.updateChannel === 'beta' && base === DEFAULT_OTA_URL) {
+      const betaVer = await read(`${BETA_OTA_URL}/VERSION`);
+      const major = (v) => String(v).split('.')[0];
+      if (betaVer && major(betaVer) === major(ver || '4') && (!ver || !this.isVersionOlder(betaVer, ver))) {
+        src = BETA_OTA_URL;
+        ver = betaVer;
+      }
+    }
+    // a v3 Hub: the next major version has a branch of its own; the v3 branch names it in VERSION_V4
+    this.onlineNextMajor = await read(`${V3_OTA_URL}/VERSION_V4`);
+    if (ver) {
+      // its notice (scripts/publish_ota.py): installed over the air or with the release bundle
+      this.onlineRelease = null;
+      try {
+        const rel = await fetch(`${src}/release.json?_=${Date.now()}`, { cache: 'no-cache' });
+        if (rel.ok) this.onlineRelease = await rel.json();
       } catch (_) { }
+      return ver;
     }
     const releasesApi = githubReleasesApi(base);
     if (!releasesApi) return '';
@@ -622,9 +648,72 @@ export class HarmonyAppRemotesRf extends HarmonyAppRemotesScreen {
     return '';
   }
 
+  /* A failed kernel step of an update (6.18 Hub, payload/scripts/update.sh): 'incomplete' when the
+   * kernel partition holds no bootable kernel (kernel_incomplete), 'retry' when the kernel was not
+   * written and the same version is offered again (update_available with the installed version),
+   * else ''. Install Update runs that version again. */
+  kernelRetryState(st) {
+    if (st?.kernel_incomplete) return 'incomplete';
+    const clean = (v) => String(v || '').replace(/^v/, '').trim();
+    const local = clean(st?.current_version || st?.version || st?.local_version);
+    return st?.update_available && local && clean(st?.remote_version) === local ? 'retry' : '';
+  }
+
+  /* The release page when version target is not installed as an online update (another major
+   * version, or its notice or the Hub says so), else '' */
+  bundleOnlyUrl(localVer, target, updateStat = null) {
+    const clean = (v) => String(v || '').replace(/^v/, '').trim();
+    const tv = clean(target);
+    if (!tv) return '';
+    const url = `https://github.com/iranl/harmony-ng/releases/tag/v${tv}`;
+    const rel = this.onlineRelease;
+    // the page is always the project's release: release.json is not signed
+    if (!/^\d+(\.\d+)*$/.test(tv)) return '';
+    if (rel && clean(rel.version) === tv && rel.ota_installable === false) return url;
+    if (updateStat && clean(updateStat.remote_version) === tv && updateStat.ota_installable === false) return url;
+    const major = (v) => parseInt(clean(v).split('.')[0], 10);
+    return clean(localVer) && major(localVer) !== major(tv) ? url : '';
+  }
+
+  showBundleNotice(version, url) {
+    const box = document.getElementById('updateBundleNotice');
+    if (!box) return;
+    box.style.display = url ? '' : 'none';
+    const text = document.getElementById('updateBundleText');
+    const link = document.getElementById('updateBundleLink');
+    if (text) text.textContent = url ? tf('update_bundle_only', { version: String(version).replace(/^v/, '') }) + ' ' : '';
+    if (link && url) link.href = url;
+  }
+
+  async changeUpdateChannel(select) {
+    const want = select.value === 'beta' ? 'beta' : 'stable';
+    if (want === 'beta' && !await showConfirm(t('update_channel_beta_warn'), {
+      title: t('update_channel'), okText: t('update_channel_beta'), danger: true
+    })) {
+      select.value = this.updateChannel || 'stable';
+      return;
+    }
+    try {
+      const res = await this.client.setUpdateChannel(want);
+      this.updateChannel = res?.channel === 'beta' ? 'beta' : 'stable';
+      this.onlineVersion = '';
+      this.onlineRelease = null;
+      await this.checkOnlineVersions();
+      await this.checkBanners();
+    } catch (err) {
+      select.value = this.updateChannel || 'stable';
+      showToast(err.message, 'error');
+    }
+  }
+
   async checkOnlineVersions() {
     const st = await this.client.getSettings().catch(() => null);
     if (st) setOtaSource(st.update_repo);
+    // the channel decides the branch: at page load checkBanners has not read it yet
+    if (!this.updateChannel) {
+      const us = await this.client.getUpdateStatus().catch(() => null);
+      if (us?.channel) this.updateChannel = us.channel === 'beta' ? 'beta' : 'stable';
+    }
     const ver = await this.fetchOnlineHubVersion();
     if (ver) {
       this.onlineVersion = ver;
@@ -661,6 +750,17 @@ export class HarmonyAppRemotesRf extends HarmonyAppRemotesScreen {
         this.hideUpdatingOverlay();
       }
 
+      if (updateStat?.channel) {
+        this.updateChannel = updateStat.channel === 'beta' ? 'beta' : 'stable';
+        const sel = document.getElementById('updateChannel');
+        if (sel && document.activeElement !== sel) sel.value = this.updateChannel;
+      }
+
+      // the beta channel starts with v4: v3 Hubs get no select (the Hub ignores v4 betas anyway)
+      const chRow = document.getElementById('updateChannelRow');
+      const curVer = updateStat?.current_version || updateStat?.version || '';
+      if (chRow && curVer) chRow.style.display = parseInt(String(curVer).replace(/^v/, ''), 10) >= 4 || this.updateChannel === 'beta' ? '' : 'none';
+
       // 1. Hub software update available
       const hubBanner = document.getElementById('hubUpdateBanner');
       if (hubBanner) {
@@ -668,15 +768,53 @@ export class HarmonyAppRemotesRf extends HarmonyAppRemotesScreen {
         const targetRemote = this.onlineVersion || updateStat?.remote_version || '';
         const hasOnlineUpdate = Boolean(targetRemote && localVer && this.isVersionOlder(localVer, targetRemote));
         const isUpdateAvail = Boolean(hasOnlineUpdate || (updateStat?.update_available && (!targetRemote || (localVer && this.isVersionOlder(localVer, targetRemote)))));
-        if (isUpdateAvail && !updateStat?.updating) {
+        // no update of this major version: the next major one (v4, VERSION_V4), release bundle only
+        const nextMajor = this.onlineNextMajor || updateStat?.next_major_version || '';
+        const majorOf = (v) => String(v).replace(/^v/, '').split('.')[0];
+        const showNext = !isUpdateAvail && Boolean(nextMajor && localVer && majorOf(nextMajor) !== majorOf(localVer)
+          && this.isVersionOlder(localVer, nextMajor));
+        // the next major version can be dismissed (per version): a Hub may stay on v3
+        let dismissed = '';
+        try { dismissed = localStorage.getItem('hng_next_major_dismissed') || ''; } catch (_) { }
+        const showNextBanner = showNext && dismissed !== nextMajor;
+        const bannerTarget = showNext ? nextMajor : targetRemote;
+        const dismissBtn = document.getElementById('btnHubUpdateDismiss');
+        if (dismissBtn) dismissBtn.style.display = showNext ? '' : 'none';
+        this.bannerNextMajor = showNext ? nextMajor : '';
+        const kernelState = this.kernelRetryState(updateStat);
+        if (kernelState && !updateStat?.updating) {
+          // the update did not write the kernel: the same version again (no release page)
+          hubBanner.style.display = 'flex';
+          this.bannerReleaseUrl = '';
+          this.bannerNextMajor = '';
+          if (dismissBtn) dismissBtn.style.display = 'none';
+          const title = document.getElementById('hubUpdateTitle');
+          const desc = document.getElementById('hubUpdateDesc');
+          const btn = document.getElementById('btnHubUpdateBanner');
+          if (title) title.textContent = t('hub_kernel_update_title');
+          if (desc) desc.textContent = t(kernelState === 'incomplete' ? 'hub_kernel_incomplete_desc' : 'hub_kernel_retry_desc');
+          if (btn) btn.textContent = t('update_hub_btn');
+          this.showBundleNotice('', '');
+        } else if ((isUpdateAvail || showNextBanner) && !updateStat?.updating) {
           hubBanner.style.display = 'flex';
           const title = document.getElementById('hubUpdateTitle');
           const desc = document.getElementById('hubUpdateDesc');
-          const targetVer = targetRemote || t('hub_update_new');
+          const targetVer = bannerTarget || t('hub_update_new');
+          this.bannerReleaseUrl = this.bundleOnlyUrl(localVer, bannerTarget, updateStat);
+          const btn = document.getElementById('btnHubUpdateBanner');
           if (title) title.textContent = tf('hub_update_available_ver', { version: targetVer.replace(/^v/, '') });
-          if (desc) desc.textContent = tf('hub_update_installed_tap', { version: localVer.replace(/^v/, '') || t('current_version_word') });
+          if (desc) {
+            desc.textContent = this.bannerReleaseUrl
+              ? tf('update_bundle_only', { version: targetVer.replace(/^v/, '') })
+              : tf('hub_update_installed_tap', { version: localVer.replace(/^v/, '') || t('current_version_word') });
+          }
+          if (btn) btn.textContent = this.bannerReleaseUrl ? t('update_open_release') : t('update_hub_btn');
+          this.showBundleNotice(targetVer, this.bannerReleaseUrl);
         } else {
           hubBanner.style.display = 'none';
+          this.bannerReleaseUrl = '';
+          // a dismissed next major version stays named on the update card
+          this.showBundleNotice(showNext ? nextMajor : '', showNext ? this.bundleOnlyUrl(localVer, nextMajor, updateStat) : '');
         }
       }
 

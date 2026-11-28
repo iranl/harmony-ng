@@ -6,7 +6,7 @@ reported as done, and npm replaced: a failed web UI build and a missing npm both
 the deployment after the services were stopped. The services must then be started again.
 When pidof finds no service at the end, the run must not report success. After the stop,
 the files of the removed recovery access point are deleted and no hub_portal or hub_dhcpd
-link is made.
+link is made. With --reboot and the Hub's incomplete-kernel mark the services restart instead.
 """
 
 from __future__ import annotations
@@ -27,8 +27,9 @@ import deploy_hub  # noqa: E402
 
 
 class DeployHubRestart(unittest.TestCase):
-    def make(self, pidof: str = "101 102 103", ui: str = "new"):
-        d = deploy_hub.HubDeployer(hub_host="hub.invalid", ssh_key="/nonexistent", ui_choice=ui, no_backup=True)
+    def make(self, pidof: str = "101 102 103", ui: str = "new", reboot: bool = False, incomplete: bool = False):
+        d = deploy_hub.HubDeployer(hub_host="hub.invalid", ssh_key="/nonexistent", ui_choice=ui, no_backup=True,
+                                   reboot_hub=reboot)
         self.ssh: list[str] = []
 
         def fake_ssh(cmd: str) -> subprocess.CompletedProcess[str]:
@@ -41,6 +42,8 @@ class DeployHubRestart(unittest.TestCase):
                 return subprocess.CompletedProcess(cmd, 0, pidof, "")
             if "devices.json ] && echo 1" in cmd:
                 return subprocess.CompletedProcess(cmd, 0, "1\n", "")
+            if "harmony_kernel_incomplete" in cmd:
+                return subprocess.CompletedProcess(cmd, 0 if incomplete else 1, "incomplete\n" if incomplete else "", "")
             return subprocess.CompletedProcess(cmd, 0, "", "")
 
         d.run_ssh = fake_ssh
@@ -110,6 +113,22 @@ class DeployHubRestart(unittest.TestCase):
         self.assertNotIn("Services started", out)
 
 
+    def test_reboot_with_an_incomplete_kernel_restarts_the_services(self):
+        """--reboot while the Hub's last update left the kernel partition incomplete: safe_reboot.sh
+        would refuse with the services stopped; the deploy says why and restarts them"""
+        d = self.make(ui="legacy", reboot=True, incomplete=True)
+        d.www_dir = REPO_DIR / "nonexistent_www"
+        result, out = self.run_deploy(d, lambda cmd: subprocess.CompletedProcess(cmd, 0, "", ""))
+        self.assertFalse(any("safe_reboot.sh) " in c or "&& /data/harmony/safe_reboot.sh" in c for c in self.ssh), self.ssh)
+        self.assertTrue(self.stopped_then_started()[1], "the services were not started again")
+        self.assertIn("kernel partition is incomplete", out)
+        self.assertNotIn("rebooting safely", out)
+        # without the mark --reboot reboots as before
+        d = self.make(ui="legacy", reboot=True, incomplete=False)
+        d.www_dir = REPO_DIR / "nonexistent_www"
+        result, out = self.run_deploy(d, lambda cmd: subprocess.CompletedProcess(cmd, 0, "", ""))
+        self.assertTrue(any("&& /data/harmony/safe_reboot.sh" in c for c in self.ssh), self.ssh)
+
     def test_missing_core_binary_refused(self):
         """A deploy without hub_rf (or another core binary) changes nothing; --webui-only needs none"""
         for dry in (False, True):
@@ -126,6 +145,24 @@ class DeployHubRestart(unittest.TestCase):
             (d.bin_dir / b).unlink()
         _, out = self.run_deploy(d, lambda cmd: subprocess.CompletedProcess(cmd, 0, "", ""))
         self.assertNotIn("Hub binaries missing", out)
+
+    def test_bundle_rescue_busybox_from_tools_bin(self):
+        """A release bundle has the static BusyBox in tools/bin only (release.yml): the deploy
+        puts it in /cache/kernel6 from there"""
+        d = self.make(ui="legacy")
+        d.www_dir = REPO_DIR / "nonexistent_www"
+        bundle = tempfile.TemporaryDirectory()
+        self.addCleanup(bundle.cleanup)
+        d.bundle_layout = True
+        d.script_dir = pathlib.Path(bundle.name)
+        (d.script_dir / "tools" / "bin").mkdir(parents=True)
+        bb = d.script_dir / "tools" / "bin" / "busybox"
+        bb.write_bytes(b"static")
+        pushed = []
+        d.deploy_file_if_changed = lambda src, dst, *a, **k: pushed.append((pathlib.Path(src), dst)) or True
+        self.assertFalse((d.bin_dir / "busybox").exists(), "precondition: bin/ has no busybox")
+        self.run_deploy(d, lambda cmd: subprocess.CompletedProcess(cmd, 0, "", ""))
+        self.assertIn((bb, "/cache/kernel6/busybox"), pushed)
 
     def test_recovery_ap_leftovers_removed_after_the_stop(self):
         d = self.make(ui="legacy")

@@ -39,6 +39,12 @@ int config_devices_have_secrets(const cJSON *root);
 int net_host_valid(const char *host);
 /* an HTTP header name an HTTP device may set */
 int net_header_name_ok(const char *name);
+/* Command names as the sender matches them: the same once cleaned ('<', '>' and control
+ * characters dropped, as stored), case ignored. A combined device (net_device.h) keeps each name
+ * once: two commands of one name on two transports would leave the second unsendable. */
+int command_names_same(const char *a, const char *b);
+int device_command_name_count(const cJSON *dev, const char *name);
+int device_commands_duplicate(const cJSON *dev, char *dup, size_t dup_sz);
 
 #ifdef __cplusplus
 }

@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Harmony Hub Control API
-  version: 3.0.0
+  version: 3.1.1
   description: |
     REST and WebSocket API for the open-source **Harmony Hub** firmware and **Harmony remote** RF daemon.
     
@@ -1270,6 +1270,13 @@ paths:
                 btTriggerCommandName: {type: string, description: "Command that starts the reconnect (also deviceId:Command)"}
                 plugin: {type: string, description: "Id of the plugin this device belongs to (a safe id: letters, digits, - and _; 400 otherwise). Only this field or a type plugin:<id> makes a device a plugin device; it then has no controlPort."}
                 config: {oneOf: [{type: object}, {type: string}], description: "Plugin device settings (the plugin's config_fields), an object or that object as a JSON string. A top-level key is copied into config only for a plugin device and only when its config_fields declare it."}
+                transports:
+                  type: array
+                  items: {type: string, enum: [ir, bt, http, tcp, mqtt, plugin]}
+                  minItems: 1
+                  description: "Combined devices (type Combined, API.md 3.10): the transports in use, in order; the first is the one of a command that names none. An unknown name answers 400"
+                http: {oneOf: [{type: object}, {type: "null"}], description: "Combined devices: the HTTP connection, with the fields of an HTTP device (netHost, netPort, netTls, httpHeaders, httpAuthType, ...). null removes it once no transport lists http and no command names it (else 400)"}
+                tcp: {oneOf: [{type: object}, {type: "null"}], description: "Combined devices: the TCP connection, as http"}
                 commands: {oneOf: [{type: array, items: {type: object}}, {type: string}], description: "Replaces the device's commands (a non-empty array, or that array as a JSON string). A command without a range key keeps the range of the device's command of that name; range null or [] removes it; a command new to a plugin device gets the range of the manifest's default_commands entry of that name. A plugin device's command may carry irKeyCode (an infrared code, as an IR device's keyCode) and irWhen (the key of a boolean config field): while config[irWhen] is on (true, a number other than 0, \"true\" or \"1\") the command is sent as infrared instead of going to the plugin. They are kept (each one left out keeps the stored value), removed and filled from the manifest like range; an invalid one is left out."}
             example:
               deviceId: "70321456"
@@ -1289,7 +1296,7 @@ paths:
                 deviceId: "70321456"
                 id: "70321456"
         '400':
-          description: 'No usable body, a timing field that is not a number, or a send delay outside 0..10000 ms; the body is {"ok": false} and nothing is saved'
+          description: 'No usable body, a timing field that is not a number, or a send delay outside 0..10000 ms; the body is {"ok": false} and nothing is saved. A combined device also: two commands of one name (case ignored), another type than Combined or plugin:<its plugin>, http or tcp null while still in use (with error)'
         '500':
           description: devices.json could not be written (ok false, with error)
 
@@ -1384,6 +1391,7 @@ paths:
                 irWhen: {type: [string, "null"], maxLength: 63, description: "Plugin devices only: the key of the boolean config field that turns irKeyCode on (letters, digits, _ or -). null or empty removes it; left out, the stored one is kept"}
                 port: {type: integer, description: "The command's own IR port mask 1..7, used by a send instead of the device's controlPort; 0 removes it (the device's port applies); left out, the stored one is kept. Numeric text (form post) is accepted"}
                 repeats: {type: integer, default: 3, description: "1..20 (higher is 20); left out, the stored value is kept (3 for a new command). Numeric text (form post) is accepted. Stored only: how many frames a press sends comes from the device's pressMinRepeats"}
+                transport: {type: string, enum: [ir, bt, http, tcp, mqtt, plugin], description: "Combined devices (API.md 3.10): the command's transport, one the device lists or the command's own while it is off the list (else 400). Left out, the code decides when it plainly belongs to a listed transport, else the stored command's, else the device's first"}
               required: [deviceId, name]
             example:
               deviceId: "70321456"
@@ -1398,6 +1406,8 @@ paths:
             application/json:
               example:
                 ok: true
+        '400':
+          description: A combined device's command with a transport the device does not list or does not know, or renamed onto another command's name (ok false, with error)
         '500':
           description: devices.json could not be written (ok false, with error)
 
@@ -1455,6 +1465,7 @@ paths:
                       repeats: {type: integer}
                       irKeyCode: {type: [string, "null"], description: "Plugin devices only, as in /api/command-save"}
                       irWhen: {type: [string, "null"], maxLength: 63, description: "Plugin devices only, as in /api/command-save"}
+                      transport: {type: string, enum: [ir, bt, http, tcp, mqtt, plugin], description: "Combined devices, as in /api/command-save; one bad transport refuses the whole batch (400)"}
                     required: [name, raw]
               required: [deviceId, commands]
             example:
@@ -1471,6 +1482,8 @@ paths:
       responses:
         '200':
           description: Commands imported
+        '400':
+          description: A command of a combined device names a transport the device does not list or does not know; nothing is saved
           content:
             application/json:
               example:
@@ -1802,7 +1815,8 @@ paths:
         - Activities
       summary: Delete activity
       description: >-
-        Also removes the activity's sections (activities/<id>) from remote_slot1_map.json to
+        Also removes the activity's sections (activities/<id>) and its own key layer (layers/<id>,
+        with those of activities deleted earlier; named layers stay) from remote_slot1_map.json to
         remote_slot6_map.json and bt_remote_map.json.
       requestBody:
         required: true
@@ -1942,6 +1956,8 @@ paths:
             range" (a plugin command with a range); "value required (the command has a range)"
         '500':
           description: The send failed, or the device or the command is not known ("error":"IR transmit failed")
+        '409':
+          description: The command of a combined device names a transport the device no longer lists ("error":"The command's transport is not on the device's list")
         '503':
           description: The command of an HTTP or TCP device found their send queue (16 sends) full ("error":"send queue full")
 
@@ -2286,8 +2302,9 @@ paths:
                 remote: {connected: true, addr: "11:22:33:44:55:66"}
                 host: {connected: true, addr: "AA:BB:CC:DD:EE:FF", name: Media Player, pairing: false}
                 hosts:
-                  - {addr: "AA:BB:CC:DD:EE:01", name: Television, connected: false, paired: true, cid: 2}
-                  - {addr: "AA:BB:CC:DD:EE:FF", name: Media Player, connected: true, paired: true, cid: 6}
+                  - {addr: "AA:BB:CC:DD:EE:01", name: Television, connected: false, paired: true, cid: 2, profile: keyboard}
+                  - {addr: "AA:BB:CC:DD:EE:FF", name: Media Player, connected: true, paired: true, cid: 6, profile: keyboard}
+                pin: {state: none, addr: "", name: "", reason: null}
                 ok: true
                 running: true
                 connected: true
@@ -2309,10 +2326,16 @@ paths:
                 enable: {type: boolean, default: false}
                 name: {type: string, default: "Harmony Keyboard"}
                 deviceId: {type: string, description: "Device the paired host is linked to (also accepted as targetDev, which is read first). Required with enable true."}
+                profile:
+                  type: string
+                  enum: [keyboard, ps3]
+                  default: keyboard
+                  description: "What the Hub pairs as: the keyboard, or ps3 (Sony's BD Remote Control for a PlayStation 3, as the stock firmware did; name is not shown then). The host keeps it (hosts[].profile of GET /api/bt-status)."
             example:
               enable: true
               name: Harmony Keyboard
               deviceId: "70321456"
+              profile: keyboard
       responses:
         '200':
           description: Pairing mode toggled
@@ -2321,8 +2344,49 @@ paths:
               example:
                 ok: true
                 pairing: true
+                profile: keyboard
         '400':
-          description: enable true without a device (Target device is required for Bluetooth pairing)
+          description: enable true without a device (Target device is required for Bluetooth pairing), or a profile other than keyboard and ps3
+
+  /api/bt-pairing-pin:
+    post:
+      tags:
+        - Bluetooth HID
+      summary: Send the PIN a pairing host shows
+      description: >-
+        Legacy PIN pairing (a PlayStation 3 registering a keyboard, older PCs). hub_btstack answers a
+        host's first PIN request with 0000; a host that drops the link after it without a link key
+        refused it (GET /api/bt-status pin.state "required", pin.reason "default_refused": pair again
+        from the host; after a refused code the reason is "wrong_pin"). Its next
+        request is held (pin.state "waiting") until this route sends the code, cancels, or 25 s pass.
+        Admin only.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                pin: {type: string, pattern: "^[0-9]{1,16}$", description: "The code the host shows (a string: a number loses leading zeros)"}
+                cancel: {type: boolean, description: "Reject the held request instead"}
+            example:
+              pin: "842631"
+      responses:
+        '200':
+          description: Handed to hub_btstack (not yet accepted by the host)
+          content:
+            application/json:
+              example:
+                ok: true
+                cancelled: false
+        '400':
+          description: pin is not a string of 1 to 16 digits
+        '409':
+          description: A PIN while no PIN request is waiting (bt-status pin.state is not waiting)
+        '500':
+          description: hub_btstack did not take the command
+        '503':
+          description: hub_btstack is not running
 
   /api/bt-connect:
     post:
@@ -3373,6 +3437,71 @@ paths:
         '500':
           description: The settings were sent to the remote but could not be saved on the Hub
 
+  /api/rf/layer:
+    get:
+      tags:
+        - RF & Remote
+      summary: Read every remote slot's key layer
+      responses:
+        '200':
+          description: Each slot's key layer
+          content:
+            application/json:
+              example:
+                ok: true
+                slots:
+                  - slot: 1
+                    'on': false
+                    activity: ''
+                    name: ''
+    post:
+      tags:
+        - RF & Remote
+      summary: Turn a remote slot's key layer on or off, without sending a key
+      description: The parameters may come in a JSON body instead ({"slot":1,"on":1,"name":"amp"}, on also true/false); the query wins. With no activity running, or while one is being started or stopped, on=1 leaves the layer off (a Help re-send of the running activity is no start). on=0 with a name turns off that layer only (nothing changes when another layer is on), on=0 without one whatever layer is on.
+      parameters:
+        - name: slot
+          in: query
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 6
+        - name: 'on'
+          in: query
+          required: true
+          schema:
+            type: integer
+            enum: [0, 1]
+        - name: name
+          in: query
+          required: false
+          description: A named layer of the slot's mapping; left out, the running activity's own
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Each slot's key layer after the change
+          content:
+            application/json:
+              example:
+                ok: true
+                slots:
+                  - slot: 1
+                    'on': false
+                    activity: ''
+                    name: ''
+        '400':
+          description: No slot or one outside 1 to 6 (0 and all too), no 'on' or one other than 0 or 1, or a name with other characters than letters, digits, _ and -, of digits only, or not a layer of the slot's mapping. Nothing is changed; the body is each slot's key layer, with ok false.
+          content:
+            application/json:
+              example:
+                ok: false
+                slots:
+                  - slot: 1
+                    'on': false
+                    activity: ''
+                    name: ''
   /api/rf/push-config:
     get:
       tags:
@@ -3878,6 +4007,8 @@ paths:
                 message: Wi-Fi settings verified and applied
         '400':
           description: 'Missing or empty SSID, an SSID or password that cannot be used, or the connection test failed ("Wi-Fi test connection failed: <reason>. Settings not changed.")'
+        '409':
+          description: apply reboot while the last update left the kernel partition incomplete (kernel_incomplete of GET /api/update-status); nothing is saved
         '500':
           description: The settings could not be saved
 
@@ -4002,6 +4133,9 @@ paths:
               schema:
                 type: object
                 properties:
+                  kernel_incomplete:
+                    type: boolean
+                    description: The last update could not write the Linux 6.18 kernel and the kernel partition holds no bootable kernel; update_available stays true and the routes that reboot answer 409 (system-action reboot and factory_reset, wifi-save with apply reboot, usb-storage setup) until an update writes it (see docs/API.md 2.1)
                   updating:
                     type: boolean
                     description: true while update_state is running or restarting
@@ -4018,13 +4152,53 @@ paths:
                   update_error:
                     type: string
                     description: First error line of update.sh, the cause (failed only, untranslated)
+                  ota_installable:
+                    type: boolean
+                    description: false when remote_version is shown but installed with the release bundle only (another major version, or published so; docs/API.md 2.1)
+                  release_url:
+                    type: string
+                    description: The release page of remote_version on GitHub (built from the version)
+                  next_major_version:
+                    type: string
+                    description: The next major release named by VERSION_V4 on the v3 branch (release bundle only), else empty
+                  channel:
+                    type: string
+                    enum: [stable, beta]
+                    description: The update channel (POST /api/update-channel)
+
+  /api/update-channel:
+    post:
+      tags:
+        - Updates & Maintenance
+      summary: Choose the update channel
+      description: stable (full releases, branch ota4) or beta (also pre-releases and drafts, branch ota-beta). Admin only.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [channel]
+              properties:
+                channel:
+                  type: string
+                  enum: [stable, beta]
+      responses:
+        '200':
+          description: Channel set
+          content:
+            application/json:
+              example:
+                ok: true
+                channel: beta
+        '400':
+          description: Not stable or beta
 
   /api/update-check:
     get:
       tags:
         - Updates & Maintenance
       summary: Check online for firmware updates
-      description: Downloads the published VERSION from the default update source (the official ota branch). Also available under /api/update-check-state. Admin only, also for GET. The check runs update.sh and can take several seconds.
+      description: Downloads the published VERSION from the default update source (the official ota4 branch). Also available under /api/update-check-state. Admin only, also for GET. The check runs update.sh and can take several seconds.
       responses:
         '200':
           description: Check result (the same object for GET and POST)
@@ -4037,6 +4211,10 @@ paths:
                 message: Hub binaries and WebUI are up to date (v2.1.1).
                 has_update: false
                 update_available: false
+                ota_installable: true
+                release_url: "https://github.com/iranl/harmony-ng/releases/tag/v2.1.1"
+                next_major_version: ""
+                channel: stable
     post:
       tags:
         - Updates & Maintenance
@@ -4051,7 +4229,7 @@ paths:
               properties:
                 repo:
                   type: string
-                  description: "Base URL of the update source (where VERSION, manifest.json and the bundle files are published); default the official ota branch. Only A-Z a-z 0-9 / . : - _ @ ~ are taken, any other value is ignored."
+                  description: "Base URL of the update source (where VERSION, manifest.json and the bundle files are published); default the official ota4 branch. Only A-Z a-z 0-9 / . : - _ @ ~ are taken, any other value is ignored."
                 token:
                   type: string
                   description: "Sent as 'Authorization: token <token>' with every download. Letters, digits, - and _ only, else ignored."
@@ -4072,6 +4250,10 @@ paths:
                 message: Hub binaries and WebUI are up to date (v2.1.1).
                 has_update: false
                 update_available: false
+                ota_installable: true
+                release_url: "https://github.com/iranl/harmony-ng/releases/tag/v2.1.1"
+                next_major_version: ""
+                channel: stable
 
   /api/update-apply:
     post:

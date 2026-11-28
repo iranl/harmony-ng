@@ -53,6 +53,17 @@ import {
   getRawDeviceIconSvg
 } from './app_icons_ui.js';
 import { HarmonyAppActivitiesSim } from './app_activities_sim.js';
+import {
+  fetchTemplateIndex,
+  fetchTemplate,
+  templateTransports,
+  setupFields,
+  badSetupFields,
+  uniqueDeviceName,
+  setupValues,
+  missingSetupFields,
+  buildDeviceFromTemplate
+} from '../device_templates.js';
 
 // category and desc are the English texts; categoryKey and descKey translate them when shown
 export const BT_STANDARD_KEY_PRESETS = [
@@ -125,6 +136,40 @@ export const BT_STANDARD_KEY_PRESETS = [
       { name: 'Number7', code: 'HID:07:0024', desc: '7' },
       { name: 'Number8', code: 'HID:07:0025', desc: '8' },
       { name: 'Number9', code: 'HID:07:0026', desc: '9' }
+    ]
+  },
+  {
+    // a host paired with the PS3 profile (BD Remote Control); the keys above are translated for it
+    category: 'PlayStation 3 (BD Remote)',
+    categoryKey: 'btkey_cat_ps3',
+    // hub_btstack drops these codes for any other host (only its log says so)
+    note: 'Only for a host paired as PlayStation 3: another host gets nothing for these keys.',
+    noteKey: 'btkey_cat_ps3_note',
+    keys: [
+      { name: 'PS', code: 'PS3:43', desc: 'PS button (also wakes the PS3)' },
+      { name: 'Triangle', code: 'PS3:5C', desc: 'Triangle (options)' },
+      { name: 'Circle', code: 'PS3:5D', desc: 'Circle (back)' },
+      { name: 'Cross', code: 'PS3:5E', desc: 'Cross (confirm)' },
+      { name: 'Square', code: 'PS3:5F', desc: 'Square' },
+      { name: 'Start', code: 'PS3:53', desc: 'Start' },
+      { name: 'SelectButton', code: 'PS3:50', desc: 'Select' },
+      { name: 'L1', code: 'PS3:5A', desc: 'L1' },
+      { name: 'R1', code: 'PS3:5B', desc: 'R1' },
+      { name: 'L2', code: 'PS3:58', desc: 'L2' },
+      { name: 'R2', code: 'PS3:59', desc: 'R2' },
+      { name: 'TopMenu', code: 'PS3:1A', desc: 'Top Menu' },
+      { name: 'PopUpMenu', code: 'PS3:40', desc: 'Pop Up Menu' },
+      { name: 'Eject', code: 'PS3:16', desc: 'Eject' },
+      { name: 'Display', code: 'PS3:70', desc: 'Display' },
+      { name: 'Subtitle', code: 'PS3:63', desc: 'Subtitle' },
+      { name: 'Audio', code: 'PS3:64', desc: 'Audio' },
+      { name: 'Angle', code: 'PS3:65', desc: 'Angle' },
+      { name: 'StepBack', code: 'PS3:60', desc: 'Step / Slow back' },
+      { name: 'StepForward', code: 'PS3:61', desc: 'Step / Slow forward' },
+      { name: 'Red', code: 'PS3:81', desc: 'Red' },
+      { name: 'Green', code: 'PS3:82', desc: 'Green' },
+      { name: 'Yellow', code: 'PS3:83', desc: 'Yellow' },
+      { name: 'Blue', code: 'PS3:80', desc: 'Blue' }
     ]
   }
 ];
@@ -239,6 +284,13 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
     this.selectedIrDeviceId = String(dev.id);
     this.currentIrDeviceId = String(dev.id);
     if (sel.value !== String(dev.id)) sel.value = String(dev.id);
+
+    // A combined device shows the panels of one of its transports at a time (studioView); the
+    // commands saved from them go over that transport
+    const fullDev = dev;
+    dev = this.studioView(fullDev);
+    if (this.client) this.client.commandTransport = dev.combined ? { deviceId: String(dev.id), transport: dev.transport } : null;
+    this.renderCombinedControls(fullDev, dev);
 
     // Sync other hidden dropdowns & target selector
     ['wizardDevice', 'verifyDevice', 'irdbDevice', 'harmonyTargetDevSelect'].forEach(id => {
@@ -432,7 +484,9 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
     if (editType) {
       editType.disabled = true;
       editType.title = t('plg_type_locked');
-      if (isPlugin) {
+      if (dev.combined) {
+        editType.value = 'Combined';
+      } else if (isPlugin) {
         const plugVal = (dev.type && dev.type.startsWith('plugin:')) ? dev.type : (pluginId ? `plugin:${pluginId}` : dev.type);
         let opt = editType.querySelector(`option[value="${plugVal}"]`) || editType.querySelector(`option[value="${dev.type}"]`);
         if (!opt) {
@@ -460,7 +514,9 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
     const devEditTimingsBox = document.getElementById('devEditTimingsBox');
     if (devEditTimingsBox) devEditTimingsBox.style.display = isIr ? 'block' : 'none';
     if (typeof this.handleEditDeviceTypeChanged === 'function') {
-      this.handleEditDeviceTypeChanged(editType ? editType.value : (dev.type || 'IR'), dev.config || dev);
+      const editTypeVal = dev.combined ? (dev.combined.plugin ? `plugin:${dev.combined.plugin}` : 'Combined')
+        : (editType ? editType.value : (dev.type || 'IR'));
+      this.handleEditDeviceTypeChanged(editTypeVal, dev.config || dev);
     }
     if (editMfg) editMfg.value = dev.manufacturer || '';
     if (editMdl) editMdl.value = dev.model || '';
@@ -528,6 +584,7 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
         <div style="display: flex; justify-content: space-between; align-items: center; padding: 6px 10px; background: var(--bg-card); border-radius: var(--radius-sm); margin-bottom: 4px; border: 1px solid var(--border);">
           <div style="display: flex; align-items: center; gap: 6px;">
             <strong style="font-size: 13px; color: var(--text-main);">${escapeHtml(c.name)}</strong>
+            ${dev.combined && c.transport ? `<span class="badge subtle mini" style="font-size: 10px;" translate="no">${escapeHtml(c.transport.toUpperCase())}</span>` : ''}
             ${isLocked ? `<span class="badge subtle mini" style="font-size: 10px;">${t('badge_locked')}</span>` : ''}
             ${irAltBadgeHtml(c, dev.config)}
           </div>
@@ -562,7 +619,7 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
         e.stopPropagation();
         const cmdName = btn.getAttribute('data-cmd');
         const c = (dev.commands || []).find(x => x.name === cmdName);
-        if (c) this.openCommandEditModal(dev, c);
+        if (c) this.editStudioCommand(dev, c);
       });
     });
 
@@ -585,6 +642,27 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
         }
       });
     });
+  }
+
+  /* The editor of a command from the studio's list. A combined device's command opens with the
+     panels of its own transport. One whose transport is off the device's list is not opened: the
+     editor would show it as a command of another transport and save it there, dropping its own
+     fields. Returns whether it opened. */
+  editStudioCommand(dev, c) {
+    const combined = dev.combined;
+    if (combined && c.transport && !(combined.transports || []).includes(c.transport)) {
+      showToast(tf('combined_tick_to_edit', { transport: this.transportLabel(c.transport, combined) }), 'warning', 6000);
+      return false;
+    }
+    if (combined && c.transport && c.transport !== dev.transport) {
+      // the panels of the command's own transport, then its editor
+      this.studioTransports[String(dev.id)] = c.transport;
+      this.updateStudioDeviceView();
+      this.openCommandEditModal(this.studioView(combined, c.transport), c);
+    } else {
+      this.openCommandEditModal(dev, c);
+    }
+    return true;
   }
 
   openCommandEditModal(dev, c) {
@@ -651,6 +729,8 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
     if (stat) stat.textContent = '';
 
     modal.dataset.deviceType = isPlugin ? 'PLUGIN' : (isBt ? 'BT' : (isMqtt ? 'MQTT' : 'IR'));
+    // a command of a combined device is saved over its own transport
+    modal.dataset.transport = dev.combined ? (c.transport || dev.transport) : '';
     modal.style.display = 'flex';
   }
 
@@ -672,6 +752,7 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
     }
 
     if (!name || (!isPlugin && (!effectiveMfg || !effectiveModel))) return alert(t("name_mfr_model_required"));
+    if (type === 'Combined') return this.submitNewCombinedDevice({ name, manufacturer, model, status });
     try {
       if (status) status.textContent = t('saving_new_device');
       const icon = document.getElementById('newDeviceIcon')?.value || 'tv';
@@ -1010,6 +1091,7 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
       html += `
         <div style="background: var(--bg-dark); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 8px 10px;">
           <div style="font-size: 11px; font-weight: 600; color: var(--text-dim); margin-bottom: 6px; text-transform: uppercase; letter-spacing: 0.5px;">${escapeHtml(group.categoryKey ? t(group.categoryKey) : group.category)}</div>
+          ${group.note ? `<div class="muted mini bt-preset-note" style="font-size: 11px; margin-bottom: 6px;">${escapeHtml(group.noteKey ? t(group.noteKey) : group.note)}</div>` : ''}
           <div style="display: flex; flex-direction: column; gap: 4px;">
       `;
 
@@ -1105,7 +1187,8 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
 
   netSelectedDevice() {
     const devs = this.inventory?.devices || [];
-    return devs.find(d => String(d.id) === String(this.selectedDeviceId)) || null;
+    const dev = devs.find(d => String(d.id) === String(this.selectedDeviceId)) || null;
+    return dev ? this.studioView(dev) : null;
   }
 
   netStatus(id, ok, text) {
@@ -1119,9 +1202,10 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
   renderNetPanel(dev) {
     const isHttp = dev.type === 'HTTP';
     const set = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; };
-    if (this._netPanelDevId !== String(dev.id)) {
-      // filled once per device: a refresh does not overwrite what is being typed
-      this._netPanelDevId = String(dev.id);
+    const panelKey = `${dev.id}:${dev.transport || ''}`;
+    if (this._netPanelDevId !== panelKey) {
+      // filled once per device (and transport): a refresh does not overwrite what is being typed
+      this._netPanelDevId = panelKey;
       set('netHost', dev.netHost || '');
       set('netPort', dev.netPort > 0 ? String(dev.netPort) : '');
       set('netTimeoutMs', String(dev.netTimeoutMs || 3000));
@@ -1138,6 +1222,7 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
       set('netCmdPath', '');
       set('netCmdBody', '');
       set('netCmdContentType', '');
+      set('netCmdHeaders', '');
       set('netCmdPayload', '');
       set('netCmdFormat', 'text');
       this.netStatus('netConnStatus', true, '');
@@ -1226,13 +1311,15 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
         if (val('netAuthToken')) payload.httpToken = document.getElementById('netAuthToken').value;
       }
       this.netStatus('netConnStatus', true, t('net_saving'));
-      const res = await this.client.saveDeviceNet(payload);
+      // a combined device keeps the connection in its "http" / "tcp" object
+      const { id: _id, type: _type, ...conn } = payload;
+      const res = await this.client.saveDeviceNet(dev.combined ? { id: String(dev.id), [dev.transport]: conn } : payload);
       if (res && res.ok === false) throw new Error(res.error || t('failed_save_device_hub'));
       this._netPanelDevId = null; // refill from the saved device
       await this.refreshData();
       if (andTest) {
         this.netStatus('netConnStatus', true, t('net_testing'));
-        const r = await this.client.testDeviceNet(dev.id);
+        const r = await this.client.testDeviceNet(dev.id, '', dev.combined ? dev.transport : '');
         this.netStatus('netConnStatus', !!r?.ok, this.netTestText(r));
       } else {
         this.netStatus('netConnStatus', true, '✓ ' + t('net_conn_saved'));
@@ -1246,7 +1333,7 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
     const dev = this.netSelectedDevice();
     if (!dev) return;
     try {
-      const r = await this.client.forgetDeviceNetPin(dev.id);
+      const r = await this.client.forgetDeviceNetPin(dev.id, dev.combined ? dev.transport : '');
       this.netStatus('netConnStatus', true, r?.removed ? t('net_pin_forgotten') : t('net_no_pin'));
     } catch (err) {
       this.netStatus('netConnStatus', false, tf('error_msg', { error: err.message }));
@@ -1260,6 +1347,7 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
     set('netCmdPath', c.httpPath || '');
     set('netCmdBody', c.httpBody || '');
     set('netCmdContentType', c.httpContentType || '');
+    set('netCmdHeaders', (c.httpHeaders || []).map(h => `${h.name}: ${h.value || ''}`).join('\n'));
     set('netCmdPayload', c.tcpPayload || '');
     set('netCmdFormat', c.tcpFormat || 'text');
     this.netStatus('netCmdStatus', true, '');
@@ -1286,7 +1374,14 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
       data.tcpFormat = val('netCmdFormat') || 'text';
     }
     try {
-      const res = await this.client.saveLearnedCommand(data);
+      let res;
+      if (dev.type === 'HTTP') {
+        // JSON: a form cannot carry the header list (an empty list removes the command's headers)
+        data.httpHeaders = this.parseNetHeaders(val('netCmdHeaders'));
+        res = await this.client.postJson('/api/command-save', this.client.withCommandTransport(data));
+      } else {
+        res = await this.client.saveLearnedCommand(data);
+      }
       if (res && res.ok === false) throw new Error(res.error || t('failed_save_device_hub'));
       await this.refreshData();
       if (andTest) {
@@ -1298,6 +1393,417 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
       }
     } catch (err) {
       this.netStatus('netCmdStatus', false, tf('error_msg', { error: err.message }));
+    }
+  }
+
+  /* ---- Combined devices (payload/source/net_device.h): a transport per command ---- */
+
+  isCombinedDevice(dev) {
+    return !!dev && dev.type === 'Combined';
+  }
+
+  /* The combined device seen as a device of one of its transports (the one picked in the
+     studio, else its first): the panels written for one transport (blaster, Bluetooth host, net
+     connection, add-command panels) work on it unchanged. Its command list stays complete;
+     combined and transport name the device and the transport. */
+  studioView(dev, transport) {
+    if (!this.isCombinedDevice(dev)) return dev;
+    this.studioTransports = this.studioTransports || {};
+    const list = dev.transports && dev.transports.length ? dev.transports : ['ir'];
+    const picked = this.studioTransports[String(dev.id)];
+    const tr = list.includes(transport) ? transport : (list.includes(picked) ? picked : list[0]);
+    const types = { ir: 'IR', bt: 'BT', http: 'HTTP', tcp: 'TCP', mqtt: 'MQTT', plugin: dev.plugin ? `plugin:${dev.plugin}` : 'IR' };
+    const conn = (tr === 'http' || tr === 'tcp') && dev[tr] ? dev[tr] : {};
+    return {
+      ...dev, ...conn,
+      type: types[tr],
+      plugin: tr === 'plugin' ? dev.plugin : '',
+      isBt: tr === 'bt',
+      mqttEnabled: tr === 'mqtt',
+      combined: dev,
+      transport: tr
+    };
+  }
+
+  transportLabel(tr, dev) {
+    if (tr === 'plugin') {
+      const p = (this.installedPlugins || []).find(x => x.id === dev?.plugin);
+      return p?.device_definition?.display_name || p?.name || dev?.plugin || t('combined_plugin_lbl');
+    }
+    return t({ ir: 'trans_ir', bt: 'trans_bt', http: 'trans_http', tcp: 'trans_tcp', mqtt: 'trans_mqtt' }[tr] || 'trans_ir');
+  }
+
+  /* The transport buttons above the add panels, and the transport list / convert button in the
+     device's edit box */
+  renderCombinedControls(fullDev, view) {
+    const combined = this.isCombinedDevice(fullDev);
+    const row = document.getElementById('combinedTransportRow');
+    if (row) row.style.display = combined ? 'flex' : 'none';
+    const btns = document.getElementById('combinedTransportBtns');
+    if (btns && combined) {
+      btns.innerHTML = (fullDev.transports || []).map(tr =>
+        `<button type="button" class="btn btn-xs ${tr === view.transport ? 'btn-primary' : 'btn-ghost'} btn-combined-tr" data-tr="${escapeHtml(tr)}">${escapeHtml(this.transportLabel(tr, fullDev))}</button>`
+      ).join('');
+      btns.querySelectorAll('.btn-combined-tr').forEach(b => b.addEventListener('click', () => {
+        this.studioTransports[String(fullDev.id)] = b.getAttribute('data-tr');
+        this.updateStudioDeviceView();
+      }));
+    }
+    const box = document.getElementById('devTransportsBox');
+    if (box) box.style.display = combined ? 'block' : 'none';
+    const conv = document.getElementById('devConvertCombinedBox');
+    if (conv) conv.style.display = combined ? 'none' : 'block';
+    if (combined) {
+      document.querySelectorAll('.edit-tr-chk').forEach(chk => { chk.checked = (fullDev.transports || []).includes(chk.value); });
+      this.fillPluginPick('editDevPluginPick', fullDev.plugin, false);
+      const pw = document.getElementById('editDevPluginPickWrap');
+      if (pw) pw.style.display = (fullDev.transports || []).includes('plugin') ? 'block' : 'none';
+    }
+    this.bindCombinedControls();
+  }
+
+  bindCombinedControls() {
+    if (this._combinedBound) return;
+    this._combinedBound = true;
+    const curDev = () => (this.inventory?.devices || []).find(d => String(d.id) === String(this.selectedIrDeviceId));
+    document.querySelectorAll('.edit-tr-chk').forEach(chk => chk.addEventListener('change', () => this.saveDeviceTransports(curDev())));
+    document.getElementById('editDevPluginPick')?.addEventListener('change', () => this.saveDeviceTransports(curDev()));
+    document.querySelectorAll('.new-tr-chk').forEach(chk => chk.addEventListener('change', () => this.updateNewDeviceTransports()));
+    document.getElementById('newDevicePluginPick')?.addEventListener('change', () => this.updateNewDeviceTransports());
+    document.getElementById('btnNewDeviceFromTemplate')?.addEventListener('click', () => this.openTemplatePicker());
+    document.getElementById('btnTplClose')?.addEventListener('click', () => this.closeTemplatePicker());
+    document.getElementById('btnTplBack')?.addEventListener('click', () => this.templateBack());
+    document.getElementById('btnTplCreate')?.addEventListener('click', () => this.createDeviceFromTemplate());
+    document.getElementById('tplSearch')?.addEventListener('input', () => this.renderTemplateList());
+    document.getElementById('btnDevConvertCombined')?.addEventListener('click', async () => {
+      const dev = curDev();
+      if (!dev || !await showConfirm(t('combined_convert_confirm'), { title: t('combined_convert_btn') })) return;
+      try {
+        const res = await this.client.saveDeviceNet({ id: String(dev.id), type: 'Combined' });
+        if (res && res.ok === false) throw new Error(res.error || t('failed_save_device_hub'));
+        await this.refreshData();
+        this.renderIrView(String(dev.id));
+      } catch (err) {
+        showToast(tf('error_msg', { error: err.message }), 'error');
+      }
+    });
+  }
+
+  /* The transports ticked in the device's edit box, in the device's order (its first stays
+     the default of a command that names none) */
+  async saveDeviceTransports(dev) {
+    if (!this.isCombinedDevice(dev)) return;
+    const ticked = [...document.querySelectorAll('.edit-tr-chk')].filter(c => c.checked).map(c => c.value);
+    const stat = document.getElementById('devTransportsStatus');
+    if (ticked.length === 0) {
+      if (stat) stat.innerHTML = `<span style="color:var(--danger)">${escapeHtml(t('combined_pick_transport'))}</span>`;
+      return;
+    }
+    const order = [...(dev.transports || []).filter(x => ticked.includes(x)), ...ticked.filter(x => !(dev.transports || []).includes(x))];
+    const payload = { id: String(dev.id), transports: order };
+    if (order.includes('plugin')) {
+      const pid = document.getElementById('editDevPluginPick')?.value || '';
+      if (!pid) {
+        const pw = document.getElementById('editDevPluginPickWrap');
+        if (pw) pw.style.display = 'block';
+        if (stat) stat.innerHTML = `<span style="color:var(--danger)">${escapeHtml(t('combined_choose_plugin'))}</span>`;
+        return;
+      }
+      if (!await this.ensurePluginInstalled(pid)) return;
+      payload.plugin = pid;
+    }
+    try {
+      const res = await this.client.saveDeviceNet(payload);
+      if (res && res.ok === false) throw new Error(res.error || t('failed_save_device_hub'));
+      if (stat) stat.innerHTML = `<span style="color:var(--success)">✓ ${escapeHtml(t('combined_transports_saved'))}</span>`;
+      await this.refreshData();
+      this.renderIrView(String(dev.id));
+    } catch (err) {
+      if (stat) stat.innerHTML = `<span style="color:var(--danger)">${escapeHtml(tf('error_msg', { error: err.message }))}</span>`;
+    }
+  }
+
+  /* Plugins to pick for the plugin transport: the installed ones with a device definition and,
+     with withCatalog, those of the plugin repositories (installed when the device is saved) */
+  async fillPluginPick(selectId, current, withCatalog) {
+    const sel = document.getElementById(selectId);
+    if (!sel) return;
+    const installed = (this.installedPlugins || []).filter(p => p.device_definition);
+    let catalog = [];
+    if (withCatalog && this.client?.getPluginMarketplace) {
+      try {
+        const res = await this.client.getPluginMarketplace();
+        const list = Array.isArray(res) ? res : (res?.marketplace || res?.plugins || []);
+        catalog = list.filter(p => p && p.id && p.device_definition && !installed.some(i => i.id === p.id));
+      } catch (_) { /* offline: the installed ones only */ }
+    }
+    const keep = current || sel.value;
+    sel.innerHTML = `<option value="">${escapeHtml(t('combined_choose_plugin'))}</option>` +
+      installed.map(p => `<option value="${escapeHtml(p.id)}">${escapeHtml(p.device_definition.display_name || p.name || p.id)}</option>`).join('') +
+      catalog.map(p => `<option value="${escapeHtml(p.id)}">${escapeHtml(tf('combined_plugin_install_opt', { name: p.device_definition.display_name || p.name || p.id }))}</option>`).join('');
+    if (keep && [...sel.options].some(o => o.value === keep)) sel.value = keep;
+  }
+
+  /* The add-device drawer with type Combined: the transport boxes, and the plugin's settings
+     when the plugin transport is ticked */
+  updateNewDeviceTransports() {
+    const combined = document.getElementById('newDeviceType')?.value === 'Combined';
+    const wrap = document.getElementById('newDeviceTransportsWrap');
+    if (wrap) wrap.style.display = combined ? 'block' : 'none';
+    if (!combined) return;
+    const plugTicked = !!document.querySelector('.new-tr-chk[value="plugin"]:checked');
+    const pw = document.getElementById('newDevicePluginPickWrap');
+    if (pw) pw.style.display = plugTicked ? 'block' : 'none';
+    if (plugTicked && !this._newPluginPickFilled) {
+      this._newPluginPickFilled = true;
+      this.fillPluginPick('newDevicePluginPick', '', true);
+    }
+    const pid = plugTicked ? (document.getElementById('newDevicePluginPick')?.value || '') : '';
+    const plugInstalled = pid && (this.installedPlugins || []).some(p => p.id === pid);
+    this._newDeviceConfigFor = plugInstalled ? pid : '';
+    // the plugin's config fields (plug_cfg_*), as for a plugin device
+    this.handleDeviceTypeChanged(plugInstalled ? `plugin:${pid}` : 'Combined', true);
+  }
+
+  async submitNewCombinedDevice({ name, manufacturer, model, status }) {
+    const transports = [...document.querySelectorAll('.new-tr-chk')].filter(c => c.checked).map(c => c.value);
+    if (transports.length === 0) return alert(t('combined_pick_transport'));
+    const pluginId = transports.includes('plugin') ? (document.getElementById('newDevicePluginPick')?.value || '') : '';
+    if (transports.includes('plugin') && !pluginId) return alert(t('combined_choose_plugin'));
+    if (!manufacturer || !model) return alert(t('name_mfr_model_required'));
+    try {
+      if (status) status.textContent = t('saving_new_device');
+      let plug = null;
+      if (pluginId) {
+        plug = await this.ensurePluginInstalled(pluginId);
+        if (!plug) {
+          if (status) status.textContent = '';
+          return;
+        }
+      }
+      const payload = {
+        name, manufacturer, model, type: 'Combined', transports,
+        icon: document.getElementById('newDeviceIcon')?.value || 'tv'
+      };
+      const commands = [];
+      if (plug) {
+        payload.plugin = pluginId;
+        const cfg = {};
+        for (const f of plug.device_definition?.config_fields || []) {
+          // the inputs show only once the plugin is installed: else the manifest's defaults
+          const inp = this._newDeviceConfigFor === pluginId ? document.getElementById(`plug_cfg_${f.key}`) : null;
+          const v = inp ? inp.value : '';
+          cfg[f.key] = f.type === 'number' ? Number(v || f.default || 0) : (v !== '' ? v : (f.default !== undefined ? f.default : ''));
+        }
+        payload.config = cfg;
+        for (const c of plug.device_definition?.default_commands || []) {
+          const kc = c.keyCode || `PLUGIN:${pluginId}:${c.name}`;
+          commands.push({ name: c.name, keyCode: kc, raw: kc, transport: 'plugin', ...(Array.isArray(c.range) ? { range: c.range } : {}) });
+        }
+      }
+      if (transports.includes('mqtt')) {
+        payload.mqttTopic = `{base_topic}/button/${name.toLowerCase().replace(/\s+/g, '_')}/{command}`;
+        payload.mqttPulseMs = 1000;
+      }
+      if (commands.length) payload.commands = commands;
+      const res = await this.client.saveNewDevice(payload);
+      if (res && res.ok === false) throw new Error(res.error || res.message || t('failed_save_device_hub'));
+      const newDevId = res?.deviceId || res?.id;
+      if (status) status.innerHTML = `<span style="color:var(--success)">✓ ${t('device_created_ok')}</span>`;
+      await this.refreshData();
+      if (newDevId) this.selectedIrDeviceId = String(newDevId);
+      this.renderIrView(newDevId);
+      const box = document.getElementById('studioNewDeviceBox');
+      if (box) setTimeout(() => { box.style.display = 'none'; if (status) status.textContent = ''; }, 1500);
+    } catch (err) {
+      if (status) status.innerHTML = `<span style="color:var(--danger)">${escapeHtml(tf('error_msg', { error: err.message }))}</span>`;
+    }
+  }
+
+  /* ---- Device templates (src/device_templates.js): template text is data, always escaped ---- */
+
+  showTemplatePane(which) {
+    const pick = document.getElementById('tplPickPane');
+    const setup = document.getElementById('tplSetupPane');
+    if (pick) pick.style.display = which === 'pick' ? 'block' : 'none';
+    if (setup) setup.style.display = which === 'setup' ? 'block' : 'none';
+  }
+
+  /* a typed secret does not stay in the hidden form */
+  clearTemplateFields() {
+    this._tplPaneSeq = (this._tplPaneSeq || 0) + 1;
+    const fields = document.getElementById('tplFields');
+    if (fields) fields.innerHTML = '';
+  }
+
+  closeTemplatePicker() {
+    const m = document.getElementById('tplModal');
+    if (m) m.style.display = 'none';
+    this.clearTemplateFields();
+  }
+
+  templateBack() {
+    this.clearTemplateFields();
+    this.showTemplatePane('pick');
+  }
+
+  async openTemplatePicker() {
+    const m = document.getElementById('tplModal');
+    if (m) m.style.display = 'flex';
+    this.showTemplatePane('pick');
+    const stat = document.getElementById('tplStatus');
+    if (this.templateIndex) {
+      this.renderTemplateList();
+      return;
+    }
+    if (stat) stat.textContent = t('tpl_loading');
+    try {
+      this.templateIndex = await fetchTemplateIndex();
+      if (stat) stat.textContent = '';
+      this.renderTemplateList();
+    } catch (err) {
+      if (stat) stat.textContent = tf('tpl_load_failed', { error: err.message });
+    }
+  }
+
+  renderTemplateList() {
+    const list = document.getElementById('tplList');
+    if (!list) return;
+    const q = (document.getElementById('tplSearch')?.value || '').toLowerCase().trim();
+    const hits = (this.templateIndex || []).filter(e => !q ||
+      [e.name, e.manufacturer, e.model, e.description].some(s => typeof s === 'string' && s.toLowerCase().includes(q)));
+    if (hits.length === 0) {
+      list.innerHTML = `<div class="muted mini" style="padding: 12px; text-align: center;">${escapeHtml(t('tpl_none'))}</div>`;
+      return;
+    }
+    list.innerHTML = hits.map(e => `
+      <button type="button" class="card btn-tpl-pick" data-id="${escapeHtml(e.id)}" style="text-align: left; padding: 8px 10px; cursor: pointer;">
+        <strong style="font-size: 13px;">${escapeHtml(e.name)}</strong>
+        <span class="mini muted" style="margin-left: 6px;" translate="no">${escapeHtml((Array.isArray(e.transports) ? e.transports : []).join(' · ').toUpperCase())}</span>
+        <div class="mini muted">${escapeHtml(e.description || '')}</div>
+        ${e.plugin ? `<div class="mini" style="color: var(--accent);">${escapeHtml(tf('tpl_needs_plugin', { id: e.plugin }))}</div>` : ''}
+      </button>`).join('');
+    list.querySelectorAll('.btn-tpl-pick').forEach(b => b.addEventListener('click', () => {
+      const entry = (this.templateIndex || []).find(e => e.id === b.getAttribute('data-id'));
+      if (entry) this.openTemplateSetup(entry);
+    }));
+  }
+
+  /* The "finish setup" pane: the template's message, its transports to tick, its fields */
+  async openTemplateSetup(entry) {
+    const stat = document.getElementById('tplStatus');
+    let tpl;
+    try {
+      if (stat) stat.textContent = t('tpl_loading');
+      tpl = await fetchTemplate(entry);
+      if (stat) stat.textContent = '';
+    } catch (err) {
+      if (stat) stat.textContent = tf('tpl_load_failed', { error: err.message });
+      return;
+    }
+    this.activeTemplate = tpl;
+    this._tplPaneSeq = (this._tplPaneSeq || 0) + 1;
+    const set = (id, text) => { const el = document.getElementById(id); if (el) el.textContent = text; };
+    set('tplSetupName', `${tpl.name || ''} — ${tpl.model || ''}`);
+    const setupMsg = typeof tpl.setup?.message === 'string' ? tpl.setup.message.trim() : '';
+    set('tplSetupMessage', setupMsg);
+    // the message's card has padding and a border: without a message it would be an empty box
+    const msgEl = document.getElementById('tplSetupMessage');
+    if (msgEl) msgEl.style.display = setupMsg ? 'block' : 'none';
+    const nameEl = document.getElementById('tplDevName');
+    if (nameEl) nameEl.value = this.templateDeviceName(tpl);
+    const trs = document.getElementById('tplTransports');
+    if (trs) {
+      trs.innerHTML = templateTransports(tpl).map(x => `
+        <label class="mini" style="display: flex; gap: 6px; align-items: center; margin: 0;">
+          <input type="checkbox" class="tpl-tr-chk" value="${escapeHtml(x.key)}"${x.default ? ' checked' : ''}>
+          <span>${escapeHtml(x.label || this.transportLabel(x.key, { plugin: x.plugin }))}</span>
+        </label>`).join('');
+    }
+    const fields = document.getElementById('tplFields');
+    if (fields) {
+      fields.innerHTML = setupFields(tpl).map(f => `
+        <div>
+          <label for="tpl_f_${escapeHtml(f.key)}" class="mini">${escapeHtml(f.label || f.key)}${f.required ? ' *' : ''}</label>
+          <input id="tpl_f_${escapeHtml(f.key)}" class="form-control form-control-sm" type="${f.type === 'number' ? 'number' : (f.type === 'password' ? 'password' : 'text')}"
+                 value="${f.default !== undefined ? escapeHtml(String(f.default)) : ''}" placeholder="${escapeHtml(f.placeholder || '')}">
+        </div>`).join('');
+    }
+    set('tplSetupStatus', '');
+    this.showTemplatePane('setup');
+  }
+
+  /* The template's name, made unique among the devices ("Sonos speaker 2") */
+  templateDeviceName(tpl) {
+    const taken = (this.inventory?.devices || []).map(d => d.name).filter(n => typeof n === 'string');
+    return uniqueDeviceName(typeof tpl.name === 'string' && tpl.name ? tpl.name : 'Device', taken);
+  }
+
+  async createDeviceFromTemplate() {
+    const tpl = this.activeTemplate;
+    if (!tpl) return;
+    const stat = document.getElementById('tplSetupStatus');
+    /* the pane may show another template (or none) by the time the Hub answers: then the
+       status line and the fields are that pane's, and a failure goes to a toast */
+    const seq = this._tplPaneSeq;
+    const mine = () => seq === this._tplPaneSeq;
+    const say = text => { if (stat && mine()) stat.textContent = text; };
+    const fail = msg => {
+      if (!mine()) return showToast(msg, 'error');
+      if (stat) stat.innerHTML = `<span style="color:var(--danger)">${escapeHtml(msg)}</span>`;
+    };
+    const picked = [...document.querySelectorAll('.tpl-tr-chk')].filter(c => c.checked).map(c => c.value);
+    if (picked.length === 0) return fail(t('combined_pick_transport'));
+    const typed = {};
+    for (const f of setupFields(tpl)) typed[f.key] = document.getElementById(`tpl_f_${f.key}`)?.value ?? '';
+    const values = setupValues(tpl, typed);
+    const missing = missingSetupFields(tpl, values);
+    if (missing.length) return fail(tf('tpl_field_required', { field: missing[0].label || missing[0].key }));
+    const bad = badSetupFields(tpl, values);
+    if (bad.length) return fail(tf('tpl_field_invalid', { field: bad[0].label || bad[0].key }));
+    /* an emptied name field gives the unique default, as prefilled */
+    const name = (document.getElementById('tplDevName')?.value || '').trim() || this.templateDeviceName(tpl);
+    /* one request at a time: a second click made a second device (and a second plugin install) */
+    if (this._tplCreating) return;
+    this._tplCreating = true;
+    const btn = document.getElementById('btnTplCreate');
+    if (btn) btn.disabled = true;
+    try {
+      let pluginDef = null;
+      if (picked.includes('plugin')) {
+        const pid = tpl.transports.plugin?.id || '';
+        /* nothing in the status line while the dialog asks; the reason stays in the pane */
+        say('');
+        const report = { onInstall: () => say(tf('plg_downloading_installing', { id: pid })) };
+        pluginDef = await this.ensurePluginInstalled(pid, report);
+        if (!pluginDef) {
+          if (report.reason === 'failed') fail(tf('plg_installation_failed', { error: report.error }));
+          else if (report.reason === 'not_offered') fail(tf('combined_plugin_not_found', { id: pid }));
+          else say('');
+          return;
+        }
+      }
+      say(t('saving_new_device'));
+      const dev = buildDeviceFromTemplate(tpl, picked, values, pluginDef, name);
+      // JSON: the http / tcp connections and the command list are objects
+      const res = await this.client.postJson('/api/new-device', dev);
+      if (res && res.ok === false) throw new Error(res.error || t('failed_save_device_hub'));
+      const newId = res?.deviceId || res?.id;
+      showToast(t('tpl_created'), 'success');
+      if (mine()) this.closeTemplatePicker();
+      const box = document.getElementById('studioNewDeviceBox');
+      if (box) box.style.display = 'none';
+      await this.refreshData();
+      if (newId) this.selectedIrDeviceId = String(newId);
+      this.renderIrView(newId);
+    } catch (err) {
+      /* a 400 without a text (the Hub's {"ok":false}): say what to check */
+      const d = err.data;
+      const said = d && typeof d === 'object' && (d.error || d.message || d.reply);
+      fail(err.status === 400 && !said ? t('tpl_hub_refused') : tf('error_msg', { error: err.message }));
+    } finally {
+      this._tplCreating = false;
+      if (btn) btn.disabled = false;
     }
   }
 
