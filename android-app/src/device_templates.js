@@ -76,9 +76,39 @@ export function setupFields(t) {
   });
 }
 
+/* The host of an address as typed: a URL gives its host name ("http://user:pw@10.0.0.5:8080/x"
+   is 10.0.0.5, "http://[fe80::1]/" is fe80::1); without a scheme a path, "user@" and a ":port"
+   are dropped, "[fe80::1]:8080" is fe80::1, and a bare IPv6 address (two colons or more) stays. */
+export function hostFromTyped(v) {
+  let s = String(v);
+  const scheme = /^[a-z][a-z0-9+.-]*:\/\//i;
+  if (scheme.test(s)) {
+    try {
+      s = new URL(s).hostname;
+    } catch (_) {
+      s = s.replace(scheme, '');
+    }
+  }
+  s = s.replace(/[/?#].*$/, '');
+  s = s.slice(s.lastIndexOf('@') + 1);
+  const br = s.match(/^\[([^\]]*)\](?::\d*)?$/);
+  if (br) return br[1];
+  if ((s.match(/:/g) || []).length === 1) s = s.replace(/:\d*$/, '');
+  return s;
+}
+
+/* A number field's range: min / max of the template, else 1..65535 for the key "port" */
+function numberRange(f) {
+  const port = f.key.toLowerCase() === 'port';
+  return {
+    min: typeof f.min === 'number' ? f.min : (port ? 1 : -Infinity),
+    max: typeof f.max === 'number' ? f.max : (port ? 65535 : Infinity)
+  };
+}
+
 /* The setup values typed in, by field type, trimmed (empty: the default). A number field takes
-   only a whole number (else NaN, reported by badSetupFields); a host field drops a URL's
-   scheme and path ("http://10.0.0.5/" is 10.0.0.5). */
+   only a whole number (else NaN, reported by badSetupFields); a host field keeps only the host
+   (hostFromTyped). */
 export function setupValues(t, typed) {
   const out = {};
   for (const f of setupFields(t)) {
@@ -88,7 +118,7 @@ export function setupValues(t, typed) {
     if (f.type === 'number') {
       out[f.key] = v === '' ? '' : (/^-?\d+$/.test(v) ? Number(v) : NaN);
     } else {
-      if ((f.type === 'host' || f.key === 'host') && v) v = v.replace(/^[a-z][a-z0-9+.-]*:\/\//i, '').replace(/\/.*$/, '');
+      if ((f.type === 'host' || f.key === 'host') && v) v = hostFromTyped(v);
       out[f.key] = v;
     }
   }
@@ -100,12 +130,13 @@ export function missingSetupFields(t, values) {
   return setupFields(t).filter(f => f.required && (values[f.key] === '' || values[f.key] === undefined));
 }
 
-/* The number fields with a value that is not a whole number in the field's min..max */
+/* The number fields with a value that is not a whole number in the field's range (numberRange) */
 export function badSetupFields(t, values) {
   return setupFields(t).filter(f => {
     const v = values[f.key];
     if (f.type !== 'number' || v === '' || v === undefined) return false;
-    return !Number.isInteger(v) || (typeof f.min === 'number' && v < f.min) || (typeof f.max === 'number' && v > f.max);
+    const { min, max } = numberRange(f);
+    return !Number.isInteger(v) || v < min || v > max;
   });
 }
 

@@ -4,7 +4,8 @@
 //   name, {{key}} filled in (a whole-string number stays a number), plugin default commands added
 // - plugin default commands stand at the plugin's place in the transport order: plugin first,
 //   the default wins a name; another transport first, its template command wins (case ignored)
-// - typed values trimmed, a host typed as a URL cut to the host, a number field takes whole numbers
+// - typed values trimmed, a host typed as a URL cut to the host (also with a user, a port or IPv6
+//   brackets), a number field takes whole numbers, a field keyed port 1 to 65535
 // - {{constructor}} is no value; the device name is made unique
 // - required setup fields are reported; "Create device" posts the combined device as JSON, once
 // - template text is shown escaped
@@ -109,6 +110,14 @@ await t.check('typed values: trimmed, host from a URL, whole numbers only', asyn
   assert.equal(tpl.setupFields(T3).filter(f => f.key === 'host').length, 1, 'a key once');
   assert.deepEqual(tpl.setupFields({ setup: { fields: 'x' } }), [], 'fields that are no list');
   assert.equal(tpl.fillPlaceholders('{{constructor}}/{{toString}}', {}), '/');
+  for (const [typed, host] of [['http://192.168.1.50:8080', '192.168.1.50'], ['192.168.1.50:8080', '192.168.1.50'],
+    ['http://user:pw@kodi.local/jsonrpc', 'kodi.local'], ['user@10.0.0.7', '10.0.0.7'], ['http://[fe80::1]/', 'fe80::1'],
+    ['[fe80::1]:8080', 'fe80::1'], ['fe80::1', 'fe80::1'], ['tv.local', 'tv.local']]) {
+    assert.equal(tpl.setupValues(TPL, { host: typed }).host, host, `host typed as ${typed}`);
+  }
+  for (const [port, bad] of [['0', true], ['1', false], ['65535', false], ['65536', true], ['-1', true]]) {
+    assert.equal(tpl.badSetupFields(TPL, tpl.setupValues(TPL, { host: 'h', port })).length > 0, bad, `port ${port}`);
+  }
   assert.equal(tpl.uniqueDeviceName('Sonos speaker', ['sonos speaker', 'Sonos speaker 2']), 'Sonos speaker 3');
   assert.equal(tpl.uniqueDeviceName('Kodi', ['Sonos']), 'Kodi');
   const d = tpl.buildDeviceFromTemplate(TPL, ['tcp'], tpl.setupValues(TPL, { host: '1.2.3.4' }), null, ' Den / AVR ');
