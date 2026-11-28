@@ -1,0 +1,86 @@
+{
+  "version": "3.1.2",
+  "ota_installable": true,
+  "files": {
+    "bin/mips/hub_util": {
+      "size": 188824,
+      "md5": "dbe8c3d7557785929aee30a0a40c7822",
+      "sha256": "2daee19951c6af84c5e17f81085b8e2c111a7eab2f8aa461852e7d83c923d942"
+    },
+    "bin/mips/hub_daemon": {
+      "size": 777376,
+      "md5": "4c9ebfdc15e2c0a4314bf6dfdaa835eb",
+      "sha256": "b34f1d5a936ccdd3fb24c65ac3addc51c815abab473061c8e3cfb05ac72f60a2"
+    },
+    "bin/mips/hub_fetch": {
+      "size": 26292,
+      "md5": "f625eb5398610bd0402d39998c9efd69",
+      "sha256": "7a6677790735de95766e16fc5e6ab1313fbb3d855247a46daf1faed325a77b55"
+    },
+    "bin/mips/hub_rf": {
+      "size": 390812,
+      "md5": "1597418ddf81422023fa9c30f28f4dbb",
+      "sha256": "4b5c8d68c5f954a834fc6767548b05a5f7dc513725e92d69378245aafc855175"
+    },
+    "bin/mips/hub_btstack": {
+      "size": 393104,
+      "md5": "6eca39a087dc123abf3d6b6ce82e674c",
+      "sha256": "6429e51aeaad9227f088063160287c2ad90260d3ce126a5b31f3b95a37a5cea2"
+    },
+    "bin/mips/hub_sntp": {
+      "size": 188824,
+      "md5": "dbe8c3d7557785929aee30a0a40c7822",
+      "sha256": "2daee19951c6af84c5e17f81085b8e2c111a7eab2f8aa461852e7d83c923d942"
+    },
+    "bin/mips/hub_sync": {
+      "size": 188824,
+      "md5": "dbe8c3d7557785929aee30a0a40c7822",
+      "sha256": "2daee19951c6af84c5e17f81085b8e2c111a7eab2f8aa461852e7d83c923d942"
+    },
+    "bin/mips/mknod": {
+      "size": 188824,
+      "md5": "dbe8c3d7557785929aee30a0a40c7822",
+      "sha256": "2daee19951c6af84c5e17f81085b8e2c111a7eab2f8aa461852e7d83c923d942"
+    },
+    "bin/mips/register_ehci": {
+      "size": 188824,
+      "md5": "dbe8c3d7557785929aee30a0a40c7822",
+      "sha256": "2daee19951c6af84c5e17f81085b8e2c111a7eab2f8aa461852e7d83c923d942"
+    },
+    "bin/mips/eth_fix": {
+      "size": 188824,
+      "md5": "dbe8c3d7557785929aee30a0a40c7822",
+      "sha256": "2daee19951c6af84c5e17f81085b8e2c111a7eab2f8aa461852e7d83c923d942"
+    },
+    "lib/libbearssl.so.0": {
+      "size": 164268,
+      "md5": "c0463a65a53ac26c38d0fef0385c9300",
+      "sha256": "d3f65a2bbd37a030ac51d66a371ac01e3f18c92188ea3e14035b663d304b2b7f"
+    },
+    "bin/arm/remote_ui": {
+      "size": 491164,
+      "md5": "94fb0e75c61947f39baa52080d1bcf2d",
+      "sha256": "e3a57a466c746de7fbe9beff8eaa225466a9f4898d8c3ea8c241c8320edec7b1"
+    },
+    "bin/arm/remote_ui.ota.gz": {
+      "size": 441228,
+      "md5": "1bbc5c43c1029493bda132c26002a459",
+      "sha256": "cda392db9c796749608c66b8ce62c37bcf52f67a732f3486e56de99a5feb76ba"
+    },
+    "bin/arm/elite_ui.ota.gz": {
+      "size": 441228,
+      "md5": "1bbc5c43c1029493bda132c26002a459",
+      "sha256": "cda392db9c796749608c66b8ce62c37bcf52f67a732f3486e56de99a5feb76ba"
+    },
+    "www.tar.gz": {
+      "size": 618905,
+      "md5": "6dcc5ac8f0a682f8b61690756df1ca51",
+      "sha256": "54c69bfb68b64c52ffdc518da97e701256711f111574daadc194f6191bf14e67"
+    },
+    "hub_ota.tar.gz": {
+      "size": 2292774,
+      "md5": "ea035d72ae58c5af8bf3d871513f3fb6",
+      "sha256": "a650152c852e39e031f6df05f9c25c09e0a60224565974ec1041db38d3472eaf"
+    }
+  }
+}
