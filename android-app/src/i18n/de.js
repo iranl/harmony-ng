@@ -2170,4 +2170,5 @@ export default {
     "bt_pin_required": "{name} hat die PIN 0000 nicht angenommen. Die Kopplung am Gerät neu starten: Der Hub fragt dann hier nach dem angezeigten Code.",
     "bt_pair_select_device": "Gerät, mit dem der Host verknüpft wird",
     "btkey_cat_ps3": "PlayStation 3 (BD-Fernbedienung)",
+    "btkey_cat_ps3_note": "Nur für einen als PlayStation 3 gekoppelten Host: andere Hosts erhalten für diese Tasten nichts.",
 };

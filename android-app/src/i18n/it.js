@@ -2170,4 +2170,5 @@ export default {
     "bt_pin_required": "{name} non ha accettato il PIN 0000. Riavvia l'associazione sul dispositivo: l'Hub chiederà qui il codice mostrato.",
     "bt_pair_select_device": "Dispositivo da collegare all'host",
     "btkey_cat_ps3": "PlayStation 3 (telecomando BD)",
+    "btkey_cat_ps3_note": "Solo per un host associato come PlayStation 3: un altro host non riceve nulla per questi tasti.",
 };

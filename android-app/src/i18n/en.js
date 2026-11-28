@@ -2170,4 +2170,5 @@ export default {
     "bt_pin_required": "{name} did not accept PIN 0000. Start the pairing again on the device: the Hub then asks here for the code it shows.",
     "bt_pair_select_device": "Device to link the host to",
     "btkey_cat_ps3": "PlayStation 3 (BD Remote)",
+    "btkey_cat_ps3_note": "Only for a host paired as PlayStation 3: another host gets nothing for these keys.",
 };

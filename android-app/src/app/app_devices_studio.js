@@ -131,6 +131,9 @@ export const BT_STANDARD_KEY_PRESETS = [
     // a host paired with the PS3 profile (BD Remote Control); the keys above are translated for it
     category: 'PlayStation 3 (BD Remote)',
     categoryKey: 'btkey_cat_ps3',
+    // hub_btstack drops these codes for any other host (only its log says so)
+    note: 'Only for a host paired as PlayStation 3: another host gets nothing for these keys.',
+    noteKey: 'btkey_cat_ps3_note',
     keys: [
       { name: 'PS', code: 'PS3:43', desc: 'PS button (also wakes the PS3)' },
       { name: 'Triangle', code: 'PS3:5C', desc: 'Triangle (options)' },
@@ -1041,6 +1044,7 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
       html += `
         <div style="background: var(--bg-dark); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 8px 10px;">
           <div style="font-size: 11px; font-weight: 600; color: var(--text-dim); margin-bottom: 6px; text-transform: uppercase; letter-spacing: 0.5px;">${escapeHtml(group.categoryKey ? t(group.categoryKey) : group.category)}</div>
+          ${group.note ? `<div class="muted mini bt-preset-note" style="font-size: 11px; margin-bottom: 6px;">${escapeHtml(group.noteKey ? t(group.noteKey) : group.note)}</div>` : ''}
           <div style="display: flex; flex-direction: column; gap: 4px;">
       `;
 

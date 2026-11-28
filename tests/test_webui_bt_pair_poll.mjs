@@ -6,6 +6,8 @@
 //   the invalid-entry text, and only a dismissed prompt cancels the held request
 // - (pass 2, smaller point) only a host that was not known when pairing started is linked to the
 //   device: a host paired earlier that reconnects during pairing mode is not
+// - (pass 2, smaller point) the PS3 preset group of the device editor says it needs a host paired
+//   as PlayStation 3 (hub_btstack drops PS3 codes for any other host)
 // setInterval and window.prompt are the test's own: each 2 s tick is run by hand.
 // Runs in Node with a stand-in DOM: no browser, no Hub.
 import assert from 'node:assert/strict';
@@ -164,6 +166,15 @@ await t.check('the new host is linked, also while a known host is connected', as
   st.host = { addr: SHIELD.addr, name: 'Shield', connected: true, pairing: false };
   await pollTick(st);
   assert.deepEqual(links(), ['/api/bt-link-device {"bdaddr":"00:11:22:33:44:05","deviceId":"7"}']);
+});
+
+await t.check('the PS3 preset group carries its note, the other groups none', async () => {
+  const cont = document.createElement('div'); cont.id = 'btPresetsContainer'; body.appendChild(cont);
+  app.renderBtPresetsList({ id: '7', commands: [] });
+  const html = cont.innerHTML;
+  assert.equal((html.match(/bt-preset-note/g) || []).length, 1);
+  const note = html.indexOf(en.btkey_cat_ps3_note);
+  assert.ok(note > html.indexOf(en.btkey_cat_ps3) && note < html.indexOf('PS3:43'), 'the note under the PS3 heading');
 });
 
 t.finish();

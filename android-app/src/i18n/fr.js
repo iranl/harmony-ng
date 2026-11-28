@@ -2170,4 +2170,5 @@ export default {
     "bt_pin_required": "{name} n'a pas accepté le code PIN 0000. Relancez l'appairage sur l'appareil : le Hub demandera alors ici le code affiché.",
     "bt_pair_select_device": "Appareil à lier à l'hôte",
     "btkey_cat_ps3": "PlayStation 3 (télécommande BD)",
+    "btkey_cat_ps3_note": "Uniquement pour un hôte appairé comme PlayStation 3 : un autre hôte ne reçoit rien pour ces touches.",
 };
