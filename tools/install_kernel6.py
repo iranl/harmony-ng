@@ -70,6 +70,10 @@ BACKUP_PARTS = ("kernel", "kernel2", "root", "mfg", "data", "cache")
 BACKUP_MARK = "/tmp/k6_backup_done"
 
 
+def complete_backup(d: pathlib.Path) -> bool:
+    return all((d / f"{p}.bin").is_file() for p in BACKUP_PARTS)
+
+
 def size_walk_cmd(paths: tuple[str, ...]) -> str:
     """Shell command that prints the KB of the regular files under paths (sizes from "ls -ld",
     links not followed, dropbear*, scp and ssh left out). Shell builtins, ls and awk only: it runs
@@ -180,6 +184,7 @@ class Installer:
         self.rootfs_staged = False   # an earlier run staged this very image (prepare_staged)
         self.stale: tuple[str, ...] = ()   # staged files of another run, removed by stage()
         self.stale_kb = 0
+        self.backup_dir: pathlib.Path | None = None   # the stock-mode backup of this run
 
     def check_files(self) -> None:
         missing = [p for p in (self.flash, self.rootfs, self.hub_util, *(self.scripts / s for s in RESCUE_SCRIPTS))
@@ -382,7 +387,9 @@ class Installer:
                 raise SystemExit(f"Error: flash-image wrote nothing (exit {rc}): the old kernel is whole, the staged "
                                  "root file system image was removed again and HarmonyNG started again. Run this "
                                  "tool again.")
-            raise SystemExit(f"Error: flash-image wrote nothing (exit {rc}): the old kernel is whole and the Hub "
+            keep = (f" The backup for tools/rollback_kernel6.py is {self.backup_dir}: keep it (a run after a "
+                    "restart backs up the Hub as it is now)." if self.backup_dir else "")
+            raise SystemExit(f"Error: flash-image wrote nothing (exit {rc}): the old kernel is whole.{keep} The Hub "
                              "may be restarted (files removed for room come back with a deploy). The staged files "
                              "stay (the next run uses them). Run this tool again.")
         self.hub.run(": > /tmp/harmony_kernel_incomplete; true", check=False)
@@ -443,12 +450,21 @@ class Installer:
         need = self.from_stock_room()
         # A run before this one in the same boot took the backup (BACKUP_MARK, in RAM: a restart
         # clears it) and may have removed files since: that backup is the stock one, if it is here
-        prev = h.run(f"cat {BACKUP_MARK} 2>/dev/null; true").strip()
+        # and HarmonyNG is not back (STOCK_ERA_BIN removed hub_daemon, a deploy puts it back)
+        prev = h.run(f"[ -e /data/harmony/bin/hub_daemon ] || cat {BACKUP_MARK} 2>/dev/null; true").strip()
         bk = self.backups / prev if prev and "/" not in prev and prev not in (".", "..") else None
-        if bk and all((bk / f"{p}.bin").is_file() for p in BACKUP_PARTS):
+        if bk and complete_backup(bk):
             print(f"=== A run before this one backed the Hub up: no new backup. Backup for "
                   f"tools/rollback_kernel6.py: {bk} ===")
         else:
+            prepared = self.rootfs_staged or h.run(
+                "{ [ -d /data/harmony ] && [ ! -e /data/harmony/bin/hub_daemon ]; } || "
+                "[ -e /tmp/harmony_kernel_incomplete ] && echo y; true").strip() == "y"
+            if prepared:
+                older = sorted(str(d) for d in self.backups.glob(f"{h.host}-*") if complete_backup(d))
+                print("[!] An earlier run removed HarmonyNG's binaries (or left the kernel incomplete): this "
+                      "backup is not the Hub as it was. For a rollback keep the backup of the first run"
+                      + (": " + ", ".join(older) if older else " (none found in this folder)") + ".")
             bk = self.backups / f"{h.host}-{datetime.datetime.now():%Y%m%d-%H%M%S}"
             print(f"=== Backing up to {bk} ===")
             bk.mkdir(parents=True)
@@ -456,6 +472,7 @@ class Installer:
                 h.pull(h.mtd(part), bk / f"{part}.bin")
                 print(f"  {part}: {(bk / f'{part}.bin').stat().st_size} bytes")
             h.run(f"echo '{bk.name}' > {BACKUP_MARK}")
+        self.backup_dir = bk
         print("=== Stopping HarmonyNG, making room in the data partition ===")
         self.stop_services()
         self.make_room("/data", need, "", STOCK_ERA, REDEPLOYABLE, first=STOCK_ERA_BIN)

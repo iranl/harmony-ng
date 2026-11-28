@@ -358,9 +358,14 @@ class RunAgain(unittest.TestCase):
                 if remote.startswith("ls /lib/firmware"):
                     self.cmds.append(remote)
                     return "ok\n"
-                if remote.startswith(f"cat {ik.BACKUP_MARK}"):
+                if f"cat {ik.BACKUP_MARK}" in remote:
                     self.cmds.append(remote)
-                    return self.mark
+                    # the real "[ -e hub_daemon ] || cat MARK": nothing while HarmonyNG is back
+                    gated = remote.startswith("[ -e /data/harmony/bin/hub_daemon ] ||")
+                    return "" if self.daemon_back and gated else self.mark
+                if "harmony_kernel_incomplete ] && echo y" in remote:
+                    self.cmds.append(remote)
+                    return "y\n" if self.prepared else ""
                 if remote.startswith("for f in"):   # sizes of stale staged files
                     self.cmds.append(remote)
                     return self.stale_out
@@ -373,7 +378,7 @@ class RunAgain(unittest.TestCase):
             def mtd(self, name):
                 return "/dev/mtd1"
         h = Again(root, free=free)
-        h.mark, h.stale_out = "", "0\n"
+        h.mark, h.stale_out, h.daemon_back, h.prepared = "", "0\n", False, False
         return h
 
     def test_stock_rerun_uses_the_staged_image(self):
@@ -412,6 +417,58 @@ class RunAgain(unittest.TestCase):
         self.assertEqual(len([c for c in hub.cmds if c.startswith("pull ")]), 6)
         self.assertTrue(any(c.startswith("echo 'hub.invalid-") and ik.BACKUP_MARK in c for c in hub.cmds),
                         "the mark names the new backup")
+
+    def complete(self, name: str) -> pathlib.Path:
+        bk = self.root / "bk" / name
+        bk.mkdir(parents=True)
+        for p in ik.BACKUP_PARTS:
+            (bk / f"{p}.bin").write_bytes(b"")
+        return bk
+
+    def run_stock(self, hub):
+        import contextlib
+        import io
+        inst = ik.Installer(hub, self.root, self.root, None, self.root / "bk")
+        inst.rescue_bb = None
+        inst.write_kernel = lambda staged_root="": None
+        inst.restart = lambda: None
+        for s in ik.RESCUE_SCRIPTS:
+            (self.root / s).write_text("#!/bin/sh\n")
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            inst.from_stock()
+        return out.getvalue()
+
+    def test_marked_backup_not_reused_once_harmonyng_is_back(self):
+        # same boot, the old release deployed again (hub_daemon back): the Hub changed since
+        hub = self.hub(self.md5, free="5000")
+        hub.mark = self.complete("hub.invalid-20261128-120000").name + "\n"
+        hub.daemon_back = True
+        self.run_stock(hub)
+        self.assertEqual(len([c for c in hub.cmds if c.startswith("pull ")]), 6)
+
+    def test_backup_of_a_prepared_hub_warns_and_names_the_first(self):
+        # after a restart (mark gone) a run on a Hub an earlier run stripped: the new backup is not
+        # the Hub as it was; the older complete backup is named
+        first = self.complete("hub.invalid-20261128-120000")
+        hub = self.hub(self.md5, free="5000")   # image staged by the first run
+        out = self.run_stock(hub)
+        self.assertIn("this backup is not the Hub as it was", out)
+        self.assertIn(str(first), out)
+
+    def test_exit_3_names_the_backup_to_keep(self):
+        class Flash(FakeHub):
+            def run(self, remote, check=True, timeout=600):
+                self.cmds.append(remote)
+                return "rc=3\n" if "flash-image" in remote else ""
+
+            def mtd(self, name):
+                return "/dev/mtd1"
+        inst = ik.Installer(Flash(), self.root, self.root, None, self.root / "bk")
+        inst.backup_dir = self.root / "bk" / "hub.invalid-20261128-120000"
+        with self.assertRaises(SystemExit) as ctx:
+            inst.write_kernel()
+        self.assertIn("hub.invalid-20261128-120000: keep it", str(ctx.exception))
 
     def test_update_rerun_with_the_image_staged_needs_no_room_for_it(self):
         hub = self.hub(self.md5, free="50")
