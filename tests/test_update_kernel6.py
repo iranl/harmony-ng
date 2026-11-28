@@ -81,7 +81,7 @@ class ApplyKernel6(unittest.TestCase):
             "exit ${FLASH_RC:-0}\n")
         hub_util.chmod(0o755)
         func = "".join(function_text(n) for n in ("kernel6_fetch", "kernel6_incomplete", "kernel6_not_written",
-                                                  "apply_kernel6"))
+                                                  "kernel6_flash", "apply_kernel6"))
         func = re.sub(r"(?<![\w/.-])/(proc|cache|tmp|data)/", lambda m: f"{r}{m.group(0)}", func)
         harness = f"""
 TMPDIR='{r}/tmpdir'
@@ -501,6 +501,28 @@ class DoApplyKernel6(unittest.TestCase):
         self.assertEqual(self.u.version(), tua.NEW_VER)
         self.assertFalse(retry.exists())
         self.assertTrue(self.mark.exists())
+
+    def test_kill_during_the_kernel_write(self):
+        """The apply subshell killed with -9 while flash-image runs: apply_locked waits for the
+        orphaned writer before it lets go of the lock, keeps the incomplete mark (set before the
+        first try), drops the staged root file system and starts the services again"""
+        r = self.root
+        self.u.new_files["bin/hub_util"] = (
+            "#!/bin/sh\n"
+            "case \"$1\" in\n"
+            "  ota-verify) [ $# -eq 3 ] && sed -n 's/.*\"version\": *\"\\([^\"]*\\)\".*/\\1/p' \"$2\"; exit 0 ;;\n"
+            f"  flash-image) kill -9 $PPID; /bin/sleep 1; : > '{r}/writer_done'; exit 1 ;;\n"
+            "esac\nexit 1\n")
+        self.u.serve_bundle()
+        a = self.apply()
+        self.assertEqual(a.returncode, 137, a.stdout)
+        self.assertTrue((r / "writer_done").exists(), "the lock was let go while flash-image still ran")
+        self.assertIn("stopped during the kernel write", a.stdout)
+        self.assertTrue(self.mark.exists(), "no incomplete mark after a kill during the kernel write")
+        self.assertFalse((r / "cache/kernel6/rootfs.sqfs").exists())
+        self.assertFalse((r / "tmp/harmony_stop").exists())
+        self.assertFalse((r / "tmp/harmony_kernel_step").exists())
+        self.assertIn("init.sh restart", self.u.restarted())
 
     def test_retry_mark_of_another_version_is_dropped(self):
         """A retry mark that names neither the running version nor the release (another version
