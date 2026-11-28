@@ -119,8 +119,8 @@ def poll_cmd(pid: str, boot: str, log: str = "/tmp/rb/log") -> str:
     while the root partition is rewritten, nothing may be loadable from it. The boot id keeps a
     pid of another boot from counting. Without a pid: ps, as before."""
     if pid.isdigit():
-        alive = (f'b=""; read b < /proc/sys/kernel/random/boot_id 2>/dev/null; '
-                 f'if [ "$b" = "{boot}" ] && [ -d /proc/{pid} ]; then echo state=run; else echo state=gone; fi')
+        same_boot = f'b=""; read b < /proc/sys/kernel/random/boot_id 2>/dev/null; [ "$b" = "{boot}" ] && ' if boot else ""
+        alive = f'if {same_boot}[ -d /proc/{pid} ]; then echo state=run; else echo state=gone; fi' 
     else:
         alive = ("if [ \"$(ps | grep -c '[r]b/hub_util restore')\" != 0 ]; then echo state=run; "
                  "else echo state=gone; fi")
@@ -131,18 +131,21 @@ def poll_cmd(pid: str, boot: str, log: str = "/tmp/rb/log") -> str:
 
 def restore_state(out: str) -> tuple[str, str]:
     """From poll_cmd's output: ("done", kernel) on the stock kernel, ("writing", last log line)
-    while hub_util restore runs or restarts the Hub, ("stopped", last line) when it ended during
-    the write on the 6.18 system, ("not_started", last line) when it wrote nothing, ("", "")
-    without an answer."""
+    while hub_util restore runs, ("restarting", last line) when it wrote everything and restarts
+    the Hub, ("stopped", last line) when it ended during the write on the 6.18 system (also when
+    grep could not run: the root partition is being rewritten), ("not_started", last line) when
+    it wrote nothing, ("", "") without an answer."""
     kv = keyvals(out)
     rel, last = kv.get("rel", "").strip(), kv.get("last", "").strip()
     if rel.startswith("2.6.31"):
         return "done", rel
     if "state" not in kv:
         return "", ""
-    if kv["state"] == "run" or last.startswith("restore: written"):
+    if kv["state"] == "run":
         return "writing", last
-    if kv.get("wrote", "0").strip() not in ("", "0"):
+    if last.startswith("restore: written"):
+        return "restarting", last
+    if kv.get("wrote", "").strip() != "0":
         return "stopped", last
     return "not_started", last
 
@@ -165,6 +168,8 @@ def wait_restore(hub, pid: str, boot: str, sleep=time.sleep, now=time.time) -> N
             if state == "writing":
                 print(f"  still writing: {info}")
                 end = now() + 600
+            elif state == "restarting":
+                print(f"  written, the Hub restarts: {info}")   # no new limit: the restart must come
             elif state == "stopped":
                 raise SystemExit(f"Error: hub_util restore ended during the write ({info or 'no log'}): the flash is "
                                  "incomplete. Do not restart or unplug the Hub: run this tool again now, while the "

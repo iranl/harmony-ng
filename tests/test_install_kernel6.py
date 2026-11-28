@@ -473,6 +473,7 @@ class RollbackWait(unittest.TestCase):
                 self.assertIn("state=run", out)
                 self.assertEqual(rk.restore_state(out)[0], "writing")
                 self.assertIn("state=gone", run(p.pid, "another-boot"))
+                self.assertIn("state=run", run(p.pid, ""), "no boot id read: the pid alone")
             finally:
                 p.kill()
                 p.wait()
@@ -484,7 +485,9 @@ class RollbackWait(unittest.TestCase):
     def test_states(self):
         self.assertEqual(rk.restore_state("state=gone\nrel=2.6.31-g89d565c\nwrote=\nlast=\n")[0], "done")
         self.assertEqual(rk.restore_state("state=gone\nrel=6.18.65-harmony\nwrote=3\n"
-                                          "last=restore: written, restarting\n")[0], "writing")
+                                          "last=restore: written, restarting\n")[0], "restarting")
+        # grep could not run (root partition rewritten) and the process is gone: stopped, not "did not happen"
+        self.assertEqual(rk.restore_state("state=gone\nrel=\nwrote=\nlast=\n")[0], "stopped")
         self.assertEqual(rk.restore_state("state=gone\nrel=6.18.65-harmony\nwrote=0\n"
                                           "last=restore: nothing written\n")[0], "not_started")
         self.assertEqual(rk.restore_state(""), ("", ""), "no answer: ask again")
@@ -508,6 +511,20 @@ class RollbackWait(unittest.TestCase):
             rk.wait_restore(Hub(), "123", "b", sleep=sleep, now=lambda: t[0])
         self.assertIn("ended during the write", str(ctx.exception))
         self.assertIn("Do not restart", str(ctx.exception))
+
+    def test_restarting_does_not_wait_for_ever(self):
+        class Hub:
+            def reachable(self):
+                return True
+
+            def run(self, remote, check=True, timeout=600):
+                return "state=gone\nrel=6.18.65-harmony\nwrote=3\nlast=restore: written, restarting\n"
+        t = [0.0]
+
+        def sleep(sec):
+            t[0] += sec
+        rk.wait_restore(Hub(), "123", "b", sleep=sleep, now=lambda: t[0])   # returns at the limit
+        self.assertLess(t[0], 60 + 600 + 20)
 
 
 class DatacacheImage(unittest.TestCase):
