@@ -38,6 +38,9 @@ void bt_status_write(FILE *f, const bt_status_view_t *v) {
     fprintf(f, "  \"pin\": {\"state\": "); put_str(f, v->pin_state ? v->pin_state : "none");
     fprintf(f, ", \"addr\": "); put_str(f, v->pin_addr);
     fprintf(f, ", \"name\": "); put_str(f, v->pin_name);
+    fprintf(f, ", \"reason\": ");
+    if (v->pin_reason) put_str(f, v->pin_reason);
+    else fprintf(f, "null");
     fprintf(f, "},\n");
     fprintf(f, "  \"hosts\": [\n");
     for (int i = 0; i < v->nhosts && i < BT_STATUS_MAX_HOSTS; i++) {

@@ -276,6 +276,7 @@ void update_status(const char *state_str) {
     v.host_pairing = g_host_pairing;
     v.pin_state = pin_state_name(pin_state());
     v.pin_name = "";
+    v.pin_reason = pin_reason_name(pin_state_reason());
     if (pin_state() != PIN_STATE_NONE) {
         const uint8_t *pa = pin_state_addr();
         snprintf(v.pin_addr, sizeof(v.pin_addr), "%s", bd_addr_to_str(pa));

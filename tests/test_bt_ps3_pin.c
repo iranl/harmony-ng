@@ -51,6 +51,8 @@ static void test_pin(void) {
     CHECK(pin_on_request(ADDR_B, 0) == PIN_ACTION_DEFAULT, "host B's first request gets 0000 too");
     CHECK(pin_on_disconnect(ADDR_B) == PIN_REFUSED_DEFAULT, "B drops the link without a link key: it refused 0000");
     CHECK(pin_state() == PIN_STATE_REQUIRED && memcmp(pin_state_addr(), ADDR_B, 6) == 0, "the state says B wants its own code (pair again)");
+    CHECK(pin_state_reason() == PIN_REASON_DEFAULT_REFUSED && strcmp(pin_reason_name(pin_state_reason()), "default_refused") == 0,
+          "reason: B refused 0000");
     CHECK(!pin_take_reply("1234", a), "a PIN sent before B asks again is not used");
 
     CHECK(pin_on_request(ADDR_B, 1000) == PIN_ACTION_WAIT, "B's next request is held");
@@ -62,6 +64,8 @@ static void test_pin(void) {
 
     CHECK(pin_on_disconnect(ADDR_B) == PIN_REFUSED_CODE && pin_state() == PIN_STATE_REQUIRED && memcmp(pin_state_addr(), ADDR_B, 6) == 0,
           "B drops the link without a link key after the code: the code was wrong, pair again");
+    CHECK(pin_state_reason() == PIN_REASON_WRONG_PIN && strcmp(pin_reason_name(pin_state_reason()), "wrong_pin") == 0,
+          "reason: B refused the entered code");
     CHECK(pin_on_disconnect(ADDR_B) == PIN_REFUSED_NONE, "a second drop says nothing more");
     CHECK(pin_on_request(ADDR_B, 2000) == PIN_ACTION_WAIT && pin_take_reply("842632", a), "(B held again, a code sent)");
     pin_on_link_key(ADDR_B);
@@ -70,6 +74,7 @@ static void test_pin(void) {
     CHECK(!pin_take_timeout(5000 + PIN_WAIT_MS - 1, a), "the wait has not run out before PIN_WAIT_MS");
     CHECK(pin_take_timeout(5000 + PIN_WAIT_MS, a) && memcmp(a, ADDR_B, 6) == 0, "after PIN_WAIT_MS the request is rejected");
     CHECK(pin_state() == PIN_STATE_REQUIRED, "and the user is told to pair again");
+    CHECK(pin_state_reason() == PIN_REASON_NONE && pin_reason_name(pin_state_reason()) == NULL, "reason: none after the wait ran out");
 
     CHECK(pin_on_request(ADDR_B, 6000) == PIN_ACTION_WAIT, "(B held again)");
     CHECK(!pin_on_disconnect(ADDR_B) && pin_state() == PIN_STATE_REQUIRED && !pin_take_reply("1234", a),
@@ -426,12 +431,28 @@ static void test_hosts(void) {
     cJSON *pin = cJSON_GetObjectItem(j, "pin");
     CHECK(pin && strcmp(cJSON_GetObjectItem(pin, "state")->valuestring, "waiting") == 0 &&
           strcmp(cJSON_GetObjectItem(pin, "addr")->valuestring, "00:11:22:33:44:02") == 0, "pin: waiting, for B");
+    CHECK(pin && cJSON_IsNull(cJSON_GetObjectItem(pin, "reason")), "pin.reason: null while waiting");
     cJSON *hosts = cJSON_GetObjectItem(j, "hosts");
     CHECK(cJSON_GetArraySize(hosts) == 2 &&
           strcmp(cJSON_GetObjectItem(cJSON_GetArrayItem(hosts, 0), "profile")->valuestring, "ps3") == 0 &&
           strcmp(cJSON_GetObjectItem(cJSON_GetArrayItem(hosts, 1), "profile")->valuestring, "keyboard") == 0,
           "hosts carry their profile: A ps3, B keyboard");
     cJSON_Delete(j);
+    uint8_t a[6];
+    pin_take_reply("842631", a); /* B gets a code and drops the link without a key */
+    pin_on_disconnect(ADDR_B);
+    update_status("ready");
+    f = fopen(STATUS_FILE, "r");
+    n = f ? fread(st, 1, sizeof(st) - 1, f) : 0;
+    if (f) fclose(f);
+    st[n] = '\0';
+    j = cJSON_Parse(st);
+    pin = j ? cJSON_GetObjectItem(j, "pin") : NULL;
+    cJSON *reason = pin ? cJSON_GetObjectItem(pin, "reason") : NULL;
+    CHECK(pin && strcmp(cJSON_GetObjectItem(pin, "state")->valuestring, "required") == 0 && cJSON_IsString(reason) &&
+          strcmp(reason->valuestring, "wrong_pin") == 0, "pin: required, reason wrong_pin after a wrong code");
+    cJSON_Delete(j);
+    pin_forget(ADDR_B);
     pin_session_end();
 }
 

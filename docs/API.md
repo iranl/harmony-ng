@@ -1501,8 +1501,11 @@ Returns `hub_btstack`'s status (`/tmp/hub_btstack_status.json`) with four fields
 `devices.json`) with its address (`addr`), name, `connected`, `paired` (whether a link key is
 stored for it), `cid` and `profile` (what it paired the Hub as: `keyboard`, or `ps3` for the
 BD Remote Control, section 6.2); `host` is the host keys go to. `pin` is legacy PIN pairing
-(section 6.2a): `state` `none`, `required` (the host `addr`/`name` refused PIN 0000: pair it again
-from the host) or `waiting` (its PIN request is held for the code it shows). `target` and `remote` are the
+(section 6.2a): `state` `none`, `required` (the host `addr`/`name` refused PIN 0000 or the code
+entered for it: pair it again from the host) or `waiting` (its PIN request is held for the code it
+shows). `reason` says why the state is `required`: `default_refused` (it refused 0000) or
+`wrong_pin` (it refused the code entered); `null` otherwise (also when the 25 s ran out or the
+held host dropped the link). `target` and `remote` are the
 Bluetooth LE remote, not a host; `state` is that link's state. `hub_btstack` writes the file in
 `update_status()` through `bt_status_json.c`; the tests and fixtures use the same writer
 (`tests/bt_status_sample.c`).
@@ -1517,7 +1520,7 @@ Bluetooth LE remote, not a host; `state` is that link's state. `hub_btstack` wri
     "last_seen": 0,
     "remote": {"connected": true, "addr": "11:22:33:44:55:66"},
     "host": {"connected": true, "addr": "AA:BB:CC:DD:EE:FF", "name": "Media Player", "pairing": false},
-    "pin": {"state": "none", "addr": "", "name": ""},
+    "pin": {"state": "none", "addr": "", "name": "", "reason": null},
     "hosts": [
       {"addr": "AA:BB:CC:DD:EE:01", "name": "Television", "connected": false, "paired": true, "cid": 2, "profile": "keyboard"},
       {"addr": "AA:BB:CC:DD:EE:FF", "name": "Media Player", "connected": true, "paired": true, "cid": 6, "profile": "keyboard"}

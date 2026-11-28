@@ -58,7 +58,8 @@
     "pin": {
       "state": "none",
       "addr": "",
-      "name": ""
+      "name": "",
+      "reason": null
     },
     "hosts": [
       {

@@ -31,6 +31,13 @@ typedef enum {
     PIN_STATE_WAITING     /* a PIN request is held: send the code the host shows */
 } pin_state_t;
 
+/* Why the state is REQUIRED (bt-status pin.reason) */
+typedef enum {
+    PIN_REASON_NONE = 0,         /* not REQUIRED, or REQUIRED after the wait ran out or the held host dropped */
+    PIN_REASON_DEFAULT_REFUSED,  /* the host refused 0000 */
+    PIN_REASON_WRONG_PIN         /* the host refused the code the user entered */
+} pin_reason_t;
+
 typedef enum {
     PIN_ACTION_DEFAULT,   /* answer with PIN_DEFAULT now */
     PIN_ACTION_WAIT       /* hold the request until pin_take_reply / cancel / timeout */
@@ -71,6 +78,9 @@ pin_state_t pin_state(void);
 /* The host the state is about (REQUIRED or WAITING) */
 const uint8_t *pin_state_addr(void);
 const char *pin_state_name(pin_state_t s);
+pin_reason_t pin_state_reason(void);
+/* "default_refused", "wrong_pin", or NULL for PIN_REASON_NONE */
+const char *pin_reason_name(pin_reason_t r);
 
 #ifdef __cplusplus
 }
