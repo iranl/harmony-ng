@@ -1572,7 +1572,7 @@ as before. A host that drops the link after `0000` without a link key refused it
 `GET /api/bt-status` shows `pin.state` `required` for it, and pairing mode starts its 180 s again.
 Start the pairing again on the host: its next PIN request is held (`pin.state` `waiting`) until
 this route sends the code, cancels, or 25 s pass (then the request is rejected and the state is
-`required` again; also when the host drops the link while it waits). Hosts that refused `0000`
+`required` again; also when the host drops the link while it waits, or after a wrong code). Hosts that refused `0000`
 are remembered until `hub_btstack` restarts, so pairing them again asks for the code at the first
 try; a cancelled entry and Forget clear that (pairing mode ending while a request is held does
 not). A second host's PIN request replaces a held one, which is then rejected. Each refusal gives

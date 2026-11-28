@@ -49,11 +49,18 @@ void bt_pin_request(bd_addr_t addr) {
 }
 
 void bt_pin_link_dropped(const uint8_t addr[6], uint8_t reason) {
-    if (!g_host_pairing || !pin_on_disconnect(addr)) return;
-    /* got 0000 and dropped the link without a key: it wants its own code */
-    char msg[160];
-    snprintf(msg, sizeof(msg), "Classic BT: %s refused PIN '" PIN_DEFAULT "' (reason 0x%02x): pair it again from the host and enter the code it shows",
-             bd_addr_to_str(addr), reason);
+    if (!g_host_pairing) return;
+    pin_refusal_t what = pin_on_disconnect(addr);
+    if (what == PIN_REFUSED_NONE) return;
+    /* got 0000 or the typed code and dropped the link without a key: it wants (another try at) its own code */
+    char msg[192];
+    if (what == PIN_REFUSED_CODE) {
+        snprintf(msg, sizeof(msg), "Classic BT: %s did not accept the entered PIN (reason 0x%02x): pair it again from the host and enter the code it shows",
+                 bd_addr_to_str(addr), reason);
+    } else {
+        snprintf(msg, sizeof(msg), "Classic BT: %s refused PIN '" PIN_DEFAULT "' (reason 0x%02x): pair it again from the host and enter the code it shows",
+                 bd_addr_to_str(addr), reason);
+    }
     log_msg(msg);
     pairing_timeout_restart();
 }

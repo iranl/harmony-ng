@@ -49,7 +49,7 @@ static void test_pin(void) {
 
     CHECK(!pin_on_disconnect(ADDR_C), "a link that drops without a PIN request is no refusal");
     CHECK(pin_on_request(ADDR_B, 0) == PIN_ACTION_DEFAULT, "host B's first request gets 0000 too");
-    CHECK(pin_on_disconnect(ADDR_B), "B drops the link without a link key: it refused 0000");
+    CHECK(pin_on_disconnect(ADDR_B) == PIN_REFUSED_DEFAULT, "B drops the link without a link key: it refused 0000");
     CHECK(pin_state() == PIN_STATE_REQUIRED && memcmp(pin_state_addr(), ADDR_B, 6) == 0, "the state says B wants its own code (pair again)");
     CHECK(!pin_take_reply("1234", a), "a PIN sent before B asks again is not used");
 
@@ -60,6 +60,12 @@ static void test_pin(void) {
     CHECK(pin_take_reply("842631", a) && memcmp(a, ADDR_B, 6) == 0 && pin_state() == PIN_STATE_NONE,
           "six digits answer B's request");
 
+    CHECK(pin_on_disconnect(ADDR_B) == PIN_REFUSED_CODE && pin_state() == PIN_STATE_REQUIRED && memcmp(pin_state_addr(), ADDR_B, 6) == 0,
+          "B drops the link without a link key after the code: the code was wrong, pair again");
+    CHECK(pin_on_disconnect(ADDR_B) == PIN_REFUSED_NONE, "a second drop says nothing more");
+    CHECK(pin_on_request(ADDR_B, 2000) == PIN_ACTION_WAIT && pin_take_reply("842632", a), "(B held again, a code sent)");
+    pin_on_link_key(ADDR_B);
+    CHECK(pin_on_disconnect(ADDR_B) == PIN_REFUSED_NONE && pin_state() == PIN_STATE_NONE, "B took that code (link key): a later drop is no refusal");
     CHECK(pin_on_request(ADDR_B, 5000) == PIN_ACTION_WAIT, "B asks again later: held at once (no 0000 round)");
     CHECK(!pin_take_timeout(5000 + PIN_WAIT_MS - 1, a), "the wait has not run out before PIN_WAIT_MS");
     CHECK(pin_take_timeout(5000 + PIN_WAIT_MS, a) && memcmp(a, ADDR_B, 6) == 0, "after PIN_WAIT_MS the request is rejected");
@@ -220,7 +226,13 @@ static void test_glue(void) {
         CHECK(s_pin_reply_ptr && strcmp(s_pin_reply_ptr, "0123456789012345") == 0 && !(s_pin_reply_ptr >= cmd && s_pin_reply_ptr < cmd + sizeof(cmd)),
               "the digits BTstack keeps outlive the command buffer");
     }
+    clock_to(SEC(10070));
+    bt_pin_link_dropped(ADDR_A, 0x05);
+    CHECK(pin_state() == PIN_STATE_REQUIRED && log_has("00:11:22:33:44:01 did not accept the entered PIN") && s_pair_deadline == SEC(10070) + PAIRING_TIMEOUT_MS,
+          "A drops the link after that code without a key: wrong code, pair again (state required), pairing mode gets its time again");
+    reset_calls();
     bt_pin_request((uint8_t *)ADDR_A);
+    CHECK(s_ncalls == 0 && pin_state() == PIN_STATE_WAITING, "A's next request is held for the code again");
     s_pin_reply_rc = 0x0c;
     bt_pin_command("pin_reply 1234");
     s_pin_reply_rc = 0;

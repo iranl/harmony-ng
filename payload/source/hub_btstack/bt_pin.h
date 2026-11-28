@@ -36,14 +36,21 @@ typedef enum {
     PIN_ACTION_WAIT       /* hold the request until pin_take_reply / cancel / timeout */
 } pin_action_t;
 
+typedef enum {
+    PIN_REFUSED_NONE = 0,  /* no refusal: the drop says nothing about the PIN */
+    PIN_REFUSED_DEFAULT,   /* it got 0000 and dropped without a link key */
+    PIN_REFUSED_CODE       /* it got the user's code and dropped without a link key: wrong code */
+} pin_refusal_t;
+
 /* A PIN request from addr during host pairing */
 pin_action_t pin_on_request(const uint8_t addr[6], uint32_t now_ms);
 /* addr got a link key: it paired, with 0000 or with the code */
 void pin_on_link_key(const uint8_t addr[6]);
-/* addr's link dropped; true when that was a refusal of 0000 (state becomes REQUIRED) */
-bool pin_on_disconnect(const uint8_t addr[6]);
+/* addr's link dropped; a refusal of 0000 or of the user's code makes the state REQUIRED */
+pin_refusal_t pin_on_disconnect(const uint8_t addr[6]);
 /* The digits for the held request: true and the host's address when one waits and pin is
- * 1..PIN_MAX_LEN digits. The request is answered then (state back to NONE). */
+ * 1..PIN_MAX_LEN digits. The request is answered then (state back to NONE; REQUIRED again if the
+ * host drops the link without a link key). */
 bool pin_take_reply(const char *pin, uint8_t addr_out[6]);
 /* The user cancelled: true and the address when a request was held, which then gets a negative
  * reply; that host gets 0000 first again next time */

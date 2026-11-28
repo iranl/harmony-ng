@@ -9,6 +9,10 @@ static int s_pin_ntried;
  * pairing mode timed out, or later) asks for its code at the first try */
 static uint8_t s_pin_need[PIN_MAX_HOSTS][6];
 static int s_pin_nneed;
+/* Hosts that got the user's code in this session and have no link key yet: a drop now means the
+ * code was wrong */
+static uint8_t s_pin_coded[PIN_MAX_HOSTS][6];
+static int s_pin_ncoded;
 
 static pin_state_t s_pin_state = PIN_STATE_NONE;
 static uint8_t s_pin_addr[6];
@@ -49,6 +53,8 @@ bool pin_valid(const char *pin) {
 }
 
 pin_action_t pin_on_request(const uint8_t addr[6], uint32_t now_ms) {
+    /* it got the code and asks again: the code was wrong, it is held again below */
+    pin_list_drop(s_pin_coded, &s_pin_ncoded, addr);
     if (pin_list_find(s_pin_tried, s_pin_ntried, addr) >= 0) {
         /* it got 0000 and asks again without a link key: it refused 0000 and tries again on the
          * same link (a host that dropped the link is caught by pin_on_disconnect) */
@@ -68,30 +74,41 @@ pin_action_t pin_on_request(const uint8_t addr[6], uint32_t now_ms) {
 
 void pin_on_link_key(const uint8_t addr[6]) {
     pin_list_drop(s_pin_tried, &s_pin_ntried, addr);
+    pin_list_drop(s_pin_coded, &s_pin_ncoded, addr);
     if (s_pin_state != PIN_STATE_NONE && memcmp(s_pin_addr, addr, 6) == 0) s_pin_state = PIN_STATE_NONE;
 }
 
-bool pin_on_disconnect(const uint8_t addr[6]) {
+pin_refusal_t pin_on_disconnect(const uint8_t addr[6]) {
     if (s_pin_state == PIN_STATE_WAITING && memcmp(s_pin_addr, addr, 6) == 0) {
         /* the held host gave up: a code sent now would reach nobody */
         s_pin_state = PIN_STATE_REQUIRED;
-        return false;
+        return PIN_REFUSED_NONE;
     }
-    if (pin_list_find(s_pin_tried, s_pin_ntried, addr) < 0) return false;
-    pin_list_drop(s_pin_tried, &s_pin_ntried, addr);
+    pin_refusal_t what = PIN_REFUSED_NONE;
+    if (pin_list_find(s_pin_coded, s_pin_ncoded, addr) >= 0) {
+        pin_list_drop(s_pin_coded, &s_pin_ncoded, addr);
+        what = PIN_REFUSED_CODE;
+    } else if (pin_list_find(s_pin_tried, s_pin_ntried, addr) >= 0) {
+        pin_list_drop(s_pin_tried, &s_pin_ntried, addr);
+        what = PIN_REFUSED_DEFAULT;
+    } else {
+        return PIN_REFUSED_NONE;
+    }
     pin_list_add(s_pin_need, &s_pin_nneed, addr);
     /* a request held for another host stays the one shown */
     if (s_pin_state != PIN_STATE_WAITING) {
         s_pin_state = PIN_STATE_REQUIRED;
         memcpy(s_pin_addr, addr, 6);
     }
-    return true;
+    return what;
 }
 
 bool pin_take_reply(const char *pin, uint8_t addr_out[6]) {
     if (s_pin_state != PIN_STATE_WAITING || !pin_valid(pin)) return false;
     memcpy(addr_out, s_pin_addr, 6);
     s_pin_state = PIN_STATE_NONE;
+    /* until its link key comes: a drop before that means the code was wrong */
+    pin_list_add(s_pin_coded, &s_pin_ncoded, addr_out);
     return true;
 }
 
@@ -111,6 +128,7 @@ bool pin_take_cancel(uint8_t addr_out[6]) {
 
 void pin_forget(const uint8_t addr[6]) {
     pin_list_drop(s_pin_tried, &s_pin_ntried, addr);
+    pin_list_drop(s_pin_coded, &s_pin_ncoded, addr);
     pin_list_drop(s_pin_need, &s_pin_nneed, addr);
     if (s_pin_state != PIN_STATE_NONE && memcmp(s_pin_addr, addr, 6) == 0) s_pin_state = PIN_STATE_NONE;
 }
@@ -125,6 +143,7 @@ bool pin_take_timeout(uint32_t now_ms, uint8_t addr_out[6]) {
 
 void pin_session_end(void) {
     s_pin_ntried = 0;
+    s_pin_ncoded = 0;
     s_pin_state = PIN_STATE_NONE;
 }
 
