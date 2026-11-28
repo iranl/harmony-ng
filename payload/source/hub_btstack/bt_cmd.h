@@ -24,10 +24,16 @@ void pairing_timeout_cancel(void);
 #define PAIRING_MAX_MS (2 * PAIRING_TIMEOUT_MS)
 void pairing_timeout_restart(void);
 
-/* In bt_main.c (they touch the SDP records and the HCI PIN replies):
+/* In bt_main.c (it touches the SDP records):
  * what the Hub offers itself as while pairing: name, class of device and SDP records of the
  * keyboard or of the BD Remote (BT_PROFILE_*); back to the keyboard when pairing ends */
 void bt_set_pairing_profile(uint8_t profile);
+/* In bt_pin_hci.c (the HCI PIN replies; bt_pin.c keeps the state):
+ * a PIN code request from addr while pairing mode is on: 0000 at once, or held for the code */
+void bt_pin_request(bd_addr_t addr);
+/* a host's link dropped (reason: the HCI reason code); while pairing, a host that got a PIN and
+ * no link key wants its own code: say so and give the user time to pair it again */
+void bt_pin_link_dropped(const uint8_t addr[6], uint8_t reason);
 /* "pin_reply <digits>" / "pin_cancel": the answer to a held PIN request (bt_pin.h) */
 void bt_pin_command(const char *cmd);
 /* Pairing mode ended: a held PIN request gets a negative reply, the session is forgotten */

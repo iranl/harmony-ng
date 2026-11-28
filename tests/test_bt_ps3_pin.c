@@ -9,8 +9,11 @@
  *     hid-sony.c; keyboard and consumer keys translated; the stock descriptor's length
  *   - hub_btstack: a PS3 host gets BD Remote reports for named keys, KBD, CONSUMER and PS3 lines
  *     (a keyboard host keeps keyboard reports); the profile file; pair_host_on profile=ps3; the
- *     PIN commands; the status file's profile and pin fields */
+ *     PIN commands; the status file's profile and pin fields
+ *   - the HCI side (bt_pin_hci.c): what the controller is told for each PIN request, a typed code,
+ *     a cancel, the timeout and the end of pairing mode, on the test's own clock */
 #define TEST_DIR "/tmp/hng_bt_ps3_pin_test"
+#define BT_FAKE_PIN_HCI
 #include "bt_fake_btstack.h"
 
 #include "../payload/source/hub_btstack/bt_state.c"
@@ -18,6 +21,7 @@
 #include "../payload/source/hub_btstack/bt_hid_queue.c"
 #include "../payload/source/hub_btstack/bt_cmd.c"
 #include "../payload/source/hub_btstack/bt_pairing.c"
+#include "../payload/source/hub_btstack/bt_pin_hci.c"
 
 #include <sys/stat.h>
 
@@ -136,6 +140,121 @@ static void fifo_lines(const char *text) {
     poll_bthid_fifo();
 }
 
+/* the log has a line that contains needle */
+static bool log_has(const char *needle) {
+    FILE *f = fopen(LOG_FILE, "r");
+    char line[512];
+    bool found = false;
+    while (f && fgets(line, sizeof(line), f)) {
+        if (strstr(line, needle)) found = true;
+    }
+    if (f) fclose(f);
+    return found;
+}
+
+/* ---- the test's clock: a timer fires at the time of its add plus its timeout ---- */
+static uint32_t s_pair_deadline, s_pin_deadline;
+static void on_add_timer(btstack_timer_source_t *ts) {
+    if (ts == &g_pairing_timer) s_pair_deadline = s_now_ms + ts->timeout;
+    if (ts == &s_pin_timer) s_pin_deadline = s_now_ms + ts->timeout;
+}
+/* run the clock to t_ms, firing the pairing and PIN timers in order */
+static void clock_to(uint32_t t_ms) {
+    for (;;) {
+        btstack_timer_source_t *next = NULL;
+        uint32_t when = 0;
+        if (g_pairing_timer.armed && (int32_t)(s_pair_deadline - t_ms) <= 0) { next = &g_pairing_timer; when = s_pair_deadline; }
+        if (s_pin_timer.armed && (int32_t)(s_pin_deadline - t_ms) <= 0 && (!next || (int32_t)(s_pin_deadline - when) < 0)) {
+            next = &s_pin_timer;
+            when = s_pin_deadline;
+        }
+        if (!next) break;
+        s_now_ms = when;
+        next->armed = false;
+        next->process(next);
+    }
+    s_now_ms = t_ms;
+}
+#define SEC(x) ((uint32_t)((x) * 1000))
+
+static void pin_reset(void) {
+    pin_forget(ADDR_A);
+    pin_forget(ADDR_B);
+    pin_forget(ADDR_C);
+    pin_session_end();
+    btstack_run_loop_remove_timer(&s_pin_timer);
+    reset_calls();
+}
+
+static void test_glue(void) {
+    printf("[-] the HCI side of PIN pairing (bt_pin_hci.c)\n");
+    s_fake_on_add_timer = on_add_timer;
+    pin_reset();
+    s_now_ms = SEC(10000);
+    execute_btstack_cmd("pair_host_on Probe");
+    reset_calls();
+    bt_pin_request((uint8_t *)ADDR_A);
+    CHECK(count_calls("pin_response 00:11:22:33:44:01 0000") == 1 && pin_state() == PIN_STATE_NONE, "a first request is answered with 0000 at once");
+    clock_to(SEC(10002));
+    bt_pin_link_dropped(ADDR_A, 0x05);
+    CHECK(pin_state() == PIN_STATE_REQUIRED && log_has("00:11:22:33:44:01 refused PIN '0000'"), "the host drops the link without a key: refused, pair again");
+    CHECK(g_pairing_timer.armed && s_pair_deadline == SEC(10002) + PAIRING_TIMEOUT_MS, "and pairing mode gets its time again");
+    reset_calls();
+    clock_to(SEC(10060));
+    bt_pin_request((uint8_t *)ADDR_A);
+    CHECK(s_ncalls == 0 && pin_state() == PIN_STATE_WAITING && s_pin_timer.armed && s_pin_deadline == SEC(10060) + PIN_WAIT_MS,
+          "its next request is held for PIN_WAIT_MS, nothing told to the controller yet");
+    bt_pin_command("pin_reply 12 4");
+    CHECK(s_ncalls == 0 && pin_state() == PIN_STATE_WAITING && log_has("pin_reply: not 1 to 16 digits, ignored"), "\"12 4\" is no PIN: ignored, still held");
+    {
+        char cmd[64];
+        snprintf(cmd, sizeof(cmd), "pin_reply 0123456789012345");
+        bt_pin_command(cmd);
+        memset(cmd, 'X', sizeof(cmd) - 1);
+        CHECK(count_calls("pin_response 00:11:22:33:44:01 0123456789012345") == 1 && !s_pin_timer.armed && pin_state() == PIN_STATE_NONE,
+              "the typed code goes to the host, the wait ends");
+        CHECK(s_pin_reply_ptr && strcmp(s_pin_reply_ptr, "0123456789012345") == 0 && !(s_pin_reply_ptr >= cmd && s_pin_reply_ptr < cmd + sizeof(cmd)),
+              "the digits BTstack keeps outlive the command buffer");
+    }
+    bt_pin_request((uint8_t *)ADDR_A);
+    s_pin_reply_rc = 0x0c;
+    bt_pin_command("pin_reply 1234");
+    s_pin_reply_rc = 0;
+    CHECK(log_has("PIN reply to 00:11:22:33:44:01 not sent (BTstack error 0x0c)"), "a reply BTstack does not take is logged");
+
+    reset_calls();
+    clock_to(SEC(10100));
+    bt_pin_request((uint8_t *)ADDR_A);
+    clock_to(SEC(10100) + PIN_WAIT_MS - 1);
+    CHECK(s_ncalls == 0 && pin_state() == PIN_STATE_WAITING, "no answer before PIN_WAIT_MS");
+    clock_to(SEC(10100) + PIN_WAIT_MS);
+    CHECK(count_calls("pin_negative 00:11:22:33:44:01") == 1 && pin_state() == PIN_STATE_REQUIRED && log_has("no PIN entered for 00:11:22:33:44:01"),
+          "then the request is rejected and the user told to pair again");
+
+    reset_calls();
+    bt_pin_request((uint8_t *)ADDR_A);
+    bt_pin_request((uint8_t *)ADDR_C); /* C: a first request, 0000 */
+    bt_pin_link_dropped(ADDR_C, 0x05);
+    CHECK(pin_state() == PIN_STATE_WAITING && memcmp(pin_state_addr(), ADDR_A, 6) == 0, "a refusal by C while A is held keeps A's code box");
+    reset_calls();
+    bt_pin_request((uint8_t *)ADDR_C);
+    CHECK(count_calls("pin_negative 00:11:22:33:44:01") == 1 && pin_state() == PIN_STATE_WAITING && memcmp(pin_state_addr(), ADDR_C, 6) == 0,
+          "C asks while A is held: A gets its answer (rejected), C is held");
+    reset_calls();
+    bt_pin_command("pin_cancel");
+    CHECK(count_calls("pin_negative 00:11:22:33:44:03") == 1 && pin_state() == PIN_STATE_NONE && !s_pin_timer.armed, "pin_cancel rejects C's request");
+
+    bt_pin_request((uint8_t *)ADDR_A);
+    reset_calls();
+    execute_btstack_cmd("pair_host_off");
+    CHECK(count_calls("pin_negative 00:11:22:33:44:01") == 1 && pin_state() == PIN_STATE_NONE && !s_pin_timer.armed,
+          "pairing mode ends while A is held: A's request is rejected");
+    bt_pin_link_dropped(ADDR_B, 0x05);
+    CHECK(pin_state() == PIN_STATE_NONE, "a link that drops outside pairing mode says nothing");
+    pin_reset();
+    s_fake_on_add_timer = NULL;
+}
+
 static void test_hosts(void) {
     printf("[-] a PS3 host gets BD Remote reports\n");
     setup_hosts();
@@ -199,9 +318,14 @@ static void test_hosts(void) {
     CHECK(!g_pairing_timer.armed, "a refusal that would run past PAIRING_MAX_MS does not restart it");
     execute_btstack_cmd("pair_host_off");
     execute_btstack_cmd("pin_reply 842631");
-    CHECK(strcmp(s_pin_cmd, "pin_reply 842631") == 0, "pin_reply goes to the PIN handler");
+    CHECK(log_has("pin_reply: no PIN request is waiting, ignored"), "pin_reply goes to the PIN handler (nothing held: ignored)");
+    pin_on_request(ADDR_C, 0); /* 0000, refused, then held */
+    pin_on_disconnect(ADDR_C);
+    pin_on_request(ADDR_C, 0);
+    reset_calls();
     fifo_lines("pin_cancel\n");
-    CHECK(strcmp(s_pin_cmd, "pin_cancel") == 0, "pin_cancel on the pipe too");
+    CHECK(count_calls("pin_negative 00:11:22:33:44:03") == 1 && pin_state() == PIN_STATE_NONE, "pin_cancel on the pipe too");
+    pin_forget(ADDR_C);
 
     printf("[-] the status file\n");
     setup_hosts();
@@ -238,6 +362,7 @@ int main(void) {
     test_pin();
     test_reports();
     test_hosts();
+    test_glue();
     if (g_bthid_fifo_fd >= 0) close(g_bthid_fifo_fd);
     if (system("rm -rf " TEST_DIR) != 0) return 1;
     if (s_fail) return 1;

@@ -154,90 +154,6 @@ void bt_set_pairing_profile(uint8_t profile) {
     }
 }
 
-/* ---- Legacy PIN pairing (bt_pin.h): 0000 first, the host's own code when it refuses that ---- */
-static btstack_timer_source_t s_pin_timer;
-
-static void pin_timer_handler(btstack_timer_source_t *ts) {
-    UNUSED(ts);
-    bd_addr_t addr;
-    if (pin_take_timeout(btstack_run_loop_get_time_ms(), addr)) {
-        char msg[128];
-        snprintf(msg, sizeof(msg), "Classic BT: no PIN entered for %s in %d s -> rejecting", bd_addr_to_str(addr), PIN_WAIT_MS / 1000);
-        log_msg(msg);
-        gap_pin_code_negative(addr);
-        update_status(app_state == APP_READY ? "ready" : "standby");
-    }
-}
-
-static void pin_request(bd_addr_t addr) {
-    char msg[160];
-    bd_addr_t held;
-    bool other_held = pin_state() == PIN_STATE_WAITING && memcmp(pin_state_addr(), addr, 6) != 0;
-    if (other_held) memcpy(held, pin_state_addr(), 6);
-    if (pin_on_request(addr, btstack_run_loop_get_time_ms()) == PIN_ACTION_DEFAULT) {
-        snprintf(msg, sizeof(msg), "Classic BT: PIN code requested by %s -> sending default '" PIN_DEFAULT "'", bd_addr_to_str(addr));
-        log_msg(msg);
-        gap_pin_code_response(addr, PIN_DEFAULT);
-        return;
-    }
-    snprintf(msg, sizeof(msg), "Classic BT: PIN code requested by %s, which refused '" PIN_DEFAULT "' -> waiting %d s for the code it shows",
-             bd_addr_to_str(addr), PIN_WAIT_MS / 1000);
-    log_msg(msg);
-    if (other_held) {
-        /* one code box: the host held before gets its answer now instead of none */
-        snprintf(msg, sizeof(msg), "Classic BT: PIN request of %s replaced -> rejecting it", bd_addr_to_str(held));
-        log_msg(msg);
-        gap_pin_code_negative(held);
-    }
-    pairing_timeout_restart();
-    btstack_run_loop_remove_timer(&s_pin_timer);
-    btstack_run_loop_set_timer_handler(&s_pin_timer, pin_timer_handler);
-    btstack_run_loop_set_timer(&s_pin_timer, PIN_WAIT_MS);
-    btstack_run_loop_add_timer(&s_pin_timer);
-    update_status(app_state == APP_READY ? "ready" : "standby");
-}
-
-void bt_pin_command(const char *cmd) {
-    bd_addr_t addr;
-    char msg[128];
-    if (strncasecmp(cmd, "pin_cancel", 10) == 0) {
-        if (pin_take_cancel(addr)) {
-            btstack_run_loop_remove_timer(&s_pin_timer);
-            snprintf(msg, sizeof(msg), "Classic BT: PIN entry for %s cancelled -> rejecting", bd_addr_to_str(addr));
-            log_msg(msg);
-            gap_pin_code_negative(addr);
-        }
-        update_status(app_state == APP_READY ? "ready" : "standby");
-        return;
-    }
-    const char *pin = cmd + 9;
-    while (*pin == ' ') pin++;
-    if (!pin_take_reply(pin, addr)) {
-        log_msg(pin_state() == PIN_STATE_WAITING ? "pin_reply: not 1 to 16 digits, ignored"
-                                                 : "pin_reply: no PIN request is waiting, ignored");
-        return;
-    }
-    btstack_run_loop_remove_timer(&s_pin_timer);
-    /* BTstack keeps the pointer and copies the digits only when hci_run() sends the reply,
-     * which can be later than this call: they must outlive the command buffer */
-    static char s_pin_reply[PIN_MAX_LEN + 1];
-    snprintf(s_pin_reply, sizeof(s_pin_reply), "%s", pin);
-    snprintf(msg, sizeof(msg), "Classic BT: sending the entered PIN (%u digits) to %s", (unsigned)strlen(s_pin_reply), bd_addr_to_str(addr));
-    log_msg(msg);
-    int err = gap_pin_code_response(addr, s_pin_reply);
-    if (err) {
-        snprintf(msg, sizeof(msg), "Classic BT: PIN reply to %s not sent (BTstack error 0x%02x)", bd_addr_to_str(addr), err);
-        log_msg(msg);
-    }
-    update_status(app_state == APP_READY ? "ready" : "standby");
-}
-
-void bt_pin_pairing_end(void) {
-    bd_addr_t addr;
-    btstack_run_loop_remove_timer(&s_pin_timer);
-    if (pin_take_cancel(addr)) gap_pin_code_negative(addr);
-    pin_session_end();
-}
 #include "bt_remote.h"
 #include "bt_listen.h"
 
@@ -503,14 +419,8 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
                 log_msg(msg);
                 bool host_cleared = false;
                 for (int i = 0; i < MAX_HOST_CONNS; i++) {
-                    if (disconn_handle != HCI_CON_HANDLE_INVALID && g_hosts[i].acl_handle == disconn_handle &&
-                        g_host_pairing && pin_on_disconnect(g_hosts[i].addr)) {
-                        /* got 0000 and dropped the link without a key: it wants its own code */
-                        char pmsg[160];
-                        snprintf(pmsg, sizeof(pmsg), "Classic BT: %s refused PIN '" PIN_DEFAULT "' (reason 0x%02x): pair it again from the host and enter the code it shows",
-                                 bd_addr_to_str(g_hosts[i].addr), disconn_reason);
-                        log_msg(pmsg);
-                        pairing_timeout_restart();
+                    if (disconn_handle != HCI_CON_HANDLE_INVALID && g_hosts[i].acl_handle == disconn_handle) {
+                        bt_pin_link_dropped(g_hosts[i].addr, disconn_reason);
                     }
                     if (disconn_handle != HCI_CON_HANDLE_INVALID && g_hosts[i].acl_handle == disconn_handle) {
                         g_hosts[i].connected = false;
@@ -549,7 +459,7 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
             bd_addr_t pin_addr;
             hci_event_pin_code_request_get_bd_addr(packet, pin_addr);
             if (g_host_pairing) {
-                pin_request(pin_addr);
+                bt_pin_request(pin_addr);
             } else {
                 log_msg("Classic BT: PIN code requested but pairing mode is disabled -> rejecting");
                 gap_pin_code_negative(pin_addr);

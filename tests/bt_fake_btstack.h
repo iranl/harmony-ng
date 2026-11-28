@@ -286,12 +286,26 @@ static int fake_store_tag(void *c, uint32_t tag, const uint8_t *d, uint32_t size
 static void fake_delete_tag(void *c, uint32_t tag) { UNUSED(c); record("tlv_delete %08x", tag); s_tag_len = 0; }
 static const btstack_tlv_t s_fake_tlv = {fake_get_tag, fake_store_tag, fake_delete_tag};
 
-/* ---- bt_main.c's pairing profile and PIN replies (the PIN state itself is the real bt_pin.c) ---- */
+/* ---- bt_main.c's pairing profile; the PIN state is the real bt_pin.c ---- */
 static int s_pairing_profile_calls;
 void bt_set_pairing_profile(uint8_t profile) { s_pairing_profile_calls++; g_pairing_profile = profile; }
+/* The controller's PIN replies. BTstack keeps the pointer and copies the digits later: the test
+ * reads s_pin_reply_ptr after the command buffer is gone. s_pin_reply_rc is what it returns. */
+static const char *s_pin_reply_ptr;
+static int s_pin_reply_rc;
+int gap_pin_code_response(uint8_t *addr, const char *pin) {
+    record("pin_response %s %s", bd_addr_to_str(addr), pin);
+    s_pin_reply_ptr = pin;
+    return s_pin_reply_rc;
+}
+int gap_pin_code_negative(uint8_t *addr) { record("pin_negative %s", bd_addr_to_str(addr)); return 0; }
+#ifdef BT_FAKE_PIN_HCI
+/* the test includes the real bt_pin_hci.c (PIN requests, pin_reply, pin_cancel, the session end) */
+#else
 static char s_pin_cmd[64];
 void bt_pin_command(const char *cmd) { snprintf(s_pin_cmd, sizeof(s_pin_cmd), "%s", cmd); }
 void bt_pin_pairing_end(void) {}
+#endif
 #include "../payload/source/hub_btstack/bt_pin.c"
 #include "../payload/source/hub_btstack/bt_ps3.c"
 
