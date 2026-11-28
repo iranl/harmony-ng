@@ -86,13 +86,13 @@ class SafeReboot(unittest.TestCase):
             f.write(f"{pid}\n")
         return pid
 
-    def run_script(self, *args: str) -> None:
+    def run_script(self, *args: str) -> int:
         text = SCRIPT.read_text()
         text = re.sub(r"(?<![\w./$-])/(" + DEVICE_DIRS + r")/", lambda m: f"{self.root}/{m.group(1)}/", text)
         script = pathlib.Path(self.tmp.name) / "safe_reboot.sh"
         script.write_text(text)
         env = dict(os.environ, PATH=f"{self.stub}:/usr/bin:/bin")
-        subprocess.run(["sh", str(script), *args], env=env, capture_output=True, text=True, timeout=30)
+        return subprocess.run(["sh", str(script), *args], env=env, capture_output=True, text=True, timeout=30).returncode
 
     def test_supervisors_stopped_before_reboot(self):
         pid = self.start_supervisor()
@@ -118,7 +118,9 @@ class SafeReboot(unittest.TestCase):
         (self.root / "tmp" / "harmony_kernel_incomplete").write_text("")
         pid = self.start_supervisor()
         time.sleep(0.3)
-        self.run_script()
+        rc = self.run_script()
+        # 0: the API routes run "safe_reboot.sh || ... reboot -f", any other code starts that fallback
+        self.assertEqual(rc, 0, "a refusal must exit 0")
         self.assertFalse(self.at_reboot.exists(), "reboot -f ran with the kernel partition incomplete")
         self.assertFalse((self.root / "tmp" / "harmony_stop").exists())
         self.assertTrue(alive(pid), "the services were stopped although nothing restarts")

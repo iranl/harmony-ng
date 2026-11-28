@@ -451,7 +451,7 @@ class DoApplyKernel6(unittest.TestCase):
         self.assertFalse((r / "cache/kernel6/rootfs.sqfs.new").exists())
 
     def test_failed_package_copy_leaves_no_staged_copy(self):
-        """The system image staged, then a package file cannot be written: the EXIT trap removes
+        """The system image staged, then a package file cannot be written: apply_locked removes
         the staged copy"""
         a = self.u.run_apply(fail_cp="hub_rf")
         self.assertNotEqual(a.returncode, 0)
@@ -501,6 +501,27 @@ class DoApplyKernel6(unittest.TestCase):
         self.assertEqual(self.u.version(), tua.NEW_VER)
         self.assertFalse(retry.exists())
         self.assertTrue(self.mark.exists())
+
+    def test_failed_kernel_step_waits_for_an_activity_switch(self):
+        """After code 2 or 3 the services restart, as at the normal end not in the middle of an
+        activity switch: the package's busybox answers the activity query "busy" twice"""
+        r = self.root
+        busy = '{"activity":"10","state":1,"busy":true,"queued":null,"sending":true}'
+        idle = '{"activity":"10","state":2,"busy":false,"queued":null,"sending":false}'
+        anchor = '    rel="${url%%\\?*}"; rel="${rel#*/ota/}"'
+        self.assertIn(anchor, tua.FAKE_BUSYBOX)
+        answer = ('    case "$url" in *127.0.0.1:8089/api/activity*)\n'
+                  f'      n=$(cat "{r}/act_calls" 2>/dev/null || echo 0); echo $((n + 1)) > "{r}/act_calls"\n'
+                  f"      [ $n -lt 2 ] && echo '{busy}' || echo '{idle}'; exit 0 ;;\n"
+                  '    esac\n')
+        self.u.new_files["bin/busybox"] = tua.FAKE_BUSYBOX.replace(anchor, answer + anchor)
+        self.u.serve_bundle()
+        (r / "flash_rc3").write_text("")
+        a = self.apply()
+        (r / "flash_rc3").unlink()
+        self.assertIn("can be restarted", a.stdout)
+        self.assertIn("An activity switch is running", a.stdout)
+        self.assertIn("init.sh restart", self.u.restarted())
 
     def test_kill_during_the_kernel_write(self):
         """The apply subshell killed with -9 while flash-image runs: apply_locked waits for the
