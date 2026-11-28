@@ -739,9 +739,9 @@ cleanup_stale() {
 # /cache/kernel6/rootfs.sqfs.new. Any failure there stops the update with nothing changed, so it
 # can run again (the version is not recorded). The copy leaves the RAM with only the kernel image
 # (at most 1.875 MB) while the package installs; apply_locked removes rootfs.sqfs.new when the
-# update fails, rc.sh at the next boot after a power cut. apply_kernel6, after the install, stages the root file system
-# (/cache/kernel6/rootfs.sqfs: the kernel's init writes it at the next boot, before it mounts it,
-# build/kernel6/init.c), then writes the kernel. Staged first: a failure leaves the old kernel
+# update fails, rc.sh at the next boot after a power cut. apply_kernel6, after the install,
+# stages the root file system (/cache/kernel6/rootfs.sqfs: the kernel's init writes it at the
+# next boot, before it mounts it, build/kernel6/init.c), then writes the kernel. Staged first: a failure leaves the old kernel
 # with the old root file system.
 # kernel6_fetch: 0 with K6=1 when the image is ready, 0 with K6=0 when there is none to write (no
 # 6.18 system, no image in the release, the old flash layout), 1 when the update must stop.
@@ -793,8 +793,8 @@ kernel6_fetch() {
 }
 
 # The kernel partition holds no bootable kernel (the header block is erased first): one "[-]"
-# line (the first one is the update's error in the web UI) and the mark /tmp/harmony_kernel_incomplete
-# (no reboot route). 2 fails the update.
+# line (the first one is the update's error in the web UI) and the mark
+# /tmp/harmony_kernel_incomplete (no reboot route). 2 fails the update.
 kernel6_incomplete() {
   echo "[-] The kernel could not be written and the kernel partition is incomplete: do not restart the Hub. Run the update again, or the install tool from a PC (tools/install_kernel6.py)."
   : > /tmp/harmony_kernel_incomplete
