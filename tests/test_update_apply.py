@@ -64,7 +64,8 @@ exit 0
 
 # cp that stands in for a full flash: it writes half of the file and fails when the target is
 # $UPD_FAIL_CP (with or without .new), or when a copy into $UPD_DATA_DIR would take the files there
-# past $UPD_DATA_BUDGET bytes (the target's old content does not count: cp truncates it first)
+# past $UPD_DATA_BUDGET bytes (the target's old content does not count: cp truncates it first), or
+# a copy into $UPD_CACHE_DIR past $UPD_CACHE_BUDGET bytes
 FAKE_CP = """#!/bin/sh
 for last; do :; done
 for src; do break; done
@@ -74,6 +75,18 @@ if [ -n "$UPD_FAIL_CP" ] && [ "$name" = "$UPD_FAIL_CP" ]; then
   full=1
 fi
 case "$last" in
+  "$UPD_CACHE_DIR"/*)
+    # every source counts (cp -rf DIR/* /cache/www/ as well), an overwritten file twice
+    if [ -n "$UPD_CACHE_BUDGET" ]; then
+      add=0
+      for a; do
+        [ "$a" = "$last" ] && break
+        case "$a" in -*) continue ;; esac
+        add=$((add + $(du -sb "$a" | cut -f1)))
+      done
+      used=$(find "$UPD_CACHE_DIR" -type f ! -path "$last" -printf '%s\\n' | awk '{s += $1} END {print s + 0}')
+      [ $((used + add)) -gt "$UPD_CACHE_BUDGET" ] && full=1
+    fi ;;
   "$UPD_DATA_DIR"/*)
     if [ -n "$UPD_DATA_BUDGET" ] && [ -f "$src" ]; then
       used=$(find "$UPD_DATA_DIR" -type f ! -path "$last" -printf '%s\\n' | awk '{s += $1} END {print s + 0}')
@@ -92,6 +105,22 @@ exec /bin/cp "$@"
 """
 
 NOOP = "#!/bin/sh\nexit 0\n"
+
+# df for the two stock partitions: <root>/data and <root>/cache, each with the byte budget of the
+# fake cp ($UPD_DATA_BUDGET, $UPD_CACHE_BUDGET); no budget: no answer (as the stock BusyBox,
+# which has no df)
+FAKE_DF = """#!/bin/sh
+for d; do :; done
+case "$d" in
+  "$UPD_CACHE_DIR"|"$UPD_CACHE_DIR"/*) dir=$UPD_CACHE_DIR; b=$UPD_CACHE_BUDGET; fs=/dev/mtdblock5 ;;
+  "$UPD_DATA_DIR"|"$UPD_DATA_DIR"/*) dir=$UPD_DATA_DIR; b=$UPD_DATA_BUDGET; fs=/dev/mtdblock4 ;;
+  *) exit 1 ;;
+esac
+[ -n "$b" ] || exit 1
+used=$(find "$dir" -type f -printf '%s\\n' | awk '{s += $1} END {print s + 0}')
+echo "Filesystem 1K-blocks Used Available Use% Mounted on"
+echo "$fs 5120 0 $(( (b - used) / 1024 )) 0% $dir"
+"""
 
 BINS = ["hub_util", "hub_daemon", "hub_rf", "hub_btstack", "dropbearmulti"]
 SCRIPTS = ["init.sh", "rcS.local", "update.sh", "network_manager.sh"]
@@ -207,13 +236,15 @@ class UpdateApply(unittest.TestCase):
                 out[rel] = md5(p)
         return out
 
-    def run_apply(self, fail_cp: str = "", data_budget: int = 0) -> subprocess.CompletedProcess[str]:
+    def run_apply(self, fail_cp: str = "", data_budget: int = 0, cache_budget: int = 0) -> subprocess.CompletedProcess[str]:
         env = {
             "PATH": f"{self.root / 'fakebin'}:/usr/bin:/bin",
             "UPD_SERVE": str(self.root / "serve"),
             "UPD_FAIL_CP": fail_cp,
             "UPD_DATA_DIR": str(self.root / "data"),
             "UPD_DATA_BUDGET": str(data_budget) if data_budget else "",
+            "UPD_CACHE_DIR": str(self.root / "cache"),
+            "UPD_CACHE_BUDGET": str(cache_budget) if cache_budget else "",
         }
         return subprocess.run(["sh", str(self.script), "apply", REPO], capture_output=True, text=True, timeout=60, env=env)
 
@@ -384,6 +415,137 @@ class UpdateApply(unittest.TestCase):
         self.assert_new_installed()
         self.assertEqual(self.version(), NEW_VER)
         self.assertEqual(self.leftovers(), [])
+
+    # /cache (mtdblock5, 5120 KB) of a Hub on v3.1.0 measured on 2026-11-28: the packed icon
+    # archive, BusyBox, the web UI and the modules, 828 KB free
+    CACHE_SIZES = {"icons.tar.gz": 1653377, "bin/busybox": 1305656, "modules/all.ko": 361472,
+                   "www/assets/index-old.js.gz": 413696, "www/assets/remote_render.wasm.gz": 98304,
+                   "www/index.html.gz": 57344, "www/assets/rest.gz": 36864}
+    CACHE_FREE = 828 * 1024
+
+    def stock_layout(self) -> None:
+        """/data and /cache as two partitions (the stock flash has a "cache" partition in
+        /proc/mtd), each with the free space of its byte budget (FAKE_DF)"""
+        self.write(self.root / "fakebin/df", FAKE_DF, 0o755)
+        self.write(self.root / "proc/mtd", 'dev:    size   erasesize  name\nmtd4: 00500000 00010000 "data"\n'
+                                            'mtd5: 00500000 00010000 "cache"\n')
+        self.script.write_text(self.script.read_text().replace("/proc/mtd", f"{self.root}/proc/mtd"))
+
+    def full_cache(self) -> int:
+        """The measured /cache: returns the byte budget that leaves CACHE_FREE free. BusyBox is
+        the harness's own stand-in, padded to the real size (update.sh runs it)."""
+        for rel, size in self.CACHE_SIZES.items():
+            path = self.root / "cache" / rel
+            if rel == "bin/busybox":
+                self.write(path, FAKE_BUSYBOX + "#" * (size - len(FAKE_BUSYBOX) - 1) + "\n", 0o755)
+            else:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(b"o" * size)
+        used = sum(p.stat().st_size for p in (self.root / "cache").rglob("*") if p.is_file())
+        # the release's web UI: about the size of the old one, new hashed names
+        del self.new_files["www/assets/index-new.js.gz"]
+        for rel, size in (("www/assets/index-new.js.gz", 413696), ("www/assets/remote_render.wasm.gz", 98304),
+                          ("www/index.html.gz", 57344), ("www/assets/rest.gz", 36864)):
+            self.new_files[rel] = "n" * size
+        del self.new_files["icons.tar.gz"]  # the OTA package has no icon archive
+        return used + self.CACHE_FREE
+
+    def test_full_cache_refused_before_anything_is_written(self):
+        """v3.1.0 to v3.1.1: a bin/busybox that differs (only in its banner date) needs a whole
+        busybox.new beside the old one, which the full /cache does not have. Before, the
+        binaries on /data were installed and the update stopped at busybox.new; now the room
+        check refuses it first, names /cache, and nothing changes"""
+        budget = self.full_cache()
+        self.stock_layout()
+        self.new_files["bin/busybox"] = FAKE_BUSYBOX + "#" * (self.CACHE_SIZES["bin/busybox"] - len(FAKE_BUSYBOX) - 2) + "x\n"
+        self.serve_bundle()
+        before = self.installed()
+        r = self.run_apply(cache_budget=budget, data_budget=self.data_used() + 4 * 1024 * 1024)
+        self.assertNotEqual(r.returncode, 0, r.stdout)
+        self.assertNotIn("Could not write", r.stdout)
+        self.assertRegex(r.stdout, r"\[-\] The update needs about [0-9]+ KB on /cache and 828 KB are free\. "
+                                   r"Nothing was changed: free at least [0-9]+ KB on /cache \(largest: .*icons\.tar\.gz")
+        self.assertEqual(self.installed(), before)
+        self.assertEqual(self.version(), OLD_VER)
+        self.assertEqual(self.leftovers(), [])
+        self.assertFalse((self.root / "tmp" / "restarted").exists())
+
+    def test_full_data_refused_names_data(self):
+        """/data without room for the new binaries: refused before anything is written, the
+        message names /data"""
+        self.stock_layout()
+        self.serve_bundle()
+        before = self.installed()
+        r = self.run_apply(data_budget=self.data_used() + 32 * 1024, cache_budget=64 * 1024 * 1024)
+        self.assertNotEqual(r.returncode, 0, r.stdout)
+        self.assertRegex(r.stdout, r"\[-\] The update needs about [0-9]+ KB on /data and [0-9]+ KB are free\. Nothing was changed")
+        self.assertEqual(self.installed(), before)
+
+    def test_stopped_part_way_finishes_when_the_rest_fits(self):
+        """A Hub that stopped part way through the same release (its binaries new, VERSION old)
+        with 10 KB left on /data: the files already installed need no room, so the check
+        passes and the rerun completes"""
+        budget = self.full_cache()
+        self.stock_layout()
+        del self.new_files["bin/busybox"]
+        for b in BINS:
+            self.write(self.data / "bin" / b, self.new_files[f"bin/{b}"], 0o755)
+        for s in SCRIPTS:
+            self.write(self.data / s, self.new_files[f"scripts/{s}"], 0o755)
+        self.write(self.data / "safe_reboot.sh", self.new_files["scripts/safe_reboot.sh"], 0o755)
+        self.write(self.root / "etc/init.d/rcS.local", self.new_files["scripts/rcS.local"], 0o755)
+        self.write(self.data / "cacert.pem", self.new_files["config/cacert.pem"])
+        self.serve_bundle()
+        # less than the 64 KB margin: nothing goes to /data, so it needs nothing there
+        r = self.run_apply(cache_budget=budget, data_budget=self.data_used() + 10 * 1024)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(self.version(), NEW_VER)
+        self.assertEqual(self.leftovers(), [])
+
+    def test_full_cache_package_without_busybox(self):
+        """A package without bin/busybox (the v4 package, scripts/publish_ota.py): the room check
+        passes on both partitions, the installed BusyBox and icon archive stay untouched, the web
+        UI fits, the update completes"""
+        budget = self.full_cache()
+        self.stock_layout()
+        del self.new_files["bin/busybox"]
+        self.serve_bundle()
+        bb = (self.root / "cache/bin/busybox").read_bytes()
+        icons = md5(self.root / "cache/icons.tar.gz")
+        r = self.run_apply(cache_budget=budget, data_budget=self.data_used() + 4 * 1024 * 1024)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertNotIn("not checked", r.stdout)
+        self.assertEqual((self.root / "cache/bin/busybox").read_bytes(), bb)
+        self.assertEqual(md5(self.root / "cache/icons.tar.gz"), icons)
+        self.assertEqual((self.root / "cache/www/assets/index-new.js.gz").read_text(), self.new_files["www/assets/index-new.js.gz"])
+        self.assertFalse((self.root / "cache/www/assets/index-old.js.gz").exists())
+        self.assertEqual((self.data / "bin/hub_daemon").read_text(), self.new_files["bin/hub_daemon"])
+        self.assertEqual(self.version(), NEW_VER)
+        self.assertEqual(self.leftovers(), [])
+
+    def test_room_check_follows_the_peak(self):
+        """The check asks for the highest point of the one-at-a-time install (plus 64 KB), not
+        for every new file at once: /data with room for the largest new file beside the others
+        and the margin passes; 60 KB less is refused before anything is written"""
+        self.stock_layout()
+        self.serve_bundle()
+        targets = {f"bin/{b}": self.data / "bin" / b for b in BINS}
+        targets.update({f"scripts/{s}": self.data / s for s in SCRIPTS + ["safe_reboot.sh"]})
+        targets["config/cacert.pem"] = self.data / "cacert.pem"
+        growth = sum(len(self.new_files[k]) - (p.stat().st_size if p.exists() else 0) for k, p in targets.items())
+        largest = max(len(self.new_files[k]) for k in targets)
+        fits = self.data_used() + growth + largest + 68 * 1024
+        all_at_once = self.data_used() + sum(len(self.new_files[k]) for k in targets)
+        self.assertGreater(all_at_once, fits)
+        before = self.installed()
+        r = self.run_apply(data_budget=fits - 60 * 1024, cache_budget=64 * 1024 * 1024)
+        self.assertNotEqual(r.returncode, 0, r.stdout)
+        self.assertIn("on /data", r.stdout)
+        self.assertEqual(self.installed(), before)
+        r = self.run_apply(data_budget=fits, cache_budget=64 * 1024 * 1024)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assert_new_installed()
+        self.assertEqual(self.version(), NEW_VER)
 
     def test_web_ui_failure_keeps_version(self):
         self.serve_bundle()
