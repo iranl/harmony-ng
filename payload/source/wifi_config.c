@@ -693,6 +693,47 @@ int wifi_config_apply(const char *ssid, const char *psk, int is_open, int hidden
     return rc;
 }
 
+int wifi_config_psk_of(const char *text, const char *ssid, char *out, size_t len) {
+    if (!out || !len) return -1;
+    out[0] = '\0';
+    if (!text || !ssid) return -1;
+    struct wifi_block pb[WIFI_MAX_BLOCKS];
+    int pn = wifi_blocks(text, pb, WIFI_MAX_BLOCKS);
+    for (int i = 0; i < pn; i++) {
+        if (pb[i].open || !wifi_ssid_is(&pb[i], ssid)) continue;
+        const char *end = pb[i].body + pb[i].body_len;
+        for (const char *p = pb[i].body; p < end;) {
+            const char *nl = memchr(p, '\n', (size_t)(end - p));
+            const char *e = nl ? nl : end;
+            const char *l = p;
+            while (l < e && (*l == ' ' || *l == '\t')) l++;
+            while (e > l && (e[-1] == '\r' || e[-1] == ' ' || e[-1] == '\t')) e--;
+            if (wifi_line_is(l, e, "psk=")) {
+                const char *v = l + 4, *ve;
+                if (v < e && *v == '"') {
+                    /* a quoted pass phrase: up to the last quote, as wpa_supplicant reads it */
+                    v++;
+                    ve = e;
+                    while (ve > v && ve[-1] != '"') ve--;
+                    if (ve > v) ve--;
+                    else ve = e;
+                } else {
+                    ve = v;
+                    while (ve < e && *ve != ' ' && *ve != '\t') ve++;
+                }
+                size_t n = (size_t)(ve - v);
+                if (n == 0 || n >= len) return -1;
+                memcpy(out, v, n);
+                out[n] = '\0';
+                return 0;
+            }
+            p = nl ? nl + 1 : end;
+        }
+        return -1; /* that network has no psk line */
+    }
+    return -1;
+}
+
 /* the stored file: wpa_supplicant.conf, or the ath0 copy when it is missing (NULL when neither) */
 static char *wifi_stored_text(void) {
     char c1[256], c2[256];

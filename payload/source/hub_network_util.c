@@ -228,36 +228,25 @@ void net_get_wifi_ssid(char *ssid_out, size_t ssid_len) {
     }
 }
 
-void net_get_current_wifi_psk(char *psk_out, size_t psk_len) {
-    if (!psk_out || !psk_len) return;
+int net_get_stored_wifi_psk(const char *ssid, char *psk_out, size_t psk_len) {
+    if (!psk_out || !psk_len) return -1;
     psk_out[0] = '\0';
-    FILE *f = fopen("/etc/wpa_supplicant.conf", "r");
-    if (!f) f = fopen("/etc/wpa_supplicant.ath0.conf", "r");
-    if (!f) return;
-    char line[256];
-    while (fgets(line, sizeof(line), f)) {
-        char *p = strstr(line, "psk=");
-        if (p) {
-            p += 4;
-            while (*p == ' ' || *p == '\t') p++;
-            char *end;
-            if (*p == '"') {
-                /* quoted pass phrase: up to the last quote of the line, as wpa_supplicant reads
-                 * it (the pass phrase itself may contain quotes) */
-                p++;
-                end = strrchr(p, '"');
-                if (!end) end = p + strcspn(p, "\r\n");
-            } else {
-                end = p + strcspn(p, " \t\r\n");
-            }
-            size_t len = (size_t)(end - p);
-            if (len >= psk_len) len = psk_len - 1;
-            strncpy(psk_out, p, len);
-            psk_out[len] = '\0';
-            break;
-        }
+    char p1[256], p2[256];
+    FILE *f = fopen(wifi_config_path(WIFI_CONF_PATH, p1, sizeof(p1)), "r");
+    if (!f) f = fopen(wifi_config_path(WIFI_CONF_ATH0_PATH, p2, sizeof(p2)), "r");
+    if (!f) return -1;
+    char *text = malloc(16384);
+    if (!text) {
+        fclose(f);
+        return -1;
     }
+    size_t n = fread(text, 1, 16383, f);
     fclose(f);
+    text[n] = '\0';
+    /* the key of that very network: the file holds the fallbacks too (wifi_config.c) */
+    int rc = wifi_config_psk_of(text, ssid, psk_out, psk_len);
+    free(text);
+    return rc;
 }
 
 static int freq_to_channel(int freq) {

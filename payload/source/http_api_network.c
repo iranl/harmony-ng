@@ -364,8 +364,11 @@ int http_api_network_handle(int client_fd, const char *method, const char *clean
 
             if (p_pass && cJSON_IsString(p_pass) && p_pass->valuestring[0]) {
                 strncpy(pass_buf, p_pass->valuestring, sizeof(pass_buf) - 1);
-            } else if (keep_pass && !is_open) {
-                net_get_current_wifi_psk(pass_buf, sizeof(pass_buf));
+            } else if (keep_pass && !is_open && net_get_stored_wifi_psk(raw_ssid, pass_buf, sizeof(pass_buf)) != 0) {
+                cJSON_Delete(params);
+                send_json_error(client_fd, 400, "No password is stored for this network: enter its password");
+                close(client_fd);
+                return 1;
             }
 
             char err_buf[256] = {0};
@@ -451,8 +454,11 @@ int http_api_network_handle(int client_fd, const char *method, const char *clean
 
                 if (p_pass && cJSON_IsString(p_pass) && p_pass->valuestring[0]) {
                     snprintf(esc_pass, sizeof(esc_pass), "%s", p_pass->valuestring);
-                } else if (keep_pass && !is_open) {
-                    net_get_current_wifi_psk(esc_pass, sizeof(esc_pass));
+                } else if (keep_pass && !is_open && net_get_stored_wifi_psk(raw_ssid, esc_pass, sizeof(esc_pass)) != 0) {
+                    cJSON_Delete(params);
+                    send_json_error(client_fd, 400, "No password is stored for this network: enter its password");
+                    close(client_fd);
+                    return 1;
                 }
                 const char *bad = wpa_conf_value_error(raw_ssid, 0);
                 if (!bad && !is_open) bad = wpa_conf_value_error(esc_pass, 1);

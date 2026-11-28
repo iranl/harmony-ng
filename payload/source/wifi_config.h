@@ -100,6 +100,11 @@ void wifi_config_status(struct wifi_status *st);
 
 #define WIFI_SSID_MAX 32
 
+/* The stored key of the network named ssid in text (a wpa_supplicant file): the pass phrase as
+ * typed (up to the last quote) or the 64 hex digit key. 0, or -1 when that network is not
+ * there, is open or has no key (out is empty then). */
+int wifi_config_psk_of(const char *text, const char *ssid, char *out, size_t len);
+
 /* The fallback networks stored after the Hub's own (the first by priority): their SSIDs (each
  * NUL-terminated) in ssids, best first; returns how many (0 when no file) */
 int wifi_config_fallbacks(char ssids[][WIFI_SSID_MAX + 1], int max);

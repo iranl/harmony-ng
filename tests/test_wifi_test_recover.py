@@ -9,7 +9,9 @@ wpa_cli (a script, see test_usb_wifi.py) and the test lock live there. Checks:
   reason, and neither file exists afterwards (the candidate, password included, is removed);
 - GET /api/network-status lists the stored fallback networks (wifi_fallbacks) and
   POST /api/wifi-forget removes one from both files and reconfigures wpa_supplicant; the Hub's
-  own network and an SSID that is not stored are refused.
+  own network and an SSID that is not stored are refused;
+- keep_password (empty password) takes the stored key of the network being saved, not the first
+  key of the file (which may be a fallback's); with none stored the request gets 400.
 """
 
 import fcntl
@@ -100,6 +102,20 @@ def main():
             check("reconfigure" in log.read_text(), "wpa_supplicant reads the files again", log.read_text())
             st, r = hub.http_get("/api/network-status")
             check(r.get("wifi_fallbacks") == [], "no fallback listed any more", r.get("wifi_fallbacks"))
+
+            # keep_password: the key of the network saved (Home24 is a fallback below Fast5)
+            fast_home = ('ctrl_interface=/var/run/wpa_supplicant\nupdate_config=1\n\nnetwork={\n\tssid="Fast5"\n'
+                         '\tpsk="fast5-password"\n\tpriority=2\n}\n\nnetwork={\n\tssid="Home24"\n'
+                         '\tpsk="home24-password"\n\tpriority=1\n}\n')
+            conf.write_text(fast_home)
+            ath0.write_text(fast_home)
+            st, r = hub.http_post("/api/wifi-save", {"ssid": "Home24", "password": "", "keep_password": 1, "apply": "save"})
+            first = conf.read_text().split("network={")[1]
+            check(st == 200 and '"Home24"' in first and 'psk="home24-password"' in first,
+                  "keep_password stores the saved network's own key", (st, r, conf.read_text()))
+            for path in ("/api/wifi-save", "/api/wifi-test"):
+                st, r = hub.http_post(path, {"ssid": "Elsewhere", "password": "", "keep_password": 1, "apply": "save"})
+                check(st == 400 and "No password is stored" in str(r), path + ": keep_password with no key stored: 400", (st, r))
 
     if failures:
         print("Wi-Fi test recovery: %d FAILED" % len(failures))
