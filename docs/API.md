@@ -595,7 +595,8 @@ Checks for newer release bundles (also answered as `/api/update-check-state`).
   {"repo": "https://raw.githubusercontent.com/iranl/harmony-ng/ota", "token": "ghp_example", "remote_version": "2.4.2"}
   ```
   - `repo`: the update source, the base URL under which `VERSION`, `manifest.json` and the bundle
-    files are published. Default: the official `ota` branch. Only the characters `A-Z a-z 0-9 / . :
+    files are published. Default: the official `ota4` branch (the Linux 6.18 releases; a v3
+    source `.../ota` is read as `ota4`). Only the characters `A-Z a-z 0-9 / . :
     - _ @ ~` are taken; any other value is ignored (the default is used).
   - `token`: sent as `Authorization: token <token>` with every download (a private repository).
     Letters, digits, `-` and `_` only, else ignored.
@@ -621,15 +622,16 @@ Checks for newer release bundles (also answered as `/api/update-check-state`).
 
 #### `POST /api/update-channel`
 Chooses the releases the update check and the online update follow (admin):
-`{"channel": "stable"}` (the default: full releases, branch `ota`) or `{"channel": "beta"}` (the
-newer of branch `ota-beta`, the pre-releases and drafts, which are tested less, and branch `ota`).
-A pre-release of another major version on `ota-beta` is never followed (v3 has no beta; the
-v4 betas are there, and v4 itself is announced through `VERSION_V4`); the legacy web UI shows the channel select from v4 on. The channel applies to the
+`{"channel": "stable"}` (the default: full releases, branch `ota4`) or `{"channel": "beta"}` (the
+newer of branch `ota-beta`, the pre-releases and drafts, which are tested less, and branch `ota4`).
+A pre-release of another major version on `ota-beta` is never followed (`ota-beta` carries the
+v4 pre-releases; v3 releases, on branch `ota`, have no beta); the legacy web UI shows the
+channel select from v4 on. The channel applies to the
 default source only: a custom source is followed as it is. A change
 clears the stored latest version. Answers `{"ok": true, "channel": "beta"}`, or `400` for another
 value. A pre-release or draft published later as a full release goes to the stable channel
-unchanged (`.github/workflows/release-promote.yml`), unless `ota` holds the same or a newer
-release. Back on stable after installing a newer pre-release, the Hub stays on it (nothing older
+unchanged (`.github/workflows/release-promote.yml`), unless the stable branch holds the same or
+a newer release. Back on stable after installing a newer pre-release, the Hub stays on it (nothing older
 is offered) until a full release passes it.
 
 ### 2.3 Apply Update
@@ -639,7 +641,7 @@ Executes `/data/harmony/update.sh` in the background and restarts services.
   `update-check`. `repo` chooses the server the new firmware is downloaded from, so like every
   route that changes the Hub this one is for admins once authentication is on (11.5). With
   authentication off (the default after install) any client on the LAN may call it.
-- **Signed releases only**: the update source (the official `ota` branch, or `repo`) must publish `manifest.json` and `manifest.json.sig`, the Ed25519 signature of the manifest by a release key built into the Hub firmware (`payload/source/ota_keys.h`). `update.sh` checks the signature with `hub_util ota-verify`, takes the version from the signed manifest, and installs a file only when its SHA-256 matches the manifest. Without a valid signature nothing is changed, whatever server `repo` names. Downloads use `hub_fetch`, which checks the server certificate against the CA bundle (`/data/harmony/cacert.pem`); a Hub without `hub_fetch` (the first update from an older release) or without the bundle falls back to BusyBox `wget`, which checks no certificate. The signature check does not depend on TLS either way. When the certificate check fails, a file the signature covers (the manifest, its signature, the package and the files checked against the manifest) is fetched again without it and without the token of a private source, and the signature decides; the version check (`VERSION` files, the GitHub release list) is not fetched that way, since nothing signs it, and fails instead.
+- **Signed releases only**: the update source (the official `ota4` branch, or `repo`) must publish `manifest.json` and `manifest.json.sig`, the Ed25519 signature of the manifest by a release key built into the Hub firmware (`payload/source/ota_keys.h`). `update.sh` checks the signature with `hub_util ota-verify`, takes the version from the signed manifest, and installs a file only when its SHA-256 matches the manifest. Without a valid signature nothing is changed, whatever server `repo` names. Downloads use `hub_fetch`, which checks the server certificate against the CA bundle (`/data/harmony/cacert.pem`); a Hub without `hub_fetch` (the first update from an older release) or without the bundle falls back to BusyBox `wget`, which checks no certificate. The signature check does not depend on TLS either way. When the certificate check fails, a file the signature covers (the manifest, its signature, the package and the files checked against the manifest) is fetched again without it and without the token of a private source, and the signature decides; the version check (`VERSION` files, the GitHub release list) is not fetched that way, since nothing signs it, and fails instead.
 - **Services restart, no reboot**: once every file is installed, `update.sh` restarts the Hub services with `init.sh restart`, as `build/deploy_hub.py` does by default. An update has no kernel modules. Waiting for the next boot: a new `rcS.local`, the running SSH server (it keeps its old binary) and the USB port mode chosen at boot. `update.sh` removes what a reboot used to clear and the new daemon would reuse: the icons extracted from the old `icons.tar.gz` (`/tmp/www/assets/icons`) and a remote image kept for a resume (`/tmp/remote_ui.ota.gz`, `/tmp/remote_manifest.json*`). Without an executable `init.sh` it reboots the Hub (`safe_reboot.sh`) instead.
 - **Not during an activity switch**: the update ends with a services restart, which must not cut an activity switch in the middle. While a switch runs, a request is queued behind it, or the steps after the switch point are still being sent, the request is refused with **`409 Conflict`** and starts nothing:
   ```json

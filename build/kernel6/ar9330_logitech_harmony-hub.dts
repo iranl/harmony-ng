@@ -48,8 +48,8 @@
 	 * - the bootstrap and U-Boot relocate to the top of RAM: code in the top 144 KB, 192 KB
 	 *   malloc, 128 KB boot parameters, the stack below them (on a 32 MB Hub from 31.55 MB down,
 	 *   on a 64 MB Hub from 63.55 MB down): 1.4 MB above this area on a 32 MB Hub;
-	 * - before that U-Boot runs at 0x80010000-0x80032630 with its stack under 4 KB, and the DDR
-	 *   tuning writes at 5 MB (0x80500000);
+	 * - before that U-Boot runs at 0x80010000-0x80032630 with its stack under 4 KB; the DDR tap
+	 *   tuning writes four words at 5 MB (0x80500000) and a 4 KB test pattern at 8 KB (0x80002000);
 	 * - bootm unpacks the kernel to 0x80060000: the image is at most 1.875 MB compressed (the
 	 *   kernel + kernel2 slot), so kernel and bss end far below 30 MB; a serial RAM boot loads the
 	 *   image at 16 MB (0x81000000, at most 17.9 MB).

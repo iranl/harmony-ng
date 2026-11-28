@@ -5,8 +5,9 @@ restart the Hub until the update ran again (test daemon on a private mock root, 
 
 - every route that ends in a reboot answers 409 while the mark exists: the system action
   "reboot", the factory reset (factory_reset.sh reboots), the Wi-Fi save with apply "reboot" and
-  the USB storage setup (usb_storage.sh reboots onto the stick);
-  without the mark they go on as before;
+  the USB storage setup (usb_storage.sh reboots onto the stick); without the mark the system
+  action, the factory reset and the USB storage setup go on as before (the Wi-Fi save fails in
+  the mock root before it would reboot, so that one is not checked);
 - update-status reports kernel_incomplete and keeps update_available true, and update-check
   offers the same version again (the restarted daemon is already the new version);
 - /tmp/harmony_kernel_retry (the kernel was not written, the old system is whole): the update

@@ -1125,7 +1125,9 @@ do_apply() {
     0) K6_REBOOT=1 ;;
     2|3)
       rm -rf "$TMPDIR" 2>/dev/null
-      # the services again (no reboot!): the web UI shows the error
+      # the services again (no reboot!): the web UI shows the error. As at the normal end, not in
+      # the middle of an activity switch
+      wait_activity_switch
       rm -f /tmp/harmony_stop 2>/dev/null
       [ -x /data/harmony/init.sh ] && /data/harmony/init.sh restart >/dev/null 2>&1 </dev/null &
       return 1

@@ -4055,7 +4055,7 @@ paths:
       tags:
         - Updates & Maintenance
       summary: Choose the update channel
-      description: stable (full releases, branch ota) or beta (also pre-releases and drafts, branch ota-beta). Admin only.
+      description: stable (full releases, branch ota4) or beta (also pre-releases and drafts, branch ota-beta). Admin only.
       requestBody:
         content:
           application/json:
@@ -4082,7 +4082,7 @@ paths:
       tags:
         - Updates & Maintenance
       summary: Check online for firmware updates
-      description: Downloads the published VERSION from the default update source (the official ota branch). Also available under /api/update-check-state. Admin only, also for GET. The check runs update.sh and can take several seconds.
+      description: Downloads the published VERSION from the default update source (the official ota4 branch). Also available under /api/update-check-state. Admin only, also for GET. The check runs update.sh and can take several seconds.
       responses:
         '200':
           description: Check result (the same object for GET and POST)
@@ -4113,7 +4113,7 @@ paths:
               properties:
                 repo:
                   type: string
-                  description: "Base URL of the update source (where VERSION, manifest.json and the bundle files are published); default the official ota branch. Only A-Z a-z 0-9 / . : - _ @ ~ are taken, any other value is ignored."
+                  description: "Base URL of the update source (where VERSION, manifest.json and the bundle files are published); default the official ota4 branch. Only A-Z a-z 0-9 / . : - _ @ ~ are taken, any other value is ignored."
                 token:
                   type: string
                   description: "Sent as 'Authorization: token <token>' with every download. Letters, digits, - and _ only, else ignored."
