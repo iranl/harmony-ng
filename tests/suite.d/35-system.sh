@@ -17,3 +17,5 @@ python3 "$SCRIPT_DIR/test_factory_reset_wipe.py"
 python3 "$SCRIPT_DIR/test_kernel_incomplete_gates.py"
 # The Linux 6.18 fallback boot keeps the serial console (its only shell)
 python3 "$SCRIPT_DIR/test_rc_fallback_serial.py"
+# The Linux 6.18 DTS: the ramoops area is RAM on 32 and 64 MB Hubs, clear of U-Boot and the kernel
+python3 "$SCRIPT_DIR/test_kernel6_dts_ramoops.py"

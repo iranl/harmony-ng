@@ -40,10 +40,19 @@
 
 	/*
 	 * pstore/ramoops: the kernel log and oops/panic records kept in RAM across a warm reset
-	 * (watchdog, panic, reboot), saved by rc.sh to /data/harmony/crashlogs. 128 KB at 30 MB:
-	 * RAM on 32 MB Hubs too (their U-Boot passes mem=32M, which replaces the 64 MB below; an
-	 * address past it wraps onto live memory), above where U-Boot loads and unpacks the kernel
-	 * (16 MB) and below where it relocates itself (the top megabyte). A power cut loses them.
+	 * (watchdog, panic, reboot), saved by rc.sh to /data/harmony/crashlogs. A power cut loses them.
+	 * 128 KB at 30 MB, an address that is RAM on 32 MB and 64 MB Hubs alike (a 32 MB Hub's U-Boot
+	 * passes mem=32M, which replaces the 64 MB below; an address past it wraps onto live memory)
+	 * and clear of what runs at a warm reset (stock U-Boot 1.1.4 of both Hubs, read from their
+	 * mtd0 dumps):
+	 * - the bootstrap and U-Boot relocate to the top of RAM: code in the top 144 KB, 192 KB
+	 *   malloc, 128 KB boot parameters, the stack below them (on a 32 MB Hub from 31.55 MB down,
+	 *   on a 64 MB Hub from 63.55 MB down): 1.4 MB above this area on a 32 MB Hub;
+	 * - before that U-Boot runs at 0x80010000-0x80032630 with its stack under 4 KB, and the DDR
+	 *   tuning writes at 5 MB (0x80500000);
+	 * - bootm unpacks the kernel to 0x80060000: the image is at most 1.875 MB compressed (the
+	 *   kernel + kernel2 slot), so kernel and bss end far below 30 MB; a serial RAM boot loads the
+	 *   image at 16 MB (0x81000000, at most 17.9 MB).
 	 */
 	reserved-memory {
 		#address-cells = <1>;
