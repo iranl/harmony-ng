@@ -283,30 +283,6 @@ def main():
             check(before.get("irKeyCode") == pronto and after.get("irKeyCode") == pronto and after.get("transport") == "plugin",
                   "converted plugin device keeps irKeyCode", (before, after))
 
-            # a plain HTTP device: unchanged, then turned into a combined one
-            plain = {"id": "61", "name": "Lamp", "type": "HTTP", "netHost": "127.0.0.1", "netPort": wport,
-                     "httpAuthType": "bearer", "httpToken": "t0k",
-                     "commands": [{"name": "On", "httpPath": "/on",
-                                   "httpHeaders": [{"name": "X-Cmd", "value": "1"}]}]}
-            hub.http_post("/api/device-save", plain)
-            d = dev_by_id("61") or {}
-            on = (d.get("commands") or [{}])[0]
-            check(d.get("type") == "HTTP" and "transport" not in on and "transports" not in d,
-                  "plain HTTP device saves as before", d)
-            check(on.get("httpHeaders") == [{"name": "X-Cmd", "value": "1"}], "plain HTTP command keeps its headers", on)
-            st, r = hub.http_post("/api/device-save", {"id": "61", "type": "Combined"})
-            d = dev_by_id("61") or {}
-            on = (d.get("commands") or [{}])[0]
-            check(d.get("transports") == ["http"] and d.get("http", {}).get("netPort") == wport and
-                  d.get("http", {}).get("hasHttpToken") is True and "netHost" not in d,
-                  "converted: connection moved into http", d)
-            check(on.get("transport") == "http" and on.get("keyCode") == "HTTP:On", "converted: command marked http", on)
-            REQUESTS.clear()
-            st, r = hub.http_post("/api/device-net-test", {"id": "61", "command": "On"}, timeout=15)
-            req = REQUESTS[-1] if REQUESTS else {}
-            check(r.get("ok") is True and req.get("headers", {}).get("Authorization") == "Bearer t0k",
-                  "converted: token still sent", (r, req.get("headers")))
-
             # a command's transport on save (second review, point 3): a code saved over an existing
             # command without "transport" goes by the code when it plainly belongs to another listed
             # transport; a "transport" the device does not list (other than the command's own) or does
@@ -591,6 +567,30 @@ def main():
             time.sleep(0.3)
             check("IR Keycode simulated" not in open(log, errors="replace").read()[mark:],
                   "no plugin on the device: the infrared alternative is not used", (st, r))
+
+            # a plain HTTP device: unchanged, then turned into a combined one
+            plain = {"id": "61", "name": "Lamp", "type": "HTTP", "netHost": "127.0.0.1", "netPort": wport,
+                     "httpAuthType": "bearer", "httpToken": "t0k",
+                     "commands": [{"name": "On", "httpPath": "/on",
+                                   "httpHeaders": [{"name": "X-Cmd", "value": "1"}]}]}
+            hub.http_post("/api/device-save", plain)
+            d = dev_by_id("61") or {}
+            on = (d.get("commands") or [{}])[0]
+            check(d.get("type") == "HTTP" and "transport" not in on and "transports" not in d,
+                  "plain HTTP device saves as before", d)
+            check(on.get("httpHeaders") == [{"name": "X-Cmd", "value": "1"}], "plain HTTP command keeps its headers", on)
+            st, r = hub.http_post("/api/device-save", {"id": "61", "type": "Combined"})
+            d = dev_by_id("61") or {}
+            on = (d.get("commands") or [{}])[0]
+            check(d.get("transports") == ["http"] and d.get("http", {}).get("netPort") == wport and
+                  d.get("http", {}).get("hasHttpToken") is True and "netHost" not in d,
+                  "converted: connection moved into http", d)
+            check(on.get("transport") == "http" and on.get("keyCode") == "HTTP:On", "converted: command marked http", on)
+            REQUESTS.clear()
+            st, r = hub.http_post("/api/device-net-test", {"id": "61", "command": "On"}, timeout=15)
+            req = REQUESTS[-1] if REQUESTS else {}
+            check(r.get("ok") is True and req.get("headers", {}).get("Authorization") == "Bearer t0k",
+                  "converted: token still sent", (r, req.get("headers")))
 
             st, _ = hub.http_post("/api/device-save", {"id": "60", "transports": ["fax"]})
             check(st == 400, "400 for an unknown transport", st)
