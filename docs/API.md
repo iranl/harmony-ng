@@ -1027,7 +1027,9 @@ the inputs the plugin cannot select; a receiver on Telnet and HTTP).
   `hasHttpToken` inside `http`), and a save without them keeps the stored ones for the same
   address. A save keeps the settings of the listed transports, and of a transport taken off
   the list while a command still names it (or, for HTTP / TCP, while its connection object is
-  there): ticking it again restores it.
+  there): ticking it again restores it. `"http": null` (or `"tcp": null`) removes a kept
+  connection, with its credentials, once no transport lists it and no command names it; while
+  one still does, the save is refused with `400`.
 - Each command has `transport` and the fields of that transport only: `keyCode`, `port` and
   `repeats` (IR), `HID:` codes (BT), `PLUGIN:<id>:<sub>` (plugin), `HTTP:<name>` with the
   request fields, or `TCP:<name>` with `tcpPayload` (3.9). Connect and Disconnect are added (BT)

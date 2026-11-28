@@ -1779,13 +1779,31 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                 }
 
                 cJSON_Delete(stored_cmds);
+                /* "http": null or "tcp": null removes a combined device's kept connection (with its
+                 * user and password) once no transport lists it and no command names it; while one
+                 * still does, the save is refused (the commands would have nowhere to go) */
+                for (int bi = 0; device_is_combined(found_dev) && bi < 2 && !bad_msg[0]; bi++) {
+                    const char *bk = bi ? "tcp" : "http";
+                    if (!cJSON_IsNull(cJSON_GetObjectItemCaseSensitive(p, bk))) continue;
+                    int bit = bi ? DEV_TR_TCP : DEV_TR_HTTP;
+                    int used = device_transports(found_dev, NULL) & bit;
+                    const cJSON *uc = NULL;
+                    cJSON_ArrayForEach(uc, cJSON_GetObjectItemCaseSensitive(found_dev, "commands")) {
+                        const cJSON *ut = cJSON_GetObjectItemCaseSensitive(uc, "transport");
+                        if (cJSON_IsString(ut) && device_transport_bit(ut->valuestring) == bit) used = 1;
+                    }
+                    if (used) snprintf(bad_msg, sizeof(bad_msg), "The %s connection is still listed or used by a command", bk);
+                    else cJSON_DeleteItemFromObjectCaseSensitive(found_dev, bk);
+                }
                 /* A combined device keeps each command name once (case ignored, names as stored):
                  * checked on the device as it will be saved, after the merge with the stored one,
                  * whenever this save sets its commands or makes it combined. A save of other
                  * fields still works on a device that holds such a pair from before. */
                 char dup_name[128];
-                if (device_is_combined(found_dev) && (j_cmds || !was_combined) &&
-                    device_commands_duplicate(found_dev, dup_name, sizeof(dup_name))) {
+                if (bad_msg[0]) {
+                    /* refused above: nothing saved */
+                } else if (device_is_combined(found_dev) && (j_cmds || !was_combined) &&
+                           device_commands_duplicate(found_dev, dup_name, sizeof(dup_name))) {
                     snprintf(bad_msg, sizeof(bad_msg), "Two commands are named \"%s\": a name must be unique on a device", dup_name);
                 } else if (config_store_save_devices(root) == 0) {
                     root = NULL;

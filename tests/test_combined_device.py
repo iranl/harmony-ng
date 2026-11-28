@@ -474,6 +474,30 @@ def main():
                   "ticked again: sent with the kept port", st)
             ws.close()
 
+            # a kept connection can be removed (second review, suggestion): "http": null drops it,
+            # with its user and password, once no transport lists it and no command names it
+            def stored_dev(dev_id):
+                with open(os.path.join(hub.data_dir, "config", "devices.json")) as f:
+                    return next((d for d in json.load(f)["devices"] if str(d.get("id")) == dev_id), {})
+
+            hub.http_post("/api/device-save", {
+                "id": "81", "name": "Lamp C", "type": "Combined", "transports": ["plugin", "http"], "plugin": "samsung-tv",
+                "http": {"netHost": "127.0.0.1", "netPort": wport, "httpAuthType": "basic", "httpUser": "u", "httpPassword": "pw"},
+                "commands": [{"name": "Home", "transport": "plugin", "keyCode": "PLUGIN:samsung-tv:KEY_HOME"},
+                             {"name": "On", "transport": "http", "httpPath": "/on"}]})
+            st, r = hub.http_post("/api/device-save", {"id": "81", "http": None})
+            check(st == 400 and stored_dev("81").get("http", {}).get("httpPassword") == "pw",
+                  "http: null while http is listed: 400, connection kept", (st, r))
+            hub.http_post("/api/device-save", {"id": "81", "transports": ["plugin"]})
+            st, r = hub.http_post("/api/device-save", {"id": "81", "http": None})
+            check(st == 400 and "http" in stored_dev("81"), "http: null while a command names it: 400", (st, r))
+            hub.http_post("/api/command-delete", {"deviceId": "81", "command": "On"})
+            st, r = hub.http_post("/api/device-save", {"id": "81", "http": None})
+            d = stored_dev("81")
+            check(st == 200 and "http" not in d and "http" not in (dev_by_id("81") or {}) and
+                  [c["name"] for c in d.get("commands", [])] == ["Home"],
+                  "http: null once nothing uses it: connection and password removed", (st, r, d.get("http")))
+
             st, _ = hub.http_post("/api/device-save", {"id": "60", "transports": ["fax"]})
             check(st == 400, "400 for an unknown transport", st)
             st, _ = hub.http_post("/api/device-save", {"id": "60", "http": {"netPort": 70000}})
