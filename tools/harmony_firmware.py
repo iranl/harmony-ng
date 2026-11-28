@@ -22,6 +22,10 @@ Usage:
     # Flash firmware to connected Hub or remote over USB
     python tools/harmony_firmware.py flash --target remote [--firmware <path.hfw2>] [--yes]
     python tools/harmony_firmware.py flash --target hub [--firmware <path.hfw2>] [--yes]
+
+    # Which CA store verifies Logitech's service; install root certificates for Python
+    python tools/harmony_firmware.py check-certs
+    python tools/harmony_firmware.py install-certs
 """
 
 from __future__ import annotations
