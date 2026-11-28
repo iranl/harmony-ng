@@ -73,40 +73,75 @@ static void copy_net_cmd_fields(const cJSON *p, cJSON *cmd) {
     }
 }
 
-/* An infrared code: Pronto hex ("0000 006D ..."), a Harmony code ("G:<protocol>:..." other
- * than G:MQTT and G:HID) or raw timings ("F<carrier>P..S..") */
+/* An infrared code, as the IR path reads one: a Harmony code ("G:<protocol>:..." other than
+ * G:MQTT and G:HID), learned raw timings ("F<carrier hex>" then P<hex> and S<hex> parts, nothing
+ * else) or Pronto hex (6 or more words of 4 hex digits). "FADE_UP" or "CAFE mode" is none. */
 static int code_is_ir(const char *raw) {
     if (strncmp(raw, "G:", 2) == 0) return strncmp(raw, "G:MQTT", 6) != 0 && strncasecmp(raw, "G:HID", 5) != 0;
-    if ((raw[0] == 'F' || raw[0] == 'f') && isxdigit((unsigned char)raw[1]) && strpbrk(raw, "Pp")) return 1;
-    for (int i = 0; i < 4; i++) {
-        if (!isxdigit((unsigned char)raw[i])) return 0;
+    if (raw[0] == 'F' || raw[0] == 'f') {
+        const char *p = raw + 1;
+        int marks = 0, spaces = 0;
+        if (!isxdigit((unsigned char)*p)) return 0;
+        while (isxdigit((unsigned char)*p)) p++;
+        while (*p) {
+            char k = (char)toupper((unsigned char)*p++);
+            if ((k != 'P' && k != 'S') || !isxdigit((unsigned char)*p)) return 0;
+            while (isxdigit((unsigned char)*p)) p++;
+            if (k == 'P') marks++;
+            else spaces++;
+        }
+        return marks > 0 && spaces > 0;
     }
-    return raw[4] == ' ';
+    int words = 0;
+    for (const char *p = raw; *p;) {
+        while (*p == ' ') p++;
+        if (!*p) break;
+        for (int i = 0; i < 4; i++, p++) {
+            if (!isxdigit((unsigned char)*p)) return 0;
+        }
+        if (*p && *p != ' ') return 0;
+        words++;
+    }
+    return words >= 6;
 }
 
-/* The DEV_TR_* a command saved on a combined device goes over: the request's "transport" (one
- * the device lists), else the stored command's (kept while its transport is off the list),
- * else its code's prefix, else the device's first */
+/* The DEV_TR_* a code plainly belongs to (0: cannot tell): a PLUGIN:, G:MQTT, Bluetooth (HID:,
+ * G:HID, BT:SCRIPT:), HTTP: or TCP: keyCode, or an infrared code */
+static int code_transport(const char *raw) {
+    if (strncasecmp(raw, "PLUGIN:", 7) == 0) return DEV_TR_PLUGIN;
+    if (strncmp(raw, "G:MQTT", 6) == 0) return DEV_TR_MQTT;
+    if (strncasecmp(raw, "HID:", 4) == 0 || strncasecmp(raw, "G:HID", 5) == 0 || strncmp(raw, "BT:SCRIPT:", 10) == 0)
+        return DEV_TR_BT;
+    if (strncmp(raw, "HTTP:", 5) == 0) return DEV_TR_HTTP;
+    if (strncmp(raw, "TCP:", 4) == 0) return DEV_TR_TCP;
+    if (code_is_ir(raw)) return DEV_TR_IR;
+    return 0;
+}
+
+/* The DEV_TR_* a command saved on a combined device goes over, -1 for a bad "transport":
+ * - the request's "transport" when the device lists it, or when it is the stored command's own
+ *   (a command kept while its transport is off the list, edited as it is); any other name, or one
+ *   the device does not list, is refused (-1);
+ * - without one, the stored command's transport, unless the code plainly belongs to another
+ *   transport the device lists (a learned infrared code saved over a plugin command goes on IR);
+ * - a new command without one: its code's transport when listed, else the device's first */
 static int combined_cmd_transport(const cJSON *dev, const cJSON *req, const cJSON *stored, const char *raw) {
     int mask = device_transports(dev, NULL);
+    const cJSON *jst = stored ? cJSON_GetObjectItemCaseSensitive(stored, "transport") : NULL;
+    int stored_tr = cJSON_IsString(jst) ? device_transport_bit(jst->valuestring) : 0;
     const cJSON *jt = cJSON_GetObjectItemCaseSensitive(req, "transport");
-    int tr = cJSON_IsString(jt) ? device_transport_bit(jt->valuestring) : 0;
-    if (tr & mask) return tr;
-    if (stored) {
-        jt = cJSON_GetObjectItemCaseSensitive(stored, "transport");
-        tr = cJSON_IsString(jt) ? device_transport_bit(jt->valuestring) : 0;
-        if (tr) return tr;
+    if (jt && !cJSON_IsNull(jt) && !(cJSON_IsString(jt) && !jt->valuestring[0])) {
+        int tr = cJSON_IsString(jt) ? device_transport_bit(jt->valuestring) : 0;
+        if (tr && ((tr & mask) || tr == stored_tr)) return tr;
+        return -1;
     }
-    if (!(tr & mask)) {
-        if (strncasecmp(raw, "PLUGIN:", 7) == 0) tr = DEV_TR_PLUGIN;
-        else if (strncmp(raw, "G:MQTT", 6) == 0) tr = DEV_TR_MQTT;
-        else if (strncasecmp(raw, "HID:", 4) == 0 || strncmp(raw, "G:HID", 5) == 0 ||
-                 strncmp(raw, "BT:SCRIPT:", 10) == 0) tr = DEV_TR_BT;
-        else if (code_is_ir(raw)) tr = DEV_TR_IR;
-    }
-    if (!(tr & mask)) tr = device_command_transport(dev, NULL);
-    return tr;
+    int code_tr = code_transport(raw);
+    if (stored_tr) return (code_tr && code_tr != stored_tr && (code_tr & mask)) ? code_tr : stored_tr;
+    if (code_tr & mask) return code_tr;
+    return device_command_transport(dev, NULL);
 }
+
+#define BAD_TRANSPORT_MSG "transport must be one the device lists (or the command's own): ir, bt, http, tcp, mqtt or plugin"
 
 static void cmd_set_transport(cJSON *cmd, int tr) {
     cJSON_DeleteItemFromObjectCaseSensitive(cmd, "transport");
@@ -130,6 +165,7 @@ int http_api_commands_handle(int client_fd, const char *method, const char *clea
         }
         int success = 0;
         int save_failed = 0; /* the device was updated but devices.json could not be written */
+        int bad_transport = 0; /* a "transport" the device does not list or does not know: 400 */
         if (p) {
             cJSON *j_dev = cJSON_GetObjectItemCaseSensitive(p, "deviceId");
             if (!j_dev) j_dev = cJSON_GetObjectItemCaseSensitive(p, "id");
@@ -204,6 +240,10 @@ int http_api_commands_handle(int client_fd, const char *method, const char *clea
                                 int cmd_tr = 0;
                                 if (device_is_combined(dev_item)) {
                                     cmd_tr = combined_cmd_transport(dev_item, p, cmd_match, raw_data);
+                                    if (cmd_tr < 0) {
+                                        bad_transport = 1;
+                                        break;
+                                    }
                                     dev_net = cmd_tr == DEV_TR_HTTP ? NET_KIND_HTTP : cmd_tr == DEV_TR_TCP ? NET_KIND_TCP : 0;
                                     is_bt_cmd = cmd_tr == DEV_TR_BT;
                                     is_mqtt_cmd = cmd_tr == DEV_TR_MQTT;
@@ -289,7 +329,8 @@ int http_api_commands_handle(int client_fd, const char *method, const char *clea
         cJSON *resp = cJSON_CreateObject();
         cJSON_AddBoolToObject(resp, "ok", success);
         if (save_failed) cJSON_AddStringToObject(resp, "error", "Could not save the devices (flash full?)");
-        send_cjson_resp(client_fd, save_failed ? 500 : 200, resp);
+        else if (bad_transport) cJSON_AddStringToObject(resp, "error", BAD_TRANSPORT_MSG);
+        send_cjson_resp(client_fd, save_failed ? 500 : bad_transport ? 400 : 200, resp);
         cJSON_Delete(resp);
         close(client_fd);
         return 1;
@@ -310,6 +351,7 @@ int http_api_commands_handle(int client_fd, const char *method, const char *clea
         int saved_count = 0;
         int success = 0;
         int save_failed = 0; /* the device was updated but devices.json could not be written */
+        int bad_transport = 0; /* one command names a transport the device does not list: nothing saved */
         if (p) {
             cJSON *j_dev = cJSON_GetObjectItemCaseSensitive(p, "deviceId");
             if (!j_dev) j_dev = cJSON_GetObjectItemCaseSensitive(p, "id");
@@ -368,6 +410,10 @@ int http_api_commands_handle(int client_fd, const char *method, const char *clea
                                     int cmd_tr = 0;
                                     if (device_is_combined(dev_item)) {
                                         cmd_tr = combined_cmd_transport(dev_item, cmd_in, cmd_match, raw_data);
+                                        if (cmd_tr < 0) {
+                                            bad_transport = 1;
+                                            break;
+                                        }
                                         is_plugin_cmd = cmd_tr != DEV_TR_IR;
                                         if (cmd_tr == DEV_TR_IR) is_ble_cmd = 0;
                                         /* only an HTTP or TCP command goes without a code */
@@ -419,6 +465,7 @@ int http_api_commands_handle(int client_fd, const char *method, const char *clea
                                     }
                                     saved_count++;
                                 }
+                                if (bad_transport) break;
                                 if (config_store_save_devices(root) == 0) {
                                     root = NULL;
                                     success = 1;
@@ -440,7 +487,8 @@ int http_api_commands_handle(int client_fd, const char *method, const char *clea
         /* nothing was stored when the save failed: count only what reached the flash */
         cJSON_AddNumberToObject(resp, "count", success ? saved_count : 0);
         if (save_failed) cJSON_AddStringToObject(resp, "error", "Could not save the devices (flash full?)");
-        send_cjson_resp(client_fd, save_failed ? 500 : 200, resp);
+        else if (bad_transport) cJSON_AddStringToObject(resp, "error", BAD_TRANSPORT_MSG);
+        send_cjson_resp(client_fd, save_failed ? 500 : bad_transport ? 400 : 200, resp);
         cJSON_Delete(resp);
         close(client_fd);
         return 1;

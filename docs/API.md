@@ -1038,10 +1038,14 @@ the inputs the plugin cannot select; a receiver on Telnet and HTTP).
   name"`).
 - Command names are unique on a combined device: a `device-save` with two commands of one name
   (case ignored) is refused with `400` and an `error` naming it.
-- `POST /api/command-save` and `POST /api/commands-batch` take `transport` per command; without
-  it the stored command's transport is kept, else the code tells (`PLUGIN:`, `G:MQTT`, `HID:`;
-  a Pronto, `G:` or raw timing code is IR), else the device's first transport. A command without
-  a code is taken only for HTTP and TCP.
+- `POST /api/command-save` and `POST /api/commands-batch` take `transport` per command: one the
+  device lists, or the command's own while it is off the list (an edit that keeps it there).
+  Any other or unknown `transport` is refused with `400` (in a batch, nothing is saved). Without
+  `transport` the code tells (`PLUGIN:`, `G:MQTT`, `HID:`, `HTTP:`, `TCP:`; a `G:` code, raw
+  timings `F<carrier>P..S..` or Pronto hex of 6 or more 4-digit words is IR): a stored command
+  keeps its transport unless its new code plainly belongs to another listed one (a learned IR
+  code saved over a plugin command goes on IR); a new command takes its code's transport when
+  listed, else the device's first. A command without a code is taken only for HTTP and TCP.
 - A save with `"type": "Combined"` turns a device of one transport into a combined one: that
   transport is listed (unless the save lists them), an HTTP or TCP connection moves into
   `http` / `tcp`, and every command gets that transport (a plugin device's commands keep their

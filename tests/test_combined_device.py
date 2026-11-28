@@ -27,6 +27,7 @@ import shutil
 import sys
 import tempfile
 import time
+from urllib.parse import urlencode
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from hub_harness import HubHarness, SAMPLE_CONFIG  # noqa: E402
@@ -237,6 +238,59 @@ def main():
             req = REQUESTS[-1] if REQUESTS else {}
             check(r.get("ok") is True and req.get("headers", {}).get("Authorization") == "Bearer t0k",
                   "converted: token still sent", (r, req.get("headers")))
+
+            # a command's transport on save (second review, point 3): a code saved over an existing
+            # command without "transport" goes by the code when it plainly belongs to another listed
+            # transport; a "transport" the device does not list (other than the command's own) or does
+            # not know is refused with 400 and nothing is saved
+            form_hdr = {"Content-Type": "application/x-www-form-urlencoded"}
+            hub.http_post("/api/device-save", {
+                "id": "64", "name": "TV T", "type": "Combined", "transports": ["plugin", "ir"], "plugin": "samsung-tv",
+                "commands": [{"name": "HDMI 2", "transport": "plugin", "keyCode": "PLUGIN:samsung-tv:KEY_HDMI2"},
+                             {"name": "Home", "transport": "plugin", "keyCode": "PLUGIN:samsung-tv:KEY_HOME"},
+                             {"name": "Menu", "transport": "plugin", "keyCode": "PLUGIN:samsung-tv:KEY_MENU"}]})
+            st, r = hub.http_post("/ir/command", None, headers=form_hdr,
+                                  raw=urlencode({"deviceId": "64", "name": "HDMI 2", "raw": pronto}).encode())
+            cmds = {c["name"]: c for c in (dev_by_id("64") or {}).get("commands", [])}
+            check(st == 200 and cmds.get("HDMI 2", {}).get("transport") == "ir",
+                  "learned code over a plugin command goes on IR", (st, cmds.get("HDMI 2")))
+            st, r = hub.http_post("/api/commands-batch", {"deviceId": "64", "commands": [
+                {"name": "Home", "raw": "G:GoVideoO1 32 Bit:()(0xE0E0E01F)():3"}]})
+            cmds = {c["name"]: c for c in (dev_by_id("64") or {}).get("commands", [])}
+            check(cmds.get("Home", {}).get("transport") == "ir", "batch: IR code over a plugin command goes on IR", cmds.get("Home"))
+            st, r = hub.http_post("/api/command-save", {"deviceId": "64", "name": "Menu", "raw": "FADE_UP"})
+            cmds = {c["name"]: c for c in (dev_by_id("64") or {}).get("commands", [])}
+            check(cmds.get("Menu", {}).get("transport") == "plugin", "a text that only looks like IR keeps the stored transport",
+                  cmds.get("Menu"))
+            for n, raw, want in (("c1", "FADE_UP", "plugin"), ("c2", "F1_PRESS", "plugin"), ("c3", "CAFE mode", "plugin"),
+                                 ("c4", "2024 show", "plugin"), ("c5", "f38000P100S200", "ir"), ("c6", pronto, "ir"),
+                                 ("c7", "0000 006D 0000 0001", "plugin")):
+                hub.http_post("/api/command-save", {"deviceId": "64", "name": n, "raw": raw})
+                c = next((x for x in (dev_by_id("64") or {}).get("commands", []) if x["name"] == n), {})
+                check(c.get("transport") == want, "code %r without transport: %s" % (raw, want), c)
+            before = dev_by_id("64")
+            for t in ("http", "infrared", 5):
+                st, r = hub.http_post("/api/command-save", {"deviceId": "64", "name": "New_" + str(t), "raw": pronto, "transport": t})
+                check(st == 400 and "transport" in str(r.get("error", "")), "command-save transport %r: 400" % (t,), (st, r))
+            st, r = hub.http_post("/api/commands-batch", {"deviceId": "64", "commands": [
+                {"name": "B1", "raw": pronto, "transport": "ir"}, {"name": "B2", "raw": pronto, "transport": "tcp"}]})
+            check(st == 400 and dev_by_id("64") == before, "batch with an unlisted transport: 400, nothing saved", (st, r))
+            # a command kept while its transport is off the list: saved with its own transport it stays
+            hub.http_post("/api/device-save", {
+                "id": "65", "name": "Amp T", "type": "Combined", "transports": ["plugin", "ir", "http"], "plugin": "samsung-tv",
+                "controlPort": 4, "http": {"netHost": "127.0.0.1", "netPort": wport},
+                "commands": [{"name": "Home", "transport": "plugin", "keyCode": "PLUGIN:samsung-tv:KEY_HOME"},
+                             {"name": "Vol+", "transport": "ir", "keyCode": pronto, "port": 2},
+                             {"name": "Play", "transport": "http", "httpMethod": "POST", "httpPath": "/ctl"}]})
+            hub.http_post("/api/device-save", {"id": "65", "transports": ["plugin"]})
+            for n, tr in (("Vol+", "ir"), ("Play", "http")):
+                c = next(x for x in dev_by_id("65")["commands"] if x["name"] == n)
+                st, r = hub.http_post("/ir/command", None, headers=form_hdr, raw=urlencode(
+                    {"deviceId": "65", "name": n, "oldName": n, "raw": c.get("raw") or c.get("keyCode"), "mode": "plugin",
+                     "transport": tr}).encode())
+                c2 = next(x for x in dev_by_id("65")["commands"] if x["name"] == n)
+                check(st == 200 and c2.get("transport") == tr and (c2.get("port") == 2 if tr == "ir" else c2.get("httpPath") == "/ctl"),
+                      "%s saved with its own (unticked) transport keeps it" % n, (st, c2))
 
             st, _ = hub.http_post("/api/device-save", {"id": "60", "transports": ["fax"]})
             check(st == 400, "400 for an unknown transport", st)
