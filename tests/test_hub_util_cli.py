@@ -6,7 +6,7 @@
 - eth_fix on an interface that does not exist exits 1 and does not print the success line; it
   printed "All ... offloads disabled successfully" whatever the ioctl calls returned;
 - flash-image exits 3 when it stops before anything is erased or written (update.sh then keeps
-  the old kernel and the Hub may restart), 2 on a usage error;
+  the old kernel and the Hub may restart), also while hub_rf runs, 2 on a usage error;
 - the recovery access point helpers are gone: "portal" and "dhcpd" are unknown commands (usage,
   exit 1, nothing listens) and the usage text does not list them.
 """
@@ -65,6 +65,25 @@ class HubUtilCli(unittest.TestCase):
         self.assertEqual(res.returncode, 3, res.stderr)
         res = subprocess.run([str(self.bin), "flash-image"], capture_output=True, text=True, timeout=10)
         self.assertEqual(res.returncode, 2, res.stderr)
+
+    def test_flash_image_with_hub_rf_running_is_exit_3(self):
+        """Refused while hub_rf runs (it shares the SPI bus): nothing written, exit 3. A process
+        named hub_rf (a copy of sleep) in a PID namespace of its own (hub_util looks at pids under
+        32768, as on the Hub)."""
+        import shutil
+        if not shutil.which("unshare"):
+            self.skipTest("unshare not available")
+        d = pathlib.Path(self.tmp.name)
+        fake = d / "hub_rf"
+        shutil.copy("/bin/sleep", fake)
+        script = (f"'{fake}' 5 & sleep 0.3; '{self.bin}' flash-image '{d / 'missing.uImage'}' /dev/mtd1; "
+                  "echo rc=$?; kill %1")
+        res = subprocess.run(["unshare", "--user", "--map-root-user", "--pid", "--fork", "--mount-proc",
+                              "sh", "-c", script], capture_output=True, text=True, timeout=20)
+        if res.returncode != 0 and "rc=" not in res.stdout:
+            self.skipTest(f"no PID namespace here: {res.stderr.strip()[:80]}")
+        self.assertIn("rc=3", res.stdout, res.stderr)
+        self.assertIn("stop hub_rf", res.stderr)
 
     def test_no_portal_or_dhcpd_command(self):
         for cmd in (["portal", "9141"], ["dhcpd", "lo", "127.0.0.1", "127.0.0.2", "127.0.0.3"]):

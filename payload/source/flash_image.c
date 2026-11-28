@@ -126,6 +126,10 @@ static int write_block(const struct flash_part *part, const struct flash_ops *op
     return 0;
 }
 
+int flash_exit_code(int rc) {
+    return rc == 0 ? 0 : rc == -2 ? 3 : 1;
+}
+
 int flash_write_image(const struct flash_part *parts, int nparts, const struct flash_ops *ops,
                       const uint8_t *img, size_t len, int *written, char *err, size_t errlen) {
     *written = 0;

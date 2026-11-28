@@ -440,7 +440,7 @@ static int run_flash_image(int argc, char **argv) {
     if (fr != 0) {
         fprintf(stderr, "flash-image: %s (%d blocks were rewritten%s)\n", err, written,
                 fr == -2 ? ", nothing erased or written" : "");
-        rc = fr == -2 ? 3 : 1;
+        rc = flash_exit_code(fr);
         goto out;
     }
     sync();

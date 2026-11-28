@@ -161,6 +161,38 @@ int main(void) {
     fail_read_fd = -1;
     img[64 + BS] ^= 0xFF;
 
+    /* every flash_write_image() result as hub_util flash-image's exit code */
+    CHECK(flash_exit_code(0) == 0 && flash_exit_code(-2) == 3 && flash_exit_code(-1) == 1,
+          "exit codes: 0 written, 3 nothing written, 1 the flash may have changed");
+
+    /* the erase of block 0 itself fails (it changes): the flash may have changed (-1) */
+    img[64 + 10] ^= 0xFF;
+    put32(img + 24, flash_crc32(0, img + 64, len - 64));
+    put32(img + 4, 0);
+    put32(img + 4, flash_crc32(0, img, 64));
+    nerase = 0;
+    fail_erase_at = 0;
+    CHECK(flash_write_image(parts, 2, &ops, img, len, &written, err, sizeof(err)) == -1,
+          "block 0's erase fails: -1 (a cut erase may have changed it)");
+    fail_erase_at = -1;
+    CHECK(flash_write_image(parts, 2, &ops, img, len, &written, err, sizeof(err)) == 0, "rewrite after it ok");
+
+    /* block 0 unchanged, a later block changes and its erase fails: -1 */
+    img[64 + 3 * BS] ^= 0xFF;
+    put32(img + 24, flash_crc32(0, img + 64, len - 64));
+    put32(img + 4, 0);
+    put32(img + 4, flash_crc32(0, img, 64));
+    /* the header CRCs changed block 0 too: write it as it now is first, then change block 3 only */
+    CHECK(flash_write_image(parts, 2, &ops, img, len, &written, err, sizeof(err)) == 0, "rewrite ok");
+    img[64 + 3 * BS + 1] ^= 0xFF;   /* data only: header untouched, so block 0 matches (CRC not rechecked here) */
+    nerase = 0;
+    fail_erase_at = 0;
+    CHECK(flash_write_image(parts, 2, &ops, img, len, &written, err, sizeof(err)) == -1,
+          "block 0 unchanged, a later block's erase fails: -1");
+    fail_erase_at = -1;
+    img[64 + 3 * BS + 1] ^= 0xFF;
+    CHECK(flash_write_image(parts, 2, &ops, img, len, &written, err, sizeof(err)) == 0, "rewrite after it ok");
+
     /* new image, the 2nd erase fails: reported, and the header block is erased (no header of
      * the old image left over partly new blocks) */
     img[64 + 2 * BS] ^= 0xFF;

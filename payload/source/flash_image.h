@@ -43,4 +43,8 @@ int squashfs_check(const uint8_t *img, size_t len, int comp, char *err, size_t e
 int flash_write_image(const struct flash_part *parts, int nparts, const struct flash_ops *ops,
                       const uint8_t *img, size_t len, int *written, char *err, size_t errlen);
 
+/* hub_util flash-image's exit code for a flash_write_image() result: 0 written, 3 nothing erased
+ * or written (-2), 1 the flash may have changed (-1). */
+int flash_exit_code(int rc);
+
 #endif
