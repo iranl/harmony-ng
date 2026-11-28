@@ -83,14 +83,17 @@ static inline int device_transports(const cJSON *dev, int *first)
 }
 
 /* The DEV_TR_* bit a command of a combined device is sent with: its own "transport" when the
- * device lists it, else the device's first transport (0: the device lists none) */
+ * device lists it; 0 when it names one the device no longer lists (the command is kept, but
+ * not sent, until that transport is ticked again); without one the device's first transport
+ * (0: the device lists none) */
 static inline int device_command_transport(const cJSON *dev, const cJSON *cmd)
 {
     int first = 0;
     int mask = device_transports(dev, &first);
     const cJSON *jt = cmd ? cJSON_GetObjectItemCaseSensitive(cmd, "transport") : NULL;
     int b = cJSON_IsString(jt) ? device_transport_bit(jt->valuestring) : 0;
-    return (b & mask) ? b : first;
+    if (b) return (b & mask) ? b : 0;
+    return first;
 }
 
 /* The object holding the connection fields for an HTTP or TCP send: an HTTP or TCP device
