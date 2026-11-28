@@ -498,6 +498,21 @@ def main():
                   [c["name"] for c in d.get("commands", [])] == ["Home"],
                   "http: null once nothing uses it: connection and password removed", (st, r, d.get("http")))
 
+            # a combined device stays combined, so a save with another type is refused (second
+            # review, suggestion "Convert is one way" and the smaller point on plugin:<other id>)
+            hub.http_post("/api/device-save", {"id": "82", "name": "TV Y", "type": "Combined", "transports": ["plugin", "ir"],
+                                               "plugin": "samsung-tv", "commands": []})
+            for t in ("IR", "HTTP", "BT", "Generic", "plugin", "plugin:other-plug"):
+                st, r = hub.http_post("/api/device-save", {"id": "82", "type": t, "name": "TV Y " + t})
+                d = dev_by_id("82") or {}
+                check(st == 400 and "combined" in str(r.get("error", "")).lower() and d.get("name") == "TV Y" and
+                      d.get("plugin") == "samsung-tv" and d.get("type") == "Combined", "type %r on a combined device: 400" % t, (st, r, d.get("plugin")))
+            for t in ("Combined", "combined", "", "plugin:samsung-tv"):
+                st, r = hub.http_post("/api/device-save", {"id": "82", "type": t, "isPowerAlwaysOn": True})
+                check(st == 200 and (dev_by_id("82") or {}).get("type") == "Combined", "type %r on a combined device: 200" % t, (st, r))
+            st, r = hub.http_post("/api/device-save", {"id": "82", "plugin": "kodi"})
+            check(st == 200 and (dev_by_id("82") or {}).get("plugin") == "kodi", "the plugin field still changes the plugin", (st, r))
+
             st, _ = hub.http_post("/api/device-save", {"id": "60", "transports": ["fax"]})
             check(st == 400, "400 for an unknown transport", st)
             st, _ = hub.http_post("/api/device-save", {"id": "60", "http": {"netPort": 70000}})

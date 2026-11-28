@@ -2162,7 +2162,7 @@ export default {
     "combined_plugin_lbl": "Plugin",
     "combined_send_over": "Commandes envoyées par :",
     "combined_convert_btn": "Convertir en appareil combiné",
-    "combined_convert_confirm": "Transformer cet appareil en appareil combiné ? Ses commandes et ses réglages de connexion sont conservés, et vous pourrez ensuite ajouter des commandes envoyées par d'autres transports.",
+    "combined_convert_confirm": "Transformer cet appareil en appareil combiné ? Ses commandes et ses réglages de connexion sont conservés, et vous pourrez ensuite ajouter des commandes envoyées par d'autres transports. Cette opération est irréversible : un appareil combiné ne redevient pas un appareil à un seul transport.",
     "combined_pick_transport": "Choisissez au moins un transport",
     "combined_choose_plugin": "Choisissez un plugin pour le transport plugin",
     "combined_plugin_install_opt": "{name} (sera installé)",

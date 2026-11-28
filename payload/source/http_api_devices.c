@@ -244,6 +244,23 @@ static int device_transports_field_valid(const cJSON *p) {
     return 1;
 }
 
+/* A "type" a save may carry for a stored combined device: "Combined", or "plugin:<id>" of the
+ * plugin the device has after this save (the new web UI's plugin settings form sends it). A
+ * combined device stays combined (there is no way back but deleting it), so any other type would
+ * be ignored: it is refused, and "plugin:<id>" does not replace the plugin (the "plugin" field
+ * does). An empty type is no type. */
+static int combined_type_ok(const cJSON *j_type, const cJSON *p, const cJSON *dev) {
+    if (!cJSON_IsString(j_type) || !j_type->valuestring[0]) return 1;
+    const char *t = j_type->valuestring;
+    if (strcasecmp(t, "Combined") == 0) return 1;
+    if (strncasecmp(t, "plugin:", 7) != 0) return 0;
+    const cJSON *jp = cJSON_GetObjectItemCaseSensitive(p, "plugin");
+    if (!cJSON_IsString(jp)) jp = cJSON_GetObjectItemCaseSensitive(dev, "plugin");
+    const char *pid = cJSON_IsString(jp) ? jp->valuestring : "";
+    if (strncasecmp(pid, "plugin:", 7) == 0) pid += 7;
+    return pid[0] && strcmp(t + 7, pid) == 0;
+}
+
 /* The one transport of a device that is not combined, as the sender picks it (hw_action.c) */
 static int device_single_transport(const cJSON *dev) {
     if (plugin_mgr_device_plugin_id(dev, NULL, 0)) return DEV_TR_PLUGIN;
@@ -1394,6 +1411,7 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                         break;
                     }
                 }
+                int dev_existed = found_dev != NULL;
                 if (!found_dev) {
                     found_dev = cJSON_CreateObject();
                     cJSON_AddStringToObject(found_dev, "id", dev_id);
@@ -1411,6 +1429,11 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                 }
                 int was_combined = device_is_combined(found_dev);
                 int old_tr = was_combined ? 0 : device_single_transport(found_dev);
+                if (dev_existed && was_combined && !combined_type_ok(j_type, p, found_dev)) {
+                    snprintf(bad_msg, sizeof(bad_msg), "A combined device stays combined: type must be Combined (or "
+                             "plugin:<its plugin>); to change the plugin send \"plugin\"");
+                    goto device_save_done;
+                }
                 if (j_cp != NULL) {
                     cJSON_DeleteItemFromObjectCaseSensitive(found_dev, "controlPort");
                     cJSON_AddNumberToObject(found_dev, "controlPort", cp_val);
@@ -1812,6 +1835,7 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                     save_failed = 1;
                 }
             }
+        device_save_done:
             cJSON_Delete(root); /* NULL once the store took it */
             config_store_unlock();
             cJSON_Delete(p);

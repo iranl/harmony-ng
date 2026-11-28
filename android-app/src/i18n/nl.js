@@ -2162,7 +2162,7 @@ export default {
     "combined_plugin_lbl": "Plugin",
     "combined_send_over": "Opdrachten verzonden via:",
     "combined_convert_btn": "Omzetten naar gecombineerd apparaat",
-    "combined_convert_confirm": "Dit apparaat omzetten naar een gecombineerd apparaat? De opdrachten en verbindingsinstellingen blijven behouden, daarna kunt u opdrachten via andere verbindingen toevoegen.",
+    "combined_convert_confirm": "Dit apparaat omzetten naar een gecombineerd apparaat? De opdrachten en verbindingsinstellingen blijven behouden, daarna kunt u opdrachten via andere verbindingen toevoegen. Dit kan niet ongedaan worden gemaakt: een gecombineerd apparaat wordt niet weer een apparaat met één verbinding.",
     "combined_pick_transport": "Kies ten minste één verbinding",
     "combined_choose_plugin": "Kies een plugin voor de pluginverbinding",
     "combined_plugin_install_opt": "{name} (wordt geïnstalleerd)",

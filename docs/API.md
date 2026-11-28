@@ -1055,9 +1055,10 @@ the inputs the plugin cannot select; a receiver on Telnet and HTTP).
 - A save with `"type": "Combined"` turns a device of one transport into a combined one: that
   transport is listed (unless the save lists them), an HTTP or TCP connection moves into
   `http` / `tcp`, and every command gets that transport (a plugin device's commands keep their
-  `irKeyCode`). A combined device stays combined: a save with another `type` (the plugin settings
-  form sends `plugin:<id>`) updates the fields it carries and keeps the type and the other
-  transports.
+  `irKeyCode`). A combined device stays combined (there is no way back but deleting it): a save
+  may carry `type` `Combined` or `plugin:<its plugin>` (the plugin settings form sends that) and
+  then updates the fields it carries; any other `type` is refused with `400`. The plugin is
+  changed with the `plugin` field, not with `plugin:<other id>`.
 - Plugin manifest ranges and the infrared alternative apply only to the plugin commands of a
   combined device.
 - Older firmware loads a combined device as an IR device, and its next save drops `transports`,

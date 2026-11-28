@@ -2162,7 +2162,7 @@ export default {
     "combined_plugin_lbl": "Plugin",
     "combined_send_over": "Comandi inviati tramite:",
     "combined_convert_btn": "Converti in dispositivo combinato",
-    "combined_convert_confirm": "Trasformare questo dispositivo in un dispositivo combinato? I comandi e le impostazioni di connessione restano, e poi potrai aggiungere comandi inviati tramite altri trasporti.",
+    "combined_convert_confirm": "Trasformare questo dispositivo in un dispositivo combinato? I comandi e le impostazioni di connessione restano, e poi potrai aggiungere comandi inviati tramite altri trasporti. Non si può annullare: un dispositivo combinato non torna a essere un dispositivo con un solo trasporto.",
     "combined_pick_transport": "Scegli almeno un trasporto",
     "combined_choose_plugin": "Scegli un plugin per il trasporto plugin",
     "combined_plugin_install_opt": "{name} (verrà installato)",

@@ -2162,7 +2162,7 @@ export default {
     "combined_plugin_lbl": "Plugin",
     "combined_send_over": "Befehle senden über:",
     "combined_convert_btn": "In kombiniertes Gerät umwandeln",
-    "combined_convert_confirm": "Dieses Gerät in ein kombiniertes Gerät umwandeln? Befehle und Verbindungseinstellungen bleiben erhalten, danach können Sie Befehle über weitere Übertragungswege hinzufügen.",
+    "combined_convert_confirm": "Dieses Gerät in ein kombiniertes Gerät umwandeln? Befehle und Verbindungseinstellungen bleiben erhalten, danach können Sie Befehle über weitere Übertragungswege hinzufügen. Das lässt sich nicht rückgängig machen: Ein kombiniertes Gerät wird nicht wieder ein Gerät mit nur einem Übertragungsweg.",
     "combined_pick_transport": "Wählen Sie mindestens einen Übertragungsweg",
     "combined_choose_plugin": "Wählen Sie ein Plugin für den Plugin-Übertragungsweg",
     "combined_plugin_install_opt": "{name} (wird installiert)",

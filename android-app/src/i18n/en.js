@@ -2162,7 +2162,7 @@ export default {
     "combined_plugin_lbl": "Plugin",
     "combined_send_over": "Commands sent over:",
     "combined_convert_btn": "Convert to combined device",
-    "combined_convert_confirm": "Turn this device into a combined device? Its commands and connection settings are kept, and you can then add commands sent over other transports.",
+    "combined_convert_confirm": "Turn this device into a combined device? Its commands and connection settings are kept, and you can then add commands sent over other transports. This cannot be undone: a combined device does not turn back into a device of one transport.",
     "combined_pick_transport": "Select at least one transport",
     "combined_choose_plugin": "Choose a plugin for the plugin transport",
     "combined_plugin_install_opt": "{name} (will be installed)",
