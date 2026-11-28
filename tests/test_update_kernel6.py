@@ -71,10 +71,12 @@ class ApplyKernel6(unittest.TestCase):
         hub_util = r / "stub" / "hub_util"
         # FLASH_RC: every write's exit code (FLASH_RC2: the second write's, when set);
         # FLASH_FAIL_ONCE=1: only the first write fails.
-        # Each call records whether the services' stop flag was there.
+        # Each call records whether the services' stop flag was there, and in <root>/mark_seen
+        # whether the incomplete mark was.
         hub_util.write_text(
             f"#!/bin/sh\nstop=no; [ -e '{r}/tmp/harmony_stop' ] && stop=yes\n"
             f"echo \"hub_util $* stop=$stop\" >> '{self.log}'\n"
+            f"if [ -e '{r}/tmp/harmony_kernel_incomplete' ]; then echo yes; else echo no; fi >> '{r}/mark_seen'\n"
             f"if [ \"${{FLASH_FAIL_ONCE:-}}\" = 1 ] && [ ! -e '{r}/failed_once' ]; then : > '{r}/failed_once'; exit 1; fi\n"
             f"if [ -n \"${{FLASH_RC2:-}}\" ] && [ -e '{r}/first_done' ]; then exit $FLASH_RC2; fi\n"
             f": > '{r}/first_done'\n"
@@ -158,6 +160,14 @@ echo "rc=$?"
         self.assertEqual(len(self.calls()), 2)
         self.assertTrue(all(c.endswith("stop=yes") for c in self.calls()), self.calls())
         self.assertTrue(self.staged().exists(), "the retry worked: the root stays staged")
+
+    def test_incomplete_mark_exists_while_the_kernel_is_written(self):
+        """The reboot routes (safe_reboot.sh, the web UI and the API) check the mark: it must be
+        there during every try of the write, not only after a failed one"""
+        out = self.run_it(FLASH_FAIL_ONCE="1")
+        self.assertIn("rc=0", out)
+        self.assertEqual((self.root / "mark_seen").read_text().split(), ["yes", "yes"])
+        self.assertFalse((self.root / "tmp/harmony_kernel_incomplete").exists())
 
     def test_written_kernel_clears_the_incomplete_mark(self):
         (self.root / "tmp/harmony_kernel_incomplete").write_text("")
@@ -532,12 +542,18 @@ class DoApplyKernel6(unittest.TestCase):
             "#!/bin/sh\n"
             "case \"$1\" in\n"
             "  ota-verify) [ $# -eq 3 ] && sed -n 's/.*\"version\": *\"\\([^\"]*\\)\".*/\\1/p' \"$2\"; exit 0 ;;\n"
-            f"  flash-image) kill -9 $PPID; /bin/sleep 1; : > '{r}/writer_done'; exit 1 ;;\n"
+            # the kill comes once the apply shell has noted the writer's pid, as an outside kill would
+            f"  flash-image) while [ ! -s '{r}/tmp/harmony_kernel_step' ]; do /bin/sleep 0.01; done\n"
+            f"    kill -9 $PPID; /bin/sleep 1\n"
+            f"    [ -d '{r}/tmp/ota_update.lock' ] && : > '{r}/writer_done'; exit 1 ;;\n"
             "esac\nexit 1\n")
+        # the harness's sleep returns at once, so kernel6_killed's wait (counted in sleeps) would
+        # end before the writer: a short real sleep makes it wait as on the Hub
+        self.u.write(r / "fakebin/sleep", "#!/bin/sh\nexec /bin/sleep 0.05\n", 0o755)
         self.u.serve_bundle()
         a = self.apply()
         self.assertEqual(a.returncode, 137, a.stdout)
-        self.assertTrue((r / "writer_done").exists(), "the lock was let go while flash-image still ran")
+        self.assertTrue((r / "writer_done").exists(), "the lock was let go before flash-image ended")
         self.assertIn("stopped during the kernel write", a.stdout)
         self.assertTrue(self.mark.exists(), "no incomplete mark after a kill during the kernel write")
         self.assertFalse((r / "cache/kernel6/rootfs.sqfs").exists())
