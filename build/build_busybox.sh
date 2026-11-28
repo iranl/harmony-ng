@@ -15,6 +15,22 @@ BB_SHA256="b8cc24c9574d809e7279c3be349795c5d5ceb6fdf19ca709f80cde50e47de314"
 
 mkdir -p "$TMP_DIR" "$REPO_ROOT/payload/bin" "$REPO_ROOT/remote/bin"
 
+# The date in the banner ("BusyBox v1.36.1 (<date>)") was the only part of the binary that changed
+# from one release build to the next, so every release shipped a "new" busybox. It is fixed here
+# (SOURCE_DATE_EPOCH would not do: BusyBox's kconfig then prints the zone as GMT, not UTC). This
+# date is v3.1.0's: the MIPS build gives the v3.1.0 binary (md5 e002f39105df25fc5406be16c69ac0fd).
+# Change it only together with BB_VER or the configuration below.
+BB_BUILD_STAMP="2026-11-28 16:37:47 UTC"
+
+# pin_build_stamp: in an unpacked source tree (current directory), stop the build if it fails
+pin_build_stamp() {
+    sed -i "s/^#define BB_EXTRA_VERSION .*/#define BB_EXTRA_VERSION \" (${BB_BUILD_STAMP})\"/" libbb/messages.c
+    if ! grep -qxF "#define BB_EXTRA_VERSION \" (${BB_BUILD_STAMP})\"" libbb/messages.c; then
+        echo "[!] libbb/messages.c has no BB_EXTRA_VERSION line to pin the build date" >&2
+        exit 1
+    fi
+}
+
 TARGET="${1:-all}"
 
 bb_tar_ok() {
@@ -60,6 +76,7 @@ build_mips() {
     tar -xjf "$BB_SRC" -C "$MIPS_BUILD" --strip-components=1
 
     cd "$MIPS_BUILD"
+    pin_build_stamp
     for t in "$REPO_ROOT/build/toolchains"/mips32--uclibc--stable*; do
         if [ -d "$t/bin" ]; then
             export PATH="$t/bin:$PATH"
@@ -126,6 +143,7 @@ build_arm() {
     tar -xjf "$BB_SRC" -C "$ARM_BUILD" --strip-components=1
 
     cd "$ARM_BUILD"
+    pin_build_stamp
     for t in "$REPO_ROOT/build/toolchains"/armv5-eabi--uclibc--stable*; do
         if [ -d "$t/bin" ]; then
             export PATH="$t/bin:$PATH"
