@@ -1661,10 +1661,7 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
     set('tplSetupName', `${tpl.name || ''} — ${tpl.model || ''}`);
     set('tplSetupMessage', typeof tpl.setup?.message === 'string' ? tpl.setup.message : '');
     const nameEl = document.getElementById('tplDevName');
-    if (nameEl) {
-      const taken = (this.inventory?.devices || []).map(d => d.name).filter(n => typeof n === 'string');
-      nameEl.value = uniqueDeviceName(typeof tpl.name === 'string' && tpl.name ? tpl.name : 'Device', taken);
-    }
+    if (nameEl) nameEl.value = this.templateDeviceName(tpl);
     const trs = document.getElementById('tplTransports');
     if (trs) {
       trs.innerHTML = templateTransports(tpl).map(x => `
@@ -1686,6 +1683,12 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
     this.showTemplatePane('setup');
   }
 
+  /* The template's name, made unique among the devices ("Sonos speaker 2") */
+  templateDeviceName(tpl) {
+    const taken = (this.inventory?.devices || []).map(d => d.name).filter(n => typeof n === 'string');
+    return uniqueDeviceName(typeof tpl.name === 'string' && tpl.name ? tpl.name : 'Device', taken);
+  }
+
   async createDeviceFromTemplate() {
     const tpl = this.activeTemplate;
     if (!tpl) return;
@@ -1700,7 +1703,8 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
     if (missing.length) return fail(tf('tpl_field_required', { field: missing[0].label || missing[0].key }));
     const bad = badSetupFields(tpl, values);
     if (bad.length) return fail(tf('tpl_field_invalid', { field: bad[0].label || bad[0].key }));
-    const name = (document.getElementById('tplDevName')?.value || '').trim();
+    /* an emptied name field gives the unique default, as prefilled */
+    const name = (document.getElementById('tplDevName')?.value || '').trim() || this.templateDeviceName(tpl);
     /* one request at a time: a second click made a second device (and a second plugin install) */
     if (this._tplCreating) return;
     this._tplCreating = true;

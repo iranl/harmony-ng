@@ -6,7 +6,7 @@
 //   the default wins a name; another transport first, its template command wins (case ignored)
 // - typed values trimmed, a host typed as a URL cut to the host (also with a user, a port or IPv6
 //   brackets), a number field takes whole numbers, a field keyed port 1 to 65535
-// - {{constructor}} is no value; the device name is made unique
+// - {{constructor}} is no value; the device name is made unique, also when the field is emptied
 // - required setup fields are reported; "Create device" posts the combined device as JSON, once
 // - a refusal without a text gives a sentence; the Hub's own text is shown as is
 // - template text is shown escaped
@@ -190,6 +190,16 @@ await t.check('a refused save says what to check; the Hub\'s own text is shown',
   await app.createDeviceFromTemplate();
   assert.match(stat.innerHTML, /Two commands are named/);
   hubReply = null;
+});
+
+await t.check('an emptied name field gives the unique default name', async () => {
+  app.inventory = { devices: [{ name: 'Demo AVR' }] };
+  document.getElementById('tplDevName').value = '  ';
+  calls.length = 0;
+  await app.createDeviceFromTemplate();
+  const req = calls.find(c => c.url.includes('/api/new-device'));
+  assert.equal(JSON.parse(req.body).name, 'Demo AVR 2');
+  app.inventory = { devices: [] };
 });
 
 console.warn = quietWarn;
