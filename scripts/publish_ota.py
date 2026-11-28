@@ -545,7 +545,7 @@ def main():
     parser.add_argument("--require-signature", action="store_true",
                         help="Fail when OTA_SIGNING_KEY is not set (release workflow)")
     parser.add_argument("--channel", choices=("stable", "beta"), default="stable",
-                        help="stable (branch ota) or beta (pre-releases and drafts, branch ota-beta): "
+                        help="stable (branch ota4, v3: ota) or beta (pre-releases and drafts, branch ota-beta): "
                              "written to release.json")
     parser.add_argument("--install-tool-only", action="store_true",
                         help="Hubs show this release but install it only with the release bundle "
@@ -563,10 +563,15 @@ def main():
         # an older draft or pre-release published later must not replace a newer stable release
         current = branch_version(args.remote, args.branch) if args.remote else ""
         if current and version_tuple(ver)[:1] != version_tuple(current)[:1]:
-            # another major version has a branch of its own (v4: ota4)
+            # another major version has a branch of its own (3 and 4 are told apart by
+            # check_ota_branch; this guards ota4 against a later major version)
             raise SystemExit(f"[-] {args.branch} holds v{current}: v{ver} is another major version, not promoted.")
         if current and version_tuple(ver) <= version_tuple(current):
             print(f"[*] {args.branch} holds v{current}: v{ver} is not newer, not promoted.")
+            # a re-run after the pointer push failed: the release is there, the pointer may not be
+            if version_tuple(ver) == version_tuple(current) and args.v4_pointer_branch and \
+                    major_of(ver) >= 4 and args.branch == "ota4":
+                publish_v4_pointer(ver, args.remote, args.v4_pointer_branch)
             return
     else:
         ver = (args.version or (VERSION_FILE.read_text().strip() if VERSION_FILE.exists() else "1.3.0")).lstrip("v")

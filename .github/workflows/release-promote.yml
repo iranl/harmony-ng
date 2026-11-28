@@ -3,9 +3,9 @@ name: Promote Release to the Stable Update Channel
 # A pre-release or draft (beta channel, branch ota-beta) published as a full release: its signed
 # OTA staging (release asset ota-staging-v<version>.tar.gz, made by release.yml) goes to the
 # stable channel unchanged: branch ota4 for v4 and later (with the VERSION_V4 pointer on ota for
-# v3 Hubs), ota for a v3 release (publish_ota.py picks the branch by the staging's version). A full release made by release.yml itself does not
-# start this workflow (events of the workflow token start no workflows): it published to ota
-# already.
+# v3 Hubs), ota for a v3 release (publish_ota.py picks the branch by the staging's version). A
+# full release made by release.yml itself does not start this workflow (events of the workflow
+# token start no workflows): it published to its stable branch already.
 on:
   release:
     types: [released]

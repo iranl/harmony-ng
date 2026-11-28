@@ -522,6 +522,14 @@ class PublishOta(unittest.TestCase):
                 promote(tarball("3.9.5"))
                 self.assertEqual(publish_ota.branch_version(str(bare), "ota"), "3.9.5")
                 self.assertEqual(show("ota:VERSION_V4"), "4.1.0", "the pointer is kept, not set to 3.9.5")
+                # the 4.2.0 promotion pushed ota4, then its pointer push failed: the re-run writes it
+                with mock.patch.object(publish_ota, "publish_v4_pointer", side_effect=SystemExit("push failed")):
+                    with self.assertRaises(SystemExit):
+                        promote(tarball("4.2.0"))
+                self.assertEqual(publish_ota.branch_version(str(bare), "ota4"), "4.2.0")
+                self.assertEqual(show("ota:VERSION_V4"), "4.1.0")
+                promote(t / "ota-staging-v4.2.0.tar.gz")
+                self.assertEqual(show("ota:VERSION_V4"), "4.2.0", "re-run: pointer written")
             finally:
                 os.environ.clear()
                 os.environ.update(old)
