@@ -10,7 +10,7 @@
 // - a {{key}} without a setup field (or setup.fields that is no list) makes no template
 // - required setup fields are reported; "Create device" posts the combined device as JSON, once
 // - a refusal without a text gives a sentence; the Hub's own text is shown as is
-// - template text is shown escaped, in the list and in the setup pane
+// - template text is shown escaped, in the list and in the setup pane; no empty message card
 // - the setup pane: unique name prefilled, inputs by field type; a bad number is reported there;
 //   Create is disabled while saving; Close and Back empty the fields (a typed secret goes)
 // - a slow save does not close or empty a pane opened meanwhile
@@ -64,6 +64,8 @@ globalThis.fetch = async (url, opts = {}) => {
   if (u.endsWith('devices/nofields.json')) return new Response(JSON.stringify({ ...TPL, setup: { fields: 'host' } }), { status: 200 });
   if (u.endsWith('devices/loose.json')) return new Response(JSON.stringify({ ...TPL, commands: [{ name: 'X', transport: 'http', httpPath: '/{{zone}}' }] }), { status: 200 });
   if (u.endsWith('devices/pane.json')) return new Response(JSON.stringify(PANE_TPL), { status: 200 });
+  if (u.endsWith('devices/nomsg.json')) return new Response(JSON.stringify({ ...PANE_TPL, setup: { fields: PANE_TPL.setup.fields } }), { status: 200 });
+  if (u.endsWith('devices/blankmsg.json')) return new Response(JSON.stringify({ ...PANE_TPL, setup: { ...PANE_TPL.setup, message: '  ' } }), { status: 200 });
   return new Response(JSON.stringify({ ok: true, deviceId: '12' }), { status: 200 });
 };
 
@@ -250,6 +252,13 @@ await t.check('setup pane: text escaped, unique name prefilled, inputs by type',
   assert.match(th, /value="tcp" checked/);
   assert.doesNotMatch(th, /value="http" checked/);
   assert.equal(document.getElementById('tplSetupMessage').textContent, 'Turn on network control.');
+  // #299 review nit: a template without a setup message leaves no empty card in the pane
+  for (const file of ['devices/nomsg.json', 'devices/blankmsg.json']) {
+    await app.openTemplateSetup({ id: 'pane', file });
+    assert.equal(document.getElementById('tplSetupMessage').style.display, 'none', `${file}: the empty message card is hidden`);
+  }
+  await app.openTemplateSetup({ id: 'pane', file: 'devices/pane.json' });
+  assert.equal(document.getElementById('tplSetupMessage').style.display, 'block', 'the next template with a message shows it again');
   app.closeTemplatePicker();
   assert.equal(document.getElementById('tplFields').innerHTML, '', 'Close empties the fields');
   await app.openTemplateSetup({ id: 'pane', file: 'devices/pane.json' });

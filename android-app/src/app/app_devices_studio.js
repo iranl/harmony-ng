@@ -1705,7 +1705,11 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
     this._tplPaneSeq = (this._tplPaneSeq || 0) + 1;
     const set = (id, text) => { const el = document.getElementById(id); if (el) el.textContent = text; };
     set('tplSetupName', `${tpl.name || ''} — ${tpl.model || ''}`);
-    set('tplSetupMessage', typeof tpl.setup?.message === 'string' ? tpl.setup.message : '');
+    const setupMsg = typeof tpl.setup?.message === 'string' ? tpl.setup.message.trim() : '';
+    set('tplSetupMessage', setupMsg);
+    // the message's card has padding and a border: without a message it would be an empty box
+    const msgEl = document.getElementById('tplSetupMessage');
+    if (msgEl) msgEl.style.display = setupMsg ? 'block' : 'none';
     const nameEl = document.getElementById('tplDevName');
     if (nameEl) nameEl.value = this.templateDeviceName(tpl);
     const trs = document.getElementById('tplTransports');
