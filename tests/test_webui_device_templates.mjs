@@ -11,7 +11,7 @@
 // - a refusal without a text gives a sentence; the Hub's own text is shown as is
 // - template text is shown escaped, in the list and in the setup pane
 // - the setup pane: unique name prefilled, inputs by field type; a bad number is reported there;
-//   Create is disabled while saving; Close empties the fields (a typed secret goes)
+//   Create is disabled while saving; Close and Back empty the fields (a typed secret goes)
 // - the plugin step: nothing in the status line while the dialog asks, a failed install says why
 // - the MQTT topic level comes from the name without separators; the fetches have a time limit
 // Runs in Node with a stand-in DOM and a stubbed fetch: no browser, no Hub.
@@ -240,6 +240,11 @@ await t.check('setup pane: text escaped, unique name prefilled, inputs by type',
   assert.equal(document.getElementById('tplSetupMessage').textContent, 'Turn on network control.');
   app.closeTemplatePicker();
   assert.equal(document.getElementById('tplFields').innerHTML, '', 'Close empties the fields');
+  await app.openTemplateSetup({ id: 'pane', file: 'devices/pane.json' });
+  assert.notEqual(document.getElementById('tplFields').innerHTML, '');
+  app.templateBack();
+  assert.equal(document.getElementById('tplFields').innerHTML, '', 'Back empties the fields too');
+  assert.equal(document.getElementById('tplPickPane').style.display, 'block');
   app.activeTemplate = TPL;
   app.inventory = { devices: [] };
   document.getElementById('tplDevName').value = 'Den AVR';

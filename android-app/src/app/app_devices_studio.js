@@ -1437,7 +1437,7 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
     document.getElementById('newDevicePluginPick')?.addEventListener('change', () => this.updateNewDeviceTransports());
     document.getElementById('btnNewDeviceFromTemplate')?.addEventListener('click', () => this.openTemplatePicker());
     document.getElementById('btnTplClose')?.addEventListener('click', () => this.closeTemplatePicker());
-    document.getElementById('btnTplBack')?.addEventListener('click', () => this.showTemplatePane('pick'));
+    document.getElementById('btnTplBack')?.addEventListener('click', () => this.templateBack());
     document.getElementById('btnTplCreate')?.addEventListener('click', () => this.createDeviceFromTemplate());
     document.getElementById('tplSearch')?.addEventListener('input', () => this.renderTemplateList());
     document.getElementById('btnDevConvertCombined')?.addEventListener('click', async () => {
@@ -1594,12 +1594,21 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
     if (setup) setup.style.display = which === 'setup' ? 'block' : 'none';
   }
 
+  /* a typed secret does not stay in the hidden form */
+  clearTemplateFields() {
+    const fields = document.getElementById('tplFields');
+    if (fields) fields.innerHTML = '';
+  }
+
   closeTemplatePicker() {
     const m = document.getElementById('tplModal');
     if (m) m.style.display = 'none';
-    /* a typed secret does not stay in the hidden form */
-    const fields = document.getElementById('tplFields');
-    if (fields) fields.innerHTML = '';
+    this.clearTemplateFields();
+  }
+
+  templateBack() {
+    this.clearTemplateFields();
+    this.showTemplatePane('pick');
   }
 
   async openTemplatePicker() {
