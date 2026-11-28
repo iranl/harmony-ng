@@ -552,6 +552,32 @@ def main():
             check(st == 200 and ("Play", "transport off") in steps and ("Home", None) in steps,
                   "activity dry run marks the step that will not be sent", (st, steps))
 
+            # a queued send asks for a value only for a plugin command with a range: an IR command of a
+            # combined device that carries its own range is sent like a single one (second review,
+            # smaller point on hw_device_command_needs_value())
+            hub.http_post("/api/device-save", {
+                "id": "84", "name": "TV R", "type": "Combined", "transports": ["ir", "plugin"], "plugin": "samsung-tv",
+                "commands": [{"name": "VolIr", "transport": "ir", "keyCode": ir2, "range": [0, 100]},
+                             {"name": "VolPl", "transport": "plugin", "keyCode": "PLUGIN:samsung-tv:SET_VOLUME", "range": [0, 100]}]})
+            ws = hub.ws()
+            ws.drain()
+            acks = {}
+            for rid, cmd in (("v1", ["VolIr", "VolIr"]), ("v2", ["VolPl", "VolPl"])):
+                time.sleep(1.5)
+                ws.send_json({"action": "send_command", "deviceId": "84", "command": cmd, "id": rid})
+                end = time.time() + 3
+                while time.time() < end and rid not in acks:
+                    try:
+                        m = ws.recv_json(timeout=0.5)
+                    except Exception:
+                        break
+                    if m and m.get("id") == rid:
+                        acks[rid] = m
+            ws.close()
+            check(acks.get("v1", {}).get("ok") is True, "queued IR command with its own range: sent", acks.get("v1"))
+            check(acks.get("v2", {}).get("ok") is False and acks.get("v2", {}).get("code") == 400,
+                  "queued plugin command with a range: value required", acks.get("v2"))
+
             st, _ = hub.http_post("/api/device-save", {"id": "60", "transports": ["fax"]})
             check(st == 400, "400 for an unknown transport", st)
             st, _ = hub.http_post("/api/device-save", {"id": "60", "http": {"netPort": 70000}})

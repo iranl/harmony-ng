@@ -1238,8 +1238,10 @@ int hw_device_command_needs_value(const char *target, int match_mode, const char
         if (!cJSON_IsString(cn) || strcasecmp(cn->valuestring, command) != 0) continue;
         const cJSON *kc = cJSON_GetObjectItemCaseSensitive(c, "keyCode");
         if (!cJSON_IsString(kc)) kc = cJSON_GetObjectItemCaseSensitive(c, "raw");
-        int plugin = plugin_mgr_device_plugin_id(dev, NULL, 0) ||
-                     (cJSON_IsString(kc) && strncasecmp(kc->valuestring, "PLUGIN:", 7) == 0);
+        /* a combined device: the command's own transport, as the sender decides */
+        int plugin = device_is_combined(dev) ? device_command_transport(dev, c) == DEV_TR_PLUGIN
+                                             : (plugin_mgr_device_plugin_id(dev, NULL, 0) ||
+                                                (cJSON_IsString(kc) && strncasecmp(kc->valuestring, "PLUGIN:", 7) == 0));
         /* A command sent as infrared ignores the value: no value needed while its switch is on */
         needs = plugin && !cmd_ir_alt_active(dev, c) &&
                 cmd_range_valid(cJSON_GetObjectItemCaseSensitive(c, "range"));
