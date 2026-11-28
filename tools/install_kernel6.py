@@ -11,7 +11,8 @@ What it does depends on what the Hub runs:
                           removes the stock-era HarmonyNG binaries (they do not run on 6.18) and,
                           when the data partition is still short of room, the other files a
                           deploy puts back (web UI, icons), stages the root file system image
-                          in the data partition, writes the 6.18 kernel and restarts.
+                          in the data partition (the rescue BusyBox too when it fits, else after
+                          the first boot), writes the 6.18 kernel and restarts.
   6.18, old flash layout  the switch to one data partition (stock data + cache): stages the
   (a "cache" partition)   image and the boot flags in the data partition, writes the kernel and
                           restarts. Everything else in /cache goes (a deploy puts it back).
@@ -62,6 +63,19 @@ STOCK_ERA_BIN = ("for f in /data/harmony/bin/*; do case \"${f##*/}\" in dropbear
 REDEPLOYABLE = ("/data/harmony/www", "/data/harmony/icons.tar.gz", "/data/harmony/remote_ui.ota.gz")
 
 STOCK, OLD_LAYOUT, CURRENT = "stock", "old-layout", "current"
+
+
+def size_walk_cmd(paths: tuple[str, ...]) -> str:
+    """Shell command that prints the KB of the regular files under paths (sizes from "ls -ld",
+    links not followed, dropbear*, scp and ssh left out). Shell builtins, ls and awk only: it runs
+    on the stock BusyBox 1.13.4."""
+    return ('walk() { for f in "$1"/* "$1"/.[!.]* "$1"/..?*; do '
+            'if [ -L "$f" ]; then :; '
+            'elif [ -f "$f" ]; then case "${f##*/}" in dropbear*|scp|ssh) ;; *) ls -ld "$f" ;; esac; '
+            'elif [ -d "$f" ]; then walk "$f"; fi; done; }; '
+            'for p in ' + " ".join(f"'{p}'" for p in paths) + '; do '
+            'if [ -L "$p" ]; then :; elif [ -f "$p" ]; then ls -ld "$p"; elif [ -d "$p" ]; then walk "$p"; fi; '
+            "done 2>/dev/null | awk '{ s += $5 } END { print int(s / 1024) }'")
 
 
 def detect_mode(uname_r: str, proc_mtd: str) -> str:
@@ -157,6 +171,7 @@ class Installer:
         # checkout's LINK=static build
         self.rescue_bb = next((p for p in (HERE / "bin" / "busybox", HERE.parent / "payload" / "bin" / "busybox")
                                if p.is_file()), None)
+        self.busybox_later = False
 
     def check_files(self) -> None:
         missing = [p for p in (self.flash, self.rootfs, self.hub_util, *(self.scripts / s for s in RESCUE_SCRIPTS))
@@ -185,15 +200,21 @@ class Installer:
         return int(out) if out.isdigit() else -1   # -1: could not be measured
 
     def size_kb(self, paths: tuple[str, ...]) -> int:
-        """KB the files under paths take (ls and awk: the stock BusyBox has no du)"""
-        out = self.hub.run("ls -lR " + " ".join(f"'{p}'" for p in paths) +
-                           " 2>/dev/null | awk '$1 ~ /^-/ { s += $5 } END { print int(s / 1024) }'; true").strip()
-        return int(out) if out.isdigit() else 0
+        """KB the files under paths add up to by their sizes, without the SSH server STOCK_ERA_BIN
+        keeps (dropbear*, scp, ssh) and without following links. The stock BusyBox 1.13.4 has no
+        du, find or "ls -R" (the plain ls of an SSH command on a v3 Hub is the stock one): the
+        shell walks the tree and "ls -ld" gives each size, as tools/backup_hub.py does. -1 when
+        the Hub gives no number."""
+        out = self.hub.run(size_walk_cmd(paths)).strip()
+        return int(out) if out.isdigit() else -1
 
     def need_kb(self) -> int:
-        """Room the staged files need: the root file system image, the rescue BusyBox, a margin"""
-        bb = self.rescue_bb.stat().st_size if self.rescue_bb else 0
-        return (self.rootfs.stat().st_size + bb) // 1024 + 256
+        """Room the root file system image needs, with a margin. The rescue BusyBox comes after it,
+        only when there is room left (stage), else after the first boot (push_rescue_busybox)."""
+        return self.rootfs.stat().st_size // 1024 + 256
+
+    def busybox_kb(self) -> int:
+        return self.rescue_bb.stat().st_size // 1024 + 64 if self.rescue_bb else 0
 
     def make_room(self, data_top: str, need_kb: int, prefix: str, always: tuple[str, ...],
                   if_short: tuple[str, ...]) -> None:
@@ -214,19 +235,43 @@ class Installer:
                              f"{need_kb} KB. Remove plugins or custom icons (or move them to a USB stick) and "
                              "run this again.")
 
-    def stage(self, kernel6_dir: str) -> None:
-        """The root file system image and the rescue scripts to kernel6_dir on the Hub."""
+    def stage(self, kernel6_dir: str, data_top: str) -> None:
+        """The root file system image and the rescue scripts to kernel6_dir on the Hub, then the
+        rescue BusyBox when the data partition (data_top) still has room for it. Else it waits for
+        the first boot of the 6.18 system (one data partition, about 10 MB; push_rescue_busybox)."""
         self.hub.run(f"mkdir -p '{kernel6_dir}'; rm -f '{kernel6_dir}/rootfs.sqfs.failed'")
         for s in RESCUE_SCRIPTS:
             self.hub.push((self.scripts / s).read_bytes().replace(b"\r\n", b"\n"), f"{kernel6_dir}/{s}")
         self.hub.push(self.rootfs, f"{kernel6_dir}/rootfs.sqfs.new")
         self.hub.run(f"chmod 755 '{kernel6_dir}'/*.sh; mv -f '{kernel6_dir}/rootfs.sqfs.new' '{kernel6_dir}/rootfs.sqfs'")
-        if self.rescue_bb:
-            self.hub.push(self.rescue_bb, f"{kernel6_dir}/busybox")
-            self.hub.run(f"chmod 755 '{kernel6_dir}/busybox'")
-        else:
+        if not self.rescue_bb:
             print("[!] No static BusyBox (tools/bin/busybox, or LINK=static build/build_busybox.sh mips): the "
                   "fallback boot will have no rescue shell")
+            return
+        if self.hub.run(f"md5sum '{kernel6_dir}/busybox' 2>/dev/null; true").split()[:1] == [md5_file(self.rescue_bb)]:
+            return
+        if self.free_kb(data_top) < self.busybox_kb():
+            self.busybox_later = True
+            print("[!] No room for the rescue BusyBox next to the root file system image: it goes to "
+                  "/cache/kernel6 after the first boot. Until then the fallback boot has no rescue shell.")
+            return
+        self.push_busybox(kernel6_dir)
+
+    def push_busybox(self, kernel6_dir: str) -> None:
+        """The rescue BusyBox as busybox.new, then renamed: a cut copy never replaces a good one."""
+        self.hub.push(self.rescue_bb, f"{kernel6_dir}/busybox.new")
+        self.hub.run(f"chmod 755 '{kernel6_dir}/busybox.new' && mv -f '{kernel6_dir}/busybox.new' '{kernel6_dir}/busybox'")
+
+    def push_rescue_busybox(self) -> None:
+        """After the first boot: the rescue BusyBox stage() had no room for."""
+        if not self.busybox_later:
+            return
+        try:
+            self.push_busybox("/cache/kernel6")
+            print("  rescue BusyBox in /cache/kernel6")
+        except SystemExit as e:
+            print(f"[!] The rescue BusyBox could not be copied ({e}): build/deploy_hub.py puts it in "
+                  "/cache/kernel6; until then the fallback boot has no rescue shell.")
 
     def firmware_from_stock_root(self, target: str) -> None:
         """PSKEY files and CC2544 firmware from --stock-root, for a Hub whose stock root is gone."""
@@ -277,12 +322,16 @@ class Installer:
     def from_stock_room(self) -> int:
         """The KB the switch needs in the stock data partition (the stock union root writes to its
         top: /kernel6, /cache-import). Measured before anything goes: a refusal leaves HarmonyNG
-        as it was."""
+        as it was. What the delete frees is an estimate: JFFS2 stores the files compressed, so about
+        half of their sizes (the root file system image is squashfs and takes its full size)."""
         need = self.need_kb()
         free = self.free_kb("/data")
         if free < 0:
             raise SystemExit("Error: the free space of the data partition could not be measured: nothing was changed.")
-        if free + self.size_kb(STOCK_ERA + ("/data/harmony/bin",) + REDEPLOYABLE) < need:
+        files = self.size_kb(STOCK_ERA + ("/data/harmony/bin",) + REDEPLOYABLE)
+        if files < 0:
+            raise SystemExit("Error: the files in the data partition could not be counted: nothing was changed.")
+        if free + files // 2 < need:
             raise SystemExit(f"Error: the data partition has {free} KB free and not enough files a deploy puts "
                              f"back to reach the {need} KB the 6.18 system needs. Nothing was changed. Remove "
                              "plugins or custom icons (or move them to a USB stick) and run this again.")
@@ -305,7 +354,7 @@ class Installer:
         h.run(STOCK_ERA_BIN)
         self.make_room("/data", need, "", STOCK_ERA, REDEPLOYABLE)
         print("=== Staging the 6.18 system ===")
-        self.stage("/cache-import/kernel6")
+        self.stage("/cache-import/kernel6", "/data")
         h.run("mkdir -p /kernel6/firmware && cp " + " ".join(f"/lib/firmware/{n}" for n in STOCK_FIRMWARE[:3])
               + " /kernel6/firmware/ && { cp /lib/firmware/cc2544.bin /kernel6/firmware/ 2>/dev/null; true; }")
         print("=== Writing the 6.18 kernel ===")
@@ -331,7 +380,7 @@ class Installer:
         # the 6.18 binaries in /data/harmony/bin work: they go only when room is short
         self.make_room(top, need, prefix, (), REDEPLOYABLE + ("/data/harmony/bin",))
         print("=== Staging the 6.18 system and the boot flags ===")
-        self.stage(f"{top}/cache-import/kernel6")
+        self.stage(f"{top}/cache-import/kernel6", top)
         for flag in KEEP_FLAGS:
             h.run(f"[ -f /cache/kernel6/{flag} ] && cp /cache/kernel6/{flag} '{top}/cache-import/kernel6/'; true")
         self.firmware_from_stock_root(f"{prefix}/kernel6/firmware")
@@ -344,10 +393,12 @@ class Installer:
         print("=== Stopping HarmonyNG ===")
         self.stop_services()
         need = self.rootfs.stat().st_size // 1024 + 128
-        if self.free_kb("/cache/kernel6") < need:
-            raise SystemExit(f"Error: /cache has less than {need} KB free for the root file system image")
+        free = self.free_kb("/cache/kernel6")
+        if free < need:
+            raise SystemExit(f"Error: /cache has {free} KB free, the root file system image needs {need} KB"
+                             if free >= 0 else "Error: the free space of /cache could not be measured")
         print("=== Staging the root file system and the rescue scripts ===")
-        self.stage("/cache/kernel6")
+        self.stage("/cache/kernel6", "/cache/kernel6")
         self.firmware_from_stock_root("/kernel6/firmware")
         print("=== Writing the kernel ===")
         self.write_kernel()
@@ -403,6 +454,7 @@ def main() -> None:
             raise SystemExit("Nothing changed.")
     {STOCK: inst.from_stock, OLD_LAYOUT: inst.from_old_layout, CURRENT: inst.update}[mode]()
     inst.wait_back()
+    inst.push_rescue_busybox()
     deploy = find_deploy_tool()
     if a.no_deploy or not deploy:
         print("Done." + ("" if a.no_deploy else " Run build/deploy_hub.py to install HarmonyNG."))

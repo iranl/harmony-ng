@@ -68,7 +68,7 @@ class StockHubWithoutHarmonyNG(unittest.TestCase):
                 self.cmds.append(remote)
                 if "k6_hub_util df" in remote:
                     return "100\n"
-                if remote.startswith("ls -lR"):
+                if remote.startswith("walk()"):
                     return "50\n"
                 return ""
         hub = Tight()
@@ -80,7 +80,146 @@ class StockHubWithoutHarmonyNG(unittest.TestCase):
             with self.assertRaises(SystemExit) as ctx:
                 inst.from_stock_room()
         self.assertIn("Nothing was changed", str(ctx.exception))
-        self.assertFalse([c for c in hub.cmds if c.startswith("rm ") or "killall" in c or "for f in" in c], hub.cmds)
+        self.assertFalse([c for c in hub.cmds if c.startswith(("rm ", "for f in")) or "killall" in c], hub.cmds)
+
+
+LS_WITHOUT_R = """#!/bin/sh
+# ls of the stock Hub BusyBox 1.13.4: no -R
+for a in "$@"; do case "$a" in -*R*) echo "ls: invalid option -- R" >&2; exit 1 ;; esac; done
+exec /bin/ls "$@"
+"""
+
+
+class LocalHub:
+    """Runs the tool's shell commands here, with /data under a temp folder and an ls without -R
+    first in PATH; df and md5sum answers are scripted."""
+    def __init__(self, root: pathlib.Path, free: str = "100"):
+        self.root, self.free, self.cmds, self.pushed = root, free, [], []
+        self.bin = root / "fakebin"
+        self.bin.mkdir(exist_ok=True)
+        (self.bin / "ls").write_text(LS_WITHOUT_R)
+        (self.bin / "ls").chmod(0o755)
+
+    def run(self, remote, check=True, timeout=600):
+        import os
+        import subprocess
+        self.cmds.append(remote)
+        if "df" in remote:
+            return self.free() if callable(self.free) else self.free + "\n"
+        if remote.startswith("walk()"):
+            env = dict(os.environ, PATH=f"{self.bin}:{os.environ['PATH']}")
+            return subprocess.run(["sh", "-c", remote.replace("'/data/", f"'{self.root}/data/")],
+                                  capture_output=True, text=True, env=env, check=False).stdout
+        return ""
+
+    def push(self, local, remote):
+        self.pushed.append(remote)
+
+
+def v3_data_tree(root: pathlib.Path) -> None:
+    """What a v3.0.0 deploy leaves in /data/harmony (sizes in bytes); www and icons are links
+    into /cache on a v3 Hub"""
+    import os
+    b = root / "data" / "harmony" / "bin"
+    b.mkdir(parents=True)
+    (root / "data" / "harmony" / "lib").mkdir()
+    for n, size in (("hub_daemon", 600 * 1024), ("hub_rf", 300 * 1024), ("hub_util", 100 * 1024),
+                    ("dropbearmulti", 296 * 1024)):
+        (b / n).write_bytes(b"x" * size)
+    (root / "data" / "harmony" / "lib" / "libbearssl.so.0").write_bytes(b"x" * 200 * 1024)
+    for link, to in (("hub_sync", "hub_util"), ("dropbear", "dropbearmulti"), ("scp", "dropbearmulti")):
+        os.symlink(to, b / link)
+    (root / "cache").mkdir()
+    (root / "cache" / "www").mkdir()
+    (root / "cache" / "www" / "index.html.gz").write_bytes(b"w" * 900 * 1024)
+    os.symlink("../../cache/www", root / "data" / "harmony" / "www")
+
+
+class RoomCheck(unittest.TestCase):
+    def test_counts_on_the_stock_busybox_ls(self):
+        # the stock ls has no -R: the old "ls -lR" summed 0 KB there. The walk counts the stock-era
+        # binaries and the library (1200 KB), not the SSH server STOCK_ERA_BIN keeps (dropbear*,
+        # scp), not what www links to in /cache
+        with tempfile.TemporaryDirectory() as d:
+            root = pathlib.Path(d)
+            v3_data_tree(root)
+            hub = LocalHub(root)
+            inst = ik.Installer(hub, root, root, None, root / "bk")
+            self.assertEqual(inst.size_kb(ik.STOCK_ERA + ("/data/harmony/bin",) + ik.REDEPLOYABLE), 1200)
+
+    def test_freed_space_is_half_of_the_sizes(self):
+        # JFFS2 stores the binaries compressed: deleting 1200 KB of files frees about 600 KB
+        with tempfile.TemporaryDirectory() as d:
+            root = pathlib.Path(d)
+            v3_data_tree(root)
+            (root / "harmony-hub-rootfs.sqfs").write_bytes(b"R" * (3000 * 1024))
+            inst = ik.Installer(LocalHub(root, free="2400"), root, root, None, root / "bk")
+            inst.rescue_bb = None
+            with self.assertRaises(SystemExit) as ctx:   # 2400 + 600 < 3256
+                inst.from_stock_room()
+            self.assertIn("Nothing was changed", str(ctx.exception))
+            inst = ik.Installer(LocalHub(root, free="2700"), root, root, None, root / "bk")
+            self.assertEqual(inst.from_stock_room(), 3256)   # 2700 + 600 >= 3256
+
+    def test_busybox_not_counted_in_the_switch(self):
+        # the rescue BusyBox (1.3 MB) is staged only when it fits after the image, else after the
+        # first boot: it does not decide whether the switch can run
+        with tempfile.TemporaryDirectory() as d:
+            root = pathlib.Path(d)
+            (root / "harmony-hub-rootfs.sqfs").write_bytes(b"R" * (3000 * 1024))
+            (root / "busybox").write_bytes(b"B" * 1_300_000)
+            inst = ik.Installer(LocalHub(root), root, root, None, root / "bk")
+            inst.rescue_bb = root / "busybox"
+            self.assertEqual(inst.need_kb(), 3256)
+
+    def test_busybox_staged_after_the_first_boot_when_short(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = pathlib.Path(d)
+            scripts = root / "scripts"
+            scripts.mkdir()
+            for s in ik.RESCUE_SCRIPTS:
+                (scripts / s).write_text("#!/bin/sh\n")
+            (root / "harmony-hub-rootfs.sqfs").write_bytes(b"R" * 1024)
+            (root / "busybox").write_bytes(b"B" * 1_300_000)
+            hub = LocalHub(root, free="500")
+            inst = ik.Installer(hub, root, scripts, None, root / "bk")
+            inst.rescue_bb = root / "busybox"
+            inst.stage("/cache-import/kernel6", "/data")
+            self.assertNotIn("/cache-import/kernel6/busybox.new", hub.pushed)
+            self.assertTrue(inst.busybox_later)
+            inst.push_rescue_busybox()
+            self.assertEqual(hub.pushed[-1], "/cache/kernel6/busybox.new")
+            self.assertTrue(any("mv -f '/cache/kernel6/busybox.new' '/cache/kernel6/busybox'" in c for c in hub.cmds))
+            # with room: staged at once, as busybox.new then renamed, nothing after the boot
+            hub = LocalHub(root, free="5000")
+            inst = ik.Installer(hub, root, scripts, None, root / "bk")
+            inst.rescue_bb = root / "busybox"
+            inst.stage("/cache-import/kernel6", "/data")
+            self.assertIn("/cache-import/kernel6/busybox.new", hub.pushed)
+            self.assertFalse(inst.busybox_later)
+
+    def test_update_keeps_a_busybox_that_matches(self):
+        # an update does not write the 1.3 MB again when the Hub has the same file
+        with tempfile.TemporaryDirectory() as d:
+            root = pathlib.Path(d)
+            scripts = root / "scripts"
+            scripts.mkdir()
+            for s in ik.RESCUE_SCRIPTS:
+                (scripts / s).write_text("#!/bin/sh\n")
+            (root / "harmony-hub-rootfs.sqfs").write_bytes(b"R" * 1024)
+            (root / "busybox").write_bytes(b"B" * 1000)
+
+            class Same(LocalHub):
+                def run(self, remote, check=True, timeout=600):
+                    if remote.startswith("md5sum '/cache/kernel6/busybox'"):
+                        self.cmds.append(remote)
+                        return ik.md5_file(root / "busybox") + "  /cache/kernel6/busybox\n"
+                    return super().run(remote, check, timeout)
+            hub = Same(root, free="5000")
+            inst = ik.Installer(hub, root, scripts, None, root / "bk")
+            inst.rescue_bb = root / "busybox"
+            inst.stage("/cache/kernel6", "/cache/kernel6")
+            self.assertFalse([p for p in hub.pushed if "busybox" in p], hub.pushed)
 
 
 class DatacacheImage(unittest.TestCase):
