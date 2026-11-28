@@ -158,8 +158,15 @@ def check_python_certificates() -> tuple[bool, str]:
         return False, f"No default CA certificates found in Python installation ({e})"
 
 
+# The installers download from the network; a stalled run ends instead of hanging the tool
+INSTALL_TIMEOUT_S = 300
+
+
 def install_python_certificates(verbose: bool = True) -> bool:
-    """Install or configure root certificates for Python (via certifi / macOS script)."""
+    """Install or configure root certificates for Python (via certifi / macOS script).
+
+    Only the explicit install-certs command calls this: it changes the Python installation of
+    the user who runs it. The installers' output is shown as they run."""
     success = False
 
     # 1. On macOS, try the python.org Install Certificates.command script
@@ -173,14 +180,14 @@ def install_python_certificates(verbose: bool = True) -> bool:
                 if verbose:
                     print(f"[*] Running macOS certificate installer: {script}")
                 try:
-                    res = subprocess.run(["/bin/sh", str(script)], capture_output=True, text=True)
+                    res = subprocess.run(["/bin/sh", str(script)], timeout=INSTALL_TIMEOUT_S)
                     if res.returncode == 0:
                         if verbose:
                             print("[+] Successfully installed certificates via macOS script.")
                         success = True
                         break
                     elif verbose:
-                        print(f"[-] Script failed ({res.returncode}): {res.stderr.strip()}", file=sys.stderr)
+                        print(f"[-] Script failed (exit {res.returncode})", file=sys.stderr)
                 except Exception as e:
                     if verbose:
                         print(f"[-] Failed to execute {script}: {e}", file=sys.stderr)
@@ -190,13 +197,13 @@ def install_python_certificates(verbose: bool = True) -> bool:
         print("[*] Installing/updating 'certifi' via pip...")
     try:
         res = subprocess.run([sys.executable, "-m", "pip", "install", "--upgrade", "certifi"],
-                             capture_output=True, text=True)
+                             timeout=INSTALL_TIMEOUT_S)
         if res.returncode == 0:
             if verbose:
                 print("[+] Successfully installed 'certifi' package.")
             success = True
         elif verbose:
-            print(f"[-] pip install failed (exit {res.returncode}): {res.stderr.strip()}", file=sys.stderr)
+            print(f"[-] pip install failed (exit {res.returncode})", file=sys.stderr)
     except Exception as e:
         if verbose:
             print(f"[-] Failed to run pip: {e}", file=sys.stderr)
@@ -236,8 +243,9 @@ def get_ssl_context(fallback_repo_bundle: bool = True) -> ssl.SSLContext:
     Order of resolution:
     1. 'certifi' package if installed (standard across all OS platforms)
     2. Default system SSL context (Windows CryptoAPI, Linux ca-certificates)
-    3. Auto-install certificates on macOS if unconfigured
-    4. Repo-bundled curated CA bundle (payload/config/cacert.pem)
+    3. Bundled CA file (bundled_cacert()) when Python has no CA store at all
+
+    Never installs anything: that is the explicit install-certs command.
     """
     try:
         import certifi
@@ -246,20 +254,6 @@ def get_ssl_context(fallback_repo_bundle: bool = True) -> ssl.SSLContext:
             return ssl.create_default_context(cafile=cafile)
     except ImportError:
         pass
-
-    # Detect missing certificates upfront on macOS
-    if sys.platform == "darwin":
-        paths = ssl.get_default_verify_paths()
-        has_ca = bool((paths.cafile and os.path.exists(paths.cafile)) or
-                      (paths.openssl_cafile and os.path.exists(paths.openssl_cafile)))
-        if not has_ca:
-            print("[!] Detected macOS Python without root certificates. Installing...", file=sys.stderr)
-            if install_python_certificates(verbose=True):
-                try:
-                    import certifi
-                    return ssl.create_default_context(cafile=certifi.where())
-                except ImportError:
-                    pass
 
     repo_cacert = bundled_cacert()
     try:

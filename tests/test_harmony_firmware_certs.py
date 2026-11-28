@@ -15,6 +15,7 @@ import io
 import pathlib
 import shutil
 import ssl
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -210,6 +211,58 @@ class FirmwareCertificates(unittest.TestCase):
         for staging in ("staging_hub", "staging_remote"):
             with self.subTest(staging=staging):
                 self.assertRegex(text, rf"cp -[rf]+ payload/config/(\*|cacert\.pem) {staging}/config/")
+
+    @contextlib.contextmanager
+    def macos_without_roots(self):
+        """A python.org macOS build before 'Install Certificates.command' ran: no CA file or folder.
+        Records subprocess.run and os.symlink instead of running them."""
+        paths = type(ssl.get_default_verify_paths())(
+            None, None, "SSL_CERT_FILE", "/nonexistent/etc/openssl/cert.pem", "SSL_CERT_DIR", "/nonexistent/etc/openssl/certs")
+        self.runs: list[tuple[list, dict]] = []
+        self.symlinks: list[tuple] = []
+
+        def fake_run(cmd, *args, **kwargs):
+            self.runs.append((cmd, kwargs))
+            return subprocess.CompletedProcess(cmd, 1, "", "")
+
+        with patch.object(sys, "platform", "darwin"), \
+                patch("ssl.get_default_verify_paths", return_value=paths), \
+                patch("subprocess.run", side_effect=fake_run), \
+                patch("os.symlink", side_effect=lambda *a: self.symlinks.append(a)):
+            yield
+
+    def test_queries_and_downloads_never_install(self):
+        dest = pathlib.Path(self.tmp.name) / "fw.hfw2"
+        with self.macos_without_roots():
+            opener = Urlopen(fail_first=99)
+            with patch("urllib.request.urlopen", side_effect=opener):
+                # What the status query of tools/usb_state.py runs
+                (res, _skin), err = self.call_quiet(fw.query_latest_remote_firmware, silent_on_empty=True)
+                self.call_quiet(fw.query_latest_firmware, 111)
+                self.call_quiet(fw.download_file, "https://example.invalid/fw.hfw2", dest)
+                self.call_quiet(fw.get_ssl_context)
+        self.assertIsNone(res)
+        self.assertEqual(err, "", "the silent status query printed something")
+        self.assertEqual(self.runs, [], "a query or download ran an installer")
+        self.assertEqual(self.symlinks, [])
+        self.assertGreater(len(opener.contexts), 0)
+        for ctx in opener.contexts:
+            self.assert_verified(ctx)
+
+    def test_install_runs_have_a_timeout(self):
+        script_dir = pathlib.Path(self.tmp.name) / "Python 3.13" / "bin"
+        script_dir.mkdir(parents=True)
+        (script_dir / "Install Certificates.command").write_text("exit 1\n")
+        with self.macos_without_roots(), patch.object(sys, "executable", str(script_dir / "python3")):
+            self.call_quiet(fw.install_python_certificates, verbose=True)
+        commands = [" ".join(map(str, cmd)) for cmd, _ in self.runs]
+        self.assertEqual(len(self.runs), 2, commands)
+        self.assertIn("Install Certificates.command", commands[0])
+        self.assertIn("-m pip install --upgrade certifi", commands[1])
+        for cmd, kwargs in self.runs:
+            timeout = kwargs.get("timeout")
+            self.assertIsNotNone(timeout, f"no timeout: {cmd}")
+            self.assertGreater(timeout, 0)
 
     def test_remote_query_reports_connection_error(self):
         opener = Urlopen(fail_first=99, error=lambda: urllib.error.URLError("Connection refused"))
