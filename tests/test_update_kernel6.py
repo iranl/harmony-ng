@@ -361,11 +361,17 @@ class DoApplyKernel6(unittest.TestCase):
         self.assertFalse(retry.exists(), "a written kernel removes the retry mark")
         self.assertIn("safe_reboot.sh", self.u.restarted())
 
-    def budget(self, free_kb: int, root_kb: int = 1024):
+    def budget(self, free_kb: int, root_kb: int = 1024, icons: str = "I" * 300 * 1024,
+               installed_icons: str | None = None):
+        """One flash budget; icons: the package's icon archive (by default a new one, the largest
+        file); installed_icons: what /cache/icons.tar.gz holds before (default: the test's small
+        old one)"""
         r = self.root
         self.u.write(r / "fakebin/cp", BUDGET_CP.replace("@ROOT@", str(r)), 0o755)
         self.u.write(r / "fakebin/df", BUDGET_DF.replace("@ROOT@", str(r)), 0o755)
-        self.u.new_files["icons.tar.gz"] = "I" * 300 * 1024   # a changed icon archive, the largest file
+        self.u.new_files["icons.tar.gz"] = icons
+        if installed_icons is not None:
+            self.u.write(r / "cache/icons.tar.gz", installed_icons)
         self.u.serve_bundle()
         self.u.write(r / "serve/kernel6/harmony-hub-rootfs.sqfs", "R" * root_kb * 1024)
         used = sum(f.stat().st_size for d in ("data", "cache") for f in (r / d).rglob("*") if f.is_file())
@@ -383,6 +389,32 @@ class DoApplyKernel6(unittest.TestCase):
         self.assertEqual(self.u.installed(), before)
         self.assertEqual(self.u.version(), tua.OLD_VER)
         self.assertFalse((self.root / "cache/kernel6/rootfs.sqfs.new").exists())
+
+    def test_retry_after_a_failed_kernel_write_is_not_refused(self):
+        """The retry is the only way out while the kernel partition is incomplete: its files are
+        installed already (same MD5), so the room check must not ask for them again. 1700 KB:
+        run 1 passes the check and fails the kernel write; before, the retry was refused here"""
+        self.budget(1700)
+        (self.root / "flash_fail").write_text("")
+        a = self.apply()
+        (self.root / "flash_fail").unlink()
+        self.assertIn("kernel partition is incomplete", a.stdout)
+        self.u.write(self.u.data / "VERSION", tua.NEW_VER + "\n")   # the restarted daemon
+        b = self.apply()
+        self.assertEqual(b.returncode, 0, b.stdout + b.stderr)
+        self.assertNotIn("Nothing was changed", b.stdout)
+        self.assertIn("Linux 6.18 kernel written", b.stdout)
+        self.assertFalse(self.mark.exists())
+
+    def test_unchanged_large_icon_archive_needs_no_room(self):
+        """An icon archive the update does not change (1.6 MB, as in a real package) is not
+        written, so it needs no room: 1700 KB free fits a 1 MB root image and the package (before,
+        the check asked for the whole archive again and refused)"""
+        icons = "".join(chr(65 + i % 26) for i in range(1600 * 1024))
+        self.budget(1700, icons=icons, installed_icons=icons)
+        a = self.apply()
+        self.assertEqual(a.returncode, 0, a.stdout + a.stderr)
+        self.assertEqual(self.u.version(), tua.NEW_VER)
 
     def test_package_and_root_that_fit_are_installed(self):
         self.budget(1800)
@@ -461,6 +493,89 @@ class DoApplyKernel6(unittest.TestCase):
         self.assertNotEqual(c.returncode, 0)
         self.assertIn("not newer", c.stdout)
         self.assertEqual(self.u.version(), newer)
+
+
+class InstallRoomKb(unittest.TestCase):
+    """install_room_kb() alone on a crafted package, with the KB it must answer worked out by hand
+    (sizes in KB; growth G and highest point P walked in install_bundle's order):
+      scripts: init.sh 10 -> 12 (P 12, G 2); rcS.local new to /data/harmony (P 12, G 6);
+               update.sh the same (skipped); rcS.local to /etc/init.d the same (skipped);
+      config/cacert.pem the same (skipped);
+      bin: hub_util 60 -> 66 (P 72, G 12); hub_daemon 500 -> 520 (P 532, G 32); hub_sync,
+           register_ehci, eth_fix: the installed names are links, so each is a full copy of 66
+           (G 98, 164, 230; P stays 532);
+      lib: libbearssl the same (skipped);
+      icons.tar.gz: A the same (skipped) / B changed, 1600 over 1600 (P 230 + 1600 = 1830);
+      www: 300 -> 310 (G 240) / C 300 -> 2300 (G 2230, above P);
+    answer = P + 64: A 596, B 1894, C 2294.
+    D: bin/busybox goes to /cache/bin/busybox (there the same: skipped, 64), not /data/harmony/bin.
+    E: bin/dropbearmulti_ed25519 goes to /data/harmony/bin/dropbearmulti, 40 -> 50 (114), and only
+       when root has an Ed25519 key (install_bundle skips it otherwise: 64)."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = r = pathlib.Path(self.tmp.name)
+        text = SCRIPT.read_text()
+        bins = re.search(r"^BUNDLE_BINS=.*$", text, re.M).group(0)
+        funcs = "".join(function_text(n) for n in ("file_md5", "pkg_dropbear", "has_ed25519_user_key",
+                                                  "icons_dest", "install_room_kb"))
+        body = re.sub(r"(?<![\w/.-])/(data|cache|etc)/", lambda m: f"{r}{m.group(0)}", bins + "\n" + funcs)
+        (r / "f.sh").write_text(body + '\ninstall_room_kb "$1"\n')
+        self.pkg = r / "pkg"
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def put(self, rel: str, kb: int, fill: str):
+        p = self.root / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(fill * (kb * 1024))
+
+    def scenario(self, icons_changed: bool, www_new_kb: int) -> int:
+        P = "pkg/"
+        self.put("data/harmony/init.sh", 10, "a"); self.put(P + "scripts/init.sh", 12, "A")
+        self.put("data/harmony/update.sh", 20, "u"); self.put(P + "scripts/update.sh", 20, "u")
+        self.put("etc/init.d/rcS.local", 4, "r"); self.put(P + "scripts/rcS.local", 4, "r")
+        self.put("data/harmony/cacert.pem", 100, "c"); self.put(P + "config/cacert.pem", 100, "c")
+        self.put("data/harmony/bin/hub_util", 60, "h"); self.put(P + "bin/hub_util", 66, "H")
+        self.put("data/harmony/bin/hub_daemon", 500, "d"); self.put(P + "bin/hub_daemon", 520, "D")
+        for name in ("hub_sync", "register_ehci", "eth_fix"):
+            (self.root / "data/harmony/bin" / name).symlink_to("hub_util")
+            self.put(P + f"bin/{name}", 66, "H")
+        self.put("data/harmony/lib/libbearssl.so.0", 200, "l"); self.put(P + "lib/libbearssl.so.0", 200, "l")
+        self.put("cache/icons.tar.gz", 1600, "i"); self.put(P + "icons.tar.gz", 1600, "I" if icons_changed else "i")
+        self.put("cache/www/index.html.gz", 300, "w"); self.put(P + "www/index.html.gz", www_new_kb, "W")
+        out = subprocess.run(["sh", str(self.root / "f.sh"), str(self.pkg)], capture_output=True, text=True, timeout=60)
+        self.assertEqual(out.stderr, "")
+        return int(out.stdout.strip())
+
+    def run_fn(self) -> int:
+        out = subprocess.run(["sh", str(self.root / "f.sh"), str(self.pkg)], capture_output=True, text=True, timeout=60)
+        self.assertEqual(out.stderr, "")
+        return int(out.stdout.strip())
+
+    def test_d_busybox_destination(self):
+        self.put("cache/bin/busybox", 100, "b"); self.put("pkg/bin/busybox", 100, "b")
+        self.assertEqual(self.run_fn(), 64)
+
+    def test_e_dropbear_name_and_key_gate(self):
+        self.put("data/harmony/bin/dropbearmulti", 40, "o"); self.put("pkg/bin/dropbearmulti_ed25519", 50, "n")
+        self.assertEqual(self.run_fn(), 64, "no Ed25519 key: install_bundle keeps the old server")
+        home = self.root / "home/root"
+        (home / ".ssh").mkdir(parents=True)
+        (home / ".ssh/authorized_keys").write_text(tua.ED_KEY + "\n")
+        (self.root / "etc").mkdir(exist_ok=True)
+        (self.root / "etc/passwd").write_text(f"root:x:0:0:root:{home}:/bin/sh\n")
+        self.assertEqual(self.run_fn(), 114)
+
+    def test_a_icons_unchanged(self):
+        self.assertEqual(self.scenario(False, 310), 596)
+
+    def test_b_icons_changed_after_three_full_link_copies(self):
+        self.assertEqual(self.scenario(True, 310), 1894)
+
+    def test_c_web_ui_growth_above_the_highest_point(self):
+        self.assertEqual(self.scenario(False, 2300), 2294)
 
 
 if __name__ == "__main__":

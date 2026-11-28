@@ -334,35 +334,58 @@ install_bundle() {
   return 0
 }
 
-# install_room_kb PKG: the KB the package install needs on flash beyond what it replaces, as
-# install_bundle and the web UI copy below write it: what each file adds over the file it
-# replaces, plus the largest old file that stays while its new copy (<file>.new) is written, plus
-# 64 KB. Used when the system image is staged before the install (kernel6_fetch).
+# install_room_kb PKG: the KB the package install needs on flash beyond what is there, walking
+# the files in the order install_bundle writes them, with install_file's own rules: a file that is
+# already installed (same MD5, not a link) is skipped and needs nothing; a destination that is a
+# link (hub_sync, register_ehci, eth_fix until link_hub_util makes them links again; the root
+# file system's tools) gets a full copy; any other file needs its new copy beside the old one.
+# The result is the highest point reached (what the files before it added, plus the new copy),
+# plus what the web UI adds, plus 64 KB. An estimate in raw bytes: JFFS2 compresses, so the real
+# need is lower; a file that shrinks is not counted back. Used when the system image is staged
+# before the install (kernel6_fetch).
 install_room_kb() {
   _irk_pkg="$1"
   _irk() {
     [ -f "$1" ] || return 0
     _n=$(wc -c < "$1")
     _o=0
-    [ -f "$2" ] && _o=$(wc -c < "$2")
-    if [ "$_n" -gt "$_o" ]; then _grow=$((_grow + _n - _o)); _o2=$_o; else _o2=$_n; fi
-    [ "$_o2" -gt "$_keep" ] && _keep=$_o2
+    if [ -f "$2" ] && [ ! -L "$2" ]; then
+      [ "$(file_md5 "$2")" = "$(file_md5 "$1")" ] && return 0
+      _o=$(wc -c < "$2")
+    fi
+    [ $((_grow + _n)) -gt "$_peak" ] && _peak=$((_grow + _n))
+    [ "$_n" -gt "$_o" ] && _grow=$((_grow + _n - _o))
     return 0
   }
   _grow=0
-  _keep=0
+  _peak=0
   for _f in "$_irk_pkg/scripts/"*; do _irk "$_f" "/data/harmony/${_f##*/}"; done
   _irk "$_irk_pkg/scripts/rcS.local" /etc/init.d/rcS.local
-  _irk "$_irk_pkg/config/cacert.pem" /data/harmony/cacert.pem
-  for _f in "$_irk_pkg/bin/"*; do _irk "$_f" "/data/harmony/bin/${_f##*/}"; done
+  if [ -f "$_irk_pkg/config/cacert.pem" ]; then
+    _irk "$_irk_pkg/config/cacert.pem" /data/harmony/cacert.pem
+  else
+    _irk "$_irk_pkg/cacert.pem" /data/harmony/cacert.pem
+  fi
+  for _b in hub_util $BUNDLE_BINS; do
+    _src="$_irk_pkg/bin/$_b"
+    if [ "$_b" = dropbearmulti ]; then
+      _src=$(pkg_dropbear "$_irk_pkg")
+      [ -n "$_src" ] && ! has_ed25519_user_key && continue
+    fi
+    [ -n "$_src" ] && _irk "$_src" "/data/harmony/bin/$_b"
+  done
   for _f in "$_irk_pkg/lib/"*; do _irk "$_f" "/data/harmony/lib/${_f##*/}"; done
-  _irk "$_irk_pkg/icons.tar.gz" /cache/icons.tar.gz
+  _irk "$_irk_pkg/bin/busybox" /cache/bin/busybox
+  [ "$(icons_dest)" = /cache/icons.tar.gz ] && _irk "$_irk_pkg/icons.tar.gz" /cache/icons.tar.gz
   if [ -d "$_irk_pkg/www" ]; then
     _w=$(du -sk "$_irk_pkg/www" 2>/dev/null | awk '{ print $1 }')
     _ow=$(du -sk /cache/www 2>/dev/null | awk '{ print $1 }')
-    [ "${_w:-0}" -gt "${_ow:-0}" ] && _grow=$((_grow + (_w - ${_ow:-0}) * 1024))
+    if [ "${_w:-0}" -gt "${_ow:-0}" ]; then
+      _grow=$((_grow + (_w - ${_ow:-0}) * 1024))
+      [ "$_grow" -gt "$_peak" ] && _peak=$_grow
+    fi
   fi
-  echo $(( (_grow + _keep) / 1024 + 64 ))
+  echo $(( _peak / 1024 + 64 ))
 }
 
 # Where the icon archive goes: /cache (on the USB stick when the Hub keeps its data and cache
