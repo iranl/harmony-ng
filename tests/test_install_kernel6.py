@@ -620,6 +620,9 @@ class RollbackWait(unittest.TestCase):
                                    text=True, check=False, env={**os.environ, "PATH": "/nonexistent"}).stdout
             self.assertIn("wrote=1", noext)
             self.assertIn("last=restore: writing root", noext)
+            log.write_text("restore: writing the kernels\nrestore: kernels: verify failed at block 3\n"
+                           "restore: writing root\nrestore: written, restarting\n")
+            self.assertIn("err=restore: kernels: verify failed at block 3", run(p.pid, boot))
             log.unlink()
             self.assertIn("nolog=1", run(p.pid, boot))
 
@@ -630,6 +633,10 @@ class RollbackWait(unittest.TestCase):
         # written and hub_util still there (reboot() blocked): restarting, not "still writing"
         self.assertEqual(rk.restore_state("state=run\nrel=6.18.65-harmony\nwrote=3\n"
                                           "last=restore: written, restarting\n")[0], "restarting")
+        # a part failed and hub_util still ended "written": the failure wins (run again, do not unplug)
+        self.assertEqual(rk.restore_state("state=gone\nrel=6.18.65-harmony\nwrote=3\nlast=restore: written, "
+                                          "restarting\nerr=restore: kernels: verify failed at block 3\n"),
+                         ("stopped", "restore: kernels: verify failed at block 3"))
         # the Hub restarted into 6.18: the log is gone
         self.assertEqual(rk.restore_state("state=gone\nrel=6.18.65-harmony\nnolog=1\n")[0], "no_log")
         self.assertEqual(rk.restore_state("state=gone\nrel=6.18.65-harmony\nwrote=0\n"
