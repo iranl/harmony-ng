@@ -479,8 +479,10 @@ def step1_enable_usb_debug(pubkey_str: str, skip_fw_check: bool = False) -> bool
                 download_file,
                 parse_hfw2_bundle,
                 flash_firmware,
+                report_query_error,
             )
-            res = query_latest_firmware(target_skin, silent_on_empty=True)
+            query_errors: list = []
+            res = query_latest_firmware(target_skin, silent_on_empty=True, record_error=query_errors)
             fallback_skin = None
             if (not res or not res.get("Id")) and target_skin != DEFAULT_ELITE_SKIN:
                 # Some skins (e.g. 100, Harmony Ultimate 2013) have no entry of their own;
@@ -522,6 +524,10 @@ def step1_enable_usb_debug(pubkey_str: str, skip_fw_check: bool = False) -> bool
                                     sys.exit(1)
                 else:
                     print(f"[+] Remote is running the latest official firmware ({latest_fw}).")
+            elif query_errors and fallback_skin is None:
+                # The query above is silent (the fallback query prints its own error)
+                report_query_error(query_errors[-1])
+                print("[!] Firmware update check failed; continuing with the current firmware.")
 
         payload = build_payload(pubkey_str)
         print(f"[+] Self-extracting ARM Dropbear payload built: {len(payload):,} bytes")

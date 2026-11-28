@@ -364,9 +364,10 @@ def query_latest_firmware(skin_id: int, silent_on_empty: bool = False,
     return None
 
 
-def query_latest_remote_firmware(silent_on_empty: bool = False) -> tuple[Optional[dict[str, Any]], int]:
+def query_latest_remote_firmware(silent_on_empty: bool = False,
+                                 record_error: Optional[list] = None) -> tuple[Optional[dict[str, Any]], int]:
     """Query Logitech SUS for latest remote firmware, falling back across compatible skins."""
-    errors: list[Exception] = []
+    errors: list[Exception] = record_error if record_error is not None else []
     for skin in REMOTE_FALLBACK_SKINS:
         res = query_latest_firmware(skin, silent_on_empty=True, record_error=errors)
         if res and res.get("URI"):

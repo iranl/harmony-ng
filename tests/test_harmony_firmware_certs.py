@@ -408,6 +408,37 @@ class FirmwareCertificates(unittest.TestCase):
                 if want != "Error connecting":
                     self.assertNotIn("Error connecting", err)
 
+    def test_setup_remote_reports_a_failed_firmware_query(self):
+        """Skin 111 has no skin fallback, so the silent query used to skip the check without a word."""
+        spec = importlib.util.spec_from_file_location("setup_remote_cert_test", REPO_DIR / "remote" / "setup_remote.py")
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        out = io.StringIO()
+        with patch("tools.harmony_hid.HarmonyHid.open", return_value=True), \
+                patch("tools.harmony_hid.HarmonyHid.close"), \
+                patch.object(mod, "require_firmware_or_exit", return_value=("4.15.330", 111)), \
+                patch.object(mod, "build_payload", side_effect=RuntimeError("stop after the firmware check")), \
+                patch.object(mod.time, "sleep"), \
+                patch("urllib.request.urlopen", side_effect=Urlopen(fail_first=99)), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            self.assertFalse(mod.step1_enable_usb_debug("ssh-ed25519 AAAAtest test"))
+        text = out.getvalue()
+        self.assertIn("SSL certificate error", text)
+        self.assertIn("install-certs", text)
+        self.assertIn("Firmware update check failed", text)
+
+    def test_usb_state_reports_a_failed_firmware_query(self):
+        from tools import usb_state
+        with patch.object(usb_state, "probe_tcp", return_value=False), \
+                patch("tools.harmony_hid.HarmonyHid.open", return_value=True), \
+                patch("tools.harmony_hid.HarmonyHid.close"), \
+                patch("tools.harmony_hid.HarmonyHid.get_sysinfo", return_value={"fw_ver": "4.15.330", "skin": "111"}), \
+                patch("urllib.request.urlopen", side_effect=Urlopen(fail_first=99)):
+            state, err = self.call_quiet(usb_state.detect_remote_usb_state, check_firmware=True)
+        self.assertEqual(err, "")
+        self.assertIsNone(state.fw_latest)
+        self.assertIn("certificate verify failed", state.error_details or "")
+
     def test_remote_query_reports_connection_error(self):
         opener = Urlopen(fail_first=99, error=lambda: urllib.error.URLError("Connection refused"))
         with patch("urllib.request.urlopen", side_effect=opener):
