@@ -446,6 +446,127 @@ class PublishOta(unittest.TestCase):
                 os.environ.clear()
                 os.environ.update(old)
 
+    def test_branch_by_major_version(self):
+        self.assertEqual(publish_ota.ota_branch("4.0.0"), "ota4")
+        self.assertEqual(publish_ota.ota_branch("v4.2.1"), "ota4")
+        self.assertEqual(publish_ota.ota_branch("10.0.0"), "ota4")
+        self.assertEqual(publish_ota.ota_branch("3.9.0"), "ota")
+        self.assertEqual(publish_ota.ota_branch("4.0.0", "beta"), "ota-beta")
+        with self.assertRaises(SystemExit):
+            publish_ota.check_ota_branch("4.0.0", "ota")
+        with self.assertRaises(SystemExit):
+            publish_ota.check_ota_branch("3.9.0", "ota4")
+        publish_ota.check_ota_branch("4.0.0", "ota-beta")
+
+    def test_package_and_push_of_a_v3_version_refused(self):
+        # this tree's binaries need the 6.18 system: no 3.x release from it (the default version
+        # is the tree's VERSION, still 3.x)
+        from unittest import mock
+        argv = ["publish_ota.py", "--version", "3.2.0", "--push", "--remote", "/nonexistent"]
+        with mock.patch.object(sys, "argv", argv), mock.patch.object(publish_ota, "package_ota") as pkg:
+            with self.assertRaises(SystemExit) as cm:
+                publish_ota.main()
+        self.assertIn("Linux 6.18", str(cm.exception))
+        pkg.assert_not_called()
+
+    def test_promote_picks_the_branch_and_the_pointer(self):
+        # release-promote.yml names no branch: a v4 staging goes to ota4 and VERSION_V4 onto ota,
+        # a v3 staging to ota without touching the pointer
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as tmp:
+            t = pathlib.Path(tmp)
+            (t / "gitconfig").write_text("[user]\n\tname = t\n\temail = t@t\n")
+            env = {"GIT_CONFIG_GLOBAL": str(t / "gitconfig"), "GIT_CONFIG_NOSYSTEM": "1"}
+            bare = t / "remote.git"
+            subprocess.run(["git", "init", "-q", "--bare", str(bare)], check=True, env={**os.environ, **env})
+
+            def tarball(version: str) -> pathlib.Path:
+                d = t / f"st-{version}"
+                d.mkdir()
+                (d / "manifest.json").write_text(json.dumps({"version": version, "files": {}}))
+                (d / "manifest.json.sig").write_text("ab" * 64 + "\n")
+                if version.startswith("4"):
+                    (d / "VERSION").write_text(version + "\n")
+                else:
+                    (d / "v2").mkdir()
+                    (d / "v2" / "VERSION").write_text(version + "\n")
+                tb = t / f"ota-staging-v{version}.tar.gz"
+                with tarfile.open(tb, "w:gz") as tar:
+                    for item in d.iterdir():
+                        tar.add(item, arcname=item.name)
+                return tb
+
+            def promote(tb: pathlib.Path):
+                text = (REPO_DIR / ".github" / "workflows" / "release-promote.yml").read_text()
+                self.assertNotIn("--branch", text)
+                self.assertIn("--v4-pointer-branch ota", text)
+                argv = ["publish_ota.py", "--promote", str(tb), "--push", "--remote", str(bare),
+                        "--v4-pointer-branch", "ota"]
+                with mock.patch.object(publish_ota, "STAGING_DIR", t / "staging"), mock.patch.object(sys, "argv", argv):
+                    publish_ota.main()
+
+            def show(ref: str) -> str:
+                return subprocess.run(["git", "--git-dir", str(bare), "show", ref], capture_output=True,
+                                      text=True).stdout.strip()
+
+            old = dict(os.environ)
+            os.environ.update(env)
+            try:
+                promote(tarball("3.9.0"))
+                self.assertEqual(publish_ota.branch_version(str(bare), "ota"), "3.9.0")
+                self.assertEqual(show("ota:VERSION_V4"), "", "no pointer from a v3 release")
+                promote(tarball("4.1.0"))
+                self.assertEqual(publish_ota.branch_version(str(bare), "ota4"), "4.1.0")
+                self.assertEqual(show("ota:VERSION_V4"), "4.1.0")
+                self.assertEqual(publish_ota.branch_version(str(bare), "ota"), "3.9.0", "the v3 release stays")
+                promote(tarball("3.9.5"))
+                self.assertEqual(publish_ota.branch_version(str(bare), "ota"), "3.9.5")
+                self.assertEqual(show("ota:VERSION_V4"), "4.1.0", "the pointer is kept, not set to 3.9.5")
+                # the 4.2.0 promotion pushed ota4, then its pointer push failed: the re-run writes it
+                with mock.patch.object(publish_ota, "publish_v4_pointer", side_effect=SystemExit("push failed")):
+                    with self.assertRaises(SystemExit):
+                        promote(tarball("4.2.0"))
+                self.assertEqual(publish_ota.branch_version(str(bare), "ota4"), "4.2.0")
+                self.assertEqual(show("ota:VERSION_V4"), "4.1.0")
+                promote(t / "ota-staging-v4.2.0.tar.gz")
+                self.assertEqual(show("ota:VERSION_V4"), "4.2.0", "re-run: pointer written")
+            finally:
+                os.environ.clear()
+                os.environ.update(old)
+
+    def test_release_version_input_with_a_v(self):
+        # the dispatch form's version "v4.0.0" must give tag v4.0.0 and VERSION 4.0.0, not vv4.0.0
+        text = (REPO_DIR / ".github" / "workflows" / "release.yml").read_text()
+        step = text[text.index("- name: Determine Version"):]
+        lines = step.split("\n")
+        start = next(i for i, ln in enumerate(lines) if ln.strip() == "run: |") + 1
+        indent = len(lines[start]) - len(lines[start].lstrip())
+        body = []
+        for ln in lines[start:]:
+            if ln.strip() and len(ln) - len(ln.lstrip()) < indent:
+                break
+            body.append(ln[indent:])
+        script = "\n".join(body)
+        for expr, value in (("${{ github.event_name }}", "workflow_dispatch"),
+                            ("${{ github.event.inputs.version }}", "v4.0.0"),
+                            ("${{ github.event.inputs.bump }}", "patch"),
+                            ("${{ github.ref }}", "refs/heads/main")):
+            script = script.replace(expr, value)
+        with tempfile.TemporaryDirectory() as tmp:
+            t = pathlib.Path(tmp)
+            calls = t / "calls"
+            for tool in ("python", "git"):
+                (t / tool).write_text(f'#!/bin/sh\necho "{tool} $*" >> "{calls}"\n')
+                (t / tool).chmod(0o755)
+            out = t / "out"
+            subprocess.run(["bash", "-e", "-c", script], check=True, cwd=t,
+                           env={**os.environ, "PATH": f"{t}:{os.environ['PATH']}", "GITHUB_OUTPUT": str(out)})
+            self.assertEqual(out.read_text().strip(), "version=4.0.0")
+            log = calls.read_text()
+            self.assertIn("python scripts/bump_version.py --version 4.0.0\n", log)
+            self.assertIn("git tag v4.0.0\n", log)
+            self.assertNotIn("vv4", log)
+
     def test_release_rerun_replaces_the_assets(self):
         # a re-run keeps the release; sha256sums.txt of the new run must not list the old archives
         text = (REPO_DIR / ".github" / "workflows" / "release.yml").read_text()

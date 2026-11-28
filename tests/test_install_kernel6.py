@@ -1,0 +1,755 @@
+#!/usr/bin/env python3
+"""tools/install_kernel6.py picks the step from what the Hub runs, and tools/rollback_kernel6.py
+builds the 10 MB data + cache image (or refuses a backup without one)."""
+
+from __future__ import annotations
+
+import pathlib
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "tools"))
+import install_kernel6 as ik  # noqa: E402
+import rollback_kernel6 as rk  # noqa: E402
+
+OLD_MTD = 'mtd4: 00500000 00010000 "data"\nmtd5: 00500000 00010000 "cache"\n'
+NEW_MTD = 'mtd4: 009f0000 00010000 "data"\nmtd5: 00010000 00010000 "state"\n'
+
+
+class DetectMode(unittest.TestCase):
+    def test_modes(self):
+        self.assertEqual(ik.detect_mode("2.6.31-g89d565c\n", OLD_MTD), ik.STOCK)
+        self.assertEqual(ik.detect_mode("6.18.65-harmony", OLD_MTD), ik.OLD_LAYOUT)
+        self.assertEqual(ik.detect_mode("6.18.65-harmony", NEW_MTD), ik.CURRENT)
+        with self.assertRaises(SystemExit):
+            ik.detect_mode("3.3.8", NEW_MTD)
+
+
+class FakeHub:
+    """Answers like a freshly rooted stock Hub: no df anywhere, the static hub_util has one"""
+    def __init__(self):
+        self.cmds, self.pushed = [], []
+
+    def run(self, remote, check=True, timeout=600):
+        self.cmds.append(remote)
+        if "k6_hub_util df" in remote:
+            return "4321\n"
+        return ""
+
+    def push(self, local, remote):
+        self.pushed.append(remote)
+
+
+class StockHubWithoutHarmonyNG(unittest.TestCase):
+    def test_free_space_from_the_static_hub_util(self):
+        hub = FakeHub()
+        inst = ik.Installer(hub, pathlib.Path("files"), pathlib.Path("scripts"), None, pathlib.Path("bk"))
+        self.assertEqual(inst.free_kb("/data"), 4321, "no df on the Hub: hub_util df answers")
+        self.assertEqual(hub.pushed, ["/tmp/k6_hub_util"])
+
+    def test_ssh_server_kept_until_the_kernel_is_written(self):
+        self.assertFalse(any("dropbear" in p for p in ik.STOCK_ERA), ik.STOCK_ERA)
+        self.assertNotIn("/data/harmony/bin", ik.STOCK_ERA)
+        # the loop itself, on a copy of the folder
+        import subprocess
+        with tempfile.TemporaryDirectory() as d:
+            b = pathlib.Path(d) / "bin"
+            b.mkdir()
+            for n in ("dropbearmulti", "dropbear", "scp", "ssh", "hub_daemon", "hub_rf", "busybox"):
+                (b / n).write_text("x")
+            subprocess.run(["sh", "-c", ik.STOCK_ERA_BIN.replace("/data/harmony/bin", str(b))], check=True)
+            self.assertEqual(sorted(p.name for p in b.iterdir()), ["dropbear", "dropbearmulti", "scp", "ssh"])
+
+    def test_refused_before_anything_is_deleted(self):
+        # free space plus every file a deploy puts back is not enough: nothing removed, nothing stopped
+        class Tight(FakeHub):
+            def run(self, remote, check=True, timeout=600):
+                self.cmds.append(remote)
+                if "k6_hub_util df" in remote:
+                    return "100\n"
+                if remote.startswith("walk()"):
+                    return "50\n"
+                return ""
+        hub = Tight()
+        with tempfile.TemporaryDirectory() as d:
+            files = pathlib.Path(d)
+            (files / "harmony-hub-rootfs.sqfs").write_bytes(b"R" * 3_000_000)
+            inst = ik.Installer(hub, files, files, None, files / "bk")
+            inst.rescue_bb = None
+            with self.assertRaises(SystemExit) as ctx:
+                inst.from_stock_room()
+        self.assertIn("Nothing was changed", str(ctx.exception))
+        self.assertFalse([c for c in hub.cmds if c.startswith(("rm ", "for f in")) or "killall" in c], hub.cmds)
+
+
+LS_WITHOUT_R = """#!/bin/sh
+# ls of the stock Hub BusyBox 1.13.4: no -R
+for a in "$@"; do case "$a" in -*R*) echo "ls: invalid option -- R" >&2; exit 1 ;; esac; done
+exec /bin/ls "$@"
+"""
+
+
+class LocalHub:
+    """Runs the tool's shell commands here, with /data under a temp folder and an ls without -R
+    first in PATH; df and md5sum answers are scripted."""
+    def __init__(self, root: pathlib.Path, free: str = "100"):
+        self.root, self.free, self.cmds, self.pushed = root, free, [], []
+        self.bin = root / "fakebin"
+        self.bin.mkdir(exist_ok=True)
+        (self.bin / "ls").write_text(LS_WITHOUT_R)
+        (self.bin / "ls").chmod(0o755)
+
+    def run(self, remote, check=True, timeout=600):
+        import os
+        import subprocess
+        self.cmds.append(remote)
+        if "df" in remote:
+            return self.free() if callable(self.free) else self.free + "\n"
+        if remote.startswith("walk()"):
+            env = dict(os.environ, PATH=f"{self.bin}:{os.environ['PATH']}")
+            return subprocess.run(["sh", "-c", remote.replace("'/data/", f"'{self.root}/data/")],
+                                  capture_output=True, text=True, env=env, check=False).stdout
+        return ""
+
+    def push(self, local, remote):
+        self.pushed.append(remote)
+
+
+def v3_data_tree(root: pathlib.Path) -> None:
+    """What a v3.0.0 deploy leaves in /data/harmony (sizes in bytes); www and icons are links
+    into /cache on a v3 Hub"""
+    import os
+    b = root / "data" / "harmony" / "bin"
+    b.mkdir(parents=True)
+    (root / "data" / "harmony" / "lib").mkdir()
+    for n, size in (("hub_daemon", 600 * 1024), ("hub_rf", 300 * 1024), ("hub_util", 100 * 1024),
+                    ("dropbearmulti", 296 * 1024)):
+        (b / n).write_bytes(b"x" * size)
+    (root / "data" / "harmony" / "lib" / "libbearssl.so.0").write_bytes(b"x" * 200 * 1024)
+    for link, to in (("hub_sync", "hub_util"), ("dropbear", "dropbearmulti"), ("scp", "dropbearmulti")):
+        os.symlink(to, b / link)
+    (root / "cache").mkdir()
+    (root / "cache" / "www").mkdir()
+    (root / "cache" / "www" / "index.html.gz").write_bytes(b"w" * 900 * 1024)
+    os.symlink("../../cache/www", root / "data" / "harmony" / "www")
+
+
+class RoomCheck(unittest.TestCase):
+    def test_counts_on_the_stock_busybox_ls(self):
+        # the stock ls has no -R: the old "ls -lR" summed 0 KB there. The walk counts the stock-era
+        # binaries and the library (1200 KB), not the SSH server STOCK_ERA_BIN keeps (dropbear*,
+        # scp), not what www links to in /cache
+        with tempfile.TemporaryDirectory() as d:
+            root = pathlib.Path(d)
+            v3_data_tree(root)
+            hub = LocalHub(root)
+            inst = ik.Installer(hub, root, root, None, root / "bk")
+            self.assertEqual(inst.size_kb(ik.STOCK_ERA + ("/data/harmony/bin",) + ik.REDEPLOYABLE), 1200)
+
+    def test_freed_space_is_half_of_the_sizes(self):
+        # JFFS2 stores the binaries compressed: deleting 1200 KB of files frees about 600 KB
+        with tempfile.TemporaryDirectory() as d:
+            root = pathlib.Path(d)
+            v3_data_tree(root)
+            (root / "harmony-hub-rootfs.sqfs").write_bytes(b"R" * (3000 * 1024))
+            inst = ik.Installer(LocalHub(root, free="2400"), root, root, None, root / "bk")
+            inst.rescue_bb = None
+            with self.assertRaises(SystemExit) as ctx:   # 2400 + 600 < 3256
+                inst.from_stock_room()
+            self.assertIn("Nothing was changed", str(ctx.exception))
+            inst = ik.Installer(LocalHub(root, free="2700"), root, root, None, root / "bk")
+            self.assertEqual(inst.from_stock_room(), 3256)   # 2700 + 600 >= 3256
+
+    def test_busybox_not_counted_in_the_switch(self):
+        # the rescue BusyBox (1.3 MB) is staged only when it fits after the image, else after the
+        # first boot: it does not decide whether the switch can run
+        with tempfile.TemporaryDirectory() as d:
+            root = pathlib.Path(d)
+            (root / "harmony-hub-rootfs.sqfs").write_bytes(b"R" * (3000 * 1024))
+            (root / "busybox").write_bytes(b"B" * 1_300_000)
+            inst = ik.Installer(LocalHub(root), root, root, None, root / "bk")
+            inst.rescue_bb = root / "busybox"
+            self.assertEqual(inst.need_kb(), 3256)
+
+    def test_busybox_staged_after_the_first_boot_when_short(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = pathlib.Path(d)
+            scripts = root / "scripts"
+            scripts.mkdir()
+            for s in ik.RESCUE_SCRIPTS:
+                (scripts / s).write_text("#!/bin/sh\n")
+            (root / "harmony-hub-rootfs.sqfs").write_bytes(b"R" * 1024)
+            (root / "busybox").write_bytes(b"B" * 1_300_000)
+            hub = LocalHub(root, free="500")
+            inst = ik.Installer(hub, root, scripts, None, root / "bk")
+            inst.rescue_bb = root / "busybox"
+            inst.stage("/cache-import/kernel6", "/data")
+            self.assertNotIn("/cache-import/kernel6/busybox.new", hub.pushed)
+            self.assertTrue(inst.busybox_later)
+            inst.push_rescue_busybox()
+            self.assertEqual(hub.pushed[-1], "/cache/kernel6/busybox.new")
+            self.assertTrue(any("mv -f '/cache/kernel6/busybox.new' '/cache/kernel6/busybox'" in c for c in hub.cmds))
+            # with room: staged at once, as busybox.new then renamed, nothing after the boot
+            hub = LocalHub(root, free="5000")
+            inst = ik.Installer(hub, root, scripts, None, root / "bk")
+            inst.rescue_bb = root / "busybox"
+            inst.stage("/cache-import/kernel6", "/data")
+            self.assertIn("/cache-import/kernel6/busybox.new", hub.pushed)
+            self.assertFalse(inst.busybox_later)
+
+    def test_update_keeps_a_busybox_that_matches(self):
+        # an update does not write the 1.3 MB again when the Hub has the same file
+        with tempfile.TemporaryDirectory() as d:
+            root = pathlib.Path(d)
+            scripts = root / "scripts"
+            scripts.mkdir()
+            for s in ik.RESCUE_SCRIPTS:
+                (scripts / s).write_text("#!/bin/sh\n")
+            (root / "harmony-hub-rootfs.sqfs").write_bytes(b"R" * 1024)
+            (root / "busybox").write_bytes(b"B" * 1000)
+
+            class Same(LocalHub):
+                def run(self, remote, check=True, timeout=600):
+                    if remote.startswith("md5sum '/cache/kernel6/busybox'"):
+                        self.cmds.append(remote)
+                        return ik.md5_file(root / "busybox") + "  /cache/kernel6/busybox\n"
+                    return super().run(remote, check, timeout)
+            hub = Same(root, free="5000")
+            inst = ik.Installer(hub, root, scripts, None, root / "bk")
+            inst.rescue_bb = root / "busybox"
+            inst.stage("/cache/kernel6", "/cache/kernel6")
+            self.assertFalse([p for p in hub.pushed if "busybox" in p], hub.pushed)
+
+    def test_unmeasurable_space_removes_nothing(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = pathlib.Path(d)
+            hub = LocalHub(root, free="")
+            inst = ik.Installer(hub, root, root, None, root / "bk")
+            with self.assertRaises(SystemExit) as ctx:
+                inst.make_room("/data", 100, "", ik.STOCK_ERA, ik.REDEPLOYABLE)
+            self.assertIn("could not be measured", str(ctx.exception))
+            self.assertFalse([c for c in hub.cmds if c.startswith("rm ")], hub.cmds)
+
+    def test_room_refused_before_the_backup(self):
+        # a refusal must not cost the 16 MB backup download first
+        with tempfile.TemporaryDirectory() as d:
+            root = pathlib.Path(d)
+            v3_data_tree(root)
+            (root / "harmony-hub-rootfs.sqfs").write_bytes(b"R" * (4000 * 1024))
+
+            class Stock(LocalHub):
+                host = "hub.invalid"
+
+                def run(self, remote, check=True, timeout=600):
+                    if remote.startswith("ls /lib/firmware"):
+                        return "ok\n"
+                    return super().run(remote, check, timeout)
+
+                def pull(self, remote, local):
+                    self.cmds.append("pull " + remote)
+                    local.write_bytes(b"")
+
+                def mtd(self, name):
+                    return "/dev/mtd0"
+            hub = Stock(root, free="100")
+            inst = ik.Installer(hub, root, root, None, root / "bk")
+            with self.assertRaises(SystemExit):
+                inst.from_stock()
+            self.assertFalse([c for c in hub.cmds if c.startswith("pull ")], hub.cmds)
+
+
+class WriteKernel(unittest.TestCase):
+    def run_flash(self, rc: str, incomplete: bool = False, staged_root: str = ""):
+        import subprocess
+
+        class Flash(FakeHub):
+            def run(self, remote, check=True, timeout=600):
+                self.cmds.append(remote)
+                if "flash-image" in remote:
+                    if rc == "timeout":
+                        raise subprocess.TimeoutExpired(remote, timeout)
+                    return f"flash-image: image does not fit\nrc={rc}\n"
+                if remote.startswith("[ -e /tmp/harmony_kernel_incomplete ]"):
+                    return "y\n" if incomplete else ""
+                return ""
+
+            def mtd(self, name):
+                return {"kernel": "/dev/mtd1", "kernel2": "/dev/mtd2"}[name]
+        hub = Flash()
+        with tempfile.TemporaryDirectory() as d:
+            inst = ik.Installer(hub, pathlib.Path(d), pathlib.Path(d), None, pathlib.Path(d))
+            err = None
+            import contextlib
+            import io
+            self.printed = io.StringIO()
+            try:
+                with contextlib.redirect_stdout(self.printed):
+                    inst.write_kernel(staged_root)
+            except SystemExit as e:
+                err = str(e)
+        if rc != "0":
+            self.assertIsNotNone(err, "a failed flash-image must stop the tool")
+        return hub, err
+
+    def test_written_kernel_clears_the_marks(self):
+        hub, err = self.run_flash("0")
+        self.assertIsNone(err)
+        self.assertTrue(any(c.startswith("rm -f /tmp/harmony_kernel_incomplete /data/harmony/kernel_retry")
+                            for c in hub.cmds), hub.cmds)
+
+    def test_nothing_written(self):
+        hub, err = self.run_flash("3")
+        self.assertIn("wrote nothing", err)
+        self.assertIn("old kernel is whole", err)
+        self.assertFalse(any("harmony_kernel_incomplete; true" in c for c in hub.cmds if c.startswith(": >")))
+        self.assertFalse(any(c.startswith("rm -f /tmp/harmony_kernel_incomplete") for c in hub.cmds))
+
+    def test_nothing_written_on_an_incomplete_kernel(self):
+        _hub, err = self.run_flash("3", incomplete=True)
+        self.assertIn("may be incomplete", err)
+
+    def test_reason_shown(self):
+        # flash-image writes its reason to stderr: it is shown, not dropped
+        hub, _err = self.run_flash("3")
+        self.assertTrue(any("flash-image" in c and "2>&1" in c for c in hub.cmds), hub.cmds)
+        self.assertIn("image does not fit", self.printed.getvalue())
+
+    def test_nothing_written_in_update_mode_removes_the_staged_root(self):
+        # the old 6.18 kernel's init would write a staged root at its next boot
+        hub, err = self.run_flash("3", staged_root="/cache/kernel6/rootfs.sqfs")
+        self.assertIn("started again", err)
+        self.assertTrue(any(c.startswith("rm -f '/cache/kernel6/rootfs.sqfs'") for c in hub.cmds), hub.cmds)
+        self.assertTrue(any("init.sh start" in c for c in hub.cmds), "the services run again")
+        _hub, err = self.run_flash("127")
+        self.assertIn("wrote nothing", err, "hub_util did not run: nothing written")
+
+    def test_session_cut_during_the_write(self):
+        hub, err = self.run_flash("timeout")
+        self.assertIn("Do not restart", err)
+        self.assertTrue(any(c.startswith(": > /tmp/harmony_kernel_incomplete") for c in hub.cmds), hub.cmds)
+
+    def test_failed_write(self):
+        hub, err = self.run_flash("1")
+        self.assertIn("Do not restart", err)
+        self.assertTrue(any(c.startswith(": > /tmp/harmony_kernel_incomplete") for c in hub.cmds), hub.cmds)
+
+
+class RunAgain(unittest.TestCase):
+    """The tool says "run this tool again" after a failed kernel write: the second run must get
+    to the kernel write, with the image the first run staged."""
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = pathlib.Path(self.tmp.name)
+        (self.root / "harmony-hub-rootfs.sqfs").write_bytes(b"R" * (3000 * 1024))
+        self.md5 = ik.md5_file(self.root / "harmony-hub-rootfs.sqfs")
+
+    def hub(self, staged_md5: str, free: str):
+        md5, root = staged_md5, self.root
+
+        class Again(LocalHub):
+            host = "hub.invalid"
+
+            def run(self, remote, check=True, timeout=600):
+                if remote.startswith("md5sum") and "rootfs.sqfs" in remote:
+                    self.cmds.append(remote)
+                    return f"{md5}  x\n" if md5 else ""
+                if remote.startswith("ls /lib/firmware"):
+                    self.cmds.append(remote)
+                    return "ok\n"
+                if f"cat {ik.BACKUP_MARK}" in remote:
+                    self.cmds.append(remote)
+                    # the real "[ -e hub_daemon ] || cat MARK": nothing while HarmonyNG is back
+                    gated = remote.startswith("[ -e /data/harmony/bin/hub_daemon ] ||")
+                    return "" if self.daemon_back and gated else self.mark
+                if remote.startswith("[ -e /tmp/harmony_kernel_incomplete ] && echo y"):
+                    self.cmds.append(remote)
+                    return "y\n" if self.incomplete else ""
+                if "harmony_kernel_incomplete ] && echo y" in remote:
+                    self.cmds.append(remote)
+                    return "y\n" if self.prepared else ""
+                if remote.startswith("for f in"):   # sizes of stale staged files
+                    self.cmds.append(remote)
+                    return self.stale_out
+                return super().run(remote, check, timeout)
+
+            def pull(self, remote, local):
+                self.cmds.append("pull " + remote)
+                local.write_bytes(b"")
+
+            def mtd(self, name):
+                return "/dev/mtd1"
+        h = Again(root, free=free)
+        h.mark, h.stale_out, h.daemon_back, h.prepared, h.incomplete = "", "0\n", False, False, False
+        return h
+
+    def test_stock_rerun_uses_the_staged_image(self):
+        # after a failed kernel write the first run's image takes the room: the second run needs
+        # only the scripts' room and takes no second backup (the first one, named by the mark in
+        # RAM, is the stock one)
+        hub = self.hub(self.md5, free="50")
+        bk = self.root / "bk" / "hub.invalid-20261128-120000"
+        bk.mkdir(parents=True)
+        for p in ik.BACKUP_PARTS:
+            (bk / f"{p}.bin").write_bytes(b"")
+        hub.mark = bk.name + "\n"
+        inst = ik.Installer(hub, self.root, self.root, None, self.root / "bk")
+        inst.rescue_bb = None
+        wrote = []
+        inst.write_kernel = lambda staged_root="": wrote.append(staged_root)
+        inst.restart = lambda: None
+        for s in ik.RESCUE_SCRIPTS:
+            (self.root / s).write_text("#!/bin/sh\n")
+        inst.from_stock()
+        self.assertEqual(wrote, [""], "reached the kernel write")
+        self.assertNotIn("/cache-import/kernel6/rootfs.sqfs.new", hub.pushed, "the staged image is kept")
+        self.assertFalse([c for c in hub.cmds if c.startswith("pull ")], "no second backup")
+
+    def test_stock_run_without_a_complete_backup_backs_up(self):
+        # a mark whose backup is not on this PC (deleted, another PC) is no reason to skip it
+        hub = self.hub(self.md5, free="5000")
+        hub.mark = "hub.invalid-20261128-120000\n"
+        inst = ik.Installer(hub, self.root, self.root, None, self.root / "bk")
+        inst.rescue_bb = None
+        inst.write_kernel = lambda staged_root="": None
+        inst.restart = lambda: None
+        for s in ik.RESCUE_SCRIPTS:
+            (self.root / s).write_text("#!/bin/sh\n")
+        inst.from_stock()
+        self.assertEqual(len([c for c in hub.cmds if c.startswith("pull ")]), 6)
+        self.assertTrue(any(c.startswith("echo 'hub.invalid-") and ik.BACKUP_MARK in c for c in hub.cmds),
+                        "the mark names the new backup")
+
+    def complete(self, name: str) -> pathlib.Path:
+        bk = self.root / "bk" / name
+        bk.mkdir(parents=True)
+        for p in ik.BACKUP_PARTS:
+            (bk / f"{p}.bin").write_bytes(b"")
+        return bk
+
+    def run_stock(self, hub):
+        import contextlib
+        import io
+        inst = ik.Installer(hub, self.root, self.root, None, self.root / "bk")
+        inst.rescue_bb = None
+        inst.write_kernel = lambda staged_root="": None
+        inst.restart = lambda: None
+        for s in ik.RESCUE_SCRIPTS:
+            (self.root / s).write_text("#!/bin/sh\n")
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            inst.from_stock()
+        return out.getvalue()
+
+    def test_marked_backup_not_reused_once_harmonyng_is_back(self):
+        # same boot, the old release deployed again (hub_daemon back): the Hub changed since
+        hub = self.hub(self.md5, free="5000")
+        hub.mark = self.complete("hub.invalid-20261128-120000").name + "\n"
+        hub.daemon_back = True
+        self.run_stock(hub)
+        self.assertEqual(len([c for c in hub.cmds if c.startswith("pull ")]), 6)
+
+    def test_backup_of_a_prepared_hub_warns_and_names_the_first(self):
+        # after a restart (mark gone) a run on a Hub an earlier run stripped: the new backup is not
+        # the Hub as it was; the older complete backup is named
+        first = self.complete("hub.invalid-20261128-120000")
+        hub = self.hub(self.md5, free="5000")   # image staged by the first run
+        out = self.run_stock(hub)
+        self.assertIn("this backup is not the Hub as it was", out)
+        self.assertIn(str(first), out)
+
+    def test_exit_3_names_the_backup_to_keep(self):
+        class Flash(FakeHub):
+            def run(self, remote, check=True, timeout=600):
+                self.cmds.append(remote)
+                return "rc=3\n" if "flash-image" in remote else ""
+
+            def mtd(self, name):
+                return "/dev/mtd1"
+        inst = ik.Installer(Flash(), self.root, self.root, None, self.root / "bk")
+        inst.backup_dir = self.root / "bk" / "hub.invalid-20261128-120000"
+        with self.assertRaises(SystemExit) as ctx:
+            inst.write_kernel()
+        self.assertIn("hub.invalid-20261128-120000: keep it", str(ctx.exception))
+
+    def test_update_rerun_with_the_image_staged_needs_no_room_for_it(self):
+        hub = self.hub(self.md5, free="50")
+        inst = ik.Installer(hub, self.root, self.root, None, self.root / "bk")
+        inst.rescue_bb = None
+        wrote = []
+        inst.write_kernel = lambda staged_root="": wrote.append(staged_root)
+        inst.restart = lambda: None
+        for s in ik.RESCUE_SCRIPTS:
+            (self.root / s).write_text("#!/bin/sh\n")
+        inst.update()
+        self.assertEqual(wrote, ["/cache/kernel6/rootfs.sqfs"])
+
+    def test_another_staged_image_goes_after_the_checks(self):
+        # another run's image is only noted (its room counts); stage() removes it before the push,
+        # a refusal removes nothing
+        hub = self.hub("0" * 32, free="5000")
+        hub.stale_out = "3000\n"
+        inst = ik.Installer(hub, self.root, self.root, None, self.root / "bk")
+        inst.prepare_staged("/cache/kernel6")
+        self.assertFalse(inst.rootfs_staged)
+        self.assertIn("/cache/kernel6/rootfs.sqfs", inst.stale)
+        self.assertEqual(inst.stale_kb, 3000)
+        self.assertFalse([c for c in hub.cmds if c.startswith("rm ")], hub.cmds)
+        for s in ik.RESCUE_SCRIPTS:
+            (self.root / s).write_text("#!/bin/sh\n")
+        inst.rescue_bb = None
+        inst.stage("/cache/kernel6", "/cache/kernel6")
+        first = next(c for c in hub.cmds if c.startswith("mkdir -p"))
+        self.assertIn("'/cache/kernel6/rootfs.sqfs'", first)
+        self.assertIn("'/cache/kernel6/rootfs.sqfs.failed'", first)
+
+    def test_refusal_removes_nothing(self):
+        hub = self.hub("0" * 32, free="")
+        inst = ik.Installer(hub, self.root, self.root, None, self.root / "bk")
+        with self.assertRaises(SystemExit) as ctx:
+            inst.update()
+        self.assertIn("Nothing was changed", str(ctx.exception))
+        self.assertFalse([c for c in hub.cmds if c.startswith("rm ") or "rm -f" in c], hub.cmds)
+
+    def test_old_layout_usb_mount_of_a_run_before(self):
+        # a second run in the same boot finds the data partition mounted at /tmp/k6data
+        hub = self.hub("", free="")
+        real = hub.run
+
+        def run(remote, check=True, timeout=600):
+            if remote == "cat /proc/mounts":
+                return "mtd:data /tmp/k6data jffs2 rw 0 0\n"
+            return real(remote, check, timeout)
+        hub.run = run
+        inst = ik.Installer(hub, self.root, self.root, None, self.root / "bk")
+        with self.assertRaises(SystemExit):
+            inst.from_old_layout()   # refused for room later, not by a second mount
+        self.assertFalse([c for c in hub.cmds if "mount -t jffs2" in c], hub.cmds)
+
+    def test_update_refused_for_room_before_the_stop(self):
+        hub = self.hub("", free="100")
+        inst = ik.Installer(hub, self.root, self.root, None, self.root / "bk")
+        with self.assertRaises(SystemExit) as ctx:
+            inst.update()
+        self.assertIn("Nothing was changed", str(ctx.exception))
+        self.assertFalse([c for c in hub.cmds if "killall" in c], "services left running")
+
+    def test_busybox_push_failure_is_not_fatal(self):
+        hub = self.hub(self.md5, free="5000")
+        for s in ik.RESCUE_SCRIPTS:
+            (self.root / s).write_text("#!/bin/sh\n")
+        (self.root / "busybox").write_bytes(b"B" * 1000)
+
+        def push(local, remote):
+            if remote.endswith("busybox.new"):
+                raise SystemExit("Error: /cache/kernel6/busybox.new on the Hub does not match the local file")
+            hub.pushed.append(remote)
+        hub.push = push
+        inst = ik.Installer(hub, self.root, self.root, None, self.root / "bk")
+        inst.rescue_bb = self.root / "busybox"
+        inst.stage("/cache/kernel6", "/cache/kernel6")
+        self.assertTrue(inst.busybox_later)
+
+    def test_old_layout_refusal_starts_the_services_again(self):
+        hub = self.hub("", free="100")
+        real = hub.run
+
+        def run(remote, check=True, timeout=600):
+            if remote == "cat /proc/mounts":
+                return "mtd:data /overlay jffs2 rw 0 0\n"
+            return real(remote, check, timeout)
+        hub.run = run
+        inst = ik.Installer(hub, self.root, self.root, None, self.root / "bk")
+        with self.assertRaises(SystemExit):
+            inst.from_old_layout()
+        stop = next(i for i, c in enumerate(hub.cmds) if "killall" in c)
+        self.assertTrue(any("init.sh start" in c for c in hub.cmds[stop:]), hub.cmds)
+
+    def test_room_message_with_an_incomplete_kernel_says_do_not_restart(self):
+        hub = self.hub("", free="100")
+        hub.incomplete = True
+        inst = ik.Installer(hub, self.root, self.root, None, self.root / "bk")
+        with self.assertRaises(SystemExit) as ctx:
+            inst.make_room("/data", 3000, "", ik.STOCK_ERA, (), first=ik.STOCK_ERA_BIN)
+        self.assertIn("do not restart the Hub", str(ctx.exception))
+        self.assertNotIn("the kernel was not touched", str(ctx.exception))
+
+    def test_stale_busybox_counts_half(self):
+        # the real size command on files: a cut busybox.new frees about half its size (compressed)
+        import os
+        import subprocess
+        d = self.root / "k6"
+        d.mkdir()
+        (d / "rootfs.sqfs.failed").write_bytes(b"R" * 1000 * 1024)
+        (d / "busybox.new").write_bytes(b"B" * 1000 * 1024)
+
+        class Sh(FakeHub):
+            def run(self, remote, check=True, timeout=600):
+                self.cmds.append(remote)
+                if remote.startswith("for f in"):
+                    return subprocess.run(["sh", "-c", remote], capture_output=True, text=True, check=False,
+                                          env=dict(os.environ)).stdout
+                return ""
+        inst = ik.Installer(Sh(), self.root, self.root, None, self.root / "bk")
+        inst.prepare_staged(str(d))
+        self.assertEqual(inst.stale_kb, 1500)
+
+    def test_room_message_says_what_was_removed(self):
+        hub = self.hub("", free="100")
+        inst = ik.Installer(hub, self.root, self.root, None, self.root / "bk")
+        with self.assertRaises(SystemExit) as ctx:
+            inst.make_room("/data", 3000, "", ik.STOCK_ERA, (), first=ik.STOCK_ERA_BIN)
+        self.assertIn("removed already", str(ctx.exception))
+
+
+class UpdateDuringOta(unittest.TestCase):
+    def test_refused_while_an_update_runs(self):
+        class Busy(FakeHub):
+            def run(self, remote, check=True, timeout=600):
+                self.cmds.append(remote)
+                return "1\n" if "pdate.sh apply" in remote else ""
+        hub = Busy()
+        with tempfile.TemporaryDirectory() as d:
+            (pathlib.Path(d) / "harmony-hub-rootfs.sqfs").write_bytes(b"R" * 1024)
+            inst = ik.Installer(hub, pathlib.Path(d), pathlib.Path(d), None, pathlib.Path(d))
+            with self.assertRaises(SystemExit) as ctx:
+                inst.refuse_during_update()
+        self.assertIn("an update or a restart runs", str(ctx.exception))
+        self.assertFalse([c for c in hub.cmds if "killall" in c], hub.cmds)
+
+
+class RollbackWait(unittest.TestCase):
+    def test_poll_reads_the_process_with_builtins(self):
+        # the real command under sh: a running process is "run", a gone one "gone", a pid of
+        # another boot "gone"
+        import subprocess
+        with tempfile.TemporaryDirectory() as d:
+            log = pathlib.Path(d) / "log"
+            log.write_text("restore: kernels 1, root 2, data + cache 3 bytes: valid\nrestore: writing root\n")
+            p = subprocess.Popen(["sleep", "30"])
+            try:
+                boot = pathlib.Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+
+                def run(pid, b):
+                    return subprocess.run(["sh", "-c", rk.poll_cmd(str(pid), b, str(log))],
+                                          capture_output=True, text=True, check=False).stdout
+                out = run(p.pid, boot)
+                self.assertIn("state=run", out)
+                self.assertEqual(rk.restore_state(out)[0], "writing")
+                self.assertIn("state=gone", run(p.pid, "another-boot"))
+                self.assertIn("state=run", run(p.pid, ""), "no boot id read: the pid alone")
+            finally:
+                p.kill()
+                p.wait()
+            out = run(p.pid, boot)
+            self.assertIn("state=gone", out)
+            # gone during the write: not "still writing" for ever, and not "did not happen"
+            self.assertEqual(rk.restore_state(out), ("stopped", "restore: writing root"))
+            # the log is read with builtins: the same answer with no grep or tail in PATH
+            import os
+            noext = subprocess.run(["/bin/sh", "-c", rk.poll_cmd(str(p.pid), boot, str(log))], capture_output=True,
+                                   text=True, check=False, env={**os.environ, "PATH": "/nonexistent"}).stdout
+            self.assertIn("wrote=1", noext)
+            self.assertIn("last=restore: writing root", noext)
+            log.write_text("restore: writing the kernels\nrestore: kernels: verify failed at block 3\n"
+                           "restore: writing root\nrestore: written, restarting\n")
+            self.assertIn("err=restore: kernels: verify failed at block 3", run(p.pid, boot))
+            log.unlink()
+            self.assertIn("nolog=1", run(p.pid, boot))
+
+    def test_states(self):
+        self.assertEqual(rk.restore_state("state=gone\nrel=2.6.31-g89d565c\nwrote=\nlast=\n")[0], "done")
+        self.assertEqual(rk.restore_state("state=gone\nrel=6.18.65-harmony\nwrote=3\n"
+                                          "last=restore: written, restarting\n")[0], "restarting")
+        # written and hub_util still there (reboot() blocked): restarting, not "still writing"
+        self.assertEqual(rk.restore_state("state=run\nrel=6.18.65-harmony\nwrote=3\n"
+                                          "last=restore: written, restarting\n")[0], "restarting")
+        # a part failed and hub_util still ended "written": the failure wins (run again, do not unplug)
+        self.assertEqual(rk.restore_state("state=gone\nrel=6.18.65-harmony\nwrote=3\nlast=restore: written, "
+                                          "restarting\nerr=restore: kernels: verify failed at block 3\n"),
+                         ("stopped", "restore: kernels: verify failed at block 3"))
+        # the Hub restarted into 6.18: the log is gone
+        self.assertEqual(rk.restore_state("state=gone\nrel=6.18.65-harmony\nnolog=1\n")[0], "no_log")
+        self.assertEqual(rk.restore_state("state=gone\nrel=6.18.65-harmony\nwrote=0\n"
+                                          "last=restore: nothing written\n")[0], "not_started")
+        self.assertEqual(rk.restore_state(""), ("", ""), "no answer: ask again")
+
+    def test_wait_ends_when_the_process_died_during_the_write(self):
+        class Hub:
+            def __init__(self):
+                self.outs = ["state=run\nrel=6.18.65-harmony\nwrote=1\nlast=restore: writing root\n",
+                             "state=gone\nrel=6.18.65-harmony\nwrote=2\nlast=restore: writing data + cache\n"]
+
+            def reachable(self):
+                return True
+
+            def run(self, remote, check=True, timeout=600):
+                return self.outs.pop(0)
+        t = [0.0]
+
+        def sleep(sec):
+            t[0] += sec
+        with self.assertRaises(SystemExit) as ctx:
+            rk.wait_restore(Hub(), "123", "b", sleep=sleep, now=lambda: t[0])
+        self.assertIn("ended during the write", str(ctx.exception))
+        self.assertIn("Do not restart", str(ctx.exception))
+
+    def test_restarting_then_unreachable_is_no_power_cycle_advice(self):
+        # one "written, restarting" answer, then the Hub boots the stock firmware without SSH here
+        class Hub:
+            def __init__(self):
+                self.n = 0
+
+            def reachable(self):
+                self.n += 1
+                return self.n == 1
+
+            def run(self, remote, check=True, timeout=600):
+                return "state=gone\nrel=6.18.65-harmony\nwrote=3\nlast=restore: written, restarting\n"
+        t = [0.0]
+
+        def sleep(sec):
+            t[0] += sec
+        import contextlib
+        import io
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            rk.wait_restore(Hub(), "123", "b", sleep=sleep, now=lambda: t[0])
+        self.assertIn("does not answer over SSH", out.getvalue())
+
+    def test_restarting_does_not_wait_for_ever(self):
+        class Hub:
+            def reachable(self):
+                return True
+
+            def run(self, remote, check=True, timeout=600):
+                return "state=gone\nrel=6.18.65-harmony\nwrote=3\nlast=restore: written, restarting\n"
+        t = [0.0]
+
+        def sleep(sec):
+            t[0] += sec
+        with self.assertRaises(SystemExit) as ctx:   # ends at the limit
+            rk.wait_restore(Hub(), "123", "b", sleep=sleep, now=lambda: t[0])
+        self.assertLess(t[0], 60 + 600 + 20)
+        self.assertIn("did not restart", str(ctx.exception))
+
+
+class DatacacheImage(unittest.TestCase):
+    def test_backup_and_factory_fresh(self):
+        with tempfile.TemporaryDirectory() as d:
+            bk = pathlib.Path(d)
+            with self.assertRaises(SystemExit):
+                rk.datacache_image(bk, False)
+            self.assertEqual(rk.datacache_image(bk, True), b"\xff" * 0xA00000)
+            (bk / "data.bin").write_bytes(b"D" * 0x500000)
+            (bk / "cache.bin").write_bytes(b"C" * 0x500000)
+            img = rk.datacache_image(bk, False)
+            self.assertEqual(img[:1] + img[-1:], b"DC")
+            (bk / "cache.bin").write_bytes(b"C")
+            with self.assertRaises(SystemExit):
+                rk.datacache_image(bk, False)
+
+
+if __name__ == "__main__":
+    unittest.main()

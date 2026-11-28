@@ -36,6 +36,8 @@ class DeployHubRestart(unittest.TestCase):
             self.ssh.append(cmd)
             if cmd == "uname -m":
                 return subprocess.CompletedProcess(cmd, 0, "mips\n", "")
+            if cmd == "uname -r":
+                return subprocess.CompletedProcess(cmd, 0, "6.18.65-harmony\n", "")
             if cmd.startswith("pidof"):
                 return subprocess.CompletedProcess(cmd, 0, pidof, "")
             if "devices.json ] && echo 1" in cmd:
@@ -143,6 +145,24 @@ class DeployHubRestart(unittest.TestCase):
             (d.bin_dir / b).unlink()
         _, out = self.run_deploy(d, lambda cmd: subprocess.CompletedProcess(cmd, 0, "", ""))
         self.assertNotIn("Hub binaries missing", out)
+
+    def test_bundle_rescue_busybox_from_tools_bin(self):
+        """A release bundle has the static BusyBox in tools/bin only (release.yml): the deploy
+        puts it in /cache/kernel6 from there"""
+        d = self.make(ui="legacy")
+        d.www_dir = REPO_DIR / "nonexistent_www"
+        bundle = tempfile.TemporaryDirectory()
+        self.addCleanup(bundle.cleanup)
+        d.bundle_layout = True
+        d.script_dir = pathlib.Path(bundle.name)
+        (d.script_dir / "tools" / "bin").mkdir(parents=True)
+        bb = d.script_dir / "tools" / "bin" / "busybox"
+        bb.write_bytes(b"static")
+        pushed = []
+        d.deploy_file_if_changed = lambda src, dst, *a, **k: pushed.append((pathlib.Path(src), dst)) or True
+        self.assertFalse((d.bin_dir / "busybox").exists(), "precondition: bin/ has no busybox")
+        self.run_deploy(d, lambda cmd: subprocess.CompletedProcess(cmd, 0, "", ""))
+        self.assertIn((bb, "/cache/kernel6/busybox"), pushed)
 
     def test_recovery_ap_leftovers_removed_after_the_stop(self):
         d = self.make(ui="legacy")

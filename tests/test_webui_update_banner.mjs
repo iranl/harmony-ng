@@ -76,24 +76,34 @@ await check.check('online version: beta takes the newer branch, VERSION_V4, page
     return path in files ? new Response(files[path], { status: 200 }) : new Response('', { status: 404 });
   };
   try {
-    files['ota/v2/VERSION'] = '3.5.1\n';
-    files['ota/VERSION_V4'] = '4.0.0\n';
+    // the Linux 6.18 (v4) tree: stable is ota4, a v4 branch has only the plain VERSION
+    files['ota4/VERSION'] = '4.5.1\n';
+    files['ota/v2/VERSION'] = '3.9.0\n';
+    files['ota/VERSION_V4'] = '4.5.1\n';
     app.updateChannel = 'beta';
     // no ota-beta branch: the stable release
-    assert.equal(await app.fetchOnlineHubVersion(), '3.5.1');
-    assert.equal(app.onlineNextMajor, '4.0.0');
-    files['ota-beta/v2/VERSION'] = '3.5.0\n';
-    assert.equal(await app.fetchOnlineHubVersion(), '3.5.1', 'a full release newer than the pre-release');
-    files['ota-beta/v2/VERSION'] = '3.6.0\n';
-    files['ota-beta/v2/release.json'] = JSON.stringify({ version: '3.6.0', ota_installable: false, release_url: 'https://example.org/x.zip' });
-    assert.equal(await app.fetchOnlineHubVersion(), '3.6.0');
-    assert.equal(app.bundleOnlyUrl('3.5.1', '3.6.0'), 'https://github.com/iranl/harmony-ng/releases/tag/v3.6.0');
-    assert.equal(app.bundleOnlyUrl('3.5.1', '4.0.0'), 'https://github.com/iranl/harmony-ng/releases/tag/v4.0.0');
-    files['ota-beta/v2/VERSION'] = '4.0.0\n';
-    assert.equal(await app.fetchOnlineHubVersion(), '3.5.1', 'a v4 pre-release is not followed');
+    assert.equal(await app.fetchOnlineHubVersion(), '4.5.1');
+    assert.equal(app.onlineNextMajor, '4.5.1');
+    files['ota-beta/VERSION'] = '4.5.0\n';
+    assert.equal(await app.fetchOnlineHubVersion(), '4.5.1', 'a full release newer than the pre-release');
+    files['ota-beta/VERSION'] = '4.6.0\n';
+    files['ota-beta/release.json'] = JSON.stringify({ version: '4.6.0', ota_installable: false, release_url: 'https://example.org/x.zip' });
+    assert.equal(await app.fetchOnlineHubVersion(), '4.6.0');
+    assert.equal(app.bundleOnlyUrl('4.5.1', '4.6.0'), 'https://github.com/iranl/harmony-ng/releases/tag/v4.6.0');
+    assert.equal(app.bundleOnlyUrl('3.9.0', '4.5.1'), 'https://github.com/iranl/harmony-ng/releases/tag/v4.5.1');
+    files['ota-beta/VERSION'] = '5.0.0\n';
+    assert.equal(await app.fetchOnlineHubVersion(), '4.5.1', 'a pre-release of another major version is not followed');
+    // before the first v4 full release (no ota4): a v4 pre-release is followed on beta, a v3 one
+    // (1.14.0 in its plain VERSION) is not
+    delete files['ota4/VERSION'];
+    files['ota-beta/VERSION'] = '1.14.0\n';
+    assert.equal(await app.fetchOnlineHubVersion(), '', 'no v4 release yet: nothing');
+    files['ota-beta/VERSION'] = '4.0.0\n';
+    assert.equal(await app.fetchOnlineHubVersion(), '4.0.0');
+    files['ota4/VERSION'] = '4.5.1\n';
     app.updateChannel = 'stable';
-    assert.equal(await app.fetchOnlineHubVersion(), '3.5.1');
-    assert.equal(app.bundleOnlyUrl('3.5.0', '3.5.1'), '', 'same major, no notice: installs online');
+    assert.equal(await app.fetchOnlineHubVersion(), '4.5.1');
+    assert.equal(app.bundleOnlyUrl('4.5.0', '4.5.1'), '', 'same major, no notice: installs online');
   } finally {
     globalThis.fetch = prevFetch;
   }
@@ -117,6 +127,18 @@ await check.check('a mirror installs instead of opening the release page', async
     globalThis.window.open = prevOpen;
   }
   assert.deepEqual(opened, [], 'no release page for a mirror');
+  // the official v4 branch the field shows by default is no mirror
+  repo.value = 'https://raw.githubusercontent.com/iranl/harmony-ng/ota4';
+  globalThis.window.open = (url) => { opened.push(url); };
+  try {
+    const app = Object.create(HarmonyAppHubsNetwork.prototype);
+    app.bannerReleaseUrl = 'https://github.com/iranl/harmony-ng/releases/tag/v5.0.0';
+    app.client = { getUpdateStatus: async () => ({}), applyUpdate: async () => ({}) };
+    await Promise.race([app.installSoftwareUpdate().catch(() => {}), tick(5)]);
+  } finally {
+    globalThis.window.open = prevOpen;
+  }
+  assert.deepEqual(opened, ['https://github.com/iranl/harmony-ng/releases/tag/v5.0.0'], 'ota4: the release page');
 });
 
 await check.check('the next major version: banner once per version, dismissable, no beta select on v3', async () => {
@@ -162,6 +184,51 @@ await check.check('the next major version: banner once per version, dismissable,
   await own.checkBanners.call(app);
   assert.equal(banner.style.display, 'none', 'no banner for 4.1.0 on a 4.0.0 Hub');
   assert.equal(document.getElementById('btnHubUpdateDismiss').style.display, 'none', 'no dismiss button');
+});
+
+await check.check('a failed kernel step: banner for the same version, and the card says so', async () => {
+  for (const n of [...body.walk()]) if (n.id && n.parentNode) n.parentNode.removeChild(n);
+  for (const id of ['hubUpdateBanner', 'hubUpdateTitle', 'hubUpdateDesc', 'btnHubUpdateBanner', 'btnHubUpdateDismiss',
+    'updateLog']) {
+    const el = document.createElement(id.startsWith('btn') ? 'button' : 'div');
+    el.id = id;
+    el.style.display = 'none';
+    body.appendChild(el);
+  }
+  const own = Object.create(HarmonyAppHubsNetwork.prototype);
+  own.onlineVersion = '4.0.0';
+  own.onlineNextMajor = '';
+  own.isUpdating = false;
+  own.pollTimerActive = false;
+  own.updateChannel = 'stable';
+  let status = { current_version: '4.0.0', remote_version: '4.0.0', update_available: true, kernel_incomplete: true };
+  own.client = { getUpdateStatus: async () => status, getRfStatus: async () => null, getSystemInfo: async () => ({}) };
+  own.fetchOnlineHubVersion = async () => '4.0.0';
+  const app = new Proxy(own, { get: (t, k) => (k in t ? t[k] : () => {}) });
+  const banner = document.getElementById('hubUpdateBanner');
+  await own.checkBanners.call(app);
+  assert.equal(banner.style.display, 'flex', 'incomplete kernel: banner although the versions are equal');
+  assert.equal(own.bannerReleaseUrl, '', 'installs, no release page');
+  assert.match(document.getElementById('hubUpdateDesc').textContent, /restart/i);
+  // the kernel was not written (retry mark): update_available with the installed version
+  status = { current_version: '4.0.0', remote_version: '4.0.0', update_available: true, kernel_incomplete: false };
+  banner.style.display = 'none';
+  await own.checkBanners.call(app);
+  assert.equal(banner.style.display, 'flex', 'retry: banner');
+  assert.match(document.getElementById('hubUpdateDesc').textContent, /not written/);
+  await own.showSoftwareVersions.call(app);
+  assert.match(document.getElementById('updateLog').textContent, /not written/, 'the card status line');
+  own.client.checkUpdate = async () => ({ remote_version: '4.0.0' });
+  own.client.saveSettings = async () => ({});
+  own.client.getSettings = async () => ({});
+  document.getElementById('updateLog').textContent = '';
+  await own.checkSoftwareUpdate.call(app);
+  assert.match(document.getElementById('updateLog').textContent, /not written/, 'Check for Updates says it too');
+  // up to date: no banner
+  status = { current_version: '4.0.0', remote_version: '4.0.0', update_available: false, kernel_incomplete: false };
+  banner.style.display = 'none';
+  await own.checkBanners.call(app);
+  assert.equal(banner.style.display, 'none', 'up to date: no banner');
 });
 
 check.finish();
