@@ -658,7 +658,8 @@ channel select from v4 on. The channel applies to the
 default source only: a custom source is followed as it is. A change
 clears the stored latest version. Answers `{"ok": true, "channel": "beta"}`, or `400` for another
 value. A pre-release or draft published later as a full release goes to the stable channel
-unchanged (`.github/workflows/release-promote.yml`), unless the stable branch holds the same or
+unchanged (`.github/workflows/release-promote.yml`: branch `ota4` with the `VERSION_V4` pointer on
+`ota` for a v4 release, `ota` for a v3 one), unless the stable branch holds the same or
 a newer release. Back on stable after installing a newer pre-release, the Hub stays on it (nothing older
 is offered) until a full release passes it.
 

@@ -5,7 +5,9 @@ publish_ota.py - Package and publish binaries & WebUI assets to OTA repository /
 Features:
   1. Packages native MIPS binaries (Hub), ARM binary (remote), and WebUI bundle (www.tar.gz)
   2. Generates manifest.json with SHA256 and MD5 checksums
-  3. Prepares or pushes to dedicated orphan branch 'ota' (or remote repository) with a single squashed commit
+  3. Prepares or pushes to a dedicated orphan branch (or remote repository) with a single squashed commit:
+     ota4 for v4 and later (the Linux 6.18 system; --v4-pointer-branch ota also writes VERSION_V4 for v3
+     Hubs), ota for v3, ota-beta for pre-releases. This tree builds v4 only: it pushes no 3.x release.
 """
 
 import os
@@ -505,14 +507,41 @@ def publish_v4_pointer(version: str, remote_url: str, branch: str = "ota"):
         print(f"[+] {branch}: VERSION_V4 and v4/VERSION point to v{version}.")
 
 
+def major_of(version: str) -> int:
+    try:
+        return int(version.strip().lstrip("v").split(".")[0])
+    except ValueError:
+        return 0
+
+
+def ota_branch(version: str, channel: str = "stable") -> str:
+    """The branch a release goes to: pre-releases and drafts to ota-beta; full releases of v4 and
+    later (the Linux 6.18 system) to ota4, of v2 and v3 to ota."""
+    if channel == "beta":
+        return "ota-beta"
+    return "ota4" if major_of(version) >= 4 else "ota"
+
+
+def check_ota_branch(version: str, branch: str) -> None:
+    """ota holds the v3 releases (v3 Hubs install from it), ota4 the v4 ones: never the other."""
+    if major_of(version) >= 4 and branch == "ota":
+        raise SystemExit(f"[-] v{version} is another major version than the v3 releases on ota (it runs on the "
+                         "Linux 6.18 system only): not published there. Its branch is ota4 "
+                         "(with --v4-pointer-branch ota).")
+    if major_of(version) < 4 and branch == "ota4":
+        raise SystemExit(f"[-] v{version} is no v4 release: not on ota4.")
+
+
 def main():
     parser = argparse.ArgumentParser(description="Package and deploy Harmony OTA assets")
     parser.add_argument("--version", "-v", help="Release version (default: from VERSION file)")
     parser.add_argument("--push", "-p", action="store_true", help="Push to git remote OTA branch")
     parser.add_argument("--remote", "-r", default="", help="Remote git URL (e.g. git@github.com:iranl/harmony-ng.git)")
-    parser.add_argument("--branch", "-b", default="ota", help="Target branch (default: ota; v4 releases: ota4)")
+    parser.add_argument("--branch", "-b", default="",
+                        help="Target branch (default: ota4 for v4 and later, ota for v3; ota-beta with --channel beta)")
     parser.add_argument("--v4-pointer-branch", default="",
-                        help="v4 release: also write VERSION_V4 and v4/VERSION onto this v3 branch (e.g. ota)")
+                        help="v4 release: also write VERSION_V4 and v4/VERSION onto this v3 branch (e.g. ota); "
+                             "ignored for an older release")
     parser.add_argument("--require-signature", action="store_true",
                         help="Fail when OTA_SIGNING_KEY is not set (release workflow)")
     parser.add_argument("--channel", choices=("stable", "beta"), default="stable",
@@ -529,6 +558,8 @@ def main():
 
     if args.promote:
         ver = promote_staging(args.promote, STAGING_DIR)
+        args.branch = args.branch or ota_branch(ver)
+        check_ota_branch(ver, args.branch)
         # an older draft or pre-release published later must not replace a newer stable release
         current = branch_version(args.remote, args.branch) if args.remote else ""
         if current and version_tuple(ver)[:1] != version_tuple(current)[:1]:
@@ -538,7 +569,14 @@ def main():
             print(f"[*] {args.branch} holds v{current}: v{ver} is not newer, not promoted.")
             return
     else:
-        ver = args.version or (VERSION_FILE.read_text().strip() if VERSION_FILE.exists() else "1.3.0")
+        ver = (args.version or (VERSION_FILE.read_text().strip() if VERSION_FILE.exists() else "1.3.0")).lstrip("v")
+        args.branch = args.branch or ota_branch(ver, args.channel)
+        check_ota_branch(ver, args.branch)
+        if (args.push or args.remote) and major_of(ver) < 4:
+            # this tree's binaries link the 6.18 root file system's C library: a v3 Hub installing
+            # them loses hub_daemon (v3 releases come from a v3 tree)
+            raise SystemExit(f"[-] v{ver}: this tree builds the Linux 6.18 system (v4 and later) only. Nothing was "
+                             "packaged or pushed.")
         package_ota(STAGING_DIR, ver, ota_installable=not args.install_tool_only, channel=args.channel)
         if not sign_manifest(STAGING_DIR, args.require_signature):
             sys.exit(1)
@@ -551,7 +589,7 @@ def main():
 
     if args.push or args.remote:
         push_to_ota_branch(STAGING_DIR, ver, remote_url=args.remote or None, branch=args.branch)
-        if args.v4_pointer_branch and args.remote:
+        if args.v4_pointer_branch and args.remote and major_of(ver) >= 4 and args.branch == "ota4":
             publish_v4_pointer(ver, args.remote, args.v4_pointer_branch)
 
 if __name__ == "__main__":
