@@ -656,6 +656,29 @@ class RollbackWait(unittest.TestCase):
         self.assertIn("ended during the write", str(ctx.exception))
         self.assertIn("Do not restart", str(ctx.exception))
 
+    def test_restarting_then_unreachable_is_no_power_cycle_advice(self):
+        # one "written, restarting" answer, then the Hub boots the stock firmware without SSH here
+        class Hub:
+            def __init__(self):
+                self.n = 0
+
+            def reachable(self):
+                self.n += 1
+                return self.n == 1
+
+            def run(self, remote, check=True, timeout=600):
+                return "state=gone\nrel=6.18.65-harmony\nwrote=3\nlast=restore: written, restarting\n"
+        t = [0.0]
+
+        def sleep(sec):
+            t[0] += sec
+        import contextlib
+        import io
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            rk.wait_restore(Hub(), "123", "b", sleep=sleep, now=lambda: t[0])
+        self.assertIn("does not answer over SSH", out.getvalue())
+
     def test_restarting_does_not_wait_for_ever(self):
         class Hub:
             def reachable(self):

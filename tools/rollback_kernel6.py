@@ -162,10 +162,13 @@ def wait_restore(hub, pid: str, boot: str, sleep=time.sleep, now=time.time) -> N
     end = now() + 600
     state = ""
     while now() < end:
-        if hub.reachable():
+        if not hub.reachable():
+            state = ""   # an earlier "restarting" no longer holds: the Hub may be booting
+        else:
             try:
                 out = hub.run(poll_cmd(pid, boot), check=False, timeout=60)
             except subprocess.TimeoutExpired:
+                state = ""
                 continue   # the restart cut the session: ask again
             state, info = restore_state(out)
             if state == "done":
