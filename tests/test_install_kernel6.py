@@ -363,6 +363,9 @@ class RunAgain(unittest.TestCase):
                     # the real "[ -e hub_daemon ] || cat MARK": nothing while HarmonyNG is back
                     gated = remote.startswith("[ -e /data/harmony/bin/hub_daemon ] ||")
                     return "" if self.daemon_back and gated else self.mark
+                if remote.startswith("[ -e /tmp/harmony_kernel_incomplete ] && echo y"):
+                    self.cmds.append(remote)
+                    return "y\n" if self.incomplete else ""
                 if "harmony_kernel_incomplete ] && echo y" in remote:
                     self.cmds.append(remote)
                     return "y\n" if self.prepared else ""
@@ -378,7 +381,7 @@ class RunAgain(unittest.TestCase):
             def mtd(self, name):
                 return "/dev/mtd1"
         h = Again(root, free=free)
-        h.mark, h.stale_out, h.daemon_back, h.prepared = "", "0\n", False, False
+        h.mark, h.stale_out, h.daemon_back, h.prepared, h.incomplete = "", "0\n", False, False, False
         return h
 
     def test_stock_rerun_uses_the_staged_image(self):
@@ -562,6 +565,35 @@ class RunAgain(unittest.TestCase):
             inst.from_old_layout()
         stop = next(i for i, c in enumerate(hub.cmds) if "killall" in c)
         self.assertTrue(any("init.sh start" in c for c in hub.cmds[stop:]), hub.cmds)
+
+    def test_room_message_with_an_incomplete_kernel_says_do_not_restart(self):
+        hub = self.hub("", free="100")
+        hub.incomplete = True
+        inst = ik.Installer(hub, self.root, self.root, None, self.root / "bk")
+        with self.assertRaises(SystemExit) as ctx:
+            inst.make_room("/data", 3000, "", ik.STOCK_ERA, (), first=ik.STOCK_ERA_BIN)
+        self.assertIn("do not restart the Hub", str(ctx.exception))
+        self.assertNotIn("the kernel was not touched", str(ctx.exception))
+
+    def test_stale_busybox_counts_half(self):
+        # the real size command on files: a cut busybox.new frees about half its size (compressed)
+        import os
+        import subprocess
+        d = self.root / "k6"
+        d.mkdir()
+        (d / "rootfs.sqfs.failed").write_bytes(b"R" * 1000 * 1024)
+        (d / "busybox.new").write_bytes(b"B" * 1000 * 1024)
+
+        class Sh(FakeHub):
+            def run(self, remote, check=True, timeout=600):
+                self.cmds.append(remote)
+                if remote.startswith("for f in"):
+                    return subprocess.run(["sh", "-c", remote], capture_output=True, text=True, check=False,
+                                          env=dict(os.environ)).stdout
+                return ""
+        inst = ik.Installer(Sh(), self.root, self.root, None, self.root / "bk")
+        inst.prepare_staged(str(d))
+        self.assertEqual(inst.stale_kb, 1500)
 
     def test_room_message_says_what_was_removed(self):
         hub = self.hub("", free="100")

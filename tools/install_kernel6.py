@@ -211,7 +211,9 @@ class Installer:
         names = ("rootfs.sqfs.new", "rootfs.sqfs.failed", "busybox.new") + (() if self.rootfs_staged else ("rootfs.sqfs",))
         self.stale = tuple(f"{kernel6_dir}/{n}" for n in names)
         out = self.hub.run("for f in " + " ".join(f"'{p}'" for p in self.stale) + "; do "
-                           "[ -f \"$f\" ] && ls -ld \"$f\"; done 2>/dev/null | awk '{ s += $5 } END { print int(s / 1024) }'; "
+                           "[ -f \"$f\" ] && ls -ld \"$f\"; done 2>/dev/null | "
+                           # a cut busybox.new is stored compressed (JFFS2): its delete frees about half
+                           "awk '{ if ($NF ~ /busybox\\.new$/) s += $5 / 2; else s += $5 } END { print int(s / 1024) }'; "
                            "true").strip()
         self.stale_kb = int(out) if out.isdigit() else 0
         if self.rootfs_staged:
@@ -284,9 +286,12 @@ class Installer:
             removed = True
         free = self.room_kb(data_top)
         # HarmonyNG is stopped by then and, on a stock Hub, its binaries are gone: no web UI left
-        how = (" HarmonyNG is stopped and files a deploy puts back were removed already (the kernel was not "
-               "touched): free room over SSH (for example in /data/harmony/plugins or the custom icons) or "
-               "deploy the release you had before, then run this again." if removed else
+        kernel = ("the kernel partition is incomplete from an earlier run: do not restart the Hub"
+                  if removed and self.hub.run("[ -e /tmp/harmony_kernel_incomplete ] && echo y; true",
+                                              check=False).strip() == "y" else "the kernel was not touched")
+        how = (f" HarmonyNG is stopped and files a deploy puts back were removed already ({kernel}): free room "
+               "over SSH (for example in /data/harmony/plugins or the custom icons) or deploy the release you "
+               "had before, then run this again." if removed else
                " Remove plugins or custom icons (or move them to a USB stick) and run this again.")
         if free < 0:
             raise SystemExit("Error: the free space of the data partition could not be measured: nothing was staged."
