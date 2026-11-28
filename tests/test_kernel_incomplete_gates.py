@@ -8,7 +8,10 @@ restart the Hub until the update ran again (test daemon on a private mock root, 
   without the mark they go on as before;
 - update-status reports kernel_incomplete and keeps update_available true, and update-check
   offers the same version again (the restarted daemon is already the new version);
-- the test build reads the mark from HARMONY_TEST_KERNEL_INCOMPLETE, never the host's /tmp.
+- /tmp/harmony_kernel_retry (the kernel was not written, the old system is whole): the update
+  stays offered, kernel_incomplete is false and the Hub may reboot;
+- the test build reads the marks from HARMONY_TEST_KERNEL_INCOMPLETE and HARMONY_TEST_KERNEL_RETRY,
+  never the host's /tmp.
 """
 
 import os
@@ -39,10 +42,11 @@ def main():
     build_mock_lib()
     work = tempfile.mkdtemp(prefix="kernel_incomplete_")
     mark = os.path.join(work, "harmony_kernel_incomplete")
+    retry = os.path.join(work, "harmony_kernel_retry")
     uptime = os.path.join(work, "uptime")
     with open(uptime, "w") as f:
         f.write("1000.00 0.0\n")
-    env = {"HARMONY_TEST_KERNEL_INCOMPLETE": mark, "HARMONY_TEST_UPTIME_FILE": uptime,
+    env = {"HARMONY_TEST_KERNEL_INCOMPLETE": mark, "HARMONY_TEST_KERNEL_RETRY": retry, "HARMONY_TEST_UPTIME_FILE": uptime,
            "HARMONY_TEST_UPDATE_STATE": os.path.join(work, "state"),
            "HARMONY_TEST_UPDATE_LOG": os.path.join(work, "log"),
            "HARMONY_TEST_UPDATING_FLAG": os.path.join(work, "flag")}
@@ -73,6 +77,16 @@ def main():
         st, r = hub.http_post("/api/wifi-save", wifi)
         check(st == 409 and "kernel" in r.get("error", ""), "Wi-Fi save with reboot and the mark: 409", (st, r))
         os.unlink(mark)
+
+        open(retry, "w").close()
+        st, r = hub.http_get("/api/update-status")
+        check(r.get("kernel_incomplete") is False and r.get("update_available") is True,
+              "status with the retry mark: update offered, kernel not incomplete", r)
+        st, r = hub.http_post("/api/update-check", {"remote_version": "v" + ver})
+        check(r.get("update_available") is True, "same version with the retry mark: offered again", r)
+        st, r = hub.http_post("/api/system-action", {"action": "reboot"})
+        check(st == 200, "reboot with the retry mark: allowed (the old system is whole)", (st, r))
+        os.unlink(retry)
 
     if failures:
         print("FAILED: %d check(s): %s" % (len(failures), ", ".join(failures)))

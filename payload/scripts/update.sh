@@ -702,31 +702,39 @@ cleanup_stale() {
   return 0
 }
 
-# A release with the Linux 6.18 system image (kernel6/ in the manifest, scripts/publish_ota.py), on
-# a Hub that runs it: the root file system is staged in /cache/kernel6/rootfs.sqfs (the kernel's
-# init writes it at the next boot, before it mounts it: build/kernel6/init.c), then the kernel is
-# written. Staged first: a failure leaves the old kernel with the old root file system. Returns 0
-# when the system was updated and needs a reboot, 1 when it was not updated (the old system
-# stays), 2 when the kernel write failed and left the kernel partition incomplete.
-apply_kernel6() {
-  uname -r | grep -q harmony || return 1
-  grep -q '"kernel6/harmony-hub-flash.uImage"' "$TMPDIR/manifest.json" 2>/dev/null || return 1
-  grep -q '"kernel6/harmony-hub-rootfs.sqfs"' "$TMPDIR/manifest.json" 2>/dev/null || return 1
+# A release with the Linux 6.18 system image (kernel6/ in the manifest, scripts/publish_ota.py),
+# on a Hub that runs it, in two steps. kernel6_fetch runs before anything is installed: download,
+# signature check, room in /cache, and the root file system copied to
+# /cache/kernel6/rootfs.sqfs.new. Any failure there stops the update with nothing changed, so it
+# can run again (the version is not recorded). The copy leaves the RAM with only the kernel image
+# (at most 1.875 MB) while the package installs; do_apply's EXIT trap removes rootfs.sqfs.new when
+# the update stops. apply_kernel6, after the install, stages the root file system
+# (/cache/kernel6/rootfs.sqfs: the kernel's init writes it at the next boot, before it mounts it,
+# build/kernel6/init.c), then writes the kernel. Staged first: a failure leaves the old kernel
+# with the old root file system.
+# kernel6_fetch: 0 with K6=1 when the image is ready, 0 with K6=0 when there is none to write (no
+# 6.18 system, no image in the release, the old flash layout), 1 when the update must stop.
+K6=0
+kernel6_fetch() {
+  K6=0
+  uname -r | grep -q harmony || return 0
+  grep -q '"kernel6/harmony-hub-flash.uImage"' "$TMPDIR/manifest.json" 2>/dev/null || return 0
+  grep -q '"kernel6/harmony-hub-rootfs.sqfs"' "$TMPDIR/manifest.json" 2>/dev/null || return 0
   # The switch to the one data partition (stock data + cache, build/kernel6/init.c) is done by
   # the install tool only (tools/install_kernel6.py), never by an update
   if grep -q '"cache"' /proc/mtd; then
     echo "[-] This Hub still has the old flash layout (separate cache partition): the system image is not updated."
     echo "    Run the install tool from a PC: python tools/install_kernel6.py <hub-ip>"
-    return 1
+    return 0
   fi
   echo "[*] Linux 6.18 system image in the release: kernel and root file system..."
   for _f in harmony-hub-flash.uImage harmony-hub-rootfs.sqfs; do
     if ! download_retry "${REPO}/kernel6/${_f}?_=${TIMESTAMP}" "$TMPDIR/$_f" 35 3 signed; then
-      echo "[-] kernel6/$_f not downloaded: the system image is not updated"
+      echo "[-] kernel6/$_f could not be downloaded. Nothing was changed: run the update again."
       return 1
     fi
     if ! verify_files "kernel6/$_f=$TMPDIR/$_f"; then
-      echo "[-] kernel6/$_f does not match the signed manifest: the system image is not updated"
+      echo "[-] kernel6/$_f does not match the signed manifest. Nothing was changed."
       return 1
     fi
   done
@@ -737,15 +745,32 @@ apply_kernel6() {
   # /cache/kernel6 is on flash also when /cache is on a USB stick (usb_storage.sh)
   _free=$(df -k /cache/kernel6 2>/dev/null | awk 'NR == 2 { print $4 }')
   if [ "${_free:-0}" -lt "$_need" ]; then
-    echo "[-] /cache has ${_free} KB free, the root file system needs ${_need} KB: the system image is not updated"
+    echo "[-] /cache has ${_free} KB free, the root file system needs ${_need} KB. Nothing was changed: free space and run the update again."
     return 1
   fi
-  mkdir -p /cache/kernel6
-  if ! { cp "$TMPDIR/harmony-hub-rootfs.sqfs" /cache/kernel6/rootfs.sqfs.new &&
-         mv -f /cache/kernel6/rootfs.sqfs.new /cache/kernel6/rootfs.sqfs; }; then
-    rm -f /cache/kernel6/rootfs.sqfs.new /cache/kernel6/rootfs.sqfs
-    echo "[-] The root file system could not be stored in /cache: the system image is not updated"
+  if ! cp "$TMPDIR/harmony-hub-rootfs.sqfs" /cache/kernel6/rootfs.sqfs.new; then
+    rm -f /cache/kernel6/rootfs.sqfs.new
+    echo "[-] The root file system could not be stored in /cache. Nothing was changed: free space and run the update again."
     return 1
+  fi
+  rm -f "$TMPDIR/harmony-hub-rootfs.sqfs"
+  K6=1
+  return 0
+}
+
+# apply_kernel6: 0 when the system was updated and needs a reboot, 1 when there was nothing to
+# write (K6=0), 2 when the kernel write failed and left the kernel partition incomplete (mark
+# /tmp/harmony_kernel_incomplete: no reboot), 3 when the kernel was not written and the old system
+# stays whole (mark /tmp/harmony_kernel_retry). With 2 and 3 the update fails; the restarted
+# (new) hub_daemon records the new version, and either mark lets the same version be applied
+# again and keeps the update offered. A written kernel removes both.
+apply_kernel6() {
+  [ "$K6" = 1 ] || return 1
+  if ! mv -f /cache/kernel6/rootfs.sqfs.new /cache/kernel6/rootfs.sqfs; then
+    rm -f /cache/kernel6/rootfs.sqfs.new /cache/kernel6/rootfs.sqfs
+    echo "[-] The root file system could not be staged in /cache: the kernel was not written and the old system stays (the Hub can be restarted). Run the update again."
+    : > /tmp/harmony_kernel_retry
+    return 3
   fi
   # the CC2544 shares the SPI bus with the flash (hub_util refuses while hub_rf runs); the stop
   # flag keeps init.sh's supervisor from starting them again during the write and its retry
@@ -771,7 +796,7 @@ apply_kernel6() {
       return 2
     fi
   fi
-  rm -f /tmp/harmony_kernel_incomplete
+  rm -f /tmp/harmony_kernel_incomplete /tmp/harmony_kernel_retry
   echo "[+] Linux 6.18 kernel written; the root file system is written at the next boot."
   return 0
 }
@@ -780,7 +805,7 @@ do_apply() {
   touch /tmp/hub_updating.flag 2>/dev/null || true
   set_update_state running
   TMPDIR="/tmp/ota_update"
-  trap 'rm -f $INSTALLING /tmp/hub_updating.flag; rm -rf "$TMPDIR" 2>/dev/null' EXIT
+  trap 'rm -f $INSTALLING /tmp/hub_updating.flag /cache/kernel6/rootfs.sqfs.new; rm -rf "$TMPDIR" 2>/dev/null' EXIT
   # A kill ends the install (the file being copied stays the old one)
   trap 'exit 1' INT TERM
   echo "[*] Starting software update from ${REPO}..."
@@ -818,15 +843,22 @@ do_apply() {
   fi
 
   # Guard against update to lower or equal version
-  # (an earlier apply of this version left the kernel incomplete: the same version, which the
-  # restarted daemon already recorded, may run again; an older one never)
+  # (an earlier apply of this version did not write the kernel, apply_kernel6: the same version,
+  # which the restarted daemon already recorded, may run again; an older one never)
   if ! is_version_newer "$NEW_VER" "$LOCAL_VER" && \
-     { [ ! -e /tmp/harmony_kernel_incomplete ] || [ "${NEW_VER#v}" != "${LOCAL_VER#v}" ]; }; then
+     { { [ ! -e /tmp/harmony_kernel_incomplete ] && [ ! -e /tmp/harmony_kernel_retry ]; } || \
+       [ "${NEW_VER#v}" != "${LOCAL_VER#v}" ]; }; then
     echo "[-] Remote version v${NEW_VER} is not newer than current v${LOCAL_VER}. Aborting update."
     return 1
   fi
 
   echo "[*] Updating Hub from v${LOCAL_VER} to v${NEW_VER}..."
+
+  # The Linux 6.18 system image first: its download, check and room before anything is installed
+  if ! kernel6_fetch; then
+    rm -rf "$TMPDIR" 2>/dev/null
+    return 1
+  fi
 
   # 2. Attempt unified RAM bundle update (hub_ota.tar.gz)
   OTA_BUNDLE_OK=0
@@ -1016,7 +1048,7 @@ do_apply() {
   apply_kernel6
   case $? in
     0) K6_REBOOT=1 ;;
-    2)
+    2|3)
       rm -rf "$TMPDIR" 2>/dev/null
       # the services again (no reboot!): the web UI shows the error
       rm -f /tmp/harmony_stop 2>/dev/null

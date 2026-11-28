@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""payload/scripts/update.sh apply_kernel6: the Linux 6.18 system image of a release, on a Hub that
-runs it. The function runs alone in a harness: /proc and /cache move into a temporary root,
-uname, df, the download, the signature check and hub_util are stubs.
+"""payload/scripts/update.sh kernel6_fetch and apply_kernel6: the Linux 6.18 system image of a
+release, on a Hub that runs it. The two functions run alone in a harness (kernel6_fetch, and
+apply_kernel6 when it returned 0): /proc and /cache move into a temporary root, uname, df, the
+download, the signature check and hub_util are stubs.
 
 The root file system must be staged in /cache before the kernel is written (a failure leaves the
 old kernel with the old root file system), nothing may be written when a file does not match the
@@ -57,6 +58,8 @@ class ApplyKernel6(unittest.TestCase):
             "df": 'echo "Filesystem 1K-blocks Used Available"; echo "mtd:cache 5120 0 ${CACHE_FREE:-4000}"',
             "killall": "exit 0",
             "sleep": "exit 0",
+            # MV_FAIL=1: staging the root file system fails
+            "mv": '[ "${MV_FAIL:-}" = 1 ] && exit 1; exec /bin/mv "$@"',
         }
         for name, body in stubs.items():
             f = r / "stub" / name
@@ -71,7 +74,7 @@ class ApplyKernel6(unittest.TestCase):
             f"if [ \"${{FLASH_FAIL_ONCE:-}}\" = 1 ] && [ ! -e '{r}/failed_once' ]; then : > '{r}/failed_once'; exit 1; fi\n"
             "exit ${FLASH_RC:-0}\n")
         hub_util.chmod(0o755)
-        func = function_text("apply_kernel6")
+        func = function_text("kernel6_fetch") + function_text("apply_kernel6")
         func = re.sub(r"(?<![\w/.-])/(proc|cache|tmp)/", lambda m: f"{r}{m.group(0)}", func)
         harness = f"""
 TMPDIR='{r}/tmpdir'
@@ -81,6 +84,10 @@ HUB_UTIL='{r}/stub/hub_util'
 download_retry() {{ cp "{r}/serve/$(basename "${{1%%\\?*}}")" "$2"; }}
 verify_files() {{ [ "${{BAD_SIG:-}}" != 1 ]; }}
 {func}
+kernel6_fetch
+f=$?
+echo "fetch=$f"
+[ $f = 0 ] || exit 0
 apply_kernel6
 echo "rc=$?"
 """
@@ -104,20 +111,24 @@ echo "rc=$?"
     def test_stages_root_then_writes_kernel(self):
         out = self.run_it()
         self.assertIn("rc=0", out)
+        self.assertFalse((self.root / "cache/kernel6/rootfs.sqfs.new").exists())
         self.assertEqual(self.staged().read_bytes(), b"R" * 2048)
         self.assertEqual(len(self.calls()), 1)
         self.assertRegex(self.calls()[0], r"flash-image \S+harmony-hub-flash.uImage /dev/mtd1 /dev/mtd2 stop=yes$")
         self.assertFalse((self.root / "cache/kernel6/modules").exists())  # root file system boot
 
     def test_bad_signature_changes_nothing(self):
+        # before anything is installed: the update stops (fetch 1), nothing is written
         out = self.run_it(BAD_SIG="1")
-        self.assertIn("rc=1", out)
+        self.assertIn("fetch=1", out)
+        self.assertIn("Nothing was changed", out)
+        self.assertFalse((self.root / "cache/kernel6/rootfs.sqfs.new").exists())
         self.assertFalse(self.staged().exists())
         self.assertEqual(self.calls(), [])
 
     def test_no_room_in_cache_writes_no_kernel(self):
         out = self.run_it(CACHE_FREE="1")
-        self.assertIn("rc=1", out)
+        self.assertIn("fetch=1", out)
         self.assertFalse(self.staged().exists())
         self.assertEqual(self.calls(), [])
 
@@ -149,7 +160,8 @@ echo "rc=$?"
         mtd = self.root / "proc/mtd"
         mtd.write_text(mtd.read_text() + 'mtd4: 00500000 00010000 "data"\nmtd5: 00500000 00010000 "cache"\n')
         out = self.run_it()
-        self.assertIn("rc=1", out)
+        self.assertIn("fetch=0", out)
+        self.assertIn("rc=1", out)   # nothing to write: the update goes on without it
         self.assertIn("install_kernel6.py", out)
         self.assertFalse(self.staged().exists())
         self.assertEqual(self.calls(), [])
@@ -159,6 +171,18 @@ echo "rc=$?"
         out = self.run_it()
         self.assertIn("rc=1", out)
         self.assertEqual(self.calls(), [])
+
+    def test_root_not_staged_writes_no_kernel(self):
+        # the old system stays whole: 3, the retry mark, no kernel write, no new root
+        out = self.run_it(MV_FAIL="1")
+        self.assertIn("rc=3", out)
+        self.assertEqual(self.calls(), [])
+        self.assertFalse(self.staged().exists())
+        self.assertTrue((self.root / "tmp/harmony_kernel_retry").exists())
+        self.assertFalse((self.root / "tmp/harmony_kernel_incomplete").exists())
+        err = [l for l in out.splitlines() if l.startswith("[-]")]
+        self.assertEqual(len(err), 1)
+        self.assertIn("can be restarted", err[0])
 
 
 # the package's hub_util: ota-verify as in test_update_apply.py; flash-image fails while
@@ -230,6 +254,30 @@ class DoApplyKernel6(unittest.TestCase):
         self.assertFalse(self.mark.exists(), "a written kernel removes the mark")
         self.assertTrue((self.root / "cache/kernel6/rootfs.sqfs").exists())
         self.assertIn("safe_reboot.sh", self.u.restarted(), "the new kernel needs a reboot")
+
+    def test_system_image_failures_stop_before_the_install(self):
+        """A failed download or check of the system image, or no room for it: the update fails
+        with nothing installed and the version unchanged, so it can run again"""
+        before = self.u.installed()
+        img = self.root / "serve/kernel6/harmony-hub-flash.uImage"
+        for how in ("download", "room"):
+            if how == "download":
+                img.rename(img.with_suffix(".gone"))
+                path = self.root / "fakebin/df"
+                if path.exists():
+                    path.unlink()
+            else:
+                img.with_suffix(".gone").rename(img)
+                self.u.write(self.root / "fakebin/df",
+                             '#!/bin/sh\necho "Filesystem 1K-blocks Used Available"; echo "x 10 10 0"\n', 0o755)
+            a = self.apply()
+            self.assertNotEqual(a.returncode, 0, how)
+            self.assertIn("Nothing was changed", a.stdout, how)
+            self.assertNotIn("applied successfully", a.stdout, how)
+            self.assertEqual(self.u.version(), tua.OLD_VER, how)
+            self.assertEqual(self.u.installed(), before, how)
+            self.assertIn("state=failed", (self.root / "tmp/hub_update.state").read_text(), how)
+            self.assertEqual(self.u.restarted(), "", how)
 
     def test_mark_lets_no_older_version_through(self):
         self.mark.write_text("")

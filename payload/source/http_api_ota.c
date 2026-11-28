@@ -185,8 +185,14 @@ static const char *update_state_now(char *target, size_t target_sz) {
 /* the test build reads it from HARMONY_TEST_KERNEL_INCOMPLETE, never the host's /tmp */
 static const char *kernel_incomplete_path(void) { OTA_PATH("HARMONY_TEST_KERNEL_INCOMPLETE", KERNEL_INCOMPLETE_FLAG); }
 
+static const char *kernel_retry_path(void) { OTA_PATH("HARMONY_TEST_KERNEL_RETRY", KERNEL_RETRY_FLAG); }
+
 int ota_kernel_incomplete(void) {
     return access(kernel_incomplete_path(), F_OK) == 0;
+}
+
+int ota_kernel_retry(void) {
+    return ota_kernel_incomplete() || access(kernel_retry_path(), F_OK) == 0;
 }
 
 int ota_update_busy(void) {
@@ -242,7 +248,7 @@ cJSON *ota_update_status(void) {
         has_update = 0;
         unlink("/data/harmony/update_available.flag");
     }
-    if (ota_kernel_incomplete()) has_update = 1;   /* the same version again finishes the kernel */
+    if (ota_kernel_retry()) has_update = 1;   /* the same version again finishes the kernel */
 
     cJSON *st = cJSON_CreateObject();
     cJSON_AddBoolToObject(st, "ok", 1);
@@ -349,7 +355,7 @@ cJSON *ota_update_check(const cJSON *params) {
         fclose(rf);
     }
 
-    if (ota_kernel_incomplete()) has_update = 1;   /* the same version again finishes the kernel */
+    if (ota_kernel_retry()) has_update = 1;   /* the same version again finishes the kernel */
     cJSON *notice = cJSON_CreateObject();
     add_release_notice(notice, remote_ver, has_update);
     int installable = cJSON_IsTrue(cJSON_GetObjectItem(notice, "ota_installable"));
