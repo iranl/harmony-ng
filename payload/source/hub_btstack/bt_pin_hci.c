@@ -1,7 +1,7 @@
 /* The HCI side of legacy PIN pairing (bt_pin.c keeps the state): the answers to the controller's
  * PIN code requests, the wait for the code the user types, and the end of a pairing session.
  * 0000 first, the host's own code when it refuses that. Its own file so the tests can drive it
- * on the fake BTstack (tests/test_bt_pin_hci.c). */
+ * on the fake BTstack (tests/test_bt_ps3_pin.c). */
 #include "bt_cmd.h"
 #include "bt_pairing.h"
 #include "bt_pin.h"
