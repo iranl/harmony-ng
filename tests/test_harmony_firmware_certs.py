@@ -226,7 +226,7 @@ class FirmwareCertificates(unittest.TestCase):
 
         def fake_run(cmd, *args, **kwargs):
             self.runs.append((cmd, kwargs))
-            return subprocess.CompletedProcess(cmd, 1, "", "")
+            return subprocess.CompletedProcess(cmd, getattr(self, "run_rc", 1), "", "")
 
         with patch.object(sys, "platform", "darwin"), \
                 patch("ssl.get_default_verify_paths", return_value=paths), \
@@ -314,6 +314,56 @@ class FirmwareCertificates(unittest.TestCase):
             self.assertIsNotNone(res)
             self.assertEqual([ca_set(c) for c in opener.contexts], list(expected[:2]),
                              "a certificate error on the system store retries with certifi")
+
+    def run_main(self, *argv: str) -> tuple[int, str, str]:
+        out, err = io.StringIO(), io.StringIO()
+        with patch.object(sys, "argv", ["harmony_firmware.py", *argv]), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            try:
+                fw.main()
+                code = 0
+            except SystemExit as e:
+                code = e.code or 0
+        return code, out.getvalue(), err.getvalue()
+
+    def test_check_certs_names_the_source(self):
+        http_404 = lambda: urllib.error.HTTPError("https://sus.dhg.myharmony.com", 404, "Not Found", {}, io.BytesIO(b""))
+        cases = [("system", Urlopen()), ("system", Urlopen(fail_first=1, error=http_404)),
+                 ("bundled", Urlopen(fail_first=1)), (None, Urlopen(fail_first=99))]
+        for want, opener in cases:
+            with self.subTest(want=want), patch("urllib.request.urlopen", side_effect=opener):
+                ok, msg, source = fw.check_python_certificates()
+                self.assertEqual(source, want, msg)
+                self.assertEqual(ok, want is not None)
+                for ctx in opener.contexts:
+                    self.assert_verified(ctx)
+        with self.system_and_certifi_stores(), patch("urllib.request.urlopen", side_effect=Urlopen(fail_first=1)):
+            self.assertEqual(fw.check_python_certificates()[2], "certifi")
+        with patch("urllib.request.urlopen", side_effect=Urlopen(fail_first=1)):
+            code, out, _err = self.run_main("check-certs")
+        self.assertEqual(code, 0)
+        self.assertIn("PASS (verified with the bundled CA file", out)
+        self.assertIn("the system CA store failed", out)
+
+    def test_install_certs_nothing_to_do_when_the_check_passes(self):
+        runs = []
+        with patch("urllib.request.urlopen", side_effect=Urlopen()), \
+                patch("subprocess.run", side_effect=lambda cmd, *a, **k: runs.append(cmd)):
+            code, out, err = self.run_main("install-certs")
+        self.assertEqual(code, 0, err)
+        self.assertIn("Nothing to do", out)
+        self.assertEqual(runs, [], "install-certs ran an installer although the check passes")
+
+    def test_install_skips_pip_after_the_macos_script(self):
+        script_dir = pathlib.Path(self.tmp.name) / "Python 3.13"
+        script_dir.mkdir()
+        (script_dir / "Install Certificates.command").write_text("exit 0\n")
+        self.run_rc = 0
+        with self.macos_without_roots(), patch.object(sys, "executable", str(script_dir / "python3")):
+            ok, _ = self.call_quiet(fw.install_python_certificates, verbose=True)
+        self.assertTrue(ok)
+        self.assertEqual(len(self.runs), 1, [cmd for cmd, _ in self.runs])
+        self.assertIn("Install Certificates.command", " ".join(self.runs[0][0]))
 
     def test_remote_query_reports_connection_error(self):
         opener = Urlopen(fail_first=99, error=lambda: urllib.error.URLError("Connection refused"))

@@ -130,32 +130,44 @@ def is_cert_error(exc: object) -> bool:
 
 
 
-def check_python_certificates() -> tuple[bool, str]:
-    """Check if Python's SSL context can verify public HTTPS certificates."""
-    try:
-        ctx = get_ssl_context()
-        req = urllib.request.Request("https://sus.dhg.myharmony.com", headers={"User-Agent": "Mozilla/5.0"})
-        with urllib.request.urlopen(req, timeout=5, context=ctx) as probe:
-            probe.read(1)
-        return True, "Valid certificates available in system/Python store"
-    except urllib.error.HTTPError as e:
-        # HTTP status response confirms TLS handshake and certificate check passed
+def describe_ca_source(source: str) -> str:
+    if source == "bundled":
+        return f"the bundled CA file ({bundled_cacert()})"
+    return {"system": "the system CA store", "certifi": "the certifi package"}.get(source, source)
+
+
+def check_python_certificates() -> tuple[bool, str, Optional[str]]:
+    """Whether the tools can verify Logitech's update service, with the CA sources of
+    verified_contexts() in the same order as the queries and downloads.
+
+    Returns (ok, message, source): source is the store that verified ("system", "certifi" or
+    "bundled"), None when none did or the service could not be reached."""
+    req = urllib.request.Request("https://sus.dhg.myharmony.com", headers={"User-Agent": "Mozilla/5.0"})
+    first_error: Optional[BaseException] = None
+    for source, ctx in verified_contexts():
         try:
-            e.read(1)
+            with urllib.request.urlopen(req, timeout=5, context=ctx) as probe:
+                probe.read(1)
+        except urllib.error.HTTPError as e:
+            # An HTTP status means the TLS handshake and the certificate check passed
             e.close()
-        except Exception:
-            pass
-        return True, "Valid certificates available in system/Python store"
-    except Exception as e:
-        if is_cert_error(e):
-            return False, f"Certificate verification failed: {e}"
-        paths = ssl.get_default_verify_paths()
-        has_ca = bool((paths.cafile and os.path.exists(paths.cafile)) or
-                      (paths.capath and os.path.isdir(paths.capath)) or
-                      (sys.platform == "win32"))
-        if has_ca:
-            return True, f"CA certificates present (network probe skipped: {e})"
-        return False, f"No default CA certificates found in Python installation ({e})"
+        except Exception as e:
+            if not is_cert_error(e):
+                paths = ssl.get_default_verify_paths()
+                has_ca = bool((paths.cafile and os.path.exists(paths.cafile)) or
+                              (paths.capath and os.path.isdir(paths.capath)) or
+                              (sys.platform == "win32"))
+                if has_ca:
+                    return True, f"CA certificates present (network probe skipped: {e})", None
+                return False, f"No default CA certificates found in Python installation ({e})", None
+            if first_error is None:
+                first_error = e
+            continue
+        msg = f"verified with {describe_ca_source(source)}"
+        if first_error is not None:
+            msg += f"; the system CA store failed: {first_error}"
+        return True, msg, source
+    return False, f"Certificate verification failed: {first_error}", None
 
 
 # The installers download from the network; a stalled run ends instead of hanging the tool
@@ -192,21 +204,22 @@ def install_python_certificates(verbose: bool = True) -> bool:
                     if verbose:
                         print(f"[-] Failed to execute {script}: {e}", file=sys.stderr)
 
-    # 2. Try pip install certifi across all platforms
-    if verbose:
-        print("[*] Installing/updating 'certifi' via pip...")
-    try:
-        res = subprocess.run([sys.executable, "-m", "pip", "install", "--upgrade", "certifi"],
-                             timeout=INSTALL_TIMEOUT_S)
-        if res.returncode == 0:
-            if verbose:
-                print("[+] Successfully installed 'certifi' package.")
-            success = True
-        elif verbose:
-            print(f"[-] pip install failed (exit {res.returncode})", file=sys.stderr)
-    except Exception as e:
+    # 2. Try pip install certifi across all platforms (the macOS script already did that)
+    if not success:
         if verbose:
-            print(f"[-] Failed to run pip: {e}", file=sys.stderr)
+            print("[*] Installing/updating 'certifi' via pip...")
+        try:
+            res = subprocess.run([sys.executable, "-m", "pip", "install", "--upgrade", "certifi"],
+                                 timeout=INSTALL_TIMEOUT_S)
+            if res.returncode == 0:
+                if verbose:
+                    print("[+] Successfully installed 'certifi' package.")
+                success = True
+            elif verbose:
+                print(f"[-] pip install failed (exit {res.returncode})", file=sys.stderr)
+        except Exception as e:
+            if verbose:
+                print(f"[-] Failed to run pip: {e}", file=sys.stderr)
 
     # 3. On macOS, if certifi is now importable, symlink it to OpenSSL cafile if possible
     if sys.platform == "darwin":
@@ -882,7 +895,7 @@ def main():
 
     # ACTION: check-certs
     if args.action == "check-certs":
-        ok, msg = check_python_certificates()
+        ok, msg, _source = check_python_certificates()
         if ok:
             print(f"[+] SSL Certificate Check: PASS ({msg})")
             sys.exit(0)
@@ -893,9 +906,15 @@ def main():
 
     # ACTION: install-certs
     elif args.action == "install-certs":
+        ok, msg, source = check_python_certificates()
+        if source == "system":
+            print(f"[+] Nothing to do: the certificate check passes ({msg}).")
+            sys.exit(0)
+        if ok and source:
+            print(f"[*] The firmware tools already work ({msg}); installing root certificates for Python anyway.")
         print("[*] Installing Python SSL root certificates...")
         if install_python_certificates(verbose=True):
-            ok, msg = check_python_certificates()
+            ok, msg, _source = check_python_certificates()
             if ok:
                 print(f"[+] Certificates successfully verified: {msg}")
                 sys.exit(0)
