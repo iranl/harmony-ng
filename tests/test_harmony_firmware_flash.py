@@ -246,7 +246,7 @@ class SetupRemoteFallback(unittest.TestCase):
         spec.loader.exec_module(mod)
         seen: dict[str, object] = {}
 
-        def fake_query(skin, silent_on_empty=False):
+        def fake_query(skin, silent_on_empty=False, record_error=None):
             seen.setdefault("queried", []).append(skin)
             if skin == device_skin and not own_bundle:
                 return None
