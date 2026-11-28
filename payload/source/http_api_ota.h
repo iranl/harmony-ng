@@ -17,6 +17,12 @@ cJSON *ota_update_apply(const cJSON *params);
 cJSON *ota_update_apply_blocked(void);
 /* 1 while an update runs or the services restart after it (update_state running or restarting) */
 int ota_update_busy(void);
+
+/* update.sh apply_kernel6: the last kernel write failed and left the kernel partition without a
+ * bootable kernel (the header block is erased first). Until an apply succeeds: no reboot, and
+ * the update stays offered (the restarted daemon already reports the new version). */
+#define KERNEL_INCOMPLETE_FLAG "/tmp/harmony_kernel_incomplete"
+int ota_kernel_incomplete(void);
 /* At daemon start: a "restarting" state ends here (this start is the restart) */
 void ota_update_state_init(void);
 

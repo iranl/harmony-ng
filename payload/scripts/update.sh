@@ -659,9 +659,13 @@ apply_kernel6() {
       # the header block was erased first: the kernel partition holds no bootable kernel now. One
       # line: the first "[-]" line is the update's error in the web UI. 2 fails the update.
       echo "[-] The kernel could not be written and the kernel partition is incomplete: do not restart the Hub. Run the update again, or the install tool from a PC (tools/install_kernel6.py)."
+      # the restarted (new) hub_daemon records the new version: with this mark the same version
+      # can be applied again, the update stays offered and the reboot route refuses
+      : > /tmp/harmony_kernel_incomplete
       return 2
     fi
   fi
+  rm -f /tmp/harmony_kernel_incomplete
   echo "[+] Linux 6.18 kernel written; the root file system is written at the next boot."
   return 0
 }
@@ -702,7 +706,8 @@ do_apply() {
   fi
 
   # Guard against update to lower or equal version
-  if ! is_version_newer "$NEW_VER" "$LOCAL_VER"; then
+  # (an earlier apply of this version left the kernel incomplete: it may run again)
+  if ! is_version_newer "$NEW_VER" "$LOCAL_VER" && [ ! -e /tmp/harmony_kernel_incomplete ]; then
     echo "[-] Remote version v${NEW_VER} is not newer than current v${LOCAL_VER}. Aborting update."
     return 1
   fi

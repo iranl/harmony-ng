@@ -121,6 +121,8 @@ echo "rc=$?"
         err = [l for l in out.splitlines() if l.startswith("[-]")]
         self.assertEqual(len(err), 1)
         self.assertIn("kernel partition is incomplete", err[0])
+        self.assertTrue((self.root / "tmp/harmony_kernel_incomplete").exists(),
+                        "the mark that allows the same version again and blocks a reboot")
 
     def test_kernel_write_retried_with_the_services_stopped(self):
         out = self.run_it(FLASH_FAIL_ONCE="1")
@@ -128,6 +130,11 @@ echo "rc=$?"
         self.assertEqual(len(self.calls()), 2)
         self.assertTrue(all(c.endswith("stop=yes") for c in self.calls()), self.calls())
         self.assertTrue(self.staged().exists(), "the retry worked: the root stays staged")
+
+    def test_written_kernel_clears_the_incomplete_mark(self):
+        (self.root / "tmp/harmony_kernel_incomplete").write_text("")
+        self.assertIn("rc=0", self.run_it())
+        self.assertFalse((self.root / "tmp/harmony_kernel_incomplete").exists())
 
     def test_old_flash_layout_is_left_to_the_install_tool(self):
         mtd = self.root / "proc/mtd"

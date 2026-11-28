@@ -76,6 +76,12 @@ if [ $ROOTFS = 1 ]; then
     # /cache/bin comes first in PATH: an applet link of an older BusyBox named modprobe would
     # hide /sbin/modprobe (modules.dep) and load the drivers without what they need
     for a in modprobe depmod; do [ -L /cache/bin/$a ] && rm -f /cache/bin/$a; done
+    # the fallback boot runs its scripts from /cache/kernel6 (an OTA updates only this root, a
+    # factory reset erases them): the root file system's copies when they differ
+    for s in rc.sh udhcpc.sh modprobe.sh usb_gadget.sh; do
+        cmp -s /usr/lib/kernel6/$s /cache/kernel6/$s 2>/dev/null ||
+            { cp /usr/lib/kernel6/$s /cache/kernel6/$s.new && mv -f /cache/kernel6/$s.new /cache/kernel6/$s; }
+    done
     if [ -d /data/harmony/bin ] && [ "$(readlink /data/harmony/bin/dropbearmulti)" != /usr/sbin/dropbearmulti ]; then
         ln -sf /usr/sbin/dropbearmulti /data/harmony/bin/dropbearmulti
     fi
@@ -280,7 +286,7 @@ klogd
 # (CONFIG_PANIC_TIMEOUT). Killed, the Hub restarts 15 s later: it runs as "busybox", because
 # HarmonyNG scripts before the 6.18 system (rcS.local, init.sh) "killall -9 watchdog" (the stock
 # one), which restarted the Hub over and over after an update of the system alone.
-[ -c /dev/watchdog ] && /bin/busybox watchdog -T 15 -t 5 /dev/watchdog
+[ -c /dev/watchdog ] && $B watchdog -T 15 -t 5 /dev/watchdog
 # Crash records of the last warm reset (pstore/ramoops, DTS reserved-memory): the kernel log up
 # to the reset (console-ramoops-0) and oops/panic dumps (dmesg-ramoops-N) go to flash, the five
 # newest kept; then the RAM copies are cleared

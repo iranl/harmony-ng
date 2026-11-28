@@ -535,6 +535,14 @@ int http_api_system_handle(int client_fd, const char *method, const char *clean_
                     close(client_fd);
                     return 1;
                 }
+                if (ota_kernel_incomplete()) {
+                    /* no kernel to boot: the update again (or tools/install_kernel6.py) first */
+                    cJSON_Delete(params);
+                    send_json_error(client_fd, 409, "The last update could not write the kernel: the Hub would not start. "
+                                    "Run the update again first. Reboot blocked.");
+                    close(client_fd);
+                    return 1;
+                }
                 cJSON_Delete(params);
                 cJSON *resp = cJSON_CreateObject();
                 cJSON_AddBoolToObject(resp, "ok", 1);

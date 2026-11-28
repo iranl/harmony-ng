@@ -134,6 +134,10 @@ static const char *update_state_now(char *target, size_t target_sz) {
     return update_run_active(state, since) ? "running" : "idle";
 }
 
+int ota_kernel_incomplete(void) {
+    return access(KERNEL_INCOMPLETE_FLAG, F_OK) == 0;
+}
+
 int ota_update_busy(void) {
     char target[64];
     const char *s = update_state_now(target, sizeof(target));
@@ -187,6 +191,7 @@ cJSON *ota_update_status(void) {
         has_update = 0;
         unlink("/data/harmony/update_available.flag");
     }
+    if (ota_kernel_incomplete()) has_update = 1;   /* the same version again finishes the kernel */
 
     cJSON *st = cJSON_CreateObject();
     cJSON_AddBoolToObject(st, "ok", 1);
@@ -202,6 +207,7 @@ cJSON *ota_update_status(void) {
     cJSON_AddStringToObject(st, "bt_version", "BTstack v1.5 (UART)");
     cJSON_AddStringToObject(st, "arch", "mips (AR9330)");
     cJSON_AddBoolToObject(st, "update_available", has_update);
+    cJSON_AddBoolToObject(st, "kernel_incomplete", ota_kernel_incomplete());
 
     char target[64], last[256], err[256];
     const char *ust = update_state_now(target, sizeof(target));
@@ -292,6 +298,7 @@ cJSON *ota_update_check(const cJSON *params) {
     }
 
     char msg[256];
+    if (ota_kernel_incomplete()) has_update = 1;   /* the same version again finishes the kernel */
     if (has_update) {
         snprintf(msg, sizeof(msg), "Update available: v%s (Current: v%s)", remote_ver, HARMONY_VERSION);
     } else {

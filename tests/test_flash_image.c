@@ -157,6 +157,18 @@ int main(void) {
     CHECK(memcmp(first_after, blank, BS) == 0, "header block erased after a failure");
     fail_erase_at = -1;
 
+    /* a block other than 0 that reads blank (a cut erase can) is erased again before its write */
+    uint8_t ff[BS];
+    memset(ff, 0xFF, BS);
+    if (pwrite(parts[0].fd, ff, BS, 2 * BS) != BS) failed++;
+    nerase = 0;
+    CHECK(flash_write_image(parts, 2, &ops, img, len, &written, err, sizeof(err)) == 0, "rewrite ok");
+    int erased_2 = 0;
+    for (int i = 0; i < nerase; i++)
+        if (erase_log[i] == ((uint32_t)parts[0].fd << 24 | 2 * BS)) erased_2 = 1;
+    CHECK(erased_2, "a blank-reading block 2 is erased again");
+    fail_erase_at = -1;
+
     close(parts[0].fd);
     close(parts[1].fd);
     unlink(p0);
