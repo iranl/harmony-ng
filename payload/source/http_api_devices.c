@@ -1007,7 +1007,7 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                                                           rc == -6 ? "The device has no command of that name" :
                                                           rc == HW_ERR_TRANSPORT_OFF ? "The command's transport is not on the device's list" :
                                                           "IR transmit failed");
-        send_cjson_resp(client_fd, rc == 0 ? 200 : rc == HW_ERR_QUEUE_FULL ? 503 : 500, resp);
+        send_cjson_resp(client_fd, rc == 0 ? 200 : rc == HW_ERR_QUEUE_FULL ? 503 : rc == HW_ERR_TRANSPORT_OFF ? 409 : 500, resp);
         cJSON_Delete(resp);
         close(client_fd);
         return 1;

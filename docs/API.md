@@ -1035,9 +1035,11 @@ the inputs the plugin cannot select; a receiver on Telnet and HTTP).
   request fields, or `TCP:<name>` with `tcpPayload` (3.9). Connect and Disconnect are added (BT)
   when `bt` is listed. A plugin command keeps its infrared alternative (`irKeyCode`, `irWhen`).
 - A command whose `transport` is taken off the list keeps it and is not sent while it is off:
-  `POST /api/ir-send` answers `500` with `"error": "The command's transport is not on the
+  `POST /api/ir-send` answers `409` with `"error": "The command's transport is not on the
   device's list"` (a command name the device does not have: `"The device has no command of that
-  name"`).
+  name"`, `500`), as does a WebSocket or MQTT `send_command`, also a queued one (a list of
+  commands or `num_repeats`: the whole job is refused). An activity dry run marks such a step
+  with `"notSent": "transport off"`; the run skips it.
 - Command names are unique on a combined device, compared as the sender looks them up: case
   ignored, as stored (without `<`, `>` and control characters). A `device-save` that sets the
   commands, or converts a device, and leaves two of one name is refused with `400` and an

@@ -109,6 +109,9 @@ int hw_device_command_send(const char *device_id, const char *command);
 int hw_device_command_send_by_id(const char *device_id, const char *command);
 int hw_device_command_send_by_name(const char *device_name, const char *command);
 int hw_device_exists(const char *target, int match_mode);
+/* 1 when the command of a combined device names a transport the device no longer lists: the
+ * sender refuses it (HW_ERR_TRANSPORT_OFF). 0 for any other device or command. */
+int hw_device_command_transport_off(const char *target, int match_mode, const char *command);
 int hw_device_command_exists(const char *target, int match_mode, const char *command);
 
 /* The Hub's name for plugins (settings hub_name), sent as "hub_name" in every plugin datagram: a

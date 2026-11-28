@@ -203,7 +203,7 @@ def main():
                   cmds.get("PowerOn", {}).get("tcpPayload") == "PWON\\r" and d.get("tcp", {}).get("netPort") == tcp.port,
                   "tcp off the list: command and connection kept", (cmds.get("PowerOn"), d.get("tcp")))
             st, r = hub.http_post("/api/ir-send", {"deviceId": "60", "command": "PowerOn"}, timeout=5)
-            check(st == 500 and "transport" in str(r.get("error", "")), "a command of a transport off the list is not sent", (st, r))
+            check(st == 409 and "transport" in str(r.get("error", "")), "a command of a transport off the list is not sent", (st, r))
             st, r = hub.http_post("/api/device-save", {"id": "60", "transports": ["tcp", "http", "ir", "plugin"]})
             st, r = hub.http_post("/api/ir-send", {"deviceId": "60", "command": "PowerOn"}, timeout=5)
             check(st == 200, "tcp ticked again: the command is sent again", (st, r))
@@ -512,6 +512,45 @@ def main():
                 check(st == 200 and (dev_by_id("82") or {}).get("type") == "Combined", "type %r on a combined device: 200" % t, (st, r))
             st, r = hub.http_post("/api/device-save", {"id": "82", "plugin": "kodi"})
             check(st == 200 and (dev_by_id("82") or {}).get("plugin") == "kodi", "the plugin field still changes the plugin", (st, r))
+
+            # a command of an unticked transport is refused by every send path up front (second
+            # review, smaller point): REST 409, a queued WebSocket send 409 (it was acked "started"
+            # and skipped later), an activity dry run marks the step
+            hub.http_post("/api/device-save", {
+                "id": "83", "name": "Amp Q", "type": "Combined", "transports": ["plugin", "tcp"], "plugin": "samsung-tv",
+                "tcp": {"netHost": "127.0.0.1", "netPort": tcp.port},
+                "commands": [{"name": "Home", "transport": "plugin", "keyCode": "PLUGIN:samsung-tv:KEY_HOME"},
+                             {"name": "Play", "transport": "tcp", "tcpPayload": "PLAY"}]})
+            hub.http_post("/api/device-save", {"id": "83", "transports": ["plugin"]})
+            st, r = hub.http_post("/api/ir-send", {"deviceId": "83", "command": "Play"}, timeout=5)
+            check(st == 409 and "transport" in str(r.get("error", "")), "REST: an unticked transport's command is 409", (st, r))
+            ws = hub.ws()
+            ws.drain()
+            time.sleep(0.4)
+            mark = len(open(log, errors="replace").read())
+            ws.send_json({"action": "send_command", "deviceId": "83", "command": ["Home", "Play"], "id": "q1"})
+            ack = None
+            end = time.time() + 3
+            while time.time() < end and ack is None:
+                try:
+                    m = ws.recv_json(timeout=0.5)
+                except Exception:
+                    break
+                if m and m.get("id") == "q1":
+                    ack = m
+            time.sleep(1.0)
+            check(ack is not None and ack.get("ok") is False and ack.get("code") == 409 and
+                  "Plugin command simulated: plugin=samsung-tv dev=83" not in open(log, errors="replace").read()[mark:],
+                  "queued send with an unticked transport's command: 409, nothing sent", ack)
+            ws.close()
+            st, r = hub.http_post("/api/activity-save", {
+                "id": "33", "name": "Amp Q on", "type": "Custom", "devices": ["83"], "deviceIds": ["83"],
+                "startSequence": [{"type": "Command", "deviceId": "83", "command": "Home"},
+                                  {"type": "Command", "deviceId": "83", "command": "Play"}], "stopSequence": []})
+            st, r = hub.http_post("/api/activity", {"activity": "33", "dry_run": True})
+            steps = [(x.get("command"), x.get("notSent")) for x in (r.get("steps") or []) if x.get("deviceId") == "83"]
+            check(st == 200 and ("Play", "transport off") in steps and ("Home", None) in steps,
+                  "activity dry run marks the step that will not be sent", (st, steps))
 
             st, _ = hub.http_post("/api/device-save", {"id": "60", "transports": ["fax"]})
             check(st == 400, "400 for an unknown transport", st)

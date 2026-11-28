@@ -1350,6 +1350,25 @@ static int device_command_exists_in(const cJSON *root, const char *target, int m
     return 0;
 }
 
+int hw_device_command_transport_off(const char *target, int match_mode, const char *command) {
+    if (!target || !target[0] || !command || !command[0]) return 0;
+    struct cfg_snap *snap = NULL;
+    const cJSON *root = get_device_list_acquire(&snap);
+    if (!root) return 0;
+    int off = 0;
+    const cJSON *devs = cJSON_GetObjectItemCaseSensitive(root, "devices");
+    const cJSON *dev = cJSON_IsArray(devs) ? find_device(devs, target, match_mode, NULL, 0) : NULL;
+    const cJSON *c = NULL;
+    cJSON_ArrayForEach(c, ((dev && device_is_combined(dev)) ? cJSON_GetObjectItemCaseSensitive(dev, "commands") : NULL)) {
+        const cJSON *cn = cJSON_GetObjectItemCaseSensitive(c, "name");
+        if (!cJSON_IsString(cn) || strcasecmp(cn->valuestring, command) != 0) continue;
+        off = device_command_transport(dev, c) == 0;
+        break;
+    }
+    release_device_list(&snap);
+    return off;
+}
+
 int hw_device_command_exists(const char *target, int match_mode, const char *command) {
     if (!target || !target[0] || !command || !command[0]) return 0;
     struct cfg_snap *snap = NULL;
