@@ -574,15 +574,7 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
         e.stopPropagation();
         const cmdName = btn.getAttribute('data-cmd');
         const c = (dev.commands || []).find(x => x.name === cmdName);
-        if (!c) return;
-        if (dev.combined && c.transport && c.transport !== dev.transport) {
-          // the panels of the command's own transport, then its editor
-          this.studioTransports[String(dev.id)] = c.transport;
-          this.updateStudioDeviceView();
-          this.openCommandEditModal(this.studioView(dev.combined), c);
-        } else {
-          this.openCommandEditModal(dev, c);
-        }
+        if (c) this.editStudioCommand(dev, c);
       });
     });
 
@@ -605,6 +597,27 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
         }
       });
     });
+  }
+
+  /* The editor of a command from the studio's list. A combined device's command opens with the
+     panels of its own transport. One whose transport is off the device's list is not opened: the
+     editor would show it as a command of another transport and save it there, dropping its own
+     fields. Returns whether it opened. */
+  editStudioCommand(dev, c) {
+    const combined = dev.combined;
+    if (combined && c.transport && !(combined.transports || []).includes(c.transport)) {
+      showToast(tf('combined_tick_to_edit', { transport: this.transportLabel(c.transport, combined) }), 'warning', 6000);
+      return false;
+    }
+    if (combined && c.transport && c.transport !== dev.transport) {
+      // the panels of the command's own transport, then its editor
+      this.studioTransports[String(dev.id)] = c.transport;
+      this.updateStudioDeviceView();
+      this.openCommandEditModal(this.studioView(combined, c.transport), c);
+    } else {
+      this.openCommandEditModal(dev, c);
+    }
+    return true;
   }
 
   openCommandEditModal(dev, c) {
@@ -671,7 +684,8 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
     if (stat) stat.textContent = '';
 
     modal.dataset.deviceType = isPlugin ? 'PLUGIN' : (isBt ? 'BT' : (isMqtt ? 'MQTT' : 'IR'));
-    modal.dataset.transport = dev.combined ? dev.transport : '';
+    // a command of a combined device is saved over its own transport
+    modal.dataset.transport = dev.combined ? (c.transport || dev.transport) : '';
     modal.style.display = 'flex';
   }
 

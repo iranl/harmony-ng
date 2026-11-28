@@ -2169,5 +2169,6 @@ export default {
     "combined_transports_saved": "Verbindingen opgeslagen",
     "combined_plugin_not_found": "Plugin '{id}' is niet geïnstalleerd en geen pluginrepository biedt hem aan",
     "combined_plugin_install_confirm": "Dit apparaat heeft de plugin '{name}' nodig. Nu installeren?",
+    "combined_tick_to_edit": "Vink {transport} aan bij de verbindingen van het apparaat om deze opdracht te bewerken.",
     "net_cmd_headers_lbl": "Headers van deze opdracht (optioneel, één Naam: waarde per regel)",
 };

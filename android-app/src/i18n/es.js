@@ -2169,5 +2169,6 @@ export default {
     "combined_transports_saved": "Transportes guardados",
     "combined_plugin_not_found": "El plugin '{id}' no está instalado y ningún repositorio de plugins lo ofrece",
     "combined_plugin_install_confirm": "Este dispositivo necesita el plugin '{name}'. ¿Instalarlo ahora?",
+    "combined_tick_to_edit": "Marque {transport} en los transportes del dispositivo para editar este comando.",
     "net_cmd_headers_lbl": "Cabeceras de este comando (opcional, un Nombre: valor por línea)",
 };

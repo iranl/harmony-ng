@@ -153,5 +153,45 @@ await t.check('HTTP connection of a combined device saved inside "http"', async 
   assert.deepEqual(p.http.httpHeaders, [{ name: 'X-A', value: '1' }]);
 });
 
+await t.check('a command whose transport is off the list is not opened as another transport\'s', async () => {
+  // http and ir were unticked: the Hub keeps their commands (second review, point 1)
+  const dev = { id: '9', name: 'Amp', type: 'Combined', transports: ['plugin'], plugin: 'kodi',
+    http: { netHost: '10.0.0.5', netPort: 8080 },
+    commands: [{ name: 'Home', transport: 'plugin', keyCode: 'PLUGIN:kodi:home' },
+               { name: 'Play', transport: 'http', keyCode: 'HTTP:Play', httpMethod: 'POST', httpPath: '/ctl' },
+               { name: 'Vol+', transport: 'ir', keyCode: '0000 006D', port: 2 }] };
+  const opened = [];
+  const realOpen = app.openCommandEditModal;
+  app.openCommandEditModal = (v, c) => opened.push([v.transport, c.name]);
+  app.updateStudioDeviceView = () => {};
+  const view = app.studioView(dev);
+  for (const name of ['Play', 'Vol+']) {
+    const ok = app.editStudioCommand(view, dev.commands.find(c => c.name === name));
+    assert.equal(ok, false, name + ' must not open');
+  }
+  assert.deepEqual(opened, [], 'no editor for an unticked transport');
+  const toasts = (document.getElementById('toastContainer')?.children || []).map(n => n.innerHTML).join(' ');
+  assert.match(toasts, /Tick HTTP.*Tick I/s, 'a toast says which transport to tick');
+  assert.equal(app.editStudioCommand(view, dev.commands[0]), true);
+  assert.deepEqual(opened, [['plugin', 'Home']]);
+  app.openCommandEditModal = realOpen;
+});
+
+await t.check('the command editor keeps the command\'s own transport (what Save posts)', async () => {
+  const dev = { id: '9', name: 'Amp', type: 'Combined', transports: ['plugin', 'ir'], plugin: 'kodi',
+    commands: [{ name: 'Home', transport: 'plugin', keyCode: 'PLUGIN:kodi:home' },
+               { name: 'Vol+', transport: 'ir', keyCode: '0000 006D', port: 2 }] };
+  const ids = ['cmdEditModal', 'editCmdDevId', 'editCmdOldName', 'editCmdName', 'editCmdPayload', 'editCmdRepeats', 'editCmdPort'];
+  for (const id of ids) {
+    if (!document.getElementById(id)) {
+      const n = document.createElement(id === 'cmdEditModal' ? 'div' : 'input');
+      n.setAttribute('id', id);
+      body.appendChild(n);
+    }
+  }
+  app.openCommandEditModal(app.studioView(dev, 'plugin'), dev.commands[1]);
+  assert.equal(document.getElementById('cmdEditModal').dataset.transport, 'ir');
+});
+
 console.warn = quietWarn;
 t.finish();

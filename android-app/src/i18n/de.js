@@ -2169,5 +2169,6 @@ export default {
     "combined_transports_saved": "Übertragungswege gespeichert",
     "combined_plugin_not_found": "Plugin '{id}' ist nicht installiert und in keinem Plugin-Repository verfügbar",
     "combined_plugin_install_confirm": "Dieses Gerät benötigt das Plugin '{name}'. Jetzt installieren?",
+    "combined_tick_to_edit": "Aktivieren Sie {transport} bei den Übertragungswegen des Geräts, um diesen Befehl zu bearbeiten.",
     "net_cmd_headers_lbl": "Header dieses Befehls (optional, ein Name: Wert pro Zeile)",
 };

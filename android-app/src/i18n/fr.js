@@ -2169,5 +2169,6 @@ export default {
     "combined_transports_saved": "Transports enregistrés",
     "combined_plugin_not_found": "Le plugin '{id}' n'est pas installé et aucun dépôt de plugins ne le propose",
     "combined_plugin_install_confirm": "Cet appareil a besoin du plugin '{name}'. L'installer maintenant ?",
+    "combined_tick_to_edit": "Cochez {transport} dans les transports de l'appareil pour modifier cette commande.",
     "net_cmd_headers_lbl": "En-têtes de cette commande (facultatif, un Nom : valeur par ligne)",
 };
