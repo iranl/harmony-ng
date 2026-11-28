@@ -101,6 +101,22 @@ REMOTE_FALLBACK_SKINS = [111, 112, 102, 105, 99]
 # Logitech SUS Client
 # ==============================================================================
 
+def get_bundled_ca_path() -> Optional[pathlib.Path]:
+    """Find the bundled CA root certificate bundle (cacert.pem).
+
+    Checks repository checkout (payload/config/cacert.pem) and release bundle
+    layout (config/cacert.pem).
+    """
+    base_dir = pathlib.Path(__file__).resolve().parent.parent
+    for candidate in (
+        base_dir / "payload" / "config" / "cacert.pem",
+        base_dir / "config" / "cacert.pem",
+    ):
+        if candidate.is_file():
+            return candidate
+    return None
+
+
 def is_cert_error(exc: object) -> bool:
     """Check if an exception is an SSL certificate verification failure."""
     if isinstance(exc, (ssl.SSLCertVerificationError, ssl.CertificateError)):
@@ -129,33 +145,83 @@ def is_cert_error(exc: object) -> bool:
     return False
 
 
+def is_missing_issuer_cert_error(exc: object) -> bool:
+    """Check if an exception is specifically an untrusted or missing root issuer certificate."""
+    if not is_cert_error(exc):
+        return False
+    target = f"{getattr(exc, 'reason', '')} {exc}".lower()
+    return ("unable to get local issuer certificate" in target or
+            "certificate_verify_failed" in target or
+            "certificate verify failed" in target or
+            "self-signed certificate" in target or
+            "self signed certificate" in target)
+
 
 def check_python_certificates() -> tuple[bool, str]:
     """Check if Python's SSL context can verify public HTTPS certificates."""
+    req = urllib.request.Request("https://sus.dhg.myharmony.com", headers={"User-Agent": "Mozilla/5.0"})
+
+    # 1. System store
     try:
-        ctx = get_ssl_context(fallback_repo_bundle=False)
-        req = urllib.request.Request("https://sus.dhg.myharmony.com", headers={"User-Agent": "Mozilla/5.0"})
+        ctx = ssl.create_default_context()
         with urllib.request.urlopen(req, timeout=5, context=ctx) as probe:
             probe.read(1)
-        return True, "Valid certificates available in system/Python store"
+        return True, "Verified via system certificate store"
     except urllib.error.HTTPError as e:
-        # HTTP status response confirms TLS handshake and certificate check passed
         try:
             e.read(1)
             e.close()
         except Exception:
             pass
-        return True, "Valid certificates available in system/Python store"
-    except Exception as e:
-        if is_cert_error(e):
-            return False, f"Certificate verification failed: {e}"
-        paths = ssl.get_default_verify_paths()
-        has_ca = bool((paths.cafile and os.path.exists(paths.cafile)) or
-                      (paths.capath and os.path.isdir(paths.capath)) or
-                      (sys.platform == "win32"))
-        if has_ca:
-            return True, f"CA certificates present (network probe skipped: {e})"
-        return False, f"No default CA certificates found in Python installation ({e})"
+        return True, "Verified via system certificate store"
+    except Exception as e_sys:
+        if not is_cert_error(e_sys):
+            paths = ssl.get_default_verify_paths()
+            has_ca = bool((paths.cafile and os.path.exists(paths.cafile)) or
+                          (paths.capath and os.path.isdir(paths.capath)) or
+                          (sys.platform == "win32"))
+            if has_ca:
+                return True, f"CA certificates present in system store (probe: {e_sys})"
+            return False, f"No default CA certificates found in Python installation ({e_sys})"
+
+    # 2. certifi
+    try:
+        import certifi
+        cafile = certifi.where()
+        if os.path.isfile(cafile):
+            ctx_c = ssl.create_default_context(cafile=cafile)
+            with urllib.request.urlopen(req, timeout=5, context=ctx_c) as probe:
+                probe.read(1)
+            return True, f"Verified via 'certifi' package ({cafile})"
+    except urllib.error.HTTPError as e:
+        try:
+            e.read(1)
+            e.close()
+        except Exception:
+            pass
+        return True, "Verified via 'certifi' package"
+    except Exception:
+        pass
+
+    # 3. bundled CA
+    bundled_ca = get_bundled_ca_path()
+    if bundled_ca:
+        try:
+            ctx_b = ssl.create_default_context(cafile=str(bundled_ca))
+            with urllib.request.urlopen(req, timeout=5, context=ctx_b) as probe:
+                probe.read(1)
+            return True, f"Verified via bundled CA file ({bundled_ca})"
+        except urllib.error.HTTPError as e:
+            try:
+                e.read(1)
+                e.close()
+            except Exception:
+                pass
+            return True, f"Verified via bundled CA file ({bundled_ca})"
+        except Exception:
+            pass
+
+    return False, "Certificate verification failed across system store, certifi, and bundled CA"
 
 
 def install_python_certificates(verbose: bool = True) -> bool:
@@ -165,20 +231,20 @@ def install_python_certificates(verbose: bool = True) -> bool:
     # 1. On macOS, try the python.org Install Certificates.command script
     if sys.platform == "darwin":
         cmd_candidates = [
-            pathlib.Path(sys.executable).parent / "Install Certificates.command",
             pathlib.Path(f"/Applications/Python {sys.version_info.major}.{sys.version_info.minor}/Install Certificates.command"),
+            pathlib.Path(sys.executable).parent / "Install Certificates.command",
         ]
         for script in cmd_candidates:
             if script.is_file():
                 if verbose:
                     print(f"[*] Running macOS certificate installer: {script}")
                 try:
-                    res = subprocess.run(["/bin/sh", str(script)], capture_output=True, text=True)
+                    res = subprocess.run(["/bin/sh", str(script)], capture_output=True, text=True, timeout=30)
                     if res.returncode == 0:
                         if verbose:
                             print("[+] Successfully installed certificates via macOS script.")
                         success = True
-                        break
+                        return True
                     elif verbose:
                         print(f"[-] Script failed ({res.returncode}): {res.stderr.strip()}", file=sys.stderr)
                 except Exception as e:
@@ -190,7 +256,7 @@ def install_python_certificates(verbose: bool = True) -> bool:
         print("[*] Installing/updating 'certifi' via pip...")
     try:
         res = subprocess.run([sys.executable, "-m", "pip", "install", "--upgrade", "certifi"],
-                             capture_output=True, text=True)
+                             capture_output=True, text=True, timeout=30)
         if res.returncode == 0:
             if verbose:
                 print("[+] Successfully installed 'certifi' package.")
@@ -221,58 +287,46 @@ def install_python_certificates(verbose: bool = True) -> bool:
     return success
 
 
-def get_ssl_context(fallback_repo_bundle: bool = True) -> ssl.SSLContext:
-    """Create an SSL context with certificate verification.
+def get_ssl_context(cafile: Optional[Union[str, pathlib.Path]] = None) -> ssl.SSLContext:
+    """Create SSL context with certificate verification.
 
-    Order of resolution:
-    1. 'certifi' package if installed (standard across all OS platforms)
-    2. Default system SSL context (Windows CryptoAPI, Linux ca-certificates)
-    3. Auto-install certificates on macOS if unconfigured
-    4. Repo-bundled curated CA bundle (payload/config/cacert.pem)
+    We verify SUS responses and downloads because firmware images and MD5 values
+    come over this channel.
     """
+    if cafile is not None:
+        return ssl.create_default_context(cafile=str(cafile))
+    return ssl.create_default_context()
+
+
+def urlopen_verified(req: urllib.request.Request, timeout: int = 10):
+    """Execute urlopen with TLS verification, falling back on cert verification failure.
+
+    Resolution order on cert error:
+    1. Default system SSL context (Windows CryptoAPI, Linux ca-certificates)
+    2. 'certifi' package if importable
+    3. Bundled CA certificate file (get_bundled_ca_path())
+    """
+    ctx = get_ssl_context()
     try:
-        import certifi
-        cafile = certifi.where()
-        if os.path.isfile(cafile):
-            return ssl.create_default_context(cafile=cafile)
-    except ImportError:
-        pass
-
-    # Detect missing certificates upfront on macOS
-    if sys.platform == "darwin":
-        paths = ssl.get_default_verify_paths()
-        has_ca = bool((paths.cafile and os.path.exists(paths.cafile)) or
-                      (paths.openssl_cafile and os.path.exists(paths.openssl_cafile)))
-        if not has_ca:
-            print("[!] Detected macOS Python without root certificates. Installing...", file=sys.stderr)
-            if install_python_certificates(verbose=True):
-                try:
-                    import certifi
-                    return ssl.create_default_context(cafile=certifi.where())
-                except ImportError:
-                    pass
-
-    repo_cacert = REPO_DIR / "payload" / "config" / "cacert.pem"
-    try:
-        ctx = ssl.create_default_context()
-        if not fallback_repo_bundle:
-            return ctx
-    except Exception:
-        ctx = None
-
-    if fallback_repo_bundle and repo_cacert.is_file():
-        paths = ssl.get_default_verify_paths()
-        needs_fallback = bool(sys.platform != "win32" and not (
-            (paths.cafile and os.path.exists(paths.cafile)) or
-            (paths.capath and os.path.isdir(paths.capath)) or
-            (paths.openssl_cafile and os.path.exists(paths.openssl_cafile))
-        ))
-        if needs_fallback:
-            return ssl.create_default_context(cafile=str(repo_cacert))
-
-    return ctx if ctx is not None else (
-        ssl.create_default_context(cafile=str(repo_cacert)) if repo_cacert.is_file() else ssl.create_default_context()
-    )
+        return urllib.request.urlopen(req, timeout=timeout, context=ctx)
+    except Exception as e:
+        if not is_cert_error(e):
+            raise
+        # Retry 1: certifi if available
+        try:
+            import certifi
+            cafile = certifi.where()
+            if os.path.isfile(cafile):
+                certifi_ctx = get_ssl_context(cafile=cafile)
+                return urllib.request.urlopen(req, timeout=timeout, context=certifi_ctx)
+        except Exception:
+            pass
+        # Retry 2: bundled CA bundle
+        bundled_ca = get_bundled_ca_path()
+        if bundled_ca:
+            fallback_ctx = get_ssl_context(cafile=bundled_ca)
+            return urllib.request.urlopen(req, timeout=timeout, context=fallback_ctx)
+        raise
 
 
 def query_latest_firmware(skin_id: int, silent_on_empty: bool = False,
@@ -284,22 +338,8 @@ def query_latest_firmware(skin_id: int, silent_on_empty: bool = False,
         "Logitech-SUS-Key": SUS_API_KEY,
     }
     req = urllib.request.Request(url, headers=headers)
-    ctx = get_ssl_context()
     try:
-        try:
-            resp_cm = urllib.request.urlopen(req, timeout=10, context=ctx)
-        except Exception as e:
-            if is_cert_error(e):
-                repo_cacert = REPO_DIR / "payload" / "config" / "cacert.pem"
-                if repo_cacert.is_file():
-                    fallback_ctx = ssl.create_default_context(cafile=str(repo_cacert))
-                    resp_cm = urllib.request.urlopen(req, timeout=10, context=fallback_ctx)
-                else:
-                    raise
-            else:
-                raise
-
-        with resp_cm as resp:
+        with urlopen_verified(req, timeout=10) as resp:
             body = resp.read()
             # The service answers 204 with no body for products it no longer offers on that endpoint
             # (e.g. skin 99 retired in favor of skins 111/112).
@@ -338,7 +378,8 @@ def query_latest_remote_firmware(silent_on_empty: bool = False) -> tuple[Optiona
             last_err = errors[-1]
             if is_cert_error(last_err):
                 print(f"[-] Failed to query Logitech update service due to SSL certificate error: {last_err}", file=sys.stderr)
-                print("[*] Tip: Run 'python tools/harmony_firmware.py install-certs' to configure root certificates.", file=sys.stderr)
+                if is_missing_issuer_cert_error(last_err):
+                    print(f"[*] Tip: Run '{sys.executable} tools/harmony_firmware.py install-certs' to configure root certificates.", file=sys.stderr)
             else:
                 print(f"[-] Error connecting to Logitech update service: {last_err}", file=sys.stderr)
         else:
@@ -354,22 +395,8 @@ def download_file(url: str, dest_path: pathlib.Path, progress_desc: str = "Downl
     headers = {"User-Agent": "Mozilla/5.0"}
     req = urllib.request.Request(url, headers=headers)
 
-    ctx = get_ssl_context()
     try:
-        try:
-            resp_cm = urllib.request.urlopen(req, timeout=60, context=ctx)
-        except Exception as e:
-            if is_cert_error(e):
-                repo_cacert = REPO_DIR / "payload" / "config" / "cacert.pem"
-                if repo_cacert.is_file():
-                    fallback_ctx = ssl.create_default_context(cafile=str(repo_cacert))
-                    resp_cm = urllib.request.urlopen(req, timeout=60, context=fallback_ctx)
-                else:
-                    raise
-            else:
-                raise
-
-        with resp_cm as resp:
+        with urlopen_verified(req, timeout=60) as resp:
             total_size = int(resp.headers.get("Content-Length", 0))
             downloaded = 0
             block_size = 65536
@@ -409,8 +436,8 @@ def download_file(url: str, dest_path: pathlib.Path, progress_desc: str = "Downl
         if temp_path.is_file():
             temp_path.unlink()
         print(f"\n[-] Download failed: {e}", file=sys.stderr)
-        if is_cert_error(e):
-            print("[*] Tip: Run 'python tools/harmony_firmware.py install-certs' to configure root certificates.", file=sys.stderr)
+        if is_missing_issuer_cert_error(e):
+            print(f"[*] Tip: Run '{sys.executable} tools/harmony_firmware.py install-certs' to configure root certificates.", file=sys.stderr)
         return False
     return False
 
@@ -901,11 +928,15 @@ def main():
             sys.exit(0)
         else:
             print(f"[-] SSL Certificate Check: FAIL ({msg})", file=sys.stderr)
-            print("[*] Tip: Run 'python tools/harmony_firmware.py install-certs' to install certificates.", file=sys.stderr)
+            print(f"[*] Tip: Run '{sys.executable} tools/harmony_firmware.py install-certs' to install certificates.", file=sys.stderr)
             sys.exit(1)
 
     # ACTION: install-certs
     elif args.action == "install-certs":
+        ok, msg = check_python_certificates()
+        if ok:
+            print(f"[+] SSL certificates are already working ({msg}). Nothing to do.")
+            sys.exit(0)
         print("[*] Installing Python SSL root certificates...")
         if install_python_certificates(verbose=True):
             ok, msg = check_python_certificates()

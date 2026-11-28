@@ -11,6 +11,8 @@ This guide walks you through rooting and installing **HarmonyNG** (`hub_daemon`)
 - **Micro-USB Cable**: Data-capable cable (not charge-only).
 - **Host PC**: Windows 10/11, macOS, or Linux.
 - **Python 3.13 or newer**: Installed on host PC (no external libraries needed; uses standard library). Ubuntu 24.04 and Debian 12 ship an older Python: there, install 3.13 from python.org or with `uv python install 3.13`.
+  > [!NOTE]
+  > **macOS (python.org)**: Python on macOS does not use system root certificates by default. If certificate errors occur during firmware queries or downloads, run `python3 tools/harmony_firmware.py install-certs` (or double-click `/Applications/Python 3.x/Install Certificates.command`). You can verify certificate status with `python3 tools/harmony_firmware.py check-certs`.
 - **OpenSSH client**: `ssh`, `scp` and `ssh-keygen` in the PATH. The tools run these programs.
 - **7-Zip** (`7z` or `7zz` in the PATH): only for the icon archive of the deploy (section 4).
 - **Linux only**: the kernel binds no driver to Logitech's Harmony USB IDs (046D:C110-C14F are ignored on purpose), so there is no `/dev/hidraw*` node; the tools open the USB device node `/dev/bus/usb/<bus>/<device>` directly. No package is needed, only read and write access to that node: run the USB tools with `sudo`, or add a udev rule as `/etc/udev/rules.d/60-harmony.rules`, run `sudo udevadm control --reload` and connect the device again. This rule gives the user logged in at the desktop access:
