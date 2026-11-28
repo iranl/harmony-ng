@@ -4089,6 +4089,11 @@ harmony_send_command:
               data-i18n="save_reboot">Save & Reboot</button>
             <span id="wifiSaveStatus" class="subtle" style="margin-left: 8px;"></span>
           </div>
+          <div class="help" style="margin-top: 10px;" data-i18n="wifi_previous_kept_desc">A new network does not delete the previous one: it stays stored as a fallback, which the Hub joins when its network is not there. Forget removes it.</div>
+          <div id="wifiFallbacksBlock" style="display: none; margin-top: 8px;">
+            <strong data-i18n="wifi_fallbacks_lbl">Fallback networks</strong>
+            <div id="wifiFallbacksList" style="margin-top: 4px; display: flex; flex-direction: column; gap: 4px;"></div>
+          </div>
         </form>
       </div>
     </section>

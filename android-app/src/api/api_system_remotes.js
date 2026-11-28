@@ -253,7 +253,8 @@ export class HarmonyClientSystemRemotes extends HarmonyClientActivitiesDevices {
       gateway: data.gateway || '',
       mac: data.mac || '',
       ifconfig: data.ifconfig || '',
-      config: data.config || null
+      config: data.config || null,
+      wifi_fallbacks: Array.isArray(data.wifi_fallbacks) ? data.wifi_fallbacks : []
     };
   }
 
@@ -276,6 +277,11 @@ export class HarmonyClientSystemRemotes extends HarmonyClientActivitiesDevices {
 
   async testWifi(data) {
     return this.postForm('/api/wifi-test', data);
+  }
+
+  /* a stored fallback network out of both wpa_supplicant files */
+  async forgetWifi(ssid) {
+    return this.postJson('/api/wifi-forget', { ssid });
   }
 
   async saveWifi(data) {

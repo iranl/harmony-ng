@@ -94,6 +94,7 @@ struct wifi_block {
     size_t body_len;
     int prio;
     int band;
+    int open; /* key_mgmt=NONE: no key (open, or WEP) */
     unsigned char ssid[32];
     int ssid_len; /* -1: no ssid line */
 };
@@ -155,6 +156,8 @@ static int wifi_blocks(const char *text, struct wifi_block *bl, int max) {
             cur->band = WIFI_BAND_24;
         } else if (wifi_line_is(l, e, "id_str=\"" WIFI_BAND_TAG_5 "\"")) {
             cur->band = WIFI_BAND_5;
+        } else if (e - l == 13 && memcmp(l, "key_mgmt=NONE", 13) == 0) {
+            cur->open = 1;
         }
         p = next;
     }
@@ -195,6 +198,18 @@ static int wifi_put_block(char *out, size_t len, size_t *pos, const struct wifi_
     return wifi_put(out, len, pos, tail, (size_t)n);
 }
 
+/* highest priority first, file order among equals (the order wpa_supplicant prefers them in) */
+static void wifi_order(const struct wifi_block *pb, int pn, int *order) {
+    for (int i = 0; i < pn; i++) {
+        int j = i;
+        while (j > 0 && pb[order[j - 1]].prio < pb[i].prio) {
+            order[j] = order[j - 1];
+            j--;
+        }
+        order[j] = i;
+    }
+}
+
 /* 1 when the block's SSID is text (as wpa_cli status prints a plain name) */
 static int wifi_ssid_is(const struct wifi_block *b, const char *text) {
     return text && text[0] && b->ssid_len == (int)strlen(text) && memcmp(b->ssid, text, (size_t)b->ssid_len) == 0;
@@ -209,22 +224,16 @@ int wifi_config_merge(char *out, size_t len, const char *new_text, const char *p
     /* the network the built-in radio is on is a 2.4 GHz one, tagged or not */
     for (int i = 0; i < pn; i++)
         if (!pb[i].band && wifi_ssid_is(&pb[i], in_use_24)) pb[i].band = WIFI_BAND_24;
-    /* highest priority first, file order among equals */
     int order[WIFI_MAX_BLOCKS];
-    for (int i = 0; i < pn; i++) {
-        int j = i;
-        while (j > 0 && pb[order[j - 1]].prio < pb[i].prio) {
-            order[j] = order[j - 1];
-            j--;
-        }
-        order[j] = i;
-    }
+    wifi_order(pb, pn, order);
     /* the network used before, and a 2.4 GHz one when neither of the two is (the built-in
-     * radio has 2.4 GHz only: without the USB adapter the Hub can join no other) */
+     * radio has 2.4 GHz only: without the USB adapter the Hub can join no other). Never an open
+     * network: the Hub would join any open network of that name later (and, with scan_ssid=1,
+     * names it in its probe requests), with nothing in the UI saying it is still stored. */
     int keep[2], k = 0;
     for (int o = 0; o < pn && !k; o++) {
         const struct wifi_block *b = &pb[order[o]];
-        if (b->ssid_len >= 0 && !wifi_same_ssid(b, &nb)) keep[k++] = order[o];
+        if (b->ssid_len >= 0 && !b->open && !wifi_same_ssid(b, &nb)) keep[k++] = order[o];
     }
     /* A network without a band tag was stored before the tags (or imported): the built-in radio
      * joined it, so it counts as 2.4 GHz when no tagged one is there. */
@@ -234,7 +243,7 @@ int wifi_config_merge(char *out, size_t len, const char *new_text, const char *p
             if (pass == 1 && pb[keep[0]].band == 0) break; /* the network used before is that one */
             for (int o = 0; o < pn && pick < 0; o++) {
                 const struct wifi_block *b = &pb[order[o]];
-                if (order[o] == keep[0] || b->ssid_len < 0 || wifi_same_ssid(b, &nb)) continue;
+                if (order[o] == keep[0] || b->ssid_len < 0 || b->open || wifi_same_ssid(b, &nb)) continue;
                 if (b->band == (pass == 0 ? WIFI_BAND_24 : 0)) pick = order[o];
             }
         }
@@ -680,6 +689,116 @@ int wifi_config_apply(const char *ssid, const char *psk, int is_open, int hidden
         if (err_msg && err_len) snprintf(err_msg, err_len, "Could not save the Wi-Fi settings (flash full?)");
         rc = -1;
     }
+    wifi_lock_release(lock);
+    return rc;
+}
+
+/* the stored file: wpa_supplicant.conf, or the ath0 copy when it is missing (NULL when neither) */
+static char *wifi_stored_text(void) {
+    char c1[256], c2[256];
+    size_t n = 0;
+    char *t = read_file_text_alloc(wifi_config_path(WIFI_CONF_PATH, c1, sizeof(c1)), 16384, &n);
+    if (!t) t = read_file_text_alloc(wifi_config_path(WIFI_CONF_ATH0_PATH, c2, sizeof(c2)), 16384, &n);
+    return t;
+}
+
+int wifi_config_fallbacks(char ssids[][WIFI_SSID_MAX + 1], int max) {
+#ifdef TEST_HARNESS
+    if (!getenv("HARMONY_WIFI_ROOT")) return 0; /* never the host's /etc */
+#endif
+    char *text = wifi_stored_text();
+    if (!text) return 0;
+    struct wifi_block pb[WIFI_MAX_BLOCKS];
+    int order[WIFI_MAX_BLOCKS], n = 0;
+    int pn = wifi_blocks(text, pb, WIFI_MAX_BLOCKS);
+    wifi_order(pb, pn, order);
+    /* the first is the Hub's network, the others its fallbacks */
+    for (int o = 1; o < pn && n < max; o++) {
+        const struct wifi_block *b = &pb[order[o]];
+        if (b->ssid_len <= 0) continue;
+        memcpy(ssids[n], b->ssid, (size_t)b->ssid_len);
+        ssids[n][b->ssid_len] = '\0';
+        n++;
+    }
+    free(text);
+    return n;
+}
+
+static int wifi_forget_locked(const char *ssid, char *err, size_t err_len) {
+    char c1[256], c2[256];
+    const char *conf = wifi_config_path(WIFI_CONF_PATH, c1, sizeof(c1));
+    const char *conf_ath0 = wifi_config_path(WIFI_CONF_ATH0_PATH, c2, sizeof(c2));
+    char *text = wifi_stored_text();
+    struct wifi_block pb[WIFI_MAX_BLOCKS];
+    int order[WIFI_MAX_BLOCKS];
+    int pn = text ? wifi_blocks(text, pb, WIFI_MAX_BLOCKS) : 0;
+    if (pn > 0) wifi_order(pb, pn, order);
+    int hit = -1;
+    for (int o = 0; o < pn && hit < 0; o++)
+        if (wifi_ssid_is(&pb[order[o]], ssid)) hit = o;
+    if (hit < 0) {
+        free(text);
+        snprintf(err, err_len, "This Wi-Fi network is not stored");
+        return WIFI_FORGET_NOT_STORED;
+    }
+    struct wifi_status st;
+    wifi_config_status(&st);
+    if (hit == 0 || (st.completed && strcmp(st.ssid, ssid) == 0)) {
+        free(text);
+        snprintf(err, err_len, hit == 0 ? "This is the Hub's Wi-Fi network: save another network to replace it"
+                                        : "The Hub is connected to this network now: it cannot be forgotten");
+        return WIFI_FORGET_IN_USE;
+    }
+    /* the file without that block: from its network={ line to the line after its brace */
+    const struct wifi_block *b = &pb[order[hit]];
+    const char *start = b->body;
+    if (start > text) start--; /* the newline that ends network={ */
+    while (start > text && start[-1] != '\n') start--;
+    const char *end = b->body + b->body_len;
+    const char *nl = strchr(end, '\n');
+    end = nl ? nl + 1 : end + strlen(end);
+    size_t len = strlen(text);
+    char *out = malloc(len + 1);
+    if (!out) {
+        free(text);
+        snprintf(err, err_len, "Out of memory");
+        return WIFI_FORGET_WRITE;
+    }
+    size_t head = (size_t)(start - text);
+    memcpy(out, text, head);
+    memcpy(out + head, end, len - (size_t)(end - text) + 1);
+    free(text);
+    int rc = atomic_file_write_pair(conf, conf_ath0, out, 16384);
+    free(out);
+    if (rc != 0) {
+        snprintf(err, err_len, "Could not write the Wi-Fi configuration (flash full?)");
+        return WIFI_FORGET_WRITE;
+    }
+    /* the running wpa_supplicant drops it too (and comes back on the network in use) */
+    wifi_cli("reconfigure");
+    return 0;
+}
+
+int wifi_config_forget(const char *ssid, char *err, size_t err_len) {
+    char dummy[8];
+    if (!err || !err_len) {
+        err = dummy;
+        err_len = sizeof(dummy);
+    }
+    err[0] = '\0';
+    if (!ssid || !ssid[0]) {
+        snprintf(err, err_len, "SSID cannot be empty");
+        return WIFI_FORGET_NOT_STORED;
+    }
+#ifdef TEST_HARNESS
+    if (!getenv("HARMONY_WIFI_ROOT")) return 0; /* never the host's /etc */
+#endif
+    int lock = wifi_lock_take();
+    if (lock < 0) {
+        snprintf(err, err_len, "Another Wi-Fi test is running, try again in a few seconds");
+        return WIFI_FORGET_BUSY;
+    }
+    int rc = wifi_forget_locked(ssid, err, err_len);
     wifi_lock_release(lock);
     return rc;
 }

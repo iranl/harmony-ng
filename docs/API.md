@@ -189,6 +189,7 @@ Returns active network interface, Wi-Fi (`ath0`), USB Ethernet (`eth0`/`usb0`), 
       "eth_dns": "",
       "usb_wifi_setup": true
     },
+    "wifi_fallbacks": ["OldNetwork"],
     "ifconfig": "ath0      Link encap:Ethernet ..."
   }
   ```
@@ -197,6 +198,9 @@ Returns active network interface, Wi-Fi (`ath0`), USB Ethernet (`eth0`/`usb0`), 
   - `config`: the stored Ethernet settings (`ethernet.conf`, written by `POST /api/ethernet-save`,
     8.3); only `usb_wifi_setup` when there is no file. `usb_wifi_setup` is always there: `false`
     when `ethernet.conf` holds `USB_WIFI_SETUP=0`, else `true` (the default).
+  - `wifi_fallbacks`: the SSIDs of the Wi-Fi networks stored after the Hub's own one, best first
+    (a test or save keeps the previous network as a fallback, `POST /api/wifi-save`); empty when
+    there is none. `POST /api/wifi-forget` removes one.
   - `ifconfig`: the text output of `/sbin/ifconfig` (at most 8191 bytes). The Hub gives the program
     1 s and then kills it: the text then holds what it printed until then, empty when nothing.
 
@@ -2527,6 +2531,17 @@ Saves Wi-Fi credentials to `/etc/wpa_supplicant.conf` and `/etc/wpa_supplicant.a
 - **Response `400 Bad Request`**: `{"ok": false, "error": "Wi-Fi test connection failed: Connection timed out (AP unreachable or handshake failed). Settings not changed."}`
 - **Response `500`**: the two files could not be written.
 - **Values**: the SSID and the password are written as typed (wpa_supplicant reads a quoted value without escapes). Refused with `400` and the reason: an SSID that is empty or longer than 32 bytes, a password outside 8 to 63 characters (unless the network is open, or the password is the 64 hex digit raw key, which is written unquoted), and a line break or another control character in either.
+
+#### `POST /api/wifi-forget`
+Removes a stored fallback network (one listed in `wifi_fallbacks` of `GET /api/network-status`)
+from both wpa_supplicant files and from the running wpa_supplicant (it reconfigures, so the link
+drops for a moment). Admin only.
+- **Request Body**: `{"ssid": "OldNetwork"}`
+- **Response `200 OK`**: `{"ok": true, "message": "Wi-Fi network forgotten"}`
+- **Response `400`**: no SSID, or the SSID is the Hub's own network (the first one: save another
+  network to replace it) or the network the Hub is connected to now.
+- **Response `404`**: that SSID is not stored. **`409`**: a Wi-Fi test or save runs. **`500`**:
+  the files could not be written (both keep their content).
 
 #### Wi-Fi over USB (no HTTP)
 A computer on the Hub's USB port can read and set the Wi-Fi network with the stock USB HID file

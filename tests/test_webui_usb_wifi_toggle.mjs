@@ -1,6 +1,7 @@
 // The "Wi-Fi setup over USB" switch in both web UIs (USB_WIFI_SETUP in ethernet.conf).
 // The save route rewrites the whole Ethernet file, so the switch must never reset the Ethernet
 // settings, and it must not turn the USB setup back on when the stored value could not be read.
+// Also the stored fallback Wi-Fi networks on the same page (listed, Forget asks, then sends).
 // Runs in Node with a stand-in DOM and a stubbed Hub: no browser, no Hub.
 import assert from 'node:assert/strict';
 import { installFakeDom, makeChecker, tick, allowJsonImports } from './webui_fake_dom.mjs';
@@ -15,7 +16,7 @@ let saveStatus = 200;
 globalThis.fetch = async (url, opts = {}) => {
   const path = new URL(String(url), 'http://192.168.1.20/').pathname;
   if ((opts.method || 'GET') === 'POST') {
-    posts.push({ path, body: new URLSearchParams(opts.body) });
+    posts.push({ path, body: new URLSearchParams(opts.body), raw: opts.body });
     return new Response(JSON.stringify(saveStatus === 200 ? { ok: true } : { error: 'refused' }),
       { status: saveStatus, headers: { 'Content-Type': 'application/json' } });
   }
@@ -138,6 +139,60 @@ await check.check('legacy UI: the switch is sent with the Ethernet settings', as
   data = await legacySave();
   assert.equal(data.usb_wifi_setup, 1);
   assert.equal(data.usb_wifi_adapter, 0);
+});
+
+// ---- the fallback networks kept after the Hub's own one (POST /api/wifi-forget)
+await check.check('new UI: fallback networks listed, Forget asks and sends the SSID', async () => {
+  statusReply = { ...STORED, wifi_fallbacks: ['OldNet'] };
+  posts.length = 0;
+  const { view } = await drawNew();
+  assert.ok(view.textContent.includes('OldNet'), 'the fallback is listed');
+  const btn = [...view.walk()].find(n => n.tagName === 'button' && n.textContent.trim() === 'Forget');
+  assert.ok(btn, 'Forget button');
+  quiet();
+  const pending = btn.fire('click');
+  await tick(20);
+  const ok = [...body.walk()].find(n => n.tagName === 'button' && n._classes().has('btn-danger') && n.textContent.trim() === 'Forget');
+  assert.ok(ok, 'asked first');
+  assert.equal(posts.length, 0, 'nothing sent before the answer');
+  await ok.fire('click');
+  await pending;
+  await tick(20);
+  loud();
+  const sent = posts.find(p => p.path === '/api/wifi-forget');
+  assert.ok(sent, 'forget sent');
+  assert.equal(JSON.parse(sent.raw).ssid, 'OldNet');
+});
+
+await check.check('new UI: no fallback, no list', async () => {
+  statusReply = { ...STORED, wifi_fallbacks: [] };
+  const { view } = await drawNew();
+  assert.equal([...view.walk()].some(n => n.tagName === 'button' && n.textContent.trim() === 'Forget'), false);
+});
+
+await check.check('legacy UI: fallback networks listed, Forget sends the SSID and redraws', async () => {
+  for (const n of [...body.walk()]) if (n.id && /^wifiFallbacks/.test(n.id) && n.parentNode) n.parentNode.removeChild(n);
+  const block = document.createElement('div');
+  block.id = 'wifiFallbacksBlock';
+  block.style.display = 'none';
+  body.appendChild(block);
+  const list = document.createElement('div');
+  list.id = 'wifiFallbacksList';
+  body.appendChild(list);
+  const app = Object.create(HarmonyAppSettingsSystem.prototype);
+  const forgotten = [];
+  app.client = {
+    forgetWifi: async (ssid) => { forgotten.push(ssid); return { ok: true }; },
+    getNetworkStatus: async () => ({ wifi_fallbacks: [] }),
+  };
+  app.renderWifiFallbacks(['OldNet']);
+  assert.equal(block.style.display, '', 'shown');
+  assert.ok(list.textContent.includes('OldNet'));
+  const btn = [...list.walk()].find(n => n.tagName === 'button');
+  await btn.fire('click');
+  await tick(20);
+  assert.deepEqual(forgotten, ['OldNet']);
+  assert.equal(block.style.display, 'none', 'hidden again once none is left');
 });
 
 check.finish();

@@ -322,6 +322,14 @@ class UsbWifi(unittest.TestCase):
         self.assertTrue(hid.provision_wifi("Other24", "goodpassword"))
         self.assertEqual(self.summary(), [('"Other24"', "2", '"hng-2g"'), ('"Fast5c"', "1", '"hng-5g"')])
 
+    def test_open_network_never_kept_as_fallback(self):
+        # the Hub would join any open network of that name later, and look for it by name
+        hid = self.hid()
+        self.assertTrue(hid.provision_wifi("OpenNet", "", "NONE"))
+        self.assertTrue(hid.provision_wifi("NewNet", "goodpassword"))
+        self.assertEqual([n[0] for n in self.summary()], ['"NewNet"', '"OldNet"'])
+        self.assertNotIn("key_mgmt=NONE", self.confs()[0])
+
     def test_failed_set_keeps_fallbacks(self):
         hid = self.hid()
         self.assertTrue(hid.provision_wifi("NewNet", "goodpassword"))

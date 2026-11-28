@@ -479,6 +479,7 @@ export class HarmonyAppSettingsSystem extends HarmonyAppRemotesRf {
       ]);
 
       this.renderNetworkStatus(st);
+      this.renderWifiFallbacks(st.wifi_fallbacks);
 
       // Pre-fill Ethernet & IP configuration form
       if (st.config) {
@@ -531,6 +532,43 @@ export class HarmonyAppSettingsSystem extends HarmonyAppRemotesRf {
       }
     } catch (err) {
       console.warn('Network status error:', err);
+    }
+  }
+
+  /* The networks kept after the Hub's own one, each with a Forget button (POST /api/wifi-forget) */
+  renderWifiFallbacks(list) {
+    const block = document.getElementById('wifiFallbacksBlock');
+    const box = document.getElementById('wifiFallbacksList');
+    if (!block || !box) return;
+    const names = Array.isArray(list) ? list : [];
+    box.textContent = '';
+    block.style.display = names.length ? '' : 'none';
+    names.forEach(ssid => {
+      const row = document.createElement('div');
+      row.style.cssText = 'display: flex; align-items: center; gap: 8px;';
+      const name = document.createElement('span');
+      name.textContent = ssid;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'btn btn-xs btn-secondary';
+      btn.textContent = t('wifi_forget_btn');
+      btn.addEventListener('click', () => this.forgetWifiNetwork(ssid));
+      row.appendChild(name);
+      row.appendChild(btn);
+      box.appendChild(row);
+    });
+  }
+
+  async forgetWifiNetwork(ssid) {
+    if (!await showConfirm(tf('wifi_forget_confirm', { ssid }), { title: t('wifi_fallbacks_lbl'), okText: t('wifi_forget_btn') })) return;
+    const status = document.getElementById('wifiSaveStatus');
+    try {
+      await this.client.forgetWifi(ssid);
+      if (status) status.textContent = tf('wifi_forgotten', { ssid });
+      const st = await this.client.getNetworkStatus();
+      this.renderWifiFallbacks(st.wifi_fallbacks);
+    } catch (err) {
+      if (status) status.innerHTML = `<span style="color:var(--danger)">${escapeHtml(tf('error_msg', { error: err.message }))}</span>`;
     }
   }
 

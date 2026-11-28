@@ -310,6 +310,11 @@ int http_api_network_handle(int client_fd, const char *method, const char *clean
         /* USB Wi-Fi adapter (build/kernel6/rc.sh): the switch, and whether one is in use */
         cJSON_AddBoolToObject(cfg, "usb_wifi_adapter", wifi_usb_adapter_setting(config_store_path("ethernet.conf")));
         cJSON_AddBoolToObject(st, "wifi_usb_adapter", access("/tmp/harmony_wifi_adapter", F_OK) == 0);
+        /* the networks kept after the Hub's own one (wifi_config.c), joined when that one is gone */
+        char fallbacks[7][WIFI_SSID_MAX + 1];
+        int nfb = wifi_config_fallbacks(fallbacks, 7);
+        cJSON *fba = cJSON_AddArrayToObject(st, "wifi_fallbacks");
+        for (int i = 0; i < nfb && fba; i++) cJSON_AddItemToArray(fba, cJSON_CreateString(fallbacks[i]));
         cJSON_AddItemToObject(st, "config", cfg);
 
         /* The ifconfig text is only shown in the web UI: a program that hangs, or is slow to
@@ -385,6 +390,28 @@ int http_api_network_handle(int client_fd, const char *method, const char *clean
             return 1;
         }
         send_json_error(client_fd, 400, "Invalid parameters");
+        close(client_fd);
+        return 1;
+    }
+
+    /* Route: POST /api/wifi-forget: removes a stored fallback network */
+    if (strcmp(clean_path, "/api/wifi-forget") == 0 && strcmp(method, "POST") == 0) {
+        cJSON *params = parse_request_params(body);
+        cJSON *p_ssid = params ? cJSON_GetObjectItemCaseSensitive(params, "ssid") : NULL;
+        const char *ssid = (p_ssid && cJSON_IsString(p_ssid)) ? p_ssid->valuestring : "";
+        char err[160] = "";
+        int rc = wifi_config_forget(ssid, err, sizeof(err));
+        cJSON_Delete(params);
+        if (rc == 0) {
+            cJSON *resp = cJSON_CreateObject();
+            cJSON_AddBoolToObject(resp, "ok", 1);
+            cJSON_AddStringToObject(resp, "message", "Wi-Fi network forgotten");
+            send_cjson_resp(client_fd, 200, resp);
+            cJSON_Delete(resp);
+        } else {
+            int code = rc == WIFI_FORGET_BUSY ? 409 : rc == WIFI_FORGET_WRITE ? 500 : rc == WIFI_FORGET_NOT_STORED && ssid[0] ? 404 : 400;
+            send_json_error(client_fd, code, err[0] ? err : "Wi-Fi network not forgotten");
+        }
         close(client_fd);
         return 1;
     }

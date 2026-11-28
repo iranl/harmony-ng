@@ -6,7 +6,10 @@ wpa_cli (a script, see test_usb_wifi.py) and the test lock live there. Checks:
 - a Wi-Fi test cut short (its mark and copies left on flash, the candidate in both files, the
   lock file of a dead process) is undone when hub_daemon starts: both files back, copies gone;
 - POST /api/wifi-test with a wrong password on a Hub with no Wi-Fi file before: 400 with the
-  reason, and neither file exists afterwards (the candidate, password included, is removed).
+  reason, and neither file exists afterwards (the candidate, password included, is removed);
+- GET /api/network-status lists the stored fallback networks (wifi_fallbacks) and
+  POST /api/wifi-forget removes one from both files and reconfigures wpa_supplicant; the Hub's
+  own network and an SSID that is not stored are refused.
 """
 
 import fcntl
@@ -21,6 +24,8 @@ from hub_harness import HubHarness, build_mock_lib  # noqa: E402
 from test_usb_wifi import FAKE_SUPPLICANT, FAKE_WPA_CLI, OLD_CONF  # noqa: E402
 
 PORT = 9175
+TWO_NETS = ('ctrl_interface=/var/run/wpa_supplicant\nupdate_config=1\n\nnetwork={\n\tssid="NewNet"\n'
+            '\tpsk="goodpassword"\n\tpriority=2\n}\n\nnetwork={\n\tssid="OldNet"\n\tpsk="oldpassword1"\n\tpriority=1\n}\n')
 CANDIDATE = 'ctrl_interface=/var/run/wpa_supplicant\nupdate_config=1\n\nnetwork={\n\tssid="FarAway"\n\tpsk="unreachable1"\n}\n'
 
 
@@ -76,6 +81,25 @@ def main():
             check(not conf.exists() and not ath0.exists(),
                   "no Wi-Fi file before: the failed candidate is removed again",
                   [p.name for p in etc.iterdir()])
+
+            # the fallback networks: listed, and one can be forgotten
+            conf.write_text(TWO_NETS)
+            ath0.write_text(TWO_NETS)
+            st, r = hub.http_get("/api/network-status")
+            check(st == 200 and r.get("wifi_fallbacks") == ["OldNet"], "network-status lists the fallback network",
+                  r.get("wifi_fallbacks") if isinstance(r, dict) else r)
+            st, r = hub.http_post("/api/wifi-forget", {"ssid": "NewNet"})
+            check(st == 400 and conf.read_text() == TWO_NETS, "the Hub's own network cannot be forgotten", (st, r))
+            st, r = hub.http_post("/api/wifi-forget", {"ssid": "Nowhere"})
+            check(st == 404, "an SSID that is not stored: 404", (st, r))
+            log = root / "wpa_cli.log"
+            log.write_text("")
+            st, r = hub.http_post("/api/wifi-forget", {"ssid": "OldNet"})
+            check(st == 200 and "OldNet" not in conf.read_text() and conf.read_text() == ath0.read_text()
+                  and '"NewNet"' in conf.read_text(), "the fallback is removed from both files", (st, r, conf.read_text()))
+            check("reconfigure" in log.read_text(), "wpa_supplicant reads the files again", log.read_text())
+            st, r = hub.http_get("/api/network-status")
+            check(r.get("wifi_fallbacks") == [], "no fallback listed any more", r.get("wifi_fallbacks"))
 
     if failures:
         print("Wi-Fi test recovery: %d FAILED" % len(failures))

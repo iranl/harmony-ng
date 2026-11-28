@@ -3,6 +3,7 @@ import { h } from '../../utils/dom.js';
 import { api } from '../../api/index.js';
 import { t } from '../../i18n/index.js';
 import { toast } from '../../components/toast.js';
+import { confirm } from '../../components/confirm.js';
 
 // WPA pass phrase: 8 to 63 characters, or 64 hex digits. wpa_supplicant refuses anything else.
 export function wifiPassphraseError(password) {
@@ -52,7 +53,45 @@ export function createView() {
       }),
     ]),
     h('div', { id: 'wifi-scan-results', style: { marginTop: '12px' } }),
+    h('div', { className: 'text-dim', style: { fontSize: '12px', marginTop: '10px' }, text: t('wifi_previous_kept_desc', 'A new network does not delete the previous one: it stays stored as a fallback, which the Hub joins when its network is not there. Forget removes it.') }),
+    h('div', { id: 'wifi-fallbacks', style: { marginTop: '8px' } }),
   ]);
+
+  // The networks kept after the Hub's own one, each with a Forget button
+  function renderFallbacks(list) {
+    const mount = wifiCard.querySelector('#wifi-fallbacks');
+    if (!mount) return;
+    mount.innerHTML = '';
+    const names = Array.isArray(list) ? list : [];
+    if (!names.length) return;
+    mount.appendChild(h('div', { style: { fontWeight: '600' }, text: t('wifi_fallbacks_lbl', 'Fallback networks') }));
+    names.forEach((ssid) => {
+      mount.appendChild(h('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', marginTop: '4px' } }, [
+        h('span', { text: ssid }),
+        h('button', {
+          type: 'button',
+          className: 'btn btn-secondary btn-sm',
+          text: t('wifi_forget_btn', 'Forget'),
+          onclick: async () => {
+            const ok = await confirm.ask({
+              title: t('wifi_fallbacks_lbl', 'Fallback networks'),
+              message: t('wifi_forget_confirm', 'Forget the Wi-Fi network {ssid}? The Hub no longer joins it.', { ssid }),
+              confirmText: t('wifi_forget_btn', 'Forget'),
+              danger: true,
+            });
+            if (!ok) return;
+            try {
+              await api.forgetWifi(ssid);
+              toast.success(t('wifi_forgotten', 'Wi-Fi network {ssid} forgotten', { ssid }));
+              loadNetStatus();
+            } catch (err) {
+              toast.error(err.message);
+            }
+          },
+        }),
+      ]));
+    });
+  }
 
   // Wi-Fi setup over USB (USB_WIFI_SETUP in ethernet.conf). The save route rewrites the whole
   // Ethernet file, so the stored Ethernet values the Hub reported are sent back unchanged. The
@@ -118,6 +157,7 @@ export function createView() {
     try {
       const net = await api.getNetworkStatus();
       mount.innerHTML = '';
+      renderFallbacks(net.wifi_fallbacks);
       if (net.config && typeof net.config.usb_wifi_setup === 'boolean') {
         netConfig = net.config;
         usbToggle.checked = net.config.usb_wifi_setup;

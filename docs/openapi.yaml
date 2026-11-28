@@ -350,6 +350,7 @@ paths:
                 wifi_mac: 02:00:00:00:00:02
                 wifi_ssid: ExampleSSID
                 config: {eth_enabled: true, eth_fallback_wifi: true, eth_mode: dhcp, usb_wifi_setup: true}
+                wifi_fallbacks: [OldNetwork]
                 ifconfig: "eth0      Link encap:Ethernet ..."
 
   /api/services:
@@ -3971,6 +3972,40 @@ paths:
               example:
                 ok: false
                 error: "Incorrect Wi-Fi password"
+
+  /api/wifi-forget:
+    post:
+      tags:
+        - Network & MQTT
+      summary: Forget a stored fallback Wi-Fi network
+      description: Removes a network listed in wifi_fallbacks of GET /api/network-status from both wpa_supplicant files and from the running wpa_supplicant (it reconfigures). Not the Hub's own network (the first one) and not the network it is connected to now.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                ssid: {type: string}
+              required: [ssid]
+            example:
+              ssid: OldNetwork
+      responses:
+        '200':
+          description: Network forgotten
+          content:
+            application/json:
+              example:
+                ok: true
+                message: Wi-Fi network forgotten
+        '400':
+          description: No SSID, or the Hub's own network, or the network in use
+        '404':
+          description: That SSID is not stored
+        '409':
+          description: A Wi-Fi test or save runs
+        '500':
+          description: The files could not be written
 
   /api/wifi-save:
     post:

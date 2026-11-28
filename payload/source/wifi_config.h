@@ -98,6 +98,20 @@ struct wifi_status {
 /* The live state from "wpa_cli -i ath0 status" (and ath0's address) */
 void wifi_config_status(struct wifi_status *st);
 
+#define WIFI_SSID_MAX 32
+
+/* The fallback networks stored after the Hub's own (the first by priority): their SSIDs (each
+ * NUL-terminated) in ssids, best first; returns how many (0 when no file) */
+int wifi_config_fallbacks(char ssids[][WIFI_SSID_MAX + 1], int max);
+
+/* Removes a stored fallback network from both files and from the running wpa_supplicant.
+ * 0, or one of these with the reason in err: */
+#define WIFI_FORGET_NOT_STORED -1 /* not in the file (or no SSID given) */
+#define WIFI_FORGET_IN_USE -2     /* the Hub's own network, or the one it is connected to now */
+#define WIFI_FORGET_BUSY -3       /* a Wi-Fi test or save runs */
+#define WIFI_FORGET_WRITE -4      /* flash full: the files keep their content */
+int wifi_config_forget(const char *ssid, char *err, size_t err_len);
+
 /* Undoes a test that was cut short (see above): 1 when the previous files were put back, 0
  * when there was nothing to undo or a live test runs, -1 when the copies could not be read
  * (the mark is removed then, the files stay as they are). */

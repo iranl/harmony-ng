@@ -677,7 +677,12 @@
     "bt_pin_wrong",
     "bt_pair_select_device",
     "btkey_cat_ps3",
-    "plg_needs_version"
+    "plg_needs_version",
+    "wifi_previous_kept_desc",
+    "wifi_fallbacks_lbl",
+    "wifi_forget_btn",
+    "wifi_forget_confirm",
+    "wifi_forgotten"
   ],
   "fr": [
     "map_action_help",
@@ -1356,7 +1361,12 @@
     "bt_pin_wrong",
     "bt_pair_select_device",
     "btkey_cat_ps3",
-    "plg_needs_version"
+    "plg_needs_version",
+    "wifi_previous_kept_desc",
+    "wifi_fallbacks_lbl",
+    "wifi_forget_btn",
+    "wifi_forget_confirm",
+    "wifi_forgotten"
   ],
   "nl": [
     "map_action_help",
@@ -2035,7 +2045,12 @@
     "bt_pin_wrong",
     "bt_pair_select_device",
     "btkey_cat_ps3",
-    "plg_needs_version"
+    "plg_needs_version",
+    "wifi_previous_kept_desc",
+    "wifi_fallbacks_lbl",
+    "wifi_forget_btn",
+    "wifi_forget_confirm",
+    "wifi_forgotten"
   ],
   "es": [
     "map_action_help",
@@ -2714,7 +2729,12 @@
     "bt_pin_wrong",
     "bt_pair_select_device",
     "btkey_cat_ps3",
-    "plg_needs_version"
+    "plg_needs_version",
+    "wifi_previous_kept_desc",
+    "wifi_fallbacks_lbl",
+    "wifi_forget_btn",
+    "wifi_forget_confirm",
+    "wifi_forgotten"
   ],
   "it": [
     "map_action_help",
@@ -3393,6 +3413,11 @@
     "bt_pin_wrong",
     "bt_pair_select_device",
     "btkey_cat_ps3",
-    "plg_needs_version"
+    "plg_needs_version",
+    "wifi_previous_kept_desc",
+    "wifi_fallbacks_lbl",
+    "wifi_forget_btn",
+    "wifi_forget_confirm",
+    "wifi_forgotten"
   ]
 }
