@@ -694,7 +694,7 @@ cleanup_stale() {
   uname -r | grep -q harmony || return 0
   # the fallback boot (no overlay root) loads its drivers from /cache/kernel6/modules
   grep -q '^overlay / overlay' /proc/mounts && rm -rf /cache/kernel6/modules 2>/dev/null
-  rm -rf /cache/kernel6/rootfs.sqfs.failed /cache/busybox /cache/codex_* \
+  rm -rf /cache/kernel6/rootfs.sqfs.failed /cache/kernel6/rootfs.sqfs.new /cache/busybox /cache/codex_* \
          /data/codex /data/codex_p /data/codex_rf /data/hub_rf /data/dropbearmulti \
          /data/test_hub_tx /data/rf_pair_test /data/remote_ui.ota.gz 2>/dev/null
   # through the overlay root (not its upper directory, which may not change while mounted)
@@ -717,6 +717,9 @@ cleanup_stale() {
 K6=0
 kernel6_fetch() {
   K6=0
+  # a copy left by an update that was cut (power, kill -9: no EXIT trap) would count against the
+  # room below
+  rm -f /cache/kernel6/rootfs.sqfs.new 2>/dev/null
   uname -r | grep -q harmony || return 0
   grep -q '"kernel6/harmony-hub-flash.uImage"' "$TMPDIR/manifest.json" 2>/dev/null || return 0
   grep -q '"kernel6/harmony-hub-rootfs.sqfs"' "$TMPDIR/manifest.json" 2>/dev/null || return 0
@@ -1069,7 +1072,10 @@ do_apply() {
       ;;
   esac
 
-  # 6b. Record new version (Hub and remote version metadata), only after a complete install
+  # 6b. Record new version (Hub and remote version metadata), only after a complete install. An
+  # earlier apply that left the kernel unwritten but whole is settled now (its retry mark goes;
+  # an incomplete kernel keeps its mark until a kernel is written)
+  rm -f /tmp/harmony_kernel_retry 2>/dev/null
   if ! { echo "$NEW_VER" > /data/harmony/VERSION.new && mv -f /data/harmony/VERSION.new /data/harmony/VERSION; }; then
     rm -f /data/harmony/VERSION.new 2>/dev/null
     echo "[-] Could not record version v${NEW_VER} in /data/harmony/VERSION."

@@ -55,7 +55,10 @@ class ApplyKernel6(unittest.TestCase):
         self.log = r / "calls"
         stubs = {
             "uname": "echo 6.18.65-harmony",
-            "df": 'echo "Filesystem 1K-blocks Used Available"; echo "mtd:cache 5120 0 ${CACHE_FREE:-4000}"',
+            # CACHE_FREE KB free, less what a rootfs.sqfs.new in /cache takes
+            "df": f'free=${{CACHE_FREE:-4000}}; n="{r}/cache/kernel6/rootfs.sqfs.new"; '
+                  '[ -f "$n" ] && free=$((free - $(wc -c < "$n") / 1024)); '
+                  'echo "Filesystem 1K-blocks Used Available"; echo "mtd:cache 5120 0 $free"',
             "killall": "exit 0",
             "sleep": "exit 0",
             # MV_FAIL=1: staging the root file system fails
@@ -174,6 +177,14 @@ echo "rc=$?"
         out = self.run_it()
         self.assertIn("rc=1", out)
         self.assertEqual(self.calls(), [])
+
+    def test_copy_left_by_a_cut_update_does_not_block(self):
+        # a power cut or kill -9 during the install leaves rootfs.sqfs.new (no EXIT trap): the
+        # next update removes it before it measures the room
+        (self.root / "cache/kernel6/rootfs.sqfs.new").write_bytes(b"S" * 200 * 1024)
+        out = self.run_it(CACHE_FREE="100")
+        self.assertIn("rc=0", out)
+        self.assertEqual(self.staged().read_bytes(), b"R" * 2048)
 
     def test_kernel_refused_before_any_erase_keeps_the_old_system(self):
         # flash-image exit code 3 on both tries: nothing was erased, the old kernel is whole
@@ -305,6 +316,19 @@ class DoApplyKernel6(unittest.TestCase):
             self.assertEqual(self.u.installed(), before, how)
             self.assertIn("state=failed", (self.root / "tmp/hub_update.state").read_text(), how)
             self.assertEqual(self.u.restarted(), "", how)
+
+    def test_complete_update_settles_the_retry_mark(self):
+        """A later update that completes (here a release without a system image) removes the retry
+        mark; an incomplete kernel keeps its mark until a kernel is written"""
+        retry = self.root / "tmp/harmony_kernel_retry"
+        retry.write_text("")
+        self.mark.write_text("")
+        self.u.write(self.root / "serve/manifest.json", f'{{"version": "{tua.NEW_VER}", "files": {{}}}}\n')
+        a = self.apply()
+        self.assertEqual(a.returncode, 0, a.stdout + a.stderr)
+        self.assertEqual(self.u.version(), tua.NEW_VER)
+        self.assertFalse(retry.exists())
+        self.assertTrue(self.mark.exists())
 
     def test_mark_lets_no_older_version_through(self):
         self.mark.write_text("")

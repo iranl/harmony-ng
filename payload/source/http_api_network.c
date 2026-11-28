@@ -509,6 +509,13 @@ int http_api_network_handle(int client_fd, const char *method, const char *clean
             close(client_fd);
             return 1;
         }
+        if (strcmp(action, "setup") == 0 && ota_kernel_incomplete()) {
+            /* the setup ends in a reboot, and the kernel partition is incomplete */
+            send_json_error(client_fd, 409, "The last update could not write the kernel: the Hub would not start. "
+                            "Run the update again first. Nothing was changed.");
+            close(client_fd);
+            return 1;
+        }
         if (strcmp(action, "setup") == 0) {
             /* only a disk the Hub lists, and only with the erase confirmed */
             int listed = 0;

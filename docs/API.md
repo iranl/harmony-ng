@@ -577,7 +577,8 @@ Returns running version, commit hash, build date, architecture, and whether an u
   update writes the kernel, `update_available` stays `true` (the same version may be applied
   again; the restarted daemon already reports it), and every route that ends in a reboot answers
   `409` with an `error` naming the kernel: `POST /api/system-action` with `reboot` or
-  `factory_reset`, and `POST /api/wifi-save` with `"apply": "reboot"` (nothing saved). When the
+  `factory_reset`, `POST /api/wifi-save` with `"apply": "reboot"` (nothing saved), and
+  `POST /api/usb-storage` with `"action": "setup"` (nothing changed). When the
   update installed the package but did not write the kernel and the old system stays whole
   (`/tmp/harmony_kernel_retry`), `update_available` stays `true` the same way, `kernel_incomplete`
   is `false` and the Hub may be restarted. A failed download, signature check or lack of room for

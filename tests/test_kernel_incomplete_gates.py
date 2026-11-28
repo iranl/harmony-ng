@@ -4,7 +4,8 @@
 restart the Hub until the update ran again (test daemon on a private mock root, port 9147).
 
 - every route that ends in a reboot answers 409 while the mark exists: the system action
-  "reboot", the factory reset (factory_reset.sh reboots) and the Wi-Fi save with apply "reboot";
+  "reboot", the factory reset (factory_reset.sh reboots), the Wi-Fi save with apply "reboot" and
+  the USB storage setup (usb_storage.sh reboots onto the stick);
   without the mark they go on as before;
 - update-status reports kernel_incomplete and keeps update_available true, and update-check
   offers the same version again (the restarted daemon is already the new version);
@@ -51,6 +52,7 @@ def main():
            "HARMONY_TEST_UPDATE_LOG": os.path.join(work, "log"),
            "HARMONY_TEST_UPDATING_FLAG": os.path.join(work, "flag")}
     wifi = {"ssid": "Home", "password": "secret-password", "apply": "reboot", "force": True}
+    usb = {"action": "setup", "device": "/dev/sda", "confirm": True}
     ver = harmony_version()
 
     with HubHarness(port=PORT, env=env) as hub:
@@ -61,6 +63,8 @@ def main():
         check(st == 200, "reboot without the mark: accepted (test build does not run it)", (st, r))
         st, r = hub.http_post("/api/system-action", {"action": "factory_reset", "confirm": "RESET"})
         check(st != 409, "factory reset without the mark: not refused for the kernel", (st, r))
+        st, r = hub.http_post("/api/usb-storage", usb)
+        check(st != 409, "USB storage setup without the mark: not refused for the kernel", (st, r))
         st, r = hub.http_post("/api/update-check", {"remote_version": "v" + ver})
         check(r.get("update_available") is False, "same version without the mark: up to date", r)
 
@@ -76,6 +80,8 @@ def main():
         check(st == 409 and "kernel" in r.get("error", ""), "factory reset with the mark: 409", (st, r))
         st, r = hub.http_post("/api/wifi-save", wifi)
         check(st == 409 and "kernel" in r.get("error", ""), "Wi-Fi save with reboot and the mark: 409", (st, r))
+        st, r = hub.http_post("/api/usb-storage", usb)
+        check(st == 409 and "kernel" in r.get("error", ""), "USB storage setup with the mark: 409", (st, r))
         os.unlink(mark)
 
         open(retry, "w").close()

@@ -4019,7 +4019,7 @@ paths:
                 properties:
                   kernel_incomplete:
                     type: boolean
-                    description: The last update could not write the Linux 6.18 kernel and the kernel partition holds no bootable kernel; update_available stays true and the routes that reboot answer 409 (system-action reboot and factory_reset, wifi-save with apply reboot) until an update writes it (see docs/API.md 2.1)
+                    description: The last update could not write the Linux 6.18 kernel and the kernel partition holds no bootable kernel; update_available stays true and the routes that reboot answer 409 (system-action reboot and factory_reset, wifi-save with apply reboot, usb-storage setup) until an update writes it (see docs/API.md 2.1)
                   updating:
                     type: boolean
                     description: true while update_state is running or restarting
