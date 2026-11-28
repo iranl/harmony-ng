@@ -797,6 +797,10 @@ static void orch_format_preview_json(const char *target_id,
         }
         if (steps[i].device_id[0]) cJSON_AddStringToObject(st, "deviceId", steps[i].device_id);
         if (steps[i].command_name[0]) cJSON_AddStringToObject(st, "command", steps[i].command_name);
+        /* a combined device's command whose transport is off its list: the run skips it */
+        if (steps[i].device_id[0] && steps[i].command_name[0] &&
+            hw_device_command_transport_off(steps[i].device_id, 0, steps[i].command_name))
+            cJSON_AddStringToObject(st, "notSent", "transport off");
         cJSON_AddNumberToObject(st, "delayMs", steps[i].delay_ms);
         cJSON_AddItemToArray(arr, st);
     }
@@ -809,6 +813,9 @@ static void orch_format_preview_json(const char *target_id,
         cJSON_AddNumberToObject(st, "type", (int)bg_steps[i].step.type);
         if (bg_steps[i].step.device_id[0]) cJSON_AddStringToObject(st, "deviceId", bg_steps[i].step.device_id);
         if (bg_steps[i].step.command_name[0]) cJSON_AddStringToObject(st, "command", bg_steps[i].step.command_name);
+        if (bg_steps[i].step.device_id[0] && bg_steps[i].step.command_name[0] &&
+            hw_device_command_transport_off(bg_steps[i].step.device_id, 0, bg_steps[i].step.command_name))
+            cJSON_AddStringToObject(st, "notSent", "transport off");
         cJSON_AddNumberToObject(st, "delayMs", bg_steps[i].step.delay_ms);
         cJSON_AddNumberToObject(st, "relativeOffsetMs", bg_steps[i].relative_offset_ms);
         cJSON_AddNumberToObject(st, "anchorStep", bg_steps[i].anchor_step);

@@ -403,7 +403,7 @@ export class HarmonyAppActivitiesView extends HarmonyAppActivitiesState {
         this.openIconPicker(async (selectedIcon) => {
           act.icon = selectedIcon;
           try {
-            await this.client.updateActivity({ ...act, icon: selectedIcon });
+            await this.client.saveActivity({ ...act, icon: selectedIcon });
             showToast(tf('updated_icon_for', { name: act.name }, 'Updated icon for "{name}"'), 'success');
             await this.refreshData();
             await this.loadActivitiesView();
