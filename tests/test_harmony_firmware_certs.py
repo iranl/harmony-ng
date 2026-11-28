@@ -12,12 +12,15 @@ from __future__ import annotations
 import contextlib
 import importlib.util
 import io
+import os
 import pathlib
+import re
 import shutil
 import ssl
 import subprocess
 import sys
 import tempfile
+import types
 import unittest
 import urllib.error
 from unittest.mock import patch
@@ -263,6 +266,54 @@ class FirmwareCertificates(unittest.TestCase):
             timeout = kwargs.get("timeout")
             self.assertIsNotNone(timeout, f"no timeout: {cmd}")
             self.assertGreater(timeout, 0)
+
+    @contextlib.contextmanager
+    def system_and_certifi_stores(self):
+        """System store = SSL_CERT_FILE with two of the bundled roots (no CA folder), certifi = a
+        fake package whose file holds a third one. Yields the three expected CA sets."""
+        pems = re.findall(r"-----BEGIN CERTIFICATE-----.+?-----END CERTIFICATE-----\n",
+                          BUNDLED_CA.read_text(), re.S)
+        base = pathlib.Path(self.tmp.name)
+        (base / "system.pem").write_text("".join(pems[:2]))
+        (base / "certifi.pem").write_text(pems[2])
+        (base / "no-ca-dir").mkdir()
+        certifi = types.ModuleType("certifi")
+        certifi.where = lambda: str(base / "certifi.pem")
+        with patch.dict(os.environ, {"SSL_CERT_FILE": str(base / "system.pem"),
+                                     "SSL_CERT_DIR": str(base / "no-ca-dir")}), \
+                patch.dict(sys.modules, {"certifi": certifi}):
+            system = ca_set(ssl.create_default_context())
+            yield system, ca_set(ssl.create_default_context(cafile=str(base / "certifi.pem"))), bundled_ca_set()
+        self.assertEqual(len(system), 2)
+
+    def test_system_store_first_also_with_certifi(self):
+        with self.system_and_certifi_stores() as (system, _certifi, _bundled):
+            opener = Urlopen()
+            with patch("urllib.request.urlopen", side_effect=opener):
+                res, _ = self.call_quiet(fw.query_latest_firmware, 111)
+        self.assertIsNotNone(res)
+        self.assertEqual(len(opener.contexts), 1)
+        self.assert_verified(opener.contexts[0])
+        self.assertEqual(ca_set(opener.contexts[0]), system, "certifi was used before the system store")
+
+    def test_retry_order_system_certifi_bundled(self):
+        dest = pathlib.Path(self.tmp.name) / "fw.hfw2"
+        with self.system_and_certifi_stores() as expected:
+            for name, call in (("query", lambda: fw.query_latest_firmware(111)),
+                               ("download", lambda: fw.download_file("https://example.invalid/fw.hfw2", dest))):
+                with self.subTest(name):
+                    opener = Urlopen(fail_first=99)
+                    with patch("urllib.request.urlopen", side_effect=opener):
+                        self.call_quiet(call)
+                    self.assertEqual([ca_set(c) for c in opener.contexts], list(expected))
+                    for ctx in opener.contexts:
+                        self.assert_verified(ctx)
+            opener = Urlopen(fail_first=1)
+            with patch("urllib.request.urlopen", side_effect=opener):
+                res, _ = self.call_quiet(fw.query_latest_firmware, 111)
+            self.assertIsNotNone(res)
+            self.assertEqual([ca_set(c) for c in opener.contexts], list(expected[:2]),
+                             "a certificate error on the system store retries with certifi")
 
     def test_remote_query_reports_connection_error(self):
         opener = Urlopen(fail_first=99, error=lambda: urllib.error.URLError("Connection refused"))

@@ -41,7 +41,7 @@ import urllib.error
 import urllib.request
 import xml.etree.ElementTree as ET
 import zipfile
-from typing import Any, Optional
+from typing import Any, Iterator, Optional
 
 SCRIPT_DIR = pathlib.Path(__file__).resolve().parent
 REPO_DIR = SCRIPT_DIR.parent
@@ -133,7 +133,7 @@ def is_cert_error(exc: object) -> bool:
 def check_python_certificates() -> tuple[bool, str]:
     """Check if Python's SSL context can verify public HTTPS certificates."""
     try:
-        ctx = get_ssl_context(fallback_repo_bundle=False)
+        ctx = get_ssl_context()
         req = urllib.request.Request("https://sus.dhg.myharmony.com", headers={"User-Agent": "Mozilla/5.0"})
         with urllib.request.urlopen(req, timeout=5, context=ctx) as probe:
             probe.read(1)
@@ -237,45 +237,55 @@ def bundled_cacert() -> Optional[pathlib.Path]:
     return None
 
 
-def get_ssl_context(fallback_repo_bundle: bool = True) -> ssl.SSLContext:
-    """Create an SSL context with certificate verification.
+def get_ssl_context() -> ssl.SSLContext:
+    """Normal certificate and host name checks with the system's CA store. Both the update service
+    and the download host (CloudFront) have valid public certificates; with checks off, anyone on
+    the path could hand the tool a firmware image to flash, together with its MD5 values."""
+    return ssl.create_default_context()
 
-    Order of resolution:
-    1. 'certifi' package if installed (standard across all OS platforms)
-    2. Default system SSL context (Windows CryptoAPI, Linux ca-certificates)
-    3. Bundled CA file (bundled_cacert()) when Python has no CA store at all
 
-    Never installs anything: that is the explicit install-certs command.
-    """
+def verified_contexts() -> Iterator[tuple[str, ssl.SSLContext]]:
+    """The CA sources in the order they are tried, as (name, context):
+
+    1. "system": the default store, as before (OS store, Linux ca-certificates, SSL_CERT_FILE)
+    2. "certifi": the certifi package, when it is installed
+    3. "bundled": the CA file shipped with the tools (bundled_cacert())
+
+    Each source only changes which roots are trusted; every context keeps CERT_REQUIRED and the
+    host name check (see get_ssl_context())."""
+    yield "system", get_ssl_context()
     try:
         import certifi
         cafile = certifi.where()
-        if os.path.isfile(cafile):
-            return ssl.create_default_context(cafile=cafile)
     except ImportError:
-        pass
+        cafile = None
+    for source, path in (("certifi", cafile), ("bundled", bundled_cacert())):
+        if path and os.path.isfile(path):
+            try:
+                ctx = ssl.create_default_context(cafile=str(path))
+            except (OSError, ssl.SSLError):
+                continue
+            yield source, ctx
 
-    repo_cacert = bundled_cacert()
-    try:
-        ctx = ssl.create_default_context()
-        if not fallback_repo_bundle:
-            return ctx
-    except Exception:
-        ctx = None
 
-    if fallback_repo_bundle and repo_cacert:
-        paths = ssl.get_default_verify_paths()
-        needs_fallback = bool(sys.platform != "win32" and not (
-            (paths.cafile and os.path.exists(paths.cafile)) or
-            (paths.capath and os.path.isdir(paths.capath)) or
-            (paths.openssl_cafile and os.path.exists(paths.openssl_cafile))
-        ))
-        if needs_fallback:
-            return ssl.create_default_context(cafile=str(repo_cacert))
+def urlopen_verified(req: urllib.request.Request, timeout: float) -> tuple[Any, str]:
+    """urllib.request.urlopen with the CA sources of verified_contexts(), in order.
 
-    return ctx if ctx is not None else (
-        ssl.create_default_context(cafile=str(repo_cacert)) if repo_cacert else ssl.create_default_context()
-    )
+    Returns (response, source name). Only a certificate error moves on to the next source; any
+    other error is raised at once. When every source fails, the system store's certificate
+    error is raised: it describes the machine's own setup."""
+    first_error: Optional[BaseException] = None
+    for source, ctx in verified_contexts():
+        if ctx.verify_mode != ssl.CERT_REQUIRED or not ctx.check_hostname:
+            raise ssl.SSLError(f"refusing an SSL context without certificate checks ({source})")
+        try:
+            return urllib.request.urlopen(req, timeout=timeout, context=ctx), source
+        except Exception as e:
+            if not is_cert_error(e):
+                raise
+            if first_error is None:
+                first_error = e
+    raise first_error
 
 
 def query_latest_firmware(skin_id: int, silent_on_empty: bool = False,
@@ -287,22 +297,9 @@ def query_latest_firmware(skin_id: int, silent_on_empty: bool = False,
         "Logitech-SUS-Key": SUS_API_KEY,
     }
     req = urllib.request.Request(url, headers=headers)
-    ctx = get_ssl_context()
     try:
-        try:
-            resp_cm = urllib.request.urlopen(req, timeout=10, context=ctx)
-        except Exception as e:
-            if is_cert_error(e):
-                repo_cacert = bundled_cacert()
-                if repo_cacert:
-                    fallback_ctx = ssl.create_default_context(cafile=str(repo_cacert))
-                    resp_cm = urllib.request.urlopen(req, timeout=10, context=fallback_ctx)
-                else:
-                    raise
-            else:
-                raise
-
-        with resp_cm as resp:
+        resp, _source = urlopen_verified(req, timeout=10)
+        with resp:
             body = resp.read()
             # The service answers 204 with no body for products it no longer offers on that endpoint
             # (e.g. skin 99 retired in favor of skins 111/112).
@@ -357,22 +354,9 @@ def download_file(url: str, dest_path: pathlib.Path, progress_desc: str = "Downl
     headers = {"User-Agent": "Mozilla/5.0"}
     req = urllib.request.Request(url, headers=headers)
 
-    ctx = get_ssl_context()
     try:
-        try:
-            resp_cm = urllib.request.urlopen(req, timeout=60, context=ctx)
-        except Exception as e:
-            if is_cert_error(e):
-                repo_cacert = bundled_cacert()
-                if repo_cacert:
-                    fallback_ctx = ssl.create_default_context(cafile=str(repo_cacert))
-                    resp_cm = urllib.request.urlopen(req, timeout=60, context=fallback_ctx)
-                else:
-                    raise
-            else:
-                raise
-
-        with resp_cm as resp:
+        resp, _source = urlopen_verified(req, timeout=60)
+        with resp:
             total_size = int(resp.headers.get("Content-Length", 0))
             downloaded = 0
             block_size = 65536
