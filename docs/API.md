@@ -966,7 +966,9 @@ name. `tcpFormat` `text` decodes `\r`, `\n`, `\t`, `\\` and `\xHH`; `hex` sends 
 bytes (spaces and `:` between them are ignored). An HTTP request has `Connection: close`, the
 device's headers, `Authorization: Basic ...` or `Bearer ...`, and a `Content-Type`
 (`httpContentType`, else `application/json` for a body starting with `{` or `[`, else
-`text/plain`). Redirects are not followed.
+`text/plain`). Redirects are not followed. A command may carry its own `httpHeaders` (a
+`SOAPACTION` per action): they are sent first, and a device header of the same name is left out
+(8 headers in all).
 
 TLS (BearSSL, TLS 1.0 to 1.2) checks the certificate by `netTlsVerify`:
 - `verify`: it must chain to a CA in `/data/harmony/cacert.pem` and name `netHost` (a certificate
@@ -1006,9 +1008,76 @@ Runs a command of an HTTP or TCP device now and waits for it (up to about 4 time
   command of that name.
 
 #### `POST /api/device-net-pin-forget`
-- **Request Body**: `{"id": "50"}`.
+- **Request Body**: `{"id": "50"}` (a combined device also names the connection:
+  `"transport": "http"` or `"tcp"`).
 - **Response `200 OK`**: `{"ok": true, "removed": true}` (`removed` false when no key was
   pinned for the device's host and port).
+
+### 3.10 Combined Devices
+A device of type `Combined` sends each command over its own transport, so one device can mix
+infrared, Bluetooth, HTTP, TCP, MQTT and plugin commands (a TV driven by its plugin, with IR for
+the inputs the plugin cannot select; a receiver on Telnet and HTTP).
+- `transports`: the ones the device uses, in order, from `ir`, `bt`, `http`, `tcp`, `mqtt`,
+  `plugin`. The first is the transport of a command that names none (or an unknown name).
+- The settings of each listed transport are the usual device fields: `controlPort` (IR),
+  `bdaddr` and the `bt*` fields (BT), `mqttTopic` and `mqttPulseMs` (MQTT), `plugin` and `config`
+  (plugin). The HTTP and TCP connections are the objects `http` and `tcp`, with the fields of an
+  HTTP or TCP device (3.9): `netHost`, `netPort`, `netTls`, `httpHeaders`, `httpAuthType`, and so
+  on. `http.httpPassword` and `http.httpToken` are never returned (`hasHttpPassword`,
+  `hasHttpToken` inside `http`), and a save without them keeps the stored ones for the same
+  address. A save keeps the settings of the listed transports, and of a transport taken off
+  the list while a command still names it (or, for HTTP / TCP, while its connection object is
+  there): ticking it again restores it. `"http": null` (or `"tcp": null`) removes a kept
+  connection, with its credentials, once no transport lists it and no command names it; while
+  one still does, the save is refused with `400`.
+- Each command has `transport` and the fields of that transport only: `keyCode`, `port` and
+  `repeats` (IR), `HID:` codes (BT), `PLUGIN:<id>:<sub>` (plugin), `HTTP:<name>` with the
+  request fields, or `TCP:<name>` with `tcpPayload` (3.9). Connect and Disconnect are added (BT)
+  when `bt` is listed. A plugin command keeps its infrared alternative (`irKeyCode`, `irWhen`).
+- A command whose `transport` is taken off the list keeps it and is not sent while it is off:
+  `POST /api/ir-send` answers `409` with `"error": "The command's transport is not on the
+  device's list"` (a command name the device does not have: `"The device has no command of that
+  name"`, `500`), as does a WebSocket or MQTT `send_command`, also a queued one (a list of
+  commands or `num_repeats`: the whole job is refused). An activity dry run marks such a step
+  with `"notSent": "transport off"`; the run skips it.
+- Command names are unique on a combined device, compared as the sender looks them up: case
+  ignored, as stored (without `<`, `>` and control characters). A `device-save` that sets the
+  commands, or converts a device, and leaves two of one name is refused with `400` and an
+  `error` naming it (a save of other fields still works on a device that has such a pair from
+  before). `command-save` and `commands-batch` take a name that differs only that way as the
+  existing command (`hdmi 2` updates `HDMI 2`); a rename onto another command's name is `400`.
+- `POST /api/command-save` and `POST /api/commands-batch` take `transport` per command: one the
+  device lists, or the command's own while it is off the list (an edit that keeps it there).
+  Any other or unknown `transport` is refused with `400` (in a batch, nothing is saved). Without
+  `transport` the code tells (`PLUGIN:`, `G:MQTT`, `HID:`, `HTTP:`, `TCP:`; a `G:` code, raw
+  timings `F<carrier>P..S..` or Pronto hex of 6 or more 4-digit words is IR): a stored command
+  keeps its transport unless its new code plainly belongs to another listed one (a learned IR
+  code saved over a plugin command goes on IR); a new command takes its code's transport when
+  listed, else the device's first. A command without a code is taken only for HTTP and TCP.
+- A save with `"type": "Combined"` turns a device of one transport into a combined one: that
+  transport is listed (unless the save lists them), an HTTP or TCP connection moves into
+  `http` / `tcp`, and every command gets that transport (a plugin device's commands keep their
+  `irKeyCode`). A combined device stays combined (there is no way back but deleting it): a save
+  may carry `type` `Combined` or `plugin:<its plugin>` (the plugin settings form sends that) and
+  then updates the fields it carries; any other `type` is refused with `400`. The plugin is
+  changed with the `plugin` field, not with `plugin:<other id>`.
+- Plugin manifest ranges and the infrared alternative apply only to the plugin commands of a
+  combined device.
+- Older firmware loads a combined device as an IR device, and its next save drops `transports`,
+  `http`, `tcp` and each command's `transport`: after an update that saved combined devices there
+  is no way back to an older release without losing them.
+- `POST /api/device-net-test` runs an HTTP or TCP command over its connection; without
+  `command` it needs `"transport": "http"` or `"tcp"` (else `400`).
+
+```json
+{"id": "12", "name": "Receiver", "type": "Combined", "transports": ["tcp", "http", "ir"],
+ "controlPort": 1, "tcp": {"netHost": "192.0.2.10", "netPort": 23},
+ "http": {"netHost": "192.0.2.10", "netPort": 8080},
+ "commands": [
+   {"name": "PowerOn", "transport": "tcp", "tcpPayload": "PWON\\r"},
+   {"name": "Status", "transport": "http", "httpPath": "/goform/formMainZone_MainZoneXml.xml"},
+   {"name": "HDMI 1", "transport": "ir", "keyCode": "0000 006D ...", "port": 2}]}
+```
 
 ---
 

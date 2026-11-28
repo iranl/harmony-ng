@@ -2,6 +2,12 @@
 #include "bt_pairing.h"
 #include "bt_hid.h"
 #include "bt_listen.h"
+#include "../net_device.h"
+#include <sys/stat.h>
+
+#ifndef DEVICES_FILE
+#define DEVICES_FILE "/data/harmony/config/devices.json"
+#endif
 
 static cJSON *g_cached_map_json = NULL;
 static btstack_timer_source_t g_remote_watchdog_timer;
@@ -199,6 +205,21 @@ int is_bt_device_id(const char *target) {
     } s_dev_cache[BT_DEV_CACHE_SZ];
     static int s_cache_head = 0;
 
+    /* The answers hold until devices.json changes (a save writes a new file: another inode, size or
+     * time): a device converted to combined, or turned into a Bluetooth one, is seen at once */
+    static time_t s_cache_mtime;
+    static off_t s_cache_size;
+    static ino_t s_cache_ino;
+    struct stat dst;
+    if (stat(DEVICES_FILE, &dst) != 0) memset(&dst, 0, sizeof(dst));
+    if (dst.st_mtime != s_cache_mtime || dst.st_size != s_cache_size || dst.st_ino != s_cache_ino) {
+        memset(s_dev_cache, 0, sizeof(s_dev_cache));
+        s_cache_head = 0;
+        s_cache_mtime = dst.st_mtime;
+        s_cache_size = dst.st_size;
+        s_cache_ino = dst.st_ino;
+    }
+
     for (int i = 0; i < BT_DEV_CACHE_SZ; i++) {
         if (s_dev_cache[i].id[0] && strcmp(s_dev_cache[i].id, target) == 0) {
             return s_dev_cache[i].is_bt;
@@ -206,7 +227,7 @@ int is_bt_device_id(const char *target) {
     }
 
     int is_bt = 0;
-    const char *dpath = "/data/harmony/config/devices.json";
+    const char *dpath = DEVICES_FILE;
     FILE *f = fopen(dpath, "r");
     if (f) {
         fseek(f, 0, SEEK_END);
@@ -238,6 +259,11 @@ int is_bt_device_id(const char *target) {
                                 cJSON *j_cp = cJSON_GetObjectItemCaseSensitive(item, "controlPort");
                                 if (j_type && cJSON_IsString(j_type) && strcasecmp(j_type->valuestring, "BT") == 0) {
                                     is_bt = 1;
+                                } else if (device_is_combined(item)) {
+                                    /* not a Bluetooth device as a whole: hub_daemon sends each key
+                                     * over its command's own transport (Bluetooth keys through the
+                                     * key pipe), as for any device that is not BT */
+                                    is_bt = 0;
                                 } else if (j_cp && cJSON_IsNumber(j_cp) && (int)j_cp->valuedouble == 32) {
                                     is_bt = 1;
                                 }
