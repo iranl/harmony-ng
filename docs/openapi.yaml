@@ -1267,6 +1267,13 @@ paths:
                 btTriggerCommandName: {type: string, description: "Command that starts the reconnect (also deviceId:Command)"}
                 plugin: {type: string, description: "Id of the plugin this device belongs to (a safe id: letters, digits, - and _; 400 otherwise). Only this field or a type plugin:<id> makes a device a plugin device; it then has no controlPort."}
                 config: {oneOf: [{type: object}, {type: string}], description: "Plugin device settings (the plugin's config_fields), an object or that object as a JSON string. A top-level key is copied into config only for a plugin device and only when its config_fields declare it."}
+                transports:
+                  type: array
+                  items: {type: string, enum: [ir, bt, http, tcp, mqtt, plugin]}
+                  minItems: 1
+                  description: "Combined devices (type Combined, API.md 3.10): the transports in use, in order; the first is the one of a command that names none. An unknown name answers 400"
+                http: {oneOf: [{type: object}, {type: "null"}], description: "Combined devices: the HTTP connection, with the fields of an HTTP device (netHost, netPort, netTls, httpHeaders, httpAuthType, ...). null removes it once no transport lists http and no command names it (else 400)"}
+                tcp: {oneOf: [{type: object}, {type: "null"}], description: "Combined devices: the TCP connection, as http"}
                 commands: {oneOf: [{type: array, items: {type: object}}, {type: string}], description: "Replaces the device's commands (a non-empty array, or that array as a JSON string). A command without a range key keeps the range of the device's command of that name; range null or [] removes it; a command new to a plugin device gets the range of the manifest's default_commands entry of that name. A plugin device's command may carry irKeyCode (an infrared code, as an IR device's keyCode) and irWhen (the key of a boolean config field): while config[irWhen] is on (true, a number other than 0, \"true\" or \"1\") the command is sent as infrared instead of going to the plugin. They are kept (each one left out keeps the stored value), removed and filled from the manifest like range; an invalid one is left out."}
             example:
               deviceId: "70321456"
@@ -1286,7 +1293,7 @@ paths:
                 deviceId: "70321456"
                 id: "70321456"
         '400':
-          description: 'No usable body, a timing field that is not a number, or a send delay outside 0..10000 ms; the body is {"ok": false} and nothing is saved'
+          description: 'No usable body, a timing field that is not a number, or a send delay outside 0..10000 ms; the body is {"ok": false} and nothing is saved. A combined device also: two commands of one name (case ignored), another type than Combined or plugin:<its plugin>, http or tcp null while still in use (with error)'
         '500':
           description: devices.json could not be written (ok false, with error)
 
@@ -1381,6 +1388,7 @@ paths:
                 irWhen: {type: [string, "null"], maxLength: 63, description: "Plugin devices only: the key of the boolean config field that turns irKeyCode on (letters, digits, _ or -). null or empty removes it; left out, the stored one is kept"}
                 port: {type: integer, description: "The command's own IR port mask 1..7, used by a send instead of the device's controlPort; 0 removes it (the device's port applies); left out, the stored one is kept. Numeric text (form post) is accepted"}
                 repeats: {type: integer, default: 3, description: "1..20 (higher is 20); left out, the stored value is kept (3 for a new command). Numeric text (form post) is accepted. Stored only: how many frames a press sends comes from the device's pressMinRepeats"}
+                transport: {type: string, enum: [ir, bt, http, tcp, mqtt, plugin], description: "Combined devices (API.md 3.10): the command's transport, one the device lists or the command's own while it is off the list (else 400). Left out, the code decides when it plainly belongs to a listed transport, else the stored command's, else the device's first"}
               required: [deviceId, name]
             example:
               deviceId: "70321456"
@@ -1395,6 +1403,8 @@ paths:
             application/json:
               example:
                 ok: true
+        '400':
+          description: A combined device's command with a transport the device does not list or does not know, or renamed onto another command's name (ok false, with error)
         '500':
           description: devices.json could not be written (ok false, with error)
 
@@ -1452,6 +1462,7 @@ paths:
                       repeats: {type: integer}
                       irKeyCode: {type: [string, "null"], description: "Plugin devices only, as in /api/command-save"}
                       irWhen: {type: [string, "null"], maxLength: 63, description: "Plugin devices only, as in /api/command-save"}
+                      transport: {type: string, enum: [ir, bt, http, tcp, mqtt, plugin], description: "Combined devices, as in /api/command-save; one bad transport refuses the whole batch (400)"}
                     required: [name, raw]
               required: [deviceId, commands]
             example:
@@ -1468,6 +1479,8 @@ paths:
       responses:
         '200':
           description: Commands imported
+        '400':
+          description: A command of a combined device names a transport the device does not list or does not know; nothing is saved
           content:
             application/json:
               example:
@@ -1940,6 +1953,8 @@ paths:
             range" (a plugin command with a range); "value required (the command has a range)"
         '500':
           description: The send failed, or the device or the command is not known ("error":"IR transmit failed")
+        '409':
+          description: The command of a combined device names a transport the device no longer lists ("error":"The command's transport is not on the device's list")
         '503':
           description: The command of an HTTP or TCP device found their send queue (16 sends) full ("error":"send queue full")
 

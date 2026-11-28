@@ -674,6 +674,12 @@ int hub_mqtt_queue_commands(const char *dev, int is_id, const char cmd_list[32][
             printf("[-] MQTT send_command: command '%s' not found for device '%s'\n", cmd_list[i], dev);
             return -6;
         }
+        /* refused now, not acked and skipped with a log line when its turn comes */
+        if (hw_device_command_transport_off(dev, is_id ? 1 : 0, cmd_list[i])) {
+            printf("[-] MQTT send_command: command '%s' of device '%s': its transport is not on the device's list\n",
+                   cmd_list[i], dev);
+            return -7;
+        }
     }
     if (g_mqtt_q_count >= MQTT_SEQ_QUEUE_MAX) {
         printf("[-] MQTT send_command: sequence queue full (%d jobs), rejecting\n", g_mqtt_q_count);
