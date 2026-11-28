@@ -1,87 +1,196 @@
 #!/usr/bin/env python3
-"""Tests for SSL certificate checks, auto-install, and fallback in tools/harmony_firmware.py."""
+"""tools/harmony_firmware.py: certificate checks towards Logitech's update service and download host.
 
+A firmware image and its MD5 values come over these connections, so every SSL context the tool
+hands to urlopen must keep CERT_REQUIRED and the host name check, also on a retry. The tests
+record the contexts with urllib.request.urlopen replaced; no test opens a network connection
+(a guard fails the test if one tries).
+"""
+
+from __future__ import annotations
+
+import contextlib
 import io
 import pathlib
 import ssl
 import sys
+import tempfile
 import unittest
 import urllib.error
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 REPO_DIR = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_DIR))
 
 from tools import harmony_firmware as fw  # noqa: E402
 
+BUNDLED_CA = REPO_DIR / "payload" / "config" / "cacert.pem"
+SUS_BODY = b'{"GetLatestImageUpdateResult": {"URI": "https://example.invalid/fw.hfw2", "Id": "4.15.600"}}'
 
-class TestFirmwareCertificates(unittest.TestCase):
-    def test_is_cert_error_detection(self):
-        """Cert verification errors are identified accurately."""
+
+def local_issuer_error() -> urllib.error.URLError:
+    """What urlopen raises on a Python without root certificates (python.org macOS build)."""
+    return urllib.error.URLError(ssl.SSLCertVerificationError(
+        1, "[SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: "
+           "unable to get local issuer certificate (_ssl.c:1035)"))
+
+
+class FakeResponse:
+    def __init__(self, body: bytes):
+        self._body = io.BytesIO(body)
+        self.headers = {"Content-Length": str(len(body))}
+        self.status = 200
+
+    def read(self, n: int = -1) -> bytes:
+        return self._body.read(n)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+
+class Urlopen:
+    """Stand-in for urllib.request.urlopen: records each context, fails the first calls."""
+
+    def __init__(self, body: bytes = SUS_BODY, fail_first: int = 0, error=local_issuer_error):
+        self.body = body
+        self.fail_first = fail_first
+        self.error = error
+        self.contexts: list[ssl.SSLContext] = []
+
+    def __call__(self, req, timeout=None, context=None):
+        self.contexts.append(context)
+        if len(self.contexts) <= self.fail_first:
+            raise self.error()
+        return FakeResponse(self.body)
+
+
+def ca_set(ctx: ssl.SSLContext) -> set[bytes]:
+    return set(ctx.get_ca_certs(binary_form=True))
+
+
+def bundled_ca_set() -> set[bytes]:
+    return ca_set(ssl.create_default_context(cafile=str(BUNDLED_CA)))
+
+
+def no_network(*args, **kwargs):
+    raise AssertionError("test tried to open a network connection")
+
+
+class FirmwareCertificates(unittest.TestCase):
+    def setUp(self):
+        for target in ("socket.create_connection", "socket.socket.connect"):
+            guard = patch(target, side_effect=no_network)
+            guard.start()
+            self.addCleanup(guard.stop)
+        # The machine may or may not have certifi; tests that need it install a fake one
+        hide = patch.dict(sys.modules, {"certifi": None})
+        hide.start()
+        self.addCleanup(hide.stop)
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+
+    def assert_verified(self, ctx: ssl.SSLContext):
+        self.assertIsInstance(ctx, ssl.SSLContext)
+        self.assertEqual(ctx.verify_mode, ssl.CERT_REQUIRED)
+        self.assertTrue(ctx.check_hostname)
+
+    def call_quiet(self, func, *args, **kwargs):
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+            result = func(*args, **kwargs)
+        return result, err.getvalue()
+
+    def test_is_cert_error(self):
         self.assertTrue(fw.is_cert_error(ssl.SSLCertVerificationError("certificate verify failed")))
         self.assertTrue(fw.is_cert_error(ssl.SSLError("CERTIFICATE_VERIFY_FAILED: unable to get local issuer")))
-        self.assertTrue(fw.is_cert_error(urllib.error.URLError(ssl.SSLCertVerificationError("failed"))))
+        self.assertTrue(fw.is_cert_error(local_issuer_error()))
         self.assertTrue(fw.is_cert_error(urllib.error.URLError("certificate verify failed")))
         http_err = urllib.error.HTTPError("http://x", 404, "Not Found", {}, io.BytesIO(b""))
         self.assertFalse(fw.is_cert_error(http_err))
         http_err.close()
         self.assertFalse(fw.is_cert_error(TimeoutError("timed out")))
+        self.assertFalse(fw.is_cert_error(urllib.error.URLError(ConnectionRefusedError(111, "refused"))))
 
-    def test_check_python_certificates(self):
-        """check_python_certificates returns a boolean and description."""
-        ok, msg = fw.check_python_certificates()
-        self.assertIsInstance(ok, bool)
-        self.assertIsInstance(msg, str)
-        self.assertTrue(ok, f"Expected certificate check to pass on test machine: {msg}")
+    def test_bundled_ca_file(self):
+        self.assertTrue(BUNDLED_CA.is_file())
+        count = BUNDLED_CA.read_text().count("-----BEGIN CERTIFICATE-----")
+        self.assertGreater(count, 0)
+        self.assertEqual(len(bundled_ca_set()), count)
 
-    def test_repo_cacert_fallback_on_cert_error(self):
-        """When default SSL context fails verification, query_latest_firmware retries with repo CA bundle."""
-        repo_ca = REPO_DIR / "payload" / "config" / "cacert.pem"
-        self.assertTrue(repo_ca.is_file(), "payload/config/cacert.pem must exist in repository")
+    def test_query_context_verified(self):
+        opener = Urlopen()
+        with patch("urllib.request.urlopen", side_effect=opener):
+            res, _ = self.call_quiet(fw.query_latest_firmware, 111)
+        self.assertEqual(res["Id"], "4.15.600")
+        self.assertEqual(len(opener.contexts), 1)
+        self.assert_verified(opener.contexts[0])
 
-        # Mock urlopen: first call fails with cert verification error, second call succeeds
-        mock_resp = MagicMock()
-        mock_resp.read.return_value = b'{"GetLatestImageUpdateResult": {"URI": "https://example.com/fw.hfw2"}}'
-        mock_resp.__enter__.return_value = mock_resp
-        mock_resp.__exit__.return_value = None
+    def test_query_retry_verified_with_bundled_roots(self):
+        opener = Urlopen(fail_first=1)
+        with patch("urllib.request.urlopen", side_effect=opener):
+            res, _ = self.call_quiet(fw.query_latest_firmware, 111)
+        self.assertEqual(res["Id"], "4.15.600")
+        self.assertEqual(len(opener.contexts), 2)
+        for ctx in opener.contexts:
+            self.assert_verified(ctx)
+        self.assertEqual(ca_set(opener.contexts[-1]), bundled_ca_set())
 
-        calls = []
+    def test_download_retry_verified_with_bundled_roots(self):
+        dest = pathlib.Path(self.tmp.name) / "fw.hfw2"
+        opener = Urlopen(body=b"firmware", fail_first=1)
+        with patch("urllib.request.urlopen", side_effect=opener):
+            ok, _ = self.call_quiet(fw.download_file, "https://example.invalid/fw.hfw2", dest)
+        self.assertTrue(ok)
+        self.assertEqual(dest.read_bytes(), b"firmware")
+        self.assertEqual(len(opener.contexts), 2)
+        for ctx in opener.contexts:
+            self.assert_verified(ctx)
+        self.assertEqual(ca_set(opener.contexts[-1]), bundled_ca_set())
 
-        def side_effect(req, timeout, context):
-            calls.append(context)
-            if len(calls) == 1:
-                raise urllib.error.URLError(ssl.SSLCertVerificationError("certificate verify failed"))
-            return mock_resp
+    def test_no_retry_on_other_errors(self):
+        dest = pathlib.Path(self.tmp.name) / "fw.hfw2"
+        opener = Urlopen(fail_first=9, error=lambda: urllib.error.URLError(TimeoutError("timed out")))
+        with patch("urllib.request.urlopen", side_effect=opener):
+            ok, _ = self.call_quiet(fw.download_file, "https://example.invalid/fw.hfw2", dest)
+            res, _ = self.call_quiet(fw.query_latest_firmware, 111)
+        self.assertFalse(ok)
+        self.assertFalse(dest.exists())
+        self.assertIsNone(res)
+        self.assertEqual(len(opener.contexts), 2, "one try each, no retry for a timeout")
 
-        with patch("urllib.request.urlopen", side_effect=side_effect):
-            res = fw.query_latest_firmware(111, silent_on_empty=True)
-            self.assertIsNotNone(res)
-            self.assertEqual(res.get("URI"), "https://example.com/fw.hfw2")
-            self.assertEqual(len(calls), 2, "Expected retry with fallback context")
+    def test_download_fails_when_every_source_fails(self):
+        dest = pathlib.Path(self.tmp.name) / "fw.hfw2"
+        opener = Urlopen(fail_first=99)
+        with patch("urllib.request.urlopen", side_effect=opener):
+            ok, err = self.call_quiet(fw.download_file, "https://example.invalid/fw.hfw2", dest)
+        self.assertFalse(ok)
+        self.assertFalse(dest.exists())
+        self.assertIn("certificate verify failed", err)
+        for ctx in opener.contexts:
+            self.assert_verified(ctx)
 
-    def test_query_latest_remote_firmware_reports_real_error(self):
-        """When network or SSL fails, query_latest_remote_firmware reports the real failure instead of 'no firmware'."""
-        with patch("urllib.request.urlopen", side_effect=urllib.error.URLError("Connection refused")):
-            stderr = io.StringIO()
-            with patch("sys.stderr", stderr):
-                res, skin = fw.query_latest_remote_firmware(silent_on_empty=False)
-            self.assertIsNone(res)
-            out = stderr.getvalue()
-            self.assertIn("Error connecting to Logitech update service", out)
-            self.assertNotIn("Logitech's update service returned no firmware", out)
+    def test_remote_query_reports_connection_error(self):
+        opener = Urlopen(fail_first=99, error=lambda: urllib.error.URLError("Connection refused"))
+        with patch("urllib.request.urlopen", side_effect=opener):
+            (res, _skin), err = self.call_quiet(fw.query_latest_remote_firmware, silent_on_empty=False)
+        self.assertIsNone(res)
+        self.assertIn("Error connecting to Logitech update service", err)
+        self.assertNotIn("returned no firmware", err)
 
-    def test_query_latest_remote_firmware_reports_cert_error_advice(self):
-        """When SSL cert error occurs, advice to run install-certs is printed."""
-        with patch("urllib.request.urlopen", side_effect=ssl.SSLCertVerificationError("certificate verify failed")):
-            with patch.object(fw, "is_cert_error", return_value=True):
-                # Also make fallback fail
-                stderr = io.StringIO()
-                with patch("sys.stderr", stderr):
-                    res, skin = fw.query_latest_remote_firmware(silent_on_empty=False)
-                self.assertIsNone(res)
-                out = stderr.getvalue()
-                self.assertIn("install-certs", out)
+    def test_remote_query_reports_certificate_error(self):
+        opener = Urlopen(fail_first=99)
+        with patch("urllib.request.urlopen", side_effect=opener):
+            (res, _skin), err = self.call_quiet(fw.query_latest_remote_firmware, silent_on_empty=False)
+        self.assertIsNone(res)
+        self.assertIn("certificate", err)
+        self.assertIn("install-certs", err)
+        self.assertNotIn("returned no firmware", err)
+        for ctx in opener.contexts:
+            self.assert_verified(ctx)
 
 
 if __name__ == "__main__":
-    unittest.main()
+    unittest.main(verbosity=2)
