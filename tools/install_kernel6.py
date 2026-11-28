@@ -63,6 +63,8 @@ STOCK_ERA_BIN = ("for f in /data/harmony/bin/*; do case \"${f##*/}\" in dropbear
 REDEPLOYABLE = ("/data/harmony/www", "/data/harmony/icons.tar.gz", "/data/harmony/remote_ui.ota.gz")
 
 STOCK, OLD_LAYOUT, CURRENT = "stock", "old-layout", "current"
+# marks of a failed OTA kernel step (payload/scripts/update.sh): a written kernel clears them
+KERNEL_MARKS = "/tmp/harmony_kernel_incomplete /data/harmony/kernel_retry"
 
 
 def size_walk_cmd(paths: tuple[str, ...]) -> str:
@@ -292,11 +294,28 @@ class Installer:
                       + ("Bluetooth will not start" if name.endswith(".psr") else "/dev/rffw cannot reflash the CC2544"))
 
     def write_kernel(self) -> None:
+        """flash-image (build/flash_image.c): 0 written, 3 nothing written (the old kernel is
+        whole), else the kernel partition may be incomplete. A written kernel clears the marks of
+        a failed OTA kernel step (update.sh), which would keep refusing every reboot route."""
         self.hub.push(self.hub_util, "/tmp/k6_hub_util")
         self.hub.push(self.flash, "/tmp/k6_flash.uImage")
         k, k2 = self.hub.mtd("kernel"), self.hub.mtd("kernel2")
-        self.hub.run(f"chmod 755 /tmp/k6_hub_util; killall -9 hub_rf hub_btstack 2>/dev/null; sleep 1; "
-                     f"/tmp/k6_hub_util flash-image /tmp/k6_flash.uImage {k} {k2}")
+        out = self.hub.run(f"chmod 755 /tmp/k6_hub_util; killall -9 hub_rf hub_btstack 2>/dev/null; sleep 1; "
+                           f"/tmp/k6_hub_util flash-image /tmp/k6_flash.uImage {k} {k2}; echo \"rc=$?\"",
+                           check=False)
+        rc = next((ln[3:].strip() for ln in reversed(out.splitlines()) if ln.startswith("rc=")), "")
+        if rc == "0":
+            self.hub.run(f"rm -f {KERNEL_MARKS}; true")
+            return
+        incomplete = self.hub.run("[ -e /tmp/harmony_kernel_incomplete ] && echo y; true").strip() == "y"
+        if rc == "3" and not incomplete:
+            raise SystemExit("Error: flash-image wrote nothing (exit 3): the old kernel is whole. The staged "
+                             "files stay. Run this tool again; restart the Hub only after it has written the "
+                             "kernel.")
+        self.hub.run(": > /tmp/harmony_kernel_incomplete; true")
+        raise SystemExit(f"Error: flash-image failed (exit {rc or 'unknown'}): the kernel partition may be "
+                         "incomplete. Do not restart or unplug the Hub: run this tool again now (or use the "
+                         "serial console, docs/OFFLINE_UNBRICK_AND_ROOT_GUIDE.md).")
 
     def restart(self) -> None:
         self.hub.run("(/data/harmony/bin/hub_sync || /tmp/k6_hub_util sync || sync) 2>/dev/null; sleep 2; "
@@ -395,6 +414,9 @@ class Installer:
         self.restart()
 
     def update(self) -> None:
+        # an OTA update stages its own /cache/kernel6/rootfs.sqfs.new and removes it when it ends
+        if self.hub.run("ps | grep -c '[u]pdate.sh apply'; true").strip() not in ("", "0"):
+            raise SystemExit("Error: an update runs on the Hub: run this again when it has ended. Nothing was changed.")
         print("=== Stopping HarmonyNG ===")
         self.stop_services()
         need = self.rootfs.stat().st_size // 1024 + 128

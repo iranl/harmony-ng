@@ -609,7 +609,9 @@ Returns running version, commit hash, build date, architecture, and whether an u
   (`/data/harmony/kernel_retry`, on flash: it survives a restart), `update_available` stays `true`
   the same way, `kernel_incomplete` is `false` and the Hub may be restarted; the mark goes when an
   update records its version or writes the kernel. A run that writes nothing on a kernel partition
-  an earlier run left incomplete keeps it incomplete. A failed download, signature check or lack of room for
+  an earlier run left incomplete keeps it incomplete. `tools/install_kernel6.py` writing the
+  kernel from a PC removes both marks; when its write fails after the erase it sets
+  `/tmp/harmony_kernel_incomplete`. A failed download, signature check or lack of room for
   the system image stops the update before anything is installed (`failed`, version unchanged).
   `fw_version` and `firmware` are the Logitech base firmware read from `/etc/version`.
 

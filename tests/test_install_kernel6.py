@@ -259,6 +259,70 @@ class RoomCheck(unittest.TestCase):
             self.assertFalse([c for c in hub.cmds if c.startswith("pull ")], hub.cmds)
 
 
+class WriteKernel(unittest.TestCase):
+    def run_flash(self, rc: str, incomplete: bool = False):
+        class Flash(FakeHub):
+            def run(self, remote, check=True, timeout=600):
+                self.cmds.append(remote)
+                if "flash-image" in remote:
+                    return f"flash-image: something\nrc={rc}\n"
+                if remote.startswith("[ -e /tmp/harmony_kernel_incomplete ]"):
+                    return "y\n" if incomplete else ""
+                return ""
+
+            def mtd(self, name):
+                return {"kernel": "/dev/mtd1", "kernel2": "/dev/mtd2"}[name]
+        hub = Flash()
+        with tempfile.TemporaryDirectory() as d:
+            inst = ik.Installer(hub, pathlib.Path(d), pathlib.Path(d), None, pathlib.Path(d))
+            err = None
+            try:
+                inst.write_kernel()
+            except SystemExit as e:
+                err = str(e)
+        if rc != "0":
+            self.assertIsNotNone(err, "a failed flash-image must stop the tool")
+        return hub, err
+
+    def test_written_kernel_clears_the_marks(self):
+        hub, err = self.run_flash("0")
+        self.assertIsNone(err)
+        self.assertTrue(any(c.startswith("rm -f /tmp/harmony_kernel_incomplete /data/harmony/kernel_retry")
+                            for c in hub.cmds), hub.cmds)
+
+    def test_nothing_written(self):
+        hub, err = self.run_flash("3")
+        self.assertIn("wrote nothing", err)
+        self.assertIn("old kernel is whole", err)
+        self.assertFalse(any("harmony_kernel_incomplete; true" in c for c in hub.cmds if c.startswith(": >")))
+        self.assertFalse(any(c.startswith("rm -f /tmp/harmony_kernel_incomplete") for c in hub.cmds))
+
+    def test_nothing_written_on_an_incomplete_kernel(self):
+        hub, err = self.run_flash("3", incomplete=True)
+        self.assertIn("may be incomplete", err)
+
+    def test_failed_write(self):
+        hub, err = self.run_flash("1")
+        self.assertIn("Do not restart", err)
+        self.assertTrue(any(c.startswith(": > /tmp/harmony_kernel_incomplete") for c in hub.cmds), hub.cmds)
+
+
+class UpdateDuringOta(unittest.TestCase):
+    def test_refused_while_an_update_runs(self):
+        class Busy(FakeHub):
+            def run(self, remote, check=True, timeout=600):
+                self.cmds.append(remote)
+                return "1\n" if "pdate.sh apply" in remote else ""
+        hub = Busy()
+        with tempfile.TemporaryDirectory() as d:
+            (pathlib.Path(d) / "harmony-hub-rootfs.sqfs").write_bytes(b"R" * 1024)
+            inst = ik.Installer(hub, pathlib.Path(d), pathlib.Path(d), None, pathlib.Path(d))
+            with self.assertRaises(SystemExit) as ctx:
+                inst.update()
+        self.assertIn("an update runs", str(ctx.exception))
+        self.assertFalse([c for c in hub.cmds if "killall" in c], hub.cmds)
+
+
 class DatacacheImage(unittest.TestCase):
     def test_backup_and_factory_fresh(self):
         with tempfile.TemporaryDirectory() as d:
