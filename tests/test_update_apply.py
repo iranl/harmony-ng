@@ -64,7 +64,8 @@ exit 0
 
 # cp that stands in for a full flash: it writes half of the file and fails when the target is
 # $UPD_FAIL_CP (with or without .new), or when a copy into $UPD_DATA_DIR would take the files there
-# past $UPD_DATA_BUDGET bytes (the target's old content does not count: cp truncates it first)
+# past $UPD_DATA_BUDGET bytes (the target's old content does not count: cp truncates it first), or
+# a copy into $UPD_CACHE_DIR past $UPD_CACHE_BUDGET bytes
 FAKE_CP = """#!/bin/sh
 for last; do :; done
 for src; do break; done
@@ -74,6 +75,18 @@ if [ -n "$UPD_FAIL_CP" ] && [ "$name" = "$UPD_FAIL_CP" ]; then
   full=1
 fi
 case "$last" in
+  "$UPD_CACHE_DIR"/*)
+    # every source counts (cp -rf DIR/* /cache/www/ as well), an overwritten file twice
+    if [ -n "$UPD_CACHE_BUDGET" ]; then
+      add=0
+      for a; do
+        [ "$a" = "$last" ] && break
+        case "$a" in -*) continue ;; esac
+        add=$((add + $(du -sb "$a" | cut -f1)))
+      done
+      used=$(find "$UPD_CACHE_DIR" -type f ! -path "$last" -printf '%s\\n' | awk '{s += $1} END {print s + 0}')
+      [ $((used + add)) -gt "$UPD_CACHE_BUDGET" ] && full=1
+    fi ;;
   "$UPD_DATA_DIR"/*)
     if [ -n "$UPD_DATA_BUDGET" ] && [ -f "$src" ]; then
       used=$(find "$UPD_DATA_DIR" -type f ! -path "$last" -printf '%s\\n' | awk '{s += $1} END {print s + 0}')
@@ -207,13 +220,15 @@ class UpdateApply(unittest.TestCase):
                 out[rel] = md5(p)
         return out
 
-    def run_apply(self, fail_cp: str = "", data_budget: int = 0) -> subprocess.CompletedProcess[str]:
+    def run_apply(self, fail_cp: str = "", data_budget: int = 0, cache_budget: int = 0) -> subprocess.CompletedProcess[str]:
         env = {
             "PATH": f"{self.root / 'fakebin'}:/usr/bin:/bin",
             "UPD_SERVE": str(self.root / "serve"),
             "UPD_FAIL_CP": fail_cp,
             "UPD_DATA_DIR": str(self.root / "data"),
             "UPD_DATA_BUDGET": str(data_budget) if data_budget else "",
+            "UPD_CACHE_DIR": str(self.root / "cache"),
+            "UPD_CACHE_BUDGET": str(cache_budget) if cache_budget else "",
         }
         return subprocess.run(["sh", str(self.script), "apply", REPO], capture_output=True, text=True, timeout=60, env=env)
 
@@ -384,6 +399,96 @@ class UpdateApply(unittest.TestCase):
         self.assert_new_installed()
         self.assertEqual(self.version(), NEW_VER)
         self.assertEqual(self.leftovers(), [])
+
+    # /cache (mtdblock5, 5120 KB) of a Hub on v3.1.0 measured on 2026-11-28: the packed icon
+    # archive, BusyBox, the web UI and the modules, 828 KB free
+    CACHE_SIZES = {"icons.tar.gz": 1653377, "bin/busybox": 1305656, "modules/all.ko": 361472,
+                   "www/assets/index-old.js.gz": 413696, "www/assets/remote_render.wasm.gz": 98304,
+                   "www/index.html.gz": 57344, "www/assets/rest.gz": 36864}
+    CACHE_FREE = 828 * 1024
+
+    def full_cache(self) -> int:
+        """The measured /cache: returns the byte budget that leaves CACHE_FREE free. BusyBox is
+        the harness's own stand-in, padded to the real size (update.sh runs it)."""
+        for rel, size in self.CACHE_SIZES.items():
+            path = self.root / "cache" / rel
+            if rel == "bin/busybox":
+                self.write(path, FAKE_BUSYBOX + "#" * (size - len(FAKE_BUSYBOX) - 1) + "\n", 0o755)
+            else:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(b"o" * size)
+        used = sum(p.stat().st_size for p in (self.root / "cache").rglob("*") if p.is_file())
+        # the release's web UI: about the size of the old one, new hashed names
+        del self.new_files["www/assets/index-new.js.gz"]
+        for rel, size in (("www/assets/index-new.js.gz", 413696), ("www/assets/remote_render.wasm.gz", 98304),
+                          ("www/index.html.gz", 57344), ("www/assets/rest.gz", 36864)):
+            self.new_files[rel] = "n" * size
+        del self.new_files["icons.tar.gz"]  # the OTA package has no icon archive
+        return used + self.CACHE_FREE
+
+    def test_full_cache_stops_on_a_changed_busybox(self):
+        """v3.1.0 to v3.1.1: a bin/busybox that differs (only in its banner date) needs a whole
+        busybox.new beside the old one, which the full /cache does not have: the update stops,
+        every file whole, version old"""
+        budget = self.full_cache()
+        self.new_files["bin/busybox"] = FAKE_BUSYBOX + "#" * (self.CACHE_SIZES["bin/busybox"] - len(FAKE_BUSYBOX) - 2) + "x\n"
+        self.serve_bundle()
+        bb = (self.root / "cache/bin/busybox").read_bytes()
+        r = self.run_apply(cache_budget=budget)
+        self.assertNotEqual(r.returncode, 0, r.stdout)
+        self.assertIn("Could not write " + str(self.root / "cache/bin/busybox.new"), r.stdout)
+        self.assertEqual((self.root / "cache/bin/busybox").read_bytes(), bb)
+        self.assertEqual(self.version(), OLD_VER)
+        self.assertEqual(self.leftovers(), [])
+
+    def test_full_cache_package_without_busybox(self):
+        """A package without bin/busybox (scripts/publish_ota.py from 3.1.2 on): the installed
+        BusyBox and icon archive stay untouched, the web UI fits, the update completes"""
+        budget = self.full_cache()
+        del self.new_files["bin/busybox"]
+        self.serve_bundle()
+        bb = (self.root / "cache/bin/busybox").read_bytes()
+        icons = md5(self.root / "cache/icons.tar.gz")
+        r = self.run_apply(cache_budget=budget)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual((self.root / "cache/bin/busybox").read_bytes(), bb)
+        self.assertEqual(md5(self.root / "cache/icons.tar.gz"), icons)
+        self.assertEqual((self.root / "cache/www/assets/index-new.js.gz").read_text(), self.new_files["www/assets/index-new.js.gz"])
+        self.assertFalse((self.root / "cache/www/assets/index-old.js.gz").exists())
+        self.assertEqual((self.data / "bin/hub_daemon").read_text(), self.new_files["bin/hub_daemon"])
+        self.assertEqual(self.version(), NEW_VER)
+        self.assertEqual(self.leftovers(), [])
+
+    def test_publish_ota_package_has_no_busybox(self):
+        """scripts/publish_ota.py: bin/busybox stays out of hub_ota.tar.gz and its manifest, the
+        Hub binaries and the SSH server go in"""
+        import json
+        import sys
+        sys.path.insert(0, str(REPO_DIR / "scripts"))
+        import publish_ota
+        src = self.root / "src"
+        hub = src / "hub"
+        for name in ("hub_util", "hub_daemon", "busybox", "dropbearmulti", "libbearssl.so.0"):
+            self.write(hub / name, f"{name}\n", 0o755)
+        self.write(src / "payload/scripts/update.sh", "#!/bin/sh\n", 0o755)
+        saved = {k: getattr(publish_ota, k) for k in ("REPO_ROOT", "MIPS_SEARCH_PATHS", "ARM_SEARCH_PATHS", "WWW_SEARCH_PATHS")}
+        try:
+            publish_ota.REPO_ROOT = src
+            publish_ota.MIPS_SEARCH_PATHS = [hub]
+            publish_ota.ARM_SEARCH_PATHS = [src / "arm"]
+            publish_ota.WWW_SEARCH_PATHS = [src / "www"]
+            out = self.root / "out"
+            publish_ota.package_ota(out, "3.1.2")
+        finally:
+            for k, v in saved.items():
+                setattr(publish_ota, k, v)
+        with tarfile.open(out / "hub_ota.tar.gz") as tar:
+            names = tar.getnames()
+        self.assertIn("bin/hub_daemon", names)
+        self.assertIn("bin/dropbearmulti_ed25519", names)
+        self.assertNotIn("bin/busybox", names)
+        manifest = json.loads((out / "manifest.json").read_text())
+        self.assertFalse([f for f in manifest["files"] if "busybox" in f], manifest["files"])
 
     def test_web_ui_failure_keeps_version(self):
         self.serve_bundle()
