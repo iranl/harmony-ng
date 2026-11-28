@@ -218,8 +218,14 @@ def package_ota(output_dir: Path, version: str, ota_installable: bool = True, ch
         # Version
         ver_file = (output_dir / "v2" / "VERSION") if (major >= 2 and (output_dir / "v2" / "VERSION").exists()) else (output_dir / "VERSION")
         tar.add(ver_file, arcname="VERSION")
-        # Binaries
-        for bname in HUB_BINARIES + ["busybox", "dropbearmulti"]:
+        # Binaries. No BusyBox: every 3.x Hub has BusyBox 1.36.1 with this configuration (a 3.x
+        # Hub was installed by deploy_hub.py, and update.sh refuses another major version), and
+        # the builds differed only in the date in its banner. Each package still carried a
+        # "changed" bin/busybox, which update.sh (of every 3.x version: the installed one runs
+        # the install) writes as /cache/bin/busybox.new beside the old copy: 1.3 MB that a /cache
+        # holding the packed icon archive does not have, so the update stopped there (v3.1.0 to
+        # v3.1.1). Without the file every update.sh skips it. The release bundle keeps it.
+        for bname in HUB_BINARIES + ["dropbearmulti"]:
             src = find_candidate_file(bname, MIPS_SEARCH_PATHS)
             if src and src.exists():
                 # The SSH server takes Ed25519 user keys only. The update.sh of v2.5.3 and older
