@@ -661,7 +661,8 @@
     "usb_wifi_adapter_turned_on",
     "usb_wifi_adapter_turned_off",
     "usb_wifi_adapter_in_use",
-    "usb_wifi_adapter_not_found"
+    "usb_wifi_adapter_not_found",
+    "plg_needs_version"
   ],
   "fr": [
     "map_action_help",
@@ -1324,7 +1325,8 @@
     "usb_wifi_adapter_turned_on",
     "usb_wifi_adapter_turned_off",
     "usb_wifi_adapter_in_use",
-    "usb_wifi_adapter_not_found"
+    "usb_wifi_adapter_not_found",
+    "plg_needs_version"
   ],
   "nl": [
     "map_action_help",
@@ -1987,7 +1989,8 @@
     "usb_wifi_adapter_turned_on",
     "usb_wifi_adapter_turned_off",
     "usb_wifi_adapter_in_use",
-    "usb_wifi_adapter_not_found"
+    "usb_wifi_adapter_not_found",
+    "plg_needs_version"
   ],
   "es": [
     "map_action_help",
@@ -2650,7 +2653,8 @@
     "usb_wifi_adapter_turned_on",
     "usb_wifi_adapter_turned_off",
     "usb_wifi_adapter_in_use",
-    "usb_wifi_adapter_not_found"
+    "usb_wifi_adapter_not_found",
+    "plg_needs_version"
   ],
   "it": [
     "map_action_help",
@@ -3313,6 +3317,7 @@
     "usb_wifi_adapter_turned_on",
     "usb_wifi_adapter_turned_off",
     "usb_wifi_adapter_in_use",
-    "usb_wifi_adapter_not_found"
+    "usb_wifi_adapter_not_found",
+    "plg_needs_version"
   ]
 }

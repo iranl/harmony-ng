@@ -935,7 +935,14 @@
     "usb_storage_disable_btn",
     "usb_storage_disable_confirm",
     "usb_storage_busy",
-    "usb_storage_failed"
+    "usb_storage_failed",
+    "plg_needs_version",
+    "update_channel",
+    "update_channel_stable",
+    "update_channel_beta",
+    "update_channel_beta_warn",
+    "update_bundle_only",
+    "update_open_release"
   ],
   "fr": [
     "map_action_help",
@@ -1872,7 +1879,14 @@
     "usb_storage_disable_btn",
     "usb_storage_disable_confirm",
     "usb_storage_busy",
-    "usb_storage_failed"
+    "usb_storage_failed",
+    "plg_needs_version",
+    "update_channel",
+    "update_channel_stable",
+    "update_channel_beta",
+    "update_channel_beta_warn",
+    "update_bundle_only",
+    "update_open_release"
   ],
   "nl": [
     "map_action_help",
@@ -2809,7 +2823,14 @@
     "usb_storage_disable_btn",
     "usb_storage_disable_confirm",
     "usb_storage_busy",
-    "usb_storage_failed"
+    "usb_storage_failed",
+    "plg_needs_version",
+    "update_channel",
+    "update_channel_stable",
+    "update_channel_beta",
+    "update_channel_beta_warn",
+    "update_bundle_only",
+    "update_open_release"
   ],
   "es": [
     "map_action_help",
@@ -3746,7 +3767,14 @@
     "usb_storage_disable_btn",
     "usb_storage_disable_confirm",
     "usb_storage_busy",
-    "usb_storage_failed"
+    "usb_storage_failed",
+    "plg_needs_version",
+    "update_channel",
+    "update_channel_stable",
+    "update_channel_beta",
+    "update_channel_beta_warn",
+    "update_bundle_only",
+    "update_open_release"
   ],
   "it": [
     "map_action_help",
@@ -4683,6 +4711,13 @@
     "usb_storage_disable_btn",
     "usb_storage_disable_confirm",
     "usb_storage_busy",
-    "usb_storage_failed"
+    "usb_storage_failed",
+    "plg_needs_version",
+    "update_channel",
+    "update_channel_stable",
+    "update_channel_beta",
+    "update_channel_beta_warn",
+    "update_bundle_only",
+    "update_open_release"
   ]
 }

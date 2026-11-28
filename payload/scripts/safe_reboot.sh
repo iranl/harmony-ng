@@ -2,6 +2,14 @@
 # Safe reboot script for Harmony Hub (Atheros AR9330)
 # Prevents warm reset SPI arbiter / NOR flash bus lockups.
 
+# The last update could not write the Linux 6.18 kernel and the kernel partition holds no
+# bootable kernel (update.sh apply_kernel6): a restart would not come back. Refused (nothing
+# stopped) unless --force. Exit 0: the API routes call "safe_reboot.sh || reboot -f".
+if [ -e /tmp/harmony_kernel_incomplete ] && [ "$1" != "--force" ]; then
+  echo "safe_reboot: the kernel partition is incomplete (the last update could not write it): not restarting. Run the update again, or the install tool from a PC; --force restarts anyway." >&2
+  exit 0
+fi
+
 # 0. Stop the init.sh supervisor loops first: they restart a killed daemon after 5 s, which would
 #    put hub_rf back on /dev/rfspi inside the reboot window below (same steps as "init.sh stop")
 touch /tmp/harmony_stop 2>/dev/null || true

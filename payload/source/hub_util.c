@@ -279,6 +279,9 @@ static int run_ota_verify(int argc, char **argv) {
  * Subcommand: flash-image [--dry-run] <uImage> /dev/mtdN [/dev/mtdN+1]
  * Writes a kernel uImage over the kernel partitions (only those named "kernel" and "kernel2",
  * in flash order), block by block with read-back (flash_image.c).
+ * Exit code: 0 written; 3 refused or failed before anything was erased or written (the
+ * partitions are as they were: update.sh then keeps the old kernel); 1 failed after the flash
+ * may have changed (the header block is erased first: no bootable kernel); 2 usage.
  * ========================================================================= */
 /* partition name of /dev/mtdN from /proc/mtd ("mtdN: size erasesize \"name\"") */
 static int mtd_name(int num, char *name, size_t len) {
@@ -353,11 +356,11 @@ static int run_flash_image(int argc, char **argv) {
     /* the CC2544 shares the SPI bus with the flash (AGENTS.md) */
     if (!dry && (process_running("hub_rf") || process_running("hub_btstack"))) {
         fprintf(stderr, "flash-image: stop hub_rf and hub_btstack first (killall -9)\n");
-        return 1;
+        return 3;
     }
 
     FILE *f = fopen(image, "rb");
-    if (!f) { perror(image); return 1; }
+    if (!f) { perror(image); return 3; }
     uint8_t *img = malloc(4u << 20);
     size_t len = img ? fread(img, 1, 4u << 20, f) : 0;
     int more = fgetc(f) != EOF;
@@ -366,23 +369,23 @@ static int run_flash_image(int argc, char **argv) {
     if (!img || len == 0 || more) {
         fprintf(stderr, "flash-image: %s is empty or over 4 MB\n", image);
         free(img);
-        return 1;
+        return 3;
     }
     int root = memcmp(img, "hsqs", 4) == 0;
     if (root ? squashfs_check(img, len, SQUASHFS_XZ, err, sizeof(err))
              : uimage_check(img, len, err, sizeof(err))) {
         fprintf(stderr, "flash-image: %s: %s\n", image, err);
         free(img);
-        return 1;
+        return 3;
     }
     if (root && nparts != 1) {
         fprintf(stderr, "flash-image: a root file system goes to one partition\n");
         free(img);
-        return 1;
+        return 3;
     }
 
     struct flash_part parts[2];
-    int prev = -1, rc = 1;
+    int prev = -1, rc = 3;   /* 3 until the flash may have changed */
     for (int i = 0; i < nparts; i++) parts[i].fd = -1;
     for (int i = 0; i < nparts; i++) {
         const char *dev = argv[first + 1 + i];
@@ -434,8 +437,11 @@ static int run_flash_image(int argc, char **argv) {
     }
     const struct flash_ops ops = flash_mtd_ops;
     int written;
-    if (flash_write_image(parts, nparts, &ops, img, len, &written, err, sizeof(err)) != 0) {
-        fprintf(stderr, "flash-image: %s (%d blocks were rewritten)\n", err, written);
+    int fr = flash_write_image(parts, nparts, &ops, img, len, &written, err, sizeof(err));
+    if (fr != 0) {
+        fprintf(stderr, "flash-image: %s (%d blocks were rewritten%s)\n", err, written,
+                fr == -2 ? ", nothing erased or written" : "");
+        rc = flash_exit_code(fr);
         goto out;
     }
     sync();

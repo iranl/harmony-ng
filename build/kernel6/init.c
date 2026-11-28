@@ -16,7 +16,8 @@
  * Written, the file goes; refused or failed, it becomes rootfs.sqfs.failed.
  *
  * Fallback boot (the root partition holds no XZ squashfs, or its boot failed): /cache and
- * /mnt/data mounted, /cache/bin/busybox sh /cache/kernel6/rc.sh (a static BusyBox: rescue only).
+ * /mnt/data mounted, /cache/kernel6/busybox sh /cache/kernel6/rc.sh (a static BusyBox: rescue
+ * only; /cache/bin/busybox when that copy is missing).
  *
  * Data and cache on a USB stick (build/kernel6/usb_storage.sh, set up by the user): with
  * /cache/kernel6/usb-storage (the stick's UUID) the root file system's usb_storage.sh, chrooted in
@@ -222,8 +223,12 @@ static void write_pending_root(const char *pending) {
         part.size = mi.size;
         part.erasesize = mi.erasesize;
         /* a flash error may pass (blocks that match are skipped): three tries in this boot */
-        for (int t = 0; t < 3 && !ok; t++)
+        int total = 0;
+        for (int t = 0; t < 3 && !ok; t++) {
             ok = flash_write_image(&part, 1, &flash_mtd_ops, img, st.st_size, &written, err, sizeof(err)) == 0;
+            total += written;
+        }
+        written = total;
         flash_error = !ok;
     }
     if (fd >= 0) close(fd);

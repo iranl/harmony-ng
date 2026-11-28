@@ -3,6 +3,9 @@
  * archive come from. Empty means the official OTA branch.
  */
 export const DEFAULT_OTA_URL = 'https://raw.githubusercontent.com/iranl/harmony-ng/ota4';
+/** Pre-releases and drafts (the beta channel), and the v3 releases' branch (VERSION_V4 there). */
+export const BETA_OTA_URL = 'https://raw.githubusercontent.com/iranl/harmony-ng/ota-beta';
+export const V3_OTA_URL = 'https://raw.githubusercontent.com/iranl/harmony-ng/ota';
 
 let current = '';
 

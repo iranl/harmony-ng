@@ -5,6 +5,7 @@
 #include "cJSON.h"
 #include "wpa_conf.h"
 #include "wifi_config.h"
+#include "http_api_ota.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -401,6 +402,14 @@ int http_api_network_handle(int client_fd, const char *method, const char *clean
 
                 const char *app_mode = (p_app && cJSON_IsString(p_app)) ? p_app->valuestring : "save";
                 int should_apply = (strcmp(app_mode, "reconfigure") == 0 || strcmp(app_mode, "apply") == 0 || strcmp(app_mode, "1") == 0 || strcmp(app_mode, "reboot") == 0);
+                if (strcmp(app_mode, "reboot") == 0 && ota_kernel_incomplete()) {
+                    /* the save would end in a reboot, and the kernel partition is incomplete */
+                    cJSON_Delete(params);
+                    send_json_error(client_fd, 409, "The last update could not write the kernel: the Hub would not start. "
+                                    "Run the update again first. Nothing was saved.");
+                    close(client_fd);
+                    return 1;
+                }
 
                 if (p_pass && cJSON_IsString(p_pass) && p_pass->valuestring[0]) {
                     snprintf(esc_pass, sizeof(esc_pass), "%s", p_pass->valuestring);
@@ -443,7 +452,11 @@ int http_api_network_handle(int client_fd, const char *method, const char *clean
                 }
 
                 if (reboot_after) {
+#ifndef TEST_HARNESS
                     system("/data/harmony/bin/safe_reboot.sh 2>/dev/null || (killall -9 hub_rf hub_btstack 2>/dev/null; /data/harmony/bin/hub_sync 2>/dev/null; sleep 2; reboot -f) &");
+#else
+                    printf("[*] reboot (test build, not run)\n"); /* never reboot the test host */
+#endif
                 }
 
                 cJSON_Delete(params);
@@ -497,6 +510,13 @@ int http_api_network_handle(int client_fd, const char *method, const char *clean
         cJSON_Delete(params);
         if (!action[0]) {
             send_json_error(client_fd, 400, "action must be scan, setup or disable");
+            close(client_fd);
+            return 1;
+        }
+        if (strcmp(action, "setup") == 0 && ota_kernel_incomplete()) {
+            /* the setup ends in a reboot, and the kernel partition is incomplete */
+            send_json_error(client_fd, 409, "The last update could not write the kernel: the Hub would not start. "
+                            "Run the update again first. Nothing was changed.");
             close(client_fd);
             return 1;
         }
