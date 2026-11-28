@@ -1713,11 +1713,15 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
     try {
       let pluginDef = null;
       if (picked.includes('plugin')) {
-        if (stat) stat.textContent = tf('plg_downloading_installing', { id: tpl.transports.plugin?.id || '' });
-        /* reports itself why not: not offered (toast), declined, or the install failed (toast) */
-        pluginDef = await this.ensurePluginInstalled(tpl.transports.plugin?.id);
+        const pid = tpl.transports.plugin?.id || '';
+        /* nothing in the status line while the dialog asks; the reason stays in the pane */
+        if (stat) stat.textContent = '';
+        const report = { onInstall: () => { if (stat) stat.textContent = tf('plg_downloading_installing', { id: pid }); } };
+        pluginDef = await this.ensurePluginInstalled(pid, report);
         if (!pluginDef) {
-          if (stat) stat.textContent = '';
+          if (report.reason === 'failed') fail(tf('plg_installation_failed', { error: report.error }));
+          else if (report.reason === 'not_offered') fail(tf('combined_plugin_not_found', { id: pid }));
+          else if (stat) stat.textContent = '';
           return;
         }
       }

@@ -12,6 +12,7 @@
 // - template text is shown escaped, in the list and in the setup pane
 // - the setup pane: unique name prefilled, inputs by field type; a bad number is reported there;
 //   Create is disabled while saving; Close empties the fields (a typed secret goes)
+// - the plugin step: nothing in the status line while the dialog asks, a failed install says why
 // - the MQTT topic level comes from the name without separators; the fetches have a time limit
 // Runs in Node with a stand-in DOM and a stubbed fetch: no browser, no Hub.
 import assert from 'node:assert/strict';
@@ -286,6 +287,45 @@ await t.check('MQTT topic level without separators; fetches have a time limit', 
   AbortSignal.timeout = orig;
   assert.ok(signals.length >= 1 && signals.every(x => x instanceof AbortSignal), 'every fetch has a signal');
   assert.ok(asked.length >= 1 && asked.every(ms => ms > 0 && ms <= 15000), 'a time limit: ' + asked);
+});
+
+await t.check('plugin step: the status waits for the dialog, a failed install stays in the pane', async () => {
+  const { HarmonyAppPlugins } = await import('../android-app/src/app/app_plugins.js');
+  const { tf: trf } = await import('../android-app/src/i18n.js');
+  const node = id => {
+    let n = document.getElementById(id);
+    if (!n) { n = document.createElement(id.startsWith('btn') ? 'button' : 'div'); n.setAttribute('id', id); body.appendChild(n); }
+    return n;
+  };
+  const modal = node('confirmModal');
+  document.addEventListener ||= () => {};
+  document.removeEventListener ||= () => {};
+  for (const id of ['confirmModalMessage', 'btnConfirmOk', 'btnConfirmCancel']) node(id);
+  const stub = app.ensurePluginInstalled;
+  Object.assign(app, {
+    ensurePluginInstalled: HarmonyAppPlugins.prototype.ensurePluginInstalled,
+    installPluginWithFallback: HarmonyAppPlugins.prototype.installPluginWithFallback,
+    installedPlugins: [], updateDeviceStudioPluginTypes() {}, async refreshPluginsList() {}, switchPluginTab() {}
+  });
+  app.client.getPluginMarketplace = async () => [{ id: 'demo-plug', download_url: 'https://example.invalid/p.tgz' }];
+  app.client.getPlugins = async () => [];
+  app.client.installPlugin = async () => { const e = new Error('Not enough flash space'); e.status = 507; throw e; };
+  const stat = document.getElementById('tplSetupStatus');
+  const tick = () => new Promise(r => setTimeout(r, 10));
+  for (const [answer, want] of [['btnConfirmOk', trf('plg_installation_failed', { error: 'Not enough flash space' })], ['btnConfirmCancel', '']]) {
+    stat.innerHTML = '';
+    calls.length = 0;
+    const p = app.createDeviceFromTemplate();
+    await tick();
+    assert.equal(modal.style.display, 'flex', 'the dialog asks');
+    assert.equal(stat.textContent + stat.innerHTML, '', 'nothing in the status line while it asks');
+    await document.getElementById(answer).click();
+    await p;
+    if (want) assert.ok(stat.innerHTML.includes(want), stat.innerHTML);
+    else assert.equal(stat.textContent, '', 'No: an empty status');
+    assert.equal(calls.filter(c => c.url.includes('/api/new-device')).length, 0, 'no device');
+  }
+  app.ensurePluginInstalled = stub;
 });
 
 console.warn = quietWarn;
