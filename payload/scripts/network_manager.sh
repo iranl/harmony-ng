@@ -400,23 +400,44 @@ stop_eth() {
 NET_DIR=/sys/class/net
 USB_DEV_DIR=/sys/bus/usb/devices
 USB_ROLE=/sys/bus/platform/devices/1b000000.usb/ci_hdrc.0/role
+PROC_MODULES=/proc/modules
+# the driver behind a network interface (empty when there is none)
+iface_driver() {
+  _l=$(readlink "$NET_DIR/$1/device/driver" 2>/dev/null)
+  echo "${_l##*/}"
+}
+# Each step is checked and the marker goes last, once ath0 is ath9k's: a run that failed or was
+# cut short (network_manager.sh apply kills the monitor with -9) is taken up again by the next
+# 3 s cycle. Failures are logged once per kind, not every cycle.
 adapter_fallback() {
   [ -s "$WIFI_ADAPTER_FILE" ] || return 1
-  [ -e "$NET_DIR/ath0" ] && return 1
   _drv=$(cat "$WIFI_ADAPTER_FILE")
-  log "USB Wi-Fi adapter ($_drv) unplugged: back to the built-in Wi-Fi"
-  rm -f "$WIFI_ADAPTER_FILE"
-  killall wpa_supplicant 2>/dev/null
-  kill -9 $(cat /var/run/udhcpc.ath0.pid 2>/dev/null) 2>/dev/null
-  rm -f /var/run/udhcpc.ath0.pid
-  modprobe -r "$_drv" 2>/dev/null
-  if ! modprobe ath9k; then
-    log "Built-in Wi-Fi driver (ath9k) did not load"
-    return 0
+  if [ -e "$NET_DIR/ath0" ]; then
+    # the adapter's ath0: still plugged in. ath9k's: an earlier run got that far
+    [ "$(iface_driver ath0)" = ath9k ] || return 1
+  else
+    [ -n "$adapter_fallback_seen" ] || log "USB Wi-Fi adapter ($_drv) unplugged: back to the built-in Wi-Fi"
+    adapter_fallback_seen=1
+    killall wpa_supplicant 2>/dev/null
+    kill -9 $(cat /var/run/udhcpc.ath0.pid 2>/dev/null) 2>/dev/null
+    rm -f /var/run/udhcpc.ath0.pid
+    _unloaded=1
+    if grep -q "^$(echo "$_drv" | tr - _) " "$PROC_MODULES" 2>/dev/null && ! modprobe -r "$_drv" 2>/dev/null; then
+      _unloaded=0
+      [ "$adapter_fallback_err" = unload ] || log "USB Wi-Fi adapter driver ($_drv) did not unload: trying again"
+      adapter_fallback_err=unload
+    fi
+    if ! modprobe ath9k; then
+      [ "$adapter_fallback_err" = ath9k ] || log "Built-in Wi-Fi driver (ath9k) did not load: trying again"
+      adapter_fallback_err=ath9k
+      return 0
+    fi
+    _i=0
+    while [ ! -e "$NET_DIR/wlan0" ] && [ ! -e "$NET_DIR/ath0" ] && [ $_i -lt 25 ]; do sleep 0.2; _i=$((_i + 1)); done
+    # with the adapter's driver still there, wlan0 may be the adapter come back: not renamed
+    [ $_unloaded = 1 ] && [ -e "$NET_DIR/wlan0" ] && [ ! -e "$NET_DIR/ath0" ] && ip link set wlan0 name ath0
+    [ "$(iface_driver ath0)" = ath9k ] || return 0
   fi
-  _i=0
-  while [ ! -e "$NET_DIR/wlan0" ] && [ ! -e "$NET_DIR/ath0" ] && [ $_i -lt 25 ]; do sleep 0.2; _i=$((_i + 1)); done
-  [ -e "$NET_DIR/wlan0" ] && ip link set wlan0 name ath0
   ensure_wifi
   # the port: device mode only when nothing is plugged in any more
   if ls -d "$USB_DEV_DIR"/*-[1-9]* >/dev/null 2>&1; then
@@ -427,6 +448,10 @@ adapter_fallback() {
     log "USB port back to device mode"
     sh "$USB_GADGET_SH" start >> "$LOG" 2>&1 || log "USB device mode did not start"
   fi
+  rm -f "$WIFI_ADAPTER_FILE"
+  log "Built-in Wi-Fi (ath9k) is ath0 again"
+  adapter_fallback_seen=""
+  adapter_fallback_err=""
   return 0
 }
 

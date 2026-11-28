@@ -247,31 +247,45 @@ class NetworkManagerScript(unittest.TestCase):
         log = self.root / "tmp" / "harmony-network.log"
         return log.read_text() if log.exists() else ""
 
-    def adapter_env(self, usb_devices: bool) -> str:
+    def adapter_env(self, usb_devices: bool, ath9k_fails: int = 0, unload_fails: bool = False) -> str:
         net = self.root / "net"
         usb = self.root / "usb"
+        drivers = self.root / "drivers"
         net.mkdir(exist_ok=True)
         usb.mkdir(exist_ok=True)
+        for d in ("ath9k", "rtw88_8822bu", "mt76x2u"):
+            (drivers / d).mkdir(parents=True, exist_ok=True)
         if usb_devices:
             (usb / "1-1").mkdir(exist_ok=True)
         (self.root / "role").write_text("host\n")
+        (self.root / "modules").write_text("rtw88_8822bu 98304 0 - Live 0x0\nmt76x2u 65536 0 - Live 0x0\n")
+        (self.root / "ath9k_fails").write_text(str(ath9k_fails))
         gadget = self.root / "usb_gadget.sh"
         gadget.write_text("echo GADGET_$1\n")
+        # modprobe ath9k: wlan0 with ath9k as its driver (fails while ath9k_fails > 0)
         return (f"NET_DIR='{net}'; USB_DEV_DIR='{usb}'; USB_ROLE='{self.root}/role'; USB_GADGET_SH='{gadget}'\n"
-                f"modprobe() {{ echo MODPROBE $*; [ \"$1\" = ath9k ] && mkdir -p '{net}/wlan0'; return 0; }}\n"
+                f"PROC_MODULES='{self.root}/modules'\n"
+                f"modprobe() {{ echo MODPROBE $*; if [ \"$1\" = -r ]; then {'return 1' if unload_fails else 'return 0'}; fi\n"
+                f"  n=$(cat '{self.root}/ath9k_fails'); if [ \"$1\" = ath9k ] && [ \"$n\" -gt 0 ]; then echo $((n - 1)) > '{self.root}/ath9k_fails'; return 1; fi\n"
+                f"  [ \"$1\" = ath9k ] && mkdir -p '{net}/wlan0/device' && ln -sfn '{drivers}/ath9k' '{net}/wlan0/device/driver'; return 0; }}\n"
                 f"ip() {{ echo IP $*; mv '{net}/wlan0' '{net}/ath0'; }}\n"
-                "ensure_wifi() { echo ENSURE_WIFI; }\nkillall() { echo KILLALL $*; }\n")
+                "ensure_wifi() { echo ENSURE_WIFI; }\nkillall() { echo KILLALL $*; }\nsleep() { :; }\n")
+
+    def adapter_ath0(self, driver: str) -> None:
+        dev = self.root / "net" / "ath0" / "device"
+        dev.mkdir(parents=True, exist_ok=True)
+        (dev / "driver").symlink_to(self.root / "drivers" / driver)
 
     def test_adapter_unplugged_back_to_builtin_wifi(self):
         # ath0 of the adapter still there: nothing happens
         (self.root / "tmp" / "harmony_wifi_adapter").write_text("rtw88_8822bu\n")
         env = self.adapter_env(usb_devices=False)
-        (self.root / "net" / "ath0").mkdir()
+        self.adapter_ath0("rtw88_8822bu")
         out = self.run_sh(env + "adapter_fallback && echo FELL_BACK; true")
         self.assertNotIn("FELL_BACK", out)
         # unplugged: the adapter's driver goes, ath9k becomes ath0, Wi-Fi restarts on the stored
         # networks, and with nothing on the port it is a USB device again
-        (self.root / "net" / "ath0").rmdir()
+        shutil.rmtree(self.root / "net" / "ath0")
         out = self.run_sh(env + "adapter_fallback && echo FELL_BACK")
         self.assertIn("FELL_BACK", out)
         self.assertIn("MODPROBE -r rtw88_8822bu", out)
@@ -312,6 +326,42 @@ class NetworkManagerScript(unittest.TestCase):
         self.run_sh(self.wifi_up_env(0) + "FALLBACK_SCAN_CYCLES=3\n"
                     "for i in 1 2 3 4 5 6 7; do monitor_wifi; done")
         self.assertFalse(scans.exists())
+
+    def test_adapter_fallback_retried_until_done(self):
+        # ath9k does not load the first time: the marker stays, nothing is half done, the next
+        # cycle finishes the job; the failure is logged once
+        marker = self.root / "tmp" / "harmony_wifi_adapter"
+        marker.write_text("rtw88_8822bu\n")
+        env = self.adapter_env(usb_devices=False, ath9k_fails=2)
+        out = self.run_sh(env + "adapter_fallback; adapter_fallback; adapter_fallback && echo FELL_BACK")
+        self.assertIn("FELL_BACK", out)
+        self.assertTrue((self.root / "net" / "ath0").exists(), "ath0 of ath9k in the end")
+        self.assertFalse(marker.exists(), "the marker goes once ath0 is ath9k's")
+        self.assertEqual(out.count("ENSURE_WIFI"), 1)
+        self.assertEqual(self.netlog().count("did not load"), 1, "logged once, not every cycle")
+
+    def test_adapter_fallback_cut_after_the_rename_is_finished(self):
+        # killed after ath9k became ath0 (marker still there): the next cycle restarts Wi-Fi and
+        # removes the marker, without touching the drivers again
+        marker = self.root / "tmp" / "harmony_wifi_adapter"
+        marker.write_text("rtw88_8822bu\n")
+        env = self.adapter_env(usb_devices=False)
+        self.adapter_ath0("ath9k")
+        out = self.run_sh(env + "adapter_fallback && echo FELL_BACK")
+        self.assertIn("FELL_BACK", out)
+        self.assertIn("ENSURE_WIFI", out)
+        self.assertNotIn("MODPROBE", out)
+        self.assertFalse(marker.exists())
+
+    def test_adapter_driver_not_unloaded_no_rename(self):
+        # modprobe -r failed: wlan0 may be the adapter come back, so it is not renamed ath0
+        marker = self.root / "tmp" / "harmony_wifi_adapter"
+        marker.write_text("rtw88_8822bu\n")
+        env = self.adapter_env(usb_devices=False, unload_fails=True)
+        out = self.run_sh(env + "adapter_fallback")
+        self.assertNotIn("IP link set", out)
+        self.assertNotIn("ENSURE_WIFI", out)
+        self.assertTrue(marker.exists(), "tried again next cycle")
 
     def test_onboard_ethernet_ignores_usb_port(self):
         self.conf.write_text('ETH_ENABLED=1\nETH_MODE="dhcp"\n')
