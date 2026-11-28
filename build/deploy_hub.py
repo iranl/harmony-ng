@@ -227,6 +227,11 @@ class HubDeployer:
     def run_ssh(self, cmd_str: str) -> subprocess.CompletedProcess[str]:
         return subprocess.run(self.get_ssh_cmd(cmd_str), capture_output=True, text=True)
 
+    def kernel_incomplete(self) -> bool:
+        """The Hub's last update left the kernel partition without a bootable kernel (update.sh)"""
+        res = self.run_ssh("[ -e /tmp/harmony_kernel_incomplete ] && echo incomplete")
+        return res.stdout.strip() == "incomplete"
+
     def ed25519_login_problem(self) -> str | None:
         """Why the Ed25519-only server would lock this PC out, or None. root's authorized_keys must
         hold an Ed25519 key, and this PC must log in with one (an Ed25519 line of another PC lets
@@ -916,12 +921,20 @@ class HubDeployer:
         if not self.dry_run:
             self.run_ssh("chmod 755 /cache/www /cache/www/assets 2>/dev/null || true")
 
-        # 5. Safe reboot OR hot service restart
+        # 5. Safe reboot OR hot service restart. Not a reboot while the Hub's last update left the
+        # kernel partition incomplete (update.sh, /tmp/harmony_kernel_incomplete): safe_reboot.sh
+        # refuses then, and the services would stay stopped
+        reboot = self.reboot_hub
+        if reboot and not self.dry_run and self.kernel_incomplete():
+            print("[!] The Hub's last update could not write the kernel: the kernel partition is incomplete and a "
+                  "restart would not come back. No reboot: the services restart instead. Run the update again "
+                  "(web UI: Install Update), or tools/install_kernel6.py from a PC.", file=sys.stderr)
+            reboot = False
         if self.dry_run:
             action = "reboot the Hub (safe_reboot.sh)" if self.reboot_hub else "restart hub services (init.sh start)"
             print(f"[5/5] [dry-run] would {action}")
             print(f"=== Dry run for {self.hub_host} complete: nothing was changed. ===")
-        elif self.reboot_hub:
+        elif reboot:
             print("[5/5] Verifying system shell and flushing NOR flash buffers (rebooting)...")
             reboot_cmd = (
                 'if ! /bin/sh -c "true" 2>/dev/null; then echo "[-] CRITICAL: /bin/sh verification failed. Aborting reboot!"; exit 1; fi; '

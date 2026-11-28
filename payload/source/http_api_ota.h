@@ -28,7 +28,8 @@ int ota_kernel_incomplete(void);
 /* update.sh apply_kernel6: the last update installed the package but did not write the kernel
  * (the old system stays whole, a reboot is safe). 1 with this mark or KERNEL_INCOMPLETE_FLAG:
  * the update stays offered, the same version may be applied again. On flash, so that the restart
- * the update allows keeps it; removed when an update records its version or writes the kernel. */
+ * the update allows keeps it; removed when an update records its version or writes the kernel.
+ * It holds that version and counts only while that version runs. */
 #define KERNEL_RETRY_FLAG "/data/harmony/kernel_retry"
 int ota_kernel_retry(void);
 /* At daemon start: a "restarting" state ends here (this start is the restart) */

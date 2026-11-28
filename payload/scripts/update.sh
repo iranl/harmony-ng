@@ -334,35 +334,58 @@ install_bundle() {
   return 0
 }
 
-# install_room_kb PKG: the KB the package install needs on flash beyond what it replaces, as
-# install_bundle and the web UI copy below write it: what each file adds over the file it
-# replaces, plus the largest old file that stays while its new copy (<file>.new) is written, plus
-# 64 KB. Used when the system image is staged before the install (kernel6_fetch).
+# install_room_kb PKG: the KB the package install needs on flash beyond what is there, walking
+# the files in the order install_bundle writes them, with install_file's own rules: a file that is
+# already installed (same MD5, not a link) is skipped and needs nothing; a destination that is a
+# link (hub_sync, register_ehci, eth_fix until link_hub_util makes them links again; the root
+# file system's tools) gets a full copy; any other file needs its new copy beside the old one.
+# The result is the highest point reached (what the files before it added, plus the new copy),
+# plus what the web UI adds, plus 64 KB. An estimate in raw bytes: JFFS2 compresses, so the real
+# need is lower; a file that shrinks is not counted back. Used when the system image is staged
+# before the install (kernel6_fetch).
 install_room_kb() {
   _irk_pkg="$1"
   _irk() {
     [ -f "$1" ] || return 0
     _n=$(wc -c < "$1")
     _o=0
-    [ -f "$2" ] && _o=$(wc -c < "$2")
-    if [ "$_n" -gt "$_o" ]; then _grow=$((_grow + _n - _o)); _o2=$_o; else _o2=$_n; fi
-    [ "$_o2" -gt "$_keep" ] && _keep=$_o2
+    if [ -f "$2" ] && [ ! -L "$2" ]; then
+      [ "$(file_md5 "$2")" = "$(file_md5 "$1")" ] && return 0
+      _o=$(wc -c < "$2")
+    fi
+    [ $((_grow + _n)) -gt "$_peak" ] && _peak=$((_grow + _n))
+    [ "$_n" -gt "$_o" ] && _grow=$((_grow + _n - _o))
     return 0
   }
   _grow=0
-  _keep=0
+  _peak=0
   for _f in "$_irk_pkg/scripts/"*; do _irk "$_f" "/data/harmony/${_f##*/}"; done
   _irk "$_irk_pkg/scripts/rcS.local" /etc/init.d/rcS.local
-  _irk "$_irk_pkg/config/cacert.pem" /data/harmony/cacert.pem
-  for _f in "$_irk_pkg/bin/"*; do _irk "$_f" "/data/harmony/bin/${_f##*/}"; done
+  if [ -f "$_irk_pkg/config/cacert.pem" ]; then
+    _irk "$_irk_pkg/config/cacert.pem" /data/harmony/cacert.pem
+  else
+    _irk "$_irk_pkg/cacert.pem" /data/harmony/cacert.pem
+  fi
+  for _b in hub_util $BUNDLE_BINS; do
+    _src="$_irk_pkg/bin/$_b"
+    if [ "$_b" = dropbearmulti ]; then
+      _src=$(pkg_dropbear "$_irk_pkg")
+      [ -n "$_src" ] && ! has_ed25519_user_key && continue
+    fi
+    [ -n "$_src" ] && _irk "$_src" "/data/harmony/bin/$_b"
+  done
   for _f in "$_irk_pkg/lib/"*; do _irk "$_f" "/data/harmony/lib/${_f##*/}"; done
-  _irk "$_irk_pkg/icons.tar.gz" /cache/icons.tar.gz
+  _irk "$_irk_pkg/bin/busybox" /cache/bin/busybox
+  [ "$(icons_dest)" = /cache/icons.tar.gz ] && _irk "$_irk_pkg/icons.tar.gz" /cache/icons.tar.gz
   if [ -d "$_irk_pkg/www" ]; then
     _w=$(du -sk "$_irk_pkg/www" 2>/dev/null | awk '{ print $1 }')
     _ow=$(du -sk /cache/www 2>/dev/null | awk '{ print $1 }')
-    [ "${_w:-0}" -gt "${_ow:-0}" ] && _grow=$((_grow + (_w - ${_ow:-0}) * 1024))
+    if [ "${_w:-0}" -gt "${_ow:-0}" ]; then
+      _grow=$((_grow + (_w - ${_ow:-0}) * 1024))
+      [ "$_grow" -gt "$_peak" ] && _peak=$_grow
+    fi
   fi
-  echo $(( (_grow + _keep) / 1024 + 64 ))
+  echo $(( _peak / 1024 + 64 ))
 }
 
 # Where the icon archive goes: /cache (on the USB stick when the Hub keeps its data and cache
@@ -792,23 +815,28 @@ kernel6_fetch() {
   return 0
 }
 
+# The marks are written with echo in a group: a redirection that fails on a special builtin
+# (": > file") ends the shell, and the caller's clean-up (services restart) would not run.
+
 # The kernel partition holds no bootable kernel (the header block is erased first): one "[-]"
 # line (the first one is the update's error in the web UI) and the mark
 # /tmp/harmony_kernel_incomplete (no reboot route). 2 fails the update.
 kernel6_incomplete() {
   echo "[-] The kernel could not be written and the kernel partition is incomplete: do not restart the Hub. Run the update again, or the install tool from a PC (tools/install_kernel6.py)."
-  : > /tmp/harmony_kernel_incomplete
+  { echo > /tmp/harmony_kernel_incomplete; } 2>/dev/null || echo "[!] The mark /tmp/harmony_kernel_incomplete could not be written."
   return 2
 }
 
 # The kernel was not written in this run: $1 is the line to show. A kernel partition an earlier
 # apply left incomplete is still incomplete (2). Otherwise the old system stays whole (3) and the
-# mark /data/harmony/kernel_retry, on flash so that a restart keeps it, lets the same version run
-# again; written only when missing.
+# mark /data/harmony/kernel_retry, on flash so that a restart keeps it, holds the version whose
+# kernel step did not run: that version may run again (rewritten only when it differs).
 kernel6_not_written() {
-  [ -e /tmp/harmony_kernel_incomplete ] && { kernel6_incomplete; return 2; }
+  [ "$K6_WAS_INCOMPLETE" = 1 ] && { kernel6_incomplete; return 2; }
   echo "$1"
-  [ -e /data/harmony/kernel_retry ] || : > /data/harmony/kernel_retry
+  [ "$(cat /data/harmony/kernel_retry 2>/dev/null)" = "$NEW_VER" ] ||
+    { echo "$NEW_VER" > /data/harmony/kernel_retry; } 2>/dev/null ||
+    echo "[!] The mark /data/harmony/kernel_retry could not be written: after a restart the update is not offered again."
   return 3
 }
 
@@ -819,8 +847,40 @@ kernel6_not_written() {
 # and 3 the update fails; the restarted (new) hub_daemon records the new version, and either mark
 # lets the same version be applied again and keeps the update offered. A written kernel removes
 # both.
+# one try of the kernel write, in the background with its pid in /tmp/harmony_kernel_step: if
+# this shell is killed meanwhile, apply_locked waits for the orphaned writer (kernel6_killed)
+kernel6_flash() {
+  "$HUB_UTIL" flash-image "$TMPDIR/harmony-hub-flash.uImage" "/dev/$_k" "/dev/$_k2" &
+  _fp=$!
+  { echo "$_fp" > /tmp/harmony_kernel_step; } 2>/dev/null
+  wait "$_fp"
+}
+
+# apply_locked, after the apply subshell died inside the kernel step (kill -9, an OOM kill; TERM):
+# the kernel partition may be half written. Wait for a flash-image still running (at most 5
+# minutes; the lock stays meanwhile, so no second writer starts), keep the incomplete mark (set
+# before the first try), drop the staged root file system (never a new root under an unknown
+# kernel), and start the services the kernel step stopped.
+kernel6_killed() {
+  _fp=$(cat /tmp/harmony_kernel_step 2>/dev/null)
+  _n=0
+  while [ -n "$_fp" ] && [ $_n -lt 300 ] && kill -0 "$_fp" 2>/dev/null; do
+    sleep 1
+    _n=$((_n + 1))
+  done
+  { echo > /tmp/harmony_kernel_incomplete; } 2>/dev/null
+  rm -f /tmp/harmony_kernel_step /cache/kernel6/rootfs.sqfs 2>/dev/null
+  echo "[-] The update was stopped during the kernel write: the kernel partition may be incomplete. Do not restart the Hub; run the update again, or the install tool from a PC (tools/install_kernel6.py)."
+  rm -f /tmp/harmony_stop 2>/dev/null
+  [ -x /data/harmony/init.sh ] && /data/harmony/init.sh restart >/dev/null 2>&1 </dev/null &
+  return 0
+}
+
 apply_kernel6() {
   [ "$K6" = 1 ] || return 1
+  # an earlier run left the kernel partition incomplete (before this run sets the mark itself)
+  K6_WAS_INCOMPLETE=0
+  [ -e /tmp/harmony_kernel_incomplete ] && K6_WAS_INCOMPLETE=1
   if ! mv -f /cache/kernel6/rootfs.sqfs.new /cache/kernel6/rootfs.sqfs; then
     rm -f /cache/kernel6/rootfs.sqfs.new /cache/kernel6/rootfs.sqfs
     kernel6_not_written "[-] The root file system could not be staged in /cache: the kernel was not written and the old system stays (the Hub can be restarted). Run the update again."
@@ -833,21 +893,26 @@ apply_kernel6() {
   sleep 1
   _k=$(grep '"kernel"' /proc/mtd | cut -d: -f1)
   _k2=$(grep '"kernel2"' /proc/mtd | cut -d: -f1)
+  # From here the kernel partition may change: the incomplete mark first, so that it stays if
+  # this shell is killed during the write (kernel6_killed). It goes when the kernel is written,
+  # or when both tries wrote nothing and no earlier run had left it.
+  { echo > /tmp/harmony_kernel_incomplete; } 2>/dev/null
   # flash-image exit code 3: refused or failed before anything was erased or written (the old
   # kernel is whole); any other failure may have erased the header block
-  "$HUB_UTIL" flash-image "$TMPDIR/harmony-hub-flash.uImage" "/dev/$_k" "/dev/$_k2"
+  kernel6_flash
   _rc1=$?
   if [ $_rc1 != 0 ]; then
     # blocks that already match are skipped: a second try is cheap and may finish the write
     echo "[!] The kernel write failed: trying once more..."
     killall -9 hub_rf hub_btstack 2>/dev/null
     sleep 2
-    "$HUB_UTIL" flash-image "$TMPDIR/harmony-hub-flash.uImage" "/dev/$_k" "/dev/$_k2"
+    kernel6_flash
     _rc2=$?
     if [ $_rc2 != 0 ]; then
       # never a new root under an old kernel
-      rm -f /cache/kernel6/rootfs.sqfs
+      rm -f /cache/kernel6/rootfs.sqfs /tmp/harmony_kernel_step
       if [ $_rc1 = 3 ] && [ $_rc2 = 3 ]; then
+        [ "$K6_WAS_INCOMPLETE" = 1 ] || rm -f /tmp/harmony_kernel_incomplete
         kernel6_not_written "[-] The kernel was not written (nothing was erased) and the old system stays (the Hub can be restarted). Run the update again."
         return $?
       fi
@@ -857,7 +922,7 @@ apply_kernel6() {
       return 2
     fi
   fi
-  rm -f /tmp/harmony_kernel_incomplete /data/harmony/kernel_retry
+  rm -f /tmp/harmony_kernel_incomplete /data/harmony/kernel_retry /tmp/harmony_kernel_step
   echo "[+] Linux 6.18 kernel written; the root file system is written at the next boot."
   return 0
 }
@@ -907,9 +972,17 @@ do_apply() {
 
   # Guard against update to lower or equal version
   # (an earlier apply of this version did not write the kernel, apply_kernel6: the same version,
-  # which the restarted daemon already recorded, may run again; an older one never)
+  # which the restarted daemon already recorded, may run again; an older one never. The retry
+  # mark counts only for the version it names: one that names neither the running version nor
+  # this release was left by another version, which deploy_hub.py or a restore put on since, and
+  # goes)
+  _retry=$(cat /data/harmony/kernel_retry 2>/dev/null)
+  if [ -e /data/harmony/kernel_retry ] && [ "${_retry#v}" != "${LOCAL_VER#v}" ] && [ "${_retry#v}" != "${NEW_VER#v}" ]; then
+    rm -f /data/harmony/kernel_retry 2>/dev/null
+    _retry=""
+  fi
   if ! is_version_newer "$NEW_VER" "$LOCAL_VER" && \
-     { { [ ! -e /tmp/harmony_kernel_incomplete ] && [ ! -e /data/harmony/kernel_retry ]; } || \
+     { { [ ! -e /tmp/harmony_kernel_incomplete ] && [ -z "$_retry" ]; } || \
        [ "${NEW_VER#v}" != "${LOCAL_VER#v}" ]; }; then
     echo "[-] Remote version v${NEW_VER} is not newer than current v${LOCAL_VER}. Aborting update."
     return 1
@@ -1354,6 +1427,8 @@ apply_locked() {
   # copied stays on flash until the next apply removes it. The last "[-]" line says it ended (a
   # TERM prints none of its own).
   if [ $_rc -ne 0 ]; then
+    # died inside the kernel step: the lock stays until a running writer ended
+    [ -e /tmp/harmony_kernel_step ] && kernel6_killed
     rm -f /tmp/hub_updating.flag /cache/kernel6/rootfs.sqfs.new 2>/dev/null
     rm -rf /tmp/ota_update 2>/dev/null
     echo "[-] The software update ended with exit code $_rc."

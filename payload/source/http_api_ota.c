@@ -191,8 +191,19 @@ int ota_kernel_incomplete(void) {
     return access(kernel_incomplete_path(), F_OK) == 0;
 }
 
+/* the retry mark holds the version whose kernel step did not run: it counts only while that
+ * version runs (one left by another version, which a deploy or a restore put on, is ignored;
+ * update.sh removes it) */
 int ota_kernel_retry(void) {
-    return ota_kernel_incomplete() || access(kernel_retry_path(), F_OK) == 0;
+    if (ota_kernel_incomplete()) return 1;
+    char v[64] = "";
+    FILE *f = fopen(kernel_retry_path(), "r");
+    if (!f) return 0;
+    if (!fgets(v, sizeof(v), f)) v[0] = '\0';
+    fclose(f);
+    v[strcspn(v, "\r\n ")] = '\0';
+    const char *p = v[0] == 'v' ? v + 1 : v;
+    return p[0] && strcmp(p, HARMONY_VERSION) == 0;
 }
 
 int ota_update_busy(void) {
