@@ -981,24 +981,41 @@ A device of type `Combined` sends each command over its own transport, so one de
 infrared, Bluetooth, HTTP, TCP, MQTT and plugin commands (a TV driven by its plugin, with IR for
 the inputs the plugin cannot select; a receiver on Telnet and HTTP).
 - `transports`: the ones the device uses, in order, from `ir`, `bt`, `http`, `tcp`, `mqtt`,
-  `plugin`. The first is the transport of a command that names none (or one not listed).
+  `plugin`. The first is the transport of a command that names none (or an unknown name).
 - The settings of each listed transport are the usual device fields: `controlPort` (IR),
   `bdaddr` and the `bt*` fields (BT), `mqttTopic` and `mqttPulseMs` (MQTT), `plugin` and `config`
   (plugin). The HTTP and TCP connections are the objects `http` and `tcp`, with the fields of an
   HTTP or TCP device (3.9): `netHost`, `netPort`, `netTls`, `httpHeaders`, `httpAuthType`, and so
   on. `http.httpPassword` and `http.httpToken` are never returned (`hasHttpPassword`,
   `hasHttpToken` inside `http`), and a save without them keeps the stored ones for the same
-  address. A save keeps only the settings of the listed transports.
+  address. A save keeps the settings of the listed transports, and of a transport taken off
+  the list while a command still names it (or, for HTTP / TCP, while its connection object is
+  there): ticking it again restores it.
 - Each command has `transport` and the fields of that transport only: `keyCode`, `port` and
   `repeats` (IR), `HID:` codes (BT), `PLUGIN:<id>:<sub>` (plugin), `HTTP:<name>` with the
   request fields, or `TCP:<name>` with `tcpPayload` (3.9). Connect and Disconnect are added (BT)
-  when `bt` is listed.
+  when `bt` is listed. A plugin command keeps its infrared alternative (`irKeyCode`, `irWhen`).
+- A command whose `transport` is taken off the list keeps it and is not sent while it is off:
+  `POST /api/ir-send` answers `500` with `"error": "The command's transport is not on the
+  device's list"` (a command name the device does not have: `"The device has no command of that
+  name"`).
+- Command names are unique on a combined device: a `device-save` with two commands of one name
+  (case ignored) is refused with `400` and an `error` naming it.
 - `POST /api/command-save` and `POST /api/commands-batch` take `transport` per command; without
-  it the stored command's transport is kept, else the code tells (`PLUGIN:`, `G:MQTT`, `HID:`),
-  else the device's first transport.
+  it the stored command's transport is kept, else the code tells (`PLUGIN:`, `G:MQTT`, `HID:`;
+  a Pronto, `G:` or raw timing code is IR), else the device's first transport. A command without
+  a code is taken only for HTTP and TCP.
 - A save with `"type": "Combined"` turns a device of one transport into a combined one: that
   transport is listed (unless the save lists them), an HTTP or TCP connection moves into
-  `http` / `tcp`, and every command gets that transport.
+  `http` / `tcp`, and every command gets that transport (a plugin device's commands keep their
+  `irKeyCode`). A combined device stays combined: a save with another `type` (the plugin settings
+  form sends `plugin:<id>`) updates the fields it carries and keeps the type and the other
+  transports.
+- Plugin manifest ranges and the infrared alternative apply only to the plugin commands of a
+  combined device.
+- Older firmware loads a combined device as an IR device, and its next save drops `transports`,
+  `http`, `tcp` and each command's `transport`: after an update that saved combined devices there
+  is no way back to an older release without losing them.
 - `POST /api/device-net-test` runs an HTTP or TCP command over its connection; without
   `command` it needs `"transport": "http"` or `"tcp"` (else `400`).
 

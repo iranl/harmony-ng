@@ -769,7 +769,7 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode, 
      * path, and an IR device whose type happens to match a plugin name stays IR */
     char plugin_id[64] = {0};
     int is_plugin = plugin_mgr_device_plugin_id(target_dev, plugin_id, sizeof(plugin_id));
-    const int dev_is_plugin = is_plugin; /* the device itself, not a PLUGIN: keyCode below */
+    int dev_is_plugin = is_plugin; /* the device itself, not a PLUGIN: keyCode below */
     /* HTTP and TCP devices by their type only (net_device.h): a name with "mqtt" in it does
      * not make one an MQTT device */
     int net_kind = is_plugin ? NET_KIND_NONE : net_device_kind(target_dev);
@@ -850,6 +850,21 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode, 
 
     if (strncmp(keycode_str, "G:MQTT", 6) == 0) is_mqtt = 1;
 
+    /* Combined device: the command's transport decides, not the guesses above or below; the
+     * plugin's settings (infrared alternative, range) apply only to a plugin command */
+    if (combined) {
+        int tr = device_command_transport(target_dev, target_cmd);
+        if (!tr) {
+            printf("[!] Command '%s' of device '%s' not sent: its transport is not on the device's list\n",
+                   command, dev_name[0] ? dev_name : target);
+            return HW_ERR_TRANSPORT_OFF;
+        }
+        is_plugin = dev_is_plugin = tr == DEV_TR_PLUGIN;
+        is_mqtt = tr == DEV_TR_MQTT;
+        is_bt = tr == DEV_TR_BT;
+        net_kind = tr == DEV_TR_HTTP ? NET_KIND_HTTP : tr == DEV_TR_TCP ? NET_KIND_TCP : NET_KIND_NONE;
+    }
+
     /* The infrared alternative of a plugin device's command: while the device's config field
      * named by the command's irWhen is on, the command goes out as infrared with irKeyCode, the
      * way an IR device's command does (a TV that ignores some keys over its network API). Only
@@ -881,20 +896,11 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode, 
         }
     }
 
-    if (strncmp(keycode_str, "HID:", 4) == 0 || strncmp(keycode_str, "hid:", 4) == 0 ||
+    if (!combined && (strncmp(keycode_str, "HID:", 4) == 0 || strncmp(keycode_str, "hid:", 4) == 0 ||
         strncasecmp(keycode_str, "G:HID", 5) == 0 ||
         strcasecmp(command, "Connect") == 0 || strcasecmp(command, "Disconnect") == 0 ||
-        strcasecmp(command, "BT_CONNECT") == 0 || strcasecmp(command, "BT_DISCONNECT") == 0) {
+        strcasecmp(command, "BT_CONNECT") == 0 || strcasecmp(command, "BT_DISCONNECT") == 0)) {
         is_bt = 1;
-    }
-
-    /* Combined device: the command's transport decides, not the guesses above */
-    if (combined) {
-        int tr = device_command_transport(target_dev, target_cmd);
-        is_plugin = tr == DEV_TR_PLUGIN;
-        is_mqtt = tr == DEV_TR_MQTT;
-        is_bt = tr == DEV_TR_BT;
-        net_kind = tr == DEV_TR_HTTP ? NET_KIND_HTTP : tr == DEV_TR_TCP ? NET_KIND_TCP : NET_KIND_NONE;
     }
 
     int inter_device_delay = 500;

@@ -7,6 +7,12 @@ Combined devices (payload/source/net_device.h): one device, a transport per comm
 - every command keeps the fields of its own transport: IR port/repeats only on IR commands,
   HTTP:/TCP: keyCodes and request fields only on HTTP/TCP commands; an unknown transport falls
   back to the device's first one;
+- a transport taken off the list keeps its commands (not sent: ir-send says why) and its
+  connection; ticking it again sends them again;
+- a save with another type (the plugin settings form: "plugin:<id>") keeps the device combined;
+- two commands of one name are refused (400, naming it);
+- command-save without "transport" puts a Pronto code on IR, not on the first transport;
+- a plugin device converted to combined keeps its commands' infrared alternative (irKeyCode);
 - an HTTP command (and the connection test) uses the "http" connection, a TCP command the "tcp"
   one, on two ports of one host; the command's own headers win over the connection's;
 - httpPassword inside "http" is never returned (hasHttpPassword) and a save without it keeps it;
@@ -81,7 +87,7 @@ def main():
                         "httpBody": "<x/>", "httpHeaders": [{"name": "SOAPACTION", "value": "cmd#Play"}]},
                        {"name": "HDMI 1", "transport": "ir", "keyCode": pronto, "port": 4},
                        {"name": "Home", "transport": "plugin", "keyCode": "PLUGIN:samsung-tv:KEY_HOME"},
-                       {"name": "Odd", "transport": "mqtt", "tcpPayload": "X"}]}
+                       {"name": "Odd", "transport": "fax", "tcpPayload": "X"}]}
             st, r = hub.http_post("/api/device-save", dev)
             check(st == 200 and r.get("ok") is not False, "combined device saved", (st, r))
             d = dev_by_id("60") or {}
@@ -160,6 +166,53 @@ def main():
             check(s.get("transport") == "http" and s.get("httpPath") == "/status", "batch HTTP command", s)
             m = cmds.get("Menu", {})
             check(m.get("transport") == "plugin" and "port" not in m, "batch PLUGIN: code goes to the plugin", m)
+
+            # a code without "transport": a Pronto code is IR, not the first transport (tcp)
+            st, r = hub.http_post("/api/command-save", {"deviceId": "60", "name": "Learned", "raw": pronto})
+            cmds = {c["name"]: c for c in (dev_by_id("60") or {}).get("commands", [])}
+            check(cmds.get("Learned", {}).get("transport") == "ir", "command-save: a Pronto code goes on IR", cmds.get("Learned"))
+
+            # the plugin settings form saves with type plugin:<id>: the device stays combined
+            st, r = hub.http_post("/api/device-save", {"id": "60", "type": "plugin:samsung-tv", "config": {"host": "10.0.0.10"}})
+            d = dev_by_id("60") or {}
+            cmds = {c["name"]: c for c in d.get("commands", [])}
+            check(st == 200 and d.get("type") == "Combined" and d.get("transports") == ["tcp", "http", "ir", "plugin"] and
+                  d.get("tcp", {}).get("netPort") == tcp.port and cmds.get("PowerOn", {}).get("transport") == "tcp" and
+                  d.get("config", {}).get("host") == "10.0.0.10",
+                  "a plugin settings save keeps the device combined", (st, d.get("type"), d.get("transports"), d.get("config")))
+
+            # taking tcp off the list: its command and connection stay, the command is not sent
+            st, r = hub.http_post("/api/device-save", {"id": "60", "transports": ["http", "ir", "plugin"]})
+            d = dev_by_id("60") or {}
+            cmds = {c["name"]: c for c in d.get("commands", [])}
+            check(st == 200 and cmds.get("PowerOn", {}).get("transport") == "tcp" and
+                  cmds.get("PowerOn", {}).get("tcpPayload") == "PWON\\r" and d.get("tcp", {}).get("netPort") == tcp.port,
+                  "tcp off the list: command and connection kept", (cmds.get("PowerOn"), d.get("tcp")))
+            st, r = hub.http_post("/api/ir-send", {"deviceId": "60", "command": "PowerOn"}, timeout=5)
+            check(st == 500 and "transport" in str(r.get("error", "")), "a command of a transport off the list is not sent", (st, r))
+            st, r = hub.http_post("/api/device-save", {"id": "60", "transports": ["tcp", "http", "ir", "plugin"]})
+            st, r = hub.http_post("/api/ir-send", {"deviceId": "60", "command": "PowerOn"}, timeout=5)
+            check(st == 200, "tcp ticked again: the command is sent again", (st, r))
+            st, r = hub.http_post("/api/ir-send", {"deviceId": "60", "command": "Nope"}, timeout=5)
+            check(r.get("error") == "The device has no command of that name", "a missing command says so", (st, r))
+
+            # two commands of one name: only the first could be sent
+            st, r = hub.http_post("/api/device-save", {
+                "id": "62", "name": "TV D", "type": "Combined", "transports": ["plugin", "ir"], "plugin": "samsung-tv",
+                "commands": [{"name": "HDMI 2", "transport": "plugin", "keyCode": "PLUGIN:samsung-tv:KEY_HDMI2"},
+                             {"name": "hdmi 2", "transport": "ir", "keyCode": pronto}]})
+            check(st == 400 and "HDMI 2" in str(r.get("error", "")) and dev_by_id("62") is None,
+                  "two commands of one name: 400 naming it", (st, r))
+
+            # a plugin device with an infrared alternative, converted: irKeyCode stays on the command
+            st, r = hub.http_post("/api/device-save", {
+                "id": "63", "name": "TV E", "type": "plugin:samsung-tv", "plugin": "samsung-tv",
+                "commands": [{"name": "HDMI 2", "keyCode": "PLUGIN:samsung-tv:KEY_HDMI2", "irKeyCode": pronto}]})
+            before = ((dev_by_id("63") or {}).get("commands") or [{}])[0]
+            st, r = hub.http_post("/api/device-save", {"id": "63", "type": "Combined"})
+            after = ((dev_by_id("63") or {}).get("commands") or [{}])[0]
+            check(before.get("irKeyCode") == pronto and after.get("irKeyCode") == pronto and after.get("transport") == "plugin",
+                  "converted plugin device keeps irKeyCode", (before, after))
 
             # a plain HTTP device: unchanged, then turned into a combined one
             plain = {"id": "61", "name": "Lamp", "type": "HTTP", "netHost": "127.0.0.1", "netPort": wport,

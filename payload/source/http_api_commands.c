@@ -1,4 +1,5 @@
 #define _GNU_SOURCE
+#include <ctype.h>
 #include "net_device.h"
 #include "http_api_commands.h"
 #include "http_util.h"
@@ -72,22 +73,36 @@ static void copy_net_cmd_fields(const cJSON *p, cJSON *cmd) {
     }
 }
 
-/* The DEV_TR_* a command saved on a combined device goes over: the request's "transport", else
- * the stored command's, else its code's prefix, else the device's first; never one the device
- * does not list */
+/* An infrared code: Pronto hex ("0000 006D ..."), a Harmony code ("G:<protocol>:..." other
+ * than G:MQTT and G:HID) or raw timings ("F<carrier>P..S..") */
+static int code_is_ir(const char *raw) {
+    if (strncmp(raw, "G:", 2) == 0) return strncmp(raw, "G:MQTT", 6) != 0 && strncasecmp(raw, "G:HID", 5) != 0;
+    if ((raw[0] == 'F' || raw[0] == 'f') && isxdigit((unsigned char)raw[1]) && strpbrk(raw, "Pp")) return 1;
+    for (int i = 0; i < 4; i++) {
+        if (!isxdigit((unsigned char)raw[i])) return 0;
+    }
+    return raw[4] == ' ';
+}
+
+/* The DEV_TR_* a command saved on a combined device goes over: the request's "transport" (one
+ * the device lists), else the stored command's (kept while its transport is off the list),
+ * else its code's prefix, else the device's first */
 static int combined_cmd_transport(const cJSON *dev, const cJSON *req, const cJSON *stored, const char *raw) {
     int mask = device_transports(dev, NULL);
     const cJSON *jt = cJSON_GetObjectItemCaseSensitive(req, "transport");
     int tr = cJSON_IsString(jt) ? device_transport_bit(jt->valuestring) : 0;
-    if (!(tr & mask) && stored) {
+    if (tr & mask) return tr;
+    if (stored) {
         jt = cJSON_GetObjectItemCaseSensitive(stored, "transport");
         tr = cJSON_IsString(jt) ? device_transport_bit(jt->valuestring) : 0;
+        if (tr) return tr;
     }
     if (!(tr & mask)) {
         if (strncasecmp(raw, "PLUGIN:", 7) == 0) tr = DEV_TR_PLUGIN;
         else if (strncmp(raw, "G:MQTT", 6) == 0) tr = DEV_TR_MQTT;
         else if (strncasecmp(raw, "HID:", 4) == 0 || strncmp(raw, "G:HID", 5) == 0 ||
                  strncmp(raw, "BT:SCRIPT:", 10) == 0) tr = DEV_TR_BT;
+        else if (code_is_ir(raw)) tr = DEV_TR_IR;
     }
     if (!(tr & mask)) tr = device_command_transport(dev, NULL);
     return tr;
@@ -355,6 +370,8 @@ int http_api_commands_handle(int client_fd, const char *method, const char *clea
                                         cmd_tr = combined_cmd_transport(dev_item, cmd_in, cmd_match, raw_data);
                                         is_plugin_cmd = cmd_tr != DEV_TR_IR;
                                         if (cmd_tr == DEV_TR_IR) is_ble_cmd = 0;
+                                        /* only an HTTP or TCP command goes without a code */
+                                        if (!raw_data[0] && cmd_tr != DEV_TR_HTTP && cmd_tr != DEV_TR_TCP) continue;
                                     }
                                     /* the plugin's manifest (ranges, infrared alternative) only for a plugin command */
                                     int dev_is_plugin = cmd_tr ? cmd_tr == DEV_TR_PLUGIN : dev_has_plugin;

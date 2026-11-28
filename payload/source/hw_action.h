@@ -97,6 +97,8 @@ int hw_device_command_send_value(const char *target, int match_mode, const char 
 #define HW_ERR_VALUE_MISSING (-1008)
 /* an HTTP/TCP command not sent: the send queue of net_action.c is full */
 #define HW_ERR_QUEUE_FULL (-1009)
+/* a combined device's command whose transport the device no longer lists: not sent */
+#define HW_ERR_TRANSPORT_OFF (-1010)
 /* 1 when value fits the command's "range" (or the command has none) */
 int hw_command_value_in_range(const cJSON *cmd, int value);
 /* 1 when the device's command (exact name, any case) is a plugin command with a range, so a

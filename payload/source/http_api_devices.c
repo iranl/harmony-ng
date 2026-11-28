@@ -244,6 +244,31 @@ static int device_transports_field_valid(const cJSON *p) {
     return 1;
 }
 
+/* A combined device's save with two commands of one name (case ignored, as the sender looks
+ * them up): only the first could ever be sent. Copies that name into dup and returns 1. */
+static int combined_commands_duplicate(const cJSON *p, char *dup, size_t dup_sz) {
+    if (!device_is_combined(p)) return 0;
+    const cJSON *cmds = cJSON_GetObjectItemCaseSensitive(p, "commands");
+    cJSON *parsed = cJSON_IsString(cmds) && cmds->valuestring ? cJSON_Parse(cmds->valuestring) : NULL;
+    if (parsed) cmds = parsed;
+    int found = 0;
+    const cJSON *a = NULL;
+    cJSON_ArrayForEach(a, cJSON_IsArray(cmds) ? cmds : NULL) {
+        const cJSON *an = cJSON_GetObjectItemCaseSensitive(a, "name");
+        if (!cJSON_IsString(an) || !an->valuestring[0]) continue;
+        for (const cJSON *b = a->next; b && !found; b = b->next) {
+            const cJSON *bn = cJSON_GetObjectItemCaseSensitive(b, "name");
+            if (cJSON_IsString(bn) && strcasecmp(an->valuestring, bn->valuestring) == 0) {
+                snprintf(dup, dup_sz, "%s", an->valuestring);
+                found = 1;
+            }
+        }
+        if (found) break;
+    }
+    cJSON_Delete(parsed);
+    return found;
+}
+
 /* The one transport of a device that is not combined, as the sender picks it (hw_action.c) */
 static int device_single_transport(const cJSON *dev) {
     if (plugin_mgr_device_plugin_id(dev, NULL, 0)) return DEV_TR_PLUGIN;
@@ -962,7 +987,10 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
         cJSON_AddBoolToObject(resp, "ok", rc == 0);
         if (dev_id[0]) cJSON_AddStringToObject(resp, "deviceId", dev_id);
         if (cmd_name[0]) cJSON_AddStringToObject(resp, "command", cmd_name);
-        if (rc != 0) cJSON_AddStringToObject(resp, "error", rc == HW_ERR_QUEUE_FULL ? "send queue full" : "IR transmit failed");
+        if (rc != 0) cJSON_AddStringToObject(resp, "error", rc == HW_ERR_QUEUE_FULL ? "send queue full" :
+                                                          rc == -6 ? "The device has no command of that name" :
+                                                          rc == HW_ERR_TRANSPORT_OFF ? "The command's transport is not on the device's list" :
+                                                          "IR transmit failed");
         send_cjson_resp(client_fd, rc == 0 ? 200 : rc == HW_ERR_QUEUE_FULL ? 503 : 500, resp);
         cJSON_Delete(resp);
         close(client_fd);
@@ -1281,6 +1309,13 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
             cJSON_Delete(p);
             p = NULL;
         }
+        char bad_msg[192] = "";
+        char dup_name[128];
+        if (p && combined_commands_duplicate(p, dup_name, sizeof(dup_name))) {
+            snprintf(bad_msg, sizeof(bad_msg), "Two commands are named \"%s\": a name must be unique on a device", dup_name);
+            cJSON_Delete(p);
+            p = NULL;
+        }
         int success = 0;
         int save_failed = 0; /* valid request, devices.json could not be written: 500, not 400 */
         char dev_id_out[32] = {0};
@@ -1403,7 +1438,10 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                     cJSON_DeleteItemFromObjectCaseSensitive(found_dev, "name");
                     cJSON_AddStringToObject(found_dev, "name", j_name->valuestring);
                 }
-                if (j_type && cJSON_IsString(j_type)) {
+                /* A combined device stays combined: a save with another type (the plugin settings
+                 * form sends "plugin:<id>") changes only what it carries, it does not turn the
+                 * device back into a single-transport one and drop the other transports */
+                if (j_type && cJSON_IsString(j_type) && !was_combined) {
                     cJSON_DeleteItemFromObjectCaseSensitive(found_dev, "type");
                     cJSON_AddStringToObject(found_dev, "type", j_type->valuestring);
                 }
@@ -1728,6 +1766,8 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                                 cJSON_ArrayForEach(cmd_it, cur_cmds) {
                                     cJSON *cn = cJSON_GetObjectItemCaseSensitive(cmd_it, "name");
                                     if (!cJSON_IsString(cn)) continue;
+                                    /* on a combined device only a plugin command takes the manifest's */
+                                    if (now_combined && device_command_transport(found_dev, cmd_it) != DEV_TR_PLUGIN) continue;
                                     int known = 0;
                                     const cJSON *sc = NULL;
                                     cJSON_ArrayForEach(sc, (cJSON_IsArray(stored_cmds) ? stored_cmds : NULL)) {
@@ -1764,6 +1804,7 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
             cJSON_AddStringToObject(resp, "id", dev_id_out);
         }
         if (save_failed) cJSON_AddStringToObject(resp, "error", "Could not save the devices (flash full?)");
+        else if (bad_msg[0]) cJSON_AddStringToObject(resp, "error", bad_msg);
         send_cjson_resp(client_fd, success ? 200 : (save_failed ? 500 : 400), resp);
         cJSON_Delete(resp);
         close(client_fd);

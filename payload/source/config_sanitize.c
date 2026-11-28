@@ -337,9 +337,20 @@ void sanitize_devices_json(cJSON *root) {
         int tr_first = 0;
         int tr_mask = combined ? device_transports(src_d, &tr_first) : 0;
         if (combined && !tr_mask) tr_mask = tr_first = DEV_TR_IR;
+        /* A transport taken off the list keeps its commands (not sent while it is off) and its
+         * settings, so ticking it again restores both: keep_mask adds the transports the
+         * commands still name and the HTTP / TCP connections still there */
+        int keep_mask = tr_mask;
         if (combined) {
+            const cJSON *kc = NULL;
+            cJSON_ArrayForEach(kc, cJSON_GetObjectItemCaseSensitive(src_d, "commands")) {
+                const cJSON *kt = cJSON_GetObjectItemCaseSensitive(kc, "transport");
+                if (cJSON_IsString(kt)) keep_mask |= device_transport_bit(kt->valuestring);
+            }
+            if (cJSON_IsObject(cJSON_GetObjectItemCaseSensitive(src_d, "http"))) keep_mask |= DEV_TR_HTTP;
+            if (cJSON_IsObject(cJSON_GetObjectItemCaseSensitive(src_d, "tcp"))) keep_mask |= DEV_TR_TCP;
             is_plugin = 0;
-            if (!(tr_mask & DEV_TR_PLUGIN)) res_plug_id[0] = '\0';
+            if (!(keep_mask & DEV_TR_PLUGIN)) res_plug_id[0] = '\0';
         }
 
         /* HTTP and TCP only by their exact type names; they win over the MQTT and
@@ -400,9 +411,11 @@ void sanitize_devices_json(cJSON *root) {
             if (!added) cJSON_AddItemToArray(jtr, cJSON_CreateString(device_transport_name(tr_first)));
         }
         /* what keeps its settings: the one transport of a device, or each one a combined lists */
-        int has_ir = combined ? (tr_mask & DEV_TR_IR) != 0 : (!is_bt && !is_mqtt && !is_plugin && !net_kind);
-        int has_bt = combined ? (tr_mask & DEV_TR_BT) != 0 : is_bt;
-        int has_mqtt = combined ? (tr_mask & DEV_TR_MQTT) != 0 : is_mqtt;
+        int has_ir = combined ? (keep_mask & DEV_TR_IR) != 0 : (!is_bt && !is_mqtt && !is_plugin && !net_kind);
+        int has_bt = combined ? (keep_mask & DEV_TR_BT) != 0 : is_bt;
+        int has_mqtt = combined ? (keep_mask & DEV_TR_MQTT) != 0 : is_mqtt;
+        /* Connect and Disconnect are added only while Bluetooth is on the list */
+        int adds_bt_cmds = combined ? (tr_mask & DEV_TR_BT) != 0 : is_bt;
 
         cJSON *jicon = cJSON_GetObjectItemCaseSensitive(src_d, "icon");
         if (jicon) {
@@ -517,7 +530,7 @@ void sanitize_devices_json(cJSON *root) {
 
         if (net_kind) sanitize_net_device(src_d, cdev, net_kind);
         for (int k = NET_KIND_HTTP; combined && k <= NET_KIND_TCP; k++) {
-            if (!(tr_mask & (k == NET_KIND_HTTP ? DEV_TR_HTTP : DEV_TR_TCP))) continue;
+            if (!(keep_mask & (k == NET_KIND_HTTP ? DEV_TR_HTTP : DEV_TR_TCP))) continue;
             const char *key = k == NET_KIND_HTTP ? "http" : "tcp";
             const cJSON *sblk = cJSON_GetObjectItemCaseSensitive(src_d, key);
             cJSON *blk = cJSON_AddObjectToObject(cdev, key);
@@ -596,7 +609,7 @@ void sanitize_devices_json(cJSON *root) {
                 if (combined) {
                     cJSON *jct = cJSON_GetObjectItemCaseSensitive(c, "transport");
                     ctr = cJSON_IsString(jct) ? device_transport_bit(jct->valuestring) : 0;
-                    if (!(ctr & tr_mask)) ctr = tr_first;
+                    if (!ctr) ctr = tr_first; /* a transport off the list stays the command's */
                     if ((tr_mask & DEV_TR_BT) && (strcasecmp(cmd_name, "Connect") == 0 ||
                                                   strcasecmp(cmd_name, "Disconnect") == 0)) ctr = DEV_TR_BT;
                     cJSON_AddStringToObject(ccmd, "transport", device_transport_name(ctr));
@@ -610,7 +623,7 @@ void sanitize_devices_json(cJSON *root) {
                  * irWhen, each kept only when valid; with an irKeyCode the command keeps its IR
                  * fields (port, repeats) like a command of an IR device */
                 int ir_alt = 0;
-                if (is_plugin) {
+                if (combined ? ctr == DEV_TR_PLUGIN : is_plugin) {
                     cJSON *cikc = cJSON_GetObjectItemCaseSensitive(c, "irKeyCode");
                     cJSON *ciw = cJSON_GetObjectItemCaseSensitive(c, "irWhen");
                     if (cmd_ir_keycode_ok(cikc)) {
@@ -641,7 +654,7 @@ void sanitize_devices_json(cJSON *root) {
             }
         }
 
-        if (has_bt) {
+        if (adds_bt_cmds) {
             if (!has_connect) {
                 cJSON *cc = cJSON_CreateObject();
                 cJSON_AddStringToObject(cc, "name", "Connect");
