@@ -219,7 +219,11 @@ class Installer:
     def make_room(self, data_top: str, need_kb: int, prefix: str, always: tuple[str, ...],
                   if_short: tuple[str, ...]) -> None:
         """Removes always, then what a deploy puts back (if_short) until the data partition has
-        need_kb free. prefix: where /data is seen from here ('' through the running root)."""
+        need_kb free. prefix: where /data is seen from here ('' through the running root).
+        Nothing is removed when the free space cannot be measured."""
+        if self.free_kb(data_top) < 0:
+            raise SystemExit("Error: the free space of the data partition could not be measured: nothing was "
+                             "removed or staged.")
         if always:
             self.hub.run("rm -rf " + " ".join(f"'{prefix}{p}'" for p in always) + "; true")
         for p in if_short:
@@ -321,9 +325,10 @@ class Installer:
 
     def from_stock_room(self) -> int:
         """The KB the switch needs in the stock data partition (the stock union root writes to its
-        top: /kernel6, /cache-import). Measured before anything goes: a refusal leaves HarmonyNG
-        as it was. What the delete frees is an estimate: JFFS2 stores the files compressed, so about
-        half of their sizes (the root file system image is squashfs and takes its full size)."""
+        top: /kernel6, /cache-import). Measured before anything goes (also before the backup): a
+        refusal leaves HarmonyNG as it was. What the delete frees is an estimate: JFFS2 stores the
+        files compressed, so about half of their sizes (the root file system image is squashfs and
+        takes its full size)."""
         need = self.need_kb()
         free = self.free_kb("/data")
         if free < 0:
@@ -342,6 +347,7 @@ class Installer:
         if h.run("ls /lib/firmware/csr8811-a06.psr /lib/firmware/csr8811-a08.psr "
                  "/lib/firmware/csr8811-a08-pb1.psr >/dev/null 2>&1 && echo ok; true").strip() != "ok":
             raise SystemExit("Error: the stock PSKEY files are missing from /lib/firmware")
+        need = self.from_stock_room()
         bk = self.backups / f"{h.host}-{datetime.datetime.now():%Y%m%d-%H%M%S}"
         print(f"=== Backing up to {bk} ===")
         bk.mkdir(parents=True)
@@ -349,7 +355,6 @@ class Installer:
             h.pull(h.mtd(part), bk / f"{part}.bin")
             print(f"  {part}: {(bk / f'{part}.bin').stat().st_size} bytes")
         print("=== Stopping HarmonyNG, making room in the data partition ===")
-        need = self.from_stock_room()
         self.stop_services()
         h.run(STOCK_ERA_BIN)
         self.make_room("/data", need, "", STOCK_ERA, REDEPLOYABLE)

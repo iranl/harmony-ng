@@ -221,6 +221,43 @@ class RoomCheck(unittest.TestCase):
             inst.stage("/cache/kernel6", "/cache/kernel6")
             self.assertFalse([p for p in hub.pushed if "busybox" in p], hub.pushed)
 
+    def test_unmeasurable_space_removes_nothing(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = pathlib.Path(d)
+            hub = LocalHub(root, free="")
+            inst = ik.Installer(hub, root, root, None, root / "bk")
+            with self.assertRaises(SystemExit) as ctx:
+                inst.make_room("/data", 100, "", ik.STOCK_ERA, ik.REDEPLOYABLE)
+            self.assertIn("could not be measured", str(ctx.exception))
+            self.assertFalse([c for c in hub.cmds if c.startswith("rm ")], hub.cmds)
+
+    def test_room_refused_before_the_backup(self):
+        # a refusal must not cost the 16 MB backup download first
+        with tempfile.TemporaryDirectory() as d:
+            root = pathlib.Path(d)
+            v3_data_tree(root)
+            (root / "harmony-hub-rootfs.sqfs").write_bytes(b"R" * (4000 * 1024))
+
+            class Stock(LocalHub):
+                host = "hub.invalid"
+
+                def run(self, remote, check=True, timeout=600):
+                    if remote.startswith("ls /lib/firmware"):
+                        return "ok\n"
+                    return super().run(remote, check, timeout)
+
+                def pull(self, remote, local):
+                    self.cmds.append("pull " + remote)
+                    local.write_bytes(b"")
+
+                def mtd(self, name):
+                    return "/dev/mtd0"
+            hub = Stock(root, free="100")
+            inst = ik.Installer(hub, root, root, None, root / "bk")
+            with self.assertRaises(SystemExit):
+                inst.from_stock()
+            self.assertFalse([c for c in hub.cmds if c.startswith("pull ")], hub.cmds)
+
 
 class DatacacheImage(unittest.TestCase):
     def test_backup_and_factory_fresh(self):
