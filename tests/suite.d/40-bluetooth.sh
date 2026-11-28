@@ -17,3 +17,5 @@ build_test -Wall -Wextra -O2 -I"$REPO_ROOT/payload/source/hub_btstack" -o "$BUIL
 python3 "$SCRIPT_DIR/test_bt_api_checks.py"
 # issue 294: POST /api/bt-pairing profile, POST /api/bt-pairing-pin, PS3:<hex> key lines
 python3 "$SCRIPT_DIR/test_bt_pairing_pin_api.py"
+# the HA fixtures carry every field of hub_btstack's status file (pin, hosts[].profile)
+python3 "$SCRIPT_DIR/test_ha_fixtures_bt.py"
