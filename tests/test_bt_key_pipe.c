@@ -128,6 +128,7 @@ int btstack_run_loop_remove_timer(btstack_timer_source_t *ts) { UNUSED(ts); retu
 void btstack_run_loop_set_timer(btstack_timer_source_t *ts, uint32_t ms) { ts->timeout = ms; }
 void btstack_run_loop_set_timer_handler(btstack_timer_source_t *ts, void (*h)(btstack_timer_source_t *)) { ts->process = h; }
 void btstack_run_loop_trigger_exit(void) {}
+uint32_t btstack_run_loop_get_time_ms(void) { return 0; }
 
 /* ---- BTstack and the rest of hub_btstack ---- */
 void gap_discoverable_control(uint8_t on) { UNUSED(on); }
