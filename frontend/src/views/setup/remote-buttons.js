@@ -57,7 +57,25 @@ const KEYS = [
   { id: 'RockerDown', ...pad(276, 1760, 80, 66, 10), text: '−', size: 30 },
   { id: 'Ha4', ...pad(392, 1772, 143, 52), glyph: 'plug' },
 ];
-const KEY_BY_ID = Object.fromEntries(KEYS.map(k => [k.id, k]));
+// The number pad of the touchscreen remotes: a page of the running activity (a right-to-left
+// swipe on its screen, remote_ui_numpad.c). Its keys are the hard keys of the remotes with a
+// number pad, bound per activity like the others. Drawn in its own picture below the remote.
+const NUMPAD_VIEW = { w: 300, h: 262 };
+const numKey = (id, text, i) => ({ id, label: text, ...pad(8 + (i % 3) * 96, 8 + Math.floor(i / 3) * 63, 88, 55, 10), text, size: 26 });
+const NUMPAD_KEYS = [
+  ...['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((d, i) => numKey(`Number${d}`, d, i)),
+  numKey('NumberPlus', '-', 9),
+  numKey('Number0', '0', 10),
+  numKey('NumberEnter', 'E', 11), // i18n-ok: legend of the Enter key on the remote's number pad
+];
+// Device command names a number key takes when mapped automatically, compared without case,
+// spaces or punctuation: "5", "Number5", "Num 5", "Digit5"...
+const NUMPAD_ALIASES = {
+  ...Object.fromEntries([...Array(10).keys()].map(n => [`Number${n}`, [String(n), `number${n}`, `num${n}`, `digit${n}`]])),
+  NumberEnter: ['numberenter', 'enter', 'ok'],
+  NumberPlus: ['dash', 'minus', 'hyphen', 'numberplus', 'plusminus'],
+};
+const KEY_BY_ID = Object.fromEntries([...KEYS, ...NUMPAD_KEYS].map(k => [k.id, k]));
 
 // Key names as the editor shows them, in the chosen language. Keys whose name is printed on the
 // remote (Off, Exit, Menu, OK, DVR, Guide, Info) keep it.
@@ -89,6 +107,8 @@ function keyLabel(k) {
     Ha3: t('rkey_light_2', 'Light 2'),
     RockerDown: t('rkey_dimmer_down', 'Dimmer −'),
     Ha4: t('rkey_plug_2', 'Plug 2'),
+    NumberPlus: t('rkey_number_dash', 'Dash (-)'),
+    NumberEnter: t('rkey_number_enter', 'Enter'),
   })[k.id] || k.label;
 }
 const PHYSICAL_NAV_KEYS = new Set(['Ha1', 'Ha2', 'Ha3', 'Ha4', 'RockerUp', 'RockerDown']);
@@ -268,7 +288,7 @@ export function createButtonEditor() {
     svg('rect', { x: 40, y: 10, width: 560, height: 1880, rx: 130, class: 'eb-body' }),
     svg('rect', { x: SCREEN.x - 4, y: SCREEN.y - 4, width: SCREEN.w + 8, height: SCREEN.h + 8, rx: 6, class: 'eb-screen' }),
   ]);
-  KEYS.forEach((k) => {
+  const addHotspot = (k, parent) => {
     const g = svg('g', { class: 'eb-key', tabindex: 0, role: 'button', 'data-key': k.id }, [keyShape(k), keyLegend(k)]);
     const title = svg('title');
     g.appendChild(title);
@@ -277,8 +297,55 @@ export function createButtonEditor() {
       if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); select(k.id); }
     });
     hotspots[k.id] = { g, title };
-    picture.appendChild(g);
+    parent.appendChild(g);
+  };
+  KEYS.forEach(k => addHotspot(k, picture));
+
+  // The number pad, shown for a touchscreen remote and an activity (the pad is one of its pages)
+  const numpadPicture = svg('svg', {
+    viewBox: `0 0 ${NUMPAD_VIEW.w} ${NUMPAD_VIEW.h}`,
+    class: 'eb-numpad-svg',
+    role: 'group',
+    'aria-label': t('numpad_title', 'Number pad'),
   });
+  NUMPAD_KEYS.forEach(k => addHotspot(k, numpadPicture));
+  const numpadAutoBtn = h('button', {
+    className: 'btn btn-secondary btn-sm',
+    text: t('numpad_auto', 'Map automatically'),
+    onclick: () => autoMapNumpad(),
+  });
+  const numpadWrap = h('div', { className: 'eb-numpad' }, [
+    h('div', { className: 'eb-numpad-head' }, [h('strong', { text: t('numpad_title', 'Number pad') }), numpadAutoBtn]),
+    h('p', { className: 'text-dim eb-hint', text: t('numpad_hint', 'On the remote, swipe left on the activity screen to open it.') }),
+    numpadPicture,
+  ]);
+  const numpadShown = () => !screenless && ctxKind() === 'a' && ctxId() !== '-1';
+
+  // Binds the number keys of the current activity that have no binding of their own to the first
+  // device of the activity (then any device) with commands named like them
+  function autoMapNumpad() {
+    const norm = s => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+    const find = (dev, keyId) => (dev?.commands || []).map(c => c.name || c)
+      .find(name => NUMPAD_ALIASES[keyId].includes(norm(name)));
+    const act = activities().find(a => String(a.id) === ctxId());
+    const order = [...(act?.deviceIds || []).map(String), ...devices.map(d => String(d.id))];
+    const devId = order.find(id => find(deviceById(id), 'Number1') && find(deviceById(id), 'Number0'));
+    if (!devId) {
+      toast.error(t('numpad_auto_none', 'No device has commands for the number keys.'));
+      return;
+    }
+    let count = 0;
+    NUMPAD_KEYS.forEach((k) => {
+      const command = find(deviceById(devId), k.id);
+      if (!command || ownBinding(k.id)) return;
+      map.activities[ctxId()] = map.activities[ctxId()] || {};
+      map.activities[ctxId()][k.id] = { type: 'command', action: 'device_cmd', deviceId: devId, command };
+      count++;
+    });
+    if (count) dirty = true;
+    refresh();
+    toast.success(t('numpad_auto_done', '{count} number keys mapped to {device}.', { count, device: deviceName(devId) }));
+  }
   NAV_KEYS.forEach((k) => {
     const [x, y, w, hgt, r] = k.rect;
     const g = svg('g', { class: 'eb-nav', tabindex: 0, role: 'button' }, [
@@ -686,7 +753,10 @@ export function createButtonEditor() {
     const copyLabel = t('copy_from_slot', 'Copy from Slot {slot}', { slot: otherSlot() });
     copyBtn.textContent = `📋 ${copyLabel}`;
     dirtyBadge.style.display = dirty ? '' : 'none';
-    KEYS.forEach((k) => {
+    numpadWrap.style.display = numpadShown() ? '' : 'none';
+    // A number key selected for an activity stays selected only while the pad is shown
+    if (!numpadShown() && NUMPAD_KEYS.some(k => k.id === selected)) selected = 'VolumeUp';
+    [...KEYS, ...NUMPAD_KEYS].forEach((k) => {
       const isReserved = physicalNavEnabled && PHYSICAL_NAV_KEYS.has(k.id);
       const r = resolveBinding(k.id);
       const { g, title: tip } = hotspots[k.id];
@@ -786,6 +856,7 @@ export function createButtonEditor() {
     h('div', { className: 'eb-layout' }, [
       h('div', { className: 'eb-picture-col' }, [
         pictureWrap,
+        numpadWrap,
         h('div', { className: 'eb-legend' }, [
           h('span', {}, [h('span', { className: 'eb-swatch eb-here' }), t('legend_set_here', 'Set here')]),
           h('span', {}, [h('span', { className: 'eb-swatch eb-default' }), t('source_inherited', 'Inherited')]),

@@ -317,7 +317,7 @@ With touch enabled, these keys go to the Hub like every other button, except in 
 | **Light On** | `148` (`KEY_PROG1`) | Select / OK / Execute / Confirm switch |
 | **Light Off** | `149` (`KEY_PROG2`) | Previous tab; inside a Settings page or a device, one level up; cancels a confirmation |
 | **Plug On** | `202` (`KEY_PROG3`) | Same as Light Off |
-| **Plug Off** | `203` (`KEY_PROG4`) | Next tab; cancels a confirmation |
+| **Plug Off** | `203` (`KEY_PROG4`) | Next tab (activity screen, its number pad, devices); cancels a confirmation |
 | **Back Key** | `158` (`KEY_BACK`) | Back / Cancel / Dismiss confirmation |
 
 ---
@@ -331,6 +331,7 @@ Every device configured on the Hub can be controlled directly, without starting 
   2. `Devices` key: the Hub Device Browser, listing all devices configured on the Hub. Pressing it inside a device returns to the list.
   3. `Off` key: powers off the current activity.
   4. Tapping the running activity on the activity list opens its screen buttons, as does starting an activity. An activity without screen buttons shows a card with its icon, name and devices.
+  5. **Number pad**: a right-to-left swipe on the running activity's screen opens its number pad (`remote_ui_numpad.c`), as on the stock remote; a left-to-right swipe or `Back` returns. With the bottom keys driving the screen, `Next Tab` goes from the activity's screen to the pad and then to the Device Browser, `Prev Tab` goes back, the rocker moves the selection and `OK` presses the key. The twelve keys (`1` to `9`, `-`, `0`, `Enter`) are the number keys of the Companion: a tap sends one press and one release of `Number1` to `Number9`, `NumberPlus`, `Number0` or `NumberEnter` (`RF_MSG_BUTTON_PRESS`, codes `0x1E` to `0x28` and `0x56`), and the Hub sends what the running activity's key map binds to that key. The web UI edits them per activity in its **Number pad** section, below the remote's drawing, where **Auto-Map Number Keys** (legacy UI, under Presets & Auto-Mapping) or **Map automatically** (new UI) binds them to a device's commands named `0` to `9`, `Enter` and `Dash` (or `Number5`, `Num5`, `Digit5`...). The pad is always there while an activity runs: a key the activity does not bind does nothing. It stays up when the Hub reports an activity, and goes home when the activity stops.
 - **Activity changed elsewhere** (web UI, app, automation, another remote): on the activity list or an activity's screen the remote shows the switch and then the new activity's screen (the list after a power off). In Settings, pairing or the Device Browser it keeps the page the user is on and draws no progress bar over it; the new activity is there when the user goes back. A switch started on the remote itself always ends on its target screen.
 - **Status bar**: the gear at the left opens the menu (`Help` while an activity runs, and `Settings`); the time is at the right. A NAV indicator appears while touch is disabled.
 - **Help**: re-sends the running activity's commands except power toggles, then asks "Is it on?" for each device whose only power command is a toggle; `No` sends the toggle. Answer by tapping `Yes` or `No`, or with the D-pad and `OK`; `Back`, `Activities` or `Devices` closes Help. A summary shows for 3 s, then the activity screen.

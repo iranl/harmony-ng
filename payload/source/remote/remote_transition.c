@@ -26,6 +26,7 @@ screen_place_t screen_place(void) {
     switch (g_current_view) {
         case VIEW_ACTIVITIES: p.section = SECTION_HOME; p.depth = 0; break;
         case VIEW_DEVICES:    p.section = SECTION_HOME; p.depth = 1; break;
+        case VIEW_NUMPAD:     p.section = SECTION_HOME; p.depth = 2; break;
         case VIEW_DEVICE_BROWSER:
             p.section = SECTION_DEVICES;
             p.depth = g_browse_dev >= 0 ? 1 : 0;

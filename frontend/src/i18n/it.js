@@ -1360,4 +1360,11 @@ export default {
     "plg_verify_code": "Verifica codice",
     "plg_uploading": "Caricamento di {name}...",
     "plg_view_docs": "Vedi documentazione / sorgente →",
+    "numpad_title": "Tastierino numerico",
+    "numpad_hint": "Sul telecomando, scorri verso sinistra nella schermata dell'attività per aprirlo.",
+    "numpad_auto": "Assegna automaticamente",
+    "numpad_auto_none": "Nessun dispositivo ha comandi per i tasti numerici.",
+    "numpad_auto_done": "{count} tasti numerici assegnati a {device}.",
+    "rkey_number_dash": "Trattino (-)",
+    "rkey_number_enter": "Invio",
 };

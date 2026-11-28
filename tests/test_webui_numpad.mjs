@@ -1,0 +1,166 @@
+// Both web UIs' remote key editors: the number pad of the touchscreen remotes (roadmap 2.7). Its
+// keys are the hard keys Number0..Number9, NumberPlus and NumberEnter of an activity's key map:
+// the pad shows for a touchscreen remote and an activity, and the automatic mapping binds them to
+// the commands of a device named like them.
+// Runs in Node with a stand-in DOM and a stubbed fetch: no browser, no Hub.
+import assert from 'node:assert/strict';
+import { installFakeDom, allowJsonImports, makeChecker, buttonByText } from './webui_fake_dom.mjs';
+
+const { body } = installFakeDom();
+await allowJsonImports();
+const quietWarn = console.warn;
+console.warn = () => {}; // the renderer is not in this build: it warns once
+
+// A TV with number commands named "0".."9", "Enter" and "Dash", and a sound bar without any
+const NUMBERS = ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'Enter', 'Dash'].map(name => ({ name }));
+const DEVICES = [
+  { id: '7', name: 'Sound bar', commands: [{ name: 'VolumeUp' }] },
+  { id: '3', name: 'TV', commands: [{ name: 'VolumeUp' }, ...NUMBERS] },
+];
+let calls = [];
+let mapReply = { body: { activities: { 10: { Number5: { type: 'command', action: 'device_cmd', deviceId: '7', command: 'VolumeUp' } } }, devices: {} } };
+globalThis.fetch = async (url, opts = {}) => {
+  const path = String(url).replace(/^https?:\/\/[^/]+/, '');
+  calls.push({ path, method: opts.method || 'GET', body: opts.body });
+  let r = { body: { ok: true } };
+  if (path.startsWith('/api/rf-mapping?')) r = mapReply;
+  else if (path.startsWith('/api/devices')) r = { body: { devices: DEVICES } };
+  return new Response(JSON.stringify(r.body), { status: r.status || 200 });
+};
+const saves = () => calls.filter(c => c.path.startsWith('/api/rf-mapping-save'));
+
+// The editor's context select ("Bindings for"); the "Copy from" select comes before it
+const ctxSelect = editor => [...editor.element.walk()].find(n => n.tagName === 'select' && n.getAttribute('aria-label') === 'Bindings for');
+
+const t = makeChecker('Web UI number pad of the touchscreen remotes');
+
+// ── New UI (frontend/src/views/setup/remote-buttons.js) ──
+const { store } = await import('../frontend/src/store.js');
+const { createButtonEditor } = await import('../frontend/src/views/setup/remote-buttons.js');
+store.set('activities.list', [{ id: '10', name: 'Watch TV', deviceIds: ['7', '3'] }]);
+
+await t.check('new UI: the pad shows for an activity of a touchscreen remote only', async () => {
+  const editor = createButtonEditor();
+  body.appendChild(editor.element);
+  await editor.load(1);
+  const pad = editor.element.querySelector('.eb-numpad');
+  const ctx = ctxSelect(editor);
+  assert.ok(pad, 'no number pad');
+  assert.equal(pad.style.display, 'none', 'shown without an activity');
+  ctx.value = 'a:10';
+  await ctx.fire('change');
+  assert.equal(pad.style.display, '', 'not shown for the activity');
+  assert.equal(pad.querySelectorAll('[data-key]').length, 12, 'not twelve keys');
+  ctx.value = 'd:3';
+  await ctx.fire('change');
+  assert.equal(pad.style.display, 'none', 'shown for a device');
+  ctx.value = 'a:10';
+  await ctx.fire('change');
+  editor.setScreenless(true);
+  assert.equal(pad.style.display, 'none', 'shown for a remote without a screen');
+  editor.element.remove();
+});
+
+await t.check('new UI: Map automatically binds the free number keys to the device that has them', async () => {
+  const editor = createButtonEditor();
+  body.appendChild(editor.element);
+  await editor.load(1);
+  const ctx = ctxSelect(editor);
+  ctx.value = 'a:10';
+  await ctx.fire('change');
+  await buttonByText(editor.element, 'Map automatically').fire('click');
+  calls = [];
+  await buttonByText(editor.element, 'Save to Hub').fire('click');
+  assert.equal(saves().length, 1, 'not saved');
+  const act = JSON.parse(saves()[0].body).activities['10'];
+  assert.deepEqual(act.Number1, { type: 'command', action: 'device_cmd', deviceId: '3', command: '1' });
+  assert.equal(act.Number0.command, '0');
+  assert.equal(act.NumberEnter.command, 'Enter');
+  assert.equal(act.NumberPlus.command, 'Dash');
+  assert.deepEqual(act.Number5, { type: 'command', action: 'device_cmd', deviceId: '7', command: 'VolumeUp' }, 'a key bound before was changed');
+  editor.element.remove();
+});
+
+// ── Legacy UI (android-app/src/app/app_remotes_screen.js) ──
+const { HarmonyAppRemotesScreen } = await import('../android-app/src/app/app_remotes_screen.js');
+
+function el(tag, id) {
+  let n = document.getElementById(id);
+  if (!n) {
+    n = document.createElement(tag);
+    n.setAttribute('id', id);
+    body.appendChild(n);
+  }
+  return n;
+}
+
+function legacyApp() {
+  const app = Object.create(HarmonyAppRemotesScreen.prototype);
+  app.selectedRemoteSlot = 1;
+  app.remoteContextMode = 'activity';
+  app.remoteSelectedActivityId = '10';
+  app.remoteIsScreenless = false;
+  app.remoteMapData = { activities: {}, devices: {} };
+  app.inventory = { devices: DEVICES };
+  return app;
+}
+
+await t.check('legacy UI: the pad panel shows for an activity of a touchscreen remote only', async () => {
+  const panel = el('div', 'remoteNumpadPanel');
+  const app = legacyApp();
+  app.updateRemoteButtonStates();
+  assert.equal(panel.style.display, '', 'not shown for the activity');
+  app.remoteSelectedActivityId = '-1';
+  app.updateRemoteButtonStates();
+  assert.equal(panel.style.display, 'none', 'shown without an activity');
+  app.remoteSelectedActivityId = '10';
+  app.remoteContextMode = 'device';
+  app.updateRemoteButtonStates();
+  assert.equal(panel.style.display, 'none', 'shown for a device');
+  app.remoteContextMode = 'activity';
+  app.remoteIsScreenless = true;
+  app.updateRemoteButtonStates();
+  assert.equal(panel.style.display, 'none', 'shown for a remote without a screen');
+});
+
+function deviceSelect(id, value) {
+  const sel = el('select', id);
+  if (!sel.options.some(o => o.value === value)) {
+    const opt = document.createElement('option');
+    opt.value = value;
+    sel.appendChild(opt);
+  }
+  sel.value = value;
+  return sel;
+}
+
+await t.check('legacy UI: Auto-Map Standard Keys leaves the number keys alone', async () => {
+  deviceSelect('remotePresetDevice', '3');
+  const app = legacyApp();
+  app.autoMapRemotePreset();
+  const act = app.remoteMapData.activities['10'];
+  assert.equal(act.VolumeUp?.command, 'VolumeUp', 'the standard keys are not mapped');
+  assert.ok(!act.Number1 && !act.NumberEnter, 'a number key was mapped by the standard keys');
+});
+
+await t.check('legacy UI: Auto-Map Number Keys binds them to the device picked for them', async () => {
+  deviceSelect('remotePresetDevice', '7');
+  deviceSelect('remoteNumpadPresetDevice', '3');
+  const app = legacyApp();
+  app.autoMapRemoteNumbers();
+  const act = app.remoteMapData.activities['10'];
+  assert.equal(act.Number1?.command, '1');
+  assert.equal(act.Number9?.command, '9');
+  assert.equal(act.Number0?.command, '0');
+  assert.equal(act.NumberEnter?.command, 'Enter');
+  assert.equal(act.NumberPlus?.command, 'Dash');
+  assert.equal(act.Number1.deviceId, '3');
+  assert.ok(!act.VolumeUp, 'a standard key was mapped by the number keys');
+  app.remoteContextMode = 'device';
+  app.remoteMapData = { activities: {}, devices: {} };
+  app.autoMapRemoteNumbers();
+  assert.deepEqual(app.remoteMapData, { activities: {}, devices: {} }, 'number keys mapped in device scope');
+});
+
+console.warn = quietWarn;
+t.finish();

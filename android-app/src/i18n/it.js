@@ -2157,4 +2157,8 @@ export default {
     "net_cmd_saved": "Comando salvato",
     "press_min_repeats": "Ripetizioni per pressione",
     "press_min_repeats_title": "Frame che una pressione invia dopo il primo, come PressMinRepeats dell'account Logitech. Vuoto = 3.",
+    "numpad_title": "Tastierino numerico",
+    "numpad_hint": "Sul telecomando, scorri verso sinistra nella schermata dell'attività per aprirlo.",
+    "quick_map_numbers_desc": "Assegna i tasti numerici (0-9, Invio, trattino) ai comandi con lo stesso nome di un dispositivo.",
+    "run_numpad_preset": "Assegna tasti numerici",
 };

@@ -1360,4 +1360,11 @@ export default {
     "plg_verify_code": "Code prüfen",
     "plg_uploading": "{name} wird hochgeladen...",
     "plg_view_docs": "Dokumentation / Quellcode ansehen →",
+    "numpad_title": "Ziffernblock",
+    "numpad_hint": "Auf der Fernbedienung öffnen Sie ihn mit einem Wisch nach links auf dem Aktivitätsbildschirm.",
+    "numpad_auto": "Automatisch zuordnen",
+    "numpad_auto_none": "Kein Gerät hat Befehle für die Zifferntasten.",
+    "numpad_auto_done": "{count} Zifferntasten {device} zugeordnet.",
+    "rkey_number_dash": "Strich (-)",
+    "rkey_number_enter": "Eingabe",
 };

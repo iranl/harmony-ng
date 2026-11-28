@@ -646,7 +646,14 @@
     "plg_confirm_running",
     "plg_confirm_timeout",
     "plg_ir_alt_title",
-    "plg_needs_version"
+    "plg_needs_version",
+    "numpad_title",
+    "numpad_hint",
+    "numpad_auto",
+    "numpad_auto_none",
+    "numpad_auto_done",
+    "rkey_number_dash",
+    "rkey_number_enter"
   ],
   "fr": [
     "map_action_help",
@@ -1294,7 +1301,14 @@
     "plg_confirm_running",
     "plg_confirm_timeout",
     "plg_ir_alt_title",
-    "plg_needs_version"
+    "plg_needs_version",
+    "numpad_title",
+    "numpad_hint",
+    "numpad_auto",
+    "numpad_auto_none",
+    "numpad_auto_done",
+    "rkey_number_dash",
+    "rkey_number_enter"
   ],
   "nl": [
     "map_action_help",
@@ -1942,7 +1956,14 @@
     "plg_confirm_running",
     "plg_confirm_timeout",
     "plg_ir_alt_title",
-    "plg_needs_version"
+    "plg_needs_version",
+    "numpad_title",
+    "numpad_hint",
+    "numpad_auto",
+    "numpad_auto_none",
+    "numpad_auto_done",
+    "rkey_number_dash",
+    "rkey_number_enter"
   ],
   "es": [
     "map_action_help",
@@ -2590,7 +2611,14 @@
     "plg_confirm_running",
     "plg_confirm_timeout",
     "plg_ir_alt_title",
-    "plg_needs_version"
+    "plg_needs_version",
+    "numpad_title",
+    "numpad_hint",
+    "numpad_auto",
+    "numpad_auto_none",
+    "numpad_auto_done",
+    "rkey_number_dash",
+    "rkey_number_enter"
   ],
   "it": [
     "map_action_help",
@@ -3238,6 +3266,13 @@
     "plg_confirm_running",
     "plg_confirm_timeout",
     "plg_ir_alt_title",
-    "plg_needs_version"
+    "plg_needs_version",
+    "numpad_title",
+    "numpad_hint",
+    "numpad_auto",
+    "numpad_auto_none",
+    "numpad_auto_done",
+    "rkey_number_dash",
+    "rkey_number_enter"
   ]
 }

@@ -1360,4 +1360,11 @@ export default {
     "plg_verify_code": "Verify Code",
     "plg_uploading": "Uploading {name}...",
     "plg_view_docs": "View Documentation / Source →",
+    "numpad_title": "Number pad",
+    "numpad_hint": "On the remote, swipe left on the activity screen to open it.",
+    "numpad_auto": "Map automatically",
+    "numpad_auto_none": "No device has commands for the number keys.",
+    "numpad_auto_done": "{count} number keys mapped to {device}.",
+    "rkey_number_dash": "Dash (-)",
+    "rkey_number_enter": "Enter",
 };

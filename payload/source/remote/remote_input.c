@@ -280,9 +280,10 @@ void handle_screen_touch_tap(int x, int y) {
         return;
     }
 
-    /* Horizontal swipes no longer cycle views; left to right goes back */
+    /* Left to right goes back; right to left goes from the activity's commands to its number pad */
     if (!is_tap && abs(dx) >= h_thresh && abs(dx) >= (abs(dy) * 3 / 2) && y < FB_HEIGHT) {
         if (dx > 0 && ui_go_back()) render_screen();
+        else if (dx < 0 && g_current_view == VIEW_DEVICES && numpad_open()) render_screen();
         return;
     }
 
@@ -388,6 +389,14 @@ void handle_screen_touch_tap(int x, int y) {
                 open_device_from_card(dev);
                 render_screen();
             }
+        }
+        return;
+    } else if (g_current_view == VIEW_NUMPAD) {
+        int key = numpad_key_at(x, y);
+        if (key >= 0) {
+            remote_haptic_tap();
+            numpad_press(key);
+            render_screen();
         }
         return;
     } else if (g_current_view == VIEW_SETTINGS) {
@@ -505,6 +514,8 @@ void handle_navigation_key(int code, int value) {
             } else if (g_current_view == VIEW_DEVICE_BROWSER) {
                 device_browser_move(-1);
                 list_scroll_reveal(get_monotonic_ms());
+            } else if (g_current_view == VIEW_NUMPAD) {
+                g_numpad_sel = (g_numpad_sel + NUMPAD_KEYS - 1) % NUMPAD_KEYS;
             } else if (g_current_view == VIEW_SETTINGS) {
                 if (g_settings_subview == SETTINGS_VIEW_CATEGORIES) {
                     g_selected_category = (g_selected_category + 5) % 6;
@@ -531,6 +542,8 @@ void handle_navigation_key(int code, int value) {
             } else if (g_current_view == VIEW_DEVICE_BROWSER) {
                 device_browser_move(1);
                 list_scroll_reveal(get_monotonic_ms());
+            } else if (g_current_view == VIEW_NUMPAD) {
+                g_numpad_sel = (g_numpad_sel + 1) % NUMPAD_KEYS;
             } else if (g_current_view == VIEW_SETTINGS) {
                 if (g_settings_subview == SETTINGS_VIEW_CATEGORIES) {
                     g_selected_category = (g_selected_category + 1) % 6;
@@ -602,6 +615,8 @@ void handle_navigation_key(int code, int value) {
                 } else {
                     open_device_browser();
                 }
+            } else if (g_current_view == VIEW_NUMPAD) {
+                g_current_view = VIEW_DEVICES;
             } else if (g_current_view == VIEW_DEVICES) {
                 g_current_view = VIEW_ACTIVITIES;
             } else if (g_current_view == VIEW_ACTIVITIES) {
@@ -642,6 +657,9 @@ void handle_navigation_key(int code, int value) {
             } else if (g_current_view == VIEW_ACTIVITIES) {
                 g_current_view = VIEW_DEVICES;
             } else if (g_current_view == VIEW_DEVICES) {
+                /* The pages in order: the activity's commands, its number pad, the devices */
+                if (!numpad_open()) open_device_browser();
+            } else if (g_current_view == VIEW_NUMPAD) {
                 open_device_browser();
             } else if (g_current_view == VIEW_DEVICE_BROWSER) {
                 g_current_view = VIEW_SETTINGS;
@@ -709,6 +727,9 @@ void handle_navigation_key(int code, int value) {
                 render_screen();
             } else if (g_current_view == VIEW_DEVICES) {
                 execute_active_dev_cmd(g_selected_device_cmd);
+                render_screen();
+            } else if (g_current_view == VIEW_NUMPAD) {
+                numpad_press(g_numpad_sel);
                 render_screen();
             } else if (g_current_view == VIEW_SETTINGS) {
                 if (g_settings_subview == SETTINGS_VIEW_CATEGORIES) {

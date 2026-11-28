@@ -38,6 +38,7 @@ void rf_send_full_sync_request(void) {}
 void rf_send_screen_button_press(const char *act_id, uint8_t btn_idx, const char *label) {
     (void)act_id; (void)btn_idx; (void)label;
 }
+void rf_send_button_event(uint16_t key_code, int value) { (void)key_code; (void)value; }
 void rf_send_sync_query(void) {}
 void rf_start_pairing(void) {}
 void rf_stop_pairing(void) {}

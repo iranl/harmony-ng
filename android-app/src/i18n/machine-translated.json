@@ -941,7 +941,11 @@
     "update_channel_beta",
     "update_channel_beta_warn",
     "update_bundle_only",
-    "update_open_release"
+    "update_open_release",
+    "numpad_title",
+    "numpad_hint",
+    "quick_map_numbers_desc",
+    "run_numpad_preset"
   ],
   "fr": [
     "map_action_help",
@@ -1884,7 +1888,11 @@
     "update_channel_beta",
     "update_channel_beta_warn",
     "update_bundle_only",
-    "update_open_release"
+    "update_open_release",
+    "numpad_title",
+    "numpad_hint",
+    "quick_map_numbers_desc",
+    "run_numpad_preset"
   ],
   "nl": [
     "map_action_help",
@@ -2827,7 +2835,11 @@
     "update_channel_beta",
     "update_channel_beta_warn",
     "update_bundle_only",
-    "update_open_release"
+    "update_open_release",
+    "numpad_title",
+    "numpad_hint",
+    "quick_map_numbers_desc",
+    "run_numpad_preset"
   ],
   "es": [
     "map_action_help",
@@ -3770,7 +3782,11 @@
     "update_channel_beta",
     "update_channel_beta_warn",
     "update_bundle_only",
-    "update_open_release"
+    "update_open_release",
+    "numpad_title",
+    "numpad_hint",
+    "quick_map_numbers_desc",
+    "run_numpad_preset"
   ],
   "it": [
     "map_action_help",
@@ -4713,6 +4729,10 @@
     "update_channel_beta",
     "update_channel_beta_warn",
     "update_bundle_only",
-    "update_open_release"
+    "update_open_release",
+    "numpad_title",
+    "numpad_hint",
+    "quick_map_numbers_desc",
+    "run_numpad_preset"
   ]
 }
