@@ -551,8 +551,9 @@ class TestOpenApiCompliance(unittest.TestCase):
         """Test /api/network-status and /api/bt-status."""
         self.require_live_hub()
         
-        status, net_j, _, _ = self.driver.request("GET", "/api/network-status")
-        self.assertEqual(status, 200)
+        status, net_j, raw, ms = self.driver.request("GET", "/api/network-status")
+        # status 0: no answer (raw holds the client's error, e.g. "timed out")
+        self.assertEqual(status, 200, "GET /api/network-status: %s after %.0f ms" % (raw[:200], ms))
         self.assertTrue(net_j.get("ok"))
 
         status, bt_j, _, _ = self.driver.request("GET", "/api/bt-status")

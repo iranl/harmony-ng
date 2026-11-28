@@ -195,7 +195,8 @@ Returns active network interface, Wi-Fi (`ath0`), USB Ethernet (`eth0`/`usb0`), 
   - `config`: the stored Ethernet settings (`ethernet.conf`, written by `POST /api/ethernet-save`,
     8.3); only `usb_wifi_setup` when there is no file. `usb_wifi_setup` is always there: `false`
     when `ethernet.conf` holds `USB_WIFI_SETUP=0`, else `true` (the default).
-  - `ifconfig`: the text output of `/sbin/ifconfig`.
+  - `ifconfig`: the text output of `/sbin/ifconfig` (at most 8191 bytes). The Hub gives the program
+    1 s and then kills it: the text then holds what it printed until then, empty when nothing.
 
 ### 1.6 Background Services
 #### `GET /api/services`

@@ -48,6 +48,16 @@ static const char *static_address_error(const char *ip_s, const char *mask_s, co
     return NULL;
 }
 
+/* The interface dump in GET /api/network-status: the program, and how long it may take */
+#define IFCONFIG_MAX_MS 1000
+static const char *ifconfig_path(void) {
+#ifdef TEST_HARNESS
+    const char *t = getenv("HARMONY_IFCONFIG");
+    if (t && t[0]) return t;
+#endif
+    return "/sbin/ifconfig";
+}
+
 /* RAM files of the background jobs (/tmp; the test build: HARMONY_TEST_TMP_DIR) */
 static const char *job_path(char *buf, size_t sz, const char *name) {
     const char *dir = "/tmp";
@@ -302,12 +312,13 @@ int http_api_network_handle(int client_fd, const char *method, const char *clean
         cJSON_AddBoolToObject(st, "wifi_usb_adapter", access("/tmp/harmony_wifi_adapter", F_OK) == 0);
         cJSON_AddItemToObject(st, "config", cfg);
 
-        char ifconfig_buf[8192] = {0};
-        FILE *pif = popen("/sbin/ifconfig 2>/dev/null", "r");
-        if (pif) {
-            size_t r = fread(ifconfig_buf, 1, sizeof(ifconfig_buf) - 1, pif);
-            ifconfig_buf[r] = '\0';
-            pclose(pif);
+        /* The ifconfig text is only shown in the web UI: a program that hangs, or is slow to
+         * start, must not hold back the answer, so it gets IFCONFIG_MAX_MS and is then killed
+         * (the text keeps what it printed until then) */
+        char ifconfig_buf[8192];
+        char *ifc_argv[] = { (char *)ifconfig_path(), NULL };
+        if (run_argv_capture(ifc_argv, ifconfig_buf, sizeof(ifconfig_buf), IFCONFIG_MAX_MS) == RUN_TOO_SLOW) {
+            printf("[!] network-status: %s still running after %d ms, killed\n", ifc_argv[0], IFCONFIG_MAX_MS);
         }
         cJSON_AddStringToObject(st, "ifconfig", ifconfig_buf);
 
