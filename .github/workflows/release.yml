@@ -370,6 +370,9 @@ jobs:
             cp -f remote/deploy_remote.py staging_remote/
             cp -f tools/harmony_hid.py tools/harmony_firmware.py tools/usb_state.py tools/setup_remote_driver.ps1 tools/factory_reset.py tools/ssh_hostkeys.py remote/setup_remote.py staging_remote/tools/
             cp -rf drivers/windows/rndis/* staging_remote/drivers/windows/rndis/
+            # harmony_firmware.py retries with this CA file after a certificate error (config/, as in the Hub bundle)
+            mkdir -p staging_remote/config
+            cp -f payload/config/cacert.pem staging_remote/config/
 
             (cd staging_remote && zip -r "${RELEASE_DIR}/harmony-remote-v${VERSION}.zip" .)
             tar -czvf "${RELEASE_DIR}/harmony-remote-v${VERSION}.tar.gz" -C staging_remote .
