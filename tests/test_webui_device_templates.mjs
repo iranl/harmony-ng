@@ -12,6 +12,7 @@
 // - template text is shown escaped, in the list and in the setup pane
 // - the setup pane: unique name prefilled, inputs by field type; a bad number is reported there;
 //   Create is disabled while saving; Close and Back empty the fields (a typed secret goes)
+// - a slow save does not close or empty a pane opened meanwhile
 // - the plugin step: nothing in the status line while the dialog asks, a failed install says why
 // - the MQTT topic level comes from the name without separators; the fetches have a time limit
 // Runs in Node with a stand-in DOM and a stubbed fetch: no browser, no Hub.
@@ -292,6 +293,29 @@ await t.check('MQTT topic level without separators; fetches have a time limit', 
   AbortSignal.timeout = orig;
   assert.ok(signals.length >= 1 && signals.every(x => x instanceof AbortSignal), 'every fetch has a signal');
   assert.ok(asked.length >= 1 && asked.every(ms => ms > 0 && ms <= 15000), 'a time limit: ' + asked);
+});
+
+await t.check('a save that ends after another template was opened leaves that pane alone', async () => {
+  let release;
+  const gate = new Promise(r => { release = r; });
+  const prev = globalThis.fetch;
+  globalThis.fetch = async (url, opts) => {
+    if (String(url).includes('/api/new-device')) await gate;
+    return prev(url, opts);
+  };
+  app.activeTemplate = TPL;
+  document.getElementById('tplModal').style.display = 'flex';
+  const p = app.createDeviceFromTemplate();
+  await new Promise(r => setTimeout(r, 10));
+  await app.openTemplateSetup({ id: 'pane', file: 'devices/pane.json' });
+  const fields = document.getElementById('tplFields').innerHTML;
+  release();
+  await p;
+  globalThis.fetch = prev;
+  assert.equal(document.getElementById('tplModal').style.display, 'flex', 'the picker stays open');
+  assert.equal(document.getElementById('tplFields').innerHTML, fields, 'the other pane keeps its fields');
+  assert.equal(document.getElementById('tplSetupStatus').textContent, '', 'and its status line');
+  app.activeTemplate = TPL;
 });
 
 await t.check('plugin step: the status waits for the dialog, a failed install stays in the pane', async () => {

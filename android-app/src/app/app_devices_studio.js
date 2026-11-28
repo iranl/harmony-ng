@@ -1596,6 +1596,7 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
 
   /* a typed secret does not stay in the hidden form */
   clearTemplateFields() {
+    this._tplPaneSeq = (this._tplPaneSeq || 0) + 1;
     const fields = document.getElementById('tplFields');
     if (fields) fields.innerHTML = '';
   }
@@ -1666,6 +1667,7 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
       return;
     }
     this.activeTemplate = tpl;
+    this._tplPaneSeq = (this._tplPaneSeq || 0) + 1;
     const set = (id, text) => { const el = document.getElementById(id); if (el) el.textContent = text; };
     set('tplSetupName', `${tpl.name || ''} — ${tpl.model || ''}`);
     set('tplSetupMessage', typeof tpl.setup?.message === 'string' ? tpl.setup.message : '');
@@ -1702,7 +1704,15 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
     const tpl = this.activeTemplate;
     if (!tpl) return;
     const stat = document.getElementById('tplSetupStatus');
-    const fail = msg => { if (stat) stat.innerHTML = `<span style="color:var(--danger)">${escapeHtml(msg)}</span>`; };
+    /* the pane may show another template (or none) by the time the Hub answers: then the
+       status line and the fields are that pane's, and a failure goes to a toast */
+    const seq = this._tplPaneSeq;
+    const mine = () => seq === this._tplPaneSeq;
+    const say = text => { if (stat && mine()) stat.textContent = text; };
+    const fail = msg => {
+      if (!mine()) return showToast(msg, 'error');
+      if (stat) stat.innerHTML = `<span style="color:var(--danger)">${escapeHtml(msg)}</span>`;
+    };
     const picked = [...document.querySelectorAll('.tpl-tr-chk')].filter(c => c.checked).map(c => c.value);
     if (picked.length === 0) return fail(t('combined_pick_transport'));
     const typed = {};
@@ -1724,24 +1734,24 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
       if (picked.includes('plugin')) {
         const pid = tpl.transports.plugin?.id || '';
         /* nothing in the status line while the dialog asks; the reason stays in the pane */
-        if (stat) stat.textContent = '';
-        const report = { onInstall: () => { if (stat) stat.textContent = tf('plg_downloading_installing', { id: pid }); } };
+        say('');
+        const report = { onInstall: () => say(tf('plg_downloading_installing', { id: pid })) };
         pluginDef = await this.ensurePluginInstalled(pid, report);
         if (!pluginDef) {
           if (report.reason === 'failed') fail(tf('plg_installation_failed', { error: report.error }));
           else if (report.reason === 'not_offered') fail(tf('combined_plugin_not_found', { id: pid }));
-          else if (stat) stat.textContent = '';
+          else say('');
           return;
         }
       }
-      if (stat) stat.textContent = t('saving_new_device');
+      say(t('saving_new_device'));
       const dev = buildDeviceFromTemplate(tpl, picked, values, pluginDef, name);
       // JSON: the http / tcp connections and the command list are objects
       const res = await this.client.postJson('/api/new-device', dev);
       if (res && res.ok === false) throw new Error(res.error || t('failed_save_device_hub'));
       const newId = res?.deviceId || res?.id;
       showToast(t('tpl_created'), 'success');
-      this.closeTemplatePicker();
+      if (mine()) this.closeTemplatePicker();
       const box = document.getElementById('studioNewDeviceBox');
       if (box) box.style.display = 'none';
       await this.refreshData();
