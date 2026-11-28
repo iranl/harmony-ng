@@ -56,6 +56,7 @@ import { deviceDelayError } from './form_limits.js';
 import { HarmonyAppIconPicker } from './app_icons_picker.js';
 import { showAlert } from './app_icons_ui.js';
 import { deviceUsersOf, deviceUsersText } from './decision_dialogs.js';
+import { createBtPinDialog } from './bt_pin_dialog.js';
 
 export class HarmonyAppEventsNav extends HarmonyAppIconPicker {
   bindNavigationAndDeviceEvents() {
@@ -716,9 +717,18 @@ export class HarmonyAppEventsNav extends HarmonyAppIconPicker {
         let pollAttempts = 0;
         let seenPairing = false;
         let ticksSincePairingEnded = -1;
+        // The PIN box leaves the poll running (window.prompt blocked it, see bt_pin_dialog.js)
+        this._btPinDialog ||= createBtPinDialog({
+          onSend: (code) => this.client.sendBtPairingPin(code).catch(err => showToast(tf('error_msg', { error: err.message }), 'error')),
+          onCancel: () => this.client.cancelBtPairingPin().catch(() => {}),
+        });
+        const pinDialog = this._btPinDialog;
+        pinDialog.close();
+        this._btPinPrompted = false;
         const stopPoll = () => {
           clearInterval(this._btPairPollTimer);
           this._btPairPollTimer = null;
+          pinDialog.close();
           if (helpBox) helpBox.style.display = 'none';
           if (startBtn) startBtn.disabled = false;
         };
@@ -740,26 +750,21 @@ export class HarmonyAppEventsNav extends HarmonyAppIconPicker {
             // A legacy PIN host (e.g. a PS3) that refused 0000 asks for the code it shows
             const pin = btSt?.pin;
             const pinName = pin?.name || pin?.addr || t('bluetooth_host_default');
-            if (pin?.state === 'waiting' && !this._btPinPrompted) {
-              this._btPinPrompted = true;
-              // Spaces are dropped (a code typed in groups); anything else asks again. Only a
-              // dismissed prompt cancels the request.
-              let ask = tf('bt_pin_waiting', { name: pinName });
-              for (;;) {
-                const answer = window.prompt(ask);
-                if (answer === null || answer === undefined) {
-                  await this.client.cancelBtPairingPin().catch(() => {});
-                  break;
-                }
-                const code = String(answer).replace(/\s+/g, '');
-                if (/^\d{1,16}$/.test(code)) {
-                  await this.client.sendBtPairingPin(code).catch(err => showToast(tf('error_msg', { error: err.message }), 'error'));
-                  break;
-                }
-                ask = t('bt_pin_invalid') + '\n' + tf('bt_pin_waiting', { name: pinName });
+            // _btPinPrompted: the address the box was opened for (false: none). Once per held
+            // request: a cancelled or answered box does not come back while the same host waits.
+            const pinAddr = String(pin?.addr || '').toLowerCase();
+            if (pin?.state === 'waiting') {
+              if (this._btPinPrompted !== pinAddr) {
+                this._btPinPrompted = pinAddr;
+                pinDialog.open(pinName);
+              } else if (pinDialog.isOpen()) {
+                pinDialog.setName(pinName);
               }
-            } else if (pin?.state !== 'waiting') {
+            } else if (btSt) {
+              // the request ended (code taken, timeout, host gave up): the box goes, nothing is sent.
+              // A failed status read (btSt null) says nothing: the box and what was typed stay.
               this._btPinPrompted = false;
+              pinDialog.close();
             }
             if (pin?.state === 'required' && statusMsg) {
               statusMsg.textContent = tf(pin.reason === 'wrong_pin' ? 'bt_pin_wrong' : 'bt_pin_required', { name: pinName });
@@ -777,6 +782,7 @@ export class HarmonyAppEventsNav extends HarmonyAppIconPicker {
             if (newlyPairedAddr) {
               clearInterval(this._btPairPollTimer);
               this._btPairPollTimer = null;
+              pinDialog.close();
               // Automatically link device to newly paired host
               await this.client.linkBtDevice(newlyPairedAddr, devId);
               await this.refreshData();
@@ -798,6 +804,7 @@ export class HarmonyAppEventsNav extends HarmonyAppIconPicker {
             if (pairedAddr) {
               clearInterval(this._btPairPollTimer);
               this._btPairPollTimer = null;
+              pinDialog.close();
               if (statusMsg) statusMsg.innerHTML = `<span style="color:var(--success)">✓ ${tfHtml('paired_to', { addr: pairedAddr })}</span>`;
               setTimeout(() => {
                 if (helpBox) helpBox.style.display = 'none';
@@ -822,6 +829,8 @@ export class HarmonyAppEventsNav extends HarmonyAppIconPicker {
         clearInterval(this._btPairPollTimer);
         this._btPairPollTimer = null;
       }
+      this._btPinDialog?.close();
+      this._btPinPrompted = false;
       const helpBox = document.getElementById('curDevBtPairHelp');
       const startBtn = document.getElementById('btnCurDevBtStartPair');
       if (helpBox) helpBox.style.display = 'none';

@@ -1,3 +1,6 @@
+/* Sony's BD Remote Control (profile "ps3"): the HID record and the reports a PlayStation 3
+ * reads. PS3 only: a PlayStation 5 pairs with this profile too (Secure Simple Pairing, no PIN
+ * request) but drops every BD Remote report. Other hosts get the keyboard profile (bt_hid.c). */
 #include "bt_ps3.h"
 
 #include <string.h>

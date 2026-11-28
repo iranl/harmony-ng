@@ -1625,7 +1625,9 @@ Puts hub HID keyboard emulator into pairing/discoverable mode for target device.
     Device ID record is Sony's 054C:0306 (the real remote's; the stock `hal` kept its Logitech
     one). `name` is not shown then. The host keeps the profile it paired with
     (`/data/harmony/bt_host_profiles`, `hosts[].profile`, in the config bundle); keys
-    for a `ps3` host become BD Remote reports (see BLUETOOTH_HID_CODES.md).
+    for a `ps3` host become BD Remote reports (see BLUETOOTH_HID_CODES.md). `ps3` is for a
+    PlayStation 3 only: a PlayStation 5 pairs with it (Secure Simple Pairing, no PIN request) but
+    drops every BD Remote report.
   - Turning pairing mode on disconnects the connected hosts (their link keys are kept). It ends by
     itself after 180 s, or with `"enable": false`.
 - **Response `200 OK`**: `{"ok": true, "pairing": true, "profile": "keyboard"}`

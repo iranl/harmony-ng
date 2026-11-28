@@ -161,6 +161,11 @@ with the stock firmware's HID record for its `ps3` device type: the PS3 lists it
 under Settings > Accessory Settings > Manage Bluetooth Devices > Register New Device. That host
 keeps the profile; every other host stays a keyboard.
 
+The profile is for a PlayStation 3 only. A PlayStation 5 pairs with it too (Secure Simple
+Pairing, no PIN request) but drops every BD Remote report, so nothing happens on a key. Other
+hosts (TVs, streaming boxes, PCs) use the default keyboard profile. Waking a PS5 is the
+`ps5-wake` plugin's job (see [PLUGINS.md](PLUGINS.md)).
+
 A key for a PS3 host goes out as the remote's report (layout of Linux `drivers/hid/hid-sony.c`).
 A command can name the remote's key in three ways:
 

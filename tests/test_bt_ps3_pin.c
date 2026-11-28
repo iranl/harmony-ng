@@ -265,6 +265,22 @@ static void test_glue(void) {
     bt_pin_command("pin_cancel");
     CHECK(count_calls("pin_negative 00:11:22:33:44:03") == 1 && pin_state() == PIN_STATE_NONE && !s_pin_timer.armed, "pin_cancel rejects C's request");
 
+    /* #297 follow-up (iranl's note 1): the held host drops the link during the entry */
+    clock_to(SEC(10200));
+    bt_pin_request((uint8_t *)ADDR_A);
+    reset_calls();
+    bt_pin_link_dropped(ADDR_B, 0x05); /* a host with no PIN record drops: A stays held */
+    CHECK(pin_state() == PIN_STATE_WAITING && s_pin_timer.armed, "another host's drop leaves A's wait and its timer alone");
+    clock_to(SEC(10200) + PIN_WAIT_MS);
+    CHECK(count_calls("pin_negative 00:11:22:33:44:01") == 1, "and A is still rejected at its deadline");
+    clock_to(SEC(10300));
+    bt_pin_request((uint8_t *)ADDR_A);
+    reset_calls();
+    bt_pin_link_dropped(ADDR_A, 0x13);
+    CHECK(pin_state() == PIN_STATE_REQUIRED && !s_pin_timer.armed, "A drops the link while held: its PIN timer leaves the run loop at once");
+    clock_to(SEC(10300) + PIN_WAIT_MS);
+    CHECK(s_ncalls == 0, "and nothing is sent at the old deadline");
+
     bt_pin_request((uint8_t *)ADDR_A);
     reset_calls();
     execute_btstack_cmd("pair_host_off");

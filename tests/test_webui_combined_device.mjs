@@ -24,7 +24,10 @@ const INVENTORY = { devices: [
       { name: 'Play', transport: 'http', keyCode: 'HTTP:Play', httpMethod: 'POST', httpPath: '/x',
         httpHeaders: [{ name: 'SOAPACTION', value: 'a#Play' }] },
       { name: 'HDMI1', transport: 'ir', keyCode: '0000 006D', port: 4 }] },
-  { id: '8', name: 'TV', type: 'IR', commands: [] }] };
+  { id: '8', name: 'TV', type: 'IR', commands: [] },
+  // the Hub matches the type without case (device_is_combined in net_device.h)
+  { id: '10', name: 'Bar', type: 'combined', transports: ['http'], http: { netHost: '10.0.0.6', netPort: 80 },
+    commands: [{ name: 'Mute', transport: 'http', keyCode: 'HTTP:Mute', httpMethod: 'GET', httpPath: '/m' }] }] };
 globalThis.fetch = async (url, opts = {}) => {
   const path = String(url).replace(/^https?:\/\/[^/]+/, '');
   calls.push({ path, body: opts.body });
@@ -54,6 +57,13 @@ await t.check('inventory keeps transports, connections and command transports', 
   assert.deepEqual(byName.Play.httpHeaders, [{ name: 'SOAPACTION', value: 'a#Play' }]);
   assert.equal(byName.HDMI1.port, 4);
   assert.equal(byName.PowerOn.port, undefined);
+});
+
+await t.check('a type of combined in any case is a combined device', async () => {
+  const d = inv.devices.find(x => x.id === '10');
+  assert.deepEqual(d.transports, ['http']);
+  assert.equal(d.http.netPort, 80);
+  assert.equal(d.commands[0].transport, 'http');
 });
 
 const app = Object.create(HarmonyAppDevicesStudio.prototype);

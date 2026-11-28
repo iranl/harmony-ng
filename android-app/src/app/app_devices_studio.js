@@ -53,6 +53,17 @@ import {
   getRawDeviceIconSvg
 } from './app_icons_ui.js';
 import { HarmonyAppActivitiesSim } from './app_activities_sim.js';
+import {
+  fetchTemplateIndex,
+  fetchTemplate,
+  templateTransports,
+  setupFields,
+  badSetupFields,
+  uniqueDeviceName,
+  setupValues,
+  missingSetupFields,
+  buildDeviceFromTemplate
+} from '../device_templates.js';
 
 // category and desc are the English texts; categoryKey and descKey translate them when shown
 export const BT_STANDARD_KEY_PRESETS = [
@@ -1459,6 +1470,11 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
     document.getElementById('editDevPluginPick')?.addEventListener('change', () => this.saveDeviceTransports(curDev()));
     document.querySelectorAll('.new-tr-chk').forEach(chk => chk.addEventListener('change', () => this.updateNewDeviceTransports()));
     document.getElementById('newDevicePluginPick')?.addEventListener('change', () => this.updateNewDeviceTransports());
+    document.getElementById('btnNewDeviceFromTemplate')?.addEventListener('click', () => this.openTemplatePicker());
+    document.getElementById('btnTplClose')?.addEventListener('click', () => this.closeTemplatePicker());
+    document.getElementById('btnTplBack')?.addEventListener('click', () => this.templateBack());
+    document.getElementById('btnTplCreate')?.addEventListener('click', () => this.createDeviceFromTemplate());
+    document.getElementById('tplSearch')?.addEventListener('input', () => this.renderTemplateList());
     document.getElementById('btnDevConvertCombined')?.addEventListener('click', async () => {
       const dev = curDev();
       if (!dev || !await showConfirm(t('combined_convert_confirm'), { title: t('combined_convert_btn') })) return;
@@ -1601,6 +1617,193 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
       if (box) setTimeout(() => { box.style.display = 'none'; if (status) status.textContent = ''; }, 1500);
     } catch (err) {
       if (status) status.innerHTML = `<span style="color:var(--danger)">${escapeHtml(tf('error_msg', { error: err.message }))}</span>`;
+    }
+  }
+
+  /* ---- Device templates (src/device_templates.js): template text is data, always escaped ---- */
+
+  showTemplatePane(which) {
+    const pick = document.getElementById('tplPickPane');
+    const setup = document.getElementById('tplSetupPane');
+    if (pick) pick.style.display = which === 'pick' ? 'block' : 'none';
+    if (setup) setup.style.display = which === 'setup' ? 'block' : 'none';
+  }
+
+  /* a typed secret does not stay in the hidden form */
+  clearTemplateFields() {
+    this._tplPaneSeq = (this._tplPaneSeq || 0) + 1;
+    const fields = document.getElementById('tplFields');
+    if (fields) fields.innerHTML = '';
+  }
+
+  closeTemplatePicker() {
+    const m = document.getElementById('tplModal');
+    if (m) m.style.display = 'none';
+    this.clearTemplateFields();
+  }
+
+  templateBack() {
+    this.clearTemplateFields();
+    this.showTemplatePane('pick');
+  }
+
+  async openTemplatePicker() {
+    const m = document.getElementById('tplModal');
+    if (m) m.style.display = 'flex';
+    this.showTemplatePane('pick');
+    const stat = document.getElementById('tplStatus');
+    if (this.templateIndex) {
+      this.renderTemplateList();
+      return;
+    }
+    if (stat) stat.textContent = t('tpl_loading');
+    try {
+      this.templateIndex = await fetchTemplateIndex();
+      if (stat) stat.textContent = '';
+      this.renderTemplateList();
+    } catch (err) {
+      if (stat) stat.textContent = tf('tpl_load_failed', { error: err.message });
+    }
+  }
+
+  renderTemplateList() {
+    const list = document.getElementById('tplList');
+    if (!list) return;
+    const q = (document.getElementById('tplSearch')?.value || '').toLowerCase().trim();
+    const hits = (this.templateIndex || []).filter(e => !q ||
+      [e.name, e.manufacturer, e.model, e.description].some(s => typeof s === 'string' && s.toLowerCase().includes(q)));
+    if (hits.length === 0) {
+      list.innerHTML = `<div class="muted mini" style="padding: 12px; text-align: center;">${escapeHtml(t('tpl_none'))}</div>`;
+      return;
+    }
+    list.innerHTML = hits.map(e => `
+      <button type="button" class="card btn-tpl-pick" data-id="${escapeHtml(e.id)}" style="text-align: left; padding: 8px 10px; cursor: pointer;">
+        <strong style="font-size: 13px;">${escapeHtml(e.name)}</strong>
+        <span class="mini muted" style="margin-left: 6px;" translate="no">${escapeHtml((Array.isArray(e.transports) ? e.transports : []).join(' · ').toUpperCase())}</span>
+        <div class="mini muted">${escapeHtml(e.description || '')}</div>
+        ${e.plugin ? `<div class="mini" style="color: var(--accent);">${escapeHtml(tf('tpl_needs_plugin', { id: e.plugin }))}</div>` : ''}
+      </button>`).join('');
+    list.querySelectorAll('.btn-tpl-pick').forEach(b => b.addEventListener('click', () => {
+      const entry = (this.templateIndex || []).find(e => e.id === b.getAttribute('data-id'));
+      if (entry) this.openTemplateSetup(entry);
+    }));
+  }
+
+  /* The "finish setup" pane: the template's message, its transports to tick, its fields */
+  async openTemplateSetup(entry) {
+    const stat = document.getElementById('tplStatus');
+    let tpl;
+    try {
+      if (stat) stat.textContent = t('tpl_loading');
+      tpl = await fetchTemplate(entry);
+      if (stat) stat.textContent = '';
+    } catch (err) {
+      if (stat) stat.textContent = tf('tpl_load_failed', { error: err.message });
+      return;
+    }
+    this.activeTemplate = tpl;
+    this._tplPaneSeq = (this._tplPaneSeq || 0) + 1;
+    const set = (id, text) => { const el = document.getElementById(id); if (el) el.textContent = text; };
+    set('tplSetupName', `${tpl.name || ''} — ${tpl.model || ''}`);
+    const setupMsg = typeof tpl.setup?.message === 'string' ? tpl.setup.message.trim() : '';
+    set('tplSetupMessage', setupMsg);
+    // the message's card has padding and a border: without a message it would be an empty box
+    const msgEl = document.getElementById('tplSetupMessage');
+    if (msgEl) msgEl.style.display = setupMsg ? 'block' : 'none';
+    const nameEl = document.getElementById('tplDevName');
+    if (nameEl) nameEl.value = this.templateDeviceName(tpl);
+    const trs = document.getElementById('tplTransports');
+    if (trs) {
+      trs.innerHTML = templateTransports(tpl).map(x => `
+        <label class="mini" style="display: flex; gap: 6px; align-items: center; margin: 0;">
+          <input type="checkbox" class="tpl-tr-chk" value="${escapeHtml(x.key)}"${x.default ? ' checked' : ''}>
+          <span>${escapeHtml(x.label || this.transportLabel(x.key, { plugin: x.plugin }))}</span>
+        </label>`).join('');
+    }
+    const fields = document.getElementById('tplFields');
+    if (fields) {
+      fields.innerHTML = setupFields(tpl).map(f => `
+        <div>
+          <label for="tpl_f_${escapeHtml(f.key)}" class="mini">${escapeHtml(f.label || f.key)}${f.required ? ' *' : ''}</label>
+          <input id="tpl_f_${escapeHtml(f.key)}" class="form-control form-control-sm" type="${f.type === 'number' ? 'number' : (f.type === 'password' ? 'password' : 'text')}"
+                 value="${f.default !== undefined ? escapeHtml(String(f.default)) : ''}" placeholder="${escapeHtml(f.placeholder || '')}">
+        </div>`).join('');
+    }
+    set('tplSetupStatus', '');
+    this.showTemplatePane('setup');
+  }
+
+  /* The template's name, made unique among the devices ("Sonos speaker 2") */
+  templateDeviceName(tpl) {
+    const taken = (this.inventory?.devices || []).map(d => d.name).filter(n => typeof n === 'string');
+    return uniqueDeviceName(typeof tpl.name === 'string' && tpl.name ? tpl.name : 'Device', taken);
+  }
+
+  async createDeviceFromTemplate() {
+    const tpl = this.activeTemplate;
+    if (!tpl) return;
+    const stat = document.getElementById('tplSetupStatus');
+    /* the pane may show another template (or none) by the time the Hub answers: then the
+       status line and the fields are that pane's, and a failure goes to a toast */
+    const seq = this._tplPaneSeq;
+    const mine = () => seq === this._tplPaneSeq;
+    const say = text => { if (stat && mine()) stat.textContent = text; };
+    const fail = msg => {
+      if (!mine()) return showToast(msg, 'error');
+      if (stat) stat.innerHTML = `<span style="color:var(--danger)">${escapeHtml(msg)}</span>`;
+    };
+    const picked = [...document.querySelectorAll('.tpl-tr-chk')].filter(c => c.checked).map(c => c.value);
+    if (picked.length === 0) return fail(t('combined_pick_transport'));
+    const typed = {};
+    for (const f of setupFields(tpl)) typed[f.key] = document.getElementById(`tpl_f_${f.key}`)?.value ?? '';
+    const values = setupValues(tpl, typed);
+    const missing = missingSetupFields(tpl, values);
+    if (missing.length) return fail(tf('tpl_field_required', { field: missing[0].label || missing[0].key }));
+    const bad = badSetupFields(tpl, values);
+    if (bad.length) return fail(tf('tpl_field_invalid', { field: bad[0].label || bad[0].key }));
+    /* an emptied name field gives the unique default, as prefilled */
+    const name = (document.getElementById('tplDevName')?.value || '').trim() || this.templateDeviceName(tpl);
+    /* one request at a time: a second click made a second device (and a second plugin install) */
+    if (this._tplCreating) return;
+    this._tplCreating = true;
+    const btn = document.getElementById('btnTplCreate');
+    if (btn) btn.disabled = true;
+    try {
+      let pluginDef = null;
+      if (picked.includes('plugin')) {
+        const pid = tpl.transports.plugin?.id || '';
+        /* nothing in the status line while the dialog asks; the reason stays in the pane */
+        say('');
+        const report = { onInstall: () => say(tf('plg_downloading_installing', { id: pid })) };
+        pluginDef = await this.ensurePluginInstalled(pid, report);
+        if (!pluginDef) {
+          if (report.reason === 'failed') fail(tf('plg_installation_failed', { error: report.error }));
+          else if (report.reason === 'not_offered') fail(tf('combined_plugin_not_found', { id: pid }));
+          else say('');
+          return;
+        }
+      }
+      say(t('saving_new_device'));
+      const dev = buildDeviceFromTemplate(tpl, picked, values, pluginDef, name);
+      // JSON: the http / tcp connections and the command list are objects
+      const res = await this.client.postJson('/api/new-device', dev);
+      if (res && res.ok === false) throw new Error(res.error || t('failed_save_device_hub'));
+      const newId = res?.deviceId || res?.id;
+      showToast(t('tpl_created'), 'success');
+      if (mine()) this.closeTemplatePicker();
+      const box = document.getElementById('studioNewDeviceBox');
+      if (box) box.style.display = 'none';
+      await this.refreshData();
+      if (newId) this.selectedIrDeviceId = String(newId);
+      this.renderIrView(newId);
+    } catch (err) {
+      /* a 400 without a text (the Hub's {"ok":false}): say what to check */
+      const d = err.data;
+      const said = d && typeof d === 'object' && (d.error || d.message || d.reply);
+      fail(err.status === 400 && !said ? t('tpl_hub_refused') : tf('error_msg', { error: err.message }));
+    } finally {
+      this._tplCreating = false;
+      if (btn) btn.disabled = false;
     }
   }
 
