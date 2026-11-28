@@ -26,7 +26,9 @@ SCRIPT = REPO_DIR / "payload" / "scripts" / "update.sh"
 sys.path.insert(0, str(REPO_DIR / "scripts"))
 import publish_ota  # noqa: E402
 
-STABLE = "https://raw.githubusercontent.com/iranl/harmony-ng/ota"
+# the Linux 6.18 (v4) tree: the stable branch is ota4 (the v3 releases stay on ota)
+STABLE = "https://raw.githubusercontent.com/iranl/harmony-ng/ota4"
+V3_STABLE = "https://raw.githubusercontent.com/iranl/harmony-ng/ota"
 BETA = "https://raw.githubusercontent.com/iranl/harmony-ng/ota-beta"
 
 
@@ -186,6 +188,8 @@ pick_official_branch
         st = self.check(repo_arg=STABLE + "/bin/mips/")
         self.assertEqual(st["remote_version"], "3.6.0")
         self.assertEqual(st["channel"], "beta")
+        # a source kept from v3 (ota) means ota4, and on the beta channel ota-beta
+        self.assertEqual(self.check(repo_arg=V3_STABLE)["remote_version"], "3.6.0")
 
     def test_release_notice_of_another_version_or_url_is_ignored(self):
         self.publish(STABLE, "3.5.0", installable=False, notice_version="9.9.9")
