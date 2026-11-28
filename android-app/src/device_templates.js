@@ -190,7 +190,10 @@ export function buildDeviceFromTemplate(t, picked, values, pluginDef = null, nam
     dev.config = fillPlaceholders(plug.config || {}, values);
   }
   if (order.includes('mqtt')) {
-    dev.mqttTopic = `{base_topic}/button/${dev.name.toLowerCase().replace(/[^a-z0-9_-]+/g, '_')}/{command}`;
+    /* one topic level: letters and digits of any script, "_" for the rest ("Den / AVR" is den_avr,
+       "テレビ" stays), "device" when nothing is left */
+    const slug = dev.name.toLowerCase().replace(/[^\p{L}\p{N}_-]+/gu, '_').replace(/^_+|_+$/g, '') || 'device';
+    dev.mqttTopic = `{base_topic}/button/${slug}/{command}`;
     dev.mqttPulseMs = 1000;
   }
   const names = new Set();

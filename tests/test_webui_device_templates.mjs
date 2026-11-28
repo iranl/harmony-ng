@@ -292,7 +292,9 @@ await t.check('Create is disabled while the Hub saves', async () => {
 
 await t.check('MQTT topic level without separators; fetches have a time limit', async () => {
   const TM = { ...TPL, transports: { mqtt: { default: true } }, commands: [] };
-  assert.equal(tpl.buildDeviceFromTemplate(TM, ['mqtt'], {}, null, 'Den / AVR').mqttTopic, '{base_topic}/button/den_avr/{command}');
+  for (const [name, level] of [['Den / AVR', 'den_avr'], ['テレビ', 'テレビ'], ['Café TV', 'café_tv'], ['!!!', 'device'], ['a+b#c', 'a_b_c']]) {
+    assert.equal(tpl.buildDeviceFromTemplate(TM, ['mqtt'], {}, null, name).mqttTopic, `{base_topic}/button/${level}/{command}`, name);
+  }
   const orig = AbortSignal.timeout;
   const asked = [];
   AbortSignal.timeout = ms => { asked.push(ms); return orig.call(AbortSignal, ms); };
