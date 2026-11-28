@@ -9,7 +9,10 @@
 // - {{constructor}} is no value; the device name is made unique, also when the field is emptied
 // - required setup fields are reported; "Create device" posts the combined device as JSON, once
 // - a refusal without a text gives a sentence; the Hub's own text is shown as is
-// - template text is shown escaped
+// - template text is shown escaped, in the list and in the setup pane
+// - the setup pane: unique name prefilled, inputs by field type; a bad number is reported there;
+//   Create is disabled while saving; Close empties the fields (a typed secret goes)
+// - the MQTT topic level comes from the name without separators; the fetches have a time limit
 // Runs in Node with a stand-in DOM and a stubbed fetch: no browser, no Hub.
 import assert from 'node:assert/strict';
 import { installFakeDom, allowJsonImports, makeChecker } from './webui_fake_dom.mjs';
@@ -37,9 +40,13 @@ const TPL = {
     { name: 'PowerOn', transport: 'http', httpPath: '/p?PWON' },
     { name: 'Status', transport: 'http', httpPath: '/s/{{host}}' }]
 };
+/* the setup pane's template: TPL plus a field with markup in its texts */
+const PANE_TPL = { ...TPL, transports: { ...TPL.transports, tcp: { ...TPL.transports.tcp, label: 'Telnet <s>23</s>' } }, setup: { ...TPL.setup, fields: [...TPL.setup.fields,
+  { key: 'note', type: 'string', label: '<b>x</b>', placeholder: '"><script>1</script>', default: '<i>d</i>' }] } };
 const INDEX = { schema: 1, templates: [
   { id: 'demo-avr', name: 'Demo AVR', manufacturer: 'Demo', model: 'X1', transports: ['tcp', 'http'], file: 'devices/demo-avr.json' },
-  { id: 'evil', name: '<img src=x onerror=alert(1)>', manufacturer: 'E', model: 'E', transports: [], file: 'devices/evil.json' },
+  { id: 'evil"><b>', name: '<img src=x onerror=alert(1)>', manufacturer: 'E', model: 'E', transports: ['<s>t</s>'],
+    description: '<u>d</u>', plugin: '<em>p</em>', file: 'devices/evil.json' },
   { id: 'odd', name: 'Odd', file: '../../etc/passwd' }] };
 
 const calls = [];
@@ -51,6 +58,7 @@ globalThis.fetch = async (url, opts = {}) => {
   if (u.startsWith('https://cdn.jsdelivr.net/')) return new Response('down', { status: 503 });
   if (u.endsWith('devices/index.json')) return new Response(JSON.stringify(INDEX), { status: 200 });
   if (u.endsWith('devices/demo-avr.json')) return new Response(JSON.stringify(TPL), { status: 200 });
+  if (u.endsWith('devices/pane.json')) return new Response(JSON.stringify(PANE_TPL), { status: 200 });
   return new Response(JSON.stringify({ ok: true, deviceId: '12' }), { status: 200 });
 };
 
@@ -61,7 +69,7 @@ const PLUG = { id: 'demo-plug', device_definition: { default_commands: [
 
 await t.check('index from the raw fallback, odd entries left out', async () => {
   const idx = await tpl.fetchTemplateIndex();
-  assert.deepEqual(idx.map(e => e.id), ['demo-avr', 'evil']);
+  assert.deepEqual(idx.map(e => e.id), ['demo-avr', 'evil"><b>']);
   assert.ok(calls.some(c => c.url.startsWith('https://raw.githubusercontent.com/iranl/harmony-ng-plugins/main/devices/index.json')));
 });
 
@@ -112,9 +120,14 @@ await t.check('typed values: trimmed, host from a URL, whole numbers only', asyn
   assert.deepEqual(tpl.badSetupFields(T3, v).map(f => f.key), ['port', 'port2']);
   assert.equal(tpl.setupFields(T3).filter(f => f.key === 'host').length, 1, 'a key once');
   assert.deepEqual(tpl.setupFields({ setup: { fields: 'x' } }), [], 'fields that are no list');
+  assert.deepEqual(tpl.setupFields({ setup: { fields: [{ key: 'a b' }, { key: 'a"b' }, { key: 'ok_1' }] } }).map(f => f.key), ['ok_1'],
+    'a key of word characters only');
+  for (const port of ['1e3', '0x50', '80abc']) {
+    assert.ok(Number.isNaN(tpl.setupValues(TPL, { host: 'h', port }).port), `port ${port} is no whole number`);
+  }
   assert.equal(tpl.fillPlaceholders('{{constructor}}/{{toString}}', {}), '/');
   for (const [typed, host] of [['http://192.168.1.50:8080', '192.168.1.50'], ['192.168.1.50:8080', '192.168.1.50'],
-    ['http://user:pw@kodi.local/jsonrpc', 'kodi.local'], ['user@10.0.0.7', '10.0.0.7'], ['http://[fe80::1]/', 'fe80::1'],
+    ['http://user:pw@kodi.local/jsonrpc', 'kodi.local'], ['HTTP://Kodi.Local:8080/', 'kodi.local'], ['user@10.0.0.7', '10.0.0.7'], ['http://[fe80::1]/', 'fe80::1'],
     ['[fe80::1]:8080', 'fe80::1'], ['fe80::1', 'fe80::1'], ['tv.local', 'tv.local']]) {
     assert.equal(tpl.setupValues(TPL, { host: typed }).host, host, `host typed as ${typed}`);
   }
@@ -143,7 +156,8 @@ await t.check('template list shows names escaped', async () => {
   app.templateIndex = await tpl.fetchTemplateIndex();
   app.renderTemplateList();
   assert.match(list.innerHTML, /&lt;img src=x onerror=alert\(1\)&gt;/);
-  assert.doesNotMatch(list.innerHTML, /<img/);
+  for (const x of ['evil&quot;&gt;&lt;b&gt;', '&lt;S&gt;T&lt;/S&gt;', '&lt;u&gt;d&lt;/u&gt;', '&lt;em&gt;p&lt;/em&gt;']) assert.ok(list.innerHTML.includes(x), x);
+  assert.doesNotMatch(list.innerHTML, /<img|<b>|<u>|<S>|<em>/);
 });
 
 await t.check('Create device posts the combined device as JSON', async () => {
@@ -186,9 +200,10 @@ await t.check('a refused save says what to check; the Hub\'s own text is shown',
   await app.createDeviceFromTemplate();
   assert.ok(stat.innerHTML.includes(tr('tpl_hub_refused')), stat.innerHTML);
   assert.doesNotMatch(stat.innerHTML, /ok&quot;:false|"ok":false/);
-  hubReply = { status: 400, body: { ok: false, error: 'Two commands are named "Home"' } };
+  hubReply = { status: 400, body: { ok: false, error: 'Two commands are named "<b>Home</b>"' } };
   await app.createDeviceFromTemplate();
-  assert.match(stat.innerHTML, /Two commands are named/);
+  assert.match(stat.innerHTML, /Two commands are named &quot;&lt;b&gt;Home/);
+  assert.doesNotMatch(stat.innerHTML, /<b>/);
   hubReply = null;
 });
 
@@ -200,6 +215,77 @@ await t.check('an emptied name field gives the unique default name', async () =>
   const req = calls.find(c => c.url.includes('/api/new-device'));
   assert.equal(JSON.parse(req.body).name, 'Demo AVR 2');
   app.inventory = { devices: [] };
+});
+
+await t.check('setup pane: text escaped, unique name prefilled, inputs by type', async () => {
+  for (const id of ['tplSetupName', 'tplSetupMessage', 'tplTransports', 'tplFields', 'tplStatus', 'tplPickPane', 'tplSetupPane', 'tplModal']) {
+    if (!document.getElementById(id)) { const n = document.createElement('div'); n.setAttribute('id', id); body.appendChild(n); }
+  }
+  app.inventory = { devices: [{ name: 'Demo AVR' }] };
+  await app.openTemplateSetup({ id: 'pane', file: 'devices/pane.json' });
+  assert.equal(document.getElementById('tplDevName').value, 'Demo AVR 2', 'the name is prefilled unique');
+  const fh = document.getElementById('tplFields').innerHTML;
+  assert.match(fh, /id="tpl_f_psk"[^>]*type="password"/);
+  assert.match(fh, /id="tpl_f_port"[^>]*type="number"[^>]*value="8080"/);
+  assert.match(fh, /&lt;b&gt;x&lt;\/b&gt;/);
+  assert.match(fh, /&quot;&gt;&lt;script&gt;/);
+  assert.match(fh, /&lt;i&gt;d&lt;\/i&gt;/);
+  assert.doesNotMatch(fh, /<b>|<script>|<i>/);
+  const th = document.getElementById('tplTransports').innerHTML;
+  assert.match(th, /Telnet &lt;s&gt;23&lt;\/s&gt;/);
+  assert.doesNotMatch(th, /<s>/);
+  assert.match(th, /value="tcp" checked/);
+  assert.doesNotMatch(th, /value="http" checked/);
+  assert.equal(document.getElementById('tplSetupMessage').textContent, 'Turn on network control.');
+  app.closeTemplatePicker();
+  assert.equal(document.getElementById('tplFields').innerHTML, '', 'Close empties the fields');
+  app.activeTemplate = TPL;
+  app.inventory = { devices: [] };
+  document.getElementById('tplDevName').value = 'Den AVR';
+});
+
+await t.check('a bad number is reported in the pane, nothing posted', async () => {
+  const { tf: trf } = await import('../android-app/src/i18n.js');
+  document.getElementById('tpl_f_port').value = '70000';
+  calls.length = 0;
+  await app.createDeviceFromTemplate();
+  assert.equal(calls.filter(c => c.url.includes('/api/new-device')).length, 0);
+  assert.ok(document.getElementById('tplSetupStatus').innerHTML.includes(trf('tpl_field_invalid', { field: 'Port' })));
+  document.getElementById('tpl_f_port').value = '';
+});
+
+await t.check('Create is disabled while the Hub saves', async () => {
+  let release;
+  const gate = new Promise(r => { release = r; });
+  const prev = globalThis.fetch;
+  let seen = null;
+  globalThis.fetch = async (url, opts) => {
+    if (String(url).includes('/api/new-device')) { seen = document.getElementById('btnTplCreate').disabled; await gate; }
+    return prev(url, opts);
+  };
+  const p = app.createDeviceFromTemplate();
+  await new Promise(r => setTimeout(r, 20));
+  release();
+  await p;
+  globalThis.fetch = prev;
+  assert.equal(seen, true, 'disabled during the request');
+  assert.equal(document.getElementById('btnTplCreate').disabled, false, 'enabled again after');
+});
+
+await t.check('MQTT topic level without separators; fetches have a time limit', async () => {
+  const TM = { ...TPL, transports: { mqtt: { default: true } }, commands: [] };
+  assert.equal(tpl.buildDeviceFromTemplate(TM, ['mqtt'], {}, null, 'Den / AVR').mqttTopic, '{base_topic}/button/den_avr/{command}');
+  const orig = AbortSignal.timeout;
+  const asked = [];
+  AbortSignal.timeout = ms => { asked.push(ms); return orig.call(AbortSignal, ms); };
+  const prev = globalThis.fetch;
+  const signals = [];
+  globalThis.fetch = async (url, opts = {}) => { signals.push(opts.signal); return prev(url, opts); };
+  await tpl.fetchTemplate({ id: 'demo-avr', file: 'devices/demo-avr2.json' }).catch(() => {});
+  globalThis.fetch = prev;
+  AbortSignal.timeout = orig;
+  assert.ok(signals.length >= 1 && signals.every(x => x instanceof AbortSignal), 'every fetch has a signal');
+  assert.ok(asked.length >= 1 && asked.every(ms => ms > 0 && ms <= 15000), 'a time limit: ' + asked);
 });
 
 console.warn = quietWarn;
