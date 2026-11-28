@@ -761,20 +761,39 @@ kernel6_fetch() {
   return 0
 }
 
+# The kernel partition holds no bootable kernel (the header block is erased first): one "[-]"
+# line (the first one is the update's error in the web UI) and the mark /tmp/harmony_kernel_incomplete
+# (no reboot route). 2 fails the update.
+kernel6_incomplete() {
+  echo "[-] The kernel could not be written and the kernel partition is incomplete: do not restart the Hub. Run the update again, or the install tool from a PC (tools/install_kernel6.py)."
+  : > /tmp/harmony_kernel_incomplete
+  return 2
+}
+
+# The kernel was not written in this run: $1 is the line to show. A kernel partition an earlier
+# apply left incomplete is still incomplete (2). Otherwise the old system stays whole (3) and the
+# mark /data/harmony/kernel_retry, on flash so that a restart keeps it, lets the same version run
+# again; written only when missing.
+kernel6_not_written() {
+  [ -e /tmp/harmony_kernel_incomplete ] && { kernel6_incomplete; return 2; }
+  echo "$1"
+  [ -e /data/harmony/kernel_retry ] || : > /data/harmony/kernel_retry
+  return 3
+}
+
 # apply_kernel6: 0 when the system was updated and needs a reboot, 1 when there was nothing to
-# write (K6=0), 2 when the kernel write failed and left the kernel partition incomplete (mark
-# /tmp/harmony_kernel_incomplete: no reboot), 3 when the kernel was not written and the old system
-# stays whole (the root file system not staged, or both tries of flash-image ended before
-# anything was erased: exit code 3; mark /tmp/harmony_kernel_retry). With 2 and 3 the update fails; the restarted
-# (new) hub_daemon records the new version, and either mark lets the same version be applied
-# again and keeps the update offered. A written kernel removes both.
+# write (K6=0), 2 when the kernel partition is incomplete (kernel6_incomplete), 3 when the kernel
+# was not written and the old system stays whole (the root file system not staged, or both tries
+# of flash-image ended before anything was erased: its exit code 3; kernel6_not_written). With 2
+# and 3 the update fails; the restarted (new) hub_daemon records the new version, and either mark
+# lets the same version be applied again and keeps the update offered. A written kernel removes
+# both.
 apply_kernel6() {
   [ "$K6" = 1 ] || return 1
   if ! mv -f /cache/kernel6/rootfs.sqfs.new /cache/kernel6/rootfs.sqfs; then
     rm -f /cache/kernel6/rootfs.sqfs.new /cache/kernel6/rootfs.sqfs
-    echo "[-] The root file system could not be staged in /cache: the kernel was not written and the old system stays (the Hub can be restarted). Run the update again."
-    : > /tmp/harmony_kernel_retry
-    return 3
+    kernel6_not_written "[-] The root file system could not be staged in /cache: the kernel was not written and the old system stays (the Hub can be restarted). Run the update again."
+    return $?
   fi
   # the CC2544 shares the SPI bus with the flash (hub_util refuses while hub_rf runs); the stop
   # flag keeps init.sh's supervisor from starting them again during the write and its retry
@@ -798,20 +817,16 @@ apply_kernel6() {
       # never a new root under an old kernel
       rm -f /cache/kernel6/rootfs.sqfs
       if [ $_rc1 = 3 ] && [ $_rc2 = 3 ]; then
-        echo "[-] The kernel was not written (nothing was erased) and the old system stays (the Hub can be restarted). Run the update again."
-        : > /tmp/harmony_kernel_retry
-        return 3
+        kernel6_not_written "[-] The kernel was not written (nothing was erased) and the old system stays (the Hub can be restarted). Run the update again."
+        return $?
       fi
-      # the header block was erased first: the kernel partition holds no bootable kernel now. One
-      # line: the first "[-]" line is the update's error in the web UI. 2 fails the update.
-      echo "[-] The kernel could not be written and the kernel partition is incomplete: do not restart the Hub. Run the update again, or the install tool from a PC (tools/install_kernel6.py)."
-      # the restarted (new) hub_daemon records the new version: with this mark the same version
-      # can be applied again, the update stays offered and the reboot route refuses
-      : > /tmp/harmony_kernel_incomplete
+      # the header block was erased: the restarted (new) hub_daemon records the new version, the
+      # mark lets the same version be applied again, keeps the update offered and blocks reboots
+      kernel6_incomplete
       return 2
     fi
   fi
-  rm -f /tmp/harmony_kernel_incomplete /tmp/harmony_kernel_retry
+  rm -f /tmp/harmony_kernel_incomplete /data/harmony/kernel_retry
   echo "[+] Linux 6.18 kernel written; the root file system is written at the next boot."
   return 0
 }
@@ -861,7 +876,7 @@ do_apply() {
   # (an earlier apply of this version did not write the kernel, apply_kernel6: the same version,
   # which the restarted daemon already recorded, may run again; an older one never)
   if ! is_version_newer "$NEW_VER" "$LOCAL_VER" && \
-     { { [ ! -e /tmp/harmony_kernel_incomplete ] && [ ! -e /tmp/harmony_kernel_retry ]; } || \
+     { { [ ! -e /tmp/harmony_kernel_incomplete ] && [ ! -e /data/harmony/kernel_retry ]; } || \
        [ "${NEW_VER#v}" != "${LOCAL_VER#v}" ]; }; then
     echo "[-] Remote version v${NEW_VER} is not newer than current v${LOCAL_VER}. Aborting update."
     return 1
@@ -1075,7 +1090,7 @@ do_apply() {
   # 6b. Record new version (Hub and remote version metadata), only after a complete install. An
   # earlier apply that left the kernel unwritten but whole is settled now (its retry mark goes;
   # an incomplete kernel keeps its mark until a kernel is written)
-  rm -f /tmp/harmony_kernel_retry 2>/dev/null
+  rm -f /data/harmony/kernel_retry 2>/dev/null
   if ! { echo "$NEW_VER" > /data/harmony/VERSION.new && mv -f /data/harmony/VERSION.new /data/harmony/VERSION; }; then
     rm -f /data/harmony/VERSION.new 2>/dev/null
     echo "[-] Could not record version v${NEW_VER} in /data/harmony/VERSION."

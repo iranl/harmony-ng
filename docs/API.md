@@ -580,8 +580,10 @@ Returns running version, commit hash, build date, architecture, and whether an u
   `factory_reset`, `POST /api/wifi-save` with `"apply": "reboot"` (nothing saved), and
   `POST /api/usb-storage` with `"action": "setup"` (nothing changed). When the
   update installed the package but did not write the kernel and the old system stays whole
-  (`/tmp/harmony_kernel_retry`), `update_available` stays `true` the same way, `kernel_incomplete`
-  is `false` and the Hub may be restarted. A failed download, signature check or lack of room for
+  (`/data/harmony/kernel_retry`, on flash: it survives a restart), `update_available` stays `true`
+  the same way, `kernel_incomplete` is `false` and the Hub may be restarted; the mark goes when an
+  update records its version or writes the kernel. A run that writes nothing on a kernel partition
+  an earlier run left incomplete keeps it incomplete. A failed download, signature check or lack of room for
   the system image stops the update before anything is installed (`failed`, version unchanged).
   `fw_version` and `firmware` are the Logitech base firmware read from `/etc/version`.
 

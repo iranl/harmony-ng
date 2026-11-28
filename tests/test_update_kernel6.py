@@ -41,7 +41,7 @@ class ApplyKernel6(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         r = self.root = pathlib.Path(self.tmp.name)
-        for d in ("proc", "cache/kernel6", "tmpdir", "serve", "stub", "tmp"):
+        for d in ("proc", "cache/kernel6", "tmpdir", "serve", "stub", "tmp", "data/harmony"):
             (r / d).mkdir(parents=True)
         (r / "proc/mtd").write_text(
             'dev:    size   erasesize  name\nmtd1: 000f0000 00010000 "kernel"\n'
@@ -80,8 +80,9 @@ class ApplyKernel6(unittest.TestCase):
             f": > '{r}/first_done'\n"
             "exit ${FLASH_RC:-0}\n")
         hub_util.chmod(0o755)
-        func = function_text("kernel6_fetch") + function_text("apply_kernel6")
-        func = re.sub(r"(?<![\w/.-])/(proc|cache|tmp)/", lambda m: f"{r}{m.group(0)}", func)
+        func = "".join(function_text(n) for n in ("kernel6_fetch", "kernel6_incomplete", "kernel6_not_written",
+                                                  "apply_kernel6"))
+        func = re.sub(r"(?<![\w/.-])/(proc|cache|tmp|data)/", lambda m: f"{r}{m.group(0)}", func)
         harness = f"""
 TMPDIR='{r}/tmpdir'
 REPO=http://pkg.invalid
@@ -192,12 +193,25 @@ echo "rc=$?"
         self.assertIn("rc=3", out)
         self.assertEqual(len(self.calls()), 2)
         self.assertFalse(self.staged().exists(), "never a new root under an old kernel")
-        self.assertTrue((self.root / "tmp/harmony_kernel_retry").exists())
+        self.assertTrue((self.root / "data/harmony/kernel_retry").exists())
         self.assertFalse((self.root / "tmp/harmony_kernel_incomplete").exists())
         err = [l for l in out.splitlines() if l.startswith("[-]")]
         self.assertEqual(len(err), 1)
         self.assertIn("can be restarted", err[0])
         self.assertNotIn("do not restart", out)
+
+    def test_nothing_written_on_an_incomplete_kernel_stays_incomplete(self):
+        # an earlier apply left the kernel partition incomplete: a run that writes nothing (both
+        # tries exit 3, or the root file system not staged) must not say the Hub can restart
+        for env in ({"FLASH_RC": "3"}, {"MV_FAIL": "1"}):
+            (self.root / "tmp/harmony_kernel_incomplete").write_text("")
+            out = self.run_it(**env)
+            self.assertIn("rc=2", out, env)
+            self.assertIn("kernel partition is incomplete", out, env)
+            self.assertNotIn("can be restarted", out, env)
+            self.assertTrue((self.root / "tmp/harmony_kernel_incomplete").exists(), env)
+            self.assertFalse((self.root / "data/harmony/kernel_retry").exists(), env)
+            (self.root / "cache/kernel6/rootfs.sqfs.new").unlink(missing_ok=True)
 
     def test_refusal_after_a_failed_write_is_still_incomplete(self):
         # the first try may have erased the header block: a second one refused early changes nothing
@@ -216,7 +230,7 @@ echo "rc=$?"
         self.assertIn("rc=3", out)
         self.assertEqual(self.calls(), [])
         self.assertFalse(self.staged().exists())
-        self.assertTrue((self.root / "tmp/harmony_kernel_retry").exists())
+        self.assertTrue((self.root / "data/harmony/kernel_retry").exists())
         self.assertFalse((self.root / "tmp/harmony_kernel_incomplete").exists())
         err = [l for l in out.splitlines() if l.startswith("[-]")]
         self.assertEqual(len(err), 1)
@@ -224,11 +238,13 @@ echo "rc=$?"
 
 
 # the package's hub_util: ota-verify as in test_update_apply.py; flash-image fails while
-# <root>/flash_fail exists
+# <root>/flash_fail exists (exit 1), or refuses before writing while <root>/flash_rc3 exists (exit 3)
 K6_HUB_UTIL = """#!/bin/sh
 case "$1" in
   ota-verify) [ $# -eq 3 ] && sed -n 's/.*"version": *"\\([^"]*\\)".*/\\1/p' "$2"; exit 0 ;;
-  flash-image) [ -e "@ROOT@/flash_fail" ] && { echo "flash-image: write failed at 0x30000" >&2; exit 1; }; exit 0 ;;
+  flash-image) [ -e "@ROOT@/flash_fail" ] && { echo "flash-image: write failed at 0x30000" >&2; exit 1; }
+               [ -e "@ROOT@/flash_rc3" ] && { echo "flash-image: refused before anything was written" >&2; exit 3; }
+               exit 0 ;;
 esac
 exit 1
 """
@@ -293,6 +309,35 @@ class DoApplyKernel6(unittest.TestCase):
         self.assertTrue((self.root / "cache/kernel6/rootfs.sqfs").exists())
         self.assertIn("safe_reboot.sh", self.u.restarted(), "the new kernel needs a reboot")
 
+    def test_nothing_written_fails_and_survives_a_restart(self):
+        """Both kernel writes refused before anything was erased (exit 3): the update fails, the
+        version is not recorded, the services restart, the retry mark is on flash. After a restart
+        (/tmp cleared) with the new daemon's version recorded, the same version runs again"""
+        (self.root / "flash_rc3").write_text("")
+        a = self.apply()
+        (self.root / "flash_rc3").unlink()
+        self.assertNotEqual(a.returncode, 0, a.stdout)
+        self.assertIn("can be restarted", a.stdout)
+        self.assertNotIn("applied successfully", a.stdout)
+        self.assertIn("state=failed", (self.root / "tmp/hub_update.state").read_text())
+        self.assertEqual(self.u.version(), tua.OLD_VER)
+        retry = self.root / "data/harmony/kernel_retry"
+        self.assertTrue(retry.exists())
+        self.assertFalse(self.mark.exists())
+        self.assertFalse((self.root / "cache/kernel6/rootfs.sqfs").exists())
+        self.assertIn("init.sh restart", self.u.restarted())
+        # the restart: RAM cleared, the new hub_daemon records its version
+        for f in (self.root / "tmp").iterdir():
+            if f.is_file():
+                f.unlink()
+        self.u.write(self.u.data / "VERSION", tua.NEW_VER + "\n")
+        b = self.apply()
+        self.assertEqual(b.returncode, 0, b.stdout + b.stderr)
+        self.assertNotIn("not newer", b.stdout)
+        self.assertIn("Linux 6.18 kernel written", b.stdout)
+        self.assertFalse(retry.exists(), "a written kernel removes the retry mark")
+        self.assertIn("safe_reboot.sh", self.u.restarted())
+
     def test_system_image_failures_stop_before_the_install(self):
         """A failed download or check of the system image, or no room for it: the update fails
         with nothing installed and the version unchanged, so it can run again"""
@@ -320,7 +365,7 @@ class DoApplyKernel6(unittest.TestCase):
     def test_complete_update_settles_the_retry_mark(self):
         """A later update that completes (here a release without a system image) removes the retry
         mark; an incomplete kernel keeps its mark until a kernel is written"""
-        retry = self.root / "tmp/harmony_kernel_retry"
+        retry = self.root / "data/harmony/kernel_retry"
         retry.write_text("")
         self.mark.write_text("")
         self.u.write(self.root / "serve/manifest.json", f'{{"version": "{tua.NEW_VER}", "files": {{}}}}\n')

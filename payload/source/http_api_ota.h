@@ -20,14 +20,16 @@ int ota_update_busy(void);
 
 /* update.sh apply_kernel6: the last kernel write failed and left the kernel partition without a
  * bootable kernel (the header block is erased first). Until an apply succeeds: no reboot (the
- * system action reboot, factory reset, and the Wi-Fi save with apply "reboot" answer 409), and
- * the update stays offered (the restarted daemon already reports the new version). */
+ * system action reboot, factory reset, the Wi-Fi save with apply "reboot" and the USB storage
+ * setup answer 409), and the update stays offered (the restarted daemon already reports the new
+ * version). In /tmp: a restart, which this mark exists to prevent, would clear it. */
 #define KERNEL_INCOMPLETE_FLAG "/tmp/harmony_kernel_incomplete"
 int ota_kernel_incomplete(void);
 /* update.sh apply_kernel6: the last update installed the package but did not write the kernel
  * (the old system stays whole, a reboot is safe). 1 with this mark or KERNEL_INCOMPLETE_FLAG:
- * the update stays offered, the same version may be applied again. */
-#define KERNEL_RETRY_FLAG "/tmp/harmony_kernel_retry"
+ * the update stays offered, the same version may be applied again. On flash, so that the restart
+ * the update allows keeps it; removed when an update records its version or writes the kernel. */
+#define KERNEL_RETRY_FLAG "/data/harmony/kernel_retry"
 int ota_kernel_retry(void);
 /* At daemon start: a "restarting" state ends here (this start is the restart) */
 void ota_update_state_init(void);
