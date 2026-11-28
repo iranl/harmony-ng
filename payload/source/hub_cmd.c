@@ -503,6 +503,7 @@ cJSON *hub_cmd_execute_from(const cJSON *req, int role, int origin) {
             if (rc == HW_ERR_VALUE_RANGE) return ack(req, action, 0, 400, "value out of range");
             if (rc == HW_ERR_VALUE_MISSING) return ack(req, action, 0, 400, "value required (the command has a range)");
             if (rc == HW_ERR_QUEUE_FULL) return ack(req, action, 0, 503, "send queue full");
+            if (rc == HW_ERR_TRANSPORT_OFF) return ack(req, action, 0, 409, "the command's transport is not on the device's list");
             return (rc == 0) ? ack(req, action, 1, 200, NULL) : ack(req, action, 0, 500, "IR transmit failed");
         }
         /* queued commands carry no value: a ranged plugin command among them is refused now,
@@ -515,6 +516,7 @@ cJSON *hub_cmd_execute_from(const cJSON *req, int role, int origin) {
         int rc = hub_mqtt_queue_commands(dev_buf, 0, cmd_list, cmd_count, num_repeats, btn_action, delay_secs, hold_secs);
         if (rc == -5) return ack(req, action, 0, 404, "Device not found");
         if (rc == -6) return ack(req, action, 0, 404, "Command not found");
+        if (rc == -7) return ack(req, action, 0, 409, "the command's transport is not on the device's list");
         if (rc == -2) return ack(req, action, 0, 409, "Command queue full");
         if (rc == -3) return ack(req, action, 0, 400, "Command sequence too long (more than 300 s)");
         if (rc != 0) return ack(req, action, 0, 500, "Failed to queue command sequence");

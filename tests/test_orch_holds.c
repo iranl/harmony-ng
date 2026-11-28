@@ -32,6 +32,7 @@ int hw_device_bt_host(const char *device_id, char *out, size_t outlen) {
     return 1;
 }
 int hw_device_command_send(const char *device_id, const char *command) { (void)device_id; (void)command; return 0; }
+int hw_device_command_transport_off(const char *target, int match_mode, const char *command) { (void)target; (void)match_mode; (void)command; return 0; }
 /* records what the holds send: "<device>/<command> <action>" */
 static char s_sent[64][96];
 static int s_count = 0;

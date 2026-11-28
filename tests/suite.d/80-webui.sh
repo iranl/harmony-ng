@@ -12,6 +12,7 @@ webui_node_test test_frontend_auth.mjs
 webui_node_test test_frontend_connection.mjs
 webui_node_test test_webui_keymap_load.mjs
 webui_node_test test_webui_command_port.mjs
+webui_node_test test_webui_combined_device.mjs
 # RF remote page: auto-map wiring and aliases, no device scope for a remote without a screen
 webui_node_test test_webui_remote_slots.mjs
 webui_node_test test_frontend_b25.mjs
@@ -30,3 +31,5 @@ webui_node_test test_webui_hub_update_state.mjs
 webui_node_test test_webui_update_banner.mjs
 # Plugin devices: boolean config fields are checkboxes, default commands keep irKeyCode / irWhen
 webui_node_test test_webui_plugin_fields.mjs
+# Device setup page: the Bluetooth pairing poll follows pairing mode, the PIN prompt asks again on a bad entry
+webui_node_test test_webui_bt_pair_poll.mjs
