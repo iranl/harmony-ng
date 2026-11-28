@@ -887,7 +887,9 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode, 
                    command, dev_name[0] ? dev_name : target);
             return HW_ERR_TRANSPORT_OFF;
         }
-        is_plugin = dev_is_plugin = tr == DEV_TR_PLUGIN;
+        is_plugin = tr == DEV_TR_PLUGIN;
+        /* the infrared alternative reads the plugin's config: only with a plugin on the device */
+        dev_is_plugin = dev_is_plugin && tr == DEV_TR_PLUGIN;
         is_mqtt = tr == DEV_TR_MQTT;
         is_bt = tr == DEV_TR_BT;
         net_kind = tr == DEV_TR_HTTP ? NET_KIND_HTTP : tr == DEV_TR_TCP ? NET_KIND_TCP : NET_KIND_NONE;
@@ -1243,7 +1245,7 @@ int hw_device_command_needs_value(const char *target, int match_mode, const char
                                              : (plugin_mgr_device_plugin_id(dev, NULL, 0) ||
                                                 (cJSON_IsString(kc) && strncasecmp(kc->valuestring, "PLUGIN:", 7) == 0));
         /* A command sent as infrared ignores the value: no value needed while its switch is on */
-        needs = plugin && !cmd_ir_alt_active(dev, c) &&
+        needs = plugin && !(plugin_mgr_device_plugin_id(dev, NULL, 0) && cmd_ir_alt_active(dev, c)) &&
                 cmd_range_valid(cJSON_GetObjectItemCaseSensitive(c, "range"));
         break;
     }

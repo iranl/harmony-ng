@@ -578,6 +578,20 @@ def main():
             check(acks.get("v2", {}).get("ok") is False and acks.get("v2", {}).get("code") == 400,
                   "queued plugin command with a range: value required", acks.get("v2"))
 
+            # the infrared alternative belongs to the device's plugin: a combined device without a
+            # plugin does not send a plugin command's irKeyCode (second review, smaller point)
+            hub.http_post("/api/device-save", {
+                "id": "85", "name": "No plugin", "type": "Combined", "transports": ["plugin", "ir"],
+                "config": {"hdmi_via_ir": True},
+                "commands": [{"name": "HDMI 2", "transport": "plugin", "keyCode": "PLUGIN:samsung-tv:KEY_HDMI2",
+                              "irKeyCode": ir2, "irWhen": "hdmi_via_ir"}]})
+            time.sleep(0.4)
+            mark = len(open(log, errors="replace").read())
+            st, r = hub.http_post("/api/ir-send", {"deviceId": "85", "command": "HDMI 2"}, timeout=5)
+            time.sleep(0.3)
+            check("IR Keycode simulated" not in open(log, errors="replace").read()[mark:],
+                  "no plugin on the device: the infrared alternative is not used", (st, r))
+
             st, _ = hub.http_post("/api/device-save", {"id": "60", "transports": ["fax"]})
             check(st == 400, "400 for an unknown transport", st)
             st, _ = hub.http_post("/api/device-save", {"id": "60", "http": {"netPort": 70000}})
