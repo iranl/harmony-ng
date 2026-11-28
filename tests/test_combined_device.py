@@ -33,6 +33,7 @@ from urllib.parse import urlencode
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from hub_harness import HubHarness, SAMPLE_CONFIG  # noqa: E402
 from test_net_device_command import REQUESTS, TcpRecorder, http_server  # noqa: E402
+from key_pipe_reader import KeyPipeReader  # noqa: E402
 
 PORT = 8976
 
@@ -358,6 +359,120 @@ def main():
                 c2 = next(x for x in dev_by_id("65")["commands"] if x["name"] == n)
                 check(st == 200 and c2.get("transport") == tr and (c2.get("port") == 2 if tr == "ir" else c2.get("httpPath") == "/ctl"),
                       "%s saved with its own (unticked) transport keeps it" % n, (st, c2))
+
+            # each transport's own send path, and what keeps the settings of a transport taken off
+            # the list (second review, suggestions: tests that catch a change of the fix commit)
+            pdir = os.path.join(hub.data_dir, "plugins", "samsung-tv")
+            os.makedirs(pdir, exist_ok=True)
+            with open(os.path.join(pdir, "manifest.json"), "w") as f:
+                json.dump({"id": "samsung-tv", "name": "Samsung TV", "version": "1.1.0", "entrypoint": "bin/drv",
+                           "device_definition": {
+                               "device_type": "samsung_tv", "display_name": "Samsung TV",
+                               "config_fields": [{"key": "host", "type": "string"},
+                                                 {"key": "hdmi_via_ir", "type": "boolean"}],
+                               "default_commands": [
+                                   {"name": "HDMI 2", "keyCode": "PLUGIN:samsung-tv:KEY_HDMI2", "irKeyCode": ir2,
+                                    "irWhen": "hdmi_via_ir"},
+                                   {"name": "Volume", "keyCode": "PLUGIN:samsung-tv:SET_VOLUME", "range": [0, 100]}]}}, f)
+            ws = hub.ws()
+            ws.drain()
+            with KeyPipeReader(hub.mock_dir) as pipe:
+                # hub_daemon sends one RELEASE once the key pipe opens (tried once a second after
+                # start): let it arrive before the sends below
+                time.sleep(1.5)
+                hub.http_post("/api/device-save", {
+                    "id": "80", "name": "Six", "type": "Combined", "transports": ["ir", "bt", "mqtt", "plugin"],
+                    "controlPort": 4, "bdaddr": "00:11:22:33:44:55", "mqttTopic": "home/six/{command}",
+                    "plugin": "samsung-tv", "config": {"host": "10.0.0.9", "hdmi_via_ir": True},
+                    "commands": [{"name": "IrKey", "transport": "ir", "keyCode": ir2},
+                                 {"name": "BtKey", "transport": "bt", "keyCode": "HID:07:52"},
+                                 {"name": "MqKey", "transport": "mqtt", "keyCode": ""},
+                                 {"name": "HDMI 2", "transport": "plugin", "keyCode": "PLUGIN:samsung-tv:KEY_HDMI2",
+                                  "irKeyCode": ir2, "irWhen": "hdmi_via_ir"}]})
+
+                def sent(name, action=None):
+                    time.sleep(0.3)
+                    mark = len(open(log, errors="replace").read())
+                    with pipe.lock:
+                        pipe.commands.clear()
+                    body = {"deviceId": "80", "command": name}
+                    if action:
+                        body["action"] = action
+                    st, r = hub.http_post("/api/ir-send", body, timeout=5)
+                    time.sleep(0.3)
+                    text = open(log, errors="replace").read()[mark:]
+                    with pipe.lock:
+                        keys = [c["command"] for c in pipe.commands]
+                    events = []
+                    while True:
+                        try:
+                            m = ws.recv_json(timeout=0.2)
+                        except Exception:
+                            break
+                        if not m:
+                            break
+                        if m.get("type") == "button":
+                            events.append("%s/%s" % (m.get("button") or m.get("command"), m.get("action")))
+                    return st, text, keys, events
+
+                st, text, keys, ev = sent("BtKey", "press")
+                check(st == 200 and keys == ["KBD_DOWN 52"] and "IR Keycode simulated" not in text,
+                      "Bluetooth command goes through the key pipe", (st, keys, text[-300:]))
+                st, text, keys, ev = sent("BtKey", "release")
+                check(keys == ["RELEASE"], "Bluetooth release through the key pipe", keys)
+                st, text, keys, ev = sent("MqKey")
+                check(st == 200 and "MqKey/press" in ev and "IR Keycode simulated" not in text and not keys,
+                      "MQTT command is a button event", (st, ev, keys, text[-300:]))
+                st, text, keys, ev = sent("HDMI 2")
+                check("IR Keycode simulated: %s" % ir2 in text and "Plugin command simulated" not in text,
+                      "plugin command with its infrared alternative on: sent as IR", text[-400:])
+                hub.http_post("/api/device-save", {"id": "80", "config": {"host": "10.0.0.9", "hdmi_via_ir": False}})
+                st, text, keys, ev = sent("HDMI 2")
+                check("Plugin command simulated" in text and "cmd=KEY_HDMI2" in text, "infrared alternative off: to the plugin",
+                      text[-400:])
+                st, text, keys, ev = sent("IrKey")
+                check("port_mask 0x04" in text and not keys, "IR command over IR with the device's port", text[-300:])
+
+            # the plugin's manifest fills only a plugin command: an IR command named like a manifest
+            # command gets neither its range nor its infrared alternative
+            st, r = hub.http_post("/api/device-save", {"id": "80", "commands": (dev_by_id("80") or {}).get("commands", []) + [
+                {"name": "Volume", "transport": "ir", "keyCode": ir2}]})
+            vol = next((c for c in (dev_by_id("80") or {}).get("commands", []) if c["name"] == "Volume"), {})
+            check(st == 200 and vol.get("transport") == "ir" and "range" not in vol and "irKeyCode" not in vol,
+                  "manifest range not put on an IR command", (st, vol))
+            hub.http_post("/api/command-save", {"deviceId": "80", "name": "Volume2", "raw": ir2, "transport": "ir"})
+            st, r = hub.http_post("/api/commands-batch", {"deviceId": "80", "commands": [
+                {"name": "HDMI 2b", "raw": ir2, "transport": "ir"}, {"name": "Empty", "raw": "", "transport": "plugin"}]})
+            cmds = {c["name"]: c for c in (dev_by_id("80") or {}).get("commands", [])}
+            check("irKeyCode" not in cmds.get("HDMI 2b", {}) and "Empty" not in cmds,
+                  "batch: no manifest fill on IR, no plugin command without a code", (r, cmds.get("HDMI 2b"), cmds.get("Empty")))
+            # a transport taken off the list keeps its settings while a command names it
+            st, r = hub.http_post("/api/device-save", {"id": "80", "transports": ["plugin"]})
+            d = dev_by_id("80") or {}
+            check(d.get("controlPort") == 4 and d.get("mqttTopic") == "home/six/{command}" and
+                  d.get("bdaddr") == "00:11:22:33:44:55" and "btAutoReconnect" in d,
+                  "unticked ir, bt and mqtt keep their settings", d)
+            time.sleep(0.4)
+            ws.send_json({"action": "send_command", "deviceId": "80", "command": "IrKey", "id": "off1"})
+            ack = None
+            end = time.time() + 3
+            while time.time() < end and ack is None:
+                try:
+                    m = ws.recv_json(timeout=0.5)
+                except Exception:
+                    break
+                if m and m.get("id") == "off1":
+                    ack = m
+            check(ack is not None and ack.get("ok") is False and ack.get("code") == 409,
+                  "WebSocket: a command of an unticked transport is 409", ack)
+            hub.http_post("/api/device-save", {"id": "80", "transports": ["ir", "bt", "mqtt", "plugin"]})
+            time.sleep(0.4)
+            mark = len(open(log, errors="replace").read())
+            st, r = hub.http_post("/api/ir-send", {"deviceId": "80", "command": "IrKey"}, timeout=5)
+            time.sleep(0.3)
+            check(st == 200 and "port_mask 0x04" in open(log, errors="replace").read()[mark:],
+                  "ticked again: sent with the kept port", st)
+            ws.close()
 
             st, _ = hub.http_post("/api/device-save", {"id": "60", "transports": ["fax"]})
             check(st == 400, "400 for an unknown transport", st)
