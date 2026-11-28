@@ -966,7 +966,9 @@ name. `tcpFormat` `text` decodes `\r`, `\n`, `\t`, `\\` and `\xHH`; `hex` sends 
 bytes (spaces and `:` between them are ignored). An HTTP request has `Connection: close`, the
 device's headers, `Authorization: Basic ...` or `Bearer ...`, and a `Content-Type`
 (`httpContentType`, else `application/json` for a body starting with `{` or `[`, else
-`text/plain`). Redirects are not followed.
+`text/plain`). Redirects are not followed. A command may carry its own `httpHeaders` (a
+`SOAPACTION` per action): they are sent first, and a device header of the same name is left out
+(8 headers in all).
 
 TLS (BearSSL, TLS 1.0 to 1.2) checks the certificate by `netTlsVerify`:
 - `verify`: it must chain to a CA in `/data/harmony/cacert.pem` and name `netHost` (a certificate
@@ -1006,9 +1008,76 @@ Runs a command of an HTTP or TCP device now and waits for it (up to about 4 time
   command of that name.
 
 #### `POST /api/device-net-pin-forget`
-- **Request Body**: `{"id": "50"}`.
+- **Request Body**: `{"id": "50"}` (a combined device also names the connection:
+  `"transport": "http"` or `"tcp"`).
 - **Response `200 OK`**: `{"ok": true, "removed": true}` (`removed` false when no key was
   pinned for the device's host and port).
+
+### 3.10 Combined Devices
+A device of type `Combined` sends each command over its own transport, so one device can mix
+infrared, Bluetooth, HTTP, TCP, MQTT and plugin commands (a TV driven by its plugin, with IR for
+the inputs the plugin cannot select; a receiver on Telnet and HTTP).
+- `transports`: the ones the device uses, in order, from `ir`, `bt`, `http`, `tcp`, `mqtt`,
+  `plugin`. The first is the transport of a command that names none (or an unknown name).
+- The settings of each listed transport are the usual device fields: `controlPort` (IR),
+  `bdaddr` and the `bt*` fields (BT), `mqttTopic` and `mqttPulseMs` (MQTT), `plugin` and `config`
+  (plugin). The HTTP and TCP connections are the objects `http` and `tcp`, with the fields of an
+  HTTP or TCP device (3.9): `netHost`, `netPort`, `netTls`, `httpHeaders`, `httpAuthType`, and so
+  on. `http.httpPassword` and `http.httpToken` are never returned (`hasHttpPassword`,
+  `hasHttpToken` inside `http`), and a save without them keeps the stored ones for the same
+  address. A save keeps the settings of the listed transports, and of a transport taken off
+  the list while a command still names it (or, for HTTP / TCP, while its connection object is
+  there): ticking it again restores it. `"http": null` (or `"tcp": null`) removes a kept
+  connection, with its credentials, once no transport lists it and no command names it; while
+  one still does, the save is refused with `400`.
+- Each command has `transport` and the fields of that transport only: `keyCode`, `port` and
+  `repeats` (IR), `HID:` codes (BT), `PLUGIN:<id>:<sub>` (plugin), `HTTP:<name>` with the
+  request fields, or `TCP:<name>` with `tcpPayload` (3.9). Connect and Disconnect are added (BT)
+  when `bt` is listed. A plugin command keeps its infrared alternative (`irKeyCode`, `irWhen`).
+- A command whose `transport` is taken off the list keeps it and is not sent while it is off:
+  `POST /api/ir-send` answers `409` with `"error": "The command's transport is not on the
+  device's list"` (a command name the device does not have: `"The device has no command of that
+  name"`, `500`), as does a WebSocket or MQTT `send_command`, also a queued one (a list of
+  commands or `num_repeats`: the whole job is refused). An activity dry run marks such a step
+  with `"notSent": "transport off"`; the run skips it.
+- Command names are unique on a combined device, compared as the sender looks them up: case
+  ignored, as stored (without `<`, `>` and control characters). A `device-save` that sets the
+  commands, or converts a device, and leaves two of one name is refused with `400` and an
+  `error` naming it (a save of other fields still works on a device that has such a pair from
+  before). `command-save` and `commands-batch` take a name that differs only that way as the
+  existing command (`hdmi 2` updates `HDMI 2`); a rename onto another command's name is `400`.
+- `POST /api/command-save` and `POST /api/commands-batch` take `transport` per command: one the
+  device lists, or the command's own while it is off the list (an edit that keeps it there).
+  Any other or unknown `transport` is refused with `400` (in a batch, nothing is saved). Without
+  `transport` the code tells (`PLUGIN:`, `G:MQTT`, `HID:`, `HTTP:`, `TCP:`; a `G:` code, raw
+  timings `F<carrier>P..S..` or Pronto hex of 6 or more 4-digit words is IR): a stored command
+  keeps its transport unless its new code plainly belongs to another listed one (a learned IR
+  code saved over a plugin command goes on IR); a new command takes its code's transport when
+  listed, else the device's first. A command without a code is taken only for HTTP and TCP.
+- A save with `"type": "Combined"` turns a device of one transport into a combined one: that
+  transport is listed (unless the save lists them), an HTTP or TCP connection moves into
+  `http` / `tcp`, and every command gets that transport (a plugin device's commands keep their
+  `irKeyCode`). A combined device stays combined (there is no way back but deleting it): a save
+  may carry `type` `Combined` or `plugin:<its plugin>` (the plugin settings form sends that) and
+  then updates the fields it carries; any other `type` is refused with `400`. The plugin is
+  changed with the `plugin` field, not with `plugin:<other id>`.
+- Plugin manifest ranges and the infrared alternative apply only to the plugin commands of a
+  combined device.
+- Older firmware loads a combined device as an IR device, and its next save drops `transports`,
+  `http`, `tcp` and each command's `transport`: after an update that saved combined devices there
+  is no way back to an older release without losing them.
+- `POST /api/device-net-test` runs an HTTP or TCP command over its connection; without
+  `command` it needs `"transport": "http"` or `"tcp"` (else `400`).
+
+```json
+{"id": "12", "name": "Receiver", "type": "Combined", "transports": ["tcp", "http", "ir"],
+ "controlPort": 1, "tcp": {"netHost": "192.0.2.10", "netPort": 23},
+ "http": {"netHost": "192.0.2.10", "netPort": 8080},
+ "commands": [
+   {"name": "PowerOn", "transport": "tcp", "tcpPayload": "PWON\\r"},
+   {"name": "Status", "transport": "http", "httpPath": "/goform/formMainZone_MainZoneXml.xml"},
+   {"name": "HDMI 1", "transport": "ir", "keyCode": "0000 006D ...", "port": 2}]}
+```
 
 ---
 
@@ -1499,7 +1568,13 @@ Returns `hub_btstack`'s status (`/tmp/hub_btstack_status.json`) with four fields
 `ok`, `running` (the `hub_btstack` process is alive), `connected` (any host connected) and
 `pairing` (pairing mode on). `hosts` lists every known host (paired, or only named in
 `devices.json`) with its address (`addr`), name, `connected`, `paired` (whether a link key is
-stored for it) and `cid`; `host` is the host keys go to. `target` and `remote` are the
+stored for it), `cid` and `profile` (what it paired the Hub as: `keyboard`, or `ps3` for the
+BD Remote Control, section 6.2); `host` is the host keys go to. `pin` is legacy PIN pairing
+(section 6.2a): `state` `none`, `required` (the host `addr`/`name` refused PIN 0000 or the code
+entered for it: pair it again from the host) or `waiting` (its PIN request is held for the code it
+shows). `reason` says why the state is `required`: `default_refused` (it refused 0000) or
+`wrong_pin` (it refused the code entered); `null` otherwise (also when the 25 s ran out or the
+held host dropped the link). `target` and `remote` are the
 Bluetooth LE remote, not a host; `state` is that link's state. `hub_btstack` writes the file in
 `update_status()` through `bt_status_json.c`; the tests and fixtures use the same writer
 (`tests/bt_status_sample.c`).
@@ -1514,9 +1589,10 @@ Bluetooth LE remote, not a host; `state` is that link's state. `hub_btstack` wri
     "last_seen": 0,
     "remote": {"connected": true, "addr": "11:22:33:44:55:66"},
     "host": {"connected": true, "addr": "AA:BB:CC:DD:EE:FF", "name": "Media Player", "pairing": false},
+    "pin": {"state": "none", "addr": "", "name": "", "reason": null},
     "hosts": [
-      {"addr": "AA:BB:CC:DD:EE:01", "name": "Television", "connected": false, "paired": true, "cid": 2},
-      {"addr": "AA:BB:CC:DD:EE:FF", "name": "Media Player", "connected": true, "paired": true, "cid": 6}
+      {"addr": "AA:BB:CC:DD:EE:01", "name": "Television", "connected": false, "paired": true, "cid": 2, "profile": "keyboard"},
+      {"addr": "AA:BB:CC:DD:EE:FF", "name": "Media Player", "connected": true, "paired": true, "cid": 6, "profile": "keyboard"}
     ],
     "ok": true,
     "running": true,
@@ -1534,17 +1610,55 @@ Puts hub HID keyboard emulator into pairing/discoverable mode for target device.
   {
     "enable": true,
     "name": "Harmony Keyboard",
-    "deviceId": "70321456"
+    "deviceId": "70321456",
+    "profile": "keyboard"
   }
   ```
   - `deviceId` (read from `targetDev` first, when the body has it): the device the new host is
     linked to. Required to turn pairing mode on.
   - `name` (default `Harmony Keyboard`): the name the Hub shows to the host.
+  - `profile` (default `keyboard`): what the Hub pairs as. `keyboard` is the keyboard, consumer
+    keys and mouse (Android TV, Fire TV, Apple TV, PC). `ps3` is Sony's BD Remote Control for a
+    PlayStation 3 (Settings > Accessory Settings > Manage Bluetooth Devices > Register New Device),
+    as the stock firmware's `ps3` type did: name `BD Remote Control`, class of device 0x00050C,
+    the remote's HID SDP record and report descriptor (the stock `hal` record's values); the
+    Device ID record is Sony's 054C:0306 (the real remote's; the stock `hal` kept its Logitech
+    one). `name` is not shown then. The host keeps the profile it paired with
+    (`/data/harmony/bt_host_profiles`, `hosts[].profile`, in the config bundle); keys
+    for a `ps3` host become BD Remote reports (see BLUETOOTH_HID_CODES.md).
   - Turning pairing mode on disconnects the connected hosts (their link keys are kept). It ends by
     itself after 180 s, or with `"enable": false`.
-- **Response `200 OK`**: `{"ok": true, "pairing": true}`
+- **Response `200 OK`**: `{"ok": true, "pairing": true, "profile": "keyboard"}`
 - **Error `400`**: `"enable": true` without a target device
-  (`"Target device is required for Bluetooth pairing"`).
+  (`"Target device is required for Bluetooth pairing"`), or a `profile` other than `keyboard`
+  and `ps3`.
+
+### 6.2a Pairing PIN
+#### `POST /api/bt-pairing-pin`
+The code a host shows while it pairs the Hub with legacy PIN pairing (a PlayStation 3 registering
+a keyboard, older PCs and set-top boxes). Hosts with Secure Simple Pairing (Android TV, current
+PCs) never ask for a PIN. Admin only.
+
+`hub_btstack` answers a host's first PIN request with `0000` at once, so hosts that take it pair
+as before. A host that drops the link after `0000` without a link key refused it:
+`GET /api/bt-status` shows `pin.state` `required` for it, and pairing mode starts its 180 s again.
+Start the pairing again on the host: its next PIN request is held (`pin.state` `waiting`) until
+this route sends the code, cancels, or 25 s pass (then the request is rejected and the state is
+`required` again; also when the host drops the link while it waits, or after a wrong code). Hosts that refused `0000`
+are remembered until `hub_btstack` restarts, so pairing them again asks for the code at the first
+try; a cancelled entry and Forget clear that (pairing mode ending while a request is held does
+not). A second host's PIN request replaces a held one, which is then rejected. Each refusal gives
+pairing mode 180 s again, but it ends at the latest 360 s after it was turned on; a held request
+keeps it on until its 25 s are over (at most 30 s past the 360 s). If the host shows no code,
+send `0000`.
+- **Request Body**: `{"pin": "842631"}` (a string of 1 to 16 digits; the Enter a host asks for is
+  only the keyboard's way to end the entry), or `{"cancel": true}`
+- **Response `200 OK`**: `{"ok": true, "cancelled": false}`: handed to `hub_btstack`, not yet
+  accepted by the host (`GET /api/bt-status` shows the outcome: the host in `hosts[]` with
+  `paired: true`, or `pin.state` `required` again)
+- **Errors**: `400` for a PIN that is not 1 to 16 digits (a JSON number is refused: it loses
+  leading zeros); `409` for a PIN while `pin.state` is not `waiting` (a cancel is always taken);
+  `503` while `hub_btstack` is not running; `500` when `hub_btstack` did not take the command.
 
 ### 6.3 Connect Host
 #### `POST /api/bt-connect`
@@ -2420,7 +2534,8 @@ Exports complete hub configuration bundle or individual configuration elements.
   - `bundle` (Full JSON snapshot of devices, activities, settings, MQTT, network, mappings, keys:
     one object with `version` (1), `timestamp`, one member per target below whose file exists,
     under the target's name (`devices`, `activities`, `settings` and `mqtt` are always there, empty
-    when the file is missing), `hub_id` when the Hub has that file, and `btstack_keys`, the
+    when the file is missing), `hub_id` when the Hub has that file, `bt_host_profiles` (what each
+    Bluetooth host paired the Hub as, text) when it exists, and `btstack_keys`, the
     Bluetooth link keys as base64. The header `X-Checksum-CRC32` carries the CRC32 of the body)
   - `devices`
   - `activities`
