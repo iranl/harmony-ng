@@ -334,6 +334,37 @@ install_bundle() {
   return 0
 }
 
+# install_room_kb PKG: the KB the package install needs on flash beyond what it replaces, as
+# install_bundle and the web UI copy below write it: what each file adds over the file it
+# replaces, plus the largest old file that stays while its new copy (<file>.new) is written, plus
+# 64 KB. Used when the system image is staged before the install (kernel6_fetch).
+install_room_kb() {
+  _irk_pkg="$1"
+  _irk() {
+    [ -f "$1" ] || return 0
+    _n=$(wc -c < "$1")
+    _o=0
+    [ -f "$2" ] && _o=$(wc -c < "$2")
+    if [ "$_n" -gt "$_o" ]; then _grow=$((_grow + _n - _o)); _o2=$_o; else _o2=$_n; fi
+    [ "$_o2" -gt "$_keep" ] && _keep=$_o2
+    return 0
+  }
+  _grow=0
+  _keep=0
+  for _f in "$_irk_pkg/scripts/"*; do _irk "$_f" "/data/harmony/${_f##*/}"; done
+  _irk "$_irk_pkg/scripts/rcS.local" /etc/init.d/rcS.local
+  _irk "$_irk_pkg/config/cacert.pem" /data/harmony/cacert.pem
+  for _f in "$_irk_pkg/bin/"*; do _irk "$_f" "/data/harmony/bin/${_f##*/}"; done
+  for _f in "$_irk_pkg/lib/"*; do _irk "$_f" "/data/harmony/lib/${_f##*/}"; done
+  _irk "$_irk_pkg/icons.tar.gz" /cache/icons.tar.gz
+  if [ -d "$_irk_pkg/www" ]; then
+    _w=$(du -sk "$_irk_pkg/www" 2>/dev/null | awk '{ print $1 }')
+    _ow=$(du -sk /cache/www 2>/dev/null | awk '{ print $1 }')
+    [ "${_w:-0}" -gt "${_ow:-0}" ] && _grow=$((_grow + (_w - ${_ow:-0}) * 1024))
+  fi
+  echo $(( (_grow + _keep) / 1024 + 64 ))
+}
+
 # Where the icon archive goes: /cache (on the USB stick when the Hub keeps its data and cache
 # there: build/kernel6/usb_storage.sh)
 icons_dest() {
@@ -907,6 +938,18 @@ do_apply() {
 
     mkdir -p "$TMPDIR/pkg" 2>/dev/null
     if $TAR -xzf "$TMPDIR/hub_ota.tar.gz" -C "$TMPDIR/pkg/" 2>/dev/null; then
+      # With the system image staged (kernel6_fetch), the package must still fit: otherwise the
+      # install would stop half way on every try. Nothing installed yet; the EXIT trap removes
+      # the staged copy.
+      if [ "$K6" = 1 ]; then
+        _need=$(install_room_kb "$TMPDIR/pkg")
+        _free=$(df -k /data/harmony 2>/dev/null | awk 'NR == 2 { print $4 }')
+        if [ "${_free:-0}" -lt "$_need" ]; then
+          rm -rf "$TMPDIR" 2>/dev/null
+          echo "[-] With the system image staged, the package needs about ${_need} KB on flash and ${_free:-0} KB are free. Nothing was changed: free space and run the update again."
+          return 1
+        fi
+      fi
       # Verified: prepare the flash (nothing is touched before this point)
       mkdir -p /data/harmony/bin /cache/bin /cache/www 2>/dev/null
       # Prune redundant/bloated binaries to ensure flash space

@@ -250,6 +250,29 @@ exit 1
 """
 
 
+# One flash budget for <root>/data and <root>/cache (the 6.18 layout has one data partition):
+# cp fails (half a file written) past <root>/budget bytes, df reports what is left
+BUDGET_CP = """#!/bin/sh
+for last; do :; done
+for src; do break; done
+case "$last" in
+  @ROOT@/data/*|@ROOT@/cache/*)
+    if [ -f "$src" ]; then
+      used=$(find @ROOT@/data @ROOT@/cache -type f ! -path "$last" -printf '%s\\n' | awk '{s += $1} END {print s + 0}')
+      if [ $((used + $(wc -c < "$src"))) -gt $(cat @ROOT@/budget) ]; then
+        head -c $(( $(wc -c < "$src") / 2 )) "$src" > "$last"
+        echo "cp: write error: No space left on device" >&2; exit 1
+      fi
+    fi ;;
+esac
+exec /bin/cp "$@"
+"""
+BUDGET_DF = """#!/bin/sh
+used=$(find @ROOT@/data @ROOT@/cache -type f -printf '%s\\n' | awk '{s += $1} END {print s + 0}')
+echo "Filesystem 1K-blocks Used Available"; echo "mtd:data 9999 0 $(( ($(cat @ROOT@/budget) - used) / 1024 ))"
+"""
+
+
 class DoApplyKernel6(unittest.TestCase):
     def setUp(self):
         u = self.u = tua.UpdateApply("run_apply")
@@ -337,6 +360,36 @@ class DoApplyKernel6(unittest.TestCase):
         self.assertIn("Linux 6.18 kernel written", b.stdout)
         self.assertFalse(retry.exists(), "a written kernel removes the retry mark")
         self.assertIn("safe_reboot.sh", self.u.restarted())
+
+    def budget(self, free_kb: int, root_kb: int = 1024):
+        r = self.root
+        self.u.write(r / "fakebin/cp", BUDGET_CP.replace("@ROOT@", str(r)), 0o755)
+        self.u.write(r / "fakebin/df", BUDGET_DF.replace("@ROOT@", str(r)), 0o755)
+        self.u.new_files["icons.tar.gz"] = "I" * 300 * 1024   # a changed icon archive, the largest file
+        self.u.serve_bundle()
+        self.u.write(r / "serve/kernel6/harmony-hub-rootfs.sqfs", "R" * root_kb * 1024)
+        used = sum(f.stat().st_size for d in ("data", "cache") for f in (r / d).rglob("*") if f.is_file())
+        (r / "budget").write_text(str(used + free_kb * 1024))
+
+    def test_package_that_does_not_fit_beside_the_staged_root_changes_nothing(self):
+        """Room for the root image but not for the package beside it: stop before the install
+        (before, the install stopped half way on every try)"""
+        self.budget(1150)
+        before = self.u.installed()
+        a = self.apply()
+        self.assertNotEqual(a.returncode, 0)
+        self.assertIn("Nothing was changed", a.stdout)
+        self.assertNotIn("Could not write", a.stdout)
+        self.assertEqual(self.u.installed(), before)
+        self.assertEqual(self.u.version(), tua.OLD_VER)
+        self.assertFalse((self.root / "cache/kernel6/rootfs.sqfs.new").exists())
+
+    def test_package_and_root_that_fit_are_installed(self):
+        self.budget(1800)
+        a = self.apply()
+        self.assertEqual(a.returncode, 0, a.stdout + a.stderr)
+        self.assertEqual(self.u.version(), tua.NEW_VER)
+        self.assertTrue((self.root / "cache/kernel6/rootfs.sqfs").exists())
 
     def test_system_image_failures_stop_before_the_install(self):
         """A failed download or check of the system image, or no room for it: the update fails
