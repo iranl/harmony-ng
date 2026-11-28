@@ -373,6 +373,7 @@ static void test_hosts(void) {
     before = s_reports[1];
     fifo_lines("TARGET 00:11:22:33:44:02\nPS3 5C\n");
     CHECK(s_reports[1] == before, "PS3 5C to the keyboard host B sends nothing (no BD Remote report to a keyboard host)");
+    CHECK(log_has("PS3 key code 0x5c dropped: 00:11:22:33:44:02 has no PlayStation 3 profile saved"), "the log names the host and the missing profile");
 
     printf("[-] the profile file\n");
     unlink(BT_PROFILES_FILE);

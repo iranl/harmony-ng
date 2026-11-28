@@ -174,6 +174,8 @@ Translated keyboard and consumer keys: arrows, Enter (also `Select`/`OK`), Escap
 (Return), Home and Power (PS), Menu (Pop Up Menu), digits, Play, Pause, Play/Pause (Pause),
 Stop, Next, Previous, Fast Forward, Rewind, Eject, Info (Display), the colour keys and Back
 (Return). Keys the remote does not have (volume, mute, letters, the mouse) are dropped.
+`PS3:<hex>` codes go only to a host paired with the PS3 profile; for any other host they are
+dropped and hub-btstack.log names the host ("has no PlayStation 3 profile saved").
 
 Codes: `1`-`9` `00`-`08`, `0` `09`, Enter `0B`, Return `0E`, Clear `0F`, Eject `16`, Top Menu `1A`,
 Time `28`, Previous `30`, Next `31`, Play `32`, Rewind `33`, Fast Forward `34`, Stop `38`, Pause
