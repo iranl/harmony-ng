@@ -298,7 +298,7 @@ class WriteKernel(unittest.TestCase):
         self.assertFalse(any(c.startswith("rm -f /tmp/harmony_kernel_incomplete") for c in hub.cmds))
 
     def test_nothing_written_on_an_incomplete_kernel(self):
-        hub, err = self.run_flash("3", incomplete=True)
+        _hub, err = self.run_flash("3", incomplete=True)
         self.assertIn("may be incomplete", err)
 
     def test_failed_write(self):
@@ -321,6 +321,62 @@ class UpdateDuringOta(unittest.TestCase):
                 inst.update()
         self.assertIn("an update runs", str(ctx.exception))
         self.assertFalse([c for c in hub.cmds if "killall" in c], hub.cmds)
+
+
+class RollbackWait(unittest.TestCase):
+    def test_poll_reads_the_process_with_builtins(self):
+        # the real command under sh: a running process is "run", a gone one "gone", a pid of
+        # another boot "gone"
+        import subprocess
+        with tempfile.TemporaryDirectory() as d:
+            log = pathlib.Path(d) / "log"
+            log.write_text("restore: kernels 1, root 2, data + cache 3 bytes: valid\nrestore: writing root\n")
+            p = subprocess.Popen(["sleep", "30"])
+            try:
+                boot = pathlib.Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+
+                def run(pid, b):
+                    return subprocess.run(["sh", "-c", rk.poll_cmd(str(pid), b, str(log))],
+                                          capture_output=True, text=True, check=False).stdout
+                out = run(p.pid, boot)
+                self.assertIn("state=run", out)
+                self.assertEqual(rk.restore_state(out)[0], "writing")
+                self.assertIn("state=gone", run(p.pid, "another-boot"))
+            finally:
+                p.kill()
+                p.wait()
+            out = run(p.pid, boot)
+            self.assertIn("state=gone", out)
+            # gone during the write: not "still writing" for ever, and not "did not happen"
+            self.assertEqual(rk.restore_state(out), ("stopped", "restore: writing root"))
+
+    def test_states(self):
+        self.assertEqual(rk.restore_state("state=gone\nrel=2.6.31-g89d565c\nwrote=\nlast=\n")[0], "done")
+        self.assertEqual(rk.restore_state("state=gone\nrel=6.18.65-harmony\nwrote=3\n"
+                                          "last=restore: written, restarting\n")[0], "writing")
+        self.assertEqual(rk.restore_state("state=gone\nrel=6.18.65-harmony\nwrote=0\n"
+                                          "last=restore: nothing written\n")[0], "not_started")
+        self.assertEqual(rk.restore_state(""), ("", ""), "no answer: ask again")
+
+    def test_wait_ends_when_the_process_died_during_the_write(self):
+        class Hub:
+            def __init__(self):
+                self.outs = ["state=run\nrel=6.18.65-harmony\nwrote=1\nlast=restore: writing root\n",
+                             "state=gone\nrel=6.18.65-harmony\nwrote=2\nlast=restore: writing data + cache\n"]
+
+            def reachable(self):
+                return True
+
+            def run(self, remote, check=True, timeout=600):
+                return self.outs.pop(0)
+        t = [0.0]
+
+        def sleep(sec):
+            t[0] += sec
+        with self.assertRaises(SystemExit) as ctx:
+            rk.wait_restore(Hub(), "123", "b", sleep=sleep, now=lambda: t[0])
+        self.assertIn("ended during the write", str(ctx.exception))
+        self.assertIn("Do not restart", str(ctx.exception))
 
 
 class DatacacheImage(unittest.TestCase):

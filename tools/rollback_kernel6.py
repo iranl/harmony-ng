@@ -93,38 +93,87 @@ def main() -> None:
 
     print("=== Writing the stock system ===")
     # services off (the CC2544 shares the SPI bus with the flash); hub_util restore runs on in
-    # its own session: the SSH server dies once its root file system is overwritten
-    hub.run("touch /tmp/harmony_stop; for p in $(cat /tmp/harmony_supervisors.pid 2>/dev/null); do kill -9 $p; done; "
-            "killall -15 hub_rf 2>/dev/null; sleep 1; killall -9 hub_rf hub_btstack hub_daemon 2>/dev/null; sleep 2; "
-            f"setsid /tmp/rb/hub_util restore {imgs} > /tmp/rb/log 2>&1 < /dev/null & sleep 5; cat /tmp/rb/log",
-            check=False, timeout=60)
+    # its own session: the SSH server dies once its root file system is overwritten. Its pid (the
+    # shell writes its own, then becomes hub_util) and the boot id let the wait ask the kernel
+    # whether it still runs, with shell builtins only.
+    out = hub.run("touch /tmp/harmony_stop; for p in $(cat /tmp/harmony_supervisors.pid 2>/dev/null); do kill -9 $p; done; "
+                  "killall -15 hub_rf 2>/dev/null; sleep 1; killall -9 hub_rf hub_btstack hub_daemon 2>/dev/null; sleep 2; "
+                  f"setsid sh -c 'echo $$ > /tmp/rb/pid; exec /tmp/rb/hub_util restore {imgs}' > /tmp/rb/log 2>&1 < /dev/null & "
+                  "sleep 5; echo \"pid=$(cat /tmp/rb/pid 2>/dev/null)\"; "
+                  "echo \"boot=$(cat /proc/sys/kernel/random/boot_id 2>/dev/null)\"; cat /tmp/rb/log",
+                  check=False, timeout=60)
+    kv = keyvals(out)
+    print("\n".join(ln for ln in out.splitlines() if not ln.startswith(("pid=", "boot="))))
 
     print("=== Waiting for the stock firmware ===")
+    wait_restore(hub, kv.get("pid", ""), kv.get("boot", ""))
+
+
+def keyvals(out: str) -> dict:
+    """key=value lines of a command's output"""
+    return dict(ln.split("=", 1) for ln in out.splitlines() if "=" in ln and ln.split("=", 1)[0].isidentifier())
+
+
+def poll_cmd(pid: str, boot: str, log: str = "/tmp/rb/log") -> str:
+    """Whether hub_util restore still runs, asked first with shell builtins only (read, [, echo):
+    while the root partition is rewritten, nothing may be loadable from it. The boot id keeps a
+    pid of another boot from counting. Without a pid: ps, as before."""
+    if pid.isdigit():
+        alive = (f'b=""; read b < /proc/sys/kernel/random/boot_id 2>/dev/null; '
+                 f'if [ "$b" = "{boot}" ] && [ -d /proc/{pid} ]; then echo state=run; else echo state=gone; fi')
+    else:
+        alive = ("if [ \"$(ps | grep -c '[r]b/hub_util restore')\" != 0 ]; then echo state=run; "
+                 "else echo state=gone; fi")
+    return (f"{alive}; echo \"rel=$(uname -r 2>/dev/null)\"; "
+            f"echo \"wrote=$(grep -c 'restore: writing' {log} 2>/dev/null)\"; "
+            f"echo \"last=$(tail -n 1 {log} 2>/dev/null)\"")
+
+
+def restore_state(out: str) -> tuple[str, str]:
+    """From poll_cmd's output: ("done", kernel) on the stock kernel, ("writing", last log line)
+    while hub_util restore runs or restarts the Hub, ("stopped", last line) when it ended during
+    the write on the 6.18 system, ("not_started", last line) when it wrote nothing, ("", "")
+    without an answer."""
+    kv = keyvals(out)
+    rel, last = kv.get("rel", "").strip(), kv.get("last", "").strip()
+    if rel.startswith("2.6.31"):
+        return "done", rel
+    if "state" not in kv:
+        return "", ""
+    if kv["state"] == "run" or last.startswith("restore: written"):
+        return "writing", last
+    if kv.get("wrote", "0").strip() not in ("", "0"):
+        return "stopped", last
+    return "not_started", last
+
+
+def wait_restore(hub, pid: str, boot: str, sleep=time.sleep, now=time.time) -> None:
     # The 6.18 system answers until the write ends: 16 MB of NOR take about 15 minutes (test Hub,
-    # 2026-11-28). It counts as not done only once hub_util restore no longer runs there.
-    time.sleep(60)
-    end = time.time() + 600
-    while time.time() < end:
+    # 2026-11-28).
+    sleep(60)
+    end = now() + 600
+    while now() < end:
         if hub.reachable():
             try:
-                out = hub.run("uname -r; ps | grep -c '[r]b/hub_util restore'; tail -n 1 /tmp/rb/log",
-                              check=False, timeout=60).splitlines()
+                out = hub.run(poll_cmd(pid, boot), check=False, timeout=60)
             except subprocess.TimeoutExpired:
                 continue   # the restart cut the session: ask again
-            rel = out[0].strip() if out else ""
-            if rel.startswith("2.6.31"):
-                print(f"Done: the Hub runs the stock kernel {rel}.")
+            state, info = restore_state(out)
+            if state == "done":
+                print(f"Done: the Hub runs the stock kernel {info}.")
                 return
-            if "harmony" in rel:
-                last = out[2].strip() if len(out) > 2 else ""
-                # running, or the log says it writes (ps may not run while root is rewritten)
-                if (len(out) > 1 and out[1].strip() != "0") or (last.startswith("restore: writing")):
-                    print(f"  still writing: {last}")
-                    end = time.time() + 600
-                else:
-                    raise SystemExit("Error: the Hub still runs the 6.18 system: the restore did not happen. "
-                                     "See /tmp/rb/log (gone after a restart) or run it by hand.")
-        time.sleep(10)
+            if state == "writing":
+                print(f"  still writing: {info}")
+                end = now() + 600
+            elif state == "stopped":
+                raise SystemExit(f"Error: hub_util restore ended during the write ({info or 'no log'}): the flash is "
+                                 "incomplete. Do not restart or unplug the Hub: run this tool again now, while the "
+                                 "6.18 system still answers (else the serial console, "
+                                 "docs/OFFLINE_UNBRICK_AND_ROOT_GUIDE.md).")
+            elif state == "not_started":
+                raise SystemExit("Error: the Hub still runs the 6.18 system: the restore did not happen "
+                                 f"({info or 'no log'}). See /tmp/rb/log (gone after a restart) or run it by hand.")
+        sleep(10)
     print("The Hub does not answer over SSH: the write may still be running (do not cut the power), or the "
           "stock firmware of the backup does not run SSH on this network. Check its light; the serial "
           "console shows the boot.")
