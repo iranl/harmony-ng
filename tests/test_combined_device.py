@@ -242,6 +242,17 @@ def main():
                                                         "transport": "ir"})
             check(st == 400 and "unique" in str(r.get("error", "")) and names("70") == [("Home", "plugin"), ("hdmi 2", "ir")],
                   "rename onto another command's name: 400, nothing saved", (st, r, names("70")))
+            hub.http_post("/api/device-save", tv("76", [
+                {"name": "HDMI 2", "transport": "plugin", "keyCode": "PLUGIN:samsung-tv:KEY_HDMI2"},
+                {"name": "Home", "transport": "plugin", "keyCode": "PLUGIN:samsung-tv:KEY_HOME"}]))
+            st, r = hub.http_post("/api/command-save", {"deviceId": "76", "oldName": "Home", "name": "HDMI 2", "raw": ir2,
+                                                        "transport": "ir"})
+            check(st == 400 and names("76") == [("HDMI 2", "plugin"), ("Home", "plugin")],
+                  "rename onto an earlier command's name: 400, neither command changed", (st, r, names("76")))
+            st, r = hub.http_post("/api/command-save", {"deviceId": "76", "oldName": "home", "name": "Start",
+                                                        "raw": "PLUGIN:samsung-tv:KEY_HOME"})
+            check(st == 200 and names("76") == [("HDMI 2", "plugin"), ("Start", "plugin")], "rename by oldName (case ignored)",
+                  (st, names("76")))
             hub.http_post("/api/device-save", tv("71"))
             st, r = hub.http_post("/api/commands-batch", {"deviceId": "71", "commands": [
                 {"name": "hdmi 2", "raw": ir2, "transport": "ir"}, {"name": "Home>", "raw": ir2, "transport": "ir"},

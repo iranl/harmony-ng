@@ -222,7 +222,16 @@ int http_api_commands_handle(int client_fd, const char *method, const char *clea
                                 int combined_dev = device_is_combined(dev_item);
                                 cJSON *cmd_match = NULL;
                                 cJSON *ci = NULL;
-                                cJSON_ArrayForEach(ci, cmds) {
+                                /* there, a rename takes the command it names first (a rename onto
+                                 * another command's name is refused below, whatever the order) */
+                                cJSON_ArrayForEach(ci, (combined_dev && old_name[0] ? cmds : NULL)) {
+                                    cJSON *cn = cJSON_GetObjectItemCaseSensitive(ci, "name");
+                                    if (cJSON_IsString(cn) && command_names_same(cn->valuestring, old_name)) {
+                                        cmd_match = ci;
+                                        break;
+                                    }
+                                }
+                                if (!cmd_match) cJSON_ArrayForEach(ci, cmds) {
                                     cJSON *cn = cJSON_GetObjectItemCaseSensitive(ci, "name");
                                     if (cn && cJSON_IsString(cn) && cn->valuestring) {
                                         if (combined_dev ? ((old_name[0] && command_names_same(cn->valuestring, old_name)) ||
