@@ -173,7 +173,7 @@ export class HarmonyAppHubsNetwork extends HarmonyAppAuthUsers {
     // a release for the release bundle only: the page instead of an install the Hub would refuse.
     // Not for a mirror: the banner is worked out from the official branch, the mirror may hold a
     // release of this major version (the Hub refuses what it has to, update_error says why).
-    const official = !repo || /^https:\/\/raw\.githubusercontent\.com\/iranl\/harmony-ng\/ota(-beta)?(\/bin\/mips)?\/?$/.test(repo);
+    const official = !repo || /^https:\/\/raw\.githubusercontent\.com\/iranl\/harmony-ng\/ota(4|-beta)?(\/bin\/mips)?\/?$/.test(repo);
     if (this.bannerReleaseUrl && official) {
       if (log) log.textContent = `${t('update_open_release')}: ${this.bannerReleaseUrl}`;
       window.open(this.bannerReleaseUrl, '_blank', 'noopener');

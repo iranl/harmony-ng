@@ -616,11 +616,12 @@ export class HarmonyAppRemotesRf extends HarmonyAppRemotesScreen {
     let ver = await read(`${base}/VERSION`);
     // beta on the official source: the newer of ota-beta (pre-releases and drafts) and ota4
     // (ota-beta may not exist; a full release goes to ota4 only), as update.sh does. A
-    // pre-release of another major version is never followed.
+    // pre-release of another major version is never followed: before the first v4 full release
+    // only a v4 one (a v3 pre-release there says 1.14.0 in VERSION).
     if (this.updateChannel === 'beta' && base === DEFAULT_OTA_URL) {
       const betaVer = await read(`${BETA_OTA_URL}/VERSION`);
       const major = (v) => String(v).split('.')[0];
-      if (betaVer && (!ver || (major(betaVer) === major(ver) && !this.isVersionOlder(betaVer, ver)))) {
+      if (betaVer && major(betaVer) === major(ver || '4') && (!ver || !this.isVersionOlder(betaVer, ver))) {
         src = BETA_OTA_URL;
         ver = betaVer;
       }

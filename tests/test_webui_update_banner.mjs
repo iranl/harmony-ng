@@ -93,8 +93,11 @@ await check.check('online version: beta takes the newer branch, VERSION_V4, page
     assert.equal(app.bundleOnlyUrl('3.9.0', '4.5.1'), 'https://github.com/iranl/harmony-ng/releases/tag/v4.5.1');
     files['ota-beta/VERSION'] = '5.0.0\n';
     assert.equal(await app.fetchOnlineHubVersion(), '4.5.1', 'a pre-release of another major version is not followed');
-    // before the first v4 full release (no ota4): a v4 pre-release is followed on beta
+    // before the first v4 full release (no ota4): a v4 pre-release is followed on beta, a v3 one
+    // (1.14.0 in its plain VERSION) is not
     delete files['ota4/VERSION'];
+    files['ota-beta/VERSION'] = '1.14.0\n';
+    assert.equal(await app.fetchOnlineHubVersion(), '', 'no v4 release yet: nothing');
     files['ota-beta/VERSION'] = '4.0.0\n';
     assert.equal(await app.fetchOnlineHubVersion(), '4.0.0');
     files['ota4/VERSION'] = '4.5.1\n';
@@ -124,6 +127,18 @@ await check.check('a mirror installs instead of opening the release page', async
     globalThis.window.open = prevOpen;
   }
   assert.deepEqual(opened, [], 'no release page for a mirror');
+  // the official v4 branch the field shows by default is no mirror
+  repo.value = 'https://raw.githubusercontent.com/iranl/harmony-ng/ota4';
+  globalThis.window.open = (url) => { opened.push(url); };
+  try {
+    const app = Object.create(HarmonyAppHubsNetwork.prototype);
+    app.bannerReleaseUrl = 'https://github.com/iranl/harmony-ng/releases/tag/v5.0.0';
+    app.client = { getUpdateStatus: async () => ({}), applyUpdate: async () => ({}) };
+    await Promise.race([app.installSoftwareUpdate().catch(() => {}), tick(5)]);
+  } finally {
+    globalThis.window.open = prevOpen;
+  }
+  assert.deepEqual(opened, ['https://github.com/iranl/harmony-ng/releases/tag/v5.0.0'], 'ota4: the release page');
 });
 
 await check.check('the next major version: banner once per version, dismissable, no beta select on v3', async () => {
