@@ -66,12 +66,15 @@ class ApplyKernel6(unittest.TestCase):
             f.write_text(f"#!/bin/sh\n{body}\n")
             f.chmod(0o755)
         hub_util = r / "stub" / "hub_util"
-        # FLASH_RC: every write's exit code; FLASH_FAIL_ONCE=1: only the first write fails.
+        # FLASH_RC: every write's exit code (FLASH_RC2: the second write's, when set);
+        # FLASH_FAIL_ONCE=1: only the first write fails.
         # Each call records whether the services' stop flag was there.
         hub_util.write_text(
             f"#!/bin/sh\nstop=no; [ -e '{r}/tmp/harmony_stop' ] && stop=yes\n"
             f"echo \"hub_util $* stop=$stop\" >> '{self.log}'\n"
             f"if [ \"${{FLASH_FAIL_ONCE:-}}\" = 1 ] && [ ! -e '{r}/failed_once' ]; then : > '{r}/failed_once'; exit 1; fi\n"
+            f"if [ -n \"${{FLASH_RC2:-}}\" ] && [ -e '{r}/first_done' ]; then exit $FLASH_RC2; fi\n"
+            f": > '{r}/first_done'\n"
             "exit ${FLASH_RC:-0}\n")
         hub_util.chmod(0o755)
         func = function_text("kernel6_fetch") + function_text("apply_kernel6")
@@ -171,6 +174,30 @@ echo "rc=$?"
         out = self.run_it()
         self.assertIn("rc=1", out)
         self.assertEqual(self.calls(), [])
+
+    def test_kernel_refused_before_any_erase_keeps_the_old_system(self):
+        # flash-image exit code 3 on both tries: nothing was erased, the old kernel is whole
+        out = self.run_it(FLASH_RC="3")
+        self.assertIn("rc=3", out)
+        self.assertEqual(len(self.calls()), 2)
+        self.assertFalse(self.staged().exists(), "never a new root under an old kernel")
+        self.assertTrue((self.root / "tmp/harmony_kernel_retry").exists())
+        self.assertFalse((self.root / "tmp/harmony_kernel_incomplete").exists())
+        err = [l for l in out.splitlines() if l.startswith("[-]")]
+        self.assertEqual(len(err), 1)
+        self.assertIn("can be restarted", err[0])
+        self.assertNotIn("do not restart", out)
+
+    def test_refusal_after_a_failed_write_is_still_incomplete(self):
+        # the first try may have erased the header block: a second one refused early changes nothing
+        for first, second in (("1", "3"), ("3", "1")):
+            for f in ("first_done", "failed_once"):
+                (self.root / f).unlink(missing_ok=True)
+            (self.root / "tmp/harmony_kernel_incomplete").unlink(missing_ok=True)
+            out = self.run_it(FLASH_RC=first, FLASH_RC2=second)
+            self.assertIn("rc=2", out, (first, second))
+            self.assertTrue((self.root / "tmp/harmony_kernel_incomplete").exists(), (first, second))
+            (self.root / "cache/kernel6/rootfs.sqfs.new").unlink(missing_ok=True)
 
     def test_root_not_staged_writes_no_kernel(self):
         # the old system stays whole: 3, the retry mark, no kernel write, no new root

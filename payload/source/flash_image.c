@@ -95,8 +95,8 @@ const struct flash_ops flash_mtd_ops = { mtd_erase, mtd_pread, mtd_pwrite };
 
 /* one erase block: content wanted at (part, off) */
 static int write_block(const struct flash_part *part, const struct flash_ops *ops, uint32_t off,
-                       const uint8_t *want, uint8_t *buf, int pre_erased, int *written, char *err,
-                       size_t errlen) {
+                       const uint8_t *want, uint8_t *buf, int pre_erased, int *written, int *touched,
+                       char *err, size_t errlen) {
     uint32_t bs = part->erasesize;
     if (ops->pread(part->fd, buf, bs, off) != (long)bs) {
         snprintf(err, errlen, "read failed at 0x%x", (unsigned)off);
@@ -109,6 +109,7 @@ static int write_block(const struct flash_part *part, const struct flash_ops *op
     size_t i = 0;
     if (pre_erased)
         while (i < bs && buf[i] == 0xFF) i++;
+    *touched = 1;
     if ((!pre_erased || i < bs) && ops->erase(part->fd, off, bs) != 0) {
         snprintf(err, errlen, "erase failed at 0x%x", (unsigned)off);
         return -1;
@@ -133,14 +134,14 @@ int flash_write_image(const struct flash_part *parts, int nparts, const struct f
     for (int i = 0; i < nparts; i++) {
         if (parts[i].erasesize != bs || bs == 0 || parts[i].size % bs) {
             snprintf(err, errlen, "partitions have different or odd erase sizes");
-            return -1;
+            return -2;   /* the checks before the first erase: nothing written */
         }
         total += parts[i].size;
     }
     if (nparts == 0 || len == 0 || len > total) {
         snprintf(err, errlen, "image (%u bytes) does not fit the partitions (%llu bytes)",
                  (unsigned)len, (unsigned long long)total);
-        return -1;
+        return -2;
     }
 
     uint8_t *want = malloc(bs), *buf = malloc(bs);
@@ -148,9 +149,9 @@ int flash_write_image(const struct flash_part *parts, int nparts, const struct f
         free(want);
         free(buf);
         snprintf(err, errlen, "out of memory");
-        return -1;
+        return -2;
     }
-    int rc = 0, b0_erased = 0;
+    int rc = 0, b0_erased = 0, touched = 0;
     size_t nblocks = (len + bs - 1) / bs;
     /* Block 0 (the uImage header, the squashfs superblock) is erased first when it changes and
      * written last: a write cut short leaves no header and no magic, so U-Boot does not boot a
@@ -164,6 +165,7 @@ int flash_write_image(const struct flash_part *parts, int nparts, const struct f
             snprintf(err, errlen, "read failed at 0x0");
             rc = -1;
         } else if (memcmp(buf, want, bs) != 0) {
+            touched = 1;
             if (ops->erase(parts[0].fd, 0, bs) != 0) {
                 snprintf(err, errlen, "erase failed at 0x0");
                 rc = -1;
@@ -185,9 +187,9 @@ int flash_write_image(const struct flash_part *parts, int nparts, const struct f
             p++;
         }
         rc = write_block(&parts[p], ops, (uint32_t)(pos - start), want, buf, b == 0 && b0_erased, written,
-                         err, errlen);
+                         &touched, err, errlen);
     }
     free(want);
     free(buf);
-    return rc;
+    return rc == 0 ? 0 : touched ? -1 : -2;
 }

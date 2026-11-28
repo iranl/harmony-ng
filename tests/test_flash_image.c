@@ -34,8 +34,16 @@ static int f_erase(int fd, uint32_t off, uint32_t len) {
     return pwrite(fd, ff, len, off) == (ssize_t)len ? 0 : -1;
 }
 
-static long f_pread(int fd, void *buf, uint32_t len, uint32_t off) { return pread(fd, buf, len, off); }
-static long f_pwrite(int fd, const void *buf, uint32_t len, uint32_t off) { return pwrite(fd, buf, len, off); }
+static int fail_read_fd = -1;  /* fd whose reads fail */
+static int nwrite;
+
+static long f_pread(int fd, void *buf, uint32_t len, uint32_t off) {
+    return fd == fail_read_fd ? -1 : pread(fd, buf, len, off);
+}
+static long f_pwrite(int fd, const void *buf, uint32_t len, uint32_t off) {
+    nwrite++;
+    return pwrite(fd, buf, len, off);
+}
 
 static const struct flash_ops ops = { f_erase, f_pread, f_pwrite };
 
@@ -138,8 +146,20 @@ int main(void) {
 
     size_t big;
     uint8_t *huge = make_uimage(8 * BS, &big);
-    CHECK(flash_write_image(parts, 2, &ops, huge, big, &written, err, sizeof(err)) != 0, "too big refused");
+    CHECK(flash_write_image(parts, 2, &ops, huge, big, &written, err, sizeof(err)) == -2,
+          "too big refused, as nothing written (-2)");
     free(huge);
+
+    /* a failure before the first erase (block 0 cannot be read): -2, the partitions as they were
+     * (update.sh keeps the old kernel: hub_util flash-image exit code 3) */
+    img[64 + BS] ^= 0xFF;
+    nerase = 0;
+    nwrite = 0;
+    fail_read_fd = parts[0].fd;
+    CHECK(flash_write_image(parts, 2, &ops, img, len, &written, err, sizeof(err)) == -2 && nerase == 0 && nwrite == 0,
+          "read failure before any erase: -2, nothing erased or written");
+    fail_read_fd = -1;
+    img[64 + BS] ^= 0xFF;
 
     /* new image, the 2nd erase fails: reported, and the header block is erased (no header of
      * the old image left over partly new blocks) */
@@ -149,8 +169,8 @@ int main(void) {
     put32(img + 4, flash_crc32(0, img, 64));
     nerase = 0;
     fail_erase_at = 1;
-    CHECK(flash_write_image(parts, 2, &ops, img, len, &written, err, sizeof(err)) != 0
-          && strstr(err, "erase failed"), "erase failure reported");
+    CHECK(flash_write_image(parts, 2, &ops, img, len, &written, err, sizeof(err)) == -1
+          && strstr(err, "erase failed"), "erase failure reported as the flash changed (-1)");
     uint8_t first_after[BS], blank[BS];
     rd(parts[0].fd, first_after, BS, 0);
     memset(blank, 0xFF, BS);

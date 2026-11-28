@@ -37,7 +37,9 @@ int squashfs_check(const uint8_t *img, size_t len, int comp, char *err, size_t e
  * are erased, written and read back. The first block (uImage header, squashfs superblock) is
  * erased first when it changes and written last, so a write cut short leaves no header and no
  * magic rather than the old one over partly new blocks.
- * Returns 0, or -1 with err set. *written counts the blocks that were rewritten. */
+ * Returns 0; -1 with err set when the flash may have changed (an erase or a write was
+ * started); -2 with err set when it failed before any erase or write, so the partitions are as
+ * they were. *written counts the blocks that were rewritten. */
 int flash_write_image(const struct flash_part *parts, int nparts, const struct flash_ops *ops,
                       const uint8_t *img, size_t len, int *written, char *err, size_t errlen);
 

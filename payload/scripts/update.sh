@@ -761,7 +761,8 @@ kernel6_fetch() {
 # apply_kernel6: 0 when the system was updated and needs a reboot, 1 when there was nothing to
 # write (K6=0), 2 when the kernel write failed and left the kernel partition incomplete (mark
 # /tmp/harmony_kernel_incomplete: no reboot), 3 when the kernel was not written and the old system
-# stays whole (mark /tmp/harmony_kernel_retry). With 2 and 3 the update fails; the restarted
+# stays whole (the root file system not staged, or both tries of flash-image ended before
+# anything was erased: exit code 3; mark /tmp/harmony_kernel_retry). With 2 and 3 the update fails; the restarted
 # (new) hub_daemon records the new version, and either mark lets the same version be applied
 # again and keeps the update offered. A written kernel removes both.
 apply_kernel6() {
@@ -779,14 +780,25 @@ apply_kernel6() {
   sleep 1
   _k=$(grep '"kernel"' /proc/mtd | cut -d: -f1)
   _k2=$(grep '"kernel2"' /proc/mtd | cut -d: -f1)
-  if ! "$HUB_UTIL" flash-image "$TMPDIR/harmony-hub-flash.uImage" "/dev/$_k" "/dev/$_k2"; then
+  # flash-image exit code 3: refused or failed before anything was erased or written (the old
+  # kernel is whole); any other failure may have erased the header block
+  "$HUB_UTIL" flash-image "$TMPDIR/harmony-hub-flash.uImage" "/dev/$_k" "/dev/$_k2"
+  _rc1=$?
+  if [ $_rc1 != 0 ]; then
     # blocks that already match are skipped: a second try is cheap and may finish the write
     echo "[!] The kernel write failed: trying once more..."
     killall -9 hub_rf hub_btstack 2>/dev/null
     sleep 2
-    if ! "$HUB_UTIL" flash-image "$TMPDIR/harmony-hub-flash.uImage" "/dev/$_k" "/dev/$_k2"; then
+    "$HUB_UTIL" flash-image "$TMPDIR/harmony-hub-flash.uImage" "/dev/$_k" "/dev/$_k2"
+    _rc2=$?
+    if [ $_rc2 != 0 ]; then
       # never a new root under an old kernel
       rm -f /cache/kernel6/rootfs.sqfs
+      if [ $_rc1 = 3 ] && [ $_rc2 = 3 ]; then
+        echo "[-] The kernel was not written (nothing was erased) and the old system stays (the Hub can be restarted). Run the update again."
+        : > /tmp/harmony_kernel_retry
+        return 3
+      fi
       # the header block was erased first: the kernel partition holds no bootable kernel now. One
       # line: the first "[-]" line is the update's error in the web UI. 2 fails the update.
       echo "[-] The kernel could not be written and the kernel partition is incomplete: do not restart the Hub. Run the update again, or the install tool from a PC (tools/install_kernel6.py)."

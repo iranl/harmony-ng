@@ -5,6 +5,8 @@
   device node should be;
 - eth_fix on an interface that does not exist exits 1 and does not print the success line; it
   printed "All ... offloads disabled successfully" whatever the ioctl calls returned;
+- flash-image exits 3 when it stops before anything is erased or written (update.sh then keeps
+  the old kernel and the Hub may restart), 2 on a usage error;
 - the recovery access point helpers are gone: "portal" and "dhcpd" are unknown commands (usage,
   exit 1, nothing listens) and the usage text does not list them.
 """
@@ -51,6 +53,18 @@ class HubUtilCli(unittest.TestCase):
         self.assertNotEqual(res.returncode, 0)
         self.assertNotIn("successfully", res.stdout)
 
+
+    def test_flash_image_nothing_written_is_exit_3(self):
+        d = pathlib.Path(self.tmp.name)
+        res = subprocess.run([str(self.bin), "flash-image", str(d / "missing.uImage"), "/dev/mtd1"],
+                             capture_output=True, text=True, timeout=10)
+        self.assertEqual(res.returncode, 3, res.stderr)
+        bad = d / "bad.uImage"
+        bad.write_bytes(b"not a uImage" * 100)
+        res = subprocess.run([str(self.bin), "flash-image", str(bad), "/dev/mtd1"], capture_output=True, text=True, timeout=10)
+        self.assertEqual(res.returncode, 3, res.stderr)
+        res = subprocess.run([str(self.bin), "flash-image"], capture_output=True, text=True, timeout=10)
+        self.assertEqual(res.returncode, 2, res.stderr)
 
     def test_no_portal_or_dhcpd_command(self):
         for cmd in (["portal", "9141"], ["dhcpd", "lo", "127.0.0.1", "127.0.0.2", "127.0.0.3"]):
