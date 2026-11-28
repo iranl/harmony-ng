@@ -10,8 +10,9 @@ restart the Hub until the update ran again (test daemon on a private mock root, 
   the mock root before it would reboot, so that one is not checked);
 - update-status reports kernel_incomplete and keeps update_available true, and update-check
   offers the same version again (the restarted daemon is already the new version);
-- /tmp/harmony_kernel_retry (the kernel was not written, the old system is whole): the update
-  stays offered, kernel_incomplete is false and the Hub may reboot;
+- /data/harmony/kernel_retry (the kernel was not written, the old system is whole; it holds that
+  release's version): the update stays offered, kernel_incomplete is false and the Hub may reboot;
+  a mark of another version is ignored;
 - the test build reads the marks from HARMONY_TEST_KERNEL_INCOMPLETE and HARMONY_TEST_KERNEL_RETRY,
   never the host's /tmp.
 """
@@ -85,7 +86,8 @@ def main():
         check(st == 409 and "kernel" in r.get("error", ""), "USB storage setup with the mark: 409", (st, r))
         os.unlink(mark)
 
-        open(retry, "w").close()
+        with open(retry, "w") as f:   # the mark holds the version whose kernel step did not run
+            f.write(ver + "\n")
         st, r = hub.http_get("/api/update-status")
         check(r.get("kernel_incomplete") is False and r.get("update_available") is True,
               "status with the retry mark: update offered, kernel not incomplete", r)
@@ -93,6 +95,10 @@ def main():
         check(r.get("update_available") is True, "same version with the retry mark: offered again", r)
         st, r = hub.http_post("/api/system-action", {"action": "reboot"})
         check(st == 200, "reboot with the retry mark: allowed (the old system is whole)", (st, r))
+        with open(retry, "w") as f:   # left by another version (a deploy since): not counted
+            f.write("0.0.1\n")
+        st, r = hub.http_get("/api/update-status")
+        check(r.get("update_available") is False, "a retry mark of another version is ignored", r)
         os.unlink(retry)
 
     if failures:

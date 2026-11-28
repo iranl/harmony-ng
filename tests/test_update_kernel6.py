@@ -85,6 +85,7 @@ class ApplyKernel6(unittest.TestCase):
         func = re.sub(r"(?<![\w/.-])/(proc|cache|tmp|data)/", lambda m: f"{r}{m.group(0)}", func)
         harness = f"""
 TMPDIR='{r}/tmpdir'
+NEW_VER=9.9.9
 REPO=http://pkg.invalid
 TIMESTAMP=1
 HUB_UTIL='{r}/stub/hub_util'
@@ -191,6 +192,8 @@ echo "rc=$?"
         # flash-image exit code 3 on both tries: nothing was erased, the old kernel is whole
         out = self.run_it(FLASH_RC="3")
         self.assertIn("rc=3", out)
+        self.assertEqual((self.root / "data/harmony/kernel_retry").read_text().strip(), "9.9.9",
+                         "the mark names the version whose kernel step did not run")
         self.assertEqual(len(self.calls()), 2)
         self.assertFalse(self.staged().exists(), "never a new root under an old kernel")
         self.assertTrue((self.root / "data/harmony/kernel_retry").exists())
@@ -199,6 +202,20 @@ echo "rc=$?"
         self.assertEqual(len(err), 1)
         self.assertIn("can be restarted", err[0])
         self.assertNotIn("do not restart", out)
+
+    def test_marks_that_cannot_be_written_do_not_end_the_shell(self):
+        """A mark that cannot be written (here a directory in its place) gives a warning, and
+        apply_kernel6 still returns, so do_apply's clean-up runs"""
+        (self.root / "data/harmony/kernel_retry").mkdir()
+        out = self.run_it(FLASH_RC="3")
+        self.assertIn("rc=3", out)
+        self.assertRegex(out, r"\[!\] The mark \S*/data/harmony/kernel_retry could not be written")
+        (self.root / "data/harmony/kernel_retry").rmdir()
+        (self.root / "cache/kernel6/rootfs.sqfs.new").unlink(missing_ok=True)
+        (self.root / "tmp/harmony_kernel_incomplete").mkdir()
+        out = self.run_it(FLASH_RC="1")
+        self.assertIn("rc=2", out)
+        self.assertRegex(out, r"\[!\] The mark \S*/tmp/harmony_kernel_incomplete could not be written")
 
     def test_nothing_written_on_an_incomplete_kernel_stays_incomplete(self):
         # an earlier apply left the kernel partition incomplete: a run that writes nothing (both
@@ -476,7 +493,7 @@ class DoApplyKernel6(unittest.TestCase):
         """A later update that completes (here a release without a system image) removes the retry
         mark; an incomplete kernel keeps its mark until a kernel is written"""
         retry = self.root / "data/harmony/kernel_retry"
-        retry.write_text("")
+        retry.write_text(tua.NEW_VER + "\n")
         self.mark.write_text("")
         self.u.write(self.root / "serve/manifest.json", f'{{"version": "{tua.NEW_VER}", "files": {{}}}}\n')
         a = self.apply()
@@ -484,6 +501,16 @@ class DoApplyKernel6(unittest.TestCase):
         self.assertEqual(self.u.version(), tua.NEW_VER)
         self.assertFalse(retry.exists())
         self.assertTrue(self.mark.exists())
+
+    def test_retry_mark_of_another_version_is_dropped(self):
+        """A retry mark that names neither the running version nor the release (another version
+        was put on since, by a deploy or a restore) lets nothing through and goes"""
+        retry = self.root / "data/harmony/kernel_retry"
+        retry.write_text("1.0.0\n")
+        self.u.write(self.u.data / "VERSION", tua.NEW_VER + "\n")
+        a = self.apply()
+        self.assertIn("not newer", a.stdout)
+        self.assertFalse(retry.exists())
 
     def test_mark_lets_no_older_version_through(self):
         self.mark.write_text("")

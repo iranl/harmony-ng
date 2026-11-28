@@ -815,23 +815,28 @@ kernel6_fetch() {
   return 0
 }
 
+# The marks are written with echo in a group: a redirection that fails on a special builtin
+# (": > file") ends the shell, and the caller's clean-up (services restart) would not run.
+
 # The kernel partition holds no bootable kernel (the header block is erased first): one "[-]"
 # line (the first one is the update's error in the web UI) and the mark
 # /tmp/harmony_kernel_incomplete (no reboot route). 2 fails the update.
 kernel6_incomplete() {
   echo "[-] The kernel could not be written and the kernel partition is incomplete: do not restart the Hub. Run the update again, or the install tool from a PC (tools/install_kernel6.py)."
-  : > /tmp/harmony_kernel_incomplete
+  { echo > /tmp/harmony_kernel_incomplete; } 2>/dev/null || echo "[!] The mark /tmp/harmony_kernel_incomplete could not be written."
   return 2
 }
 
 # The kernel was not written in this run: $1 is the line to show. A kernel partition an earlier
 # apply left incomplete is still incomplete (2). Otherwise the old system stays whole (3) and the
-# mark /data/harmony/kernel_retry, on flash so that a restart keeps it, lets the same version run
-# again; written only when missing.
+# mark /data/harmony/kernel_retry, on flash so that a restart keeps it, holds the version whose
+# kernel step did not run: that version may run again (rewritten only when it differs).
 kernel6_not_written() {
   [ -e /tmp/harmony_kernel_incomplete ] && { kernel6_incomplete; return 2; }
   echo "$1"
-  [ -e /data/harmony/kernel_retry ] || : > /data/harmony/kernel_retry
+  [ "$(cat /data/harmony/kernel_retry 2>/dev/null)" = "$NEW_VER" ] ||
+    { echo "$NEW_VER" > /data/harmony/kernel_retry; } 2>/dev/null ||
+    echo "[!] The mark /data/harmony/kernel_retry could not be written: after a restart the update is not offered again."
   return 3
 }
 
@@ -930,9 +935,17 @@ do_apply() {
 
   # Guard against update to lower or equal version
   # (an earlier apply of this version did not write the kernel, apply_kernel6: the same version,
-  # which the restarted daemon already recorded, may run again; an older one never)
+  # which the restarted daemon already recorded, may run again; an older one never. The retry
+  # mark counts only for the version it names: one that names neither the running version nor
+  # this release was left by another version, which deploy_hub.py or a restore put on since, and
+  # goes)
+  _retry=$(cat /data/harmony/kernel_retry 2>/dev/null)
+  if [ -e /data/harmony/kernel_retry ] && [ "${_retry#v}" != "${LOCAL_VER#v}" ] && [ "${_retry#v}" != "${NEW_VER#v}" ]; then
+    rm -f /data/harmony/kernel_retry 2>/dev/null
+    _retry=""
+  fi
   if ! is_version_newer "$NEW_VER" "$LOCAL_VER" && \
-     { { [ ! -e /tmp/harmony_kernel_incomplete ] && [ ! -e /data/harmony/kernel_retry ]; } || \
+     { { [ ! -e /tmp/harmony_kernel_incomplete ] && [ -z "$_retry" ]; } || \
        [ "${NEW_VER#v}" != "${LOCAL_VER#v}" ]; }; then
     echo "[-] Remote version v${NEW_VER} is not newer than current v${LOCAL_VER}. Aborting update."
     return 1
