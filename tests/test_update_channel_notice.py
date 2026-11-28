@@ -526,6 +526,39 @@ class PublishOta(unittest.TestCase):
                 os.environ.clear()
                 os.environ.update(old)
 
+    def test_release_version_input_with_a_v(self):
+        # the dispatch form's version "v4.0.0" must give tag v4.0.0 and VERSION 4.0.0, not vv4.0.0
+        text = (REPO_DIR / ".github" / "workflows" / "release.yml").read_text()
+        step = text[text.index("- name: Determine Version"):]
+        lines = step.split("\n")
+        start = next(i for i, ln in enumerate(lines) if ln.strip() == "run: |") + 1
+        indent = len(lines[start]) - len(lines[start].lstrip())
+        body = []
+        for ln in lines[start:]:
+            if ln.strip() and len(ln) - len(ln.lstrip()) < indent:
+                break
+            body.append(ln[indent:])
+        script = "\n".join(body)
+        for expr, value in (("${{ github.event_name }}", "workflow_dispatch"),
+                            ("${{ github.event.inputs.version }}", "v4.0.0"),
+                            ("${{ github.event.inputs.bump }}", "patch"),
+                            ("${{ github.ref }}", "refs/heads/main")):
+            script = script.replace(expr, value)
+        with tempfile.TemporaryDirectory() as tmp:
+            t = pathlib.Path(tmp)
+            calls = t / "calls"
+            for tool in ("python", "git"):
+                (t / tool).write_text(f'#!/bin/sh\necho "{tool} $*" >> "{calls}"\n')
+                (t / tool).chmod(0o755)
+            out = t / "out"
+            subprocess.run(["bash", "-e", "-c", script], check=True, cwd=t,
+                           env={**os.environ, "PATH": f"{t}:{os.environ['PATH']}", "GITHUB_OUTPUT": str(out)})
+            self.assertEqual(out.read_text().strip(), "version=4.0.0")
+            log = calls.read_text()
+            self.assertIn("python scripts/bump_version.py --version 4.0.0\n", log)
+            self.assertIn("git tag v4.0.0\n", log)
+            self.assertNotIn("vv4", log)
+
     def test_release_rerun_replaces_the_assets(self):
         # a re-run keeps the release; sha256sums.txt of the new run must not list the old archives
         text = (REPO_DIR / ".github" / "workflows" / "release.yml").read_text()

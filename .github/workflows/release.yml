@@ -80,6 +80,8 @@ jobs:
               # --version below raises it again (the repository then had +2, the APK +1)
               TARGET_VER=$(python scripts/bump_version.py --next ${{ github.event.inputs.bump }})
             fi
+            # "v4.0.0" typed in the dispatch form: the tag, release and VERSION get one "v" only
+            TARGET_VER="${TARGET_VER#v}"
             require_v4 "$TARGET_VER"
             python scripts/bump_version.py --version "$TARGET_VER"
             git config user.name "github-actions[bot]"
