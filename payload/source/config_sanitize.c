@@ -30,6 +30,45 @@ static const char *clean_display_name(const char *in, char *out, size_t out_sz) 
     return out;
 }
 
+/* Two command names are the same command for the sender: equal once cleaned as the sanitizer
+ * stores them (clean_display_name), case ignored (hw_action.c looks a command up that way) */
+int command_names_same(const char *a, const char *b) {
+    char ca[128], cb[128];
+    clean_display_name(a, ca, sizeof(ca));
+    clean_display_name(b, cb, sizeof(cb));
+    return ca[0] && strcasecmp(ca, cb) == 0;
+}
+
+/* How many of the device's commands carry this name (command_names_same) */
+int device_command_name_count(const cJSON *dev, const char *name) {
+    int n = 0;
+    const cJSON *c = NULL;
+    const cJSON *cmds = dev ? cJSON_GetObjectItemCaseSensitive(dev, "commands") : NULL;
+    cJSON_ArrayForEach(c, (cJSON_IsArray(cmds) ? cmds : NULL)) {
+        const cJSON *cn = cJSON_GetObjectItemCaseSensitive(c, "name");
+        if (cJSON_IsString(cn) && command_names_same(cn->valuestring, name)) n++;
+    }
+    return n;
+}
+
+/* A name two of the device's commands share (command_names_same): copied into dup, returns 1 */
+int device_commands_duplicate(const cJSON *dev, char *dup, size_t dup_sz) {
+    const cJSON *c = NULL;
+    const cJSON *cmds = dev ? cJSON_GetObjectItemCaseSensitive(dev, "commands") : NULL;
+    cJSON_ArrayForEach(c, (cJSON_IsArray(cmds) ? cmds : NULL)) {
+        const cJSON *cn = cJSON_GetObjectItemCaseSensitive(c, "name");
+        if (!cJSON_IsString(cn)) continue;
+        for (const cJSON *o = c->next; o; o = o->next) {
+            const cJSON *on = cJSON_GetObjectItemCaseSensitive(o, "name");
+            if (cJSON_IsString(on) && command_names_same(cn->valuestring, on->valuestring)) {
+                clean_display_name(cn->valuestring, dup, dup_sz);
+                return 1;
+            }
+        }
+    }
+    return 0;
+}
+
 /* ---- HTTP and TCP devices (net_device.h) ---- */
 
 static const char *net_str(const cJSON *o, const char *key) {

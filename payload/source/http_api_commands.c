@@ -4,6 +4,7 @@
 #include "http_api_commands.h"
 #include "http_util.h"
 #include "config_store.h"
+#include "config_sanitize.h"
 #include "ble_adv_payload.h"
 #include "plugin_mgr.h"
 #include "cmd_range.h"
@@ -143,6 +144,8 @@ static int combined_cmd_transport(const cJSON *dev, const cJSON *req, const cJSO
 
 #define BAD_TRANSPORT_MSG "transport must be one the device lists (or the command's own): ir, bt, http, tcp, mqtt or plugin"
 
+#define DUP_NAME_MSG "Another command of the device has that name: a name must be unique on a device"
+
 static void cmd_set_transport(cJSON *cmd, int tr) {
     cJSON_DeleteItemFromObjectCaseSensitive(cmd, "transport");
     if (tr) cJSON_AddStringToObject(cmd, "transport", device_transport_name(tr));
@@ -166,6 +169,7 @@ int http_api_commands_handle(int client_fd, const char *method, const char *clea
         int success = 0;
         int save_failed = 0; /* the device was updated but devices.json could not be written */
         int bad_transport = 0; /* a "transport" the device does not list or does not know: 400 */
+        int dup_name = 0; /* a rename onto the name of another command of a combined device: 400 */
         if (p) {
             cJSON *j_dev = cJSON_GetObjectItemCaseSensitive(p, "deviceId");
             if (!j_dev) j_dev = cJSON_GetObjectItemCaseSensitive(p, "id");
@@ -212,13 +216,19 @@ int http_api_commands_handle(int client_fd, const char *method, const char *clea
                                     cmds = cJSON_CreateArray();
                                     cJSON_AddItemToObject(dev_item, "commands", cmds);
                                 }
+                                /* a combined device matches names as its sender does (case
+                                 * ignored, names as stored): "hdmi 2" saved next to "HDMI 2" is
+                                 * that command, not a second one only the first of could be sent */
+                                int combined_dev = device_is_combined(dev_item);
                                 cJSON *cmd_match = NULL;
                                 cJSON *ci = NULL;
                                 cJSON_ArrayForEach(ci, cmds) {
                                     cJSON *cn = cJSON_GetObjectItemCaseSensitive(ci, "name");
                                     if (cn && cJSON_IsString(cn) && cn->valuestring) {
-                                        if ((old_name[0] && strcmp(cn->valuestring, old_name) == 0) ||
-                                            strcmp(cn->valuestring, name) == 0) {
+                                        if (combined_dev ? ((old_name[0] && command_names_same(cn->valuestring, old_name)) ||
+                                                            command_names_same(cn->valuestring, name))
+                                                         : ((old_name[0] && strcmp(cn->valuestring, old_name) == 0) ||
+                                                            strcmp(cn->valuestring, name) == 0)) {
                                             cmd_match = ci;
                                             break;
                                         }
@@ -310,7 +320,10 @@ int http_api_commands_handle(int client_fd, const char *method, const char *clea
                                     }
                                     cJSON_AddItemToArray(cmds, new_cmd);
                                 }
-                                if (config_store_save_devices(root) == 0) {
+                                /* a rename onto another command's name would make a pair */
+                                if (combined_dev && device_command_name_count(dev_item, name) > 1) {
+                                    dup_name = 1;
+                                } else if (config_store_save_devices(root) == 0) {
                                     root = NULL;
                                     success = 1;
                                 } else {
@@ -330,7 +343,8 @@ int http_api_commands_handle(int client_fd, const char *method, const char *clea
         cJSON_AddBoolToObject(resp, "ok", success);
         if (save_failed) cJSON_AddStringToObject(resp, "error", "Could not save the devices (flash full?)");
         else if (bad_transport) cJSON_AddStringToObject(resp, "error", BAD_TRANSPORT_MSG);
-        send_cjson_resp(client_fd, save_failed ? 500 : bad_transport ? 400 : 200, resp);
+        else if (dup_name) cJSON_AddStringToObject(resp, "error", DUP_NAME_MSG);
+        send_cjson_resp(client_fd, save_failed ? 500 : (bad_transport || dup_name) ? 400 : 200, resp);
         cJSON_Delete(resp);
         close(client_fd);
         return 1;
@@ -401,7 +415,9 @@ int http_api_commands_handle(int client_fd, const char *method, const char *clea
                                     cJSON *ci = NULL;
                                     cJSON_ArrayForEach(ci, cmds) {
                                         cJSON *cn = cJSON_GetObjectItemCaseSensitive(ci, "name");
-                                        if (cn && cJSON_IsString(cn) && cn->valuestring && strcmp(cn->valuestring, name) == 0) {
+                                        if (cn && cJSON_IsString(cn) && cn->valuestring &&
+                                            (device_is_combined(dev_item) ? command_names_same(cn->valuestring, name)
+                                                                          : strcmp(cn->valuestring, name) == 0)) {
                                             cmd_match = ci;
                                             break;
                                         }

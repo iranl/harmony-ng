@@ -244,31 +244,6 @@ static int device_transports_field_valid(const cJSON *p) {
     return 1;
 }
 
-/* A combined device's save with two commands of one name (case ignored, as the sender looks
- * them up): only the first could ever be sent. Copies that name into dup and returns 1. */
-static int combined_commands_duplicate(const cJSON *p, char *dup, size_t dup_sz) {
-    if (!device_is_combined(p)) return 0;
-    const cJSON *cmds = cJSON_GetObjectItemCaseSensitive(p, "commands");
-    cJSON *parsed = cJSON_IsString(cmds) && cmds->valuestring ? cJSON_Parse(cmds->valuestring) : NULL;
-    if (parsed) cmds = parsed;
-    int found = 0;
-    const cJSON *a = NULL;
-    cJSON_ArrayForEach(a, (cJSON_IsArray(cmds) ? cmds : NULL)) {
-        const cJSON *an = cJSON_GetObjectItemCaseSensitive(a, "name");
-        if (!cJSON_IsString(an) || !an->valuestring[0]) continue;
-        for (const cJSON *b = a->next; b && !found; b = b->next) {
-            const cJSON *bn = cJSON_GetObjectItemCaseSensitive(b, "name");
-            if (cJSON_IsString(bn) && strcasecmp(an->valuestring, bn->valuestring) == 0) {
-                snprintf(dup, dup_sz, "%s", an->valuestring);
-                found = 1;
-            }
-        }
-        if (found) break;
-    }
-    cJSON_Delete(parsed);
-    return found;
-}
-
 /* The one transport of a device that is not combined, as the sender picks it (hw_action.c) */
 static int device_single_transport(const cJSON *dev) {
     if (plugin_mgr_device_plugin_id(dev, NULL, 0)) return DEV_TR_PLUGIN;
@@ -1334,12 +1309,6 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
             p = NULL;
         }
         char bad_msg[192] = "";
-        char dup_name[128];
-        if (p && combined_commands_duplicate(p, dup_name, sizeof(dup_name))) {
-            snprintf(bad_msg, sizeof(bad_msg), "Two commands are named \"%s\": a name must be unique on a device", dup_name);
-            cJSON_Delete(p);
-            p = NULL;
-        }
         int success = 0;
         int save_failed = 0; /* valid request, devices.json could not be written: 500, not 400 */
         char dev_id_out[32] = {0};
@@ -1810,7 +1779,15 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                 }
 
                 cJSON_Delete(stored_cmds);
-                if (config_store_save_devices(root) == 0) {
+                /* A combined device keeps each command name once (case ignored, names as stored):
+                 * checked on the device as it will be saved, after the merge with the stored one,
+                 * whenever this save sets its commands or makes it combined. A save of other
+                 * fields still works on a device that holds such a pair from before. */
+                char dup_name[128];
+                if (device_is_combined(found_dev) && (j_cmds || !was_combined) &&
+                    device_commands_duplicate(found_dev, dup_name, sizeof(dup_name))) {
+                    snprintf(bad_msg, sizeof(bad_msg), "Two commands are named \"%s\": a name must be unique on a device", dup_name);
+                } else if (config_store_save_devices(root) == 0) {
                     root = NULL;
                     success = 1;
                 } else {

@@ -22,6 +22,7 @@ Combined devices (payload/source/net_device.h): one device, a transport per comm
 - a plain HTTP device saves as before (no "transport" on its commands).
 """
 
+import json
 import os
 import shutil
 import sys
@@ -36,10 +37,21 @@ from test_net_device_command import REQUESTS, TcpRecorder, http_server  # noqa: 
 PORT = 8976
 
 
+# stored before this firmware: a combined device that already holds two commands of one name
+OLD_PAIR = {"id": "66", "name": "Old pair", "type": "Combined", "transports": ["plugin", "ir"], "plugin": "samsung-tv",
+            "commands": [{"name": "HDMI 2", "transport": "plugin", "keyCode": "PLUGIN:samsung-tv:KEY_HDMI2"},
+                         {"name": "hdmi 2", "transport": "ir", "keyCode": "G:GoVideoO1 32 Bit:()(0xE0E07D82)():3"}]}
+
+
 def config_dir():
     d = tempfile.mkdtemp(prefix="combined_dev_")
-    for name in ("devices.json", "activities.json", "settings.json"):
+    for name in ("activities.json", "settings.json"):
         shutil.copy(os.path.join(SAMPLE_CONFIG, name), os.path.join(d, name))
+    with open(os.path.join(SAMPLE_CONFIG, "devices.json")) as f:
+        dj = json.load(f)
+    dj["devices"].append(OLD_PAIR)
+    with open(os.path.join(d, "devices.json"), "w") as f:
+        json.dump(dj, f)
     return d
 
 
@@ -204,6 +216,61 @@ def main():
                              {"name": "hdmi 2", "transport": "ir", "keyCode": pronto}]})
             check(st == 400 and "HDMI 2" in str(r.get("error", "")) and dev_by_id("62") is None,
                   "two commands of one name: 400 naming it", (st, r))
+
+            # every route checks names as the sender matches them (second review, point 2): case
+            # ignored, names as stored ('<', '>' and control characters dropped), on the device as it
+            # will be saved
+            ir2 = "G:GoVideoO1 32 Bit:()(0xE0E07D82)():3"
+
+            def tv(dev_id, cmds=None):
+                return {"id": dev_id, "name": "TV " + dev_id, "type": "Combined", "transports": ["plugin", "ir"],
+                        "plugin": "samsung-tv",
+                        "commands": cmds or [{"name": "Home", "transport": "plugin", "keyCode": "PLUGIN:samsung-tv:KEY_HOME"},
+                                             {"name": "HDMI 2", "transport": "plugin", "keyCode": "PLUGIN:samsung-tv:KEY_HDMI2"}]}
+
+            def names(dev_id):
+                return [(c["name"], c.get("transport")) for c in (dev_by_id(dev_id) or {}).get("commands", [])]
+
+            hub.http_post("/api/device-save", tv("70"))
+            st, r = hub.http_post("/api/command-save", {"deviceId": "70", "name": "hdmi 2", "raw": ir2, "transport": "ir"})
+            check(st == 200 and names("70") == [("Home", "plugin"), ("hdmi 2", "ir")],
+                  "command-save 'hdmi 2' replaces 'HDMI 2', no second one", (st, names("70")))
+            st, r = hub.http_post("/api/command-save", {"deviceId": "70", "name": "Ho<me", "raw": "PLUGIN:samsung-tv:KEY_HOME"})
+            check(names("70") == [("Home", "plugin"), ("hdmi 2", "ir")], "command-save 'Ho<me' is 'Home'", names("70"))
+            st, r = hub.http_post("/api/command-save", {"deviceId": "70", "oldName": "Home", "name": "HDMI 2", "raw": ir2,
+                                                        "transport": "ir"})
+            check(st == 400 and "unique" in str(r.get("error", "")) and names("70") == [("Home", "plugin"), ("hdmi 2", "ir")],
+                  "rename onto another command's name: 400, nothing saved", (st, r, names("70")))
+            hub.http_post("/api/device-save", tv("71"))
+            st, r = hub.http_post("/api/commands-batch", {"deviceId": "71", "commands": [
+                {"name": "hdmi 2", "raw": ir2, "transport": "ir"}, {"name": "Home>", "raw": ir2, "transport": "ir"},
+                {"name": "Vol", "raw": "PLUGIN:samsung-tv:KEY_VOLUP", "transport": "plugin"},
+                {"name": "VOL", "raw": ir2, "transport": "ir"}]})
+            check(st == 200 and sorted(n.lower() for n, _ in names("71")) == ["hdmi 2", "home", "vol"],
+                  "commands-batch: one command per name", (st, names("71")))
+            pair = [{"name": "HDMI 2", "transport": "plugin", "keyCode": "PLUGIN:samsung-tv:KEY_HDMI2"},
+                    {"name": "HDMI 2", "transport": "ir", "keyCode": ir2}]
+            for label, body in (("no type", {"id": "70", "commands": pair}),
+                                ("type plugin:<id>", {"id": "70", "type": "plugin:samsung-tv", "commands": pair})):
+                before = names("70")
+                st, r = hub.http_post("/api/device-save", body)
+                check(st == 400 and "HDMI 2" in str(r.get("error", "")) and names("70") == before,
+                      "device-save of a stored combined device (%s) with a pair: 400" % label, (st, r, names("70")))
+            for i, other in enumerate(("Ho<me", "Home>", "Ho\tme")):
+                did = str(72 + i)
+                st, r = hub.http_post("/api/device-save", tv(did, [
+                    {"name": "Home", "transport": "plugin", "keyCode": "PLUGIN:samsung-tv:KEY_HOME"},
+                    {"name": other, "transport": "ir", "keyCode": ir2}]))
+                check(st == 400 and dev_by_id(did) is None, "new device with 'Home' and %r: 400" % other, (st, r))
+            hub.http_post("/api/device-save", {"id": "75", "name": "Plain pair", "type": "plugin:samsung-tv", "plugin": "samsung-tv",
+                                               "commands": [{"name": "HDMI 2", "keyCode": "PLUGIN:samsung-tv:KEY_HDMI2"},
+                                                            {"name": "HDMI 2", "keyCode": ir2}]})
+            st, r = hub.http_post("/api/device-save", {"id": "75", "type": "Combined"})
+            check(st == 400 and (dev_by_id("75") or {}).get("type") != "Combined",
+                  "Convert of a plugin device holding a pair: 400, still a plugin device", (st, r, (dev_by_id("75") or {}).get("type")))
+            st, r = hub.http_post("/api/device-save", {"id": "66", "name": "Old pair renamed"})
+            check(st == 200 and (dev_by_id("66") or {}).get("name") == "Old pair renamed",
+                  "a device that holds a pair from before still takes other changes", (st, r))
 
             # a plugin device with an infrared alternative, converted: irKeyCode stays on the command
             st, r = hub.http_post("/api/device-save", {

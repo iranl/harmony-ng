@@ -1036,8 +1036,12 @@ the inputs the plugin cannot select; a receiver on Telnet and HTTP).
   `POST /api/ir-send` answers `500` with `"error": "The command's transport is not on the
   device's list"` (a command name the device does not have: `"The device has no command of that
   name"`).
-- Command names are unique on a combined device: a `device-save` with two commands of one name
-  (case ignored) is refused with `400` and an `error` naming it.
+- Command names are unique on a combined device, compared as the sender looks them up: case
+  ignored, as stored (without `<`, `>` and control characters). A `device-save` that sets the
+  commands, or converts a device, and leaves two of one name is refused with `400` and an
+  `error` naming it (a save of other fields still works on a device that has such a pair from
+  before). `command-save` and `commands-batch` take a name that differs only that way as the
+  existing command (`hdmi 2` updates `HDMI 2`); a rename onto another command's name is `400`.
 - `POST /api/command-save` and `POST /api/commands-batch` take `transport` per command: one the
   device lists, or the command's own while it is off the list (an edit that keeps it there).
   Any other or unknown `transport` is refused with `400` (in a batch, nothing is saved). Without
