@@ -33,11 +33,28 @@ export async function fetchTemplateIndex() {
     typeof e.file === 'string' && /^devices\/[a-z0-9-]+\.json$/.test(e.file));
 }
 
+/* The {{key}} placeholders of the template's transports and commands */
+export function templatePlaceholders(t) {
+  const keys = new Set();
+  const walk = v => {
+    if (typeof v === 'string') for (const m of v.matchAll(/\{\{([a-zA-Z0-9_]+)\}\}/g)) keys.add(m[1]);
+    else if (Array.isArray(v)) v.forEach(walk);
+    else if (v && typeof v === 'object') Object.values(v).forEach(walk);
+  };
+  walk(t.transports);
+  walk(t.commands);
+  return [...keys];
+}
+
 export async function fetchTemplate(entry) {
   const t = await fetchJson(entry.file);
   if (!t || t.schema !== 1 || !t.transports || typeof t.transports !== 'object' || !Array.isArray(t.commands)) {
     throw new Error('not a device template (schema 1)');
   }
+  /* a placeholder without a field would be posted empty (an empty host the Hub saves) */
+  const fields = new Set(setupFields(t).map(f => f.key));
+  const loose = templatePlaceholders(t).filter(k => !fields.has(k));
+  if (loose.length) throw new Error(`not a device template: {{${loose[0]}}} has no setup field`);
   return t;
 }
 

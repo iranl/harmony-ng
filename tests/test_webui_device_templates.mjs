@@ -7,6 +7,7 @@
 // - typed values trimmed (not a password), a host typed as a URL cut to the host (also with a user, a port or IPv6
 //   brackets), a number field takes whole numbers, a field keyed port 1 to 65535
 // - {{constructor}} is no value; the device name is made unique, also when the field is emptied
+// - a {{key}} without a setup field (or setup.fields that is no list) makes no template
 // - required setup fields are reported; "Create device" posts the combined device as JSON, once
 // - a refusal without a text gives a sentence; the Hub's own text is shown as is
 // - template text is shown escaped, in the list and in the setup pane
@@ -60,6 +61,8 @@ globalThis.fetch = async (url, opts = {}) => {
   if (u.startsWith('https://cdn.jsdelivr.net/')) return new Response('down', { status: 503 });
   if (u.endsWith('devices/index.json')) return new Response(JSON.stringify(INDEX), { status: 200 });
   if (u.endsWith('devices/demo-avr.json')) return new Response(JSON.stringify(TPL), { status: 200 });
+  if (u.endsWith('devices/nofields.json')) return new Response(JSON.stringify({ ...TPL, setup: { fields: 'host' } }), { status: 200 });
+  if (u.endsWith('devices/loose.json')) return new Response(JSON.stringify({ ...TPL, commands: [{ name: 'X', transport: 'http', httpPath: '/{{zone}}' }] }), { status: 200 });
   if (u.endsWith('devices/pane.json')) return new Response(JSON.stringify(PANE_TPL), { status: 200 });
   return new Response(JSON.stringify({ ok: true, deviceId: '12' }), { status: 200 });
 };
@@ -140,6 +143,14 @@ await t.check('typed values: trimmed, host from a URL, whole numbers only', asyn
   assert.equal(tpl.uniqueDeviceName('Kodi', ['Sonos']), 'Kodi');
   const d = tpl.buildDeviceFromTemplate(TPL, ['tcp'], tpl.setupValues(TPL, { host: '1.2.3.4' }), null, ' Den / AVR ');
   assert.equal(d.name, 'Den / AVR');
+});
+
+await t.check('a placeholder without a setup field: no template', async () => {
+  for (const file of ['devices/nofields.json', 'devices/loose.json']) {
+    await assert.rejects(tpl.fetchTemplate({ id: 'x', file }), /has no setup field/, file);
+  }
+  assert.deepEqual(tpl.templatePlaceholders(TPL).sort(), ['host', 'port', 'psk']);
+  assert.ok(await tpl.fetchTemplate({ id: 'demo-avr', file: 'devices/demo-avr.json' }));
 });
 
 await t.check('required setup fields reported', async () => {
