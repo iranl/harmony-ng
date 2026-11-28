@@ -6,6 +6,8 @@
 //   the invalid-entry text, and only a dismissed prompt cancels the held request
 // - (pass 2, smaller point) only a host that was not known when pairing started is linked to the
 //   device: a host paired earlier that reconnects during pairing mode is not
+// - after a refused entered code (bt-status pin.reason "wrong_pin") both UIs say so (bt_pin_wrong),
+//   not "did not accept PIN 0000" (bt_pin_required), which stays for the 0000 case
 // - (pass 2, smaller point) the PS3 preset group of the device editor says it needs a host paired
 //   as PlayStation 3 (hub_btstack drops PS3 codes for any other host)
 // setInterval and window.prompt are the test's own: each 2 s tick is run by hand.
@@ -175,6 +177,44 @@ await t.check('the PS3 preset group carries its note, the other groups none', as
   assert.equal((html.match(/bt-preset-note/g) || []).length, 1);
   const note = html.indexOf(en.btkey_cat_ps3_note);
   assert.ok(note > html.indexOf(en.btkey_cat_ps3) && note < html.indexOf('PS3:43'), 'the note under the PS3 heading');
+});
+
+const fill = (text, name) => text.replace('{name}', name);
+const wrong = (reason) => ({ state: 'required', addr: PS3, name: '', reason });
+
+await t.check('legacy UI, device setup page: a refused code shows bt_pin_wrong, a refused 0000 bt_pin_required', async () => {
+  const msg = document.getElementById('curDevBtPairStatusMsg');
+  await start();
+  await pollTick(status(true, wrong('wrong_pin')));
+  assert.equal(msg.textContent, fill(en.bt_pin_wrong, PS3));
+  await pollTick(status(true, wrong('default_refused')));
+  assert.equal(msg.textContent, fill(en.bt_pin_required, PS3));
+});
+
+await t.check('legacy UI, Bluetooth page: the PIN box says which code was refused', async () => {
+  for (const [id, tag] of [['btPinBox', 'div'], ['btPinMsg', 'div'], ['btPinRow', 'div'], ['btPinInput', 'input']]) {
+    if (!document.getElementById(id)) { const e = document.createElement(tag); e.id = id; body.appendChild(e); }
+  }
+  app.renderBtPin(wrong('wrong_pin'));
+  assert.equal(document.getElementById('btPinMsg').textContent, fill(en.bt_pin_wrong, PS3));
+  app.renderBtPin(wrong(null));
+  assert.equal(document.getElementById('btPinMsg').textContent, fill(en.bt_pin_required, PS3));
+});
+
+await t.check('new UI, Bluetooth hosts view: the PIN card says which code was refused', async () => {
+  const { api } = await import('../frontend/src/api/index.js');
+  const enNew = (await import('../frontend/src/i18n/en.js')).default;
+  const textOf = async (pin) => {
+    api.getBtStatus = async () => ({ state: 'ready', hosts: [], host: { pairing: true }, pin });
+    const { createView } = await import('../frontend/src/views/setup/bt-hosts.js');
+    const view = createView();
+    for (let i = 0; i < 10; i++) await tick(1);
+    return view.textContent;
+  };
+  const w = await textOf(wrong('wrong_pin'));
+  assert.ok(w.includes(fill(enNew.bt_pin_wrong, PS3)) && !w.includes('0000'), w.slice(0, 200));
+  const d = await textOf(wrong('default_refused'));
+  assert.ok(d.includes(fill(enNew.bt_pin_required, PS3)), d.slice(0, 200));
 });
 
 t.finish();

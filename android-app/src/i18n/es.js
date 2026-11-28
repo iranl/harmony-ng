@@ -2168,6 +2168,7 @@ export default {
     "bt_pin_invalid": "Introduce los 1 a 16 dígitos que muestra el dispositivo",
     "bt_pin_waiting": "Introduce el código que muestra {name} y pulsa Enviar código.",
     "bt_pin_required": "{name} no aceptó el PIN 0000. Vuelve a iniciar el emparejamiento en el dispositivo: el Hub pedirá aquí el código que muestre.",
+    "bt_pin_wrong": "{name} no aceptó el código introducido. El modo de emparejamiento sigue activo: vuelve a iniciar el emparejamiento en el dispositivo e introduce el código que muestre.",
     "bt_pair_select_device": "Dispositivo al que vincular el host",
     "btkey_cat_ps3": "PlayStation 3 (mando BD)",
     "btkey_cat_ps3_note": "Solo para un host emparejado como PlayStation 3: otro host no recibe nada con estas teclas.",

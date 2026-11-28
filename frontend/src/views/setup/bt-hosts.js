@@ -134,7 +134,10 @@ export function createView() {
       pinRow.style.display = 'flex';
       if (document.activeElement !== pinInput) pinInput.focus();
     } else if (state === 'required') {
-      pinMsg.textContent = t('bt_pin_required', '{name} did not accept PIN 0000. Start the pairing again on the device: the Hub then asks here for the code it shows.', { name });
+      // the host refused the code entered (pin.reason wrong_pin) or 0000
+      pinMsg.textContent = pin?.reason === 'wrong_pin'
+        ? t('bt_pin_wrong', '{name} did not accept the code you entered. Pairing mode is still on: start the pairing again on the device and enter the code it shows.', { name })
+        : t('bt_pin_required', '{name} did not accept PIN 0000. Start the pairing again on the device: the Hub then asks here for the code it shows.', { name });
       pinRow.style.display = 'none';
     }
   }

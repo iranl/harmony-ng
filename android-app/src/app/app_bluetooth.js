@@ -290,7 +290,8 @@ export class HarmonyAppBluetooth extends HarmonyAppLab {
       row.style.display = 'flex';
       if (input && document.activeElement !== input) input.focus();
     } else if (state === 'required') {
-      msg.textContent = tf('bt_pin_required', { name });
+      // the host refused the code entered (pin.reason wrong_pin) or 0000
+      msg.textContent = tf(pin?.reason === 'wrong_pin' ? 'bt_pin_wrong' : 'bt_pin_required', { name });
       row.style.display = 'none';
     }
   }

@@ -761,7 +761,9 @@ export class HarmonyAppEventsNav extends HarmonyAppIconPicker {
             } else if (pin?.state !== 'waiting') {
               this._btPinPrompted = false;
             }
-            if (pin?.state === 'required' && statusMsg) statusMsg.textContent = tf('bt_pin_required', { name: pinName });
+            if (pin?.state === 'required' && statusMsg) {
+              statusMsg.textContent = tf(pin.reason === 'wrong_pin' ? 'bt_pin_wrong' : 'bt_pin_required', { name: pinName });
+            }
             // A host in the table is not paired yet: one that refused the PIN stays with paired false.
             // Only a host that was not in the table when pairing started is the new one: a host paired
             // earlier can reconnect by itself during pairing mode. A known host that pairs again gets a

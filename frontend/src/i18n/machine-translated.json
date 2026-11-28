@@ -657,6 +657,7 @@
     "bt_pin_invalid",
     "bt_pin_waiting",
     "bt_pin_required",
+    "bt_pin_wrong",
     "bt_pair_select_device",
     "btkey_cat_ps3",
     "plg_needs_version"
@@ -1318,6 +1319,7 @@
     "bt_pin_invalid",
     "bt_pin_waiting",
     "bt_pin_required",
+    "bt_pin_wrong",
     "bt_pair_select_device",
     "btkey_cat_ps3",
     "plg_needs_version"
@@ -1979,6 +1981,7 @@
     "bt_pin_invalid",
     "bt_pin_waiting",
     "bt_pin_required",
+    "bt_pin_wrong",
     "bt_pair_select_device",
     "btkey_cat_ps3",
     "plg_needs_version"
@@ -2640,6 +2643,7 @@
     "bt_pin_invalid",
     "bt_pin_waiting",
     "bt_pin_required",
+    "bt_pin_wrong",
     "bt_pair_select_device",
     "btkey_cat_ps3",
     "plg_needs_version"
@@ -3301,6 +3305,7 @@
     "bt_pin_invalid",
     "bt_pin_waiting",
     "bt_pin_required",
+    "bt_pin_wrong",
     "bt_pair_select_device",
     "btkey_cat_ps3",
     "plg_needs_version"

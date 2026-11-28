@@ -2168,6 +2168,7 @@ export default {
     "bt_pin_invalid": "Voer de 1 tot 16 cijfers in die het apparaat toont",
     "bt_pin_waiting": "Voer de code in die {name} toont en kies Code versturen.",
     "bt_pin_required": "{name} accepteerde pincode 0000 niet. Start het koppelen opnieuw op het apparaat: de Hub vraagt dan hier om de getoonde code.",
+    "bt_pin_wrong": "{name} accepteerde de ingevoerde code niet. De koppelmodus staat nog aan: start het koppelen opnieuw op het apparaat en voer de getoonde code in.",
     "bt_pair_select_device": "Apparaat om de host aan te koppelen",
     "btkey_cat_ps3": "PlayStation 3 (BD-afstandsbediening)",
     "btkey_cat_ps3_note": "Alleen voor een host die als PlayStation 3 is gekoppeld: een andere host krijgt niets voor deze toetsen.",
