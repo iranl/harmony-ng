@@ -37,6 +37,11 @@ int http_request_is_cross_site(const char *req);
 #define RUN_TOO_BIG (-2)
 #define RUN_TOO_SLOW (-3)
 int run_argv_limited(char *const argv[], const char *watch_path, long max_bytes, unsigned int max_ms);
+/* Runs argv[0] without a shell (stdin and stderr on /dev/null) and keeps what it writes to
+ * stdout in buf (at most size - 1 bytes, always terminated; the rest is read and dropped). A
+ * program still running after max_ms is killed and buf keeps what came before. Returns the exit
+ * status, -1 when it could not run, or RUN_TOO_SLOW. */
+int run_argv_capture(char *const argv[], char *buf, size_t size, unsigned int max_ms);
 /* hub_fetch (hub_fetch.c): the Hub's one TLS client, dynamic against libbearssl.so.0. The
  * stock ld-uClibc ignores rpath: hub_daemon and hub_rf set LD_LIBRARY_PATH=HUB_FETCH_LIB_DIR at
  * start, so every program they run finds the library. */
