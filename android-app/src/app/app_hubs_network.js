@@ -158,9 +158,11 @@ export class HarmonyAppHubsNetwork extends HarmonyAppAuthUsers {
         const noticeVer = showNext ? nextMajor : targetVer;
         const bundleUrl = hasUpdate || showNext ? this.bundleOnlyUrl(curVer, noticeVer, { ...res, ...stat }) : '';
         this.showBundleNotice(noticeVer, bundleUrl);
+        const kernelState = this.kernelRetryState(stat);
         log.textContent = tf('update_check_result', { local: curVer, remote: displayRemote }) + '\n' +
           tf('ver_status', {
-            value: !hasUpdate ? `✓ ${t('hub_is_up_to_date')}` + (bundleUrl ? `\n⚠️ ${tf('update_bundle_only', { version: noticeVer })} ${bundleUrl}` : '')
+            value: kernelState ? `⚠️ ${t(kernelState === 'incomplete' ? 'hub_kernel_incomplete_desc' : 'hub_kernel_retry_desc')}`
+              : !hasUpdate ? `✓ ${t('hub_is_up_to_date')}` + (bundleUrl ? `\n⚠️ ${tf('update_bundle_only', { version: noticeVer })} ${bundleUrl}` : '')
               : bundleUrl ? `⚠️ ${tf('update_bundle_only', { version: targetVer })} ${bundleUrl}`
               : `⚠️ ${tf('update_available_install', { version: displayRemote })}`
           });

@@ -218,6 +218,12 @@ await check.check('a failed kernel step: banner for the same version, and the ca
   assert.match(document.getElementById('hubUpdateDesc').textContent, /not written/);
   await own.showSoftwareVersions.call(app);
   assert.match(document.getElementById('updateLog').textContent, /not written/, 'the card status line');
+  own.client.checkUpdate = async () => ({ remote_version: '4.0.0' });
+  own.client.saveSettings = async () => ({});
+  own.client.getSettings = async () => ({});
+  document.getElementById('updateLog').textContent = '';
+  await own.checkSoftwareUpdate.call(app);
+  assert.match(document.getElementById('updateLog').textContent, /not written/, 'Check for Updates says it too');
   // up to date: no banner
   status = { current_version: '4.0.0', remote_version: '4.0.0', update_available: false, kernel_incomplete: false };
   banner.style.display = 'none';
