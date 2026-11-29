@@ -406,6 +406,13 @@ iface_driver() {
   _l=$(readlink "$NET_DIR/$1/device/driver" 2>/dev/null)
   echo "${_l##*/}"
 }
+# ath0 is the built-in radio's: its driver link names ath9k (the AHB platform driver), or, should
+# the link say nothing, ath9k is loaded and the adapter's driver ($1) is not
+ath0_is_builtin() {
+  [ "$(iface_driver ath0)" = ath9k ] && return 0
+  [ -z "$(iface_driver ath0)" ] && grep -q "^ath9k " "$PROC_MODULES" 2>/dev/null &&
+    ! grep -q "^$(echo "$1" | tr - _) " "$PROC_MODULES" 2>/dev/null
+}
 # Each step is checked and the marker goes last, once ath0 is ath9k's: a run that failed or was
 # cut short (network_manager.sh apply kills the monitor with -9) is taken up again by the next
 # 3 s cycle. Failures are logged once per kind, not every cycle.
@@ -414,7 +421,7 @@ adapter_fallback() {
   _drv=$(cat "$WIFI_ADAPTER_FILE")
   if [ -e "$NET_DIR/ath0" ]; then
     # the adapter's ath0: still plugged in. ath9k's: an earlier run got that far
-    [ "$(iface_driver ath0)" = ath9k ] || return 1
+    ath0_is_builtin "$_drv" || return 1
   else
     [ -n "$adapter_fallback_seen" ] || log "USB Wi-Fi adapter ($_drv) unplugged: back to the built-in Wi-Fi"
     adapter_fallback_seen=1
@@ -434,9 +441,13 @@ adapter_fallback() {
     fi
     _i=0
     while [ ! -e "$NET_DIR/wlan0" ] && [ ! -e "$NET_DIR/ath0" ] && [ $_i -lt 25 ]; do sleep 0.2; _i=$((_i + 1)); done
-    # with the adapter's driver still there, wlan0 may be the adapter come back: not renamed
-    [ $_unloaded = 1 ] && [ -e "$NET_DIR/wlan0" ] && [ ! -e "$NET_DIR/ath0" ] && ip link set wlan0 name ath0
-    [ "$(iface_driver ath0)" = ath9k ] || return 0
+    # with the adapter's driver still there, wlan0 may be the adapter come back: not renamed.
+    # This run's rename of ath9k's wlan0 is enough; another ath0 must show it is ath9k's.
+    _renamed=0
+    if [ $_unloaded = 1 ] && [ -e "$NET_DIR/wlan0" ] && [ ! -e "$NET_DIR/ath0" ]; then
+      ip link set wlan0 name ath0 && _renamed=1
+    fi
+    [ $_renamed = 1 ] || ath0_is_builtin "$_drv" || return 0
   fi
   ensure_wifi
   # the port: device mode only when nothing is plugged in any more
