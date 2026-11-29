@@ -340,13 +340,17 @@ install_bundle() {
 # link (hub_sync, register_ehci, eth_fix until link_hub_util makes them links again; the root
 # file system's tools) gets a full copy; any other file needs its new copy beside the old one.
 # The result is the highest point reached (what the files before it added, plus the new copy),
-# plus what the web UI adds, plus 64 KB. An estimate in raw bytes: JFFS2 compresses, so the real
-# need is lower; a file that shrinks is not counted back. Used when the system image is staged
-# before the install (kernel6_fetch).
+# plus what the web UI adds, plus 64 KB (0 when nothing is written). An estimate in raw bytes: JFFS2 compresses, so the real
+# need is lower; a file that shrinks is not counted back. PART (data or cache) counts only the
+# files that go to that partition (/cache: BusyBox, the icon archive, the web UI; /data: the
+# rest); without it, all of them (one partition: the Linux 6.18 layout). install_room_check uses it.
 install_room_kb() {
   _irk_pkg="$1"
+  _irk_part="$2"
   _irk() {
     [ -f "$1" ] || return 0
+    case "$2" in /cache/*) _p=cache ;; *) _p=data ;; esac
+    [ -z "$_irk_part" ] || [ "$_irk_part" = "$_p" ] || return 0
     _n=$(wc -c < "$1")
     _o=0
     if [ -f "$2" ] && [ ! -L "$2" ]; then
@@ -377,7 +381,7 @@ install_room_kb() {
   for _f in "$_irk_pkg/lib/"*; do _irk "$_f" "/data/harmony/lib/${_f##*/}"; done
   _irk "$_irk_pkg/bin/busybox" /cache/bin/busybox
   [ "$(icons_dest)" = /cache/icons.tar.gz ] && _irk "$_irk_pkg/icons.tar.gz" /cache/icons.tar.gz
-  if [ -d "$_irk_pkg/www" ]; then
+  if [ -d "$_irk_pkg/www" ] && [ "$_irk_part" != data ]; then
     _w=$(du -sk "$_irk_pkg/www" 2>/dev/null | awk '{ print $1 }')
     _ow=$(du -sk /cache/www 2>/dev/null | awk '{ print $1 }')
     if [ "${_w:-0}" -gt "${_ow:-0}" ]; then
@@ -385,7 +389,41 @@ install_room_kb() {
       [ "$_grow" -gt "$_peak" ] && _peak=$_grow
     fi
   fi
-  echo $(( _peak / 1024 + 64 ))
+  # nothing to write needs nothing (a partition the package does not change)
+  if [ "$_peak" -gt 0 ]; then echo $(( _peak / 1024 + 64 )); else echo 0; fi
+}
+
+# install_room_check PKG: 0 when the package fits on flash beside what is installed, checked for
+# each partition before anything is written: /data and /cache when the flash has a "cache"
+# partition (the stock layout, also under Linux 6.18 before the install tool merged it), else one
+# data partition (the Linux 6.18 layout: / is an overlay on it and /cache a bind mount of its
+# cache/, so df names differ for the same flash). 1 with one "[-]" line naming the partition, the
+# KB needed and free, and its largest entries. A free space that df cannot tell is not checked
+# (the stock BusyBox has no df). Files already installed need nothing (install_room_kb), so a Hub
+# that stopped part way through the same version passes when the rest fits.
+install_room_check() {
+  _rc_pkg="$1"
+  _rc_d=$(df -k /data/harmony 2>/dev/null | awk 'NR == 2 { print $4 }')
+  # NAME PART FREE DIRS (the largest entries are listed from DIRS, each ending in /)
+  if grep -q '"cache"' /proc/mtd 2>/dev/null; then
+    _rc_c=$(df -k /cache/bin 2>/dev/null | awk 'NR == 2 { print $4 }')
+    set -- /data data "$_rc_d" /data/harmony/ /cache cache "$_rc_c" /cache/
+  else
+    set -- flash "" "$_rc_d" "/data/harmony/ /cache/"
+  fi
+  while [ $# -ge 4 ]; do
+    _rc_name="$1"; _rc_part="$2"; _rc_free="$3"; _rc_dirs="$4"
+    shift 4
+    case "$_rc_free" in ''|*[!0-9]*) echo "[!] Free space on $_rc_name unknown: not checked."; continue ;; esac
+    _rc_need=$(install_room_kb "$_rc_pkg" "$_rc_part")
+    [ "$_rc_free" -ge "$_rc_need" ] && continue
+    # shellcheck disable=SC2046
+    _rc_big=$(du -sk $(for _d in $_rc_dirs; do echo "$_d"*; done) 2>/dev/null | sort -rn | \
+              awk 'NR <= 3 { printf "%s%s %s KB", (NR > 1 ? ", " : ""), $2, $1 }')
+    echo "[-] The update needs about ${_rc_need} KB on ${_rc_name} and ${_rc_free} KB are free. Nothing was changed: free at least $((_rc_need - _rc_free)) KB on ${_rc_name} (largest: ${_rc_big:-unknown}) and run the update again."
+    return 1
+  done
+  return 0
 }
 
 # Where the icon archive goes: /cache (on the USB stick when the Hub keeps its data and cache
@@ -1013,17 +1051,13 @@ do_apply() {
 
     mkdir -p "$TMPDIR/pkg" 2>/dev/null
     if $TAR -xzf "$TMPDIR/hub_ota.tar.gz" -C "$TMPDIR/pkg/" 2>/dev/null; then
-      # With the system image staged (kernel6_fetch), the package must still fit: otherwise the
-      # install would stop half way on every try. Nothing installed yet; apply_locked removes the
-      # staged copy.
-      if [ "$K6" = 1 ]; then
-        _need=$(install_room_kb "$TMPDIR/pkg")
-        _free=$(df -k /data/harmony 2>/dev/null | awk 'NR == 2 { print $4 }')
-        if [ "${_free:-0}" -lt "$_need" ]; then
-          rm -rf "$TMPDIR" 2>/dev/null
-          echo "[-] With the system image staged, the package needs about ${_need} KB on flash and ${_free:-0} KB are free. Nothing was changed: free space and run the update again."
-          return 1
-        fi
+      # The package must fit on each partition (also beside a staged system image,
+      # kernel6_fetch): otherwise the install would stop half way on every try (v3.1.0 to v3.1.1:
+      # /cache/bin/busybox.new on a /cache full of the icon archive). Nothing installed yet;
+      # apply_locked removes a staged copy.
+      if ! install_room_check "$TMPDIR/pkg"; then
+        rm -rf "$TMPDIR" 2>/dev/null
+        return 1
       fi
       # Verified: prepare the flash (nothing is touched before this point)
       mkdir -p /data/harmony/bin /cache/bin /cache/www 2>/dev/null

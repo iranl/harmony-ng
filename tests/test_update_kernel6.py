@@ -594,9 +594,10 @@ class InstallRoomKb(unittest.TestCase):
       icons.tar.gz: A the same (skipped) / B changed, 1600 over 1600 (P 230 + 1600 = 1830);
       www: 300 -> 310 (G 240) / C 300 -> 2300 (G 2230, above P);
     answer = P + 64: A 596, B 1894, C 2294.
-    D: bin/busybox goes to /cache/bin/busybox (there the same: skipped, 64), not /data/harmony/bin.
+    D: bin/busybox goes to /cache/bin/busybox (there the same: skipped, nothing to write: 0), not
+       /data/harmony/bin.
     E: bin/dropbearmulti_ed25519 goes to /data/harmony/bin/dropbearmulti, 40 -> 50 (114), and only
-       when root has an Ed25519 key (install_bundle skips it otherwise: 64)."""
+       when root has an Ed25519 key (install_bundle skips it otherwise: 0)."""
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -642,11 +643,11 @@ class InstallRoomKb(unittest.TestCase):
 
     def test_d_busybox_destination(self):
         self.put("cache/bin/busybox", 100, "b"); self.put("pkg/bin/busybox", 100, "b")
-        self.assertEqual(self.run_fn(), 64)
+        self.assertEqual(self.run_fn(), 0)
 
     def test_e_dropbear_name_and_key_gate(self):
         self.put("data/harmony/bin/dropbearmulti", 40, "o"); self.put("pkg/bin/dropbearmulti_ed25519", 50, "n")
-        self.assertEqual(self.run_fn(), 64, "no Ed25519 key: install_bundle keeps the old server")
+        self.assertEqual(self.run_fn(), 0, "no Ed25519 key: install_bundle keeps the old server")
         home = self.root / "home/root"
         (home / ".ssh").mkdir(parents=True)
         (home / ".ssh/authorized_keys").write_text(tua.ED_KEY + "\n")
