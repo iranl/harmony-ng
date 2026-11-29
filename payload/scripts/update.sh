@@ -1049,13 +1049,29 @@ apply_kernel6() {
   return 0
 }
 
+# do_apply's EXIT trap, with the subshell's exit code. A failure is recorded (its last line, then
+# state=failed) before the flag goes: hub_daemon reads "running" without the flag as "idle", and
+# pushes the update state to its clients (the WebSocket, MQTT), which would take a short "idle"
+# between running and failed for the end of a good update. Killed in the kernel step, the flag
+# stays: apply_locked waits for the writer, then records the failure and removes the flag.
+apply_exit() {
+  rm -f $INSTALLING 2>/dev/null
+  rm -rf "$TMPDIR" 2>/dev/null
+  if [ "$1" != 0 ]; then
+    [ -e /tmp/harmony_kernel_step ] && return 0
+    echo "[-] The software update ended with exit code $1."
+    set_update_state failed
+  fi
+  rm -f /tmp/hub_updating.flag 2>/dev/null
+}
+
 do_apply() {
   touch /tmp/hub_updating.flag 2>/dev/null || true
   set_update_state running
   TMPDIR="/tmp/ota_update"
   # (a staged system image copy that was not used, kernel6_fetch: apply_locked removes it when the
   # update fails, also after a kill -9 that skips this trap)
-  trap 'rm -f $INSTALLING /tmp/hub_updating.flag; rm -rf "$TMPDIR" 2>/dev/null' EXIT
+  trap 'apply_exit $?' EXIT
   # A kill ends the install (the file being copied stays the old one)
   trap 'exit 1' INT TERM
   echo "[*] Starting software update from ${REPO}..."
@@ -1570,10 +1586,14 @@ apply_locked() {
   if [ $_rc -ne 0 ]; then
     # died inside the kernel step: the lock stays until a running writer ended
     [ -e /tmp/harmony_kernel_step ] && kernel6_killed
+    # the EXIT trap (apply_exit) recorded the failure, unless it was skipped (kill -9) or left it
+    # for after the kernel step: the state first, then the flag (never "idle" in between)
+    if ! grep -q '^state=failed' "$UPDATE_STATE" 2>/dev/null; then
+      echo "[-] The software update ended with exit code $_rc."
+      set_update_state failed
+    fi
     rm -f /tmp/hub_updating.flag /cache/kernel6/rootfs.sqfs.new 2>/dev/null
     rm -rf /tmp/ota_update 2>/dev/null
-    echo "[-] The software update ended with exit code $_rc."
-    set_update_state failed
   fi
   rm -rf "$APPLY_LOCK" 2>/dev/null
   return $_rc

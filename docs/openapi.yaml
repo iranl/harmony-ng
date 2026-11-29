@@ -170,6 +170,7 @@ paths:
           rf_sleep: {reply: ack, fields: [slot], description: "As POST /api/rf/sleep (slot 1 to 6, default 1)"}
           sync: {reply: ack, description: As POST /api/sync}
           update_check: {reply: ack, fields: [repo, token, remote_version], description: As POST /api/update-check}
+          update_status: {reply: ack, description: "As GET /api/update-status (same fields and role); reads the state only, runs nothing"}
           update_apply: {reply: ack, fields: [repo, token], description: As POST /api/update-apply}
           activity_help: {reply: ack, fields: [activity, dry_run], description: As POST /api/activity/help}
           activity_help_answer: {reply: ack, fields: [device, "on"], description: As POST /api/activity/help/answer}
@@ -199,11 +200,14 @@ paths:
           ir_capture:
             description: The IR capture mode turned on or off, or its receiver problem changed. ir_capture_error is present only while there is a problem.
             example: {type: ir_capture, seq: 58, ts: 1762387260, ir_capture: true}
+          update_state:
+            description: A firmware update started, failed, the services restart after it, or the state is idle again (as in GET /api/update-status). update_target is present only while restarting, update_error only when failed. The hub object of the snapshot carries the same fields.
+            example: {type: update_state, seq: 59, ts: 1762387270, updating: false, update_state: failed, update_error: "[-] Update refused: no valid release signature. Nothing was changed."}
           snapshot:
             description: First frame after the upgrade and the reply to get_snapshot
             example:
               type: snapshot
-              hub: {hub_id: "20140101120000-000001", hub_name: Living Room Hub, version: 2.2.0, api_version: 2, capabilities: [events, snapshot, ws_auth, ws_keepalive, ir_raw, ir_capture, mdns, legacy, mqtt_v2, rf_wake], auth_enabled: false, uptime_sec: 34821, boot_time: 1762352379, legacy_enabled: false, mdns_enabled: false, ir_capture: false}
+              hub: {hub_id: "20140101120000-000001", hub_name: Living Room Hub, version: 2.2.0, api_version: 2, capabilities: [events, snapshot, ws_auth, ws_keepalive, ir_raw, ir_capture, mdns, legacy, mqtt_v2, rf_wake, update_state], auth_enabled: false, uptime_sec: 34821, boot_time: 1762352379, legacy_enabled: false, mdns_enabled: false, ir_capture: false, updating: false, update_state: idle}
               activity_state: {type: activity_state, activity: "-1", state: 0, stateName: idle, busy: false, sending: false, queued: null, seq: 3, ts: 1762387100}
               bt_status: null
               rf_status: null
@@ -223,7 +227,8 @@ paths:
         firmware, api_version (2; changes only on a breaking change) and the capability flags of
         the compiled-in features (events, snapshot, ws_auth, ws_keepalive, ir_raw, rf_wake, ...).
         boot_time is null until the clock is set. ir_capture_error is present only while the
-        IR receiver has a problem.
+        IR receiver has a problem. updating, update_state, update_target (restarting only) and
+        update_error (failed only) are those of GET /api/update-status.
       responses:
         '200':
           description: Status retrieved
@@ -237,10 +242,12 @@ paths:
                 version: 2.2.0
                 commit: abc1234
                 api_version: 2
-                capabilities: [events, snapshot, ws_auth, ws_keepalive, ir_raw, ir_capture, mdns, legacy, mqtt_v2, rf_wake]
+                capabilities: [events, snapshot, ws_auth, ws_keepalive, ir_raw, ir_capture, mdns, legacy, mqtt_v2, rf_wake, update_state]
                 legacy_enabled: false
                 mdns_enabled: true
                 ir_capture: false
+                updating: false
+                update_state: idle
                 activity: "-1"
                 state: 0
                 busy: false
@@ -251,7 +258,6 @@ paths:
                 cache_free_kb: 1824
                 uptime_sec: 10421
                 boot_time: 1762352379
-                updating: false
                 auth_enabled: false
                 role: admin
                 user: admin

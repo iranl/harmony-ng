@@ -283,6 +283,13 @@ class UpdateApply(unittest.TestCase):
                  "tmp/remote_manifest.json.sig"]
         for rel in stale + ["tmp/www/index.html"]:
             self.write(self.root / rel, "old\n")
+        # the state file each time the flag is removed: running -> restarting, nothing between
+        seen = self.root / "flag_removed.log"
+        self.write(self.root / "fakebin" / "rm",
+                   "#!/bin/sh\n"
+                   'for a in "$@"; do case "$a" in */hub_updating.flag) [ -e "$a" ] && '
+                   f"sed -n 1p '{self.root}/tmp/hub_update.state' >> '{seen}' ;; esac; done\n"
+                   'exec /bin/rm "$@"\n', 0o755)
         r = self.run_apply()
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assert_new_installed()
@@ -296,6 +303,8 @@ class UpdateApply(unittest.TestCase):
         self.assertTrue((self.root / "tmp/www/index.html").exists(), "the rest of /tmp/www stays")
         self.assertIn("Restarting Hub services", r.stdout)
         self.assertRegex((self.root / "tmp" / "hub_update.state").read_text(), f"^state=restarting\nversion={re.escape(NEW_VER)}\nsince=[0-9]+\n$")
+        self.assertEqual(seen.read_text().splitlines(), ["state=restarting"], "the flag goes after restarting is recorded")
+        self.assertFalse((self.root / "tmp" / "hub_updating.flag").exists())
         self.assertTrue((self.data / "bin" / "mknod").is_symlink())
         self.assertTrue((self.data / "bin" / "dropbear").is_symlink())
         self.assertTrue((self.data / "bin" / "dropbearkey").is_symlink())

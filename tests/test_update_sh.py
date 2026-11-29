@@ -8,7 +8,11 @@ temporary directory and busybox replaced by a stub whose wget records its argume
   it touches anything; a lock left by a run that no longer exists, or whose pid now belongs
   to another process (other start time), is taken over and removed at the end;
 - a failed apply records state=failed with the uptime, and an apply killed with -9 (no EXIT
-  trap) still removes the flag and records failed with a last "[-]" line.
+  trap) still removes the flag and records failed with a last "[-]" line;
+- a failure is recorded before the flag goes (a failed run, one stopped with TERM, one killed
+  with -9): hub_daemon reads "running" without the flag as "idle" and pushes it, and a client
+  would take that idle for the end of a good update. A stub rm writes down the state file each
+  time the flag is removed.
 """
 
 from __future__ import annotations
@@ -55,6 +59,26 @@ class UpdateScript(unittest.TestCase):
             self.holder.kill()
             self.holder.wait()
         self.tmp.cleanup()
+
+    def observe_flag_removal(self) -> pathlib.Path:
+        """A stub rm that appends the state file (one line) each time it removes the flag"""
+        seen = self.root / "flag_removed.log"
+        state = self.root / "tmp" / "hub_update.state"
+        rm = self.root / "stub" / "rm"
+        rm.write_text(
+            "#!/bin/sh\n"
+            'for a in "$@"; do case "$a" in */hub_updating.flag) [ -e "$a" ] && '
+            f"{{ tr '\\n' ' ' < '{state}' 2>/dev/null; echo; }} >> '{seen}' ;; esac; done\n"
+            'exec /bin/rm "$@"\n')
+        rm.chmod(0o755)
+        return seen
+
+    def assert_failed_before_flag_went(self, seen: pathlib.Path, out: str, code: int):
+        self.assertTrue(seen.exists(), "the flag was removed")
+        self.assertEqual(seen.read_text().splitlines(), ["state=failed since=1234 "],
+                         "the state file said failed whenever the flag was removed (never running = idle)")
+        self.assertEqual(out.count("[-] The software update ended with exit code"), 1, out)
+        self.assertIn("[-] The software update ended with exit code %d." % code, out)
 
     def run_update(self, *args: str) -> subprocess.CompletedProcess[str]:
         return subprocess.run(["sh", str(self.script), *args], env=self.env, capture_output=True,
@@ -184,11 +208,55 @@ class UpdateScript(unittest.TestCase):
 
     def test_failed_apply_records_failed_state(self):
         # wget always fails: no signed manifest, nothing installed
+        seen = self.observe_flag_removal()
         res = self.run_update("apply")
         self.assertIn("Update refused", res.stdout)
         self.assertEqual((self.root / "tmp" / "hub_update.state").read_text(), "state=failed\nsince=1234\n")
         self.assertFalse((self.root / "tmp" / "hub_updating.flag").exists())
-        self.assertIn("[-] The software update ended with exit code 1.", res.stdout)
+        self.assert_failed_before_flag_went(seen, res.stdout, 1)
+
+    def stop_apply(self, sig: int) -> tuple[subprocess.Popen, str]:
+        """Starts an apply whose download hangs, sends sig to the apply subshell (then kills what
+        runs below it, so the shell gets to its traps), returns the process and its output"""
+        env = dict(self.env, UPD_WGET_SLEEP="30")
+        out_path = self.root / "apply.out"
+        with open(out_path, "w") as out_f:
+            proc = subprocess.Popen(["sh", str(self.script), "apply"], env=env, stdout=out_f, text=True)
+        flag = self.root / "tmp" / "hub_updating.flag"
+        for _ in range(100):
+            if flag.exists():
+                break
+            time.sleep(0.05)
+        self.assertTrue(flag.exists())
+        time.sleep(0.3)
+        kids = self.children_of(proc.pid)
+        self.assertTrue(kids, "the apply subshell runs")
+        below = [d for k in kids for d in self.descendants_of(k)]
+        for pid in kids:
+            os.kill(pid, sig)
+        for pid in below:
+            try:
+                os.kill(pid, 9)
+            except ProcessLookupError:
+                pass
+        proc.wait(timeout=30)
+        return proc, out_path.read_text()
+
+    def test_stopped_apply_records_failed_before_the_flag_goes(self):
+        # TERM: the subshell's trap exits 1 and its EXIT trap records the failure
+        seen = self.observe_flag_removal()
+        proc, out = self.stop_apply(15)
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertFalse((self.root / "tmp" / "hub_updating.flag").exists())
+        self.assertEqual((self.root / "tmp" / "hub_update.state").read_text(), "state=failed\nsince=1234\n")
+        self.assert_failed_before_flag_went(seen, out, 1)
+
+    def test_killed_apply_records_failed_before_the_flag_goes(self):
+        # kill -9: no EXIT trap; apply_locked records the failure, then removes the flag
+        seen = self.observe_flag_removal()
+        proc, out = self.stop_apply(9)
+        self.assertNotEqual(proc.returncode, 0)
+        self.assert_failed_before_flag_went(seen, out, 137)
 
     def test_killed_apply_removes_the_flag(self):
         # kill -9 of the ( do_apply ) subshell skips its EXIT trap; the parent cleans up
