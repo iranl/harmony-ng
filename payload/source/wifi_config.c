@@ -306,14 +306,24 @@ int wifi_config_merge(char *out, size_t len, const char *new_text, const char *p
     return 0;
 }
 
-/* The band tag of new_text's network in text, 0 when it is not there or has none */
+/* new_text's network in text: its band tag (0 = stored without one), -1 when it is not there */
 static int wifi_file_band(const char *text, const char *new_text) {
     struct wifi_block nb, pb[WIFI_MAX_BLOCKS];
-    if (!text || wifi_blocks(new_text, &nb, 1) != 1) return 0;
+    if (!text || wifi_blocks(new_text, &nb, 1) != 1) return -1;
     int pn = wifi_blocks(text, pb, WIFI_MAX_BLOCKS);
     for (int i = 0; i < pn; i++)
         if (wifi_same_ssid(&pb[i], &nb)) return pb[i].band;
-    return 0;
+    return -1;
+}
+
+/* The band to tag new_text's network with when the link did not tell (stored = wifi_file_band()):
+ * without the adapter 2.4 GHz; through it, the stored tag, and for a network not stored yet 5 GHz.
+ * The merge reads "no tag" as "stored before the tags, so 2.4 GHz": a new block written without
+ * a tag through the adapter would take that slot. An untagged network saved again keeps none. */
+static int wifi_band_unknown(int stored, int adapter) {
+    if (stored > 0) return stored;
+    if (!adapter) return WIFI_BAND_24;
+    return stored < 0 ? WIFI_BAND_5 : 0;
 }
 
 /* without a USB Wi-Fi adapter (build/kernel6/rc.sh) ath0 is the Hub's own radio: 2.4 GHz */
@@ -652,7 +662,9 @@ static int wifi_test_run(const char *ssid, const char *psk, int is_open, int hid
     /* Connected: the previous networks go back into both files as fallbacks of lower priority
      * (the running wpa_supplicant stays on the candidate until it reads the files again). The
      * band is the link's: a USB adapter may have joined 5 GHz. */
-    int band = !wifi_usb_adapter_in_use() ? WIFI_BAND_24 : freq >= 4900 ? WIFI_BAND_5 : freq > 0 ? WIFI_BAND_24 : 0;
+    int adapter = wifi_usb_adapter_in_use();
+    int band = !adapter ? WIFI_BAND_24 : freq >= 4900 ? WIFI_BAND_5 : freq > 0 ? WIFI_BAND_24
+             : wifi_band_unknown(wifi_file_band(prev.conf ? prev.conf : prev.ath0, test_wpa), adapter);
     char merged[WIFI_TEXT_MAX];
     if (wifi_config_merge(merged, sizeof(merged), test_wpa, prev.conf ? prev.conf : prev.ath0, band, in_use) != 0 ||
         atomic_file_write_pair(conf, conf_ath0, merged, 16384) != 0) {
@@ -701,8 +713,7 @@ int wifi_config_save(const char *ssid, const char *psk, int is_open, int hidden,
     size_t cur_len = 0;
     char *cur = read_file_text_alloc(conf, 16384, &cur_len);
     if (!cur) cur = read_file_text_alloc(conf_ath0, 16384, &cur_len);
-    int band = wifi_file_band(cur, text);
-    if (!band && !wifi_usb_adapter_in_use()) band = WIFI_BAND_24;
+    int band = wifi_band_unknown(wifi_file_band(cur, text), wifi_usb_adapter_in_use());
     char in_use[64];
     wifi_in_use_24(in_use, sizeof(in_use));
     int rc = wifi_config_merge(merged, sizeof(merged), text, cur, band, in_use);

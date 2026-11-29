@@ -11,6 +11,8 @@ wpa_cli (a script, see test_usb_wifi.py) and the test lock live there. Checks:
   POST /api/wifi-forget removes one from both files and from the running wpa_supplicant (by its
   id, no reconnect); the Hub's
   own network and an SSID that is not stored are refused;
+- saves without a test through the USB adapter (band unknown): a new network is tagged 5 GHz,
+  so a network stored before the tags keeps the 2.4 GHz slot; that network saved again keeps no tag;
 - a save next to a previous file too large to keep stores the new network alone (200);
 - a name wpa_cli prints escaped (Café as Caf\xc3\xa9): forget still refuses the network the Hub
   is connected to, and drops a fallback by its id from list_networks (no reconnect);
@@ -162,6 +164,26 @@ def main():
             first = conf.read_text().split("network={")[1]
             check(st == 200 and '"Home24"' in first and 'psk="home24-password"' in first,
                   "keep_password stores the saved network's own key", (st, r, conf.read_text()))
+            # untested saves through the adapter: the band is unknown
+            def blocks():
+                out = []
+                for part in conf.read_text().split("network={")[1:]:
+                    ssid = next((ln.split("=", 1)[1] for ln in part.splitlines() if ln.strip().startswith("ssid=")), "")
+                    tag = next((ln.split("=", 1)[1] for ln in part.splitlines() if ln.strip().startswith("id_str=")), "")
+                    out.append((ssid, tag))
+                return out
+            adapter = root / "tmp" / "harmony_wifi_adapter"
+            adapter.write_text("rtw88_8822bu\n")
+            conf.write_text(OLD_CONF)
+            ath0.write_text(OLD_CONF)
+            for name in ("Fast5a", "Fast5b"):
+                hub.http_post("/api/wifi-save", {"ssid": name, "password": "goodpassword", "apply": "save"})
+            check(blocks() == [('"Fast5b"', '"hng-5g"'), ('"Fast5a"', '"hng-5g"'), ('"OldNet"', "")],
+                  "untested saves through the adapter keep the untagged network", blocks())
+            hub.http_post("/api/wifi-save", {"ssid": "OldNet", "password": "newpassword1", "apply": "save"})
+            check(blocks()[0] == ('"OldNet"', ""), "the untagged network saved again keeps no tag", blocks())
+            adapter.unlink()
+
             # a previous file too large to keep next to the new network: the new one alone,
             # not "flash full?"
             big = ('ctrl_interface=/var/run/wpa_supplicant\nupdate_config=1\n\nnetwork={\n\tssid="Big"\n'
