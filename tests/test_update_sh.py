@@ -12,7 +12,11 @@ temporary directory and busybox replaced by a stub whose wget records its argume
 - a failure is recorded before the flag goes (a failed run, one stopped with TERM, one killed
   with -9): hub_daemon reads "running" without the flag as "idle" and pushes it, and a client
   would take that idle for the end of a good update. A stub rm writes down the state file each
-  time the flag is removed.
+  time the flag is removed;
+- every state of an apply carries one run id (run=, update_run): the one hub_daemon passes in
+  HARMONY_UPDATE_RUN, also in the failure the parent shell records after a kill -9, else (none
+  passed, or not a valid id) a new one per apply, so two applies that fail the same way in the
+  same second still differ.
 """
 
 from __future__ import annotations
@@ -26,6 +30,7 @@ import unittest
 
 REPO_DIR = pathlib.Path(__file__).resolve().parent.parent
 SCRIPT = REPO_DIR / "payload" / "scripts" / "update.sh"
+RUN = "0f3c6a2e-run-1"
 
 
 class UpdateScript(unittest.TestCase):
@@ -50,7 +55,9 @@ class UpdateScript(unittest.TestCase):
             'exec "$@"\n')
         stub.chmod(0o755)
         (self.root / "uptime").write_text("1234.56 99.0\n")
-        self.env = dict(os.environ, PATH=f"{self.root}/stub:/usr/bin:/bin", UPDATE_UPTIME_FILE=str(self.root / "uptime"))
+        # the run id hub_daemon passes with the apply (update_run): recorded as it is
+        self.env = dict(os.environ, PATH=f"{self.root}/stub:/usr/bin:/bin", UPDATE_UPTIME_FILE=str(self.root / "uptime"),
+                        HARMONY_UPDATE_RUN=RUN)
         self.lock = self.root / "tmp" / "ota_update.lock"
         self.holder = None
 
@@ -75,7 +82,7 @@ class UpdateScript(unittest.TestCase):
 
     def assert_failed_before_flag_went(self, seen: pathlib.Path, out: str, code: int):
         self.assertTrue(seen.exists(), "the flag was removed")
-        self.assertEqual(seen.read_text().splitlines(), ["state=failed since=1234 "],
+        self.assertEqual(seen.read_text().splitlines(), [f"state=failed run={RUN} since=1234 "],
                          "the state file said failed whenever the flag was removed (never running = idle)")
         self.assertEqual(out.count("[-] The software update ended with exit code"), 1, out)
         self.assertIn("[-] The software update ended with exit code %d." % code, out)
@@ -211,9 +218,25 @@ class UpdateScript(unittest.TestCase):
         seen = self.observe_flag_removal()
         res = self.run_update("apply")
         self.assertIn("Update refused", res.stdout)
-        self.assertEqual((self.root / "tmp" / "hub_update.state").read_text(), "state=failed\nsince=1234\n")
+        self.assertEqual((self.root / "tmp" / "hub_update.state").read_text(), f"state=failed\nrun={RUN}\nsince=1234\n")
         self.assertFalse((self.root / "tmp" / "hub_updating.flag").exists())
         self.assert_failed_before_flag_went(seen, res.stdout, 1)
+
+    def test_state_file_replaced_not_rewritten(self):
+        # hub_daemon polls the state file: update.sh writes a new file and renames it over the old
+        # one, so a reader never sees it empty or half written (a new inode, no temporary left)
+        # The old file is held open: its inode cannot be reused for the new one, and a rename
+        # leaves its content alone, while a rewrite in place changes what the open file reads.
+        state = self.root / "tmp" / "hub_update.state"
+        old_text = "state=failed\nsince=1\n"
+        state.write_text(old_text)
+        with open(state) as held:
+            self.run_update("apply")
+            self.assertEqual(state.read_text(), f"state=failed\nrun={RUN}\nsince=1234\n")
+            self.assertEqual(held.read(), old_text, "the old file is left whole: replaced by a rename")
+            self.assertNotEqual(os.fstat(held.fileno()).st_ino, state.stat().st_ino,
+                                "the state file is a new file")
+        self.assertFalse((self.root / "tmp" / "hub_update.state.tmp").exists())
 
     def stop_apply(self, sig: int) -> tuple[subprocess.Popen, str]:
         """Starts an apply whose download hangs, sends sig to the apply subshell (then kills what
@@ -248,7 +271,7 @@ class UpdateScript(unittest.TestCase):
         proc, out = self.stop_apply(15)
         self.assertNotEqual(proc.returncode, 0)
         self.assertFalse((self.root / "tmp" / "hub_updating.flag").exists())
-        self.assertEqual((self.root / "tmp" / "hub_update.state").read_text(), "state=failed\nsince=1234\n")
+        self.assertEqual((self.root / "tmp" / "hub_update.state").read_text(), f"state=failed\nrun={RUN}\nsince=1234\n")
         self.assert_failed_before_flag_went(seen, out, 1)
 
     def test_killed_apply_records_failed_before_the_flag_goes(self):
@@ -286,8 +309,43 @@ class UpdateScript(unittest.TestCase):
         self.assertNotEqual(proc.returncode, 0)
         self.assertFalse(flag.exists(), "the flag of the killed run is gone")
         self.assertFalse((self.root / "tmp" / "ota_update").exists(), "its work directory in RAM is gone")
-        self.assertEqual((self.root / "tmp" / "hub_update.state").read_text(), "state=failed\nsince=1234\n")
+        self.assertEqual((self.root / "tmp" / "hub_update.state").read_text(), f"state=failed\nrun={RUN}\nsince=1234\n")
         self.assertIn("[-] The software update ended with exit code 137.", out)
+
+    def state_run(self) -> str:
+        for line in (self.root / "tmp" / "hub_update.state").read_text().splitlines():
+            if line.startswith("run="):
+                return line[4:]
+        return ""
+
+    def test_apply_without_a_passed_id_makes_one_per_apply(self):
+        # started on the Hub (no hub_daemon): each apply its own id, the same in running and failed
+        env = dict(self.env)
+        del env["HARMONY_UPDATE_RUN"]
+        seen = self.root / "states.log"
+        stub = self.root / "stub" / "busybox"
+        stub.write_text(stub.read_text().replace(
+            'if [ "$1" = wget ]; then',
+            f'if [ "$1" = wget ]; then tr "\\n" " " < "{self.root}/tmp/hub_update.state" >> "{seen}"; echo >> "{seen}";', 1))
+        runs = []
+        for _ in range(2):
+            res = subprocess.run(["sh", str(self.script), "apply"], env=env, capture_output=True, text=True, timeout=120)
+            self.assertIn("Update refused", res.stdout)
+            runs.append(self.state_run())
+        self.assertTrue(all(runs), runs)
+        self.assertRegex(runs[0], r"^[0-9A-Za-z-]{1,40}$")
+        self.assertNotEqual(runs[0], runs[1], "two applies in the same second (fixed uptime) get two ids")
+        during = [line for line in seen.read_text().splitlines() if line]
+        self.assertTrue(during, "the state file while the apply downloads")
+        self.assertEqual({line.split("run=")[1].split()[0] for line in during}, set(runs),
+                         "running carries the id that failed records")
+
+    def test_invalid_passed_id_is_replaced(self):
+        env = dict(self.env, HARMONY_UPDATE_RUN="x;rm -rf /")
+        subprocess.run(["sh", str(self.script), "apply"], env=env, capture_output=True, text=True, timeout=120)
+        run = self.state_run()
+        self.assertRegex(run, r"^[0-9A-Za-z-]{1,40}$")
+        self.assertNotIn(";", (self.root / "tmp" / "hub_update.state").read_text())
 
     def children_of(self, pid: int) -> list[int]:
         return [int(p.name) for p in pathlib.Path("/proc").iterdir() if p.name.isdigit() and self.ppid_of(int(p.name)) == pid]

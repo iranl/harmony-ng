@@ -13,8 +13,10 @@
  *       -> HUB_EV_CONFIG_CHANGED, payload = {"files":["devices", ...]}
  *   - Firmware update state (the files update.sh writes in /tmp: inotify on a write, and once a
  *     second for the flag's removal and the time limits), baseline taken silently at start
- *       -> HUB_EV_UPDATE_STATE, payload = updating, update_state, update_target, update_error
- *          (the fields of the hub object; the MQTT sink republishes <base>/hub)
+ *       -> HUB_EV_UPDATE_STATE, payload = updating, update_state, update_run, update_target,
+ *          update_error (the fields of the hub object; the MQTT sink republishes <base>/hub).
+ *          update_run differs per apply, so two applies that fail the same way in a row are two
+ *          changes even when this thread never saw the second one run.
  * Each event is emitted only when the content changed; fields that change on every report
  * (button counters, last-seen times, link counters, battery voltage) do not count as a change.
  * Baselines are taken once at start and never reset: a client that connects later gets the

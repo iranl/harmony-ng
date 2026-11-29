@@ -290,7 +290,11 @@ class UpdateApply(unittest.TestCase):
                    'for a in "$@"; do case "$a" in */hub_updating.flag) [ -e "$a" ] && '
                    f"sed -n 1p '{self.root}/tmp/hub_update.state' >> '{seen}' ;; esac; done\n"
                    'exec /bin/rm "$@"\n', 0o755)
-        r = self.run_apply()
+        # the run id hub_daemon passes: in restarting as in running, and not handed to the services
+        self.new_files["scripts/init.sh"] = self.restart_script("new ").replace(
+            "#!/bin/sh\n", f"#!/bin/sh\necho \"run:$HARMONY_UPDATE_RUN\" > {self.root}/tmp/restart_env\n", 1)
+        self.serve_bundle()
+        r = self.run_apply(extra_env={"HARMONY_UPDATE_RUN": "5d1e9b70-run-a"})
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assert_new_installed()
         self.assertEqual((self.root / "cache/www/index.html.gz").read_text(), "new index\n")
@@ -302,8 +306,9 @@ class UpdateApply(unittest.TestCase):
         self.assertFalse((self.root / "tmp/www/assets/icons").exists())
         self.assertTrue((self.root / "tmp/www/index.html").exists(), "the rest of /tmp/www stays")
         self.assertIn("Restarting Hub services", r.stdout)
-        self.assertRegex((self.root / "tmp" / "hub_update.state").read_text(), f"^state=restarting\nversion={re.escape(NEW_VER)}\nsince=[0-9]+\n$")
+        self.assertRegex((self.root / "tmp" / "hub_update.state").read_text(), f"^state=restarting\nversion={re.escape(NEW_VER)}\nrun=5d1e9b70-run-a\nsince=[0-9]+\n$")
         self.assertEqual(seen.read_text().splitlines(), ["state=restarting"], "the flag goes after restarting is recorded")
+        self.assertEqual((self.root / "tmp" / "restart_env").read_text().strip(), "run:", "the id stays with update.sh")
         self.assertFalse((self.root / "tmp" / "hub_updating.flag").exists())
         self.assertTrue((self.data / "bin" / "mknod").is_symlink())
         self.assertTrue((self.data / "bin" / "dropbear").is_symlink())

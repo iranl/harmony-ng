@@ -27,6 +27,7 @@
     "channel": "stable",
     "updating": false,
     "update_state": "failed",
+    "update_run": "6f1c2b7e-0d4a-4c3e-9b52-1a8e7d3f0c61",
     "update_error": "[-] Update refused: no valid release signature. Nothing was changed."
   },
   "mqtt_request": {

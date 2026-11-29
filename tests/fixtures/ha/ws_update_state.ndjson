@@ -1,4 +1,4 @@
-{"type": "update_state", "seq": 27, "ts": 1795916009, "updating": true, "update_state": "running"}
-{"type": "update_state", "seq": 28, "ts": 1795916010, "updating": false, "update_state": "failed", "update_error": "[-] Update refused: no valid release signature. Nothing was changed."}
-{"type": "update_state", "seq": 29, "ts": 1795916011, "updating": true, "update_state": "restarting", "update_target": "99.0.0"}
-{"type": "update_state", "seq": 30, "ts": 1795916012, "updating": false, "update_state": "idle"}
+{"type": "update_state", "seq": 27, "ts": 1795948762, "updating": true, "update_state": "running", "update_run": "6f1c2b7e-0d4a-4c3e-9b52-1a8e7d3f0c61"}
+{"type": "update_state", "seq": 28, "ts": 1795948763, "updating": false, "update_state": "failed", "update_run": "6f1c2b7e-0d4a-4c3e-9b52-1a8e7d3f0c61", "update_error": "[-] Update refused: no valid release signature. Nothing was changed."}
+{"type": "update_state", "seq": 29, "ts": 1795948764, "updating": true, "update_state": "restarting", "update_run": "b3d9e4a1-7c2f-4e8b-a650-2f9d1c7e5b08", "update_target": "99.0.0"}
+{"type": "update_state", "seq": 30, "ts": 1795948765, "updating": false, "update_state": "idle"}

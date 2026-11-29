@@ -79,11 +79,12 @@ Returns high-level hub status, firmware, identity, active activity, flash space,
     file system (the Linux 6.18 system's one data partition, or a USB stick): its space is in `total_kb`
     already (`GET /api/disk-space` adds `cache_shared: true`).
   - `updating`: `true` while a firmware update runs or the services restart after it, as in `GET /api/update-status` (2.1).
-    `update_state` (`idle`, `running`, `restarting`, `failed`), `update_target` (only while
-    `restarting`) and `update_error` (only when `failed`) are those of 2.1 as well (not
-    `update_step`, which changes with every line of the update's output). The four fields are
-    also in the snapshot's `hub` object (10.14) and the retained MQTT `<base>/hub` (8.1); a change
-    is pushed as `update_state` (10.13d) and `<base>/hub` is published again.
+    `update_state` (`idle`, `running`, `restarting`, `failed`), `update_run` (the id of the last
+    apply, while the Hub has a record of it), `update_target` (only while `restarting`) and
+    `update_error` (only when `failed`) are those of 2.1 as well (not `update_step`, which changes
+    with every line of the update's output). These fields are also in the snapshot's `hub` object
+    (10.14) and the retained MQTT `<base>/hub` (8.1); a change is pushed as `update_state` (10.13d)
+    and `<base>/hub` is published again.
   - `auth_enabled`: whether authentication is on. `role` (`"admin"` or `"user"`) and `user` are the
     caller's own: the account name, `pat:<token name>` for a personal access token, `"admin"` when
     authentication is off or the request comes from the Hub itself.
@@ -601,10 +602,13 @@ Returns running version, commit hash, build date, architecture, and whether an u
     run started less than 30 minutes ago, counted on the uptime clock, which SNTP does not step).
     `update_step` is the last line of its output, untranslated, when it has one.
   - `restarting`: the update is installed and the Hub services restart (`init.sh restart`, no
-    reboot); until then the old daemon answers. `update_target` is the version installed. The
-    state ends when the new daemon starts, or after 10 minutes of uptime when none starts: from
-    then on `current_version` tells whether the new
-    version runs.
+    reboot; the Linux 6.18 kernel step reboots instead); until then the old daemon answers.
+    `update_target` is the version installed. A repair of the running version (the same version
+    again after a failed kernel write, `kernel_incomplete`) reports `restarting` too, with
+    `update_target` equal to `current_version`; only an older target reports `idle`. The state
+    ends when the new daemon starts (it removes the state file before it answers anything), or
+    after 10 minutes of uptime when none starts: from then on `current_version` tells whether the
+    new version runs.
   - `failed`: the update ended with an error and nothing or not all was installed. `update_error`
     is its first error line (`[-] ...`, the cause), untranslated. Every failed run ends with
     `[-] The software update ended with exit code N.`, which is the only one when the run was
@@ -618,9 +622,23 @@ Returns running version, commit hash, build date, architecture, and whether an u
   `true`, a second `POST /api/update-apply` gets `409` with `"status": "busy"` and a reboot through
   `POST /api/system-action` gets `409`.
 
-  Without polling: `updating`, `update_state`, `update_target` and `update_error` are also in the
-  hub object (`GET /api/status`, the snapshot's `hub` 10.14, the retained MQTT `<base>/hub` 8.1),
-  and each change is pushed: the WebSocket event `update_state` (10.13d) and a new `<base>/hub`.
+  `update_run` is the id of the apply the state belongs to: an opaque string of 1 to 40 letters,
+  digits and `-` (today a random UUID), compare it for equality only. It is written once when the
+  apply starts (`POST /api/update-apply`, the command-channel action `update_apply`, or
+  `update.sh apply` started on the Hub) and stays the same through `running`, `restarting` and
+  `failed`; the next apply gets another one, also within the same second or after a daemon
+  restart. It is present whenever the Hub has a record of the last apply (`running`,
+  `restarting`, `failed`, and `idle` while that record is still there, for example a run that
+  passed its 30 minutes) and absent when there is none (no apply since the Hub started, or the
+  new daemon removed the record after a restart). Two applies that fail with the same
+  `update_error` are two changes because their `update_run` differs, even when the first `failed`
+  was never seen ending. An `update.sh` from a release before `update_run` writes no id, so the
+  first update to this release can show `running` with an id and then the next state without it.
+
+  Without polling: `updating`, `update_state`, `update_run`, `update_target` and `update_error`
+  are also in the hub object (`GET /api/status`, the snapshot's `hub` 10.14, the retained MQTT
+  `<base>/hub` 8.1), and each change is pushed: the WebSocket event `update_state` (10.13d) and a
+  new `<base>/hub`.
   The Hub sees a change when `update.sh` writes its state file (at once) and at least once a
   second; `restarting` is pushed when `update.sh` writes it, about a second before `init.sh` stops
   the old daemon, and the new daemon's snapshot and first `<base>/hub` carry the state after the
@@ -2379,7 +2397,7 @@ and `ts` as on the WebSocket (10.8 to 10.13); `hub` and `config` carry `ts` only
 | Topic | Retained | QoS | Payload |
 | --- | --- | --- | --- |
 | `<base>/status` | yes | 0 | `online` / `offline` (last will); both are sent with QoS 0 |
-| `<base>/hub` | yes | 1 | `{"type":"hub", ...}`: the `hub` object of the snapshot (10.14) plus `ip`, `device_count`, `command_count`, `ha_discovery` and `discovery_prefix` (whether and where this Hub publishes the discovery entities described below, so a client on MQTT alone can tell the layers apart) and `ts`; published on connect, on `<base>/sync`, on a config change, again when the clock is set or jumps (so `boot_time` and `ts` are real times in the retained copy), when the IR capture mode turns on or off or its `ir_capture_error` changes, and when the update state (`updating`, `update_state`, `update_target`, `update_error`, 2.1) changes |
+| `<base>/hub` | yes | 1 | `{"type":"hub", ...}`: the `hub` object of the snapshot (10.14) plus `ip`, `device_count`, `command_count`, `ha_discovery` and `discovery_prefix` (whether and where this Hub publishes the discovery entities described below, so a client on MQTT alone can tell the layers apart) and `ts`; published on connect, on `<base>/sync`, on a config change, again when the clock is set or jumps (so `boot_time` and `ts` are real times in the retained copy), when the IR capture mode turns on or off or its `ir_capture_error` changes, and when the update state (`updating`, `update_state`, `update_run`, `update_target`, `update_error`, 2.1) changes |
 | `<base>/activity_state` | yes | 1 | `activity_state` (10.8) |
 | `<base>/progress` | no | 0 | `activity_progress` (10.9) |
 | `<base>/bt` | yes | 1 | `bt_status` (10.11) |
@@ -2926,7 +2944,7 @@ fields:
  "status": "activity_switch", "busy": true, "sending": true, "queued": null}
 ```
 `update_status` is `GET /api/update-status` (2.1): it answers at once with that object's fields
-(`updating`, `update_state`, `update_step`, `update_target`, `update_error`, the versions) and
+(`updating`, `update_state`, `update_run`, `update_step`, `update_target`, `update_error`, the versions) and
 runs nothing (no `update.sh`, no network). The same role as the REST route: admin (a user-role
 token gets `403`). The update state is also pushed on every change (10.13d), so a client needs this
 only to read the whole object, for example after a reconnect.
@@ -3163,17 +3181,21 @@ minutes, or the state file is gone). A failed update goes from `running` straigh
 also when it is stopped (TERM) or killed (`kill -9`, recorded by the parent shell), so no `idle`
 comes between them (the update runs the installed `update.sh`: an update that starts from an
 older release can still show a short `idle` there); a good one goes `running`, `restarting`, then
-the new daemon starts at `idle`. Same
-fields as `GET /api/status`: `updating`, `update_state`, `update_target` only while `restarting`,
-`update_error` only when `failed` (not `update_step`). The current state is also in the snapshot's
+the new daemon starts at `idle`, also a repair of the running version (`update_target` equal to
+the running version). Same
+fields as `GET /api/status`: `updating`, `update_state`, `update_run` while the Hub has a record of
+the last apply (2.1: one id per apply, so the same failure twice is two events), `update_target`
+only while `restarting`, `update_error` only when `failed` (not `update_step`). The current state is also in the snapshot's
 `hub` object (10.14), and the new daemon's snapshot tells the end of a restart; this event is not
 kept separately for the snapshot. On MQTT the change shows as a new retained `<base>/hub`.
 ```json
-{"type": "update_state", "seq": 59, "ts": 1762387270, "updating": true, "update_state": "running"}
+{"type": "update_state", "seq": 59, "ts": 1762387270, "updating": true, "update_state": "running",
+ "update_run": "6f1c2b7e-0d4a-4c3e-9b52-1a8e7d3f0c61"}
 {"type": "update_state", "seq": 60, "ts": 1762387301, "updating": false, "update_state": "failed",
+ "update_run": "6f1c2b7e-0d4a-4c3e-9b52-1a8e7d3f0c61",
  "update_error": "[-] Update refused: no valid release signature. Nothing was changed."}
 {"type": "update_state", "seq": 61, "ts": 1762387330, "updating": true, "update_state": "restarting",
- "update_target": "2.4.0"}
+ "update_run": "b3d9e4a1-7c2f-4e8b-a650-2f9d1c7e5b08", "update_target": "2.4.0"}
 ```
 
 #### 10.13a MQTT Status
