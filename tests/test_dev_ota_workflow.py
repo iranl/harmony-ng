@@ -91,6 +91,18 @@ class DevOtaWorkflow(unittest.TestCase):
         self.assertTrue(any("actions/caches?key=" in line for line in self.run_lines("publish")), "the canary check")
         self.assertTrue(any("scripts/publish_dev_ota.py" in line for line in self.run_lines("publish")))
 
+    def test_canary_checked_for_every_attempt(self):
+        """The publish job asks for the canary of every attempt of the run (a prefix): a re-run of
+        the failed publish job is a later attempt whose build job never ran again"""
+        save = next(s for s in self.jobs["build"]["steps"] if s.get("uses", "").startswith("actions/cache/save"))
+        check = next(s for s in self.jobs["publish"]["steps"] if "actions/caches?key=" in s.get("run", ""))
+        prefix = check["env"]["KEY"]
+        self.assertEqual(prefix, "dev-ota-canary-${{ github.run_id }}-")
+        self.assertNotIn("run_attempt", prefix)
+        self.assertTrue(save["with"]["key"].startswith(prefix), save["with"]["key"])
+        self.assertIn('actions/caches?key=$KEY"', check["run"])
+        self.assertIn('[ "$n" != 0 ]', check["run"])
+
     def test_no_expression_in_trusted_shell_lines(self):
         for job in ("plan", "publish", "comment"):
             for line in self.run_lines(job):

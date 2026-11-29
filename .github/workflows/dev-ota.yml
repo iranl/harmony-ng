@@ -218,15 +218,18 @@ jobs:
         uses: actions/setup-python@v7
         with:
           python-version: '3.13'
+      # The key of every attempt of this run: "Re-run failed jobs" runs this job as a later attempt
+      # without running the build job again, so the attempt the build job saved under is not this
+      # job's (the list call takes a prefix)
       - name: The build job could not save a cache (cache-mode read)
         env:
           GH_TOKEN: ${{ github.token }}
-          KEY: dev-ota-canary-${{ github.run_id }}-${{ github.run_attempt }}
+          KEY: dev-ota-canary-${{ github.run_id }}-
           REPO: ${{ github.repository }}
         run: |
           n=$(gh api "repos/$REPO/actions/caches?key=$KEY" --jq '.total_count')
           if [ "$n" != 0 ]; then
-            echo "::error title=Not signed::the build job saved a cache entry ($KEY): cache-mode read is not enforced, so a build could poison a cache that releases restore. Delete the entry; build pull requests in a container instead (docs/DEV_BUILDS.md)."
+            echo "::error title=Not signed::the build job saved a cache entry (${KEY}<attempt>): cache-mode read is not enforced, so a build could poison a cache that releases restore. Delete the entry; build pull requests in a container instead (docs/DEV_BUILDS.md)."
             exit 1
           fi
       - name: Download the build outside the checkout
