@@ -482,13 +482,14 @@ install_room_check() {
 # nothing. Plugins, their data and custom icons, and what else is in /data and /cache: not the
 # firmware's own files (the binaries, scripts and configuration in /data/harmony, BusyBox, the web
 # UI, the icon archive, the kernel modules, the Linux 6.18 rescue boot in /cache/kernel6), the
-# copies a factory reset restores (/data/stock_backup, /data/luaworks) or the SSH server of the
-# USB root tool (/data/dropbearmulti).
+# copies a factory reset restores (/data/stock_backup, /data/luaworks), the stock Logitech files
+# (/data/resources: the stock configuration import reads them, and they may be the only copy) or
+# the SSH server of the USB root tool (/data/dropbearmulti).
 room_hint() {
   _rh=""
   if [ "$1" != cache ]; then
     for _e in /data/*; do
-      case "${_e##*/}" in harmony|dropbearmulti|stock_backup|luaworks|bin|kernel6|upper|work|lost+found) continue ;; esac
+      case "${_e##*/}" in harmony|dropbearmulti|stock_backup|luaworks|resources|bin|kernel6|upper|work|lost+found) continue ;; esac
       _rh="$_rh $_e"
     done
     _rh="$_rh /data/harmony/plugins/* /data/harmony/plugin-data/* /data/harmony/custom_icons"

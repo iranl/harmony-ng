@@ -507,8 +507,9 @@ class UpdateApply(unittest.TestCase):
     def test_refusal_names_what_a_user_can_remove(self):
         """The refusal lists the largest entries a user may remove (stock leftovers in /data,
         plugins), not the firmware's own (/data/harmony/bin, the configuration, the copies a factory
-        reset restores, the SSH server of the USB root tool) nor anything under 64 KB. Before, it
-        listed /data/harmony/* by size: the binaries first"""
+        reset restores, the stock Logitech files in /data/resources, the SSH server of the USB root
+        tool) nor anything under 64 KB. Before, it listed /data/harmony/* by size: the binaries
+        first"""
         self.stock_layout()
         self.serve_bundle()
         big = {"data/resources/DeviceList.json": 300, "data/harmony/plugins/samsung-tv/bin/samsung_tv": 200,
@@ -522,7 +523,8 @@ class UpdateApply(unittest.TestCase):
         line = next(l for l in r.stdout.splitlines() if l.startswith("[-] The update needs"))
         listed = re.search(r"\(largest you can remove: (.*)\) and run", line).group(1)
         names = [e.rsplit(" ", 2)[0].replace(str(self.root), "") for e in listed.split(", ")]
-        self.assertEqual(names, ["/data/resources", "/data/harmony/plugins/samsung-tv", "/data/loggly"])
+        self.assertEqual(names, ["/data/harmony/plugins/samsung-tv", "/data/loggly"])
+        self.assertNotIn("/data/resources", line.replace(str(self.root), ""))
 
     def test_full_data_refused_names_data(self):
         """/data without room for the new binaries: refused before anything is written, the
