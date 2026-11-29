@@ -248,7 +248,8 @@ static int wifi_ssid_txt_is(const struct wifi_block *b, const char *text) {
     return strcmp(t, text) == 0;
 }
 
-int wifi_config_merge(char *out, size_t len, const char *new_text, const char *prev_text, int band, const char *in_use_24) {
+int wifi_config_merge(char *out, size_t len, const char *new_text, const char *prev_text, int band, const char *in_use,
+                      int in_use_24) {
     struct wifi_block nb, pb[WIFI_MAX_BLOCKS];
     const char *net = new_text ? strstr(new_text, "network={") : NULL;
     if (!out || !len || !net || wifi_blocks(new_text, &nb, 1) != 1) return -1;
@@ -256,17 +257,21 @@ int wifi_config_merge(char *out, size_t len, const char *new_text, const char *p
     int pn = prev_text ? wifi_blocks(prev_text, pb, WIFI_MAX_BLOCKS) : 0;
     /* the network the built-in radio is on is a 2.4 GHz one, tagged or not */
     for (int i = 0; i < pn; i++)
-        if (!pb[i].band && wifi_ssid_txt_is(&pb[i], in_use_24)) pb[i].band = WIFI_BAND_24;
+        if (in_use_24 && !pb[i].band && wifi_ssid_txt_is(&pb[i], in_use)) pb[i].band = WIFI_BAND_24;
     int order[WIFI_MAX_BLOCKS];
     wifi_order(pb, pn, order);
-    /* the network used before, and a 2.4 GHz one when neither of the two is (the built-in
-     * radio has 2.4 GHz only: without the USB adapter the Hub can join no other). Never an open
-     * network: the Hub would join any open network of that name later (and, with scan_ssid=1,
-     * names it in its probe requests), with nothing in the UI saying it is still stored. */
+    /* the network used before (the one the Hub is on, else the one of highest priority), and a
+     * 2.4 GHz one when neither of the two is (the built-in radio has 2.4 GHz only: without the
+     * USB adapter the Hub can join no other). Never an open network: the Hub would join any open
+     * network of that name later (and, with scan_ssid=1, names it in its probe requests), with
+     * nothing in the UI saying it is still stored. */
     int keep[2], k = 0;
-    for (int o = 0; o < pn && !k; o++) {
-        const struct wifi_block *b = &pb[order[o]];
-        if (b->ssid_len >= 0 && !b->open && !wifi_same_ssid(b, &nb)) keep[k++] = order[o];
+    for (int pass = 0; pass < 2 && !k; pass++) {
+        for (int o = 0; o < pn && !k; o++) {
+            const struct wifi_block *b = &pb[order[o]];
+            if (b->ssid_len < 0 || b->open || wifi_same_ssid(b, &nb)) continue;
+            if (pass == 1 || wifi_ssid_txt_is(b, in_use)) keep[k++] = order[o];
+        }
     }
     /* A network without a band tag was stored before the tags (or imported): the built-in radio
      * joined it, so it counts as 2.4 GHz when no tagged one is there. */
@@ -332,14 +337,14 @@ static int wifi_usb_adapter_in_use(void) {
     return access(wifi_config_path(WIFI_ADAPTER_MARK_PATH, abuf, sizeof(abuf)), F_OK) == 0;
 }
 
-/* The network the Hub's own radio is on (no USB adapter, link up), as wpa_cli prints it:
- * copied to out (empty otherwise) */
-static void wifi_in_use_24(char *out, size_t len) {
+/* The network the Hub is on (link up), as wpa_cli prints it: copied to out (empty otherwise).
+ * 1 when that is the built-in radio's (no USB adapter), so a 2.4 GHz one. */
+static int wifi_in_use(char *out, size_t len) {
     out[0] = '\0';
-    if (wifi_usb_adapter_in_use()) return;
     struct wifi_status st;
     wifi_config_status(&st);
     if (st.completed) snprintf(out, len, "%s", st.ssid);
+    return out[0] && !wifi_usb_adapter_in_use();
 }
 
 /* ---- one test at a time, across processes ---- */
@@ -568,8 +573,8 @@ static int wifi_test_run(const char *ssid, const char *psk, int is_open, int hid
     }
 
     /* the network in use before the candidate replaces it: its band is known without the adapter */
-    char in_use[64];
-    wifi_in_use_24(in_use, sizeof(in_use));
+    char in_use[sizeof(((struct wifi_status *)0)->ssid)];
+    int in_use_24 = wifi_in_use(in_use, sizeof(in_use));
 
     struct wifi_prev prev;
     if (wifi_prev_read(&prev, conf, conf_ath0) != 0) {
@@ -666,7 +671,7 @@ static int wifi_test_run(const char *ssid, const char *psk, int is_open, int hid
     int band = !adapter ? WIFI_BAND_24 : freq >= 4900 ? WIFI_BAND_5 : freq > 0 ? WIFI_BAND_24
              : wifi_band_unknown(wifi_file_band(prev.conf ? prev.conf : prev.ath0, test_wpa), adapter);
     char merged[WIFI_TEXT_MAX];
-    if (wifi_config_merge(merged, sizeof(merged), test_wpa, prev.conf ? prev.conf : prev.ath0, band, in_use) != 0 ||
+    if (wifi_config_merge(merged, sizeof(merged), test_wpa, prev.conf ? prev.conf : prev.ath0, band, in_use, in_use_24) != 0 ||
         atomic_file_write_pair(conf, conf_ath0, merged, 16384) != 0) {
         printf("[wifi] Could not write the fallback networks; only the new network is stored\n");
         fflush(stdout);
@@ -714,9 +719,9 @@ int wifi_config_save(const char *ssid, const char *psk, int is_open, int hidden,
     char *cur = read_file_text_alloc(conf, 16384, &cur_len);
     if (!cur) cur = read_file_text_alloc(conf_ath0, 16384, &cur_len);
     int band = wifi_band_unknown(wifi_file_band(cur, text), wifi_usb_adapter_in_use());
-    char in_use[64];
-    wifi_in_use_24(in_use, sizeof(in_use));
-    int rc = wifi_config_merge(merged, sizeof(merged), text, cur, band, in_use);
+    char in_use[sizeof(((struct wifi_status *)0)->ssid)];
+    int in_use_24 = wifi_in_use(in_use, sizeof(in_use));
+    int rc = wifi_config_merge(merged, sizeof(merged), text, cur, band, in_use, in_use_24);
     free(cur);
     if (rc != 0) {
         /* the previous networks do not fit next to it: the new network alone, as the test does */

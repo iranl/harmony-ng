@@ -65,13 +65,20 @@ FAKE_WPA_CLI = r'''#!/bin/sh
 ROOT="@ROOT@"
 CONF="$ROOT/etc/wpa_supplicant.conf"
 echo "$*" >> "$ROOT/wpa_cli.log"
-first=$(awk '/^network=\{/ {n++} n == 1' "$CONF" 2>/dev/null)
+# $ROOT/current: the network the Hub is on (a fallback), until wpa_supplicant reads the files again
+cur=$(cat "$ROOT/current" 2>/dev/null)
+if [ -n "$cur" ]; then
+  first=$(awk -v s="ssid=\"$cur\"" '/^network=\{/ {blk = ""; inb = 1} inb {blk = blk $0 "\n"} /^\}/ && inb {inb = 0; if (index(blk, s)) {printf "%s", blk; exit}}' "$CONF" 2>/dev/null)
+else
+  first=$(awk '/^network=\{/ {n++} n == 1' "$CONF" 2>/dev/null)
+fi
 ssid=$(echo "$first" | sed -n 's/^[[:space:]]*ssid="\(.*\)"$/\1/p')
 psk=$(echo "$first" | sed -n 's/^[[:space:]]*psk="\(.*\)"$/\1/p')
 open=$(echo "$first" | grep -c 'key_mgmt=NONE')
 case "$3" in
   ping) [ -f "$ROOT/no_supplicant" ] || echo PONG ;;
-  reconfigure|remove_network|disconnect) echo OK ;;
+  reconfigure) rm -f "$ROOT/current"; echo OK ;;
+  remove_network|disconnect) echo OK ;;
   list_networks)
     echo "network id / ssid / bssid / flags"
     awk '/^network=\{/ {i++} /^[[:space:]]*ssid="/ {s=$0; sub(/^[[:space:]]*ssid="/, "", s); sub(/"$/, "", s); printf "%d\t%s\tany\t\n", i - 1, s}' "$CONF" 2>/dev/null ;;
@@ -332,6 +339,18 @@ class UsbWifi(unittest.TestCase):
         self.assertTrue(hid.provision_wifi("NewNet", "goodpassword"))
         self.assertEqual([n[0] for n in self.summary()], ['"NewNet"', '"OldNet"'])
         self.assertNotIn("key_mgmt=NONE", self.confs()[0])
+
+    def test_network_in_use_kept_over_higher_priority(self):
+        # adapter gone, the Hub's own network Own5 is 5 GHz and it sits on its fallback Home24: a
+        # new network keeps Home24 (the one that worked), not Own5 (the built-in radio cannot join it)
+        conf = ('ctrl_interface=/var/run/wpa_supplicant\nupdate_config=1\n\nnetwork={\n\tssid="Own5"\n'
+                '\tpsk="goodpassword"\n\tpriority=2\n\tid_str="hng-5g"\n}\n\nnetwork={\n\tssid="Home24"\n'
+                '\tpsk="oldpassword1"\n\tpriority=1\n\tid_str="hng-2g"\n}\n')
+        for name in ("wpa_supplicant.conf", "wpa_supplicant.ath0.conf"):
+            (self.root / "etc" / name).write_text(conf)
+        (self.root / "current").write_text("Home24\n")
+        self.assertTrue(self.hid().provision_wifi("New24", "goodpassword"))
+        self.assertEqual(self.summary(), [('"New24"', "2", '"hng-2g"'), ('"Home24"', "1", '"hng-2g"')])
 
     def test_failed_set_keeps_fallbacks(self):
         hid = self.hid()
