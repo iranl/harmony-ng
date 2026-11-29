@@ -177,7 +177,7 @@ class InitSupervisor(unittest.TestCase):
         (self.sb.root / "tmp" / "harmony_usb_port_mode").write_text("host\n")
         self.run_block()  # ath_udc still listed: the unload failed
         calls = self.sb.call_lines()
-        self.assertIn("hub_usbwifi ", calls)
+        self.assertNotIn("hub_usbwifi ", calls)
         self.assertFalse(any(c.startswith("usbhid") for c in calls), "usbhid started on a port in host mode")
         self.assertNotIn("killall -9 usbhid", calls)
 
