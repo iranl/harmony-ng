@@ -1411,7 +1411,8 @@ do_apply() {
 
   wait_activity_switch
   # As build/deploy_hub.py: restarting the services loads the new files, no reboot needed (an
-  # update has no kernel modules; a new rcS.local takes effect at the next boot). Detached, its
+  # update has no kernel modules; a new rcS.local and the network boot itself wait for the next
+  # boot; init.sh starts the network monitor again from the new files). Detached, its
   # output to /dev/null: the services must not write into the apply log.
   set_update_state restarting "$NEW_VER"
   if [ -x /data/harmony/init.sh ] && [ "$K6_REBOOT" != 1 ]; then
