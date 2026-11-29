@@ -54,8 +54,36 @@ DEFAULT_OTA="$OTA_STABLE"
 # ota-beta, scripts/publish_ota.py --channel beta) as well as the full releases
 # (pick_official_branch); anything else the stable releases
 UPDATE_CHANNEL=stable
-[ -f /data/harmony/update_channel ] && [ "$(tr -d ' \r\n' < /data/harmony/update_channel 2>/dev/null)" = beta ] && UPDATE_CHANNEL=beta
+# The channel is parsed in one place, "hub_util ota-channel" (payload/source/ota_channel.h): stable,
+# beta, or a development channel (nightly, pr:<N>, branch:<name>; docs/DEV_BUILDS.md) that this
+# firmware can follow. A hub_util without that command (an older one) reads only "beta": every other
+# value is the stable channel there, never a development one.
+CHANNEL_KIND=stable
+DEV_CHANNEL=0
+DEV_URL=""
+DEV_SWITCH=0
+if [ -x "$HUB_UTIL" ] && _och=$("$HUB_UTIL" ota-channel 2>/dev/null) && echo "$_och" | grep -q '^channel='; then
+  CHANNEL_KIND=$(echo "$_och" | sed -n 's/^kind=//p')
+  if [ "$(echo "$_och" | sed -n 's/^dev=//p')" = 1 ]; then
+    DEV_URL=$(echo "$_och" | sed -n 's/^url=//p')
+    case "$DEV_URL" in
+      https://raw.githubusercontent.com/iranl/harmony-ng/ota-dev/*)
+        DEV_CHANNEL=1
+        UPDATE_CHANNEL=$(echo "$_och" | sed -n 's/^channel=//p')
+        [ "$(echo "$_och" | sed -n 's/^switch=//p')" = 1 ] && DEV_SWITCH=1 ;;
+      *) DEV_URL=""; CHANNEL_KIND=stable ;;
+    esac
+  else
+    case "$CHANNEL_KIND" in beta) ;; *) CHANNEL_KIND=stable ;; esac
+  fi
+  [ "$CHANNEL_KIND" = beta ] && UPDATE_CHANNEL=beta
+else
+  [ -f /data/harmony/update_channel ] && [ "$(tr -d ' \r\n' < /data/harmony/update_channel 2>/dev/null)" = beta ] && UPDATE_CHANNEL=beta
+  CHANNEL_KIND="$UPDATE_CHANNEL"
+fi
 [ "$UPDATE_CHANNEL" = beta ] && DEFAULT_OTA="$OTA_BETA"
+# The development builds' branch (one folder per build)
+OTA_DEV="https://raw.githubusercontent.com/iranl/harmony-ng/ota-dev"
 # A usable update source: http(s):// and URL characters only (it ends up in wget arguments).
 repo_ok() {
   case "$1" in
@@ -86,6 +114,18 @@ REPO="${REPO%/}"
 [ "$REPO" = "https://raw.githubusercontent.com/iranl/harmony-ng/ota" ] && REPO="$OTA_STABLE"
 # the web UI passes the stable URL by default: on the beta channel that means the beta branch
 [ "$UPDATE_CHANNEL" = beta ] && [ "$REPO" = "$OTA_STABLE" ] && REPO="$OTA_BETA"
+# A development channel: always the build's folder on the official branch, whatever the argument,
+# the update_repo setting or the last check named (the development key signs only those builds),
+# and no token (it is public). Stable and beta: a source in the development branch is left from a
+# development channel (update_state.conf of an earlier check) and is not used.
+if [ "$DEV_CHANNEL" = 1 ]; then
+  REPO="$DEV_URL"
+  TOKEN_ARG=""
+else
+  case "$REPO" in
+    "$OTA_DEV"|"$OTA_DEV"/*) REPO="$DEFAULT_OTA" ;;
+  esac
+fi
 
 
 TIMESTAMP=$(date +%s 2>/dev/null || echo 1)
@@ -159,12 +199,7 @@ download_retry() {
     https://*) ;;
     *) FETCH_TOKEN="" ;;
   esac
-  if [ -z "$USE_FETCH" ]; then
-    USE_FETCH=0
-    if [ -x "$HUB_FETCH" ] && [ -s "$CA_BUNDLE" ] && LD_LIBRARY_PATH="$HUB_LIB" "$HUB_FETCH" --probe >/dev/null 2>&1; then
-      USE_FETCH=1
-    fi
-  fi
+  fetch_usable
   while [ $i -le $max_attempts ]; do
     rm -f "$dst" 2>/dev/null
     # the header is one argument: unquoted, the token was passed to wget as extra URLs
@@ -202,10 +237,12 @@ download_retry() {
   return 1
 }
 
-# Download manifest.json and manifest.json.sig into $1 and verify the signature; prints the
-# release version. Fails when either is missing or the signature does not match a release key.
+# Download manifest.json and manifest.json.sig into $1 and verify the signature for the Hub's
+# channel; prints the version, with $2 = class "<version> <release|dev>" (the key that signed it).
+# Fails when either is missing or the signature does not match a key the channel accepts.
 fetch_signed_manifest() {
   local dir="$1"
+  local want_class="$2"
   rm -f "$dir/manifest.json" "$dir/manifest.json.sig"
   if ! download_retry "${REPO}/manifest.json?_=${TIMESTAMP}" "$dir/manifest.json" 10 3 signed; then
     echo "[-] Release manifest (manifest.json) missing from ${REPO}." >&2
@@ -219,7 +256,31 @@ fetch_signed_manifest() {
     echo "[-] $HUB_UTIL missing: cannot check the release signature." >&2
     return 1
   fi
+  if [ "$want_class" = class ]; then
+    # a hub_util that does not know --class (older) checks release keys only
+    _vc=$("$HUB_UTIL" ota-verify --class "$dir/manifest.json" "$dir/manifest.json.sig" 2>/dev/null)
+    case "$_vc" in
+      *" release"|*" dev") echo "$_vc"; return 0 ;;
+    esac
+    _vc=$("$HUB_UTIL" ota-verify "$dir/manifest.json" "$dir/manifest.json.sig") || return 1
+    [ -n "$_vc" ] || return 1
+    echo "$_vc release"
+    return 0
+  fi
   "$HUB_UTIL" ota-verify "$dir/manifest.json" "$dir/manifest.json.sig"
+}
+
+# Whether hub_fetch checks certificates here (it and its library and the CA bundle are there).
+# A development channel needs it: the build list and the VERSION file are not signed, and
+# without it every download is busybox wget, which checks no certificate.
+fetch_usable() {
+  if [ -z "$USE_FETCH" ]; then
+    USE_FETCH=0
+    if [ -x "$HUB_FETCH" ] && [ -s "$CA_BUNDLE" ] && LD_LIBRARY_PATH="$HUB_LIB" "$HUB_FETCH" --probe >/dev/null 2>&1; then
+      USE_FETCH=1
+    fi
+  fi
+  [ "$USE_FETCH" = 1 ]
 }
 
 # Check downloaded files (key=path ...) against the signed manifest in $TMPDIR.
@@ -597,14 +658,17 @@ get_local_version() {
   echo "${v:-2.0.0}"
 }
 
+# is_version_newer A B: A is newer than B, every field compared as a number (a missing field is 0):
+# 4.0.0 < 4.0.0.57 < 4.0.0.58 < 4.0.1 (a development build has a fourth field)
 is_version_newer() {
   awk -v r="$1" -v l="$2" '
   BEGIN {
     sub(/^[vV]/, "", r);
     sub(/^[vV]/, "", l);
-    split(r, ra, ".");
-    split(l, la, ".");
-    for (i = 1; i <= 3; i++) {
+    nr = split(r, ra, ".");
+    nl = split(l, la, ".");
+    n = nr > nl ? nr : nl;
+    for (i = 1; i <= n; i++) {
       rv = ra[i] + 0;
       lv = la[i] + 0;
       if (rv > lv) exit 0;
@@ -612,6 +676,47 @@ is_version_newer() {
     }
     exit 1;
   }'
+}
+
+# Fields of a plain version (digits and dots, an optional leading v); 0 when it is not one
+version_fields() {
+  case "${1#v}" in
+    ""|.*|*.|*..*|*[!0-9.]*) echo 0 ;;
+    *) echo "${1#v}" | awk -F. '{print NF}' ;;
+  esac
+}
+
+# The offer rule of payload/source/ota_channel.h (ota_offer_rule), for the Hub's channel: prints
+# "newer", "return" (back from a development build to the release of its base, or a newer one, on
+# stable or beta), "switch" (a build of the development channel chosen right after the change:
+# the marker names it; any other version) or nothing.
+offer_rule() {
+  _ocand="${1#v}"
+  _oinst="${2#v}"
+  [ "$(version_fields "$_ocand")" -gt 0 ] || return 0
+  if [ "$(version_fields "$_oinst")" = 0 ] || is_version_newer "$_ocand" "$_oinst"; then
+    echo newer
+    return 0
+  fi
+  if [ "$(version_fields "$_oinst")" -ge 4 ] && { [ "$CHANNEL_KIND" = stable ] || [ "$CHANNEL_KIND" = beta ]; } && \
+     [ "$(version_fields "$_ocand")" -le 3 ] && \
+     ! is_version_newer "$(echo "$_oinst" | cut -d. -f1-3)" "$_ocand"; then
+    echo return
+    return 0
+  fi
+  if [ "$DEV_CHANNEL" = 1 ] && [ "$DEV_SWITCH" = 1 ] && is_version_newer "$_oinst" "$_ocand"; then
+    echo switch
+  fi
+  return 0
+}
+
+# The page of the channel's builds: a pull request, the branch, or main's commits (no release tag)
+dev_channel_url() {
+  case "$UPDATE_CHANNEL" in
+    pr:*) echo "https://github.com/iranl/harmony-ng/pull/${UPDATE_CHANNEL#pr:}" ;;
+    branch:*) echo "https://github.com/iranl/harmony-ng/tree/${UPDATE_CHANNEL#branch:}" ;;
+    *) echo "https://github.com/iranl/harmony-ng/commits/main" ;;
+  esac
 }
 
 # source_version URL [quick|follow]: the release the source's VERSION file names, "" when it
@@ -677,6 +782,10 @@ pick_official_branch() {
 
 do_check() {
   LOCAL_VER=$(get_local_version)
+  if [ "$DEV_CHANNEL" = 1 ] && ! fetch_usable; then
+    echo "{\"ok\":false,\"error\":\"The ${UPDATE_CHANNEL} channel needs the certificate check (hub_fetch, its library and the CA bundle): go back to the stable channel\"}"
+    return 1
+  fi
 
   # 1. The source's VERSION file, with retries (read already when the branch was picked)
   REMOTE_VER=""
@@ -690,7 +799,8 @@ do_check() {
     https://raw.githubusercontent.com/*/*)
       GH_SLUG=$(echo "${REPO#https://raw.githubusercontent.com/}" | cut -d/ -f1-2) ;;
   esac
-  if [ -z "$REMOTE_VER" ] && [ -n "$GH_SLUG" ]; then
+  # (never on a development channel: the project's latest release is not that channel's build)
+  if [ -z "$REMOTE_VER" ] && [ -n "$GH_SLUG" ] && [ "$DEV_CHANNEL" != 1 ]; then
     if download_retry "https://api.github.com/repos/${GH_SLUG}/releases/latest" /tmp/gh_rel.$$ 10 2; then
       REMOTE_VER=$(cat /tmp/gh_rel.$$ | awk -F'"tag_name":' '{print $2}' | awk -F'"' '{print $2}' | tr -d '\r\n v')
     fi
@@ -698,6 +808,10 @@ do_check() {
 
   rm -f /tmp/gh_rel.$$ 2>/dev/null
 
+  if [ -z "$REMOTE_VER" ] && [ "$DEV_CHANNEL" = 1 ]; then
+    echo "{\"ok\":false,\"error\":\"No build published for the ${UPDATE_CHANNEL} channel (removed, or not built yet): choose another channel, or ask for a new build\"}"
+    return 1
+  fi
   if [ -z "$REMOTE_VER" ]; then
     echo "{\"ok\":false,\"error\":\"Could not fetch remote version from ${REPO}\"}"
     return 1
@@ -709,6 +823,7 @@ do_check() {
   # page: the page is always the project's GitHub release.
   INSTALLABLE=1
   RELEASE_URL="https://github.com/iranl/harmony-ng/releases/tag/v${REMOTE_VER}"
+  [ "$DEV_CHANNEL" = 1 ] && RELEASE_URL=$(dev_channel_url)
   if download_retry "${REPO}/v2/release.json?_=${TIMESTAMP}" /tmp/ota_rel.$$ 8 1 || \
      download_retry "${REPO}/release.json?_=${TIMESTAMP}" /tmp/ota_rel.$$ 8 1; then
     if grep -q "\"version\": *\"v*${REMOTE_VER}\"" /tmp/ota_rel.$$ && \
@@ -734,10 +849,11 @@ do_check() {
   # The next major version (v4, the Linux 6.18 system) has a branch of its own (ota4); the v3
   # branch names it in VERSION_V4 (scripts/publish_ota.py --v4-pointer-branch). It is shown,
   # and installed with the release bundle only.
+  # (not on a development channel: its folder has none)
   NEXT_MAJOR=""
   _v4src="$REPO"
   [ "$REPO" = "$OTA_BETA" ] && _v4src="$OTA_STABLE"
-  if download_retry "${_v4src}/VERSION_V4?_=${TIMESTAMP}" /tmp/ota_v4.$$ 8 1; then
+  if [ "$DEV_CHANNEL" != 1 ] && download_retry "${_v4src}/VERSION_V4?_=${TIMESTAMP}" /tmp/ota_v4.$$ 8 1; then
     _v4=$(tr -d '\r\n v' < /tmp/ota_v4.$$)
     case "$_v4" in
       ""|*[!0-9.]*) ;;
@@ -749,8 +865,10 @@ do_check() {
   mkdir -p /data/harmony 2>/dev/null || true
   echo "$REMOTE_VER" > /data/harmony/latest_version
 
+  # newer, back from a development build, or a build chosen right after a channel change
+  # (offer_rule; hub_daemon uses the same rule)
   HAS_UPDATE=0
-  if is_version_newer "$REMOTE_VER" "$LOCAL_VER"; then
+  if [ -n "$(offer_rule "$REMOTE_VER" "$LOCAL_VER")" ]; then
     HAS_UPDATE=1
     touch /data/harmony/update_available.flag
   else
@@ -1080,13 +1198,33 @@ do_apply() {
   rm -rf "$TMPDIR" 2>/dev/null
   mkdir -p "$TMPDIR"
 
-  # 1. Fetch and verify the signed release manifest; its version is the version installed
-  NEW_VER=$(fetch_signed_manifest "$TMPDIR")
-  if [ $? -ne 0 ] || [ -z "$NEW_VER" ]; then
+  if [ "$DEV_CHANNEL" = 1 ] && ! fetch_usable; then
+    echo "[-] The ${UPDATE_CHANNEL} channel needs the certificate check (hub_fetch, its library and the CA bundle). Nothing was changed."
+    return 1
+  fi
+
+  # 1. Fetch and verify the signed release manifest; its version is the version installed. On a
+  # development channel also the key that signed it (a release, or this channel's build)
+  NEW_CLASS=release
+  if [ "$DEV_CHANNEL" = 1 ]; then
+    _vc=$(fetch_signed_manifest "$TMPDIR" class)
+    _rc=$?
+    NEW_VER="${_vc%% *}"
+    NEW_CLASS="${_vc##* }"
+  else
+    NEW_VER=$(fetch_signed_manifest "$TMPDIR")
+    _rc=$?
+  fi
+  if [ $_rc -ne 0 ] || [ -z "$NEW_VER" ]; then
     echo "[-] Update refused: no valid release signature from ${REPO}. Nothing was changed."
     return 1
   fi
-  echo "[+] Release manifest v${NEW_VER} signed by a release key."
+  if [ "$NEW_CLASS" = dev ]; then
+    echo "[+] Manifest v${NEW_VER} signed by the development key for the ${UPDATE_CHANNEL} channel."
+  else
+    NEW_CLASS=release
+    echo "[+] Release manifest v${NEW_VER} signed by a release key."
+  fi
 
   # A release made for the release bundle only (signed: scripts/publish_ota.py --install-tool-only)
   if grep -q '"ota_installable": *false' "$TMPDIR/manifest.json" 2>/dev/null; then
@@ -1119,12 +1257,22 @@ do_apply() {
     rm -f /data/harmony/kernel_retry 2>/dev/null
     _retry=""
   fi
-  if ! is_version_newer "$NEW_VER" "$LOCAL_VER" && \
+  # Newer, or (offer_rule) back from a development build to a release, or a build of the
+  # development channel chosen right after the change (only a manifest that the development key
+  # signed for this channel: an older release served there never rides the marker)
+  _offer=$(offer_rule "$NEW_VER" "$LOCAL_VER")
+  [ "$_offer" = switch ] && [ "$NEW_CLASS" != dev ] && _offer=""
+  if [ -z "$_offer" ] && \
      { { [ ! -e /tmp/harmony_kernel_incomplete ] && [ -z "$_retry" ]; } || \
        [ "${NEW_VER#v}" != "${LOCAL_VER#v}" ]; }; then
-    echo "[-] Remote version v${NEW_VER} is not newer than current v${LOCAL_VER}. Aborting update."
+    if [ "$DEV_CHANNEL" = 1 ] && is_version_newer "$LOCAL_VER" "$NEW_VER"; then
+      echo "[-] The ${UPDATE_CHANNEL} build v${NEW_VER} is older than the installed v${LOCAL_VER}: go back to the stable channel first, or ask for a new build. Aborting update."
+    else
+      echo "[-] Remote version v${NEW_VER} is not newer than current v${LOCAL_VER}. Aborting update."
+    fi
     return 1
   fi
+  [ "$_offer" = return ] && echo "[*] Back from the development build v${LOCAL_VER} to the release v${NEW_VER}."
 
   echo "[*] Updating Hub from v${LOCAL_VER} to v${NEW_VER}..."
 
@@ -1368,6 +1516,8 @@ do_apply() {
   # earlier apply that left the kernel unwritten but whole is settled now (its retry mark goes;
   # an incomplete kernel keeps its mark until a kernel is written)
   rm -f /data/harmony/kernel_retry 2>/dev/null
+  # the one-shot marker of a channel change is used (offer_rule): later builds must be newer
+  rm -f /data/harmony/update_channel_switch 2>/dev/null
   if ! { echo "$NEW_VER" > /data/harmony/VERSION.new && mv -f /data/harmony/VERSION.new /data/harmony/VERSION; }; then
     rm -f /data/harmony/VERSION.new 2>/dev/null
     echo "[-] Could not record version v${NEW_VER} in /data/harmony/VERSION."
@@ -1536,6 +1686,26 @@ do_repair_tls() {
   return $_rc
 }
 
+# dev-list: the list of published development builds (index.json of the development branch,
+# written by scripts/publish_dev_ota.py) to /tmp/update_dev_index.json, for GET
+# /api/update-dev-builds. Not signed: hub_daemon keeps only checked fields of it and the web UIs
+# show them as text. Fetched only with the certificate check.
+DEV_INDEX=/tmp/update_dev_index.json
+do_dev_list() {
+  rm -f "$DEV_INDEX" 2>/dev/null
+  if ! fetch_usable; then
+    echo "[-] The build list needs the certificate check (hub_fetch, its library and the CA bundle)."
+    return 1
+  fi
+  if download_retry "${OTA_DEV}/index.json?_=${TIMESTAMP}" "$DEV_INDEX.tmp" 10 2; then
+    mv -f "$DEV_INDEX.tmp" "$DEV_INDEX"
+    return 0
+  fi
+  rm -f "$DEV_INDEX.tmp" 2>/dev/null
+  echo "[-] Could not fetch the list of development builds."
+  return 1
+}
+
 # One apply at a time: every run uses /tmp/ota_update and its exit removes it, so a second
 # run (a double click, two browser tabs) deleted the files the first was installing. The lock
 # is a directory with the owner's pid and start time; one left by a run that was killed is taken
@@ -1637,6 +1807,9 @@ case "$CMD" in
     ;;
   cleanup)
     cleanup_stale
+    ;;
+  dev-list)
+    do_dev_list
     ;;
   status)
     if [ -f /data/harmony/update_state.conf ]; then
