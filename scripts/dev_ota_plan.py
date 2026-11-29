@@ -50,7 +50,13 @@ class PlanError(Exception):
 
 
 class PlanSkip(Exception):
-    """Nothing to build now (the nightly only): the message says why"""
+    """Nothing to build now (the nightly only): the message says why. sweep: the published
+    nightly is main's head already, so the workflow still removes the builds of closed pull
+    requests and deleted branches (an ota-dev branch exists and main can follow it)"""
+
+    def __init__(self, msg: str, sweep: bool = False):
+        super().__init__(msg)
+        self.sweep = sweep
 
 
 def version_tuple(v: str) -> tuple[int, ...]:
@@ -135,7 +141,7 @@ def plan(kind: str, *, main_version: str, tags: list[str], main_keys_text: str, 
             raise PlanError(f"the nightly is main's head ({head_sha[:12] or 'unknown'}), not {sha[:12]}: leave the "
                             "commit empty for the nightly, or build that commit as kind pr or branch")
         if published_nightly_sha == sha and not force:
-            raise PlanSkip(f"the published nightly is main at {sha[:12]} already")
+            raise PlanSkip(f"the published nightly is main at {sha[:12]} already", sweep=True)
         out.update(channel="nightly", folder="nightly", title="main")
     elif kind == "pr":
         if not re.fullmatch(r"[1-9][0-9]{0,5}", pr or ""):
@@ -256,12 +262,13 @@ def main() -> int:
                    force=args.force == "true")
     except PlanSkip as e:
         print(f"::notice title=No development build::{e}")
-        write_outputs({"skip": "true"})
+        write_outputs({"skip": "true", "sweep": "true" if e.sweep else "false"})
         return 0
     except PlanError as e:
         print(f"::error title=Development build refused::{e}")
         return 1
     out["skip"] = "false"
+    out["sweep"] = "false"
     write_outputs(out)
     print(f"[+] {out['channel']}: v{out['version']} from {out['sha']}")
     return 0

@@ -27,6 +27,10 @@ data: it is read from a directory outside the checkout and nothing in it is run 
 
 --output DIR writes the tree to DIR instead of pushing (tests, a dry run); --current DIR reads the
 published tree from DIR instead of fetching ota-dev.
+
+--sweep-only: step 6 without a new build (the workflow runs it when the nightly is skipped because
+main did not move, so a closed pull request's build does not stay installable on a quiet main):
+needs both listings, signs nothing, pushes only when a folder goes.
 """
 
 from __future__ import annotations
@@ -232,12 +236,53 @@ def retention(index: list[dict], tree: Path, open_prs: set[int] | None, branches
             kept.append(b)
     others = [b for b in kept if b.get("kind") != "nightly"]
     others.sort(key=lambda b: int(b.get("run") or 0), reverse=True)
-    # the new build counts among the 10 when it is a pull request or branch build
-    limit = MAX_KEPT_BUILDS if keep == "nightly" else MAX_KEPT_BUILDS - 1
+    # the new build counts among the 10 when it is a pull request or branch build (keep "": a sweep
+    # without a new build)
+    limit = MAX_KEPT_BUILDS if keep in ("nightly", "") else MAX_KEPT_BUILDS - 1
     for b in others[limit:]:
         kept.remove(b)
         gone.append(str(b.get("folder")))
     return kept, gone
+
+
+def remove_folders(out: Path, gone: list[str]) -> None:
+    for g in gone:
+        try:
+            g = safe_folder(g)
+        except PublishError:
+            continue
+        shutil.rmtree(out / g, ignore_errors=True)
+        parent = (out / g).parent
+        while parent != out and parent.is_dir() and not any(parent.iterdir()):
+            parent.rmdir()
+            parent = parent.parent
+
+
+def write_index(out: Path, entries: list[dict]) -> None:
+    entries = sorted(entries, key=lambda b: (b.get("kind") != "nightly", -int(b.get("run") or 0)))
+    (out / "index.json").write_text(json.dumps({"platform": PLATFORM, "builds": entries}, indent=2) + "\n",
+                                    encoding="utf-8")
+
+
+def sweep(args, current: Path, out: Path) -> list[str]:
+    """Retention without a new build: the folders that go (written to out only when there are any)"""
+    if not args.open_prs or not args.branches:
+        raise PublishError("a sweep needs both listings (--open-prs and --branches)")
+    open_prs = read_list(args.open_prs, int)
+    branches = read_list(args.branches, str)
+    # fail closed: a listing that failed must never sweep every build
+    if "main" not in branches:
+        raise PublishError("the branch list has no main: the listing failed, nothing is removed")
+    index = read_index(current)
+    kept, gone = retention(index, current, open_prs, branches, "")
+    if not gone:
+        return []
+    if out.exists():
+        shutil.rmtree(out)
+    shutil.copytree(current, out, symlinks=True, ignore=shutil.ignore_patterns(".git"))
+    remove_folders(out, gone)
+    write_index(out, kept)
+    return gone
 
 
 def safe_folder(folder: str) -> str:
@@ -342,19 +387,8 @@ def publish(args, current: Path, out: Path) -> dict:
             gone.append(str(b.get("folder")))
         if total(kept) > MAX_TOTAL_BYTES:
             raise PublishError("the build does not fit in the size limit of the development branch")
-        for g in gone:
-            try:
-                g = safe_folder(g)
-            except PublishError:
-                continue
-            shutil.rmtree(out / g, ignore_errors=True)
-            parent = (out / g).parent
-            while parent != out and parent.is_dir() and not any(parent.iterdir()):
-                parent.rmdir()
-                parent = parent.parent
-        new_index = sorted(kept + [entry], key=lambda b: (b.get("kind") != "nightly", -int(b.get("run") or 0)))
-        (out / "index.json").write_text(json.dumps({"platform": PLATFORM, "builds": new_index}, indent=2) + "\n",
-                                        encoding="utf-8")
+        remove_folders(out, gone)
+        write_index(out, kept + [entry])
         if not (out / "README.md").exists():
             (out / "README.md").write_text(
                 "# Harmony-NG development builds\n\nUntested builds (nightly, pull requests, branches), signed with the "
@@ -379,27 +413,29 @@ def fetch_current(remote: str, dest: Path) -> None:
         git(dest, "checkout", "-q", "FETCH_HEAD")
 
 
-def push_tree(tree: Path, remote: str, version: str, channel: str) -> None:
+def push_tree(tree: Path, remote: str, version: str, channel: str, message: str = "") -> None:
     git(tree, "init", "-q", "-b", BRANCH)
     git(tree, "config", "user.name", "github-actions[bot]")
     git(tree, "config", "user.email", "github-actions[bot]@users.noreply.github.com")
     git(tree, "add", "-A", ".")
-    git(tree, "commit", "-q", "-m", f"Development builds: {channel} v{version} (single squashed commit)")
+    git(tree, "commit", "-q", "-m", message or f"Development builds: {channel} v{version} (single squashed commit)")
     # only ota-dev: the explicit refspec names no other branch
     subprocess.run(["git", "push", "-f", remote, f"HEAD:refs/heads/{BRANCH}"], cwd=tree, check=True)
 
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--artifact", required=True, help="the build job's artifact, unpacked outside the checkout")
-    ap.add_argument("--version", required=True)
-    ap.add_argument("--kind", required=True, choices=("nightly", "pr", "branch"))
-    ap.add_argument("--channel", required=True)
-    ap.add_argument("--folder", required=True)
+    ap.add_argument("--sweep-only", action="store_true",
+                    help="only remove the builds of closed pull requests and deleted branches (no build, no key)")
+    ap.add_argument("--artifact", help="the build job's artifact, unpacked outside the checkout")
+    ap.add_argument("--version")
+    ap.add_argument("--kind", choices=("nightly", "pr", "branch"))
+    ap.add_argument("--channel")
+    ap.add_argument("--folder")
     ap.add_argument("--pr", default="")
     ap.add_argument("--branch", default="")
-    ap.add_argument("--sha", required=True)
-    ap.add_argument("--run", required=True, type=int)
+    ap.add_argument("--sha")
+    ap.add_argument("--run", type=int)
     ap.add_argument("--platform", default=PLATFORM)
     ap.add_argument("--title", default=os.environ.get("DEV_TITLE", ""))
     ap.add_argument("--repository", default=os.environ.get("GITHUB_REPOSITORY", "iranl/harmony-ng"))
@@ -412,6 +448,10 @@ def main() -> int:
     args = ap.parse_args()
     if not args.remote and not args.output:
         ap.error("--remote or --output is required")
+    if not args.sweep_only:
+        missing = [o for o in ("artifact", "version", "kind", "channel", "folder", "sha", "run") if getattr(args, o) is None]
+        if missing:
+            ap.error("required: " + ", ".join("--" + m for m in missing))
     tmp = Path(tempfile.mkdtemp(prefix="devota_tree_"))
     try:
         current = args.current
@@ -421,6 +461,15 @@ def main() -> int:
             current = tmp / "current"
             fetch_current(args.remote, current)
         out = args.output or (tmp / "out")
+        if args.sweep_only:
+            gone = sweep(args, current, out)
+            if not gone:
+                print("[+] Nothing to remove: every published build is of an open pull request, a branch or main")
+                return 0
+            if args.remote:
+                push_tree(out, args.remote, "", "", f"Development builds: removed {', '.join(gone)} (single squashed commit)")
+            print(f"[+] Removed: {', '.join(gone)}")
+            return 0
         entry = publish(args, current, out)
         if args.remote:
             push_tree(out, args.remote, args.version, args.channel)

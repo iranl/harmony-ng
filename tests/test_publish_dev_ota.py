@@ -114,6 +114,20 @@ class Plan(unittest.TestCase):
             self.run_plan("nightly", published_nightly_sha=SHA)
         self.assertEqual(self.run_plan("nightly", published_nightly_sha=SHA, force=True)["version"], "4.0.0.58")
 
+    def test_skip_with_sweep_only_for_an_unchanged_nightly(self):
+        """The nightly skipped because main did not move: the workflow still sweeps; skipped
+        because main is 3.x or has no development key: nothing to sweep"""
+        with self.assertRaises(plan.PlanSkip) as e:
+            self.run_plan("nightly", pr="", pr_info=None, published_nightly_sha=SHA)
+        self.assertTrue(e.exception.sweep)
+        with self.assertRaises(plan.PlanSkip) as e:
+            self.run_plan("nightly", main_version="3.1.1\n")
+        self.assertFalse(e.exception.sweep)
+        keys = (REPO_DIR / "payload" / "source" / "ota_keys.h").read_text()
+        with self.assertRaises(plan.PlanSkip) as e:
+            self.run_plan("nightly", main_keys_text=keys)
+        self.assertFalse(e.exception.sweep)
+
     def test_nightly_is_mains_head_only(self):
         """A commit left in the form while the kind is nightly (an old commit of main, a branch)
         is refused: it would be published to every nightly Hub as the nightly of main"""
@@ -329,6 +343,51 @@ class Publish(unittest.TestCase):
         idx = json.loads((self.current / "index.json").read_text())["builds"]
         self.assertEqual(sorted(b["channel"] for b in idx), ["nightly", "pr:12", "pr:13"])
         self.assertFalse((self.current / "branch").exists())
+
+    def sweep(self, open_prs=None, branches=None):
+        cmd = [sys.executable, str(self.root / "scripts" / "publish_dev_ota.py"), "--sweep-only",
+               "--current", str(self.current), "--output", str(self.d / "out")]
+        if open_prs is not None:
+            (self.d / "prs.json").write_text(json.dumps(open_prs))
+            cmd += ["--open-prs", str(self.d / "prs.json")]
+        if branches is not None:
+            (self.d / "branches.json").write_text(json.dumps(branches))
+            cmd += ["--branches", str(self.d / "branches.json")]
+        shutil.rmtree(self.d / "out", ignore_errors=True)
+        return subprocess.run(cmd, capture_output=True, text=True, env={k: v for k, v in os.environ.items()
+                                                                         if k != "OTA_DEV_SIGNING_KEY"}, cwd=self.d)
+
+    def test_sweep_only(self):
+        """A skipped nightly: the builds of closed pull requests and deleted branches go without a
+        new build and without the signing key; nothing is written when nothing goes"""
+        self.publish(version="4.0.0.58", pr="317", run=58, open_prs=[317, 318])
+        self.advance()
+        self.publish(version="4.0.0.59", pr="318", run=59, open_prs=[317, 318])
+        self.advance()
+        self.publish(version="4.0.0.60", kind="branch", branch="feat/x", run=60, open_prs=[317, 318])
+        self.advance()
+        self.publish(version="4.0.0.61", kind="nightly", run=61)
+        self.advance()
+        r = self.sweep(open_prs=[317, 318], branches=["main", "feat/x"])
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("Nothing to remove", r.stdout)
+        self.assertFalse((self.d / "out").exists(), "nothing written when nothing goes")
+        r = self.sweep(open_prs=[318], branches=["main"])
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        out = self.d / "out"
+        idx = json.loads((out / "index.json").read_text())["builds"]
+        self.assertEqual([b["channel"] for b in idx], ["nightly", "pr:318"])
+        self.assertFalse((out / "pr" / "317").exists())
+        self.assertFalse((out / "branch").exists())
+        self.assertTrue((out / "pr" / "318" / "manifest.json.sig").exists())
+        self.assertTrue((out / "nightly" / "manifest.json").exists())
+        # fail closed: a failed branch listing, or a listing missing, removes nothing
+        r = self.sweep(open_prs=[], branches=[])
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("has no main", r.stdout)
+        r = self.sweep(open_prs=[318])
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("needs both listings", r.stdout)
 
     def test_failed_listings_fail_closed(self):
         self.publish(version="4.0.0.58", pr="317", open_prs=[317])

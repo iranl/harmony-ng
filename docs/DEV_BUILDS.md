@@ -82,6 +82,7 @@ renamed workflow counts from 1 again (the publisher then refuses every build as 
 | build | the commit's `build/ci_build_all.sh` (untrusted code) | read the repository; restore the toolchain caches (`cache-mode: read`: it cannot save one); upload an artifact |
 | publish | `main`'s `scripts/publish_dev_ota.py`, Environment `ota-dev` | sign with the development key and push the branch `ota-dev` |
 | comment | shell | comment on the pull request (version and commit only) |
+| sweep | `main`'s `scripts/publish_dev_ota.py --sweep-only`, Environment `ota-dev` | only when the nightly is skipped because `main` did not move: remove the builds of closed pull requests and deleted branches (no signing key; pushes only when a folder goes) |
 
 The publish job reads the artifact as data, outside the checkout: it takes only
 `hub_ota.tar.gz`, `bin/arm/remote_ui.ota.gz` and the two `kernel6/` images (regular files, 32 MB
@@ -98,7 +99,9 @@ Branch `ota-dev` holds one squashed commit, replaced at every publish: `index.js
 list the Hub's `GET /api/update-dev-builds` reads and checks), `nightly/`, `pr/<N>/`,
 `branch/<folder>/`, each with `VERSION`, `release.json`, `build.json`, `manifest.json`,
 `manifest.json.sig` and the files. Retention: the nightly and the 10 newest pull request and
-branch builds; closed pull requests and deleted branches go; 250 MB in all. To keep a clone small:
+branch builds; closed pull requests and deleted branches go; 250 MB in all. Retention runs at
+every publish and, when the nightly is skipped because `main` did not move, in the sweep job;
+not when the nightly is skipped for another reason (no development key yet, `VERSION` 3.x). To keep a clone small:
 `git clone --single-branch --branch main https://github.com/iranl/harmony-ng.git`.
 
 ### 2.3 One-time setup (repository admin)

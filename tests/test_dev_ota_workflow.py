@@ -42,7 +42,7 @@ class DevOtaWorkflow(unittest.TestCase):
     def test_defaults(self):
         self.assertEqual(self.wf["permissions"], {})
         self.assertEqual(self.wf["cache-mode"], "read")
-        self.assertEqual(set(self.jobs), {"plan", "build", "publish", "comment"})
+        self.assertEqual(set(self.jobs), {"plan", "build", "publish", "comment", "sweep"})
 
     def run_lines(self, job):
         return [s.get("run", "") for s in self.jobs[job]["steps"] if "run" in s]
@@ -110,7 +110,7 @@ class DevOtaWorkflow(unittest.TestCase):
         self.assertEqual(c.get("queue"), "max", "a third queued publish must not cancel the pending one")
 
     def test_no_expression_in_trusted_shell_lines(self):
-        for job in ("plan", "publish", "comment"):
+        for job in ("plan", "publish", "comment", "sweep"):
             for line in self.run_lines(job):
                 self.assertNotRegex(line, r"\$\{\{", f"{job}: an expression inside a shell line")
 
@@ -118,6 +118,33 @@ class DevOtaWorkflow(unittest.TestCase):
         step = next(s for s in self.jobs["publish"]["steps"] if s.get("name", "").startswith("Open pull requests"))
         self.assertEqual(step.get("shell"), "bash")
         self.assertIn("set -euo pipefail", step["run"])
+
+    def test_sweep_job(self):
+        """A nightly skipped because main did not move still removes the builds of closed pull
+        requests and deleted branches: the publishing credential only (no signing key), main's
+        commit, the publish job's concurrency group, the same fail-closed listings"""
+        w = self.jobs["sweep"]
+        self.assertEqual(w["needs"], "plan")
+        self.assertEqual(w["if"], "needs.plan.outputs.sweep == 'true'")
+        self.assertEqual(self.jobs["plan"]["outputs"]["sweep"], "${{ steps.plan.outputs.sweep }}")
+        self.assertEqual(w["environment"], "ota-dev")
+        self.assertEqual(w["cache-mode"], "none")
+        self.assertNotIn("write", yaml.safe_dump(w["permissions"]))
+        self.assertEqual(w["concurrency"], self.jobs["publish"]["concurrency"])
+        dump = yaml.safe_dump(w)
+        self.assertNotIn("OTA_DEV_SIGNING_KEY", dump)
+        self.assertIn("secrets.OTA_DEV_DEPLOY_KEY", dump)
+        for s in w["steps"]:
+            u = s.get("uses", "")
+            if u:
+                self.assertTrue(u.startswith("actions/"), u)
+        co = next(s for s in w["steps"] if s.get("uses", "").startswith("actions/checkout"))
+        self.assertEqual(co["with"]["ref"], "${{ github.sha }}")
+        self.assertEqual(co["with"]["persist-credentials"], False)
+        listing = next(s for s in w["steps"] if s.get("name", "").startswith("Open pull requests"))
+        self.assertEqual(listing.get("shell"), "bash")
+        self.assertIn("set -euo pipefail", listing["run"])
+        self.assertTrue(any("publish_dev_ota.py --sweep-only" in line for line in self.run_lines("sweep")))
 
     def test_comment_job(self):
         c = self.jobs["comment"]

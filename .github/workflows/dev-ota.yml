@@ -14,6 +14,9 @@ name: Development OTA builds
 #            scripts only, the artifact unpacked outside the checkout and read as data, a new
 #            manifest from an allow-list, pushed to the ota-dev branch only
 #   comment  the PR comment, from trusted values only
+#   sweep    Environment ota-dev, the publishing credential only: when the nightly is skipped
+#            because main did not move, the builds of closed pull requests and deleted branches
+#            are still removed (main's scripts, nothing signed, pushed only when a folder goes)
 # Never pull_request_target, never a value of the build in a shell line of a trusted job.
 
 on:
@@ -65,6 +68,7 @@ jobs:
       pull-requests: read
     outputs:
       skip: ${{ steps.plan.outputs.skip }}
+      sweep: ${{ steps.plan.outputs.sweep }}
       version: ${{ steps.plan.outputs.version }}
       kind: ${{ steps.plan.outputs.kind }}
       channel: ${{ steps.plan.outputs.channel }}
@@ -278,6 +282,56 @@ jobs:
           python3 scripts/publish_dev_ota.py --artifact "$RUNNER_TEMP/artifact" --version "$DEV_VERSION" --kind "$DEV_KIND" \
             --channel "$DEV_CHANNEL" --folder "$DEV_FOLDER" --pr "$DEV_PR" --branch "$DEV_BRANCH" --sha "$DEV_SHA" \
             --run "$RUN" --platform "$DEV_PLATFORM" --open-prs "$RUNNER_TEMP/open_prs.json" \
+            --branches "$RUNNER_TEMP/branches.json" --remote "git@github.com:$REPO.git"
+          rm -f "$RUNNER_TEMP/deploy_key"
+
+  sweep:
+    name: Remove builds of closed pull requests and deleted branches (Environment ota-dev)
+    needs: plan
+    if: needs.plan.outputs.sweep == 'true'
+    runs-on: ubuntu-latest
+    environment: ota-dev
+    cache-mode: none
+    permissions:
+      contents: read
+      pull-requests: read
+    # the same group as publish: both force-push ota-dev
+    concurrency:
+      group: ota-dev-publish
+      cancel-in-progress: false
+      queue: max
+    steps:
+      - name: Check out main (the workflow's own commit)
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      # pipefail: a failed listing must stop the job, never hand the retention an empty list
+      - name: Open pull requests and branches (retention)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          gh api --paginate "repos/$REPO/pulls?state=open&per_page=100" --jq '[.[].number]' | python3 -c 'import json,sys; print(json.dumps(sorted({n for line in sys.stdin for n in json.loads(line)})))' > "$RUNNER_TEMP/open_prs.json"
+          git ls-remote --heads "https://github.com/$REPO.git" | sed 's|.*refs/heads/||' | python3 -c 'import json,sys; print(json.dumps([l.strip() for l in sys.stdin if l.strip()]))' > "$RUNNER_TEMP/branches.json"
+      - name: Remove them from ota-dev
+        env:
+          OTA_DEV_DEPLOY_KEY: ${{ secrets.OTA_DEV_DEPLOY_KEY }}
+          REPO: ${{ github.repository }}
+        run: |
+          umask 077
+          printf '%s\n' "$OTA_DEV_DEPLOY_KEY" > "$RUNNER_TEMP/deploy_key"
+          # GitHub's published host key (gh api meta)
+          echo 'github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl' > "$RUNNER_TEMP/known_hosts"
+          export GIT_SSH_COMMAND="ssh -i $RUNNER_TEMP/deploy_key -o IdentitiesOnly=yes -o UserKnownHostsFile=$RUNNER_TEMP/known_hosts -o StrictHostKeyChecking=yes"
+          python3 scripts/publish_dev_ota.py --sweep-only --open-prs "$RUNNER_TEMP/open_prs.json" \
             --branches "$RUNNER_TEMP/branches.json" --remote "git@github.com:$REPO.git"
           rm -f "$RUNNER_TEMP/deploy_key"
 
