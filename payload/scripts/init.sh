@@ -264,7 +264,7 @@ if [ -n "$_sshd_bin" ] && [ -x "$_sshd_bin" ]; then
     cp /data/harmony/hub_sshd /usr/sbin/dropbear.new 2>/dev/null && chmod 755 /usr/sbin/dropbear.new &&
       mv -f /usr/sbin/dropbear.new /usr/sbin/dropbear
   fi
-  if ! pidof dropbear >/dev/null 2>&1; then
+  if ! ps | grep '[d]ropbear' >/dev/null 2>&1; then
     # not with this script's ignored SIGHUP: SSH sessions would inherit it. The wrapper directly
     # when /usr/sbin/dropbear could not be written
     if [ -x /usr/sbin/dropbear ] && [ -s /usr/sbin/dropbear ]; then
