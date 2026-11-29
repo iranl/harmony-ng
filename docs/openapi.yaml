@@ -172,6 +172,7 @@ paths:
           update_check: {reply: ack, fields: [repo, token, remote_version], description: As POST /api/update-check}
           update_status: {reply: ack, description: "As GET /api/update-status (same fields and role); reads the state only, runs nothing"}
           update_apply: {reply: ack, fields: [repo, token], description: As POST /api/update-apply}
+          update_channel: {reply: ack, fields: [channel, pr, branch], description: "As POST /api/update-channel (admin; development channels refused while authentication is off)"}
           activity_help: {reply: ack, fields: [activity, dry_run], description: As POST /api/activity/help}
           activity_help_answer: {reply: ack, fields: [device, "on"], description: As POST /api/activity/help/answer}
         pushed:
@@ -4205,15 +4206,49 @@ paths:
                     description: The next major release named by VERSION_V4 on the v3 branch (release bundle only), else empty
                   channel:
                     type: string
-                    enum: [stable, beta]
-                    description: The update channel (POST /api/update-channel)
+                    enum: [stable, beta, nightly, pr, branch]
+                    description: The update channel (POST /api/update-channel); nightly, pr and branch are development channels (docs/API.md 2.4)
+                  channel_value:
+                    type: string
+                    description: The canonical channel value (stable, beta, nightly, pr:317, branch:fix-x)
+                  channel_pr:
+                    type: [integer, "null"]
+                    description: The pull request of a pr channel, else null
+                  channel_branch:
+                    type: [string, "null"]
+                    description: The branch folder name of a branch channel, else null
+                  dev_channel_available:
+                    type: boolean
+                    description: The firmware has a development key (it can follow development builds)
+                  dev_channel_allowed:
+                    type: boolean
+                    description: A development channel may be chosen now (a development key and authentication on)
+                  dev_channel_refusal:
+                    type: [string, "null"]
+                    description: Why a development channel is refused now, else null
+                  build:
+                    type: object
+                    description: The build this firmware is (compile time)
+                    properties:
+                      kind: {type: string, enum: [release, nightly, pr, branch]}
+                      dev: {type: boolean, description: "A development build (its version has a fourth field)"}
+                      pr: {type: [integer, "null"]}
+                      branch: {type: [string, "null"]}
+                      commit: {type: string}
+                      version: {type: string}
 
   /api/update-channel:
     post:
       tags:
         - Updates & Maintenance
       summary: Choose the update channel
-      description: stable (full releases, branch ota4) or beta (also pre-releases and drafts, branch ota-beta). Admin only.
+      description: >-
+        stable (full releases, branch ota4), beta (also pre-releases and drafts, branch ota-beta),
+        or a development channel: nightly, pr with a pull request number, branch with a branch
+        folder name, or the value itself (pr:317). Development channels need a development key in
+        the firmware (400 without) and authentication on (403 while it is off). 409 while an
+        update runs. A change writes the one-shot marker of a development channel and drops the
+        last check. Admin only; also the command-channel action update_channel (docs/API.md 2.2, 2.4).
       requestBody:
         content:
           application/json:
@@ -4223,7 +4258,14 @@ paths:
               properties:
                 channel:
                   type: string
-                  enum: [stable, beta]
+                  description: "stable, beta, nightly, pr, branch, or a value such as pr:317 or branch:fix-x"
+                pr:
+                  type: integer
+                  minimum: 1
+                  maximum: 999999
+                branch:
+                  type: string
+                  description: "A published branch folder name: 1-64 of A-Z a-z 0-9 . _ -, starting with a letter or a digit, no .."
       responses:
         '200':
           description: Channel set
@@ -4231,9 +4273,54 @@ paths:
             application/json:
               example:
                 ok: true
-                channel: beta
+                channel: pr
+                channel_value: "pr:317"
+                channel_pr: 317
+                channel_branch: null
         '400':
-          description: Not stable or beta
+          description: Not a channel, or a development channel without a development key in the firmware
+        '403':
+          description: A development channel while authentication is off (every LAN client is an admin then)
+        '409':
+          description: An update runs or the services restart after one
+
+  /api/update-dev-builds:
+    get:
+      tags:
+        - Updates & Maintenance
+      summary: The published development builds
+      description: >-
+        The nightly, pull request and branch builds of index.json on branch ota-dev for this
+        Hub's platform, every field checked (the list is not signed). Titles are text from anyone:
+        show them as text. Admin only; 403 while authentication is off, 400 without a development
+        key (docs/API.md 2.4).
+      responses:
+        '200':
+          description: The builds
+          content:
+            application/json:
+              example:
+                ok: true
+                platform: v4
+                builds:
+                  - kind: pr
+                    channel: "pr:317"
+                    pr: 317
+                    folder: null
+                    branch: null
+                    title: "fix(rf): an example"
+                    version: "4.0.0.58"
+                    sha: "0123456789abcdef0123456789abcdef01234567"
+                    built_at: "2026-11-29T02:30:00Z"
+                    size: 9000000
+                    installed: false
+                    selected: true
+        '400':
+          description: No development key in this firmware
+        '403':
+          description: Authentication is off, or a user-role account
+        '502':
+          description: The list could not be fetched or is not valid
 
   /api/update-check:
     get:
