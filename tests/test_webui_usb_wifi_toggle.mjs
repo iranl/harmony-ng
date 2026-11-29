@@ -172,6 +172,23 @@ await check.check('new UI: no fallback, no list', async () => {
   assert.equal([...view.walk()].some(n => n.tagName === 'button' && n.textContent.trim() === 'Forget'), false);
 });
 
+await check.check('legacy UI: the "previous network is kept" hint only for a Hub that reports wifi_fallbacks', async () => {
+  for (const n of [...body.walk()]) if (n.id && /^wifi(Fallbacks|PreviousKept)/.test(n.id) && n.parentNode) n.parentNode.removeChild(n);
+  const hint = document.createElement('div');
+  hint.id = 'wifiPreviousKept';
+  hint.style.display = 'none';
+  body.appendChild(hint);
+  const app = Object.create(HarmonyAppSettingsSystem.prototype);
+  app.renderWifiFallbacks([]);
+  assert.equal(hint.style.display, '', 'shown for a Hub that keeps fallbacks (none yet)');
+  app.renderWifiFallbacks(null);
+  assert.equal(hint.style.display, 'none', 'hidden for an older Hub');
+  statusReply = STORED;  // no wifi_fallbacks field
+  const { HarmonyClient } = await import('../android-app/src/api.js');
+  const legacy = new HarmonyClient({ ip: '192.168.1.20', port: 8089 });
+  assert.equal((await legacy.getNetworkStatus()).wifi_fallbacks, null, 'the client keeps "not reported"');
+});
+
 await check.check('legacy UI: fallback networks listed, Forget sends the SSID and redraws', async () => {
   for (const n of [...body.walk()]) if (n.id && /^wifiFallbacks/.test(n.id) && n.parentNode) n.parentNode.removeChild(n);
   const block = document.createElement('div');

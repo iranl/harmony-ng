@@ -540,8 +540,12 @@ export class HarmonyAppSettingsSystem extends HarmonyAppRemotesRf {
     }
   }
 
-  /* The networks kept after the Hub's own one, each with a Forget button (POST /api/wifi-forget) */
+  /* The networks kept after the Hub's own one, each with a Forget button (POST /api/wifi-forget).
+   * list null: the Hub does not report them (older firmware: a save replaces the network), so
+   * the hint that the previous network is kept is hidden too. */
   renderWifiFallbacks(list) {
+    const hint = document.getElementById('wifiPreviousKept');
+    if (hint) hint.style.display = Array.isArray(list) ? '' : 'none';
     const block = document.getElementById('wifiFallbacksBlock');
     const box = document.getElementById('wifiFallbacksList');
     if (!block || !box) return;

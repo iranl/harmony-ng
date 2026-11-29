@@ -255,7 +255,8 @@ export class HarmonyClientSystemRemotes extends HarmonyClientActivitiesDevices {
       ifconfig: data.ifconfig || '',
       config: data.config || null,
       wifi_usb_adapter: data.wifi_usb_adapter === true,
-      wifi_fallbacks: Array.isArray(data.wifi_fallbacks) ? data.wifi_fallbacks : []
+      // null: a Hub that keeps no fallback networks (older firmware)
+      wifi_fallbacks: Array.isArray(data.wifi_fallbacks) ? data.wifi_fallbacks : null
     };
   }
 
