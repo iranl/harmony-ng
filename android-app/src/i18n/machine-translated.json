@@ -1001,6 +1001,7 @@
     "wifi_forgotten",
     "numpad_title",
     "numpad_hint",
+    "numpad_dash_title",
     "quick_map_numbers_desc",
     "run_numpad_preset"
   ],
@@ -2005,6 +2006,7 @@
     "wifi_forgotten",
     "numpad_title",
     "numpad_hint",
+    "numpad_dash_title",
     "quick_map_numbers_desc",
     "run_numpad_preset"
   ],
@@ -3009,6 +3011,7 @@
     "wifi_forgotten",
     "numpad_title",
     "numpad_hint",
+    "numpad_dash_title",
     "quick_map_numbers_desc",
     "run_numpad_preset"
   ],
@@ -4013,6 +4016,7 @@
     "wifi_forgotten",
     "numpad_title",
     "numpad_hint",
+    "numpad_dash_title",
     "quick_map_numbers_desc",
     "run_numpad_preset"
   ],
@@ -5017,6 +5021,7 @@
     "wifi_forgotten",
     "numpad_title",
     "numpad_hint",
+    "numpad_dash_title",
     "quick_map_numbers_desc",
     "run_numpad_preset"
   ]
