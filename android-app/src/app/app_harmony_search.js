@@ -263,7 +263,7 @@ export class HarmonyAppHarmonySearch extends HarmonyAppBluetooth {
               if (!cmd || !cmd.pronto) return;
               btn.textContent = '...';
               try {
-                await this.client.sendDirectPronto(cmd.pronto, 7, 1);
+                await this.client.sendDirectPronto(cmd.pronto, 7);
                 btn.textContent = '✓';
                 setTimeout(() => { btn.textContent = `▶ ${t('test')}`; }, 1000);
               } catch (err) {

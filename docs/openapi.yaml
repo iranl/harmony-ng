@@ -1939,9 +1939,9 @@ paths:
                     A person's press (a remote view, a Bluetooth remote): sent without the gaps between
                     commands, and for an HTTP or TCP device dropped when it waited too long in the send
                     queue instead of sent late (API.md 3.9). Leave it out for automations.
-                pronto: {type: string, description: "Pronto hex, or a Harmony code (also accepted as code or raw)"}
+                pronto: {type: string, description: "Pronto hex, or a Harmony code (also accepted as code or raw), sent as one press as a tap of a saved command (API.md 5.1, Frames of a press); a learned code once"}
                 port: {type: integer, default: 7}
-                repeats: {type: integer, default: 1}
+                repeats: {type: integer, minimum: 1, maximum: 20, default: 3, description: "N of the press of a pronto code: frames after the first (higher is 20); left out, 3 as for a device without pressMinRepeats"}
                 value:
                   type: integer
                   description: Numeric argument of a plugin command (a slider, a level), sent as the datagram's value. A command with a range refuses a value outside it with 400.
@@ -2041,9 +2041,9 @@ paths:
             schema:
               type: object
               properties:
-                pronto: {type: string}
+                pronto: {type: string, description: "Sent as one press (API.md 5.1, Frames of a press)"}
                 ports: {type: integer, default: 7}
-                repeats: {type: integer, default: 3}
+                repeats: {type: integer, minimum: 0, maximum: 20, default: 3, description: "N of the press (higher is 20); 0 or left out, 3"}
               required: [pronto]
             example:
               pronto: "0000 006d 0022 0002 0155 00aa ..."

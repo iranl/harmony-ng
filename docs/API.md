@@ -1600,19 +1600,22 @@ command of an HTTP or TCP device that finds their send queue full `503` `"send q
   list, and the start of a held key) sends the code's start part, then N repeat parts, as a
   stock Hub does (its `irmanager.lua` and `hal`). N is the device's `pressMinRepeats` (3.2), 3
   when the device has none. The command's `repeats` and the keycode's trailing `:3` do not count.
+  A code given as it is goes out as the same press, as a stock Hub builds one packet for a
+  remote's press and for every other route: a code in `pronto`, `code` or `raw` of this route
+  (below; also a `G:` keycode), `POST /api/pronto-blast` (5.2), MQTT `harmony/ir/pronto` (8.1)
+  and an activity step that names a raw or Pronto code instead of a command. Their N is the
+  request's `repeats` (1 to 20, higher is 20), 3 when it has none.
 
   | Code | Frames of a press | N = 0 | N = 1 | N = 3 |
   |---|---|---|---|---|
   | empty start group, `G:<protocol>:()(code)():3` (most protocols; also Pronto with a repeat sequence only) | the frame max(N, 1) times | 1 | 1 | 3 |
   | start group, `G:Toshiba 32 Bit:(code)(Repeat)():3` (also Pronto with a once and a repeat sequence) | the frame, then N repeat parts (for NEC types the short repeat code) | frame | frame + 1 | frame + 3 |
-  | Sony (`G:Sony <n> Bit:...`) | the frame max(N, 3) times: Sony receivers act only on a repeated frame | 3 | 3 | 3 |
+  | Sony (`G:Sony <n> Bit:...`, or Pronto with Sony SIRC timings: a 36 to 42 kHz carrier, a 2.4 ms leader, 12 to 20 bits) | the frame max(N, 3) times: Sony receivers act only on a repeated frame (a Pronto with a once and a repeat sequence: the frame, then max(N, 2) repeat parts) | 3 | 3 | 3 |
   | learned code (`F<carrier>P...S...`) | once, whatever N (it holds every frame of the learned press, 5.2a) | 1 | 1 | 1 |
 
-  A held key sends at least these frames and then repeats until the release. The routes that
-  send a code as given send it once: a code in `pronto`, `code` or `raw` of this route (below;
-  also a `G:` keycode), `POST /api/pronto-blast` (5.2), `POST /api/ir-test-learned` (5.2a),
-  `POST /api/ir-raw` (5.4), and an activity step that names a raw or Pronto code instead of a
-  command.
+  A held key sends at least these frames and then repeats until the release. A learned code
+  goes out once from every route, as its stock record carries no repeats: `POST
+  /api/ir-test-learned` (5.2a) and the timings of `POST /api/ir-raw` (5.4) are sent once.
 - **Request by Raw Pronto**:
   ```json
   {
@@ -1622,7 +1625,9 @@ command of an HTTP or TCP device that finds their send queue full `503` `"send q
   }
   ```
   - `port`: Port bitmask (`1` = Front Hub blaster, `2` = Jack 1, `4` = Jack 2, `7` = All emitters). Default 7.
-  - `repeats`: Repeat count (default: 1).
+  - `repeats`: N of the press (above), 1 to 20 (higher is 20); left out, 3, as for a device
+    without `pressMinRepeats`. The web UI's Test Blast sends the device's `pressMinRepeats`, so a
+    test sends what a tap of the saved command sends.
   - `code` or `raw` is accepted for `pronto`. A Harmony code (`G:<protocol>:...`, or the raw timing
     form `F<carrier>P...S...` of 5.2a) given here is sent as that keycode.
 - **`live`** (optional, default `false`): `true` marks a person's press (a remote view, a
@@ -1655,7 +1660,8 @@ Dedicated blaster endpoint for raw Pronto hex code streams.
     "repeats": 3
   }
   ```
-  The body must be JSON. `ports` defaults to 7 (all emitters), `repeats` to 3.
+  The body must be JSON. `ports` defaults to 7 (all emitters). The code goes out as one press
+  (5.1, "Frames of a press"): `repeats` (0 to 20, higher is 20) is its N, 3 when missing or 0.
 - **Response `200 OK`**: `{"success": true}`
 - **Error `400`**: `{"ok": false, "error": "Missing pronto parameter"}`.
 - **Error `500`**: `{"ok": false, "error": "IR send failed"}` (a code that is not Pronto, or a
@@ -2566,7 +2572,7 @@ These are aliases of the command channel for existing automations and for the di
 | `<base>/command/<device>/<command>` | any | one command to the device (id or name); a payload that is a plain integer is the command's `value` (plugin commands) |
 | `<base>/sync` | any | republishes every retained topic and the discovery entities |
 | `<base>/remote/<n>/sleep`, `<base>/remote/sleep` (slot 1) | any | `rf_sleep` |
-| `harmony/ir/pronto` | a Pronto hex code | sends it on every IR port once |
+| `harmony/ir/pronto` | a Pronto hex code | sends it on every IR port as one press, N 3 (5.1, "Frames of a press") |
 
 They answer nothing on `cmd/response`; use `<base>/cmd` for acknowledged commands.
 

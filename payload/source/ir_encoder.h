@@ -83,9 +83,10 @@ int ir_encode_harmony_keycode_toggle(const char *keycode, uint8_t min_repeats, i
  *    code goes out once
  *  - start and repeat are the same sequence (a keycode with an empty start group, most
  *    protocols): max(N, floor) - 1, so a press sends the frame max(N, floor) times; floor is
- *    3 for Sony (its receivers act only on a repeated frame), else 1
+ *    3 for Sony (its receivers act only on a repeated frame: a "G:Sony ..." keycode, or a
+ *    Pronto code with SIRC timings), else 1
  *  - a start and a separate repeat sequence (e.g. "Toshiba 32 Bit", the frame then the NEC
- *    repeat code): N
+ *    repeat code): max(N, floor - 1)
  * The command's own "repeats" and the keycode's trailing ":N" do not count, as on stock.
  */
 int ir_press_repeat_parts(const char *keycode, const uint8_t *blob, size_t blob_len, int press_min_repeats);

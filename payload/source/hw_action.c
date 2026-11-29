@@ -261,6 +261,12 @@ __thread int g_live_remote_key = 0;
 __thread unsigned long long g_key_trace_rx_ms = 0;
 __thread unsigned long long g_key_trace_daemon_ms = 0;
 
+static int ir_send_press(const char *name, uint8_t *bin, size_t bin_len, uint8_t ports, int parts,
+                         const char *held_key);
+
+/* A Pronto code given as it is (POST /api/ir-send and /api/pronto-blast, an activity step, MQTT)
+ * goes out as one press, as a stock Hub sends every press: repeats is its N (0: not given,
+ * IR_PRESS_MIN_REPEATS_DEFAULT), see ir_press_repeat_parts() */
 int hw_ir_send_pronto(const char *pronto_hex, uint8_t ports, uint8_t repeats) {
     if (!pronto_hex || !pronto_hex[0]) return -1;
     if (ports == 0) return 0; /* 0 = No blasters / IR disabled */
@@ -271,18 +277,16 @@ int hw_ir_send_pronto(const char *pronto_hex, uint8_t ports, uint8_t repeats) {
     if (rc != 0 || !bin || bin_len == 0) {
         return -2;
     }
+    int parts = ir_press_repeat_parts(pronto_hex, bin, bin_len, repeats ? repeats : -1);
 
     uint8_t port_mask = ports;
     if (g_dry_run) {
-        printf("[DRY-RUN] IR Pronto simulated: %zu bytes, port_mask 0x%02x\n", bin_len, port_mask);
+        printf("[DRY-RUN] IR Pronto simulated: %zu bytes, port_mask 0x%02x, %d repeat part(s) per press\n",
+               bin_len, port_mask, parts);
         ir_free_encoded(bin);
         return 0;
     }
-    ir_hold_stop_wait(); /* a held key ends for this send */
-    int ret = ir_i2s_blast_blob(bin, bin_len, port_mask);
-
-    ir_free_encoded(bin);
-    return ret;
+    return ir_send_press("pronto", bin, bin_len, port_mask, parts, NULL);
 }
 
 #ifdef TEST_HARNESS
@@ -391,13 +395,36 @@ static int rc5_toggle_take(const char *device_id, const char *keycode) {
     return bit; /* more than RC5_TOGGLE_MAX devices with RC5: the others send the code as stored */
 }
 
-/* press 0: one blocking send of the code's start sequence, as given (a fallback for a step that
- * names a raw or Pronto code). press 1: a press as a stock Hub sends it, the start part then
- * ir_press_repeat_parts() repeat parts for the device's press_min_repeats (negative: not set);
- * held_key NULL: a tap, it returns when the press is out; else the press of that key: the send
- * starts and goes on in the player until the release. device_id: the device the code belongs
- * to, for its RC5 toggle bit; NULL: the code goes out as stored. */
-static int ir_send_keycode(const char *keycode, uint8_t ports, uint8_t repeats, int press, int press_min_repeats,
+/* One press of an encoded code, as a stock Hub sends a press from every route (irmanager.lua
+ * builds one packet for a remote's press and for an app's, the API's or an activity's fire): the
+ * start part, parts repeat parts (ir_press_repeat_parts()), the finish part. held_key NULL: a
+ * tap, it returns when the press is out; else the press of that key: the send starts and goes
+ * on in the player until the release. name: the tap's key in the player's log. Takes bin. */
+static int ir_send_press(const char *name, uint8_t *bin, size_t bin_len, uint8_t ports, int parts,
+                         const char *held_key) {
+    unsigned job = 0;
+    if (held_key && ir_hold_press(held_key, bin, bin_len, ports, parts, 0, NULL) == 0) return 0;
+    if (parts > 0) {
+        /* the player sends the whole press, so no other send gets between its frames */
+        if (ir_hold_press(held_key ? held_key : name, bin, bin_len, ports, parts, 1, &job) == 0) {
+            return ir_hold_wait_job(job);
+        }
+        ir_hold_stop_wait(); /* a held key ends for this send */
+        int ret = ir_play_press(bin, bin_len, ports, parts);
+        ir_free_encoded(bin);
+        return ret;
+    }
+    ir_hold_stop_wait(); /* a held key ends for this send */
+    int ret = ir_i2s_blast_blob(bin, bin_len, ports);
+
+    ir_free_encoded(bin);
+    return ret;
+}
+
+/* A press of keycode as a stock Hub sends it, with ir_press_repeat_parts() repeat parts for
+ * press_min_repeats (negative: not set); held_key as ir_send_press(). device_id: the device the
+ * code belongs to, for its RC5 toggle bit; NULL: the code goes out as stored. */
+static int ir_send_keycode(const char *keycode, uint8_t ports, uint8_t repeats, int press_min_repeats,
                            const char *held_key, const char *device_id) {
     if (!keycode || !keycode[0]) return -1;
     if (ports == 0) return 0; /* 0 = No blasters / IR disabled */
@@ -409,7 +436,7 @@ static int ir_send_keycode(const char *keycode, uint8_t ports, uint8_t repeats, 
     if (rc != 0 || !bin || bin_len == 0) {
         return -2;
     }
-    int parts = press ? ir_press_repeat_parts(keycode, bin, bin_len, press_min_repeats) : 0;
+    int parts = ir_press_repeat_parts(keycode, bin, bin_len, press_min_repeats);
 
     uint8_t port_mask = ports;
     if (g_dry_run) {
@@ -418,27 +445,14 @@ static int ir_send_keycode(const char *keycode, uint8_t ports, uint8_t repeats, 
         ir_free_encoded(bin);
         return 0;
     }
-    unsigned job = 0;
-    if (held_key && ir_hold_press(held_key, bin, bin_len, port_mask, parts, 0, NULL) == 0) return 0;
-    if (parts > 0) {
-        /* the player sends the whole press, so no other send gets between its frames */
-        if (ir_hold_press(held_key ? held_key : keycode, bin, bin_len, port_mask, parts, 1, &job) == 0) {
-            return ir_hold_wait_job(job);
-        }
-        ir_hold_stop_wait(); /* a held key ends for this send */
-        int ret = ir_play_press(bin, bin_len, port_mask, parts);
-        ir_free_encoded(bin);
-        return ret;
-    }
-    ir_hold_stop_wait(); /* a held key ends for this send */
-    int ret = ir_i2s_blast_blob(bin, bin_len, port_mask);
-
-    ir_free_encoded(bin);
-    return ret;
+    return ir_send_press(keycode, bin, bin_len, port_mask, parts, held_key);
 }
 
+/* A keycode given as it is (a G: or Pronto code in POST /api/ir-send, a learned code to test, an
+ * activity step that names a code) goes out as one press: repeats is its N (0: not given,
+ * IR_PRESS_MIN_REPEATS_DEFAULT). A learned code still goes out once. */
 int hw_ir_send_harmony_keycode(const char *keycode, uint8_t ports, uint8_t repeats) {
-    return ir_send_keycode(keycode, ports, repeats, 0, -1, NULL, NULL);
+    return ir_send_keycode(keycode, ports, repeats, repeats ? repeats : -1, NULL, NULL);
 }
 
 static int is_bt_device_connected(const char *target_bdaddr) {
@@ -726,7 +740,7 @@ static int send_ir_command(const cJSON *target_dev, const cJSON *target_cmd, con
     if (cJSON_IsNumber(j_cport) && j_cport->valuedouble >= 1 && j_cport->valuedouble <= 7) {
         cmd_ports = (uint8_t)j_cport->valuedouble;
     }
-    return ir_send_keycode(keycode, cmd_ports, repeats, 1, press_min_repeats,
+    return ir_send_keycode(keycode, cmd_ports, repeats, press_min_repeats,
                            action == HW_BTN_ACTION_PRESS ? held_key : NULL, dev_id);
 }
 

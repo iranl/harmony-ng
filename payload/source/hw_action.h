@@ -44,7 +44,9 @@ extern int g_dry_run;
 
 /*
  * Direct Hardware IR Transmit via /dev/i2s
- * Encodes Pronto Hex string into binary waveform and transmits on specified blaster ports.
+ * Encodes Pronto Hex string into binary waveform and transmits it on the specified blaster
+ * ports as one press, the frames a tap of a saved command sends (ir_press_repeat_parts()):
+ * repeats is the press's N, 0 for IR_PRESS_MIN_REPEATS_DEFAULT.
  * Returns 0 on success, negative on error.
  */
 int hw_ir_send_pronto(const char *pronto_hex, uint8_t ports, uint8_t repeats);
@@ -87,7 +89,9 @@ uint32_t hw_last_send_wait_ms(void);
 int hw_ir_cancel(uint8_t ports);
 
 /*
- * Direct Hardware IR Transmit for Harmony KeyCode (G:<Proto>:()(0x...):repeats or Pronto)
+ * Direct Hardware IR Transmit for Harmony KeyCode (G:<Proto>:()(0x...):repeats or Pronto), as
+ * one press like hw_ir_send_pronto(): repeats is its N, 0 for IR_PRESS_MIN_REPEATS_DEFAULT. A
+ * learned code (F<carrier>P...S...) goes out once.
  */
 int hw_ir_send_harmony_keycode(const char *keycode, uint8_t ports, uint8_t repeats);
 

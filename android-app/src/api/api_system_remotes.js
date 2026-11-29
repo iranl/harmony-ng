@@ -457,11 +457,13 @@ export class HarmonyClientSystemRemotes extends HarmonyClientActivitiesDevices {
     return this.postJson('/api/settings', settings);
   }
 
-  async sendDirectPronto(prontoHex, port = 7, repeats = 1) {
-    return this.postJson('/api/ir-send', { pronto: String(prontoHex), port: Number(port) || 7, repeats: Number(repeats) || 1 });
+  /* one press, as a tap of a saved command: repeats is its N; left out, 3 as for a device without pressMinRepeats */
+  async sendDirectPronto(prontoHex, port = 7, repeats) {
+    const n = Number(repeats);
+    return this.postJson('/api/ir-send', { pronto: String(prontoHex), port: Number(port) || 7, ...(repeats != null && n >= 0 ? { repeats: Math.max(1, n) } : {}) });
   }
 
-  async blastPronto(prontoHex, devId = null, port = 7, repeats = 1) {
+  async blastPronto(prontoHex, devId = null, port = 7, repeats) {
     return this.sendDirectPronto(prontoHex, port, repeats);
   }
 

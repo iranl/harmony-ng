@@ -187,16 +187,19 @@ export function createDevicesApi(client) {
       return client.postJson('/api/commands-batch', { deviceId: String(deviceId), commands });
     },
 
-    async sendDirectPronto(prontoHex, port = 7, repeats = 1) {
+    /* The Hub sends the code as one press, as a tap of a saved command: repeats is that press's
+       N (a device's pressMinRepeats); left out, 3 as for a device without one */
+    async sendDirectPronto(prontoHex, port = 7, repeats) {
+      const n = Number(repeats);
       return client.postJson('/api/ir-send', {
         pronto: String(prontoHex),
         port: Number(port) || 7,
-        repeats: Number(repeats) || 1
+        ...(repeats != null && n >= 0 ? { repeats: Math.max(1, n) } : {})
       });
     },
 
     // Alias for backwards compatibility
-    async blastPronto(prontoHex, port = 7, repeats = 1) {
+    async blastPronto(prontoHex, port = 7, repeats) {
       return this.sendDirectPronto(prontoHex, port, repeats);
     }
   };

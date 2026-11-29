@@ -25,6 +25,13 @@ Checks:
     frame of one press has the same bit, the next press of the device the other one, the rest
     of the code unchanged; a held key keeps its press's bit; an RC5 code without "Toggle" goes
     out as stored each time
+ 8. a code given as it is goes out as one press too (as stock builds one packet for every
+    route): POST /api/ir-send with a Pronto code (once and repeat sequence, or repeat only) or
+    a G: keycode sends the start part and N repeat parts, N its "repeats", 3 without it; a
+    learned code once
+ 9. a Sony code given as Pronto (SIRC timings) gets Sony's three frames, as repeat only and as
+    a once and a repeat sequence, also with "repeats" 1
+10. POST /api/pronto-blast: the same press, "repeats" its N, 3 without it
 """
 
 import json
@@ -161,6 +168,65 @@ def test_quick_hold(hub, tx, keys):
     check(kinds(fr) == "Srrr", "(code)(Repeat)() without pressMinRepeats: the frame and 3 repeat codes (%s)" % kinds(fr))
 
 
+def sample_pronto():
+    """The sample TV's PowerOn: Pronto with a once (NEC frame) and a repeat (NEC repeat code) sequence"""
+    with open(os.path.join(SAMPLE_CONFIG, "devices.json")) as f:
+        d = json.load(f)
+    return next(c["raw"] for c in d["devices"][0]["commands"] if c["name"] == "PowerOn").strip()
+
+
+def repeat_only(pronto):
+    """The once sequence of a Pronto code as its only, repeat sequence"""
+    w = pronto.split()
+    once = int(w[2], 16)
+    return " ".join(w[:2] + ["0000", "%04x" % once] + w[4:4 + 2 * once])
+
+
+# Sony SIRC 12 bit (power): 2.4 ms leader, 0.6 / 1.2 ms marks, 0.6 ms spaces, at 40 kHz
+SONY_PRONTO = ("0000 0067 0000 000d 0060 0018 0030 0018 0018 0018 0030 0018 0018 0018 0030 0018 0018 0018 "
+               "0018 0018 0030 0018 0018 0018 0018 0018 0018 0018 0018 03a0")
+SONY_ONCE_REPEAT = " ".join(SONY_PRONTO.split()[:2] + ["000d", "000d"] + SONY_PRONTO.split()[4:] * 2)
+
+
+def send_code(hub, tx, body, path="/api/ir-send"):
+    tx.mark()
+    st, r = hub.http_post(path, body, timeout=10)
+    return st, tx.wait_quiet()
+
+
+def test_raw_codes(hub, tx):
+    print("[*] 8. a code given as it is: one press")
+    nec = sample_pronto()
+    st, fr = send_code(hub, tx, {"pronto": nec, "port": 7})
+    check(st == 200 and kinds(fr) == "Srrr", "Pronto once + repeat, no repeats: the frame and 3 repeat codes (%s)" % kinds(fr))
+    st, fr = send_code(hub, tx, {"pronto": nec, "port": 7, "repeats": 1})
+    check(st == 200 and kinds(fr) == "Sr", "Pronto once + repeat, repeats 1: the frame and one repeat code (%s)" % kinds(fr))
+    st, fr = send_code(hub, tx, {"pronto": repeat_only(nec), "port": 7})
+    check(st == 200 and kinds(fr) == "SSS", "Pronto repeat only, no repeats: the frame 3 times (%s)" % kinds(fr))
+    st, fr = send_code(hub, tx, {"pronto": repeat_only(nec), "port": 7, "repeats": 1})
+    check(st == 200 and kinds(fr) == "S", "Pronto repeat only, repeats 1: one frame (%s)" % kinds(fr))
+    st, fr = send_code(hub, tx, {"code": TV_CODE, "port": 7})
+    check(st == 200 and kinds(fr) == "SSS" and len(set(f.code() for f in fr)) == 1,
+          "a G: keycode, no repeats: the frame 3 times (%s)" % kinds(fr))
+    st, fr = send_code(hub, tx, {"code": TV_CODE, "port": 7, "repeats": 2})
+    check(st == 200 and kinds(fr) == "SS", "a G: keycode, repeats 2: the frame twice (%s)" % kinds(fr))
+    st, fr = send_code(hub, tx, {"code": LEARNED, "port": 7})
+    check(st == 200 and len(fr) == 1 and fr[0].code() == 0x20DF10EF, "a learned code: sent once (%d send(s))" % len(fr))
+
+    print("[*] 9. Sony as Pronto")
+    for name, code in (("repeat only", SONY_PRONTO), ("once + repeat", SONY_ONCE_REPEAT)):
+        st, fr = send_code(hub, tx, {"pronto": code, "port": 7, "repeats": 1})
+        marks = [len(f.marks) for f in fr]
+        check(st == 200 and marks == [13, 13, 13],
+              "Sony Pronto %s, repeats 1: three single frames (marks per stream %s)" % (name, marks))
+
+    print("[*] 10. POST /api/pronto-blast")
+    st, fr = send_code(hub, tx, {"pronto": repeat_only(nec), "ports": 7, "repeats": 2}, "/api/pronto-blast")
+    check(st == 200 and kinds(fr) == "SS", "repeats 2: the frame twice (%s)" % kinds(fr))
+    st, fr = send_code(hub, tx, {"pronto": repeat_only(nec), "ports": 7}, "/api/pronto-blast")
+    check(st == 200 and kinds(fr) == "SSS", "no repeats: the frame 3 times (%s)" % kinds(fr))
+
+
 def rc5_value(frame):
     """The 13 bits of an RC5 frame as the keycode has them (None: no RC5 frame). On the wire it
     is 14 bits of two 889 us halves each, a 0 a mark then a space, a 1 a space then a mark; the
@@ -232,6 +298,8 @@ def main():
             test_quick_hold(hub, tx, keys)
             time.sleep(0.3)
             test_rc5_toggle(hub, tx, keys)
+            time.sleep(0.3)
+            test_raw_codes(hub, tx)
     if failed:
         print("[-] test_ir_press_frames: %d check(s) failed" % failed)
         sys.exit(1)

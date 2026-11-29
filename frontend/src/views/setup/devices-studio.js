@@ -268,7 +268,7 @@ export function createView() {
             if (!hex) return toast.warn(t('enter_pronto_hex_code', 'Enter Pronto hex code'));
             try {
               toast.info(t('blasting_pronto', 'Blasting Pronto code...'));
-              await api.sendDirectPronto(hex, dev.controlPort || 7);
+              await api.sendDirectPronto(hex, dev.controlPort || 7, dev.pressMinRepeats);
               toast.success(t('blasted_pronto', 'Blasted Pronto code'));
             } catch (e) {
               toast.error(e.message);
@@ -414,7 +414,7 @@ export function createView() {
             try {
               /* the Hub returns a raw timing string (no pronto); send it through the device's IR ports */
               const res = result.pronto
-                ? await api.sendDirectPronto(result.pronto, selectedDevice?.controlPort || 7)
+                ? await api.sendDirectPronto(result.pronto, selectedDevice?.controlPort || 7, selectedDevice?.pressMinRepeats)
                 : await api.testLearnedIr({ deviceId: selectedDevice?.id, keycode: result.keycode || result.raw || '' });
               if (res && res.ok === false) toast.error(res.error || t('ir_transmit_failed', 'IR transmit failed'));
               else toast.info(t('blasted_captured_signal', 'Blasted captured signal'));
