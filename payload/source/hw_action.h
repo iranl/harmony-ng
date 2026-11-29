@@ -30,9 +30,9 @@ static inline int is_debug_log_enabled(void) {
     return (access(DEBUG_LOG_CONFIG, F_OK) == 0 || access(BT_DEBUG_FLAG, F_OK) == 0);
 }
 
-#define IR_PORT_BLASTER1  (1 << 0) /* 1 */
-#define IR_PORT_BLASTER2  (1 << 1) /* 2 */
-#define IR_PORT_INTERNAL  (1 << 2) /* 4 */
+#define IR_PORT_INTERNAL  (1 << 0) /* 1 */
+#define IR_PORT_BLASTER1  (1 << 1) /* 2 */
+#define IR_PORT_BLASTER2  (1 << 2) /* 4 */
 #define IR_PORT_ALL       (IR_PORT_BLASTER1 | IR_PORT_BLASTER2 | IR_PORT_INTERNAL) /* 7 */
 
 #ifdef __cplusplus
