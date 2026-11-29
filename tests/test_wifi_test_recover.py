@@ -22,6 +22,7 @@ import pathlib
 import subprocess
 import sys
 import tempfile
+import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from hub_harness import HubHarness, build_mock_lib  # noqa: E402
@@ -101,6 +102,10 @@ def main():
             st, r = hub.http_post("/api/wifi-forget", {"ssid": "OldNet"})
             check(st == 200 and "OldNet" not in conf.read_text() and conf.read_text() == ath0.read_text()
                   and '"NewNet"' in conf.read_text(), "the fallback is removed from both files", (st, r, conf.read_text()))
+            for _ in range(30):  # wpa_cli runs in a child: give its log line a moment
+                if "remove_network" in log.read_text() or "reconfigure" in log.read_text():
+                    break
+                time.sleep(0.1)
             check("remove_network 1" in log.read_text() and "reconfigure" not in log.read_text(),
                   "the running wpa_supplicant drops it by its id, without a reconnect", log.read_text())
             st, r = hub.http_get("/api/network-status")
