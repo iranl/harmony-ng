@@ -1187,7 +1187,14 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
 
   netSelectedDevice() {
     const devs = this.inventory?.devices || [];
-    const dev = devs.find(d => String(d.id) === String(this.selectedDeviceId)) || null;
+    // The device studio tracks its selection via selectedIrDeviceId / the
+    // manageDeviceSelect dropdown (see addCommand/learn flows below), not
+    // selectedDeviceId (which belongs to the activity-remote view and is null
+    // here). Reading the wrong source made netSelectedDevice() return null, so
+    // saveNetCommand() aborted at `if (!dev) return` and HTTP/TCP commands
+    // silently failed to save.
+    const devId = this.selectedIrDeviceId || document.getElementById('manageDeviceSelect')?.value;
+    const dev = devs.find(d => String(d.id) === String(devId)) || null;
     return dev ? this.studioView(dev) : null;
   }
 
