@@ -225,12 +225,17 @@ class UpdateScript(unittest.TestCase):
     def test_state_file_replaced_not_rewritten(self):
         # hub_daemon polls the state file: update.sh writes a new file and renames it over the old
         # one, so a reader never sees it empty or half written (a new inode, no temporary left)
+        # The old file is held open: its inode cannot be reused for the new one, and a rename
+        # leaves its content alone, while a rewrite in place changes what the open file reads.
         state = self.root / "tmp" / "hub_update.state"
-        state.write_text("state=failed\nsince=1\n")
-        before = state.stat().st_ino
-        self.run_update("apply")
-        self.assertEqual(state.read_text(), f"state=failed\nrun={RUN}\nsince=1234\n")
-        self.assertNotEqual(state.stat().st_ino, before, "the state file is replaced by a rename")
+        old_text = "state=failed\nsince=1\n"
+        state.write_text(old_text)
+        with open(state) as held:
+            self.run_update("apply")
+            self.assertEqual(state.read_text(), f"state=failed\nrun={RUN}\nsince=1234\n")
+            self.assertEqual(held.read(), old_text, "the old file is left whole: replaced by a rename")
+            self.assertNotEqual(os.fstat(held.fileno()).st_ino, state.stat().st_ino,
+                                "the state file is a new file")
         self.assertFalse((self.root / "tmp" / "hub_update.state.tmp").exists())
 
     def stop_apply(self, sig: int) -> tuple[subprocess.Popen, str]:
