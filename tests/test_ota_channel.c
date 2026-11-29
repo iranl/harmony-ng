@@ -129,6 +129,21 @@ static void version_cases(void) {
     CHECK(ota_offer_rule("4.0.0.57", "4.0.0", OTA_CH_NIGHTLY, 0) == OTA_OFFER_NO, "the release on a dev channel: not newer");
     CHECK(ota_offer_rule("4.0.1", "4.0.0", OTA_CH_STABLE, 0) == OTA_OFFER_NO, "a release Hub never goes back");
     CHECK(ota_offer_rule("4.0.0", "4.0.0", OTA_CH_STABLE, 0) == OTA_OFFER_NO, "the same release: no");
+    /* no way back yet: a development build on stable or beta, nothing offered (the pre-release case) */
+    CHECK(ota_offer_rule("4.1.0.57", "4.0.5", OTA_CH_STABLE, 0) == OTA_OFFER_NO &&
+          ota_no_way_back("4.1.0.57", OTA_CH_STABLE, 0), "4.1.0.57 on stable, stable holds 4.0.5: no way back, said so");
+    CHECK(ota_no_way_back("4.1.0.57", OTA_CH_BETA, 0), "on beta, nothing offered: said so");
+    CHECK(!ota_no_way_back("4.1.0.57", OTA_CH_STABLE, 1), "something offered: not said");
+    CHECK(!ota_no_way_back("4.0.5", OTA_CH_STABLE, 0), "a release installed: up to date");
+    CHECK(!ota_no_way_back("4.1.0.57", OTA_CH_NIGHTLY, 0), "on a development channel: not said");
+    {
+        char m[384];
+        ota_no_way_back_message("v4.1.0.57", OTA_CH_STABLE, m, sizeof(m));
+        CHECK(strstr(m, "v4.1.0.57 is a development build") && strstr(m, "v4.1.0 or newer") && strstr(m, "Beta channel") &&
+              strstr(m, "release bundle") && !strstr(m, "up to date"), "stable: names the base, the Beta channel and the release bundle");
+        ota_no_way_back_message("4.1.0.57", OTA_CH_BETA, m, sizeof(m));
+        CHECK(strstr(m, "Beta channel has no release of v4.1.0") && strstr(m, "release bundle"), "beta: names the release bundle");
+    }
     CHECK(ota_offer_rule("4.0.0.58", "4.0.0.57", OTA_CH_NIGHTLY, 0) == OTA_OFFER_NO, "an older dev build: no");
     CHECK(ota_offer_rule("4.0.0.58", "4.0.0.57", OTA_CH_PR, 1) == OTA_OFFER_SWITCH, "an older dev build right after the change: yes");
     CHECK(ota_offer_rule("4.0.2", "4.0.0.57", OTA_CH_PR, 1) == OTA_OFFER_SWITCH, "a dev build older than the release, after the change: yes");

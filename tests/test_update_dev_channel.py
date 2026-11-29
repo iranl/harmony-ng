@@ -261,6 +261,34 @@ class DevChannel(unittest.TestCase):
         self.assertNotEqual(a.returncode, 0, a.stdout)
         self.assertEqual(self.version(), "2.9.9")
 
+    def test_check_says_when_there_is_no_way_back_yet(self):
+        """A development build on stable or beta, the channel has no release of its base yet (a
+        pre-release period): the check says so, naming the Beta channel and the release bundle"""
+        self.installed_version("2.9.10.58")
+        self.channel(None)
+        self.publish("gh/ota4", "2.9.9", key="release")
+        c = self.run_cmd("check")
+        self.assertIn('"update_available":false', c.stdout, c.stdout + c.stderr)
+        self.assertIn('"message":"v2.9.10.58 is a development build, and the Stable channel has no release of v2.9.10 '
+                      'or newer yet: nothing is offered. While v2.9.10 is a pre-release, choose the Beta channel; '
+                      'otherwise install a release with the release bundle (deploy_hub.py)."', c.stdout)
+        self.channel("beta")
+        self.publish("gh/ota-beta", "2.9.9", key="release")
+        c = self.run_cmd("check")
+        self.assertIn('the Beta channel has no release of v2.9.10 or newer yet', c.stdout, c.stdout + c.stderr)
+        self.assertIn("release bundle", c.stdout)
+        # the release of the base is there: offered, no message
+        self.channel(None)
+        self.publish("gh/ota4", "2.9.10", key="release")
+        c = self.run_cmd("check")
+        self.assertIn('"update_available":true', c.stdout, c.stdout + c.stderr)
+        self.assertNotIn('"message"', c.stdout)
+        # a release installed: up to date, no message
+        self.installed_version("2.9.10")
+        c = self.run_cmd("check")
+        self.assertIn('"update_available":false', c.stdout)
+        self.assertNotIn('"message"', c.stdout)
+
     def test_dev_channel_needs_the_certificate_check(self):
         (self.data / "bin" / "hub_fetch").unlink()
         self.channel("pr:317")

@@ -875,6 +875,23 @@ do_check() {
     rm -f /data/harmony/update_available.flag 2>/dev/null || true
   fi
 
+  # A development build on stable or beta with nothing offered (ota_no_way_back in
+  # payload/source/ota_channel.h, the same text): the way back needs a release not older than the
+  # build's base, which the channel does not have yet (while that base is a pre-release, or after
+  # a bump before its release). Said instead of "up to date".
+  CHECK_MSG=""
+  if [ $HAS_UPDATE -eq 0 ] && [ "$(version_fields "$LOCAL_VER")" -ge 4 ] && \
+     { [ "$CHANNEL_KIND" = stable ] || [ "$CHANNEL_KIND" = beta ]; }; then
+    _lv="${LOCAL_VER#v}"
+    _base=$(echo "$_lv" | cut -d. -f1-3)
+    if [ "$CHANNEL_KIND" = beta ]; then
+      CHECK_MSG="v${_lv} is a development build, and the Beta channel has no release of v${_base} or newer yet: nothing is offered. Install a release with the release bundle (deploy_hub.py), or wait for v${_base}."
+    else
+      CHECK_MSG="v${_lv} is a development build, and the Stable channel has no release of v${_base} or newer yet: nothing is offered. While v${_base} is a pre-release, choose the Beta channel; otherwise install a release with the release bundle (deploy_hub.py)."
+    fi
+    echo "[!] $CHECK_MSG" >&2
+  fi
+
   cat <<EOF > /data/harmony/update_state.conf
 checkedAt=${TIMESTAMP}
 available=${HAS_UPDATE}
@@ -887,7 +904,7 @@ release_url=${RELEASE_URL}
 next_major=${NEXT_MAJOR}
 EOF
 
-  echo "{\"ok\":true,\"local_version\":\"${LOCAL_VER}\",\"remote_version\":\"${REMOTE_VER}\",\"update_available\":$([ $HAS_UPDATE -eq 1 ] && echo true || echo false),\"ota_installable\":$([ $INSTALLABLE -eq 1 ] && echo true || echo false),\"release_url\":\"${RELEASE_URL}\",\"next_major_version\":\"${NEXT_MAJOR}\",\"channel\":\"${UPDATE_CHANNEL}\"}"
+  echo "{\"ok\":true,\"local_version\":\"${LOCAL_VER}\",\"remote_version\":\"${REMOTE_VER}\",\"update_available\":$([ $HAS_UPDATE -eq 1 ] && echo true || echo false),\"ota_installable\":$([ $INSTALLABLE -eq 1 ] && echo true || echo false),\"release_url\":\"${RELEASE_URL}\",\"next_major_version\":\"${NEXT_MAJOR}\",\"channel\":\"${UPDATE_CHANNEL}\"$([ -n "$CHECK_MSG" ] && printf ',"message":"%s"' "$CHECK_MSG")}"
   return 0
 }
 

@@ -478,11 +478,16 @@ cJSON *ota_update_check(const cJSON *params) {
     add_release_notice(notice, remote_ver, has_update);
     int installable = cJSON_IsTrue(cJSON_GetObjectItem(notice, "ota_installable"));
     char msg[384];
+    ota_channel_t now;
+    read_channel(&now);
     if (has_update && !installable) {
         snprintf(msg, sizeof(msg), "v%s is available. It is not installed as an online update: install it with the "
                  "release bundle (%s).", remote_ver, cJSON_GetObjectItem(notice, "release_url")->valuestring);
     } else if (has_update) {
         snprintf(msg, sizeof(msg), "Update available: v%s (Current: v%s)", remote_ver, HARMONY_VERSION);
+    } else if (ota_no_way_back(HARMONY_VERSION, now.kind, has_update)) {
+        /* a development build on stable or beta, nothing offered: not "up to date" */
+        ota_no_way_back_message(HARMONY_VERSION, now.kind, msg, sizeof(msg));
     } else if (cJSON_GetObjectItem(notice, "next_major_version")->valuestring[0]) {
         const char *nv = cJSON_GetObjectItem(notice, "next_major_version")->valuestring;
         snprintf(msg, sizeof(msg), "Hub binaries and WebUI are up to date (v%s). v%s is available: install it with the "

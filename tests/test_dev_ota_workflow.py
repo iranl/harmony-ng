@@ -117,6 +117,11 @@ class DevOtaWorkflow(unittest.TestCase):
         c = self.jobs["comment"]
         self.assertEqual(c["permissions"], {"pull-requests": "write"})
         self.assertNotIn("title", yaml.safe_dump(c["steps"]), "the comment carries no attacker text")
+        # the way back: Stable, or Beta while the build's base is a pre-release, or the release bundle
+        text = "".join(s.get("run", "") for s in c["steps"])
+        self.assertIn("Stable releases", text)
+        self.assertIn("Beta (pre-releases)", text)
+        self.assertIn("release bundle", text)
 
     def test_plan_job(self):
         p = self.jobs["plan"]

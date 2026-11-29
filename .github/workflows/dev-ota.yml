@@ -301,6 +301,6 @@ jobs:
             echo
             echo "To test it on a v4 Hub (authentication on): web UI, System, Software Update, update channel \"Development build\", pick #$DEV_PR, then Install. Remotes are updated from the Remotes page afterwards."
             echo
-            echo "It is untested code that runs as root on the Hub and writes the flash and the kernel partition. Go back with the update channel \"Stable releases\" and Install (the release the build is based on, or a newer one). A build published before a newer release cannot be installed by a Hub that took that release: ask for a new build. Builds of closed pull requests are removed."
+            echo "It is untested code that runs as root on the Hub and writes the flash and the kernel partition. Go back with the update channel \"Stable releases\" and Install (the release the build is based on, or a newer one); while that base is only a pre-release, the channel \"Beta (pre-releases)\" has it instead, and when neither has it, install a release with the release bundle (build/deploy_hub.py). A build published before a newer release cannot be installed by a Hub that took that release: ask for a new build. Builds of closed pull requests are removed."
           } > "$RUNNER_TEMP/comment.md"
           gh pr comment "$DEV_PR" --repo "$REPO" --body-file "$RUNNER_TEMP/comment.md"

@@ -2119,7 +2119,7 @@ export default {
     "update_dev_refresh": "Recharger la liste",
     "update_dev_none": "Aucun build de pull request ou de branche n'est publié.",
     "update_dev_list_failed": "Impossible de charger les builds de développement : {error}",
-    "update_dev_warn": "Un build de développement est du code non testé. Il s'exécute en root sur le Hub et écrit sa mémoire flash et sa partition du noyau. Un défaut peut arrêter le Hub jusqu'à ce qu'une version soit installée par SSH avec le paquet de la version (deploy_hub.py). Une version plus ancienne peut lire autrement les réglages écrits par un build plus récent : sauvegardez d'abord la configuration. Pour revenir, choisissez Versions stables et installez la version sur laquelle le build est basé, ou une plus récente.",
+    "update_dev_warn": "Un build de développement est du code non testé. Il s'exécute en root sur le Hub et écrit sa mémoire flash et sa partition du noyau. Un défaut peut arrêter le Hub jusqu'à ce qu'une version soit installée par SSH avec le paquet de la version (deploy_hub.py). Une version plus ancienne peut lire autrement les réglages écrits par un build plus récent : sauvegardez d'abord la configuration. Pour revenir, choisissez Versions stables et installez la version sur laquelle le build est basé, ou une plus récente. Tant que cette base n'est qu'une préversion, c'est Bêta (préversions) qui l'a ; si aucun canal ne l'a, installez une version avec le paquet de la version.",
     "update_dev_build_pr": "pull request #{pr}",
     "update_dev_build_branch": "branche {branch}",
     "update_dev_build_nightly": "build nocturne de main",

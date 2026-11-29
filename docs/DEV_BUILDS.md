@@ -28,7 +28,12 @@ Roadmap task 6.14. The HTTP side is in [API.md, section 2.4](API.md#24-developme
    nightly moved on after the Hub update, update the Hub first.
 7. Going back: **Update channel** **Stable releases**, then **Install Update**. The Hub offers the
    release the build was based on, or a newer one, although its version is lower than the build's
-   (`4.0.0` after `4.0.0.57`). Then update the remotes the same way.
+   (`4.0.0` after `4.0.0.57`). Then update the remotes the same way. While that base is only a
+   pre-release (`main` is ahead of the stable branch between a pre-release and its release, and
+   after a version bump before its release), Stable releases has no such release: choose **Beta
+   (pre-releases)** instead, which has it once the pre-release is out; when neither channel has
+   it, install a release with the release bundle (`build/deploy_hub.py`). The check says so
+   instead of "up to date".
 
 What to expect:
 

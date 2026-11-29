@@ -260,4 +260,27 @@ static inline int ota_offer_rule(const char *installed, const char *candidate, i
     return OTA_OFFER_NO;
 }
 
+/* A development build is installed, the Hub follows stable or beta, and nothing is offered: the
+ * way back needs a release not older than the build's base, which the channel does not have yet
+ * (main's VERSION runs ahead of the stable branch while a pre-release is out, and after a bump
+ * before its release). The check says so instead of "up to date". */
+static inline int ota_no_way_back(const char *installed, int kind, int offered) {
+    return !offered && ota_version_is_dev(installed) && (kind == OTA_CH_STABLE || kind == OTA_CH_BETA);
+}
+
+/* The check's message in that case; update.sh do_check says the same */
+static inline void ota_no_way_back_message(const char *installed, int kind, char *out, size_t sz) {
+    char base[48];
+    while (*installed == 'v' || *installed == 'V') installed++;
+    ota_version_base(installed, base, sizeof(base));
+    if (kind == OTA_CH_BETA)
+        snprintf(out, sz, "v%s is a development build, and the Beta channel has no release of v%s or newer yet: "
+                 "nothing is offered. Install a release with the release bundle (deploy_hub.py), or wait for v%s.",
+                 installed, base, base);
+    else
+        snprintf(out, sz, "v%s is a development build, and the Stable channel has no release of v%s or newer yet: "
+                 "nothing is offered. While v%s is a pre-release, choose the Beta channel; otherwise install a release "
+                 "with the release bundle (deploy_hub.py).", installed, base, base);
+}
+
 #endif /* OTA_CHANNEL_H */

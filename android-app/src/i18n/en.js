@@ -2119,7 +2119,7 @@ export default {
     "update_dev_refresh": "Reload the list",
     "update_dev_none": "No pull request or branch build is published.",
     "update_dev_list_failed": "Could not load the development builds: {error}",
-    "update_dev_warn": "A development build is untested code. It runs as root on the Hub and writes its flash and its kernel partition. A fault can stop the Hub working until a release is installed over SSH with the release bundle (deploy_hub.py). Settings written by a newer build may not be read the same way by an older release: back up the configuration first. To go back, choose Stable releases and install: the release the build is based on, or a newer one.",
+    "update_dev_warn": "A development build is untested code. It runs as root on the Hub and writes its flash and its kernel partition. A fault can stop the Hub working until a release is installed over SSH with the release bundle (deploy_hub.py). Settings written by a newer build may not be read the same way by an older release: back up the configuration first. To go back, choose Stable releases and install: the release the build is based on, or a newer one. While that base is only a pre-release, Beta (pre-releases) has it instead; when neither channel has it, install a release with the release bundle.",
     "update_dev_build_pr": "pull request #{pr}",
     "update_dev_build_branch": "branch {branch}",
     "update_dev_build_nightly": "nightly build of main",
