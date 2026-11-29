@@ -2685,6 +2685,10 @@ paths:
         equad_id (the CC2544's EquadID for the slot, null when not known: 16417 = 0x4021
         touchscreen remotes, 16414 = 0x401E Smart Control, 16422 / 16423 Companion). A touchscreen
         remote is unknown until it reports its skin id. docs/API.md 7.1.
+        Per slot, ota_sent is the full version the last RF update sent while the remote's
+        three-field report matches its first three fields (a development build has a fourth),
+        else null; ota_available is true when the Hub's remote image is offered to the remote
+        (newer, or another version when either side is a development build). docs/API.md 2.4, 7.1.
         An address that is not known is the string "None". sync_pending_diff is a text for the
         user; it has a value also while sync_pending is false.
         When hub_rf does not run, hub_daemon answers this route, and every other /api/rf/*
@@ -2733,6 +2737,8 @@ paths:
                     has_screen: false
                     supports_ota: false
                     sw_version: "N/A"
+                    ota_sent: null
+                    ota_available: false
                     config_version: 0
                     battery:
                       percent: 95
@@ -2765,6 +2771,8 @@ paths:
                     has_screen: true
                     supports_ota: true
                     sw_version: "v2.0.2"
+                    ota_sent: null
+                    ota_available: true
                     remote_id: "20141001120000-000002"
                     config_version: 3
                     battery:
@@ -4344,6 +4352,15 @@ paths:
                 release_url: "https://github.com/iranl/harmony-ng/releases/tag/v2.1.1"
                 next_major_version: ""
                 channel: stable
+        '403':
+          description: The Hub follows a development channel (nightly, pr, branch) while authentication is off (every LAN client is an admin then); nothing is checked or started (docs/API.md 2.4)
+          content:
+            application/json:
+              example:
+                ok: false
+                status: auth_required
+                error: "Enable authentication before using a development build channel: a development build runs untested code as root on the Hub"
+                channel: nightly
     post:
       tags:
         - Updates & Maintenance
@@ -4383,6 +4400,15 @@ paths:
                 release_url: "https://github.com/iranl/harmony-ng/releases/tag/v2.1.1"
                 next_major_version: ""
                 channel: stable
+        '403':
+          description: The Hub follows a development channel (nightly, pr, branch) while authentication is off (every LAN client is an admin then); nothing is checked or started (docs/API.md 2.4)
+          content:
+            application/json:
+              example:
+                ok: false
+                status: auth_required
+                error: "Enable authentication before using a development build channel: a development build runs untested code as root on the Hub"
+                channel: nightly
 
   /api/update-apply:
     post:
@@ -4412,6 +4438,15 @@ paths:
                 ok: false
                 status: busy
                 error: A software update is already running
+        '403':
+          description: The Hub follows a development channel (nightly, pr, branch) while authentication is off (every LAN client is an admin then); nothing is checked or started (docs/API.md 2.4)
+          content:
+            application/json:
+              example:
+                ok: false
+                status: auth_required
+                error: "Enable authentication before using a development build channel: a development build runs untested code as root on the Hub"
+                channel: nightly
       requestBody:
         required: false
         description: |
