@@ -241,6 +241,10 @@ build_remote() {
     fi
 
     mkdir -p "$REPO_ROOT/remote/bin" "$REPO_ROOT/build/output/remote"
+    if [ ! -f "$REPO_ROOT/remote/bin/busybox" ]; then
+        echo "[-] Building ARM BusyBox for remote deployment..."
+        bash "$SCRIPT_DIR/build_busybox.sh" arm
+    fi
     echo "[-] Building remote_ui (ARM)..."
     "$ARM_CC" -static -Os -s -Wall -Ipayload/source -Ipayload/source/remote payload/source/remote/*.c payload/source/remote_stock_icons.c payload/source/mfg_id.c payload/source/timezone_db.c payload/source/cJSON.c payload/source/sha256.c payload/source/uclibc_static_locks.c -o "$REPO_ROOT/remote/bin/remote_ui" -lpthread -lm
     echo "[-] Building remote_sync (ARM)..."

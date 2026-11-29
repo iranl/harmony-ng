@@ -28,6 +28,7 @@ load_mod() {
 if [ "$KERNEL6" = 1 ]; then
   echo "[USB_ETH] Switching USB controller to Host mode (ChipIdea role)..."
   echo host > /tmp/harmony_usb_port_mode 2>/dev/null || true
+  killall -9 hub_usbwifi 2>/dev/null || true
   # the USB device side (HID + network gadget, udhcpd, hub_util usbhid) goes; usb_gadget.sh is
   # in the root file system, or on /cache for its fallback boot
   for _g in /usr/lib/kernel6/usb_gadget.sh /cache/kernel6/usb_gadget.sh; do
@@ -39,9 +40,9 @@ else
 insmod /lib/modules/2.6.31-g89d565c/kernel/drivers/usb/core/usbcore.ko 2>/dev/null || true
 
 echo "[USB_ETH] Switching USB controller to Host mode..."
-# Written first: from now on init.sh does not start usbhid again (see its 5.1)
+# Written first: from now on init.sh does not start usbhid or hub_usbwifi again
 echo host > /tmp/harmony_usb_port_mode 2>/dev/null || true
-killall -9 usbgadget usbhid 2>/dev/null || true
+killall -9 usbgadget usbhid hub_usbwifi 2>/dev/null || true
 # usbhid has the gadget open (it brings it up as soon as hub_usbwifi listens): a killed
 # usbhid may still hold it for a moment, and gadgetfs cannot go while it does
 _i=0

@@ -229,7 +229,7 @@ void query_paired_devices(void) {
             uint8_t pipe = (n < MAX_PAIRED_REMOTES) ? (uint8_t)(0x20 + 0x10 * k + n) : 0x03;
             uint8_t q[7] = {0x10, 0xFF, 0x83, 0xB5, pipe, 0x00, 0x00};
             rf_write_cmd(q, sizeof(q));
-            usleep(30000);
+            usleep(50000);
             if (n == MAX_PAIRED_REMOTES) break;
         }
     }
@@ -254,10 +254,26 @@ static void handle_rf_packet(const uint8_t *raw, size_t len) {
         pkt[1] = rf_pipe_to_slot(pkt[1]);
     }
 
+    uint8_t active_slot = 0;
     if (pkt[0] == 0x20 && (pkt[1] & 0x0F) > 0 && (pkt[1] & 0x0F) <= MAX_PAIRED_REMOTES) {
-        mark_remote_slot_active(pkt[1] & 0x0F);
+        active_slot = pkt[1] & 0x0F;
+        mark_remote_slot_active(active_slot);
     } else if (pkt[0] == 0x12 && pkt[1] >= 1 && pkt[1] <= MAX_PAIRED_REMOTES) {
-        mark_remote_slot_active(pkt[1]);
+        active_slot = pkt[1];
+        mark_remote_slot_active(active_slot);
+    }
+    if (active_slot >= 1 && active_slot <= MAX_PAIRED_REMOTES) {
+        paired_remote_t *pr = &g_paired_remotes[active_slot - 1];
+        if (!pr->rf_addr[0] && !pr->rf_addr[1] && !pr->rf_addr[2] && !pr->rf_addr[3]) {
+            static uint32_t s_last_addr_req_ms = 0;
+            uint32_t now_ms = (uint32_t)get_monotonic_ms();
+            if (now_ms - s_last_addr_req_ms > 2000) {
+                s_last_addr_req_ms = now_ms;
+                uint8_t pipe = rf_slot_to_pipe(active_slot);
+                uint8_t q[7] = {0x10, 0xFF, 0x83, 0xB5, (uint8_t)(0x30 + pipe - 1), 0x00, 0x00};
+                rf_write_cmd(q, sizeof(q));
+            }
+        }
     }
 
     if (g_debug_logging) {
@@ -459,6 +475,7 @@ static void handle_rf_packet(const uint8_t *raw, size_t len) {
                     if (sidx == 0 && has_addr) memcpy(g_paired_addr, &pkt[5], 4);
                     printf("[+] Slot %d RF Address: %02X %02X %02X %02X (active=%d)\n",
                            sidx + 1, pkt[5], pkt[6], pkt[7], pkt[8], g_paired_remotes[sidx].active);
+                    if (has_addr) rf_state_save_version_file(sidx + 1);
                 }
                 return;
             }

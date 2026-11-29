@@ -108,6 +108,9 @@ set_usb_port_mode() {
   [ -s "$WIFI_ADAPTER_FILE" ] && _mode=host
   [ "$(cat "$USB_MODE_FILE" 2>/dev/null)" = "none" ] && [ "$_mode" = "device" ] && return 0
   echo "$_mode" > "$USB_MODE_FILE" 2>/dev/null || true
+  if [ "$_mode" = "host" ] || [ "$_mode" = "none" ]; then
+    killall -9 hub_usbwifi 2>/dev/null || true
+  fi
 }
 
 # Load configuration with safe defaults

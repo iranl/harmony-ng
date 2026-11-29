@@ -57,6 +57,7 @@ start)
     ;;
 stop)
     kill "$(cat /var/run/udhcpd.gadget0.pid 2>/dev/null)" "$(cat /var/run/usbhid.pid 2>/dev/null)" 2>/dev/null
+    killall -9 hub_usbwifi 2>/dev/null || true
     sh "$0" down
     ;;
 up)

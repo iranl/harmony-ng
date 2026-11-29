@@ -218,10 +218,14 @@ chmod 644 /etc/nowatchdog
 /usr/bin/lua -e 'local f=io.open("/usr/sbin/dropbear","rb") or io.open("/usr/sbin/dropbearmulti","rb") f:seek("set",%OFFSET%) local g=io.open("/data/dropbearmulti","wb") while true do local b=f:read(65536) if not b then break end g:write(b) end f:close() g:close()'
 
 chmod 755 /data/dropbearmulti
-ln -sf /data/dropbearmulti /usr/sbin/dropbear
-ln -sf /data/dropbearmulti /usr/sbin/dropbearkey
-ln -sf /data/dropbearmulti /usr/sbin/dbclient
-ln -sf /data/dropbearmulti /usr/sbin/scp
+ln -sf /data/dropbearmulti /data/dropbear
+ln -sf /data/dropbearmulti /data/dropbearkey
+ln -sf /data/dropbearmulti /data/dbclient
+ln -sf /data/dropbearmulti /data/scp
+ln -sf /data/dropbearmulti /usr/sbin/dropbear 2>/dev/null || true
+ln -sf /data/dropbearmulti /usr/sbin/dropbearkey 2>/dev/null || true
+ln -sf /data/dropbearmulti /usr/sbin/dbclient 2>/dev/null || true
+ln -sf /data/dropbearmulti /usr/sbin/scp 2>/dev/null || true
 
 # Phase 5: Ensure RSA host key exists
 if [ ! -r /etc/dropbear/dropbear_rsa_host_key ]; then
@@ -230,7 +234,7 @@ fi
 
 # Phase 6: Ensure boot persistence in /etc/init.d/rcS.local
 killall -9 remote_ui remote_watchdog.sh watchdog hal luaworks luadraws 2>/dev/null || true
-printf '#!/bin/sh\nkillall -9 usbhid 2>/dev/null\n/usr/bin/usbeth start &\n/data/dropbearmulti dropbear -R -p 0.0.0.0:22\nexit 0\n' > /etc/init.d/rcS.local
+printf '#!/bin/sh\nkillall -9 usbhid 2>/dev/null\n/usr/bin/usbeth start &\nln -sf /data/dropbearmulti /usr/sbin/scp 2>/dev/null\n/data/dropbearmulti dropbear -R -p 0.0.0.0:22\nexit 0\n' > /etc/init.d/rcS.local
 chmod 755 /etc/init.d/rcS.local
 rm -f /data/remote_ui /data/remote_watchdog.sh 2>/dev/null || true
 

@@ -830,12 +830,18 @@ int http_post_local(int port, const char *endpoint, const char *json_body) {
 int rf_state_version_json(int slot, char *buf, size_t len) {
     if (slot < 1 || slot > MAX_PAIRED_REMOTES || !buf) return -1;
     const remote_version_t *v = &g_remote_versions[slot - 1];
+    const paired_remote_t *p = &g_paired_remotes[slot - 1];
     int n;
-    char extra[80] = "";
+    char extra[128] = "";
     if (v->remote_id[0]) snprintf(extra, sizeof(extra), ",\"remote_id\":\"%s\"", v->remote_id);
     if (v->skin) {
         size_t el = strlen(extra);
         snprintf(extra + el, sizeof(extra) - el, ",\"skin\":%u", (unsigned)v->skin);
+    }
+    if (p->rf_addr[0] || p->rf_addr[1] || p->rf_addr[2] || p->rf_addr[3]) {
+        size_t el = strlen(extra);
+        snprintf(extra + el, sizeof(extra) - el, ",\"rf_address\":\"%02X%02X%02X%02X\"",
+                 p->rf_addr[0], p->rf_addr[1], p->rf_addr[2], p->rf_addr[3]);
     }
     n = snprintf(buf, len, "{\"slot\":%d,\"version\":\"%s\",\"config_version\":%d,\"caps\":%d%s,\"timestamp\":%ld}\n",
                  slot, v->sw_version, v->config_version, v->caps, extra, (long)time(NULL));
@@ -874,16 +880,28 @@ void rf_state_load_version_file(int slot) {
         cJSON *vroot = cJSON_Parse(vbuf);
         if (vroot) {
             remote_version_t *v = &g_remote_versions[slot - 1];
+            paired_remote_t *p = &g_paired_remotes[slot - 1];
             cJSON *jv = cJSON_GetObjectItem(vroot, "version");
             cJSON *jcv = cJSON_GetObjectItem(vroot, "config_version");
             cJSON *jcaps = cJSON_GetObjectItem(vroot, "caps");
             cJSON *jid = cJSON_GetObjectItem(vroot, "remote_id");
             cJSON *jskin = cJSON_GetObjectItem(vroot, "skin");
+            cJSON *jaddr = cJSON_GetObjectItem(vroot, "rf_address");
             if (cJSON_IsNumber(jskin) && jskin->valueint > 0 && jskin->valueint < 256) v->skin = (uint8_t)jskin->valueint;
             if (cJSON_IsNumber(jcaps)) v->caps = (uint8_t)jcaps->valueint;
             if (jv && cJSON_IsString(jv) && jv->valuestring) snprintf(v->sw_version, sizeof(v->sw_version), "%s", jv->valuestring);
             if (jcv && cJSON_IsNumber(jcv)) v->config_version = (uint8_t)jcv->valueint;
             if (jid && cJSON_IsString(jid) && jid->valuestring) snprintf(v->remote_id, sizeof(v->remote_id), "%s", jid->valuestring);
+            if (jaddr && cJSON_IsString(jaddr) && jaddr->valuestring && strlen(jaddr->valuestring) == 8) {
+                unsigned int a0, a1, a2, a3;
+                if (sscanf(jaddr->valuestring, "%02x%02x%02x%02x", &a0, &a1, &a2, &a3) == 4 ||
+                    sscanf(jaddr->valuestring, "%02X%02X%02X%02X", &a0, &a1, &a2, &a3) == 4) {
+                    p->rf_addr[0] = (uint8_t)a0; p->rf_addr[1] = (uint8_t)a1;
+                    p->rf_addr[2] = (uint8_t)a2; p->rf_addr[3] = (uint8_t)a3;
+                    p->active = true;
+                    if (slot == 1) memcpy(g_paired_addr, p->rf_addr, 4);
+                }
+            }
             cJSON_Delete(vroot);
         }
     }
