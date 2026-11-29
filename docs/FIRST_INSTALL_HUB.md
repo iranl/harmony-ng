@@ -183,7 +183,7 @@ The installer automatically:
    Download official remote firmware, extract 1,350 icons, and build icons.tar.gz now? [Y/n]
    ```
    If confirmed, it downloads the official Elite firmware (`remote_111_4.15.330.hfw2`), extracts the device & activity icons (about 1,350) from the internal SquashFS filesystem (7-Zip must be installed), packages them into that archive, and stages them to `/cache/icons.tar.gz` on the Hub. Without 7-Zip, or when you answer `n`, the deploy goes on and leaves the Hub's icons as they are.
-6. Restarts the services (`init.sh restart`) and checks with `pidof`, for up to about 11 s, that a Hub daemon runs (`hub_daemon`, `hub_rf` or `hub_btstack`). With `--reboot` it reboots the Hub and checks nothing. It requests no API: open `http://<YOUR_HUB_IP>:8089` to check the Hub answers.
+6. Restarts the services (`init.sh restart`) and checks with `pidof`, for up to 60 s, that a new `hub_daemon` runs (one that was not running before the restart). When the Hub stops answering over SSH during that wait, it says so. With `--reboot` it reboots the Hub and checks nothing; with `--webui-only` it restarts nothing (only flushes the flash). It requests no API: open `http://<YOUR_HUB_IP>:8089` to check the Hub answers.
 
 The installer also changes the Hub outside `/data/harmony` and removes old files, on every run:
 - links every BusyBox applet into `/cache/bin` and removes the links to it that older versions made in `/usr/bin` (a login shell has `/cache/bin` on its PATH; a command sent over ssh without one has only the stock applets, so call `/cache/bin/busybox <applet>` there), writes `/etc/profile.d/00-harmony.sh` (PATH) and rewrites `/root/.profile` and `/home/root/.profile`;

@@ -168,6 +168,8 @@ class HubDeployer:
         self.dev_btstack = dev_btstack
 
         self.deploy_failures: list[str] = []
+        # the last wait_for_services() ended with polls that found no SSH connection
+        self.hub_unreachable = False
         self.remote_hashes: dict[str, str] = {}
         self.staged_ram_bb = False
         # Set once the Hub's services were stopped, cleared when the last step started them again
@@ -403,6 +405,8 @@ class HubDeployer:
                 procs = self.wait_for_services()
                 if procs:
                     print(f"[!] Hub services running again (PIDs: {procs}), with the files deployed so far.", file=sys.stderr)
+                elif self.hub_unreachable:
+                    print(f"[-] Hub services not confirmed: {self.services_not_back()}", file=sys.stderr)
                 else:
                     print(f"[-] Hub services are NOT running. Start them with: ssh {self.hub_user}@{self.hub_host} /data/harmony/init.sh start", file=sys.stderr)
 
@@ -413,19 +417,38 @@ class HubDeployer:
         out = self.run_ssh(f"pidof {self.SERVICES} 2>/dev/null || true").stdout
         return set(out.split())
 
+    # ssh's own exit status: no connection (the command itself always ends with "|| true")
+    SSH_FAILED = 255
+
     def wait_for_services(self, old: frozenset[str] = frozenset(), timeout: float = 60) -> str:
         """PIDs of the Hub daemons once hub_daemon runs as a new process (not one of old, the PIDs
-        from before the restart), or "" after timeout seconds. "init.sh restart" stops the old
-        ones first (up to about 10 s: plugins get 5 s to end) and the start takes a few more
-        seconds: a check after 11 s found none on a healthy Hub, or found the old ones."""
+        from before the restart), or "" once timeout seconds have passed. "init.sh restart" stops
+        the old ones first (up to about 10 s: plugins get 5 s to end) and the start takes a few
+        more seconds: a check after 11 s found none on a healthy Hub, or found the old ones.
+        The limit is time, not a count of polls: a poll of a Hub that no longer answers takes the
+        SSH connect timeout. self.hub_unreachable tells afterwards whether the last polls found
+        no SSH connection."""
+        self.hub_unreachable = False
+        end = time.monotonic() + timeout
         time.sleep(3)
-        for attempt in range(int(timeout // 2)):
-            if attempt:
-                time.sleep(2)
-            out = self.run_ssh("pidof hub_daemon 2>/dev/null || true").stdout.split()
-            if any(p not in old for p in out):
+        failed = 0
+        while True:
+            res = self.run_ssh("pidof hub_daemon 2>/dev/null || true")
+            failed = failed + 1 if res.returncode == self.SSH_FAILED else 0
+            if res.returncode == 0 and any(p not in old for p in res.stdout.split()):
                 return " ".join(sorted(self.service_pids(), key=int))
+            if time.monotonic() + 2 >= end:
+                break
+            time.sleep(2)
+        self.hub_unreachable = failed >= 2
         return ""
+
+    def services_not_back(self) -> str:
+        """Why wait_for_services() found no new hub_daemon"""
+        if self.hub_unreachable:
+            return (f"the Hub no longer answers over SSH ({self.hub_host}). Check that it is powered and on the "
+                    "network; if it stays unreachable, unplug it and plug it in again.")
+        return "hub_daemon did not start again within 60 s of the restart. Check /tmp/harmony-init.log on the Hub."
 
     FLUSH_CMD = "/data/harmony/bin/hub_sync 2>/dev/null || /cache/bin/sync 2>/dev/null || sync 2>/dev/null || true"
 
@@ -443,15 +466,17 @@ class HubDeployer:
     def finish_services(self) -> bool:
         """Step 5: reboot, hot restart, or (web UI only) just flush the flash. False when the
         services did not come back after a restart."""
-        # Safe reboot OR hot service restart (none for the web UI alone: hub_daemon reads the
-        # files in /cache/www at each request, so the new ones are served at once). Not a reboot
-        # while the Hub's last update left the kernel partition incomplete (update.sh,
-        # /tmp/harmony_kernel_incomplete): safe_reboot.sh refuses then, and the services would
-        # stay stopped
+        # Safe reboot OR hot service restart (none for the web UI alone: hub_daemon keeps the
+        # files of /cache/www in a cache that looks at each file's size and time at most every
+        # 2 s, so the new ones are served within 2 s). Not a reboot while the Hub's last update
+        # left the kernel partition incomplete (update.sh, /tmp/harmony_kernel_incomplete):
+        # safe_reboot.sh refuses then, and the services would stay stopped
         reboot = self.reboot_hub
         if reboot and not self.dry_run and self.kernel_incomplete():
+            instead = ("the services keep running (web UI only)" if self.webui_only
+                       else "the services restart instead")
             print("[!] The Hub's last update could not write the kernel: the kernel partition is incomplete and a "
-                  "restart would not come back. No reboot: the services restart instead. Run the update again "
+                  f"restart would not come back. No reboot: {instead}. Run the update again "
                   "(web UI: Install Update), or tools/install_kernel6.py from a PC.", file=sys.stderr)
             reboot = False
         if self.dry_run:
@@ -468,7 +493,7 @@ class HubDeployer:
             self.run_ssh(self.FLUSH_CMD)
             procs = " ".join(sorted(self.service_pids(), key=int))
             if procs:
-                print(f"=== Web UI deployed to {self.hub_host}: served now, no restart (PIDs: {procs}). ===")
+                print(f"=== Web UI deployed to {self.hub_host}: served within 2 s, no restart (PIDs: {procs}). ===")
             else:
                 print(f"[!] Web UI deployed to {self.hub_host}, but no Hub service is running: start them with "
                       f"ssh {self.hub_user}@{self.hub_host} /data/harmony/init.sh start", file=sys.stderr)
@@ -493,8 +518,7 @@ class HubDeployer:
             if procs:
                 print(f"=== Deployment to {self.hub_host} Complete! Hub services running (PIDs: {procs}). ===")
             else:
-                print(f"[-] Deployment to {self.hub_host}: files copied, but hub_daemon did not start again "
-                      f"within 60 s of the restart. Check /tmp/harmony-init.log on the Hub.", file=sys.stderr)
+                print(f"[-] Deployment to {self.hub_host}: files copied, but {self.services_not_back()}", file=sys.stderr)
                 return False
         return True
 
@@ -917,6 +941,17 @@ class HubDeployer:
         if self.dry_run and not self.www_dir.is_dir():
             print(f"    [dry-run] {self.www_dir} does not exist: web UI files not compared")
         else:
+            # The web UI files, the page itself (index.html*) last, then the purge of the old
+            # assets: with --webui-only the services keep running, and a page loaded during the
+            # upload still finds the bundle its index.html names
+            uploads = sorted(
+                (pathlib.Path(root) / f for root, _, files in os.walk(self.www_dir) for f in files),
+                key=lambda w: (w.parent == self.www_dir and w.name.startswith("index.html"),
+                               w.relative_to(self.www_dir).as_posix()))
+            for wfile in uploads:
+                rel = wfile.relative_to(self.www_dir).as_posix()
+                self.deploy_file_if_changed(wfile, f"/cache/www/{rel}", "644")
+
             # Purge obsolete assets on Hub
             remote_assets_res = self.run_ssh("for f in /cache/www/assets/*; do [ -f \"$f\" ] && echo \"${f##*/}\"; done; true")
             for r_file in remote_assets_res.stdout.splitlines():
@@ -927,13 +962,6 @@ class HubDeployer:
                     else:
                         print(f"    [-] Purging obsolete asset: {r_file}")
                         self.run_ssh(f"rm -f '/cache/www/assets/{r_file}' 2>/dev/null || true")
-
-            # Deploy WebUI files
-            for root, _, files in os.walk(self.www_dir):
-                for f in files:
-                    wfile = pathlib.Path(root) / f
-                    rel = wfile.relative_to(self.www_dir).as_posix()
-                    self.deploy_file_if_changed(wfile, f"/cache/www/{rel}", "644")
 
         # Icon archive
         if not self.icons_tar.is_file() and self.dry_run:
