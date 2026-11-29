@@ -438,6 +438,7 @@ void *rf_ota_sender_worker(void *arg) {
             unlink(ota_path);
             unlink(manifest_path);
             unlink("/tmp/remote_manifest.json.sig");
+            unlink(RF_OTA_IMAGE_RECORD);
         }
     }
 

@@ -795,7 +795,6 @@ export class HarmonyAppRemotesRf extends HarmonyAppRemotesScreen {
         const selected = this.updateChannelSelect === o.value;
         o.style.display = info.dev_channel_available || selected ? '' : 'none';
         o.disabled = !info.dev_channel_allowed && !selected;
-        o.title = info.dev_channel_refusal || '';
       }
       if (document.activeElement !== sel && !this.devPicking) sel.value = this.updateChannelSelect;
     }

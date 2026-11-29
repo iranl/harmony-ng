@@ -96,7 +96,6 @@ await check('authentication off: the development options are disabled with the r
   const nightly = opts.find(o => o.value === 'nightly');
   assert.equal(nightly.disabled, true);
   assert.equal(nightly.style.display, '');
-  assert.equal(nightly.title, 'Enable authentication first');
   assert.equal(document.getElementById('updateDevNotice').textContent, 'Enable authentication first');
   assert.equal(app.devInvolved, false);
 });

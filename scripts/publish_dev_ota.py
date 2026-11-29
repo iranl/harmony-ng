@@ -220,7 +220,7 @@ def folder_size(path: Path) -> int:
     return sum(p.stat().st_size for p in path.rglob("*") if p.is_file() and not p.is_symlink())
 
 
-def retention(index: list[dict], tree: Path, open_prs: set[int] | None, branches: set[str] | None,
+def retention(index: list[dict], open_prs: set[int] | None, branches: set[str] | None,
               keep: str) -> tuple[list[dict], list[str]]:
     """The entries kept and the folders that go. keep: the folder just published (always kept)."""
     kept, gone = [], []
@@ -274,7 +274,7 @@ def sweep(args, current: Path, out: Path) -> list[str]:
     if "main" not in branches:
         raise PublishError("the branch list has no main: the listing failed, nothing is removed")
     index = read_index(current)
-    kept, gone = retention(index, current, open_prs, branches, "")
+    kept, gone = retention(index, open_prs, branches, "")
     if not gone:
         return []
     if out.exists():
@@ -376,7 +376,7 @@ def publish(args, current: Path, out: Path) -> dict:
         if open_prs is not None and kind == "pr" and int(args.pr) not in open_prs:
             raise PublishError(f"pull request {args.pr} is not in the list of open pull requests: the listing failed "
                                "or it was closed meanwhile")
-        kept, gone = retention(index, out, open_prs, branches, folder)
+        kept, gone = retention(index, open_prs, branches, folder)
         # 250 MB in all: the oldest pull request and branch builds go first
         def total(entries):
             return size + sum(int(b.get("size") or 0) for b in entries)
