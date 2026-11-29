@@ -2455,7 +2455,7 @@ it and answers `400` "value required" without; a list or `num_repeats` with such
 same way), `bt_key` (`key`, `keyAction`, `target`), `bt_text`,
 `bt_mouse`, `rf_wake` (`slot`), `rf_sleep` (`slot`), `sync`, `ir_raw` (fields of 5.4),
 `ir_capture` (`enabled`, 5.5; the reply carries `enabled`),
-`update_check`, `update_apply`, `activity_help`, `activity_help_answer` (10.6a, 10.6b).
+`update_check`, `update_status`, `update_apply`, `activity_help`, `activity_help_answer` (10.6a, 10.6b).
 
 Reply on `<base>/cmd/response`:
 ```json
@@ -2469,6 +2469,7 @@ Codes and errors equal the REST ones (400 bad input, 404 not found, 409 busy for
 `ir_raw`, the update and Help fields), on MQTT next to `ok`:
 ```json
 {"type": "cmd_response", "id": "u1", "action": "update_check", "ok": true, "current_version": "2.3.0", "remote_version": "2.4.0", "update_available": true, "updating": false, "message": "Update available: v2.4.0 (Current: v2.3.0)", "...": "..."}
+{"type": "cmd_response", "id": "u2", "action": "update_status", "ok": true, "current_version": "2.3.0", "updating": true, "update_state": "running", "update_step": "[*] Checking for unified Hub package", "...": "..."}
 ```
 Malformed JSON is answered with `code` 400 when an `id` can be recovered, otherwise logged.
 
@@ -2836,7 +2837,7 @@ while another transition runs (REST 4.3). Errors: `400` `activity required`, `50
 command is released first). `cancel_commands` drops the jobs only, with the same reply; it needs
 the rights of `send_command`.
 
-#### 10.6a Firmware Update Check and Install
+#### 10.6a Firmware Update Check, Status and Install
 `update_check` runs the check of `POST /api/update-check` (optional `repo`, `token`,
 `remote_version`, as there) and answers with the fields of `GET /api/update-status` read after the
 check, plus the check's `message`. The check runs `update.sh check` or downloads the published
@@ -2869,6 +2870,19 @@ fields:
 {"type": "ack", "action": "update_apply", "msgId": 42, "ok": false, "code": 409,
  "error": "An activity switch is running: start the update again when it has finished",
  "status": "activity_switch", "busy": true, "sending": true, "queued": null}
+```
+`update_status` is `GET /api/update-status` (2.1): it answers at once with that object's fields
+(`updating`, `update_state`, `update_step`, `update_target`, `update_error`, the versions) and
+runs nothing (no `update.sh`, no network). The same role as the REST route: admin (a user-role
+token gets `403`).
+```json
+{"action": "update_status", "msgId": 43}
+```
+**Response**:
+```json
+{"type": "ack", "action": "update_status", "ok": true, "msgId": 43, "current_version": "2.3.0",
+ "remote_version": "2.4.0", "update_available": true, "updating": true, "update_state": "running",
+ "update_step": "[*] Checking for unified Hub package", "...": "..."}
 ```
 
 #### 10.6b Activity Help
@@ -3335,7 +3349,8 @@ With authentication on, each request is checked before its route runs:
   (`/api/activity`), `stop_activity`/`power_off` (`/api/poweroff`),
   `cancel_activity`/`reset_interlock` (`/api/activity-cancel`), `bt_key`, `bt_text`, `bt_mouse`,
   `ir_raw`. `ir_capture`, `rf_wake`, `rf_sleep`, `sync`, `update_check`, `update_apply`,
-  `activity_help` and `activity_help_answer` are admin only.
+  `activity_help` and `activity_help_answer` are admin only, and so is `update_status`, whose twin
+  `GET /api/update-status` is not in the `GET` row.
 - A personal access token never has more rights than the account that created it (11.3).
 
 ### 11.6 Account and token routes

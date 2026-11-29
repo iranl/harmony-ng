@@ -170,6 +170,7 @@ paths:
           rf_sleep: {reply: ack, fields: [slot], description: "As POST /api/rf/sleep (slot 1 to 6, default 1)"}
           sync: {reply: ack, description: As POST /api/sync}
           update_check: {reply: ack, fields: [repo, token, remote_version], description: As POST /api/update-check}
+          update_status: {reply: ack, description: "As GET /api/update-status (same fields and role); reads the state only, runs nothing"}
           update_apply: {reply: ack, fields: [repo, token], description: As POST /api/update-apply}
           activity_help: {reply: ack, fields: [activity, dry_run], description: As POST /api/activity/help}
           activity_help_answer: {reply: ack, fields: [device, "on"], description: As POST /api/activity/help/answer}

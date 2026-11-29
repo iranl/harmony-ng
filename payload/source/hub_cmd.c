@@ -413,6 +413,9 @@ cJSON *hub_cmd_execute_from(const cJSON *req, int role, int origin) {
         if (rest_path && !http_auth_is_user_role_permitted("POST", rest_path)) {
             return ack(req, action, 0, 403, "Forbidden: Admin access required");
         }
+        if (strcmp(action, "update_status") == 0 && !http_auth_is_user_role_permitted("GET", "/api/update-status")) {
+            return ack(req, action, 0, 403, "Forbidden: Admin access required");
+        }
     }
 
     if (strcmp(action, "ping") == 0) {
@@ -703,6 +706,13 @@ cJSON *hub_cmd_execute_from(const cJSON *req, int role, int origin) {
             return ack(req, action, 0, 500, "could not start the update check");
         }
         return NULL; /* hub_cmd_poll delivers the reply */
+    }
+    if (strcmp(action, "update_status") == 0) {
+        /* GET /api/update-status: reads the state, runs nothing */
+        cJSON *st = ota_update_status();
+        cJSON *r = ack_with(req, action, st ? 200 : 500, st);
+        cJSON_Delete(st);
+        return r;
     }
     if (strcmp(action, "update_apply") == 0) {
         cJSON *blocked = ota_update_apply_blocked();
