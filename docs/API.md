@@ -205,7 +205,9 @@ Returns active network interface, Wi-Fi (`ath0`), USB Ethernet (`eth0`/`usb0`), 
     Hub's Wi-Fi now (found at boot and still plugged in). An older Hub reports neither.
   - `wifi_fallbacks`: the SSIDs of the Wi-Fi networks stored after the Hub's own one, best first
     (a test or save keeps the previous network as a fallback, `POST /api/wifi-save`); empty when
-    there is none. `POST /api/wifi-forget` removes one.
+    there is none. A name that is not UTF-8 text without control bytes is listed in wpa_cli's
+    escaped form (`Ca\xe9`). `POST /api/wifi-forget` removes one. An older Hub does not report
+    the field (a save there replaces the network).
   - `ifconfig`: the text output of `/sbin/ifconfig` (at most 8191 bytes). The Hub gives the program
     1 s and then kills it: the text then holds what it printed until then, empty when nothing.
 
@@ -2534,12 +2536,15 @@ Saves Wi-Fi credentials to `/etc/wpa_supplicant.conf` and `/etc/wpa_supplicant.a
   ```
 - **Response `200 OK`**: `{"ok": true, "message": "Wi-Fi settings verified and applied"}`
 - **Response `400 Bad Request`**: `{"ok": false, "error": "Wi-Fi test connection failed: Connection timed out (AP unreachable or handshake failed). Settings not changed."}`
+- **Response `409`**: another Wi-Fi test, save or forget runs (`"Another Wi-Fi test is running, try again in a few seconds"`); nothing was written.
 - **Response `500`**: the two files could not be written.
 - **The previous networks**: a save (or a successful test) does not delete the network stored
   before: it stays as a fallback of lower priority, which wpa_supplicant joins when the new one
   is not there (the Hub scans every few minutes while on a fallback, to go back). At most two
-  are kept: the network used before, and a 2.4 GHz one when neither of the two is (a network
-  stored before the band tags counts as 2.4 GHz), so the built-in radio always has a network
+  are kept: the network used before (the one the Hub is connected to, when it is stored; else
+  the one of highest priority), and a 2.4 GHz one when neither of the two is (a network stored
+  before the band tags counts as 2.4 GHz; a network saved without a test through the USB
+  adapter, band unknown, is taken for a 5 GHz one), so the built-in radio always has a network
   after a USB Wi-Fi adapter is unplugged. An open network is never kept. They are listed in
   `wifi_fallbacks` of `GET /api/network-status`; `POST /api/wifi-forget` removes one.
 - **`keep_password`**: with an empty password, the key stored for the network named in `ssid`
@@ -2550,13 +2555,13 @@ Saves Wi-Fi credentials to `/etc/wpa_supplicant.conf` and `/etc/wpa_supplicant.a
 #### `POST /api/wifi-forget`
 Removes a stored fallback network (one listed in `wifi_fallbacks` of `GET /api/network-status`)
 from both wpa_supplicant files and from the running wpa_supplicant (by its network id, so the link
-stays up; for a name with a quote, a backslash or a control byte it reads the files again, which
-drops the link for a moment). Admin only.
+stays up). The SSID is the name's text, or the escaped form `wifi_fallbacks` shows for a name
+that is not UTF-8 text. Admin only.
 - **Request Body**: `{"ssid": "OldNetwork"}`
 - **Response `200 OK`**: `{"ok": true, "message": "Wi-Fi network forgotten"}`
 - **Response `400`**: no SSID, or the SSID is the Hub's own network (the first one: save another
   network to replace it) or the network the Hub is connected to now.
-- **Response `404`**: that SSID is not stored. **`409`**: a Wi-Fi test or save runs. **`500`**:
+- **Response `404`**: that SSID is not stored. **`409`**: a Wi-Fi test, save or forget runs. **`500`**:
   the files could not be written (both keep their content).
 
 #### Wi-Fi over USB (no HTTP)
