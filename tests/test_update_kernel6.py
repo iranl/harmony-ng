@@ -623,7 +623,7 @@ class InstallRoomKb(unittest.TestCase):
         text = SCRIPT.read_text()
         bins = re.search(r"^BUNDLE_BINS=.*$", text, re.M).group(0)
         funcs = "".join(function_text(n) for n in ("file_md5", "pkg_dropbear", "has_ed25519_user_key",
-                                                  "icons_dest", "install_room_kb"))
+                                                  "icons_dest", "www_room_bytes", "install_room_kb"))
         body = re.sub(r"(?<![\w/.-])/(data|cache|etc)/", lambda m: f"{r}{m.group(0)}", bins + "\n" + funcs)
         (r / "f.sh").write_text(body + '\ninstall_room_kb "$1"\n')
         self.pkg = r / "pkg"

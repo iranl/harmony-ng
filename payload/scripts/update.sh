@@ -334,6 +334,29 @@ install_bundle() {
   return 0
 }
 
+# www_room_bytes PKGWWW: the bytes the web UI install (do_apply step E) adds to /cache/www, from
+# file sizes: each package file adds its size less that of the installed file it replaces, and
+# the old hashed bundles and assets/icons that step E removes first count as freed when the
+# package does not bring them back. So an unchanged web UI adds 0 (du compared 4 KB pages in /tmp
+# with 512-byte blocks on JFFS2: 24 KB of growth for the same files).
+www_room_bytes() {
+  {
+    (cd "$1" && find . -type f) | while read -r _wf; do
+      _wf=${_wf#./}
+      _wo=0
+      [ -f "/cache/www/$_wf" ] && _wo=$(wc -c < "/cache/www/$_wf")
+      echo $(( $(wc -c < "$1/$_wf") - _wo ))
+    done
+    for _wf in /cache/www/assets/index-*.js* /cache/www/assets/web-*.js*; do
+      [ -f "$_wf" ] && [ ! -e "$1/assets/${_wf##*/}" ] && echo $(( 0 - $(wc -c < "$_wf") ))
+    done
+    [ -d /cache/www/assets/icons ] && (cd /cache/www/assets/icons && find . -type f) | while read -r _wf; do
+      _wf=${_wf#./}
+      [ -e "$1/assets/icons/$_wf" ] || echo $(( 0 - $(wc -c < "/cache/www/assets/icons/$_wf") ))
+    done
+  } | awk '{ s += $1 } END { print s + 0 }'
+}
+
 # install_room_kb PKG: the KB the package install needs on flash beyond what is there, walking
 # the files in the order install_bundle writes them, with install_file's own rules: a file that is
 # already installed (same MD5, not a link) is skipped and needs nothing; a destination that is a
@@ -382,10 +405,9 @@ install_room_kb() {
   _irk "$_irk_pkg/bin/busybox" /cache/bin/busybox
   [ "$(icons_dest)" = /cache/icons.tar.gz ] && _irk "$_irk_pkg/icons.tar.gz" /cache/icons.tar.gz
   if [ -d "$_irk_pkg/www" ] && [ "$_irk_part" != data ]; then
-    _w=$(du -sk "$_irk_pkg/www" 2>/dev/null | awk '{ print $1 }')
-    _ow=$(du -sk /cache/www 2>/dev/null | awk '{ print $1 }')
-    if [ "${_w:-0}" -gt "${_ow:-0}" ]; then
-      _grow=$((_grow + (_w - ${_ow:-0}) * 1024))
+    _w=$(www_room_bytes "$_irk_pkg/www")
+    if [ "${_w:-0}" -gt 0 ]; then
+      _grow=$((_grow + _w))
       [ "$_grow" -gt "$_peak" ] && _peak=$_grow
     fi
   fi

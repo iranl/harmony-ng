@@ -245,7 +245,8 @@ class UpdateApply(unittest.TestCase):
                 out[rel] = md5(p)
         return out
 
-    def run_apply(self, fail_cp: str = "", data_budget: int = 0, cache_budget: int = 0) -> subprocess.CompletedProcess[str]:
+    def run_apply(self, fail_cp: str = "", data_budget: int = 0, cache_budget: int = 0,
+                  extra_env: dict | None = None) -> subprocess.CompletedProcess[str]:
         env = {
             "PATH": f"{self.root / 'fakebin'}:/usr/bin:/bin",
             "UPD_SERVE": str(self.root / "serve"),
@@ -255,6 +256,7 @@ class UpdateApply(unittest.TestCase):
             "UPD_CACHE_DIR": str(self.root / "cache"),
             "UPD_CACHE_BUDGET": str(cache_budget) if cache_budget else "",
             "UPD_DF_DEV": self.df_dev,
+            **(extra_env or {}),
         }
         return subprocess.run(["sh", str(self.script), "apply", REPO], capture_output=True, text=True, timeout=60, env=env)
 
@@ -551,6 +553,49 @@ class UpdateApply(unittest.TestCase):
         self.assertEqual((self.data / "bin/hub_daemon").read_text(), self.new_files["bin/hub_daemon"])
         self.assertEqual(self.version(), NEW_VER)
         self.assertEqual(self.leftovers(), [])
+
+    # the web UI of the published ota4 package (2026-11-28): 11 files, 603056 bytes
+    OTA4_WWW = {"index.html.gz": 55564, "favicon.png": 8674, "assets/index-CkvtkMDy.js.gz": 396919,
+                "assets/index-vFdYY64e.css.gz": 10966, "assets/web-C_i6qeyM.js.gz": 540,
+                "assets/web-BZiN7ClM.js.gz": 456, "assets/favicon-CEo-G7Yu.png": 8674,
+                "assets/remote_render.wasm.gz": 98134, "assets/remote_preview.js.gz": 5212,
+                "assets/remote_render.js.gz": 17758, "assets/icons/switch.png": 159}
+    # du as on the Hub: 4 KB pages for a file in /tmp (RAM), 512-byte blocks on JFFS2
+    FAKE_DU = """#!/bin/sh
+for p; do
+  case "$p" in -*) continue ;; esac
+  case "$p" in "$UPD_TMP_DIR"/*) b=4096 ;; *) b=512 ;; esac
+  kb=$(find "$p" -type f -printf '%s\\n' | awk -v b=$b '{ s += int(($1 + b - 1) / b) * b } END { print int((s + 1023) / 1024) }')
+  printf '%s\\t%s\\n' "$kb" "$p"
+done
+"""
+
+    def test_unchanged_web_ui_needs_no_room(self):
+        """The release's web UI equals the installed one (the published ota4 files): nothing is
+        written, so /cache needs nothing. Before, du compared 4 KB pages in /tmp with 512-byte
+        blocks on JFFS2: 616 against 592 KB, 24 KB of "growth", and a /cache with 40 KB free was
+        refused (88 KB needed)"""
+        self.full_cache()
+        self.stock_layout()
+        self.write(self.root / "fakebin/du", self.FAKE_DU, 0o755)
+        for rel in [r for r in self.new_files if r.startswith("www/")]:
+            del self.new_files[rel]
+        for f in (self.root / "cache/www").rglob("*"):
+            if f.is_file():
+                f.unlink()
+        for rel, size in self.OTA4_WWW.items():
+            body = "".join(chr(97 + (i * 7 + len(rel)) % 26) for i in range(size))
+            self.new_files["www/" + rel] = body
+            self.write(self.root / "cache/www" / rel, body)
+        del self.new_files["bin/busybox"]
+        self.serve_bundle()
+        used = sum(f.stat().st_size for f in (self.root / "cache").rglob("*") if f.is_file())
+        budget = used + 40 * 1024
+        r = self.run_apply(cache_budget=budget, data_budget=self.data_used() + 4 * 1024 * 1024,
+                           extra_env={"UPD_TMP_DIR": str(self.root / "tmp")})
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertNotIn("on /cache", r.stdout)
+        self.assertEqual(self.version(), NEW_VER)
 
     def test_room_check_follows_the_peak(self):
         """The check asks for the highest point of the one-at-a-time install (plus 64 KB), not
