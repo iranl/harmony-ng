@@ -1,5 +1,6 @@
 /* Number pad: the page right of the running activity's commands (a right-to-left swipe opens it,
- * a left-to-right swipe or Back returns, as the stock remote's activity pages do). Its keys are
+ * a left-to-right swipe returns, as the stock remote's activity pages do; Back returns only where
+ * the bottom keys drive the screen, with touch on it goes to the Hub). Its keys are
  * the hard keys of the remotes with a number pad: the Hub maps them with the activity's key map,
  * so a number key needs no on-screen button and the web UI edits them as keys. */
 #include "remote_ui.h"
@@ -39,11 +40,23 @@ static void cell_rect(int n, int *x, int *y) {
     *y = NUMPAD_Y + (n / NUMPAD_COLS) * (NUMPAD_CELL_H + NUMPAD_GAP);
 }
 
+/* The activity the pad was opened for: its keys are that activity's */
+static char s_numpad_activity[sizeof(g_active_activity_id)];
+
+static bool activity_running(void) {
+    return g_active_activity_id[0] && strcmp(g_active_activity_id, "-1") != 0;
+}
+
 bool numpad_open(void) {
-    if (!g_active_activity_id[0] || strcmp(g_active_activity_id, "-1") == 0) return false;
+    if (!activity_running()) return false;
+    snprintf(s_numpad_activity, sizeof(s_numpad_activity), "%s", g_active_activity_id);
     g_current_view = VIEW_NUMPAD;
     if (g_numpad_sel < 0 || g_numpad_sel >= NUMPAD_KEYS) g_numpad_sel = 0;
     return true;
+}
+
+bool numpad_is_for(const char *act_id) {
+    return act_id && act_id[0] && strcmp(act_id, s_numpad_activity) == 0;
 }
 
 int numpad_key_at(int x, int y) {
@@ -57,7 +70,8 @@ int numpad_key_at(int x, int y) {
 
 void numpad_press(int n) {
     uint16_t code = numpad_key_code(n);
-    if (!code) return;
+    /* no activity (the pad left up by an activity report during a sync): nothing to send */
+    if (!code || !activity_running()) return;
     g_numpad_sel = n;
     /* A tap: the key goes down and up at once, so the Hub sends the command once and repeats
      * nothing */

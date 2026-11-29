@@ -81,6 +81,8 @@ void render_device_browser_view(void);
 void render_numpad_screen(void);
 /* Opens the number pad of the running activity; false when no activity runs */
 bool numpad_open(void);
+/* true when the pad was opened for activity act_id (a report of that activity keeps it up) */
+bool numpad_is_for(const char *act_id);
 /* The key at screen (x, y), or -1 */
 int numpad_key_at(int x, int y);
 /* A press and a release of key n, sent to the Hub (a touch adds the Vibration pulse itself) */

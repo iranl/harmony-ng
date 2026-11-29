@@ -137,7 +137,9 @@ int main(void) {
     remote_follow_hub_activity("40001");
     CHECK(g_current_view == VIEW_NUMPAD, "the same activity keeps the number pad");
     remote_follow_hub_activity("40002");
-    CHECK(g_current_view == VIEW_NUMPAD, "another activity keeps the pad (its keys are the running activity's)");
+    CHECK(g_current_view == VIEW_DEVICES, "another activity ends on its own screen, not on the pad");
+    snprintf(g_active_activity_id, sizeof(g_active_activity_id), "%s", "40001");
+    numpad_open();
     remote_follow_hub_activity("-1");
     CHECK(g_current_view == VIEW_ACTIVITIES, "a stopped activity goes home");
 
@@ -165,6 +167,10 @@ int main(void) {
     snprintf(g_active_activity_id, sizeof(g_active_activity_id), "-1");
     handle_navigation_key(203, 1);
     CHECK(g_current_view == VIEW_DEVICE_BROWSER, "without an activity Next tab skips the pad");
+    /* the pad left up with no activity (an activity report during a sync): its keys send nothing */
+    g_current_view = VIEW_NUMPAD;
+    numpad_press(1);
+    CHECK(drain(kf, 16) == 0, "without an activity a key of the pad sends nothing");
 
     printf("%s: %d failure(s)\n", s_failures ? "FAIL" : "PASS", s_failures);
     return s_failures ? 1 : 0;

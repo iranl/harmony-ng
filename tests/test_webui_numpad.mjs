@@ -11,11 +11,15 @@ await allowJsonImports();
 const quietWarn = console.warn;
 console.warn = () => {}; // the renderer is not in this build: it warns once
 
-// A TV with number commands named "0".."9", "Enter" and "Dash", and a sound bar without any
-const NUMBERS = ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'Enter', 'Dash'].map(name => ({ name }));
+// A TV with number commands named "0".."9", "Enter" and "Dash", a sound bar without any, and two
+// boxes named as a migrated stock config has them: "-" and "#", "." and "ENT"
+const DIGITS = ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9'];
+const NUMBERS = [...DIGITS, 'Enter', 'Dash'].map(name => ({ name }));
 const DEVICES = [
   { id: '7', name: 'Sound bar', commands: [{ name: 'VolumeUp' }] },
   { id: '3', name: 'TV', commands: [{ name: 'VolumeUp' }, ...NUMBERS] },
+  { id: '5', name: 'Cable box', commands: [...DIGITS, ' - ', '#'].map(name => ({ name })) },
+  { id: '6', name: 'Sat box', commands: [...DIGITS, '.', 'ENT'].map(name => ({ name })) },
 ];
 let calls = [];
 let mapReply = { body: { activities: { 10: { Number5: { type: 'command', action: 'device_cmd', deviceId: '7', command: 'VolumeUp' } } }, devices: {} } };
@@ -79,6 +83,30 @@ await t.check('new UI: Map automatically binds the free number keys to the devic
   assert.equal(act.NumberPlus.command, 'Dash');
   assert.deepEqual(act.Number5, { type: 'command', action: 'device_cmd', deviceId: '7', command: 'VolumeUp' }, 'a key bound before was changed');
   editor.element.remove();
+});
+
+await t.check('new UI: Map automatically takes the stock names of the dash and Enter keys', async () => {
+  store.set('activities.list', [{ id: '11', name: 'Cable', deviceIds: ['5'] }, { id: '12', name: 'Sat', deviceIds: ['6'] }]);
+  mapReply = { body: { activities: {}, devices: {} } };
+  const editor = createButtonEditor();
+  body.appendChild(editor.element);
+  await editor.load(1);
+  const ctx = ctxSelect(editor);
+  for (const id of ['11', '12']) {
+    ctx.value = `a:${id}`;
+    await ctx.fire('change');
+    await buttonByText(editor.element, 'Map automatically').fire('click');
+  }
+  calls = [];
+  await buttonByText(editor.element, 'Save to Hub').fire('click');
+  const acts = JSON.parse(saves()[0].body).activities;
+  assert.equal(acts['11'].NumberPlus?.command, ' - ');
+  assert.equal(acts['11'].NumberEnter?.command, '#');
+  assert.equal(acts['12'].NumberPlus?.command, '.');
+  assert.equal(acts['12'].NumberEnter?.command, 'ENT');
+  assert.equal(Object.keys(acts['11']).length, 12, 'not all twelve keys');
+  editor.element.remove();
+  store.set('activities.list', [{ id: '10', name: 'Watch TV', deviceIds: ['7', '3'] }]);
 });
 
 // ── Legacy UI (android-app/src/app/app_remotes_screen.js) ──
@@ -160,6 +188,36 @@ await t.check('legacy UI: Auto-Map Number Keys binds them to the device picked f
   app.remoteMapData = { activities: {}, devices: {} };
   app.autoMapRemoteNumbers();
   assert.deepEqual(app.remoteMapData, { activities: {}, devices: {} }, 'number keys mapped in device scope');
+});
+
+await t.check('legacy UI: Auto-Map Number Keys takes the stock names of the dash and Enter keys', async () => {
+  for (const [devId, plus, enter] of [['5', ' - ', '#'], ['6', '.', 'ENT']]) {
+    deviceSelect('remoteNumpadPresetDevice', devId);
+    const app = legacyApp();
+    app.autoMapRemoteNumbers();
+    const act = app.remoteMapData.activities['10'];
+    assert.equal(act.NumberPlus?.command, plus);
+    assert.equal(act.NumberEnter?.command, enter);
+    assert.equal(Object.keys(act).length, 12, 'not all twelve keys');
+  }
+});
+
+await t.check('legacy UI: in Off / Idle a touch remote has no Auto-Map Number Keys (its pad is hidden)', async () => {
+  const row = el('div', 'remoteNumpadPresetRow');
+  deviceSelect('remoteNumpadPresetDevice', '3');
+  const app = legacyApp();
+  app.remoteSelectedActivityId = '-1';
+  app.updateRemoteButtonStates();
+  assert.equal(row.style.display, 'none', 'the row is shown in Off / Idle');
+  app.autoMapRemoteNumbers();
+  assert.deepEqual(app.remoteMapData, { activities: {}, devices: {} }, 'number keys written to Off / Idle');
+  app.remoteSelectedActivityId = '10';
+  app.updateRemoteButtonStates();
+  assert.equal(row.style.display, '', 'the row is hidden for an activity');
+  app.remoteSelectedActivityId = '-1';
+  app.remoteIsScreenless = true; // a remote with real number keys: Off / Idle binds them
+  app.updateRemoteButtonStates();
+  assert.equal(row.style.display, '', 'the row is hidden for a remote with number keys');
 });
 
 console.warn = quietWarn;

@@ -81,11 +81,20 @@ const STANDARD_KEY_ALIASES = {
   Info: ['info', 'display', 'guide'],
   Guide: ['guide', 'epg']
 };
-// The number keys: "5", "Number5", "Num5", "Digit5"..., then Enter and the dash
+// The number keys: "5", "Number5", "Num5", "Digit5"..., then Enter and the dash. The stock
+// remote's number pad takes "-", ".", "*" or NumberPlus for the dash key and Enter, NumberEnter,
+// "#" or ENT for Enter: the names a migrated stock config has (the same list as the new UI's
+// remote-buttons.js)
 const NUMBER_KEY_ALIASES = {
   ...Object.fromEntries([...Array(10).keys()].map(n => [`Number${n}`, [String(n), `number${n}`, `num${n}`, `digit${n}`]])),
-  NumberEnter: ['numberenter', 'enter', 'ok'],
-  NumberPlus: ['dash', 'minus', 'hyphen', 'numberplus', 'plusminus']
+  NumberEnter: ['numberenter', 'enter', 'ent', '#', 'ok'],
+  NumberPlus: ['-', '.', '*', 'numberplus', 'dash', 'minus', 'hyphen', 'plusminus']
+};
+// Command names compared without case, spaces or punctuation; a name made of punctuation only
+// ("-", "#") is kept as it is, trimmed
+const normKeyName = s => {
+  const text = String(s || '').trim().toLowerCase();
+  return text.replace(/[^a-z0-9]/g, '') || text;
 };
 
 export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
@@ -555,7 +564,7 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
     if (numpad) numpad.style.display = numpadShown ? '' : 'none';
     // The number keys are mapped per activity: on the touch remotes the pad is a page of the activity
     const numpadPreset = document.getElementById('remoteNumpadPresetRow');
-    if (numpadPreset) numpadPreset.style.display = this.remoteContextMode === 'device' ? 'none' : '';
+    if (numpadPreset) numpadPreset.style.display = this.remoteNumberKeysEditable() ? '' : 'none';
     const isPhysNav = Boolean(this.remoteConfig?.physicalNavEnabled || this.remoteConfig?.physical_nav === 1 || this.remoteConfig?.physical_nav === true);
     const physNavKeys = new Set(['Ha1', 'Ha2', 'Ha3', 'Ha4', 'RockerUp', 'RockerDown']);
 
@@ -656,8 +665,16 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
   // The number keys (the Companion's, the touch remotes' number pad) from the device picked for
   // them: the activity's map only, as the number pad is a page of the running activity
   autoMapRemoteNumbers() {
-    if (this.remoteContextMode === 'device') return;
+    if (!this.remoteNumberKeysEditable()) return;
     this.applyRemoteAutoMap(document.getElementById('remoteNumpadPresetDevice')?.value, NUMBER_KEY_ALIASES);
+  }
+
+  // Where the number keys can be bound: an activity's map, and on a touch remote only a running
+  // activity's (its pad is hidden in Off / Idle, where bindings would act unseen in every activity)
+  remoteNumberKeysEditable() {
+    if (this.remoteContextMode === 'device') return false;
+    const actId = this.remoteSelectedActivityId || document.getElementById('remoteActivitySelect')?.value || '-1';
+    return Boolean(this.remoteIsScreenless) || String(actId) !== '-1';
   }
 
   // Binds each key of aliases to the first of its alias commands devId has
@@ -667,7 +684,7 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
     const dev = (this.inventory.devices || []).find(d => String(d.id) === String(devId));
     if (!dev || !dev.commands) return alert(t('dev_has_no_cmds', 'Device has no commands.'));
 
-    const norm = s => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+    const norm = normKeyName;
 
     // The map the editor shows: the device's own one in device scope, else the activity's
     const scope = this.remoteContextMode === 'device' ? 'devices' : 'activities';

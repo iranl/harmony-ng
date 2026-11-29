@@ -19,11 +19,12 @@ bool remote_view_follows_hub(void) {
            g_current_view == VIEW_NUMPAD || g_current_view == VIEW_NOT_PAIRED;
 }
 
-/* The number pad stays up while an activity runs: its keys are the running activity's, whichever
- * it is, and a wake or a query reply that reports the same activity must not close it */
+/* The number pad stays up while its activity runs: a wake or a query reply that reports the same
+ * activity must not close it. A switch to another activity ends on that activity's screen, as a
+ * switch from any other view does. */
 static void show_activity_screen(const char *act_id) {
     bool running = act_id && act_id[0] && strcmp(act_id, "-1") != 0;
-    if (running && g_current_view == VIEW_NUMPAD) return;
+    if (running && g_current_view == VIEW_NUMPAD && numpad_is_for(act_id)) return;
     g_current_view = running ? VIEW_DEVICES : VIEW_ACTIVITIES;
 }
 

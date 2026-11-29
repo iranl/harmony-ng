@@ -69,11 +69,18 @@ const NUMPAD_KEYS = [
   numKey('NumberEnter', 'E', 11), // i18n-ok: legend of the Enter key on the remote's number pad
 ];
 // Device command names a number key takes when mapped automatically, compared without case,
-// spaces or punctuation: "5", "Number5", "Num 5", "Digit5"...
+// spaces or punctuation: "5", "Number5", "Num 5", "Digit5"... The stock remote's number pad takes
+// "-", ".", "*" or NumberPlus for the dash key and Enter, NumberEnter, "#" or ENT for Enter: the
+// names a migrated stock config has (the same list as the legacy UI's app_remotes_screen.js)
 const NUMPAD_ALIASES = {
   ...Object.fromEntries([...Array(10).keys()].map(n => [`Number${n}`, [String(n), `number${n}`, `num${n}`, `digit${n}`]])),
-  NumberEnter: ['numberenter', 'enter', 'ok'],
-  NumberPlus: ['dash', 'minus', 'hyphen', 'numberplus', 'plusminus'],
+  NumberEnter: ['numberenter', 'enter', 'ent', '#', 'ok'],
+  NumberPlus: ['-', '.', '*', 'numberplus', 'dash', 'minus', 'hyphen', 'plusminus'],
+};
+// A name made of punctuation only ("-", "#") is kept as it is, trimmed
+const normKeyName = (s) => {
+  const text = String(s || '').trim().toLowerCase();
+  return text.replace(/[^a-z0-9]/g, '') || text;
 };
 const KEY_BY_ID = Object.fromEntries([...KEYS, ...NUMPAD_KEYS].map(k => [k.id, k]));
 
@@ -324,9 +331,15 @@ export function createButtonEditor() {
   // Binds the number keys of the current activity that have no binding of their own to the first
   // device of the activity (then any device) with commands named like them
   function autoMapNumpad() {
-    const norm = s => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-    const find = (dev, keyId) => (dev?.commands || []).map(c => c.name || c)
-      .find(name => NUMPAD_ALIASES[keyId].includes(norm(name)));
+    // the first alias the device has, in the order of the list (as the legacy UI)
+    const find = (dev, keyId) => {
+      const names = (dev?.commands || []).map(c => c.name || c);
+      for (const alias of NUMPAD_ALIASES[keyId]) {
+        const name = names.find(n => normKeyName(n) === alias);
+        if (name) return name;
+      }
+      return undefined;
+    };
     const act = activities().find(a => String(a.id) === ctxId());
     const order = [...(act?.deviceIds || []).map(String), ...devices.map(d => String(d.id))];
     const devId = order.find(id => find(deviceById(id), 'Number1') && find(deviceById(id), 'Number0'));
@@ -344,7 +357,9 @@ export function createButtonEditor() {
     });
     if (count) dirty = true;
     refresh();
-    toast.success(t('numpad_auto_done', '{count} number keys mapped to {device}.', { count, device: deviceName(devId) }));
+    // nothing new (every key had a binding already) is no success
+    (count ? toast.success : toast.info).call(toast,
+      t('numpad_auto_done', '{count} number keys mapped to {device}.', { count, device: deviceName(devId) }));
   }
   NAV_KEYS.forEach((k) => {
     const [x, y, w, hgt, r] = k.rect;
