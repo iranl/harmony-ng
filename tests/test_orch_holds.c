@@ -45,6 +45,7 @@ static char s_sent[64][96];
 static int s_count = 0;
 int hw_device_command_send_action(const char *target, int match_mode, const char *command, int action) {
     (void)match_mode;
+    if (strcmp(command, "Missing") == 0) return -6; /* a press the sender refuses */
     if (s_count < 64) snprintf(s_sent[s_count++], sizeof(s_sent[0]), "%s/%s %d", target, command, action);
     return 0;
 }
@@ -203,10 +204,35 @@ int main(void) {
         orch_tick_locked();
         s_send_wait_ms = 0;
         check(g_bg_queue[0].executed && !g_bg_queue[1].executed, "the held background step goes out, the next is not due");
-        check(g_bg_queue[1].target_time_ms == now + 1600 && g_bg_queue[1].relative_offset_ms == 1600 &&
-              g_bg_queue[2].target_time_ms == now + 1800,
-              "the steps after it move by the 500 ms its press waited");
+        /* 500 ms its press waited, plus how late the loop reached it (planned 1 ms in the past) */
+        uint64_t moved = g_bg_queue[1].target_time_ms - (now + 1100);
+        check(moved >= 501 && moved < 551 && g_bg_queue[1].relative_offset_ms == 1100 + moved &&
+                  g_bg_queue[2].target_time_ms == now + 1300 + moved,
+              "the steps after it move by the 500 ms its press waited and by how late it went out");
         check(g_bg_queue[3].target_time_ms == now + 1300, "a step of the other anchor stays");
+        hold_release();
+        memset(g_bg_queue, 0, sizeof(g_bg_queue));
+        g_bg_len = 0;
+    }
+
+    /* A tap that waited its gap, and a held step whose press failed, hold no key: the steps
+     * after them keep their times */
+    for (int c = 0; c < 2; c++) {
+        uint64_t now = get_now_ms();
+        memset(g_bg_queue, 0, sizeof(g_bg_queue));
+        g_bg_queue[0].step = c == 0 ? held_step("bt1", "Select", 0) : held_step("bt1", "Missing", 1000);
+        g_bg_queue[1].step = held_step("bt1", "Home", 0);
+        g_bg_queue[0].target_time_ms = now - 100;
+        g_bg_queue[1].target_time_ms = now + 1100;
+        g_bg_queue[1].relative_offset_ms = 1100;
+        g_bg_len = 2;
+        s_send_wait_ms = 500;
+        orch_tick_locked();
+        s_send_wait_ms = 0;
+        check(g_bg_queue[0].executed && g_bg_queue[1].target_time_ms == now + 1100 &&
+                  g_bg_queue[1].relative_offset_ms == 1100,
+              c == 0 ? "a tap that waited does not move the steps after it"
+                     : "a held step whose press failed does not move the steps after it");
         hold_release();
         memset(g_bg_queue, 0, sizeof(g_bg_queue));
         g_bg_len = 0;

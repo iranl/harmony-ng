@@ -739,6 +739,7 @@ static int orch_tick_locked(void) {
         int any_pending = 0;
         for (;;) {
             orch_step_t due;
+            uint64_t due_target = 0;
             size_t pos = 0, len = 0;
             int found = 0;
             any_pending = 0;
@@ -748,6 +749,7 @@ static int orch_tick_locked(void) {
                 if (g_bg_queue[b].executed) continue;
                 if (!found && g_bg_queue[b].target_time_ms > 0 && now >= g_bg_queue[b].target_time_ms) {
                     due = g_bg_queue[b].step;
+                    due_target = g_bg_queue[b].target_time_ms;
                     g_bg_queue[b].executed = 1;
                     pos = b;
                     found = 1;
@@ -759,13 +761,17 @@ static int orch_tick_locked(void) {
             if (!found) break;
             printf("[*] Orch bg step %zu/%zu: %s (type=%d)\n", pos + 1, len, due.description, due.type);
             fflush(stdout);
+            uint64_t start = get_now_ms();
             int due_rc = execute_step(&due);
-            /* A held step's release moves later by the gap its press waited (hw_hold.c counts the
-             * hold from key down): the steps planned after it move with it, or the next one would
-             * go out before the release and end the held key (same transport). */
-            uint32_t wait = (due_rc == 0 && due.type == STEP_ACT_DEVICE_CMD && due.hold_ms > 0)
-                                ? hw_last_send_wait_ms() : 0;
-            if (wait > 0) bg_shift_after(pos, wait);
+            /* A held step's key goes down later than planned by how late the loop reached the step
+             * (another send waited its gap in this loop) and by the gap its own press waited, and
+             * hw_hold.c counts the hold from key down: the steps planned after it move by both, or
+             * the next one would go out before the release and end the held key (same transport). */
+            if (due_rc == 0 && due.type == STEP_ACT_DEVICE_CMD && due.hold_ms > 0) {
+                uint64_t late = start > due_target ? start - due_target : 0;
+                uint64_t shift = late + hw_last_send_wait_ms();
+                if (shift > 0) bg_shift_after(pos, shift > UINT32_MAX ? UINT32_MAX : (uint32_t)shift);
+            }
         }
         if (!any_pending) {
             pthread_mutex_lock(&g_bg_lock);

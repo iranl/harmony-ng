@@ -1316,8 +1316,10 @@ Saves activity configuration with start and stop sequence steps.
   - A sequence may also be given as text, one step per line: `Type|deviceId|command|delay|hold`
     (`hold` optional).
   - A `Command` step with a `hold` presses its key, keeps it down (a hold every 300 ms, so a held
-    infrared key keeps repeating) and releases it when the hold is up; its `delay` runs from the
-    release, and the next step comes after it. Each device holds one key at a time: a step that
+    infrared key keeps repeating) and releases it when the hold is up: the key is down at least
+    for the hold, and a little longer when another send waits its device gap at that moment (an
+    infrared key ends at the latest 600 ms after the hold). Its `delay` runs from the release, and
+    the next step comes after it. Each device holds one key at a time: a step that
     holds a key of a device releases the key that device still holds, while a step after
     `Switched` (sent in the background) can hold a key of another device at the same time. A
     cancel, or a new transition, releases every key that is still held. Infrared has one
@@ -1331,7 +1333,8 @@ Saves activity configuration with start and stop sequence steps.
     a device that names a Bluetooth host (`bdaddr`) or on a combined device. The hold counts from
     the moment the key goes down: when the step waits the device's `interDeviceDelay` or
     `interKeyDelay` before its press (a command to another device just before), the key is still
-    down for the whole hold. A Bluetooth hold while the host's link is down (an activity start
+    down for the whole hold. After `Switched` the same holds when the step goes out late (another
+    send waited its gap just before): the steps after it move by that time too. A Bluetooth hold while the host's link is down (an activity start
     that wakes the device) is sent as the wake key, a short tap once the link is up, not as a
     hold: put a `Delay` step before the held step. A hold
     on a Bluetooth device that a stop sequence switches off belongs before `Switched` or in the
