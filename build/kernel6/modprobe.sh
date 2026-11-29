@@ -50,8 +50,15 @@ fi
 [ -n "$line" ] || { say "module '$name' not found"; exit 1; }
 
 if [ $r = 1 ]; then
-    rmmod "$(basename "${line%%:*}" .ko)"
-    exit $?
+    rmmod "$(basename "${line%%:*}" .ko)" || exit $?
+    # then its needs that nothing else uses any more, as modprobe -r does (after a USB Wi-Fi
+    # adapter: rtw88_usb, rtw88_core, the mt76 modules). In the order modules.dep lists them,
+    # each one's count read again from the loaded list: the ones before it may have used it.
+    for m in ${line#*:}; do
+        n=$(basename "$m" .ko | tr - _)
+        awk -v n="$n" '$1 == n && $3 == 0 { f = 1 } END { exit !f }' "$P" 2>/dev/null && rmmod "$n" 2>/dev/null
+    done
+    exit 0
 fi
 # the module last, its needs first (modules.dep lists the deepest last)
 deps=$(echo ${line#*:} | tr ' ' '\n' | awk '{a[NR]=$0} END {for (i=NR; i>0; i--) print a[i]}')

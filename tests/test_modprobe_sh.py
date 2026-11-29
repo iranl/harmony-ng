@@ -20,6 +20,9 @@ kernel/net/mac80211/mac80211.ko: kernel/lib/crypto/libarc4.ko kernel/net/wireles
 kernel/lib/crypto/libarc4.ko:
 kernel/drivers/bluetooth/hci_uart.ko: kernel/net/bluetooth/bluetooth.ko
 kernel/net/bluetooth/bluetooth.ko:
+kernel/drivers/net/wireless/rtw88/rtw88_8822bu.ko: kernel/drivers/net/wireless/rtw88/rtw88_usb.ko kernel/drivers/net/wireless/rtw88/rtw88_core.ko kernel/net/mac80211/mac80211.ko
+kernel/drivers/net/wireless/rtw88/rtw88_usb.ko: kernel/drivers/net/wireless/rtw88/rtw88_core.ko
+kernel/drivers/net/wireless/rtw88/rtw88_core.ko: kernel/net/mac80211/mac80211.ko
 """
 ALIAS = """alias tty-ldisc-15 hci_uart
 alias net-pf-31 bluetooth
@@ -40,8 +43,10 @@ class ModprobeScript(unittest.TestCase):
         self.log = r / "calls"
         (stub / "insmod").write_text(f"#!/bin/sh\necho insmod \"${{1##*/}}\" >> '{self.log}'\n")
         (stub / "insmod").chmod(0o755)
+        (stub / "rmmod").write_text(f"#!/bin/sh\necho rmmod \"$1\" >> '{self.log}'\n")
+        (stub / "rmmod").chmod(0o755)
         # nothing loaded yet: an empty list in place of the host's /proc/modules
-        loaded = r / "loaded"
+        self.loaded = loaded = r / "loaded"
         loaded.write_text("")
         self.env = dict(os.environ, PATH=f"{stub}:/usr/bin:/bin", MODPROBE_DIR=str(self.mods),
                         MODPROBE_LOADED=str(loaded))
@@ -67,6 +72,14 @@ class ModprobeScript(unittest.TestCase):
     def test_dash_and_underscore_alike(self):
         self.assertEqual(self.run_mp("hci-uart").returncode, 0)
         self.assertIn("insmod hci_uart.ko", self.calls())
+
+    def test_remove_takes_unused_needs_along(self):
+        # what the loaded list says once the adapter's driver is gone: rtw88_usb and rtw88_core
+        # unused, mac80211 still used (by ath9k)
+        self.loaded.write_text("rtw88_8822bu 98304 0 - Live 0x0\nrtw88_usb 32768 0 - Live 0x0\n"
+                               "rtw88_core 245760 0 - Live 0x0\nmac80211 524288 1 ath9k, Live 0x0\n")
+        self.assertEqual(self.run_mp("-r", "rtw88_8822bu").returncode, 0)
+        self.assertEqual(self.calls(), ["rmmod rtw88_8822bu", "rmmod rtw88_usb", "rmmod rtw88_core"])
 
     def test_missing_fails_fast(self):
         start = time.monotonic()
