@@ -356,11 +356,12 @@ install_bundle() {
   return 0
 }
 
-# www_room_bytes PKGWWW: the bytes the web UI install (do_apply step E) adds to /cache/www, from
-# file sizes: each package file adds its size less that of the installed file it replaces, and
+# www_room_bytes PKGWWW [over]: the bytes the web UI install (do_apply step E) adds to /cache/www,
+# from file sizes: each package file adds its size less that of the installed file it replaces, and
 # the old hashed bundles and assets/icons that step E removes first count as freed when the
 # package does not bring them back. So an unchanged web UI adds 0 (du compared 4 KB pages in /tmp
-# with 512-byte blocks on JFFS2: 24 KB of growth for the same files).
+# with 512-byte blocks on JFFS2: 24 KB of growth for the same files). "over": unpacked over the
+# installed files with nothing removed first (the modular fallback's www.tar.gz).
 www_room_bytes() {
   {
     (cd "$1" && find . -type f) | while read -r _wf; do
@@ -369,13 +370,15 @@ www_room_bytes() {
       [ -f "/cache/www/$_wf" ] && _wo=$(wc -c < "/cache/www/$_wf")
       echo $(( $(wc -c < "$1/$_wf") - _wo ))
     done
-    for _wf in /cache/www/assets/index-*.js* /cache/www/assets/web-*.js*; do
-      [ -f "$_wf" ] && [ ! -e "$1/assets/${_wf##*/}" ] && echo $(( 0 - $(wc -c < "$_wf") ))
-    done
-    [ -d /cache/www/assets/icons ] && (cd /cache/www/assets/icons && find . -type f) | while read -r _wf; do
-      _wf=${_wf#./}
-      [ -e "$1/assets/icons/$_wf" ] || echo $(( 0 - $(wc -c < "/cache/www/assets/icons/$_wf") ))
-    done
+    if [ "$2" != over ]; then
+      for _wf in /cache/www/assets/index-*.js* /cache/www/assets/web-*.js*; do
+        [ -f "$_wf" ] && [ ! -e "$1/assets/${_wf##*/}" ] && echo $(( 0 - $(wc -c < "$_wf") ))
+      done
+      [ -d /cache/www/assets/icons ] && (cd /cache/www/assets/icons && find . -type f) | while read -r _wf; do
+        _wf=${_wf#./}
+        [ -e "$1/assets/icons/$_wf" ] || echo $(( 0 - $(wc -c < "/cache/www/assets/icons/$_wf") ))
+      done
+    fi
   } | awk '{ s += $1 } END { print s + 0 }'
 }
 
@@ -389,10 +392,12 @@ www_room_bytes() {
 # plus what the web UI adds, plus 64 KB (0 when nothing is written). An estimate in raw bytes: JFFS2 compresses, so the real
 # need is lower; a file that shrinks is not counted back. PART (data or cache) counts only the
 # files that go to that partition (/cache: BusyBox, the icon archive, the web UI; /data: the
-# rest); without it, all of them (one partition: the Linux 6.18 layout). install_room_check uses it.
+# rest); without it, all of them (one partition: the Linux 6.18 layout). MODE "over": the web UI
+# is unpacked over the old one (www_room_bytes). install_room_check uses it.
 install_room_kb() {
   _irk_pkg="$1"
   _irk_part="$2"
+  _irk_mode="$3"
   _irk() {
     [ -f "$1" ] || return 0
     case "$2" in /cache/*) _p=cache ;; *) _p=data ;; esac
@@ -428,7 +433,7 @@ install_room_kb() {
   _irk "$_irk_pkg/bin/busybox" /cache/bin/busybox
   [ "$(icons_dest)" = /cache/icons.tar.gz ] && _irk "$_irk_pkg/icons.tar.gz" /cache/icons.tar.gz
   if [ -d "$_irk_pkg/www" ] && [ "$_irk_part" != data ]; then
-    _w=$(www_room_bytes "$_irk_pkg/www")
+    _w=$(www_room_bytes "$_irk_pkg/www" "$_irk_mode")
     if [ "${_w:-0}" -gt 0 ]; then
       _grow=$((_grow + _w))
       [ "$_grow" -gt "$_peak" ] && _peak=$_grow
@@ -438,7 +443,7 @@ install_room_kb() {
   if [ "$_peak" -gt 0 ]; then echo $(( _peak / 1024 + 64 )); else echo 0; fi
 }
 
-# install_room_check PKG: 0 when the package fits on flash beside what is installed, checked for
+# install_room_check PKG [over]: 0 when the package fits on flash beside what is installed, checked for
 # each partition before anything is written: /data and /cache when the flash has a "cache"
 # partition (the stock layout, also under Linux 6.18 before the install tool merged it), else one
 # data partition (the Linux 6.18 layout: / is an overlay on it and /cache a bind mount of its
@@ -450,6 +455,7 @@ install_room_kb() {
 # the rest fits.
 install_room_check() {
   _rc_pkg="$1"
+  _rc_mode="$2"
   _rc_d=$(df -Pk /data/harmony 2>/dev/null | awk 'NR == 2 { print $4 }')
   # NAME PART FREE DIRS (the largest entries are listed from DIRS, each ending in /)
   if grep -q '"cache"' /proc/mtd 2>/dev/null; then
@@ -462,7 +468,7 @@ install_room_check() {
     _rc_name="$1"; _rc_part="$2"; _rc_free="$3"; _rc_dirs="$4"
     shift 4
     case "$_rc_free" in ''|*[!0-9]*) echo "[!] Free space on $_rc_name unknown: not checked."; continue ;; esac
-    _rc_need=$(install_room_kb "$_rc_pkg" "$_rc_part")
+    _rc_need=$(install_room_kb "$_rc_pkg" "$_rc_part" "$_rc_mode")
     [ "$_rc_free" -ge "$_rc_need" ] && continue
     # shellcheck disable=SC2046
     _rc_big=$(du -sk $(for _d in $_rc_dirs; do echo "$_d"*; done) 2>/dev/null | sort -rn | \
@@ -1225,11 +1231,34 @@ do_apply() {
       rm -rf "$TMPDIR" 2>/dev/null
       return 1
     fi
+    # The same room check as the package (install_room_check), on the downloads laid out as a
+    # package in RAM: the web UI is unpacked over the old one here, nothing removed first
+    FB_PKG="$TMPDIR/fb"
+    mkdir -p "$FB_PKG/bin" 2>/dev/null
+    for b in $FB_BINS; do
+      ln "$TMPDIR/$b" "$FB_PKG/bin/$b" 2>/dev/null || cp "$TMPDIR/$b" "$FB_PKG/bin/$b"
+    done
+    if [ -n "$FB_LIB" ]; then
+      mkdir -p "$FB_PKG/lib" 2>/dev/null
+      ln "$TMPDIR/libbearssl.so.0" "$FB_PKG/lib/libbearssl.so.0" 2>/dev/null || \
+        cp "$TMPDIR/libbearssl.so.0" "$FB_PKG/lib/libbearssl.so.0"
+    fi
+    if [ -f "$TMPDIR/www.tar.gz" ]; then
+      mkdir -p "$FB_PKG/www" 2>/dev/null
+      $TAR -xzf "$TMPDIR/www.tar.gz" -C "$FB_PKG/www" 2>/dev/null || rm -rf "$FB_PKG/www"
+    fi
+    if ! install_room_check "$FB_PKG" over; then
+      rm -rf "$TMPDIR" 2>/dev/null
+      return 1
+    fi
+    rm -rf "$FB_PKG/www" 2>/dev/null
     # Verified: prepare the flash (nothing is touched before this point)
     mkdir -p /data/harmony/bin /cache/bin /cache/www 2>/dev/null
     # Prune redundant/bloated binaries to ensure flash space
     rm -f /cache/bin/hub_portal /cache/bin/hub_dhcpd /cache/bin/hub_sntp 2>/dev/null || true
     for b in $FB_BINS; do
+      # (hub_sync, register_ehci, eth_fix: copies of hub_util over its links, link_kept)
+      link_kept "$TMPDIR/$b" "/data/harmony/bin/$b" "$FB_PKG" && continue
       if ! install_file "$TMPDIR/$b" "/data/harmony/bin/$b" 755; then
         rm -rf "$TMPDIR" 2>/dev/null
         echo "[-] Software update stopped: a file could not be written to flash. Every file is whole, but some are new and some old. Version not changed: free space and run the update again."

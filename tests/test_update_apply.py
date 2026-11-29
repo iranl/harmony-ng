@@ -740,6 +740,70 @@ done
             self.assertEqual((self.data / "bin" / b).read_text(), self.new_files[f"bin/{b}"], b)
         self.assertEqual(self.version(), NEW_VER)
 
+    def test_modular_fallback_checks_the_room_first(self):
+        """No package: the binaries one by one (bin/mips/*, still published on ota, ota4 and
+        ota-beta). /data without room for them is refused before anything is written, as for the
+        package; before, the fallback installed binaries until the flash was full and stopped
+        half way"""
+        self.stock_layout()
+        listed = ["hub_util", "hub_daemon", "hub_rf", "hub_btstack"]
+        self.serve_modular(listed, listed)
+        before = self.installed()
+        r = self.run_apply(data_budget=self.data_used() + 40 * 1024, cache_budget=64 * 1024 * 1024)
+        self.assertNotEqual(r.returncode, 0, r.stdout)
+        self.assertIn("Falling back to modular", r.stdout)
+        self.assertNotIn("Could not write", r.stdout)
+        self.assertRegex(r.stdout, r"\[-\] The update needs about [0-9]+ KB on /data and [0-9]+ KB are free\. Nothing was changed")
+        self.assertEqual(self.installed(), before)
+        self.assertEqual(self.version(), OLD_VER)
+        self.assertEqual(self.leftovers(), [])
+
+    def test_modular_fallback_counts_the_web_ui_unpacked_over_the_old_one(self):
+        """www.tar.gz is unpacked over /cache/www with nothing removed first: a new hashed bundle
+        adds its whole size beside the old one. /cache without room for it is refused before
+        anything is written"""
+        self.stock_layout()
+        listed = ["hub_util", "hub_daemon"]
+        self.serve_modular(listed, listed)
+        self.write(self.root / "cache/www/assets/index-old.js.gz", "o" * 300 * 1024)
+        buf = io.BytesIO()
+        with tarfile.open(fileobj=buf, mode="w:gz") as tar:
+            data = b"n" * (300 * 1024)
+            info = tarfile.TarInfo("assets/index-new.js.gz")
+            info.size = len(data)
+            tar.addfile(info, io.BytesIO(data))
+        (self.root / "serve/www.tar.gz").write_bytes(buf.getvalue())
+        used = sum(f.stat().st_size for f in (self.root / "cache").rglob("*") if f.is_file())
+        before = self.installed()
+        r = self.run_apply(data_budget=self.data_used() + 4 * 1024 * 1024, cache_budget=used + 200 * 1024)
+        self.assertNotEqual(r.returncode, 0, r.stdout)
+        self.assertIn("KB on /cache", r.stdout)
+        self.assertEqual(self.installed(), before)
+        # with room: installed, and the old bundle stays (the fallback removes nothing)
+        r = self.run_apply(data_budget=self.data_used() + 4 * 1024 * 1024, cache_budget=used + 400 * 1024)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertTrue((self.root / "cache/www/assets/index-new.js.gz").exists())
+        self.assertEqual(self.version(), NEW_VER)
+
+    def test_modular_fallback_keeps_the_applet_links(self):
+        """The fallback downloads hub_sync, register_ehci and eth_fix too (copies of hub_util):
+        over their links they are not written and need no room"""
+        self.published_applets()
+        for a in self.APPLETS:
+            (self.data / "bin" / a).symlink_to(self.data / "bin/hub_util")
+        listed = ["hub_util", "hub_daemon", *self.APPLETS]
+        self.serve_modular(listed, listed)
+        calls = self.root / "tmp/cp_calls"
+        self.write(self.root / "fakebin/cp", FAKE_CP.replace("#!/bin/sh\n", f"#!/bin/sh\necho \"$*\" >> {calls}\n", 1), 0o755)
+        r = self.run_apply()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        log = calls.read_text()
+        self.assertIn("/bin/hub_util.new", log)
+        for a in self.APPLETS:
+            self.assertNotIn(f"/bin/{a}.new", log, a)
+            self.assertTrue((self.data / "bin" / a).is_symlink(), a)
+        self.assertEqual(self.version(), NEW_VER)
+
     def test_bundle_only_release_is_refused(self):
         """A signed "ota_installable": false (publish_ota.py --install-tool-only) and another
         major version: refused after the signature check, nothing installed"""
