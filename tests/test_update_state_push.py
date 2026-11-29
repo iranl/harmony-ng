@@ -12,7 +12,12 @@
   idle) pushes an update_state event to WebSocket clients and republishes <base>/hub;
 - a repair of the running version (restarting with update_target equal to it: the kernel retry)
   reports restarting as well, in the event, the hub object and GET /api/update-status; an older
-  target reports idle.
+  target reports idle;
+- update_run (the run= id of the state file) is in the event, the retained hub object, GET
+  /api/status (once), GET /api/update-status and the snapshot whenever the state file names one:
+  two applies that fail with the same error are two events even when the watcher never saw the
+  second one run; the daemon's own apply writes a new id that the failure keeps; an idle state with
+  its record still there keeps the id; no record (or no valid id), no update_run.
 
 The test build points the flag, state, log and uptime at temporary files (HARMONY_TEST_*) and
 never runs the updater.
@@ -235,6 +240,68 @@ def main():
             seen = ws.drain(quiet=2.5)
             check(not [x for x in seen if x.get("type") == "update_state"], "no event while nothing changes",
                   [x for x in seen if x.get("type") == "update_state"])
+
+            print("[-] two applies that fail the same way are two changes (update_run)")
+            fail_log = ("[*] Starting\n[-] Update refused: no valid release signature from x. Nothing was changed.\n"
+                        "[-] The software update ended with exit code 1.\n")
+            write(log, fail_log)
+            write(state, "state=failed\nrun=run-a-0001\nsince=1100\n")
+            ev = ws_until(ws, lambda m: m.get("type") == "update_state" and m.get("update_state") == "failed", 4)
+            check(ev is not None and ev.get("update_run") == "run-a-0001" and ev.get("update_error") == err,
+                  "WebSocket event update_state: failed with update_run", ev)
+            rh = wait_hub(lambda x: x.get("update_run") == "run-a-0001", 4)
+            check(rh is not None and rh.get("update_run") == "run-a-0001" and rh.get("update_state") == "failed",
+                  "retained <base>/hub: update_run", rh)
+            # the next apply ran and failed the same way before the watcher looked again: only
+            # update_run tells the two apart
+            write(state, "state=failed\nrun=run-b-0002\nsince=1100\n")
+            ev = ws_until(ws, lambda m: m.get("type") == "update_state", 4)
+            check(ev is not None and ev.get("update_state") == "failed" and ev.get("update_run") == "run-b-0002"
+                  and ev.get("update_error") == err,
+                  "WebSocket event update_state: the same failure again, with the new update_run", ev)
+            rh = wait_hub(lambda x: x.get("update_run") == "run-b-0002", 4)
+            check(rh is not None and rh.get("update_run") == "run-b-0002" and rh.get("update_state") == "failed"
+                  and rh.get("update_error") == err, "retained <base>/hub republished for the same failure again", rh)
+            st, s = hub.http_get("/api/status")
+            check(s.get("update_run") == "run-b-0002", "GET /api/status: update_run", s)
+            body = raw_get("127.0.0.1", PORT, "/api/status")
+            check(body.count('"update_run"') == 1, "GET /api/status has one update_run key", body.count('"update_run"'))
+            st, rest = hub.http_get("/api/update-status")
+            check(rest.get("update_run") == "run-b-0002", "GET /api/update-status: update_run", rest)
+            ws2 = WsClient("127.0.0.1", PORT)
+            h = (ws2.recv_json(timeout=5) or {}).get("hub", {})
+            ws2.close()
+            check(h.get("update_run") == "run-b-0002", "a new client's snapshot: update_run", h)
+
+            # through the daemon's own apply: running and the failure update.sh records share an id
+            runs = []
+            for _ in range(2):
+                st, r = hub.http_post("/api/update-apply", {})
+                ev = ws_until(ws, lambda m: m.get("type") == "update_state" and m.get("update_state") == "running", 4)
+                rid = (ev or {}).get("update_run")
+                check(st == 200 and rid and rid not in runs and ev.get("updating") is True,
+                      "apply %d: running with a new update_run" % (len(runs) + 1), (st, r, ev))
+                runs.append(rid)
+                write(log, fail_log)
+                write(state, "state=failed\nrun=%s\nsince=1100\n" % rid)
+                os.unlink(flag)
+                ev = ws_until(ws, lambda m: m.get("type") == "update_state" and m.get("update_state") == "failed", 4)
+                check(ev is not None and ev.get("update_run") == rid and ev.get("update_error") == err,
+                      "apply %d: failed with the same update_run" % len(runs), ev)
+
+            # idle while the record is still there (a run that never removed its flag ended): the id stays
+            write(state, "state=running\nrun=run-c-0003\nsince=1100\n")
+            ev = ws_until(ws, lambda m: m.get("type") == "update_state", 4)
+            check(ev is not None and ev.get("update_state") == "idle" and ev.get("update_run") == "run-c-0003",
+                  "WebSocket event update_state: idle with the update_run of its record", ev)
+            write(state, "state=failed\nrun=x;y\nsince=1100\n")
+            ev = ws_until(ws, lambda m: m.get("type") == "update_state", 4)
+            check(ev is not None and ev.get("update_state") == "failed" and "update_run" not in ev,
+                  "a run= that is not a valid id is not reported", ev)
+            os.unlink(state)
+            ev = ws_until(ws, lambda m: m.get("type") == "update_state", 4)
+            check(ev is not None and ev.get("update_state") == "idle" and "update_run" not in ev,
+                  "WebSocket event update_state: idle without a record, no update_run", ev)
             ws.close()
             cmd.close()
 
