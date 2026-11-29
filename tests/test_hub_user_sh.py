@@ -104,6 +104,14 @@ class HubUserScript(unittest.TestCase):
         self.assertEqual(self._dev_left(), [], r.stdout)
         self.assertIn("update channel pr:317 set back to stable", r.stdout)
 
+    def test_disable_auth_on_stable_says_nothing(self):
+        """No channel file (stable): disable-auth prints no shell error"""
+        self.assertEqual(self.run_cmd("set-admin", "admin", "secret").returncode, 0)
+        r = self.run_cmd("disable-auth")
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertEqual(r.stderr, "")
+        self.assertNotIn("update channel", r.stdout)
+
     def test_disable_auth_keeps_beta(self):
         self.assertEqual(self.run_cmd("set-admin", "admin", "secret").returncode, 0)
         ch = self.root / "data" / "harmony" / "update_channel"

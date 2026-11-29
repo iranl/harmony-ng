@@ -123,6 +123,8 @@ load_accounts() {
 # client is an admin. The channel file, the one-shot marker, the last check and a remote image
 # hub_rf kept for that channel go; a beta channel stays.
 drop_dev_channel() {
+    # (a redirect that fails is reported before its 2>/dev/null applies: no file, no message)
+    [ -f /data/harmony/update_channel ] || return 0
     _ch=$(tr -d ' \r\n' < /data/harmony/update_channel 2>/dev/null)
     case "$_ch" in
         nightly|pr:*|branch:*) ;;
