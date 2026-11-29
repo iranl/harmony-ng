@@ -36,7 +36,8 @@ int ota_reply_code(const cJSON *reply, int ok_code, int err_code);
 /* 1 while an update runs or the services restart after it (update_state running or restarting) */
 int ota_update_busy(void);
 /* Adds the update state of GET /api/update-status to obj: updating, update_state (idle, running,
- * restarting, failed), update_target (only when restarting) and update_error (only when failed);
+ * restarting, failed), update_run (the id of the last apply, while its record is there),
+ * update_target (only when restarting) and update_error (only when failed);
  * not update_step, which changes with every line of the apply log. Reads the state files only;
  * any thread. Used by the hub object (hub_info_add_status_fields) and its update_state event. */
 void ota_update_state_fields(cJSON *obj);

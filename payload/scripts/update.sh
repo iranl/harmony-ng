@@ -131,13 +131,32 @@ fi
 TIMESTAMP=$(date +%s 2>/dev/null || echo 1)
 
 # State of the last apply for GET /api/update-status: running, restarting (with the new version)
-# or failed, and since= the seconds since boot (hub_daemon ends a "running" older than 30 minutes
-# on that clock, which SNTP never steps). In RAM: a reboot clears it; the new hub_daemon ends
-# "restarting" when it starts.
+# or failed, run= the id of the apply (update_run: one per apply, the same in running, restarting
+# and failed, so two applies that fail the same way are two changes for hub_daemon's clients), and
+# since= the seconds since boot (hub_daemon ends a "running" older than 30 minutes on that clock,
+# which SNTP never steps). In RAM: a reboot clears it; the new hub_daemon ends "restarting" when
+# it starts. Written to a temporary file and renamed: hub_daemon's watcher polls it and must never
+# read a half-written file (an empty one reads as idle).
 UPDATE_STATE=/tmp/hub_update.state
+UPDATE_RUN=
 set_update_state() {
   _since=$(now_secs)
-  { echo "state=$1"; [ -z "$2" ] || echo "version=$2"; [ -z "$_since" ] || echo "since=$_since"; } > "$UPDATE_STATE" 2>/dev/null || true
+  { echo "state=$1"; [ -z "$2" ] || echo "version=$2"; [ -z "$UPDATE_RUN" ] || echo "run=$UPDATE_RUN"
+    [ -z "$_since" ] || echo "since=$_since"; } > "$UPDATE_STATE.tmp" 2>/dev/null &&
+    mv -f "$UPDATE_STATE.tmp" "$UPDATE_STATE" 2>/dev/null || true
+}
+# An apply id as hub_daemon reads it: 1 to 40 letters, digits and '-'
+valid_update_run() {
+  case "$1" in ''|*[!0-9A-Za-z-]*) return 1 ;; esac
+  [ ${#1} -le 40 ]
+}
+# A new apply id (an apply started on the Hub, not by hub_daemon): the kernel's random UUID, else
+# the uptime, this shell's pid and its start time, which no other process of this boot shares
+new_update_run() {
+  _r=""
+  read -r _r 2>/dev/null < /proc/sys/kernel/random/uuid
+  if valid_update_run "$_r"; then echo "$_r"; return; fi
+  echo "$(now_secs)-$$-$(proc_start $$)"
 }
 
 # fetch_once URL DST TIMEOUT OPTION...: one hub_fetch run; its messages go to stderr and to
@@ -1805,6 +1824,10 @@ apply_locked() {
   fi
   echo "$$" > "$APPLY_LOCK/pid"
   proc_start $$ > "$APPLY_LOCK/start"
+  # the id hub_daemon wrote with state=running for this apply, else a new one; set here, before the
+  # subshell, so that its EXIT trap and the kill -9 branch below record the same id
+  if valid_update_run "$HARMONY_UPDATE_RUN"; then UPDATE_RUN=$HARMONY_UPDATE_RUN; else UPDATE_RUN=$(new_update_run); fi
+  unset HARMONY_UPDATE_RUN
   ( do_apply )
   _rc=$?
   # A kill -9 of the subshell skips its EXIT trap: the flag must not stay behind (a running update

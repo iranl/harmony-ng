@@ -226,14 +226,15 @@ def main():
             assert st == 200, (st, r)
             write_json(args.out, "ir_raw_response.json", r)
 
-            # update state: the files update.sh writes, one state at a time
+            # update state: the files update.sh writes, one state at a time (running and failed are
+            # one apply, the restart another: each its own run= id, update_run)
             ws = hub.ws()
             ws.recv_json(5)  # snapshot
             frames = []
             steps = (
-                ("running", {"flag": "", "state": "state=running\nsince=1000\n",
+                ("running", {"flag": "", "state": "state=running\nrun=6f1c2b7e-0d4a-4c3e-9b52-1a8e7d3f0c61\nsince=1000\n",
                              "log": "[*] Starting software update from iranl/harmony-ng...\n"}),
-                ("failed", {"state": "state=failed\nsince=1010\n",
+                ("failed", {"state": "state=failed\nrun=6f1c2b7e-0d4a-4c3e-9b52-1a8e7d3f0c61\nsince=1010\n",
                             "log": "[*] Starting software update from iranl/harmony-ng...\n"
                                    "[-] Update refused: no valid release signature. Nothing was changed.\n"
                                    "[-] The software update ended with exit code 1.\n"}),
@@ -251,7 +252,7 @@ def main():
             ack, _ = ws.wait_for("ack", 5, lambda x: x.get("msgId") == 43)
             assert ack is not None and ack.get("ok") is True, ack
             with open(upd["state"], "w") as f:
-                f.write("state=restarting\nversion=99.0.0\nsince=1020\n")
+                f.write("state=restarting\nversion=99.0.0\nrun=b3d9e4a1-7c2f-4e8b-a650-2f9d1c7e5b08\nsince=1020\n")
             m, _ = ws.wait_for("update_state", 5, lambda x: x.get("update_state") == "restarting")
             assert m is not None
             frames.append(m)
