@@ -115,7 +115,7 @@ back from a build that crashes or hangs:
 - **Serial console**: `remote/bootstrap_serial.py` (above) installs SSH and the boot script over the
   serial pad.
 - **Hardware factory reset**: hold `Menu` and `Off` for about 20 s (FIRST_INSTALL_REMOTE.md,
-  section 7). It removes the HarmonyNG files and returns the remote to stock; root it again with
+  section 7). It removes the Harmony-NG files and returns the remote to stock; root it again with
   `setup_remote.py`.
 
 What the runtime does by itself: the supervisor in `/data/init.sh` starts `remote_ui` again when it
@@ -501,7 +501,7 @@ The Hub and the remote keep the settings in step with two frames (byte layouts i
 
 ## Harmony Companion & Smart Control Screenless Remotes
 
-HarmonyNG provides complete, native support for Logitech's button-only screenless RF remotes: the **Harmony Companion** and **Harmony Smart Control**.
+Harmony-NG provides complete, native support for Logitech's button-only screenless RF remotes: the **Harmony Companion** and **Harmony Smart Control**.
 
 ### Hardware Comparison
 
@@ -520,7 +520,7 @@ HarmonyNG provides complete, native support for Logitech's button-only screenles
 Unlike the touchscreen remotes, Companion and Smart Control remotes do not run Linux and have no USB interface. They communicate directly with the Hub via the Texas Instruments CC2544 2.4 GHz RF link:
 
 1. **Start Pairing on Hub**:
-   - In the HarmonyNG Web UI, navigate to the **Remotes** tab and click **Pair** on the card of the slot (1 to 6).
+   - In the Harmony-NG Web UI, navigate to the **Remotes** tab and click **Pair** on the card of the slot (1 to 6).
    - Alternatively, call the REST API: `POST /api/rf/pair?slot=N` (N = 1 to 6), or press the physical **Pair/Reset** button on the back of the Harmony Hub.
 2. **Put Remote into Pairing Mode**:
    - Hold **`Menu`** and **`Mute`** buttons simultaneously until the status LED at the top of the remote starts flashing rapidly.

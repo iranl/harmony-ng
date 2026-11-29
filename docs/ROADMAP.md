@@ -1,4 +1,4 @@
-# HarmonyNG roadmap
+# Harmony-NG roadmap
 
 Version 0.4 (2026-11-24). Status: proposal for review. It collects the items of issue #17, the
 work in progress on branches and the open design questions into phases with tasks, priorities
@@ -257,7 +257,7 @@ once; phase 5 delivered screen by screen along the way.
 
 ## Not planned
 
-- Running the stock Logitech engine next to HarmonyNG, or patching stock binaries.
+- Running the stock Logitech engine next to Harmony-NG, or patching stock binaries.
 - Cloud services, accounts or telemetry of any kind.
 - Absolute values on keys (a volume level, a brightness percentage): remote keys are steps.
 - Support for Hub firmware other than the versions the install guide names, until someone can

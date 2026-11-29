@@ -4064,7 +4064,7 @@ paths:
         Linux 6.18 system: an ext4 USB stick (Hub USB port in host mode) holds the Hub's data and
         cache; the flash keeps the boot state and the data as at the set-up. mode is flash, usb
         (device, total_kb and free_kb describe the stick) or usb-missing (set up, stick not there
-        at boot: rescue mode, no HarmonyNG). disks lists the USB disks the Hub sees (host mode
+        at boot: rescue mode, no Harmony-NG). disks lists the USB disks the Hub sees (host mode
         only, see scan).
       responses:
         '200':

@@ -219,7 +219,7 @@ def package_ota(output_dir: Path, version: str, ota_installable: bool = True, ch
 
     # 4b. Linux 6.18 system (build/build_kernel6.sh, build/build_rootfs6.sh): kernel and root
     # file system images, for Hubs that run it (update.sh writes the kernel and stages the root
-    # file system for the next boot). Optional: a release without them updates HarmonyNG only.
+    # file system for the next boot). Optional: a release without them updates Harmony-NG only.
     k6_src = REPO_ROOT / "build" / "output" / "kernel6"
     k6_target = output_dir / "kernel6"
     for k6name in ("harmony-hub-flash.uImage", "harmony-hub-rootfs.sqfs"):

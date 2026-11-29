@@ -114,7 +114,7 @@ def main():
         check(h.get("CACHE-CONTROL") == "max-age=1800" and "EXT" in h, "CACHE-CONTROL and EXT", str(h))
         loc = h.get("LOCATION", "")
         check(re.match(r"^http://[0-9.]+:%d/description$" % LEGACY_PORT, loc) is not None, "LOCATION on the legacy port", loc)
-        check(h.get("SERVER", "").startswith("Linux/2.6 UPnP/1.0 HarmonyNG/"), "SERVER header", h.get("SERVER"))
+        check(h.get("SERVER", "").startswith("Linux/2.6 UPnP/1.0 Harmony-NG/"), "SERVER header", h.get("SERVER"))
         check(h.get("ST") == URN, "ST echoed", h.get("ST"))
         usn = h.get("USN", "")
         m = re.match(r"^uuid:([0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})::" + re.escape(URN) + "$", usn)

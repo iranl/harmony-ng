@@ -606,7 +606,7 @@ get_local_version() {
   elif [ -f /etc/harmony_version ]; then
     v=$(cat /etc/harmony_version | tr -d '\r\n ')
   fi
-  # If hub_daemon binary is installed, this Hub is running HarmonyNG v2+.
+  # If hub_daemon binary is installed, this Hub is running Harmony-NG v2+.
   # Heal any missing or stale 1.x version artifact.
   local maj=$(echo "$v" | cut -d. -f1)
   if [ -x /data/harmony/bin/hub_daemon ] && { [ -z "$v" ] || [ "$maj" = "1" ]; }; then
@@ -881,7 +881,7 @@ wait_activity_switch() {
 # What the Linux 6.18 system no longer uses (update.sh cleanup; also run by build/deploy_hub.py
 # and after an update): the stock-era static tools and test leftovers, the fallback boot's old
 # modules, a refused root file system image, and the unionfs whiteout files (.wh.*) the stock
-# kernel left in the data partition (overlayfs ignores them). What HarmonyNG uses stays: the
+# kernel left in the data partition (overlayfs ignores them). What Harmony-NG uses stays: the
 # rescue scripts in /cache/kernel6, the links in /cache/bin, the stock resources (the stock
 # configuration import reads them) and /data/stock_backup.
 cleanup_stale() {

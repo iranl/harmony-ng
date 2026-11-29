@@ -225,7 +225,7 @@ ext4 stick on the Hub's USB port (in host mode, through a USB hub cable) holds t
 writable layer and `/cache`: settings, icons and plugins, with room to spare. The flash keeps the
 boot state (`/cache/kernel6`: flags, a staged root file system) and the data as they were at the
 set-up. Without the stick at boot the Hub starts in rescue mode (Wi-Fi, SSH and the USB network,
-no HarmonyNG). While the stick is used the port stays in host mode (no USB device side).
+no Harmony-NG). While the stick is used the port stays in host mode (no USB device side).
 - **Response `200 OK`**:
   ```json
   {"ok": true, "mode": "usb", "device": "/dev/sda1", "total_kb": 7800000, "free_kb": 7700000,

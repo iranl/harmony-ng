@@ -460,7 +460,7 @@ class HubDeployer:
         # cannot start. tools/install_kernel6.py switches a Hub (and deploys after it).
         rel = self.run_ssh("uname -r").stdout.strip()
         if "harmony" not in rel:
-            print(f"[-] {self.hub_host} runs the stock kernel ({rel or 'no answer'}): this HarmonyNG needs the "
+            print(f"[-] {self.hub_host} runs the stock kernel ({rel or 'no answer'}): this Harmony-NG needs the "
                   "Linux 6.18 system. Nothing was changed. Switch the Hub with: python tools/install_kernel6.py "
                   f"{self.hub_host}", file=sys.stderr)
             return False

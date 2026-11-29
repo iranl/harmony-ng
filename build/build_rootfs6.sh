@@ -11,7 +11,7 @@
 #
 # The kernel's init (build/kernel6/init.c) mounts it as the lower layer under the data partition
 # (overlayfs), so the stock layout (/data/harmony, /etc, /home/root) comes from the data partition
-# as on the stock kernel, and HarmonyNG installs and updates there as before. This image holds the
+# as on the stock kernel, and Harmony-NG installs and updates there as before. This image holds the
 # system: shared uClibc-ng, BusyBox, dropbear, wpa_supplicant, the BlueZ tools, the kernel modules
 # and the boot scripts. Not in it: the CSR8811 PSKEY files (stock firmware; /lib/firmware points
 # to /kernel6/firmware in the data partition, put there by tools/install_kernel6.py).
@@ -25,7 +25,7 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 SRC="$REPO_ROOT/build/kernel6"
 OUT="${OUT:-$REPO_ROOT/build/output/kernel6}"
 DYN="$REPO_ROOT/build/output/kernel6/bin"   # system tools (busybox, dropbear, wpa_supplicant, BlueZ)
-HNG="$REPO_ROOT/payload/bin"                # HarmonyNG binaries (hub_util)
+HNG="$REPO_ROOT/payload/bin"                # Harmony-NG binaries (hub_util)
 SYSROOT="$REPO_ROOT/build/toolchains/mips32--uclibc--stable/mips-buildroot-linux-uclibc/sysroot"
 CROSS="$REPO_ROOT/build/toolchains/mips32--uclibc--stable/bin/mips-buildroot-linux-uclibc-"
 BB_BUILD="$REPO_ROOT/build/tmp/busybox-1.36.1-mips"
@@ -67,9 +67,9 @@ while read -r a; do
 done < "$BB_BUILD/busybox.links"
 [ -e bin/sh ] || ln -s busybox bin/sh
 
-# dropbear: hub_sshd (HarmonyNG) finds it as /usr/sbin/dropbearmulti
+# dropbear: hub_sshd (Harmony-NG) finds it as /usr/sbin/dropbearmulti
 cp "$DYN/dropbearmulti" usr/sbin/
-# the stock root's names: older HarmonyNG rcS.local files expect /usr/sbin/dropbear (rc.sh starts it)
+# the stock root's names: older Harmony-NG rcS.local files expect /usr/sbin/dropbear (rc.sh starts it)
 for a in dropbear dropbearkey scp; do ln -s dropbearmulti usr/sbin/$a; done
 # tools of the system, under the stock names where the stock scripts call them. An applet link
 # of the same name goes first: writing through it would overwrite bin/busybox.
@@ -81,7 +81,7 @@ printf '#!/bin/sh\nexec /usr/lib/kernel6/bin/wpa_supplicant -D nl80211 "$@"\n' >
 printf '#!/bin/sh\nexit 0\n' > sbin/wlanconfig
 ln -s ../lib/kernel6/bin/wpa_cli usr/sbin/wpa_cli
 chmod 755 usr/sbin/wpa_supplicant sbin/wlanconfig
-# WPA3: HarmonyNG writes key_mgmt=SAE only with this mark (wifi_config.h WIFI_SAE_MARK_PATH): a
+# WPA3: Harmony-NG writes key_mgmt=SAE only with this mark (wifi_config.h WIFI_SAE_MARK_PATH): a
 # wpa_supplicant without SAE refuses the whole file. The string comes from SAE's own code (sae.c).
 if grep -qa 'SAE: Derive PT' usr/lib/kernel6/bin/wpa_supplicant; then
     touch usr/lib/kernel6/wpa_supplicant.sae

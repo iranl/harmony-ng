@@ -76,7 +76,7 @@ The icon sets and fonts the themes use:
 | [Tabler Icons](https://github.com/tabler/tabler-icons) | MIT |
 | [Simple Icons](https://github.com/simple-icons/simple-icons) | CC0 1.0; logos remain trademarks of their owners |
 | [Fluent Emoji](https://github.com/microsoft/fluentui-emoji) | MIT. Defined in `icon_sets.json` as a comparison set; no shipped theme uses it. |
-| Harmony NG theme icons (`remote/themes/icons/`) | MIT (the project's own icons) |
+| Harmony-NG theme icons (`remote/themes/icons/`) | MIT (the project's own icons) |
 | [Inter](https://github.com/rsms/inter) (fonts) | SIL Open Font License 1.1 |
 
 ## Vendored files

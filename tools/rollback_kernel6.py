@@ -5,7 +5,7 @@ tools/install_kernel6.py made at the switch (Windows, macOS, Linux; Python 3 and
     python tools/rollback_kernel6.py <hub-ip> <backup-dir> [--key KEY] [--factory-fresh] [--yes]
 
 The backup's kernel + kernel2, root, data and cache partitions are written back byte for byte:
-the Hub is as it was at the switch (stock firmware, the HarmonyNG and settings of that day;
+the Hub is as it was at the switch (stock firmware, the Harmony-NG and settings of that day;
 what changed since is lost). The images go to the Hub's RAM (/tmp) first; the static rescue
 hub_util (LINK=static sh build/compile_all.sh util) checks them, makes every flash file system
 read-only, writes them and restarts the Hub (hub_util restore). Do not cut the power until the

@@ -360,7 +360,7 @@ class RunAgain(unittest.TestCase):
                     return "ok\n"
                 if f"cat {ik.BACKUP_MARK}" in remote:
                     self.cmds.append(remote)
-                    # the real "[ -e hub_daemon ] || cat MARK": nothing while HarmonyNG is back
+                    # the real "[ -e hub_daemon ] || cat MARK": nothing while Harmony-NG is back
                     gated = remote.startswith("[ -e /data/harmony/bin/hub_daemon ] ||")
                     return "" if self.daemon_back and gated else self.mark
                 if remote.startswith("[ -e /tmp/harmony_kernel_incomplete ] && echo y"):

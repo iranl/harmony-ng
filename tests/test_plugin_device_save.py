@@ -60,7 +60,7 @@ def plugin_archive(path, pid, version, min_version=None):
 
 def check_min_version_and_next(hub, repo_dir):
     """The top level of an entry is the release every Hub runs; "next" holds releases that need a
-    newer HarmonyNG: the newest one this Hub meets stands in for the entry, the others are left
+    newer Harmony-NG: the newest one this Hub meets stands in for the entry, the others are left
     out. A top level this Hub cannot run, without a next release it can, is incompatible; a
     minimum that is not a version string is refused"""
     base = "http://127.0.0.1:9994"
