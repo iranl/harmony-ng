@@ -116,18 +116,28 @@ branch builds; closed pull requests and deleted branches go; 250 MB in all. To k
    - `OTA_DEV_SIGNING_KEY`: the secret of step 1;
    - `OTA_DEV_DEPLOY_KEY`: the private half of a deploy key (step 3).
 3. A deploy key with write access (Settings, Deploy keys): `ssh-keygen -t ed25519 -f ota_dev_deploy -N ''`,
-   public half as the deploy key, private half as `OTA_DEV_DEPLOY_KEY`.
-4. A ruleset so that this key can push only `ota-dev` (Settings, Rules, Rulesets): target
-   `main`, `ota`, `ota4`, `ota-beta` and all tags; rules "Restrict updates", "Restrict deletions",
-   "Block force pushes"; bypass list: the repository admins and the GitHub Actions app (the release
-   workflow pushes `main`, `ota`, `ota4` and `ota-beta` with its own token), never "Deploy keys".
-   The workflow's own token is read-only in every job that runs build code. Check after setting it
-   up that a push with the deploy key to `ota4` is refused (open question: confirm the bypass list
-   behaves this way for deploy keys).
+   public half as the deploy key, private half as `OTA_DEV_DEPLOY_KEY`. **Only after steps 4 and
+   6**: a push made with a deploy key starts workflows, and a workflow on any branch it can write
+   reads the repository's secrets. Without step 4 the key could push a branch other than
+   `ota-dev`; without step 6 such a branch could carry a workflow that reads the release key.
+4. Rulesets so that this key can push only `ota-dev` (Settings, Rules, Rulesets):
+   - a branch ruleset, target **All branches**, excluding `ota-dev`; rules "Restrict creations",
+     "Restrict updates", "Restrict deletions", "Block force pushes";
+   - a tag ruleset, target **All tags**, the same rules;
+   - bypass list of both: the roles that push branches and tags today (Repository admin, and the
+     Maintain and Write roles) and the GitHub Actions app (the release workflow pushes `main`,
+     `ota`, `ota4`, `ota-beta` and the tags with its own token), never "Deploy keys".
+
+   The workflow's own token is read-only in every job that runs build code. Check after setting
+   it up, with the deploy key: a push to `ota4` and a push of a new branch name (for example
+   `deploy-key-check`) are both refused, a push to `ota-dev` works (open question: confirm the
+   bypass list behaves this way for deploy keys).
 5. The branch `ota-dev` needs no setup: the first publish creates it.
-6. Recommended, separate from this feature: `OTA_SIGNING_KEY` (the release key) in an
-   Environment `release` with "main and tags v*" only, and `cache-mode: none` in `release.yml`
-   and `release-promote.yml` (a release should not restore caches at all).
+6. Required before step 3: `OTA_SIGNING_KEY` (the release key) moves from the repository secrets
+   to an Environment `release` with deployment branches and tags "main and tags v*" only, and the
+   job that signs (`publish-release` in `release.yml`) declares `environment: release` (a pull
+   request of its own, outside this feature). Recommended as well: `cache-mode: none` in
+   `release.yml` and `release-promote.yml` (a release should not restore caches at all).
 
 ### 2.4 Security model in short
 

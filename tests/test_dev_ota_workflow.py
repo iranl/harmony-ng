@@ -131,6 +131,24 @@ class DevOtaWorkflow(unittest.TestCase):
         self.assertEqual(co["with"]["ref"], "${{ github.sha }}")
         self.assertTrue(any("scripts/dev_ota_plan.py" in line for line in self.run_lines("plan")))
 
+    def test_setup_limits_the_deploy_key(self):
+        """docs/DEV_BUILDS.md 2.3: the deploy key can push only ota-dev (a ruleset on all branches
+        but ota-dev and on all tags, creations restricted too), and it is created only once the
+        release key is in an Environment"""
+        doc = (WF.parent.parent.parent / "docs" / "DEV_BUILDS.md").read_text()
+        setup = doc[doc.index("### 2.3"):doc.index("### 2.4")]
+        step3 = setup[setup.index("3. A deploy key"):setup.index("4. Rulesets")]
+        self.assertIn("Only after steps 4 and\n   6", step3)
+        step4 = setup[setup.index("4. Rulesets"):setup.index("5. The branch")]
+        for want in ("**All branches**", "excluding `ota-dev`", "Restrict creations", "Restrict updates",
+                     "Restrict deletions", "**All tags**", "GitHub Actions app", 'never "Deploy keys"',
+                     "a push of a new branch name"):
+            self.assertIn(want, step4)
+        self.assertNotIn("target\n   `main`, `ota`, `ota4`, `ota-beta` and all tags", setup)
+        step6 = setup[setup.index("6. "):]
+        self.assertIn("Required before step 3", step6)
+        self.assertIn("environment: release", step6)
+
     def test_actions_pinned_like_the_other_workflows(self):
         other = set(re.findall(r"uses: (\S+)", "".join(p.read_text() for p in WF.parent.glob("*.yml") if p != WF)))
         majors = {u.split("@")[0].split("/")[0] + "/" + u.split("@")[0].split("/")[1]: u.split("@")[1] for u in other}
