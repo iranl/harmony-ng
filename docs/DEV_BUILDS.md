@@ -52,7 +52,9 @@ What to expect:
 
 - **Nightly**: runs every night at 02:30 UTC when `main` changed since the published nightly
   (**Actions**, **Development OTA builds**, **Run workflow** with kind `nightly` and `force` builds
-  it again).
+  it again). The nightly is always `main`'s head: leave the commit empty (any other commit is
+  refused; build it as kind `pr` or `branch`). The workflow runs from `main` only ("Use workflow
+  from" another branch is refused by the plan job).
 - **Pull request**: read its diff first: the build runs as root on every Hub that selects it.
   **Run workflow**, kind `pr`, the number, and the full 40-character head commit you read. The
   workflow refuses a closed pull request, one that does not target `main`, and one whose head is

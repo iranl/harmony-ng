@@ -125,6 +125,7 @@ class DevOtaWorkflow(unittest.TestCase):
 
     def test_plan_job(self):
         p = self.jobs["plan"]
+        self.assertEqual(p.get("if"), "github.ref == 'refs/heads/main'", "the plan runs for main only")
         self.assertEqual(p["permissions"], {"contents": "read", "pull-requests": "read"})
         co = next(s for s in p["steps"] if s.get("uses", "").startswith("actions/checkout"))
         self.assertEqual(co["with"]["ref"], "${{ github.sha }}")

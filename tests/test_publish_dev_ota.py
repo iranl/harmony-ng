@@ -108,11 +108,21 @@ class Plan(unittest.TestCase):
             self.run_plan(show=tree(dict(FEATURE_TREE, **{"payload/source/ota_keys.h": KEYS_WITH_DEV + "// x\n"})))
 
     def test_nightly(self):
-        out = self.run_plan("nightly", pr="", pr_info=None, head_sha="")
+        out = self.run_plan("nightly", pr="", pr_info=None)
         self.assertEqual((out["channel"], out["folder"]), ("nightly", "nightly"))
         with self.assertRaises(plan.PlanSkip):
             self.run_plan("nightly", published_nightly_sha=SHA)
         self.assertEqual(self.run_plan("nightly", published_nightly_sha=SHA, force=True)["version"], "4.0.0.58")
+
+    def test_nightly_is_mains_head_only(self):
+        """A commit left in the form while the kind is nightly (an old commit of main, a branch)
+        is refused: it would be published to every nightly Hub as the nightly of main"""
+        with self.assertRaises(plan.PlanError) as e:
+            self.run_plan("nightly", pr="", pr_info=None, sha=SHA2, head_sha=SHA)
+        self.assertIn("main's head", str(e.exception))
+        with self.assertRaises(plan.PlanError):
+            self.run_plan("nightly", pr="", pr_info=None, sha=SHA, head_sha="")
+        self.assertEqual(self.run_plan("nightly", pr="", pr_info=None, sha=SHA, head_sha=SHA)["sha"], SHA)
 
     def test_branch(self):
         out = self.run_plan("branch", branch="feat/dev-ota", pr="")

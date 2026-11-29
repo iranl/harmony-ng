@@ -38,7 +38,7 @@ on:
         required: false
         default: ''
       sha:
-        description: 'pr and branch: the full 40-character commit (the head you read); nightly: empty for the head of main'
+        description: 'pr and branch: the full 40-character commit (the head you read); nightly: empty (the head of main; any other commit is refused)'
         required: false
         default: ''
       force:
@@ -55,6 +55,9 @@ cache-mode: read
 jobs:
   plan:
     name: Plan (trusted)
+    # main's scripts and main's head only: a dispatch "from" another branch would run that
+    # branch's plan and take its head and VERSION as main's
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     cache-mode: none
     permissions:

@@ -10,8 +10,8 @@ it is numbered; nothing it reads from the tree to build is executed (git show on
   2. No development builds until main's VERSION says 4.x (the Linux 6.18 system), and none while
      main's firmware has no development key (OTA_DEV_PUBKEYS): the nightly ends early with a
      notice, a dispatched build fails with the reason.
-  3. The commit: nightly = main's head (skipped when the published nightly is that commit, unless
-     forced); pr = the 40-character commit given, which must be the head of the open pull request
+  3. The commit: nightly = main's head, and only that (a commit given for the nightly must be it;
+     skipped when the published nightly is that commit, unless forced); pr = the 40-character commit given, which must be the head of the open pull request
      (fetched as refs/pull/<N>/head and compared: a new push needs a new dispatch); branch = the
      commit given, which must be the head of that branch of this repository.
   4. The tree must have the feature (payload/source/ota_channel.h and build/ci_build_all.sh: a
@@ -109,7 +109,7 @@ def plan(kind: str, *, main_version: str, tags: list[str], main_keys_text: str, 
          show, sha: str, pr: str = "", branch: str = "", pr_info: dict | None = None,
          head_sha: str = "", published_nightly_sha: str = "", force: bool = False) -> dict:
     """The decision, from data only (the caller fetched it). head_sha: the head of the pull
-    request (refs/pull/<N>/head) or of the branch, as fetched."""
+    request (refs/pull/<N>/head) or of the branch, as fetched; for the nightly, main's head."""
     if kind not in ("nightly", "pr", "branch"):
         raise PlanError(f"kind must be nightly, pr or branch, not {kind!r}")
     base = compute_base(main_version, tags)
@@ -129,6 +129,11 @@ def plan(kind: str, *, main_version: str, tags: list[str], main_keys_text: str, 
     out = {"kind": kind, "sha": sha, "platform": PLATFORM, "base": base, "title": "", "pr": "", "branch": "",
            "folder": "", "ref": ""}
     if kind == "nightly":
+        # the nightly is main's head, nothing else: an older commit of main would be a downgrade
+        # with a higher version, a commit of another branch untested code under main's name
+        if head_sha != sha:
+            raise PlanError(f"the nightly is main's head ({head_sha[:12] or 'unknown'}), not {sha[:12]}: leave the "
+                            "commit empty for the nightly, or build that commit as kind pr or branch")
         if published_nightly_sha == sha and not force:
             raise PlanSkip(f"the published nightly is main at {sha[:12]} already")
         out.update(channel="nightly", folder="nightly", title="main")
@@ -230,7 +235,8 @@ def main() -> int:
         info = None
         nightly_sha = ""
         if args.kind == "nightly":
-            sha = sha or git("rev-parse", "HEAD").strip()
+            head = git("rev-parse", "HEAD").strip()
+            sha = sha or head
             nightly_sha = published_nightly(remote)
         elif args.kind == "pr":
             if re.fullmatch(r"[1-9][0-9]{0,5}", args.pr or ""):
