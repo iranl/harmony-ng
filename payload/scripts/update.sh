@@ -399,14 +399,16 @@ install_room_kb() {
 # data partition (the Linux 6.18 layout: / is an overlay on it and /cache a bind mount of its
 # cache/, so df names differ for the same flash). 1 with one "[-]" line naming the partition, the
 # KB needed and free, and its largest entries. A free space that df cannot tell is not checked
-# (the stock BusyBox has no df). Files already installed need nothing (install_room_kb), so a Hub
-# that stopped part way through the same version passes when the rest fits.
+# (the stock BusyBox has no df). df -P: without it BusyBox puts a device name longer than 20
+# characters on a line of its own, and line 2 holds no numbers. Files already installed need
+# nothing (install_room_kb), so a Hub that stopped part way through the same version passes when
+# the rest fits.
 install_room_check() {
   _rc_pkg="$1"
-  _rc_d=$(df -k /data/harmony 2>/dev/null | awk 'NR == 2 { print $4 }')
+  _rc_d=$(df -Pk /data/harmony 2>/dev/null | awk 'NR == 2 { print $4 }')
   # NAME PART FREE DIRS (the largest entries are listed from DIRS, each ending in /)
   if grep -q '"cache"' /proc/mtd 2>/dev/null; then
-    _rc_c=$(df -k /cache/bin 2>/dev/null | awk 'NR == 2 { print $4 }')
+    _rc_c=$(df -Pk /cache/bin 2>/dev/null | awk 'NR == 2 { print $4 }')
     set -- /data data "$_rc_d" /data/harmony/ /cache cache "$_rc_c" /cache/
   else
     set -- flash "" "$_rc_d" "/data/harmony/ /cache/"
@@ -837,8 +839,9 @@ kernel6_fetch() {
   grep -q '^overlay / overlay' /proc/mounts && rm -rf /cache/kernel6/modules 2>/dev/null
   _need=$(( $(wc -c < "$TMPDIR/harmony-hub-rootfs.sqfs") / 1024 + 64 ))
   mkdir -p /cache/kernel6
-  # /cache/kernel6 is on flash also when /cache is on a USB stick (usb_storage.sh)
-  _free=$(df -k /cache/kernel6 2>/dev/null | awk 'NR == 2 { print $4 }')
+  # /cache/kernel6 is on flash also when /cache is on a USB stick (usb_storage.sh); -P: one line
+  # per file system also with a long device name (install_room_check)
+  _free=$(df -Pk /cache/kernel6 2>/dev/null | awk 'NR == 2 { print $4 }')
   if [ "${_free:-0}" -lt "$_need" ]; then
     echo "[-] /cache has ${_free} KB free, the root file system needs ${_need} KB. Nothing was changed: free space and run the update again."
     return 1

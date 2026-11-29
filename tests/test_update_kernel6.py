@@ -450,6 +450,24 @@ class DoApplyKernel6(unittest.TestCase):
         self.assertEqual(self.u.version(), tua.NEW_VER)
         self.assertTrue((self.root / "cache/kernel6/rootfs.sqfs").exists())
 
+    def test_long_device_name_room_for_the_root_image(self):
+        """df names the flash with more than 20 characters: BusyBox wraps the name onto a line of
+        its own unless -P is given. Before, kernel6_fetch read an empty free figure and refused
+        ("/cache has  KB free") with room to spare"""
+        self.budget(1800)
+        r = self.root
+        dev = "/dev/mapper/harmony-flash-volume"
+        self.u.write(r / "fakebin/df", BUDGET_DF.replace("@ROOT@", str(r)).replace(
+            'echo "mtd:data ',
+            f'dev={dev}; for a; do case "$a" in -P*) dev="";; esac; done\n'
+            f'[ -z "$dev" ] || {{ echo "$dev"; dev="                    "; }}\n'
+            f'echo "${{dev:-{dev}}} '), 0o755)
+        a = self.apply()
+        self.assertEqual(a.returncode, 0, a.stdout + a.stderr)
+        self.assertNotIn("not checked", a.stdout)
+        self.assertEqual(self.u.version(), tua.NEW_VER)
+        self.assertTrue((r / "cache/kernel6/rootfs.sqfs").exists())
+
     def test_kill_9_during_the_install_leaves_no_staged_copy(self):
         """The apply subshell killed with -9 (an OOM kill) skips its EXIT trap: apply_locked
         removes the staged system image copy"""

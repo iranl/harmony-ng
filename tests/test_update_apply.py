@@ -108,8 +108,11 @@ NOOP = "#!/bin/sh\nexit 0\n"
 
 # df for the two stock partitions: <root>/data and <root>/cache, each with the byte budget of the
 # fake cp ($UPD_DATA_BUDGET, $UPD_CACHE_BUDGET); no budget: no answer (as the stock BusyBox,
-# which has no df)
+# which has no df). $UPD_DF_DEV names both devices; as BusyBox (coreutils/df.c), a name longer
+# than 20 characters goes on a line of its own unless -P is given
 FAKE_DF = """#!/bin/sh
+posix=""
+for a; do case "$a" in -P*) posix=1 ;; esac; done
 for d; do :; done
 case "$d" in
   "$UPD_CACHE_DIR"|"$UPD_CACHE_DIR"/*) dir=$UPD_CACHE_DIR; b=$UPD_CACHE_BUDGET; fs=/dev/mtdblock5 ;;
@@ -117,8 +120,13 @@ case "$d" in
   *) exit 1 ;;
 esac
 [ -n "$b" ] || exit 1
+[ -n "$UPD_DF_DEV" ] && fs=$UPD_DF_DEV
 used=$(find "$dir" -type f -printf '%s\\n' | awk '{s += $1} END {print s + 0}')
 echo "Filesystem 1K-blocks Used Available Use% Mounted on"
+if [ -z "$posix" ] && [ ${#fs} -gt 20 ]; then
+  echo "$fs"
+  fs="                    "
+fi
 echo "$fs 5120 0 $(( (b - used) / 1024 )) 0% $dir"
 """
 
@@ -134,6 +142,7 @@ class UpdateApply(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.root = pathlib.Path(self.tmp.name)
+        self.df_dev = ""  # FAKE_DF: the device name it prints ("" = /dev/mtdblock4, 5)
         for d in ("tmp", "data/harmony/bin", "cache/bin", "cache/www/assets", "etc/init.d", "serve/bin/mips", "fakebin", "usr/sbin"):
             (self.root / d).mkdir(parents=True)
         text = SCRIPT.read_text()
@@ -245,6 +254,7 @@ class UpdateApply(unittest.TestCase):
             "UPD_DATA_BUDGET": str(data_budget) if data_budget else "",
             "UPD_CACHE_DIR": str(self.root / "cache"),
             "UPD_CACHE_BUDGET": str(cache_budget) if cache_budget else "",
+            "UPD_DF_DEV": self.df_dev,
         }
         return subprocess.run(["sh", str(self.script), "apply", REPO], capture_output=True, text=True, timeout=60, env=env)
 
@@ -469,6 +479,25 @@ class UpdateApply(unittest.TestCase):
         self.assertEqual(self.version(), OLD_VER)
         self.assertEqual(self.leftovers(), [])
         self.assertFalse((self.root / "tmp" / "restarted").exists())
+
+    def test_long_device_name_is_still_checked(self):
+        """A device name longer than 20 characters: BusyBox df wraps it onto a line of its own
+        unless -P is given. Before, line 2 held no numbers, the check said "not checked" and the
+        install stopped at busybox.new; with df -P the full /cache is refused before anything is
+        written"""
+        budget = self.full_cache()
+        self.stock_layout()
+        self.df_dev = "/dev/mapper/harmony-cache-volume"
+        self.new_files["bin/busybox"] = FAKE_BUSYBOX + "#" * (self.CACHE_SIZES["bin/busybox"] - len(FAKE_BUSYBOX) - 2) + "x\n"
+        self.serve_bundle()
+        before = self.installed()
+        r = self.run_apply(cache_budget=budget, data_budget=self.data_used() + 4 * 1024 * 1024)
+        self.assertNotEqual(r.returncode, 0, r.stdout)
+        self.assertNotIn("not checked", r.stdout)
+        self.assertNotIn("Could not write", r.stdout)
+        self.assertIn("KB on /cache and 828 KB are free", r.stdout)
+        self.assertEqual(self.installed(), before)
+        self.assertEqual(self.version(), OLD_VER)
 
     def test_full_data_refused_names_data(self):
         """/data without room for the new binaries: refused before anything is written, the
