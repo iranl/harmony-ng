@@ -13,8 +13,10 @@ globalThis.location.hash = '';
 let statusReply = null;          // what GET /api/network-status answers (null = 500)
 const posts = [];                // bodies of the saves
 let saveStatus = 200;
+let postThrows = false;           // a POST that gets no reply at all (the Hub moved away)
 globalThis.fetch = async (url, opts = {}) => {
   const path = new URL(String(url), 'http://192.168.1.20/').pathname;
+  if ((opts.method || 'GET') === 'POST' && postThrows) throw new TypeError('Failed to fetch');
   if ((opts.method || 'GET') === 'POST') {
     posts.push({ path, body: new URLSearchParams(opts.body), raw: opts.body });
     return new Response(JSON.stringify(saveStatus === 200 ? { ok: true } : { error: 'refused' }),
@@ -193,6 +195,52 @@ await check.check('legacy UI: fallback networks listed, Forget sends the SSID an
   await tick(20);
   assert.deepEqual(forgotten, ['OldNet']);
   assert.equal(block.style.display, 'none', 'hidden again once none is left');
+});
+
+// ---- a Wi-Fi switch without a reply is not a failure; a 401 (session ended) is not "no reply"
+async function newUiSaveWifi() {
+  statusReply = STORED;
+  const { view } = await drawNew();
+  [...view.walk()].find(n => n.id === 'wifi-ssid-input').value = 'Other';
+  [...view.walk()].find(n => n.id === 'wifi-pass-input').value = 'secret123';
+  const toasts = document.getElementById('toast-container');
+  if (toasts) toasts.textContent = '';
+  quiet();
+  await [...view.walk()].find(n => n.tagName === 'form').fire('submit');
+  await tick(20);
+  loud();
+  return document.getElementById('toast-container')?.textContent || '';
+}
+
+await check.check('new UI: no reply to a Wi-Fi switch says "may have joined the new network"', async () => {
+  postThrows = true;
+  const text = await newUiSaveWifi();
+  postThrows = false;
+  assert.ok(text.includes('No answer from the Hub'), text);
+});
+
+await check.check('new UI: a 401 is shown as the error, not as "no answer"', async () => {
+  saveStatus = 401;
+  const text = await newUiSaveWifi();
+  saveStatus = 200;
+  assert.ok(!text.includes('No answer from the Hub'), text);
+  assert.ok(text.includes('Authentication failed'), text);
+});
+
+await check.check('legacy UI: no reply to a Wi-Fi switch is a warning, an answer an error', async () => {
+  for (const n of [...body.walk()]) if (n.id && /^wifi(Ssid|Psk|SaveStatus)/.test(n.id) && n.parentNode) n.parentNode.removeChild(n);
+  const add = (tag, id, props = {}) => { const el = document.createElement(tag); el.id = id; Object.assign(el, props); body.appendChild(el); return el; };
+  add('input', 'wifiSsidInput', { value: 'Other' });
+  add('input', 'wifiPskInput', { value: 'secret123' });
+  const status = add('span', 'wifiSaveStatus');
+  const app = Object.create(HarmonyAppSettingsSystem.prototype);
+  let failure = new TypeError('Failed to fetch');
+  app.client = { saveWifi: async () => { throw failure; } };
+  await app.saveWifiConfig('reconfigure');
+  assert.ok(status.innerHTML.includes('No answer from the Hub'), status.innerHTML);
+  failure = Object.assign(new Error('Authentication failed'), { status: 401 });
+  await app.saveWifiConfig('reconfigure');
+  assert.ok(!status.innerHTML.includes('No answer from the Hub') && status.innerHTML.includes('Authentication failed'), status.innerHTML);
 });
 
 // ---- the USB Wi-Fi adapter switch: only for a Hub that reports it (Linux 6.18 system)

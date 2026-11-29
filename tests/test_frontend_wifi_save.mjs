@@ -79,6 +79,15 @@ await check('a lost reply (Hub moved to another network) has no HTTP status; a r
   }
 });
 
+await check('a 401 (session ended) carries its status: not taken for a lost reply', async () => {
+  const { client, seen } = makeClient({}, 401);
+  try {
+    await assert.rejects(client.saveWifi({ ssid: 'Home', password: 'secret123' }), (err) => err.status === 401);
+  } finally {
+    seen.restore();
+  }
+});
+
 await check('pass phrase length is checked before sending', async () => {
   assert.equal(wifiPassphraseError(''), null);
   assert.equal(wifiPassphraseError('12345678'), null);
