@@ -349,7 +349,8 @@ paths:
                 wifi_mask: 255.255.255.0
                 wifi_mac: 02:00:00:00:00:02
                 wifi_ssid: ExampleSSID
-                config: {eth_enabled: true, eth_fallback_wifi: true, eth_mode: dhcp, usb_wifi_setup: true}
+                config: {eth_enabled: true, eth_fallback_wifi: true, eth_mode: dhcp, usb_wifi_setup: true, usb_wifi_adapter: false}
+                wifi_usb_adapter: false
                 wifi_fallbacks: [OldNetwork]
                 ifconfig: "eth0      Link encap:Ethernet ..."
 
@@ -3940,7 +3941,7 @@ paths:
     post:
       tags:
         - Network & MQTT
-      summary: Test Wi-Fi association without saving configuration
+      summary: Test Wi-Fi association (a successful test is a switch; the previous network stays as a fallback)
       requestBody:
         required: true
         content:
@@ -3952,7 +3953,7 @@ paths:
                 password: {type: string}
                 open: {type: integer, default: 0}
                 hidden: {type: integer, default: 0}
-                keep_password: {type: integer, default: 0}
+                keep_password: {type: integer, default: 0, description: "1 with an empty password: the key stored for this SSID (400 when there is none)"}
               required: [ssid]
             example:
               ssid: MyWiFiNetwork
@@ -4012,7 +4013,7 @@ paths:
       tags:
         - Network & MQTT
       summary: Save Wi-Fi credentials
-      description: Also available as POST /wifi. With apply set to reconfigure, apply, 1 or reboot the Hub first tests the connection (unless force is set) and changes nothing when the test fails.
+      description: Also available as POST /wifi. With apply set to reconfigure, apply, 1 or reboot the Hub first tests the connection (unless force is set) and changes nothing when the test fails. The previous network stays stored as a fallback of lower priority (never an open one; wifi_fallbacks in GET /api/network-status, POST /api/wifi-forget). keep_password with an empty password takes the key stored for this SSID; 400 when there is none.
       requestBody:
         required: true
         content:
@@ -4024,7 +4025,7 @@ paths:
                 password: {type: string}
                 open: {type: integer, default: 0, description: "1 for a network without a password"}
                 hidden: {type: integer, default: 0, description: "1 for a hidden network"}
-                keep_password: {type: integer, default: 0, description: "1 to use the stored password when password is empty"}
+                keep_password: {type: integer, default: 0, description: "1 with an empty password: the key stored for this SSID (400 when there is none)"}
                 force: {type: integer, default: 0, description: "1 to skip the connection test before applying"}
                 apply: {type: string, default: "save", description: "save writes the settings only; reconfigure, apply, 1 or reboot test the connection first and then apply them"}
               required: [ssid]
