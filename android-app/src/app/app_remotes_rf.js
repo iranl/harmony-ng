@@ -1,5 +1,6 @@
 import { HarmonyClient } from '../api.js';
 import { otaSource, setOtaSource, githubReleasesApi, DEFAULT_OTA_URL, BETA_OTA_URL, V3_OTA_URL } from '../update_source.js';
+import { channelKind, channelSelectValue, devInvolved, channelRequest, fillDevBuildSelect, installedBuildText } from '../dev_builds.js';
 import { getSavedHubs, saveHub, deleteHub, getActiveHub, setActiveHubId } from '../storage.js';
 import { RemoteEngine } from '../remote-engine.js';
 import {
@@ -227,8 +228,11 @@ export class HarmonyAppRemotesRf extends HarmonyAppRemotesScreen {
       if (cfgBtn) cfgBtn.style.display = (active && !isNonLinux) ? 'inline-block' : 'none';
       if (refBtn) refBtn.style.display = (active && !isNonLinux) ? 'inline-block' : 'none';
       if (otaWrap) {
+        // the Hub's answer when it gives one (ota_available: newer, or another version when a
+        // development build is on either side); a Hub before it: the browser's comparison
         const latestRemote = this.latestRemoteVersion || '1.3.0';
-        const needsOta = !isNonLinux && active && s.sw_version && s.sw_version !== 'unknown' && this.isVersionOlder(s.sw_version, latestRemote);
+        const needsOta = !isNonLinux && active && s.sw_version && s.sw_version !== 'unknown' &&
+          (typeof s.ota_available === 'boolean' ? s.ota_available : this.isVersionOlder(s.sw_version, latestRemote));
         otaWrap.style.display = needsOta ? 'block' : 'none';
       }
   }
@@ -603,6 +607,12 @@ export class HarmonyAppRemotesRf extends HarmonyAppRemotesScreen {
    * update source first (its signed manifest is what gets installed), GitHub releases only when
    * that cannot be read and the source is a GitHub repo. */
   async fetchOnlineHubVersion(token = '') {
+    // a development channel or build: the Hub answers (dev_builds.js), the browser reads no branch
+    if (this.devInvolved) {
+      this.onlineNextMajor = '';
+      this.onlineRelease = null;
+      return '';
+    }
     const plain = (v) => (/^\d+(\.\d+)*$/.test(v) ? v : '');
     const read = async (url) => {
       try {
@@ -685,24 +695,121 @@ export class HarmonyAppRemotesRf extends HarmonyAppRemotesScreen {
     if (link && url) link.href = url;
   }
 
+  /* The channel select (stable, beta, nightly, dev: the picker of pull request and branch
+   * builds). Development builds need a development key in the firmware and authentication on
+   * (the Hub refuses them otherwise; the options say why). */
   async changeUpdateChannel(select) {
-    const want = select.value === 'beta' ? 'beta' : 'stable';
+    const want = ['stable', 'beta', 'nightly', 'dev'].includes(select.value) ? select.value : 'stable';
+    const restore = () => { select.value = this.updateChannelSelect || 'stable'; this.showDevRow(this.updateChannelSelect === 'dev'); };
+    if (want === 'dev') {
+      // nothing changes on the Hub until a build is chosen; the periodic status read keeps the
+      // select on "dev" meanwhile (devPicking)
+      this.devPicking = true;
+      this.showDevRow(true);
+      await this.loadDevBuilds();
+      return;
+    }
+    this.devPicking = false;
+    this.showDevRow(false);
     if (want === 'beta' && !await showConfirm(t('update_channel_beta_warn'), {
       title: t('update_channel'), okText: t('update_channel_beta'), danger: true
     })) {
-      select.value = this.updateChannel || 'stable';
+      restore();
       return;
     }
+    if (want === 'nightly' && !await showConfirm(t('update_dev_warn'), {
+      title: t('update_channel_nightly'), okText: t('update_channel_nightly'), danger: true
+    })) {
+      restore();
+      return;
+    }
+    await this.setChannel(channelRequest(want), restore);
+  }
+
+  async setChannel(body, restore) {
     try {
-      const res = await this.client.setUpdateChannel(want);
-      this.updateChannel = res?.channel === 'beta' ? 'beta' : 'stable';
+      const res = await this.client.setUpdateChannel(body);
+      this.devPicking = false;
+      this.applyChannelStatus(res);
       this.onlineVersion = '';
       this.onlineRelease = null;
       await this.checkOnlineVersions();
       await this.checkBanners();
     } catch (err) {
-      select.value = this.updateChannel || 'stable';
+      if (restore) restore();
       showToast(err.message, 'error');
+    }
+  }
+
+  showDevRow(on) {
+    const row = document.getElementById('updateDevRow');
+    if (row) row.style.display = on ? '' : 'none';
+  }
+
+  /* The pull request and branch builds of GET /api/update-dev-builds in the picker; titles are
+   * attacker text: shown as text only (fillDevBuildSelect) */
+  async loadDevBuilds() {
+    const sel = document.getElementById('updateDevBuild');
+    const notice = document.getElementById('updateDevNotice');
+    if (!sel) return;
+    try {
+      const res = await this.client.getDevBuilds();
+      const n = fillDevBuildSelect(sel, res?.builds || [], tf, this.updateChannelValue || '');
+      if (notice) {
+        notice.textContent = n ? '' : t('update_dev_none');
+        notice.style.display = n ? 'none' : '';
+      }
+    } catch (err) {
+      while (sel.firstChild) sel.removeChild(sel.firstChild);
+      if (notice) {
+        notice.textContent = tf('update_dev_list_failed', { error: err.message });
+        notice.style.display = '';
+      }
+    }
+  }
+
+  async chooseDevBuild() {
+    const sel = document.getElementById('updateDevBuild');
+    const body = channelRequest(sel?.value);
+    if (!body) return;
+    if (!await showConfirm(t('update_dev_warn'), { title: t('update_channel_dev'), okText: t('update_dev_choose'), danger: true })) return;
+    await this.setChannel(body, null);
+  }
+
+  /* The channel fields of update-status (or of the channel route's reply): the select, the
+   * options a firmware without a development key or with authentication off cannot use, the
+   * installed build, and whether the Hub answers "is there an update" (devInvolved) */
+  applyChannelStatus(st) {
+    if (!st || !st.channel) return;
+    this.updateChannel = channelKind(st);
+    this.updateChannelSelect = channelSelectValue(st);
+    this.updateChannelValue = st.channel_value || this.updateChannel;
+    if ('dev_channel_available' in st) this.devChannelInfo = st;
+    if ('current_version' in st || 'build' in st) this.devInvolved = devInvolved(st);
+    else this.devInvolved = this.devInvolved || devInvolved(st);
+    const sel = document.getElementById('updateChannel');
+    const info = this.devChannelInfo || {};
+    if (sel) {
+      for (const o of sel.options) {
+        if (o.value !== 'nightly' && o.value !== 'dev') continue;
+        const selected = this.updateChannelSelect === o.value;
+        o.style.display = info.dev_channel_available || selected ? '' : 'none';
+        o.disabled = !info.dev_channel_allowed && !selected;
+        o.title = info.dev_channel_refusal || '';
+      }
+      if (document.activeElement !== sel && !this.devPicking) sel.value = this.updateChannelSelect;
+    }
+    const notice = document.getElementById('updateDevNotice');
+    if (notice && info.dev_channel_available && !info.dev_channel_allowed) {
+      notice.textContent = info.dev_channel_refusal || '';
+      notice.style.display = '';
+    }
+    if (this.updateChannelSelect === 'dev') this.showDevRow(true);
+    const bi = document.getElementById('updateBuildInfo');
+    if (bi && st.build) {
+      const text = installedBuildText(st.build, tf);
+      bi.textContent = text;
+      bi.style.display = text ? '' : 'none';
     }
   }
 
@@ -712,7 +819,7 @@ export class HarmonyAppRemotesRf extends HarmonyAppRemotesScreen {
     // the channel decides the branch: at page load checkBanners has not read it yet
     if (!this.updateChannel) {
       const us = await this.client.getUpdateStatus().catch(() => null);
-      if (us?.channel) this.updateChannel = us.channel === 'beta' ? 'beta' : 'stable';
+      this.applyChannelStatus(us);
     }
     const ver = await this.fetchOnlineHubVersion();
     if (ver) {
@@ -750,24 +857,22 @@ export class HarmonyAppRemotesRf extends HarmonyAppRemotesScreen {
         this.hideUpdatingOverlay();
       }
 
-      if (updateStat?.channel) {
-        this.updateChannel = updateStat.channel === 'beta' ? 'beta' : 'stable';
-        const sel = document.getElementById('updateChannel');
-        if (sel && document.activeElement !== sel) sel.value = this.updateChannel;
-      }
+      this.applyChannelStatus(updateStat);
 
       // the beta channel starts with v4: v3 Hubs get no select (the Hub ignores v4 betas anyway)
       const chRow = document.getElementById('updateChannelRow');
       const curVer = updateStat?.current_version || updateStat?.version || '';
-      if (chRow && curVer) chRow.style.display = parseInt(String(curVer).replace(/^v/, ''), 10) >= 4 || this.updateChannel === 'beta' ? '' : 'none';
+      if (chRow && curVer) chRow.style.display = parseInt(String(curVer).replace(/^v/, ''), 10) >= 4 || this.updateChannel !== 'stable' ? '' : 'none';
 
       // 1. Hub software update available
       const hubBanner = document.getElementById('hubUpdateBanner');
       if (hubBanner) {
         const localVer = updateStat?.current_version || updateStat?.version || '';
         const targetRemote = this.onlineVersion || updateStat?.remote_version || '';
+        // a development channel or build: the Hub's answer (a way back is a lower version)
         const hasOnlineUpdate = Boolean(targetRemote && localVer && this.isVersionOlder(localVer, targetRemote));
-        const isUpdateAvail = Boolean(hasOnlineUpdate || (updateStat?.update_available && (!targetRemote || (localVer && this.isVersionOlder(localVer, targetRemote)))));
+        const isUpdateAvail = this.devInvolved ? Boolean(updateStat?.update_available)
+          : Boolean(hasOnlineUpdate || (updateStat?.update_available && (!targetRemote || (localVer && this.isVersionOlder(localVer, targetRemote)))));
         // no update of this major version: the next major one (v4, VERSION_V4), release bundle only
         const nextMajor = this.onlineNextMajor || updateStat?.next_major_version || '';
         const majorOf = (v) => String(v).replace(/^v/, '').split('.')[0];
