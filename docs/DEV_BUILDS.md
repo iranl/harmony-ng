@@ -136,7 +136,14 @@ branch builds; closed pull requests and deleted branches go; 250 MB in all. To k
   and apply on a development channel (REST, WebSocket and MQTT). A development channel found at
   daemon start with authentication off, or set when authentication is turned off (or the last
   account removed, or a restore without accounts), goes back to `stable`: the channel file, the
-  one-shot marker and the last check are removed, so `update.sh` and `hub_rf` stop using it too.
+  one-shot marker and the last check are removed, so `update.sh` stops using it too.
+- A remote image that `hub_rf` keeps in `/tmp` after a transfer that can be resumed (a sleeping
+  remote, a lost acknowledgement) is sent again without a new manifest check. So a channel change
+  and the reset to stable remove it, and `hub_rf` records next to it the channel it was checked
+  for (`/tmp/remote_ui.ota.channel`, tied to the image by its SHA-256): an image checked for
+  another channel, or one without a record while the Hub is on a development channel, is fetched
+  and checked again. An image staged by hand (`deploy_hub.py --stage-remote-ota`) is still sent
+  on stable and beta.
 - On a development channel the source is always the official `ota-dev` folder: a custom source
   or token is never used with the development key.
 - The build job never has a secret or a write token; the signing job never runs the build's code;
@@ -149,4 +156,5 @@ branch builds; closed pull requests and deleted branches go; 250 MB in all. To k
 | `/data/harmony/update_channel` | `POST /api/update-channel`, `update_channel` action | `beta`, `nightly`, `pr:<N>`, `branch:<folder>`; absent = stable |
 | `/data/harmony/update_channel_switch` | a channel change to a development channel | the one-shot marker: an older build of that channel may be installed once; removed by the next good update |
 | `/tmp/update_dev_index.json` | `update.sh dev-list` | the fetched build list (checked by `hub_daemon`) |
+| `/tmp/remote_ui.ota.channel` | `hub_rf`, after a remote image was checked | the channel a retained remote image was checked for, and its SHA-256 |
 | `remote_slot<N>_version.json` `ota_sent` | `hub_rf` after a good RF update | the full version the remote got (it reports three fields) |

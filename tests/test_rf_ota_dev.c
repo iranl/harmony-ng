@@ -21,6 +21,7 @@
 #include "hub_led.h"
 #include "cJSON.h"
 #include "tweetnacl.h"
+#include "sha256.h"
 
 static int g_failures;
 #define CHECK(cond, msg) do { if (!(cond)) { g_failures++; printf("  FAIL %s (line %d)\n", msg, __LINE__); } else { printf("  PASS %s\n", msg); } } while (0)
@@ -179,6 +180,44 @@ int main(void) {
     write_file("/data/harmony/update_channel", "nightly\n");
     manifest_for(k_test_seed, k_test_pk, text);
     CHECK(rf_ota_verify_manifest(digest, err, sizeof(err)), "release image on a development channel");
+
+    printf("[-] A remote image kept in /tmp after a transfer that can be resumed\n");
+    {
+        const char *img = "/tmp/devota_test_image.gz", *rec = "/tmp/devota_test_image.channel";
+        uint8_t d[32];
+        char why[200];
+        unlink(rec);
+        write_file(img, "image of pr:317");
+        FILE *fi = fopen(img, "rb");
+        sha256_ctx_t c;
+        sha256_init(&c);
+        uint8_t b[64];
+        size_t n = fread(b, 1, sizeof(b), fi);
+        fclose(fi);
+        sha256_update(&c, b, n);
+        sha256_final(d, &c);
+        write_file("/data/harmony/update_channel", "pr:317\n");
+        CHECK(!rf_ota_retained_image_usable(img, rec, why, sizeof(why)), "pr:317, no record: fetched and checked again");
+        rf_ota_record_image_channel(rec, d);
+        CHECK(rf_ota_retained_image_usable(img, rec, why, sizeof(why)), "checked for pr:317, still on pr:317: sent");
+        unlink("/data/harmony/update_channel");
+        CHECK(!rf_ota_retained_image_usable(img, rec, why, sizeof(why)), "checked for pr:317, the Hub back on stable: not sent");
+        write_file("/data/harmony/update_channel", "pr:318\n");
+        CHECK(!rf_ota_retained_image_usable(img, rec, why, sizeof(why)), "checked for pr:317, the Hub on pr:318: not sent");
+        write_file("/data/harmony/update_channel", "beta\n");
+        CHECK(!rf_ota_retained_image_usable(img, rec, why, sizeof(why)), "checked for pr:317, the Hub on beta: not sent");
+        write_file(img, "another image, staged by hand");
+        CHECK(rf_ota_retained_image_usable(img, rec, why, sizeof(why)), "beta: an image the record is not about (staged by hand) is sent");
+        unlink("/data/harmony/update_channel");
+        CHECK(rf_ota_retained_image_usable(img, rec, why, sizeof(why)), "stable: an image staged by hand is sent");
+        unlink(rec);
+        CHECK(rf_ota_retained_image_usable(img, rec, why, sizeof(why)), "stable, no record at all: sent");
+        write_file("/data/harmony/update_channel", "nightly\n");
+        CHECK(!rf_ota_retained_image_usable(img, rec, why, sizeof(why)), "nightly: an image with no record is not sent");
+        unlink(img);
+        CHECK(rf_ota_retained_image_usable(img, rec, why, sizeof(why)), "no image: nothing to refuse");
+        unlink(rec);
+    }
 
     unlink("/data/harmony/update_channel");
     unlink("/data/harmony/update_state.conf");

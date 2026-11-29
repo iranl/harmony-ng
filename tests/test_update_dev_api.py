@@ -72,9 +72,21 @@ def main():
     flag = os.path.join(d, "hub_updating.flag")
     uptime = os.path.join(d, "uptime")
     write(uptime, "1000.00 0.0\n")
+    rtmp = os.path.join(d, "rtmp")  # hub_rf's /tmp: the retained remote image
+    os.mkdir(rtmp)
+    remote_files = [os.path.join(rtmp, n) for n in ("remote_ui.ota.gz", "remote_manifest.json",
+                                                    "remote_manifest.json.sig", "remote_ui.ota.channel")]
+
+    def stage_remote():
+        for p in remote_files:
+            write(p, "x")
+
+    def remote_left():
+        return [os.path.basename(p) for p in remote_files if os.path.exists(p)]
     env = {"HARMONY_TEST_UPDATE_CHANNEL": channel, "HARMONY_TEST_UPDATE_CHANNEL_SWITCH": switch,
            "HARMONY_TEST_UPDATE_CONF": conf, "HARMONY_TEST_DEV_INDEX": index, "HARMONY_TEST_UPDATE_STATE": state,
-           "HARMONY_TEST_UPDATING_FLAG": flag, "HARMONY_TEST_UPTIME_FILE": uptime, "HARMONY_TEST_DEV_KEYS": "1"}
+           "HARMONY_TEST_UPDATING_FLAG": flag, "HARMONY_TEST_UPTIME_FILE": uptime, "HARMONY_TEST_DEV_KEYS": "1",
+           "HARMONY_TEST_REMOTE_OTA_DIR": rtmp}
     try:
         print("[-] Authentication off")
         write(channel, "pr:5\n")  # left from a time with authentication on
@@ -113,7 +125,13 @@ def main():
             write(latest, "3.0.0\n")
             write(avail, "")
             write(conf, "source=https://raw.githubusercontent.com/iranl/harmony-ng/ota4\n")
+            stage_remote()
             st, r = hub.http_post("/api/update-channel", {"channel": "pr", "pr": 317}, headers=ADMIN)
+            check(remote_left() == [], "a channel change removes the retained remote image, its manifest and record",
+                  remote_left())
+            stage_remote()
+            st, r = hub.http_post("/api/update-channel", {"channel": "pr", "pr": 317}, headers=ADMIN)
+            check(len(remote_left()) == 4, "the same channel again keeps it", remote_left())
             check(st == 200 and r.get("ok") is True and r.get("channel") == "pr" and r.get("channel_pr") == 317
                   and r.get("channel_value") == "pr:317", "pr 317 set", (st, r))
             check(read(channel) == "pr:317\n" and read(switch) == "pr:317\n", "channel file and marker written",
@@ -215,9 +233,11 @@ def main():
             st, r = hub.http_post("/api/update-channel", {"channel": "pr", "pr": 9}, headers=ADMIN)
             write(latest, cur + ".70\n")
             check(st == 200 and read(channel) == "pr:9\n", "pr 9 set before authentication goes off", (st, r))
+            stage_remote()  # a pr:9 remote image kept after a transfer that can be resumed
             st, r = hub.http_post("/api/system-action", {"action": "auth", "authEnabled": False}, headers=ADMIN)
             check(st == 200 and read(channel) is None and read(switch) is None and not os.path.exists(latest),
                   "authentication off: channel, marker and the last check gone", (st, r, read(channel)))
+            check(remote_left() == [], "authentication off: the retained remote image of pr:9 gone", remote_left())
             st, r = hub.http_get("/api/update-status")
             check(r.get("channel") == "stable" and r.get("dev_channel_allowed") is False, "status: stable, development refused", r)
             st, r = hub.http_post("/api/system-action", {"action": "auth", "authEnabled": True}, headers=ADMIN)

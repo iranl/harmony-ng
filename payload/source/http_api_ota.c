@@ -592,6 +592,23 @@ cJSON *ota_update_apply_blocked(void) {
     return o;
 }
 
+/* The remote image hub_rf keeps in /tmp after a transfer that can be resumed (rf_ota.c), with
+ * its manifest and the record of the channel it was checked for. The test build moves the
+ * directory (HARMONY_TEST_REMOTE_OTA_DIR). */
+static const char *remote_ota_dir(void) { OTA_PATH("HARMONY_TEST_REMOTE_OTA_DIR", "/tmp"); }
+
+/* A channel change, or the development channel dropped: a retained remote image was checked for
+ * the channel before, and a retry sends it without a new check */
+static void drop_retained_remote_image(void) {
+    static const char *const names[] = { "remote_ui.ota.gz", "remote_manifest.json", "remote_manifest.json.sig",
+                                         "remote_ui.ota.channel" };
+    char p[256];
+    for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
+        snprintf(p, sizeof(p), "%s/%s", remote_ota_dir(), names[i]);
+        unlink(p);
+    }
+}
+
 /* Writes the channel file and the one-shot marker for ch; 0 when written */
 static int write_channel(const ota_channel_t *ch) {
     char line[OTA_BRANCH_MAX + 24];
@@ -669,6 +686,7 @@ cJSON *ota_update_channel_set(const cJSON *params, int *code) {
         unlink(config_store_path("latest_version"));
         set_flag_file("/data/harmony/update_available.flag", 0);
         unlink(update_conf_path());
+        drop_retained_remote_image();
     }
     read_channel(&cur);
     int ok = strcmp(cur.value, want.value) == 0;
@@ -690,6 +708,7 @@ int ota_channel_drop_dev_if_auth_off(void) {
     unlink(config_store_path("latest_version"));
     set_flag_file("/data/harmony/update_available.flag", 0);
     unlink(update_conf_path());
+    drop_retained_remote_image();
     printf("[*] OTA: authentication is off, update channel %s set back to stable\n", cur.value);
     return 1;
 }
