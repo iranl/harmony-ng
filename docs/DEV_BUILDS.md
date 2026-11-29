@@ -180,7 +180,7 @@ not when the nightly is skipped for another reason (no development key yet, `VER
 | File | Written by | Meaning |
 |---|---|---|
 | `/data/harmony/update_channel` | `POST /api/update-channel`, `update_channel` action | `beta`, `nightly`, `pr:<N>`, `branch:<folder>`; absent = stable |
-| `/data/harmony/update_channel_switch` | a channel change to a development channel | the one-shot marker: an older build of that channel may be installed once; removed by the next good update |
+| `/data/harmony/update_channel_switch` | a channel change to a development channel | the one-shot marker: an older build of that channel may be installed once; removed by the next good update, or by a check that finds the channel's published build not older than the installed one |
 | `/data/harmony/installed_build` | `update.sh` after a good install of a development build | its version, channel and commit, from its signed manifest (the page of a branch channel links to that commit); removed by a release install |
 | `/tmp/update_dev_index.json` | `update.sh dev-list` | the fetched build list (checked by `hub_daemon`) |
 | `/tmp/remote_ui.ota.channel` | `hub_rf`, after a remote image was checked | the channel a retained remote image was checked for, and its SHA-256 |

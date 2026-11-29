@@ -777,7 +777,8 @@ Untested builds a maintainer publishes for testing (`docs/DEV_BUILDS.md`): the n
 - **Versions**: `x.y.z.N`: `x.y.z` is the release `main` was at when the build was made, `N` the
   workflow's run number. A newer build is offered on its channel; an older one only right after a
   channel change (the one-shot marker `/data/harmony/update_channel_switch`, written by the
-  change, removed by the next good update), and only when the development key signed it. Back on
+  change, removed by the next good update or by a check that finds the channel's published build
+  not older than the installed one), and only when the development key signed it. Back on
   `stable` or `beta` the release of the build's base, or a newer one, is offered and installed.
 - **Authentication**: while authentication is off every client on the LAN is an admin, so the
   development channels (`POST /api/update-channel`), the build list, and check and apply on a

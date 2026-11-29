@@ -257,6 +257,33 @@ class DevChannel(unittest.TestCase):
         self.assertEqual(self.version(), "2.9.9.58")
         self.assertFalse((self.data / "update_channel_switch").exists())
 
+    def test_check_drops_a_marker_that_is_not_needed(self):
+        """The channel's published build is not older than the installed one: the one-shot marker
+        goes at the check (it stayed until the next install before)"""
+        marker = self.data / "update_channel_switch"
+        self.installed_version("2.9.9.58")
+        for published, kept in (("2.9.9.50", True), ("2.9.9.58", False)):
+            self.channel("nightly", "nightly")
+            self.publish("gh/ota-dev/nightly", published, dev_channel="nightly")
+            c = self.run_cmd("check")
+            self.assertIn('"ok":true', c.stdout, c.stdout + c.stderr)
+            self.assertEqual(marker.exists(), kept, f"published {published} over 2.9.9.58")
+        self.channel("nightly", "nightly")
+        self.publish("gh/ota-dev/nightly", "2.9.9.60", dev_channel="nightly")
+        c = self.run_cmd("check")
+        self.assertIn('"update_available":true', c.stdout)
+        self.assertFalse(marker.exists())
+        # an older build served afterwards is not installed any more
+        self.publish("gh/ota-dev/nightly", "2.9.9.50", dev_channel="nightly")
+        a = self.apply()
+        self.assertNotEqual(a.returncode, 0, a.stdout)
+        self.assertEqual(self.version(), "2.9.9.58")
+        # a marker of another channel is not touched
+        self.channel("nightly", "pr:317")
+        self.publish("gh/ota-dev/nightly", "2.9.9.60", dev_channel="nightly")
+        self.run_cmd("check")
+        self.assertEqual(marker.read_text(), "pr:317\n")
+
     def test_older_release_never_rides_the_marker(self):
         """A release-signed older manifest served on the development folder (a person in the
         middle): the release key is accepted on every channel, the marker is not for it"""

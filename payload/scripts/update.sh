@@ -838,6 +838,14 @@ do_check() {
     echo "{\"ok\":false,\"error\":\"Could not fetch remote version from ${REPO}\"}"
     return 1
   fi
+  # The one-shot marker lets a build older than the installed one through once. The channel's
+  # published build is not older (its VERSION was read with the certificate check), so the marker
+  # is not needed and goes: kept, a later older build of the channel (an older signed build served
+  # again) would still install once.
+  if [ "$DEV_CHANNEL" = 1 ] && [ "$DEV_SWITCH" = 1 ] && ! is_version_newer "$LOCAL_VER" "$REMOTE_VER"; then
+    rm -f /data/harmony/update_channel_switch 2>/dev/null
+    DEV_SWITCH=0
+  fi
 
   # The release's notice (release.json, scripts/publish_ota.py): whether it installs over the
   # air. Optional: an older source has none. It is not signed, so it only words the notice
