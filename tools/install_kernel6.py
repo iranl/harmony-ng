@@ -8,8 +8,9 @@ What it does depends on what the Hub runs:
 
   stock kernel (2.6.31)   the switch. Backs up kernel, kernel2, root, mfg, data and cache to
                           backups/<hub>-<date>/ (tools/rollback_kernel6.py goes back with it),
-                          removes the stock-era Harmony-NG binaries (they do not run on 6.18) and,
-                          when the data partition is still short of room, the other files a
+                          removes the stock-era Harmony-NG binaries and the copies of stock
+                          programs older releases made non-executable (neither runs on 6.18)
+                          and, when the data partition is still short of room, the other files a
                           deploy puts back (web UI, icons), stages the root file system image
                           in the data partition (the rescue BusyBox too when it fits, else after
                           the first boot), writes the 6.18 kernel and restarts.
@@ -61,6 +62,18 @@ STOCK_ERA_BIN = ("for f in /data/harmony/bin/*; do case \"${f##*/}\" in dropbear
                  "*) rm -rf \"$f\" ;; esac; done; true")
 # ... and only when the data partition is still short of room
 REDEPLOYABLE = ("/data/harmony/www", "/data/harmony/icons.tar.gz", "/data/harmony/remote_ui.ota.gz")
+# Stock programs every release up to 3.x made non-executable at each start (init.sh, rcS.local:
+# chmod -x). The stock root is a union of the data partition (/mnt/data, written) over the stock
+# root (/mnt/root), so each chmod wrote a full copy of the program into the data partition: about
+# 1.3 MB for the five. They do not run on 6.18 and its root file system has none of these paths.
+# The switch counts and removes them; removed through the union root they leave a whiteout, so the
+# stock original stays hidden and the stock software cannot start again, also if the switch stops.
+STOCK_UPPER = "/mnt/data"
+STOCK_COPIES = ("/usr/bin/hal", "/usr/sbin/bluetoothd", "/usr/bin/dbus-daemon", "/usr/bin/watchdog",
+                "/opt/luaworks/luaworks")
+# only where the data partition holds a copy: a Hub that never ran Harmony-NG keeps its programs
+STOCK_COPIES_RM = ("for p in " + " ".join(STOCK_COPIES) + f"; do [ -f \"{STOCK_UPPER}$p\" ] && "
+                   "rm -f \"$p\"; done; true")
 
 STOCK, OLD_LAYOUT, CURRENT = "stock", "old-layout", "current"
 # marks of a failed OTA kernel step (payload/scripts/update.sh): a written kernel clears them
@@ -432,12 +445,14 @@ class Installer:
         top: /kernel6, /cache-import). Measured before anything goes (also before the backup): a
         refusal leaves Harmony-NG as it was. What the delete frees is an estimate: JFFS2 stores the
         files compressed, so about half of their sizes (the root file system image is squashfs and
-        takes its full size)."""
+        takes its full size). The files: the stock-era Harmony-NG files, what a deploy puts back and
+        the copies of stock programs in the data partition (STOCK_COPIES)."""
         need = self.need_kb()
         free = self.room_kb("/data")
         if free < 0:
             raise SystemExit("Error: the free space of the data partition could not be measured: nothing was changed.")
-        files = self.size_kb(STOCK_ERA + ("/data/harmony/bin",) + REDEPLOYABLE)
+        files = self.size_kb(STOCK_ERA + ("/data/harmony/bin",) + REDEPLOYABLE
+                             + tuple(STOCK_UPPER + p for p in STOCK_COPIES))
         if files < 0:
             raise SystemExit("Error: the files in the data partition could not be counted: nothing was changed.")
         if free + files // 2 < need:
@@ -480,7 +495,7 @@ class Installer:
         self.backup_dir = bk
         print("=== Stopping Harmony-NG, making room in the data partition ===")
         self.stop_services()
-        self.make_room("/data", need, "", STOCK_ERA, REDEPLOYABLE, first=STOCK_ERA_BIN)
+        self.make_room("/data", need, "", STOCK_ERA, REDEPLOYABLE, first=STOCK_ERA_BIN + "; " + STOCK_COPIES_RM)
         print("=== Staging the 6.18 system ===")
         self.stage("/cache-import/kernel6", "/data")
         h.run("mkdir -p /kernel6/firmware && cp " + " ".join(f"/lib/firmware/{n}" for n in STOCK_FIRMWARE[:3])

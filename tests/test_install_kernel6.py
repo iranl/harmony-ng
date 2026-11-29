@@ -80,7 +80,64 @@ class StockHubWithoutHarmonyNG(unittest.TestCase):
             with self.assertRaises(SystemExit) as ctx:
                 inst.from_stock_room()
         self.assertIn("Nothing was changed", str(ctx.exception))
-        self.assertFalse([c for c in hub.cmds if c.startswith(("rm ", "for f in")) or "killall" in c], hub.cmds)
+        self.assertFalse([c for c in hub.cmds if c.startswith(("rm ", "for f in", "for p in")) or "killall" in c],
+                         hub.cmds)
+
+    def test_stock_copies_removed_only_where_the_data_partition_has_one(self):
+        # the union root: removing a copied program hides the stock original (whiteout); a program
+        # without a copy (never made non-executable) is left alone
+        import subprocess
+        with tempfile.TemporaryDirectory() as d:
+            r = pathlib.Path(d)
+            for p in ("/usr/bin/hal", "/usr/sbin/bluetoothd", "/usr/bin/dbus-daemon", "/usr/bin/watchdog",
+                      "/opt/luaworks/luaworks", "/usr/bin/lua"):
+                (r / p[1:]).parent.mkdir(parents=True, exist_ok=True)
+                (r / p[1:]).write_text("merged view")
+            for p in ("/usr/bin/hal", "/usr/bin/watchdog", "/opt/luaworks/luaworks"):
+                (r / "mnt/data" / p[1:]).parent.mkdir(parents=True, exist_ok=True)
+                (r / "mnt/data" / p[1:]).write_text("copy")
+            cmd = ik.STOCK_COPIES_RM.replace('"/mnt/data$p"', f'"{r}/mnt/data$p"').replace('rm -f "$p"', f'rm -f "{r}$p"')
+            subprocess.run(["sh", "-c", cmd], check=True)
+            left = sorted(str(f.relative_to(r)) for f in r.rglob("*") if f.is_file() and "mnt" not in f.parts)
+            self.assertEqual(left, ["usr/bin/dbus-daemon", "usr/bin/lua", "usr/sbin/bluetoothd"])
+
+    def test_switch_removes_the_stock_copies_with_the_old_binaries(self):
+        # from_stock passes the copies' removal to make_room, after the backup and the stop
+        calls = []
+
+        class Stop(Exception):
+            pass
+
+        class Stock(FakeHub):
+            host = "hub.invalid"
+
+            def run(self, remote, check=True, timeout=600):
+                self.cmds.append(remote)
+                if remote.startswith("ls /lib/firmware"):
+                    return "ok\n"
+                return ""
+
+            def pull(self, remote, local):
+                local.write_bytes(b"")
+
+            def mtd(self, name):
+                return "/dev/mtd0"
+        with tempfile.TemporaryDirectory() as d:
+            files = pathlib.Path(d)
+            (files / "harmony-hub-rootfs.sqfs").write_bytes(b"R" * 1024)
+            inst = ik.Installer(Stock(), files, files, None, files / "bk")
+            inst.from_stock_room = lambda: 100
+            inst.stop_services = lambda: calls.append("stop")
+
+            def make_room(top, need, prefix, always, if_short, first=""):
+                calls.append(("make_room", first))
+                raise Stop
+            inst.make_room = make_room
+            with self.assertRaises(Stop):
+                inst.from_stock()
+        self.assertEqual(calls[0], "stop")
+        self.assertIn(ik.STOCK_ERA_BIN, calls[1][1])
+        self.assertIn(ik.STOCK_COPIES_RM, calls[1][1])
 
 
 LS_WITHOUT_R = """#!/bin/sh
@@ -108,7 +165,8 @@ class LocalHub:
             return self.free() if callable(self.free) else self.free + "\n"
         if remote.startswith("walk()"):
             env = dict(os.environ, PATH=f"{self.bin}:{os.environ['PATH']}")
-            return subprocess.run(["sh", "-c", remote.replace("'/data/", f"'{self.root}/data/")],
+            return subprocess.run(["sh", "-c", remote.replace("'/data/", f"'{self.root}/data/")
+                                   .replace("'/mnt/", f"'{self.root}/mnt/")],
                                   capture_output=True, text=True, env=env, check=False).stdout
         return ""
 
@@ -160,6 +218,31 @@ class RoomCheck(unittest.TestCase):
             self.assertIn("Nothing was changed", str(ctx.exception))
             inst = ik.Installer(LocalHub(root, free="2700"), root, root, None, root / "bk")
             self.assertEqual(inst.from_stock_room(), 3256)   # 2700 + 600 >= 3256
+
+    def test_stock_copies_counted(self):
+        # the copies the stock union root made of the programs older releases made non-executable
+        # count like the other files (half of their sizes): with them a switch the old count
+        # refused fits (a Hub like ours: 2484 KB free, refused, the copies were the difference)
+        with tempfile.TemporaryDirectory() as d:
+            root = pathlib.Path(d)
+            v3_data_tree(root)
+            for p, kb in (("usr/bin/hal", 355), ("usr/sbin/bluetoothd", 476), ("usr/bin/dbus-daemon", 468),
+                          ("usr/bin/watchdog", 7), ("opt/luaworks/luaworks", 3)):
+                (root / "mnt/data" / p).parent.mkdir(parents=True, exist_ok=True)
+                (root / "mnt/data" / p).write_bytes(b"c" * kb * 1024)
+            # the stock original in the read-only root is not in the data partition: not counted
+            (root / "mnt/root/usr/bin").mkdir(parents=True)
+            (root / "mnt/root/usr/bin/lua").write_bytes(b"l" * 900 * 1024)
+            (root / "harmony-hub-rootfs.sqfs").write_bytes(b"R" * (3000 * 1024))
+            inst = ik.Installer(LocalHub(root, free="2100"), root, root, None, root / "bk")
+            inst.rescue_bb = None
+            # 2100 + (1200 + 1309) / 2 = 3354 >= 3256; without the copies 2100 + 600 < 3256
+            self.assertEqual(inst.from_stock_room(), 3256)
+            for p in ("usr/bin/hal", "usr/sbin/bluetoothd", "usr/bin/dbus-daemon"):
+                (root / "mnt/data" / p).unlink()
+            with self.assertRaises(SystemExit) as ctx:
+                inst.from_stock_room()
+            self.assertIn("Nothing was changed", str(ctx.exception))
 
     def test_busybox_not_counted_in_the_switch(self):
         # the rescue BusyBox (1.3 MB) is staged only when it fits after the image, else after the

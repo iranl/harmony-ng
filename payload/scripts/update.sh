@@ -1056,6 +1056,15 @@ cleanup_stale() {
   rm -rf /cache/kernel6/rootfs.sqfs.failed /cache/kernel6/rootfs.sqfs.new /cache/busybox /cache/codex_* \
          /data/codex /data/codex_p /data/codex_rf /data/hub_rf /data/dropbearmulti \
          /data/test_hub_tx /data/rf_pair_test /data/remote_ui.ota.gz 2>/dev/null
+  # copies of stock programs that releases up to 3.x made non-executable (chmod -x on the stock union
+  # root) came along with the data partition; the 6.18 root file system (/rom) has none of these paths
+  if grep -q '^overlay / overlay' /proc/mounts && [ -d /rom/usr ]; then
+    for _p in /usr/bin/hal /usr/sbin/bluetoothd /usr/bin/dbus-daemon /usr/bin/watchdog /opt/luaworks/luaworks; do
+      [ -e "/rom$_p" ] || rm -f "$_p" 2>/dev/null
+    done
+    [ -e /rom/opt/luaworks ] || rmdir /opt/luaworks 2>/dev/null
+    [ -e /rom/opt ] || rmdir /opt 2>/dev/null
+  fi
   # through the overlay root (not its upper directory, which may not change while mounted)
   grep -q '^overlay / overlay' /proc/mounts && find / -xdev -name '.wh.*' -exec rm -rf {} + 2>/dev/null
   return 0
