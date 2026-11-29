@@ -432,12 +432,12 @@ adapter_fallback() {
     _unloaded=1
     if grep -q "^$(echo "$_drv" | tr - _) " "$PROC_MODULES" 2>/dev/null && ! modprobe -r "$_drv" 2>/dev/null; then
       _unloaded=0
-      [ "$adapter_fallback_err" = unload ] || log "USB Wi-Fi adapter driver ($_drv) did not unload: trying again"
-      adapter_fallback_err=unload
+      [ -n "$adapter_fallback_err_unload" ] || log "USB Wi-Fi adapter driver ($_drv) did not unload: trying again"
+      adapter_fallback_err_unload=1
     fi
-    if ! modprobe ath9k; then
-      [ "$adapter_fallback_err" = ath9k ] || log "Built-in Wi-Fi driver (ath9k) did not load: trying again"
-      adapter_fallback_err=ath9k
+    if ! modprobe ath9k 2>/dev/null; then
+      [ -n "$adapter_fallback_err_ath9k" ] || log "Built-in Wi-Fi driver (ath9k) did not load: trying again"
+      adapter_fallback_err_ath9k=1
       return 0
     fi
     _i=0
@@ -463,7 +463,8 @@ adapter_fallback() {
   rm -f "$WIFI_ADAPTER_FILE"
   log "Built-in Wi-Fi (ath9k) is ath0 again"
   adapter_fallback_seen=""
-  adapter_fallback_err=""
+  adapter_fallback_err_unload=""
+  adapter_fallback_err_ath9k=""
   return 0
 }
 

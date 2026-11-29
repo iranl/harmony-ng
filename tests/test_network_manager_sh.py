@@ -392,6 +392,16 @@ class NetworkManagerScript(unittest.TestCase):
             self.assertNotIn("ENSURE_WIFI", out, kind)
             self.assertTrue(marker.exists(), kind)
 
+    def test_adapter_fallback_two_failures_logged_once_each(self):
+        # the unload and the ath9k load both keep failing: each is logged once, not every cycle
+        marker = self.root / "tmp" / "harmony_wifi_adapter"
+        marker.write_text("rtw88_8822bu\n")
+        env = self.adapter_env(usb_devices=False, ath9k_fails=20, unload_fails=True)
+        self.run_sh(env + "for i in 1 2 3 4 5 6; do adapter_fallback; done")
+        log = self.netlog()
+        self.assertEqual(log.count("did not unload"), 1, log)
+        self.assertEqual(log.count("did not load"), 1, log)
+
     def test_adapter_driver_not_unloaded_no_rename(self):
         # modprobe -r failed: wlan0 may be the adapter come back, so it is not renamed ath0
         marker = self.root / "tmp" / "harmony_wifi_adapter"
