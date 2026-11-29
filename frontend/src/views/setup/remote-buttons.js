@@ -316,40 +316,77 @@ export function createButtonEditor() {
     'aria-label': t('numpad_title', 'Number pad'),
   });
   NUMPAD_KEYS.forEach(k => addHotspot(k, numpadPicture));
+  // The device the automatic mapping binds the pad to: the activity's devices with digits first
+  const numpadDevSelect = h('select', {
+    className: 'form-select form-select-sm',
+    'aria-label': t('numpad_device', 'Device for the number keys'),
+  });
+  let numpadDevCtx = '';
   const numpadAutoBtn = h('button', {
     className: 'btn btn-secondary btn-sm',
     text: t('numpad_auto', 'Map automatically'),
     onclick: () => autoMapNumpad(),
   });
   const numpadWrap = h('div', { className: 'eb-numpad' }, [
-    h('div', { className: 'eb-numpad-head' }, [h('strong', { text: t('numpad_title', 'Number pad') }), numpadAutoBtn]),
+    h('div', { className: 'eb-numpad-head' }, [h('strong', { text: t('numpad_title', 'Number pad') }), numpadDevSelect, numpadAutoBtn]),
     h('p', { className: 'text-dim eb-hint', text: t('numpad_hint', 'On the remote, swipe left on the activity screen to open it.') }),
     numpadPicture,
   ]);
   const numpadShown = () => !screenless && ctxKind() === 'a' && ctxId() !== '-1';
 
-  // Binds the number keys of the current activity that have no binding of their own to the first
-  // device of the activity (then any device) with commands named like them
-  function autoMapNumpad() {
-    // the first alias the device has, in the order of the list (as the legacy UI)
-    const find = (dev, keyId) => {
-      const names = (dev?.commands || []).map(c => c.name || c);
-      for (const alias of NUMPAD_ALIASES[keyId]) {
-        const name = names.find(n => normKeyName(n) === alias);
-        if (name) return name;
-      }
-      return undefined;
-    };
+  // The command of a device for a number key: the first alias it has, in the order of the list
+  // (as the legacy UI)
+  function numpadCommand(dev, keyId) {
+    const names = (dev?.commands || []).map(c => c.name || c);
+    for (const alias of NUMPAD_ALIASES[keyId]) {
+      const name = names.find(n => normKeyName(n) === alias);
+      if (name) return name;
+    }
+    return undefined;
+  }
+
+  // The devices with commands for 1 and 0: the activity's own first, in its order, then the others
+  function numpadDevices() {
     const act = activities().find(a => String(a.id) === ctxId());
-    const order = [...(act?.deviceIds || []).map(String), ...devices.map(d => String(d.id))];
-    const devId = order.find(id => find(deviceById(id), 'Number1') && find(deviceById(id), 'Number0'));
+    const order = [...new Set([...(act?.deviceIds || []).map(String), ...devices.map(d => String(d.id))])];
+    return order.filter(id => numpadCommand(deviceById(id), 'Number1') && numpadCommand(deviceById(id), 'Number0'));
+  }
+
+  // The default choice: the device most of the activity's number keys are bound to, else the first
+  // device of the activity with digits
+  function numpadDefaultDevice(ids) {
+    const uses = {};
+    NUMPAD_KEYS.forEach((k) => {
+      const b = ownBinding(k.id);
+      const id = b?.type === 'command' ? String(b.deviceId || '') : '';
+      if (ids.includes(id)) uses[id] = (uses[id] || 0) + 1;
+    });
+    const most = Object.keys(uses).sort((a, b) => uses[b] - uses[a] || ids.indexOf(a) - ids.indexOf(b))[0];
+    return most || ids[0] || '';
+  }
+
+  // Fills the device select for the current activity; keeps the user's choice while it stays there
+  function refreshNumpadDevices() {
+    if (!numpadShown()) return;
+    const ids = numpadDevices();
+    const keep = numpadDevCtx === ctxId() && ids.includes(numpadDevSelect.value) ? numpadDevSelect.value : '';
+    numpadDevSelect.replaceChildren(...ids.map(id => h('option', { value: id, text: deviceName(id) })));
+    numpadDevSelect.value = keep || numpadDefaultDevice(ids);
+    numpadDevSelect.style.display = ids.length ? '' : 'none';
+    numpadDevCtx = ctxId();
+  }
+
+  // Binds the number keys of the current activity that have no binding of their own to the
+  // commands named like them of the device chosen beside the button
+  function autoMapNumpad() {
+    const devId = numpadDevices().includes(numpadDevSelect.value) ? numpadDevSelect.value : '';
     if (!devId) {
       toast.error(t('numpad_auto_none', 'No device has commands for the number keys.'));
       return;
     }
     let count = 0;
     NUMPAD_KEYS.forEach((k) => {
-      const command = find(deviceById(devId), k.id);
+      const command = numpadCommand(deviceById(devId), k.id);
       if (!command || ownBinding(k.id)) return;
       map.activities[ctxId()] = map.activities[ctxId()] || {};
       map.activities[ctxId()][k.id] = { type: 'command', action: 'device_cmd', deviceId: devId, command };
@@ -769,6 +806,7 @@ export function createButtonEditor() {
     copyBtn.textContent = `📋 ${copyLabel}`;
     dirtyBadge.style.display = dirty ? '' : 'none';
     numpadWrap.style.display = numpadShown() ? '' : 'none';
+    refreshNumpadDevices();
     // A number key selected for an activity stays selected only while the pad is shown
     if (!numpadShown() && NUMPAD_KEYS.some(k => k.id === selected)) selected = 'VolumeUp';
     [...KEYS, ...NUMPAD_KEYS].forEach((k) => {
