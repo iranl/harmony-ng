@@ -2120,6 +2120,7 @@ export default {
     "update_dev_none": "Nessuna build di pull request o di branch pubblicata.",
     "update_dev_list_failed": "Impossibile caricare le build di sviluppo: {error}",
     "update_dev_warn": "Una build di sviluppo è codice non testato. Gira come root sull'Hub e scrive la sua memoria flash e la sua partizione del kernel. Un guasto può bloccare l'Hub finché non si installa una release via SSH con il pacchetto della release (deploy_hub.py). Una release più vecchia può leggere diversamente le impostazioni scritte da una build più recente: fai prima un backup della configurazione. Per tornare indietro scegli Versioni stabili e installa la release su cui si basa la build, o una più recente. Finché quella base è solo una versione preliminare ce l'ha Beta (versioni preliminari); se nessun canale ce l'ha, installa una release con il pacchetto della release.",
+    "update_no_way_back": "v{version} è una build di sviluppo e questo canale non ha ancora una release v{base} o più recente: non viene offerto nulla. Finché v{base} è una versione preliminare ce l'ha Beta (versioni preliminari); altrimenti installa una release con il pacchetto della release.",
     "update_dev_build_pr": "pull request #{pr}",
     "update_dev_build_branch": "branch {branch}",
     "update_dev_build_nightly": "build notturna di main",

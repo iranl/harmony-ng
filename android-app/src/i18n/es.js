@@ -2120,6 +2120,7 @@ export default {
     "update_dev_none": "No hay ninguna compilación de pull request o de rama publicada.",
     "update_dev_list_failed": "No se pudieron cargar las compilaciones de desarrollo: {error}",
     "update_dev_warn": "Una compilación de desarrollo es código sin probar. Se ejecuta como root en el Hub y escribe su memoria flash y su partición del kernel. Un fallo puede dejar el Hub sin funcionar hasta que se instale una versión por SSH con el paquete de la versión (deploy_hub.py). Una versión más antigua puede leer de otro modo los ajustes escritos por una compilación más nueva: haga primero una copia de la configuración. Para volver, elija Versiones estables e instale la versión en la que se basa la compilación o una más nueva. Mientras esa base sea solo una versión preliminar, la tiene Beta (versiones preliminares); si ningún canal la tiene, instale una versión con el paquete de la versión.",
+    "update_no_way_back": "v{version} es una compilación de desarrollo y este canal aún no tiene una versión v{base} o más nueva: no se ofrece nada. Mientras v{base} sea una versión preliminar, la tiene Beta (versiones preliminares); si no, instale una versión con el paquete de la versión.",
     "update_dev_build_pr": "pull request #{pr}",
     "update_dev_build_branch": "rama {branch}",
     "update_dev_build_nightly": "compilación nocturna de main",

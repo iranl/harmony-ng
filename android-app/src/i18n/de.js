@@ -2120,6 +2120,7 @@ export default {
     "update_dev_none": "Es ist kein Build eines Pull-Requests oder Branches veröffentlicht.",
     "update_dev_list_failed": "Die Entwicklungs-Builds konnten nicht geladen werden: {error}",
     "update_dev_warn": "Ein Entwicklungs-Build ist ungetesteter Code. Er läuft als root auf dem Hub und beschreibt seinen Flash-Speicher und seine Kernel-Partition. Ein Fehler kann den Hub lahmlegen, bis ein Release per SSH mit dem Release-Paket (deploy_hub.py) installiert wird. Einstellungen eines neueren Builds liest ein älteres Release eventuell anders: sichern Sie zuerst die Konfiguration. Zurück: Stabile Versionen wählen und installieren (das Release, auf dem der Build beruht, oder ein neueres). Solange diese Basis nur eine Vorabversion ist, hat sie stattdessen Beta (Vorabversionen); hat sie keiner der beiden Kanäle, ein Release mit dem Release-Paket installieren.",
+    "update_no_way_back": "v{version} ist ein Entwicklungs-Build, und dieser Kanal hat noch kein Release v{base} oder neuer: nichts wird angeboten. Solange v{base} eine Vorabversion ist, hat sie Beta (Vorabversionen); sonst ein Release mit dem Release-Paket installieren.",
     "update_dev_build_pr": "Pull-Request #{pr}",
     "update_dev_build_branch": "Branch {branch}",
     "update_dev_build_nightly": "Nightly-Build von main",

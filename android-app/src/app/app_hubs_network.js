@@ -1,6 +1,6 @@
 import { HarmonyClient } from '../api.js';
 import { DEFAULT_OTA_URL, setOtaSource, otaSource } from '../update_source.js';
-import { devInvolved } from '../dev_builds.js';
+import { devInvolved, noWayBackText } from '../dev_builds.js';
 import { getSavedHubs, saveHub, deleteHub, getActiveHub, setActiveHubId } from '../storage.js';
 import { createAppToken, revokeAppToken, hubBaseUrl, loginFields, withLoginCheck, finishReplace } from '../app_token.js';
 import { RemoteEngine } from '../remote-engine.js';
@@ -104,7 +104,8 @@ export class HarmonyAppHubsNetwork extends HarmonyAppAuthUsers {
           tf('ver_online', { value: remoteVer || t('unknown_lc') }) + '\n' +
           tf('ver_status', {
             value: kernelState ? `⚠️ ${t(kernelState === 'incomplete' ? 'hub_kernel_incomplete_desc' : 'hub_kernel_retry_desc')}`
-              : hasUpdate ? `⚠️ ${t('update_available_short')}` : `✓ ${t('up_to_date')}`
+              : hasUpdate ? `⚠️ ${t('update_available_short')}`
+              : noWayBackText(stat, tf) ? `⚠️ ${noWayBackText(stat, tf)}` : `✓ ${t('up_to_date')}`
           });
       }
     } catch (err) {
@@ -166,6 +167,7 @@ export class HarmonyAppHubsNetwork extends HarmonyAppAuthUsers {
         log.textContent = tf('update_check_result', { local: curVer, remote: displayRemote }) + '\n' +
           tf('ver_status', {
             value: kernelState ? `⚠️ ${t(kernelState === 'incomplete' ? 'hub_kernel_incomplete_desc' : 'hub_kernel_retry_desc')}`
+              : !hasUpdate && noWayBackText(stat, tf) ? `⚠️ ${noWayBackText(stat, tf)}`
               : !hasUpdate ? `✓ ${t('hub_is_up_to_date')}` + (bundleUrl ? `\n⚠️ ${tf('update_bundle_only', { version: noticeVer })} ${bundleUrl}` : '')
               : bundleUrl ? `⚠️ ${tf('update_bundle_only', { version: targetVer })} ${bundleUrl}`
               : `⚠️ ${tf('update_available_install', { version: displayRemote })}`

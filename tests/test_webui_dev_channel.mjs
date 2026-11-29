@@ -53,6 +53,16 @@ await check('the Hub answers on a development channel or build', () => {
   assert.equal(dev.devInvolved({ channel: 'stable', build: { dev: true } }), true);
 });
 
+await check('no way back yet: said instead of "up to date"', () => {
+  const tf = (k, p) => `${k}:${JSON.stringify(p)}`;
+  assert.equal(dev.noWayBackText({ channel: 'stable', current_version: '4.1.0.57', update_available: false }, tf),
+    'update_no_way_back:{"version":"4.1.0.57","base":"4.1.0"}', 'a development build on stable, nothing offered');
+  assert.ok(dev.noWayBackText({ channel: 'beta', current_version: 'v4.1.0.57', update_available: false }, tf), 'on beta too');
+  assert.equal(dev.noWayBackText({ channel: 'stable', current_version: '4.1.0.57', update_available: true }, tf), '', 'something offered');
+  assert.equal(dev.noWayBackText({ channel: 'stable', current_version: '4.0.5', update_available: false }, tf), '', 'a release');
+  assert.equal(dev.noWayBackText({ channel: 'nightly', current_version: '4.1.0.57', update_available: false }, tf), '', 'a development channel');
+});
+
 await check('installed build in words', () => {
   assert.equal(dev.installedBuildText({ dev: false }, fmt), '');
   assert.ok(dev.installedBuildText({ dev: true, kind: 'pr', pr: 317, version: '4.0.0.58', commit: 'abc' }, fmt).includes('update_dev_build_pr'));

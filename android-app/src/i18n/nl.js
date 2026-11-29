@@ -2120,6 +2120,7 @@ export default {
     "update_dev_none": "Er is geen build van een pull request of branch gepubliceerd.",
     "update_dev_list_failed": "De ontwikkelbuilds konden niet worden geladen: {error}",
     "update_dev_warn": "Een ontwikkelbuild is ongeteste code. Hij draait als root op de Hub en schrijft het flashgeheugen en de kernelpartitie. Een fout kan de Hub laten stilvallen tot er een release via SSH met het releasepakket (deploy_hub.py) wordt geïnstalleerd. Een oudere release kan instellingen van een nieuwere build anders lezen: maak eerst een back-up van de configuratie. Terug: kies Stabiele versies en installeer de release waarop de build is gebaseerd, of een nieuwere. Zolang die basis alleen een voorversie is, heeft Bèta (voorversies) hem; heeft geen van beide kanalen hem, installeer dan een release met het releasepakket.",
+    "update_no_way_back": "v{version} is een ontwikkelbuild en dit kanaal heeft nog geen release v{base} of nieuwer: er wordt niets aangeboden. Zolang v{base} een voorversie is, heeft Bèta (voorversies) hem; installeer anders een release met het releasepakket.",
     "update_dev_build_pr": "pull request #{pr}",
     "update_dev_build_branch": "branch {branch}",
     "update_dev_build_nightly": "nachtelijke build van main",
