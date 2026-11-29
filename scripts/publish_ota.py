@@ -321,6 +321,11 @@ def package_ota(output_dir: Path, version: str, ota_installable: bool = True, ch
         "ota_installable": ota_installable,
         "files": manifest_files
     }
+    # The system the binaries run on (v4: the Linux 6.18 root file system's shared C library).
+    # Signed with the rest: a v4 Hub refuses a manifest that names another platform
+    # (payload/source/ota_verify.c), whatever its version number says.
+    if major >= 4:
+        manifest["platform"] = "v4"
     (output_dir / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
     write_release_info(output_dir, version, ota_installable, channel)
     print(f"[+] Packaged {len(manifest_files)} artifacts into {output_dir}")

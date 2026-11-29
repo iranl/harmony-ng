@@ -25,3 +25,6 @@ build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -DOTA_EXTRA_PUBKEY="$(cat "$S
 # The update API on development channels: refused while authentication is off, the channel route
 # and the update_channel action, the build list checked field by field, the offer rule (ports 9150-9153)
 python3 "$SCRIPT_DIR/test_update_dev_api.py"
+# .github/workflows/dev-ota.yml keeps its security model (read as YAML: PyYAML, which the firmware
+# suite's CI job installs)
+python3 "$SCRIPT_DIR/test_dev_ota_workflow.py"

@@ -1,0 +1,303 @@
+name: Development OTA builds
+
+# Nightly, pull request and branch builds that a v4 Hub on a development channel installs over
+# the air (docs/DEV_BUILDS.md). Do not rename this file: the run number is the fourth field of
+# every build's version, and a renamed workflow counts from 1 again.
+#
+# Security model (decisions in docs/DEV_BUILDS.md):
+#   plan     trusted: main's scripts only; resolves and pins the commit, takes the version base
+#            and the platform from main, refuses what must not be built
+#   build    untrusted code: no secret, read-only token, cache-mode read (it can restore the
+#            toolchain caches, never save one that a release would restore); its only product
+#            is an artifact
+#   publish  Environment ota-dev (the development key, the publishing credential): main's
+#            scripts only, the artifact unpacked outside the checkout and read as data, a new
+#            manifest from an allow-list, pushed to the ota-dev branch only
+#   comment  the PR comment, from trusted values only
+# Never pull_request_target, never a value of the build in a shell line of a trusted job.
+
+on:
+  schedule:
+    - cron: '30 2 * * *'
+  workflow_dispatch:
+    inputs:
+      kind:
+        description: 'What to build: nightly (main), pr (one pull request at one commit), branch (one branch of this repository at one commit)'
+        type: choice
+        options:
+          - nightly
+          - pr
+          - branch
+        default: nightly
+      pr:
+        description: 'pr: the pull request number (read its diff first: the build runs as root on the Hubs that select it)'
+        required: false
+        default: ''
+      branch:
+        description: 'branch: the branch name'
+        required: false
+        default: ''
+      sha:
+        description: 'pr and branch: the full 40-character commit (the head you read); nightly: empty for the head of main'
+        required: false
+        default: ''
+      force:
+        description: 'nightly: build even when the published nightly is that commit'
+        type: boolean
+        required: false
+        default: false
+
+permissions: {}
+
+# No job saves a cache (the build job runs untrusted code; see above)
+cache-mode: read
+
+jobs:
+  plan:
+    name: Plan (trusted)
+    runs-on: ubuntu-latest
+    cache-mode: none
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      skip: ${{ steps.plan.outputs.skip }}
+      version: ${{ steps.plan.outputs.version }}
+      kind: ${{ steps.plan.outputs.kind }}
+      channel: ${{ steps.plan.outputs.channel }}
+      folder: ${{ steps.plan.outputs.folder }}
+      pr: ${{ steps.plan.outputs.pr }}
+      branch: ${{ steps.plan.outputs.branch }}
+      ref: ${{ steps.plan.outputs.ref }}
+      sha: ${{ steps.plan.outputs.sha }}
+      platform: ${{ steps.plan.outputs.platform }}
+      title: ${{ steps.plan.outputs.title }}
+    steps:
+      - name: Check out main (the workflow's own commit)
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - name: Resolve and pin the build
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_KIND: ${{ inputs.kind }}
+          INPUT_PR: ${{ inputs.pr }}
+          INPUT_BRANCH: ${{ inputs.branch }}
+          INPUT_SHA: ${{ inputs.sha }}
+          INPUT_FORCE: ${{ inputs.force }}
+        run: python3 scripts/dev_ota_plan.py
+
+  build:
+    name: Build (untrusted code, no secrets)
+    needs: plan
+    if: needs.plan.outputs.skip == 'false'
+    runs-on: ubuntu-latest
+    cache-mode: read
+    permissions:
+      contents: read
+    env:
+      KVER: '6.18.65'
+    steps:
+      # Before any code of the build runs: a save that cache-mode read must refuse. The publish
+      # job refuses to sign when this key exists (the check of decision D2).
+      - name: Cache canary (must not be saved)
+        run: echo "canary ${{ github.run_id }}" > "$RUNNER_TEMP/dev-ota-canary"
+      - name: Try to save the canary
+        uses: actions/cache/save@v5
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/dev-ota-canary
+          key: dev-ota-canary-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Check out the commit to build
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+          fetch-depth: 1
+          persist-credentials: false
+      - name: The commit is the pinned one
+        env:
+          WANT: ${{ needs.plan.outputs.sha }}
+        run: test "$(git rev-parse HEAD)" = "$WANT"
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - name: Set up Node.js (no cache)
+        uses: actions/setup-node@v7
+        with:
+          node-version: '26'
+      - name: Set up Emscripten
+        uses: mymindstorm/setup-emsdk@v15
+        with:
+          version: 6.0.13
+      - name: Install kernel build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-mips-linux-gnu flex bison bc xz-utils u-boot-tools squashfs-tools pkg-config
+      - name: Restore the Bootlin MIPS toolchain
+        id: mips-tc
+        uses: actions/cache/restore@v5
+        with:
+          path: build/toolchains
+          key: bootlin-mips32-uclibc-2017.05-a75aeb0f82ea
+      - name: Install the Bootlin MIPS toolchain
+        if: steps.mips-tc.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p build/toolchains
+          curl -fsSL -o "$RUNNER_TEMP/mips.tar.bz2" "https://toolchains.bootlin.com/downloads/releases/toolchains/mips32/tarballs/mips32--uclibc--stable-2017.05-toolchains-1-1.tar.bz2"
+          echo "a75aeb0f82eaeaf1989a7dfdf80219486b5ed1470c29c6f253fbcf824922c29f  $RUNNER_TEMP/mips.tar.bz2" | sha256sum -c -
+          tar -xjf "$RUNNER_TEMP/mips.tar.bz2" -C build/toolchains/
+      - name: Restore the Bootlin ARM toolchain
+        id: arm-tc
+        uses: actions/cache/restore@v5
+        with:
+          path: build/toolchains
+          key: bootlin-armv5-uclibc-2017.05-9afe6d92b2fd
+      - name: Install the Bootlin ARM toolchain
+        if: steps.arm-tc.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p build/toolchains
+          curl -fsSL -o "$RUNNER_TEMP/arm.tar.bz2" "https://toolchains.bootlin.com/downloads/releases/toolchains/armv5-eabi/tarballs/armv5-eabi--uclibc--stable-2017.05-toolchains-1-1.tar.bz2"
+          echo "9afe6d92b2fdb5eee75c90f776374d19aa1203d5679651b289a4030dc9982036  $RUNNER_TEMP/arm.tar.bz2" | sha256sum -c -
+          tar -xjf "$RUNNER_TEMP/arm.tar.bz2" -C build/toolchains/
+      - name: Kernel source
+        id: ksrc
+        uses: actions/cache/restore@v5
+        with:
+          path: ~/kbuild6/linux-${{ env.KVER }}.tar.xz
+          key: linux-${{ env.KVER }}
+      - name: Download the kernel source (build/build_kernel6.sh checks its SHA-256)
+        if: steps.ksrc.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/kbuild6
+          curl -fsSL -o ~/kbuild6/linux-$KVER.tar.xz "https://cdn.kernel.org/pub/linux/kernel/v6.x/linux-$KVER.tar.xz"
+      - name: Build (build/ci_build_all.sh of the commit)
+        env:
+          DEV_VERSION: ${{ needs.plan.outputs.version }}
+          HARMONY_BUILD_KIND: ${{ needs.plan.outputs.kind }}
+          HARMONY_BUILD_REF: ${{ needs.plan.outputs.ref }}
+        run: |
+          DEV_OUT="$RUNNER_TEMP/dev-ota-out" KWORK="$RUNNER_TEMP/kwork" RSTAGE="$RUNNER_TEMP/rootfs" sh build/ci_build_all.sh
+      - name: Upload the build (unsigned, data for the publish job)
+        uses: actions/upload-artifact@v7
+        with:
+          name: dev-ota-build
+          path: ${{ runner.temp }}/dev-ota-out/
+          if-no-files-found: error
+          retention-days: 3
+
+  publish:
+    name: Sign and publish (Environment ota-dev)
+    needs: [plan, build]
+    if: needs.plan.outputs.skip == 'false' && needs.build.result == 'success'
+    runs-on: ubuntu-latest
+    environment: ota-dev
+    cache-mode: none
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    concurrency:
+      group: ota-dev-publish
+      cancel-in-progress: false
+    steps:
+      - name: Check out main (the workflow's own commit, never the build's)
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - name: The build job could not save a cache (cache-mode read)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KEY: dev-ota-canary-${{ github.run_id }}-${{ github.run_attempt }}
+          REPO: ${{ github.repository }}
+        run: |
+          n=$(gh api "repos/$REPO/actions/caches?key=$KEY" --jq '.total_count')
+          if [ "$n" != 0 ]; then
+            echo "::error title=Not signed::the build job saved a cache entry ($KEY): cache-mode read is not enforced, so a build could poison a cache that releases restore. Delete the entry; build pull requests in a container instead (docs/DEV_BUILDS.md)."
+            exit 1
+          fi
+      - name: Download the build outside the checkout
+        uses: actions/download-artifact@v8
+        with:
+          name: dev-ota-build
+          path: ${{ runner.temp }}/artifact
+      # pipefail: a failed listing must stop the job, never hand the retention an empty list
+      # (it would remove every pull request or branch build)
+      - name: Open pull requests and branches (retention)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          gh api --paginate "repos/$REPO/pulls?state=open&per_page=100" --jq '[.[].number]' | python3 -c 'import json,sys; print(json.dumps(sorted({n for line in sys.stdin for n in json.loads(line)})))' > "$RUNNER_TEMP/open_prs.json"
+          git ls-remote --heads "https://github.com/$REPO.git" | sed 's|.*refs/heads/||' | python3 -c 'import json,sys; print(json.dumps([l.strip() for l in sys.stdin if l.strip()]))' > "$RUNNER_TEMP/branches.json"
+      - name: Sign and push to ota-dev
+        env:
+          OTA_DEV_SIGNING_KEY: ${{ secrets.OTA_DEV_SIGNING_KEY }}
+          OTA_DEV_DEPLOY_KEY: ${{ secrets.OTA_DEV_DEPLOY_KEY }}
+          REPO: ${{ github.repository }}
+          DEV_VERSION: ${{ needs.plan.outputs.version }}
+          DEV_KIND: ${{ needs.plan.outputs.kind }}
+          DEV_CHANNEL: ${{ needs.plan.outputs.channel }}
+          DEV_FOLDER: ${{ needs.plan.outputs.folder }}
+          DEV_PR: ${{ needs.plan.outputs.pr }}
+          DEV_BRANCH: ${{ needs.plan.outputs.branch }}
+          DEV_SHA: ${{ needs.plan.outputs.sha }}
+          DEV_PLATFORM: ${{ needs.plan.outputs.platform }}
+          DEV_TITLE: ${{ needs.plan.outputs.title }}
+          RUN: ${{ github.run_number }}
+        run: |
+          umask 077
+          printf '%s\n' "$OTA_DEV_DEPLOY_KEY" > "$RUNNER_TEMP/deploy_key"
+          # GitHub's published host key (gh api meta)
+          echo 'github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl' > "$RUNNER_TEMP/known_hosts"
+          export GIT_SSH_COMMAND="ssh -i $RUNNER_TEMP/deploy_key -o IdentitiesOnly=yes -o UserKnownHostsFile=$RUNNER_TEMP/known_hosts -o StrictHostKeyChecking=yes"
+          python3 scripts/publish_dev_ota.py --artifact "$RUNNER_TEMP/artifact" --version "$DEV_VERSION" --kind "$DEV_KIND" \
+            --channel "$DEV_CHANNEL" --folder "$DEV_FOLDER" --pr "$DEV_PR" --branch "$DEV_BRANCH" --sha "$DEV_SHA" \
+            --run "$RUN" --platform "$DEV_PLATFORM" --open-prs "$RUNNER_TEMP/open_prs.json" \
+            --branches "$RUNNER_TEMP/branches.json" --remote "git@github.com:$REPO.git"
+          rm -f "$RUNNER_TEMP/deploy_key"
+
+  comment:
+    name: Comment on the pull request
+    needs: [plan, publish]
+    if: needs.plan.outputs.kind == 'pr' && needs.publish.result == 'success'
+    runs-on: ubuntu-latest
+    cache-mode: none
+    permissions:
+      pull-requests: write
+    steps:
+      - name: Comment (trusted values only)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          DEV_PR: ${{ needs.plan.outputs.pr }}
+          DEV_VERSION: ${{ needs.plan.outputs.version }}
+          DEV_SHA: ${{ needs.plan.outputs.sha }}
+          ACTOR: ${{ github.triggering_actor }}
+        run: |
+          case "$DEV_PR" in *[!0-9]*|"") exit 1 ;; esac
+          case "$DEV_VERSION" in *[!0-9.]*|"") exit 1 ;; esac
+          case "$DEV_SHA" in *[!0-9a-f]*|"") exit 1 ;; esac
+          {
+            echo "Development build **v$DEV_VERSION** of this pull request at \`$DEV_SHA\` is published (dispatched by $ACTOR)."
+            echo
+            echo "To test it on a v4 Hub (authentication on): web UI, System, Software Update, update channel \"Development build\", pick #$DEV_PR, then Install. Remotes are updated from the Remotes page afterwards."
+            echo
+            echo "It is untested code that runs as root on the Hub and writes the flash and the kernel partition. Go back with the update channel \"Stable releases\" and Install (the release the build is based on, or a newer one). A build published before a newer release cannot be installed by a Hub that took that release: ask for a new build. Builds of closed pull requests are removed."
+          } > "$RUNNER_TEMP/comment.md"
+          gh pr comment "$DEV_PR" --repo "$REPO" --body-file "$RUNNER_TEMP/comment.md"
