@@ -222,6 +222,17 @@ class UpdateScript(unittest.TestCase):
         self.assertFalse((self.root / "tmp" / "hub_updating.flag").exists())
         self.assert_failed_before_flag_went(seen, res.stdout, 1)
 
+    def test_state_file_replaced_not_rewritten(self):
+        # hub_daemon polls the state file: update.sh writes a new file and renames it over the old
+        # one, so a reader never sees it empty or half written (a new inode, no temporary left)
+        state = self.root / "tmp" / "hub_update.state"
+        state.write_text("state=failed\nsince=1\n")
+        before = state.stat().st_ino
+        self.run_update("apply")
+        self.assertEqual(state.read_text(), f"state=failed\nrun={RUN}\nsince=1234\n")
+        self.assertNotEqual(state.stat().st_ino, before, "the state file is replaced by a rename")
+        self.assertFalse((self.root / "tmp" / "hub_update.state.tmp").exists())
+
     def stop_apply(self, sig: int) -> tuple[subprocess.Popen, str]:
         """Starts an apply whose download hangs, sends sig to the apply subshell (then kills what
         runs below it, so the shell gets to its traps), returns the process and its output"""

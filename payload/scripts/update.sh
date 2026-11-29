@@ -95,13 +95,15 @@ TIMESTAMP=$(date +%s 2>/dev/null || echo 1)
 # and failed, so two applies that fail the same way are two changes for hub_daemon's clients), and
 # since= the seconds since boot (hub_daemon ends a "running" older than 30 minutes on that clock,
 # which SNTP never steps). In RAM: a reboot clears it; the new hub_daemon ends "restarting" when
-# it starts.
+# it starts. Written to a temporary file and renamed: hub_daemon's watcher polls it and must never
+# read a half-written file (an empty one reads as idle).
 UPDATE_STATE=/tmp/hub_update.state
 UPDATE_RUN=
 set_update_state() {
   _since=$(now_secs)
   { echo "state=$1"; [ -z "$2" ] || echo "version=$2"; [ -z "$UPDATE_RUN" ] || echo "run=$UPDATE_RUN"
-    [ -z "$_since" ] || echo "since=$_since"; } > "$UPDATE_STATE" 2>/dev/null || true
+    [ -z "$_since" ] || echo "since=$_since"; } > "$UPDATE_STATE.tmp" 2>/dev/null &&
+    mv -f "$UPDATE_STATE.tmp" "$UPDATE_STATE" 2>/dev/null || true
 }
 # An apply id as hub_daemon reads it: 1 to 40 letters, digits and '-'
 valid_update_run() {

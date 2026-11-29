@@ -59,8 +59,12 @@ def jload(p):
 
 
 def write(path, text):
-    with open(path, "w") as f:
+    # write and rename, as update.sh does: the watcher never reads a half-written file (an empty
+    # state file would be a stray idle event between two states)
+    tmp = path + ".tmp"
+    with open(tmp, "w") as f:
         f.write(text)
+    os.replace(tmp, path)
 
 
 def raw_get(host, port, path, headers=None):
