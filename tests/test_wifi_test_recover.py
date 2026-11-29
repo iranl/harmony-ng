@@ -12,6 +12,8 @@ wpa_cli (a script, see test_usb_wifi.py) and the test lock live there. Checks:
   id, no reconnect); the Hub's
   own network and an SSID that is not stored are refused;
 - a save next to a previous file too large to keep stores the new network alone (200);
+- the forget route under AddressSanitizer: no read after free, a name not stored gets 404, no
+  or an empty SSID 400 (the route used to read the SSID after freeing the request);
 - keep_password (empty password) takes the stored key of the network being saved, not the first
   key of the file (which may be a fallback's); with none stored the request gets 400.
 """
@@ -25,10 +27,12 @@ import tempfile
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from hub_harness import HubHarness, build_mock_lib  # noqa: E402
+from hub_harness import BUILD_DIR, MOCK_LIB, HubHarness, build_hub_daemon_test, build_mock_lib  # noqa: E402
 from test_usb_wifi import FAKE_SUPPLICANT, FAKE_WPA_CLI, OLD_CONF  # noqa: E402
 
 PORT = 9175
+ASAN_PORT = 9176
+ASAN_BIN = os.path.join(BUILD_DIR, "hub_daemon_test_asan")
 TWO_NETS = ('ctrl_interface=/var/run/wpa_supplicant\nupdate_config=1\n\nnetwork={\n\tssid="NewNet"\n'
             '\tpsk="goodpassword"\n\tpriority=2\n}\n\nnetwork={\n\tssid="OldNet"\n\tpsk="oldpassword1"\n\tpriority=1\n}\n')
 CANDIDATE = 'ctrl_interface=/var/run/wpa_supplicant\nupdate_config=1\n\nnetwork={\n\tssid="FarAway"\n\tpsk="unreachable1"\n}\n'
@@ -133,6 +137,26 @@ def main():
             for path in ("/api/wifi-save", "/api/wifi-test"):
                 st, r = hub.http_post(path, {"ssid": "Elsewhere", "password": "", "keep_password": 1, "apply": "save"})
                 check(st == 400 and "No password is stored" in str(r), path + ": keep_password with no key stored: 400", (st, r))
+
+    # the forget route under AddressSanitizer (it read the request's SSID after freeing it)
+    build_hub_daemon_test(extra_cflags=["-O1", "-fno-omit-frame-pointer", "-fsanitize=address"], out=ASAN_BIN)
+    lddout = subprocess.run(["ldd", ASAN_BIN], capture_output=True, text=True).stdout
+    asan = next((ln.split("=>")[1].split()[0] for ln in lddout.splitlines() if "libasan" in ln and "=>" in ln), "")
+    with tempfile.TemporaryDirectory() as d:
+        root = make_root(pathlib.Path(d))
+        for p in (root / "etc" / "wpa_supplicant.conf", root / "etc" / "wpa_supplicant.ath0.conf"):
+            p.write_text(TWO_NETS)
+        env = {"HARMONY_WIFI_ROOT": str(root), "HARMONY_WIFI_TEST_WAIT": "2",
+               "LD_PRELOAD": (asan + ":" if asan else "") + MOCK_LIB,
+               "ASAN_OPTIONS": "detect_leaks=0:log_path=" + os.path.join(d, "asan")}
+        with HubHarness(port=ASAN_PORT, hub_bin=ASAN_BIN, env=env) as hub:
+            answers = [hub.http_post("/api/wifi-forget", body)[0]
+                       for body in ({"ssid": "Nowhere"}, {"ssid": ""}, {}, {"ssid": "Nowhere"})]
+            alive = hub.proc.poll() is None
+        reports = [f for f in os.listdir(d) if f.startswith("asan")]
+        check(not reports and alive, "forget: no AddressSanitizer report",
+              [open(os.path.join(d, f)).read()[:300] for f in reports])
+        check(answers == [404, 400, 400, 404], "forget: not stored 404, no or an empty SSID 400", answers)
 
     if failures:
         print("Wi-Fi test recovery: %d FAILED" % len(failures))

@@ -404,6 +404,7 @@ int http_api_network_handle(int client_fd, const char *method, const char *clean
         const char *ssid = (p_ssid && cJSON_IsString(p_ssid)) ? p_ssid->valuestring : "";
         char err[160] = "";
         int rc = wifi_config_forget(ssid, err, sizeof(err));
+        int has_ssid = ssid[0] != '\0'; /* ssid points into params */
         cJSON_Delete(params);
         if (rc == 0) {
             cJSON *resp = cJSON_CreateObject();
@@ -412,7 +413,7 @@ int http_api_network_handle(int client_fd, const char *method, const char *clean
             send_cjson_resp(client_fd, 200, resp);
             cJSON_Delete(resp);
         } else {
-            int code = rc == WIFI_FORGET_BUSY ? 409 : rc == WIFI_FORGET_WRITE ? 500 : rc == WIFI_FORGET_NOT_STORED && ssid[0] ? 404 : 400;
+            int code = rc == WIFI_FORGET_BUSY ? 409 : rc == WIFI_FORGET_WRITE ? 500 : rc == WIFI_FORGET_NOT_STORED && has_ssid ? 404 : 400;
             send_json_error(client_fd, code, err[0] ? err : "Wi-Fi network not forgotten");
         }
         close(client_fd);
