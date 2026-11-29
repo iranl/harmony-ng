@@ -1,0 +1,62 @@
+{
+  "ws_request": {
+    "action": "update_status",
+    "msgId": 43
+  },
+  "ws_response": {
+    "type": "ack",
+    "action": "update_status",
+    "msgId": 43,
+    "ok": true,
+    "current_version": "3.1.1",
+    "version": "3.1.1",
+    "local_version": "v3.1.1 (dev)",
+    "remote_version": "v3.1.1",
+    "commit": "dev",
+    "build_time": "Nov 29 2026 02:29:47",
+    "fw_version": "7.0.14-30-pve",
+    "firmware": "7.0.14-30-pve",
+    "rf_version": "0x20 CC2544",
+    "bt_version": "BTstack v1.5 (UART)",
+    "arch": "mips (AR9330)",
+    "update_available": false,
+    "kernel_incomplete": false,
+    "ota_installable": true,
+    "release_url": "https://github.com/iranl/harmony-ng/releases/tag/v3.1.1",
+    "next_major_version": "",
+    "channel": "stable",
+    "updating": false,
+    "update_state": "failed",
+    "update_run": "6f1c2b7e-0d4a-4c3e-9b52-1a8e7d3f0c61",
+    "update_error": "[-] Update refused: no valid release signature. Nothing was changed."
+  },
+  "mqtt_request": {
+    "id": "u1",
+    "action": "update_status"
+  },
+  "mqtt_response": {
+    "type": "cmd_response",
+    "id": "u1",
+    "action": "update_status",
+    "ok": true,
+    "current_version": "3.1.1",
+    "version": "3.1.1",
+    "local_version": "v3.1.1 (dev)",
+    "remote_version": "v3.1.1",
+    "commit": "dev",
+    "build_time": "Nov 29 2026 02:29:47",
+    "fw_version": "7.0.14-30-pve",
+    "firmware": "7.0.14-30-pve",
+    "rf_version": "0x20 CC2544",
+    "bt_version": "BTstack v1.5 (UART)",
+    "arch": "mips (AR9330)",
+    "update_available": false,
+    "kernel_incomplete": false,
+    "ota_installable": true,
+    "release_url": "https://github.com/iranl/harmony-ng/releases/tag/v3.1.1",
+    "next_major_version": "",
+    "channel": "stable",
+    "updating": false,
+    "update_state": "idle"
+  }
+}

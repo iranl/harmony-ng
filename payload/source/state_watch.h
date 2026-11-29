@@ -7,8 +7,8 @@
 extern "C" {
 #endif
 
-/* Start the thread that emits bt_status, rf_status and config_changed events on the bus
- * when that state changes. Returns 0 on success. */
+/* Start the thread that emits bt_status, rf_status, config_changed and update_state events on
+ * the bus when that state changes. Returns 0 on success. */
 int state_watch_start(void);
 
 /* Offer an RF status object (the GET /api/rf/status object, ownership passes): emits rf_status

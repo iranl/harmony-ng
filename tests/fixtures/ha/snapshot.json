@@ -1,9 +1,9 @@
 {
   "type": "snapshot",
   "hub": {
-    "hub_id": "20140101120000-000001",
     "hub_name": "Test Hub",
-    "version": "2.3.0",
+    "hub_id": "20140101120000-000001",
+    "version": "3.1.1",
     "api_version": 2,
     "capabilities": [
       "events",
@@ -15,19 +15,22 @@
       "mdns",
       "legacy",
       "mqtt_v2",
-      "rf_wake"
+      "rf_wake",
+      "update_state"
     ],
     "legacy_enabled": false,
     "mdns_enabled": true,
-    "boot_time": 1794174077,
+    "boot_time": 1795741276,
     "ir_capture": false,
+    "updating": false,
+    "update_state": "idle",
     "auth_enabled": false,
-    "uptime_sec": 77108
+    "uptime_sec": 174729
   },
   "activity_state": {
     "type": "activity_state",
     "seq": 1,
-    "ts": 1794251183,
+    "ts": 1795916003,
     "activity": "-1",
     "state": 0,
     "stateName": "idle",
@@ -38,7 +41,7 @@
   "bt_status": {
     "type": "bt_status",
     "seq": 3,
-    "ts": 1794251184,
+    "ts": 1795916004,
     "backend": "btstack",
     "pid": 1,
     "state": "connecting",
@@ -87,7 +90,7 @@
   "rf_status": {
     "type": "rf_status",
     "seq": 4,
-    "ts": 1794251185,
+    "ts": 1795916005,
     "running": true,
     "ok": true,
     "fw_version": "v39.00",
@@ -123,7 +126,7 @@
         "in_sync": true,
         "address": "E5F60718",
         "rf_address": "E5F60718",
-        "sw_version": "2.3.0",
+        "sw_version": "3.1.1",
         "remote_id": "20141001120000-000002",
         "config_version": 7,
         "battery": {
@@ -182,13 +185,157 @@
           "key_lost_other": 0,
           "last_seen_s": -1
         }
+      },
+      {
+        "slot": 3,
+        "name": "Harmony Remote (Slot 3)",
+        "model": "unknown",
+        "model_name": null,
+        "skin": null,
+        "equad_id": null,
+        "has_screen": true,
+        "supports_ota": true,
+        "active": false,
+        "in_sync": false,
+        "address": "None",
+        "rf_address": "None",
+        "sw_version": "unknown",
+        "config_version": 0,
+        "battery": {
+          "percent": 0,
+          "charging": false,
+          "voltage_mv": 0,
+          "reported_at": null,
+          "restored": false
+        },
+        "link": {
+          "frames_rx": 0,
+          "acked_sent": 0,
+          "acked_ok": 0,
+          "retries": 0,
+          "naks": 0,
+          "key_events": 0,
+          "key_events_lost": 0,
+          "key_lost_press": 0,
+          "key_lost_release": 0,
+          "key_lost_other": 0,
+          "last_seen_s": -1
+        }
+      },
+      {
+        "slot": 4,
+        "name": "Harmony Remote (Slot 4)",
+        "model": "unknown",
+        "model_name": null,
+        "skin": null,
+        "equad_id": null,
+        "has_screen": true,
+        "supports_ota": true,
+        "active": false,
+        "in_sync": false,
+        "address": "None",
+        "rf_address": "None",
+        "sw_version": "unknown",
+        "config_version": 0,
+        "battery": {
+          "percent": 0,
+          "charging": false,
+          "voltage_mv": 0,
+          "reported_at": null,
+          "restored": false
+        },
+        "link": {
+          "frames_rx": 0,
+          "acked_sent": 0,
+          "acked_ok": 0,
+          "retries": 0,
+          "naks": 0,
+          "key_events": 0,
+          "key_events_lost": 0,
+          "key_lost_press": 0,
+          "key_lost_release": 0,
+          "key_lost_other": 0,
+          "last_seen_s": -1
+        }
+      },
+      {
+        "slot": 5,
+        "name": "Harmony Remote (Slot 5)",
+        "model": "unknown",
+        "model_name": null,
+        "skin": null,
+        "equad_id": null,
+        "has_screen": true,
+        "supports_ota": true,
+        "active": false,
+        "in_sync": false,
+        "address": "None",
+        "rf_address": "None",
+        "sw_version": "unknown",
+        "config_version": 0,
+        "battery": {
+          "percent": 0,
+          "charging": false,
+          "voltage_mv": 0,
+          "reported_at": null,
+          "restored": false
+        },
+        "link": {
+          "frames_rx": 0,
+          "acked_sent": 0,
+          "acked_ok": 0,
+          "retries": 0,
+          "naks": 0,
+          "key_events": 0,
+          "key_events_lost": 0,
+          "key_lost_press": 0,
+          "key_lost_release": 0,
+          "key_lost_other": 0,
+          "last_seen_s": -1
+        }
+      },
+      {
+        "slot": 6,
+        "name": "Harmony Remote (Slot 6)",
+        "model": "unknown",
+        "model_name": null,
+        "skin": null,
+        "equad_id": null,
+        "has_screen": true,
+        "supports_ota": true,
+        "active": false,
+        "in_sync": false,
+        "address": "None",
+        "rf_address": "None",
+        "sw_version": "unknown",
+        "config_version": 0,
+        "battery": {
+          "percent": 0,
+          "charging": false,
+          "voltage_mv": 0,
+          "reported_at": null,
+          "restored": false
+        },
+        "link": {
+          "frames_rx": 0,
+          "acked_sent": 0,
+          "acked_ok": 0,
+          "retries": 0,
+          "naks": 0,
+          "key_events": 0,
+          "key_events_lost": 0,
+          "key_lost_press": 0,
+          "key_lost_release": 0,
+          "key_lost_other": 0,
+          "last_seen_s": -1
+        }
       }
     ]
   },
   "mqtt_status": {
     "type": "mqtt_status",
     "seq": 2,
-    "ts": 1794251183,
+    "ts": 1795916003,
     "enabled": false,
     "connected": false,
     "broker": "",
@@ -198,12 +345,12 @@
   },
   "config": {
     "files": {
-      "devices": 1794251183,
-      "activities": 1794251183,
-      "settings": 1794251183,
-      "remote_map": 1794251183
+      "devices": 1795916003,
+      "activities": 1795916003,
+      "settings": 1795916003,
+      "remote_map": 1795916003
     }
   },
   "seq": 4,
-  "ts": 1794251185
+  "ts": 1795916005
 }

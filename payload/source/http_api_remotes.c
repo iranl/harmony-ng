@@ -63,16 +63,31 @@ static void mark_rf_sync_pending(int slot, const char *diff) {
     }
 }
 
+/* hub_btstack's status file as a whole (a fixed buffer cut a long one, and a cut file does not
+ * parse); same size limit as GET /api/bt-status. NULL: no file, empty, too big or not JSON */
+#define BT_STATUS_FILE_MAX 32768
+static cJSON *read_bt_status_json(void) {
+    FILE *f = fopen("/tmp/hub_btstack_status.json", "r");
+    if (!f) return NULL;
+    cJSON *j = NULL;
+    long sz = fseek(f, 0, SEEK_END) == 0 ? ftell(f) : -1;
+    if (sz > 0 && sz < BT_STATUS_FILE_MAX && fseek(f, 0, SEEK_SET) == 0) {
+        char *buf = (char *)malloc((size_t)sz + 1);
+        if (buf) {
+            size_t n = fread(buf, 1, (size_t)sz, f);
+            buf[n] = '\0';
+            j = cJSON_Parse(buf);
+            free(buf);
+        }
+    }
+    fclose(f);
+    return j;
+}
+
 /* hub_btstack's pin.state (bt-status) compared with state: 1 equal, 0 different, -1 unknown (no
  * status file, or a hub_btstack without PIN support) */
 static int bt_pin_state_is(const char *state) {
-    FILE *f = fopen("/tmp/hub_btstack_status.json", "r");
-    if (!f) return -1;
-    char buf[4096];
-    size_t n = fread(buf, 1, sizeof(buf) - 1, f);
-    fclose(f);
-    buf[n] = '\0';
-    cJSON *j = cJSON_Parse(buf);
+    cJSON *j = read_bt_status_json();
     cJSON *ps = cJSON_GetObjectItem(cJSON_GetObjectItem(j, "pin"), "state");
     int r = cJSON_IsString(ps) ? strcmp(ps->valuestring, state) == 0 : -1;
     cJSON_Delete(j);
@@ -175,14 +190,7 @@ int http_api_remotes_handle(int client_fd, const char *method, const char *clean
     /* Route: GET /api/remote-status or GET /api/remote-pair-status */
     if ((strcmp(clean_path, "/api/remote-status") == 0 || strcmp(clean_path, "/api/remote-pair-status") == 0) &&
         strcmp(method, "GET") == 0) {
-        cJSON *st = NULL;
-        FILE *f = fopen("/tmp/hub_btstack_status.json", "r");
-        if (f) {
-            char stat_buf[2048] = {0};
-            fread(stat_buf, 1, sizeof(stat_buf) - 1, f);
-            fclose(f);
-            if (stat_buf[0]) st = cJSON_Parse(stat_buf);
-        }
+        cJSON *st = read_bt_status_json();
         if (!st) {
             st = cJSON_CreateObject();
             cJSON_AddStringToObject(st, "state", "idle");

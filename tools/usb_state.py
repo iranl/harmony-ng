@@ -339,12 +339,15 @@ def detect_remote_usb_state(check_firmware: bool = True) -> UsbState:
 
                 if state.fw_version:
                     from tools.harmony_firmware import query_latest_firmware, query_latest_remote_firmware
-                    latest_res = query_latest_firmware(skin_id, silent_on_empty=True)
+                    query_errors: list = []
+                    latest_res = query_latest_firmware(skin_id, silent_on_empty=True, record_error=query_errors)
                     if not latest_res or not latest_res.get("Id"):
-                        latest_res, _ = query_latest_remote_firmware(silent_on_empty=True)
+                        latest_res, _ = query_latest_remote_firmware(silent_on_empty=True, record_error=query_errors)
                     if latest_res and latest_res.get("Id"):
                         state.fw_latest = latest_res["Id"]
                         state.fw_up_to_date = (state.fw_version == state.fw_latest)
+                    elif query_errors:
+                        state.error_details = f"Firmware query error: {query_errors[-1]}"
             except Exception as e:
                 state.error_details = f"Firmware query error: {e}"
         hid_instance.close()

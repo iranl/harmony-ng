@@ -53,16 +53,13 @@ export function createSystemApi(client) {
         cacheUsedMb,
         totalCombinedFreeMb,
         totalCombinedMb,
-        output: `Data: ${freeMb}MB free (${totalMb}MB) | Cache: ${cacheFreeMb}MB free (${cacheTotalMb}MB)`
+        // one file system for data and cache (Linux 6.18 system): cache_* are 0
+        output: `Data: ${freeMb}MB free (${totalMb}MB)` + (data.cache_total_kb ? ` | Cache: ${cacheFreeMb}MB free (${cacheTotalMb}MB)` : '')
       };
     },
 
     async rebootHub() {
       return client.postForm('/system', { action: 'reboot' });
-    },
-
-    async cleanStockResources() {
-      return client.postForm('/system', { action: 'clean_stock_resources', confirm: 'EMPTY' });
     },
 
     async saveSystemAction(action, extra = {}) {
@@ -143,8 +140,19 @@ export function createSystemApi(client) {
         gateway: data.gateway || '',
         mac: data.mac || '',
         ifconfig: data.ifconfig || '',
-        config: data.config || null
+        config: data.config || null,
+        wifi_usb_adapter: data.wifi_usb_adapter === true,
+        wifi_fallbacks: Array.isArray(data.wifi_fallbacks) ? data.wifi_fallbacks : []
       };
+    },
+
+    /* Data and cache on a USB stick: state, and scan|setup|disable (background job) */
+    async getUsbStorage() {
+      return client.request('/api/usb-storage');
+    },
+
+    async usbStorageAction(action, extra = {}) {
+      return client.postJson('/api/usb-storage', { action, ...extra });
     },
 
     async saveEthernet(data) {
@@ -157,6 +165,11 @@ export function createSystemApi(client) {
 
     async testWifi(data) {
       return client.postForm('/api/wifi-test', data);
+    },
+
+    /* a stored fallback network out of both wpa_supplicant files */
+    async forgetWifi(ssid) {
+      return client.postJson('/api/wifi-forget', { ssid });
     },
 
     async saveWifi(data) {

@@ -1,11 +1,11 @@
 openapi: 3.1.0
 info:
   title: Harmony Hub Control API
-  version: 3.1.0
+  version: 4.0.0
   description: |
     REST and WebSocket API for the open-source **Harmony Hub** firmware and **Harmony remote** RF daemon.
     
-    Runs natively on port `8089` on Atheros AR9344 MIPS hardware. Transparently proxies `/api/rf/*` calls to the `hub_rf` daemon on port `8092`.
+    Runs natively on port `8089` on Atheros AR9330 MIPS hardware. Transparently proxies `/api/rf/*` calls to the `hub_rf` daemon on port `8092`.
     
     ### Testing Locally
     Use the **Servers** dropdown or "Try it out" to send requests directly to your Harmony Hub.
@@ -170,6 +170,7 @@ paths:
           rf_sleep: {reply: ack, fields: [slot], description: "As POST /api/rf/sleep (slot 1 to 6, default 1)"}
           sync: {reply: ack, description: As POST /api/sync}
           update_check: {reply: ack, fields: [repo, token, remote_version], description: As POST /api/update-check}
+          update_status: {reply: ack, description: "As GET /api/update-status (same fields and role); reads the state only, runs nothing"}
           update_apply: {reply: ack, fields: [repo, token], description: As POST /api/update-apply}
           activity_help: {reply: ack, fields: [activity, dry_run], description: As POST /api/activity/help}
           activity_help_answer: {reply: ack, fields: [device, "on"], description: As POST /api/activity/help/answer}
@@ -199,11 +200,14 @@ paths:
           ir_capture:
             description: The IR capture mode turned on or off, or its receiver problem changed. ir_capture_error is present only while there is a problem.
             example: {type: ir_capture, seq: 58, ts: 1762387260, ir_capture: true}
+          update_state:
+            description: A firmware update started, failed, the services restart after it, or the state is idle again (as in GET /api/update-status). update_run (the id of the apply, one per apply) is present while the Hub has a record of the last apply, so the same failure twice is two events; update_target is present only while restarting, update_error only when failed. The hub object of the snapshot carries the same fields.
+            example: {type: update_state, seq: 59, ts: 1762387270, updating: false, update_state: failed, update_run: 6f1c2b7e-0d4a-4c3e-9b52-1a8e7d3f0c61, update_error: "[-] Update refused: no valid release signature. Nothing was changed."}
           snapshot:
             description: First frame after the upgrade and the reply to get_snapshot
             example:
               type: snapshot
-              hub: {hub_id: "20140101120000-000001", hub_name: Living Room Hub, version: 2.2.0, api_version: 2, capabilities: [events, snapshot, ws_auth, ws_keepalive, ir_raw, ir_capture, mdns, legacy, mqtt_v2, rf_wake], auth_enabled: false, uptime_sec: 34821, boot_time: 1762352379, legacy_enabled: false, mdns_enabled: false, ir_capture: false}
+              hub: {hub_id: "20140101120000-000001", hub_name: Living Room Hub, version: 2.2.0, api_version: 2, capabilities: [events, snapshot, ws_auth, ws_keepalive, ir_raw, ir_capture, mdns, legacy, mqtt_v2, rf_wake, update_state], auth_enabled: false, uptime_sec: 34821, boot_time: 1762352379, legacy_enabled: false, mdns_enabled: false, ir_capture: false, updating: false, update_state: idle}
               activity_state: {type: activity_state, activity: "-1", state: 0, stateName: idle, busy: false, sending: false, queued: null, seq: 3, ts: 1762387100}
               bt_status: null
               rf_status: null
@@ -223,7 +227,9 @@ paths:
         firmware, api_version (2; changes only on a breaking change) and the capability flags of
         the compiled-in features (events, snapshot, ws_auth, ws_keepalive, ir_raw, rf_wake, ...).
         boot_time is null until the clock is set. ir_capture_error is present only while the
-        IR receiver has a problem.
+        IR receiver has a problem. updating, update_state, update_run (while there is a record of
+        the last apply), update_target (restarting only) and update_error (failed only) are those
+        of GET /api/update-status.
       responses:
         '200':
           description: Status retrieved
@@ -237,10 +243,12 @@ paths:
                 version: 2.2.0
                 commit: abc1234
                 api_version: 2
-                capabilities: [events, snapshot, ws_auth, ws_keepalive, ir_raw, ir_capture, mdns, legacy, mqtt_v2, rf_wake]
+                capabilities: [events, snapshot, ws_auth, ws_keepalive, ir_raw, ir_capture, mdns, legacy, mqtt_v2, rf_wake, update_state]
                 legacy_enabled: false
                 mdns_enabled: true
                 ir_capture: false
+                updating: false
+                update_state: idle
                 activity: "-1"
                 state: 0
                 busy: false
@@ -251,7 +259,6 @@ paths:
                 cache_free_kb: 1824
                 uptime_sec: 10421
                 boot_time: 1762352379
-                updating: false
                 auth_enabled: false
                 role: admin
                 user: admin
@@ -279,7 +286,7 @@ paths:
                 hub_name: Living Room Hub
                 uptime: "1d 4h 12m (101520s)"
                 loadavg: "0.12 0.08 0.05"
-                kernel: "Linux version 3.3.8 (mips Atheros AR9344)"
+                kernel: "Linux version 6.18.65-harmony (gcc 14) #1 Thu Nov 26 2026"
                 firmware: "4.15.600"
                 version: "2.4.2"
                 commit: abc1234
@@ -288,6 +295,8 @@ paths:
                 mem_total_kb: 131072
                 mem_free_kb: 49152
                 mem_available_kb: 73728
+                swap_total_kb: 16384
+                swap_free_kb: 16384
                 network_details: "=== Network Interfaces (/proc/net/dev) ===\n..."
 
   /api/disk-space:
@@ -311,9 +320,7 @@ paths:
                 cache_free_kb: 1824
                 cache_used_kb: 3296
                 cache_percent_free: 35
-                stock_resources_kb: 251
-                stock_resources_saved: true
-                can_empty_stock_resources: true
+                cache_shared: false
 
   /api/network-status:
     get:
@@ -349,7 +356,9 @@ paths:
                 wifi_mask: 255.255.255.0
                 wifi_mac: 02:00:00:00:00:02
                 wifi_ssid: ExampleSSID
-                config: {eth_enabled: true, eth_fallback_wifi: true, eth_mode: dhcp, usb_wifi_setup: true}
+                config: {eth_enabled: true, eth_fallback_wifi: true, eth_mode: dhcp, usb_wifi_setup: true, usb_wifi_adapter: false}
+                wifi_usb_adapter: false
+                wifi_fallbacks: [OldNetwork]
                 ifconfig: "eth0      Link encap:Ethernet ..."
 
   /api/services:
@@ -1036,6 +1045,8 @@ paths:
                 led_mode: green
                 mdns_enabled: true
                 legacy_enabled: false
+                update_repo: ""
+                update_repo_default: https://raw.githubusercontent.com/iranl/harmony-ng/ota4
     post:
       tags:
         - System & Status
@@ -1059,6 +1070,7 @@ paths:
                   description: "Front light colour while the Hub runs normally: green, amber (also orange), red or off. The older values always_on (green) and always_off (off) are still accepted. Stored as sent without a check; a value the Hub does not know shows green."
                 mdns_enabled: {type: boolean, default: true, description: "mDNS responder for _harmony-ng._tcp; takes effect at once"}
                 legacy_enabled: {type: boolean, default: false, description: "Logitech protocol shim on port 8088 (never authenticated) and its SSDP responder; takes effect at once, off closes every 8088 client"}
+                update_repo: {type: string, default: "", description: "Update source for update-check, update-apply, the remote OTA and Ethernet driver downloads: an http(s):// URL with only letters, digits and - _ . / : @ ~. Empty means the official source (update_repo_default in the reply). A request's own repo parameter still wins."}
             example:
               hub_name: Living Room Hub
               dry_run: false
@@ -1081,8 +1093,10 @@ paths:
                 led_mode: green
                 mdns_enabled: true
                 legacy_enabled: false
+                update_repo: ""
+                update_repo_default: https://raw.githubusercontent.com/iranl/harmony-ng/ota4
         '400':
-          description: "Unknown timezone: use a name from the list or a POSIX TZ string (nothing is saved)"
+          description: "Unknown timezone (use a name from the list or a POSIX TZ string), or an update_repo that is not a usable URL (nothing is saved)"
         '500':
           description: The settings could not be saved
 
@@ -1107,10 +1121,10 @@ paths:
               properties:
                 action:
                   type: string
-                  enum: [reboot, factory_reset, clean_stock_resources, mqtt_publish, auth]
+                  enum: [reboot, factory_reset, mqtt_publish, auth]
                 confirm:
                   type: string
-                  description: Required confirmation string ('RESET') for factory_reset, ('EMPTY') for clean_stock_resources
+                  description: Required confirmation string ('RESET') for factory_reset
                 topic:
                   type: string
                   description: MQTT topic for mqtt_publish action
@@ -1132,8 +1146,6 @@ paths:
                 value: {action: reboot}
               factoryReset:
                 value: {action: factory_reset, confirm: RESET}
-              cleanStockResources:
-                value: {action: clean_stock_resources, confirm: EMPTY}
               mqttPublish:
                 value: {action: mqtt_publish, topic: harmony/hub/notify, payload: "{\"event\":\"ready\"}"}
               auth:
@@ -1150,11 +1162,11 @@ paths:
                 ok: true
                 message: Rebooting hub now
         '400':
-          description: "factory_reset without confirm RESET; clean_stock_resources without confirm EMPTY; auth: a name of 32 bytes or more or with ':' or a line break, a password over 128 bytes, renaming the admin without the password, or turning authentication on with no admin account and no password"
+          description: "factory_reset without confirm RESET; auth: a name of 32 bytes or more or with ':' or a line break, a password over 128 bytes, renaming the admin without the password, or turning authentication on with no admin account and no password"
         '409':
-          description: "reboot while a software update runs (Software update in progress. Manual reboot blocked.); clean_stock_resources: the stock configuration is not imported yet (no or an empty /data/harmony/config/devices.json), no saved copy of the stock files as they are now (the fingerprint in /data/harmony/stock_resources_saved, written by tools/backup_hub.py, does not match), or /data/resources is a link; auth: the admin name is taken by another account"
+          description: "reboot while a software update runs (Software update in progress. Manual reboot blocked.); auth: the admin name is taken by another account"
         '500':
-          description: "factory_reset: the reset script is not installed on this Hub; clean_stock_resources: some files in /data/resources could not be removed, or it could not be read; auth: the accounts could not be saved, or the admin name has access tokens left by a deleted account and the token file cannot be changed"
+          description: "factory_reset: the reset script is not installed on this Hub; auth: the accounts could not be saved, or the admin name has access tokens left by a deleted account and the token file cannot be changed"
         '503':
           description: "auth: the token list is busy, try again"
 
@@ -3936,7 +3948,7 @@ paths:
     post:
       tags:
         - Network & MQTT
-      summary: Test Wi-Fi association without saving configuration
+      summary: Test Wi-Fi association (a successful test is a switch; the previous network stays as a fallback)
       requestBody:
         required: true
         content:
@@ -3948,7 +3960,7 @@ paths:
                 password: {type: string}
                 open: {type: integer, default: 0}
                 hidden: {type: integer, default: 0}
-                keep_password: {type: integer, default: 0}
+                keep_password: {type: integer, default: 0, description: "1 with an empty password: the key stored for this SSID (400 when there is none)"}
               required: [ssid]
             example:
               ssid: MyWiFiNetwork
@@ -3969,12 +3981,46 @@ paths:
                 ok: false
                 error: "Incorrect Wi-Fi password"
 
+  /api/wifi-forget:
+    post:
+      tags:
+        - Network & MQTT
+      summary: Forget a stored fallback Wi-Fi network
+      description: Removes a network listed in wifi_fallbacks of GET /api/network-status from both wpa_supplicant files and from the running wpa_supplicant (by its network id; the link stays up). The SSID is the name's text, or the escaped form wifi_fallbacks shows for a name that is not UTF-8 text. Not the Hub's own network (the first one) and not the network it is connected to now.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                ssid: {type: string}
+              required: [ssid]
+            example:
+              ssid: OldNetwork
+      responses:
+        '200':
+          description: Network forgotten
+          content:
+            application/json:
+              example:
+                ok: true
+                message: Wi-Fi network forgotten
+        '400':
+          description: No SSID, or the Hub's own network, or the network in use
+        '404':
+          description: That SSID is not stored
+        '409':
+          description: A Wi-Fi test, save or forget runs
+        '500':
+          description: The files could not be written
+
   /api/wifi-save:
     post:
       tags:
         - Network & MQTT
       summary: Save Wi-Fi credentials
-      description: Also available as POST /wifi. With apply set to reconfigure, apply, 1 or reboot the Hub first tests the connection (unless force is set) and changes nothing when the test fails.
+      description: Also available as POST /wifi. With apply set to reconfigure, apply, 1 or reboot the Hub first tests the connection (unless force is set) and changes nothing when the test fails. The previous network stays stored as a fallback of lower priority (never an open one; wifi_fallbacks in GET /api/network-status, POST /api/wifi-forget). keep_password with an empty password takes the key stored for this SSID; 400 when there is none.
       requestBody:
         required: true
         content:
@@ -3986,7 +4032,7 @@ paths:
                 password: {type: string}
                 open: {type: integer, default: 0, description: "1 for a network without a password"}
                 hidden: {type: integer, default: 0, description: "1 for a hidden network"}
-                keep_password: {type: integer, default: 0, description: "1 to use the stored password when password is empty"}
+                keep_password: {type: integer, default: 0, description: "1 with an empty password: the key stored for this SSID (400 when there is none)"}
                 force: {type: integer, default: 0, description: "1 to skip the connection test before applying"}
                 apply: {type: string, default: "save", description: "save writes the settings only; reconfigure, apply, 1 or reboot test the connection first and then apply them"}
               required: [ssid]
@@ -4004,8 +4050,59 @@ paths:
                 message: Wi-Fi settings verified and applied
         '400':
           description: 'Missing or empty SSID, an SSID or password that cannot be used, or the connection test failed ("Wi-Fi test connection failed: <reason>. Settings not changed.")'
+        '409':
+          description: apply reboot while the last update left the kernel partition incomplete (kernel_incomplete of GET /api/update-status), or another Wi-Fi test, save or forget runs; nothing is saved
         '500':
           description: The settings could not be saved
+
+  /api/usb-storage:
+    get:
+      tags:
+        - System & Status
+      summary: Data and cache on a USB stick
+      description: |
+        Linux 6.18 system: an ext4 USB stick (Hub USB port in host mode) holds the Hub's data and
+        cache; the flash keeps the boot state and the data as at the set-up. mode is flash, usb
+        (device, total_kb and free_kb describe the stick) or usb-missing (set up, stick not there
+        at boot: rescue mode, no HarmonyNG). disks lists the USB disks the Hub sees (host mode
+        only, see scan).
+      responses:
+        '200':
+          description: USB storage state
+          content:
+            application/json:
+              example: {ok: true, mode: usb, device: /dev/sda1, total_kb: 7800000, free_kb: 7700000, disks: [], busy: false, message: ""}
+    post:
+      tags:
+        - System & Status
+      summary: Run a USB storage action
+      description: |
+        scan (USB host mode, the USB device side goes; lists the disks), setup (device from disks
+        and confirm true: erases that disk, formats it ext4, copies data and cache to it, restarts
+        onto it), disable (the flash again from the next restart, with the data as at the
+        set-up). Runs in the background; GET shows busy until it ends.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action]
+              properties:
+                action: {type: string, enum: [scan, setup, disable]}
+                device: {type: string, pattern: "^/dev/sd[a-z][1-9]?$", description: "setup: a disk from disks"}
+                confirm: {type: boolean, description: "setup: must be true (the disk is erased)"}
+            example: {action: setup, device: /dev/sda, confirm: true}
+      responses:
+        '202':
+          description: Action started
+          content:
+            application/json:
+              example: {ok: true, status: running, action: setup}
+        '400':
+          description: Unknown action, or setup without a listed disk or without confirm true
+        '409':
+          description: An action is already running
 
   /api/ethernet-save:
     post:
@@ -4028,6 +4125,7 @@ paths:
                 eth_gateway: {type: string}
                 eth_dns: {type: string}
                 usb_wifi_setup: {type: boolean, description: "Wi-Fi setup over USB (USB_WIFI_SETUP in ethernet.conf, default true). Left out = the stored value is kept. false refuses every USB request; the next service start or boot starts no hub_usbwifi and does not wait for a computer on the USB port."}
+                usb_wifi_adapter: {type: boolean, description: "Linux 6.18 system: a USB Wi-Fi 5 adapter plugged in at boot becomes the Hub's Wi-Fi (USB_WIFI_ADAPTER in ethernet.conf, default false). Left out = the stored value is kept. Applies at the next boot; an adapter unplugged at runtime hands over to the built-in 2.4 GHz Wi-Fi."}
                 apply: {type: string, description: "apply, 1, reconfigure or restart applies the settings now; anything else or nothing only saves them"}
             example:
               eth_mode: dhcp
@@ -4071,13 +4169,16 @@ paths:
                 firmware: 4.15.600
                 rf_version: "0x20 CC2544"
                 bt_version: "BTstack v1.5 (UART)"
-                arch: "mips (AR9344)"
+                arch: "mips (AR9330)"
                 update_available: false
                 updating: false
                 update_state: idle
               schema:
                 type: object
                 properties:
+                  kernel_incomplete:
+                    type: boolean
+                    description: The last update could not write the Linux 6.18 kernel and the kernel partition holds no bootable kernel; update_available stays true and the routes that reboot answer 409 (system-action reboot and factory_reset, wifi-save with apply reboot, usb-storage setup) until an update writes it (see docs/API.md 2.1)
                   updating:
                     type: boolean
                     description: true while update_state is running or restarting
@@ -4085,12 +4186,16 @@ paths:
                     type: string
                     enum: [idle, running, restarting, failed]
                     description: State of the last update-apply since the Hub started (see docs/API.md 2.1)
+                  update_run:
+                    type: string
+                    pattern: '^[0-9A-Za-z-]{1,40}$'
+                    description: Id of the apply this state belongs to (opaque, compare for equality only; today a random UUID). Written once when the apply starts and the same through running, restarting and failed; the next apply gets another one. Present while the Hub has a record of the last apply (running, restarting, failed, and idle while the record is still there), absent when there is none (see docs/API.md 2.1)
                   update_step:
                     type: string
                     description: Last output line of update.sh (running only, when it has one; untranslated)
                   update_target:
                     type: string
-                    description: Version installed, while the services restart (restarting only)
+                    description: Version installed, while the services restart (restarting only; equal to current_version for a repair of the running version)
                   update_error:
                     type: string
                     description: First error line of update.sh, the cause (failed only, untranslated)
@@ -4113,7 +4218,7 @@ paths:
       tags:
         - Updates & Maintenance
       summary: Choose the update channel
-      description: stable (full releases, branch ota) or beta (also pre-releases and drafts, branch ota-beta). Admin only.
+      description: stable (full releases, branch ota4) or beta (also pre-releases and drafts, branch ota-beta). Admin only.
       requestBody:
         content:
           application/json:
@@ -4140,7 +4245,7 @@ paths:
       tags:
         - Updates & Maintenance
       summary: Check online for firmware updates
-      description: Downloads the published VERSION from the default update source (the official ota branch). Also available under /api/update-check-state. Admin only, also for GET. The check runs update.sh and can take several seconds.
+      description: Downloads the published VERSION from the default update source (the official ota4 branch). Also available under /api/update-check-state. Admin only, also for GET. The check runs update.sh and can take several seconds.
       responses:
         '200':
           description: Check result (the same object for GET and POST)
@@ -4171,7 +4276,7 @@ paths:
               properties:
                 repo:
                   type: string
-                  description: "Base URL of the update source (where VERSION, manifest.json and the bundle files are published); default the official ota branch. Only A-Z a-z 0-9 / . : - _ @ ~ are taken, any other value is ignored."
+                  description: "Base URL of the update source (where VERSION, manifest.json and the bundle files are published); default the official ota4 branch. Only A-Z a-z 0-9 / . : - _ @ ~ are taken, any other value is ignored."
                 token:
                   type: string
                   description: "Sent as 'Authorization: token <token>' with every download. Letters, digits, - and _ only, else ignored."
@@ -4179,7 +4284,7 @@ paths:
                   type: string
                   description: "A version the client already knows (also accepted as version): stored as the latest version, nothing is downloaded"
             example:
-              repo: "https://raw.githubusercontent.com/iranl/harmony-ng/ota"
+              repo: "https://raw.githubusercontent.com/iranl/harmony-ng/ota4"
       responses:
         '200':
           description: Check result

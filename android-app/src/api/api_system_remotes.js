@@ -253,12 +253,24 @@ export class HarmonyClientSystemRemotes extends HarmonyClientActivitiesDevices {
       gateway: data.gateway || '',
       mac: data.mac || '',
       ifconfig: data.ifconfig || '',
-      config: data.config || null
+      config: data.config || null,
+      wifi_usb_adapter: data.wifi_usb_adapter === true,
+      // null: a Hub that keeps no fallback networks (older firmware)
+      wifi_fallbacks: Array.isArray(data.wifi_fallbacks) ? data.wifi_fallbacks : null
     };
   }
 
   async saveEthernet(data) {
     return this.postForm('/ethernet', data);
+  }
+
+  /* Data and cache on a USB stick: state, and scan|setup|disable (background job) */
+  async getUsbStorage() {
+    return this.request('/api/usb-storage');
+  }
+
+  async usbStorageAction(action, extra = {}) {
+    return this.postJson('/api/usb-storage', { action, ...extra });
   }
 
   async scanWifi() {
@@ -269,8 +281,14 @@ export class HarmonyClientSystemRemotes extends HarmonyClientActivitiesDevices {
     return this.postForm('/api/wifi-test', data);
   }
 
+  /* a stored fallback network out of both wpa_supplicant files */
+  async forgetWifi(ssid) {
+    return this.postJson('/api/wifi-forget', { ssid });
+  }
+
   async saveWifi(data) {
-    return this.postForm('/wifi', data);
+    // the Hub tests the network first when applying: up to about 15 s
+    return this.postForm('/wifi', data, { timeout: 45000 });
   }
 
   /* Backup & Restore */
@@ -313,7 +331,8 @@ export class HarmonyClientSystemRemotes extends HarmonyClientActivitiesDevices {
       cacheUsedMb,
       totalCombinedFreeMb,
       totalCombinedMb,
-      output: `Data: ${freeMb}MB free (${totalMb}MB) | Cache: ${cacheFreeMb}MB free (${cacheTotalMb}MB)`
+      // one file system for data and cache (Linux 6.18 system): cache_* are 0
+      output: `Data: ${freeMb}MB free (${totalMb}MB)` + (data.cache_total_kb ? ` | Cache: ${cacheFreeMb}MB free (${cacheTotalMb}MB)` : '')
     };
   }
 
@@ -363,10 +382,6 @@ export class HarmonyClientSystemRemotes extends HarmonyClientActivitiesDevices {
 
   async rebootHub() {
     return this.saveSystemAction('reboot');
-  }
-
-  async cleanStockResources() {
-    return this.saveSystemAction('clean_stock_resources', { confirm: 'EMPTY' });
   }
 
   async getUpdateStatus() {
