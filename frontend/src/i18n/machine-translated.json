@@ -687,6 +687,7 @@
     "numpad_hint",
     "numpad_auto",
     "numpad_auto_none",
+    "numpad_device",
     "numpad_auto_done",
     "rkey_number_dash",
     "rkey_number_enter"
@@ -1378,6 +1379,7 @@
     "numpad_hint",
     "numpad_auto",
     "numpad_auto_none",
+    "numpad_device",
     "numpad_auto_done",
     "rkey_number_dash",
     "rkey_number_enter"
@@ -2069,6 +2071,7 @@
     "numpad_hint",
     "numpad_auto",
     "numpad_auto_none",
+    "numpad_device",
     "numpad_auto_done",
     "rkey_number_dash",
     "rkey_number_enter"
@@ -2760,6 +2763,7 @@
     "numpad_hint",
     "numpad_auto",
     "numpad_auto_none",
+    "numpad_device",
     "numpad_auto_done",
     "rkey_number_dash",
     "rkey_number_enter"
@@ -3451,6 +3455,7 @@
     "numpad_hint",
     "numpad_auto",
     "numpad_auto_none",
+    "numpad_device",
     "numpad_auto_done",
     "rkey_number_dash",
     "rkey_number_enter"

@@ -31,6 +31,7 @@ globalThis.fetch = async (url, opts = {}) => {
   else if (path.startsWith('/api/devices')) r = { body: { devices: DEVICES } };
   return new Response(JSON.stringify(r.body), { status: r.status || 200 });
 };
+const NUMPAD_IDS = [...DIGITS.map(d => `Number${d}`), 'NumberPlus', 'NumberEnter'];
 const saves = () => calls.filter(c => c.path.startsWith('/api/rf-mapping-save'));
 
 // The editor's context select ("Bindings for"); the "Copy from" select comes before it
@@ -106,6 +107,68 @@ await t.check('new UI: Map automatically takes the stock names of the dash and E
   assert.equal(acts['12'].NumberEnter?.command, 'ENT');
   assert.equal(Object.keys(acts['11']).length, 12, 'not all twelve keys');
   editor.element.remove();
+  store.set('activities.list', [{ id: '10', name: 'Watch TV', deviceIds: ['7', '3'] }]);
+});
+
+await t.check('new UI: Map automatically binds the device chosen beside it; the default follows the keys bound', async () => {
+  // the TV comes first in the activity and has digits, the cable box is the one the numbers belong to
+  store.set('activities.list', [{ id: '13', name: 'Cable TV', deviceIds: ['3', '5'] }]);
+  mapReply = { body: { activities: {}, devices: {} } };
+  let editor = createButtonEditor();
+  body.appendChild(editor.element);
+  await editor.load(1);
+  let ctx = ctxSelect(editor);
+  ctx.value = 'a:13';
+  await ctx.fire('change');
+  const devSelect = () => [...editor.element.walk()].find(n => n.tagName === 'select' && n.getAttribute('aria-label') === 'Device for the number keys');
+  assert.ok(devSelect(), 'no device select');
+  assert.deepEqual(devSelect().querySelectorAll('option').map(o => o.getAttribute('value')), ['3', '5', '6'], 'not the devices with digits, the activity\'s first');
+  assert.equal(devSelect().value, '3', 'not the first device of the activity');
+  devSelect().value = '5';
+  await devSelect().fire('change');
+  await buttonByText(editor.element, 'Map automatically').fire('click');
+  calls = [];
+  await buttonByText(editor.element, 'Save to Hub').fire('click');
+  const act = JSON.parse(saves()[0].body).activities['13'];
+  assert.ok(NUMPAD_IDS.every(id => act[id]?.deviceId === '5'), 'a key not bound to the chosen device');
+  editor.element.remove();
+  // keys already bound to the cable box: that is the default, and a free key goes to it too
+  mapReply = { body: { activities: { 13: { Number1: { type: 'command', action: 'device_cmd', deviceId: '5', command: '1' },
+    Number2: { type: 'command', action: 'device_cmd', deviceId: '5', command: '2' } } }, devices: {} } };
+  editor = createButtonEditor();
+  body.appendChild(editor.element);
+  await editor.load(1);
+  ctx = ctxSelect(editor);
+  ctx.value = 'a:13';
+  await ctx.fire('change');
+  assert.equal(devSelect().value, '5', 'the default is not the device the keys are bound to');
+  await buttonByText(editor.element, 'Map automatically').fire('click');
+  calls = [];
+  await buttonByText(editor.element, 'Save to Hub').fire('click');
+  assert.equal(JSON.parse(saves()[0].body).activities['13'].NumberPlus?.deviceId, '5', 'the free dash key went to another device');
+  editor.element.remove();
+  store.set('activities.list', [{ id: '10', name: 'Watch TV', deviceIds: ['7', '3'] }]);
+});
+
+await t.check('new UI: of two names for one key the first of the list wins', async () => {
+  // "#" and "Enter" both name Enter, "*" and "-" both the dash key: the list takes Enter and "-"
+  DEVICES.push({ id: '8', name: 'Box two names', commands: [...DIGITS, '#', 'Enter', '*', '-'].map(name => ({ name })) });
+  store.set('activities.list', [{ id: '14', name: 'Two names', deviceIds: ['8'] }]);
+  mapReply = { body: { activities: {}, devices: {} } };
+  const editor = createButtonEditor();
+  body.appendChild(editor.element);
+  await editor.load(1);
+  const ctx = ctxSelect(editor);
+  ctx.value = 'a:14';
+  await ctx.fire('change');
+  await buttonByText(editor.element, 'Map automatically').fire('click');
+  calls = [];
+  await buttonByText(editor.element, 'Save to Hub').fire('click');
+  const act = JSON.parse(saves()[0].body).activities['14'];
+  assert.equal(act.NumberEnter?.command, 'Enter');
+  assert.equal(act.NumberPlus?.command, '-');
+  editor.element.remove();
+  DEVICES.pop();
   store.set('activities.list', [{ id: '10', name: 'Watch TV', deviceIds: ['7', '3'] }]);
 });
 

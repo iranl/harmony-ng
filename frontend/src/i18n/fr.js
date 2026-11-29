@@ -1386,6 +1386,7 @@ export default {
     "numpad_hint": "Sur la télécommande, balayez vers la gauche sur l'écran de l'activité pour l'ouvrir.",
     "numpad_auto": "Mapper automatiquement",
     "numpad_auto_none": "Aucun appareil n'a de commandes pour les touches numériques.",
+    "numpad_device": "Appareil des touches numériques",
     "numpad_auto_done": "{count} touches numériques associées à {device}.",
     "rkey_number_dash": "Tiret (-)",
     "rkey_number_enter": "Entrée",

@@ -1386,6 +1386,7 @@ export default {
     "numpad_hint": "Veeg op de afstandsbediening naar links op het activiteitenscherm om het te openen.",
     "numpad_auto": "Automatisch toewijzen",
     "numpad_auto_none": "Geen apparaat heeft opdrachten voor de cijfertoetsen.",
+    "numpad_device": "Apparaat voor de cijfertoetsen",
     "numpad_auto_done": "{count} cijfertoetsen toegewezen aan {device}.",
     "rkey_number_dash": "Streepje (-)",
     "rkey_number_enter": "Enter",

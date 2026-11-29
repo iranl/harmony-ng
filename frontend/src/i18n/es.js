@@ -1386,6 +1386,7 @@ export default {
     "numpad_hint": "En el mando, deslice hacia la izquierda en la pantalla de la actividad para abrirlo.",
     "numpad_auto": "Asignar automáticamente",
     "numpad_auto_none": "Ningún dispositivo tiene comandos para las teclas numéricas.",
+    "numpad_device": "Dispositivo para las teclas numéricas",
     "numpad_auto_done": "{count} teclas numéricas asignadas a {device}.",
     "rkey_number_dash": "Guion (-)",
     "rkey_number_enter": "Intro",

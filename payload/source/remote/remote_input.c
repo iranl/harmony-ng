@@ -593,7 +593,8 @@ void handle_navigation_key(int code, int value) {
             if (g_current_view == VIEW_DEVICE_BROWSER) {
                 if (g_browse_dev >= 0) {
                     device_browser_back();
-                } else {
+                } else if (!numpad_open()) {
+                    /* Next Tab's pages backwards: the devices, the number pad, the activity's commands */
                     g_current_view = VIEW_DEVICES;
                 }
             } else if (g_current_view == VIEW_PAIRING) {

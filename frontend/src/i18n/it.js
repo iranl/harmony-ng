@@ -1386,6 +1386,7 @@ export default {
     "numpad_hint": "Sul telecomando, scorri verso sinistra nella schermata dell'attività per aprirlo.",
     "numpad_auto": "Assegna automaticamente",
     "numpad_auto_none": "Nessun dispositivo ha comandi per i tasti numerici.",
+    "numpad_device": "Dispositivo per i tasti numerici",
     "numpad_auto_done": "{count} tasti numerici assegnati a {device}.",
     "rkey_number_dash": "Trattino (-)",
     "rkey_number_enter": "Invio",

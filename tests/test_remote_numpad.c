@@ -16,6 +16,7 @@
 #include "remote/remote_ui.h"
 #include "remote/remote_input.h"
 #include "remote/remote_rf.h"
+#include "remote/remote_rf_sync.h"
 #include "rf_proto.h"
 
 static int s_rx_fd = -1;
@@ -44,6 +45,18 @@ static void touch(int x0, int y0, int x1, int y1) {
     g_touch_down_x = x0;
     g_touch_down_y = y0;
     handle_screen_touch_tap(x1, y1);
+}
+
+/* ACTIVITY_SYNC from the Hub, short id format: id, NUL, name at payload[3], state at [24] */
+static void hub_activity(const char *id, uint8_t state) {
+    static uint8_t seq = 1;
+    uint8_t p[25] = {0};
+    memcpy(p, id, strlen(id) < 2 ? strlen(id) : 2);
+    strncpy((char *)&p[3], "Act", 20);
+    p[24] = state;
+    rf_frame_t rf;
+    rf_build_frame(&rf, 1, RF_MSG_ACTIVITY_SYNC, seq++, 0, p, 25);
+    handle_hub_frame_remote(&rf);
 }
 
 /* The centre of key n, found through the hit test the tap handler uses */
@@ -143,6 +156,32 @@ int main(void) {
     remote_follow_hub_activity("-1");
     CHECK(g_current_view == VIEW_ACTIVITIES, "a stopped activity goes home");
 
+    /* A right-to-left swipe opens the pad from the activity's commands only */
+    snprintf(g_active_activity_id, sizeof(g_active_activity_id), "%s", "40001");
+    g_current_view = VIEW_ACTIVITIES;
+    touch(200, 150, 60, 150);
+    CHECK(g_current_view != VIEW_NUMPAD, "a right-to-left swipe on home does not open the pad");
+    g_current_view = VIEW_DEVICE_BROWSER;
+    touch(200, 150, 60, 150);
+    CHECK(g_current_view != VIEW_NUMPAD, "a right-to-left swipe in the devices does not open the pad");
+
+    /* A report during a config sync: the activity is set under the sync screen. The pad of the
+     * same activity stays, another activity or a stop does not leave the pad up */
+    g_initial_sync_received = true;
+    snprintf(g_active_activity_id, sizeof(g_active_activity_id), "%s", "1");
+    numpad_open();
+    g_is_syncing_config = true;
+    hub_activity("1", RF_ACT_SYNC_COMPLETE);
+    CHECK(g_current_view == VIEW_NUMPAD, "during a sync a report of the same activity keeps the pad");
+    hub_activity("2", RF_ACT_SYNC_COMPLETE);
+    CHECK(g_current_view == VIEW_DEVICES && strcmp(g_active_activity_id, "2") == 0,
+          "during a sync a report of another activity leaves the pad for its screen");
+    numpad_open();
+    hub_activity("-1", RF_ACT_SYNC_COMPLETE);
+    CHECK(g_current_view == VIEW_ACTIVITIES, "during a sync a power off leaves the pad for home");
+    g_is_syncing_config = false;
+    snprintf(g_active_activity_id, sizeof(g_active_activity_id), "%s", "40001");
+
     /* With the bottom keys driving the screen: Next tab from the commands opens the pad, the
      * rocker moves the selection with wrap-around, OK sends the selected key, Prev tab returns */
     g_physical_nav_enabled = true;
@@ -164,7 +203,15 @@ int main(void) {
     g_current_view = VIEW_NUMPAD;
     handle_navigation_key(149, 1); /* Prev tab */
     CHECK(g_current_view == VIEW_DEVICES, "Prev tab goes back to the commands");
+    g_current_view = VIEW_DEVICE_BROWSER;
+    g_browse_dev = -1;
+    handle_navigation_key(149, 1); /* Prev tab from the devices */
+    CHECK(g_current_view == VIEW_NUMPAD, "Prev tab goes from the devices to the number pad");
     snprintf(g_active_activity_id, sizeof(g_active_activity_id), "-1");
+    g_current_view = VIEW_DEVICE_BROWSER;
+    handle_navigation_key(149, 1);
+    CHECK(g_current_view == VIEW_DEVICES, "without an activity Prev tab from the devices skips the pad");
+    g_current_view = VIEW_DEVICES;
     handle_navigation_key(203, 1);
     CHECK(g_current_view == VIEW_DEVICE_BROWSER, "without an activity Next tab skips the pad");
     /* the pad left up with no activity (an activity report during a sync): its keys send nothing */
