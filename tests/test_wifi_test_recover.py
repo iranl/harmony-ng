@@ -14,6 +14,8 @@ wpa_cli (a script, see test_usb_wifi.py) and the test lock live there. Checks:
 - saves without a test through the USB adapter (band unknown): a new network is tagged 5 GHz,
   so a network stored before the tags keeps the 2.4 GHz slot; that network saved again keeps no tag;
 - a save next to a previous file too large to keep stores the new network alone (200);
+- wifi_fallbacks stays valid UTF-8: a UTF-8 name as it is, a Latin-1 name or one with a control
+  byte in wpa_cli's escaped form, which forget takes;
 - a name wpa_cli prints escaped (Café as Caf\xc3\xa9): forget still refuses the network the Hub
   is connected to, and drops a fallback by its id from list_networks (no reconnect);
 - the forget route under AddressSanitizer: no read after free, a name not stored gets 404, no
@@ -23,6 +25,7 @@ wpa_cli (a script, see test_usb_wifi.py) and the test lock live there. Checks:
 """
 
 import fcntl
+import json
 import os
 import pathlib
 import subprocess
@@ -132,6 +135,24 @@ def main():
                   "the running wpa_supplicant drops it by its id, without a reconnect", log.read_text())
             st, r = hub.http_get("/api/network-status")
             check(r.get("wifi_fallbacks") == [], "no fallback listed any more", r.get("wifi_fallbacks"))
+
+            # names that are not plain UTF-8 text (a file wpa_supplicant or a person wrote)
+            hexnets = ('ctrl_interface=/var/run/wpa_supplicant\nupdate_config=1\n\nnetwork={\n\tssid="Own5"\n'
+                       '\tpsk="own5password"\n\tpriority=4\n}\n')
+            for prio, hexname in ((3, "436166c3a9"), (2, "4361e9"), (1, "41000a42")):
+                hexnets += 'network={\n\tssid=%s\n\tpsk="somepassword"\n\tpriority=%d\n}\n' % (hexname, prio)
+            conf.write_text(hexnets)
+            ath0.write_text(hexnets)
+            import urllib.request
+            raw = urllib.request.urlopen("http://127.0.0.1:%d/api/network-status" % PORT, timeout=5).read()
+            try:
+                listed = json.loads(raw.decode("utf-8")).get("wifi_fallbacks")
+            except (UnicodeDecodeError, ValueError) as e:
+                listed = "not UTF-8 JSON: %s" % e
+            check(listed == ["Caf\u00e9", "Ca\\xe9", "A\\x00\\nB"], "wifi_fallbacks: UTF-8 as it is, the others escaped", listed)
+            st, r = hub.http_post("/api/wifi-forget", {"ssid": "Ca\\xe9"})
+            check(st == 200 and "4361e9\n" not in conf.read_text() and "436166c3a9" in conf.read_text(),
+                  "forget takes the escaped form of a Latin-1 name", (st, r))
 
             # a name wpa_cli prints escaped
             cli = root / "usr" / "sbin" / "wpa_cli"

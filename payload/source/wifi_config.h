@@ -106,11 +106,17 @@ void wifi_config_status(struct wifi_status *st);
  * there, is open or has no key (out is empty then). */
 int wifi_config_psk_of(const char *text, const char *ssid, char *out, size_t len);
 
-/* The fallback networks stored after the Hub's own (the first by priority): their SSIDs (each
- * NUL-terminated) in ssids, best first; returns how many (0 when no file) */
-int wifi_config_fallbacks(char ssids[][WIFI_SSID_MAX + 1], int max);
+/* a name in wpa_cli's escaped form (wpa_ssid_txt()): 4 bytes per byte at most */
+#define WIFI_SSID_TXT_MAX (4 * WIFI_SSID_MAX + 1)
 
-/* Removes a stored fallback network from both files and from the running wpa_supplicant.
+/* The fallback networks stored after the Hub's own (the first by priority): their SSIDs in ssids,
+ * best first, each as it is when it is UTF-8 text without control bytes, else in wpa_cli's
+ * escaped form (so a JSON answer stays valid UTF-8; wifi_config_forget() takes either form);
+ * returns how many (0 when no file) */
+int wifi_config_fallbacks(char ssids[][WIFI_SSID_TXT_MAX], int max);
+
+/* Removes a stored fallback network (named by its bytes, or as wifi_config_fallbacks() lists it)
+ * from both files and from the running wpa_supplicant.
  * 0, or one of these with the reason in err: */
 #define WIFI_FORGET_NOT_STORED -1 /* not in the file (or no SSID given) */
 #define WIFI_FORGET_IN_USE -2     /* the Hub's own network, or the one it is connected to now */

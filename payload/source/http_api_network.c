@@ -311,7 +311,7 @@ int http_api_network_handle(int client_fd, const char *method, const char *clean
         cJSON_AddBoolToObject(cfg, "usb_wifi_adapter", wifi_usb_adapter_setting(config_store_path("ethernet.conf")));
         cJSON_AddBoolToObject(st, "wifi_usb_adapter", access("/tmp/harmony_wifi_adapter", F_OK) == 0);
         /* the networks kept after the Hub's own one (wifi_config.c), joined when that one is gone */
-        char fallbacks[7][WIFI_SSID_MAX + 1];
+        char fallbacks[7][WIFI_SSID_TXT_MAX];
         int nfb = wifi_config_fallbacks(fallbacks, 7);
         cJSON *fba = cJSON_AddArrayToObject(st, "wifi_fallbacks");
         for (int i = 0; i < nfb && fba; i++) cJSON_AddItemToArray(fba, cJSON_CreateString(fallbacks[i]));

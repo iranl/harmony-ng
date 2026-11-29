@@ -810,7 +810,20 @@ static char *wifi_stored_text(void) {
     return t;
 }
 
-int wifi_config_fallbacks(char ssids[][WIFI_SSID_MAX + 1], int max) {
+/* 1 when the block's SSID is UTF-8 text without control bytes (listed as it is) */
+static int wifi_ssid_plain_utf8(const struct wifi_block *b) {
+    for (int i = 0; i < b->ssid_len;) {
+        unsigned char c = b->ssid[i];
+        int n = c < 0x80 ? 0 : (c & 0xe0) == 0xc0 && c >= 0xc2 ? 1 : (c & 0xf0) == 0xe0 ? 2 : (c & 0xf8) == 0xf0 && c <= 0xf4 ? 3 : -1;
+        if (n < 0 || (n == 0 && (c < 32 || c == 127)) || i + n >= b->ssid_len) return 0;
+        for (int j = 1; j <= n; j++)
+            if ((b->ssid[i + j] & 0xc0) != 0x80) return 0;
+        i += n + 1;
+    }
+    return 1;
+}
+
+int wifi_config_fallbacks(char ssids[][WIFI_SSID_TXT_MAX], int max) {
 #ifdef TEST_HARNESS
     if (!getenv("HARMONY_WIFI_ROOT")) return 0; /* never the host's /etc */
 #endif
@@ -824,8 +837,12 @@ int wifi_config_fallbacks(char ssids[][WIFI_SSID_MAX + 1], int max) {
     for (int o = 1; o < pn && n < max; o++) {
         const struct wifi_block *b = &pb[order[o]];
         if (b->ssid_len <= 0) continue;
-        memcpy(ssids[n], b->ssid, (size_t)b->ssid_len);
-        ssids[n][b->ssid_len] = '\0';
+        if (wifi_ssid_plain_utf8(b)) {
+            memcpy(ssids[n], b->ssid, (size_t)b->ssid_len);
+            ssids[n][b->ssid_len] = '\0';
+        } else {
+            wifi_ssid_txt(b, ssids[n], WIFI_SSID_TXT_MAX);
+        }
         n++;
     }
     free(text);
@@ -867,6 +884,9 @@ static int wifi_forget_locked(const char *ssid, char *err, size_t err_len) {
     int hit = -1;
     for (int o = 0; o < pn && hit < 0; o++)
         if (wifi_ssid_is(&pb[order[o]], ssid)) hit = o;
+    /* else as wifi_config_fallbacks() lists a name that is not plain text */
+    for (int o = 0; o < pn && hit < 0; o++)
+        if (!wifi_ssid_plain_utf8(&pb[order[o]]) && wifi_ssid_txt_is(&pb[order[o]], ssid)) hit = o;
     if (hit < 0) {
         free(text);
         snprintf(err, err_len, "This Wi-Fi network is not stored");
