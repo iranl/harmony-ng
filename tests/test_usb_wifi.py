@@ -194,8 +194,10 @@ class UsbWifi(unittest.TestCase):
 
     def start_applet(self, wait: str = "2") -> None:
         self.env["HARMONY_WIFI_TEST_WAIT"] = wait
+        # its own process group: stop_applet() ends the helpers it started too
         self.proc = subprocess.Popen([str(self.bin), "usbwifi", "--port", str(PORT), "--verbose"],
-                                     env=self.env, stdout=self.log, stderr=subprocess.STDOUT)
+                                     env=self.env, stdout=self.log, stderr=subprocess.STDOUT,
+                                     start_new_session=True)
         for _ in range(100):
             try:
                 socket.create_connection(("127.0.0.1", PORT), timeout=0.2).close()
@@ -203,11 +205,29 @@ class UsbWifi(unittest.TestCase):
             except OSError:
                 time.sleep(0.05)
 
+    def stop_applet(self) -> None:
+        """Kill the applet and every helper it started, and wait until they are gone. Killing the
+        applet alone left a helper it had just forked (system("wpa_cli reconfigure") right after
+        the candidate file is written): until its exec, that child still held the Wi-Fi lock, and
+        the fake wpa_cli it then ran wrote into the test root while tearDown removed it (CI,
+        2026-11-28: "the kernel dropped the killed applet's lock" and ENOTEMPTY)."""
+        try:
+            os.killpg(self.proc.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        self.proc.wait()
+        deadline = time.time() + 10
+        while time.time() < deadline:
+            try:
+                os.killpg(self.proc.pid, signal.SIGKILL)  # also a helper forked meanwhile
+            except ProcessLookupError:
+                return
+            time.sleep(0.02)
+
     def tearDown(self):
         for t in self.transports:
             t.close()
-        self.proc.kill()
-        self.proc.wait()
+        self.stop_applet()
         if self.dhcp:
             self.dhcp.kill()
             self.dhcp.wait()
@@ -493,14 +513,21 @@ class UsbWifi(unittest.TestCase):
         self.addCleanup(fh.close)
         return fh
 
-    def lock_free(self) -> bool:
-        with open(self.lock_path(), "a+") as fh:
-            try:
-                fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except BlockingIOError:
-                return False
-            fcntl.flock(fh, fcntl.LOCK_UN)
-            return True
+    def lock_free(self, wait: float = 5.0) -> bool:
+        """The Wi-Fi lock can be taken now, or within wait seconds (the kernel drops a killed
+        holder's lock when the process is reaped, which can come a moment after kill)"""
+        deadline = time.time() + wait
+        while True:
+            with open(self.lock_path(), "a+") as fh:
+                try:
+                    fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    if time.time() >= deadline:
+                        return False
+                else:
+                    fcntl.flock(fh, fcntl.LOCK_UN)
+                    return True
+            time.sleep(0.02)
 
     def test_busy_while_another_test_runs(self):
         self.lock_path().write_text("")  # just created by the other test, nothing written in it
@@ -512,7 +539,7 @@ class UsbWifi(unittest.TestCase):
         self.assertIn("Another Wi-Fi test", st.get("error_code", ""))
         self.assertEqual(self.confs(), (OLD_CONF, OLD_CONF))
         self.assertTrue(self.lock_path().exists(), "another holder's lock file is left alone")
-        self.assertFalse(self.lock_free(), "another holder's lock is left alone")
+        self.assertFalse(self.lock_free(wait=0), "another holder's lock is left alone")
 
     def test_lock_file_without_holder_taken(self):
         dead = subprocess.Popen(["true"])
@@ -593,8 +620,7 @@ class UsbWifi(unittest.TestCase):
 
     def interrupt_test(self) -> None:
         """An applet with a long test wait is killed while its test runs"""
-        self.proc.kill()
-        self.proc.wait()
+        self.stop_applet()
         self.start_applet(wait="60")
         hid = self.hid()
         hid.dev.sock.settimeout(120)
@@ -609,8 +635,7 @@ class UsbWifi(unittest.TestCase):
                 break
             time.sleep(0.05)
         self.assertIn("FarAway", conf.read_text(), "the test did not start")
-        self.proc.kill()
-        self.proc.wait()
+        self.stop_applet()
 
     def test_killed_mid_test_restored_at_start(self):
         self.interrupt_test()

@@ -463,10 +463,14 @@ cJSON *ota_update_apply(const cJSON *params) {
  * A request is refused while a switch runs, one is queued, or the steps after the switch point are
  * still being sent; update.sh itself also waits for the switch before its restart. */
 cJSON *ota_update_apply_blocked(void) {
-    char queued[32] = "";
-    int has_queued = orch_get_queued_activity(queued, sizeof(queued));
-    int busy = orch_is_busy();
-    int sending = orch_is_sending();
+    /* one reading of the orchestrator: read one by one, the end of a transition and the start of
+     * the request queued behind it could look like a Hub with nothing to do */
+    orch_status_t os;
+    orch_get_status(&os);
+    const char *queued = os.queued;
+    int has_queued = queued[0] != '\0';
+    int busy = os.busy;
+    int sending = os.sending;
     if (!busy && !sending && !has_queued) return NULL;
     cJSON *o = cJSON_CreateObject();
     cJSON_AddBoolToObject(o, "ok", 0);

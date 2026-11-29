@@ -423,15 +423,16 @@ cJSON *hub_cmd_execute_from(const cJSON *req, int role, int origin) {
     }
     if (strcmp(action, "get_state") == 0) {
         cJSON *r = reply_base(req, "activity_state", NULL);
-        orch_state_t st = orch_get_state();
-        cJSON_AddStringToObject(r, "activity", orch_get_current_activity());
+        orch_status_t os; /* one reading (orchestrator.h) */
+        orch_get_status(&os);
+        orch_state_t st = os.state;
+        cJSON_AddStringToObject(r, "activity", os.activity);
         cJSON_AddNumberToObject(r, "state", (int)st);
         cJSON_AddStringToObject(r, "stateName", st == ORCH_STATE_STARTING ? "starting" : st == ORCH_STATE_RUNNING ? "running" :
                                                 st == ORCH_STATE_STOPPING ? "stopping" : "idle");
-        cJSON_AddBoolToObject(r, "busy", orch_is_busy() ? 1 : 0);
-        cJSON_AddBoolToObject(r, "sending", orch_is_sending() ? 1 : 0);
-        char queued[32];
-        if (orch_get_queued_activity(queued, sizeof(queued))) cJSON_AddStringToObject(r, "queued", queued);
+        cJSON_AddBoolToObject(r, "busy", os.busy ? 1 : 0);
+        cJSON_AddBoolToObject(r, "sending", os.sending ? 1 : 0);
+        if (os.queued[0]) cJSON_AddStringToObject(r, "queued", os.queued);
         else cJSON_AddNullToObject(r, "queued");
         return r;
     }

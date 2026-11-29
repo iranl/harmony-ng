@@ -49,3 +49,32 @@ To move to another release: download the tarball and its `.sha256` from
 https://busybox.net/downloads/, check the hash (`sha256sum -c`), replace the file here, and change
 `BB_VER` and `BB_SHA256` in `build/build_busybox.sh`, the file name in
 `tests/test_build_downloads.sh` and the table above.
+
+## Theme fonts and icons
+
+| | |
+|---|---|
+| Folder | `build/vendor/theme-sources/` (115 files, about 1 MB) |
+| Upstream | the URLs in `tools/remote_render/icon_sets.json`, all on https://cdn.jsdelivr.net/npm/ |
+| Packages | `@phosphor-icons/core@2.1.1` (regular, bold, duotone), `@tabler/icons@3.50.0` (outline), `simple-icons@16.36.0`, `inter-font@3.19.0` (Inter Medium and SemiBold TTF) |
+| Licences | Phosphor MIT, Tabler MIT, Simple Icons CC0-1.0 (the logos stay trademarks of their owners), Inter OFL-1.1: each package's licence file is in the folder |
+| Checksums | `theme-sources/SHA256SUMS` |
+
+Only the files the three themes in `remote/themes` use, each at `<host>/<path>` of its URL, as
+the CDN serves it (`.gitattributes` turns off line ending conversion: Phosphor's `LICENSE` has
+CRLF lines). `tools/remote_render/build_theme.py` reads them from here and never downloads; a
+CI build failed on a TLS handshake timeout with the CDN (2026-11-29). The licence texts go into
+each theme package's `LICENSES.md`. `tests/test_build_theme_cache.py` checks the checksums and
+that every file the themes need is here.
+
+When a theme uses a new icon or a source moves to another version:
+
+```bash
+THEME_FETCH=1 python3 tools/remote_render/build_theme.py     # downloads what is not here
+python3 tests/test_build_theme_cache.py                       # names the missing files
+```
+
+then download each missing URL to `build/vendor/theme-sources/<host>/<path>` (`curl -fsSL -o`),
+regenerate the checksums (`cd build/vendor/theme-sources && find . -type f ! -name SHA256SUMS |
+sed 's|^\./||' | LC_ALL=C sort | xargs sha256sum > SHA256SUMS`), and remove the files no theme
+uses any more.
