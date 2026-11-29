@@ -141,6 +141,7 @@ export function createSystemApi(client) {
         mac: data.mac || '',
         ifconfig: data.ifconfig || '',
         config: data.config || null,
+        wifi_usb_adapter: data.wifi_usb_adapter === true,
         wifi_fallbacks: Array.isArray(data.wifi_fallbacks) ? data.wifi_fallbacks : []
       };
     },

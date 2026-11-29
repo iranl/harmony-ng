@@ -195,4 +195,63 @@ await check.check('legacy UI: fallback networks listed, Forget sends the SSID an
   assert.equal(block.style.display, 'none', 'hidden again once none is left');
 });
 
+// ---- the USB Wi-Fi adapter switch: only for a Hub that reports it (Linux 6.18 system)
+const V4 = { ...STORED, wifi_usb_adapter: true, config: { ...STORED.config, usb_wifi_adapter: true } };
+
+await check.check('new UI: adapter card hidden for a Hub without the switch, shown with its state', async () => {
+  statusReply = STORED;
+  let { view } = await drawNew();
+  let card = [...view.walk()].find(n => n.id === 'usb-wifi-adapter-toggle').parentNode.parentNode;
+  assert.equal(card.style.display, 'none', 'no switch reported: no card');
+  statusReply = V4;
+  ({ view } = await drawNew());
+  card = [...view.walk()].find(n => n.id === 'usb-wifi-adapter-toggle').parentNode.parentNode;
+  assert.equal(card.style.display, '', 'shown');
+  assert.ok(card.textContent.includes('In use'), 'the adapter in use is reported');
+});
+
+await check.check('legacy UI: the adapter block is hidden and not sent after a v4 Hub, for a v3 Hub', async () => {
+  for (const n of [...body.walk()]) if (n.id && /^(eth|usbWifi)/.test(n.id) && n.parentNode) n.parentNode.removeChild(n);
+  const add = (tag, id, props = {}) => { const el = document.createElement(tag); el.id = id; Object.assign(el, props); body.appendChild(el); return el; };
+  add('select', 'ethModeSelect', { value: 'dhcp' });
+  for (const id of ['ethIp', 'ethNetmask', 'ethGateway', 'ethDns']) add('input', id, { value: '' });
+  add('span', 'ethSaveStatus');
+  add('input', 'usbWifiSetupToggle', { type: 'checkbox' });
+  const block = add('div', 'usbWifiAdapterBlock');
+  block.style.display = 'none';
+  const toggle = add('input', 'usbWifiAdapterToggle', { type: 'checkbox' });
+  const state = add('div', 'usbWifiAdapterState');
+  const app = Object.create(HarmonyAppSettingsSystem.prototype);
+  let reply = V4;
+  const sent = [];
+  app.client = {
+    getNetworkStatus: async () => reply,
+    getSystemInfo: async () => ({}),
+    saveEthernet: async (data) => { sent.push(data); return { ok: true }; },
+  };
+  quiet();
+  await app.loadNetworkView();
+  loud();
+  assert.equal(block.style.display, '', 'v4 Hub: shown');
+  assert.ok(state.textContent.length > 0, 'state line');
+  reply = STORED;  // the user picks a v3 Hub: same page
+  quiet();
+  await app.loadNetworkView();
+  loud();
+  assert.equal(block.style.display, 'none', 'v3 Hub: hidden again');
+  assert.equal(state.textContent, '', 'no state line');
+  await app.saveEthernetConfig('save');
+  assert.equal('usb_wifi_adapter' in sent[0], false, 'not sent to the v3 Hub');
+  assert.equal(toggle.dataset.loaded, '');
+});
+
+await check.check('both API clients pass on whether the adapter is in use', async () => {
+  statusReply = V4;
+  const { api } = await import('../frontend/src/api/index.js');
+  assert.equal((await api.getNetworkStatus()).wifi_usb_adapter, true, 'new UI client');
+  const { HarmonyClient } = await import('../android-app/src/api.js');
+  const legacy = new HarmonyClient({ ip: '192.168.1.20', port: 8089 });
+  assert.equal((await legacy.getNetworkStatus()).wifi_usb_adapter, true, 'legacy client');
+});
+
 check.finish();

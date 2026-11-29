@@ -114,6 +114,7 @@ export function createView() {
     t('usb_wifi_adapter_turned_on', 'USB Wi-Fi adapter turned on: restart the Hub with the adapter plugged in'),
     t('usb_wifi_adapter_turned_off', 'USB Wi-Fi adapter turned off: the built-in Wi-Fi after a restart')) });
   adapterToggle.disabled = true;
+  // shown only for a Hub that reports the switch (Linux 6.18 system)
   const adapterState = h('div', { className: 'text-dim', style: { fontSize: '12px', marginTop: '6px' } });
   const adapterCard = h('div', { className: 'card' }, [
     h('label', { style: { display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer' } }, [
@@ -123,6 +124,7 @@ export function createView() {
     h('div', { className: 'text-dim', style: { fontSize: '12px', marginTop: '6px' }, text: t('usb_wifi_adapter_desc', "A USB Wi-Fi 5 adapter (MediaTek MT7610U, MT7612U; Realtek RTL8811AU, RTL8812AU, RTL8821AU, RTL8811CU, RTL8821CU, RTL8812BU, RTL8822BU) plugged in at boot becomes the Hub's Wi-Fi, with 5 GHz networks. The USB port then stays a USB host: no Wi-Fi setup or network over USB; Ethernet adapters and sticks need a USB hub. Applies at the next restart.") }),
     adapterState,
   ]);
+  adapterCard.style.display = 'none';
 
   async function saveNetSwitch(toggle, key, onMsg, offMsg) {
     if (!netConfig) return;
@@ -163,6 +165,7 @@ export function createView() {
         usbToggle.checked = net.config.usb_wifi_setup;
         usbToggle.disabled = false;
       }
+      adapterCard.style.display = net.config && typeof net.config.usb_wifi_adapter === 'boolean' ? '' : 'none';
       if (net.config && typeof net.config.usb_wifi_adapter === 'boolean') {
         adapterToggle.checked = net.config.usb_wifi_adapter;
         adapterToggle.disabled = false;
