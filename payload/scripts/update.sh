@@ -443,40 +443,66 @@ install_room_kb() {
   if [ "$_peak" -gt 0 ]; then echo $(( _peak / 1024 + 64 )); else echo 0; fi
 }
 
-# install_room_check PKG [over]: 0 when the package fits on flash beside what is installed, checked for
-# each partition before anything is written: /data and /cache when the flash has a "cache"
-# partition (the stock layout, also under Linux 6.18 before the install tool merged it), else one
-# data partition (the Linux 6.18 layout: / is an overlay on it and /cache a bind mount of its
-# cache/, so df names differ for the same flash). 1 with one "[-]" line naming the partition, the
-# KB needed and free, and its largest entries. A free space that df cannot tell is not checked
-# (the stock BusyBox has no df). df -P: without it BusyBox puts a device name longer than 20
-# characters on a line of its own, and line 2 holds no numbers. Files already installed need
-# nothing (install_room_kb), so a Hub that stopped part way through the same version passes when
-# the rest fits.
+# install_room_check PKG [over]: 0 when the package fits on flash beside what is installed,
+# checked for each partition before anything is written: /data and /cache when the flash has a
+# "cache" partition (the stock layout, also under Linux 6.18 before the install tool merged it),
+# else one data partition (the Linux 6.18 layout: / is an overlay on it and /cache a bind mount of
+# its cache/, so df names differ for the same flash). 1 with one "[-]" line naming the partition,
+# the KB needed and free, and the largest entries a user may remove (room_hint). A free space that
+# df cannot tell is not checked (the stock BusyBox has no df). df -P: without it BusyBox puts a
+# device name longer than 20 characters on a line of its own, and line 2 holds no numbers. Files
+# already installed need nothing (install_room_kb), so a Hub that stopped part way through the
+# same version passes when the rest fits. "over": the modular fallback (www_room_bytes).
 install_room_check() {
   _rc_pkg="$1"
   _rc_mode="$2"
   _rc_d=$(df -Pk /data/harmony 2>/dev/null | awk 'NR == 2 { print $4 }')
-  # NAME PART FREE DIRS (the largest entries are listed from DIRS, each ending in /)
+  # NAME PART FREE
   if grep -q '"cache"' /proc/mtd 2>/dev/null; then
     _rc_c=$(df -Pk /cache/bin 2>/dev/null | awk 'NR == 2 { print $4 }')
-    set -- /data data "$_rc_d" /data/harmony/ /cache cache "$_rc_c" /cache/
+    set -- /data data "$_rc_d" /cache cache "$_rc_c"
   else
-    set -- flash "" "$_rc_d" "/data/harmony/ /cache/"
+    set -- flash "" "$_rc_d"
   fi
-  while [ $# -ge 4 ]; do
-    _rc_name="$1"; _rc_part="$2"; _rc_free="$3"; _rc_dirs="$4"
-    shift 4
+  while [ $# -ge 3 ]; do
+    _rc_name="$1"; _rc_part="$2"; _rc_free="$3"
+    shift 3
     case "$_rc_free" in ''|*[!0-9]*) echo "[!] Free space on $_rc_name unknown: not checked."; continue ;; esac
     _rc_need=$(install_room_kb "$_rc_pkg" "$_rc_part" "$_rc_mode")
     [ "$_rc_free" -ge "$_rc_need" ] && continue
-    # shellcheck disable=SC2046
-    _rc_big=$(du -sk $(for _d in $_rc_dirs; do echo "$_d"*; done) 2>/dev/null | sort -rn | \
-              awk 'NR <= 3 { printf "%s%s %s KB", (NR > 1 ? ", " : ""), $2, $1 }')
-    echo "[-] The update needs about ${_rc_need} KB on ${_rc_name} and ${_rc_free} KB are free. Nothing was changed: free at least $((_rc_need - _rc_free)) KB on ${_rc_name} (largest: ${_rc_big:-unknown}) and run the update again."
+    _rc_big=$(room_hint "$_rc_part")
+    echo "[-] The update needs about ${_rc_need} KB on ${_rc_name} and ${_rc_free} KB are free. Nothing was changed: free at least $((_rc_need - _rc_free)) KB on ${_rc_name}${_rc_big:+ (largest you can remove: $_rc_big)} and run the update again."
     return 1
   done
   return 0
+}
+
+# room_hint PART: what the refusal of install_room_check names as removable on PART (data, cache,
+# or both when empty): the three largest entries of at least 64 KB, "A 900 KB, B 120 KB", or
+# nothing. Plugins, their data and custom icons, and what else is in /data and /cache: not the
+# firmware's own files (the binaries, scripts and configuration in /data/harmony, BusyBox, the web
+# UI, the icon archive, the kernel modules, the Linux 6.18 rescue boot in /cache/kernel6), the
+# copies a factory reset restores (/data/stock_backup, /data/luaworks) or the SSH server of the
+# USB root tool (/data/dropbearmulti).
+room_hint() {
+  _rh=""
+  if [ "$1" != cache ]; then
+    for _e in /data/*; do
+      case "${_e##*/}" in harmony|dropbearmulti|stock_backup|luaworks|bin|kernel6|upper|work|lost+found) continue ;; esac
+      _rh="$_rh $_e"
+    done
+    _rh="$_rh /data/harmony/plugins/* /data/harmony/plugin-data/* /data/harmony/custom_icons"
+  fi
+  if [ "$1" != data ]; then
+    for _e in /cache/*; do
+      case "${_e##*/}" in bin|www|icons.tar.gz|kernel6|modules|lost+found) continue ;; esac
+      _rh="$_rh $_e"
+    done
+  fi
+  # (du with no name would measure the current directory)
+  [ -n "$_rh" ] || return 0
+  # shellcheck disable=SC2086
+  du -sk $_rh 2>/dev/null | sort -rn | awk '$1 >= 64 && n < 3 { printf "%s%s %s KB", (n++ ? ", " : ""), $2, $1 }'
 }
 
 # Where the icon archive goes: /cache (on the USB stick when the Hub keeps its data and cache

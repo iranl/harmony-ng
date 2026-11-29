@@ -476,7 +476,10 @@ class UpdateApply(unittest.TestCase):
         self.assertNotEqual(r.returncode, 0, r.stdout)
         self.assertNotIn("Could not write", r.stdout)
         self.assertRegex(r.stdout, r"\[-\] The update needs about [0-9]+ KB on /cache and 828 KB are free\. "
-                                   r"Nothing was changed: free at least [0-9]+ KB on /cache \(largest: .*icons\.tar\.gz")
+                                   r"Nothing was changed: free at least [0-9]+ KB on /cache and run the update again\.")
+        # /cache holds only the firmware's own files: none of them is offered for removal
+        self.assertNotIn("icons.tar.gz", r.stdout)
+        self.assertNotIn("you can remove", r.stdout)
         self.assertEqual(self.installed(), before)
         self.assertEqual(self.version(), OLD_VER)
         self.assertEqual(self.leftovers(), [])
@@ -500,6 +503,26 @@ class UpdateApply(unittest.TestCase):
         self.assertIn("KB on /cache and 828 KB are free", r.stdout)
         self.assertEqual(self.installed(), before)
         self.assertEqual(self.version(), OLD_VER)
+
+    def test_refusal_names_what_a_user_can_remove(self):
+        """The refusal lists the largest entries a user may remove (stock leftovers in /data,
+        plugins), not the firmware's own (/data/harmony/bin, the configuration, the copies a factory
+        reset restores, the SSH server of the USB root tool) nor anything under 64 KB. Before, it
+        listed /data/harmony/* by size: the binaries first"""
+        self.stock_layout()
+        self.serve_bundle()
+        big = {"data/resources/DeviceList.json": 300, "data/harmony/plugins/samsung-tv/bin/samsung_tv": 200,
+               "data/harmony/plugin-data/samsung-tv/token": 1, "data/loggly/old.log": 100,
+               "data/stock_backup/rcS.local.orig": 500, "data/dropbearmulti": 400, "data/luaworks/prefs": 90,
+               "data/harmony/config/devices.json": 150, "data/discovery/x": 10}
+        for rel, kb in big.items():
+            self.write(self.root / rel, "z" * kb * 1024)
+        r = self.run_apply(data_budget=self.data_used() + 32 * 1024, cache_budget=64 * 1024 * 1024)
+        self.assertNotEqual(r.returncode, 0, r.stdout)
+        line = next(l for l in r.stdout.splitlines() if l.startswith("[-] The update needs"))
+        listed = re.search(r"\(largest you can remove: (.*)\) and run", line).group(1)
+        names = [e.rsplit(" ", 2)[0].replace(str(self.root), "") for e in listed.split(", ")]
+        self.assertEqual(names, ["/data/resources", "/data/harmony/plugins/samsung-tv", "/data/loggly"])
 
     def test_full_data_refused_names_data(self):
         """/data without room for the new binaries: refused before anything is written, the
