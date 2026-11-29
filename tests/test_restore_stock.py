@@ -50,6 +50,7 @@ class FakeHub:
         self.root = root
         self.commands: list[str] = []
         self.machine = "mips"
+        self.release = "2.6.31-g89d565c\n"
         self.mac = "00:11:22:33:44:55\n"
 
     def map(self, cmd: str) -> str:
@@ -70,6 +71,8 @@ class FakeHub:
         self.commands.append(cmd)
         if cmd == "uname -m":
             return subprocess.CompletedProcess(argv, 0, self.machine + "\n", "")
+        if cmd == "uname -r":
+            return subprocess.CompletedProcess(argv, 0 if self.release else 1, self.release, "")
         if "ath0/address" in cmd:
             return subprocess.CompletedProcess(argv, 0 if self.mac else 1, self.mac, "")
         if cmd.startswith("killall") or cmd.startswith("reboot"):
@@ -249,6 +252,19 @@ class RestoreStock(unittest.TestCase):
             self.restore()
         self.assertEqual(self.hub.commands, ["uname -m"])
         self.assertTrue((self.root / "cache" / "www_leftover").exists())
+
+    def test_refuses_the_linux_618_system_and_an_unknown_kernel(self):
+        """A 6.18 Hub goes back with tools/rollback_kernel6.py; a Hub that does not answer uname -r
+        is not taken for a stock one"""
+        self.install_busybox("cache/bin/busybox")
+        for release, words in (("6.18.65-harmony\n", "rollback_kernel6.py"), ("", "uname -r")):
+            self.hub.commands.clear()
+            self.hub.release = release
+            with self.assertRaises(RuntimeError) as ctx:
+                self.restore()
+            self.assertIn(words, str(ctx.exception))
+            self.assertEqual(self.hub.commands, ["uname -m", "uname -r"])
+            self.assertTrue((self.root / "cache" / "www_leftover").exists())
 
 
 if __name__ == "__main__":

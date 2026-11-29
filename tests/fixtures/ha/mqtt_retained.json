@@ -2,7 +2,7 @@
   "harmony/hub/activity_state": {
     "type": "activity_state",
     "seq": 1,
-    "ts": 1794251188,
+    "ts": 1795916012,
     "activity": "-1",
     "state": 0,
     "stateName": "idle",
@@ -12,8 +12,8 @@
   },
   "harmony/hub/bt": {
     "type": "bt_status",
-    "seq": 4,
-    "ts": 1794251189,
+    "seq": 3,
+    "ts": 1795916012,
     "backend": "btstack",
     "pid": 1,
     "state": "connecting",
@@ -62,19 +62,19 @@
   "harmony/hub/config": {
     "type": "config",
     "files": {
-      "devices": 1794251188,
-      "activities": 1794251188,
-      "settings": 1794251188,
-      "remote_map": 1794251188
+      "devices": 1795916012,
+      "activities": 1795916012,
+      "settings": 1795916012,
+      "remote_map": 1795916012
     },
     "inventory_version": "504af5ca",
-    "ts": 1794251188
+    "ts": 1795916012
   },
   "harmony/hub/hub": {
     "type": "hub",
-    "hub_id": "20140101120000-000001",
     "hub_name": "Test Hub",
-    "version": "2.3.0",
+    "hub_id": "20140101120000-000001",
+    "version": "3.1.1",
     "api_version": 2,
     "capabilities": [
       "events",
@@ -86,20 +86,23 @@
       "mdns",
       "legacy",
       "mqtt_v2",
-      "rf_wake"
+      "rf_wake",
+      "update_state"
     ],
     "legacy_enabled": false,
     "mdns_enabled": true,
-    "boot_time": 1794174076,
+    "boot_time": 1795741277,
     "ir_capture": false,
+    "updating": false,
+    "update_state": "idle",
     "auth_enabled": false,
-    "uptime_sec": 77112,
+    "uptime_sec": 174735,
     "ip": "192.0.2.10",
     "device_count": 2,
     "command_count": 8,
     "ha_discovery": true,
     "discovery_prefix": "homeassistant",
-    "ts": 1794251188
+    "ts": 1795916012
   },
   "harmony/hub/inventory/1": {
     "type": "inventory_device",
@@ -168,7 +171,7 @@
   "harmony/hub/rf": {
     "type": "rf_status",
     "seq": 5,
-    "ts": 1794251190,
+    "ts": 1795916013,
     "running": true,
     "ok": true,
     "fw_version": "v39.00",
@@ -204,7 +207,7 @@
         "in_sync": true,
         "address": "E5F60718",
         "rf_address": "E5F60718",
-        "sw_version": "2.3.0",
+        "sw_version": "3.1.1",
         "remote_id": "20141001120000-000002",
         "config_version": 7,
         "battery": {
@@ -263,6 +266,150 @@
           "key_lost_other": 0,
           "last_seen_s": -1
         }
+      },
+      {
+        "slot": 3,
+        "name": "Harmony Remote (Slot 3)",
+        "model": "unknown",
+        "model_name": null,
+        "skin": null,
+        "equad_id": null,
+        "has_screen": true,
+        "supports_ota": true,
+        "active": false,
+        "in_sync": false,
+        "address": "None",
+        "rf_address": "None",
+        "sw_version": "unknown",
+        "config_version": 0,
+        "battery": {
+          "percent": 0,
+          "charging": false,
+          "voltage_mv": 0,
+          "reported_at": null,
+          "restored": false
+        },
+        "link": {
+          "frames_rx": 0,
+          "acked_sent": 0,
+          "acked_ok": 0,
+          "retries": 0,
+          "naks": 0,
+          "key_events": 0,
+          "key_events_lost": 0,
+          "key_lost_press": 0,
+          "key_lost_release": 0,
+          "key_lost_other": 0,
+          "last_seen_s": -1
+        }
+      },
+      {
+        "slot": 4,
+        "name": "Harmony Remote (Slot 4)",
+        "model": "unknown",
+        "model_name": null,
+        "skin": null,
+        "equad_id": null,
+        "has_screen": true,
+        "supports_ota": true,
+        "active": false,
+        "in_sync": false,
+        "address": "None",
+        "rf_address": "None",
+        "sw_version": "unknown",
+        "config_version": 0,
+        "battery": {
+          "percent": 0,
+          "charging": false,
+          "voltage_mv": 0,
+          "reported_at": null,
+          "restored": false
+        },
+        "link": {
+          "frames_rx": 0,
+          "acked_sent": 0,
+          "acked_ok": 0,
+          "retries": 0,
+          "naks": 0,
+          "key_events": 0,
+          "key_events_lost": 0,
+          "key_lost_press": 0,
+          "key_lost_release": 0,
+          "key_lost_other": 0,
+          "last_seen_s": -1
+        }
+      },
+      {
+        "slot": 5,
+        "name": "Harmony Remote (Slot 5)",
+        "model": "unknown",
+        "model_name": null,
+        "skin": null,
+        "equad_id": null,
+        "has_screen": true,
+        "supports_ota": true,
+        "active": false,
+        "in_sync": false,
+        "address": "None",
+        "rf_address": "None",
+        "sw_version": "unknown",
+        "config_version": 0,
+        "battery": {
+          "percent": 0,
+          "charging": false,
+          "voltage_mv": 0,
+          "reported_at": null,
+          "restored": false
+        },
+        "link": {
+          "frames_rx": 0,
+          "acked_sent": 0,
+          "acked_ok": 0,
+          "retries": 0,
+          "naks": 0,
+          "key_events": 0,
+          "key_events_lost": 0,
+          "key_lost_press": 0,
+          "key_lost_release": 0,
+          "key_lost_other": 0,
+          "last_seen_s": -1
+        }
+      },
+      {
+        "slot": 6,
+        "name": "Harmony Remote (Slot 6)",
+        "model": "unknown",
+        "model_name": null,
+        "skin": null,
+        "equad_id": null,
+        "has_screen": true,
+        "supports_ota": true,
+        "active": false,
+        "in_sync": false,
+        "address": "None",
+        "rf_address": "None",
+        "sw_version": "unknown",
+        "config_version": 0,
+        "battery": {
+          "percent": 0,
+          "charging": false,
+          "voltage_mv": 0,
+          "reported_at": null,
+          "restored": false
+        },
+        "link": {
+          "frames_rx": 0,
+          "acked_sent": 0,
+          "acked_ok": 0,
+          "retries": 0,
+          "naks": 0,
+          "key_events": 0,
+          "key_events_lost": 0,
+          "key_lost_press": 0,
+          "key_lost_release": 0,
+          "key_lost_other": 0,
+          "last_seen_s": -1
+        }
       }
     ]
   },
@@ -284,7 +431,7 @@
       "name": "Test Hub",
       "manufacturer": "Logitech",
       "model": "Harmony Hub",
-      "sw_version": "2.3.0",
+      "sw_version": "3.1.1",
       "configuration_url": "http://192.0.2.10:8089/"
     }
   },
@@ -306,7 +453,7 @@
       "name": "Test Hub",
       "manufacturer": "Logitech",
       "model": "Harmony Hub",
-      "sw_version": "2.3.0",
+      "sw_version": "3.1.1",
       "configuration_url": "http://192.0.2.10:8089/"
     }
   },
@@ -328,7 +475,95 @@
       "name": "Test Hub",
       "manufacturer": "Logitech",
       "model": "Harmony Hub",
-      "sw_version": "2.3.0",
+      "sw_version": "3.1.1",
+      "configuration_url": "http://192.0.2.10:8089/"
+    }
+  },
+  "homeassistant/button/harmony_hub_remote_3_sleep/config": {
+    "name": "Remote 3 Sleep",
+    "unique_id": "harmony_hub_remote_3_sleep",
+    "command_topic": "harmony/hub/remote/3/sleep",
+    "payload_press": "PRESS",
+    "availability_topic": "harmony/hub/status",
+    "payload_available": "online",
+    "payload_not_available": "offline",
+    "icon": "mdi:sleep",
+    "entity_category": "config",
+    "device": {
+      "identifiers": [
+        "harmony_hub",
+        "harmony-ng-20140101120000-000001"
+      ],
+      "name": "Test Hub",
+      "manufacturer": "Logitech",
+      "model": "Harmony Hub",
+      "sw_version": "3.1.1",
+      "configuration_url": "http://192.0.2.10:8089/"
+    }
+  },
+  "homeassistant/button/harmony_hub_remote_4_sleep/config": {
+    "name": "Remote 4 Sleep",
+    "unique_id": "harmony_hub_remote_4_sleep",
+    "command_topic": "harmony/hub/remote/4/sleep",
+    "payload_press": "PRESS",
+    "availability_topic": "harmony/hub/status",
+    "payload_available": "online",
+    "payload_not_available": "offline",
+    "icon": "mdi:sleep",
+    "entity_category": "config",
+    "device": {
+      "identifiers": [
+        "harmony_hub",
+        "harmony-ng-20140101120000-000001"
+      ],
+      "name": "Test Hub",
+      "manufacturer": "Logitech",
+      "model": "Harmony Hub",
+      "sw_version": "3.1.1",
+      "configuration_url": "http://192.0.2.10:8089/"
+    }
+  },
+  "homeassistant/button/harmony_hub_remote_5_sleep/config": {
+    "name": "Remote 5 Sleep",
+    "unique_id": "harmony_hub_remote_5_sleep",
+    "command_topic": "harmony/hub/remote/5/sleep",
+    "payload_press": "PRESS",
+    "availability_topic": "harmony/hub/status",
+    "payload_available": "online",
+    "payload_not_available": "offline",
+    "icon": "mdi:sleep",
+    "entity_category": "config",
+    "device": {
+      "identifiers": [
+        "harmony_hub",
+        "harmony-ng-20140101120000-000001"
+      ],
+      "name": "Test Hub",
+      "manufacturer": "Logitech",
+      "model": "Harmony Hub",
+      "sw_version": "3.1.1",
+      "configuration_url": "http://192.0.2.10:8089/"
+    }
+  },
+  "homeassistant/button/harmony_hub_remote_6_sleep/config": {
+    "name": "Remote 6 Sleep",
+    "unique_id": "harmony_hub_remote_6_sleep",
+    "command_topic": "harmony/hub/remote/6/sleep",
+    "payload_press": "PRESS",
+    "availability_topic": "harmony/hub/status",
+    "payload_available": "online",
+    "payload_not_available": "offline",
+    "icon": "mdi:sleep",
+    "entity_category": "config",
+    "device": {
+      "identifiers": [
+        "harmony_hub",
+        "harmony-ng-20140101120000-000001"
+      ],
+      "name": "Test Hub",
+      "manufacturer": "Logitech",
+      "model": "Harmony Hub",
+      "sw_version": "3.1.1",
       "configuration_url": "http://192.0.2.10:8089/"
     }
   },
@@ -350,7 +585,7 @@
       "name": "Test Hub",
       "manufacturer": "Logitech",
       "model": "Harmony Hub",
-      "sw_version": "2.3.0",
+      "sw_version": "3.1.1",
       "configuration_url": "http://192.0.2.10:8089/"
     }
   },
@@ -377,7 +612,7 @@
       "name": "Test Hub",
       "manufacturer": "Logitech",
       "model": "Harmony Hub",
-      "sw_version": "2.3.0",
+      "sw_version": "3.1.1",
       "configuration_url": "http://192.0.2.10:8089/"
     }
   },
@@ -399,7 +634,7 @@
       "name": "Test Hub",
       "manufacturer": "Logitech",
       "model": "Harmony Hub",
-      "sw_version": "2.3.0",
+      "sw_version": "3.1.1",
       "configuration_url": "http://192.0.2.10:8089/"
     }
   },
@@ -415,7 +650,7 @@
     "entity_category": "diagnostic",
     "origin": {
       "name": "HarmonyNG",
-      "sw_version": "2.3.0",
+      "sw_version": "3.1.1",
       "support_url": "http://192.0.2.10:8089/"
     },
     "device": {
@@ -426,7 +661,7 @@
       "name": "Test Hub",
       "manufacturer": "Logitech",
       "model": "Harmony Hub",
-      "sw_version": "2.3.0",
+      "sw_version": "3.1.1",
       "configuration_url": "http://192.0.2.10:8089/"
     }
   },
@@ -443,7 +678,7 @@
     "entity_category": "diagnostic",
     "origin": {
       "name": "HarmonyNG",
-      "sw_version": "2.3.0",
+      "sw_version": "3.1.1",
       "support_url": "http://192.0.2.10:8089/"
     },
     "device": {
@@ -454,7 +689,7 @@
       "name": "Test Hub",
       "manufacturer": "Logitech",
       "model": "Harmony Hub",
-      "sw_version": "2.3.0",
+      "sw_version": "3.1.1",
       "configuration_url": "http://192.0.2.10:8089/"
     }
   },
@@ -470,7 +705,7 @@
     "entity_category": "diagnostic",
     "origin": {
       "name": "HarmonyNG",
-      "sw_version": "2.3.0",
+      "sw_version": "3.1.1",
       "support_url": "http://192.0.2.10:8089/"
     },
     "device": {
@@ -481,7 +716,7 @@
       "name": "Test Hub",
       "manufacturer": "Logitech",
       "model": "Harmony Hub",
-      "sw_version": "2.3.0",
+      "sw_version": "3.1.1",
       "configuration_url": "http://192.0.2.10:8089/"
     }
   },
@@ -497,7 +732,7 @@
     "entity_category": "diagnostic",
     "origin": {
       "name": "HarmonyNG",
-      "sw_version": "2.3.0",
+      "sw_version": "3.1.1",
       "support_url": "http://192.0.2.10:8089/"
     },
     "device": {
@@ -508,7 +743,7 @@
       "name": "Test Hub",
       "manufacturer": "Logitech",
       "model": "Harmony Hub",
-      "sw_version": "2.3.0",
+      "sw_version": "3.1.1",
       "configuration_url": "http://192.0.2.10:8089/"
     }
   }

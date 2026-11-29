@@ -42,11 +42,13 @@ Returns high-level hub status, firmware, identity, active activity, flash space,
     "version": "2.2.0",
     "commit": "abc1234",
     "api_version": 2,
-    "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake"],
+    "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake", "update_state"],
     "legacy_enabled": false,
     "mdns_enabled": true,
     "boot_time": 1762352379,
     "ir_capture": false,
+    "updating": false,
+    "update_state": "idle",
     "activity": "123456",
     "state": 2,
     "busy": false,
@@ -55,7 +57,6 @@ Returns high-level hub status, firmware, identity, active activity, flash space,
     "free_kb": 1372,
     "cache_total_kb": 8192,
     "cache_free_kb": 2048,
-    "updating": false,
     "auth_enabled": true,
     "role": "admin",
     "user": "admin",
@@ -74,8 +75,15 @@ Returns high-level hub status, firmware, identity, active activity, flash space,
     read from the Hub (`/etc/version`) is in `/api/system-info` and `/api/update-status`. `version`
     and `commit`: this firmware, as in `/api/system-info`.
   - `total_kb`, `free_kb`: size and free space of the `/data` flash partition, in KB (not memory);
-    `cache_total_kb`, `cache_free_kb`: the same for `/cache`.
+    `cache_total_kb`, `cache_free_kb`: the same for `/cache`, both `0` when `/cache` is on the data
+    file system (the Linux 6.18 system's one data partition, or a USB stick): its space is in `total_kb`
+    already (`GET /api/disk-space` adds `cache_shared: true`).
   - `updating`: `true` while a firmware update runs or the services restart after it, as in `GET /api/update-status` (2.1).
+    `update_state` (`idle`, `running`, `restarting`, `failed`), `update_target` (only while
+    `restarting`) and `update_error` (only when `failed`) are those of 2.1 as well (not
+    `update_step`, which changes with every line of the update's output). The four fields are
+    also in the snapshot's `hub` object (10.14) and the retained MQTT `<base>/hub` (8.1); a change
+    is pushed as `update_state` (10.13d) and `<base>/hub` is published again.
   - `auth_enabled`: whether authentication is on. `role` (`"admin"` or `"user"`) and `user` are the
     caller's own: the account name, `pat:<token name>` for a personal access token, `"admin"` when
     authentication is off or the request comes from the Hub itself.
@@ -96,7 +104,8 @@ Returns high-level hub status, firmware, identity, active activity, flash space,
   - `capabilities`: flags of the features compiled into this firmware, independent of settings:
     `events` (event bus, pushed WebSocket messages 10.8 to 10.13), `snapshot` (10.14), `ws_auth`
     (11.4), `ws_keepalive` (10.15), `ir_raw` (5.4), `ir_capture` (5.5), `mdns` (1.11), `legacy`
-    (1.12), `mqtt_v2` (8.1), `rf_wake` (`POST /api/rf/wake`).
+    (1.12), `mqtt_v2` (8.1), `rf_wake` (`POST /api/rf/wake`), `update_state` (the update fields of
+    the hub object, their push 10.13d and the `update_status` action 10.6a).
   - `legacy_enabled`, `mdns_enabled`: mirror the settings of the Logitech protocol shim (default
     off) and the mDNS responder (default on), see 1.9.
   - `ir_capture`: whether the IR capture mode (5.5) is on; `false` at every start, never stored.
@@ -114,7 +123,7 @@ Returns Linux system uptime, CPU load average, kernel version, RAM breakdown, an
     "hub_name": "Living Room Hub",
     "uptime": "1d 4h 12m (101520s)",
     "loadavg": "0.12 0.08 0.05",
-    "kernel": "Linux version 3.3.8 (mips Atheros AR9344)",
+    "kernel": "Linux version 6.18.65-harmony (gcc 14) #1 Thu Nov 26 2026",
     "firmware": "4.15.600",
     "version": "2.4.2",
     "commit": "abc1234",
@@ -123,6 +132,8 @@ Returns Linux system uptime, CPU load average, kernel version, RAM breakdown, an
     "mem_total_kb": 131072,
     "mem_free_kb": 49152,
     "mem_available_kb": 73728,
+    "swap_total_kb": 16384,
+    "swap_free_kb": 16384,
     "network_details": "=== Network Interfaces (/proc/net/dev) ===\n..."
   }
   ```
@@ -143,9 +154,7 @@ Returns the flash space of `/data` (of root `/` when `/data` cannot be read) and
     "cache_free_kb": 2048,
     "cache_used_kb": 6144,
     "cache_percent_free": 25,
-    "stock_resources_kb": 251,
-    "stock_resources_saved": true,
-    "can_empty_stock_resources": true
+    "cache_shared": false
   }
   ```
 
@@ -185,8 +194,11 @@ Returns active network interface, Wi-Fi (`ath0`), USB Ethernet (`eth0`/`usb0`), 
       "eth_netmask": "255.255.255.0",
       "eth_gateway": "",
       "eth_dns": "",
-      "usb_wifi_setup": true
+      "usb_wifi_setup": true,
+      "usb_wifi_adapter": false
     },
+    "wifi_usb_adapter": false,
+    "wifi_fallbacks": ["OldNetwork"],
     "ifconfig": "ath0      Link encap:Ethernet ..."
   }
   ```
@@ -195,7 +207,48 @@ Returns active network interface, Wi-Fi (`ath0`), USB Ethernet (`eth0`/`usb0`), 
   - `config`: the stored Ethernet settings (`ethernet.conf`, written by `POST /api/ethernet-save`,
     8.3); only `usb_wifi_setup` when there is no file. `usb_wifi_setup` is always there: `false`
     when `ethernet.conf` holds `USB_WIFI_SETUP=0`, else `true` (the default).
-  - `ifconfig`: the text output of `/sbin/ifconfig`.
+  - `config.usb_wifi_adapter` (Linux 6.18 system only): the USB Wi-Fi adapter switch
+    (`USB_WIFI_ADAPTER` in `ethernet.conf`, 8.3); `wifi_usb_adapter`: a USB Wi-Fi adapter is the
+    Hub's Wi-Fi now (found at boot and still plugged in). An older Hub reports neither.
+  - `wifi_fallbacks`: the SSIDs of the Wi-Fi networks stored after the Hub's own one, best first
+    (a test or save keeps the previous network as a fallback, `POST /api/wifi-save`); empty when
+    there is none. A name that is not UTF-8 text without control bytes is listed in wpa_cli's
+    escaped form (`Ca\xe9`). `POST /api/wifi-forget` removes one. An older Hub does not report
+    the field (a save there replaces the network).
+  - `ifconfig`: the text output of `/sbin/ifconfig` (at most 8191 bytes). The Hub gives the program
+    1 s and then kills it: the text then holds what it printed until then, empty when nothing.
+
+#### `GET /api/usb-storage`
+The Hub's data and cache on a USB stick (Linux 6.18 system, `build/kernel6/usb_storage.sh`). An
+ext4 stick on the Hub's USB port (in host mode, through a USB hub cable) holds the overlay's
+writable layer and `/cache`: settings, icons and plugins, with room to spare. The flash keeps the
+boot state (`/cache/kernel6`: flags, a staged root file system) and the data as they were at the
+set-up. Without the stick at boot the Hub starts in rescue mode (Wi-Fi, SSH and the USB network,
+no HarmonyNG). While the stick is used the port stays in host mode (no USB device side).
+- **Response `200 OK`**:
+  ```json
+  {"ok": true, "mode": "usb", "device": "/dev/sda1", "total_kb": 7800000, "free_kb": 7700000,
+   "disks": [], "busy": false, "message": ""}
+  ```
+  - `mode`: `flash`, `usb` (`device`, `total_kb`, `free_kb` describe the stick) or `usb-missing`
+    (set up, but the stick was not there at boot: rescue mode).
+  - `disks`: the USB disks the Hub sees (`{"device": "/dev/sda", "size_kb": 7800000}`), in USB host
+    mode only (`scan`).
+  - `busy`: an action is running; `failed` (only when `true`) and `message` (the last output
+    line) describe the last one.
+
+#### `POST /api/usb-storage`
+- **Body**: `{"action": "scan" | "setup" | "disable"}`.
+  - `scan` switches the USB port to host mode (the USB device side, such as a network to a PC,
+    goes) and lists the disks.
+  - `setup` with `"device"` (a disk from `disks`, `/dev/sdX` or `/dev/sdXN`) and `"confirm": true`:
+    stops the Hub services, **erases** that disk, formats it as ext4, copies the data and cache to
+    it and restarts the Hub onto it.
+  - `disable`: the flash again from the next restart, with the data as they were at the set-up
+    (later changes stay on the stick).
+- **Response `202 Accepted`**: `{"ok": true, "status": "running", "action": "setup"}`; follow
+  `busy` in `GET /api/usb-storage`. **`400`**: unknown action, or `setup` without a listed disk
+  or without `confirm: true`. **`409`**: an action is running.
 
 ### 1.6 Background Services
 #### `GET /api/services`
@@ -312,9 +365,17 @@ Returns global hub settings from `/data/harmony/config/settings.json`.
     "timezone": "Europe/Amsterdam",
     "led_mode": "green",
     "mdns_enabled": true,
-    "legacy_enabled": false
+    "legacy_enabled": false,
+    "update_repo": "",
+    "update_repo_default": "https://raw.githubusercontent.com/iranl/harmony-ng/ota4"
   }
   ```
+  - `update_repo` (default empty, meaning `update_repo_default`): the update source. `update.sh`
+    (update check, update apply, remote OTA, Ethernet driver download) and the remote OTA in
+    `hub_rf` use it when a request names no `repo`. It must be an `http://` or `https://` URL of
+    letters, digits and `- _ . / : @ ~`; anything else is refused with `400`. For a
+    `raw.githubusercontent.com/<owner>/<repo>/...` source the version check falls back to that
+    repo's GitHub releases; for any other mirror it has no fallback.
   - `dry_run`: while `true`, `hub_daemon` simulates its outputs: nothing goes out over infrared,
     Bluetooth or MQTT, the sends are only logged. It is the state of the running daemon (set
     here, or by starting `hub_daemon` with `--dry-run`), not a stored setting: it is never stored
@@ -376,22 +437,6 @@ Answers of the actions below:
   or the services restart after it (`updating` of `GET /api/update-status`, 2.1).
 - `factory_reset`: `{"ok": true, "message": "Factory reset initiated. Reverting to stock firmware and rebooting."}`;
   `400` without `"confirm": "RESET"`.
-- `clean_stock_resources`: empties `/data/resources`, the stock Logitech files. Needs
-  `"confirm": "EMPTY"` (`400` without). `409` while `/data/harmony/config/devices.json` is missing or empty
-  (the stock import still needs the files), when `/data/resources` is a link, and while no saved copy of
-  the files as they are exists: `/data/harmony/stock_resources_saved` holds `<copy name> <count>:<hex>`,
-  written by `tools/backup_hub.py` once `backups/stock_resources_<hub>*.tar` holds exactly the files (every
-  `deploy_hub.py` run makes that backup). `<hex>` is the XOR of sha256(`"<size> <path>"`) over every
-  entry under `/data/resources` but directories (path relative to it, a link counts as size 0); the
-  route computes it again and refuses when it differs. `500` when a file could
-  not be removed or the directory not read. Answers
-  `{"ok": true, "freed_kb": 48, "stock_resources_kb": 0, "message": "..."}`: `freed_kb` is the free space
-  of `/data` gained. In `GET /api/disk-space`, `stock_resources_kb` is the files' own size; `/data` is
-  JFFS2, which compresses, so the flash space they take (and `freed_kb`) is smaller.
-  `stock_resources_saved` says whether the mark matches the files there now (false when there are
-  none), `can_empty_stock_resources` whether the action would run. The stock firmware needs these
-  files: `tools/restore_stock.py` puts the saved copy back on a stock restore whose archive holds none,
-  and refuses without it.
 - `mqtt_publish`: only `topic` and `payload` are read. `retain` is ignored: the message goes out
   with QoS 0 and is not retained. An empty `payload` is sent as `cmd`. The answer is
   `{"ok": true}` also when MQTT is off or `topic` is empty, so it does not tell whether anything
@@ -529,7 +574,7 @@ Returns running version, commit hash, build date, architecture, and whether an u
     "firmware": "4.15.600",
     "rf_version": "0x20 CC2544",
     "bt_version": "BTstack v1.5 (UART)",
-    "arch": "mips (AR9344)",
+    "arch": "mips (AR9330)",
     "update_available": false,
     "ota_installable": true,
     "release_url": "https://github.com/iranl/harmony-ng/releases/tag/v1.0.4",
@@ -572,6 +617,32 @@ Returns running version, commit hash, build date, architecture, and whether an u
   `updating` is `true` for `running` and `restarting`, here and in `GET /api/status`. While it is
   `true`, a second `POST /api/update-apply` gets `409` with `"status": "busy"` and a reboot through
   `POST /api/system-action` gets `409`.
+
+  Without polling: `updating`, `update_state`, `update_target` and `update_error` are also in the
+  hub object (`GET /api/status`, the snapshot's `hub` 10.14, the retained MQTT `<base>/hub` 8.1),
+  and each change is pushed: the WebSocket event `update_state` (10.13d) and a new `<base>/hub`.
+  The Hub sees a change when `update.sh` writes its state file (at once) and at least once a
+  second; `restarting` is pushed when `update.sh` writes it, about a second before `init.sh` stops
+  the old daemon, and the new daemon's snapshot and first `<base>/hub` carry the state after the
+  restart. This object as it is (with `update_step`
+  and the version fields) is also the reply of the command-channel action `update_status`
+  (WebSocket 10.6a, MQTT `<base>/cmd` 8.1), which reads the state only and runs nothing.
+  `kernel_incomplete` is `true` after an update whose Linux 6.18 kernel write failed twice
+  (`/tmp/harmony_kernel_incomplete`): the kernel partition holds no bootable kernel. Until an
+  update writes the kernel, `update_available` stays `true` (the same version may be applied
+  again; the restarted daemon already reports it), and every route that ends in a reboot answers
+  `409` with an `error` naming the kernel: `POST /api/system-action` with `reboot` or
+  `factory_reset`, `POST /api/wifi-save` with `"apply": "reboot"` (nothing saved), and
+  `POST /api/usb-storage` with `"action": "setup"` (nothing changed). When the
+  update installed the package but did not write the kernel and the old system stays whole
+  (`/data/harmony/kernel_retry`, on flash: it survives a restart; it holds that release's version
+  and counts only while that version runs), `update_available` stays `true` the same way,
+  `kernel_incomplete` is `false` and the Hub may be restarted; the mark goes when an update records
+  its version or writes the kernel, or when an update finds one of another version. A run that writes nothing on a kernel partition
+  an earlier run left incomplete keeps it incomplete. `tools/install_kernel6.py` writing the
+  kernel from a PC removes both marks; when its write fails after the erase it sets
+  `/tmp/harmony_kernel_incomplete`. A failed download, signature check or lack of room for
+  the system image stops the update before anything is installed (`failed`, version unchanged).
   `fw_version` and `firmware` are the Logitech base firmware read from `/etc/version`.
 
 ### 2.2 Check for Updates
@@ -579,10 +650,11 @@ Returns running version, commit hash, build date, architecture, and whether an u
 Checks for newer release bundles (also answered as `/api/update-check-state`).
 - **Request Body** (optional, all fields optional):
   ```json
-  {"repo": "https://raw.githubusercontent.com/iranl/harmony-ng/ota", "token": "ghp_example", "remote_version": "2.4.2"}
+  {"repo": "https://raw.githubusercontent.com/iranl/harmony-ng/ota4", "token": "ghp_example", "remote_version": "2.4.2"}
   ```
   - `repo`: the update source, the base URL under which `VERSION`, `manifest.json` and the bundle
-    files are published. Default: the official `ota` branch. Only the characters `A-Z a-z 0-9 / . :
+    files are published. Default: the official `ota4` branch (the Linux 6.18 releases; a v3
+    source `.../ota` is read as `ota4`). Only the characters `A-Z a-z 0-9 / . :
     - _ @ ~` are taken; any other value is ignored (the default is used).
   - `token`: sent as `Authorization: token <token>` with every download (a private repository).
     Letters, digits, `-` and `_` only, else ignored.
@@ -608,15 +680,17 @@ Checks for newer release bundles (also answered as `/api/update-check-state`).
 
 #### `POST /api/update-channel`
 Chooses the releases the update check and the online update follow (admin):
-`{"channel": "stable"}` (the default: full releases, branch `ota`) or `{"channel": "beta"}` (the
-newer of branch `ota-beta`, the pre-releases and drafts, which are tested less, and branch `ota`).
-A pre-release of another major version on `ota-beta` is never followed (v3 has no beta; the
-v4 betas are there, and v4 itself is announced through `VERSION_V4`); the legacy web UI shows the channel select from v4 on. The channel applies to the
+`{"channel": "stable"}` (the default: full releases, branch `ota4`) or `{"channel": "beta"}` (the
+newer of branch `ota-beta`, the pre-releases and drafts, which are tested less, and branch `ota4`).
+A pre-release of another major version on `ota-beta` is never followed (`ota-beta` carries the
+v4 pre-releases; v3 releases, on branch `ota`, have no beta); the legacy web UI shows the
+channel select from v4 on. The channel applies to the
 default source only: a custom source is followed as it is. A change
 clears the stored latest version. Answers `{"ok": true, "channel": "beta"}`, or `400` for another
 value. A pre-release or draft published later as a full release goes to the stable channel
-unchanged (`.github/workflows/release-promote.yml`), unless `ota` holds the same or a newer
-release. Back on stable after installing a newer pre-release, the Hub stays on it (nothing older
+unchanged (`.github/workflows/release-promote.yml`: branch `ota4` with the `VERSION_V4` pointer on
+`ota` for a v4 release, `ota` for a v3 one), unless the stable branch holds the same or
+a newer release. Back on stable after installing a newer pre-release, the Hub stays on it (nothing older
 is offered) until a full release passes it.
 
 ### 2.3 Apply Update
@@ -626,7 +700,7 @@ Executes `/data/harmony/update.sh` in the background and restarts services.
   `update-check`. `repo` chooses the server the new firmware is downloaded from, so like every
   route that changes the Hub this one is for admins once authentication is on (11.5). With
   authentication off (the default after install) any client on the LAN may call it.
-- **Signed releases only**: the update source (the official `ota` branch, or `repo`) must publish `manifest.json` and `manifest.json.sig`, the Ed25519 signature of the manifest by a release key built into the Hub firmware (`payload/source/ota_keys.h`). `update.sh` checks the signature with `hub_util ota-verify`, takes the version from the signed manifest, and installs a file only when its SHA-256 matches the manifest. Without a valid signature nothing is changed, whatever server `repo` names. Downloads use `hub_fetch`, which checks the server certificate against the CA bundle (`/data/harmony/cacert.pem`); a Hub without `hub_fetch` (the first update from an older release) or without the bundle falls back to BusyBox `wget`, which checks no certificate. The signature check does not depend on TLS either way. When the certificate check fails, a file the signature covers (the manifest, its signature, the package and the files checked against the manifest) is fetched again without it and without the token of a private source, and the signature decides; the version check (`VERSION` files, the GitHub release list) is not fetched that way, since nothing signs it, and fails instead.
+- **Signed releases only**: the update source (the official `ota4` branch, or `repo`) must publish `manifest.json` and `manifest.json.sig`, the Ed25519 signature of the manifest by a release key built into the Hub firmware (`payload/source/ota_keys.h`). `update.sh` checks the signature with `hub_util ota-verify`, takes the version from the signed manifest, and installs a file only when its SHA-256 matches the manifest. Without a valid signature nothing is changed, whatever server `repo` names. Downloads use `hub_fetch`, which checks the server certificate against the CA bundle (`/data/harmony/cacert.pem`); a Hub without `hub_fetch` (the first update from an older release) or without the bundle falls back to BusyBox `wget`, which checks no certificate. The signature check does not depend on TLS either way. When the certificate check fails, a file the signature covers (the manifest, its signature, the package and the files checked against the manifest) is fetched again without it and without the token of a private source, and the signature decides; the version check (`VERSION` files, the GitHub release list) is not fetched that way, since nothing signs it, and fails instead.
 - **Services restart, no reboot**: once every file is installed, `update.sh` restarts the Hub services with `init.sh restart`, as `build/deploy_hub.py` does by default. An update has no kernel modules. Waiting for the next boot: a new `rcS.local`, the running SSH server (it keeps its old binary) and the USB port mode chosen at boot. `update.sh` removes what a reboot used to clear and the new daemon would reuse: the icons extracted from the old `icons.tar.gz` (`/tmp/www/assets/icons`) and a remote image kept for a resume (`/tmp/remote_ui.ota.gz`, `/tmp/remote_manifest.json*`). Without an executable `init.sh` it reboots the Hub (`safe_reboot.sh`) instead.
 - **Not during an activity switch**: the update ends with a services restart, which must not cut an activity switch in the middle. While a switch runs, a request is queued behind it, or the steps after the switch point are still being sent, the request is refused with **`409 Conflict`** and starts nothing:
   ```json
@@ -1656,7 +1730,9 @@ Puts hub HID keyboard emulator into pairing/discoverable mode for target device.
     Device ID record is Sony's 054C:0306 (the real remote's; the stock `hal` kept its Logitech
     one). `name` is not shown then. The host keeps the profile it paired with
     (`/data/harmony/bt_host_profiles`, `hosts[].profile`, in the config bundle); keys
-    for a `ps3` host become BD Remote reports (see BLUETOOTH_HID_CODES.md).
+    for a `ps3` host become BD Remote reports (see BLUETOOTH_HID_CODES.md). `ps3` is for a
+    PlayStation 3 only: a PlayStation 5 pairs with it (Secure Simple Pairing, no PIN request) but
+    drops every BD Remote report.
   - Turning pairing mode on disconnects the connected hosts (their link keys are kept). It ends by
     itself after 180 s, or with `"enable": false`.
 - **Response `200 OK`**: `{"ok": true, "pairing": true, "profile": "keyboard"}`
@@ -2334,7 +2410,7 @@ and `ts` as on the WebSocket (10.8 to 10.13); `hub` and `config` carry `ts` only
 | Topic | Retained | QoS | Payload |
 | --- | --- | --- | --- |
 | `<base>/status` | yes | 0 | `online` / `offline` (last will); both are sent with QoS 0 |
-| `<base>/hub` | yes | 1 | `{"type":"hub", ...}`: the `hub` object of the snapshot (10.14) plus `ip`, `device_count`, `command_count`, `ha_discovery` and `discovery_prefix` (whether and where this Hub publishes the discovery entities described below, so a client on MQTT alone can tell the layers apart) and `ts`; published on connect, on `<base>/sync`, on a config change, again when the clock is set or jumps (so `boot_time` and `ts` are real times in the retained copy), and when the IR capture mode turns on or off or its `ir_capture_error` changes |
+| `<base>/hub` | yes | 1 | `{"type":"hub", ...}`: the `hub` object of the snapshot (10.14) plus `ip`, `device_count`, `command_count`, `ha_discovery` and `discovery_prefix` (whether and where this Hub publishes the discovery entities described below, so a client on MQTT alone can tell the layers apart) and `ts`; published on connect, on `<base>/sync`, on a config change, again when the clock is set or jumps (so `boot_time` and `ts` are real times in the retained copy), when the IR capture mode turns on or off or its `ir_capture_error` changes, and when the update state (`updating`, `update_state`, `update_target`, `update_error`, 2.1) changes |
 | `<base>/activity_state` | yes | 1 | `activity_state` (10.8) |
 | `<base>/progress` | no | 0 | `activity_progress` (10.9) |
 | `<base>/bt` | yes | 1 | `bt_status` (10.11) |
@@ -2438,7 +2514,7 @@ it and answers `400` "value required" without; a list or `num_repeats` with such
 same way), `bt_key` (`key`, `keyAction`, `target`), `bt_text`,
 `bt_mouse`, `rf_wake` (`slot`), `rf_sleep` (`slot`), `sync`, `ir_raw` (fields of 5.4),
 `ir_capture` (`enabled`, 5.5; the reply carries `enabled`),
-`update_check`, `update_apply`, `activity_help`, `activity_help_answer` (10.6a, 10.6b).
+`update_check`, `update_status`, `update_apply`, `activity_help`, `activity_help_answer` (10.6a, 10.6b).
 
 Reply on `<base>/cmd/response`:
 ```json
@@ -2452,6 +2528,7 @@ Codes and errors equal the REST ones (400 bad input, 404 not found, 409 busy for
 `ir_raw`, the update and Help fields), on MQTT next to `ok`:
 ```json
 {"type": "cmd_response", "id": "u1", "action": "update_check", "ok": true, "current_version": "2.3.0", "remote_version": "2.4.0", "update_available": true, "updating": false, "message": "Update available: v2.4.0 (Current: v2.3.0)", "...": "..."}
+{"type": "cmd_response", "id": "u2", "action": "update_status", "ok": true, "current_version": "2.3.0", "updating": true, "update_state": "running", "update_step": "[*] Checking for unified Hub package", "...": "..."}
 ```
 Malformed JSON is answered with `code` 400 when an `id` can be recovered, otherwise logged.
 
@@ -2477,7 +2554,7 @@ Scans for nearby 2.4GHz Wi-Fi networks via `wpa_cli -i ath0 scan` and returns de
   ```
 
 #### `POST /api/wifi-test`
-Tests the connection to an AP by switching to it: the Hub writes the network to `/etc/wpa_supplicant.conf` and `/etc/wpa_supplicant.ath0.conf`, reconfigures wpa_supplicant and waits up to 12 s for the connection. When it fails, the previous file is put back and applied again, so the Hub returns to the network it was on. When it succeeds, the tested network stays saved and the Hub stays on it: a successful test is a switch. The answer comes when the test has ended.
+Tests the connection to an AP by switching to it: the Hub writes the network to `/etc/wpa_supplicant.conf` and `/etc/wpa_supplicant.ath0.conf`, reconfigures wpa_supplicant and waits up to 12 s for the connection. When it fails, the previous file is put back and applied again, so the Hub returns to the network it was on. When it succeeds, the tested network stays saved and the Hub stays on it: a successful test is a switch. The previous network stays stored below it as a fallback (see `POST /api/wifi-save`), also after a test alone. The answer comes when the test has ended.
 - **Request Body**:
   ```json
   {
@@ -2508,8 +2585,33 @@ Saves Wi-Fi credentials to `/etc/wpa_supplicant.conf` and `/etc/wpa_supplicant.a
   ```
 - **Response `200 OK`**: `{"ok": true, "message": "Wi-Fi settings verified and applied"}`
 - **Response `400 Bad Request`**: `{"ok": false, "error": "Wi-Fi test connection failed: Connection timed out (AP unreachable or handshake failed). Settings not changed."}`
+- **Response `409`**: another Wi-Fi test, save or forget runs (`"Another Wi-Fi test is running, try again in a few seconds"`); nothing was written.
 - **Response `500`**: the two files could not be written.
+- **The previous networks**: a save (or a successful test) does not delete the network stored
+  before: it stays as a fallback of lower priority, which wpa_supplicant joins when the new one
+  is not there (the Hub scans every few minutes while on a fallback, to go back). At most two
+  are kept: the network used before (the one the Hub is connected to, when it is stored; else
+  the one of highest priority), and a 2.4 GHz one when neither of the two is (a network stored
+  before the band tags counts as 2.4 GHz; a network saved without a test through the USB
+  adapter, band unknown, is taken for a 5 GHz one), so the built-in radio always has a network
+  after a USB Wi-Fi adapter is unplugged. An open network is never kept. They are listed in
+  `wifi_fallbacks` of `GET /api/network-status`; `POST /api/wifi-forget` removes one.
+- **`keep_password`**: with an empty password, the key stored for the network named in `ssid`
+  is used (the file holds the fallbacks' keys too). When none is stored for it: `400`
+  `"No password is stored for this network: enter its password"` (also on `POST /api/wifi-test`).
 - **Values**: the SSID and the password are written as typed (wpa_supplicant reads a quoted value without escapes). Refused with `400` and the reason: an SSID that is empty or longer than 32 bytes, a password outside 8 to 63 characters (unless the network is open, or the password is the 64 hex digit raw key, which is written unquoted), and a line break or another control character in either.
+
+#### `POST /api/wifi-forget`
+Removes a stored fallback network (one listed in `wifi_fallbacks` of `GET /api/network-status`)
+from both wpa_supplicant files and from the running wpa_supplicant (by its network id, so the link
+stays up). The SSID is the name's text, or the escaped form `wifi_fallbacks` shows for a name
+that is not UTF-8 text. Admin only.
+- **Request Body**: `{"ssid": "OldNetwork"}`
+- **Response `200 OK`**: `{"ok": true, "message": "Wi-Fi network forgotten"}`
+- **Response `400`**: no SSID, or the SSID is the Hub's own network (the first one: save another
+  network to replace it) or the network the Hub is connected to now.
+- **Response `404`**: that SSID is not stored. **`409`**: a Wi-Fi test, save or forget runs. **`500`**:
+  the files could not be written (both keep their content).
 
 #### Wi-Fi over USB (no HTTP)
 A computer on the Hub's USB port can read and set the Wi-Fi network with the stock USB HID file
@@ -2550,6 +2652,7 @@ applied (`network_manager.sh apply`) only when `apply` is `apply`, `1`, `reconfi
 - **Response `400 Bad Request`** (static mode only): an invalid address, an address a host cannot use (0.x, 127.x, 224.x and above), a netmask that is not a mask, the network or broadcast address of the subnet, a gateway outside the address's subnet or equal to the address, or a DNS entry that is not an IPv4 address (`eth_dns` may list several, separated by spaces or commas). Nothing is saved. A static address is used on Wi-Fi as well as on Ethernet.
 - `eth_enabled` (default `true`) off: the Hub does not start Ethernet (a standard Hub keeps its USB port in device mode). `eth_fallback_wifi` (default `true`): a static address moves to Wi-Fi when the Ethernet link is down.
 - `usb_wifi_setup` (default `true`, stored as `USB_WIFI_SETUP`; left out = unchanged): Wi-Fi setup over USB ("Wi-Fi over USB" above). `false` refuses every USB request at once (status read included); the next start of the Hub services or boot then starts no `hub_usbwifi`, and the boot no longer waits for a computer on the USB port, so Ethernet over USB starts as it did before this setting existed. Turning it back on takes effect at the next start of the Hub services or boot. With it off and the Hub on no Wi-Fi network, the way back is an Ethernet adapter (when Ethernet over USB is on) or a factory reset.
+- `usb_wifi_adapter` (default `false`, stored as `USB_WIFI_ADAPTER`; left out = unchanged; Linux 6.18 system): a USB Wi-Fi 5 adapter (MediaTek MT7610U/MT7612U, Realtek RTL8811AU/8812AU/8821AU/8811CU/8821CU/8812BU/8822BU) plugged in at boot becomes the Hub's Wi-Fi, with 5 GHz networks, and the USB port stays a USB host for that boot. Takes effect at the next boot. Unplugged at runtime, the Hub goes back to its built-in 2.4 GHz Wi-Fi on the stored networks (a 2.4 GHz network is always kept as a fallback when a network is saved, 8.2), and the USB port back to device mode when nothing else is plugged in.
 
 ---
 
@@ -2819,7 +2922,7 @@ while another transition runs (REST 4.3). Errors: `400` `activity required`, `50
 command is released first). `cancel_commands` drops the jobs only, with the same reply; it needs
 the rights of `send_command`.
 
-#### 10.6a Firmware Update Check and Install
+#### 10.6a Firmware Update Check, Status and Install
 `update_check` runs the check of `POST /api/update-check` (optional `repo`, `token`,
 `remote_version`, as there) and answers with the fields of `GET /api/update-status` read after the
 check, plus the check's `message`. The check runs `update.sh check` or downloads the published
@@ -2852,6 +2955,20 @@ fields:
 {"type": "ack", "action": "update_apply", "msgId": 42, "ok": false, "code": 409,
  "error": "An activity switch is running: start the update again when it has finished",
  "status": "activity_switch", "busy": true, "sending": true, "queued": null}
+```
+`update_status` is `GET /api/update-status` (2.1): it answers at once with that object's fields
+(`updating`, `update_state`, `update_step`, `update_target`, `update_error`, the versions) and
+runs nothing (no `update.sh`, no network). The same role as the REST route: admin (a user-role
+token gets `403`). The update state is also pushed on every change (10.13d), so a client needs this
+only to read the whole object, for example after a reconnect.
+```json
+{"action": "update_status", "msgId": 43}
+```
+**Response**:
+```json
+{"type": "ack", "action": "update_status", "ok": true, "msgId": 43, "current_version": "2.3.0",
+ "remote_version": "2.4.0", "update_available": true, "updating": true, "update_state": "running",
+ "update_step": "[*] Checking for unified Hub package", "...": "..."}
 ```
 
 #### 10.6b Activity Help
@@ -3068,6 +3185,28 @@ separately for the snapshot. On MQTT the change shows as a new retained `<base>/
 {"type": "ir_capture", "seq": 58, "ts": 1762387260, "ir_capture": true}
 ```
 
+#### 10.13d Update State
+A firmware update changed state (2.1): `update_state` `running` (`POST /api/update-apply` or an
+update started on the Hub), `failed`, `restarting` (installed; sent when `update.sh` writes it,
+about a second before the old daemon stops), or `idle` again (a run that never ended passed its 30
+minutes, or the state file is gone). A failed update goes from `running` straight to `failed`:
+`update.sh` records the failure (its last `[-]` line, then the state) before it removes its flag,
+also when it is stopped (TERM) or killed (`kill -9`, recorded by the parent shell), so no `idle`
+comes between them (the update runs the installed `update.sh`: an update that starts from an
+older release can still show a short `idle` there); a good one goes `running`, `restarting`, then
+the new daemon starts at `idle`. Same
+fields as `GET /api/status`: `updating`, `update_state`, `update_target` only while `restarting`,
+`update_error` only when `failed` (not `update_step`). The current state is also in the snapshot's
+`hub` object (10.14), and the new daemon's snapshot tells the end of a restart; this event is not
+kept separately for the snapshot. On MQTT the change shows as a new retained `<base>/hub`.
+```json
+{"type": "update_state", "seq": 59, "ts": 1762387270, "updating": true, "update_state": "running"}
+{"type": "update_state", "seq": 60, "ts": 1762387301, "updating": false, "update_state": "failed",
+ "update_error": "[-] Update refused: no valid release signature. Nothing was changed."}
+{"type": "update_state", "seq": 61, "ts": 1762387330, "updating": true, "update_state": "restarting",
+ "update_target": "2.4.0"}
+```
+
 #### 10.13a MQTT Status
 The broker connection state, pushed when hub_daemon starts, when the client connects or loses the
 broker, and after `POST /api/mqtt-save`. `broker` is empty while MQTT is disabled. Both web UIs
@@ -3091,9 +3230,9 @@ above 65535 bytes uses the 64-bit length form of RFC 6455).
   "type": "snapshot",
   "msgId": 8,
   "hub": {"hub_name": "Living Room Hub", "hub_id": "20140101120000-000001", "version": "2.2.0",
-          "api_version": 2, "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake"],
+          "api_version": 2, "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake", "update_state"],
           "legacy_enabled": false, "mdns_enabled": true, "boot_time": 1762352379, "ir_capture": false,
-          "auth_enabled": false, "uptime_sec": 34821},
+          "updating": false, "update_state": "idle", "auth_enabled": false, "uptime_sec": 34821},
   "activity_state": {"type": "activity_state", "activity": "-1", "state": 0, "stateName": "idle", "busy": false, "sending": false, "queued": null, "seq": 3, "ts": 1762387100},
   "bt_status": {"type": "bt_status", "seq": 20, "ts": 1762387200, "...": "..."},
   "rf_status": {"type": "rf_status", "seq": 21, "ts": 1762387200, "...": "..."},
@@ -3318,7 +3457,8 @@ With authentication on, each request is checked before its route runs:
   (`/api/activity`), `stop_activity`/`power_off` (`/api/poweroff`),
   `cancel_activity`/`reset_interlock` (`/api/activity-cancel`), `bt_key`, `bt_text`, `bt_mouse`,
   `ir_raw`. `ir_capture`, `rf_wake`, `rf_sleep`, `sync`, `update_check`, `update_apply`,
-  `activity_help` and `activity_help_answer` are admin only.
+  `activity_help` and `activity_help_answer` are admin only, and so is `update_status`, whose twin
+  `GET /api/update-status` is not in the `GET` row.
 - A personal access token never has more rights than the account that created it (11.3).
 
 ### 11.6 Account and token routes

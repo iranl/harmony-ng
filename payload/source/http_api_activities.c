@@ -266,13 +266,14 @@ int http_api_activities_handle(int client_fd, const char *method, const char *cl
     if ((strcmp(clean_path, "/api/activity") == 0 || strcmp(clean_path, "/api/current_activity") == 0) &&
         strcmp(method, "GET") == 0) {
         cJSON *aj = cJSON_CreateObject();
-        cJSON_AddStringToObject(aj, "activity", orch_get_current_activity());
-        cJSON_AddNumberToObject(aj, "state", (int)orch_get_state());
-        cJSON_AddBoolToObject(aj, "busy", orch_is_busy() ? 1 : 0);
-        char queued[32];
-        if (orch_get_queued_activity(queued, sizeof(queued))) cJSON_AddStringToObject(aj, "queued", queued);
+        orch_status_t os; /* one reading: a field taken before a hand-off and one after it made an idle Hub */
+        orch_get_status(&os);
+        cJSON_AddStringToObject(aj, "activity", os.activity);
+        cJSON_AddNumberToObject(aj, "state", (int)os.state);
+        cJSON_AddBoolToObject(aj, "busy", os.busy ? 1 : 0);
+        if (os.queued[0]) cJSON_AddStringToObject(aj, "queued", os.queued);
         else cJSON_AddNullToObject(aj, "queued");
-        cJSON_AddBoolToObject(aj, "sending", orch_is_sending() ? 1 : 0);
+        cJSON_AddBoolToObject(aj, "sending", os.sending ? 1 : 0);
         send_cjson_resp(client_fd, 200, aj);
         cJSON_Delete(aj);
         close(client_fd);

@@ -181,7 +181,10 @@ export class HarmonyClientCore {
       clearTimeout(timeout);
       if (res.status === 401) {
         if (!ignoreUnauthorized) this.handleUnauthorized();
-        throw new Error(t('auth_failed_check_credentials', 'Authentication failed. Check hub credentials.'));
+        // with its status: a caller tells an answer (the session ended) from no answer at all
+        const authErr = new Error(t('auth_failed_check_credentials', 'Authentication failed. Check hub credentials.'));
+        authErr.status = 401;
+        throw authErr;
       }
       const text = await res.text();
       let j = null;

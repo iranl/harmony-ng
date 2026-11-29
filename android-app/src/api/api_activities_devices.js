@@ -59,7 +59,8 @@ export class HarmonyClientActivitiesDevices extends HarmonyClientCore {
       // HTTP(S) and TCP devices (payload/source/net_device.h): no IR port or repeats
       const isNet = !isPluginDev && (cleanType === 'HTTP' || cleanType === 'TCP');
       // Combined devices: a transport per command, HTTP/TCP connections in "http" / "tcp"
-      const isCombined = rawType === 'Combined';
+      // the Hub matches the type without case (device_is_combined in net_device.h)
+      const isCombined = String(rawType || '').toLowerCase() === 'combined';
       const hostAddr = dev.bdaddr || dev.btHost || '';
 
       return {

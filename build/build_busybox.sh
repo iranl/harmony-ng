@@ -15,6 +15,22 @@ BB_SHA256="b8cc24c9574d809e7279c3be349795c5d5ceb6fdf19ca709f80cde50e47de314"
 
 mkdir -p "$TMP_DIR" "$REPO_ROOT/payload/bin" "$REPO_ROOT/remote/bin"
 
+# The date in the banner ("BusyBox v1.36.1 (<date>)") was the only part of the binary that changed
+# from one release build to the next, so every release shipped a "new" busybox. It is fixed here
+# (SOURCE_DATE_EPOCH would not do: BusyBox's kconfig then prints the zone as GMT, not UTC). This
+# date is v3.1.0's: on the v3 line the static MIPS build gives the v3.1.0 binary (md5
+# e002f39105df25fc5406be16c69ac0fd). Change it only together with BB_VER or the configuration.
+BB_BUILD_STAMP="2026-11-28 16:37:47 UTC"
+
+# pin_build_stamp: in an unpacked source tree (current directory), stop the build if it fails
+pin_build_stamp() {
+    sed -i "s/^#define BB_EXTRA_VERSION .*/#define BB_EXTRA_VERSION \" (${BB_BUILD_STAMP})\"/" libbb/messages.c
+    if ! grep -qxF "#define BB_EXTRA_VERSION \" (${BB_BUILD_STAMP})\"" libbb/messages.c; then
+        echo "[!] libbb/messages.c has no BB_EXTRA_VERSION line to pin the build date" >&2
+        exit 1
+    fi
+}
+
 TARGET="${1:-all}"
 
 bb_tar_ok() {
@@ -60,6 +76,7 @@ build_mips() {
     tar -xjf "$BB_SRC" -C "$MIPS_BUILD" --strip-components=1
 
     cd "$MIPS_BUILD"
+    pin_build_stamp
     for t in "$REPO_ROOT/build/toolchains"/mips32--uclibc--stable*; do
         if [ -d "$t/bin" ]; then
             export PATH="$t/bin:$PATH"
@@ -68,12 +85,22 @@ build_mips() {
     done
 
     make defconfig
-    # Enable static compilation and disable tc (requires linux kernel headers) and seedrng (requires getrandom syscall)
-    sed -i 's/.*CONFIG_STATIC.*/CONFIG_STATIC=y/' .config
-    sed -i 's/.*CONFIG_STATIC_LIBGCC.*/CONFIG_STATIC_LIBGCC=y/' .config
+    # LINK=static: the stock Hub's copy (tools/root_hub_usb.py, tools/backup_hub.py stage it on
+    # a stock Hub, whose C library is not the toolchain's)
+    if [ "${LINK:-dynamic}" = static ]; then
+        sed -i 's/.*CONFIG_STATIC.*/CONFIG_STATIC=y/' .config
+        sed -i 's/.*CONFIG_STATIC_LIBGCC.*/CONFIG_STATIC_LIBGCC=y/' .config
+    fi
+    # disable tc (requires linux kernel headers) and seedrng (requires getrandom syscall)
     sed -i 's/CONFIG_TC=y/# CONFIG_TC is not set/' .config
     sed -i 's/CONFIG_FEATURE_TC_INGRESS=y/# CONFIG_FEATURE_TC_INGRESS is not set/' .config
     sed -i 's/CONFIG_SEEDRNG=y/# CONFIG_SEEDRNG is not set/' .config
+    # no modprobe or depmod applet: the system's /sbin/modprobe (build/kernel6/modprobe.sh) follows
+    # modules.dep, and HarmonyNG's "busybox --install -s /cache/bin" (first in PATH) must not hide it
+    sed -i 's/^CONFIG_MODPROBE=y/# CONFIG_MODPROBE is not set/; s/^CONFIG_DEPMOD=y/# CONFIG_DEPMOD is not set/' .config
+    # IPv4 only: the Hub kernel has no IPv6, and every name lookup also asked for AAAA records
+    # (wget, ping, nslookup) and waited for an answer it could never use
+    sed -i 's/^CONFIG_FEATURE_IPV6=y/# CONFIG_FEATURE_IPV6 is not set/' .config
 
     # Enable built-in TLS & HTTPS for wget
     sed -i 's/.*CONFIG_TLS.*/CONFIG_TLS=y/' .config
@@ -114,8 +141,13 @@ build_mips() {
     make -j"$(nproc)" CROSS_COMPILE="$CROSS" busybox
     "${CROSS}strip" busybox
 
-    cp busybox "$REPO_ROOT/payload/bin/busybox"
-    echo "[+] MIPS BusyBox built: $REPO_ROOT/payload/bin/busybox ($(ls -lh "$REPO_ROOT/payload/bin/busybox" | awk '{print $5}'))"
+    # shared uClibc-ng, for the Linux 6.18 root file system (build/build_rootfs6.sh); static: the
+    # stock Hub's
+    dest="$REPO_ROOT/build/output/kernel6/bin/busybox"
+    [ "${LINK:-dynamic}" = static ] && dest="$REPO_ROOT/payload/bin/busybox"
+    mkdir -p "$(dirname "$dest")"
+    cp busybox "$dest"
+    echo "[+] MIPS BusyBox built: $dest ($(ls -lh "$dest" | awk '{print $5}'))"
 }
 
 build_arm() {
@@ -126,6 +158,7 @@ build_arm() {
     tar -xjf "$BB_SRC" -C "$ARM_BUILD" --strip-components=1
 
     cd "$ARM_BUILD"
+    pin_build_stamp
     for t in "$REPO_ROOT/build/toolchains"/armv5-eabi--uclibc--stable*; do
         if [ -d "$t/bin" ]; then
             export PATH="$t/bin:$PATH"

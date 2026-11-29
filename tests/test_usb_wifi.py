@@ -60,22 +60,35 @@ OLD_CONF = ('ctrl_interface=/var/run/wpa_supplicant\nupdate_config=1\n\nnetwork=
             '\tpsk="oldpassword1"\n}\n')
 
 FAKE_WPA_CLI = r'''#!/bin/sh
-# fake wpa_cli: the state follows the network in the configuration file
+# fake wpa_cli: the state follows the first network in the configuration file (the one of
+# highest priority; the fallbacks follow it); $ROOT/freq: the band of the link (MHz)
 ROOT="@ROOT@"
 CONF="$ROOT/etc/wpa_supplicant.conf"
 echo "$*" >> "$ROOT/wpa_cli.log"
-ssid=$(sed -n 's/^[[:space:]]*ssid="\(.*\)"$/\1/p' "$CONF" 2>/dev/null)
-psk=$(sed -n 's/^[[:space:]]*psk="\(.*\)"$/\1/p' "$CONF" 2>/dev/null)
-open=$(grep -c 'key_mgmt=NONE' "$CONF" 2>/dev/null)
+# $ROOT/current: the network the Hub is on (a fallback), until wpa_supplicant reads the files again
+cur=$(cat "$ROOT/current" 2>/dev/null)
+if [ -n "$cur" ]; then
+  first=$(awk -v s="ssid=\"$cur\"" '/^network=\{/ {blk = ""; inb = 1} inb {blk = blk $0 "\n"} /^\}/ && inb {inb = 0; if (index(blk, s)) {printf "%s", blk; exit}}' "$CONF" 2>/dev/null)
+else
+  first=$(awk '/^network=\{/ {n++} n == 1' "$CONF" 2>/dev/null)
+fi
+ssid=$(echo "$first" | sed -n 's/^[[:space:]]*ssid="\(.*\)"$/\1/p')
+psk=$(echo "$first" | sed -n 's/^[[:space:]]*psk="\(.*\)"$/\1/p')
+open=$(echo "$first" | grep -c 'key_mgmt=NONE')
 case "$3" in
   ping) [ -f "$ROOT/no_supplicant" ] || echo PONG ;;
-  reconfigure|remove_network|disconnect) echo OK ;;
+  reconfigure) rm -f "$ROOT/current"; echo OK ;;
+  remove_network|disconnect) echo OK ;;
+  list_networks)
+    echo "network id / ssid / bssid / flags"
+    awk '/^network=\{/ {i++} /^[[:space:]]*ssid="/ {s=$0; sub(/^[[:space:]]*ssid="/, "", s); sub(/"$/, "", s); printf "%d\t%s\tany\t\n", i - 1, s}' "$CONF" 2>/dev/null ;;
   status)
     if [ -f "$ROOT/no_wpa" ]; then exit 1; fi
     if [ "$psk" = "goodpassword" ] || [ "$psk" = "oldpassword1" ] || { [ "$open" = 1 ] && [ "$ssid" = "OpenNet" ]; }; then
       echo "bssid=02:00:00:00:00:01"
       echo "ssid=$ssid"
       echo "key_mgmt=WPA2-PSK"
+      echo "freq=$(cat "$ROOT/freq" 2>/dev/null || echo 2437)"
       echo "wpa_state=COMPLETED"
       echo "ip_address=192.0.2.10"
     elif [ "$psk" = "wrongpassword" ]; then
@@ -181,8 +194,10 @@ class UsbWifi(unittest.TestCase):
 
     def start_applet(self, wait: str = "2") -> None:
         self.env["HARMONY_WIFI_TEST_WAIT"] = wait
+        # its own process group: stop_applet() ends the helpers it started too
         self.proc = subprocess.Popen([str(self.bin), "usbwifi", "--port", str(PORT), "--verbose"],
-                                     env=self.env, stdout=self.log, stderr=subprocess.STDOUT)
+                                     env=self.env, stdout=self.log, stderr=subprocess.STDOUT,
+                                     start_new_session=True)
         for _ in range(100):
             try:
                 socket.create_connection(("127.0.0.1", PORT), timeout=0.2).close()
@@ -190,11 +205,29 @@ class UsbWifi(unittest.TestCase):
             except OSError:
                 time.sleep(0.05)
 
+    def stop_applet(self) -> None:
+        """Kill the applet and every helper it started, and wait until they are gone. Killing the
+        applet alone left a helper it had just forked (system("wpa_cli reconfigure") right after
+        the candidate file is written): until its exec, that child still held the Wi-Fi lock, and
+        the fake wpa_cli it then ran wrote into the test root while tearDown removed it (CI,
+        2026-11-28: "the kernel dropped the killed applet's lock" and ENOTEMPTY)."""
+        try:
+            os.killpg(self.proc.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        self.proc.wait()
+        deadline = time.time() + 10
+        while time.time() < deadline:
+            try:
+                os.killpg(self.proc.pid, signal.SIGKILL)  # also a helper forked meanwhile
+            except ProcessLookupError:
+                return
+            time.sleep(0.02)
+
     def tearDown(self):
         for t in self.transports:
             t.close()
-        self.proc.kill()
-        self.proc.wait()
+        self.stop_applet()
         if self.dhcp:
             self.dhcp.kill()
             self.dhcp.wait()
@@ -257,12 +290,136 @@ class UsbWifi(unittest.TestCase):
         self.assertTrue(mark.exists(), "the DHCP client on ath0 was asked for a new lease")
         self.assertNotIn("goodpassword", self.applet_log())
 
+    def networks(self) -> list[dict[str, str]]:
+        """The network blocks of wpa_supplicant.conf in file order, as key -> value"""
+        nets, cur = [], None
+        for line in self.confs()[0].splitlines():
+            line = line.strip()
+            if line == "network={":
+                cur = {}
+            elif line == "}" and cur is not None:
+                nets.append(cur)
+                cur = None
+            elif cur is not None and "=" in line:
+                k, v = line.split("=", 1)
+                cur[k] = v
+        return nets
+
+    def summary(self) -> list[tuple[str, str, str]]:
+        return [(n.get("ssid"), n.get("priority"), n.get("id_str", "")) for n in self.networks()]
+
+    def test_previous_network_kept_as_fallback(self):
+        hid = self.hid()
+        self.assertTrue(hid.provision_wifi("NewNet", "goodpassword"))
+        conf, ath0 = self.confs()
+        self.assertEqual(conf, ath0)
+        self.assertTrue(conf.startswith("ctrl_interface=/var/run/wpa_supplicant\nupdate_config=1\n"))
+        # the old file had no band tag; the built-in radio was on it, so it is tagged 2.4 GHz now
+        self.assertEqual(self.summary(), [('"NewNet"', "2", '"hng-2g"'), ('"OldNet"', "1", '"hng-2g"')])
+        self.assertEqual(self.networks()[1].get("psk"), '"oldpassword1"')
+        # the same network again: not listed twice
+        self.assertTrue(hid.provision_wifi("NewNet", "goodpassword"))
+        self.assertEqual(self.summary(), [('"NewNet"', "2", '"hng-2g"'), ('"OldNet"', "1", '"hng-2g"')])
+
+    def test_untagged_old_network_counts_as_24ghz(self):
+        # a file from before the band tags (v3, stock, an import), the adapter in use from the
+        # start: two 5 GHz networks saved after it must not push the old network out
+        (self.root / "tmp" / "harmony_wifi_adapter").write_text("mt7601u\n")
+        (self.root / "freq").write_text("5180\n")
+        hid = self.hid()
+        self.assertTrue(hid.provision_wifi("Fast5a", "goodpassword"))
+        self.assertEqual(self.summary(), [('"Fast5a"', "2", '"hng-5g"'), ('"OldNet"', "1", "")])
+        self.assertTrue(hid.provision_wifi("Fast5b", "goodpassword"))
+        self.assertEqual(self.summary(), [('"Fast5b"', "3", '"hng-5g"'), ('"Fast5a"', "2", '"hng-5g"'),
+                                          ('"OldNet"', "1", "")], "the untagged network stays as the 2.4 GHz one")
+
+    def test_one_24ghz_network_always_kept(self):
+        hid = self.hid()
+        self.assertTrue(hid.provision_wifi("Home24", "goodpassword"))  # the Hub's own radio
+        adapter = self.root / "tmp" / "harmony_wifi_adapter"
+        adapter.write_text("mt7601u\n")
+        (self.root / "freq").write_text("5180\n")
+        self.assertTrue(hid.provision_wifi("Fast5a", "goodpassword"))
+        self.assertEqual(self.summary(), [('"Fast5a"', "2", '"hng-5g"'), ('"Home24"', "1", '"hng-2g"')])
+        self.assertTrue(hid.provision_wifi("Fast5b", "goodpassword"))
+        self.assertEqual(self.summary(), [('"Fast5b"', "3", '"hng-5g"'), ('"Fast5a"', "2", '"hng-5g"'),
+                                          ('"Home24"', "1", '"hng-2g"')])
+        self.assertTrue(hid.provision_wifi("Fast5c", "goodpassword"))
+        self.assertEqual(self.summary(), [('"Fast5c"', "3", '"hng-5g"'), ('"Fast5b"', "2", '"hng-5g"'),
+                                          ('"Home24"', "1", '"hng-2g"')], "the 2.4 GHz network stays")
+        # through the adapter on 2.4 GHz: tagged 2.4 GHz, the 5 GHz one before it is the fallback
+        (self.root / "freq").write_text("2412\n")
+        self.assertTrue(hid.provision_wifi("Other24", "goodpassword"))
+        self.assertEqual(self.summary(), [('"Other24"', "2", '"hng-2g"'), ('"Fast5c"', "1", '"hng-5g"')])
+
+    def test_open_network_never_kept_as_fallback(self):
+        # the Hub would join any open network of that name later, and look for it by name
+        hid = self.hid()
+        self.assertTrue(hid.provision_wifi("OpenNet", "", "NONE"))
+        self.assertTrue(hid.provision_wifi("NewNet", "goodpassword"))
+        self.assertEqual([n[0] for n in self.summary()], ['"NewNet"', '"OldNet"'])
+        self.assertNotIn("key_mgmt=NONE", self.confs()[0])
+
+    def test_network_in_use_kept_over_higher_priority(self):
+        # adapter gone, the Hub's own network Own5 is 5 GHz and it sits on its fallback Home24: a
+        # new network keeps Home24 (the one that worked), not Own5 (the built-in radio cannot join it)
+        conf = ('ctrl_interface=/var/run/wpa_supplicant\nupdate_config=1\n\nnetwork={\n\tssid="Own5"\n'
+                '\tpsk="goodpassword"\n\tpriority=2\n\tid_str="hng-5g"\n}\n\nnetwork={\n\tssid="Home24"\n'
+                '\tpsk="oldpassword1"\n\tpriority=1\n\tid_str="hng-2g"\n}\n')
+        for name in ("wpa_supplicant.conf", "wpa_supplicant.ath0.conf"):
+            (self.root / "etc" / name).write_text(conf)
+        (self.root / "current").write_text("Home24\n")
+        self.assertTrue(self.hid().provision_wifi("New24", "goodpassword"))
+        self.assertEqual(self.summary(), [('"New24"', "2", '"hng-2g"'), ('"Home24"', "1", '"hng-2g"')])
+
+    def test_failed_set_keeps_fallbacks(self):
+        hid = self.hid()
+        self.assertTrue(hid.provision_wifi("NewNet", "goodpassword"))
+        before = self.confs()
+        self.assertTrue(hid.provision_wifi("FarAway", "wrongpassword"))
+        self.assertEqual(self.confs(), before, "a failed set changes nothing")
+
+    def test_wpa3_only_with_a_supplicant_that_has_sae(self):
+        hid = self.hid()
+        self.assertTrue(hid.provision_wifi("Net", "goodpassword"))
+        conf, _ = self.confs()
+        self.assertNotIn("SAE", conf, "a wpa_supplicant without SAE refuses key_mgmt=SAE")
+        self.assertNotIn("sae_pwe", conf)
+        mark = self.root / "usr" / "lib" / "kernel6" / "wpa_supplicant.sae"
+        mark.parent.mkdir(parents=True, exist_ok=True)
+        mark.touch()
+        self.assertTrue(hid.provision_wifi("Net", "goodpassword"))
+        conf, ath0 = self.confs()
+        self.assertEqual(conf, ath0)
+        self.assertIn("\tkey_mgmt=WPA-PSK WPA-PSK-SHA256 SAE\n\tieee80211w=1\n", conf)
+        self.assertIn("update_config=1\nsae_pwe=2\n", conf)
+
+    def test_sae_fallback_keeps_sae_pwe(self):
+        # the new network has no SAE (open), the fallback does: the header keeps sae_pwe=2
+        mark = self.root / "usr" / "lib" / "kernel6" / "wpa_supplicant.sae"
+        mark.parent.mkdir(parents=True, exist_ok=True)
+        mark.touch()
+        hid = self.hid()
+        self.assertTrue(hid.provision_wifi("Net", "goodpassword"))
+        self.assertTrue(hid.provision_wifi("OpenNet", "", "NONE"))
+        conf, _ = self.confs()
+        self.assertEqual([n[0] for n in self.summary()][:2], ['"OpenNet"', '"Net"'])
+        self.assertIn("SAE", self.networks()[1].get("key_mgmt", ""))
+        self.assertIn("update_config=1\nsae_pwe=2\n", conf)
+
+    def test_ssids_with_quotes_are_two_networks(self):
+        # wpa_supplicant reads a quoted name to the last quote: Net"A and Net"B are not the same
+        hid = self.hid()
+        self.assertTrue(hid.provision_wifi('Net"A', "goodpassword"))
+        self.assertTrue(hid.provision_wifi('Net"B', "goodpassword"))
+        self.assertEqual([n[0] for n in self.summary()][:2], ['"Net"B"', '"Net"A"'])
+
     def test_open_network(self):
         hid = self.hid()
         self.assertTrue(hid.provision_wifi("OpenNet", "", "NONE"))
         conf, _ = self.confs()
         self.assertIn("key_mgmt=NONE", conf)
-        self.assertNotIn("psk=", conf)
+        self.assertNotIn("psk", self.networks()[0], "the open network has no key; the old one follows as a fallback")
         self.assertEqual(hid.get_wifi_status().get("connect_status"), "connected")
 
     def test_wrong_password_keeps_old_config(self):
@@ -356,14 +513,21 @@ class UsbWifi(unittest.TestCase):
         self.addCleanup(fh.close)
         return fh
 
-    def lock_free(self) -> bool:
-        with open(self.lock_path(), "a+") as fh:
-            try:
-                fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except BlockingIOError:
-                return False
-            fcntl.flock(fh, fcntl.LOCK_UN)
-            return True
+    def lock_free(self, wait: float = 5.0) -> bool:
+        """The Wi-Fi lock can be taken now, or within wait seconds (the kernel drops a killed
+        holder's lock when the process is reaped, which can come a moment after kill)"""
+        deadline = time.time() + wait
+        while True:
+            with open(self.lock_path(), "a+") as fh:
+                try:
+                    fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    if time.time() >= deadline:
+                        return False
+                else:
+                    fcntl.flock(fh, fcntl.LOCK_UN)
+                    return True
+            time.sleep(0.02)
 
     def test_busy_while_another_test_runs(self):
         self.lock_path().write_text("")  # just created by the other test, nothing written in it
@@ -375,7 +539,7 @@ class UsbWifi(unittest.TestCase):
         self.assertIn("Another Wi-Fi test", st.get("error_code", ""))
         self.assertEqual(self.confs(), (OLD_CONF, OLD_CONF))
         self.assertTrue(self.lock_path().exists(), "another holder's lock file is left alone")
-        self.assertFalse(self.lock_free(), "another holder's lock is left alone")
+        self.assertFalse(self.lock_free(wait=0), "another holder's lock is left alone")
 
     def test_lock_file_without_holder_taken(self):
         dead = subprocess.Popen(["true"])
@@ -456,8 +620,7 @@ class UsbWifi(unittest.TestCase):
 
     def interrupt_test(self) -> None:
         """An applet with a long test wait is killed while its test runs"""
-        self.proc.kill()
-        self.proc.wait()
+        self.stop_applet()
         self.start_applet(wait="60")
         hid = self.hid()
         hid.dev.sock.settimeout(120)
@@ -472,8 +635,7 @@ class UsbWifi(unittest.TestCase):
                 break
             time.sleep(0.05)
         self.assertIn("FarAway", conf.read_text(), "the test did not start")
-        self.proc.kill()
-        self.proc.wait()
+        self.stop_applet()
 
     def test_killed_mid_test_restored_at_start(self):
         self.interrupt_test()

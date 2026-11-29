@@ -39,6 +39,11 @@ const char *wifi_config_path(const char *path, char *buf, size_t len) {
     return path;
 }
 
+int wifi_config_has_sae(void) {
+    char buf[256];
+    return access(wifi_config_path(WIFI_SAE_MARK_PATH, buf, sizeof(buf)), F_OK) == 0;
+}
+
 int wifi_config_text(char *buf, size_t len, const char *ssid, const char *psk, int is_open, int hidden) {
     if (!buf || !len || !ssid) return -1;
     int n;
@@ -55,17 +60,291 @@ int wifi_config_text(char *buf, size_t len, const char *ssid, const char *psk, i
             ssid, hidden ? "\tscan_ssid=1\n" : "");
     } else {
         const char *p = psk ? psk : "";
+        /* WPA3-Personal (SAE) next to WPA2 when wpa_supplicant has it: it picks what the network
+         * offers. SAE needs the pass phrase (a 64-hex PSK stays WPA2); PMF optional (WPA3 needs
+         * it, WPA2 networks without it still connect); sae_pwe=2: hunting-and-pecking and
+         * hash-to-element (WPA3-only networks may require the latter). A wpa_supplicant without
+         * SAE refuses the whole file for key_mgmt=SAE, hence the check. */
+        int sae = wpa_psk_quote(p)[0] && wifi_config_has_sae();
         n = snprintf(buf, len,
             "ctrl_interface=/var/run/wpa_supplicant\n"
-            "update_config=1\n\n"
+            "update_config=1\n"
+            "%s\n"
             "network={\n"
             "\tssid=\"%s\"\n"
             "\tpsk=%s%s%s\n"
             "%s"
+            "%s"
             "}\n",
-            ssid, wpa_psk_quote(p), p, wpa_psk_quote(p), hidden ? "\tscan_ssid=1\n" : "");
+            sae ? "sae_pwe=2\n" : "",
+            ssid, wpa_psk_quote(p), p, wpa_psk_quote(p),
+            sae ? "\tkey_mgmt=WPA-PSK WPA-PSK-SHA256 SAE\n\tieee80211w=1\n" : "",
+            hidden ? "\tscan_ssid=1\n" : "");
     }
     return (n < 0 || (size_t)n >= len) ? -1 : 0;
+}
+
+/* ---- the previous networks, kept as fallbacks ---- */
+
+/* One network={...} block of a wpa_supplicant file: its lines (without the braces), its SSID,
+ * priority and band tag. wpa_supplicant writes the closing brace on a line of its own, and a
+ * value with a brace in it is never the whole line. */
+struct wifi_block {
+    const char *body;
+    size_t body_len;
+    int prio;
+    int band;
+    int open; /* key_mgmt=NONE: no key (open, or WEP) */
+    int sae;  /* key_mgmt lists SAE (WPA3-Personal) */
+    unsigned char ssid[32];
+    int ssid_len; /* -1: no ssid line */
+};
+
+#define WIFI_MAX_BLOCKS 8
+
+static int wifi_hex(char c) {
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+    return -1;
+}
+
+static int wifi_line_is(const char *l, const char *e, const char *key) {
+    size_t k = strlen(key);
+    return (size_t)(e - l) >= k && memcmp(l, key, k) == 0;
+}
+
+/* ssid="text" (as typed) or ssid=6869 (hex, how wpa_supplicant writes other bytes) */
+static void wifi_block_ssid(struct wifi_block *b, const char *v, const char *e) {
+    int n = 0;
+    if (v < e && *v == '"') {
+        /* up to the last quote of the line, as wpa_supplicant reads it (the name may hold quotes) */
+        const char *start = v + 1, *q = e;
+        while (q > start && q[-1] != '"') q--;
+        const char *end = q > start ? q - 1 : e;
+        for (v = start; v < end && n < 32; v++) b->ssid[n++] = (unsigned char)*v;
+    } else {
+        for (; v + 1 < e && n < 32; v += 2) {
+            int hi = wifi_hex(v[0]), lo = wifi_hex(v[1]);
+            if (hi < 0 || lo < 0) break;
+            b->ssid[n++] = (unsigned char)(hi << 4 | lo);
+        }
+    }
+    b->ssid_len = n;
+}
+
+static int wifi_blocks(const char *text, struct wifi_block *bl, int max) {
+    int n = 0;
+    struct wifi_block *cur = NULL;
+    for (const char *p = text; p && *p;) {
+        const char *nl = strchr(p, '\n');
+        const char *next = nl ? nl + 1 : p + strlen(p);
+        const char *l = p, *e = nl ? nl : next;
+        while (l < e && (*l == ' ' || *l == '\t')) l++;
+        while (e > l && (e[-1] == '\r' || e[-1] == ' ' || e[-1] == '\t')) e--;
+        if (!cur) {
+            if (e - l == 9 && memcmp(l, "network={", 9) == 0 && n < max) {
+                cur = &bl[n];
+                memset(cur, 0, sizeof(*cur));
+                cur->body = next;
+                cur->ssid_len = -1;
+            }
+        } else if (e - l == 1 && *l == '}') {
+            cur->body_len = (size_t)(p - cur->body);
+            n++;
+            cur = NULL;
+        } else if (wifi_line_is(l, e, "ssid=")) {
+            wifi_block_ssid(cur, l + 5, e);
+        } else if (wifi_line_is(l, e, "priority=")) {
+            cur->prio = atoi(l + 9);
+        } else if (wifi_line_is(l, e, "id_str=\"" WIFI_BAND_TAG_24 "\"")) {
+            cur->band = WIFI_BAND_24;
+        } else if (wifi_line_is(l, e, "id_str=\"" WIFI_BAND_TAG_5 "\"")) {
+            cur->band = WIFI_BAND_5;
+        } else if (e - l == 13 && memcmp(l, "key_mgmt=NONE", 13) == 0) {
+            cur->open = 1;
+        } else if (wifi_line_is(l, e, "key_mgmt=")) {
+            for (const char *t = l + 9; t + 3 <= e; t++)
+                if (memcmp(t, "SAE", 3) == 0) cur->sae = 1;
+        }
+        p = next;
+    }
+    return n; /* a block without its closing brace is left out */
+}
+
+static int wifi_same_ssid(const struct wifi_block *a, const struct wifi_block *b) {
+    return a->ssid_len >= 0 && a->ssid_len == b->ssid_len && memcmp(a->ssid, b->ssid, (size_t)a->ssid_len) == 0;
+}
+
+static int wifi_put(char *out, size_t len, size_t *pos, const char *s, size_t n) {
+    if (*pos + n >= len) return -1;
+    memcpy(out + *pos, s, n);
+    *pos += n;
+    out[*pos] = '\0';
+    return 0;
+}
+
+/* the block's lines without its old priority and tag, then the new ones */
+static int wifi_put_block(char *out, size_t len, size_t *pos, const struct wifi_block *b, int prio) {
+    if (wifi_put(out, len, pos, "network={\n", 10) != 0) return -1;
+    const char *end = b->body + b->body_len;
+    for (const char *p = b->body; p < end;) {
+        const char *nl = memchr(p, '\n', (size_t)(end - p));
+        const char *next = nl ? nl + 1 : end;
+        const char *l = p;
+        while (l < next && (*l == ' ' || *l == '\t')) l++;
+        if (!wifi_line_is(l, next, "priority=") && !wifi_line_is(l, next, "id_str=")) {
+            if (wifi_put(out, len, pos, p, (size_t)(next - p)) != 0) return -1;
+            if (!nl && wifi_put(out, len, pos, "\n", 1) != 0) return -1;
+        }
+        p = next;
+    }
+    const char *tag = b->band == WIFI_BAND_24 ? WIFI_BAND_TAG_24 : b->band == WIFI_BAND_5 ? WIFI_BAND_TAG_5 : NULL;
+    char tail[64];
+    int n = tag ? snprintf(tail, sizeof(tail), "\tpriority=%d\n\tid_str=\"%s\"\n}\n", prio, tag)
+                : snprintf(tail, sizeof(tail), "\tpriority=%d\n}\n", prio);
+    return wifi_put(out, len, pos, tail, (size_t)n);
+}
+
+/* highest priority first, file order among equals (the order wpa_supplicant prefers them in) */
+static void wifi_order(const struct wifi_block *pb, int pn, int *order) {
+    for (int i = 0; i < pn; i++) {
+        int j = i;
+        while (j > 0 && pb[order[j - 1]].prio < pb[i].prio) {
+            order[j] = order[j - 1];
+            j--;
+        }
+        order[j] = i;
+    }
+}
+
+/* 1 when the block's SSID is these bytes (a name as given in a request) */
+static int wifi_ssid_is(const struct wifi_block *b, const char *text) {
+    return text && text[0] && b->ssid_len == (int)strlen(text) && memcmp(b->ssid, text, (size_t)b->ssid_len) == 0;
+}
+
+/* The block's SSID as wpa_supplicant prints it in wpa_cli's status and list_networks
+ * (wpa_ssid_txt(), printf_encode()): \" \\ \e \n \r \t, \xHH for every other byte outside
+ * 32..126. out needs 4 x 32 + 1 bytes. */
+static void wifi_ssid_txt(const struct wifi_block *b, char *out, size_t len) {
+    size_t o = 0;
+    out[0] = '\0';
+    for (int i = 0; i < b->ssid_len && o + 5 <= len; i++) {
+        unsigned char c = b->ssid[i];
+        const char *esc = c == '"' ? "\\\"" : c == '\\' ? "\\\\" : c == 0x1b ? "\\e" : c == '\n' ? "\\n"
+                        : c == '\r' ? "\\r" : c == '\t' ? "\\t" : NULL;
+        if (esc) o += (size_t)snprintf(out + o, len - o, "%s", esc);
+        else if (c >= 32 && c <= 126) out[o++] = (char)c;
+        else o += (size_t)snprintf(out + o, len - o, "\\x%02x", c);
+        out[o] = '\0';
+    }
+}
+
+/* 1 when the block's SSID is text as wpa_cli prints it */
+static int wifi_ssid_txt_is(const struct wifi_block *b, const char *text) {
+    char t[4 * 32 + 1];
+    if (!text || !text[0] || b->ssid_len <= 0) return 0;
+    wifi_ssid_txt(b, t, sizeof(t));
+    return strcmp(t, text) == 0;
+}
+
+int wifi_config_merge(char *out, size_t len, const char *new_text, const char *prev_text, int band, const char *in_use,
+                      int in_use_24) {
+    struct wifi_block nb, pb[WIFI_MAX_BLOCKS];
+    const char *net = new_text ? strstr(new_text, "network={") : NULL;
+    if (!out || !len || !net || wifi_blocks(new_text, &nb, 1) != 1) return -1;
+    nb.band = band;
+    int pn = prev_text ? wifi_blocks(prev_text, pb, WIFI_MAX_BLOCKS) : 0;
+    /* the network the built-in radio is on is a 2.4 GHz one, tagged or not */
+    for (int i = 0; i < pn; i++)
+        if (in_use_24 && !pb[i].band && wifi_ssid_txt_is(&pb[i], in_use)) pb[i].band = WIFI_BAND_24;
+    int order[WIFI_MAX_BLOCKS];
+    wifi_order(pb, pn, order);
+    /* the network used before (the one the Hub is on, else the one of highest priority), and a
+     * 2.4 GHz one when neither of the two is (the built-in radio has 2.4 GHz only: without the
+     * USB adapter the Hub can join no other). Never an open network: the Hub would join any open
+     * network of that name later (and, with scan_ssid=1, names it in its probe requests), with
+     * nothing in the UI saying it is still stored. */
+    int keep[2], k = 0;
+    for (int pass = 0; pass < 2 && !k; pass++) {
+        for (int o = 0; o < pn && !k; o++) {
+            const struct wifi_block *b = &pb[order[o]];
+            if (b->ssid_len < 0 || b->open || wifi_same_ssid(b, &nb)) continue;
+            if (pass == 1 || wifi_ssid_txt_is(b, in_use)) keep[k++] = order[o];
+        }
+    }
+    /* A network without a band tag was stored before the tags (or imported): the built-in radio
+     * joined it, so it counts as 2.4 GHz when no tagged one is there. */
+    if (k == 1 && band != WIFI_BAND_24 && pb[keep[0]].band != WIFI_BAND_24) {
+        int pick = -1;
+        for (int pass = 0; pass < 2 && pick < 0; pass++) {
+            if (pass == 1 && pb[keep[0]].band == 0) break; /* the network used before is that one */
+            for (int o = 0; o < pn && pick < 0; o++) {
+                const struct wifi_block *b = &pb[order[o]];
+                if (order[o] == keep[0] || b->ssid_len < 0 || b->open || wifi_same_ssid(b, &nb)) continue;
+                if (b->band == (pass == 0 ? WIFI_BAND_24 : 0)) pick = order[o];
+            }
+        }
+        if (pick >= 0) keep[k++] = pick;
+    }
+    size_t pos = 0;
+    out[0] = '\0';
+    /* the header is the new network's; sae_pwe=2 (hunting-and-pecking and hash-to-element) also
+     * when only a fallback lists SAE: wpa_supplicant 2.11 defaults to hunting-and-pecking only,
+     * and a WPA3 network that requires hash-to-element could not be joined */
+    size_t hl = (size_t)(net - new_text);
+    int need_pwe = 0;
+    for (int i = 0; i < k; i++) need_pwe |= pb[keep[i]].sae;
+    const char *uc = strstr(new_text, "update_config=1\n");
+    if (need_pwe && !strstr(new_text, "sae_pwe=") && uc && uc < net) {
+        size_t cut = (size_t)(uc - new_text) + 16;
+        if (wifi_put(out, len, &pos, new_text, cut) != 0 || wifi_put(out, len, &pos, "sae_pwe=2\n", 10) != 0 ||
+            wifi_put(out, len, &pos, new_text + cut, hl - cut) != 0)
+            return -1;
+    } else if (wifi_put(out, len, &pos, new_text, hl) != 0) {
+        return -1;
+    }
+    if (wifi_put_block(out, len, &pos, &nb, k + 1) != 0) return -1;
+    for (int i = 0; i < k; i++) {
+        if (wifi_put(out, len, &pos, "\n", 1) != 0 || wifi_put_block(out, len, &pos, &pb[keep[i]], k - i) != 0) return -1;
+    }
+    return 0;
+}
+
+/* new_text's network in text: its band tag (0 = stored without one), -1 when it is not there */
+static int wifi_file_band(const char *text, const char *new_text) {
+    struct wifi_block nb, pb[WIFI_MAX_BLOCKS];
+    if (!text || wifi_blocks(new_text, &nb, 1) != 1) return -1;
+    int pn = wifi_blocks(text, pb, WIFI_MAX_BLOCKS);
+    for (int i = 0; i < pn; i++)
+        if (wifi_same_ssid(&pb[i], &nb)) return pb[i].band;
+    return -1;
+}
+
+/* The band to tag new_text's network with when the link did not tell (stored = wifi_file_band()):
+ * without the adapter 2.4 GHz; through it, the stored tag, and for a network not stored yet 5 GHz.
+ * The merge reads "no tag" as "stored before the tags, so 2.4 GHz": a new block written without
+ * a tag through the adapter would take that slot. An untagged network saved again keeps none. */
+static int wifi_band_unknown(int stored, int adapter) {
+    if (stored > 0) return stored;
+    if (!adapter) return WIFI_BAND_24;
+    return stored < 0 ? WIFI_BAND_5 : 0;
+}
+
+/* without a USB Wi-Fi adapter (build/kernel6/rc.sh) ath0 is the Hub's own radio: 2.4 GHz */
+static int wifi_usb_adapter_in_use(void) {
+    char abuf[256];
+    return access(wifi_config_path(WIFI_ADAPTER_MARK_PATH, abuf, sizeof(abuf)), F_OK) == 0;
+}
+
+/* The network the Hub is on (link up), as wpa_cli prints it: copied to out (empty otherwise).
+ * 1 when that is the built-in radio's (no USB adapter), so a 2.4 GHz one. */
+static int wifi_in_use(char *out, size_t len) {
+    out[0] = '\0';
+    struct wifi_status st;
+    wifi_config_status(&st);
+    if (st.completed) snprintf(out, len, "%s", st.ssid);
+    return out[0] && !wifi_usb_adapter_in_use();
 }
 
 /* ---- one test at a time, across processes ---- */
@@ -293,6 +572,10 @@ static int wifi_test_run(const char *ssid, const char *psk, int is_open, int hid
         return -1;
     }
 
+    /* the network in use before the candidate replaces it: its band is known without the adapter */
+    char in_use[sizeof(((struct wifi_status *)0)->ssid)];
+    int in_use_24 = wifi_in_use(in_use, sizeof(in_use));
+
     struct wifi_prev prev;
     if (wifi_prev_read(&prev, conf, conf_ath0) != 0) {
         if (err_msg && err_len) snprintf(err_msg, err_len, "The current Wi-Fi configuration cannot be read; nothing was changed");
@@ -330,6 +613,7 @@ static int wifi_test_run(const char *ssid, const char *psk, int is_open, int hid
     int connected = 0;
     int wrong_key = 0;
     int saw_assoc = 0, in_handshake = 0, handshake_drops = 0;
+    int freq = 0; /* MHz of the network joined (wpa_cli status) */
     int wait_s = wifi_wait_seconds();
     snprintf(cmd, sizeof(cmd), "%s -i ath0 status 2>/dev/null", cli);
     for (int t = 0; t < wait_s && !connected && !wrong_key; t++) {
@@ -343,6 +627,7 @@ static int wifi_test_run(const char *ssid, const char *psk, int is_open, int hid
                 snprintf(state, sizeof(state), "%s", st_line + 10);
                 state[strcspn(state, "\r\n")] = '\0';
             }
+            if (strncmp(st_line, "freq=", 5) == 0) freq = atoi(st_line + 5);
             if (strstr(st_line, "WRONG_KEY") || strstr(st_line, "auth_failures")) wrong_key = 1;
         }
         pclose(f_st);
@@ -363,7 +648,11 @@ static int wifi_test_run(const char *ssid, const char *psk, int is_open, int hid
     if (wrong_key) connected = 0;
     if (!connected && err_msg && err_len && !err_msg[0]) {
         if (wrong_key) snprintf(err_msg, err_len, "Incorrect Wi-Fi password");
-        else if (!saw_assoc) snprintf(err_msg, err_len, "Wi-Fi network not found (check the name; 2.4 GHz networks only)");
+        else if (!saw_assoc) {
+            /* a USB Wi-Fi adapter (build/kernel6/rc.sh) has 5 GHz too */
+            snprintf(err_msg, err_len, "Wi-Fi network not found (check the name%s)",
+                     wifi_usb_adapter_in_use() ? "" : "; 2.4 GHz networks only");
+        }
     }
 
     if (!connected) {
@@ -375,6 +664,18 @@ static int wifi_test_run(const char *ssid, const char *psk, int is_open, int hid
         return -1;
     }
 
+    /* Connected: the previous networks go back into both files as fallbacks of lower priority
+     * (the running wpa_supplicant stays on the candidate until it reads the files again). The
+     * band is the link's: a USB adapter may have joined 5 GHz. */
+    int adapter = wifi_usb_adapter_in_use();
+    int band = !adapter ? WIFI_BAND_24 : freq >= 4900 ? WIFI_BAND_5 : freq > 0 ? WIFI_BAND_24
+             : wifi_band_unknown(wifi_file_band(prev.conf ? prev.conf : prev.ath0, test_wpa), adapter);
+    char merged[WIFI_TEXT_MAX];
+    if (wifi_config_merge(merged, sizeof(merged), test_wpa, prev.conf ? prev.conf : prev.ath0, band, in_use, in_use_24) != 0 ||
+        atomic_file_write_pair(conf, conf_ath0, merged, 16384) != 0) {
+        printf("[wifi] Could not write the fallback networks; only the new network is stored\n");
+        fflush(stdout);
+    }
     wifi_backup_remove();
     wifi_prev_free(&prev);
     return 0;
@@ -406,14 +707,30 @@ int wifi_config_test(const char *ssid, const char *psk, int is_open, int hidden,
     return rc;
 }
 
-int wifi_config_save(const char *ssid, const char *psk, int is_open, int hidden, int apply) {
-    char text[1024];
+static int wifi_save_locked(const char *ssid, const char *psk, int is_open, int hidden, int apply) {
+    char text[1024], merged[WIFI_TEXT_MAX];
     if (wifi_config_text(text, sizeof(text), ssid, psk, is_open, hidden) != 0) return -1;
     char conf_buf[256], ath0_buf[256];
+    const char *conf = wifi_config_path(WIFI_CONF_PATH, conf_buf, sizeof(conf_buf));
+    const char *conf_ath0 = wifi_config_path(WIFI_CONF_ATH0_PATH, ath0_buf, sizeof(ath0_buf));
+    /* the networks in the file stay as fallbacks; a test before this one left the new network
+     * in it, tagged with its band */
+    size_t cur_len = 0;
+    char *cur = read_file_text_alloc(conf, 16384, &cur_len);
+    if (!cur) cur = read_file_text_alloc(conf_ath0, 16384, &cur_len);
+    int band = wifi_band_unknown(wifi_file_band(cur, text), wifi_usb_adapter_in_use());
+    char in_use[sizeof(((struct wifi_status *)0)->ssid)];
+    int in_use_24 = wifi_in_use(in_use, sizeof(in_use));
+    int rc = wifi_config_merge(merged, sizeof(merged), text, cur, band, in_use, in_use_24);
+    free(cur);
+    if (rc != 0) {
+        /* the previous networks do not fit next to it: the new network alone, as the test does */
+        printf("[wifi] The previous networks do not fit next to the new one; only the new network is stored\n");
+        fflush(stdout);
+        snprintf(merged, sizeof(merged), "%s", text);
+    }
     /* both or neither: a failed second write puts the first file back */
-    if (atomic_file_write_pair(wifi_config_path(WIFI_CONF_PATH, conf_buf, sizeof(conf_buf)),
-                               wifi_config_path(WIFI_CONF_ATH0_PATH, ath0_buf, sizeof(ath0_buf)),
-                               text, 16384) != 0) {
+    if (atomic_file_write_pair(conf, conf_ath0, merged, 16384) != 0) {
         return -1;
     }
     if (apply) {
@@ -423,6 +740,16 @@ int wifi_config_save(const char *ssid, const char *psk, int is_open, int hidden,
         system(cmd);
     }
     return 0;
+}
+
+int wifi_config_save(const char *ssid, const char *psk, int is_open, int hidden, int apply) {
+    /* read, merge, write under the lock: a forget or a test at the same moment would write back
+     * the file this save just changed, or the other way round */
+    int lock = wifi_lock_take();
+    if (lock < 0) return WIFI_SAVE_BUSY;
+    int rc = wifi_save_locked(ssid, psk, is_open, hidden, apply);
+    wifi_lock_release(lock);
+    return rc;
 }
 
 int wifi_config_apply(const char *ssid, const char *psk, int is_open, int hidden, char *err_msg, size_t err_len) {
@@ -435,10 +762,210 @@ int wifi_config_apply(const char *ssid, const char *psk, int is_open, int hidden
     int rc = wifi_test_run(ssid, psk, is_open, hidden, err_msg, err_len);
     /* the test left wpa_supplicant on this very configuration: save it without another
      * reconfigure, which would drop the new link for a moment */
-    if (rc == 0 && wifi_config_save(ssid, psk, is_open, hidden, 0) != 0) {
+    if (rc == 0 && wifi_save_locked(ssid, psk, is_open, hidden, 0) != 0) {
         if (err_msg && err_len) snprintf(err_msg, err_len, "Could not save the Wi-Fi settings (flash full?)");
         rc = -1;
     }
+    wifi_lock_release(lock);
+    return rc;
+}
+
+int wifi_config_psk_of(const char *text, const char *ssid, char *out, size_t len) {
+    if (!out || !len) return -1;
+    out[0] = '\0';
+    if (!text || !ssid) return -1;
+    struct wifi_block pb[WIFI_MAX_BLOCKS];
+    int pn = wifi_blocks(text, pb, WIFI_MAX_BLOCKS);
+    for (int i = 0; i < pn; i++) {
+        if (pb[i].open || !wifi_ssid_is(&pb[i], ssid)) continue;
+        const char *end = pb[i].body + pb[i].body_len;
+        for (const char *p = pb[i].body; p < end;) {
+            const char *nl = memchr(p, '\n', (size_t)(end - p));
+            const char *e = nl ? nl : end;
+            const char *l = p;
+            while (l < e && (*l == ' ' || *l == '\t')) l++;
+            while (e > l && (e[-1] == '\r' || e[-1] == ' ' || e[-1] == '\t')) e--;
+            if (wifi_line_is(l, e, "psk=")) {
+                const char *v = l + 4, *ve;
+                if (v < e && *v == '"') {
+                    /* a quoted pass phrase: up to the last quote, as wpa_supplicant reads it */
+                    v++;
+                    ve = e;
+                    while (ve > v && ve[-1] != '"') ve--;
+                    if (ve > v) ve--;
+                    else ve = e;
+                } else {
+                    ve = v;
+                    while (ve < e && *ve != ' ' && *ve != '\t') ve++;
+                }
+                size_t n = (size_t)(ve - v);
+                if (n == 0 || n >= len) return -1;
+                memcpy(out, v, n);
+                out[n] = '\0';
+                return 0;
+            }
+            p = nl ? nl + 1 : end;
+        }
+        return -1; /* that network has no psk line */
+    }
+    return -1;
+}
+
+/* the stored file: wpa_supplicant.conf, or the ath0 copy when it is missing (NULL when neither) */
+static char *wifi_stored_text(void) {
+    char c1[256], c2[256];
+    size_t n = 0;
+    char *t = read_file_text_alloc(wifi_config_path(WIFI_CONF_PATH, c1, sizeof(c1)), 16384, &n);
+    if (!t) t = read_file_text_alloc(wifi_config_path(WIFI_CONF_ATH0_PATH, c2, sizeof(c2)), 16384, &n);
+    return t;
+}
+
+/* 1 when the block's SSID is UTF-8 text without control bytes (listed as it is) */
+static int wifi_ssid_plain_utf8(const struct wifi_block *b) {
+    for (int i = 0; i < b->ssid_len;) {
+        unsigned char c = b->ssid[i];
+        int n = c < 0x80 ? 0 : (c & 0xe0) == 0xc0 && c >= 0xc2 ? 1 : (c & 0xf0) == 0xe0 ? 2 : (c & 0xf8) == 0xf0 && c <= 0xf4 ? 3 : -1;
+        if (n < 0 || (n == 0 && (c < 32 || c == 127)) || i + n >= b->ssid_len) return 0;
+        for (int j = 1; j <= n; j++)
+            if ((b->ssid[i + j] & 0xc0) != 0x80) return 0;
+        i += n + 1;
+    }
+    return 1;
+}
+
+int wifi_config_fallbacks(char ssids[][WIFI_SSID_TXT_MAX], int max) {
+#ifdef TEST_HARNESS
+    if (!getenv("HARMONY_WIFI_ROOT")) return 0; /* never the host's /etc */
+#endif
+    char *text = wifi_stored_text();
+    if (!text) return 0;
+    struct wifi_block pb[WIFI_MAX_BLOCKS];
+    int order[WIFI_MAX_BLOCKS], n = 0;
+    int pn = wifi_blocks(text, pb, WIFI_MAX_BLOCKS);
+    wifi_order(pb, pn, order);
+    /* the first is the Hub's network, the others its fallbacks */
+    for (int o = 1; o < pn && n < max; o++) {
+        const struct wifi_block *b = &pb[order[o]];
+        if (b->ssid_len <= 0) continue;
+        if (wifi_ssid_plain_utf8(b)) {
+            memcpy(ssids[n], b->ssid, (size_t)b->ssid_len);
+            ssids[n][b->ssid_len] = '\0';
+        } else {
+            wifi_ssid_txt(b, ssids[n], WIFI_SSID_TXT_MAX);
+        }
+        n++;
+    }
+    free(text);
+    return n;
+}
+
+/* The ids the running wpa_supplicant gives the block's network (list_networks, which prints the
+ * name as wifi_ssid_txt() writes it), read before the files change: removing a network it is
+ * not on does not touch the link */
+static int wifi_supplicant_ids(const struct wifi_block *b, int *ids, int max) {
+    char pbuf[256], cmd[400], line[256], want[4 * 32 + 1];
+    wifi_ssid_txt(b, want, sizeof(want));
+    snprintf(cmd, sizeof(cmd), "%s -i ath0 list_networks 2>/dev/null", wifi_config_path(WIFI_CLI_PATH, pbuf, sizeof(pbuf)));
+    FILE *f = popen(cmd, "r");
+    if (!f) return 0;
+    int n = 0;
+    /* "network id / ssid / bssid / flags", then "<id>\t<ssid>\t<bssid>\t<flags>" */
+    while (fgets(line, sizeof(line), f)) {
+        char *tab = strchr(line, '\t');
+        if (!tab || line[0] < '0' || line[0] > '9') continue;
+        char *name = tab + 1, *end = strchr(name, '\t');
+        if (!end) continue;
+        *end = '\0';
+        if (strcmp(name, want) == 0 && n < max) ids[n++] = atoi(line);
+    }
+    pclose(f);
+    return n;
+}
+
+static int wifi_forget_locked(const char *ssid, char *err, size_t err_len) {
+    char c1[256], c2[256];
+    const char *conf = wifi_config_path(WIFI_CONF_PATH, c1, sizeof(c1));
+    const char *conf_ath0 = wifi_config_path(WIFI_CONF_ATH0_PATH, c2, sizeof(c2));
+    char *text = wifi_stored_text();
+    struct wifi_block pb[WIFI_MAX_BLOCKS];
+    int order[WIFI_MAX_BLOCKS];
+    int pn = text ? wifi_blocks(text, pb, WIFI_MAX_BLOCKS) : 0;
+    if (pn > 0) wifi_order(pb, pn, order);
+    int hit = -1;
+    for (int o = 0; o < pn && hit < 0; o++)
+        if (wifi_ssid_is(&pb[order[o]], ssid)) hit = o;
+    /* else as wifi_config_fallbacks() lists a name that is not plain text */
+    for (int o = 0; o < pn && hit < 0; o++)
+        if (!wifi_ssid_plain_utf8(&pb[order[o]]) && wifi_ssid_txt_is(&pb[order[o]], ssid)) hit = o;
+    if (hit < 0) {
+        free(text);
+        snprintf(err, err_len, "This Wi-Fi network is not stored");
+        return WIFI_FORGET_NOT_STORED;
+    }
+    struct wifi_status st;
+    wifi_config_status(&st);
+    if (hit == 0 || (st.completed && wifi_ssid_txt_is(&pb[order[hit]], st.ssid))) {
+        free(text);
+        snprintf(err, err_len, hit == 0 ? "This is the Hub's Wi-Fi network: save another network to replace it"
+                                        : "The Hub is connected to this network now: it cannot be forgotten");
+        return WIFI_FORGET_IN_USE;
+    }
+    int ids[WIFI_MAX_BLOCKS];
+    int nids = wifi_supplicant_ids(&pb[order[hit]], ids, WIFI_MAX_BLOCKS);
+    /* the file without that block: from its network={ line to the line after its brace */
+    const struct wifi_block *b = &pb[order[hit]];
+    const char *start = b->body;
+    if (start > text) start--; /* the newline that ends network={ */
+    while (start > text && start[-1] != '\n') start--;
+    const char *end = b->body + b->body_len;
+    const char *nl = strchr(end, '\n');
+    end = nl ? nl + 1 : end + strlen(end);
+    size_t len = strlen(text);
+    char *out = malloc(len + 1);
+    if (!out) {
+        free(text);
+        snprintf(err, err_len, "Out of memory");
+        return WIFI_FORGET_WRITE;
+    }
+    size_t head = (size_t)(start - text);
+    memcpy(out, text, head);
+    memcpy(out + head, end, len - (size_t)(end - text) + 1);
+    free(text);
+    int rc = atomic_file_write_pair(conf, conf_ath0, out, 16384);
+    free(out);
+    if (rc != 0) {
+        snprintf(err, err_len, "Could not write the Wi-Fi configuration (flash full?)");
+        return WIFI_FORGET_WRITE;
+    }
+    /* the running wpa_supplicant drops it too */
+    for (int i = 0; i < nids; i++) {
+        char args[48];
+        snprintf(args, sizeof(args), "remove_network %d", ids[i]);
+        wifi_cli(args);
+    }
+    return 0;
+}
+
+int wifi_config_forget(const char *ssid, char *err, size_t err_len) {
+    char dummy[8];
+    if (!err || !err_len) {
+        err = dummy;
+        err_len = sizeof(dummy);
+    }
+    err[0] = '\0';
+    if (!ssid || !ssid[0]) {
+        snprintf(err, err_len, "SSID cannot be empty");
+        return WIFI_FORGET_NOT_STORED;
+    }
+#ifdef TEST_HARNESS
+    if (!getenv("HARMONY_WIFI_ROOT")) return 0; /* never the host's /etc */
+#endif
+    int lock = wifi_lock_take();
+    if (lock < 0) {
+        snprintf(err, err_len, "Another Wi-Fi test is running, try again in a few seconds");
+        return WIFI_FORGET_BUSY;
+    }
+    int rc = wifi_forget_locked(ssid, err, err_len);
     wifi_lock_release(lock);
     return rc;
 }
@@ -459,7 +986,7 @@ void wifi_config_status(struct wifi_status *st) {
     snprintf(cmd, sizeof(cmd), "%s -i ath0 status 2>/dev/null", wifi_config_path(WIFI_CLI_PATH, pbuf, sizeof(pbuf)));
     FILE *f = popen(cmd, "r");
     if (f) {
-        char line[160];
+        char line[256];
         while (fgets(line, sizeof(line), f)) {
             if (status_value(line, "wpa_state", st->wpa_state, sizeof(st->wpa_state))) continue;
             if (status_value(line, "ssid", st->ssid, sizeof(st->ssid))) continue;
@@ -490,11 +1017,13 @@ void wifi_config_status(struct wifi_status *st) {
     if (strcmp(st->ip, "0.0.0.0") == 0) st->ip[0] = '\0';
 }
 
-int wifi_usb_setup_setting(const char *conf_path) {
+/* a 0/1 switch in ethernet.conf: dflt when the file or the key is missing; a default-on switch
+ * is off only at 0, a default-off one on only at 1 */
+static int conf_switch(const char *conf_path, const char *name, int dflt) {
     char line[128];
     FILE *f = conf_path ? fopen(conf_path, "r") : NULL;
-    if (!f) return 1;
-    int on = 1;
+    if (!f) return dflt;
+    int on = dflt;
     while (fgets(line, sizeof(line), f)) {
         char key[32], val[32];
         size_t k = 0, v = 0;
@@ -503,12 +1032,20 @@ int wifi_usb_setup_setting(const char *conf_path) {
         while (*s && *s != '=' && *s != ' ' && *s != '\t' && k + 1 < sizeof(key)) key[k++] = *s++;
         key[k] = '\0';
         while (*s == ' ' || *s == '\t') s++;
-        if (*s != '=' || strcmp(key, "USB_WIFI_SETUP") != 0) continue;
+        if (*s != '=' || strcmp(key, name) != 0) continue;
         for (s++; *s && v + 1 < sizeof(val); s++)
             if (*s != ' ' && *s != '\t' && *s != '"' && *s != '\r' && *s != '\n') val[v++] = *s;
         val[v] = '\0';
-        on = strcmp(val, "0") != 0;
+        on = dflt ? strcmp(val, "0") != 0 : strcmp(val, "1") == 0;
     }
     fclose(f);
     return on;
+}
+
+int wifi_usb_setup_setting(const char *conf_path) {
+    return conf_switch(conf_path, "USB_WIFI_SETUP", 1);
+}
+
+int wifi_usb_adapter_setting(const char *conf_path) {
+    return conf_switch(conf_path, "USB_WIFI_ADAPTER", 0);
 }

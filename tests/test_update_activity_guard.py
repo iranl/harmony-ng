@@ -6,6 +6,12 @@ A software update must not reboot the Hub in the middle of an activity switch (a
 - the same over the WebSocket command channel (update_apply): an ack with code 409, the error and
   the status, busy, sending, queued fields
 - a request queued behind the running switch keeps the refusal
+- between the end of the switch and the start of the request queued behind it, the Hub never
+  looks idle: GET /api/activity never says not busy, not sending, nothing queued while it is still
+  in the slow activity, and an update is refused there. The queue used to empty before the next
+  switch was busy, and a client could take that moment for the end (CI, 2026-11-28: the test saw
+  "idle", then the update met the queued power off). The test build widens that hand-off by
+  0.3 s (HARMONY_TEST_HANDOFF_DELAY_MS) so the readers below land in it.
 - once the switch has completed, the update starts (200, status "applying"; the test build never
   runs the updater)
 The daemon runs with --dry-run on a private mock root (port 9200); the start sequence of the test
@@ -17,6 +23,7 @@ import os
 import shutil
 import sys
 import tempfile
+import threading
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -62,6 +69,51 @@ def wait_idle(hub, timeout=15.0):
     return None
 
 
+def watch_handoff(hub, timeout=15.0):
+    """Reads GET /api/activity and asks for an update, as fast as possible, until the power off
+    queued behind the slow activity has completed (timeout seconds at most). Returns (idle
+    readings while still in the slow activity, updates accepted before the power off completed,
+    completed)."""
+    idle_in_slow, early_updates = [], []
+    done = threading.Event()
+    end = time.time() + timeout
+
+    def poll_state():
+        while not done.is_set() and time.time() < end:
+            try:
+                st, b = hub.http_get("/api/activity")
+            except Exception:
+                continue
+            if not isinstance(b, dict):
+                continue
+            quiet = not b.get("busy") and not b.get("sending") and b.get("queued") is None
+            if quiet and b.get("activity") == "-1":
+                done.set()
+            elif quiet:
+                idle_in_slow.append(b)
+
+    def poll_update():
+        while not done.is_set() and time.time() < end:
+            try:
+                st, b = hub.http_post("/api/update-apply", {})
+                if st == 200:
+                    # accepted: too early unless the power off had completed (it is still running
+                    # or just starting when the update came in the gap)
+                    _, after = hub.http_get("/api/activity")
+                    if not isinstance(after, dict) or after.get("busy") or after.get("activity") != "-1":
+                        early_updates.append(after)
+            except Exception:
+                pass
+            time.sleep(0.01)
+
+    threads = [threading.Thread(target=poll_state, daemon=True), threading.Thread(target=poll_update, daemon=True)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(timeout + 5)
+    return idle_in_slow, early_updates, done.is_set()
+
+
 def ws_until(ws, pred, seconds):
     deadline = time.time() + seconds
     while time.time() < deadline:
@@ -78,7 +130,8 @@ def main():
     cfg = config_dir()
     log_path = os.path.join(cfg, "hub.log")
     try:
-        with HubHarness(port=PORT, config_dir=cfg, log_path=log_path) as hub:
+        with HubHarness(port=PORT, config_dir=cfg, log_path=log_path,
+                        env={"HARMONY_TEST_HANDOFF_DELAY_MS": "300"}) as hub:
             print("[-] update while idle is allowed (baseline)")
             check(wait_idle(hub) is not None, "idle at start")
 
@@ -106,8 +159,16 @@ def main():
             check(st == 409 and isinstance(r, dict) and r.get("queued") == "-1",
                   "refused while a request is queued, queued id in the reply", "%s %s" % (st, r))
 
+            print("[-] hand-off to the queued power off")
+            idle_in_slow, early_updates, done = watch_handoff(hub)
+            check(done, "switch and queued power off completed")
+            check(not idle_in_slow, "never idle while still in the slow activity",
+                  "%d reading(s), first %s" % (len(idle_in_slow), idle_in_slow[:1]))
+            check(not early_updates, "no update accepted before the queued power off ran",
+                  "%d accepted" % len(early_updates))
+
             print("[-] after the switch")
-            check(wait_idle(hub) is not None, "switch and queued power off completed")
+            check(wait_idle(hub) is not None, "idle")
             st, r = hub.http_post("/api/update-apply", {})
             check(st == 200 and isinstance(r, dict) and r.get("status") == "applying", "update starts once idle",
                   "%s %s" % (st, r))

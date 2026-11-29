@@ -96,6 +96,19 @@ int orch_switch_activity(const char *target_activity_id, int dry_run,
  * is one, 0 when the queue is empty (buf is then ""). */
 int orch_get_queued_activity(char *buf, size_t len);
 
+/* The activity, state, busy, sending and queued request read together, in one hold of the
+ * orchestrator's lock. Read one by one, a reader could take "not busy" from the end of one
+ * transition and "nothing queued" from the start of the queued one, and report an idle Hub
+ * that was about to switch. */
+typedef struct {
+    char activity[32];
+    orch_state_t state;
+    int busy;
+    int sending;
+    char queued[32]; /* "" when nothing is queued */
+} orch_status_t;
+void orch_get_status(orch_status_t *st);
+
 /*
  * Power off all devices in current activity.
  */

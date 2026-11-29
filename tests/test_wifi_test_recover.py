@@ -6,21 +6,57 @@ wpa_cli (a script, see test_usb_wifi.py) and the test lock live there. Checks:
 - a Wi-Fi test cut short (its mark and copies left on flash, the candidate in both files, the
   lock file of a dead process) is undone when hub_daemon starts: both files back, copies gone;
 - POST /api/wifi-test with a wrong password on a Hub with no Wi-Fi file before: 400 with the
-  reason, and neither file exists afterwards (the candidate, password included, is removed).
+  reason, and neither file exists afterwards (the candidate, password included, is removed);
+- GET /api/network-status lists the stored fallback networks (wifi_fallbacks) and
+  POST /api/wifi-forget removes one from both files and from the running wpa_supplicant (by its
+  id, no reconnect); the Hub's
+  own network and an SSID that is not stored are refused;
+- saves without a test through the USB adapter (band unknown): a new network is tagged 5 GHz,
+  so a network stored before the tags keeps the 2.4 GHz slot; that network saved again keeps no tag;
+- a save while another process holds the Wi-Fi lock (a test or forget): 409, nothing written;
+- a save next to a previous file too large to keep stores the new network alone (200);
+- wifi_fallbacks stays valid UTF-8: a UTF-8 name as it is, a Latin-1 name or one with a control
+  byte in wpa_cli's escaped form, which forget takes;
+- a name wpa_cli prints escaped (Café as Caf\xc3\xa9): forget still refuses the network the Hub
+  is connected to, and drops a fallback by its id from list_networks (no reconnect);
+- the forget route under AddressSanitizer: no read after free, a name not stored gets 404, no
+  or an empty SSID 400 (the route used to read the SSID after freeing the request);
+- keep_password (empty password) takes the stored key of the network being saved, not the first
+  key of the file (which may be a fallback's); with none stored the request gets 400.
 """
 
 import fcntl
+import json
 import os
 import pathlib
 import subprocess
 import sys
 import tempfile
+import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from hub_harness import HubHarness, build_mock_lib  # noqa: E402
+from hub_harness import BUILD_DIR, MOCK_LIB, HubHarness, build_hub_daemon_test, build_mock_lib  # noqa: E402
 from test_usb_wifi import FAKE_SUPPLICANT, FAKE_WPA_CLI, OLD_CONF  # noqa: E402
 
 PORT = 9175
+ASAN_PORT = 9176
+ASAN_BIN = os.path.join(BUILD_DIR, "hub_daemon_test_asan")
+TWO_NETS = ('ctrl_interface=/var/run/wpa_supplicant\nupdate_config=1\n\nnetwork={\n\tssid="NewNet"\n'
+            '\tpsk="goodpassword"\n\tpriority=2\n}\n\nnetwork={\n\tssid="OldNet"\n\tpsk="oldpassword1"\n\tpriority=1\n}\n')
+# wpa_cli whose status and list_networks are files the test writes (wpa_supplicant prints names
+# escaped there, as wpa_ssid_txt() does)
+SCRIPTED_CLI = r'''#!/bin/sh
+ROOT="@ROOT@"
+echo "$*" >> "$ROOT/wpa_cli.log"
+case "$3" in
+  ping) echo PONG ;;
+  status) cat "$ROOT/status" 2>/dev/null ;;
+  list_networks) cat "$ROOT/list" 2>/dev/null ;;
+  *) echo OK ;;
+esac
+'''
+CAFE = ('ctrl_interface=/var/run/wpa_supplicant\nupdate_config=1\n\nnetwork={\n\tssid="Own5"\n'
+        '\tpsk="own5password"\n\tpriority=2\n}\n\nnetwork={\n\tssid="Caf\u00e9"\n\tpsk="cafepassword"\n\tpriority=1\n}\n')
 CANDIDATE = 'ctrl_interface=/var/run/wpa_supplicant\nupdate_config=1\n\nnetwork={\n\tssid="FarAway"\n\tpsk="unreachable1"\n}\n'
 
 
@@ -76,6 +112,139 @@ def main():
             check(not conf.exists() and not ath0.exists(),
                   "no Wi-Fi file before: the failed candidate is removed again",
                   [p.name for p in etc.iterdir()])
+
+            # the fallback networks: listed, and one can be forgotten
+            conf.write_text(TWO_NETS)
+            ath0.write_text(TWO_NETS)
+            st, r = hub.http_get("/api/network-status")
+            check(st == 200 and r.get("wifi_fallbacks") == ["OldNet"], "network-status lists the fallback network",
+                  r.get("wifi_fallbacks") if isinstance(r, dict) else r)
+            st, r = hub.http_post("/api/wifi-forget", {"ssid": "NewNet"})
+            check(st == 400 and conf.read_text() == TWO_NETS, "the Hub's own network cannot be forgotten", (st, r))
+            st, r = hub.http_post("/api/wifi-forget", {"ssid": "Nowhere"})
+            check(st == 404, "an SSID that is not stored: 404", (st, r))
+            log = root / "wpa_cli.log"
+            log.write_text("")
+            st, r = hub.http_post("/api/wifi-forget", {"ssid": "OldNet"})
+            check(st == 200 and "OldNet" not in conf.read_text() and conf.read_text() == ath0.read_text()
+                  and '"NewNet"' in conf.read_text(), "the fallback is removed from both files", (st, r, conf.read_text()))
+            for _ in range(30):  # wpa_cli runs in a child: give its log line a moment
+                if "remove_network" in log.read_text() or "reconfigure" in log.read_text():
+                    break
+                time.sleep(0.1)
+            check("remove_network 1" in log.read_text() and "reconfigure" not in log.read_text(),
+                  "the running wpa_supplicant drops it by its id, without a reconnect", log.read_text())
+            st, r = hub.http_get("/api/network-status")
+            check(r.get("wifi_fallbacks") == [], "no fallback listed any more", r.get("wifi_fallbacks"))
+
+            # names that are not plain UTF-8 text (a file wpa_supplicant or a person wrote)
+            hexnets = ('ctrl_interface=/var/run/wpa_supplicant\nupdate_config=1\n\nnetwork={\n\tssid="Own5"\n'
+                       '\tpsk="own5password"\n\tpriority=4\n}\n')
+            for prio, hexname in ((3, "436166c3a9"), (2, "4361e9"), (1, "41000a42")):
+                hexnets += 'network={\n\tssid=%s\n\tpsk="somepassword"\n\tpriority=%d\n}\n' % (hexname, prio)
+            conf.write_text(hexnets)
+            ath0.write_text(hexnets)
+            import urllib.request
+            raw = urllib.request.urlopen("http://127.0.0.1:%d/api/network-status" % PORT, timeout=5).read()
+            try:
+                listed = json.loads(raw.decode("utf-8")).get("wifi_fallbacks")
+            except (UnicodeDecodeError, ValueError) as e:
+                listed = "not UTF-8 JSON: %s" % e
+            check(listed == ["Caf\u00e9", "Ca\\xe9", "A\\x00\\nB"], "wifi_fallbacks: UTF-8 as it is, the others escaped", listed)
+            st, r = hub.http_post("/api/wifi-forget", {"ssid": "Ca\\xe9"})
+            check(st == 200 and "4361e9\n" not in conf.read_text() and "436166c3a9" in conf.read_text(),
+                  "forget takes the escaped form of a Latin-1 name", (st, r))
+
+            # a name wpa_cli prints escaped
+            cli = root / "usr" / "sbin" / "wpa_cli"
+            plain_cli = cli.read_text()
+            cli.write_text(SCRIPTED_CLI.replace("@ROOT@", str(root)))
+            conf.write_text(CAFE)
+            ath0.write_text(CAFE)
+            (root / "status").write_text("ssid=Caf\\xc3\\xa9\nid=1\nwpa_state=COMPLETED\n")
+            st, r = hub.http_post("/api/wifi-forget", {"ssid": "Caf\u00e9"})
+            check(st == 400 and conf.read_text() == CAFE, "forget refuses the network in use, also with an escaped name", (st, r))
+            (root / "status").write_text("ssid=Own5\nid=0\nwpa_state=COMPLETED\n")
+            (root / "list").write_text("network id / ssid / bssid / flags\n0\tOwn5\tany\t[CURRENT]\n1\tCaf\\xc3\\xa9\tany\t\n")
+            log.write_text("")
+            st, r = hub.http_post("/api/wifi-forget", {"ssid": "Caf\u00e9"})
+            for _ in range(30):
+                if "remove_network" in log.read_text() or "reconfigure" in log.read_text():
+                    break
+                time.sleep(0.1)
+            check(st == 200 and "Caf" not in conf.read_text() and "remove_network 1" in log.read_text()
+                  and "reconfigure" not in log.read_text(), "an escaped fallback is dropped by its id", (st, r, log.read_text()))
+            cli.write_text(plain_cli)
+
+            # keep_password: the key of the network saved (Home24 is a fallback below Fast5)
+            fast_home = ('ctrl_interface=/var/run/wpa_supplicant\nupdate_config=1\n\nnetwork={\n\tssid="Fast5"\n'
+                         '\tpsk="fast5-password"\n\tpriority=2\n}\n\nnetwork={\n\tssid="Home24"\n'
+                         '\tpsk="home24-password"\n\tpriority=1\n}\n')
+            conf.write_text(fast_home)
+            ath0.write_text(fast_home)
+            st, r = hub.http_post("/api/wifi-save", {"ssid": "Home24", "password": "", "keep_password": 1, "apply": "save"})
+            first = conf.read_text().split("network={")[1]
+            check(st == 200 and '"Home24"' in first and 'psk="home24-password"' in first,
+                  "keep_password stores the saved network's own key", (st, r, conf.read_text()))
+            # untested saves through the adapter: the band is unknown
+            def blocks():
+                out = []
+                for part in conf.read_text().split("network={")[1:]:
+                    ssid = next((ln.split("=", 1)[1] for ln in part.splitlines() if ln.strip().startswith("ssid=")), "")
+                    tag = next((ln.split("=", 1)[1] for ln in part.splitlines() if ln.strip().startswith("id_str=")), "")
+                    out.append((ssid, tag))
+                return out
+            adapter = root / "tmp" / "harmony_wifi_adapter"
+            adapter.write_text("rtw88_8822bu\n")
+            conf.write_text(OLD_CONF)
+            ath0.write_text(OLD_CONF)
+            for name in ("Fast5a", "Fast5b"):
+                hub.http_post("/api/wifi-save", {"ssid": name, "password": "goodpassword", "apply": "save"})
+            check(blocks() == [('"Fast5b"', '"hng-5g"'), ('"Fast5a"', '"hng-5g"'), ('"OldNet"', "")],
+                  "untested saves through the adapter keep the untagged network", blocks())
+            hub.http_post("/api/wifi-save", {"ssid": "OldNet", "password": "newpassword1", "apply": "save"})
+            check(blocks()[0] == ('"OldNet"', ""), "the untagged network saved again keeps no tag", blocks())
+            adapter.unlink()
+
+            # a save while a test or forget holds the lock
+            before = conf.read_text()
+            with open(root / "tmp" / "harmony_wifi_test.lock", "a+") as lk:
+                fcntl.flock(lk, fcntl.LOCK_EX)
+                st, r = hub.http_post("/api/wifi-save", {"ssid": "Racer", "password": "goodpassword", "apply": "save"})
+            check(st == 409 and conf.read_text() == before, "a save while the Wi-Fi lock is held: 409, nothing written", (st, r))
+
+            # a previous file too large to keep next to the new network: the new one alone,
+            # not "flash full?"
+            big = ('ctrl_interface=/var/run/wpa_supplicant\nupdate_config=1\n\nnetwork={\n\tssid="Big"\n'
+                   '\tpsk="bigpassword1"\n' + "".join("\t# %s\n" % ("x" * 70) for _ in range(70)) + "}\n")
+            conf.write_text(big)
+            ath0.write_text(big)
+            st, r = hub.http_post("/api/wifi-save", {"ssid": "NewNet", "password": "goodpassword", "apply": "save"})
+            check(st == 200 and '"NewNet"' in conf.read_text() and '"Big"' not in conf.read_text(),
+                  "a previous network that does not fit: the new network saved alone", (st, r))
+            for path in ("/api/wifi-save", "/api/wifi-test"):
+                st, r = hub.http_post(path, {"ssid": "Elsewhere", "password": "", "keep_password": 1, "apply": "save"})
+                check(st == 400 and "No password is stored" in str(r), path + ": keep_password with no key stored: 400", (st, r))
+
+    # the forget route under AddressSanitizer (it read the request's SSID after freeing it)
+    build_hub_daemon_test(extra_cflags=["-O1", "-fno-omit-frame-pointer", "-fsanitize=address"], out=ASAN_BIN)
+    lddout = subprocess.run(["ldd", ASAN_BIN], capture_output=True, text=True).stdout
+    asan = next((ln.split("=>")[1].split()[0] for ln in lddout.splitlines() if "libasan" in ln and "=>" in ln), "")
+    with tempfile.TemporaryDirectory() as d:
+        root = make_root(pathlib.Path(d))
+        for p in (root / "etc" / "wpa_supplicant.conf", root / "etc" / "wpa_supplicant.ath0.conf"):
+            p.write_text(TWO_NETS)
+        env = {"HARMONY_WIFI_ROOT": str(root), "HARMONY_WIFI_TEST_WAIT": "2",
+               "LD_PRELOAD": (asan + ":" if asan else "") + MOCK_LIB,
+               "ASAN_OPTIONS": "detect_leaks=0:log_path=" + os.path.join(d, "asan")}
+        with HubHarness(port=ASAN_PORT, hub_bin=ASAN_BIN, env=env) as hub:
+            answers = [hub.http_post("/api/wifi-forget", body)[0]
+                       for body in ({"ssid": "Nowhere"}, {"ssid": ""}, {}, {"ssid": "Nowhere"})]
+            alive = hub.proc.poll() is None
+        reports = [f for f in os.listdir(d) if f.startswith("asan")]
+        check(not reports and alive, "forget: no AddressSanitizer report",
+              [open(os.path.join(d, f)).read()[:300] for f in reports])
+        check(answers == [404, 400, 400, 404], "forget: not stored 404, no or an empty SSID 400", answers)
 
     if failures:
         print("Wi-Fi test recovery: %d FAILED" % len(failures))

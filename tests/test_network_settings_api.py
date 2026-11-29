@@ -8,7 +8,8 @@
   that is not a mask, a network or broadcast address, or a bad DNS entry gets 400 and
   ethernet.conf stays as it was; a working static setting and the dhcp mode are saved as before;
 - usb_wifi_setup (Wi-Fi setup over USB): on by default in /api/network-status, stored as
-  USB_WIFI_SETUP in ethernet.conf, kept when an Ethernet save leaves it out.
+  USB_WIFI_SETUP in ethernet.conf, kept when an Ethernet save leaves it out; the same for the
+  USB Wi-Fi adapter switch (usb_wifi_adapter, off by default, USB_WIFI_ADAPTER).
 
 The daemon runs on a private mock root with --dry-run; nothing on the host is written (the
 refused requests stop before any write).
@@ -77,6 +78,20 @@ def main():
         check(r.get("config", {}).get("usb_wifi_setup") is False, "network-status reports it off", r.get("config"))
         st, r = hub.http_post("/api/ethernet-save", {"eth_mode": "dhcp", "usb_wifi_setup": True})
         check("USB_WIFI_SETUP=1\n" in open(conf).read(), "usb_wifi_setup back on", open(conf).read())
+
+        # USB Wi-Fi adapter switch (Linux 6.18 system): off by default, can be turned on and off,
+        # kept when a save leaves it out
+        st, r = hub.http_get("/api/network-status")
+        check(r.get("config", {}).get("usb_wifi_adapter") is False and r.get("wifi_usb_adapter") is False,
+              "usb_wifi_adapter off by default, no adapter in use", r)
+        st, r = hub.http_post("/api/ethernet-save", {"eth_mode": "dhcp", "usb_wifi_adapter": True})
+        check(st == 200 and "USB_WIFI_ADAPTER=1\n" in open(conf).read(), "usb_wifi_adapter turned on", open(conf).read())
+        st, r = hub.http_post("/api/ethernet-save", {"eth_mode": "dhcp"})
+        check("USB_WIFI_ADAPTER=1\n" in open(conf).read(), "a save without usb_wifi_adapter keeps it on", open(conf).read())
+        st, r = hub.http_get("/api/network-status")
+        check(r.get("config", {}).get("usb_wifi_adapter") is True, "network-status reports it on", r.get("config"))
+        st, r = hub.http_post("/api/ethernet-save", {"eth_mode": "dhcp", "usb_wifi_adapter": 0})
+        check("USB_WIFI_ADAPTER=1" not in open(conf).read(), "usb_wifi_adapter turned off", open(conf).read())
 
     if failures:
         print("network settings API: %d FAILED" % len(failures))
