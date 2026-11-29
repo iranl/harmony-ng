@@ -215,8 +215,13 @@ elif [ -x /cache/bin/busybox ]; then
   /cache/bin/busybox --install -s /cache/bin 2>/dev/null || true
   link_if_changed /cache/bin/busybox /data/harmony/bin/busybox 2>/dev/null || true
 fi
-link_if_changed /data/harmony/bin/hub_sync /data/harmony/bin/sync 2>/dev/null || true
-link_if_changed /data/harmony/bin/hub_sync /cache/bin/sync 2>/dev/null || true
+rm -f /data/harmony/bin/hub_sync /data/harmony/bin/sync /cache/bin/sync /data/harmony/bin/mknod /data/harmony/bin/register_ehci /data/harmony/bin/eth_fix 2>/dev/null || true
+echo 0 > /proc/sys/vm/page-cluster 2>/dev/null || true
+echo 150 > /proc/sys/vm/vfs_cache_pressure 2>/dev/null || true
+echo 32768 > /proc/sys/net/core/rmem_default 2>/dev/null || true
+echo 32768 > /proc/sys/net/core/wmem_default 2>/dev/null || true
+echo "4096 32768 131072" > /proc/sys/net/ipv4/tcp_rmem 2>/dev/null || true
+echo "4096 16384 131072" > /proc/sys/net/ipv4/tcp_wmem 2>/dev/null || true
 
 [ -f /data/harmony/bin/safe_reboot.sh ] && chmod +x /data/harmony/bin/safe_reboot.sh 2>/dev/null || true
 [ -f /data/harmony/safe_reboot.sh ] && link_if_changed /data/harmony/safe_reboot.sh /data/harmony/bin/safe_reboot.sh 2>/dev/null || true

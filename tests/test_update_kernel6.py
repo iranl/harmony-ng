@@ -605,15 +605,11 @@ class InstallRoomKb(unittest.TestCase):
       scripts: init.sh 10 -> 12 (P 12, G 2); rcS.local new to /data/harmony (P 12, G 6);
                update.sh the same (skipped); rcS.local to /etc/init.d the same (skipped);
       config/cacert.pem the same (skipped);
-      bin: hub_util 60 -> 66 (P 72, G 12); hub_daemon 500 -> 520 (P 532, G 32); hub_sync,
-           register_ehci, eth_fix: the installed names are links to hub_util and the package's
-           files equal its hub_util, so the links stay (link_kept): nothing;
+      bin: hub_util 60 -> 66 (P 72, G 12); hub_daemon 500 -> 520 (P 532, G 32);
       lib: libbearssl the same (skipped);
       icons.tar.gz: A the same (skipped) / B changed, 1600 over 1600 (P 32 + 1600 = 1632);
       www: 300 -> 310 (G 42) / C 300 -> 2300 (G 2032, above P);
     answer = P + 64: A 596, B 1696, C 2096.
-    B2: as B, but the package's applets differ from its hub_util: each is a full copy of 66 over
-        its link (G 98, 164, 230), then the icons (P 230 + 1600 = 1830): 1894.
     D: bin/busybox goes to /cache/bin/busybox (there the same: skipped, nothing to write: 0), not
        /data/harmony/bin.
     E: bin/dropbearmulti_ed25519 goes to /data/harmony/bin/dropbearmulti, 40 -> 50 (114), and only
@@ -638,7 +634,7 @@ class InstallRoomKb(unittest.TestCase):
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(fill * (kb * 1024))
 
-    def scenario(self, icons_changed: bool, www_new_kb: int, applets: str = "H") -> int:
+    def scenario(self, icons_changed: bool, www_new_kb: int) -> int:
         P = "pkg/"
         self.put("data/harmony/init.sh", 10, "a"); self.put(P + "scripts/init.sh", 12, "A")
         self.put("data/harmony/update.sh", 20, "u"); self.put(P + "scripts/update.sh", 20, "u")
@@ -646,9 +642,6 @@ class InstallRoomKb(unittest.TestCase):
         self.put("data/harmony/cacert.pem", 100, "c"); self.put(P + "config/cacert.pem", 100, "c")
         self.put("data/harmony/bin/hub_util", 60, "h"); self.put(P + "bin/hub_util", 66, "H")
         self.put("data/harmony/bin/hub_daemon", 500, "d"); self.put(P + "bin/hub_daemon", 520, "D")
-        for name in ("hub_sync", "register_ehci", "eth_fix"):
-            (self.root / "data/harmony/bin" / name).symlink_to("hub_util")
-            self.put(P + f"bin/{name}", 66, applets)
         self.put("data/harmony/lib/libbearssl.so.0", 200, "l"); self.put(P + "lib/libbearssl.so.0", 200, "l")
         self.put("cache/icons.tar.gz", 1600, "i"); self.put(P + "icons.tar.gz", 1600, "I" if icons_changed else "i")
         self.put("cache/www/index.html.gz", 300, "w"); self.put(P + "www/index.html.gz", www_new_kb, "W")
@@ -680,9 +673,6 @@ class InstallRoomKb(unittest.TestCase):
 
     def test_b_icons_changed_applet_links_stay(self):
         self.assertEqual(self.scenario(True, 310), 1696)
-
-    def test_b2_icons_changed_after_three_full_link_copies(self):
-        self.assertEqual(self.scenario(True, 310, applets="S"), 1894)
 
     def test_c_web_ui_growth_above_the_highest_point(self):
         self.assertEqual(self.scenario(False, 2300), 2096)

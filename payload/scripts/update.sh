@@ -270,10 +270,9 @@ install_file() {
 }
 
 # link_kept SRC DEST PKG: 0 when DEST is a link that stays instead of getting a copy of SRC: a
-# link to hub_util when SRC equals the package's hub_util (hub_sync, register_ehci and eth_fix
-# come as copies of it, and link_hub_util makes them links again after the install), or a link to
-# a file equal to SRC. Writing SRC over such a link only writes a copy of what it points to
-# (about 553 KB on every update for the three applets). A dangling link, a package without
+# link to hub_util when SRC equals the package's hub_util (applets come as a copy of it, and
+# link_hub_util makes them links again after the install), or a link to a file equal to SRC. Writing
+# SRC over such a link only writes a copy of what it points to. A dangling link, a package without
 # hub_util or a file that differs gets its copy, as before. The same answer before the install
 # (install_room_kb, hub_util still the old one) and during it (install_bundle, hub_util new).
 link_kept() {
@@ -290,8 +289,8 @@ link_kept() {
   [ "$_lk" = "$(file_md5 "$2")" ]
 }
 
-# Binaries of the unified package that go to /data/harmony/bin
-BUNDLE_BINS="hub_daemon hub_fetch hub_rf hub_btstack dropbearmulti hub_sync register_ehci eth_fix"
+# BUNDLE_BINS: Binaries of the unified package that go to /data/harmony/bin
+BUNDLE_BINS="hub_daemon hub_fetch hub_rf hub_btstack dropbearmulti"
 
 # install_bundle PKG: install every file of the unpacked package; stops at the first failure.
 install_bundle() {
@@ -385,7 +384,7 @@ www_room_bytes() {
 # install_room_kb PKG: the KB the package install needs on flash beyond what is there, walking
 # the files in the order install_bundle writes them, with install_file's own rules: a file that is
 # already installed (same MD5, not a link) is skipped and needs nothing, and so is a link that
-# stays (link_kept: hub_sync, register_ehci, eth_fix); any other destination that is a link gets
+# stays (link_kept: applet links); any other destination that is a link gets
 # a full copy (the Linux 6.18 root file system's dropbearmulti, a different build from the
 # package's); any other file needs its new copy beside the old one.
 # The result is the highest point reached (what the files before it added, plus the new copy),
@@ -514,10 +513,12 @@ icons_dest() {
 
 # The helpers built into hub_util are symlinks to it
 link_hub_util() {
-  for _app in hub_sync sync mknod register_ehci eth_fix hub_sntp; do
+  for _app in hub_sntp; do
     [ -f "/data/harmony/bin/$_app" ] && [ ! -L "/data/harmony/bin/$_app" ] && rm -f "/data/harmony/bin/$_app" 2>/dev/null || true
     ln -sf /data/harmony/bin/hub_util "/data/harmony/bin/$_app" 2>/dev/null || true
   done
+  rm -f /data/harmony/bin/hub_sync /data/harmony/bin/sync /cache/bin/sync \
+        /data/harmony/bin/mknod /data/harmony/bin/register_ehci /data/harmony/bin/eth_fix 2>/dev/null || true
 }
 
 # The package's SSH server: bin/dropbearmulti_ed25519, or bin/dropbearmulti of an older package
@@ -1178,7 +1179,9 @@ do_apply() {
       # The package no longer has the recovery access point: its script, settings and the
       # hub_util links it used go (one still running stops at the next reboot)
       rm -f /data/harmony/recovery_ap.sh /data/harmony/scripts/recovery_ap.sh /data/harmony/bin/recovery_ap.sh \
-            /data/harmony/recovery_ap.conf /data/harmony/bin/hub_portal /data/harmony/bin/hub_dhcpd 2>/dev/null || true
+            /data/harmony/recovery_ap.conf /data/harmony/bin/hub_portal /data/harmony/bin/hub_dhcpd \
+            /data/harmony/bin/hub_sync /data/harmony/bin/sync /cache/bin/sync \
+            /data/harmony/bin/mknod /data/harmony/bin/register_ehci /data/harmony/bin/eth_fix 2>/dev/null || true
       for b in $BUNDLE_BINS; do
         [ -f "$TMPDIR/pkg/bin/$b" ] && rm -f "/cache/bin/$b" 2>/dev/null
       done
@@ -1243,7 +1246,7 @@ do_apply() {
     fi
     FB_BINS=""
     FB_MISSING=""
-    for b in hub_util hub_daemon hub_fetch hub_rf hub_btstack register_ehci eth_fix hub_sync; do
+    for b in hub_util hub_daemon hub_fetch hub_rf hub_btstack; do
       if download_retry "${REPO}/bin/mips/${b}?_=${TIMESTAMP}" "$TMPDIR/$b" 30 3 signed; then
         FB_FILES="$FB_FILES bin/mips/$b=$TMPDIR/$b"
         FB_BINS="$FB_BINS $b"
@@ -1300,7 +1303,6 @@ do_apply() {
     # Prune redundant/bloated binaries to ensure flash space
     rm -f /cache/bin/hub_portal /cache/bin/hub_dhcpd /cache/bin/hub_sntp 2>/dev/null || true
     for b in $FB_BINS; do
-      # (hub_sync, register_ehci, eth_fix: copies of hub_util over its links, link_kept)
       link_kept "$TMPDIR/$b" "/data/harmony/bin/$b" "$FB_PKG" && continue
       if ! install_file "$TMPDIR/$b" "/data/harmony/bin/$b" 755; then
         rm -rf "$TMPDIR" 2>/dev/null
@@ -1388,7 +1390,7 @@ do_apply() {
   rm -rf "$TMPDIR" 2>/dev/null
 
   # 7. Sync filesystem
-  /data/harmony/bin/hub_sync 2>/dev/null || /cache/bin/sync 2>/dev/null || sync 2>/dev/null || true
+  /cache/bin/sync 2>/dev/null || sync 2>/dev/null || true
 
   wait_activity_switch
   # As build/deploy_hub.py: restarting the services loads the new files, no reboot needed (an
@@ -1409,7 +1411,7 @@ do_apply() {
   else
     killall -9 hub_rf hub_btstack hub_daemon 2>/dev/null || true
     sleep 1
-    /data/harmony/bin/hub_sync 2>/dev/null || sync 2>/dev/null || true
+    sync 2>/dev/null || true
     sleep 2
     mount -o remount,ro /data 2>/dev/null || true
     mount -o remount,ro /cache 2>/dev/null || true

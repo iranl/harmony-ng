@@ -27,8 +27,8 @@ rm -f /data/harmony/reboot_counter 2>/dev/null || true
 # 2. Wait for in-flight SPI hardware transactions to complete
 sleep 2
 
-# 3. Flush write buffers to NOR flash (the stock BusyBox has no sync applet, use hub_sync)
-/data/harmony/bin/hub_sync 2>/dev/null || /cache/bin/sync 2>/dev/null || sync 2>/dev/null || true
+# 3. Flush write buffers to NOR flash
+/cache/bin/sync 2>/dev/null || sync 2>/dev/null || true
 # Allow JFFS2 eraseblock garbage collection and flash sector erasures to settle
 sleep 6
 
@@ -37,6 +37,6 @@ mount -o remount,ro /data 2>/dev/null || true
 mount -o remount,ro /cache 2>/dev/null || true
 
 # 5. Final sync and reset
-/data/harmony/bin/hub_sync 2>/dev/null || sync 2>/dev/null || true
+sync 2>/dev/null || true
 sleep 3
 reboot -f

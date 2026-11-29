@@ -49,10 +49,6 @@ HUB_BINARIES = [
     "hub_rf",
     "hub_btstack",
     "hub_sntp",
-    "hub_sync",
-    "mknod",
-    "register_ehci",
-    "eth_fix",
 ]
 
 # Shared libraries for plugins, installed to /data/harmony/lib by update.sh

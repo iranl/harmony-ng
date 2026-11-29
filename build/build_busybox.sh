@@ -126,17 +126,22 @@ build_mips() {
                CONFIG_FALLOCATE CONFIG_SHRED CONFIG_I2CGET CONFIG_I2CSET CONFIG_I2CDETECT CONFIG_I2CDUMP CONFIG_I2CTRANSFER CONFIG_DUMPLEASES \
                CONFIG_TUNCTL CONFIG_IPRULE CONFIG_BRCTL \
                CONFIG_BEEP CONFIG_WALL CONFIG_MESG CONFIG_CAL \
+               CONFIG_VI CONFIG_ED CONFIG_MAN CONFIG_HUSH CONFIG_BZIP2 CONFIG_BUNZIP2 CONFIG_BZCAT \
+               CONFIG_UNXZ CONFIG_XZ CONFIG_XZCAT CONFIG_UNLZMA CONFIG_LZMA CONFIG_LZOP CONFIG_LZCAT \
+               CONFIG_TRACEROUTE CONFIG_TRACEROUTE6 CONFIG_PSCAN CONFIG_TCPSVD CONFIG_UDPSVD CONFIG_UBIUPDATEVOL \
+               CONFIG_OPENVT CONFIG_FGCONSOLE CONFIG_CHVT CONFIG_SETKEYCODES CONFIG_MKFS_MINIX CONFIG_MKE2FS \
+               CONFIG_FATATTR CONFIG_BLKDISCARD CONFIG_NANDDUMP CONFIG_NANDWRITE CONFIG_SSL_CLIENT \
+               CONFIG_ACPID CONFIG_BOOTCHARTD CONFIG_CHATTR CONFIG_LSATTR CONFIG_DIFF CONFIG_PATCH \
+               CONFIG_CMP CONFIG_COMM CONFIG_NBDCLIENT CONFIG_FEATURE_EDITING_VI \
                CONFIG_READPROFILE CONFIG_RTCWAKE CONFIG_SCRIPT CONFIG_SCRIPTREPLAY; do
         # Text tools (od, split, tac, paste, nl, comm, fold, cksum, sum, truncate, expand,
         # unexpand, shuf) stay: about 20 KB together, and plugin shell scripts may use them.
         sed -i "s/^${opt}=y/# ${opt} is not set/" .config
     done
     CROSS="mips-buildroot-linux-uclibc-"
-    if ! command -v "${CROSS}gcc" >/dev/null 2>&1; then
-        echo "[!] ${CROSS}gcc not found. Extract the Bootlin mips32--uclibc--stable toolchain into build/toolchains/." >&2
-        exit 1
-    fi
-    scripts/kconfig/conf -D .config Config.in
+    sed -i 's/.*CONFIG_SH_IS_ASH.*/CONFIG_SH_IS_ASH=y/' .config
+    sed -i 's/.*CONFIG_BASH_IS_NONE.*/CONFIG_BASH_IS_NONE=y/' .config
+    scripts/kconfig/conf -D .config Config.in < /dev/null
 
     make -j"$(nproc)" CROSS_COMPILE="$CROSS" busybox
     "${CROSS}strip" busybox

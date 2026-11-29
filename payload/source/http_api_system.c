@@ -552,7 +552,7 @@ int http_api_system_handle(int client_fd, const char *method, const char *clean_
                 close(client_fd);
 #ifndef TEST_HARNESS
                 sync();
-                system("/data/harmony/bin/safe_reboot.sh 2>/dev/null || (killall -9 hub_rf hub_btstack 2>/dev/null; /data/harmony/bin/hub_sync 2>/dev/null; sleep 2; reboot -f) 2>/dev/null &");
+                system("/data/harmony/bin/safe_reboot.sh 2>/dev/null || (killall -9 hub_rf hub_btstack 2>/dev/null; sync 2>/dev/null; sleep 2; reboot -f) 2>/dev/null &");
 #else
                 printf("[*] reboot (test build, not run)\n"); /* never reboot the test host */
 #endif

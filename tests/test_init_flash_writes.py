@@ -59,8 +59,6 @@ class InitFlashWrites(unittest.TestCase):
             r / "root" / ".profile",
             r / "home" / "root" / ".profile",
             r / "usr" / "sbin" / "dropbear",
-            r / "data" / "harmony" / "bin" / "sync",
-            r / "cache" / "bin" / "sync",
             r / "data" / "harmony" / "bin" / "safe_reboot.sh",
         ]
 

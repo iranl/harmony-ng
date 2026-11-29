@@ -48,9 +48,6 @@ class StartUsbEthKernel6(unittest.TestCase):
             f = r / "stub" / cmd
             f.write_text(f"#!/bin/sh\necho {cmd} \"$@\" >> '{self.log}'\nexit 0\n")
             f.chmod(0o755)
-        reg = r / "data/harmony/bin/register_ehci"
-        reg.write_text(f"#!/bin/sh\necho register_ehci >> '{self.log}'\n")
-        reg.chmod(0o755)
         self.env = dict(os.environ, PATH=f"{r}/stub:/usr/bin:/bin")
 
     def tearDown(self):
@@ -62,7 +59,6 @@ class StartUsbEthKernel6(unittest.TestCase):
         self.assertEqual(self.role.read_text().strip(), "host")
         self.assertIn("modprobe r8152", calls)
         self.assertIn("ip link set eth0 name eth2", calls)
-        self.assertNotIn("register_ehci", calls)
         self.assertFalse(any(c.startswith("insmod") for c in calls), calls)
         self.assertEqual((self.root / "tmp/harmony_usb_port_mode").read_text().strip(), "host")
 

@@ -134,7 +134,9 @@ build_util() {
     echo "[-] Building hub_util..."
     # unused functions are left out (the Wi-Fi code shares http_util.c with hub_daemon)
     "$CC" $CFLAGS $OTA_KEY_CFLAGS -Ipayload/source -o "$BIN/hub_util" payload/source/hub_util.c payload/source/flash_image.c payload/source/mfg_id.c payload/source/usb_hid_relay.c payload/source/hub_ntp.c payload/source/ota_verify.c payload/source/tweetnacl.c payload/source/sha256.c payload/source/cJSON.c payload/source/usb_wifi.c payload/source/wifi_config.c payload/source/http_util.c $COMPAT_SRC -lm
-    for app in hub_sync sync mknod register_ehci eth_fix hub_sntp hub_usbwifi; do
+    rm -f "$BIN/hub_sync" "$BIN/sync" "$BIN/mknod" "$BIN/register_ehci" "$BIN/eth_fix" \
+          "$OUT/hub_sync" "$OUT/sync" "$OUT/mknod" "$OUT/register_ehci" "$OUT/eth_fix" 2>/dev/null || true
+    for app in hub_sntp hub_usbwifi; do
         ln -sf hub_util "$BIN/$app"
     done
 }
@@ -200,17 +202,7 @@ build_daemon() {
         $COMPAT_SRC -lpthread -lm
 }
 
-build_register_ehci() {
-    build_util
-}
 
-build_eth_fix() {
-    build_util
-}
-
-build_mknod() {
-    build_util
-}
 
 
 build_btstack() {
@@ -252,7 +244,7 @@ build_remote() {
     echo "[-] Building remote_ui (ARM)..."
     "$ARM_CC" -static -Os -s -Wall -Ipayload/source -Ipayload/source/remote payload/source/remote/*.c payload/source/remote_stock_icons.c payload/source/mfg_id.c payload/source/timezone_db.c payload/source/cJSON.c payload/source/sha256.c payload/source/uclibc_static_locks.c -o "$REPO_ROOT/remote/bin/remote_ui" -lpthread -lm
     echo "[-] Building remote_sync (ARM)..."
-    "$ARM_CC" -static -Os -s -Wall payload/source/hub_sync.c -o "$REPO_ROOT/remote/bin/remote_sync"
+    "$ARM_CC" -static -Os -s -Wall payload/source/remote_sync.c -o "$REPO_ROOT/remote/bin/remote_sync"
     echo "[-] Packaging remote_ui.ota.gz (binary + scripts)..."
     mkdir -p "$REPO_ROOT/build/tmp/remote_ota_pkg"
     cp -f "$REPO_ROOT/remote/bin/remote_ui" "$REPO_ROOT/remote/bin/remote_sync" "$REPO_ROOT/build/tmp/remote_ota_pkg/"
@@ -313,15 +305,6 @@ case "$TARGET" in
     btstack)
         build_btstack
         ;;
-    register_ehci)
-        build_register_ehci
-        ;;
-    mknod)
-        build_mknod
-        ;;
-    sync)
-        build_sync
-        ;;
     rf)
         build_rf
         ;;
@@ -336,9 +319,6 @@ case "$TARGET" in
         echo "[+] APK copied to $OUT/app-debug.apk"
         rm -f "$BUILD_STAMP"
         exit 0
-        ;;
-    eth_fix)
-        build_eth_fix
         ;;
     hub)
         build_util
@@ -355,7 +335,7 @@ case "$TARGET" in
         ;;
     *)
         echo "Unknown target: $TARGET"
-        echo "Usage: $0 [all|hub|daemon|util|fetch|bearssl|sntp|btstack|register_ehci|eth_fix|mknod|rf|remote|apk] (elite = remote)"
+        echo "Usage: $0 [all|hub|daemon|util|fetch|bearssl|sntp|btstack|rf|remote|apk] (elite = remote)"
         exit 1
         ;;
 esac
@@ -365,7 +345,7 @@ echo "Copying binaries to build/output..."
 # that an earlier build left in payload/bin is not copied, and its old copy in build/output goes,
 # so build/output and MANIFEST.txt describe one build
 BUILT=""
-for f in hub_util hub_fetch hub_btstack hub_daemon hub_sntp hub_rf hub_sync sync register_ehci eth_fix mknod hub_usbwifi; do
+for f in hub_util hub_fetch hub_btstack hub_daemon hub_sntp hub_rf hub_usbwifi; do
     if [ -e "$BIN/$f" ] && { [ "$BIN/$f" -nt "$BUILD_STAMP" ] || \
             { [ -L "$BIN/$f" ] && [ "$BIN/$(readlink "$BIN/$f")" -nt "$BUILD_STAMP" ]; }; }; then
         cp -a "$BIN/$f" "$OUT/" 2>/dev/null || cp -f "$BIN/$f" "$OUT/"
@@ -387,4 +367,4 @@ if [ -n "$BUILT" ]; then
 fi
 
 echo "=== Build finished successfully! ==="
-ls -lh "$BIN"/hub_* "$BIN"/register_ehci "$BIN"/mknod 2>/dev/null || true
+ls -lh "$BIN"/hub_* 2>/dev/null || true

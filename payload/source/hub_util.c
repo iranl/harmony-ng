@@ -4,10 +4,6 @@
  * duplicate C runtime overhead on constrained SPI Flash.
  *
  * Supported subcommands / symlinks:
- *   - hub_sync / sync
- *   - mknod
- *   - register_ehci
- *   - eth_fix / hub_eth_fix
  *   - hub_sntp / sntp
  *   - hub_usbwifi / usbwifi (USB Wi-Fi setup, usb_wifi.c)
  *   - flash-image (kernel uImage to the kernel partitions, flash_image.c)
@@ -33,10 +29,7 @@
 #include <sys/mount.h>
 #include <sys/statvfs.h>
 #include <sys/reboot.h>
-#include <sys/syscall.h>
 #include <linux/if.h>
-#include <linux/sockios.h>
-#include <linux/ethtool.h>
 #include <mtd/mtd-user.h>
 
 #include "flash_image.h"
@@ -50,157 +43,9 @@
 #define __NR_sethostname (4000 + 148)
 #endif
 
-#ifndef ETHTOOL_SRXCSUM
-#define ETHTOOL_SRXCSUM 0x00000015
-#endif
-#ifndef ETHTOOL_STXCSUM
-#define ETHTOOL_STXCSUM 0x00000017
-#endif
-#ifndef ETHTOOL_SSG
-#define ETHTOOL_SSG     0x00000019
-#endif
-#ifndef ETHTOOL_STSO
-#define ETHTOOL_STSO    0x0000001f
-#endif
 
-/* =========================================================================
- * Subcommand: sync / hub_sync
- * ========================================================================= */
-static int run_sync(int argc, char **argv) {
-    (void)argc;
-    (void)argv;
-    sync();
-    return 0;
-}
 
-/* =========================================================================
- * Subcommand: mknod
- * ========================================================================= */
-static int run_mknod(int argc, char **argv) {
-    if (argc < 5) {
-        fprintf(stderr, "Usage: %s <path> <c|b> <major> <minor>\n", argv[0]);
-        return 1;
-    }
-    mode_t mode = 0666;
-    if (strcmp(argv[2], "c") == 0) mode |= S_IFCHR;
-    else if (strcmp(argv[2], "b") == 0) mode |= S_IFBLK;
-    else {
-        /* any other type used to create a regular file in place of the device node */
-        fprintf(stderr, "%s: type must be c or b, not '%s'\n", argv[0], argv[2]);
-        return 1;
-    }
-    unsigned int maj = (unsigned int)atoi(argv[3]);
-    unsigned int min = (unsigned int)atoi(argv[4]);
-    dev_t dev = ((maj & 0xfff) << 8) | (min & 0xff);
-    if (mknod(argv[1], mode, dev) < 0) {
-        perror("mknod");
-        return 1;
-    }
-    return 0;
-}
 
-/* =========================================================================
- * Subcommand: register_ehci
- * ========================================================================= */
-static int run_register_ehci(int argc, char **argv) {
-    (void)argc;
-    (void)argv;
-    int fd = open("/dev/mem", O_RDWR | O_SYNC);
-    if (fd < 0) {
-        perror("open /dev/mem");
-        return 1;
-    }
-
-    uint32_t slot_phys = 0x0000c990;
-    uint32_t orig_fn = 0;
-
-    if (lseek(fd, slot_phys, SEEK_SET) < 0 ||
-        read(fd, &orig_fn, sizeof(orig_fn)) != sizeof(orig_fn)) {
-        perror("read slot");
-        close(fd);
-        return 1;
-    }
-
-    printf("sys_call_table[148] at 0x%08x = 0x%08x (expected 0x8002fb4c)\n", slot_phys, orig_fn);
-    if (orig_fn != 0x8002fb4c) {
-        fprintf(stderr, "Slot mismatch! Aborting for safety.\n");
-        close(fd);
-        return 1;
-    }
-
-    uint32_t new_fn = 0x801267cc;
-    printf("Swapping slot to platform_device_register (0x%08x)...\n", new_fn);
-    if (lseek(fd, slot_phys, SEEK_SET) < 0 ||
-        write(fd, &new_fn, sizeof(new_fn)) != sizeof(new_fn)) {
-        perror("write slot");
-        close(fd);
-        return 1;
-    }
-
-    printf("Invoking syscall with &ar7240_usb_device (0x8023b808)...\n");
-    int res = syscall(__NR_sethostname, (void *)0x8023b808);
-    int err = errno;
-
-    printf("platform_device_register returned: %d, errno: %d (%s)\n", res, err, strerror(err));
-
-    printf("Restoring original sys_call_table slot...\n");
-    if (lseek(fd, slot_phys, SEEK_SET) < 0 ||
-        write(fd, &orig_fn, sizeof(orig_fn)) != sizeof(orig_fn)) {
-        perror("restore slot");
-        close(fd);
-        return 1;
-    }
-
-    close(fd);
-    printf("Done!\n");
-    return (res == 0) ? 0 : 1;
-}
-
-/* =========================================================================
- * Subcommand: eth_fix / hub_eth_fix
- * ========================================================================= */
-static int run_eth_fix(int argc, char **argv) {
-    const char *ifname = (argc > 1) ? argv[1] : "eth2";
-    int fd = socket(AF_INET, SOCK_DGRAM, 0);
-    if (fd < 0) {
-        perror("socket");
-        return 1;
-    }
-
-    struct ifreq ifr;
-    memset(&ifr, 0, sizeof(ifr));
-    strncpy(ifr.ifr_name, ifname, IFNAMSIZ - 1);
-
-    /* every offload is switched off on its own; the result says which ones failed (the
-     * success line used to be printed whatever the ioctl calls returned) */
-    static const struct { uint32_t cmd; const char *name; } offloads[] = {
-        { ETHTOOL_STXCSUM, "TX checksum offload" },
-        { ETHTOOL_SRXCSUM, "RX checksum offload" },
-        { ETHTOOL_SSG, "scatter-gather" },
-        { ETHTOOL_STSO, "TCP segmentation offload" },
-    };
-    int failed = 0;
-    for (size_t i = 0; i < sizeof(offloads) / sizeof(offloads[0]); i++) {
-        struct ethtool_value eval;
-        eval.cmd = offloads[i].cmd;
-        eval.data = 0;
-        ifr.ifr_data = (caddr_t)&eval;
-        if (ioctl(fd, SIOCETHTOOL, &ifr) == 0) {
-            printf("[+] %s: %s disabled\n", ifname, offloads[i].name);
-        } else {
-            fprintf(stderr, "[-] %s: could not disable %s: %s\n", ifname, offloads[i].name, strerror(errno));
-            failed++;
-        }
-    }
-
-    close(fd);
-    if (failed) {
-        fprintf(stderr, "[-] %s: %d of 4 offload settings could not be changed\n", ifname, failed);
-        return 1;
-    }
-    printf("[+] %s: All checksum and segmentation offloads disabled successfully\n", ifname);
-    return 0;
-}
 
 /* =========================================================================
  * Subcommand: sntp / hub_sntp
@@ -657,14 +502,6 @@ int main(int argc, char **argv) {
     const char *name = get_progname(argv[0]);
 
     /* Direct dispatch via symlink name */
-    if (strcmp(name, "hub_sync") == 0 || strcmp(name, "sync") == 0)
-        return run_sync(argc, argv);
-    if (strcmp(name, "mknod") == 0)
-        return run_mknod(argc, argv);
-    if (strcmp(name, "register_ehci") == 0)
-        return run_register_ehci(argc, argv);
-    if (strcmp(name, "eth_fix") == 0 || strcmp(name, "hub_eth_fix") == 0)
-        return run_eth_fix(argc, argv);
     if (strcmp(name, "hub_sntp") == 0 || strcmp(name, "sntp") == 0)
         return run_sntp(argc, argv);
     if (strcmp(name, "hub_usbwifi") == 0)
@@ -673,14 +510,6 @@ int main(int argc, char **argv) {
     /* Dispatch via subcommand: hub_util <command> [args...] */
     if (argc >= 2) {
         const char *cmd = argv[1];
-        if (strcmp(cmd, "sync") == 0 || strcmp(cmd, "hub_sync") == 0)
-            return run_sync(argc - 1, argv + 1);
-        if (strcmp(cmd, "mknod") == 0)
-            return run_mknod(argc - 1, argv + 1);
-        if (strcmp(cmd, "register_ehci") == 0)
-            return run_register_ehci(argc - 1, argv + 1);
-        if (strcmp(cmd, "eth_fix") == 0 || strcmp(cmd, "hub_eth_fix") == 0)
-            return run_eth_fix(argc - 1, argv + 1);
         if (strcmp(cmd, "sntp") == 0 || strcmp(cmd, "hub_sntp") == 0)
             return run_sntp(argc - 1, argv + 1);
         if (strcmp(cmd, "ota-verify") == 0)
@@ -702,10 +531,6 @@ int main(int argc, char **argv) {
     fprintf(stderr, "Harmony Hub Multi-Call Utility (hub_util)\n");
     fprintf(stderr, "Usage: %s <command> [args...]\n\n", name);
     fprintf(stderr, "Available commands:\n");
-    fprintf(stderr, "  sync          Flush filesystem buffers\n");
-    fprintf(stderr, "  mknod         Create block/character special devices\n");
-    fprintf(stderr, "  register_ehci Register EHCI host controller on Atheros AR9330\n");
-    fprintf(stderr, "  eth_fix       Disable offloads for USB Ethernet\n");
     fprintf(stderr, "  sntp          SNTP time synchronization client\n");
     fprintf(stderr, "  ota-verify    Check a signed OTA manifest and files against it\n");
     fprintf(stderr, "  flash-image   Write a kernel uImage to the kernel partitions\n");

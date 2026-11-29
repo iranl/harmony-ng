@@ -143,7 +143,7 @@ jobs:
           chmod +x build/*.sh
           ./build/compile_all.sh hub
           file payload/bin/hub_daemon payload/bin/hub_rf
-          ls -lh payload/bin/hub_* payload/bin/register_ehci payload/bin/eth_fix payload/bin/mknod
+          ls -lh payload/bin/hub_*
 
   test-mock-system:
     # Firmware code (Hub daemons, remote UI, device scripts, web UI) built and run on the host

@@ -106,6 +106,7 @@ usb_computer_attached() {
 set_usb_port_mode() {
   _mode="$1"
   [ -s "$WIFI_ADAPTER_FILE" ] && _mode=host
+  [ "$(cat "$USB_MODE_FILE" 2>/dev/null)" = "none" ] && [ "$_mode" = "device" ] && return 0
   echo "$_mode" > "$USB_MODE_FILE" 2>/dev/null || true
 }
 
@@ -329,22 +330,9 @@ start_eth() {
 
   echo 1 > /tmp/eth_conn_pipe 2>/dev/null || true
 
-  apply_eth_fix() {
-    local dev="$1"
-    [ -z "$dev" ] && return 0
-    FIX_BIN=""
-    for b in /data/harmony/bin/eth_fix /cache/bin/eth_fix /usr/sbin/eth_fix; do
-      if [ -x "$b" ]; then FIX_BIN="$b"; break; fi
-    done
-    [ -n "$FIX_BIN" ] && "$FIX_BIN" "$dev" >> "$LOG" 2>&1 || true
-  }
-
-  apply_eth_fix "$eth_if"
-
   if [ "$ETH_MODE" = "static" ] && [ -n "$ETH_IP" ]; then
     log "Configuring static IP $ETH_IP on $eth_if..."
     ifconfig "$eth_if" "$ETH_IP" netmask "${ETH_NETMASK:-255.255.255.0}" up >> "$LOG" 2>&1
-    apply_eth_fix "$eth_if"
     route del default dev "$eth_if" 2>/dev/null || true
     route del default dev ath0 2>/dev/null || true
     if [ -n "$ETH_GATEWAY" ]; then
@@ -366,7 +354,6 @@ start_eth() {
       sleep 1
     done
     if [ -n "$eth_ip" ]; then
-      apply_eth_fix "$eth_if"
       route del default dev ath0 2>/dev/null || true
       send_garp "$eth_if" "$eth_ip"
       set_state "$eth_if:ethernet:$eth_ip"
@@ -478,7 +465,7 @@ monitor_wifi() {
   fi
 
   # 2. Ensure wpa_supplicant is running
-  if ! ps | grep '[w]pa_supplicant' >/dev/null 2>&1; then
+  if ! pidof wpa_supplicant >/dev/null 2>&1; then
     log "wpa_supplicant died, restarting..."
     /usr/sbin/wpa_supplicant -s -iath0 -c "$WPA_CONF" >/dev/null 2>&1 &
     sleep 2
@@ -698,12 +685,7 @@ migrate_to_ethernet() {
   # Assign IP to Ethernet
   ifconfig "$eth_if" "$target_ip" netmask "$target_mask" up >> "$LOG" 2>&1
 
-  # Disable hardware checksum & segmentation offload on MIPS to prevent corrupted TCP checksums
-  FIX_BIN=""
-  for b in /data/harmony/bin/eth_fix /cache/bin/eth_fix /usr/sbin/eth_fix; do
-    if [ -x "$b" ]; then FIX_BIN="$b"; break; fi
-  done
-  [ -n "$FIX_BIN" ] && "$FIX_BIN" "$eth_if" >> "$LOG" 2>&1 || true
+
 
   # Explicitly configure default route
   while route del default 2>/dev/null; do :; done
