@@ -631,6 +631,8 @@ static int cc2544_probe(struct spi_device *spi)
 		return dev_err_probe(dev, PTR_ERR(c->dc), "dc-gpios\n");
 	spi->mode = SPI_MODE_0;
 	spi->bits_per_word = 8;
+	spi->cs_setup.value = 20;
+	spi->cs_setup.unit = SPI_DELAY_UNIT_USECS;
 	ret = spi_setup(spi);
 	if (ret)
 		return ret;

@@ -11,7 +11,7 @@ fi
 LOG=/tmp/harmony-init.log
 
 sync_fs() {
-  /data/harmony/bin/hub_sync 2>/dev/null || /cache/bin/sync 2>/dev/null || sync 2>/dev/null || true
+  sync 2>/dev/null || true
 }
 
 # / is a union over /data, so these are flash writes: a file is rewritten only when its content
@@ -203,11 +203,10 @@ rm -f /data/bin/sh /data/bin/ash /data/bin/busybox 2>/dev/null || true
 mkdir -p /data/harmony/bin /data/harmony/config /data/harmony/plugins /tmp/plugins 2>/dev/null || true
 if [ "$(readlink /cache/bin/busybox 2>/dev/null)" = /bin/busybox ]; then
   # Linux 6.18 system: its root file system has every applet in /bin, /sbin, /usr/bin and
-  # /usr/sbin. The applet links an earlier install made in /cache/bin go; /cache/bin/busybox and
-  # /cache/bin/sync stay (scripts call them by path).
+  # /usr/sbin. The applet links an earlier install made in /cache/bin go; /cache/bin/busybox stays.
   for _l in /cache/bin/*; do
     [ -L "$_l" ] || continue
-    case "${_l##*/}" in busybox|sync) continue ;; esac
+    case "${_l##*/}" in busybox) continue ;; esac
     case "$(readlink "$_l")" in /bin/busybox|/cache/bin/busybox|busybox) rm -f "$_l" ;; esac
   done
   link_if_changed /cache/bin/busybox /data/harmony/bin/busybox 2>/dev/null || true
@@ -265,7 +264,7 @@ if [ -n "$_sshd_bin" ] && [ -x "$_sshd_bin" ]; then
     cp /data/harmony/hub_sshd /usr/sbin/dropbear.new 2>/dev/null && chmod 755 /usr/sbin/dropbear.new &&
       mv -f /usr/sbin/dropbear.new /usr/sbin/dropbear
   fi
-  if ! ps | grep '[d]ropbear' >/dev/null 2>&1; then
+  if ! pidof dropbear >/dev/null 2>&1; then
     # not with this script's ignored SIGHUP: SSH sessions would inherit it. The wrapper directly
     # when /usr/sbin/dropbear could not be written
     if [ -x /usr/sbin/dropbear ] && [ -s /usr/sbin/dropbear ]; then
@@ -570,14 +569,13 @@ echo "$!" >> /tmp/harmony_supervisors.pid
 # appends (>>), so truncating in place is safe; the last 64 KB are kept in <log>.1. A log over
 # 256 KB is cut, looked at every 20 s: with RF debug logging on, hub_rf writes about 2 MB a minute.
 cap_log() {
-  # stock applets only (ls, awk): /cache and its extended BusyBox may not be there
-  _sz=$(ls -l "$1" 2>/dev/null | awk '{print $5}')
+  _sz=$(wc -c < "$1" 2>/dev/null)
   [ -n "$_sz" ] || _sz=0
   if [ "$_sz" -gt 262144 ] 2>/dev/null; then
     # keep the last 64 KB in <log>.1, then truncate in place. Without dd (only the extended
     # BusyBox has it) no tail is kept: a copy of the whole log doubled the RAM it took. The
     # stock ash has no "command" builtin, so dd is simply tried.
-    dd if="$1" of="$1.1" bs=1024 skip=$(expr "$_sz" / 1024 - 64) 2>/dev/null || rm -f "$1.1"
+    dd if="$1" of="$1.1" bs=1024 skip=$(( _sz / 1024 - 64 )) 2>/dev/null || rm -f "$1.1"
     : > "$1"
     echo "$(date) log capped: was ${_sz} bytes, last 64 KB in $1.1" >> "$1"
   fi

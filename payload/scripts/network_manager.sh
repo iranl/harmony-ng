@@ -209,7 +209,7 @@ ensure_wifi() {
   if ! ifconfig ath0 >/dev/null 2>&1; then
     /sbin/wlanconfig ath0 create wlandev wifi0 wlanmode sta 2>/dev/null || true
   fi
-  if ! ps | grep '[w]pa_supplicant' >/dev/null 2>&1; then
+  if ! pidof wpa_supplicant >/dev/null 2>&1; then
     /usr/sbin/wpa_supplicant -s -iath0 -c "$WPA_CONF" >/dev/null 2>&1 &
     sleep 2
   fi
@@ -475,7 +475,7 @@ monitor_wifi() {
   wpa_status=$(wpa_cli -i ath0 status 2>/dev/null)
   wpa_st=$(echo "$wpa_status" | grep '^wpa_state=' | cut -d= -f2)
   if [ "$wpa_st" != "COMPLETED" ]; then
-    wifi_disc_count=$(expr "$wifi_disc_count" + 1 2>/dev/null || echo 1)
+    wifi_disc_count=$(( ${wifi_disc_count:-0} + 1 ))
     if [ "$wifi_disc_count" -eq 3 ]; then
       log "Wi-Fi state is '$wpa_st' for 30s, requesting reconnect..."
       wpa_cli -i ath0 reconnect >/dev/null 2>&1 || true
@@ -505,7 +505,7 @@ monitor_wifi() {
       log "Wi-Fi is on a fallback network (id $wpa_id): scanning for the preferred one every few minutes"
       fallback_scan_cycle=0
     fi
-    fallback_scan_cycle=$(expr "$fallback_scan_cycle" + 1 2>/dev/null || echo 1)
+    fallback_scan_cycle=$(( ${fallback_scan_cycle:-0} + 1 ))
     if [ "$fallback_scan_cycle" -ge "${FALLBACK_SCAN_CYCLES:-100}" ]; then
       fallback_scan_cycle=0
       wpa_cli -i ath0 scan >/dev/null 2>&1 || true
@@ -538,7 +538,7 @@ monitor_wifi() {
         fi
         ;;
     esac
-    dhcp_fail_count=$(expr "$dhcp_fail_count" + 1 2>/dev/null || echo 1)
+    dhcp_fail_count=$(( ${dhcp_fail_count:-0} + 1 ))
     if ! pidof udhcpc >/dev/null 2>&1 || [ "$dhcp_fail_count" -ge 2 ]; then
       log "ath0 has no IP (fail count: $dhcp_fail_count), requesting DHCP lease..."
       kill -9 $(cat /var/run/udhcpc.ath0.pid 2>/dev/null) 2>/dev/null || killall -9 udhcpc 2>/dev/null || true
@@ -556,7 +556,7 @@ monitor_wifi() {
   esac
 
   # 5. Check Default Gateway connectivity every ~30 seconds (every 3rd cycle)
-  ping_check_cycle=$(expr "$ping_check_cycle" + 1 2>/dev/null || echo 1)
+  ping_check_cycle=$(( ${ping_check_cycle:-0} + 1 ))
   if [ "$ping_check_cycle" -ge 3 ]; then
     ping_check_cycle=0
     gw=$(route -n 2>/dev/null | awk '$1=="0.0.0.0" && $8=="ath0" {print $2}')
@@ -571,7 +571,7 @@ monitor_wifi() {
             ;;
           *)
             if [ "$gw_seen" = "1" ]; then
-              gw_fail_count=$(expr "$gw_fail_count" + 1 2>/dev/null || echo 1)
+              gw_fail_count=$(( ${gw_fail_count:-0} + 1 ))
               log "Gateway $gw ping failed ($gw_fail_count/5)"
               if [ "$gw_fail_count" -eq 3 ]; then
                 if [ "$ETH_MODE" = "static" ]; then
@@ -600,7 +600,7 @@ monitor_wifi() {
           [ -n "$gw" ] && route add default gw "$gw" dev ath0 2>/dev/null || true
           ;;
         *)
-          no_gw_count=$(expr "$no_gw_count" + 1 2>/dev/null || echo 1)
+          no_gw_count=$(( ${no_gw_count:-0} + 1 ))
           if [ "$no_gw_count" -ge 2 ]; then
             if [ "$ETH_MODE" = "static" ] && [ -n "$ETH_GATEWAY" ]; then
               log "Restoring default gateway $ETH_GATEWAY on ath0..."
