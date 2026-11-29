@@ -631,6 +631,10 @@ static int write_channel(const ota_channel_t *ch) {
 }
 
 cJSON *ota_update_channel_set(const cJSON *params, int *code) {
+    return ota_update_channel_set_unless(params, code, NULL);
+}
+
+cJSON *ota_update_channel_set_unless(const cJSON *params, int *code, const char *dev_refusal) {
     cJSON *st = cJSON_CreateObject();
     *code = 200;
     const cJSON *jch = params ? cJSON_GetObjectItemCaseSensitive(params, "channel") : NULL;
@@ -663,6 +667,7 @@ cJSON *ota_update_channel_set(const cJSON *params, int *code) {
     }
     if (ota_channel_is_dev(&want)) {
         const char *refusal = dev_channel_refusal();
+        if (!refusal && dev_refusal) refusal = dev_refusal;
         if (refusal) {
             *code = ota_dev_keys_built_in() <= 0 ? 400 : 403;
             cJSON_AddBoolToObject(st, "ok", 0);

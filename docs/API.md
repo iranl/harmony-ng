@@ -3020,8 +3020,12 @@ fields:
 `branch`, or a value such as `pr:317`) and answers with its fields (`channel`, `channel_value`,
 `channel_pr`, `channel_branch`), or its error code: admin only (a user-role token gets `403`), a
 development channel refused while authentication is off (`403`) or without a development key
-(`400`), `409` while an update runs. MQTT commands run as admin; the authentication rule applies
-to them too.
+(`400`), `409` while an update runs. MQTT commands run as admin (the broker is trusted, the
+Hub's accounts do not count there), and the authentication rule applies to them too. Over MQTT a
+development channel is also refused (`403`) unless the Hub logs in to the broker with a user name
+and a password (MQTT settings): a broker without accounts lets every device on the network
+publish commands, like a Hub with authentication off. Going back to `stable` or `beta` over MQTT
+always works, and `update_apply` only installs what the channel already chosen offers.
 ```json
 {"action": "update_channel", "channel": "pr", "pr": 317, "msgId": 44}
 ```

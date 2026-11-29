@@ -154,6 +154,12 @@ branch builds; closed pull requests and deleted branches go; 250 MB in all. To k
   daemon start with authentication off, or set when authentication is turned off (or the last
   account removed, or a restore without accounts), goes back to `stable`: the channel file, the
   one-shot marker and the last check are removed, so `update.sh` stops using it too.
+- MQTT commands run as admin whatever the Hub's accounts say (the broker is trusted). A broker
+  without accounts is a network without accounts, so the `update_channel` action over MQTT
+  refuses a development channel unless the Hub logs in to the broker with a user name and a
+  password (MQTT settings). Going back to stable or beta over MQTT always works; `update_apply`
+  installs only what the channel already chosen offers. Whoever holds the broker login can still
+  move the Hub to a development channel: treat it like an admin account.
 - A remote image that `hub_rf` keeps in `/tmp` after a transfer that can be resumed (a sleeping
   remote, a lost acknowledgement) is sent again without a new manifest check. So a channel change
   and the reset to stable remove it, and `hub_rf` records next to it the channel it was checked

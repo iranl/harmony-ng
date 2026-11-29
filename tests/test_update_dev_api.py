@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The update API on development channels (docs/DEV_BUILDS.md), on the test daemon (ports 9150-9153).
+"""The update API on development channels (docs/DEV_BUILDS.md), on the test daemon (ports 9150-9155).
 
 - with authentication off every LAN client is an admin: the development channels, the build list,
   and check and apply on a development channel are refused (403), as the plugin routes are; stable
@@ -18,7 +18,10 @@
 - GET /api/update-dev-builds keeps only checked fields of the (unsigned) list: entries of another
   platform, another kind or a version without a fourth field go, a title keeps its text without
   control characters, a bad commit id is null;
-- the update_channel action of the command channel answers as the route.
+- the update_channel action of the command channel answers as the route;
+- over MQTT the Hub's accounts do not count (the broker is trusted): a development channel is
+  refused (403) unless the Hub logs in to the broker with a user name and password; stable and
+  beta always work.
 """
 
 import base64
@@ -30,8 +33,9 @@ import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from hub_harness import HubHarness, WsClient, build_mock_lib  # noqa: E402
+from mock_mqtt import MockBroker, MockClient  # noqa: E402
 
-PORT_OFF, PORT_ON, PORT_NOKEY, PORT_WS = 9150, 9151, 9152, 9153
+PORT_OFF, PORT_ON, PORT_NOKEY, PORT_WS, PORT_MQTT_OPEN, PORT_MQTT_LOGIN = 9150, 9151, 9152, 9153, 9154, 9155
 SHA = "0123456789abcdef0123456789abcdef01234567"
 failures = []
 
@@ -286,6 +290,51 @@ def main():
             m = action({"action": "update_channel", "channel": "pr", "pr": -1, "msgId": 8})
             check(m and m.get("ok") is False and m.get("code") == 400, "action: a bad value is 400", m)
             ws.close()
+
+        print("[-] The update_channel action over MQTT")
+        base = "harmony/devota"
+        for port, login in ((PORT_MQTT_OPEN, False), (PORT_MQTT_LOGIN, True)):
+            broker = MockBroker()
+            cfg = {"enabled": True, "host": "127.0.0.1", "port": broker.port, "baseTopic": base,
+                   "clientId": "harmony-devota", "haDiscovery": False}
+            if login:
+                cfg.update(username="hub", password="brokerpass")
+            what = "a broker with a login" if login else "an open broker"
+            try:
+                with HubHarness(port=port, env=dict(env, HARMONY_MQTT_LIVE="1"),
+                                extra_config_files={"users.json": USERS}, extra_data_files={"mqtt.json": cfg}):
+                    cl = MockClient("127.0.0.1", broker.port, "devota-test")
+                    cl.subscribe(base + "/cmd/response")
+                    cl.subscribe(base + "/hub")
+                    cl.wait_for(base + "/hub", 10)  # the Hub is connected and subscribed
+
+                    def mqtt_action(body):
+                        cl.publish(base + "/cmd", json.dumps(body), qos=1)
+                        m = cl.wait_for(base + "/cmd/response", 5, lambda p: json.loads(p).get("id") == body["id"])
+                        return json.loads(m[1]) if m else None
+
+                    write(channel, "beta\n")
+                    m = mqtt_action({"id": "d1", "action": "update_channel", "channel": "nightly"})
+                    if login:
+                        check(m and m.get("ok") is True and read(channel) == "nightly\n", "%s: nightly over MQTT" % what, m)
+                    else:
+                        check(m and m.get("ok") is False and m.get("code") == 403 and "user name and password" in str(m.get("error"))
+                              and read(channel) == "beta\n", "%s: nightly over MQTT refused (403), nothing changed" % what, m)
+                        m = mqtt_action({"id": "d2", "action": "update_channel", "channel": "pr", "pr": 317})
+                        check(m and m.get("code") == 403 and read(channel) == "beta\n", "%s: pr over MQTT refused" % what, m)
+                        m = mqtt_action({"id": "d3", "action": "update_channel", "channel": "pr", "pr": 0})
+                        check(m and m.get("code") == 400, "%s: a bad value is still 400" % what, m)
+                        write(channel, "nightly\n")  # chosen from the web UI
+                        m = mqtt_action({"id": "d4", "action": "update_channel", "channel": "stable"})
+                        check(m and m.get("ok") is True and read(channel) is None, "%s: back to stable over MQTT" % what, m)
+                        m = mqtt_action({"id": "d5", "action": "update_channel", "channel": "beta"})
+                        check(m and m.get("ok") is True and read(channel) == "beta\n", "%s: beta over MQTT" % what, m)
+                    cl.close()
+            finally:
+                broker.close()
+                for p in (channel, switch):
+                    if os.path.exists(p):
+                        os.unlink(p)
     finally:
         shutil.rmtree(d, ignore_errors=True)
     if failures:

@@ -21,6 +21,9 @@ cJSON *ota_update_apply_blocked(void);
  * key), 403 (a development channel while authentication is off), 409 (an update runs), 500.
  * A change writes the one-shot marker of a development channel and drops the last check. */
 cJSON *ota_update_channel_set(const cJSON *params, int *code);
+/* The same, with one more reason to refuse a development channel (403, with this error; NULL for
+ * none): the command channel over a broker without accounts (hub_cmd.c) */
+cJSON *ota_update_channel_set_unless(const cJSON *params, int *code, const char *dev_refusal);
 /* A development channel set while authentication is off goes back to stable (returns 1 when it
  * did). Called at daemon start and after every change of the user accounts. */
 int ota_channel_drop_dev_if_auth_off(void);

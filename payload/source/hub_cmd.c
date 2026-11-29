@@ -744,9 +744,15 @@ cJSON *hub_cmd_execute_from(const cJSON *req, int role, int origin) {
     }
     if (strcmp(action, "update_channel") == 0) {
         /* POST /api/update-channel: the same code (admin; development channels refused while
-         * authentication is off) */
+         * authentication is off). Over MQTT the Hub's accounts do not count (the broker is
+         * trusted): a broker without accounts is a LAN without accounts, so a development channel
+         * also needs the Hub to log in to the broker. Back to stable or beta always works. */
         int code = 200;
-        cJSON *rest = ota_update_channel_set(req, &code);
+        const char *mqtt_refusal = NULL;
+        if (origin == HUB_CMD_ORIGIN_MQTT && !hub_mqtt_broker_has_login())
+            mqtt_refusal = "A development build channel is chosen over MQTT only when the Hub logs in to the broker with a user name and "
+                           "password (MQTT settings): with an open broker every device on the network could choose one";
+        cJSON *rest = ota_update_channel_set_unless(req, &code, mqtt_refusal);
         cJSON *r = ack_with(req, action, code, rest);
         cJSON_Delete(rest);
         return r;
