@@ -792,6 +792,31 @@ int wifi_config_fallbacks(char ssids[][WIFI_SSID_MAX + 1], int max) {
     return n;
 }
 
+/* The ids the running wpa_supplicant gives the network (list_networks), read before the files
+ * change: removing a network it is not on does not touch the link. -1 when the name is one
+ * wpa_cli prints escaped (a quote, a backslash, a control byte): then it has to read the files
+ * again instead, which drops the link for a moment. */
+static int wifi_supplicant_ids(const char *ssid, int *ids, int max) {
+    for (const unsigned char *c = (const unsigned char *)ssid; *c; c++)
+        if (*c < 32 || *c >= 127 || *c == '"' || *c == '\\') return -1;
+    char pbuf[256], cmd[400], line[256];
+    snprintf(cmd, sizeof(cmd), "%s -i ath0 list_networks 2>/dev/null", wifi_config_path(WIFI_CLI_PATH, pbuf, sizeof(pbuf)));
+    FILE *f = popen(cmd, "r");
+    if (!f) return 0;
+    int n = 0;
+    /* "network id / ssid / bssid / flags", then "<id>\t<ssid>\t<bssid>\t<flags>" */
+    while (fgets(line, sizeof(line), f)) {
+        char *tab = strchr(line, '\t');
+        if (!tab || line[0] < '0' || line[0] > '9') continue;
+        char *name = tab + 1, *end = strchr(name, '\t');
+        if (!end) continue;
+        *end = '\0';
+        if (strcmp(name, ssid) == 0 && n < max) ids[n++] = atoi(line);
+    }
+    pclose(f);
+    return n;
+}
+
 static int wifi_forget_locked(const char *ssid, char *err, size_t err_len) {
     char c1[256], c2[256];
     const char *conf = wifi_config_path(WIFI_CONF_PATH, c1, sizeof(c1));
@@ -817,6 +842,8 @@ static int wifi_forget_locked(const char *ssid, char *err, size_t err_len) {
                                         : "The Hub is connected to this network now: it cannot be forgotten");
         return WIFI_FORGET_IN_USE;
     }
+    int ids[WIFI_MAX_BLOCKS];
+    int nids = wifi_supplicant_ids(ssid, ids, WIFI_MAX_BLOCKS);
     /* the file without that block: from its network={ line to the line after its brace */
     const struct wifi_block *b = &pb[order[hit]];
     const char *start = b->body;
@@ -842,8 +869,13 @@ static int wifi_forget_locked(const char *ssid, char *err, size_t err_len) {
         snprintf(err, err_len, "Could not write the Wi-Fi configuration (flash full?)");
         return WIFI_FORGET_WRITE;
     }
-    /* the running wpa_supplicant drops it too (and comes back on the network in use) */
-    wifi_cli("reconfigure");
+    /* the running wpa_supplicant drops it too */
+    if (nids < 0) wifi_cli("reconfigure");
+    for (int i = 0; i < nids; i++) {
+        char args[48];
+        snprintf(args, sizeof(args), "remove_network %d", ids[i]);
+        wifi_cli(args);
+    }
     return 0;
 }
 

@@ -2549,8 +2549,9 @@ Saves Wi-Fi credentials to `/etc/wpa_supplicant.conf` and `/etc/wpa_supplicant.a
 
 #### `POST /api/wifi-forget`
 Removes a stored fallback network (one listed in `wifi_fallbacks` of `GET /api/network-status`)
-from both wpa_supplicant files and from the running wpa_supplicant (it reconfigures, so the link
-drops for a moment). Admin only.
+from both wpa_supplicant files and from the running wpa_supplicant (by its network id, so the link
+stays up; for a name with a quote, a backslash or a control byte it reads the files again, which
+drops the link for a moment). Admin only.
 - **Request Body**: `{"ssid": "OldNetwork"}`
 - **Response `200 OK`**: `{"ok": true, "message": "Wi-Fi network forgotten"}`
 - **Response `400`**: no SSID, or the SSID is the Hub's own network (the first one: save another

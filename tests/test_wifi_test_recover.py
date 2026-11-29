@@ -8,7 +8,8 @@ wpa_cli (a script, see test_usb_wifi.py) and the test lock live there. Checks:
 - POST /api/wifi-test with a wrong password on a Hub with no Wi-Fi file before: 400 with the
   reason, and neither file exists afterwards (the candidate, password included, is removed);
 - GET /api/network-status lists the stored fallback networks (wifi_fallbacks) and
-  POST /api/wifi-forget removes one from both files and reconfigures wpa_supplicant; the Hub's
+  POST /api/wifi-forget removes one from both files and from the running wpa_supplicant (by its
+  id, no reconnect); the Hub's
   own network and an SSID that is not stored are refused;
 - a save next to a previous file too large to keep stores the new network alone (200);
 - keep_password (empty password) takes the stored key of the network being saved, not the first
@@ -100,7 +101,8 @@ def main():
             st, r = hub.http_post("/api/wifi-forget", {"ssid": "OldNet"})
             check(st == 200 and "OldNet" not in conf.read_text() and conf.read_text() == ath0.read_text()
                   and '"NewNet"' in conf.read_text(), "the fallback is removed from both files", (st, r, conf.read_text()))
-            check("reconfigure" in log.read_text(), "wpa_supplicant reads the files again", log.read_text())
+            check("remove_network 1" in log.read_text() and "reconfigure" not in log.read_text(),
+                  "the running wpa_supplicant drops it by its id, without a reconnect", log.read_text())
             st, r = hub.http_get("/api/network-status")
             check(r.get("wifi_fallbacks") == [], "no fallback listed any more", r.get("wifi_fallbacks"))
 

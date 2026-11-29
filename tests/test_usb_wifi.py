@@ -72,6 +72,9 @@ open=$(echo "$first" | grep -c 'key_mgmt=NONE')
 case "$3" in
   ping) [ -f "$ROOT/no_supplicant" ] || echo PONG ;;
   reconfigure|remove_network|disconnect) echo OK ;;
+  list_networks)
+    echo "network id / ssid / bssid / flags"
+    awk '/^network=\{/ {i++} /^[[:space:]]*ssid="/ {s=$0; sub(/^[[:space:]]*ssid="/, "", s); sub(/"$/, "", s); printf "%d\t%s\tany\t\n", i - 1, s}' "$CONF" 2>/dev/null ;;
   status)
     if [ -f "$ROOT/no_wpa" ]; then exit 1; fi
     if [ "$psk" = "goodpassword" ] || [ "$psk" = "oldpassword1" ] || { [ "$open" = 1 ] && [ "$ssid" = "OpenNet" ]; }; then
