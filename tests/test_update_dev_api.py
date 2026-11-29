@@ -158,7 +158,12 @@ def main():
             write(latest, cur + ".57\n")
             st, r = hub.http_get("/api/update-status", headers=ADMIN)
             check(r.get("update_available") is True and r.get("remote_version") == cur + ".57", "a newer nightly is offered", r)
-            older = "%s.%s.%d.99" % (maj, mi, int(pa) - 1) if int(pa) > 0 else "%s.%d.9.99" % (maj, int(mi) - 1)
+            if int(pa) > 0:
+                older = "%s.%s.%d.99" % (maj, mi, int(pa) - 1)
+            elif int(mi) > 0:
+                older = "%s.%d.9.99" % (maj, int(mi) - 1)
+            else:  # x.0.0 (main's VERSION right after a major bump)
+                older = "%d.9.9.99" % (int(maj) - 1)
             write(latest, older + "\n")
             st, r = hub.http_get("/api/update-status", headers=ADMIN)
             check(r.get("update_available") is True, "an older nightly right after the change (marker): offered", r)
