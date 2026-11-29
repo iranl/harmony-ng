@@ -80,8 +80,10 @@ int wifi_config_merge(char *out, size_t len, const char *new_text, const char *p
  * changed then). Refused at once when another test or apply runs. */
 int wifi_config_test(const char *ssid, const char *psk, int is_open, int hidden, char *err, size_t err_len);
 
-/* Writes both wpa_supplicant files; apply 1 = then "wpa_cli reconfigure" in the background.
- * 0 or -1 (flash full: both files keep their old content). */
+/* Writes both wpa_supplicant files (under the test lock); apply 1 = then "wpa_cli reconfigure"
+ * in the background. 0, -1 (flash full: both files keep their old content) or WIFI_SAVE_BUSY
+ * (a Wi-Fi test or forget runs: nothing written). */
+#define WIFI_SAVE_BUSY -2
 int wifi_config_save(const char *ssid, const char *psk, int is_open, int hidden, int apply);
 
 /* Test, then save, under one lock (the USB setup): 0 when the network works and was saved;

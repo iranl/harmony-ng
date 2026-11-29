@@ -489,9 +489,13 @@ int http_api_network_handle(int client_fd, const char *method, const char *clean
 
                 /* both files or neither (wifi_config.c); a failed save keeps the old ones */
                 int reboot_after = strcmp(app_mode, "reboot") == 0;
-                if (wifi_config_save(raw_ssid, esc_pass, is_open, is_hidden, should_apply && !reboot_after) != 0) {
+                int saved = wifi_config_save(raw_ssid, esc_pass, is_open, is_hidden, should_apply && !reboot_after);
+                if (saved != 0) {
                     cJSON_Delete(params);
-                    send_json_error(client_fd, 500, "Could not save the Wi-Fi settings (flash full?)");
+                    if (saved == WIFI_SAVE_BUSY)
+                        send_json_error(client_fd, 409, "Another Wi-Fi test is running, try again in a few seconds");
+                    else
+                        send_json_error(client_fd, 500, "Could not save the Wi-Fi settings (flash full?)");
                     close(client_fd);
                     return 1;
                 }

@@ -707,7 +707,7 @@ int wifi_config_test(const char *ssid, const char *psk, int is_open, int hidden,
     return rc;
 }
 
-int wifi_config_save(const char *ssid, const char *psk, int is_open, int hidden, int apply) {
+static int wifi_save_locked(const char *ssid, const char *psk, int is_open, int hidden, int apply) {
     char text[1024], merged[WIFI_TEXT_MAX];
     if (wifi_config_text(text, sizeof(text), ssid, psk, is_open, hidden) != 0) return -1;
     char conf_buf[256], ath0_buf[256];
@@ -742,6 +742,16 @@ int wifi_config_save(const char *ssid, const char *psk, int is_open, int hidden,
     return 0;
 }
 
+int wifi_config_save(const char *ssid, const char *psk, int is_open, int hidden, int apply) {
+    /* read, merge, write under the lock: a forget or a test at the same moment would write back
+     * the file this save just changed, or the other way round */
+    int lock = wifi_lock_take();
+    if (lock < 0) return WIFI_SAVE_BUSY;
+    int rc = wifi_save_locked(ssid, psk, is_open, hidden, apply);
+    wifi_lock_release(lock);
+    return rc;
+}
+
 int wifi_config_apply(const char *ssid, const char *psk, int is_open, int hidden, char *err_msg, size_t err_len) {
     if (wifi_check_values(ssid, psk, is_open, err_msg, err_len) != 0) return -1;
     int lock = wifi_lock_take();
@@ -752,7 +762,7 @@ int wifi_config_apply(const char *ssid, const char *psk, int is_open, int hidden
     int rc = wifi_test_run(ssid, psk, is_open, hidden, err_msg, err_len);
     /* the test left wpa_supplicant on this very configuration: save it without another
      * reconfigure, which would drop the new link for a moment */
-    if (rc == 0 && wifi_config_save(ssid, psk, is_open, hidden, 0) != 0) {
+    if (rc == 0 && wifi_save_locked(ssid, psk, is_open, hidden, 0) != 0) {
         if (err_msg && err_len) snprintf(err_msg, err_len, "Could not save the Wi-Fi settings (flash full?)");
         rc = -1;
     }

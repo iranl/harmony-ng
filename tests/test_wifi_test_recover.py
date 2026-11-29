@@ -13,6 +13,7 @@ wpa_cli (a script, see test_usb_wifi.py) and the test lock live there. Checks:
   own network and an SSID that is not stored are refused;
 - saves without a test through the USB adapter (band unknown): a new network is tagged 5 GHz,
   so a network stored before the tags keeps the 2.4 GHz slot; that network saved again keeps no tag;
+- a save while another process holds the Wi-Fi lock (a test or forget): 409, nothing written;
 - a save next to a previous file too large to keep stores the new network alone (200);
 - wifi_fallbacks stays valid UTF-8: a UTF-8 name as it is, a Latin-1 name or one with a control
   byte in wpa_cli's escaped form, which forget takes;
@@ -204,6 +205,13 @@ def main():
             hub.http_post("/api/wifi-save", {"ssid": "OldNet", "password": "newpassword1", "apply": "save"})
             check(blocks()[0] == ('"OldNet"', ""), "the untagged network saved again keeps no tag", blocks())
             adapter.unlink()
+
+            # a save while a test or forget holds the lock
+            before = conf.read_text()
+            with open(root / "tmp" / "harmony_wifi_test.lock", "a+") as lk:
+                fcntl.flock(lk, fcntl.LOCK_EX)
+                st, r = hub.http_post("/api/wifi-save", {"ssid": "Racer", "password": "goodpassword", "apply": "save"})
+            check(st == 409 and conf.read_text() == before, "a save while the Wi-Fi lock is held: 409, nothing written", (st, r))
 
             # a previous file too large to keep next to the new network: the new one alone,
             # not "flash full?"
