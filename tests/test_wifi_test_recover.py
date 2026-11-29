@@ -12,6 +12,8 @@ wpa_cli (a script, see test_usb_wifi.py) and the test lock live there. Checks:
   id, no reconnect); the Hub's
   own network and an SSID that is not stored are refused;
 - a save next to a previous file too large to keep stores the new network alone (200);
+- a name wpa_cli prints escaped (Café as Caf\xc3\xa9): forget still refuses the network the Hub
+  is connected to, and drops a fallback by its id from list_networks (no reconnect);
 - the forget route under AddressSanitizer: no read after free, a name not stored gets 404, no
   or an empty SSID 400 (the route used to read the SSID after freeing the request);
 - keep_password (empty password) takes the stored key of the network being saved, not the first
@@ -35,6 +37,20 @@ ASAN_PORT = 9176
 ASAN_BIN = os.path.join(BUILD_DIR, "hub_daemon_test_asan")
 TWO_NETS = ('ctrl_interface=/var/run/wpa_supplicant\nupdate_config=1\n\nnetwork={\n\tssid="NewNet"\n'
             '\tpsk="goodpassword"\n\tpriority=2\n}\n\nnetwork={\n\tssid="OldNet"\n\tpsk="oldpassword1"\n\tpriority=1\n}\n')
+# wpa_cli whose status and list_networks are files the test writes (wpa_supplicant prints names
+# escaped there, as wpa_ssid_txt() does)
+SCRIPTED_CLI = r'''#!/bin/sh
+ROOT="@ROOT@"
+echo "$*" >> "$ROOT/wpa_cli.log"
+case "$3" in
+  ping) echo PONG ;;
+  status) cat "$ROOT/status" 2>/dev/null ;;
+  list_networks) cat "$ROOT/list" 2>/dev/null ;;
+  *) echo OK ;;
+esac
+'''
+CAFE = ('ctrl_interface=/var/run/wpa_supplicant\nupdate_config=1\n\nnetwork={\n\tssid="Own5"\n'
+        '\tpsk="own5password"\n\tpriority=2\n}\n\nnetwork={\n\tssid="Caf\u00e9"\n\tpsk="cafepassword"\n\tpriority=1\n}\n')
 CANDIDATE = 'ctrl_interface=/var/run/wpa_supplicant\nupdate_config=1\n\nnetwork={\n\tssid="FarAway"\n\tpsk="unreachable1"\n}\n'
 
 
@@ -114,6 +130,27 @@ def main():
                   "the running wpa_supplicant drops it by its id, without a reconnect", log.read_text())
             st, r = hub.http_get("/api/network-status")
             check(r.get("wifi_fallbacks") == [], "no fallback listed any more", r.get("wifi_fallbacks"))
+
+            # a name wpa_cli prints escaped
+            cli = root / "usr" / "sbin" / "wpa_cli"
+            plain_cli = cli.read_text()
+            cli.write_text(SCRIPTED_CLI.replace("@ROOT@", str(root)))
+            conf.write_text(CAFE)
+            ath0.write_text(CAFE)
+            (root / "status").write_text("ssid=Caf\\xc3\\xa9\nid=1\nwpa_state=COMPLETED\n")
+            st, r = hub.http_post("/api/wifi-forget", {"ssid": "Caf\u00e9"})
+            check(st == 400 and conf.read_text() == CAFE, "forget refuses the network in use, also with an escaped name", (st, r))
+            (root / "status").write_text("ssid=Own5\nid=0\nwpa_state=COMPLETED\n")
+            (root / "list").write_text("network id / ssid / bssid / flags\n0\tOwn5\tany\t[CURRENT]\n1\tCaf\\xc3\\xa9\tany\t\n")
+            log.write_text("")
+            st, r = hub.http_post("/api/wifi-forget", {"ssid": "Caf\u00e9"})
+            for _ in range(30):
+                if "remove_network" in log.read_text() or "reconfigure" in log.read_text():
+                    break
+                time.sleep(0.1)
+            check(st == 200 and "Caf" not in conf.read_text() and "remove_network 1" in log.read_text()
+                  and "reconfigure" not in log.read_text(), "an escaped fallback is dropped by its id", (st, r, log.read_text()))
+            cli.write_text(plain_cli)
 
             # keep_password: the key of the network saved (Home24 is a fallback below Fast5)
             fast_home = ('ctrl_interface=/var/run/wpa_supplicant\nupdate_config=1\n\nnetwork={\n\tssid="Fast5"\n'

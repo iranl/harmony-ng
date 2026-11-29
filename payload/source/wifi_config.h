@@ -90,7 +90,7 @@ int wifi_config_apply(const char *ssid, const char *psk, int is_open, int hidden
 struct wifi_status {
     int completed;          /* wpa_state=COMPLETED */
     char wpa_state[32];
-    char ssid[64];
+    char ssid[132];         /* as wpa_cli prints it: escaped like wpa_ssid_txt() (\", \\, \xHH) */
     char key_mgmt[32];
     char ip[32];            /* empty when ath0 has no address */
 };
