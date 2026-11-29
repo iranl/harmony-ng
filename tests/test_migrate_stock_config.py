@@ -34,7 +34,7 @@ def press(*names):
 DEVICE_LIST = {"DevicesWithFeatures": [
     {"Device": {"Id-": TV, "Name": "TV", "Transport": 33, "ControlPort": 7, "PressMinRepeats": 1},
      "Commands": [ir(n) for n in ("PowerOn", "PowerOff", "Exit", "InputTv", "InputHdmi2", "Mute", "VolumeUp",
-                                  "VolumeDown", "ChannelUp", "Return", "Select", "SmartHub")]
+                                  "VolumeDown", "ChannelUp", "Return", "Select", "SmartHub", "1", "2", "-", "ENT")]
      + [ir("HIDDirectionUp", 32)],
      "DeviceFeatures": [
          {"__type": "InputFeature", "InputType": 1, "InputDelay": 0,
@@ -100,6 +100,13 @@ MAP_LIST = {"ButtonMaps": [
         soft(1, TV, "Exit"),
         soft(0, TV, "SmartHub"),
         soft(0, TV, "Mute", group=2),
+        # The stock number pad: FunctionGroupType 2 buttons named after their key
+        soft(1, TV, "1", group=2),
+        soft(2, TV, "2", group=2),
+        soft(10, TV, "-", group=2),
+        soft(12, TV, "ENT", group=2),
+        # A digit outside the pad group stays an on-screen button
+        soft(2, TV, "2"),
         {"__type": "GestureRemoteButton", "ButtonKey": "SwipeUp",
          "ButtonAction": {"__type": "ButtonCommandAction", "DeviceId-": SOUNDBAR, "CommandName": "VolumeUp"}},
     ]},
@@ -186,8 +193,18 @@ class StockMigrationTest(unittest.TestCase):
         self.assertEqual(m["Menu"]["command"], "SmartHub")
         self.assertNotIn("TelevisionPower", m)
         self.assertTrue(self.warned("stock key 'TelevisionPower' has no hub_rf button name"))
-        self.assertEqual([b["label"] for b in m["screen_buttons"]], ["SmartHub", "Exit", "Mute"])
+        self.assertEqual([b["label"] for b in m["screen_buttons"]], ["SmartHub", "Exit", "2", "Mute"])
         self.assertTrue(self.warned("1 gestures, 1 long/double presses"))
+
+    def test_stock_number_pad(self):
+        watch_id = self.activities["Watch TV"]["id"]
+        m = self.slot1["activities"][watch_id]
+        pad = {k: (v["deviceId"], v["command"]) for k, v in m.items() if k.startswith("Number")}
+        self.assertEqual(pad, {"Number1": ("1", "1"), "Number2": ("1", "2"), "NumberPlus": ("1", "-"),
+                               "NumberEnter": ("1", "ENT")})
+        # The pad buttons are keys, not on-screen buttons
+        self.assertNotIn("ENT", [b["command"] for b in m["screen_buttons"]])
+        self.assertEqual([b["command"] for b in m["screen_buttons"]].count("2"), 1)
 
     def test_stock_device_map(self):
         self.assertEqual(self.slot1["devices"]["1"]["Back"]["command"], "Return")

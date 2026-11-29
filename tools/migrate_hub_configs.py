@@ -61,6 +61,14 @@ _HUB_BUTTON_BY_LOWER = {n.lower(): n for n in HUB_BUTTON_NAMES}
 # Stock MapList ButtonKey names that differ from hub_rf's names (compared case-insensitively)
 STOCK_BUTTON_KEY_ALIASES = {"prevchannel": "Back"}
 
+# The stock touchscreen remote builds an activity's number pad from its soft buttons of
+# FunctionGroupType 2, by command name (case-insensitive). hub_rf has the pad's keys as the hard
+# keys Number0..Number9, NumberPlus (the dash key) and NumberEnter of the activity's key map.
+STOCK_NUMPAD_GROUP = 2
+STOCK_NUMPAD_KEYS = {str(d): f"Number{d}" for d in range(10)}
+STOCK_NUMPAD_KEYS.update({n: "NumberPlus" for n in ("-", ".", "*", "numberplus")})
+STOCK_NUMPAD_KEYS.update({n: "NumberEnter" for n in ("enter", "numberenter", "#", "ent")})
+
 # The config push carries 255 entries per remote (RF_BUTTON_LIST_MAX in rf_proto.h); room is kept
 # for the activity start/stop keys, so 240 of them are on-screen buttons (rf_button_list.c)
 SCREEN_BUTTONS_PER_REMOTE = 240
@@ -705,7 +713,9 @@ def generate_stock_remote_maps(map_list_path: str, devices_obj: Dict[str, Any], 
     """Convert the stock MapList.json ButtonMaps into hub_rf remote maps, one per stock remote.
 
     Activity maps become activities -> id -> button, device maps (device browser) become
-    devices -> id -> button, an activity's screen buttons become its screen_buttons list. A
+    devices -> id -> button, an activity's screen buttons become its screen_buttons list, except
+    its number pad buttons (FunctionGroupType 2, commands 0-9, the dash and Enter: see
+    STOCK_NUMPAD_KEYS), which bind its keys Number0..Number9, NumberPlus and NumberEnter. A
     remote's Root map (the keys with nothing running) becomes the "-1" entry, and a key that
     starts an activity (a Companion's or Smart Control's activity keys) an activity_start entry.
     Only those keys are kept from a Root map: hub_rf also uses "-1" for any key the running
@@ -742,6 +752,7 @@ def generate_stock_remote_maps(map_list_path: str, devices_obj: Dict[str, Any], 
         label = "root map" if kind == "Root" else f"{kind.lower()} {ctx}"
         dropped: Dict[str, int] = {}
         soft = []
+        numpad: Dict[str, Dict[str, Any]] = {}
         root_commands = 0
 
         for b in bm.get("Buttons") or []:
@@ -780,13 +791,23 @@ def generate_stock_remote_maps(map_list_path: str, devices_obj: Dict[str, Any], 
                 if b.get("ButtonLongPressAction") or b.get("ButtonDoublePressAction"):
                     dropped["long/double presses"] = dropped.get("long/double presses", 0) + 1
             elif btype == "SoftRemoteButton":
-                if kind == "Activity":
+                if kind != "Activity":
+                    continue
+                group = _int(b.get("FunctionGroupType"), 0)
+                pad_key = STOCK_NUMPAD_KEYS.get(str(act.get("CommandName") or "").lower())
+                if group == STOCK_NUMPAD_GROUP and pad_key:
+                    # A number pad key, not an on-screen button; the first one of a key wins
+                    numpad.setdefault(pad_key, entry)
+                else:
                     menu = b.get("MenuItem") or {}
-                    soft.append(((_int(b.get("FunctionGroupType"), 0), _int(menu.get("IndexInMenu"), 0)),
+                    soft.append(((group, _int(menu.get("IndexInMenu"), 0)),
                                  dict(entry, label=str(b.get("TextOnRemote") or cmd)[:12])))
             else:
                 dropped["gestures"] = dropped.get("gestures", 0) + 1
 
+        for pad_key, pad_entry in numpad.items():
+            # A hard key of the same name in the map wins (a remote with its own number keys)
+            target.setdefault(pad_key, pad_entry)
         if soft:
             soft.sort(key=lambda x: x[0])
             rmap["_screen"][ctx] = [e for _, e in soft]
