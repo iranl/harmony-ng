@@ -167,7 +167,11 @@ static int update_run_active(const char *state, long since) {
  * exit, before the old daemon stops) or failed (the last apply ended with an error; wins over a
  * flag a killed update.sh left behind). target: the version installed, set only when restarting.
  * A restart takes seconds and the new daemon ends the state at its start: "restarting" older
- * than 10 minutes of uptime is over (it would block updates and reboots until a reboot). */
+ * than 10 minutes of uptime is over (it would block updates and reboots until a reboot).
+ * A target equal to this version is a repair of the running version (the kernel retry, a
+ * kernel_incomplete Hub) and is "restarting" too: no daemon ever reads its own restart, since
+ * ota_update_state_init() deletes the state before the new daemon serves anything, and a reboot
+ * clears /tmp. An older target is not: a newer version than the one installed already runs. */
 static const char *update_state_now(char *target, size_t target_sz) {
     char state[16];
     long since;
@@ -175,7 +179,7 @@ static const char *update_state_now(char *target, size_t target_sz) {
     long up = since >= 0 ? uptime_secs() : -1;
     int restart_over = up >= since && up - since > 600;
     if (strcmp(state, "restarting") == 0 && !restart_over &&
-        (!target[0] || harmony_version_compare(target, HARMONY_VERSION) > 0))
+        (!target[0] || harmony_version_compare(target, HARMONY_VERSION) >= 0))
         return "restarting";
     target[0] = '\0';
     if (strcmp(state, "failed") == 0) return "failed";

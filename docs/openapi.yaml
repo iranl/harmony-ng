@@ -4190,7 +4190,7 @@ paths:
                     description: Last output line of update.sh (running only, when it has one; untranslated)
                   update_target:
                     type: string
-                    description: Version installed, while the services restart (restarting only)
+                    description: Version installed, while the services restart (restarting only; equal to current_version for a repair of the running version)
                   update_error:
                     type: string
                     description: First error line of update.sh, the cause (failed only, untranslated)

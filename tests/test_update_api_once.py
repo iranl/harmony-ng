@@ -8,8 +8,9 @@
   test build points the flag, state, log and uptime at temporary files (HARMONY_TEST_*) and never
   runs the updater;
 - GET /api/update-status reports update_state from the state file update.sh writes (running,
-  restarting with update_target until the daemon runs that version, failed with the first "[-]"
-  line of the apply log as update_error; failed wins over a flag a killed run left behind), and
+  restarting with update_target while the old daemon still runs (also when the target is the
+  running version: a repair; an older target is idle), failed with the first "[-]" line of the
+  apply log as update_error; failed wins over a flag a killed run left behind), and
   /api/status "updating" agrees; a daemon start ends "restarting" and keeps "failed";
 - update-check with remote_version writes latest_version and update_available.flag only when
   they change: repeating the same check leaves both files untouched (flash writes);
@@ -140,11 +141,11 @@ def main():
             write(uptime, "2950.00 0.0\n")
             st, r = hub.http_get("/api/status")
             check(r.get("updating") is True, "/api/status: updating while restarting", r)
-            # a daemon that runs the version installed is done
+            # a daemon that runs a newer version than the one installed is done
             write(state, "state=restarting\nversion=0.0.1\n")
             st, r = hub.http_get("/api/update-status")
             check(r.get("update_state") == "idle" and r.get("updating") is False and "update_target" not in r,
-                  "restarted daemon with the version installed: idle", r)
+                  "a target older than the running version: idle", r)
             for pth in (flag, log):
                 if os.path.exists(pth):
                     os.unlink(pth)

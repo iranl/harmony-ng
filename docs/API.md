@@ -601,10 +601,13 @@ Returns running version, commit hash, build date, architecture, and whether an u
     run started less than 30 minutes ago, counted on the uptime clock, which SNTP does not step).
     `update_step` is the last line of its output, untranslated, when it has one.
   - `restarting`: the update is installed and the Hub services restart (`init.sh restart`, no
-    reboot); until then the old daemon answers. `update_target` is the version installed. The
-    state ends when the new daemon starts, or after 10 minutes of uptime when none starts: from
-    then on `current_version` tells whether the new
-    version runs.
+    reboot; the Linux 6.18 kernel step reboots instead); until then the old daemon answers.
+    `update_target` is the version installed. A repair of the running version (the same version
+    again after a failed kernel write, `kernel_incomplete`) reports `restarting` too, with
+    `update_target` equal to `current_version`; only an older target reports `idle`. The state
+    ends when the new daemon starts (it removes the state file before it answers anything), or
+    after 10 minutes of uptime when none starts: from then on `current_version` tells whether the
+    new version runs.
   - `failed`: the update ended with an error and nothing or not all was installed. `update_error`
     is its first error line (`[-] ...`, the cause), untranslated. Every failed run ends with
     `[-] The software update ended with exit code N.`, which is the only one when the run was
@@ -3163,7 +3166,8 @@ minutes, or the state file is gone). A failed update goes from `running` straigh
 also when it is stopped (TERM) or killed (`kill -9`, recorded by the parent shell), so no `idle`
 comes between them (the update runs the installed `update.sh`: an update that starts from an
 older release can still show a short `idle` there); a good one goes `running`, `restarting`, then
-the new daemon starts at `idle`. Same
+the new daemon starts at `idle`, also a repair of the running version (`update_target` equal to
+the running version). Same
 fields as `GET /api/status`: `updating`, `update_state`, `update_target` only while `restarting`,
 `update_error` only when `failed` (not `update_step`). The current state is also in the snapshot's
 `hub` object (10.14), and the new daemon's snapshot tells the end of a restart; this event is not

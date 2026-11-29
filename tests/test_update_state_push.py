@@ -9,7 +9,10 @@
   updating, update_state, update_target (restarting only) and update_error (failed only), and
   the capability update_state; GET /api/status has one "updating" key;
 - a change of the state files update.sh writes (running, failed with an error line, restarting,
-  idle) pushes an update_state event to WebSocket clients and republishes <base>/hub.
+  idle) pushes an update_state event to WebSocket clients and republishes <base>/hub;
+- a repair of the running version (restarting with update_target equal to it: the kernel retry)
+  reports restarting as well, in the event, the hub object and GET /api/update-status; an older
+  target reports idle.
 
 The test build points the flag, state, log and uptime at temporary files (HARMONY_TEST_*) and
 never runs the updater.
@@ -195,6 +198,35 @@ def main():
                   and "update_error" not in ev, "WebSocket event update_state: restarting with update_target", ev)
             rh = wait_hub(lambda x: x.get("update_state") == "restarting", 4)
             check(rh is not None and rh.get("update_target") == "99.0.0", "retained <base>/hub: restarting", rh)
+
+            print("[-] a repair of the running version restarts too; an older target does not")
+            st, s = hub.http_get("/api/status")
+            running_ver = s.get("version")
+            write(state, "state=failed\nsince=1025\n")
+            ws_until(ws, lambda m: m.get("type") == "update_state" and m.get("update_state") == "failed", 4)
+            write(state, "state=restarting\nversion=%s\nsince=1030\n" % running_ver)
+            ev = ws_until(ws, lambda m: m.get("type") == "update_state" and m.get("update_state") == "restarting", 4)
+            check(ev is not None and ev.get("updating") is True and ev.get("update_target") == running_ver,
+                  "WebSocket event update_state: restarting with the running version as update_target", ev)
+            rh = wait_hub(lambda x: x.get("update_state") == "restarting" and x.get("update_target") == running_ver, 4)
+            check(rh is not None and rh.get("updating") is True and rh.get("update_target") == running_ver,
+                  "retained <base>/hub: restarting with the running version", rh)
+            st, rest = hub.http_get("/api/update-status")
+            check(rest.get("update_state") == "restarting" and rest.get("updating") is True
+                  and rest.get("update_target") == running_ver,
+                  "GET /api/update-status: restarting with the running version", rest)
+            st, s = hub.http_get("/api/status")
+            check(s.get("update_state") == "restarting" and s.get("updating") is True,
+                  "GET /api/status: restarting with the running version", s)
+            write(state, "state=restarting\nversion=0.0.1\nsince=1035\n")
+            ev = ws_until(ws, lambda m: m.get("type") == "update_state" and m.get("update_state") == "idle", 4)
+            check(ev is not None and ev.get("updating") is False and "update_target" not in ev,
+                  "WebSocket event update_state: an older target is idle", ev)
+            st, rest = hub.http_get("/api/update-status")
+            check(rest.get("update_state") == "idle" and rest.get("updating") is False and "update_target" not in rest,
+                  "GET /api/update-status: an older target is idle", rest)
+            write(state, "state=restarting\nversion=99.0.0\nsince=1040\n")
+            ws_until(ws, lambda m: m.get("type") == "update_state" and m.get("update_state") == "restarting", 4)
 
             os.unlink(state)
             ev = ws_until(ws, lambda m: m.get("type") == "update_state" and m.get("update_state") == "idle", 4)
