@@ -276,7 +276,7 @@ jobs:
   build-kernel6:
     name: Build Linux 6.18 Hub System (kernel + root file system)
     needs: prepare-version
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     env:
       KVER: '6.18.65'
     steps:
