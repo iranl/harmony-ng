@@ -409,6 +409,7 @@ iface_driver() {
 # ath0 is the built-in radio's: its driver link names ath9k (the AHB platform driver), or, should
 # the link say nothing, ath9k is loaded and the adapter's driver ($1) is not
 ath0_is_builtin() {
+  [ -e "$NET_DIR/ath0" ] || return 1
   [ "$(iface_driver ath0)" = ath9k ] && return 0
   [ -z "$(iface_driver ath0)" ] && grep -q "^ath9k " "$PROC_MODULES" 2>/dev/null &&
     ! grep -q "^$(echo "$1" | tr - _) " "$PROC_MODULES" 2>/dev/null
