@@ -79,6 +79,7 @@ static void test_names(void) {
     CHECK(strcmp(hub_event_type_name(HUB_EV_BT_STATUS), "bt_status") == 0, "bt_status");
     CHECK(strcmp(hub_event_type_name(HUB_EV_RF_STATUS), "rf_status") == 0, "rf_status");
     CHECK(strcmp(hub_event_type_name(HUB_EV_BUTTON), "button") == 0, "button");
+    CHECK(strcmp(hub_event_type_name(HUB_EV_UPDATE_STATE), "update_state") == 0, "update_state");
     CHECK(strcmp(hub_event_type_name(HUB_EV_COUNT), "unknown") == 0, "out of range name");
 }
 

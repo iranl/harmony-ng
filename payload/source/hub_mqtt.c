@@ -1090,6 +1090,7 @@ static void mqtt_event_sink(const hub_event_t *ev, void *user) {
         case HUB_EV_RF_STATUS: pub_json("rf", ev->payload, 1, 1); break;
         case HUB_EV_IR_RECEIVED: pub_json("ir/received", ev->payload, 0, 0); break;
         case HUB_EV_IR_CAPTURE: publish_hub_object(); break;   /* the hub object carries ir_capture */
+        case HUB_EV_UPDATE_STATE: publish_hub_object(); break; /* and the update state */
         case HUB_EV_BUTTON: {
             const cJSON *slot = cJSON_GetObjectItemCaseSensitive(ev->payload, "slot");
             char suffix[48];

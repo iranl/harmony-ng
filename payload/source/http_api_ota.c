@@ -231,6 +231,25 @@ static void write_running_state(void) {
     fclose(sf);
 }
 
+/* updating, update_state, update_target (restarting), update_error (failed) and, with_step,
+ * update_step (running: the last line of the apply log) */
+static void add_update_state(cJSON *obj, int with_step) {
+    char target[64], last[256], err[256];
+    const char *ust = update_state_now(target, sizeof(target));
+    cJSON_AddBoolToObject(obj, "updating", strcmp(ust, "running") == 0 || strcmp(ust, "restarting") == 0);
+    cJSON_AddStringToObject(obj, "update_state", ust);
+    if (target[0]) cJSON_AddStringToObject(obj, "update_target", target);
+    if ((with_step && strcmp(ust, "running") == 0) || strcmp(ust, "failed") == 0) {
+        read_update_log(last, sizeof(last), err, sizeof(err));
+        if (strcmp(ust, "running") == 0 && last[0]) cJSON_AddStringToObject(obj, "update_step", last);
+        if (strcmp(ust, "failed") == 0) cJSON_AddStringToObject(obj, "update_error", err[0] ? err : last);
+    }
+}
+
+void ota_update_state_fields(cJSON *obj) {
+    if (obj) add_update_state(obj, 0);
+}
+
 /* GET /api/update-status object */
 cJSON *ota_update_status(void) {
     char fw_str[128];
@@ -278,16 +297,7 @@ cJSON *ota_update_status(void) {
     cJSON_AddBoolToObject(st, "kernel_incomplete", ota_kernel_incomplete());
     add_release_notice(st, remote_ver, has_update);
 
-    char target[64], last[256], err[256];
-    const char *ust = update_state_now(target, sizeof(target));
-    cJSON_AddBoolToObject(st, "updating", strcmp(ust, "running") == 0 || strcmp(ust, "restarting") == 0);
-    cJSON_AddStringToObject(st, "update_state", ust);
-    if (target[0]) cJSON_AddStringToObject(st, "update_target", target);
-    if (strcmp(ust, "running") == 0 || strcmp(ust, "failed") == 0) {
-        read_update_log(last, sizeof(last), err, sizeof(err));
-        if (strcmp(ust, "running") == 0 && last[0]) cJSON_AddStringToObject(st, "update_step", last);
-        if (strcmp(ust, "failed") == 0) cJSON_AddStringToObject(st, "update_error", err[0] ? err : last);
-    }
+    add_update_state(st, 1);
     return st;
 }
 

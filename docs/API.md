@@ -42,11 +42,13 @@ Returns high-level hub status, firmware, identity, active activity, flash space,
     "version": "2.2.0",
     "commit": "abc1234",
     "api_version": 2,
-    "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake"],
+    "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake", "update_state"],
     "legacy_enabled": false,
     "mdns_enabled": true,
     "boot_time": 1762352379,
     "ir_capture": false,
+    "updating": false,
+    "update_state": "idle",
     "activity": "123456",
     "state": 2,
     "busy": false,
@@ -55,7 +57,6 @@ Returns high-level hub status, firmware, identity, active activity, flash space,
     "free_kb": 1372,
     "cache_total_kb": 8192,
     "cache_free_kb": 2048,
-    "updating": false,
     "auth_enabled": true,
     "role": "admin",
     "user": "admin",
@@ -78,6 +79,11 @@ Returns high-level hub status, firmware, identity, active activity, flash space,
     file system (the Linux 6.18 system's one data partition, or a USB stick): its space is in `total_kb`
     already (`GET /api/disk-space` adds `cache_shared: true`).
   - `updating`: `true` while a firmware update runs or the services restart after it, as in `GET /api/update-status` (2.1).
+    `update_state` (`idle`, `running`, `restarting`, `failed`), `update_target` (only while
+    `restarting`) and `update_error` (only when `failed`) are those of 2.1 as well (not
+    `update_step`, which changes with every line of the update's output). The four fields are
+    also in the snapshot's `hub` object (10.14) and the retained MQTT `<base>/hub` (8.1); a change
+    is pushed as `update_state` (10.13d) and `<base>/hub` is published again.
   - `auth_enabled`: whether authentication is on. `role` (`"admin"` or `"user"`) and `user` are the
     caller's own: the account name, `pat:<token name>` for a personal access token, `"admin"` when
     authentication is off or the request comes from the Hub itself.
@@ -98,7 +104,8 @@ Returns high-level hub status, firmware, identity, active activity, flash space,
   - `capabilities`: flags of the features compiled into this firmware, independent of settings:
     `events` (event bus, pushed WebSocket messages 10.8 to 10.13), `snapshot` (10.14), `ws_auth`
     (11.4), `ws_keepalive` (10.15), `ir_raw` (5.4), `ir_capture` (5.5), `mdns` (1.11), `legacy`
-    (1.12), `mqtt_v2` (8.1), `rf_wake` (`POST /api/rf/wake`).
+    (1.12), `mqtt_v2` (8.1), `rf_wake` (`POST /api/rf/wake`), `update_state` (the update fields of
+    the hub object, their push 10.13d and the `update_status` action 10.6a).
   - `legacy_enabled`, `mdns_enabled`: mirror the settings of the Logitech protocol shim (default
     off) and the mDNS responder (default on), see 1.9.
   - `ir_capture`: whether the IR capture mode (5.5) is on; `false` at every start, never stored.
@@ -599,6 +606,16 @@ Returns running version, commit hash, build date, architecture, and whether an u
   `updating` is `true` for `running` and `restarting`, here and in `GET /api/status`. While it is
   `true`, a second `POST /api/update-apply` gets `409` with `"status": "busy"` and a reboot through
   `POST /api/system-action` gets `409`.
+
+  Without polling: `updating`, `update_state`, `update_target` and `update_error` are also in the
+  hub object (`GET /api/status`, the snapshot's `hub` 10.14, the retained MQTT `<base>/hub` 8.1),
+  and each change is pushed: the WebSocket event `update_state` (10.13d) and a new `<base>/hub`.
+  The Hub sees a change when `update.sh` writes its state file (at once) and at least once a
+  second; `restarting` is pushed when `update.sh` writes it, about a second before `init.sh` stops
+  the old daemon, and the new daemon's snapshot and first `<base>/hub` carry the state after the
+  restart. This object as it is (with `update_step`
+  and the version fields) is also the reply of the command-channel action `update_status`
+  (WebSocket 10.6a, MQTT `<base>/cmd` 8.1), which reads the state only and runs nothing.
   `kernel_incomplete` is `true` after an update whose Linux 6.18 kernel write failed twice
   (`/tmp/harmony_kernel_incomplete`): the kernel partition holds no bootable kernel. Until an
   update writes the kernel, `update_available` stays `true` (the same version may be applied
@@ -2351,7 +2368,7 @@ and `ts` as on the WebSocket (10.8 to 10.13); `hub` and `config` carry `ts` only
 | Topic | Retained | QoS | Payload |
 | --- | --- | --- | --- |
 | `<base>/status` | yes | 0 | `online` / `offline` (last will); both are sent with QoS 0 |
-| `<base>/hub` | yes | 1 | `{"type":"hub", ...}`: the `hub` object of the snapshot (10.14) plus `ip`, `device_count`, `command_count`, `ha_discovery` and `discovery_prefix` (whether and where this Hub publishes the discovery entities described below, so a client on MQTT alone can tell the layers apart) and `ts`; published on connect, on `<base>/sync`, on a config change, again when the clock is set or jumps (so `boot_time` and `ts` are real times in the retained copy), and when the IR capture mode turns on or off or its `ir_capture_error` changes |
+| `<base>/hub` | yes | 1 | `{"type":"hub", ...}`: the `hub` object of the snapshot (10.14) plus `ip`, `device_count`, `command_count`, `ha_discovery` and `discovery_prefix` (whether and where this Hub publishes the discovery entities described below, so a client on MQTT alone can tell the layers apart) and `ts`; published on connect, on `<base>/sync`, on a config change, again when the clock is set or jumps (so `boot_time` and `ts` are real times in the retained copy), when the IR capture mode turns on or off or its `ir_capture_error` changes, and when the update state (`updating`, `update_state`, `update_target`, `update_error`, 2.1) changes |
 | `<base>/activity_state` | yes | 1 | `activity_state` (10.8) |
 | `<base>/progress` | no | 0 | `activity_progress` (10.9) |
 | `<base>/bt` | yes | 1 | `bt_status` (10.11) |
@@ -2874,7 +2891,8 @@ fields:
 `update_status` is `GET /api/update-status` (2.1): it answers at once with that object's fields
 (`updating`, `update_state`, `update_step`, `update_target`, `update_error`, the versions) and
 runs nothing (no `update.sh`, no network). The same role as the REST route: admin (a user-role
-token gets `403`).
+token gets `403`). The update state is also pushed on every change (10.13d), so a client needs this
+only to read the whole object, for example after a reconnect.
 ```json
 {"action": "update_status", "msgId": 43}
 ```
@@ -3099,6 +3117,24 @@ separately for the snapshot. On MQTT the change shows as a new retained `<base>/
 {"type": "ir_capture", "seq": 58, "ts": 1762387260, "ir_capture": true}
 ```
 
+#### 10.13d Update State
+A firmware update changed state (2.1): `update_state` `running` (`POST /api/update-apply` or an
+update started on the Hub), `failed`, `restarting` (installed; sent when `update.sh` writes it,
+about a second before the old daemon stops), or `idle` again (a run that never ended passed its 30
+minutes, or the state file is gone). `update.sh` removes its flag a moment before it records
+`failed`, so a failed update can show a short `idle` right before `failed`. Same
+fields as `GET /api/status`: `updating`, `update_state`, `update_target` only while `restarting`,
+`update_error` only when `failed` (not `update_step`). The current state is also in the snapshot's
+`hub` object (10.14), and the new daemon's snapshot tells the end of a restart; this event is not
+kept separately for the snapshot. On MQTT the change shows as a new retained `<base>/hub`.
+```json
+{"type": "update_state", "seq": 59, "ts": 1762387270, "updating": true, "update_state": "running"}
+{"type": "update_state", "seq": 60, "ts": 1762387301, "updating": false, "update_state": "failed",
+ "update_error": "[-] Update refused: no valid release signature. Nothing was changed."}
+{"type": "update_state", "seq": 61, "ts": 1762387330, "updating": true, "update_state": "restarting",
+ "update_target": "2.4.0"}
+```
+
 #### 10.13a MQTT Status
 The broker connection state, pushed when hub_daemon starts, when the client connects or loses the
 broker, and after `POST /api/mqtt-save`. `broker` is empty while MQTT is disabled. Both web UIs
@@ -3122,9 +3158,9 @@ above 65535 bytes uses the 64-bit length form of RFC 6455).
   "type": "snapshot",
   "msgId": 8,
   "hub": {"hub_name": "Living Room Hub", "hub_id": "20140101120000-000001", "version": "2.2.0",
-          "api_version": 2, "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake"],
+          "api_version": 2, "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake", "update_state"],
           "legacy_enabled": false, "mdns_enabled": true, "boot_time": 1762352379, "ir_capture": false,
-          "auth_enabled": false, "uptime_sec": 34821},
+          "updating": false, "update_state": "idle", "auth_enabled": false, "uptime_sec": 34821},
   "activity_state": {"type": "activity_state", "activity": "-1", "state": 0, "stateName": "idle", "busy": false, "sending": false, "queued": null, "seq": 3, "ts": 1762387100},
   "bt_status": {"type": "bt_status", "seq": 20, "ts": 1762387200, "...": "..."},
   "rf_status": {"type": "rf_status", "seq": 21, "ts": 1762387200, "...": "..."},

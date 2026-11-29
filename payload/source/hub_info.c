@@ -3,6 +3,7 @@
 #include "hub_network_util.h"
 #include "harmony_version.h"
 #include "ir_i2s.h"
+#include "http_api_ota.h"
 
 #include <unistd.h>
 #include <time.h>
@@ -27,6 +28,7 @@ static const char *const k_capabilities[] = {
     "legacy",
     "mqtt_v2",
     "rf_wake",
+    "update_state",
     NULL
 };
 
@@ -112,6 +114,7 @@ void hub_info_add_status_fields(cJSON *obj, const struct hub_settings *settings)
     if (boot > 0) cJSON_AddNumberToObject(obj, "boot_time", (double)boot);
     else cJSON_AddNullToObject(obj, "boot_time");
     hub_info_add_ir_capture(obj);
+    ota_update_state_fields(obj); /* pushed again on a change: the update_state event */
 }
 
 void hub_info_add_ir_capture(cJSON *obj) {

@@ -11,6 +11,10 @@
  *       -> HUB_EV_RF_STATUS, payload = the /api/rf/status object
  *   - Configuration files (devices, activities, settings, remote button maps), by inotify
  *       -> HUB_EV_CONFIG_CHANGED, payload = {"files":["devices", ...]}
+ *   - Firmware update state (the files update.sh writes in /tmp: inotify on a write, and once a
+ *     second for the flag's removal and the time limits), baseline taken silently at start
+ *       -> HUB_EV_UPDATE_STATE, payload = updating, update_state, update_target, update_error
+ *          (the fields of the hub object; the MQTT sink republishes <base>/hub)
  * Each event is emitted only when the content changed; fields that change on every report
  * (button counters, last-seen times, link counters, battery voltage) do not count as a change.
  * Baselines are taken once at start and never reset: a client that connects later gets the
@@ -20,6 +24,7 @@
 #include "state_watch.h"
 #include "hub_events.h"
 #include "config_store.h"
+#include "http_api_ota.h"
 #include "cJSON.h"
 
 #include <errno.h>
@@ -44,6 +49,7 @@
 #define RF_API_PORT 8092
 #define WATCH_INTERVAL_US 1000000   /* without inotify: everything once a second */
 #define BT_RECHECK_MS 5000          /* with inotify: the status file again at least this often */
+#define UPDATE_RECHECK_MS 1000      /* the update state at least this often */
 
 static char *read_small_file(const char *path, size_t max_len) {
     FILE *f = fopen(path, "r");
@@ -256,6 +262,27 @@ void state_watch_notify_config_changed(const char *name) {
     hub_events_emit(HUB_EV_CONFIG_CHANGED, msg);
 }
 
+/* The update state as in the hub object: emitted when it differs from the last one. The first
+ * reading is the baseline (the snapshot and the first retained hub object carry it). Only this
+ * thread calls it. */
+static void check_update_state(void) {
+    static char *last = NULL;
+    cJSON *o = cJSON_CreateObject();
+    if (!o) return;
+    ota_update_state_fields(o);
+    char *fp = cJSON_PrintUnformatted(o);
+    if (!fp || (last && strcmp(last, fp) == 0)) {
+        free(fp);
+        cJSON_Delete(o);
+        return;
+    }
+    int first = (last == NULL);
+    free(last);
+    last = fp;
+    if (first) cJSON_Delete(o);
+    else hub_events_emit(HUB_EV_UPDATE_STATE, o);
+}
+
 static void *state_watch_thread(void *arg) {
     (void)arg;
     static const char *const bt_drop[] = { "last_button", "last_seen", "updated", NULL };
@@ -269,13 +296,15 @@ static void *state_watch_thread(void *arg) {
         inotify_add_watch(s_inotify_fd, BT_STATUS_DIR, IN_CLOSE_WRITE | IN_MOVED_TO);
     }
 
+    check_update_state(); /* the baseline, before the first wait */
     int bt_due = 1;
     long long bt_last = 0;
     for (;;) {
         if (s_inotify_fd >= 0) {
-            /* a write wakes it at once; the timeout is the recheck (and the RF baseline retry) */
+            /* a write wakes it at once (update.sh's state file too); the timeout is the update
+             * state recheck (and the RF baseline retry) */
             struct pollfd pfd = { s_inotify_fd, POLLIN, 0 };
-            poll(&pfd, 1, rf_baseline ? BT_RECHECK_MS : 1000);
+            poll(&pfd, 1, UPDATE_RECHECK_MS);
             /* on the clock, not on a quiet poll: /tmp is written every few seconds
              * (network_monitor.sh), which would restart the wait forever */
             if (now_ms() - bt_last >= BT_RECHECK_MS) bt_due = 1;
@@ -348,6 +377,8 @@ static void *state_watch_thread(void *arg) {
             cJSON_AddItemToObject(msg, "files", changed);
             hub_events_emit(HUB_EV_CONFIG_CHANGED, msg);
         }
+
+        check_update_state();
     }
     return NULL;
 }
