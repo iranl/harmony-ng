@@ -15,7 +15,11 @@ async function fetchJson(rel) {
   let lastErr = null;
   for (const base of [TEMPLATES_CDN, TEMPLATES_RAW]) {
     try {
-      const r = await fetch(base + rel, typeof AbortSignal?.timeout === 'function' ? { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) } : {});
+      // no-cache: the browser asks the CDN whether its copy changed (jsDelivr tells it to keep
+      // the file 7 days), so a template merged since shows up at once; unchanged = a 304, no body
+      const opts = { cache: 'no-cache' };
+      if (typeof AbortSignal?.timeout === 'function') opts.signal = AbortSignal.timeout(FETCH_TIMEOUT_MS);
+      const r = await fetch(base + rel, opts);
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       cache[rel] = await r.json();
       return cache[rel];
