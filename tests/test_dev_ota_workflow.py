@@ -103,6 +103,12 @@ class DevOtaWorkflow(unittest.TestCase):
         self.assertIn('actions/caches?key=$KEY"', check["run"])
         self.assertIn('[ "$n" != 0 ]', check["run"])
 
+    def test_publish_queue_keeps_every_pending_run(self):
+        c = self.jobs["publish"]["concurrency"]
+        self.assertEqual(c["group"], "ota-dev-publish")
+        self.assertIs(c["cancel-in-progress"], False)
+        self.assertEqual(c.get("queue"), "max", "a third queued publish must not cancel the pending one")
+
     def test_no_expression_in_trusted_shell_lines(self):
         for job in ("plan", "publish", "comment"):
             for line in self.run_lines(job):

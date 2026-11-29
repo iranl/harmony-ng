@@ -207,9 +207,12 @@ jobs:
       contents: read
       actions: read
       pull-requests: read
+    # one publish at a time (each force-pushes ota-dev); queue: max keeps every pending one (by
+    # default a third queued run cancels the pending one, whose build is then never published)
     concurrency:
       group: ota-dev-publish
       cancel-in-progress: false
+      queue: max
     steps:
       - name: Check out main (the workflow's own commit, never the build's)
         uses: actions/checkout@v7
