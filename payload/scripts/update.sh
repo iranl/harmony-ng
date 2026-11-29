@@ -269,6 +269,27 @@ install_file() {
   return 0
 }
 
+# link_kept SRC DEST PKG: 0 when DEST is a link that stays instead of getting a copy of SRC: a
+# link to hub_util when SRC equals the package's hub_util (hub_sync, register_ehci and eth_fix
+# come as copies of it, and link_hub_util makes them links again after the install), or a link to
+# a file equal to SRC. Writing SRC over such a link only writes a copy of what it points to
+# (about 553 KB on every update for the three applets). A dangling link, a package without
+# hub_util or a file that differs gets its copy, as before. The same answer before the install
+# (install_room_kb, hub_util still the old one) and during it (install_bundle, hub_util new).
+link_kept() {
+  [ -L "$2" ] && [ -e "$2" ] || return 1
+  _lk=$(file_md5 "$1")
+  [ -n "$_lk" ] || return 1
+  # -ef (the same file once links are followed): not POSIX, but in the test of BusyBox ash (also
+  # the stock 1.13.4) and dash
+  # shellcheck disable=SC3013
+  if [ "$2" -ef /data/harmony/bin/hub_util ]; then
+    [ "$_lk" = "$(file_md5 "$3/bin/hub_util")" ]
+    return
+  fi
+  [ "$_lk" = "$(file_md5 "$2")" ]
+}
+
 # Binaries of the unified package that go to /data/harmony/bin
 BUNDLE_BINS="hub_daemon hub_fetch hub_rf hub_btstack dropbearmulti hub_sync register_ehci eth_fix"
 
@@ -305,6 +326,7 @@ install_bundle() {
       fi
     fi
     if [ -n "$_src" ] && [ -f "$_src" ]; then
+      link_kept "$_src" "/data/harmony/bin/$_b" "$_pkg" && continue
       install_file "$_src" "/data/harmony/bin/$_b" 755 || return 1
     fi
   done
@@ -334,19 +356,48 @@ install_bundle() {
   return 0
 }
 
+# www_room_bytes PKGWWW [over]: the bytes the web UI install (do_apply step E) adds to /cache/www,
+# from file sizes: each package file adds its size less that of the installed file it replaces, and
+# the old hashed bundles and assets/icons that step E removes first count as freed when the
+# package does not bring them back. So an unchanged web UI adds 0 (du compared 4 KB pages in /tmp
+# with 512-byte blocks on JFFS2: 24 KB of growth for the same files). "over": unpacked over the
+# installed files with nothing removed first (the modular fallback's www.tar.gz).
+www_room_bytes() {
+  {
+    (cd "$1" && find . -type f) | while read -r _wf; do
+      _wf=${_wf#./}
+      _wo=0
+      [ -f "/cache/www/$_wf" ] && _wo=$(wc -c < "/cache/www/$_wf")
+      echo $(( $(wc -c < "$1/$_wf") - _wo ))
+    done
+    if [ "$2" != over ]; then
+      for _wf in /cache/www/assets/index-*.js* /cache/www/assets/web-*.js*; do
+        [ -f "$_wf" ] && [ ! -e "$1/assets/${_wf##*/}" ] && echo $(( 0 - $(wc -c < "$_wf") ))
+      done
+      [ -d /cache/www/assets/icons ] && (cd /cache/www/assets/icons && find . -type f) | while read -r _wf; do
+        _wf=${_wf#./}
+        [ -e "$1/assets/icons/$_wf" ] || echo $(( 0 - $(wc -c < "/cache/www/assets/icons/$_wf") ))
+      done
+    fi
+  } | awk '{ s += $1 } END { print s + 0 }'
+}
+
 # install_room_kb PKG: the KB the package install needs on flash beyond what is there, walking
 # the files in the order install_bundle writes them, with install_file's own rules: a file that is
-# already installed (same MD5, not a link) is skipped and needs nothing; a destination that is a
-# link (hub_sync, register_ehci, eth_fix until link_hub_util makes them links again; the root
-# file system's tools) gets a full copy; any other file needs its new copy beside the old one.
+# already installed (same MD5, not a link) is skipped and needs nothing, and so is a link that
+# stays (link_kept: hub_sync, register_ehci, eth_fix); any other destination that is a link gets
+# a full copy (the Linux 6.18 root file system's dropbearmulti, a different build from the
+# package's); any other file needs its new copy beside the old one.
 # The result is the highest point reached (what the files before it added, plus the new copy),
 # plus what the web UI adds, plus 64 KB (0 when nothing is written). An estimate in raw bytes: JFFS2 compresses, so the real
 # need is lower; a file that shrinks is not counted back. PART (data or cache) counts only the
 # files that go to that partition (/cache: BusyBox, the icon archive, the web UI; /data: the
-# rest); without it, all of them (one partition: the Linux 6.18 layout). install_room_check uses it.
+# rest); without it, all of them (one partition: the Linux 6.18 layout). MODE "over": the web UI
+# is unpacked over the old one (www_room_bytes). install_room_check uses it.
 install_room_kb() {
   _irk_pkg="$1"
   _irk_part="$2"
+  _irk_mode="$3"
   _irk() {
     [ -f "$1" ] || return 0
     case "$2" in /cache/*) _p=cache ;; *) _p=data ;; esac
@@ -376,16 +427,15 @@ install_room_kb() {
       _src=$(pkg_dropbear "$_irk_pkg")
       [ -n "$_src" ] && ! has_ed25519_user_key && continue
     fi
-    [ -n "$_src" ] && _irk "$_src" "/data/harmony/bin/$_b"
+    [ -n "$_src" ] && ! link_kept "$_src" "/data/harmony/bin/$_b" "$_irk_pkg" && _irk "$_src" "/data/harmony/bin/$_b"
   done
   for _f in "$_irk_pkg/lib/"*; do _irk "$_f" "/data/harmony/lib/${_f##*/}"; done
   _irk "$_irk_pkg/bin/busybox" /cache/bin/busybox
   [ "$(icons_dest)" = /cache/icons.tar.gz ] && _irk "$_irk_pkg/icons.tar.gz" /cache/icons.tar.gz
   if [ -d "$_irk_pkg/www" ] && [ "$_irk_part" != data ]; then
-    _w=$(du -sk "$_irk_pkg/www" 2>/dev/null | awk '{ print $1 }')
-    _ow=$(du -sk /cache/www 2>/dev/null | awk '{ print $1 }')
-    if [ "${_w:-0}" -gt "${_ow:-0}" ]; then
-      _grow=$((_grow + (_w - ${_ow:-0}) * 1024))
+    _w=$(www_room_bytes "$_irk_pkg/www" "$_irk_mode")
+    if [ "${_w:-0}" -gt 0 ]; then
+      _grow=$((_grow + _w))
       [ "$_grow" -gt "$_peak" ] && _peak=$_grow
     fi
   fi
@@ -393,37 +443,67 @@ install_room_kb() {
   if [ "$_peak" -gt 0 ]; then echo $(( _peak / 1024 + 64 )); else echo 0; fi
 }
 
-# install_room_check PKG: 0 when the package fits on flash beside what is installed, checked for
-# each partition before anything is written: /data and /cache when the flash has a "cache"
-# partition (the stock layout, also under Linux 6.18 before the install tool merged it), else one
-# data partition (the Linux 6.18 layout: / is an overlay on it and /cache a bind mount of its
-# cache/, so df names differ for the same flash). 1 with one "[-]" line naming the partition, the
-# KB needed and free, and its largest entries. A free space that df cannot tell is not checked
-# (the stock BusyBox has no df). Files already installed need nothing (install_room_kb), so a Hub
-# that stopped part way through the same version passes when the rest fits.
+# install_room_check PKG [over]: 0 when the package fits on flash beside what is installed,
+# checked for each partition before anything is written: /data and /cache when the flash has a
+# "cache" partition (the stock layout, also under Linux 6.18 before the install tool merged it),
+# else one data partition (the Linux 6.18 layout: / is an overlay on it and /cache a bind mount of
+# its cache/, so df names differ for the same flash). 1 with one "[-]" line naming the partition,
+# the KB needed and free, and the largest entries a user may remove (room_hint). A free space that
+# df cannot tell is not checked (the stock BusyBox has no df). df -P: without it BusyBox puts a
+# device name longer than 20 characters on a line of its own, and line 2 holds no numbers. Files
+# already installed need nothing (install_room_kb), so a Hub that stopped part way through the
+# same version passes when the rest fits. "over": the modular fallback (www_room_bytes).
 install_room_check() {
   _rc_pkg="$1"
-  _rc_d=$(df -k /data/harmony 2>/dev/null | awk 'NR == 2 { print $4 }')
-  # NAME PART FREE DIRS (the largest entries are listed from DIRS, each ending in /)
+  _rc_mode="$2"
+  _rc_d=$(df -Pk /data/harmony 2>/dev/null | awk 'NR == 2 { print $4 }')
+  # NAME PART FREE
   if grep -q '"cache"' /proc/mtd 2>/dev/null; then
-    _rc_c=$(df -k /cache/bin 2>/dev/null | awk 'NR == 2 { print $4 }')
-    set -- /data data "$_rc_d" /data/harmony/ /cache cache "$_rc_c" /cache/
+    _rc_c=$(df -Pk /cache/bin 2>/dev/null | awk 'NR == 2 { print $4 }')
+    set -- /data data "$_rc_d" /cache cache "$_rc_c"
   else
-    set -- flash "" "$_rc_d" "/data/harmony/ /cache/"
+    set -- flash "" "$_rc_d"
   fi
-  while [ $# -ge 4 ]; do
-    _rc_name="$1"; _rc_part="$2"; _rc_free="$3"; _rc_dirs="$4"
-    shift 4
+  while [ $# -ge 3 ]; do
+    _rc_name="$1"; _rc_part="$2"; _rc_free="$3"
+    shift 3
     case "$_rc_free" in ''|*[!0-9]*) echo "[!] Free space on $_rc_name unknown: not checked."; continue ;; esac
-    _rc_need=$(install_room_kb "$_rc_pkg" "$_rc_part")
+    _rc_need=$(install_room_kb "$_rc_pkg" "$_rc_part" "$_rc_mode")
     [ "$_rc_free" -ge "$_rc_need" ] && continue
-    # shellcheck disable=SC2046
-    _rc_big=$(du -sk $(for _d in $_rc_dirs; do echo "$_d"*; done) 2>/dev/null | sort -rn | \
-              awk 'NR <= 3 { printf "%s%s %s KB", (NR > 1 ? ", " : ""), $2, $1 }')
-    echo "[-] The update needs about ${_rc_need} KB on ${_rc_name} and ${_rc_free} KB are free. Nothing was changed: free at least $((_rc_need - _rc_free)) KB on ${_rc_name} (largest: ${_rc_big:-unknown}) and run the update again."
+    _rc_big=$(room_hint "$_rc_part")
+    echo "[-] The update needs about ${_rc_need} KB on ${_rc_name} and ${_rc_free} KB are free. Nothing was changed: free at least $((_rc_need - _rc_free)) KB on ${_rc_name}${_rc_big:+ (largest you can remove: $_rc_big)} and run the update again."
     return 1
   done
   return 0
+}
+
+# room_hint PART: what the refusal of install_room_check names as removable on PART (data, cache,
+# or both when empty): the three largest entries of at least 64 KB, "A 900 KB, B 120 KB", or
+# nothing. Plugins, their data and custom icons, and what else is in /data and /cache: not the
+# firmware's own files (the binaries, scripts and configuration in /data/harmony, BusyBox, the web
+# UI, the icon archive, the kernel modules, the Linux 6.18 rescue boot in /cache/kernel6), the
+# copies a factory reset restores (/data/stock_backup, /data/luaworks), the stock Logitech files
+# (/data/resources: the stock configuration import reads them, and they may be the only copy) or
+# the SSH server of the USB root tool (/data/dropbearmulti).
+room_hint() {
+  _rh=""
+  if [ "$1" != cache ]; then
+    for _e in /data/*; do
+      case "${_e##*/}" in harmony|dropbearmulti|stock_backup|luaworks|resources|bin|kernel6|upper|work|lost+found) continue ;; esac
+      _rh="$_rh $_e"
+    done
+    _rh="$_rh /data/harmony/plugins/* /data/harmony/plugin-data/* /data/harmony/custom_icons"
+  fi
+  if [ "$1" != data ]; then
+    for _e in /cache/*; do
+      case "${_e##*/}" in bin|www|icons.tar.gz|kernel6|modules|lost+found) continue ;; esac
+      _rh="$_rh $_e"
+    done
+  fi
+  # (du with no name would measure the current directory)
+  [ -n "$_rh" ] || return 0
+  # shellcheck disable=SC2086
+  du -sk $_rh 2>/dev/null | sort -rn | awk '$1 >= 64 && n < 3 { printf "%s%s %s KB", (n++ ? ", " : ""), $2, $1 }'
 }
 
 # Where the icon archive goes: /cache (on the USB stick when the Hub keeps its data and cache
@@ -485,7 +565,10 @@ link_dropbear() {
     _data_m=$(md5sum /data/dropbearmulti 2>/dev/null | awk '{print $1}')
     _pkg_m=""
     [ -n "$1" ] && [ -f "$1" ] && _pkg_m=$(md5sum "$1" 2>/dev/null | awk '{print $1}')
-    if [ -n "$_harm_m" ] && { [ "$_harm_m" = "$_data_m" ] || [ "$_harm_m" = "$_pkg_m" ]; }; then
+    # only beside a copy of its own: a link kept by install_bundle (link_kept) may point to one of
+    # them (/usr/sbin/dropbearmulti of the Linux 6.18 root file system, build/kernel6/rc.sh)
+    if [ -n "$_harm_m" ] && [ ! -L /data/harmony/bin/dropbearmulti ] && \
+       { [ "$_harm_m" = "$_data_m" ] || [ "$_harm_m" = "$_pkg_m" ]; }; then
       rm -f /data/dropbearmulti /usr/sbin/dropbearmulti 2>/dev/null || true
     fi
     # the server loads only an Ed25519 host key: made now, not at the first login (-R). An empty
@@ -837,8 +920,9 @@ kernel6_fetch() {
   grep -q '^overlay / overlay' /proc/mounts && rm -rf /cache/kernel6/modules 2>/dev/null
   _need=$(( $(wc -c < "$TMPDIR/harmony-hub-rootfs.sqfs") / 1024 + 64 ))
   mkdir -p /cache/kernel6
-  # /cache/kernel6 is on flash also when /cache is on a USB stick (usb_storage.sh)
-  _free=$(df -k /cache/kernel6 2>/dev/null | awk 'NR == 2 { print $4 }')
+  # /cache/kernel6 is on flash also when /cache is on a USB stick (usb_storage.sh); -P: one line
+  # per file system also with a long device name (install_room_check)
+  _free=$(df -Pk /cache/kernel6 2>/dev/null | awk 'NR == 2 { print $4 }')
   if [ "${_free:-0}" -lt "$_need" ]; then
     echo "[-] /cache has ${_free} KB free, the root file system needs ${_need} KB. Nothing was changed: free space and run the update again."
     return 1
@@ -1174,11 +1258,34 @@ do_apply() {
       rm -rf "$TMPDIR" 2>/dev/null
       return 1
     fi
+    # The same room check as the package (install_room_check), on the downloads laid out as a
+    # package in RAM: the web UI is unpacked over the old one here, nothing removed first
+    FB_PKG="$TMPDIR/fb"
+    mkdir -p "$FB_PKG/bin" 2>/dev/null
+    for b in $FB_BINS; do
+      ln "$TMPDIR/$b" "$FB_PKG/bin/$b" 2>/dev/null || cp "$TMPDIR/$b" "$FB_PKG/bin/$b"
+    done
+    if [ -n "$FB_LIB" ]; then
+      mkdir -p "$FB_PKG/lib" 2>/dev/null
+      ln "$TMPDIR/libbearssl.so.0" "$FB_PKG/lib/libbearssl.so.0" 2>/dev/null || \
+        cp "$TMPDIR/libbearssl.so.0" "$FB_PKG/lib/libbearssl.so.0"
+    fi
+    if [ -f "$TMPDIR/www.tar.gz" ]; then
+      mkdir -p "$FB_PKG/www" 2>/dev/null
+      $TAR -xzf "$TMPDIR/www.tar.gz" -C "$FB_PKG/www" 2>/dev/null || rm -rf "$FB_PKG/www"
+    fi
+    if ! install_room_check "$FB_PKG" over; then
+      rm -rf "$TMPDIR" 2>/dev/null
+      return 1
+    fi
+    rm -rf "$FB_PKG/www" 2>/dev/null
     # Verified: prepare the flash (nothing is touched before this point)
     mkdir -p /data/harmony/bin /cache/bin /cache/www 2>/dev/null
     # Prune redundant/bloated binaries to ensure flash space
     rm -f /cache/bin/hub_portal /cache/bin/hub_dhcpd /cache/bin/hub_sntp 2>/dev/null || true
     for b in $FB_BINS; do
+      # (hub_sync, register_ehci, eth_fix: copies of hub_util over its links, link_kept)
+      link_kept "$TMPDIR/$b" "/data/harmony/bin/$b" "$FB_PKG" && continue
       if ! install_file "$TMPDIR/$b" "/data/harmony/bin/$b" 755; then
         rm -rf "$TMPDIR" 2>/dev/null
         echo "[-] Software update stopped: a file could not be written to flash. Every file is whole, but some are new and some old. Version not changed: free space and run the update again."

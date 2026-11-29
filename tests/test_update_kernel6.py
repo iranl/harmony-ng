@@ -450,6 +450,24 @@ class DoApplyKernel6(unittest.TestCase):
         self.assertEqual(self.u.version(), tua.NEW_VER)
         self.assertTrue((self.root / "cache/kernel6/rootfs.sqfs").exists())
 
+    def test_long_device_name_room_for_the_root_image(self):
+        """df names the flash with more than 20 characters: BusyBox wraps the name onto a line of
+        its own unless -P is given. Before, kernel6_fetch read an empty free figure and refused
+        ("/cache has  KB free") with room to spare"""
+        self.budget(1800)
+        r = self.root
+        dev = "/dev/mapper/harmony-flash-volume"
+        self.u.write(r / "fakebin/df", BUDGET_DF.replace("@ROOT@", str(r)).replace(
+            'echo "mtd:data ',
+            f'dev={dev}; for a; do case "$a" in -P*) dev="";; esac; done\n'
+            f'[ -z "$dev" ] || {{ echo "$dev"; dev="                    "; }}\n'
+            f'echo "${{dev:-{dev}}} '), 0o755)
+        a = self.apply()
+        self.assertEqual(a.returncode, 0, a.stdout + a.stderr)
+        self.assertNotIn("not checked", a.stdout)
+        self.assertEqual(self.u.version(), tua.NEW_VER)
+        self.assertTrue((r / "cache/kernel6/rootfs.sqfs").exists())
+
     def test_kill_9_during_the_install_leaves_no_staged_copy(self):
         """The apply subshell killed with -9 (an OOM kill) skips its EXIT trap: apply_locked
         removes the staged system image copy"""
@@ -588,12 +606,14 @@ class InstallRoomKb(unittest.TestCase):
                update.sh the same (skipped); rcS.local to /etc/init.d the same (skipped);
       config/cacert.pem the same (skipped);
       bin: hub_util 60 -> 66 (P 72, G 12); hub_daemon 500 -> 520 (P 532, G 32); hub_sync,
-           register_ehci, eth_fix: the installed names are links, so each is a full copy of 66
-           (G 98, 164, 230; P stays 532);
+           register_ehci, eth_fix: the installed names are links to hub_util and the package's
+           files equal its hub_util, so the links stay (link_kept): nothing;
       lib: libbearssl the same (skipped);
-      icons.tar.gz: A the same (skipped) / B changed, 1600 over 1600 (P 230 + 1600 = 1830);
-      www: 300 -> 310 (G 240) / C 300 -> 2300 (G 2230, above P);
-    answer = P + 64: A 596, B 1894, C 2294.
+      icons.tar.gz: A the same (skipped) / B changed, 1600 over 1600 (P 32 + 1600 = 1632);
+      www: 300 -> 310 (G 42) / C 300 -> 2300 (G 2032, above P);
+    answer = P + 64: A 596, B 1696, C 2096.
+    B2: as B, but the package's applets differ from its hub_util: each is a full copy of 66 over
+        its link (G 98, 164, 230), then the icons (P 230 + 1600 = 1830): 1894.
     D: bin/busybox goes to /cache/bin/busybox (there the same: skipped, nothing to write: 0), not
        /data/harmony/bin.
     E: bin/dropbearmulti_ed25519 goes to /data/harmony/bin/dropbearmulti, 40 -> 50 (114), and only
@@ -605,7 +625,7 @@ class InstallRoomKb(unittest.TestCase):
         text = SCRIPT.read_text()
         bins = re.search(r"^BUNDLE_BINS=.*$", text, re.M).group(0)
         funcs = "".join(function_text(n) for n in ("file_md5", "pkg_dropbear", "has_ed25519_user_key",
-                                                  "icons_dest", "install_room_kb"))
+                                                  "icons_dest", "www_room_bytes", "link_kept", "install_room_kb"))
         body = re.sub(r"(?<![\w/.-])/(data|cache|etc)/", lambda m: f"{r}{m.group(0)}", bins + "\n" + funcs)
         (r / "f.sh").write_text(body + '\ninstall_room_kb "$1"\n')
         self.pkg = r / "pkg"
@@ -618,7 +638,7 @@ class InstallRoomKb(unittest.TestCase):
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(fill * (kb * 1024))
 
-    def scenario(self, icons_changed: bool, www_new_kb: int) -> int:
+    def scenario(self, icons_changed: bool, www_new_kb: int, applets: str = "H") -> int:
         P = "pkg/"
         self.put("data/harmony/init.sh", 10, "a"); self.put(P + "scripts/init.sh", 12, "A")
         self.put("data/harmony/update.sh", 20, "u"); self.put(P + "scripts/update.sh", 20, "u")
@@ -628,7 +648,7 @@ class InstallRoomKb(unittest.TestCase):
         self.put("data/harmony/bin/hub_daemon", 500, "d"); self.put(P + "bin/hub_daemon", 520, "D")
         for name in ("hub_sync", "register_ehci", "eth_fix"):
             (self.root / "data/harmony/bin" / name).symlink_to("hub_util")
-            self.put(P + f"bin/{name}", 66, "H")
+            self.put(P + f"bin/{name}", 66, applets)
         self.put("data/harmony/lib/libbearssl.so.0", 200, "l"); self.put(P + "lib/libbearssl.so.0", 200, "l")
         self.put("cache/icons.tar.gz", 1600, "i"); self.put(P + "icons.tar.gz", 1600, "I" if icons_changed else "i")
         self.put("cache/www/index.html.gz", 300, "w"); self.put(P + "www/index.html.gz", www_new_kb, "W")
@@ -658,11 +678,14 @@ class InstallRoomKb(unittest.TestCase):
     def test_a_icons_unchanged(self):
         self.assertEqual(self.scenario(False, 310), 596)
 
-    def test_b_icons_changed_after_three_full_link_copies(self):
-        self.assertEqual(self.scenario(True, 310), 1894)
+    def test_b_icons_changed_applet_links_stay(self):
+        self.assertEqual(self.scenario(True, 310), 1696)
+
+    def test_b2_icons_changed_after_three_full_link_copies(self):
+        self.assertEqual(self.scenario(True, 310, applets="S"), 1894)
 
     def test_c_web_ui_growth_above_the_highest_point(self):
-        self.assertEqual(self.scenario(False, 2300), 2294)
+        self.assertEqual(self.scenario(False, 2300), 2096)
 
 
 if __name__ == "__main__":
