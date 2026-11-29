@@ -437,6 +437,7 @@
     "enter_ssid",
     "conn_test_failed",
     "wifi_testing_before_switch",
+    "wifi_no_answer_new_address",
     "saving_wifi",
     "failed_save_wifi",
     "wifi_verified_applied",
@@ -988,7 +989,16 @@
     "update_open_release",
     "hub_kernel_update_title",
     "hub_kernel_incomplete_desc",
-    "hub_kernel_retry_desc"
+    "hub_kernel_retry_desc",
+    "usb_wifi_adapter_lbl",
+    "usb_wifi_adapter_desc",
+    "usb_wifi_adapter_in_use",
+    "usb_wifi_adapter_not_found",
+    "wifi_previous_kept_desc",
+    "wifi_fallbacks_lbl",
+    "wifi_forget_btn",
+    "wifi_forget_confirm",
+    "wifi_forgotten"
   ],
   "fr": [
     "map_action_help",
@@ -1427,6 +1437,7 @@
     "enter_ssid",
     "conn_test_failed",
     "wifi_testing_before_switch",
+    "wifi_no_answer_new_address",
     "saving_wifi",
     "failed_save_wifi",
     "wifi_verified_applied",
@@ -1978,7 +1989,16 @@
     "update_open_release",
     "hub_kernel_update_title",
     "hub_kernel_incomplete_desc",
-    "hub_kernel_retry_desc"
+    "hub_kernel_retry_desc",
+    "usb_wifi_adapter_lbl",
+    "usb_wifi_adapter_desc",
+    "usb_wifi_adapter_in_use",
+    "usb_wifi_adapter_not_found",
+    "wifi_previous_kept_desc",
+    "wifi_fallbacks_lbl",
+    "wifi_forget_btn",
+    "wifi_forget_confirm",
+    "wifi_forgotten"
   ],
   "nl": [
     "map_action_help",
@@ -2417,6 +2437,7 @@
     "enter_ssid",
     "conn_test_failed",
     "wifi_testing_before_switch",
+    "wifi_no_answer_new_address",
     "saving_wifi",
     "failed_save_wifi",
     "wifi_verified_applied",
@@ -2968,7 +2989,16 @@
     "update_open_release",
     "hub_kernel_update_title",
     "hub_kernel_incomplete_desc",
-    "hub_kernel_retry_desc"
+    "hub_kernel_retry_desc",
+    "usb_wifi_adapter_lbl",
+    "usb_wifi_adapter_desc",
+    "usb_wifi_adapter_in_use",
+    "usb_wifi_adapter_not_found",
+    "wifi_previous_kept_desc",
+    "wifi_fallbacks_lbl",
+    "wifi_forget_btn",
+    "wifi_forget_confirm",
+    "wifi_forgotten"
   ],
   "es": [
     "map_action_help",
@@ -3407,6 +3437,7 @@
     "enter_ssid",
     "conn_test_failed",
     "wifi_testing_before_switch",
+    "wifi_no_answer_new_address",
     "saving_wifi",
     "failed_save_wifi",
     "wifi_verified_applied",
@@ -3958,7 +3989,16 @@
     "update_open_release",
     "hub_kernel_update_title",
     "hub_kernel_incomplete_desc",
-    "hub_kernel_retry_desc"
+    "hub_kernel_retry_desc",
+    "usb_wifi_adapter_lbl",
+    "usb_wifi_adapter_desc",
+    "usb_wifi_adapter_in_use",
+    "usb_wifi_adapter_not_found",
+    "wifi_previous_kept_desc",
+    "wifi_fallbacks_lbl",
+    "wifi_forget_btn",
+    "wifi_forget_confirm",
+    "wifi_forgotten"
   ],
   "it": [
     "map_action_help",
@@ -4397,6 +4437,7 @@
     "enter_ssid",
     "conn_test_failed",
     "wifi_testing_before_switch",
+    "wifi_no_answer_new_address",
     "saving_wifi",
     "failed_save_wifi",
     "wifi_verified_applied",
@@ -4948,6 +4989,15 @@
     "update_open_release",
     "hub_kernel_update_title",
     "hub_kernel_incomplete_desc",
-    "hub_kernel_retry_desc"
+    "hub_kernel_retry_desc",
+    "usb_wifi_adapter_lbl",
+    "usb_wifi_adapter_desc",
+    "usb_wifi_adapter_in_use",
+    "usb_wifi_adapter_not_found",
+    "wifi_previous_kept_desc",
+    "wifi_fallbacks_lbl",
+    "wifi_forget_btn",
+    "wifi_forget_confirm",
+    "wifi_forgotten"
   ]
 }

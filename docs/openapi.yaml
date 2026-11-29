@@ -349,7 +349,9 @@ paths:
                 wifi_mask: 255.255.255.0
                 wifi_mac: 02:00:00:00:00:02
                 wifi_ssid: ExampleSSID
-                config: {eth_enabled: true, eth_fallback_wifi: true, eth_mode: dhcp, usb_wifi_setup: true}
+                config: {eth_enabled: true, eth_fallback_wifi: true, eth_mode: dhcp, usb_wifi_setup: true, usb_wifi_adapter: false}
+                wifi_usb_adapter: false
+                wifi_fallbacks: [OldNetwork]
                 ifconfig: "eth0      Link encap:Ethernet ..."
 
   /api/services:
@@ -3939,7 +3941,7 @@ paths:
     post:
       tags:
         - Network & MQTT
-      summary: Test Wi-Fi association without saving configuration
+      summary: Test Wi-Fi association (a successful test is a switch; the previous network stays as a fallback)
       requestBody:
         required: true
         content:
@@ -3951,7 +3953,7 @@ paths:
                 password: {type: string}
                 open: {type: integer, default: 0}
                 hidden: {type: integer, default: 0}
-                keep_password: {type: integer, default: 0}
+                keep_password: {type: integer, default: 0, description: "1 with an empty password: the key stored for this SSID (400 when there is none)"}
               required: [ssid]
             example:
               ssid: MyWiFiNetwork
@@ -3972,12 +3974,46 @@ paths:
                 ok: false
                 error: "Incorrect Wi-Fi password"
 
+  /api/wifi-forget:
+    post:
+      tags:
+        - Network & MQTT
+      summary: Forget a stored fallback Wi-Fi network
+      description: Removes a network listed in wifi_fallbacks of GET /api/network-status from both wpa_supplicant files and from the running wpa_supplicant (by its network id; the link stays up). The SSID is the name's text, or the escaped form wifi_fallbacks shows for a name that is not UTF-8 text. Not the Hub's own network (the first one) and not the network it is connected to now.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                ssid: {type: string}
+              required: [ssid]
+            example:
+              ssid: OldNetwork
+      responses:
+        '200':
+          description: Network forgotten
+          content:
+            application/json:
+              example:
+                ok: true
+                message: Wi-Fi network forgotten
+        '400':
+          description: No SSID, or the Hub's own network, or the network in use
+        '404':
+          description: That SSID is not stored
+        '409':
+          description: A Wi-Fi test, save or forget runs
+        '500':
+          description: The files could not be written
+
   /api/wifi-save:
     post:
       tags:
         - Network & MQTT
       summary: Save Wi-Fi credentials
-      description: Also available as POST /wifi. With apply set to reconfigure, apply, 1 or reboot the Hub first tests the connection (unless force is set) and changes nothing when the test fails.
+      description: Also available as POST /wifi. With apply set to reconfigure, apply, 1 or reboot the Hub first tests the connection (unless force is set) and changes nothing when the test fails. The previous network stays stored as a fallback of lower priority (never an open one; wifi_fallbacks in GET /api/network-status, POST /api/wifi-forget). keep_password with an empty password takes the key stored for this SSID; 400 when there is none.
       requestBody:
         required: true
         content:
@@ -3989,7 +4025,7 @@ paths:
                 password: {type: string}
                 open: {type: integer, default: 0, description: "1 for a network without a password"}
                 hidden: {type: integer, default: 0, description: "1 for a hidden network"}
-                keep_password: {type: integer, default: 0, description: "1 to use the stored password when password is empty"}
+                keep_password: {type: integer, default: 0, description: "1 with an empty password: the key stored for this SSID (400 when there is none)"}
                 force: {type: integer, default: 0, description: "1 to skip the connection test before applying"}
                 apply: {type: string, default: "save", description: "save writes the settings only; reconfigure, apply, 1 or reboot test the connection first and then apply them"}
               required: [ssid]
@@ -4008,7 +4044,7 @@ paths:
         '400':
           description: 'Missing or empty SSID, an SSID or password that cannot be used, or the connection test failed ("Wi-Fi test connection failed: <reason>. Settings not changed.")'
         '409':
-          description: apply reboot while the last update left the kernel partition incomplete (kernel_incomplete of GET /api/update-status); nothing is saved
+          description: apply reboot while the last update left the kernel partition incomplete (kernel_incomplete of GET /api/update-status), or another Wi-Fi test, save or forget runs; nothing is saved
         '500':
           description: The settings could not be saved
 
@@ -4082,6 +4118,7 @@ paths:
                 eth_gateway: {type: string}
                 eth_dns: {type: string}
                 usb_wifi_setup: {type: boolean, description: "Wi-Fi setup over USB (USB_WIFI_SETUP in ethernet.conf, default true). Left out = the stored value is kept. false refuses every USB request; the next service start or boot starts no hub_usbwifi and does not wait for a computer on the USB port."}
+                usb_wifi_adapter: {type: boolean, description: "Linux 6.18 system: a USB Wi-Fi 5 adapter plugged in at boot becomes the Hub's Wi-Fi (USB_WIFI_ADAPTER in ethernet.conf, default false). Left out = the stored value is kept. Applies at the next boot; an adapter unplugged at runtime hands over to the built-in 2.4 GHz Wi-Fi."}
                 apply: {type: string, description: "apply, 1, reconfigure or restart applies the settings now; anything else or nothing only saves them"}
             example:
               eth_mode: dhcp

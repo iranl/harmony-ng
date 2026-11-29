@@ -8,7 +8,9 @@
  * - net_test_wifi_connection() writes ssid and psk unchanged, a 64 hex digit key unquoted,
  *   refuses a value the file cannot carry before touching anything, and runs one test at a
  *   time (a second test while one runs is refused);
- * - net_get_current_wifi_psk() reads a quoted pass phrase up to the last quote of the line.
+ * - net_get_stored_wifi_psk() reads the key of the network asked for (the file holds fallbacks
+ *   too): a quoted pass phrase up to the last quote of the line, a raw key, nothing for another
+ *   or an open network.
  *
  * The wpa_cli calls (popen, system), the file writes and fopen of /etc are replaced below;
  * nothing on the host is touched.
@@ -169,14 +171,28 @@ static void test_psk_reader(void) {
     fputs("ctrl_interface=/var/run/wpa_supplicant\nnetwork={\n\tssid=\"Home\"\n\tpsk=\"Pa$$\"word2026\"\n}\n", f);
     fclose(f);
     char psk[128];
-    net_get_current_wifi_psk(psk, sizeof(psk));
-    CHECK(strcmp(psk, "Pa$$\"word2026") == 0, "stored pass phrase read up to the last quote");
+    CHECK(net_get_stored_wifi_psk("Home", psk, sizeof(psk)) == 0 && strcmp(psk, "Pa$$\"word2026") == 0,
+          "stored pass phrase read up to the last quote");
 
     f = real_fopen(g_psk_file, "w");
     fputs("network={\n\tssid=\"Home\"\n\tpsk=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\n}\n", f);
     fclose(f);
-    net_get_current_wifi_psk(psk, sizeof(psk));
-    CHECK(strlen(psk) == 64 && psk[0] == 'b', "stored raw key (unquoted) read");
+    CHECK(net_get_stored_wifi_psk("Home", psk, sizeof(psk)) == 0 && strlen(psk) == 64 && psk[0] == 'b',
+          "stored raw key (unquoted) read");
+
+    /* the Hub's network first, the fallback after it: each network gets its own key */
+    f = real_fopen(g_psk_file, "w");
+    fputs("network={\n\tssid=\"Fast5\"\n\tpsk=\"fast5-password\"\n\tpriority=2\n}\n\n"
+          "network={\n\tssid=\"Home24\"\n\tpsk=\"home24-password\"\n\tpriority=1\n}\n\n"
+          "network={\n\tssid=\"Open\"\n\tkey_mgmt=NONE\n}\n", f);
+    fclose(f);
+    CHECK(net_get_stored_wifi_psk("Home24", psk, sizeof(psk)) == 0 && strcmp(psk, "home24-password") == 0,
+          "the fallback's own key, not the first one of the file");
+    CHECK(net_get_stored_wifi_psk("Fast5", psk, sizeof(psk)) == 0 && strcmp(psk, "fast5-password") == 0,
+          "the first network's key");
+    CHECK(net_get_stored_wifi_psk("Elsewhere", psk, sizeof(psk)) != 0 && psk[0] == '\0',
+          "a network not stored has no key");
+    CHECK(net_get_stored_wifi_psk("Open", psk, sizeof(psk)) != 0, "an open network has no key");
     unlink(g_psk_file);
 }
 

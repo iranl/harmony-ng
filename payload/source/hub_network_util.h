@@ -24,7 +24,9 @@ int net_find_usb_eth_interface_ex(char *ifname_out, size_t ifname_len, int *is_o
 int net_get_iface_carrier(const char *ifname);
 int net_get_usb_host_mode(void);
 void net_get_wifi_ssid(char *ssid_out, size_t ssid_len);
-void net_get_current_wifi_psk(char *psk_out, size_t psk_len);
+/* The stored key of the network named ssid (wpa_supplicant.conf holds the fallback networks
+ * too): 0, or -1 when that network has none stored */
+int net_get_stored_wifi_psk(const char *ssid, char *psk_out, size_t psk_len);
 int net_scan_wifi_networks(cJSON *out_array);
 int net_test_wifi_connection(const char *ssid, const char *psk, int is_open, int hidden, char *err_msg, size_t err_len);
 int net_source_is_local(const struct sockaddr_in *from);

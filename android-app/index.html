@@ -4013,6 +4013,14 @@ harmony_send_command:
             <span data-i18n="usb_wifi_setup_lbl">Wi-Fi setup over USB</span>
           </label>
           <div class="help" style="margin-top: 4px;" data-i18n="usb_wifi_setup_desc">A computer connected to the Hub's USB port can read the network name and set the Wi-Fi network (tools/set_wifi_usb.py). Turn this off if others can plug a cable into the Hub. Saved with the IP settings buttons below; it applies at once.</div>
+          <div id="usbWifiAdapterBlock" style="display: none; margin-top: 12px;">
+            <label style="display: flex; align-items: center; gap: 6px;">
+              <input type="checkbox" id="usbWifiAdapterToggle" name="usb_wifi_adapter" value="1">
+              <span data-i18n="usb_wifi_adapter_lbl">USB Wi-Fi adapter</span>
+            </label>
+            <div class="help" style="margin-top: 4px;" data-i18n="usb_wifi_adapter_desc">A USB Wi-Fi 5 adapter plugged in at boot becomes the Hub's Wi-Fi, with 5 GHz networks.</div>
+            <div id="usbWifiAdapterState" class="subtle" style="margin-top: 4px;"></div>
+          </div>
 
           <div class="actions" style="margin-top: 14px; display: flex; flex-wrap: wrap; gap: 8px;">
             <button type="button" class="btn btn-sm btn-primary btn-save-eth" data-apply="save"
@@ -4080,6 +4088,11 @@ harmony_send_command:
             <button type="button" class="btn btn-sm btn-secondary btn-save-wifi" data-apply="reboot"
               data-i18n="save_reboot">Save & Reboot</button>
             <span id="wifiSaveStatus" class="subtle" style="margin-left: 8px;"></span>
+          </div>
+          <div id="wifiPreviousKept" class="help" style="display: none; margin-top: 10px;" data-i18n="wifi_previous_kept_desc">A new network does not delete the previous one: it stays stored as a fallback, which the Hub joins when its network is not there. Forget removes it.</div>
+          <div id="wifiFallbacksBlock" style="display: none; margin-top: 8px;">
+            <strong data-i18n="wifi_fallbacks_lbl">Fallback networks</strong>
+            <div id="wifiFallbacksList" style="margin-top: 4px; display: flex; flex-direction: column; gap: 4px;"></div>
           </div>
         </form>
       </div>

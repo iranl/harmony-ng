@@ -310,6 +310,11 @@ int http_api_network_handle(int client_fd, const char *method, const char *clean
         /* USB Wi-Fi adapter (build/kernel6/rc.sh): the switch, and whether one is in use */
         cJSON_AddBoolToObject(cfg, "usb_wifi_adapter", wifi_usb_adapter_setting(config_store_path("ethernet.conf")));
         cJSON_AddBoolToObject(st, "wifi_usb_adapter", access("/tmp/harmony_wifi_adapter", F_OK) == 0);
+        /* the networks kept after the Hub's own one (wifi_config.c), joined when that one is gone */
+        char fallbacks[7][WIFI_SSID_TXT_MAX];
+        int nfb = wifi_config_fallbacks(fallbacks, 7);
+        cJSON *fba = cJSON_AddArrayToObject(st, "wifi_fallbacks");
+        for (int i = 0; i < nfb && fba; i++) cJSON_AddItemToArray(fba, cJSON_CreateString(fallbacks[i]));
         cJSON_AddItemToObject(st, "config", cfg);
 
         /* The ifconfig text is only shown in the web UI: a program that hangs, or is slow to
@@ -359,8 +364,11 @@ int http_api_network_handle(int client_fd, const char *method, const char *clean
 
             if (p_pass && cJSON_IsString(p_pass) && p_pass->valuestring[0]) {
                 strncpy(pass_buf, p_pass->valuestring, sizeof(pass_buf) - 1);
-            } else if (keep_pass && !is_open) {
-                net_get_current_wifi_psk(pass_buf, sizeof(pass_buf));
+            } else if (keep_pass && !is_open && net_get_stored_wifi_psk(raw_ssid, pass_buf, sizeof(pass_buf)) != 0) {
+                cJSON_Delete(params);
+                send_json_error(client_fd, 400, "No password is stored for this network: enter its password");
+                close(client_fd);
+                return 1;
             }
 
             char err_buf[256] = {0};
@@ -385,6 +393,29 @@ int http_api_network_handle(int client_fd, const char *method, const char *clean
             return 1;
         }
         send_json_error(client_fd, 400, "Invalid parameters");
+        close(client_fd);
+        return 1;
+    }
+
+    /* Route: POST /api/wifi-forget: removes a stored fallback network */
+    if (strcmp(clean_path, "/api/wifi-forget") == 0 && strcmp(method, "POST") == 0) {
+        cJSON *params = parse_request_params(body);
+        cJSON *p_ssid = params ? cJSON_GetObjectItemCaseSensitive(params, "ssid") : NULL;
+        const char *ssid = (p_ssid && cJSON_IsString(p_ssid)) ? p_ssid->valuestring : "";
+        char err[160] = "";
+        int rc = wifi_config_forget(ssid, err, sizeof(err));
+        int has_ssid = ssid[0] != '\0'; /* ssid points into params */
+        cJSON_Delete(params);
+        if (rc == 0) {
+            cJSON *resp = cJSON_CreateObject();
+            cJSON_AddBoolToObject(resp, "ok", 1);
+            cJSON_AddStringToObject(resp, "message", "Wi-Fi network forgotten");
+            send_cjson_resp(client_fd, 200, resp);
+            cJSON_Delete(resp);
+        } else {
+            int code = rc == WIFI_FORGET_BUSY ? 409 : rc == WIFI_FORGET_WRITE ? 500 : rc == WIFI_FORGET_NOT_STORED && has_ssid ? 404 : 400;
+            send_json_error(client_fd, code, err[0] ? err : "Wi-Fi network not forgotten");
+        }
         close(client_fd);
         return 1;
     }
@@ -424,8 +455,11 @@ int http_api_network_handle(int client_fd, const char *method, const char *clean
 
                 if (p_pass && cJSON_IsString(p_pass) && p_pass->valuestring[0]) {
                     snprintf(esc_pass, sizeof(esc_pass), "%s", p_pass->valuestring);
-                } else if (keep_pass && !is_open) {
-                    net_get_current_wifi_psk(esc_pass, sizeof(esc_pass));
+                } else if (keep_pass && !is_open && net_get_stored_wifi_psk(raw_ssid, esc_pass, sizeof(esc_pass)) != 0) {
+                    cJSON_Delete(params);
+                    send_json_error(client_fd, 400, "No password is stored for this network: enter its password");
+                    close(client_fd);
+                    return 1;
                 }
                 const char *bad = wpa_conf_value_error(raw_ssid, 0);
                 if (!bad && !is_open) bad = wpa_conf_value_error(esc_pass, 1);
@@ -455,9 +489,13 @@ int http_api_network_handle(int client_fd, const char *method, const char *clean
 
                 /* both files or neither (wifi_config.c); a failed save keeps the old ones */
                 int reboot_after = strcmp(app_mode, "reboot") == 0;
-                if (wifi_config_save(raw_ssid, esc_pass, is_open, is_hidden, should_apply && !reboot_after) != 0) {
+                int saved = wifi_config_save(raw_ssid, esc_pass, is_open, is_hidden, should_apply && !reboot_after);
+                if (saved != 0) {
                     cJSON_Delete(params);
-                    send_json_error(client_fd, 500, "Could not save the Wi-Fi settings (flash full?)");
+                    if (saved == WIFI_SAVE_BUSY)
+                        send_json_error(client_fd, 409, "Another Wi-Fi test is running, try again in a few seconds");
+                    else
+                        send_json_error(client_fd, 500, "Could not save the Wi-Fi settings (flash full?)");
                     close(client_fd);
                     return 1;
                 }
@@ -606,9 +644,8 @@ int http_api_network_handle(int client_fd, const char *method, const char *clean
                 else if (cJSON_IsNumber(p_usb)) usb_wifi = (p_usb->valueint != 0);
                 else if (cJSON_IsString(p_usb)) usb_wifi = (strcmp(p_usb->valuestring, "0") != 0 && strcasecmp(p_usb->valuestring, "false") != 0);
             }
-            /* the USB Wi-Fi adapter switch: also kept when left out (it applies at the next boot).
-             * Held back for now (open issues: no fallback network when the adapter is gone, a
-             * Wi-Fi test across networks reported as failed): it can be turned off, not on. */
+            /* the USB Wi-Fi adapter switch: also kept when left out (it applies at the next boot;
+             * an adapter unplugged meanwhile hands over to the built-in Wi-Fi: network_manager.sh) */
             cJSON *p_adp = cJSON_GetObjectItemCaseSensitive(params, "usb_wifi_adapter");
             int usb_adapter = wifi_usb_adapter_setting(config_store_path("ethernet.conf"));
             if (p_adp) {
@@ -616,7 +653,7 @@ int http_api_network_handle(int client_fd, const char *method, const char *clean
                 if (cJSON_IsBool(p_adp)) want = cJSON_IsTrue(p_adp);
                 else if (cJSON_IsNumber(p_adp)) want = (p_adp->valueint != 0);
                 else if (cJSON_IsString(p_adp)) want = (strcmp(p_adp->valuestring, "0") != 0 && strcasecmp(p_adp->valuestring, "false") != 0);
-                if (!want) usb_adapter = 0;
+                usb_adapter = want;
             }
 
             const char *mode_val = (p_mode && cJSON_IsString(p_mode) && strcasecmp(p_mode->valuestring, "static") == 0) ? "static" : "dhcp";

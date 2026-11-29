@@ -187,8 +187,11 @@ Returns active network interface, Wi-Fi (`ath0`), USB Ethernet (`eth0`/`usb0`), 
       "eth_netmask": "255.255.255.0",
       "eth_gateway": "",
       "eth_dns": "",
-      "usb_wifi_setup": true
+      "usb_wifi_setup": true,
+      "usb_wifi_adapter": false
     },
+    "wifi_usb_adapter": false,
+    "wifi_fallbacks": ["OldNetwork"],
     "ifconfig": "ath0      Link encap:Ethernet ..."
   }
   ```
@@ -197,6 +200,14 @@ Returns active network interface, Wi-Fi (`ath0`), USB Ethernet (`eth0`/`usb0`), 
   - `config`: the stored Ethernet settings (`ethernet.conf`, written by `POST /api/ethernet-save`,
     8.3); only `usb_wifi_setup` when there is no file. `usb_wifi_setup` is always there: `false`
     when `ethernet.conf` holds `USB_WIFI_SETUP=0`, else `true` (the default).
+  - `config.usb_wifi_adapter` (Linux 6.18 system only): the USB Wi-Fi adapter switch
+    (`USB_WIFI_ADAPTER` in `ethernet.conf`, 8.3); `wifi_usb_adapter`: a USB Wi-Fi adapter is the
+    Hub's Wi-Fi now (found at boot and still plugged in). An older Hub reports neither.
+  - `wifi_fallbacks`: the SSIDs of the Wi-Fi networks stored after the Hub's own one, best first
+    (a test or save keeps the previous network as a fallback, `POST /api/wifi-save`); empty when
+    there is none. A name that is not UTF-8 text without control bytes is listed in wpa_cli's
+    escaped form (`Ca\xe9`). `POST /api/wifi-forget` removes one. An older Hub does not report
+    the field (a save there replaces the network).
   - `ifconfig`: the text output of `/sbin/ifconfig` (at most 8191 bytes). The Hub gives the program
     1 s and then kills it: the text then holds what it printed until then, empty when nothing.
 
@@ -2494,7 +2505,7 @@ Scans for nearby 2.4GHz Wi-Fi networks via `wpa_cli -i ath0 scan` and returns de
   ```
 
 #### `POST /api/wifi-test`
-Tests the connection to an AP by switching to it: the Hub writes the network to `/etc/wpa_supplicant.conf` and `/etc/wpa_supplicant.ath0.conf`, reconfigures wpa_supplicant and waits up to 12 s for the connection. When it fails, the previous file is put back and applied again, so the Hub returns to the network it was on. When it succeeds, the tested network stays saved and the Hub stays on it: a successful test is a switch. The answer comes when the test has ended.
+Tests the connection to an AP by switching to it: the Hub writes the network to `/etc/wpa_supplicant.conf` and `/etc/wpa_supplicant.ath0.conf`, reconfigures wpa_supplicant and waits up to 12 s for the connection. When it fails, the previous file is put back and applied again, so the Hub returns to the network it was on. When it succeeds, the tested network stays saved and the Hub stays on it: a successful test is a switch. The previous network stays stored below it as a fallback (see `POST /api/wifi-save`), also after a test alone. The answer comes when the test has ended.
 - **Request Body**:
   ```json
   {
@@ -2525,8 +2536,33 @@ Saves Wi-Fi credentials to `/etc/wpa_supplicant.conf` and `/etc/wpa_supplicant.a
   ```
 - **Response `200 OK`**: `{"ok": true, "message": "Wi-Fi settings verified and applied"}`
 - **Response `400 Bad Request`**: `{"ok": false, "error": "Wi-Fi test connection failed: Connection timed out (AP unreachable or handshake failed). Settings not changed."}`
+- **Response `409`**: another Wi-Fi test, save or forget runs (`"Another Wi-Fi test is running, try again in a few seconds"`); nothing was written.
 - **Response `500`**: the two files could not be written.
+- **The previous networks**: a save (or a successful test) does not delete the network stored
+  before: it stays as a fallback of lower priority, which wpa_supplicant joins when the new one
+  is not there (the Hub scans every few minutes while on a fallback, to go back). At most two
+  are kept: the network used before (the one the Hub is connected to, when it is stored; else
+  the one of highest priority), and a 2.4 GHz one when neither of the two is (a network stored
+  before the band tags counts as 2.4 GHz; a network saved without a test through the USB
+  adapter, band unknown, is taken for a 5 GHz one), so the built-in radio always has a network
+  after a USB Wi-Fi adapter is unplugged. An open network is never kept. They are listed in
+  `wifi_fallbacks` of `GET /api/network-status`; `POST /api/wifi-forget` removes one.
+- **`keep_password`**: with an empty password, the key stored for the network named in `ssid`
+  is used (the file holds the fallbacks' keys too). When none is stored for it: `400`
+  `"No password is stored for this network: enter its password"` (also on `POST /api/wifi-test`).
 - **Values**: the SSID and the password are written as typed (wpa_supplicant reads a quoted value without escapes). Refused with `400` and the reason: an SSID that is empty or longer than 32 bytes, a password outside 8 to 63 characters (unless the network is open, or the password is the 64 hex digit raw key, which is written unquoted), and a line break or another control character in either.
+
+#### `POST /api/wifi-forget`
+Removes a stored fallback network (one listed in `wifi_fallbacks` of `GET /api/network-status`)
+from both wpa_supplicant files and from the running wpa_supplicant (by its network id, so the link
+stays up). The SSID is the name's text, or the escaped form `wifi_fallbacks` shows for a name
+that is not UTF-8 text. Admin only.
+- **Request Body**: `{"ssid": "OldNetwork"}`
+- **Response `200 OK`**: `{"ok": true, "message": "Wi-Fi network forgotten"}`
+- **Response `400`**: no SSID, or the SSID is the Hub's own network (the first one: save another
+  network to replace it) or the network the Hub is connected to now.
+- **Response `404`**: that SSID is not stored. **`409`**: a Wi-Fi test, save or forget runs. **`500`**:
+  the files could not be written (both keep their content).
 
 #### Wi-Fi over USB (no HTTP)
 A computer on the Hub's USB port can read and set the Wi-Fi network with the stock USB HID file
@@ -2567,6 +2603,7 @@ applied (`network_manager.sh apply`) only when `apply` is `apply`, `1`, `reconfi
 - **Response `400 Bad Request`** (static mode only): an invalid address, an address a host cannot use (0.x, 127.x, 224.x and above), a netmask that is not a mask, the network or broadcast address of the subnet, a gateway outside the address's subnet or equal to the address, or a DNS entry that is not an IPv4 address (`eth_dns` may list several, separated by spaces or commas). Nothing is saved. A static address is used on Wi-Fi as well as on Ethernet.
 - `eth_enabled` (default `true`) off: the Hub does not start Ethernet (a standard Hub keeps its USB port in device mode). `eth_fallback_wifi` (default `true`): a static address moves to Wi-Fi when the Ethernet link is down.
 - `usb_wifi_setup` (default `true`, stored as `USB_WIFI_SETUP`; left out = unchanged): Wi-Fi setup over USB ("Wi-Fi over USB" above). `false` refuses every USB request at once (status read included); the next start of the Hub services or boot then starts no `hub_usbwifi`, and the boot no longer waits for a computer on the USB port, so Ethernet over USB starts as it did before this setting existed. Turning it back on takes effect at the next start of the Hub services or boot. With it off and the Hub on no Wi-Fi network, the way back is an Ethernet adapter (when Ethernet over USB is on) or a factory reset.
+- `usb_wifi_adapter` (default `false`, stored as `USB_WIFI_ADAPTER`; left out = unchanged; Linux 6.18 system): a USB Wi-Fi 5 adapter (MediaTek MT7610U/MT7612U, Realtek RTL8811AU/8812AU/8821AU/8811CU/8821CU/8812BU/8822BU) plugged in at boot becomes the Hub's Wi-Fi, with 5 GHz networks, and the USB port stays a USB host for that boot. Takes effect at the next boot. Unplugged at runtime, the Hub goes back to its built-in 2.4 GHz Wi-Fi on the stored networks (a 2.4 GHz network is always kept as a fallback when a network is saved, 8.2), and the USB port back to device mode when nothing else is plugged in.
 
 ---
 

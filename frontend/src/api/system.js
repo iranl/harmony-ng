@@ -140,7 +140,9 @@ export function createSystemApi(client) {
         gateway: data.gateway || '',
         mac: data.mac || '',
         ifconfig: data.ifconfig || '',
-        config: data.config || null
+        config: data.config || null,
+        wifi_usb_adapter: data.wifi_usb_adapter === true,
+        wifi_fallbacks: Array.isArray(data.wifi_fallbacks) ? data.wifi_fallbacks : []
       };
     },
 
@@ -163,6 +165,11 @@ export function createSystemApi(client) {
 
     async testWifi(data) {
       return client.postForm('/api/wifi-test', data);
+    },
+
+    /* a stored fallback network out of both wpa_supplicant files */
+    async forgetWifi(ssid) {
+      return client.postJson('/api/wifi-forget', { ssid });
     },
 
     async saveWifi(data) {
