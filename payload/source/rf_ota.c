@@ -7,6 +7,7 @@
 #include "ota_verify.h"
 #include "cJSON.h"
 #include "ota_source.h"
+#include "ota_channel.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -179,8 +180,17 @@ static void ota_repo_from_settings(char *out_repo, size_t out_sz) {
     cJSON_Delete(root);
 }
 
-/* The update_repo setting, else the source of the last update check, else the default */
+/* A development channel (ota_channel.h): always the build's folder on the official development
+ * branch (the setting and the last check do not count). Otherwise the update_repo setting, else
+ * the source of the last update check (not one in the development branch: left from a
+ * development channel), else the default. */
 void get_ota_repo_source(char *out_repo, size_t out_sz) {
+    ota_channel_t ch;
+    ota_channel_read(&ch);
+    if (ota_channel_is_dev(&ch) && ota_dev_keys_built_in() > 0) {
+        ota_channel_dev_url(&ch, out_repo, out_sz);
+        if (out_repo[0]) return;
+    }
     ota_repo_from_settings(out_repo, out_sz);
     if (out_repo[0]) return;
     FILE *f = fopen("/data/harmony/update_state.conf", "r");
@@ -193,7 +203,9 @@ void get_ota_repo_source(char *out_repo, size_t out_sz) {
                 nl = strchr(src, '\n'); if (nl) *nl = '\0';
                 /* a value that does not fit or has other characters is not used: a cut URL
                  * is a wrong one */
-                if (*src && strlen(src) < out_sz && ota_repo_chars_ok(src)) {
+                if (strncmp(src, HARMONY_OTA_DEV_URL, strlen(HARMONY_OTA_DEV_URL)) == 0) {
+                    printf("[*] RF OTA: update source of a development channel, not followed on this channel\n");
+                } else if (*src && strlen(src) < out_sz && ota_repo_chars_ok(src)) {
                     snprintf(out_repo, out_sz, "%s", src);
                 } else if (*src) {
                     printf("[-] RF OTA: update source in update_state.conf not usable, using the default\n");
@@ -425,7 +437,8 @@ void *rf_ota_sender_worker(void *arg) {
      * - Skipped solely for staged builds where no manifest is present in /tmp
      */
     bool has_manifest = (access(manifest_path, R_OK) == 0);
-    if (!was_staged || has_manifest) {
+    bool verified = !was_staged || has_manifest; /* then the image is the Hub's version */
+    if (verified) {
         char manifest_err[128];
         if (!rf_ota_verify_manifest(ota_digest, manifest_err, sizeof(manifest_err))) {
             fclose(f);
@@ -634,6 +647,13 @@ void *rf_ota_sender_worker(void *arg) {
 
     unlink(ota_path);
     printf("[+] RF OTA completed successfully to slot %d!\n", target_slot);
+    {
+        /* the remote reports three fields only: remember the full version it got (a development
+         * build has four), or forget one (an unverified image staged by hand) */
+        char sent[64] = "";
+        if (verified) get_hub_version(sent, sizeof(sent));
+        rf_state_note_ota_sent(target_slot, sent);
+    }
     ota_set_status(2, false, NULL);
     return NULL;
 }
