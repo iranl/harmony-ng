@@ -3121,8 +3121,12 @@ separately for the snapshot. On MQTT the change shows as a new retained `<base>/
 A firmware update changed state (2.1): `update_state` `running` (`POST /api/update-apply` or an
 update started on the Hub), `failed`, `restarting` (installed; sent when `update.sh` writes it,
 about a second before the old daemon stops), or `idle` again (a run that never ended passed its 30
-minutes, or the state file is gone). `update.sh` removes its flag a moment before it records
-`failed`, so a failed update can show a short `idle` right before `failed`. Same
+minutes, or the state file is gone). A failed update goes from `running` straight to `failed`:
+`update.sh` records the failure (its last `[-]` line, then the state) before it removes its flag,
+also when it is stopped (TERM) or killed (`kill -9`, recorded by the parent shell), so no `idle`
+comes between them (the update runs the installed `update.sh`: an update that starts from an
+older release can still show a short `idle` there); a good one goes `running`, `restarting`, then
+the new daemon starts at `idle`. Same
 fields as `GET /api/status`: `updating`, `update_state`, `update_target` only while `restarting`,
 `update_error` only when `failed` (not `update_step`). The current state is also in the snapshot's
 `hub` object (10.14), and the new daemon's snapshot tells the end of a restart; this event is not
