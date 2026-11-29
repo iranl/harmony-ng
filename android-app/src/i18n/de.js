@@ -2173,6 +2173,7 @@ export default {
     "press_min_repeats_title": "Frames, die ein Tastendruck nach dem ersten sendet, wie PressMinRepeats im Logitech-Konto. Leer = 3.",
     "numpad_title": "Ziffernblock",
     "numpad_hint": "Auf der Fernbedienung öffnen Sie ihn mit einem Wisch nach links auf dem Aktivitätsbildschirm.",
+    "numpad_dash_title": "Strich (-)",
     "quick_map_numbers_desc": "Ordnet die Zifferntasten (0-9, Enter, Strich) den gleichnamigen Befehlen eines Geräts zu.",
     "run_numpad_preset": "Zifferntasten automatisch zuordnen",
     "bt_profile_label": "Koppeln als",

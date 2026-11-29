@@ -2173,6 +2173,7 @@ export default {
     "press_min_repeats_title": "Frames a press sends after the first, as the Logitech account's PressMinRepeats. Empty = 3.",
     "numpad_title": "Number pad",
     "numpad_hint": "On the remote, swipe left on the activity screen to open it.",
+    "numpad_dash_title": "Dash (-)",
     "quick_map_numbers_desc": "Map the number keys (0-9, Enter, dash) to a device's commands named like them.",
     "run_numpad_preset": "Auto-Map Number Keys",
     "bt_profile_label": "Pair as",

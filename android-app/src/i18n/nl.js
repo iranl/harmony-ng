@@ -2173,6 +2173,7 @@ export default {
     "press_min_repeats_title": "Frames die een druk na het eerste verstuurt, zoals PressMinRepeats van het Logitech-account. Leeg = 3.",
     "numpad_title": "Cijferblok",
     "numpad_hint": "Veeg op de afstandsbediening naar links op het activiteitenscherm om het te openen.",
+    "numpad_dash_title": "Streepje (-)",
     "quick_map_numbers_desc": "Wijst de cijfertoetsen (0-9, Enter, streepje) toe aan de gelijknamige opdrachten van een apparaat.",
     "run_numpad_preset": "Cijfertoetsen automatisch toewijzen",
     "bt_profile_label": "Koppelen als",

@@ -2173,6 +2173,7 @@ export default {
     "press_min_repeats_title": "Tramas que envía una pulsación después de la primera, como PressMinRepeats de la cuenta Logitech. Vacío = 3.",
     "numpad_title": "Teclado numérico",
     "numpad_hint": "En el mando, deslice hacia la izquierda en la pantalla de la actividad para abrirlo.",
+    "numpad_dash_title": "Guion (-)",
     "quick_map_numbers_desc": "Asigna las teclas numéricas (0-9, Intro, guion) a los comandos del mismo nombre de un dispositivo.",
     "run_numpad_preset": "Asignar teclas numéricas",
     "bt_profile_label": "Emparejar como",

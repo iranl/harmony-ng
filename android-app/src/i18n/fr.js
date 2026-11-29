@@ -2173,6 +2173,7 @@ export default {
     "press_min_repeats_title": "Trames qu'un appui envoie après la première, comme PressMinRepeats du compte Logitech. Vide = 3.",
     "numpad_title": "Pavé numérique",
     "numpad_hint": "Sur la télécommande, balayez vers la gauche sur l'écran de l'activité pour l'ouvrir.",
+    "numpad_dash_title": "Tiret (-)",
     "quick_map_numbers_desc": "Associe les touches numériques (0-9, Entrée, tiret) aux commandes du même nom d'un appareil.",
     "run_numpad_preset": "Mapper les touches numériques",
     "bt_profile_label": "Appairer comme",
