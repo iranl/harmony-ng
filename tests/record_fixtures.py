@@ -9,7 +9,10 @@ host build with the sample configuration, so they can be refreshed after a chang
   spec 3.14: ir_capture_response.json, ws_ir_capture.ndjson (on and off), ws_ir_received.ndjson (the real Hub recording
   tests/fixtures/ir/samsung36_volume_up.i2s played as the IR receiver);
   milestone 3: mqtt_retained.json (topic to payload after connect), mqtt_activity_switch.ndjson
-  (topic and payload per message during a dry-run activity start and power off), mqtt_cmd_response.json
+  (topic and payload per message during a dry-run activity start and power off), mqtt_cmd_response.json;
+  update state: ws_update_state.ndjson (running, failed, restarting, idle from the files update.sh
+  writes), update_status_response.json (the update_status action on the WebSocket while failed, and
+  on MQTT)
 
 Usage: python3 tests/record_fixtures.py [--out DIR]
 No private data: the daemon runs on a temporary mock root with tests/fixtures/ha/sample_config
@@ -21,6 +24,7 @@ import argparse
 import json
 import os
 import re
+import shutil
 import struct
 import subprocess
 import sys
@@ -144,7 +148,13 @@ def main():
         # alive, so "running" is true and the fixtures do not change with the recorder's pid
         bt_status_seed.write_status(BT_STATUS_FILE, pid=1)
         print("[-] Recording milestone 1 fixtures into %s" % args.out)
-        with HubHarness(port=PORT, args=["--mfg-file", mfg_path]) as hub:
+        upd_dir = tempfile.mkdtemp(prefix="hub_update_rec_")
+        upd = {k: os.path.join(upd_dir, k) for k in ("flag", "state", "log", "uptime")}
+        upd_env = {"HARMONY_TEST_UPDATING_FLAG": upd["flag"], "HARMONY_TEST_UPDATE_STATE": upd["state"],
+                   "HARMONY_TEST_UPDATE_LOG": upd["log"], "HARMONY_TEST_UPTIME_FILE": upd["uptime"]}
+        with open(upd["uptime"], "w") as f:
+            f.write("1000.50 0.0\n")
+        with HubHarness(port=PORT, args=["--mfg-file", mfg_path], env=upd_env) as hub:
             time.sleep(1.5)  # watcher baseline (bt_status emitted from the file)
             st, r = hub.http_post("/api/rf/status-changed", RF_STATUS)
             assert st == 200, (st, r)
@@ -216,6 +226,46 @@ def main():
             assert st == 200, (st, r)
             write_json(args.out, "ir_raw_response.json", r)
 
+            # update state: the files update.sh writes, one state at a time (running and failed are
+            # one apply, the restart another: each its own run= id, update_run)
+            ws = hub.ws()
+            ws.recv_json(5)  # snapshot
+            frames = []
+            steps = (
+                ("running", {"flag": "", "state": "state=running\nrun=6f1c2b7e-0d4a-4c3e-9b52-1a8e7d3f0c61\nsince=1000\n",
+                             "log": "[*] Starting software update from iranl/harmony-ng...\n"}),
+                ("failed", {"state": "state=failed\nrun=6f1c2b7e-0d4a-4c3e-9b52-1a8e7d3f0c61\nsince=1010\n",
+                            "log": "[*] Starting software update from iranl/harmony-ng...\n"
+                                   "[-] Update refused: no valid release signature. Nothing was changed.\n"
+                                   "[-] The software update ended with exit code 1.\n"}),
+            )
+            for want, files in steps:
+                for k, text in files.items():
+                    with open(upd[k], "w") as f:
+                        f.write(text)
+                if want == "failed":
+                    os.remove(upd["flag"])
+                m, _ = ws.wait_for("update_state", 5, lambda x, w=want: x.get("update_state") == w)
+                assert m is not None, want
+                frames.append(m)
+            ws.send_json({"action": "update_status", "msgId": 43})
+            ack, _ = ws.wait_for("ack", 5, lambda x: x.get("msgId") == 43)
+            assert ack is not None and ack.get("ok") is True, ack
+            with open(upd["state"], "w") as f:
+                f.write("state=restarting\nversion=99.0.0\nrun=b3d9e4a1-7c2f-4e8b-a650-2f9d1c7e5b08\nsince=1020\n")
+            m, _ = ws.wait_for("update_state", 5, lambda x: x.get("update_state") == "restarting")
+            assert m is not None
+            frames.append(m)
+            os.remove(upd["state"])
+            m, _ = ws.wait_for("update_state", 5, lambda x: x.get("update_state") == "idle")
+            assert m is not None
+            frames.append(m)
+            write_ndjson(args.out, "ws_update_state.ndjson", frames)
+            update_status_ws = ({"action": "update_status", "msgId": 43}, ack)
+            ws.close()
+
+        shutil.rmtree(upd_dir, ignore_errors=True)
+
         # Milestone 3: MQTT v2 against the mock broker
         print("[-] Recording MQTT fixtures")
         broker = MockBroker()
@@ -259,6 +309,14 @@ def main():
                 m = cmd.wait_for("harmony/hub/cmd/response", 5, lambda p: json.loads(p).get("id") == "c7d1")
                 cmd.publish("harmony/hub/cmd", json.dumps({"id": "c7d2", "action": "start_activity", "activity": "11"}), qos=1)
                 m2 = cmd.wait_for("harmony/hub/cmd/response", 5, lambda p: json.loads(p).get("id") == "c7d2")
+                cmd.publish("harmony/hub/cmd", json.dumps({"id": "u1", "action": "update_status"}), qos=1)
+                m3 = cmd.wait_for("harmony/hub/cmd/response", 5, lambda p: json.loads(p).get("id") == "u1")
+                write_json(args.out, "update_status_response.json", {
+                    "ws_request": update_status_ws[0],
+                    "ws_response": update_status_ws[1],
+                    "mqtt_request": {"id": "u1", "action": "update_status"},
+                    "mqtt_response": json.loads(m3[1]) if m3 else None,
+                })
                 write_json(args.out, "mqtt_cmd_response.json", {
                     "request": {"id": "c7d1", "action": "start_activity", "activity": "10"},
                     "response": json.loads(m[1]) if m else None,

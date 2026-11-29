@@ -12,7 +12,9 @@
 #include <string.h>
 #include <unistd.h>
 #include <pthread.h>
+#include <sys/ioctl.h>
 #include <sys/socket.h>
+#include <time.h>
 #include "rf_state.h"
 #include "rf_spi.h"
 #include "rf_pairing.h"
@@ -21,11 +23,33 @@ static int s_failures;
 #define CHECK(cond, ...) do { if (!(cond)) { printf("  [FAIL] " __VA_ARGS__); printf("\n"); s_failures++; } } while (0)
 
 static int s_radio = -1; /* the CC2544 side of the socket pair */
+static int s_hub = -1;   /* hub_rf's side (g_rf_fd) */
 
+/* The packet, then one byte rx_worker reads and drops (handle_rf_packet() ignores anything
+ * shorter than 7 bytes). rx_worker reads one packet at a time and handles it before the next
+ * read, so once nothing is left to read, the packet has been handled completely. A fixed sleep
+ * (150 ms, 1.2 s after a pairing) was too short on a busy CI machine: the pipe had moved but the
+ * EquadID and the saved table were not there yet (CI, 2026-11-29). */
 static void radio_says(const uint8_t *pkt, size_t len) {
-    if (write(s_radio, pkt, len) != (ssize_t)len) printf("  [FAIL] radio write\n");
-    /* rx_worker handles it; a pairing success first reads the whole pipe table (about 0.6 s) */
-    usleep(len == 7 && pkt[2] == 0x4A ? 1200000 : 150000);
+    static const uint8_t barrier = 0x00;
+    if (write(s_radio, pkt, len) != (ssize_t)len || write(s_radio, &barrier, 1) != 1) {
+        printf("  [FAIL] radio write\n");
+        s_failures++;
+        return;
+    }
+    struct timespec t0, t;
+    clock_gettime(CLOCK_MONOTONIC, &t0);
+    for (;;) {
+        int pending = 0;
+        if (ioctl(s_hub, FIONREAD, &pending) == 0 && pending == 0) return;
+        clock_gettime(CLOCK_MONOTONIC, &t);
+        if (t.tv_sec - t0.tv_sec > 20) {
+            printf("  [FAIL] hub_rf did not handle a radio packet within 20 s\n");
+            s_failures++;
+            return;
+        }
+        usleep(2000);
+    }
 }
 
 /* The next Hub write whose first bytes are prefix[0..n-1]; earlier ones are dropped */
@@ -50,6 +74,7 @@ int main(void) {
     int sv[2];
     if (socketpair(AF_UNIX, SOCK_SEQPACKET, 0, sv) != 0) return 1;
     g_rf_fd = sv[0];
+    s_hub = sv[0];
     s_radio = sv[1];
     char path[64];
     snprintf(path, sizeof(path), "/tmp/test_rf_slot_map_%d.txt", (int)getpid());
@@ -143,7 +168,7 @@ int main(void) {
     CHECK(rf_slot_to_pipe(4) == 4 && rf_slot_to_pipe(2) == 2, "a broken table means the same numbers");
 
     g_running = false;
-    radio_says(link3, sizeof(link3));
+    if (write(s_radio, link3, sizeof(link3)) != (ssize_t)sizeof(link3)) printf("  [FAIL] radio write\n"); /* wakes rx_worker to see g_running */
     pthread_join(rx, NULL);
     unlink(path);
     if (s_failures) {

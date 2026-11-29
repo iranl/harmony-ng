@@ -421,8 +421,6 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
                 for (int i = 0; i < MAX_HOST_CONNS; i++) {
                     if (disconn_handle != HCI_CON_HANDLE_INVALID && g_hosts[i].acl_handle == disconn_handle) {
                         bt_pin_link_dropped(g_hosts[i].addr, disconn_reason);
-                    }
-                    if (disconn_handle != HCI_CON_HANDLE_INVALID && g_hosts[i].acl_handle == disconn_handle) {
                         g_hosts[i].connected = false;
                         g_hosts[i].hid_cid = 0;
                         g_hosts[i].acl_handle = HCI_CON_HANDLE_INVALID;

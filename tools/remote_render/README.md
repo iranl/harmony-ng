@@ -64,7 +64,7 @@ python3 tools/remote_render/build_theme.py                 # every theme in remo
 python3 tools/remote_render/build_theme.py dark --tar frontend/public/assets/themes   # also the web UI's copies
 ```
 
-Builds the theme packages the remote reads from `/data/themes/<name>/` from `remote/themes/<name>/theme.json` and `sources.json`. The sources name icons and fonts in `icon_sets.json`; the script downloads them at pinned versions (cached under `build/tmp/remote-render/svg`), rasterises the icons, converts the fonts and adds their licences. `build/compile_all.sh remote` builds the themes into the remote package and OTA package; `--tar` writes the copies the web UI's screen preview loads.
+Builds the theme packages the remote reads from `/data/themes/<name>/` from `remote/themes/<name>/theme.json` and `sources.json`. The sources name icons and fonts in `icon_sets.json`; the script reads them, at pinned versions, from `build/vendor/theme-sources` (never downloads; `THEME_FETCH=1` downloads a file that is not there yet, see `build/vendor/README.md`), rasterises the icons, converts the fonts and adds their licences. `build/compile_all.sh remote` builds the themes into the remote package and OTA package; `--tar` writes the copies the web UI's screen preview loads.
 
 Options: `-o DIR` / `--out DIR` (where the packages go, default `build/tmp/remote-themes`), `--work DIR` (build directory with the host renderer and the download cache, default `build/tmp/remote-render`), `--themes DIR` (theme sources, default `remote/themes`), `--tar DIR` (also writes `<name>.tar` for each theme and the theme list `index.json` there). A run without theme names also removes packages in the output directory whose theme no longer exists.
 

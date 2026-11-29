@@ -2,9 +2,10 @@ name: Promote Release to the Stable Update Channel
 
 # A pre-release or draft (beta channel, branch ota-beta) published as a full release: its signed
 # OTA staging (release asset ota-staging-v<version>.tar.gz, made by release.yml) goes to the
-# stable channel (branch ota) unchanged. A full release made by release.yml itself does not
-# start this workflow (events of the workflow token start no workflows): it published to ota
-# already.
+# stable channel unchanged: branch ota4 for v4 and later (with the VERSION_V4 pointer on ota for
+# v3 Hubs), ota for a v3 release (publish_ota.py picks the branch by the staging's version). A
+# full release made by release.yml itself does not start this workflow (events of the workflow
+# token start no workflows): it published to its stable branch already.
 on:
   release:
     types: [released]
@@ -13,14 +14,15 @@ permissions:
   contents: write
 
 # release.yml and this workflow both force-push the OTA branches: one at a time. publish_ota.py
-# --promote also stops when ota holds the same or a newer release (an older draft published late).
+# --promote also stops when the branch holds the same or a newer release (an older draft published
+# late).
 concurrency:
   group: ota-publish
   cancel-in-progress: false
 
 jobs:
   promote:
-    name: Publish the release to branch ota
+    name: Publish the release to the stable branch
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -41,7 +43,7 @@ jobs:
             echo "No OTA staging asset in $TAG: nothing to promote (a release published by release.yml directly)."
             echo "found=false" >> "$GITHUB_OUTPUT"
           fi
-      - name: Publish to branch ota
+      - name: Publish to the stable branch
         if: steps.staging.outputs.found == 'true'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -49,4 +51,5 @@ jobs:
           git config --global user.name "github-actions[bot]"
           git config --global user.email "github-actions[bot]@users.noreply.github.com"
           python scripts/publish_ota.py --promote promote/ota-staging-*.tar.gz \
-            --push --remote "https://x-access-token:${GITHUB_TOKEN}@github.com/${{ github.repository }}.git" --branch ota
+            --push --remote "https://x-access-token:${GITHUB_TOKEN}@github.com/${{ github.repository }}.git" \
+            --v4-pointer-branch ota

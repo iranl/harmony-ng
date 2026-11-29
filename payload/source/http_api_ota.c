@@ -1,7 +1,9 @@
 #include "http_api_ota.h"
 #include "http_util.h"
 #include "config_store.h"
+#include "ota_source.h"
 #include "harmony_version.h"
+#include "hub_info.h"
 #include "orchestrator.h"
 #include "cJSON.h"
 
@@ -50,9 +52,10 @@ static void write_latest_version(const char *ver) {
 #endif
 static const char *updating_flag_path(void) { OTA_PATH("HARMONY_TEST_UPDATING_FLAG", "/tmp/hub_updating.flag"); }
 
-/* /tmp/hub_update.state (update.sh): state=running|restarting|failed, version=<new> when
- * restarting, since=<seconds since boot> when written. /tmp/update_apply.log: the output of the
- * apply. */
+/* /tmp/hub_update.state (update.sh), in RAM: state=running|restarting|failed, version=<new> when
+ * restarting, run=<id of the apply> (update_run: written once when the apply starts, by this
+ * daemon or by update.sh, and carried to restarting or failed), since=<seconds since boot> when
+ * written. /tmp/update_apply.log: the output of the apply. */
 static const char *update_state_path(void) { OTA_PATH("HARMONY_TEST_UPDATE_STATE", "/tmp/hub_update.state"); }
 static const char *update_log_path(void) { OTA_PATH("HARMONY_TEST_UPDATE_LOG", "/tmp/update_apply.log"); }
 static const char *uptime_path(void) { OTA_PATH("HARMONY_TEST_UPTIME_FILE", "/proc/uptime"); }
@@ -116,9 +119,21 @@ static long uptime_secs(void) {
     return (long)up;
 }
 
-static void read_update_state(char *state, size_t state_sz, char *ver, size_t ver_sz, long *since) {
+/* An apply id: 1 to UPDATE_RUN_MAX - 1 characters of letters, digits and '-' (it goes into the
+ * update.sh command line and into the JSON as it is) */
+#define UPDATE_RUN_MAX 41
+static int update_run_valid(const char *s) {
+    size_t n = strlen(s);
+    return n > 0 && n < UPDATE_RUN_MAX &&
+           strspn(s, "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ-") == n;
+}
+
+/* run: the run= id, "" when there is none or it is not valid (may be NULL) */
+static void read_update_state(char *state, size_t state_sz, char *ver, size_t ver_sz, char *run,
+                              size_t run_sz, long *since) {
     char line[128];
     state[0] = ver[0] = '\0';
+    if (run) run[0] = '\0';
     *since = -1;
     FILE *f = fopen(update_state_path(), "r");
     if (!f) return;
@@ -127,8 +142,40 @@ static void read_update_state(char *state, size_t state_sz, char *ver, size_t ve
         if (strncmp(line, "state=", 6) == 0) snprintf(state, state_sz, "%s", line + 6);
         else if (strncmp(line, "version=", 8) == 0) snprintf(ver, ver_sz, "%s", line + 8);
         else if (strncmp(line, "since=", 6) == 0) *since = strtol(line + 6, NULL, 10);
+        else if (run && strncmp(line, "run=", 4) == 0 && update_run_valid(line + 4))
+            snprintf(run, run_sz, "%s", line + 4);
     }
     fclose(f);
+}
+
+/* A new apply id: the kernel's random UUID; without it (no sysctl) the uptime in hundredths of a
+ * second, this daemon's pid and a counter, which two applies of one daemon never share either.
+ * The test build can name another source (HARMONY_TEST_UPDATE_RUN_SOURCE) to take the fallback. */
+static void new_update_run(char *out, size_t out_sz) {
+    const char *src = "/proc/sys/kernel/random/uuid";
+#ifdef TEST_HARNESS
+    const char *t = getenv("HARMONY_TEST_UPDATE_RUN_SOURCE");
+    if (t && t[0]) src = t;
+#endif
+    char buf[64] = "";
+    FILE *f = fopen(src, "r");
+    if (f) {
+        if (!fgets(buf, sizeof(buf), f)) buf[0] = '\0';
+        fclose(f);
+        buf[strcspn(buf, "\r\n")] = '\0';
+    }
+    if (update_run_valid(buf)) {
+        snprintf(out, out_sz, "%s", buf);
+        return;
+    }
+    static unsigned counter;
+    double up = 0;
+    f = fopen(uptime_path(), "r");
+    if (f) {
+        if (fscanf(f, "%lf", &up) != 1) up = 0;
+        fclose(f);
+    }
+    snprintf(out, out_sz, "%lx-%lx-%x", (unsigned long)(up * 100), (unsigned long)getpid(), ++counter);
 }
 
 /* Last non-empty line of the apply log, and the first error line ("[-] ...": the cause; update.sh
@@ -165,24 +212,52 @@ static int update_run_active(const char *state, long since) {
  * exit, before the old daemon stops) or failed (the last apply ended with an error; wins over a
  * flag a killed update.sh left behind). target: the version installed, set only when restarting.
  * A restart takes seconds and the new daemon ends the state at its start: "restarting" older
- * than 10 minutes of uptime is over (it would block updates and reboots until a reboot). */
-static const char *update_state_now(char *target, size_t target_sz) {
+ * than 10 minutes of uptime is over (it would block updates and reboots until a reboot).
+ * A target equal to this version is a repair of the running version (the kernel retry, a
+ * kernel_incomplete Hub) and is "restarting" too: no daemon ever reads its own restart, since
+ * ota_update_state_init() deletes the state before the new daemon serves anything, and a reboot
+ * clears /tmp. An older target is not: a newer version than the one installed already runs. */
+static const char *update_state_now(char *target, size_t target_sz, char *run, size_t run_sz) {
     char state[16];
     long since;
-    read_update_state(state, sizeof(state), target, target_sz, &since);
+    read_update_state(state, sizeof(state), target, target_sz, run, run_sz, &since);
     long up = since >= 0 ? uptime_secs() : -1;
     int restart_over = up >= since && up - since > 600;
     if (strcmp(state, "restarting") == 0 && !restart_over &&
-        (!target[0] || harmony_version_compare(target, HARMONY_VERSION) > 0))
+        (!target[0] || harmony_version_compare(target, HARMONY_VERSION) >= 0))
         return "restarting";
     target[0] = '\0';
     if (strcmp(state, "failed") == 0) return "failed";
     return update_run_active(state, since) ? "running" : "idle";
 }
 
+/* the test build reads it from HARMONY_TEST_KERNEL_INCOMPLETE, never the host's /tmp */
+static const char *kernel_incomplete_path(void) { OTA_PATH("HARMONY_TEST_KERNEL_INCOMPLETE", KERNEL_INCOMPLETE_FLAG); }
+
+static const char *kernel_retry_path(void) { OTA_PATH("HARMONY_TEST_KERNEL_RETRY", KERNEL_RETRY_FLAG); }
+
+int ota_kernel_incomplete(void) {
+    return access(kernel_incomplete_path(), F_OK) == 0;
+}
+
+/* the retry mark holds the version whose kernel step did not run: it counts only while that
+ * version runs (one left by another version, which a deploy or a restore put on, is ignored;
+ * update.sh removes it) */
+int ota_kernel_retry(void) {
+    if (ota_kernel_incomplete()) return 1;
+    char v[64] = "";
+    FILE *f = fopen(kernel_retry_path(), "r");
+    if (!f) return 0;
+    if (!fgets(v, sizeof(v), f)) v[0] = '\0';
+    fclose(f);
+    v[strcspn(v, "\r\n ")] = '\0';
+    const char *p = v[0] == 'v' ? v + 1 : v;
+    return p[0] && strcmp(p, HARMONY_VERSION) == 0;
+}
+
 int ota_update_busy(void) {
     char target[64];
-    const char *s = update_state_now(target, sizeof(target));
+    const char *s = update_state_now(target, sizeof(target), NULL, 0);
     return strcmp(s, "running") == 0 || strcmp(s, "restarting") == 0;
 }
 
@@ -191,31 +266,45 @@ int ota_update_busy(void) {
 void ota_update_state_init(void) {
     char state[16], target[64];
     long since;
-    read_update_state(state, sizeof(state), target, sizeof(target), &since);
+    read_update_state(state, sizeof(state), target, sizeof(target), NULL, 0, &since);
     if (strcmp(state, "restarting") == 0) unlink(update_state_path());
 }
 
-/* state=running for an apply this daemon starts, on the uptime clock */
-static void write_running_state(void) {
+/* state=running for an apply this daemon starts, with its run id, on the uptime clock */
+static void write_running_state(const char *run) {
     FILE *sf = fopen(update_state_path(), "w");
     if (!sf) return;
     long up = uptime_secs();
-    if (up >= 0) fprintf(sf, "state=running\nsince=%ld\n", up);
-    else fputs("state=running\n", sf);
+    fprintf(sf, "state=running\nrun=%s\n", run);
+    if (up >= 0) fprintf(sf, "since=%ld\n", up);
     fclose(sf);
+}
+
+/* updating, update_state, update_run (whenever the state file names the apply: running,
+ * restarting, failed, or idle while its record is still there), update_target (restarting),
+ * update_error (failed) and, with_step, update_step (running: the last line of the apply log) */
+static void add_update_state(cJSON *obj, int with_step) {
+    char target[64], run[UPDATE_RUN_MAX], last[256], err[256];
+    const char *ust = update_state_now(target, sizeof(target), run, sizeof(run));
+    cJSON_AddBoolToObject(obj, "updating", strcmp(ust, "running") == 0 || strcmp(ust, "restarting") == 0);
+    cJSON_AddStringToObject(obj, "update_state", ust);
+    if (run[0]) cJSON_AddStringToObject(obj, "update_run", run);
+    if (target[0]) cJSON_AddStringToObject(obj, "update_target", target);
+    if ((with_step && strcmp(ust, "running") == 0) || strcmp(ust, "failed") == 0) {
+        read_update_log(last, sizeof(last), err, sizeof(err));
+        if (strcmp(ust, "running") == 0 && last[0]) cJSON_AddStringToObject(obj, "update_step", last);
+        if (strcmp(ust, "failed") == 0) cJSON_AddStringToObject(obj, "update_error", err[0] ? err : last);
+    }
+}
+
+void ota_update_state_fields(cJSON *obj) {
+    if (obj) add_update_state(obj, 0);
 }
 
 /* GET /api/update-status object */
 cJSON *ota_update_status(void) {
-    char fw_str[128] = "4.15.600";
-    FILE *vf = fopen("/etc/version", "r");
-    if (vf) {
-        if (fgets(fw_str, sizeof(fw_str), vf)) {
-            char *nl = strchr(fw_str, '\n'); if (nl) *nl = '\0';
-            nl = strchr(fw_str, '\r'); if (nl) *nl = '\0';
-        }
-        fclose(vf);
-    }
+    char fw_str[128];
+    hub_info_firmware(fw_str, sizeof(fw_str));
     char remote_ver[64] = "v" HARMONY_VERSION;
     int has_update = (access("/data/harmony/update_available.flag", F_OK) == 0);
     FILE *rf = fopen(config_store_path("latest_version"), "r");
@@ -240,6 +329,7 @@ cJSON *ota_update_status(void) {
         has_update = 0;
         unlink("/data/harmony/update_available.flag");
     }
+    if (ota_kernel_retry()) has_update = 1;   /* the same version again finishes the kernel */
 
     cJSON *st = cJSON_CreateObject();
     cJSON_AddBoolToObject(st, "ok", 1);
@@ -253,20 +343,12 @@ cJSON *ota_update_status(void) {
     cJSON_AddStringToObject(st, "firmware", fw_str);
     cJSON_AddStringToObject(st, "rf_version", "0x20 CC2544");
     cJSON_AddStringToObject(st, "bt_version", "BTstack v1.5 (UART)");
-    cJSON_AddStringToObject(st, "arch", "mips (AR9344)");
+    cJSON_AddStringToObject(st, "arch", "mips (AR9330)");
     cJSON_AddBoolToObject(st, "update_available", has_update);
+    cJSON_AddBoolToObject(st, "kernel_incomplete", ota_kernel_incomplete());
     add_release_notice(st, remote_ver, has_update);
 
-    char target[64], last[256], err[256];
-    const char *ust = update_state_now(target, sizeof(target));
-    cJSON_AddBoolToObject(st, "updating", strcmp(ust, "running") == 0 || strcmp(ust, "restarting") == 0);
-    cJSON_AddStringToObject(st, "update_state", ust);
-    if (target[0]) cJSON_AddStringToObject(st, "update_target", target);
-    if (strcmp(ust, "running") == 0 || strcmp(ust, "failed") == 0) {
-        read_update_log(last, sizeof(last), err, sizeof(err));
-        if (strcmp(ust, "running") == 0 && last[0]) cJSON_AddStringToObject(st, "update_step", last);
-        if (strcmp(ust, "failed") == 0) cJSON_AddStringToObject(st, "update_error", err[0] ? err : last);
-    }
+    add_update_state(st, 1);
     return st;
 }
 
@@ -310,8 +392,13 @@ cJSON *ota_update_check(const cJSON *params) {
         if (access("/data/harmony/update.sh", X_OK) == 0) {
             snprintf(cmd, sizeof(cmd), "/data/harmony/update.sh check '%s' '%s' >/tmp/update_check.log 2>&1", repo, token);
         } else {
+            /* no update.sh: the request's source, else the update_repo setting, else the default */
+            struct hub_settings hs;
+            config_store_get_settings(&hs);
+            const char *src = repo[0] && ota_source_url_ok(repo) ? repo :
+                              hs.update_repo[0] ? hs.update_repo : HARMONY_OTA_DEFAULT_URL;
             snprintf(cmd, sizeof(cmd),
-                "LD_LIBRARY_PATH=/data/harmony/lib /data/harmony/bin/hub_fetch -T 6 -o /data/harmony/latest_version 'https://raw.githubusercontent.com/iranl/harmony-ng/ota/v2/VERSION' 2>/dev/null");
+                "LD_LIBRARY_PATH=/data/harmony/lib /data/harmony/bin/hub_fetch -T 6 -o /data/harmony/latest_version '%s/VERSION' 2>/dev/null", src);
         }
 #ifndef TEST_HARNESS
         system(cmd);
@@ -340,6 +427,7 @@ cJSON *ota_update_check(const cJSON *params) {
         fclose(rf);
     }
 
+    if (ota_kernel_retry()) has_update = 1;   /* the same version again finishes the kernel */
     cJSON *notice = cJSON_CreateObject();
     add_release_notice(notice, remote_ver, has_update);
     int installable = cJSON_IsTrue(cJSON_GetObjectItem(notice, "ota_installable"));
@@ -399,6 +487,8 @@ cJSON *ota_update_apply(const cJSON *params) {
         cJSON_AddStringToObject(busy, "error", "A software update is already running");
         return busy;
     }
+    char run[UPDATE_RUN_MAX];
+    new_update_run(run, sizeof(run));
 #ifdef TEST_HARNESS
     if (getenv("HARMONY_TEST_UPDATING_FLAG"))
 #endif
@@ -409,15 +499,16 @@ cJSON *ota_update_apply(const cJSON *params) {
 #ifdef TEST_HARNESS
     if (getenv("HARMONY_TEST_UPDATE_STATE"))
 #endif
-    write_running_state(); /* replaces the state of an earlier run; an older update.sh writes none */
+    write_running_state(run); /* replaces the state of an earlier run; an older update.sh writes none */
 
     /* The fallback (no update.sh) installs nothing and only restarts the services: it removes the
      * flag first ("init.sh stop" kills this shell, whose command line names init.sh), and the
-     * services get /dev/null, not the apply log, as their output */
-    char cmd[640] = {0};
+     * services get /dev/null, not the apply log, as their output. update.sh writes its states
+     * with the run id it gets here (HARMONY_UPDATE_RUN), so the apply keeps one id throughout. */
+    char cmd[832] = {0};
     snprintf(cmd, sizeof(cmd),
-        "/bin/sh -c 'sleep 1; if [ -x /data/harmony/update.sh ]; then /data/harmony/update.sh apply \"%s\" \"%s\"; else rm -f /tmp/hub_updating.flag /tmp/hub_update.state; /data/harmony/scripts/init.sh restart >/dev/null 2>&1 </dev/null; fi' >/tmp/update_apply.log 2>&1 &",
-        repo, token);
+        "/bin/sh -c 'sleep 1; if [ -x /data/harmony/update.sh ]; then HARMONY_UPDATE_RUN=%s /data/harmony/update.sh apply \"%s\" \"%s\"; else rm -f /tmp/hub_updating.flag /tmp/hub_update.state; /data/harmony/scripts/init.sh restart >/dev/null 2>&1 </dev/null; fi' >/tmp/update_apply.log 2>&1 &",
+        run, repo, token);
 #ifndef TEST_HARNESS
     system(cmd);
 #else
@@ -436,10 +527,14 @@ cJSON *ota_update_apply(const cJSON *params) {
  * A request is refused while a switch runs, one is queued, or the steps after the switch point are
  * still being sent; update.sh itself also waits for the switch before its restart. */
 cJSON *ota_update_apply_blocked(void) {
-    char queued[32] = "";
-    int has_queued = orch_get_queued_activity(queued, sizeof(queued));
-    int busy = orch_is_busy();
-    int sending = orch_is_sending();
+    /* one reading of the orchestrator: read one by one, the end of a transition and the start of
+     * the request queued behind it could look like a Hub with nothing to do */
+    orch_status_t os;
+    orch_get_status(&os);
+    const char *queued = os.queued;
+    int has_queued = queued[0] != '\0';
+    int busy = os.busy;
+    int sending = os.sending;
     if (!busy && !sending && !has_queued) return NULL;
     cJSON *o = cJSON_CreateObject();
     cJSON_AddBoolToObject(o, "ok", 0);

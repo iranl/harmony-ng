@@ -1,4 +1,5 @@
 import { HarmonyClient } from '../api.js';
+import { otaSource, setOtaSource, githubReleasesApi, DEFAULT_OTA_URL, BETA_OTA_URL, V3_OTA_URL } from '../update_source.js';
 import { getSavedHubs, saveHub, deleteHub, getActiveHub, setActiveHubId } from '../storage.js';
 import { RemoteEngine } from '../remote-engine.js';
 import {
@@ -598,49 +599,64 @@ export class HarmonyAppRemotesRf extends HarmonyAppRemotesScreen {
     }
   }
 
-  /* The Hub version update.sh would install, without "v", or '' when unknown: the ota branch
-   * VERSION first (its signed manifest is what gets installed), GitHub releases only when the
-   * branch cannot be read. */
+  /* The Hub version update.sh would install, without "v", or '' when unknown: VERSION of the
+   * update source first (its signed manifest is what gets installed), GitHub releases only when
+   * that cannot be read and the source is a GitHub repo. */
   async fetchOnlineHubVersion(token = '') {
     const plain = (v) => (/^\d+(\.\d+)*$/.test(v) ? v : '');
-    const read = async (path) => {
+    const read = async (url) => {
       try {
-        const res = await fetch(`https://raw.githubusercontent.com/iranl/harmony-ng/${path}?_=${Date.now()}`, { cache: 'no-cache' });
+        const res = await fetch(`${url}?_=${Date.now()}`, { cache: 'no-cache' });
         return res.ok ? plain((await res.text()).trim().replace(/^v/, '')) : '';
       } catch (_) { return ''; }
     };
-    const branchVersion = async (branch) => (await read(`${branch}/v2/VERSION`)) || (await read(`${branch}/VERSION_V2`));
-    // stable: branch ota. beta: the newer of ota-beta (pre-releases and drafts) and ota (ota-beta
-    // may not exist; a full release goes to ota only), as update.sh does
-    let branch = 'ota';
-    let ver = await branchVersion('ota');
-    if (this.updateChannel === 'beta') {
-      const betaVer = await branchVersion('ota-beta');
-      // a pre-release of another major version (v4 betas) is never followed: v3 has no beta
+    // a v4 branch (ota4, ota-beta) has only the plain VERSION (scripts/publish_ota.py)
+    const base = otaSource();
+    let src = base;
+    let ver = await read(`${base}/VERSION`);
+    // beta on the official source: the newer of ota-beta (pre-releases and drafts) and ota4
+    // (ota-beta may not exist; a full release goes to ota4 only), as update.sh does. A
+    // pre-release of another major version is never followed: before the first v4 full release
+    // only a v4 one (a v3 pre-release there says 1.14.0 in VERSION).
+    if (this.updateChannel === 'beta' && base === DEFAULT_OTA_URL) {
+      const betaVer = await read(`${BETA_OTA_URL}/VERSION`);
       const major = (v) => String(v).split('.')[0];
-      if (betaVer && ver && major(betaVer) === major(ver) && !this.isVersionOlder(betaVer, ver)) {
-        branch = 'ota-beta';
+      if (betaVer && major(betaVer) === major(ver || '4') && (!ver || !this.isVersionOlder(betaVer, ver))) {
+        src = BETA_OTA_URL;
         ver = betaVer;
       }
     }
-    // the next major version (v4) has a branch of its own; the v3 branch names it in VERSION_V4
-    this.onlineNextMajor = await read('ota/VERSION_V4');
+    // a v3 Hub: the next major version has a branch of its own; the v3 branch names it in VERSION_V4
+    this.onlineNextMajor = await read(`${V3_OTA_URL}/VERSION_V4`);
     if (ver) {
       // its notice (scripts/publish_ota.py): installed over the air or with the release bundle
       this.onlineRelease = null;
       try {
-        const rel = await fetch(`https://raw.githubusercontent.com/iranl/harmony-ng/${branch}/v2/release.json?_=${Date.now()}`, { cache: 'no-cache' });
+        const rel = await fetch(`${src}/release.json?_=${Date.now()}`, { cache: 'no-cache' });
         if (rel.ok) this.onlineRelease = await rel.json();
       } catch (_) { }
       return ver;
     }
+    const releasesApi = githubReleasesApi(base);
+    if (!releasesApi) return '';
     try {
       const headers = { 'Accept': 'application/vnd.github.v3+json' };
       if (token) headers['Authorization'] = `token ${token}`;
-      const res = await fetch('https://api.github.com/repos/iranl/harmony-ng/releases/latest', { headers, cache: 'no-cache' });
+      const res = await fetch(releasesApi, { headers, cache: 'no-cache' });
       if (res.ok) return String((await res.json()).tag_name || '').trim().replace(/^v/, '');
     } catch (_) { }
     return '';
+  }
+
+  /* A failed kernel step of an update (6.18 Hub, payload/scripts/update.sh): 'incomplete' when the
+   * kernel partition holds no bootable kernel (kernel_incomplete), 'retry' when the kernel was not
+   * written and the same version is offered again (update_available with the installed version),
+   * else ''. Install Update runs that version again. */
+  kernelRetryState(st) {
+    if (st?.kernel_incomplete) return 'incomplete';
+    const clean = (v) => String(v || '').replace(/^v/, '').trim();
+    const local = clean(st?.current_version || st?.version || st?.local_version);
+    return st?.update_available && local && clean(st?.remote_version) === local ? 'retry' : '';
   }
 
   /* The release page when version target is not installed as an online update (another major
@@ -691,10 +707,12 @@ export class HarmonyAppRemotesRf extends HarmonyAppRemotesScreen {
   }
 
   async checkOnlineVersions() {
+    const st = await this.client.getSettings().catch(() => null);
+    if (st) setOtaSource(st.update_repo);
     // the channel decides the branch: at page load checkBanners has not read it yet
     if (!this.updateChannel) {
-      const st = await this.client.getUpdateStatus().catch(() => null);
-      if (st?.channel) this.updateChannel = st.channel === 'beta' ? 'beta' : 'stable';
+      const us = await this.client.getUpdateStatus().catch(() => null);
+      if (us?.channel) this.updateChannel = us.channel === 'beta' ? 'beta' : 'stable';
     }
     const ver = await this.fetchOnlineHubVersion();
     if (ver) {
@@ -763,7 +781,21 @@ export class HarmonyAppRemotesRf extends HarmonyAppRemotesScreen {
         const dismissBtn = document.getElementById('btnHubUpdateDismiss');
         if (dismissBtn) dismissBtn.style.display = showNext ? '' : 'none';
         this.bannerNextMajor = showNext ? nextMajor : '';
-        if ((isUpdateAvail || showNextBanner) && !updateStat?.updating) {
+        const kernelState = this.kernelRetryState(updateStat);
+        if (kernelState && !updateStat?.updating) {
+          // the update did not write the kernel: the same version again (no release page)
+          hubBanner.style.display = 'flex';
+          this.bannerReleaseUrl = '';
+          this.bannerNextMajor = '';
+          if (dismissBtn) dismissBtn.style.display = 'none';
+          const title = document.getElementById('hubUpdateTitle');
+          const desc = document.getElementById('hubUpdateDesc');
+          const btn = document.getElementById('btnHubUpdateBanner');
+          if (title) title.textContent = t('hub_kernel_update_title');
+          if (desc) desc.textContent = t(kernelState === 'incomplete' ? 'hub_kernel_incomplete_desc' : 'hub_kernel_retry_desc');
+          if (btn) btn.textContent = t('update_hub_btn');
+          this.showBundleNotice('', '');
+        } else if ((isUpdateAvail || showNextBanner) && !updateStat?.updating) {
           hubBanner.style.display = 'flex';
           const title = document.getElementById('hubUpdateTitle');
           const desc = document.getElementById('hubUpdateDesc');
