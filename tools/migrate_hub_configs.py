@@ -68,6 +68,9 @@ STOCK_NUMPAD_GROUP = 2
 STOCK_NUMPAD_KEYS = {str(d): f"Number{d}" for d in range(10)}
 STOCK_NUMPAD_KEYS.update({n: "NumberPlus" for n in ("-", ".", "*", "numberplus")})
 STOCK_NUMPAD_KEYS.update({n: "NumberEnter" for n in ("enter", "numberenter", "#", "ent")})
+# The same names in the stock remote's order, for the default keys of an activity without a map
+STOCK_NUMPAD_DASH = ["-", ".", "*", "NumberPlus"]
+STOCK_NUMPAD_ENTER = ["Enter", "NumberEnter", "#", "ENT"]
 
 # The config push carries 255 entries per remote (RF_BUTTON_LIST_MAX in rf_proto.h); room is kept
 # for the activity start/stop keys, so 240 of them are on-screen buttons (rf_button_list.c)
@@ -86,8 +89,9 @@ DEFAULT_BUTTON_COMMANDS: Dict[str, List[str]] = {
     "Red": ["Red"], "Green": ["Green"], "Yellow": ["Yellow"], "Blue": ["Blue"],
 }
 DEFAULT_BUTTON_COMMANDS.update({f"Number{i}": [str(i)] for i in range(10)})
+DEFAULT_BUTTON_COMMANDS.update({"NumberPlus": STOCK_NUMPAD_DASH, "NumberEnter": STOCK_NUMPAD_ENTER})
 VOLUME_BUTTONS = ("VolumeUp", "VolumeDown", "VolumeMute")
-CHANNEL_BUTTONS = ("ChannelUp", "ChannelDown") + tuple(f"Number{i}" for i in range(10))
+CHANNEL_BUTTONS = ("ChannelUp", "ChannelDown", "NumberPlus", "NumberEnter") + tuple(f"Number{i}" for i in range(10))
 
 # Stock activity roles, in the order that picks the device controlling an activity
 MAIN_ROLE_TYPES = (
@@ -752,7 +756,8 @@ def generate_stock_remote_maps(map_list_path: str, devices_obj: Dict[str, Any], 
         label = "root map" if kind == "Root" else f"{kind.lower()} {ctx}"
         dropped: Dict[str, int] = {}
         soft = []
-        numpad: Dict[str, Dict[str, Any]] = {}
+        # (pad key, its entry, the on-screen button it is otherwise), in the map's order
+        numpad: List[Tuple[str, Dict[str, Any], Tuple[Tuple[int, int], Dict[str, Any]]]] = []
         root_commands = 0
 
         for b in bm.get("Buttons") or []:
@@ -795,19 +800,28 @@ def generate_stock_remote_maps(map_list_path: str, devices_obj: Dict[str, Any], 
                     continue
                 group = _int(b.get("FunctionGroupType"), 0)
                 pad_key = STOCK_NUMPAD_KEYS.get(str(act.get("CommandName") or "").lower())
+                menu = b.get("MenuItem") or {}
+                on_screen = ((group, _int(menu.get("IndexInMenu"), 0)),
+                             dict(entry, label=str(b.get("TextOnRemote") or cmd)[:12]))
                 if group == STOCK_NUMPAD_GROUP and pad_key:
-                    # A number pad key, not an on-screen button; the first one of a key wins
-                    numpad.setdefault(pad_key, entry)
+                    numpad.append((pad_key, entry, on_screen))
                 else:
-                    menu = b.get("MenuItem") or {}
-                    soft.append(((group, _int(menu.get("IndexInMenu"), 0)),
-                                 dict(entry, label=str(b.get("TextOnRemote") or cmd)[:12])))
+                    soft.append(on_screen)
             else:
                 dropped["gestures"] = dropped.get("gestures", 0) + 1
 
-        for pad_key, pad_entry in numpad.items():
-            # A hard key of the same name in the map wins (a remote with its own number keys)
-            target.setdefault(pad_key, pad_entry)
+        # A number pad button binds its key, not an on-screen button. A hard key of the same name
+        # in the map wins (a remote with its own number keys); of two pad buttons for one key the
+        # last one wins, as on the stock pad (each match replaces the one before). A button that
+        # gets no key stays an on-screen button, so no command is lost.
+        pad_keys = 0
+        for pad_key, pad_entry, on_screen in reversed(numpad):
+            if pad_key in target:
+                soft.append(on_screen)
+            else:
+                target[pad_key] = pad_entry
+                pad_keys += 1
+        rmap["_pad_count"] = rmap.get("_pad_count", 0) + pad_keys
         if soft:
             soft.sort(key=lambda x: x[0])
             rmap["_screen"][ctx] = [e for _, e in soft]
@@ -833,7 +847,9 @@ def generate_stock_remote_maps(map_list_path: str, devices_obj: Dict[str, Any], 
                     warnings.append(f"activity {ctx}: {len(items)} screen buttons, kept the first {per_act} "
                                     f"(config push limit {SCREEN_BUTTONS_PER_REMOTE} per remote)")
                 rmap["activities"].setdefault(ctx, {})["screen_buttons"] = items[:per_act]
-        rmap["_screen_count"] = sum(len(v) for v in screen.values())
+        # The pad keys came from screen buttons: they count, so that the touchscreen remote keeps
+        # slot 1 also when its only screen buttons were the number pad
+        rmap["_screen_count"] = sum(len(v) for v in screen.values()) + rmap.pop("_pad_count", 0)
         rmap["remote"] = f"Stock remote {rid}"
         maps.append(rmap)
     maps.sort(key=lambda r: -r["_screen_count"])

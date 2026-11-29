@@ -34,7 +34,7 @@ def press(*names):
 DEVICE_LIST = {"DevicesWithFeatures": [
     {"Device": {"Id-": TV, "Name": "TV", "Transport": 33, "ControlPort": 7, "PressMinRepeats": 1},
      "Commands": [ir(n) for n in ("PowerOn", "PowerOff", "Exit", "InputTv", "InputHdmi2", "Mute", "VolumeUp",
-                                  "VolumeDown", "ChannelUp", "Return", "Select", "SmartHub", "1", "2", "-", "ENT")]
+                                  "VolumeDown", "ChannelUp", "Return", "Select", "SmartHub", "0", "1", "2", "-", ".", "ENT")]
      + [ir("HIDDirectionUp", 32)],
      "DeviceFeatures": [
          {"__type": "InputFeature", "InputType": 1, "InputDelay": 0,
@@ -100,11 +100,16 @@ MAP_LIST = {"ButtonMaps": [
         soft(1, TV, "Exit"),
         soft(0, TV, "SmartHub"),
         soft(0, TV, "Mute", group=2),
-        # The stock number pad: FunctionGroupType 2 buttons named after their key
+        # The stock number pad: FunctionGroupType 2 buttons named after their key. "-" and "." both
+        # name the dash key: the last one wins, the other stays on screen. The hard Number1 below
+        # wins over the pad's "1", which stays on screen.
         soft(1, TV, "1", group=2),
         soft(2, TV, "2", group=2),
         soft(10, TV, "-", group=2),
+        soft(11, TV, "0", group=2),
         soft(12, TV, "ENT", group=2),
+        soft(13, TV, ".", group=2),
+        hard("Number1", TV, "Select"),
         # A digit outside the pad group stays an on-screen button
         soft(2, TV, "2"),
         {"__type": "GestureRemoteButton", "ButtonKey": "SwipeUp",
@@ -193,18 +198,46 @@ class StockMigrationTest(unittest.TestCase):
         self.assertEqual(m["Menu"]["command"], "SmartHub")
         self.assertNotIn("TelevisionPower", m)
         self.assertTrue(self.warned("stock key 'TelevisionPower' has no hub_rf button name"))
-        self.assertEqual([b["label"] for b in m["screen_buttons"]], ["SmartHub", "Exit", "2", "Mute"])
+        self.assertEqual([b["label"] for b in m["screen_buttons"]], ["SmartHub", "Exit", "2", "Mute", "1", "-"])
         self.assertTrue(self.warned("1 gestures, 1 long/double presses"))
 
     def test_stock_number_pad(self):
         watch_id = self.activities["Watch TV"]["id"]
         m = self.slot1["activities"][watch_id]
         pad = {k: (v["deviceId"], v["command"]) for k, v in m.items() if k.startswith("Number")}
-        self.assertEqual(pad, {"Number1": ("1", "1"), "Number2": ("1", "2"), "NumberPlus": ("1", "-"),
-                               "NumberEnter": ("1", "ENT")})
-        # The pad buttons are keys, not on-screen buttons
-        self.assertNotIn("ENT", [b["command"] for b in m["screen_buttons"]])
-        self.assertEqual([b["command"] for b in m["screen_buttons"]].count("2"), 1)
+        self.assertEqual(pad, {"Number0": ("1", "0"), "Number1": ("1", "Select"), "Number2": ("1", "2"),
+                               "NumberPlus": ("1", "."), "NumberEnter": ("1", "ENT")})
+        # The pad buttons are keys, not on-screen buttons; one that gets no key stays on screen
+        screen = [b["command"] for b in m["screen_buttons"]]
+        self.assertNotIn("ENT", screen)
+        self.assertNotIn(".", screen)
+        self.assertNotIn("0", screen)
+        self.assertEqual(screen.count("2"), 1)
+        self.assertEqual(screen.count("1"), 1, "the pad's 1, under the hard Number1, is lost")
+        self.assertEqual(screen.count("-"), 1, "the first dash button is lost")
+
+    def test_default_map_number_pad(self):
+        """An activity without a stock map gets the dash and Enter keys by the stock names too"""
+        m = self.slot1["activities"][self.activities["Player"]["id"]]
+        self.assertEqual((m["NumberPlus"]["deviceId"], m["NumberPlus"]["command"]), ("1", "-"))
+        self.assertEqual((m["NumberEnter"]["deviceId"], m["NumberEnter"]["command"]), ("1", "ENT"))
+        self.assertEqual(m["Number0"]["command"], "0")
+
+    def test_pad_only_touch_remote_keeps_slot_1(self):
+        """A touchscreen map whose screen buttons are all number pad keys still goes first, ahead
+        of a Companion map listed before it"""
+        devices = {"devices": [{"id": "1", "name": "TV", "commands": [{"name": n} for n in ("1", "2", "VolumeUp")]}]}
+        stock = {"ButtonMaps": [
+            {"ButtonMapIdentifier": f"16422Activity{WATCH}", "RemoteId-": 1, "Buttons": [hard("VolumeUp", TV, "VolumeUp")]},
+            {"ButtonMapIdentifier": f"16417Activity{WATCH}", "RemoteId-": 1, "Buttons": [
+                soft(1, TV, "1", group=2), soft(2, TV, "2", group=2)]},
+        ]}
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "MapList.json"
+            path.write_text(json.dumps(stock))
+            maps = mig.generate_stock_remote_maps(str(path), devices, {str(TV): "1"}, {str(WATCH): "10"}, [])
+        self.assertEqual(maps[0]["remote"], "Stock remote 16417")
+        self.assertEqual(maps[0]["activities"]["10"]["Number1"]["command"], "1")
 
     def test_stock_device_map(self):
         self.assertEqual(self.slot1["devices"]["1"]["Back"]["command"], "Return")
