@@ -50,7 +50,9 @@ int hw_device_command_send_action(const char *target, int match_mode, const char
 }
 int hw_ir_cancel(uint8_t ports) { (void)ports; return 0; }
 void hw_ir_hold_next_press_for(uint32_t hold_ms) { (void)hold_ms; }
-uint32_t hw_last_send_wait_ms(void) { return 0; }
+/* the gap the last press "waited" (the device's interDeviceDelay), set by the test */
+static uint32_t s_send_wait_ms = 0;
+uint32_t hw_last_send_wait_ms(void) { return s_send_wait_ms; }
 int hw_ir_send_harmony_keycode(const char *keycode, uint8_t ports, uint8_t repeats) { (void)keycode; (void)ports; (void)repeats; return 0; }
 int hw_ir_send_pronto(const char *pronto_hex, uint8_t ports, uint8_t repeats) { (void)pronto_hex; (void)ports; (void)repeats; return 0; }
 int orch_build_steps(const char *current_id, const char *target_id,
@@ -178,6 +180,37 @@ int main(void) {
     snprintf(release_combo, sizeof(release_combo), "btcombo/irPower %d", HW_BTN_ACTION_RELEASE);
     check(sent(release) && !sent(release_linked) && !sent(release_combo),
           "a Bluetooth hold releases the other Bluetooth hold only, not the infrared ones");
+
+    /* After Switched: the release of a held background step moves later by the gap its press
+     * waited, and the steps planned after it move with it (else the next one ends the key) */
+    hold_release();
+    {
+        uint64_t now = get_now_ms();
+        memset(g_bg_queue, 0, sizeof(g_bg_queue));
+        g_bg_queue[0].step = held_step("bt1", "Select", 1000);
+        g_bg_queue[1].step = held_step("bt1", "Home", 0);
+        g_bg_queue[2].step = held_step("bt2", "Home", 0);
+        g_bg_queue[3].step = held_step("bt3", "Home", 0);
+        for (int i = 0; i < 4; i++) g_bg_queue[i].anchor_step = 4;
+        g_bg_queue[3].anchor_step = 1; /* another anchor: not moved */
+        g_bg_queue[0].target_time_ms = now - 1;
+        g_bg_queue[1].target_time_ms = now + 1100;
+        g_bg_queue[1].relative_offset_ms = 1100;
+        g_bg_queue[2].target_time_ms = now + 1300;
+        g_bg_queue[3].target_time_ms = now + 1300;
+        g_bg_len = 4;
+        s_send_wait_ms = 500;
+        orch_tick_locked();
+        s_send_wait_ms = 0;
+        check(g_bg_queue[0].executed && !g_bg_queue[1].executed, "the held background step goes out, the next is not due");
+        check(g_bg_queue[1].target_time_ms == now + 1600 && g_bg_queue[1].relative_offset_ms == 1600 &&
+              g_bg_queue[2].target_time_ms == now + 1800,
+              "the steps after it move by the 500 ms its press waited");
+        check(g_bg_queue[3].target_time_ms == now + 1300, "a step of the other anchor stays");
+        hold_release();
+        memset(g_bg_queue, 0, sizeof(g_bg_queue));
+        g_bg_len = 0;
+    }
 
     /* sending: the state event counts a held key like GET /api/activity, and the release of the
      * last key with nothing left to send publishes sending false */

@@ -1385,7 +1385,8 @@ int hw_device_command_transport_off(const char *target, int match_mode, const ch
 /* The send path's choice of transport, for one command: 1 when it goes to hub_btstack. A combined
  * device by the command's transport; any other device as hw_device_command_send_action() picks it:
  * a plugin, network or BLE advertising command first, then a BT device, a HID: code or a link
- * command. An infrared device that names a Bluetooth host (bdaddr) is not Bluetooth. */
+ * command. An infrared device that names a Bluetooth host (bdaddr) is not Bluetooth, nor is a
+ * command the device does not have (the sender refuses it). */
 static int device_command_is_bt(const cJSON *dev, const char *command) {
     const cJSON *cmds = cJSON_GetObjectItemCaseSensitive(dev, "commands");
     if (!cJSON_IsArray(cmds)) cmds = NULL;
@@ -1397,7 +1398,9 @@ static int device_command_is_bt(const cJSON *dev, const char *command) {
         if (strcasecmp(cn->valuestring, command) == 0) { cmd = c; break; }
         if (!cmd && alt && strcasecmp(cn->valuestring, alt) == 0) cmd = c;
     }
-    if (device_is_combined(dev)) return cmd && device_command_transport(dev, cmd) == DEV_TR_BT;
+    /* a command the device does not have is refused by the sender (-6): nothing goes out */
+    if (!cmd) return 0;
+    if (device_is_combined(dev)) return device_command_transport(dev, cmd) == DEV_TR_BT;
 
     char plugin_id[64];
     if (plugin_mgr_device_plugin_id(dev, plugin_id, sizeof(plugin_id)) || net_device_kind(dev)) return 0;

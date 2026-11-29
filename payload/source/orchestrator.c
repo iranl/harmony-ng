@@ -718,6 +718,18 @@ int orch_tick(void) {
     return r;
 }
 
+/* Moves the background steps planned after step pos (same anchor, not yet sent) by ms */
+static void bg_shift_after(size_t pos, uint32_t ms) {
+    pthread_mutex_lock(&g_bg_lock);
+    int anchor = pos < g_bg_len ? g_bg_queue[pos].anchor_step : 0;
+    for (size_t b = pos + 1; b < g_bg_len; b++) {
+        if (g_bg_queue[b].executed || g_bg_queue[b].anchor_step != anchor) continue;
+        g_bg_queue[b].relative_offset_ms += ms;
+        if (g_bg_queue[b].target_time_ms > 0) g_bg_queue[b].target_time_ms += ms;
+    }
+    pthread_mutex_unlock(&g_bg_lock);
+}
+
 static int orch_tick_locked(void) {
     uint64_t now = get_now_ms();
     int holding = hold_service(now);
@@ -747,7 +759,13 @@ static int orch_tick_locked(void) {
             if (!found) break;
             printf("[*] Orch bg step %zu/%zu: %s (type=%d)\n", pos + 1, len, due.description, due.type);
             fflush(stdout);
-            execute_step(&due);
+            int due_rc = execute_step(&due);
+            /* A held step's release moves later by the gap its press waited (hw_hold.c counts the
+             * hold from key down): the steps planned after it move with it, or the next one would
+             * go out before the release and end the held key (same transport). */
+            uint32_t wait = (due_rc == 0 && due.type == STEP_ACT_DEVICE_CMD && due.hold_ms > 0)
+                                ? hw_last_send_wait_ms() : 0;
+            if (wait > 0) bg_shift_after(pos, wait);
         }
         if (!any_pending) {
             pthread_mutex_lock(&g_bg_lock);

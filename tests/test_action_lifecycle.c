@@ -59,7 +59,8 @@ const cJSON *get_device_list_acquire(struct cfg_snap **snap) {
             "{\"name\":\"VolumeUp\",\"raw\":\"0000 006d 0022 0003\"}]},"
             "{\"id\":\"combo\",\"name\":\"ComboBox\",\"type\":\"Combined\",\"transports\":[\"ir\",\"bt\"],\"bdaddr\":\"AA:BB:CC:DD:EE:03\",\"commands\":["
             "{\"name\":\"Power\",\"transport\":\"ir\",\"raw\":\"0000 006d 0022 0002\"},"
-            "{\"name\":\"Select\",\"transport\":\"bt\",\"keyCode\":\"HID:KBD:ENTER\"}]}]}");
+            "{\"name\":\"Select\",\"transport\":\"bt\",\"keyCode\":\"HID:KBD:ENTER\"},"
+            "{\"name\":\"Back\",\"transport\":\"bt\"}]}]}");
     }
     *snap = (struct cfg_snap *)&s_list_handle;
     s_list_held++;
@@ -444,6 +445,8 @@ int main(void) {
         assert(hw_device_command_is_bt("combo", 0, "Power") == 0);    /* a combined device's ir command */
         assert(hw_device_command_is_bt("combo", 0, "Select") == 1);   /* and its bt command */
         assert(hw_device_command_is_bt("combo", 0, "OK") == 1);       /* by the other name, as the sender */
+        assert(hw_device_command_is_bt("ComboBox", 0, "Back") == 1);  /* transport bt, no HID: code, by name */
+        assert(hw_device_command_is_bt("bt_box", 0, "Missing") == 0); /* refused by the sender: no key */
         assert(hw_device_command_is_bt("mock_dev", 0, "PowerToggle") == 0);
         assert(hw_device_command_is_bt("plug_dev", 0, "Home") == 0);
         assert(hw_device_command_is_bt("nobody", 0, "Home") == 0);

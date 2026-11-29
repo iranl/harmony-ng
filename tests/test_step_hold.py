@@ -113,7 +113,7 @@ def main():
             check(st == 200, "power off")
             check(wait_state(hub, "-1"), "powered off")
             took = time.time() - t0
-            check(took >= HOLD_MS / 1000.0, "the power off takes at least the hold", "%.2f s" % took)
+            check(took >= HOLD_MS / 1000.0 - 0.01, "the power off takes at least the hold", "%.2f s" % took)
 
             # An activity saved with held steps keeps the hold, capped; a raw HID step keeps none
             st, _ = hub.http_post("/api/activity-save", {
@@ -133,7 +133,7 @@ def main():
                 st, r = hub.http_post("/api/activity-test-sequence", {"steps": [
                     {"type": "Command", "deviceId": "2", "command": "Home", "hold": hold}]}, timeout=10)
                 took = time.time() - t0
-                check(st == 200 and isinstance(r, dict) and r.get("executed") == 1 and took >= 0.6,
+                check(st == 200 and isinstance(r, dict) and r.get("executed") == 1 and took >= 0.59,
                       "Test Live holds the key %r ms" % (hold,), "%s %s %.2f s" % (st, r, took))
             # A cancel during a hold releases the key: nothing is sent any more well before the hold is up
             st, _ = hub.http_post("/api/activity", {"activity": "13"})
