@@ -37,13 +37,14 @@ export function devInvolved(st) {
 
 /** A development build installed, the Hub on stable or beta, nothing offered: the way back needs a
  * release not older than the build's base, which the channel does not have yet (the base is a
- * pre-release). The text that replaces "up to date" then, else '' (ota_no_way_back on the Hub). */
-export function noWayBackText(st, tf) {
+ * pre-release). The text that replaces "up to date" then, else '' (ota_no_way_back on the Hub).
+ * format: the translation function with parameters (tf of i18n.js, passed in: no import here). */
+export function noWayBackText(st, format) {
   if (!st || st.update_available) return '';
   if (st.channel !== 'stable' && st.channel !== 'beta') return '';
   const v = String(st.current_version || st.version || '').replace(/^v/, '');
   if (!isDevVersion(v)) return '';
-  return tf('update_no_way_back', { version: v, base: v.split('.').slice(0, 3).join('.') });
+  return format('update_no_way_back', { version: v, base: v.split('.').slice(0, 3).join('.') });
 }
 
 /** The request body of POST /api/update-channel for a select or picker value */
