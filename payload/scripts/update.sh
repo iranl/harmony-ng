@@ -710,11 +710,33 @@ offer_rule() {
   return 0
 }
 
-# The page of the channel's builds: a pull request, the branch, or main's commits (no release tag)
+# The commit of the installed development build of this channel (installed_build, written from
+# its signed manifest by do_apply; hub_daemon reads it too), "" when not known
+installed_build_sha() {
+  _ib=/data/harmony/installed_build
+  [ -f "$_ib" ] || return 0
+  _ibsha=$(sed -n 's/^sha=//p' "$_ib")
+  case "$_ibsha" in *[!0-9a-f]*|"") return 0 ;; esac
+  [ ${#_ibsha} -eq 40 ] || return 0
+  [ "$(sed -n 's/^channel=//p' "$_ib")" = "$UPDATE_CHANNEL" ] || return 0
+  _ibver=$(sed -n 's/^version=//p' "$_ib")
+  [ "${_ibver#v}" = "${LOCAL_VER#v}" ] || return 0
+  echo "$_ibsha"
+}
+
+# The page of the channel's builds: a pull request, main's commits (no release tag), or for a
+# branch the commit of the installed build of that branch, else the branch list (the channel
+# value is the folder, "/" as "-": not a branch name GitHub knows)
 dev_channel_url() {
   case "$UPDATE_CHANNEL" in
     pr:*) echo "https://github.com/iranl/harmony-ng/pull/${UPDATE_CHANNEL#pr:}" ;;
-    branch:*) echo "https://github.com/iranl/harmony-ng/tree/${UPDATE_CHANNEL#branch:}" ;;
+    branch:*)
+      _bsha=$(installed_build_sha)
+      if [ -n "$_bsha" ]; then
+        echo "https://github.com/iranl/harmony-ng/commit/$_bsha"
+      else
+        echo "https://github.com/iranl/harmony-ng/branches"
+      fi ;;
     *) echo "https://github.com/iranl/harmony-ng/commits/main" ;;
   esac
 }
@@ -1535,6 +1557,17 @@ do_apply() {
   rm -f /data/harmony/kernel_retry 2>/dev/null
   # the one-shot marker of a channel change is used (offer_rule): later builds must be newer
   rm -f /data/harmony/update_channel_switch 2>/dev/null
+  # A development build: its channel and commit from the signed manifest (the release_url of a
+  # branch channel links to that commit); a release has none
+  rm -f /data/harmony/installed_build 2>/dev/null
+  if [ "$NEW_CLASS" = dev ]; then
+    _bsha=$(sed -n 's/.*"sha": *"\([0-9a-f]*\)".*/\1/p' "$TMPDIR/manifest.json" | awk 'NR == 1')
+    case "$_bsha" in *[!0-9a-f]*|"") _bsha="" ;; esac
+    if [ ${#_bsha} -eq 40 ]; then
+      printf 'version=%s\nchannel=%s\nsha=%s\n' "$NEW_VER" "$UPDATE_CHANNEL" "$_bsha" > /data/harmony/installed_build.new && \
+        mv -f /data/harmony/installed_build.new /data/harmony/installed_build
+    fi
+  fi
   if ! { echo "$NEW_VER" > /data/harmony/VERSION.new && mv -f /data/harmony/VERSION.new /data/harmony/VERSION; }; then
     rm -f /data/harmony/VERSION.new 2>/dev/null
     echo "[-] Could not record version v${NEW_VER} in /data/harmony/VERSION."
@@ -1547,7 +1580,8 @@ do_apply() {
   # What a reboot cleared and a services restart keeps: the icons extracted from the old
   # icons.tar.gz (the new hub_daemon extracts them again when the folder is missing) and a remote
   # image of the old version that hub_rf kept for a resume (sent unverified once its manifest is gone)
-  rm -rf /tmp/www/assets/icons /tmp/remote_ui.ota.gz /tmp/remote_manifest.json /tmp/remote_manifest.json.sig 2>/dev/null || true
+  rm -rf /tmp/www/assets/icons /tmp/remote_ui.ota.gz /tmp/remote_manifest.json /tmp/remote_manifest.json.sig \
+         /tmp/remote_ui.ota.channel 2>/dev/null || true
 
   cleanup_stale
 

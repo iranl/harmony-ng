@@ -117,6 +117,28 @@ static void add_channel_fields(cJSON *st, const ota_channel_t *ch) {
     else cJSON_AddNullToObject(st, "channel_branch");
 }
 
+/* The commit of the installed development build of channel ch (installed_build, written by
+ * update.sh from the build's signed manifest): 1 with sha (40 hex), 0 when not known */
+static int installed_build_sha(const ota_channel_t *ch, char sha[41]) {
+    FILE *f = fopen(config_store_path("installed_build"), "r");
+    if (!f) return 0;
+    char line[160], ver[64] = "", chan[OTA_BRANCH_MAX + 24] = "", s[64] = "";
+    while (fgets(line, sizeof(line), f)) {
+        line[strcspn(line, "\r\n")] = '\0';
+        if (strncmp(line, "version=", 8) == 0) snprintf(ver, sizeof(ver), "%s", line + 8);
+        else if (strncmp(line, "channel=", 8) == 0) snprintf(chan, sizeof(chan), "%s", line + 8);
+        else if (strncmp(line, "sha=", 4) == 0) snprintf(s, sizeof(s), "%s", line + 4);
+    }
+    fclose(f);
+    const char *v = ver;
+    while (*v == 'v' || *v == 'V') v++;
+    if (strlen(s) != 40 || strspn(s, "0123456789abcdef") != 40 || strcmp(chan, ch->value) != 0 ||
+        strcmp(v, HARMONY_VERSION) != 0)
+        return 0;
+    memcpy(sha, s, 41);
+    return 1;
+}
+
 /* v without a leading v when it is a plain version (digits and dots), else "" */
 static const char *plain_version(const char *v) {
     if (v[0] == 'v' || v[0] == 'V') v++;
@@ -146,9 +168,14 @@ static void add_release_notice(cJSON *st, const char *remote_ver, int has_update
     int installable = !(has_update && atoi(rv) != atoi(HARMONY_VERSION)) && !(same && strcmp(inst, "0") == 0);
     ota_channel_t ch;
     read_channel(&ch);
-    /* a development channel's builds have no release page: the pull request, the branch or main */
+    /* a development channel's builds have no release page: the pull request, main, or for a branch
+     * the commit of its installed build, else the branch list (the channel value is the folder,
+     * "/" as "-": not always a branch name GitHub knows) */
+    char sha[41];
     if (ch.kind == OTA_CH_PR) snprintf(url, sizeof(url), "https://github.com/iranl/harmony-ng/pull/%ld", ch.pr);
-    else if (ch.kind == OTA_CH_BRANCH) snprintf(url, sizeof(url), "https://github.com/iranl/harmony-ng/tree/%s", ch.branch);
+    else if (ch.kind == OTA_CH_BRANCH && installed_build_sha(&ch, sha))
+        snprintf(url, sizeof(url), "https://github.com/iranl/harmony-ng/commit/%s", sha);
+    else if (ch.kind == OTA_CH_BRANCH) snprintf(url, sizeof(url), "https://github.com/iranl/harmony-ng/branches");
     else if (ch.kind == OTA_CH_NIGHTLY) snprintf(url, sizeof(url), "https://github.com/iranl/harmony-ng/commits/main");
     else snprintf(url, sizeof(url), "https://github.com/iranl/harmony-ng/releases%s%s", rv[0] ? "/tag/v" : "", rv);
     cJSON_AddBoolToObject(st, "ota_installable", installable);

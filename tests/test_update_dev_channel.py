@@ -97,10 +97,7 @@ class DevChannel(unittest.TestCase):
         self.data = u.data
         self.log = r / "fetch.log"
         u.write(self.data / "bin" / "hub_fetch", FAKE_FETCH, 0o755)
-        u.write(self.data / "bin" / "hub_util",
-                f"#!/bin/sh\nHARMONY_TEST_UPDATE_CHANNEL='{self.data}/update_channel' "
-                f"HARMONY_TEST_UPDATE_CHANNEL_SWITCH='{self.data}/update_channel_switch' exec '{self.hub_util}' \"$@\"\n",
-                0o755)
+        self.real_hub_util()
         u.serve_bundle()
         self.pkg = (r / "serve" / "hub_ota.tar.gz").read_bytes()
         # nothing at the old layout: every case serves what it needs
@@ -111,6 +108,13 @@ class DevChannel(unittest.TestCase):
         self.u.tearDown()
 
     # helpers
+    def real_hub_util(self) -> None:
+        """the host build of the real hub_util (an apply installs the package's stand-in over it)"""
+        self.u.write(self.data / "bin" / "hub_util",
+                     f"#!/bin/sh\nHARMONY_TEST_UPDATE_CHANNEL='{self.data}/update_channel' "
+                     f"HARMONY_TEST_UPDATE_CHANNEL_SWITCH='{self.data}/update_channel_switch' exec '{self.hub_util}' \"$@\"\n",
+                     0o755)
+
     def channel(self, value: str | None, switch: str | None = None) -> None:
         for name, v in (("update_channel", value), ("update_channel_switch", switch)):
             p = self.data / name
@@ -123,7 +127,7 @@ class DevChannel(unittest.TestCase):
         (self.data / "VERSION").write_text(v + "\n")
 
     def publish(self, folder: str, version: str, key: str = "dev", dev_channel: str | None = None,
-                platform: str | None = "v4") -> None:
+                platform: str | None = "v4", dev_sha: str | None = None) -> None:
         """A build at <serve>/<folder>: folder "gh/ota-dev/pr/317" or "" (the old layout)"""
         d = self.root / "serve" / folder if folder else self.root / "serve"
         d.mkdir(parents=True, exist_ok=True)
@@ -133,7 +137,8 @@ class DevChannel(unittest.TestCase):
         if platform:
             parts.append(f'"platform": "{platform}"')
         if dev_channel:
-            parts.append(f'"dev": {{"channel": "{dev_channel}", "kind": "x"}}')
+            sha_part = f', "sha": "{dev_sha}"' if dev_sha else ""
+            parts.append(f'"dev": {{"channel": "{dev_channel}", "kind": "x"{sha_part}}}')
         sha = hashlib.sha256(self.pkg).hexdigest()
         parts.append(f'"files": {{"hub_ota.tar.gz": {{"size": {len(self.pkg)}, "sha256": "{sha}"}}}}')
         text = "{" + ", ".join(parts) + "}\n"
@@ -178,6 +183,33 @@ class DevChannel(unittest.TestCase):
         self.assertTrue(all(u.startswith(GH + "ota-dev/pr/317/") for u in self.fetched()), self.fetched())
         self.assertFalse((self.data / "update_channel_switch").exists(), "the marker goes after a good update")
         self.assertEqual((self.data / "remote_ui.version").read_text().strip(), "2.9.9.58")
+
+    def test_branch_build_page_is_its_commit(self):
+        """The channel value is the folder ("/" as "-"): the page of a branch channel is the commit
+        of the installed build (kept from its signed manifest), else the branch list"""
+        commit = "0123456789abcdef0123456789abcdef01234567"
+        self.channel("branch:feat-x", "branch:feat-x")
+        self.publish("gh/ota-dev/branch/feat-x", "2.9.9.58", dev_channel="branch:feat-x", dev_sha=commit)
+        a = self.apply()
+        self.assertEqual(a.returncode, 0, a.stdout + a.stderr)
+        self.assertEqual((self.data / "installed_build").read_text(),
+                         f"version=2.9.9.58\nchannel=branch:feat-x\nsha={commit}\n")
+        self.real_hub_util()
+        c = self.run_cmd("check")
+        self.assertIn(f'"release_url":"https://github.com/iranl/harmony-ng/commit/{commit}"', c.stdout, c.stdout + c.stderr)
+        # another branch's channel, or an installed version that differs: the branch list
+        self.channel("branch:other")
+        self.publish("gh/ota-dev/branch/other", "2.9.9.59", dev_channel="branch:other")
+        c = self.run_cmd("check")
+        self.assertIn('"release_url":"https://github.com/iranl/harmony-ng/branches"', c.stdout, c.stdout + c.stderr)
+        self.assertNotIn("/tree/", c.stdout)
+        # a release installed afterwards: the record goes
+        self.real_hub_util()
+        self.channel(None)
+        self.publish("", "2.9.9", key="release")
+        a = self.apply()
+        self.assertEqual(a.returncode, 0, a.stdout + a.stderr)
+        self.assertFalse((self.data / "installed_build").exists())
 
     def test_build_of_another_pr_refused(self):
         self.channel("pr:317")

@@ -604,8 +604,11 @@ Returns running version, commit hash, build date, architecture, and whether an u
   `stable`, `beta`, or a development channel (2.4) `nightly`, `pr` or `branch`; `channel_value` is
   its canonical value (`stable`, `beta`, `nightly`, `pr:317`, `branch:fix-x`), `channel_pr` the pull
   request number and `channel_branch` the branch folder name (else `null`). On a development
-  channel `release_url` is the pull request page, the branch page or the commits of `main` (a
-  development build has no release page) and `next_major_version` is `""`.
+  channel `release_url` is the pull request page, the commits of `main`, or on a branch channel the
+  commit of the installed build of that branch (`https://github.com/iranl/harmony-ng/commit/<sha>`,
+  from its signed manifest, which `update.sh` keeps in `/data/harmony/installed_build`), else the
+  repository's branch list (the channel value is the folder name, `/` as `-`); a development build
+  has no release page. `next_major_version` is `""`.
   `dev_channel_available`: the firmware has a development key (it can follow development builds);
   `dev_channel_allowed`: a development channel may be chosen now (a key and authentication on);
   `dev_channel_refusal`: why not, else `null`. `build` is the build this firmware is, set when it

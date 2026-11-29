@@ -157,6 +157,24 @@ def main():
             st, r = hub.http_post("/api/update-channel", {"channel": "branch:fix-x"}, headers=ADMIN)
             check(st == 200 and r.get("channel") == "branch" and r.get("channel_branch") == "fix-x"
                   and read(channel) == "branch:fix-x\n" and read(switch) == "branch:fix-x\n", "the value form branch:fix-x", (st, r))
+            # release_url of a branch channel: the folder is not a branch name; the commit of the
+            # installed build of that branch, else the branch list
+            ib = os.path.join(hub.data_dir, "installed_build")
+            st, r = hub.http_get("/api/update-status", headers=ADMIN)
+            check(r.get("release_url") == "https://github.com/iranl/harmony-ng/branches", "branch: the branch list", r.get("release_url"))
+            cur0 = r.get("current_version")
+            write(ib, "version=%s\nchannel=branch:fix-x\nsha=%s\n" % (cur0, SHA))
+            st, r = hub.http_get("/api/update-status", headers=ADMIN)
+            check(r.get("release_url") == "https://github.com/iranl/harmony-ng/commit/" + SHA,
+                  "branch: the commit of the installed build of it", r.get("release_url"))
+            for text, why in (("version=%s\nchannel=branch:other\nsha=%s\n" % (cur0, SHA), "another branch"),
+                              ("version=0.0.1.5\nchannel=branch:fix-x\nsha=%s\n" % SHA, "not the running version"),
+                              ("version=%s\nchannel=branch:fix-x\nsha=%s'\n" % (cur0, SHA[:39]), "not a commit id")):
+                write(ib, text)
+                st, r = hub.http_get("/api/update-status", headers=ADMIN)
+                check(r.get("release_url") == "https://github.com/iranl/harmony-ng/branches", "branch, %s: the branch list" % why,
+                      r.get("release_url"))
+            os.unlink(ib)
             st, r = hub.http_post("/api/update-channel", {"channel": "nightly"}, headers=GUEST)
             check(st == 403 and read(channel) == "branch:fix-x\n", "a user account: 403", (st, r))
             st, r = hub.http_get("/api/update-dev-builds", headers=GUEST)
