@@ -217,7 +217,7 @@ version.
 | 6.11 | Recovery when the Hub is on no network: Wi-Fi set over USB from a computer, as the stock firmware did | P1 | M | done (#234, #236); emergency boot path and an Ethernet adapter on the port not yet tested on hardware |
 | 6.12 | Free flash on the Hub: one copy of the SSH server, stock resources that can be emptied | P1 | S | done (#239, #246, #254, #258, #264) |
 | 6.13 | RF protocol version exchanged between Hub and remote, so mixed versions are detected | P2 | M | open (deferred in #220) |
-| 6.14 | Allow OTA using dev/beta builds, OTA from PRs: an update channel besides the releases, so a Hub and its remotes can take a development or beta build, or the build of a pull request, for testing | P2 | M | open (a configurable update source is in #250, in review) |
+| 6.14 | Allow OTA using dev/beta builds, OTA from PRs: an update channel besides the releases, so a Hub and its remotes can take a development or beta build, or the build of a pull request, for testing | P2 | M | implemented (nightly, pull request and branch builds signed with a development key, channels nightly, pr:N, branch:NAME on v4 Hubs; docs/DEV_BUILDS.md); in use once the development key and the Environment ota-dev are set up and VERSION on main is 4.x |
 
 ## Items of issue #17
 

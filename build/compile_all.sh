@@ -65,7 +65,23 @@ CFLAGS="$CFLAGS -DHARMONY_COMMIT=\"$GIT_COMMIT\""
 BUILD_STAMP="$OUT/.build_stamp"
 : > "$BUILD_STAMP"
 # Extra OTA release key for test builds only, e.g. OTA_KEY_CFLAGS=-DOTA_EXTRA_PUBKEY=0x12,0x34,... (32 bytes)
+# (also -DOTA_EXTRA_DEV_PUBKEY=...: a development key; hub_daemon gets it too, so its answer to
+# "is there a development channel" is the one of hub_util and hub_rf)
 OTA_KEY_CFLAGS="${OTA_KEY_CFLAGS:-}"
+# What kind of build this is, for GET /api/update-status "build" (harmony_version.h): set by the
+# development build workflow (build/ci_build_all.sh), release otherwise. HARMONY_BUILD_KIND:
+# release, nightly, pr or branch; HARMONY_BUILD_REF: the pull request number or the branch folder
+# name. Anything else is not used (they end up in the binaries as strings).
+case "${HARMONY_BUILD_KIND:-release}" in
+    nightly|pr|branch)
+        case "${HARMONY_BUILD_REF:-}" in
+            *[!A-Za-z0-9._-]*) echo "[-] HARMONY_BUILD_REF not usable: ${HARMONY_BUILD_REF}" >&2; exit 1 ;;
+        esac
+        CFLAGS="$CFLAGS -DHARMONY_BUILD_KIND=\"$HARMONY_BUILD_KIND\" -DHARMONY_BUILD_REF=\"${HARMONY_BUILD_REF:-}\""
+        ;;
+    release) ;;
+    *) echo "[-] HARMONY_BUILD_KIND not usable: ${HARMONY_BUILD_KIND}" >&2; exit 1 ;;
+esac
 COMPAT_SRC=""
 # Build date in UTC (YYYYMMDD) for the time sync in hub_ntp.c: a clock before it is not set yet
 CFLAGS="$CFLAGS -DHUB_BUILD_DATE_UTC=$(date -u +%Y%m%d)"
@@ -146,7 +162,7 @@ build_sntp() {
 build_daemon() {
     echo "[-] Building hub_daemon..."
     # -DNET_NO_TLS: plain HTTP/TCP in process, TLS through hub_fetch (no BearSSL in here)
-    "$CC" $CFLAGS -DNET_NO_TLS -Ipayload/source -o "$BIN/hub_daemon" \
+    "$CC" $CFLAGS $OTA_KEY_CFLAGS -DNET_NO_TLS -Ipayload/source -o "$BIN/hub_daemon" \
         payload/source/hub_daemon.c \
         payload/source/http_server.c \
         payload/source/http_util.c \

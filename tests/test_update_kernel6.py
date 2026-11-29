@@ -591,7 +591,10 @@ class DoApplyKernel6(unittest.TestCase):
 
     def test_mark_lets_no_older_version_through(self):
         self.mark.write_text("")
-        newer = tua.NEW_VER + ".1"   # same major version, newer than the release
+        # same major version, newer than the release (three fields: a fourth would make the
+        # installed version a development build, and the release of its base the way back)
+        maj, mi, pa = tua.NEW_VER.split(".")
+        newer = f"{maj}.{mi}.{int(pa) + 1}"
         self.u.write(self.u.data / "VERSION", newer + "\n")
         c = self.apply()
         self.assertNotEqual(c.returncode, 0)

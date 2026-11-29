@@ -8,6 +8,14 @@
 /* The v3 (stock kernel) releases' source: its update_repo setting, carried over by a migration,
  * means the official source, and here that is the v4 one */
 #define HARMONY_OTA_V3_URL "https://raw.githubusercontent.com/iranl/harmony-ng/ota"
+/* The development builds (docs/DEV_BUILDS.md): branch ota-dev, one folder per build (nightly,
+ * pr/<N>, branch/<name>). Used only on a development channel (ota_channel.h), and then always:
+ * no update_repo setting or request source replaces it. */
+#define HARMONY_OTA_DEV_URL "https://raw.githubusercontent.com/iranl/harmony-ng/ota-dev"
+/* The system this firmware runs on: its binaries need the Linux 6.18 root file system. A signed
+ * manifest that names another platform is refused (ota_verify.c); a development build must name
+ * this one. A constant of the build, not a runtime probe: hub_util and hub_rf cannot disagree. */
+#define HARMONY_OTA_PLATFORM "v4"
 
 #include <ctype.h>
 #include <string.h>

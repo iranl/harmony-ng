@@ -15,6 +15,24 @@ cJSON *ota_update_apply(const cJSON *params);
 /* NULL when an update may start now; else the 409 reply: an update ends with a services restart,
  * which must not cut an activity switch in the middle (callers check it before ota_update_apply) */
 cJSON *ota_update_apply_blocked(void);
+/* POST /api/update-channel and the update_channel action: sets the update channel from params
+ * ("channel": stable, beta, nightly, pr with "pr", branch with "branch", or a value such as
+ * "pr:317"). *code: 200, 400 (not a channel, or a development channel without a development
+ * key), 403 (a development channel while authentication is off), 409 (an update runs), 500.
+ * A change writes the one-shot marker of a development channel and drops the last check. */
+cJSON *ota_update_channel_set(const cJSON *params, int *code);
+/* The same, with one more reason to refuse a development channel (403, with this error; NULL for
+ * none): the command channel over a broker without accounts (hub_cmd.c) */
+cJSON *ota_update_channel_set_unless(const cJSON *params, int *code, const char *dev_refusal);
+/* A development channel set while authentication is off goes back to stable (returns 1 when it
+ * did). Called at daemon start and after every change of the user accounts. */
+int ota_channel_drop_dev_if_auth_off(void);
+/* GET /api/update-dev-builds: the published development builds (update.sh dev-list), every field
+ * checked (index.json is not signed). *code: 200, 400/403 as above, 502 (no list). */
+cJSON *ota_dev_builds(int *code);
+/* The HTTP code of a check or apply reply: 403 for a development channel while authentication is
+ * off (status "auth_required"), else ok_code when "ok" is true or absent, err_code otherwise */
+int ota_reply_code(const cJSON *reply, int ok_code, int err_code);
 /* 1 while an update runs or the services restart after it (update_state running or restarting) */
 int ota_update_busy(void);
 /* Adds the update state of GET /api/update-status to obj: updating, update_state (idle, running,

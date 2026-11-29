@@ -12,6 +12,10 @@ void ota_set_status(int status, bool in_prog, const char *err);
 void ota_note_chunk_ack(uint8_t slot, const uint8_t *payload); /* every RF_MSG_ACK; uses windowed OTA chunk ACKs of the remote being updated only */
 void *rf_ota_sender_worker(void *arg);
 bool rf_ota_verify_manifest(const uint8_t *digest, char *err_buf, size_t err_sz);
+/* The channel a retained remote image (/tmp/remote_ui.ota.gz) was checked for, next to it */
+#define RF_OTA_IMAGE_RECORD "/tmp/remote_ui.ota.channel"
+void rf_ota_record_image_channel(const char *record_path, const uint8_t digest[32]);
+bool rf_ota_retained_image_usable(const char *image_path, const char *record_path, char *why, size_t why_sz);
 /* The update source for a remote image download: source= of update_state.conf when it fits
  * out_sz and has only URL characters the update API accepts, else the project's default */
 void get_ota_repo_source(char *out_repo, size_t out_sz);
