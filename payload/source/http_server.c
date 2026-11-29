@@ -41,7 +41,9 @@
 /* Files served from flash, kept in memory. An entry remembers the file it was read from and
  * is dropped when that file changes, so a Web UI deploy is served without a restart: the file
  * is looked at (stat, no data read) at most once every STATIC_CACHE_CHECK_SEC per entry. A
- * request holds an entry while it sends it; a dropped entry is freed by its last user. */
+ * changed /index.html drops every entry: a new web UI names new hashed bundles, and the entries
+ * of the old ones, never asked for again, would keep their slots and memory until a restart.
+ * A request holds an entry while it sends it; a dropped entry is freed by its last user. */
 #define STATIC_CACHE_CHECK_SEC 2
 struct static_cache_entry {
     char rel_path[128];
@@ -100,7 +102,13 @@ static struct static_cache_entry *static_cache_find(const char *rel_path, int is
         if (now - e->checked >= STATIC_CACHE_CHECK_SEC) {
             struct stat st;
             if (stat(e->src_path, &st) != 0 || st.st_mtime != e->src_mtime || st.st_size != e->src_size) {
-                static_cache_drop(e);
+                if (strcmp(rel_path, "/index.html") == 0) {
+                    for (int j = 0; j < g_static_cache_count; j++) {
+                        if (g_static_cache[j].data) static_cache_drop(&g_static_cache[j]);
+                    }
+                } else {
+                    static_cache_drop(e);
+                }
                 break;
             }
             e->checked = now;
