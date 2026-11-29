@@ -10,6 +10,7 @@ wpa_cli (a script, see test_usb_wifi.py) and the test lock live there. Checks:
 - GET /api/network-status lists the stored fallback networks (wifi_fallbacks) and
   POST /api/wifi-forget removes one from both files and reconfigures wpa_supplicant; the Hub's
   own network and an SSID that is not stored are refused;
+- a save next to a previous file too large to keep stores the new network alone (200);
 - keep_password (empty password) takes the stored key of the network being saved, not the first
   key of the file (which may be a fallback's); with none stored the request gets 400.
 """
@@ -113,6 +114,15 @@ def main():
             first = conf.read_text().split("network={")[1]
             check(st == 200 and '"Home24"' in first and 'psk="home24-password"' in first,
                   "keep_password stores the saved network's own key", (st, r, conf.read_text()))
+            # a previous file too large to keep next to the new network: the new one alone,
+            # not "flash full?"
+            big = ('ctrl_interface=/var/run/wpa_supplicant\nupdate_config=1\n\nnetwork={\n\tssid="Big"\n'
+                   '\tpsk="bigpassword1"\n' + "".join("\t# %s\n" % ("x" * 70) for _ in range(70)) + "}\n")
+            conf.write_text(big)
+            ath0.write_text(big)
+            st, r = hub.http_post("/api/wifi-save", {"ssid": "NewNet", "password": "goodpassword", "apply": "save"})
+            check(st == 200 and '"NewNet"' in conf.read_text() and '"Big"' not in conf.read_text(),
+                  "a previous network that does not fit: the new network saved alone", (st, r))
             for path in ("/api/wifi-save", "/api/wifi-test"):
                 st, r = hub.http_post(path, {"ssid": "Elsewhere", "password": "", "keep_password": 1, "apply": "save"})
                 check(st == 400 and "No password is stored" in str(r), path + ": keep_password with no key stored: 400", (st, r))

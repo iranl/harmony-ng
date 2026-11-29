@@ -95,6 +95,7 @@ struct wifi_block {
     int prio;
     int band;
     int open; /* key_mgmt=NONE: no key (open, or WEP) */
+    int sae;  /* key_mgmt lists SAE (WPA3-Personal) */
     unsigned char ssid[32];
     int ssid_len; /* -1: no ssid line */
 };
@@ -117,7 +118,11 @@ static int wifi_line_is(const char *l, const char *e, const char *key) {
 static void wifi_block_ssid(struct wifi_block *b, const char *v, const char *e) {
     int n = 0;
     if (v < e && *v == '"') {
-        for (v++; v < e && *v != '"' && n < 32; v++) b->ssid[n++] = (unsigned char)*v;
+        /* up to the last quote of the line, as wpa_supplicant reads it (the name may hold quotes) */
+        const char *start = v + 1, *q = e;
+        while (q > start && q[-1] != '"') q--;
+        const char *end = q > start ? q - 1 : e;
+        for (v = start; v < end && n < 32; v++) b->ssid[n++] = (unsigned char)*v;
     } else {
         for (; v + 1 < e && n < 32; v += 2) {
             int hi = wifi_hex(v[0]), lo = wifi_hex(v[1]);
@@ -158,6 +163,9 @@ static int wifi_blocks(const char *text, struct wifi_block *bl, int max) {
             cur->band = WIFI_BAND_5;
         } else if (e - l == 13 && memcmp(l, "key_mgmt=NONE", 13) == 0) {
             cur->open = 1;
+        } else if (wifi_line_is(l, e, "key_mgmt=")) {
+            for (const char *t = l + 9; t + 3 <= e; t++)
+                if (memcmp(t, "SAE", 3) == 0) cur->sae = 1;
         }
         p = next;
     }
@@ -251,7 +259,21 @@ int wifi_config_merge(char *out, size_t len, const char *new_text, const char *p
     }
     size_t pos = 0;
     out[0] = '\0';
-    if (wifi_put(out, len, &pos, new_text, (size_t)(net - new_text)) != 0) return -1;
+    /* the header is the new network's; sae_pwe=2 (hunting-and-pecking and hash-to-element) also
+     * when only a fallback lists SAE: wpa_supplicant 2.11 defaults to hunting-and-pecking only,
+     * and a WPA3 network that requires hash-to-element could not be joined */
+    size_t hl = (size_t)(net - new_text);
+    int need_pwe = 0;
+    for (int i = 0; i < k; i++) need_pwe |= pb[keep[i]].sae;
+    const char *uc = strstr(new_text, "update_config=1\n");
+    if (need_pwe && !strstr(new_text, "sae_pwe=") && uc && uc < net) {
+        size_t cut = (size_t)(uc - new_text) + 16;
+        if (wifi_put(out, len, &pos, new_text, cut) != 0 || wifi_put(out, len, &pos, "sae_pwe=2\n", 10) != 0 ||
+            wifi_put(out, len, &pos, new_text + cut, hl - cut) != 0)
+            return -1;
+    } else if (wifi_put(out, len, &pos, new_text, hl) != 0) {
+        return -1;
+    }
     if (wifi_put_block(out, len, &pos, &nb, k + 1) != 0) return -1;
     for (int i = 0; i < k; i++) {
         if (wifi_put(out, len, &pos, "\n", 1) != 0 || wifi_put_block(out, len, &pos, &pb[keep[i]], k - i) != 0) return -1;
@@ -661,7 +683,12 @@ int wifi_config_save(const char *ssid, const char *psk, int is_open, int hidden,
     wifi_in_use_24(in_use, sizeof(in_use));
     int rc = wifi_config_merge(merged, sizeof(merged), text, cur, band, in_use);
     free(cur);
-    if (rc != 0) return -1;
+    if (rc != 0) {
+        /* the previous networks do not fit next to it: the new network alone, as the test does */
+        printf("[wifi] The previous networks do not fit next to the new one; only the new network is stored\n");
+        fflush(stdout);
+        snprintf(merged, sizeof(merged), "%s", text);
+    }
     /* both or neither: a failed second write puts the first file back */
     if (atomic_file_write_pair(conf, conf_ath0, merged, 16384) != 0) {
         return -1;

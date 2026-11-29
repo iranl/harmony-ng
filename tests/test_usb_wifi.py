@@ -352,6 +352,26 @@ class UsbWifi(unittest.TestCase):
         self.assertIn("\tkey_mgmt=WPA-PSK WPA-PSK-SHA256 SAE\n\tieee80211w=1\n", conf)
         self.assertIn("update_config=1\nsae_pwe=2\n", conf)
 
+    def test_sae_fallback_keeps_sae_pwe(self):
+        # the new network has no SAE (open), the fallback does: the header keeps sae_pwe=2
+        mark = self.root / "usr" / "lib" / "kernel6" / "wpa_supplicant.sae"
+        mark.parent.mkdir(parents=True, exist_ok=True)
+        mark.touch()
+        hid = self.hid()
+        self.assertTrue(hid.provision_wifi("Net", "goodpassword"))
+        self.assertTrue(hid.provision_wifi("OpenNet", "", "NONE"))
+        conf, _ = self.confs()
+        self.assertEqual([n[0] for n in self.summary()][:2], ['"OpenNet"', '"Net"'])
+        self.assertIn("SAE", self.networks()[1].get("key_mgmt", ""))
+        self.assertIn("update_config=1\nsae_pwe=2\n", conf)
+
+    def test_ssids_with_quotes_are_two_networks(self):
+        # wpa_supplicant reads a quoted name to the last quote: Net"A and Net"B are not the same
+        hid = self.hid()
+        self.assertTrue(hid.provision_wifi('Net"A', "goodpassword"))
+        self.assertTrue(hid.provision_wifi('Net"B', "goodpassword"))
+        self.assertEqual([n[0] for n in self.summary()][:2], ['"Net"B"', '"Net"A"'])
+
     def test_open_network(self):
         hid = self.hid()
         self.assertTrue(hid.provision_wifi("OpenNet", "", "NONE"))
