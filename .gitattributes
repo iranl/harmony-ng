@@ -30,3 +30,5 @@ drivers/windows/** -text
 # its git tree hash), so no line ending rule above applies to it.
 build/vendor/bearssl/** -text
 build/vendor/*.tar.bz2 binary
+# the fonts, icons and licence texts of the remote themes (the Phosphor licence has CRLF lines)
+build/vendor/theme-sources/** -text

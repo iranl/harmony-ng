@@ -264,8 +264,9 @@ build_remote() {
     # would otherwise keep its old copy next to the new remote_ui, with no error anywhere)
     cp -f "$REPO_ROOT/remote/rcS.local" "$REPO_ROOT/remote/init.sh" "$REPO_ROOT/remote/remote_watchdog.sh" "$REPO_ROOT/remote/factory_reset.sh" "$REPO_ROOT/remote/safe_reboot.sh" "$REPO_ROOT/build/tmp/remote_ota_pkg/"
     sed -i 's/\r$//' "$REPO_ROOT/build/tmp/remote_ota_pkg"/*.sh "$REPO_ROOT/build/tmp/remote_ota_pkg"/rcS.local
-    # Theme packages. Building them needs a host C compiler and the pinned downloads; without
-    # them, themes built earlier into build/tmp/remote-themes are used on a developer machine.
+    # Theme packages. Building them needs a host C compiler and the fonts and icons kept in
+    # build/vendor/theme-sources (no download); without them, themes built earlier into
+    # build/tmp/remote-themes are used on a developer machine.
     # In CI (CI=true) or with REQUIRE_THEMES=1 a failed theme build stops the build.
     echo "[-] Building remote themes..."
     if ! python3 "$REPO_ROOT/tools/remote_render/build_theme.py" >/dev/null; then

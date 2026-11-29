@@ -16,10 +16,13 @@ package OUT/<name>/ is what the remote reads from /data/themes/<name>/:
 --tar DIR also writes each package as DIR/<name>.tar and the list of themes as DIR/index.json,
 for the web UI's screen preview (tools/remote_render/web/remote_preview.js, loadTheme).
 
-Downloads are cached under build/tmp/remote-render/svg, keyed by their URL (which carries
-the pinned version), so a version change in icon_sets.json fetches the new files; nothing
-downloaded is committed. Building every theme also removes packages of themes that are no
-longer in remote/themes from the output folder.
+The fonts, icons and licence texts the themes use are kept in build/vendor/theme-sources/, one
+file per URL (<host>/<path>, the URL carries the pinned version; build/vendor/README.md), so the
+build never downloads: a CI build failed on a TLS handshake timeout with jsdelivr (2026-11-29).
+A file that is not there stops the build, unless THEME_FETCH=1: then it is downloaded and
+cached under build/tmp/remote-render/svg, keyed by its URL (a version change in icon_sets.json
+fetches the new file), to be added to the vendor folder. Building every theme also removes
+packages of themes that are no longer in remote/themes from the output folder.
 """
 import argparse
 import hashlib
@@ -36,6 +39,7 @@ import zlib
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.normpath(os.path.join(HERE, "..", ".."))
 THEMES = os.path.join(REPO, "remote", "themes")
+VENDOR = os.path.join(REPO, "build", "vendor", "theme-sources")
 
 LIST_ICON, HERO_ICON = 40, 70  # remote_ui_activities.c, HERO_ICON in remote_ui_activity.c
 
@@ -45,8 +49,26 @@ def url_key(url):
     return hashlib.sha256(url.encode("utf-8")).hexdigest()[:16]
 
 
+def vendored(url):
+    """The copy of url in build/vendor/theme-sources (<host>/<path>), or None"""
+    if "//" not in url:
+        return None
+    rel = url.split("//", 1)[1]
+    path = os.path.normpath(os.path.join(VENDOR, rel))
+    if not path.startswith(VENDOR + os.sep) or not os.path.isfile(path):
+        return None
+    return path
+
+
 def fetch(url, cache):
-    """Download url to the cache path once; return (path, None) or (None, error)"""
+    """The vendored copy of url; else, with THEME_FETCH=1, url downloaded to the cache path once.
+    Returns (path, None) or (None, error)."""
+    path = vendored(url)
+    if path:
+        return path, None
+    if os.environ.get("THEME_FETCH") != "1":
+        return None, ("not in build/vendor/theme-sources (THEME_FETCH=1 downloads it; then add it "
+                      "there, see build/vendor/README.md)")
     if not os.path.exists(cache):
         os.makedirs(os.path.dirname(cache), exist_ok=True)
         try:
