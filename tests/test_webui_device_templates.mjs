@@ -173,6 +173,9 @@ await t.check('template list shows names escaped', async () => {
   assert.match(list.innerHTML, /&lt;img src=x onerror=alert\(1\)&gt;/);
   for (const x of ['evil&quot;&gt;&lt;b&gt;', '&lt;S&gt;T&lt;/S&gt;', '&lt;u&gt;d&lt;/u&gt;', '&lt;em&gt;p&lt;/em&gt;']) assert.ok(list.innerHTML.includes(x), x);
   assert.doesNotMatch(list.innerHTML, /<img|<b>|<u>|<S>|<em>/);
+  // a button has the browser's own text colour (black): the names must take the theme's
+  const picks = list.innerHTML.match(/<button[^>]*btn-tpl-pick[^>]*>/g) || [];
+  assert.ok(picks.length > 0 && picks.every(b => b.includes('color: var(--text-main)')), 'template names in the theme colour');
 });
 
 await t.check('Create device posts the combined device as JSON', async () => {
@@ -315,6 +318,16 @@ await t.check('MQTT topic level without separators; fetches have a time limit', 
   AbortSignal.timeout = orig;
   assert.ok(signals.length >= 1 && signals.every(x => x instanceof AbortSignal), 'every fetch has a signal');
   assert.ok(asked.length >= 1 && asked.every(ms => ms > 0 && ms <= 15000), 'a time limit: ' + asked);
+});
+
+await t.check('every fetch asks the CDN whether the copy changed (cache: no-cache)', async () => {
+  // jsDelivr sends max-age=604800: without no-cache a template merged since stays hidden for a week
+  const prev = globalThis.fetch;
+  const modes = [];
+  globalThis.fetch = async (url, opts = {}) => { modes.push(opts.cache); return prev(url, opts); };
+  await tpl.fetchTemplate({ id: 'demo-avr', file: 'devices/demo-avr3.json' }).catch(() => {});
+  globalThis.fetch = prev;
+  assert.ok(modes.length >= 1 && modes.every(m => m === 'no-cache'), 'cache modes: ' + modes);
 });
 
 await t.check('a save that ends after another template was opened leaves that pane alone', async () => {

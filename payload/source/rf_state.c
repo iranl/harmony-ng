@@ -198,6 +198,7 @@ void rf_slot_forget(uint8_t slot) {
     v->last_report_ms = 0;
     v->remote_id[0] = '\0';
     v->skin = 0;
+    v->ota_sent[0] = '\0';
     memset(&g_remote_batteries[i], 0, sizeof(g_remote_batteries[i]));
     char path[160];
     battery_cache_path(slot, path, sizeof(path));
@@ -838,18 +839,20 @@ int rf_state_version_json(int slot, char *buf, size_t len) {
         size_t el = strlen(extra);
         snprintf(extra + el, sizeof(extra) - el, ",\"skin\":%u", (unsigned)v->skin);
     }
+    char sent[56] = "";
+    if (v->ota_sent[0]) snprintf(sent, sizeof(sent), ",\"ota_sent\":\"%s\"", v->ota_sent);
     if (p->rf_addr[0] || p->rf_addr[1] || p->rf_addr[2] || p->rf_addr[3]) {
         size_t el = strlen(extra);
         snprintf(extra + el, sizeof(extra) - el, ",\"rf_address\":\"%02X%02X%02X%02X\"",
                  p->rf_addr[0], p->rf_addr[1], p->rf_addr[2], p->rf_addr[3]);
     }
-    n = snprintf(buf, len, "{\"slot\":%d,\"version\":\"%s\",\"config_version\":%d,\"caps\":%d%s,\"timestamp\":%ld}\n",
-                 slot, v->sw_version, v->config_version, v->caps, extra, (long)time(NULL));
+    n = snprintf(buf, len, "{\"slot\":%d,\"version\":\"%s\",\"config_version\":%d,\"caps\":%d%s%s,\"timestamp\":%ld}\n",
+                 slot, v->sw_version, v->config_version, v->caps, extra, sent, (long)time(NULL));
     return (n > 0 && (size_t)n < len) ? n : -1;
 }
 
 void rf_state_save_version_file(int slot) {
-    char buf[256];
+    char buf[320];
     if (rf_state_version_json(slot, buf, sizeof(buf)) < 0) return;
     /* synced temporary file renamed over the old one (atomic_file.h): a power cut or a full
      * flash during the write must not leave an empty or cut file */
@@ -869,13 +872,44 @@ void rf_state_note_config_pushed(int slot, int config_ver) {
     rf_state_save_version_file(slot);
 }
 
+void rf_state_note_ota_sent(int slot, const char *version) {
+    if (slot < 1 || slot > MAX_PAIRED_REMOTES) return;
+    remote_version_t *v = &g_remote_versions[slot - 1];
+    const char *nv = version ? version : "";
+    if (strspn(nv, "0123456789.") != strlen(nv) || strlen(nv) >= sizeof(v->ota_sent)) nv = "";
+    if (strcmp(v->ota_sent, nv) == 0) return;
+    snprintf(v->ota_sent, sizeof(v->ota_sent), "%s", nv);
+    rf_state_save_version_file(slot);
+}
+
+/* "4.0.0.57" and the report "4.0.0": the same first three fields */
+static int same_base(const char *full, const char *reported) {
+    size_t n = 0;
+    int dots = 0;
+    for (; full[n]; n++) if (full[n] == '.' && ++dots == 3) break;
+    return strlen(reported) == n && strncmp(full, reported, n) == 0;
+}
+
+const char *rf_state_remote_version_full(int slot) {
+    if (slot < 1 || slot > MAX_PAIRED_REMOTES) return "unknown";
+    remote_version_t *v = &g_remote_versions[slot - 1];
+    return v->ota_sent[0] && same_base(v->ota_sent, v->sw_version) ? v->ota_sent : v->sw_version;
+}
+
+/* rf_sync.c has the real one (it reads the Hub's remote image version). This one is for tests
+ * that build the RF status without rf_sync.c: nothing is offered there. */
+__attribute__((weak)) bool rf_remote_ota_available(uint8_t slot) {
+    (void)slot;
+    return false;
+}
+
 void rf_state_load_version_file(int slot) {
     if (slot < 1 || slot > MAX_PAIRED_REMOTES) return;
     char vpath[64];
     snprintf(vpath, sizeof(vpath), "%s/remote_slot%d_version.json", g_rf_version_dir, slot);
     FILE *fv = fopen(vpath, "r");
     if (!fv) return;
-    char vbuf[256] = {0};
+    char vbuf[320] = {0};
     if (fread(vbuf, 1, sizeof(vbuf) - 1, fv) > 0) {
         cJSON *vroot = cJSON_Parse(vbuf);
         if (vroot) {
@@ -887,6 +921,9 @@ void rf_state_load_version_file(int slot) {
             cJSON *jid = cJSON_GetObjectItem(vroot, "remote_id");
             cJSON *jskin = cJSON_GetObjectItem(vroot, "skin");
             cJSON *jaddr = cJSON_GetObjectItem(vroot, "rf_address");
+            cJSON *jsent = cJSON_GetObjectItem(vroot, "ota_sent");
+            if (cJSON_IsString(jsent) && strspn(jsent->valuestring, "0123456789.") == strlen(jsent->valuestring))
+                snprintf(v->ota_sent, sizeof(v->ota_sent), "%s", jsent->valuestring);
             if (cJSON_IsNumber(jskin) && jskin->valueint > 0 && jskin->valueint < 256) v->skin = (uint8_t)jskin->valueint;
             if (cJSON_IsNumber(jcaps)) v->caps = (uint8_t)jcaps->valueint;
             if (jv && cJSON_IsString(jv) && jv->valuestring) snprintf(v->sw_version, sizeof(v->sw_version), "%s", jv->valuestring);

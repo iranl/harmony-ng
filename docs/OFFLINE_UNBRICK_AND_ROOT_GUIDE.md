@@ -48,7 +48,7 @@ When a hub is factory reset, `/data/resources/Context.json` is erased. In this s
 To revert any changes, fix a boot-loop, or recover an unresponsive Hub without opening the case:
 
 > [!TIP]
-> **Try SSH first.** A Hub with HarmonyNG counts its boots. When 5 boots in a row did not stay up for 5 minutes, the next boot is an emergency boot: the boot script starts only Wi-Fi and Dropbear SSH, none of the HarmonyNG services, and writes `/tmp/emergency_recovery.log`. The Hub then still answers `ssh`, so you can look at it or deploy again (`deploy_hub.py`) without a reset. The two boots after an emergency boot are normal tries again.
+> **Try SSH first.** A Hub with Harmony-NG counts its boots. When 5 boots in a row did not stay up for 5 minutes, the next boot is an emergency boot: the boot script starts only Wi-Fi and Dropbear SSH, none of the Harmony-NG services, and writes `/tmp/emergency_recovery.log`. The Hub then still answers `ssh`, so you can look at it or deploy again (`deploy_hub.py`) without a reset. The two boots after an emergency boot are normal tries again.
 
 ### Step 1.1: Initiate Factory Reset
 1. **Unplug the micro-USB cable** from the rear of the Harmony Hub (Hub powered OFF).
@@ -88,7 +88,7 @@ The script automatically:
 1. Connects to the Hub over USB HID (`046D:C129` only: on a Pro 2400, `046D:C132`, pass `--skip-usb-root --hub-ip <ip>` while SSH works; after a reset root it first with `python tools/root_hub_usb.py --no-backup`).
 2. Configures Wi-Fi credentials over USB if needed.
 3. Stages the Dropbear payload to `/sys/dropbear` and boots into root SSH.
-4. Kills the stock and HarmonyNG daemons (a fixed list; Dropbear keeps running) to release flash file locks.
+4. Kills the stock and Harmony-NG daemons (a fixed list; Dropbear keeps running) to release flash file locks.
 5. Transfers and extracts your backed-up `/cache` and `/data` partitions (plain uncompressed tar, no gzip on Hub).
 6. Safely flushes eraseblock buffers (`sync; sync; sleep 2; verify /bin/sh -c 'true'`).
 7. Reboots the Hub into fully configured stock Logitech firmware.
@@ -99,14 +99,14 @@ Before it starts:
 - The PC must reach the Hub's Wi-Fi address (port 8088 or 22), so both must be on the same network.
 - Without `--backup` the script takes `backups/stock_hub_backup_latest.tar`. Every run of `tools/root_hub_usb.py` replaces that file, so if you rooted the Hub again after the reset, name the dated backup with `--backup`.
 
-#### Option B: Re-Root and Deploy HarmonyNG
-If you wish to reinstall HarmonyNG after a clean reset:
+#### Option B: Re-Root and Deploy Harmony-NG
+If you wish to reinstall Harmony-NG after a clean reset:
 
 ```bash
 # 1. Provision Wi-Fi and gain root over USB (with automatic stock backup):
 python tools/root_hub_usb.py --wifi-ssid "YourNetwork"   # asks for the Wi-Fi password
 
-# 2. Switch to the Linux 6.18 system and deploy HarmonyNG (the tool runs the deployment itself;
+# 2. Switch to the Linux 6.18 system and deploy Harmony-NG (the tool runs the deployment itself;
 #    deploy_hub.py alone refuses a Hub on the stock kernel):
 python tools/install_kernel6.py <HUB_IP>
 ```

@@ -4,11 +4,11 @@
 #   fallback boot          /cache/kernel6/rc.sh (the root partition holds no root file system of
 #                          ours): rescue only, the dynamic tools need the root file system's libc
 #
-# It plays the part of the stock /etc/init.d/rcS: it gives the HarmonyNG scripts written for the
+# It plays the part of the stock /etc/init.d/rcS: it gives the Harmony-NG scripts written for the
 # stock kernel their environment (paths, tool names, the ath0 interface, ttyS0), loads the
 # drivers, and sources /etc/init.d/rcS.local as rcS did. rcS.local starts wpa_supplicant,
 # Bluetooth and init.sh (network_manager.sh, hub_daemon, hub_rf, hub_btstack, SSH). Without
-# HarmonyNG installed it brings up Wi-Fi, USB network and SSH itself.
+# Harmony-NG installed it brings up Wi-Fi, USB network and SSH itself.
 #
 # /cache/kernel6/serial-console  present: keep the serial console, no Bluetooth (shared UART)
 # harmony.serial=1 on the kernel command line: the same for this boot only, from U-Boot without
@@ -55,13 +55,13 @@ SERIAL=0
 [ -f $F/serial-console ] && SERIAL=1
 grep -qw 'harmony.serial=1' /proc/cmdline && SERIAL=1
 # The fallback boot is a shell on the serial console and nothing else: its user space beyond the
-# static BusyBox (wpa_supplicant, dropbear, the BlueZ tools, HarmonyNG) links the root file
+# static BusyBox (wpa_supplicant, dropbear, the BlueZ tools, Harmony-NG) links the root file
 # system's C library, which it does not have, so no network or SSH comes up even with drivers
 # (and once an update ran there are none: /cache/kernel6/modules goes). Bluetooth would only take
 # the UART, and with it that shell, away.
 [ $ROOTFS = 0 ] && SERIAL=1
 # data and cache on a USB stick (usb_storage.sh): the port stays in host mode for it; with the
-# stick missing at boot (init: usb-missing) the rescue, no HarmonyNG on the flash's old data
+# stick missing at boot (init: usb-missing) the rescue, no Harmony-NG on the flash's old data
 USBDATA=0
 grep -q ' /usb ' /proc/mounts && USBDATA=1
 RESCUE=0
@@ -71,7 +71,7 @@ RESCUE=0
 if [ $ROOTFS = 1 ]; then
     mount -t tmpfs tmpfs /var/volatile
     mkdir -p /var/volatile/run /var/volatile/log /var/volatile/lock /var/volatile/tmp
-    # HarmonyNG's scripts call /cache/bin/busybox and /data/harmony/bin/dropbearmulti, which
+    # Harmony-NG's scripts call /cache/bin/busybox and /data/harmony/bin/dropbearmulti, which
     # were its own static copies on the stock root: here the root file system's dynamic ones.
     # A static copy left from before moves to /cache/kernel6/busybox: the fallback boot
     # (build/kernel6/init.c) runs this script with it, and its initramfs has no /bin/busybox.
@@ -302,7 +302,7 @@ fi
 # Hardware watchdog (ath79_wdt, at most about 21 s): the kernel restarts the Hub when nothing
 # feeds it for 15 s, after a hang that stops the scheduler. A panic restarts it after 5 s
 # (CONFIG_PANIC_TIMEOUT). Killed, the Hub restarts 15 s later: it runs as "busybox", because
-# HarmonyNG scripts before the 6.18 system (rcS.local, init.sh) "killall -9 watchdog" (the stock
+# Harmony-NG scripts before the 6.18 system (rcS.local, init.sh) "killall -9 watchdog" (the stock
 # one), which restarted the Hub over and over after an update of the system alone.
 [ -c /dev/watchdog ] && $B watchdog -T 15 -t 5 /dev/watchdog
 # Crash records of the last warm reset (pstore/ramoops, DTS reserved-memory): the kernel log up
@@ -359,7 +359,7 @@ else
     echo "rc.sh: no USB device side"
 fi
 
-[ $RESCUE = 1 ] && echo "rc.sh: the USB stick with the Hub's data is missing: rescue (no HarmonyNG)"
+[ $RESCUE = 1 ] && echo "rc.sh: the USB stick with the Hub's data is missing: rescue (no Harmony-NG)"
 up "USB device side"
 if [ -f /etc/init.d/rcS.local ] && [ $RESCUE = 0 ]; then
     # As the stock rcS: source rcS.local (in a subshell: its emergency branch ends in exit, and
@@ -369,7 +369,7 @@ if [ -f /etc/init.d/rcS.local ] && [ $RESCUE = 0 ]; then
     # key logins only (-s -g): root has no password; a wrapper of rcS.local adds the same flags
     [ -x /usr/sbin/dropbear ] && /usr/sbin/dropbear -s -g -K 300 -R
 else
-    # no HarmonyNG: Wi-Fi with the stock configuration and SSH
+    # no Harmony-NG: Wi-Fi with the stock configuration and SSH
     mkdir -p /var/run/wpa_supplicant
     /usr/sbin/wpa_supplicant -B -i ath0 -c /etc/wpa_supplicant.conf
     udhcpc -b -i ath0 -x hostname:HarmonyHub

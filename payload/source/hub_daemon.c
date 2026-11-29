@@ -227,6 +227,7 @@ int main(int argc, char **argv) {
     /* 1. Hardware, Config Store & Orchestrator Core */
     config_store_init();
     ota_update_state_init();
+    ota_channel_drop_dev_if_auth_off();
     /* a Wi-Fi test (web UI or USB setup) cut short by a kill or a power cut: previous files back */
     wifi_config_recover();
     /* Rewrite VERSION only when it differs: every daemon start wrote it to flash */

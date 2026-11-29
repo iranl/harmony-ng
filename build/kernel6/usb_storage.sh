@@ -15,7 +15,7 @@
 #                                       file system: USB host mode, drivers, the stick on /mnt
 #
 # Without the stick (or with a stick that does not mount) init boots the rescue: the flash data,
-# no HarmonyNG, SSH over USB and Wi-Fi (rc.sh, flag usb-missing). The stick must stay in while
+# no Harmony-NG, SSH over USB and Wi-Fi (rc.sh, flag usb-missing). The stick must stay in while
 # the Hub runs: its data are the Hub's.
 FLAG=/cache/kernel6/usb-storage        # the stick's file system UUID (flash)
 MISSING=/cache/kernel6/usb-missing     # init: the stick did not come at the last boot

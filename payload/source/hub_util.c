@@ -77,18 +77,28 @@ static const char *get_progname(const char *path) {
     return p ? p + 1 : path;
 }
 
-/* hub_util ota-verify <manifest.json> <manifest.json.sig> [key=path ...]
- * Verifies the Ed25519 signature of an OTA manifest with the release keys built into the
- * firmware, then the SHA-256 of each named file against its manifest entry (key = the entry
- * name, e.g. hub_ota.tar.gz or bin/mips/hub_daemon). Prints the manifest version on success
- * (exit 0); prints the reason and exits 1 otherwise. update.sh installs nothing without it. */
+/* hub_util ota-verify [--class] <manifest.json> <manifest.json.sig> [key=path ...]
+ * Verifies the Ed25519 signature of an OTA manifest with the keys built into the firmware and
+ * decides for the Hub's update channel (ota_verify.c ota_manifest_accept: a development build
+ * only on its own development channel), then the SHA-256 of each named file against its manifest
+ * entry (key = the entry name, e.g. hub_ota.tar.gz or bin/mips/hub_daemon). Prints the manifest
+ * version on success (exit 0); with --class "<version> release" or "<version> dev" (update.sh
+ * needs it for the channel change rule); prints the reason and exits 1 otherwise. update.sh
+ * installs nothing without it. */
 static int run_ota_verify(int argc, char **argv) {
+    int want_class = 0;
+    if (argc >= 2 && strcmp(argv[1], "--class") == 0) {
+        want_class = 1;
+        argc--;
+        argv++;
+    }
     if (argc < 3) {
-        fprintf(stderr, "usage: hub_util ota-verify <manifest> <signature> [key=path ...]\n");
+        fprintf(stderr, "usage: hub_util ota-verify [--class] <manifest> <signature> [key=path ...]\n");
         return 2;
     }
     char err[160];
-    char *manifest = ota_load_signed_manifest(argv[1], argv[2], err, sizeof(err));
+    int klass = OTA_CLASS_NONE;
+    char *manifest = ota_load_signed_manifest_class(argv[1], argv[2], NULL, &klass, err, sizeof(err));
     if (!manifest) {
         fprintf(stderr, "ota-verify: %s\n", err);
         return 1;
@@ -116,7 +126,26 @@ static int run_ota_verify(int argc, char **argv) {
         }
     }
     free(manifest);
-    printf("%s\n", version);
+    if (want_class) printf("%s %s\n", version, klass == OTA_CLASS_DEV ? "dev" : "release");
+    else printf("%s\n", version);
+    return 0;
+}
+
+/* hub_util ota-channel: the Hub's update channel as update.sh needs it, one key=value per line:
+ *   channel=<stable|beta|nightly|pr:N|branch:NAME>  (canonical; a value that is not valid: stable)
+ *   kind=<stable|beta|nightly|pr|branch>
+ *   dev=<0|1>      1: a development channel this firmware can follow (it has a development key)
+ *   url=<URL>      the build's folder on the official development branch (dev=1 only)
+ *   switch=<0|1>   1: the one-shot marker of a channel change names this channel
+ * Always exit 0. update.sh treats a hub_util without this command as the stable channel. */
+static int run_ota_channel(void) {
+    ota_channel_t ch;
+    ota_channel_read(&ch);
+    int dev = ota_channel_is_dev(&ch) && ota_dev_key_count() > 0;
+    char url[256];
+    ota_channel_dev_url(&ch, url, sizeof(url));
+    printf("channel=%s\nkind=%s\ndev=%d\nurl=%s\nswitch=%d\n", ch.value, ota_channel_kind_name(ch.kind), dev,
+           dev ? url : "", ota_channel_switch_matches(&ch));
     return 0;
 }
 
@@ -514,6 +543,8 @@ int main(int argc, char **argv) {
             return run_sntp(argc - 1, argv + 1);
         if (strcmp(cmd, "ota-verify") == 0)
             return run_ota_verify(argc - 1, argv + 1);
+        if (strcmp(cmd, "ota-channel") == 0)
+            return run_ota_channel();
         if (strcmp(cmd, "flash-image") == 0)
             return run_flash_image(argc - 1, argv + 1);
         if (strcmp(cmd, "restore") == 0)
@@ -533,6 +564,7 @@ int main(int argc, char **argv) {
     fprintf(stderr, "Available commands:\n");
     fprintf(stderr, "  sntp          SNTP time synchronization client\n");
     fprintf(stderr, "  ota-verify    Check a signed OTA manifest and files against it\n");
+    fprintf(stderr, "  ota-channel   Print the update channel (and a development build's folder)\n");
     fprintf(stderr, "  flash-image   Write a kernel uImage to the kernel partitions\n");
     fprintf(stderr, "  restore       Write the stock system back from a migration backup (Linux 6.18)\n");
     fprintf(stderr, "  mfg skin      Print the factory skin number (115 = Hub Pro 2400)\n");

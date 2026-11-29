@@ -89,6 +89,12 @@ static void set_str(char *dst, size_t cap, const cJSON *j, const char *dflt) {
     else snprintf(dst, cap, "%s", dflt ? dflt : "");
 }
 
+/* Whether the Hub logs in to the broker with a user name and a password. Read on the main loop,
+ * where the configuration is (re)loaded and the commands are handled. */
+int hub_mqtt_broker_has_login(void) {
+    return g_mqtt_user[0] != '\0' && g_mqtt_pass[0] != '\0';
+}
+
 /* enabled, host, port, username, password, baseTopic, clientId, discoveryPrefix, haDiscovery.
  * Returns 1 when MQTT is enabled and has a host. */
 static int load_mqtt_config(void) {

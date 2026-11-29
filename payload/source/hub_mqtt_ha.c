@@ -170,7 +170,7 @@ void get_device_and_command_counts(int *dev_count, int *cmd_count) {
 static cJSON *create_ha_origin_obj(const char *ip) {
     cJSON *orig = cJSON_CreateObject();
     if (!orig) return NULL;
-    cJSON_AddStringToObject(orig, "name", "HarmonyNG");
+    cJSON_AddStringToObject(orig, "name", "Harmony-NG");
     cJSON_AddStringToObject(orig, "sw_version", HARMONY_VERSION);
     char sup[96];
     if (ip && ip[0]) {

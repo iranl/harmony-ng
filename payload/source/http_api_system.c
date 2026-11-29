@@ -134,7 +134,7 @@ int http_api_system_handle(int client_fd, const char *method, const char *clean_
         get_cache_space_kb(&cache_total_kb, &cache_free_kb);
         cJSON_AddNumberToObject(st, "cache_total_kb", (double)cache_total_kb);
         cJSON_AddNumberToObject(st, "cache_free_kb", (double)cache_free_kb);
-        /* updating (and update_state, update_target, update_error): hub_info_add_status_fields */
+        /* updating (and update_state, update_run, update_target, update_error): hub_info_add_status_fields */
 
         int auth_on = 0;
         load_user_accounts(NULL, 0, &auth_on);
@@ -724,6 +724,7 @@ int http_api_system_handle(int client_fd, const char *method, const char *clean_
                     return 1;
                 }
                 if (new_auth_enabled != curr_auth_enabled) http_auth_drop_all_sessions();
+                ota_channel_drop_dev_if_auth_off();
                 cJSON_Delete(params);
 
                 cJSON *resp = cJSON_CreateObject();

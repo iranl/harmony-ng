@@ -321,6 +321,12 @@ static cJSON *ack_with(const cJSON *req, const char *action, int code, const cJS
 /* update_check: the check, then the GET /api/update-status fields (spec 5.3) */
 static cJSON *update_check_reply(const cJSON *req) {
     cJSON *chk = ota_update_check(req);
+    if (chk && ota_reply_code(chk, 200, 200) == 403) {
+        /* a development channel while authentication is off */
+        cJSON *r = ack_with(req, "update_check", 403, chk);
+        cJSON_Delete(chk);
+        return r;
+    }
     cJSON *st = ota_update_status();
     if (st && chk) {
         const cJSON *msg = cJSON_GetObjectItemCaseSensitive(chk, "message");
@@ -408,6 +414,7 @@ cJSON *hub_cmd_execute_from(const cJSON *req, int role, int origin) {
         else if (strcmp(action, "sync") == 0) rest_path = "/api/sync";
         else if (strcmp(action, "update_check") == 0) rest_path = "/api/update-check";
         else if (strcmp(action, "update_apply") == 0) rest_path = "/api/update-apply";
+        else if (strcmp(action, "update_channel") == 0) rest_path = "/api/update-channel";
         else if (strcmp(action, "activity_help") == 0) rest_path = "/api/activity/help";
         else if (strcmp(action, "activity_help_answer") == 0) rest_path = "/api/activity/help/answer";
         if (rest_path && !http_auth_is_user_role_permitted("POST", rest_path)) {
@@ -730,7 +737,22 @@ cJSON *hub_cmd_execute_from(const cJSON *req, int role, int origin) {
         }
 
         cJSON *rest = ota_update_apply(req);
-        int code = !rest ? 500 : cJSON_IsTrue(cJSON_GetObjectItem(rest, "ok")) ? 200 : 409;
+        int code = ota_reply_code(rest, 200, 409);
+        cJSON *r = ack_with(req, action, code, rest);
+        cJSON_Delete(rest);
+        return r;
+    }
+    if (strcmp(action, "update_channel") == 0) {
+        /* POST /api/update-channel: the same code (admin; development channels refused while
+         * authentication is off). Over MQTT the Hub's accounts do not count (the broker is
+         * trusted): a broker without accounts is a LAN without accounts, so a development channel
+         * also needs the Hub to log in to the broker. Back to stable or beta always works. */
+        int code = 200;
+        const char *mqtt_refusal = NULL;
+        if (origin == HUB_CMD_ORIGIN_MQTT && !hub_mqtt_broker_has_login())
+            mqtt_refusal = "A development build channel is chosen over MQTT only when the Hub logs in to the broker with a user name and "
+                           "password (MQTT settings): with an open broker every device on the network could choose one";
+        cJSON *rest = ota_update_channel_set_unless(req, &code, mqtt_refusal);
         cJSON *r = ack_with(req, action, code, rest);
         cJSON_Delete(rest);
         return r;

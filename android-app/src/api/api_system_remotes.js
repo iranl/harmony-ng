@@ -397,8 +397,14 @@ export class HarmonyClientSystemRemotes extends HarmonyClientActivitiesDevices {
     });
   }
 
+  /* channel: "stable" | "beta" | "nightly", or a request body such as { channel: 'pr', pr: 317 } */
   async setUpdateChannel(channel) {
-    return this.postForm('/api/update-channel', { channel });
+    return this.postForm('/api/update-channel', typeof channel === 'object' && channel ? channel : { channel });
+  }
+
+  /* The published development builds of this Hub's platform (admin, authentication on) */
+  async getDevBuilds() {
+    return this.request('/api/update-dev-builds');
   }
 
   async applyUpdate(token = '', repo = '') {

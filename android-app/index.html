@@ -6,7 +6,7 @@
   <meta name="viewport"
     content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <meta name="theme-color" content="#0c0f14">
-  <title data-i18n="app_title">HarmonyNG</title>
+  <title data-i18n="app_title">Harmony-NG</title>
   <link rel="icon" type="image/png" href="./favicon.png">
   <link rel="apple-touch-icon" href="./favicon.png">
   <link rel="stylesheet" href="./src/style.css">
@@ -4681,9 +4681,24 @@ harmony_send_command:
               <select id="updateChannel" class="form-control">
                 <option value="stable" data-i18n="update_channel_stable">Stable releases</option>
                 <option value="beta" data-i18n="update_channel_beta">Beta (pre-releases)</option>
+                <option value="nightly" data-i18n="update_channel_nightly" style="display: none;">Nightly build of main (development)</option>
+                <option value="dev" data-i18n="update_channel_dev" style="display: none;">Development build (pull request or branch)</option>
               </select>
             </div>
           </div>
+          <!-- development builds (docs/DEV_BUILDS.md): the picker, why they are off, the installed build -->
+          <div id="updateDevRow" class="row" style="margin-top: 8px; display: none;">
+            <div>
+              <label for="updateDevBuild" data-i18n="update_dev_build">Development build</label>
+              <select id="updateDevBuild" class="form-control"></select>
+            </div>
+            <div class="actions" style="display: flex; gap: 8px; align-items: flex-end;">
+              <button id="updateDevChoose" type="button" class="btn btn-sm btn-primary" data-i18n="update_dev_choose">Choose this build</button>
+              <button id="updateDevRefresh" type="button" class="btn btn-sm btn-ghost" data-i18n="update_dev_refresh">Reload the list</button>
+            </div>
+          </div>
+          <div id="updateDevNotice" class="help" style="display: none; margin-top: 8px;"></div>
+          <div id="updateBuildInfo" class="help" style="display: none; margin-top: 8px;"></div>
           <div id="updateBundleNotice" class="help" style="display: none; margin-top: 8px;">
             <span id="updateBundleText"></span>
             <a id="updateBundleLink" href="#" target="_blank" rel="noopener" data-i18n="update_open_release">Open the release page</a>
@@ -4779,7 +4794,7 @@ harmony_send_command:
         <div class="modal-sheet-body">
           <div id="resetModalStep1">
             <p style="font-size: 13px; line-height: 1.5; color: var(--text); margin-top: 0;" data-i18n="uninstall_restore_factory_desc">
-              This will uninstall HarmonyNG software and restore official Logitech factory firmware and startup scripts.
+              This will uninstall Harmony-NG software and restore official Logitech factory firmware and startup scripts.
             </p>
             <div
               style="background: rgba(239, 68, 68, 0.1); border: 1px solid rgba(239, 68, 68, 0.3); border-radius: 6px; padding: 10px; margin: 12px 0;">

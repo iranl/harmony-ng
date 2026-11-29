@@ -100,7 +100,7 @@ int hub_ssdp_build_response(const char *st, const char *ip, int shim_port, char 
                      "CACHE-CONTROL: max-age=%d\r\n"
                      "EXT:\r\n"
                      "LOCATION: http://%s:%d/description\r\n"
-                     "SERVER: Linux/2.6 UPnP/1.0 HarmonyNG/%s\r\n"
+                     "SERVER: Linux/2.6 UPnP/1.0 Harmony-NG/%s\r\n"
                      "ST: %s\r\n"
                      "USN: uuid:%s::%s\r\n"
                      "\r\n",
@@ -166,7 +166,7 @@ static void send_notify(int alive) {
     if (alive) {
         n = snprintf(msg, sizeof(msg),
                      "NOTIFY * HTTP/1.1\r\nHOST: %s:%d\r\nCACHE-CONTROL: max-age=%d\r\nLOCATION: http://%s:%d/description\r\n"
-                     "NT: %s\r\nNTS: ssdp:alive\r\nSERVER: Linux/2.6 UPnP/1.0 HarmonyNG/%s\r\nUSN: uuid:%s::%s\r\n\r\n",
+                     "NT: %s\r\nNTS: ssdp:alive\r\nSERVER: Linux/2.6 UPnP/1.0 Harmony-NG/%s\r\nUSN: uuid:%s::%s\r\n\r\n",
                      SSDP_GROUP, SSDP_PORT, SSDP_MAX_AGE, g_ip, g_shim_port, SSDP_URN, HARMONY_VERSION, hub_ssdp_uuid(), SSDP_URN);
     } else {
         n = snprintf(msg, sizeof(msg),

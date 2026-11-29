@@ -1,5 +1,6 @@
 #include "ota_verify.h"
 #include "ota_keys.h"
+#include "ota_channel.h"
 #include "sha256.h"
 #include "tweetnacl.h"
 #include "cJSON.h"
@@ -21,8 +22,21 @@ static const unsigned char g_release_keys[][OTA_PUBKEY_BYTES] = {
     { 0 } /* terminator, never used as a key */
 };
 
+/* The development keys (ota_keys.h): never accepted on the stable or beta channel */
+static const unsigned char g_dev_keys[][OTA_PUBKEY_BYTES] = {
+    OTA_DEV_PUBKEYS
+#ifdef OTA_EXTRA_DEV_PUBKEY
+    { OTA_EXTRA_DEV_PUBKEY },
+#endif
+    { 0 } /* terminator, never used as a key */
+};
+
 int ota_key_count(void) {
     return (int)(sizeof(g_release_keys) / sizeof(g_release_keys[0])) - 1;
+}
+
+int ota_dev_key_count(void) {
+    return (int)(sizeof(g_dev_keys) / sizeof(g_dev_keys[0])) - 1;
 }
 
 /* TweetNaCl needs this symbol for key generation, which the Hub never does. */
@@ -40,10 +54,10 @@ void randombytes(unsigned char *buf, unsigned long long len) {
     if (got < len) abort(); /* never hand out predictable bytes */
 }
 
-int ota_verify_signature(const unsigned char *msg, size_t len, const unsigned char *sig) {
-    if (!msg || !sig) return 0;
-    int nkeys = ota_key_count();
-    if (nkeys <= 0) return 0;
+/* 1 when sig over msg verifies with one of the nkeys keys */
+static int verify_with(const unsigned char (*keys)[OTA_PUBKEY_BYTES], int nkeys,
+                       const unsigned char *msg, size_t len, const unsigned char *sig) {
+    if (!msg || !sig || nkeys <= 0) return 0;
     unsigned long long smlen = (unsigned long long)len + OTA_SIG_BYTES;
     unsigned char *sm = malloc((size_t)smlen);
     unsigned char *m = malloc((size_t)smlen);
@@ -57,11 +71,21 @@ int ota_verify_signature(const unsigned char *msg, size_t len, const unsigned ch
         memcpy(sm, sig, OTA_SIG_BYTES);
         memcpy(sm + OTA_SIG_BYTES, msg, len);
         unsigned long long mlen = 0;
-        if (crypto_sign_open(m, &mlen, sm, smlen, g_release_keys[k]) == 0 && mlen == len) ok = 1;
+        if (crypto_sign_open(m, &mlen, sm, smlen, keys[k]) == 0 && mlen == len) ok = 1;
     }
     free(sm);
     free(m);
     return ok;
+}
+
+int ota_verify_signature(const unsigned char *msg, size_t len, const unsigned char *sig) {
+    return verify_with(g_release_keys, ota_key_count(), msg, len, sig);
+}
+
+int ota_signature_class(const unsigned char *msg, size_t len, const unsigned char *sig) {
+    if (verify_with(g_release_keys, ota_key_count(), msg, len, sig)) return OTA_CLASS_RELEASE;
+    if (verify_with(g_dev_keys, ota_dev_key_count(), msg, len, sig)) return OTA_CLASS_DEV;
+    return OTA_CLASS_NONE;
 }
 
 static int hexval(int c) {
@@ -105,8 +129,50 @@ static char *read_small_file(const char *path, size_t max, size_t *out_len) {
     return buf;
 }
 
-char *ota_load_signed_manifest(const char *manifest_path, const char *sig_path, char *err, size_t err_sz) {
+int ota_manifest_accept(const char *manifest_text, int klass, const ota_channel_t *ch, char *err, size_t err_sz) {
     if (err && err_sz) err[0] = '\0';
+    cJSON *root = cJSON_Parse(manifest_text);
+    if (!cJSON_IsObject(root)) {
+        cJSON_Delete(root);
+        if (err && err_sz) snprintf(err, err_sz, "manifest is not a JSON object");
+        return -1;
+    }
+    int rc = -1;
+    const cJSON *platform = cJSON_GetObjectItemCaseSensitive(root, "platform");
+    const cJSON *dev = cJSON_GetObjectItemCaseSensitive(root, "dev");
+    const cJSON *dch = cJSON_IsObject(dev) ? cJSON_GetObjectItemCaseSensitive(dev, "channel") : NULL;
+    /* A manifest made for another system (a release of the stock-kernel tree names "v3"): its
+     * binaries cannot run here. Absent is a release published before manifests named one. */
+    if (platform && !(cJSON_IsString(platform) && strcmp(platform->valuestring, HARMONY_OTA_PLATFORM) == 0)) {
+        if (err && err_sz) snprintf(err, err_sz, "manifest is for another system (platform is not %s)", HARMONY_OTA_PLATFORM);
+    } else if (klass == OTA_CLASS_RELEASE) {
+        /* the release pipeline never writes one: a release-signed "dev" object is not ours */
+        if (dev) {
+            if (err && err_sz) snprintf(err, err_sz, "release manifest with a development build object");
+        } else {
+            rc = 0;
+        }
+    } else if (klass == OTA_CLASS_DEV) {
+        if (!ota_channel_is_dev(ch)) {
+            if (err && err_sz) snprintf(err, err_sz, "development build refused on the %s channel", ch ? ch->value : "stable");
+        } else if (!platform) {
+            if (err && err_sz) snprintf(err, err_sz, "development build without a platform");
+        } else if (!cJSON_IsString(dch) || strcmp(dch->valuestring, ch->value) != 0) {
+            if (err && err_sz) snprintf(err, err_sz, "development build of another channel (the Hub follows %s)", ch->value);
+        } else {
+            rc = 0;
+        }
+    } else if (err && err_sz) {
+        snprintf(err, err_sz, "manifest signature does not match a release key");
+    }
+    cJSON_Delete(root);
+    return rc;
+}
+
+char *ota_load_signed_manifest_class(const char *manifest_path, const char *sig_path, const ota_channel_t *ch,
+                                     int *klass_out, char *err, size_t err_sz) {
+    if (err && err_sz) err[0] = '\0';
+    if (klass_out) *klass_out = OTA_CLASS_NONE;
     size_t mlen = 0;
     char *manifest = read_small_file(manifest_path, OTA_MANIFEST_MAX, &mlen);
     if (!manifest) {
@@ -127,12 +193,27 @@ char *ota_load_signed_manifest(const char *manifest_path, const char *sig_path, 
         if (err && err_sz) snprintf(err, err_sz, "no release key built into this firmware");
         return NULL;
     }
-    if (!ota_verify_signature((const unsigned char *)manifest, mlen, sig)) {
+    int klass = ota_signature_class((const unsigned char *)manifest, mlen, sig);
+    if (klass == OTA_CLASS_NONE) {
         free(manifest);
         if (err && err_sz) snprintf(err, err_sz, "manifest signature does not match a release key");
         return NULL;
     }
+    ota_channel_t own;
+    if (!ch) {
+        ota_channel_read(&own);
+        ch = &own;
+    }
+    if (ota_manifest_accept(manifest, klass, ch, err, err_sz) != 0) {
+        free(manifest);
+        return NULL;
+    }
+    if (klass_out) *klass_out = klass;
     return manifest;
+}
+
+char *ota_load_signed_manifest(const char *manifest_path, const char *sig_path, char *err, size_t err_sz) {
+    return ota_load_signed_manifest_class(manifest_path, sig_path, NULL, NULL, err, err_sz);
 }
 
 int ota_file_sha256_hex(const char *path, char out_hex[65]) {

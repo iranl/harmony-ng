@@ -328,7 +328,7 @@ export function createView() {
               className: 'badge badge-warning',
               style: { padding: '6px 12px' },
               title: p.incompatible_reason || '',
-              text: t('plg_needs_version', 'Needs HarmonyNG {version}', { version: String(p.min_harmony_version || '').replace(/^v/, '') }),
+              text: t('plg_needs_version', 'Needs Harmony-NG {version}', { version: String(p.min_harmony_version || '').replace(/^v/, '') }),
             }),
           ]) : h('div', {}, [
             installed && !hasUpdate && h('span', { className: 'badge badge-success', style: { padding: '6px 12px' }, text: t('plg_installed_badge', 'Installed') }),

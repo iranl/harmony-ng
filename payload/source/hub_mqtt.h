@@ -19,6 +19,9 @@ extern char g_mqtt_base_topic[128];
 int hub_mqtt_init(void);        /* loads mqtt.json, subscribes to the bus, connects in the background */
 void hub_mqtt_tick(void);       /* main loop: client I/O, reconnect backoff, (re)connect actions */
 void hub_mqtt_shutdown(void);
+/* 1 when the broker connection has a user name and a password: a broker without accounts lets
+ * every LAN client publish commands (the update_channel action refuses development channels then) */
+int hub_mqtt_broker_has_login(void);
 void daemon_sync_mqtt(void);    /* settings changed: reload and reconnect */
 void daemon_get_mqtt_info(char *host, size_t hlen, int *port, char *base, size_t blen, int *connected);
 /* Plain publish helper for the system-action "mqtt_publish" (QoS 0, not retained) */

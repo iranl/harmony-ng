@@ -7,6 +7,7 @@
 #include "ota_verify.h"
 #include "cJSON.h"
 #include "ota_source.h"
+#include "ota_channel.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -179,8 +180,17 @@ static void ota_repo_from_settings(char *out_repo, size_t out_sz) {
     cJSON_Delete(root);
 }
 
-/* The update_repo setting, else the source of the last update check, else the default */
+/* A development channel (ota_channel.h): always the build's folder on the official development
+ * branch (the setting and the last check do not count). Otherwise the update_repo setting, else
+ * the source of the last update check (not one in the development branch: left from a
+ * development channel), else the default. */
 void get_ota_repo_source(char *out_repo, size_t out_sz) {
+    ota_channel_t ch;
+    ota_channel_read(&ch);
+    if (ota_channel_is_dev(&ch) && ota_dev_keys_built_in() > 0) {
+        ota_channel_dev_url(&ch, out_repo, out_sz);
+        if (out_repo[0]) return;
+    }
     ota_repo_from_settings(out_repo, out_sz);
     if (out_repo[0]) return;
     FILE *f = fopen("/data/harmony/update_state.conf", "r");
@@ -193,7 +203,9 @@ void get_ota_repo_source(char *out_repo, size_t out_sz) {
                 nl = strchr(src, '\n'); if (nl) *nl = '\0';
                 /* a value that does not fit or has other characters is not used: a cut URL
                  * is a wrong one */
-                if (*src && strlen(src) < out_sz && ota_repo_chars_ok(src)) {
+                if (strncmp(src, HARMONY_OTA_DEV_URL, strlen(HARMONY_OTA_DEV_URL)) == 0) {
+                    printf("[*] RF OTA: update source of a development channel, not followed on this channel\n");
+                } else if (*src && strlen(src) < out_sz && ota_repo_chars_ok(src)) {
                     snprintf(out_repo, out_sz, "%s", src);
                 } else if (*src) {
                     printf("[-] RF OTA: update source in update_state.conf not usable, using the default\n");
@@ -311,6 +323,89 @@ bool rf_ota_verify_manifest(const uint8_t *digest, char *err_buf, size_t err_sz)
     return ok;
 }
 
+/* The channel the Hub follows now: a development channel of a firmware without a development key
+ * is the stable channel (as update.sh and get_ota_repo_source() follow it) */
+static void rf_ota_effective_channel(ota_channel_t *ch) {
+    ota_channel_read(ch);
+    if (ota_channel_is_dev(ch) && ota_dev_keys_built_in() <= 0) ota_channel_set_stable(ch);
+}
+
+static bool rf_ota_file_sha256(const char *path, uint8_t digest[32]) {
+    FILE *f = fopen(path, "rb");
+    if (!f) return false;
+    sha256_ctx_t c;
+    sha256_init(&c);
+    uint8_t buf[4096];
+    size_t n;
+    while ((n = fread(buf, 1, sizeof(buf), f)) > 0) sha256_update(&c, buf, n);
+    fclose(f);
+    sha256_final(digest, &c);
+    return true;
+}
+
+static void rf_ota_sha_hex(const uint8_t digest[32], char out[65]) {
+    for (int i = 0; i < 32; i++) snprintf(out + 2 * i, 3, "%02x", digest[i]);
+}
+
+/* The record of a retained image: "<channel value>\n<sha256 of the image>\n", written when the
+ * image was checked against a signed manifest for that channel. Tied to the image by its hash: a
+ * record left behind by an image that is gone never counts for another one. Written only when it
+ * changes (tmpfs, but the same rule as the flash files). */
+void rf_ota_record_image_channel(const char *record_path, const uint8_t digest[32]) {
+    ota_channel_t ch;
+    rf_ota_effective_channel(&ch);
+    char hex[65], want[OTA_BRANCH_MAX + 96], cur[sizeof(want)] = "";
+    rf_ota_sha_hex(digest, hex);
+    snprintf(want, sizeof(want), "%s\n%s\n", ch.value, hex);
+    FILE *f = fopen(record_path, "r");
+    if (f) {
+        size_t n = fread(cur, 1, sizeof(cur) - 1, f);
+        cur[n] = '\0';
+        fclose(f);
+        if (strcmp(cur, want) == 0) return;
+    }
+    char tmp[300];
+    snprintf(tmp, sizeof(tmp), "%s.tmp", record_path);
+    f = fopen(tmp, "w");
+    if (!f) return;
+    int ok = fputs(want, f) >= 0;
+    if (fclose(f) != 0) ok = 0;
+    if (!ok || rename(tmp, record_path) != 0) unlink(tmp);
+}
+
+/* Whether an image kept in /tmp (a transfer that can be resumed) may still be sent on the
+ * channel the Hub follows now. Such an image is sent without a manifest check (the check ran
+ * when it was downloaded), so one checked for another channel, a development build after the
+ * channel went back to stable or authentication was turned off, must be fetched and checked
+ * again. An image with no record of its own (staged by hand, deploy_hub.py --stage-remote-ota)
+ * is sent as before on stable and beta, never on a development channel. why: the reason when
+ * it is not usable. */
+bool rf_ota_retained_image_usable(const char *image_path, const char *record_path, char *why, size_t why_sz) {
+    uint8_t digest[32];
+    if (!rf_ota_file_sha256(image_path, digest)) return true; /* nothing retained */
+    ota_channel_t cur;
+    rf_ota_effective_channel(&cur);
+    char rec[OTA_BRANCH_MAX + 96] = "";
+    FILE *f = fopen(record_path, "r");
+    if (f) {
+        size_t n = fread(rec, 1, sizeof(rec) - 1, f);
+        rec[n] = '\0';
+        fclose(f);
+    }
+    char *nl = strchr(rec, '\n');
+    char hex[65];
+    rf_ota_sha_hex(digest, hex);
+    if (nl && strncmp(nl + 1, hex, 64) == 0 && nl[65] == '\n') {
+        *nl = '\0';
+        if (strcmp(rec, cur.value) == 0) return true;
+        if (why && why_sz) snprintf(why, why_sz, "checked for the %s channel, the Hub follows %s now", rec, cur.value);
+        return false;
+    }
+    if (!ota_channel_is_dev(&cur)) return true;
+    if (why && why_sz) snprintf(why, why_sz, "no check of it is recorded, and the Hub follows the %s channel", cur.value);
+    return false;
+}
+
 void *rf_ota_sender_worker(void *arg) {
     uint8_t target_slot = (uint8_t)(uintptr_t)arg;
     if (target_slot < 1 || target_slot > MAX_PAIRED_REMOTES) target_slot = g_remote_slot ? g_remote_slot : 1;
@@ -343,7 +438,19 @@ void *rf_ota_sender_worker(void *arg) {
             unlink(ota_path);
             unlink(manifest_path);
             unlink("/tmp/remote_manifest.json.sig");
+            unlink(RF_OTA_IMAGE_RECORD);
         }
+    }
+
+    /* a retained image checked for another channel (or never checked, on a development channel)
+     * is not sent: it is fetched and checked again */
+    char why[200];
+    if (access(ota_path, R_OK) == 0 && !rf_ota_retained_image_usable(ota_path, RF_OTA_IMAGE_RECORD, why, sizeof(why))) {
+        printf("[*] Remote OTA image in /tmp not used (%s): fetching it again\n", why);
+        unlink(ota_path);
+        unlink(manifest_path);
+        unlink("/tmp/remote_manifest.json.sig");
+        unlink(RF_OTA_IMAGE_RECORD);
     }
 
     bool was_staged = (access(ota_path, R_OK) == 0);
@@ -425,7 +532,8 @@ void *rf_ota_sender_worker(void *arg) {
      * - Skipped solely for staged builds where no manifest is present in /tmp
      */
     bool has_manifest = (access(manifest_path, R_OK) == 0);
-    if (!was_staged || has_manifest) {
+    bool verified = !was_staged || has_manifest; /* then the image is the Hub's version */
+    if (verified) {
         char manifest_err[128];
         if (!rf_ota_verify_manifest(ota_digest, manifest_err, sizeof(manifest_err))) {
             fclose(f);
@@ -433,6 +541,9 @@ void *rf_ota_sender_worker(void *arg) {
             ota_set_status(-1, false, manifest_err);
             return NULL;
         }
+        /* checked for this channel: a retry of a transfer that can be resumed may send it again
+         * on this channel only (rf_ota_retained_image_usable) */
+        rf_ota_record_image_channel(RF_OTA_IMAGE_RECORD, ota_digest);
     }
 
     /* a config push that runs (or started while this downloaded) ends first: both use the radio
@@ -634,6 +745,13 @@ void *rf_ota_sender_worker(void *arg) {
 
     unlink(ota_path);
     printf("[+] RF OTA completed successfully to slot %d!\n", target_slot);
+    {
+        /* the remote reports three fields only: remember the full version it got (a development
+         * build has four), or forget one (an unverified image staged by hand) */
+        char sent[64] = "";
+        if (verified) get_hub_version(sent, sizeof(sent));
+        rf_state_note_ota_sent(target_slot, sent);
+    }
     ota_set_status(2, false, NULL);
     return NULL;
 }

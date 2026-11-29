@@ -294,6 +294,12 @@ void handle_rf_frame(const rf_frame_t *f) {
             bool caps_changed = g_remote_versions[idx].caps != caps &&
                                 strcmp(g_remote_versions[idx].sw_version, "unknown") != 0;
             snprintf(g_remote_versions[idx].sw_version, sizeof(g_remote_versions[idx].sw_version), "%s", new_ver);
+            /* the version the last RF update sent counts while the report matches its first three
+             * fields; another report means the remote was changed (USB): it goes */
+            if (g_remote_versions[idx].ota_sent[0] && strcmp(rf_state_remote_version_full(slot), g_remote_versions[idx].ota_sent) != 0) {
+                g_remote_versions[idx].ota_sent[0] = '\0';
+                ver_changed = true;
+            }
             g_remote_versions[idx].config_version = cfg_ver;
             g_remote_versions[idx].caps = caps;
             g_remote_versions[idx].last_report_ms = get_monotonic_ms();

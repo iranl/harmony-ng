@@ -300,6 +300,55 @@ echo "Filesystem 1K-blocks Used Available"; echo "mtd:data 9999 0 $(( ($(cat @RO
 """
 
 
+class StaleStockCopies(unittest.TestCase):
+    """cleanup_stale on a 6.18 Hub removes the copies of stock programs (made by chmod -x on the
+    stock union root up to 3.x) that came along with the data partition: paths the 6.18 root file
+    system (/rom) does not have. A path /rom has stays; a stock-kernel Hub is left alone."""
+
+    def run_cleanup(self, kernel: str, mounts: str = "overlay / overlay rw 0 0\n") -> pathlib.Path:
+        import os
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        r = pathlib.Path(self.tmp.name)
+        for f in ("usr/bin/hal", "usr/bin/watchdog", "usr/sbin/bluetoothd", "usr/bin/dbus-daemon",
+                  "opt/luaworks/luaworks", "rom/usr/sbin/bluetoothd", "rom/usr/bin/lua"):
+            (r / f).parent.mkdir(parents=True, exist_ok=True)
+            (r / f).write_text("x")
+        (r / "proc").mkdir()
+        (r / "proc/mounts").write_text(mounts)
+        (r / "stub").mkdir()
+        (r / "stub/uname").write_text(f"#!/bin/sh\necho {kernel}\n")
+        (r / "stub/uname").chmod(0o755)
+        func = function_text("cleanup_stale")
+        func = re.sub(r"(?<![\w/.$-])/(proc|cache|data)/", lambda m: f"{r}{m.group(0)}", func)
+        func = func.replace("find / -xdev", f"find {r} -xdev").replace('"/rom$_p"', f'"{r}/rom$_p"')
+        func = func.replace('rm -f "$_p"', f'rm -f "{r}$_p"')
+        for d in ("-d /rom/usr ", "-e /rom/opt/luaworks ", "-e /rom/opt ", "rmdir /opt/luaworks ", "rmdir /opt "):
+            func = func.replace(d, d.replace("/", f"{r}/", 1))
+        (r / "harness.sh").write_text(func + "cleanup_stale\n")
+        subprocess.run(["sh", str(r / "harness.sh")], env=dict(os.environ, PATH=f"{r}/stub:/usr/bin:/bin"),
+                       check=True, timeout=60)
+        return r
+
+    def test_copies_removed_on_6_18(self):
+        r = self.run_cleanup("6.18.65-harmony")
+        self.assertFalse((r / "usr/bin/hal").exists())
+        self.assertFalse((r / "usr/bin/watchdog").exists())
+        self.assertFalse((r / "usr/bin/dbus-daemon").exists())
+        self.assertFalse((r / "opt").exists(), "the emptied /opt goes too")
+        self.assertTrue((r / "usr/sbin/bluetoothd").exists(), "a path the 6.18 root has stays")
+        self.assertTrue((r / "rom/usr/bin/lua").exists())
+
+    def test_stock_kernel_left_alone(self):
+        r = self.run_cleanup("2.6.31--LSDK-9.2.0_U4.2007")
+        self.assertTrue((r / "usr/bin/hal").exists())
+        self.assertTrue((r / "opt/luaworks/luaworks").exists())
+
+    def test_fallback_boot_without_overlay_left_alone(self):
+        r = self.run_cleanup("6.18.65-harmony", mounts="rootfs / rootfs rw 0 0\n")
+        self.assertTrue((r / "usr/bin/hal").exists())
+
+
 class DoApplyKernel6(unittest.TestCase):
     def setUp(self):
         u = self.u = tua.UpdateApply("run_apply")
@@ -591,7 +640,10 @@ class DoApplyKernel6(unittest.TestCase):
 
     def test_mark_lets_no_older_version_through(self):
         self.mark.write_text("")
-        newer = tua.NEW_VER + ".1"   # same major version, newer than the release
+        # same major version, newer than the release (three fields: a fourth would make the
+        # installed version a development build, and the release of its base the way back)
+        maj, mi, pa = tua.NEW_VER.split(".")
+        newer = f"{maj}.{mi}.{int(pa) + 1}"
         self.u.write(self.u.data / "VERSION", newer + "\n")
         c = self.apply()
         self.assertNotEqual(c.returncode, 0)

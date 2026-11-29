@@ -8,9 +8,13 @@
   test build points the flag, state, log and uptime at temporary files (HARMONY_TEST_*) and never
   runs the updater;
 - GET /api/update-status reports update_state from the state file update.sh writes (running,
-  restarting with update_target until the daemon runs that version, failed with the first "[-]"
-  line of the apply log as update_error; failed wins over a flag a killed run left behind), and
+  restarting with update_target while the old daemon still runs (also when the target is the
+  running version: a repair; an older target is idle), failed with the first "[-]" line of the
+  apply log as update_error; failed wins over a flag a killed run left behind), and
   /api/status "updating" agrees; a daemon start ends "restarting" and keeps "failed";
+- each apply writes its own run id (run=, update_run) with state=running and passes it to update.sh
+  (HARMONY_UPDATE_RUN); two applies at the same uptime get two ids, also without the kernel's
+  random UUID;
 - update-check with remote_version writes latest_version and update_available.flag only when
   they change: repeating the same check leaves both files untouched (flash writes);
 - another major version is not installable online, its page is the project's release (never a
@@ -20,6 +24,7 @@
 """
 
 import os
+import re
 import sys
 import tempfile
 import time
@@ -28,6 +33,18 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from hub_harness import HubHarness, build_mock_lib  # noqa: E402
 
 PORT = 9145
+
+
+def state_run(path):
+    """The run= id of the state file, or "" """
+    try:
+        with open(path) as f:
+            for line in f:
+                if line.startswith("run="):
+                    return line[4:].strip()
+    except OSError:
+        pass
+    return ""
 
 
 def main():
@@ -68,7 +85,12 @@ def main():
             check(st == 200 and r.get("status") == "applying", "first apply starts", (st, r))
             check(os.path.exists(flag), "the updating flag is set")
             with open(state) as f:
-                check(f.read() == "state=running\nsince=1000\n", "the apply records running on the uptime clock")
+                text = f.read()
+            check(re.match(r"^state=running\nrun=[0-9A-Za-z-]{1,40}\nsince=1000\n$", text) is not None,
+                  "the apply records running with a run id on the uptime clock", text)
+            run1 = state_run(state)
+            st, r = hub.http_get("/api/update-status")
+            check(r.get("update_run") == run1, "update-status: update_run is the id in the state file", r)
             write(log, "[*] Starting software update from x...\n[*] Checking for unified Hub package\n")
             st, r = hub.http_get("/api/update-status")
             check(r.get("update_state") == "running" and r.get("updating") is True
@@ -91,6 +113,8 @@ def main():
                   "running for more than 30 minutes of uptime: idle", r)
             st, r = hub.http_post("/api/update-apply", {})
             check(st == 200 and r.get("status") == "applying", "a run that never ended does not block", (st, r))
+            run2 = state_run(state)
+            check(run2 and run2 != run1, "each apply writes its own run id", (run1, run2))
 
             # an update.sh older than the state file: state=running without since, the flag's date
             write(state, "state=running\n")
@@ -140,11 +164,19 @@ def main():
             write(uptime, "2950.00 0.0\n")
             st, r = hub.http_get("/api/status")
             check(r.get("updating") is True, "/api/status: updating while restarting", r)
-            # a daemon that runs the version installed is done
+            # whatever the target, a daemon that reads "restarting" is the old one (the new one
+            # deletes the state at its start): an older target (back from a development build)
+            # and the running version (a repair) are restarting too, until the 10-minute limit
+            cur = hub.http_get("/api/update-status")[1].get("current_version")
             write(state, "state=restarting\nversion=0.0.1\n")
             st, r = hub.http_get("/api/update-status")
-            check(r.get("update_state") == "idle" and r.get("updating") is False and "update_target" not in r,
-                  "restarted daemon with the version installed: idle", r)
+            check(r.get("update_state") == "restarting" and r.get("update_target") == "0.0.1",
+                  "an older target than the running version: still restarting", r)
+            write(state, "state=restarting\nversion=%s\n" % cur)
+            st, r = hub.http_get("/api/update-status")
+            check(r.get("update_state") == "restarting" and r.get("updating") is True and r.get("update_target") == cur,
+                  "the running version as target (a repair): restarting", r)
+            os.unlink(state)  # the restart is over: the checks below need an idle Hub
             for pth in (flag, log):
                 if os.path.exists(pth):
                     os.unlink(pth)
@@ -198,8 +230,30 @@ def main():
         with HubHarness(port=PORT, env=env) as hub:
             st, r = hub.http_get("/api/update-status")
             check(r.get("update_state") == "failed", "a daemon start keeps failed", r)
+
+        # The run id goes to update.sh with the command (HARMONY_UPDATE_RUN), and two applies at
+        # the same uptime differ, also without the kernel's random UUID (the fallback)
+        daemon_log = os.path.join(flag_dir, "daemon.log")
+        for source, how in (("", "kernel UUID"), (os.path.join(flag_dir, "no_uuid"), "fallback")):
+            runs = []
+            write(uptime, "1500.25 0.0\n")
+            with HubHarness(port=PORT, env=dict(env, HARMONY_TEST_UPDATE_RUN_SOURCE=source), log_path=daemon_log) as hub:
+                for _ in range(2):
+                    write(state, "state=failed\nsince=1500\n")
+                    if os.path.exists(flag):
+                        os.unlink(flag)
+                    st, r = hub.http_post("/api/update-apply", {})
+                    runs.append(state_run(state))
+                time.sleep(0.2)
+            with open(daemon_log) as f:
+                cmds = [ln for ln in f if "update-apply (test build, not run)" in ln]
+            check(all(runs) and runs[0] != runs[1], "%s: two applies at the same uptime get two ids" % how, runs)
+            check(all(x.count("-") == (2 if source else 4) for x in runs), "%s: the id has its form" % how, runs)
+            check(len(cmds) == 2 and all("HARMONY_UPDATE_RUN=%s /data/harmony/update.sh apply" % rid in c
+                                         for rid, c in zip(runs, cmds)),
+                  "%s: the command passes the id to update.sh" % how, cmds)
     finally:
-        for pth in (flag, state, log, uptime, channel, conf):
+        for pth in (flag, state, log, uptime, channel, conf, os.path.join(flag_dir, "daemon.log")):
             if os.path.exists(pth):
                 os.unlink(pth)
         os.rmdir(flag_dir)

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0
 /*
  * Pair button and front light of the Logitech Harmony Hub on Linux 6.x, with the interface of
- * the stock 2.6.31 kernel's built-in "Pimento" driver that HarmonyNG uses:
+ * the stock 2.6.31 kernel's built-in "Pimento" driver that Harmony-NG uses:
  *
  *   input device "Pimento" (input0, /dev/input/event0): the Pair button as key 30
  *   /sys/class/input/input0/led: red mode in bits 0-1, green in bits 2-3 (payload/source/hub_led.h)
