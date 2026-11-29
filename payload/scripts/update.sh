@@ -269,6 +269,27 @@ install_file() {
   return 0
 }
 
+# link_kept SRC DEST PKG: 0 when DEST is a link that stays instead of getting a copy of SRC: a
+# link to hub_util when SRC equals the package's hub_util (hub_sync, register_ehci and eth_fix
+# come as copies of it, and link_hub_util makes them links again after the install), or a link to
+# a file equal to SRC. Writing SRC over such a link only writes a copy of what it points to
+# (about 553 KB on every update for the three applets). A dangling link, a package without
+# hub_util or a file that differs gets its copy, as before. The same answer before the install
+# (install_room_kb, hub_util still the old one) and during it (install_bundle, hub_util new).
+link_kept() {
+  [ -L "$2" ] && [ -e "$2" ] || return 1
+  _lk=$(file_md5 "$1")
+  [ -n "$_lk" ] || return 1
+  # -ef (the same file once links are followed): not POSIX, but in the test of BusyBox ash (also
+  # the stock 1.13.4) and dash
+  # shellcheck disable=SC3013
+  if [ "$2" -ef /data/harmony/bin/hub_util ]; then
+    [ "$_lk" = "$(file_md5 "$3/bin/hub_util")" ]
+    return
+  fi
+  [ "$_lk" = "$(file_md5 "$2")" ]
+}
+
 # Binaries of the unified package that go to /data/harmony/bin
 BUNDLE_BINS="hub_daemon hub_fetch hub_rf hub_btstack dropbearmulti hub_sync register_ehci eth_fix"
 
@@ -305,6 +326,7 @@ install_bundle() {
       fi
     fi
     if [ -n "$_src" ] && [ -f "$_src" ]; then
+      link_kept "$_src" "/data/harmony/bin/$_b" "$_pkg" && continue
       install_file "$_src" "/data/harmony/bin/$_b" 755 || return 1
     fi
   done
@@ -359,9 +381,10 @@ www_room_bytes() {
 
 # install_room_kb PKG: the KB the package install needs on flash beyond what is there, walking
 # the files in the order install_bundle writes them, with install_file's own rules: a file that is
-# already installed (same MD5, not a link) is skipped and needs nothing; a destination that is a
-# link (hub_sync, register_ehci, eth_fix until link_hub_util makes them links again; the root
-# file system's tools) gets a full copy; any other file needs its new copy beside the old one.
+# already installed (same MD5, not a link) is skipped and needs nothing, and so is a link that
+# stays (link_kept: hub_sync, register_ehci, eth_fix); any other destination that is a link gets
+# a full copy (the Linux 6.18 root file system's dropbearmulti, a different build from the
+# package's); any other file needs its new copy beside the old one.
 # The result is the highest point reached (what the files before it added, plus the new copy),
 # plus what the web UI adds, plus 64 KB (0 when nothing is written). An estimate in raw bytes: JFFS2 compresses, so the real
 # need is lower; a file that shrinks is not counted back. PART (data or cache) counts only the
@@ -399,7 +422,7 @@ install_room_kb() {
       _src=$(pkg_dropbear "$_irk_pkg")
       [ -n "$_src" ] && ! has_ed25519_user_key && continue
     fi
-    [ -n "$_src" ] && _irk "$_src" "/data/harmony/bin/$_b"
+    [ -n "$_src" ] && ! link_kept "$_src" "/data/harmony/bin/$_b" "$_irk_pkg" && _irk "$_src" "/data/harmony/bin/$_b"
   done
   for _f in "$_irk_pkg/lib/"*; do _irk "$_f" "/data/harmony/lib/${_f##*/}"; done
   _irk "$_irk_pkg/bin/busybox" /cache/bin/busybox
@@ -509,7 +532,10 @@ link_dropbear() {
     _data_m=$(md5sum /data/dropbearmulti 2>/dev/null | awk '{print $1}')
     _pkg_m=""
     [ -n "$1" ] && [ -f "$1" ] && _pkg_m=$(md5sum "$1" 2>/dev/null | awk '{print $1}')
-    if [ -n "$_harm_m" ] && { [ "$_harm_m" = "$_data_m" ] || [ "$_harm_m" = "$_pkg_m" ]; }; then
+    # only beside a copy of its own: a link kept by install_bundle (link_kept) may point to one of
+    # them (/usr/sbin/dropbearmulti of the Linux 6.18 root file system, build/kernel6/rc.sh)
+    if [ -n "$_harm_m" ] && [ ! -L /data/harmony/bin/dropbearmulti ] && \
+       { [ "$_harm_m" = "$_data_m" ] || [ "$_harm_m" = "$_pkg_m" ]; }; then
       rm -f /data/dropbearmulti /usr/sbin/dropbearmulti 2>/dev/null || true
     fi
     # the server loads only an Ed25519 host key: made now, not at the first login (-R). An empty

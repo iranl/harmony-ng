@@ -621,6 +621,90 @@ done
         self.assert_new_installed()
         self.assertEqual(self.version(), NEW_VER)
 
+    APPLETS = ("hub_sync", "register_ehci", "eth_fix")
+
+    def published_applets(self, size: int = 188824) -> None:
+        """The binaries as every published package carries them: hub_sync, register_ehci and
+        eth_fix are byte-identical copies of hub_util (188824 bytes in ota and ota4)"""
+        util = FAKE_HUB_UTIL + "# new\n"
+        util += "#" * (size - len(util) - 1) + "\n"
+        self.new_files["bin/hub_util"] = util
+        for a in self.APPLETS:
+            self.new_files[f"bin/{a}"] = util
+
+    def test_applet_links_need_no_room_and_stay_links(self):
+        """An installed Hub: the three applets are links to hub_util (link_hub_util). The package's
+        copies of hub_util are not written over them and need no room. Before, each counted as a
+        full copy (553 KB on /data on every update) and was written, only to become a link again:
+        a /data with room for the release but not for the three copies was refused"""
+        self.stock_layout()
+        self.published_applets()
+        for a in self.APPLETS:
+            (self.data / "bin" / a).symlink_to(self.data / "bin/hub_util")
+        self.serve_bundle()
+        targets = {f"bin/{b}": self.data / "bin" / b for b in BINS}
+        targets.update({f"scripts/{s}": self.data / s for s in SCRIPTS + ["safe_reboot.sh"]})
+        targets["config/cacert.pem"] = self.data / "cacert.pem"
+        growth = sum(len(self.new_files[k]) - (p.stat().st_size if p.exists() else 0) for k, p in targets.items())
+        largest = max(len(self.new_files[k]) for k in targets)
+        fits = self.data_used() + growth + largest + 68 * 1024
+        self.assertGreater(3 * len(self.new_files["bin/hub_util"]), 68 * 1024 * 4)
+        r = self.run_apply(data_budget=fits, cache_budget=64 * 1024 * 1024)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertNotIn("on /data", r.stdout)
+        self.assertEqual((self.data / "bin/hub_util").read_text(), self.new_files["bin/hub_util"])
+        for a in self.APPLETS:
+            self.assertTrue((self.data / "bin" / a).is_symlink(), a)
+            self.assertEqual((self.data / "bin" / a).read_text(), self.new_files["bin/hub_util"], a)
+        self.assertEqual(self.version(), NEW_VER)
+        self.assertEqual(self.leftovers(), [])
+
+    def test_applets_as_files_still_installed(self):
+        """A first install (the applets are files, no links yet) and a package applet that differs
+        from hub_util: written as before; link_hub_util then makes the hub_util copies links"""
+        self.published_applets(size=4096)
+        self.new_files["bin/eth_fix"] = "a different eth_fix\n"
+        for a in ("hub_sync", "register_ehci"):
+            self.write(self.data / "bin" / a, f"old {a}\n", 0o755)
+        (self.data / "bin/eth_fix").symlink_to(self.data / "bin/hub_util")
+        self.serve_bundle()
+        calls = self.root / "tmp/cp_calls"
+        self.write(self.root / "fakebin/cp", FAKE_CP.replace("#!/bin/sh\n", f"#!/bin/sh\necho \"$*\" >> {calls}\n", 1), 0o755)
+        r = self.run_apply()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        log = calls.read_text()
+        for a in self.APPLETS:
+            self.assertIn(f"/bin/{a}.new", log, a)
+            self.assertTrue((self.data / "bin" / a).is_symlink(), a)
+        self.assertEqual(self.version(), NEW_VER)
+
+    def test_dropbear_link_to_the_same_server_stays(self):
+        """The Linux 6.18 layout: /data/harmony/bin/dropbearmulti is a link to the root file
+        system's /usr/sbin/dropbearmulti (build/kernel6/rc.sh). When that is the package's server,
+        the link stays and its target is not removed as a duplicate (before: the link became a
+        300 KB copy and link_dropbear deleted the target). A link to another build (the root file
+        system's dynamic dropbear, today) still gets the package's copy, as before."""
+        for same in (True, False):
+            with self.subTest(same=same):
+                self.tearDown()
+                self.setUp()
+                usr = self.root / "usr/sbin/dropbearmulti"
+                dest = self.data / "bin/dropbearmulti"
+                self.write(usr, self.new_files["bin/dropbearmulti"] if same else "dynamic dropbear\n", 0o755)
+                dest.unlink()
+                dest.symlink_to(usr)
+                self.serve_bundle()
+                r = self.run_apply()
+                self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+                self.assertEqual(dest.read_text(), self.new_files["bin/dropbearmulti"])
+                if same:
+                    self.assertTrue(dest.is_symlink())
+                    self.assertTrue(usr.exists(), "the link's own target was removed")
+                else:
+                    self.assertFalse(dest.is_symlink())
+                self.assertTrue((self.data / "bin" / "dropbear").is_symlink())
+                self.assertEqual(self.version(), NEW_VER)
+
     def test_web_ui_failure_keeps_version(self):
         self.serve_bundle()
         r = self.run_apply(fail_cp="www")
