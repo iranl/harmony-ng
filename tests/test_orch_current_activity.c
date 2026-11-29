@@ -14,6 +14,7 @@
 /* Stubs for what orchestrator.c calls; none of them runs in this test */
 int g_dry_run = 0;
 int hw_device_command_transport_off(const char *target, int match_mode, const char *command) { (void)target; (void)match_mode; (void)command; return 0; }
+int hw_device_command_is_bt(const char *target, int match_mode, const char *command) { (void)target; (void)match_mode; (void)command; return 0; }
 const cJSON *config_store_activities_acquire(cfg_snap_t **snap) { *snap = NULL; return NULL; }
 void config_store_release(cfg_snap_t **snap) { *snap = NULL; }
 void hub_events_emit(hub_event_type_t type, cJSON *payload) { (void)type; cJSON_Delete(payload); }
@@ -25,7 +26,8 @@ int hw_device_command_send_action(const char *target, int match_mode, const char
     (void)target; (void)match_mode; (void)command; (void)action; return 0;
 }
 int hw_ir_cancel(uint8_t ports) { (void)ports; return 0; }
-void hw_ir_hold_next_press_until(uint64_t release_ms) { (void)release_ms; }
+void hw_ir_hold_next_press_for(uint32_t hold_ms) { (void)hold_ms; }
+uint32_t hw_last_send_wait_ms(void) { return 0; }
 int hw_ir_send_harmony_keycode(const char *keycode, uint8_t ports, uint8_t repeats) { (void)keycode; (void)ports; (void)repeats; return 0; }
 int hw_ir_send_pronto(const char *pronto_hex, uint8_t ports, uint8_t repeats) { (void)pronto_hex; (void)ports; (void)repeats; return 0; }
 int orch_build_steps(const char *current_id, const char *target_id,

@@ -66,12 +66,20 @@ int hw_ir_send_raw(uint32_t freq_hz, const uint32_t *timings_us, size_t count, u
 #define HW_IR_HOLD_DEADLINE_MS 600
 
 /*
- * A timed hold (hw_hold.c) knows its end at the press: the next press of an infrared key on the
- * calling thread keeps playing until release_ms (CLOCK_MONOTONIC) plus HW_IR_HOLD_DEADLINE_MS
- * even when its holds come late (a caller's loop busy with another device's delay), so only its
- * release or another infrared send ends it. Used once, by that press; 0 clears it.
+ * A timed hold (hw_hold.c) knows its length at the press: the next press of an infrared key on
+ * the calling thread keeps playing for hold_ms plus HW_IR_HOLD_DEADLINE_MS from the moment it
+ * goes on air (after the gap the send waits before it), even when its holds come late (a caller's
+ * loop busy with another device's delay), so only its release or another infrared send ends it.
+ * Used once, by that press; 0 clears it.
  */
-void hw_ir_hold_next_press_until(uint64_t release_ms);
+void hw_ir_hold_next_press_for(uint32_t hold_ms);
+
+/*
+ * How long the last hw_device_command_send_action() of the calling thread waited before its
+ * command went out: a send in progress, then the device's interDeviceDelay or interKeyDelay. A
+ * timed hold counts its time from the end of that wait, so the key is down for all of it.
+ */
+uint32_t hw_last_send_wait_ms(void);
 
 /*
  * Ends the held IR key, if any, after the frame on air (does not wait for it).
@@ -100,11 +108,13 @@ int hw_ir_send_harmony_keycode(const char *keycode, uint8_t ports, uint8_t repea
  *
  * Infrared has one transmitter: a held infrared key ends when another infrared command goes
  * out, and the holds that follow do not start it again (hw_action.c, the held-key player). A
- * late hold does not end it: the press gives the player the release time
- * (hw_ir_hold_next_press_until()).
+ * late hold does not end it: the press gives the player the length of the hold
+ * (hw_ir_hold_next_press_for()). The time of the hold starts when the key goes down, after the
+ * gap the send waits before the press (hw_last_send_wait_ms()).
  *
  * Bluetooth: hub_btstack keeps one pressed key for all hosts. Any other Bluetooth key ends a held
- * Bluetooth key, and the orchestrator releases its other Bluetooth holds before a Bluetooth press.
+ * Bluetooth key, and the orchestrator releases its other Bluetooth holds before a Bluetooth press
+ * (hw_device_command_is_bt(): per command, as the sender decides).
  */
 #define HW_HOLD_BEAT_MS 300
 /* hub_btstack releases a held key by itself after HOST_KEY_HOLD_MAX_MS (bt_hid.c): keep the two equal */
@@ -167,6 +177,10 @@ int hw_device_exists(const char *target, int match_mode);
 /* 1 when the command of a combined device names a transport the device no longer lists: the
  * sender refuses it (HW_ERR_TRANSPORT_OFF). 0 for any other device or command. */
 int hw_device_command_transport_off(const char *target, int match_mode, const char *command);
+/* 1 when the command goes to hub_btstack, decided as the sender does: a device of type BT, a HID:
+ * code or a link command; for a combined device, its command's transport. The device by id or
+ * name (match_mode as hw_device_command_send_action()). */
+int hw_device_command_is_bt(const char *target, int match_mode, const char *command);
 int hw_device_command_exists(const char *target, int match_mode, const char *command);
 
 /* The Hub's name for plugins (settings hub_name), sent as "hub_name" in every plugin datagram: a

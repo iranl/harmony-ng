@@ -1152,7 +1152,8 @@ Switches to or starts the target activity sequence.
 - **With `"dry_run": true`** nothing is sent and nothing changes: the answer is the plan of the
   switch instead of `success` and `state`. `type` is the step type as a number (`0` a delay, `2` a
   device command, `4` the point where the activity counts as switched), `delayMs` the time the
-  step takes, `switchedDurationMs` the time until that point, `backgroundSteps` the steps of a
+  step takes (a step with a `hold`, 4.6, also has `holdMs`: the key is held that long before its
+  delay runs), `switchedDurationMs` the time until that point, `backgroundSteps` the steps of a
   sequence that follow its `Switched` step and `trueEndMs` the time until the last of them:
   ```json
   {
@@ -1250,7 +1251,15 @@ Saves activity configuration with start and stop sequence steps.
     step to another infrared device, for example), and it is not started again for the rest of its
     hold. Bluetooth also holds one key for all its hosts: any other Bluetooth key ends a held
     Bluetooth key (another Bluetooth step, or a key pressed on the remote after `Switched`), and a
-    Bluetooth step that holds a key first releases the key another Bluetooth device holds. A hold
+    Bluetooth step that holds a key first releases the key another Bluetooth device holds. What
+    counts as Bluetooth is the command, as it is sent: a command of a Bluetooth device, or of a
+    combined device whose command has transport `bt`. An infrared command stays infrared, also on
+    a device that names a Bluetooth host (`bdaddr`) or on a combined device. The hold counts from
+    the moment the key goes down: when the step waits the device's `interDeviceDelay` or
+    `interKeyDelay` before its press (a command to another device just before), the key is still
+    down for the whole hold. A Bluetooth hold while the host's link is down (an activity start
+    that wakes the device) is sent as the wake key, a short tap once the link is up, not as a
+    hold: put a `Delay` step before the held step. A hold
     on a Bluetooth device that a stop sequence switches off belongs before `Switched` or in the
     device's `powerOffSequence`: after `Switched` its link may close under the held key. The
     timing is the one of MQTT `send_command` with `hold_secs`. A `BTCommand` step (a raw `HID:` or `BT:` code) keeps no `hold`: hold the
@@ -1289,7 +1298,7 @@ Executes a test sequence immediately without modifying activity state.
   to 3000 ms. A command step that also has a `delay` counts twice in `executed`. A `Command` step
   with a `hold` (4.6) holds its key that long (at most 10000 ms) before the next step, so the
   answer comes after every delay and hold: the web UIs wait 12 s plus the delays and holds of the
-  steps.
+  steps. A test runs for at most 300 s: the steps left after that are not sent.
 - **Error `400`**: more than 64 steps (`"Too many steps (limit 64)"`); nothing is run.
 
 ### 4.9 Activity Progress Webhook

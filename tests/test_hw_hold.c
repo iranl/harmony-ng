@@ -11,9 +11,12 @@
 static struct { char target[128]; char command[64]; int match; int action; } s_sent[64];
 static int s_count = 0;
 static int s_press_rc = 0;
-/* the release time the press hands to the infrared player, as it is at the send */
-static uint64_t s_until_ms = 0, s_until_at_press = 0;
-void hw_ir_hold_next_press_until(uint64_t release_ms) { s_until_ms = release_ms; }
+/* the hold length the press hands to the infrared player, as it is at the send */
+static uint32_t s_until_ms = 0, s_until_at_press = 0;
+void hw_ir_hold_next_press_for(uint32_t hold_ms) { s_until_ms = hold_ms; }
+/* the gap the stub's press "waits" before it goes out (the device's interDeviceDelay) */
+static uint32_t s_press_wait_ms = 0, s_last_wait_ms = 0;
+uint32_t hw_last_send_wait_ms(void) { return s_last_wait_ms; }
 
 int hw_device_command_send_action(const char *target, int match_mode, const char *command, int action) {
     if (s_count < 64) {
@@ -24,6 +27,7 @@ int hw_device_command_send_action(const char *target, int match_mode, const char
         s_count++;
     }
     if (action == HW_BTN_ACTION_PRESS) s_until_at_press = s_until_ms;
+    s_last_wait_ms = action == HW_BTN_ACTION_PRESS ? s_press_wait_ms : 0;
     return action == HW_BTN_ACTION_PRESS ? s_press_rc : 0;
 }
 
@@ -57,7 +61,7 @@ int main(void) {
     check(hw_hold_press(&h, "7", 1, "PowerToggle", 1000, 0) == 0, "a press of a held key goes out");
     check(h.active && s_count == 1 && s_sent[0].action == HW_BTN_ACTION_PRESS, "the press comes first");
     check(s_until_at_press == 1000 && s_until_ms == 0,
-          "the press tells the infrared player when the key is released (1000 ms), for that press only");
+          "the press tells the infrared player how long the key is held (1000 ms), for that press only");
     check(hw_hold_next_ms(&h) == HW_HOLD_BEAT_MS, "the first hold is due one beat after the press");
     uint64_t released = run_until_release(&h, 10, 5000);
     check(released == 1000, "the key is released when its hold is up");
@@ -74,6 +78,15 @@ int main(void) {
     check(hw_hold_next_ms(&h) == 200, "a hold shorter than a beat is next due at its release");
     check(run_until_release(&h, 10, 5000) == 200 && count_of(HW_BTN_ACTION_REPEAT) == 0,
           "a 200 ms hold sends no hold between its press and its release");
+
+    /* 2b. the press first waits the gap before it goes out (another device's command just
+     * before): the hold counts from when the key went down, so the key is down for all of it */
+    s_count = 0;
+    s_press_wait_ms = 500;
+    hw_hold_press(&h, "7", 1, "VolumeUp", 1000, 0);
+    s_press_wait_ms = 0;
+    check(hw_hold_next_ms(&h) == 500 + HW_HOLD_BEAT_MS, "after a 500 ms gap, the first hold is one beat after the key went down");
+    check(run_until_release(&h, 10, 5000) == 1500, "after a 500 ms gap, a 1 s hold is released 1 s after the key went down");
 
     /* 3. the longest hold is HW_HOLD_MAX_MS */
     s_count = 0;

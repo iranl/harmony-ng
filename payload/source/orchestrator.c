@@ -537,16 +537,14 @@ static void hold_release(void) {
 
 /* hub_btstack keeps one pressed key for all its hosts, and every key ends the one before. A
  * Bluetooth hold releases the other Bluetooth holds first, so their release, later, does not end
- * the new key. */
-static int hold_is_bt(const char *device_id) {
-    char addr[32];
-    return device_id && device_id[0] && hw_device_bt_host(device_id, addr, sizeof(addr));
-}
-
-static void hold_release_other_bt(const char *device_id) {
-    if (!hold_is_bt(device_id)) return;
+ * the new key. Asked per command, as the sender decides (an infrared device that names a
+ * Bluetooth host stays infrared, a combined device by its command's transport); the device by
+ * id or name, as the step names it. */
+static void hold_release_other_bt(const orch_step_t *step) {
+    if (!hw_device_command_is_bt(step->device_id, 0, step->command_name)) return;
     for (int i = 0; i < ORCH_MAX_HOLDS; i++) {
-        if (!g_held[i].active || strcmp(g_held[i].target, device_id) == 0 || !hold_is_bt(g_held[i].target)) continue;
+        if (!g_held[i].active || strcmp(g_held[i].target, step->device_id) == 0 ||
+            !hw_device_command_is_bt(g_held[i].target, g_held[i].match_mode, g_held[i].command)) continue;
         printf("[*] Orch: release held '%s' (device '%s'): Bluetooth holds one key\n", g_held[i].command,
                g_held[i].target);
         fflush(stdout);
@@ -555,7 +553,7 @@ static void hold_release_other_bt(const char *device_id) {
 }
 
 static int hold_press(const orch_step_t *step) {
-    hold_release_other_bt(step->device_id);
+    hold_release_other_bt(step);
     hw_hold_t *slot = NULL;
     for (int i = 0; i < ORCH_MAX_HOLDS && !slot; i++) {
         if (g_held[i].active && strcmp(g_held[i].target, step->device_id) == 0) slot = &g_held[i];
