@@ -7,6 +7,7 @@
 #include "hub_cmd.h"
 #include "cJSON.h"
 #include "rf_slot_table.h"
+#include "http_api_ota.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -530,6 +531,7 @@ static int backup_handle(int client_fd, const char *method, const char *clean_pa
                             int tmp_en = 0;
                             int tmp_c = load_user_accounts(tmp_u, MAX_HTTP_USERS, &tmp_en);
                             if (tmp_c > 0) save_user_accounts(tmp_u, tmp_c, tmp_en);
+                            ota_channel_drop_dev_if_auth_off();
                             if (http_tokens_remove_new_names(users_before, count_before, tmp_u, tmp_c) != 0) tokens_left = 1;
                             if (!auth_before && tmp_en && tmp_c > 0) {
                                 import_check = cJSON_CreateObject();
@@ -592,6 +594,7 @@ static int backup_handle(int client_fd, const char *method, const char *clean_pa
                             int tmp_en = 0;
                             int tmp_c = load_user_accounts(tmp_u, MAX_HTTP_USERS, &tmp_en);
                             if (tmp_c > 0) save_user_accounts(tmp_u, tmp_c, tmp_en);
+                            ota_channel_drop_dev_if_auth_off();
                             if (http_tokens_remove_new_names(users_before, count_before, tmp_u, tmp_c) != 0) tokens_left = 1;
                             if (!auth_before && tmp_en && tmp_c > 0) {
                                 import_check = cJSON_CreateObject();

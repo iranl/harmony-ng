@@ -22,3 +22,6 @@ build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -DOTA_EXTRA_PUBKEY="$(cat "$S
     "$REPO_ROOT/payload/source/ota_verify.c" "$REPO_ROOT/payload/source/tweetnacl.c" "$REPO_ROOT/payload/source/sha256.c" \
     "$REPO_ROOT/payload/source/cJSON.c" -lpthread -lm && \
     HARMONY_MOCK_DIR="/tmp/harmony_mock_devota" LD_PRELOAD="$BUILD_DIR/libmock_hardware.so" "$BUILD_DIR/test_rf_ota_dev"
+# The update API on development channels: refused while authentication is off, the channel route
+# and the update_channel action, the build list checked field by field, the offer rule (ports 9150-9153)
+python3 "$SCRIPT_DIR/test_update_dev_api.py"

@@ -15,6 +15,18 @@
 #define HARMONY_COMMIT "dev"
 #endif
 
+/* The kind of build (GET /api/update-status "build"): release, or a development build made by
+ * .github/workflows/dev-ota.yml (nightly, pr, branch), whose version has a fourth field. Set
+ * by build/compile_all.sh from the workflow's values; HARMONY_BUILD_REF is the pull request
+ * number or the branch folder name. Display only: what installs is decided by the signed
+ * manifest (ota_verify.c). */
+#ifndef HARMONY_BUILD_KIND
+#define HARMONY_BUILD_KIND "release"
+#endif
+#ifndef HARMONY_BUILD_REF
+#define HARMONY_BUILD_REF ""
+#endif
+
 /**
  * Compare two semantic version strings (e.g. "2.0.0", "v2.0.1", "1.9.9", "unknown").
  * Returns:

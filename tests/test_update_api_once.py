@@ -140,8 +140,13 @@ def main():
             write(uptime, "2950.00 0.0\n")
             st, r = hub.http_get("/api/status")
             check(r.get("updating") is True, "/api/status: updating while restarting", r)
-            # a daemon that runs the version installed is done
+            # a daemon that runs the version installed is done (the same version: an older target
+            # is a downgrade still restarting, back from a development build)
+            cur = hub.http_get("/api/update-status")[1].get("current_version")
             write(state, "state=restarting\nversion=0.0.1\n")
+            st, r = hub.http_get("/api/update-status")
+            check(r.get("update_state") == "restarting", "an older target than the running version: still restarting", r)
+            write(state, "state=restarting\nversion=%s\n" % cur)
             st, r = hub.http_get("/api/update-status")
             check(r.get("update_state") == "idle" and r.get("updating") is False and "update_target" not in r,
                   "restarted daemon with the version installed: idle", r)
