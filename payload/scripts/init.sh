@@ -153,11 +153,20 @@ echo "$$" > /tmp/harmony_watchdog.pid
 export LD_PRELOAD=""
 
 # Set kernel printk loglevel according to debug logging config
-if [ -f /data/harmony/debug_logging.conf ]; then
-  echo "7 4 1 7" > /proc/sys/kernel/printk 2>/dev/null || true
-else
-  echo "3 4 1 7" > /proc/sys/kernel/printk 2>/dev/null || true
-fi
+# On Linux 6.18, keep console_loglevel at 1 so kernel messages do not blast
+# ASCII text onto the CSR8811 Bluetooth BCSP UART link.
+case "$(uname -r 2>/dev/null)" in
+  6.*)
+    echo "1 4 1 7" > /proc/sys/kernel/printk 2>/dev/null || true
+    ;;
+  *)
+    if [ -f /data/harmony/debug_logging.conf ]; then
+      echo "7 4 1 7" > /proc/sys/kernel/printk 2>/dev/null || true
+    else
+      echo "3 4 1 7" > /proc/sys/kernel/printk 2>/dev/null || true
+    fi
+    ;;
+esac
 
 # 1. Clean up legacy flash artifacts to minimize flash wear and reclaim space
 rm -rf /cache/*.log /cache/crashlog-*.json /tmp/harmony_bthid_remote.pid 2>/dev/null || true

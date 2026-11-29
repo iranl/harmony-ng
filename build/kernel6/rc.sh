@@ -45,7 +45,10 @@ F=/cache/kernel6               # flags
 # wait for a path, up to $2 tenths of a second (0.2 s steps: a driver's device shows up fast)
 waitfor() { _n=0; while [ ! -e "$1" ] && [ $_n -lt $2 ]; do sleep 0.2; _n=$((_n + 2)); done; }
 export PATH=/data/harmony/bin:/cache/bin:/usr/sbin:/usr/bin:/sbin:/bin
-exec > /dev/console 2>&1
+# Redirect output to console only if /dev/console is writable
+if [ -c /dev/console ] && { : > /dev/console; } 2>/dev/null; then
+    exec > /dev/console 2>&1
+fi
 echo "rc.sh: $(uname -r), $([ $ROOTFS = 1 ] && echo 'root file system' || echo 'fallback') boot"
 up "start"
 SERIAL=0
