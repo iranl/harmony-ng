@@ -593,7 +593,7 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
       this.renderRemoteScreenButtons();
       showToast(t('remote_map_cleared', 'Remote mappings cleared completely.'), 'success');
     } catch (err) {
-      showToast((t('save_failed') || 'Failed: ') + (err.message || err), 'danger');
+      showToast(t('save_failed', 'Save failed: ') + (err.message || err), 'danger');
     } finally {
       if (btn) btn.disabled = false;
     }
