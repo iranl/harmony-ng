@@ -27,5 +27,5 @@ python3 "$SCRIPT_DIR/test_modprobe_sh.py"
 python3 "$SCRIPT_DIR/test_usb_hid_relay.py"
 # init.sh: the network boot runs once per boot; a restart keeps the network, replaces its monitor
 python3 "$SCRIPT_DIR/test_init_network_once.py"
-# hub_util CLI tests (mknod refuses a bad type, eth_fix reports failed offload changes)
+# hub_util CLI tests (subcommands validated; standalone mknod and eth_fix removed)
 python3 "$SCRIPT_DIR/test_hub_util_cli.py"

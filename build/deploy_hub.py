@@ -516,7 +516,7 @@ class HubDeployer:
                     "network; if it stays unreachable, unplug it and plug it in again.")
         return "hub_daemon did not start again within 60 s of the restart. Check /tmp/harmony-init.log on the Hub."
 
-    FLUSH_CMD = "/data/harmony/bin/hub_sync 2>/dev/null || /cache/bin/sync 2>/dev/null || sync 2>/dev/null || true"
+    FLUSH_CMD = "(/data/harmony/bin/hub_util sync || /cache/bin/busybox sync || sync) 2>/dev/null || true"
 
     RESTART_CMD = (
         "chmod +x /data/harmony/bin/* /data/harmony/*.sh /data/harmony/init.sh 2>/dev/null || true; "
@@ -568,7 +568,6 @@ class HubDeployer:
                 'if ! /bin/sh -c "true" 2>/dev/null; then echo "[-] CRITICAL: /bin/sh verification failed. Aborting reboot!"; exit 1; fi; '
                 "chmod +x /data/harmony/safe_reboot.sh 2>/dev/null || true; "
                 "ln -sf /data/harmony/safe_reboot.sh /data/harmony/bin/safe_reboot.sh 2>/dev/null || true; "
-                "ln -sf /data/harmony/bin/hub_sync /data/harmony/bin/sync 2>/dev/null || true; "
                 "(sleep 2 && /data/harmony/safe_reboot.sh) >/dev/null 2>&1 &"
             )
             self.services_stopped = False

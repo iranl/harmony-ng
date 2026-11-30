@@ -378,11 +378,14 @@ cap_log() {
     # Only useful when USB gadget mode is enabled AND connected to a PC.
     # Never run in host mode, never run when port mode is 'host' or 'none',
     # and never run when USB_WIFI_SETUP=0 in ethernet.conf.
+    _usbwifi_bin=""
+    [ -x /data/harmony/bin/hub_usbwifi ] && _usbwifi_bin=/data/harmony/bin/hub_usbwifi
+    [ -z "$_usbwifi_bin" ] && [ -x /data/harmony/bin/hub_util ] && _usbwifi_bin=/data/harmony/bin/hub_util
     _usb_mode=$(cat /tmp/harmony_usb_port_mode 2>/dev/null)
     _usb_role=$(cat /sys/bus/platform/devices/1b000000.usb/ci_hdrc.0/role 2>/dev/null)
     if [ "$_usb_mode" = "host" ] || [ "$_usb_mode" = "none" ] || [ "$_usb_role" = "host" ] || \
        { [ -f /data/harmony/ethernet.conf ] && tr -d ' \t"\r' < /data/harmony/ethernet.conf 2>/dev/null | grep -q '^USB_WIFI_SETUP=0$'; }; then
-      if pidof hub_usbwifi >/dev/null 2>&1 || { [ -n "$_pid_usbwifi" ] && [ -d "/proc/$_pid_usbwifi" ]; }; then
+      if { [ -n "$_pid_usbwifi" ] && [ -n "$_usbwifi_bin" ] && [ "/proc/$_pid_usbwifi/exe" -ef "$_usbwifi_bin" ]; } || pidof hub_usbwifi >/dev/null 2>&1; then
         echo "$(date) USB port not in device mode (mode=${_usb_mode:-unset}, role=${_usb_role:-unset}), stopping hub_usbwifi..." >> "$LOG"
         killall -9 hub_usbwifi 2>/dev/null || true
         [ -n "$_pid_usbwifi" ] && kill -9 "$_pid_usbwifi" 2>/dev/null || true
@@ -390,7 +393,7 @@ cap_log() {
       _started_usbwifi=0
       _delay_usbwifi=0
       _pid_usbwifi=""
-    elif [ -x /data/harmony/bin/hub_util ]; then
+    elif [ -n "$_usbwifi_bin" ]; then
       _allow_usbwifi=0
       if [ "$_usb_mode" = "device" ]; then
         _allow_usbwifi=1
@@ -399,7 +402,7 @@ cap_log() {
       fi
 
       if [ "$_allow_usbwifi" = "1" ]; then
-        if pidof hub_usbwifi >/dev/null 2>&1 || { [ -n "$_pid_usbwifi" ] && [ -d "/proc/$_pid_usbwifi" ]; }; then
+        if { [ -n "$_pid_usbwifi" ] && [ "/proc/$_pid_usbwifi/exe" -ef "$_usbwifi_bin" ]; } || pidof hub_usbwifi >/dev/null 2>&1; then
           if [ "$_started_usbwifi" -gt 0 ]; then
             _ran=$(( _now - _started_usbwifi ))
             [ "$_ran" -ge 60 ] 2>/dev/null && _backoff_usbwifi=5
@@ -449,7 +452,7 @@ cap_log() {
     _daemon=""
     [ -x /data/harmony/bin/hub_daemon ] && _daemon=/data/harmony/bin/hub_daemon
     if [ -n "$_daemon" ]; then
-      if { [ -n "$_pid_daemon" ] && [ -d "/proc/$_pid_daemon" ]; } || pidof hub_daemon >/dev/null 2>&1; then
+      if { [ -n "$_pid_daemon" ] && [ "/proc/$_pid_daemon/exe" -ef "$_daemon" ]; } || pidof hub_daemon >/dev/null 2>&1; then
         if [ "$_started_daemon" -gt 0 ]; then
           _ran=$(( _now - _started_daemon ))
           [ "$_ran" -ge 60 ] 2>/dev/null && _backoff_daemon=5
@@ -478,8 +481,10 @@ cap_log() {
     fi
 
     # 6.3 BTstack Bluetooth Engine
+    _bt_bin=""
+    [ -x /data/harmony/bin/hub_btstack ] && _bt_bin=/data/harmony/bin/hub_btstack
     if [ -f /data/harmony/bt_disabled.conf ]; then
-      if pidof hub_btstack >/dev/null 2>&1 || { [ -n "$_pid_btstack" ] && [ -d "/proc/$_pid_btstack" ]; }; then
+      if { [ -n "$_pid_btstack" ] && [ -n "$_bt_bin" ] && [ "/proc/$_pid_btstack/exe" -ef "$_bt_bin" ]; } || pidof hub_btstack >/dev/null 2>&1; then
         echo "$(date) BT disabled flag detected, stopping BTstack..." >> "$LOG"
         killall -9 hub_btstack 2>/dev/null || true
         [ -n "$_pid_btstack" ] && kill -9 "$_pid_btstack" 2>/dev/null || true
@@ -492,6 +497,10 @@ cap_log() {
       if [ -f /tmp/hub_btstack.lock ]; then
         _delay_btstack=0
         _backoff_btstack=5
+        if ! pidof hub_btstack >/dev/null 2>&1 && { [ -z "$_pid_btstack" ] || [ ! -d "/proc/$_pid_btstack" ]; }; then
+          _started_btstack=0
+          _pid_btstack=""
+        fi
         _lock_wait=$(( ${_lock_wait:-0} + 5 ))
         if [ "$_lock_wait" -ge 120 ]; then
           echo "$(date) /tmp/hub_btstack.lock older than 120 s, removing it" >> "$LOG"
@@ -502,10 +511,8 @@ cap_log() {
         _lock_wait=0
       fi
 
-      _bt_bin=""
-      [ -x /data/harmony/bin/hub_btstack ] && _bt_bin=/data/harmony/bin/hub_btstack
       if [ -n "$_bt_bin" ] && [ ! -f /tmp/hub_btstack.lock ]; then
-        if { [ -n "$_pid_btstack" ] && [ -d "/proc/$_pid_btstack" ]; } || pidof hub_btstack >/dev/null 2>&1; then
+        if { [ -n "$_pid_btstack" ] && [ "/proc/$_pid_btstack/exe" -ef "$_bt_bin" ]; } || pidof hub_btstack >/dev/null 2>&1; then
           if [ "$_started_btstack" -gt 0 ]; then
             _ran=$(( _now - _started_btstack ))
             [ "$_ran" -ge 60 ] 2>/dev/null && _backoff_btstack=5
@@ -600,8 +607,10 @@ cap_log() {
     fi
 
     # 6.4 CC2544 RF Daemon
+    _rf_bin=""
+    [ -x /data/harmony/bin/hub_rf ] && _rf_bin=/data/harmony/bin/hub_rf
     if [ -f /data/harmony/rf_disabled.conf ]; then
-      if pidof hub_rf >/dev/null 2>&1 || { [ -n "$_pid_rf" ] && [ -d "/proc/$_pid_rf" ]; }; then
+      if { [ -n "$_pid_rf" ] && [ -n "$_rf_bin" ] && [ "/proc/$_pid_rf/exe" -ef "$_rf_bin" ]; } || pidof hub_rf >/dev/null 2>&1; then
         echo "$(date) RF disabled flag detected, stopping RF..." >> "$LOG"
         killall -9 hub_rf 2>/dev/null || true
         [ -n "$_pid_rf" ] && kill -9 "$_pid_rf" 2>/dev/null || true
@@ -610,10 +619,8 @@ cap_log() {
       _delay_rf=0
       _pid_rf=""
     else
-      _rf_bin=""
-      [ -x /data/harmony/bin/hub_rf ] && _rf_bin=/data/harmony/bin/hub_rf
       if [ -n "$_rf_bin" ]; then
-        if { [ -n "$_pid_rf" ] && [ -d "/proc/$_pid_rf" ]; } || pidof hub_rf >/dev/null 2>&1; then
+        if { [ -n "$_pid_rf" ] && [ "/proc/$_pid_rf/exe" -ef "$_rf_bin" ]; } || pidof hub_rf >/dev/null 2>&1; then
           if [ "$_started_rf" -gt 0 ]; then
             _ran=$(( _now - _started_rf ))
             [ "$_ran" -ge 60 ] 2>/dev/null && _backoff_rf=5

@@ -187,8 +187,7 @@ def ready_to_go(target: str, ssh_opts: list[str], scp_opts: list[str], remote_ha
 
     # tar lists the probe archive from stdin; df's output follows its marker line
     probe = (
-        "export PATH=/data:$PATH; "
-        "[ -x /data/dropbearmulti ] && { [ -e /tmp/scp ] || ln -sf /data/dropbearmulti /tmp/scp 2>/dev/null; true; }; " +
+        "export PATH=/data:$PATH; " +
         (f"chmod 755 {bb} 2>/dev/null; " if staged else "") +
         "echo arch=$(uname -m); "
         f"for c in {' '.join(REMOTE_COMMANDS)}; do type $c >/dev/null 2>&1 || echo missing=$c; done; "
@@ -202,7 +201,11 @@ def ready_to_go(target: str, ssh_opts: list[str], scp_opts: list[str], remote_ha
     except (OSError, subprocess.TimeoutExpired) as e:
         problems.append((f"The check could not connect to the remote: {e}",
                          "Check the USB connection and SSH key, then run the deployment again"))
-        return {}, problems
+        print("[-] Not ready to go; nothing on the remote was changed:")
+        for what, fix in problems:
+            print(f"    - {what}")
+            print(f"      Fix: {fix}")
+        return False
     facts: dict[str, list[str]] = {}
     out = res.stdout.decode(errors="replace").splitlines()
     for i, line in enumerate(out):

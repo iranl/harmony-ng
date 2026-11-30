@@ -32,7 +32,7 @@ Because the Hub requires power through its Micro-USB connector, you need an **OT
 - **Tested Model**: [**Micro-USB to RJ45 Ethernet Adapter with USB Power Supply**](https://www.amazon.de/dp/B0G25K13VY) (Amazon.de)
 - **Chipset**: Realtek RTL8152B (USB 2.0 10/100 Mbps Fast Ethernet)
 - **USB ID**: `0BDA:8152`
-- **Driver**: `r8152.ko` + `eth_fix`
+- **Driver**: `r8152.ko` (checksum offload fix handled via `hub_util eth_fix`)
 - **Features**: Dedicated USB-A male cable for 5V power input, Micro-USB male plug for Hub, RJ45 100Base-TX Ethernet jack with link and activity LEDs.
 
 ```
@@ -242,7 +242,7 @@ cat /tmp/harmony-network.log
 ### Offload Check
 If connecting over Ethernet shows successful TCP handshakes but hangs on data reception, ensure `eth_fix` has executed:
 ```bash
-/data/harmony/bin/eth_fix eth2
+/data/harmony/bin/hub_util eth_fix eth2
 # Expected output: [+] eth2: TX checksum offload disabled
 ```
 This is automatically handled by `start_usb_eth.sh` and `network_manager.sh`.
