@@ -145,7 +145,15 @@ await t.check('new combined device: transports, plugin and its default commands'
 
 await t.check('HTTP connection of a combined device saved inside "http"', async () => {
   app.inventory = inv;
-  app.selectedDeviceId = '7';
+  // the studio is on device 7; the Devices tab (selectedDeviceId) is on another device
+  app.selectedDeviceId = '8';
+  const sel = document.createElement('select');
+  sel.setAttribute('id', 'manageDeviceSelect');
+  for (const d of inv.devices) {
+    const o = document.createElement('option'); o.setAttribute('value', d.id); sel.appendChild(o);
+  }
+  sel.value = '7';
+  body.appendChild(sel);
   app.studioTransports['7'] = 'http';
   const mk = (id, v) => { const n = document.createElement('input'); n.setAttribute('id', id); n.value = v; body.appendChild(n); };
   mk('netHost', '10.0.0.6'); mk('netPort', '8080'); mk('netTimeoutMs', '3000'); mk('netTlsVerify', 'verify');
@@ -161,6 +169,23 @@ await t.check('HTTP connection of a combined device saved inside "http"', async 
   assert.equal(p.netHost, undefined);
   assert.equal(p.http.netHost, '10.0.0.6');
   assert.deepEqual(p.http.httpHeaders, [{ name: 'X-A', value: '1' }]);
+});
+
+await t.check('an HTTP command is saved to the device picked in the studio', async () => {
+  const mk = (id, v) => { const n = document.createElement('input'); n.setAttribute('id', id); n.value = v; body.appendChild(n); };
+  mk('netCmdName', 'Stop'); mk('netCmdMethod', 'POST'); mk('netCmdPath', '/stop');
+  app.client.commandTransport = { deviceId: '7', transport: 'http' };
+  for (const tabDevice of [null, '8']) {
+    app.selectedDeviceId = tabDevice;
+    calls.length = 0;
+    await app.saveNetCommand(false);
+    const req = calls.find(c => c.path.startsWith('/api/command-save'));
+    assert.ok(req, `no save request with the Devices tab on ${tabDevice}`);
+    const p = bodyOf(req);
+    assert.equal(p.deviceId, '7');
+    assert.equal(p.transport, 'http');
+  }
+  app.client.commandTransport = null;
 });
 
 await t.check('a command whose transport is off the list is not opened as another transport\'s', async () => {
