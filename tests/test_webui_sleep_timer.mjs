@@ -1,0 +1,93 @@
+// Legacy web UI, the sleep timer next to Power Off (issue #338): hidden while the Hub is off and
+// on a Hub without /api/sleep-timer; while an activity runs, a list of durations, and while a timer
+// runs its first entry shows the time left with a cancel entry; a pick posts the minutes; the
+// sleep_timer WebSocket event updates it.
+// Runs in Node with a stand-in DOM: no browser, no Hub.
+import assert from 'node:assert/strict';
+import { installFakeDom, allowJsonImports, makeChecker } from './webui_fake_dom.mjs';
+
+const { body } = installFakeDom();
+await allowJsonImports();
+
+const { HarmonyAppActivitiesState } = await import('../android-app/src/app/app_activities_state.js');
+const t = makeChecker('Web UI sleep timer next to Power Off');
+
+const sel = document.createElement('select');
+sel.setAttribute('id', 'bannerSleepTimer');
+body.appendChild(sel);
+
+function makeApp(currentId = '1') {
+  const app = Object.create(HarmonyAppActivitiesState.prototype);
+  app.activitiesData = { currentId, activities: [{ id: '1', name: 'Kodi TV' }] };
+  app.posts = [];
+  app.client = {
+    getSleepTimer: async () => ({ active: false, activity: null, minutes: null, endsAt: null, remainingS: null }),
+    setSleepTimer: async (m) => {
+      app.posts.push(m);
+      return m ? { active: true, activity: '1', minutes: m, remainingS: m * 60 } : { active: false };
+    },
+  };
+  delete sel.dataset.bound;
+  sel.listeners = {};
+  return app;
+}
+
+const shown = () => sel.style.display !== 'none';
+
+await t.check('hidden while the Hub is off', async () => {
+  const app = makeApp('-1');
+  app.updateSleepTimerControl();
+  assert.equal(shown(), false);
+});
+
+await t.check('an activity runs: the durations, no cancel entry', async () => {
+  const app = makeApp('1');
+  await app.loadSleepTimer();
+  assert.equal(shown(), true);
+  assert.match(sel.innerHTML, /value="15"/);
+  assert.match(sel.innerHTML, /value="240"/);
+  assert.doesNotMatch(sel.innerHTML, /value="0"/);
+  assert.equal(sel.classList.contains('active'), false);
+});
+
+await t.check('a pick posts the minutes and shows the time left', async () => {
+  const app = makeApp('1');
+  await app.loadSleepTimer();
+  sel.value = '30';
+  await sel.fire('change');
+  assert.deepEqual(app.posts, [30]);
+  assert.match(sel.innerHTML, /30 min/);
+  assert.match(sel.innerHTML, /value="0"/, 'a cancel entry while it runs');
+  assert.equal(sel.classList.contains('active'), true);
+  clearInterval(app.sleepTimerTick);
+});
+
+await t.check('the cancel entry posts 0', async () => {
+  const app = makeApp('1');
+  app.setSleepTimerState({ active: true, activity: '1', minutes: 60, remainingS: 3000 });
+  assert.match(sel.innerHTML, /50 min/);
+  sel.value = '0';
+  await sel.fire('change');
+  assert.deepEqual(app.posts, [0]);
+  assert.equal(sel.classList.contains('active'), false);
+});
+
+await t.check('the sleep_timer event updates the control', async () => {
+  const app = makeApp('1');
+  app.setSleepTimerState({ type: 'sleep_timer', active: true, activity: '1', minutes: 90, remainingS: 59, reason: 'warning' });
+  assert.match(sel.innerHTML, /1 min/, 'the last minute shows as 1 min');
+  app.setSleepTimerState({ type: 'sleep_timer', active: false, reason: 'expired' });
+  assert.equal(sel.classList.contains('active'), false);
+  assert.doesNotMatch(sel.innerHTML, /value="0"/);
+  clearInterval(app.sleepTimerTick);
+});
+
+await t.check('a Hub without /api/sleep-timer hides it', async () => {
+  const app = makeApp('1');
+  app.client.getSleepTimer = async () => { throw new Error('404'); };
+  await app.loadSleepTimer();
+  assert.equal(shown(), false);
+});
+
+t.finish();
+process.exit(0);

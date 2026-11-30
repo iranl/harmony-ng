@@ -2241,4 +2241,6 @@ export default {
     "sleep_timer_minutes_opt": "{n} min",
     "sleep_timer_hours_opt": "{n} h",
     "sleep_timer_dev_opt": "Timer di spegnimento (Hub)",
+    "sleep_timer_left": "Spegnimento: mancano {n} min",
+    "sleep_timer_failed": "Timer non impostato: {error}",
 };

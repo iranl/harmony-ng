@@ -361,6 +361,8 @@ export class HarmonyAppCore {
         if (changed && this.currentTab === 'overview') this.loadDashboard();
         if (changed && this.currentTab === 'activities') this.loadActivitiesView();
         this.refreshActivityState();
+      } else if (data.type === 'sleep_timer') {
+        this.setSleepTimerState(data);
       } else if (data.type === 'bt_status' || data.type === 'rf_status' || data.type === 'config_changed' ||
                  data.type === 'mqtt_status') {
         this.onLiveState(data);

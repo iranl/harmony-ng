@@ -2241,4 +2241,6 @@ export default {
     "sleep_timer_minutes_opt": "{n} min",
     "sleep_timer_hours_opt": "{n} h",
     "sleep_timer_dev_opt": "Sleep Timer (Hub)",
+    "sleep_timer_left": "Sleep: {n} min left",
+    "sleep_timer_failed": "Sleep timer not set: {error}",
 };

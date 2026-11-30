@@ -1400,7 +1400,8 @@ when that activity is stopped or another one is started, by anyone.
 - A key or an activity's screen button of a remote (7.6) starts it with the binding
   `{"action": "sleep_timer", "minutes": 30}` (`"minutes": 0` or none cancels): the Hub runs it
   itself, no device command is sent. The legacy web UI offers it as "Sleep Timer" in the key
-  editor and as the "Sleep Timer (Hub)" target of a screen button.
+  editor and as the "Sleep Timer (Hub)" target of a screen button, and next to Power Off in its
+  activity bar: a list of durations while an activity runs, the time left while a timer runs.
 - Every change is a `sleep_timer` event (10.13e) and the retained MQTT `<base>/sleep_timer`;
   `<base>/sleep_timer/set` (8.1) starts or cancels it.
 

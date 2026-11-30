@@ -2241,4 +2241,6 @@ export default {
     "sleep_timer_minutes_opt": "{n} min",
     "sleep_timer_hours_opt": "{n} h",
     "sleep_timer_dev_opt": "Temporizador de apagado (Hub)",
+    "sleep_timer_left": "Apagado: faltan {n} min",
+    "sleep_timer_failed": "Temporizador no establecido: {error}",
 };
