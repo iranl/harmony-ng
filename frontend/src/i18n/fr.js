@@ -1405,4 +1405,8 @@ export default {
     "bt_pin_wrong": "{name} n'a pas accepté le code saisi. Le mode d'appairage est toujours actif : relancez l'appairage sur l'appareil et saisissez le code affiché.",
     "bt_pair_select_device": "Appareil à lier à l'hôte",
     "btkey_cat_ps3": "PlayStation 3 (télécommande BD)",
+    "memory": "Mémoire",
+    "zram": "ZRAM",
+    "available": "Disponible",
+    "not_available": "Non disponible",
 };

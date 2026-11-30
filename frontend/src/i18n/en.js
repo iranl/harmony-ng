@@ -1405,4 +1405,8 @@ export default {
     "bt_pin_wrong": "{name} did not accept the code you entered. Pairing mode is still on: start the pairing again on the device and enter the code it shows.",
     "bt_pair_select_device": "Device to link the host to",
     "btkey_cat_ps3": "PlayStation 3 (BD Remote)",
+    "memory": "Memory",
+    "zram": "ZRAM",
+    "available": "Available",
+    "not_available": "Not available",
 };

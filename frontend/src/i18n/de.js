@@ -1405,4 +1405,8 @@ export default {
     "bt_pin_wrong": "{name} hat den eingegebenen Code nicht angenommen. Der Kopplungsmodus ist noch aktiv: Die Kopplung am Gerät neu starten und den angezeigten Code eingeben.",
     "bt_pair_select_device": "Gerät, mit dem der Host verknüpft wird",
     "btkey_cat_ps3": "PlayStation 3 (BD-Fernbedienung)",
+    "memory": "Speicher",
+    "zram": "ZRAM",
+    "available": "Verfügbar",
+    "not_available": "Nicht verfügbar",
 };

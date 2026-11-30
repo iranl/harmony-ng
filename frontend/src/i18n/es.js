@@ -1405,4 +1405,8 @@ export default {
     "bt_pin_wrong": "{name} no aceptó el código introducido. El modo de emparejamiento sigue activo: vuelve a iniciar el emparejamiento en el dispositivo e introduce el código que muestre.",
     "bt_pair_select_device": "Dispositivo al que vincular el host",
     "btkey_cat_ps3": "PlayStation 3 (mando BD)",
+    "memory": "Memoria",
+    "zram": "ZRAM",
+    "available": "Disponible",
+    "not_available": "No disponible",
 };
