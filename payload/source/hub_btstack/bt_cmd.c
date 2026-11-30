@@ -97,6 +97,7 @@ void pairing_mode_off(const char *reason) {
     g_host_pairing = false;
     gap_discoverable_control(0);
     bt_pin_pairing_end();
+    g_pairing_pages = BT_PAGES_ALL;
     bt_set_pairing_profile(BT_PROFILE_KEYBOARD);
     /* A pairing that never happened must not link its device to the next host that connects */
     unlink("/tmp/bt_pending_pair_device");
@@ -646,17 +647,29 @@ void execute_btstack_cmd(const char *cmd_in) {
         }
         char *name = cmd + 12;
         while (*name == ' ') name++;
-        /* "pair_host_on profile=ps3 <name>": what the Hub pairs as (default the keyboard) */
+        /* "pair_host_on [profile=ps3] [pages=kbd+media] <name>": what the Hub pairs as (default
+         * the keyboard with every page) */
         uint8_t profile = BT_PROFILE_KEYBOARD;
-        if (strncasecmp(name, "profile=", 8) == 0) {
-            char pname[16] = "";
-            size_t n = strcspn(name + 8, " ");
-            if (n < sizeof(pname)) memcpy(pname, name + 8, n);
-            int p = bt_profile_from_name(pname);
-            if (p >= 0) profile = (uint8_t)p;
-            name += 8 + n;
+        uint8_t pages = BT_PAGES_ALL;
+        for (;;) {
+            bool is_profile = strncasecmp(name, "profile=", 8) == 0;
+            bool is_pages = strncasecmp(name, "pages=", 6) == 0;
+            if (!is_profile && !is_pages) break;
+            const char *val = name + (is_profile ? 8 : 6);
+            char vbuf[24] = "";
+            size_t n = strcspn(val, " ");
+            if (n < sizeof(vbuf)) memcpy(vbuf, val, n);
+            if (is_profile) {
+                int p = bt_profile_from_name(vbuf);
+                if (p >= 0) profile = (uint8_t)p;
+            } else {
+                int p = bt_pages_from_str(vbuf);
+                if (p > 0) pages = (uint8_t)p;
+            }
+            name = (char *)val + n;
             while (*name == ' ') name++;
         }
+        g_pairing_pages = profile == BT_PROFILE_PS3 ? BT_PAGES_ALL : pages;
         if (name[0]) {
             strncpy(g_host_name, name, sizeof(g_host_name) - 1);
             gap_set_local_name(g_host_name);
@@ -672,8 +685,11 @@ void execute_btstack_cmd(const char *cmd_in) {
         s_pairing_started_ms = btstack_run_loop_get_time_ms();
         pairing_timer_arm(PAIRING_TIMEOUT_MS);
         char msg[128];
-        snprintf(msg, sizeof(msg), "Classic HID Host pairing enabled as '%s' (%s, %d s)",
-                 profile == BT_PROFILE_PS3 ? PS3_REMOTE_NAME : g_host_name, bt_profile_name(profile), PAIRING_TIMEOUT_MS / 1000);
+        char pstr[24];
+        snprintf(msg, sizeof(msg), "Classic HID Host pairing enabled as '%s' (%s%s%s, %d s)",
+                 profile == BT_PROFILE_PS3 ? PS3_REMOTE_NAME : g_host_name, bt_profile_name(profile),
+                 profile == BT_PROFILE_PS3 ? "" : " ", profile == BT_PROFILE_PS3 ? "" : bt_pages_str(g_pairing_pages, pstr, sizeof(pstr)),
+                 PAIRING_TIMEOUT_MS / 1000);
         log_msg(msg);
         update_status(app_state == APP_READY ? "ready" : "standby");
         update_bthid_status();
@@ -682,13 +698,47 @@ void execute_btstack_cmd(const char *cmd_in) {
     } else if (strncasecmp(cmd, "pin_reply", 9) == 0 || strncasecmp(cmd, "pin_cancel", 10) == 0) {
         bt_pin_command(cmd);
     } else if (strncasecmp(cmd, "connect_host", 12) == 0) {
-        char *addr_str = cmd + 12;
+        /* "connect_host [<addr>] [pages=kbd+media] [<seconds>]": pages= sets what a keyboard
+         * host gets from now on (taken out before the address and duration are read) */
+        char args[128];
+        snprintf(args, sizeof(args), "%s", cmd + 12);
+        int new_pages = 0;
+        char *pg = strstr(args, "pages=");
+        if (pg) {
+            size_t n = strcspn(pg + 6, " ");
+            char vbuf[24] = "";
+            if (n < sizeof(vbuf)) memcpy(vbuf, pg + 6, n);
+            new_pages = bt_pages_from_str(vbuf);
+            memset(pg, ' ', 6 + n);
+            if (new_pages <= 0) {
+                log_msg("connect_host: pages= names no known page, ignored");
+                return;
+            }
+        }
+        char *addr_str = args;
         while (*addr_str == ' ') addr_str++;
         bd_addr_t tgt;
         int has_addr = cmd_addr_arg(addr_str, tgt, true);
         if (has_addr < 0) {
             log_msg("connect_host: not a Bluetooth address, ignored");
             return;
+        }
+        if (new_pages > 0) {
+            host_conn_t *ph = has_addr ? register_host_target(tgt, NULL) : NULL;
+            char pmsg[128], pstr[24];
+            if (!ph) {
+                log_msg("connect_host: pages= needs a known host address, ignored");
+            } else if (ph->profile == BT_PROFILE_PS3) {
+                snprintf(pmsg, sizeof(pmsg), "connect_host: %s is a PS3 host, pages= ignored", bd_addr_to_str(tgt));
+                log_msg(pmsg);
+            } else if (ph->pages != (uint8_t)new_pages) {
+                ph->pages = (uint8_t)new_pages;
+                host_mode_save(tgt, BT_PROFILE_KEYBOARD, ph->pages);
+                snprintf(pmsg, sizeof(pmsg), "Host %s now gets the pages %s", bd_addr_to_str(tgt),
+                         bt_pages_str(ph->pages, pstr, sizeof(pstr)));
+                log_msg(pmsg);
+                update_status(app_state == APP_READY ? "ready" : "standby");
+            }
         }
         if (g_host_connecting && (time(NULL) - g_host_connecting_start) < 5) {
             /* Another connection attempt is running: this host waits for its turn instead of

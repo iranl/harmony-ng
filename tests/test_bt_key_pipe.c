@@ -65,7 +65,10 @@ typedef struct {
     bool connected;
     bool manual_disconnect;
     char name[64];
+    uint8_t profile;
+    uint8_t pages;
 } host_conn_t;
+#include "bt_pages.h"
 
 /* ---- state the real files own ---- */
 app_state_t app_state = APP_READY;
@@ -76,6 +79,7 @@ bd_addr_t g_host_addr;
 bool g_host_connected = false;
 bool g_host_pairing = false;
 uint8_t g_pairing_profile = 0;
+uint8_t g_pairing_pages = BT_PAGES_ALL;
 bool g_pairing_new_key_valid = false;
 char g_host_name[64];
 int g_bthid_fifo_fd = -1;
@@ -181,6 +185,7 @@ int parse_bd_addr(const char *str, bd_addr_t addr) {
     for (int i = 0; i < 6; i++) addr[i] = (uint8_t)b[i];
     return 1;
 }
+void host_mode_save(const bd_addr_t addr, uint8_t profile, uint8_t pages) { UNUSED(addr); UNUSED(profile); UNUSED(pages); }
 host_conn_t *register_host_target(const bd_addr_t addr, const char *name) {
     UNUSED(name);
     memcpy(g_hosts[0].addr, addr, 6);
@@ -224,6 +229,7 @@ void bt_set_pairing_profile(uint8_t profile) { record("profile %u", profile); }
 void bt_pin_command(const char *cmd) { record("%s", cmd); }
 void bt_pin_pairing_end(void) {}
 #include "../payload/source/hub_btstack/bt_ps3.c"
+#include "../payload/source/hub_btstack/bt_pages.c"
 #include "../payload/source/hub_btstack/bt_cmd.c"
 
 static int s_fail;

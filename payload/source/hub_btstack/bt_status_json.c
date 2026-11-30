@@ -1,4 +1,6 @@
 #include "bt_status_json.h"
+#include "bt_pages.h"
+#include <string.h>
 
 /* A JSON string: quotes, backslashes and control characters escaped (a host name may hold
  * any of them; written raw they made the whole file unparsable) */
@@ -51,7 +53,15 @@ void bt_status_write(FILE *f, const bt_status_view_t *v) {
         fprintf(f, ", \"connected\": %s, \"paired\": %s, \"cid\": %u, \"profile\": ",
                 h->connected ? "true" : "false", h->paired ? "true" : "false", (unsigned)h->cid);
         put_str(f, h->profile ? h->profile : "keyboard");
-        fputc('}', f);
+        fprintf(f, ", \"pages\": [");
+        if (!h->profile || strcmp(h->profile, "ps3") != 0) {
+            uint8_t pg = h->pages ? h->pages : BT_PAGES_ALL;
+            const char *sep = "";
+            if (pg & BT_PAGE_KBD) { fprintf(f, "%s\"keyboard\"", sep); sep = ", "; }
+            if (pg & BT_PAGE_MEDIA) { fprintf(f, "%s\"media\"", sep); sep = ", "; }
+            if (pg & BT_PAGE_MOUSE) fprintf(f, "%s\"mouse\"", sep);
+        }
+        fputs("]}", f);
     }
     fprintf(f, "\n  ]\n");
     fprintf(f, "}\n");

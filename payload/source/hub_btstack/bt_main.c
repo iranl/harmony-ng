@@ -90,16 +90,47 @@ static void wake_key_schedule(uint16_t cid, const bd_addr_t addr) {
 }
 #include "bt_cmd.h"
 
-/* ---- What the Hub pairs as: the keyboard, or the BD Remote for a PS3 (bt_ps3.h) ----
- * A host reads the SDP records while it pairs and keeps its copy, so the records only have to
- * be the profile's during pairing mode; they are the keyboard's at all other times. */
+/* ---- What the Hub pairs as: the keyboard (with the chosen HID pages, bt_pages.h), or the BD
+ * Remote for a PS3 (bt_ps3.h) ----
+ * A host reads the SDP records while it pairs and usually keeps its copy. The records are the
+ * pairing session's during pairing mode, the host's own before the Hub connects to it (a host
+ * that reads them again sees its pages), and the keyboard's with every page at start. */
 static uint32_t s_hid_sdp_handle, s_did_sdp_handle;
 static uint8_t s_sdp_profile = 0xff; /* none registered yet */
+static uint8_t s_sdp_pages = 0;
 static uint8_t s_ps3_hid_sdp[512];
 static uint8_t s_ps3_did_sdp[128];
+static uint8_t s_kbd_hid_desc[256];
 
-static void sdp_register_profile(uint8_t profile) {
-    if (profile == s_sdp_profile) return;
+/* The keyboard's HID record with these pages, in hid_service_buffer (not registered) */
+static void build_keyboard_hid_sdp(uint8_t pages) {
+    size_t len = bt_pages_descriptor(pages, s_kbd_hid_desc, sizeof(s_kbd_hid_desc));
+    btstack_assert(len > 0);
+    hid_sdp_record_t p = {
+        .hid_device_subclass = (uint16_t)(bt_pages_cod(pages) & 0xffff),
+        .hid_country_code = 33, // US
+        .hid_virtual_cable = 0,
+        .hid_remote_wake = 1,
+        .hid_reconnect_initiate = 1,
+        .hid_normally_connectable = 1,
+        .hid_boot_device = (uint8_t)bt_pages_boot_device(pages),
+        .hid_ssr_host_max_latency = 1600,
+        .hid_ssr_host_min_timeout = 3200,
+        .hid_supervision_timeout = 3200,
+        .hid_descriptor = s_kbd_hid_desc,
+        .hid_descriptor_size = (uint16_t)len,
+        .device_name = g_host_name
+    };
+    memset(hid_service_buffer, 0, sizeof(hid_service_buffer));
+    hid_create_sdp_record(hid_service_buffer, s_hid_sdp_handle, &p);
+    btstack_assert(de_get_len(hid_service_buffer) <= sizeof(hid_service_buffer));
+}
+
+static void sdp_register_hid(uint8_t profile, uint8_t pages) {
+    pages &= BT_PAGES_ALL;
+    if (profile == BT_PROFILE_PS3) pages = 0;
+    else if (!pages) pages = BT_PAGES_ALL;
+    if (profile == s_sdp_profile && pages == s_sdp_pages) return;
     if (s_sdp_profile != 0xff) {
         sdp_unregister_service(s_hid_sdp_handle);
         sdp_unregister_service(s_did_sdp_handle);
@@ -132,26 +163,33 @@ static void sdp_register_profile(uint8_t profile) {
         hid_buf = s_ps3_hid_sdp;
         did_buf = s_ps3_did_sdp;
     } else {
-        /* built once in main(), with the same handles */
+        /* the Device ID record is built once in main(), with the same handle */
+        build_keyboard_hid_sdp(pages);
         hid_buf = hid_service_buffer;
         did_buf = device_id_sdp_service_buffer;
     }
     sdp_register_service(hid_buf);
     sdp_register_service(did_buf);
     s_sdp_profile = profile;
+    s_sdp_pages = pages;
 }
 
-void bt_set_pairing_profile(uint8_t profile) {
+void bt_serve_sdp(uint8_t profile, uint8_t pages) {
     if (profile != BT_PROFILE_PS3) profile = BT_PROFILE_KEYBOARD;
-    g_pairing_profile = profile;
-    sdp_register_profile(profile);
+    sdp_register_hid(profile, pages);
     if (profile == BT_PROFILE_PS3) {
         gap_set_local_name(PS3_REMOTE_NAME);
         gap_set_class_of_device(PS3_REMOTE_COD);
     } else {
         gap_set_local_name(g_host_name);
-        gap_set_class_of_device(0x0025C0); /* Keyboard + Pointing Device */
+        gap_set_class_of_device(bt_pages_cod(s_sdp_pages));
     }
+}
+
+void bt_set_pairing_profile(uint8_t profile) {
+    if (profile != BT_PROFILE_PS3) profile = BT_PROFILE_KEYBOARD;
+    g_pairing_profile = profile;
+    bt_serve_sdp(profile, g_pairing_pages);
 }
 
 #include "bt_remote.h"
@@ -561,12 +599,14 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
                     bool new_pairing = g_host_pairing && g_pairing_new_key_valid &&
                                        memcmp(g_pairing_new_key_addr, conn_addr, 6) == 0;
                     uint8_t paired_profile = g_pairing_profile;
+                    uint8_t paired_pages = g_pairing_pages;
                     if (new_pairing) {
                         pairing_timeout_cancel();
                         g_host_pairing = false;
                         g_pairing_new_key_valid = false;
                         gap_discoverable_control(0);
                         bt_pin_pairing_end();
+                        g_pairing_pages = BT_PAGES_ALL;
                         bt_set_pairing_profile(BT_PROFILE_KEYBOARD);
                     }
 
@@ -576,7 +616,8 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
                     if (h && new_pairing) {
                         /* what it paired the Hub as decides what its reports look like from now on */
                         h->profile = paired_profile;
-                        host_profile_save(conn_addr, paired_profile);
+                        h->pages = paired_profile == BT_PROFILE_PS3 ? BT_PAGES_ALL : paired_pages;
+                        host_mode_save(conn_addr, paired_profile, h->pages);
                     }
                     if (h) {
                         h->connected = true;
@@ -946,26 +987,8 @@ int main(int argc, const char *argv[]) {
     // 7. SDP Server & Records
     sdp_init();
 
-    // 7a. HID Device SDP record
-    memset(hid_service_buffer, 0, sizeof(hid_service_buffer));
-    hid_sdp_record_t hid_params = {
-        .hid_device_subclass = 0x25C0,
-        .hid_country_code = 33, // US
-        .hid_virtual_cable = 0,
-        .hid_remote_wake = 1,
-        .hid_reconnect_initiate = 1,
-        .hid_normally_connectable = 1,
-        .hid_boot_device = 1,
-        .hid_ssr_host_max_latency = 1600,
-        .hid_ssr_host_min_timeout = 3200,
-        .hid_supervision_timeout = 3200,
-        .hid_descriptor = hid_descriptor_composite,
-        .hid_descriptor_size = hid_descriptor_composite_len,
-        .device_name = g_host_name
-    };
+    // 7a. HID Device SDP record: built with its pages by sdp_register_hid() below
     s_hid_sdp_handle = sdp_create_service_record_handle();
-    hid_create_sdp_record(hid_service_buffer, s_hid_sdp_handle, &hid_params);
-    btstack_assert(de_get_len(hid_service_buffer) <= sizeof(hid_service_buffer));
 
     // 7b. Device ID SDP record (Logitech 0x046D)
     memset(device_id_sdp_service_buffer, 0, sizeof(device_id_sdp_service_buffer));
@@ -973,8 +996,9 @@ int main(int argc, const char *argv[]) {
     device_id_create_sdp_record(device_id_sdp_service_buffer, s_did_sdp_handle,
                                DEVICE_ID_VENDOR_ID_SOURCE_USB, 0x046D, 0xC52B, 0x0100);
     btstack_assert(de_get_len(device_id_sdp_service_buffer) <= sizeof(device_id_sdp_service_buffer));
-    /* both registered; pairing as the BD Remote swaps them for its own (bt_set_pairing_profile) */
-    sdp_register_profile(BT_PROFILE_KEYBOARD);
+    /* both registered; pairing (bt_set_pairing_profile) and a connect to a host (bt_serve_sdp)
+     * swap them for the BD Remote's or the keyboard with other pages */
+    sdp_register_hid(BT_PROFILE_KEYBOARD, BT_PAGES_ALL);
 
     char sdp_msg[96];
     snprintf(sdp_msg, sizeof(sdp_msg), "SDP registered: HID %u bytes, DeviceID %u bytes",

@@ -11,8 +11,9 @@
  * from dummy values (tests/bt_status_sample.c). Shape:
  *   backend, pid, state (the LE remote link's state), target (the LE remote's address),
  *   last_button, last_seen, remote {connected, addr}, host {connected, addr, name, pairing}
- *   (the host keys go to), hosts [{addr, name, connected, paired, cid, profile}] (every known
- *   host; profile "keyboard" or "ps3"), pin {state, addr, name, reason} (legacy PIN pairing, bt_pin.h:
+ *   (the host keys go to), hosts [{addr, name, connected, paired, cid, profile, pages}] (every
+ *   known host; profile "keyboard" or "ps3"; pages: what a keyboard host gets, of "keyboard",
+ *   "media", "mouse", empty for ps3), pin {state, addr, name, reason} (legacy PIN pairing, bt_pin.h:
  *   state "none", "required" or "waiting"; reason "default_refused" or "wrong_pin" for required,
  *   else null).
  * hub_daemon adds ok, running, connected and pairing when it serves it (state_watch.c).
@@ -28,6 +29,7 @@ typedef struct {
     bool paired;
     uint16_t cid;
     const char *profile;
+    uint8_t pages; /* BT_PAGE_* (bt_pages.h); 0 = every page */
 } bt_status_host_t;
 
 typedef struct {

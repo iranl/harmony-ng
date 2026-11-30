@@ -34,6 +34,7 @@
 #include "hci_transport.h"
 #include "hci_transport_linux.h"
 #include "cJSON.h"
+#include "bt_pages.h"
 
 #include "classic/sdp_server.h"
 #include "classic/sdp_util.h"
@@ -97,6 +98,8 @@ typedef struct {
     char name[64];
     /* BT_PROFILE_* (bt_ps3.h): what the host paired the Hub as, so what its reports look like */
     uint8_t profile;
+    /* BT_PAGE_* (bt_pages.h) of a keyboard-profile host: the reports it gets */
+    uint8_t pages;
 } host_conn_t;
 
 #define MAX_HOST_RECONNECT_ATTEMPTS 25
@@ -125,6 +128,8 @@ extern bool g_host_connected;
 extern bool g_host_pairing;
 /* BT_PROFILE_* the current pairing session offers (pair_host_on profile=...) */
 extern uint8_t g_pairing_profile;
+/* BT_PAGE_* the current pairing session offers (pair_host_on pages=...) */
+extern uint8_t g_pairing_pages;
 extern bool g_pairing_new_key_valid;
 extern bd_addr_t g_pairing_new_key_addr;
 extern char g_host_name[64];

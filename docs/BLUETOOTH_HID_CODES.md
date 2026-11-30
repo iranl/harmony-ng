@@ -195,6 +195,26 @@ first. A host that refuses it shows the web UI's "did not accept PIN 0000" notic
 pairing again on the host, then type the code it shows into the field that appears and press
 Send code (`POST /api/bt-pairing-pin`, see [API.md](API.md)).
 
+## 5b. HID pages per host
+A host paired with the keyboard profile gets the keyboard (Report ID `0x01`), the consumer
+control (remote/media keys, `0x02`) and the mouse (`0x03`) by default. The pages can be chosen
+when pairing (web UI: the Pages checkboxes next to "Pair as"; `POST /api/bt-pairing` `pages`) and
+changed for a known host (web UI host list; `POST /api/bt-connect` `pages`). The Hub then offers
+only those collections in its SDP record and class of device (remote control when only the
+media page is left), and sends only their reports:
+
+| Key for a missing page | Sent as |
+|---|---|
+| Keyboard Up / Down / Left / Right (`52`/`51`/`50`/`4F`) | Consumer Menu Up / Down / Left / Right (`42`–`45`) |
+| Keyboard Enter (`28`) | Consumer Menu Pick (`41`) |
+| Keyboard Escape (`29`) | Consumer AC Back (`224`) |
+| Keyboard Volume Up / Down / Mute (`80`/`81`/`7F`) | Consumer Volume Up / Down / Mute (`E9`/`EA`/`E2`) |
+
+The table works both ways. Other keys (letters, typed text, Play/Pause on a keyboard-only host)
+and mouse reports to a host without the mouse page are dropped. Hosts read the SDP record while
+they pair and keep it: a change shows on the host itself only after it pairs again. The choice is
+kept per host in `config/bt_host_profiles` (`<addr> kbd+media`).
+
 ---
 
 ## 6. Official Specification Reference

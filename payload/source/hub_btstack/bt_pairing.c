@@ -6,6 +6,7 @@
 #include "bt_status_json.h"
 #include "bt_pin.h"
 #include "bt_ps3.h"
+#include "bt_cmd.h"
 #include "../atomic_file.h"
 #include "../net_device.h"
 
@@ -62,25 +63,60 @@ uint8_t target_host_profile(void) {
     return BT_PROFILE_KEYBOARD;
 }
 
-uint8_t host_profile_load(const bd_addr_t addr) {
-    uint8_t profile = BT_PROFILE_KEYBOARD;
+/* The token of addr's line in BT_PROFILES_FILE: "ps3" or a pages string ("kbd+media") */
+static bool host_line_load(const bd_addr_t addr, char tok[16]) {
+    bool found = false;
     FILE *f = fopen(BT_PROFILES_FILE, "r");
-    if (!f) return profile;
+    if (!f) return false;
     char line[64];
     while (fgets(line, sizeof(line), f)) {
         char a[18], name[16];
         bd_addr_t la;
         if (sscanf(line, "%17s %15s", a, name) == 2 && parse_bd_addr(a, la) && memcmp(la, addr, 6) == 0) {
-            int p = bt_profile_from_name(name);
-            if (p >= 0) profile = (uint8_t)p;
+            memcpy(tok, name, sizeof(name));
+            found = true;
         }
     }
     fclose(f);
-    return profile;
+    return found;
+}
+
+static bool host_token_valid(const char *tok) {
+    return bt_profile_from_name(tok) >= 0 || bt_pages_from_str(tok) >= 0;
+}
+
+uint8_t target_host_pages(void) {
+    uint8_t pages = 0;
+    if (g_active_host_idx >= 0 && g_active_host_idx < MAX_HOST_CONNS) {
+        pages = g_hosts[g_active_host_idx].pages;
+    } else {
+        uint16_t cid = get_target_host_hid_cid();
+        for (int i = 0; cid && i < MAX_HOST_CONNS; i++) {
+            if (g_hosts[i].connected && g_hosts[i].hid_cid == cid) pages = g_hosts[i].pages;
+        }
+    }
+    return pages ? pages : BT_PAGES_ALL;
+}
+
+uint8_t host_profile_load(const bd_addr_t addr) {
+    char tok[16];
+    if (host_line_load(addr, tok) && bt_profile_from_name(tok) == BT_PROFILE_PS3) return BT_PROFILE_PS3;
+    return BT_PROFILE_KEYBOARD;
+}
+
+uint8_t host_pages_load(const bd_addr_t addr) {
+    char tok[16];
+    int p = host_line_load(addr, tok) ? bt_pages_from_str(tok) : -1;
+    return p > 0 ? (uint8_t)p : BT_PAGES_ALL;
 }
 
 void host_profile_save(const bd_addr_t addr, uint8_t profile) {
-    /* the other hosts' lines stay; this host's line is replaced, or dropped for the keyboard */
+    host_mode_save(addr, profile, BT_PAGES_ALL);
+}
+
+void host_mode_save(const bd_addr_t addr, uint8_t profile, uint8_t pages) {
+    /* the other hosts' lines stay; this host's line is replaced, or dropped for the keyboard
+     * with every page */
     char out[16 * 32 + 1] = "";
     size_t used = 0;
     FILE *f = fopen(BT_PROFILES_FILE, "r");
@@ -89,14 +125,20 @@ void host_profile_save(const bd_addr_t addr, uint8_t profile) {
         while (fgets(line, sizeof(line), f) && used < sizeof(out) - 32) {
             char a[18], name[16];
             bd_addr_t la;
-            if (sscanf(line, "%17s %15s", a, name) != 2 || !parse_bd_addr(a, la) || bt_profile_from_name(name) < 0) continue;
+            if (sscanf(line, "%17s %15s", a, name) != 2 || !parse_bd_addr(a, la) || !host_token_valid(name)) continue;
             if (memcmp(la, addr, 6) == 0) continue;
             used += (size_t)snprintf(out + used, sizeof(out) - used, "%s %s\n", a, name);
         }
         fclose(f);
     }
-    if (profile != BT_PROFILE_KEYBOARD && used < sizeof(out) - 32) {
-        used += (size_t)snprintf(out + used, sizeof(out) - used, "%s %s\n", bd_addr_to_str(addr), bt_profile_name(profile));
+    pages &= BT_PAGES_ALL;
+    if (!pages) pages = BT_PAGES_ALL;
+    const char *tok = NULL;
+    char pbuf[16];
+    if (profile == BT_PROFILE_PS3) tok = bt_profile_name(profile);
+    else if (pages != BT_PAGES_ALL) tok = bt_pages_str(pages, pbuf, sizeof(pbuf));
+    if (tok && used < sizeof(out) - 32) {
+        used += (size_t)snprintf(out + used, sizeof(out) - used, "%s %s\n", bd_addr_to_str(addr), tok);
     }
     if (!used) {
         unlink(BT_PROFILES_FILE);
@@ -186,6 +228,7 @@ host_conn_t * register_host_target(const bd_addr_t addr, const char *name) {
              * used to call gap_disconnect(0), which can close another device's link */
             g_hosts[i].acl_handle = HCI_CON_HANDLE_INVALID;
             g_hosts[i].profile = host_profile_load(addr);
+            g_hosts[i].pages = host_pages_load(addr);
             if (name && name[0]) {
                 strncpy(g_hosts[i].name, name, sizeof(g_hosts[i].name) - 1);
                 g_hosts[i].name[sizeof(g_hosts[i].name) - 1] = '\0';
@@ -300,6 +343,7 @@ void update_status(const char *state_str) {
         h->paired = gap_get_link_key_for_bd_addr(ha, lk, &lkt);
         h->cid = g_hosts[i].hid_cid;
         h->profile = bt_profile_name(g_hosts[i].profile);
+        h->pages = g_hosts[i].pages;
     }
     /* Written whole, then renamed over the old one: a reader (GET /api/bt-status) that came
      * between the truncation and the write saw an empty file and answered "no hosts" */
@@ -999,6 +1043,16 @@ void try_connect_host_addr(const bd_addr_t addr) {
     // (a plugin's adv_listen too: it scans more than the reconnect, and goes on after the page)
     if ((app_state == APP_SCANNING && !g_user_scan_active) || g_adv_listen_active) {
         gap_stop_scan();
+    }
+
+    /* This host's own records (profile and pages), for a host that reads them again on connect;
+     * pairing mode keeps the session's */
+    if (!g_host_pairing) {
+        uint8_t sprof = host_profile_load(addr), spages = host_pages_load(addr);
+        for (int i = 0; i < MAX_HOST_CONNS; i++) {
+            if (memcmp(g_hosts[i].addr, addr, 6) == 0) { sprof = g_hosts[i].profile; spages = g_hosts[i].pages; }
+        }
+        bt_serve_sdp(sprof, spages);
     }
 
     uint16_t cid = 0;

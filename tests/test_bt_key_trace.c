@@ -37,7 +37,9 @@ typedef struct {
     bool connected;
     bool manual_disconnect;
     char name[64];
+    uint8_t pages;
 } host_conn_t;
+#include "bt_pages.h"
 
 host_conn_t g_hosts[MAX_HOST_CONNS];
 int g_active_host_idx = 0;
@@ -64,12 +66,14 @@ int is_null_bd_addr(const bd_addr_t addr) { UNUSED(addr); return 1; }
 int get_pinned_host_target(bd_addr_t addr) { UNUSED(addr); return 0; }
 uint16_t get_target_host_hid_cid(void) { return 0x41; }
 uint8_t target_host_profile(void) { return 0; } /* every host a keyboard */
+uint8_t target_host_pages(void) { return BT_PAGES_ALL; }
 void start_host_reconnect(const bd_addr_t target, int max_attempts) { UNUSED(target); UNUSED(max_attempts); }
 void try_connect_host(void) {}
 void update_bthid_status(void) {}
 void hub_bt_log_debug(const char *msg) { UNUSED(msg); }
 
 #include "../payload/source/hub_btstack/bt_ps3.c"
+#include "../payload/source/hub_btstack/bt_pages.c"
 #include "../payload/source/hub_btstack/bt_hid.c"
 #include "../payload/source/hub_btstack/bt_hid_queue.c"
 

@@ -472,6 +472,110 @@ static void test_hosts(void) {
     pin_session_end();
 }
 
+/* HID pages per keyboard host (bt_pages.h): what is sent, translated or dropped, the profile
+ * file, the commands and the status file */
+static void test_pages(void) {
+    printf("[-] a host without the keyboard page gets media keys\n");
+    setup_hosts();
+    g_hosts[1].pages = BT_PAGE_MEDIA;
+    fifo_lines("TARGET 00:11:22:33:44:02\nKBD 52\n");
+    CHECK(s_reports[1] == 1 && s_last_report[1][1] == 0x02 && s_last_report[1][2] == 0x42 && s_last_report[1][3] == 0x00,
+          "KBD 52 (Up) goes as consumer Menu Up 0x42");
+    fire(&g_host_key_release_timer);
+    CHECK(s_reports[1] == 2 && s_last_report[1][1] == 0x02 && s_last_report[1][2] == 0, "and its release is the consumer release");
+    fifo_lines("TARGET 00:11:22:33:44:02\nKBD 04\n");
+    CHECK(s_reports[1] == 2, "KBD 04 (a) has no media key: dropped");
+    fifo_lines("TARGET 00:11:22:33:44:02\nMOUSE 0 5 5 0\n");
+    CHECK(s_reports[1] == 2, "no mouse page: the mouse report is dropped");
+    fifo_lines("TARGET 00:11:22:33:44:02\nCONSUMER E9\n");
+    CHECK(s_reports[1] == 3 && s_last_report[1][1] == 0x02 && s_last_report[1][2] == 0xE9, "CONSUMER E9 goes as it is");
+    fire(&g_host_key_release_timer);
+
+    printf("[-] a host without the media page gets keyboard keys\n");
+    setup_hosts();
+    g_hosts[1].pages = BT_PAGE_KBD;
+    fifo_lines("TARGET 00:11:22:33:44:02\nCONSUMER E9\n");
+    CHECK(s_reports[1] == 1 && s_last_report[1][1] == 0x01 && s_last_report[1][4] == 0x80, "CONSUMER E9 (Volume Up) goes as keyboard Volume Up 0x80");
+    fire(&g_host_key_release_timer);
+    CHECK(s_reports[1] == 2 && s_last_report[1][1] == 0x01, "and its release is the keyboard release");
+    fifo_lines("TARGET 00:11:22:33:44:02\nCONSUMER CD\n");
+    CHECK(s_reports[1] == 2, "CONSUMER CD (Play/Pause) has no keyboard key: dropped");
+    fifo_lines("TARGET 00:11:22:33:44:02\nKBD 52\n");
+    CHECK(s_reports[1] == 3 && s_last_report[1][1] == 0x01 && s_last_report[1][4] == 0x52, "KBD 52 goes as it is");
+    fire(&g_host_key_release_timer);
+    CHECK(s_reports[1] == 4 && s_last_report[1][1] == 0x01, "a keyboard release, no consumer release timer");
+    CHECK(!g_host_crelease_timer.armed, "the consumer release timer is not armed");
+
+    printf("[-] the profile file keeps the pages\n");
+    unlink(BT_PROFILES_FILE);
+    host_mode_save(ADDR_B, BT_PROFILE_KEYBOARD, BT_PAGE_KBD | BT_PAGE_MEDIA);
+    host_profile_save(ADDR_A, BT_PROFILE_PS3);
+    CHECK(host_pages_load(ADDR_B) == (BT_PAGE_KBD | BT_PAGE_MEDIA) && host_profile_load(ADDR_B) == BT_PROFILE_KEYBOARD,
+          "B: a keyboard host with kbd+media");
+    CHECK(host_profile_load(ADDR_A) == BT_PROFILE_PS3 && host_pages_load(ADDR_A) == BT_PAGES_ALL, "A: ps3, its line kept");
+    char buf[256] = "";
+    FILE *f = fopen(BT_PROFILES_FILE, "r");
+    size_t n = f ? fread(buf, 1, sizeof(buf) - 1, f) : 0;
+    if (f) fclose(f);
+    buf[n] = '\0';
+    CHECK(strstr(buf, "00:11:22:33:44:02 kbd+media\n") != NULL && strstr(buf, "00:11:22:33:44:01 ps3\n") != NULL, "the lines: '<addr> kbd+media' and '<addr> ps3'");
+    host_mode_save(ADDR_B, BT_PROFILE_KEYBOARD, BT_PAGES_ALL);
+    CHECK(host_pages_load(ADDR_B) == BT_PAGES_ALL && host_profile_load(ADDR_A) == BT_PROFILE_PS3, "every page again: B's line goes, A's stays");
+    unlink(BT_PROFILES_FILE);
+
+    printf("[-] connect_host pages=\n");
+    setup_hosts();
+    execute_btstack_cmd("connect_host 00:11:22:33:44:02 pages=media+mouse");
+    CHECK(g_hosts[1].pages == (BT_PAGE_MEDIA | BT_PAGE_MOUSE) && host_pages_load(ADDR_B) == (BT_PAGE_MEDIA | BT_PAGE_MOUSE),
+          "the keyboard host B now gets media+mouse, saved");
+    execute_btstack_cmd("connect_host 00:11:22:33:44:01 pages=kbd");
+    CHECK(g_hosts[0].pages == 0 && log_has("connect_host: 00:11:22:33:44:01 is a PS3 host, pages= ignored"), "a PS3 host keeps its report");
+    execute_btstack_cmd("connect_host 00:11:22:33:44:02 pages=foo");
+    CHECK(g_hosts[1].pages == (BT_PAGE_MEDIA | BT_PAGE_MOUSE) && log_has("connect_host: pages= names no known page, ignored"), "an unknown page: ignored");
+    execute_btstack_cmd("connect_host 00:11:22:33:44:02 pages=kbd+media+mouse 30");
+    CHECK(g_hosts[1].pages == BT_PAGES_ALL && host_pages_load(ADDR_B) == BT_PAGES_ALL, "pages before the duration: every page again");
+
+    printf("[-] the Hub serves a host's own records before it connects to it\n");
+    host_mode_save(ADDR_C, BT_PROFILE_KEYBOARD, BT_PAGE_MOUSE);
+    g_host_connecting = false;
+    g_host_pairing = false;
+    s_serve_sdp_calls = 0;
+    try_connect_host_addr(ADDR_C);
+    CHECK(s_serve_sdp_calls == 1 && s_serve_sdp_profile == BT_PROFILE_KEYBOARD && s_serve_sdp_pages == BT_PAGE_MOUSE,
+          "C (not in the table yet): its saved mouse page is served");
+    g_host_connecting = false;
+    unlink(BT_PROFILES_FILE);
+
+    printf("[-] pair_host_on pages=\n");
+    setup_hosts();
+    execute_btstack_cmd("pair_host_on pages=kbd+media Den TV");
+    CHECK(g_host_pairing && g_pairing_profile == BT_PROFILE_KEYBOARD && g_pairing_pages == (BT_PAGE_KBD | BT_PAGE_MEDIA) &&
+          strcmp(g_host_name, "Den TV") == 0, "pages=kbd+media, then the name");
+    execute_btstack_cmd("pair_host_off");
+    CHECK(g_pairing_pages == BT_PAGES_ALL, "pair_host_off goes back to every page");
+    execute_btstack_cmd("pair_host_on profile=ps3 pages=media Den TV");
+    CHECK(g_pairing_profile == BT_PROFILE_PS3 && g_pairing_pages == BT_PAGES_ALL, "a PS3 pairing has no pages");
+    execute_btstack_cmd("pair_host_off");
+
+    printf("[-] the status file lists the pages\n");
+    setup_hosts();
+    g_hosts[1].pages = BT_PAGE_MEDIA | BT_PAGE_MOUSE;
+    update_status("ready");
+    char st[4096] = "";
+    f = fopen(STATUS_FILE, "r");
+    n = f ? fread(st, 1, sizeof(st) - 1, f) : 0;
+    if (f) fclose(f);
+    st[n] = '\0';
+    cJSON *j = cJSON_Parse(st);
+    cJSON *hosts = j ? cJSON_GetObjectItem(j, "hosts") : NULL;
+    cJSON *pa = cJSON_GetObjectItem(cJSON_GetArrayItem(hosts, 0), "pages");
+    cJSON *pb = cJSON_GetObjectItem(cJSON_GetArrayItem(hosts, 1), "pages");
+    CHECK(cJSON_IsArray(pa) && cJSON_GetArraySize(pa) == 0, "the PS3 host A: no pages");
+    CHECK(cJSON_IsArray(pb) && cJSON_GetArraySize(pb) == 2 && strcmp(cJSON_GetArrayItem(pb, 0)->valuestring, "media") == 0 &&
+          strcmp(cJSON_GetArrayItem(pb, 1)->valuestring, "mouse") == 0, "B: media and mouse");
+    cJSON_Delete(j);
+}
+
 int main(void) {
     if (system("rm -rf " TEST_DIR " && mkdir -p " TEST_DIR) != 0) return 1;
     if (mkfifo(BTHID_FIFO, 0600) != 0) {
@@ -482,6 +586,7 @@ int main(void) {
     test_pin();
     test_reports();
     test_hosts();
+    test_pages();
     test_glue();
     test_limit();
     if (g_bthid_fifo_fd >= 0) close(g_bthid_fifo_fd);

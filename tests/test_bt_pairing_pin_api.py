@@ -103,6 +103,30 @@ def main():
                   "a line break in the name is a blank, not a second command", str(sent))
             check(not any("wii" in s for s in sent), "nothing is sent for an unknown profile", str(sent))
 
+            print("[-] HID pages: POST /api/bt-pairing and /api/bt-connect pages")
+            mark = log_len(log_path)
+            st, r = hub.http_post("/api/bt-pairing", {"enable": True, "deviceId": "3", "name": "Den",
+                                                      "pages": ["mouse", "media"]})
+            check(st == 200 and r.get("pages") == "media+mouse", "pages media, mouse: 200", "%s %s" % (st, r))
+            st, r = hub.http_post("/api/bt-pairing", {"enable": True, "deviceId": "3", "name": "Hall",
+                                                      "pages": ["keyboard", "media", "mouse"]})
+            check(st == 200 and "pages" not in r, "every page: 200, the default", "%s %s" % (st, r))
+            for bad in ([], ["keyboard", "joystick"], "keyboard", [1]):
+                st, _ = hub.http_post("/api/bt-pairing", {"enable": True, "deviceId": "3", "pages": bad})
+                check(st == 400, "pairing pages %r: 400" % (bad,), str(st))
+            st, _ = hub.http_post("/api/bt-connect", {"bdaddr": "00:11:22:33:44:02", "pages": ["keyboard"]})
+            check(st == 200, "connect with pages: 200", str(st))
+            st, _ = hub.http_post("/api/bt-connect", {"pages": ["keyboard"]})
+            check(st == 400, "connect pages without bdaddr: 400", str(st))
+            st, _ = hub.http_post("/api/bt-connect", {"bdaddr": "00:11:22:33:44:02", "pages": ["kbd"]})
+            check(st == 400, "connect with an unknown page: 400", str(st))
+            time.sleep(0.3)
+            sent = sent_since(log_path, mark)
+            check("pair_host_on pages=media+mouse Den" in sent, "pair_host_on pages=media+mouse <name>", str(sent))
+            check("pair_host_on Hall" in sent, "every page keeps the old line", str(sent))
+            check("connect_host 00:11:22:33:44:02 pages=kbd" in sent, "connect_host <addr> pages=kbd", str(sent))
+            check(sum("connect_host" in s for s in sent) == 1, "nothing is sent for refused pages", str(sent))
+
             print("[-] POST /api/bt-pairing-pin")
             for bad in ({"pin": 842631}, {"pin": "84a631"}, {"pin": ""}, {"pin": "1" * 17}, {}, {"pin": "12\npair_host_off"}):
                 st, _ = hub.http_post("/api/bt-pairing-pin", bad)
