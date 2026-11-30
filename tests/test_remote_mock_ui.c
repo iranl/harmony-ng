@@ -454,19 +454,19 @@ int main(void) {
     assert(!ui_sleep_timer_running());  /* no icon after the cancel */
 
     /* The state the Hub sends unasked (a timer set from the web UI, its end): the icon */
-    header_layout_t hl;
+    header_layout_t shl;
     p[0] = RF_SLEEP_ON; p[1] = 45; p[2] = 0;
     rf_build_frame(&rf, 1, RF_MSG_SLEEP_STATUS, 11, RF_FLAG_ACK_REQ, p, 3);
     handle_hub_frame_remote(&rf);
     assert(!ui_sleep_active() && ui_sleep_timer_running());
-    header_layout(&hl);
-    assert(hl.sleep_x > HDR_GEAR_W && hl.sleep_x < hl.link_x);
+    header_layout(&shl);
+    assert(shl.sleep_x > HDR_GEAR_W && shl.sleep_x < shl.link_x);
     p[0] = RF_SLEEP_OFF; p[1] = 0;
     rf_build_frame(&rf, 1, RF_MSG_SLEEP_STATUS, 12, RF_FLAG_ACK_REQ, p, 3);
     handle_hub_frame_remote(&rf);
     assert(!ui_sleep_timer_running());
-    header_layout(&hl);
-    assert(hl.sleep_x < 0);
+    header_layout(&shl);
+    assert(shl.sleep_x < 0);
 
     /* The back button at the left of the title, and a swipe to the right */
     ui_sleep_open();
