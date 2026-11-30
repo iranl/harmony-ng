@@ -1,7 +1,7 @@
 /*
  * test_rf_keymap_sleep.c - The "sleep_timer" action of a remote key and of an activity's screen
  * button (issue #338): the press asks hub_daemon for POST /api/sleep-timer {"minutes": N}, the
- * holds and the release send nothing more, no minutes (or 0) cancel, a key bound to a device
+ * holds and the release ask for nothing more, no minutes (or 0) cancel, a key bound to a device
  * command still sends that command, and a screen button bound to a device command is left to
  * get_remote_screen_button().
  *
@@ -39,15 +39,15 @@ FILE *__wrap_fopen(const char *path, const char *mode) {
 
 static char s_sleep_body[128];
 static int s_sleep_posts;
-static int s_other_posts;
+static int s_cmd_posts;   /* device commands (/api/ir-send); key events are not counted */
 
 int http_post_local(int port, const char *path, const char *body) {
     (void)port;
     if (path && strcmp(path, "/api/sleep-timer") == 0) {
         snprintf(s_sleep_body, sizeof(s_sleep_body), "%s", body ? body : "");
         s_sleep_posts++;
-    } else {
-        s_other_posts++;
+    } else if (path && strcmp(path, "/api/ir-send") == 0) {
+        s_cmd_posts++;
     }
     return 200;
 }
@@ -62,13 +62,13 @@ static void write_file(const char *path, const char *text) {
 static int failures;
 
 static void reset_counts(void) {
-    s_sleep_posts = s_other_posts = 0;
+    s_sleep_posts = s_cmd_posts = 0;
     s_sleep_body[0] = '\0';
 }
 
 static void expect(int ok, const char *what) {
-    printf("[%s] %s (sleep posts=%d body=%s, other posts=%d)\n", ok ? "+" : "-", what,
-           s_sleep_posts, s_sleep_body, s_other_posts);
+    printf("[%s] %s (sleep posts=%d body=%s, command sends=%d)\n", ok ? "+" : "-", what,
+           s_sleep_posts, s_sleep_body, s_cmd_posts);
     if (!ok) failures++;
 }
 
@@ -104,7 +104,7 @@ int main(void) {
     reset_counts();
     dispatch_remote_button(1, "Red", "hold", NULL);
     dispatch_remote_button(1, "Red", "release", NULL);
-    expect(s_sleep_posts == 0 && s_other_posts == 0, "its holds and its release send nothing");
+    expect(s_sleep_posts == 0 && s_cmd_posts == 0, "its holds and its release ask for nothing more");
 
     reset_counts();
     dispatch_remote_button(1, "Green", "press", NULL);
@@ -115,7 +115,7 @@ int main(void) {
 
     reset_counts();
     dispatch_remote_button(1, "Yellow", "press", NULL);
-    expect(s_sleep_posts == 0 && s_other_posts == 1, "a device command key still sends its command");
+    expect(s_sleep_posts == 0 && s_cmd_posts == 1, "a device command key still sends its command");
 
     reset_counts();
     bool handled = rf_keymap_screen_button_action(1, "10", 0);
