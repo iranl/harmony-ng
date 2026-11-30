@@ -83,6 +83,14 @@ def get_file_md5(path: pathlib.Path) -> str:
     return h.hexdigest().lower()
 
 
+def get_file_sha256(path: pathlib.Path) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(65536), b""):
+            h.update(chunk)
+    return h.hexdigest().lower()
+
+
 def parse_space_reply(reply: str) -> tuple[int | None, int]:
     """Parse the "<avail> <total> <old>" reply of the free space check.
 
@@ -155,6 +163,7 @@ class HubDeployer:
         no_backup: bool = False,
         stage_remote_ota: bool = False,
         dev_btstack: bool = False,
+        skip_kernel_check: bool = False,
     ):
         self.hub_host = hub_host
         self.hub_user = hub_user
@@ -166,6 +175,7 @@ class HubDeployer:
         self.no_backup = no_backup
         self.stage_remote_ota = stage_remote_ota
         self.dev_btstack = dev_btstack
+        self.skip_kernel_check = skip_kernel_check
 
         self.deploy_failures: list[str] = []
         # the last wait_for_services() ended with polls that found no SSH connection
@@ -213,6 +223,71 @@ class HubDeployer:
                 if m is not None and m != ELF_MACHINE_MIPS:
                     wrong.append(f.name)
         return wrong
+
+    def hub_mtd(self, name: str) -> str:
+        """Partition device path for a given MTD name (e.g. /dev/mtd1)."""
+        res = self.run_ssh(f"grep '\"{name}\"' /proc/mtd 2>/dev/null | cut -d: -f1")
+        dev = res.stdout.strip()
+        return f"/dev/{dev}" if dev else ""
+
+    def hub_kernel_sha256(self, expected_len: int) -> str:
+        """The SHA-256 of the kernel installed on the Hub: cached in /cache/kernel6/kernel.sha256
+        if present, else read from the kernel flash partitions (/dev/mtd1, /dev/mtd2)."""
+        res = self.run_ssh("[ -f /cache/kernel6/kernel.sha256 ] && cat /cache/kernel6/kernel.sha256; true")
+        cached = res.stdout.strip().split()
+        if cached and len(cached[0]) == 64:
+            return cached[0].lower()
+        k1 = self.hub_mtd("kernel") or "/dev/mtd1"
+        k2 = self.hub_mtd("kernel2") or "/dev/mtd2"
+        res = self.run_ssh(f"cat {k1} {k2} 2>/dev/null | head -c {expected_len} | sha256sum; true")
+        out = res.stdout.strip().split()
+        return out[0].lower() if out and len(out[0]) == 64 else ""
+
+    def hub_rootfs_sha256(self, expected_len: int) -> str:
+        """The SHA-256 of the rootfs on the Hub: cached in /cache/kernel6/rootfs.sha256 if present,
+        else read from mtd root (/dev/mtd3)."""
+        res = self.run_ssh("[ -f /cache/kernel6/rootfs.sha256 ] && cat /cache/kernel6/rootfs.sha256; true")
+        cached = res.stdout.strip().split()
+        if cached and len(cached[0]) == 64:
+            return cached[0].lower()
+        root_mtd = self.hub_mtd("root") or "/dev/mtd3"
+        res = self.run_ssh(f"head -c {expected_len} {root_mtd} 2>/dev/null | sha256sum; true")
+        out = res.stdout.strip().split()
+        return out[0].lower() if out and len(out[0]) == 64 else ""
+
+    def find_kernel_images(self) -> tuple[pathlib.Path | None, pathlib.Path | None]:
+        """Find local kernel flash image (harmony-hub-flash.uImage) and rootfs (harmony-hub-rootfs.sqfs)."""
+        candidates = [
+            self.repo_root / "build" / "output" / "kernel6",
+            self.script_dir / "kernel6",
+            self.repo_root / "kernel6",
+        ]
+        flash_img = None
+        rootfs_img = None
+        for cand in candidates:
+            if not flash_img:
+                f = cand / "harmony-hub-flash.uImage"
+                if f.is_file():
+                    flash_img = f
+            if not rootfs_img:
+                r = cand / "harmony-hub-rootfs.sqfs"
+                if r.is_file():
+                    rootfs_img = r
+            if flash_img and rootfs_img:
+                break
+        return flash_img, rootfs_img
+
+    def find_install_kernel_tool(self) -> pathlib.Path | None:
+        """Find tools/install_kernel6.py."""
+        candidates = [
+            self.repo_root / "tools" / "install_kernel6.py",
+            self.script_dir / "tools" / "install_kernel6.py",
+            self.script_dir / "install_kernel6.py",
+        ]
+        for cand in candidates:
+            if cand.is_file():
+                return cand
+        return None
 
     def get_ssh_cmd(self, cmd_str: str) -> list[str]:
         cmd = [
@@ -622,10 +697,37 @@ class HubDeployer:
         # cannot start. tools/install_kernel6.py switches a Hub (and deploys after it).
         rel = self.run_ssh("uname -r").stdout.strip()
         if "harmony" not in rel:
-            print(f"[-] {self.hub_host} runs the stock kernel ({rel or 'no answer'}): this Harmony-NG needs the "
-                  "Linux 6.18 system. Nothing was changed. Switch the Hub with: python tools/install_kernel6.py "
-                  f"{self.hub_host}", file=sys.stderr)
-            return False
+            if self.skip_kernel_check:
+                print(f"[!] Warning: {self.hub_host} runs the stock kernel ({rel or 'no answer'}) and --skip-kernel-check is set.",
+                      file=sys.stderr)
+            else:
+                install_tool = self.find_install_kernel_tool()
+                run_install = False
+                if install_tool and not self.dry_run:
+                    try:
+                        reply = input(f"[?] {self.hub_host} runs the stock kernel ({rel or 'no answer'}). "
+                                      "Run install_kernel6.py now? [y/N] ")
+                        run_install = reply.strip().lower() in ("y", "yes")
+                    except (EOFError, OSError):
+                        run_install = False
+                if run_install and install_tool:
+                    cmd = [sys.executable, str(install_tool), self.hub_host, "--no-deploy"]
+                    if self.ssh_key:
+                        cmd.extend(["--key", self.ssh_key])
+                    print(f"[*] Running {install_tool.name}...")
+                    ret = subprocess.call(cmd)
+                    if ret != 0:
+                        print("[-] install_kernel6.py failed.", file=sys.stderr)
+                        return False
+                    rel = self.run_ssh("uname -r").stdout.strip()
+                    if "harmony" not in rel:
+                        print(f"[-] {self.hub_host} still runs stock kernel after install.", file=sys.stderr)
+                        return False
+                else:
+                    print(f"[-] {self.hub_host} runs the stock kernel ({rel or 'no answer'}): this Harmony-NG needs the "
+                          "Linux 6.18 system. Nothing was changed. Switch the Hub with: python tools/install_kernel6.py "
+                          f"{self.hub_host} (or pass --skip-kernel-check)", file=sys.stderr)
+                    return False
         # A deploy without one of them reported success and left the Hub without it
         missing = [] if self.webui_only else [b for b in REQUIRED_HUB_BINARIES if not (self.bin_dir / b).is_file()]
         if missing:
@@ -639,6 +741,50 @@ class HubDeployer:
             print(f"[-] Not built for the Hub (MIPS) in {self.bin_dir}: {', '.join(wrong)}. Nothing was changed.",
                   file=sys.stderr)
             return False
+
+        # Kernel and rootfs freshness check against local build
+        if not self.skip_kernel_check and not self.webui_only:
+            flash_img, rootfs_img = self.find_kernel_images()
+            mismatches = []
+            if flash_img and flash_img.is_file():
+                local_k_sha = get_file_sha256(flash_img)
+                hub_k_sha = self.hub_kernel_sha256(flash_img.stat().st_size)
+                if hub_k_sha and hub_k_sha != local_k_sha:
+                    mismatches.append(f"Kernel differs (local {local_k_sha[:12]} != hub {hub_k_sha[:12]})")
+            if rootfs_img and rootfs_img.is_file():
+                local_r_sha = get_file_sha256(rootfs_img)
+                hub_r_sha = self.hub_rootfs_sha256(rootfs_img.stat().st_size)
+                if hub_r_sha and hub_r_sha != local_r_sha:
+                    mismatches.append(f"Rootfs differs (local {local_r_sha[:12]} != hub {hub_r_sha[:12]})")
+
+            if mismatches:
+                if self.dry_run:
+                    print(f"    [dry-run] Hub kernel/rootfs out of date: {', '.join(mismatches)}")
+                else:
+                    print(f"[!] Hub kernel/rootfs is out of date: {', '.join(mismatches)}")
+                    install_tool = self.find_install_kernel_tool()
+                    run_install = False
+                    if install_tool:
+                        try:
+                            reply = input(f"[?] Update Hub kernel/rootfs now using {install_tool.name}? [y/N] ")
+                            run_install = reply.strip().lower() in ("y", "yes")
+                        except (EOFError, OSError):
+                            run_install = False
+                    if run_install and install_tool:
+                        cmd = [sys.executable, str(install_tool), self.hub_host, "--no-deploy"]
+                        if self.ssh_key:
+                            cmd.extend(["--key", self.ssh_key])
+                        print(f"[*] Running {install_tool.name}...")
+                        ret = subprocess.call(cmd)
+                        if ret != 0:
+                            print("[-] install_kernel6.py failed.", file=sys.stderr)
+                            return False
+                    else:
+                        tool_path = str(install_tool) if install_tool else "tools/install_kernel6.py"
+                        print(f"[-] Deployment cancelled: Hub kernel/rootfs is out of date ({', '.join(mismatches)}).\n"
+                              f"    Run python {tool_path} {self.hub_host} or pass --skip-kernel-check.",
+                              file=sys.stderr)
+                        return False
 
         # If stock BusyBox lacks df, stage local BusyBox in RAM (/tmp)
         # so free space checks and tools work before /cache/bin/busybox is deployed.
@@ -1104,6 +1250,7 @@ def main() -> None:
     parser.add_argument("--no-backup", action="store_true", help="Skip pre-deployment backup")
     parser.add_argument("--stage-remote-ota", action="store_true", help="Stage local remote_ui.ota.gz into Hub /tmp/remote_ui.ota.gz (RAM tmpfs) for offline testing")
     parser.add_argument("--dev-btstack", action="store_true", help="Install the hub_btstack dev build with BTstack info logs (build/output/hub_btstack_dev) instead of the release build")
+    parser.add_argument("--skip-kernel-check", action="store_true", help="Skip checking if Hub kernel and rootfs match local build")
     ssh_hostkeys.add_reset_option(parser, "the Hub")
 
     args = parser.parse_args()
@@ -1136,6 +1283,7 @@ def main() -> None:
         no_backup=args.no_backup,
         stage_remote_ota=args.stage_remote_ota,
         dev_btstack=args.dev_btstack,
+        skip_kernel_check=args.skip_kernel_check,
     )
     success = deployer.deploy()
     sys.exit(0 if success else 1)

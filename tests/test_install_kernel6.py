@@ -834,5 +834,104 @@ class DatacacheImage(unittest.TestCase):
                 rk.datacache_image(bk, False)
 
 
+class KernelSha256Check(unittest.TestCase):
+    def test_update_skips_when_sha256_matches(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = pathlib.Path(d)
+            flash = root / "harmony-hub-flash.uImage"
+            flash.write_bytes(b"K" * 1024)
+            rootfs = root / "harmony-hub-rootfs.sqfs"
+            rootfs.write_bytes(b"R" * 2048)
+            k_sha = ik.sha256_file(flash)
+            r_sha = ik.sha256_file(rootfs)
+
+            class Hub(FakeHub):
+                def run(self, remote, check=True, timeout=600):
+                    self.cmds.append(remote)
+                    if "kernel.sha256" in remote:
+                        return f"{k_sha}\n"
+                    if "rootfs.sha256" in remote:
+                        return f"{r_sha}\n"
+                    if "df" in remote:
+                        return "50000\n"
+                    return ""
+
+            hub = Hub()
+            inst = ik.Installer(hub, root, root, None, root / "bk", force=False)
+            inst.rescue_bb = None
+            inst.write_kernel = lambda *a, **kw: self.fail("write_kernel should not be called")
+            inst.restart = lambda *a, **kw: self.fail("restart should not be called")
+            inst.update()
+
+    def test_update_flashes_when_forced(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = pathlib.Path(d)
+            flash = root / "harmony-hub-flash.uImage"
+            flash.write_bytes(b"K" * 1024)
+            rootfs = root / "harmony-hub-rootfs.sqfs"
+            rootfs.write_bytes(b"R" * 2048)
+            k_sha = ik.sha256_file(flash)
+            r_sha = ik.sha256_file(rootfs)
+
+            class Hub(FakeHub):
+                def run(self, remote, check=True, timeout=600):
+                    self.cmds.append(remote)
+                    if "kernel.sha256" in remote:
+                        return f"{k_sha}\n"
+                    if "rootfs.sha256" in remote:
+                        return f"{r_sha}\n"
+                    if "df" in remote:
+                        return "50000\n"
+                    return ""
+
+            hub = Hub()
+            inst = ik.Installer(hub, root, root, None, root / "bk", force=True)
+            inst.rescue_bb = None
+            called = []
+            inst.write_kernel = lambda *a, **kw: called.append("write_kernel")
+            inst.restart = lambda *a, **kw: called.append("restart")
+            for s in ik.RESCUE_SCRIPTS:
+                (root / s).write_text("#!/bin/sh\n")
+            inst.update()
+            self.assertEqual(called, ["write_kernel", "restart"])
+
+    def test_from_stock_clears_cache_and_stages_in_cache(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = pathlib.Path(d)
+            flash = root / "harmony-hub-flash.uImage"
+            flash.write_bytes(b"K" * 1024)
+            rootfs = root / "harmony-hub-rootfs.sqfs"
+            rootfs.write_bytes(b"R" * 2048)
+
+            class Hub(FakeHub):
+                host = "hub.invalid"
+                def run(self, remote, check=True, timeout=600):
+                    self.cmds.append(remote)
+                    if remote.startswith("ls /lib/firmware"):
+                        return "ok\n"
+                    return ""
+
+                def pull(self, remote, local):
+                    local.write_bytes(b"")
+
+                def mtd(self, name):
+                    return "/dev/mtd0"
+
+            hub = Hub()
+            inst = ik.Installer(hub, root, root, None, root / "bk")
+            inst.rescue_bb = None
+            inst.from_stock_room = lambda: 100
+            inst.stop_services = lambda: None
+            inst.make_room = lambda *a, **kw: None
+            for s in ik.RESCUE_SCRIPTS:
+                (root / s).write_text("#!/bin/sh\n")
+            called = []
+            inst.write_kernel = lambda *a, **kw: called.append(getattr(inst, "kernel_path", ""))
+            inst.restart = lambda *a, **kw: None
+            inst.from_stock()
+            self.assertTrue(any("rm -rf /cache/*" in c for c in hub.cmds), "cleared stock /cache")
+            self.assertEqual(called, ["/cache/k6_flash.uImage"])
+
+
 if __name__ == "__main__":
     unittest.main()
