@@ -288,6 +288,14 @@ export function createView() {
           h('div', { style: { fontSize: '15px', fontWeight: 'bold', marginTop: '4px' }, text: info?.uptime || status?.uptime || t('status_active', 'Active') }),
         ]),
         h('div', { className: 'card', style: { margin: 0, padding: '10px' } }, [
+          h('div', { className: 'card-sub', text: t('memory', 'Memory') }),
+          h('div', { style: { fontSize: '15px', fontWeight: 'bold', marginTop: '4px' },
+            text: info?.mem_total_kb
+              ? `${Math.round(Math.max(0, info.mem_total_kb - (info.mem_available_kb ?? info.mem_free_kb ?? 0)) / 1024)} / ${Math.round(info.mem_total_kb / 1024)} MB (${Math.round((Math.max(0, info.mem_total_kb - (info.mem_available_kb ?? info.mem_free_kb ?? 0)) * 100) / info.mem_total_kb)}%)`
+              : t('unknown', 'Unknown')
+          }),
+        ]),
+        h('div', { className: 'card', style: { margin: 0, padding: '10px' } }, [
           h('div', { className: 'card-sub', text: t('zram', 'ZRAM') }),
           h('div', { style: { fontSize: '15px', fontWeight: 'bold', marginTop: '4px' },
             text: (info?.zram_available || (info?.swap_total_kb > 0))

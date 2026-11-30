@@ -117,6 +117,9 @@ await t.check('modular UI: renders ZRAM card with usage in system view', async (
     ok: true,
     version: '4.0.0',
     uptime: '2h',
+    mem_total_kb: 131072,
+    mem_free_kb: 49152,
+    mem_available_kb: 73728,
     zram_available: true,
     swap_total_kb: 16384,
     swap_free_kb: 12288,
@@ -132,7 +135,8 @@ await t.check('modular UI: renders ZRAM card with usage in system view', async (
   const view = createView();
   body.appendChild(view);
   await new Promise(r => setTimeout(r, 50));
-
+  assert.ok(view.textContent.includes('Memory'), 'Memory card present');
+  assert.ok(view.textContent.includes('56 / 128 MB (44%)'), 'Memory usage calculated and rendered');
   assert.ok(view.textContent.includes('ZRAM'), 'ZRAM card present');
   assert.ok(view.textContent.includes('4 / 16 MB (25%)'), 'ZRAM usage calculated and rendered');
 
