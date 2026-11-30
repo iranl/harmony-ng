@@ -98,6 +98,7 @@ typedef enum {
     VIEW_PAIRING,
     VIEW_NOT_PAIRED,
     VIEW_DEVICE_BROWSER, /* all Hub devices, then one device's commands */
+    VIEW_NUMPAD,         /* the running activity's number pad, right of its commands */
     VIEW_COUNT
 } ui_view_t;
 
@@ -221,6 +222,7 @@ extern char g_active_activity_name[48];
 extern bool g_initial_sync_received;
 
 extern int g_selected_device_cmd;
+extern int g_numpad_sel; /* the number pad key the rocker and OK act on */
 extern rf_activity_t g_rf_activities[MAX_RF_ACTIVITIES];
 extern int g_rf_activity_count;
 extern rf_device_t g_rf_devices[MAX_RF_DEVICES];

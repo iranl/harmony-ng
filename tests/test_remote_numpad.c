@@ -1,0 +1,224 @@
+/*
+ * test_remote_numpad.c - The number pad of the touch remotes (roadmap 2.7): a right-to-left swipe
+ * on the running activity's commands opens it, a left-to-right swipe, Back and Prev tab return. A
+ * key goes to the Hub as the hard key of the remotes with a number pad (Number0..Number9,
+ * NumberPlus, NumberEnter), one press and one release, which the activity's key map turns into a
+ * command. RF frames go to a pipe and are decoded.
+ */
+#define _GNU_SOURCE
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+#include <fcntl.h>
+
+#include "remote/remote_state.h"
+#include "remote/remote_ui.h"
+#include "remote/remote_input.h"
+#include "remote/remote_rf.h"
+#include "remote/remote_rf_sync.h"
+#include "rf_proto.h"
+
+static int s_rx_fd = -1;
+static int s_failures = 0;
+
+#define CHECK(cond, msg) do { \
+    if (cond) printf("  [ok] %s\n", msg); \
+    else { printf("  [FAIL] %s\n", msg); s_failures++; } \
+} while (0)
+
+typedef struct { uint16_t key; uint8_t state; } key_frame_t;
+
+/* The key frames written since the last call */
+static int drain(key_frame_t *out, int max) {
+    uint8_t f[32];
+    int n = 0;
+    while (read(s_rx_fd, f, sizeof(f)) == (ssize_t)sizeof(f)) {
+        if (f[5] != RF_MSG_BUTTON_PRESS) continue;
+        if (n < max) out[n++] = (key_frame_t){ (uint16_t)((f[7] << 8) | f[8]), f[9] };
+    }
+    return n;
+}
+
+/* A touch from (x0, y0) lifted at (x1, y1), as the main loop hands it over */
+static void touch(int x0, int y0, int x1, int y1) {
+    g_touch_down_x = x0;
+    g_touch_down_y = y0;
+    handle_screen_touch_tap(x1, y1);
+}
+
+/* ACTIVITY_SYNC from the Hub, short id format: id, NUL, name at payload[3], state at [24] */
+static void hub_activity(const char *id, uint8_t state) {
+    static uint8_t seq = 1;
+    uint8_t p[25] = {0};
+    memcpy(p, id, strlen(id) < 2 ? strlen(id) : 2);
+    strncpy((char *)&p[3], "Act", 20);
+    p[24] = state;
+    rf_frame_t rf;
+    rf_build_frame(&rf, 1, RF_MSG_ACTIVITY_SYNC, seq++, 0, p, 25);
+    handle_hub_frame_remote(&rf);
+}
+
+/* The centre of key n, found through the hit test the tap handler uses */
+static void key_centre(int n, int *x, int *y) {
+    for (int yy = UI_CONTENT_Y; yy < FB_HEIGHT; yy += 2)
+        for (int xx = 0; xx < FB_WIDTH; xx += 2)
+            if (numpad_key_at(xx, yy) == n) {
+                int x1 = xx, y1 = yy;
+                while (numpad_key_at(x1 + 1, yy) == n) x1++;
+                while (numpad_key_at(xx, y1 + 1) == n) y1++;
+                *x = (xx + x1) / 2;
+                *y = (yy + y1) / 2;
+                return;
+            }
+    *x = *y = -1;
+}
+
+int main(void) {
+    printf("[*] test_remote_numpad\n");
+
+    int p[2];
+    if (pipe(p) != 0) { perror("pipe"); return 1; }
+    fcntl(p[0], F_SETFL, O_NONBLOCK);
+    fcntl(p[1], F_SETFL, O_NONBLOCK);
+    s_rx_fd = p[0];
+    g_rf_fd = p[1];
+    g_remote_slot = 1;
+    g_screen_on = true;
+    g_touch_enabled = true;
+    g_physical_nav_enabled = false;
+    g_key_hint_pending = false;
+    g_rf_link_connected = true;
+
+    /* The keys: 1..9, "-", 0, Enter with the codes the Hub names (rf_keymap.c map_button_code) */
+    static const uint16_t want[NUMPAD_KEYS] = { 0x1E, 0x1F, 0x20, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x56, 0x27, 0x28 };
+    int codes_ok = 1;
+    for (int n = 0; n < NUMPAD_KEYS; n++) if (numpad_key_code(n) != want[n]) codes_ok = 0;
+    CHECK(codes_ok && numpad_key_code(-1) == 0 && numpad_key_code(NUMPAD_KEYS) == 0, "key codes: 1-9, NumberPlus, 0, NumberEnter");
+
+    /* Every key has its own place on the screen, below the status bar and above the bottom */
+    int distinct = 1;
+    for (int n = 0; n < NUMPAD_KEYS; n++) {
+        int x, y;
+        key_centre(n, &x, &y);
+        if (x < 0 || y < UI_CONTENT_Y || y >= FB_HEIGHT) distinct = 0;
+    }
+    CHECK(distinct, "every key can be tapped");
+    CHECK(numpad_key_at(2, 200) == -1 && numpad_key_at(120, 10) == -1, "the margins and the status bar are no key");
+
+    /* No activity: no number pad, the swipe does nothing */
+    snprintf(g_active_activity_id, sizeof(g_active_activity_id), "-1");
+    g_current_view = VIEW_DEVICES;
+    touch(200, 150, 60, 150);
+    CHECK(g_current_view == VIEW_DEVICES, "no number pad without a running activity");
+
+    /* A right-to-left swipe on the activity's commands opens the number pad */
+    snprintf(g_active_activity_id, sizeof(g_active_activity_id), "40001");
+    touch(200, 150, 60, 150);
+    CHECK(g_current_view == VIEW_NUMPAD, "a right-to-left swipe opens the number pad");
+
+    /* A tap sends one press and one release of the key, nothing else */
+    key_frame_t kf[16];
+    drain(kf, 16);
+    int x, y;
+    key_centre(4, &x, &y); /* "5" */
+    touch(x, y, x, y);
+    int n = drain(kf, 16);
+    CHECK(n == 2 && kf[0].key == 0x22 && kf[0].state == 0x01 && kf[1].key == 0x22 && kf[1].state == 0x00,
+          "a tap on 5 sends Number5 press then release");
+    key_centre(11, &x, &y); /* Enter */
+    touch(x, y, x, y);
+    n = drain(kf, 16);
+    CHECK(n == 2 && kf[0].key == 0x28 && kf[1].key == 0x28, "a tap on Enter sends NumberEnter");
+    touch(120, 10, 120, 10); /* the status bar: no key */
+    CHECK(drain(kf, 16) == 0, "a tap outside the keys sends nothing");
+
+    /* A swipe on the pad is no key either; left to right goes back to the commands */
+    touch(200, 150, 60, 150);
+    CHECK(drain(kf, 16) == 0 && g_current_view == VIEW_NUMPAD, "a right-to-left swipe on the pad does nothing");
+    touch(60, 150, 200, 150);
+    CHECK(g_current_view == VIEW_DEVICES && drain(kf, 16) == 0, "a left-to-right swipe goes back to the commands");
+
+    /* Back returns too */
+    CHECK(numpad_open() && g_current_view == VIEW_NUMPAD, "numpad_open() opens it while an activity runs");
+    CHECK(ui_go_back() && g_current_view == VIEW_DEVICES, "Back goes to the commands");
+
+    /* The Hub reporting the activity again (a wake, a query reply) keeps the pad; an activity
+     * stopped elsewhere closes it */
+    numpad_open();
+    CHECK(remote_view_follows_hub(), "the number pad follows the Hub");
+    remote_follow_hub_activity("40001");
+    CHECK(g_current_view == VIEW_NUMPAD, "the same activity keeps the number pad");
+    remote_follow_hub_activity("40002");
+    CHECK(g_current_view == VIEW_DEVICES, "another activity ends on its own screen, not on the pad");
+    snprintf(g_active_activity_id, sizeof(g_active_activity_id), "%s", "40001");
+    numpad_open();
+    remote_follow_hub_activity("-1");
+    CHECK(g_current_view == VIEW_ACTIVITIES, "a stopped activity goes home");
+
+    /* A right-to-left swipe opens the pad from the activity's commands only */
+    snprintf(g_active_activity_id, sizeof(g_active_activity_id), "%s", "40001");
+    g_current_view = VIEW_ACTIVITIES;
+    touch(200, 150, 60, 150);
+    CHECK(g_current_view != VIEW_NUMPAD, "a right-to-left swipe on home does not open the pad");
+    g_current_view = VIEW_DEVICE_BROWSER;
+    touch(200, 150, 60, 150);
+    CHECK(g_current_view != VIEW_NUMPAD, "a right-to-left swipe in the devices does not open the pad");
+
+    /* A report during a config sync: the activity is set under the sync screen. The pad of the
+     * same activity stays, another activity or a stop does not leave the pad up */
+    g_initial_sync_received = true;
+    snprintf(g_active_activity_id, sizeof(g_active_activity_id), "%s", "1");
+    numpad_open();
+    g_is_syncing_config = true;
+    hub_activity("1", RF_ACT_SYNC_COMPLETE);
+    CHECK(g_current_view == VIEW_NUMPAD, "during a sync a report of the same activity keeps the pad");
+    hub_activity("2", RF_ACT_SYNC_COMPLETE);
+    CHECK(g_current_view == VIEW_DEVICES && strcmp(g_active_activity_id, "2") == 0,
+          "during a sync a report of another activity leaves the pad for its screen");
+    numpad_open();
+    hub_activity("-1", RF_ACT_SYNC_COMPLETE);
+    CHECK(g_current_view == VIEW_ACTIVITIES, "during a sync a power off leaves the pad for home");
+    g_is_syncing_config = false;
+    snprintf(g_active_activity_id, sizeof(g_active_activity_id), "%s", "40001");
+
+    /* With the bottom keys driving the screen: Next tab from the commands opens the pad, the
+     * rocker moves the selection with wrap-around, OK sends the selected key, Prev tab returns */
+    g_physical_nav_enabled = true;
+    g_current_view = VIEW_DEVICES;
+    handle_navigation_key(203, 1); /* Next tab */
+    CHECK(g_current_view == VIEW_NUMPAD, "Next tab goes from the commands to the number pad");
+    g_numpad_sel = 0;
+    handle_navigation_key(78, 1); /* RockerUp from the first key */
+    CHECK(g_numpad_sel == NUMPAD_KEYS - 1, "RockerUp wraps to the last key");
+    handle_navigation_key(74, 1); /* RockerDown */
+    handle_navigation_key(74, 1);
+    CHECK(g_numpad_sel == 1, "RockerDown moves on, with wrap-around");
+    drain(kf, 16);
+    handle_navigation_key(148, 1); /* OK */
+    n = drain(kf, 16);
+    CHECK(n == 2 && kf[0].key == 0x1F && kf[1].key == 0x1F, "OK sends the selected key (2)");
+    handle_navigation_key(203, 1); /* Next tab */
+    CHECK(g_current_view == VIEW_DEVICE_BROWSER, "Next tab goes on to the devices");
+    g_current_view = VIEW_NUMPAD;
+    handle_navigation_key(149, 1); /* Prev tab */
+    CHECK(g_current_view == VIEW_DEVICES, "Prev tab goes back to the commands");
+    g_current_view = VIEW_DEVICE_BROWSER;
+    g_browse_dev = -1;
+    handle_navigation_key(149, 1); /* Prev tab from the devices */
+    CHECK(g_current_view == VIEW_NUMPAD, "Prev tab goes from the devices to the number pad");
+    snprintf(g_active_activity_id, sizeof(g_active_activity_id), "-1");
+    g_current_view = VIEW_DEVICE_BROWSER;
+    handle_navigation_key(149, 1);
+    CHECK(g_current_view == VIEW_DEVICES, "without an activity Prev tab from the devices skips the pad");
+    g_current_view = VIEW_DEVICES;
+    handle_navigation_key(203, 1);
+    CHECK(g_current_view == VIEW_DEVICE_BROWSER, "without an activity Next tab skips the pad");
+    /* the pad left up with no activity (an activity report during a sync): its keys send nothing */
+    g_current_view = VIEW_NUMPAD;
+    numpad_press(1);
+    CHECK(drain(kf, 16) == 0, "without an activity a key of the pad sends nothing");
+
+    printf("%s: %d failure(s)\n", s_failures ? "FAIL" : "PASS", s_failures);
+    return s_failures ? 1 : 0;
+}

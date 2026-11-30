@@ -185,7 +185,7 @@ def v3_data_tree(root: pathlib.Path) -> None:
                     ("dropbearmulti", 296 * 1024)):
         (b / n).write_bytes(b"x" * size)
     (root / "data" / "harmony" / "lib" / "libbearssl.so.0").write_bytes(b"x" * 200 * 1024)
-    for link, to in (("hub_sync", "hub_util"), ("dropbear", "dropbearmulti"), ("scp", "dropbearmulti")):
+    for link, to in (("hub_sntp", "hub_util"), ("dropbear", "dropbearmulti"), ("scp", "dropbearmulti")):
         os.symlink(to, b / link)
     (root / "cache").mkdir()
     (root / "cache" / "www").mkdir()

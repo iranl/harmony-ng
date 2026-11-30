@@ -691,7 +691,15 @@
     "step_press_mode",
     "step_press_tap",
     "step_press_hold",
-    "step_hold_seconds"
+    "step_hold_seconds",
+    "numpad_title",
+    "numpad_hint",
+    "numpad_auto",
+    "numpad_auto_none",
+    "numpad_device",
+    "numpad_auto_done",
+    "rkey_number_dash",
+    "rkey_number_enter"
   ],
   "fr": [
     "map_action_help",
@@ -1380,7 +1388,15 @@
     "wifi_fallbacks_lbl",
     "wifi_forget_btn",
     "wifi_forget_confirm",
-    "wifi_forgotten"
+    "wifi_forgotten",
+    "numpad_title",
+    "numpad_hint",
+    "numpad_auto",
+    "numpad_auto_none",
+    "numpad_device",
+    "numpad_auto_done",
+    "rkey_number_dash",
+    "rkey_number_enter"
   ],
   "nl": [
     "map_action_help",
@@ -2073,7 +2089,15 @@
     "step_press_mode",
     "step_press_tap",
     "step_press_hold",
-    "step_hold_seconds"
+    "step_hold_seconds",
+    "numpad_title",
+    "numpad_hint",
+    "numpad_auto",
+    "numpad_auto_none",
+    "numpad_device",
+    "numpad_auto_done",
+    "rkey_number_dash",
+    "rkey_number_enter"
   ],
   "es": [
     "map_action_help",
@@ -2766,7 +2790,15 @@
     "step_press_mode",
     "step_press_tap",
     "step_press_hold",
-    "step_hold_seconds"
+    "step_hold_seconds",
+    "numpad_title",
+    "numpad_hint",
+    "numpad_auto",
+    "numpad_auto_none",
+    "numpad_device",
+    "numpad_auto_done",
+    "rkey_number_dash",
+    "rkey_number_enter"
   ],
   "it": [
     "map_action_help",
@@ -3459,6 +3491,14 @@
     "step_press_mode",
     "step_press_tap",
     "step_press_hold",
-    "step_hold_seconds"
+    "step_hold_seconds",
+    "numpad_title",
+    "numpad_hint",
+    "numpad_auto",
+    "numpad_auto_none",
+    "numpad_device",
+    "numpad_auto_done",
+    "rkey_number_dash",
+    "rkey_number_enter"
   ]
 }

@@ -1,14 +1,11 @@
 #!/usr/bin/env python3
-"""hub_util mknod and eth_fix report what they did (hub_util built for the host).
+"""hub_util CLI tests (hub_util built for the host).
 
-- mknod with a type other than c or b is refused; it used to create a regular file where the
-  device node should be;
-- eth_fix on an interface that does not exist exits 1 and does not print the success line; it
-  printed "All ... offloads disabled successfully" whatever the ioctl calls returned;
 - flash-image exits 3 when it stops before anything is erased or written (update.sh then keeps
   the old kernel and the Hub may restart), also while hub_rf runs, 2 on a usage error;
 - the recovery access point helpers are gone: "portal" and "dhcpd" are unknown commands (usage,
   exit 1, nothing listens) and the usage text does not list them.
+- removed applets (mknod, register_ehci, eth_fix, sync, hub_sync) are unknown commands.
 """
 
 from __future__ import annotations
@@ -42,16 +39,12 @@ class HubUtilCli(unittest.TestCase):
     def tearDownClass(cls):
         cls.tmp.cleanup()
 
-    def test_mknod_bad_type_refused(self):
-        node = pathlib.Path(self.tmp.name) / "node"
-        res = subprocess.run([str(self.bin), "mknod", str(node), "x", "1", "2"], capture_output=True, text=True)
-        self.assertNotEqual(res.returncode, 0)
-        self.assertFalse(node.exists(), "a regular file was created in place of a device node")
-
-    def test_eth_fix_reports_failure(self):
-        res = subprocess.run([str(self.bin), "eth_fix", "nosuchif0"], capture_output=True, text=True)
-        self.assertNotEqual(res.returncode, 0)
-        self.assertNotIn("successfully", res.stdout)
+    def test_removed_commands_are_unknown(self):
+        for cmd in ("mknod", "register_ehci", "eth_fix", "sync", "hub_sync"):
+            res = subprocess.run([str(self.bin), cmd], capture_output=True, text=True)
+            self.assertEqual(res.returncode, 1)
+            self.assertIn("Usage:", res.stderr)
+            self.assertNotIn(f"  {cmd}", res.stderr)
 
 
     def test_flash_image_nothing_written_is_exit_3(self):

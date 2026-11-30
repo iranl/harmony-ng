@@ -59,6 +59,9 @@ static void set_view(const render_options_t *o) {
     } else if (strcmp(v, "commands") == 0) {
         g_current_view = VIEW_DEVICES;
         g_selected_device_cmd = o->select;
+    } else if (strcmp(v, "numpad") == 0) {
+        g_current_view = VIEW_NUMPAD;
+        g_numpad_sel = o->select;
     } else if (strcmp(v, "devices") == 0) {
         g_current_view = VIEW_DEVICE_BROWSER;
         g_browse_dev = -1;
