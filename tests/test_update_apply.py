@@ -310,7 +310,7 @@ class UpdateApply(unittest.TestCase):
         self.assertEqual(seen.read_text().splitlines(), ["state=restarting"], "the flag goes after restarting is recorded")
         self.assertEqual((self.root / "tmp" / "restart_env").read_text().strip(), "run:", "the id stays with update.sh")
         self.assertFalse((self.root / "tmp" / "hub_updating.flag").exists())
-        self.assertTrue((self.data / "bin" / "mknod").is_symlink())
+        self.assertTrue((self.data / "bin" / "hub_sntp").is_symlink())
         self.assertTrue((self.data / "bin" / "dropbear").is_symlink())
         self.assertTrue((self.data / "bin" / "dropbearkey").is_symlink())
         self.assertTrue((self.root / "usr" / "sbin" / "dropbearkey").is_symlink())
@@ -660,11 +660,11 @@ done
         self.assert_new_installed()
         self.assertEqual(self.version(), NEW_VER)
 
-    APPLETS = ("hub_sync", "register_ehci", "eth_fix")
+    APPLETS = ("hub_sntp",)
 
     def published_applets(self, size: int = 188824) -> None:
-        """The binaries as every published package carries them: hub_sync, register_ehci and
-        eth_fix are byte-identical copies of hub_util (188824 bytes in ota and ota4)"""
+        """The binaries as every published package carries them: hub_sntp
+        is a byte-identical copy of hub_util"""
         util = FAKE_HUB_UTIL + "# new\n"
         util += "#" * (size - len(util) - 1) + "\n"
         self.new_files["bin/hub_util"] = util
@@ -699,21 +699,13 @@ done
         self.assertEqual(self.leftovers(), [])
 
     def test_applets_as_files_still_installed(self):
-        """A first install (the applets are files, no links yet) and a package applet that differs
-        from hub_util: written as before; link_hub_util then makes the hub_util copies links"""
+        """A first install (the applet is a regular file, no link yet): link_hub_util makes it a link"""
         self.published_applets(size=4096)
-        self.new_files["bin/eth_fix"] = "a different eth_fix\n"
-        for a in ("hub_sync", "register_ehci"):
-            self.write(self.data / "bin" / a, f"old {a}\n", 0o755)
-        (self.data / "bin/eth_fix").symlink_to(self.data / "bin/hub_util")
+        self.write(self.data / "bin/hub_sntp", "old hub_sntp\n", 0o755)
         self.serve_bundle()
-        calls = self.root / "tmp/cp_calls"
-        self.write(self.root / "fakebin/cp", FAKE_CP.replace("#!/bin/sh\n", f"#!/bin/sh\necho \"$*\" >> {calls}\n", 1), 0o755)
         r = self.run_apply()
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        log = calls.read_text()
         for a in self.APPLETS:
-            self.assertIn(f"/bin/{a}.new", log, a)
             self.assertTrue((self.data / "bin" / a).is_symlink(), a)
         self.assertEqual(self.version(), NEW_VER)
 
@@ -825,8 +817,8 @@ done
         self.assertEqual(self.version(), NEW_VER)
 
     def test_modular_fallback_keeps_the_applet_links(self):
-        """The fallback downloads hub_sync, register_ehci and eth_fix too (copies of hub_util):
-        over their links they are not written and need no room"""
+        """The fallback downloads hub_sntp too (copy of hub_util):
+        over its link it is not written and needs no room"""
         self.published_applets()
         for a in self.APPLETS:
             (self.data / "bin" / a).symlink_to(self.data / "bin/hub_util")

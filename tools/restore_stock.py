@@ -446,8 +446,8 @@ def restore_stock_configuration(
     # Step 4: Flush filesystem buffers safely
     print("\n[*] [Step 4/5] Flushing flash eraseblocks (sync; sync; sleep 2)...")
     cleanup_cmd = (
-        f"{bb_bin} sync 2>/dev/null || /data/harmony/bin/hub_sync 2>/dev/null || /data/sync 2>/dev/null || sync 2>/dev/null || true; "
-        f"{bb_bin} sync 2>/dev/null || /data/harmony/bin/hub_sync 2>/dev/null || /data/sync 2>/dev/null || sync 2>/dev/null || true; "
+        f"{bb_bin} sync 2>/dev/null || /data/sync 2>/dev/null || sync 2>/dev/null || true; "
+        f"{bb_bin} sync 2>/dev/null || /data/sync 2>/dev/null || sync 2>/dev/null || true; "
         "rm -f /tmp/busybox 2>/dev/null; sleep 2; /bin/sh -c 'true'"
     )
     sync_res = run_ssh_cmd(target, cleanup_cmd, ssh_opts, timeout=30)

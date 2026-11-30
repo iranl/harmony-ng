@@ -37,7 +37,7 @@ THEMES_DIR = BIN_DIR / "themes"
 # stock BusyBox 1.13.4 lacks.
 DEPLOY_FILES = [BIN_DIR / b for b in ("busybox", "remote_ui", "remote_sync", "dropbear", "dropbearkey", "scp")] + \
                [SCRIPT_DIR / s for s in ("init.sh", "remote_watchdog.sh", "safe_reboot.sh", "factory_reset.sh")]
-REQUIRED_FILES = [BIN_DIR / "remote_ui", BIN_DIR / "remote_sync"]
+REQUIRED_FILES = [BIN_DIR / "remote_ui", BIN_DIR / "remote_sync", BIN_DIR / "busybox"]
 
 # Builds before the elite -> remote rename kept /data/elite_* (same steps as "init.sh migrate" and
 # remote_migrate.c). Run before the upload: the running binary is then moved to remote_ui, and the
@@ -173,23 +173,39 @@ def ready_to_go(target: str, ssh_opts: list[str], scp_opts: list[str], remote_ha
     local_bb = BIN_DIR / "busybox"
     staged = local_bb.is_file() and remote_hashes.get("/data/busybox") != get_file_md5(local_bb)
     if staged:
-        res = run_cmd(["scp"] + scp_opts + [str(local_bb), f"{target}:{CHECK_BUSYBOX}"])
-        if res.returncode != 0:
-            problems.append((f"Copying {local_bb.name} to the remote's /tmp failed: {res.stderr.strip()}",
-                             "Check that the remote has scp (installed with dropbear by remote/setup_remote.py)"))
+        try:
+            with open(local_bb, "rb") as fh:
+                res = subprocess.run(["ssh"] + ssh_opts + [target, f"cat > {CHECK_BUSYBOX} && chmod 755 {CHECK_BUSYBOX}"],
+                                     stdin=fh, capture_output=True, timeout=30)
+            if res.returncode != 0:
+                problems.append((f"Copying {local_bb.name} to the remote's /tmp failed: {res.stderr.decode(errors='replace').strip()}",
+                                 "Check the USB connection and free space on /tmp"))
+        except (OSError, subprocess.TimeoutExpired) as e:
+            problems.append((f"Copying {local_bb.name} to the remote's /tmp failed: {e}",
+                             "Check the USB connection and free space on /tmp"))
     bb = CHECK_BUSYBOX if staged else "/data/busybox"
 
     # tar lists the probe archive from stdin; df's output follows its marker line
     probe = (
+        "export PATH=/data:$PATH; " +
         (f"chmod 755 {bb} 2>/dev/null; " if staged else "") +
         "echo arch=$(uname -m); "
         f"for c in {' '.join(REMOTE_COMMANDS)}; do type $c >/dev/null 2>&1 || echo missing=$c; done; "
         f"[ -x {bb} ] && {bb} tar -t 2>/dev/null | grep -q ready_to_go && echo tar=ok; "
         "echo df=; "
-        f"df -k /data 2>/dev/null || {bb} df -k /data 2>/dev/null; "
+        f"{bb} df -k /data 2>/dev/null || df -k /data 2>/dev/null; "
         f"rm -f {CHECK_BUSYBOX}"
     )
-    res = subprocess.run(["ssh"] + ssh_opts + [target, probe], input=probe_archive(), capture_output=True)
+    try:
+        res = subprocess.run(["ssh"] + ssh_opts + [target, probe], input=probe_archive(), capture_output=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        problems.append((f"The check could not connect to the remote: {e}",
+                         "Check the USB connection and SSH key, then run the deployment again"))
+        print("[-] Not ready to go; nothing on the remote was changed:")
+        for what, fix in problems:
+            print(f"    - {what}")
+            print(f"      Fix: {fix}")
+        return False
     facts: dict[str, list[str]] = {}
     out = res.stdout.decode(errors="replace").splitlines()
     for i, line in enumerate(out):

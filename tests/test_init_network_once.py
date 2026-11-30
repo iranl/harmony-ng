@@ -31,7 +31,7 @@ INIT = REPO_DIR / "payload" / "scripts" / "init.sh"
 
 def block() -> str:
     text = INIT.read_text()
-    return text[text.index("# 5.2 Network Manager"):text.index("# 6. Unified Hub Daemon")]
+    return text[text.index("# 5.2 Network Manager"):text.index("# 6. Unified")]
 
 
 class InitNetworkOnce(unittest.TestCase):

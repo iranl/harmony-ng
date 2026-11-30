@@ -5,7 +5,7 @@ BIN_DIR="/data/harmony/bin"
 # Linux 6.18 Hub system (build/kernel6): ChipIdea USB controller, role switched in sysfs
 CI_ROLE=/sys/bus/platform/devices/1b000000.usb/ci_hdrc.0/role
 KERNEL6=0
-# its driver unloaded (by hand): load it again, never the stock-kernel register_ehci on 6.x
+# its driver unloaded (by hand): load it again on 6.x
 case "$(uname -r)" in
   6.*) [ -e "$CI_ROLE" ] || { modprobe ci_hdrc_usb2 2>/dev/null; sleep 1; } ;;
 esac
@@ -28,6 +28,7 @@ load_mod() {
 if [ "$KERNEL6" = 1 ]; then
   echo "[USB_ETH] Switching USB controller to Host mode (ChipIdea role)..."
   echo host > /tmp/harmony_usb_port_mode 2>/dev/null || true
+  killall -9 hub_usbwifi 2>/dev/null || true
   # the USB device side (HID + network gadget, udhcpd, hub_util usbhid) goes; usb_gadget.sh is
   # in the root file system, or on /cache for its fallback boot
   for _g in /usr/lib/kernel6/usb_gadget.sh /cache/kernel6/usb_gadget.sh; do
@@ -39,9 +40,9 @@ else
 insmod /lib/modules/2.6.31-g89d565c/kernel/drivers/usb/core/usbcore.ko 2>/dev/null || true
 
 echo "[USB_ETH] Switching USB controller to Host mode..."
-# Written first: from now on init.sh does not start usbhid again (see its 5.1)
+# Written first: from now on init.sh does not start usbhid or hub_usbwifi again
 echo host > /tmp/harmony_usb_port_mode 2>/dev/null || true
-killall -9 usbgadget usbhid 2>/dev/null || true
+killall -9 usbgadget usbhid hub_usbwifi 2>/dev/null || true
 # usbhid has the gadget open (it brings it up as soon as hub_usbwifi listens): a killed
 # usbhid may still hold it for a moment, and gadgetfs cannot go while it does
 _i=0
@@ -66,26 +67,6 @@ fi
 # Load official unpatched EHCI host driver (high-speed 480Mbps support)
 insmod /lib/modules/2.6.31-g89d565c/kernel/drivers/usb/host/ehci-hcd.ko 2>/dev/null || true
 
-# Register dormant platform device ar7240-ehci.0 via sys_call_table ONLY if not already bound.
-# Never twice in one boot: when ehci-hcd did not load, the device is registered but has no
-# driver, and the "driver" test alone let every later start (each "init.sh restart")
-# register the same static device again, which stop_usb_eth.sh notes can crash. The marker is
-# in /tmp (RAM), so a reboot clears it; a registration that left no device can be retried.
-REG_MARKER=/tmp/harmony_ehci_registered
-if [ ! -d /sys/devices/platform/ar7240-ehci.0/driver ] && \
-   ! { [ -f "$REG_MARKER" ] && [ -d /sys/devices/platform/ar7240-ehci.0 ]; }; then
-  REG_BIN=""
-  for b in "$BIN_DIR/register_ehci" /cache/bin/register_ehci /usr/sbin/register_ehci; do
-    if [ -x "$b" ]; then REG_BIN="$b"; break; fi
-  done
-  if [ -n "$REG_BIN" ]; then
-    touch "$REG_MARKER" 2>/dev/null
-    "$REG_BIN"
-    echo "[USB_ETH] register_ehci exit code $?"
-  else
-    echo "[USB_ETH] Error: register_ehci not found!" >&2
-  fi
-fi
 fi  # stock kernel
 
 # Detect plugged USB device and load ONLY its specific driver (never load cdc_ether with r8152)
@@ -225,22 +206,3 @@ if [ "$KERNEL6" = 1 ]; then
     sleep 1
   done
 fi
-
-for i in 1 2 3; do
-  for ifpath in /sys/class/net/eth* /sys/class/net/usb*; do
-    [ -d "$ifpath" ] || continue
-    ifname="${ifpath##*/}"
-    case "$ifname" in
-      eth0|eth1|wifi0|ath0|lo) ;;
-      *)
-        FIX_BIN=""
-        for b in "$BIN_DIR/eth_fix" /cache/bin/eth_fix /usr/sbin/eth_fix; do
-          if [ -x "$b" ]; then FIX_BIN="$b"; break; fi
-        done
-        [ -n "$FIX_BIN" ] && "$FIX_BIN" "$ifname" >/dev/null 2>&1 || true
-        break 2
-        ;;
-    esac
-  done
-  sleep 1
-done

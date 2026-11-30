@@ -11,19 +11,26 @@ import asyncio
 import json
 import os
 import sys
+import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from hub_harness import HubHarness, SAMPLE_CONFIG  # noqa: E402
 
+HAVE_AIOHARMONY = False
 try:
     import aioharmony.const
     import aioharmony.harmonyclient
     import aioharmony.hubconnector_websocket
     from aioharmony.harmonyapi import HarmonyAPI
     from aioharmony.const import ClientCallbackType, SendCommandDevice
+    HAVE_AIOHARMONY = True
 except ImportError:
-    print("[-] aioharmony not installed: test skipped")
-    sys.exit(0)
+    pass
+
+
+def setUpModule():
+    if not HAVE_AIOHARMONY:
+        raise unittest.SkipTest("aioharmony not installed")
 
 PORT = 8996
 LEGACY_PORT = 18091
@@ -167,5 +174,15 @@ def main():
     return 1 if failed else 0
 
 
+class TestHbusAioharmony(unittest.TestCase):
+    def test_aioharmony(self):
+        if not HAVE_AIOHARMONY:
+            raise unittest.SkipTest("aioharmony not installed")
+        self.assertEqual(main(), 0)
+
+
 if __name__ == "__main__":
+    if not HAVE_AIOHARMONY:
+        print("[-] aioharmony not installed: test skipped")
+        sys.exit(0)
     sys.exit(main())

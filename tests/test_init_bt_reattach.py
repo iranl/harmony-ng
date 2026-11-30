@@ -21,11 +21,20 @@ DEVICE_DIRS = "data|tmp|lib|sys|proc|usr|dev"
 
 def bt_block() -> str:
     text = INIT.read_text(encoding="utf-8")
-    start = text.index("# 7. BTstack Bluetooth Engine")
-    end = text.index("# 8. CC2544 RF Daemon", start)
-    block = text[start:end]
-    block = block.replace(') &\necho "$!" >> /tmp/harmony_supervisors.pid', ')\n')
-    return block
+    start = text.index("# 6.3 BTstack Bluetooth Engine")
+    end = text.index("# 6.4 CC2544 RF Daemon", start)
+    inner = text[start:end]
+    return (
+        "_started_btstack=0; _delay_btstack=0; _backoff_btstack=5\n"
+        "while true; do\n"
+        "  [ -f /tmp/harmony_stop ] && exit 0\n"
+        "  _now=$(cut -d. -f1 /proc/uptime 2>/dev/null || date +%s 2>/dev/null || echo 0)\n"
+        + inner + "\n"
+        "  wait\n"
+        "  [ -f /tmp/harmony_stop ] && exit 0\n"
+        "  sleep 5\n"
+        "done\n"
+    )
 
 
 class TestInitBtReattach(unittest.TestCase):
@@ -175,7 +184,7 @@ class TestInitBtReattach(unittest.TestCase):
                 (self.root / "proc" / "uptime").write_text(uptime)
                 ok = "bccmd" if bccmd_running else "none"
                 self.make_stub("pidof", f'[ "$1" = "{ok}" ] && exit 0; exit 1')
-                self.make_stub("hciconfig", "exit 1")
+                self.make_stub("hciconfig", 'echo "hci0: UP RUNNING RAW"; exit 0')
                 self.make_recorder("bccmd")
                 self.make_recorder("hciattach")
 

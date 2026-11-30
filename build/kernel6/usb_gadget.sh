@@ -41,6 +41,7 @@ start)
     ;;
 stop)
     kill "$(cat /var/run/udhcpd.gadget0.pid 2>/dev/null)" "$(cat /var/run/usbhid.pid 2>/dev/null)" 2>/dev/null
+    killall -9 hub_usbwifi 2>/dev/null || true
     sh "$0" down
     ;;
 up)
@@ -93,6 +94,7 @@ down)
     rm -f $G/configs/c.1/hid.wifi $G/configs/c.1/ncm.net
     rmdir $G/configs/c.1/strings/0x409 $G/configs/c.1 $G/functions/hid.wifi $G/functions/ncm.net \
         $G/strings/0x409 $G 2>/dev/null
+    rmmod usb_f_ncm usb_f_hid u_ether libcomposite 2>/dev/null || true
     ;;
 *)
     echo "usage: $0 start|stop|up|down" >&2
