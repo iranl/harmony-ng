@@ -287,6 +287,16 @@ export function createView() {
           h('div', { className: 'card-sub', text: t('uptime', 'Uptime') }),
           h('div', { style: { fontSize: '15px', fontWeight: 'bold', marginTop: '4px' }, text: info?.uptime || status?.uptime || t('status_active', 'Active') }),
         ]),
+        h('div', { className: 'card', style: { margin: 0, padding: '10px' } }, [
+          h('div', { className: 'card-sub', text: t('zram', 'ZRAM') }),
+          h('div', { style: { fontSize: '15px', fontWeight: 'bold', marginTop: '4px' },
+            text: (info?.zram_available || (info?.swap_total_kb > 0))
+              ? (info?.swap_total_kb > 0
+                  ? `${Math.round(Math.max(0, (info.swap_used_kb ?? (info.swap_total_kb - (info.swap_free_kb ?? info.swap_total_kb)))) / 1024)} / ${Math.round(info.swap_total_kb / 1024)} MB (${Math.round((Math.max(0, (info.swap_used_kb ?? (info.swap_total_kb - (info.swap_free_kb ?? info.swap_total_kb)))) * 100) / info.swap_total_kb)}%)`
+                  : t('available', 'Available'))
+              : t('not_available', 'Not available')
+          }),
+        ]),
       ]);
 
       statsMount.appendChild(grid);

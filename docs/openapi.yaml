@@ -296,8 +296,10 @@ paths:
                 mem_total_kb: 131072
                 mem_free_kb: 49152
                 mem_available_kb: 73728
+                zram_available: true
                 swap_total_kb: 16384
                 swap_free_kb: 16384
+                swap_used_kb: 0
                 network_details: "=== Network Interfaces (/proc/net/dev) ===\n..."
 
   /api/disk-space:
