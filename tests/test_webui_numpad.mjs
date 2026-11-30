@@ -150,6 +150,52 @@ await t.check('new UI: Map automatically binds the device chosen beside it; the 
   store.set('activities.list', [{ id: '10', name: 'Watch TV', deviceIds: ['7', '3'] }]);
 });
 
+await t.check('new UI: the select\'s default reads every shape of a command binding, and again after a reload', async () => {
+  store.set('activities.list', [{ id: '13', name: 'Cable TV', deviceIds: ['3', '5'] }]);
+  const devSelect = editor => [...editor.element.walk()].find(n => n.tagName === 'select' && n.getAttribute('aria-label') === 'Device for the number keys');
+  const tenKeys = shape => Object.fromEntries(DIGITS.map(d => [`Number${d}`, shape(d)]));
+  const shapes = {
+    'device_cmd (legacy Companion editor)': d => ({ type: 'device_cmd', deviceId: '5', command: d }),
+    'action only': d => ({ action: 'device_cmd', deviceId: '5', command: d }),
+    'targetDevice only': d => ({ type: 'command', targetDevice: '5', command: d }),
+  };
+  for (const [name, shape] of Object.entries(shapes)) {
+    mapReply = { body: { activities: { 13: tenKeys(shape) }, devices: {} } };
+    const editor = createButtonEditor();
+    body.appendChild(editor.element);
+    await editor.load(1);
+    const ctx = ctxSelect(editor);
+    ctx.value = 'a:13';
+    await ctx.fire('change');
+    assert.equal(devSelect(editor).value, '5', `${name}: the default is not the device the keys are bound to`);
+    await buttonByText(editor.element, 'Map automatically').fire('click');
+    calls = [];
+    await buttonByText(editor.element, 'Save to Hub').fire('click');
+    assert.equal(JSON.parse(saves()[0].body).activities['13'].NumberPlus?.deviceId, '5', `${name}: the free dash key went to another device`);
+    editor.element.remove();
+  }
+  // the activity open with nothing bound, then the map loaded again with the keys on the cable box
+  mapReply = { body: { activities: {}, devices: {} } };
+  const editor = createButtonEditor();
+  body.appendChild(editor.element);
+  await editor.load(1);
+  const ctx = ctxSelect(editor);
+  ctx.value = 'a:13';
+  await ctx.fire('change');
+  assert.equal(devSelect(editor).value, '3', 'not the first device of the activity');
+  mapReply = { body: { activities: { 13: tenKeys(d => ({ type: 'command', action: 'device_cmd', deviceId: '5', command: d })) }, devices: {} } };
+  await buttonByText(editor.element, 'Revert').fire('click');
+  await new Promise(r => setTimeout(r, 0));
+  assert.equal(devSelect(editor).value, '5', 'the default was not worked out again after the map was loaded again');
+  // the user's choice stays through a refresh of the same activity (a key selected in between)
+  devSelect(editor).value = '3';
+  await devSelect(editor).fire('change');
+  await editor.element.querySelector('.eb-numpad [data-key="Number7"]').fire('click');
+  assert.equal(devSelect(editor).value, '3', 'the choice was dropped at the next refresh');
+  editor.element.remove();
+  store.set('activities.list', [{ id: '10', name: 'Watch TV', deviceIds: ['7', '3'] }]);
+});
+
 await t.check('new UI: of two names for one key the first of the list wins', async () => {
   // "#" and "Enter" both name Enter, "*" and "-" both the dash key: the list takes Enter and "-"
   DEVICES.push({ id: '8', name: 'Box two names', commands: [...DIGITS, '#', 'Enter', '*', '-'].map(name => ({ name })) });

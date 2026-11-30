@@ -318,8 +318,9 @@ export function createButtonEditor() {
   NUMPAD_KEYS.forEach(k => addHotspot(k, numpadPicture));
   // The device the automatic mapping binds the pad to: the activity's devices with digits first
   const numpadDevSelect = h('select', {
-    className: 'form-select form-select-sm',
+    className: 'form-select',
     'aria-label': t('numpad_device', 'Device for the number keys'),
+    style: { width: 'auto' },
   });
   let numpadDevCtx = '';
   const numpadAutoBtn = h('button', {
@@ -358,7 +359,9 @@ export function createButtonEditor() {
     const uses = {};
     NUMPAD_KEYS.forEach((k) => {
       const b = ownBinding(k.id);
-      const id = b?.type === 'command' ? String(b.deviceId || '') : '';
+      // any shape of a command binding: "command" or "device_cmd" (legacy Companion editor),
+      // the device as deviceId or targetDevice, as the Hub reads it (rf_keymap.c)
+      const id = b && actionOf(b) === 'command' ? String(b.deviceId || b.targetDevice || '') : '';
       if (ids.includes(id)) uses[id] = (uses[id] || 0) + 1;
     });
     const most = Object.keys(uses).sort((a, b) => uses[b] - uses[a] || ids.indexOf(a) - ids.indexOf(b))[0];
@@ -890,6 +893,7 @@ export function createButtonEditor() {
     map.activities = map.activities || {};
     map.devices = map.devices || {};
     dirty = false;
+    numpadDevCtx = ''; // a map loaded again (Revert, Copy from Slot) works the default out again
     ctxSelect.replaceChildren(...ctxOptions());
     const running = String(store.get('activities.currentId') || '-1');
     const wanted = ctx !== 'a:-1' || running === '-1' ? ctx : `a:${running}`;
