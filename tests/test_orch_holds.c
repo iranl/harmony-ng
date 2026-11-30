@@ -183,10 +183,14 @@ int main(void) {
           "a Bluetooth hold releases the other Bluetooth hold only, not the infrared ones");
 
     /* After Switched: the release of a held background step moves later by the gap its press
-     * waited, and the steps planned after it move with it (else the next one ends the key) */
-    hold_release();
-    {
+     * waited, and the steps planned after it move with it (else the next one ends the key). Planned
+     * 100 ms in the past, so a lateness counted twice or not at all shows; a wait of 1500 ms, so a
+     * shift capped at 1 s shows. */
+    static const int press_waits[] = {500, 1500};
+    for (int w = 0; w < 2; w++) {
+        hold_release();
         uint64_t now = get_now_ms();
+        int wait = press_waits[w];
         memset(g_bg_queue, 0, sizeof(g_bg_queue));
         g_bg_queue[0].step = held_step("bt1", "Select", 1000);
         g_bg_queue[1].step = held_step("bt1", "Home", 0);
@@ -194,21 +198,23 @@ int main(void) {
         g_bg_queue[3].step = held_step("bt3", "Home", 0);
         for (int i = 0; i < 4; i++) g_bg_queue[i].anchor_step = 4;
         g_bg_queue[3].anchor_step = 1; /* another anchor: not moved */
-        g_bg_queue[0].target_time_ms = now - 1;
+        g_bg_queue[0].target_time_ms = now - 100;
         g_bg_queue[1].target_time_ms = now + 1100;
         g_bg_queue[1].relative_offset_ms = 1100;
         g_bg_queue[2].target_time_ms = now + 1300;
         g_bg_queue[3].target_time_ms = now + 1300;
         g_bg_len = 4;
-        s_send_wait_ms = 500;
+        s_send_wait_ms = wait;
         orch_tick_locked();
         s_send_wait_ms = 0;
         check(g_bg_queue[0].executed && !g_bg_queue[1].executed, "the held background step goes out, the next is not due");
-        /* 500 ms its press waited, plus how late the loop reached it (planned 1 ms in the past) */
+        /* the wait its press took, plus how late the loop reached it (planned 100 ms in the past) */
         uint64_t moved = g_bg_queue[1].target_time_ms - (now + 1100);
-        check(moved >= 501 && moved < 551 && g_bg_queue[1].relative_offset_ms == 1100 + moved &&
+        check(moved >= (uint64_t)wait + 100 && moved < (uint64_t)wait + 150 &&
+                  g_bg_queue[1].relative_offset_ms == 1100 + moved &&
                   g_bg_queue[2].target_time_ms == now + 1300 + moved,
-              "the steps after it move by the 500 ms its press waited and by how late it went out");
+              wait == 500 ? "the steps after it move by the 500 ms its press waited and by how late it went out"
+                          : "a wait of 1500 ms moves the steps after it by all of it");
         check(g_bg_queue[3].target_time_ms == now + 1300, "a step of the other anchor stays");
         hold_release();
         memset(g_bg_queue, 0, sizeof(g_bg_queue));
