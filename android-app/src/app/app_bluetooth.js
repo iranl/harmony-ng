@@ -2,7 +2,7 @@ import { HarmonyClient } from '../api.js';
 import { getSavedHubs, saveHub, deleteHub, getActiveHub, setActiveHubId } from '../storage.js';
 import { RemoteEngine } from '../remote-engine.js';
 import { forgetBtHostFlow } from './bt_forget.js';
-import { btPagesHtml, readBtPages, samePages } from './bt_pages_ui.js';
+import { btHostPagesRowHtml, readBtPages, samePages } from './bt_pages_ui.js';
 import {
   getHarmonyManufacturers,
   searchHarmonyManufacturers,
@@ -187,9 +187,7 @@ export class HarmonyAppBluetooth extends HarmonyAppLab {
               </select>
               <button type="button" class="btn btn-xs btn-secondary btn-bt-disconn" data-addr="${escapeHtml(h.addr)}" data-connected="${h.connected ? '1' : ''}">${h.connected ? t('disconnect') : t('connect')}</button>
             </div>
-            ${h.profile === 'ps3' ? '' : `<div class="bt-host-pages" data-addr="${escapeHtml(h.addr)}" data-pages="${escapeHtml((h.pages || []).join(','))}" style="display:flex; gap:10px; flex-wrap:wrap; align-items:center; width:100%;" title="${escapeHtml(t('bt_pages_repair_hint'))}">
-              <span class="mini muted">${escapeHtml(t('bt_pages_label'))}</span>${btPagesHtml(t, escapeHtml, Array.isArray(h.pages) ? h.pages : undefined)}
-            </div>`}
+            ${btHostPagesRowHtml(h)}
           </div>
         `;
         }).join('') : `<div class="muted mini">${t('no_paired_hosts_yet')}</div>`;
