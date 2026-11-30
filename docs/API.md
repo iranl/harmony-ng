@@ -241,7 +241,8 @@ no Harmony-NG). While the stick is used the port stays in host mode (no USB devi
 #### `POST /api/usb-storage`
 - **Body**: `{"action": "scan" | "setup" | "disable"}`.
   - `scan` switches the USB port to host mode (the USB device side, such as a network to a PC,
-    goes) and lists the disks.
+    goes) and lists the disks. The port stays in host mode until the next boot (a services
+    restart leaves it as it is), also after a `setup` that failed.
   - `setup` with `"device"` (a disk from `disks`, `/dev/sdX` or `/dev/sdXN`) and `"confirm": true`:
     stops the Hub services, **erases** that disk, formats it as ext4, copies the data and cache to
     it and restarts the Hub onto it.
@@ -755,7 +756,7 @@ Executes `/data/harmony/update.sh` in the background and restarts services.
   route that changes the Hub this one is for admins once authentication is on (11.5). With
   authentication off (the default after install) any client on the LAN may call it.
 - **Signed releases only**: the update source (the official `ota4` branch, or `repo`) must publish `manifest.json` and `manifest.json.sig`, the Ed25519 signature of the manifest by a release key built into the Hub firmware (`payload/source/ota_keys.h`). `update.sh` checks the signature with `hub_util ota-verify`, takes the version from the signed manifest, and installs a file only when its SHA-256 matches the manifest. Without a valid signature nothing is changed, whatever server `repo` names. Downloads use `hub_fetch`, which checks the server certificate against the CA bundle (`/data/harmony/cacert.pem`); a Hub without `hub_fetch` (the first update from an older release) or without the bundle falls back to BusyBox `wget`, which checks no certificate. The signature check does not depend on TLS either way. When the certificate check fails, a file the signature covers (the manifest, its signature, the package and the files checked against the manifest) is fetched again without it and without the token of a private source, and the signature decides; the version check (`VERSION` files, the GitHub release list) is not fetched that way, since nothing signs it, and fails instead.
-- **Services restart, no reboot**: once every file is installed, `update.sh` restarts the Hub services with `init.sh restart`, as `build/deploy_hub.py` does by default. An update has no kernel modules. Waiting for the next boot: a new `rcS.local`, the running SSH server (it keeps its old binary) and the USB port mode chosen at boot. `update.sh` removes what a reboot used to clear and the new daemon would reuse: the icons extracted from the old `icons.tar.gz` (`/tmp/www/assets/icons`) and a remote image kept for a resume (`/tmp/remote_ui.ota.gz`, `/tmp/remote_manifest.json*`). Without an executable `init.sh` it reboots the Hub (`safe_reboot.sh`) instead.
+- **Services restart, no reboot**: once every file is installed, `update.sh` restarts the Hub services with `init.sh restart`, as `build/deploy_hub.py` does by default. An update has no kernel modules. The restart starts the network monitor again from the new `network_monitor.sh`, and leaves Wi-Fi, DHCP and the USB port as they are. Waiting for the next boot: a new `rcS.local`, the running SSH server (it keeps its old binary), the network boot itself (`network_manager.sh boot`: the USB port probe, the USB port mode chosen at boot, the start of Ethernet over USB). `update.sh` removes what a reboot used to clear and the new daemon would reuse: the icons extracted from the old `icons.tar.gz` (`/tmp/www/assets/icons`) and a remote image kept for a resume (`/tmp/remote_ui.ota.gz`, `/tmp/remote_manifest.json*`). Without an executable `init.sh` it reboots the Hub (`safe_reboot.sh`) instead.
 - **Not during an activity switch**: the update ends with a services restart, which must not cut an activity switch in the middle. While a switch runs, a request is queued behind it, or the steps after the switch point are still being sent, the request is refused with **`409 Conflict`** and starts nothing:
   ```json
   {"ok": false, "status": "activity_switch", "error": "An activity switch is running: start the update again when it has finished",
@@ -2749,7 +2750,7 @@ address that is not a valid IPv4 address is stored empty too; in `static` mode i
 `400` below). Send every field each time. The one exception is `usb_wifi_setup`: left out, it
 keeps its stored value (the web UIs send it only after reading the stored value, so an older client cannot turn it back on). The settings are
 applied (`network_manager.sh apply`) only when `apply` is `apply`, `1`, `reconfigure` or
-`restart`; without it they take effect at the next network restart.
+`restart`; without it they take effect at the next boot (a services restart does not run the network boot again), except what the network monitor reads from `ethernet.conf` at each of its 3 s cycles.
 - **Request Body**:
   ```json
   {

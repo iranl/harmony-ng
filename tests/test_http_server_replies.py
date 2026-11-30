@@ -12,6 +12,9 @@ own mock root (port 9100, clients bound to 127.0.0.2).
  4  429 says "Too Many Requests"
  5  the 403 for the operator role carries its whole JSON body
  6  a changed web UI file is served in its new version without a restart
+ 7  a changed index.html drops the cached files of the web UI before it (a deploy of a new UI
+    without a restart: the old hashed bundles are never asked for again and would keep their
+    cache slots)
 """
 
 import json
@@ -185,12 +188,50 @@ def test_static_cache():
         check(b"version 2" in b2, "changed file served after the check interval", repr(b2[:40]))
 
 
+def test_index_change_drops_the_cache():
+    print("[-] 7  a changed index.html drops every cached web UI file")
+    name = "hng_cache_bundle_%d.js" % os.getpid()
+    with HubHarness(port=PORT, host=HOST, extra_data_files={}) as hub:
+        www = os.path.join(hub.data_dir, "www")
+        os.makedirs(www, exist_ok=True)
+        for gz in ("index.html.gz",):
+            if os.path.exists(os.path.join(www, gz)):
+                os.unlink(os.path.join(www, gz))
+        index = os.path.join(www, "index.html")
+        bundle = os.path.join(www, name)
+        with open(index, "w") as f:
+            f.write("<html>index v1</html>")
+        with open(bundle, "w") as f:
+            f.write("console.log('AAAA');")
+        st = os.stat(bundle)
+        _, _, i1 = request("GET", "/index.html")
+        _, _, b1 = request("GET", "/" + name)
+        # the bundle changes without changing its size or time: only a drop of its cache entry
+        # serves the new content
+        with open(bundle, "w") as f:
+            f.write("console.log('BBBB');")
+        os.utime(bundle, ns=(st.st_atime_ns, st.st_mtime_ns))
+        time.sleep(2.2)
+        _, _, b2 = request("GET", "/" + name)
+        time.sleep(1.1)  # a new mtime second
+        with open(index, "w") as f:
+            f.write("<html>index v2!</html>")
+        time.sleep(2.2)
+        _, _, i2 = request("GET", "/index.html")
+        _, _, b3 = request("GET", "/" + name)
+        check(b"index v1" in i1 and b"AAAA" in b1, "first requests served the files", repr((i1[:30], b1[:30])))
+        check(b"AAAA" in b2, "precondition: an unchanged size and time keep the cached copy", repr(b2[:30]))
+        check(b"index v2" in i2, "changed index.html served", repr(i2[:30]))
+        check(b"BBBB" in b3, "the cached bundle was dropped with the changed index.html", repr(b3[:30]))
+
+
 def main():
     test_slow_reader()
     test_cut_body()
     test_leading_slash()
     test_reason_and_403()
     test_static_cache()
+    test_index_change_drops_the_cache()
     if failed:
         print("[-] %d check(s) failed" % failed)
         sys.exit(1)
