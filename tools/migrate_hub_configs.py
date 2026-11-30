@@ -694,6 +694,10 @@ def generate_default_remote_map(activities_obj: Dict[str, Any], devices_obj: Dic
             else:
                 preferred = main_dev
             order = ([preferred] if preferred in devs else []) + [d for d in dev_ids if d != preferred]
+            if button in ("NumberPlus", "NumberEnter"):
+                # The dash and Enter keys belong to the pad: only on the device the digits went to,
+                # none without digits (one pad, one device, as the stock pad)
+                order = [buttons[f"Number{i}"]["deviceId"] for i in range(10) if f"Number{i}" in buttons][:1]
             for did in order:
                 cmd = _find_command(devs[did], candidates)
                 if cmd:
@@ -760,7 +764,7 @@ def generate_stock_remote_maps(map_list_path: str, devices_obj: Dict[str, Any], 
         numpad: List[Tuple[str, Dict[str, Any], Tuple[Tuple[int, int], Dict[str, Any]]]] = []
         root_commands = 0
 
-        for b in bm.get("Buttons") or []:
+        for pos, b in enumerate(bm.get("Buttons") or []):
             if not isinstance(b, dict):
                 continue
             act = b.get("ButtonAction") or {}
@@ -801,7 +805,9 @@ def generate_stock_remote_maps(map_list_path: str, devices_obj: Dict[str, Any], 
                 group = _int(b.get("FunctionGroupType"), 0)
                 pad_key = STOCK_NUMPAD_KEYS.get(str(act.get("CommandName") or "").lower())
                 menu = b.get("MenuItem") or {}
-                on_screen = ((group, _int(menu.get("IndexInMenu"), 0)),
+                # the position in the map is the last sort key: buttons of one group and index keep
+                # the map's order, also one that goes back to the screen after the loop
+                on_screen = ((group, _int(menu.get("IndexInMenu"), 0), pos),
                              dict(entry, label=str(b.get("TextOnRemote") or cmd)[:12]))
                 if group == STOCK_NUMPAD_GROUP and pad_key:
                     numpad.append((pad_key, entry, on_screen))

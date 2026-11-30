@@ -223,6 +223,40 @@ class StockMigrationTest(unittest.TestCase):
         self.assertEqual((m["NumberEnter"]["deviceId"], m["NumberEnter"]["command"]), ("1", "ENT"))
         self.assertEqual(m["Number0"]["command"], "0")
 
+    def test_default_dash_and_enter_follow_the_digits(self):
+        """The default dash and Enter keys go to the device the digits went to, never to another
+        device of the activity; an activity without digits gets neither"""
+        cmds = lambda *names: [{"name": n} for n in names]
+        devices = {"devices": [
+            {"id": "1", "name": "TV", "commands": cmds("-", "Enter")},
+            {"id": "2", "name": "Box", "commands": cmds(*[str(i) for i in range(10)])},
+            {"id": "3", "name": "Player", "commands": cmds("Enter")},
+        ]}
+        activities = {"activities": [{"id": "10", "deviceIds": ["1", "2"]}, {"id": "11", "deviceIds": ["3"]}]}
+        roles = {"10": {"DisplayActivityRole": "1", "ChannelChangingActivityRole": "1"}}
+        m = mig.generate_default_remote_map(activities, devices, "remote", roles)["activities"]
+        self.assertEqual(m["10"]["Number5"]["deviceId"], "2")
+        self.assertNotIn("NumberPlus", m["10"], "the dash key went to another device than the digits")
+        self.assertNotIn("NumberEnter", m["10"], "the Enter key went to another device than the digits")
+        self.assertNotIn("NumberEnter", m["11"], "an activity without digits got an Enter key")
+        devices["devices"][1]["commands"] += cmds("-", "ENT")
+        m = mig.generate_default_remote_map(activities, devices, "remote", roles)["activities"]
+        self.assertEqual((m["10"]["NumberPlus"]["deviceId"], m["10"]["NumberPlus"]["command"]), ("2", "-"))
+        self.assertEqual((m["10"]["NumberEnter"]["deviceId"], m["10"]["NumberEnter"]["command"]), ("2", "ENT"))
+
+    def test_screen_buttons_of_one_index_keep_the_map_order(self):
+        """Screen buttons with the same group and index keep the order of the map, also a pad
+        button that goes back to the screen because a hard key has its key"""
+        devices = {"devices": [{"id": "1", "name": "TV", "commands": [{"name": n} for n in ("1", "A", "B", "C")]}]}
+        stock = {"ButtonMaps": [{"ButtonMapIdentifier": f"16417Activity{WATCH}", "RemoteId-": 1, "Buttons": [
+            soft(4, TV, "A"), soft(4, TV, "1", group=2), soft(4, TV, "B", group=2), hard("Number1", TV, "1"), soft(4, TV, "C")]}]}
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "MapList.json"
+            path.write_text(json.dumps(stock))
+            maps = mig.generate_stock_remote_maps(str(path), devices, {str(TV): "1"}, {str(WATCH): "10"}, [])
+        screen = maps[0]["activities"]["10"]["screen_buttons"]
+        self.assertEqual([b["command"] for b in screen], ["A", "C", "1", "B"])
+
     def test_pad_only_touch_remote_keeps_slot_1(self):
         """A touchscreen map whose screen buttons are all number pad keys still goes first, ahead
         of a Companion map listed before it"""
