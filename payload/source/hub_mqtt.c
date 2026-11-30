@@ -28,6 +28,13 @@
 #include "cJSON.h"
 #include "remote_slots.h"
 #include "hub_log.h"
+
+#define MQTT_SEQ_LOG(fmt, ...) do { \
+    if (g_log_level >= LOG_LVL_DEV || g_dry_run) { \
+        printf("[*] " fmt "\n", ##__VA_ARGS__); \
+        fflush(stdout); \
+    } \
+} while (0)
 #include <stdint.h>
 
 #include <stdio.h>
@@ -589,7 +596,7 @@ static void seq_tick(void) {
     if (q->hold_ms > 0) {
         /* press, a hold every HW_HOLD_BEAT_MS, release (hw_hold.c) */
         if (!q->hold.active) {
-            LOG_DEV("MQTT seq [%d/%d] (repeat %d/%d): dev='%s' (%s) cmd='%s' [PRESS]",
+            MQTT_SEQ_LOG("MQTT seq [%d/%d] (repeat %d/%d): dev='%s' (%s) cmd='%s' [PRESS]",
                    q->cur_cmd + 1, q->cmd_count,
                    q->cur_repeat + 1, q->num_repeats,
                    q->dev, q->dev_is_id ? "by ID" : "by Name",
@@ -602,7 +609,7 @@ static void seq_tick(void) {
             q->next_exec_ms = hw_hold_next_ms(&q->hold);
             return;
         } else {
-            LOG_DEV("MQTT seq [%d/%d] (repeat %d/%d): dev='%s' (%s) cmd='%s' [RELEASE]",
+            MQTT_SEQ_LOG("MQTT seq [%d/%d] (repeat %d/%d): dev='%s' (%s) cmd='%s' [RELEASE]",
                    q->cur_cmd + 1, q->cmd_count,
                    q->cur_repeat + 1, q->num_repeats,
                    q->dev, q->dev_is_id ? "by ID" : "by Name",
@@ -612,7 +619,7 @@ static void seq_tick(void) {
         int action = q->btn_action;
         if (action == HW_BTN_ACTION_REPEAT) action = HW_BTN_ACTION_TAP;
         if ((q->cmd_count > 1 || q->num_repeats > 1) && action == HW_BTN_ACTION_PRESS) action = HW_BTN_ACTION_TAP;
-        LOG_DEV("MQTT seq [%d/%d] (repeat %d/%d): dev='%s' (%s) cmd='%s'",
+        MQTT_SEQ_LOG("MQTT seq [%d/%d] (repeat %d/%d): dev='%s' (%s) cmd='%s'",
                q->cur_cmd + 1, q->cmd_count,
                q->cur_repeat + 1, q->num_repeats,
                q->dev, q->dev_is_id ? "by ID" : "by Name",
