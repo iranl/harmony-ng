@@ -357,5 +357,84 @@ class DeployHubRestart(unittest.TestCase):
         self.assertFalse(any("index-new" in o and o.startswith("rm") for o in order), order)
 
 
+    def run_webui_upload(self, refuse):
+        """The web UI step with the upload of each file answered by refuse(dst): None for a
+        success, else the reason deploy_file_if_changed() records ("no space", "upload failed").
+        Returns the order of uploads (dst), purges ("purge <name>") and the stderr."""
+        www = tempfile.TemporaryDirectory()
+        self.addCleanup(www.cleanup)
+        w = pathlib.Path(www.name)
+        (w / "assets").mkdir()
+        for name in ("index.html.gz", "index.html", "favicon.ico", "assets/index-new.js.gz", "assets/z.css.gz"):
+            (w / name).write_bytes(b"x")
+        d = self.make(ui="legacy")
+        d.www_dir = w
+        order: list[str] = []
+        remote = {"index-old.js.gz", "z.css.gz"}
+
+        def upload(src, dst, *a, **k):
+            order.append(dst)
+            why = refuse(dst, order)
+            if why:
+                d.deploy_failures.append(f"{dst} ({why})")
+                return False
+            if dst.startswith("/cache/www/assets/"):
+                remote.add(dst.rsplit("/", 1)[1])
+            return True
+
+        def ssh(cmd):
+            if cmd.startswith("for f in /cache/www/assets/*"):
+                return subprocess.CompletedProcess(cmd, 0, "".join(f"{f}\n" for f in sorted(remote)), "")
+            if cmd.startswith("rm -f '/cache/www/assets/"):
+                name = cmd.split("'")[1].rsplit("/", 1)[1]
+                order.append(f"purge {name}")
+                remote.discard(name)
+            return subprocess.CompletedProcess(cmd, 0, "", "")
+
+        d.deploy_file_if_changed = upload
+        d.run_ssh = ssh
+        err = io.StringIO()
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+            ok = d.deploy_webui_files()
+        return ok, order, err.getvalue()
+
+    def test_webui_asset_refused_leaves_the_whole_old_web_ui(self):
+        ok, order, err = self.run_webui_upload(
+            lambda dst, _: "upload failed" if dst.endswith("index-new.js.gz") else None)
+        self.assertFalse(ok)
+        self.assertFalse([o for o in order if "index.html" in o], f"page uploaded without its bundle: {order}")
+        self.assertFalse([o for o in order if o.startswith("purge")], f"old assets purged: {order}")
+        self.assertIn("keeps its whole old web UI", err)
+
+    def test_webui_asset_refused_for_room_purges_and_tries_once_more(self):
+        ok, order, err = self.run_webui_upload(
+            lambda dst, o: "no space" if dst.endswith("index-new.js.gz") and "purge index-old.js.gz" not in o else None)
+        self.assertTrue(ok, err)
+        bundle = [i for i, o in enumerate(order) if o.endswith("index-new.js.gz")]
+        self.assertEqual(len(bundle), 2, order)
+        self.assertLess(bundle[0], order.index("purge index-old.js.gz"), order)
+        self.assertLess(order.index("purge index-old.js.gz"), bundle[1], order)
+        self.assertGreater(order.index("/cache/www/index.html.gz"), bundle[1], order)
+        self.assertEqual(sum(o.startswith("purge") for o in order), 1, order)
+
+    def test_webui_asset_refused_for_room_twice_says_the_web_ui_does_not_load(self):
+        ok, order, err = self.run_webui_upload(lambda dst, _: "no space" if dst.endswith("index-new.js.gz") else None)
+        self.assertFalse(ok)
+        self.assertEqual(sum(o.endswith("index-new.js.gz") for o in order), 2, order)
+        self.assertFalse([o for o in order if "index.html" in o], order)
+        self.assertIn("does not load until a deploy gets through", err)
+
+    def test_webui_page_refused_keeps_the_old_assets(self):
+        ok, order, err = self.run_webui_upload(lambda dst, _: "no space" if dst.endswith("index.html.gz") else None)
+        self.assertFalse(ok)
+        self.assertFalse([o for o in order if o.startswith("purge")], f"old assets purged: {order}")
+        self.assertIn("keeps its old web UI", err)
+
+    def test_ssh_calls_end_when_the_hub_goes_silent(self):
+        cmd = self.make().get_ssh_cmd("true")
+        joined = " ".join(cmd)
+        self.assertIn("ServerAliveInterval=5", joined)
+        self.assertIn("ServerAliveCountMax=2", joined)
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

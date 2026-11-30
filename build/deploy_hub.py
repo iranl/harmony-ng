@@ -220,6 +220,9 @@ class HubDeployer:
             "-o", "BatchMode=yes",
             *ssh_hostkeys.ssh_options(self.hub_host),
             "-o", "ConnectTimeout=5",
+            # ConnectTimeout covers the connection and the banner only: a Hub that freezes in the
+            # middle of a call ends it after 10 s (exit 255) instead of leaving ssh waiting
+            "-o", "ServerAliveInterval=5", "-o", "ServerAliveCountMax=2",
         ]
         if self.ssh_key and os.path.isfile(self.ssh_key):
             cmd.extend(["-i", self.ssh_key])
@@ -295,6 +298,69 @@ class HubDeployer:
         tools)."""
         base = self.script_dir if self.bundle_layout else self.repo_root
         return next((p for p in (self.bin_dir / "busybox", base / "tools" / "bin" / "busybox") if p.is_file()), None)
+
+    def purge_obsolete_assets(self) -> None:
+        """Remove the Hub's web UI assets that the build being deployed no longer has."""
+        remote_assets_res = self.run_ssh("for f in /cache/www/assets/*; do [ -f \"$f\" ] && echo \"${f##*/}\"; done; true")
+        for r_file in remote_assets_res.stdout.splitlines():
+            r_file = r_file.strip()
+            if r_file and not (self.www_dir / "assets" / r_file).is_file():
+                if self.dry_run:
+                    print(f"    -> Would purge obsolete asset: {r_file}")
+                else:
+                    print(f"    [-] Purging obsolete asset: {r_file}")
+                    self.run_ssh(f"rm -f '/cache/www/assets/{r_file}' 2>/dev/null || true")
+
+    def deploy_webui_files(self) -> bool:
+        """Upload the web UI: the assets, then the page itself (index.html*), then the purge of the
+        old assets. With --webui-only the services keep running, and a page loaded during the
+        upload still finds the bundle its index.html names.
+
+        The page goes up only once every asset is there, and the old assets go only once the page
+        is there: a failed upload leaves the Hub with its whole old web UI. An asset refused for
+        room on /cache purges the old assets first and is tried once more (the room the old bundle
+        held, as before this order); after that the old page has no bundle until a deploy gets
+        through, and the output says so."""
+        files = sorted(
+            (pathlib.Path(root) / f for root, _, names in os.walk(self.www_dir) for f in names),
+            key=lambda w: w.relative_to(self.www_dir).as_posix())
+        is_page = lambda w: w.parent == self.www_dir and w.name.startswith("index.html")
+        purged = False
+        for wfile in [w for w in files if not is_page(w)]:
+            dst = f"/cache/www/{wfile.relative_to(self.www_dir).as_posix()}"
+            failures = len(self.deploy_failures)
+            if self.deploy_file_if_changed(wfile, dst, "644"):
+                continue
+            if purged or self.deploy_failures[failures:] != [f"{dst} (no space)"]:
+                continue
+            print("       Purging the old web UI assets to make room, then trying again.")
+            self.purge_obsolete_assets()
+            purged = True
+            del self.deploy_failures[failures:]
+            self.deploy_file_if_changed(wfile, dst, "644")
+
+        www_failed = any(f.startswith("/cache/www/") for f in self.deploy_failures)
+        if www_failed:
+            if purged:
+                print("    [-] Web UI: the old assets were purged for room and the new ones are not all there: "
+                      "the web UI does not load until a deploy gets through. Free space on /cache and deploy again.",
+                      file=sys.stderr)
+            else:
+                print("    [-] Web UI: an asset was not deployed, so the page and the old assets were left alone: "
+                      "the Hub keeps its whole old web UI.", file=sys.stderr)
+            return False
+
+        for wfile in [w for w in files if is_page(w)]:
+            self.deploy_file_if_changed(wfile, f"/cache/www/{wfile.name}", "644")
+        if any(f.startswith("/cache/www/") for f in self.deploy_failures):
+            print("    [-] Web UI: the page was not deployed"
+                  + (" after the old assets were purged for room: the web UI does not load until a deploy "
+                     "gets through. Free space on /cache and deploy again." if purged else
+                     ", so the old assets were left alone: the Hub keeps its old web UI."), file=sys.stderr)
+            return False
+        if not purged:
+            self.purge_obsolete_assets()
+        return True
 
     def deploy_file_if_changed(self, src: pathlib.Path, dst: str, perm: str = "755", selftest: str = "") -> bool:
         """Upload src to dst when the MD5 differs. selftest: shell run on the uploaded copy ($s) before
@@ -941,27 +1007,7 @@ class HubDeployer:
         if self.dry_run and not self.www_dir.is_dir():
             print(f"    [dry-run] {self.www_dir} does not exist: web UI files not compared")
         else:
-            # The web UI files, the page itself (index.html*) last, then the purge of the old
-            # assets: with --webui-only the services keep running, and a page loaded during the
-            # upload still finds the bundle its index.html names
-            uploads = sorted(
-                (pathlib.Path(root) / f for root, _, files in os.walk(self.www_dir) for f in files),
-                key=lambda w: (w.parent == self.www_dir and w.name.startswith("index.html"),
-                               w.relative_to(self.www_dir).as_posix()))
-            for wfile in uploads:
-                rel = wfile.relative_to(self.www_dir).as_posix()
-                self.deploy_file_if_changed(wfile, f"/cache/www/{rel}", "644")
-
-            # Purge obsolete assets on Hub
-            remote_assets_res = self.run_ssh("for f in /cache/www/assets/*; do [ -f \"$f\" ] && echo \"${f##*/}\"; done; true")
-            for r_file in remote_assets_res.stdout.splitlines():
-                r_file = r_file.strip()
-                if r_file and not (self.www_dir / "assets" / r_file).is_file():
-                    if self.dry_run:
-                        print(f"    -> Would purge obsolete asset: {r_file}")
-                    else:
-                        print(f"    [-] Purging obsolete asset: {r_file}")
-                        self.run_ssh(f"rm -f '/cache/www/assets/{r_file}' 2>/dev/null || true")
+            self.deploy_webui_files()
 
         # Icon archive
         if not self.icons_tar.is_file() and self.dry_run:
@@ -1026,7 +1072,8 @@ class HubDeployer:
             return False
 
         if self.deploy_failures:
-            print("[-] These files were not deployed; Hub runs with old copies:", file=sys.stderr)
+            print("[-] These files were not deployed (the Hub keeps its old copies, except as said above "
+                  "for the web UI):", file=sys.stderr)
             for f in self.deploy_failures:
                 print(f"    {f}", file=sys.stderr)
             return False
