@@ -2016,6 +2016,10 @@ the answer is `{"ok": true, "remote": {"name": "Homatics B25", "bdaddr": ""}, "a
 Saves BLE remote button mapping JSON. The body is stored as the file itself, so it must be one JSON object of less than 262144 bytes (256 KB, what the readers load): `400` otherwise, `413` when larger; the stored mapping is then kept.
 - **Response `200 OK`**: `{"ok": true}`; `500` when the file could not be written.
 
+#### `POST /api/remote-mapping-clear`
+Completely clears BLE remote button mappings. Preserves remote device info (`name`, `bdaddr`) in `bt_remote_map.json`, resets `activities: {}`, and triggers `hub_send_btstack_cmd("reload_map")`.
+- **Response `200 OK`**: `{"ok": true}`; `500` when the file could not be written.
+
 ### 6.8 Bluetooth Mouse
 #### `POST /api/bt-mouse` or `POST /api/v1/bt/mouse`
 Sends one mouse report to a Bluetooth host. Open to the `user` role (11.5).
@@ -2455,6 +2459,18 @@ Copies entire button mapping configuration from one remote slot to another.
   }
   ```
 - **Response `500`**: the destination file could not be written.
+
+#### `POST /api/rf-mapping-clear?slot={1..6}`
+Completely clears physical RF remote button mapping for a slot. Atomically writes `{"activities":{},"devices":{}}` to `/data/harmony/remote_slot<N>_map.json` and marks the slot as waiting for a push (`sync_pending`, 7.1).
+- **Query Parameters**: `slot` (1 to 6, default 1). May also be given in a JSON body (`{"slot": 1}`).
+- **Response `200 OK`**:
+  ```json
+  {
+    "ok": true,
+    "slot": 1
+  }
+  ```
+- **Response `500`**: the file could not be written.
 
 #### `POST /api/ui-remote-layout`
 Saves virtual remote keypad layout for WebUI and Android App. The body must be one JSON object of less than 262144 bytes (256 KB): `400` otherwise, `413` when larger; the stored layouts are then kept. The body is stored as sent in `/data/harmony/web_remote_layouts.json`. `GET /api/ui-remote-layout` returns the stored file, or `{"ok": true, "layouts": {}}` when there is none.

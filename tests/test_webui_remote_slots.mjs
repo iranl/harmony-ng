@@ -131,5 +131,64 @@ await t.check('new UI: no device bindings for a remote without a screen', async 
   editor.element.remove();
 });
 
+await t.check('legacy UI: clear map buttons exist in HTML and wired in events', async () => {
+  const html = readFileSync(new URL('../android-app/index.html', import.meta.url), 'utf8');
+  assert.match(html, /id="remoteClearMapBtn"/);
+  assert.match(html, /id="b25ClearMapBtn"/);
+
+  const actionsSrc = readFileSync(new URL('../android-app/src/app/app_events_actions.js', import.meta.url), 'utf8');
+  assert.match(actionsSrc, /getElementById\('remoteClearMapBtn'\)\?\.addEventListener\('click', \(\) => this\.clearAllRemoteMappings\(\)\)/);
+  assert.match(actionsSrc, /getElementById\('b25ClearMapBtn'\)\?\.addEventListener\('click', \(\) => this\.clearAllB25Mappings\(\)\)/);
+});
+
+await t.check('client API: clearRFMapping and clearRemoteMappings send POST and support fallback', async () => {
+  const client = new HarmonyClient();
+  const calls = [];
+  client.request = async (path, opts) => {
+    calls.push({ path, opts });
+    if (path.includes('throw-404')) {
+      const err = new Error('Not found');
+      err.status = 404;
+      throw err;
+    }
+    return { ok: true };
+  };
+  client.postJson = async (path, data) => {
+    calls.push({ path, data });
+    return { ok: true };
+  };
+
+  // Normal RF clear
+  await client.clearRFMapping(2);
+  assert.equal(calls[0].path, '/api/rf-mapping-clear?slot=2');
+  assert.equal(calls[0].opts?.method, 'POST');
+
+  // Normal BT remote clear
+  await client.clearRemoteMappings();
+  assert.equal(calls[1].path, '/api/remote-mapping-clear');
+  assert.equal(calls[1].opts?.method, 'POST');
+
+  // Fallback on 404
+  client.request = async (path) => {
+    const err = new Error('Not found');
+    err.status = 404;
+    throw err;
+  };
+  await client.clearRFMapping(3);
+  assert.equal(calls[2].path, '/api/rf-mapping-save?slot=3');
+  assert.deepEqual(calls[2].data, { activities: {}, devices: {} });
+
+  await client.clearRemoteMappings();
+  assert.equal(calls[3].path, '/api/remote-mapping-save');
+  assert.deepEqual(calls[3].data, { remote: { name: 'Homatics B25', bdaddr: '' }, activities: {} });
+});
+
+await t.check('new UI: buttons view includes clear map button', async () => {
+  const editor = createButtonEditor();
+  const clearBtn = editor.element.querySelector('.btn-danger');
+  assert.ok(clearBtn, 'danger clear button rendered in new UI toolbar');
+  assert.match(clearBtn.textContent, /Clear/i);
+});
+
 console.warn = quietWarn;
 t.finish();

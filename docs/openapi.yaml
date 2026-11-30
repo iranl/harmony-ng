@@ -2676,6 +2676,22 @@ paths:
         '500':
           description: The file could not be written
 
+  /api/remote-mapping-clear:
+    post:
+      tags:
+        - Bluetooth HID
+      summary: Clear BLE remote button bindings
+      description: Preserves remote device info (name, bdaddr) in bt_remote_map.json, resets activities to empty, and reloads the map in hub_btstack.
+      responses:
+        '200':
+          description: Mapping cleared
+          content:
+            application/json:
+              example:
+                ok: true
+        '500':
+          description: The file could not be written
+
   /api/rf:
     get:
       tags:
@@ -3774,6 +3790,32 @@ paths:
                 to: 2
         '500':
           description: The copy could not be written
+
+  /api/rf-mapping-clear:
+    post:
+      tags:
+        - RF & Remote
+      summary: Clear physical remote button mapping for a slot
+      description: Atomically resets remote_slot<N>_map.json to empty activities and devices. The slot is marked as waiting for an RF configuration push.
+      parameters:
+        - name: slot
+          in: query
+          required: false
+          schema:
+            type: integer
+            enum: [1, 2, 3, 4, 5, 6]
+            default: 1
+          description: Remote slot to clear
+      responses:
+        '200':
+          description: Mapping cleared
+          content:
+            application/json:
+              example:
+                ok: true
+                slot: 1
+        '500':
+          description: The file could not be written
 
   /api/mqtt-status:
     get:

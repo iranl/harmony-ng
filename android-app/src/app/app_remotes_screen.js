@@ -574,6 +574,31 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
     }
   }
 
+  async clearAllRemoteMappings() {
+    const slot = this.selectedRemoteSlot || 1;
+    const ok = await showConfirm(
+      tf('clear_slot_mappings_confirm', { slot }, `Are you sure you want to completely clear all button mappings for Remote Slot ${slot}?`),
+      { title: t('clear_remote_mappings', 'Clear Remote Mappings'), okText: t('clear', 'Clear') }
+    );
+    if (!ok) return;
+
+    const btn = document.getElementById('remoteClearMapBtn');
+    try {
+      if (btn) btn.disabled = true;
+      await this.client.clearRFMapping(slot);
+      this.remoteMapData = { activities: {}, devices: {} };
+      this.remoteMapLoadError = null;
+      this.updateRemoteButtonStates();
+      this.selectRemoteButton(this.remoteSelectedBtn || 'Select', false);
+      this.renderRemoteScreenButtons();
+      showToast(t('remote_map_cleared', 'Remote mappings cleared completely.'), 'success');
+    } catch (err) {
+      showToast((t('save_failed') || 'Failed: ') + (err.message || err), 'danger');
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+
   async pushRemoteConfiguration() {
     const btn = document.getElementById('remotePushRemoteBtn');
     try {
