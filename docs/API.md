@@ -225,7 +225,7 @@ ext4 stick on the Hub's USB port (in host mode, through a USB hub cable) holds t
 writable layer and `/cache`: settings, icons and plugins, with room to spare. The flash keeps the
 boot state (`/cache/kernel6`: flags, a staged root file system) and the data as they were at the
 set-up. Without the stick at boot the Hub starts in rescue mode (Wi-Fi, SSH and the USB network,
-no HarmonyNG). While the stick is used the port stays in host mode (no USB device side).
+no Harmony-NG). While the stick is used the port stays in host mode (no USB device side).
 - **Response `200 OK`**:
   ```json
   {"ok": true, "mode": "usb", "device": "/dev/sda1", "total_kb": 7800000, "free_kb": 7700000,
@@ -241,7 +241,8 @@ no HarmonyNG). While the stick is used the port stays in host mode (no USB devic
 #### `POST /api/usb-storage`
 - **Body**: `{"action": "scan" | "setup" | "disable"}`.
   - `scan` switches the USB port to host mode (the USB device side, such as a network to a PC,
-    goes) and lists the disks.
+    goes) and lists the disks. The port stays in host mode until the next boot (a services
+    restart leaves it as it is), also after a `setup` that failed.
   - `setup` with `"device"` (a disk from `disks`, `/dev/sdX` or `/dev/sdXN`) and `"confirm": true`:
     stops the Hub services, **erases** that disk, formats it as ext4, copies the data and cache to
     it and restarts the Hub onto it.
@@ -581,6 +582,13 @@ Returns running version, commit hash, build date, architecture, and whether an u
     "release_url": "https://github.com/iranl/harmony-ng/releases/tag/v1.0.4",
     "next_major_version": "",
     "channel": "stable",
+    "channel_value": "stable",
+    "channel_pr": null,
+    "channel_branch": null,
+    "dev_channel_available": true,
+    "dev_channel_allowed": true,
+    "dev_channel_refusal": null,
+    "build": {"kind": "release", "dev": false, "pr": null, "branch": null, "commit": "a1b2c3d", "version": "1.0.4"},
     "updating": false,
     "update_state": "idle"
   }
@@ -594,8 +602,28 @@ Returns running version, commit hash, build date, architecture, and whether an u
   the version (`release.json` is not signed, and counts only when its `version` is the one found).
   `next_major_version` is the next major release (v4, the Linux 6.18 system) when the v3 branch
   names one in `VERSION_V4` (it has a branch of its own, `ota4`), else `""`: shown, and installed
-  with the release bundle only. `channel` is the update channel (`stable` or `beta`,
-  `POST /api/update-channel`).
+  with the release bundle only. `channel` is the update channel (`POST /api/update-channel`):
+  `stable`, `beta`, or a development channel (2.4) `nightly`, `pr` or `branch`; `channel_value` is
+  its canonical value (`stable`, `beta`, `nightly`, `pr:317`, `branch:fix-x`), `channel_pr` the pull
+  request number and `channel_branch` the branch folder name (else `null`). On a development
+  channel `release_url` is the pull request page, the commits of `main`, or on a branch channel the
+  commit of the installed build of that branch (`https://github.com/iranl/harmony-ng/commit/<sha>`,
+  from its signed manifest, which `update.sh` keeps in `/data/harmony/installed_build`), else the
+  repository's branch list (the channel value is the folder name, `/` as `-`); a development build
+  has no release page. `next_major_version` is `""`.
+  `dev_channel_available`: the firmware has a development key (it can follow development builds);
+  `dev_channel_allowed`: a development channel may be chosen now (a key and authentication on);
+  `dev_channel_refusal`: why not, else `null`. `build` is the build this firmware is, set when it
+  was compiled: `kind` `release`, or `nightly`, `pr`, `branch` for a development build (`dev`
+  `true`: its version has a fourth field, `x.y.z.N`), `pr` or `branch` for those kinds, the
+  `commit` and the `version`.
+
+  `update_available` follows the same rule as `update.sh` (`payload/source/ota_channel.h`,
+  `ota_offer_rule`): a newer version (every field compared: `4.0.0 < 4.0.0.57 < 4.0.1`); back from a
+  development build on `stable` or `beta`, the release of its base or a newer one (`4.0.0` over
+  `4.0.0.57`, a lower version); on a development channel right after the change (the one-shot
+  marker, 2.4), any other build of that channel, also an older one. A client that compares versions
+  itself misses the way back: use `update_available`.
 
   `update_state` is the state of the last `POST /api/update-apply` since the Hub started:
   - `running`: `update.sh apply` downloads and installs (`/tmp/hub_updating.flag` exists and the
@@ -603,12 +631,11 @@ Returns running version, commit hash, build date, architecture, and whether an u
     `update_step` is the last line of its output, untranslated, when it has one.
   - `restarting`: the update is installed and the Hub services restart (`init.sh restart`, no
     reboot; the Linux 6.18 kernel step reboots instead); until then the old daemon answers.
-    `update_target` is the version installed. A repair of the running version (the same version
-    again after a failed kernel write, `kernel_incomplete`) reports `restarting` too, with
-    `update_target` equal to `current_version`; only an older target reports `idle`. The state
-    ends when the new daemon starts (it removes the state file before it answers anything), or
-    after 10 minutes of uptime when none starts: from then on `current_version` tells whether the
-    new version runs.
+    `update_target` is the version installed: newer, the same (a repair of the running version
+    after a failed kernel write, `kernel_incomplete`: `update_target` equals `current_version`) or
+    lower (back from a development build); all three report `restarting`. The state ends when the
+    new daemon starts (it removes the state file before it answers anything), or after 10 minutes
+    of uptime when none starts: from then on `current_version` tells whether the new version runs.
   - `failed`: the update ended with an error and nothing or not all was installed. `update_error`
     is its first error line (`[-] ...`, the cause), untranslated. Every failed run ends with
     `[-] The software update ended with exit code N.`, which is the only one when the run was
@@ -677,7 +704,8 @@ Checks for newer release bundles (also answered as `/api/update-check-state`).
   - `token`: sent as `Authorization: token <token>` with every download (a private repository).
     Letters, digits, `-` and `_` only, else ignored.
   - `remote_version` (or `version`): a version the client already knows; the Hub then stores it
-    as the latest version and downloads nothing.
+    as the latest version and downloads nothing. Ignored on a development channel and while a
+    development build runs (2.4): the Hub runs its own check (a client's version is a release).
 - **Response `200 OK`**:
   ```json
   {
@@ -694,18 +722,25 @@ Checks for newer release bundles (also answered as `/api/update-check-state`).
   }
   ```
   For a release that is not installed online (`ota_installable` false, see 2.1), `message` says
-  so and names `release_url`.
+  so and names `release_url`. On a development channel while authentication is off: `403`,
+  `{"ok": false, "status": "auth_required", "error": "Enable authentication ..."}` (2.4).
 
 #### `POST /api/update-channel`
 Chooses the releases the update check and the online update follow (admin):
-`{"channel": "stable"}` (the default: full releases, branch `ota4`) or `{"channel": "beta"}` (the
-newer of branch `ota-beta`, the pre-releases and drafts, which are tested less, and branch `ota4`).
+`{"channel": "stable"}` (the default: full releases, branch `ota4`), `{"channel": "beta"}` (the
+newer of branch `ota-beta`, the pre-releases and drafts, which are tested less, and branch `ota4`),
+or a development channel (2.4): `{"channel": "nightly"}`, `{"channel": "pr", "pr": 317}`,
+`{"channel": "branch", "branch": "fix-x"}`, or the value itself, `{"channel": "pr:317"}`.
 A pre-release of another major version on `ota-beta` is never followed (`ota-beta` carries the
 v4 pre-releases; v3 releases, on branch `ota`, have no beta); the legacy web UI shows the
 channel select from v4 on. The channel applies to the
-default source only: a custom source is followed as it is. A change
-clears the stored latest version. Answers `{"ok": true, "channel": "beta"}`, or `400` for another
-value. A pre-release or draft published later as a full release goes to the stable channel
+default source only: a custom source is followed as it is (not on a development channel: 2.4). A
+change clears the stored latest version, the update flag and the last check (`update_state.conf`,
+whose source the remote update and the remote commands read). Answers `{"ok": true, "channel":
+"beta", "channel_value": "beta", "channel_pr": null, "channel_branch": null}`; `400` for another
+value, and for a development channel on a firmware without a development key; `403` for a
+development channel while authentication is off; `409` while an update runs or the services
+restart after one. The same as the command-channel action `update_channel` (10.6a). A pre-release or draft published later as a full release goes to the stable channel
 unchanged (`.github/workflows/release-promote.yml`: branch `ota4` with the `VERSION_V4` pointer on
 `ota` for a v4 release, `ota` for a v3 one), unless the stable branch holds the same or
 a newer release. Back on stable after installing a newer pre-release, the Hub stays on it (nothing older
@@ -713,13 +748,15 @@ is offered) until a full release passes it.
 
 ### 2.3 Apply Update
 #### `POST /api/update-apply`
+On a development channel while authentication is off: `403` with `"status": "auth_required"`,
+nothing started (2.4).
 Executes `/data/harmony/update.sh` in the background and restarts services.
 - **Request Body** (optional): `{"repo": "...", "token": "..."}`, the same fields and checks as
   `update-check`. `repo` chooses the server the new firmware is downloaded from, so like every
   route that changes the Hub this one is for admins once authentication is on (11.5). With
   authentication off (the default after install) any client on the LAN may call it.
 - **Signed releases only**: the update source (the official `ota4` branch, or `repo`) must publish `manifest.json` and `manifest.json.sig`, the Ed25519 signature of the manifest by a release key built into the Hub firmware (`payload/source/ota_keys.h`). `update.sh` checks the signature with `hub_util ota-verify`, takes the version from the signed manifest, and installs a file only when its SHA-256 matches the manifest. Without a valid signature nothing is changed, whatever server `repo` names. Downloads use `hub_fetch`, which checks the server certificate against the CA bundle (`/data/harmony/cacert.pem`); a Hub without `hub_fetch` (the first update from an older release) or without the bundle falls back to BusyBox `wget`, which checks no certificate. The signature check does not depend on TLS either way. When the certificate check fails, a file the signature covers (the manifest, its signature, the package and the files checked against the manifest) is fetched again without it and without the token of a private source, and the signature decides; the version check (`VERSION` files, the GitHub release list) is not fetched that way, since nothing signs it, and fails instead.
-- **Services restart, no reboot**: once every file is installed, `update.sh` restarts the Hub services with `init.sh restart`, as `build/deploy_hub.py` does by default. An update has no kernel modules. Waiting for the next boot: a new `rcS.local`, the running SSH server (it keeps its old binary) and the USB port mode chosen at boot. `update.sh` removes what a reboot used to clear and the new daemon would reuse: the icons extracted from the old `icons.tar.gz` (`/tmp/www/assets/icons`) and a remote image kept for a resume (`/tmp/remote_ui.ota.gz`, `/tmp/remote_manifest.json*`). Without an executable `init.sh` it reboots the Hub (`safe_reboot.sh`) instead.
+- **Services restart, no reboot**: once every file is installed, `update.sh` restarts the Hub services with `init.sh restart`, as `build/deploy_hub.py` does by default. An update has no kernel modules. The restart starts the network monitor again from the new `network_monitor.sh`, and leaves Wi-Fi, DHCP and the USB port as they are. Waiting for the next boot: a new `rcS.local`, the running SSH server (it keeps its old binary), the network boot itself (`network_manager.sh boot`: the USB port probe, the USB port mode chosen at boot, the start of Ethernet over USB). `update.sh` removes what a reboot used to clear and the new daemon would reuse: the icons extracted from the old `icons.tar.gz` (`/tmp/www/assets/icons`) and a remote image kept for a resume (`/tmp/remote_ui.ota.gz`, `/tmp/remote_manifest.json*`). Without an executable `init.sh` it reboots the Hub (`safe_reboot.sh`) instead.
 - **Not during an activity switch**: the update ends with a services restart, which must not cut an activity switch in the middle. While a switch runs, a request is queued behind it, or the steps after the switch point are still being sent, the request is refused with **`409 Conflict`** and starts nothing:
   ```json
   {"ok": false, "status": "activity_switch", "error": "An activity switch is running: start the update again when it has finished",
@@ -735,6 +772,60 @@ Executes `/data/harmony/update.sh` in the background and restarts services.
   }
   ```
 - **Response `409 Conflict`**: `{"ok": false, "status": "busy", "error": "A software update is already running"}` while an update started earlier is still running or the services restart after it (`update_state` `running` or `restarting`, 2.1). `update.sh apply` also runs only once at a time.
+
+### 2.4 Development builds (nightly, pull request and branch builds)
+Untested builds a maintainer publishes for testing (`docs/DEV_BUILDS.md`): the nightly build of
+`main`, the build of one pull request at one commit, the build of one branch. v4 Hubs (the Linux
+6.18 system) only.
+- **Channels**: `nightly`, `pr:<N>` (1 to 999999), `branch:<folder>` (the branch name with `/` as
+  `-`: 1 to 64 of `A-Z a-z 0-9 . _ -`, starting with a letter or a digit, no `..`). The value is in
+  `/data/harmony/update_channel`; anything that is not a valid value is the stable channel.
+- **Source**: always the build's folder on the official branch `ota-dev`
+  (`https://raw.githubusercontent.com/iranl/harmony-ng/ota-dev/nightly`, `.../pr/317`,
+  `.../branch/fix-x`): a request's `repo`, the `update_repo` setting and the source of the last
+  check are not used, and no token is sent. Back on `stable` or `beta`, a source left in `ota-dev`
+  is not used either.
+- **Signature**: a development build is signed with a development key (`OTA_DEV_PUBKEYS` in
+  `payload/source/ota_keys.h`, never a release key). The Hub accepts it only on the channel its
+  signed manifest names (`"dev": {"channel": "pr:317", ...}`, compared byte for byte) and only for
+  its own system (`"platform": "v4"`). A release-signed manifest installs on every channel. A
+  firmware with no development key refuses every development build, and the routes refuse the
+  development channels (`400`). The same decision covers the remote image (`hub_rf`).
+- **Versions**: `x.y.z.N`: `x.y.z` is the release `main` was at when the build was made, `N` the
+  workflow's run number. A newer build is offered on its channel; an older one only right after a
+  channel change (the one-shot marker `/data/harmony/update_channel_switch`, written by the
+  change, removed by the next good update or by a check that finds the channel's published build
+  not older than the installed one), and only when the development key signed it. Back on
+  `stable` or `beta` the release of the build's base, or a newer one, is offered and installed.
+- **Authentication**: while authentication is off every client on the LAN is an admin, so the
+  development channels (`POST /api/update-channel`), the build list, and check and apply on a
+  development channel answer `403` until it is on (the rule of the plugin routes). The WebSocket
+  and MQTT actions follow the same rule. Turning authentication off (or removing the last account)
+  sets a development channel back to `stable`, and so does a daemon start with authentication off.
+- **Certificates**: on a development channel the check, the apply and the build list need
+  `hub_fetch` (the certificate check): the `VERSION` file and the list are not signed.
+- **Remotes**: a remote reports three version fields; after a good RF update `hub_rf` keeps the
+  full version it sent (`ota_sent` in `GET /api/rf/status`, 7.1). The remote image is offered
+  (`slots[].ota_available`) when it is newer, or when it differs and either side is a development
+  build. The remote's own update mark does not show development builds: start their RF update from
+  the web UI. A Hub update first: the remote image must be the Hub's version.
+
+#### `GET /api/update-dev-builds`
+The published development builds for this Hub's system (admin; `403` while authentication is off,
+`400` without a development key). Runs `update.sh dev-list`, which fetches `index.json` of
+`ota-dev`; the list is not signed, so every field is checked here and only those are passed on:
+- **Response `200 OK`**:
+  ```json
+  {"ok": true, "platform": "v4", "builds": [
+    {"kind": "pr", "channel": "pr:317", "pr": 317, "folder": null, "branch": null,
+     "title": "fix(rf): ...", "version": "4.0.0.58", "sha": "0123456789abcdef0123456789abcdef01234567",
+     "built_at": "2026-11-29T02:30:00Z", "size": 9000000, "installed": false, "selected": true}]}
+  ```
+  An entry of another platform, of another kind, whose channel does not match its kind, or whose
+  version has no fourth field is left out; `title` and `branch` lose their control characters and
+  are cut at 200 bytes (never inside a character); a `sha`, `built_at` or `size` that is not valid
+  is `null`. Pull request titles are text from anyone: show them as text, never as HTML. At most
+  64 entries. `502` when the list cannot be fetched or is not valid.
 
 ---
 
@@ -773,7 +864,8 @@ Returns all registered devices and basic commands from `/data/harmony/config/dev
   ```
   The object is `devices.json` as the Hub stores it. Every device has the fields above, and `icon`
   when one was set. By kind of device:
-  - infrared (every `type` that is not Bluetooth or MQTT): `controlPort` (the IR port mask, 0 to 7),
+  - infrared (every `type` that is not Bluetooth or MQTT): `controlPort` (the IR port mask, 0 to 7:
+    bit 0 is the Hub internal emitter, bit 1 is precision blaster jack 1, bit 2 is jack 2),
     `pressMinRepeats` when set (3.2), and `repeats` in each command. A command has `port` (1 to 7) only when it has its own Emitter
     Port, which a send uses instead of `controlPort`. `"commandPorts": 1` at the top marks a file
     whose command ports were set that way: in a file without it, every command's `port` is a copy
@@ -1244,7 +1336,8 @@ Switches to or starts the target activity sequence.
 - **With `"dry_run": true`** nothing is sent and nothing changes: the answer is the plan of the
   switch instead of `success` and `state`. `type` is the step type as a number (`0` a delay, `2` a
   device command, `4` the point where the activity counts as switched), `delayMs` the time the
-  step takes, `switchedDurationMs` the time until that point, `backgroundSteps` the steps of a
+  step takes (a step with a `hold`, 4.6, also has `holdMs`: the key is held that long before its
+  delay runs), `switchedDurationMs` the time until that point, `backgroundSteps` the steps of a
   sequence that follow its `Switched` step and `trueEndMs` the time until the last of them:
   ```json
   {
@@ -1324,12 +1417,41 @@ Saves activity configuration with start and stop sequence steps.
   - `deviceIds` (also `devices`): the devices of the activity, as a list or as text separated by
     commas. When left out, the list is built from the devices named in the two sequences.
   - Steps are stored in one form, each with `type`, `command` and `deviceId`. Types: `Command` (a
-    device command, with an optional `delay` after it), `BTCommand` (a Bluetooth command: also any
+    device command, with an optional `delay` after it, and an optional `hold`: how long the key is
+    held, in ms, 0 to 10000; without it the key is tapped), `BTCommand` (a Bluetooth command: also any
     command that starts with `HID:` or `BT:`), `Delay` (`delay` in ms; 1000 when left out) and
     `Switched` (the point from which the activity counts as switched, see 4.2 `busy`; the steps
     after it are sent in the background). `delay` is 0 to 120000 ms (a larger value is lowered to
     120000). A step without a command and without a delay is dropped.
-  - A sequence may also be given as text, one step per line: `Type|deviceId|command|delay`.
+  - A sequence may also be given as text, one step per line: `Type|deviceId|command|delay|hold`
+    (`hold` optional).
+  - A `Command` step with a `hold` presses its key, keeps it down (a hold every 300 ms, so a held
+    infrared key keeps repeating) and releases it when the hold is up: the key is down at least
+    for the hold, and a little longer when another send waits its device gap at that moment (an
+    infrared key ends at the latest 600 ms after the hold). Its `delay` runs from the release, and
+    the next step comes after it. Each device holds one key at a time: a step that
+    holds a key of a device releases the key that device still holds, while a step after
+    `Switched` (sent in the background) can hold a key of another device at the same time. A
+    cancel, or a new transition, releases every key that is still held. Infrared has one
+    transmitter: a held infrared key ends when another infrared command goes out (a background
+    step to another infrared device, for example), and it is not started again for the rest of its
+    hold. Bluetooth also holds one key for all its hosts: any other Bluetooth key ends a held
+    Bluetooth key (another Bluetooth step, or a key pressed on the remote after `Switched`), and a
+    Bluetooth step that holds a key first releases the key another Bluetooth device holds. What
+    counts as Bluetooth is the command, as it is sent: a command of a Bluetooth device, or of a
+    combined device whose command has transport `bt`. An infrared command stays infrared, also on
+    a device that names a Bluetooth host (`bdaddr`) or on a combined device. The hold counts from
+    the moment the key goes down: when the step waits the device's `interDeviceDelay` or
+    `interKeyDelay` before its press (a command to another device just before), the key is still
+    down for the whole hold. After `Switched` the same holds when the step goes out late (another
+    send waited its gap just before): the steps after it move by that time too. A Bluetooth hold while the host's link is down (an activity start
+    that wakes the device) is sent as the wake key, a short tap once the link is up, not as a
+    hold: put a `Delay` step before the held step. A hold
+    on a Bluetooth device that a stop sequence switches off belongs before `Switched` or in the
+    device's `powerOffSequence`: after `Switched` its link may close under the held key. The
+    timing is the one of MQTT `send_command` with `hold_secs`. A `BTCommand` step (a raw `HID:` or `BT:` code) keeps no `hold`: hold the
+    device's command instead (a `Command` step of a Bluetooth device). The steps of a device's
+    `powerOnSequence` and `powerOffSequence` (3.2) take `hold` the same way.
 - **Response `200 OK`**: `{"ok": true, "message": "Activity saved successfully"}`
 - **Response `400`**: `{"ok": false, "message": "Failed to save activity"}` when the body is empty.
 - **Response `500`**: `{"ok": false, "error": "..."}` when `activities.json` could not be written
@@ -1358,8 +1480,12 @@ Executes a test sequence immediately without modifying activity state.
   }
   ```
 - **Response `200 OK`**: `{"ok": true, "executed": 2}`. The steps run before the answer is sent.
-  `sequence` is accepted for `steps`, also as text lines (4.6). Each delay is cut to 3000 ms. A
-  command step that also has a `delay` counts twice in `executed`.
+  `sequence` is accepted for `steps`, also as text: JSON text of the steps (what the web UIs send,
+  `JSON.stringify` of the list) when it starts with `[`, else text lines (4.6). Each delay is cut
+  to 3000 ms. A command step that also has a `delay` counts twice in `executed`. A `Command` step
+  with a `hold` (4.6) holds its key that long (at most 10000 ms) before the next step, so the
+  answer comes after every delay and hold: the web UIs wait 12 s plus the delays and holds of the
+  steps. A test runs for at most 300 s: the steps left after that are not sent.
 - **Error `400`**: more than 64 steps (`"Too many steps (limit 64)"`); nothing is run.
 
 ### 4.9 Activity Progress Webhook
@@ -2011,7 +2137,10 @@ Returns CC2544 radio state, paired remote slots, model identification, screen ca
 - `ota`: the state of the RF firmware update, the same object as `GET /api/rf/ota-status` (7.5).
 - The Hub has 6 remote slots (the CC2544 pipe table). Every slot is
   listed, in slot order, with every field; a slot without a remote has `"active": false`. `sw_version`: the remote software's version as it reported it (`"unknown"`
-  before its first report, `"N/A"` for a remote without a screen).
+  before its first report, `"N/A"` for a remote without a screen). `ota_sent`: the full version
+  the last RF update sent while the remote's three-field report matches its first three fields (a
+  development build has a fourth, 2.4), else `null`. `ota_available`: the Hub's remote image is
+  offered to this remote (newer; or another version when either side is a development build).
 - `slots[].link`: RF traffic with the remote since `hub_rf` started: protocol frames received, frames sent that wait for an ACK (resends included) and how many were ACKed, resends, sends the Hub's CC2544 refused (NAK), and seconds since the last frame from the remote (`-1` before the first).
 - `slots[].link.key_*`: key frames of a touchscreen remote since `hub_rf` started. A key frame is sent once, with no acknowledgement and no resend; a remote that numbers its key frames (`docs/HARMONY_RF_PROTOCOL.md`, `RF_MSG_BUTTON_PRESS`) lets the Hub count the ones that did not arrive. `key_events`: key frames received that carry a number. `key_events_lost`: numbers missing between them. The lost ones are split by what the frames around the gap show: `key_lost_press` (a hold or release arrived for a key whose press was not seen: the key did nothing or started late), `key_lost_release` (a key frame arrived while the key before it was still down: that key stayed down), `key_lost_other` (holds, or nothing to tell them by); the three add up to `key_events_lost`. All stay `0` for a remote that does not number its key frames (older remote software, Companion, Smart Control). Each gap is also one line in the Hub log: `[!] RF key events lost: slot 1, 2 missing before #57 (release DirectionRight)`. Like the other link counters they are read on request: a change does not send an `rf_status` event.
 
@@ -2621,7 +2750,7 @@ address that is not a valid IPv4 address is stored empty too; in `static` mode i
 `400` below). Send every field each time. The one exception is `usb_wifi_setup`: left out, it
 keeps its stored value (the web UIs send it only after reading the stored value, so an older client cannot turn it back on). The settings are
 applied (`network_manager.sh apply`) only when `apply` is `apply`, `1`, `reconfigure` or
-`restart`; without it they take effect at the next network restart.
+`restart`; without it they take effect at the next boot (a services restart does not run the network boot again), except what the network monitor reads from `ethernet.conf` at each of its 3 s cycles.
 - **Request Body**:
   ```json
   {
@@ -2943,6 +3072,19 @@ fields:
  "error": "An activity switch is running: start the update again when it has finished",
  "status": "activity_switch", "busy": true, "sending": true, "queued": null}
 ```
+`update_channel` is `POST /api/update-channel` (2.2; the same fields: `channel` with `pr` or
+`branch`, or a value such as `pr:317`) and answers with its fields (`channel`, `channel_value`,
+`channel_pr`, `channel_branch`), or its error code: admin only (a user-role token gets `403`), a
+development channel refused while authentication is off (`403`) or without a development key
+(`400`), `409` while an update runs. MQTT commands run as admin (the broker is trusted, the
+Hub's accounts do not count there), and the authentication rule applies to them too. Over MQTT a
+development channel is also refused (`403`) unless the Hub logs in to the broker with a user name
+and a password (MQTT settings): a broker without accounts lets every device on the network
+publish commands, like a Hub with authentication off. Going back to `stable` or `beta` over MQTT
+always works, and `update_apply` only installs what the channel already chosen offers.
+```json
+{"action": "update_channel", "channel": "pr", "pr": 317, "msgId": 44}
+```
 `update_status` is `GET /api/update-status` (2.1): it answers at once with that object's fields
 (`updating`, `update_state`, `update_run`, `update_step`, `update_target`, `update_error`, the versions) and
 runs nothing (no `update.sh`, no network). The same role as the REST route: admin (a user-role
@@ -3182,7 +3324,7 @@ also when it is stopped (TERM) or killed (`kill -9`, recorded by the parent shel
 comes between them (the update runs the installed `update.sh`: an update that starts from an
 older release can still show a short `idle` there); a good one goes `running`, `restarting`, then
 the new daemon starts at `idle`, also a repair of the running version (`update_target` equal to
-the running version). Same
+the running version) and a return from a development build (`update_target` lower). Same
 fields as `GET /api/status`: `updating`, `update_state`, `update_run` while the Hub has a record of
 the last apply (2.1: one id per apply, so the same failure twice is two events), `update_target`
 only while `restarting`, `update_error` only when `failed` (not `update_step`). The current state is also in the snapshot's

@@ -1,6 +1,6 @@
 # Harmony Touchscreen Remote - First Time Installation & Rooting Guide
 
-This guide covers initial USB rooting and installation of the **HarmonyNG** custom firmware (`remote_ui`) on the Logitech Harmony touchscreen remotes, such as the Harmony Elite 950 (Models N-R0007 / N-R0010), the Harmony Ultimate and the Harmony Pro 2400 Remote (Skin 116).
+This guide covers initial USB rooting and installation of the **Harmony-NG** custom firmware (`remote_ui`) on the Logitech Harmony touchscreen remotes, such as the Harmony Elite 950 (Models N-R0007 / N-R0010), the Harmony Ultimate and the Harmony Pro 2400 Remote (Skin 116).
 
 > [!NOTE]
 > **Harmony Pro 2400 Remote, Ultimate (Home) & Touch Compatibility**:
@@ -56,7 +56,7 @@ Without these copies `deploy_remote.py` installs no `/data/dropbear` and says no
 ## 2. Automated USB HID Rooting & Firmware Update
 
 > [!IMPORTANT]
-> **Up-to-Date Firmware Required**: HarmonyNG requires the latest official Logitech firmware (**v4.15.330** for Elite / Ultimate / 950). You do **not** need the proprietary Logitech desktop app or MyHarmony software. Our automated tooling checks, downloads, and flashes firmware directly over USB HID.
+> **Up-to-Date Firmware Required**: Harmony-NG requires the latest official Logitech firmware (**v4.15.330** for Elite / Ultimate / 950). You do **not** need the proprietary Logitech desktop app or MyHarmony software. Our automated tooling checks, downloads, and flashes firmware directly over USB HID.
 
 1. Connect the remote directly to your host PC via Micro-USB (bottom port).
 2. Check USB connection and driver status at any time:
@@ -67,7 +67,7 @@ Without these copies `deploy_remote.py` installs no `/data/dropbear` and says no
    # Or from extracted release zip (there the tool is tools/setup_remote.py, in every command of this guide):
    python tools/setup_remote.py --check-usb
    ```
-3. Root the remote (step 1 installs no HarmonyNG program yet, so the backup of section 3 still sees the stock files):
+3. Root the remote (step 1 installs no Harmony-NG program yet, so the backup of section 3 still sees the stock files):
    ```bash
    python remote/setup_remote.py --step 1
    ```
@@ -115,7 +115,7 @@ The tool automatically:
 
 ## 3. Stock Remote Backup (Automatic)
 
-As soon as SSH is up, `setup_remote.py` saves `/data`, `/opt/luadraws` and `/etc` of the remote to `backups/remote/remote_backup_<timestamp>.tar`, before the HarmonyNG runtime is installed. The first backup is also kept as `backups/remote/golden_remote_backup.tar`, which later runs never overwrite.
+As soon as SSH is up, `setup_remote.py` saves `/data`, `/opt/luadraws` and `/etc` of the remote to `backups/remote/remote_backup_<timestamp>.tar`, before the Harmony-NG runtime is installed. The first backup is also kept as `backups/remote/golden_remote_backup.tar`, which later runs never overwrite.
 
 The stock BusyBox on the Elite, 950, Touch and Ultimate has no `tar`. The tool copies the project's own ARM BusyBox to `/tmp/busybox` (RAM) for the backup and removes it afterwards; nothing is written to flash. It looks for that BusyBox in `bin/` of the release bundle or in `remote/bin/` after `./build/build_busybox.sh arm`.
 
@@ -134,7 +134,7 @@ Every rooted remote answers at `192.168.2.1` and gets a new SSH host key when it
 
 ---
 
-## 4. Deploy HarmonyNG Firmware
+## 4. Deploy Harmony-NG Firmware
 
 Run the deployment script to push `remote_ui` (touch UI & framebuffer engine) to the remote:
 
@@ -201,7 +201,7 @@ To reset the remote to factory state without SSH or even if userland software is
 
 ### Software Stock Revert (Over SSH / USB Network)
 
-To cleanly remove HarmonyNG software and restore stock Logitech binaries over SSH. Every way below, and Settings > Factory Reset on the remote, runs the same script, `remote/factory_reset.sh` (on the remote `/data/factory_reset.sh`). It deletes the remote's settings, the Hub's activity and device names stored on it, its logs and SSH access (authorized keys and host keys); the RF pairing with the Hub is kept by the radio chip, and the stock firmware's own data (`/data/resources`) stays. The hardware button combination above wipes everything.
+To cleanly remove Harmony-NG software and restore stock Logitech binaries over SSH. Every way below, and Settings > Factory Reset on the remote, runs the same script, `remote/factory_reset.sh` (on the remote `/data/factory_reset.sh`). It deletes the remote's settings, the Hub's activity and device names stored on it, its logs and SSH access (authorized keys and host keys); the RF pairing with the Hub is kept by the radio chip, and the stock firmware's own data (`/data/resources`) stays. The hardware button combination above wipes everything.
 
 ```bash
 # Using Python:
@@ -215,7 +215,7 @@ Both ask for a typed word before they change anything: `tools/factory_reset.py` 
 (`--force` skips the question), `deploy_remote.py --factory-reset` for `RESET`.
 
 Both stop the runtime, put back the stock boot script (the saved original, or a clean one), make
-the stock programs executable again, remove the HarmonyNG files and links and reboot. SSH access
+the stock programs executable again, remove the Harmony-NG files and links and reboot. SSH access
 goes with them (the Dropbear files and the boot trigger `/etc/tdeenable`): to get it back, root
 the remote again (section 2).
 
@@ -236,7 +236,7 @@ The Harmony Elite features a **128 MB NAND Flash** with 64 MB mobile DDR RAM:
 | `nand0,2` | `/opt` | SquashFS/JFFS2 | 32.0 MB | ~8 MB Free | Stock Lua UI (`luadraws`) and HBUS binaries. |
 
 - `remote_ui` binary: **~718 KB**
-- Total HarmonyNG footprint on `/data`: **< 3 MB** out of 32 MB free space.
+- Total Harmony-NG footprint on `/data`: **< 3 MB** out of 32 MB free space.
 
 ### Harmony Ultimate (2013)
 

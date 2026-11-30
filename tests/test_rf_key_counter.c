@@ -74,7 +74,7 @@ static uint32_t link_num(const cJSON *link, const char *name, int *present) {
 static key_stats_t snap(uint8_t slot) {
     key_stats_t k;
     memset(&k, 0, sizeof(k));
-    char body[3584];
+    char body[8192]; /* 6 slots, as hub_rf */
     cJSON *j = rf_build_status_json(body, sizeof(body), 0) > 0 ? cJSON_Parse(body) : NULL;
     const cJSON *link = cJSON_GetObjectItem(cJSON_GetArrayItem(cJSON_GetObjectItem(j, "slots"), slot - 1), "link");
     if (cJSON_IsObject(link)) {
@@ -132,7 +132,7 @@ int main(void) {
     version_report(2);
 
     /* The status push to hub_daemon compares this form: a key must not change it */
-    char stable_before[3584], stable_after[3584], full[3584];
+    char stable_before[8192], stable_after[8192], full[8192]; /* 6 slots, as hub_rf */
     rf_build_status_json(stable_before, sizeof(stable_before), RF_STATUS_STABLE_ONLY);
 
     /* 1. A remote without the counter (0): nothing is counted, nothing is logged */

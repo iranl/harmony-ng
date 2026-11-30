@@ -118,6 +118,24 @@ load_accounts() {
     fi
 }
 
+# Authentication ends up off: a development update channel goes back to stable, as hub_daemon
+# does (ota_channel_drop_dev_if_auth_off in http_api_ota.c): with authentication off every LAN
+# client is an admin. The channel file, the one-shot marker, the last check and a remote image
+# hub_rf kept for that channel go; a beta channel stays.
+drop_dev_channel() {
+    # (a redirect that fails is reported before its 2>/dev/null applies: no file, no message)
+    [ -f /data/harmony/update_channel ] || return 0
+    _ch=$(tr -d ' \r\n' < /data/harmony/update_channel 2>/dev/null)
+    case "$_ch" in
+        nightly|pr:*|branch:*) ;;
+        *) return 0 ;;
+    esac
+    rm -f /data/harmony/update_channel /data/harmony/update_channel_switch /data/harmony/latest_version \
+          /data/harmony/update_available.flag /data/harmony/update_state.conf \
+          "/tmp/remote_ui.ota.gz" "/tmp/remote_manifest.json" "/tmp/remote_manifest.json.sig" "/tmp/remote_ui.ota.channel"
+    echo "[*] Authentication is off: update channel $_ch set back to stable"
+}
+
 sync_to_json() {
     is_enabled="$1"
     [ -z "$is_enabled" ] && is_enabled=1
@@ -167,6 +185,7 @@ sync_to_json() {
         echo "Error: could not write $USERS_JSON"
         return 1
     fi
+    [ "$is_enabled" = "1" ] || drop_dev_channel
 }
 
 # Removes the access tokens owned by account $1 from tokens.json (an account deleted here, or a

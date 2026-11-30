@@ -3,7 +3,7 @@
 a system image copy an update staged and never used.
 
 The fallback boot (no root file system of ours) has a static BusyBox and nothing else that runs:
-wpa_supplicant, dropbear, the BlueZ tools and HarmonyNG link the root file system's C library,
+wpa_supplicant, dropbear, the BlueZ tools and Harmony-NG link the root file system's C library,
 and it has no drivers. Its only use is the shell on the serial console, which Bluetooth takes
 when SERIAL is 0 (hci_uart, the console moved to /tmp/rc.log). The block of rc.sh that sets
 SERIAL runs in sh with /proc/cmdline and the flag folder in a temporary directory: the fallback

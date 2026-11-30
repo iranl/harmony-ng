@@ -27,6 +27,11 @@ every configured IR or Bluetooth device. Services for raw IR, Bluetooth keys, th
 and cancel. Entities are keyed on the Hub's factory unit id, so an IP change never breaks them.
 The Hub refuses to install an update while an activity switch runs (`409`, status
 `activity_switch`): install it again once the switch has finished.
+On a development channel (`channel` `nightly`, `pr` or `branch`, [DEV_BUILDS.md](DEV_BUILDS.md)) the
+way back to a release is a lower version (`4.0.0` after `4.0.0.57`): an update entity should show
+the Hub's `update_available`, not compare versions itself. The channel can be set with the
+`update_channel` action (admin; development channels only while authentication is on, and over
+MQTT only when the Hub logs in to the broker with a user name and password).
 
 **Pros.** The complete feature set and the lowest latency; no broker; nothing to configure on the
 Hub; one integration for several Hubs.

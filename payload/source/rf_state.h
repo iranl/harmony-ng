@@ -101,6 +101,11 @@ typedef struct {
     uint64_t last_report_ms;
     char remote_id[32];       /* factory unit id from RF_MSG_UNIT_ID; empty until reported */
     uint8_t skin;             /* skin id from RF_MSG_UNIT_ID; 0 until reported */
+    char ota_sent[32];        /* the full version of the last image the RF update sent and the
+                               * remote installed ("" = none). The remote reports three fields
+                               * only: while its report equals this version's first three, this
+                               * is the version it runs (a development build has a fourth field);
+                               * another report drops it (the remote was changed over USB). */
 } remote_version_t;
 
 /* RF traffic with one remote since hub_rf started, for diagnosing the link */
@@ -239,6 +244,15 @@ int http_post_local(int port, const char *endpoint, const char *json_body);
  * capabilities and unit id, read back at start. Written only when something changed. */
 int rf_state_version_json(int slot, char *buf, size_t len);
 void rf_state_save_version_file(int slot);
+/* After a good RF update: the full version sent ("" when it was not verified against the Hub's
+ * version, a staged image without a manifest), kept in remote_slot<N>_version.json */
+void rf_state_note_ota_sent(int slot, const char *version);
+/* The version the remote in slot (1..) runs: the version sent while the remote's three-field
+ * report matches it, else the report */
+const char *rf_state_remote_version_full(int slot);
+/* Whether the Hub's remote image is offered to the remote in slot (1..): rf_sync.c (newer, or
+ * different when either side is a development build); a weak default answers no */
+bool rf_remote_ota_available(uint8_t slot);
 void rf_state_load_version_file(int slot);
 /* Records a delivered config push in the version file (keeps remote_id and skin) */
 void rf_state_note_config_pushed(int slot, int config_ver);

@@ -208,7 +208,7 @@ def main():
             rh = wait_hub(lambda x: x.get("update_state") == "restarting", 4)
             check(rh is not None and rh.get("update_target") == "99.0.0", "retained <base>/hub: restarting", rh)
 
-            print("[-] a repair of the running version restarts too; an older target does not")
+            print("[-] a repair of the running version restarts too, and so does an older target")
             st, s = hub.http_get("/api/status")
             running_ver = s.get("version")
             write(state, "state=failed\nsince=1025\n")
@@ -228,12 +228,14 @@ def main():
             check(s.get("update_state") == "restarting" and s.get("updating") is True,
                   "GET /api/status: restarting with the running version", s)
             write(state, "state=restarting\nversion=0.0.1\nsince=1035\n")
-            ev = ws_until(ws, lambda m: m.get("type") == "update_state" and m.get("update_state") == "idle", 4)
-            check(ev is not None and ev.get("updating") is False and "update_target" not in ev,
-                  "WebSocket event update_state: an older target is idle", ev)
+            # back from a development build installs a lower version: the daemon that reads the
+            # state is still the old one
+            ev = ws_until(ws, lambda m: m.get("type") == "update_state" and m.get("update_target") == "0.0.1", 4)
+            check(ev is not None and ev.get("update_state") == "restarting" and ev.get("updating") is True,
+                  "WebSocket event update_state: an older target is restarting", ev)
             st, rest = hub.http_get("/api/update-status")
-            check(rest.get("update_state") == "idle" and rest.get("updating") is False and "update_target" not in rest,
-                  "GET /api/update-status: an older target is idle", rest)
+            check(rest.get("update_state") == "restarting" and rest.get("update_target") == "0.0.1",
+                  "GET /api/update-status: an older target is restarting", rest)
             write(state, "state=restarting\nversion=99.0.0\nsince=1040\n")
             ws_until(ws, lambda m: m.get("type") == "update_state" and m.get("update_state") == "restarting", 4)
 

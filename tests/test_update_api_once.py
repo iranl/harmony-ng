@@ -164,11 +164,19 @@ def main():
             write(uptime, "2950.00 0.0\n")
             st, r = hub.http_get("/api/status")
             check(r.get("updating") is True, "/api/status: updating while restarting", r)
-            # a daemon that runs a newer version than the one installed is done
+            # whatever the target, a daemon that reads "restarting" is the old one (the new one
+            # deletes the state at its start): an older target (back from a development build)
+            # and the running version (a repair) are restarting too, until the 10-minute limit
+            cur = hub.http_get("/api/update-status")[1].get("current_version")
             write(state, "state=restarting\nversion=0.0.1\n")
             st, r = hub.http_get("/api/update-status")
-            check(r.get("update_state") == "idle" and r.get("updating") is False and "update_target" not in r,
-                  "a target older than the running version: idle", r)
+            check(r.get("update_state") == "restarting" and r.get("update_target") == "0.0.1",
+                  "an older target than the running version: still restarting", r)
+            write(state, "state=restarting\nversion=%s\n" % cur)
+            st, r = hub.http_get("/api/update-status")
+            check(r.get("update_state") == "restarting" and r.get("updating") is True and r.get("update_target") == cur,
+                  "the running version as target (a repair): restarting", r)
+            os.unlink(state)  # the restart is over: the checks below need an idle Hub
             for pth in (flag, log):
                 if os.path.exists(pth):
                     os.unlink(pth)

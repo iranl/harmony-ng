@@ -253,17 +253,31 @@ export function createView() {
     if (!statsMount) return;
 
     try {
-      const [disk, info, status] = await Promise.all([
+      const [disk, info, status, upd] = await Promise.all([
         api.getSystemDisk().catch(() => null),
         api.getSystemInfo().catch(() => null),
         api.getStatus().catch(() => null),
+        api.getUpdateStatus().catch(() => null),
       ]);
+      // the installed build (update-status "build"): a release, or a development build
+      // (docs/DEV_BUILDS.md). The update channel is set in the legacy web UI.
+      const b = upd?.build;
+      const commit = (b?.commit || '?').slice(0, 12);
+      const buildText = !b ? t('unknown', 'Unknown')
+        : !b.dev ? t('installed_build_release', 'Release')
+          : b.kind === 'pr' && b.pr ? t('installed_build_pr', 'Pull request #{pr} ({commit})', { pr: b.pr, commit })
+            : b.kind === 'branch' && b.branch ? t('installed_build_branch', 'Branch {branch} ({commit})', { branch: b.branch, commit })
+              : t('installed_build_nightly', 'Nightly build ({commit})', { commit });
 
       statsMount.innerHTML = '';
       const grid = h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '12px' } }, [
         h('div', { className: 'card', style: { margin: 0, padding: '10px' } }, [
           h('div', { className: 'card-sub', text: t('firmware_version', 'Firmware Version') }),
           h('div', { style: { fontSize: '15px', fontWeight: 'bold', marginTop: '4px' }, text: info?.version || status?.version || t('version_custom', 'Custom') }),
+        ]),
+        h('div', { className: 'card', style: { margin: 0, padding: '10px' } }, [
+          h('div', { className: 'card-sub', text: t('installed_build', 'Installed Build') }),
+          h('div', { style: { fontSize: '15px', fontWeight: 'bold', marginTop: '4px' }, text: buildText }),
         ]),
         h('div', { className: 'card', style: { margin: 0, padding: '10px' } }, [
           h('div', { className: 'card-sub', text: t('flash_free_space', 'Flash Free Space') }),

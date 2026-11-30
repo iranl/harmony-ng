@@ -6,7 +6,7 @@
   <meta name="viewport"
     content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <meta name="theme-color" content="#0c0f14">
-  <title data-i18n="app_title">HarmonyNG</title>
+  <title data-i18n="app_title">Harmony-NG</title>
   <link rel="icon" type="image/png" href="./favicon.png">
   <link rel="apple-touch-icon" href="./favicon.png">
   <link rel="stylesheet" href="./src/style.css">
@@ -1305,12 +1305,12 @@
                   style="width: auto; padding: 2px 8px; font-size: 11px;">
                   <option value="0" data-i18n="no_blasters">No Blasters / Disabled (Virtual, MQTT, BT)</option>
                   <option value="7" data-i18n="all_blasters">All Blasters (Hub + Port 1 & 2)</option>
-                  <option value="4" data-i18n="hub_internal_ir_only">Hub Internal IR Only</option>
-                  <option value="1" data-i18n="precision_blaster_1">Precision Blaster Port 1</option>
-                  <option value="2" data-i18n="precision_blaster_2">Precision Blaster Port 2</option>
-                  <option value="5" data-i18n="hub_plus_blaster_1">Hub + Precision Blaster 1</option>
-                  <option value="6" data-i18n="hub_plus_blaster_2">Hub + Precision Blaster 2</option>
-                  <option value="3" data-i18n="blaster_1_plus_2">Precision Blaster 1 + 2</option>
+                  <option value="1" data-i18n="hub_internal_ir_only">Hub Internal IR Only</option>
+                  <option value="2" data-i18n="precision_blaster_1">Precision Blaster Port 1</option>
+                  <option value="4" data-i18n="precision_blaster_2">Precision Blaster Port 2</option>
+                  <option value="3" data-i18n="hub_plus_blaster_1">Hub + Precision Blaster 1</option>
+                  <option value="5" data-i18n="hub_plus_blaster_2">Hub + Precision Blaster 2</option>
+                  <option value="6" data-i18n="blaster_1_plus_2">Precision Blaster 1 + 2</option>
                 </select>
               </div>
 
@@ -2075,9 +2075,9 @@
                   <select id="editCmdPort" class="form-control">
                     <option value="0" data-i18n="default_device_setting">Default (Device Setting)</option>
                     <option value="7" data-i18n="all_blasters_hub_1_2">All Blasters (Hub + 1 & 2)</option>
-                    <option value="4" data-i18n="opt_hub_internal_only">Hub Internal Only</option>
-                    <option value="1" data-i18n="opt_precision_blaster_1">Precision Blaster 1</option>
-                    <option value="2" data-i18n="opt_precision_blaster_2">Precision Blaster 2</option>
+                    <option value="1" data-i18n="opt_hub_internal_only">Hub Internal Only</option>
+                    <option value="2" data-i18n="opt_precision_blaster_1">Precision Blaster 1</option>
+                    <option value="4" data-i18n="opt_precision_blaster_2">Precision Blaster 2</option>
                   </select>
                 </div>
               </div>
@@ -4711,9 +4711,24 @@ harmony_send_command:
               <select id="updateChannel" class="form-control">
                 <option value="stable" data-i18n="update_channel_stable">Stable releases</option>
                 <option value="beta" data-i18n="update_channel_beta">Beta (pre-releases)</option>
+                <option value="nightly" data-i18n="update_channel_nightly" style="display: none;">Nightly build of main (development)</option>
+                <option value="dev" data-i18n="update_channel_dev" style="display: none;">Development build (pull request or branch)</option>
               </select>
             </div>
           </div>
+          <!-- development builds (docs/DEV_BUILDS.md): the picker, why they are off, the installed build -->
+          <div id="updateDevRow" class="row" style="margin-top: 8px; display: none;">
+            <div>
+              <label for="updateDevBuild" data-i18n="update_dev_build">Development build</label>
+              <select id="updateDevBuild" class="form-control"></select>
+            </div>
+            <div class="actions" style="display: flex; gap: 8px; align-items: flex-end;">
+              <button id="updateDevChoose" type="button" class="btn btn-sm btn-primary" data-i18n="update_dev_choose">Choose this build</button>
+              <button id="updateDevRefresh" type="button" class="btn btn-sm btn-ghost" data-i18n="update_dev_refresh">Reload the list</button>
+            </div>
+          </div>
+          <div id="updateDevNotice" class="help" style="display: none; margin-top: 8px;"></div>
+          <div id="updateBuildInfo" class="help" style="display: none; margin-top: 8px;"></div>
           <div id="updateBundleNotice" class="help" style="display: none; margin-top: 8px;">
             <span id="updateBundleText"></span>
             <a id="updateBundleLink" href="#" target="_blank" rel="noopener" data-i18n="update_open_release">Open the release page</a>
@@ -4809,7 +4824,7 @@ harmony_send_command:
         <div class="modal-sheet-body">
           <div id="resetModalStep1">
             <p style="font-size: 13px; line-height: 1.5; color: var(--text); margin-top: 0;" data-i18n="uninstall_restore_factory_desc">
-              This will uninstall HarmonyNG software and restore official Logitech factory firmware and startup scripts.
+              This will uninstall Harmony-NG software and restore official Logitech factory firmware and startup scripts.
             </p>
             <div
               style="background: rgba(239, 68, 68, 0.1); border: 1px solid rgba(239, 68, 68, 0.3); border-radius: 6px; padding: 10px; margin: 12px 0;">

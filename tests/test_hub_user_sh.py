@@ -77,6 +77,63 @@ class HubUserScript(unittest.TestCase):
         self.assertEqual({u["username"]: u["ha1"] for u in self.users()["users"]}, ha1_before)
         self.assertIn("admin:" + ha1_before["admin"] + ":admin", self.auth_conf.read_text())
 
+    def _dev_channel(self, value: str) -> None:
+        d = self.root / "data" / "harmony"
+        (d / "config").mkdir(parents=True, exist_ok=True)
+        for name, text in (("update_channel", value + "\n"), ("update_channel_switch", value + "\n"),
+                           ("latest_version", "4.0.0.58\n"), ("update_available.flag", ""),
+                           ("update_state.conf", "source=x\n")):
+            (d / name).write_text(text)
+        for name in ("remote_ui.ota.gz", "remote_manifest.json", "remote_manifest.json.sig", "remote_ui.ota.channel"):
+            (self.root / "tmp" / name).write_text("x")
+
+    def _dev_left(self) -> list[str]:
+        d = self.root / "data" / "harmony"
+        names = [n for n in ("update_channel", "update_channel_switch", "latest_version", "update_available.flag",
+                             "update_state.conf") if (d / n).exists()]
+        return names + [n for n in ("remote_ui.ota.gz", "remote_manifest.json", "remote_manifest.json.sig",
+                                    "remote_ui.ota.channel") if (self.root / "tmp" / n).exists()]
+
+    def test_disable_auth_drops_a_development_channel(self):
+        """With authentication off every LAN client is an admin: a development update channel goes
+        back to stable, as hub_daemon does (channel, marker, last check, retained remote image)"""
+        self.assertEqual(self.run_cmd("set-admin", "admin", "secret").returncode, 0)
+        self._dev_channel("pr:317")
+        r = self.run_cmd("disable-auth")
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertEqual(self._dev_left(), [], r.stdout)
+        self.assertIn("update channel pr:317 set back to stable", r.stdout)
+
+    def test_disable_auth_on_stable_says_nothing(self):
+        """No channel file (stable): disable-auth prints no shell error"""
+        self.assertEqual(self.run_cmd("set-admin", "admin", "secret").returncode, 0)
+        r = self.run_cmd("disable-auth")
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertEqual(r.stderr, "")
+        self.assertNotIn("update channel", r.stdout)
+
+    def test_disable_auth_keeps_beta(self):
+        self.assertEqual(self.run_cmd("set-admin", "admin", "secret").returncode, 0)
+        ch = self.root / "data" / "harmony" / "update_channel"
+        ch.write_text("beta\n")
+        self.assertEqual(self.run_cmd("disable-auth").returncode, 0)
+        self.assertEqual(ch.read_text(), "beta\n")
+
+    def test_auth_on_keeps_a_development_channel(self):
+        self._dev_channel("nightly")
+        self.assertEqual(self.run_cmd("set-admin", "admin", "secret").returncode, 0)
+        self.assertEqual(self.run_cmd("add-user", "guest", "pw").returncode, 0)
+        self.assertEqual(len(self._dev_left()), 9)
+
+    def test_deleting_the_last_account_drops_a_development_channel(self):
+        (self.root / "data" / "harmony").mkdir(parents=True, exist_ok=True)
+        self.auth_conf.write_text("guest:" + HA1_GUEST + ":user\n")
+        self._dev_channel("branch:fix-x")
+        r = self.run_cmd("delete", "guest")
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertFalse(self.users()["auth_enabled"])
+        self.assertEqual(self._dev_left(), [], r.stdout)
+
     def test_disable_twice_keeps_accounts(self):
         self.run_cmd("set-admin", "admin", "secret")
         self.run_cmd("disable-auth")

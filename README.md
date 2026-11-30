@@ -347,6 +347,7 @@ Harmony-NG exposes an extensive local REST and WebSocket API running on port `80
 - **OpenAPI 3.1 Spec**: [`docs/openapi.yaml`](docs/openapi.yaml)
 - **HTTP & WebSocket API Specification**: [`docs/API.md`](docs/API.md)
 - **Home Assistant, four ways (API, MQTT, MQTT discovery, Logitech protocol)**: [`docs/HOME_ASSISTANT.md`](docs/HOME_ASSISTANT.md)
+- **Development builds over OTA (nightly, pull requests, branches)**: [`docs/DEV_BUILDS.md`](docs/DEV_BUILDS.md)
 
 ---
 

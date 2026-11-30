@@ -1,6 +1,6 @@
-# HarmonyNG Plugin Architecture & Developer Guide
+# Harmony-NG Plugin Architecture & Developer Guide
 
-HarmonyNG features a lightweight, decentralized **Plugin System & Community Marketplace**. This allows adding community-maintained device integrations (such as **Roku ECP**, **PlayStation 5 Bluetooth Wake**, and **Android TV / Google TV**).
+Harmony-NG features a lightweight, decentralized **Plugin System & Community Marketplace**. This allows adding community-maintained device integrations (such as **Roku ECP**, **PlayStation 5 Bluetooth Wake**, and **Android TV / Google TV**).
 
 Official plugin repository: [**https://github.com/iranl/harmony-ng-plugins**](https://github.com/iranl/harmony-ng-plugins)
 
@@ -61,7 +61,7 @@ The Hub uses JFFS2 on SPI NOR flash, which is shared with the CC2544 RF transcei
 ## User Guide
 
 ### Accessing the Marketplace
-Open the HarmonyNG Web UI or Android Companion App:
+Open the Harmony-NG Web UI or Android Companion App:
 1. Tap the **Menu Drawer** in the upper left.
 2. Select **Plugins & Marketplace** (or tap the **Plugins & Marketplace** card on the Settings Overview screen).
 
@@ -166,7 +166,7 @@ The `manifest.json` file defines the plugin identity and how it appears in the W
 | `pairing` | `object` | *(Optional)* Pairing: `supported`, `type` (`pin_display`, the default, `confirm` or `listen`), `requires_host` (default true; false for `listen`), `timeout_s` (default 15, at most 60) and the dialog texts (`title`, `button_label`, `description`, `instructions`, `host_label`, `prompt`, `pin_length`). See [Pairing Protocol](#pairing-protocol). |
 | `device_definition` | `object` | *(Optional)* Schema for devices created using this plugin. `config_fields`, when present, is an array of objects, each with a string `key`. A `default_commands` entry may have `"range": [min, max]`: the integer values the command takes (see `value` below), and an infrared alternative, `irKeyCode` and `irWhen` (see [Infrared alternative of a command](#infrared-alternative-of-a-command-irkeycode-irwhen)). |
 | `requires_libs` | `array` | *(Optional)* File names of the Hub's shared libraries the binary links, e.g. `["libbearssl.so.0"]` (see "Using TLS: the shared BearSSL" below). |
-| `min_harmony_version` | `string` | *(Optional)* The oldest HarmonyNG the plugin runs on, e.g. `"4.0.0"` (a build for the Linux 6.18 system). An older Hub refuses to install or update it, and the marketplace shows "Needs HarmonyNG ..." instead of the install button (the entry gets `compatible: false`). Digits and dots only: any other value (`4`, `"four"`) is refused. Put it in the repository entry too, so the marketplace shows it before a download (the Hub decides on the manifest of the downloaded archive). |
+| `min_harmony_version` | `string` | *(Optional)* The oldest Harmony-NG the plugin runs on, e.g. `"4.0.0"` (a build for the Linux 6.18 system). An older Hub refuses to install or update it, and the marketplace shows "Needs Harmony-NG ..." instead of the install button (the entry gets `compatible: false`). Digits and dots only: any other value (`4`, `"four"`) is refused. Put it in the repository entry too, so the marketplace shows it before a download (the Hub decides on the manifest of the downloaded archive). |
 
 The Hub refuses an install whose manifest has no safe `id`, no `version`, no valid `entrypoint` (or one not in the archive), a malformed `config_fields`, a `default_commands` range that is not two integers with min <= max, a `default_commands` `irKeyCode` that is not a non-empty string or `irWhen` that is not a config key (letters, digits, `_` or `-`, at most 63), or a `requires_libs` entry that is not in `/data/harmony/lib` (a Hub on older firmware: update it first).
 
@@ -355,7 +355,7 @@ For a device that asks the user to accept the Hub on its own screen (a Samsung o
 
 ### Target Architecture & Cross-Compilation
 
-The Harmony Hub CPU is an **Atheros AR9330 (MIPS 24Kc, big-endian)**. HarmonyNG runs on the **Linux 6.18** Hub system (`build/build_kernel6.sh`, `build/build_rootfs6.sh`), whose C library is the toolchain's shared **uClibc-ng 1.0.24**. The stock Linux 2.6.31 with uClibc 0.9.30 is no longer supported.
+The Harmony Hub CPU is an **Atheros AR9330 (MIPS 24Kc, big-endian)**. Harmony-NG runs on the **Linux 6.18** Hub system (`build/build_kernel6.sh`, `build/build_rootfs6.sh`), whose C library is the toolchain's shared **uClibc-ng 1.0.24**. The stock Linux 2.6.31 with uClibc 0.9.30 is no longer supported.
 
 #### Cross-Compiler Toolchain
 The MIPS Buildroot toolchain (`mips32--uclibc--stable`, uClibc-ng 1.0.24 / GCC 5.4.0) is found by `build/compile_all.sh` in `build/toolchains/`; it is not downloaded. Get it from the Buildroot toolchain archives (bootlin `mips32--uclibc--stable`).
@@ -440,7 +440,7 @@ variable. The `android-tv` plugin linked this way is 34 KB instead of 100 KB.
 There are two ways to publish your plugin:
 
 #### Option A: Submit a PR to Official `harmony-ng-plugins` (Recommended)
-To make your plugin visible to all HarmonyNG users out-of-the-box:
+To make your plugin visible to all Harmony-NG users out-of-the-box:
 1. Fork [**https://github.com/iranl/harmony-ng-plugins**](https://github.com/iranl/harmony-ng-plugins).
 2. Add your plugin folder `<plugin_id>/` at the repository root and its build to `build_plugins.sh`.
 3. Open a Pull Request: CI builds it for the Hub and runs the host tests. Once merged, the release workflow publishes `<plugin_id>-v<version>` and adds the plugin, with its SHA-256, to `repository.json`. Bump `version` in `manifest.json` to release a change.
@@ -484,7 +484,7 @@ To distribute your plugin independently, host a `repository.json` index on GitHu
 
 Users can simply paste your repository URL into the **Repositories** tab in their WebUI or Android App to install your plugin.
 
-**Releases for a newer HarmonyNG**: the top level of an entry is the release every Hub can run
+**Releases for a newer Harmony-NG**: the top level of an entry is the release every Hub can run
 (Hubs on 3.0.0 and older read nothing else). A release that raises `min_harmony_version` goes
 into `next`, a release block or a list of them:
 

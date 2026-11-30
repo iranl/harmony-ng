@@ -1187,7 +1187,10 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
 
   netSelectedDevice() {
     const devs = this.inventory?.devices || [];
-    const dev = devs.find(d => String(d.id) === String(this.selectedDeviceId)) || null;
+    // The studio's device is the one in manageDeviceSelect; selectedDeviceId
+    // is the device of the Devices tab, not the studio's.
+    const devId = document.getElementById('manageDeviceSelect')?.value;
+    const dev = devs.find(d => String(d.id) === String(devId)) || null;
     return dev ? this.studioView(dev) : null;
   }
 
@@ -1677,7 +1680,7 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
       return;
     }
     list.innerHTML = hits.map(e => `
-      <button type="button" class="card btn-tpl-pick" data-id="${escapeHtml(e.id)}" style="text-align: left; padding: 8px 10px; cursor: pointer;">
+      <button type="button" class="card btn-tpl-pick" data-id="${escapeHtml(e.id)}" style="text-align: left; padding: 8px 10px; cursor: pointer; color: var(--text-main);">
         <strong style="font-size: 13px;">${escapeHtml(e.name)}</strong>
         <span class="mini muted" style="margin-left: 6px;" translate="no">${escapeHtml((Array.isArray(e.transports) ? e.transports : []).join(' · ').toUpperCase())}</span>
         <div class="mini muted">${escapeHtml(e.description || '')}</div>

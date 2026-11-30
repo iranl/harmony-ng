@@ -270,7 +270,7 @@ NOT_CHANGED = "The Hub's files were not changed (a root over USB done in this ru
 
 def needs_stock_resources(members: list[str]) -> bool:
     """True for a restore of the stock firmware whose archive brings no stock files
-    (/data/resources). An archive with /data/harmony restores HarmonyNG, which does not need them."""
+    (/data/resources). An archive with /data/harmony restores Harmony-NG, which does not need them."""
     names = [n.lstrip("/") for n in members]
     if any(n.startswith("data/harmony/") for n in names):
         return False

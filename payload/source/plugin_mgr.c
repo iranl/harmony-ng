@@ -1199,7 +1199,7 @@ cJSON *plugin_mgr_get_installed_json(void) {
 }
 
 /* The plugin's "min_harmony_version" (manifest or repository entry, optional): 0 when this
- * HarmonyNG is that version or newer (or no minimum is set), else -1 with the reason. A minimum
+ * Harmony-NG is that version or newer (or no minimum is set), else -1 with the reason. A minimum
  * that is not a version string (digits and dots) is refused: a typo must not remove it. */
 int plugin_mgr_version_ok(const cJSON *entry, char *err_msg, size_t err_msg_sz) {
     const cJSON *mv = cJSON_GetObjectItemCaseSensitive(entry, "min_harmony_version");
@@ -1211,7 +1211,7 @@ int plugin_mgr_version_ok(const cJSON *entry, char *err_msg, size_t err_msg_sz) 
         return -1;
     }
     if (harmony_version_compare(HARMONY_VERSION, want) >= 0) return 0;
-    if (err_msg) snprintf(err_msg, err_msg_sz, "This plugin needs HarmonyNG %.20s or newer (this Hub runs %s)", want,
+    if (err_msg) snprintf(err_msg, err_msg_sz, "This plugin needs Harmony-NG %.20s or newer (this Hub runs %s)", want,
                           HARMONY_VERSION);
     return -1;
 }
@@ -1228,7 +1228,7 @@ static int release_block_ok(const cJSON *r) {
 /* The top level of a repository entry is the release every Hub can run: Hubs that do not know
  * "next" (3.0.0 and older) read only that. "next" (one release block or a list of them,
  * scripts/gen_repository.py of the plugin repository writes it when a release raises
- * min_harmony_version) holds the releases that need a newer HarmonyNG. The newest one this Hub
+ * min_harmony_version) holds the releases that need a newer Harmony-NG. The newest one this Hub
  * meets stands in for the entry everywhere (marketplace, install and pull by id) when it is newer
  * than the top level, or when the top level itself is not for this Hub. */
 static void apply_next_release(cJSON *e) {

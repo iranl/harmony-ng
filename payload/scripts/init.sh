@@ -350,8 +350,28 @@ fi
 _net_mgr=""
 [ -x /data/harmony/network_manager.sh ] && _net_mgr=/data/harmony/network_manager.sh
 [ -z "$_net_mgr" ] && [ -x /data/harmony/bin/network_manager.sh ] && _net_mgr=/data/harmony/bin/network_manager.sh
+# Once per boot. "init.sh stop" leaves the network as it is (Wi-Fi, DHCP, the monitor), so a later
+# start (init.sh restart, which every deploy and update runs) leaves Wi-Fi, DHCP and the USB port
+# alone and only starts the network monitor again, from the network_monitor.sh installed now (the
+# running one keeps the old functions in memory). The boot sequence run again on a Hub already on
+# the network switched the USB port to host mode a second time (start_usb_eth.sh) and waited for
+# a USB computer while Wi-Fi was up. The marker holds the PID of the boot: while that boot still
+# runs, a start leaves it alone (it starts the monitor at its end).
+NET_BOOTED=/tmp/harmony_network_booted
 if [ -n "$_net_mgr" ]; then
-  "$_net_mgr" boot >> "$LOG" 2>&1 &
+  if [ ! -f "$NET_BOOTED" ]; then
+    : > "$NET_BOOTED" 2>/dev/null || true
+    "$_net_mgr" boot >> "$LOG" 2>&1 &
+    echo "$!" > "$NET_BOOTED" 2>/dev/null || true
+  else
+    _boot=$(cat "$NET_BOOTED" 2>/dev/null)
+    if [ -n "$_boot" ] && [ -d "/proc/$_boot" ] && grep -q network_manager "/proc/$_boot/cmdline" 2>/dev/null; then
+      echo "$(date) network boot still running (PID $_boot): it starts the network monitor at its end" >> "$LOG"
+    else
+      echo "$(date) network already set up this boot, starting its monitor again" >> "$LOG"
+      "$_net_mgr" start_monitor >> "$LOG" 2>&1
+    fi
+  fi
 fi
 
 # 6. Unified Hub Daemon (WebUI & API on 8089)

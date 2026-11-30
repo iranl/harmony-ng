@@ -9,6 +9,7 @@
  * 4. Verifies manifest verification edge cases (missing, corrupt, HTML, version mismatch,
  *    SHA-256 mismatch, valid).
  * 5. Verifies pre-staged builds purge stale manifest and skip manifest check.
+ * 6. Verifies the 2-hour purge also removes the image's channel record.
  */
 #define _GNU_SOURCE
 #include <stdio.h>
@@ -17,6 +18,7 @@
 #include <unistd.h>
 #include <assert.h>
 #include <pthread.h>
+#include <sys/time.h>
 
 #include "rf_state.h"
 #include "rf_proto.h"
@@ -271,7 +273,24 @@ int main(void) {
     rf_ota_sender_worker((void *)(uintptr_t)1);
     CHECK(access("/tmp/remote_ui.ota.gz", F_OK) == 0, "/tmp/remote_ui.ota.gz retained on low battery rejection");
 
-    /* 7. Clean up */
+    /* 7. An image older than 2 hours is purged together with its channel record */
+    write_file("/tmp/remote_ui.ota.gz", "stale image");
+    write_file(RF_OTA_IMAGE_RECORD, "stale record");
+    {
+        struct timeval old_tv[2];
+        gettimeofday(&old_tv[0], NULL);
+        old_tv[0].tv_sec -= 3 * 3600;
+        old_tv[1] = old_tv[0];
+        utimes("/tmp/remote_ui.ota.gz", old_tv);
+    }
+    s_mock_ack_res = 0;
+    g_ack_status = 0;
+    rf_ota_sender_worker((void *)(uintptr_t)1);
+    CHECK(access("/tmp/remote_ui.ota.gz", F_OK) != 0, "image older than 2 hours purged");
+    CHECK(access(RF_OTA_IMAGE_RECORD, F_OK) != 0, "its channel record purged with it");
+
+    /* 8. Clean up */
+    unlink(RF_OTA_IMAGE_RECORD);
     unlink("/tmp/remote_ui.ota.gz");
     unlink("/tmp/remote_manifest.json");
     unlink("/data/harmony/remote_ui.version");

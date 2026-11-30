@@ -135,7 +135,7 @@ class RestoreStock(unittest.TestCase):
         return any(c.startswith("reboot") for c in self.hub.commands)
 
     def test_busybox_in_cache(self):
-        """HarmonyNG Hub: BusyBox in /cache/bin, which the restore empties."""
+        """Harmony-NG Hub: BusyBox in /cache/bin, which the restore empties."""
         self.install_busybox("cache/bin/busybox")
         self.restore()
         self.assertTrue((self.root / "cache" / "stock_cache_file").is_file())
@@ -210,7 +210,7 @@ class RestoreStock(unittest.TestCase):
         self.assertTrue(self.rebooted())
 
     def config_backup(self) -> None:
-        """A rolling backup (hub_backup_<hub>_<time>.tar): HarmonyNG's own data, no stock files"""
+        """A rolling backup (hub_backup_<hub>_<time>.tar): Harmony-NG's own data, no stock files"""
         with tarfile.open(self.backup, "a") as tar:
             info = tarfile.TarInfo("data/harmony/config/devices.json")
             info.size = 2

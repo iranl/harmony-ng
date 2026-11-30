@@ -1,6 +1,6 @@
 # Harmony Hub - First Time Installation & Setup Guide
 
-This guide walks you through rooting and installing **HarmonyNG** (`hub_daemon`) on a stock Logitech Harmony Hub (Standard Model O-R0004 or Harmony Pro 2400).
+This guide walks you through rooting and installing **Harmony-NG** (`hub_daemon`) on a stock Logitech Harmony Hub (Standard Model O-R0004 or Harmony Pro 2400).
 
 ---
 
@@ -58,7 +58,7 @@ cd android-app && npm install && npm run build && cd ..
 ## 2. Automated USB HID Rooting & Firmware Update
 
 > [!IMPORTANT]
-> **Up-to-Date Firmware Required**: HarmonyNG requires the latest official Logitech firmware (**v4.15.600** for standard Hub, or **v10.0.230** for Harmony Pro 2400). You do **not** need the proprietary Logitech desktop app or MyHarmony software. Our automated tooling checks, downloads, and flashes firmware directly over USB HID.
+> **Up-to-Date Firmware Required**: Harmony-NG requires the latest official Logitech firmware (**v4.15.600** for standard Hub, or **v10.0.230** for Harmony Pro 2400). You do **not** need the proprietary Logitech desktop app or MyHarmony software. Our automated tooling checks, downloads, and flashes firmware directly over USB HID.
 
 If your Hub is running stock firmware with SSH disabled, use this one-time automated USB HID rooting procedure.
 
@@ -148,9 +148,9 @@ The golden backup holds no `/data/harmony`. Neither kind is a stock image: to re
 
 ---
 
-## 4. Deploy HarmonyNG Firmware
+## 4. Deploy Harmony-NG Firmware
 
-A Hub that still runs the stock firmware (a freshly rooted Hub, or a Hub on HarmonyNG 3) first
+A Hub that still runs the stock firmware (a freshly rooted Hub, or a Hub on Harmony-NG 3) first
 switches to the Linux 6.18 system with `python tools/install_kernel6.py <YOUR_HUB_IP>` (see
 [The Linux 6.18 Hub system](#the-linux-618-hub-system) below); the tool runs the deployment
 itself at the end. `deploy_hub.py` refuses a Hub on the stock kernel: its binaries need the 6.18
@@ -170,7 +170,7 @@ python deploy_hub.py <YOUR_HUB_IP>
 
 Add `--dry-run` (or `-n`) to see what a deployment would change without changing anything: it reads the Hub's checksums, lists the files it would upload or purge and the steps it would run (backup, service stop, restart or reboot), and leaves the Hub and the local tree as they are. It does not build the web UI; from the repository it compares the files already in `payload/www`.
 
-Other options: `--key <file>` or `-k` (the SSH private key; default: the file named by `$SSH_KEY`, else the newest `~/.ssh/harmony_owner_*` key), `--user`, `--ui legacy|new` (the web UI a git checkout builds and deploys; default `legacy`), `--webui-only` (uploads only the web UI: no backup, no service stop before the upload; the services are still restarted at the end), `--reboot` (reboots the Hub instead of restarting the services), `--no-backup`, `--stage-remote-ota` (copies a local `remote_ui.ota.gz` to `/tmp/remote_ui.ota.gz` on the Hub, in RAM, as the image for a remote update) and `--dev-btstack` (from a git checkout only: installs `build/output/hub_btstack_dev`, the Bluetooth daemon built with the BTstack info logs; with `touch /data/harmony/bt_packet_dump.conf` and a restart it also logs the packets. A release build logs packets and errors only. A crash line of the dev build resolves with `build/output/hub_btstack_dev.debug`; a later deploy without the option puts the release build back. Each GitHub release also carries `hub_btstack_dev_v<version>.tar.gz` with the dev build and both `.debug` files of that release). From a git checkout the deploy builds the web UI itself, so `npm` must be installed and `npm install` done in `android-app/` (or `frontend/` for `--ui new`).
+Other options: `--key <file>` or `-k` (the SSH private key; default: the file named by `$SSH_KEY`, else the newest `~/.ssh/harmony_owner_*` key), `--user`, `--ui legacy|new` (the web UI a git checkout builds and deploys; default `legacy`), `--webui-only` (uploads only the web UI: no backup, no service stop or restart; the Hub serves the new files at once), `--reboot` (reboots the Hub instead of restarting the services), `--no-backup`, `--stage-remote-ota` (copies a local `remote_ui.ota.gz` to `/tmp/remote_ui.ota.gz` on the Hub, in RAM, as the image for a remote update) and `--dev-btstack` (from a git checkout only: installs `build/output/hub_btstack_dev`, the Bluetooth daemon built with the BTstack info logs; with `touch /data/harmony/bt_packet_dump.conf` and a restart it also logs the packets. A release build logs packets and errors only. A crash line of the dev build resolves with `build/output/hub_btstack_dev.debug`; a later deploy without the option puts the release build back. Each GitHub release also carries `hub_btstack_dev_v<version>.tar.gz` with the dev build and both `.debug` files of that release). From a git checkout the deploy builds the web UI itself, so `npm` must be installed and `npm install` done in `android-app/` (or `frontend/` for `--ui new`).
 
 The installer automatically:
 1. Validates available flash memory before writing.
@@ -183,7 +183,7 @@ The installer automatically:
    Download official remote firmware, extract 1,350 icons, and build icons.tar.gz now? [Y/n]
    ```
    If confirmed, it downloads the official Elite firmware (`remote_111_4.15.330.hfw2`), extracts the device & activity icons (about 1,350) from the internal SquashFS filesystem (7-Zip must be installed), packages them into that archive, and stages them to `/cache/icons.tar.gz` on the Hub. Without 7-Zip, or when you answer `n`, the deploy goes on and leaves the Hub's icons as they are.
-6. Restarts the services (`init.sh restart`) and checks with `pidof`, for up to about 11 s, that a Hub daemon runs (`hub_daemon`, `hub_rf` or `hub_btstack`). With `--reboot` it reboots the Hub and checks nothing. It requests no API: open `http://<YOUR_HUB_IP>:8089` to check the Hub answers.
+6. Restarts the services (`init.sh restart`) and checks with `pidof`, for up to 60 s, that a new `hub_daemon` runs (one that was not running before the restart). When the Hub stops answering over SSH during that wait, it says so. With `--reboot` it reboots the Hub and checks nothing; with `--webui-only` it restarts nothing (only flushes the flash). It requests no API: open `http://<YOUR_HUB_IP>:8089` to check the Hub answers.
 
 The installer also changes the Hub outside `/data/harmony` and removes old files, on every run:
 - links every BusyBox applet into `/cache/bin` and removes the links to it that older versions made in `/usr/bin` (a login shell has `/cache/bin` on its PATH; a command sent over ssh without one has only the stock applets, so call `/cache/bin/busybox <applet>` there), writes `/etc/profile.d/00-harmony.sh` (PATH) and rewrites `/root/.profile` and `/home/root/.profile`;
@@ -193,7 +193,7 @@ The installer also changes the Hub outside `/data/harmony` and removes old files
 
 On the first deploy (no `/data/harmony/config/devices.json` on the Hub yet), the deploy script copies the stock Logitech files from `/data/resources` and converts them with `tools/migrate_hub_configs.py`:
 
-| Stock | HarmonyNG |
+| Stock | Harmony-NG |
 | :--- | :--- |
 | Devices and their commands (`DeviceList.json`) | `devices.json`, with short device ids (`1`, `2`, ...). IR commands get no `repeats` field: stock keeps the count of a press per device. That count, the device's `PressMinRepeats` in the Logitech account, becomes the device's `pressMinRepeats` (left out when the account has none: the Hub then uses 3, as stock does), so a press sends the same infrared frames as on the stock Hub (docs/API.md 5.1) |
 | Power settings (`PowerFeature`): power-on delay, discrete on/off actions | Each device's `powerOnDelay`, `powerOnSequence` and `powerOffSequence`. Toggle-only devices keep empty sequences and use their `PowerToggle` command |
@@ -201,14 +201,14 @@ On the first deploy (no `/data/harmony/config/devices.json` on the Hub yet), the
 | Remote button maps (`MapList.json`) | One map per stock remote, told apart by the remote model at the start of each map's `ButtonMapIdentifier` (`16417` a touchscreen remote, `16422` a Companion, `16414` a Smart Control), since every remote of a Hub carries the same `RemoteId`. The remote with screen buttons goes to `remote_slot1_map.json`, the others to the slots after it (`remote_slot2_map.json` to `remote_slot6_map.json`): the keys of each activity, the keys of each device (device browser), each activity's screen buttons, its number pad (the stock screen buttons of `FunctionGroupType` 2 whose command is `0` to `9`, the dash `-`, `.`, `*` or `NumberPlus`, or Enter `Enter`, `NumberEnter`, `#` or `ENT`: the names the stock remote knows, in any case) as its keys `Number0` to `Number9`, `NumberPlus` and `NumberEnter` rather than as screen buttons (a hard key of the same name wins; of two pad buttons for one key the last wins, as on the stock pad; a pad button left without a key stays a screen button), and the activity keys of its `Root` map (a Companion's or Smart Control's) as the "no activity" entry (`-1`). The pad needs a remote updated to this release: until then the migrated digits are only in the Device Browser. A stock map with nothing left to import, empty or with every button skipped, gets the default keys, as a missing one does |
 
 Not imported; the migration prints a warning for each:
-- Long presses, double presses and touch gestures (HarmonyNG has no equivalent yet).
+- Long presses, double presses and touch gestures (Harmony-NG has no equivalent yet).
 - Inputs that the stock config selects by stepping through a Source key (common on soundbars). Add the steps to the activity by hand.
 - Commands of a second transport on the same device, e.g. the Bluetooth keyboard commands of an IR TV.
 - Screen buttons beyond the config push limit of 240 per remote, which is shared out between the activities.
 - Device command keys of a remote's `Root` map: the Hub uses the "no activity" entry for every key the running activity leaves unmapped, so they would be sent in every activity. Only the keys that start an activity are kept.
 - The button maps of stock remotes beyond the 6 RF slots.
 
-**Bluetooth devices** (e.g. an NVIDIA Shield) have to be paired again: HarmonyNG uses its own Bluetooth stack, so the stock pairings are not carried over. A host paired by mistake, or one you no longer use, can be removed with **Forget** in the Bluetooth host list of the web UI.
+**Bluetooth devices** (e.g. an NVIDIA Shield) have to be paired again: Harmony-NG uses its own Bluetooth stack, so the stock pairings are not carried over. A host paired by mistake, or one you no longer use, can be removed with **Forget** in the Bluetooth host list of the web UI.
 
 The deploy only imports when the Hub has no configuration yet. To run the import again, for example to read its warnings, on a machine with this repository:
 
@@ -220,7 +220,7 @@ python3 tools/migrate_hub_configs.py --src stock/resources --dest migrated
 
 To use the result, back up `/data/harmony` on the Hub first, copy `migrated/config/*` to `/data/harmony/config/` and `migrated/*.json` to `/data/harmony/`, then reboot the Hub.
 
-The tool also takes a HarmonyNG configuration folder or a backup bundle (`--src`). The RF protocol carries 4 bytes of a device id, so a device whose id is longer gets the lowest free number as its id (a number no device has and no activity or remote map refers to, so a reference left over from a deleted device never points at it); devices whose id fits keep it, and every reference follows (activities, power sequences, the Bluetooth trigger, the remote maps and the hosts of an old `bt-devices.json`). The migration lists each renumbered id in its warnings.
+The tool also takes a Harmony-NG configuration folder or a backup bundle (`--src`). The RF protocol carries 4 bytes of a device id, so a device whose id is longer gets the lowest free number as its id (a number no device has and no activity or remote map refers to, so a reference left over from a deleted device never points at it); devices whose id fits keep it, and every reference follows (activities, power sequences, the Bluetooth trigger, the remote maps and the hosts of an old `bt-devices.json`). The migration lists each renumbered id in its warnings.
 
 ### SSH host keys
 
@@ -256,18 +256,18 @@ The line must start with `ssh-ed25519 ` and the whole key, or with one options f
 
 ### The Linux 6.18 Hub system
 
-HarmonyNG 4 runs on its own Linux 6.18 system (kernel, root file system, one data partition) instead of the stock 2.6.31 firmware. Only the install tool switches a Hub to it; an online update never does (it only updates a Hub that already runs it).
+Harmony-NG 4 runs on its own Linux 6.18 system (kernel, root file system, one data partition) instead of the stock 2.6.31 firmware. Only the install tool switches a Hub to it; an online update never does (it only updates a Hub that already runs it).
 
 ```bash
 # Cross-platform (Windows, Linux, macOS), from the repository root or the release bundle:
 python tools/install_kernel6.py <YOUR_HUB_IP>
 ```
 
-On a stock Hub the tool first backs up the kernel, root, data, cache and mfg partitions to `backups/<hub>-<date>/`, removes the stock-era HarmonyNG binaries (and, if the data partition is still short of room, the web UI and icons), stages the new system, writes the kernel and restarts. On a Hub with an older 6.18 install it merges the data and cache partitions into one (everything in `/cache` except the boot flags goes). On a Hub that already has one data partition it updates the kernel and root file system. In every case the Hub writes its root file system at the first boot (a few minutes, **do not cut the power**). The tool then waits for it and runs `deploy_hub.py`.
+On a stock Hub the tool first backs up the kernel, root, data, cache and mfg partitions to `backups/<hub>-<date>/`, removes the stock-era Harmony-NG binaries (and, if the data partition is still short of room, the web UI and icons), stages the new system, writes the kernel and restarts. On a Hub with an older 6.18 install it merges the data and cache partitions into one (everything in `/cache` except the boot flags goes). On a Hub that already has one data partition it updates the kernel and root file system. In every case the Hub writes its root file system at the first boot (a few minutes, **do not cut the power**). The tool then waits for it and runs `deploy_hub.py`.
 
-On a stock Hub the tool counts the room before it stops or backs up anything: the free space of the data partition plus about half of the files it may remove (the flash stores them compressed) must hold the root file system image. That half is an estimate: when the files freed less, the tool stops after removing them and says so (free room over SSH, then run it again). On a 6.18 Hub it measures before stopping HarmonyNG, and on the old layout starts it again when the room is still short. The rescue BusyBox (the static shell of the fallback boot, about 1.3 MB) goes next to the image when there is room left, else into `/cache/kernel6` after the first boot. A factory reset of a 6.18 Hub removes it; the next `deploy_hub.py` puts it back. When the kernel write fails, the tool says whether anything was written: "wrote nothing" leaves the old kernel whole; otherwise do not restart the Hub and run the tool again at once. A second run keeps the image the first one staged and needs no room for it (an update that wrote nothing removes its staged image again, so it is copied anew). On a stock Hub a second run in the same boot takes no second backup when the first one is complete on this PC and HarmonyNG was not deployed again since: that one is for the rollback. After a restart a second run backs up the Hub as it is then (without HarmonyNG); it says so and names the older complete backups. Keep the first run's backup for the rollback (the tool names it when the kernel write fails).
+On a stock Hub the tool counts the room before it stops or backs up anything: the free space of the data partition plus about half of the files it may remove (the flash stores them compressed) must hold the root file system image. That half is an estimate: when the files freed less, the tool stops after removing them and says so (free room over SSH, then run it again). On a 6.18 Hub it measures before stopping Harmony-NG, and on the old layout starts it again when the room is still short. The rescue BusyBox (the static shell of the fallback boot, about 1.3 MB) goes next to the image when there is room left, else into `/cache/kernel6` after the first boot. A factory reset of a 6.18 Hub removes it; the next `deploy_hub.py` puts it back. When the kernel write fails, the tool says whether anything was written: "wrote nothing" leaves the old kernel whole; otherwise do not restart the Hub and run the tool again at once. A second run keeps the image the first one staged and needs no room for it (an update that wrote nothing removes its staged image again, so it is copied anew). On a stock Hub a second run in the same boot takes no second backup when the first one is complete on this PC and Harmony-NG was not deployed again since: that one is for the rollback. After a restart a second run backs up the Hub as it is then (without Harmony-NG); it says so and names the older complete backups. Keep the first run's backup for the rollback (the tool names it when the kernel write fails).
 
-Hubs with 32 MB of RAM (the older ones; about 30 MB usable): whether the 6.18 system with HarmonyNG, and an online update (package, unpacked package and kernel image in RAM at once), fit in that memory has not been measured yet. The tools do not refuse such a Hub.
+Hubs with 32 MB of RAM (the older ones; about 30 MB usable): whether the 6.18 system with Harmony-NG, and an online update (package, unpacked package and kernel image in RAM at once), fit in that memory has not been measured yet. The tools do not refuse such a Hub.
 
 Back to the stock firmware, as it was at the switch:
 
@@ -326,7 +326,7 @@ It removes harmony-ng's data only. The stock firmware's own data stays (`/data/r
 6. When complete, the front LED pulses red slowly.
 
 ### Restore Stock with Full Configuration
-To restore all your original Wi-Fi settings, devices, and activities from your automatic backup, run `restore_stock.py` after a factory reset: the hardware reset above, or the software reset `python tools/factory_reset.py --target hub --hub-ip <YOUR_HUB_IP>` (it asks you to type `FACTORY-RESET`, `--force` skips the question; it saves a `backup_hub.py` backup first, `--no-backup` skips that; then it deletes `/data/harmony` and puts the stock boot script back). On a Hub that still runs HarmonyNG, `restore_stock.py` does not bring the stock system back by itself: it only replaces the contents of `/cache` and `/data`, so the HarmonyNG boot script (`/etc/init.d/rcS.local`) and `/data/harmony` stay.
+To restore all your original Wi-Fi settings, devices, and activities from your automatic backup, run `restore_stock.py` after a factory reset: the hardware reset above, or the software reset `python tools/factory_reset.py --target hub --hub-ip <YOUR_HUB_IP>` (it asks you to type `FACTORY-RESET`, `--force` skips the question; it saves a `backup_hub.py` backup first, `--no-backup` skips that; then it deletes `/data/harmony` and puts the stock boot script back). On a Hub that still runs Harmony-NG, `restore_stock.py` does not bring the stock system back by itself: it only replaces the contents of `/cache` and `/data`, so the Harmony-NG boot script (`/etc/init.d/rcS.local`) and `/data/harmony` stay.
 
 ```bash
 # All-in-one restoration:
