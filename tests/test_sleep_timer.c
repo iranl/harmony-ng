@@ -2,7 +2,8 @@
  * Unit test of the activity sleep timer (payload/source/sleep_timer.c, issue #338):
  * the minutes range, no timer without a running activity, the state and its events (started,
  * warning once, expired, cancelled, activity_changed), the power off at expiry, a new start
- * replacing the deadline, and the cancel when the activity stops or another one starts.
+ * replacing the deadline, the cancel when the activity stops or another one starts, and the
+ * state file hub_rf reads for the remotes.
  * The orchestrator is stubbed and the clock is the test's.
  *
  * Build: gcc -Wall -Wextra -O2 -Ipayload/source tests/test_sleep_timer.c \
@@ -15,6 +16,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
+#include <unistd.h>
 
 static int g_failures;
 
@@ -110,6 +113,10 @@ int main(void) {
     hub_events_subscribe(sleep_timer_event_sink, NULL);
     hub_events_subscribe(sink, NULL);
     sleep_timer_set_clock(test_clock);
+    char state_file[64];
+    snprintf(state_file, sizeof(state_file), "/tmp/test_sleep_timer_state.%d", (int)getpid());
+    unlink(state_file);
+    sleep_timer_set_state_file(state_file);
 
     printf("[-] Sleep timer\n");
 
@@ -144,6 +151,16 @@ int main(void) {
     dispatch();
     CHECK(g_nreasons == 1 && strcmp(g_reasons[0], "started") == 0, "a started event");
     CHECK(remaining() == 1800, "1800 s left at the start (got %.0f)", remaining());
+    {
+        FILE *sf = fopen(state_file, "r");
+        long long ends = 0;
+        char act[32] = "";
+        int n = sf ? fscanf(sf, "%lld %31s", &ends, act) : 0;
+        if (sf) fclose(sf);
+        long long want = (long long)time(NULL) + 1800;
+        CHECK(n == 2 && strcmp(act, "1") == 0 && ends >= want - 2 && ends <= want + 2,
+              "the state file holds the end and the activity (%d fields, %lld, %s)", n, ends, act);
+    }
 
     /* Warning once, 60 s before the end; then the power off at expiry */
     g_now += 28 * 60000ULL;
@@ -160,6 +177,7 @@ int main(void) {
     CHECK(g_poweroffs == 1, "the activity is powered off at the end");
     CHECK(!active(), "the timer is off after it ran out");
     CHECK(g_nreasons == 3 && strcmp(g_reasons[2], "expired") == 0, "an expired event");
+    CHECK(access(state_file, F_OK) != 0, "no state file once the timer ran out");
     /* the power off's own activity_state events find no timer */
     activity_event("1", "stopping");
     CHECK(g_nreasons == 3, "no cancel event after the expiry");
@@ -192,6 +210,7 @@ int main(void) {
     CHECK(sleep_timer_cancel() == 1, "a running timer is cancelled");
     dispatch();
     CHECK(!active() && g_nreasons == 2 && strcmp(g_reasons[1], "cancelled") == 0, "a cancelled event");
+    CHECK(access(state_file, F_OK) != 0, "no state file after a cancel");
     g_now += 46 * 60000ULL;
     sleep_timer_tick(); dispatch();
     CHECK(g_poweroffs == 0, "a cancelled timer powers off nothing");

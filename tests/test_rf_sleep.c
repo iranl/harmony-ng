@@ -2,7 +2,10 @@
  * hub_rf's side of the remote's Sleep Timer screen (payload/source/rf_sleep.c, issue #338):
  * an RF_MSG_SLEEP_REQUEST becomes GET or POST /api/sleep-timer on the daemon, and the answer an
  * RF_MSG_SLEEP_STATUS frame to the remote's slot: the state, the minutes left rounded up, no
- * activity (409), a failure, and minutes out of range refused without asking the daemon.
+ * activity (409), a failure, and minutes out of range refused without asking the daemon. Then
+ * the state sent unasked for the remotes' status bar icon: a change of the daemon's state file
+ * goes once to each remote that reports RF_CAP_SLEEP_TIMER, and what a remote did not
+ * acknowledge goes again when it is heard.
  * The daemon and the radio are stubs.
  *
  * Build: gcc -Wall -O2 -Ipayload/source tests/test_rf_sleep.c payload/source/rf_sleep.c \
@@ -14,9 +17,12 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <unistd.h>
 
 uint8_t g_tx_seq;
+paired_remote_t g_paired_remotes[MAX_PAIRED_REMOTES];
+remote_version_t g_remote_versions[MAX_PAIRED_REMOTES];
 
 static int failures;
 #define CHECK(cond, ...) do { if (cond) { printf("  [PASS] "); } else { printf("  [FAIL] "); failures++; } printf(__VA_ARGS__); printf("\n"); } while (0)
@@ -43,6 +49,7 @@ int http_request_local(int port, const char *method, const char *endpoint, const
 /* ── Radio stub: the frames sent ── */
 static rf_frame_t s_sent;
 static int s_nsent;
+static int s_no_ack;  /* the remote does not answer */
 
 int rf_send_frame(rf_frame_t *frame) { (void)frame; return 0; }
 int rf_send_frame_acked(rf_frame_t *frame, int timeout_ms) {
@@ -50,8 +57,9 @@ int rf_send_frame_acked(rf_frame_t *frame, int timeout_ms) {
     pthread_mutex_lock(&s_lock);
     s_sent = *frame;
     s_nsent++;
+    int rc = s_no_ack ? -1 : 0;
     pthread_mutex_unlock(&s_lock);
-    return 0;
+    return rc;
 }
 
 static void reset(int status, const char *resp) {
@@ -85,6 +93,32 @@ static int request(uint16_t minutes) {
 }
 
 static int left(void) { return s_sent.payload[1] | (s_sent.payload[2] << 8); }
+
+static int nsent(void) {
+    pthread_mutex_lock(&s_lock);
+    int n = s_nsent;
+    pthread_mutex_unlock(&s_lock);
+    return n;
+}
+
+/* The frames the notifier sent: waits until their count stays the same for 100 ms */
+static int settle(void) {
+    int n = nsent();
+    for (int i = 0; i < 40; i++) {
+        usleep(25000);
+        int m = nsent();
+        if (m == n && i >= 3) break;
+        n = m;
+    }
+    return n;
+}
+
+static void write_state(const char *path, long long ends, const char *act) {
+    FILE *f = fopen(path, "w");
+    if (!f) return;
+    fprintf(f, "%lld %s\n", ends, act);
+    fclose(f);
+}
 
 int main(void) {
     printf("hub_rf Sleep Timer requests\n");
@@ -127,6 +161,64 @@ int main(void) {
 
     reset(200, "{}");
     CHECK(request(500) == 1 && s_endpoint[0] == '\0' && s_sent.payload[0] == RF_SLEEP_FAILED, "500 minutes: refused without asking the daemon");
+
+    printf("Unasked state for the status bar icon\n");
+    long long now = (long long)time(NULL);
+    CHECK(rf_sleep_status_from_state(NULL, now, &m) == RF_SLEEP_OFF && m == 0, "no file: OFF");
+    CHECK(rf_sleep_status_from_state("garbage", now, &m) == RF_SLEEP_OFF, "a broken line: OFF");
+    char line[64];
+    snprintf(line, sizeof(line), "%lld 1\n", now + 1790);
+    CHECK(rf_sleep_status_from_state(line, now, &m) == RF_SLEEP_ON && m == 30, "1790 s left: 30 min (%u)", m);
+    snprintf(line, sizeof(line), "%lld 1\n", now - 3);
+    CHECK(rf_sleep_status_from_state(line, now, &m) == RF_SLEEP_ON && m == 1, "past the end: still 1 min");
+
+    char path[64];
+    snprintf(path, sizeof(path), "/tmp/test_rf_sleep_state.%d", (int)getpid());
+    unlink(path);
+    rf_sleep_set_state_file(path);
+    g_paired_remotes[1].active = true;   /* slot 2 shows the icon */
+    g_remote_versions[1].caps = RF_CAP_SLEEP_TIMER;
+    g_paired_remotes[2].active = true;   /* slot 3: older remote firmware */
+    g_remote_versions[2].caps = 0xFF;
+    reset(200, "{}");
+
+    rf_sleep_poll();
+    CHECK(settle() == 0, "no timer at the start: nothing sent");
+
+    write_state(path, now + 1800, "1");
+    rf_sleep_poll();
+    CHECK(settle() == 1, "a started timer goes to one remote (%d frames)", nsent());
+    CHECK((s_sent.dev_slot & 0x0F) == 2 && s_sent.msg_type == RF_MSG_SLEEP_STATUS && s_sent.payload[0] == RF_SLEEP_ON &&
+          left() == 30, "slot 2 gets ON, 30 min (slot %d, %d min)", s_sent.dev_slot & 0x0F, left());
+    rf_sleep_poll();
+    rf_sleep_remote_heard(2, 0);
+    CHECK(settle() == 1, "the same state is not sent again");
+
+    write_state(path, now + 1801, "1");
+    rf_sleep_poll();
+    CHECK(settle() == 1, "a rewrite that moves the end by a second is the same timer");
+
+    s_no_ack = 1;
+    unlink(path);
+    rf_sleep_poll();
+    int tries = settle();
+    CHECK(tries == 4, "the cancel is tried 3 times on a remote that does not answer (%d)", tries - 1);
+    CHECK(s_sent.payload[0] == RF_SLEEP_OFF, "it is OFF");
+    rf_sleep_poll();
+    CHECK(settle() == tries, "not again until the remote is heard");
+    s_no_ack = 0;
+    rf_sleep_remote_heard(2, 0);
+    CHECK(settle() == tries + 1 && s_sent.payload[0] == RF_SLEEP_OFF, "heard again: OFF goes");
+    rf_sleep_remote_heard(2, 0);
+    CHECK(settle() == tries + 1, "and only once");
+
+    write_state(path, now + 600, "1");
+    rf_sleep_poll();
+    int n = settle();
+    rf_sleep_remote_heard(2, 1);
+    CHECK(settle() == n + 1 && s_sent.payload[0] == RF_SLEEP_ON && left() == 10,
+          "a remote that restarted gets the running timer again (%d min)", left());
+    unlink(path);
 
     if (failures) {
         printf("test_rf_sleep: %d FAILED\n", failures);

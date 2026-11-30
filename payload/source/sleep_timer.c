@@ -1,10 +1,12 @@
 #include "sleep_timer.h"
 #include "orchestrator.h"
+#include "atomic_file.h"
 
 #include <pthread.h>
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
+#include <unistd.h>
 
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
 static int g_active = 0;
@@ -20,6 +22,11 @@ static uint64_t monotonic_ms(void) {
 }
 
 static uint64_t (*g_now_ms)(void) = monotonic_ms;
+static const char *g_state_file = SLEEP_TIMER_STATE_FILE;
+
+void sleep_timer_set_state_file(const char *path) {
+    g_state_file = path;
+}
 
 void sleep_timer_set_clock(uint64_t (*now_ms)(void)) {
     g_now_ms = now_ms ? now_ms : monotonic_ms;
@@ -54,8 +61,26 @@ static cJSON *state_locked(void) {
     return o;
 }
 
+/* The state for hub_rf, which tells the remotes (their status bar icon): "<endsAt> <activity>"
+ * while a timer runs, no file while none does; g_lock held */
+static void write_state_file_locked(void) {
+    if (!g_state_file) return;
+    if (!g_active) {
+        unlink(g_state_file);
+        return;
+    }
+    uint64_t now = g_now_ms();
+    long remaining = g_deadline_ms > now ? (long)((g_deadline_ms - now + 999) / 1000) : 0;
+    char line[64];
+    snprintf(line, sizeof(line), "%lld %s\n", (long long)(time(NULL) + remaining), g_activity);
+    if (atomic_file_write_str(g_state_file, line) != 0) {
+        fprintf(stderr, "[-] Sleep timer: could not write %s\n", g_state_file);
+    }
+}
+
 /* Emits the state with its reason; g_lock held */
 static void emit_locked(const char *reason) {
+    write_state_file_locked();
     cJSON *o = state_locked();
     if (!o) return;
     cJSON_AddStringToObject(o, "reason", reason);

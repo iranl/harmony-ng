@@ -413,7 +413,8 @@ int main(void) {
 
     /* 11b. Sleep Timer (issue #338): opens only while an activity runs, asks the Hub for the
        state, a picked duration or Cancel follows the Hub's answer, closes after the
-       confirmation, Back closes it, late frames are ignored */
+       confirmation, Back, the back button and a swipe to the right close it, late frames are
+       ignored; the status bar icon follows the state the Hub sends, asked or not */
     snprintf(g_active_activity_id, sizeof(g_active_activity_id), "-1");
     ui_sleep_open();
     assert(!ui_sleep_active());
@@ -431,6 +432,7 @@ int main(void) {
     rf_build_frame(&rf, 1, RF_MSG_SLEEP_STATUS, 7, RF_FLAG_ACK_REQ, p, 3);
     handle_hub_frame_remote(&rf);
     assert(ui_sleep_active());          /* the confirmation shows */
+    assert(ui_sleep_timer_running());   /* and the status bar icon */
     ui_sleep_tick(get_monotonic_ms() + 1501);
     assert(!ui_sleep_active() && g_current_view == VIEW_DEVICES);
     handle_hub_frame_remote(&rf);       /* a late frame */
@@ -449,10 +451,40 @@ int main(void) {
     handle_hub_frame_remote(&rf);
     tap(FB_WIDTH / 2, FB_HEIGHT / 2);   /* a tap closes the confirmation */
     assert(!ui_sleep_active());
+    assert(!ui_sleep_timer_running());  /* no icon after the cancel */
+
+    /* The state the Hub sends unasked (a timer set from the web UI, its end): the icon */
+    header_layout_t hl;
+    p[0] = RF_SLEEP_ON; p[1] = 45; p[2] = 0;
+    rf_build_frame(&rf, 1, RF_MSG_SLEEP_STATUS, 11, RF_FLAG_ACK_REQ, p, 3);
+    handle_hub_frame_remote(&rf);
+    assert(!ui_sleep_active() && ui_sleep_timer_running());
+    header_layout(&hl);
+    assert(hl.sleep_x > HDR_GEAR_W && hl.sleep_x < hl.link_x);
+    p[0] = RF_SLEEP_OFF; p[1] = 0;
+    rf_build_frame(&rf, 1, RF_MSG_SLEEP_STATUS, 12, RF_FLAG_ACK_REQ, p, 3);
+    handle_hub_frame_remote(&rf);
+    assert(!ui_sleep_timer_running());
+    header_layout(&hl);
+    assert(hl.sleep_x < 0);
+
+    /* The back button at the left of the title, and a swipe to the right */
+    ui_sleep_open();
+    p[0] = RF_SLEEP_OFF;
+    rf_build_frame(&rf, 1, RF_MSG_SLEEP_STATUS, 13, RF_FLAG_ACK_REQ, p, 3);
+    handle_hub_frame_remote(&rf);
+    tap(20, UI_CONTENT_Y + 16);
+    assert(!ui_sleep_active() && g_current_view == VIEW_DEVICES);
+    ui_sleep_open();
+    handle_hub_frame_remote(&rf);
+    g_touch_down_x = 30;
+    g_touch_down_y = FB_HEIGHT / 2;
+    handle_screen_touch_tap(200, FB_HEIGHT / 2);
+    assert(!ui_sleep_active());
 
     ui_sleep_open();
     p[0] = RF_SLEEP_NO_ACTIVITY;
-    rf_build_frame(&rf, 1, RF_MSG_SLEEP_STATUS, 10, RF_FLAG_ACK_REQ, p, 3);
+    rf_build_frame(&rf, 1, RF_MSG_SLEEP_STATUS, 14, RF_FLAG_ACK_REQ, p, 3);
     handle_hub_frame_remote(&rf);
     assert(ui_sleep_active());          /* the error stays until Back */
     ui_sleep_handle_key(158);
@@ -464,7 +496,7 @@ int main(void) {
     assert(ui_sleep_active());
     ui_sleep_close();
     assert(!ui_sleep_active());
-    printf("[+] Sleep Timer: only while an activity runs, a pick and Cancel follow the Hub, errors stay until Back\n");
+    printf("[+] Sleep Timer: only while an activity runs, a pick and Cancel follow the Hub, errors stay until Back, back button, swipe, status bar icon\n");
 
     /* 12. Drag scrolling of the home pages */
     g_activity_count = 13;

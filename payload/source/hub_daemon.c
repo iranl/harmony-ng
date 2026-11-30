@@ -269,6 +269,8 @@ int main(int argc, char **argv) {
     if (hub_events_subscribe(hbus_event_sink, NULL) != 0) {
         fprintf(stderr, "[-] Could not subscribe the Logitech shim sink to the event bus\n");
     }
+    /* A timer does not survive a restart: no state left for hub_rf to show on the remotes */
+    unlink(SLEEP_TIMER_STATE_FILE);
     /* The sleep timer ends with its activity (a stop, or another activity started) */
     if (hub_events_subscribe(sleep_timer_event_sink, NULL) != 0) {
         fprintf(stderr, "[-] Could not subscribe the sleep timer to the event bus\n");

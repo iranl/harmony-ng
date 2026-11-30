@@ -48,6 +48,11 @@ void sleep_timer_tick(void);
 /* Event bus sink: cancels the timer when its activity stops or another one starts */
 void sleep_timer_event_sink(const hub_event_t *ev, void *user);
 
+/* The file hub_rf reads to tell the remotes: "<endsAt> <activity>\n" while a timer runs (endsAt
+ * in Unix seconds), removed when none runs. Tests point it elsewhere (NULL: no file). */
+#define SLEEP_TIMER_STATE_FILE "/tmp/sleep_timer"
+void sleep_timer_set_state_file(const char *path);
+
 /* Tests: the clock in milliseconds (NULL restores CLOCK_MONOTONIC) and a reset of the state */
 void sleep_timer_set_clock(uint64_t (*now_ms)(void));
 void sleep_timer_reset(void);

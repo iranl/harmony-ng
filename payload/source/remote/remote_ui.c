@@ -27,11 +27,12 @@ void show_notice(const char *msg, int duration_ms) {
 }
 
 /* Right side of the status bar, laid out from the right edge: time, battery, USB, RF link,
-   NAV indicator, update badge. The gear sits alone at the left. */
+   sleep timer, NAV indicator, update badge. The gear sits alone at the left. */
 #define HDR_Y 9
 
 #define LINK_BARS_W 15  /* four 3 px bars, 1 px apart */
 #define BATT_W      21  /* 19 px body and a 2 px terminal */
+#define SLEEP_ICON_W 13 /* a stopwatch: an 11 px dial, its button above */
 
 /* Bars, USB and battery stand on the clock's baseline and are no taller than its digits */
 #define HDR_GLYPH_H 9
@@ -50,6 +51,12 @@ void header_layout(header_layout_t *l) {
     l->link_w = badge ? 6 + 8 * (int)strlen(badge) : LINK_BARS_W;
     l->link_x = x - l->link_w;
     x -= 4 + l->link_w;
+    l->sleep_x = -1;
+    if (ui_sleep_timer_running()) {
+        x -= 2 + SLEEP_ICON_W;
+        l->sleep_x = x;
+        x -= 4;
+    }
     l->nav_x = -1;
     l->nav_w = 22;
     if (!g_touch_enabled) {
@@ -63,6 +70,25 @@ void header_layout(header_layout_t *l) {
         x -= 6 + l->update_w;
         l->update_x = x;
     }
+}
+
+/* The sleep timer icon: a stopwatch SLEEP_ICON_W wide standing on the baseline (bottom row) */
+static void draw_stopwatch(int x, int base, uint16_t col) {
+    /* an 11 px ring, row by row: the half widths of its outer and inner edge */
+    static const int8_t outer[11] = { 2, 4, 5, 5, 5, 5, 5, 5, 5, 4, 2 };
+    static const int8_t inner[11] = { -1, 2, 3, 4, 4, 4, 4, 4, 3, 2, -1 };
+    int cx = x + SLEEP_ICON_W / 2, top = base - 10;
+    for (int r = 0; r < 11; r++) {
+        int o = outer[r], i = inner[r];
+        if (i < 0) fb_fill_rect(cx - o, top + r, 2 * o + 1, 1, col);
+        else {
+            fb_fill_rect(cx - o, top + r, o - i, 1, col);
+            fb_fill_rect(cx + i + 1, top + r, o - i, 1, col);
+        }
+    }
+    fb_fill_rect(cx - 1, top - 3, 3, 2, col);   /* the button */
+    fb_fill_rect(cx, top + 2, 1, 4, col);       /* the hand, from the centre up */
+    fb_fill_rect(cx, top + 5, 3, 1, col);       /* and to the right */
 }
 
 void render_header(void) {
@@ -102,6 +128,8 @@ void render_header(void) {
         fb_fill_rect(cx - 5, cy - 1, 11, 3, RGB_BLACK);
         fb_fill_rect(cx, cy, 1, 1, RGB_TEAL);
     }
+
+    if (l.sleep_x >= 0) draw_stopwatch(l.sleep_x, HDR_BASE, RGB_CYAN);
 
     int x = l.link_x;
     const char *badge = link_badge(&l.link);

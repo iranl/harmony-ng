@@ -255,6 +255,10 @@ void handle_screen_touch_tap(int x, int y) {
     }
     if (ui_sleep_active()) {
         if (is_tap) ui_sleep_handle_tap(x, y);
+        else if (dx >= h_thresh && dx >= (abs(dy) * 3 / 2)) { /* left to right goes back, as elsewhere */
+            ui_sleep_close();
+            render_screen();
+        }
         return;
     }
     if (g_menu_open) {

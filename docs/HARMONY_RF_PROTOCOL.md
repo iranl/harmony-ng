@@ -263,7 +263,7 @@ All application messages are encapsulated in the payload section of Report `0x12
 | `0x31` | `RF_MSG_UNIT_ID` | Remote -> Hub | The remote's factory unit id and skin id (ACK'd); sent right after every `RF_MSG_VERSION_REPORT` by remotes that report `RF_CAP_UNIT_ID`. A Hub without it drops the frame as unknown |
 | `0x32` | `RF_MSG_BUTTON_ICON` | Hub -> Remote | The icon of an on-screen button, right after its `RF_MSG_BUTTON_LIST_CHUNK` (ACK'd); only for remotes that report `RF_CAP_BUTTON_ICONS` |
 | `0x33` | `RF_MSG_SLEEP_REQUEST` | Remote -> Hub | Sleep Timer: start, cancel or ask about the Hub's sleep timer (issue #338) |
-| `0x34` | `RF_MSG_SLEEP_STATUS` | Hub -> Remote | Sleep Timer: the timer's state (ACK'd); sent only in reply to `RF_MSG_SLEEP_REQUEST` |
+| `0x34` | `RF_MSG_SLEEP_STATUS` | Hub -> Remote | Sleep Timer: the timer's state (ACK'd); the reply to `RF_MSG_SLEEP_REQUEST`, and sent unasked when the timer changes (the status bar icon) |
 
 The remote sets no ACK request flag on `RF_MSG_BATTERY_STATUS`, `RF_MSG_REMOTE_CONFIG_BACKUP`, `RF_MSG_VERSION_REPORT`, `RF_MSG_UNIT_ID` and `RF_MSG_OTA_REQUEST`; the Hub answers each of them with `RF_MSG_ACK` all the same (not the first two while an RF OTA runs).
 
@@ -356,6 +356,16 @@ Sleep Timer screen shows its state, the durations and Cancel:
 3. A picked duration or Cancel is one more `RF_MSG_SLEEP_REQUEST` with the minutes (`0` =
    cancel), repeated the same way; hub_rf calls `POST /api/sleep-timer` and replies with the new
    state.
+
+The Hub also sends `RF_MSG_SLEEP_STATUS` unasked, so a remote can show that a timer runs (a
+stopwatch in its status bar) whoever set it (web UI, MQTT, another remote) and clear it when the
+timer is cancelled or runs out. The daemon writes `/tmp/sleep_timer` (`<endsAt> <activity>`, Unix
+seconds) while a timer runs and removes it when none does; hub_rf reads it every 200 ms and sends
+each change to every slot whose remote reports `RF_CAP_SLEEP_TIMER`, acknowledged, up to 3
+times. A remote that does not acknowledge (asleep) gets the state again the next time it is
+heard (a key press, `RF_MSG_SYNC_REQUEST`); after its `RF_MSG_VERSION_REPORT` (a restart) it gets
+a running timer again. The remote keeps the end in wall-clock time and drops the icon itself when
+it is reached.
 
 `RF_MSG_SLEEP_REQUEST`:
 - `payload[0..1]`: Minutes, little endian: `1`..`240` start the timer (or replace its deadline),

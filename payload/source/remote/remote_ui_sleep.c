@@ -2,14 +2,19 @@
  * "sleep_timer"} opens, as the stock firmware's Sleep did. It asks the Hub for the timer's state,
  * shows the durations as a grid of buttons (all on one screen, no scrolling) and Cancel while a
  * timer runs; a pick goes to the Hub (RF_MSG_SLEEP_REQUEST), which powers off the activity when
- * the timer runs out. The screen covers the content area until it closes. */
+ * the timer runs out. The screen covers the content area until it closes; the back button at the
+ * left of its title, a swipe to the right, Back or Exit close it.
+ * The Hub also sends the state unasked when the timer changes from anywhere (web UI, MQTT,
+ * another remote, its end): while one runs, the status bar shows an icon. */
 #include "remote_ui.h"
 #include "remote_fb.h"
 #include "remote_rf.h"
+#include "remote_power.h"
 
 #include <pthread.h>
 #include <stdio.h>
 #include <string.h>
+#include <time.h>
 
 #define SLEEP_REQUEST_TRIES 3
 #define SLEEP_RETRY_MS      2000  /* resend until the Hub answers */
@@ -42,6 +47,15 @@ static struct {
 
 /* ui_sleep_on_status runs on the RF thread, everything else on the UI thread */
 static pthread_mutex_t s_sleep_lock = PTHREAD_MUTEX_INITIALIZER;
+
+/* The end of the timer on the Hub in wall-clock seconds, 0 when none runs: the status bar icon.
+ * Wall time, as the remote's monotonic clock stops while it is suspended. */
+static time_t s_timer_until;
+
+/* The title row: the back button at its left */
+#define SLEEP_BACK_X 8
+#define SLEEP_BACK_W 30
+#define SLEEP_TITLE_ROW_H 34
 
 static void set_state(sleep_state_t st, uint64_t now) {
     s_sleep.state = st;
@@ -86,12 +100,33 @@ void ui_sleep_close(void) {
     pthread_mutex_unlock(&s_sleep_lock);
 }
 
-/* RF_MSG_SLEEP_STATUS from the Hub, on the RF thread */
+bool ui_sleep_timer_running(void) {
+    pthread_mutex_lock(&s_sleep_lock);
+    bool on = s_timer_until && s_timer_until > ui_wall_time();
+    pthread_mutex_unlock(&s_sleep_lock);
+    return on;
+}
+
+/* RF_MSG_SLEEP_STATUS from the Hub, on the RF thread: the answer to the screen's request, or the
+ * state sent unasked when the timer changed */
 void ui_sleep_on_status(const rf_frame_t *f) {
     const uint8_t *p = f->payload;
     uint64_t now = get_monotonic_ms();
     pthread_mutex_lock(&s_sleep_lock);
+    if (p[0] == RF_SLEEP_ON || p[0] == RF_SLEEP_OFF || p[0] == RF_SLEEP_NO_ACTIVITY) {
+        int left = p[1] | (p[2] << 8);
+        time_t until = p[0] == RF_SLEEP_ON ? ui_wall_time() + (time_t)left * 60 : 0;
+        if ((until != 0) != (s_timer_until != 0)) g_screen_dirty = true;
+        s_timer_until = until;
+    }
     if (s_sleep.state != SLEEP_ASKING && s_sleep.state != SLEEP_SETTING) {
+        /* unasked: the open screen shows the new state too */
+        if (s_sleep.state == SLEEP_READY && (p[0] == RF_SLEEP_ON || p[0] == RF_SLEEP_OFF)) {
+            s_sleep.active = p[0] == RF_SLEEP_ON;
+            s_sleep.minutes_left = p[1] | (p[2] << 8);
+            if (!s_sleep.active && s_sleep.sel == SLEEP_CANCEL) s_sleep.sel = 3;
+            g_screen_dirty = true;
+        }
         pthread_mutex_unlock(&s_sleep_lock);
         return;
     }
@@ -119,6 +154,10 @@ void ui_sleep_on_status(const rf_frame_t *f) {
 /* Main loop: request retries, the Hub not answering, and the close after a pick */
 void ui_sleep_tick(uint64_t now) {
     pthread_mutex_lock(&s_sleep_lock);
+    if (s_timer_until && s_timer_until <= ui_wall_time()) {
+        s_timer_until = 0; /* ran out; the Hub says so too when it is heard next */
+        g_screen_dirty = true;
+    }
     uint64_t age = ms_since(now, s_sleep.since_ms);
     switch (s_sleep.state) {
         case SLEEP_ASKING:
@@ -166,7 +205,12 @@ void render_sleep(void) {
     pthread_mutex_lock(&s_sleep_lock);
     int y = UI_CONTENT_Y;
     fb_fill_rect(0, y - 3, FB_WIDTH, FB_HEIGHT - y + 3, RGB_BG);
-    fb_draw_text_aa(12, y + 8, tr(STR_SLEEP_TIMER), RGB_WHITE, &g_font_title);
+    /* Back: a "<" in a box at the left of the title */
+    int by = y + 2, bh = 30, cx = SLEEP_BACK_X + SLEEP_BACK_W / 2 - 3, cy = by + bh / 2;
+    fb_fill_rect(SLEEP_BACK_X, by, SLEEP_BACK_W, bh, RGB_CARD);
+    fb_draw_rect(SLEEP_BACK_X, by, SLEEP_BACK_W, bh, RGB_CARD_BORDER);
+    for (int k = -7; k <= 7; k++) fb_fill_rect(cx - 3 + (k < 0 ? -k : k) * 6 / 7, cy + k, 3, 1, RGB_WHITE);
+    fb_draw_text_aa(SLEEP_BACK_X + SLEEP_BACK_W + 10, y + 8, tr(STR_SLEEP_TIMER), RGB_WHITE, &g_font_title);
 
     char buf[64];
     uint16_t color = RGB_TEXT_MUTED;
@@ -260,8 +304,9 @@ bool ui_sleep_handle_key(int code) {
 
 void ui_sleep_handle_tap(int x, int y) {
     pthread_mutex_lock(&s_sleep_lock);
-    if (s_sleep.state == SLEEP_DONE) {
-        close_locked();
+    if (s_sleep.state == SLEEP_DONE ||
+        (y >= UI_CONTENT_Y && y < UI_CONTENT_Y + SLEEP_TITLE_ROW_H && x < FB_WIDTH / 2)) {
+        close_locked(); /* the back button (and the title next to it) */
     } else if (s_sleep.active && y >= SLEEP_CANCEL_Y && y < SLEEP_CANCEL_Y + SLEEP_CELL_H && x >= 12 && x < FB_WIDTH - 12) {
         s_sleep.sel = SLEEP_CANCEL;
         pick_locked(SLEEP_CANCEL);
@@ -287,5 +332,6 @@ void ui_sleep_preview(bool active, int minutes_left, int sel) {
     s_sleep.minutes_left = minutes_left;
     s_sleep.sel = sel;
     s_sleep.state = SLEEP_READY;
+    s_timer_until = active ? ui_wall_time() + (time_t)minutes_left * 60 : 0;
     pthread_mutex_unlock(&s_sleep_lock);
 }

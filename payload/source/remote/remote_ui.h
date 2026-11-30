@@ -30,6 +30,7 @@ typedef struct {
     int update_x, update_w;
     int nav_x, nav_w;
     int link_x, link_w;
+    int sleep_x;          /* the sleep timer icon while a timer runs, else -1 */
     link_quality_t link;
 } header_layout_t;
 
@@ -165,6 +166,8 @@ void ui_sleep_tick(uint64_t now);
 void render_sleep(void);
 bool ui_sleep_handle_key(int code);
 void ui_sleep_handle_tap(int x, int y);
+/* A timer runs on the Hub (as it last said, until the end it gave): the status bar icon */
+bool ui_sleep_timer_running(void);
 /* The renderer: the screen in a given state, without the Hub */
 void ui_sleep_preview(bool active, int minutes_left, int sel);
 
