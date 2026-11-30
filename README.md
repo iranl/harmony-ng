@@ -120,14 +120,14 @@ The table below details every major functional component for both the **Harmony 
 | **Kernel & Base OS** | **End-of-Life Linux 2.6.31 (2011)**: Ancient vendor kernel without Device Tree, monolithic Lua 5.1 runtime consuming 12–16 MB RAM and 15–30% CPU, guarded by aggressive watchdog (`/usr/bin/watchdog`). | **Modern Linux 6.18 LTS Kernel**: Custom AR9330 port with upstream Device Tree, kernel futexes, SquashFS XZ rootfs + writable overlay, single ~10 MB storage partition, and unified daemon supervisor loop in `init.sh` (< 2% CPU, < 8 MB RAM). |
 | **Web & App Interface** | **Cloud-Mediated Mobile App**: iOS/Android app routes all initial discovery and setups through remote AWS endpoints. Local WebUI was completely removed in v4.x. | **Integrated Local WebUI & Android App**: Fast SPA served directly from Hub flash (gzip-compressed), with companion Capacitor Android app and live WebSocket streaming. Optional login with user accounts (admin/operator roles) and API tokens. |
 | **Networking & Wi-Fi** | **Wi-Fi 2.4 GHz Only (WPA2)**: Restricted to 802.11b/g/n wireless. Micro-USB port locked to device gadget mode (USB serial / HID). No Ethernet support. | **Dual Network (Wi-Fi + Ethernet) & WPA3**: WPA3-Personal (SAE) + WPA2 via upstream mac80211 and `wpa_supplicant 2.11`. Supports optional **USB Wi-Fi 5 (802.11ac / 5 GHz)** dual-band adapters with smart failover. Native Ethernet on Pro 2400 (onboard Atheros GMAC `eth1` with PoE) and Standard Hub (native Device Tree EHCI USB host mode). Seamless link-state failover and unified static IP handover. See [Ethernet & Network Setup Guide](docs/ETHERNET_AND_NETWORK_SETUP.md). |
-| **Ethernet Subsystem** | **Zero / Unsupported**: No Ethernet hardware on standard Hub; Pro 2400 locked to factory network configuration. | **Native In-Tree USB Host & Ethernet**: High-Speed (480 Mbps) USB 2.0 host controller probed natively via Device Tree on Linux 6.18 (retiring legacy `/dev/mem` `register_ehci` hacks). Native in-tree kernel drivers (Realtek RTL8152/8153, ASIX, CDC-Ethernet) compute big-endian checksums correctly without requiring `eth_fix`. |
+| **Ethernet Subsystem** | **Zero / Unsupported**: No Ethernet hardware on standard Hub; Pro 2400 locked to factory network configuration. | **Native In-Tree USB Host & Ethernet**: High-Speed (480 Mbps) USB 2.0 host controller probed natively via Device Tree on Linux 6.18 (retiring legacy `/dev/mem` `register_ehci` hacks). Native in-tree kernel drivers (Realtek RTL8152/8153, ASIX, CDC-Ethernet) compute big-endian checksums correctly. |
 | **IR Transmission** | **HAL Subsystem**: Closed-source `hal` binary driving proprietary I2S kernel driver, restricted to fixed cloud database code sets. | **Own Clean-Room I2S IR Engine**: Custom kernel driver (`harmony_i2s.c`) and userspace engine (`ir_i2s.c` / `ir_encoder.c`). Supports raw Pronto hex, Harmony raw timings, NEC family, Sony, RC5, RC5x, Sharp, Samsung, Toshiba, GoVideo, Roku, Saitek, Cambridge, and Sky 28 Bit keycodes across Port 1, Port 2, or front blaster. Hardware learning receiver with one-shot and continuous capture modes. |
-| **Bluetooth Engine** | **BlueZ 4 Stack**: Legacy BlueZ daemon with heavy D-Bus overhead, prone to random disconnections and pairing drops. | **BlueKitchen BTstack**: Exclusive `HCI_CHANNEL_USER` socket access, console loglevel 1 BCSP UART isolation (eliminating kernel printk noise on CSR8811 UART), persistent pairing table, media keys, and automatic reconnect scripts. |
+| **Bluetooth Engine** | **BlueZ 4 Stack**: Legacy BlueZ daemon with heavy D-Bus overhead, prone to random disconnections and pairing drops. | **BlueKitchen BTstack**: Exclusive `HCI_CHANNEL_USER` socket access, persistent pairing table, media keys, and automatic reconnect scripts. |
 | **RF Remote Engine** | **Proprietary eQuad Protocol**: Managed by `hal_hub` via `/dev/rfspi`. Locked to stock remote pairings and cloud IDs. | **Clean-Room CC2544 Driver**: Direct `/dev/rfspi` SPI Report `0x12` & `0x20` framing with ACK tracking, dynamic pairing, instantaneous bidirectional synchronization across **6 remote slots** (touchscreen remotes, Companion, Smart Control), with MQTT event mirroring. |
 | **Activity Orchestration** | **Rigid Cloud Sequences**: Static power macros compiled in the cloud. Out-of-sync devices require stepping through mobile "Fix It" wizards. | **Stateful C Orchestrator**: `orchestrator.c` builds each switch from the leaving and entering activities, manages device interlocks, step queues, power delays, hold actions, and emits live WebSocket and MQTT progress feeds. |
 | **Smart Home & Automation** | **Cloud Skill & Deprecated XMPP**: Local XMPP blocked in firmware v4.15.206. Cloud skills face deprecation. | **Native Bidirectional MQTT**: Built-in MQTT client with Home Assistant MQTT Auto-Discovery (activity `select`, `sensor`, and `button` entities). Full REST & WebSocket API, mDNS discovery (`_harmony-ng._tcp`), and an optional Logitech protocol layer (port 8088 with SSDP). |
 | **Security & Toolchain** | **Vulnerable Legacy Libraries**: Outdated uClibc 0.9.x with unpatched security flaws (CVE-2021-43523, CVE-2022-30295), statically duplicated across binaries. | **Modern uClibc-ng / musl Toolchain**: Security-hardened C library, shared rootfs libraries saving RAM and flash, modern BusyBox applets in `/cache/bin`, pruned `hub_util`, and Ed25519-signed OTA updates with multi-channel support (Stable, Beta, Nightly, PR test builds). |
-| **Storage & USB Offload** | **Flash Wear & 16 MB Exhaustion**: Split 5MB `/data` and 5MB `/cache` partitions prone to exhaustion. Unmonitored writes to JFFS2 flash. | **Unified Partition & USB Storage Offload**: Single merged ~10 MB storage partition. Runtime logs/PIDs in tmpfs. Plug in any USB flash drive to offload remote icons and community plugins to `/mnt/usb`, preserving internal flash. |
+| **Storage & USB Offload** | **Flash Wear & 16 MB Exhaustion**: Split 5MB `/data` and 5MB `/cache` partitions prone to exhaustion. Unmonitored writes to JFFS2 flash. | **Unified Partition & USB Storage Offload**: Single merged ~10 MB storage partition. Runtime logs/PIDs in tmpfs. Plug in any USB flash drive to offload configuration, remote icons and community plugins to `/mnt/usb`, preserving internal flash. |
 | **Extensibility & Plugins** | **Zero / Closed**: No plugin or custom driver support. Restricted to stock cloud code sets. | **Plugin System & 1-Click Marketplace**: Supervised community micro-daemons (Roku ECP, PS5 Wake, Android TV) run directly on the Hub with zero flash wear (UNIX domain socket IPC), sub-millisecond execution, and custom catalog support. See [Plugin Guide](docs/PLUGINS.md). |
 
 ### Harmony Touchscreen Remotes
@@ -153,7 +153,6 @@ Harmony-NG 4.0.0 completely replaces the 15-year-old vendor Linux 2.6.31 kernel 
   - `harmony_pimento.c`: Front-panel multi-color LED and pairing button handler.
 - **Flash Repartitioning & SquashFS Overlay**: Merges the legacy split 5MB `/data` and 5MB `/cache` partitions into a unified **~10 MB JFFS2 writable partition**, mounted as an overlay on top of an XZ-compressed SquashFS root filesystem.
 - **Kernel Futex Support**: True kernel-level fast userspace mutexes (`futex`), enabling zero-CPU condition waits (`cond_timedwait`) and thread synchronization without busy-polling.
-- **Aggressive RAM Tuning (PR 335)**: Consolidated daemon supervisor loop in `payload/scripts/init.sh` (saving ~1.2 MB RAM across daemons), kernel printk ring buffer sized to 32 KB (`CONFIG_LOG_BUF_SHIFT=15`), tuned VM cache pressure (`vm.page-cluster=0`, `vm.vfs_cache_pressure=150`), and optimized socket buffers.
 
 ### 2. Modern Wireless Stack, WPA3 & USB Wi-Fi 5
 - **Upstream mac80211 & wpa_supplicant 2.11**: Replaces ancient vendor wireless drivers with modern upstream mac80211 cipher acceleration and `nl80211` driver interfaces.
@@ -168,11 +167,10 @@ Harmony-NG 4.0.0 completely replaces the 15-year-old vendor Linux 2.6.31 kernel 
 - **Hardware Link Failover**: When Ethernet is plugged in, default routes and subnet traffic switch immediately to the wired link (`eth1` on Pro 2400; `eth2` on Standard Hub). If unplugged, the network subsystem seamlessly falls back to Wi-Fi (`ath0`).
 - **Unified Static IP Handover**: With static IP configuration, Ethernet and Wi-Fi share the identical IP address. Immediate Gratuitous ARP announcement (`arping -U -A`) ensures zero dropped TCP sessions or Home Assistant disconnections during cable pull.
 
-### 4. Toolchain Modernization & `hub_util` Pruning
+### 4. Toolchain Modernization
 - **uClibc-ng & musl Toolchains**: Built using modern cross-compilers with all upstream security patches applied, resolving historical DNS resolver vulnerabilities (CVE-2021-43523 and CVE-2022-30295).
 - **Shared C Runtime**: Binaries on the SquashFS rootfs share runtime libraries, reducing flash footprint and memory bloat.
 - **Modern Extended BusyBox**: Comprehensive BusyBox applet suite installed directly to `/cache/bin`.
-- **Streamlined `hub_util`**: Pruned obsolete subcommands (`register_ehci`, `eth_fix`, `sync`, `mknod`) in favor of native kernel facilities and standard BusyBox applets.
 
 ### 5. Multi-Remote Management (6 RF Slots)
 - Uniform support for up to **6 physical remote slots**:
@@ -182,7 +180,7 @@ Harmony-NG 4.0.0 completely replaces the 15-year-old vendor Linux 2.6.31 kernel 
 - Independent per-slot configuration maps (`/data/harmony/remote_slot<N>_map.json`), one-click mapping duplication, and dedicated per-slot MQTT button event topics.
 
 ### 6. USB Storage Offload
-- Connect an external USB flash drive via OTG cable to automatically offload remote UI icon packs and community plugin runtime directories to `/mnt/usb`.
+- Connect an external USB flash drive via OTG cable to automatically offload configuration, remote UI icon packs and community plugin runtime directories to `/mnt/usb`.
 - Prevents flash wear on internal NOR flash and provides virtually unlimited space for custom icons, theme assets, and plugin data.
 
 ---
@@ -195,9 +193,9 @@ Harmony-NG delivers **100% feature parity and beyond**, operating entirely local
 
 1. **Lightweight Native C/POSIX Plugins**:
    - Harmony-NG includes an integrated **Plugin Architecture & 1-Click Community Marketplace**.
-   - Community-developed micro-daemons run directly on the Hub (communicating over non-blocking UNIX domain sockets) to provide direct, low-latency control of popular IP and Bluetooth devices:
+   - Community-developed micro-daemons run directly on the Hub (communicating over non-blocking UNIX domain sockets) to provide direct, low-latency control of popular IP and Bluetooth devices such as:
      - **Roku ECP**: Direct LAN discovery and keypress streaming for Roku streaming players and TVs.
-     - **PlayStation 5 Wake**: Direct LAN/BT wake-up and remote power control for PS5 consoles.
+     - **PlayStation 5 Wake**: Direct BT wake-up and remote power control for PS5 consoles from complete power-off.
      - **Android TV / Google TV**: Direct IP remote protocol integration.
    - Sockets and runtime logs reside in RAM tmpfs with zero internal flash wear. See [Plugin Architecture & Guide](docs/PLUGINS.md) and the [harmony-ng-plugins repository](https://github.com/iranl/harmony-ng-plugins).
 
