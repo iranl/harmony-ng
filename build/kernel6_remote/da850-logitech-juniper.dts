@@ -1,0 +1,172 @@
+// SPDX-License-Identifier: GPL-2.0-only
+/*
+ * Logitech Harmony Elite / Ultimate / Touch screen remote ("Juniper" board):
+ * TI DA850 (ARM926EJ-S), 64 MB DDR, 128 MB 8-bit NAND, console on UART2.
+ *
+ * Board facts come from the stock 2.6.37 kernel (board data, read back from
+ * its image) and from the registers of a running stock remote (pinmux, GPIO,
+ * LCDC, SPI1, AEMIF). Stock U-Boot 2010.12 has no FDT support: the DTB is
+ * appended to the kernel and the U-Boot ATAGs are ignored.
+ */
+/dts-v1/;
+#include "da850.dtsi"
+#include <dt-bindings/gpio/gpio.h>
+
+/ {
+	model = "Logitech Harmony Juniper (DA850)";
+	compatible = "logitech,harmony-juniper", "ti,da850";
+
+	aliases {
+		serial2 = &serial2;
+	};
+
+	chosen {
+		stdout-path = "serial2:115200n8";
+		bootargs = "console=ttyS2,115200n8";
+	};
+
+	memory@c0000000 {
+		/* 64 MB mobile DDR */
+		reg = <0xc0000000 0x04000000>;
+	};
+};
+
+/* 24 MHz oscillator: PLL0 PLLM 18 gives the stock 456 MHz */
+&ref_clk {
+	clock-frequency = <24000000>;
+};
+
+/*
+ * cpufreq stays off until the TPS6507x core supply is described: the CPU keeps
+ * the 456 MHz U-Boot sets (the stock kernel also ran at 456 MHz, governor
+ * performance).
+ */
+
+&pmx_core {
+	status = "okay";
+	pinctrl-names = "default";
+	pinctrl-0 = <&juniper_pins>;
+
+	/*
+	 * PINMUX0..19 exactly as a running stock remote has them (U-Boot plus the
+	 * stock board code), so every pin keeps the function it had.
+	 */
+	juniper_pins: juniper-pins {
+		pinctrl-single,bits = <
+			0x00 0x00088888 0xffffffff
+			0x04 0x00000088 0xffffffff
+			0x08 0x02100008 0xffffffff
+			0x0c 0x00000000 0xffffffff
+			0x10 0x10222200 0xffffffff
+			0x14 0x11110180 0xffffffff
+			0x18 0x00000000 0xffffffff
+			0x1c 0x00118111 0xffffffff
+			0x20 0x11111111 0xffffffff
+			0x24 0x11111111 0xffffffff
+			0x28 0x00008080 0xffffffff
+			0x2c 0x80000080 0xffffffff
+			0x30 0x81188888 0xffffffff
+			0x34 0x00000000 0xffffffff
+			0x38 0x00000000 0xffffffff
+			0x3c 0x00000000 0xffffffff
+			0x40 0x22222200 0xffffffff
+			0x44 0x22222222 0xffffffff
+			0x48 0x22000822 0xffffffff
+			0x4c 0x02888822 0xffffffff
+		>;
+	};
+};
+
+&serial2 {
+	status = "okay";
+};
+
+&gpio {
+	status = "okay";
+};
+
+&wdt {
+	status = "okay";
+};
+
+/* the stock kernel's "i2c_davinci.1" bus: LIS3DH 0x19, ClearPad 0x20,
+ * MSP430 0x34, TPS6507x 0x48, DRV2605 0x5a, STC3115 0x70 (drivers: phase 3) */
+&i2c0 {
+	clock-frequency = <100000>;
+	status = "okay";
+};
+
+/* CC2544 RF transceiver on chip select 2 (driver: phase 3) */
+&spi1 {
+	status = "okay";
+};
+
+&usb_phy {
+	status = "okay";
+};
+
+&usb0 {
+	dr_mode = "peripheral";
+	status = "okay";
+};
+
+&aemif {
+	status = "okay";
+
+	cs3 {
+		#address-cells = <2>;
+		#size-cells = <1>;
+		clock-ranges;
+		ranges;
+
+		/* no ti,cs-*-ns timing: the driver keeps the A1CR value U-Boot set
+		 * (0x04100108 on a stock remote) */
+		ti,cs-chipselect = <3>;
+
+		/* Toshiba 0x98/0xf1, 128 MB, 2 KB pages; stock: 4-bit HW ECC, BBT in flash */
+		nand@2000000,0 {
+			compatible = "ti,davinci-nand";
+			#address-cells = <1>;
+			#size-cells = <1>;
+			reg = <0 0x02000000 0x02000000
+			       1 0x00000000 0x00008000>;
+
+			ti,davinci-chipselect = <1>;
+			ti,davinci-mask-ale = <0>;
+			ti,davinci-mask-cle = <0>;
+			ti,davinci-mask-chipsel = <0>;
+
+			ti,davinci-nand-buswidth = <8>;
+			ti,davinci-ecc-mode = "hw";
+			ti,davinci-ecc-bits = <4>;
+			ti,davinci-nand-use-bbt;
+
+			partitions {
+				compatible = "fixed-partitions";
+				#address-cells = <1>;
+				#size-cells = <1>;
+
+				partition@0 {
+					label = "u-boot env";
+					reg = <0x000000 0x020000>;
+					read-only;
+				};
+				partition@20000 {
+					label = "ubl";
+					reg = <0x020000 0x0a0000>;
+					read-only;
+				};
+				partition@c0000 {
+					label = "u-boot";
+					reg = <0x0c0000 0x140000>;
+					read-only;
+				};
+				/* UBI: kernel, kernel2, root, data, cache, mfg, log */
+				partition@200000 {
+					label = "ubi";
+					reg = <0x200000 0x7e00000>;
+				};
+			};
+		};
+	};
+};

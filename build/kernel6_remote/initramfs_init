@@ -1,0 +1,18 @@
+#!/bin/sh
+# Remote test init: RAM only. Mounts nothing from flash and does not attach UBI (u-boot env,
+# ubl and u-boot are read-only in the device tree; "ubi" is writable, so attach it only by
+# hand: an attach can write, e.g. scrub a block with bit flips). Gives a shell on ttyS2.
+/bin/busybox --install -s /bin
+mount -t proc proc /proc
+mount -t sysfs sys /sys
+mount -t devtmpfs dev /dev 2>/dev/null
+mount -t tmpfs tmp /tmp
+
+echo
+echo "=== Harmony remote $(uname -r) test initramfs ==="
+grep -i 'model name\|Hardware\|BogoMIPS' /proc/cpuinfo
+grep MemTotal /proc/meminfo
+cat /proc/mtd
+echo "Restart with 'reboot -f' (stock kernel boots again)."
+
+exec setsid cttyhack /bin/sh
