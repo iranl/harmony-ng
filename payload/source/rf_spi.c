@@ -468,6 +468,7 @@ static void handle_rf_packet(const uint8_t *raw, size_t len) {
             if (pipe >= 0x30 && pipe <= 0x35) {
                 int sidx = rf_pipe_to_slot((uint8_t)(pipe - 0x30 + 1)) - 1;
                 if (sidx < MAX_PAIRED_REMOTES) {
+                    bool addr_changed = (memcmp(g_paired_remotes[sidx].rf_addr, &pkt[5], 4) != 0);
                     memcpy(g_paired_remotes[sidx].rf_addr, &pkt[5], 4);
                     bool has_addr = (pkt[5] != 0 || pkt[6] != 0 || pkt[7] != 0 || pkt[8] != 0);
                     g_paired_remotes[sidx].active = has_addr;
@@ -475,7 +476,7 @@ static void handle_rf_packet(const uint8_t *raw, size_t len) {
                     if (sidx == 0 && has_addr) memcpy(g_paired_addr, &pkt[5], 4);
                     printf("[+] Slot %d RF Address: %02X %02X %02X %02X (active=%d)\n",
                            sidx + 1, pkt[5], pkt[6], pkt[7], pkt[8], g_paired_remotes[sidx].active);
-                    if (has_addr) rf_state_save_version_file(sidx + 1);
+                    if (has_addr && addr_changed) rf_state_save_version_file(sidx + 1);
                 }
                 return;
             }

@@ -22,22 +22,6 @@ case "$1" in
 start)
     echo gadget > $ROLE 2>/dev/null || echo "usb_gadget: cannot set the USB role to gadget" >&2
     sh "$0" up || exit 1
-    # Check if a USB host computer is attached on boot
-    i=0
-    pc_attached=0
-    while [ $i -lt 15 ]; do
-        case "$(cat /sys/class/udc/$UDC/state 2>/dev/null)" in
-            configured|addressed) pc_attached=1; break ;;
-        esac
-        sleep 0.2
-        i=$((i + 1))
-    done
-    if [ $pc_attached = 0 ]; then
-        echo "usb_gadget: no USB host PC detected on boot; disabling USB gadget mode to save RAM"
-        sh "$0" down
-        echo none > /tmp/harmony_usb_port_mode
-        exit 0
-    fi
     i=0
     while [ ! -e /sys/class/net/usb0 ] && [ ! -e /sys/class/net/gadget0 ] && [ $i -lt 15 ]; do sleep 0.2; i=$((i + 1)); done
     [ -e /sys/class/net/usb0 ] && ip link set usb0 name gadget0

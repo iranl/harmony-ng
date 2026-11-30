@@ -132,12 +132,26 @@ class InitSupervisor(unittest.TestCase):
 
     def run_block(self) -> None:
         text = (SCRIPTS / "init.sh").read_text()
-        start = text.index("# 5.1 Wi-Fi setup over USB")
-        end = text.index("# 5.2 Network Manager")
-        block = text[start:end].replace(') &\necho "$!" >> /tmp/harmony_supervisors.pid', ')\n:', 1)
-        self.assertNotEqual(block, text[start:end], "supervisor block layout changed")
+        s5_start = text.index("# 5.1 Wi-Fi setup over USB")
+        s5_end = text.index("# 5.2 Network Manager")
+        s6_start = text.index("# 6.1 hub_usbwifi")
+        s6_end = text.index("# 6.2 hub_daemon")
+        block5 = text[s5_start:s5_end]
+        block6 = text[s6_start:s6_end]
+        loop = (
+            block5 + "\n"
+            "_started_usbwifi=0; _delay_usbwifi=0; _backoff_usbwifi=5\n"
+            "while true; do\n"
+            "  [ -f /tmp/harmony_stop ] && exit 0\n"
+            "  _now=$(cut -d. -f1 /proc/uptime 2>/dev/null || date +%s 2>/dev/null || echo 0)\n"
+            + block6 + "\n"
+            "  wait\n"
+            "  [ -f /tmp/harmony_stop ] && exit 0\n"
+            "  break\n"
+            "done\n"
+        )
         script = (f'LOG="{self.sb.root}/tmp/harmony-init.log"\nlink_if_changed() {{ :; }}\n'
-                  + self.sb.rewrite(block))
+                  + self.sb.rewrite(loop))
         res = self.sb.run(script)
         self.assertEqual(res.returncode, 0, res.stderr)
         time.sleep(0.2)  # usbhid is started in the background
@@ -160,8 +174,9 @@ class InitSupervisor(unittest.TestCase):
         (sb.root / "tmp" / "harmony_usb_port_mode").write_text("device\n")
         # the killed usbhid is still listed twice before it is gone
         count = sb.root / "pidof_count"
-        sb.script("pidof", f"n=$(cat '{count}' 2>/dev/null || echo 0); n=$((n + 1)); echo $n > '{count}'\n"
-                           f"echo \"pidof $*\" >> '{sb.calls}'\n[ $n -le 2 ] && echo 4242 && exit 0\nexit 1\n")
+        sb.script("pidof", f"case \"$1\" in usbhid) n=$(cat '{count}' 2>/dev/null || echo 0); n=$((n + 1)); echo $n > '{count}'\n"
+                           f"echo \"pidof $*\" >> '{sb.calls}'\n[ $n -le 2 ] && echo 4242 && exit 0\nexit 1 ;;\n"
+                           f"*) exit 1 ;; esac\n")
         self.run_block()
         calls = sb.call_lines()
         self.assertIn("killall -9 usbhid", calls)

@@ -26,9 +26,23 @@ LOGS = ("harmony-init.log", "harmony-network.log")
 
 def cap_block() -> str:
     text = INIT.read_text()
-    start = text.index("# 9. Log cap")
-    end = text.index(") &\n", start)
-    return text[start:end] + ")\n"
+    fn_start = text.index("cap_log() {")
+    fn_end = text.index("\n(\n", fn_start)
+    cap_fn = text[fn_start:fn_end]
+    loop_start = text.index("# 6.5 Periodic Log Capping")
+    loop_end = text.index("sleep 5\n  done", loop_start)
+    cap_loop = text[loop_start:loop_end]
+    return (
+        cap_fn + "\n"
+        "(\n"
+        "  _cap_tick=15\n"
+        "  while true; do\n"
+        "    sleep 20\n"
+        "    [ -f /tmp/harmony_stop ] && exit 0\n"
+        + cap_loop + "\n"
+        "  done\n"
+        ")\n"
+    )
 
 
 class InitLogCap(unittest.TestCase):

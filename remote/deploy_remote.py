@@ -176,7 +176,7 @@ def ready_to_go(target: str, ssh_opts: list[str], scp_opts: list[str], remote_ha
         try:
             with open(local_bb, "rb") as fh:
                 res = subprocess.run(["ssh"] + ssh_opts + [target, f"cat > {CHECK_BUSYBOX} && chmod 755 {CHECK_BUSYBOX}"],
-                                     input=fh.read(), capture_output=True)
+                                     stdin=fh, capture_output=True, timeout=30)
             if res.returncode != 0:
                 problems.append((f"Copying {local_bb.name} to the remote's /tmp failed: {res.stderr.decode(errors='replace').strip()}",
                                  "Check the USB connection and free space on /tmp"))
@@ -187,7 +187,7 @@ def ready_to_go(target: str, ssh_opts: list[str], scp_opts: list[str], remote_ha
     # tar lists the probe archive from stdin; df's output follows its marker line
     probe = (
         "export PATH=/data:/tmp:$PATH; "
-        "[ -x /data/dropbearmulti ] && { [ -e /data/scp ] || ln -sf /data/dropbearmulti /data/scp 2>/dev/null; [ -e /tmp/scp ] || ln -sf /data/dropbearmulti /tmp/scp 2>/dev/null; true; }; " +
+        "[ -x /data/dropbearmulti ] && { [ -e /tmp/scp ] || ln -sf /data/dropbearmulti /tmp/scp 2>/dev/null; true; }; " +
         (f"chmod 755 {bb} 2>/dev/null; " if staged else "") +
         "echo arch=$(uname -m); "
         f"for c in {' '.join(REMOTE_COMMANDS)}; do type $c >/dev/null 2>&1 || echo missing=$c; done; "
@@ -196,7 +196,7 @@ def ready_to_go(target: str, ssh_opts: list[str], scp_opts: list[str], remote_ha
         f"{bb} df -k /data 2>/dev/null || df -k /data 2>/dev/null; "
         f"rm -f {CHECK_BUSYBOX}"
     )
-    res = subprocess.run(["ssh"] + ssh_opts + [target, probe], input=probe_archive(), capture_output=True)
+    res = subprocess.run(["ssh"] + ssh_opts + [target, probe], input=probe_archive(), capture_output=True, timeout=30)
     facts: dict[str, list[str]] = {}
     out = res.stdout.decode(errors="replace").splitlines()
     for i, line in enumerate(out):

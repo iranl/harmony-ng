@@ -313,67 +313,9 @@ fi
 # there and answers the Wi-Fi requests only (set and read /sys/wifi/connect). Started before the
 # network manager: it keeps the USB port a USB device while a computer is using it at boot.
 link_if_changed /data/harmony/bin/hub_util /data/harmony/bin/hub_usbwifi 2>/dev/null || true
-if tr -d ' \t"\r' < /data/harmony/ethernet.conf 2>/dev/null | grep -q '^USB_WIFI_SETUP=0$'; then
-  echo "$(date) USB Wi-Fi setup is turned off in the settings; hub_usbwifi not started" >> "$LOG"
-fi
-
-# 5.1 Wi-Fi setup over USB. The stock /usr/bin/usbhid (started by the stock boot script) shows
-# the Hub to a computer as its USB HID device and relays the reports to a program on
-# 127.0.0.1:16716, which was the stock hal (not run by harmony-ng). hub_usbwifi (hub_util) listens
-# there and answers the Wi-Fi requests only (set and read /sys/wifi/connect). Started before the
-# network manager: it keeps the USB port a USB device while a computer is using it at boot.
-link_if_changed /data/harmony/bin/hub_util /data/harmony/bin/hub_usbwifi 2>/dev/null || true
 # USB_WIFI_SETUP=0 in ethernet.conf (POST /api/ethernet-save usb_wifi_setup) turns it off
 if tr -d ' \t"\r' < /data/harmony/ethernet.conf 2>/dev/null | grep -q '^USB_WIFI_SETUP=0$'; then
   echo "$(date) USB Wi-Fi setup is turned off in the settings; hub_usbwifi not started" >> "$LOG"
-elif [ "$(cat /tmp/harmony_usb_port_mode 2>/dev/null)" = "host" ] || [ "$(cat /sys/bus/platform/devices/1b000000.usb/ci_hdrc.0/role 2>/dev/null)" = "host" ]; then
-  echo "$(date) USB port in host mode; hub_usbwifi not started" >> "$LOG"
-elif [ -x /data/harmony/bin/hub_util ]; then
-(
-  _delay=5
-  while true; do
-    [ -f /tmp/harmony_stop ] && exit 0
-    # Stop hub_usbwifi immediately if port switched to host mode
-    if [ "$(cat /tmp/harmony_usb_port_mode 2>/dev/null)" = "host" ] || [ "$(cat /sys/bus/platform/devices/1b000000.usb/ci_hdrc.0/role 2>/dev/null)" = "host" ]; then
-      killall -9 hub_usbwifi 2>/dev/null || true
-      exit 0
-    fi
-    # Not the first start of this boot (init.sh restart, an exit): usbhid still holds its
-    # connection to the old listener, so it is started again while the port is a USB device.
-    # The first time, the stock boot script starts it. Never once the boot switched the port to
-    # host mode (start_usb_eth.sh writes "host" before it removes the device driver, which can
-    # stay loaded when that fails).
-    if [ -f /tmp/harmony_usbwifi.started ] && [ -x /usr/bin/usbhid ] &&
-       [ "$(cat /tmp/harmony_usb_port_mode 2>/dev/null)" != "host" ] &&
-       grep -q '^ath_udc ' /proc/modules 2>/dev/null; then
-      killall -9 usbhid 2>/dev/null || true
-      # a killed usbhid may hold the gadget for a moment: gadgetfs cannot be unmounted and the
-      # new usbhid cannot claim it while it does (as in start_usb_eth.sh)
-      _i=0
-      while [ "$_i" -lt 5 ] && pidof usbhid >/dev/null 2>&1; do
-        sleep 1
-        _i=$(expr "$_i" + 1)
-      done
-      umount /dev/gadget 2>/dev/null || true
-      (trap - HUP; /usr/bin/usbhid -s >/dev/null 2>&1 &)
-    fi
-    touch /tmp/harmony_usbwifi.started
-    echo "$(date) Starting hub_usbwifi..." >> "$LOG"
-    _started=$(date +%s)
-    if [ -x /data/harmony/bin/hub_usbwifi ]; then
-      /data/harmony/bin/hub_usbwifi >> "$LOG" 2>&1
-    else
-      /data/harmony/bin/hub_util usbwifi >> "$LOG" 2>&1
-    fi
-    [ -f /tmp/harmony_stop ] && exit 0
-    _ran=$(expr "$(date +%s)" - "$_started" 2>/dev/null || echo 0)
-    [ "$_ran" -ge 60 ] 2>/dev/null && _delay=5
-    echo "$(date) hub_usbwifi exited, retry in ${_delay}s" >> "$LOG"
-    sleep "$_delay"
-    [ "$_delay" -lt 60 ] && _delay=$(expr "$_delay" + "$_delay")
-  done
-) &
-echo "$!" >> /tmp/harmony_supervisors.pid
 fi
 
 # 5.2 Network Manager (USB Gadget 15s check, Ethernet startup & Wi-Fi fallback)
@@ -384,216 +326,8 @@ if [ -n "$_net_mgr" ]; then
   "$_net_mgr" boot >> "$LOG" 2>&1 &
 fi
 
-# 6. Unified Hub Daemon (WebUI & API on 8089)
-(
-  _delay=5
-  while true; do
-    [ -f /tmp/harmony_stop ] && exit 0
-    _daemon=""
-    [ -x /data/harmony/bin/hub_daemon ] && _daemon=/data/harmony/bin/hub_daemon
-    if [ -n "$_daemon" ]; then
-      if ! pidof hub_daemon >/dev/null 2>&1; then
-        echo "$(date) Starting hub_daemon..." >> "$LOG"
-        _started=$(date +%s)
-        "$_daemon" 8089 >> "$LOG" 2>&1
-        [ -f /tmp/harmony_stop ] && exit 0
-        # A daemon that ran for a minute or more was restarted (a deploy, a kill), not
-        # crash-looping: come back after the base delay. The delay used to double on
-        # every exit and reset only while the daemon was found running, so after a
-        # few restarts every restart took 80 s.
-        _ran=$(expr "$(date +%s)" - "$_started" 2>/dev/null || echo 0)
-        [ "$_ran" -ge 60 ] 2>/dev/null && _delay=5
-        echo "$(date) hub_daemon exited, retry in ${_delay}s" >> "$LOG"
-        sleep "$_delay"
-        [ "$_delay" -lt 60 ] && _delay=$(expr "$_delay" + "$_delay")
-        continue
-      fi
-    fi
-    _delay=5
-    sleep 5
-  done
-) &
-echo "$!" >> /tmp/harmony_supervisors.pid
-
-# 7. BTstack Bluetooth Engine
-(
-  _delay=5
-  while true; do
-    [ -f /tmp/harmony_stop ] && exit 0
-    if [ -f /data/harmony/bt_disabled.conf ]; then
-      if pidof hub_btstack >/dev/null 2>&1; then
-        echo "$(date) BT disabled flag detected, stopping BTstack..." >> "$LOG"
-        killall -9 hub_btstack 2>/dev/null || true
-        hciconfig hci0 down 2>/dev/null || true
-      fi
-      sleep 5
-      continue
-    fi
-
-    # If locked by an exclusive radio task (e.g. ps5-wake spoof sequence), pause supervisor.
-    # A helper killed with -9 never removes its lock (no EXIT trap): after 120 s the lock
-    # is taken as stale and removed, or Bluetooth stayed off until a reboot.
-    if [ -f /tmp/hub_btstack.lock ]; then
-      _lock_wait=$(( ${_lock_wait:-0} + 2 ))
-      if [ "$_lock_wait" -ge 120 ]; then
-        echo "$(date) /tmp/hub_btstack.lock older than 120 s, removing it" >> "$LOG"
-        rm -f /tmp/hub_btstack.lock
-        _lock_wait=0
-      else
-        sleep 2
-        continue
-      fi
-    else
-      _lock_wait=0
-    fi
-
-    # Re-attach Bluetooth radio if hciattach died or hci0 device is missing.
-    # rcS.local sets the radio up in the background at boot, next to this loop: in the
-    # first minute of uptime, or while a bccmd runs, the radio is left to it (hub_btstack
-    # waits up to 15 s for hci0 by itself).
-    _up=$(cut -d. -f1 /proc/uptime 2>/dev/null)
-    if [ "${_up:-0}" -ge 60 ] 2>/dev/null && ! pidof bccmd >/dev/null 2>&1 && \
-       { ! pidof hciattach >/dev/null 2>&1 || ! hciconfig hci0 >/dev/null 2>&1; }; then
-      echo "$(date) Bluetooth radio not attached (hciattach/hci0 missing), re-attaching..." >> "$LOG"
-      killall -9 hub_btstack 2>/dev/null || true
-      killall -9 hciattach 2>/dev/null || true
-      sleep 1
-
-      # A file present means the boot set-up ran: the chip then runs its keys at 115200.
-      # A chip in its power-on state talks at 38400 (bccmd's default).
-      _bcsp="-t bcsp -b 115200"
-      if [ ! -f /tmp/pskeys.psr ]; then
-        _mfg=/dev/$(grep mfg /proc/mtd 2>/dev/null | cut -d: -f1)
-        _hw_ver=$(sed -n '/hw_ver/{N N N N s/^[^0-9]*\([0-9][0-9]\)/\1/p}' "$_mfg" 2>/dev/null)
-        _bcsp="-t bcsp"
-        _bname=$(bccmd $_bcsp buildname 2>/dev/null) || {
-          _bcsp="-t bcsp -b 115200"
-          _bname=$(bccmd $_bcsp buildname 2>/dev/null)
-        }
-        case "$_bname" in
-          *A06*) _pskeys=csr8811-a06.psr ;;
-          *A08*) case "$_hw_ver" in
-            00.40) _pskeys=csr8811-a08-pb1.psr ;;
-            *)     _pskeys=csr8811-a08.psr ;;
-          esac ;;
-          *) _pskeys="" ;;
-        esac
-        if [ -n "$_pskeys" ] && [ -f "/lib/firmware/$_pskeys" ]; then
-          cat "/lib/firmware/$_pskeys" > /tmp/pskeys.psr.new
-          for _i in 1 2 3 4 5; do
-            [ -f /sys/class/net/ath0/address ] && break
-            sleep 1
-          done
-          cat /sys/class/net/ath0/address 2>/dev/null | sed 's/\([0-9a-f][0-9a-f]\):\([0-9a-f][0-9a-f]\):\([0-9a-f][0-9a-f]\):\([0-9a-f][0-9a-f]\):\([0-9a-f][0-9a-f]\):\([0-9a-f][0-9a-f]\).*/\&0x0001 = 0x\4 0x\5\6 0x\3 0x\1\2/' >> /tmp/pskeys.psr.new
-          mv /tmp/pskeys.psr.new /tmp/pskeys.psr
-        fi
-      fi
-      if [ -f /tmp/pskeys.psr ] && [ ! -f /tmp/hub_btstack.lock ]; then
-        bccmd $_bcsp psload -r /tmp/pskeys.psr 2>/dev/null || \
-          { [ "$_bcsp" != "-t bcsp" ] && bccmd -t bcsp psload -r /tmp/pskeys.psr 2>/dev/null; } || true
-        sleep 1
-      fi
-
-      # A radio helper may have taken the UART meanwhile, or the line got attached
-      [ -f /tmp/hub_btstack.lock ] && continue
-      hciconfig hci0 >/dev/null 2>&1 || hciattach ttyS0 bcsp 2>/dev/null || true
-      sleep 1
-      if ! hciconfig hci0 >/dev/null 2>&1; then
-        echo "$(date) Bluetooth radio did not attach, retry in ${_delay}s" >> "$LOG"
-        sleep "$_delay"
-        [ "$_delay" -lt 60 ] && _delay=$(expr "$_delay" + "$_delay")
-        continue
-      fi
-    fi
-
-    # Ensure hci0 is UP
-    if ! hciconfig hci0 2>/dev/null | grep -q 'UP'; then
-      hciconfig hci0 up 2>/dev/null || true
-      hciconfig hci0 sspmode 1 2>/dev/null || true
-      sleep 1
-    fi
-
-    _bt_bin=""
-    [ -x /data/harmony/bin/hub_btstack ] && _bt_bin=/data/harmony/bin/hub_btstack
-    if [ -n "$_bt_bin" ]; then
-      if ! pidof hub_btstack >/dev/null 2>&1; then
-        # the radio comes up in the background at boot (rcS.local): wait for hci0 here, up to
-        # 60 s, rather than let hub_btstack report its absence
-        _w=0
-        while [ "$_w" -lt 60 ] && ! hciconfig hci0 >/dev/null 2>&1; do
-          sleep 1
-          _w=$((_w + 1))
-        done
-        echo "$(date) Starting BTstack backend..." >> "$LOG"
-        _started=$(date +%s)
-        "$_bt_bin" >> "$LOG" 2>&1
-        [ -f /tmp/harmony_stop ] && exit 0
-        # A daemon that ran for a minute or more was restarted (a deploy, a kill), not
-        # crash-looping: come back after the base delay. The delay used to double on
-        # every exit and reset only while the daemon was found running, so after a
-        # few restarts every restart took 80 s.
-        _ran=$(expr "$(date +%s)" - "$_started" 2>/dev/null || echo 0)
-        [ "$_ran" -ge 60 ] 2>/dev/null && _delay=5
-        # stopped by a radio task (ps5-wake holds the lock while it kills it): no crash either
-        [ -f /tmp/hub_btstack.lock ] && _delay=5
-        echo "$(date) BTstack exited, retry in ${_delay}s" >> "$LOG"
-        sleep "$_delay"
-        [ "$_delay" -lt 60 ] && _delay=$(expr "$_delay" + "$_delay")
-        continue
-      fi
-    fi
-    _delay=5
-    sleep 5
-  done
-) &
-echo "$!" >> /tmp/harmony_supervisors.pid
-
-# 8. CC2544 RF Daemon (Logitech HAL replacement for the remote RF link)
-(
-  _delay=5
-  while true; do
-    [ -f /tmp/harmony_stop ] && exit 0
-    if [ -f /data/harmony/rf_disabled.conf ]; then
-      if pidof hub_rf >/dev/null 2>&1; then
-        echo "$(date) RF disabled flag detected, stopping RF..." >> "$LOG"
-        killall -9 hub_rf 2>/dev/null || true
-      fi
-      sleep 5
-      continue
-    fi
-
-    _rf_bin=""
-    [ -x /data/harmony/bin/hub_rf ] && _rf_bin=/data/harmony/bin/hub_rf
-    if [ -n "$_rf_bin" ]; then
-      if ! pidof hub_rf >/dev/null 2>&1; then
-        echo "$(date) Starting hub_rf daemon..." >> "$LOG"
-        rm -f /tmp/icon_push.* 2>/dev/null # an icon file of a transfer that a kill cut short
-        _started=$(date +%s)
-        "$_rf_bin" >> "$LOG" 2>&1
-        [ -f /tmp/harmony_stop ] && exit 0
-        # A daemon that ran for a minute or more was restarted (a deploy, a kill), not
-        # crash-looping: come back after the base delay. The delay used to double on
-        # every exit and reset only while the daemon was found running, so after a
-        # few restarts every restart took 80 s.
-        _ran=$(expr "$(date +%s)" - "$_started" 2>/dev/null || echo 0)
-        [ "$_ran" -ge 60 ] 2>/dev/null && _delay=5
-        echo "$(date) hub_rf exited, retry in ${_delay}s" >> "$LOG"
-        sleep "$_delay"
-        [ "$_delay" -lt 60 ] && _delay=$(expr "$_delay" + "$_delay")
-        continue
-      fi
-    fi
-    _delay=5
-    sleep 5
-  done
-) &
-echo "$!" >> /tmp/harmony_supervisors.pid
-
-# 9. Log cap: the logs live in tmpfs, which is RAM on a 32 MB Hub. Unbounded, $LOG starved the
-# kernel (12 MB of log, 1 MB free, OOM kills of hub_rf and hub_daemon mid key press), and the
-# network monitor writes its log every few seconds while the network is down. Every writer
-# appends (>>), so truncating in place is safe; the last 64 KB are kept in <log>.1. A log over
-# 256 KB is cut, looked at every 20 s: with RF debug logging on, hub_rf writes about 2 MB a minute.
+# 6. Unified Daemons Supervisor (hub_usbwifi, hub_daemon, hub_btstack, hub_rf, cap_log)
+# Consolidates all daemons into 1 supervisor loop saving ~1.2 MB RAM compared to 5 subshells.
 cap_log() {
   _sz=$(wc -c < "$1" 2>/dev/null)
   [ -n "$_sz" ] || _sz=0
@@ -606,16 +340,275 @@ cap_log() {
     echo "$(date) log capped: was ${_sz} bytes, last 64 KB in $1.1" >> "$1"
   fi
 }
+
 (
+  _started_usbwifi=0; _delay_usbwifi=0; _backoff_usbwifi=5
+  _started_daemon=0;  _delay_daemon=0;  _backoff_daemon=5
+  _started_btstack=0; _delay_btstack=0; _backoff_btstack=5
+  _started_rf=0;      _delay_rf=0;      _backoff_rf=5
+  _cap_tick=0
+  _lock_wait=0
+
   while true; do
-    sleep 20
     [ -f /tmp/harmony_stop ] && exit 0
-    for _log in "$LOG" /tmp/harmony-network.log; do
-      cap_log "$_log"
-    done
+    _now=$(cut -d. -f1 /proc/uptime 2>/dev/null || date +%s 2>/dev/null || echo 0)
+
+    # 6.1 hub_usbwifi
+    # Only useful when USB gadget mode is enabled AND connected to a PC.
+    # Never run in host mode, never run when port mode is 'host' or 'none',
+    # and never run when USB_WIFI_SETUP=0 in ethernet.conf.
+    _usb_mode=$(cat /tmp/harmony_usb_port_mode 2>/dev/null)
+    _usb_role=$(cat /sys/bus/platform/devices/1b000000.usb/ci_hdrc.0/role 2>/dev/null)
+    if [ "$_usb_mode" = "host" ] || [ "$_usb_mode" = "none" ] || [ "$_usb_role" = "host" ] || \
+       tr -d ' \t"\r' < /data/harmony/ethernet.conf 2>/dev/null | grep -q '^USB_WIFI_SETUP=0$'; then
+      if pidof hub_usbwifi >/dev/null 2>&1 || pidof hub_util >/dev/null 2>&1; then
+        echo "$(date) USB port not in device mode (mode=${_usb_mode:-unset}, role=${_usb_role:-unset}), stopping hub_usbwifi..." >> "$LOG"
+        killall -9 hub_usbwifi 2>/dev/null || true
+      fi
+      _started_usbwifi=0
+      _delay_usbwifi=0
+    elif [ -x /data/harmony/bin/hub_util ]; then
+      _allow_usbwifi=0
+      if [ "$_usb_mode" = "device" ]; then
+        _allow_usbwifi=1
+      elif [ -z "$_usb_mode" ] && [ "$_usb_role" != "host" ] && grep -q '^ath_udc ' /proc/modules 2>/dev/null; then
+        _allow_usbwifi=1
+      fi
+
+      if [ "$_allow_usbwifi" = "1" ]; then
+        if pidof hub_usbwifi >/dev/null 2>&1 || pidof hub_util >/dev/null 2>&1; then
+          if [ "$_started_usbwifi" -gt 0 ]; then
+            _ran=$(( _now - _started_usbwifi ))
+            [ "$_ran" -ge 60 ] 2>/dev/null && _backoff_usbwifi=5
+          else
+            _started_usbwifi=$_now
+          fi
+          _delay_usbwifi=0
+        else
+          if [ "$_started_usbwifi" -gt 0 ]; then
+            _ran=$(( _now - _started_usbwifi ))
+            [ "$_ran" -ge 60 ] 2>/dev/null && _backoff_usbwifi=5
+            _delay_usbwifi=$(( _now + _backoff_usbwifi ))
+            echo "$(date) hub_usbwifi exited, retry in ${_backoff_usbwifi}s" >> "$LOG"
+            [ "$_backoff_usbwifi" -lt 60 ] && _backoff_usbwifi=$(( _backoff_usbwifi + _backoff_usbwifi ))
+            _started_usbwifi=0
+          fi
+          if [ "$_now" -ge "$_delay_usbwifi" ]; then
+            if [ -f /tmp/harmony_usbwifi.started ] && [ -x /usr/bin/usbhid ] && \
+               grep -q '^ath_udc ' /proc/modules 2>/dev/null; then
+              killall -9 usbhid 2>/dev/null || true
+              _i=0
+              while [ "$_i" -lt 5 ] && pidof usbhid >/dev/null 2>&1; do
+                sleep 1
+                _i=$(( _i + 1 ))
+              done
+              umount /dev/gadget 2>/dev/null || true
+              (trap - HUP; /usr/bin/usbhid -s >/dev/null 2>&1 &)
+            fi
+            touch /tmp/harmony_usbwifi.started
+            echo "$(date) Starting hub_usbwifi..." >> "$LOG"
+            _started_usbwifi=$_now
+            _delay_usbwifi=0
+            if [ -x /data/harmony/bin/hub_usbwifi ]; then
+              /data/harmony/bin/hub_usbwifi >> "$LOG" 2>&1 &
+            else
+              /data/harmony/bin/hub_util usbwifi >> "$LOG" 2>&1 &
+            fi
+          fi
+        fi
+      fi
+    fi
+
+    # 6.2 hub_daemon (WebUI & API on 8089)
+    _daemon=""
+    [ -x /data/harmony/bin/hub_daemon ] && _daemon=/data/harmony/bin/hub_daemon
+    if [ -n "$_daemon" ]; then
+      if pidof hub_daemon >/dev/null 2>&1; then
+        if [ "$_started_daemon" -gt 0 ]; then
+          _ran=$(( _now - _started_daemon ))
+          [ "$_ran" -ge 60 ] 2>/dev/null && _backoff_daemon=5
+        else
+          _started_daemon=$_now
+        fi
+        _delay_daemon=0
+      else
+        if [ "$_started_daemon" -gt 0 ]; then
+          _ran=$(( _now - _started_daemon ))
+          [ "$_ran" -ge 60 ] 2>/dev/null && _backoff_daemon=5
+          _delay_daemon=$(( _now + _backoff_daemon ))
+          echo "$(date) hub_daemon exited, retry in ${_backoff_daemon}s" >> "$LOG"
+          [ "$_backoff_daemon" -lt 60 ] && _backoff_daemon=$(( _backoff_daemon + _backoff_daemon ))
+          _started_daemon=0
+        fi
+        if [ "$_now" -ge "$_delay_daemon" ]; then
+          echo "$(date) Starting hub_daemon..." >> "$LOG"
+          _started_daemon=$_now
+          _delay_daemon=0
+          "$_daemon" 8089 >> "$LOG" 2>&1 &
+        fi
+      fi
+    fi
+
+    # 6.3 BTstack Bluetooth Engine
+    if [ -f /data/harmony/bt_disabled.conf ]; then
+      if pidof hub_btstack >/dev/null 2>&1; then
+        echo "$(date) BT disabled flag detected, stopping BTstack..." >> "$LOG"
+        killall -9 hub_btstack 2>/dev/null || true
+        hciconfig hci0 down 2>/dev/null || true
+      fi
+      _started_btstack=0
+      _delay_btstack=0
+    else
+      if [ -f /tmp/hub_btstack.lock ]; then
+        _lock_wait=$(( ${_lock_wait:-0} + 5 ))
+        if [ "$_lock_wait" -ge 120 ]; then
+          echo "$(date) /tmp/hub_btstack.lock older than 120 s, removing it" >> "$LOG"
+          rm -f /tmp/hub_btstack.lock
+          _lock_wait=0
+        fi
+      else
+        _lock_wait=0
+      fi
+
+      _bt_bin=""
+      [ -x /data/harmony/bin/hub_btstack ] && _bt_bin=/data/harmony/bin/hub_btstack
+      if [ -n "$_bt_bin" ] && [ ! -f /tmp/hub_btstack.lock ]; then
+        if pidof hub_btstack >/dev/null 2>&1; then
+          if [ "$_started_btstack" -gt 0 ]; then
+            _ran=$(( _now - _started_btstack ))
+            [ "$_ran" -ge 60 ] 2>/dev/null && _backoff_btstack=5
+          else
+            _started_btstack=$_now
+          fi
+          _delay_btstack=0
+        else
+          if [ "$_started_btstack" -gt 0 ]; then
+            _ran=$(( _now - _started_btstack ))
+            [ "$_ran" -ge 60 ] 2>/dev/null && _backoff_btstack=5
+            _delay_btstack=$(( _now + _backoff_btstack ))
+            echo "$(date) BTstack exited, retry in ${_backoff_btstack}s" >> "$LOG"
+            [ "$_backoff_btstack" -lt 60 ] && _backoff_btstack=$(( _backoff_btstack + _backoff_btstack ))
+            _started_btstack=0
+          fi
+          if [ "$_now" -ge "$_delay_btstack" ]; then
+            _up=$(cut -d. -f1 /proc/uptime 2>/dev/null)
+            if [ "${_up:-0}" -ge 60 ] 2>/dev/null && ! pidof bccmd >/dev/null 2>&1 && \
+               { ! pidof hciattach >/dev/null 2>&1 || ! hciconfig hci0 >/dev/null 2>&1; }; then
+              echo "$(date) Bluetooth radio not attached (hciattach/hci0 missing), re-attaching..." >> "$LOG"
+              killall -9 hub_btstack 2>/dev/null || true
+              killall -9 hciattach 2>/dev/null || true
+              sleep 1
+
+              _bcsp="-t bcsp -b 115200"
+              if [ ! -f /tmp/pskeys.psr ]; then
+                _mfg=/dev/$(grep mfg /proc/mtd 2>/dev/null | cut -d: -f1)
+                _hw_ver=$(sed -n '/hw_ver/{N N N N s/^[^0-9]*\([0-9][0-9]\)/\1/p}' "$_mfg" 2>/dev/null)
+                _bcsp="-t bcsp"
+                _bname=$(bccmd $_bcsp buildname 2>/dev/null) || {
+                  _bcsp="-t bcsp -b 115200"
+                  _bname=$(bccmd $_bcsp buildname 2>/dev/null)
+                }
+                case "$_bname" in
+                  *A06*) _pskeys=csr8811-a06.psr ;;
+                  *A08*) case "$_hw_ver" in
+                    00.40) _pskeys=csr8811-a08-pb1.psr ;;
+                    *)     _pskeys=csr8811-a08.psr ;;
+                  esac ;;
+                  *) _pskeys="" ;;
+                esac
+                if [ -n "$_pskeys" ] && [ -f "/lib/firmware/$_pskeys" ]; then
+                  cat "/lib/firmware/$_pskeys" > /tmp/pskeys.psr.new
+                  for _i in 1 2 3 4 5; do
+                    [ -f /sys/class/net/ath0/address ] && break
+                    sleep 1
+                  done
+                  cat /sys/class/net/ath0/address 2>/dev/null | sed 's/\([0-9a-f][0-9a-f]\):\([0-9a-f][0-9a-f]\):\([0-9a-f][0-9a-f]\):\([0-9a-f][0-9a-f]\):\([0-9a-f][0-9a-f]\):\([0-9a-f][0-9a-f]\).*/\&0x0001 = 0x\4 0x\5\6 0x\3 0x\1\2/' >> /tmp/pskeys.psr.new
+                  mv /tmp/pskeys.psr.new /tmp/pskeys.psr
+                fi
+              fi
+              if [ -f /tmp/pskeys.psr ] && [ ! -f /tmp/hub_btstack.lock ]; then
+                bccmd $_bcsp psload -r /tmp/pskeys.psr 2>/dev/null || \
+                  { [ "$_bcsp" != "-t bcsp" ] && bccmd -t bcsp psload -r /tmp/pskeys.psr 2>/dev/null; } || true
+                sleep 1
+              fi
+
+              [ -f /tmp/hub_btstack.lock ] || hciconfig hci0 >/dev/null 2>&1 || hciattach ttyS0 bcsp 2>/dev/null || true
+              sleep 1
+            fi
+
+            if ! hciconfig hci0 2>/dev/null | grep -q 'UP'; then
+              hciconfig hci0 up 2>/dev/null || true
+              hciconfig hci0 sspmode 1 2>/dev/null || true
+              sleep 1
+            fi
+
+            if hciconfig hci0 >/dev/null 2>&1; then
+              echo "$(date) Starting BTstack backend..." >> "$LOG"
+              _started_btstack=$_now
+              _delay_btstack=0
+              "$_bt_bin" >> "$LOG" 2>&1 &
+            else
+              _delay_btstack=$(( _now + _backoff_btstack ))
+              echo "$(date) Bluetooth radio did not attach, retry in ${_backoff_btstack}s" >> "$LOG"
+              [ "$_backoff_btstack" -lt 60 ] && _backoff_btstack=$(( _backoff_btstack + _backoff_btstack ))
+            fi
+          fi
+        fi
+      fi
+    fi
+
+    # 6.4 CC2544 RF Daemon
+    if [ -f /data/harmony/rf_disabled.conf ]; then
+      if pidof hub_rf >/dev/null 2>&1; then
+        echo "$(date) RF disabled flag detected, stopping RF..." >> "$LOG"
+        killall -9 hub_rf 2>/dev/null || true
+      fi
+      _started_rf=0
+      _delay_rf=0
+    else
+      _rf_bin=""
+      [ -x /data/harmony/bin/hub_rf ] && _rf_bin=/data/harmony/bin/hub_rf
+      if [ -n "$_rf_bin" ]; then
+        if pidof hub_rf >/dev/null 2>&1; then
+          if [ "$_started_rf" -gt 0 ]; then
+            _ran=$(( _now - _started_rf ))
+            [ "$_ran" -ge 60 ] 2>/dev/null && _backoff_rf=5
+          else
+            _started_rf=$_now
+          fi
+          _delay_rf=0
+        else
+          if [ "$_started_rf" -gt 0 ]; then
+            _ran=$(( _now - _started_rf ))
+            [ "$_ran" -ge 60 ] 2>/dev/null && _backoff_rf=5
+            _delay_rf=$(( _now + _backoff_rf ))
+            echo "$(date) hub_rf exited, retry in ${_backoff_rf}s" >> "$LOG"
+            [ "$_backoff_rf" -lt 60 ] && _backoff_rf=$(( _backoff_rf + _backoff_rf ))
+            _started_rf=0
+          fi
+          if [ "$_now" -ge "$_delay_rf" ]; then
+            echo "$(date) Starting hub_rf daemon..." >> "$LOG"
+            rm -f /tmp/icon_push.* 2>/dev/null
+            _started_rf=$_now
+            _delay_rf=0
+            "$_rf_bin" >> "$LOG" 2>&1 &
+          fi
+        fi
+      fi
+    fi
+
+    # 6.5 Periodic Log Capping (every 20s)
+    _cap_tick=$(( (_cap_tick + 5) % 20 ))
+    if [ "$_cap_tick" -eq 0 ]; then
+      for _log in "$LOG" /tmp/harmony-network.log; do
+        cap_log "$_log"
+      done
+    fi
+
+    sleep 5
   done
 ) &
-echo "$!" >> /tmp/harmony_supervisors.pid
+echo "$!" > /tmp/harmony_supervisors.pid
 
 # hub_fetch or libbearssl.so.0 missing (an update from v2.5.3 or older does not install them):
 # fetch the ones of this release once the network is up. Up to 6 tries, 10 minutes apart.

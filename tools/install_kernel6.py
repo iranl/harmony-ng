@@ -416,7 +416,7 @@ class Installer:
                          "serial console, docs/OFFLINE_UNBRICK_AND_ROOT_GUIDE.md).")
 
     def restart(self) -> None:
-        self.hub.run("sync 2>/dev/null; sleep 2; "
+        self.hub.run("/data/codex/bin/codex_sync 2>/dev/null || sync 2>/dev/null || true; sleep 2; "
                      "for m in $(awk '$3 == \"jffs2\" { print $2 }' /proc/mounts); do mount -o remount,ro $m 2>/dev/null; done; "
                      "/bin/sh -c true && (sleep 1; echo b > /proc/sysrq-trigger 2>/dev/null; reboot -f) >/dev/null 2>&1 &",
                      check=False, timeout=30)

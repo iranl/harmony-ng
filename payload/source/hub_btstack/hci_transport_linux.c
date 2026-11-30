@@ -26,6 +26,7 @@
 #include <sys/types.h>
 #include <sys/socket.h>
 #include <sys/ioctl.h>
+#include <sys/utsname.h>
 
 #ifndef AF_BLUETOOTH
 #define AF_BLUETOOTH 31
@@ -141,6 +142,11 @@ static int hci_transport_linux_open(void) {
 
     int bound = 0;
     int is_user_channel = 0;
+    struct utsname u;
+    int is_linux_2_6 = 0;
+    if (uname(&u) == 0 && strncmp(u.release, "2.6.", 4) == 0) {
+        is_linux_2_6 = 1;
+    }
     for (int retry = 0; retry < 15; retry++) {
         hci_socket = socket(AF_BLUETOOTH, SOCK_RAW, BTPROTO_HCI);
         if (hci_socket < 0) {
@@ -167,14 +173,18 @@ static int hci_transport_linux_open(void) {
             break;
         }
 
-        // Fallback to HCI_CHANNEL_RAW (e.g. Linux 2.6.31 where USER channel is unsupported)
-        ioctl(hci_socket, HCIDEVUP, hci_transport_config_linux->device_id);
-        addr.hci_channel = HCI_CHANNEL_RAW;
+        // Fallback to HCI_CHANNEL_RAW only on legacy kernels (e.g. Linux 2.6.31 where USER channel is unsupported).
+        // On modern kernels (Linux 3.x+ / 6.x), keep retrying USER channel; RAW channel allows kernel
+        // L2CAP/ACL to interfere with BTstack and causes dropped links.
+        if (is_linux_2_6) {
+            ioctl(hci_socket, HCIDEVUP, hci_transport_config_linux->device_id);
+            addr.hci_channel = HCI_CHANNEL_RAW;
 
-        if (bind(hci_socket, (struct sockaddr *)&addr, sizeof(addr)) == 0) {
-            bound = 1;
-            is_user_channel = 0;
-            break;
+            if (bind(hci_socket, (struct sockaddr *)&addr, sizeof(addr)) == 0) {
+                bound = 1;
+                is_user_channel = 0;
+                break;
+            }
         }
 
         /* the radio is still being set up at boot (rcS.local): one line, not one per second */
