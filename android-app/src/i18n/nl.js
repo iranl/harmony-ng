@@ -2240,7 +2240,8 @@ export default {
     "sleep_timer_cancel_opt": "Slaaptimer annuleren",
     "sleep_timer_minutes_opt": "{n} min",
     "sleep_timer_hours_opt": "{n} u",
-    "sleep_timer_dev_opt": "Slaaptimer (Hub)",
+    "sleep_timer_dev_opt": "Slaaptimer",
     "sleep_timer_left": "Slaap: nog {n} min",
     "sleep_timer_failed": "Slaaptimer niet ingesteld: {error}",
+    "sleep_timer_menu_opt": "Slaaptimerscherm openen",
 };

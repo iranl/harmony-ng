@@ -262,6 +262,8 @@ All application messages are encapsulated in the payload section of Report `0x12
 | `0x30` | `RF_MSG_WAKE` | Hub -> Remote | Turn the screen on (ACK'd); a remote in light standby still receives frames. Remotes without it drop it as unknown and send no ACK |
 | `0x31` | `RF_MSG_UNIT_ID` | Remote -> Hub | The remote's factory unit id and skin id (ACK'd); sent right after every `RF_MSG_VERSION_REPORT` by remotes that report `RF_CAP_UNIT_ID`. A Hub without it drops the frame as unknown |
 | `0x32` | `RF_MSG_BUTTON_ICON` | Hub -> Remote | The icon of an on-screen button, right after its `RF_MSG_BUTTON_LIST_CHUNK` (ACK'd); only for remotes that report `RF_CAP_BUTTON_ICONS` |
+| `0x33` | `RF_MSG_SLEEP_REQUEST` | Remote -> Hub | Sleep Timer: start, cancel or ask about the Hub's sleep timer (issue #338) |
+| `0x34` | `RF_MSG_SLEEP_STATUS` | Hub -> Remote | Sleep Timer: the timer's state (ACK'd); sent only in reply to `RF_MSG_SLEEP_REQUEST` |
 
 The remote sets no ACK request flag on `RF_MSG_BATTERY_STATUS`, `RF_MSG_REMOTE_CONFIG_BACKUP`, `RF_MSG_VERSION_REPORT`, `RF_MSG_UNIT_ID` and `RF_MSG_OTA_REQUEST`; the Hub answers each of them with `RF_MSG_ACK` all the same (not the first two while an RF OTA runs).
 
@@ -281,6 +283,12 @@ The remote sets no ACK request flag on `RF_MSG_BATTERY_STATUS`, `RF_MSG_REMOTE_C
   - `0x20` `RF_CAP_HELP_KEY`: understands Help keys in `RF_MSG_BUTTON_LIST_CHUNK` (`payload[24]` `0x04`)
   - `0x40` `RF_CAP_STREAM_PUSH`: takes a streamed config push (see `RF_MSG_CONFIG_END`)
   - `0x80` `RF_CAP_BUTTON_ICONS`: stores and ACKs `RF_MSG_BUTTON_ICON` (the icons of on-screen buttons)
+- `payload[5]`: Capabilities, second byte (bits 8 to 15 of `RF_CAP_*`). Older remotes send `0x00`.
+  - `0x01` (`RF_CAP_SLEEP_TIMER`, `0x0100`): has the Sleep Timer screen: understands
+    `RF_ATYPE_SLEEP_MENU` in `RF_MSG_BUTTON_LIST_CHUNK` (`payload[24]` `0x05`) and
+    `RF_MSG_SLEEP_STATUS`
+
+  The Hub stores both bytes as one 16-bit `caps`.
 
 The remote sends this report when its link first comes up, every 24 hours, and before each full config request, so a Hub that restarted learns the capabilities before it builds the push. The Hub keeps them in `/data/harmony/remote_slot<N>_version.json` (`caps`). A remote drops frame types it doesn't know without an ACK, so the Hub must not send newer frame types to a remote that doesn't report them. The config push depends on the capabilities (Warmup steps, Help keys): when a known remote reports other capabilities with the current config version (an update, or `init.sh` falling back to `remote_ui.bak`), the Hub raises its config version, so the remote asks for a new push.
 
@@ -336,6 +344,29 @@ Help re-sends the running activity's commands except power toggles, then asks ab
 `RF_MSG_HELP_ANSWER`:
 - `payload[0]`: `1` the device is on, `0` it is off
 - `payload[1..8]`: Device ID, NUL-padded
+
+#### Sleep Timer: `RF_MSG_SLEEP_REQUEST` (`0x33`), `RF_MSG_SLEEP_STATUS` (`0x34`)
+The Hub's sleep timer (issue #338) powers off the running activity when it runs out. The remote's
+Sleep Timer screen shows its state, the durations and Cancel:
+
+1. When the screen opens, the remote sends `RF_MSG_SLEEP_REQUEST` with `RF_SLEEP_QUERY`, and
+   repeats it every 2 s, up to 3 times, until a status comes.
+2. hub_rf asks the daemon (`GET /api/sleep-timer`, on its own thread) and replies with
+   `RF_MSG_SLEEP_STATUS`.
+3. A picked duration or Cancel is one more `RF_MSG_SLEEP_REQUEST` with the minutes (`0` =
+   cancel), repeated the same way; hub_rf calls `POST /api/sleep-timer` and replies with the new
+   state.
+
+`RF_MSG_SLEEP_REQUEST`:
+- `payload[0..1]`: Minutes, little endian: `1`..`240` start the timer (or replace its deadline),
+  `0` cancels it, `0xFFFF` (`RF_SLEEP_QUERY`) only asks for the state
+- `payload[2..13]`: The activity ID the remote shows, NUL-padded (for the log; the timer belongs to
+  the running activity)
+
+`RF_MSG_SLEEP_STATUS`:
+- `payload[0]`: `0x00` no timer runs, `0x01` a timer runs, `0x02` refused: no activity runs (or it
+  is being stopped), `0x03` the Hub failed
+- `payload[1..2]`: Minutes left while a timer runs, little endian, rounded up
 
 #### `RF_MSG_SETTINGS_PUSH` (`0x0E`)
 Hub -> remote, 24 bytes, ACK'd; built by `rf_build_settings_push()` (`rf_sync.c`) and read by
@@ -490,8 +521,14 @@ while the link is up, also one applied from a settings push, and when the Hub as
   - `payload[2]`: `0x01` on-screen button, `0x00` hard key.
   - `payload[3..11]`: Activity ID (9 bytes): the activity the on-screen button belongs to (`"-1"` = nothing running), the activity a hard key starts (`"-1"` for a stop key), or the activity a Help key belongs to.
   - `payload[12..23]`: Label (12 bytes); for a hard key, the button name.
-  - `payload[24]`: `0x01` device command, `0x02` activity start, `0x03` activity stop, `0x04` Help.
+  - `payload[24]`: `0x01` device command, `0x02` activity start, `0x03` activity stop, `0x04` Help,
+    `0x05` Sleep Timer (`RF_ATYPE_SLEEP_MENU`: opens the remote's Sleep Timer screen).
 - Only these entries are sent: the hard keys that start or stop an activity (the remote plays the switch by itself), the hard keys mapped to Help (`"type": "help"`) for a remote that reports `RF_CAP_HELP_KEY`, and the on-screen buttons. Every other hard-key mapping stays on the Hub, which maps the raw key. The start, stop and Help keys come first, at most 15, plus a `PwrOff` stop key when no activity maps one; then the on-screen buttons of every activity, up to 255 entries in all.
+- An on-screen button or a hard key bound to `{"action": "sleep_timer"}` without `minutes` is
+  sent with `0x05` to a remote that reports `RF_CAP_SLEEP_TIMER`, which opens its Sleep Timer
+  screen on it (a hard key only in its own activity, as a Help key). An older remote gets such a
+  button as a plain one (`0x01`): its press reaches the Hub, which does nothing for it; such a key
+  stays on the Hub.
 - A Help key opens the remote's Help screen while its activity runs (`RF_MSG_HELP_REQUEST`); in another activity the key goes to the Hub as a raw key. An older remote never gets Help keys: the Hub maps the raw key and calls `POST /api/activity/help`, which re-sends the running activity's commands without the power questions.
 
 #### `RF_MSG_BUTTON_ICON` (`0x32`)

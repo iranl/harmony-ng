@@ -385,11 +385,13 @@ bool get_remote_screen_button(uint8_t slot, const char *act_or_dev, int btn_idx,
 
 
 /* A screen button whose "action" the Hub runs itself instead of a device command: today
- * "sleep_timer" (with "minutes", 0 or none cancels). Returns true when the button had one. */
+ * "sleep_timer" with "minutes" (0 cancels). Without minutes a remote with the Sleep Timer screen
+ * opens it and never sends the press; an older one sends it, and nothing happens. Returns true
+ * when the button had an action. */
 bool rf_keymap_screen_button_action(uint8_t slot, const char *act_or_dev, int btn_idx) {
     if (!act_or_dev) return false;
     char action[32] = {0};
-    int minutes = 0;
+    int minutes = -1;
     pthread_mutex_lock(&g_map_lock);
     cJSON *map = get_remote_map_unlocked(slot);
     cJSON *acts = map ? cJSON_GetObjectItemCaseSensitive(map, "activities") : NULL;
@@ -399,11 +401,13 @@ bool rf_keymap_screen_button_action(uint8_t slot, const char *act_or_dev, int bt
     if (item && cJSON_IsObject(item)) {
         cJSON *ja = cJSON_GetObjectItemCaseSensitive(item, "action");
         if (cJSON_IsString(ja)) snprintf(action, sizeof(action), "%s", ja->valuestring);
-        minutes = json_number_int(cJSON_GetObjectItemCaseSensitive(item, "minutes"), 0, 240, 0);
+        const cJSON *jm = cJSON_GetObjectItemCaseSensitive(item, "minutes");
+        if (jm) minutes = json_number_int(jm, 0, 240, 0);
     }
     pthread_mutex_unlock(&g_map_lock);
     if (strcmp(action, "sleep_timer") != 0) return false;
-    post_sleep_timer(minutes, "screen button");
+    if (minutes >= 0) post_sleep_timer(minutes, "screen button");
+    else printf("[*] Sleep Timer screen button from a remote without that screen: nothing to do\n");
     return true;
 }
 
@@ -710,7 +714,7 @@ static void run_remote_button(uint8_t slot, const char *button_name, const char 
     char dev_id_buf[64] = {0};
     char cmd_buf[64] = {0};
     char target_act_id_buf[64] = {0};
-    int sleep_minutes = 0;
+    int sleep_minutes = -1; /* -1: no "minutes", the remote's Sleep Timer screen */
 
     pthread_mutex_lock(&g_map_lock);
     cJSON *map = get_remote_map_unlocked(slot);
@@ -796,8 +800,10 @@ static void run_remote_button(uint8_t slot, const char *button_name, const char 
         } else if (dev_id_buf[0]) {
             snprintf(target_act_id_buf, sizeof(target_act_id_buf), "%s", dev_id_buf);
         }
-        /* "sleep_timer": minutes 1..240 start it, 0 (or none) cancels it */
-        sleep_minutes = json_number_int(cJSON_GetObjectItemCaseSensitive(btn_cfg, "minutes"), 0, 240, 0);
+        /* "sleep_timer": minutes 1..240 start it, 0 cancels it; without minutes the remote opens
+         * its Sleep Timer screen (RF_ATYPE_SLEEP_MENU) and the Hub has nothing to do */
+        const cJSON *j_min = cJSON_GetObjectItemCaseSensitive(btn_cfg, "minutes");
+        if (j_min) sleep_minutes = json_number_int(j_min, 0, 240, 0);
     }
     int is_cmd = (strcmp(act_type_buf, "device_cmd") == 0 || strcmp(act_type_buf, "command") == 0 ||
                   (act_type_buf[0] == '\0' && dev_id_buf[0] && cmd_buf[0]));
@@ -823,7 +829,8 @@ static void run_remote_button(uint8_t slot, const char *button_name, const char 
         printf("[*] RF Dispatch: Help for the running activity\n");
         http_post_local(DAEMON_PORT, "/api/activity/help", "{}");
     } else if (is_press && strcmp(act_type_buf, "sleep_timer") == 0) {
-        post_sleep_timer(sleep_minutes, button_name);
+        if (sleep_minutes >= 0) post_sleep_timer(sleep_minutes, button_name);
+        else printf("[*] RF Dispatch: %s opens the Sleep Timer screen on remotes that have it\n", button_name);
     }
 }
 

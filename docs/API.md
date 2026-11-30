@@ -1397,11 +1397,13 @@ when that activity is stopped or another one is started, by anyone.
   "remainingS": null}`. `endsAt` is a Unix time in seconds.
 - **Error `400`**: `minutes` missing, not a whole number, or outside 0..240.
 - **Error `409`**: no activity runs, or the running one is being stopped.
-- A key or an activity's screen button of a remote (7.6) starts it with the binding
-  `{"action": "sleep_timer", "minutes": 30}` (`"minutes": 0` or none cancels): the Hub runs it
-  itself, no device command is sent. The legacy web UI offers it as "Sleep Timer" in the key
-  editor and as the "Sleep Timer (Hub)" target of a screen button, and next to Power Off in its
-  activity bar: a list of durations while an activity runs, the time left while a timer runs.
+- On a remote (7.6), a key or an activity's screen button bound to `{"action": "sleep_timer"}`
+  opens the remote's Sleep Timer screen (durations, Cancel, the time left; see
+  docs/HARMONY_RF_PROTOCOL.md, `RF_MSG_SLEEP_REQUEST`). With `"minutes": N` it starts the timer
+  directly (`0` cancels it), also on remotes without that screen. The legacy web UI offers it as
+  "Sleep Timer" in the key editor and as the "Sleep Timer" target of a screen button, and next
+  to Power Off in its activity bar: a list of durations while an activity runs, the time left
+  while a timer runs.
 - Every change is a `sleep_timer` event (10.13e) and the retained MQTT `<base>/sleep_timer`;
   `<base>/sleep_timer/set` (8.1) starts or cancels it.
 
@@ -2391,7 +2393,7 @@ Returns physical button and screen mappings for the remote in the slot (1 to 6).
 - **File Persistence**: Slot N (1 to 6) uses `/data/harmony/remote_slot<N>_map.json`. Only `POST /api/rf-mapping-copy` falls back to the old name `/data/harmony/elite_remote_map.json` when slot 1's file is missing.
 - **Remote Model Awareness**: Mappings apply to any paired remote in that slot: a Harmony touchscreen remote (Elite, Ultimate), Harmony Companion, or Harmony Smart Control.
 - **Which mapping a key uses**: the running activity's entry under `activities`. A key that activity does not map, or any key while nothing runs, uses the `"-1"` entry, then `"default"`, then the map's only activity when the map has exactly one. With several activities and neither `"-1"` nor `"default"`, the key is not sent. The "only activity" counts the non-empty entries in the map. A `"-1"` or `"default"` entry, or a key binding, that is not an object (`null` in a hand-edited map) binds nothing and ends the search. This also covers `activity_start` bindings: a Companion or Smart Control activity key bound in one activity's entry starts nothing from Off or from the other activities; put keys meant for every activity and for Off under `"-1"`. `PowerOffActivity` is handled before the map and always works. A key pressed while the remote browses a device uses that device's entry under `devices`, then the device command with the button's name.
-- **Sleep timer binding**: a key, or an entry of an activity's `screen_buttons`, bound as `{"action": "sleep_timer", "minutes": 30}` starts the sleep timer for the running activity (4.4a) on its press; `"minutes": 0` (or none) cancels it. A screen button bound this way has a `label` and an `icon` like the others, and no `deviceId` or `command`.
+- **Sleep timer binding**: a key, or an entry of an activity's `screen_buttons`, bound as `{"action": "sleep_timer"}` opens the remote's Sleep Timer screen, where the user picks a duration or Cancel (4.4a); on a remote without that screen the press does nothing. `{"action": "sleep_timer", "minutes": 30}` starts the timer for the running activity directly on the press, `"minutes": 0` cancels it. A screen button bound this way has a `label` and an `icon` like the others, and no `deviceId` or `command`.
 
 #### `POST /api/rf-mapping-save?slot={1..6}`
 Saves button assignments for the specified slot. The body must be one JSON object of less than 262144 bytes (256 KB): `400` otherwise, `413` when larger; the stored mapping is then kept.

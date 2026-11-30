@@ -123,6 +123,23 @@
  * (0x8000 set, sent with RF_MSG_ICON_START after the push like the activity and device icons). */
 #define RF_MSG_BUTTON_ICON         0x32
 
+/* Sleep Timer (issue #338); the Hub sends RF_MSG_SLEEP_STATUS only in reply to a remote's request.
+ * RF_MSG_SLEEP_REQUEST payload[0..1] = minutes, little endian: 1..240 start the timer for the
+ * running activity (or replace its deadline), 0 cancels it, RF_SLEEP_QUERY only asks for the
+ * state; payload[2..13] = the activity id the remote shows, NUL-padded. RF_MSG_SLEEP_STATUS
+ * payload[0] = RF_SLEEP_*, payload[1..2] = the minutes left (RF_SLEEP_ON), little endian. */
+#define RF_MSG_SLEEP_REQUEST       0x33  /* Remote -> Hub: start, cancel or ask about the sleep timer */
+#define RF_MSG_SLEEP_STATUS        0x34  /* Hub -> Remote: the sleep timer's state (ACK'd) */
+#define RF_SLEEP_QUERY             0xFFFF
+#define RF_SLEEP_OFF               0x00  /* no timer runs */
+#define RF_SLEEP_ON                0x01  /* a timer runs: [1..2] minutes left */
+#define RF_SLEEP_NO_ACTIVITY       0x02  /* refused: no activity runs, or it is being stopped */
+#define RF_SLEEP_FAILED            0x03  /* the Hub failed */
+/* Button list payload[24] (action type) of an entry that opens the remote's Sleep Timer screen:
+ * an on-screen button or a hard key bound to {"action": "sleep_timer"} without minutes, sent only
+ * to remotes that report RF_CAP_SLEEP_TIMER */
+#define RF_ATYPE_SLEEP_MENU        0x05
+
 /* RF_MSG_BUTTON_PRESS payload[RF_KEY_COUNTER_OFF]: the key event counter. The remote numbers
  * every key frame it sends (press, hold, release) 1..255 and then 1 again; 0 = a remote without
  * the counter. Key frames are sent once and never acknowledged, so the Hub counts the gaps to
@@ -146,6 +163,8 @@
 #define RF_CAP_HELP_KEY            0x20  /* button list atype 0x04, a hard key mapped to Help */
 #define RF_CAP_STREAM_PUSH         0x40  /* takes a streamed config push (RF_FLAG_STREAM) */
 #define RF_CAP_BUTTON_ICONS        0x80  /* stores and ACKs RF_MSG_BUTTON_ICON */
+/* VERSION_REPORT payload[5]: the second byte of the capabilities (older remotes send 0) */
+#define RF_CAP_SLEEP_TIMER         0x0100  /* the Sleep Timer screen: button list atype RF_ATYPE_SLEEP_MENU, RF_MSG_SLEEP_* */
 #define RF_WARMUP_STEPS_MAX        4     /* Warmup steps per start sequence (one per device, longest first) */
 
 /* Screen timeout of the remote settings, in seconds: 0 kept the screen on (and the remote awake)

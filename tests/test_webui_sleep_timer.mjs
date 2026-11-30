@@ -89,5 +89,18 @@ await t.check('a Hub without /api/sleep-timer hides it', async () => {
   assert.equal(shown(), false);
 });
 
+const { HarmonyAppRemotesScreen } = await import('../android-app/src/app/app_remotes_screen.js');
+const editor = Object.create(HarmonyAppRemotesScreen.prototype);
+
+await t.check('key editor: the Sleep Timer screen is the default, a binding without minutes', async () => {
+  assert.deepEqual(editor.sleepTimerBinding('menu'), { type: 'sleep_timer', action: 'sleep_timer' });
+  assert.deepEqual(editor.sleepTimerBinding('60'), { type: 'sleep_timer', action: 'sleep_timer', minutes: 60 });
+  assert.deepEqual(editor.sleepTimerBinding('0'), { type: 'sleep_timer', action: 'sleep_timer', minutes: 0 });
+  const html = editor.sleepTimerOptionsHtml(undefined);
+  assert.match(html, /<option value="menu" selected>/);
+  assert.match(editor.sleepTimerOptionsHtml(90), /<option value="90" selected>/);
+  assert.match(editor.sleepTimerOptionsHtml(0), /<option value="0" selected>/);
+});
+
 t.finish();
 process.exit(0);

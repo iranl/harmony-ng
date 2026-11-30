@@ -1,7 +1,7 @@
 /*
  * test_rf_keymap_sleep.c - The "sleep_timer" action of a remote key and of an activity's screen
  * button (issue #338): the press asks hub_daemon for POST /api/sleep-timer {"minutes": N}, the
- * holds and the release ask for nothing more, no minutes (or 0) cancel, a key bound to a device
+ * holds and the release ask for nothing more, 0 cancels, no minutes is the remote's menu, a key bound to a device
  * command still sends that command, and a screen button bound to a device command is left to
  * get_remote_screen_button().
  *
@@ -95,7 +95,7 @@ int main(void) {
             "\"screen_buttons\":["
             "{\"label\":\"Sleep 60\",\"icon\":\"footermenu_sleeptimer.png\",\"action\":\"sleep_timer\",\"minutes\":60},"
             "{\"label\":\"TV\",\"deviceId\":\"1\",\"command\":\"LiveTV\"},"
-            "{\"label\":\"Off\",\"action\":\"sleep_timer\"}"
+            "{\"label\":\"Sleep Timer\",\"action\":\"sleep_timer\"}"
             "]}}}");
 
     reset_counts();
@@ -108,7 +108,7 @@ int main(void) {
 
     reset_counts();
     dispatch_remote_button(1, "Green", "press", NULL);
-    expect(s_sleep_posts == 1 && strcmp(s_sleep_body, "{\"minutes\":0}") == 0, "no minutes cancel");
+    expect(s_sleep_posts == 0 && s_cmd_posts == 0, "without minutes the key is the remote's menu: nothing on the Hub");
     reset_counts();
     dispatch_remote_button(1, "Blue", "press", NULL);
     expect(s_sleep_posts == 1 && strcmp(s_sleep_body, "{\"minutes\":0}") == 0, "minutes 0 cancel");
@@ -128,7 +128,7 @@ int main(void) {
            strcmp(dev, "1") == 0 && strcmp(cmd, "LiveTV") == 0, "and get_remote_screen_button() still finds its command");
     reset_counts();
     handled = rf_keymap_screen_button_action(1, "10", 2);
-    expect(handled && s_sleep_posts == 1 && strcmp(s_sleep_body, "{\"minutes\":0}") == 0, "a screen button without minutes cancels");
+    expect(handled && s_sleep_posts == 0, "a menu screen button pressed on an older remote: handled, nothing sent");
     reset_counts();
     handled = rf_keymap_screen_button_action(1, "10", 7);
     expect(!handled && s_sleep_posts == 0, "a button index the map does not have");

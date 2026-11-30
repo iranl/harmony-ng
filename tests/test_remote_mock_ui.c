@@ -411,6 +411,61 @@ int main(void) {
     assert(!ui_help_active());
     printf("[+] Help: menu item only while an activity runs, questions answered, late frames ignored\n");
 
+    /* 11b. Sleep Timer (issue #338): opens only while an activity runs, asks the Hub for the
+       state, a picked duration or Cancel follows the Hub's answer, closes after the
+       confirmation, Back closes it, late frames are ignored */
+    snprintf(g_active_activity_id, sizeof(g_active_activity_id), "-1");
+    ui_sleep_open();
+    assert(!ui_sleep_active());
+    snprintf(g_active_activity_id, sizeof(g_active_activity_id), "1001");
+    g_current_view = VIEW_DEVICES;
+    ui_sleep_open();
+    assert(ui_sleep_active());
+    memset(p, 0, sizeof(p));
+    p[0] = RF_SLEEP_OFF;
+    rf_build_frame(&rf, 1, RF_MSG_SLEEP_STATUS, 6, RF_FLAG_ACK_REQ, p, 3);
+    handle_hub_frame_remote(&rf);
+    tap(140, UI_CONTENT_Y + 70 + 10);   /* the "30 min" button, right of the first row */
+    assert(ui_sleep_active());          /* waits for the Hub */
+    p[0] = RF_SLEEP_ON; p[1] = 30; p[2] = 0;
+    rf_build_frame(&rf, 1, RF_MSG_SLEEP_STATUS, 7, RF_FLAG_ACK_REQ, p, 3);
+    handle_hub_frame_remote(&rf);
+    assert(ui_sleep_active());          /* the confirmation shows */
+    ui_sleep_tick(get_monotonic_ms() + 1501);
+    assert(!ui_sleep_active() && g_current_view == VIEW_DEVICES);
+    handle_hub_frame_remote(&rf);       /* a late frame */
+    assert(!ui_sleep_active());
+
+    ui_sleep_open();
+    p[0] = RF_SLEEP_ON; p[1] = 28; p[2] = 0;
+    rf_build_frame(&rf, 1, RF_MSG_SLEEP_STATUS, 8, RF_FLAG_ACK_REQ, p, 3);
+    handle_hub_frame_remote(&rf);
+    ui_sleep_handle_key(108);           /* down from 1 h: 2 h */
+    ui_sleep_handle_key(108);           /* 4 h */
+    ui_sleep_handle_key(108);           /* Cancel timer */
+    ui_sleep_handle_key(28);            /* OK */
+    p[0] = RF_SLEEP_OFF; p[1] = 0;
+    rf_build_frame(&rf, 1, RF_MSG_SLEEP_STATUS, 9, RF_FLAG_ACK_REQ, p, 3);
+    handle_hub_frame_remote(&rf);
+    tap(FB_WIDTH / 2, FB_HEIGHT / 2);   /* a tap closes the confirmation */
+    assert(!ui_sleep_active());
+
+    ui_sleep_open();
+    p[0] = RF_SLEEP_NO_ACTIVITY;
+    rf_build_frame(&rf, 1, RF_MSG_SLEEP_STATUS, 10, RF_FLAG_ACK_REQ, p, 3);
+    handle_hub_frame_remote(&rf);
+    assert(ui_sleep_active());          /* the error stays until Back */
+    ui_sleep_handle_key(158);
+    assert(!ui_sleep_active());
+    ui_sleep_open();
+    ui_sleep_tick(get_monotonic_ms() + 2001);
+    ui_sleep_tick(get_monotonic_ms() + 4002);
+    ui_sleep_tick(get_monotonic_ms() + 6003); /* three requests unanswered: the error */
+    assert(ui_sleep_active());
+    ui_sleep_close();
+    assert(!ui_sleep_active());
+    printf("[+] Sleep Timer: only while an activity runs, a pick and Cancel follow the Hub, errors stay until Back\n");
+
     /* 12. Drag scrolling of the home pages */
     g_activity_count = 13;
     for (int i = 0; i < g_activity_count; i++) {

@@ -1,4 +1,5 @@
 #include "rf_button_list.h"
+#include "rf_proto.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -13,7 +14,14 @@ static void put(rf_button_entry_t *e, const char *ctx, const char *label, uint8_
     e->idx = (uint8_t)(idx < 0 ? 0 : (idx > 255 ? 255 : idx));
 }
 
-int rf_build_button_list(const cJSON *acts_map, rf_button_entry_t *out, int max, int help_keys) {
+/* {"action": "sleep_timer"} without minutes: the remote's Sleep Timer screen */
+static int is_sleep_menu(const cJSON *b) {
+    const cJSON *ja = cJSON_GetObjectItemCaseSensitive(b, "action");
+    return cJSON_IsString(ja) && strcmp(ja->valuestring, "sleep_timer") == 0 &&
+           !cJSON_GetObjectItemCaseSensitive(b, "minutes");
+}
+
+int rf_build_button_list(const cJSON *acts_map, rf_button_entry_t *out, int max, int help_keys, int sleep_menu) {
     if (!out || max <= 0) return 0;
     rf_button_entry_t trig[RF_BUTTON_TRIGGERS_MAX + 1];
     int nt = 0, n = 0;
@@ -53,6 +61,8 @@ int rf_build_button_list(const cJSON *acts_map, rf_button_entry_t *out, int max,
                     put(&trig[nt++], "-1", name, 0x00, 0x03, pos);
                 } else if (help_keys && strcmp(action, "help") == 0) {
                     put(&trig[nt++], ctx, name, 0x00, 0x04, pos);
+                } else if (sleep_menu && is_sleep_menu(b)) {
+                    put(&trig[nt++], ctx, name, 0x00, RF_ATYPE_SLEEP_MENU, pos);
                 }
             }
         }
@@ -78,7 +88,8 @@ int rf_build_button_list(const cJSON *acts_map, rf_button_entry_t *out, int max,
                 if (!cJSON_IsObject(b)) continue;
                 if (n >= max) break;
                 const cJSON *jl = cJSON_GetObjectItemCaseSensitive(b, "label");
-                put(&out[n], ctx, cJSON_IsString(jl) ? jl->valuestring : "Button", 0x01, 0x01, sidx++);
+                put(&out[n], ctx, cJSON_IsString(jl) ? jl->valuestring : "Button", 0x01,
+                    sleep_menu && is_sleep_menu(b) ? RF_ATYPE_SLEEP_MENU : 0x01, sidx++);
                 const cJSON *ji = cJSON_GetObjectItemCaseSensitive(b, "icon");
                 if (cJSON_IsString(ji)) snprintf(out[n].icon, sizeof(out[n].icon), "%s", ji->valuestring);
                 n++;

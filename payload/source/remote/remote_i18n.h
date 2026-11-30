@@ -192,6 +192,19 @@ typedef enum {
     STR_NUMPAD,
     STR_NUMPAD_ENTER,
 
+    /* Sleep Timer (issue #338) */
+    STR_SLEEP_TIMER,
+    STR_SLEEP_NOT_SET,
+    STR_SLEEP_OFF_IN,
+    STR_SLEEP_CANCELLED,
+    STR_SLEEP_CANCEL,
+    STR_SLEEP_ASKING,
+    STR_SLEEP_NO_ACTIVITY,
+    STR_SLEEP_FAILED,
+    STR_SLEEP_MINUTES,
+    STR_SLEEP_HOURS,
+    STR_SLEEP_HOURS_MINUTES,
+
     STR_COUNT
 } remote_str_id_t;
 

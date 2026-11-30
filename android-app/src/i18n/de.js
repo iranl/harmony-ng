@@ -2240,7 +2240,8 @@ export default {
     "sleep_timer_cancel_opt": "Sleep-Timer abbrechen",
     "sleep_timer_minutes_opt": "{n} Min.",
     "sleep_timer_hours_opt": "{n} Std.",
-    "sleep_timer_dev_opt": "Sleep-Timer (Hub)",
+    "sleep_timer_dev_opt": "Sleep-Timer",
     "sleep_timer_left": "Sleep: noch {n} Min.",
     "sleep_timer_failed": "Sleep-Timer nicht gesetzt: {error}",
+    "sleep_timer_menu_opt": "Sleep-Timer-Bildschirm öffnen",
 };

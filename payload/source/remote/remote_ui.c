@@ -300,6 +300,7 @@ void render_frame(void) {
         }
 
         if (ui_help_active()) render_help();
+        if (ui_sleep_active()) render_sleep();
         if (g_menu_open) render_menu();
         else if (g_key_hint_pending && is_remote_paired()) render_key_hint();
         else if (g_link_panel_open) render_link_panel();
@@ -328,6 +329,7 @@ static const char *screen_name(void) {
     if (ui_charging_page_active()) return "charging";
     if (g_menu_open) return "menu";
     if (ui_help_active()) return "help";
+    if (ui_sleep_active()) return "sleep";
     if (g_current_view == VIEW_SETTINGS) {
         snprintf(name, sizeof(name), "settings/%d", (int)g_settings_subview);
         return name;

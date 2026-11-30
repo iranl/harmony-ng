@@ -155,6 +155,19 @@ void render_help(void);
 bool ui_help_handle_key(int code);
 void ui_help_handle_tap(int x, int y);
 
+/* Sleep Timer (remote_ui_sleep.c, issue #338): opened by a screen button or a key bound to the
+ * Hub's sleep timer; the durations and Cancel, the pick goes to the Hub */
+void ui_sleep_open(void);
+void ui_sleep_close(void);
+bool ui_sleep_active(void);
+void ui_sleep_on_status(const rf_frame_t *f);
+void ui_sleep_tick(uint64_t now);
+void render_sleep(void);
+bool ui_sleep_handle_key(int code);
+void ui_sleep_handle_tap(int x, int y);
+/* The renderer: the screen in a given state, without the Hub */
+void ui_sleep_preview(bool active, int minutes_left, int sel);
+
 #ifdef __cplusplus
 }
 #endif

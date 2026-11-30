@@ -526,8 +526,10 @@ static void *config_push_once(void *arg) {
                 cJSON *map = get_remote_map_unlocked(target_slot);
                 int help_keys = target_slot >= 1 && target_slot <= MAX_PAIRED_REMOTES &&
                                 (g_remote_versions[target_slot - 1].caps & RF_CAP_HELP_KEY);
+                int sleep_menu = target_slot >= 1 && target_slot <= MAX_PAIRED_REMOTES &&
+                                 (g_remote_versions[target_slot - 1].caps & RF_CAP_SLEEP_TIMER);
                 n = rf_build_button_list(map ? cJSON_GetObjectItemCaseSensitive(map, "activities") : NULL,
-                                         entries, RF_BUTTON_LIST_MAX, help_keys);
+                                         entries, RF_BUTTON_LIST_MAX, help_keys, sleep_menu);
                 pthread_mutex_unlock(&g_map_lock);
             }
             for (int i = 0; i < n; i++) {

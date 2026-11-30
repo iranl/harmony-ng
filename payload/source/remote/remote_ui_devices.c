@@ -16,6 +16,8 @@ void execute_active_dev_cmd(int filtered_idx) {
             trigger_activity_switch(g_switching_target_id, label);
         } else if (atype == 3) {
             trigger_activity_switch("-1", "PowerOff");
+        } else if (atype == RF_ATYPE_SLEEP_MENU) {
+            ui_sleep_open();
         } else {
             const char *ctx = g_active_activity_id;
             rf_send_screen_button_press(ctx, btn_idx, label);

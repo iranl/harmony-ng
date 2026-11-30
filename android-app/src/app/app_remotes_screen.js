@@ -417,7 +417,7 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
       if (actTgt) actTgt.value = mapping.activityId || mapping.targetActivity;
     }
     this.fillSleepMinutesSelect(document.getElementById('remoteSleepMinutes'),
-      mapping && mapping.action === 'sleep_timer' ? mapping.minutes : 30);
+      mapping && mapping.action === 'sleep_timer' ? mapping.minutes : undefined);
     if (mapping && mapping.sequence) {
       const seqSel = document.getElementById('remoteTargetSequence');
       if (seqSel) seqSel.value = mapping.sequence;
@@ -470,28 +470,41 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
     if (wSleep) wSleep.style.display = t === 'sleep_timer' ? 'block' : 'none';
   }
 
-  // Durations of the "sleep_timer" action (issue #338): minutes, 0 cancels the running timer
+  // What a "sleep_timer" binding does (issue #338): 'menu' (no minutes) opens the remote's Sleep
+  // Timer screen, the default; minutes start the timer directly, 0 cancels it
   sleepTimerOptions() {
-    return [0, 15, 30, 45, 60, 90, 120, 180, 240];
+    return ['menu', 15, 30, 45, 60, 90, 120, 180, 240, 0];
+  }
+
+  sleepTimerValue(minutes) {
+    return minutes === undefined || minutes === null || minutes === '' ? 'menu' : Number(minutes);
   }
 
   sleepTimerOptionLabel(min) {
+    if (min === 'menu') return t('sleep_timer_menu_opt');
     if (min === 0) return t('sleep_timer_cancel_opt');
     return min % 60 === 0 && min >= 60 ? tf('sleep_timer_hours_opt', { n: min / 60 }) : tf('sleep_timer_minutes_opt', { n: min });
   }
 
-  sleepTimerOptionsHtml(selected) {
-    const sel = Number(selected);
+  sleepTimerOptionsHtml(minutes) {
+    const sel = this.sleepTimerValue(minutes);
     return this.sleepTimerOptions()
       .map(m => `<option value="${m}" ${m === sel ? 'selected' : ''}>${escapeHtml(this.sleepTimerOptionLabel(m))}</option>`)
       .join('');
   }
 
-  fillSleepMinutesSelect(selEl, selected) {
+  fillSleepMinutesSelect(selEl, minutes) {
     if (!selEl) return;
-    const want = this.sleepTimerOptions().includes(Number(selected)) ? Number(selected) : 30;
-    selEl.innerHTML = this.sleepTimerOptionsHtml(want);
+    const want = this.sleepTimerOptions().includes(this.sleepTimerValue(minutes)) ? this.sleepTimerValue(minutes) : 'menu';
+    selEl.innerHTML = this.sleepTimerOptionsHtml(want === 'menu' ? undefined : want);
     selEl.value = String(want);
+  }
+
+  // A binding from the editor's choice: no "minutes" for the menu
+  sleepTimerBinding(value) {
+    const b = { type: 'sleep_timer', action: 'sleep_timer' };
+    if (value !== 'menu' && value !== undefined && value !== '') b.minutes = parseInt(value, 10) || 0;
+    return b;
   }
 
   applyRemoteMapping() {
@@ -522,11 +535,7 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
         action: 'help'
       };
     } else if (type === 'sleep_timer') {
-      mapObj = {
-        type: 'sleep_timer',
-        action: 'sleep_timer',
-        minutes: parseInt(document.getElementById('remoteSleepMinutes')?.value || '0', 10) || 0
-      };
+      mapObj = this.sleepTimerBinding(document.getElementById('remoteSleepMinutes')?.value || 'menu');
     } else if (type === 'sequence') {
       mapObj = {
         type: 'sequence',
@@ -837,8 +846,9 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
     }
 
     sbtnsList.innerHTML = sbtns.map((btn, idx) => {
-      // An activity's screen button can also start the Hub's sleep timer (issue #338): it has
-      // "action": "sleep_timer" and "minutes" instead of a device and a command
+      // An activity's screen button can also be the Sleep Timer (issue #338): "action":
+      // "sleep_timer" instead of a device and a command; without "minutes" it opens the remote's
+      // Sleep Timer screen
       const isSleep = !isDevScope && btn.action === 'sleep_timer';
       const sleepOpt = isDevScope ? ''
         : `<option value="${SLEEP_TIMER_TARGET}" ${isSleep ? 'selected' : ''}>${escapeHtml(t('sleep_timer_dev_opt'))}</option>`;
@@ -936,9 +946,12 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
         if (newDevId === SLEEP_TIMER_TARGET) {
           delete sbtns[idx].deviceId;
           delete sbtns[idx].command;
+          delete sbtns[idx].minutes;
           sbtns[idx].action = 'sleep_timer';
-          sbtns[idx].minutes = 30;
-          if (cmdSel) cmdSel.innerHTML = this.sleepTimerOptionsHtml(30);
+          if (!sbtns[idx].label) sbtns[idx].label = t('map_action_sleep_timer');
+          if (!sbtns[idx].icon) sbtns[idx].icon = 'footermenu_sleeptimer.png';
+          if (cmdSel) cmdSel.innerHTML = this.sleepTimerOptionsHtml(undefined);
+          this.renderRemoteScreenButtons();
           return;
         }
         delete sbtns[idx].action;
@@ -952,8 +965,12 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
       });
 
       cmdSel?.addEventListener('change', (e) => {
-        if (sbtns[idx].action === 'sleep_timer') sbtns[idx].minutes = parseInt(e.target.value, 10) || 0;
-        else sbtns[idx].command = e.target.value;
+        if (sbtns[idx].action === 'sleep_timer') {
+          if (e.target.value === 'menu') delete sbtns[idx].minutes;
+          else sbtns[idx].minutes = parseInt(e.target.value, 10) || 0;
+        } else {
+          sbtns[idx].command = e.target.value;
+        }
       });
 
       delBtn?.addEventListener('click', () => {

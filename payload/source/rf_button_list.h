@@ -35,8 +35,13 @@ typedef struct {
  * help_keys (the remote reports RF_CAP_HELP_KEY) adds the hard keys mapped to Help, with the
  * activity they belong to; an older remote would take such a key for an activity start, and the
  * Hub then runs Help from the raw key. Returns the number of entries written.
+ *
+ * sleep_menu (the remote reports RF_CAP_SLEEP_TIMER) sends an entry bound to {"action":
+ * "sleep_timer"} without minutes, a hard key or an on-screen button, with the action type
+ * RF_ATYPE_SLEEP_MENU: the remote opens its Sleep Timer screen. Without it such a hard key stays
+ * on the Hub and such an on-screen button is a plain one (the Hub does nothing for it).
  */
-int rf_build_button_list(const cJSON *acts_map, rf_button_entry_t *out, int max, int help_keys);
+int rf_build_button_list(const cJSON *acts_map, rf_button_entry_t *out, int max, int help_keys, int sleep_menu);
 
 #ifdef __cplusplus
 }
