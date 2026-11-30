@@ -473,9 +473,9 @@ export function createView() {
 
     const portSelect = h('select', { className: 'form-select' }, [
       h('option', { value: 7, text: t('ir_port_all', 'All IR Ports (7)') }),
-      h('option', { value: 1, text: t('ir_port_internal', 'Port 1 (Internal)') }),
-      h('option', { value: 2, text: t('ir_port_blaster1', 'Port 2 (Blaster 1)') }),
-      h('option', { value: 3, text: t('ir_port_blaster2', 'Port 3 (Blaster 2)') }),
+      h('option', { value: 1, text: t('ir_port_internal', 'Hub Internal') }),
+      h('option', { value: 2, text: t('ir_port_blaster1', 'Blaster Port 1') }),
+      h('option', { value: 4, text: t('ir_port_blaster2', 'Blaster Port 2') }),
     ]);
 
     const portGroup = h('div', { style: { display: 'flex', flexDirection: 'column', gap: '4px' } }, [
