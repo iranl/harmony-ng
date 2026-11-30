@@ -1,0 +1,147 @@
+/*
+ * test_rf_keymap_sleep.c - The "sleep_timer" action of a remote key and of an activity's screen
+ * button (issue #338): the press asks hub_daemon for POST /api/sleep-timer {"minutes": N}, the
+ * holds and the release send nothing more, no minutes (or 0) cancel, a key bound to a device
+ * command still sends that command, and a screen button bound to a device command is left to
+ * get_remote_screen_button().
+ *
+ * The map and the current activity are private files: fopen() is wrapped
+ * (-Wl,--wrap=fopen) and redirected for the paths rf_keymap.c reads. No key channel listens on
+ * the test's socket path, so requests go out over http_post_local(), which the test records.
+ */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+#include <stdbool.h>
+
+#include "rf_keymap.h"
+
+volatile bool g_running = true;
+uint64_t get_monotonic_ms(void) { return 0; }
+void mark_remote_slot_active(uint8_t slot) { (void)slot; }
+bool is_companion_slot(uint8_t slot) { (void)slot; return false; }
+void rf_note_slot_family(uint8_t slot, remote_model_t family) { (void)slot; (void)family; }
+
+static char s_dir[64];
+static char s_map_path[128];
+static char s_act_path[128];
+static char s_sock_path[128];
+
+FILE *__real_fopen(const char *path, const char *mode);
+FILE *__wrap_fopen(const char *path, const char *mode) {
+    if (path && strcmp(path, "/data/harmony/remote_slot1_map.json") == 0) return __real_fopen(s_map_path, mode);
+    if (path && (strcmp(path, "/tmp/current_activity") == 0 ||
+                 strcmp(path, "/data/harmony/current_activity") == 0)) return __real_fopen(s_act_path, mode);
+    if (path && strncmp(path, "/data/", 6) == 0) return NULL;
+    return __real_fopen(path, mode);
+}
+
+static char s_sleep_body[128];
+static int s_sleep_posts;
+static int s_other_posts;
+
+int http_post_local(int port, const char *path, const char *body) {
+    (void)port;
+    if (path && strcmp(path, "/api/sleep-timer") == 0) {
+        snprintf(s_sleep_body, sizeof(s_sleep_body), "%s", body ? body : "");
+        s_sleep_posts++;
+    } else {
+        s_other_posts++;
+    }
+    return 200;
+}
+
+static void write_file(const char *path, const char *text) {
+    FILE *f = __real_fopen(path, "w");
+    if (!f) { perror(path); exit(1); }
+    fputs(text, f);
+    fclose(f);
+}
+
+static int failures;
+
+static void reset_counts(void) {
+    s_sleep_posts = s_other_posts = 0;
+    s_sleep_body[0] = '\0';
+}
+
+static void expect(int ok, const char *what) {
+    printf("[%s] %s (sleep posts=%d body=%s, other posts=%d)\n", ok ? "+" : "-", what,
+           s_sleep_posts, s_sleep_body, s_other_posts);
+    if (!ok) failures++;
+}
+
+static void use_map(const char *map) {
+    write_file(s_map_path, map);
+    write_file(s_act_path, "10\n");
+    rf_keymap_invalidate_map(1);
+}
+
+int main(void) {
+    printf("[*] test_rf_keymap_sleep\n");
+    snprintf(s_dir, sizeof(s_dir), "/tmp/hng_keymap_sleep.XXXXXX");
+    if (!mkdtemp(s_dir)) { perror("mkdtemp"); return 1; }
+    snprintf(s_map_path, sizeof(s_map_path), "%s/map.json", s_dir);
+    snprintf(s_act_path, sizeof(s_act_path), "%s/current_activity", s_dir);
+    snprintf(s_sock_path, sizeof(s_sock_path), "%s/no_key_channel.sock", s_dir);
+    g_rf_key_sock_path = s_sock_path;
+
+    use_map("{\"activities\":{\"10\":{"
+            "\"Red\":{\"action\":\"sleep_timer\",\"minutes\":30},"
+            "\"Green\":{\"action\":\"sleep_timer\"},"
+            "\"Blue\":{\"action\":\"sleep_timer\",\"minutes\":0},"
+            "\"Yellow\":{\"type\":\"command\",\"action\":\"device_cmd\",\"deviceId\":\"1\",\"command\":\"Up\"},"
+            "\"screen_buttons\":["
+            "{\"label\":\"Sleep 60\",\"icon\":\"footermenu_sleeptimer.png\",\"action\":\"sleep_timer\",\"minutes\":60},"
+            "{\"label\":\"TV\",\"deviceId\":\"1\",\"command\":\"LiveTV\"},"
+            "{\"label\":\"Off\",\"action\":\"sleep_timer\"}"
+            "]}}}");
+
+    reset_counts();
+    dispatch_remote_button(1, "Red", "press", NULL);
+    expect(s_sleep_posts == 1 && strcmp(s_sleep_body, "{\"minutes\":30}") == 0, "a key bound to 30 minutes starts it on the press");
+    reset_counts();
+    dispatch_remote_button(1, "Red", "hold", NULL);
+    dispatch_remote_button(1, "Red", "release", NULL);
+    expect(s_sleep_posts == 0 && s_other_posts == 0, "its holds and its release send nothing");
+
+    reset_counts();
+    dispatch_remote_button(1, "Green", "press", NULL);
+    expect(s_sleep_posts == 1 && strcmp(s_sleep_body, "{\"minutes\":0}") == 0, "no minutes cancel");
+    reset_counts();
+    dispatch_remote_button(1, "Blue", "press", NULL);
+    expect(s_sleep_posts == 1 && strcmp(s_sleep_body, "{\"minutes\":0}") == 0, "minutes 0 cancel");
+
+    reset_counts();
+    dispatch_remote_button(1, "Yellow", "press", NULL);
+    expect(s_sleep_posts == 0 && s_other_posts == 1, "a device command key still sends its command");
+
+    reset_counts();
+    bool handled = rf_keymap_screen_button_action(1, "10", 0);
+    expect(handled && s_sleep_posts == 1 && strcmp(s_sleep_body, "{\"minutes\":60}") == 0, "a screen button bound to 60 minutes starts it");
+    reset_counts();
+    handled = rf_keymap_screen_button_action(1, "10", 1);
+    expect(!handled && s_sleep_posts == 0, "a device command screen button is not an action");
+    char dev[64], cmd[64];
+    expect(get_remote_screen_button(1, "10", 1, dev, sizeof(dev), cmd, sizeof(cmd)) &&
+           strcmp(dev, "1") == 0 && strcmp(cmd, "LiveTV") == 0, "and get_remote_screen_button() still finds its command");
+    reset_counts();
+    handled = rf_keymap_screen_button_action(1, "10", 2);
+    expect(handled && s_sleep_posts == 1 && strcmp(s_sleep_body, "{\"minutes\":0}") == 0, "a screen button without minutes cancels");
+    reset_counts();
+    handled = rf_keymap_screen_button_action(1, "10", 7);
+    expect(!handled && s_sleep_posts == 0, "a button index the map does not have");
+    handled = rf_keymap_screen_button_action(1, "99", 0);
+    expect(!handled && s_sleep_posts == 0, "an activity the map does not have");
+
+    unlink(s_map_path);
+    unlink(s_act_path);
+    rmdir(s_dir);
+    if (failures) {
+        printf("[-] test_rf_keymap_sleep: %d failure(s)\n", failures);
+        return 1;
+    }
+    printf("[+] test_rf_keymap_sleep: all passed\n");
+    return 0;
+}

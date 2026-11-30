@@ -6,6 +6,11 @@ build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_rf_keymap
     "$SCRIPT_DIR/test_rf_keymap_fallback.c" "$REPO_ROOT/payload/source/rf_keymap.c" "$REPO_ROOT/payload/source/cJSON.c" \
     -Wl,--wrap=fopen -lpthread -lm
 "$BUILD_DIR/test_rf_keymap_fallback"
+# The "sleep_timer" action of a key and of a screen button: the press asks for POST /api/sleep-timer (issue #338)
+build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_rf_keymap_sleep" \
+    "$SCRIPT_DIR/test_rf_keymap_sleep.c" "$REPO_ROOT/payload/source/rf_keymap.c" "$REPO_ROOT/payload/source/cJSON.c" \
+    -Wl,--wrap=fopen -lpthread -lm
+"$BUILD_DIR/test_rf_keymap_sleep"
 # The key layer: a layer_toggle key turns a slot's layer on or off and sends its command, the layer's keys
 # come first while it is on, and another activity turns it off
 build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_rf_keymap_layer" \

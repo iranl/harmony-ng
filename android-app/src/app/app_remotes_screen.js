@@ -97,6 +97,9 @@ const normKeyName = s => {
   return text.replace(/[^a-z0-9]/g, '') || text;
 };
 
+// The "device" a screen button names when it starts the Hub's sleep timer instead of a command
+const SLEEP_TIMER_TARGET = '__sleep_timer';
+
 export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
   async loadRemoteView() {
     // Check RF enabled status from backend
@@ -388,6 +391,7 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
         if (!mapping) typeSel.value = 'none';
         else if (mapping.type === 'activity_start' || mapping.action === 'activity_start') typeSel.value = 'activity_start';
         else if (mapping.type === 'activity_stop' || mapping.action === 'activity_stop' || mapping.action === 'poweroff') typeSel.value = 'activity_stop';
+        else if (mapping.action === 'sleep_timer') typeSel.value = 'sleep_timer';
         else if (mapping.type) typeSel.value = mapping.type;
         else if (mapping.action === 'device_cmd' || mapping.command) typeSel.value = 'command';
         else typeSel.value = 'none';
@@ -412,6 +416,8 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
       const actTgt = document.getElementById('remoteTargetActivity');
       if (actTgt) actTgt.value = mapping.activityId || mapping.targetActivity;
     }
+    this.fillSleepMinutesSelect(document.getElementById('remoteSleepMinutes'),
+      mapping && mapping.action === 'sleep_timer' ? mapping.minutes : 30);
     if (mapping && mapping.sequence) {
       const seqSel = document.getElementById('remoteTargetSequence');
       if (seqSel) seqSel.value = mapping.sequence;
@@ -460,6 +466,32 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
     if (wAct) wAct.style.display = t === 'activity_start' ? 'block' : 'none';
     if (wSeq) wSeq.style.display = t === 'sequence' ? 'block' : 'none';
     if (wScr) wScr.style.display = t === 'script' ? 'block' : 'none';
+    const wSleep = document.getElementById('remoteSleepFields');
+    if (wSleep) wSleep.style.display = t === 'sleep_timer' ? 'block' : 'none';
+  }
+
+  // Durations of the "sleep_timer" action (issue #338): minutes, 0 cancels the running timer
+  sleepTimerOptions() {
+    return [0, 15, 30, 45, 60, 90, 120, 180, 240];
+  }
+
+  sleepTimerOptionLabel(min) {
+    if (min === 0) return t('sleep_timer_cancel_opt');
+    return min % 60 === 0 && min >= 60 ? tf('sleep_timer_hours_opt', { n: min / 60 }) : tf('sleep_timer_minutes_opt', { n: min });
+  }
+
+  sleepTimerOptionsHtml(selected) {
+    const sel = Number(selected);
+    return this.sleepTimerOptions()
+      .map(m => `<option value="${m}" ${m === sel ? 'selected' : ''}>${escapeHtml(this.sleepTimerOptionLabel(m))}</option>`)
+      .join('');
+  }
+
+  fillSleepMinutesSelect(selEl, selected) {
+    if (!selEl) return;
+    const want = this.sleepTimerOptions().includes(Number(selected)) ? Number(selected) : 30;
+    selEl.innerHTML = this.sleepTimerOptionsHtml(want);
+    selEl.value = String(want);
   }
 
   applyRemoteMapping() {
@@ -488,6 +520,12 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
       mapObj = {
         type: 'help',
         action: 'help'
+      };
+    } else if (type === 'sleep_timer') {
+      mapObj = {
+        type: 'sleep_timer',
+        action: 'sleep_timer',
+        minutes: parseInt(document.getElementById('remoteSleepMinutes')?.value || '0', 10) || 0
       };
     } else if (type === 'sequence') {
       mapObj = {
@@ -799,12 +837,19 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
     }
 
     sbtnsList.innerHTML = sbtns.map((btn, idx) => {
+      // An activity's screen button can also start the Hub's sleep timer (issue #338): it has
+      // "action": "sleep_timer" and "minutes" instead of a device and a command
+      const isSleep = !isDevScope && btn.action === 'sleep_timer';
+      const sleepOpt = isDevScope ? ''
+        : `<option value="${SLEEP_TIMER_TARGET}" ${isSleep ? 'selected' : ''}>${escapeHtml(t('sleep_timer_dev_opt'))}</option>`;
       const devOpts = isDevScope
         ? `<option value="${escapeHtml(curDev?.id)}">${escapeHtml(curDev?.name || curDev?.id)}</option>`
-        : devs.map(d => `<option value="${escapeHtml(d.id)}" ${String(d.id) === String(btn.deviceId) ? 'selected' : ''}>${escapeHtml(d.name || d.id)}</option>`).join('');
+        : devs.map(d => `<option value="${escapeHtml(d.id)}" ${!isSleep && String(d.id) === String(btn.deviceId) ? 'selected' : ''}>${escapeHtml(d.name || d.id)}</option>`).join('') + sleepOpt;
       const targetDev = isDevScope ? curDev : (devs.find(d => String(d.id) === String(btn.deviceId)) || devs[0]);
       const cmds = targetDev?.commands || [];
-      const cmdOpts = cmds.map(c => `<option value="${escapeHtml(c.name)}" ${c.name === btn.command ? 'selected' : ''}>${escapeHtml(c.name)}</option>`).join('');
+      const cmdOpts = isSleep
+        ? this.sleepTimerOptionsHtml(btn.minutes)
+        : cmds.map(c => `<option value="${escapeHtml(c.name)}" ${c.name === btn.command ? 'selected' : ''}>${escapeHtml(c.name)}</option>`).join('');
       const iconUrl = btn.icon ? getStockIconUrl(btn.icon) : '';
       const iconDispName = btn.icon ? this.formatIconDisplayName(btn.icon) : t('pick_icon');
       const shouldInvert = isDarkMonochromeIcon(btn.icon);
@@ -888,6 +933,16 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
 
       devSel?.addEventListener('change', (e) => {
         const newDevId = e.target.value;
+        if (newDevId === SLEEP_TIMER_TARGET) {
+          delete sbtns[idx].deviceId;
+          delete sbtns[idx].command;
+          sbtns[idx].action = 'sleep_timer';
+          sbtns[idx].minutes = 30;
+          if (cmdSel) cmdSel.innerHTML = this.sleepTimerOptionsHtml(30);
+          return;
+        }
+        delete sbtns[idx].action;
+        delete sbtns[idx].minutes;
         sbtns[idx].deviceId = newDevId;
         const d = devs.find(x => String(x.id) === String(newDevId));
         if (cmdSel && d) {
@@ -897,7 +952,8 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
       });
 
       cmdSel?.addEventListener('change', (e) => {
-        sbtns[idx].command = e.target.value;
+        if (sbtns[idx].action === 'sleep_timer') sbtns[idx].minutes = parseInt(e.target.value, 10) || 0;
+        else sbtns[idx].command = e.target.value;
       });
 
       delBtn?.addEventListener('click', () => {

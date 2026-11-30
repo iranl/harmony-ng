@@ -23,6 +23,8 @@ void check_companion_timeouts(void);
 
 cJSON *get_remote_map_unlocked(uint8_t slot);
 bool get_remote_screen_button(uint8_t slot, const char *act_or_dev, int btn_idx, char *out_dev, size_t dev_sz, char *out_cmd, size_t cmd_sz);
+/* A screen button with an action the Hub runs itself ("sleep_timer"); true when it had one */
+bool rf_keymap_screen_button_action(uint8_t slot, const char *act_or_dev, int btn_idx);
 int is_slot_direct_mode(uint8_t slot);
 cJSON *get_remote_direct_map(int slot);
 

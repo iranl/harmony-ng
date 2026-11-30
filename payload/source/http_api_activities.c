@@ -7,6 +7,7 @@
 #include "hw_action.h"
 #include "ws_server.h"
 #include "hub_ws.h"
+#include "sleep_timer.h"
 #include "cJSON.h"
 
 #include <stdio.h>
@@ -407,6 +408,52 @@ int http_api_activities_handle(int client_fd, const char *method, const char *cl
         cJSON_Delete(req_j);
         if (code == 200) send_cjson_resp(client_fd, 200, resp);
         else send_json_error(client_fd, code, help_error_text(resp));
+        cJSON_Delete(resp);
+        close(client_fd);
+        return 1;
+    }
+
+    /* Route: /api/sleep-timer (issue #338). GET: the timer's state. POST {"minutes": 1..240}:
+       starts it for the running activity, or replaces its deadline; {"minutes": 0} cancels it.
+       DELETE: cancels it. */
+    if (strcmp(clean_path, "/api/sleep-timer") == 0 &&
+        (strcmp(method, "GET") == 0 || strcmp(method, "POST") == 0 || strcmp(method, "DELETE") == 0)) {
+        int code = 200;
+        cJSON *resp = NULL;
+        if (strcmp(method, "POST") == 0) {
+            cJSON *req_j = body ? cJSON_Parse(body) : NULL;
+            const cJSON *jm = req_j ? cJSON_GetObjectItemCaseSensitive(req_j, "minutes") : NULL;
+            int minutes = -1;
+            if (cJSON_IsNumber(jm) && jm->valuedouble >= 0 && jm->valuedouble <= 100000 &&
+                jm->valuedouble == (double)(int)jm->valuedouble) {
+                minutes = (int)jm->valuedouble;
+            } else if (cJSON_IsString(jm) && jm->valuestring[0]) {
+                char *end = NULL;
+                long v = strtol(jm->valuestring, &end, 10);
+                if (end && *end == '\0' && v >= 0 && v <= 100000) minutes = (int)v;
+            }
+            cJSON_Delete(req_j);
+            if (minutes == 0) {
+                sleep_timer_cancel();
+                resp = sleep_timer_status();
+            } else if (minutes < 0) {
+                code = 400;
+            } else {
+                code = sleep_timer_start(minutes, &resp);
+            }
+        } else if (strcmp(method, "DELETE") == 0) {
+            sleep_timer_cancel();
+            resp = sleep_timer_status();
+        } else {
+            resp = sleep_timer_status();
+        }
+        if (code == 200 && resp) {
+            send_cjson_resp(client_fd, 200, resp);
+        } else {
+            const cJSON *je = resp ? cJSON_GetObjectItemCaseSensitive(resp, "error") : NULL;
+            send_json_error(client_fd, code == 200 ? 500 : code,
+                            cJSON_IsString(je) ? je->valuestring : "minutes must be 1 to 240, or 0 to cancel");
+        }
         cJSON_Delete(resp);
         close(client_fd);
         return 1;

@@ -13,6 +13,7 @@
 #include "hbus_server.h"
 #include "hub_ssdp.h"
 #include "hub_ws.h"
+#include "sleep_timer.h"
 #include "hub_mqtt.h"
 #include "hub_cmd.h"
 #include "hub_ntp.h"
@@ -268,6 +269,10 @@ int main(int argc, char **argv) {
     if (hub_events_subscribe(hbus_event_sink, NULL) != 0) {
         fprintf(stderr, "[-] Could not subscribe the Logitech shim sink to the event bus\n");
     }
+    /* The sleep timer ends with its activity (a stop, or another activity started) */
+    if (hub_events_subscribe(sleep_timer_event_sink, NULL) != 0) {
+        fprintf(stderr, "[-] Could not subscribe the sleep timer to the event bus\n");
+    }
     if (state_watch_start() != 0) {
         fprintf(stderr, "[-] Could not start the state watcher: web UIs will not update live\n");
     }
@@ -375,6 +380,8 @@ int main(int argc, char **argv) {
 
         /* Tick Activity Orchestrator state machine & delays */
         orch_tick();
+        /* Sleep timer: its warning, and the power off when it runs out */
+        sleep_timer_tick();
         /* Deliver queued events to the sinks (WebSocket, later MQTT) on this thread */
         hub_events_dispatch();
         /* Snapshot for clients that upgraded since the last iteration */

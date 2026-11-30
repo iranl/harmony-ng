@@ -1,0 +1,235 @@
+/*
+ * Unit test of the activity sleep timer (payload/source/sleep_timer.c, issue #338):
+ * the minutes range, no timer without a running activity, the state and its events (started,
+ * warning once, expired, cancelled, activity_changed), the power off at expiry, a new start
+ * replacing the deadline, and the cancel when the activity stops or another one starts.
+ * The orchestrator is stubbed and the clock is the test's.
+ *
+ * Build: gcc -Wall -Wextra -O2 -Ipayload/source tests/test_sleep_timer.c \
+ *            payload/source/sleep_timer.c payload/source/hub_events.c payload/source/cJSON.c \
+ *            -lpthread -lm
+ */
+#include "sleep_timer.h"
+#include "orchestrator.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static int g_failures;
+
+#define CHECK(cond, ...) do { \
+    if (!(cond)) { \
+        g_failures++; \
+        printf("  FAIL %s:%d: ", __FILE__, __LINE__); \
+        printf(__VA_ARGS__); \
+        printf("\n"); \
+    } \
+} while (0)
+
+/* ── Orchestrator stub ── */
+static char g_act[32] = "-1";
+static orch_state_t g_state = ORCH_STATE_IDLE;
+static int g_poweroffs;
+
+void orch_get_status(orch_status_t *st) {
+    memset(st, 0, sizeof(*st));
+    snprintf(st->activity, sizeof(st->activity), "%s", g_act);
+    st->state = g_state;
+}
+
+int orch_power_off(int dry_run, char *preview_json, size_t preview_len) {
+    (void)preview_json;
+    (void)preview_len;
+    if (!dry_run) g_poweroffs++;
+    return 0;
+}
+
+/* ── Clock ── */
+static uint64_t g_now = 1000000;
+static uint64_t test_clock(void) { return g_now; }
+
+/* ── Events: the reasons of the sleep_timer events, in order ── */
+static char g_reasons[32][24];
+static int g_nreasons;
+
+static void sink(const hub_event_t *ev, void *user) {
+    (void)user;
+    if (ev->type != HUB_EV_SLEEP_TIMER) return;
+    const cJSON *jr = cJSON_GetObjectItemCaseSensitive(ev->payload, "reason");
+    if (g_nreasons < 32) snprintf(g_reasons[g_nreasons++], sizeof(g_reasons[0]), "%s", cJSON_IsString(jr) ? jr->valuestring : "?");
+}
+
+static void dispatch(void) {
+    hub_events_dispatch();
+}
+
+static void reset(void) {
+    sleep_timer_reset();
+    dispatch();
+    g_nreasons = 0;
+    g_poweroffs = 0;
+    snprintf(g_act, sizeof(g_act), "1");
+    g_state = ORCH_STATE_RUNNING;
+}
+
+/* An activity_state event as the orchestrator emits it */
+static void activity_event(const char *act, const char *state) {
+    cJSON *p = cJSON_CreateObject();
+    cJSON_AddStringToObject(p, "activity", act);
+    cJSON_AddStringToObject(p, "stateName", state);
+    hub_events_emit(HUB_EV_ACTIVITY_STATE, p);
+    dispatch();
+}
+
+static int active(void) {
+    cJSON *st = sleep_timer_status();
+    int a = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(st, "active"));
+    cJSON_Delete(st);
+    return a;
+}
+
+static double remaining(void) {
+    cJSON *st = sleep_timer_status();
+    const cJSON *r = cJSON_GetObjectItemCaseSensitive(st, "remainingS");
+    double v = cJSON_IsNumber(r) ? r->valuedouble : -1;
+    cJSON_Delete(st);
+    return v;
+}
+
+static int start(int minutes) {
+    cJSON *resp = NULL;
+    int code = sleep_timer_start(minutes, &resp);
+    cJSON_Delete(resp);
+    dispatch();
+    return code;
+}
+
+int main(void) {
+    hub_events_init();
+    hub_events_subscribe(sleep_timer_event_sink, NULL);
+    hub_events_subscribe(sink, NULL);
+    sleep_timer_set_clock(test_clock);
+
+    printf("[-] Sleep timer\n");
+
+    /* Minutes outside 1..240 */
+    reset();
+    CHECK(start(0) == 400, "0 minutes is refused");
+    CHECK(start(241) == 400, "241 minutes is refused");
+    CHECK(start(-5) == 400, "negative minutes are refused");
+    CHECK(!active() && g_nreasons == 0, "a refused start leaves no timer and no event");
+
+    /* No running activity, or one being stopped */
+    reset();
+    snprintf(g_act, sizeof(g_act), "-1");
+    g_state = ORCH_STATE_IDLE;
+    CHECK(start(30) == 409, "no timer while off");
+    snprintf(g_act, sizeof(g_act), "1");
+    g_state = ORCH_STATE_STOPPING;
+    CHECK(start(30) == 409, "no timer while the activity is being stopped");
+    CHECK(!active(), "no timer after the refusals");
+
+    /* Start: the state and its event */
+    reset();
+    cJSON *resp = NULL;
+    CHECK(sleep_timer_start(30, &resp) == 200, "30 minutes start");
+    CHECK(resp && cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(resp, "active")), "the answer is the active state");
+    const cJSON *ja = resp ? cJSON_GetObjectItemCaseSensitive(resp, "activity") : NULL;
+    CHECK(cJSON_IsString(ja) && strcmp(ja->valuestring, "1") == 0, "it belongs to the running activity");
+    const cJSON *jm = resp ? cJSON_GetObjectItemCaseSensitive(resp, "minutes") : NULL;
+    CHECK(cJSON_IsNumber(jm) && jm->valueint == 30, "minutes in the state");
+    CHECK(cJSON_IsNumber(cJSON_GetObjectItemCaseSensitive(resp, "endsAt")), "endsAt in the state");
+    cJSON_Delete(resp);
+    dispatch();
+    CHECK(g_nreasons == 1 && strcmp(g_reasons[0], "started") == 0, "a started event");
+    CHECK(remaining() == 1800, "1800 s left at the start (got %.0f)", remaining());
+
+    /* Warning once, 60 s before the end; then the power off at expiry */
+    g_now += 28 * 60000ULL;
+    sleep_timer_tick(); dispatch();
+    CHECK(g_nreasons == 1, "no warning 2 minutes before the end");
+    g_now += 61000ULL;
+    sleep_timer_tick(); dispatch();
+    CHECK(g_nreasons == 2 && strcmp(g_reasons[1], "warning") == 0, "a warning 59 s before the end");
+    sleep_timer_tick(); dispatch();
+    CHECK(g_nreasons == 2, "the warning comes once");
+    CHECK(g_poweroffs == 0 && active(), "still running before the end");
+    g_now += 59000ULL;
+    sleep_timer_tick(); dispatch();
+    CHECK(g_poweroffs == 1, "the activity is powered off at the end");
+    CHECK(!active(), "the timer is off after it ran out");
+    CHECK(g_nreasons == 3 && strcmp(g_reasons[2], "expired") == 0, "an expired event");
+    /* the power off's own activity_state events find no timer */
+    activity_event("1", "stopping");
+    CHECK(g_nreasons == 3, "no cancel event after the expiry");
+    sleep_timer_tick(); dispatch();
+    CHECK(g_poweroffs == 1, "powered off once");
+
+    /* A 1 minute timer has no warning */
+    reset();
+    CHECK(start(1) == 200, "1 minute starts");
+    sleep_timer_tick(); dispatch();
+    CHECK(g_nreasons == 1, "no warning for a 1 minute timer");
+    g_now += 60000ULL;
+    sleep_timer_tick(); dispatch();
+    CHECK(g_poweroffs == 1 && g_nreasons == 2 && strcmp(g_reasons[1], "expired") == 0, "it runs out after 1 minute");
+
+    /* A new start replaces the deadline */
+    reset();
+    CHECK(start(60) == 200, "60 minutes start");
+    g_now += 50 * 60000ULL;
+    CHECK(start(30) == 200, "30 minutes replace it");
+    CHECK(remaining() == 1800, "1800 s left after the replace (got %.0f)", remaining());
+    g_now += 20 * 60000ULL;
+    sleep_timer_tick(); dispatch();
+    CHECK(g_poweroffs == 0 && active(), "the first deadline is gone");
+
+    /* Cancel */
+    reset();
+    CHECK(sleep_timer_cancel() == 0, "nothing to cancel");
+    CHECK(start(45) == 200, "45 minutes start");
+    CHECK(sleep_timer_cancel() == 1, "a running timer is cancelled");
+    dispatch();
+    CHECK(!active() && g_nreasons == 2 && strcmp(g_reasons[1], "cancelled") == 0, "a cancelled event");
+    g_now += 46 * 60000ULL;
+    sleep_timer_tick(); dispatch();
+    CHECK(g_poweroffs == 0, "a cancelled timer powers off nothing");
+
+    /* The activity changes */
+    reset();
+    CHECK(start(30) == 200, "30 minutes start");
+    activity_event("1", "running");
+    CHECK(active(), "an event of the same running activity keeps it");
+    activity_event("2", "starting");
+    CHECK(!active(), "another activity starting ends it");
+    CHECK(g_nreasons == 2 && strcmp(g_reasons[1], "activity_changed") == 0, "an activity_changed event");
+
+    reset();
+    CHECK(start(30) == 200, "30 minutes start");
+    activity_event("1", "stopping");
+    CHECK(!active(), "its activity being stopped ends it");
+
+    reset();
+    CHECK(start(30) == 200, "30 minutes start");
+    activity_event("-1", "idle");
+    CHECK(!active(), "off ends it");
+    g_now += 31 * 60000ULL;
+    sleep_timer_tick(); dispatch();
+    CHECK(g_poweroffs == 0, "nothing is powered off after the change");
+
+    /* State while none runs */
+    reset();
+    cJSON *st = sleep_timer_status();
+    CHECK(cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(st, "active")), "inactive");
+    CHECK(cJSON_IsNull(cJSON_GetObjectItemCaseSensitive(st, "remainingS")), "remainingS null while none runs");
+    CHECK(cJSON_IsNull(cJSON_GetObjectItemCaseSensitive(st, "activity")), "activity null while none runs");
+    cJSON_Delete(st);
+
+    if (g_failures) {
+        printf("[-] %d sleep timer check(s) failed\n", g_failures);
+        return 1;
+    }
+    printf("All sleep timer checks passed\n");
+    return 0;
+}

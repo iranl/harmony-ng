@@ -2235,4 +2235,10 @@ export default {
     "tpl_field_invalid": "Geen geldige waarde: {field}",
     "tpl_hub_refused": "De Hub heeft het apparaat geweigerd: controleer het adres en de poort.",
     "tpl_created": "Apparaat aangemaakt vanuit het sjabloon",
+    "map_action_sleep_timer": "Slaaptimer",
+    "sleep_timer_minutes_lbl": "Activiteit uitschakelen na:",
+    "sleep_timer_cancel_opt": "Slaaptimer annuleren",
+    "sleep_timer_minutes_opt": "{n} min",
+    "sleep_timer_hours_opt": "{n} u",
+    "sleep_timer_dev_opt": "Slaaptimer (Hub)",
 };
