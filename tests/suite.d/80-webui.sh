@@ -16,6 +16,8 @@ webui_node_test test_webui_combined_device.mjs
 webui_node_test test_webui_device_templates.mjs
 # RF remote page: auto-map wiring and aliases, no device scope for a remote without a screen
 webui_node_test test_webui_remote_slots.mjs
+# Virtual remote editor: drag a button onto another slot to swap or move it
+webui_node_test test_webui_remote_drag.mjs
 webui_node_test test_frontend_b25.mjs
 webui_node_test test_webui_dead_routes.mjs
 # Every Hub path the two UIs call has a handler in payload/source
