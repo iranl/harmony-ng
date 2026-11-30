@@ -1,7 +1,10 @@
 // Legacy web UI, virtual remote editor: in edit mode a button dragged onto another slot swaps
 // with the button there, or moves to an empty slot; the layout is saved locally and redrawn.
 // A press without movement still opens the slot editor, and the click that follows a drop does
-// not. Outside edit mode the grid takes no drag.
+// not. The pointer rules: only the left button, a second finger does not take over the drag, a
+// cancel or a lost capture ends only its own pointer's drag, a mouse released where the grid did
+// not see it ends the drag at its next move, and a drop after the page changed moves nothing.
+// Outside edit mode the grid takes no drag.
 // Runs in Node with a stand-in DOM: no browser, no Hub. The stand-in has no layout, so the slot
 // under the pointer is chosen by the test (document.elementsFromPoint reads clientX as a slot).
 import assert from 'node:assert/strict';
@@ -127,6 +130,101 @@ await t.check('an empty slot cannot be dragged', async () => {
   await drag(e, 5, 23);
   assert.equal(e.activeLayout.grid[5], null);
   assert.equal(e.activeLayout.grid[23].label, 'SUB');
+});
+
+const fire = (e, name, id, slot, extra = {}) =>
+  e.container.fire(name, { pointerId: id, button: 0, pointerType: 'touch', buttons: 1,
+                           target: slotEl(e, slot), clientX: slot, clientY: 40, ...extra });
+
+await t.check('only the left mouse button drags', async () => {
+  const e = makeEngine();
+  currentEngine = e;
+  await fire(e, 'pointerdown', 1, 2, { button: 2, clientY: 0 });
+  await fire(e, 'pointermove', 1, 34);
+  await fire(e, 'pointerup', 1, 34);
+  assert.equal(e.activeLayout.grid[2].label, 'HOME');
+  assert.equal(e.redraws, 0);
+});
+
+await t.check('a second finger does not take over the drag', async () => {
+  const e = makeEngine();
+  currentEngine = e;
+  const first = slotEl(e, 2);
+  await fire(e, 'pointerdown', 1, 2, { clientY: 0 });
+  await fire(e, 'pointermove', 1, 30);
+  await fire(e, 'pointerdown', 2, 23, { clientY: 0 });   /* another finger, or the palm */
+  await fire(e, 'pointermove', 2, 10);
+  await fire(e, 'pointercancel', 2, 10);                 /* its cancel is not the drag's */
+  await fire(e, 'pointerup', 2, 10);
+  assert.ok(first.classList.contains('dragging'), 'the first finger still drags');
+  await fire(e, 'pointerup', 1, 34);
+  assert.equal(e.activeLayout.grid[34].label, 'HOME');
+  assert.equal(e.activeLayout.grid[23].label, 'SUB');
+  assert.equal(e.redraws, 1);
+});
+
+await t.check('a cancel or a lost capture ends the drag without a move', async () => {
+  for (const ending of ['pointercancel', 'lostpointercapture']) {
+    const e = makeEngine();
+    currentEngine = e;
+    const src = slotEl(e, 2);
+    await fire(e, 'pointerdown', 1, 2, { clientY: 0 });
+    await fire(e, 'pointermove', 1, 34);
+    await fire(e, ending, 1, 34);
+    assert.ok(!src.classList.contains('dragging'), ending);
+    assert.equal(src.style.transform, '', ending);
+    await fire(e, 'pointerup', 1, 34);
+    assert.equal(e.activeLayout.grid[2].label, 'HOME', ending);
+    assert.equal(e.redraws, 0, ending);
+  }
+});
+
+await t.check('a mouse released unseen: the next move ends the drag, a click is a click', async () => {
+  const e = makeEngine();
+  currentEngine = e;
+  const mouse = { pointerType: 'mouse' };
+  await fire(e, 'pointerdown', 1, 0, { ...mouse, clientY: 0 });
+  await fire(e, 'pointermove', 1, 3, { ...mouse, clientY: 1 });  /* under the threshold */
+  /* released outside the grid: no pointerup here; back over the grid, no button pressed */
+  await fire(e, 'pointermove', 1, 30, { ...mouse, buttons: 0 });
+  assert.ok(!slotEl(e, 0).classList.contains('dragging'));
+  await slotEl(e, 34).fire('click', { target: slotEl(e, 34) });
+  assert.equal(e.activeLayout.grid[0].label, 'PWR');
+  assert.equal(e.activeLayout.grid[34], null);
+  assert.deepEqual(e.opened, [34], 'the slot editor opens');
+});
+
+await t.check('the click after a drop on an empty slot is not a tap', async () => {
+  const e = makeEngine();
+  await drag(e, 2, 34);
+  await slotEl(e, 2).fire('click', { target: slotEl(e, 2) });   /* the slot left empty */
+  assert.deepEqual(e.opened, []);
+  await slotEl(e, 2).fire('click', { target: slotEl(e, 2) });
+  assert.deepEqual(e.opened, [2]);
+});
+
+await t.check('a drop after the page changed under the drag moves nothing', async () => {
+  const e = makeEngine();
+  currentEngine = e;
+  await fire(e, 'pointerdown', 1, 2, { clientY: 0 });
+  await fire(e, 'pointermove', 1, 34);
+  const old = e.activeLayout;
+  e.activeLayout = { grid: Array(40).fill(null) };           /* another activity's layout */
+  await fire(e, 'pointerup', 1, 34);
+  assert.equal(old.grid[2].label, 'HOME');
+  assert.equal(e.activeLayout.grid[34], null);
+});
+
+await t.check('a failed save still redraws the grid', async () => {
+  const e = makeEngine();
+  const setItem = localStorage.setItem;
+  localStorage.setItem = () => { throw new Error('quota'); };
+  try {
+    await drag(e, 2, 34).catch(() => {});
+  } finally {
+    localStorage.setItem = setItem;
+  }
+  assert.equal(e.redraws, 1);
 });
 
 await t.check('outside edit mode the grid takes no drag', async () => {

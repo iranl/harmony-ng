@@ -55,32 +55,34 @@ export class RemoteEngineViews extends RemoteEngineBtInput {
     const end = () => {
       if (!drag) return;
       const { el, pointerId } = drag;
+      drag = null; /* first: the release below fires lostpointercapture */
       try { el.releasePointerCapture(pointerId); } catch {}
       el.classList.remove('dragging');
       el.style.transform = '';
       clearTarget();
-      drag = null;
     };
 
     gridContainer.addEventListener('pointerdown', (e) => {
       if (e.button !== 0) return;
+      if (drag && drag.active) return; /* a second finger does not take over the drag */
       const el = e.target.closest('.remote-btn[data-slot]');
       if (!el || !gridContainer.contains(el)) return;
       drag = { el, pointerId: e.pointerId, from: Number(el.getAttribute('data-slot')),
-               x0: e.clientX, y0: e.clientY, active: false };
+               layout: this.activeLayout, x0: e.clientX, y0: e.clientY, active: false };
+      /* captured from the press on, so the release comes back here even outside the grid */
+      try { el.setPointerCapture(e.pointerId); } catch {}
     });
 
     gridContainer.addEventListener('pointermove', (e) => {
       if (!drag || e.pointerId !== drag.pointerId) return;
+      if (e.pointerType === 'mouse' && e.buttons === 0) { end(); return; } /* released unseen */
       const dx = e.clientX - drag.x0;
       const dy = e.clientY - drag.y0;
       if (!drag.active) {
         if (Math.hypot(dx, dy) < THRESHOLD) return;
         drag.active = true;
-        try { drag.el.setPointerCapture(drag.pointerId); } catch {}
         drag.el.classList.add('dragging');
       }
-      e.preventDefault();
       drag.el.style.transform = `translate(${dx}px, ${dy}px)`;
       clearTarget();
       const target = slotAt(e.clientX, e.clientY);
@@ -89,18 +91,20 @@ export class RemoteEngineViews extends RemoteEngineBtInput {
 
     gridContainer.addEventListener('pointerup', async (e) => {
       if (!drag || e.pointerId !== drag.pointerId) return;
-      if (!drag.active) { drag = null; return; }
-      const from = drag.from;
+      if (!drag.active) { end(); return; }
+      const { from, layout } = drag;
       const target = slotAt(e.clientX, e.clientY);
       end();
       this.dragClickUntil = Date.now() + 400; /* the click that follows the drop is not a tap */
-      if (!target) return;
+      if (!target || layout !== this.activeLayout) return; /* the page changed under the drag */
       const to = Number(target.getAttribute('data-slot'));
       if (!Number.isInteger(to) || to === from) return;
       await this.moveGridSlot(from, to);
     });
 
-    gridContainer.addEventListener('pointercancel', end);
+    const endOwn = (e) => { if (drag && e.pointerId === drag.pointerId) end(); };
+    gridContainer.addEventListener('pointercancel', endOwn);
+    gridContainer.addEventListener('lostpointercapture', endOwn);
   }
 
   consumeDragClick() {
@@ -121,9 +125,12 @@ export class RemoteEngineViews extends RemoteEngineBtInput {
     for (const i of [from, to]) {
       if (grid[i] && typeof grid[i] === 'object') grid[i].id = `btn_${Math.floor(i / 5)}_${i % 5}`;
     }
-    await saveRemoteLayout(this.currentScope, this.currentTarget.id, this.activeLayout);
-    await this.triggerHaptic();
-    this.updateDOM();
+    try {
+      await saveRemoteLayout(this.currentScope, this.currentTarget.id, this.activeLayout);
+      await this.triggerHaptic();
+    } finally {
+      this.updateDOM(); /* the screen shows the grid as it is, also when the save failed */
+    }
   }
 
   createGridButtonEl(btn, slotIndex) {
