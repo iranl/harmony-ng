@@ -7,6 +7,7 @@
 #include "rf_pairing.h"
 #include "rf_config_push.h"
 #include "atomic_file.h"
+#include "hub_log.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -502,6 +503,7 @@ void *api_server_worker(void *arg) {
                     if (lvl >= 0 && lvl <= 3) {
                         g_log_level = lvl;
                         g_debug_logging = (g_log_level >= LOG_LEVEL_DEBUG);
+                        hub_log_save_level(g_log_level);
                     }
                 }
                 char res[128];

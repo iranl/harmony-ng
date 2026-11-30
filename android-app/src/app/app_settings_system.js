@@ -1189,6 +1189,10 @@ export class HarmonyAppSettingsSystem extends HarmonyAppRemotesRf {
         if (netEl && sys.network_details) {
           netEl.textContent = sys.network_details;
         }
+        if (typeof sys.log_level !== 'undefined') {
+          const sel = document.getElementById('sysLogLevelSelect');
+          if (sel) sel.value = String(sys.log_level);
+        }
       }
     } catch (err) {
       if (infoEl) infoEl.textContent = tf('failed_load_sysinfo', { error: err.message });
@@ -1197,9 +1201,10 @@ export class HarmonyAppSettingsSystem extends HarmonyAppRemotesRf {
 
   async saveDebugLogging() {
     const status = document.getElementById('sysDebugStatus');
-    const on = document.getElementById('sysDebugCheck')?.checked ? 1 : 0;
+    const sel = document.getElementById('sysLogLevelSelect');
+    const lvl = sel ? parseInt(sel.value, 10) : 1;
     try {
-      await this.client.saveSystemAction('debug_logging', { debugLogging: on });
+      await this.client.saveSystemAction('log_level', { logLevel: lvl, debugLogging: lvl >= 3 ? 1 : 0 });
       if (status) status.innerHTML = `<span style="color:var(--success)">${t('saved_status')}</span>`;
     } catch (err) {
       if (status) status.innerHTML = `<span style="color:var(--danger)">${escapeHtml(tf('error_msg', { error: err.message }))}</span>`;

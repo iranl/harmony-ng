@@ -13,6 +13,7 @@
 #include "sha256.h"
 #include "harmony_version.h"
 #include "cJSON.h"
+#include "hub_log.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -121,11 +122,11 @@ static void load_remote_id(void) {
             }
             cJSON_Delete(root);
         }
-        if (g_remote_id[0]) printf("[+] HBUS: activeRemoteId %s from the stock provisioning file\n", g_remote_id);
+        if (g_remote_id[0]) LOG_DEV("HBUS: activeRemoteId %s from the stock provisioning file", g_remote_id);
     }
     if (!g_remote_id[0]) {
         derive_remote_id();
-        printf("[+] HBUS: activeRemoteId %s derived from hub_id\n", g_remote_id);
+        LOG_DEV("HBUS: activeRemoteId %s derived from hub_id", g_remote_id);
     }
 }
 
@@ -376,7 +377,7 @@ static cJSON *cmd_runactivity(int fd, const char *cmd, const cJSON *id, const cJ
         return reply(cmd, id, 500, "Unknown activity", NULL);
     }
     /* rc 1: queued behind the running transition; its frames follow when it starts */
-    printf("[*] HBUS: runactivity %s (%s) from client fd %d\n", num, target, fd);
+    LOG_DEV("HBUS: runactivity %s (%s) from client fd %d", num, target, fd);
     return reply(cmd, id, 200, "OK", NULL);
 }
 
@@ -793,7 +794,7 @@ void hbus_handle_client(int cfd) {
             send_http(cfd, 404, "Not Found", "text/plain", "");
             close(cfd);
         } else if (!hbus_origin_allowed(buf)) {
-            printf("[-] HBUS: WebSocket upgrade from another web origin refused\n");
+            LOG_WARN("HBUS: WebSocket upgrade from another web origin refused");
             send_http(cfd, 403, "Forbidden", "text/plain", "");
             close(cfd);
         } else if (ws_handle_upgrade(cfd, buf, 0 /* no rights on the 8089 command channel */, 1) != 0) {
@@ -802,7 +803,7 @@ void hbus_handle_client(int cfd) {
             pthread_mutex_lock(&g_new_lock);
             if (g_new_count < WS_MAX_CLIENTS) g_new_clients[g_new_count++] = cfd;
             pthread_mutex_unlock(&g_new_lock);
-            printf("[+] HBUS: legacy client connected (fd %d)\n", cfd);
+            LOG_DEV("HBUS: legacy client connected (fd %d)", cfd);
         }
         free(buf);
         return;
@@ -850,7 +851,7 @@ static void start(void) {
         fprintf(stderr, "[-] HBUS: could not bind port %d: %s\n", g_port, strerror(errno));
         return;
     }
-    printf("[+] HBUS: Logitech protocol shim listening on port %d (no auth)\n", g_port);
+    LOG_NOTICE("HBUS: Logitech protocol shim listening on port %d (no auth)", g_port);
 }
 
 static void stop(void) {
@@ -862,7 +863,7 @@ static void stop(void) {
     pthread_mutex_lock(&g_new_lock);
     g_new_count = 0;
     pthread_mutex_unlock(&g_new_lock);
-    printf("[*] HBUS: shim stopped\n");
+    LOG_NOTICE("HBUS: shim stopped");
 }
 
 int hbus_init(int port) {

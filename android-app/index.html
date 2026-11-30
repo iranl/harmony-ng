@@ -4513,15 +4513,18 @@ harmony_send_command:
         </details>
       </div>
 
-      <!-- Debug Logging Card -->
+      <!-- Logging Level Card -->
       <div class="card" style="margin-bottom: 14px;">
-        <h3 style="font-size: 15px; margin-bottom: 6px;" data-i18n="debug_logging">Debug Logging</h3>
-        <div class="help" data-i18n="verbose_debug_logging_desc">Enable verbose debug logging (raw BLE GATT packet notifications, HID report dumps) in /tmp
-          logs.</div>
+        <h3 style="font-size: 15px; margin-bottom: 6px;" data-i18n="log_level_title">Log Verbosity Level</h3>
+        <div class="help" data-i18n="log_level_desc">Select system log verbosity. Default suppresses repetitive background traffic to save RAM and flash. Developer logs full flow and button commands. Debug enables raw packet traces.</div>
         <form id="systemDebugForm" onsubmit="return false;" style="margin-top: 8px;">
-          <label style="display: flex; align-items: center; gap: 8px; cursor: pointer;">
-            <input type="checkbox" id="sysDebugCheck" name="debugLogging" value="1">
-            <span data-i18n="verbose_debug_log">Enable verbose debug logging</span>
+          <label style="display: flex; flex-direction: column; gap: 6px;">
+            <select id="sysLogLevelSelect" name="logLevel" class="form-control" style="max-width: 320px;">
+              <option value="1" data-i18n="log_level_default">Default (Quiet - Recommended)</option>
+              <option value="2" data-i18n="log_level_dev">Developer (Diagnostics & Flow)</option>
+              <option value="3" data-i18n="log_level_debug">Debug (Verbose Packet Traces)</option>
+              <option value="0" data-i18n="log_level_quiet">Quiet (Errors & Warnings Only)</option>
+            </select>
           </label>
           <div class="actions" style="margin-top: 10px;">
             <button id="btnSaveDebug" type="button" class="btn btn-sm btn-primary" data-i18n="save_logging">Save Logging

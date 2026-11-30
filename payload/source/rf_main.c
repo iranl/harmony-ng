@@ -10,6 +10,7 @@
 #include "rf_help.h"
 #include "rf_push_queue.h"
 #include "atomic_file.h"
+#include "hub_log.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -435,11 +436,9 @@ int main(int argc, char **argv) {
     signal(SIGTERM, sig_handler);
     signal(SIGPIPE, SIG_IGN);
 
-    /* Load debug logging flag from persistent config */
-    if (access("/data/harmony/debug_logging.conf", F_OK) == 0) {
-        g_debug_logging = 1;
-        g_log_level = LOG_LEVEL_DEBUG;
-    }
+    /* Load log level from persistent config */
+    g_log_level = hub_log_read_saved_level();
+    g_debug_logging = (g_log_level >= LOG_LEVEL_DEBUG);
 
     printf("[+] Starting Harmony Hub RF Daemon (hub_rf)...\n");
 

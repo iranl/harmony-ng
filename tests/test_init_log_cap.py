@@ -19,8 +19,8 @@ import unittest
 
 REPO_DIR = pathlib.Path(__file__).resolve().parent.parent
 INIT = REPO_DIR / "payload" / "scripts" / "init.sh"
-CAP = 262144
-TAIL = 64 * 1024
+CAP = 65536
+TAIL = 16 * 1024
 LOGS = ("harmony-init.log", "harmony-network.log")
 
 

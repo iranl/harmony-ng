@@ -19,6 +19,8 @@
 #include "timezone_db.h"
 #include "hub_led.h"
 #include "http_api_ota.h"
+#include "hub_cmd.h"
+#include "hub_log.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -361,6 +363,9 @@ int http_api_system_handle(int client_fd, const char *method, const char *clean_
         /* the zram swap of the Linux 6.18 system (build/kernel6/rc.sh): in use = total - free */
         cJSON_AddNumberToObject(st, "swap_total_kb", swap_total);
         cJSON_AddNumberToObject(st, "swap_free_kb", swap_free);
+        cJSON_AddNumberToObject(st, "log_level", g_log_level);
+        cJSON_AddStringToObject(st, "log_level_name", hub_log_level_name(g_log_level));
+        cJSON_AddBoolToObject(st, "debug_logging", g_log_level >= LOG_LVL_DEBUG);
         cJSON_AddStringToObject(st, "network_details", net_details);
 
         send_cjson_resp(client_fd, 200, st);
@@ -735,6 +740,46 @@ int http_api_system_handle(int client_fd, const char *method, const char *clean_
                     /* turned on: the accounts and tokens to check, but the admin set here */
                     http_auth_add_switch_check(resp, ulist, ucnt, admin_idx >= 0 ? ulist[admin_idx].username : NULL);
                 }
+                send_cjson_resp(client_fd, 200, resp);
+                cJSON_Delete(resp);
+                close(client_fd);
+                return 1;
+            } else if (p_act && cJSON_IsString(p_act) && (strcmp(p_act->valuestring, "log_level") == 0 || strcmp(p_act->valuestring, "debug_logging") == 0)) {
+                int new_lvl = LOG_LVL_DEFAULT;
+                cJSON *j_lvl = cJSON_GetObjectItemCaseSensitive(params, "logLevel");
+                if (!j_lvl) j_lvl = cJSON_GetObjectItemCaseSensitive(params, "log_level");
+                if (j_lvl && cJSON_IsNumber(j_lvl)) {
+                    new_lvl = j_lvl->valueint;
+                } else if (j_lvl && cJSON_IsString(j_lvl) && j_lvl->valuestring) {
+                    new_lvl = atoi(j_lvl->valuestring);
+                } else {
+                    cJSON *j_dbg = cJSON_GetObjectItemCaseSensitive(params, "debugLogging");
+                    if (!j_dbg) j_dbg = cJSON_GetObjectItemCaseSensitive(params, "debug_logging");
+                    if (j_dbg) {
+                        int on = 0;
+                        if (cJSON_IsBool(j_dbg)) on = cJSON_IsTrue(j_dbg);
+                        else if (cJSON_IsNumber(j_dbg)) on = (j_dbg->valueint != 0);
+                        else if (cJSON_IsString(j_dbg) && j_dbg->valuestring) {
+                            on = (strcmp(j_dbg->valuestring, "1") == 0 || strcasecmp(j_dbg->valuestring, "true") == 0);
+                        }
+                        new_lvl = on ? LOG_LVL_DEBUG : LOG_LVL_DEFAULT;
+                    }
+                }
+                if (new_lvl < LOG_LVL_ERROR || new_lvl > LOG_LVL_DEBUG) new_lvl = LOG_LVL_DEFAULT;
+                g_log_level = new_lvl;
+                hub_log_save_level(new_lvl);
+
+                /* Forward log level update to hub_rf on 8092 */
+                char rf_path[64];
+                snprintf(rf_path, sizeof(rf_path), "/api/rf/log-level?level=%d", new_lvl);
+                hub_rf_request("POST", rf_path, NULL);
+
+                cJSON_Delete(params);
+                cJSON *resp = cJSON_CreateObject();
+                cJSON_AddBoolToObject(resp, "ok", 1);
+                cJSON_AddNumberToObject(resp, "log_level", g_log_level);
+                cJSON_AddStringToObject(resp, "log_level_name", hub_log_level_name(g_log_level));
+                cJSON_AddBoolToObject(resp, "debug_logging", g_log_level >= LOG_LVL_DEBUG);
                 send_cjson_resp(client_fd, 200, resp);
                 cJSON_Delete(resp);
                 close(client_fd);
