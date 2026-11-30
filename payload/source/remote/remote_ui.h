@@ -73,6 +73,23 @@ void draw_activity_card(const rf_activity_t *act, int x, int bottom, const char 
 /* The device (an index into g_rf_devices) on the card's row at screen y, or -1 */
 int activity_card_device_at(const rf_activity_t *act, int bottom, int y);
 void render_device_browser_view(void);
+
+/* Number pad (remote_ui_numpad.c): the page right of the running activity's commands. A key
+ * goes to the Hub as the hard key Number0..Number9, NumberPlus ("-") or NumberEnter, which the
+ * activity's key map turns into a command. */
+#define NUMPAD_KEYS 12
+void render_numpad_screen(void);
+/* Opens the number pad of the running activity; false when no activity runs */
+bool numpad_open(void);
+/* true when the pad was opened for activity act_id (a report of that activity keeps it up) */
+bool numpad_is_for(const char *act_id);
+/* The key at screen (x, y), or -1 */
+int numpad_key_at(int x, int y);
+/* A press and a release of key n, sent to the Hub (a touch adds the Vibration pulse itself) */
+void numpad_press(int n);
+/* The RF key code of key n (rf_keymap.c map_button_code() names it), 0 for none */
+uint16_t numpad_key_code(int n);
+
 void render_settings_screen(void);
 void render_pairing_screen(void);
 void render_not_paired_screen(void);

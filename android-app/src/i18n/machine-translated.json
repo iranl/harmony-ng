@@ -1014,7 +1014,12 @@
     "wifi_forgotten",
     "step_press_mode",
     "step_press_tap",
-    "step_press_hold"
+    "step_press_hold",
+    "numpad_title",
+    "numpad_hint",
+    "numpad_dash_title",
+    "quick_map_numbers_desc",
+    "run_numpad_preset"
   ],
   "fr": [
     "map_action_help",
@@ -2027,7 +2032,12 @@
     "wifi_fallbacks_lbl",
     "wifi_forget_btn",
     "wifi_forget_confirm",
-    "wifi_forgotten"
+    "wifi_forgotten",
+    "numpad_title",
+    "numpad_hint",
+    "numpad_dash_title",
+    "quick_map_numbers_desc",
+    "run_numpad_preset"
   ],
   "nl": [
     "map_action_help",
@@ -3043,7 +3053,12 @@
     "wifi_forgotten",
     "step_press_mode",
     "step_press_tap",
-    "step_press_hold"
+    "step_press_hold",
+    "numpad_title",
+    "numpad_hint",
+    "numpad_dash_title",
+    "quick_map_numbers_desc",
+    "run_numpad_preset"
   ],
   "es": [
     "map_action_help",
@@ -4059,7 +4074,12 @@
     "wifi_forgotten",
     "step_press_mode",
     "step_press_tap",
-    "step_press_hold"
+    "step_press_hold",
+    "numpad_title",
+    "numpad_hint",
+    "numpad_dash_title",
+    "quick_map_numbers_desc",
+    "run_numpad_preset"
   ],
   "it": [
     "map_action_help",
@@ -5075,6 +5095,11 @@
     "wifi_forgotten",
     "step_press_mode",
     "step_press_tap",
-    "step_press_hold"
+    "step_press_hold",
+    "numpad_title",
+    "numpad_hint",
+    "numpad_dash_title",
+    "quick_map_numbers_desc",
+    "run_numpad_preset"
   ]
 }

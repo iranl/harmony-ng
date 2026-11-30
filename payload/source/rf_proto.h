@@ -437,6 +437,19 @@ static inline const char *rf_short_button_name(uint16_t key_code) {
         case 0x0FF5: return "Ha4";
         case 0x0FF0: return "RockUp";
         case 0x0FF1: return "RockDn";
+        /* The number keys (the Companion's, the touch remotes' number pad) */
+        case 0x001E: return "Number1";
+        case 0x001F: return "Number2";
+        case 0x0020: return "Number3";
+        case 0x0021: return "Number4";
+        case 0x0022: return "Number5";
+        case 0x0023: return "Number6";
+        case 0x0024: return "Number7";
+        case 0x0025: return "Number8";
+        case 0x0026: return "Number9";
+        case 0x0027: return "Number0";
+        case 0x0056: return "NumberPlus";
+        case 0x0028: return "NumberEnter";
         default:     return "Unknown";
     }
 }
