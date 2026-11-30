@@ -534,6 +534,8 @@ export class HarmonyAppEventsActions extends HarmonyAppEventsNav {
     document.getElementById('updateCheck')?.addEventListener('click', () => this.checkSoftwareUpdate());
     document.getElementById('updateInstall')?.addEventListener('click', () => this.installSoftwareUpdate());
     document.getElementById('updateChannel')?.addEventListener('change', (e) => this.changeUpdateChannel(e.target));
+    document.getElementById('updateDevChoose')?.addEventListener('click', () => this.chooseDevBuild());
+    document.getElementById('updateDevRefresh')?.addEventListener('click', () => this.loadDevBuilds());
     document.getElementById('updateRefresh')?.addEventListener('click', () => this.showSoftwareVersions());
     if (this.isNative) {
       document.getElementById('btnSyncIconsHub')?.addEventListener('click', () => this.syncIconPack('hub'));

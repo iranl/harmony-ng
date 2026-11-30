@@ -10,7 +10,7 @@ Windows 10/11 frequently fails to automatically bind the correct driver, either 
 
 ### Option A: Automated PowerShell Setup (Recommended)
 
-HarmonyNG includes a Microsoft WHQL-signed RNDIS template driver package (`drivers/windows/rndis/`) and an automated, self-elevating setup script.
+Harmony-NG includes a Microsoft WHQL-signed RNDIS template driver package (`drivers/windows/rndis/`) and an automated, self-elevating setup script.
 
 Run from an elevated or standard PowerShell console (it will prompt for UAC elevation automatically):
 

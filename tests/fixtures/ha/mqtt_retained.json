@@ -649,7 +649,7 @@
     "icon": "mdi:chip",
     "entity_category": "diagnostic",
     "origin": {
-      "name": "HarmonyNG",
+      "name": "Harmony-NG",
       "sw_version": "3.1.1",
       "support_url": "http://192.0.2.10:8089/"
     },
@@ -677,7 +677,7 @@
     "icon": "mdi:ip-network",
     "entity_category": "diagnostic",
     "origin": {
-      "name": "HarmonyNG",
+      "name": "Harmony-NG",
       "sw_version": "3.1.1",
       "support_url": "http://192.0.2.10:8089/"
     },
@@ -704,7 +704,7 @@
     "icon": "mdi:counter",
     "entity_category": "diagnostic",
     "origin": {
-      "name": "HarmonyNG",
+      "name": "Harmony-NG",
       "sw_version": "3.1.1",
       "support_url": "http://192.0.2.10:8089/"
     },
@@ -731,7 +731,7 @@
     "icon": "mdi:remote",
     "entity_category": "diagnostic",
     "origin": {
-      "name": "HarmonyNG",
+      "name": "Harmony-NG",
       "sw_version": "3.1.1",
       "support_url": "http://192.0.2.10:8089/"
     },

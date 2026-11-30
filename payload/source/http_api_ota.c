@@ -2,7 +2,10 @@
 #include "http_util.h"
 #include "config_store.h"
 #include "ota_source.h"
+#include "ota_channel.h"
 #include "harmony_version.h"
+#include "http_auth.h"
+#include "atomic_file.h"
 #include "hub_info.h"
 #include "orchestrator.h"
 #include "cJSON.h"
@@ -60,18 +63,81 @@ static const char *update_state_path(void) { OTA_PATH("HARMONY_TEST_UPDATE_STATE
 static const char *update_log_path(void) { OTA_PATH("HARMONY_TEST_UPDATE_LOG", "/tmp/update_apply.log"); }
 static const char *uptime_path(void) { OTA_PATH("HARMONY_TEST_UPTIME_FILE", "/proc/uptime"); }
 
-/* The update channel (update.sh): "beta" follows the pre-releases and drafts (branch ota-beta) */
-static const char *update_channel_path(void) { OTA_PATH("HARMONY_TEST_UPDATE_CHANNEL", "/data/harmony/update_channel"); }
+/* The update channel (ota_channel.h, the same file and test override HARMONY_TEST_UPDATE_CHANNEL)
+ * and update.sh's state of the last check */
 static const char *update_conf_path(void) { OTA_PATH("HARMONY_TEST_UPDATE_CONF", "/data/harmony/update_state.conf"); }
 
-static int update_channel_beta(void) {
-    char buf[16] = {0};
-    FILE *f = fopen(update_channel_path(), "r");
+/* The channel the Hub follows: a development channel of a firmware without a development key is
+ * the stable channel (update.sh and hub_rf follow stable then too) */
+static void read_channel(ota_channel_t *ch) {
+    ota_channel_read(ch);
+    if (ota_channel_is_dev(ch) && ota_dev_keys_built_in() <= 0) ota_channel_set_stable(ch);
+}
+
+/* The wording of the plugin routes: with authentication off every LAN client is an admin */
+#define DEV_CHANNEL_AUTH_OFF "Enable authentication before using a development build channel: a development build runs untested code as root on the Hub"
+#define DEV_CHANNEL_NO_KEY "No development key in this firmware: it cannot follow development builds"
+
+/* Why a development channel is refused now: NULL when it is not */
+static const char *dev_channel_refusal(void) {
+    if (ota_dev_keys_built_in() <= 0) return DEV_CHANNEL_NO_KEY;
+    if (!http_auth_is_enabled()) return DEV_CHANNEL_AUTH_OFF;
+    return NULL;
+}
+
+/* The refusal reply of check and apply on a development channel while authentication is off
+ * (a Hub put on the channel before authentication was turned off again); NULL otherwise.
+ * status "auth_required": the callers answer 403. */
+static cJSON *dev_channel_auth_refusal(void) {
+    ota_channel_t ch;
+    read_channel(&ch);
+    if (!ota_channel_is_dev(&ch) || http_auth_is_enabled()) return NULL;
+    cJSON *r = cJSON_CreateObject();
+    cJSON_AddBoolToObject(r, "ok", 0);
+    cJSON_AddStringToObject(r, "status", "auth_required");
+    cJSON_AddStringToObject(r, "error", DEV_CHANNEL_AUTH_OFF);
+    cJSON_AddStringToObject(r, "channel", ota_channel_kind_name(ch.kind));
+    return r;
+}
+
+int ota_reply_code(const cJSON *reply, int ok_code, int err_code) {
+    if (!reply) return 500;
+    const cJSON *st = cJSON_GetObjectItemCaseSensitive(reply, "status");
+    if (cJSON_IsString(st) && strcmp(st->valuestring, "auth_required") == 0) return 403;
+    const cJSON *ok = cJSON_GetObjectItemCaseSensitive(reply, "ok");
+    return (!ok || cJSON_IsTrue(ok)) ? ok_code : err_code;
+}
+
+/* The channel fields of update-status and of the channel route's reply */
+static void add_channel_fields(cJSON *st, const ota_channel_t *ch) {
+    cJSON_AddStringToObject(st, "channel", ota_channel_kind_name(ch->kind));
+    cJSON_AddStringToObject(st, "channel_value", ch->value);
+    if (ch->kind == OTA_CH_PR) cJSON_AddNumberToObject(st, "channel_pr", (double)ch->pr);
+    else cJSON_AddNullToObject(st, "channel_pr");
+    if (ch->kind == OTA_CH_BRANCH) cJSON_AddStringToObject(st, "channel_branch", ch->branch);
+    else cJSON_AddNullToObject(st, "channel_branch");
+}
+
+/* The commit of the installed development build of channel ch (installed_build, written by
+ * update.sh from the build's signed manifest): 1 with sha (40 hex), 0 when not known */
+static int installed_build_sha(const ota_channel_t *ch, char sha[41]) {
+    FILE *f = fopen(config_store_path("installed_build"), "r");
     if (!f) return 0;
-    if (!fgets(buf, sizeof(buf), f)) buf[0] = '\0';
+    char line[160], ver[64] = "", chan[OTA_BRANCH_MAX + 24] = "", s[64] = "";
+    while (fgets(line, sizeof(line), f)) {
+        line[strcspn(line, "\r\n")] = '\0';
+        if (strncmp(line, "version=", 8) == 0) snprintf(ver, sizeof(ver), "%s", line + 8);
+        else if (strncmp(line, "channel=", 8) == 0) snprintf(chan, sizeof(chan), "%s", line + 8);
+        else if (strncmp(line, "sha=", 4) == 0) snprintf(s, sizeof(s), "%s", line + 4);
+    }
     fclose(f);
-    buf[strcspn(buf, " \r\n")] = '\0';
-    return strcmp(buf, "beta") == 0;
+    const char *v = ver;
+    while (*v == 'v' || *v == 'V') v++;
+    if (strlen(s) != 40 || strspn(s, "0123456789abcdef") != 40 || strcmp(chan, ch->value) != 0 ||
+        strcmp(v, HARMONY_VERSION) != 0)
+        return 0;
+    memcpy(sha, s, 41);
+    return 1;
 }
 
 /* v without a leading v when it is a plain version (digits and dots), else "" */
@@ -101,11 +167,61 @@ static void add_release_notice(cJSON *st, const char *remote_ver, int has_update
     const char *rv = plain_version(remote_ver);
     int same = rv[0] && strcmp(rv, plain_version(conf_ver)) == 0;
     int installable = !(has_update && atoi(rv) != atoi(HARMONY_VERSION)) && !(same && strcmp(inst, "0") == 0);
-    snprintf(url, sizeof(url), "https://github.com/iranl/harmony-ng/releases%s%s", rv[0] ? "/tag/v" : "", rv);
+    ota_channel_t ch;
+    read_channel(&ch);
+    /* a development channel's builds have no release page: the pull request, main, or for a branch
+     * the commit of its installed build, else the branch list (the channel value is the folder,
+     * "/" as "-": not always a branch name GitHub knows) */
+    char sha[41];
+    if (ch.kind == OTA_CH_PR) snprintf(url, sizeof(url), "https://github.com/iranl/harmony-ng/pull/%ld", ch.pr);
+    else if (ch.kind == OTA_CH_BRANCH && installed_build_sha(&ch, sha))
+        snprintf(url, sizeof(url), "https://github.com/iranl/harmony-ng/commit/%s", sha);
+    else if (ch.kind == OTA_CH_BRANCH) snprintf(url, sizeof(url), "https://github.com/iranl/harmony-ng/branches");
+    else if (ch.kind == OTA_CH_NIGHTLY) snprintf(url, sizeof(url), "https://github.com/iranl/harmony-ng/commits/main");
+    else snprintf(url, sizeof(url), "https://github.com/iranl/harmony-ng/releases%s%s", rv[0] ? "/tag/v" : "", rv);
     cJSON_AddBoolToObject(st, "ota_installable", installable);
     cJSON_AddStringToObject(st, "release_url", url);
-    cJSON_AddStringToObject(st, "next_major_version", plain_version(next));
-    cJSON_AddStringToObject(st, "channel", update_channel_beta() ? "beta" : "stable");
+    cJSON_AddStringToObject(st, "next_major_version", ota_channel_is_dev(&ch) ? "" : plain_version(next));
+    add_channel_fields(st, &ch);
+    /* whether this Hub can follow development builds now, and why not */
+    const char *refusal = dev_channel_refusal();
+    cJSON_AddBoolToObject(st, "dev_channel_available", ota_dev_keys_built_in() > 0);
+    cJSON_AddBoolToObject(st, "dev_channel_allowed", refusal == NULL);
+    if (refusal) cJSON_AddStringToObject(st, "dev_channel_refusal", refusal);
+    else cJSON_AddNullToObject(st, "dev_channel_refusal");
+}
+
+/* The build this firmware is (harmony_version.h): a release, or a development build whose
+ * version has a fourth field. Compile time only. */
+static void add_build_object(cJSON *st) {
+    cJSON *b = cJSON_CreateObject();
+    cJSON_AddStringToObject(b, "kind", HARMONY_BUILD_KIND);
+    cJSON_AddBoolToObject(b, "dev", ota_version_is_dev(HARMONY_VERSION));
+    if (strcmp(HARMONY_BUILD_KIND, "pr") == 0 && atol(HARMONY_BUILD_REF) > 0) cJSON_AddNumberToObject(b, "pr", (double)atol(HARMONY_BUILD_REF));
+    else cJSON_AddNullToObject(b, "pr");
+    if (strcmp(HARMONY_BUILD_KIND, "branch") == 0 && HARMONY_BUILD_REF[0]) cJSON_AddStringToObject(b, "branch", HARMONY_BUILD_REF);
+    else cJSON_AddNullToObject(b, "branch");
+    cJSON_AddStringToObject(b, "commit", HARMONY_COMMIT);
+    cJSON_AddStringToObject(b, "version", HARMONY_VERSION);
+    cJSON_AddItemToObject(st, "build", b);
+}
+
+/* Whether latest is offered over the running firmware (ota_offer_rule: newer, back from a
+ * development build, or a build chosen right after a channel change); update.sh uses the same rule */
+static int offered(const char *latest) {
+    ota_channel_t ch;
+    read_channel(&ch);
+    const char *v = latest;
+    while (*v == 'v' || *v == 'V') v++;
+    return ota_offer_rule(HARMONY_VERSION, v, ch.kind, ota_channel_switch_matches(&ch)) != OTA_OFFER_NO;
+}
+
+/* A development build runs, or the Hub follows a development channel: every "is there an update"
+ * answer is the Hub's own check (a client's version is a release version) */
+static int dev_involved(void) {
+    ota_channel_t ch;
+    read_channel(&ch);
+    return ota_channel_is_dev(&ch) || ota_version_is_dev(HARMONY_VERSION);
 }
 
 /* Seconds since boot (SNTP never steps this clock), -1 when unknown */
@@ -213,19 +329,18 @@ static int update_run_active(const char *state, long since) {
  * flag a killed update.sh left behind). target: the version installed, set only when restarting.
  * A restart takes seconds and the new daemon ends the state at its start: "restarting" older
  * than 10 minutes of uptime is over (it would block updates and reboots until a reboot).
- * A target equal to this version is a repair of the running version (the kernel retry, a
- * kernel_incomplete Hub) and is "restarting" too: no daemon ever reads its own restart, since
- * ota_update_state_init() deletes the state before the new daemon serves anything, and a reboot
- * clears /tmp. An older target is not: a newer version than the one installed already runs. */
+ * Whatever the target, a daemon that reads "restarting" is the old one: no daemon ever reads its
+ * own restart, since ota_update_state_init() deletes the state before the new daemon serves
+ * anything, and a reboot clears /tmp. So a newer target, the same version (a repair: the kernel
+ * retry, a kernel_incomplete Hub) and an older one (back from a development build) all report
+ * "restarting"; the 10-minute limit ends one that no restart followed. */
 static const char *update_state_now(char *target, size_t target_sz, char *run, size_t run_sz) {
     char state[16];
     long since;
     read_update_state(state, sizeof(state), target, target_sz, run, run_sz, &since);
     long up = since >= 0 ? uptime_secs() : -1;
     int restart_over = up >= since && up - since > 600;
-    if (strcmp(state, "restarting") == 0 && !restart_over &&
-        (!target[0] || harmony_version_compare(target, HARMONY_VERSION) >= 0))
-        return "restarting";
+    if (strcmp(state, "restarting") == 0 && !restart_over) return "restarting";
     target[0] = '\0';
     if (strcmp(state, "failed") == 0) return "failed";
     return update_run_active(state, since) ? "running" : "idle";
@@ -314,7 +429,7 @@ cJSON *ota_update_status(void) {
             char *nl = strchr(lbuf, '\n'); if (nl) *nl = '\0';
             nl = strchr(lbuf, '\r'); if (nl) *nl = '\0';
             if (strlen(lbuf) > 0) {
-                if (harmony_version_compare(lbuf, HARMONY_VERSION) > 0) {
+                if (offered(lbuf)) {
                     snprintf(remote_ver, sizeof(remote_ver), "%s", lbuf);
                     has_update = 1;
                 } else {
@@ -325,7 +440,7 @@ cJSON *ota_update_status(void) {
         }
         fclose(rf);
     }
-    if (has_update && harmony_version_compare(remote_ver, HARMONY_VERSION) <= 0) {
+    if (has_update && !offered(remote_ver)) {
         has_update = 0;
         unlink("/data/harmony/update_available.flag");
     }
@@ -347,6 +462,7 @@ cJSON *ota_update_status(void) {
     cJSON_AddBoolToObject(st, "update_available", has_update);
     cJSON_AddBoolToObject(st, "kernel_incomplete", ota_kernel_incomplete());
     add_release_notice(st, remote_ver, has_update);
+    add_build_object(st);
 
     add_update_state(st, 1);
     return st;
@@ -356,6 +472,8 @@ cJSON *ota_update_status(void) {
  * several seconds: callers on the main loop run it on a thread (hub_cmd.c). params: repo, token,
  * remote_version (all optional), or NULL. */
 cJSON *ota_update_check(const cJSON *params) {
+    cJSON *refused = dev_channel_auth_refusal();
+    if (refused) return refused;
     const cJSON *p = params;
     char repo[256] = {0};
     char token[128] = {0};
@@ -379,6 +497,8 @@ cJSON *ota_update_check(const cJSON *params) {
     if (repo[0] && !is_safe_param(repo, "/.:-_@~")) repo[0] = '\0';
     if (token[0] && !is_safe_param(token, "-_")) token[0] = '\0';
 
+    /* a client's version is a release version: never on a development channel or build */
+    if (client_remote_ver[0] && dev_involved()) client_remote_ver[0] = '\0';
     if (client_remote_ver[0]) {
         char clean_ver[64] = {0};
         const char *src = client_remote_ver;
@@ -420,7 +540,7 @@ cJSON *ota_update_check(const cJSON *params) {
             if (strlen(lbuf) > 0) {
                 const char *clean = (lbuf[0] == 'v' || lbuf[0] == 'V') ? lbuf + 1 : lbuf;
                 snprintf(remote_ver, sizeof(remote_ver), "%s", clean);
-                has_update = harmony_version_compare(clean, HARMONY_VERSION) > 0;
+                has_update = offered(clean);
                 set_flag_file("/data/harmony/update_available.flag", has_update);
             }
         }
@@ -432,11 +552,16 @@ cJSON *ota_update_check(const cJSON *params) {
     add_release_notice(notice, remote_ver, has_update);
     int installable = cJSON_IsTrue(cJSON_GetObjectItem(notice, "ota_installable"));
     char msg[384];
+    ota_channel_t now;
+    read_channel(&now);
     if (has_update && !installable) {
         snprintf(msg, sizeof(msg), "v%s is available. It is not installed as an online update: install it with the "
                  "release bundle (%s).", remote_ver, cJSON_GetObjectItem(notice, "release_url")->valuestring);
     } else if (has_update) {
         snprintf(msg, sizeof(msg), "Update available: v%s (Current: v%s)", remote_ver, HARMONY_VERSION);
+    } else if (ota_no_way_back(HARMONY_VERSION, now.kind, has_update)) {
+        /* a development build on stable or beta, nothing offered: not "up to date" */
+        ota_no_way_back_message(HARMONY_VERSION, now.kind, msg, sizeof(msg));
     } else if (cJSON_GetObjectItem(notice, "next_major_version")->valuestring[0]) {
         const char *nv = cJSON_GetObjectItem(notice, "next_major_version")->valuestring;
         snprintf(msg, sizeof(msg), "Hub binaries and WebUI are up to date (v%s). v%s is available: install it with the "
@@ -459,6 +584,8 @@ cJSON *ota_update_check(const cJSON *params) {
 
 /* POST /api/update-apply: starts update.sh apply in the background and returns at once */
 cJSON *ota_update_apply(const cJSON *params) {
+    cJSON *refused = dev_channel_auth_refusal();
+    if (refused) return refused;
     const cJSON *p = params;
     char repo[256] = {0};
     char token[128] = {0};
@@ -547,6 +674,284 @@ cJSON *ota_update_apply_blocked(void) {
     return o;
 }
 
+/* The remote image hub_rf keeps in /tmp after a transfer that can be resumed (rf_ota.c), with
+ * its manifest and the record of the channel it was checked for. The test build moves the
+ * directory (HARMONY_TEST_REMOTE_OTA_DIR). */
+static const char *remote_ota_dir(void) { OTA_PATH("HARMONY_TEST_REMOTE_OTA_DIR", "/tmp"); }
+
+/* A channel change, or the development channel dropped: a retained remote image was checked for
+ * the channel before, and a retry sends it without a new check */
+static void drop_retained_remote_image(void) {
+    static const char *const names[] = { "remote_ui.ota.gz", "remote_manifest.json", "remote_manifest.json.sig",
+                                         "remote_ui.ota.channel" };
+    char p[256];
+    for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
+        snprintf(p, sizeof(p), "%s/%s", remote_ota_dir(), names[i]);
+        unlink(p);
+    }
+}
+
+/* Writes the channel file and the one-shot marker for ch; 0 when written */
+static int write_channel(const ota_channel_t *ch) {
+    char line[OTA_BRANCH_MAX + 24];
+    snprintf(line, sizeof(line), "%s\n", ch->value);
+    if (ch->kind == OTA_CH_STABLE) {
+        if (unlink(ota_channel_path()) != 0 && access(ota_channel_path(), F_OK) == 0) return -1;
+    } else if (atomic_file_write_str(ota_channel_path(), line) != 0) {
+        return -1;
+    }
+    /* the one-shot marker: a build of the development channel chosen now installs even when it
+     * is older than the installed one (update.sh removes it after the next good update) */
+    if (ota_channel_is_dev(ch)) atomic_file_write_str(ota_channel_switch_path(), line);
+    else unlink(ota_channel_switch_path());
+    return 0;
+}
+
+cJSON *ota_update_channel_set(const cJSON *params, int *code) {
+    return ota_update_channel_set_unless(params, code, NULL);
+}
+
+cJSON *ota_update_channel_set_unless(const cJSON *params, int *code, const char *dev_refusal) {
+    cJSON *st = cJSON_CreateObject();
+    *code = 200;
+    const cJSON *jch = params ? cJSON_GetObjectItemCaseSensitive(params, "channel") : NULL;
+    const cJSON *jpr = params ? cJSON_GetObjectItemCaseSensitive(params, "pr") : NULL;
+    const cJSON *jbr = params ? cJSON_GetObjectItemCaseSensitive(params, "branch") : NULL;
+    char value[OTA_BRANCH_MAX + 24] = "";
+    if (cJSON_IsString(jch) && jch->valuestring) {
+        const char *c = jch->valuestring;
+        if (strcmp(c, "pr") == 0) {
+            long n = 0;
+            if (cJSON_IsNumber(jpr) && jpr->valuedouble == (double)(long)jpr->valuedouble) n = (long)jpr->valuedouble;
+            else if (cJSON_IsString(jpr) && jpr->valuestring && jpr->valuestring[0] &&
+                     strspn(jpr->valuestring, "0123456789") == strlen(jpr->valuestring) && strlen(jpr->valuestring) <= 6)
+                n = atol(jpr->valuestring);
+            if (n >= 1 && n <= OTA_PR_MAX) snprintf(value, sizeof(value), "pr:%ld", n);
+        } else if (strcmp(c, "branch") == 0) {
+            if (cJSON_IsString(jbr) && jbr->valuestring && strlen(jbr->valuestring) <= OTA_BRANCH_MAX)
+                snprintf(value, sizeof(value), "branch:%s", jbr->valuestring);
+        } else if (strlen(c) < sizeof(value)) {
+            snprintf(value, sizeof(value), "%s", c);
+        }
+    }
+    ota_channel_t want;
+    if (!value[0] || ota_channel_parse(value, &want) != 0) {
+        *code = 400;
+        cJSON_AddBoolToObject(st, "ok", 0);
+        cJSON_AddStringToObject(st, "error", "channel must be \"stable\", \"beta\", \"nightly\", \"pr\" with a pull request number "
+                                "(1-999999) or \"branch\" with a published branch folder name");
+        return st;
+    }
+    if (ota_channel_is_dev(&want)) {
+        const char *refusal = dev_channel_refusal();
+        if (!refusal && dev_refusal) refusal = dev_refusal;
+        if (refusal) {
+            *code = ota_dev_keys_built_in() <= 0 ? 400 : 403;
+            cJSON_AddBoolToObject(st, "ok", 0);
+            cJSON_AddStringToObject(st, "error", refusal);
+            return st;
+        }
+    }
+    if (ota_update_busy()) {
+        *code = 409;
+        cJSON_AddBoolToObject(st, "ok", 0);
+        cJSON_AddStringToObject(st, "status", "busy");
+        cJSON_AddStringToObject(st, "error", "A software update is running: change the channel when it has finished");
+        return st;
+    }
+    ota_channel_t cur;
+    read_channel(&cur);
+    if (strcmp(cur.value, want.value) != 0) {
+        if (write_channel(&want) != 0) {
+            *code = 500;
+            cJSON_AddBoolToObject(st, "ok", 0);
+            cJSON_AddStringToObject(st, "error", "Could not write the update channel");
+            return st;
+        }
+        /* the last check was for the other channel: its version, its flag, and its source (which
+         * hub_rf and the remote commands would otherwise still use) */
+        unlink(config_store_path("latest_version"));
+        set_flag_file("/data/harmony/update_available.flag", 0);
+        unlink(update_conf_path());
+        drop_retained_remote_image();
+    }
+    read_channel(&cur);
+    int ok = strcmp(cur.value, want.value) == 0;
+    if (!ok) *code = 500;
+    cJSON_AddBoolToObject(st, "ok", ok);
+    add_channel_fields(st, &cur);
+    return st;
+}
+
+/* Authentication turned off (or found off at start) while a development channel is set: back to
+ * stable, so neither update.sh nor hub_rf follows the development channel without a login. The
+ * channel file, the one-shot marker and the last check of the development channel go. */
+int ota_channel_drop_dev_if_auth_off(void) {
+    ota_channel_t cur;
+    ota_channel_read(&cur);
+    if (!ota_channel_is_dev(&cur) || http_auth_is_enabled()) return 0;
+    unlink(ota_channel_path());
+    unlink(ota_channel_switch_path());
+    unlink(config_store_path("latest_version"));
+    set_flag_file("/data/harmony/update_available.flag", 0);
+    unlink(update_conf_path());
+    drop_retained_remote_image();
+    printf("[*] OTA: authentication is off, update channel %s set back to stable\n", cur.value);
+    return 1;
+}
+
+/* the development build list: update.sh dev-list writes it; the test build reads
+ * HARMONY_TEST_DEV_INDEX and runs nothing */
+static const char *dev_index_path(void) { OTA_PATH("HARMONY_TEST_DEV_INDEX", "/tmp/update_dev_index.json"); }
+
+#define DEV_INDEX_MAX (256 * 1024)
+#define DEV_BUILDS_MAX 64
+#define DEV_TITLE_MAX 200
+
+/* A copy of untrusted text for display: control characters out, at most max bytes, never a cut
+ * UTF-8 sequence. The web UIs still show it as text only. */
+static void clean_text(const char *in, char *out, size_t max) {
+    size_t o = 0;
+    for (const unsigned char *p = (const unsigned char *)in; *p && o < max; p++) {
+        if (*p < 0x20 || *p == 0x7f) continue;
+        out[o++] = (char)*p;
+    }
+    /* a sequence cut at the end goes (its lead byte and the continuation bytes that came) */
+    size_t lead = o;
+    while (lead > 0 && ((unsigned char)out[lead - 1] & 0xC0) == 0x80) lead--;
+    if (lead > 0 && ((unsigned char)out[lead - 1] & 0x80)) {
+        unsigned char c = (unsigned char)out[lead - 1];
+        size_t want = (c & 0xE0) == 0xC0 ? 2 : (c & 0xF0) == 0xE0 ? 3 : (c & 0xF8) == 0xF0 ? 4 : 0;
+        if (want == 0 || o - (lead - 1) < want) o = lead - 1;
+    }
+    out[o] = '\0';
+}
+
+static int is_hex40(const char *s) {
+    if (!s || strlen(s) != 40) return 0;
+    for (; *s; s++) if (!((*s >= '0' && *s <= '9') || (*s >= 'a' && *s <= 'f'))) return 0;
+    return 1;
+}
+
+static int is_utc_stamp(const char *s) {
+    /* 2026-11-29T02:30:00Z */
+    if (!s || strlen(s) != 20) return 0;
+    for (int i = 0; i < 20; i++) {
+        char c = s[i];
+        if (i == 4 || i == 7) { if (c != '-') return 0; }
+        else if (i == 10) { if (c != 'T') return 0; }
+        else if (i == 13 || i == 16) { if (c != ':') return 0; }
+        else if (i == 19) { if (c != 'Z') return 0; }
+        else if (c < '0' || c > '9') return 0;
+    }
+    return 1;
+}
+
+/* One entry of index.json, checked field by field; NULL when it is not usable */
+static cJSON *dev_build_entry(const cJSON *e, const ota_channel_t *cur) {
+    if (!cJSON_IsObject(e)) return NULL;
+    const cJSON *kind = cJSON_GetObjectItemCaseSensitive(e, "kind");
+    const cJSON *chv = cJSON_GetObjectItemCaseSensitive(e, "channel");
+    const cJSON *ver = cJSON_GetObjectItemCaseSensitive(e, "version");
+    const cJSON *sha = cJSON_GetObjectItemCaseSensitive(e, "sha");
+    const cJSON *plat = cJSON_GetObjectItemCaseSensitive(e, "platform");
+    if (!cJSON_IsString(kind) || !cJSON_IsString(chv) || !cJSON_IsString(ver) || !cJSON_IsString(plat)) return NULL;
+    if (strcmp(plat->valuestring, HARMONY_OTA_PLATFORM) != 0) return NULL; /* another system's build */
+    ota_channel_t ch;
+    if (ota_channel_parse(chv->valuestring, &ch) != 0 || !ota_channel_is_dev(&ch) ||
+        strcmp(ch.value, chv->valuestring) != 0 || strcmp(ota_channel_kind_name(ch.kind), kind->valuestring) != 0)
+        return NULL;
+    if (!ota_version_is_dev(ver->valuestring) || strlen(ver->valuestring) > 31 || ver->valuestring[0] == 'v') return NULL;
+    cJSON *o = cJSON_CreateObject();
+    cJSON_AddStringToObject(o, "kind", ota_channel_kind_name(ch.kind));
+    cJSON_AddStringToObject(o, "channel", ch.value);
+    if (ch.kind == OTA_CH_PR) cJSON_AddNumberToObject(o, "pr", (double)ch.pr);
+    else cJSON_AddNullToObject(o, "pr");
+    char buf[DEV_TITLE_MAX + 1];
+    const cJSON *br = cJSON_GetObjectItemCaseSensitive(e, "branch");
+    if (ch.kind == OTA_CH_BRANCH) {
+        cJSON_AddStringToObject(o, "folder", ch.branch);
+        clean_text(cJSON_IsString(br) ? br->valuestring : ch.branch, buf, DEV_TITLE_MAX);
+        cJSON_AddStringToObject(o, "branch", buf);
+    } else {
+        cJSON_AddNullToObject(o, "folder");
+        cJSON_AddNullToObject(o, "branch");
+    }
+    const cJSON *title = cJSON_GetObjectItemCaseSensitive(e, "title");
+    clean_text(cJSON_IsString(title) ? title->valuestring : "", buf, DEV_TITLE_MAX);
+    cJSON_AddStringToObject(o, "title", buf);
+    cJSON_AddStringToObject(o, "version", ver->valuestring);
+    if (cJSON_IsString(sha) && is_hex40(sha->valuestring)) cJSON_AddStringToObject(o, "sha", sha->valuestring);
+    else cJSON_AddNullToObject(o, "sha");
+    const cJSON *at = cJSON_GetObjectItemCaseSensitive(e, "built_at");
+    if (cJSON_IsString(at) && is_utc_stamp(at->valuestring)) cJSON_AddStringToObject(o, "built_at", at->valuestring);
+    else cJSON_AddNullToObject(o, "built_at");
+    const cJSON *size = cJSON_GetObjectItemCaseSensitive(e, "size");
+    if (cJSON_IsNumber(size) && size->valuedouble >= 0 && size->valuedouble <= 64.0 * 1024 * 1024)
+        cJSON_AddNumberToObject(o, "size", (double)(long)size->valuedouble);
+    else cJSON_AddNullToObject(o, "size");
+    cJSON_AddBoolToObject(o, "installed", strcmp(ver->valuestring, HARMONY_VERSION) == 0);
+    cJSON_AddBoolToObject(o, "selected", strcmp(ch.value, cur->value) == 0);
+    return o;
+}
+
+cJSON *ota_dev_builds(int *code) {
+    cJSON *st = cJSON_CreateObject();
+    *code = 200;
+    const char *refusal = dev_channel_refusal();
+    if (refusal) {
+        *code = ota_dev_keys_built_in() <= 0 ? 400 : 403;
+        cJSON_AddBoolToObject(st, "ok", 0);
+        cJSON_AddStringToObject(st, "error", refusal);
+        return st;
+    }
+#ifndef TEST_HARNESS
+    if (system("/data/harmony/update.sh dev-list >/tmp/update_dev_list.log 2>&1") != 0) {
+        *code = 502;
+        cJSON_AddBoolToObject(st, "ok", 0);
+        cJSON_AddStringToObject(st, "error", "Could not fetch the list of development builds (see /tmp/update_dev_list.log)");
+        return st;
+    }
+#endif
+    char *text = NULL;
+    FILE *f = fopen(dev_index_path(), "r");
+    if (f) {
+        text = malloc(DEV_INDEX_MAX + 1);
+        size_t n = text ? fread(text, 1, DEV_INDEX_MAX + 1, f) : 0;
+        if (text && n <= DEV_INDEX_MAX) text[n] = '\0';
+        else { free(text); text = NULL; }
+        fclose(f);
+    }
+    cJSON *idx = text ? cJSON_Parse(text) : NULL;
+    free(text);
+    const cJSON *list = cJSON_GetObjectItemCaseSensitive(idx, "builds");
+    if (!cJSON_IsArray(list)) {
+        cJSON_Delete(idx);
+        *code = 502;
+        cJSON_AddBoolToObject(st, "ok", 0);
+        cJSON_AddStringToObject(st, "error", "The list of development builds is missing or not valid");
+        return st;
+    }
+    ota_channel_t cur;
+    read_channel(&cur);
+    cJSON *out = cJSON_CreateArray();
+    int n = 0;
+    const cJSON *e;
+    cJSON_ArrayForEach(e, list) {
+        if (n >= DEV_BUILDS_MAX) break;
+        cJSON *o = dev_build_entry(e, &cur);
+        if (o) {
+            cJSON_AddItemToArray(out, o);
+            n++;
+        }
+    }
+    cJSON_Delete(idx);
+    cJSON_AddBoolToObject(st, "ok", 1);
+    cJSON_AddStringToObject(st, "platform", HARMONY_OTA_PLATFORM);
+    cJSON_AddItemToObject(st, "builds", out);
+    return st;
+}
+
 int http_api_ota_handle(int client_fd, const char *method, const char *clean_path,
                         const char *query, const char *body, const char *req) {
     (void)query;
@@ -567,46 +972,30 @@ int http_api_ota_handle(int client_fd, const char *method, const char *clean_pat
         cJSON *p = parse_request_params(body);
         cJSON *st = ota_update_check(p);
         cJSON_Delete(p);
-        send_cjson_resp(client_fd, 200, st);
+        send_cjson_resp(client_fd, ota_reply_code(st, 200, 200), st);
         cJSON_Delete(st);
         close(client_fd);
         return 1;
     }
 
-    /* Route: POST /api/update-channel {"channel": "stable" | "beta"} (admin): the releases the update
-     * check and the online update follow; beta: the pre-releases and drafts too */
+    /* Route: POST /api/update-channel (admin): {"channel": "stable" | "beta" | "nightly"}, {"channel":
+     * "pr", "pr": 317}, {"channel": "branch", "branch": "<folder>"} (or the value "pr:317"). The
+     * same as the update_channel action of the command channel (ota_update_channel_set). */
     if (strcmp(clean_path, "/api/update-channel") == 0 && strcmp(method, "POST") == 0) {
         cJSON *p = parse_request_params(body);
-        const cJSON *ch = cJSON_GetObjectItemCaseSensitive(p, "channel");
         int code = 200;
-        cJSON *st = cJSON_CreateObject();
-        if (!cJSON_IsString(ch) || (strcmp(ch->valuestring, "stable") != 0 && strcmp(ch->valuestring, "beta") != 0)) {
-            code = 400;
-            cJSON_AddBoolToObject(st, "ok", 0);
-            cJSON_AddStringToObject(st, "error", "channel must be \"stable\" or \"beta\"");
-        } else {
-            int beta = strcmp(ch->valuestring, "beta") == 0;
-            if (beta != update_channel_beta()) {
-                if (beta) {
-                    FILE *f = fopen(update_channel_path(), "w");
-                    if (f) {
-                        fputs("beta\n", f);
-                        fclose(f);
-                    }
-                } else {
-                    unlink(update_channel_path());
-                }
-                /* the last check was for the other channel (kept when the switch failed) */
-                if (update_channel_beta() == beta) {
-                    unlink(config_store_path("latest_version"));
-                    set_flag_file("/data/harmony/update_available.flag", 0);
-                }
-            }
-            cJSON_AddBoolToObject(st, "ok", update_channel_beta() == beta);
-            cJSON_AddStringToObject(st, "channel", update_channel_beta() ? "beta" : "stable");
-            if (update_channel_beta() != beta) code = 500;
-        }
+        cJSON *st = ota_update_channel_set(p, &code);
         cJSON_Delete(p);
+        send_cjson_resp(client_fd, code, st);
+        cJSON_Delete(st);
+        close(client_fd);
+        return 1;
+    }
+
+    /* Route: GET /api/update-dev-builds (admin): the published development builds of this platform */
+    if (strcmp(clean_path, "/api/update-dev-builds") == 0 && strcmp(method, "GET") == 0) {
+        int code = 200;
+        cJSON *st = ota_dev_builds(&code);
         send_cjson_resp(client_fd, code, st);
         cJSON_Delete(st);
         close(client_fd);
@@ -626,7 +1015,7 @@ int http_api_ota_handle(int client_fd, const char *method, const char *clean_pat
         cJSON *p = parse_request_params(body);
         cJSON *st = ota_update_apply(p);
         cJSON_Delete(p);
-        send_cjson_resp(client_fd, cJSON_IsTrue(cJSON_GetObjectItem(st, "ok")) ? 200 : 409, st);
+        send_cjson_resp(client_fd, ota_reply_code(st, 200, 409), st);
         cJSON_Delete(st);
         close(client_fd);
         return 1;

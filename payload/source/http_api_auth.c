@@ -2,6 +2,7 @@
 #include "http_auth.h"
 #include "http_util.h"
 #include "sha256.h"
+#include "http_api_ota.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -686,6 +687,7 @@ int http_api_auth_handle(int client_fd, const char *method, const char *clean_pa
         }
         if (ends_sessions) http_auth_drop_user_sessions(new_user);
         if (was_on != auth_on) http_auth_drop_all_sessions();
+        ota_channel_drop_dev_if_auth_off();
         cJSON_Delete(params);
 
         cJSON *resp = cJSON_CreateObject();
@@ -759,6 +761,7 @@ int http_api_auth_handle(int client_fd, const char *method, const char *clean_pa
             return 1;
         }
         http_auth_drop_user_sessions(del_user);
+        ota_channel_drop_dev_if_auth_off();
         int tokens_gone = remove_tokens_of(del_user);
 
         if (params) cJSON_Delete(params);

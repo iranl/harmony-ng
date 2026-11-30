@@ -8,8 +8,9 @@ What it does depends on what the Hub runs:
 
   stock kernel (2.6.31)   the switch. Backs up kernel, kernel2, root, mfg, data and cache to
                           backups/<hub>-<date>/ (tools/rollback_kernel6.py goes back with it),
-                          removes the stock-era HarmonyNG binaries (they do not run on 6.18) and,
-                          when the data partition is still short of room, the other files a
+                          removes the stock-era Harmony-NG binaries and the copies of stock
+                          programs older releases made non-executable (neither runs on 6.18)
+                          and, when the data partition is still short of room, the other files a
                           deploy puts back (web UI, icons), stages the root file system image
                           in the data partition (the rescue BusyBox too when it fits, else after
                           the first boot), writes the 6.18 kernel and restarts.
@@ -21,7 +22,7 @@ What it does depends on what the Hub runs:
 The kernel's init then does the rest at the restart (build/kernel6/init.c): it erases the old
 cache file system once, moves the staged files (cache-import/ at the data partition's top) into
 /cache, writes the root file system image and boots it. The tool waits for the Hub and runs
-build/deploy_hub.py (HarmonyNG for 6.18) unless --no-deploy. Only this tool switches a Hub to
+build/deploy_hub.py (Harmony-NG for 6.18) unless --no-deploy. Only this tool switches a Hub to
 6.18 or to the new layout: an OTA update never does (payload/scripts/update.sh).
 
 Files, from the build (build/output/kernel6) or a release bundle (kernel6/ next to
@@ -52,7 +53,7 @@ RESCUE_SCRIPTS = ("rc.sh", "udhcpc.sh", "modprobe.sh", "usb_gadget.sh")
 STOCK_FIRMWARE = ("csr8811-a06.psr", "csr8811-a08.psr", "csr8811-a08-pb1.psr", "cc2544.bin")
 # boot flags that survive the switch to one data partition (build/kernel6/init.c, rc.sh)
 KEEP_FLAGS = ("usb-storage", "serial-console")
-# HarmonyNG files a deploy puts back: always (stock-era builds, wrong C library for 6.18) ...
+# Harmony-NG files a deploy puts back: always (stock-era builds, wrong C library for 6.18) ...
 STOCK_ERA = ("/data/harmony/lib", "/data/codex", "/data/test_hub_tx", "/data/rf_pair_test")
 # ... and the stock-era binaries in /data/harmony/bin except the SSH server (dropbearmulti and its
 # links): the stock Hub needs it until the 6.18 kernel is written; rc.sh links it to the 6.18
@@ -61,6 +62,18 @@ STOCK_ERA_BIN = ("for f in /data/harmony/bin/*; do case \"${f##*/}\" in dropbear
                  "*) rm -rf \"$f\" ;; esac; done; true")
 # ... and only when the data partition is still short of room
 REDEPLOYABLE = ("/data/harmony/www", "/data/harmony/icons.tar.gz", "/data/harmony/remote_ui.ota.gz")
+# Stock programs every release up to 3.x made non-executable at each start (init.sh, rcS.local:
+# chmod -x). The stock root is a union of the data partition (/mnt/data, written) over the stock
+# root (/mnt/root), so each chmod wrote a full copy of the program into the data partition: about
+# 1.3 MB for the five. They do not run on 6.18 and its root file system has none of these paths.
+# The switch counts and removes them; removed through the union root they leave a whiteout, so the
+# stock original stays hidden and the stock software cannot start again, also if the switch stops.
+STOCK_UPPER = "/mnt/data"
+STOCK_COPIES = ("/usr/bin/hal", "/usr/sbin/bluetoothd", "/usr/bin/dbus-daemon", "/usr/bin/watchdog",
+                "/opt/luaworks/luaworks")
+# only where the data partition holds a copy: a Hub that never ran Harmony-NG keeps its programs
+STOCK_COPIES_RM = ("for p in " + " ".join(STOCK_COPIES) + f"; do [ -f \"{STOCK_UPPER}$p\" ] && "
+                   "rm -f \"$p\"; done; true")
 
 STOCK, OLD_LAYOUT, CURRENT = "stock", "old-layout", "current"
 # marks of a failed OTA kernel step (payload/scripts/update.sh): a written kernel clears them
@@ -232,12 +245,12 @@ class Installer:
                              "Nothing was changed.")
 
     def start_services(self) -> None:
-        """After a refusal on a 6.18 Hub: HarmonyNG back (best effort)."""
+        """After a refusal on a 6.18 Hub: Harmony-NG back (best effort)."""
         self.hub.run("rm -f /tmp/harmony_stop; (/data/harmony/init.sh start >/dev/null 2>&1 &); true", check=False)
 
     def free_kb(self, path: str) -> int:
-        # the stock BusyBox has no df: HarmonyNG's own in /cache/bin, else (a freshly rooted stock
-        # Hub without HarmonyNG) the static hub_util's df
+        # the stock BusyBox has no df: Harmony-NG's own in /cache/bin, else (a freshly rooted stock
+        # Hub without Harmony-NG) the static hub_util's df
         out = self.hub.run(f"(/cache/bin/busybox df -k '{path}' || df -k '{path}') 2>/dev/null | "
                            "awk 'NR == 2 { print $4 }'").strip()
         if not out.isdigit():
@@ -285,11 +298,11 @@ class Installer:
             self.hub.run(f"rm -rf '{prefix}{p}'; true")
             removed = True
         free = self.room_kb(data_top)
-        # HarmonyNG is stopped by then and, on a stock Hub, its binaries are gone: no web UI left
+        # Harmony-NG is stopped by then and, on a stock Hub, its binaries are gone: no web UI left
         kernel = ("the kernel partition is incomplete from an earlier run: do not restart the Hub"
                   if removed and self.hub.run("[ -e /tmp/harmony_kernel_incomplete ] && echo y; true",
                                               check=False).strip() == "y" else "the kernel was not touched")
-        how = (f" HarmonyNG is stopped and files a deploy puts back were removed already ({kernel}): free room "
+        how = (f" Harmony-NG is stopped and files a deploy puts back were removed already ({kernel}): free room "
                "over SSH (for example in /data/harmony/plugins or the custom icons) or deploy the release you "
                "had before, then run this again." if removed else
                " Remove plugins or custom icons (or move them to a USB stick) and run this again.")
@@ -390,7 +403,7 @@ class Installer:
                 self.hub.run(f"rm -f '{staged_root}'; true", check=False)
                 self.start_services()
                 raise SystemExit(f"Error: flash-image wrote nothing (exit {rc}): the old kernel is whole, the staged "
-                                 "root file system image was removed again and HarmonyNG started again. Run this "
+                                 "root file system image was removed again and Harmony-NG started again. Run this "
                                  "tool again.")
             keep = (f" The backup for tools/rollback_kernel6.py is {self.backup_dir}: keep it (a run after a "
                     "restart backs up the Hub as it is now)." if self.backup_dir else "")
@@ -430,14 +443,16 @@ class Installer:
     def from_stock_room(self) -> int:
         """The KB the switch needs in the stock data partition (the stock union root writes to its
         top: /kernel6, /cache-import). Measured before anything goes (also before the backup): a
-        refusal leaves HarmonyNG as it was. What the delete frees is an estimate: JFFS2 stores the
+        refusal leaves Harmony-NG as it was. What the delete frees is an estimate: JFFS2 stores the
         files compressed, so about half of their sizes (the root file system image is squashfs and
-        takes its full size)."""
+        takes its full size). The files: the stock-era Harmony-NG files, what a deploy puts back and
+        the copies of stock programs in the data partition (STOCK_COPIES)."""
         need = self.need_kb()
         free = self.room_kb("/data")
         if free < 0:
             raise SystemExit("Error: the free space of the data partition could not be measured: nothing was changed.")
-        files = self.size_kb(STOCK_ERA + ("/data/harmony/bin",) + REDEPLOYABLE)
+        files = self.size_kb(STOCK_ERA + ("/data/harmony/bin",) + REDEPLOYABLE
+                             + tuple(STOCK_UPPER + p for p in STOCK_COPIES))
         if files < 0:
             raise SystemExit("Error: the files in the data partition could not be counted: nothing was changed.")
         if free + files // 2 < need:
@@ -455,7 +470,7 @@ class Installer:
         need = self.from_stock_room()
         # A run before this one in the same boot took the backup (BACKUP_MARK, in RAM: a restart
         # clears it) and may have removed files since: that backup is the stock one, if it is here
-        # and HarmonyNG is not back (STOCK_ERA_BIN removed hub_daemon, a deploy puts it back)
+        # and Harmony-NG is not back (STOCK_ERA_BIN removed hub_daemon, a deploy puts it back)
         prev = h.run(f"[ -e /data/harmony/bin/hub_daemon ] || cat {BACKUP_MARK} 2>/dev/null; true").strip()
         bk = self.backups / prev if prev and "/" not in prev and prev not in (".", "..") else None
         if bk and complete_backup(bk):
@@ -467,7 +482,7 @@ class Installer:
                 "[ -e /tmp/harmony_kernel_incomplete ] && echo y; true").strip() == "y"
             if prepared:
                 older = sorted(str(d) for d in self.backups.glob(f"{h.host}-*") if complete_backup(d))
-                print("[!] An earlier run removed HarmonyNG's binaries (or left the kernel incomplete): this "
+                print("[!] An earlier run removed Harmony-NG's binaries (or left the kernel incomplete): this "
                       "backup is not the Hub as it was. For a rollback keep the backup of the first run"
                       + (": " + ", ".join(older) if older else " (none found in this folder)") + ".")
             bk = self.backups / f"{h.host}-{datetime.datetime.now():%Y%m%d-%H%M%S}"
@@ -478,9 +493,9 @@ class Installer:
                 print(f"  {part}: {(bk / f'{part}.bin').stat().st_size} bytes")
             h.run(f"echo '{bk.name}' > {BACKUP_MARK}")
         self.backup_dir = bk
-        print("=== Stopping HarmonyNG, making room in the data partition ===")
+        print("=== Stopping Harmony-NG, making room in the data partition ===")
         self.stop_services()
-        self.make_room("/data", need, "", STOCK_ERA, REDEPLOYABLE, first=STOCK_ERA_BIN)
+        self.make_room("/data", need, "", STOCK_ERA, REDEPLOYABLE, first=STOCK_ERA_BIN + "; " + STOCK_COPIES_RM)
         print("=== Staging the 6.18 system ===")
         self.stage("/cache-import/kernel6", "/data")
         h.run("mkdir -p /kernel6/firmware && cp " + " ".join(f"/lib/firmware/{n}" for n in STOCK_FIRMWARE[:3])
@@ -508,7 +523,7 @@ class Installer:
         need = self.need_kb()
         if self.free_kb(top) < 0:
             raise SystemExit("Error: the free space of the data partition could not be measured: nothing was changed.")
-        print("=== Stopping HarmonyNG ===")
+        print("=== Stopping Harmony-NG ===")
         self.stop_services()
         # the 6.18 binaries in /data/harmony/bin work: they go only when room is short
         try:
@@ -535,7 +550,7 @@ class Installer:
             raise SystemExit((f"Error: /cache has {free} KB free, the root file system image needs {need} KB"
                               if free >= 0 else "Error: the free space of /cache could not be measured")
                              + ". Nothing was changed.")
-        print("=== Stopping HarmonyNG ===")
+        print("=== Stopping Harmony-NG ===")
         self.stop_services()
         print("=== Staging the root file system and the rescue scripts ===")
         self.stage("/cache/kernel6", "/cache/kernel6")
@@ -590,7 +605,7 @@ def main() -> None:
     if mode != CURRENT and not a.yes:
         print("The Hub restarts and writes its flash; do not cut its power until it is back (a few minutes).")
         if mode == OLD_LAYOUT:
-            print("Everything in /cache except the boot flags goes (the deploy afterwards puts HarmonyNG's files back).")
+            print("Everything in /cache except the boot flags goes (the deploy afterwards puts Harmony-NG's files back).")
         if input("Continue? [y/N] ").strip().lower() not in ("y", "yes"):
             raise SystemExit("Nothing changed.")
     {STOCK: inst.from_stock, OLD_LAYOUT: inst.from_old_layout, CURRENT: inst.update}[mode]()
@@ -598,9 +613,9 @@ def main() -> None:
     inst.push_rescue_busybox()
     deploy = find_deploy_tool()
     if a.no_deploy or not deploy:
-        print("Done." + ("" if a.no_deploy else " Run build/deploy_hub.py to install HarmonyNG."))
+        print("Done." + ("" if a.no_deploy else " Run build/deploy_hub.py to install Harmony-NG."))
         return
-    print("=== HarmonyNG (build/deploy_hub.py) ===")
+    print("=== Harmony-NG (build/deploy_hub.py) ===")
     cmd = [sys.executable, str(deploy), a.host] + (["--key", inst.hub.key] if inst.hub.key else [])
     sys.exit(subprocess.call(cmd))
 

@@ -1,5 +1,6 @@
 import { HarmonyClient } from '../api.js';
 import { DEFAULT_OTA_URL, setOtaSource, otaSource } from '../update_source.js';
+import { devInvolved, noWayBackText } from '../dev_builds.js';
 import { getSavedHubs, saveHub, deleteHub, getActiveHub, setActiveHubId } from '../storage.js';
 import { createAppToken, revokeAppToken, hubBaseUrl, loginFields, withLoginCheck, finishReplace } from '../app_token.js';
 import { RemoteEngine } from '../remote-engine.js';
@@ -78,7 +79,9 @@ export class HarmonyAppHubsNetwork extends HarmonyAppAuthUsers {
 
       const localVer = stat.local_version || ('v' + (sys.version || APP_VERSION));
       const targetRemote = remoteVer || '';
-      const hasUpdate = Boolean(targetRemote && localVer && this.isVersionOlder(localVer, targetRemote));
+      // a development channel or build: the Hub's answer (dev_builds.js)
+      const hasUpdate = devInvolved(stat) ? Boolean(stat.update_available)
+        : Boolean(targetRemote && localVer && this.isVersionOlder(localVer, targetRemote));
       const kernelState = this.kernelRetryState(stat);
 
       let remotesInfo = '';
@@ -101,7 +104,8 @@ export class HarmonyAppHubsNetwork extends HarmonyAppAuthUsers {
           tf('ver_online', { value: remoteVer || t('unknown_lc') }) + '\n' +
           tf('ver_status', {
             value: kernelState ? `⚠️ ${t(kernelState === 'incomplete' ? 'hub_kernel_incomplete_desc' : 'hub_kernel_retry_desc')}`
-              : hasUpdate ? `⚠️ ${t('update_available_short')}` : `✓ ${t('up_to_date')}`
+              : hasUpdate ? `⚠️ ${t('update_available_short')}`
+              : noWayBackText(stat, tf) ? `⚠️ ${noWayBackText(stat, tf)}` : `✓ ${t('up_to_date')}`
           });
       }
     } catch (err) {
@@ -150,7 +154,8 @@ export class HarmonyAppHubsNetwork extends HarmonyAppAuthUsers {
         const displayRemote = remoteVer ? `v${remoteVer}` : (stat.remote_version || res.remote_version || t('unknown_lc'));
         const curVer = stat.current_version || APP_VERSION;
         const targetVer = remoteVer || (stat.remote_version ? stat.remote_version.replace(/^v/, '') : (res.remote_version ? res.remote_version.replace(/^v/, '') : ''));
-        const hasUpdate = Boolean(targetVer && curVer && this.isVersionOlder(curVer, targetVer));
+        const hasUpdate = devInvolved(stat) ? Boolean(stat.update_available)
+          : Boolean(targetVer && curVer && this.isVersionOlder(curVer, targetVer));
         // up to date: the next major version (v4, VERSION_V4 on the v3 branch), release bundle only
         const nextMajor = String(stat.next_major_version || res.next_major_version || this.onlineNextMajor || '').replace(/^v/, '');
         const showNext = !hasUpdate && Boolean(nextMajor && curVer && nextMajor.split('.')[0] !== String(curVer).replace(/^v/, '').split('.')[0]
@@ -162,6 +167,7 @@ export class HarmonyAppHubsNetwork extends HarmonyAppAuthUsers {
         log.textContent = tf('update_check_result', { local: curVer, remote: displayRemote }) + '\n' +
           tf('ver_status', {
             value: kernelState ? `⚠️ ${t(kernelState === 'incomplete' ? 'hub_kernel_incomplete_desc' : 'hub_kernel_retry_desc')}`
+              : !hasUpdate && noWayBackText(stat, tf) ? `⚠️ ${noWayBackText(stat, tf)}`
               : !hasUpdate ? `✓ ${t('hub_is_up_to_date')}` + (bundleUrl ? `\n⚠️ ${tf('update_bundle_only', { version: noticeVer })} ${bundleUrl}` : '')
               : bundleUrl ? `⚠️ ${tf('update_bundle_only', { version: targetVer })} ${bundleUrl}`
               : `⚠️ ${tf('update_available_install', { version: displayRemote })}`
@@ -299,7 +305,11 @@ export class HarmonyAppHubsNetwork extends HarmonyAppAuthUsers {
         finish(tf('hub_update_failed_msg', { error: st.update_error || t('unknown_lc') }), 'error');
         return;
       }
-      if (cur && ((base && this.isVersionOlder(base, cur)) || (target && !this.isVersionOlder(cur, target)))) {
+      // done: another version than before (back from a development build is a lower one), or
+      // the target reached
+      const sameVer = (a, b) => !this.isVersionOlder(a, b) && !this.isVersionOlder(b, a);
+      if (cur && ((base && !sameVer(base, cur)) || (target && sameVer(cur, target)) ||
+                  (target && !devInvolved(st) && !this.isVersionOlder(cur, target)))) {
         finish(tf('hub_update_complete_ver', { version: cur }), 'success');
         await this.refreshData();
         return;

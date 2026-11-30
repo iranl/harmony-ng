@@ -17,4 +17,16 @@
     { 0xde, 0x5a, 0x64, 0xf4, 0x9b, 0x11, 0x99, 0x4e, 0x1b, 0x9b, 0x0e, 0x5a, 0xf3, 0x5f, 0x8c, 0xe9, \
       0xfc, 0xe8, 0x1b, 0x60, 0xdb, 0xa9, 0xaf, 0x55, 0x81, 0x7c, 0x48, 0x0c, 0xf8, 0x15, 0x9f, 0xf0 },
 
+/* Ed25519 public keys that sign the development builds (nightly, pull request and branch builds:
+ * .github/workflows/dev-ota.yml, docs/DEV_BUILDS.md). The private half lives only in the secret
+ * OTA_DEV_SIGNING_KEY of the GitHub Environment ota-dev. Never a release key, and never the other
+ * way round: a dev-signed manifest installs only on a Hub whose update channel names that build
+ * (ota_verify.c), a release-signed one on every channel.
+ *
+ * Empty: this firmware has no development channel (the API refuses nightly, pr and branch, and
+ * every dev-signed manifest is refused). Same key generator as above. A test build can add one
+ * more key with -DOTA_EXTRA_DEV_PUBKEY=0x..,0x.. (32 bytes). */
+
+#define OTA_DEV_PUBKEYS
+
 #endif /* OTA_KEYS_H */

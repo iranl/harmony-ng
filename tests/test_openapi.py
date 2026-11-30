@@ -297,6 +297,27 @@ class TestOpenApiCompliance(unittest.TestCase):
         self.assertIn("/api/rf/status-changed", doc["paths"])
         self.assertIn("x-websocket-messages", doc["paths"]["/ws"]["get"])
 
+    def test_openapi_dev_channel_fields(self):
+        """docs/API.md 2.4 and 7.1 in the spec: check and apply answer 403 (status auth_required) on
+        a development channel while authentication is off; the RF status slots carry ota_sent and
+        ota_available"""
+        try:
+            import yaml
+        except ImportError:
+            self.skipTest("PyYAML not installed")
+        with open(self.spec_path, "r", encoding="utf-8") as f:
+            paths = yaml.safe_load(f)["paths"]
+        for path, method in (("/api/update-check", "get"), ("/api/update-check", "post"), ("/api/update-apply", "post")):
+            r403 = paths[path][method]["responses"].get("403")
+            self.assertIsNotNone(r403, f"{method.upper()} {path}: 403")
+            self.assertEqual(r403["content"]["application/json"]["example"]["status"], "auth_required", f"{method.upper()} {path}")
+        rf = paths["/api/rf"]["get"]
+        self.assertIn("ota_sent", rf["description"])
+        self.assertIn("ota_available", rf["description"])
+        for slot in rf["responses"]["200"]["content"]["application/json"]["example"]["slots"]:
+            self.assertIn("ota_sent", slot)
+            self.assertIn("ota_available", slot)
+
     def test_openapi_contract_metadata(self):
         """OpenAPI root must have valid title, 3.1.x spec version, and matching firmware version."""
         self.assertEqual(self.spec.get("openapi"), "3.1.0", "Specification must be OpenAPI 3.1.0")

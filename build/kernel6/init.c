@@ -24,7 +24,7 @@
  * /rom, brings up USB host mode and mounts the stick, which init moves to /usb. Its data/ is the
  * overlay's upper layer and its cache/ becomes /cache, with the flash's /cache (now /flash) bound
  * over /cache/kernel6: the boot state stays on flash. Without the stick: the flash data and
- * /cache/kernel6/usb-missing, for which rc.sh starts no HarmonyNG (rescue).
+ * /cache/kernel6/usb-missing, for which rc.sh starts no Harmony-NG (rescue).
  *
  * Flash layout: the stock data and cache partitions are one JFFS2 partition, "data" (10 MB less
  * the 64 KB "state" block at its end). A JFFS2 mount reads the whole partition, so the stock
@@ -269,7 +269,7 @@ static int link_target_exists(const char *upper, const char *dir, const char *ta
 /* The system directories belong to the root file system: in the upper layer (not mounted yet)
  * an entry the root file system also has goes (stock-era copies, whiteouts that hide its
  * programs), and so does a link that points nowhere (stock links to /data/dropbearmulti).
- * What HarmonyNG adds there (its /usr/sbin/dropbear wrapper) stays. */
+ * What Harmony-NG adds there (its /usr/sbin/dropbear wrapper) stays. */
 static void clean_system_dirs(const char *upper) {
     static const char *const dirs[] = { "bin", "sbin", "usr/bin", "usr/sbin" };
     char path[512], low[512], target[256];
@@ -464,7 +464,7 @@ int main(void) {
     }
 #endif
     write_pending_root(PENDING_ROOT);
-    /* HarmonyNG's /cache/bin (first in PATH) may hold applet links of a BusyBox named modprobe
+    /* Harmony-NG's /cache/bin (first in PATH) may hold applet links of a BusyBox named modprobe
      * or depmod: they would hide the system's /sbin/modprobe, which follows modules.dep */
     {
         static const char *const shadow[] = { "/cache/bin/modprobe", "/cache/bin/depmod" };

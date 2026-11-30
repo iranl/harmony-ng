@@ -724,6 +724,7 @@ int http_api_system_handle(int client_fd, const char *method, const char *clean_
                     return 1;
                 }
                 if (new_auth_enabled != curr_auth_enabled) http_auth_drop_all_sessions();
+                ota_channel_drop_dev_if_auth_off();
                 cJSON_Delete(params);
 
                 cJSON *resp = cJSON_CreateObject();

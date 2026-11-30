@@ -62,6 +62,9 @@ static size_t g_current_step = 0;
 static uint64_t g_next_deadline_ms = 0;
 
 static orch_bg_step_t g_bg_queue[ORCH_MAX_STEPS];
+/* The key a step holds (see hold_press() below) */
+static void hold_release(void);
+static int hold_active(void);
 static size_t g_bg_len = 0;
 static uint64_t g_t_switched_step1 = 0;
 static uint64_t g_t_switched_step4 = 0;
@@ -186,7 +189,7 @@ static void set_state_ex(orch_state_t st, int emit) {
     snprintf(line, sizeof(line), "%s\n", orch_state_name(st));
     (void)atomic_file_write_str("/tmp/activity_state", line);
     if (!emit) return;
-    int sending = (g_queue_len > 0 || g_bg_len > 0) ? 1 : 0;
+    int sending = orch_is_sending(); /* a held key too, as GET /api/activity */
     if ((int)st == g_last_emitted_state && strcmp(g_current_act, g_last_emitted_act) == 0 &&
         strcmp(g_queued_act, g_last_emitted_queued) == 0 && sending == g_last_emitted_sending) return;
     g_last_emitted_state = (int)st;
@@ -379,7 +382,7 @@ static void orch_start_queued(void) {
 }
 
 int orch_is_sending(void) {
-    return g_queue_len > 0 || g_bg_len > 0;
+    return g_queue_len > 0 || g_bg_len > 0 || hold_active();
 }
 
 /* Returns a copy taken under the lock, one buffer per thread (as config_store.c does): a caller
@@ -412,6 +415,7 @@ void orch_cancel(void) {
 }
 
 static void cancel_locked(void) {
+    hold_release();
     hw_ir_cancel(IR_PORT_ALL);
     clear_activity_target();
     /* empty the queues first, so the state event below says nothing is being sent */
@@ -446,6 +450,7 @@ static void cancel_locked(void) {
 int orch_enqueue_steps(const orch_step_t *steps, size_t count) {
     if (count > ORCH_MAX_STEPS) return -1;
     queue_lock();
+    hold_release(); /* a key a step of the transition before still holds */
     memcpy(g_queue, steps, count * sizeof(orch_step_t));
     g_queue_len = count;
     g_current_step = 0;
@@ -509,9 +514,13 @@ static size_t orch_take_pending_tail(orch_step_t *out, size_t max) {
         orch_bg_step_t *b = &g_bg_queue[idx[i]];
         orch_step_t *s = &out[n++];
         *s = b->step;
-        /* the gap to the next one as it was planned; the step's own delay after the last */
+        /* the gap to the next one as it was planned; the step's own delay after the last. The gap
+         * runs from the press and already holds the step's hold, which orch_tick_locked() adds
+         * to the delay again: it is taken off here. */
         if (i + 1 < cnt && b->target_time_ms && g_bg_queue[idx[i + 1]].target_time_ms > b->target_time_ms) {
-            s->delay_ms = (uint32_t)(g_bg_queue[idx[i + 1]].target_time_ms - b->target_time_ms);
+            uint32_t gap = (uint32_t)(g_bg_queue[idx[i + 1]].target_time_ms - b->target_time_ms);
+            uint32_t hold = (s->type == STEP_ACT_DEVICE_CMD) ? hw_hold_clamp_ms((long)s->hold_ms) : 0;
+            s->delay_ms = gap > hold ? gap - hold : 1; /* 0 would be the default gap of 50 ms */
         }
         snprintf(s->description, sizeof(s->description), "Tail of the last switch: %.100s", b->step.description);
         b->executed = 1;
@@ -531,6 +540,99 @@ static size_t orch_take_pending_tail(orch_step_t *out, size_t max) {
     return n;
 }
 
+/* The keys steps hold (hold_ms > 0): pressed by execute_step(), kept down and released by
+ * hold_service() with the timing of hw_hold.c. One per device: a step that holds a key of a
+ * device releases the key that device still holds, while a background step after Switched may
+ * hold a key of another device at the same time. A cancel or a new transition releases them all.
+ * Infrared has one transmitter: a held infrared key also ends when another infrared command
+ * goes out (hw_action.h). Main loop only (orch_tick, under the queue lock). */
+#define ORCH_MAX_HOLDS 8
+static hw_hold_t g_held[ORCH_MAX_HOLDS];
+
+static void hold_release(void) {
+    for (int i = 0; i < ORCH_MAX_HOLDS; i++) {
+        if (!g_held[i].active) continue;
+        printf("[*] Orch: release held '%s' (device '%s')\n", g_held[i].command, g_held[i].target);
+        fflush(stdout);
+        hw_hold_release(&g_held[i]);
+    }
+}
+
+/* hub_btstack keeps one pressed key for all its hosts, and every key ends the one before. A
+ * Bluetooth hold releases the other Bluetooth holds first, so their release, later, does not end
+ * the new key. Asked per command, as the sender decides (an infrared device that names a
+ * Bluetooth host stays infrared, a combined device by its command's transport); the device by
+ * id or name, as the step names it. */
+static void hold_release_other_bt(const orch_step_t *step) {
+    if (!hw_device_command_is_bt(step->device_id, 0, step->command_name)) return;
+    for (int i = 0; i < ORCH_MAX_HOLDS; i++) {
+        if (!g_held[i].active || strcmp(g_held[i].target, step->device_id) == 0 ||
+            !hw_device_command_is_bt(g_held[i].target, g_held[i].match_mode, g_held[i].command)) continue;
+        printf("[*] Orch: release held '%s' (device '%s'): Bluetooth holds one key\n", g_held[i].command,
+               g_held[i].target);
+        fflush(stdout);
+        hw_hold_release(&g_held[i]);
+    }
+}
+
+static int hold_press(const orch_step_t *step) {
+    hold_release_other_bt(step);
+    hw_hold_t *slot = NULL;
+    for (int i = 0; i < ORCH_MAX_HOLDS && !slot; i++) {
+        if (g_held[i].active && strcmp(g_held[i].target, step->device_id) == 0) slot = &g_held[i];
+    }
+    for (int i = 0; i < ORCH_MAX_HOLDS && !slot; i++) {
+        if (!g_held[i].active) slot = &g_held[i];
+    }
+    if (!slot) { /* every slot holds a key: the one released soonest makes room */
+        slot = &g_held[0];
+        for (int i = 1; i < ORCH_MAX_HOLDS; i++) {
+            if (g_held[i].release_ms < slot->release_ms) slot = &g_held[i];
+        }
+    }
+    uint32_t hold = hw_hold_clamp_ms((long)step->hold_ms);
+    printf("[*] Orch: hold '%s' (device '%s') for %u ms\n", step->command_name, step->device_id, hold);
+    fflush(stdout);
+    return hw_hold_press(slot, step->device_id, 0, step->command_name, hold, get_now_ms()); /* id or name, as a tap */
+}
+
+static int hold_active(void) {
+    for (int i = 0; i < ORCH_MAX_HOLDS; i++) {
+        if (g_held[i].active) return 1;
+    }
+    return 0;
+}
+
+/* Keeps the held keys down, and releases each when its time is up; 1 while a key is held. The
+ * release of the last key, with nothing left to send, publishes sending false (a held key counts
+ * as sending, orch_is_sending()) and runs the check an activities change left for then. */
+static int hold_service(uint64_t now) {
+    int holding = 0, released = 0;
+    for (int i = 0; i < ORCH_MAX_HOLDS; i++) {
+        if (!g_held[i].active) continue;
+        char cmd[sizeof(g_held[i].command)], dev[sizeof(g_held[i].target)];
+        snprintf(cmd, sizeof(cmd), "%s", g_held[i].command);
+        snprintf(dev, sizeof(dev), "%s", g_held[i].target);
+        if (hw_hold_tick(&g_held[i], now)) {
+            holding = 1;
+        } else {
+            released = 1;
+            printf("[*] Orch: release held '%s' (device '%s')\n", cmd, dev);
+            fflush(stdout);
+        }
+    }
+    if (released && !holding && g_queue_len == 0 && g_bg_len == 0) {
+        pthread_mutex_lock(&g_act_lock);
+        set_state(g_state);
+        pthread_mutex_unlock(&g_act_lock);
+        if (g_recheck_current && !orch_is_busy()) {
+            g_recheck_current = 0;
+            orch_check_current_known();
+        }
+    }
+    return holding;
+}
+
 /* Sends one step; returns 0, or the negative result of the send (the command did not go out) */
 static int execute_step(const orch_step_t *step) {
     int rc = 0;
@@ -541,7 +643,9 @@ static int execute_step(const orch_step_t *step) {
         }
         break;
     case STEP_ACT_DEVICE_CMD:
-        if (step->device_id[0] && step->command_name[0]) {
+        if (step->device_id[0] && step->command_name[0] && step->hold_ms > 0) {
+            rc = hold_press(step); /* hold_service() releases it */
+        } else if (step->device_id[0] && step->command_name[0]) {
             rc = hw_device_command_send(step->device_id, step->command_name);
             if (rc != 0 && (strncmp(step->command_name, "0000 ", 5) == 0 ||
                             step->command_name[0] == 'F' || step->command_name[0] == 'f')) {
@@ -614,14 +718,28 @@ int orch_tick(void) {
     return r;
 }
 
+/* Moves the background steps planned after step pos (same anchor, not yet sent) by ms */
+static void bg_shift_after(size_t pos, uint32_t ms) {
+    pthread_mutex_lock(&g_bg_lock);
+    int anchor = pos < g_bg_len ? g_bg_queue[pos].anchor_step : 0;
+    for (size_t b = pos + 1; b < g_bg_len; b++) {
+        if (g_bg_queue[b].executed || g_bg_queue[b].anchor_step != anchor) continue;
+        g_bg_queue[b].relative_offset_ms += ms;
+        if (g_bg_queue[b].target_time_ms > 0) g_bg_queue[b].target_time_ms += ms;
+    }
+    pthread_mutex_unlock(&g_bg_lock);
+}
+
 static int orch_tick_locked(void) {
     uint64_t now = get_now_ms();
+    int holding = hold_service(now);
 
     /* Process background queue: each due step is claimed under the lock, then sent */
     if (g_bg_len > 0) {
         int any_pending = 0;
         for (;;) {
             orch_step_t due;
+            uint64_t due_target = 0;
             size_t pos = 0, len = 0;
             int found = 0;
             any_pending = 0;
@@ -631,6 +749,7 @@ static int orch_tick_locked(void) {
                 if (g_bg_queue[b].executed) continue;
                 if (!found && g_bg_queue[b].target_time_ms > 0 && now >= g_bg_queue[b].target_time_ms) {
                     due = g_bg_queue[b].step;
+                    due_target = g_bg_queue[b].target_time_ms;
                     g_bg_queue[b].executed = 1;
                     pos = b;
                     found = 1;
@@ -642,7 +761,17 @@ static int orch_tick_locked(void) {
             if (!found) break;
             printf("[*] Orch bg step %zu/%zu: %s (type=%d)\n", pos + 1, len, due.description, due.type);
             fflush(stdout);
-            execute_step(&due);
+            uint64_t start = get_now_ms();
+            int due_rc = execute_step(&due);
+            /* A held step's key goes down later than planned by how late the loop reached the step
+             * (another send waited its gap in this loop) and by the gap its own press waited, and
+             * hw_hold.c counts the hold from key down: the steps planned after it move by both, or
+             * the next one would go out before the release and end the held key (same transport). */
+            if (due_rc == 0 && due.type == STEP_ACT_DEVICE_CMD && due.hold_ms > 0) {
+                uint64_t late = start > due_target ? start - due_target : 0;
+                uint64_t shift = late + hw_last_send_wait_ms();
+                if (shift > 0) bg_shift_after(pos, shift > UINT32_MAX ? UINT32_MAX : (uint32_t)shift);
+            }
         }
         if (!any_pending) {
             pthread_mutex_lock(&g_bg_lock);
@@ -662,7 +791,7 @@ static int orch_tick_locked(void) {
     }
 
     if (g_queue_len == 0) {
-        return (g_bg_len > 0) ? 1 : 0;
+        return (g_bg_len > 0 || holding) ? 1 : 0;
     }
 
     if (now < g_next_deadline_ms) {
@@ -718,6 +847,9 @@ static int orch_tick_locked(void) {
          * and counting from before it shortened the gap to the next step (two equal commands
          * then fell under the dispatcher's same-button filter and the second was dropped). */
         uint32_t delay = step->delay_ms ? step->delay_ms : 50;
+        /* a held key: the delay runs from its release */
+        if (step_rc == 0 && step->type == STEP_ACT_DEVICE_CMD && step->hold_ms > 0)
+            delay += hw_hold_clamp_ms((long)step->hold_ms);
         g_next_deadline_ms = get_now_ms() + delay;
 
         if (g_progress_cb) {
@@ -825,6 +957,8 @@ static void orch_format_preview_json(const char *target_id,
             hw_device_command_transport_off(steps[i].device_id, 0, steps[i].command_name))
             cJSON_AddStringToObject(st, "notSent", "transport off");
         cJSON_AddNumberToObject(st, "delayMs", steps[i].delay_ms);
+        /* the key held before the delay runs; trueEndMs counts it */
+        if (steps[i].hold_ms > 0) cJSON_AddNumberToObject(st, "holdMs", hw_hold_clamp_ms((long)steps[i].hold_ms));
         cJSON_AddItemToArray(arr, st);
     }
     cJSON_AddItemToObject(pj, "steps", arr);
@@ -840,6 +974,8 @@ static void orch_format_preview_json(const char *target_id,
             hw_device_command_transport_off(bg_steps[i].step.device_id, 0, bg_steps[i].step.command_name))
             cJSON_AddStringToObject(st, "notSent", "transport off");
         cJSON_AddNumberToObject(st, "delayMs", bg_steps[i].step.delay_ms);
+        if (bg_steps[i].step.hold_ms > 0)
+            cJSON_AddNumberToObject(st, "holdMs", hw_hold_clamp_ms((long)bg_steps[i].step.hold_ms));
         cJSON_AddNumberToObject(st, "relativeOffsetMs", bg_steps[i].relative_offset_ms);
         cJSON_AddNumberToObject(st, "anchorStep", bg_steps[i].anchor_step);
         cJSON_AddItemToArray(bg_arr, st);

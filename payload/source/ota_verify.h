@@ -3,6 +3,8 @@
 
 #include <stddef.h>
 
+#include "ota_channel.h"
+
 /* Signed OTA manifests.
  *
  * A release publishes manifest.json (version + SHA-256 of every file) and manifest.json.sig:
@@ -15,15 +17,38 @@
 #define OTA_SIG_BYTES 64
 #define OTA_PUBKEY_BYTES 32
 
+/* Which key list a signature matched: the release keys or the development keys (ota_keys.h) */
+enum { OTA_CLASS_NONE = 0, OTA_CLASS_RELEASE, OTA_CLASS_DEV };
+
+
 /* Verify sig (64 bytes) over msg with the built-in release keys. Returns 1 when valid. */
 int ota_verify_signature(const unsigned char *msg, size_t len, const unsigned char *sig);
 
 /* Parse 128 hex characters (blanks and a trailing newline allowed) into 64 bytes. */
 int ota_parse_sig_hex(const char *text, unsigned char sig[OTA_SIG_BYTES]);
 
-/* Read manifest_path and sig_path, verify the signature. On success returns a malloc'd copy
- * of the manifest text (caller frees); NULL with err set otherwise. */
+/* The key list sig over msg verifies with: OTA_CLASS_RELEASE, OTA_CLASS_DEV or OTA_CLASS_NONE.
+ * The release keys are tried first. */
+int ota_signature_class(const unsigned char *msg, size_t len, const unsigned char *sig);
+
+/* Read manifest_path and sig_path, verify the signature and decide (ota_manifest_accept) for the
+ * Hub's update channel (ota_channel.h). On success returns a malloc'd copy of the manifest text
+ * (caller frees); NULL with err set otherwise. The only decision for update.sh (hub_util
+ * ota-verify) and the remote image (hub_rf): the two cannot disagree. */
 char *ota_load_signed_manifest(const char *manifest_path, const char *sig_path, char *err, size_t err_sz);
+
+/* The same for a given channel (NULL: the Hub's), with the key class in *klass_out */
+char *ota_load_signed_manifest_class(const char *manifest_path, const char *sig_path, const ota_channel_t *ch,
+                                     int *klass_out, char *err, size_t err_sz);
+
+/* Whether a verified manifest of key class klass installs on channel ch. Returns 0 when it does;
+ * -1 with err set otherwise. Rules:
+ *   - a "platform" other than this firmware's (HARMONY_OTA_PLATFORM) is refused on every channel;
+ *   - release key: accepted on every channel (a Hub can always go back to a release), unless the
+ *     manifest carries a "dev" object (the release pipeline never writes one);
+ *   - development key: only on a development channel, with "platform" present and a signed
+ *     "dev.channel" equal to the channel's canonical value (pr:317 never installs on pr:318). */
+int ota_manifest_accept(const char *manifest_text, int klass, const ota_channel_t *ch, char *err, size_t err_sz);
 
 /* SHA-256 of a file as 64 lowercase hex characters. Returns 0 on success. */
 int ota_file_sha256_hex(const char *path, char out_hex[65]);
@@ -37,5 +62,8 @@ int ota_manifest_check_file(const char *manifest_text, const char *key, const ch
 
 /* Number of release keys built in (0 = every manifest is refused). */
 int ota_key_count(void);
+
+/* Number of development keys built in (0 = every development build is refused). */
+int ota_dev_key_count(void);
 
 #endif /* OTA_VERIFY_H */

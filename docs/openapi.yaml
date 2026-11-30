@@ -172,6 +172,7 @@ paths:
           update_check: {reply: ack, fields: [repo, token, remote_version], description: As POST /api/update-check}
           update_status: {reply: ack, description: "As GET /api/update-status (same fields and role); reads the state only, runs nothing"}
           update_apply: {reply: ack, fields: [repo, token], description: As POST /api/update-apply}
+          update_channel: {reply: ack, fields: [channel, pr, branch], description: "As POST /api/update-channel (admin; development channels refused while authentication is off)"}
           activity_help: {reply: ack, fields: [activity, dry_run], description: As POST /api/activity/help}
           activity_help_answer: {reply: ack, fields: [device, "on"], description: As POST /api/activity/help/answer}
         pushed:
@@ -1579,6 +1580,7 @@ paths:
                     steps:
                       - {description: "Starting: PowerOn", type: 2, deviceId: "70321456", command: PowerOn, delayMs: 250}
                       - {description: Activity switched, type: 4, stepType: Switched, delayMs: 0}
+                    # a step with a hold also has holdMs: the key is held that long before its delay runs
                     backgroundSteps: []
         '400':
           description: No activity given (Missing activity parameter)
@@ -1786,8 +1788,8 @@ paths:
                 type: {type: string}
                 icon: {type: string}
                 order: {type: integer, description: "Display Order. Left out, an existing activity keeps its order and a new one is put after the highest (99 at most)"}
-                startSequence: {type: array}
-                stopSequence: {type: array}
+                startSequence: {type: array, items: {type: object, properties: {type: {type: string, enum: [Command, BTCommand, Delay, Switched]}, deviceId: {type: string}, command: {type: string}, delay: {type: integer, minimum: 0, maximum: 120000, description: "ms after the step (after the release when the key is held)"}, hold: {type: integer, minimum: 0, maximum: 10000, description: "Command steps: ms the key is held; 0 or left out, a tap"}}}}
+                stopSequence: {type: array, items: {type: object, properties: {type: {type: string, enum: [Command, BTCommand, Delay, Switched]}, deviceId: {type: string}, command: {type: string}, delay: {type: integer, minimum: 0, maximum: 120000, description: "ms after the step (after the release when the key is held)"}, hold: {type: integer, minimum: 0, maximum: 10000, description: "Command steps: ms the key is held; 0 or left out, a tap"}}}}
                 deviceIds: {type: array, items: {type: string}, description: "Devices of the activity (also accepted as devices)"}
             example:
               id: "123456"
@@ -1853,7 +1855,7 @@ paths:
       tags:
         - Activities
       summary: Test sequence execution
-      description: Runs the steps one after the other before answering. Each step waits its delay, at most 3 s; at most 64 steps.
+      description: Runs the steps one after the other before answering. Each step waits its delay, at most 3 s, and a Command step with a hold keeps its key down that long first (at most 10 s); at most 64 steps, and the steps left after 300 s are not sent.
       requestBody:
         required: true
         content:
@@ -1870,6 +1872,10 @@ paths:
                 - type: Command
                   deviceId: "70321456"
                   command: PowerToggle
+                - type: Command
+                  deviceId: "70321456"
+                  command: VolumeUp
+                  hold: 2000
                 - type: Delay
                   delay: 500
       responses:
@@ -2685,6 +2691,10 @@ paths:
         equad_id (the CC2544's EquadID for the slot, null when not known: 16417 = 0x4021
         touchscreen remotes, 16414 = 0x401E Smart Control, 16422 / 16423 Companion). A touchscreen
         remote is unknown until it reports its skin id. docs/API.md 7.1.
+        Per slot, ota_sent is the full version the last RF update sent while the remote's
+        three-field report matches its first three fields (a development build has a fourth),
+        else null; ota_available is true when the Hub's remote image is offered to the remote
+        (newer, or another version when either side is a development build). docs/API.md 2.4, 7.1.
         An address that is not known is the string "None". sync_pending_diff is a text for the
         user; it has a value also while sync_pending is false.
         When hub_rf does not run, hub_daemon answers this route, and every other /api/rf/*
@@ -2733,6 +2743,8 @@ paths:
                     has_screen: false
                     supports_ota: false
                     sw_version: "N/A"
+                    ota_sent: null
+                    ota_available: false
                     config_version: 0
                     battery:
                       percent: 95
@@ -2765,6 +2777,8 @@ paths:
                     has_screen: true
                     supports_ota: true
                     sw_version: "v2.0.2"
+                    ota_sent: null
+                    ota_available: true
                     remote_id: "20141001120000-000002"
                     config_version: 3
                     battery:
@@ -4064,7 +4078,7 @@ paths:
         Linux 6.18 system: an ext4 USB stick (Hub USB port in host mode) holds the Hub's data and
         cache; the flash keeps the boot state and the data as at the set-up. mode is flash, usb
         (device, total_kb and free_kb describe the stick) or usb-missing (set up, stick not there
-        at boot: rescue mode, no HarmonyNG). disks lists the USB disks the Hub sees (host mode
+        at boot: rescue mode, no Harmony-NG). disks lists the USB disks the Hub sees (host mode
         only, see scan).
       responses:
         '200':
@@ -4195,7 +4209,7 @@ paths:
                     description: Last output line of update.sh (running only, when it has one; untranslated)
                   update_target:
                     type: string
-                    description: Version installed, while the services restart (restarting only; equal to current_version for a repair of the running version)
+                    description: Version installed, while the services restart (restarting only; equal to current_version for a repair of the running version, lower than it when going back from a development build)
                   update_error:
                     type: string
                     description: First error line of update.sh, the cause (failed only, untranslated)
@@ -4210,15 +4224,49 @@ paths:
                     description: The next major release named by VERSION_V4 on the v3 branch (release bundle only), else empty
                   channel:
                     type: string
-                    enum: [stable, beta]
-                    description: The update channel (POST /api/update-channel)
+                    enum: [stable, beta, nightly, pr, branch]
+                    description: The update channel (POST /api/update-channel); nightly, pr and branch are development channels (docs/API.md 2.4)
+                  channel_value:
+                    type: string
+                    description: The canonical channel value (stable, beta, nightly, pr:317, branch:fix-x)
+                  channel_pr:
+                    type: [integer, "null"]
+                    description: The pull request of a pr channel, else null
+                  channel_branch:
+                    type: [string, "null"]
+                    description: The branch folder name of a branch channel, else null
+                  dev_channel_available:
+                    type: boolean
+                    description: The firmware has a development key (it can follow development builds)
+                  dev_channel_allowed:
+                    type: boolean
+                    description: A development channel may be chosen now (a development key and authentication on)
+                  dev_channel_refusal:
+                    type: [string, "null"]
+                    description: Why a development channel is refused now, else null
+                  build:
+                    type: object
+                    description: The build this firmware is (compile time)
+                    properties:
+                      kind: {type: string, enum: [release, nightly, pr, branch]}
+                      dev: {type: boolean, description: "A development build (its version has a fourth field)"}
+                      pr: {type: [integer, "null"]}
+                      branch: {type: [string, "null"]}
+                      commit: {type: string}
+                      version: {type: string}
 
   /api/update-channel:
     post:
       tags:
         - Updates & Maintenance
       summary: Choose the update channel
-      description: stable (full releases, branch ota4) or beta (also pre-releases and drafts, branch ota-beta). Admin only.
+      description: >-
+        stable (full releases, branch ota4), beta (also pre-releases and drafts, branch ota-beta),
+        or a development channel: nightly, pr with a pull request number, branch with a branch
+        folder name, or the value itself (pr:317). Development channels need a development key in
+        the firmware (400 without) and authentication on (403 while it is off). 409 while an
+        update runs. A change writes the one-shot marker of a development channel and drops the
+        last check. Admin only; also the command-channel action update_channel (docs/API.md 2.2, 2.4).
       requestBody:
         content:
           application/json:
@@ -4228,7 +4276,14 @@ paths:
               properties:
                 channel:
                   type: string
-                  enum: [stable, beta]
+                  description: "stable, beta, nightly, pr, branch, or a value such as pr:317 or branch:fix-x"
+                pr:
+                  type: integer
+                  minimum: 1
+                  maximum: 999999
+                branch:
+                  type: string
+                  description: "A published branch folder name: 1-64 of A-Z a-z 0-9 . _ -, starting with a letter or a digit, no .."
       responses:
         '200':
           description: Channel set
@@ -4236,9 +4291,54 @@ paths:
             application/json:
               example:
                 ok: true
-                channel: beta
+                channel: pr
+                channel_value: "pr:317"
+                channel_pr: 317
+                channel_branch: null
         '400':
-          description: Not stable or beta
+          description: Not a channel, or a development channel without a development key in the firmware
+        '403':
+          description: A development channel while authentication is off (every LAN client is an admin then)
+        '409':
+          description: An update runs or the services restart after one
+
+  /api/update-dev-builds:
+    get:
+      tags:
+        - Updates & Maintenance
+      summary: The published development builds
+      description: >-
+        The nightly, pull request and branch builds of index.json on branch ota-dev for this
+        Hub's platform, every field checked (the list is not signed). Titles are text from anyone:
+        show them as text. Admin only; 403 while authentication is off, 400 without a development
+        key (docs/API.md 2.4).
+      responses:
+        '200':
+          description: The builds
+          content:
+            application/json:
+              example:
+                ok: true
+                platform: v4
+                builds:
+                  - kind: pr
+                    channel: "pr:317"
+                    pr: 317
+                    folder: null
+                    branch: null
+                    title: "fix(rf): an example"
+                    version: "4.0.0.58"
+                    sha: "0123456789abcdef0123456789abcdef01234567"
+                    built_at: "2026-11-29T02:30:00Z"
+                    size: 9000000
+                    installed: false
+                    selected: true
+        '400':
+          description: No development key in this firmware
+        '403':
+          description: Authentication is off, or a user-role account
+        '502':
+          description: The list could not be fetched or is not valid
 
   /api/update-check:
     get:
@@ -4262,6 +4362,15 @@ paths:
                 release_url: "https://github.com/iranl/harmony-ng/releases/tag/v2.1.1"
                 next_major_version: ""
                 channel: stable
+        '403':
+          description: The Hub follows a development channel (nightly, pr, branch) while authentication is off (every LAN client is an admin then); nothing is checked or started (docs/API.md 2.4)
+          content:
+            application/json:
+              example:
+                ok: false
+                status: auth_required
+                error: "Enable authentication before using a development build channel: a development build runs untested code as root on the Hub"
+                channel: nightly
     post:
       tags:
         - Updates & Maintenance
@@ -4301,6 +4410,15 @@ paths:
                 release_url: "https://github.com/iranl/harmony-ng/releases/tag/v2.1.1"
                 next_major_version: ""
                 channel: stable
+        '403':
+          description: The Hub follows a development channel (nightly, pr, branch) while authentication is off (every LAN client is an admin then); nothing is checked or started (docs/API.md 2.4)
+          content:
+            application/json:
+              example:
+                ok: false
+                status: auth_required
+                error: "Enable authentication before using a development build channel: a development build runs untested code as root on the Hub"
+                channel: nightly
 
   /api/update-apply:
     post:
@@ -4330,6 +4448,15 @@ paths:
                 ok: false
                 status: busy
                 error: A software update is already running
+        '403':
+          description: The Hub follows a development channel (nightly, pr, branch) while authentication is off (every LAN client is an admin then); nothing is checked or started (docs/API.md 2.4)
+          content:
+            application/json:
+              example:
+                ok: false
+                status: auth_required
+                error: "Enable authentication before using a development build channel: a development build runs untested code as root on the Hub"
+                channel: nightly
       requestBody:
         required: false
         description: |
