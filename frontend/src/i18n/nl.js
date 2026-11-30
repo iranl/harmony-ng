@@ -1405,8 +1405,4 @@ export default {
     "bt_pin_wrong": "{name} accepteerde de ingevoerde code niet. De koppelmodus staat nog aan: start het koppelen opnieuw op het apparaat en voer de getoonde code in.",
     "bt_pair_select_device": "Apparaat om de host aan te koppelen",
     "btkey_cat_ps3": "PlayStation 3 (BD-afstandsbediening)",
-    "memory": "Geheugen",
-    "zram": "ZRAM",
-    "available": "Beschikbaar",
-    "not_available": "Niet beschikbaar",
 };

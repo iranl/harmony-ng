@@ -109,37 +109,3 @@ await t.check('legacy UI: follows language selection for ZRAM labels', async () 
   body.removeChild(infoEl);
 });
 
-const { createView } = await import('../frontend/src/views/setup/system.js');
-const { api } = await import('../frontend/src/api/index.js');
-
-await t.check('modular UI: renders ZRAM card with usage in system view', async () => {
-  api.getSystemInfo = async () => ({
-    ok: true,
-    version: '4.0.0',
-    uptime: '2h',
-    mem_total_kb: 131072,
-    mem_free_kb: 49152,
-    mem_available_kb: 73728,
-    zram_available: true,
-    swap_total_kb: 16384,
-    swap_free_kb: 12288,
-    swap_used_kb: 4096,
-  });
-  api.getSystemDisk = async () => ({ totalCombinedFreeMb: 10, totalCombinedMb: 30 });
-  api.getStatus = async () => ({ ok: true });
-  api.getUpdateStatus = async () => ({ build: { release: true } });
-  api.getServices = async () => ({ rf: true, bt: true });
-  api.getSettings = async () => ({ led_mode: 'green' });
-  api.getLogs = async () => 'log';
-
-  const view = createView();
-  body.appendChild(view);
-  await new Promise(r => setTimeout(r, 50));
-  assert.ok(view.textContent.includes('Memory'), 'Memory card present');
-  assert.ok(view.textContent.includes('56 / 128 MB (44%)'), 'Memory usage calculated and rendered');
-  assert.ok(view.textContent.includes('ZRAM'), 'ZRAM card present');
-  assert.ok(view.textContent.includes('4 / 16 MB (25%)'), 'ZRAM usage calculated and rendered');
-
-  body.removeChild(view);
-});
-

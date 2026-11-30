@@ -1405,8 +1405,4 @@ export default {
     "bt_pin_wrong": "{name} non ha accettato il codice inserito. La modalità di associazione è ancora attiva: riavvia l'associazione sul dispositivo e inserisci il codice mostrato.",
     "bt_pair_select_device": "Dispositivo da collegare all'host",
     "btkey_cat_ps3": "PlayStation 3 (telecomando BD)",
-    "memory": "Memoria",
-    "zram": "ZRAM",
-    "available": "Disponibile",
-    "not_available": "Non disponibile",
 };
