@@ -18,8 +18,8 @@ mkdir -p "$TMP_DIR" "$REPO_ROOT/payload/bin" "$REPO_ROOT/remote/bin"
 # The date in the banner ("BusyBox v1.36.1 (<date>)") was the only part of the binary that changed
 # from one release build to the next, so every release shipped a "new" busybox. It is fixed here
 # (SOURCE_DATE_EPOCH would not do: BusyBox's kconfig then prints the zone as GMT, not UTC). This
-# date is v3.1.0's: on the v3 line the static MIPS build gives the v3.1.0 binary (md5
-# e002f39105df25fc5406be16c69ac0fd). Change it only together with BB_VER or the configuration.
+# date is for the v4.0.0 kernel 6 line (deterministic builds with applet pruning). Change it only
+# together with BB_VER or the configuration.
 BB_BUILD_STAMP="2026-11-30 08:00:00 UTC"
 
 # pin_build_stamp: in an unpacked source tree (current directory), stop the build if it fails

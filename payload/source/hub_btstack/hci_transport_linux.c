@@ -158,31 +158,28 @@ static int hci_transport_linux_open(void) {
         fcntl(hci_socket, F_SETFD, FD_CLOEXEC);
         fcntl(hci_socket, F_SETFL, fcntl(hci_socket, F_GETFL, 0) | O_NONBLOCK);
 
-        // Try HCI_CHANNEL_USER first (exclusive access without kernel L2CAP/ACL interference).
-        // The kernel requires the device to be down before bind().
-        ioctl(hci_socket, HCIDEVDOWN, hci_transport_config_linux->device_id);
-
+        // On legacy Linux 2.6.31, HCI_CHANNEL_USER does not exist (sockaddr_hci has no channel field),
+        // and binding after HCIDEVDOWN leaves the device down. Use HCI_CHANNEL_RAW with HCIDEVUP.
+        // On modern kernels (Linux 3.x+ / 6.x), use HCI_CHANNEL_USER (exclusive access without kernel
+        // L2CAP/ACL interference). The kernel requires the device to be down before bind().
         memset(&addr, 0, sizeof(addr));
         addr.hci_family = AF_BLUETOOTH;
         addr.hci_dev = (unsigned short)hci_transport_config_linux->device_id;
-        addr.hci_channel = HCI_CHANNEL_USER;
 
-        if (bind(hci_socket, (struct sockaddr *)&addr, sizeof(addr)) == 0) {
-            bound = 1;
-            is_user_channel = 1;
-            break;
-        }
-
-        // Fallback to HCI_CHANNEL_RAW only on legacy kernels (e.g. Linux 2.6.31 where USER channel is unsupported).
-        // On modern kernels (Linux 3.x+ / 6.x), keep retrying USER channel; RAW channel allows kernel
-        // L2CAP/ACL to interfere with BTstack and causes dropped links.
         if (is_linux_2_6) {
             ioctl(hci_socket, HCIDEVUP, hci_transport_config_linux->device_id);
             addr.hci_channel = HCI_CHANNEL_RAW;
-
             if (bind(hci_socket, (struct sockaddr *)&addr, sizeof(addr)) == 0) {
                 bound = 1;
                 is_user_channel = 0;
+                break;
+            }
+        } else {
+            ioctl(hci_socket, HCIDEVDOWN, hci_transport_config_linux->device_id);
+            addr.hci_channel = HCI_CHANNEL_USER;
+            if (bind(hci_socket, (struct sockaddr *)&addr, sizeof(addr)) == 0) {
+                bound = 1;
+                is_user_channel = 1;
                 break;
             }
         }

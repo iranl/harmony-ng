@@ -91,6 +91,20 @@ static uint64_t ir_hold_now_ms(void) {
     return (uint64_t)ts.tv_sec * 1000ULL + (uint64_t)ts.tv_nsec / 1000000ULL;
 }
 
+/* A timed hold's length for the next press of this thread (hw_ir_hold_next_press_for()) */
+static __thread uint32_t s_ir_next_press_hold_ms;
+
+void hw_ir_hold_next_press_for(uint32_t hold_ms) {
+    s_ir_next_press_hold_ms = hold_ms;
+}
+
+/* How long the last send of this thread waited before it went out (hw_last_send_wait_ms()) */
+static __thread uint32_t s_send_wait_ms;
+
+uint32_t hw_last_send_wait_ms(void) {
+    return s_send_wait_ms;
+}
+
 /* s_ir_hold.lock held on entry and on return; returns when a key is handed over */
 static void ir_hold_wait_for_key(void) {
     while (!s_ir_hold.active) pthread_cond_wait(&s_ir_hold.changed, &s_ir_hold.lock);
@@ -192,6 +206,11 @@ static int ir_hold_press(const char *key, uint8_t *blob, size_t blob_len, uint8_
     s_ir_hold.ports = ports;
     s_ir_hold.min_parts = min_parts;
     s_ir_hold.deadline_ms = ir_hold_now_ms() + HW_IR_HOLD_DEADLINE_MS;
+    /* a timed hold plays until its release is due even when its holds come late; counted from
+     * now, the hand-over, after the gap the send waited before the press */
+    if (!released && s_ir_next_press_hold_ms)
+        s_ir_hold.deadline_ms += s_ir_next_press_hold_ms;
+    s_ir_next_press_hold_ms = 0;
     s_ir_hold.stop = released ? 1 : 0;
     s_ir_hold.job++;
     if (job_out) *job_out = s_ir_hold.job;
@@ -210,12 +229,13 @@ static int ir_hold_wait_job(unsigned job) {
     return rc;
 }
 
-/* The hold of the key that is playing: it goes on for another HW_IR_HOLD_DEADLINE_MS. A hold
- * for any other key, or for none, does nothing. */
+/* The hold of the key that is playing: it goes on for at least another HW_IR_HOLD_DEADLINE_MS
+ * (a timed hold's later deadline stays). A hold for any other key, or for none, does nothing. */
 static void ir_hold_heartbeat(const char *key) {
     pthread_mutex_lock(&s_ir_hold.lock);
     if (s_ir_hold.active && !s_ir_hold.stop && key && strcmp(s_ir_hold.key, key) == 0) {
-        s_ir_hold.deadline_ms = ir_hold_now_ms() + HW_IR_HOLD_DEADLINE_MS;
+        uint64_t d = ir_hold_now_ms() + HW_IR_HOLD_DEADLINE_MS;
+        if (d > s_ir_hold.deadline_ms) s_ir_hold.deadline_ms = d;
     }
     pthread_mutex_unlock(&s_ir_hold.lock);
 }
@@ -441,6 +461,18 @@ static void device_id_text(const cJSON *dev, char *out, size_t len) {
     out[0] = '\0';
     if (j_id && cJSON_IsNumber(j_id)) snprintf(out, len, "%ld", (long)j_id->valuedouble);
     else if (j_id && cJSON_IsString(j_id) && j_id->valuestring) snprintf(out, len, "%s", j_id->valuestring);
+}
+
+/* The other name a remote key may be saved under (a device with "Select" and no "OK") */
+static const char *command_alt_name(const char *command) {
+    static const char *const pairs[][2] = {
+        {"OK", "Select"},   {"Select", "OK"},     {"Enter", "Select"},      {"Back", "Return"},
+        {"Return", "Back"}, {"Stop", "Pause"},    {"ChannelUp", "PageUp"},  {"ChannelDown", "PageDown"},
+    };
+    for (size_t i = 0; i < sizeof(pairs) / sizeof(pairs[0]); i++) {
+        if (strcasecmp(command, pairs[i][0]) == 0) return pairs[i][1];
+    }
+    return NULL;
 }
 
 /*
@@ -777,15 +809,7 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode, 
     cJSON *cmds = cJSON_GetObjectItemCaseSensitive(target_dev, "commands");
     cJSON *target_cmd = NULL;
 
-    const char *alt = NULL;
-    if (strcasecmp(command, "OK") == 0) alt = "Select";
-    else if (strcasecmp(command, "Select") == 0) alt = "OK";
-    else if (strcasecmp(command, "Enter") == 0) alt = "Select";
-    else if (strcasecmp(command, "Back") == 0) alt = "Return";
-    else if (strcasecmp(command, "Return") == 0) alt = "Back";
-    else if (strcasecmp(command, "Stop") == 0) alt = "Pause";
-    else if (strcasecmp(command, "ChannelUp") == 0) alt = "PageUp";
-    else if (strcasecmp(command, "ChannelDown") == 0) alt = "PageDown";
+    const char *alt = command_alt_name(command);
 
     if (cmds && cJSON_IsArray(cmds)) {
         cJSON *c_elem = NULL;
@@ -971,6 +995,12 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode, 
             uint64_t wait_ms = (uint64_t)req_delay - elapsed;
             usleep((useconds_t)(wait_ms * 1000));
         }
+    }
+    /* the wait for a send in progress and the gap: a timed hold starts its time after them */
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    {
+        uint64_t sent_ms = (uint64_t)ts.tv_sec * 1000ULL + (uint64_t)ts.tv_nsec / 1000000ULL;
+        s_send_wait_ms = sent_ms > arrival_ms ? (uint32_t)(sent_ms - arrival_ms) : 0;
     }
 
     int is_ble_adv = (strncmp(keycode_str, BLE_ADV_KEYCODE_PREFIX, BLE_ADV_KEYCODE_PREFIX_LEN) == 0);
@@ -1240,6 +1270,7 @@ int hw_device_command_needs_value(const char *target, int match_mode, const char
 }
 
 static int hw_device_command_send_match(const char *target, int match_mode, const char *command, int action, int value) {
+    s_send_wait_ms = 0;
     if (!target || !command) return -1;
 
     /* The shared device list (no copy per key): a save meanwhile publishes a new one and leaves
@@ -1315,15 +1346,7 @@ static int device_command_exists_in(const cJSON *root, const char *target, int m
 
     cJSON *cmds = cJSON_GetObjectItemCaseSensitive(target_dev, "commands");
     if (cmds && cJSON_IsArray(cmds)) {
-        const char *alt = NULL;
-        if (strcasecmp(command, "OK") == 0) alt = "Select";
-        else if (strcasecmp(command, "Select") == 0) alt = "OK";
-        else if (strcasecmp(command, "Enter") == 0) alt = "Select";
-        else if (strcasecmp(command, "Back") == 0) alt = "Return";
-        else if (strcasecmp(command, "Return") == 0) alt = "Back";
-        else if (strcasecmp(command, "Stop") == 0) alt = "Pause";
-        else if (strcasecmp(command, "ChannelUp") == 0) alt = "PageUp";
-        else if (strcasecmp(command, "ChannelDown") == 0) alt = "PageDown";
+        const char *alt = command_alt_name(command);
 
         const cJSON *c_elem = NULL;
         cJSON_ArrayForEach(c_elem, cmds) {
@@ -1357,6 +1380,54 @@ int hw_device_command_transport_off(const char *target, int match_mode, const ch
     }
     release_device_list(&snap);
     return off;
+}
+
+/* The send path's choice of transport, for one command: 1 when it goes to hub_btstack. A combined
+ * device by the command's transport; any other device as hw_device_command_send_action() picks it:
+ * a plugin, network or BLE advertising command first, then a BT device, a HID: code or a link
+ * command. An infrared device that names a Bluetooth host (bdaddr) is not Bluetooth, nor is a
+ * command the device does not have (the sender refuses it). */
+static int device_command_is_bt(const cJSON *dev, const char *command) {
+    const cJSON *cmds = cJSON_GetObjectItemCaseSensitive(dev, "commands");
+    if (!cJSON_IsArray(cmds)) cmds = NULL;
+    const char *alt = command_alt_name(command);
+    const cJSON *cmd = NULL, *c = NULL;
+    cJSON_ArrayForEach(c, cmds) {
+        const cJSON *cn = cJSON_GetObjectItemCaseSensitive(c, "name");
+        if (!cJSON_IsString(cn) || !cn->valuestring) continue;
+        if (strcasecmp(cn->valuestring, command) == 0) { cmd = c; break; }
+        if (!cmd && alt && strcasecmp(cn->valuestring, alt) == 0) cmd = c;
+    }
+    /* a command the device does not have is refused by the sender (-6): nothing goes out */
+    if (!cmd) return 0;
+    if (device_is_combined(dev)) return device_command_transport(dev, cmd) == DEV_TR_BT;
+
+    char plugin_id[64];
+    if (plugin_mgr_device_plugin_id(dev, plugin_id, sizeof(plugin_id)) || net_device_kind(dev)) return 0;
+    const cJSON *kc = cmd ? cJSON_GetObjectItemCaseSensitive(cmd, "keyCode") : NULL;
+    if (!cJSON_IsString(kc) || !kc->valuestring[0]) kc = cmd ? cJSON_GetObjectItemCaseSensitive(cmd, "raw") : NULL;
+    const char *code = cJSON_IsString(kc) && kc->valuestring ? kc->valuestring : "";
+    if (strncasecmp(code, "PLUGIN:", 7) == 0 ||
+        strncmp(code, BLE_ADV_KEYCODE_PREFIX, BLE_ADV_KEYCODE_PREFIX_LEN) == 0) return 0;
+
+    const cJSON *type = cJSON_GetObjectItemCaseSensitive(dev, "type");
+    if (cJSON_IsString(type) && type->valuestring &&
+        (strcasecmp(type->valuestring, "BT") == 0 || strcasestr(type->valuestring, "bluetooth"))) return 1;
+    return strncasecmp(code, "HID:", 4) == 0 || strncasecmp(code, "G:HID", 5) == 0 ||
+           strcasecmp(command, "Connect") == 0 || strcasecmp(command, "Disconnect") == 0 ||
+           strcasecmp(command, "BT_CONNECT") == 0 || strcasecmp(command, "BT_DISCONNECT") == 0;
+}
+
+int hw_device_command_is_bt(const char *target, int match_mode, const char *command) {
+    if (!target || !target[0] || !command || !command[0]) return 0;
+    struct cfg_snap *snap = NULL;
+    const cJSON *root = get_device_list_acquire(&snap);
+    if (!root) return 0;
+    const cJSON *devs = cJSON_GetObjectItemCaseSensitive(root, "devices");
+    const cJSON *dev = cJSON_IsArray(devs) ? find_device(devs, target, match_mode, NULL, 0) : NULL;
+    int bt = dev ? device_command_is_bt(dev, command) : 0;
+    release_device_list(&snap);
+    return bt;
 }
 
 int hw_device_command_exists(const char *target, int match_mode, const char *command) {

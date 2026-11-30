@@ -180,13 +180,14 @@ def ready_to_go(target: str, ssh_opts: list[str], scp_opts: list[str], remote_ha
             if res.returncode != 0:
                 problems.append((f"Copying {local_bb.name} to the remote's /tmp failed: {res.stderr.decode(errors='replace').strip()}",
                                  "Check the USB connection and free space on /tmp"))
-        except OSError as e:
-            problems.append((f"Reading {local_bb.name} failed: {e}", "Rebuild BusyBox with ./build/build_busybox.sh arm"))
+        except (OSError, subprocess.TimeoutExpired) as e:
+            problems.append((f"Copying {local_bb.name} to the remote's /tmp failed: {e}",
+                             "Check the USB connection and free space on /tmp"))
     bb = CHECK_BUSYBOX if staged else "/data/busybox"
 
     # tar lists the probe archive from stdin; df's output follows its marker line
     probe = (
-        "export PATH=/data:/tmp:$PATH; "
+        "export PATH=/data:$PATH; "
         "[ -x /data/dropbearmulti ] && { [ -e /tmp/scp ] || ln -sf /data/dropbearmulti /tmp/scp 2>/dev/null; true; }; " +
         (f"chmod 755 {bb} 2>/dev/null; " if staged else "") +
         "echo arch=$(uname -m); "
@@ -196,7 +197,12 @@ def ready_to_go(target: str, ssh_opts: list[str], scp_opts: list[str], remote_ha
         f"{bb} df -k /data 2>/dev/null || df -k /data 2>/dev/null; "
         f"rm -f {CHECK_BUSYBOX}"
     )
-    res = subprocess.run(["ssh"] + ssh_opts + [target, probe], input=probe_archive(), capture_output=True, timeout=30)
+    try:
+        res = subprocess.run(["ssh"] + ssh_opts + [target, probe], input=probe_archive(), capture_output=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        problems.append((f"The check could not connect to the remote: {e}",
+                         "Check the USB connection and SSH key, then run the deployment again"))
+        return {}, problems
     facts: dict[str, list[str]] = {}
     out = res.stdout.decode(errors="replace").splitlines()
     for i, line in enumerate(out):

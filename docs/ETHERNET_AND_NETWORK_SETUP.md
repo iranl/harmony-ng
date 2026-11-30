@@ -10,7 +10,7 @@ Stock Logitech firmware permanently restricts the Harmony Hub to 2.4 GHz Wi-Fi (
 
 **Harmony-NG** introduces a dynamic USB host subsystem and network watchdog:
 - **Standard Harmony Hub (USB Host Mode)**:
-  - Dynamically switches the USB controller to host mode (`start_usb_eth.sh` unloads the gadget drivers and loads `ehci-hcd`). On legacy Linux 2.6.31, it registers the dormant `ar7240-ehci.0` platform device via `register_ehci` (`hub_util` applet); on Linux 6.18, USB host mode and high-speed EHCI are natively probed via upstream Device Tree.
+  - Dynamically switches the USB controller to host mode (`start_usb_eth.sh` unloads the gadget drivers and loads `ehci-hcd`). On legacy Linux 2.6.31, it registers the dormant `ar7240-ehci.0` platform device via `register_ehci`; on Linux 6.18, USB host mode and high-speed EHCI are natively probed via upstream Device Tree.
   - Requires an **OTG Micro-USB Ethernet Adapter with Power Cable** to provide both 5V DC power and a 10/100 Mbps RJ45 port.
 - **Harmony Hub Pro 2400 (Native Onboard RJ45 & PoE)**:
   - Features a dedicated onboard Atheros GMAC interface (**`eth1`**) wired to a physical RJ45 port with 802.3af Power-over-Ethernet (PoE) hardware.
@@ -20,7 +20,7 @@ Stock Logitech firmware permanently restricts the Harmony Hub to 2.4 GHz Wi-Fi (
   - **Ethernet Connected (Link Up)**: All traffic immediately migrates to Ethernet (`eth1` on Pro 2400; on a standard Hub the USB adapter's interface, usually `eth2`: `network_manager.sh` never takes `eth0` or `eth1` as a USB adapter). Subnet routes and default gateway are switched to the wired interface.
   - **Ethernet Disconnected (Cable Unplugged / Switch Off)**: Traffic automatically falls back to 2.4 GHz Wi-Fi (`ath0`) without dropping daemon services or activities: within a few seconds with a static address (the monitor notices the lost link at its next 3-second check), and after a new DHCP lease in DHCP mode (the monitor waits up to 10 more seconds for it).
 - **Unified Static IP Handover**: When configured with a static IP, the Hub maintains the **exact same IP address** across both Ethernet and Wi-Fi. Upon link handover, gratuitous ARP frames (`arping -U -A`) notify your home router and switches instantly, keeping all open Home Assistant, MQTT, WebSocket, and REST connections alive with zero reconnection delay.
-- **MIPS Big-Endian Offload Correction (`eth_fix`)**: On legacy Linux 2.6.31, the Hub's MIPS 24Kc big-endian architecture causes hardware TX checksum corruption in vendor USB Ethernet drivers (such as Realtek `r8152.ko`). Harmony-NG includes a dedicated userspace helper ([`eth_fix`](../payload/source/hub_util.c)) that automatically disables buggy hardware offloads via `SIOCETHTOOL` ioctl so that the Linux kernel computes 100% compliant TCP/UDP checksums in software. (On Linux 6.18, upstream drivers manage offloads natively without requiring `eth_fix`).
+- **MIPS Big-Endian Offload Correction (`eth_fix`)**: On legacy Linux 2.6.31, the Hub's MIPS 24Kc big-endian architecture causes hardware TX checksum corruption in vendor USB Ethernet drivers (such as Realtek `r8152.ko`). Harmony-NG includes a dedicated userspace helper (`eth_fix`) that automatically disables buggy hardware offloads via `SIOCETHTOOL` ioctl so that the Linux kernel computes 100% compliant TCP/UDP checksums in software. (On Linux 6.18, upstream drivers manage offloads natively without requiring `eth_fix`).
 
 ---
 
