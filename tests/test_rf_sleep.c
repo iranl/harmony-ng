@@ -98,6 +98,16 @@ int main(void) {
     CHECK(rf_sleep_status_from_http(-1, NULL, &m) == RF_SLEEP_FAILED, "no answer: failed");
     CHECK(rf_sleep_status_from_http(200, "not json", &m) == RF_SLEEP_FAILED, "a broken answer: failed");
 
+    /* Both messages pass the frame check, or the radio drops them before any handler sees them */
+    uint8_t raw[32] = {0};
+    raw[0] = 0x12; raw[2] = 0x40;
+    raw[3] = RF_MSG_SLEEP_REQUEST;
+    CHECK(rf_is_valid_frame(raw, 30), "RF_MSG_SLEEP_REQUEST passes the frame check");
+    raw[3] = RF_MSG_SLEEP_STATUS;
+    CHECK(rf_is_valid_frame(raw, 30), "RF_MSG_SLEEP_STATUS passes the frame check");
+    raw[3] = RF_MSG_SLEEP_STATUS + 1;
+    CHECK(!rf_is_valid_frame(raw, 30), "the next message type does not");
+
     reset(200, "{\"active\":false,\"activity\":null}");
     CHECK(request(RF_SLEEP_QUERY) == 1, "a state request is answered once");
     CHECK(strcmp(s_method, "GET") == 0 && strcmp(s_endpoint, "/api/sleep-timer") == 0, "it is GET /api/sleep-timer (%s %s)", s_method, s_endpoint);

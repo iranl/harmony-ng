@@ -218,14 +218,14 @@ static inline uint8_t rf_key_counter_next(uint8_t c) {
 }
 
 /* Helper: validate received frame. A new message type must be added here (the last one is
-   RF_MSG_BUTTON_ICON), or the remote drops it before any handler sees it. */
+   RF_MSG_SLEEP_STATUS), or the remote drops it before any handler sees it. */
 static inline int rf_is_valid_frame(const uint8_t *raw, size_t len) {
     if (len >= 32 && raw[0] == RF_REPORT_ID && raw[2] == 0x12) {
         if ((raw[4] & 0xE0) == 0x40 || (raw[4] & 0xE0) == 0x60) {
             uint8_t t = raw[5];
             return (t >= RF_MSG_ACTIVITY_SYNC && t <= RF_MSG_DEVICE_CMD_INDEX) ||
                    (t >= RF_MSG_BUTTON_PRESS && t <= RF_MSG_SLEEP_REQ) ||
-                   (t >= RF_MSG_OTA_START && t <= RF_MSG_BUTTON_ICON) ||
+                   (t >= RF_MSG_OTA_START && t <= RF_MSG_SLEEP_STATUS) ||
                    (t == RF_MSG_ACK || t == RF_MSG_PING);
         }
         return 0;
@@ -235,7 +235,7 @@ static inline int rf_is_valid_frame(const uint8_t *raw, size_t len) {
             uint8_t t = raw[3];
             return (t >= RF_MSG_ACTIVITY_SYNC && t <= RF_MSG_DEVICE_CMD_INDEX) ||
                    (t >= RF_MSG_BUTTON_PRESS && t <= RF_MSG_SLEEP_REQ) ||
-                   (t >= RF_MSG_OTA_START && t <= RF_MSG_BUTTON_ICON) ||
+                   (t >= RF_MSG_OTA_START && t <= RF_MSG_SLEEP_STATUS) ||
                    (t == RF_MSG_ACK || t == RF_MSG_PING);
         }
         return 0;
