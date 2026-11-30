@@ -192,9 +192,21 @@ find_eth_interface() {
     ifname="${ifpath##*/}"
     case "$ifname" in
       eth*|usb*)
-        if [ "$ifname" != "eth0" ] && [ "$ifname" != "eth1" ] && [ "$ifname" != "wifi0" ] && [ "$ifname" != "ath0" ] && [ "$ifname" != "lo" ]; then
-          echo "$ifname"
-          return 0
+        if [ "$ifname" != "wifi0" ] && [ "$ifname" != "ath0" ] && [ "$ifname" != "lo" ]; then
+          if [ "$ifname" != "eth0" ] && [ "$ifname" != "eth1" ]; then
+            echo "$ifname"
+            return 0
+          fi
+          case "$(readlink -f "$ifpath/device" 2>/dev/null)" in
+            */usb*)
+              _ath_dev=$(readlink -f /sys/class/net/ath0/device 2>/dev/null)
+              _eth_dev=$(readlink -f "$ifpath/device" 2>/dev/null)
+              if [ -z "$_ath_dev" ] || [ "$_ath_dev" != "$_eth_dev" ]; then
+                echo "$ifname"
+                return 0
+              fi
+              ;;
+          esac
         fi
         ;;
     esac

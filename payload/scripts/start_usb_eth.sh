@@ -107,12 +107,13 @@ slow_usb_device() {
     case "${_dev##*/}" in [0-9]*-*) ;; *) continue ;; esac
     case "${_dev##*/}" in *:*) continue ;; esac
     case "$(cat "$_dev/speed" 2>/dev/null)" in 12|1.5) ;; *) continue ;; esac
-    [ "$(cat "$_dev/bDeviceClass" 2>/dev/null)" = "09" ] && continue
+    case "$(cat "$_dev/bDeviceClass" 2>/dev/null)" in 09|e0) continue ;; esac
+    usb_wifi_dev "$_dev" && continue
     _other=1
     for _ic in "$_dev"/*:*/bInterfaceClass; do
       [ -f "$_ic" ] || continue
       case "$(cat "$_ic" 2>/dev/null)" in
-        03|08|09) [ "$_other" = 1 ] && _other=0 ;;
+        03|08|09|e0) [ "$_other" = 1 ] && _other=0 ;;
         *) _other=2 ;;
       esac
     done
@@ -130,25 +131,53 @@ slow_usb_device() {
 # modules.alias (also before its driver is loaded)
 usb_wifi_dev() {
   ls -d "$1"/*:*/net/*/phy80211 >/dev/null 2>&1 && return 0
+  ls -d "$1"/net/*/phy80211 >/dev/null 2>&1 && return 0
+  if [ -s /tmp/harmony_wifi_adapter ]; then
+    _wifi_mod=$(cat /tmp/harmony_wifi_adapter 2>/dev/null)
+    for _drv in "$1"/*:*/driver; do
+      case "$(readlink -f "$_drv" 2>/dev/null)" in
+        *"$_wifi_mod"*) return 0 ;;
+      esac
+    done
+  fi
+  for _drv in "$1"/*:*/driver; do
+    case "$(readlink -f "$_drv" 2>/dev/null)" in
+      *rtw*|*mt76*|*ath9k_htc*|*carl9170*|*zd1211rw*|*rtl8xxxu*) return 0 ;;
+    esac
+  done
+  _dev_real=$(readlink -f "$1" 2>/dev/null)
+  if [ -n "$_dev_real" ]; then
+    _ath_real=$(readlink -f /sys/class/net/ath0/device 2>/dev/null)
+    case "$_ath_real" in
+      "$_dev_real"|"${_dev_real}/"*) return 0 ;;
+    esac
+    for _w in /sys/class/net/wlan*; do
+      [ -e "$_w/device" ] || continue
+      _w_real=$(readlink -f "$_w/device" 2>/dev/null)
+      case "$_w_real" in
+        "$_dev_real"|"${_dev_real}/"*) return 0 ;;
+      esac
+    done
+  fi
   [ "$KERNEL6" = 1 ] || return 1
   _v=$(cat "$1/idVendor" 2>/dev/null)
   _p=$(cat "$1/idProduct" 2>/dev/null)
   [ -n "$_v" ] && [ -n "$_p" ] || return 1
   grep -i "^alias usb:v${_v}p${_p}d" "/lib/modules/$(uname -r)/modules.alias" 2>/dev/null |
-    grep -q -e ' mt76x[02]u$' -e ' rtw88_88[0-9][0-9][abc]u$'
+    grep -q -e ' mt76' -e ' rtw88_' -e ' rtl8' -e ' ath9k_htc'
 }
 
 net_usb_device() {
   for _dev in /sys/bus/usb/devices/*; do
     case "${_dev##*/}" in [0-9]*-*) ;; *) continue ;; esac
     case "${_dev##*/}" in *:*) continue ;; esac
-    [ "$(cat "$_dev/bDeviceClass" 2>/dev/null)" = "09" ] && continue
+    case "$(cat "$_dev/bDeviceClass" 2>/dev/null)" in 09|e0) continue ;; esac
     usb_wifi_dev "$_dev" && continue
     _other=1
     for _ic in "$_dev"/*:*/bInterfaceClass; do
       [ -f "$_ic" ] || continue
       case "$(cat "$_ic" 2>/dev/null)" in
-        03|08|09) [ "$_other" = 1 ] && _other=0 ;;
+        03|08|09|e0) [ "$_other" = 1 ] && _other=0 ;;
         *) _other=2 ;;
       esac
     done
@@ -201,6 +230,12 @@ elif [ -n "$net_dev" ] && [ -f "$net_dev/idVendor" ]; then
       load_mod rtl8150.ko
       ;;
     *)
+      if [ "$KERNEL6" = 1 ]; then
+        for _ma in "$net_dev"/*:*/modalias; do
+          [ -f "$_ma" ] || continue
+          modprobe "$(cat "$_ma" 2>/dev/null)" 2>/dev/null || true
+        done
+      fi
       echo "[USB_ETH] Loading generic CDC Ethernet driver..."
       load_mod usbnet.ko
       load_mod cdc_ether.ko
@@ -218,7 +253,15 @@ if [ "$KERNEL6" = 1 ]; then
   for i in 1 2 3 4 5; do
     for _n in eth0 eth1; do
       case "$(readlink -f "/sys/class/net/$_n/device" 2>/dev/null)" in
-        */usb*) ip link set "$_n" name "eth$((${_n#eth} + 2))" 2>/dev/null ;;
+        */usb*)
+          _ath_dev=$(readlink -f /sys/class/net/ath0/device 2>/dev/null)
+          _eth_dev=$(readlink -f "/sys/class/net/$_n/device" 2>/dev/null)
+          if [ -n "$_ath_dev" ] && [ "$_ath_dev" = "$_eth_dev" ]; then
+            continue
+          fi
+          ip link set "$_n" down 2>/dev/null
+          ip link set "$_n" name "eth$((${_n#eth} + 2))" 2>/dev/null
+          ;;
       esac
     done
     ls /sys/class/net/eth[2-9] >/dev/null 2>&1 && break

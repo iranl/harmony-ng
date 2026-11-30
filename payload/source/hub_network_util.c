@@ -166,11 +166,29 @@ int net_find_usb_eth_interface_ex(char *ifname_out, size_t ifname_len, int *is_o
     if (!d) return 0;
     struct dirent *de;
     int found = 0;
+    char fallback_ifname[256] = {0};
     while ((de = readdir(d)) != NULL) {
         if (strcmp(de->d_name, ".") == 0 || strcmp(de->d_name, "..") == 0) continue;
         if (strcmp(de->d_name, "lo") == 0 || strncmp(de->d_name, "ath", 3) == 0 ||
             strncmp(de->d_name, "wifi", 4) == 0) continue;
-        if (strcmp(de->d_name, "eth0") == 0 || strcmp(de->d_name, "eth1") == 0) continue;
+        if (strcmp(de->d_name, "eth0") == 0 || strcmp(de->d_name, "eth1") == 0) {
+            char dev_link[320];
+            char target[256];
+            snprintf(dev_link, sizeof(dev_link), "/sys/class/net/%s/device", de->d_name);
+            ssize_t len = readlink(dev_link, target, sizeof(target) - 1);
+            if (len > 0) {
+                target[len] = '\0';
+                if (strstr(target, "usb") != NULL) {
+                    char ath_target[256];
+                    ssize_t alen = readlink("/sys/class/net/ath0/device", ath_target, sizeof(ath_target) - 1);
+                    if (alen > 0) ath_target[alen] = '\0'; else ath_target[0] = '\0';
+                    if (alen <= 0 || strcmp(target, ath_target) != 0) {
+                        snprintf(fallback_ifname, sizeof(fallback_ifname), "%s", de->d_name);
+                    }
+                }
+            }
+            continue;
+        }
         if (strncmp(de->d_name, "eth", 3) == 0 || strncmp(de->d_name, "usb", 3) == 0) {
             if (ifname_out && ifname_len) {
                 strncpy(ifname_out, de->d_name, ifname_len - 1);
@@ -181,6 +199,13 @@ int net_find_usb_eth_interface_ex(char *ifname_out, size_t ifname_len, int *is_o
         }
     }
     closedir(d);
+    if (!found && fallback_ifname[0]) {
+        if (ifname_out && ifname_len) {
+            strncpy(ifname_out, fallback_ifname, ifname_len - 1);
+            ifname_out[ifname_len - 1] = '\0';
+        }
+        found = 1;
+    }
     return found;
 }
 

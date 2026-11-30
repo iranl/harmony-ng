@@ -112,5 +112,80 @@ class StartUsbEthKernel6(unittest.TestCase):
         self.assertFalse([c for c in calls if c.startswith("modprobe") and "ci_hdrc" not in c], calls)
 
 
+    def test_usb_ethernet_detected_when_usb_wifi_present(self):
+        # USB hub 1-1 with both USB Wi-Fi (1-1.1, active as ath0) and USB Ethernet (1-1.2)
+        devs = self.root / "sys/bus/usb/devices"
+        (devs / "1-1").rename(devs / "old-1-1")
+        for name, vid, pid, cls, ifcls, speed in (
+            ("1-1", "214b", "7260", "09", "09", "480"),
+            ("1-1.1", "2357", "0138", "00", "ff", "480"),
+            ("1-1.2", "0bda", "8152", "00", "ff", "480"),
+        ):
+            d = devs / name
+            d.mkdir(parents=True, exist_ok=True)
+            (d / "idVendor").write_text(vid + "\n")
+            (d / "idProduct").write_text(pid + "\n")
+            (d / "speed").write_text(speed + "\n")
+            (d / "bDeviceClass").write_text(cls + "\n")
+            (d / f"{name}:1.0").mkdir(exist_ok=True)
+            (d / f"{name}:1.0" / "bInterfaceClass").write_text(ifcls + "\n")
+
+        # ath0 is the USB Wi-Fi interface (renamed by rc.sh at boot)
+        wifi_net = self.root / "sys/class/net/ath0"
+        wifi_net.mkdir(parents=True, exist_ok=True)
+        (wifi_net / "device").symlink_to(devs / "1-1.1" / "1-1.1:1.0")
+
+        # eth0 is the USB Ethernet interface
+        eth_net = self.root / "sys/class/net/eth0"
+        if (eth_net / "device").is_symlink() or (eth_net / "device").exists():
+            (eth_net / "device").unlink()
+        (eth_net / "device").symlink_to(devs / "1-1.2" / "1-1.2:1.0")
+
+        rel = subprocess.run(["uname", "-r"], capture_output=True, text=True).stdout.strip()
+        mods = self.root / "lib/modules" / rel
+        mods.mkdir(parents=True, exist_ok=True)
+        (mods / "modules.alias").write_text(
+            "alias usb:v2357p0138d*dc*dsc*dp*icFFiscFFipFFin* rtw88_8822bu\n"
+            "alias usb:v0BDAp8152d*dc*dsc*dp*ic*isc*ip*in* r8152\n")
+
+        res = subprocess.run(["sh", str(self.script)], env=self.env, capture_output=True, text=True, timeout=120)
+        calls = self.log.read_text().splitlines() if self.log.exists() else []
+
+        self.assertIn("Detected USB device 0bda:8152", res.stdout)
+        self.assertIn("modprobe r8152", calls)
+        self.assertNotIn("modprobe cdc_ether", calls)
+        self.assertIn("ip link set eth0 down", calls)
+        self.assertIn("ip link set eth0 name eth2", calls)
+
+    def test_slow_usb_device_ignores_wifi_and_bluetooth(self):
+        # A combo USB Wi-Fi / Bluetooth adapter exposes Bluetooth at 12 Mbps (speed 12, class e0)
+        devs = self.root / "sys/bus/usb/devices"
+        (devs / "1-1").rename(devs / "old-1-1")
+        for name, vid, pid, cls, ifcls, speed in (
+            ("1-1", "214b", "7260", "09", "09", "480"),
+            ("1-1.1", "0bda", "b820", "e0", "e0", "12"),
+            ("1-1.2", "0bda", "8152", "00", "ff", "480"),
+        ):
+            d = devs / name
+            d.mkdir(parents=True, exist_ok=True)
+            (d / "idVendor").write_text(vid + "\n")
+            (d / "idProduct").write_text(pid + "\n")
+            (d / "speed").write_text(speed + "\n")
+            (d / "bDeviceClass").write_text(cls + "\n")
+            (d / f"{name}:1.0").mkdir(exist_ok=True)
+            (d / f"{name}:1.0" / "bInterfaceClass").write_text(ifcls + "\n")
+
+        eth_net = self.root / "sys/class/net/eth0"
+        if (eth_net / "device").is_symlink() or (eth_net / "device").exists():
+            (eth_net / "device").unlink()
+        (eth_net / "device").symlink_to(devs / "1-1.2" / "1-1.2:1.0")
+
+        res = subprocess.run(["sh", str(self.script)], env=self.env, capture_output=True, text=True, timeout=120)
+        calls = self.log.read_text().splitlines() if self.log.exists() else []
+
+        self.assertNotIn("runs at full or low speed", res.stdout)
+        self.assertIn("modprobe r8152", calls)
+
+
 if __name__ == "__main__":
     unittest.main()
