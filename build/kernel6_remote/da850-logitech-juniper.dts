@@ -11,6 +11,7 @@
 /dts-v1/;
 #include "da850.dtsi"
 #include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/interrupt-controller/irq.h>
 
 / {
 	model = "Logitech Harmony Juniper (DA850)";
@@ -18,6 +19,7 @@
 
 	aliases {
 		serial2 = &serial2;
+		i2c1 = &i2c0;	/* bus 1 as on the stock kernel: /sys/bus/i2c/devices/1-00xx */
 	};
 
 	chosen {
@@ -28,6 +30,27 @@
 	memory@c0000000 {
 		/* 64 MB mobile DDR */
 		reg = <0xc0000000 0x04000000>;
+	};
+
+	/* AP3156 single-wire LED driver */
+	backlight {
+		compatible = "logitech,harmony-ap3156";
+		gpios = <&gpio 143 GPIO_ACTIVE_HIGH>;
+	};
+
+	/* ILI9340/9341, set up over a bit-banged 3-wire SPI */
+	panel {
+		compatible = "logitech,harmony-ili9340";
+		reset-gpios = <&gpio 97 GPIO_ACTIVE_LOW>;
+		sck-gpios = <&gpio 98 GPIO_ACTIVE_HIGH>;
+		sdi-gpios = <&gpio 100 GPIO_ACTIVE_HIGH>;
+		cs-gpios = <&gpio 99 GPIO_ACTIVE_HIGH>;
+
+		port {
+			panel_in: endpoint {
+				remote-endpoint = <&lcdc_out>;
+			};
+		};
 	};
 };
 
@@ -89,16 +112,73 @@
 	status = "okay";
 };
 
-/* the stock kernel's "i2c_davinci.1" bus: LIS3DH 0x19, ClearPad 0x20,
- * MSP430 0x34, TPS6507x 0x48, DRV2605 0x5a, STC3115 0x70 (drivers: phase 3) */
+/* the stock kernel's "i2c_davinci.1" bus. Interrupt lines as stock (GPIO n = IRQ 101 + n
+ * there). Not described: the STC3115 fuel gauge at 0x70 (nothing uses it). */
 &i2c0 {
 	clock-frequency = <100000>;
 	status = "okay";
+
+	accelerometer@19 {
+		compatible = "logitech,harmony-lis3dh";
+		reg = <0x19>;
+		interrupts-extended = <&gpio 7 IRQ_TYPE_EDGE_RISING>;
+	};
+
+	touchscreen@20 {
+		compatible = "logitech,harmony-clearpad";
+		reg = <0x20>;
+		interrupts-extended = <&gpio 17 IRQ_TYPE_EDGE_FALLING>;
+	};
+
+	/* keys, RTC, power controller */
+	mcu@34 {
+		compatible = "logitech,harmony-msp430";
+		reg = <0x34>;
+		interrupts-extended = <&gpio 31 IRQ_TYPE_EDGE_FALLING>;
+		wakeup-source;
+	};
+
+	pmic@48 {
+		compatible = "logitech,harmony-tps6507x";
+		reg = <0x48>;
+		interrupts-extended = <&gpio 69 IRQ_TYPE_EDGE_FALLING>;
+		usbdcp-gpios = <&gpio 87 GPIO_ACTIVE_HIGH>;
+		usbdet-gpios = <&gpio 88 GPIO_ACTIVE_HIGH>;
+		charge600-gpios = <&gpio 94 GPIO_ACTIVE_HIGH>;
+		ti,cfgchip = <&cfgchip>;
+	};
+
+	haptics@5a {
+		compatible = "logitech,harmony-drv2605";
+		reg = <0x5a>;
+	};
 };
 
-/* CC2544 RF transceiver on chip select 2 (driver: phase 3) */
 &spi1 {
 	status = "okay";
+
+	/* CC2544 RF transceiver: as the stock board, 1 MHz, mode 3, native chip select 2 */
+	rf@2 {
+		compatible = "logitech,harmony-remote-cc2544";
+		reg = <2>;
+		spi-max-frequency = <1000000>;
+		spi-cpol;
+		spi-cpha;
+		interrupts-extended = <&gpio 11 IRQ_TYPE_EDGE_RISING>;
+		ready-gpios = <&gpio 14 GPIO_ACTIVE_HIGH>;
+		dc-gpios = <&gpio 11 GPIO_ACTIVE_HIGH>;
+		reset-gpios = <&gpio 15 GPIO_ACTIVE_LOW>;
+	};
+};
+
+&lcdc {
+	status = "okay";
+
+	port {
+		lcdc_out: endpoint {
+			remote-endpoint = <&panel_in>;
+		};
+	};
 };
 
 &usb_phy {

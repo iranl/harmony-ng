@@ -2,6 +2,7 @@
 /*
  * /dev/rfspi for the Logitech Harmony Hub (AR9330) on Linux 6.x: the CC2544 RF transceiver of
  * the Harmony remotes, on the SPI bus it shares with the NOR flash (chip select GPIO 8).
+ * Also the screen remotes (DA850, "logitech,harmony-remote-cc2544"): see the remote variant below.
  * It keeps the interface of the stock 2.6.31 module cc2544.ko that hub_rf uses
  * (payload/source/rf_spi.c):
  *
@@ -47,6 +48,8 @@
 #define QUEUE_LEN	32	/* frames waiting for read */
 #define READY_WAIT_MS	1000
 
+#define REMOTE_FRAME	32	/* remote variant: every transfer clocks 32 bytes */
+
 #define FW_BUF		0x8000	/* /dev/rffw image buffer (stock size) */
 #define FW_PAGES	28	/* flash pages the stock driver erases, writes and reads */
 #define FW_PAGE		1024
@@ -56,8 +59,24 @@ struct frame {
 	u8 data[MAX_FRAME];
 };
 
+/*
+ * The remote's stock cc2544.ko (2.6.37, same source as the Hub's) differs only in the transfer:
+ * SPI mode 3 at 1 MHz, no chip select delay, and one 32-byte full-duplex transfer per frame
+ * (the frame length table still sorts what comes in). Its GPIOs: reset 15, interrupt / debug
+ * clock 11 (rising edge), ready / debug data 14.
+ */
+struct cc2544_variant {
+	u32 mode;
+	u32 cs_setup_us;
+	bool whole_frame;	/* one REMOTE_FRAME-byte transfer instead of byte by byte */
+};
+
+static const struct cc2544_variant hub_variant = { .mode = SPI_MODE_0, .cs_setup_us = 20 };
+static const struct cc2544_variant remote_variant = { .mode = SPI_MODE_3, .whole_frame = true };
+
 struct cc2544 {
 	struct spi_device *spi;
+	const struct cc2544_variant *var;
 	struct gpio_desc *ready;
 	struct mutex xfer_lock;		/* one transfer at a time */
 	spinlock_t q_lock;
@@ -137,6 +156,19 @@ static int cc2544_xfer(struct cc2544 *c, const u8 *tx, int tx_len)
 		usleep_range(500, 1000);
 	}
 
+	if (c->var->whole_frame) {
+		memset(t, 0, sizeof(*t));
+		t[0].tx_buf = txb;
+		t[0].rx_buf = rxb;
+		t[0].len = max(tx_len, REMOTE_FRAME);
+		spi_message_init_with_transfers(&m, t, 1);
+		ret = spi_sync(c->spi, &m);
+		rx_len = ret ? 0 : frame_len(rxb[0]);
+		if (!ret && !rx_len && rxb[0])
+			dev_warn_ratelimited(&c->spi->dev, "frame length 0x%02x unknown\n", rxb[0]);
+		goto done;
+	}
+
 	spi_bus_lock(ctlr);
 	/* first byte: chip select stays low after it (cs_change on the last transfer) */
 	memset(t, 0, sizeof(c->t));
@@ -174,6 +206,7 @@ static int cc2544_xfer(struct cc2544 *c, const u8 *tx, int tx_len)
 	}
 unlock:
 	spi_bus_unlock(ctlr);
+done:
 	if (!ret && rx_len && atomic_read(&c->users))
 		queue_frame(c, rxb, rx_len);
 	if (!ret)
@@ -614,6 +647,7 @@ static int cc2544_probe(struct spi_device *spi)
 	if (!c)
 		return -ENOMEM;
 	c->spi = spi;
+	c->var = of_device_get_match_data(dev) ?: &hub_variant;
 	mutex_init(&c->xfer_lock);
 	spin_lock_init(&c->q_lock);
 	init_waitqueue_head(&c->rx_wait);
@@ -629,9 +663,9 @@ static int cc2544_probe(struct spi_device *spi)
 	c->dc = devm_gpiod_get(dev, "dc", GPIOD_ASIS);
 	if (IS_ERR(c->dc))
 		return dev_err_probe(dev, PTR_ERR(c->dc), "dc-gpios\n");
-	spi->mode = SPI_MODE_0;
+	spi->mode = c->var->mode;
 	spi->bits_per_word = 8;
-	spi->cs_setup.value = 20;
+	spi->cs_setup.value = c->var->cs_setup_us;
 	spi->cs_setup.unit = SPI_DELAY_UNIT_USECS;
 	ret = spi_setup(spi);
 	if (ret)
@@ -678,13 +712,15 @@ static void cc2544_remove(struct spi_device *spi)
 }
 
 static const struct of_device_id cc2544_of_match[] = {
-	{ .compatible = "logitech,harmony-hub-cc2544" },
+	{ .compatible = "logitech,harmony-hub-cc2544", .data = &hub_variant },
+	{ .compatible = "logitech,harmony-remote-cc2544", .data = &remote_variant },
 	{}
 };
 MODULE_DEVICE_TABLE(of, cc2544_of_match);
 
 static const struct spi_device_id cc2544_ids[] = {
 	{ "harmony-hub-cc2544" },
+	{ "harmony-remote-cc2544" },
 	{}
 };
 MODULE_DEVICE_TABLE(spi, cc2544_ids);
@@ -700,5 +736,5 @@ static struct spi_driver cc2544_driver = {
 };
 module_spi_driver(cc2544_driver);
 
-MODULE_DESCRIPTION("Harmony Hub CC2544 RF transceiver (/dev/rfspi, cc2544.ko interface)");
+MODULE_DESCRIPTION("Harmony Hub / remote CC2544 RF transceiver (/dev/rfspi, cc2544.ko interface)");
 MODULE_LICENSE("GPL");

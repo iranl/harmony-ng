@@ -9,6 +9,8 @@
 #                                    boot from U-Boot (tools/uboot_loady_boot.py: loady to
 #                                    0xc0700000, bootm). Built only when BUSYBOX is set.
 #   modules.tar.gz, config, System.map
+#   kernel6-remote-modules.tgz      the modules the remote gets (build/kernel6_remote/modules.list
+#                                    and what those need), own modules.dep
 #
 #   KERNEL_TARBALL  kernel.org linux-$KVER.tar.xz (default ~/kbuild6/linux-$KVER.tar.xz)
 #   BUSYBOX         static ARM BusyBox (build/build_busybox.sh arm: remote/bin/busybox)
@@ -86,9 +88,32 @@ echo "=== Building kernel, modules, DTB ==="
 cp .config "$OUT_DIR/config"
 cp System.map "$OUT_DIR/System.map"
 rm -rf modroot
+rm -rf harmony_drivers && mkdir harmony_drivers
+for f in "$SRC"/drivers/*.c "$SRC"/drivers/Makefile "$REPO_ROOT/build/kernel6/drivers/harmony_cc2544.c"; do
+    tr -d '\r' < "$f" > "harmony_drivers/${f##*/}"
+done
+"${MAKE[@]}" M="$WORK/harmony_drivers" modules > build-drivers.log 2>&1 || { grep -n -m 20 -i "error\|warning" build-drivers.log >&2; exit 1; }
+! grep -n -i "warning" build-drivers.log >&2 || { echo "Error: driver warnings" >&2; exit 1; }
 "${MAKE[@]}" INSTALL_MOD_PATH="$WORK/modroot" INSTALL_MOD_STRIP=1 DEPMOD=true modules_install > /dev/null
-/sbin/depmod -b "$WORK/modroot" "$(cat include/config/kernel.release)"
+"${MAKE[@]}" M="$WORK/harmony_drivers" INSTALL_MOD_PATH="$WORK/modroot" INSTALL_MOD_STRIP=1 DEPMOD=true modules_install > /dev/null
+KREL="$(cat include/config/kernel.release)"
+/sbin/depmod -b "$WORK/modroot" "$KREL"
 tar -czf "$OUT_DIR/modules.tar.gz" -C modroot lib
+
+# the remote's subset (modules.list and what those need), own modules.dep
+rm -rf modset && mkdir -p "modset/lib/modules/$KREL"
+(cd "modroot/lib/modules/$KREL" && \
+    tr -d '\r' < "$SRC/modules.list" | grep -v '^#' | grep . | while read -r m; do
+        [ -f "$m" ] || { echo "Error: $m not built" >&2; exit 1; }
+        echo "$m"
+        grep "^$m:" modules.dep | cut -d: -f2 | tr ' ' '\n' | grep . || true
+    done | sort -u | while read -r m; do
+        mkdir -p "$WORK/modset/lib/modules/$KREL/$(dirname "$m")" && cp "$m" "$WORK/modset/lib/modules/$KREL/$m"
+    done)
+cp "modroot/lib/modules/$KREL"/modules.builtin* "modset/lib/modules/$KREL/"
+/sbin/depmod -b "$WORK/modset" "$KREL"
+tar -czf "$OUT_DIR/kernel6-remote-modules.tgz" -C modset/lib/modules "$KREL"
+echo "kernel6-remote-modules.tgz: $(find modset -name '*.ko' | wc -l) modules, $(du -sk modset | cut -f1) KB"
 
 make_uimage "$OUT_DIR/harmony-remote.uImage" "Linux-$KVER-harmony"
 size=$(stat -c %s "$OUT_DIR/harmony-remote.uImage")
@@ -98,11 +123,13 @@ echo "harmony-remote.uImage: $size bytes, $((KERNEL_VOL_SIZE - size)) of the $KE
 
 echo "=== Building the initramfs test image ==="
 {
-    for d in /bin /dev /proc /sys /tmp; do echo "dir $d 755 0 0"; done
+    for d in /bin /dev /proc /sys /tmp /lib /lib/modules; do echo "dir $d 755 0 0"; done
     echo "nod /dev/console 600 0 0 c 5 1"
     echo "file /bin/busybox $BUSYBOX 755 0 0"
     echo "slink /bin/sh busybox 777 0 0"
     echo "file /init $WORK/initramfs-init 755 0 0"
+    (cd modset && find lib -mindepth 2 -type d | sort | sed 's|^|dir /|; s|$| 755 0 0|')
+    (cd modset && find lib -type f | sort | sed "s|.*|file /& $WORK/modset/& 644 0 0|")
 } > initramfs.list
 tr -d '\r' < "$SRC/initramfs_init" > initramfs-init
 ./scripts/config --set-str INITRAMFS_SOURCE "$WORK/initramfs.list" -e INITRAMFS_COMPRESSION_XZ

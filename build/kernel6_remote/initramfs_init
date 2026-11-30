@@ -13,6 +13,9 @@ echo "=== Harmony remote $(uname -r) test initramfs ==="
 grep -i 'model name\|Hardware\|BogoMIPS' /proc/cpuinfo
 grep MemTotal /proc/meminfo
 cat /proc/mtd
+echo "Drivers (one at a time, each can be tested alone): modprobe harmony_msp430 harmony_tps6507x"
+echo "  harmony_lis3dh harmony_clearpad harmony_drv2605 harmony_cc2544 harmony_ap3156"
+echo "  harmony_ili9340 tilcdc"
 echo "Restart with 'reboot -f' (stock kernel boots again)."
 
 exec setsid cttyhack /bin/sh
