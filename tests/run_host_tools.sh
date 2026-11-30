@@ -82,6 +82,7 @@ python3 "$SCRIPT_DIR/test_root_hub_usb_lan_address.py"
 python3 "$SCRIPT_DIR/test_hid_write_result.py"
 # tools/harmony_firmware.py flash flow (fake USB device)
 python3 "$SCRIPT_DIR/test_harmony_firmware_flash.py"
+python3 "$SCRIPT_DIR/test_harmony_firmware_saved.py"
 # tools/migrate_hub_configs.py: tar.gz members stay in the extraction folder, transport, isMacro,
 # Combined devices and command sequences kept
 python3 "$SCRIPT_DIR/test_migrate_tar_paths.py"

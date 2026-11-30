@@ -36,6 +36,7 @@ import io
 import json
 import os
 import pathlib
+import re
 import shutil
 import ssl
 import subprocess
@@ -533,6 +534,53 @@ def download_file(url: str, dest_path: pathlib.Path, progress_desc: str = "Downl
         print_cert_tip(e)
         return False
     return False
+
+
+def firmware_search_dirs(extra: Optional[str] = None) -> list[pathlib.Path]:
+    """Folders searched for a saved firmware copy: firmware/ of this checkout or bundle, then the
+    folder given with --firmware-dir or in $HARMONY_FIRMWARE_DIR."""
+    dirs = [REPO_DIR / "firmware"]
+    if extra:
+        path = pathlib.Path(extra).expanduser()
+        if path not in dirs:
+            dirs.append(path)
+    return dirs
+
+
+def _version_key(version: str) -> tuple[int, ...]:
+    return tuple(int(n) for n in re.findall(r"\d+", version))
+
+
+def find_saved_firmware(target: str, skin: int, dirs: list[pathlib.Path]) -> Optional[pathlib.Path]:
+    """The newest saved copy named <target>_<skin>_<version>.hfw2 (the name `download` gives it)
+    in the folders given, or None."""
+    found = []
+    for folder in dirs:
+        if folder.is_dir():
+            found += [p for p in folder.glob(f"{target}_{skin}_*.hfw2") if p.is_file()]
+    return max(found, key=lambda p: _version_key(p.stem.split("_", 2)[-1]), default=None)
+
+
+def use_saved_firmware(target: str, skin: int, dirs: list[pathlib.Path], offline: bool) -> pathlib.Path:
+    """Fall back to a saved copy when Logitech's service cannot be used, and say so. Exits when
+    there is none; nothing has been written to the device at this point either way."""
+    saved = find_saved_firmware(target, skin, dirs)
+    why = "--offline was given" if offline else "Logitech's update service gave no usable firmware (reason above)"
+    if saved is None:
+        print(f"[-] No firmware to flash: {why}, and no saved copy named {target}_{skin}_<version>.hfw2 "
+              "was found in:", file=sys.stderr)
+        for folder in dirs:
+            print(f"      {folder}", file=sys.stderr)
+        print("    Nothing was changed on the device. Pass --firmware PATH.hfw2, put a saved copy in one of "
+              "those folders (--firmware-dir adds one),", file=sys.stderr)
+        print("    or save one now while the service still answers: "
+              f"python tools/harmony_firmware.py download --target {target}", file=sys.stderr)
+        sys.exit(1)
+    version = saved.stem.split("_", 2)[-1]
+    print(f"[!] {why[0].upper()}{why[1:]}: using the saved copy {saved} (version {version}).")
+    print("    It was not compared with Logitech's current release. The bundle is still checked against "
+          "the device's skin before anything is written.")
+    return saved
 
 
 # ==============================================================================
@@ -1079,6 +1127,11 @@ def main():
     sub_flash.add_argument("--target", choices=["auto", "hub", "remote", "elite"], default="auto",
                            help="Target device (default: auto; elite = remote)")
     sub_flash.add_argument("--firmware", help="Path to .hfw2 bundle (auto-downloads latest if omitted)")
+    sub_flash.add_argument("--offline", action="store_true",
+                           help="Do not contact Logitech's update service: flash the newest saved copy for the device")
+    sub_flash.add_argument("--firmware-dir", default=os.environ.get("HARMONY_FIRMWARE_DIR"),
+                           help="Folder to look in for a saved firmware copy, besides firmware/ "
+                                "(default: $HARMONY_FIRMWARE_DIR). Used when Logitech's service cannot be used, or with --offline")
     sub_flash.add_argument("--dry-run", action="store_true", help="Validate bundle and intended skins without writing")
     sub_flash.add_argument("--yes", "-y", action="store_true", help="Skip confirmation prompt")
     sub_flash.add_argument("--force", action="store_true",
@@ -1267,27 +1320,35 @@ def main():
 
             if connected_pid == REMOTE_PID:
                 target = "remote"
-                res, skin = query_latest_remote_firmware()
+                skin = DEFAULT_ELITE_SKIN
             elif connected_pid == HUB_PRO_PID:
                 target = "hub"
                 skin = 115
-                res = query_latest_firmware(skin)
             else:
                 target = "hub"
                 skin = DEFAULT_HUB_SKIN
-                res = query_latest_firmware(skin)
-            print(f"[+] Detected {target.upper()} (Skin {skin}). Downloading latest official firmware...")
-            if not res or not res.get("URI"):
-                print("[-] Failed to query latest firmware URL. Pass --firmware PATH.hfw2.", file=sys.stderr)
-                sys.exit(1)
-            ver = res.get("Id", "latest")
-            firmware_dir = REPO_DIR / "firmware"
-            fw_path = firmware_dir / f"{target}_{skin}_{ver}.hfw2"
-            if not fw_path.is_file():
-                if not download_file(res["URI"], fw_path, progress_desc=f"Downloading {fw_path.name}"):
-                    sys.exit(1)
+            res = None
+            if args.offline:
+                print("[*] --offline: Logitech's update service is not contacted.")
+            elif target == "remote":
+                res, skin = query_latest_remote_firmware()
             else:
-                print(f"[*] Using cached firmware: {fw_path}")
+                res = query_latest_firmware(skin)
+            fw_path = None
+            if res and res.get("URI"):
+                print(f"[+] Detected {target.upper()} (Skin {skin}). Downloading latest official firmware...")
+                ver = res.get("Id", "latest")
+                candidate = REPO_DIR / "firmware" / f"{target}_{skin}_{ver}.hfw2"
+                if candidate.is_file():
+                    print(f"[*] Using cached firmware: {candidate}")
+                    fw_path = candidate
+                elif download_file(res["URI"], candidate, progress_desc=f"Downloading {candidate.name}"):
+                    fw_path = candidate
+                else:
+                    print("[-] The download did not complete.", file=sys.stderr)
+            if fw_path is None:
+                print(f"[*] Detected {target.upper()} (Skin {skin}); looking for a saved firmware copy...")
+                fw_path = use_saved_firmware(target, skin, firmware_search_dirs(args.firmware_dir), args.offline)
 
         bundle = parse_hfw2_bundle(fw_path)
         ok = flash_firmware(
