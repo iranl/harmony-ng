@@ -81,7 +81,7 @@ export class HarmonyAppDevicesIrdb extends HarmonyAppDevicesStudio {
         resBox.style.display = matches.length ? 'block' : 'none';
         resBox.innerHTML = matches.map(m => `
           <button type="button" class="btn btn-xs btn-ghost irdb-pick" data-path="${escapeHtml(m.path)}" data-source="${escapeHtml(m.source)}" style="width: 100%; text-align: left; margin-bottom: 4px;">
-            <strong>[${sourceLabel(m.source)}]</strong> ${escapeHtml(m.path)}
+            <strong>[${sourceLabel(m.source)}]</strong> ${escapeHtml(m.label || m.path)}
           </button>
         `).join('');
 
@@ -106,7 +106,12 @@ export class HarmonyAppDevicesIrdb extends HarmonyAppDevicesStudio {
   async fetchSelectedIrdbFile() {
     const pathInp = document.getElementById('irdbPath');
     const p = pathInp?.value.trim();
-    const s = pathInp?.dataset.source || 'flipper';
+    const activeSrc = document.getElementById('irdbSource')?.value;
+    let s = pathInp?.dataset.source || activeSrc || 'flipper';
+    if (/smartir|smartHomeHub|climate/i.test(p)) s = 'smartir';
+    else if (/flipper/i.test(p)) s = 'flipper';
+    else if (/\.csv$/i.test(p)) s = 'irdb';
+    else if (/\.(conf|lircd)/i.test(p)) s = 'lirc';
     const status = document.getElementById('irdbStatus');
 
     if (!p) return alert(t("select_file_path_first"));

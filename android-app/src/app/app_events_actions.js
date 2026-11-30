@@ -196,6 +196,8 @@ export class HarmonyAppEventsActions extends HarmonyAppEventsNav {
     // IR Wizard Actions
     document.getElementById('irdbSource')?.addEventListener('change', (e) => {
       const src = e.target.value;
+      const pathInp = document.getElementById('irdbPath');
+      if (pathInp) pathInp.dataset.source = src;
       const harmonyPanel = document.getElementById('harmonySearchPanel');
       const legacyPanel = document.getElementById('legacyDbSearchPanel');
       if (harmonyPanel && legacyPanel) {

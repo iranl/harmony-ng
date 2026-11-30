@@ -225,6 +225,43 @@ export function prontoToHarmonyRaw(hex) {
   return harmonyRawFromTimings(freq, vals);
 }
 
+export function broadlinkToHarmonyRaw(b64, defaultFreq = 38000) {
+  try {
+    let binary = '';
+    const cleanB64 = String(b64 || '').trim().replace(/\s+/g, '');
+    if (!cleanB64) return '';
+    if (typeof atob === 'function') {
+      binary = atob(cleanB64);
+    } else if (typeof Buffer !== 'undefined') {
+      binary = Buffer.from(cleanB64, 'base64').toString('binary');
+    } else {
+      return '';
+    }
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+    if (bytes.length < 4 || bytes[0] !== 0x26) return '';
+    const length = bytes[2] | (bytes[3] << 8);
+    if (length <= 0) return '';
+    const end = Math.min(bytes.length, 4 + length);
+    const vals = [];
+    let i = 4;
+    while (i < end) {
+      let val = bytes[i++];
+      if (val === 0) {
+        if (i + 1 < end) {
+          val = (bytes[i] << 8) | bytes[i + 1];
+          i += 2;
+        } else break;
+      }
+      const us = Math.round((val * 8192) / 269);
+      if (us > 0) vals.push(us);
+    }
+    return harmonyRawFromTimings(defaultFreq, vals);
+  } catch {
+    return '';
+  }
+}
+
 function hexBytes(v) {
   return String(v || '').trim().split(/\s+/).filter(Boolean).map(x => parseInt(x, 16) || 0);
 }
@@ -324,13 +361,30 @@ export function parseIrText(t, source, path) {
     try {
       const j = JSON.parse(t);
       const cmds = j.commands || j;
-      if (typeof cmds === 'object') {
-        Object.entries(cmds).forEach(([k, v]) => {
-          if (typeof v === 'string') {
-            const raw = prontoToHarmonyRaw(v);
-            rows.push({ name: k, meta: raw ? 'Pronto timing' : 'Code', keycode: raw ? '' : v, raw: raw || '' });
-          }
-        });
+      if (typeof cmds === 'object' && cmds !== null) {
+        const flatten = (obj, prefix = '') => {
+          Object.entries(obj).forEach(([k, v]) => {
+            const name = prefix ? `${prefix} ${k}` : k;
+            if (typeof v === 'string') {
+              let raw = prontoToHarmonyRaw(v);
+              let meta = raw ? 'Pronto timing' : '';
+              if (!raw) {
+                raw = broadlinkToHarmonyRaw(v);
+                if (raw) meta = 'Broadlink timing';
+              }
+              const formattedName = safeImportName(name.replace(/\b\w/g, c => c.toUpperCase()));
+              rows.push({
+                name: formattedName,
+                meta: meta || 'Code',
+                keycode: raw ? '' : v,
+                raw: raw || ''
+              });
+            } else if (typeof v === 'object' && v !== null) {
+              flatten(v, name);
+            }
+          });
+        };
+        flatten(cmds);
       }
     } catch { }
   }
@@ -392,10 +446,46 @@ export async function loadIrdSource(src) {
     }
   } else if (src === 'smartir') {
     try {
-      const r = await fetch(SMARTIR_INDEX);
-      const j = await r.json();
-      const files = j.tree || j.files || [];
-      irdbCache[src] = files.filter(x => !x.type || x.type === 'blob').map(x => (x.path || x.name || x).replace(/^\//, '')).filter(x => x.endsWith('.json') && x.includes('codes/')).map(p => ({ source: src, path: p }));
+      const parseDocs = async (doc, category) => {
+        const r = await fetch(SMARTIR_BASE + 'docs/' + doc);
+        if (!r.ok) return [];
+        const text = await r.text();
+        const items = [];
+        let currentBrand = '';
+        for (const line of text.split('\n')) {
+          const brandMatch = line.match(/^#{2,4}\s+(.+)/);
+          if (brandMatch) {
+            currentBrand = brandMatch[1].trim();
+            continue;
+          }
+          const rowMatch = line.match(/\|?\s*\[?(\d{4})\]?(?:\([^)]+\))?\s*\|\s*([^|]+?)\s*\|/);
+          if (rowMatch && currentBrand) {
+            const code = rowMatch[1];
+            const models = rowMatch[2].replace(/<br>/gi, ' ').trim();
+            if (code !== 'Code') {
+              items.push({
+                source: 'smartir',
+                path: `codes/${category}/${code}.json`,
+                label: `${currentBrand} - ${models} (${code})`
+              });
+            }
+          }
+        }
+        return items;
+      };
+      const [climates, media] = await Promise.all([
+        parseDocs('CLIMATE.md', 'climate').catch(() => []),
+        parseDocs('MEDIA_PLAYER.md', 'media_player').catch(() => [])
+      ]);
+      const combined = climates.concat(media);
+      if (combined.length) {
+        irdbCache[src] = combined;
+      } else {
+        const r = await fetch(SMARTIR_INDEX);
+        const j = await r.json();
+        const files = j.tree || j.files || [];
+        irdbCache[src] = files.filter(x => !x.type || x.type === 'blob').map(x => (x.path || x.name || x).replace(/^\//, '')).filter(x => x.endsWith('.json') && x.includes('codes/')).map(p => ({ source: src, path: p }));
+      }
     } catch {
       irdbCache[src] = [];
     }
@@ -409,18 +499,44 @@ export function rankIrdEntries(entries, q) {
   if (!q) return entries.slice(0, 100);
   const toks = queryTokens(q);
   return entries.filter(e => {
-    const p = normText(e.path || '');
+    const p = normText((e.label ? e.label + ' ' : '') + (e.path || ''));
     return toks.every(t => p.includes(t));
   }).slice(0, 100);
 }
 
 export async function fetchIrdFile(path, source) {
-  let url = path;
-  if (source === 'flipper') url = FLIPPER_BASE + path;
-  else if (source === 'irdb') url = IRDB_BASE + path;
-  else if (source === 'lirc') url = LIRC_BASE + path;
-  else if (source === 'smartir') url = SMARTIR_BASE + path;
-  const res = await fetch(url);
+  let url = String(path || '').trim();
+  if (/^https?:\/\//i.test(url)) {
+    url = url.replace(/^https?:\/\/github\.com\/([^/]+)\/([^/]+)\/blob\//i, 'https://raw.githubusercontent.com/$1/$2/');
+    url = url.replace(/^https?:\/\/github\.com\/([^/]+)\/([^/]+)\/raw\/refs\/heads\//i, 'https://raw.githubusercontent.com/$1/$2/');
+    url = url.replace(/^https?:\/\/github\.com\/([^/]+)\/([^/]+)\/raw\//i, 'https://raw.githubusercontent.com/$1/$2/');
+  } else if (source === 'flipper') {
+    url = FLIPPER_BASE + url;
+  } else if (source === 'irdb') {
+    url = IRDB_BASE + url;
+  } else if (source === 'lirc') {
+    url = LIRC_BASE + url;
+  } else if (source === 'smartir') {
+    let sub = url.replace(/^\/+/, '');
+    if (!sub.startsWith('codes/')) {
+      if (/^(climate|media_player|fan)\//i.test(sub)) {
+        sub = 'codes/' + sub;
+      } else {
+        const num = sub.replace(/\.json$/i, '');
+        sub = `codes/climate/${num}.json`;
+      }
+    }
+    if (!sub.endsWith('.json')) sub += '.json';
+    url = SMARTIR_BASE + sub;
+  }
+  let res = await fetch(url);
+  if (!res.ok && source === 'smartir' && url.includes('codes/climate/')) {
+    const altUrl = url.replace('codes/climate/', 'codes/media_player/');
+    try {
+      const r2 = await fetch(altUrl);
+      if (r2.ok) res = r2;
+    } catch { }
+  }
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return res.text();
 }
