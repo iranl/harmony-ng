@@ -301,6 +301,7 @@ void orch_get_status(orch_status_t *st) {
     pthread_mutex_lock(&g_act_lock);
     snprintf(st->activity, sizeof(st->activity), "%s", g_current_act);
     st->busy = orch_is_busy();
+    snprintf(st->target, sizeof(st->target), "%s", st->busy ? g_target_act : g_current_act);
     if (st->busy) st->state = (strcmp(g_target_act, ORCH_POWEROFF_ID) == 0) ? ORCH_STATE_STOPPING : ORCH_STATE_STARTING;
     else st->state = (strcmp(g_current_act, ORCH_POWEROFF_ID) == 0) ? ORCH_STATE_IDLE : ORCH_STATE_RUNNING;
     st->sending = orch_is_sending();

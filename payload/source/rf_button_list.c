@@ -14,14 +14,25 @@ static void put(rf_button_entry_t *e, const char *ctx, const char *label, uint8_
     e->idx = (uint8_t)(idx < 0 ? 0 : (idx > 255 ? 255 : idx));
 }
 
-/* {"action": "sleep_timer"} without minutes: the remote's Sleep Timer screen */
+/* {"action": "sleep_timer"} without valid minutes: the remote's Sleep Timer screen */
 static int is_sleep_menu(const cJSON *b) {
     const cJSON *ja = cJSON_GetObjectItemCaseSensitive(b, "action");
-    return cJSON_IsString(ja) && strcmp(ja->valuestring, "sleep_timer") == 0 &&
-           !cJSON_GetObjectItemCaseSensitive(b, "minutes");
+    return cJSON_IsString(ja) && strcmp(ja->valuestring, "sleep_timer") == 0 && rf_sleep_binding_minutes(b) < 0;
+}
+
+/* The map object a key falls back to in an activity that does not map it (rf_keymap.c
+ * fallback_activity_obj): "-1", else "default" */
+static const cJSON *fallback_obj(const cJSON *acts_map) {
+    const cJSON *f = cJSON_GetObjectItemCaseSensitive(acts_map, "-1");
+    return f ? f : cJSON_GetObjectItemCaseSensitive(acts_map, "default");
 }
 
 int rf_build_button_list(const cJSON *acts_map, rf_button_entry_t *out, int max, int help_keys, int sleep_menu) {
+    return rf_build_button_list_ex(acts_map, out, max, help_keys, sleep_menu, NULL, 0);
+}
+
+int rf_build_button_list_ex(const cJSON *acts_map, rf_button_entry_t *out, int max, int help_keys, int sleep_menu,
+                            const char *const *act_ids, int n_act_ids) {
     if (!out || max <= 0) return 0;
     rf_button_entry_t trig[RF_BUTTON_TRIGGERS_MAX + 1];
     int nt = 0, n = 0;
@@ -62,7 +73,18 @@ int rf_build_button_list(const cJSON *acts_map, rf_button_entry_t *out, int max,
                 } else if (help_keys && strcmp(action, "help") == 0) {
                     put(&trig[nt++], ctx, name, 0x00, 0x04, pos);
                 } else if (sleep_menu && is_sleep_menu(b)) {
-                    put(&trig[nt++], ctx, name, 0x00, RF_ATYPE_SLEEP_MENU, pos);
+                    if (act_ids && act == fallback_obj(acts_map)) {
+                        /* A key of the fallback layout: the remote matches the Sleep Timer key
+                         * of the running activity only, so it gets one entry per activity that
+                         * does not map the key itself, as the Hub resolves it */
+                        for (int i = 0; i < n_act_ids && nt < RF_BUTTON_TRIGGERS_MAX; i++) {
+                            const cJSON *own = cJSON_GetObjectItemCaseSensitive(acts_map, act_ids[i]);
+                            if (own && cJSON_GetObjectItemCaseSensitive(own, name)) continue;
+                            put(&trig[nt++], act_ids[i], name, 0x00, RF_ATYPE_SLEEP_MENU, pos);
+                        }
+                    } else {
+                        put(&trig[nt++], ctx, name, 0x00, RF_ATYPE_SLEEP_MENU, pos);
+                    }
                 }
             }
         }

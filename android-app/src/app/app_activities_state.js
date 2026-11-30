@@ -348,7 +348,8 @@ export class HarmonyAppActivitiesState extends HarmonyAppEventsActions {
         this.activitiesData = acts;
         this.recordSuccess();
         this.updateActivityBanner();
-        /* the sleep timer's state once, then the sleep_timer events keep it */
+        /* the sleep timer's state once (again after a failed read), then the sleep_timer events
+         * keep it; a WebSocket reconnect reads it again (app_core.js) */
         if (!this.sleepTimer && !this.sleepTimerUnsupported) this.loadSleepTimer();
       }
     } catch (err) {
@@ -527,9 +528,11 @@ export class HarmonyAppActivitiesState extends HarmonyAppEventsActions {
     if (!this.client || typeof this.client.getSleepTimer !== 'function') return;
     try {
       this.setSleepTimerState(await this.client.getSleepTimer());
-    } catch {
-      this.sleepTimer = null; /* a Hub without the route: the control stays hidden */
-      this.sleepTimerUnsupported = true;
+    } catch (err) {
+      this.sleepTimer = null;
+      /* Only a Hub without the route hides the control for good; any other failure (network,
+       * timeout, 5xx, sign-in) leaves it, and the next activity refresh asks again */
+      if (err?.status === 404) this.sleepTimerUnsupported = true;
       this.updateSleepTimerControl();
     }
   }

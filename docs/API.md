@@ -1384,8 +1384,10 @@ Executes exit sequences for running devices and transitions to idle (`-1`).
 #### `GET`, `POST` or `DELETE /api/sleep-timer`
 The Hub powers off the running activity when the timer runs out, as the stock firmware's Sleep
 did: at the end it runs the same power off as 4.4. One timer per Hub, in RAM only (a reboot or a
-daemon restart clears it). It belongs to the activity that runs when it is set, and is cancelled
-when that activity is stopped or another one is started, by anyone.
+daemon restart clears it). It belongs to the activity that runs when it is set (during a switch,
+the activity being started), and is cancelled when that activity is stopped or another one is
+started, by anyone, as soon as that switch begins. A timer that runs out while the Hub is leaving
+its activity, or with another activity queued, powers nothing off.
 - `POST {"minutes": 30}`: 1 to 240 starts it, or replaces the deadline of the one that runs;
   `{"minutes": 0}` cancels it. `DELETE` cancels it too. `POST` and `DELETE` are open to the user
   role (11), as 4.4.
@@ -1400,7 +1402,9 @@ when that activity is stopped or another one is started, by anyone.
 - On a remote (7.6), a key or an activity's screen button bound to `{"action": "sleep_timer"}`
   opens the remote's Sleep Timer screen (durations, Cancel, the time left; see
   docs/HARMONY_RF_PROTOCOL.md, `RF_MSG_SLEEP_REQUEST`). With `"minutes": N` it starts the timer
-  directly (`0` cancels it), also on remotes without that screen. The legacy web UI offers it as
+  directly (`0` cancels it), also on remotes without that screen. `minutes` is a whole number
+  0..240 or a string holding one; any other value (`null`, `"abc"`, `500`) counts as no
+  `minutes`, so a binding never cancels the timer by mistake. The legacy web UI offers it as
   "Sleep Timer" in the key editor and as the "Sleep Timer" target of a screen button, and next
   to Power Off in its activity bar: a list of durations while an activity runs, the time left
   while a timer runs.
@@ -2559,7 +2563,7 @@ and `ts` as on the WebSocket (10.8 to 10.13); `hub` and `config` carry `ts` only
 | `<base>/progress` | no | 0 | `activity_progress` (10.9) |
 | `<base>/bt` | yes | 1 | `bt_status` (10.11) |
 | `<base>/rf` | yes | 1 | `rf_status` (10.12) |
-| `<base>/sleep_timer` | yes | 1 | `sleep_timer` (10.13e): the sleep timer's state (4.4a), `active` false when none runs |
+| `<base>/sleep_timer` | yes | 1 | `sleep_timer` (10.13e): the sleep timer's state (4.4a), `active` false when none runs; published with the current state at every connect and `sync`, so a restart replaces an old `active: true` |
 | `<base>/config` | yes | 1 | `{"type":"config","files":{mtimes},"inventory_version":"<8 hex>","ts"}` |
 | `<base>/inventory/index` | yes | 1 | `{"type":"inventory_index","inventory_version","devices":[{"id","name","deviceType","manufacturer","model"}],"activities":[{"id","name","activityType","order"}]}` |
 | `<base>/inventory/<deviceId>` | yes | 1 | `{"type":"inventory_device","id","name","deviceType","manufacturer","model","controlPort","commands":["PowerToggle", ...]}` (names only); split into `<deviceId>/<n>` with `part`/`parts` when a device does not fit one packet |

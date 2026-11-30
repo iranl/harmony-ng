@@ -170,9 +170,37 @@ static void test_sleep_menu(void) {
     cJSON_Delete(a);
 }
 
+static void test_sleep_menu_fallback(void) {
+    printf("Sleep Timer key in the fallback layout: one entry per activity that does not map the key\n");
+    /* "default" maps Red to the screen; activity 10 maps Red itself, 20 maps other keys, 30 has
+       no map of its own */
+    const char *json = "{\"default\":{\"Red\":{\"action\":\"sleep_timer\"}},"
+                       "\"10\":{\"Red\":{\"deviceId\":\"1\",\"command\":\"Red\"}},"
+                       "\"20\":{\"Blue\":{\"deviceId\":\"1\",\"command\":\"Blue\"}}}";
+    cJSON *a = acts(json);
+    const char *ids[] = { "10", "20", "30" };
+    int n = rf_build_button_list_ex(a, g_out, RF_BUTTON_LIST_MAX, 0, 1, ids, 3);
+    int k20 = 0, k30 = 0, k10 = 0, kdef = 0;
+    for (int i = 0; i < n; i++) {
+        if (g_out[i].atype != RF_ATYPE_SLEEP_MENU) continue;
+        if (strcmp(g_out[i].ctx, "10") == 0) k10++;
+        if (strcmp(g_out[i].ctx, "20") == 0) k20++;
+        if (strcmp(g_out[i].ctx, "30") == 0) k30++;
+        if (strcmp(g_out[i].ctx, "default") == 0) kdef++;
+    }
+    CHECK(k20 == 1 && k30 == 1, "activities 20 and 30 get the Red key (%d, %d)", k20, k30);
+    CHECK(k10 == 0, "activity 10 maps Red itself: no Sleep Timer key there");
+    CHECK(kdef == 0, "no entry for the layout itself, which the remote never matches");
+    n = rf_build_button_list(a, g_out, RF_BUTTON_LIST_MAX, 0, 1);
+    CHECK(n >= 1 && g_out[0].atype == RF_ATYPE_SLEEP_MENU && strcmp(g_out[0].ctx, "default") == 0,
+          "without the activity list the layout's own context stays");
+    cJSON_Delete(a);
+}
+
 int main(void) {
     test_help_keys();
     test_sleep_menu();
+    test_sleep_menu_fallback();
     test_issue96();
     test_triggers_with_screen_buttons();
     test_cap();

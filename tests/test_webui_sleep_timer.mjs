@@ -84,9 +84,46 @@ await t.check('the sleep_timer event updates the control', async () => {
 
 await t.check('a Hub without /api/sleep-timer hides it', async () => {
   const app = makeApp('1');
-  app.client.getSleepTimer = async () => { throw new Error('404'); };
+  app.client.getSleepTimer = async () => { throw Object.assign(new Error('404'), { status: 404 }); };
   await app.loadSleepTimer();
   assert.equal(shown(), false);
+  assert.equal(app.sleepTimerUnsupported, true);
+});
+
+await t.check('any other failure keeps the control and the next read fills it', async () => {
+  for (const err of [new Error('network'), Object.assign(new Error('500'), { status: 500 }),
+                     Object.assign(new Error('401'), { status: 401 })]) {
+    const app = makeApp('1');
+    app.client.getSleepTimer = async () => { throw err; };
+    await app.loadSleepTimer();
+    assert.equal(shown(), true, err.message);
+    assert.ok(!app.sleepTimerUnsupported, err.message);
+    app.client.getSleepTimer = async () => ({ active: true, activity: '1', minutes: 30, remainingS: 1500 });
+    await app.loadSleepTimer();
+    assert.match(sel.innerHTML, /25 min/, err.message);
+    clearInterval(app.sleepTimerTick);
+  }
+});
+
+const { HarmonyAppCore } = await import('../android-app/src/app/app_core.js');
+
+await t.check('a WebSocket reconnect reads the state again; the snapshot carries it too', async () => {
+  const app = makeApp('1');
+  for (const m of ['loadSleepTimer', 'setSleepTimerState', 'updateSleepTimerControl', 'sleepTimerLeftMinutes']) {
+    app[m] = HarmonyAppActivitiesState.prototype[m];
+  }
+  app.setupWebSocket = HarmonyAppCore.prototype.setupWebSocket;
+  Object.assign(app, { recordSuccess() {}, setHubStatus() {}, pollHubHealth() {}, refreshData() {},
+                       inventory: { devices: [{}] } });
+  app.setupWebSocket();
+  /* a timer started while the WebSocket was down: its event was missed */
+  app.client.getSleepTimer = async () => ({ active: true, activity: '1', minutes: 60, remainingS: 3000 });
+  app.client.onWsStatus(true);
+  await new Promise(r => setTimeout(r, 0));
+  assert.match(sel.innerHTML, /50 min/);
+  app.client.onWsMessage({ type: 'snapshot', sleep_timer: { active: false } });
+  assert.equal(sel.classList.contains('active'), false);
+  clearInterval(app.sleepTimerTick);
 });
 
 const { HarmonyAppRemotesScreen } = await import('../android-app/src/app/app_remotes_screen.js');

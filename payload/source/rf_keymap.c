@@ -1,8 +1,10 @@
 #define _GNU_SOURCE
 #include "json_number.h"
 #include "rf_keymap.h"
+#include "rf_button_list.h"
 #include "hub_key_channel.h"
 #include <stdio.h>
+#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 #include <errno.h>
@@ -124,6 +126,23 @@ static void post_sleep_timer(int minutes, const char *from) {
     snprintf(body, sizeof(body), "{\"minutes\":%d}", minutes);
     printf("[*] RF Dispatch: sleep timer %d min (%s)\n", minutes, from);
     http_post_local(DAEMON_PORT, "/api/sleep-timer", body);
+}
+
+static void *sleep_timer_post_worker(void *arg) {
+    int minutes = (int)(intptr_t)arg;
+    post_sleep_timer(minutes, "screen button");
+    return NULL;
+}
+
+/* The same from the RF receive thread (a screen button's DEVICE_CMD_REQUEST): on a short-lived
+ * thread, so that thread never waits for HTTP */
+static void post_sleep_timer_async(int minutes) {
+    pthread_t th;
+    if (rf_create_thread(&th, 64 * 1024, sleep_timer_post_worker, (void *)(intptr_t)minutes) == 0) {
+        pthread_detach(th);
+    } else {
+        post_sleep_timer(minutes, "screen button");
+    }
 }
 
 /* Asks hub_daemon to stop the activity. Once it took the stop, every slot's layer goes off at
@@ -401,12 +420,11 @@ bool rf_keymap_screen_button_action(uint8_t slot, const char *act_or_dev, int bt
     if (item && cJSON_IsObject(item)) {
         cJSON *ja = cJSON_GetObjectItemCaseSensitive(item, "action");
         if (cJSON_IsString(ja)) snprintf(action, sizeof(action), "%s", ja->valuestring);
-        const cJSON *jm = cJSON_GetObjectItemCaseSensitive(item, "minutes");
-        if (jm) minutes = json_number_int(jm, 0, 240, 0);
+        minutes = rf_sleep_binding_minutes(item);
     }
     pthread_mutex_unlock(&g_map_lock);
     if (strcmp(action, "sleep_timer") != 0) return false;
-    if (minutes >= 0) post_sleep_timer(minutes, "screen button");
+    if (minutes >= 0) post_sleep_timer_async(minutes);
     else printf("[*] Sleep Timer screen button from a remote without that screen: nothing to do\n");
     return true;
 }
@@ -802,8 +820,7 @@ static void run_remote_button(uint8_t slot, const char *button_name, const char 
         }
         /* "sleep_timer": minutes 1..240 start it, 0 cancels it; without minutes the remote opens
          * its Sleep Timer screen (RF_ATYPE_SLEEP_MENU) and the Hub has nothing to do */
-        const cJSON *j_min = cJSON_GetObjectItemCaseSensitive(btn_cfg, "minutes");
-        if (j_min) sleep_minutes = json_number_int(j_min, 0, 240, 0);
+        sleep_minutes = rf_sleep_binding_minutes(btn_cfg);
     }
     int is_cmd = (strcmp(act_type_buf, "device_cmd") == 0 || strcmp(act_type_buf, "command") == 0 ||
                   (act_type_buf[0] == '\0' && dev_id_buf[0] && cmd_buf[0]));

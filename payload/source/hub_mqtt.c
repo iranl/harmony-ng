@@ -485,6 +485,7 @@ void hub_mqtt_deliver_reply(const cJSON *req, const cJSON *reply) {
 static void publish_hub_object(void);
 static long g_published_boot_time = 0; /* boot_time in the last hub object published, 0 = null */
 static void publish_last(hub_event_type_t type, const char *suffix);
+static void publish_sleep_timer_state(void);
 
 static void publish_discovery(void) {
     if (g_mqtt_ha_discovery) {
@@ -879,7 +880,7 @@ static void on_alias(const char *topic, const char *payload, size_t len, void *u
         publish_last(HUB_EV_ACTIVITY_STATE, "activity_state");
         publish_last(HUB_EV_BT_STATUS, "bt");
         publish_last(HUB_EV_RF_STATUS, "rf");
-        publish_last(HUB_EV_SLEEP_TIMER, "sleep_timer");
+        publish_sleep_timer_state();
         publish_inventory(1);
         publish_discovery();
     } else if (strcmp(sub, "remote/sleep") == 0) {
@@ -1089,6 +1090,16 @@ static void publish_last(hub_event_type_t type, const char *suffix) {
     pub_json(suffix, last, 1, 1);
 }
 
+/* The sleep timer's state as it is now, retained: also when no sleep_timer event came since the
+ * start (the timer is in RAM, so after a restart the broker would keep an old "active": true) */
+static void publish_sleep_timer_state(void) {
+    cJSON *st = sleep_timer_status();
+    if (!st) return;
+    cJSON_AddStringToObject(st, "type", "sleep_timer"); /* as the event carries it */
+    pub_json("sleep_timer", st, 1, 1);
+    cJSON_Delete(st);
+}
+
 static void on_connected(void) {
     /* The command topics were registered before connecting (subscribe_cmd_topics) and are
      * subscribed by mqtt_connect() before it publishes "online" */
@@ -1097,7 +1108,7 @@ static void on_connected(void) {
     publish_last(HUB_EV_ACTIVITY_STATE, "activity_state");
     publish_last(HUB_EV_BT_STATUS, "bt");
     publish_last(HUB_EV_RF_STATUS, "rf");
-    publish_last(HUB_EV_SLEEP_TIMER, "sleep_timer");
+    publish_sleep_timer_state();
     publish_inventory(1);
     publish_discovery();
 }

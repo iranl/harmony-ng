@@ -93,6 +93,15 @@ static cJSON *error_obj(const char *text) {
     return o;
 }
 
+/* The activity the Hub is in or going to: during a switch the orchestrator still names the
+ * activity it leaves until the Switched step, so the target counts, not the current one. A
+ * Help re-send targets the running activity; a power off targets "-1". */
+static void where_going(orch_status_t *st, char *out, size_t len) {
+    memset(st, 0, sizeof(*st));
+    orch_get_status(st);
+    snprintf(out, len, "%s", st->busy && st->target[0] ? st->target : st->activity);
+}
+
 int sleep_timer_start(int minutes, cJSON **resp) {
     if (resp) *resp = NULL;
     if (minutes < SLEEP_TIMER_MIN_MINUTES || minutes > SLEEP_TIMER_MAX_MINUTES) {
@@ -100,9 +109,9 @@ int sleep_timer_start(int minutes, cJSON **resp) {
         return 400;
     }
     orch_status_t st;
-    memset(&st, 0, sizeof(st));
-    orch_get_status(&st);
-    if (!st.activity[0] || strcmp(st.activity, ORCH_POWEROFF_ID) == 0 || st.state == ORCH_STATE_STOPPING) {
+    char where[32];
+    where_going(&st, where, sizeof(where));
+    if (!where[0] || strcmp(where, ORCH_POWEROFF_ID) == 0) {
         if (resp) *resp = error_obj("no activity running");
         return 409;
     }
@@ -110,12 +119,12 @@ int sleep_timer_start(int minutes, cJSON **resp) {
     g_active = 1;
     g_warned = 0;
     g_minutes = minutes;
-    snprintf(g_activity, sizeof(g_activity), "%s", st.activity);
+    snprintf(g_activity, sizeof(g_activity), "%s", where);
     g_deadline_ms = g_now_ms() + (uint64_t)minutes * 60000ULL;
     emit_locked("started");
     if (resp) *resp = state_locked();
     pthread_mutex_unlock(&g_lock);
-    printf("[*] Sleep timer: %d min for activity %s\n", minutes, st.activity);
+    printf("[*] Sleep timer: %d min for activity %s\n", minutes, where);
     return 200;
 }
 
@@ -145,13 +154,12 @@ cJSON *sleep_timer_status(void) {
 }
 
 void sleep_timer_tick(void) {
-    int expire = 0;
+    int due = 0;
     pthread_mutex_lock(&g_lock);
     if (g_active) {
         uint64_t now = g_now_ms();
         if (now >= g_deadline_ms) {
-            stop_locked("expired");
-            expire = 1;
+            due = 1;
         } else if (!g_warned && (uint64_t)g_minutes * 60000ULL > SLEEP_TIMER_WARN_S * 1000ULL &&
                    g_deadline_ms - now <= SLEEP_TIMER_WARN_S * 1000ULL) {
             g_warned = 1;
@@ -159,6 +167,28 @@ void sleep_timer_tick(void) {
         }
     }
     pthread_mutex_unlock(&g_lock);
+    if (!due) return;
+
+    /* Read where the Hub goes outside g_lock, then decide under it */
+    orch_status_t st;
+    char where[32];
+    where_going(&st, where, sizeof(where));
+    int expire = 0, left = 0;
+    pthread_mutex_lock(&g_lock);
+    if (g_active && g_now_ms() >= g_deadline_ms) {
+        /* The Hub is leaving the timer's activity, or another activity is queued: the switch
+         * ends the timer anyway, and a power off now would only be queued behind it (and stop
+         * the activity just started) or replace the queued request */
+        if (strcmp(where, g_activity) != 0 || (st.queued[0] && strcmp(st.queued, g_activity) != 0)) {
+            stop_locked("activity_changed");
+            left = 1;
+        } else {
+            stop_locked("expired");
+            expire = 1;
+        }
+    }
+    pthread_mutex_unlock(&g_lock);
+    if (left) printf("[*] Sleep timer: ran out while the Hub was leaving its activity (to %s): no power off\n", where);
     if (expire) {
         /* the timer is already off, so the activity_state events of this power off find none */
         printf("[*] Sleep timer: expired, powering off the activity\n");
@@ -168,15 +198,16 @@ void sleep_timer_tick(void) {
 
 void sleep_timer_event_sink(const hub_event_t *ev, void *user) {
     (void)user;
-    if (!ev || ev->type != HUB_EV_ACTIVITY_STATE || !ev->payload) return;
-    const cJSON *ja = cJSON_GetObjectItemCaseSensitive(ev->payload, "activity");
-    const cJSON *js = cJSON_GetObjectItemCaseSensitive(ev->payload, "stateName");
-    const char *act = cJSON_IsString(ja) ? ja->valuestring : ORCH_POWEROFF_ID;
-    const char *state = cJSON_IsString(js) ? js->valuestring : "";
+    if (!ev || ev->type != HUB_EV_ACTIVITY_STATE) return;
+    /* The event says something changed; where the Hub goes comes from the orchestrator, since
+     * the event still names the activity being left while a switch runs */
+    orch_status_t st;
+    char where[32];
+    where_going(&st, where, sizeof(where));
     /* Checked and stopped in one hold of the lock, so a timer started meanwhile is not taken */
     pthread_mutex_lock(&g_lock);
-    int ends = g_active && (strcmp(act, g_activity) != 0 || strcmp(state, "stopping") == 0);
+    int ends = g_active && strcmp(where, g_activity) != 0;
     if (ends) stop_locked("activity_changed");
     pthread_mutex_unlock(&g_lock);
-    if (ends) printf("[*] Sleep timer: cancelled, activity %s is %s\n", act, state);
+    if (ends) printf("[*] Sleep timer: cancelled, the Hub goes to %s\n", where);
 }

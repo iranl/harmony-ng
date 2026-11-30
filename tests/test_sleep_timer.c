@@ -32,13 +32,27 @@ static int g_failures;
 
 /* ── Orchestrator stub ── */
 static char g_act[32] = "-1";
+static char g_target[32] = "";   /* "" when no transition runs */
+static char g_queued[32] = "";
 static orch_state_t g_state = ORCH_STATE_IDLE;
 static int g_poweroffs;
 
 void orch_get_status(orch_status_t *st) {
     memset(st, 0, sizeof(*st));
     snprintf(st->activity, sizeof(st->activity), "%s", g_act);
+    st->busy = g_target[0] != '\0';
+    snprintf(st->target, sizeof(st->target), "%s", st->busy ? g_target : g_act);
+    snprintf(st->queued, sizeof(st->queued), "%s", g_queued);
     st->state = g_state;
+}
+
+/* The orchestrator as a switch leaves it: the current activity (named until the Switched step),
+ * the target of the running transition ("" when none) */
+static void orch_set(const char *act, const char *target) {
+    snprintf(g_act, sizeof(g_act), "%s", act);
+    snprintf(g_target, sizeof(g_target), "%s", target);
+    g_state = target[0] ? (strcmp(target, "-1") == 0 ? ORCH_STATE_STOPPING : ORCH_STATE_STARTING)
+                        : (strcmp(act, "-1") == 0 ? ORCH_STATE_IDLE : ORCH_STATE_RUNNING);
 }
 
 int orch_power_off(int dry_run, char *preview_json, size_t preview_len) {
@@ -72,15 +86,16 @@ static void reset(void) {
     dispatch();
     g_nreasons = 0;
     g_poweroffs = 0;
-    snprintf(g_act, sizeof(g_act), "1");
-    g_state = ORCH_STATE_RUNNING;
+    g_queued[0] = '\0';
+    orch_set("1", "");
 }
 
-/* An activity_state event as the orchestrator emits it */
-static void activity_event(const char *act, const char *state) {
+/* An activity_state event as the orchestrator emits it: the orchestrator is set first, the
+ * event names its current activity */
+static void activity_event(const char *act, const char *target) {
+    orch_set(act, target);
     cJSON *p = cJSON_CreateObject();
     cJSON_AddStringToObject(p, "activity", act);
-    cJSON_AddStringToObject(p, "stateName", state);
     hub_events_emit(HUB_EV_ACTIVITY_STATE, p);
     dispatch();
 }
@@ -129,11 +144,9 @@ int main(void) {
 
     /* No running activity, or one being stopped */
     reset();
-    snprintf(g_act, sizeof(g_act), "-1");
-    g_state = ORCH_STATE_IDLE;
+    orch_set("-1", "");
     CHECK(start(30) == 409, "no timer while off");
-    snprintf(g_act, sizeof(g_act), "1");
-    g_state = ORCH_STATE_STOPPING;
+    orch_set("1", "-1");
     CHECK(start(30) == 409, "no timer while the activity is being stopped");
     CHECK(!active(), "no timer after the refusals");
 
@@ -179,7 +192,7 @@ int main(void) {
     CHECK(g_nreasons == 3 && strcmp(g_reasons[2], "expired") == 0, "an expired event");
     CHECK(access(state_file, F_OK) != 0, "no state file once the timer ran out");
     /* the power off's own activity_state events find no timer */
-    activity_event("1", "stopping");
+    activity_event("1", "-1");
     CHECK(g_nreasons == 3, "no cancel event after the expiry");
     sleep_timer_tick(); dispatch();
     CHECK(g_poweroffs == 1, "powered off once");
@@ -218,24 +231,66 @@ int main(void) {
     /* The activity changes */
     reset();
     CHECK(start(30) == 200, "30 minutes start");
-    activity_event("1", "running");
+    activity_event("1", "");
     CHECK(active(), "an event of the same running activity keeps it");
-    activity_event("2", "starting");
-    CHECK(!active(), "another activity starting ends it");
+    activity_event("1", "1");
+    CHECK(active(), "a Help re-send of the same activity keeps it");
+    activity_event("1", "2");
+    CHECK(!active(), "a switch to another activity ends it as soon as it begins");
     CHECK(g_nreasons == 2 && strcmp(g_reasons[1], "activity_changed") == 0, "an activity_changed event");
 
     reset();
     CHECK(start(30) == 200, "30 minutes start");
-    activity_event("1", "stopping");
+    activity_event("1", "-1");
     CHECK(!active(), "its activity being stopped ends it");
 
     reset();
     CHECK(start(30) == 200, "30 minutes start");
-    activity_event("-1", "idle");
+    activity_event("-1", "");
     CHECK(!active(), "off ends it");
     g_now += 31 * 60000ULL;
     sleep_timer_tick(); dispatch();
     CHECK(g_poweroffs == 0, "nothing is powered off after the change");
+
+    /* It runs out while the Hub switches to another activity, before the event is handled:
+     * no power off (it would be queued behind the switch and stop the new activity) */
+    reset();
+    CHECK(start(30) == 200, "30 minutes start");
+    orch_set("1", "2");
+    g_now += 30 * 60000ULL;
+    sleep_timer_tick(); dispatch();
+    CHECK(g_poweroffs == 0, "no power off while the Hub leaves the activity");
+    CHECK(!active() && g_nreasons == 2 && strcmp(g_reasons[1], "activity_changed") == 0, "ended as activity_changed");
+
+    /* It runs out with another activity queued behind a Help re-send: no power off either */
+    reset();
+    CHECK(start(30) == 200, "30 minutes start");
+    orch_set("1", "1");
+    snprintf(g_queued, sizeof(g_queued), "3");
+    g_now += 30 * 60000ULL;
+    sleep_timer_tick(); dispatch();
+    CHECK(g_poweroffs == 0 && !active(), "no power off with another activity queued");
+
+    /* It runs out during a Help re-send of its own activity: the power off goes */
+    reset();
+    CHECK(start(30) == 200, "30 minutes start");
+    orch_set("1", "1");
+    g_now += 30 * 60000ULL;
+    sleep_timer_tick(); dispatch();
+    CHECK(g_poweroffs == 1, "a Help re-send does not stop the power off");
+
+    /* Started during a switch: it belongs to the activity being started */
+    reset();
+    orch_set("1", "3");
+    resp = NULL;
+    CHECK(sleep_timer_start(30, &resp) == 200, "a start during a switch is taken");
+    ja = resp ? cJSON_GetObjectItemCaseSensitive(resp, "activity") : NULL;
+    CHECK(cJSON_IsString(ja) && strcmp(ja->valuestring, "3") == 0, "for the activity being started");
+    cJSON_Delete(resp);
+    activity_event("1", "3");
+    activity_event("3", "3");
+    activity_event("3", "");
+    CHECK(active(), "the switch ending in that activity keeps it");
 
     /* State while none runs */
     reset();

@@ -6,9 +6,10 @@
  * out, as the stock Logitech firmware's Sleep did.
  *
  * One timer per Hub, in RAM only: a reboot or a daemon restart clears it. It belongs to the
- * activity that runs when it is set, and is cancelled when that activity is stopped or another
- * one is started by anyone (remote, web UI, MQTT, API). At expiry it runs the same path as
- * POST /api/poweroff (orch_power_off).
+ * activity that runs when it is set (during a switch, the activity being started), and is
+ * cancelled when that activity is stopped or another one is started by anyone (remote, web UI,
+ * MQTT, API), as soon as the switch begins. At expiry it runs the same path as POST /api/poweroff
+ * (orch_power_off), unless the Hub is just leaving the activity or has another one queued.
  *
  * Every change is a HUB_EV_SLEEP_TIMER event ("sleep_timer" on the WebSocket and MQTT) carrying
  * the state below and a "reason": started, cancelled, activity_changed, warning (once,

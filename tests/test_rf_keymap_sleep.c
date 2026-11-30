@@ -61,6 +61,12 @@ static void write_file(const char *path, const char *text) {
 
 static int failures;
 
+/* A screen button posts from a short-lived thread: wait for it */
+static void wait_posts(int n) {
+    for (int i = 0; i < 200 && __atomic_load_n(&s_sleep_posts, __ATOMIC_SEQ_CST) < n; i++) usleep(5000);
+    usleep(20000);
+}
+
 static void reset_counts(void) {
     s_sleep_posts = s_cmd_posts = 0;
     s_sleep_body[0] = '\0';
@@ -91,11 +97,16 @@ int main(void) {
             "\"Red\":{\"action\":\"sleep_timer\",\"minutes\":30},"
             "\"Green\":{\"action\":\"sleep_timer\"},"
             "\"Blue\":{\"action\":\"sleep_timer\",\"minutes\":0},"
+            "\"Menu\":{\"action\":\"sleep_timer\",\"minutes\":\"45\"},"
+            "\"Info\":{\"action\":\"sleep_timer\",\"minutes\":null},"
+            "\"Guide\":{\"action\":\"sleep_timer\",\"minutes\":\"abc\"},"
+            "\"Exit\":{\"action\":\"sleep_timer\",\"minutes\":500},"
             "\"Yellow\":{\"type\":\"command\",\"action\":\"device_cmd\",\"deviceId\":\"1\",\"command\":\"Up\"},"
             "\"screen_buttons\":["
             "{\"label\":\"Sleep 60\",\"icon\":\"footermenu_sleeptimer.png\",\"action\":\"sleep_timer\",\"minutes\":60},"
             "{\"label\":\"TV\",\"deviceId\":\"1\",\"command\":\"LiveTV\"},"
-            "{\"label\":\"Sleep Timer\",\"action\":\"sleep_timer\"}"
+            "{\"label\":\"Sleep Timer\",\"action\":\"sleep_timer\"},"
+            "{\"label\":\"Sleep bad\",\"action\":\"sleep_timer\",\"minutes\":null}"
             "]}}}");
 
     reset_counts();
@@ -114,21 +125,37 @@ int main(void) {
     expect(s_sleep_posts == 1 && strcmp(s_sleep_body, "{\"minutes\":0}") == 0, "minutes 0 cancel");
 
     reset_counts();
+    dispatch_remote_button(1, "Menu", "press", NULL);
+    expect(s_sleep_posts == 1 && strcmp(s_sleep_body, "{\"minutes\":45}") == 0, "minutes as a string \"45\" start 45, as the HTTP API takes them");
+    reset_counts();
+    dispatch_remote_button(1, "Info", "press", NULL);
+    dispatch_remote_button(1, "Guide", "press", NULL);
+    dispatch_remote_button(1, "Exit", "press", NULL);
+    expect(s_sleep_posts == 0, "minutes null, \"abc\" or 500: the menu, never a cancel");
+
+    reset_counts();
     dispatch_remote_button(1, "Yellow", "press", NULL);
     expect(s_sleep_posts == 0 && s_cmd_posts == 1, "a device command key still sends its command");
 
     reset_counts();
     bool handled = rf_keymap_screen_button_action(1, "10", 0);
+    wait_posts(1);
     expect(handled && s_sleep_posts == 1 && strcmp(s_sleep_body, "{\"minutes\":60}") == 0, "a screen button bound to 60 minutes starts it");
     reset_counts();
     handled = rf_keymap_screen_button_action(1, "10", 1);
+    wait_posts(1);
     expect(!handled && s_sleep_posts == 0, "a device command screen button is not an action");
     char dev[64], cmd[64];
     expect(get_remote_screen_button(1, "10", 1, dev, sizeof(dev), cmd, sizeof(cmd)) &&
            strcmp(dev, "1") == 0 && strcmp(cmd, "LiveTV") == 0, "and get_remote_screen_button() still finds its command");
     reset_counts();
     handled = rf_keymap_screen_button_action(1, "10", 2);
+    wait_posts(1);
     expect(handled && s_sleep_posts == 0, "a menu screen button pressed on an older remote: handled, nothing sent");
+    reset_counts();
+    handled = rf_keymap_screen_button_action(1, "10", 3);
+    wait_posts(1);
+    expect(handled && s_sleep_posts == 0, "a screen button with minutes null is the menu: nothing sent, no cancel");
     reset_counts();
     handled = rf_keymap_screen_button_action(1, "10", 7);
     expect(!handled && s_sleep_posts == 0, "a button index the map does not have");

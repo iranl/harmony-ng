@@ -51,7 +51,13 @@ static rf_frame_t s_sent;
 static int s_nsent;
 static int s_no_ack;  /* the remote does not answer */
 
-int rf_send_frame(rf_frame_t *frame) { (void)frame; return 0; }
+int rf_send_frame(rf_frame_t *frame) {
+    pthread_mutex_lock(&s_lock);
+    s_sent = *frame;
+    s_nsent++;
+    pthread_mutex_unlock(&s_lock);
+    return 0;
+}
 int rf_send_frame_acked(rf_frame_t *frame, int timeout_ms) {
     (void)timeout_ms;
     pthread_mutex_lock(&s_lock);
@@ -161,6 +167,7 @@ int main(void) {
 
     reset(200, "{}");
     CHECK(request(500) == 1 && s_endpoint[0] == '\0' && s_sent.payload[0] == RF_SLEEP_FAILED, "500 minutes: refused without asking the daemon");
+    CHECK(!(s_sent.flags & RF_FLAG_ACK_REQ), "that refusal, sent from the RF receive thread, asks for no ACK (it could not receive it)");
 
     printf("Unasked state for the status bar icon\n");
     long long now = (long long)time(NULL);
@@ -183,7 +190,11 @@ int main(void) {
     reset(200, "{}");
 
     rf_sleep_poll();
-    CHECK(settle() == 0, "no timer at the start: nothing sent");
+    CHECK(settle() == 1 && (s_sent.dev_slot & 0x0F) == 2 && s_sent.payload[0] == RF_SLEEP_OFF,
+          "at the start each remote gets the state once, OFF too (a timer lost in a restart)");
+    rf_sleep_poll();
+    CHECK(settle() == 1, "and only once");
+    reset(200, "{}");
 
     write_state(path, now + 1800, "1");
     rf_sleep_poll();

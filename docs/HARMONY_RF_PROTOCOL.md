@@ -357,6 +357,10 @@ Sleep Timer screen shows its state, the durations and Cancel:
    cancel), repeated the same way; hub_rf calls `POST /api/sleep-timer` and replies with the new
    state.
 
+hub_rf answers from a short-lived thread, acknowledged. A request it refuses at once (minutes out
+of range, no thread) is answered from the RF receive thread without an ACK request, since that
+thread could not receive the ACK.
+
 The Hub also sends `RF_MSG_SLEEP_STATUS` unasked, so a remote can show that a timer runs (a
 stopwatch in its status bar) whoever set it (web UI, MQTT, another remote) and clear it when the
 timer is cancelled or runs out. The daemon writes `/tmp/sleep_timer` (`<endsAt> <activity>`, Unix
@@ -364,8 +368,9 @@ seconds) while a timer runs and removes it when none does; hub_rf reads it every
 each change to every slot whose remote reports `RF_CAP_SLEEP_TIMER`, acknowledged, up to 3
 times. A remote that does not acknowledge (asleep) gets the state again the next time it is
 heard (a key press, `RF_MSG_SYNC_REQUEST`); after its `RF_MSG_VERSION_REPORT` (a restart) it gets
-a running timer again. The remote keeps the end in wall-clock time and drops the icon itself when
-it is reached.
+a running timer again. When hub_rf starts, what a remote shows is not known (it may keep the icon
+of a timer lost in a Hub restart), so each remote gets the state once, "no timer" too. The remote
+keeps the end in wall-clock time and drops the icon itself when it is reached.
 
 `RF_MSG_SLEEP_REQUEST`:
 - `payload[0..1]`: Minutes, little endian: `1`..`240` start the timer (or replace its deadline),
@@ -534,6 +539,9 @@ while the link is up, also one applied from a settings push, and when the Hub as
   - `payload[24]`: `0x01` device command, `0x02` activity start, `0x03` activity stop, `0x04` Help,
     `0x05` Sleep Timer (`RF_ATYPE_SLEEP_MENU`: opens the remote's Sleep Timer screen).
 - Only these entries are sent: the hard keys that start or stop an activity (the remote plays the switch by itself), the hard keys mapped to Help (`"type": "help"`) for a remote that reports `RF_CAP_HELP_KEY`, and the on-screen buttons. Every other hard-key mapping stays on the Hub, which maps the raw key. The start, stop and Help keys come first, at most 15, plus a `PwrOff` stop key when no activity maps one; then the on-screen buttons of every activity, up to 255 entries in all.
+- A hard key bound to the Sleep Timer screen in the fallback layout (`"-1"`, else `"default"`) is
+  sent once for each activity that does not map that key itself, with that activity as its
+  context: the remote opens the screen only for a key of the running activity.
 - An on-screen button or a hard key bound to `{"action": "sleep_timer"}` without `minutes` is
   sent with `0x05` to a remote that reports `RF_CAP_SLEEP_TIMER`, which opens its Sleep Timer
   screen on it (a hard key only in its own activity, as a Help key). An older remote gets such a

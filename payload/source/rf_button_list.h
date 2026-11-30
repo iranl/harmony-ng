@@ -2,6 +2,7 @@
 #define RF_BUTTON_LIST_H
 
 #include <stdint.h>
+#include <stdlib.h>
 #include "cJSON.h"
 
 #ifdef __cplusplus
@@ -42,6 +43,31 @@ typedef struct {
  * on the Hub and such an on-screen button is a plain one (the Hub does nothing for it).
  */
 int rf_build_button_list(const cJSON *acts_map, rf_button_entry_t *out, int max, int help_keys, int sleep_menu);
+
+/* The minutes of a {"action": "sleep_timer"} binding: 0..240 (0 cancels) from a whole number or a
+ * string holding one, as POST /api/sleep-timer takes them; -1 when "minutes" is missing or not
+ * such a value (null, "abc", 30.5, 500): the binding opens the remote's Sleep Timer screen and
+ * never cancels the timer by mistake */
+static inline int rf_sleep_binding_minutes(const cJSON *b) {
+    const cJSON *jm = cJSON_GetObjectItemCaseSensitive(b, "minutes");
+    double v = -1;
+    if (cJSON_IsNumber(jm)) {
+        v = jm->valuedouble;
+    } else if (cJSON_IsString(jm) && jm->valuestring[0]) {
+        char *end = NULL;
+        v = strtod(jm->valuestring, &end);
+        if (!end || *end != '\0') v = -1;
+    }
+    if (v != v || v < 0 || v > 240 || v != (double)(int)v) return -1;
+    return (int)v;
+}
+
+/* The same, with the configured activities (act_ids, not "-1"): a Sleep Timer key of the
+ * fallback layout ("-1", else "default") becomes one entry for each activity that does not map
+ * that key itself, since the remote opens the screen only for a key of the running activity.
+ * Without act_ids it keeps the layout's own context, as rf_build_button_list() does. */
+int rf_build_button_list_ex(const cJSON *acts_map, rf_button_entry_t *out, int max, int help_keys, int sleep_menu,
+                            const char *const *act_ids, int n_act_ids);
 
 #ifdef __cplusplus
 }

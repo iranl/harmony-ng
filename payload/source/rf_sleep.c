@@ -22,6 +22,14 @@ static uint8_t frame_slot(const rf_frame_t *f) {
     return (slot < 1 || slot > MAX_PAIRED_REMOTES) ? 1 : slot;
 }
 
+/* Whole minutes left, rounded up: the last seconds (and a timer at its end) show as 1 min */
+static uint16_t minutes_left_of(double seconds) {
+    long m = seconds > 0 ? (long)ceil(seconds / 60.0) : 1;
+    if (m < 1) m = 1;
+    if (m > 0xFFFE) m = 0xFFFE;
+    return (uint16_t)m;
+}
+
 uint8_t rf_sleep_status_from_http(int http_status, const char *body, uint16_t *minutes_left) {
     if (minutes_left) *minutes_left = 0;
     if (http_status == 409) return RF_SLEEP_NO_ACTIVITY;
@@ -32,29 +40,31 @@ uint8_t rf_sleep_status_from_http(int http_status, const char *body, uint16_t *m
     if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(j, "active"))) {
         code = RF_SLEEP_ON;
         const cJSON *jr = cJSON_GetObjectItemCaseSensitive(j, "remainingS");
-        double s = cJSON_IsNumber(jr) ? jr->valuedouble : 0;
-        /* whole minutes, rounded up: the last seconds show as 1 min */
-        long m = s > 0 ? (long)ceil(s / 60.0) : 1;
-        if (m < 1) m = 1;
-        if (m > 0xFFFE) m = 0xFFFE;
-        if (minutes_left) *minutes_left = (uint16_t)m;
+        if (minutes_left) *minutes_left = minutes_left_of(cJSON_IsNumber(jr) ? jr->valuedouble : 0);
     }
     cJSON_Delete(j);
     return code;
 }
 
-static int send_status(uint8_t slot, uint8_t code, uint16_t minutes_left) {
+/* acked: from a worker thread. The RF receive thread sends without ACK (as rf_help.c does): it
+ * would wait for an ACK only it can receive. */
+static int send_status_ex(uint8_t slot, uint8_t code, uint16_t minutes_left, int acked) {
     uint8_t p[25] = {0};
     p[0] = code;
     p[1] = (uint8_t)(minutes_left & 0xFF);
     p[2] = (uint8_t)(minutes_left >> 8);
     rf_frame_t f;
-    rf_build_frame(&f, slot, RF_MSG_SLEEP_STATUS, ++g_tx_seq, RF_FLAG_ACK_REQ, p, 3);
+    rf_build_frame(&f, slot, RF_MSG_SLEEP_STATUS, ++g_tx_seq, acked ? RF_FLAG_ACK_REQ : 0, p, 3);
+    if (!acked) return rf_send_frame(&f);
     for (int attempt = 0; attempt < 3; attempt++) {
         if (rf_send_frame_acked(&f, 300) == 0) return 0;
     }
     printf("[-] Sleep timer: no ACK for status 0x%02X from slot %d\n", code, slot);
     return -1;
+}
+
+static int send_status(uint8_t slot, uint8_t code, uint16_t minutes_left) {
+    return send_status_ex(slot, code, minutes_left, 1);
 }
 
 static void *sleep_worker(void *arg) {
@@ -82,12 +92,12 @@ void rf_sleep_request(const rf_frame_t *f) {
     uint16_t minutes = (uint16_t)(f->payload[0] | (f->payload[1] << 8));
     if (minutes != RF_SLEEP_QUERY && minutes > 240) {
         printf("[-] Sleep timer from slot %d: %u minutes is out of range\n", slot, (unsigned)minutes);
-        send_status(slot, RF_SLEEP_FAILED, 0);
+        send_status_ex(slot, RF_SLEEP_FAILED, 0, 0);
         return;
     }
     sleep_job_t *job = malloc(sizeof(*job));
     if (!job) {
-        send_status(slot, RF_SLEEP_FAILED, 0);
+        send_status_ex(slot, RF_SLEEP_FAILED, 0, 0);
         return;
     }
     job->slot = slot;
@@ -97,7 +107,7 @@ void rf_sleep_request(const rf_frame_t *f) {
         pthread_detach(th);
     } else {
         free(job);
-        send_status(slot, RF_SLEEP_FAILED, 0);
+        send_status_ex(slot, RF_SLEEP_FAILED, 0, 0);
     }
 }
 
@@ -117,6 +127,7 @@ static pthread_mutex_t s_notify_lock = PTHREAD_MUTEX_INITIALIZER;
 static const char *s_state_path = RF_SLEEP_STATE_FILE;
 static sleep_file_state_t s_cur;                             /* the file as last read */
 static sleep_file_state_t s_sent[MAX_PAIRED_REMOTES + 1];    /* what each slot acknowledged */
+static int s_known[MAX_PAIRED_REMOTES + 1];                  /* s_sent is what the remote shows */
 static int s_kick[MAX_PAIRED_REMOTES + 1];                   /* send when it differs */
 static int s_inflight[MAX_PAIRED_REMOTES + 1];
 static int s_polled;
@@ -126,9 +137,16 @@ void rf_sleep_set_state_file(const char *path) {
     s_state_path = path ? path : RF_SLEEP_STATE_FILE;
     memset(&s_cur, 0, sizeof(s_cur));
     memset(s_sent, 0, sizeof(s_sent));
+    memset(s_known, 0, sizeof(s_known));
     memset(s_kick, 0, sizeof(s_kick));
     s_polled = 0;
     pthread_mutex_unlock(&s_notify_lock);
+}
+
+/* The status for a timer ending at ends (Unix seconds) */
+static uint8_t status_for_end(long long ends, long long now, uint16_t *minutes_left) {
+    if (minutes_left) *minutes_left = minutes_left_of((double)(ends - now));
+    return RF_SLEEP_ON;
 }
 
 uint8_t rf_sleep_status_from_state(const char *line, long long now, uint16_t *minutes_left) {
@@ -136,12 +154,7 @@ uint8_t rf_sleep_status_from_state(const char *line, long long now, uint16_t *mi
     long long ends = 0;
     char act[32];
     if (!line || sscanf(line, "%lld %31s", &ends, act) != 2) return RF_SLEEP_OFF;
-    long long left = ends - now;
-    long long m = left > 0 ? (left + 59) / 60 : 1;  /* the last seconds show as 1 min */
-    if (m < 1) m = 1;
-    if (m > 0xFFFE) m = 0xFFFE;
-    if (minutes_left) *minutes_left = (uint16_t)m;
-    return RF_SLEEP_ON;
+    return status_for_end(ends, now, minutes_left);
 }
 
 static void read_state(sleep_file_state_t *st, char *line, size_t len) {
@@ -175,15 +188,16 @@ typedef struct {
 static void *notify_worker(void *arg) {
     notify_job_t job = *(notify_job_t *)arg;
     free(arg);
-    char line[64];
-    snprintf(line, sizeof(line), "%lld %s", job.st.ends, job.st.act);
     uint16_t left = 0;
-    uint8_t code = job.st.active ? rf_sleep_status_from_state(line, (long long)time(NULL), &left) : RF_SLEEP_OFF;
+    uint8_t code = job.st.active ? status_for_end(job.st.ends, (long long)time(NULL), &left) : RF_SLEEP_OFF;
     int rc = send_status(job.slot, code, left);
     printf("[*] Sleep timer state to slot %d: %s, %u min left%s\n", job.slot, code == RF_SLEEP_ON ? "on" : "off",
            (unsigned)left, rc == 0 ? "" : " (not acknowledged, again when the remote is heard)");
     pthread_mutex_lock(&s_notify_lock);
-    if (rc == 0) s_sent[job.slot] = job.st;
+    if (rc == 0) {
+        s_sent[job.slot] = job.st;
+        s_known[job.slot] = 1;
+    }
     s_inflight[job.slot] = 0;
     pthread_mutex_unlock(&s_notify_lock);
     return NULL;
@@ -194,7 +208,7 @@ static void dispatch_locked(void) {
     for (int slot = 1; slot <= MAX_PAIRED_REMOTES; slot++) {
         if (!s_kick[slot] || s_inflight[slot]) continue;
         s_kick[slot] = 0;
-        if (!slot_shows_icon(slot) || same_state(&s_sent[slot], &s_cur)) continue;
+        if (!slot_shows_icon(slot) || (s_known[slot] && same_state(&s_sent[slot], &s_cur))) continue;
         notify_job_t *job = malloc(sizeof(*job));
         if (!job) continue;
         job->slot = (uint8_t)slot;
@@ -215,7 +229,8 @@ void rf_sleep_poll(void) {
     pthread_mutex_lock(&s_notify_lock);
     read_state(&st, line, sizeof(line));
     if (!s_polled || !same_state(&st, &s_cur)) {
-        /* at the start the remotes are taken to show no timer: only a running one is sent */
+        /* At the start what a remote shows is not known (it may keep the icon of a timer lost
+         * in a Hub restart): each remote gets the state once, OFF too */
         s_polled = 1;
         s_cur = st;
         for (int slot = 1; slot <= MAX_PAIRED_REMOTES; slot++) s_kick[slot] = 1;
@@ -227,7 +242,10 @@ void rf_sleep_poll(void) {
 void rf_sleep_remote_heard(uint8_t slot, int restarted) {
     if (slot < 1 || slot > MAX_PAIRED_REMOTES) return;
     pthread_mutex_lock(&s_notify_lock);
-    if (restarted) memset(&s_sent[slot], 0, sizeof(s_sent[slot])); /* a remote that started shows none */
+    if (restarted) { /* a remote that started shows none */
+        memset(&s_sent[slot], 0, sizeof(s_sent[slot]));
+        s_known[slot] = 1;
+    }
     s_kick[slot] = 1;
     dispatch_locked();
     pthread_mutex_unlock(&s_notify_lock);

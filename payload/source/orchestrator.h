@@ -102,6 +102,7 @@ int orch_get_queued_activity(char *buf, size_t len);
  * that was about to switch. */
 typedef struct {
     char activity[32];
+    char target[32];  /* where a running transition goes ("-1": a power off); activity when not busy */
     orch_state_t state;
     int busy;
     int sending;
