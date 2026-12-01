@@ -6,6 +6,7 @@
 // - names: a SmartIR state becomes "Cool Auto 18"; other JSON keeps its keys
 // - the catalog reads CLIMATE, MEDIA_PLAYER, FAN and LIGHT; paths resolve to their folder
 // - the batch save goes in pieces under the Hub's 64 KB body limit
+// - the air conditioner picker: each state row knows its mode, fan, swing and temperature
 import assert from 'node:assert';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -108,6 +109,32 @@ for (const relPath of ['android-app/src/irdb.js', 'frontend/src/utils/irdb.js'])
   assert.strictEqual(rows[4].raw, '');
   assert.strictEqual(rows[4].keycode, '', 'a row that cannot be sent has no code to save');
   assert.match(rows[4].meta, /^Not supported/);
+
+  // 3b. The AC picker: each state row knows its mode, fan, swing and temperature
+  const pk = n => packet([...NEC_UNITS.slice(0, 20 + 2 * n), 18, 0x0d05]);
+  const ac = mod.parseIrText(JSON.stringify({
+    commandsEncoding: 'Base64', minTemperature: 16, maxTemperature: 30,
+    commands: {
+      off: pk(0),
+      cool: { low: { up: { '16': pk(1), '24': pk(2) } }, high: { up: { '16': pk(3) } } },
+      heat: { low: { up: { '16': pk(4), '20.5': pk(5) } } },
+      fan_only: { low: pk(6), high: pk(7) },
+    },
+  }), 'smartir', '');
+  const st = name => JSON.parse(JSON.stringify(ac.find(r => r.name === name)?.climate ?? null));
+  assert.strictEqual(st('Off'), null, 'Off is no state');
+  assert.deepStrictEqual(st('Cool Low Up 24'), { mode: 'cool', fan: 'low', swing: 'up', temp: 24 });
+  assert.deepStrictEqual(st('Heat Low Up 20.5'), { mode: 'heat', fan: 'low', swing: 'up', temp: 20.5 });
+  assert.deepStrictEqual(st('Fan only High'), { mode: 'fan_only', fan: 'high', swing: '', temp: null });
+  const opt = JSON.parse(JSON.stringify(mod.climateOptions(ac)));
+  assert.deepStrictEqual(opt, { modes: ['cool', 'heat', 'fan_only'], fans: ['low', 'high'], swings: ['up'], min: 16, max: 24 });
+  const pick = sel => [...ac.filter(r => mod.climateMatch(r, sel)).map(r => r.name)];
+  assert.deepStrictEqual(pick({ ...opt, modes: ['cool'], fans: ['low'], min: 16, max: 20 }), ['Off', 'Cool Low Up 16'],
+    'cool, low fan, 16 to 20: Off and one state');
+  assert.deepStrictEqual(pick({ ...opt, modes: ['fan_only', 'heat'], fans: ['high'] }), ['Off', 'Fan only High'],
+    'a state without a temperature follows modes and fans only');
+  assert.strictEqual(pick(opt).length, ac.length, 'everything offered: every row');
+  assert.strictEqual(mod.climateOptions(mod.parseIrText(JSON.stringify({ commands: { off: pk(0), volumeUp: pk(1) } }), 'smartir', '')), null, 'a file without states has no picker');
 
   // 4. Files for other controllers: nothing decodes, the reason is shown; Raw lists decode
   const xiaomi = mod.parseIrText(JSON.stringify({ supportedController: 'Xiaomi', commandsEncoding: 'Xiaomi',

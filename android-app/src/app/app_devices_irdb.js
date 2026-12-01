@@ -15,7 +15,9 @@ import {
   rankIrdEntries,
   fetchIrdFile,
   sourceLabel,
-  safeImportName
+  safeImportName,
+  climateOptions,
+  climateMatch
 } from '../irdb.js';
 import { t, setLanguage, getInitialLanguage, tf } from '../i18n.js';
 import iconMetadata from '../icon-metadata.json';
@@ -149,10 +151,34 @@ export class HarmonyAppDevicesIrdb extends HarmonyAppDevicesStudio {
 
     const updateIrdbCount = () => {
       const checked = previewBox.querySelectorAll('.irdb-cmd-cb:checked').length;
-      if (status) status.textContent = tf('irdb_parsed_selected', { count: rows.length, checked: checked });
+      if (status) {
+        status.textContent = tf('irdb_parsed_selected', { count: rows.length, checked: checked })
+          + (checked > 255 ? ' ' + t('irdb_ac_too_many') : '');
+      }
     };
 
-    previewBox.innerHTML = `
+    // An air conditioner file (SmartIR climate): every state is a code. The picker keeps Off and
+    // the chosen modes, fan speeds, swing and temperature range, so the device stays small.
+    const ac = climateOptions(rows);
+    const acBox = (key, list) => list.length ? `
+      <div class="mini" style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:4px;">
+        <span class="muted">${escapeHtml(t(key))}</span>
+        ${list.map(v => `<label style="display:inline-flex; align-items:center; gap:3px;"><input type="checkbox" class="irdb-ac" data-kind="${key}" value="${escapeHtml(v)}" checked>${escapeHtml(v.replace(/_/g, ' '))}</label>`).join('')}
+      </div>` : '';
+    const acHtml = !ac ? '' : `
+      <div id="irdbAcPicker" style="margin-bottom:8px; padding-bottom:6px; border-bottom:1px solid var(--border);">
+        <div class="mini" style="font-weight:600; margin-bottom:4px;">${escapeHtml(t('irdb_ac_title'))}</div>
+        ${acBox('irdb_ac_modes', ac.modes)}${acBox('irdb_ac_fans', ac.fans)}${acBox('irdb_ac_swing', ac.swings)}
+        ${ac.min === null ? '' : `
+        <div class="mini" style="display:flex; gap:6px; align-items:center;">
+          <span class="muted">${escapeHtml(t('irdb_ac_temps'))}</span>
+          <input type="number" id="irdbAcMin" class="form-control" style="width:70px; padding:2px 4px;" step="0.5" min="${ac.min}" max="${ac.max}" value="${ac.min}">
+          <span>–</span>
+          <input type="number" id="irdbAcMax" class="form-control" style="width:70px; padding:2px 4px;" step="0.5" min="${ac.min}" max="${ac.max}" value="${ac.max}">
+        </div>`}
+      </div>`;
+
+    previewBox.innerHTML = `${acHtml}
       <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; padding-bottom:6px; border-bottom:1px solid var(--border);">
         <div style="display:flex; gap:6px;">
           <button type="button" id="btnIrdbSelectAll" class="btn btn-xs btn-secondary" style="padding:2px 8px; font-size:11px;">${t('select_all')}</button>
@@ -162,7 +188,7 @@ export class HarmonyAppDevicesIrdb extends HarmonyAppDevicesStudio {
       <div id="irdbCheckboxesList">
         ${rows.map((r, i) => `
           <label style="display: flex; align-items: center; gap: 8px; font-size: 11px; margin-bottom: 4px; cursor: pointer;">
-            <input type="checkbox" class="irdb-cmd-cb" data-name="${escapeHtml(r.name)}" data-keycode="${escapeHtml(r.keycode || '')}" data-raw="${escapeHtml(r.raw || '')}" ${r.raw || r.keycode ? 'checked' : 'disabled'}>
+            <input type="checkbox" class="irdb-cmd-cb" data-row="${i}" data-name="${escapeHtml(r.name)}" data-keycode="${escapeHtml(r.keycode || '')}" data-raw="${escapeHtml(r.raw || '')}" ${r.raw || r.keycode ? 'checked' : 'disabled'}>
             <span><strong>${escapeHtml(r.name)}</strong> (${escapeHtml(r.meta)})</span>
           </label>
         `).join('')}
@@ -180,6 +206,20 @@ export class HarmonyAppDevicesIrdb extends HarmonyAppDevicesStudio {
     previewBox.querySelectorAll('.irdb-cmd-cb').forEach(cb => {
       cb.addEventListener('change', updateIrdbCount);
     });
+    if (ac) {
+      // a change in the picker ticks exactly the rows in the choice (rows that cannot be sent stay off)
+      const applyAc = () => {
+        const picked = kind => [...previewBox.querySelectorAll(`.irdb-ac[data-kind="${kind}"]`)].filter(c => c.checked).map(c => c.value);
+        const num = (id, d) => { const v = parseFloat(document.getElementById(id)?.value); return Number.isFinite(v) ? v : d; };
+        const sel = { modes: picked('irdb_ac_modes'), fans: picked('irdb_ac_fans'), swings: picked('irdb_ac_swing'),
+          min: num('irdbAcMin', ac.min), max: num('irdbAcMax', ac.max) };
+        previewBox.querySelectorAll('.irdb-cmd-cb').forEach(cb => {
+          if (!cb.disabled) cb.checked = climateMatch(rows[Number(cb.getAttribute('data-row'))], sel);
+        });
+        updateIrdbCount();
+      };
+      previewBox.querySelectorAll('.irdb-ac, #irdbAcMin, #irdbAcMax').forEach(el => el.addEventListener('change', applyAc));
+    }
     updateIrdbCount();
   }
 

@@ -1019,7 +1019,13 @@
     "numpad_hint",
     "numpad_dash_title",
     "quick_map_numbers_desc",
-    "run_numpad_preset"
+    "run_numpad_preset",
+    "irdb_ac_title",
+    "irdb_ac_modes",
+    "irdb_ac_fans",
+    "irdb_ac_swing",
+    "irdb_ac_temps",
+    "irdb_ac_too_many"
   ],
   "fr": [
     "map_action_help",
@@ -2037,7 +2043,13 @@
     "numpad_hint",
     "numpad_dash_title",
     "quick_map_numbers_desc",
-    "run_numpad_preset"
+    "run_numpad_preset",
+    "irdb_ac_title",
+    "irdb_ac_modes",
+    "irdb_ac_fans",
+    "irdb_ac_swing",
+    "irdb_ac_temps",
+    "irdb_ac_too_many"
   ],
   "nl": [
     "map_action_help",
@@ -3058,7 +3070,13 @@
     "numpad_hint",
     "numpad_dash_title",
     "quick_map_numbers_desc",
-    "run_numpad_preset"
+    "run_numpad_preset",
+    "irdb_ac_title",
+    "irdb_ac_modes",
+    "irdb_ac_fans",
+    "irdb_ac_swing",
+    "irdb_ac_temps",
+    "irdb_ac_too_many"
   ],
   "es": [
     "map_action_help",
@@ -4079,7 +4097,13 @@
     "numpad_hint",
     "numpad_dash_title",
     "quick_map_numbers_desc",
-    "run_numpad_preset"
+    "run_numpad_preset",
+    "irdb_ac_title",
+    "irdb_ac_modes",
+    "irdb_ac_fans",
+    "irdb_ac_swing",
+    "irdb_ac_temps",
+    "irdb_ac_too_many"
   ],
   "it": [
     "map_action_help",
@@ -5100,6 +5124,12 @@
     "numpad_hint",
     "numpad_dash_title",
     "quick_map_numbers_desc",
-    "run_numpad_preset"
+    "run_numpad_preset",
+    "irdb_ac_title",
+    "irdb_ac_modes",
+    "irdb_ac_fans",
+    "irdb_ac_swing",
+    "irdb_ac_temps",
+    "irdb_ac_too_many"
   ]
 }
