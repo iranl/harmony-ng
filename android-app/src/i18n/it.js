@@ -1307,7 +1307,7 @@ export default {
     "bt_log_released_all_on": "Tutti i tasti rilasciati su {target}",
     "log_cleared": "Registro cancellato.",
     "log_level_title": "Livello di registrazione",
-    "log_level_desc": "Seleziona il livello di verbosità dei log. Predefinito sopprime il traffico ripetitivo per risparmiare RAM e flash. Sviluppatore registra flusso e comandi. Debug abilita tracce pacchetti grezzi.",
+    "log_level_desc": "Seleziona il livello di verbosità dei log. Predefinito registra cambi di attività, collegamenti ed errori, senza una riga per tasto. Sviluppatore aggiunge una riga per tasto e più dettagli. Debug aggiunge tracce grezze dei pacchetti. Tornando a Predefinito il log viene ridotto agli ultimi 16 KB entro 20 s: scaricalo prima.",
     "log_level_default": "Predefinito (Consigliato)",
     "log_level_dev": "Sviluppatore (Diagnostica e flusso)",
     "log_level_debug": "Debug (Tracce pacchetti dettagliate)",

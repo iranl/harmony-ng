@@ -1307,7 +1307,7 @@ export default {
     "bt_log_released_all_on": "Todas las teclas soltadas en {target}",
     "log_cleared": "Registro borrado.",
     "log_level_title": "Nivel de registro",
-    "log_level_desc": "Seleccionar nivel de registro del sistema. Predeterminado suprime tráfico repetitivo para ahorrar RAM y memoria flash. Desarrollador registra flujo y comandos. Depuración habilita trazas de paquetes.",
+    "log_level_desc": "Seleccionar nivel de registro del sistema. Predeterminado registra cambios de actividad, conexiones y errores, sin una línea por tecla. Desarrollador añade una línea por tecla y más detalles. Depuración añade trazas de paquetes sin procesar. Al volver a Predeterminado el registro se recorta a sus últimos 16 KB en 20 s: descárguelo antes.",
     "log_level_default": "Predeterminado (Recomendado)",
     "log_level_dev": "Desarrollador (Diagnóstico y flujo)",
     "log_level_debug": "Depuración (Trazas detalladas de paquetes)",

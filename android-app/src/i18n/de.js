@@ -1307,7 +1307,7 @@ export default {
     "bt_log_released_all_on": "Alle Tasten auf {target} losgelassen",
     "log_cleared": "Protokoll gelöscht.",
     "log_level_title": "Protokollierungsstufe",
-    "log_level_desc": "Systemprotokollierungsstufe auswählen. Standard unterdrückt Hintergrundverkehr, um RAM und Flash zu sparen. Entwickler protokolliert Ablauf und Befehle. Debug aktiviert Paket-Traces.",
+    "log_level_desc": "Systemprotokollierungsstufe auswählen. Standard protokolliert Aktivitätswechsel, Verbindungen und Fehler, keine Zeile pro Taste. Entwickler fügt eine Zeile pro Taste und weitere Details hinzu. Debug fügt rohe Paket-Traces hinzu. Zurück auf Standard wird das Protokoll innerhalb von 20 s auf die letzten 16 KB gekürzt: Protokoll vorher abrufen.",
     "log_level_default": "Standard (Empfohlen)",
     "log_level_dev": "Entwickler (Diagnose & Ablauf)",
     "log_level_debug": "Debug (Ausführliche Paket-Traces)",

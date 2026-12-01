@@ -372,7 +372,7 @@ int main(int argc, char **argv) {
             bt_release_last = time(NULL);
             if (hw_bt_release_all() == 0) {
                 bt_release_done = 1;
-                HUB_LOG_DEV("BT: release-all sent to hub_btstack after start");
+                HUB_LOG_INFO("BT: release-all sent to hub_btstack after start");
             } else if (++bt_release_tries >= 60) {
                 bt_release_done = 1;
             }

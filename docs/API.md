@@ -309,7 +309,11 @@ developer (also a line per key press, battery reports, MQTT and HBUS details), `
 radio frames and sync requests of hub_rf, and the debug flag below). hub_btstack only follows the
 debug flag. `init.sh` cuts `/tmp/harmony-init.log` and `/tmp/harmony-network.log` at 64 KB and keeps
 the last 16 KB in `<log>.1` at levels 0 and 1, at 256 KB keeping 64 KB at levels 2 and 3;
-`GET /api/logs` adds the end of `<log>.1` when the live file holds less than 12 KB.
+`GET /api/logs` adds the end of `<log>.1` when the live file holds less than 12 KB. Going back
+from level 2 or 3 to 0 or 1 cuts a log over 64 KB at the next check (within 20 s): fetch the log
+first. Level 0 hides only the lines that have a level: start-up, version, time sync and OTA progress
+lines of hub_daemon and hub_rf still print. hub_btstack keeps its older part in
+`/tmp/hub-btstack.log.old`, which `/api/logs` does not read.
 
 **Debug logs.** While `/data/harmony/debug_logging.conf` (or `/data/harmony/bt_remote_debug`)
 exists on the Hub, two more logs are written. The file is level 3: saving level 3 makes it, a
@@ -2068,7 +2072,8 @@ Other `hub_rf` routes:
   Companion slot, `409` during an RF OTA.
 - `GET` or `POST /api/rf/log-level?level={0..3}`: `POST` sets `hub_rf`'s log level (the scale of
   1.7, a name is taken too) until it restarts, without saving it: hub_daemon saves the level
-  (`log_level` action, 1.10). `GET`, or no `level`, only reports it. `{"log_level":1,"ok":true}`.
+  (`log_level` action, 1.10). `GET`, or no `level`, only reports it. `{"log_level":1,"ok":true}`;
+  a value that is no level answers `400` `{"log_level":<the unchanged level>,"ok":false}`.
 - `GET` or `POST /api/rf/push-icon?id=<id>&type=<type>&slot={0..6}`: sends a custom icon to the
   remote (slot `0` or none: every paired remote). `id` and `type` are 1 to 19 characters of
   `A-Z a-z 0-9 _ -` (`400` otherwise; `type` defaults to `activity`). The transfer runs in the

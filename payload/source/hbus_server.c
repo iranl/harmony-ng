@@ -803,7 +803,7 @@ void hbus_handle_client(int cfd) {
             pthread_mutex_lock(&g_new_lock);
             if (g_new_count < WS_MAX_CLIENTS) g_new_clients[g_new_count++] = cfd;
             pthread_mutex_unlock(&g_new_lock);
-            HUB_LOG_DEV("HBUS: legacy client connected (fd %d)", cfd);
+            HUB_LOG_INFO("HBUS: legacy client connected (fd %d)", cfd);
         }
         free(buf);
         return;

@@ -93,6 +93,34 @@ def main():
         with open(cfg_path) as f:
             check(f.read().strip() == "2", "no value left the file at 2")
 
+        # 9. Right after a cut, /api/logs gives the end of <log>.1 (what init.sh kept), then the
+        #    live file. The daemon reads /tmp/harmony-network.log itself (not under the mock root):
+        #    whatever is there is put back afterwards.
+        live, old = "/tmp/harmony-network.log", "/tmp/harmony-network.log.1"
+        saved = {}
+        for p in (live, old):
+            if os.path.exists(p):
+                with open(p, "rb") as f:
+                    saved[p] = f.read()
+        try:
+            with open(old, "w") as f:
+                f.write("x" * 20000 + "\nOLD-TAIL-LINE\n")
+            with open(live, "w") as f:
+                f.write("log capped\nNEW-LINE\n")
+            st, resp = h.http_get("/api/logs?source=network")
+            logs = resp.get("logs", "") if isinstance(resp, dict) else ""
+            check(st == 200 and "OLD-TAIL-LINE" in logs and "NEW-LINE" in logs, "/api/logs reads <log>.1 after a cut",
+                  f"got {st} {len(logs)} bytes")
+            check(logs.find("OLD-TAIL-LINE") < logs.find("NEW-LINE"), "old lines come before new ones")
+            check(len(logs) == 12288, "/api/logs gives 12 KB in all", f"got {len(logs)}")
+        finally:
+            for p in (live, old):
+                if p in saved:
+                    with open(p, "wb") as f:
+                        f.write(saved[p])
+                elif os.path.exists(p):
+                    os.unlink(p)
+
     if failed:
         print("[-] %d checks failed" % failed)
         sys.exit(1)

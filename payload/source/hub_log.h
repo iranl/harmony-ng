@@ -90,24 +90,34 @@ static inline int hub_log_read_saved_level(void) {
     return LOG_LVL_DEFAULT;
 }
 
-/* 0 when the level file is written (and the debug flag made or removed to match), else -1 */
-static inline int hub_log_save_level(int lvl) {
-    if (lvl < LOG_LVL_ERROR || lvl > LOG_LVL_DEBUG) return -1;
-    char tmp[256];
-    snprintf(tmp, sizeof(tmp), "%s.tmp", LOG_CONFIG_PATH);
-    FILE *f = fopen(tmp, "w");
-    if (!f) return -1;
-    int bad = fprintf(f, "%d\n", lvl) < 0;
-    bad |= fclose(f) != 0;
-    if (bad || rename(tmp, LOG_CONFIG_PATH) != 0) {
-        unlink(tmp);
-        return -1;
-    }
-    if (lvl >= LOG_LVL_DEBUG) {
+/* Make (on != 0) or remove the debug flag; 0 when it is as asked */
+static inline int hub_log_set_flag(int on) {
+    if (on) {
         FILE *df = fopen(DEBUG_LOG_CONFIG, "w");
         if (!df) return -1;
         fclose(df);
-    } else if (unlink(DEBUG_LOG_CONFIG) != 0 && access(DEBUG_LOG_CONFIG, F_OK) == 0) {
+        return 0;
+    }
+    return (unlink(DEBUG_LOG_CONFIG) != 0 && access(DEBUG_LOG_CONFIG, F_OK) == 0) ? -1 : 0;
+}
+
+/* 0 when the debug flag is made or removed to match and the level file is written, else -1
+ * with both left as they were. The flag goes first: it wins over the file at the next start. */
+static inline int hub_log_save_level(int lvl) {
+    if (lvl < LOG_LVL_ERROR || lvl > LOG_LVL_DEBUG) return -1;
+    int had_flag = access(DEBUG_LOG_CONFIG, F_OK) == 0;
+    if (hub_log_set_flag(lvl >= LOG_LVL_DEBUG) != 0) return -1;
+    char tmp[512];
+    snprintf(tmp, sizeof(tmp), "%s.tmp", LOG_CONFIG_PATH);
+    FILE *f = fopen(tmp, "w");
+    int bad = !f;
+    if (f) {
+        bad = fprintf(f, "%d\n", lvl) < 0;
+        bad |= fclose(f) != 0;
+    }
+    if (bad || rename(tmp, LOG_CONFIG_PATH) != 0) {
+        unlink(tmp);
+        hub_log_set_flag(had_flag);
         return -1;
     }
     return 0;

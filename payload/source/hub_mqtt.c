@@ -1139,7 +1139,7 @@ int hub_mqtt_init(void) {
     mqtt_set_lwt(g_status_topic, "offline", 1);
     mqtt_set_birth(g_status_topic, "online", 1);
     subscribe_cmd_topics(); /* registered now, subscribed on connect before "online" */
-    HUB_LOG_DEV("Connecting to MQTT broker %s:%d in background...", g_mqtt_host, g_mqtt_port);
+    HUB_LOG_INFO("Connecting to MQTT broker %s:%d in background...", g_mqtt_host, g_mqtt_port);
     mqtt_connect_async();
     return 1;
 }

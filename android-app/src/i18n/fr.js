@@ -1307,7 +1307,7 @@ export default {
     "bt_log_released_all_on": "Toutes les touches relâchées sur {target}",
     "log_cleared": "Journal effacé.",
     "log_level_title": "Niveau de journalisation",
-    "log_level_desc": "Sélectionner le niveau de journalisation du système. Par défaut supprime le trafic répétitif pour économiser la RAM et le flash. Développeur enregistre le flux et les commandes. Débogage active les traces brutes.",
+    "log_level_desc": "Sélectionner le niveau de journalisation du système. Par défaut journalise les changements d'activité, les liaisons et les erreurs, sans ligne par touche. Développeur ajoute une ligne par touche et plus de détails. Débogage ajoute les traces brutes des paquets. De retour à Par défaut, le journal est coupé à ses derniers 16 Ko en 20 s : récupérez-le d'abord.",
     "log_level_default": "Par défaut (Recommandé)",
     "log_level_dev": "Développeur (Diagnostics et flux)",
     "log_level_debug": "Débogage (Traces de paquets détaillées)",

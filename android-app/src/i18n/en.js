@@ -1307,7 +1307,7 @@ export default {
     "bt_log_released_all_on": "Released all keys on {target}",
     "log_cleared": "Log cleared.",
     "log_level_title": "Log Verbosity Level",
-    "log_level_desc": "Select system log verbosity. Default logs activity switches, links and errors, no line per key. Developer adds a line per key and more details. Debug adds raw packet traces.",
+    "log_level_desc": "Select system log verbosity. Default logs activity switches, links and errors, no line per key. Developer adds a line per key and more details. Debug adds raw packet traces. Back at Default the log is cut to its last 16 KB within 20 s: fetch the log first.",
     "log_level_default": "Default (Recommended)",
     "log_level_dev": "Developer (Diagnostics & Flow)",
     "log_level_debug": "Debug (Verbose Packet Traces)",

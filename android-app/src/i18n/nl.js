@@ -1307,7 +1307,7 @@ export default {
     "bt_log_released_all_on": "Alle toetsen losgelaten op {target}",
     "log_cleared": "Logboek gewist.",
     "log_level_title": "Logniveau",
-    "log_level_desc": "Selecteer het systeemlogniveau. Standaard onderdrukt herhalend achtergrondverkeer om RAM en flash te besparen. Ontwikkelaar logt volledige stroom en commando's. Foutopsporing activeert pakketsporen.",
+    "log_level_desc": "Selecteer het systeemlogniveau. Standaard logt activiteitswissels, verbindingen en fouten, geen regel per toets. Ontwikkelaar voegt een regel per toets en meer details toe. Foutopsporing voegt ruwe pakketsporen toe. Terug op Standaard wordt het log binnen 20 s ingekort tot de laatste 16 KB: haal het log eerst op.",
     "log_level_default": "Standaard (Aanbevolen)",
     "log_level_dev": "Ontwikkelaar (Diagnostiek & stroom)",
     "log_level_debug": "Foutopsporing (Gedetailleerde pakketsporen)",

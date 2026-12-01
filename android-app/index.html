@@ -4546,7 +4546,7 @@ harmony_send_command:
       <!-- Logging Level Card -->
       <div class="card" style="margin-bottom: 14px;">
         <h3 style="font-size: 15px; margin-bottom: 6px;" data-i18n="log_level_title">Log Verbosity Level</h3>
-        <div class="help" data-i18n="log_level_desc">Select system log verbosity. Default suppresses repetitive background traffic to save RAM and flash. Developer logs full flow and button commands. Debug enables raw packet traces.</div>
+        <div class="help" data-i18n="log_level_desc">Select system log verbosity. Default logs activity switches, links and errors, no line per key. Developer adds a line per key and more details. Debug adds raw packet traces. Back at Default the log is cut to its last 16 KB within 20 s: fetch the log first.</div>
         <form id="systemDebugForm" onsubmit="return false;" style="margin-top: 8px;">
           <label style="display: flex; flex-direction: column; gap: 6px;">
             <select id="sysLogLevelSelect" name="logLevel" class="form-control" style="max-width: 320px;">
