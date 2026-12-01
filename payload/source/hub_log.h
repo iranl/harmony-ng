@@ -10,10 +10,10 @@
 /*
  * Harmony log levels, one scale for hub_daemon and hub_rf (rf_state.h LOG_LEVEL_*):
  * 0 = errors and warnings only
- * 1 = default: start/stop, activity switch steps and who asked for them, links, errors. No line
- *     per key press.
+ * 1 = default: start/stop, activity switch steps and who asked for them, links, battery
+ *     reports, errors. No line per key press.
  * 2 = developer: also one line per key (hub_rf key and dispatch lines, Bluetooth reconnect
- *     triggers), battery reports, MQTT and HBUS details
+ *     triggers), MQTT and HBUS details
  * 3 = debug: also wire traces (hub_rf frames, sync requests) and the debug flag
  *     (/data/harmony/debug_logging.conf) of hub_btstack and the key trace
  * hub_daemon owns the level: it saves it and sends it to hub_rf; hub_rf reads it at start.

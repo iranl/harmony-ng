@@ -246,7 +246,7 @@ void handle_rf_frame(const rf_frame_t *f) {
             int idx = slot - 1;
             rf_battery_note_report(slot, f->payload[0], f->payload[1],
                                    (uint16_t)f->payload[2] | ((uint16_t)f->payload[3] << 8));
-            RF_LOG(LOG_LEVEL_DEV, "[*] BATTERY_STATUS: Slot %d: %d%% (chg=%d, %umV)\n",
+            RF_LOG(LOG_LEVEL_INFO, "[*] BATTERY_STATUS: Slot %d: %d%% (chg=%d, %umV)\n",
                    slot, g_remote_batteries[idx].percent, g_remote_batteries[idx].charging, g_remote_batteries[idx].voltage_mv);
             /* Kept in memory and in /tmp only (rf_battery_note_report): the remote reports every
              * few minutes; writing it to flash cost hundreds of writes a day. hub_daemon gets it

@@ -304,8 +304,8 @@ Returns tail (up to 12KB) of requested daemon or system log.
 
 **Log levels.** One scale for hub_daemon and hub_rf (`payload/source/hub_log.h`), set with the
 `log_level` action of `POST /system` (1.10) or the legacy UI: `0` errors and warnings, `1` default
-(start and stop, activity switch steps and who asked for them, links, errors; no line per key), `2`
-developer (also a line per key press, battery reports, MQTT and HBUS details), `3` debug (also the
+(start and stop, activity switch steps and who asked for them, links, battery reports, errors; no line per key), `2`
+developer (also a line per key press, MQTT and HBUS details), `3` debug (also the
 radio frames and sync requests of hub_rf, and the debug flag below). hub_btstack only follows the
 debug flag. `init.sh` cuts `/tmp/harmony-init.log` and `/tmp/harmony-network.log` at 64 KB and keeps
 the last 16 KB in `<log>.1` at levels 0 and 1, at 256 KB keeping 64 KB at levels 2 and 3;
