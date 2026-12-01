@@ -150,10 +150,15 @@ int net_is_onboard_eth_device(const char *ifname) {
     return 0;
 }
 
+/* The network interfaces; a test points it at a tree of its own */
+#ifndef NET_SYSFS
+#define NET_SYSFS "/sys/class/net"
+#endif
+
 int net_find_usb_eth_interface_ex(char *ifname_out, size_t ifname_len, int *is_onboard_out) {
     if (is_onboard_out) *is_onboard_out = 0;
 
-    if (access("/sys/class/net/eth1", F_OK) == 0 && net_is_onboard_eth_device("eth1")) {
+    if (access(NET_SYSFS "/eth1", F_OK) == 0 && net_is_onboard_eth_device("eth1")) {
         if (ifname_out && ifname_len) {
             strncpy(ifname_out, "eth1", ifname_len - 1);
             ifname_out[ifname_len - 1] = '\0';
@@ -162,31 +167,24 @@ int net_find_usb_eth_interface_ex(char *ifname_out, size_t ifname_len, int *is_o
         return 1;
     }
 
-    DIR *d = opendir("/sys/class/net");
+    DIR *d = opendir(NET_SYSFS);
     if (!d) return 0;
     struct dirent *de;
     int found = 0;
-    char fallback_ifname[256] = {0};
+    char fallback_ifname[32] = {0};
     while ((de = readdir(d)) != NULL) {
         if (strcmp(de->d_name, ".") == 0 || strcmp(de->d_name, "..") == 0) continue;
         if (strcmp(de->d_name, "lo") == 0 || strncmp(de->d_name, "ath", 3) == 0 ||
             strncmp(de->d_name, "wifi", 4) == 0) continue;
         if (strcmp(de->d_name, "eth0") == 0 || strcmp(de->d_name, "eth1") == 0) {
-            char dev_link[320];
-            char target[256];
-            snprintf(dev_link, sizeof(dev_link), "/sys/class/net/%s/device", de->d_name);
-            ssize_t len = readlink(dev_link, target, sizeof(target) - 1);
-            if (len > 0) {
-                target[len] = '\0';
-                if (strstr(target, "usb") != NULL) {
-                    char ath_target[256];
-                    ssize_t alen = readlink("/sys/class/net/ath0/device", ath_target, sizeof(ath_target) - 1);
-                    if (alen > 0) ath_target[alen] = '\0'; else ath_target[0] = '\0';
-                    if (alen <= 0 || strcmp(target, ath_target) != 0) {
-                        snprintf(fallback_ifname, sizeof(fallback_ifname), "%s", de->d_name);
-                    }
-                }
-            }
+            /* A USB adapter plugged in again while its driver is loaded can keep eth0 or eth1
+             * (start_usb_eth.sh renames at its start only): taken when nothing else is there.
+             * Only a USB interface has bInterfaceClass; an onboard port has not, and the device
+             * link is relative ("../../../1-1.2:1.0"), so its text names no bus. */
+            char cls[320];
+            snprintf(cls, sizeof(cls), NET_SYSFS "/%.31s/device/bInterfaceClass", de->d_name);
+            if (!fallback_ifname[0] && access(cls, F_OK) == 0)
+                snprintf(fallback_ifname, sizeof(fallback_ifname), "%.31s", de->d_name);
             continue;
         }
         if (strncmp(de->d_name, "eth", 3) == 0 || strncmp(de->d_name, "usb", 3) == 0) {

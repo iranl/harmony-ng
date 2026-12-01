@@ -11,6 +11,8 @@ python3 "$SCRIPT_DIR/test_network_manager_sh.py"
 # mDNS and SSDP answer unicast queries only from senders on the Hub's own links
 build_test -Wall -O2 -pthread -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_net_source_local" "$SCRIPT_DIR/test_net_source_local.c" \
     "$REPO_ROOT/payload/source/hub_network_util.c" "$REPO_ROOT/payload/source/wifi_config.c" "$REPO_ROOT/payload/source/cJSON.c" -lm && "$BUILD_DIR/test_net_source_local"
+# The USB Ethernet interface the API reports: a USB adapter left as eth0 (relative sysfs links)
+build_test -Wall -O2 -DNET_SYSFS="\"$BUILD_DIR/usb_eth_sysfs/class/net\"" -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_usb_eth_ifname" "$SCRIPT_DIR/test_usb_eth_ifname.c"     "$REPO_ROOT/payload/source/hub_network_util.c" "$REPO_ROOT/payload/source/wifi_config.c" "$REPO_ROOT/payload/source/cJSON.c" -ldl -lm && "$BUILD_DIR/test_usb_eth_ifname"
 # update.sh: the token is one header argument, one apply at a time (sandbox, stub busybox)
 python3 "$SCRIPT_DIR/test_update_sh.py"
 # releases shown but installed with the bundle only (another major version, release.json), the beta channel

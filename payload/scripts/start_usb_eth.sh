@@ -128,23 +128,10 @@ slow_usb_device() {
 # Hubs, sticks and keyboards or mice (every interface 03, 08 or 09) are skipped, as above.
 # A USB Wi-Fi adapter (Linux 6.18, build/kernel6/rc.sh: USB_WIFI_ADAPTER), never an Ethernet
 # one: an interface with a wireless network device, or an id one of the Wi-Fi drivers names in
-# modules.alias (also before its driver is loaded)
+# modules.alias (also before its driver is loaded), or the device of the Wi-Fi interface in use
+# (ath0, wlan*)
 usb_wifi_dev() {
   ls -d "$1"/*:*/net/*/phy80211 >/dev/null 2>&1 && return 0
-  ls -d "$1"/net/*/phy80211 >/dev/null 2>&1 && return 0
-  if [ -s /tmp/harmony_wifi_adapter ]; then
-    _wifi_mod=$(cat /tmp/harmony_wifi_adapter 2>/dev/null)
-    for _drv in "$1"/*:*/driver; do
-      case "$(readlink -f "$_drv" 2>/dev/null)" in
-        *"$_wifi_mod"*) return 0 ;;
-      esac
-    done
-  fi
-  for _drv in "$1"/*:*/driver; do
-    case "$(readlink -f "$_drv" 2>/dev/null)" in
-      *rtw*|*mt76*|*ath9k_htc*|*carl9170*|*zd1211rw*|*rtl8xxxu*) return 0 ;;
-    esac
-  done
   _dev_real=$(readlink -f "$1" 2>/dev/null)
   if [ -n "$_dev_real" ]; then
     _ath_real=$(readlink -f /sys/class/net/ath0/device 2>/dev/null)
@@ -164,7 +151,7 @@ usb_wifi_dev() {
   _p=$(cat "$1/idProduct" 2>/dev/null)
   [ -n "$_v" ] && [ -n "$_p" ] || return 1
   grep -i "^alias usb:v${_v}p${_p}d" "/lib/modules/$(uname -r)/modules.alias" 2>/dev/null |
-    grep -q -e ' mt76' -e ' rtw88_' -e ' rtl8' -e ' ath9k_htc'
+    grep -q -e ' mt76x[02]u$' -e ' rtw88_88[0-9][0-9][abc]u$'
 }
 
 net_usb_device() {
@@ -230,16 +217,23 @@ elif [ -n "$net_dev" ] && [ -f "$net_dev/idVendor" ]; then
       load_mod rtl8150.ko
       ;;
     *)
+      # An id not in this table: on 6.18 the kernel's modules.alias names its driver
       if [ "$KERNEL6" = 1 ]; then
         for _ma in "$net_dev"/*:*/modalias; do
           [ -f "$_ma" ] || continue
           modprobe "$(cat "$_ma" 2>/dev/null)" 2>/dev/null || true
         done
       fi
-      echo "[USB_ETH] Loading generic CDC Ethernet driver..."
-      load_mod usbnet.ko
-      load_mod cdc_ether.ko
-      load_mod cdc_ncm.ko
+      # the generic CDC drivers only when no driver took the adapter (never cdc_ether next to
+      # r8152, see above)
+      if ls -d "$net_dev"/*:*/driver >/dev/null 2>&1; then
+        echo "[USB_ETH] Driver loaded by the adapter's modalias"
+      else
+        echo "[USB_ETH] Loading generic CDC Ethernet driver..."
+        load_mod usbnet.ko
+        load_mod cdc_ether.ko
+        load_mod cdc_ncm.ko
+      fi
       ;;
   esac
 else
@@ -248,21 +242,13 @@ fi
 
 # Wait briefly for network interface creation and apply MIPS checksum/TSO fix
 # Linux 6.18 on a plain Hub loads no onboard Ethernet driver, so a USB adapter can get eth0 or
-# eth1, the names network_manager.sh keeps for the onboard ports: it becomes eth2 or eth3
+# eth1, the names network_manager.sh keeps for the onboard ports: it becomes eth2 or eth3. Only a
+# USB interface has bInterfaceClass (no fork, and sysfs links are relative). 6.18 renames an
+# interface that is up, so it is not taken down (that would cut a link in use).
 if [ "$KERNEL6" = 1 ]; then
   for i in 1 2 3 4 5; do
     for _n in eth0 eth1; do
-      case "$(readlink -f "/sys/class/net/$_n/device" 2>/dev/null)" in
-        */usb*)
-          _ath_dev=$(readlink -f /sys/class/net/ath0/device 2>/dev/null)
-          _eth_dev=$(readlink -f "/sys/class/net/$_n/device" 2>/dev/null)
-          if [ -n "$_ath_dev" ] && [ "$_ath_dev" = "$_eth_dev" ]; then
-            continue
-          fi
-          ip link set "$_n" down 2>/dev/null
-          ip link set "$_n" name "eth$((${_n#eth} + 2))" 2>/dev/null
-          ;;
-      esac
+      [ -e "/sys/class/net/$_n/device/bInterfaceClass" ] && ip link set "$_n" name "eth$((${_n#eth} + 2))" 2>/dev/null
     done
     ls /sys/class/net/eth[2-9] >/dev/null 2>&1 && break
     sleep 1
