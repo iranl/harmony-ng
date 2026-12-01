@@ -97,14 +97,19 @@ def send_ymodem(con, name, data, retries=10):
     start = time.monotonic()
     last_report = start
 
-    def put(blk):
+    def put(blk, again=frozenset()):
         for _ in range(retries):
+            con.read()
+            con.buf = b''           # stale 'C'/ACK from an earlier round must not answer this block
             con.send(blk)
-            if con.wait_byte({ACK, NAK}, 10) == ACK:
-                return
+            try:
+                if con.wait_byte({ACK, NAK} | again, 10) == ACK:
+                    return
+            except TimeoutError:
+                pass                # U-Boot drops a bad header block silently: send it again
         raise RuntimeError(f'block {blk[1]} refused {retries} times')
 
-    put(blocks[0])
+    put(blocks[0], {CRC})           # a 'C' here: receiver timed out and wants the header again
     con.wait_byte({CRC}, 10)        # receiver asks for the data blocks
     for n, blk in enumerate(blocks[1:], 1):
         put(blk)

@@ -10,13 +10,14 @@ import uboot_loady_boot as m  # noqa: E402
 class FakeLoady(m.Console):
     """Receiver like U-Boot's xyzModem: 'C' to start, ACK per good block, NAK for one bad CRC."""
 
-    def __init__(self, nak_block=None):
+    def __init__(self, nak_block=None, drop_header=False):
         self.log = None
         self.buf = b'CC'
         self.files = []
         self.data = b''
         self.nak_block = nak_block
         self.pending = b''
+        self.drop_header = drop_header
 
     def read(self):
         return b''
@@ -40,6 +41,10 @@ class FakeLoady(m.Console):
                 self.buf += bytes([m.NAK])
                 continue
             assert int.from_bytes(blk[-2:], 'big') == m.crc16(payload)
+            if num == 0 and self.drop_header:
+                self.drop_header = False
+                self.buf += bytes([m.CRC])     # bad header: silent, then 'C' after its timeout
+                continue
             if num == 0:
                 name, size_text = payload.split(b'\0')[:2]
                 self.files.append((name, int(size_text) if size_text else None))
@@ -60,6 +65,12 @@ class YmodemTest(unittest.TestCase):
         self.assertEqual(rx.files, [(b'image.ub', len(data)), (b'', None)])
         self.assertEqual(rx.data[:len(data)], data)
         self.assertEqual(set(rx.data[len(data):]), {0x1a})
+
+    def test_header_resent_after_receiver_timeout(self):
+        rx = FakeLoady(drop_header=True)
+        m.send_ymodem(rx, 'image.ub', b'x' * 2000)
+        self.assertEqual(rx.files, [(b'image.ub', 2000), (b'', None)])
+        self.assertEqual(rx.data[:2000], b'x' * 2000)
 
 
 if __name__ == '__main__':
