@@ -9,7 +9,6 @@ extern "C" {
 
 int rf_spi_open(void);
 void rf_spi_close(void);
-int flash_cc2544(void);
 int rf_write_cmd(const uint8_t *cmd, size_t len);
 /* One RF_OTA_DATA frame (windowed OTA): 26-byte chunk idx, ack_req sets the ACK request bit */
 int rf_send_ota_data(uint8_t slot, uint32_t idx, bool ack_req, const uint8_t *data, size_t len);

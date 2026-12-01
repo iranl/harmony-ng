@@ -905,12 +905,14 @@ class KernelSha256Check(unittest.TestCase):
             hub, inst = self.make(d)
             fw = pathlib.Path(d) / "stock" / "lib" / "firmware"
             fw.mkdir(parents=True)
-            for name in ik.STOCK_FIRMWARE:
+            for name in ik.STOCK_FIRMWARE + ("cc2544.bin",):
                 (fw / name).write_bytes(b"F")
             inst.stock_root = pathlib.Path(d) / "stock"
             self.assertIs(inst.update(), False)
             self.assertEqual(self.called, [])
+            # the PSKEY files only: the CC2544 firmware has no user since /dev/rffw is gone
             self.assertEqual(sorted(hub.pushed), sorted(f"/kernel6/firmware/{n}" for n in ik.STOCK_FIRMWARE))
+            self.assertEqual(sorted(ik.STOCK_FIRMWARE), ["csr8811-a06.psr", "csr8811-a08-pb1.psr", "csr8811-a08.psr"])
 
     def test_other_kernel_same_root_uploads_no_root_image(self):
         with tempfile.TemporaryDirectory() as d:

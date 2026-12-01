@@ -19,8 +19,6 @@ static inline int rf_create_thread(pthread_t *th, size_t stack_size, void *(*sta
 }
 
 #define RFSPI_DEV          "/dev/rfspi"
-#define RFFW_DEV           "/dev/rffw"
-#define CC2544_FW          "/lib/firmware/cc2544.bin"
 #define DAEMON_PORT        8089
 #define WEBUI_PORT         8089
 #ifndef RF_API_PORT

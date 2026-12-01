@@ -445,18 +445,10 @@ int main(int argc, char **argv) {
     /* Open SPI driver */
     if (rf_spi_open() < 0) {
         int open_err = errno;
-        if (open_err == EBUSY || open_err == EACCES || open_err == EPERM || open_err == EMFILE || open_err == ENFILE) {
-            /* Another process holds the device, or no file can be opened: writing the radio
-             * firmware would not help, and a second user of the SPI bus hangs the Hub */
-            fprintf(stderr, "[-] Fatal: cannot open %s: %s\n", RFSPI_DEV, strerror(open_err));
-            return 1;
-        }
-        fprintf(stderr, "[-] Warning: cannot open %s (%s), attempting CC2544 flash...\n", RFSPI_DEV, strerror(open_err));
-        if (flash_cc2544() != 0) fprintf(stderr, "[-] CC2544 flash failed: %s\n", strerror(errno));
-        if (rf_spi_open() < 0) {
-            fprintf(stderr, "[-] Fatal: cannot open %s: %s\n", RFSPI_DEV, strerror(errno));
-            return 1;
-        }
+        /* Busy (another process holds it), missing (driver not loaded) or no file can be
+         * opened: exit, the supervisor restarts hub_rf */
+        fprintf(stderr, "[-] Fatal: cannot open %s: %s\n", RFSPI_DEV, strerror(open_err));
+        return 1;
     }
     printf("[+] Opened %s (fd=%d)\n", RFSPI_DEV, g_rf_fd);
 
