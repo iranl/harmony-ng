@@ -1,0 +1,30 @@
+diff -ru a/drivers/bus/da8xx-mstpri.c b/drivers/bus/da8xx-mstpri.c
+--- a/drivers/bus/da8xx-mstpri.c	2026-12-02 00:41:09.177072502 +0100
++++ b/drivers/bus/da8xx-mstpri.c	2026-12-02 00:41:09.196855502 +0100
+@@ -184,6 +184,12 @@
+ 		.priorities = da850_lcdk_priorities,
+ 		.numprio = ARRAY_SIZE(da850_lcdk_priorities),
+ 	},
++	{
++		/* Logitech Harmony screen remotes: the same tilcdc FIFO underflows */
++		.board = "logitech,harmony-juniper",
++		.priorities = da850_lcdk_priorities,
++		.numprio = ARRAY_SIZE(da850_lcdk_priorities),
++	},
+ };
+ 
+ static const struct da8xx_mstpri_board_priorities *
+diff -ru a/drivers/memory/da8xx-ddrctl.c b/drivers/memory/da8xx-ddrctl.c
+--- a/drivers/memory/da8xx-ddrctl.c	2026-12-02 00:41:09.178463729 +0100
++++ b/drivers/memory/da8xx-ddrctl.c	2026-12-02 00:41:09.197461993 +0100
+@@ -64,6 +64,10 @@
+ 		.board = "ti,da850-lcdk",
+ 		.settings = da850_lcdk_ddrctl_settings,
+ 	},
++	{
++		.board = "logitech,harmony-juniper",
++		.settings = da850_lcdk_ddrctl_settings,
++	},
+ };
+ 
+ static const struct da8xx_ddrctl_config_knob *

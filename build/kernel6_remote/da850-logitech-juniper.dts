@@ -178,6 +178,19 @@
 	};
 };
 
+/*
+ * LCDC DMA first on the DDR bus (master priority 0) and the DDR controller's PBBPR at 0x20, the
+ * da850-lcdk values: with the defaults tilcdc reports FIFO underflows and sync lost
+ * (patches/0001-da8xx-lcdc-priority-harmony-juniper.patch adds this board to both drivers)
+ */
+&prictrl {
+	status = "okay";
+};
+
+&memctrl {
+	status = "okay";
+};
+
 &lcdc {
 	status = "okay";
 
