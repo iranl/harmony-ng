@@ -9,6 +9,9 @@
 #include <sys/wait.h>
 #include <pthread.h>
 #include <time.h>
+#include <sys/socket.h>
+#include <netinet/in.h>
+#include <arpa/inet.h>
 
 #include "../payload/source/plugin_mgr.h"
 #include "../payload/source/cJSON.h"
@@ -98,6 +101,26 @@ static pid_t read_pid(const char *path) {
             fclose(f);
         }
         if (pid > 1) return (pid_t)pid;
+        usleep(20000);
+    }
+    return 0;
+}
+
+/* 1 once something accepts on 127.0.0.1:port (up to 15 s): a python3 -m http.server started in
+ * the background took more than the fixed 0.5 s the checks waited on a loaded machine, and the
+ * install then failed with "connection refused" */
+static int wait_port(int port) {
+    for (int i = 0; i < 750; i++) {
+        int fd = socket(AF_INET, SOCK_STREAM, 0);
+        if (fd < 0) return 0;
+        struct sockaddr_in a;
+        memset(&a, 0, sizeof(a));
+        a.sin_family = AF_INET;
+        a.sin_port = htons((unsigned short)port);
+        a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        int ok = connect(fd, (struct sockaddr *)&a, sizeof(a)) == 0;
+        close(fd);
+        if (ok) return 1;
         usleep(20000);
     }
     return 0;
@@ -778,7 +801,7 @@ int main(void) {
     write_file("/tmp/test_dev_src/bin/drv", "#!/bin/sh\nexec sleep 300\n", 1);
     write_file("/tmp/test_dev_src/sub/helper.sh", "#!/bin/sh\necho helper\n", 1);
     sh("python3 -m http.server 9988 --directory /tmp/test_dev_src >/dev/null 2>&1 & echo $! > /tmp/test_http_pid");
-    usleep(500000);
+    assert(wait_port(9988));
     rc = plugin_mgr_install_dev_raw("http://127.0.0.1:9988/manifest.json", err, sizeof(err));
     int rc_pull = plugin_mgr_pull("test-dev-plug", err, sizeof(err));
     sh("kill -9 $(cat /tmp/test_http_pid 2>/dev/null) 2>/dev/null; rm -f /tmp/test_http_pid");
@@ -817,7 +840,7 @@ int main(void) {
                "[\"http://127.0.0.1:9990/a.json\", \"http://127.0.0.1:9990/b.json\"]\n", 0);
     unlink(RUN "/marketplace_cache.json");
     sh("python3 -m http.server 9990 --directory /tmp/test_repo_srv >/dev/null 2>&1 & echo $! > /tmp/test_http_pid");
-    usleep(500000);
+    assert(wait_port(9990));
     int rc_twin = plugin_mgr_install_from_url("http://127.0.0.1:9990/b.tar.gz", NULL, err, sizeof(err));
     int had_b = manifest_has("twin", "1.0.0");
     int rc_twin_pull = plugin_mgr_pull("twin", err, sizeof(err));
@@ -855,7 +878,7 @@ int main(void) {
     char good_sha[65];
     file_sha("/tmp/test_sha_srv/p.tar.gz", good_sha);
     sh("python3 -m http.server 9989 --directory /tmp/test_sha_srv >/dev/null 2>&1 & echo $! > /tmp/test_http_pid");
-    usleep(500000);
+    assert(wait_port(9989));
     rc = plugin_mgr_install_from_url("http://127.0.0.1:9989/p.tar.gz",
                                      "0000000000000000000000000000000000000000000000000000000000000000", err, sizeof(err));
     int rc_good = plugin_mgr_install_from_url("http://127.0.0.1:9989/p.tar.gz", good_sha, err, sizeof(err));
