@@ -37,6 +37,20 @@ void remote_key_held_reset(void);
 /* The kernel says this hard key is down now */
 bool remote_hard_key_down(int code);
 
+/* A key that starts or stops an activity, or opens Help, in the button list the Hub pushed
+ * (atype 0x02 to 0x04); NULL when the Hub maps the key. A Help key counts in its own activity only. */
+const activity_trigger_btn_t *remote_key_trigger(uint16_t rf_code);
+/* The press of such a key: Help, or the switch, with the Confirm activity question when it is on
+ * (a second press of the same key within 4 s, or OK, confirms) */
+void remote_key_trigger_press(const activity_trigger_btn_t *trig, uint16_t rf_code);
+/* A key going down and up on the remote, from a hard key, the number pad or the gesture screen:
+ * a trigger acts on the press, any other key goes to the Hub. remote_key_down() returns true when
+ * the key went to the Hub and is now held (hold frames follow until remote_key_up()). */
+bool remote_key_down(uint16_t rf_code);
+void remote_key_up(uint16_t rf_code);
+/* A press and a release at once (a tap): the Hub sends the command once */
+void remote_key_tap(uint16_t rf_code);
+
 #ifdef __cplusplus
 }
 #endif

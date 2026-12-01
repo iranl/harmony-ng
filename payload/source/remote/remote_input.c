@@ -9,6 +9,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <unistd.h>
 #include <fcntl.h>
 #include <errno.h>
@@ -86,6 +87,90 @@ bool remote_release_held_rf_key(int code) {
     pthread_mutex_unlock(&g_repeat_mutex);
     if (held) rf_send_button_event(rf_code, 0);
     return held;
+}
+
+const activity_trigger_btn_t *remote_key_trigger(uint16_t rf_code) {
+    for (int t = 0; t < g_act_trigger_count; t++) {
+        /* A Help key counts in its own activity; elsewhere the Hub maps the key */
+        if (g_act_triggers[t].atype == 0x04 &&
+            strcmp(g_act_triggers[t].target_act_id, g_active_activity_id) != 0) continue;
+        if ((g_act_triggers[t].rf_key_code != 0 && g_act_triggers[t].rf_key_code == rf_code) ||
+            strcasecmp(g_act_triggers[t].button_name, rf_short_button_name(rf_code)) == 0) {
+            return &g_act_triggers[t];
+        }
+    }
+    return NULL;
+}
+
+void remote_key_trigger_press(const activity_trigger_btn_t *trig, uint16_t rf_code) {
+    if (trig->atype == 0x04) {
+        ui_help_start();
+        g_screen_dirty = true;
+        return;
+    }
+    const char *target_id = trig->atype == 0x03 ? "-1" : trig->target_act_id;
+    if (strcmp(g_active_activity_id, target_id) == 0) {
+        show_notice(strcmp(target_id, "-1") == 0 ? "Already Powered Off" : "Activity already active", 2000);
+        g_screen_dirty = true;
+        return;
+    }
+
+    uint64_t now = get_monotonic_ms();
+    if (g_confirm_activity) {
+        if (g_confirm_pending_rf_code == rf_code && now < g_confirm_pending_rf_deadline_ms) {
+            g_confirm_pending_rf_code = 0;
+            g_confirm_pending_rf_deadline_ms = 0;
+        } else {
+            g_confirm_pending_rf_code = rf_code;
+            g_confirm_pending_rf_deadline_ms = now + 4000;
+            show_notice("Press again or OK to confirm", 3000);
+            g_screen_dirty = true;
+            return;
+        }
+    }
+
+    const char *target_name = "PowerOff";
+    if (strcmp(target_id, "-1") != 0) {
+        for (int a = 0; a < g_activity_count; a++) {
+            if (strcmp(g_activities[a].id, target_id) == 0) {
+                target_name = g_activities[a].name;
+                break;
+            }
+        }
+    }
+    trigger_activity_switch(target_id, target_name);
+}
+
+bool remote_key_down(uint16_t rf_code) {
+    const activity_trigger_btn_t *trig = remote_key_trigger(rf_code);
+    if (trig) {
+        remote_key_trigger_press(trig, rf_code);
+        return false;
+    }
+    rf_send_button_event(rf_code, 1);
+    pthread_mutex_lock(&g_repeat_mutex);
+    g_held_rf_code = rf_code;
+    pthread_cond_signal(&g_repeat_cond);
+    pthread_mutex_unlock(&g_repeat_mutex);
+    return true;
+}
+
+void remote_key_up(uint16_t rf_code) {
+    pthread_mutex_lock(&g_repeat_mutex);
+    if (g_held_rf_code == rf_code) g_held_rf_code = 0;
+    pthread_mutex_unlock(&g_repeat_mutex);
+    rf_send_button_event(rf_code, 0);
+}
+
+void remote_key_tap(uint16_t rf_code) {
+    const activity_trigger_btn_t *trig = remote_key_trigger(rf_code);
+    if (trig) {
+        remote_key_trigger_press(trig, rf_code);
+        return;
+    }
+    /* The key goes down and up at once: the Hub sends the command once and repeats nothing */
+    rf_send_button_event(rf_code, 1);
+    rf_send_button_event(rf_code, 0);
 }
 
 #define KEY_HELD_AWAKE_MAX_MS (5 * 60 * 1000)
