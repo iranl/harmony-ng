@@ -20,6 +20,7 @@
 #include "remote/remote_rf.h"
 #include "remote/remote_rf_sync.h"
 #include "remote/remote_config.h"
+#include "remote/remote_fb.h"
 #include "rf_proto.h"
 
 static int s_rx_fd = -1;
@@ -189,6 +190,23 @@ int main(void) {
     CHECK(n == 2 && kf[0].key == 0x0FFA && kf[0].state == 1 && kf[1].key == 0x0FFA && kf[1].state == 0, "a tap sends Tap press then release");
     touch(PAD_X, PAD_Y, PAD_X, PAD_Y - 35);
     CHECK(drain(kf, 16) == 0, "a short move sends nothing");
+
+    /* The mark under the finger, as the stock pad's: drawn where the finger is, gone at the lift */
+    {
+        const int mx = 60, my = PAD_Y + 20;
+        render_frame();
+        uint16_t before = g_backbuffer[my * FB_WIDTH + mx];
+        g_screen_dirty = false;
+        touch_path(mx - 20, my, mx, my, false);
+        CHECK(g_screen_dirty, "a finger on the pad asks for a redraw");
+        render_frame();
+        uint16_t under = g_backbuffer[my * FB_WIDTH + mx];
+        CHECK(under != before, "the mark is drawn under the finger");
+        gestures_touch_up(mx, my);
+        drain(kf, 16);
+        render_frame();
+        CHECK(g_backbuffer[my * FB_WIDTH + mx] == before, "it goes when the finger lifts");
+    }
 
     /* The status bar keeps its own taps (the gear opens the menu) */
     CHECK(!gestures_touch_down(10, 10), "a touch on the status bar is not a gesture");

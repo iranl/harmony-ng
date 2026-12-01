@@ -17,6 +17,7 @@
 #include "remote_ui.h"
 #include "remote_fb.h"
 #include "remote_input.h"
+#include "remote_theme.h"
 #include "rf_proto.h"
 
 #include <stdio.h>
@@ -46,6 +47,7 @@ static struct {
     bool pull;       /* it began on the activity screen's handle */
     bool top;        /* it began on the gesture screen's top handle */
     int x0, y0;      /* where it began */
+    int x, y;        /* where the finger is now: the touch mark is drawn there */
     int held;        /* the swipe whose key is down at the Hub (GESTURE_UP..), -1 none */
     int shown;       /* the swipe drawn as recognised, -1 none */
 } s_touch = { .held = -1, .shown = -1 };
@@ -110,6 +112,11 @@ static void release_held(void) {
     s_touch.held = -1;
 }
 
+/* The touch being tracked is on the pad of the gesture screen (not on a handle) */
+static bool on_pad(void) {
+    return s_touch.tracking && !s_touch.pull && !s_touch.top && g_current_view == VIEW_GESTURES;
+}
+
 bool gestures_touch_down(int x, int y) {
     s_touch.tracking = s_touch.pull = s_touch.top = false;
     if (touch_blocked()) return false;
@@ -122,14 +129,21 @@ bool gestures_touch_down(int x, int y) {
         return false;
     }
     s_touch.tracking = true;
-    s_touch.x0 = x;
-    s_touch.y0 = y;
+    s_touch.x0 = s_touch.x = x;
+    s_touch.y0 = s_touch.y = y;
     s_touch.shown = -1;
+    if (on_pad()) g_screen_dirty = true;
     return true;
 }
 
 bool gestures_touch_move(int x, int y) {
     if (!s_touch.tracking) return false;
+    /* the touch mark follows the finger: redraw once it moved a few pixels */
+    if (on_pad() && (abs(x - s_touch.x) >= 3 || abs(y - s_touch.y) >= 3)) {
+        s_touch.x = x;
+        s_touch.y = y;
+        g_screen_dirty = true;
+    }
     if (s_touch.pull || s_touch.top || s_touch.held >= 0 || s_touch.shown >= 0) return true;
     if (g_current_view != VIEW_GESTURES || !activity_running()) return true;
     int g = gestures_direction(x - s_touch.x0, y - s_touch.y0);
@@ -143,6 +157,7 @@ bool gestures_touch_move(int x, int y) {
 }
 
 bool gestures_touch_up(int x, int y) {
+    if (s_touch.tracking && on_pad()) g_screen_dirty = true; /* the touch mark goes */
     if (!s_touch.tracking) {
         /* a key held by a touch the screen no longer tracks: never leave it down */
         release_held();
@@ -199,27 +214,34 @@ static void draw_chevron(int cx, int cy, int w, int dir, uint16_t color) {
     }
 }
 
-/* A solid triangle pointing in direction g, its tip at (x, y), s pixels long */
-static void draw_arrow(int g, int x, int y, int s, uint16_t color) {
-    for (int i = 0; i < s; i++) {
-        int half = i * 2 / 3;
-        switch (g) {
-            case GESTURE_UP:    fb_fill_rect(x - half, y + i, 2 * half + 1, 1, color); break;
-            case GESTURE_DOWN:  fb_fill_rect(x - half, y - i, 2 * half + 1, 1, color); break;
-            case GESTURE_LEFT:  fb_fill_rect(x + i, y - half, 1, 2 * half + 1, color); break;
-            case GESTURE_RIGHT: fb_fill_rect(x - i, y - half, 1, 2 * half + 1, color); break;
-            default: break;
-        }
+/* A chevron pointing left (dir -1) or right (dir 1), centred on (cx, cy), h high */
+static void draw_chevron_h(int cx, int cy, int h, int dir, uint16_t color) {
+    int w = h / 2;
+    for (int i = 0; i < w; i++) {
+        int x = cx + dir * (i - w / 2);
+        int half = h / 2 - i;
+        fb_fill_rect(x, cy - half - 1, 2, 3, color);
+        fb_fill_rect(x, cy + half - 1, 2, 3, color);
     }
 }
 
-/* A ring of radius r, 2 px thick, made of short spans */
-static void draw_ring(int cx, int cy, int r, uint16_t color) {
+/* A chevron pointing in direction g, centred on (cx, cy), s pixels across */
+static void draw_gesture_chevron(int g, int cx, int cy, int s, uint16_t color) {
+    switch (g) {
+        case GESTURE_UP:    draw_chevron(cx, cy, s, -1, color); break;
+        case GESTURE_DOWN:  draw_chevron(cx, cy, s, 1, color); break;
+        case GESTURE_LEFT:  draw_chevron_h(cx, cy, s, -1, color); break;
+        case GESTURE_RIGHT: draw_chevron_h(cx, cy, s, 1, color); break;
+        default: break;
+    }
+}
+
+/* A filled disc of radius r */
+static void draw_disc(int cx, int cy, int r, uint16_t color) {
     for (int dy = -r; dy <= r; dy++) {
-        for (int dx = -r; dx <= r; dx++) {
-            int d = dx * dx + dy * dy;
-            if (d <= r * r && d >= (r - 2) * (r - 2)) fb_fill_rect(cx + dx, cy + dy, 1, 1, color);
-        }
+        int dx = 0;
+        while ((dx + 1) * (dx + 1) + dy * dy <= r * r) dx++;
+        fb_fill_rect(cx - dx, cy + dy, 2 * dx + 1, 1, color);
     }
 }
 
@@ -228,28 +250,69 @@ void render_gestures_pull_handle(void) {
     draw_chevron(FB_WIDTH / 2, FB_HEIGHT - GESTURE_PULL_H / 2, 18, -1, RGB_TEXT_MUTED);
 }
 
-void render_gestures_screen(void) {
-    /* the top handle: the screen's name and a chevron pointing down, back to the activity */
-    const char *title = tr(STR_GESTURES);
-    fb_draw_text_aa((FB_WIDTH - fb_text_width_aa(title, &g_font_main)) / 2, UI_CONTENT_Y + 2, title,
-                    RGB_CYAN, &g_font_main);
-    draw_chevron(FB_WIDTH / 2, UI_CONTENT_Y + 24, 22, 1, RGB_TEXT_MUTED);
-    fb_fill_rect(16, GESTURE_PAD_Y - 1, FB_WIDTH - 32, 1, RGB_DIVIDER);
+/* The stock remote's drawing of a hand swiping, drawn where the stock gesture pad draws it (its
+ * line art takes the theme's colour); a theme replaces it with a square icon of its own
+ * (GESTURE_THEME_HAND px, remote/themes/<name>/sources.json), drawn at that size in the middle.
+ * A remote without either gets a small drawing of the gestures. */
+#define GESTURE_HAND_PNG "/opt/luadraws/appscommon/asset/gesture/gesturehand.png"
+#define GESTURE_HAND_X   67
+#define GESTURE_HAND_Y   179
+#define GESTURE_HAND_W   172
+#define GESTURE_HAND_H   140
+#define GESTURE_THEME_HAND 96
+/* The mark under the finger on the pad, as the stock pad's: a disc of the accent colour at 35 % */
+#define TOUCH_MARK_R     25
+#define TOUCH_MARK_ALPHA 90 /* of 256 */
 
-    /* the pad: an arrow at each edge and a ring in the middle for the tap; the swipe recognised
-     * under the finger is drawn in the accent colour */
-    int cy = (GESTURE_PAD_Y + FB_HEIGHT) / 2;
+static void blend_disc(int cx, int cy, int r, uint16_t color, int alpha) {
+    int cr = (color >> 11) & 0x1F, cg = (color >> 5) & 0x3F, cb = color & 0x1F;
+    for (int dy = -r; dy <= r; dy++) {
+        int y = cy + dy;
+        if (y < GESTURE_PAD_Y || y >= FB_HEIGHT) continue;
+        for (int dx = -r; dx <= r; dx++) {
+            int x = cx + dx;
+            if (x < 0 || x >= FB_WIDTH || dx * dx + dy * dy > r * r) continue;
+            uint16_t p = g_backbuffer[y * FB_WIDTH + x];
+            int pr = (p >> 11) & 0x1F, pg = (p >> 5) & 0x3F, pb = p & 0x1F;
+            pr += (cr - pr) * alpha / 256;
+            pg += (cg - pg) * alpha / 256;
+            pb += (cb - pb) * alpha / 256;
+            g_backbuffer[y * FB_WIDTH + x] = (uint16_t)((pr << 11) | (pg << 5) | pb);
+        }
+    }
+}
+
+void render_gestures_screen(void) {
+    /* the top handle: as on the stock remote, only a chevron pointing down, back to the activity */
+    draw_chevron(FB_WIDTH / 2, UI_CONTENT_Y + 12, 22, 1, RGB_TEXT_MUTED);
+
+    /* the pad is the whole area below: nothing in it looks like a key. A drawing of a hand
+     * swiping, the hint above it, and the mark under the finger; the swipe recognised replaces
+     * the hint with a large chevron in the accent colour */
     int cx = FB_WIDTH / 2;
     int shown = s_touch.shown;
-    uint16_t idle = g_theme.pal.outline;
-    draw_arrow(GESTURE_UP, cx, GESTURE_PAD_Y + 12, 18, shown == GESTURE_UP ? RGB_TEAL : idle);
-    draw_arrow(GESTURE_DOWN, cx, FB_HEIGHT - 12, 18, shown == GESTURE_DOWN ? RGB_TEAL : idle);
-    draw_arrow(GESTURE_LEFT, 12, cy, 18, shown == GESTURE_LEFT ? RGB_TEAL : idle);
-    draw_arrow(GESTURE_RIGHT, FB_WIDTH - 12, cy, 18, shown == GESTURE_RIGHT ? RGB_TEAL : idle);
-    draw_ring(cx, cy, 22, idle);
-
-    const char *hint = tr(STR_GESTURES_HINT);
-    char fit[64];
-    fb_fit_text_aa(fit, sizeof(fit), hint, &g_font_main, FB_WIDTH - 40);
-    fb_draw_text_aa((FB_WIDTH - fb_text_width_aa(fit, &g_font_main)) / 2, cy + 34, fit, RGB_TEXT_MUTED, &g_font_main);
+    char themed[160];
+    bool hand = theme_stock_path(GESTURE_HAND_PNG, themed, sizeof(themed)) != GESTURE_HAND_PNG
+                    ? blit_png_file((FB_WIDTH - GESTURE_THEME_HAND) / 2, FB_HEIGHT - GESTURE_THEME_HAND - 40,
+                                    GESTURE_THEME_HAND, GESTURE_THEME_HAND, GESTURE_HAND_PNG)
+                    : blit_png_file(GESTURE_HAND_X, GESTURE_HAND_Y, GESTURE_HAND_W, GESTURE_HAND_H, GESTURE_HAND_PNG);
+    int cy = hand ? GESTURE_PAD_Y + 46 : (GESTURE_PAD_Y + FB_HEIGHT) / 2 - 14;
+    if (shown >= 0 && shown < GESTURE_TAP) {
+        draw_gesture_chevron(shown, cx, cy, 56, RGB_TEAL);
+    } else {
+        if (!hand) {
+            uint16_t idle = RGB_TEXT_MUTED;
+            draw_gesture_chevron(GESTURE_UP, cx, cy - 30, 18, idle);
+            draw_gesture_chevron(GESTURE_DOWN, cx, cy + 30, 18, idle);
+            draw_gesture_chevron(GESTURE_LEFT, cx - 30, cy, 18, idle);
+            draw_gesture_chevron(GESTURE_RIGHT, cx + 30, cy, 18, idle);
+            draw_disc(cx, cy, 4, idle);
+        }
+        const char *hint = tr(STR_GESTURES_HINT);
+        char fit[64];
+        fb_fit_text_aa(fit, sizeof(fit), hint, &g_font_main, FB_WIDTH - 24);
+        fb_draw_text_aa((FB_WIDTH - fb_text_width_aa(fit, &g_font_main)) / 2, hand ? cy - 8 : cy + 52, fit,
+                        RGB_TEXT_MUTED, &g_font_main);
+    }
+    if (on_pad()) blend_disc(s_touch.x, s_touch.y, TOUCH_MARK_R, RGB_TEAL, TOUCH_MARK_ALPHA);
 }

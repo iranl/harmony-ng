@@ -2206,7 +2206,7 @@ export default {
     "quick_map_numbers_desc": "Wijst de cijfertoetsen (0-9, Enter, streepje) toe aan de gelijknamige opdrachten van een apparaat.",
     "run_numpad_preset": "Cijfertoetsen automatisch toewijzen",
     "gestures_title": "Gebaren",
-    "gestures_hint": "Tik op de afstandsbediening op de greep onder in het activiteitenscherm om ze te openen.",
+    "gestures_hint": "Elk vak is een gebaar op het gebarenscherm van de afstandsbediening, geen toets: klik erop om de actie te kiezen. Op de afstandsbediening opent de greep onderaan het activiteitenscherm dat scherm.",
     "gestures_update_hint": "De afstandsbediening in deze sleuf heeft nog geen gebarenscherm: werk eerst de software bij.",
     "gesture_swipe_up": "Omhoog vegen",
     "gesture_swipe_down": "Omlaag vegen",

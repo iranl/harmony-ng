@@ -2206,7 +2206,7 @@ export default {
     "quick_map_numbers_desc": "Map the number keys (0-9, Enter, dash) to a device's commands named like them.",
     "run_numpad_preset": "Auto-Map Number Keys",
     "gestures_title": "Gestures",
-    "gestures_hint": "On the remote, tap the handle at the bottom of the activity screen to open them.",
+    "gestures_hint": "Each box is a gesture of the remote's gesture screen, not a key: click one to choose what it does. On the remote, the handle at the bottom of the activity screen opens that screen.",
     "gestures_update_hint": "The remote in this slot has no gesture screen yet: update its software first.",
     "gesture_swipe_up": "Swipe up",
     "gesture_swipe_down": "Swipe down",

@@ -2206,7 +2206,7 @@ export default {
     "quick_map_numbers_desc": "Assegna i tasti numerici (0-9, Invio, trattino) ai comandi con lo stesso nome di un dispositivo.",
     "run_numpad_preset": "Assegna tasti numerici",
     "gestures_title": "Gesti",
-    "gestures_hint": "Sul telecomando, tocca la maniglia in fondo alla schermata dell'attività per aprirli.",
+    "gestures_hint": "Ogni riquadro è un gesto della schermata dei gesti del telecomando, non un tasto: fai clic per sceglierne l'azione. Sul telecomando, la maniglia in fondo alla schermata dell'attività apre quella schermata.",
     "gestures_update_hint": "Il telecomando in questo slot non ha ancora la schermata dei gesti: aggiorna prima il suo software.",
     "gesture_swipe_up": "Scorri verso l'alto",
     "gesture_swipe_down": "Scorri verso il basso",

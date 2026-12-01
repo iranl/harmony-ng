@@ -2206,7 +2206,7 @@ export default {
     "quick_map_numbers_desc": "Ordnet die Zifferntasten (0-9, Enter, Strich) den gleichnamigen Befehlen eines Geräts zu.",
     "run_numpad_preset": "Zifferntasten automatisch zuordnen",
     "gestures_title": "Gesten",
-    "gestures_hint": "Tippen Sie auf der Fernbedienung auf den Griff unten im Aktivitätsbildschirm, um sie zu öffnen.",
+    "gestures_hint": "Jedes Feld ist eine Geste auf dem Gestenbildschirm der Fernbedienung, keine Taste: Klicken Sie darauf, um ihre Aktion zu wählen. Auf der Fernbedienung öffnet der Griff unten im Aktivitätsbildschirm diesen Bildschirm.",
     "gestures_update_hint": "Die Fernbedienung in diesem Platz hat noch keinen Gestenbildschirm: Aktualisieren Sie zuerst ihre Software.",
     "gesture_swipe_up": "Nach oben wischen",
     "gesture_swipe_down": "Nach unten wischen",

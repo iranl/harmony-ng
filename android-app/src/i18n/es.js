@@ -2206,7 +2206,7 @@ export default {
     "quick_map_numbers_desc": "Asigna las teclas numéricas (0-9, Intro, guion) a los comandos del mismo nombre de un dispositivo.",
     "run_numpad_preset": "Asignar teclas numéricas",
     "gestures_title": "Gestos",
-    "gestures_hint": "En el mando, toque el asa en la parte inferior de la pantalla de la actividad para abrirlos.",
+    "gestures_hint": "Cada casilla es un gesto de la pantalla de gestos del mando, no una tecla: haz clic en ella para elegir su acción. En el mando, el tirador de la parte inferior de la pantalla de la actividad abre esa pantalla.",
     "gestures_update_hint": "El mando de esta ranura aún no tiene pantalla de gestos: actualice primero su software.",
     "gesture_swipe_up": "Deslizar hacia arriba",
     "gesture_swipe_down": "Deslizar hacia abajo",

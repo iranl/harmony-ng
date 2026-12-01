@@ -29,6 +29,18 @@ await t.check('the five keys have the names hub_rf gives the remote\'s gesture k
   assert.deepEqual(keys, [...GESTURE_KEYS].sort(), 'not the five keys');
 });
 
+await t.check('each box names its gesture, not only an arrow (a box is a gesture, not a key)', async () => {
+  const html = read('android-app/index.html');
+  const panel = html.slice(html.indexOf('id="remoteGesturePanel"'), html.indexOf('id="remoteScreenViewBar"'));
+  const names = { SwipeUp: 'gesture_swipe_up', SwipeDown: 'gesture_swipe_down', SwipeLeft: 'gesture_swipe_left',
+                  SwipeRight: 'gesture_swipe_right', Tap: 'gesture_tap' };
+  for (const [btn, key] of Object.entries(names)) {
+    const m = panel.match(new RegExp(`data-btn="${btn}"[^>]*>(.*?)</button>`));
+    assert.ok(m, `no ${btn} box`);
+    assert.ok(m[1].includes(`class="remote-gesture-name" data-i18n="${key}"`), `${btn}: no visible gesture name`);
+  }
+});
+
 await t.check('every text of the section is translated in the six languages', async () => {
   const html = read('android-app/index.html');
   const panel = html.slice(html.indexOf('id="remoteGesturePanel"'), html.indexOf('id="remoteScreenViewBar"'));

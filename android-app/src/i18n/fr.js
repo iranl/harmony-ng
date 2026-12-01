@@ -2206,7 +2206,7 @@ export default {
     "quick_map_numbers_desc": "Associe les touches numériques (0-9, Entrée, tiret) aux commandes du même nom d'un appareil.",
     "run_numpad_preset": "Mapper les touches numériques",
     "gestures_title": "Gestes",
-    "gestures_hint": "Sur la télécommande, touchez la poignée en bas de l'écran de l'activité pour les ouvrir.",
+    "gestures_hint": "Chaque case est un geste de l'écran de gestes de la télécommande, pas une touche : cliquez dessus pour choisir son action. Sur la télécommande, la poignée en bas de l'écran de l'activité ouvre cet écran.",
     "gestures_update_hint": "La télécommande de cet emplacement n'a pas encore d'écran de gestes : mettez d'abord son logiciel à jour.",
     "gesture_swipe_up": "Balayer vers le haut",
     "gesture_swipe_down": "Balayer vers le bas",
