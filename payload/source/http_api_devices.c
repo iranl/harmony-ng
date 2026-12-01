@@ -1827,11 +1827,9 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                 } else if (device_is_combined(found_dev) && (j_cmds || !was_combined) &&
                            device_commands_duplicate(found_dev, dup_name, sizeof(dup_name))) {
                     snprintf(bad_msg, sizeof(bad_msg), "Two commands are named \"%s\": a name must be unique on a device", dup_name);
-                } else if (config_store_save_devices(root) == 0) {
+                } else if ((save_failed = config_store_save_devices(root)) == 0) {
                     root = NULL;
                     success = 1;
-                } else {
-                    save_failed = 1;
                 }
             }
         device_save_done:
@@ -1845,9 +1843,9 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
             cJSON_AddStringToObject(resp, "deviceId", dev_id_out);
             cJSON_AddStringToObject(resp, "id", dev_id_out);
         }
-        if (save_failed) cJSON_AddStringToObject(resp, "error", "Could not save the devices (flash full?)");
+        if (save_failed) cJSON_AddStringToObject(resp, "error", config_store_save_error(save_failed, "devices"));
         else if (bad_msg[0]) cJSON_AddStringToObject(resp, "error", bad_msg);
-        send_cjson_resp(client_fd, success ? 200 : (save_failed ? 500 : 400), resp);
+        send_cjson_resp(client_fd, success ? 200 : (save_failed ? config_store_save_http_code(save_failed) : 400), resp);
         cJSON_Delete(resp);
         close(client_fd);
         return 1;
@@ -1861,6 +1859,7 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
             p = parse_request_params(query);
         }
         int success = 0;
+        int save_rc = 0; /* devices.json could not be written (config_store_save_devices) */
         if (p) {
             cJSON *j_dev = cJSON_GetObjectItemCaseSensitive(p, "deviceId");
             if (!j_dev) j_dev = cJSON_GetObjectItemCaseSensitive(p, "id");
@@ -1908,7 +1907,7 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                             else if (jid && cJSON_IsString(jid)) strncpy(d_id_str, jid->valuestring, sizeof(d_id_str) - 1);
                             if (strcmp(d_id_str, dev_id) == 0) {
                                 cJSON_DeleteItemFromArray(devs, di);
-                                if (config_store_save_devices(root) == 0) {
+                                if ((save_rc = config_store_save_devices(root)) == 0) {
                                     root = NULL;
                                     success = 1;
                                 }
@@ -1926,7 +1925,8 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
         }
         cJSON *resp = cJSON_CreateObject();
         cJSON_AddBoolToObject(resp, "ok", success);
-        send_cjson_resp(client_fd, 200, resp);
+        if (save_rc) cJSON_AddStringToObject(resp, "error", config_store_save_error(save_rc, "devices"));
+        send_cjson_resp(client_fd, save_rc ? config_store_save_http_code(save_rc) : 200, resp);
         cJSON_Delete(resp);
         close(client_fd);
         return 1;

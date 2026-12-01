@@ -516,14 +516,15 @@ static void link_pop_front(void) {
     s_links_n--;
 }
 
-/* 200 with {"ok":true} links it. 404 (no such device) and 400 refuse it: it can never succeed.
+/* 200 with {"ok":true} links it. 404 (no such device), 400 and 413 (devices.json would be too
+ * large: sending it again only copies the whole file each time) refuse it.
  * Anything else is no answer and is sent again: nothing, a cut answer, a 200 without its body,
  * 5xx (hub_daemon could not save it). A 200 {"ok":false} (older hub_daemon) is sent again up to
  * LINK_OK_FALSE_MAX times. */
 static link_result_t link_parse_answer(const char *resp, size_t len) {
     int code = 0;
     if (len < 12 || strncmp(resp, "HTTP/1.", 7) != 0 || sscanf(resp + 8, " %3d", &code) != 1) return LINK_NO_ANSWER;
-    if (code == 404 || code == 400) return LINK_REFUSED;
+    if (code == 404 || code == 400 || code == 413) return LINK_REFUSED;
     if (code != 200) return LINK_NO_ANSWER;
     const char *body = strstr(resp, "\r\n\r\n");
     if (!body) return LINK_NO_ANSWER;
@@ -569,7 +570,7 @@ static void link_exchange_end(link_result_t r) {
             snprintf(msg, sizeof(msg), "Device %s linked to host %s by hub_daemon%s", s_links[0].dev_id, s_links[0].addr,
                      s_link_failures ? " (after waiting for it)" : "");
         } else {
-            snprintf(msg, sizeof(msg), "hub_daemon refused the link of device %s to host %s (no such device): not kept", s_links[0].dev_id, s_links[0].addr);
+            snprintf(msg, sizeof(msg), "hub_daemon refused the link of device %s to host %s (no such device, or devices.json full): not kept", s_links[0].dev_id, s_links[0].addr);
         }
         log_msg(msg);
         link_pop_front();

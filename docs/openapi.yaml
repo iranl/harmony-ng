@@ -259,6 +259,8 @@ paths:
                 cache_total_kb: 5120
                 cache_free_kb: 1824
                 uptime_sec: 10421
+                devicesBytes: 48211
+                configMaxBytes: 1000000
                 boot_time: 1762352379
                 auth_enabled: false
                 role: admin
