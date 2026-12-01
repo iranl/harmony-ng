@@ -106,6 +106,11 @@ int config_store_init(void) {
         free(dev_raw);
         if (devices) {
             sanitize_devices_json(devices);
+            /* the size the next save writes: a file the Hub did not write (by hand, another
+             * tool) can be in another layout, and the status then shows a Hub already over */
+            char *out = cJSON_Print(devices);
+            if (out) g_devices_bytes = strlen(out);
+            free(out);
         }
     }
     if (!devices) {

@@ -80,7 +80,8 @@ Returns high-level hub status, firmware, identity, active activity, flash space,
     `cache_total_kb`, `cache_free_kb`: the same for `/cache`, both `0` when `/cache` is on the data
     file system (the Linux 6.18 system's one data partition, or a USB stick): its space is in `total_kb`
     already (`GET /api/disk-space` adds `cache_shared: true`).
-  - `devicesBytes`: the size of `devices.json` as last read or written; `configMaxBytes`: the size it
+  - `devicesBytes`: the size of `devices.json` as the Hub writes it (a file read in another layout
+    is measured as the next save would write it); `configMaxBytes`: the size it
     must stay under (3.6). An import that adds more is refused with `413`.
   - `updating`: `true` while a firmware update runs or the services restart after it, as in `GET /api/update-status` (2.1).
     `update_state` (`idle`, `running`, `restarting`, `failed`), `update_run` (the id of the last
@@ -2884,8 +2885,11 @@ as the new web UI calls it). An import of the accounts that turns authentication
   An unknown `target`, or a single target without `payload`, answers
   `{"ok": false, "message": "Import failed"}`.
 - **Response `413`**: the `devices` or `activities` section would be 1,000,000 bytes or more as the
-  Hub writes it (3.6); nothing was written. These two sections are written in the Hub's own layout
-  (indented, as every later save writes them).
+  Hub writes it (3.6, measured after the Hub's own clean-up, which for example stores every code
+  as both `keyCode` and `raw`); nothing was written, and no other section of a bundle is applied.
+  These two sections are written in the Hub's own layout (indented, as every later save writes
+  them). A bundle from a Hub that was already over the limit restores once its `devices` section
+  is taken out.
 - **Response `500`**: a file could not be written.
 
 ---

@@ -2,6 +2,7 @@
 #include "http_util.h"
 #include "http_auth.h"
 #include "config_store.h"
+#include "config_sanitize.h"
 #include "resource_cache.h"
 #include "bt_common.h"
 #include "hub_cmd.h"
@@ -79,9 +80,17 @@ static int import_prepare(const char *key, const char *path, const cJSON *sec, s
     if (list && obj && cJSON_IsArray(obj) && cJSON_GetArraySize(obj) == 0) {
         rc = 0;
     } else if (list && obj && cJSON_IsObject(obj) && cJSON_IsArray(cJSON_GetObjectItemCaseSensitive(obj, list))) {
-        /* written as config_store_save() writes it, under the same limit: a later save compares
+        /* sanitized and written as config_store_save() writes it, under the same limit: the
+         * sanitizer adds fields (every code as keyCode and raw), so a section measured as sent
+         * could pass and the next save then write a file over the limit; a later save compares
          * with this layout, and the readers load less than CONFIG_FILE_MAX_BYTES */
-        out->text = cJSON_Print(obj);
+        cJSON *tree = parsed ? parsed : cJSON_Duplicate(obj, 1);
+        if (tree) {
+            if (strcmp(key, "devices") == 0) sanitize_devices_json(tree);
+            else sanitize_activities_json(tree);
+            out->text = cJSON_Print(tree);
+            if (tree != parsed) cJSON_Delete(tree);
+        }
         if (out->text && strlen(out->text) >= CONFIG_FILE_MAX_BYTES) {
             free(out->text);
             out->text = NULL;

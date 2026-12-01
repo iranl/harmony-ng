@@ -170,6 +170,12 @@ def size_limit():
         st, r = hub.http_post("/import", {"target": "devices", "payload": big}, timeout=10.0)
         check(st == 413 and json.loads(read(dev_path)) == devices,
               "a restore past the limit answers 413 and writes nothing", "%s %s" % (st, r))
+        # about 560 KB as sent, but the Hub stores every code as keyCode and raw: over 1 MB
+        half = {"devices": [{"id": "99", "name": "Half", "type": "IR",
+                             "commands": [{"name": "C%d" % i, "raw": code} for i in range(70)]}]}
+        st, r = hub.http_post("/import", {"target": "devices", "payload": half}, timeout=10.0)
+        check(st == 413 and json.loads(read(dev_path)) == devices,
+              "a restore is measured as the Hub stores it (code twice), not as sent", "%s %s" % (st, r))
 
 
 def main():

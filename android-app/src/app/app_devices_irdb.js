@@ -242,12 +242,18 @@ export class HarmonyAppDevicesIrdb extends HarmonyAppDevicesStudio {
     return null;
   }
 
-  // About the bytes the ticked rows add to devices.json
+  // About the bytes the ticked rows add to devices.json: a command the device already has under
+  // the same name is replaced (commands-batch), so only the difference counts
   irdbChosenBytes() {
     const prefix = document.getElementById('irdbPrefix')?.value || '';
+    const devId = document.getElementById('manageDeviceSelect')?.value || document.getElementById('irdbDevice')?.value;
+    const dev = (this.inventory?.devices || []).find(d => String(d.id) === String(devId));
+    const have = new Map((dev?.commands || []).map(c => [c.name, storedCommandBytes(c.name, c.raw || c.keyCode)]));
     let bytes = 0;
     document.querySelectorAll('.irdb-cmd-cb:checked').forEach(cb => {
-      bytes += storedCommandBytes(prefix + cb.getAttribute('data-name'), cb.getAttribute('data-raw') || cb.getAttribute('data-keycode'));
+      const name = prefix + cb.getAttribute('data-name');
+      bytes += storedCommandBytes(name, cb.getAttribute('data-raw') || cb.getAttribute('data-keycode')) - (have.get(name) || 0);
+      have.delete(name);
     });
     return bytes;
   }
