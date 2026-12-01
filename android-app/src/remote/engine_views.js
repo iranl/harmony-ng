@@ -7,6 +7,7 @@ export class RemoteEngineViews extends RemoteEngineBtInput {
   renderRemoteGrid() {
     const gridContainer = document.createElement('div');
     gridContainer.className = `remote-grid-5x8 ${this.editMode ? 'edit-mode' : ''}`;
+    this.dragActive = false; /* a redraw during a drag ends it without its pointerup */
 
     const grid = this.activeLayout.grid || [];
 
@@ -60,6 +61,7 @@ export class RemoteEngineViews extends RemoteEngineBtInput {
       el.classList.remove('dragging');
       el.style.transform = '';
       clearTarget();
+      this.dragActive = false;
     };
 
     gridContainer.addEventListener('pointerdown', (e) => {
@@ -67,8 +69,10 @@ export class RemoteEngineViews extends RemoteEngineBtInput {
       if (drag && drag.active) return; /* a second finger does not take over the drag */
       const el = e.target.closest('.remote-btn[data-slot]');
       if (!el || !gridContainer.contains(el)) return;
+      /* the page the press was on: render() names the next activity before its layout loads */
       drag = { el, pointerId: e.pointerId, from: Number(el.getAttribute('data-slot')),
-               layout: this.activeLayout, x0: e.clientX, y0: e.clientY, active: false };
+               layout: this.activeLayout, scope: this.currentScope, targetId: this.currentTarget?.id,
+               x0: e.clientX, y0: e.clientY, active: false };
       /* captured from the press on, so the release comes back here even outside the grid */
       try { el.setPointerCapture(e.pointerId); } catch {}
     });
@@ -81,6 +85,7 @@ export class RemoteEngineViews extends RemoteEngineBtInput {
       if (!drag.active) {
         if (Math.hypot(dx, dy) < THRESHOLD) return;
         drag.active = true;
+        this.dragActive = true; /* a click meanwhile (Enter, another finger) is not a tap */
         drag.el.classList.add('dragging');
       }
       drag.el.style.transform = `translate(${dx}px, ${dy}px)`;
@@ -92,11 +97,14 @@ export class RemoteEngineViews extends RemoteEngineBtInput {
     gridContainer.addEventListener('pointerup', async (e) => {
       if (!drag || e.pointerId !== drag.pointerId) return;
       if (!drag.active) { end(); return; }
-      const { from, layout } = drag;
+      const { from, layout, scope, targetId } = drag;
       const target = slotAt(e.clientX, e.clientY);
       end();
       this.dragClickUntil = Date.now() + 400; /* the click that follows the drop is not a tap */
-      if (!target || layout !== this.activeLayout) return; /* the page changed under the drag */
+      /* the page changed under the drag: another layout, or another activity or device whose
+       * layout is still loading (it would be saved under the new key) */
+      if (!target || layout !== this.activeLayout || scope !== this.currentScope ||
+          targetId !== this.currentTarget?.id) return;
       const to = Number(target.getAttribute('data-slot'));
       if (!Number.isInteger(to) || to === from) return;
       await this.moveGridSlot(from, to);
@@ -108,6 +116,7 @@ export class RemoteEngineViews extends RemoteEngineBtInput {
   }
 
   consumeDragClick() {
+    if (this.dragActive) return true;
     if (this.dragClickUntil && Date.now() < this.dragClickUntil) {
       this.dragClickUntil = 0;
       return true;

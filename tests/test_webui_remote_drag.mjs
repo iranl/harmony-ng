@@ -3,7 +3,8 @@
 // A press without movement still opens the slot editor, and the click that follows a drop does
 // not. The pointer rules: only the left button, a second finger does not take over the drag, a
 // cancel or a lost capture ends only its own pointer's drag, a mouse released where the grid did
-// not see it ends the drag at its next move, and a drop after the page changed moves nothing.
+// not see it ends the drag at its next move, a drop after the page changed (its layout, or the
+// activity whose layout is still loading) moves nothing, and a click during a drag is no tap.
 // Outside edit mode the grid takes no drag.
 // Runs in Node with a stand-in DOM: no browser, no Hub. The stand-in has no layout, so the slot
 // under the pointer is chosen by the test (document.elementsFromPoint reads clientX as a slot).
@@ -209,10 +210,39 @@ await t.check('a drop after the page changed under the drag moves nothing', asyn
   await fire(e, 'pointerdown', 1, 2, { clientY: 0 });
   await fire(e, 'pointermove', 1, 34);
   const old = e.activeLayout;
-  e.activeLayout = { grid: Array(40).fill(null) };           /* another activity's layout */
+  const other = Array(40).fill(null);
+  other[2] = B('OTHER2'); other[34] = B('OTHER34');
+  e.activeLayout = { grid: other };                         /* another activity's layout */
   await fire(e, 'pointerup', 1, 34);
   assert.equal(old.grid[2].label, 'HOME');
-  assert.equal(e.activeLayout.grid[34], null);
+  assert.equal(other[2].label, 'OTHER2');
+  assert.equal(other[34].label, 'OTHER34');
+});
+
+await t.check('a drop while the next activity\'s layout loads saves nothing under its key', async () => {
+  const e = makeEngine();
+  currentEngine = e;
+  localStorage.removeItem('harmony_layout_activity_2');
+  await fire(e, 'pointerdown', 1, 2, { clientY: 0 });
+  await fire(e, 'pointermove', 1, 34);
+  e.currentTarget = { id: '2' };   /* render() names activity 2, its layout not loaded yet */
+  await fire(e, 'pointerup', 1, 34);
+  assert.equal(localStorage.getItem('harmony_layout_activity_2'), null);
+  assert.equal(e.activeLayout.grid[2].label, 'HOME');
+  assert.equal(e.redraws, 0);
+});
+
+await t.check('a click while a button is dragged is not a tap; a redraw clears it', async () => {
+  const e = makeEngine();
+  currentEngine = e;
+  await fire(e, 'pointerdown', 1, 2, { clientY: 0 });
+  await fire(e, 'pointermove', 1, 30);
+  await slotEl(e, 23).fire('click', { target: slotEl(e, 23) });   /* Enter, another finger */
+  await slotEl(e, 34).fire('click', { target: slotEl(e, 34) });   /* an empty slot */
+  assert.deepEqual(e.opened, []);
+  e.updateDOM();                    /* a redraw ends the drag without its pointerup */
+  await slotEl(e, 23).fire('click', { target: slotEl(e, 23) });
+  assert.deepEqual(e.opened, [23]);
 });
 
 await t.check('a failed save still redraws the grid', async () => {
