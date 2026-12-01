@@ -13,11 +13,16 @@ What it does depends on what the Hub runs:
                           and, when the data partition is still short of room, the other files a
                           deploy puts back (web UI, icons), stages the root file system image
                           in the data partition (the rescue BusyBox too when it fits, else after
-                          the first boot), writes the 6.18 kernel and restarts.
+                          the first boot), empties /cache but its BusyBox (the 6.18 system makes
+                          a new one; the kernel image is staged there), writes the 6.18 kernel
+                          and restarts.
   6.18, old flash layout  the switch to one data partition (stock data + cache): stages the
   (a "cache" partition)   image and the boot flags in the data partition, writes the kernel and
                           restarts. Everything else in /cache goes (a deploy puts it back).
-  6.18                    an update: kernel, root file system image, rescue scripts.
+  6.18                    an update: kernel, root file system image, rescue scripts. The kernel
+                          and root partitions are read and compared with the images first: what
+                          they already hold is not written again (and nothing at all, no restart,
+                          when both match and no failed kernel write is marked); --force writes both.
 
 The kernel's init then does the rest at the restart (build/kernel6/init.c): it erases the old
 cache file system once, moves the staged files (cache-import/ at the data partition's top) into
@@ -118,6 +123,45 @@ def md5_file(path: pathlib.Path) -> str:
     return h.hexdigest()
 
 
+def sha256_file(path: pathlib.Path) -> str:
+    if not path.is_file():
+        return ""
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest().lower()
+
+
+EMPTY_SHA256 = hashlib.sha256(b"").hexdigest()
+
+
+def hub_images_cmd(kernel_len: int, root_len: int) -> str:
+    """One shell command for a Hub on the 6.18 system (head -c, sha256sum): a "mark" line per mark
+    of a failed kernel write (KERNEL_MARKS), then the SHA-256 of the first kernel_len bytes of the
+    kernel partitions (kernel, then kernel2) and of the first root_len bytes of root. Read from
+    the flash every time: update.sh, init and a failed write change them without this tool."""
+    return ("for f in " + KERNEL_MARKS + "; do [ -e \"$f\" ] && echo mark; done; "
+            "p() { n=$(grep \"\\\"$1\\\"\" /proc/mtd | cut -d: -f1); [ -n \"$n\" ] && echo /dev/$n; }; "
+            f"cat $(p kernel) $(p kernel2) </dev/null 2>/dev/null | head -c {int(kernel_len)} | sha256sum; "
+            f"k=$(p root); [ -n \"$k\" ] && head -c {int(root_len)} $k 2>/dev/null | sha256sum; true")
+
+
+def parse_hub_images(out: str) -> tuple[bool, str, str]:
+    """hub_images_cmd's answer: (a kernel mark is set, kernel SHA-256, root SHA-256). A hash that
+    could not be read (no answer, or the hash of nothing read) is ""."""
+    marked = False
+    hashes = []
+    for ln in out.splitlines():
+        w = ln.split()
+        if w == ["mark"]:
+            marked = True
+        elif w and len(w[0]) == 64 and all(c in "0123456789abcdef" for c in w[0].lower()):
+            hashes.append("" if w[0].lower() == EMPTY_SHA256 else w[0].lower())
+    hashes += ["", ""]
+    return marked, hashes[0], hashes[1]
+
+
 def find_key(explicit: str | None) -> str | None:
     if explicit:
         return explicit
@@ -180,24 +224,36 @@ class Hub:
 
 class Installer:
     def __init__(self, hub: Hub, files: pathlib.Path, scripts: pathlib.Path, stock_root: pathlib.Path | None,
-                 backups: pathlib.Path):
+                 backups: pathlib.Path, force: bool = False):
         self.hub = hub
         self.files = files
         self.scripts = scripts
         self.stock_root = stock_root
         self.backups = backups
+        self.force = force
         self.flash = files / "harmony-hub-flash.uImage"
         self.rootfs = files / "harmony-hub-rootfs.sqfs"
         self.hub_util = files / "static" / "hub_util"
         # the static BusyBox the fallback boot runs (build/kernel6/init.c): bundle tools/bin, or a
         # checkout's LINK=static build
         self.rescue_bb = next((p for p in (HERE / "bin" / "busybox", HERE.parent / "payload" / "bin" / "busybox")
-                               if p.is_file()), None)
+                                if p.is_file()), None)
         self.busybox_later = False
         self.rootfs_staged = False   # an earlier run staged this very image (prepare_staged)
         self.stale: tuple[str, ...] = ()   # staged files of another run, removed by stage()
         self.stale_kb = 0
         self.backup_dir: pathlib.Path | None = None   # the stock-mode backup of this run
+        # where write_kernel copies the kernel image: RAM, or /cache when the switch from stock emptied it
+        self.kernel_path = "/tmp/k6_flash.uImage"
+
+    def same_as_hub(self) -> tuple[bool, bool]:
+        """(the kernel partitions hold this kernel and no failed write is marked, the root partition
+        holds this root file system), read from the flash; both False with --force"""
+        if self.force or not (self.flash.is_file() and self.rootfs.is_file()):
+            return False, False
+        marked, k_sha, r_sha = parse_hub_images(self.hub.run(
+            hub_images_cmd(self.flash.stat().st_size, self.rootfs.stat().st_size), check=False))
+        return (not marked and k_sha == sha256_file(self.flash)), r_sha == sha256_file(self.rootfs)
 
     def check_files(self) -> None:
         missing = [p for p in (self.flash, self.rootfs, self.hub_util, *(self.scripts / s for s in RESCUE_SCRIPTS))
@@ -359,19 +415,23 @@ class Installer:
             print(f"[!] The rescue BusyBox could not be copied ({e}): build/deploy_hub.py puts it in "
                   "/cache/kernel6; until then the fallback boot has no rescue shell.")
 
-    def firmware_from_stock_root(self, target: str) -> None:
-        """PSKEY files and CC2544 firmware from --stock-root, for a Hub whose stock root is gone."""
+    def firmware_from_stock_root(self, target: str) -> int:
+        """PSKEY files and CC2544 firmware from --stock-root, for a Hub whose stock root is gone.
+        Returns how many files were added."""
         self.hub.run(f"mkdir -p '{target}'")
         have = self.hub.run(f"ls '{target}' 2>/dev/null; true").split()
+        added = 0
         for name in STOCK_FIRMWARE:
             if name in have:
                 continue
             src = self.stock_root / "lib" / "firmware" / name if self.stock_root else None
             if src and src.is_file():
                 self.hub.push(src, f"{target}/{name}")
+                added += 1
             else:
                 print(f"[!] {name} is not on the Hub and no --stock-root has it: "
                       + ("Bluetooth will not start" if name.endswith(".psr") else "/dev/rffw cannot reflash the CC2544"))
+        return added
 
     def write_kernel(self, staged_root: str = "") -> None:
         """flash-image (build/flash_image.c): 0 written, 3 nothing written (the old kernel is
@@ -380,11 +440,21 @@ class Installer:
         refusing every reboot route. staged_root: the system image the old 6.18 kernel would write
         at its next boot (update mode); it goes when nothing was written, as update.sh does."""
         self.hub.push(self.hub_util, "/tmp/k6_hub_util")
-        self.hub.push(self.flash, "/tmp/k6_flash.uImage")
+        try:
+            self.hub.push(self.flash, self.kernel_path)
+        except SystemExit as e:
+            if self.kernel_path == "/tmp/k6_flash.uImage":
+                raise
+            # /cache took no copy: RAM, as before the switch stages in /cache
+            print(f"[!] {e}: the kernel image goes to /tmp instead")
+            self.hub.run(f"rm -f '{self.kernel_path}'; true", check=False)
+            self.kernel_path = "/tmp/k6_flash.uImage"
+            self.hub.push(self.flash, self.kernel_path)
+        kernel_path = self.kernel_path
         k, k2 = self.hub.mtd("kernel"), self.hub.mtd("kernel2")
         try:
             out = self.hub.run(f"chmod 755 /tmp/k6_hub_util; killall -9 hub_rf hub_btstack 2>/dev/null; sleep 1; "
-                               f"/tmp/k6_hub_util flash-image /tmp/k6_flash.uImage {k} {k2} 2>&1; echo \"rc=$?\"",
+                               f"/tmp/k6_hub_util flash-image {kernel_path} {k} {k2} 2>&1; echo \"rc=$?\"",
                                check=False)
         except subprocess.TimeoutExpired:
             out = ""
@@ -393,7 +463,7 @@ class Installer:
                 print(f"  {ln}")
         rc = next((ln[3:].strip() for ln in reversed(out.splitlines()) if ln.startswith("rc=")), "")
         if rc == "0":
-            self.hub.run(f"rm -f {KERNEL_MARKS}; true", check=False)
+            self.hub.run(f"rm -f {KERNEL_MARKS} '{kernel_path}'; true", check=False)
             return
         incomplete = self.hub.run("[ -e /tmp/harmony_kernel_incomplete ] && echo y; true",
                                   check=False).strip() == "y"
@@ -496,11 +566,16 @@ class Installer:
         print("=== Stopping Harmony-NG, making room in the data partition ===")
         self.stop_services()
         self.make_room("/data", need, "", STOCK_ERA, REDEPLOYABLE, first=STOCK_ERA_BIN + "; " + STOCK_COPIES_RM)
-        print("=== Staging the 6.18 system ===")
+        # The 6.18 system makes a new /cache: empty the stock one, so the kernel image is staged
+        # there and not in RAM. /cache/bin (BusyBox: sync for restart()) stays until the restart.
+        print("=== Clearing /cache and staging the 6.18 system ===")
+        self.hub.run('for p in /cache/* /cache/.[!.]*; do [ "$p" = /cache/bin ] || rm -rf "$p"; done; true',
+                     check=False)
         self.stage("/cache-import/kernel6", "/data")
         h.run("mkdir -p /kernel6/firmware && cp " + " ".join(f"/lib/firmware/{n}" for n in STOCK_FIRMWARE[:3])
               + " /kernel6/firmware/ && { cp /lib/firmware/cc2544.bin /kernel6/firmware/ 2>/dev/null; true; }")
         print("=== Writing the 6.18 kernel ===")
+        self.kernel_path = "/cache/k6_flash.uImage"
         self.write_kernel()
         print("=== Restarting ===")
         self.restart()
@@ -541,9 +616,23 @@ class Installer:
         print("=== Restarting ===")
         self.restart()
 
-    def update(self) -> None:
+    def update(self) -> bool:
+        """Writes what differs from the Hub's partitions and restarts; False when nothing differs
+        (nothing is stopped or written, no restart)."""
+        kernel_same, root_same = self.same_as_hub()
+        if kernel_same and root_same:
+            print("  The Hub's kernel and root file system partitions hold these images: nothing to write "
+                  "(--force writes them again).")
+            # the firmware files are no part of the images: --stock-root still adds missing ones
+            if self.firmware_from_stock_root("/kernel6/firmware"):
+                print("  Firmware files added from --stock-root: restart the Hub for Bluetooth to use them.")
+            return False
         # measured before the services stop: a refusal leaves the Hub running
         self.prepare_staged("/cache/kernel6")
+        if root_same:
+            # the root partition holds this image: only the rescue scripts are staged (a different
+            # image staged earlier is removed by stage(), prepare_staged counted it as stale)
+            self.rootfs_staged = True
         need = 32 if self.rootfs_staged else self.rootfs.stat().st_size // 1024 + 128
         free = self.room_kb("/cache/kernel6")
         if free < need:
@@ -555,10 +644,14 @@ class Installer:
         print("=== Staging the root file system and the rescue scripts ===")
         self.stage("/cache/kernel6", "/cache/kernel6")
         self.firmware_from_stock_root("/kernel6/firmware")
-        print("=== Writing the kernel ===")
-        self.write_kernel(staged_root="/cache/kernel6/rootfs.sqfs")
+        if kernel_same:
+            print("  The Hub's kernel partitions hold this kernel: not written again (--force writes it)")
+        else:
+            print("=== Writing the kernel ===")
+            self.write_kernel(staged_root="/cache/kernel6/rootfs.sqfs")
         print("=== Restarting ===")
         self.restart()
+        return True
 
 
 def find_deploy_tool() -> pathlib.Path | None:
@@ -578,6 +671,8 @@ def main() -> None:
     ap.add_argument("--stock-root", type=pathlib.Path,
                     help="extracted stock root file system, for the PSKEY files and cc2544.bin on a Hub "
                          "that has none (default: background/hub_firmware_extracted/squashfs-root)")
+    ap.add_argument("--force", "-f", action="store_true",
+                    help="update: write the kernel and root file system also when the Hub's partitions hold them")
     ap.add_argument("--no-deploy", action="store_true", help="do not run build/deploy_hub.py afterwards")
     ap.add_argument("--yes", "-y", action="store_true", help="do not ask before the switch")
     ssh_hostkeys.add_reset_option(ap, "the Hub")
@@ -591,7 +686,7 @@ def main() -> None:
     scripts = repo / "build" / "kernel6" if (repo / "build" / "kernel6").is_dir() else files
     stock_root = a.stock_root or repo / "background" / "hub_firmware_extracted" / "squashfs-root"
     inst = Installer(Hub(a.host, find_key(a.key)), files, scripts, stock_root if stock_root.is_dir() else None,
-                     repo / "backups")
+                     repo / "backups", force=a.force)
     inst.check_files()
 
     h = inst.hub
@@ -606,17 +701,22 @@ def main() -> None:
         print("The Hub restarts and writes its flash; do not cut its power until it is back (a few minutes).")
         if mode == OLD_LAYOUT:
             print("Everything in /cache except the boot flags goes (the deploy afterwards puts Harmony-NG's files back).")
+        else:
+            print("Everything in /cache goes (the 6.18 system makes a new one; the deploy afterwards puts "
+                  "Harmony-NG's files back).")
         if input("Continue? [y/N] ").strip().lower() not in ("y", "yes"):
             raise SystemExit("Nothing changed.")
-    {STOCK: inst.from_stock, OLD_LAYOUT: inst.from_old_layout, CURRENT: inst.update}[mode]()
-    inst.wait_back()
+    if {STOCK: inst.from_stock, OLD_LAYOUT: inst.from_old_layout, CURRENT: inst.update}[mode]() is not False:
+        inst.wait_back()
     inst.push_rescue_busybox()
     deploy = find_deploy_tool()
     if a.no_deploy or not deploy:
         print("Done." + ("" if a.no_deploy else " Run build/deploy_hub.py to install Harmony-NG."))
         return
     print("=== Harmony-NG (build/deploy_hub.py) ===")
-    cmd = [sys.executable, str(deploy), a.host] + (["--key", inst.hub.key] if inst.hub.key else [])
+    # the Hub holds these images now (or held them already): no second comparison by the deploy,
+    # which would compare with its own folder, not with --files
+    cmd = [sys.executable, str(deploy), a.host, "--skip-kernel-check"] + (["--key", inst.hub.key] if inst.hub.key else [])
     sys.exit(subprocess.call(cmd))
 
 
