@@ -47,7 +47,8 @@ RF_DEVICE_ID_MAX = 4
 # Delay for migrated input steps when the stock InputFeature has none (ms)
 DEFAULT_INPUT_STEP_DELAY_MS = 300
 
-# Button names hub_rf's map_button_code() produces (rf_keymap.c); map keys must use these names
+# Button names hub_rf's map_button_code() produces (rf_keymap.c); map keys must use these names.
+# Its gesture keys (STOCK_GESTURE_KEYS) are not hard keys: they come from gesture entries only.
 HUB_BUTTON_NAMES = (
     "Back", "Blue", "ChannelDown", "ChannelUp", "DirectionDown", "DirectionLeft", "DirectionRight",
     "DirectionUp", "DownArrow", "Dvr", "Exit", "FastForward", "Green", "Guide", "Ha1", "Ha2", "Ha3", "Ha4",
@@ -71,6 +72,13 @@ STOCK_NUMPAD_KEYS.update({n: "NumberEnter" for n in ("enter", "numberenter", "#"
 # The same names in the stock remote's order, for the default keys of an activity without a map
 STOCK_NUMPAD_DASH = ["-", ".", "*", "NumberPlus"]
 STOCK_NUMPAD_ENTER = ["Enter", "NumberEnter", "#", "ENT"]
+
+# The stock touchscreen remote's gesture pad: a GestureRemoteButton of an activity's map per gesture,
+# its ButtonKey the gesture. hub_rf has the remote's gesture screen keys under the same names. The
+# stock pad also had a hold action (ButtonLongPressAction, "SwipeUpHold") and a double tap
+# (ButtonDoublePressAction of Tap): hub_rf has no such second action yet, so those are reported.
+STOCK_GESTURE_KEYS = {n.lower(): n for n in ("SwipeUp", "SwipeDown", "SwipeLeft", "SwipeRight", "Tap")}
+STOCK_GESTURE_REMOVED = 4  # ButtonState of a gesture the user cleared on the remote
 
 # The config push carries 255 entries per remote (RF_BUTTON_LIST_MAX in rf_proto.h); room is kept
 # for the activity start/stop keys, so 240 of them are on-screen buttons (rf_button_list.c)
@@ -716,6 +724,37 @@ def fit_stock_remote_maps(maps: List[Dict[str, Any]], warnings: List[str]) -> Li
     return maps[:REMOTE_SLOT_MAX]
 
 
+def _import_gesture(b: Dict[str, Any], kind: str, label: str, target: Dict[str, Any], devs: Dict[str, Any],
+                    dev_map: Dict[str, str], dropped: Dict[str, int], warnings: List[str]) -> None:
+    """One gesture of the stock gesture pad: its action binds the activity's key of the same name
+    (the remote's gesture screen); its hold and double-tap actions are counted in dropped."""
+    def drop(what: str) -> None:
+        dropped[what] = dropped.get(what, 0) + 1
+
+    key = STOCK_GESTURE_KEYS.get(str(b.get("ButtonKey") or "").lower())
+    if _int(b.get("ButtonState"), 1) == STOCK_GESTURE_REMOVED and not b.get("ButtonAction"):
+        return  # cleared on the remote: nothing to import, nothing lost
+    if kind != "Activity" or not key:
+        drop("gestures")  # the stock pad had gestures in activity maps only
+        return
+    if b.get("ButtonLongPressAction"):
+        drop("gesture holds")
+    if b.get("ButtonDoublePressAction"):
+        drop("gesture double taps")
+    act = b.get("ButtonAction")
+    if not act:
+        return  # a hold or a double tap only: counted above
+    if act.get("__type") != "ButtonCommandAction":
+        drop("non-command gestures")
+        return
+    did = dev_map.get(str(act.get("DeviceId-")), str(act.get("DeviceId-")))
+    cmd = _find_command(devs.get(did), [str(act.get("CommandName") or "")])
+    if not cmd:
+        warnings.append(f"{label}: gesture {key}: command '{act.get('CommandName')}' not found on device {did}, skipped")
+        return
+    target[key] = _button_entry(did, cmd)
+
+
 def generate_stock_remote_maps(map_list_path: str, devices_obj: Dict[str, Any], dev_map: Dict[str, str],
                                act_map: Dict[str, str], warnings: List[str]) -> List[Dict[str, Any]]:
     """Convert the stock MapList.json ButtonMaps into hub_rf remote maps, one per stock remote.
@@ -728,7 +767,10 @@ def generate_stock_remote_maps(map_list_path: str, devices_obj: Dict[str, Any], 
     starts an activity (a Companion's or Smart Control's activity keys) an activity_start entry.
     Only those keys are kept from a Root map: hub_rf also uses "-1" for any key the running
     activity leaves unmapped, so a Root map's device commands would be sent in every activity.
-    hub_rf has no long press, double press or gestures, so those are reported and dropped.
+    A gesture of the stock gesture pad (GestureRemoteButton) binds the activity's key of the same
+    name (SwipeUp, SwipeDown, SwipeLeft, SwipeRight, Tap: the remote's gesture screen). hub_rf has
+    no long press or double press (also a gesture's hold and double tap), so those are reported and
+    dropped.
     Maps are returned with the remote that has screen buttons first.
     """
     with open(map_list_path, "r", encoding="utf-8") as f:
@@ -768,6 +810,9 @@ def generate_stock_remote_maps(map_list_path: str, devices_obj: Dict[str, Any], 
             if not isinstance(b, dict):
                 continue
             act = b.get("ButtonAction") or {}
+            if b.get("__type") == "GestureRemoteButton":
+                _import_gesture(b, kind, label, target, devs, dev_map, dropped, warnings)
+                continue
             if act.get("__type") == "ButtonActivityAction" and b.get("__type") == "HardRemoteButton":
                 aid = act_map.get(str(act.get("ActivityId-")))
                 if not aid:
@@ -792,6 +837,11 @@ def generate_stock_remote_maps(map_list_path: str, devices_obj: Dict[str, Any], 
             btype = b.get("__type")
             if btype == "HardRemoteButton":
                 key = str(b.get("ButtonKey") or "")
+                if key.lower() in STOCK_GESTURE_KEYS:
+                    # the stock config copies the gestures to the Smart Control's maps as keys it
+                    # does not have: only the touchscreen remote's gesture screen sends them
+                    dropped["gestures"] = dropped.get("gestures", 0) + 1
+                    continue
                 hub_key = STOCK_BUTTON_KEY_ALIASES.get(key.lower()) or _HUB_BUTTON_BY_LOWER.get(key.lower())
                 if not hub_key:
                     warnings.append(f"{label}: stock key '{key}' has no hub_rf button name, skipped")
@@ -814,7 +864,7 @@ def generate_stock_remote_maps(map_list_path: str, devices_obj: Dict[str, Any], 
                 else:
                     soft.append(on_screen)
             else:
-                dropped["gestures"] = dropped.get("gestures", 0) + 1
+                dropped["other buttons"] = dropped.get("other buttons", 0) + 1
 
         # A number pad button binds its key, not an on-screen button. A hard key of the same name
         # in the map wins (a remote with its own number keys); of two pad buttons for one key the

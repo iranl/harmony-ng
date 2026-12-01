@@ -114,10 +114,10 @@ toggle fires once from every input.
 | 2.3 | Command classes: which commands repeat while held, which fire once; per-command override in the device editor | P1 | M | open |
 | 2.4 | Multi-command and repeated requests over MQTT and WebSocket | P1 | S | done (#110) |
 | 2.5 | Long press: a second action per hard key and per on-screen button (map format, RF key handling, remote interface, editors) | P1 | L | open |
-| 2.6 | Gestures on the touch remotes: swipe up, down, left, right and tap on a gesture screen, each mapped like a key | P1 | L | open |
+| 2.6 | Gestures on the touch remotes: swipe up, down, left, right and tap on a gesture screen, each mapped like a key | P1 | L | done |
 | 2.7 | Number pad screen on the touch remotes, per activity | P1 | M | done (#318) |
 | 2.8 | Device screens on the touch remotes: per-device page with chosen on-screen buttons and the hard keys mapped to that device, built automatically and editable | P1 | M | open |
-| 2.9 | Stock migration keeps long-press, gesture and number-pad entries of the stock maps | P1 | M | open |
+| 2.9 | Stock migration keeps long-press, gesture and number-pad entries of the stock maps | P1 | M | in progress (number pad #330; gestures, without their holds and double taps, with 2.6; long presses open) |
 | 2.10 | Double press as a third action per key | P2 | M | open |
 | 2.11 | Favourite channels on the touch remotes | P2 | M | open |
 | 2.12 | Screenless remotes (Companion, Smart Control): long press on the activity keys, same editor as the touch remotes | P2 | M | open (unpair of screenless remotes, #263; long press open) |
