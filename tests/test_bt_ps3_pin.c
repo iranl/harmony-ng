@@ -577,6 +577,22 @@ static void test_pages(void) {
     CHECK(s_reports[1] == 2 && s_last_report[1][1] == 0x01 && s_last_report[1][4] == 0, "the keyboard release goes out");
     unlink(BT_PROFILES_FILE);
 
+    printf("[-] no keyboard release for a host without the keyboard page\n");
+    setup_hosts();
+    g_hosts[1].pages = BT_PAGE_MEDIA;
+    fifo_lines("TARGET 00:11:22:33:44:02\nRELEASE\n");
+    CHECK(s_reports[1] == 1 && s_last_report[1][1] == 0x02 && s_last_report[1][2] == 0 && s_last_report[1][3] == 0,
+          "release all to a media-only host: only a1 02 00 00");
+
+    printf("[-] press|release lines follow the pages\n");
+    setup_hosts();
+    g_hosts[1].pages = BT_PAGE_MEDIA;
+    memset(s_drop_noted, 0, sizeof(s_drop_noted));
+    fifo_lines("TARGET 00:11:22:33:44:02\na1 01 00 00 52 00 00 00 00 00|a1 01 00 00 00 00 00 00 00 00\n");
+    CHECK(s_reports[1] == 0, "a keyboard press|release to a media-only host: nothing sent");
+    fifo_lines("TARGET 00:11:22:33:44:02\na1 02 e9 00|a1 02 00 00\n");
+    CHECK(s_reports[1] == 1 && s_last_report[1][1] == 0x02, "a consumer press|release goes out");
+
     printf("[-] no consumer release for a host without the media page\n");
     setup_hosts();
     g_hosts[1].pages = BT_PAGE_KBD;
@@ -592,6 +608,14 @@ static void test_pages(void) {
     CHECK(s_reports[1] == 0, "MOUSE_CLICK: no mouse page, nothing sent");
     fifo_lines("TARGET 00:11:22:33:44:02\nMOUSE_DOWN left\n");
     CHECK(s_reports[1] == 0 && g_host_mouse_buttons == 0, "MOUSE_DOWN: nothing sent, no button kept for a later release");
+    g_hosts[1].pages = BT_PAGE_MOUSE;
+    fifo_lines("TARGET 00:11:22:33:44:02\nMOUSE_DOWN left\n");
+    CHECK(s_reports[1] == 1 && s_last_report[1][1] == 0x03 && s_last_report[1][2] == 1, "MOUSE_DOWN with the mouse page");
+    g_hosts[1].pages = BT_PAGE_KBD | BT_PAGE_MEDIA;
+    fifo_lines("TARGET 00:11:22:33:44:02\nMOUSE_UP left\n");
+    CHECK(s_reports[1] == 2 && s_last_report[1][1] == 0x03 && s_last_report[1][2] == 0 && g_host_mouse_buttons == 0,
+          "the mouse page went off while the button was down: MOUSE_UP still releases it");
+    memset(s_reports, 0, sizeof(s_reports));
     g_hosts[1].pages = BT_PAGE_MEDIA;
     memset(s_drop_noted, 0, sizeof(s_drop_noted));
     fifo_lines("TARGET 00:11:22:33:44:02\nA1010000520000000000\n");
@@ -627,6 +651,20 @@ static void test_pages(void) {
     CHECK(s_serve_sdp_calls == 2 && s_serve_sdp_pages == BT_PAGES_ALL, "a failed connect request puts every page back");
     s_connect_status = 0;
     g_host_connecting = false;
+    /* two attempts overlap: B is still paged when the attempt to C starts. B's end must not take
+     * C's records; C's end puts every page back. */
+    try_connect_host_addr(ADDR_B);
+    g_host_connecting = false;
+    try_connect_host_addr(ADDR_C);
+    s_serve_sdp_calls = 0;
+    bt_host_sdp_done(ADDR_B);
+    CHECK(s_serve_sdp_calls == 0, "the end of B's attempt leaves C's records");
+    bt_host_sdp_done(ADDR_C);
+    CHECK(s_serve_sdp_calls == 1 && s_serve_sdp_profile == BT_PROFILE_KEYBOARD && s_serve_sdp_pages == BT_PAGES_ALL,
+          "the end of C's attempt puts every page back");
+    bt_host_sdp_done(ADDR_C);
+    CHECK(s_serve_sdp_calls == 1, "once");
+    g_host_connecting = false;
     unlink(BT_PROFILES_FILE);
 
     printf("[-] pair_host_on pages=\n");
@@ -647,7 +685,7 @@ static void test_pages(void) {
     printf("[-] the status file lists the pages\n");
     setup_hosts();
     g_hosts[1].pages = BT_PAGE_MEDIA | BT_PAGE_MOUSE;
-    g_hosts[1].paired_pages = BT_PAGES_ALL;
+    g_hosts[1].paired_pages = BT_PAGE_MEDIA | BT_PAGE_MOUSE;
     update_status("ready");
     char st[4096] = "";
     f = fopen(STATUS_FILE, "r");
@@ -662,7 +700,8 @@ static void test_pages(void) {
     CHECK(cJSON_IsArray(pb) && cJSON_GetArraySize(pb) == 2 && strcmp(cJSON_GetArrayItem(pb, 0)->valuestring, "media") == 0 &&
           strcmp(cJSON_GetArrayItem(pb, 1)->valuestring, "mouse") == 0, "B: media and mouse");
     cJSON *ppb = cJSON_GetObjectItem(cJSON_GetArrayItem(hosts, 1), "paired_pages");
-    CHECK(cJSON_IsArray(ppb) && cJSON_GetArraySize(ppb) == 3, "B paired with every page");
+    CHECK(cJSON_IsArray(ppb) && cJSON_GetArraySize(ppb) == 2 && strcmp(cJSON_GetArrayItem(ppb, 0)->valuestring, "media") == 0 &&
+          strcmp(cJSON_GetArrayItem(ppb, 1)->valuestring, "mouse") == 0, "B paired with media and mouse");
     cJSON_Delete(j);
 }
 

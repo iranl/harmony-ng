@@ -155,6 +155,14 @@ static uint8_t pages_for_cid(uint16_t cid) {
 static bool s_drop_noted[MAX_HOST_CONNS];
 void bt_pages_note_drop(const char *msg) {
     int i = g_active_host_idx;
+    if (i < 0 || i >= MAX_HOST_CONNS) {
+        /* no chosen target ("Auto"): the host the report would have gone to */
+        uint16_t cid = get_target_host_hid_cid();
+        i = -1;
+        for (int k = 0; cid && k < MAX_HOST_CONNS; k++) {
+            if (g_hosts[k].hid_cid == cid) i = k;
+        }
+    }
     if (i >= 0 && i < MAX_HOST_CONNS && !s_drop_noted[i]) {
         s_drop_noted[i] = true;
         char line[160];

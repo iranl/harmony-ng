@@ -132,21 +132,24 @@ void host_profile_save(const bd_addr_t addr, uint8_t profile) {
 void host_mode_save(const bd_addr_t addr, uint8_t profile, uint8_t paired, uint8_t pages) {
     /* the other hosts' lines stay; this host's line is replaced, or dropped for the keyboard
      * with every page */
-    char out[16 * 32 + 1] = "";
+    /* a line is at most "<addr> kbd+media+mouse kbd+media+mouse\n" (51 bytes): room for 16
+     * hosts and this one; a line that would not leave room for this host's own is dropped whole */
+    enum { HOST_LINE_MAX = 64 };
+    char out[17 * HOST_LINE_MAX + 1] = "";
     size_t used = 0;
     FILE *f = fopen(BT_PROFILES_FILE, "r");
     if (f) {
-        char line[64];
-        while (fgets(line, sizeof(line), f) && used < sizeof(out) - 48) {
-            char a[18], name[16], name2[16] = "";
+        char line[HOST_LINE_MAX];
+        while (fgets(line, sizeof(line), f)) {
+            char a[18], name[16], name2[16] = "", one[HOST_LINE_MAX];
             bd_addr_t la;
             if (sscanf(line, "%17s %15s %15s", a, name, name2) < 2 || !parse_bd_addr(a, la) || !host_token_valid(name)) continue;
             if (memcmp(la, addr, 6) == 0) continue;
-            if (name2[0] && bt_pages_from_str(name2) > 0) {
-                used += (size_t)snprintf(out + used, sizeof(out) - used, "%s %s %s\n", a, name, name2);
-            } else {
-                used += (size_t)snprintf(out + used, sizeof(out) - used, "%s %s\n", a, name);
-            }
+            int n = (name2[0] && bt_pages_from_str(name2) > 0) ? snprintf(one, sizeof(one), "%s %s %s\n", a, name, name2)
+                                                               : snprintf(one, sizeof(one), "%s %s\n", a, name);
+            if (n <= 0 || n >= (int)sizeof(one) || used + (size_t)n + HOST_LINE_MAX >= sizeof(out)) continue;
+            memcpy(out + used, one, (size_t)n + 1);
+            used += (size_t)n;
         }
         fclose(f);
     }
@@ -1040,6 +1043,25 @@ void init_known_hosts(void) {
     }
 }
 
+/* The host whose own records try_connect_host_addr serves. Only the end of that host's attempt
+ * (bt_host_sdp_done) puts back the keyboard with every page: a failed open event of another
+ * host, paged earlier (BTstack pages for 15.36 s, the next attempt may start after 5 s), or a
+ * host that connects by itself, does not take the records from the host being tried. */
+static bd_addr_t s_sdp_host;
+static bool s_sdp_host_set;
+
+static void serve_host_sdp(const bd_addr_t addr, uint8_t profile, uint8_t pages) {
+    memcpy(s_sdp_host, addr, sizeof(bd_addr_t));
+    s_sdp_host_set = true;
+    bt_serve_sdp(profile, pages);
+}
+
+void bt_host_sdp_done(const bd_addr_t addr) {
+    if (!s_sdp_host_set || memcmp(s_sdp_host, addr, sizeof(bd_addr_t)) != 0) return;
+    s_sdp_host_set = false;
+    if (!g_host_pairing) bt_serve_sdp(BT_PROFILE_KEYBOARD, BT_PAGES_ALL);
+}
+
 void try_connect_host_addr(const bd_addr_t addr) {
     if (is_null_bd_addr(addr)) return;
     set_host_manual_disconnect(addr, false);
@@ -1079,9 +1101,9 @@ void try_connect_host_addr(const bd_addr_t addr) {
             if (memcmp(g_hosts[i].addr, addr, 6) == 0) idx = i;
         }
         if (idx >= 0) {
-            bt_serve_sdp(g_hosts[idx].profile, g_hosts[idx].paired_pages);
+            serve_host_sdp(addr, g_hosts[idx].profile, g_hosts[idx].paired_pages);
         } else {
-            bt_serve_sdp(host_profile_load(addr), host_paired_pages_load(addr));
+            serve_host_sdp(addr, host_profile_load(addr), host_paired_pages_load(addr));
         }
     }
 
@@ -1094,7 +1116,7 @@ void try_connect_host_addr(const bd_addr_t addr) {
         }
         snprintf(msg, sizeof(msg), "Classic HID Host connect request failed (status=0x%02x, cid=0x%04x)", status, cid);
         log_msg(msg);
-        if (!g_host_pairing) bt_serve_sdp(BT_PROFILE_KEYBOARD, BT_PAGES_ALL);
+        bt_host_sdp_done(addr);
         return;
     }
     host_conn_t *h = register_host_target(addr, NULL);

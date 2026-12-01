@@ -589,9 +589,9 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
                     bd_addr_t conn_addr;
                     hid_subevent_connection_opened_get_bd_addr(packet, conn_addr);
 
-                    /* the attempt is over: outside pairing mode every host sees the keyboard
-                     * with every page again (try_connect_host_addr served this host's own) */
-                    if (!g_host_pairing) bt_serve_sdp(BT_PROFILE_KEYBOARD, BT_PAGES_ALL);
+                    /* this host's attempt is over: outside pairing mode every host sees the
+                     * keyboard with every page again, when this host's own were served for it */
+                    bt_host_sdp_done(conn_addr);
                     if (status != ERROR_CODE_SUCCESS) {
                         host_open_failed(conn_addr, cid, status);
                         break;

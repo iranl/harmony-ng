@@ -481,8 +481,17 @@ void poll_bthid_fifo(void) {
                 if (strcasecmp(p, "right") == 0 || strcmp(p, "2") == 0) b = 2;
                 else if (strcasecmp(p, "middle") == 0 || strcmp(p, "3") == 0) b = 4;
                 else if (atoi(p) > 0) b = (uint8_t)atoi(p);
+                uint8_t was = g_host_mouse_buttons;
                 g_host_mouse_buttons &= ~b;
-                send_host_mouse_report(g_host_mouse_buttons, 0, 0, 0);
+                uint16_t mcid = get_target_host_hid_cid();
+                if ((was & b) && !(target_host_pages() & BT_PAGE_MOUSE) && mcid) {
+                    /* the mouse page went off while the button was down: its release still goes,
+                     * as the release of a key pressed before its page went off */
+                    uint8_t mrel[6] = {0xa1, 0x03, g_host_mouse_buttons, 0, 0, 0};
+                    bt_hid_send_report(mcid, mrel, sizeof(mrel));
+                } else {
+                    send_host_mouse_report(g_host_mouse_buttons, 0, 0, 0);
+                }
             } else if (strncmp(line, "MOUSE_WHEEL ", 12) == 0) {
                 int w = 0;
                 if (sscanf(line + 12, "%d", &w) == 1) {

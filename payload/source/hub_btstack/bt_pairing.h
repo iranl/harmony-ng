@@ -60,6 +60,9 @@ void forget_classic_host(const bd_addr_t addr);
 void host_open_failed(const bd_addr_t conn_addr, uint16_t cid, uint8_t status);
 void init_known_hosts(void);
 void try_connect_host_addr(const bd_addr_t addr);
+/* The attempt to this host is over (its HID channel opened or failed): when its own records were
+ * served for it, the keyboard with every page is served again (outside pairing mode) */
+void bt_host_sdp_done(const bd_addr_t addr);
 void try_connect_host(void);
 void start_host_reconnect(const bd_addr_t target, int max_attempts);
 void stop_host_reconnect(void);

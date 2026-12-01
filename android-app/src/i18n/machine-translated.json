@@ -961,6 +961,7 @@
     "bt_pages_hint",
     "bt_pages_repair_hint",
     "bt_pages_none",
+    "bt_page_needs_pairing",
     "bt_discoverable_ps3",
     "bt_pin_placeholder",
     "bt_pin_send",
@@ -1026,8 +1027,7 @@
     "numpad_hint",
     "numpad_dash_title",
     "quick_map_numbers_desc",
-    "run_numpad_preset",
-    "bt_page_needs_pairing"
+    "run_numpad_preset"
   ],
   "fr": [
     "map_action_help",
@@ -1990,6 +1990,7 @@
     "bt_pages_hint",
     "bt_pages_repair_hint",
     "bt_pages_none",
+    "bt_page_needs_pairing",
     "bt_discoverable_ps3",
     "bt_pin_placeholder",
     "bt_pin_send",
@@ -2052,8 +2053,7 @@
     "numpad_hint",
     "numpad_dash_title",
     "quick_map_numbers_desc",
-    "run_numpad_preset",
-    "bt_page_needs_pairing"
+    "run_numpad_preset"
   ],
   "nl": [
     "map_action_help",
@@ -3016,6 +3016,7 @@
     "bt_pages_hint",
     "bt_pages_repair_hint",
     "bt_pages_none",
+    "bt_page_needs_pairing",
     "bt_discoverable_ps3",
     "bt_pin_placeholder",
     "bt_pin_send",
@@ -3081,8 +3082,7 @@
     "numpad_hint",
     "numpad_dash_title",
     "quick_map_numbers_desc",
-    "run_numpad_preset",
-    "bt_page_needs_pairing"
+    "run_numpad_preset"
   ],
   "es": [
     "map_action_help",
@@ -4045,6 +4045,7 @@
     "bt_pages_hint",
     "bt_pages_repair_hint",
     "bt_pages_none",
+    "bt_page_needs_pairing",
     "bt_discoverable_ps3",
     "bt_pin_placeholder",
     "bt_pin_send",
@@ -4110,8 +4111,7 @@
     "numpad_hint",
     "numpad_dash_title",
     "quick_map_numbers_desc",
-    "run_numpad_preset",
-    "bt_page_needs_pairing"
+    "run_numpad_preset"
   ],
   "it": [
     "map_action_help",
@@ -5074,6 +5074,7 @@
     "bt_pages_hint",
     "bt_pages_repair_hint",
     "bt_pages_none",
+    "bt_page_needs_pairing",
     "bt_discoverable_ps3",
     "bt_pin_placeholder",
     "bt_pin_send",
@@ -5139,7 +5140,6 @@
     "numpad_hint",
     "numpad_dash_title",
     "quick_map_numbers_desc",
-    "run_numpad_preset",
-    "bt_page_needs_pairing"
+    "run_numpad_preset"
   ]
 }
