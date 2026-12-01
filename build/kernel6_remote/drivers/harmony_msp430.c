@@ -349,7 +349,8 @@ static int msp430_probe(struct i2c_client *client)
 	ret = devm_request_threaded_irq(dev, client->irq, NULL, msp430_irq, IRQF_ONESHOT, "msp430", m);
 	if (ret)
 		return ret;
-	device_init_wakeup(dev, true);
+	/* no device_init_wakeup(): its wakeup class directory "wakeup" would collide with the
+	 * stock sysfs file of that name. The MSP430 is the only wake source: always armed. */
 	ret = msp_read(m, REG_VERSION, 2, b);
 	dev_info(dev, "MSP430 firmware %u\n", ret ? 0 : get_unaligned_le16(b));
 	return 0;
@@ -383,7 +384,7 @@ static int msp430_suspend(struct device *dev)
 	if (!ret && pm_suspend_target_state == PM_SUSPEND_MEM)
 		ret = msp_write8(m, REG_POWER, 3);
 	mutex_unlock(&m->lock);
-	if (!ret && device_may_wakeup(dev))
+	if (!ret)
 		enable_irq_wake(m->client->irq);
 	return ret < 0 ? ret : 0;
 }
@@ -393,8 +394,7 @@ static int msp430_resume(struct device *dev)
 	struct msp430 *m = dev_get_drvdata(dev);
 	int ret;
 
-	if (device_may_wakeup(dev))
-		disable_irq_wake(m->client->irq);
+	disable_irq_wake(m->client->irq);
 	mutex_lock(&m->lock);
 	ret = msp_write8(m, REG_POWER, 0);
 	mutex_unlock(&m->lock);

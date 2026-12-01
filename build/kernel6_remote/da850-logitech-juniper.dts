@@ -134,8 +134,9 @@
 	mcu@34 {
 		compatible = "logitech,harmony-msp430";
 		reg = <0x34>;
+		/* no wakeup-source: its wakeup class directory would take the stock "wakeup" file's
+		 * name; the driver arms the IRQ as a wake source itself */
 		interrupts-extended = <&gpio 31 IRQ_TYPE_EDGE_FALLING>;
-		wakeup-source;
 	};
 
 	pmic@48 {
