@@ -377,17 +377,15 @@ export function createButtonEditor() {
     onclick: async () => {
       const ok = await confirm.ask({
         title: t('clear_remote_mappings', 'Clear Remote Mappings'),
-        message: t('clear_slot_mappings_confirm', 'Are you sure you want to completely clear all button mappings for Remote Slot {slot}?', { slot }),
+        message: t('clear_slot_mappings_confirm', 'Clear all button mappings of Remote Slot {slot}? The Hub keeps its map until you save; Revert brings it back.', { slot }),
         danger: true,
       });
       if (!ok) return;
-      try {
-        await api.clearRFMapping(slot);
-        toast.success(t('remote_map_cleared', 'Remote mappings cleared completely.'));
-        load(slot);
-      } catch (e) {
-        toast.error(e.message);
-      }
+      // Only the draft: Save to Hub writes it, Revert brings the Hub's map back
+      map = { activities: {}, devices: {} };
+      dirty = true;
+      refresh();
+      showScreen();
     },
   });
   const copyFrom = h('select', {

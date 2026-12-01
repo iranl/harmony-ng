@@ -1014,7 +1014,13 @@
     "wifi_forgotten",
     "step_press_mode",
     "step_press_tap",
-    "step_press_hold"
+    "step_press_hold",
+    "clear_remote_map_btn",
+    "clear_remote_mappings",
+    "clear_slot_mappings_confirm",
+    "clear_b25_mappings_confirm",
+    "b25_map_cleared",
+    "remote_map_cleared"
   ],
   "fr": [
     "map_action_help",
@@ -2027,7 +2033,13 @@
     "wifi_fallbacks_lbl",
     "wifi_forget_btn",
     "wifi_forget_confirm",
-    "wifi_forgotten"
+    "wifi_forgotten",
+    "clear_remote_map_btn",
+    "clear_remote_mappings",
+    "clear_slot_mappings_confirm",
+    "clear_b25_mappings_confirm",
+    "b25_map_cleared",
+    "remote_map_cleared"
   ],
   "nl": [
     "map_action_help",
@@ -3043,7 +3055,13 @@
     "wifi_forgotten",
     "step_press_mode",
     "step_press_tap",
-    "step_press_hold"
+    "step_press_hold",
+    "clear_remote_map_btn",
+    "clear_remote_mappings",
+    "clear_slot_mappings_confirm",
+    "clear_b25_mappings_confirm",
+    "b25_map_cleared",
+    "remote_map_cleared"
   ],
   "es": [
     "map_action_help",
@@ -4059,7 +4077,13 @@
     "wifi_forgotten",
     "step_press_mode",
     "step_press_tap",
-    "step_press_hold"
+    "step_press_hold",
+    "clear_remote_map_btn",
+    "clear_remote_mappings",
+    "clear_slot_mappings_confirm",
+    "clear_b25_mappings_confirm",
+    "b25_map_cleared",
+    "remote_map_cleared"
   ],
   "it": [
     "map_action_help",
@@ -5075,6 +5099,12 @@
     "wifi_forgotten",
     "step_press_mode",
     "step_press_tap",
-    "step_press_hold"
+    "step_press_hold",
+    "clear_remote_map_btn",
+    "clear_remote_mappings",
+    "clear_slot_mappings_confirm",
+    "clear_b25_mappings_confirm",
+    "b25_map_cleared",
+    "remote_map_cleared"
   ]
 }

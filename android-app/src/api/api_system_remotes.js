@@ -13,17 +13,6 @@ export class HarmonyClientSystemRemotes extends HarmonyClientActivitiesDevices {
     return this.postJson('/api/remote-mapping-save', data);
   }
 
-  async clearRemoteMappings() {
-    try {
-      return await this.request('/api/remote-mapping-clear', { method: 'POST' });
-    } catch (e) {
-      if (e?.status === 404) {
-        return this.saveRemoteMappings({ remote: { name: 'Homatics B25', bdaddr: '' }, activities: {} });
-      }
-      throw e;
-    }
-  }
-
   async getUiRemoteLayout() {
     return this.request('/api/ui-remote-layout');
   }
@@ -39,17 +28,6 @@ export class HarmonyClientSystemRemotes extends HarmonyClientActivitiesDevices {
 
   async saveRFMapping(data, slot = 1) {
     return this.postJson(`/api/rf-mapping-save?slot=${slot}`, data);
-  }
-
-  async clearRFMapping(slot = 1) {
-    try {
-      return await this.request(`/api/rf-mapping-clear?slot=${slot}`, { method: 'POST' });
-    } catch (e) {
-      if (e?.status === 404) {
-        return this.saveRFMapping({ activities: {}, devices: {} }, slot);
-      }
-      throw e;
-    }
   }
 
   async copyRFMapping(fromSlot, toSlot) {

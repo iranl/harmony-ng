@@ -4,7 +4,6 @@ import { api } from '../../api/index.js';
 import { store } from '../../store.js';
 import { t } from '../../i18n/index.js';
 import { toast } from '../../components/toast.js';
-import { confirm } from '../../components/confirm.js';
 
 // The B25's keys by the names bt_remote_map.json uses (the legacy UI's B25 picture)
 const B25_KEYS = [
@@ -72,29 +71,10 @@ export function createView() {
   // What each key does: read-only view of bt_remote_map.json (the legacy UI edits it). The Hub
   // looks a key up in the running activity first, then in "-1" (bt_remote.c), and so does this list.
   const activitySelect = h('select', { className: 'form-select', 'aria-label': t('activity', 'Activity'), onchange: () => render() });
-  const clearBtn = h('button', {
-    className: 'btn btn-danger btn-sm',
-    text: t('clear_remote_map_btn', 'Clear Map'),
-    onclick: async () => {
-      const ok = await confirm.ask({
-        title: t('clear_remote_mappings', 'Clear Remote Mappings'),
-        message: t('clear_b25_mappings_confirm', 'Are you sure you want to completely clear all button mappings for the Bluetooth remote?'),
-        danger: true,
-      });
-      if (!ok) return;
-      try {
-        await api.clearRemoteMappings();
-        toast.success(t('b25_map_cleared', 'Bluetooth remote mappings cleared completely.'));
-        loadB25();
-      } catch (e) {
-        toast.error(e.message);
-      }
-    },
-  });
   const mappingCard = h('div', { className: 'card' }, [
     h('div', { className: 'card-header' }, [
       h('h4', { className: 'card-title', text: t('b25_button_mappings', 'B25 Button Mappings') }),
-      h('div', { style: { display: 'flex', gap: '8px', alignItems: 'center' } }, [activitySelect, clearBtn]),
+      activitySelect,
     ]),
     h('div', { id: 'b25-mapping-content', className: 'text-dim', text: t('loading_b25_mappings', 'Loading B25 mappings...') }),
   ]);
