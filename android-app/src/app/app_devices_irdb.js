@@ -160,14 +160,17 @@ export class HarmonyAppDevicesIrdb extends HarmonyAppDevicesStudio {
     // An air conditioner file (SmartIR climate): every state is a code. The picker keeps Off and
     // the chosen modes, fan speeds, swing and temperature range, so the device stays small.
     const ac = climateOptions(rows);
+    // more states than a remote takes: nothing but Off is ticked, the user picks first
+    const acFirst = !!ac && rows.filter(r => r.raw || r.keycode).length > 255;
     const acBox = (key, list) => list.length ? `
       <div class="mini" style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:4px;">
         <span class="muted">${escapeHtml(t(key))}</span>
-        ${list.map(v => `<label style="display:inline-flex; align-items:center; gap:3px;"><input type="checkbox" class="irdb-ac" data-kind="${key}" value="${escapeHtml(v)}" checked>${escapeHtml(v.replace(/_/g, ' '))}</label>`).join('')}
+        ${list.map(v => `<label style="display:inline-flex; align-items:center; gap:3px;"><input type="checkbox" class="irdb-ac" data-kind="${key}" value="${escapeHtml(v)}" ${acFirst && key === 'irdb_ac_modes' ? '' : 'checked'}>${escapeHtml(v.replace(/_/g, ' '))}</label>`).join('')}
       </div>` : '';
     const acHtml = !ac ? '' : `
       <div id="irdbAcPicker" style="margin-bottom:8px; padding-bottom:6px; border-bottom:1px solid var(--border);">
         <div class="mini" style="font-weight:600; margin-bottom:4px;">${escapeHtml(t('irdb_ac_title'))}</div>
+        <div class="mini muted" style="margin-bottom:4px;">${escapeHtml(t('irdb_ac_help'))}</div>
         ${acBox('irdb_ac_modes', ac.modes)}${acBox('irdb_ac_fans', ac.fans)}${acBox('irdb_ac_swing', ac.swings)}
         ${ac.min === null ? '' : `
         <div class="mini" style="display:flex; gap:6px; align-items:center;">
@@ -188,7 +191,7 @@ export class HarmonyAppDevicesIrdb extends HarmonyAppDevicesStudio {
       <div id="irdbCheckboxesList">
         ${rows.map((r, i) => `
           <label style="display: flex; align-items: center; gap: 8px; font-size: 11px; margin-bottom: 4px; cursor: pointer;">
-            <input type="checkbox" class="irdb-cmd-cb" data-row="${i}" data-name="${escapeHtml(r.name)}" data-keycode="${escapeHtml(r.keycode || '')}" data-raw="${escapeHtml(r.raw || '')}" ${r.raw || r.keycode ? 'checked' : 'disabled'}>
+            <input type="checkbox" class="irdb-cmd-cb" data-row="${i}" data-name="${escapeHtml(r.name)}" data-keycode="${escapeHtml(r.keycode || '')}" data-raw="${escapeHtml(r.raw || '')}" ${!(r.raw || r.keycode) ? 'disabled' : acFirst && r.climate ? '' : 'checked'}>
             <span><strong>${escapeHtml(r.name)}</strong> (${escapeHtml(r.meta)})</span>
           </label>
         `).join('')}
@@ -244,8 +247,18 @@ export class HarmonyAppDevicesIrdb extends HarmonyAppDevicesStudio {
     });
 
     if (!cmdPayloads.length) return alert(t("no_cmds_selected"));
+    // an air conditioner file: a remote takes at most 255 commands of a device
+    if (document.getElementById('irdbAcPicker') && cmdPayloads.length > 255) return alert(t('irdb_ac_too_many'));
     try {
       const res = await this.client.saveBatchCommands(devId, cmdPayloads);
+      if (res && !res.ok && res.count) {
+        // earlier pieces were saved: say how many, and show them
+        alert(tf("imported_cmds_to", { count: res.count, device: targetDev?.name || devId }) + ' '
+          + t('import_failed', 'Import failed: ') + (res.error || t('hub_did_not_save_cmds')));
+        await this.refreshData();
+        this.renderIrView(devId);
+        return;
+      }
       if (!res || !res.ok) throw new Error(res?.error || t('hub_did_not_save_cmds'));
       alert(tf("imported_cmds_to", { count: cmdPayloads.length, device: targetDev?.name || devId }));
       await this.refreshData();

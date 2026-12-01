@@ -1355,6 +1355,7 @@ export default {
     "irdb_no_valid_commands": "No valid commands parsed.",
     "irdb_parsed_selected": "Parsed {count} commands ({checked} of {count} selected).",
     "irdb_ac_title": "Air conditioner: import Off and only these states",
+    "irdb_ac_help": "A change here ticks the commands below again: every state in the choice, and Off. At most 255 can be saved.",
     "irdb_ac_modes": "Modes",
     "irdb_ac_fans": "Fan speeds",
     "irdb_ac_swing": "Swing",

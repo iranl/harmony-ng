@@ -5,7 +5,8 @@ import { saveHub, getSavedHubs } from '../storage.js';
 
 // POST /api/commands-batch takes a body of at most 64 KB (HTTP_BODY_MAX, http_server.c): a long
 // list (an air conditioner file has hundreds of codes) goes in pieces of about 60 KB. Stops at
-// the first piece the Hub refuses; count is what was saved.
+// the first piece the Hub refuses (also with an HTTP error, which request() throws); count is
+// what was saved before it, error the Hub's reason.
 export async function postBatchPieces(commands, post, limit = 60000) {
   const enc = new TextEncoder();
   const pieces = [];
@@ -19,7 +20,11 @@ export async function postBatchPieces(commands, post, limit = 60000) {
   if (cur.length) pieces.push(cur);
   let count = 0, res = { ok: true };
   for (const piece of pieces) {
-    res = await post(piece);
+    try {
+      res = await post(piece);
+    } catch (err) {
+      return { ok: false, count, error: err.message };
+    }
     if (!res || !res.ok) return { ...(res || {}), ok: false, count };
     count += Number(res.count) || piece.length;
   }

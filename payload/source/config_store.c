@@ -222,6 +222,16 @@ static int config_store_save(struct cfg_snap_slot *slot, cJSON *tree, void (*san
         config_store_unlock();
         return -1;
     }
+    size_t len = strlen(out);
+    struct stat st;
+    if (len >= CONFIG_FILE_MAX_BYTES && (stat(path, &st) != 0 || (size_t)st.st_size < len)) {
+        /* a file the readers cannot load: the Hub would start with no devices */
+        fprintf(stderr, "[-] Not saved: %s would be %zu bytes (the limit is %d)\n", path, len,
+                CONFIG_FILE_MAX_BYTES);
+        free(out);
+        config_store_unlock();
+        return -2;
+    }
     int rc = write_file_atomic(path, out);
     free(out);
     if (rc != 0) {

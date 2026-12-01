@@ -1355,6 +1355,7 @@ export default {
     "irdb_no_valid_commands": "Keine gültigen Befehle erkannt.",
     "irdb_parsed_selected": "{count} Befehle erkannt ({checked} von {count} ausgewählt).",
     "irdb_ac_title": "Klimaanlage: nur Aus und diese Zustände importieren",
+    "irdb_ac_help": "Eine Änderung hier setzt die Häkchen unten neu: jeder Zustand der Auswahl und Aus. Höchstens 255 können gespeichert werden.",
     "irdb_ac_modes": "Modi",
     "irdb_ac_fans": "Lüfterstufen",
     "irdb_ac_swing": "Schwenken",

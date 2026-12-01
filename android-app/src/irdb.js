@@ -215,6 +215,19 @@ export function harmonyRawFromTimings(freq, vals) {
   return vals.length <= 2048 ? raw : ''; // IR_RAW_MAX_TIMINGS (payload/source/ir_encoder.h)
 }
 
+// Harmony raw codes sent one after the other as one code: a packet that ends with a mark gets a
+// 100 ms gap; the carrier is the first one's
+export function joinHarmonyRaw(raws) {
+  const vals = [];
+  raws.forEach(r => {
+    const v = (String(r).match(/[PS][0-9A-Fa-f]+/g) || []).map(x => parseInt(x.slice(1), 16));
+    if (v.length % 2) v.push(100000);
+    vals.push(...v);
+  });
+  const freq = parseInt(String(raws[0] || '').slice(1).split(/[PS]/)[0], 16);
+  return harmonyRawFromTimings(freq, vals);
+}
+
 export function prontoToHarmonyRaw(hex) {
   const words = String(hex || '').trim().split(/\s+/).filter(Boolean).map(x => parseInt(x, 16));
   if (words.length < 8 || words.some(x => !Number.isFinite(x))) return '';
@@ -383,35 +396,57 @@ export function parseIrText(t, source, path) {
         const s = String(k).replace(/_/g, ' ');
         return s.charAt(0).toUpperCase() + s.slice(1);
       };
+      // the controller a code that cannot be sent is for, when it is not a Broadlink
+      const ctrl = String(j.supportedController || '').trim();
+      const why = other || (ctrl && !/broadlink/i.test(ctrl) ? ctrl : '');
+      // a "Raw" code: signed microseconds (+ mark, - space), as a list or as text ("[-3478, 879,
+      // ...]", "9040 -4410 ..."); a leading space is no part of the signal
+      const rawTimings = vals => {
+        const n = vals.slice();
+        while (n.length && n[0] < 0) n.shift();
+        return harmonyRawFromTimings(38000, n);
+      };
+      const decode = v => {
+        if (Array.isArray(v)) return { raw: rawTimings(v), meta: 'Raw timing' };
+        if (enc === 'raw') {
+          const n = String(v).replace(/[[\]]/g, ' ').trim().split(/[\s,]+/).filter(Boolean).map(Number);
+          if (n.length && n.every(Number.isFinite)) return { raw: rawTimings(n), meta: 'Raw timing' };
+        }
+        if (other) return { raw: '' };
+        const pronto = prontoToHarmonyRaw(v);
+        if (pronto) return { raw: pronto, meta: 'Pronto timing' };
+        return { raw: broadlinkToHarmonyRaw(v), meta: 'Broadlink timing (38 kHz)' };
+      };
       if (typeof cmds === 'object' && cmds !== null) {
         const flatten = (obj, prefix = '', keys = []) => {
           Object.entries(obj).forEach(([k, v]) => {
             if (!prefix && !j.commands && META.has(k)) return;
+            if (/^[_$]/.test(k)) return; // "_comment", "$comment"
             const name = prefix ? `${prefix} ${label(k)}` : label(k);
             const path = [...keys, k];
-            if (typeof v === 'string' || (Array.isArray(v) && v.length && v.every(Number.isFinite))) {
+            const numbers = Array.isArray(v) && v.length && v.every(Number.isFinite);
+            const texts = Array.isArray(v) && v.length && v.every(x => typeof x === 'string');
+            if (typeof v === 'string' || numbers || texts) {
               let raw = '', meta = '';
-              if (Array.isArray(v)) {
-                // a "Raw" list: signed microseconds (+ mark, - space)
-                raw = harmonyRawFromTimings(38000, v);
-                meta = raw ? 'Raw timing' : '';
-              } else if (!other) {
-                raw = prontoToHarmonyRaw(v);
-                meta = raw ? 'Pronto timing' : '';
-                if (!raw) {
-                  raw = broadlinkToHarmonyRaw(v);
-                  if (raw) meta = 'Broadlink timing (38 kHz)';
-                }
+              if (texts) {
+                // a list of codes sent one after the other: one code, each packet with its gap
+                const parts = v.map(decode);
+                raw = parts.every(p => p.raw) ? joinHarmonyRaw(parts.map(p => p.raw)) : '';
+                meta = raw ? `${parts[0].meta}, ${v.length} codes` : '';
+              } else {
+                ({ raw, meta } = decode(v));
+                if (!raw) meta = '';
               }
-              // a Harmony keycode or raw code as text is kept; anything else cannot be sent
-              const code = !raw && typeof v === 'string' && /^(G:|F[0-9A-Fa-f]+[PS])/.test(v.trim()) ? v.trim() : '';
+              // a Harmony keycode, plugin command or raw code as text is kept; anything else cannot be sent
+              const code = !raw && typeof v === 'string' && /^(G:|HID:|PLUGIN:|F[0-9A-Fa-f]+[PS])/i.test(v.trim()) ? v.trim() : '';
               const row = {
                 name: safeImportName(name),
-                meta: meta || (code ? 'Code' : `Not supported${other ? ` (${other})` : ''}`),
+                meta: meta || (code ? 'Code' : `Not supported${why ? ` (${why})` : ''}`),
                 keycode: code,
                 raw: raw || ''
               };
-              if (j.commands && path.length > 1) row.climate = climateState(path);
+              // the air conditioner picker: SmartIR climate files (they all have operationModes)
+              if (j.commands && j.operationModes && path.length > 1) row.climate = climateState(path);
               rows.push(row);
             } else if (typeof v === 'object' && v !== null && !Array.isArray(v)) {
               flatten(v, name, path);
@@ -452,43 +487,55 @@ function climateState(path) {
   return { mode: String(path[0]), fan: mid[0] !== undefined ? String(mid[0]) : '', swing: mid[1] !== undefined ? String(mid[1]) : '', temp };
 }
 
+// The states a row stands for: its own and those of the rows with the same code that
+// dedupeCommandRows dropped
+const climatesOf = r => (r && (r.climates || (r.climate ? [r.climate] : []))) || [];
+
 // What the climate rows offer, for the import picker; null for a file without them
 export function climateOptions(rows) {
   const modes = [], fans = [], swings = [];
   let min = Infinity, max = -Infinity;
   const add = (list, v) => { if (v && !list.includes(v)) list.push(v); };
   (rows || []).forEach(r => {
-    const c = r.climate;
-    if (!c) return;
-    add(modes, c.mode); add(fans, c.fan); add(swings, c.swing);
-    if (c.temp !== null) { min = Math.min(min, c.temp); max = Math.max(max, c.temp); }
+    climatesOf(r).forEach(c => {
+      add(modes, c.mode); add(fans, c.fan); add(swings, c.swing);
+      if (c.temp !== null) { min = Math.min(min, c.temp); max = Math.max(max, c.temp); }
+    });
   });
   if (!modes.length) return null;
   return { modes, fans, swings, min: min === Infinity ? null : min, max: max === -Infinity ? null : max };
 }
 
-// A row is in the choice { modes, fans, swings, min, max }; rows that are no state (Off) always are
+// A row is in the choice { modes, fans, swings, min, max } when one of its states is; rows that
+// are no state (Off) always are
 export function climateMatch(row, sel) {
-  const c = row && row.climate;
-  if (!c) return true;
-  if (!sel.modes.includes(c.mode)) return false;
-  if (c.fan && !sel.fans.includes(c.fan)) return false;
-  if (c.swing && !sel.swings.includes(c.swing)) return false;
-  if (c.temp !== null && sel.min !== null && sel.max !== null && (c.temp < sel.min || c.temp > sel.max)) return false;
-  return true;
+  const list = climatesOf(row);
+  if (!list.length) return true;
+  return list.some(c => sel.modes.includes(c.mode)
+    && (!c.fan || sel.fans.includes(c.fan))
+    && (!c.swing || sel.swings.includes(c.swing))
+    && (c.temp === null || sel.min === null || sel.max === null || (c.temp >= sel.min && c.temp <= sel.max)));
 }
 
+// One row per code (a row without a code: per name). A dropped climate state joins the states of
+// the row that keeps its code, so the picker still finds it.
 function dedupeCommandRows(rows) {
-  const seen = new Set(), names = new Set(), out = [];
+  const seen = new Map(), names = new Set(), out = [];
   (rows || []).forEach(r => {
     if (!r || !r.name) return;
-    const fp = (r.raw ? 'raw:' + r.raw : 'key:' + r.keycode).toLowerCase();
-    if (seen.has(fp)) return;
-    seen.add(fp);
+    const fp = (r.raw ? 'raw:' + r.raw : r.keycode ? 'key:' + r.keycode : 'name:' + r.name).toLowerCase();
+    if (seen.has(fp)) {
+      const kept = seen.get(fp);
+      if (r.climate && kept.climate) kept.climates.push(r.climate);
+      return;
+    }
     let base = safeImportName(r.name), name = base, n = 2;
     while (names.has(name.toLowerCase())) name = `${base} ${n++}`;
     names.add(name.toLowerCase());
-    out.push({ ...r, name });
+    const row = { ...r, name };
+    if (row.climate) row.climates = [row.climate];
+    seen.set(fp, row);
+    out.push(row);
   });
   return out;
 }

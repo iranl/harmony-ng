@@ -374,6 +374,7 @@ int http_api_commands_handle(int client_fd, const char *method, const char *clea
         int saved_count = 0;
         int success = 0;
         int save_failed = 0; /* the device was updated but devices.json could not be written */
+        int too_large = 0; /* devices.json would reach CONFIG_FILE_MAX_BYTES: nothing saved */
         int bad_transport = 0; /* one command names a transport the device does not list: nothing saved */
         if (p) {
             cJSON *j_dev = cJSON_GetObjectItemCaseSensitive(p, "deviceId");
@@ -491,9 +492,12 @@ int http_api_commands_handle(int client_fd, const char *method, const char *clea
                                     saved_count++;
                                 }
                                 if (bad_transport) break;
-                                if (config_store_save_devices(root) == 0) {
+                                int src = config_store_save_devices(root);
+                                if (src == 0) {
                                     root = NULL;
                                     success = 1;
+                                } else if (src == -2) {
+                                    too_large = 1;
                                 } else {
                                     save_failed = 1;
                                 }
@@ -512,8 +516,10 @@ int http_api_commands_handle(int client_fd, const char *method, const char *clea
         /* nothing was stored when the save failed: count only what reached the flash */
         cJSON_AddNumberToObject(resp, "count", success ? saved_count : 0);
         if (save_failed) cJSON_AddStringToObject(resp, "error", "Could not save the devices (flash full?)");
+        else if (too_large) cJSON_AddStringToObject(resp, "error", "Not saved: the devices would take 1 MB or more, "
+                                                    "more than the Hub can read back. Import fewer commands.");
         else if (bad_transport) cJSON_AddStringToObject(resp, "error", BAD_TRANSPORT_MSG);
-        send_cjson_resp(client_fd, save_failed ? 500 : bad_transport ? 400 : 200, resp);
+        send_cjson_resp(client_fd, save_failed ? 500 : too_large ? 413 : bad_transport ? 400 : 200, resp);
         cJSON_Delete(resp);
         close(client_fd);
         return 1;

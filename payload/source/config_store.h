@@ -158,8 +158,13 @@ int config_store_snapshots_held(void);
 /* A deep copy the caller owns and frees: for a writer, or a reader that changes what it got */
 cJSON *config_store_devices_copy(void);
 cJSON *config_store_activities_copy(void);
+/* The largest devices.json / activities.json every reader takes (hub_rf's config push and device
+ * cache, hub_btstack, the MQTT inventory and the Logitech shim read less than 1,000,000 bytes) */
+#define CONFIG_FILE_MAX_BYTES 1000000
 /* Sanitizes and writes the tree and makes it the cached one. Returns 0 when the store took the
- * tree (the caller must not use or free it any more), -1 when the caller still owns it. */
+ * tree (the caller must not use or free it any more), -1 when the caller still owns it, -2 (the
+ * caller still owns it) when the file would grow to CONFIG_FILE_MAX_BYTES or more: nothing is
+ * written. A file already that large may still shrink. */
 int config_store_save_devices(cJSON *devices_json);
 int config_store_save_activities(cJSON *activities_json);
 int config_store_get_settings(struct hub_settings *settings);

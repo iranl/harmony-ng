@@ -1355,6 +1355,7 @@ export default {
     "irdb_no_valid_commands": "Aucune commande valide analysée.",
     "irdb_parsed_selected": "{count} commandes analysées ({checked} sur {count} sélectionnées).",
     "irdb_ac_title": "Climatiseur : importer Arrêt et seulement ces états",
+    "irdb_ac_help": "Une modification ici recoche les commandes ci-dessous : chaque état du choix, et Arrêt. 255 au plus peuvent être enregistrées.",
     "irdb_ac_modes": "Modes",
     "irdb_ac_fans": "Vitesses de ventilation",
     "irdb_ac_swing": "Oscillation",

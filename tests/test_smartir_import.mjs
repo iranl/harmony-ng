@@ -113,7 +113,7 @@ for (const relPath of ['android-app/src/irdb.js', 'frontend/src/utils/irdb.js'])
   // 3b. The AC picker: each state row knows its mode, fan, swing and temperature
   const pk = n => packet([...NEC_UNITS.slice(0, 20 + 2 * n), 18, 0x0d05]);
   const ac = mod.parseIrText(JSON.stringify({
-    commandsEncoding: 'Base64', minTemperature: 16, maxTemperature: 30,
+    commandsEncoding: 'Base64', minTemperature: 16, maxTemperature: 30, operationModes: ['cool', 'heat', 'fan_only'],
     commands: {
       off: pk(0),
       cool: { low: { up: { '16': pk(1), '24': pk(2) } }, high: { up: { '16': pk(3) } } },
@@ -147,12 +147,49 @@ for (const relPath of ['android-app/src/irdb.js', 'frontend/src/utils/irdb.js'])
   assert.strictEqual(esphome[0].meta, 'Raw timing');
   assert.deepStrictEqual(timingsOf(esphome[0].raw), [9000, 4500, 560, 560, 560, 1690, 560, 40000]);
 
+  // 4b. Raw codes as text (ESPHome "[-3478, 879, ...]", LOOKin "9040 -4410 ..."): a leading
+  //     space is dropped; rows that cannot be sent stay one per name and name the controller
+  const rawText = mod.parseIrText(JSON.stringify({ supportedController: 'LOOKin', commandsEncoding: 'Raw',
+    commands: { off: '[-3478, 9000, -4500, 560, -560, 560, -40000]', on: '9000 -4500 560 -1690 560 -40000' } }), 'smartir', '');
+  assert.deepStrictEqual(timingsOf(rawText[0].raw), [9000, 4500, 560, 560, 560, 40000]);
+  assert.deepStrictEqual(timingsOf(rawText[1].raw), [9000, 4500, 560, 1690, 560, 40000]);
+  const dead = mod.parseIrText(JSON.stringify({ supportedController: 'MQTT', commandsEncoding: 'Base64',
+    commands: { off: 'zz', on: 'zz', up: 'zz' } }), 'smartir', '');
+  assert.deepStrictEqual([...dead.map(r => r.name)], ['Off', 'On', 'Up'], 'rows without a code: one per name');
+  assert.strictEqual(dead[0].meta, 'Not supported (MQTT)');
+
+  // 4c. A list of codes sent one after the other is one code; a list with a code that cannot be
+  //     sent is a row that cannot be sent
+  const list = mod.parseIrText(JSON.stringify({ commandsEncoding: 'Base64',
+    commands: { off: [pk(0), pk(1)], bad: [pk(0), 'zz'] } }), 'smartir', '');
+  const one = timingsOf(mod.broadlinkToHarmonyRaw(pk(0))), two = timingsOf(mod.broadlinkToHarmonyRaw(pk(1)));
+  assert.deepStrictEqual(timingsOf(list[0].raw), [...one, ...(one.length % 2 ? [100000] : []), ...two]);
+  assert.strictEqual(list[1].raw, '');
+
+  // 4d. The picker: only for climate files (operationModes), without comment keys, and after the
+  //     de-duplication a state whose code an earlier state has is still found
+  const media = mod.parseIrText(JSON.stringify({ commandsEncoding: 'Base64',
+    commands: { off: pk(0), sources: { HDMI1: pk(1), TV: pk(2) } } }), 'smartir', '');
+  assert.strictEqual(mod.climateOptions(media), null, 'a media player file has no picker');
+  const same = mod.parseIrText(JSON.stringify({ commandsEncoding: 'Base64', operationModes: ['cool', 'fan_only'],
+    commands: { off: pk(0), cool: { low: { left: { '16': pk(1) }, $comment: { '16': pk(2) } } },
+      fan_only: { low: { left: { '16': pk(3), '22': pk(3) } } } } }), 'smartir', '');
+  const sopt = JSON.parse(JSON.stringify(mod.climateOptions(same)));
+  assert.deepStrictEqual(sopt.swings, ['left'], 'no "$comment" swing');
+  assert.strictEqual(same.length, 3, 'fan_only 22 has the code of fan_only 16: one row');
+  const spick = sel => [...same.filter(r => mod.climateMatch(r, sel)).map(r => r.name)];
+  assert.deepStrictEqual(spick({ ...sopt, min: 21, max: 25 }), ['Off', 'Fan only Low Left 16'],
+    'the range 21 to 25 finds the row that also stands for fan_only 22');
+  assert.deepStrictEqual(spick({ ...sopt, swings: [] }), ['Off'], 'no swing chosen: only Off');
+
   // 5. JSON that is not a SmartIR file keeps its keys; its metadata keys are no commands
   const pasted = mod.parseIrText(JSON.stringify({ manufacturer: 'X', supportedModels: ['Y'],
     volumeUp: '0000 006d 0022 0002 0157 00ac 0015 0016 0015 0041', tv_power: 'G:Toshiba 32 Bit:(0x20DF10EF)(Repeat)():3' }), 'custom', '');
   assert.deepStrictEqual([...pasted.map(r => r.name)], ['volumeUp', 'tv_power']);
   assert.strictEqual(pasted[0].meta, 'Pronto timing');
   assert.strictEqual(pasted[1].keycode, 'G:Toshiba 32 Bit:(0x20DF10EF)(Repeat)():3', 'a Harmony keycode is kept');
+  const hid = mod.parseIrText(JSON.stringify({ home: 'HID:0C:0223', light: 'PLUGIN:hue:on' }), 'custom', '');
+  assert.deepStrictEqual([...hid.map(r => r.keycode)], ['HID:0C:0223', 'PLUGIN:hue:on'], 'HID: and PLUGIN: codes are kept');
 
   // 6. Catalog (docs served from here) and path resolution
   const fetched = [];

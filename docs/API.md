@@ -1110,6 +1110,12 @@ Imports multiple commands into a device in one atomic write.
   `200`) when the device does not exist or `commands` is not a list.
 - **Response `500`**: `{"ok": false, "count": 0, "error": "..."}` when `devices.json` could not be
   written (flash full); nothing was stored.
+- **Response `413`**: `{"ok": false, "count": 0, "error": "..."}` when `devices.json` would grow to
+  1,000,000 bytes or more (`CONFIG_FILE_MAX_BYTES`, `config_store.h`): hub_rf, hub_btstack, the
+  MQTT inventory and the Logitech shim read less, and above 4 MB hub_daemon itself starts with no
+  devices. Nothing was stored. Every save of `devices.json` and `activities.json` keeps this limit;
+  a file already that large may still shrink. A body of more than 64 KB is refused before it is
+  read: send a long list in pieces.
 
 ### 3.7 Delete Command
 #### `POST /api/command-delete` or `POST /ir/delete-command` or `POST /bt/delete-command`

@@ -1355,6 +1355,7 @@ export default {
     "irdb_no_valid_commands": "Geen geldige opdrachten gevonden.",
     "irdb_parsed_selected": "{count} opdrachten gevonden ({checked} van {count} geselecteerd).",
     "irdb_ac_title": "Airco: alleen Uit en deze standen importeren",
+    "irdb_ac_help": "Een wijziging hier vinkt de commando's hieronder opnieuw aan: elke stand in de keuze, en Uit. Er kunnen hoogstens 255 worden opgeslagen.",
     "irdb_ac_modes": "Modi",
     "irdb_ac_fans": "Ventilatorstanden",
     "irdb_ac_swing": "Zwenken",

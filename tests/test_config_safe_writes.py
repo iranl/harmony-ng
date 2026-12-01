@@ -131,8 +131,35 @@ def replaced_not_rewritten():
         check(leftovers(hub) == [], "no temporary file left", str(leftovers(hub)))
 
 
+def size_limit():
+    """A commands batch that takes devices.json to 1 MB or more (CONFIG_FILE_MAX_BYTES, the size
+    hub_rf, hub_btstack and the MQTT inventory still read) is refused with 413 and writes nothing;
+    under the limit it is saved. Above 4 MB the daemon itself started with no devices."""
+    print("[-] devices.json size limit")
+    code = "F9470" + "P1F4S1F4" * 1000  # about 9 KB a command
+    with HubHarness(port=PORT) as hub:
+        dev_path = os.path.join(hub.data_dir, "config", "devices.json")
+        before = read(dev_path)
+        st, r = hub.http_post("/api/commands-batch", {"deviceId": "1", "commands": [
+            {"name": "Big%d" % i, "raw": code} for i in range(5)]})
+        check(st == 200 and isinstance(r, dict) and r.get("count") == 5, "a batch under the limit is saved", "%s %s" % (st, r))
+        refused = 0
+        for n in range(30):   # 30 batches of 5 x 9 KB: past 1 MB
+            st, r = hub.http_post("/api/commands-batch", {"deviceId": "1", "commands": [
+                {"name": "More%d_%d" % (n, i), "raw": code} for i in range(5)]})
+            if st != 200:
+                refused = n
+                break
+        check(st == 413 and isinstance(r, dict) and r.get("ok") is False and r.get("count") == 0,
+              "the batch that would pass 1 MB answers 413, count 0", "%s %s" % (st, r))
+        size = os.path.getsize(dev_path)
+        check(refused > 0 and size < 1000000, "devices.json stays under 1 MB (%d bytes)" % size)
+        check(read(dev_path) != before, "the batches before it were saved")
+
+
 def main():
     build_hub_daemon_test()
+    size_limit()
     with tempfile.TemporaryDirectory() as tmp:
         wrapper = os.path.join(tmp, "hub_daemon_fsize")
         with open(wrapper, "w") as f:

@@ -1355,6 +1355,7 @@ export default {
     "irdb_no_valid_commands": "Nessun comando valido riconosciuto.",
     "irdb_parsed_selected": "{count} comandi riconosciuti ({checked} di {count} selezionati).",
     "irdb_ac_title": "Condizionatore: importa Spento e solo questi stati",
+    "irdb_ac_help": "Una modifica qui spunta di nuovo i comandi sotto: ogni stato della scelta e Spento. Se ne possono salvare al massimo 255.",
     "irdb_ac_modes": "Modalità",
     "irdb_ac_fans": "Velocità ventola",
     "irdb_ac_swing": "Oscillazione",

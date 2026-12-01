@@ -1355,6 +1355,7 @@ export default {
     "irdb_no_valid_commands": "No se reconoció ningún comando válido.",
     "irdb_parsed_selected": "{count} comandos reconocidos ({checked} de {count} seleccionados).",
     "irdb_ac_title": "Aire acondicionado: importar Apagado y solo estos estados",
+    "irdb_ac_help": "Un cambio aquí vuelve a marcar los comandos de abajo: cada estado de la selección y Apagado. Se pueden guardar como máximo 255.",
     "irdb_ac_modes": "Modos",
     "irdb_ac_fans": "Velocidades del ventilador",
     "irdb_ac_swing": "Oscilación",
