@@ -105,7 +105,8 @@ jobs:
     name: Build (untrusted code, no secrets)
     needs: plan
     if: needs.plan.outputs.skip == 'false'
-    runs-on: ubuntu-latest
+    # the release's kernel job runs on ubuntu-24.04: the same compiler gives the same kernel bytes
+    runs-on: ubuntu-24.04
     cache-mode: read
     permissions:
       contents: read

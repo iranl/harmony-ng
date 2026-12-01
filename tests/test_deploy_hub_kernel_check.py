@@ -184,7 +184,7 @@ class DeployHubKernelFreshnessCheck(unittest.TestCase):
         self.hub_marked = True
         ok, out = self.run_deploy(d, user_input="n")
         self.assertFalse(ok)
-        self.assertIn("a kernel write did not finish", out)
+        self.assertIn("a kernel write mark is set", out)
 
     def test_kernel6_unreadable_partitions_deploy_with_a_note(self):
         d = self.make_deployer(release="6.18.65-harmony")

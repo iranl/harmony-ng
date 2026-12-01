@@ -247,7 +247,7 @@ class HubDeployer:
         local_k, local_r = get_file_sha256(flash_img), get_file_sha256(rootfs_img)
         differs = []
         if marked:
-            differs.append("a kernel write did not finish")
+            differs.append("a kernel write mark is set (a write did not finish, or one is to be retried)")
         if hub_k != local_k:
             differs.append(f"kernel: local {local_k[:12]}, Hub {hub_k[:12]}")
         if hub_r != local_r:

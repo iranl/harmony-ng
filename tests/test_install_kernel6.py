@@ -900,6 +900,26 @@ class KernelSha256Check(unittest.TestCase):
             self.assertIs(inst.update(), True)
             self.assertEqual(self.called, ["stop", "restart"])
 
+    def test_same_images_stock_root_still_adds_missing_firmware(self):
+        with tempfile.TemporaryDirectory() as d:
+            hub, inst = self.make(d)
+            fw = pathlib.Path(d) / "stock" / "lib" / "firmware"
+            fw.mkdir(parents=True)
+            for name in ik.STOCK_FIRMWARE:
+                (fw / name).write_bytes(b"F")
+            inst.stock_root = pathlib.Path(d) / "stock"
+            self.assertIs(inst.update(), False)
+            self.assertEqual(self.called, [])
+            self.assertEqual(sorted(hub.pushed), sorted(f"/kernel6/firmware/{n}" for n in ik.STOCK_FIRMWARE))
+
+    def test_other_kernel_same_root_uploads_no_root_image(self):
+        with tempfile.TemporaryDirectory() as d:
+            hub, inst = self.make(d, hub_k="0" * 64)
+            inst.update()
+            self.assertEqual(self.called, ["stop", "write_kernel", "restart"])
+            self.assertFalse(any("rootfs.sqfs" in p for p in hub.pushed), hub.pushed)
+            self.assertTrue(any(p.endswith(ik.RESCUE_SCRIPTS[0]) for p in hub.pushed), "the rescue scripts are staged")
+
     def test_unreadable_partitions_count_as_different(self):
         with tempfile.TemporaryDirectory() as d:
             _hub, inst = self.make(d, hub_k=ik.EMPTY_SHA256, hub_r=ik.EMPTY_SHA256)

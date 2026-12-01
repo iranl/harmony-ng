@@ -143,7 +143,7 @@ def hub_images_cmd(kernel_len: int, root_len: int) -> str:
     the flash every time: update.sh, init and a failed write change them without this tool."""
     return ("for f in " + KERNEL_MARKS + "; do [ -e \"$f\" ] && echo mark; done; "
             "p() { n=$(grep \"\\\"$1\\\"\" /proc/mtd | cut -d: -f1); [ -n \"$n\" ] && echo /dev/$n; }; "
-            f"cat $(p kernel) $(p kernel2) 2>/dev/null | head -c {int(kernel_len)} | sha256sum; "
+            f"cat $(p kernel) $(p kernel2) </dev/null 2>/dev/null | head -c {int(kernel_len)} | sha256sum; "
             f"k=$(p root); [ -n \"$k\" ] && head -c {int(root_len)} $k 2>/dev/null | sha256sum; true")
 
 
@@ -415,19 +415,23 @@ class Installer:
             print(f"[!] The rescue BusyBox could not be copied ({e}): build/deploy_hub.py puts it in "
                   "/cache/kernel6; until then the fallback boot has no rescue shell.")
 
-    def firmware_from_stock_root(self, target: str) -> None:
-        """PSKEY files and CC2544 firmware from --stock-root, for a Hub whose stock root is gone."""
+    def firmware_from_stock_root(self, target: str) -> int:
+        """PSKEY files and CC2544 firmware from --stock-root, for a Hub whose stock root is gone.
+        Returns how many files were added."""
         self.hub.run(f"mkdir -p '{target}'")
         have = self.hub.run(f"ls '{target}' 2>/dev/null; true").split()
+        added = 0
         for name in STOCK_FIRMWARE:
             if name in have:
                 continue
             src = self.stock_root / "lib" / "firmware" / name if self.stock_root else None
             if src and src.is_file():
                 self.hub.push(src, f"{target}/{name}")
+                added += 1
             else:
                 print(f"[!] {name} is not on the Hub and no --stock-root has it: "
                       + ("Bluetooth will not start" if name.endswith(".psr") else "/dev/rffw cannot reflash the CC2544"))
+        return added
 
     def write_kernel(self, staged_root: str = "") -> None:
         """flash-image (build/flash_image.c): 0 written, 3 nothing written (the old kernel is
@@ -619,9 +623,16 @@ class Installer:
         if kernel_same and root_same:
             print("  The Hub's kernel and root file system partitions hold these images: nothing to write "
                   "(--force writes them again).")
+            # the firmware files are no part of the images: --stock-root still adds missing ones
+            if self.firmware_from_stock_root("/kernel6/firmware"):
+                print("  Firmware files added from --stock-root: restart the Hub for Bluetooth to use them.")
             return False
         # measured before the services stop: a refusal leaves the Hub running
         self.prepare_staged("/cache/kernel6")
+        if root_same:
+            # the root partition holds this image: only the rescue scripts are staged (a different
+            # image staged earlier is removed by stage(), prepare_staged counted it as stale)
+            self.rootfs_staged = True
         need = 32 if self.rootfs_staged else self.rootfs.stat().st_size // 1024 + 128
         free = self.room_kb("/cache/kernel6")
         if free < need:

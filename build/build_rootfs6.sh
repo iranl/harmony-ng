@@ -34,17 +34,26 @@ STAGE="${STAGE:-$HOME/kbuild6/rootfs}"
 
 # Reproducible images: every time stamp in them is SOURCE_DATE_EPOCH (the caller may set it),
 # else the time of the last commit that changed the Hub system's sources. Two builds of the same
-# sources are then the same bytes, and install_kernel6.py / deploy_hub.py (which compare the Hub's
-# partitions with these images) write nothing when only the build time would differ.
+# sources in the same build folder (WORK, STAGE) are then the same bytes, and install_kernel6.py /
+# deploy_hub.py (which compare the Hub's partitions with these images) write nothing when only the
+# build time would differ. Not reached: the same bytes from another folder or compiler (the vDSO's
+# debug information and the modules hold the folder; the kernel banner the compiler version), and
+# for the root image another build day (payload/bin/hub_util holds its build day,
+# build/compile_all.sh HUB_BUILD_DATE_UTC).
 if [ -z "${SOURCE_DATE_EPOCH:-}" ]; then
     SOURCE_DATE_EPOCH="$(git -C "$REPO_ROOT" log -1 --format=%ct -- build/kernel6 build/build_kernel6.sh \
         build/build_rootfs6.sh 2>/dev/null || true)"
-    [ -n "$SOURCE_DATE_EPOCH" ] || SOURCE_DATE_EPOCH="$(date +%s)"
+    if [ -z "$SOURCE_DATE_EPOCH" ]; then
+        SOURCE_DATE_EPOCH="$(date +%s)"
+        echo "[!] git gave no commit time: the image time stamps are the build time" >&2
+    fi
     [ "$(git -C "$REPO_ROOT" rev-parse --is-shallow-repository 2>/dev/null)" != true ] ||
         echo "[!] Shallow clone: the image time stamps are HEAD's, not the sources' last change" >&2
 fi
 export SOURCE_DATE_EPOCH
 # mksquashfs (squashfs-tools 4.4 and later) takes the file and image times from it
+# the modes of the files made here do not depend on the builder's umask
+umask 022
 
 if [ -n "${HOST_TOOLS:-}" ]; then
     export PATH="$HOST_TOOLS/usr/bin:$PATH"
