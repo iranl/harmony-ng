@@ -17,7 +17,8 @@ import {
   sourceLabel,
   safeImportName,
   climateOptions,
-  climateMatch
+  climateMatch,
+  storedCommandBytes
 } from '../irdb.js';
 import { t, setLanguage, getInitialLanguage, tf } from '../i18n.js';
 import iconMetadata from '../icon-metadata.json';
@@ -149,13 +150,18 @@ export class HarmonyAppDevicesIrdb extends HarmonyAppDevicesStudio {
       return;
     }
 
+    let room = null; // bytes devices.json may still grow on the Hub (null: not known)
     const updateIrdbCount = () => {
       const checked = previewBox.querySelectorAll('.irdb-cmd-cb:checked').length;
       if (status) {
+        const bytes = this.irdbChosenBytes();
         status.textContent = tf('irdb_parsed_selected', { count: rows.length, checked: checked })
-          + (checked > 255 ? ' ' + t('irdb_ac_too_many') : '');
+          + (checked > 255 ? ' ' + t('irdb_ac_too_many') : '')
+          + (room === null ? '' : ' ' + tf('irdb_size_room', { size: Math.ceil(bytes / 1024), room: Math.max(0, Math.floor(room / 1024)) })
+            + (bytes >= room ? ' ' + t('irdb_too_large') : ''));
       }
     };
+    this.irdbFreeBytes().then(r => { room = r; updateIrdbCount(); });
 
     // An air conditioner file (SmartIR climate): every state is a code. The picker keeps Off and
     // the chosen modes, fan speeds, swing and temperature range, so the device stays small.
@@ -226,6 +232,26 @@ export class HarmonyAppDevicesIrdb extends HarmonyAppDevicesStudio {
     updateIrdbCount();
   }
 
+  // What devices.json may still grow before the Hub refuses a save (configMaxBytes in /api/status);
+  // null when the Hub does not say (an older firmware) or cannot be reached
+  async irdbFreeBytes() {
+    try {
+      const s = await this.client.getStatus();
+      if (s && Number.isFinite(s.devicesBytes) && Number.isFinite(s.configMaxBytes)) return s.configMaxBytes - s.devicesBytes;
+    } catch (_) { /* unknown: the Hub still refuses a save that is too large */ }
+    return null;
+  }
+
+  // About the bytes the ticked rows add to devices.json
+  irdbChosenBytes() {
+    const prefix = document.getElementById('irdbPrefix')?.value || '';
+    let bytes = 0;
+    document.querySelectorAll('.irdb-cmd-cb:checked').forEach(cb => {
+      bytes += storedCommandBytes(prefix + cb.getAttribute('data-name'), cb.getAttribute('data-raw') || cb.getAttribute('data-keycode'));
+    });
+    return bytes;
+  }
+
   async saveSelectedIrdbCommands() {
     const devId = document.getElementById('manageDeviceSelect')?.value || document.getElementById('irdbDevice')?.value;
     const prefix = document.getElementById('irdbPrefix')?.value || '';
@@ -249,6 +275,9 @@ export class HarmonyAppDevicesIrdb extends HarmonyAppDevicesStudio {
     if (!cmdPayloads.length) return alert(t("no_cmds_selected"));
     // an air conditioner file: a remote takes at most 255 commands of a device
     if (document.getElementById('irdbAcPicker') && cmdPayloads.length > 255) return alert(t('irdb_ac_too_many'));
+    // the Hub keeps devices.json under 1 MB: refused before the first piece is sent
+    const room = await this.irdbFreeBytes();
+    if (room !== null && this.irdbChosenBytes() >= room) return alert(t('irdb_too_large'));
     try {
       const res = await this.client.saveBatchCommands(devId, cmdPayloads);
       if (res && !res.ok && res.count) {

@@ -1361,6 +1361,8 @@ export default {
     "irdb_ac_swing": "Zwenken",
     "irdb_ac_temps": "Temperaturen",
     "irdb_ac_too_many": "Meer dan 255 gekozen: een afstandsbediening krijgt hoogstens 255 commando's van een apparaat. Beperk de keuze hierboven.",
+    "irdb_size_room": "Ongeveer {size} KB gekozen, {room} KB vrij voor apparaten op de Hub.",
+    "irdb_too_large": "Te groot: alle apparaten op de Hub samen moeten onder 1 MB blijven. Kies minder standen (modi, ventilatorsnelheden, temperaturen) of verwijder ongebruikte commando's.",
     "irdb_listening": "Wachten op IR-signaal (druk op een knop van de afstandsbediening)...",
     "irdb_captured_signal": "Signaal ontvangen! Modus: {mode}",
     "irdb_captured_frames": "{frames} frame(s) ontvangen, {ms} ms. Eén druk verstuurt alles: is dat langer dan één druk, leer de toets dan opnieuw met een kortere druk.",

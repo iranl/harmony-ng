@@ -1361,6 +1361,8 @@ export default {
     "irdb_ac_swing": "Oscillation",
     "irdb_ac_temps": "Températures",
     "irdb_ac_too_many": "Plus de 255 sélectionnés : une télécommande reçoit au plus 255 commandes d'un appareil. Réduisez le choix ci-dessus.",
+    "irdb_size_room": "Environ {size} Ko choisis, {room} Ko libres pour les appareils sur le Hub.",
+    "irdb_too_large": "Trop grand : tous les appareils du Hub ensemble doivent rester sous 1 Mo. Choisissez moins d'états (modes, vitesses, températures) ou supprimez des commandes inutilisées.",
     "irdb_listening": "En attente d'un signal IR (appuyez sur une touche de la télécommande)...",
     "irdb_captured_signal": "Signal capturé ! Mode : {mode}",
     "irdb_captured_frames": "{frames} trame(s) capturée(s), {ms} ms. Un appui envoie le tout : si c'est plus long qu'un appui, apprenez-le de nouveau avec un appui plus court.",

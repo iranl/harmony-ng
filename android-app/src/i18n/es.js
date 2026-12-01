@@ -1361,6 +1361,8 @@ export default {
     "irdb_ac_swing": "Oscilación",
     "irdb_ac_temps": "Temperaturas",
     "irdb_ac_too_many": "Más de 255 seleccionados: un mando recibe como máximo 255 comandos de un dispositivo. Reduzca la selección de arriba.",
+    "irdb_size_room": "Unos {size} KB seleccionados, {room} KB libres para dispositivos en el Hub.",
+    "irdb_too_large": "Demasiado grande: todos los dispositivos del Hub juntos deben ocupar menos de 1 MB. Elija menos estados (modos, velocidades, temperaturas) o borre comandos sin uso.",
     "irdb_listening": "Esperando señal IR (pulse un botón del mando)...",
     "irdb_captured_signal": "¡Señal capturada! Modo: {mode}",
     "irdb_captured_frames": "Capturados {frames} fotograma(s), {ms} ms. Una pulsación lo envía todo: si es más largo que una pulsación, apréndelo de nuevo con una pulsación más corta.",

@@ -167,6 +167,12 @@ cJSON *config_store_activities_copy(void);
  * written. A file already that large may still shrink. */
 int config_store_save_devices(cJSON *devices_json);
 int config_store_save_activities(cJSON *activities_json);
+/* The HTTP answer to a failed save (rc from config_store_save_devices/_activities, not 0):
+ * 413 when the file would be too large, else 500. what: "devices" or "activities". */
+int config_store_save_http_code(int rc);
+/* The size of devices.json as last read or written: what is left under CONFIG_FILE_MAX_BYTES */
+size_t config_store_devices_bytes(void);
+const char *config_store_save_error(int rc, const char *what);
 int config_store_get_settings(struct hub_settings *settings);
 int config_store_save_settings(const struct hub_settings *settings);
 cJSON *config_store_get_mqtt_json(void);

@@ -1361,6 +1361,8 @@ export default {
     "irdb_ac_swing": "Schwenken",
     "irdb_ac_temps": "Temperaturen",
     "irdb_ac_too_many": "Mehr als 255 ausgewählt: Eine Fernbedienung erhält höchstens 255 Befehle eines Geräts. Schränken Sie die Auswahl oben ein.",
+    "irdb_size_room": "Etwa {size} KB ausgewählt, {room} KB frei für Geräte auf dem Hub.",
+    "irdb_too_large": "Zu groß: Alle Geräte auf dem Hub zusammen müssen unter 1 MB bleiben. Wählen Sie weniger Zustände (Modi, Lüfterstufen, Temperaturen) oder löschen Sie unbenutzte Befehle.",
     "irdb_listening": "Warte auf IR-Signal (Taste der Fernbedienung drücken)...",
     "irdb_captured_signal": "Signal empfangen! Modus: {mode}",
     "irdb_captured_frames": "{frames} Frame(s) empfangen, {ms} ms. Ein Tastendruck sendet alles: Ist das länger als ein Druck, lernen Sie die Taste mit einem kürzeren Druck erneut.",

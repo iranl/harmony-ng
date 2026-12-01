@@ -52,6 +52,8 @@ Returns high-level hub status, firmware, identity, active activity, flash space,
     "activity": "123456",
     "state": 2,
     "busy": false,
+    "devicesBytes": 48211,
+    "configMaxBytes": 1000000,
     "ip": "192.168.1.100",
     "total_kb": 5120,
     "free_kb": 1372,
@@ -78,6 +80,8 @@ Returns high-level hub status, firmware, identity, active activity, flash space,
     `cache_total_kb`, `cache_free_kb`: the same for `/cache`, both `0` when `/cache` is on the data
     file system (the Linux 6.18 system's one data partition, or a USB stick): its space is in `total_kb`
     already (`GET /api/disk-space` adds `cache_shared: true`).
+  - `devicesBytes`: the size of `devices.json` as last read or written; `configMaxBytes`: the size it
+    must stay under (3.6). An import that adds more is refused with `413`.
   - `updating`: `true` while a firmware update runs or the services restart after it, as in `GET /api/update-status` (2.1).
     `update_state` (`idle`, `running`, `restarting`, `failed`), `update_run` (the id of the last
     apply, while the Hub has a record of it), `update_target` (only while `restarting`) and
@@ -982,6 +986,8 @@ it). The command fields are saved with `POST /api/command-save` (3.5) or a `comm
   delay is out of range, or `pressMinRepeats` is text that is not a number.
 - **Response `500`**: `{"ok": false, "error": "..."}` when `devices.json` could not be written (flash
   full); the stored devices are kept.
+- **Response `413`**: `{"ok": false, "error": "..."}` when `devices.json` would grow to
+  1,000,000 bytes or more (3.6); the stored devices are kept.
 
 ### 3.3 Delete Device
 #### `POST /api/device-delete` or `POST /ir/delete-device`
@@ -1010,6 +1016,8 @@ scanned: the web remote drops buttons of a device that no longer exists by itsel
   well as `deviceId` (a string or a number), and the body may also be form fields
   (`deviceId=70321456`). Without a body the id comes from the query (`?deviceId=` or `?id=`).
 - **Response `200 OK`**: `{"ok": true}` (`{"ok": false}` for an unknown device)
+- **Response `500`** / **`413`**: `{"ok": false, "error": "..."}` when `devices.json` could not be
+  written, or would still be 1,000,000 bytes or more (3.6); the device is kept.
 - **Response `409 Conflict`**: the device is in use; `users` lists what uses it: activities (with
   `name` and the `fields` that name the device), devices whose Bluetooth trigger names it, and per
   remote map the key bindings (`keys`: paths, at most 32, `count`: the total) and `groups`: the
@@ -1091,6 +1099,8 @@ Adds or updates a single command for a device.
   exist or `deviceId` or `name` is missing.
 - **Response `500`**: `{"ok": false, "error": "..."}` when `devices.json` could not be written (flash
   full); the stored devices are kept.
+- **Response `413`**: `{"ok": false, "error": "..."}` when `devices.json` would grow to
+  1,000,000 bytes or more (3.6); the stored devices are kept.
 
 ### 3.6 Batch Import Commands
 #### `POST /api/commands-batch` or `POST /ir/commands-batch`
@@ -1113,9 +1123,14 @@ Imports multiple commands into a device in one atomic write.
 - **Response `413`**: `{"ok": false, "count": 0, "error": "..."}` when `devices.json` would grow to
   1,000,000 bytes or more (`CONFIG_FILE_MAX_BYTES`, `config_store.h`): hub_rf, hub_btstack, the
   MQTT inventory and the Logitech shim read less, and above 4 MB hub_daemon itself starts with no
-  devices. Nothing was stored. Every save of `devices.json` and `activities.json` keeps this limit;
-  a file already that large may still shrink. A body of more than 64 KB is refused before it is
-  read: send a long list in pieces.
+  devices. Nothing was stored. Every save of `devices.json` and `activities.json` keeps this limit
+  and answers `413` with this text (3.2, 3.3, 3.5, 3.7, 4.6, 4.7,
+  `bt-link-device`), and so does a restore (`POST /import`, 9.2) of a larger section. A change that
+  does not make the file longer than the configuration it replaces (both written the way the Hub
+  writes them) is saved, so a file already that large may still shrink one change at a time.
+  `GET /api/status` reports `devicesBytes` (the size of `devices.json` as the Hub writes it) and
+  `configMaxBytes`. A body of more than 64 KB is refused before it is read: send a long list in
+  pieces.
 
 ### 3.7 Delete Command
 #### `POST /api/command-delete` or `POST /ir/delete-command` or `POST /bt/delete-command`
@@ -1132,6 +1147,8 @@ Deletes a command by name from a device.
   command does not exist.
 - **Response `500`**: `{"ok": false, "error": "..."}` when `devices.json` could not be written (flash
   full); the stored devices are kept.
+- **Response `413`**: `{"ok": false, "error": "..."}` when `devices.json` would grow to
+  1,000,000 bytes or more (3.6); the stored devices are kept.
 
 ### 3.8 Device MQTT Test
 Publishes the MQTT pulse of a device once, the way a command to an MQTT-type device does (8.1,
@@ -1462,13 +1479,17 @@ Saves activity configuration with start and stop sequence steps.
 - **Response `400`**: `{"ok": false, "message": "Failed to save activity"}` when the body is empty.
 - **Response `500`**: `{"ok": false, "error": "..."}` when `activities.json` could not be written
   (flash full); the stored activities are kept.
+- **Response `413`**: `{"ok": false, "error": "..."}` when `activities.json` would grow to
+  1,000,000 bytes or more (3.6); the stored activities are kept.
 
 ### 4.7 Delete Activity
 #### `POST /api/activity-delete`
 Deletes an activity by ID.
 - **Request Body**: `{"id": "123456"}`
-- **Response `200 OK`**: `{"ok": true}`; `{"ok": false}` (also `200`) when `id` is missing, no
-  activity has that id, or `activities.json` could not be written.
+- **Response `200 OK`**: `{"ok": true}`; `{"ok": false}` (also `200`) when `id` is missing or no
+  activity has that id.
+- **Response `500`** / **`413`**: `{"ok": false, "error": "..."}` when `activities.json` could not
+  be written, or would still be 1,000,000 bytes or more (3.6); the activity is kept.
 - **Error `409 Conflict`**: the activity is running (its power off is built from its definition):
   power off or start another activity first. If the activity file loses the running activity in
   another way (a restore, a reload), the Hub reports PowerOff (`-1`, idle).
@@ -1914,15 +1935,16 @@ Associates a logical device ID with a paired Bluetooth MAC address. An empty or 
   ```
 - **Response `200 OK`**: `{"ok": true}`
 - **Errors**: `400` without `deviceId` or with a `bdaddr` that is not an address; `404` when there
-  is no device with that id; `500` when `devices.json` could not be saved. (Older builds answered
+  is no device with that id; `500` when `devices.json` could not be saved; `413` when it would grow
+  to 1,000,000 bytes or more (3.6). (Older builds answered
   `200`: `{"ok": false}` without a device id or for an unknown device, `{"ok": true}` after a failed
   save.)
 
 `hub_daemon` is the only writer of `devices.json`. When a new pairing links a device, `hub_btstack`
 sends this request on loopback; when `hub_daemon` does not answer, or answers anything but `200`,
-`400` or `404` (restarting, busy, the save failed), `hub_btstack` keeps the link and sends it again
+`400`, `404` or `413` (restarting, busy, the save failed), `hub_btstack` keeps the link and sends it again
 after 1 s, then with a pause that doubles up to 60 s, until it is saved. It never writes the file
-itself. Only a `404` or `400` drops the link, and three `200 {"ok": false}` answers (an older
+itself. Only a `404`, `400` or `413` (the file would be too large: no retry can fit) drops the link, and three `200 {"ok": false}` answers (an older
 `hub_daemon`'s "no such device"). A newer link of the same device waits for the answer to the older
 one (or its 3 s timeout), so that the older address is not applied after it.
 
@@ -2861,6 +2883,9 @@ as the new web UI calls it). An import of the accounts that turns authentication
   `{"ok": false, "error": "Import refused, nothing was changed: 'devices' is not valid"}`.
   An unknown `target`, or a single target without `payload`, answers
   `{"ok": false, "message": "Import failed"}`.
+- **Response `413`**: the `devices` or `activities` section would be 1,000,000 bytes or more as the
+  Hub writes it (3.6); nothing was written. These two sections are written in the Hub's own layout
+  (indented, as every later save writes them).
 - **Response `500`**: a file could not be written.
 
 ---

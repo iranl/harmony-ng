@@ -29,6 +29,7 @@ static struct cfg_snap_slot g_activities_snap;
 static pthread_mutex_t g_cfg_lock = PTHREAD_RECURSIVE_MUTEX_INITIALIZER_NP;
 static int g_cfg_depth = 0;        /* nesting of config_store_lock() by the thread holding it */
 static unsigned g_cfg_changed = 0; /* change notices to send at the outermost unlock */
+static size_t g_devices_bytes = 0; /* devices.json as last read or written (config_store_devices_bytes) */
 #define CFG_CHANGED_DEVICES 1u
 #define CFG_CHANGED_ACTIVITIES 2u
 
@@ -99,6 +100,7 @@ int config_store_init(void) {
     const char *dev_path = HARMONY_DEVICES_FILE;
     cJSON *devices = NULL;
     char *dev_raw = read_file_text(dev_path, 4 * 1024 * 1024);
+    g_devices_bytes = dev_raw ? strlen(dev_raw) : 0;
     if (dev_raw) {
         devices = cJSON_Parse(dev_raw);
         free(dev_raw);
@@ -223,8 +225,15 @@ static int config_store_save(struct cfg_snap_slot *slot, cJSON *tree, void (*san
         return -1;
     }
     size_t len = strlen(out);
-    struct stat st;
-    if (len >= CONFIG_FILE_MAX_BYTES && (stat(path, &st) != 0 || (size_t)st.st_size < len)) {
+    size_t old_len = 0;
+    if (len >= CONFIG_FILE_MAX_BYTES && slot->current) {
+        /* the tree it replaces, printed the same way: a file restored or written by hand in
+         * another layout may still shrink one change at a time */
+        char *old = cJSON_Print(slot->current->tree);
+        if (old) old_len = strlen(old);
+        free(old);
+    }
+    if (len >= CONFIG_FILE_MAX_BYTES && old_len < len) {
         /* a file the readers cannot load: the Hub would start with no devices */
         fprintf(stderr, "[-] Not saved: %s would be %zu bytes (the limit is %d)\n", path, len,
                 CONFIG_FILE_MAX_BYTES);
@@ -240,6 +249,7 @@ static int config_store_save(struct cfg_snap_slot *slot, cJSON *tree, void (*san
         config_store_unlock();
         return -1;
     }
+    if (slot == &g_devices_snap) g_devices_bytes = len;
     if (cfg_snap_publish(slot, tree) != 0) {
         /* out of memory: the file is saved, the next reader loads it again */
         cfg_snap_unpublish(slot);
@@ -258,6 +268,27 @@ int config_store_save_devices(cJSON *devices_json) {
 int config_store_save_activities(cJSON *activities_json) {
     return config_store_save(&g_activities_snap, activities_json, sanitize_activities_json,
                              HARMONY_ACTIVITIES_FILE, CFG_CHANGED_ACTIVITIES);
+}
+
+size_t config_store_devices_bytes(void) {
+    config_store_lock();
+    if (!g_devices_snap.current) config_store_init();
+    size_t n = g_devices_bytes;
+    config_store_unlock();
+    return n;
+}
+
+int config_store_save_http_code(int rc) {
+    return rc == -2 ? 413 : 500;
+}
+
+const char *config_store_save_error(int rc, const char *what) {
+    int act = what && strcmp(what, "activities") == 0;
+    if (rc == -2)
+        return act ? "Not saved: the activities would take 1 MB or more, more than the Hub can read back."
+                   : "Not saved: the devices would take 1 MB or more, more than the Hub can read back. "
+                     "Import fewer commands or delete unused ones.";
+    return act ? "Could not save the activities (flash full?)" : "Could not save the devices (flash full?)";
 }
 
 void notify_rf_push_config(void) {

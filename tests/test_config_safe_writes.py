@@ -155,6 +155,21 @@ def size_limit():
         size = os.path.getsize(dev_path)
         check(refused > 0 and size < 1000000, "devices.json stays under 1 MB (%d bytes)" % size)
         check(read(dev_path) != before, "the batches before it were saved")
+        # every other save says the same, not "flash full?" (hub_btstack drops a 413 link)
+        st, r = hub.http_post("/api/command-save", {"deviceId": "1", "name": "One more", "raw": code})
+        check(st == 413 and isinstance(r, dict) and "1 MB" in str(r.get("error")),
+              "command-save past the limit answers 413 with the size text", "%s %s" % (st, r))
+        st, r = hub.http_get("/api/status")
+        check(st == 200 and isinstance(r, dict) and r.get("configMaxBytes") == 1000000 and
+              0 < r.get("devicesBytes", 0) <= size, "status reports devicesBytes and configMaxBytes", "%s" % r)
+        st, r = hub.http_post("/api/command-delete", {"deviceId": "1", "command": "Big0"})
+        check(st == 200 and isinstance(r, dict) and r.get("ok") is True, "a delete is saved", "%s %s" % (st, r))
+        devices = json.loads(read(dev_path))
+        big = {"devices": [{"id": "99", "name": "Big", "type": "IR",
+                            "commands": [{"name": "C%d" % i, "raw": code} for i in range(120)]}]}
+        st, r = hub.http_post("/import", {"target": "devices", "payload": big}, timeout=10.0)
+        check(st == 413 and json.loads(read(dev_path)) == devices,
+              "a restore past the limit answers 413 and writes nothing", "%s %s" % (st, r))
 
 
 def main():

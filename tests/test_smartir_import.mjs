@@ -153,6 +153,13 @@ for (const relPath of ['android-app/src/irdb.js', 'frontend/src/utils/irdb.js'])
     commands: { off: '[-3478, 9000, -4500, 560, -560, 560, -40000]', on: '9000 -4500 560 -1690 560 -40000' } }), 'smartir', '');
   assert.deepStrictEqual(timingsOf(rawText[0].raw), [9000, 4500, 560, 560, 560, 40000]);
   assert.deepStrictEqual(timingsOf(rawText[1].raw), [9000, 4500, 560, 1690, 560, 40000]);
+  // two marks or two spaces in a row are one (7032.json has "877, 3464"): marks stay marks
+  const sameSign = mod.parseIrText(JSON.stringify({ supportedController: 'ESPHome', commandsEncoding: 'Raw',
+    commands: { off: [9000, -4500, 560, -560, 877, 3464, -560, -1000, 560, -40000] } }), 'smartir', '');
+  assert.deepStrictEqual(timingsOf(sameSign[0].raw), [9000, 4500, 560, 560, 4341, 1560, 560, 40000]);
+  assert.deepStrictEqual(timingsOf(mod.rawFromSignedTimings([9000, 4500, 560, 560])), [9000, 4500, 560, 560],
+    'a list with no sign: marks and spaces by position');
+  assert.strictEqual(mod.storedCommandBytes('Off', 'F9470P1S2'), 100 + 3 + 2 * 9, 'the code counts twice');
   const dead = mod.parseIrText(JSON.stringify({ supportedController: 'MQTT', commandsEncoding: 'Base64',
     commands: { off: 'zz', on: 'zz', up: 'zz' } }), 'smartir', '');
   assert.deepStrictEqual([...dead.map(r => r.name)], ['Off', 'On', 'Up'], 'rows without a code: one per name');

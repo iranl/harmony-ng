@@ -1361,6 +1361,8 @@ export default {
     "irdb_ac_swing": "Swing",
     "irdb_ac_temps": "Temperatures",
     "irdb_ac_too_many": "More than 255 selected: a remote gets at most 255 commands of a device. Narrow the choice above.",
+    "irdb_size_room": "About {size} KB chosen, {room} KB free for devices on the Hub.",
+    "irdb_too_large": "Too large: all devices on the Hub together must stay under 1 MB. Choose fewer states (modes, fan speeds, temperatures) or delete unused commands.",
     "irdb_listening": "Listening for IR signal (press remote button)...",
     "irdb_captured_signal": "Captured signal! Mode: {mode}",
     "irdb_captured_frames": "Captured {frames} frame(s), {ms} ms. A tap sends all of it: if that is longer than one press, learn it again with a shorter tap.",

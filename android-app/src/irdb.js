@@ -215,6 +215,28 @@ export function harmonyRawFromTimings(freq, vals) {
   return vals.length <= 2048 ? raw : ''; // IR_RAW_MAX_TIMINGS (payload/source/ir_encoder.h)
 }
 
+// Signed microseconds (+ mark, - space) as a Harmony raw code: neighbours with the same sign are one
+// mark or one space, so marks and spaces stay in their places; a leading space is dropped. A list
+// with no negative value is taken as marks and spaces by position.
+export function rawFromSignedTimings(vals) {
+  const n = [];
+  const signed = (vals || []).some(v => Number(v) < 0);
+  (vals || []).forEach(x => {
+    const v = Number(x);
+    if (!v || !Number.isFinite(v)) return;
+    if (signed && n.length && (v > 0) === (n[n.length - 1] > 0)) n[n.length - 1] += v;
+    else n.push(v);
+  });
+  while (n.length && n[0] < 0) n.shift();
+  return harmonyRawFromTimings(38000, n);
+}
+
+// About the bytes one imported command adds to devices.json: the Hub stores the code twice
+// (keyCode and raw), its name and about 100 bytes of fields and indentation
+export function storedCommandBytes(name, code) {
+  return 100 + String(name || '').length + 2 * String(code || '').length;
+}
+
 // Harmony raw codes sent one after the other as one code: a packet that ends with a mark gets a
 // 100 ms gap; the carrier is the first one's
 export function joinHarmonyRaw(raws) {
@@ -401,11 +423,7 @@ export function parseIrText(t, source, path) {
       const why = other || (ctrl && !/broadlink/i.test(ctrl) ? ctrl : '');
       // a "Raw" code: signed microseconds (+ mark, - space), as a list or as text ("[-3478, 879,
       // ...]", "9040 -4410 ..."); a leading space is no part of the signal
-      const rawTimings = vals => {
-        const n = vals.slice();
-        while (n.length && n[0] < 0) n.shift();
-        return harmonyRawFromTimings(38000, n);
-      };
+      const rawTimings = vals => rawFromSignedTimings(vals);
       const decode = v => {
         if (Array.isArray(v)) return { raw: rawTimings(v), meta: 'Raw timing' };
         if (enc === 'raw') {

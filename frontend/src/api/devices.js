@@ -20,7 +20,7 @@ export async function postBatchPieces(commands, post, limit = 60000) {
     try {
       res = await post(piece);
     } catch (err) {
-      return { ok: false, count, error: err.message };
+      return { ok: false, count, error: err.message, status: err.status };
     }
     if (!res || !res.ok) return { ...(res || {}), ok: false, count };
     count += Number(res.count) || piece.length;

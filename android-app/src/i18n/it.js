@@ -1361,6 +1361,8 @@ export default {
     "irdb_ac_swing": "Oscillazione",
     "irdb_ac_temps": "Temperature",
     "irdb_ac_too_many": "Più di 255 selezionati: un telecomando riceve al massimo 255 comandi di un dispositivo. Restringi la scelta sopra.",
+    "irdb_size_room": "Circa {size} KB scelti, {room} KB liberi per i dispositivi sull'Hub.",
+    "irdb_too_large": "Troppo grande: tutti i dispositivi dell'Hub insieme devono restare sotto 1 MB. Scegli meno stati (modalità, velocità, temperature) o elimina i comandi inutilizzati.",
     "irdb_listening": "In attesa del segnale IR (premi un tasto del telecomando)...",
     "irdb_captured_signal": "Segnale acquisito! Modalità: {mode}",
     "irdb_captured_frames": "Acquisiti {frames} frame, {ms} ms. Una pressione li invia tutti: se è più lungo di una pressione, acquisiscilo di nuovo con una pressione più breve.",

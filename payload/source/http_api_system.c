@@ -123,6 +123,9 @@ int http_api_system_handle(int client_fd, const char *method, const char *clean_
         cJSON_AddStringToObject(st, "activity", orch_get_current_activity());
         cJSON_AddNumberToObject(st, "state", (int)orch_get_state());
         cJSON_AddBoolToObject(st, "busy", orch_is_busy() ? 1 : 0);
+        /* what an import may still add to devices.json (commands-batch answers 413 past it) */
+        cJSON_AddNumberToObject(st, "devicesBytes", (double)config_store_devices_bytes());
+        cJSON_AddNumberToObject(st, "configMaxBytes", CONFIG_FILE_MAX_BYTES);
         char local_ip[64];
         net_get_local_ip(client_fd, local_ip, sizeof(local_ip));
         cJSON_AddStringToObject(st, "ip", local_ip);
