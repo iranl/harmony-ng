@@ -349,6 +349,14 @@
   grid-template-columns: repeat(3, 1fr);
   gap: 6px;
 }
+/* The gesture screen's five keys: the swipes around the tap */
+.remote-gesture-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  grid-template-areas: ". up ." "left tap right" ". down .";
+  gap: 6px;
+}
+.remote-gesture-grid .remote-hotspot,
 .remote-numpad-grid .remote-hotspot {
   position: static;
   height: 32px;

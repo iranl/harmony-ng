@@ -1039,7 +1039,15 @@
     "numpad_hint",
     "numpad_dash_title",
     "quick_map_numbers_desc",
-    "run_numpad_preset"
+    "run_numpad_preset",
+    "gestures_title",
+    "gestures_hint",
+    "gestures_update_hint",
+    "gesture_swipe_up",
+    "gesture_swipe_down",
+    "gesture_swipe_left",
+    "gesture_swipe_right",
+    "gesture_tap"
   ],
   "fr": [
     "map_action_help",
@@ -2077,7 +2085,15 @@
     "numpad_hint",
     "numpad_dash_title",
     "quick_map_numbers_desc",
-    "run_numpad_preset"
+    "run_numpad_preset",
+    "gestures_title",
+    "gestures_hint",
+    "gestures_update_hint",
+    "gesture_swipe_up",
+    "gesture_swipe_down",
+    "gesture_swipe_left",
+    "gesture_swipe_right",
+    "gesture_tap"
   ],
   "nl": [
     "map_action_help",
@@ -3118,7 +3134,15 @@
     "numpad_hint",
     "numpad_dash_title",
     "quick_map_numbers_desc",
-    "run_numpad_preset"
+    "run_numpad_preset",
+    "gestures_title",
+    "gestures_hint",
+    "gestures_update_hint",
+    "gesture_swipe_up",
+    "gesture_swipe_down",
+    "gesture_swipe_left",
+    "gesture_swipe_right",
+    "gesture_tap"
   ],
   "es": [
     "map_action_help",
@@ -4159,7 +4183,15 @@
     "numpad_hint",
     "numpad_dash_title",
     "quick_map_numbers_desc",
-    "run_numpad_preset"
+    "run_numpad_preset",
+    "gestures_title",
+    "gestures_hint",
+    "gestures_update_hint",
+    "gesture_swipe_up",
+    "gesture_swipe_down",
+    "gesture_swipe_left",
+    "gesture_swipe_right",
+    "gesture_tap"
   ],
   "it": [
     "map_action_help",
@@ -5200,6 +5232,14 @@
     "numpad_hint",
     "numpad_dash_title",
     "quick_map_numbers_desc",
-    "run_numpad_preset"
+    "run_numpad_preset",
+    "gestures_title",
+    "gestures_hint",
+    "gestures_update_hint",
+    "gesture_swipe_up",
+    "gesture_swipe_down",
+    "gesture_swipe_left",
+    "gesture_swipe_right",
+    "gesture_tap"
   ]
 }

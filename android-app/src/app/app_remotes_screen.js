@@ -97,6 +97,11 @@ const normKeyName = s => {
   return text.replace(/[^a-z0-9]/g, '') || text;
 };
 
+// Whether the remote in a slot (an entry of GET /api/rf/status slots) has the gesture screen: 'yes'
+// when it reported it, 'no' for a remote whose software has none (an older one), 'unknown' for a
+// slot with no remote yet, whose keys can be bound before it is paired
+export const slotGestureScreen = slot => (slot?.active ? (slot.gestures === true ? 'yes' : 'no') : 'unknown');
+
 export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
   async loadRemoteView() {
     // Check RF enabled status from backend
@@ -192,6 +197,7 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
     if (remoteShell) remoteShell.style.display = isScreenless ? 'none' : 'flex';
     if (compShell) compShell.style.display = isScreenless ? 'flex' : 'none';
     this.remoteIsScreenless = isScreenless;
+    this.remoteGestures = slotGestureScreen(curSlotInfo);
     const viewBar = document.getElementById('remoteScreenViewBar');
     if (viewBar && isScreenless) viewBar.style.display = 'none';
 
@@ -562,6 +568,15 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
     }
     const numpad = document.getElementById('remoteNumpadPanel');
     if (numpad) numpad.style.display = numpadShown ? '' : 'none';
+    // The gesture keys: per activity too, as the gesture screen is pulled up from an activity's
+    // screen; hidden in Off / Idle, where bindings would act unseen in every activity. A remote whose
+    // software has no gesture screen gets a note instead of the keys.
+    const gestures = document.getElementById('remoteGesturePanel');
+    if (gestures) gestures.style.display = numpadShown ? '' : 'none';
+    const gestureGrid = document.getElementById('remoteGestureGrid');
+    if (gestureGrid) gestureGrid.style.display = this.remoteGestures === 'no' ? 'none' : '';
+    const gestureNote = document.getElementById('remoteGestureUpdateHint');
+    if (gestureNote) gestureNote.style.display = this.remoteGestures === 'no' ? '' : 'none';
     // The number keys are mapped per activity: on the touch remotes the pad is a page of the activity
     const numpadPreset = document.getElementById('remoteNumpadPresetRow');
     if (numpadPreset) numpadPreset.style.display = this.remoteNumberKeysEditable() ? '' : 'none';
