@@ -1264,7 +1264,7 @@ paths:
                 interDeviceDelay: {type: integer, minimum: 0, maximum: 10000, default: 500, description: "ms waited before a command to this device after one to another device"}
                 interKeyDelay: {type: integer, minimum: 0, maximum: 10000, default: 100, description: "ms between two different commands to this device"}
                 holdInterKeyDelay: {type: integer, minimum: 0, maximum: 10000, default: 200, description: "ms between repeats of the same command"}
-                pressMinRepeats: {oneOf: [{type: integer}, {type: string}, {type: "null"}], description: "Infrared devices: frames a press sends after the first, as the Logitech account's PressMinRepeats: 0 to 20 (a larger number is lowered to 20; numeric text accepted). null, an empty string or a negative number removes it (the Hub then uses 3); left out, the stored value is kept; other text answers 400"}
+                pressMinRepeats: {oneOf: [{type: integer}, {type: string}, {type: "null"}], description: "Infrared devices: frames a press sends after the first, as the Logitech account's PressMinRepeats; at 0 a held key repeats only from the remote's first hold, as on a stock Hub: 0 to 20 (a larger number is lowered to 20; numeric text accepted). null, an empty string or a negative number removes it (the Hub then uses 3); left out, the stored value is kept; other text answers 400"}
                 icon: {oneOf: [{type: string}, {type: integer}]}
                 powerOnDelay: {type: integer}
                 isPowerAlwaysOn: {type: boolean}

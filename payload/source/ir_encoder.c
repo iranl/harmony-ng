@@ -842,6 +842,13 @@ int ir_press_repeat_parts(const char *keycode, const uint8_t *blob, size_t blob_
     return n < floor - 1 ? floor - 1 : n;
 }
 
+int ir_press_waits_for_hold(const char *keycode, int press_min_repeats) {
+    if (!keycode) return 0;
+    int32_t t[4];
+    if ((keycode[0] == 'F' || keycode[0] == 'f') && ir_parse_harmony_raw(keycode, NULL, t, 4) >= 4) return 1;
+    return press_min_repeats == 0 && ir_press_floor(keycode) <= 1;
+}
+
 void ir_free_encoded(uint8_t *buf) {
     if (buf) free(buf);
 }

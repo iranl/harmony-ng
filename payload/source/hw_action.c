@@ -14,6 +14,7 @@
 #include "net_device.h"
 #include "net_action.h"
 #include "cJSON.h"
+#include "mono_cond.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -61,6 +62,11 @@ void hw_get_hub_name(char *out, size_t len) {
  * device's pressMinRepeats, as on a stock Hub), so a quick tap still sends what a tap sends.
  * The command lock is not held while it plays, so the release gets in.
  *
+ * At pressMinRepeats 0 (ir_press_waits_for_hold()) a held key repeats only once the remote says
+ * it is held, as a stock Hub does at min_repeat 0: after the start part the player waits for the
+ * key's first hold; a release, or no hold by the deadline, ends the press with no repeat. A
+ * timed hold (hw_ir_hold_next_press_for()) is held from the start and does not wait.
+ *
  * A tap of a code with repeat parts is played by the same thread with the key already
  * released: the caller waits for it, and every other sender waits for it like for a held key,
  * so nothing gets between the frames of one press.
@@ -83,7 +89,9 @@ static struct {
     unsigned job;           /* counts the keys handed over */
     unsigned job_done;      /* the last key that ended */
     int job_rc;             /* its result: 0, or the failed send's */
-} s_ir_hold = { PTHREAD_MUTEX_INITIALIZER, PTHREAD_COND_INITIALIZER, 0, 0, 0, 0, {0}, NULL, 0, 0, 0, 0, 0, 0 };
+    int wait_hold;          /* repeats wait for the key's first hold (pressMinRepeats 0) */
+    unsigned holds;         /* holds of the key since it was handed over */
+} s_ir_hold = { PTHREAD_MUTEX_INITIALIZER, PTHREAD_COND_INITIALIZER, 0, 0, 0, 0, {0}, NULL, 0, 0, 0, 0, 0, 0, 0, 0 };
 
 static uint64_t ir_hold_now_ms(void) {
     struct timespec ts;
@@ -113,7 +121,10 @@ static void ir_hold_wait_for_key(void) {
 /* s_ir_hold.lock held on entry and on return; returns when no key plays (the one playing ends
  * after its frame on air) */
 static void ir_hold_wait_idle(void) {
-    if (s_ir_hold.active) s_ir_hold.stop = 1;
+    if (s_ir_hold.active) {
+        s_ir_hold.stop = 1;
+        pthread_cond_broadcast(&s_ir_hold.changed); /* a player waiting for a first hold */
+    }
     while (s_ir_hold.active) pthread_cond_wait(&s_ir_hold.changed, &s_ir_hold.lock);
 }
 
@@ -126,6 +137,7 @@ static void *ir_hold_thread(void *arg) {
         size_t blob_len = s_ir_hold.blob_len;
         uint8_t ports = s_ir_hold.ports;
         int min_parts = s_ir_hold.min_parts;
+        int wait_hold = s_ir_hold.wait_hold;
         unsigned job = s_ir_hold.job;
         pthread_mutex_unlock(&s_ir_hold.lock);
 
@@ -146,6 +158,22 @@ static void *ir_hold_thread(void *arg) {
                 if (stop) break;
                 if (late) {
                     timed_out = 1;
+                    break;
+                }
+            }
+            if (wait_hold && frames == 1) {
+                /* pressMinRepeats 0: no repeat until the remote says the key is held */
+                pthread_mutex_lock(&s_ir_hold.lock);
+                struct timespec until = { (time_t)(s_ir_hold.deadline_ms / 1000ULL),
+                                          (long)(s_ir_hold.deadline_ms % 1000ULL) * 1000000L };
+                while (!s_ir_hold.stop && !s_ir_hold.holds && ir_hold_now_ms() < s_ir_hold.deadline_ms) {
+                    pthread_cond_timedwait(&s_ir_hold.changed, &s_ir_hold.lock, &until);
+                }
+                int held = s_ir_hold.holds > 0; /* a hold before the release still sends a repeat */
+                int lost = !held && !s_ir_hold.stop;
+                pthread_mutex_unlock(&s_ir_hold.lock);
+                if (!held) {
+                    timed_out = lost;
                     break;
                 }
             }
@@ -180,12 +208,16 @@ static void ir_hold_stop_wait(void) {
 
 /* Starts a held key; the player frees blob. A key still playing ends first (its frame on air
  * goes out whole). min_parts: repeat parts it sends even when released at once; released: a tap,
- * the key is released already. *job_out gets the key's number. -1 without a player thread:
- * blob stays the caller's. */
+ * the key is released already; wait_hold: its repeats wait for its first hold (pressMinRepeats
+ * 0). *job_out gets the key's number. -1 without a player thread: blob stays the caller's. */
 static int ir_hold_press(const char *key, uint8_t *blob, size_t blob_len, uint8_t ports, int min_parts,
-                         int released, unsigned *job_out) {
+                         int released, int wait_hold, unsigned *job_out) {
     pthread_mutex_lock(&s_ir_hold.lock);
     if (!s_ir_hold.thread_up) {
+        /* timed waits on CLOCK_MONOTONIC (the player's wait for a first hold); nobody waits on
+         * the condition before the first key */
+        pthread_cond_destroy(&s_ir_hold.changed);
+        mono_cond_init(&s_ir_hold.changed);
         pthread_t th;
         pthread_attr_t attr;
         pthread_attr_init(&attr);
@@ -210,6 +242,9 @@ static int ir_hold_press(const char *key, uint8_t *blob, size_t blob_len, uint8_
      * now, the hand-over, after the gap the send waited before the press */
     if (!released && s_ir_next_press_hold_ms)
         s_ir_hold.deadline_ms += s_ir_next_press_hold_ms;
+    /* a timed hold is held from the start: its repeats do not wait for a hold */
+    s_ir_hold.wait_hold = wait_hold && !released && !s_ir_next_press_hold_ms;
+    s_ir_hold.holds = 0;
     s_ir_next_press_hold_ms = 0;
     s_ir_hold.stop = released ? 1 : 0;
     s_ir_hold.job++;
@@ -236,6 +271,8 @@ static void ir_hold_heartbeat(const char *key) {
     if (s_ir_hold.active && !s_ir_hold.stop && key && strcmp(s_ir_hold.key, key) == 0) {
         uint64_t d = ir_hold_now_ms() + HW_IR_HOLD_DEADLINE_MS;
         if (d > s_ir_hold.deadline_ms) s_ir_hold.deadline_ms = d;
+        s_ir_hold.holds++;
+        pthread_cond_broadcast(&s_ir_hold.changed); /* a player waiting for the first hold */
     }
     pthread_mutex_unlock(&s_ir_hold.lock);
 }
@@ -243,7 +280,10 @@ static void ir_hold_heartbeat(const char *key) {
 /* The release of key (NULL: of whatever plays): it ends after the frame on air. Does not wait. */
 static void ir_hold_release(const char *key) {
     pthread_mutex_lock(&s_ir_hold.lock);
-    if (s_ir_hold.active && (!key || strcmp(s_ir_hold.key, key) == 0)) s_ir_hold.stop = 1;
+    if (s_ir_hold.active && (!key || strcmp(s_ir_hold.key, key) == 0)) {
+        s_ir_hold.stop = 1;
+        pthread_cond_broadcast(&s_ir_hold.changed); /* a player waiting for the first hold */
+    }
     pthread_mutex_unlock(&s_ir_hold.lock);
 }
 
@@ -262,7 +302,7 @@ __thread unsigned long long g_key_trace_rx_ms = 0;
 __thread unsigned long long g_key_trace_daemon_ms = 0;
 
 static int ir_send_press(const char *name, uint8_t *bin, size_t bin_len, uint8_t ports, int parts,
-                         const char *held_key);
+                         const char *held_key, int wait_hold);
 
 /* A Pronto code given as it is (POST /api/ir-send and /api/pronto-blast, an activity step, MQTT)
  * goes out as one press, as a stock Hub sends every press: repeats is its N (0: not given,
@@ -286,7 +326,7 @@ int hw_ir_send_pronto(const char *pronto_hex, uint8_t ports, uint8_t repeats) {
         ir_free_encoded(bin);
         return 0;
     }
-    return ir_send_press("pronto", bin, bin_len, port_mask, parts, NULL);
+    return ir_send_press("pronto", bin, bin_len, port_mask, parts, NULL, 0);
 }
 
 #ifdef TEST_HARNESS
@@ -399,14 +439,15 @@ static int rc5_toggle_take(const char *device_id, const char *keycode) {
  * builds one packet for a remote's press and for an app's, the API's or an activity's fire): the
  * start part, parts repeat parts (ir_press_repeat_parts()), the finish part. held_key NULL: a
  * tap, it returns when the press is out; else the press of that key: the send starts and goes
- * on in the player until the release. name: the tap's key in the player's log. Takes bin. */
+ * on in the player until the release, its repeats waiting for the first hold when wait_hold
+ * (ir_press_waits_for_hold()). name: the tap's key in the player's log. Takes bin. */
 static int ir_send_press(const char *name, uint8_t *bin, size_t bin_len, uint8_t ports, int parts,
-                         const char *held_key) {
+                         const char *held_key, int wait_hold) {
     unsigned job = 0;
-    if (held_key && ir_hold_press(held_key, bin, bin_len, ports, parts, 0, NULL) == 0) return 0;
+    if (held_key && ir_hold_press(held_key, bin, bin_len, ports, parts, 0, wait_hold, NULL) == 0) return 0;
     if (parts > 0) {
         /* the player sends the whole press, so no other send gets between its frames */
-        if (ir_hold_press(held_key ? held_key : name, bin, bin_len, ports, parts, 1, &job) == 0) {
+        if (ir_hold_press(held_key ? held_key : name, bin, bin_len, ports, parts, 1, 0, &job) == 0) {
             return ir_hold_wait_job(job);
         }
         ir_hold_stop_wait(); /* a held key ends for this send */
@@ -445,7 +486,8 @@ static int ir_send_keycode(const char *keycode, uint8_t ports, uint8_t repeats, 
         ir_free_encoded(bin);
         return 0;
     }
-    return ir_send_press(keycode, bin, bin_len, port_mask, parts, held_key);
+    return ir_send_press(keycode, bin, bin_len, port_mask, parts, held_key,
+                         ir_press_waits_for_hold(keycode, press_min_repeats));
 }
 
 /* A keycode given as it is (a G: or Pronto code in POST /api/ir-send, a learned code to test, an

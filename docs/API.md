@@ -972,7 +972,8 @@ it). The command fields are saved with `POST /api/command-save` (3.5) or a `comm
   The three waits are for commands a program sends (API, MQTT, activity sequences); a key pressed
   on a remote is sent without them.
 - `pressMinRepeats` (infrared devices): how many frames a press sends after the first, as the
-  Logitech account's `PressMinRepeats` (5.1, "Frames of a press"). 0 to 20 (a number or numeric
+  Logitech account's `PressMinRepeats` (5.1, "Frames of a press"); at 0 a held key also repeats
+  only from the remote's first hold, as on a stock Hub. 0 to 20 (a number or numeric
   text; a larger value is lowered to 20). `null`, `""` or a negative number removes it, and the
   Hub then uses 3, as a stock Hub does for an account without the value; left out, the stored
   value is kept. A device without it in `devices.json` gets none when the file is loaded (no
@@ -1613,7 +1614,10 @@ command of an HTTP or TCP device that finds their send queue full `503` `"send q
   | Sony (`G:Sony <n> Bit:...`, or Pronto with Sony SIRC timings: a 36 to 42 kHz carrier, a 2.4 ms leader, 12 to 20 bits) | the frame max(N, 3) times: Sony receivers act only on a repeated frame (a Pronto with a once and a repeat sequence: the frame, then max(N, 2) repeat parts) | 3 | 3 | 3 |
   | learned code (`F<carrier>P...S...`) | once, whatever N (it holds every frame of the learned press, 5.2a) | 1 | 1 | 1 |
 
-  A held key sends at least these frames and then repeats until the release. A learned code
+  A held key sends at least these frames and then repeats until the release. At N = 0, and for
+  a learned code, it repeats only once the remote's first `hold` arrives, as a stock Hub does at
+  `min_repeat` 0: a release, or no `hold` within 600 ms of the press, ends it with the frame
+  alone. The `hold_secs` of `send_command` holds from the press and does not wait. A learned code
   goes out once from every route, as its stock record carries no repeats: `POST
   /api/ir-test-learned` (5.2a) and the timings of `POST /api/ir-raw` (5.4) are sent once.
 - **Request by Raw Pronto**:
