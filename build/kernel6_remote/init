@@ -1,0 +1,60 @@
+#!/kernel6/busybox sh
+# /kernel6/init on the remote's UBIFS "data" volume: PID 1 of the Linux 6.18 remote system.
+# The kernel mounts the data volume as / (root=ubi0:data in the DTS bootargs) and runs this.
+#
+# Root file system boot:
+#   /kernel6/rootfs.sqfs   the 6.18 root file system (XZ squashfs, build/build_rootfs6_remote.sh),
+#                          loop-mounted read-only at /kernel6/rom
+#   /kernel6/upper, work   the overlay's writable layer: separate from the stock union's (the
+#                          rest of the data volume, which the stock kernel still uses as is)
+#   then                   pivot to the overlay (the data volume moves to /mnt/data; its data/
+#                          becomes /data in the root file system's rcS), /sbin/init (BusyBox)
+# A waiting /kernel6/rootfs.sqfs.new replaces rootfs.sqfs first; the old one stays as
+# rootfs.sqfs.old and boots when the new one does not mount.
+#
+# Rescue boot (no root file system): a shell on the serial console, plus the USB network
+# (192.168.2.1) and SSH when /kernel6/usb_gadget.sh and /kernel6/dropbearmulti are there.
+K=/kernel6
+B=$K/busybox
+export PATH=$K/bin
+
+$B mkdir -p $K/bin $K/rom $K/upper $K/work $K/root
+$B --install -s $K/bin
+
+if [ -f $K/rootfs.sqfs.new ]; then
+    mv -f $K/rootfs.sqfs $K/rootfs.sqfs.old 2>/dev/null
+    mv -f $K/rootfs.sqfs.new $K/rootfs.sqfs
+    sync
+fi
+rom=0
+for img in $K/rootfs.sqfs $K/rootfs.sqfs.old; do
+    [ -f $img ] && mount -t squashfs -o loop,ro $img $K/rom && { rom=1; break; }
+done
+if [ $rom = 1 ] && mount -t overlay overlay -o lowerdir=$K/rom,upperdir=$K/upper,workdir=$K/work $K/root; then
+    # (no redirection on the exec: the new root's dev/ is empty until rcS mounts devtmpfs, and a
+    # failed redirection ends the shell, PID 1; the kernel opened the console for us already)
+    cd $K/root && mkdir -p mnt/data && pivot_root . mnt/data &&
+        exec /bin/busybox chroot . /sbin/init
+    echo "init: pivot to the root file system failed" > /dev/console
+fi
+
+# rescue
+echo "init: no root file system: rescue shell (USB network 192.168.2.1 and SSH if present)" > /dev/console
+# (empty directories only on the data volume: the stock union merges them with its own)
+mkdir -p /proc /sys /tmp /var /dev/pts
+mount -t proc proc /proc
+mount -t sysfs sys /sys
+mount -t tmpfs tmp /tmp
+mount -t tmpfs var /var
+mount -t devpts devpts /dev/pts
+mkdir -p /var/run /tmp/etc
+# a RAM /etc with a root account for SSH (the data volume's etc/ is the stock union's: no passwd
+# may go there), keeping its dropbear host key
+cp -a /etc/. /tmp/etc/ 2>/dev/null
+echo "root::0:0:root:/home/root:$K/bin/sh" > /tmp/etc/passwd
+mount --bind /tmp/etc /etc
+if [ -f $K/usb_gadget.sh ]; then
+    sh $K/usb_gadget.sh start
+    [ -x $K/dropbearmulti ] && $K/dropbearmulti dropbear -R -p 22
+fi
+exec setsid cttyhack sh

@@ -128,10 +128,12 @@ echo "=== Building the initramfs test image ==="
     echo "file /bin/busybox $BUSYBOX 755 0 0"
     echo "slink /bin/sh busybox 777 0 0"
     echo "file /init $WORK/initramfs-init 755 0 0"
+    echo "file /bin/usb_gadget.sh $WORK/usb_gadget.sh 755 0 0"
     (cd modset && find lib -mindepth 2 -type d | sort | sed 's|^|dir /|; s|$| 755 0 0|')
     (cd modset && find lib -type f | sort | sed "s|.*|file /& $WORK/modset/& 644 0 0|")
 } > initramfs.list
 tr -d '\r' < "$SRC/initramfs_init" > initramfs-init
+tr -d '\r' < "$SRC/usb_gadget.sh" > usb_gadget.sh
 ./scripts/config --set-str INITRAMFS_SOURCE "$WORK/initramfs.list" -e INITRAMFS_COMPRESSION_XZ
 "${MAKE[@]}" olddefconfig > /dev/null
 "${MAKE[@]}" zImage dtbs > build-initramfs.log 2>&1 || { grep -n -m 20 -i "error" build-initramfs.log >&2; exit 1; }

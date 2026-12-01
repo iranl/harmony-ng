@@ -1,0 +1,46 @@
+#!/bin/sh
+# /etc/init.d/rcS of the Linux 6.18 remote root file system (BusyBox init's sysinit, from
+# /etc/inittab). /kernel6/init on the data volume pivoted here: the data volume is /mnt/data.
+#
+# Gives the Harmony-NG remote scripts their stock places (/data = the data volume's data/, as in
+# the stock union), loads the drivers, starts the USB network (192.168.2.1) and SSH with the
+# stock-era keys, then /data/init.sh (remote_ui and its supervisor) as the stock rcS.local did.
+#
+# /mnt/data/kernel6/no-ui  present: no remote_ui (SSH and the serial console only)
+D=/mnt/data
+up() { echo "rcS: [$(cut -d' ' -f1 /proc/uptime) s] $*"; }
+
+mount -t proc proc /proc
+mount -t sysfs sys /sys
+mount -t devtmpfs dev /dev 2>/dev/null
+mkdir -p /dev/pts /dev/shm
+mount -t devpts devpts /dev/pts
+mount -t tmpfs tmp /tmp
+mount -t tmpfs var /var/volatile
+mkdir -p /var/volatile/run /var/volatile/log /var/volatile/lock /var/volatile/tmp
+mount --bind $D/data /data
+up "start ($(uname -r))"
+hostname -F /etc/hostname
+[ -f $D/etc/TZ ] && export TZ="$(cat $D/etc/TZ)"
+
+# kernel behaviour of the stock system (remote/init.sh sets the same; this kernel has no hung
+# task detector)
+echo 1 > /proc/sys/kernel/panic_on_oops
+
+# drivers: keys, accelerometer, touch first, so the input devices are event0, event1, event2 as
+# on the stock kernel (remote_ui finds the touch device by name, the others by number)
+for m in harmony_msp430 harmony_lis3dh harmony_clearpad harmony_tps6507x harmony_ap3156 \
+         harmony_drv2605 harmony_cc2544 harmony_ili9340 tilcdc; do
+    modprobe $m 2>/dev/null || echo "rcS: $m did not load"
+done
+hwclock -s 2>/dev/null
+up "drivers loaded"
+
+sh /etc/usb_gadget.sh start && up "USB network 192.168.2.1"
+# SSH: the stock-era host key and authorized_keys (/home/root is the data volume's)
+dropbear -R -p 22 && up "SSH"
+
+if [ ! -f $D/kernel6/no-ui ] && [ -x /data/init.sh ]; then
+    /data/init.sh start &
+    up "remote_ui started"
+fi
