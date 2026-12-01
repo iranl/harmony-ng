@@ -312,6 +312,7 @@ export class HarmonyAppEventsActions extends HarmonyAppEventsNav {
     document.getElementById('b25ActionType')?.addEventListener('change', () => this.toggleB25ActionFields());
     document.getElementById('b25ApplyBtn')?.addEventListener('click', () => this.applyB25Mapping());
     document.getElementById('b25ClearBtn')?.addEventListener('click', () => this.clearB25Mapping());
+    document.getElementById('b25ClearMapBtn')?.addEventListener('click', () => this.clearAllB25Mappings());
     document.getElementById('b25SaveAllBtn')?.addEventListener('click', () => this.saveAllB25Mappings());
     document.getElementById('b25RunPresetBtn')?.addEventListener('click', () => this.autoMapB25Preset());
     document.getElementById('b25ScanBtn')?.addEventListener('click', () => this.scanB25Remote());
@@ -353,6 +354,7 @@ export class HarmonyAppEventsActions extends HarmonyAppEventsNav {
     document.getElementById('remoteTargetDevice')?.addEventListener('change', () => this.updateRemoteCommandDropdown());
     document.getElementById('remoteApplyBtn')?.addEventListener('click', () => this.applyRemoteMapping());
     document.getElementById('remoteClearBtn')?.addEventListener('click', () => this.clearRemoteMapping());
+    document.getElementById('remoteClearMapBtn')?.addEventListener('click', () => this.clearAllRemoteMappings());
     document.getElementById('remoteSaveAllBtn')?.addEventListener('click', () => this.saveAllRemoteMappings());
     document.getElementById('remotePushRemoteBtn')?.addEventListener('click', () => this.pushRemoteConfiguration());
     document.getElementById('remoteRunPresetBtn')?.addEventListener('click', () => this.autoMapRemotePreset());

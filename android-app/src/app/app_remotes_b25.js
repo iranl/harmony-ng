@@ -301,6 +301,20 @@ export class HarmonyAppRemotesB25 extends HarmonyAppHarmonySearch {
     }
   }
 
+  async clearAllB25Mappings() {
+    const ok = await showConfirm(
+      t('clear_b25_mappings_confirm', 'Clear all button mappings of the Bluetooth remote in the editor? The Hub keeps its map until you save.'),
+      { title: t('clear_remote_mappings', 'Clear Remote Mappings'), okText: t('clear', 'Clear') }
+    );
+    if (!ok) return;
+
+    // Only the editor's copy, keeping the remote's name and address: Save All Mappings writes it
+    this.b25MapData = { ...(this.b25MapData || { remote: { name: 'Homatics B25', bdaddr: '' } }), activities: {} };
+    this.updateB25ButtonStates();
+    this.selectB25Button(this.b25SelectedBtn || 'power', false);
+    showToast(t('b25_map_cleared', 'Mappings cleared in the editor. Save All Mappings to write the change to the Hub.'), 'info');
+  }
+
   autoMapB25Preset() {
     const devId = document.getElementById('b25PresetBtDevice')?.value;
     const actId = document.getElementById('b25ActivitySelect')?.value || '-1';
