@@ -25,6 +25,7 @@ network commands replaced by shell functions. Checks:
 
 from __future__ import annotations
 
+import os
 import pathlib
 import shutil
 import subprocess
@@ -47,6 +48,7 @@ class NetworkManagerScript(unittest.TestCase):
         text = text.replace("/etc/", f"{self.root}/etc/")
         text = text.replace("/var/run/", f"{self.root}/run/")
         text = text.replace("/proc/udc", f"{self.root}/proc_udc")
+        text = text.replace("/sys/class/net", f"{self.root}/sys/class/net")
         # functions only: drop the command dispatch at the end
         text = text[: text.rindex('case "$1" in')]
         self.lib = self.root / "nm_lib.sh"
@@ -133,6 +135,33 @@ class NetworkManagerScript(unittest.TestCase):
             text = (SCRIPTS / name).read_text()
             for word in ("recovery_ap", "hub_portal", "hub_dhcpd", "hub-recovery-ap"):
                 self.assertNotIn(word, text, f"{name} still refers to {word}")
+
+    # ---- find_eth_interface: the USB Ethernet interface (also a USB adapter left as eth0) ----
+
+    def net_if(self, name: str, usb: bool) -> None:
+        dev = self.root / "sys/devices" / ("usb1/1-1/1-1:1.0" if usb else "platform/19000000.eth")
+        dev.mkdir(parents=True, exist_ok=True)
+        if usb:
+            (dev / "bInterfaceClass").write_text("ff\n")
+        net = self.root / "sys/class/net" / name
+        net.mkdir(parents=True, exist_ok=True)
+        (net / "device").symlink_to(os.path.relpath(dev, net))   # relative, as the kernel writes it
+
+    def find_eth(self) -> str:
+        return self.run_sh("is_onboard_eth() { return 1; }\nfind_eth_interface || echo NONE").strip()
+
+    def test_find_eth_usb_adapter_left_as_eth0(self):
+        self.net_if("eth0", usb=True)
+        self.assertEqual(self.find_eth(), "eth0")
+
+    def test_find_eth_onboard_eth0_is_not_usb(self):
+        self.net_if("eth0", usb=False)
+        self.assertEqual(self.find_eth(), "NONE")
+
+    def test_find_eth_renamed_adapter_before_usb_eth0(self):
+        self.net_if("eth0", usb=True)
+        (self.root / "sys/class/net/eth2").mkdir(parents=True)
+        self.assertEqual(self.find_eth(), "eth2")
 
     # ---- USB port mode: a computer at boot keeps the port a USB device ----
 
