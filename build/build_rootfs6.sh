@@ -32,6 +32,20 @@ BB_BUILD="$REPO_ROOT/build/tmp/busybox-1.36.1-mips"
 ROOT_SIZE=$((0x400000))
 STAGE="${STAGE:-$HOME/kbuild6/rootfs}"
 
+# Reproducible images: every time stamp in them is SOURCE_DATE_EPOCH (the caller may set it),
+# else the time of the last commit that changed the Hub system's sources. Two builds of the same
+# sources are then the same bytes, and install_kernel6.py / deploy_hub.py (which compare the Hub's
+# partitions with these images) write nothing when only the build time would differ.
+if [ -z "${SOURCE_DATE_EPOCH:-}" ]; then
+    SOURCE_DATE_EPOCH="$(git -C "$REPO_ROOT" log -1 --format=%ct -- build/kernel6 build/build_kernel6.sh \
+        build/build_rootfs6.sh 2>/dev/null || true)"
+    [ -n "$SOURCE_DATE_EPOCH" ] || SOURCE_DATE_EPOCH="$(date +%s)"
+    [ "$(git -C "$REPO_ROOT" rev-parse --is-shallow-repository 2>/dev/null)" != true ] ||
+        echo "[!] Shallow clone: the image time stamps are HEAD's, not the sources' last change" >&2
+fi
+export SOURCE_DATE_EPOCH
+# mksquashfs (squashfs-tools 4.4 and later) takes the file and image times from it
+
 if [ -n "${HOST_TOOLS:-}" ]; then
     export PATH="$HOST_TOOLS/usr/bin:$PATH"
 fi
@@ -141,8 +155,9 @@ EOF
 echo 'root::0:0:root:/home/root:/bin/sh' > etc/passwd
 echo 'root:x:0:' > etc/group
 echo HarmonyHub > etc/hostname
-# the system version the web UI shows as "Firmware" (hub_info_firmware): kernel release + build day
-echo "$(ls lib/modules | sed -n 1p) ($(date -u +%Y-%m-%d))" > etc/version
+# the system version the web UI shows as "Firmware" (hub_info_firmware): kernel release + the day
+# of SOURCE_DATE_EPOCH (it changes with the sources, not with each build)
+echo "$(ls lib/modules | sed -n 1p) ($(date -u -d "@$SOURCE_DATE_EPOCH" +%Y-%m-%d))" > etc/version
 echo '127.0.0.1 localhost' > etc/hosts
 echo /bin/sh > etc/shells
 printf 'export PATH=/data/harmony/bin:/cache/bin:/usr/sbin:/usr/bin:/sbin:/bin\nexport PS1="\\h:\\w\\$ "\n' > etc/profile
