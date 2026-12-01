@@ -11,7 +11,9 @@ until the new app has every function listed here (task 5.10), then both old UIs 
   whose function is removed stays, with its text struck out and a note. PRs, issues and the
   roadmap name rows by id ("adds 7.2.05 and 7.2.06").
 - **New app**: ☐ until the new app has the function, then `☑ #<PR>` with the PR that brought it,
-  for example `☑ #412`.
+  for example `☑ #412`. A row with several parts (such as 14.01) is ticked once the new app has
+  every part; until then each PR that brings a part names it in the cell, for example
+  `☐ media keys: #412`.
 - **Keep the list true until task 5.10**: a PR that adds, changes or removes a function of the
   legacy UI changes its row (or adds one) in the same PR.
 - **`frontend/`**: ✅ has every part of the row, 🟡 has part of it (the cell says what is
@@ -134,7 +136,7 @@ Legacy: `#view-activity-remote`, `renderActivityRemote`, the remote engine in `r
 
 | ID | Function | Legacy source | `frontend/` | Target | New app |
 |---|---|---|---|---|---|
-| 3.01 | No Hub configured: card with "Scan Network" and "Manage Hubs" | `renderActivityRemote` | ❌ | 7.7 | ☐ |
+| 3.01 | 📱 No Hub configured: card with "Scan Network" and "Manage Hubs" | `renderActivityRemote` | ❌ | 7.7 | ☐ |
 | 3.02 | Hub unreachable: card with "Retry Connection" | `renderActivityRemote` | ❌ | 10.3 | ☐ |
 | 3.03 | Nothing running: one Start button per activity, with its icon | `renderActivityRemote` | ✅ activity chips in the selector bar | 7.1 | ☐ |
 | 3.04 | Header: activity name and icon | `remote/engine_base.js` `render` | ✅ | 7.3 | ☐ |
@@ -149,7 +151,7 @@ Legacy: `#view-activity-remote`, `renderActivityRemote`, the remote engine in `r
 | 3.13 | A saved layout is cleaned of buttons whose device or command no longer exists | `sanitizeGrid`, `loadLayout` | ❌ | 7.3 | ☐ |
 | 3.14 | Hold to repeat: a held volume or channel key repeats; tap vs hold sent to the Hub | `attachHoldToRepeat`, `isRepeatableCommand` | ❌ tap only | 10.1 | ☐ |
 | 3.15 | Commands: every command of the activity's devices, grouped by device, with search | `renderAllCommandsView` | ✅ | 7.3 More keys | ☐ |
-| 3.16 | Keypad: 0 to 9, with a device picker when several devices have numbers | `renderKeypadView` | 🟡 0 to 9 plus Clear and Enter; no picker: the key goes to the first device that takes it | 7.3 | ☐ |
+| 3.16 | Keypad: 0 to 9, with a device picker when several devices have numbers | `renderKeypadView` | 🟡 0 to 9 plus Clear and Enter; no picker: the key goes to the first device that takes it; sends the bare digit, where the legacy keypad takes the device's command named `1`, `number1`, `num1` or `digit1` (the Hub has no alias for digits, so a key saved as `Number1` is not found) | 7.3 | ☐ |
 | 3.17 | Keyboard: virtual keyboard, navigation (D-pad, OK, Back, Home, Menu), media keys, quick shortcuts (previous, next track), text box, Release all | `engine_bt_input.js` `renderKeyboardView` | 🟡 letters, numbers, Esc, Tab, Caps, Shift, Space, Enter, Backspace, navigation, text, Release all; no media keys, no shortcuts | 7.3 | ☐ |
 | 3.18 | Hold to repeat on keyboard keys | `engine_bt_input.js` (`attachHoldToRepeat`) | ❌ | 7.3 | ☐ |
 | 3.19 | When the Bluetooth request fails, a key falls back to the first saved command of the device from a list of names (Back, Return, Exit for Back) | `engine_bt_input.js` `sendKey` | ❌ | 7.3 | ☐ |
@@ -297,7 +299,7 @@ Legacy: `#view-bt-keyboard`, `app/app_bluetooth.js`. `frontend/`: `views/setup/b
 | 9.03 | D-pad and OK, Back, Home, Menu | `index.html` | ✅ | 7.3 | ☐ |
 | 9.04 | Media: volume up and down, mute, play-pause, rewind, forward | `index.html` | ❌ | 7.3 | ☐ |
 | 9.05 | Touchpad with speed (3 to 20), ripple, scroll zone, left, middle, right click, wheel, coordinates | `#btMouseContainer`, `setupBtTouchpad` | 🟡 drag, left and right click only | 7.3 | ☐ |
-| 9.06 | Type text: send, clear | `sendBtDirectText` | ✅ | 7.3 | ☐ |
+| 9.06 | Type text: send, clear | `sendBtDirectText` | 🟡 Send (empties the box), no Clear button | 7.3 | ☐ |
 | 9.07 | Macro script studio: `TEXT`, `KEY`, `WAIT`, delay between keys, run, stop | `runBtMacroScript` | ❌ | ? 7.5 tools | ☐ |
 | 9.08 | Save a macro as a device command | `saveBtMacroCommand` (`/bt/command`) | ❌ | ? 7.5 tools | ☐ |
 | 9.09 | Saved BT devices and macros, delete a macro | `renderBtSavedCommands` (`/bt/delete-command`) | ❌ | ? 7.5 tools | ☐ |
@@ -436,7 +438,7 @@ Legacy: `#view-system`, `app/app_settings_system.js`, `app/app_hubs_network.js`,
 | ID | Function | Legacy source | `frontend/` | Target | New app |
 |---|---|---|---|---|---|
 | 16.01 | Hub name | `#hubCustomNameInput` | ❌ | 7.6 Hub | ☐ |
-| 16.02 | NTP server, time zone (58 zones and auto-detect) | `#hubNtpServerInput`, `#hubTimezoneSelect` | ❌ | 7.6 Hub (NTP: ? 7.6 Hub) | ☐ |
+| 16.02 | Time zone (58 zones and auto-detect) | `#hubTimezoneSelect` | ❌ | 7.6 Hub | ☐ |
 | 16.03 | Front LED (green, amber, red, off) | `#hubLedModeSelect` | ✅ | ? 7.6 Hub | ☐ |
 | 16.04 | mDNS discovery (`_harmony-ng._tcp`) | `#hubMdnsEnabled` | ✅ | 7.6 Network | ☐ |
 | 16.05 | Logitech protocol compatibility | `#hubLegacyEnabled` | ✅ | 7.6 Integrations | ☐ |
@@ -459,6 +461,7 @@ Legacy: `#view-system`, `app/app_settings_system.js`, `app/app_hubs_network.js`,
 | 16.22 | Trigger Home Assistant rediscovery | `rediscoverMqtt` | ❌ | 7.6 Integrations | ☐ |
 | 16.23 | Reboot Hub | `rebootHub` | ✅ | 7.6 Hub | ☐ |
 | 16.24 | Revert to stock: two steps, type `RESET`, progress | `#factoryResetModal`, `setupFactoryResetModal` | ❌ | ? 7.6 System | ☐ |
+| 16.25 | NTP server | `#hubNtpServerInput` | ❌ | ? 7.6 Hub | ☐ |
 
 ## 17. Hub management
 
@@ -494,10 +497,10 @@ Legacy: `#view-hubs` (native app only), `app/app_hubs_network.js`, `app_token.js
 | 19.01 | Health poll; offline after 3 failures; auto-reconnect timer | `pollHubHealth`, `ensureAutoReconnect` | ✅ `utils/connection.js` | 9 | ☐ |
 | 19.02 | Re-check when the app comes back to the foreground | `visibilitychange` | ❌ the health poll only | 9 | ☐ |
 | 19.03 | WebSocket events: `activity_state`, `activity_progress`, `config_changed`, `rf_status`, `bt_status`, `mqtt_status` | `setupWebSocket`, `onLiveState` | ✅ plus `snapshot` | 9 | ☐ |
-| 19.04 | Live refresh that waits while a form is being edited | `isEditingIn`, `redrawWhenEditingEnd` | 🟡 | 9 | ☐ |
+| 19.04 | Live refresh that waits while a form is being edited | `isEditingIn`, `redrawWhenEditingEnds` | 🟡 the button map editor keeps its unsaved changes over a live update, the Bluetooth page keeps the focus of the PIN box; no general wait while a form is edited | 9 | ☐ |
 | 19.05 | Poll the transition when no WebSocket | `pollActivityTransition` | ❌ WebSocket events only | 9 | ☐ |
 | 19.06 | Redraw on language change, keeping the current choice and unsaved form values | `redrawForLanguage`, `redrawKeepingChoice` | 🟡 rebuilds the view; unsaved values are lost | 13 | ☐ |
-| 19.07 | `user` role: only the remote, Devices and activities views; Settings, Network, MQTT, Backup, System, Devices setup, Bluetooth, Remotes and activity editing hidden | `switchTab`, `applyRoleRestrictions` | ❌ | 7.6 Users and access | ☐ |
+| 19.07 | `user` role: only the remote, Devices and activities views; Settings, Network, MQTT, Backup, System, Devices setup, Bluetooth, Remotes and activity editing hidden, and the remote layout's "Save to Hub" (`remote/engine_base.js`) | `switchTab`, `applyRoleRestrictions` | ❌ | 7.6 Users and access | ☐ |
 | 19.08 | Version check against the online release | `checkOnlineVersions` | ❌ | 9 | ☐ |
 | 19.09 | Sign-in state; 401 opens the sign-in dialog | `checkAuthStatus`, `app_token.js` | ✅ | 7.7 | ☐ |
 
@@ -508,21 +511,21 @@ Endpoints the legacy UI calls and `frontend/` never does. Each one is a function
 
 | Endpoint | Used for |
 |---|---|
-| `/api/new-device` | device from a template (7.1) |
-| `/api/device-save`, `/api/command-save` | HTTP and TCP devices and commands (7.4) |
-| `/api/device-net-test`, `/api/device-net-pin-forget` | HTTP and TCP test, pinned TLS key (7.4) |
-| `/api/bt/reconnect` | BT auto-reconnect and delay detection (7.2) |
-| `/api/remote-scan-stop` | stop the B25 scan (10) |
-| `/api/plugins/pull` | pull a plugin's files (15) |
-| `/api/update-channel`, `/api/update-dev-builds` | update channel and development builds (16) |
+| `/api/new-device` | device from a template (7.1.05) |
+| `/api/device-save`, `/api/command-save` | HTTP and TCP devices and commands (7.4.08, 7.4.09) |
+| `/api/device-net-test`, `/api/device-net-pin-forget` | HTTP and TCP test, pinned TLS key (7.4.08) |
+| `/api/bt/reconnect` | BT auto-reconnect and delay detection (7.2.10) |
+| `/api/remote-scan-stop` | stop the B25 scan (10.02) |
+| `/api/plugins/pull` | pull a plugin's files (15.02) |
+| `/api/update-channel`, `/api/update-dev-builds` | update channel and development builds (16.15, 16.16) |
 
 The `frontend/` API client also defines these methods, which the legacy UI calls and no
 `frontend/` view calls: `applyUpdate`, `blastPronto`, `deleteBtCommand`, `deleteCustomIcon`,
 `getBtRemotePairStatus`, `getDeviceCommands`, `getHealth`, `getUiRemoteLayout`, `linkBtDevice`,
 `pairBtRemote`, `pullRfConfig`, `saveBtCommand`, `saveDeviceMqtt`, `saveDevicePower`,
 `saveRemoteMappings`, `saveSystemAction`, `saveUiRemoteLayout`, `testDeviceMqtt`, `testWifi`,
-`uploadCustomIcon`. The legacy UI's `runBtScript` has no counterpart. Its `api/` modules can be
-carried over as they are.
+`uploadCustomIcon`. The legacy UI's `runBtScript` has no counterpart. The `api/` modules of
+`frontend/` can be carried over as they are.
 
 ## 21. Only in `frontend/`
 
@@ -571,6 +574,7 @@ Not reachable in the legacy UI; nothing to port.
 - Handlers for ids `index.html` no longer has: `hubSelectorBtn`, `navItemMore`, `rfPairBtn`
   (the slot cards use `rfPairSlotNBtn`), and the old dashboard's `btnOvSaveMqtt`,
   `btnOvRefreshHub`, `btnOvRebootHub`.
-- API client methods with no caller in the legacy UI: `cancelActivity` (`frontend/` uses it),
-  `unpairBtRemote`, `getExportUrl`.
+- API client methods with no caller in the legacy UI: `cancelActivity` and `fetchExportText`
+  (`frontend/` uses both), `unpairBtRemote`, `getExportUrl`, `getIconsArchive`, `getWebUiHtml`,
+  `ping`, `sendDeviceCommand`.
 - The drawer target `firmware` in `applyRoleRestrictions` has no view.
