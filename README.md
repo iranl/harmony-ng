@@ -1,6 +1,6 @@
 # Harmony-NG
 
-Independent, open-source local control firmware and companion suite for the **Logitech Harmony Hub**, the **Harmony touchscreen remotes** (Elite, Ultimate, Ultimate One, Ultimate Home, 950, Touch), **Harmony Companion**, and **Harmony Smart Control** remotes. Restores full universal remote and smart home functionality with zero cloud dependency after Logitech's end-of-life (EOL).
+Independent, open-source local control firmware and companion suite for the **Logitech Harmony Hub**, the **Harmony touchscreen remotes** (Elite, Ultimate, Ultimate One, Ultimate Home, 950, Touch), **Harmony Companion**, and **Harmony Smart Control** remotes. Restores the core universal remote and smart home functions locally, with zero cloud dependency, after Logitech's end-of-life (EOL).
 
 Harmony-NG 4.0.0 brings a **custom modern Linux 6.18 LTS kernel**, upstream wireless with **WPA3-Personal (SAE)**, **USB Wi-Fi 5 (5 GHz)** support, upstream USB Ethernet drivers, a shared C library, and local control extended through community plugins and Home Assistant MQTT integration.
 
@@ -123,7 +123,7 @@ The table below details every major functional component for both the **Harmony 
 | **Ethernet Subsystem** | **Zero / Unsupported**: No Ethernet hardware on standard Hub; Pro 2400 locked to factory network configuration. | **Native In-Tree USB Host & Ethernet**: High-Speed (480 Mbps) USB 2.0 host controller probed natively via Device Tree on Linux 6.18 (retiring legacy `/dev/mem` `register_ehci` hacks). Upstream kernel drivers (Realtek RTL8152/8153, ASIX, CDC-Ethernet), no `eth_fix` needed. |
 | **IR Transmission** | **HAL Subsystem**: Closed-source `hal` binary driving proprietary I2S kernel driver, restricted to fixed cloud database code sets. | **Own I2S IR Engine**: Own kernel driver (`harmony_i2s.c`) and userspace engine (`ir_i2s.c` / `ir_encoder.c`). Supports raw Pronto hex, Harmony raw timings, NEC family, Sony, RC5, RC5x, Sharp, Samsung, Toshiba, GoVideo, Roku, Saitek, Cambridge, and Sky 28 Bit keycodes across Port 1, Port 2, or front blaster. Hardware learning receiver with one-shot and continuous capture modes. |
 | **Bluetooth Engine** | **BlueZ 4 Stack**: Legacy BlueZ daemon with heavy D-Bus overhead, prone to random disconnections and pairing drops. | **BlueKitchen BTstack**: Exclusive `HCI_CHANNEL_USER` socket access, persistent pairing table, media keys, and automatic reconnect scripts. |
-| **RF Remote Engine** | **Proprietary eQuad Protocol**: Managed by `hal_hub` via `/dev/rfspi`. Locked to stock remote pairings and cloud IDs. | **Clean-Room CC2544 Driver**: Direct `/dev/rfspi` SPI Report `0x12` & `0x20` framing with ACK tracking, dynamic pairing, instantaneous bidirectional synchronization across **6 RF remote slots** (touchscreen remotes, Companion, Smart Control), with MQTT event mirroring. |
+| **RF Remote Engine** | **Proprietary eQuad Protocol**: Managed by `hal_hub` via `/dev/rfspi`. Locked to stock remote pairings and cloud IDs. | **Own CC2544 Driver**: Direct `/dev/rfspi` SPI Report `0x12` & `0x20` framing with ACK tracking, dynamic pairing, instantaneous bidirectional synchronization across **6 RF remote slots** (touchscreen remotes, Companion, Smart Control), with MQTT event mirroring. |
 | **Activity Orchestration** | **Rigid Cloud Sequences**: Static power macros compiled in the cloud. Out-of-sync devices require stepping through mobile "Fix It" wizards. | **Stateful C Orchestrator**: `orchestrator.c` builds each switch from the leaving and entering activities, manages device interlocks, step queues, power delays, hold actions, and emits live WebSocket and MQTT progress feeds. |
 | **Smart Home & Automation** | **Cloud Skill & Deprecated XMPP**: Local XMPP blocked in firmware v4.15.206. Cloud skills face deprecation. | **Native Bidirectional MQTT**: Built-in MQTT client with Home Assistant MQTT Auto-Discovery (activity `select`, `sensor`, and `button` entities). Full REST & WebSocket API, mDNS discovery (`_harmony-ng._tcp`), and an optional Logitech protocol layer (port 8088 with SSDP). |
 | **C Library & Updates** | **uClibc 0.9.30.1**: Shared vendor C library; firmware updates from Logitech servers only. | **Shared C library**: the binaries link the root file system's shared uClibc-ng (1.0.24, Bootlin 2017.05 toolchain) instead of each carrying a static copy; BusyBox 1.36.1 in the root file system; Ed25519-signed OTA updates (stable and beta; nightly, pull request and branch builds signed with a development key). |
@@ -201,7 +201,8 @@ Harmony-NG restores the core of the stock functions locally and adds plugins, MQ
      - **Android TV / Google TV**: IP remote protocol.
      - **Samsung TV, LG webOS, Sony Bravia**: TV control over the local network.
      - **Roku ECP**: keypresses over ECP (the address is entered).
-     - **PlayStation 5 Wake / Switch 2 Wake**: wake over Bluetooth, also from power-off.
+     - **PlayStation 5 Wake**: wake over Bluetooth, also from power-off.
+     - **Switch 2 Wake**: wake from sleep over Bluetooth LE.
      - **Wake-on-LAN**.
    - Sockets and runtime logs reside in RAM tmpfs with zero internal flash wear. See [Plugin Architecture & Guide](docs/PLUGINS.md) and the [harmony-ng-plugins repository](https://github.com/iranl/harmony-ng-plugins).
 
@@ -265,7 +266,7 @@ Harmony-NG supports all major Logitech Harmony physical remotes:
 ├── build/                  # Cross-compilation toolchains, build, and deploy scripts
 │   ├── kernel6/            # Linux 6.18 LTS port: Device Tree, drivers, config, scripts
 │   │   ├── ar9330_logitech_harmony-hub.dts # Hub Device Tree source
-│   │   ├── drivers/        # In-tree drivers (harmony_cc2544, harmony_i2s, harmony_pimento)
+│   │   ├── drivers/        # Own drivers (harmony_cc2544, harmony_i2s, harmony_pimento)
 │   │   ├── harmony_hub.config # Linux 6.18 kernel configuration
 │   │   ├── init.c          # The kernel image's /init: mounts the root file system, starts rc.sh
 │   │   └── rc.sh           # Linux 6.18 PID 1 init and fallback shell script
@@ -292,8 +293,8 @@ Harmony-NG supports all major Logitech Harmony physical remotes:
 │   ├── OFFLINE_UNBRICK_AND_ROOT_GUIDE.md # Recovery, UART, and SPI flash guide
 │   ├── ROADMAP.md          # What is done and what is open
 │   ├── DEV_BUILDS.md       # Development builds over OTA (nightly, pull requests, branches)
-│   ├── UI_DESIGN.md        # Web UI design
-│   ├── UI_INVENTORY.md     # Web UI pages and controls
+│   ├── UI_DESIGN.md        # Design draft of the new app (web, Android, iOS, desktop; not implemented)
+│   ├── UI_INVENTORY.md     # Legacy web UI inventory: the parity checklist for roadmap phase 5
 │   └── TRANSLATIONS.md     # Web UI languages: keys, checks, machine translations to check
 ├── drivers/windows/rndis/  # Windows RNDIS driver package for the remote's USB network
 ├── remote/                 # Remote userspace binaries and deployment tools
@@ -349,7 +350,7 @@ Building requires Linux (or WSL2) and two Bootlin toolchains extracted into `bui
 | Hub, MIPS32 big-endian | `https://toolchains.bootlin.com/downloads/releases/toolchains/mips32/tarballs/mips32--uclibc--stable-2017.05-toolchains-1-1.tar.bz2` | `a75aeb0f82eaeaf1989a7dfdf80219486b5ed1470c29c6f253fbcf824922c29f` |
 | Remote, ARMv5 EABI | `https://toolchains.bootlin.com/downloads/releases/toolchains/armv5-eabi/tarballs/armv5-eabi--uclibc--stable-2017.05-toolchains-1-1.tar.bz2` | `9afe6d92b2fdb5eee75c90f776374d19aa1203d5679651b289a4030dc9982036` |
 
-Both are Buildroot 2017.05 with gcc 5.4.0 and uClibc-ng 1.0.24; the binaries link that C library as a shared library from the root file system. Later uClibc-ng releases fixed resolver flaws listed in public advisories for 1.0.24 (among them CVE-2021-43523 and CVE-2022-30295); the Hub resolves the MQTT broker and NTP server names with it. A newer toolchain has to keep kernel headers old enough for the remote (2.6.37). The binaries kept in the repository (SSH servers) are listed in `tools/bin/README.md`.
+Both are Buildroot 2017.05 with gcc 5.4.0 and uClibc-ng 1.0.24. The Hub binaries link it as a shared library from the root file system; the remote binaries and the rescue `hub_util` carry a static copy. Later uClibc-ng releases fixed resolver flaws listed in public advisories for 1.0.24 (among them CVE-2021-43523 and CVE-2022-30295); the Hub resolves the MQTT broker and NTP server names with it. A newer toolchain has to keep kernel headers old enough for the remote (2.6.37). The binaries kept in the repository (SSH servers) are listed in `tools/bin/README.md`.
 
 The Linux 6.18 kernel and root file system also need on the build host: `mips-linux-gnu-gcc` (gcc-mips-linux-gnu), flex, bison, bc, xz, `mkimage` (u-boot-tools) and `mksquashfs` (squashfs-tools), plus the kernel tarball at `~/kbuild6/linux-6.18.65.tar.xz` (or `KERNEL_TARBALL=`), which `build_kernel6.sh` does not download. Build in this order (the one of `build/ci_build_all.sh`):
 
@@ -366,9 +367,9 @@ The Linux 6.18 kernel and root file system also need on the build host: `mips-li
 LINK=static ./build/compile_all.sh util
 
 # 4. The parts of the root file system, then the kernel and the root file system images
-./build/build_busybox.sh mips && ./build/build_minimal_dropbear.sh && ./build/build_wpa_supplicant.sh
-./build/build_bluez_tools.sh && ./build/build_e2fsprogs.sh
-./build/build_kernel6.sh && ./build/build_rootfs6.sh
+./build/build_busybox.sh mips && ./build/build_minimal_dropbear.sh && bash build/build_wpa_supplicant.sh
+bash build/build_bluez_tools.sh && bash build/build_e2fsprogs.sh
+bash build/build_kernel6.sh && bash build/build_rootfs6.sh
 
 # 5. The web UI into payload/www, gzipped as the Hub serves it
 #    (legacy = android-app/, the default; new = frontend/; run "npm install" in that folder first)
@@ -389,7 +390,7 @@ Options: `--ui legacy|new` (default `legacy`), `--webui-only`, `--reboot` (defau
 
 ```bash
 python -m pip install pyyaml aioharmony==1.0.8
-./tests/run_mock_suite.sh     # firmware tests
+bash tests/run_mock_suite.sh  # firmware tests
 ./tests/run_host_tools.sh     # host tools tests
 ```
 
@@ -465,7 +466,9 @@ This project was originally inspired by and based on the foundational research a
 - **Dropbear**: MIT/X11-style license (Matt Johnston).
 - **BearSSL**: MIT License (Thomas Pornin).
 - **uClibc-ng**: LGPL-2.1.
-- **wpa_supplicant**: BSD license (Jouni Malinen and contributors), built with wolfSSL (GPL-2.0).
+- **wpa_supplicant**: BSD license (Jouni Malinen and contributors), built with wolfSSL (GPL-2.0) and OpenWrt's libnl-tiny (LGPL-2.1).
+- **wireless-regdb**: ISC license (the regulatory database in the root file system).
+- **linux-firmware**: the USB Wi-Fi adapters' firmware files, each under its own redistribution licence (see the `WHENCE` file of linux-firmware).
 - **GPL-2.0 parts in the release**: the Linux kernel and the three own drivers (`build/kernel6/drivers`), BusyBox, the BlueZ tools and `mke2fs` (e2fsprogs). Where their sources are: [`build/vendor/README.md`](build/vendor/README.md) and the build scripts in `build/`.
 
 ### Trademark Disclaimer
