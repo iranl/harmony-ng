@@ -13,11 +13,16 @@ What it does depends on what the Hub runs:
                           and, when the data partition is still short of room, the other files a
                           deploy puts back (web UI, icons), stages the root file system image
                           in the data partition (the rescue BusyBox too when it fits, else after
-                          the first boot), writes the 6.18 kernel and restarts.
+                          the first boot), empties /cache but its BusyBox (the 6.18 system makes
+                          a new one; the kernel image is staged there), writes the 6.18 kernel
+                          and restarts.
   6.18, old flash layout  the switch to one data partition (stock data + cache): stages the
   (a "cache" partition)   image and the boot flags in the data partition, writes the kernel and
                           restarts. Everything else in /cache goes (a deploy puts it back).
-  6.18                    an update: kernel, root file system image, rescue scripts.
+  6.18                    an update: kernel, root file system image, rescue scripts. The kernel
+                          and root partitions are read and compared with the images first: what
+                          they already hold is not written again (and nothing at all, no restart,
+                          when both match and no failed kernel write is marked); --force writes both.
 
 The kernel's init then does the rest at the restart (build/kernel6/init.c): it erases the old
 cache file system once, moves the staged files (cache-import/ at the data partition's top) into
