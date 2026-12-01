@@ -1019,7 +1019,13 @@
     "numpad_hint",
     "numpad_dash_title",
     "quick_map_numbers_desc",
-    "run_numpad_preset"
+    "run_numpad_preset",
+    "log_level_title",
+    "log_level_desc",
+    "log_level_default",
+    "log_level_dev",
+    "log_level_debug",
+    "log_level_quiet"
   ],
   "fr": [
     "map_action_help",
@@ -2037,7 +2043,13 @@
     "numpad_hint",
     "numpad_dash_title",
     "quick_map_numbers_desc",
-    "run_numpad_preset"
+    "run_numpad_preset",
+    "log_level_title",
+    "log_level_desc",
+    "log_level_default",
+    "log_level_dev",
+    "log_level_debug",
+    "log_level_quiet"
   ],
   "nl": [
     "map_action_help",
@@ -3058,7 +3070,13 @@
     "numpad_hint",
     "numpad_dash_title",
     "quick_map_numbers_desc",
-    "run_numpad_preset"
+    "run_numpad_preset",
+    "log_level_title",
+    "log_level_desc",
+    "log_level_default",
+    "log_level_dev",
+    "log_level_debug",
+    "log_level_quiet"
   ],
   "es": [
     "map_action_help",
@@ -4079,7 +4097,13 @@
     "numpad_hint",
     "numpad_dash_title",
     "quick_map_numbers_desc",
-    "run_numpad_preset"
+    "run_numpad_preset",
+    "log_level_title",
+    "log_level_desc",
+    "log_level_default",
+    "log_level_dev",
+    "log_level_debug",
+    "log_level_quiet"
   ],
   "it": [
     "map_action_help",
@@ -5100,6 +5124,12 @@
     "numpad_hint",
     "numpad_dash_title",
     "quick_map_numbers_desc",
-    "run_numpad_preset"
+    "run_numpad_preset",
+    "log_level_title",
+    "log_level_desc",
+    "log_level_default",
+    "log_level_dev",
+    "log_level_debug",
+    "log_level_quiet"
   ]
 }

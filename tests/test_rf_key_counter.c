@@ -107,6 +107,8 @@ static int count_lines_with(const char *log, const char *needle) {
 }
 
 int main(void) {
+    /* the BUTTON_PRESS lines this test counts are developer-level lines (hub_log.h) */
+    g_log_level = LOG_LEVEL_DEV;
     /* hub_rf logs to stdout: keep it in a file to read the lines back */
     char log_path[] = "/tmp/rfkeycntXXXXXX";
     int log_fd = mkstemp(log_path);

@@ -348,18 +348,23 @@ fi
 
 # 6. Unified Hub Daemon and Services Supervisor (hub_usbwifi, hub_daemon, hub_btstack, hub_rf, cap_log)
 # Consolidates all daemons into 1 supervisor loop saving ~1.2 MB RAM compared to 5 subshells.
-# Log cap: logs live in tmpfs (RAM on 32 MB Hub). A log over 64 KB is cut (last 16 KB kept in <log>.1).
+# Log cap: logs live in tmpfs (RAM). At the default levels (0, 1) a log over 64 KB is cut and its
+# last 16 KB kept in <log>.1; at Developer and Debug (hub_log.h), which print a line per key, 256 KB
+# and 64 KB.
 cap_log() {
   [ -f "$1" ] || return 0
+  _max=65536; _keep=16
+  if [ -f /data/harmony/debug_logging.conf ]; then _max=262144; _keep=64; fi
+  case "$(cat /data/harmony/config/log_level 2>/dev/null)" in 2|3) _max=262144; _keep=64 ;; esac
   _sz=$(wc -c < "$1" 2>/dev/null)
   [ -n "$_sz" ] || _sz=0
-  if [ "$_sz" -gt 65536 ] 2>/dev/null; then
-    # keep the last 16 KB in <log>.1, then truncate in place. Without dd (only the extended
+  if [ "$_sz" -gt "$_max" ] 2>/dev/null; then
+    # keep the last _keep KB in <log>.1, then truncate in place. Without dd (only the extended
     # BusyBox has it) no tail is kept: a copy of the whole log doubled the RAM it took. The
     # stock ash has no "command" builtin, so dd is simply tried.
-    dd if="$1" of="$1.1" bs=1024 skip=$(( _sz / 1024 - 16 )) 2>/dev/null || rm -f "$1.1"
+    dd if="$1" of="$1.1" bs=1024 skip=$(( _sz / 1024 - _keep )) 2>/dev/null || rm -f "$1.1"
     : > "$1"
-    echo "$(date) log capped: was ${_sz} bytes, last 16 KB in $1.1" >> "$1"
+    echo "$(date) log capped: was ${_sz} bytes, last ${_keep} KB in $1.1" >> "$1"
   fi
 }
 

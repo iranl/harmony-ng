@@ -135,6 +135,9 @@ Returns Linux system uptime, CPU load average, kernel version, RAM breakdown, an
     "mem_available_kb": 73728,
     "swap_total_kb": 16384,
     "swap_free_kb": 16384,
+    "log_level": 1,
+    "log_level_name": "default",
+    "debug_logging": false,
     "network_details": "=== Network Interfaces (/proc/net/dev) ===\n..."
   }
   ```
@@ -297,8 +300,19 @@ Returns tail (up to 12KB) of requested daemon or system log.
   }
   ```
 
+**Log levels.** One scale for hub_daemon and hub_rf (`payload/source/hub_log.h`), set with the
+`log_level` action of `POST /system` (1.10) or the legacy UI: `0` errors and warnings, `1` default
+(start and stop, activity switch steps and who asked for them, links, errors; no line per key), `2`
+developer (also a line per key press, battery reports, MQTT and HBUS details), `3` debug (also the
+radio frames and sync requests of hub_rf, and the debug flag below). hub_btstack only follows the
+debug flag. `init.sh` cuts `/tmp/harmony-init.log` and `/tmp/harmony-network.log` at 64 KB and keeps
+the last 16 KB in `<log>.1` at levels 0 and 1, at 256 KB keeping 64 KB at levels 2 and 3;
+`GET /api/logs` adds the end of `<log>.1` when the live file holds less than 12 KB.
+
 **Debug logs.** While `/data/harmony/debug_logging.conf` (or `/data/harmony/bt_remote_debug`)
-exists on the Hub, two more logs are written. `touch` the file over SSH to turn them on and `rm` it
+exists on the Hub, two more logs are written. The file is level 3: saving level 3 makes it, a
+lower level removes it, and a file made by hand wins over the saved level when hub_daemon or
+hub_rf start. `touch` the file over SSH to turn them on and `rm` it
 to turn them off; no restart is needed. Both are in RAM (`/tmp`, gone after a reboot) and are not
 served by `/api/logs`: read them over SSH.
 - `/tmp/bt_sent.log`: one line per Bluetooth command that `hub_daemon` hands to `hub_btstack`
@@ -444,6 +458,13 @@ Answers of the actions below:
   `{"ok": true}` also when MQTT is off or `topic` is empty, so it does not tell whether anything
   was published.
 - A fifth action, `auth`, turns authentication on or off and sets the admin account (11.6).
+- `log_level`: `logLevel` is `0` to `3` or its name (`error`, `default`, `developer`, `debug`;
+  `quiet` for `0`). It is saved in `/data/harmony/config/log_level`, applied to hub_daemon at once
+  and sent to hub_rf. Answers `{"ok": true, "log_level": 2, "log_level_name": "developer",
+  "debug_logging": false, "rf_applied": true}` (`rf_applied` false when hub_rf did not take it; it
+  reads the saved level when it starts). Any other value: `400`, nothing changes. Without
+  `logLevel` the action only reads the level (no `rf_applied`). The old action `debug_logging` with
+  `debugLogging` true or false sets level 3 or 1. `500` when the file cannot be written.
 - An unknown or missing `action` answers `200` `{"ok": true}` and does nothing.
 
 #### `POST /api/system-action` or `POST /system`
@@ -2043,8 +2064,9 @@ Other `hub_rf` routes:
 - `GET` or `POST /api/rf/pull-config?slot={1..6}`: asks the remote to send its settings back
   (`RF_MSG_CONFIG_PULL_REQ`). `{"status":"pull_requested","slot":1,"ok":true}`; `400` for a
   Companion slot, `409` during an RF OTA.
-- `GET` or `POST /api/rf/log-level?level={0..3}`: sets `hub_rf`'s log level (3 = debug) until it
-  restarts; without `level` it only reports it. `{"log_level":1,"ok":true}`.
+- `GET` or `POST /api/rf/log-level?level={0..3}`: `POST` sets `hub_rf`'s log level (the scale of
+  1.7, a name is taken too) until it restarts, without saving it: hub_daemon saves the level
+  (`log_level` action, 1.10). `GET`, or no `level`, only reports it. `{"log_level":1,"ok":true}`.
 - `GET` or `POST /api/rf/push-icon?id=<id>&type=<type>&slot={0..6}`: sends a custom icon to the
   remote (slot `0` or none: every paired remote). `id` and `type` are 1 to 19 characters of
   `A-Z a-z 0-9 _ -` (`400` otherwise; `type` defaults to `activity`). The transfer runs in the

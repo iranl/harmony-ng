@@ -4550,14 +4550,14 @@ harmony_send_command:
         <form id="systemDebugForm" onsubmit="return false;" style="margin-top: 8px;">
           <label style="display: flex; flex-direction: column; gap: 6px;">
             <select id="sysLogLevelSelect" name="logLevel" class="form-control" style="max-width: 320px;">
-              <option value="1" data-i18n="log_level_default">Default (Quiet - Recommended)</option>
-              <option value="2" data-i18n="log_level_dev">Developer (Diagnostics & Flow)</option>
+              <option value="1" data-i18n="log_level_default">Default (Recommended)</option>
+              <option value="2" data-i18n="log_level_dev">Developer (Diagnostics &amp; Flow)</option>
               <option value="3" data-i18n="log_level_debug">Debug (Verbose Packet Traces)</option>
-              <option value="0" data-i18n="log_level_quiet">Quiet (Errors & Warnings Only)</option>
+              <option value="0" data-i18n="log_level_quiet">Errors &amp; Warnings Only</option>
             </select>
           </label>
           <div class="actions" style="margin-top: 10px;">
-            <button id="btnSaveDebug" type="button" class="btn btn-sm btn-primary" data-i18n="save_logging">Save Logging
+            <button id="btnSaveDebug" type="button" class="btn btn-sm btn-primary" disabled data-i18n="save_logging">Save Logging
               Setting</button>
             <span id="sysDebugStatus" class="subtle" style="margin-left: 8px;"></span>
           </div>

@@ -31,7 +31,7 @@ uint8_t g_fw_version = 0;
 volatile bool g_pairing_mode = false;
 volatile bool g_config_push_running = false;
 uint8_t g_config_version = 1;
-int g_log_level = LOG_LEVEL_WARN; /* LOG_LVL_DEFAULT (1) */
+int g_log_level = LOG_LEVEL_INFO; /* hub_log.h LOG_LVL_DEFAULT */
 int g_debug_logging = 0;
 
 remote_battery_t g_remote_batteries[MAX_PAIRED_REMOTES];

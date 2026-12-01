@@ -497,13 +497,13 @@ void *api_server_worker(void *arg) {
                     write(cli, res, rlen);
                 }
             } else if (route_is(buf, "GET /api/rf/log-level") || route_is(buf, "POST /api/rf/log-level")) {
+                /* POST applies a level until hub_rf restarts; hub_daemon saves the level (hub_log.h) */
                 char lv[8];
-                if (query_param(buf, "level", lv, sizeof(lv))) {
-                    int lvl = atoi(lv);
-                    if (lvl >= 0 && lvl <= 3) {
+                if (route_is(buf, "POST /api/rf/log-level") && query_param(buf, "level", lv, sizeof(lv))) {
+                    int lvl = hub_log_parse_level(lv);
+                    if (lvl >= 0) {
                         g_log_level = lvl;
                         g_debug_logging = (g_log_level >= LOG_LEVEL_DEBUG);
-                        hub_log_save_level(g_log_level);
                     }
                 }
                 char res[128];

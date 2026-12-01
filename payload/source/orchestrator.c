@@ -10,7 +10,7 @@
 #include "hub_log.h"
 
 #define ORCH_LOG(fmt, ...) do { \
-    if (g_log_level >= LOG_LVL_DEV || g_dry_run) { \
+    if (g_log_level >= LOG_LVL_DEFAULT || g_dry_run) { \
         printf("[*] " fmt "\n", ##__VA_ARGS__); \
         fflush(stdout); \
     } \
@@ -236,7 +236,7 @@ static void orch_check_current_known(void) {
     if (strcmp(cur, ORCH_POWEROFF_ID) == 0 || activity_known(cur)) return;
     pthread_mutex_lock(&g_act_lock);
     if (!orch_is_busy() && strcmp(g_current_act, cur) == 0) {
-        LOG_WARN("Orch: activity %s is no longer configured, now PowerOff", cur);
+        HUB_LOG_WARN("Orch: activity %s is no longer configured, now PowerOff", cur);
         snprintf(g_current_act, sizeof(g_current_act), "%s", ORCH_POWEROFF_ID);
         save_current_activity(g_current_act); /* writes /tmp/current_activity too */
         set_state(ORCH_STATE_IDLE);
@@ -272,7 +272,7 @@ int orch_init(void) {
     /* The saved activity may no longer exist (deleted, or a restored configuration without it):
      * staying "running" in it left a power off with nothing to send */
     if (!activity_known(g_current_act)) {
-        LOG_WARN("Orch: saved activity %s is not configured, starting as PowerOff", g_current_act);
+        HUB_LOG_WARN("Orch: saved activity %s is not configured, starting as PowerOff", g_current_act);
         snprintf(g_current_act, sizeof(g_current_act), "%s", ORCH_POWEROFF_ID);
     }
     write_activity_mirror(g_current_act);
@@ -533,7 +533,7 @@ static size_t orch_take_pending_tail(orch_step_t *out, size_t max) {
     }
     for (size_t i = 0; i < cnt; i++) {
         if (!g_bg_queue[idx[i]].executed) {
-            LOG_WARN("Orch: no room for the tail step '%s' of the last switch, dropped",
+            HUB_LOG_WARN("Orch: no room for the tail step '%s' of the last switch, dropped",
                      g_bg_queue[idx[i]].step.description);
             g_bg_queue[idx[i]].executed = 1;
         }
@@ -698,10 +698,10 @@ static int execute_step(const orch_step_t *step) {
     }
     if (rc == HW_ERR_QUEUE_FULL) {
         /* called from orch_tick under the queue lock, which every write of g_target_act holds */
-        LOG_WARN("Orch: activity '%s' step '%s' lost: the HTTP/TCP send queue is full (device '%s', command '%s')",
+        HUB_LOG_WARN("Orch: activity '%s' step '%s' lost: the HTTP/TCP send queue is full (device '%s', command '%s')",
                  g_target_act, step->description, step->device_id, step->command_name);
     } else if (rc != 0) {
-        LOG_WARN("Orch: step '%s' not sent (device '%s', command '%s', result %d)", step->description,
+        HUB_LOG_WARN("Orch: step '%s' not sent (device '%s', command '%s', result %d)", step->description,
                  step->device_id, step->command_name, rc);
         if (rc > 0) rc = -rc;
     }
@@ -874,13 +874,12 @@ static int orch_tick_locked(void) {
     orch_state_t reached_state = g_state;
     pthread_mutex_unlock(&g_act_lock);
     clear_activity_target();
-    LOG_NOTICE("Orch: switched to activity '%s'", reached);
 
     if (g_progress_cb) {
         g_progress_cb(reached, reached_state, 0, 0, "Transition completed", 0, g_failed_steps, g_cb_user_data);
     }
     if (g_failed_steps > 0) {
-        LOG_WARN("Orch: %d step(s) of the switch to %s could not be sent", g_failed_steps, reached);
+        HUB_LOG_WARN("Orch: %d step(s) of the switch to %s could not be sent", g_failed_steps, reached);
     }
     if (g_recheck_current && g_bg_len == 0) {
         g_recheck_current = 0;
@@ -1089,7 +1088,6 @@ static int switch_activity_locked(const char *target_activity_id, int dry_run,
      * target takes it for a Help re-send, and lets a layer come on (rf_keymap.c) */
     write_activity_target(target_activity_id);
     note_activity_switch();
-    LOG_NOTICE("Orch: switching to activity '%s'", target_activity_id);
     if (strcmp(target_activity_id, ORCH_POWEROFF_ID) == 0) {
         hub_send_btstack_cmd("stop_reconnect\n");
     }

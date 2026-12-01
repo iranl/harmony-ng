@@ -76,6 +76,23 @@ def main():
         st, info = h.http_get("/api/system-info")
         check(info.get("log_level") == 1, "GET /api/system-info confirms log_level 1")
 
+        # 6. The names the API returns are accepted
+        st, resp = h.http_post("/system", {"action": "log_level", "logLevel": "developer"})
+        check(st == 200 and resp.get("log_level") == 2, "logLevel 'developer' sets 2", f"got {st} {resp}")
+
+        # 7. Values outside 0..3 are refused and change nothing
+        for bad in ("abc", 9, -1, 1.5, "4"):
+            st, resp = h.http_post("/system", {"action": "log_level", "logLevel": bad})
+            check(st == 400, f"logLevel {bad!r} refused with 400", f"got {st} {resp}")
+        st, info = h.http_get("/api/system-info")
+        check(info.get("log_level") == 2, "refused values left level 2", f"got {info.get('log_level')}")
+
+        # 8. No value is a read
+        st, resp = h.http_post("/system", {"action": "log_level"})
+        check(st == 200 and resp.get("log_level") == 2 and "rf_applied" not in resp, "no value reads the level", f"got {st} {resp}")
+        with open(cfg_path) as f:
+            check(f.read().strip() == "2", "no value left the file at 2")
+
     if failed:
         print("[-] %d checks failed" % failed)
         sys.exit(1)

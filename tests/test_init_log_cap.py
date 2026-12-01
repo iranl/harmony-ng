@@ -4,7 +4,7 @@
 The block after "# 9. Log cap" runs with sh in a sandbox: /tmp is moved under a temporary
 root, the loop runs in the foreground, and a sleep stub sets the stop flag on its second
 call, so exactly one pass runs. harmony-init.log and harmony-network.log start at 2 MB
-each; both must end below the cap, and <log>.1 must hold only the last 64 KB (it held a copy of
+each; both must end below the cap, and <log>.1 must hold only the last 16 KB (it held a copy of
 the whole log, because the Hub's ash has no "command" builtin). Without dd no tail is kept.
 """
 

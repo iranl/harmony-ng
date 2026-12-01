@@ -1,6 +1,7 @@
 #define _GNU_SOURCE
 #include "rf_keymap.h"
 #include "hub_key_channel.h"
+#include "hub_log.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -654,7 +655,7 @@ static void run_remote_button(uint8_t slot, const char *button_name, const char 
         held_key_t *h = held_for_frame_unlocked(slot, button_name, ts_ms);
         if (h) {
             if (h->dev[0] && h->cmd[0]) {
-                printf("[*] RF Dispatch: IR/BT send -> dev=%s cmd=%s action=%s\n", h->dev, h->cmd, action_state);
+                HUB_LOG_DEV("RF Dispatch: IR/BT send -> dev=%s cmd=%s action=%s", h->dev, h->cmd, action_state);
                 snprintf(out_dev, out_dev_len, "%s", h->dev);
                 snprintf(out_cmd, out_cmd_len, "%s", h->cmd);
             }
@@ -771,7 +772,7 @@ static void run_remote_button(uint8_t slot, const char *button_name, const char 
     pthread_mutex_unlock(&g_map_lock);
 
     if (sends) {
-        printf("[*] RF Dispatch: IR/BT send -> dev=%s cmd=%s action=%s\n", dev_id_buf, cmd_buf, action_state ? action_state : "press");
+        HUB_LOG_DEV("RF Dispatch: IR/BT send -> dev=%s cmd=%s action=%s", dev_id_buf, cmd_buf, action_state ? action_state : "press");
         snprintf(out_dev, out_dev_len, "%s", dev_id_buf);
         snprintf(out_cmd, out_cmd_len, "%s", cmd_buf);
     } else if (is_press && (strcmp(act_type_buf, "activity_start") == 0 || strcmp(act_type_buf, "change_activity") == 0) && target_act_id_buf[0]) {

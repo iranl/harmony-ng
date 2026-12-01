@@ -31,9 +31,11 @@ static inline int rf_create_thread(pthread_t *th, size_t stack_size, void *(*sta
 #include "remote_slots.h"
 #define MAX_PAIRED_REMOTES REMOTE_SLOT_MAX
 
+/* The scale of hub_log.h: 0 errors and warnings, 1 default, 2 developer (a line per key), 3 debug */
 #define LOG_LEVEL_ERR   0
-#define LOG_LEVEL_WARN  1
-#define LOG_LEVEL_INFO  2
+#define LOG_LEVEL_WARN  0
+#define LOG_LEVEL_INFO  1
+#define LOG_LEVEL_DEV   2
 #define LOG_LEVEL_DEBUG 3
 
 extern int g_log_level;

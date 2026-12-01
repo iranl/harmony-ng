@@ -65,7 +65,7 @@ extern "C" {
 #define BTHID_STATUS_FILE   "/tmp/bthid_status"
 /* "AA:BB:CC:DD:EE:FF ps3" per host paired with a profile other than the keyboard */
 #define BT_PROFILES_FILE    "/data/harmony/bt_host_profiles"
-#define LOG_MAX_BYTES       32768
+#define LOG_MAX_BYTES       65536
 
 #define TLV_TAG_HOGD ((((uint32_t)'H') << 24) | (((uint32_t)'O') << 16) | (((uint32_t)'G') << 8) | 'D')
 #define TLV_TAG_HIDR ((((uint32_t)'H') << 24) | (((uint32_t)'I') << 16) | (((uint32_t)'D') << 8) | 'R')

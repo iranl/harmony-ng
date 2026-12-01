@@ -4,13 +4,21 @@
 #include <stdio.h>
 #include <unistd.h>
 #include <fcntl.h>
+#include <string.h>
+#include <strings.h>
 
 /*
- * Harmony unified log levels:
- * 0 = Errors and critical warnings only
- * 1 = Default: production quiet, lifecycle milestones (daemon start/stop, activity switches, link status)
- * 2 = Developer: verbose diagnostics (button presses, orchestrator intermediate steps, API, MQTT)
- * 3 = Debug: wire traces, raw CC2544 reports, BLE packet dumps, hex dumps
+ * Harmony log levels, one scale for hub_daemon and hub_rf (rf_state.h LOG_LEVEL_*):
+ * 0 = errors and warnings only
+ * 1 = default: start/stop, activity switch steps and who asked for them, links, errors. No line
+ *     per key press.
+ * 2 = developer: also one line per key (hub_rf key and dispatch lines, Bluetooth reconnect
+ *     triggers), battery reports, MQTT and HBUS details
+ * 3 = debug: also wire traces (hub_rf frames, sync requests) and the debug flag
+ *     (/data/harmony/debug_logging.conf) of hub_btstack and the key trace
+ * hub_daemon owns the level: it saves it and sends it to hub_rf; hub_rf reads it at start.
+ * hub_btstack only knows the debug flag. The flag wins over the saved level: while the file
+ * exists the level is 3, so every part agrees.
  */
 #define LOG_LVL_ERROR   0
 #define LOG_LVL_DEFAULT 1
@@ -26,71 +34,83 @@
 
 extern int g_log_level;
 
-#define LOG_ERROR(fmt, ...) do { \
+#define HUB_LOG_ERROR(fmt, ...) do { \
     if (g_log_level >= LOG_LVL_ERROR) { \
         printf("[-] " fmt "\n", ##__VA_ARGS__); \
         fflush(stdout); \
     } \
 } while (0)
 
-#define LOG_WARN(fmt, ...) do { \
+#define HUB_LOG_WARN(fmt, ...) do { \
     if (g_log_level >= LOG_LVL_ERROR) { \
         printf("[!] " fmt "\n", ##__VA_ARGS__); \
         fflush(stdout); \
     } \
 } while (0)
 
-#define LOG_NOTICE(fmt, ...) do { \
+#define HUB_LOG_NOTICE(fmt, ...) do { \
     if (g_log_level >= LOG_LVL_DEFAULT) { \
         printf("[+] " fmt "\n", ##__VA_ARGS__); \
         fflush(stdout); \
     } \
 } while (0)
 
-#define LOG_DEV(fmt, ...) do { \
+/* A default-level line that keeps the "[*]" mark of a step or a request */
+#define HUB_LOG_INFO(fmt, ...) do { \
+    if (g_log_level >= LOG_LVL_DEFAULT) { \
+        printf("[*] " fmt "\n", ##__VA_ARGS__); \
+        fflush(stdout); \
+    } \
+} while (0)
+
+#define HUB_LOG_DEV(fmt, ...) do { \
     if (g_log_level >= LOG_LVL_DEV) { \
         printf("[*] " fmt "\n", ##__VA_ARGS__); \
         fflush(stdout); \
     } \
 } while (0)
 
-#define LOG_DEBUG(fmt, ...) do { \
+#define HUB_LOG_DEBUG(fmt, ...) do { \
     if (g_log_level >= LOG_LVL_DEBUG) { \
         printf("[DBG] " fmt "\n", ##__VA_ARGS__); \
         fflush(stdout); \
     } \
 } while (0)
 
+/* The debug flag first (made by hand over SSH, docs/API.md 1.7), then the saved level */
 static inline int hub_log_read_saved_level(void) {
+    if (access(DEBUG_LOG_CONFIG, F_OK) == 0) return LOG_LVL_DEBUG;
     FILE *f = fopen(LOG_CONFIG_PATH, "r");
     if (f) {
         int lvl = LOG_LVL_DEFAULT;
-        if (fscanf(f, "%d", &lvl) == 1 && lvl >= LOG_LVL_ERROR && lvl <= LOG_LVL_DEBUG) {
-            fclose(f);
-            return lvl;
-        }
+        int ok = fscanf(f, "%d", &lvl) == 1 && lvl >= LOG_LVL_ERROR && lvl <= LOG_LVL_DEBUG;
         fclose(f);
-    }
-    if (access(DEBUG_LOG_CONFIG, F_OK) == 0) {
-        return LOG_LVL_DEBUG;
+        if (ok) return lvl;
     }
     return LOG_LVL_DEFAULT;
 }
 
-static inline void hub_log_save_level(int lvl) {
-    if (lvl < LOG_LVL_ERROR || lvl > LOG_LVL_DEBUG) return;
-    FILE *f = fopen(LOG_CONFIG_PATH ".tmp", "w");
-    if (f) {
-        fprintf(f, "%d\n", lvl);
-        fclose(f);
-        rename(LOG_CONFIG_PATH ".tmp", LOG_CONFIG_PATH);
+/* 0 when the level file is written (and the debug flag made or removed to match), else -1 */
+static inline int hub_log_save_level(int lvl) {
+    if (lvl < LOG_LVL_ERROR || lvl > LOG_LVL_DEBUG) return -1;
+    char tmp[256];
+    snprintf(tmp, sizeof(tmp), "%s.tmp", LOG_CONFIG_PATH);
+    FILE *f = fopen(tmp, "w");
+    if (!f) return -1;
+    int bad = fprintf(f, "%d\n", lvl) < 0;
+    bad |= fclose(f) != 0;
+    if (bad || rename(tmp, LOG_CONFIG_PATH) != 0) {
+        unlink(tmp);
+        return -1;
     }
     if (lvl >= LOG_LVL_DEBUG) {
         FILE *df = fopen(DEBUG_LOG_CONFIG, "w");
-        if (df) fclose(df);
-    } else {
-        unlink(DEBUG_LOG_CONFIG);
+        if (!df) return -1;
+        fclose(df);
+    } else if (unlink(DEBUG_LOG_CONFIG) != 0 && access(DEBUG_LOG_CONFIG, F_OK) == 0) {
+        return -1;
     }
+    return 0;
 }
 
 static inline const char *hub_log_level_name(int lvl) {
@@ -101,6 +121,18 @@ static inline const char *hub_log_level_name(int lvl) {
         case LOG_LVL_DEBUG:   return "debug";
         default:              return "unknown";
     }
+}
+
+/* "0".."3" or a name of hub_log_level_name() ("quiet" for 0 too); -1 for anything else */
+static inline int hub_log_parse_level(const char *s) {
+    static const char *names[] = { "error", "default", "developer", "debug" };
+    if (!s) return -1;
+    if (s[0] >= '0' && s[0] <= '3' && s[1] == '\0') return s[0] - '0';
+    for (int i = 0; i < 4; i++) {
+        if (strcasecmp(s, names[i]) == 0) return i;
+    }
+    if (strcasecmp(s, "quiet") == 0) return LOG_LVL_ERROR;
+    return -1;
 }
 
 #endif /* HUB_LOG_H */

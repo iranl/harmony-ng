@@ -1,83 +1,127 @@
 /*
- * Unit test for hub_log.h logging levels and persistent configuration.
+ * hub_log.h: the level file and the debug flag, the names, and which lines each level prints.
  *
- * Build: gcc -Wall -O2 -Ipayload/source -DLOG_CONFIG_PATH=\"/tmp/test_log_level\" \
- *            -DDEBUG_LOG_CONFIG=\"/tmp/test_debug_logging.conf\" tests/test_hub_log.c -o tests/test_hub_log
+ * Build: gcc -Wall -O2 -Ipayload/source tests/test_hub_log.c -o test_hub_log
+ * The files live in a temporary folder made at start (LOG_CONFIG_PATH and DEBUG_LOG_CONFIG
+ * point at it), so the test touches nothing of the machine.
  */
+#define _GNU_SOURCE
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
-#include <assert.h>
 #include <unistd.h>
 
-#define LOG_CONFIG_PATH "/tmp/test_log_level"
-#define DEBUG_LOG_CONFIG "/tmp/test_debug_logging.conf"
+static char g_level_path[256];
+static char g_flag_path[256];
+#define LOG_CONFIG_PATH g_level_path
+#define DEBUG_LOG_CONFIG g_flag_path
 #include "hub_log.h"
 
 int g_log_level = LOG_LVL_DEFAULT;
 static int g_failures = 0;
 
 #define CHECK(cond, msg) do { \
-    if (!(cond)) { \
-        g_failures++; \
-        printf("  FAIL %s\n", msg); \
-    } else { \
-        printf("  PASS %s\n", msg); \
-    } \
+    if (!(cond)) { g_failures++; fprintf(stderr, "  FAIL %s\n", msg); } \
+    else fprintf(stderr, "  PASS %s\n", msg); \
 } while (0)
 
+/* What the five macros print at one level, stdout caught in a temporary file */
+static void printed_at(int lvl, char *out, size_t outsz) {
+    fflush(stdout);
+    FILE *cap = tmpfile();
+    int saved = dup(STDOUT_FILENO);
+    dup2(fileno(cap), STDOUT_FILENO);
+    g_log_level = lvl;
+    HUB_LOG_ERROR("e");
+    HUB_LOG_WARN("w");
+    HUB_LOG_NOTICE("n");
+    HUB_LOG_INFO("i");
+    HUB_LOG_DEV("v");
+    HUB_LOG_DEBUG("d");
+    fflush(stdout);
+    dup2(saved, STDOUT_FILENO);
+    close(saved);
+    rewind(cap);
+    size_t n = fread(out, 1, outsz - 1, cap);
+    out[n] = '\0';
+    fclose(cap);
+}
+
+static int file_has(const char *path, const char *want) {
+    char buf[32] = {0};
+    FILE *f = fopen(path, "r");
+    if (!f) return 0;
+    size_t n = fread(buf, 1, sizeof(buf) - 1, f);
+    fclose(f);
+    buf[n] = '\0';
+    return strcmp(buf, want) == 0;
+}
+
 int main(void) {
-    printf("[-] test_hub_log: testing log levels and config\n");
+    char dir[] = "/tmp/test_hub_log.XXXXXX";
+    if (!mkdtemp(dir)) { perror("mkdtemp"); return 1; }
+    snprintf(g_level_path, sizeof(g_level_path), "%s/log_level", dir);
+    snprintf(g_flag_path, sizeof(g_flag_path), "%s/debug_logging.conf", dir);
 
-    /* 1. Level values and ordering */
-    CHECK(LOG_LVL_ERROR == 0, "LOG_LVL_ERROR is 0");
-    CHECK(LOG_LVL_DEFAULT == 1, "LOG_LVL_DEFAULT is 1");
-    CHECK(LOG_LVL_DEV == 2, "LOG_LVL_DEV is 2");
-    CHECK(LOG_LVL_DEBUG == 3, "LOG_LVL_DEBUG is 3");
+    /* Names and parsing */
+    CHECK(strcmp(hub_log_level_name(LOG_LVL_ERROR), "error") == 0, "name of 0");
+    CHECK(strcmp(hub_log_level_name(LOG_LVL_DEV), "developer") == 0, "name of 2");
+    CHECK(strcmp(hub_log_level_name(99), "unknown") == 0, "name of 99");
+    CHECK(hub_log_parse_level("2") == 2, "parse 2");
+    CHECK(hub_log_parse_level("developer") == 2, "parse developer (the name the API returns)");
+    CHECK(hub_log_parse_level("Debug") == 3, "parse Debug");
+    CHECK(hub_log_parse_level("quiet") == 0, "parse quiet");
+    CHECK(hub_log_parse_level("abc") == -1, "abc refused");
+    CHECK(hub_log_parse_level("4") == -1, "4 refused");
+    CHECK(hub_log_parse_level("-1") == -1, "-1 refused");
+    CHECK(hub_log_parse_level("") == -1, "empty refused");
+    CHECK(hub_log_parse_level(NULL) == -1, "NULL refused");
 
-    /* 2. Level names */
-    CHECK(strcmp(hub_log_level_name(LOG_LVL_ERROR), "error") == 0, "name for error");
-    CHECK(strcmp(hub_log_level_name(LOG_LVL_DEFAULT), "default") == 0, "name for default");
-    CHECK(strcmp(hub_log_level_name(LOG_LVL_DEV), "developer") == 0, "name for developer");
-    CHECK(strcmp(hub_log_level_name(LOG_LVL_DEBUG), "debug") == 0, "name for debug");
-    CHECK(strcmp(hub_log_level_name(99), "unknown") == 0, "name for unknown level");
+    /* Which lines each level prints */
+    char out[256];
+    printed_at(LOG_LVL_ERROR, out, sizeof(out));
+    CHECK(strcmp(out, "[-] e\n[!] w\n") == 0, "level 0: errors and warnings");
+    printed_at(LOG_LVL_DEFAULT, out, sizeof(out));
+    CHECK(strcmp(out, "[-] e\n[!] w\n[+] n\n[*] i\n") == 0, "level 1: adds notices and default steps");
+    printed_at(LOG_LVL_DEV, out, sizeof(out));
+    CHECK(strcmp(out, "[-] e\n[!] w\n[+] n\n[*] i\n[*] v\n") == 0, "level 2: adds developer lines");
+    printed_at(LOG_LVL_DEBUG, out, sizeof(out));
+    CHECK(strcmp(out, "[-] e\n[!] w\n[+] n\n[*] i\n[*] v\n[DBG] d\n") == 0, "level 3: everything");
 
-    /* 3. Default fallback when no config exists */
-    unlink(LOG_CONFIG_PATH);
-    unlink(DEBUG_LOG_CONFIG);
-    CHECK(hub_log_read_saved_level() == LOG_LVL_DEFAULT, "default fallback when no config file");
+    /* Saved level and debug flag */
+    CHECK(hub_log_read_saved_level() == LOG_LVL_DEFAULT, "no file: default");
+    CHECK(hub_log_save_level(LOG_LVL_DEV) == 0, "save 2");
+    CHECK(file_has(g_level_path, "2\n"), "file holds 2");
+    CHECK(hub_log_read_saved_level() == LOG_LVL_DEV, "2 reads back");
+    CHECK(access(g_flag_path, F_OK) != 0, "no debug flag at 2");
 
-    /* 4. Legacy debug flag fallback */
-    FILE *df = fopen(DEBUG_LOG_CONFIG, "w");
-    if (df) {
-        fclose(df);
-        CHECK(hub_log_read_saved_level() == LOG_LVL_DEBUG, "fallback to debug when debug_logging.conf exists");
-        unlink(DEBUG_LOG_CONFIG);
-    }
+    /* A flag made by hand wins over a saved level below 3 (hub_btstack follows the flag) */
+    FILE *df = fopen(g_flag_path, "w");
+    if (df) fclose(df);
+    CHECK(hub_log_read_saved_level() == LOG_LVL_DEBUG, "flag made by hand: debug");
 
-    /* 5. Save and read back each level */
-    hub_log_save_level(LOG_LVL_DEV);
-    CHECK(hub_log_read_saved_level() == LOG_LVL_DEV, "saved dev level reads back");
-    CHECK(access(DEBUG_LOG_CONFIG, F_OK) != 0, "debug_logging.conf absent on dev level");
+    CHECK(hub_log_save_level(LOG_LVL_DEBUG) == 0, "save 3");
+    CHECK(access(g_flag_path, F_OK) == 0, "flag made at 3");
+    CHECK(hub_log_save_level(LOG_LVL_ERROR) == 0, "save 0");
+    CHECK(access(g_flag_path, F_OK) != 0, "flag removed below 3");
+    CHECK(hub_log_read_saved_level() == LOG_LVL_ERROR, "0 reads back");
+    CHECK(hub_log_save_level(4) == -1, "4 not saved");
+    CHECK(file_has(g_level_path, "0\n"), "file still holds 0");
 
-    hub_log_save_level(LOG_LVL_DEBUG);
-    CHECK(hub_log_read_saved_level() == LOG_LVL_DEBUG, "saved debug level reads back");
-    CHECK(access(DEBUG_LOG_CONFIG, F_OK) == 0, "debug_logging.conf touched on debug level");
+    /* A file that cannot be written is reported */
+    char saved_path[256];
+    snprintf(saved_path, sizeof(saved_path), "%s", g_level_path);
+    snprintf(g_level_path, sizeof(g_level_path), "%s/missing/log_level", dir);
+    CHECK(hub_log_save_level(LOG_LVL_DEV) == -1, "failed write reported");
+    snprintf(g_level_path, sizeof(g_level_path), "%s", saved_path);
 
-    hub_log_save_level(LOG_LVL_ERROR);
-    CHECK(hub_log_read_saved_level() == LOG_LVL_ERROR, "saved error level reads back");
-    CHECK(access(DEBUG_LOG_CONFIG, F_OK) != 0, "debug_logging.conf removed when dropping below debug");
-
-    hub_log_save_level(LOG_LVL_DEFAULT);
-    CHECK(hub_log_read_saved_level() == LOG_LVL_DEFAULT, "saved default level reads back");
-
-    /* Cleanup */
-    unlink(LOG_CONFIG_PATH);
-    unlink(DEBUG_LOG_CONFIG);
-
+    unlink(g_level_path);
+    unlink(g_flag_path);
+    rmdir(dir);
     if (g_failures) {
-        printf("[-] test_hub_log: %d checks failed\n", g_failures);
+        fprintf(stderr, "[-] test_hub_log: %d checks failed\n", g_failures);
         return 1;
     }
-    printf("[+] test_hub_log: all checks passed\n");
+    fprintf(stderr, "[+] test_hub_log: all checks passed\n");
     return 0;
 }

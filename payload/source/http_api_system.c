@@ -248,16 +248,38 @@ int http_api_system_handle(int client_fd, const char *method, const char *clean_
                 pclose(p);
             }
         } else {
+            /* The last 12 KB: from <log>.1 (what init.sh kept at the last cut) and the live file */
+            size_t used = 0;
+            long live_sz = 0;
             FILE *f = fopen(filepath, "r");
+            if (f) {
+                fseek(f, 0, SEEK_END);
+                live_sz = ftell(f);
+                fclose(f);
+            }
+            if (live_sz < 12288) {
+                char old_path[64];
+                snprintf(old_path, sizeof(old_path), "%s.1", filepath);
+                FILE *o = fopen(old_path, "r");
+                if (o) {
+                    fseek(o, 0, SEEK_END);
+                    long osz = ftell(o);
+                    long want = 12288 - live_sz;
+                    fseek(o, osz > want ? osz - want : 0, SEEK_SET);
+                    used = fread(log_buf, 1, (size_t)want, o);
+                    fclose(o);
+                }
+            }
+            f = fopen(filepath, "r");
             if (f) {
                 fseek(f, 0, SEEK_END);
                 long sz = ftell(f);
                 long off = (sz > 12288) ? (sz - 12288) : 0;
                 fseek(f, off, SEEK_SET);
-                size_t rd = fread(log_buf, 1, sizeof(log_buf) - 1, f);
-                log_buf[rd] = '\0';
+                used += fread(log_buf + used, 1, sizeof(log_buf) - 1 - used, f);
                 fclose(f);
             }
+            log_buf[used] = '\0';
         }
 
         cJSON *resp = cJSON_CreateObject();
@@ -745,13 +767,20 @@ int http_api_system_handle(int client_fd, const char *method, const char *clean_
                 close(client_fd);
                 return 1;
             } else if (p_act && cJSON_IsString(p_act) && (strcmp(p_act->valuestring, "log_level") == 0 || strcmp(p_act->valuestring, "debug_logging") == 0)) {
-                int new_lvl = LOG_LVL_DEFAULT;
+                /* A level 0..3 or its name; the old debugLogging flag gives 3 or 1; neither: a read */
+                int new_lvl = -2;
                 cJSON *j_lvl = cJSON_GetObjectItemCaseSensitive(params, "logLevel");
                 if (!j_lvl) j_lvl = cJSON_GetObjectItemCaseSensitive(params, "log_level");
-                if (j_lvl && cJSON_IsNumber(j_lvl)) {
-                    new_lvl = j_lvl->valueint;
-                } else if (j_lvl && cJSON_IsString(j_lvl) && j_lvl->valuestring) {
-                    new_lvl = atoi(j_lvl->valuestring);
+                if (j_lvl && !cJSON_IsNull(j_lvl)) {
+                    new_lvl = -1;
+                    if (cJSON_IsNumber(j_lvl) && j_lvl->valuedouble == (double)j_lvl->valueint) new_lvl = j_lvl->valueint;
+                    else if (cJSON_IsString(j_lvl)) new_lvl = hub_log_parse_level(j_lvl->valuestring);
+                    if (new_lvl < LOG_LVL_ERROR || new_lvl > LOG_LVL_DEBUG) {
+                        cJSON_Delete(params);
+                        send_json_error(client_fd, 400, "logLevel must be 0 to 3 or error, default, developer, debug");
+                        close(client_fd);
+                        return 1;
+                    }
                 } else {
                     cJSON *j_dbg = cJSON_GetObjectItemCaseSensitive(params, "debugLogging");
                     if (!j_dbg) j_dbg = cJSON_GetObjectItemCaseSensitive(params, "debug_logging");
@@ -765,18 +794,25 @@ int http_api_system_handle(int client_fd, const char *method, const char *clean_
                         new_lvl = on ? LOG_LVL_DEBUG : LOG_LVL_DEFAULT;
                     }
                 }
-                if (new_lvl < LOG_LVL_ERROR || new_lvl > LOG_LVL_DEBUG) new_lvl = LOG_LVL_DEFAULT;
-                g_log_level = new_lvl;
-                hub_log_save_level(new_lvl);
-
-                /* Forward log level update to hub_rf on 8092 */
-                char rf_path[64];
-                snprintf(rf_path, sizeof(rf_path), "/api/rf/log-level?level=%d", new_lvl);
-                hub_rf_request("POST", rf_path, NULL);
+                int rf_applied = 0;
+                if (new_lvl >= LOG_LVL_ERROR) {
+                    if (hub_log_save_level(new_lvl) != 0) {
+                        cJSON_Delete(params);
+                        send_json_error(client_fd, 500, "Could not save the log level (flash full?)");
+                        close(client_fd);
+                        return 1;
+                    }
+                    g_log_level = new_lvl;
+                    /* hub_rf takes it at once; it reads the saved level when it starts */
+                    char rf_path[64];
+                    snprintf(rf_path, sizeof(rf_path), "/api/rf/log-level?level=%d", new_lvl);
+                    rf_applied = hub_rf_request("POST", rf_path, NULL) == 200;
+                }
 
                 cJSON_Delete(params);
                 cJSON *resp = cJSON_CreateObject();
                 cJSON_AddBoolToObject(resp, "ok", 1);
+                if (new_lvl >= LOG_LVL_ERROR) cJSON_AddBoolToObject(resp, "rf_applied", rf_applied);
                 cJSON_AddNumberToObject(resp, "log_level", g_log_level);
                 cJSON_AddStringToObject(resp, "log_level_name", hub_log_level_name(g_log_level));
                 cJSON_AddBoolToObject(resp, "debug_logging", g_log_level >= LOG_LVL_DEBUG);

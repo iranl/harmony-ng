@@ -1192,6 +1192,9 @@ export class HarmonyAppSettingsSystem extends HarmonyAppRemotesRf {
         if (typeof sys.log_level !== 'undefined') {
           const sel = document.getElementById('sysLogLevelSelect');
           if (sel) sel.value = String(sys.log_level);
+          // Save stays off until the Hub's level is shown: a save before would write Default
+          const saveBtn = document.getElementById('btnSaveDebug');
+          if (saveBtn) saveBtn.disabled = false;
         }
       }
     } catch (err) {
@@ -1204,7 +1207,7 @@ export class HarmonyAppSettingsSystem extends HarmonyAppRemotesRf {
     const sel = document.getElementById('sysLogLevelSelect');
     const lvl = sel ? parseInt(sel.value, 10) : 1;
     try {
-      await this.client.saveSystemAction('log_level', { logLevel: lvl, debugLogging: lvl >= 3 ? 1 : 0 });
+      await this.client.saveSystemAction('log_level', { logLevel: lvl });
       if (status) status.innerHTML = `<span style="color:var(--success)">${t('saved_status')}</span>`;
     } catch (err) {
       if (status) status.innerHTML = `<span style="color:var(--danger)">${escapeHtml(tf('error_msg', { error: err.message }))}</span>`;

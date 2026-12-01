@@ -120,7 +120,7 @@ void handle_rf_frame(const rf_frame_t *f) {
             const char *name = map_button_code(key_code >> 8, key_code & 0xFF);
             if (!name) name = btn_name[0] ? btn_name : "Unknown";
 
-            printf("[*] BUTTON_PRESS: slot=%d code=0x%04X state=%s name=%s dev=%s\n",
+            RF_LOG(LOG_LEVEL_DEV, "[*] BUTTON_PRESS: slot=%d code=0x%04X state=%s name=%s dev=%s\n",
                    slot, key_code, action, name, dev_id[0] ? dev_id : "none");
             /* Counts the key frames that did not arrive (rf_proto.h RF_KEY_COUNTER_OFF) */
             rf_key_note_event(slot, f->payload[RF_KEY_COUNTER_OFF], key_code, state, name);
@@ -222,7 +222,7 @@ void handle_rf_frame(const rf_frame_t *f) {
             }
             uint8_t req_type = f->payload[0];
             uint8_t slot = f->dev_slot ? f->dev_slot : (g_remote_slot ? g_remote_slot : 0x01);
-            printf("[*] SYNC_REQUEST: type=%d seq=%d slot=%d\n", req_type, f->seq, slot);
+            RF_LOG(LOG_LEVEL_DEBUG, "[*] SYNC_REQUEST: type=%d seq=%d slot=%d\n", req_type, f->seq, slot);
 
             rf_send_hub_activity_query_reply(f->seq, slot);
 
@@ -246,7 +246,7 @@ void handle_rf_frame(const rf_frame_t *f) {
             int idx = slot - 1;
             rf_battery_note_report(slot, f->payload[0], f->payload[1],
                                    (uint16_t)f->payload[2] | ((uint16_t)f->payload[3] << 8));
-            printf("[*] BATTERY_STATUS: Slot %d: %d%% (chg=%d, %umV)\n",
+            RF_LOG(LOG_LEVEL_DEV, "[*] BATTERY_STATUS: Slot %d: %d%% (chg=%d, %umV)\n",
                    slot, g_remote_batteries[idx].percent, g_remote_batteries[idx].charging, g_remote_batteries[idx].voltage_mv);
             /* Kept in memory and in /tmp only (rf_battery_note_report): the remote reports every
              * few minutes; writing it to flash cost hundreds of writes a day. hub_daemon gets it
