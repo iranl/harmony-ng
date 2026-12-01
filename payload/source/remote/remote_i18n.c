@@ -295,6 +295,10 @@ static const char * const g_remote_strings[STR_COUNT][REMOTE_LANG_COUNT] = {
     { "NUMBER PAD", "ZIFFERNBLOCK", "PAVE NUMERIQUE", "CIJFERBLOK", "TECLADO NUMERICO", "TASTIERINO" },
     /* STR_NUMPAD_ENTER: the Enter key of the number pad, at most 6 letters */
     { "Enter", "Enter", "Entree", "Enter", "Intro", "Invio" },
+    /* STR_GESTURES */
+    { "GESTURES", "GESTEN", "GESTES", "GEBAREN", "GESTOS", "GESTI" },
+    /* STR_GESTURES_HINT */
+    { "Swipe or tap", "Wischen oder tippen", "Balayez ou touchez", "Veeg of tik", "Desliza o toca", "Scorri o tocca" },
 };
 
 const char *tr_lang(remote_str_id_t id, remote_lang_t lang) {

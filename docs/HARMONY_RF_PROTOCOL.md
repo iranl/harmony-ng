@@ -281,6 +281,8 @@ The remote sets no ACK request flag on `RF_MSG_BATTERY_STATUS`, `RF_MSG_REMOTE_C
   - `0x20` `RF_CAP_HELP_KEY`: understands Help keys in `RF_MSG_BUTTON_LIST_CHUNK` (`payload[24]` `0x04`)
   - `0x40` `RF_CAP_STREAM_PUSH`: takes a streamed config push (see `RF_MSG_CONFIG_END`)
   - `0x80` `RF_CAP_BUTTON_ICONS`: stores and ACKs `RF_MSG_BUTTON_ICON` (the icons of on-screen buttons)
+- `payload[5]` (`RF_CAP2_OFF`): More capabilities, a bit mask of `RF_CAP2_*`, since `payload[4]` is full. The frame is zero-filled, so a remote that predates the byte sends `0x00`; an older Hub does not read it.
+  - `0x01` `RF_CAP2_GESTURES`: has the gesture screen and sends its keys (`RF_MSG_BUTTON_PRESS`, `0x0FF6`..`0x0FFA`). No push depends on it: the Hub keeps it (`caps2` in the version file) and shows it as `gestures` in `GET /api/rf/status`, where the web UI reads it to offer the gesture keys of a slot.
 
 The remote sends this report when its link first comes up, every 24 hours, and before each full config request, so a Hub that restarted learns the capabilities before it builds the push. The Hub keeps them in `/data/harmony/remote_slot<N>_version.json` (`caps`). A remote drops frame types it doesn't know without an ACK, so the Hub must not send newer frame types to a remote that doesn't report them. The config push depends on the capabilities (Warmup steps, Help keys): when a known remote reports other capabilities with the current config version (an update, or `init.sh` falling back to `remote_ui.bak`), the Hub raises its config version, so the remote asks for a new push.
 
@@ -438,7 +440,7 @@ while the link is up, also one applied from a settings push, and when the Hub as
 
 #### `RF_MSG_BUTTON_PRESS` (`0x14`)
 - Remote transmits on key events:
-  - `payload[0..1]`: 16-bit Linux input event key code (big-endian).
+  - `payload[0..1]`: 16-bit Linux input event key code (big-endian). The gesture screen of the touch remotes sends `0x0FF6` `SwipeUp`, `0x0FF7` `SwipeDown`, `0x0FF8` `SwipeLeft`, `0x0FF9` `SwipeRight` and `0x0FFA` `Tap` (`RF_KEY_SWIPE_*`, `RF_KEY_TAP`): a swipe's press when the finger has moved far enough, its hold frames while the finger stays, its release when the finger lifts; a tap's press and release together.
   - `payload[2]`: State (`0x01` press, `0x02` hold, `0x00` release). While the key is down a hold follows the press after 300 ms and then every 300 ms: the Hub repeats a held infrared command by itself and stops when no hold arrived for 600 ms.
   - `payload[3..18]`: Short button name string (up to 16 chars).
   - `payload[19]`: Key event counter. The remote numbers every key frame it sends (press, hold and release alike): `1`..`255`, then `1` again. `0` means the remote does not count (older remotes). The counter starts at `1` when `remote_ui` starts and is not reset by a resume from suspend.

@@ -29,7 +29,10 @@ void render_devices_screen(void) {
     int total = get_active_dev_cmd_count();
 
     if (total <= 0) {
-        if (render_activity_hero()) return;
+        if (render_activity_hero()) {
+            render_gestures_pull_handle();
+            return;
+        }
         fb_draw_text_aa(8, start_y + 20, tr(STR_NO_COMMANDS), RGB_WHITE, &g_font_title);
         fb_draw_text_aa(8, start_y + 45, tr(STR_CONFIGURE_IN_WEBUI), RGB_CYAN, &g_font_main);
         fb_draw_text_aa(8, start_y + 65, tr(STR_FOR_THIS_ACTIVITY), RGB_TEXT_MUTED, &g_font_main);
@@ -74,6 +77,7 @@ void render_devices_screen(void) {
     }
     fb_clip_reset();
     render_list_scrollbar();
+    render_gestures_pull_handle(); /* below the last row: the list ends GESTURE_PULL_H above the edge */
 }
 
 /* Inside a device the rows are its commands, below a heading with the device's name */

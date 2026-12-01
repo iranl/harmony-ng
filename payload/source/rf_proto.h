@@ -146,6 +146,18 @@
 #define RF_CAP_HELP_KEY            0x20  /* button list atype 0x04, a hard key mapped to Help */
 #define RF_CAP_STREAM_PUSH         0x40  /* takes a streamed config push (RF_FLAG_STREAM) */
 #define RF_CAP_BUTTON_ICONS        0x80  /* stores and ACKs RF_MSG_BUTTON_ICON */
+/* VERSION_REPORT payload[5]: more of them, once payload[4] was full. The frame is zero-filled, so
+ * a remote that predates this byte sends 0; an older Hub does not read it. */
+#define RF_CAP2_OFF                5
+#define RF_CAP2_GESTURES           0x01  /* has the gesture screen: sends the RF_KEY_SWIPE_* / RF_KEY_TAP keys */
+
+/* The keys of the touch remotes' gesture screen (RF_MSG_BUTTON_PRESS), named by the Hub as the stock
+ * remote named them (rf_keymap.c map_button_code()): a key map binds them like any other key */
+#define RF_KEY_SWIPE_UP            0x0FF6
+#define RF_KEY_SWIPE_DOWN          0x0FF7
+#define RF_KEY_SWIPE_LEFT          0x0FF8
+#define RF_KEY_SWIPE_RIGHT         0x0FF9
+#define RF_KEY_TAP                 0x0FFA
 #define RF_WARMUP_STEPS_MAX        4     /* Warmup steps per start sequence (one per device, longest first) */
 
 /* Screen timeout of the remote settings, in seconds: 0 kept the screen on (and the remote awake)
@@ -450,6 +462,12 @@ static inline const char *rf_short_button_name(uint16_t key_code) {
         case 0x0027: return "Number0";
         case 0x0056: return "NumberPlus";
         case 0x0028: return "NumberEnter";
+        /* The gesture screen of the touch remotes */
+        case RF_KEY_SWIPE_UP:    return "SwipeUp";
+        case RF_KEY_SWIPE_DOWN:  return "SwipeDown";
+        case RF_KEY_SWIPE_LEFT:  return "SwipeLeft";
+        case RF_KEY_SWIPE_RIGHT: return "SwipeRight";
+        case RF_KEY_TAP:         return "Tap";
         default:     return "Unknown";
     }
 }

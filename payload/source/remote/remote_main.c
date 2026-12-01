@@ -236,9 +236,14 @@ static int touch_scale(int v, int max, int out) {
     return scaled;
 }
 
-/* The end of a touch: a drag of the home pages or a list settles, anything else is a tap or swipe */
+/* The end of a touch: the gesture screen's (a swipe's key released, a tap sent), a drag of the home
+ * pages or a list that settles, anything else is a tap or swipe */
 static void touch_released(void) {
     uint64_t ms = get_monotonic_ms();
+    if (gestures_touch_up(g_touch_cur_x, g_touch_cur_y)) {
+        reset_idle_timer();
+        return;
+    }
     if (home_scroll_touch_up(g_touch_cur_x, g_touch_cur_y, ms) ||
         list_scroll_touch_up(g_touch_cur_x, g_touch_cur_y, ms)) {
         reset_idle_timer();
@@ -943,8 +948,15 @@ int main(int argc, char **argv) {
                         g_touch_down_ms = get_monotonic_ms();
                         g_touch_need_down_latch = false;
                         printf("[*] Touch DOWN latched on SYN at (%d, %d)\n", g_touch_down_x, g_touch_down_y);
-                        home_scroll_touch_down(g_touch_down_x, g_touch_down_y, g_touch_down_ms);
-                        list_scroll_touch_down(g_touch_down_x, g_touch_down_y, g_touch_down_ms);
+                        /* The gesture screen and the activity screen's handle take their touches
+                         * whole: no list or page scrolls under them */
+                        if (!gestures_touch_down(g_touch_down_x, g_touch_down_y)) {
+                            home_scroll_touch_down(g_touch_down_x, g_touch_down_y, g_touch_down_ms);
+                            list_scroll_touch_down(g_touch_down_x, g_touch_down_y, g_touch_down_ms);
+                        }
+                    } else if (g_touch_is_down && gestures_touch_active()) {
+                        /* a swipe goes to the Hub while the finger moves, not when it lifts */
+                        gestures_touch_move(g_touch_cur_x, g_touch_cur_y);
                     } else if (g_touch_is_down) {
                         uint64_t ms = get_monotonic_ms();
                         if (home_scroll_touch_move(g_touch_cur_x, g_touch_cur_y, ms)) g_screen_dirty = true;

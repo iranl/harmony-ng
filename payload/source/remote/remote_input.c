@@ -469,7 +469,7 @@ void handle_screen_touch_tap(int x, int y) {
         } else if (get_active_dev_cmd_count() <= 0) {
             /* The hero card: a device row opens that device's commands */
             const rf_activity_t *act = rf_activity_by_id(g_active_activity_id);
-            int dev = act ? activity_card_device_at(act, FB_HEIGHT, y) : -1;
+            int dev = act ? activity_card_device_at(act, activity_screen_bottom(), y) : -1;
             if (dev >= 0) {
                 open_device_from_card(dev);
                 render_screen();
@@ -701,7 +701,8 @@ void handle_navigation_key(int code, int value) {
                 } else {
                     open_device_browser();
                 }
-            } else if (g_current_view == VIEW_NUMPAD) {
+            } else if (g_current_view == VIEW_NUMPAD || g_current_view == VIEW_GESTURES) {
+                /* the gesture screen is pulled up from the activity's commands: back down to them */
                 g_current_view = VIEW_DEVICES;
             } else if (g_current_view == VIEW_DEVICES) {
                 g_current_view = VIEW_ACTIVITIES;
@@ -742,8 +743,9 @@ void handle_navigation_key(int code, int value) {
                 g_selected_sub_item = 0;
             } else if (g_current_view == VIEW_ACTIVITIES) {
                 g_current_view = VIEW_DEVICES;
-            } else if (g_current_view == VIEW_DEVICES) {
-                /* The pages in order: the activity's commands, its number pad, the devices */
+            } else if (g_current_view == VIEW_DEVICES || g_current_view == VIEW_GESTURES) {
+                /* The pages in order: the activity's commands, its number pad, the devices. The
+                 * gesture screen lies over the commands: Next Tab goes on from there */
                 if (!numpad_open()) open_device_browser();
             } else if (g_current_view == VIEW_NUMPAD) {
                 open_device_browser();

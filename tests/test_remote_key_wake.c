@@ -13,7 +13,9 @@
  *
  * Also checked: no second re-sync behind the key frame, a release that is already waiting goes
  * out before the unblank and one that comes during the unblank before the first frame, a touch
- * with the screen off only wakes, and a key with the screen on is sent as before.
+ * with the screen off only wakes, and a key with the screen on is sent as before. And on the
+ * gesture screen, through the touch device: a swipe's key goes out while the finger moves, is held
+ * while it stays, and is released when it lifts.
  *
  * Run with the mock library and a fresh mock root:
  *   HARMONY_MOCK_DIR=<dir> HARMONY_MOCK_ROLE=remote LD_PRELOAD=libmock_hardware.so ./test_remote_key_wake
@@ -146,7 +148,8 @@ ssize_t __wrap_write(int fd, const void *buf, size_t n) {
         else if (n == 32 && b[0] == 0x20 && b[2] == 0x12) {
             if (b[5] == RF_MSG_BUTTON_PRESS) {
                 uint16_t key = (uint16_t)((b[7] << 8) | b[8]);
-                if (key != RF_VOLUMEUP) note("other-key");
+                if (key == RF_KEY_SWIPE_UP) note(b[9] == 0x01 ? "swipe-press" : (b[9] == 0x02 ? "swipe-hold" : "swipe-rel"));
+                else if (key != RF_VOLUMEUP) note("other-key");
                 else note(b[9] == 0x01 ? "press" : (b[9] == 0x02 ? "hold" : "release"));
             } else if (b[5] == RF_MSG_ACTIVITY_REQUEST) note("activity");
             else if (b[5] == RF_MSG_SYNC_REQUEST) note("sync");
@@ -426,6 +429,40 @@ int main(void) {
           "the panel is neither powered down nor up (%d, %d)",
           count("panel-off", m), count("panel-on", m));
     g_clean_wake = false;
+
+    /* 8. The gesture screen, through the touch device and the real main loop: a swipe up goes out
+     *    while the finger is still on the screen, hold frames follow while it stays, and the
+     *    release when it lifts */
+    printf("[-] a swipe held on the gesture screen\n");
+    usleep(250000);
+    g_charging_page_until_ms = 0;
+    snprintf(g_active_activity_id, sizeof(g_active_activity_id), "%s", "40001");
+    CHECK(gestures_open(), "the gesture screen opens while an activity runs");
+    m = mark();
+    touch_event(EV_ABS, ABS_X, 120);
+    touch_event(EV_ABS, ABS_Y, 240);
+    touch_event(EV_KEY, 330, 1);
+    touch_event(EV_SYN, 0, 0);
+    for (int y = 230; y >= 140; y -= 10) {
+        touch_event(EV_ABS, ABS_Y, y);
+        touch_event(EV_SYN, 0, 0);
+        usleep(10000);
+    }
+    usleep(KEY_HOLD_INTERVAL_MS * 1000 * 2 + 150000); /* the finger stays: hold frames */
+    int swipe_press = first("swipe-press", m);
+    int swipe_rel_early = first("swipe-rel", m);
+    int lift = mark();
+    touch_event(EV_KEY, 330, 0);
+    touch_event(EV_SYN, 0, 0);
+    usleep(200000);
+    order(m, seq, sizeof(seq));
+    printf("      order: %s\n", seq);
+    CHECK(swipe_press >= 0 && swipe_rel_early < 0, "SwipeUp goes down while the finger is still on the screen");
+    CHECK(count("swipe-hold", m) >= 1 && first("swipe-hold", m) < lift, "hold frames follow while the finger stays (%d)",
+          count("swipe-hold", m));
+    CHECK(first("swipe-rel", lift) >= 0 && count("swipe-press", m) == 1 && count("swipe-rel", m) == 1,
+          "one press, and the release when the finger lifts");
+    CHECK(g_current_view == VIEW_GESTURES && count("other-key", m) == 0, "the screen stays up, no other key");
 
     g_running = false;
     {
