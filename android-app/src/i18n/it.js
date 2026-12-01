@@ -249,7 +249,7 @@ export default {
     "clear_remote_map_btn": "Cancella mappature",
     "clear_remote_mappings": "Cancella mappature telecomando",
     "clear_slot": "Svuota slot",
-    "clear_slot_mappings_confirm": "Cancellare tutte le mappature dei pulsanti dello slot telecomando {slot}? L'Hub mantiene le sue finché non salvi; Ripristina le recupera.",
+    "clear_slot_mappings_confirm": "Cancellare tutte le mappature dei pulsanti dello slot telecomando {slot}? L'Hub mantiene le sue finché non salvi; seleziona di nuovo lo slot per caricare quelle dell'Hub.",
     "b25_map_cleared": "Mappature cancellate nell'editor. Salva tutte le mappature per scrivere la modifica sull'Hub.",
     "remote_map_cleared": "Mappature cancellate nell'editor. Salva per scrivere la modifica sull'Hub.",
     "click_start_capture_hint": "Fai clic su \"Avvia acquisizione\", poi premi una volta, brevemente, il pulsante del telecomando.",

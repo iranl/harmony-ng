@@ -249,7 +249,7 @@ export default {
     "clear_remote_map_btn": "Clear Map",
     "clear_remote_mappings": "Clear Remote Mappings",
     "clear_slot": "Clear Slot",
-    "clear_slot_mappings_confirm": "Clear all button mappings of Remote Slot {slot}? The Hub keeps its map until you save; Revert brings it back.",
+    "clear_slot_mappings_confirm": "Clear all button mappings of Remote Slot {slot}? The Hub keeps its map until you save; select the slot again to load the Hub's map.",
     "b25_map_cleared": "Mappings cleared in the editor. Save All Mappings to write the change to the Hub.",
     "remote_map_cleared": "Mappings cleared in the editor. Save to write the change to the Hub.",
     "click_start_capture_hint": "Click \"Start Capture\", then tap the button on your remote once.",

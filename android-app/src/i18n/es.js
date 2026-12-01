@@ -249,7 +249,7 @@ export default {
     "clear_remote_map_btn": "Borrar asignaciones",
     "clear_remote_mappings": "Borrar asignaciones del mando",
     "clear_slot": "Borrar casilla",
-    "clear_slot_mappings_confirm": "¿Borrar todas las asignaciones de botones de la ranura de mando {slot}? El Hub conserva las suyas hasta que guarde; Revertir las recupera.",
+    "clear_slot_mappings_confirm": "¿Borrar todas las asignaciones de botones de la ranura de mando {slot}? El Hub conserva las suyas hasta que guarde; seleccione la ranura de nuevo para cargar las del Hub.",
     "b25_map_cleared": "Asignaciones borradas en el editor. Guarde todas las asignaciones para escribir el cambio en el Hub.",
     "remote_map_cleared": "Asignaciones borradas en el editor. Guarde para escribir el cambio en el Hub.",
     "click_start_capture_hint": "Haz clic en \"Iniciar captura\" y pulsa una vez, brevemente, el botón de tu control remoto.",

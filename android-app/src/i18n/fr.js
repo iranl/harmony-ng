@@ -249,7 +249,7 @@ export default {
     "clear_remote_map_btn": "Effacer les affectations",
     "clear_remote_mappings": "Effacer les affectations de la télécommande",
     "clear_slot": "Effacer l'emplacement",
-    "clear_slot_mappings_confirm": "Effacer toutes les affectations de boutons de l'emplacement de télécommande {slot} ? Le Hub garde les siennes jusqu'à l'enregistrement ; Annuler les rétablit.",
+    "clear_slot_mappings_confirm": "Effacer toutes les affectations de boutons de l'emplacement de télécommande {slot} ? Le Hub garde les siennes jusqu'à l'enregistrement ; sélectionnez de nouveau l'emplacement pour charger celles du Hub.",
     "b25_map_cleared": "Affectations effacées dans l'éditeur. Enregistrez toutes les affectations pour écrire la modification sur le Hub.",
     "remote_map_cleared": "Affectations effacées dans l'éditeur. Enregistrez pour écrire la modification sur le Hub.",
     "click_start_capture_hint": "Cliquez sur « Démarrer la capture », puis appuyez une fois brièvement sur le bouton de votre télécommande.",

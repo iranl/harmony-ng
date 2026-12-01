@@ -249,7 +249,7 @@ export default {
     "clear_remote_map_btn": "Belegung löschen",
     "clear_remote_mappings": "Fernbedienungsbelegung löschen",
     "clear_slot": "Feld leeren",
-    "clear_slot_mappings_confirm": "Alle Tastenbelegungen von Fernbedienungs-Slot {slot} löschen? Der Hub behält seine Belegung, bis Sie speichern; Zurücksetzen holt sie zurück.",
+    "clear_slot_mappings_confirm": "Alle Tastenbelegungen von Fernbedienungs-Slot {slot} löschen? Der Hub behält seine Belegung, bis Sie speichern; wählen Sie den Slot erneut, um die Belegung des Hubs zu laden.",
     "b25_map_cleared": "Belegung im Editor gelöscht. Mit „Alle Belegungen speichern“ wird die Änderung auf den Hub geschrieben.",
     "remote_map_cleared": "Belegung im Editor gelöscht. Speichern Sie, um die Änderung auf den Hub zu schreiben.",
     "click_start_capture_hint": "Klicken Sie auf „Aufnahme starten“ und drücken Sie die Taste Ihrer Fernbedienung dann einmal kurz.",

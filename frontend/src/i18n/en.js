@@ -174,7 +174,6 @@ export default {
     "clear_remote_mappings": "Clear Remote Mappings",
     "clear_slot": "Clear Slot",
     "clear_slot_mappings_confirm": "Clear all button mappings of Remote Slot {slot}? The Hub keeps its map until you save; Revert brings it back.",
-    "remote_map_cleared": "Mappings cleared in the editor. Save to write the change to the Hub.",
     "click_to_map_hint": "Click any button on the visual remote to map its action for this activity.",
     "client_id": "Client ID",
     "close": "Close",

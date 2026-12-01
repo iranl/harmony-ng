@@ -428,6 +428,9 @@
     "unsaved_changes",
     "revert",
     "copy_remote_mappings",
+    "clear_remote_map_btn",
+    "clear_remote_mappings",
+    "clear_slot_mappings_confirm",
     "copy_slot_mappings_confirm",
     "copied_slot_mappings",
     "keymap_not_saved_not_loaded",
@@ -699,11 +702,7 @@
     "numpad_device",
     "numpad_auto_done",
     "rkey_number_dash",
-    "rkey_number_enter",
-    "clear_remote_map_btn",
-    "clear_remote_mappings",
-    "clear_slot_mappings_confirm",
-    "remote_map_cleared"
+    "rkey_number_enter"
   ],
   "fr": [
     "map_action_help",
@@ -1133,6 +1132,9 @@
     "unsaved_changes",
     "revert",
     "copy_remote_mappings",
+    "clear_remote_map_btn",
+    "clear_remote_mappings",
+    "clear_slot_mappings_confirm",
     "copy_slot_mappings_confirm",
     "copied_slot_mappings",
     "keymap_not_saved_not_loaded",
@@ -1400,11 +1402,7 @@
     "numpad_device",
     "numpad_auto_done",
     "rkey_number_dash",
-    "rkey_number_enter",
-    "clear_remote_map_btn",
-    "clear_remote_mappings",
-    "clear_slot_mappings_confirm",
-    "remote_map_cleared"
+    "rkey_number_enter"
   ],
   "nl": [
     "map_action_help",
@@ -1834,6 +1832,9 @@
     "unsaved_changes",
     "revert",
     "copy_remote_mappings",
+    "clear_remote_map_btn",
+    "clear_remote_mappings",
+    "clear_slot_mappings_confirm",
     "copy_slot_mappings_confirm",
     "copied_slot_mappings",
     "keymap_not_saved_not_loaded",
@@ -2105,11 +2106,7 @@
     "numpad_device",
     "numpad_auto_done",
     "rkey_number_dash",
-    "rkey_number_enter",
-    "clear_remote_map_btn",
-    "clear_remote_mappings",
-    "clear_slot_mappings_confirm",
-    "remote_map_cleared"
+    "rkey_number_enter"
   ],
   "es": [
     "map_action_help",
@@ -2539,6 +2536,9 @@
     "unsaved_changes",
     "revert",
     "copy_remote_mappings",
+    "clear_remote_map_btn",
+    "clear_remote_mappings",
+    "clear_slot_mappings_confirm",
     "copy_slot_mappings_confirm",
     "copied_slot_mappings",
     "keymap_not_saved_not_loaded",
@@ -2810,11 +2810,7 @@
     "numpad_device",
     "numpad_auto_done",
     "rkey_number_dash",
-    "rkey_number_enter",
-    "clear_remote_map_btn",
-    "clear_remote_mappings",
-    "clear_slot_mappings_confirm",
-    "remote_map_cleared"
+    "rkey_number_enter"
   ],
   "it": [
     "map_action_help",
@@ -3244,6 +3240,9 @@
     "unsaved_changes",
     "revert",
     "copy_remote_mappings",
+    "clear_remote_map_btn",
+    "clear_remote_mappings",
+    "clear_slot_mappings_confirm",
     "copy_slot_mappings_confirm",
     "copied_slot_mappings",
     "keymap_not_saved_not_loaded",
@@ -3515,10 +3514,6 @@
     "numpad_device",
     "numpad_auto_done",
     "rkey_number_dash",
-    "rkey_number_enter",
-    "clear_remote_map_btn",
-    "clear_remote_mappings",
-    "clear_slot_mappings_confirm",
-    "remote_map_cleared"
+    "rkey_number_enter"
   ]
 }

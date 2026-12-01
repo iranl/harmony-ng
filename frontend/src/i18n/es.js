@@ -174,7 +174,6 @@ export default {
     "clear_remote_mappings": "Borrar asignaciones del mando",
     "clear_slot": "Borrar casilla",
     "clear_slot_mappings_confirm": "¿Borrar todas las asignaciones de botones de la ranura de mando {slot}? El Hub conserva las suyas hasta que guarde; Revertir las recupera.",
-    "remote_map_cleared": "Asignaciones borradas en el editor. Guarde para escribir el cambio en el Hub.",
     "click_to_map_hint": "Haga clic en cualquier botón del control remoto visual para asignar su acción.",
     "client_id": "ID de cliente",
     "close": "Cerrar",

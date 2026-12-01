@@ -174,7 +174,6 @@ export default {
     "clear_remote_mappings": "Cancella mappature telecomando",
     "clear_slot": "Svuota slot",
     "clear_slot_mappings_confirm": "Cancellare tutte le mappature dei pulsanti dello slot telecomando {slot}? L'Hub mantiene le sue finché non salvi; Ripristina le recupera.",
-    "remote_map_cleared": "Mappature cancellate nell'editor. Salva per scrivere la modifica sull'Hub.",
     "click_to_map_hint": "Fai clic su qualsiasi pulsante del telecomando visivo per mappare la sua azione.",
     "client_id": "ID client",
     "close": "Chiudi",

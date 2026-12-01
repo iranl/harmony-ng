@@ -249,7 +249,7 @@ export default {
     "clear_remote_map_btn": "Toewijzingen wissen",
     "clear_remote_mappings": "Toewijzingen afstandsbediening wissen",
     "clear_slot": "Vak wissen",
-    "clear_slot_mappings_confirm": "Alle knoptoewijzingen van afstandsbedieningsslot {slot} wissen? De Hub houdt de zijne tot u opslaat; Terugzetten haalt ze terug.",
+    "clear_slot_mappings_confirm": "Alle knoptoewijzingen van afstandsbedieningsslot {slot} wissen? De Hub houdt de zijne tot u opslaat; kies het slot opnieuw om die van de Hub te laden.",
     "b25_map_cleared": "Toewijzingen gewist in de editor. Sla alle toewijzingen op om de wijziging naar de Hub te schrijven.",
     "remote_map_cleared": "Toewijzingen gewist in de editor. Sla op om de wijziging naar de Hub te schrijven.",
     "click_start_capture_hint": "Klik op \"Opname starten\" en druk daarna één keer kort op de knop van uw afstandsbediening.",
