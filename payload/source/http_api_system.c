@@ -383,8 +383,13 @@ int http_api_system_handle(int client_fd, const char *method, const char *clean_
         cJSON_AddNumberToObject(st, "mem_free_kb", free_mem);
         cJSON_AddNumberToObject(st, "mem_available_kb", avail);
         /* the zram swap of the Linux 6.18 system (build/kernel6/rc.sh): in use = total - free */
+        int zram_avail = (swap_total > 0 || access("/sys/block/zram0", F_OK) == 0);
+        cJSON_AddBoolToObject(st, "zram_available", zram_avail);
         cJSON_AddNumberToObject(st, "swap_total_kb", swap_total);
         cJSON_AddNumberToObject(st, "swap_free_kb", swap_free);
+        if (swap_total > 0) {
+            cJSON_AddNumberToObject(st, "swap_used_kb", (swap_total > swap_free) ? (swap_total - swap_free) : 0);
+        }
         cJSON_AddNumberToObject(st, "log_level", g_log_level);
         cJSON_AddStringToObject(st, "log_level_name", hub_log_level_name(g_log_level));
         cJSON_AddBoolToObject(st, "debug_logging", g_log_level >= LOG_LVL_DEBUG);
