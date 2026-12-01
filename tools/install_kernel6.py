@@ -128,6 +128,35 @@ def sha256_file(path: pathlib.Path) -> str:
     return h.hexdigest().lower()
 
 
+EMPTY_SHA256 = hashlib.sha256(b"").hexdigest()
+
+
+def hub_images_cmd(kernel_len: int, root_len: int) -> str:
+    """One shell command for a Hub on the 6.18 system (head -c, sha256sum): a "mark" line per mark
+    of a failed kernel write (KERNEL_MARKS), then the SHA-256 of the first kernel_len bytes of the
+    kernel partitions (kernel, then kernel2) and of the first root_len bytes of root. Read from
+    the flash every time: update.sh, init and a failed write change them without this tool."""
+    return ("for f in " + KERNEL_MARKS + "; do [ -e \"$f\" ] && echo mark; done; "
+            "p() { n=$(grep \"\\\"$1\\\"\" /proc/mtd | cut -d: -f1); [ -n \"$n\" ] && echo /dev/$n; }; "
+            f"cat $(p kernel) $(p kernel2) 2>/dev/null | head -c {int(kernel_len)} | sha256sum; "
+            f"k=$(p root); [ -n \"$k\" ] && head -c {int(root_len)} $k 2>/dev/null | sha256sum; true")
+
+
+def parse_hub_images(out: str) -> tuple[bool, str, str]:
+    """hub_images_cmd's answer: (a kernel mark is set, kernel SHA-256, root SHA-256). A hash that
+    could not be read (no answer, or the hash of nothing read) is ""."""
+    marked = False
+    hashes = []
+    for ln in out.splitlines():
+        w = ln.split()
+        if w == ["mark"]:
+            marked = True
+        elif w and len(w[0]) == 64 and all(c in "0123456789abcdef" for c in w[0].lower()):
+            hashes.append("" if w[0].lower() == EMPTY_SHA256 else w[0].lower())
+    hashes += ["", ""]
+    return marked, hashes[0], hashes[1]
+
+
 def find_key(explicit: str | None) -> str | None:
     if explicit:
         return explicit
@@ -209,26 +238,17 @@ class Installer:
         self.stale: tuple[str, ...] = ()   # staged files of another run, removed by stage()
         self.stale_kb = 0
         self.backup_dir: pathlib.Path | None = None   # the stock-mode backup of this run
+        # where write_kernel copies the kernel image: RAM, or /cache when the switch from stock emptied it
+        self.kernel_path = "/tmp/k6_flash.uImage"
 
-    def hub_kernel_sha256(self, expected_len: int) -> str:
-        """The SHA-256 of the kernel installed on the Hub: cached in /cache/kernel6/kernel.sha256
-        if present, else read from the kernel flash partitions (/dev/mtd1, /dev/mtd2)."""
-        cached = self.hub.run("[ -f /cache/kernel6/kernel.sha256 ] && cat /cache/kernel6/kernel.sha256; true").strip().split()
-        if cached and len(cached[0]) == 64:
-            return cached[0].lower()
-        k1, k2 = self.hub.mtd("kernel"), self.hub.mtd("kernel2")
-        out = self.hub.run(f"cat {k1} {k2} 2>/dev/null | head -c {expected_len} | sha256sum; true").strip().split()
-        return out[0].lower() if out and len(out[0]) == 64 else ""
-
-    def hub_rootfs_sha256(self, expected_len: int) -> str:
-        """The SHA-256 of the rootfs on the Hub: cached in /cache/kernel6/rootfs.sha256 if present,
-        else read from mtd root (/dev/mtd3)."""
-        cached = self.hub.run("[ -f /cache/kernel6/rootfs.sha256 ] && cat /cache/kernel6/rootfs.sha256; true").strip().split()
-        if cached and len(cached[0]) == 64:
-            return cached[0].lower()
-        root_mtd = self.hub.mtd("root")
-        out = self.hub.run(f"head -c {expected_len} {root_mtd} 2>/dev/null | sha256sum; true").strip().split()
-        return out[0].lower() if out and len(out[0]) == 64 else ""
+    def same_as_hub(self) -> tuple[bool, bool]:
+        """(the kernel partitions hold this kernel and no failed write is marked, the root partition
+        holds this root file system), read from the flash; both False with --force"""
+        if self.force or not (self.flash.is_file() and self.rootfs.is_file()):
+            return False, False
+        marked, k_sha, r_sha = parse_hub_images(self.hub.run(
+            hub_images_cmd(self.flash.stat().st_size, self.rootfs.stat().st_size), check=False))
+        return (not marked and k_sha == sha256_file(self.flash)), r_sha == sha256_file(self.rootfs)
 
     def check_files(self) -> None:
         missing = [p for p in (self.flash, self.rootfs, self.hub_util, *(self.scripts / s for s in RESCUE_SCRIPTS))
@@ -410,9 +430,18 @@ class Installer:
         written kernel clears the marks of a failed OTA kernel step (update.sh), which would keep
         refusing every reboot route. staged_root: the system image the old 6.18 kernel would write
         at its next boot (update mode); it goes when nothing was written, as update.sh does."""
-        kernel_path = getattr(self, "kernel_path", "/tmp/k6_flash.uImage")
         self.hub.push(self.hub_util, "/tmp/k6_hub_util")
-        self.hub.push(self.flash, kernel_path)
+        try:
+            self.hub.push(self.flash, self.kernel_path)
+        except SystemExit as e:
+            if self.kernel_path == "/tmp/k6_flash.uImage":
+                raise
+            # /cache took no copy: RAM, as before the switch stages in /cache
+            print(f"[!] {e}: the kernel image goes to /tmp instead")
+            self.hub.run(f"rm -f '{self.kernel_path}'; true", check=False)
+            self.kernel_path = "/tmp/k6_flash.uImage"
+            self.hub.push(self.flash, self.kernel_path)
+        kernel_path = self.kernel_path
         k, k2 = self.hub.mtd("kernel"), self.hub.mtd("kernel2")
         try:
             out = self.hub.run(f"chmod 755 /tmp/k6_hub_util; killall -9 hub_rf hub_btstack 2>/dev/null; sleep 1; "
@@ -425,11 +454,7 @@ class Installer:
                 print(f"  {ln}")
         rc = next((ln[3:].strip() for ln in reversed(out.splitlines()) if ln.startswith("rc=")), "")
         if rc == "0":
-            k_sha = sha256_file(self.flash)
-            self.hub.run(f"rm -f {KERNEL_MARKS} '{kernel_path}'; "
-                         f"mkdir -p /cache/kernel6 2>/dev/null; echo '{k_sha}' > /cache/kernel6/kernel.sha256; "
-                         f"[ -d /cache-import/kernel6 ] && echo '{k_sha}' > /cache-import/kernel6/kernel.sha256; true",
-                         check=False)
+            self.hub.run(f"rm -f {KERNEL_MARKS} '{kernel_path}'; true", check=False)
             return
         incomplete = self.hub.run("[ -e /tmp/harmony_kernel_incomplete ] && echo y; true",
                                   check=False).strip() == "y"
@@ -532,13 +557,12 @@ class Installer:
         print("=== Stopping Harmony-NG, making room in the data partition ===")
         self.stop_services()
         self.make_room("/data", need, "", STOCK_ERA, REDEPLOYABLE, first=STOCK_ERA_BIN + "; " + STOCK_COPIES_RM)
-        # Clear stock /cache: moving from 2.6, /cache is reformatted/merged by kernel 6.18 init anyway.
-        # Clearing it guarantees plenty of room to stage the kernel in flash rather than RAM.
+        # The 6.18 system makes a new /cache: empty the stock one, so the kernel image is staged
+        # there and not in RAM. /cache/bin (BusyBox: sync for restart()) stays until the restart.
         print("=== Clearing /cache and staging the 6.18 system ===")
-        self.hub.run("rm -rf /cache/*; true")
+        self.hub.run('for p in /cache/* /cache/.[!.]*; do [ "$p" = /cache/bin ] || rm -rf "$p"; done; true',
+                     check=False)
         self.stage("/cache-import/kernel6", "/data")
-        r_sha = sha256_file(self.rootfs)
-        self.hub.run(f"echo '{r_sha}' > /cache-import/kernel6/rootfs.sha256; true")
         h.run("mkdir -p /kernel6/firmware && cp " + " ".join(f"/lib/firmware/{n}" for n in STOCK_FIRMWARE[:3])
               + " /kernel6/firmware/ && { cp /lib/firmware/cc2544.bin /kernel6/firmware/ 2>/dev/null; true; }")
         print("=== Writing the 6.18 kernel ===")
@@ -578,14 +602,19 @@ class Installer:
         for flag in KEEP_FLAGS:
             h.run(f"[ -f /cache/kernel6/{flag} ] && cp /cache/kernel6/{flag} '{top}/cache-import/kernel6/'; true")
         self.firmware_from_stock_root(f"{prefix}/kernel6/firmware")
-        r_sha = sha256_file(self.rootfs)
-        h.run(f"echo '{r_sha}' > '{top}/cache-import/kernel6/rootfs.sha256'; true")
         print("=== Writing the 6.18 kernel (one data partition) ===")
         self.write_kernel()
         print("=== Restarting ===")
         self.restart()
 
-    def update(self) -> None:
+    def update(self) -> bool:
+        """Writes what differs from the Hub's partitions and restarts; False when nothing differs
+        (nothing is stopped or written, no restart)."""
+        kernel_same, root_same = self.same_as_hub()
+        if kernel_same and root_same:
+            print("  The Hub's kernel and root file system partitions hold these images: nothing to write "
+                  "(--force writes them again).")
+            return False
         # measured before the services stop: a refusal leaves the Hub running
         self.prepare_staged("/cache/kernel6")
         need = 32 if self.rootfs_staged else self.rootfs.stat().st_size // 1024 + 128
@@ -594,45 +623,19 @@ class Installer:
             raise SystemExit((f"Error: /cache has {free} KB free, the root file system image needs {need} KB"
                               if free >= 0 else "Error: the free space of /cache could not be measured")
                              + ". Nothing was changed.")
-
-        local_k_sha = sha256_file(self.flash)
-        hub_k_sha = self.hub_kernel_sha256(self.flash.stat().st_size) if (self.flash.is_file() and not self.force) else ""
-        kernel_same = bool(local_k_sha and hub_k_sha and hub_k_sha == local_k_sha and not self.force)
-
-        local_r_sha = sha256_file(self.rootfs)
-        hub_r_sha = self.hub_rootfs_sha256(self.rootfs.stat().st_size) if (self.rootfs.is_file() and not self.force) else ""
-        rootfs_same = bool(local_r_sha and hub_r_sha and hub_r_sha == local_r_sha and not self.force)
-
-        if kernel_same and (rootfs_same or self.rootfs_staged):
-            print(f"  Kernel SHA-256 matches installed kernel ({local_k_sha[:12]}...).")
-            print("  Kernel and rootfs are already up to date. Nothing to write (use --force to reflash).")
-            self.hub.run(f"mkdir -p /cache/kernel6 2>/dev/null; "
-                         f"echo '{local_k_sha}' > /cache/kernel6/kernel.sha256; "
-                         f"echo '{local_r_sha}' > /cache/kernel6/rootfs.sha256; true")
-            return
-
-        if kernel_same:
-            print(f"  Kernel SHA-256 matches installed kernel ({local_k_sha[:12]}...): skipping kernel flash (use --force to overwrite)")
-            print("=== Stopping Harmony-NG ===")
-            self.stop_services()
-            print("=== Staging the root file system and the rescue scripts ===")
-            self.stage("/cache/kernel6", "/cache/kernel6")
-            self.firmware_from_stock_root("/kernel6/firmware")
-            self.hub.run(f"echo '{local_k_sha}' > /cache/kernel6/kernel.sha256; echo '{local_r_sha}' > /cache/kernel6/rootfs.sha256; true")
-            print("=== Restarting ===")
-            self.restart()
-            return
-
         print("=== Stopping Harmony-NG ===")
         self.stop_services()
         print("=== Staging the root file system and the rescue scripts ===")
         self.stage("/cache/kernel6", "/cache/kernel6")
         self.firmware_from_stock_root("/kernel6/firmware")
-        self.hub.run(f"echo '{local_r_sha}' > /cache/kernel6/rootfs.sha256; true")
-        print("=== Writing the kernel ===")
-        self.write_kernel(staged_root="/cache/kernel6/rootfs.sqfs")
+        if kernel_same:
+            print("  The Hub's kernel partitions hold this kernel: not written again (--force writes it)")
+        else:
+            print("=== Writing the kernel ===")
+            self.write_kernel(staged_root="/cache/kernel6/rootfs.sqfs")
         print("=== Restarting ===")
         self.restart()
+        return True
 
 
 def find_deploy_tool() -> pathlib.Path | None:
@@ -652,7 +655,8 @@ def main() -> None:
     ap.add_argument("--stock-root", type=pathlib.Path,
                     help="extracted stock root file system, for the PSKEY files and cc2544.bin on a Hub "
                          "that has none (default: background/hub_firmware_extracted/squashfs-root)")
-    ap.add_argument("--force", "-f", action="store_true", help="force flashing the kernel even if SHA-256 matches")
+    ap.add_argument("--force", "-f", action="store_true",
+                    help="update: write the kernel and root file system also when the Hub's partitions hold them")
     ap.add_argument("--no-deploy", action="store_true", help="do not run build/deploy_hub.py afterwards")
     ap.add_argument("--yes", "-y", action="store_true", help="do not ask before the switch")
     ssh_hostkeys.add_reset_option(ap, "the Hub")
@@ -681,17 +685,22 @@ def main() -> None:
         print("The Hub restarts and writes its flash; do not cut its power until it is back (a few minutes).")
         if mode == OLD_LAYOUT:
             print("Everything in /cache except the boot flags goes (the deploy afterwards puts Harmony-NG's files back).")
+        else:
+            print("Everything in /cache goes (the 6.18 system makes a new one; the deploy afterwards puts "
+                  "Harmony-NG's files back).")
         if input("Continue? [y/N] ").strip().lower() not in ("y", "yes"):
             raise SystemExit("Nothing changed.")
-    {STOCK: inst.from_stock, OLD_LAYOUT: inst.from_old_layout, CURRENT: inst.update}[mode]()
-    inst.wait_back()
+    if {STOCK: inst.from_stock, OLD_LAYOUT: inst.from_old_layout, CURRENT: inst.update}[mode]() is not False:
+        inst.wait_back()
     inst.push_rescue_busybox()
     deploy = find_deploy_tool()
     if a.no_deploy or not deploy:
         print("Done." + ("" if a.no_deploy else " Run build/deploy_hub.py to install Harmony-NG."))
         return
     print("=== Harmony-NG (build/deploy_hub.py) ===")
-    cmd = [sys.executable, str(deploy), a.host] + (["--key", inst.hub.key] if inst.hub.key else [])
+    # the Hub holds these images now (or held them already): no second comparison by the deploy,
+    # which would compare with its own folder, not with --files
+    cmd = [sys.executable, str(deploy), a.host, "--skip-kernel-check"] + (["--key", inst.hub.key] if inst.hub.key else [])
     sys.exit(subprocess.call(cmd))
 
 

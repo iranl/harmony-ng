@@ -1,4 +1,5 @@
-"""Unit tests for kernel and rootfs freshness check in build/deploy_hub.py."""
+"""build/deploy_hub.py: the stock-kernel refusal, and the comparison of the Hub's kernel and root
+file system partitions with the local images (read from the flash every run)."""
 
 from __future__ import annotations
 
@@ -86,6 +87,7 @@ class DeployHubKernelFreshnessCheck(unittest.TestCase):
         self.remote_release = release
         self.hub_k_sha = self.k_sha
         self.hub_r_sha = self.r_sha
+        self.hub_marked = False
 
         def fake_ssh(cmd: str) -> subprocess.CompletedProcess[str]:
             self.ssh_cmds.append(cmd)
@@ -93,10 +95,9 @@ class DeployHubKernelFreshnessCheck(unittest.TestCase):
                 return subprocess.CompletedProcess(cmd, 0, "mips\n", "")
             if cmd == "uname -r":
                 return subprocess.CompletedProcess(cmd, 0, self.remote_release + "\n", "")
-            if "kernel.sha256" in cmd:
-                return subprocess.CompletedProcess(cmd, 0, self.hub_k_sha + "\n", "")
-            if "rootfs.sha256" in cmd:
-                return subprocess.CompletedProcess(cmd, 0, self.hub_r_sha + "\n", "")
+            if "sha256sum" in cmd:
+                out = ("mark\n" if self.hub_marked else "") + f"{self.hub_k_sha}  -\n{self.hub_r_sha}  -\n"
+                return subprocess.CompletedProcess(cmd, 0, out, "")
             if cmd.startswith("pidof"):
                 return subprocess.CompletedProcess(cmd, 0, "101 102\n", "")
             return subprocess.CompletedProcess(cmd, 0, "", "")
@@ -128,11 +129,14 @@ class DeployHubKernelFreshnessCheck(unittest.TestCase):
         self.assertFalse(ok)
         self.assertIn("runs the stock kernel", out)
 
-    def test_stock_kernel_skip_check_proceeds(self):
+    def test_stock_kernel_refused_also_with_skip_check(self):
+        # the binaries cannot start on 2.6.31: --skip-kernel-check only skips the comparison
         d = self.make_deployer(release="2.6.31-g89d565c", skip_kernel_check=True)
         ok, out = self.run_deploy(d)
-        self.assertTrue(ok)
-        self.assertIn("--skip-kernel-check is set", out)
+        self.assertFalse(ok)
+        self.assertIn("runs the stock kernel", out)
+        self.assertNotIn("--skip-kernel-check", out)
+        self.assertFalse(any(c.startswith("pidof") or "init.sh" in c for c in self.ssh_cmds), self.ssh_cmds)
 
     def test_stock_kernel_prompt_yes_runs_install(self):
         d = self.make_deployer(release="2.6.31-g89d565c")
@@ -153,16 +157,17 @@ class DeployHubKernelFreshnessCheck(unittest.TestCase):
         d = self.make_deployer(release="6.18.65-harmony")
         ok, out = self.run_deploy(d)
         self.assertTrue(ok)
-        self.assertNotIn("out of date", out)
-        self.assertNotIn("Kernel differs", out)
+        self.assertNotIn("differs", out)
+        self.assertEqual(sum("sha256sum" in c for c in self.ssh_cmds), 1, "one SSH call reads both partitions")
 
     def test_kernel6_mismatched_kernel_sha_aborts_on_no(self):
         d = self.make_deployer(release="6.18.65-harmony")
         self.hub_k_sha = "0000000000000000000000000000000000000000000000000000000000000000"
         ok, out = self.run_deploy(d, user_input="n")
         self.assertFalse(ok)
-        self.assertIn("Hub kernel/rootfs is out of date", out)
-        self.assertIn("Kernel differs", out)
+        self.assertIn("The Hub's 6.18 system differs", out)
+        self.assertIn(f"kernel: local {self.k_sha[:12]}, Hub 000000000000", out)
+        self.assertNotIn("out of date", out)
         self.assertIn("Deployment cancelled", out)
 
     def test_kernel6_mismatched_rootfs_sha_aborts_on_no(self):
@@ -170,9 +175,24 @@ class DeployHubKernelFreshnessCheck(unittest.TestCase):
         self.hub_r_sha = "1111111111111111111111111111111111111111111111111111111111111111"
         ok, out = self.run_deploy(d, user_input="n")
         self.assertFalse(ok)
-        self.assertIn("Hub kernel/rootfs is out of date", out)
-        self.assertIn("Rootfs differs", out)
+        self.assertIn("root file system: local", out)
         self.assertIn("Deployment cancelled", out)
+
+    def test_kernel6_marked_kernel_write_differs(self):
+        # a failed kernel write (update.sh, install_kernel6.py) left its mark: not the same system
+        d = self.make_deployer(release="6.18.65-harmony")
+        self.hub_marked = True
+        ok, out = self.run_deploy(d, user_input="n")
+        self.assertFalse(ok)
+        self.assertIn("a kernel write did not finish", out)
+
+    def test_kernel6_unreadable_partitions_deploy_with_a_note(self):
+        d = self.make_deployer(release="6.18.65-harmony")
+        empty = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"   # nothing read
+        self.hub_k_sha = empty
+        ok, out = self.run_deploy(d)
+        self.assertTrue(ok)
+        self.assertIn("could not be checked", out)
 
     def test_kernel6_mismatched_sha_updates_on_yes(self):
         d = self.make_deployer(release="6.18.65-harmony")
@@ -188,66 +208,71 @@ class DeployHubKernelFreshnessCheck(unittest.TestCase):
         self.assertTrue(ok)
         self.assertEqual(len(install_called), 1)
         self.assertIn("--no-deploy", install_called[0])
+        # the images compared are the ones written
+        self.assertEqual(install_called[0][install_called[0].index("--files") + 1], str(self.kernel_dir))
 
     def test_kernel6_mismatched_sha_skip_check_proceeds(self):
         d = self.make_deployer(release="6.18.65-harmony", skip_kernel_check=True)
         self.hub_k_sha = "0000000000000000000000000000000000000000000000000000000000000000"
         ok, out = self.run_deploy(d)
         self.assertTrue(ok)
-        self.assertNotIn("out of date", out)
+        self.assertNotIn("differs", out)
+        self.assertFalse(any("sha256sum" in c for c in self.ssh_cmds))
 
     def test_kernel6_dry_run_reports_mismatch_without_prompt(self):
         d = self.make_deployer(release="6.18.65-harmony", dry_run=True)
         self.hub_k_sha = "0000000000000000000000000000000000000000000000000000000000000000"
         ok, out = self.run_deploy(d)
         self.assertTrue(ok)
-        self.assertIn("[dry-run] Hub kernel/rootfs out of date: Kernel differs", out)
+        self.assertIn("[dry-run] The Hub's 6.18 system differs", out)
 
 
-class DeployHubKernelShaHelpers(unittest.TestCase):
-    def test_hub_kernel_sha256_cached(self):
+class DeployHubImageFolders(unittest.TestCase):
+    """Both images and the install tool come from one place: the bundle, or the checkout"""
+
+    def layout(self, root: pathlib.Path, bundle: bool) -> deploy_hub.HubDeployer:
         d = deploy_hub.HubDeployer(hub_host="hub.invalid", ssh_key="/nonexistent")
-        sha = "a" * 64
-        d.run_ssh = lambda cmd: subprocess.CompletedProcess(cmd, 0, f"{sha}\n", "")
-        self.assertEqual(d.hub_kernel_sha256(100), sha)
+        d.script_dir = root / ("bundle" if bundle else "repo/build")
+        d.repo_root = d.script_dir.parent
+        d.bundle_layout = bundle
+        return d
 
-    def test_hub_kernel_sha256_flash_fallback(self):
-        d = deploy_hub.HubDeployer(hub_host="hub.invalid", ssh_key="/nonexistent")
-        sha = "b" * 64
+    @staticmethod
+    def images(folder: pathlib.Path, rootfs: bool = True) -> None:
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "harmony-hub-flash.uImage").write_bytes(b"K")
+        if rootfs:
+            (folder / "harmony-hub-rootfs.sqfs").write_bytes(b"R")
 
-        def fake_ssh(cmd: str) -> subprocess.CompletedProcess[str]:
-            if "kernel.sha256" in cmd:
-                return subprocess.CompletedProcess(cmd, 1, "", "")
-            if "/proc/mtd" in cmd:
-                return subprocess.CompletedProcess(cmd, 0, "mtd1\n", "")
-            if "head -c" in cmd:
-                return subprocess.CompletedProcess(cmd, 0, f"{sha}  -\n", "")
-            return subprocess.CompletedProcess(cmd, 0, "", "")
+    def test_bundle_never_takes_the_folder_around_it(self):
+        with tempfile.TemporaryDirectory() as t:
+            root = pathlib.Path(t)
+            d = self.layout(root, bundle=True)
+            # the folder the bundle was unpacked in has a checkout's images and tools
+            self.images(root / "build" / "output" / "kernel6")
+            (root / "tools").mkdir()
+            (root / "tools" / "install_kernel6.py").write_text("")
+            self.assertEqual(d.find_kernel_images(), (None, None))
+            self.assertIsNone(d.find_install_kernel_tool())
+            self.images(d.script_dir / "kernel6")
+            (d.script_dir / "tools").mkdir(parents=True)
+            (d.script_dir / "tools" / "install_kernel6.py").write_text("")
+            flash, rootfs = d.find_kernel_images()
+            self.assertEqual(flash.parent, d.script_dir / "kernel6")
+            self.assertEqual(rootfs.parent, d.script_dir / "kernel6")
+            self.assertEqual(d.find_install_kernel_tool(), d.script_dir / "tools" / "install_kernel6.py")
 
-        d.run_ssh = fake_ssh
-        self.assertEqual(d.hub_kernel_sha256(100), sha)
-
-    def test_hub_rootfs_sha256_cached(self):
-        d = deploy_hub.HubDeployer(hub_host="hub.invalid", ssh_key="/nonexistent")
-        sha = "c" * 64
-        d.run_ssh = lambda cmd: subprocess.CompletedProcess(cmd, 0, f"{sha}\n", "")
-        self.assertEqual(d.hub_rootfs_sha256(100), sha)
-
-    def test_hub_rootfs_sha256_flash_fallback(self):
-        d = deploy_hub.HubDeployer(hub_host="hub.invalid", ssh_key="/nonexistent")
-        sha = "d" * 64
-
-        def fake_ssh(cmd: str) -> subprocess.CompletedProcess[str]:
-            if "rootfs.sha256" in cmd:
-                return subprocess.CompletedProcess(cmd, 1, "", "")
-            if "/proc/mtd" in cmd:
-                return subprocess.CompletedProcess(cmd, 0, "mtd3\n", "")
-            if "head -c" in cmd:
-                return subprocess.CompletedProcess(cmd, 0, f"{sha}  -\n", "")
-            return subprocess.CompletedProcess(cmd, 0, "", "")
-
-        d.run_ssh = fake_ssh
-        self.assertEqual(d.hub_rootfs_sha256(100), sha)
+    def test_checkout_takes_build_output_only_and_both_images(self):
+        with tempfile.TemporaryDirectory() as t:
+            root = pathlib.Path(t)
+            d = self.layout(root, bundle=False)
+            self.images(d.script_dir / "kernel6")
+            self.images(d.repo_root / "build" / "output" / "kernel6", rootfs=False)
+            self.assertEqual(d.find_kernel_images(), (None, None), "one image alone is not compared")
+            self.images(d.repo_root / "build" / "output" / "kernel6")
+            flash, rootfs = d.find_kernel_images()
+            self.assertEqual(flash.parent, d.repo_root / "build" / "output" / "kernel6")
+            self.assertEqual(rootfs.parent, flash.parent)
 
 
 if __name__ == "__main__":

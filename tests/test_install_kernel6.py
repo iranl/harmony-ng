@@ -835,76 +835,86 @@ class DatacacheImage(unittest.TestCase):
 
 
 class KernelSha256Check(unittest.TestCase):
-    def test_update_skips_when_sha256_matches(self):
+    """update() reads the Hub's kernel and root partitions every run (no cached checksum files)"""
+
+    def make(self, d, hub_k=None, hub_r=None, marked=False, force=False):
+        root = pathlib.Path(d)
+        (root / "harmony-hub-flash.uImage").write_bytes(b"K" * 1024)
+        (root / "harmony-hub-rootfs.sqfs").write_bytes(b"R" * 2048)
+        for s in ik.RESCUE_SCRIPTS:
+            (root / s).write_text("#!/bin/sh\n")
+        k = ik.sha256_file(root / "harmony-hub-flash.uImage") if hub_k is None else hub_k
+        r = ik.sha256_file(root / "harmony-hub-rootfs.sqfs") if hub_r is None else hub_r
+
+        class Hub(FakeHub):
+            def run(self, remote, check=True, timeout=600):
+                self.cmds.append(remote)
+                if "sha256sum" in remote:
+                    self.reads = getattr(self, "reads", 0) + 1
+                    return ("mark\n" if marked else "") + f"{k}  -\n{r}  -\n"
+                if "df" in remote:
+                    return "50000\n"
+                return ""
+
+        hub = Hub()
+        inst = ik.Installer(hub, root, root, None, root / "bk", force=force)
+        inst.rescue_bb = None
+        self.called = []
+        inst.write_kernel = lambda *a, **kw: self.called.append("write_kernel")
+        inst.restart = lambda *a, **kw: self.called.append("restart")
+        inst.stop_services = lambda: self.called.append("stop")
+        return hub, inst
+
+    def test_same_images_write_nothing_and_do_not_restart(self):
         with tempfile.TemporaryDirectory() as d:
-            root = pathlib.Path(d)
-            flash = root / "harmony-hub-flash.uImage"
-            flash.write_bytes(b"K" * 1024)
-            rootfs = root / "harmony-hub-rootfs.sqfs"
-            rootfs.write_bytes(b"R" * 2048)
-            k_sha = ik.sha256_file(flash)
-            r_sha = ik.sha256_file(rootfs)
+            hub, inst = self.make(d)
+            self.assertIs(inst.update(), False)
+            self.assertEqual(self.called, [])
+            self.assertEqual(hub.reads, 1, "one SSH call reads both partitions")
+            self.assertFalse(any("kernel.sha256" in c or "rootfs.sha256" in c for c in hub.cmds))
 
-            class Hub(FakeHub):
-                def run(self, remote, check=True, timeout=600):
-                    self.cmds.append(remote)
-                    if "kernel.sha256" in remote:
-                        return f"{k_sha}\n"
-                    if "rootfs.sha256" in remote:
-                        return f"{r_sha}\n"
-                    if "df" in remote:
-                        return "50000\n"
-                    return ""
+    def test_forced(self):
+        with tempfile.TemporaryDirectory() as d:
+            hub, inst = self.make(d, force=True)
+            self.assertIs(inst.update(), True)
+            self.assertEqual(self.called, ["stop", "write_kernel", "restart"])
+            self.assertFalse(any("sha256sum" in c for c in hub.cmds), "--force does not read the partitions")
 
-            hub = Hub()
-            inst = ik.Installer(hub, root, root, None, root / "bk", force=False)
-            inst.rescue_bb = None
-            inst.write_kernel = lambda *a, **kw: self.fail("write_kernel should not be called")
-            inst.restart = lambda *a, **kw: self.fail("restart should not be called")
+    def test_marked_kernel_is_written_although_it_matches(self):
+        # a failed write (update.sh or this tool) set a mark: the partitions may be half written
+        with tempfile.TemporaryDirectory() as d:
+            _hub, inst = self.make(d, marked=True)
+            self.assertIs(inst.update(), True)
+            self.assertEqual(self.called, ["stop", "write_kernel", "restart"])
+
+    def test_other_kernel_on_the_hub_is_written(self):
+        # e.g. an OTA update wrote another kernel after this tool ran
+        with tempfile.TemporaryDirectory() as d:
+            _hub, inst = self.make(d, hub_k="0" * 64)
             inst.update()
+            self.assertEqual(self.called, ["stop", "write_kernel", "restart"])
 
-    def test_update_flashes_when_forced(self):
+    def test_same_kernel_other_root_restarts_without_a_kernel_write(self):
         with tempfile.TemporaryDirectory() as d:
-            root = pathlib.Path(d)
-            flash = root / "harmony-hub-flash.uImage"
-            flash.write_bytes(b"K" * 1024)
-            rootfs = root / "harmony-hub-rootfs.sqfs"
-            rootfs.write_bytes(b"R" * 2048)
-            k_sha = ik.sha256_file(flash)
-            r_sha = ik.sha256_file(rootfs)
+            _hub, inst = self.make(d, hub_r="1" * 64)
+            self.assertIs(inst.update(), True)
+            self.assertEqual(self.called, ["stop", "restart"])
 
-            class Hub(FakeHub):
-                def run(self, remote, check=True, timeout=600):
-                    self.cmds.append(remote)
-                    if "kernel.sha256" in remote:
-                        return f"{k_sha}\n"
-                    if "rootfs.sha256" in remote:
-                        return f"{r_sha}\n"
-                    if "df" in remote:
-                        return "50000\n"
-                    return ""
-
-            hub = Hub()
-            inst = ik.Installer(hub, root, root, None, root / "bk", force=True)
-            inst.rescue_bb = None
-            called = []
-            inst.write_kernel = lambda *a, **kw: called.append("write_kernel")
-            inst.restart = lambda *a, **kw: called.append("restart")
-            for s in ik.RESCUE_SCRIPTS:
-                (root / s).write_text("#!/bin/sh\n")
+    def test_unreadable_partitions_count_as_different(self):
+        with tempfile.TemporaryDirectory() as d:
+            _hub, inst = self.make(d, hub_k=ik.EMPTY_SHA256, hub_r=ik.EMPTY_SHA256)
             inst.update()
-            self.assertEqual(called, ["write_kernel", "restart"])
+            self.assertEqual(self.called, ["stop", "write_kernel", "restart"])
 
-    def test_from_stock_clears_cache_and_stages_in_cache(self):
+    def test_from_stock_empties_cache_but_bin_and_stages_the_kernel_there(self):
         with tempfile.TemporaryDirectory() as d:
             root = pathlib.Path(d)
-            flash = root / "harmony-hub-flash.uImage"
-            flash.write_bytes(b"K" * 1024)
-            rootfs = root / "harmony-hub-rootfs.sqfs"
-            rootfs.write_bytes(b"R" * 2048)
+            (root / "harmony-hub-flash.uImage").write_bytes(b"K" * 1024)
+            (root / "harmony-hub-rootfs.sqfs").write_bytes(b"R" * 2048)
 
             class Hub(FakeHub):
                 host = "hub.invalid"
+
                 def run(self, remote, check=True, timeout=600):
                     self.cmds.append(remote)
                     if remote.startswith("ls /lib/firmware"):
@@ -926,11 +936,47 @@ class KernelSha256Check(unittest.TestCase):
             for s in ik.RESCUE_SCRIPTS:
                 (root / s).write_text("#!/bin/sh\n")
             called = []
-            inst.write_kernel = lambda *a, **kw: called.append(getattr(inst, "kernel_path", ""))
+            inst.write_kernel = lambda *a, **kw: called.append(inst.kernel_path)
             inst.restart = lambda *a, **kw: None
             inst.from_stock()
-            self.assertTrue(any("rm -rf /cache/*" in c for c in hub.cmds), "cleared stock /cache")
+            wipe = [c for c in hub.cmds if "rm -rf" in c and "/cache/*" in c]
+            self.assertEqual(len(wipe), 1, hub.cmds)
+            self.assertIn('[ "$p" = /cache/bin ] ||', wipe[0], "BusyBox (sync) stays until the restart")
             self.assertEqual(called, ["/cache/k6_flash.uImage"])
+
+    def test_kernel_goes_to_tmp_when_cache_takes_no_copy(self):
+        class Hub(FakeHub):
+            def push(self, local, remote):
+                if remote.startswith("/cache/"):
+                    raise SystemExit(f"Error: copying to {remote}: No space left on device")
+                self.pushed.append(remote)
+
+            def run(self, remote, check=True, timeout=600):
+                self.cmds.append(remote)
+                return "rc=0\n" if "flash-image" in remote else ""
+
+            def mtd(self, name):
+                return "/dev/mtd1"
+        hub = Hub()
+        with tempfile.TemporaryDirectory() as d:
+            inst = ik.Installer(hub, pathlib.Path(d), pathlib.Path(d), None, pathlib.Path(d))
+            inst.kernel_path = "/cache/k6_flash.uImage"
+            import contextlib
+            import io
+            with contextlib.redirect_stdout(io.StringIO()):
+                inst.write_kernel()
+        self.assertIn("/tmp/k6_flash.uImage", hub.pushed)
+        self.assertTrue(any("flash-image /tmp/k6_flash.uImage" in c for c in hub.cmds), hub.cmds)
+
+
+class HubImagesCommand(unittest.TestCase):
+    def test_parse(self):
+        a, b = "a" * 64, "b" * 64
+        self.assertEqual(ik.parse_hub_images(f"{a}  -\n{b}  -\n"), (False, a, b))
+        self.assertEqual(ik.parse_hub_images(f"mark\nmark\n{a}  -\n{b}  -\n"), (True, a, b))
+        self.assertEqual(ik.parse_hub_images(f"{ik.EMPTY_SHA256}  -\n{b}  -\n"), (False, "", b))
+        self.assertEqual(ik.parse_hub_images(""), (False, "", ""))
+        self.assertEqual(ik.parse_hub_images("sh: sha256sum: not found\n"), (False, "", ""))
 
 
 if __name__ == "__main__":
