@@ -133,7 +133,7 @@ echo 1 > /proc/sys/kernel/hung_task_panic 2>/dev/null || true
 
 # 1. Ensure USB Ethernet and Dropbear are active if USB connected
 chmod -x /usr/bin/usbhid 2>/dev/null || true
-POWERSOURCE="$(cat /sys/devices/platform/i2c_davinci.1/i2c-1/1-0048/tps6507x-juniper/powersource 2>/dev/null)"
+POWERSOURCE="$(cat /sys/bus/i2c/devices/1-0048/tps6507x-juniper/powersource 2>/dev/null)"
 if [ "$POWERSOURCE" = "usb" ] || [ -z "$POWERSOURCE" ]; then
     if [ ! -d /sys/class/net/usb0 ]; then
         /usr/bin/usbeth start &

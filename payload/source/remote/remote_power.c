@@ -88,7 +88,7 @@ bool is_remote_docked(void) {
 
 bool remote_on_external_power(void) {
     char psrc[16] = {0};
-    FILE *fp = fopen("/sys/devices/platform/i2c_davinci.1/i2c-1/1-0048/tps6507x-juniper/powersource", "r");
+    FILE *fp = fopen("/sys/bus/i2c/devices/1-0048/tps6507x-juniper/powersource", "r");
     if (!fp) return false; /* unknown: restart in place, which works on any power source */
     if (fscanf(fp, "%15s", psrc) != 1) psrc[0] = '\0';
     fclose(fp);
@@ -211,7 +211,7 @@ void fb_set_blank(bool blank) {
 }
 
 bool is_usb_hardware_connected(void) {
-    FILE *fp = fopen("/sys/devices/platform/i2c_davinci.1/i2c-1/1-0048/tps6507x-juniper/powersource", "r");
+    FILE *fp = fopen("/sys/bus/i2c/devices/1-0048/tps6507x-juniper/powersource", "r");
     if (fp) {
         char psrc[16] = {0};
         if (fscanf(fp, "%15s", psrc) == 1) {
@@ -255,7 +255,7 @@ static void read_remote_battery_locked(void) {
     /* The PMIC's battery voltage in volts ("4.188"): one Li-ion cell, as the stock remote reads
      * it (juniper/init.lua: default "3.80", low battery below 3.55 V). It used to be multiplied
      * by 2000, which reported twice the cell voltage (8376 mV for 4.188 V). */
-    FILE *fv = fopen("/sys/devices/platform/i2c_davinci.1/i2c-1/1-0048/tps6507x-juniper/vbat", "r");
+    FILE *fv = fopen("/sys/bus/i2c/devices/1-0048/tps6507x-juniper/vbat", "r");
     float v = 0.0f;
     uint16_t raw_mv = g_battery_info.voltage_mv;
     if (fv) {
@@ -267,7 +267,7 @@ static void read_remote_battery_locked(void) {
     }
 
     int is_charging = 0;
-    FILE *fc = fopen("/sys/devices/platform/i2c_davinci.1/i2c-1/1-0048/tps6507x-juniper/charger", "r");
+    FILE *fc = fopen("/sys/bus/i2c/devices/1-0048/tps6507x-juniper/charger", "r");
     int chg = 0;
     if (fc) {
         if (fscanf(fc, "%d", &chg) == 1) {
@@ -276,7 +276,7 @@ static void read_remote_battery_locked(void) {
         fclose(fc);
     }
 
-    FILE *fp = fopen("/sys/devices/platform/i2c_davinci.1/i2c-1/1-0048/tps6507x-juniper/powersource", "r");
+    FILE *fp = fopen("/sys/bus/i2c/devices/1-0048/tps6507x-juniper/powersource", "r");
     char psrc[16] = {0};
     if (fp) {
         if (fscanf(fp, "%15s", psrc) == 1) {
@@ -566,7 +566,7 @@ void *power_manager(void *arg) {
             flightlog_mark("HEARTBEAT");
         }
         /* Check power source switch (battery <-> usb <-> cradle) */
-        FILE *fpsrc = fopen("/sys/devices/platform/i2c_davinci.1/i2c-1/1-0048/tps6507x-juniper/powersource", "r");
+        FILE *fpsrc = fopen("/sys/bus/i2c/devices/1-0048/tps6507x-juniper/powersource", "r");
         if (fpsrc) {
             char psrc[16] = {0};
             if (fscanf(fpsrc, "%15s", psrc) == 1) {
