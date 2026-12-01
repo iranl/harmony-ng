@@ -55,6 +55,48 @@ import { HarmonyAppRemotesB25 } from './app_remotes_b25.js';
 
 const RF_SLOT_COUNT = 6; /* the Hub's remote slots (REMOTE_SLOT_MAX) */
 
+// Auto-mapping: each key takes the first of its device command names the device has (in this
+// order), compared without case, spaces or punctuation. PowerOffActivity is not here: hub_rf ends
+// the activity on that key itself and never reads its mapping.
+const STANDARD_KEY_ALIASES = {
+  DirectionUp: ['up', 'directionup'],
+  DirectionDown: ['down', 'directiondown'],
+  DirectionLeft: ['left', 'directionleft'],
+  DirectionRight: ['right', 'directionright'],
+  Select: ['ok', 'select', 'enter'],
+  Back: ['back', 'return', 'exit'],
+  Exit: ['exit', 'cancel'],
+  VolumeUp: ['volumeup', 'volup', 'vol up'],
+  VolumeDown: ['volumedown', 'voldown', 'vol down'],
+  VolumeMute: ['mute', 'volumemute'],
+  ChannelUp: ['channelup', 'chup', 'pageup'],
+  ChannelDown: ['channeldown', 'chdown', 'pagedown'],
+  Rewind: ['rewind', 'rev'],
+  Play: ['play', 'playpause'],
+  FastForward: ['fastforward', 'forward', 'ffwd'],
+  Pause: ['pause', 'playpause'],
+  Stop: ['stop'],
+  Record: ['record', 'rec'],
+  Menu: ['menu', 'topmenu', 'homemenu'],
+  Info: ['info', 'display', 'guide'],
+  Guide: ['guide', 'epg']
+};
+// The number keys: "5", "Number5", "Num5", "Digit5"..., then Enter and the dash. The stock
+// remote's number pad takes "-", ".", "*" or NumberPlus for the dash key and Enter, NumberEnter,
+// "#" or ENT for Enter: the names a migrated stock config has (the same list as the new UI's
+// remote-buttons.js)
+const NUMBER_KEY_ALIASES = {
+  ...Object.fromEntries([...Array(10).keys()].map(n => [`Number${n}`, [String(n), `number${n}`, `num${n}`, `digit${n}`]])),
+  NumberEnter: ['numberenter', 'enter', 'ent', '#', 'ok'],
+  NumberPlus: ['-', '.', '*', 'numberplus', 'dash', 'minus', 'hyphen', 'plusminus']
+};
+// Command names compared without case, spaces or punctuation; a name made of punctuation only
+// ("-", "#") is kept as it is, trimmed
+const normKeyName = s => {
+  const text = String(s || '').trim().toLowerCase();
+  return text.replace(/[^a-z0-9]/g, '') || text;
+};
+
 export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
   async loadRemoteView() {
     // Check RF enabled status from backend
@@ -149,6 +191,7 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
     const compShell = document.getElementById('companionRemoteShell');
     if (remoteShell) remoteShell.style.display = isScreenless ? 'none' : 'flex';
     if (compShell) compShell.style.display = isScreenless ? 'flex' : 'none';
+    this.remoteIsScreenless = isScreenless;
     const viewBar = document.getElementById('remoteScreenViewBar');
     if (viewBar && isScreenless) viewBar.style.display = 'none';
 
@@ -220,6 +263,15 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
     const devs = this.inventory.devices || [];
     if (tgtDev) tgtDev.innerHTML = devs.map(d => `<option value="${escapeHtml(d.id)}">${escapeHtml(d.name || d.id)}</option>`).join('');
     if (presetDev) presetDev.innerHTML = devs.map(d => `<option value="${escapeHtml(d.id)}">${escapeHtml(d.name || d.id)}</option>`).join('');
+    // The number keys' device: the first one with commands for all ten digits, when there is one
+    const numpadDev = document.getElementById('remoteNumpadPresetDevice');
+    if (numpadDev) {
+      const keep = numpadDev.value;
+      numpadDev.innerHTML = devs.map(d => `<option value="${escapeHtml(d.id)}">${escapeHtml(d.name || d.id)}</option>`).join('');
+      const hasDigits = d => [...Array(10).keys()].every(n => (d.commands || []).some(c => NUMBER_KEY_ALIASES[`Number${n}`].includes(String(c.name || '').toLowerCase().replace(/[^a-z0-9]/g, ''))));
+      const pick = devs.some(d => String(d.id) === keep) ? keep : devs.find(hasDigits)?.id;
+      if (pick !== undefined) numpadDev.value = String(pick);
+    }
     if (tgtAct) tgtAct.innerHTML = filteredActs.map(a => `<option value="${escapeHtml(a.id)}">${escapeHtml(a.name || a.label)}</option>`).join('');
     const devSelect = document.getElementById('remoteDeviceSelect');
     if (devSelect) {
@@ -498,13 +550,21 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
 
   updateRemoteButtonStates() {
     let actMap = {};
+    let numpadShown = false;
     if (this.remoteContextMode === 'device') {
       const devId = this.remoteSelectedDeviceId || document.getElementById('remoteDeviceSelect')?.value;
       actMap = this.remoteMapData?.devices?.[devId] || {};
     } else {
       const actId = this.remoteSelectedActivityId || document.getElementById('remoteActivitySelect')?.value || '-1';
       actMap = this.remoteMapData?.activities?.[actId] || {};
+      // The touch remotes show the number pad while an activity runs: a page of that activity
+      numpadShown = !this.remoteIsScreenless && String(actId) !== '-1';
     }
+    const numpad = document.getElementById('remoteNumpadPanel');
+    if (numpad) numpad.style.display = numpadShown ? '' : 'none';
+    // The number keys are mapped per activity: on the touch remotes the pad is a page of the activity
+    const numpadPreset = document.getElementById('remoteNumpadPresetRow');
+    if (numpadPreset) numpadPreset.style.display = this.remoteNumberKeysEditable() ? '' : 'none';
     const isPhysNav = Boolean(this.remoteConfig?.physicalNavEnabled || this.remoteConfig?.physical_nav === 1 || this.remoteConfig?.physical_nav === true);
     const physNavKeys = new Set(['Ha1', 'Ha2', 'Ha3', 'Ha4', 'RockerUp', 'RockerDown']);
 
@@ -607,6 +667,7 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
     }
   }
 
+  // Navigation, volume and transport keys from the device picked under Presets & Auto-Mapping
   autoMapRemotePreset() {
     const presetSel = document.getElementById('remotePresetDevice');
     // In device scope the keys go to the edited device's map, and hub_rf sends them to that
@@ -614,38 +675,32 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
     const scopeDevId = this.remoteContextMode === 'device'
       ? (this.remoteSelectedDeviceId || document.getElementById('remoteDeviceSelect')?.value) : '';
     if (scopeDevId && presetSel) presetSel.value = String(scopeDevId);
-    const devId = scopeDevId ? String(scopeDevId) : presetSel?.value;
+    this.applyRemoteAutoMap(scopeDevId ? String(scopeDevId) : presetSel?.value, STANDARD_KEY_ALIASES);
+  }
+
+  // The number keys (the Companion's, the touch remotes' number pad) from the device picked for
+  // them: the activity's map only, as the number pad is a page of the running activity
+  autoMapRemoteNumbers() {
+    if (!this.remoteNumberKeysEditable()) return;
+    this.applyRemoteAutoMap(document.getElementById('remoteNumpadPresetDevice')?.value, NUMBER_KEY_ALIASES);
+  }
+
+  // Where the number keys can be bound: an activity's map, and on a touch remote only a running
+  // activity's (its pad is hidden in Off / Idle, where bindings would act unseen in every activity)
+  remoteNumberKeysEditable() {
+    if (this.remoteContextMode === 'device') return false;
+    const actId = this.remoteSelectedActivityId || document.getElementById('remoteActivitySelect')?.value || '-1';
+    return Boolean(this.remoteIsScreenless) || String(actId) !== '-1';
+  }
+
+  // Binds each key of aliases to the first of its alias commands devId has
+  applyRemoteAutoMap(devId, aliases) {
     const actId = this.remoteSelectedActivityId || document.getElementById('remoteActivitySelect')?.value || '-1';
     if (!devId) return alert(t('select_target_dev_first', 'Select target device first.'));
     const dev = (this.inventory.devices || []).find(d => String(d.id) === String(devId));
     if (!dev || !dev.commands) return alert(t('dev_has_no_cmds', 'Device has no commands.'));
 
-    const norm = s => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-    // Each key takes the first alias the device has (in this order). PowerOffActivity is not
-    // here: hub_rf ends the activity on that key itself and never reads its mapping.
-    const aliases = {
-      DirectionUp: ['up', 'directionup'],
-      DirectionDown: ['down', 'directiondown'],
-      DirectionLeft: ['left', 'directionleft'],
-      DirectionRight: ['right', 'directionright'],
-      Select: ['ok', 'select', 'enter'],
-      Back: ['back', 'return', 'exit'],
-      Exit: ['exit', 'cancel'],
-      VolumeUp: ['volumeup', 'volup', 'vol up'],
-      VolumeDown: ['volumedown', 'voldown', 'vol down'],
-      VolumeMute: ['mute', 'volumemute'],
-      ChannelUp: ['channelup', 'chup', 'pageup'],
-      ChannelDown: ['channeldown', 'chdown', 'pagedown'],
-      Rewind: ['rewind', 'rev'],
-      Play: ['play', 'playpause'],
-      FastForward: ['fastforward', 'forward', 'ffwd'],
-      Pause: ['pause', 'playpause'],
-      Stop: ['stop'],
-      Record: ['record', 'rec'],
-      Menu: ['menu', 'topmenu', 'homemenu'],
-      Info: ['info', 'display', 'guide'],
-      Guide: ['guide', 'epg']
-    };
+    const norm = normKeyName;
 
     // The map the editor shows: the device's own one in device scope, else the activity's
     const scope = this.remoteContextMode === 'device' ? 'devices' : 'activities';

@@ -189,6 +189,8 @@ typedef enum {
     STR_HELP_FAILED,
     STR_HELP_BACK_CLOSES,
     STR_CHARGING,
+    STR_NUMPAD,
+    STR_NUMPAD_ENTER,
 
     STR_COUNT
 } remote_str_id_t;

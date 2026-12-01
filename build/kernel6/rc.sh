@@ -45,7 +45,10 @@ F=/cache/kernel6               # flags
 # wait for a path, up to $2 tenths of a second (0.2 s steps: a driver's device shows up fast)
 waitfor() { _n=0; while [ ! -e "$1" ] && [ $_n -lt $2 ]; do sleep 0.2; _n=$((_n + 2)); done; }
 export PATH=/data/harmony/bin:/cache/bin:/usr/sbin:/usr/bin:/sbin:/bin
-exec > /dev/console 2>&1
+# Redirect output to console only if /dev/console is writable
+if [ -c /dev/console ] && ( : > /dev/console ) 2>/dev/null; then
+    exec > /dev/console 2>&1
+fi
 echo "rc.sh: $(uname -r), $([ $ROOTFS = 1 ] && echo 'root file system' || echo 'fallback') boot"
 up "start"
 SERIAL=0
@@ -288,8 +291,14 @@ if [ $SERIAL = 0 ]; then
 fi
 
 # --- the system ---
-syslogd -C256
-klogd
+# syslogd logs system messages into a ring buffer (read with logread). 64 KB on 32 MB Hubs, 256 KB on 64 MB.
+# Kernel messages remain in dmesg ring buffer (and ramoops); omitting klogd saves ~1.0 MB RSS.
+_mem_kb=$(sed -n 's/^MemTotal: *\([0-9]*\) kB/\1/p' /proc/meminfo 2>/dev/null)
+if [ "${_mem_kb:-0}" -lt 40000 ] 2>/dev/null; then
+    syslogd -C64
+else
+    syslogd -C256
+fi
 # Hardware watchdog (ath79_wdt, at most about 21 s): the kernel restarts the Hub when nothing
 # feeds it for 15 s, after a hang that stops the scheduler. A panic restarts it after 5 s
 # (CONFIG_PANIC_TIMEOUT). Killed, the Hub restarts 15 s later: it runs as "busybox", because
@@ -313,6 +322,12 @@ if mount -t pstore pstore /sys/fs/pstore 2>/dev/null && [ -n "$(ls /sys/fs/pstor
     echo "rc.sh: crash records of the last reset saved as $C/$n-*.txt"
 fi
 echo 1 > /proc/sys/vm/overcommit_memory
+echo 0 > /proc/sys/vm/page-cluster 2>/dev/null || true
+echo 150 > /proc/sys/vm/vfs_cache_pressure 2>/dev/null || true
+echo 32768 > /proc/sys/net/core/rmem_default 2>/dev/null || true
+echo 32768 > /proc/sys/net/core/wmem_default 2>/dev/null || true
+echo "4096 32768 131072" > /proc/sys/net/ipv4/tcp_rmem 2>/dev/null || true
+echo "4096 16384 131072" > /proc/sys/net/ipv4/tcp_wmem 2>/dev/null || true
 # zram swap: a quarter of the RAM (16 MB on a 64 MB Hub, 8 MB on a 32 MB one), LZ4. A safety
 # margin for peaks (icons, plugin unpacks in /tmp, Bluetooth with several plugins), not room to
 # run more: low swappiness, so pages go there only under memory pressure. GET /api/system-info
@@ -322,7 +337,11 @@ if [ -e $Z ] || modprobe zram 2>/dev/null; then
     mem=$(sed -n 's/^MemTotal: *\([0-9]*\) kB/\1/p' /proc/meminfo)
     echo lz4 > $Z/comp_algorithm 2>/dev/null
     if echo "$((mem / 4))K" > $Z/disksize && mkswap /dev/zram0 > /dev/null && swapon -p 100 /dev/zram0; then
-        echo 20 > /proc/sys/vm/swappiness
+        if [ "${mem:-0}" -lt 40000 ] 2>/dev/null; then
+            echo 60 > /proc/sys/vm/swappiness
+        else
+            echo 20 > /proc/sys/vm/swappiness
+        fi
     else
         echo "rc.sh: no zram swap"
     fi

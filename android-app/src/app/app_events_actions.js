@@ -358,6 +358,7 @@ export class HarmonyAppEventsActions extends HarmonyAppEventsNav {
     document.getElementById('remoteSaveAllBtn')?.addEventListener('click', () => this.saveAllRemoteMappings());
     document.getElementById('remotePushRemoteBtn')?.addEventListener('click', () => this.pushRemoteConfiguration());
     document.getElementById('remoteRunPresetBtn')?.addEventListener('click', () => this.autoMapRemotePreset());
+    document.getElementById('remoteRunNumpadPresetBtn')?.addEventListener('click', () => this.autoMapRemoteNumbers());
     document.getElementById('rfPairBtn')?.addEventListener('click', () => this.pairRfRemote(0));
     document.getElementById('rfStopPairBtn')?.addEventListener('click', () => this.stopPairRfRemote());
     document.getElementById('rfUnpairBtn')?.addEventListener('click', () => this.unpairRfRemote());

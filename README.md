@@ -208,7 +208,7 @@ While Harmony-NG restores complete local independence and dramatically reduces m
 │       ├── rf_main.c       # hub_rf: CC2544 RF protocol engine (with rf_*.c)
 │       ├── hub_btstack/    # BTstack Bluetooth HID daemon integration
 │       ├── remote/         # Remote framebuffer GUI & input application (remote_ui)
-│       └── hub_util.c      # Multicall utility (sync, mknod, ehci, eth_fix, sntp, ota-verify, usbwifi)
+│       └── hub_util.c      # Multicall utility (sntp, ota-verify, usbwifi, flash-image)
 └── tools/
     ├── backup_hub.py       # Golden and rolling tar backups of the Hub's configuration over SSH
     ├── factory_reset.py    # Revert to stock: runs the device's factory_reset.sh (deletes settings and keys)

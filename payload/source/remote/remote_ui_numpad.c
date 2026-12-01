@@ -1,0 +1,96 @@
+/* Number pad: the page right of the running activity's commands (a right-to-left swipe opens it,
+ * a left-to-right swipe returns, as the stock remote's activity pages do; Back returns only with
+ * touch off, with touch on it goes to the Hub, Physical Nav included). Its keys are
+ * the hard keys of the remotes with a number pad: the Hub maps them with the activity's key map,
+ * so a number key needs no on-screen button and the web UI edits them as keys. */
+#include "remote_ui.h"
+#include "remote_fb.h"
+#include "remote_rf.h"
+
+#include <stdio.h>
+#include <string.h>
+
+#define NUMPAD_COLS  3
+#define NUMPAD_ROWS  4
+#define NUMPAD_X     8
+#define NUMPAD_Y     70  /* below the heading */
+#define NUMPAD_GAP   6
+#define NUMPAD_CELL_W ((FB_WIDTH - 2 * NUMPAD_X - (NUMPAD_COLS - 1) * NUMPAD_GAP) / NUMPAD_COLS)
+#define NUMPAD_CELL_H ((FB_HEIGHT - NUMPAD_Y - 6 - (NUMPAD_ROWS - 1) * NUMPAD_GAP) / NUMPAD_ROWS)
+
+/* In the stock layout: 1 to 9, then "-", 0 and Enter. The codes are those of the Companion's
+ * number keys (rf_keymap.c map_button_code(): Number1..Number9, NumberPlus, Number0,
+ * NumberEnter). */
+static const uint16_t k_codes[NUMPAD_KEYS] = {
+    0x001E, 0x001F, 0x0020,
+    0x0021, 0x0022, 0x0023,
+    0x0024, 0x0025, 0x0026,
+    0x0056, 0x0027, 0x0028,
+};
+static const char *const k_labels[NUMPAD_KEYS] = {
+    "1", "2", "3", "4", "5", "6", "7", "8", "9", "-", "0", NULL, /* NULL: STR_NUMPAD_ENTER */
+};
+
+uint16_t numpad_key_code(int n) {
+    return (n >= 0 && n < NUMPAD_KEYS) ? k_codes[n] : 0;
+}
+
+static void cell_rect(int n, int *x, int *y) {
+    *x = NUMPAD_X + (n % NUMPAD_COLS) * (NUMPAD_CELL_W + NUMPAD_GAP);
+    *y = NUMPAD_Y + (n / NUMPAD_COLS) * (NUMPAD_CELL_H + NUMPAD_GAP);
+}
+
+/* The activity the pad was opened for: its keys are that activity's */
+static char s_numpad_activity[sizeof(g_active_activity_id)];
+
+static bool activity_running(void) {
+    return g_active_activity_id[0] && strcmp(g_active_activity_id, "-1") != 0;
+}
+
+bool numpad_open(void) {
+    if (!activity_running()) return false;
+    snprintf(s_numpad_activity, sizeof(s_numpad_activity), "%s", g_active_activity_id);
+    g_current_view = VIEW_NUMPAD;
+    if (g_numpad_sel < 0 || g_numpad_sel >= NUMPAD_KEYS) g_numpad_sel = 0;
+    return true;
+}
+
+bool numpad_is_for(const char *act_id) {
+    return act_id && act_id[0] && strcmp(act_id, s_numpad_activity) == 0;
+}
+
+int numpad_key_at(int x, int y) {
+    for (int n = 0; n < NUMPAD_KEYS; n++) {
+        int cx, cy;
+        cell_rect(n, &cx, &cy);
+        if (x >= cx && x < cx + NUMPAD_CELL_W && y >= cy && y < cy + NUMPAD_CELL_H) return n;
+    }
+    return -1;
+}
+
+void numpad_press(int n) {
+    uint16_t code = numpad_key_code(n);
+    /* no activity (the pad left up by an activity report during a sync): nothing to send */
+    if (!code || !activity_running()) return;
+    g_numpad_sel = n;
+    /* A tap: the key goes down and up at once, so the Hub sends the command once and repeats
+     * nothing */
+    rf_send_button_event(code, 1);
+    rf_send_button_event(code, 0);
+}
+
+void render_numpad_screen(void) {
+    fb_draw_text_aa(14, SETTINGS_HEADING_Y, tr(STR_NUMPAD), RGB_CYAN, &g_font_title);
+    for (int n = 0; n < NUMPAD_KEYS; n++) {
+        int x, y;
+        cell_rect(n, &x, &y);
+        /* The selection shows only where the rocker drives the screen */
+        bool sel = n == g_numpad_sel && (g_physical_nav_enabled || !g_touch_enabled);
+        fb_fill_rect(x, y, NUMPAD_CELL_W, NUMPAD_CELL_H, sel ? RGB_CARD_SEL : RGB_CARD);
+        fb_draw_rect(x, y, NUMPAD_CELL_W, NUMPAD_CELL_H, sel ? RGB_TEAL : g_theme.pal.outline);
+        const char *label = k_labels[n] ? k_labels[n] : tr(STR_NUMPAD_ENTER);
+        const font_aa_t *font = k_labels[n] ? &g_font_title : &g_font_main;
+        int w = fb_text_width_aa(label, font);
+        fb_draw_text_aa(x + (NUMPAD_CELL_W - w) / 2, y + (NUMPAD_CELL_H - font->height) / 2, label, RGB_WHITE, font);
+    }
+}

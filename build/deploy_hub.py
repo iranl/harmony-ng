@@ -516,15 +516,14 @@ class HubDeployer:
                     "network; if it stays unreachable, unplug it and plug it in again.")
         return "hub_daemon did not start again within 60 s of the restart. Check /tmp/harmony-init.log on the Hub."
 
-    FLUSH_CMD = "/data/harmony/bin/hub_sync 2>/dev/null || /cache/bin/sync 2>/dev/null || sync 2>/dev/null || true"
+    FLUSH_CMD = "(/cache/bin/sync || /cache/bin/busybox sync || sync) 2>/dev/null || true"
 
     RESTART_CMD = (
         "chmod +x /data/harmony/bin/* /data/harmony/*.sh /data/harmony/init.sh 2>/dev/null || true; "
         "mkdir -p /data/harmony/scripts 2>/dev/null || true; "
         "ln -sf /data/harmony/init.sh /data/harmony/scripts/init.sh 2>/dev/null || true; "
-        "ln -sf /data/harmony/bin/hub_sync /data/harmony/bin/sync 2>/dev/null || true; "
-        "ln -sf /data/harmony/bin/hub_sync /cache/bin/sync 2>/dev/null || true; "
-        "/data/harmony/bin/hub_sync 2>/dev/null || /cache/bin/sync 2>/dev/null || sync 2>/dev/null || true; "
+        "rm -f /data/harmony/bin/hub_sync /data/harmony/bin/sync /cache/bin/sync /data/harmony/bin/mknod /data/harmony/bin/register_ehci /data/harmony/bin/eth_fix 2>/dev/null || true; "
+        "/cache/bin/sync 2>/dev/null || sync 2>/dev/null || true; "
         "rm -f /tmp/harmony_stop 2>/dev/null || true; "
         "if [ -x /data/harmony/init.sh ]; then /data/harmony/init.sh restart >/dev/null 2>&1 & fi"
     )
@@ -569,7 +568,6 @@ class HubDeployer:
                 'if ! /bin/sh -c "true" 2>/dev/null; then echo "[-] CRITICAL: /bin/sh verification failed. Aborting reboot!"; exit 1; fi; '
                 "chmod +x /data/harmony/safe_reboot.sh 2>/dev/null || true; "
                 "ln -sf /data/harmony/safe_reboot.sh /data/harmony/bin/safe_reboot.sh 2>/dev/null || true; "
-                "ln -sf /data/harmony/bin/hub_sync /data/harmony/bin/sync 2>/dev/null || true; "
                 "(sleep 2 && /data/harmony/safe_reboot.sh) >/dev/null 2>&1 &"
             )
             self.services_stopped = False
@@ -703,7 +701,7 @@ class HubDeployer:
                 "killall -9 hub_rf hub_daemon hub_btstack hal luaworks luadraws lua 2>/dev/null || true; fi; "
                 "for _p in $(ps | grep '/data/codex/' | sed 's/^[ ]*//' | cut -d' ' -f1 2>/dev/null); do [ -n \"$_p\" ] && [ \"$_p\" != \"$$\" ] && kill -9 \"$_p\" 2>/dev/null || true; done; "
                 "for _p in $(ps | grep 'init\\.sh' | sed 's/^[ ]*//' | cut -d' ' -f1 2>/dev/null); do [ -n \"$_p\" ] && [ \"$_p\" != \"$$\" ] && kill -9 \"$_p\" 2>/dev/null || true; done; "
-                "/data/harmony/bin/hub_sync 2>/dev/null || /cache/bin/sync 2>/dev/null || sync 2>/dev/null || true"
+                "/cache/bin/sync 2>/dev/null || sync 2>/dev/null || true"
             )
             if not self.dry_skip("stop hub services (init.sh stop)"):
                 self.services_stopped = True
@@ -833,18 +831,18 @@ class HubDeployer:
             if (self.bin_dir / "hub_util").is_file():
                 self.deploy_file_if_changed(self.bin_dir / "hub_util", "/data/harmony/bin/hub_util", "755")
                 util_setup = (
-                    "for _app in hub_sync sync mknod register_ehci eth_fix hub_sntp; do "
+                    "for _app in hub_sntp hub_usbwifi; do "
                     "  [ -f /data/harmony/bin/$_app ] && [ ! -L /data/harmony/bin/$_app ] && rm -f /data/harmony/bin/$_app 2>/dev/null; "
                     "  ln -sf /data/harmony/bin/hub_util /data/harmony/bin/$_app 2>/dev/null || true; "
-                    "done"
+                    "done; "
+                    "rm -f /data/harmony/bin/hub_sync /data/harmony/bin/sync /cache/bin/sync /data/harmony/bin/mknod /data/harmony/bin/register_ehci /data/harmony/bin/eth_fix 2>/dev/null || true"
                 )
                 if not self.dry_skip("create hub_util symlinks and purge legacy standalone binaries"):
                     self.run_ssh(util_setup)
                 core_bins = ["hub_daemon", "hub_fetch", "hub_rf", "hub_btstack"]
             else:
                 core_bins = [
-                    "hub_daemon", "hub_fetch", "hub_rf", "hub_sntp", "hub_btstack", "hub_sync",
-                    "mknod", "register_ehci", "eth_fix"
+                    "hub_daemon", "hub_fetch", "hub_rf", "hub_sntp", "hub_btstack"
                 ]
             for b in core_bins:
                 src = self.bin_dir / b

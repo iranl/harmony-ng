@@ -295,6 +295,7 @@ void render_frame(void) {
             case VIEW_PAIRING:    render_pairing_screen();    break;
             case VIEW_NOT_PAIRED: render_not_paired_screen(); break;
             case VIEW_DEVICE_BROWSER: render_device_browser_view(); break;
+            case VIEW_NUMPAD:     render_numpad_screen();     break;
             default: break;
         }
 
@@ -319,7 +320,7 @@ void render_frame(void) {
 
 /* What the frame shows, for the frame timing log */
 static const char *screen_name(void) {
-    static const char *views[VIEW_COUNT] = { "activities", "activity", "settings", "pairing", "not-paired", "devices" };
+    static const char *views[VIEW_COUNT] = { "activities", "activity", "settings", "pairing", "not-paired", "devices", "numpad" };
     static char name[32];
     if (g_is_ota_updating) return "ota";
     if (g_is_syncing_config) return "sync";

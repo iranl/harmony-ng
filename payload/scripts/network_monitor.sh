@@ -10,6 +10,7 @@ run_monitor() {
   no_gw_count=0
   ping_check_cycle=0
   gw_seen=0
+  _conf_mtime=""
 
   # Cache initial working gateway on startup
   get_current_gw >/dev/null 2>&1
@@ -19,7 +20,11 @@ run_monitor() {
 
   while true; do
     sleep 3
-    load_config
+    _m=$(stat -c %Y "$CONF" 2>/dev/null || echo 0)
+    if [ "$_m" != "$_conf_mtime" ]; then
+      load_config
+      _conf_mtime="$_m"
+    fi
 
     cur_eth=""
     [ "$ETH_ENABLED" = "1" ] && cur_eth=$(find_eth_interface)

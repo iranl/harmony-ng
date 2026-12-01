@@ -239,7 +239,7 @@ int http_api_system_handle(int client_fd, const char *method, const char *clean_
 
         char log_buf[16384] = {0};
         if (strcmp(src, "system") == 0) {
-            FILE *p = popen("logread 2>/dev/null || dmesg 2>/dev/null", "r");
+            FILE *p = popen("dmesg 2>/dev/null | tail -c 6000; logread 2>/dev/null | tail -c 10000", "r");
             if (p) {
                 size_t rd = fread(log_buf, 1, sizeof(log_buf) - 1, p);
                 log_buf[rd] = '\0';
@@ -359,8 +359,13 @@ int http_api_system_handle(int client_fd, const char *method, const char *clean_
         cJSON_AddNumberToObject(st, "mem_free_kb", free_mem);
         cJSON_AddNumberToObject(st, "mem_available_kb", avail);
         /* the zram swap of the Linux 6.18 system (build/kernel6/rc.sh): in use = total - free */
+        int zram_avail = (swap_total > 0 || access("/sys/block/zram0", F_OK) == 0);
+        cJSON_AddBoolToObject(st, "zram_available", zram_avail);
         cJSON_AddNumberToObject(st, "swap_total_kb", swap_total);
         cJSON_AddNumberToObject(st, "swap_free_kb", swap_free);
+        if (swap_total > 0) {
+            cJSON_AddNumberToObject(st, "swap_used_kb", (swap_total > swap_free) ? (swap_total - swap_free) : 0);
+        }
         cJSON_AddStringToObject(st, "network_details", net_details);
 
         send_cjson_resp(client_fd, 200, st);
@@ -552,7 +557,7 @@ int http_api_system_handle(int client_fd, const char *method, const char *clean_
                 close(client_fd);
 #ifndef TEST_HARNESS
                 sync();
-                system("/data/harmony/bin/safe_reboot.sh 2>/dev/null || (killall -9 hub_rf hub_btstack 2>/dev/null; /data/harmony/bin/hub_sync 2>/dev/null; sleep 2; reboot -f) 2>/dev/null &");
+                system("/data/harmony/bin/safe_reboot.sh 2>/dev/null || (killall -9 hub_rf hub_btstack 2>/dev/null; sync 2>/dev/null; sleep 2; reboot -f) 2>/dev/null &");
 #else
                 printf("[*] reboot (test build, not run)\n"); /* never reboot the test host */
 #endif

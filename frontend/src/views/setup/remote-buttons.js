@@ -57,7 +57,32 @@ const KEYS = [
   { id: 'RockerDown', ...pad(276, 1760, 80, 66, 10), text: '−', size: 30 },
   { id: 'Ha4', ...pad(392, 1772, 143, 52), glyph: 'plug' },
 ];
-const KEY_BY_ID = Object.fromEntries(KEYS.map(k => [k.id, k]));
+// The number pad of the touchscreen remotes: a page of the running activity (a right-to-left
+// swipe on its screen, remote_ui_numpad.c). Its keys are the hard keys of the remotes with a
+// number pad, bound per activity like the others. Drawn in its own picture below the remote.
+const NUMPAD_VIEW = { w: 300, h: 262 };
+const numKey = (id, text, i) => ({ id, label: text, ...pad(8 + (i % 3) * 96, 8 + Math.floor(i / 3) * 63, 88, 55, 10), text, size: 26 });
+const NUMPAD_KEYS = [
+  ...['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((d, i) => numKey(`Number${d}`, d, i)),
+  numKey('NumberPlus', '-', 9),
+  numKey('Number0', '0', 10),
+  numKey('NumberEnter', 'E', 11), // i18n-ok: legend of the Enter key on the remote's number pad
+];
+// Device command names a number key takes when mapped automatically, compared without case,
+// spaces or punctuation: "5", "Number5", "Num 5", "Digit5"... The stock remote's number pad takes
+// "-", ".", "*" or NumberPlus for the dash key and Enter, NumberEnter, "#" or ENT for Enter: the
+// names a migrated stock config has (the same list as the legacy UI's app_remotes_screen.js)
+const NUMPAD_ALIASES = {
+  ...Object.fromEntries([...Array(10).keys()].map(n => [`Number${n}`, [String(n), `number${n}`, `num${n}`, `digit${n}`]])),
+  NumberEnter: ['numberenter', 'enter', 'ent', '#', 'ok'],
+  NumberPlus: ['-', '.', '*', 'numberplus', 'dash', 'minus', 'hyphen', 'plusminus'],
+};
+// A name made of punctuation only ("-", "#") is kept as it is, trimmed
+const normKeyName = (s) => {
+  const text = String(s || '').trim().toLowerCase();
+  return text.replace(/[^a-z0-9]/g, '') || text;
+};
+const KEY_BY_ID = Object.fromEntries([...KEYS, ...NUMPAD_KEYS].map(k => [k.id, k]));
 
 // Key names as the editor shows them, in the chosen language. Keys whose name is printed on the
 // remote (Off, Exit, Menu, OK, DVR, Guide, Info) keep it.
@@ -89,6 +114,8 @@ function keyLabel(k) {
     Ha3: t('rkey_light_2', 'Light 2'),
     RockerDown: t('rkey_dimmer_down', 'Dimmer −'),
     Ha4: t('rkey_plug_2', 'Plug 2'),
+    NumberPlus: t('rkey_number_dash', 'Dash (-)'),
+    NumberEnter: t('rkey_number_enter', 'Enter'),
   })[k.id] || k.label;
 }
 const PHYSICAL_NAV_KEYS = new Set(['Ha1', 'Ha2', 'Ha3', 'Ha4', 'RockerUp', 'RockerDown']);
@@ -268,7 +295,7 @@ export function createButtonEditor() {
     svg('rect', { x: 40, y: 10, width: 560, height: 1880, rx: 130, class: 'eb-body' }),
     svg('rect', { x: SCREEN.x - 4, y: SCREEN.y - 4, width: SCREEN.w + 8, height: SCREEN.h + 8, rx: 6, class: 'eb-screen' }),
   ]);
-  KEYS.forEach((k) => {
+  const addHotspot = (k, parent) => {
     const g = svg('g', { class: 'eb-key', tabindex: 0, role: 'button', 'data-key': k.id }, [keyShape(k), keyLegend(k)]);
     const title = svg('title');
     g.appendChild(title);
@@ -277,8 +304,103 @@ export function createButtonEditor() {
       if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); select(k.id); }
     });
     hotspots[k.id] = { g, title };
-    picture.appendChild(g);
+    parent.appendChild(g);
+  };
+  KEYS.forEach(k => addHotspot(k, picture));
+
+  // The number pad, shown for a touchscreen remote and an activity (the pad is one of its pages)
+  const numpadPicture = svg('svg', {
+    viewBox: `0 0 ${NUMPAD_VIEW.w} ${NUMPAD_VIEW.h}`,
+    class: 'eb-numpad-svg',
+    role: 'group',
+    'aria-label': t('numpad_title', 'Number pad'),
   });
+  NUMPAD_KEYS.forEach(k => addHotspot(k, numpadPicture));
+  // The device the automatic mapping binds the pad to: the activity's devices with digits first
+  const numpadDevSelect = h('select', {
+    className: 'form-select',
+    'aria-label': t('numpad_device', 'Device for the number keys'),
+    style: { width: 'auto' },
+  });
+  let numpadDevCtx = '';
+  const numpadAutoBtn = h('button', {
+    className: 'btn btn-secondary btn-sm',
+    text: t('numpad_auto', 'Map automatically'),
+    onclick: () => autoMapNumpad(),
+  });
+  const numpadWrap = h('div', { className: 'eb-numpad' }, [
+    h('div', { className: 'eb-numpad-head' }, [h('strong', { text: t('numpad_title', 'Number pad') }), numpadDevSelect, numpadAutoBtn]),
+    h('p', { className: 'text-dim eb-hint', text: t('numpad_hint', 'On the remote, swipe left on the activity screen to open it.') }),
+    numpadPicture,
+  ]);
+  const numpadShown = () => !screenless && ctxKind() === 'a' && ctxId() !== '-1';
+
+  // The command of a device for a number key: the first alias it has, in the order of the list
+  // (as the legacy UI)
+  function numpadCommand(dev, keyId) {
+    const names = (dev?.commands || []).map(c => c.name || c);
+    for (const alias of NUMPAD_ALIASES[keyId]) {
+      const name = names.find(n => normKeyName(n) === alias);
+      if (name) return name;
+    }
+    return undefined;
+  }
+
+  // The devices with commands for 1 and 0: the activity's own first, in its order, then the others
+  function numpadDevices() {
+    const act = activities().find(a => String(a.id) === ctxId());
+    const order = [...new Set([...(act?.deviceIds || []).map(String), ...devices.map(d => String(d.id))])];
+    return order.filter(id => numpadCommand(deviceById(id), 'Number1') && numpadCommand(deviceById(id), 'Number0'));
+  }
+
+  // The default choice: the device most of the activity's number keys are bound to, else the first
+  // device of the activity with digits
+  function numpadDefaultDevice(ids) {
+    const uses = {};
+    NUMPAD_KEYS.forEach((k) => {
+      const b = ownBinding(k.id);
+      // any shape of a command binding: "command" or "device_cmd" (legacy Companion editor),
+      // the device as deviceId or targetDevice, as the Hub reads it (rf_keymap.c)
+      const id = b && actionOf(b) === 'command' ? String(b.deviceId || b.targetDevice || '') : '';
+      if (ids.includes(id)) uses[id] = (uses[id] || 0) + 1;
+    });
+    const most = Object.keys(uses).sort((a, b) => uses[b] - uses[a] || ids.indexOf(a) - ids.indexOf(b))[0];
+    return most || ids[0] || '';
+  }
+
+  // Fills the device select for the current activity; keeps the user's choice while it stays there
+  function refreshNumpadDevices() {
+    if (!numpadShown()) return;
+    const ids = numpadDevices();
+    const keep = numpadDevCtx === ctxId() && ids.includes(numpadDevSelect.value) ? numpadDevSelect.value : '';
+    numpadDevSelect.replaceChildren(...ids.map(id => h('option', { value: id, text: deviceName(id) })));
+    numpadDevSelect.value = keep || numpadDefaultDevice(ids);
+    numpadDevSelect.style.display = ids.length ? '' : 'none';
+    numpadDevCtx = ctxId();
+  }
+
+  // Binds the number keys of the current activity that have no binding of their own to the
+  // commands named like them of the device chosen beside the button
+  function autoMapNumpad() {
+    const devId = numpadDevices().includes(numpadDevSelect.value) ? numpadDevSelect.value : '';
+    if (!devId) {
+      toast.error(t('numpad_auto_none', 'No device has commands for the number keys.'));
+      return;
+    }
+    let count = 0;
+    NUMPAD_KEYS.forEach((k) => {
+      const command = numpadCommand(deviceById(devId), k.id);
+      if (!command || ownBinding(k.id)) return;
+      map.activities[ctxId()] = map.activities[ctxId()] || {};
+      map.activities[ctxId()][k.id] = { type: 'command', action: 'device_cmd', deviceId: devId, command };
+      count++;
+    });
+    if (count) dirty = true;
+    refresh();
+    // nothing new (every key had a binding already) is no success
+    (count ? toast.success : toast.info).call(toast,
+      t('numpad_auto_done', '{count} number keys mapped to {device}.', { count, device: deviceName(devId) }));
+  }
   NAV_KEYS.forEach((k) => {
     const [x, y, w, hgt, r] = k.rect;
     const g = svg('g', { class: 'eb-nav', tabindex: 0, role: 'button' }, [
@@ -703,7 +825,11 @@ export function createButtonEditor() {
     const copyLabel = t('copy_from_slot', 'Copy from Slot {slot}', { slot: otherSlot() });
     copyBtn.textContent = `📋 ${copyLabel}`;
     dirtyBadge.style.display = dirty ? '' : 'none';
-    KEYS.forEach((k) => {
+    numpadWrap.style.display = numpadShown() ? '' : 'none';
+    refreshNumpadDevices();
+    // A number key selected for an activity stays selected only while the pad is shown
+    if (!numpadShown() && NUMPAD_KEYS.some(k => k.id === selected)) selected = 'VolumeUp';
+    [...KEYS, ...NUMPAD_KEYS].forEach((k) => {
       const isReserved = physicalNavEnabled && PHYSICAL_NAV_KEYS.has(k.id);
       const r = resolveBinding(k.id);
       const { g, title: tip } = hotspots[k.id];
@@ -784,6 +910,7 @@ export function createButtonEditor() {
     map.activities = map.activities || {};
     map.devices = map.devices || {};
     dirty = false;
+    numpadDevCtx = ''; // a map loaded again (Revert, Copy from Slot) works the default out again
     ctxSelect.replaceChildren(...ctxOptions());
     const running = String(store.get('activities.currentId') || '-1');
     const wanted = ctx !== 'a:-1' || running === '-1' ? ctx : `a:${running}`;
@@ -803,6 +930,7 @@ export function createButtonEditor() {
     h('div', { className: 'eb-layout' }, [
       h('div', { className: 'eb-picture-col' }, [
         pictureWrap,
+        numpadWrap,
         h('div', { className: 'eb-legend' }, [
           h('span', {}, [h('span', { className: 'eb-swatch eb-here' }), t('legend_set_here', 'Set here')]),
           h('span', {}, [h('span', { className: 'eb-swatch eb-default' }), t('source_inherited', 'Inherited')]),

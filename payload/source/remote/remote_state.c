@@ -28,6 +28,7 @@ char g_active_activity_name[48] = "PowerOff";
 bool g_initial_sync_received = false;
 
 int g_selected_device_cmd = 0;
+int g_numpad_sel = 0;
 rf_activity_t g_rf_activities[MAX_RF_ACTIVITIES];
 int g_rf_activity_count = 0;
 rf_device_t g_rf_devices[MAX_RF_DEVICES];

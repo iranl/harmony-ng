@@ -748,7 +748,9 @@ int main(void) {
         /* Open device browser and test Ha3 (code=202) Back */
         open_device_browser();
         assert(g_current_view == VIEW_DEVICE_BROWSER);
-        handle_navigation_key(202, 1); /* Ha3 Back */
+        handle_navigation_key(202, 1); /* Ha3 Back: Next tab's pages backwards, the number pad first */
+        assert(g_current_view == VIEW_NUMPAD);
+        handle_navigation_key(202, 1); /* then the activity's commands */
         assert(g_current_view == VIEW_DEVICES);
         handle_navigation_key(202, 1); /* Ha3 Back again to home */
         assert(g_current_view == VIEW_ACTIVITIES);

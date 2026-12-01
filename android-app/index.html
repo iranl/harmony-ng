@@ -3333,6 +3333,27 @@
                   data-btn="Ha4" title="Socket 2 (::)" data-i18n-title="btn_socket_2">⁞⁞</button>
               </div>
             </div>
+            <!-- Number pad of the touchscreen remotes: a page of the activity screen (swipe right to
+                 left). Its keys are the hard keys Number0..9, NumberPlus and NumberEnter of the
+                 activity's key map, as on the Companion. -->
+            <div class="remote-numpad-panel" id="remoteNumpadPanel">
+              <div class="remote-numpad-title" data-i18n="numpad_title">Number pad</div>
+              <div class="remote-numpad-hint" data-i18n="numpad_hint">On the remote, swipe left on the activity screen to open it.</div>
+              <div class="remote-numpad-grid" translate="no">
+                <button type="button" class="remote-hotspot rect" data-btn="Number1" title="1">1</button>
+                <button type="button" class="remote-hotspot rect" data-btn="Number2" title="2">2</button>
+                <button type="button" class="remote-hotspot rect" data-btn="Number3" title="3">3</button>
+                <button type="button" class="remote-hotspot rect" data-btn="Number4" title="4">4</button>
+                <button type="button" class="remote-hotspot rect" data-btn="Number5" title="5">5</button>
+                <button type="button" class="remote-hotspot rect" data-btn="Number6" title="6">6</button>
+                <button type="button" class="remote-hotspot rect" data-btn="Number7" title="7">7</button>
+                <button type="button" class="remote-hotspot rect" data-btn="Number8" title="8">8</button>
+                <button type="button" class="remote-hotspot rect" data-btn="Number9" title="9">9</button>
+                <button type="button" class="remote-hotspot rect" data-btn="NumberPlus" title="Dash (-)" data-i18n-title="numpad_dash_title">-</button>
+                <button type="button" class="remote-hotspot rect" data-btn="Number0" title="0">0</button>
+                <button type="button" class="remote-hotspot rect" data-btn="NumberEnter" title="Enter" data-i18n-title="btn_enter_title">E</button>
+              </div>
+            </div>
             <div id="remoteScreenViewBar" class="segmented-nav" style="margin-top: 12px; display: none;">
               <button type="button" class="segmented-btn" data-view="activities" data-i18n="activities">Activities</button>
               <button type="button" class="segmented-btn" data-view="commands" data-i18n="buttons_tab">Buttons</button>
@@ -3569,6 +3590,15 @@
                 <select id="remotePresetDevice" class="form-control"></select>
                 <button id="remoteRunPresetBtn" type="button" class="btn btn-sm btn-secondary"
                   data-i18n="run_preset">Auto-Map Standard Keys</button>
+              </div>
+              <!-- The number keys of the activity (the Companion's, the touch remotes' number pad) -->
+              <div id="remoteNumpadPresetRow">
+                <div class="help" style="margin-top: 12px;" data-i18n="quick_map_numbers_desc">Map the number keys (0-9, Enter, dash) to a device's commands named like them.</div>
+                <div class="row" style="margin-top: 8px;">
+                  <select id="remoteNumpadPresetDevice" class="form-control"></select>
+                  <button id="remoteRunNumpadPresetBtn" type="button" class="btn btn-sm btn-secondary"
+                    data-i18n="run_numpad_preset">Auto-Map Number Keys</button>
+                </div>
               </div>
             </div>
           </div>

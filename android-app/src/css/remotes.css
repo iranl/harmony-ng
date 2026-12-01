@@ -329,6 +329,32 @@
 .remote-hotspot.rect {
   border-radius: 6px;
 }
+/* Number pad of the touchscreen remotes, below the drawing: the same hotspots, laid out in a grid */
+.remote-numpad-panel {
+  margin-top: 12px;
+  width: 100%;
+  max-width: 260px;
+}
+.remote-numpad-title {
+  font-weight: 600;
+  font-size: 13px;
+}
+.remote-numpad-hint {
+  font-size: 12px;
+  color: var(--text-muted);
+  margin: 2px 0 8px;
+}
+.remote-numpad-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+.remote-numpad-grid .remote-hotspot {
+  position: static;
+  height: 32px;
+  font-size: 13px;
+  font-weight: 600;
+}
 .remote-hotspot.disabled, .remote-hotspot.nav-reserved {
   opacity: 0.35;
   cursor: not-allowed;
