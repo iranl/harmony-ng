@@ -464,6 +464,64 @@ int main(void) {
           "one press, and the release when the finger lifts");
     CHECK(g_current_view == VIEW_GESTURES && count("other-key", m) == 0, "the screen stays up, no other key");
 
+    /* 9. A swipe still held: it keeps the screen on and the remote awake as a held hard key does,
+     *    and if the screen goes off under the finger anyway, the lift still releases the key
+     *    (#355 review) */
+    printf("[-] a swipe held when the screen goes off\n");
+    usleep(250000);
+    m = mark();
+    touch_event(EV_ABS, ABS_X, 120);
+    touch_event(EV_ABS, ABS_Y, 240);
+    touch_event(EV_KEY, 330, 1);
+    touch_event(EV_SYN, 0, 0);
+    for (int y = 230; y >= 140; y -= 10) {
+        touch_event(EV_ABS, ABS_Y, y);
+        touch_event(EV_SYN, 0, 0);
+        usleep(10000);
+    }
+    wait_for("swipe-press", m, 1000);
+    CHECK(gestures_key_held() && remote_suspend_blocked(), "the held swipe blocks the idle blank and the suspend");
+    screen_off(); /* blanked anyway (past the limit, or by another path) */
+    CHECK(!g_screen_on, "the screen is off with the finger still down");
+    lift = mark();
+    touch_event(EV_KEY, 330, 0);
+    touch_event(EV_SYN, 0, 0);
+    wait_for("swipe-rel", lift, 1000);
+    order(m, seq, sizeof(seq));
+    printf("      order: %s\n", seq);
+    CHECK(first("swipe-rel", lift) >= 0 && !gestures_key_held() && g_held_rf_code == 0,
+          "the lift with the screen off releases the key");
+    int holds_at_lift = count("swipe-hold", lift);
+    usleep(KEY_HOLD_INTERVAL_MS * 1000 * 2);
+    CHECK(count("swipe-hold", lift) == holds_at_lift, "no hold frame after the lift");
+
+    /* The touch that wakes the screen only wakes it: on the pad it is not a Tap */
+    m = mark();
+    touch_event(EV_ABS, ABS_X, 120);
+    touch_event(EV_ABS, ABS_Y, 240);
+    touch_event(EV_KEY, 330, 1);
+    touch_event(EV_SYN, 0, 0);
+    wait_screen(true, 1500);
+    usleep(50000);
+    touch_event(EV_ABS, ABS_PRESSURE, 40);
+    touch_event(EV_SYN, 0, 0);
+    usleep(50000);
+    touch_event(EV_KEY, 330, 0);
+    touch_event(EV_SYN, 0, 0);
+    usleep(200000);
+    CHECK(g_screen_on && count("other-key", m) == 0 && g_current_view == VIEW_GESTURES,
+          "the screen wakes, no Tap goes out");
+    m = mark();
+    touch_event(EV_ABS, ABS_X, 120);
+    touch_event(EV_ABS, ABS_Y, 240);
+    touch_event(EV_KEY, 330, 1);
+    touch_event(EV_SYN, 0, 0);
+    usleep(50000);
+    touch_event(EV_KEY, 330, 0);
+    touch_event(EV_SYN, 0, 0);
+    usleep(200000);
+    CHECK(count("other-key", m) == 2, "the next tap is a Tap again (press and release: %d frames)", count("other-key", m));
+
     g_running = false;
     {
         struct input_event ev;

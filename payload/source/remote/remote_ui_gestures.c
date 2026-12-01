@@ -4,10 +4,13 @@
  * handle a swipe up, down, left or right, or a tap, is a key of the activity's key map:
  * RF_KEY_SWIPE_UP .. RF_KEY_TAP, which the Hub names SwipeUp, SwipeDown, SwipeLeft, SwipeRight and Tap.
  *
- * A swipe is recognised while the finger moves, once it went GESTURE_THRESHOLD pixels, as the stock
- * remote does: its key goes down then, and up when the finger lifts. A finger kept on the screen
- * after a swipe holds the key, so the Hub repeats the command (volume) until the finger lifts. A tap
- * is a press and a release at once. A key bound to an activity or to Help acts as the same hard
+ * A swipe is recognised while the finger moves, once it went 60 pixels (gestures_threshold(), the
+ * stock remote's distance), and its key goes down then, and up when the finger lifts. The stock
+ * remote sends nothing at recognition: its press goes out at the lift, or after the finger stayed
+ * 700 ms as the hold (the gesture's hold action when it has one). A finger kept on the screen after
+ * a swipe holds the key, so the Hub repeats the command (volume) until the finger lifts; while it
+ * does the screen stays on (gestures_key_held()), and a lift with the screen off still releases
+ * it. The touch that wakes the screen sends nothing. A tap is a press and a release at once. A key bound to an activity or to Help acts as the same hard
  * key would (remote_input.c remote_key_down()).
  *
  * The screen is there while an activity runs and touch is on; with the bottom keys driving the
@@ -49,8 +52,17 @@ static struct {
     int x0, y0;      /* where it began */
     int x, y;        /* where the finger is now: the touch mark is drawn there */
     int held;        /* the swipe whose key is down at the Hub (GESTURE_UP..), -1 none */
+    uint64_t held_since_ms; /* when that key went down */
     int shown;       /* the swipe drawn as recognised, -1 none */
+    bool ignore;     /* the touch that woke the screen: it sends nothing */
 } s_touch = { .held = -1, .shown = -1 };
+
+/* A touch woke the screen (gestures_touch_woke()) and has not been handed over yet */
+static bool s_wake_touch;
+
+/* A swipe held longer than this no longer keeps the screen on: the repeat thread stops its hold
+ * frames after a minute too (remote_input.c KEY_REPEAT_MAX_MS) */
+#define GESTURE_HELD_AWAKE_MAX_MS (60 * 1000)
 
 static bool activity_running(void) {
     return g_active_activity_id[0] && strcmp(g_active_activity_id, "-1") != 0;
@@ -112,17 +124,38 @@ static void release_held(void) {
     s_touch.held = -1;
 }
 
+bool gestures_key_held(void) {
+    return s_touch.held >= 0 && get_monotonic_ms() - s_touch.held_since_ms <= GESTURE_HELD_AWAKE_MAX_MS;
+}
+
+void gestures_touch_woke(void) {
+    s_wake_touch = true;
+}
+
+void gestures_screen_off_lift(void) {
+    /* the finger lifted while the screen was off: whatever it held goes up, and a touch that woke
+     * the screen and ended before it lit is over */
+    s_wake_touch = false;
+    s_touch.tracking = false;
+    s_touch.shown = -1;
+    release_held();
+}
+
 /* The touch being tracked is on the pad of the gesture screen (not on a handle) */
 static bool on_pad(void) {
     return s_touch.tracking && !s_touch.pull && !s_touch.top && g_current_view == VIEW_GESTURES;
 }
 
 bool gestures_touch_down(int x, int y) {
-    s_touch.tracking = s_touch.pull = s_touch.top = false;
+    bool woke = s_wake_touch;
+    s_wake_touch = false;
+    s_touch.tracking = s_touch.pull = s_touch.top = s_touch.ignore = false;
     if (touch_blocked()) return false;
     if (g_current_view == VIEW_GESTURES) {
         if (y < UI_CONTENT_Y) return false; /* the status bar: gear, link panel, update badge */
         s_touch.top = y < GESTURE_PAD_Y;
+        /* the touch that woke the screen only wakes it: on the pad it would be a key (Tap) */
+        s_touch.ignore = woke && !s_touch.top;
     } else if (gestures_pull_handle_at(x, y)) {
         s_touch.pull = true;
     } else {
@@ -144,14 +177,17 @@ bool gestures_touch_move(int x, int y) {
         s_touch.y = y;
         g_screen_dirty = true;
     }
-    if (s_touch.pull || s_touch.top || s_touch.held >= 0 || s_touch.shown >= 0) return true;
+    if (s_touch.ignore || s_touch.pull || s_touch.top || s_touch.held >= 0 || s_touch.shown >= 0) return true;
     if (g_current_view != VIEW_GESTURES || !activity_running()) return true;
     int g = gestures_direction(x - s_touch.x0, y - s_touch.y0);
     if (g < 0) return true;
     /* one key per touch: the first direction recognised, kept until the finger lifts */
     s_touch.shown = g;
     remote_haptic_tap();
-    if (remote_key_down(k_codes[g])) s_touch.held = g;
+    if (remote_key_down(k_codes[g])) {
+        s_touch.held = g;
+        s_touch.held_since_ms = get_monotonic_ms();
+    }
     g_screen_dirty = true;
     return true;
 }
@@ -164,6 +200,10 @@ bool gestures_touch_up(int x, int y) {
         return false;
     }
     s_touch.tracking = false;
+    if (s_touch.ignore) {
+        s_touch.ignore = false;
+        return true;
+    }
     int dx = x - s_touch.x0, dy = y - s_touch.y0;
     bool tap = abs(dx) <= tap_slop() && abs(dy) <= tap_slop();
     int t = gestures_threshold();
@@ -254,7 +294,7 @@ void render_gestures_pull_handle(void) {
  * line art takes the theme's colour); a theme replaces it with a square icon of its own
  * (GESTURE_THEME_HAND px, remote/themes/<name>/sources.json), drawn at that size in the middle.
  * A remote without either gets a small drawing of the gestures. */
-#define GESTURE_HAND_PNG "/opt/luadraws/appscommon/asset/gesture/gesturehand.png"
+static const char k_hand_png[] = "/opt/luadraws/appscommon/asset/gesture/gesturehand.png";
 #define GESTURE_HAND_X   67
 #define GESTURE_HAND_Y   179
 #define GESTURE_HAND_W   172
@@ -292,10 +332,10 @@ void render_gestures_screen(void) {
     int cx = FB_WIDTH / 2;
     int shown = s_touch.shown;
     char themed[160];
-    bool hand = theme_stock_path(GESTURE_HAND_PNG, themed, sizeof(themed)) != GESTURE_HAND_PNG
+    bool hand = theme_stock_path(k_hand_png, themed, sizeof(themed)) != k_hand_png
                     ? blit_png_file((FB_WIDTH - GESTURE_THEME_HAND) / 2, FB_HEIGHT - GESTURE_THEME_HAND - 40,
-                                    GESTURE_THEME_HAND, GESTURE_THEME_HAND, GESTURE_HAND_PNG)
-                    : blit_png_file(GESTURE_HAND_X, GESTURE_HAND_Y, GESTURE_HAND_W, GESTURE_HAND_H, GESTURE_HAND_PNG);
+                                    GESTURE_THEME_HAND, GESTURE_THEME_HAND, k_hand_png)
+                    : blit_png_file(GESTURE_HAND_X, GESTURE_HAND_Y, GESTURE_HAND_W, GESTURE_HAND_H, k_hand_png);
     int cy = hand ? GESTURE_PAD_Y + 46 : (GESTURE_PAD_Y + FB_HEIGHT) / 2 - 14;
     if (shown >= 0 && shown < GESTURE_TAP) {
         draw_gesture_chevron(shown, cx, cy, 56, RGB_TEAL);

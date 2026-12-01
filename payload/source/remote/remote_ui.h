@@ -132,6 +132,13 @@ bool gestures_touch_down(int x, int y);
 bool gestures_touch_move(int x, int y);
 bool gestures_touch_up(int x, int y);
 bool gestures_touch_active(void);
+/* A swipe's key is held (for at most a minute): the screen stays on and the remote does not
+ * suspend, as for a held hard key (remote_power.c remote_suspend_blocked()) */
+bool gestures_key_held(void);
+/* The main loop saw a touch wake the screen: on the gesture screen's pad that touch sends nothing */
+void gestures_touch_woke(void);
+/* The finger lifted while the screen was off: a held swipe key is released, the touch ends */
+void gestures_screen_off_lift(void);
 
 void render_settings_screen(void);
 void render_pairing_screen(void);
