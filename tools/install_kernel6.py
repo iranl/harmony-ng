@@ -33,8 +33,8 @@ build/deploy_hub.py (Harmony-NG for 6.18) unless --no-deploy. Only this tool swi
 Files, from the build (build/output/kernel6) or a release bundle (kernel6/ next to
 deploy_hub.py): harmony-hub-flash.uImage (build/build_kernel6.sh), harmony-hub-rootfs.sqfs
 (build/build_rootfs6.sh), static/hub_util (LINK=static sh build/compile_all.sh util), and the
-rescue boot's scripts (build/kernel6/*.sh). The CSR8811 PSKEY files and the CC2544 firmware
-come from the Hub's own stock root (on a stock Hub) or from --stock-root.
+rescue boot's scripts (build/kernel6/*.sh). The CSR8811 PSKEY files come from the Hub's own
+stock root (on a stock Hub) or from --stock-root.
 """
 
 from __future__ import annotations
@@ -54,8 +54,9 @@ if str(HERE) not in sys.path:
 import ssh_hostkeys  # noqa: E402
 
 RESCUE_SCRIPTS = ("rc.sh", "udhcpc.sh", "modprobe.sh", "usb_gadget.sh")
-# stock firmware the 6.18 system loads from /kernel6/firmware (data partition)
-STOCK_FIRMWARE = ("csr8811-a06.psr", "csr8811-a08.psr", "csr8811-a08-pb1.psr", "cc2544.bin")
+# stock firmware the 6.18 system loads from /kernel6/firmware (data partition): the CSR8811
+# Bluetooth PSKEY files
+STOCK_FIRMWARE = ("csr8811-a06.psr", "csr8811-a08.psr", "csr8811-a08-pb1.psr")
 # boot flags that survive the switch to one data partition (build/kernel6/init.c, rc.sh)
 KEEP_FLAGS = ("usb-storage", "serial-console")
 # Harmony-NG files a deploy puts back: always (stock-era builds, wrong C library for 6.18) ...
@@ -416,7 +417,7 @@ class Installer:
                   "/cache/kernel6; until then the fallback boot has no rescue shell.")
 
     def firmware_from_stock_root(self, target: str) -> int:
-        """PSKEY files and CC2544 firmware from --stock-root, for a Hub whose stock root is gone.
+        """PSKEY files from --stock-root, for a Hub whose stock root is gone.
         Returns how many files were added."""
         self.hub.run(f"mkdir -p '{target}'")
         have = self.hub.run(f"ls '{target}' 2>/dev/null; true").split()
@@ -429,8 +430,7 @@ class Installer:
                 self.hub.push(src, f"{target}/{name}")
                 added += 1
             else:
-                print(f"[!] {name} is not on the Hub and no --stock-root has it: "
-                      + ("Bluetooth will not start" if name.endswith(".psr") else "/dev/rffw cannot reflash the CC2544"))
+                print(f"[!] {name} is not on the Hub and no --stock-root has it: Bluetooth will not start")
         return added
 
     def write_kernel(self, staged_root: str = "") -> None:
@@ -572,8 +572,8 @@ class Installer:
         self.hub.run('for p in /cache/* /cache/.[!.]*; do [ "$p" = /cache/bin ] || rm -rf "$p"; done; true',
                      check=False)
         self.stage("/cache-import/kernel6", "/data")
-        h.run("mkdir -p /kernel6/firmware && cp " + " ".join(f"/lib/firmware/{n}" for n in STOCK_FIRMWARE[:3])
-              + " /kernel6/firmware/ && { cp /lib/firmware/cc2544.bin /kernel6/firmware/ 2>/dev/null; true; }")
+        h.run("mkdir -p /kernel6/firmware && cp " + " ".join(f"/lib/firmware/{n}" for n in STOCK_FIRMWARE)
+              + " /kernel6/firmware/")
         print("=== Writing the 6.18 kernel ===")
         self.kernel_path = "/cache/k6_flash.uImage"
         self.write_kernel()
@@ -669,7 +669,7 @@ def main() -> None:
                     help="folder with harmony-hub-flash.uImage, harmony-hub-rootfs.sqfs, static/hub_util "
                          "(default: build/output/kernel6, or kernel6/ of a release bundle)")
     ap.add_argument("--stock-root", type=pathlib.Path,
-                    help="extracted stock root file system, for the PSKEY files and cc2544.bin on a Hub "
+                    help="extracted stock root file system, for the PSKEY files on a Hub "
                          "that has none (default: background/hub_firmware_extracted/squashfs-root)")
     ap.add_argument("--force", "-f", action="store_true",
                     help="update: write the kernel and root file system also when the Hub's partitions hold them")
