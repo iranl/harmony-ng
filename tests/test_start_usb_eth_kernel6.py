@@ -241,7 +241,29 @@ class StartUsbEthKernel6(unittest.TestCase):
         out, calls = self.run_script()
         self.assertIn(f"modprobe {alias}", calls)
         self.assertNotIn("modprobe cdc_ether", calls)
-        self.assertIn("Driver loaded by the adapter's modalias", out)
+        self.assertIn("The adapter already has a driver", out)
+
+    def test_storage_interface_of_the_adapter_is_not_its_driver(self):
+        # the driver CD of an adapter: usb-storage on 1-1:1.1 is no network driver
+        alias = "usb:v13B1p0041d0100dc00dsc00dp00icFFisc00ip00in00"
+        d = self.usb_device("1-1", "13b1", "0041", modalias=alias)
+        cd = d / "1-1:1.1"
+        cd.mkdir()
+        (cd / "bInterfaceClass").write_text("08\n")
+        (cd / "modalias").write_text("usb:v13B1p0041d0100dc00dsc00dp00ic08isc06ip50in01\n")
+        drv = self.root / "sys/bus/usb/drivers/usb-storage"
+        drv.mkdir(parents=True)
+        (cd / "driver").symlink_to(os.path.relpath(drv, cd))
+        out, calls = self.run_script()
+        self.assertNotIn("modprobe usb:v13B1p0041d0100dc00dsc00dp00ic08isc06ip50in01", calls)
+        self.assertIn("modprobe cdc_ether", calls)
+        self.assertNotIn("The adapter already has a driver", out)
+
+    def test_each_usb_device_is_named_in_the_log(self):
+        self.usb_device("1-1", "0b95", "772b")
+        res = subprocess.run(["sh", str(self.script)], env=self.env, capture_output=True, text=True, timeout=120)
+        self.assertIn("[USB_ETH] USB 1-1 0b95:772b", res.stderr)
+        self.assertIn("taken as the network adapter", res.stderr)
 
     def test_onboard_eth0_is_not_renamed(self):
         dev = self.root / "sys/devices/platform/ahb/19000000.eth"

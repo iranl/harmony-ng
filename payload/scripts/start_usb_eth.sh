@@ -128,24 +128,10 @@ slow_usb_device() {
 # Hubs, sticks and keyboards or mice (every interface 03, 08 or 09) are skipped, as above.
 # A USB Wi-Fi adapter (Linux 6.18, build/kernel6/rc.sh: USB_WIFI_ADAPTER), never an Ethernet
 # one: an interface with a wireless network device, or an id one of the Wi-Fi drivers names in
-# modules.alias (also before its driver is loaded), or the device of the Wi-Fi interface in use
-# (ath0, wlan*)
+# modules.alias (also before its driver is loaded; rc.sh adopts a USB Wi-Fi adapter as ath0 only
+# through the same patterns)
 usb_wifi_dev() {
   ls -d "$1"/*:*/net/*/phy80211 >/dev/null 2>&1 && return 0
-  _dev_real=$(readlink -f "$1" 2>/dev/null)
-  if [ -n "$_dev_real" ]; then
-    _ath_real=$(readlink -f /sys/class/net/ath0/device 2>/dev/null)
-    case "$_ath_real" in
-      "$_dev_real"|"${_dev_real}/"*) return 0 ;;
-    esac
-    for _w in /sys/class/net/wlan*; do
-      [ -e "$_w/device" ] || continue
-      _w_real=$(readlink -f "$_w/device" 2>/dev/null)
-      case "$_w_real" in
-        "$_dev_real"|"${_dev_real}/"*) return 0 ;;
-      esac
-    done
-  fi
   [ "$KERNEL6" = 1 ] || return 1
   _v=$(cat "$1/idVendor" 2>/dev/null)
   _p=$(cat "$1/idProduct" 2>/dev/null)
@@ -154,21 +140,34 @@ usb_wifi_dev() {
     grep -q -e ' mt76x[02]u$' -e ' rtw88_88[0-9][0-9][abc]u$'
 }
 
+# One line per USB device looked at (name, id, speed, class, and why it is taken or skipped), to
+# stderr: the output of net_usb_device is captured. The script's output goes to
+# /tmp/harmony-network.log (network_manager.sh), so a boot that finds no adapter says why.
+usb_note() {
+  echo "[USB_ETH] USB ${1##*/} $(cat "$1/idVendor" 2>/dev/null):$(cat "$1/idProduct" 2>/dev/null)" \
+    "'$(cat "$1/product" 2>/dev/null)' speed $(cat "$1/speed" 2>/dev/null) class $(cat "$1/bDeviceClass" 2>/dev/null): $2" >&2
+}
+
 net_usb_device() {
   for _dev in /sys/bus/usb/devices/*; do
     case "${_dev##*/}" in [0-9]*-*) ;; *) continue ;; esac
     case "${_dev##*/}" in *:*) continue ;; esac
-    case "$(cat "$_dev/bDeviceClass" 2>/dev/null)" in 09|e0) continue ;; esac
-    usb_wifi_dev "$_dev" && continue
-    _other=1
-    for _ic in "$_dev"/*:*/bInterfaceClass; do
-      [ -f "$_ic" ] || continue
-      case "$(cat "$_ic" 2>/dev/null)" in
-        03|08|09|e0) [ "$_other" = 1 ] && _other=0 ;;
-        *) _other=2 ;;
-      esac
-    done
-    [ "$_other" = 0 ] && continue
+    _why=""
+    case "$(cat "$_dev/bDeviceClass" 2>/dev/null)" in 09|e0) _why="skipped (hub or Bluetooth)" ;; esac
+    [ -z "$_why" ] && usb_wifi_dev "$_dev" && _why="skipped (Wi-Fi adapter)"
+    if [ -z "$_why" ]; then
+      _other=1
+      for _ic in "$_dev"/*:*/bInterfaceClass; do
+        [ -f "$_ic" ] || continue
+        case "$(cat "$_ic" 2>/dev/null)" in
+          03|08|09|e0) [ "$_other" = 1 ] && _other=0 ;;
+          *) _other=2 ;;
+        esac
+      done
+      [ "$_other" = 0 ] && _why="skipped (only hub, storage or input interfaces)"
+    fi
+    usb_note "$_dev" "${_why:-taken as the network adapter}"
+    [ -n "$_why" ] && continue
     echo "$_dev"
     return 0
   done
@@ -218,16 +217,17 @@ elif [ -n "$net_dev" ] && [ -f "$net_dev/idVendor" ]; then
       ;;
     *)
       # An id not in this table: on 6.18 the kernel's modules.alias names its driver
-      if [ "$KERNEL6" = 1 ]; then
-        for _ma in "$net_dev"/*:*/modalias; do
-          [ -f "$_ma" ] || continue
-          modprobe "$(cat "$_ma" 2>/dev/null)" 2>/dev/null || true
-        done
-      fi
+      # (only its network interfaces: the driver CD of many adapters is a storage interface)
+      _bound=0
+      for _if in "$net_dev"/*:*; do
+        case "$(cat "$_if/bInterfaceClass" 2>/dev/null)" in ""|03|08) continue ;; esac
+        [ "$KERNEL6" = 1 ] && [ -f "$_if/modalias" ] && { modprobe "$(cat "$_if/modalias" 2>/dev/null)" 2>/dev/null || true; }
+        [ -e "$_if/driver" ] && _bound=1
+      done
       # the generic CDC drivers only when no driver took the adapter (never cdc_ether next to
       # r8152, see above)
-      if ls -d "$net_dev"/*:*/driver >/dev/null 2>&1; then
-        echo "[USB_ETH] Driver loaded by the adapter's modalias"
+      if [ "$_bound" = 1 ]; then
+        echo "[USB_ETH] The adapter already has a driver"
       else
         echo "[USB_ETH] Loading generic CDC Ethernet driver..."
         load_mod usbnet.ko

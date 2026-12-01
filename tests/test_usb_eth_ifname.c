@@ -37,21 +37,24 @@ static const char *found(void) {
 
 int main(void) {
     setenv("N", NET_SYSFS, 1);   /* <base>/class/net */
-    /* <base>/devices: a USB interface (bInterfaceClass) and an onboard port (none) */
-    sh("rm -rf $N/../../devices $N && mkdir -p $N $N/../../devices/usb1/1-1/1-1:1.0 "
-       "$N/../../devices/platform/19000000.eth");
-    sh("echo ff > $N/../../devices/usb1/1-1/1-1:1.0/bInterfaceClass");
+    /* <base>/devices as sysfs has it: class/net/eth0 is itself a link into the device tree, and
+     * its "device" link is relative to that folder (no "usb" in its text) */
+    sh("rm -rf $N/../../devices $N && mkdir -p $N "
+       "$N/../../devices/usb1/1-1/1-1:1.0/net/eth0 $N/../../devices/platform/19000000.eth/net/eth0 && "
+       "echo ff > $N/../../devices/usb1/1-1/1-1:1.0/bInterfaceClass && "
+       "ln -s ../../../1-1:1.0 $N/../../devices/usb1/1-1/1-1:1.0/net/eth0/device && "
+       "ln -s ../../../19000000.eth $N/../../devices/platform/19000000.eth/net/eth0/device");
 
-    /* eth0 on the USB adapter: relative link, as the kernel writes it */
-    sh("mkdir -p $N/eth0 && ln -s ../../../devices/usb1/1-1/1-1:1.0 $N/eth0/device");
-    CHECK(strcmp(found(), "eth0") == 0, "a USB adapter left as eth0 is found (relative link)");
+    /* eth0 on the USB adapter */
+    sh("ln -s ../../devices/usb1/1-1/1-1:1.0/net/eth0 $N/eth0");
+    CHECK(strcmp(found(), "eth0") == 0, "a USB adapter left as eth0 is found");
 
     /* an onboard eth0 is not a USB adapter */
-    sh("rm -f $N/eth0/device && ln -s ../../../devices/platform/19000000.eth $N/eth0/device");
+    sh("rm -f $N/eth0 && ln -s ../../devices/platform/19000000.eth/net/eth0 $N/eth0");
     CHECK(strcmp(found(), "") == 0, "an onboard eth0 is not taken");
 
     /* a renamed adapter wins over a USB eth0 */
-    sh("rm -f $N/eth0/device && ln -s ../../../devices/usb1/1-1/1-1:1.0 $N/eth0/device && mkdir -p $N/eth2");
+    sh("rm -f $N/eth0 && ln -s ../../devices/usb1/1-1/1-1:1.0/net/eth0 $N/eth0 && mkdir -p $N/eth2");
     CHECK(strcmp(found(), "eth2") == 0, "eth2 before a USB eth0");
 
     sh("rm -rf $N/../../devices $N");
