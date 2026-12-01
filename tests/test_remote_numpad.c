@@ -3,7 +3,8 @@
  * on the running activity's commands opens it, a left-to-right swipe, Back and Prev tab return. A
  * key goes to the Hub as the hard key of the remotes with a number pad (Number0..Number9,
  * NumberPlus, NumberEnter), one press and one release, which the activity's key map turns into a
- * command. RF frames go to a pipe and are decoded.
+ * command. RF frames go to a pipe and are decoded. A key the Hub's button list binds to an
+ * activity or to Help acts as the same hard key would: the Confirm activity question, Help.
  */
 #define _GNU_SOURCE
 #include <stdio.h>
@@ -17,6 +18,7 @@
 #include "remote/remote_input.h"
 #include "remote/remote_rf.h"
 #include "remote/remote_rf_sync.h"
+#include "remote/remote_config.h"
 #include "rf_proto.h"
 
 static int s_rx_fd = -1;
@@ -218,6 +220,41 @@ int main(void) {
     g_current_view = VIEW_NUMPAD;
     numpad_press(1);
     CHECK(drain(kf, 16) == 0, "without an activity a key of the pad sends nothing");
+
+    /* A key bound to an activity (button list atype 0x02) acts on the remote as the same hard key
+     * would: with Confirm activity on, the first tap asks, the second starts the switch; no key
+     * frame goes to the Hub either time */
+    snprintf(g_active_activity_id, sizeof(g_active_activity_id), "%s", "40001");
+    g_physical_nav_enabled = false;
+    init_act_triggers();
+    rf_button_t trig = { .context_id = "40002", .label = "Number5", .context_type = 0x00, .action_type = 0x02 };
+    add_act_trigger(&trig);
+    rf_button_t help = { .context_id = "40001", .label = "Number1", .context_type = 0x00, .action_type = 0x04 };
+    add_act_trigger(&help);
+    g_confirm_activity = true;
+    g_confirm_pending_rf_code = 0;
+    numpad_open();
+    drain(kf, 16);
+    key_centre(4, &x, &y); /* "5" */
+    touch(x, y, x, y);
+    CHECK(drain(kf, 16) == 0 && g_confirm_pending_rf_code == 0x22 && !g_is_switching_activity,
+          "a key bound to an activity asks to confirm, as the hard key does");
+    touch(x, y, x, y);
+    CHECK(drain(kf, 16) == 0 && g_is_switching_activity && strcmp(g_switching_target_id, "40002") == 0,
+          "a second tap starts the switch to that activity");
+    g_is_switching_activity = false;
+    g_confirm_activity = false;
+    numpad_open();
+    key_centre(0, &x, &y); /* "1": Help in this activity */
+    touch(x, y, x, y);
+    CHECK(drain(kf, 16) == 0 && ui_help_active(), "a key bound to Help opens the Help screen");
+    ui_help_close(); /* back on the activity's commands */
+    numpad_open();
+    key_centre(1, &x, &y); /* "2": not in the list, the Hub maps it */
+    touch(x, y, x, y);
+    n = drain(kf, 16);
+    CHECK(n == 2 && kf[0].key == 0x1F && kf[1].key == 0x1F, "a key the Hub maps still goes to the Hub");
+    init_act_triggers();
 
     printf("%s: %d failure(s)\n", s_failures ? "FAIL" : "PASS", s_failures);
     return s_failures ? 1 : 0;

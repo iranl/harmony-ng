@@ -85,7 +85,8 @@ bool numpad_open(void);
 bool numpad_is_for(const char *act_id);
 /* The key at screen (x, y), or -1 */
 int numpad_key_at(int x, int y);
-/* A press and a release of key n, sent to the Hub (a touch adds the Vibration pulse itself) */
+/* A press and a release of key n, sent to the Hub, or the activity switch or Help it is bound to
+ * (remote_key_tap()); a touch adds the Vibration pulse itself */
 void numpad_press(int n);
 /* The RF key code of key n (rf_keymap.c map_button_code() names it), 0 for none */
 uint16_t numpad_key_code(int n);
