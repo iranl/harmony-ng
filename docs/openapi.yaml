@@ -300,6 +300,9 @@ paths:
                 swap_total_kb: 16384
                 swap_free_kb: 16384
                 swap_used_kb: 0
+                log_level: 1
+                log_level_name: default
+                debug_logging: false
                 network_details: "=== Network Interfaces (/proc/net/dev) ===\n..."
 
   /api/disk-space:
@@ -1113,8 +1116,11 @@ paths:
         mqtt_publish sends payload on topic as it is (an empty payload is sent as "cmd") and
         answers {"ok": true}; there is no retain option. The auth action answers
         {"ok": true, "auth_enabled": <bool>, "message": "Authentication settings updated"}; a
-        request without authEnabled keeps the current state. An unknown or missing action
-        answers 200 {"ok": true} and does nothing.
+        request without authEnabled keeps the current state. log_level saves logLevel (0 to 3
+        or error, default, developer, debug; quiet for 0) and applies it to hub_daemon and
+        hub_rf: {"ok": true, "log_level": 2, "log_level_name": "developer", "debug_logging": false,
+        "rf_applied": true}; 400 for any other value, a read without logLevel, 500 when the file
+        cannot be written. An unknown or missing action answers 200 {"ok": true} and does nothing.
       requestBody:
         required: true
         content:
@@ -1124,7 +1130,7 @@ paths:
               properties:
                 action:
                   type: string
-                  enum: [reboot, factory_reset, mqtt_publish, auth]
+                  enum: [reboot, factory_reset, mqtt_publish, auth, log_level, debug_logging]
                 confirm:
                   type: string
                   description: Required confirmation string ('RESET') for factory_reset
@@ -1143,6 +1149,16 @@ paths:
                 authPassword:
                   type: string
                   description: Primary admin password (auth action)
+                logLevel:
+                  oneOf:
+                    - type: integer
+                      enum: [0, 1, 2, 3]
+                    - type: string
+                      enum: [error, quiet, default, developer, debug]
+                  description: Log level (log_level action, docs/API.md 1.7)
+                debugLogging:
+                  type: boolean
+                  description: Old form of the log level, true = 3, false = 1 (debug_logging action)
               required: [action]
             examples:
               reboot:
@@ -3200,7 +3216,7 @@ paths:
           schema:
             type: integer
             enum: [0, 1, 2, 3]
-          description: Log level (0=ERROR, 1=WARN, 2=INFO, the default, 3=DEBUG). A value outside 0..3 is ignored. Without it the level is only read.
+          description: Log level (0 errors and warnings, 1 default, 2 developer, 3 debug; docs/API.md 1.7). GET only reads; POST applies a value until hub_rf restarts, without saving it (the log_level action of /api/system-action saves it). A value outside 0..3 is ignored.
       responses:
         '200':
           description: Current or updated log level
@@ -3220,7 +3236,7 @@ paths:
           schema:
             type: integer
             enum: [0, 1, 2, 3]
-          description: As for GET; read from the query only, also for POST
+          description: As for GET; read from the query only, also for POST. Applied until hub_rf restarts.
       responses:
         '200':
           description: Updated log level
