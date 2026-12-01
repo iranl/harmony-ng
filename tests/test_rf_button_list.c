@@ -197,10 +197,45 @@ static void test_sleep_menu_fallback(void) {
     cJSON_Delete(a);
 }
 
+static void test_sleep_menu_fallback_room(void) {
+    printf("Sleep Timer key in the fallback layout listed first: the activity start keys all stay\n");
+    /* "-1" comes first with the Sleep key; then 12 activities, the first 10 each with a key that
+       starts the next activity */
+    char json[4096];
+    int len = snprintf(json, sizeof(json), "{\"-1\":{\"Red\":{\"action\":\"sleep_timer\"}}");
+    const char *ids[12];
+    char idbuf[12][8];
+    for (int i = 0; i < 12; i++) {
+        snprintf(idbuf[i], sizeof(idbuf[i]), "%d", 100 + i);
+        ids[i] = idbuf[i];
+        if (i < 10) {
+            len += snprintf(json + len, sizeof(json) - len,
+                            ",\"%d\":{\"Num%d\":{\"action\":\"activity_start\",\"activityId\":\"%d\"}}",
+                            100 + i, i, 101 + i);
+        }
+    }
+    snprintf(json + len, sizeof(json) - len, "}");
+    cJSON *a = acts(json);
+    int n = rf_build_button_list_ex(a, g_out, RF_BUTTON_LIST_MAX, 0, 1, ids, 12);
+    int starts = 0, sleeps = 0, stops = 0;
+    for (int i = 0; i < n; i++) {
+        if (g_out[i].ctype != 0x00) continue;
+        if (g_out[i].atype == 0x02) starts++;
+        if (g_out[i].atype == RF_ATYPE_SLEEP_MENU) sleeps++;
+        if (g_out[i].atype == 0x03) stops++;
+    }
+    CHECK(starts == 10, "every one of the 10 start keys is sent (%d)", starts);
+    CHECK(stops == 1, "and the PwrOff stop key (%d)", stops);
+    CHECK(sleeps == RF_BUTTON_TRIGGERS_MAX - 10, "the Sleep key fills only the room left: %d of 12 activities", sleeps);
+    CHECK(n >= 1 && g_out[0].atype == 0x02, "start keys come first, the Sleep entries after them");
+    cJSON_Delete(a);
+}
+
 int main(void) {
     test_help_keys();
     test_sleep_menu();
     test_sleep_menu_fallback();
+    test_sleep_menu_fallback_room();
     test_issue96();
     test_triggers_with_screen_buttons();
     test_cap();

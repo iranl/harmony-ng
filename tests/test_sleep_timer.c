@@ -55,10 +55,17 @@ static void orch_set(const char *act, const char *target) {
                         : (strcmp(act, "-1") == 0 ? ORCH_STATE_IDLE : ORCH_STATE_RUNNING);
 }
 
-int orch_power_off(int dry_run, char *preview_json, size_t preview_len) {
-    (void)preview_json;
-    (void)preview_len;
-    if (!dry_run) g_poweroffs++;
+static int g_switch_at_poweroff; /* a switch to activity "9" begins just before the power off */
+static int g_poweroffs_refused;
+
+int orch_power_off_if_in(const char *act_id) {
+    if (g_switch_at_poweroff) orch_set(g_act, "9");
+    const char *where = g_target[0] ? g_target : g_act;
+    if (strcmp(where, act_id) != 0 || (g_queued[0] && strcmp(g_queued, act_id) != 0)) {
+        g_poweroffs_refused++;
+        return -3;
+    }
+    g_poweroffs++;
     return 0;
 }
 
@@ -86,6 +93,8 @@ static void reset(void) {
     dispatch();
     g_nreasons = 0;
     g_poweroffs = 0;
+    g_poweroffs_refused = 0;
+    g_switch_at_poweroff = 0;
     g_queued[0] = '\0';
     orch_set("1", "");
 }
@@ -278,6 +287,16 @@ int main(void) {
     g_now += 30 * 60000ULL;
     sleep_timer_tick(); dispatch();
     CHECK(g_poweroffs == 1, "a Help re-send does not stop the power off");
+
+    /* A switch that begins between the timer's check and the power off: the orchestrator's
+     * own check, in the same step as the power off, refuses it */
+    reset();
+    CHECK(start(30) == 200, "30 minutes start");
+    g_switch_at_poweroff = 1;
+    g_now += 30 * 60000ULL;
+    sleep_timer_tick(); dispatch();
+    CHECK(g_poweroffs == 0 && g_poweroffs_refused == 1, "no power off queued behind a switch begun at that moment");
+    CHECK(!active(), "the timer is off");
 
     /* Started during a switch: it belongs to the activity being started */
     reset();

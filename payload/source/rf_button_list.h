@@ -40,26 +40,29 @@ typedef struct {
  * sleep_menu (the remote reports RF_CAP_SLEEP_TIMER) sends an entry bound to {"action":
  * "sleep_timer"} without minutes, a hard key or an on-screen button, with the action type
  * RF_ATYPE_SLEEP_MENU: the remote opens its Sleep Timer screen. Without it such a hard key stays
- * on the Hub and such an on-screen button is a plain one (the Hub does nothing for it).
+ * on the Hub and such an on-screen button is a plain one (the Hub does nothing for it). Such hard
+ * keys come after the start/stop and Help keys and only take the room those leave, so they can
+ * never push one out.
  */
 int rf_build_button_list(const cJSON *acts_map, rf_button_entry_t *out, int max, int help_keys, int sleep_menu);
 
-/* The minutes of a {"action": "sleep_timer"} binding: 0..240 (0 cancels) from a whole number or a
- * string holding one, as POST /api/sleep-timer takes them; -1 when "minutes" is missing or not
- * such a value (null, "abc", 30.5, 500): the binding opens the remote's Sleep Timer screen and
- * never cancels the timer by mistake */
+/* The minutes of a {"action": "sleep_timer"} binding, accepted as POST /api/sleep-timer accepts
+ * them (http_api_activities.c): a whole number, or a string of decimal digits, 0..240 (0
+ * cancels). -1 for anything the API answers 400 to (missing, null, 30.5, "30.0", "abc", 500):
+ * the binding then opens the remote's Sleep Timer screen, so it never cancels the timer by
+ * mistake. */
 static inline int rf_sleep_binding_minutes(const cJSON *b) {
     const cJSON *jm = cJSON_GetObjectItemCaseSensitive(b, "minutes");
-    double v = -1;
+    long v = -1;
     if (cJSON_IsNumber(jm)) {
-        v = jm->valuedouble;
+        double d = jm->valuedouble;
+        if (d >= 0 && d <= 240 && d == (double)(int)d) v = (long)d;
     } else if (cJSON_IsString(jm) && jm->valuestring[0]) {
         char *end = NULL;
-        v = strtod(jm->valuestring, &end);
-        if (!end || *end != '\0') v = -1;
+        long n = strtol(jm->valuestring, &end, 10);
+        if (end && *end == '\0') v = n;
     }
-    if (v != v || v < 0 || v > 240 || v != (double)(int)v) return -1;
-    return (int)v;
+    return (v >= 0 && v <= 240) ? (int)v : -1;
 }
 
 /* The same, with the configured activities (act_ids, not "-1"): a Sleep Timer key of the

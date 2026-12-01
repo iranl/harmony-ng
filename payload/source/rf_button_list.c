@@ -72,8 +72,25 @@ int rf_build_button_list_ex(const cJSON *acts_map, rf_button_entry_t *out, int m
                     put(&trig[nt++], "-1", name, 0x00, 0x03, pos);
                 } else if (help_keys && strcmp(action, "help") == 0) {
                     put(&trig[nt++], ctx, name, 0x00, 0x04, pos);
-                } else if (sleep_menu && is_sleep_menu(b)) {
-                    if (act_ids && act == fallback_obj(acts_map)) {
+                }
+            }
+        }
+
+        /* Sleep Timer keys only in the room the start/stop and Help keys leave: one in the
+         * fallback layout can take a slot per activity, and must not push those keys out */
+        if (sleep_menu) {
+            const cJSON *fb = act_ids ? fallback_obj(acts_map) : NULL;
+            cJSON_ArrayForEach(act, acts_map) {
+                if (!cJSON_IsObject(act)) continue;
+                const char *ctx = act->string ? act->string : "-1";
+                int hidx = 0;
+                const cJSON *b = NULL;
+                cJSON_ArrayForEach(b, act) {
+                    const char *name = b->string;
+                    if (!name || !cJSON_IsObject(b) || strcmp(name, "screen_buttons") == 0) continue;
+                    int pos = hidx++;
+                    if (!is_sleep_menu(b)) continue;
+                    if (act == fb) {
                         /* A key of the fallback layout: the remote matches the Sleep Timer key
                          * of the running activity only, so it gets one entry per activity that
                          * does not map the key itself, as the Hub resolves it */
@@ -82,7 +99,7 @@ int rf_build_button_list_ex(const cJSON *acts_map, rf_button_entry_t *out, int m
                             if (own && cJSON_GetObjectItemCaseSensitive(own, name)) continue;
                             put(&trig[nt++], act_ids[i], name, 0x00, RF_ATYPE_SLEEP_MENU, pos);
                         }
-                    } else {
+                    } else if (nt < RF_BUTTON_TRIGGERS_MAX) {
                         put(&trig[nt++], ctx, name, 0x00, RF_ATYPE_SLEEP_MENU, pos);
                     }
                 }

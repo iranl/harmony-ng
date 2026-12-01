@@ -98,9 +98,11 @@ int main(void) {
             "\"Green\":{\"action\":\"sleep_timer\"},"
             "\"Blue\":{\"action\":\"sleep_timer\",\"minutes\":0},"
             "\"Menu\":{\"action\":\"sleep_timer\",\"minutes\":\"45\"},"
+            "\"Record\":{\"action\":\"sleep_timer\",\"minutes\":30.5},"
             "\"Info\":{\"action\":\"sleep_timer\",\"minutes\":null},"
             "\"Guide\":{\"action\":\"sleep_timer\",\"minutes\":\"abc\"},"
             "\"Exit\":{\"action\":\"sleep_timer\",\"minutes\":500},"
+            "\"Back\":{\"action\":\"sleep_timer\",\"minutes\":\"30.0\"},"
             "\"Yellow\":{\"type\":\"command\",\"action\":\"device_cmd\",\"deviceId\":\"1\",\"command\":\"Up\"},"
             "\"screen_buttons\":["
             "{\"label\":\"Sleep 60\",\"icon\":\"footermenu_sleeptimer.png\",\"action\":\"sleep_timer\",\"minutes\":60},"
@@ -128,10 +130,14 @@ int main(void) {
     dispatch_remote_button(1, "Menu", "press", NULL);
     expect(s_sleep_posts == 1 && strcmp(s_sleep_body, "{\"minutes\":45}") == 0, "minutes as a string \"45\" start 45, as the HTTP API takes them");
     reset_counts();
+    dispatch_remote_button(1, "Record", "press", NULL);
+    expect(s_sleep_posts == 0, "30.5, which the HTTP API refuses (400): the menu, not 30 and not a cancel");
+    reset_counts();
     dispatch_remote_button(1, "Info", "press", NULL);
     dispatch_remote_button(1, "Guide", "press", NULL);
     dispatch_remote_button(1, "Exit", "press", NULL);
-    expect(s_sleep_posts == 0, "minutes null, \"abc\" or 500: the menu, never a cancel");
+    dispatch_remote_button(1, "Back", "press", NULL);
+    expect(s_sleep_posts == 0, "minutes null, \"abc\", 500 or \"30.0\" (all refused by the HTTP API): the menu, never a cancel");
 
     reset_counts();
     dispatch_remote_button(1, "Yellow", "press", NULL);

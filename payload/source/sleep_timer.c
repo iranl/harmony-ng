@@ -174,8 +174,10 @@ void sleep_timer_tick(void) {
     char where[32];
     where_going(&st, where, sizeof(where));
     int expire = 0, left = 0;
+    char act[32] = "";
     pthread_mutex_lock(&g_lock);
     if (g_active && g_now_ms() >= g_deadline_ms) {
+        snprintf(act, sizeof(act), "%s", g_activity);
         /* The Hub is leaving the timer's activity, or another activity is queued: the switch
          * ends the timer anyway, and a power off now would only be queued behind it (and stop
          * the activity just started) or replace the queued request */
@@ -190,9 +192,13 @@ void sleep_timer_tick(void) {
     pthread_mutex_unlock(&g_lock);
     if (left) printf("[*] Sleep timer: ran out while the Hub was leaving its activity (to %s): no power off\n", where);
     if (expire) {
-        /* the timer is already off, so the activity_state events of this power off find none */
-        printf("[*] Sleep timer: expired, powering off the activity\n");
-        if (orch_power_off(0, NULL, 0) < 0) fprintf(stderr, "[-] Sleep timer: power off failed\n");
+        /* the timer is already off, so the activity_state events of this power off find none.
+         * The orchestrator checks again where the Hub goes, in the same step as the power off:
+         * a switch that began since the check above gets none queued behind it. */
+        printf("[*] Sleep timer: expired, powering off activity %s\n", act);
+        int rc = orch_power_off_if_in(act);
+        if (rc == -3) printf("[*] Sleep timer: the Hub left activity %s at that moment: no power off\n", act);
+        else if (rc < 0) fprintf(stderr, "[-] Sleep timer: power off failed\n");
     }
 }
 
