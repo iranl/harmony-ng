@@ -295,18 +295,63 @@ static void snapshot_env(void) {
  * sweep by working directory killed those, and the shell that ran init.sh from there); a
  * shell that only exported HARMONY_PLUGIN_ID, or the plugins of another run folder (a second
  * test daemon), do not have this socket. */
-static int proc_plugin_id(pid_t pid, char *id_out, size_t id_sz) {
+/* Reads /proc/<pid>/environ into buf (cap bytes); returns the length, -1 when it cannot be
+ * opened (gone, or not ours) */
+static ssize_t read_proc_environ(pid_t pid, char *buf, size_t cap) {
     char path[64];
     snprintf(path, sizeof(path), "/proc/%d/environ", (int)pid);
     int fd = open(path, O_RDONLY);
-    if (fd < 0) return 0;
-    const size_t cap = 32768;
-    char *buf = malloc(cap);
+    if (fd < 0) return -1;
     size_t len = 0;
     ssize_t r;
-    while (buf && len < cap - 1 && (r = read(fd, buf + len, cap - 1 - len)) > 0) len += (size_t)r;
+    while (len < cap - 1 && (r = read(fd, buf + len, cap - 1 - len)) > 0) len += (size_t)r;
     close(fd);
+    return (ssize_t)len;
+}
+
+/* 1 when an empty environ of pid means "ask again": a user process that is not a zombie. A
+ * process in the middle of execve() reads as empty until the kernel has placed the new
+ * environment (between exec_mmap() and create_elf_tables()); kernel threads and zombies read
+ * as empty for good. PF_KTHREAD is 0x00200000 in 2.6.31 and in 6.18. */
+#define PROC_PF_KTHREAD 0x00200000u
+static int proc_env_may_come(pid_t pid) {
+    char path[64], st[512];
+    snprintf(path, sizeof(path), "/proc/%d/stat", (int)pid);
+    FILE *f = fopen(path, "r");
+    if (!f) return 0;
+    int ok = fgets(st, sizeof(st), f) != NULL;
+    fclose(f);
+    const char *p = ok ? strrchr(st, ')') : NULL;
+    char state = 0;
+    unsigned int flags = 0;
+    if (!p || sscanf(p + 1, " %c %*d %*d %*d %*d %*d %u", &state, &flags) != 2) return 0;
+    return state != 'Z' && state != 'X' && !(flags & PROC_PF_KTHREAD);
+}
+
+/* How often, and how far apart, an empty environ of a user process is read again: the exec
+ * window is microseconds, but a process preempted inside it on a loaded CPU stays there for
+ * as long as it waits for the CPU. Only processes caught inside an exec pay this. */
+#ifndef PROC_ENV_RETRIES
+#define PROC_ENV_RETRIES 50
+#endif
+#define PROC_ENV_RETRY_US 2000
+
+static int proc_plugin_id(pid_t pid, char *id_out, size_t id_sz) {
+    const size_t cap = 32768;
+    char *buf = malloc(cap);
     if (!buf) return 0;
+    ssize_t got = read_proc_environ(pid, buf, cap);
+    /* a plugin helper inside an exec: missed here, it outlived the stop or the uninstall
+     * (and the plugin's folder) */
+    for (int i = 0; got == 0 && i < PROC_ENV_RETRIES && proc_env_may_come(pid); i++) {
+        usleep(PROC_ENV_RETRY_US);
+        got = read_proc_environ(pid, buf, cap);
+    }
+    if (got <= 0) {
+        free(buf);
+        return 0;
+    }
+    size_t len = (size_t)got;
     buf[len] = '\0';
     const char *idv = NULL, *sockv = NULL;
     for (size_t off = 0; off < len; off += strlen(buf + off) + 1) {
