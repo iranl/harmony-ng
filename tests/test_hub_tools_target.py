@@ -273,6 +273,24 @@ class HubToolKeysAndPasswords(unittest.TestCase):
             self.assertEqual(root_hub_usb.wifi_password(args, "net"), "placeholder")
         self.assertIn("shell history", out.getvalue())
 
+    def test_wait_for_ssh_waits_for_reboot_drop(self):
+        import root_hub_usb
+        # Stock Hub: port 22 starts closed (1st check breaks down-wait), then opens on 3rd up-probe.
+        stock_probes = iter([False, False, False, True])
+        with mock.patch.object(root_hub_usb, "check_tcp_port", side_effect=lambda *a, **k: next(stock_probes)), \
+             mock.patch.object(root_hub_usb.time, "sleep", return_value=None), \
+             contextlib.redirect_stdout(io.StringIO()):
+            self.assertTrue(root_hub_usb.wait_for_ssh("192.0.2.1", 22, timeout_s=10, wait_down_s=10))
+        self.assertRaises(StopIteration, next, stock_probes)
+
+        # Pre-rooted/Melodious Hub: port 22 stays open during shutdown (True, True), drops (False), then comes back (True).
+        melodious_probes = iter([True, True, False, False, True])
+        with mock.patch.object(root_hub_usb, "check_tcp_port", side_effect=lambda *a, **k: next(melodious_probes)), \
+             mock.patch.object(root_hub_usb.time, "sleep", return_value=None), \
+             contextlib.redirect_stdout(io.StringIO()):
+            self.assertTrue(root_hub_usb.wait_for_ssh("192.0.2.1", 22, timeout_s=10, wait_down_s=10))
+        self.assertRaises(StopIteration, next, melodious_probes)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

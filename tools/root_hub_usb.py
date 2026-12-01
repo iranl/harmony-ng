@@ -295,8 +295,14 @@ def find_hub_lan_ip(preferred_ip: str | None = None, port: int = 8088) -> str | 
     return None
 
 
-def wait_for_ssh(ip: str, port: int = 22, timeout_s: int = 60) -> bool:
-    """Check if SSH port is reachable."""
+def wait_for_ssh(ip: str, port: int = 22, timeout_s: int = 60, wait_down_s: int = 20) -> bool:
+    """Check if SSH port is reachable (waiting for it to drop first if already up)."""
+    if wait_down_s > 0:
+        t_down = time.time() + wait_down_s
+        while time.time() < t_down:
+            if not check_tcp_port(ip, port, timeout_s=1.0):
+                break
+            time.sleep(1.0)
     t_end = time.time() + timeout_s
     while time.time() < t_end:
         if check_tcp_port(ip, port, timeout_s=1.0):
@@ -336,6 +342,8 @@ def backup_stock_partitions(hub_ip: str, priv_key_path: pathlib.Path) -> pathlib
         *ssh_hostkeys.ssh_options(hub_ip),
         "-o", "LogLevel=ERROR",
         "-o", "ConnectTimeout=10",
+        "-o", "ServerAliveInterval=5",
+        "-o", "ServerAliveCountMax=3",
     ]
     if priv_key_path.is_file():
         ssh_opts.extend(["-i", str(priv_key_path)])
