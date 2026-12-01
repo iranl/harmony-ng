@@ -13,6 +13,55 @@ static void put(rf_button_entry_t *e, const char *ctx, const char *label, uint8_
     e->idx = (uint8_t)(idx < 0 ? 0 : (idx > 255 ? 255 : idx));
 }
 
+/* What a hard key of an activity's map does, as dispatch_remote_button() reads it: 0x02 start
+ * (target: the activity started), 0x03 stop (target "-1"), 0x04 Help (target: the activity it is
+ * in), 0 anything else. The spellings it accepts for the same key (rf_keymap.c): change_activity /
+ * poweroff, and the target in activityId or targetActivity, else deviceId or targetDevice. */
+static uint8_t key_binding(const cJSON *b, const char *ctx, const char **target) {
+    /* "type" when there is no "action" */
+    const cJSON *ja = cJSON_GetObjectItemCaseSensitive(b, "action");
+    if (!ja) ja = cJSON_GetObjectItemCaseSensitive(b, "type");
+    const char *action = cJSON_IsString(ja) ? ja->valuestring : "device_cmd";
+    if (strcmp(action, "activity_start") == 0 || strcmp(action, "change_activity") == 0) {
+        const cJSON *jdev = cJSON_GetObjectItemCaseSensitive(b, "deviceId");
+        if (!jdev) jdev = cJSON_GetObjectItemCaseSensitive(b, "targetDevice");
+        const cJSON *jid = cJSON_GetObjectItemCaseSensitive(b, "activityId");
+        if (!jid) jid = cJSON_GetObjectItemCaseSensitive(b, "targetActivity");
+        if (!cJSON_IsString(jid)) jid = jdev;
+        *target = cJSON_IsString(jid) ? jid->valuestring : ctx;
+        return 0x02;
+    }
+    if (strcmp(action, "activity_stop") == 0 || strcmp(action, "poweroff") == 0) {
+        *target = "-1";
+        return 0x03;
+    }
+    if (strcmp(action, "help") == 0) {
+        *target = ctx;
+        return 0x04;
+    }
+    *target = "";
+    return 0;
+}
+
+/* Another activity of the map binds the key name to something other than (atype, target). The
+ * remote matches its start and stop keys by name in every activity (remote_input.c
+ * remote_key_trigger()), so such a key stays on the Hub, which maps the raw key per activity. */
+static int bound_otherwise(const cJSON *acts_map, const char *name, uint8_t atype, const char *target) {
+    const cJSON *act = NULL;
+    cJSON_ArrayForEach(act, acts_map) {
+        if (!cJSON_IsObject(act)) continue;
+        const char *ctx = act->string ? act->string : "-1";
+        const cJSON *b = NULL;
+        cJSON_ArrayForEach(b, act) {
+            if (!b->string || !cJSON_IsObject(b) || strcasecmp(b->string, name) != 0) continue;
+            const char *t = "";
+            uint8_t at = key_binding(b, ctx, &t);
+            if (at != atype || strcmp(t, target) != 0) return 1;
+        }
+    }
+    return 0;
+}
+
 int rf_build_button_list(const cJSON *acts_map, rf_button_entry_t *out, int max, int help_keys) {
     if (!out || max <= 0) return 0;
     rf_button_entry_t trig[RF_BUTTON_TRIGGERS_MAX + 1];
@@ -34,24 +83,12 @@ int rf_build_button_list(const cJSON *acts_map, rf_button_entry_t *out, int max,
                 if (!name || !cJSON_IsObject(b) || strcmp(name, "screen_buttons") == 0) continue;
                 int pos = hidx++;
                 if (strcasecmp(name, "PwrOff") == 0 || strcasecmp(name, "PowerOffActivity") == 0) has_pwroff = 1;
-                /* "type" when there is no "action", as dispatch_remote_button() reads it */
-                const cJSON *ja = cJSON_GetObjectItemCaseSensitive(b, "action");
-                if (!ja) ja = cJSON_GetObjectItemCaseSensitive(b, "type");
-                const char *action = cJSON_IsString(ja) ? ja->valuestring : "device_cmd";
                 if (nt >= RF_BUTTON_TRIGGERS_MAX) continue;
-                /* The spellings dispatch_remote_button() accepts for the same key (rf_keymap.c):
-                   change_activity / poweroff, and the target in activityId or targetActivity,
-                   else deviceId or targetDevice */
-                if (strcmp(action, "activity_start") == 0 || strcmp(action, "change_activity") == 0) {
-                    const cJSON *jdev = cJSON_GetObjectItemCaseSensitive(b, "deviceId");
-                    if (!jdev) jdev = cJSON_GetObjectItemCaseSensitive(b, "targetDevice");
-                    const cJSON *jid = cJSON_GetObjectItemCaseSensitive(b, "activityId");
-                    if (!jid) jid = cJSON_GetObjectItemCaseSensitive(b, "targetActivity");
-                    if (!cJSON_IsString(jid)) jid = jdev;
-                    put(&trig[nt++], cJSON_IsString(jid) ? jid->valuestring : ctx, name, 0x00, 0x02, pos);
-                } else if (strcmp(action, "activity_stop") == 0 || strcmp(action, "poweroff") == 0) {
-                    put(&trig[nt++], "-1", name, 0x00, 0x03, pos);
-                } else if (help_keys && strcmp(action, "help") == 0) {
+                const char *target = "";
+                uint8_t at = key_binding(b, ctx, &target);
+                if (at == 0x02 || at == 0x03) {
+                    if (!bound_otherwise(acts_map, name, at, target)) put(&trig[nt++], target, name, 0x00, at, pos);
+                } else if (at == 0x04 && help_keys) {
                     put(&trig[nt++], ctx, name, 0x00, 0x04, pos);
                 }
             }

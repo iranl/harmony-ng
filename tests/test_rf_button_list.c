@@ -145,6 +145,35 @@ static void test_help_keys(void) {
     cJSON_Delete(a);
 }
 
+static int has_trigger(int n, const char *label, uint8_t atype) {
+    for (int i = 0; i < n; i++)
+        if (g_out[i].ctype == 0x00 && g_out[i].atype == atype && strcmp(g_out[i].label, label) == 0) return 1;
+    return 0;
+}
+
+static void test_key_bound_otherwise(void) {
+    printf("A key one activity binds to an activity start and another to a command (#355 review)\n");
+    /* Activity 1: SwipeLeft, Number1 and Red start activity 2; activity 3 binds the three to
+     * commands. The remote matches its start keys by name in every activity: these stay on the Hub. */
+    cJSON *a = acts("{\"1\":{\"SwipeLeft\":{\"action\":\"activity_start\",\"activityId\":\"2\"},"
+                    "\"Number1\":{\"action\":\"activity_start\",\"activityId\":\"2\"},"
+                    "\"Red\":{\"action\":\"activity_start\",\"activityId\":\"2\"},"
+                    "\"Green\":{\"action\":\"activity_start\",\"activityId\":\"2\"},"
+                    "\"Blue\":{\"action\":\"activity_stop\"}},"
+                    "\"3\":{\"SwipeLeft\":{\"action\":\"device_cmd\",\"deviceId\":\"4\",\"command\":\"Rewind\"},"
+                    "\"number1\":{\"action\":\"device_cmd\",\"deviceId\":\"4\",\"command\":\"1\"},"
+                    "\"Red\":{\"action\":\"activity_start\",\"activityId\":\"5\"},"
+                    "\"Green\":{\"action\":\"activity_start\",\"activityId\":\"2\"},"
+                    "\"Blue\":{\"action\":\"activity_stop\"}}}");
+    int n = rf_build_button_list(a, g_out, RF_BUTTON_LIST_MAX, 1);
+    CHECK(!has_trigger(n, "SwipeLeft", 0x02), "a gesture key bound to a command in another activity is not sent");
+    CHECK(!has_trigger(n, "Number1", 0x02), "nor a pad key (the other activity spells it number1)");
+    CHECK(!has_trigger(n, "Red", 0x02), "nor a key that starts another activity elsewhere");
+    CHECK(has_trigger(n, "Green", 0x02), "a key that starts the same activity in both is sent");
+    CHECK(has_trigger(n, "Blue", 0x03), "a stop key bound the same way in both is sent");
+    cJSON_Delete(a);
+}
+
 int main(void) {
     test_help_keys();
     test_issue96();
@@ -153,6 +182,7 @@ int main(void) {
     test_many_triggers();
     test_keymap_spellings();
     test_empty();
+    test_key_bound_otherwise();
     if (failures) {
         printf("test_rf_button_list: %d FAILED\n", failures);
         return 1;
