@@ -732,8 +732,8 @@ def _import_gesture(b: Dict[str, Any], kind: str, label: str, target: Dict[str, 
         dropped[what] = dropped.get(what, 0) + 1
 
     key = STOCK_GESTURE_KEYS.get(str(b.get("ButtonKey") or "").lower())
-    if _int(b.get("ButtonState"), 1) == STOCK_GESTURE_REMOVED and not b.get("ButtonAction"):
-        return  # cleared on the remote: nothing to import, nothing lost
+    if _int(b.get("ButtonState"), 1) == STOCK_GESTURE_REMOVED:
+        return  # cleared on the remote, whatever action it still carries (gesturepad.lua ignores it)
     if kind != "Activity" or not key:
         drop("gestures")  # the stock pad had gestures in activity maps only
         return

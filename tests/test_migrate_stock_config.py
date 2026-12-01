@@ -129,6 +129,8 @@ MAP_LIST = {"ButtonMaps": [
         gesture("SwipeLeft", None, None, hold=(TV, "SkipBack")),
         gesture("Tap", PLAYER, "Play", hold=(TV, "Mute"), double=(PLAYER, "Pause")),
         {"__type": "GestureRemoteButton", "ButtonKey": "SwipeRight", "ButtonState": 4, "ButtonAction": None},
+        # cleared on the remote although it still carries a command: the stock pad ignores it too
+        {**gesture("SwipeRight", SOUNDBAR, "VolumeUp"), "ButtonState": 4},
         {"__type": "GestureRemoteButton", "ButtonKey": "swiperight",
          "ButtonAction": {"__type": "ButtonClientAction", "ActionName": "PLAY_PAUSE_TOGGLE"}},
     ]},
