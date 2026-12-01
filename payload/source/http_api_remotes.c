@@ -95,12 +95,12 @@ static int bt_pin_state_is(const char *state) {
 }
 
 /* "pages": ["keyboard", "media", "mouse"] (the HID pages a keyboard-profile Bluetooth host
- * gets) as hub_btstack's "kbd+media+mouse": 0 absent, 1 set (*all = every page), -1 not a
- * non-empty array of those names */
-static int bt_pages_param(cJSON *params, char *out, size_t n, int *all) {
+ * gets) as hub_btstack's "kbd+media+mouse": 0 absent, 1 set (*bits: 1 keyboard, 2 media,
+ * 4 mouse; 7 = every page), -1 not a non-empty array of those names */
+static int bt_pages_param(cJSON *params, char *out, size_t n, int *bits_out) {
     cJSON *jp = params ? cJSON_GetObjectItem(params, "pages") : NULL;
     out[0] = 0;
-    *all = 0;
+    *bits_out = 7;
     if (!jp) return 0;
     if (!cJSON_IsArray(jp)) return -1;
     int bits = 0;
@@ -116,7 +116,7 @@ static int bt_pages_param(cJSON *params, char *out, size_t n, int *all) {
     snprintf(out, n, "%s%s%s%s%s", (bits & 1) ? "kbd" : "",
              (bits & 1) && (bits & 6) ? "+" : "", (bits & 2) ? "media" : "",
              (bits & 2) && (bits & 4) ? "+" : "", (bits & 4) ? "mouse" : "");
-    *all = bits == 7;
+    *bits_out = bits;
     return 1;
 }
 
@@ -886,10 +886,10 @@ int http_api_remotes_handle(int client_fd, const char *method, const char *clean
         const char *profile = "keyboard";
         int bad_profile = 0;
         char pages[24] = "";
-        int pages_all = 0;
+        int pages_bits = 7;
         int pages_rc = 0;
         if (params) {
-            pages_rc = bt_pages_param(params, pages, sizeof(pages), &pages_all);
+            pages_rc = bt_pages_param(params, pages, sizeof(pages), &pages_bits);
             cJSON *jp = cJSON_GetObjectItem(params, "profile");
             if (jp && cJSON_IsString(jp) && jp->valuestring[0]) {
                 if (strcasecmp(jp->valuestring, "ps3") == 0) profile = "ps3";
@@ -941,10 +941,15 @@ int http_api_remotes_handle(int client_fd, const char *method, const char *clean
         } else if (!enable) {
             unlink("/tmp/bt_pending_pair_device");
         }
-        char pipe_cmd[128];
-        /* the keyboard keeps the old line: an older hub_btstack would take "profile=" for the name */
-        if (enable && strcmp(profile, "ps3") == 0) snprintf(pipe_cmd, sizeof(pipe_cmd), "pair_host_on profile=ps3 %s\n", name);
-        else if (enable && pages_rc > 0 && !pages_all) snprintf(pipe_cmd, sizeof(pipe_cmd), "pair_host_on pages=%s %s\n", pages, name);
+        char pipe_cmd[160];
+        /* hub_btstack reads each option once before the name: a name that starts like one
+         * ("pages=x TV") gets both options named first, so it stays whole. Otherwise the keyboard
+         * with every page keeps the old line (an older hub_btstack takes "profile=" for the name). */
+        int opt_name = strncasecmp(name, "pages=", 6) == 0 || strncasecmp(name, "profile=", 8) == 0;
+        if (enable && opt_name) snprintf(pipe_cmd, sizeof(pipe_cmd), "pair_host_on profile=%s pages=%s %s\n", profile,
+                                         pages_rc > 0 ? pages : "kbd+media+mouse", name);
+        else if (enable && strcmp(profile, "ps3") == 0) snprintf(pipe_cmd, sizeof(pipe_cmd), "pair_host_on profile=ps3 %s\n", name);
+        else if (enable && pages_rc > 0 && pages_bits != 7) snprintf(pipe_cmd, sizeof(pipe_cmd), "pair_host_on pages=%s %s\n", pages, name);
         else if (enable) snprintf(pipe_cmd, sizeof(pipe_cmd), "pair_host_on %s\n", name);
         else snprintf(pipe_cmd, sizeof(pipe_cmd), "pair_host_off\n");
         hub_send_btstack_cmd(pipe_cmd);
@@ -952,7 +957,13 @@ int http_api_remotes_handle(int client_fd, const char *method, const char *clean
         cJSON_AddBoolToObject(st, "ok", 1);
         cJSON_AddBoolToObject(st, "pairing", enable);
         if (enable) cJSON_AddStringToObject(st, "profile", profile);
-        if (enable && strcmp(profile, "ps3") != 0 && pages_rc > 0 && !pages_all) cJSON_AddStringToObject(st, "pages", pages);
+        if (enable && strcmp(profile, "ps3") != 0) {
+            /* the shape of /api/bt-status hosts[].pages and of the request */
+            cJSON *pa = cJSON_AddArrayToObject(st, "pages");
+            if (pages_bits & 1) cJSON_AddItemToArray(pa, cJSON_CreateString("keyboard"));
+            if (pages_bits & 2) cJSON_AddItemToArray(pa, cJSON_CreateString("media"));
+            if (pages_bits & 4) cJSON_AddItemToArray(pa, cJSON_CreateString("mouse"));
+        }
         send_cjson_resp(client_fd, 200, st);
         cJSON_Delete(st);
         close(client_fd);
@@ -1018,11 +1029,11 @@ int http_api_remotes_handle(int client_fd, const char *method, const char *clean
         cJSON *params = parse_request_params(body);
         char bdaddr[32] = {0};
         char pages[24] = "";
-        int pages_all = 0, pages_rc = 0;
+        int pages_bits = 7, pages_rc = 0;
         if (params) {
             cJSON *ja = cJSON_GetObjectItem(params, "bdaddr");
             if (ja && cJSON_IsString(ja)) strncpy(bdaddr, ja->valuestring, sizeof(bdaddr) - 1);
-            pages_rc = bt_pages_param(params, pages, sizeof(pages), &pages_all);
+            pages_rc = bt_pages_param(params, pages, sizeof(pages), &pages_bits);
             cJSON_Delete(params);
         }
         if (pages_rc < 0) {

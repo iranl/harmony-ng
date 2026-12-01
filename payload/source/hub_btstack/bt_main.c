@@ -174,16 +174,28 @@ static void sdp_register_hid(uint8_t profile, uint8_t pages) {
     s_sdp_pages = pages;
 }
 
+/* The name and class of device last given to the controller: each queues an HCI command (and
+ * the name an EIR write) even when nothing changes, so they are only set when they differ.
+ * Cleared when the controller (re)starts. */
+static char s_gap_name[64];
+static uint32_t s_gap_cod = 0xffffffff;
+
+static void gap_identity(const char *name, uint32_t cod) {
+    if (strcmp(name, s_gap_name) != 0) {
+        snprintf(s_gap_name, sizeof(s_gap_name), "%s", name);
+        gap_set_local_name(name);
+    }
+    if (cod != s_gap_cod) {
+        s_gap_cod = cod;
+        gap_set_class_of_device(cod);
+    }
+}
+
 void bt_serve_sdp(uint8_t profile, uint8_t pages) {
     if (profile != BT_PROFILE_PS3) profile = BT_PROFILE_KEYBOARD;
     sdp_register_hid(profile, pages);
-    if (profile == BT_PROFILE_PS3) {
-        gap_set_local_name(PS3_REMOTE_NAME);
-        gap_set_class_of_device(PS3_REMOTE_COD);
-    } else {
-        gap_set_local_name(g_host_name);
-        gap_set_class_of_device(bt_pages_cod(s_sdp_pages));
-    }
+    if (profile == BT_PROFILE_PS3) gap_identity(PS3_REMOTE_NAME, PS3_REMOTE_COD);
+    else gap_identity(g_host_name, bt_pages_cod(s_sdp_pages));
 }
 
 void bt_set_pairing_profile(uint8_t profile) {
@@ -206,9 +218,12 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
             if (btstack_event_state_get_state(packet) == HCI_STATE_WORKING) {
                 log_msg("BTstack HCI state: WORKING");
 
-                // Classic GAP configuration
-                gap_set_local_name(g_host_name);
-                gap_set_class_of_device(0x0025C0); // Peripheral: Keyboard + Pointing Device
+                // Classic GAP configuration: the served records' name and class (keyboard +
+                // pointing device with every page), set again on a controller that (re)started
+                s_gap_name[0] = '\0';
+                s_gap_cod = 0xffffffff;
+                gap_identity(s_sdp_profile == BT_PROFILE_PS3 ? PS3_REMOTE_NAME : g_host_name,
+                             s_sdp_profile == BT_PROFILE_PS3 ? PS3_REMOTE_COD : bt_pages_cod(s_sdp_pages ? s_sdp_pages : BT_PAGES_ALL));
                 gap_set_default_link_policy_settings(LM_LINK_POLICY_ENABLE_ROLE_SWITCH | LM_LINK_POLICY_ENABLE_SNIFF_MODE);
                 gap_set_allow_role_switch(true);
                 gap_ssp_set_enable(1);
@@ -574,6 +589,9 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
                     bd_addr_t conn_addr;
                     hid_subevent_connection_opened_get_bd_addr(packet, conn_addr);
 
+                    /* the attempt is over: outside pairing mode every host sees the keyboard
+                     * with every page again (try_connect_host_addr served this host's own) */
+                    if (!g_host_pairing) bt_serve_sdp(BT_PROFILE_KEYBOARD, BT_PAGES_ALL);
                     if (status != ERROR_CODE_SUCCESS) {
                         host_open_failed(conn_addr, cid, status);
                         break;
@@ -616,8 +634,8 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
                     if (h && new_pairing) {
                         /* what it paired the Hub as decides what its reports look like from now on */
                         h->profile = paired_profile;
-                        h->pages = paired_profile == BT_PROFILE_PS3 ? BT_PAGES_ALL : paired_pages;
-                        host_mode_save(conn_addr, paired_profile, h->pages);
+                        h->pages = h->paired_pages = paired_profile == BT_PROFILE_PS3 ? BT_PAGES_ALL : paired_pages;
+                        host_mode_save(conn_addr, paired_profile, h->paired_pages, h->pages);
                     }
                     if (h) {
                         h->connected = true;

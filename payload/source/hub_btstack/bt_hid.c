@@ -145,9 +145,35 @@ static bool cid_connected(uint16_t cid) {
 /* The pages (BT_PAGE_*) of the host on this channel, else the target's */
 static uint8_t pages_for_cid(uint16_t cid) {
     for (int i = 0; cid && i < MAX_HOST_CONNS; i++) {
-        if (g_hosts[i].hid_cid == cid) return g_hosts[i].pages ? g_hosts[i].pages : BT_PAGES_ALL;
+        if (g_hosts[i].hid_cid == cid) return host_pages_effective(&g_hosts[i]);
     }
     return target_host_pages();
+}
+
+/* A key or report the target host's pages have no place for: the first one per host is logged
+ * at the normal level (why a key does nothing), the others only with debug logging */
+static bool s_drop_noted[MAX_HOST_CONNS];
+void bt_pages_note_drop(const char *msg) {
+    int i = g_active_host_idx;
+    if (i >= 0 && i < MAX_HOST_CONNS && !s_drop_noted[i]) {
+        s_drop_noted[i] = true;
+        char line[160];
+        snprintf(line, sizeof(line), "%s (more are logged with debug logging only)", msg);
+        log_msg(line);
+        return;
+    }
+    hub_bt_log_debug(msg);
+}
+
+/* A raw report (a1 <id> ...) of a page the target host gets: keyboard 1, consumer 2, mouse 3 */
+bool bt_pages_report_ok(const uint8_t *r, int len) {
+    if (len < 2 || r[0] != 0xa1 || target_host_profile() == BT_PROFILE_PS3) return true;
+    uint8_t page = r[1] == 0x01 ? BT_PAGE_KBD : r[1] == 0x02 ? BT_PAGE_MEDIA : r[1] == 0x03 ? BT_PAGE_MOUSE : 0;
+    if (!page || (target_host_pages() & page)) return true;
+    char msg[96];
+    snprintf(msg, sizeof(msg), "Report ID %u dropped: the target host does not get that page", r[1]);
+    bt_pages_note_drop(msg);
+    return false;
 }
 
 /* Where a release belongs: the channel of the pending press while it is up, else the target */
@@ -231,8 +257,9 @@ void send_host_release_all(void) {
         uint8_t release[PS3_REPORT_LEN];
         ps3_report(NULL, release);
         bt_hid_send_report(cid, release, sizeof(release));
-    } else if (!(pages_for_cid(cid) & BT_PAGE_KBD)) {
-        /* a host without the keyboard page: only its consumer release means something */
+    } else if (prev_type != 1 && !(pages_for_cid(cid) & BT_PAGE_KBD)) {
+        /* a host without the keyboard page: only its consumer release means something. A key
+         * pressed as a keyboard key (type 1) before its page went off gets the keyboard release. */
         if (pages_for_cid(cid) & BT_PAGE_MEDIA) {
             uint8_t crelease[4] = {0xa1, 0x02, 0, 0};
             bt_hid_send_report(cid, crelease, sizeof(crelease));
@@ -408,7 +435,7 @@ void send_host_keyboard_report(uint8_t modifier, uint8_t keycode) {
         }
         char msg[96];
         snprintf(msg, sizeof(msg), "Keyboard usage 0x%02x dropped: the target host has no keyboard page", keycode);
-        hub_bt_log_debug(msg);
+        bt_pages_note_drop(msg);
         return;
     }
     uint16_t cid = get_target_host_hid_cid();
@@ -446,7 +473,7 @@ void send_host_consumer_report(uint16_t usage_id) {
         }
         char msg[96];
         snprintf(msg, sizeof(msg), "Consumer usage 0x%04x dropped: the target host has no media page", usage_id);
-        hub_bt_log_debug(msg);
+        bt_pages_note_drop(msg);
         return;
     }
     uint16_t cid = get_target_host_hid_cid();

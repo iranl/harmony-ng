@@ -212,8 +212,10 @@ media page is left), and sends only their reports:
 
 The table works both ways. Other keys (letters, typed text, Play/Pause on a keyboard-only host)
 and mouse reports to a host without the mouse page are dropped. Hosts read the SDP record while
-they pair and keep it: a change shows on the host itself only after it pairs again. The choice is
-kept per host in `config/bt_host_profiles` (`<addr> kbd+media`).
+they pair and keep it: a change shows on the host itself only after it pairs again, and a page the
+host did not pair with cannot be switched on without a new pairing. The choice is kept per host
+in `/data/harmony/bt_host_profiles`: `<addr> <paired pages> [<pages on>]`, for example
+`<addr> kbd+media media` (paired with both, the keyboard switched off).
 
 ---
 

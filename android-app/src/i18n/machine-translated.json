@@ -1026,7 +1026,8 @@
     "numpad_hint",
     "numpad_dash_title",
     "quick_map_numbers_desc",
-    "run_numpad_preset"
+    "run_numpad_preset",
+    "bt_page_needs_pairing"
   ],
   "fr": [
     "map_action_help",
@@ -2051,7 +2052,8 @@
     "numpad_hint",
     "numpad_dash_title",
     "quick_map_numbers_desc",
-    "run_numpad_preset"
+    "run_numpad_preset",
+    "bt_page_needs_pairing"
   ],
   "nl": [
     "map_action_help",
@@ -3079,7 +3081,8 @@
     "numpad_hint",
     "numpad_dash_title",
     "quick_map_numbers_desc",
-    "run_numpad_preset"
+    "run_numpad_preset",
+    "bt_page_needs_pairing"
   ],
   "es": [
     "map_action_help",
@@ -4107,7 +4110,8 @@
     "numpad_hint",
     "numpad_dash_title",
     "quick_map_numbers_desc",
-    "run_numpad_preset"
+    "run_numpad_preset",
+    "bt_page_needs_pairing"
   ],
   "it": [
     "map_action_help",
@@ -5135,6 +5139,7 @@
     "numpad_hint",
     "numpad_dash_title",
     "quick_map_numbers_desc",
-    "run_numpad_preset"
+    "run_numpad_preset",
+    "bt_page_needs_pairing"
   ]
 }

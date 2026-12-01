@@ -48,6 +48,11 @@
           "keyboard",
           "media",
           "mouse"
+        ],
+        "paired_pages": [
+          "keyboard",
+          "media",
+          "mouse"
         ]
       },
       {
@@ -58,6 +63,11 @@
         "cid": 6,
         "profile": "keyboard",
         "pages": [
+          "keyboard",
+          "media",
+          "mouse"
+        ],
+        "paired_pages": [
           "keyboard",
           "media",
           "mouse"

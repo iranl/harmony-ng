@@ -110,6 +110,7 @@ typedef struct {
     char name[64];
     uint8_t profile;
     uint8_t pages;
+    uint8_t paired_pages;
 } host_conn_t;
 #include "bt_pages.h"
 #define MAX_HOST_RECONNECT_ATTEMPTS 25

@@ -1810,8 +1810,8 @@ Bluetooth LE remote, not a host; `state` is that link's state. `hub_btstack` wri
     "host": {"connected": true, "addr": "AA:BB:CC:DD:EE:FF", "name": "Media Player", "pairing": false},
     "pin": {"state": "none", "addr": "", "name": "", "reason": null},
     "hosts": [
-      {"addr": "AA:BB:CC:DD:EE:01", "name": "Television", "connected": false, "paired": true, "cid": 2, "profile": "keyboard", "pages": ["media"]},
-      {"addr": "AA:BB:CC:DD:EE:FF", "name": "Media Player", "connected": true, "paired": true, "cid": 6, "profile": "keyboard", "pages": ["keyboard", "media", "mouse"]}
+      {"addr": "AA:BB:CC:DD:EE:01", "name": "Television", "connected": false, "paired": true, "cid": 2, "profile": "keyboard", "pages": ["media"], "paired_pages": ["media"]},
+      {"addr": "AA:BB:CC:DD:EE:FF", "name": "Media Player", "connected": true, "paired": true, "cid": 6, "profile": "keyboard", "pages": ["keyboard", "media"], "paired_pages": ["keyboard", "media", "mouse"]}
     ],
     "ok": true,
     "running": true,
@@ -1844,7 +1844,7 @@ Puts hub HID keyboard emulator into pairing/discoverable mode for target device.
     the remote's HID SDP record and report descriptor (the stock `hal` record's values); the
     Device ID record is Sony's 054C:0306 (the real remote's; the stock `hal` kept its Logitech
     one). `name` is not shown then. The host keeps the profile it paired with
-    (`config/bt_host_profiles`, `hosts[].profile`, in the config bundle); keys
+    (`/data/harmony/bt_host_profiles`, `hosts[].profile`, in the config bundle); keys
     for a `ps3` host become BD Remote reports (see BLUETOOTH_HID_CODES.md). `ps3` is for a
     PlayStation 3 only: a PlayStation 5 pairs with it (Secure Simple Pairing, no PIN request) but
     drops every BD Remote report.
@@ -1854,12 +1854,15 @@ Puts hub HID keyboard emulator into pairing/discoverable mode for target device.
     control for `media` alone) and reports follow them. Example: `["media"]` for a TV that hides
     its on-screen keyboard while a keyboard is connected. A key for a page the host lacks is sent
     as the other page's key of the same meaning (arrows, Enter, Escape/Back, volume, mute), else
-    dropped; mouse reports to a host without `mouse` are dropped. The host keeps its pages
-    (`config/bt_host_profiles`, `hosts[].pages`); `POST /api/bt-connect` changes them.
+    dropped (the first drop per host is logged at the normal level); mouse reports and raw reports
+    of a page the host does not get are dropped. The host keeps the pages it paired with
+    (`hosts[].paired_pages`, the report IDs of its descriptor) and the pages switched on
+    (`hosts[].pages`, within those), in `/data/harmony/bt_host_profiles`; `POST /api/bt-connect`
+    changes the pages switched on.
   - Turning pairing mode on disconnects the connected hosts (their link keys are kept). It ends by
     itself after 180 s, or with `"enable": false`.
-- **Response `200 OK`**: `{"ok": true, "pairing": true, "profile": "keyboard"}` (plus
-  `"pages": "kbd+media"` when not every page was chosen)
+- **Response `200 OK`**: `{"ok": true, "pairing": true, "profile": "keyboard", "pages": ["keyboard", "media"]}`
+  (`pages` for the `keyboard` profile, in the shape of the request and of `hosts[].pages`)
 - **Error `400`**: `"enable": true` without a target device
   (`"Target device is required for Bluetooth pairing"`), a `profile` other than `keyboard`
   and `ps3`, or `pages` that is not a non-empty array of `keyboard`, `media`, `mouse`.
@@ -1897,11 +1900,14 @@ Connects to a paired Bluetooth host MAC address. Without `bdaddr`: the default h
 keys go to: the one of the current activity's Bluetooth device, else the pinned host, which is the
 host paired last).
 - **Request Body**: `{"bdaddr": "AA:BB:CC:DD:EE:FF", "pages": ["keyboard", "media"]}`
-  - `pages` (optional, needs `bdaddr`): the HID pages this `keyboard` host gets from now on (see
-    `POST /api/bt-pairing`), saved for it; ignored for a `ps3` host. The Hub sends only reports of
-    these pages at once, and serves the matching SDP record before it connects to the host. Most
-    hosts read that record only while they pair: for the host itself to show the change (for
-    example its on-screen keyboard), forget the Hub on the host and pair again.
+  - `pages` (optional, needs `bdaddr` of a host the Hub knows or has a link key for): the HID pages
+    this `keyboard` host gets from now on (see `POST /api/bt-pairing`), saved for it; ignored for
+    a `ps3` host. Only pages of the record the host paired with (`hosts[].paired_pages`) are taken:
+    its descriptor has no report ID for another page, so adding one needs a new pairing (forget the
+    Hub on the host and pair again; `hub_btstack` logs the pages it left out). The Hub sends only
+    reports of these pages at once, translating the other page's keys. While it connects to the host
+    it serves the record the host paired with (for a host that reads it again), and the keyboard
+    with every page again once the attempt is over.
 - **Response `200 OK`**: `{"ok": true}`
 - **Errors**: `400` when `bdaddr` is given and is not `XX:XX:XX:XX:XX:XX` (the same holds for
   `POST /api/bt-disconnect`, `POST /api/bt-link-device` and `POST /api/remote-pair`), or `pages`

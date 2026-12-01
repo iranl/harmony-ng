@@ -24,15 +24,18 @@ extern time_t g_user_scan_end;
 uint16_t get_target_host_hid_cid(void);
 /* BT_PROFILE_* of the host get_target_host_hid_cid() names (keyboard when none) */
 uint8_t target_host_profile(void);
-/* BT_PAGE_* of that host (every page when none) */
+/* BT_PAGE_* that host gets: the pages switched on that its record has (every page when none) */
 uint8_t target_host_pages(void);
+uint8_t host_pages_effective(const host_conn_t *h);
 /* The profile a host paired with, kept in BT_PROFILES_FILE (keyboard with every page: no line;
  * a keyboard with fewer pages: its pages, "kbd+media") */
 uint8_t host_profile_load(const bd_addr_t addr);
+/* The pages switched on (within the paired ones), and the pages of the record it paired with */
 uint8_t host_pages_load(const bd_addr_t addr);
+uint8_t host_paired_pages_load(const bd_addr_t addr);
 /* Saves the profile with every page */
 void host_profile_save(const bd_addr_t addr, uint8_t profile);
-void host_mode_save(const bd_addr_t addr, uint8_t profile, uint8_t pages);
+void host_mode_save(const bd_addr_t addr, uint8_t profile, uint8_t paired, uint8_t pages);
 bool is_any_host_connected(void);
 bool is_host_connected(const bd_addr_t addr);
 bool all_known_hosts_connected(void);

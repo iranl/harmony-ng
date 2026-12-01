@@ -471,7 +471,8 @@ void poll_bthid_fifo(void) {
                 if (strcasecmp(p, "right") == 0 || strcmp(p, "2") == 0) b = 2;
                 else if (strcasecmp(p, "middle") == 0 || strcmp(p, "3") == 0) b = 4;
                 else if (atoi(p) > 0) b = (uint8_t)atoi(p);
-                g_host_mouse_buttons |= b;
+                /* a host without the mouse page gets no press, so no release either */
+                if (target_host_pages() & BT_PAGE_MOUSE) g_host_mouse_buttons |= b;
                 send_host_mouse_report(g_host_mouse_buttons, 0, 0, 0);
             } else if (strncmp(line, "MOUSE_UP ", 9) == 0) {
                 const char *p = line + 9;
@@ -491,7 +492,7 @@ void poll_bthid_fifo(void) {
                 uint8_t raw[16];
                 int rlen = parse_hex_bytes(line + 4, raw, sizeof(raw));
                 cur_cid = get_target_host_hid_cid();
-                if (rlen > 0 && cur_cid != 0) {
+                if (rlen > 0 && cur_cid != 0 && bt_pages_report_ok(raw, rlen)) {
                     bt_hid_send_report(cur_cid, raw, rlen);
                     g_keys_sent++;
                     update_bthid_status();
@@ -527,7 +528,7 @@ void poll_bthid_fifo(void) {
                             try_connect_host();
                         }
                     }
-                } else if (press_len > 0) {
+                } else if (press_len > 0 && bt_pages_report_ok(press_buf, press_len)) {
                     if (g_host_pending_release_type != 0) {
                         btstack_run_loop_remove_timer(&g_host_key_release_timer);
                         send_host_release_all();
@@ -569,7 +570,7 @@ void poll_bthid_fifo(void) {
                             try_connect_host();
                         }
                     }
-                } else if (rlen > 0) {
+                } else if (rlen > 0 && bt_pages_report_ok(rep, rlen)) {
                     if (g_host_pending_release_type != 0) {
                         btstack_run_loop_remove_timer(&g_host_key_release_timer);
                         send_host_release_all();
@@ -651,10 +652,15 @@ void execute_btstack_cmd(const char *cmd_in) {
          * the keyboard with every page) */
         uint8_t profile = BT_PROFILE_KEYBOARD;
         uint8_t pages = BT_PAGES_ALL;
+        bool seen_profile = false, seen_pages = false;
         for (;;) {
-            bool is_profile = strncasecmp(name, "profile=", 8) == 0;
-            bool is_pages = strncasecmp(name, "pages=", 6) == 0;
+            /* each option once: a second "pages=" or "profile=" starts the name (hub_daemon
+             * names both when the name itself starts with one) */
+            bool is_profile = !seen_profile && strncasecmp(name, "profile=", 8) == 0;
+            bool is_pages = !seen_pages && strncasecmp(name, "pages=", 6) == 0;
             if (!is_profile && !is_pages) break;
+            seen_profile |= is_profile;
+            seen_pages |= is_pages;
             const char *val = name + (is_profile ? 8 : 6);
             char vbuf[24] = "";
             size_t n = strcspn(val, " ");
@@ -671,8 +677,8 @@ void execute_btstack_cmd(const char *cmd_in) {
         }
         g_pairing_pages = profile == BT_PROFILE_PS3 ? BT_PAGES_ALL : pages;
         if (name[0]) {
+            /* set on the controller by bt_set_pairing_profile below */
             strncpy(g_host_name, name, sizeof(g_host_name) - 1);
-            gap_set_local_name(g_host_name);
         }
         g_host_pairing = true;
         g_pairing_new_key_valid = false;
@@ -724,20 +730,41 @@ void execute_btstack_cmd(const char *cmd_in) {
             return;
         }
         if (new_pages > 0) {
-            host_conn_t *ph = has_addr ? register_host_target(tgt, NULL) : NULL;
-            char pmsg[128], pstr[24];
+            /* a host in the table, or one the Hub has a link key for: an unknown address gets
+             * no line in the profile file */
+            host_conn_t *ph = NULL;
+            for (int i = 0; has_addr && i < MAX_HOST_CONNS; i++) {
+                if (memcmp(g_hosts[i].addr, tgt, 6) == 0) ph = &g_hosts[i];
+            }
+            link_key_t lk;
+            link_key_type_t lkt;
+            if (!ph && has_addr && gap_get_link_key_for_bd_addr(tgt, lk, &lkt)) ph = register_host_target(tgt, NULL);
+            char pmsg[160], pstr[24];
             if (!ph) {
-                log_msg("connect_host: pages= needs a known host address, ignored");
+                log_msg("connect_host: pages= needs a paired host address, ignored");
             } else if (ph->profile == BT_PROFILE_PS3) {
                 snprintf(pmsg, sizeof(pmsg), "connect_host: %s is a PS3 host, pages= ignored", bd_addr_to_str(tgt));
                 log_msg(pmsg);
-            } else if (ph->pages != (uint8_t)new_pages) {
-                ph->pages = (uint8_t)new_pages;
-                host_mode_save(tgt, BT_PROFILE_KEYBOARD, ph->pages);
-                snprintf(pmsg, sizeof(pmsg), "Host %s now gets the pages %s", bd_addr_to_str(tgt),
-                         bt_pages_str(ph->pages, pstr, sizeof(pstr)));
-                log_msg(pmsg);
-                update_status(app_state == APP_READY ? "ready" : "standby");
+            } else {
+                /* only pages of the record the host paired with: its descriptor has no other
+                 * report IDs, so another page needs a new pairing */
+                uint8_t paired = ph->paired_pages ? ph->paired_pages : BT_PAGES_ALL;
+                uint8_t want = (uint8_t)new_pages & paired;
+                if ((uint8_t)new_pages & ~paired) {
+                    snprintf(pmsg, sizeof(pmsg), "connect_host: %s paired without the pages %s: pair it again to add them",
+                             bd_addr_to_str(tgt), bt_pages_str((uint8_t)new_pages & ~paired, pstr, sizeof(pstr)));
+                    log_msg(pmsg);
+                }
+                if (!want) {
+                    log_msg("connect_host: no page of pages= is in the host's record, ignored");
+                } else if (want != host_pages_effective(ph)) {
+                    ph->pages = want;
+                    host_mode_save(tgt, BT_PROFILE_KEYBOARD, paired, want);
+                    snprintf(pmsg, sizeof(pmsg), "Host %s now gets the pages %s", bd_addr_to_str(tgt),
+                             bt_pages_str(want, pstr, sizeof(pstr)));
+                    log_msg(pmsg);
+                    update_status(app_state == APP_READY ? "ready" : "standby");
+                }
             }
         }
         if (g_host_connecting && (time(NULL) - g_host_connecting_start) < 5) {

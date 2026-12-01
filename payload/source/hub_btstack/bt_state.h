@@ -98,8 +98,11 @@ typedef struct {
     char name[64];
     /* BT_PROFILE_* (bt_ps3.h): what the host paired the Hub as, so what its reports look like */
     uint8_t profile;
-    /* BT_PAGE_* (bt_pages.h) of a keyboard-profile host: the reports it gets */
+    /* BT_PAGE_* (bt_pages.h) of a keyboard-profile host: the pages switched on, and the pages
+     * of the record it paired with (what its descriptor has; 0 = every page). Only a page in
+     * both is sent; a key of another page is translated or dropped (host_pages_effective). */
     uint8_t pages;
+    uint8_t paired_pages;
 } host_conn_t;
 
 #define MAX_HOST_RECONNECT_ATTEMPTS 25

@@ -107,10 +107,12 @@ def main():
             mark = log_len(log_path)
             st, r = hub.http_post("/api/bt-pairing", {"enable": True, "deviceId": "3", "name": "Den",
                                                       "pages": ["mouse", "media"]})
-            check(st == 200 and r.get("pages") == "media+mouse", "pages media, mouse: 200", "%s %s" % (st, r))
+            check(st == 200 and r.get("pages") == ["media", "mouse"], "pages media, mouse: 200, a list as in the request", "%s %s" % (st, r))
             st, r = hub.http_post("/api/bt-pairing", {"enable": True, "deviceId": "3", "name": "Hall",
                                                       "pages": ["keyboard", "media", "mouse"]})
-            check(st == 200 and "pages" not in r, "every page: 200, the default", "%s %s" % (st, r))
+            check(st == 200 and r.get("pages") == ["keyboard", "media", "mouse"], "every page: 200, the default", "%s %s" % (st, r))
+            st, r = hub.http_post("/api/bt-pairing", {"enable": True, "deviceId": "3", "name": "pages=x TV"})
+            check(st == 200, "a name that starts like an option: 200", "%s %s" % (st, r))
             for bad in ([], ["keyboard", "joystick"], "keyboard", [1]):
                 st, _ = hub.http_post("/api/bt-pairing", {"enable": True, "deviceId": "3", "pages": bad})
                 check(st == 400, "pairing pages %r: 400" % (bad,), str(st))
@@ -124,6 +126,8 @@ def main():
             sent = sent_since(log_path, mark)
             check("pair_host_on pages=media+mouse Den" in sent, "pair_host_on pages=media+mouse <name>", str(sent))
             check("pair_host_on Hall" in sent, "every page keeps the old line", str(sent))
+            check("pair_host_on profile=keyboard pages=kbd+media+mouse pages=x TV" in sent,
+                  "a name that starts like an option comes after both options", str(sent))
             check("connect_host 00:11:22:33:44:02 pages=kbd" in sent, "connect_host <addr> pages=kbd", str(sent))
             check(sum("connect_host" in s for s in sent) == 1, "nothing is sent for refused pages", str(sent))
 

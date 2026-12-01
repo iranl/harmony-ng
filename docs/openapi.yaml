@@ -2317,8 +2317,8 @@ paths:
                 remote: {connected: true, addr: "11:22:33:44:55:66"}
                 host: {connected: true, addr: "AA:BB:CC:DD:EE:FF", name: Media Player, pairing: false}
                 hosts:
-                  - {addr: "AA:BB:CC:DD:EE:01", name: Television, connected: false, paired: true, cid: 2, profile: keyboard, pages: [media]}
-                  - {addr: "AA:BB:CC:DD:EE:FF", name: Media Player, connected: true, paired: true, cid: 6, profile: keyboard, pages: [keyboard, media, mouse]}
+                  - {addr: "AA:BB:CC:DD:EE:01", name: Television, connected: false, paired: true, cid: 2, profile: keyboard, pages: [media], paired_pages: [media]}
+                  - {addr: "AA:BB:CC:DD:EE:FF", name: Media Player, connected: true, paired: true, cid: 6, profile: keyboard, pages: [keyboard, media], paired_pages: [keyboard, media, mouse]}
                 pin: {state: none, addr: "", name: "", reason: null}
                 ok: true
                 running: true
@@ -2350,7 +2350,7 @@ paths:
                   type: array
                   minItems: 1
                   items: {type: string, enum: [keyboard, media, mouse]}
-                  description: "HID pages a keyboard-profile host gets (default every page): SDP record, class of device and reports follow them; a key of a missing page goes as the other page's key of the same meaning, else it is dropped. Kept per host (hosts[].pages)."
+                  description: "HID pages a keyboard-profile host gets (default every page): SDP record, class of device and reports follow them; a key of a missing page goes as the other page's key of the same meaning, else it is dropped. Kept per host (hosts[].paired_pages, the record it paired with; hosts[].pages, the pages switched on). The reply names them as a list (pages)."
             example:
               enable: true
               name: Harmony Keyboard
@@ -2425,7 +2425,7 @@ paths:
                   type: array
                   minItems: 1
                   items: {type: string, enum: [keyboard, media, mouse]}
-                  description: "Needs bdaddr: the HID pages this keyboard-profile host gets from now on (saved; ignored for a ps3 host). Most hosts show a change only after they pair again."
+                  description: "Needs bdaddr of a known or paired host: the HID pages this keyboard-profile host gets from now on (saved; ignored for a ps3 host). Only pages of the record it paired with (hosts[].paired_pages) are taken; another page needs a new pairing."
             example:
               bdaddr: "AA:BB:CC:DD:EE:FF"
       responses:
