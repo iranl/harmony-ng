@@ -309,10 +309,11 @@ int main(void) {
     uint8_t f[32];
     while (read(s_rx_fd, f, sizeof(f)) == (ssize_t)sizeof(f)) {}
     send_version_report_rf();
-    int caps2 = -1;
+    int caps_hi = -1;
     while (read(s_rx_fd, f, sizeof(f)) == (ssize_t)sizeof(f))
-        if (f[5] == RF_MSG_VERSION_REPORT) caps2 = f[7 + RF_CAP2_OFF];
-    CHECK(caps2 >= 0 && (caps2 & RF_CAP2_GESTURES), "the version report has RF_CAP2_GESTURES");
+        if (f[5] == RF_MSG_VERSION_REPORT) caps_hi = f[7 + 5];
+    CHECK(caps_hi >= 0 && ((caps_hi << 8) & RF_CAP_GESTURES), "the version report has RF_CAP_GESTURES in payload[5]");
+    CHECK(caps_hi >= 0 && !((caps_hi << 8) & 0x0100), "and not bit 0x0100, the Sleep Timer's (#346)");
 
     printf("%s: %d failure(s)\n", s_failures ? "FAIL" : "PASS", s_failures);
     return s_failures ? 1 : 0;

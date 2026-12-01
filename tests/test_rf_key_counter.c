@@ -324,20 +324,20 @@ int main(void) {
     CHECK(count_lines_with(log, "[!] RF key events lost: slot 3,") == gaps + 1,
           "default level: the lost key line is still printed");
 
-    /* The gesture screen (rf_proto.h RF_CAP2_GESTURES in VERSION_REPORT payload[5]): the slot says
+    /* The gesture screen (rf_proto.h RF_CAP_GESTURES, bit 0x02 of VERSION_REPORT payload[5]): the slot says
      * whether its remote has it, an older remote's report (no such byte, 0) says no; the keys of
      * the screen get the stock names */
     {
-        const uint8_t ver2[6] = {4, 1, 0, 7, 0x07, RF_CAP2_GESTURES};
+        const uint8_t ver2[6] = {4, 1, 0, 7, 0x07, RF_CAP_GESTURES >> 8};
         frame_from(3, RF_MSG_VERSION_REPORT, ver2, sizeof(ver2));
         char body[8192];
         cJSON *js = rf_build_status_json(body, sizeof(body), RF_STATUS_STABLE_ONLY) > 0 ? cJSON_Parse(body) : NULL;
         const cJSON *sl = cJSON_GetObjectItem(js, "slots");
-        CHECK(cJSON_IsTrue(cJSON_GetObjectItem(cJSON_GetArrayItem(sl, 2), "gestures")), "a remote reporting RF_CAP2_GESTURES: gestures true");
+        CHECK(cJSON_IsTrue(cJSON_GetObjectItem(cJSON_GetArrayItem(sl, 2), "gestures")), "a remote reporting RF_CAP_GESTURES: gestures true");
         CHECK(cJSON_IsFalse(cJSON_GetObjectItem(cJSON_GetArrayItem(sl, 0), "gestures")), "a remote without the byte: gestures false");
         cJSON_Delete(js);
         char vj[320];
-        CHECK(rf_state_version_json(3, vj, sizeof(vj)) > 0 && strstr(vj, "\"caps2\":1"), "the version file keeps caps2: %s", vj);
+        CHECK(rf_state_version_json(3, vj, sizeof(vj)) > 0 && strstr(vj, "\"caps\":519"), "the version file keeps both bytes as one caps (0x0207): %s", vj);
         g_log_level = LOG_LEVEL_DEV; /* the key lines are printed at the developer level */
         key(3, 1, RF_KEY_SWIPE_UP, PRESS);
         key(3, 2, RF_KEY_SWIPE_UP, RELEASE);

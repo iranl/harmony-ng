@@ -303,7 +303,7 @@ int rf_build_status_json(char *body, size_t len, unsigned flags) {
             "\"battery\":{\"percent\":%d,\"charging\":%s,\"voltage_mv\":%d,\"reported_at\":%s,\"restored\":%s},\"link\":%s}",
             listed ? "," : "", slot, name, model, mname_s, skin_s, equad_s,
             is_comp[i] ? "false" : "true",
-            (!is_comp[i] && (g_remote_versions[i].caps2 & RF_CAP2_GESTURES)) ? "true" : "false",
+            (!is_comp[i] && (g_remote_versions[i].caps & RF_CAP_GESTURES)) ? "true" : "false",
             is_comp[i] ? "false" : "true",
             r->active ? "true" : "false", in_sync ? "true" : "false", addr_str, addr_str,
             ver_str, rid_json, sent_json, ota_avail ? "true" : "false", is_comp[i] ? 0 : g_remote_versions[i].config_version,

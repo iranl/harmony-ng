@@ -99,8 +99,7 @@ typedef struct {
 typedef struct {
     char sw_version[32];
     uint8_t config_version;
-    uint8_t caps;             /* RF_CAP_* from the remote's VERSION_REPORT */
-    uint8_t caps2;            /* RF_CAP2_* from its payload[RF_CAP2_OFF]; 0 from an older remote */
+    uint16_t caps;            /* RF_CAP_* from the remote's VERSION_REPORT (payload[4], and payload[5] the high byte) */
     uint64_t last_report_ms;
     char remote_id[32];       /* factory unit id from RF_MSG_UNIT_ID; empty until reported */
     uint8_t skin;             /* skin id from RF_MSG_UNIT_ID; 0 until reported */

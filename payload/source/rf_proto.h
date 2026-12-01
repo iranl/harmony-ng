@@ -146,10 +146,10 @@
 #define RF_CAP_HELP_KEY            0x20  /* button list atype 0x04, a hard key mapped to Help */
 #define RF_CAP_STREAM_PUSH         0x40  /* takes a streamed config push (RF_FLAG_STREAM) */
 #define RF_CAP_BUTTON_ICONS        0x80  /* stores and ACKs RF_MSG_BUTTON_ICON */
-/* VERSION_REPORT payload[5]: more of them, once payload[4] was full. The frame is zero-filled, so
- * a remote that predates this byte sends 0; an older Hub does not read it. */
-#define RF_CAP2_OFF                5
-#define RF_CAP2_GESTURES           0x01  /* has the gesture screen: sends the RF_KEY_SWIPE_* / RF_KEY_TAP keys */
+/* VERSION_REPORT payload[5]: bits 8 to 15 of the capabilities, once payload[4] was full; the Hub
+ * keeps both bytes as one 16-bit caps. The frame is zero-filled, so a remote that predates this
+ * byte sends 0; an older Hub does not read it. Bit 0x0100 is taken by the Sleep Timer (#346). */
+#define RF_CAP_GESTURES            0x0200  /* has the gesture screen: sends the RF_KEY_SWIPE_* / RF_KEY_TAP keys */
 
 /* The keys of the touch remotes' gesture screen (RF_MSG_BUTTON_PRESS), named by the Hub as the stock
  * remote named them (rf_keymap.c map_button_code()): a key map binds them like any other key */
