@@ -79,7 +79,9 @@ static int installed_field(const char *id, const char *field) {
     return v;
 }
 
-/* gone, or a zombie of another parent */
+/* gone, a zombie of another parent, or being reaped right now: the parent of a stopped helper
+ * is init, which reaps it at its own time, and while it does the stat reads state X, or the
+ * read fails once the entry goes (both were taken for "still running") */
 static int pid_gone(pid_t pid) {
     if (kill(pid, 0) != 0) return 1;
     char path[64], st[256];
@@ -89,7 +91,8 @@ static int pid_gone(pid_t pid) {
     int ok = fgets(st, sizeof(st), f) != NULL;
     fclose(f);
     const char *p = ok ? strrchr(st, ')') : NULL;
-    return p && p[1] == ' ' && p[2] == 'Z';
+    if (!p || p[1] != ' ') return 1;
+    return p[2] == 'Z' || p[2] == 'X' || p[2] == 'x';
 }
 
 static pid_t read_pid(const char *path) {
