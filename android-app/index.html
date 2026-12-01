@@ -1357,6 +1357,12 @@
                   <button type="button" id="btnCurDevBtStartPair" class="btn btn-xs btn-primary" style="flex: 1;" data-i18n="pair_bt_device_btn">Pair
                     Bluetooth Device</button>
                 </div>
+                <div id="curDevBtPairPages" style="display: flex; gap: 10px; flex-wrap: wrap; align-items: center;" title="Pages the host gets" data-i18n-title="bt_pages_hint">
+            <span class="mini muted" data-i18n="bt_pages_label">Pages:</span>
+            <label class="mini" style="display: inline-flex; align-items: center; gap: 3px;"><input type="checkbox" data-bt-page="keyboard" checked><span data-i18n="bt_page_keyboard">Keyboard</span></label>
+            <label class="mini" style="display: inline-flex; align-items: center; gap: 3px;"><input type="checkbox" data-bt-page="media" checked><span data-i18n="bt_page_media">Remote/media keys</span></label>
+            <label class="mini" style="display: inline-flex; align-items: center; gap: 3px;"><input type="checkbox" data-bt-page="mouse" checked><span data-i18n="bt_page_mouse">Mouse</span></label>
+          </div>
 
                 <!-- Link to Known Hosts Dropdown (if any already paired to hub) -->
                 <div id="curDevBtKnownHostRow" style="display: none; align-items: center; gap: 6px; margin-top: 4px;">
@@ -2244,6 +2250,12 @@
           <button id="btDisconnBtn" type="button" class="btn btn-sm btn-danger" style="display: none; flex-shrink: 0;"
             data-i18n="disconnect_all">Disconnect All</button>
         </div>
+          <div id="btPairPages" style="display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-top: 6px;" title="Pages the host gets" data-i18n-title="bt_pages_hint">
+            <span class="mini muted" data-i18n="bt_pages_label">Pages:</span>
+            <label class="mini" style="display: inline-flex; align-items: center; gap: 3px;"><input type="checkbox" data-bt-page="keyboard" checked><span data-i18n="bt_page_keyboard">Keyboard</span></label>
+            <label class="mini" style="display: inline-flex; align-items: center; gap: 3px;"><input type="checkbox" data-bt-page="media" checked><span data-i18n="bt_page_media">Remote/media keys</span></label>
+            <label class="mini" style="display: inline-flex; align-items: center; gap: 3px;"><input type="checkbox" data-bt-page="mouse" checked><span data-i18n="bt_page_mouse">Mouse</span></label>
+          </div>
         <div id="btPairHelp" class="help" style="margin-top: 6px;" data-i18n="bt_pair_target_hint">Select target device, click Start Pairing Mode, then
           open Bluetooth settings on your host device and choose Harmony.</div>
         <div id="btPinBox" style="display: none; margin-top: 10px; padding: 10px; border: 1px solid var(--accent); border-radius: var(--radius-sm);">

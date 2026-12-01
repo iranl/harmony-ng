@@ -1788,8 +1788,9 @@ Returns `hub_btstack`'s status (`/tmp/hub_btstack_status.json`) with four fields
 `ok`, `running` (the `hub_btstack` process is alive), `connected` (any host connected) and
 `pairing` (pairing mode on). `hosts` lists every known host (paired, or only named in
 `devices.json`) with its address (`addr`), name, `connected`, `paired` (whether a link key is
-stored for it), `cid` and `profile` (what it paired the Hub as: `keyboard`, or `ps3` for the
-BD Remote Control, section 6.2); `host` is the host keys go to. `pin` is legacy PIN pairing
+stored for it), `cid`, `profile` (what it paired the Hub as: `keyboard`, or `ps3` for the
+BD Remote Control, section 6.2) and `pages` (the HID pages a `keyboard` host gets, of
+`keyboard`, `media`, `mouse`; empty for `ps3`); `host` is the host keys go to. `pin` is legacy PIN pairing
 (section 6.2a): `state` `none`, `required` (the host `addr`/`name` refused PIN 0000 or the code
 entered for it: pair it again from the host) or `waiting` (its PIN request is held for the code it
 shows). `reason` says why the state is `required`: `default_refused` (it refused 0000) or
@@ -1811,8 +1812,8 @@ Bluetooth LE remote, not a host; `state` is that link's state. `hub_btstack` wri
     "host": {"connected": true, "addr": "AA:BB:CC:DD:EE:FF", "name": "Media Player", "pairing": false},
     "pin": {"state": "none", "addr": "", "name": "", "reason": null},
     "hosts": [
-      {"addr": "AA:BB:CC:DD:EE:01", "name": "Television", "connected": false, "paired": true, "cid": 2, "profile": "keyboard"},
-      {"addr": "AA:BB:CC:DD:EE:FF", "name": "Media Player", "connected": true, "paired": true, "cid": 6, "profile": "keyboard"}
+      {"addr": "AA:BB:CC:DD:EE:01", "name": "Television", "connected": false, "paired": true, "cid": 2, "profile": "keyboard", "pages": ["media"], "paired_pages": ["media"]},
+      {"addr": "AA:BB:CC:DD:EE:FF", "name": "Media Player", "connected": true, "paired": true, "cid": 6, "profile": "keyboard", "pages": ["keyboard", "media"], "paired_pages": ["keyboard", "media", "mouse"]}
     ],
     "ok": true,
     "running": true,
@@ -1831,7 +1832,8 @@ Puts hub HID keyboard emulator into pairing/discoverable mode for target device.
     "enable": true,
     "name": "Harmony Keyboard",
     "deviceId": "70321456",
-    "profile": "keyboard"
+    "profile": "keyboard",
+    "pages": ["keyboard", "media", "mouse"]
   }
   ```
   - `deviceId` (read from `targetDev` first, when the body has it): the device the new host is
@@ -1848,12 +1850,24 @@ Puts hub HID keyboard emulator into pairing/discoverable mode for target device.
     for a `ps3` host become BD Remote reports (see BLUETOOTH_HID_CODES.md). `ps3` is for a
     PlayStation 3 only: a PlayStation 5 pairs with it (Secure Simple Pairing, no PIN request) but
     drops every BD Remote report.
+  - `pages` (default every page; `keyboard` profile only): the HID pages the host gets, of
+    `keyboard` (report ID 1), `media` (consumer control: D-pad, volume, playback, ID 2) and
+    `mouse` (ID 3). The Hub's SDP record, class of device (keyboard, pointing device, or remote
+    control for `media` alone) and reports follow them. Example: `["media"]` for a TV that hides
+    its on-screen keyboard while a keyboard is connected. A key for a page the host lacks is sent
+    as the other page's key of the same meaning (arrows, Enter, Escape/Back, volume, mute), else
+    dropped (the first drop per host is logged at the normal level); mouse reports and raw reports
+    of a page the host does not get are dropped. The host keeps the pages it paired with
+    (`hosts[].paired_pages`, the report IDs of its descriptor) and the pages switched on
+    (`hosts[].pages`, within those), in `/data/harmony/bt_host_profiles`; `POST /api/bt-connect`
+    changes the pages switched on.
   - Turning pairing mode on disconnects the connected hosts (their link keys are kept). It ends by
     itself after 180 s, or with `"enable": false`.
-- **Response `200 OK`**: `{"ok": true, "pairing": true, "profile": "keyboard"}`
+- **Response `200 OK`**: `{"ok": true, "pairing": true, "profile": "keyboard", "pages": ["keyboard", "media"]}`
+  (`pages` for the `keyboard` profile, in the shape of the request and of `hosts[].pages`)
 - **Error `400`**: `"enable": true` without a target device
-  (`"Target device is required for Bluetooth pairing"`), or a `profile` other than `keyboard`
-  and `ps3`.
+  (`"Target device is required for Bluetooth pairing"`), a `profile` other than `keyboard`
+  and `ps3`, or `pages` that is not a non-empty array of `keyboard`, `media`, `mouse`.
 
 ### 6.2a Pairing PIN
 #### `POST /api/bt-pairing-pin`
@@ -1887,10 +1901,19 @@ send `0000`.
 Connects to a paired Bluetooth host MAC address. Without `bdaddr`: the default host (the host
 keys go to: the one of the current activity's Bluetooth device, else the pinned host, which is the
 host paired last).
-- **Request Body**: `{"bdaddr": "AA:BB:CC:DD:EE:FF"}`
+- **Request Body**: `{"bdaddr": "AA:BB:CC:DD:EE:FF", "pages": ["keyboard", "media"]}`
+  - `pages` (optional, needs `bdaddr` of a host the Hub knows or has a link key for): the HID pages
+    this `keyboard` host gets from now on (see `POST /api/bt-pairing`), saved for it; ignored for
+    a `ps3` host. Only pages of the record the host paired with (`hosts[].paired_pages`) are taken:
+    its descriptor has no report ID for another page, so adding one needs a new pairing (forget the
+    Hub on the host and pair again; `hub_btstack` logs the pages it left out). The Hub sends only
+    reports of these pages at once, translating the other page's keys. While it connects to the host
+    it serves the record the host paired with (for a host that reads it again), and the keyboard
+    with every page again once the attempt is over.
 - **Response `200 OK`**: `{"ok": true}`
 - **Errors**: `400` when `bdaddr` is given and is not `XX:XX:XX:XX:XX:XX` (the same holds for
-  `POST /api/bt-disconnect`, `POST /api/bt-link-device` and `POST /api/remote-pair`).
+  `POST /api/bt-disconnect`, `POST /api/bt-link-device` and `POST /api/remote-pair`), or `pages`
+  without `bdaddr` or not a non-empty array of `keyboard`, `media`, `mouse`.
 
 ### 6.4 Disconnect Host
 #### `POST /api/bt-disconnect`

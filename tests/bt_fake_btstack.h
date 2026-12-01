@@ -109,7 +109,10 @@ typedef struct {
     bool manual_disconnect;
     char name[64];
     uint8_t profile;
+    uint8_t pages;
+    uint8_t paired_pages;
 } host_conn_t;
+#include "bt_pages.h"
 #define MAX_HOST_RECONNECT_ATTEMPTS 25
 
 extern app_state_t app_state;
@@ -125,6 +128,7 @@ extern bd_addr_t g_host_addr;
 extern bool g_host_connected;
 extern bool g_host_pairing;
 extern uint8_t g_pairing_profile;
+extern uint8_t g_pairing_pages;
 extern bool g_pairing_new_key_valid;
 extern bd_addr_t g_pairing_new_key_addr;
 extern char g_host_name[64];
@@ -289,6 +293,9 @@ static const btstack_tlv_t s_fake_tlv = {fake_get_tag, fake_store_tag, fake_dele
 /* ---- bt_main.c's pairing profile; the PIN state is the real bt_pin.c ---- */
 static int s_pairing_profile_calls;
 void bt_set_pairing_profile(uint8_t profile) { s_pairing_profile_calls++; g_pairing_profile = profile; }
+static int s_serve_sdp_calls;
+static uint8_t s_serve_sdp_profile, s_serve_sdp_pages;
+void bt_serve_sdp(uint8_t profile, uint8_t pages) { s_serve_sdp_calls++; s_serve_sdp_profile = profile; s_serve_sdp_pages = pages; }
 /* The controller's PIN replies. BTstack keeps the pointer and copies the digits later: the test
  * reads s_pin_reply_ptr after the command buffer is gone. s_pin_reply_rc is what it returns. */
 static const char *s_pin_reply_ptr;
@@ -308,5 +315,6 @@ void bt_pin_pairing_end(void) {}
 #endif
 #include "../payload/source/hub_btstack/bt_pin.c"
 #include "../payload/source/hub_btstack/bt_ps3.c"
+#include "../payload/source/hub_btstack/bt_pages.c"
 
 #endif

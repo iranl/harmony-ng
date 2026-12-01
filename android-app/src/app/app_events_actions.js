@@ -1,6 +1,7 @@
 import { HarmonyClient } from '../api.js';
 import { getSavedHubs, saveHub, deleteHub, getActiveHub, setActiveHubId } from '../storage.js';
 import { RemoteEngine } from '../remote-engine.js';
+import { bindBtPagesToProfile } from './bt_pages_ui.js';
 import {
   getHarmonyManufacturers,
   searchHarmonyManufacturers,
@@ -235,6 +236,7 @@ export class HarmonyAppEventsActions extends HarmonyAppEventsNav {
 
     // Bluetooth View Actions
     document.getElementById('btPairToggleBtn')?.addEventListener('click', () => this.toggleBtPairing());
+    bindBtPagesToProfile(document.getElementById('btPairProfile'), document.getElementById('btPairPages'));
     document.getElementById('btPinSendBtn')?.addEventListener('click', () => this.sendBtPairingPin(false));
     document.getElementById('btPinCancelBtn')?.addEventListener('click', () => this.sendBtPairingPin(true));
     document.getElementById('btPinInput')?.addEventListener('keydown', (e) => { if (e.key === 'Enter') this.sendBtPairingPin(false); });
