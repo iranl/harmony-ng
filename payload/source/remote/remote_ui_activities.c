@@ -294,7 +294,7 @@ static void render_carousel_page(int idx, int x_off) {
 /* A dot per activity below the content, the current one filled */
 static void render_page_dots(int page, int pages) {
     if (pages <= 1) return;
-    const int pitch = 10, size = 6;
+    const int pitch = PAGE_DOT_PITCH, size = PAGE_DOT_SIZE;
     int x = (FB_WIDTH - (pages - 1) * pitch - size) / 2;
     int y = UI_CONTENT_Y + HOME_PAGE_PITCH + 3;
     for (int i = 0; i < pages; i++, x += pitch) {

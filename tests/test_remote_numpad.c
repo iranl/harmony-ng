@@ -19,6 +19,7 @@
 #include "remote/remote_rf.h"
 #include "remote/remote_rf_sync.h"
 #include "remote/remote_config.h"
+#include "remote/remote_fb.h"
 #include "rf_proto.h"
 
 static int s_rx_fd = -1;
@@ -255,6 +256,43 @@ int main(void) {
     n = drain(kf, 16);
     CHECK(n == 2 && kf[0].key == 0x1F && kf[1].key == 0x1F, "a key the Hub maps still goes to the Hub");
     init_act_triggers();
+
+    /* The page dots in the status bar: the activity's two pages (commands, number pad), the one
+     * shown filled, so the swipe to the pad can be found; on no other screen */
+    int cur = -1;
+    snprintf(g_active_activity_id, sizeof(g_active_activity_id), "%s", "40001");
+    g_current_view = VIEW_DEVICES;
+    CHECK(activity_pages(&cur) == 2 && cur == 0, "the activity's commands: page 1 of 2");
+    numpad_open();
+    CHECK(activity_pages(&cur) == 2 && cur == 1, "the number pad: page 2 of 2");
+    g_current_view = VIEW_GESTURES;
+    CHECK(activity_pages(NULL) == 0, "the gesture screen (pulled up, not a page): no dots");
+    g_current_view = VIEW_ACTIVITIES;
+    CHECK(activity_pages(NULL) == 0, "home: no dots of the activity");
+    snprintf(g_active_activity_id, sizeof(g_active_activity_id), "-1");
+    g_current_view = VIEW_DEVICES;
+    CHECK(activity_pages(NULL) == 0, "no activity running: no dots");
+    snprintf(g_active_activity_id, sizeof(g_active_activity_id), "%s", "40001");
+
+    header_layout_t hl;
+    header_layout(&hl);
+    int dx = page_dots_x(&hl, 2);
+    CHECK(dx >= HDR_GEAR_W && dx + PAGE_DOT_PITCH + PAGE_DOT_SIZE <= hl.link_x, "the dots sit between the gear and the link bars");
+    header_layout_t crowded = hl;
+    crowded.update_x = HDR_GEAR_W + 10; /* an update badge, NAV and USB push everything left */
+    CHECK(page_dots_x(&crowded, 2) == -1, "no dots when the status bar has no room for them");
+    crowded.update_x = -1;
+    crowded.nav_x = FB_WIDTH / 2;
+    int cx = page_dots_x(&crowded, 2);
+    CHECK(cx >= HDR_GEAR_W && cx + PAGE_DOT_PITCH + PAGE_DOT_SIZE <= crowded.nav_x, "the dots move left of the NAV badge");
+
+    /* Drawn: the shown page's dot filled with the accent colour, the other one hollow */
+    g_current_view = VIEW_NUMPAD;
+    render_header();
+    int dot_y = 9 + 8; /* the middle of the dots: HDR_Y + 8 */
+    int x2 = dx + PAGE_DOT_PITCH + PAGE_DOT_SIZE / 2, x1 = dx + PAGE_DOT_SIZE / 2;
+    CHECK(g_backbuffer[dot_y * FB_WIDTH + x2] == RGB_TEAL && g_backbuffer[dot_y * FB_WIDTH + x1] != RGB_TEAL,
+          "on the number pad the second dot is filled, the first is not");
 
     printf("%s: %d failure(s)\n", s_failures ? "FAIL" : "PASS", s_failures);
     return s_failures ? 1 : 0;
