@@ -171,9 +171,15 @@ class Keys:
     def __init__(self, path):
         self.path = path
         self.seq = 0
+        # when each event of the last play() really went out (ms after its start): on a loaded
+        # machine this process wakes late, and a release sent 150 ms after its planned time made
+        # the Hub look late. Checks of what the Hub does after an event count from these.
+        self.t0, self.sent_ms = None, []
 
     def send(self, action, command, dev=TV):
         self.seq += 1
+        if self.t0 is not None:
+            self.sent_ms.append((time.monotonic() - self.t0) * 1000.0)
         s = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
         try:
             s.sendto(json.dumps({"seq": self.seq, "ts": int(time.monotonic() * 1000), "slot": 1, "button": command,
@@ -184,6 +190,7 @@ class Keys:
     def play(self, events):
         """events: (ms after the start, action, command[, device]); returns the start (us)"""
         t0 = time.monotonic()
+        self.t0, self.sent_ms = t0, []
         for ev in events:
             delay = t0 + ev[0] / 1000.0 - time.monotonic()
             if delay > 0:
@@ -226,7 +233,7 @@ def test_held_key(hub, tx, keys, ws):
     check(gap <= PRONTO_REPEAT_MS + MARGIN_MS,
           "frames back to back: no start-to-start time over the repeat period %.1f ms + %d ms (max %.1f ms)"
           % (PRONTO_REPEAT_MS, MARGIN_MS, gap))
-    release_ms = 1500.0
+    release_ms = keys.sent_ms[-1]   # planned at 1500
     last_start = (fr[-1].start - t0) / 1000.0
     last_end = (fr[-1].end - t0) / 1000.0
     check(last_end >= release_ms - MARGIN_MS, "frames go on until the release (last ends at %.0f ms)" % last_end)
@@ -268,7 +275,7 @@ def test_lost_release(hub, tx, keys, log_path):
     if not fr:
         check(False, "frames went out")
         return
-    stop_ms = 600 + DEADLINE_MS
+    stop_ms = keys.sent_ms[-1] + DEADLINE_MS   # the last hold, planned at 600
     last_start = (fr[-1].start - t0) / 1000.0
     last_end = (fr[-1].end - t0) / 1000.0
     check(last_end >= stop_ms - MARGIN_MS,
@@ -294,7 +301,8 @@ def test_old_remote_timing(hub, tx, keys):
           "no stop in between: %d frames, max start-to-start %.1f ms" % (len(fr), gap))
     check(k[:1] == "S" and set(k[1:]) == {"r"}, "one start sequence, then repeats (%s)" % k)
     if fr:
-        check((fr[-1].end - t0) / 1000.0 >= 1500 - MARGIN_MS, "until the release (last ends at %.0f ms)" % ((fr[-1].end - t0) / 1000.0))
+        check((fr[-1].end - t0) / 1000.0 >= keys.sent_ms[-1] - MARGIN_MS,
+              "until the release (last ends at %.0f ms, released at %.0f)" % ((fr[-1].end - t0) / 1000.0, keys.sent_ms[-1]))
 
 
 def test_second_key(hub, tx, keys):
@@ -314,13 +322,15 @@ def test_second_key(hub, tx, keys):
           "the second start sequence is the second key's code (%s, %s)"
           % ("%08X" % a.code() if a.code() is not None else None, "%08X" % b.code() if b.code() is not None else None))
     b_ms = (b.start - t0) / 1000.0
-    check(500 <= b_ms <= 500 + PRONTO_REPEAT_MS + MARGIN_MS,
-          "the second key starts when the first key's frame on air is out (%.0f ms, pressed at 500)" % b_ms)
+    pressed_ms = keys.sent_ms[2]   # VolumeDown, planned at 500
+    check(pressed_ms <= b_ms <= pressed_ms + PRONTO_REPEAT_MS + MARGIN_MS,
+          "the second key starts when the first key's frame on air is out (%.0f ms, pressed at %.0f)" % (b_ms, pressed_ms))
     check(not overlaps(fr), "no stream overlaps the next", str(overlaps(fr)))
     check(max_start_gap_ms(fr) <= PRONTO_REPEAT_MS + MARGIN_MS, "back to back across the change (max %.1f ms)" % max_start_gap_ms(fr))
     last_end = (fr[-1].end - t0) / 1000.0
-    check(last_end >= 1300 - MARGIN_MS,
-          "the first key's late release does not stop the second (last frame ends at %.0f ms)" % last_end)
+    check(last_end >= keys.sent_ms[-1] - MARGIN_MS,
+          "the first key's late release does not stop the second (last frame ends at %.0f ms, released at %.0f)"
+          % (last_end, keys.sent_ms[-1]))
 
 
 def test_taps_and_sequences(hub, tx, keys, ws):
