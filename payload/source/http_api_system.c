@@ -19,6 +19,8 @@
 #include "timezone_db.h"
 #include "hub_led.h"
 #include "http_api_ota.h"
+#include "hub_cmd.h"
+#include "hub_log.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -246,16 +248,38 @@ int http_api_system_handle(int client_fd, const char *method, const char *clean_
                 pclose(p);
             }
         } else {
+            /* The last 12 KB: from <log>.1 (what init.sh kept at the last cut) and the live file */
+            size_t used = 0;
+            long live_sz = 0;
             FILE *f = fopen(filepath, "r");
+            if (f) {
+                fseek(f, 0, SEEK_END);
+                live_sz = ftell(f);
+                fclose(f);
+            }
+            if (live_sz < 12288) {
+                char old_path[64];
+                snprintf(old_path, sizeof(old_path), "%s.1", filepath);
+                FILE *o = fopen(old_path, "r");
+                if (o) {
+                    fseek(o, 0, SEEK_END);
+                    long osz = ftell(o);
+                    long want = 12288 - live_sz;
+                    fseek(o, osz > want ? osz - want : 0, SEEK_SET);
+                    used = fread(log_buf, 1, (size_t)want, o);
+                    fclose(o);
+                }
+            }
+            f = fopen(filepath, "r");
             if (f) {
                 fseek(f, 0, SEEK_END);
                 long sz = ftell(f);
                 long off = (sz > 12288) ? (sz - 12288) : 0;
                 fseek(f, off, SEEK_SET);
-                size_t rd = fread(log_buf, 1, sizeof(log_buf) - 1, f);
-                log_buf[rd] = '\0';
+                used += fread(log_buf + used, 1, sizeof(log_buf) - 1 - used, f);
                 fclose(f);
             }
+            log_buf[used] = '\0';
         }
 
         cJSON *resp = cJSON_CreateObject();
@@ -359,8 +383,16 @@ int http_api_system_handle(int client_fd, const char *method, const char *clean_
         cJSON_AddNumberToObject(st, "mem_free_kb", free_mem);
         cJSON_AddNumberToObject(st, "mem_available_kb", avail);
         /* the zram swap of the Linux 6.18 system (build/kernel6/rc.sh): in use = total - free */
+        int zram_avail = (swap_total > 0 || access("/sys/block/zram0", F_OK) == 0);
+        cJSON_AddBoolToObject(st, "zram_available", zram_avail);
         cJSON_AddNumberToObject(st, "swap_total_kb", swap_total);
         cJSON_AddNumberToObject(st, "swap_free_kb", swap_free);
+        if (swap_total > 0) {
+            cJSON_AddNumberToObject(st, "swap_used_kb", (swap_total > swap_free) ? (swap_total - swap_free) : 0);
+        }
+        cJSON_AddNumberToObject(st, "log_level", g_log_level);
+        cJSON_AddStringToObject(st, "log_level_name", hub_log_level_name(g_log_level));
+        cJSON_AddBoolToObject(st, "debug_logging", g_log_level >= LOG_LVL_DEBUG);
         cJSON_AddStringToObject(st, "network_details", net_details);
 
         send_cjson_resp(client_fd, 200, st);
@@ -735,6 +767,60 @@ int http_api_system_handle(int client_fd, const char *method, const char *clean_
                     /* turned on: the accounts and tokens to check, but the admin set here */
                     http_auth_add_switch_check(resp, ulist, ucnt, admin_idx >= 0 ? ulist[admin_idx].username : NULL);
                 }
+                send_cjson_resp(client_fd, 200, resp);
+                cJSON_Delete(resp);
+                close(client_fd);
+                return 1;
+            } else if (p_act && cJSON_IsString(p_act) && (strcmp(p_act->valuestring, "log_level") == 0 || strcmp(p_act->valuestring, "debug_logging") == 0)) {
+                /* A level 0..3 or its name; the old debugLogging flag gives 3 or 1; neither: a read */
+                int new_lvl = -2;
+                cJSON *j_lvl = cJSON_GetObjectItemCaseSensitive(params, "logLevel");
+                if (!j_lvl) j_lvl = cJSON_GetObjectItemCaseSensitive(params, "log_level");
+                if (j_lvl && !cJSON_IsNull(j_lvl)) {
+                    new_lvl = -1;
+                    if (cJSON_IsNumber(j_lvl) && j_lvl->valuedouble == (double)j_lvl->valueint) new_lvl = j_lvl->valueint;
+                    else if (cJSON_IsString(j_lvl)) new_lvl = hub_log_parse_level(j_lvl->valuestring);
+                    if (new_lvl < LOG_LVL_ERROR || new_lvl > LOG_LVL_DEBUG) {
+                        cJSON_Delete(params);
+                        send_json_error(client_fd, 400, "logLevel must be 0 to 3 or error, default, developer, debug");
+                        close(client_fd);
+                        return 1;
+                    }
+                } else {
+                    cJSON *j_dbg = cJSON_GetObjectItemCaseSensitive(params, "debugLogging");
+                    if (!j_dbg) j_dbg = cJSON_GetObjectItemCaseSensitive(params, "debug_logging");
+                    if (j_dbg) {
+                        int on = 0;
+                        if (cJSON_IsBool(j_dbg)) on = cJSON_IsTrue(j_dbg);
+                        else if (cJSON_IsNumber(j_dbg)) on = (j_dbg->valueint != 0);
+                        else if (cJSON_IsString(j_dbg) && j_dbg->valuestring) {
+                            on = (strcmp(j_dbg->valuestring, "1") == 0 || strcasecmp(j_dbg->valuestring, "true") == 0);
+                        }
+                        new_lvl = on ? LOG_LVL_DEBUG : LOG_LVL_DEFAULT;
+                    }
+                }
+                int rf_applied = 0;
+                if (new_lvl >= LOG_LVL_ERROR) {
+                    if (hub_log_save_level(new_lvl) != 0) {
+                        cJSON_Delete(params);
+                        send_json_error(client_fd, 500, "Could not save the log level (flash full?)");
+                        close(client_fd);
+                        return 1;
+                    }
+                    g_log_level = new_lvl;
+                    /* hub_rf takes it at once; it reads the saved level when it starts */
+                    char rf_path[64];
+                    snprintf(rf_path, sizeof(rf_path), "/api/rf/log-level?level=%d", new_lvl);
+                    rf_applied = hub_rf_request("POST", rf_path, NULL) == 200;
+                }
+
+                cJSON_Delete(params);
+                cJSON *resp = cJSON_CreateObject();
+                cJSON_AddBoolToObject(resp, "ok", 1);
+                if (new_lvl >= LOG_LVL_ERROR) cJSON_AddBoolToObject(resp, "rf_applied", rf_applied);
+                cJSON_AddNumberToObject(resp, "log_level", g_log_level);
+                cJSON_AddStringToObject(resp, "log_level_name", hub_log_level_name(g_log_level));
+                cJSON_AddBoolToObject(resp, "debug_logging", g_log_level >= LOG_LVL_DEBUG);
                 send_cjson_resp(client_fd, 200, resp);
                 cJSON_Delete(resp);
                 close(client_fd);

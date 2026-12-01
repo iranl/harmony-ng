@@ -12,6 +12,7 @@
 
 /* Stubs for what orchestrator.c calls */
 int g_dry_run = 0;
+int g_log_level = 1;
 const cJSON *config_store_activities_acquire(cfg_snap_t **snap) { *snap = NULL; return NULL; }
 void config_store_release(cfg_snap_t **snap) { *snap = NULL; }
 /* the sending flag of the last state event, -1 before one */

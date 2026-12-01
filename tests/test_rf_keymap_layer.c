@@ -19,6 +19,7 @@
 #include <stdbool.h>
 
 #include "rf_keymap.h"
+int g_log_level = 3; /* hub_log.h: every line, as before the levels */
 
 volatile bool g_running = true;
 static uint64_t s_now_ms = 1000;

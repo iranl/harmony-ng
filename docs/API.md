@@ -133,8 +133,13 @@ Returns Linux system uptime, CPU load average, kernel version, RAM breakdown, an
     "mem_total_kb": 131072,
     "mem_free_kb": 49152,
     "mem_available_kb": 73728,
+    "zram_available": true,
     "swap_total_kb": 16384,
     "swap_free_kb": 16384,
+    "swap_used_kb": 0,
+    "log_level": 1,
+    "log_level_name": "default",
+    "debug_logging": false,
     "network_details": "=== Network Interfaces (/proc/net/dev) ===\n..."
   }
   ```
@@ -297,8 +302,23 @@ Returns tail (up to 12KB) of requested daemon or system log.
   }
   ```
 
+**Log levels.** One scale for hub_daemon and hub_rf (`payload/source/hub_log.h`), set with the
+`log_level` action of `POST /system` (1.10) or the legacy UI: `0` errors and warnings, `1` default
+(start and stop, activity switch steps and who asked for them, links, battery reports, errors; no line per key), `2`
+developer (also a line per key press, MQTT and HBUS details), `3` debug (also the
+radio frames and sync requests of hub_rf, and the debug flag below). hub_btstack only follows the
+debug flag. `init.sh` cuts `/tmp/harmony-init.log` and `/tmp/harmony-network.log` at 64 KB and keeps
+the last 16 KB in `<log>.1` at levels 0 and 1, at 256 KB keeping 64 KB at levels 2 and 3;
+`GET /api/logs` adds the end of `<log>.1` when the live file holds less than 12 KB. Going back
+from level 2 or 3 to 0 or 1 cuts a log over 64 KB at the next check (within 20 s): fetch the log
+first. Level 0 hides only the lines that have a level: start-up, version, time sync and OTA progress
+lines of hub_daemon and hub_rf still print. hub_btstack keeps its older part in
+`/tmp/hub-btstack.log.old`, which `/api/logs` does not read.
+
 **Debug logs.** While `/data/harmony/debug_logging.conf` (or `/data/harmony/bt_remote_debug`)
-exists on the Hub, two more logs are written. `touch` the file over SSH to turn them on and `rm` it
+exists on the Hub, two more logs are written. The file is level 3: saving level 3 makes it, a
+lower level removes it, and a file made by hand wins over the saved level when hub_daemon or
+hub_rf start. `touch` the file over SSH to turn them on and `rm` it
 to turn them off; no restart is needed. Both are in RAM (`/tmp`, gone after a reboot) and are not
 served by `/api/logs`: read them over SSH.
 - `/tmp/bt_sent.log`: one line per Bluetooth command that `hub_daemon` hands to `hub_btstack`
@@ -444,6 +464,13 @@ Answers of the actions below:
   `{"ok": true}` also when MQTT is off or `topic` is empty, so it does not tell whether anything
   was published.
 - A fifth action, `auth`, turns authentication on or off and sets the admin account (11.6).
+- `log_level`: `logLevel` is `0` to `3` or its name (`error`, `default`, `developer`, `debug`;
+  `quiet` for `0`). It is saved in `/data/harmony/config/log_level`, applied to hub_daemon at once
+  and sent to hub_rf. Answers `{"ok": true, "log_level": 2, "log_level_name": "developer",
+  "debug_logging": false, "rf_applied": true}` (`rf_applied` false when hub_rf did not take it; it
+  reads the saved level when it starts). Any other value: `400`, nothing changes. Without
+  `logLevel` the action only reads the level (no `rf_applied`). The old action `debug_logging` with
+  `debugLogging` true or false sets level 3 or 1. `500` when the file cannot be written.
 - An unknown or missing `action` answers `200` `{"ok": true}` and does nothing.
 
 #### `POST /api/system-action` or `POST /system`
@@ -1786,8 +1813,9 @@ Returns `hub_btstack`'s status (`/tmp/hub_btstack_status.json`) with four fields
 `ok`, `running` (the `hub_btstack` process is alive), `connected` (any host connected) and
 `pairing` (pairing mode on). `hosts` lists every known host (paired, or only named in
 `devices.json`) with its address (`addr`), name, `connected`, `paired` (whether a link key is
-stored for it), `cid` and `profile` (what it paired the Hub as: `keyboard`, or `ps3` for the
-BD Remote Control, section 6.2); `host` is the host keys go to. `pin` is legacy PIN pairing
+stored for it), `cid`, `profile` (what it paired the Hub as: `keyboard`, or `ps3` for the
+BD Remote Control, section 6.2) and `pages` (the HID pages a `keyboard` host gets, of
+`keyboard`, `media`, `mouse`; empty for `ps3`); `host` is the host keys go to. `pin` is legacy PIN pairing
 (section 6.2a): `state` `none`, `required` (the host `addr`/`name` refused PIN 0000 or the code
 entered for it: pair it again from the host) or `waiting` (its PIN request is held for the code it
 shows). `reason` says why the state is `required`: `default_refused` (it refused 0000) or
@@ -1809,8 +1837,8 @@ Bluetooth LE remote, not a host; `state` is that link's state. `hub_btstack` wri
     "host": {"connected": true, "addr": "AA:BB:CC:DD:EE:FF", "name": "Media Player", "pairing": false},
     "pin": {"state": "none", "addr": "", "name": "", "reason": null},
     "hosts": [
-      {"addr": "AA:BB:CC:DD:EE:01", "name": "Television", "connected": false, "paired": true, "cid": 2, "profile": "keyboard"},
-      {"addr": "AA:BB:CC:DD:EE:FF", "name": "Media Player", "connected": true, "paired": true, "cid": 6, "profile": "keyboard"}
+      {"addr": "AA:BB:CC:DD:EE:01", "name": "Television", "connected": false, "paired": true, "cid": 2, "profile": "keyboard", "pages": ["media"], "paired_pages": ["media"]},
+      {"addr": "AA:BB:CC:DD:EE:FF", "name": "Media Player", "connected": true, "paired": true, "cid": 6, "profile": "keyboard", "pages": ["keyboard", "media"], "paired_pages": ["keyboard", "media", "mouse"]}
     ],
     "ok": true,
     "running": true,
@@ -1829,7 +1857,8 @@ Puts hub HID keyboard emulator into pairing/discoverable mode for target device.
     "enable": true,
     "name": "Harmony Keyboard",
     "deviceId": "70321456",
-    "profile": "keyboard"
+    "profile": "keyboard",
+    "pages": ["keyboard", "media", "mouse"]
   }
   ```
   - `deviceId` (read from `targetDev` first, when the body has it): the device the new host is
@@ -1846,12 +1875,24 @@ Puts hub HID keyboard emulator into pairing/discoverable mode for target device.
     for a `ps3` host become BD Remote reports (see BLUETOOTH_HID_CODES.md). `ps3` is for a
     PlayStation 3 only: a PlayStation 5 pairs with it (Secure Simple Pairing, no PIN request) but
     drops every BD Remote report.
+  - `pages` (default every page; `keyboard` profile only): the HID pages the host gets, of
+    `keyboard` (report ID 1), `media` (consumer control: D-pad, volume, playback, ID 2) and
+    `mouse` (ID 3). The Hub's SDP record, class of device (keyboard, pointing device, or remote
+    control for `media` alone) and reports follow them. Example: `["media"]` for a TV that hides
+    its on-screen keyboard while a keyboard is connected. A key for a page the host lacks is sent
+    as the other page's key of the same meaning (arrows, Enter, Escape/Back, volume, mute), else
+    dropped (the first drop per host is logged at the normal level); mouse reports and raw reports
+    of a page the host does not get are dropped. The host keeps the pages it paired with
+    (`hosts[].paired_pages`, the report IDs of its descriptor) and the pages switched on
+    (`hosts[].pages`, within those), in `/data/harmony/bt_host_profiles`; `POST /api/bt-connect`
+    changes the pages switched on.
   - Turning pairing mode on disconnects the connected hosts (their link keys are kept). It ends by
     itself after 180 s, or with `"enable": false`.
-- **Response `200 OK`**: `{"ok": true, "pairing": true, "profile": "keyboard"}`
+- **Response `200 OK`**: `{"ok": true, "pairing": true, "profile": "keyboard", "pages": ["keyboard", "media"]}`
+  (`pages` for the `keyboard` profile, in the shape of the request and of `hosts[].pages`)
 - **Error `400`**: `"enable": true` without a target device
-  (`"Target device is required for Bluetooth pairing"`), or a `profile` other than `keyboard`
-  and `ps3`.
+  (`"Target device is required for Bluetooth pairing"`), a `profile` other than `keyboard`
+  and `ps3`, or `pages` that is not a non-empty array of `keyboard`, `media`, `mouse`.
 
 ### 6.2a Pairing PIN
 #### `POST /api/bt-pairing-pin`
@@ -1885,10 +1926,19 @@ send `0000`.
 Connects to a paired Bluetooth host MAC address. Without `bdaddr`: the default host (the host
 keys go to: the one of the current activity's Bluetooth device, else the pinned host, which is the
 host paired last).
-- **Request Body**: `{"bdaddr": "AA:BB:CC:DD:EE:FF"}`
+- **Request Body**: `{"bdaddr": "AA:BB:CC:DD:EE:FF", "pages": ["keyboard", "media"]}`
+  - `pages` (optional, needs `bdaddr` of a host the Hub knows or has a link key for): the HID pages
+    this `keyboard` host gets from now on (see `POST /api/bt-pairing`), saved for it; ignored for
+    a `ps3` host. Only pages of the record the host paired with (`hosts[].paired_pages`) are taken:
+    its descriptor has no report ID for another page, so adding one needs a new pairing (forget the
+    Hub on the host and pair again; `hub_btstack` logs the pages it left out). The Hub sends only
+    reports of these pages at once, translating the other page's keys. While it connects to the host
+    it serves the record the host paired with (for a host that reads it again), and the keyboard
+    with every page again once the attempt is over.
 - **Response `200 OK`**: `{"ok": true}`
 - **Errors**: `400` when `bdaddr` is given and is not `XX:XX:XX:XX:XX:XX` (the same holds for
-  `POST /api/bt-disconnect`, `POST /api/bt-link-device` and `POST /api/remote-pair`).
+  `POST /api/bt-disconnect`, `POST /api/bt-link-device` and `POST /api/remote-pair`), or `pages`
+  without `bdaddr` or not a non-empty array of `keyboard`, `media`, `mouse`.
 
 ### 6.4 Disconnect Host
 #### `POST /api/bt-disconnect`
@@ -2043,8 +2093,10 @@ Other `hub_rf` routes:
 - `GET` or `POST /api/rf/pull-config?slot={1..6}`: asks the remote to send its settings back
   (`RF_MSG_CONFIG_PULL_REQ`). `{"status":"pull_requested","slot":1,"ok":true}`; `400` for a
   Companion slot, `409` during an RF OTA.
-- `GET` or `POST /api/rf/log-level?level={0..3}`: sets `hub_rf`'s log level (3 = debug) until it
-  restarts; without `level` it only reports it. `{"log_level":1,"ok":true}`.
+- `GET` or `POST /api/rf/log-level?level={0..3}`: `POST` sets `hub_rf`'s log level (the scale of
+  1.7, a name is taken too) until it restarts, without saving it: hub_daemon saves the level
+  (`log_level` action, 1.10). `GET`, or no `level`, only reports it. `{"log_level":1,"ok":true}`;
+  a value that is no level answers `400` `{"log_level":<the unchanged level>,"ok":false}`.
 - `GET` or `POST /api/rf/push-icon?id=<id>&type=<type>&slot={0..6}`: sends a custom icon to the
   remote (slot `0` or none: every paired remote). `id` and `type` are 1 to 19 characters of
   `A-Z a-z 0-9 _ -` (`400` otherwise; `type` defaults to `activity`). The transfer runs in the
