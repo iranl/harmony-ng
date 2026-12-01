@@ -1,5 +1,28 @@
 // Devices and IR API methods for Harmony Hub
 
+// POST /api/commands-batch takes a body of at most 64 KB (HTTP_BODY_MAX, http_server.c): a long
+// list (an air conditioner file has hundreds of codes) goes in pieces of about 60 KB. Stops at
+// the first piece the Hub refuses; count is what was saved.
+export async function postBatchPieces(commands, post, limit = 60000) {
+  const enc = new TextEncoder();
+  const pieces = [];
+  let cur = [], size = 0;
+  for (const c of commands) {
+    const n = enc.encode(JSON.stringify(c)).length + 1;
+    if (cur.length && size + n > limit) { pieces.push(cur); cur = []; size = 0; }
+    cur.push(c);
+    size += n;
+  }
+  if (cur.length) pieces.push(cur);
+  let count = 0, res = { ok: true };
+  for (const piece of pieces) {
+    res = await post(piece);
+    if (!res || !res.ok) return { ...(res || {}), ok: false, count };
+    count += Number(res.count) || piece.length;
+  }
+  return { ...res, ok: true, count };
+}
+
 export function createDevicesApi(client) {
   return {
     async getInventory() {
@@ -184,7 +207,7 @@ export function createDevicesApi(client) {
     },
 
     async saveBatchCommands(deviceId, commands) {
-      return client.postJson('/api/commands-batch', { deviceId: String(deviceId), commands });
+      return postBatchPieces(commands || [], cmds => client.postJson('/api/commands-batch', { deviceId: String(deviceId), commands: cmds }));
     },
 
     async sendDirectPronto(prontoHex, port = 7, repeats = 1) {

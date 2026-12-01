@@ -212,7 +212,7 @@ export function harmonyRawFromTimings(freq, vals) {
   vals.forEach((v, i) => {
     raw += (i % 2 ? 'S' : 'P') + v.toString(16).toUpperCase();
   });
-  return raw.length <= 4096 ? raw : '';
+  return vals.length <= 2048 ? raw : ''; // IR_RAW_MAX_TIMINGS (payload/source/ir_encoder.h)
 }
 
 export function prontoToHarmonyRaw(hex) {
@@ -226,11 +226,17 @@ export function prontoToHarmonyRaw(hex) {
   return harmonyRawFromTimings(freq, vals);
 }
 
+// A Broadlink IR packet (SmartIR "Base64"): 0x26, repeat, little-endian length, then one byte
+// per value or 0 and two bytes big-endian, in units of 8192/269 us; no carrier (38 kHz assumed)
 export function broadlinkToHarmonyRaw(b64, defaultFreq = 38000) {
   try {
     let binary = '';
-    const cleanB64 = String(b64 || '').trim().replace(/\s+/g, '');
+    // atob() refuses what Python's b64decode (Broadlink's tools) accepts: stray "=" or other
+    // characters, a single leftover character
+    let cleanB64 = String(b64 || '').replace(/[^A-Za-z0-9+/]/g, '');
+    if (cleanB64.length % 4 === 1) cleanB64 = cleanB64.slice(0, -1);
     if (!cleanB64) return '';
+    cleanB64 += '==='.slice((cleanB64.length + 3) % 4);
     if (typeof atob === 'function') {
       binary = atob(cleanB64);
     } else if (typeof Buffer !== 'undefined') {
@@ -254,8 +260,12 @@ export function broadlinkToHarmonyRaw(b64, defaultFreq = 38000) {
           i += 2;
         } else break;
       }
-      const us = Math.round((val * 8192) / 269);
-      if (us > 0) vals.push(us);
+      if (val === 0) {
+        // zero padding to the end is fine; a zero value inside would turn marks into spaces
+        if (bytes.slice(i, end).every(b => b === 0)) break;
+        return '';
+      }
+      vals.push(Math.round((val * 8192) / 269));
     }
     return harmonyRawFromTimings(defaultFreq, vals);
   } catch {
@@ -362,25 +372,45 @@ export function parseIrText(t, source, path) {
     try {
       const j = JSON.parse(t);
       const cmds = j.commands || j;
+      // SmartIR: the controller the file is for; ESPHome/Xiaomi/LOOKin files hold other codes
+      const enc = String(j.commandsEncoding || '').toLowerCase();
+      const other = enc && !['base64', 'pronto', 'raw'].includes(enc) ? `${j.supportedController || ''} ${j.commandsEncoding}`.trim() : '';
+      const META = new Set(['manufacturer', 'supportedModels', 'supportedController', 'commandsEncoding',
+        'minTemperature', 'maxTemperature', 'precision', 'operationModes', 'fanModes', 'swingModes']);
+      // a SmartIR state ("cool" > "auto" > "16") becomes "Cool Auto 16"; other files keep their keys
+      const label = k => {
+        if (!j.commands) return String(k);
+        const s = String(k).replace(/_/g, ' ');
+        return s.charAt(0).toUpperCase() + s.slice(1);
+      };
       if (typeof cmds === 'object' && cmds !== null) {
         const flatten = (obj, prefix = '') => {
           Object.entries(obj).forEach(([k, v]) => {
-            const name = prefix ? `${prefix} ${k}` : k;
-            if (typeof v === 'string') {
-              let raw = prontoToHarmonyRaw(v);
-              let meta = raw ? 'Pronto timing' : '';
-              if (!raw) {
-                raw = broadlinkToHarmonyRaw(v);
-                if (raw) meta = 'Broadlink timing';
+            if (!prefix && !j.commands && META.has(k)) return;
+            const name = prefix ? `${prefix} ${label(k)}` : label(k);
+            if (typeof v === 'string' || (Array.isArray(v) && v.length && v.every(Number.isFinite))) {
+              let raw = '', meta = '';
+              if (Array.isArray(v)) {
+                // a "Raw" list: signed microseconds (+ mark, - space)
+                raw = harmonyRawFromTimings(38000, v);
+                meta = raw ? 'Raw timing' : '';
+              } else if (!other) {
+                raw = prontoToHarmonyRaw(v);
+                meta = raw ? 'Pronto timing' : '';
+                if (!raw) {
+                  raw = broadlinkToHarmonyRaw(v);
+                  if (raw) meta = 'Broadlink timing (38 kHz)';
+                }
               }
-              const formattedName = safeImportName(name.replace(/\b\w/g, c => c.toUpperCase()));
+              // a Harmony keycode or raw code as text is kept; anything else cannot be sent
+              const code = !raw && typeof v === 'string' && /^(G:|F[0-9A-Fa-f]+[PS])/.test(v.trim()) ? v.trim() : '';
               rows.push({
-                name: formattedName,
-                meta: meta || 'Code',
-                keycode: raw ? '' : v,
+                name: safeImportName(name),
+                meta: meta || (code ? 'Code' : `Not supported${other ? ` (${other})` : ''}`),
+                keycode: code,
                 raw: raw || ''
               });
-            } else if (typeof v === 'object' && v !== null) {
+            } else if (typeof v === 'object' && v !== null && !Array.isArray(v)) {
               flatten(v, name);
             }
           });
@@ -474,11 +504,13 @@ export async function loadIrdSource(src) {
         }
         return items;
       };
-      const [climates, media] = await Promise.all([
+      const lists = await Promise.all([
         parseDocs('CLIMATE.md', 'climate').catch(() => []),
-        parseDocs('MEDIA_PLAYER.md', 'media_player').catch(() => [])
+        parseDocs('MEDIA_PLAYER.md', 'media_player').catch(() => []),
+        parseDocs('FAN.md', 'fan').catch(() => []),
+        parseDocs('LIGHT.md', 'light').catch(() => [])
       ]);
-      const combined = climates.concat(media);
+      const combined = [].concat(...lists);
       if (combined.length) {
         irdbCache[src] = combined;
       } else {
@@ -520,7 +552,7 @@ export async function fetchIrdFile(path, source) {
   } else if (source === 'smartir') {
     let sub = url.replace(/^\/+/, '');
     if (!sub.startsWith('codes/')) {
-      if (/^(climate|media_player|fan)\//i.test(sub)) {
+      if (/^(climate|media_player|fan|light)\//i.test(sub)) {
         sub = 'codes/' + sub;
       } else {
         const num = sub.replace(/\.json$/i, '');

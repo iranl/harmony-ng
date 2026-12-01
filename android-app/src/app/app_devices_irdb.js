@@ -93,6 +93,7 @@ export class HarmonyAppDevicesIrdb extends HarmonyAppDevicesStudio {
             if (pathInp) {
               pathInp.value = p;
               pathInp.dataset.source = s;
+              pathInp.dataset.picked = p;
             }
             this.fetchSelectedIrdbFile();
           });
@@ -108,10 +109,13 @@ export class HarmonyAppDevicesIrdb extends HarmonyAppDevicesStudio {
     const p = pathInp?.value.trim();
     const activeSrc = document.getElementById('irdbSource')?.value;
     let s = pathInp?.dataset.source || activeSrc || 'flipper';
-    if (/smartir|smartHomeHub|climate/i.test(p)) s = 'smartir';
-    else if (/flipper/i.test(p)) s = 'flipper';
-    else if (/\.csv$/i.test(p)) s = 'irdb';
-    else if (/\.(conf|lircd)/i.test(p)) s = 'lirc';
+    // a typed path or URL: its source from its look; a picked search result keeps its own
+    if (p !== pathInp?.dataset.picked || /^https?:\/\//i.test(p)) {
+      if (/smartir|smartHomeHub|climate/i.test(p)) s = 'smartir';
+      else if (/flipper/i.test(p)) s = 'flipper';
+      else if (/\.csv$/i.test(p)) s = 'irdb';
+      else if (/\.(conf|lircd)/i.test(p)) s = 'lirc';
+    }
     const status = document.getElementById('irdbStatus');
 
     if (!p) return alert(t("select_file_path_first"));
@@ -158,7 +162,7 @@ export class HarmonyAppDevicesIrdb extends HarmonyAppDevicesStudio {
       <div id="irdbCheckboxesList">
         ${rows.map((r, i) => `
           <label style="display: flex; align-items: center; gap: 8px; font-size: 11px; margin-bottom: 4px; cursor: pointer;">
-            <input type="checkbox" class="irdb-cmd-cb" data-name="${escapeHtml(r.name)}" data-keycode="${escapeHtml(r.keycode || '')}" data-raw="${escapeHtml(r.raw || '')}" checked>
+            <input type="checkbox" class="irdb-cmd-cb" data-name="${escapeHtml(r.name)}" data-keycode="${escapeHtml(r.keycode || '')}" data-raw="${escapeHtml(r.raw || '')}" ${r.raw || r.keycode ? 'checked' : 'disabled'}>
             <span><strong>${escapeHtml(r.name)}</strong> (${escapeHtml(r.meta)})</span>
           </label>
         `).join('')}
@@ -166,7 +170,7 @@ export class HarmonyAppDevicesIrdb extends HarmonyAppDevicesStudio {
     `;
 
     document.getElementById('btnIrdbSelectAll')?.addEventListener('click', () => {
-      previewBox.querySelectorAll('.irdb-cmd-cb').forEach(cb => { cb.checked = true; });
+      previewBox.querySelectorAll('.irdb-cmd-cb').forEach(cb => { cb.checked = !cb.disabled; });
       updateIrdbCount();
     });
     document.getElementById('btnIrdbSelectNone')?.addEventListener('click', () => {
