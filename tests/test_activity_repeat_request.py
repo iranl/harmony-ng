@@ -87,9 +87,13 @@ def main():
             ws = hub.ws()
             st, r = hub.http_post("/api/activity", {"activity": "12"})
             check(st == 200, "asking for 12 again is accepted", "%s %s" % (st, r))
-            m, frames = ws.wait_for("activity_state", 10, lambda m: m.get("state") == 2 and m.get("activity") == "12")
-            check(m is not None and any(f.get("type") == "activity_state" and f.get("state") == 1 for f in frames),
-                  "it still reports an empty transition (starting, then running)", str(frames))
+            # starting first, then running: the running event that ends the first start's tail
+            # ("sending" false, 600 ms after the marker) also matched "running" alone, and on a
+            # loaded machine it came before the repeat's events and ended the wait too early
+            m1, frames = ws.wait_for("activity_state", 10, lambda m: m.get("state") == 1 and m.get("activity") == "12")
+            m2, more = ws.wait_for("activity_state", 10, lambda m: m.get("state") == 2 and m.get("activity") == "12")
+            check(m1 is not None and m2 is not None,
+                  "it still reports an empty transition (starting, then running)", str(frames + more))
             log = wait_log(log_path, "Start tail: InputHdmi1")
             check("Start tail: InputHdmi1" in log, "the start tail is still sent")
 
