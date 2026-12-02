@@ -18,6 +18,10 @@ build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_orch_hold
 build_test -Wall -Wextra -O2 -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_hw_hold" "$SCRIPT_DIR/test_hw_hold.c" "$REPO_ROOT/payload/source/hw_hold.c" && "$BUILD_DIR/test_hw_hold"
 # Hub init.sh log cap in a host sandbox (every log in /tmp is capped)
 python3 "$SCRIPT_DIR/test_init_log_cap.py"
+# Log levels (hub_log.h): which lines each level prints, the level file and the debug flag
+build_test -Wall -Wextra -O2 -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_hub_log" "$SCRIPT_DIR/test_hub_log.c" && "$BUILD_DIR/test_hub_log"
+# The log_level action of POST /system: values, names, refusals, the saved file
+python3 "$SCRIPT_DIR/test_log_levels_api.py"
 python3 "$SCRIPT_DIR/test_init_bt_reattach.py"
 build_test -Wall -Wextra -O2 -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_bt_state_migrate" "$SCRIPT_DIR/test_bt_state_migrate.c" "$REPO_ROOT/payload/source/bt_migrate.c" "$REPO_ROOT/payload/source/cJSON.c" -lm && "$BUILD_DIR/test_bt_state_migrate"
 build_test -Wall -Wextra -O2 -I"$REPO_ROOT/payload/source/hub_btstack" -o "$BUILD_DIR/test_bt_hid_hex" "$SCRIPT_DIR/test_bt_hid_hex.c" && "$BUILD_DIR/test_bt_hid_hex"

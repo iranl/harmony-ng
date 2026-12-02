@@ -65,7 +65,11 @@ typedef struct {
     bool connected;
     bool manual_disconnect;
     char name[64];
+    uint8_t profile;
+    uint8_t pages;
+    uint8_t paired_pages;
 } host_conn_t;
+#include "bt_pages.h"
 
 /* ---- state the real files own ---- */
 app_state_t app_state = APP_READY;
@@ -76,6 +80,7 @@ bd_addr_t g_host_addr;
 bool g_host_connected = false;
 bool g_host_pairing = false;
 uint8_t g_pairing_profile = 0;
+uint8_t g_pairing_pages = BT_PAGES_ALL;
 bool g_pairing_new_key_valid = false;
 char g_host_name[64];
 int g_bthid_fifo_fd = -1;
@@ -181,6 +186,13 @@ int parse_bd_addr(const char *str, bd_addr_t addr) {
     for (int i = 0; i < 6; i++) addr[i] = (uint8_t)b[i];
     return 1;
 }
+void host_mode_save(const bd_addr_t addr, uint8_t profile, uint8_t paired, uint8_t pages) { UNUSED(addr); UNUSED(profile); UNUSED(paired); UNUSED(pages); }
+uint8_t host_pages_effective(const host_conn_t *h) { UNUSED(h); return BT_PAGES_ALL; }
+uint8_t target_host_pages(void) { return BT_PAGES_ALL; }
+bool bt_pages_report_ok(const uint8_t *r, int len) { UNUSED(r); UNUSED(len); return true; }
+typedef uint8_t link_key_t[16];
+typedef int link_key_type_t;
+int gap_get_link_key_for_bd_addr(bd_addr_t a, link_key_t k, link_key_type_t *t) { UNUSED(a); UNUSED(k); UNUSED(t); return 0; }
 host_conn_t *register_host_target(const bd_addr_t addr, const char *name) {
     UNUSED(name);
     memcpy(g_hosts[0].addr, addr, 6);
@@ -224,6 +236,7 @@ void bt_set_pairing_profile(uint8_t profile) { record("profile %u", profile); }
 void bt_pin_command(const char *cmd) { record("%s", cmd); }
 void bt_pin_pairing_end(void) {}
 #include "../payload/source/hub_btstack/bt_ps3.c"
+#include "../payload/source/hub_btstack/bt_pages.c"
 #include "../payload/source/hub_btstack/bt_cmd.c"
 
 static int s_fail;

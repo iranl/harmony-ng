@@ -6,8 +6,7 @@ killall, mount, reboot and sleep replaced by stubs that record their calls.
   them again 5 s later while the script deletes their files);
 - the daemons are killed (kill -9, .agents/rules/embedded_devices.md) and 2 s pass before
   the first flash write, as in safe_reboot.sh;
-- the file systems are flushed with hub_sync (kept in RAM before /data/harmony/bin is
-  removed, executable also under a umask that clears x) and remounted read-only before
+- the file systems are flushed with BusyBox sync or sync and remounted read-only before
   "reboot -f"; the old path of an earlier project name is gone;
 - when the stock rcS.local cannot be restored nothing is removed and the services are started
   again.
@@ -40,12 +39,15 @@ class FactoryResetScript(unittest.TestCase):
         self.script = r / "factory_reset.sh"
         self.script.write_text(text)
         self.calls = r / "calls.log"
-        for cmd in ("killall", "mount", "reboot", "sleep"):
+        for cmd in ("killall", "mount", "reboot", "sleep", "sync"):
             f = r / "stub" / cmd
             f.write_text(f"#!/bin/sh\necho \"{cmd} $*\" >> '{self.calls}'\nexit 0\n")
             f.chmod(0o755)
+        bb = r / "cache" / "bin" / "busybox"
+        bb.write_text(f"#!/bin/sh\necho \"busybox $*\" >> '{self.calls}'\nexit 0\n")
+        bb.chmod(0o755)
         hub_util = r / "data" / "harmony" / "bin" / "hub_util"
-        hub_util.write_text(f"#!/bin/sh\necho \"flush $(basename $0)\" >> '{self.calls}'\n")
+        hub_util.write_text(f"#!/bin/sh\nexit 0\n")
         hub_util.chmod(0o755)
         init = r / "data" / "harmony" / "init.sh"
         init.write_text(f"#!/bin/sh\necho \"init.sh $*\" >> '{self.calls}'\n")
@@ -71,23 +73,21 @@ class FactoryResetScript(unittest.TestCase):
         self.loop.wait(timeout=5)
         self.assertTrue((self.root / "tmp" / "harmony_stop").exists(), "the stop flag is set")
         calls = self.calls.read_text().splitlines()
-        self.assertIn("flush hub_sync", calls)
+        self.assertIn("busybox sync", calls)
         reboot = calls.index("reboot -f")
         remount = [i for i, c in enumerate(calls) if c.startswith("mount -o remount,ro") and "/data" in c]
         self.assertTrue(remount and remount[0] < reboot, calls)
-        self.assertLess(calls.index("flush hub_sync"), reboot)
+        self.assertLess(calls.index("busybox sync"), reboot)
         kill = next(i for i, c in enumerate(calls) if c.startswith("killall -9 init.sh"))
         self.assertEqual(calls[kill + 1], "sleep 2", "a wait for SPI transfers in flight after the kill")
         self.assertNotIn("codex", SCRIPT.read_text())
         self.assertFalse((self.root / "data" / "harmony" / "bin").exists())
 
     def test_flush_copy_runs_with_a_strict_umask(self):
-        # cp gives the copy the source's mode minus the umask: with one that clears x the RAM copy
-        # of hub_sync could not run and the flush fell back to a plain sync
         res = subprocess.run(["sh", "-c", f"umask 177; exec sh '{self.script}' --confirm"], env=self.env,
                              capture_output=True, text=True, timeout=60)
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
-        self.assertIn("flush hub_sync", self.calls.read_text().splitlines())
+        self.assertIn("busybox sync", self.calls.read_text().splitlines())
 
     def test_failed_restore_removes_nothing(self):
         (self.root / "etc" / "init.d").rmdir()  # cp to /etc/init.d/rcS.local fails

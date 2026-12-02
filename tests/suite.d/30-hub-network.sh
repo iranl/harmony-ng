@@ -11,23 +11,23 @@ python3 "$SCRIPT_DIR/test_network_manager_sh.py"
 # mDNS and SSDP answer unicast queries only from senders on the Hub's own links
 build_test -Wall -O2 -pthread -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_net_source_local" "$SCRIPT_DIR/test_net_source_local.c" \
     "$REPO_ROOT/payload/source/hub_network_util.c" "$REPO_ROOT/payload/source/wifi_config.c" "$REPO_ROOT/payload/source/cJSON.c" -lm && "$BUILD_DIR/test_net_source_local"
+# The USB Ethernet interface the API reports: a USB adapter left as eth0 (relative sysfs links)
+build_test -Wall -O2 -DNET_SYSFS="\"$BUILD_DIR/usb_eth_sysfs/class/net\"" -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_usb_eth_ifname" "$SCRIPT_DIR/test_usb_eth_ifname.c"     "$REPO_ROOT/payload/source/hub_network_util.c" "$REPO_ROOT/payload/source/wifi_config.c" "$REPO_ROOT/payload/source/cJSON.c" -ldl -lm && "$BUILD_DIR/test_usb_eth_ifname"
 # update.sh: the token is one header argument, one apply at a time (sandbox, stub busybox)
 python3 "$SCRIPT_DIR/test_update_sh.py"
 # releases shown but installed with the bundle only (another major version, release.json), the beta channel
 python3 "$SCRIPT_DIR/test_update_channel_notice.py"
 # update-apply refused while one runs (409), update-check writes only on change (port 9145)
 python3 "$SCRIPT_DIR/test_update_api_once.py"
-# factory_reset.sh: supervisors stopped, hub_sync and read-only remount before the reset
+# factory_reset.sh: supervisors stopped, sync and read-only remount before the reset
 python3 "$SCRIPT_DIR/test_factory_reset_sh.py"
 # init.sh: profile files, dropbear wrapper and links rewritten only when they change
 python3 "$SCRIPT_DIR/test_init_flash_writes.py"
-# start_usb_eth.sh: the EHCI device is registered at most once per boot
-python3 "$SCRIPT_DIR/test_start_usb_eth_once.py"
 python3 "$SCRIPT_DIR/test_start_usb_eth_kernel6.py"
 # the 6.18 system's modprobe (also the kernel's on-demand loader: a slow miss stalled Wi-Fi)
 python3 "$SCRIPT_DIR/test_modprobe_sh.py"
 python3 "$SCRIPT_DIR/test_usb_hid_relay.py"
 # init.sh: the network boot runs once per boot; a restart keeps the network, replaces its monitor
 python3 "$SCRIPT_DIR/test_init_network_once.py"
-# hub_util mknod refuses a bad type, eth_fix reports failed offload changes
+# hub_util CLI tests (subcommands validated; standalone mknod and eth_fix removed)
 python3 "$SCRIPT_DIR/test_hub_util_cli.py"

@@ -3,6 +3,7 @@
 #include "rf_keymap.h"
 #include "rf_button_list.h"
 #include "hub_key_channel.h"
+#include "hub_log.h"
 #include <stdio.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -656,7 +657,7 @@ static void run_remote_button(uint8_t slot, const char *button_name, const char 
         pthread_mutex_unlock(&g_map_lock);
 
         if (matched_cmd_buf[0]) {
-            printf("[*] RF Dispatch Device Button Map: %s -> dev=%s cmd=%s action=%s\n",
+            RF_LOG(LOG_LEVEL_DEV, "[*] RF Dispatch Device Button Map: %s -> dev=%s cmd=%s action=%s\n",
                    button_name, matched_dev, matched_cmd_buf, action_state ? action_state : "press");
             snprintf(out_dev, out_dev_len, "%s", matched_dev);
             snprintf(out_cmd, out_cmd_len, "%s", matched_cmd_buf);
@@ -692,7 +693,7 @@ static void run_remote_button(uint8_t slot, const char *button_name, const char 
             }
             pthread_mutex_unlock(&g_rf_devices_lock);
             if (cmd_copy[0]) {
-                printf("[*] RF Dispatch Device Button Match: %s -> dev=%s cmd=%s action=%s\n",
+                RF_LOG(LOG_LEVEL_DEV, "[*] RF Dispatch Device Button Match: %s -> dev=%s cmd=%s action=%s\n",
                        button_name, dev_id, cmd_copy, action_state ? action_state : "press");
                 snprintf(out_dev, out_dev_len, "%s", dev_id);
                 snprintf(out_cmd, out_cmd_len, "%s", cmd_copy);
@@ -709,7 +710,7 @@ static void run_remote_button(uint8_t slot, const char *button_name, const char 
         held_key_t *h = held_for_frame_unlocked(slot, button_name, ts_ms);
         if (h) {
             if (h->dev[0] && h->cmd[0]) {
-                printf("[*] RF Dispatch: IR/BT send -> dev=%s cmd=%s action=%s\n", h->dev, h->cmd, action_state);
+                HUB_LOG_DEV("RF Dispatch: IR/BT send -> dev=%s cmd=%s action=%s", h->dev, h->cmd, action_state);
                 snprintf(out_dev, out_dev_len, "%s", h->dev);
                 snprintf(out_cmd, out_cmd_len, "%s", h->cmd);
             }
@@ -830,7 +831,7 @@ static void run_remote_button(uint8_t slot, const char *button_name, const char 
     pthread_mutex_unlock(&g_map_lock);
 
     if (sends) {
-        printf("[*] RF Dispatch: IR/BT send -> dev=%s cmd=%s action=%s\n", dev_id_buf, cmd_buf, action_state ? action_state : "press");
+        HUB_LOG_DEV("RF Dispatch: IR/BT send -> dev=%s cmd=%s action=%s", dev_id_buf, cmd_buf, action_state ? action_state : "press");
         snprintf(out_dev, out_dev_len, "%s", dev_id_buf);
         snprintf(out_cmd, out_cmd_len, "%s", cmd_buf);
     } else if (is_press && (strcmp(act_type_buf, "activity_start") == 0 || strcmp(act_type_buf, "change_activity") == 0) && target_act_id_buf[0]) {
@@ -1020,7 +1021,7 @@ void enqueue_remote_button(uint8_t slot, const char *name, const char *action, c
             i = (i + 1) % RF_QUEUE_SIZE;
         }
         if (purged > 0) {
-            printf("[*] Purged %d queued hold repeats on release of %s\n", purged, name ? name : "");
+            RF_LOG(LOG_LEVEL_DEV, "[*] Purged %d queued hold repeats on release of %s\n", purged, name ? name : "");
         }
     }
     int next = (g_rf_q_head + 1) % RF_QUEUE_SIZE;
@@ -1154,13 +1155,13 @@ void handle_companion_packet(const uint8_t *pkt, size_t len) {
     pthread_mutex_lock(&s_companion_lock);
     uint64_t now_ms = get_monotonic_ms();
 
-    printf("[*] Companion RX (slot=%d sub=0x%02X): raw=[%02X %02X %02X %02X %02X %02X %02X] -> key=0x%04X\n",
+    RF_LOG(LOG_LEVEL_DEBUG, "[*] Companion RX (slot=%d sub=0x%02X): raw=[%02X %02X %02X %02X %02X %02X %02X] -> key=0x%04X\n",
            slot, sub_id, pkt[0], pkt[1], pkt[2], pkt[3], pkt[4], (len > 5 ? pkt[5] : 0), (len > 6 ? pkt[6] : 0), key_code);
 
     if (key_code == 0) {
         if (s_companion_state[sidx].current_key != 0) {
             uint64_t held_ms = now_ms - s_companion_state[sidx].press_start_ms;
-            printf("[*] Companion button RELEASE: slot=%d name=%s (held %llums, hold_sent=%d)\n",
+            RF_LOG(LOG_LEVEL_DEV, "[*] Companion button RELEASE: slot=%d name=%s (held %llums, hold_sent=%d)\n",
                    slot, s_companion_state[sidx].current_name, (unsigned long long)held_ms, s_companion_state[sidx].hold_sent);
             enqueue_remote_button(slot, s_companion_state[sidx].current_name, "release", NULL);
             s_companion_state[sidx].current_key = 0;
@@ -1182,7 +1183,7 @@ void handle_companion_packet(const uint8_t *pkt, size_t len) {
         s_companion_state[sidx].last_repeat_ms = now_ms;
         s_companion_state[sidx].hold_sent = false;
 
-        printf("[*] Companion button PRESS: slot=%d code=0x%04X name=%s\n", slot, key_code, name);
+        RF_LOG(LOG_LEVEL_DEV, "[*] Companion button PRESS: slot=%d code=0x%04X name=%s\n", slot, key_code, name);
         enqueue_remote_button(slot, name, "press", NULL);
     } else {
         if (now_ms - s_companion_state[sidx].press_start_ms >= 350) {
@@ -1270,7 +1271,7 @@ void dispatch_device_command_to_webui(const char *payload) {
     char body[512], e_dev[192], e_cmd[192];
     snprintf(body, sizeof(body), "{\"deviceId\":\"%s\",\"command\":\"%s\"}",
              json_esc(e_dev, sizeof(e_dev), dev), json_esc(e_cmd, sizeof(e_cmd), cmd));
-    printf("[*] RF Dispatch Device Cmd: dev=%s cmd=%s\n", dev, cmd);
+    RF_LOG(LOG_LEVEL_DEV, "[*] RF Dispatch Device Cmd: dev=%s cmd=%s\n", dev, cmd);
     http_post_local(WEBUI_PORT, "/api/ir-send", body);
 }
 

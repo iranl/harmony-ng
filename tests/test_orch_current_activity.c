@@ -13,6 +13,7 @@
 
 /* Stubs for what orchestrator.c calls; none of them runs in this test */
 int g_dry_run = 0;
+int g_log_level = 1;
 int hw_device_command_transport_off(const char *target, int match_mode, const char *command) { (void)target; (void)match_mode; (void)command; return 0; }
 int hw_device_command_is_bt(const char *target, int match_mode, const char *command) { (void)target; (void)match_mode; (void)command; return 0; }
 const cJSON *config_store_activities_acquire(cfg_snap_t **snap) { *snap = NULL; return NULL; }

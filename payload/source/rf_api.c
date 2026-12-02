@@ -7,6 +7,7 @@
 #include "rf_pairing.h"
 #include "rf_config_push.h"
 #include "atomic_file.h"
+#include "hub_log.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -496,17 +497,22 @@ void *api_server_worker(void *arg) {
                     write(cli, res, rlen);
                 }
             } else if (route_is(buf, "GET /api/rf/log-level") || route_is(buf, "POST /api/rf/log-level")) {
-                char lv[8];
-                if (query_param(buf, "level", lv, sizeof(lv))) {
-                    int lvl = atoi(lv);
-                    if (lvl >= 0 && lvl <= 3) {
+                /* POST applies a level until hub_rf restarts; hub_daemon saves the level (hub_log.h) */
+                char lv[16];
+                int bad = 0;
+                if (route_is(buf, "POST /api/rf/log-level") && query_param(buf, "level", lv, sizeof(lv))) {
+                    int lvl = hub_log_parse_level(lv);
+                    if (lvl >= 0) {
                         g_log_level = lvl;
                         g_debug_logging = (g_log_level >= LOG_LEVEL_DEBUG);
+                    } else {
+                        bad = 1;
                     }
                 }
-                char res[128];
+                char res[160];
                 int rlen = snprintf(res, sizeof(res),
-                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{\"log_level\":%d,\"ok\":true}", g_log_level);
+                    "HTTP/1.1 %s\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{\"log_level\":%d,\"ok\":%s}",
+                    bad ? "400 Bad Request" : "200 OK", g_log_level, bad ? "false" : "true");
                 write(cli, res, rlen);
             } else if (layer_route) {
                 /* The key layers (rf_keymap.h): POST ?slot=N&on=0|1[&name=] turns one off, or on in

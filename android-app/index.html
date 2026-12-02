@@ -1359,6 +1359,12 @@
                   <button type="button" id="btnCurDevBtStartPair" class="btn btn-xs btn-primary" style="flex: 1;" data-i18n="pair_bt_device_btn">Pair
                     Bluetooth Device</button>
                 </div>
+                <div id="curDevBtPairPages" style="display: flex; gap: 10px; flex-wrap: wrap; align-items: center;" title="Pages the host gets" data-i18n-title="bt_pages_hint">
+            <span class="mini muted" data-i18n="bt_pages_label">Pages:</span>
+            <label class="mini" style="display: inline-flex; align-items: center; gap: 3px;"><input type="checkbox" data-bt-page="keyboard" checked><span data-i18n="bt_page_keyboard">Keyboard</span></label>
+            <label class="mini" style="display: inline-flex; align-items: center; gap: 3px;"><input type="checkbox" data-bt-page="media" checked><span data-i18n="bt_page_media">Remote/media keys</span></label>
+            <label class="mini" style="display: inline-flex; align-items: center; gap: 3px;"><input type="checkbox" data-bt-page="mouse" checked><span data-i18n="bt_page_mouse">Mouse</span></label>
+          </div>
 
                 <!-- Link to Known Hosts Dropdown (if any already paired to hub) -->
                 <div id="curDevBtKnownHostRow" style="display: none; align-items: center; gap: 6px; margin-top: 4px;">
@@ -2246,6 +2252,12 @@
           <button id="btDisconnBtn" type="button" class="btn btn-sm btn-danger" style="display: none; flex-shrink: 0;"
             data-i18n="disconnect_all">Disconnect All</button>
         </div>
+          <div id="btPairPages" style="display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-top: 6px;" title="Pages the host gets" data-i18n-title="bt_pages_hint">
+            <span class="mini muted" data-i18n="bt_pages_label">Pages:</span>
+            <label class="mini" style="display: inline-flex; align-items: center; gap: 3px;"><input type="checkbox" data-bt-page="keyboard" checked><span data-i18n="bt_page_keyboard">Keyboard</span></label>
+            <label class="mini" style="display: inline-flex; align-items: center; gap: 3px;"><input type="checkbox" data-bt-page="media" checked><span data-i18n="bt_page_media">Remote/media keys</span></label>
+            <label class="mini" style="display: inline-flex; align-items: center; gap: 3px;"><input type="checkbox" data-bt-page="mouse" checked><span data-i18n="bt_page_mouse">Mouse</span></label>
+          </div>
         <div id="btPairHelp" class="help" style="margin-top: 6px;" data-i18n="bt_pair_target_hint">Select target device, click Start Pairing Mode, then
           open Bluetooth settings on your host device and choose Harmony.</div>
         <div id="btPinBox" style="display: none; margin-top: 10px; padding: 10px; border: 1px solid var(--accent); border-radius: var(--radius-sm);">
@@ -2629,6 +2641,7 @@
               </select>
             </div>
             <div style="display: flex; gap: 8px; align-items: flex-end;">
+              <button id="b25ClearMapBtn" type="button" class="btn btn-sm btn-danger" data-i18n="clear_remote_map_btn">Clear Map</button>
               <button id="b25SaveAllBtn" type="button" class="btn btn-sm btn-primary" data-i18n="save_all_mappings">Save
                 All Mappings</button>
             </div>
@@ -3167,6 +3180,7 @@
             <div style="display: flex; gap: 8px; align-items: flex-end; flex-wrap: wrap;">
               <button id="rfCopySlotMappingBtn" type="button" class="btn btn-sm btn-outline" style="display: none;" data-i18n="copy_mappings_btn">📋
                 Copy Mappings</button>
+              <button id="remoteClearMapBtn" type="button" class="btn btn-sm btn-danger" data-i18n="clear_remote_map_btn">Clear Map</button>
               <button id="remoteSaveAllBtn" type="button" class="btn btn-sm btn-primary" data-i18n="save_all_hub">Save
                 All
                 to Hub</button>
@@ -4552,18 +4566,21 @@ harmony_send_command:
         </details>
       </div>
 
-      <!-- Debug Logging Card -->
+      <!-- Logging Level Card -->
       <div class="card" style="margin-bottom: 14px;">
-        <h3 style="font-size: 15px; margin-bottom: 6px;" data-i18n="debug_logging">Debug Logging</h3>
-        <div class="help" data-i18n="verbose_debug_logging_desc">Enable verbose debug logging (raw BLE GATT packet notifications, HID report dumps) in /tmp
-          logs.</div>
+        <h3 style="font-size: 15px; margin-bottom: 6px;" data-i18n="log_level_title">Log Verbosity Level</h3>
+        <div class="help" data-i18n="log_level_desc">Select system log verbosity. Default logs activity switches, links and errors, no line per key. Developer adds a line per key and more details. Debug adds raw packet traces. Back at Default the log is cut to its last 16 KB within 20 s: fetch the log first.</div>
         <form id="systemDebugForm" onsubmit="return false;" style="margin-top: 8px;">
-          <label style="display: flex; align-items: center; gap: 8px; cursor: pointer;">
-            <input type="checkbox" id="sysDebugCheck" name="debugLogging" value="1">
-            <span data-i18n="verbose_debug_log">Enable verbose debug logging</span>
+          <label style="display: flex; flex-direction: column; gap: 6px;">
+            <select id="sysLogLevelSelect" name="logLevel" class="form-control" style="max-width: 320px;">
+              <option value="1" data-i18n="log_level_default">Default (Recommended)</option>
+              <option value="2" data-i18n="log_level_dev">Developer (Diagnostics &amp; Flow)</option>
+              <option value="3" data-i18n="log_level_debug">Debug (Verbose Packet Traces)</option>
+              <option value="0" data-i18n="log_level_quiet">Errors &amp; Warnings Only</option>
+            </select>
           </label>
           <div class="actions" style="margin-top: 10px;">
-            <button id="btnSaveDebug" type="button" class="btn btn-sm btn-primary" data-i18n="save_logging">Save Logging
+            <button id="btnSaveDebug" type="button" class="btn btn-sm btn-primary" disabled data-i18n="save_logging">Save Logging
               Setting</button>
             <span id="sysDebugStatus" class="subtle" style="margin-left: 8px;"></span>
           </div>

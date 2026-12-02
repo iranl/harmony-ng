@@ -18,9 +18,9 @@ mkdir -p "$TMP_DIR" "$REPO_ROOT/payload/bin" "$REPO_ROOT/remote/bin"
 # The date in the banner ("BusyBox v1.36.1 (<date>)") was the only part of the binary that changed
 # from one release build to the next, so every release shipped a "new" busybox. It is fixed here
 # (SOURCE_DATE_EPOCH would not do: BusyBox's kconfig then prints the zone as GMT, not UTC). This
-# date is v3.1.0's: on the v3 line the static MIPS build gives the v3.1.0 binary (md5
-# e002f39105df25fc5406be16c69ac0fd). Change it only together with BB_VER or the configuration.
-BB_BUILD_STAMP="2026-11-28 16:37:47 UTC"
+# date is for the v4.0.0 kernel 6 line (deterministic builds with applet pruning). Change it only
+# together with BB_VER or the configuration.
+BB_BUILD_STAMP="2026-11-30 08:00:00 UTC"
 
 # pin_build_stamp: in an unpacked source tree (current directory), stop the build if it fails
 pin_build_stamp() {
@@ -124,19 +124,24 @@ build_mips() {
                CONFIG_POWERTOP CONFIG_FACTOR CONFIG_VOLNAME CONFIG_HEXEDIT CONFIG_MICROCOM CONFIG_RPM2CPIO CONFIG_CPIO \
                CONFIG_RUNSV CONFIG_RUNSVDIR CONFIG_SV CONFIG_SVLOGD CONFIG_RUN_INIT CONFIG_PIVOT_ROOT CONFIG_LINUX32 CONFIG_LINUX64 CONFIG_LINUXRC \
                CONFIG_FALLOCATE CONFIG_SHRED CONFIG_I2CGET CONFIG_I2CSET CONFIG_I2CDETECT CONFIG_I2CDUMP CONFIG_I2CTRANSFER CONFIG_DUMPLEASES \
-               CONFIG_TUNCTL CONFIG_IPRULE CONFIG_BRCTL \
+               CONFIG_TUNCTL CONFIG_IPRULE \
                CONFIG_BEEP CONFIG_WALL CONFIG_MESG CONFIG_CAL \
+               CONFIG_ED CONFIG_MAN CONFIG_HUSH CONFIG_BZIP2 CONFIG_BUNZIP2 CONFIG_BZCAT \
+               CONFIG_UNXZ CONFIG_XZ CONFIG_XZCAT CONFIG_UNLZMA CONFIG_LZMA CONFIG_LZOP CONFIG_LZCAT \
+               CONFIG_TRACEROUTE CONFIG_TRACEROUTE6 CONFIG_PSCAN CONFIG_TCPSVD CONFIG_UDPSVD CONFIG_UBIUPDATEVOL \
+               CONFIG_OPENVT CONFIG_FGCONSOLE CONFIG_CHVT CONFIG_SETKEYCODES CONFIG_MKFS_MINIX CONFIG_MKE2FS \
+               CONFIG_FATATTR CONFIG_BLKDISCARD CONFIG_NANDDUMP CONFIG_NANDWRITE CONFIG_SSL_CLIENT \
+               CONFIG_ACPID CONFIG_BOOTCHARTD CONFIG_CHATTR CONFIG_LSATTR CONFIG_DIFF CONFIG_PATCH \
+               CONFIG_NBDCLIENT \
                CONFIG_READPROFILE CONFIG_RTCWAKE CONFIG_SCRIPT CONFIG_SCRIPTREPLAY; do
         # Text tools (od, split, tac, paste, nl, comm, fold, cksum, sum, truncate, expand,
         # unexpand, shuf) stay: about 20 KB together, and plugin shell scripts may use them.
         sed -i "s/^${opt}=y/# ${opt} is not set/" .config
     done
     CROSS="mips-buildroot-linux-uclibc-"
-    if ! command -v "${CROSS}gcc" >/dev/null 2>&1; then
-        echo "[!] ${CROSS}gcc not found. Extract the Bootlin mips32--uclibc--stable toolchain into build/toolchains/." >&2
-        exit 1
-    fi
-    scripts/kconfig/conf -D .config Config.in
+    sed -i 's/.*CONFIG_SH_IS_ASH.*/CONFIG_SH_IS_ASH=y/' .config
+    sed -i 's/.*CONFIG_BASH_IS_NONE.*/CONFIG_BASH_IS_NONE=y/' .config
+    scripts/kconfig/conf -D .config Config.in < /dev/null
 
     make -j"$(nproc)" CROSS_COMPILE="$CROSS" busybox
     "${CROSS}strip" busybox

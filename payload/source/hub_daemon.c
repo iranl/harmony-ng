@@ -24,6 +24,9 @@
 #include "harmony_version.h"
 #include "wifi_config.h"
 #include "http_util.h"
+#include "hub_log.h"
+
+int g_log_level = LOG_LVL_DEFAULT;
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -221,9 +224,11 @@ int main(int argc, char **argv) {
 
     write_pid();
 
-    printf("=========================================\n");
-    printf("   hub_daemon — Unified Harmony Hub      \n");
-    printf("=========================================\n");
+    g_log_level = hub_log_read_saved_level();
+
+    HUB_LOG_NOTICE("=========================================");
+    HUB_LOG_NOTICE("   hub_daemon — Unified Harmony Hub (level: %s)", hub_log_level_name(g_log_level));
+    HUB_LOG_NOTICE("=========================================");
 
     /* 1. Hardware, Config Store & Orchestrator Core */
     config_store_init();
@@ -250,7 +255,7 @@ int main(int argc, char **argv) {
     apply_hub_settings(&settings);
     if (settings.dry_run) g_dry_run = 1;
     if (g_dry_run) {
-        printf("[!] DRY-RUN MODE ACTIVE: All physical IR, BT, and MQTT outputs will be simulated\n");
+        HUB_LOG_WARN("DRY-RUN MODE ACTIVE: All physical IR, BT, and MQTT outputs will be simulated");
     }
 
     hub_events_init();
@@ -258,8 +263,8 @@ int main(int argc, char **argv) {
     ir_i2s_init();
     ir_i2s_set_capture_state_listener(hub_cmd_ir_capture_state_changed, NULL);
     orch_set_progress_callback(on_orch_progress, NULL);
-    printf("[+] Hardware core & Activity Orchestrator initialized (current: %s)\n",
-           orch_get_current_activity());
+    HUB_LOG_NOTICE("Hardware core & Activity Orchestrator initialized (current: %s)",
+               orch_get_current_activity());
 
     /* 2. Web & WebSocket Server */
     ws_server_init();
@@ -288,7 +293,7 @@ int main(int argc, char **argv) {
         fprintf(stderr, "[-] Could not bind HTTP server on port %d: %s\n", port, strerror(errno));
         return 1;
     }
-    printf("[+] HTTP & WebSocket server listening on port %d\n", port);
+    HUB_LOG_NOTICE("HTTP & WebSocket server listening on port %d", port);
 
     /* mDNS responder (_harmony-ng._tcp), on this loop; mdns_enabled in the settings */
     if (hub_mdns_init(mdns_port) != 0) {
@@ -308,7 +313,7 @@ int main(int argc, char **argv) {
     /* 4. Plugin Lifecycle Manager */
     plugin_mgr_init();
 
-    printf("[+] Entering master non-blocking event loop...\n");
+    HUB_LOG_NOTICE("Entering master non-blocking event loop...");
 
     /* A key held when the previous hub_daemon died (a deploy, the OOM killer) stays pressed on
      * the Bluetooth host: release everything once hub_btstack takes the pipe (it may start
@@ -374,7 +379,7 @@ int main(int argc, char **argv) {
             bt_release_last = time(NULL);
             if (hw_bt_release_all() == 0) {
                 bt_release_done = 1;
-                printf("[*] BT: release-all sent to hub_btstack after start\n");
+                HUB_LOG_INFO("BT: release-all sent to hub_btstack after start");
             } else if (++bt_release_tries >= 60) {
                 bt_release_done = 1;
             }
@@ -415,7 +420,7 @@ int main(int argc, char **argv) {
         }
     }
 
-    printf("\n[*] Shutting down hub_daemon...\n");
+    HUB_LOG_NOTICE("Shutting down hub_daemon...");
     plugin_mgr_shutdown();
     orch_cancel();
     hub_mdns_shutdown();
@@ -428,6 +433,6 @@ int main(int argc, char **argv) {
     hub_mqtt_shutdown();
     unlink(HARMONY_PID_FILE);
 
-    printf("[+] Shutdown complete.\n");
+    HUB_LOG_NOTICE("Shutdown complete.");
     return 0;
 }

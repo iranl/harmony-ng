@@ -158,7 +158,8 @@ export class HarmonyAppRemotesRf extends HarmonyAppRemotesScreen {
   renderRfSlotCard(st, n) {
       const s = (st.slots && st.slots.find(s => s.slot === n)) || { active: false, address: null, rf_address: null };
       const addr = (s && (s.address || s.rf_address)) || '';
-      const active = Boolean(s.active && addr && addr !== 'None' && addr !== '00000000');
+      const hasValidAddr = Boolean(addr && addr !== 'None' && addr !== '00000000');
+      const active = Boolean(s.active || hasValidAddr || (s.sw_version && s.sw_version !== 'unknown' && s.sw_version !== 'N/A'));
       const isNonLinux = active && (
         s.model === 'smart_control' ||
         s.model === 'companion' ||

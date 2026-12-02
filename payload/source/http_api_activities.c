@@ -708,10 +708,9 @@ int http_api_activities_handle(int client_fd, const char *method, const char *cl
                         cJSON_AddItemToArray(acts, matched);
                     }
 
-                    if (config_store_save_activities(root) == 0) {
+                    if ((save_failed = config_store_save_activities(root)) == 0) {
                         success = 1;
                     } else {
-                        save_failed = 1;
                         cJSON_Delete(root);
                     }
                 } else {
@@ -733,8 +732,8 @@ int http_api_activities_handle(int client_fd, const char *method, const char *cl
         cJSON *resp = cJSON_CreateObject();
         cJSON_AddBoolToObject(resp, "ok", success);
         cJSON_AddStringToObject(resp, "message", success ? "Activity saved successfully" : "Failed to save activity");
-        if (save_failed) cJSON_AddStringToObject(resp, "error", "Could not save the activities (flash full?)");
-        send_cjson_resp(client_fd, success ? 200 : (save_failed ? 500 : 400), resp);
+        if (save_failed) cJSON_AddStringToObject(resp, "error", config_store_save_error(save_failed, "activities"));
+        send_cjson_resp(client_fd, success ? 200 : (save_failed ? config_store_save_http_code(save_failed) : 400), resp);
         cJSON_Delete(resp);
         close(client_fd);
         return 1;
@@ -849,6 +848,7 @@ int http_api_activities_handle(int client_fd, const char *method, const char *cl
     if (strcmp(clean_path, "/api/activity-delete") == 0 && strcmp(method, "POST") == 0) {
         cJSON *params = parse_request_params(body);
         int success = 0;
+        int save_rc = 0; /* activities.json could not be written (config_store_save_activities) */
         if (params) {
             cJSON *p_id = cJSON_GetObjectItemCaseSensitive(params, "id");
             if (p_id) {
@@ -881,7 +881,7 @@ int http_api_activities_handle(int client_fd, const char *method, const char *cl
                             else if (jid && cJSON_IsString(jid)) strncpy(item_id, jid->valuestring, sizeof(item_id) - 1);
                             if (strcmp(item_id, act_id_str) == 0) {
                                 cJSON_DeleteItemFromArray(acts, i);
-                                if (config_store_save_activities(root) == 0) {
+                                if ((save_rc = config_store_save_activities(root)) == 0) {
                                     root = NULL;
                                     success = 1;
                                 }
@@ -899,7 +899,8 @@ int http_api_activities_handle(int client_fd, const char *method, const char *cl
         }
         cJSON *resp = cJSON_CreateObject();
         cJSON_AddBoolToObject(resp, "ok", success);
-        send_cjson_resp(client_fd, 200, resp);
+        if (save_rc) cJSON_AddStringToObject(resp, "error", config_store_save_error(save_rc, "activities"));
+        send_cjson_resp(client_fd, save_rc ? config_store_save_http_code(save_rc) : 200, resp);
         cJSON_Delete(resp);
         close(client_fd);
         return 1;

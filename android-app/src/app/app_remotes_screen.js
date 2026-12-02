@@ -681,6 +681,22 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
     }
   }
 
+  async clearAllRemoteMappings() {
+    const slot = this.selectedRemoteSlot || 1;
+    const ok = await showConfirm(
+      tf('clear_slot_mappings_confirm', { slot }, `Clear all button mappings of Remote Slot ${slot}? The Hub keeps its map until you save.`),
+      { title: t('clear_remote_mappings', 'Clear Remote Mappings'), okText: t('clear', 'Clear') }
+    );
+    if (!ok) return;
+
+    // Only the editor's copy: Save All writes it, reloading the slot brings the Hub's map back
+    this.remoteMapData = { activities: {}, devices: {} };
+    this.updateRemoteButtonStates();
+    this.selectRemoteButton(this.remoteSelectedBtn || 'Select', false);
+    this.renderRemoteScreenButtons();
+    showToast(t('remote_map_cleared', 'Mappings cleared in the editor. Save to write the change to the Hub.'), 'info');
+  }
+
   async pushRemoteConfiguration() {
     const btn = document.getElementById('remotePushRemoteBtn');
     try {

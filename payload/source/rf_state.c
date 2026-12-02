@@ -31,7 +31,7 @@ uint8_t g_fw_version = 0;
 volatile bool g_pairing_mode = false;
 volatile bool g_config_push_running = false;
 uint8_t g_config_version = 1;
-int g_log_level = LOG_LEVEL_INFO;
+int g_log_level = LOG_LEVEL_INFO; /* hub_log.h LOG_LVL_DEFAULT */
 int g_debug_logging = 0;
 
 remote_battery_t g_remote_batteries[MAX_PAIRED_REMOTES];
@@ -831,8 +831,9 @@ int http_post_local(int port, const char *endpoint, const char *json_body) {
 int rf_state_version_json(int slot, char *buf, size_t len) {
     if (slot < 1 || slot > MAX_PAIRED_REMOTES || !buf) return -1;
     const remote_version_t *v = &g_remote_versions[slot - 1];
+    const paired_remote_t *p = &g_paired_remotes[slot - 1];
     int n;
-    char extra[80] = "";
+    char extra[128] = "";
     if (v->remote_id[0]) snprintf(extra, sizeof(extra), ",\"remote_id\":\"%s\"", v->remote_id);
     if (v->skin) {
         size_t el = strlen(extra);
@@ -840,6 +841,11 @@ int rf_state_version_json(int slot, char *buf, size_t len) {
     }
     char sent[56] = "";
     if (v->ota_sent[0]) snprintf(sent, sizeof(sent), ",\"ota_sent\":\"%s\"", v->ota_sent);
+    if (p->rf_addr[0] || p->rf_addr[1] || p->rf_addr[2] || p->rf_addr[3]) {
+        size_t el = strlen(extra);
+        snprintf(extra + el, sizeof(extra) - el, ",\"rf_address\":\"%02X%02X%02X%02X\"",
+                 p->rf_addr[0], p->rf_addr[1], p->rf_addr[2], p->rf_addr[3]);
+    }
     n = snprintf(buf, len, "{\"slot\":%d,\"version\":\"%s\",\"config_version\":%d,\"caps\":%d%s%s,\"timestamp\":%ld}\n",
                  slot, v->sw_version, v->config_version, v->caps, extra, sent, (long)time(NULL));
     return (n > 0 && (size_t)n < len) ? n : -1;
@@ -908,11 +914,13 @@ void rf_state_load_version_file(int slot) {
         cJSON *vroot = cJSON_Parse(vbuf);
         if (vroot) {
             remote_version_t *v = &g_remote_versions[slot - 1];
+            paired_remote_t *p = &g_paired_remotes[slot - 1];
             cJSON *jv = cJSON_GetObjectItem(vroot, "version");
             cJSON *jcv = cJSON_GetObjectItem(vroot, "config_version");
             cJSON *jcaps = cJSON_GetObjectItem(vroot, "caps");
             cJSON *jid = cJSON_GetObjectItem(vroot, "remote_id");
             cJSON *jskin = cJSON_GetObjectItem(vroot, "skin");
+            cJSON *jaddr = cJSON_GetObjectItem(vroot, "rf_address");
             cJSON *jsent = cJSON_GetObjectItem(vroot, "ota_sent");
             if (cJSON_IsString(jsent) && strspn(jsent->valuestring, "0123456789.") == strlen(jsent->valuestring))
                 snprintf(v->ota_sent, sizeof(v->ota_sent), "%s", jsent->valuestring);
@@ -921,6 +929,16 @@ void rf_state_load_version_file(int slot) {
             if (jv && cJSON_IsString(jv) && jv->valuestring) snprintf(v->sw_version, sizeof(v->sw_version), "%s", jv->valuestring);
             if (jcv && cJSON_IsNumber(jcv)) v->config_version = (uint8_t)jcv->valueint;
             if (jid && cJSON_IsString(jid) && jid->valuestring) snprintf(v->remote_id, sizeof(v->remote_id), "%s", jid->valuestring);
+            if (jaddr && cJSON_IsString(jaddr) && jaddr->valuestring && strlen(jaddr->valuestring) == 8) {
+                unsigned int a0, a1, a2, a3;
+                if (sscanf(jaddr->valuestring, "%02x%02x%02x%02x", &a0, &a1, &a2, &a3) == 4 ||
+                    sscanf(jaddr->valuestring, "%02X%02X%02X%02X", &a0, &a1, &a2, &a3) == 4) {
+                    p->rf_addr[0] = (uint8_t)a0; p->rf_addr[1] = (uint8_t)a1;
+                    p->rf_addr[2] = (uint8_t)a2; p->rf_addr[3] = (uint8_t)a3;
+                    p->active = true;
+                    if (slot == 1) memcpy(g_paired_addr, p->rf_addr, 4);
+                }
+            }
             cJSON_Delete(vroot);
         }
     }

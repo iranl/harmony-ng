@@ -502,7 +502,7 @@ int http_api_network_handle(int client_fd, const char *method, const char *clean
 
                 if (reboot_after) {
 #ifndef TEST_HARNESS
-                    system("/data/harmony/bin/safe_reboot.sh 2>/dev/null || (killall -9 hub_rf hub_btstack 2>/dev/null; /data/harmony/bin/hub_sync 2>/dev/null; sleep 2; reboot -f) &");
+                    system("/data/harmony/bin/safe_reboot.sh 2>/dev/null || (killall -9 hub_rf hub_btstack 2>/dev/null; sync 2>/dev/null; sleep 2; reboot -f) &");
 #else
                     printf("[*] reboot (test build, not run)\n"); /* never reboot the test host */
 #endif

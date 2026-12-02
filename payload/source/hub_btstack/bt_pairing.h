@@ -24,9 +24,18 @@ extern time_t g_user_scan_end;
 uint16_t get_target_host_hid_cid(void);
 /* BT_PROFILE_* of the host get_target_host_hid_cid() names (keyboard when none) */
 uint8_t target_host_profile(void);
-/* The profile a host paired with, kept in BT_PROFILES_FILE (keyboard: no line) */
+/* BT_PAGE_* that host gets: the pages switched on that its record has (every page when none) */
+uint8_t target_host_pages(void);
+uint8_t host_pages_effective(const host_conn_t *h);
+/* The profile a host paired with, kept in BT_PROFILES_FILE (keyboard with every page: no line;
+ * a keyboard with fewer pages: its pages, "kbd+media") */
 uint8_t host_profile_load(const bd_addr_t addr);
+/* The pages switched on (within the paired ones), and the pages of the record it paired with */
+uint8_t host_pages_load(const bd_addr_t addr);
+uint8_t host_paired_pages_load(const bd_addr_t addr);
+/* Saves the profile with every page */
 void host_profile_save(const bd_addr_t addr, uint8_t profile);
+void host_mode_save(const bd_addr_t addr, uint8_t profile, uint8_t paired, uint8_t pages);
 bool is_any_host_connected(void);
 bool is_host_connected(const bd_addr_t addr);
 bool all_known_hosts_connected(void);
@@ -51,6 +60,9 @@ void forget_classic_host(const bd_addr_t addr);
 void host_open_failed(const bd_addr_t conn_addr, uint16_t cid, uint8_t status);
 void init_known_hosts(void);
 void try_connect_host_addr(const bd_addr_t addr);
+/* The attempt to this host is over (its HID channel opened or failed): when its own records were
+ * served for it, the keyboard with every page is served again (outside pairing mode) */
+void bt_host_sdp_done(const bd_addr_t addr);
 void try_connect_host(void);
 void start_host_reconnect(const bd_addr_t target, int max_attempts);
 void stop_host_reconnect(void);
