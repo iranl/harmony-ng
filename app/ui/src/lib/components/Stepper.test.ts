@@ -1,0 +1,93 @@
+import { render, screen } from '@testing-library/svelte';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it, vi } from 'vitest';
+import Stepper from './Stepper.svelte';
+
+const labels = {
+  label: 'Delay',
+  decrementLabel: 'Decrease delay',
+  incrementLabel: 'Increase delay',
+};
+
+describe('Stepper', () => {
+  it('steps up and down by the step, around a typed number', async () => {
+    const user = userEvent.setup();
+    const onchange = vi.fn();
+
+    render(Stepper, {
+      props: { ...labels, value: 10, min: 0, max: 20, step: 2, onchange },
+    });
+
+    const input = screen.getByRole('spinbutton', { name: 'Delay' });
+    expect(input).toHaveValue(10);
+
+    await user.click(screen.getByRole('button', { name: 'Increase delay' }));
+    expect(input).toHaveValue(12);
+    expect(onchange).toHaveBeenLastCalledWith(12);
+
+    await user.click(screen.getByRole('button', { name: 'Decrease delay' }));
+    expect(input).toHaveValue(10);
+  });
+
+  it('disables the buttons at the bounds', () => {
+    const { unmount } = render(Stepper, { props: { ...labels, value: 0, min: 0, max: 20 } });
+
+    expect(screen.getByRole('button', { name: 'Decrease delay' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Increase delay' })).toBeEnabled();
+
+    unmount();
+
+    render(Stepper, { props: { ...labels, value: 20, min: 0, max: 20 } });
+    expect(screen.getByRole('button', { name: 'Decrease delay' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Increase delay' })).toBeDisabled();
+  });
+
+  it('clamps and snaps a typed value on blur', async () => {
+    const user = userEvent.setup();
+    const onchange = vi.fn();
+
+    render(Stepper, {
+      props: { ...labels, value: 10, min: 0, max: 20, step: 2, onchange },
+    });
+
+    const input = screen.getByRole('spinbutton', { name: 'Delay' });
+    await user.clear(input);
+    await user.type(input, '99');
+    await user.tab();
+
+    expect(input).toHaveValue(20);
+    expect(onchange).toHaveBeenLastCalledWith(20);
+  });
+
+  it('commits a typed value on Enter', async () => {
+    const user = userEvent.setup();
+
+    render(Stepper, { props: { ...labels, value: 0, min: 0, max: 20, step: 2 } });
+
+    const input = screen.getByRole('spinbutton', { name: 'Delay' });
+    await user.clear(input);
+    await user.type(input, '7{Enter}');
+
+    expect(input).toHaveValue(8);
+  });
+
+  it('disables the whole control', () => {
+    render(Stepper, { props: { ...labels, value: 5, disabled: true } });
+
+    expect(screen.getByRole('spinbutton', { name: 'Delay' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Decrease delay' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Increase delay' })).toBeDisabled();
+  });
+
+  it('is reachable with the keyboard', async () => {
+    const user = userEvent.setup();
+
+    render(Stepper, { props: { ...labels, value: 5 } });
+
+    await user.tab();
+    expect(screen.getByRole('button', { name: 'Decrease delay' })).toHaveFocus();
+
+    await user.tab();
+    expect(screen.getByRole('spinbutton', { name: 'Delay' })).toHaveFocus();
+  });
+});
