@@ -93,10 +93,16 @@ class TcpRecorder:
             data = b""
             try:
                 data = c.recv(4096)
+            except OSError:
+                pass
+            # stored before the answer: the Hub answers the test once it has read "OK", and the
+            # check reads got[-1] right then (stored after the answer, a loaded machine ran the
+            # check first and saw the previous payload)
+            self.got.append(data)
+            try:
                 c.sendall(b"OK\r\n")
             except OSError:
                 pass
-            self.got.append(data)
             c.close()
 
 
@@ -190,10 +196,12 @@ def main():
             # dry run: /api/ir-send logs the request
             st, r = hub.http_post("/api/ir-send", {"deviceId": "50", "command": "Power"}, timeout=5)
             check(st == 200, "ir-send to the HTTP device", (st, r))
-            time.sleep(0.3)
-            text = open(log, errors="replace").read()
-            check("[DRY-RUN] HTTP POST http://127.0.0.1:%d/api/Kitchen%%20Light/Power?x=1" % web.server_address[1] in text,
-                  "dry run logs the request")
+            # the send runs after the answer: wait for the line (up to 10 s on a loaded machine)
+            want = "[DRY-RUN] HTTP POST http://127.0.0.1:%d/api/Kitchen%%20Light/Power?x=1" % web.server_address[1]
+            deadline = time.time() + 10
+            while want not in open(log, errors="replace").read() and time.time() < deadline:
+                time.sleep(0.05)
+            check(want in open(log, errors="replace").read(), "dry run logs the request")
 
             # TCP
             tcp_dev = {"id": "51", "name": "Amp", "type": "TCP", "netHost": "127.0.0.1", "netPort": tcp.port,
