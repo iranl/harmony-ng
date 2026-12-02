@@ -21,6 +21,22 @@ DROPBEAR="$REPO_ROOT/remote/bin/dropbearmulti_musl"
 BB_BUILD="$REPO_ROOT/build/tmp/busybox-1.36.1-arm"
 STAGE="${STAGE:-$HOME/kbuild6r/rootfs}"
 
+# Reproducible images, as build/build_kernel6.sh and build_rootfs6.sh: every time stamp is
+# SOURCE_DATE_EPOCH (the caller may set it), else the time of the last commit that changed the
+# remote system's sources. A rebuild of the same sources is then the same image, and
+# tools/install_remote_kernel6.py skips what is already on the remote.
+if [ -z "${SOURCE_DATE_EPOCH:-}" ]; then
+    SOURCE_DATE_EPOCH="$(git -C "$REPO_ROOT" log -1 --format=%ct -- build/kernel6_remote build/kernel6/drivers         build/build_kernel6_remote.sh build/build_rootfs6_remote.sh remote/boot-logo 2>/dev/null || true)"
+    if [ -z "$SOURCE_DATE_EPOCH" ]; then
+        SOURCE_DATE_EPOCH="$(date +%s)"
+        echo "[!] git gave no commit time: the image time stamps are the build time" >&2
+    fi
+fi
+export SOURCE_DATE_EPOCH
+# mksquashfs (squashfs-tools 4.4 and later) takes the file and image times from it; the modes of
+# the files made here do not depend on the builder's umask
+umask 022
+
 if [ -n "${HOST_TOOLS:-}" ]; then
     export PATH="$HOST_TOOLS/usr/bin:$PATH"
 fi
@@ -40,7 +56,7 @@ chmod 700 root
 for d in run log lock tmp; do ln -s volatile/$d var/$d; done
 
 # BusyBox and its applets (paths from its build)
-cp "$BUSYBOX" bin/busybox
+install -m 755 "$BUSYBOX" bin/busybox
 (cd "$BB_BUILD" && make -s busybox.links > /dev/null 2>&1 || true)
 while read -r a; do
     [ -n "$a" ] && [ "$a" != /bin/busybox ] || continue
@@ -52,7 +68,7 @@ done < "$BB_BUILD/busybox.links"
 
 # dropbear (static); host key and root's authorized_keys stay on the data volume, where the stock
 # system keeps them: the SSH fingerprint does not change with the kernel
-cp "$DROPBEAR" usr/sbin/dropbearmulti
+install -m 755 "$DROPBEAR" usr/sbin/dropbearmulti   # 644 in a git checkout
 for a in dropbear dropbearkey scp; do ln -s dropbearmulti usr/sbin/$a; done
 ln -s /mnt/data/etc/dropbear etc/dropbear
 ln -s /mnt/data/home/root home/root
@@ -81,6 +97,11 @@ done
 
 # kernel modules
 tar -xzf "$OUT/kernel6-remote-modules.tgz" -C lib/modules
+
+# every program must be executable (a Windows-mounted tree shows all files as executable and
+# hides a missing bit; a release builds from a checkout)
+bad=$(find . -type f ! -name '*.ko' ! -perm -u+x -exec sh -c 'head -c 4 "$1" | grep -q "ELF" && echo "$1"' _ {} \;)
+[ -z "$bad" ] || { echo "Error: not executable: $bad" >&2; exit 1; }
 
 mksquashfs "$STAGE" "$OUT/harmony-remote-rootfs.sqfs" -noappend -comp xz -all-root -quiet
 echo "harmony-remote-rootfs.sqfs: $(stat -c %s "$OUT/harmony-remote-rootfs.sqfs") bytes"
