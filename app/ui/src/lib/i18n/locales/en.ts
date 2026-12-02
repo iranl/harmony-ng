@@ -22,11 +22,29 @@ const en = {
     turn_off: 'Turn off',
     fix_it: 'Fix it',
   },
+  app: {
+    name: 'Harmony-NG',
+    loading: 'Loading…',
+  },
   nav: {
     remote: 'Remote',
     activities: 'Activities',
     devices: 'Devices',
     settings: 'Settings',
+    primary: 'Primary',
+    not_found: 'Page not found',
+    not_found_body: 'The address does not match a screen.',
+    open_remote: 'Open Remote',
+    route_error: 'This screen could not be loaded.',
+  },
+  screen: {
+    activity_editor: 'Edit activity',
+    device: 'Device',
+    device_commands: 'Commands',
+    settings_section: 'Settings',
+    remote_settings: 'Remote',
+    gallery: 'Component gallery',
+    placeholder: 'This screen arrives in a later lot.',
   },
   actions: {
     save: 'Save',
@@ -46,6 +64,7 @@ const en = {
   },
   errors: {
     generic: 'Something went wrong: {error}',
+    hub_unreachable: 'Hub unreachable',
   },
 };
 

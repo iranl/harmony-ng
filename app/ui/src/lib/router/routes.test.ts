@@ -1,0 +1,151 @@
+import { describe, expect, it } from 'vitest';
+import { galleryEnabled, notFoundRoute, redirects, resolvePath, routes } from './routes';
+
+function routeNamed(name: string) {
+  const route = routes.find((candidate) => candidate.name === name);
+  if (route === undefined) {
+    throw new Error(`Route ${name} is missing from the table`);
+  }
+  return route;
+}
+
+describe('route table', () => {
+  it('resolves the four tab routes', () => {
+    for (const tab of ['remote', 'activities', 'devices', 'settings'] as const) {
+      const resolution = resolvePath(`/${tab}`);
+      expect(resolution.kind).toBe('route');
+      if (resolution.kind === 'route') {
+        expect(resolution.route.name).toBe(tab);
+        expect(resolution.params).toEqual({});
+      }
+    }
+  });
+
+  it('resolves deep routes and their parameters', () => {
+    const cases = [
+      ['/activities/sunset/edit', 'activity-editor', { id: 'sunset' }],
+      ['/devices/tv-1', 'device', { id: 'tv-1' }],
+      ['/devices/tv-1/commands', 'device-commands', { id: 'tv-1' }],
+      ['/settings/network', 'settings-section', { section: 'network' }],
+      ['/settings/remotes/2', 'remote-settings', { slot: '2' }],
+    ] as const;
+
+    for (const [path, name, params] of cases) {
+      const resolution = resolvePath(path);
+      expect(resolution.kind).toBe('route');
+      if (resolution.kind === 'route') {
+        expect(resolution.route.name).toBe(name);
+        expect(resolution.params).toEqual(params);
+      }
+    }
+  });
+
+  it('ignores a trailing slash and a query string', () => {
+    const resolution = resolvePath('#/devices/tv-1/?tab=remote');
+    expect(resolution.kind).toBe('route');
+    if (resolution.kind === 'route') {
+      expect(resolution.route.name).toBe('device');
+    }
+  });
+
+  it('resolves the not-found screen', () => {
+    const resolution = resolvePath('/does-not-exist');
+    expect(resolution).toEqual({ kind: 'not-found', path: '/does-not-exist' });
+    expect(notFoundRoute.load).toBeTypeOf('function');
+  });
+
+  it('keeps a parent address on every sub-page', () => {
+    for (const route of routes.filter((candidate) => candidate.subPage === true)) {
+      expect(route.parent).toBeDefined();
+    }
+  });
+
+  it('exposes the gallery only in development and test builds', () => {
+    expect(galleryEnabled).toBe(true);
+    expect(routeNamed('gallery').pattern).toBe('/dev/gallery');
+  });
+});
+
+describe('legacy android-app views', () => {
+  const views = [
+    ['activities', '/activities'],
+    ['activity-remote', '/remote'],
+    ['backup', '/settings/backup'],
+    ['bluetooth', '/settings/bluetooth'],
+    ['bt-keyboard', '/remote'],
+    ['control', '/devices'],
+    ['hubs', '/settings/hubs'],
+    ['ir', '/devices'],
+    ['lab', '/devices'],
+    ['mqtt', '/settings/integrations'],
+    ['network', '/settings/network'],
+    ['overview', '/settings/system'],
+    ['plugins', '/settings/plugins'],
+    ['remotes', '/settings/remotes'],
+    ['rf-remote', '/settings/remotes'],
+    ['system', '/settings/system'],
+  ] as const;
+
+  it.each(views)('opens the bare hash #%s at %s', (view, target) => {
+    const resolution = resolvePath(`#${view}`);
+
+    // `#activities` is already the new route: there is nothing to redirect.
+    if (view === 'activities') {
+      expect(resolution.kind).toBe('route');
+      if (resolution.kind === 'route') {
+        expect(resolution.route.name).toBe('activities');
+        expect(resolution.route.pattern).toBe(target);
+      }
+      return;
+    }
+
+    expect(resolution).toEqual({ kind: 'redirect', to: target });
+  });
+
+  it('documents the legacy activities view even though its path did not change', () => {
+    expect(redirects.some((redirect) => redirect.from === '/activities')).toBe(true);
+  });
+});
+
+describe('legacy redirects', () => {
+  it.each([
+    ['/', '/remote'],
+    ['/setup', '/settings'],
+    ['/setup/activities', '/activities'],
+    ['/setup/devices-studio', '/devices'],
+    ['/setup/mqtt', '/settings/integrations'],
+    ['/mqtt', '/settings/integrations'],
+  ])('redirects %s to %s', (from, to) => {
+    expect(resolvePath(from)).toEqual({ kind: 'redirect', to });
+  });
+
+  it('documents why every redirect exists', () => {
+    for (const redirect of redirects) {
+      expect(redirect.reason.length).toBeGreaterThan(0);
+    }
+  });
+});
+
+describe('lazy loading', () => {
+  it.each([
+    ['remote', 'RemoteScreen'],
+    ['activities', 'ActivitiesScreen'],
+    ['devices', 'DevicesScreen'],
+    ['settings', 'SettingsScreen'],
+  ])('loads the %s tab on demand', async (name) => {
+    const route = routeNamed(name);
+    expect(route.load).toBeTypeOf('function');
+
+    const module = await route.load();
+    expect(module.default).toBeTruthy();
+  });
+
+  it('gives each tab its own component', async () => {
+    const tabs = ['remote', 'activities', 'devices', 'settings'];
+    const components = await Promise.all(
+      tabs.map(async (name) => (await routeNamed(name).load()).default),
+    );
+
+    expect(new Set(components).size).toBe(tabs.length);
+  });
+});
