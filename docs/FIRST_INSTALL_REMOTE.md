@@ -221,6 +221,48 @@ the remote again (section 2).
 
 ---
 
+## 8. Linux 6.18 Kernel (Elite 950, Experimental)
+
+The Elite can run a Linux 6.18 kernel with its own small root file system instead of the stock
+2.6.37 one. Harmony-NG (`/data`) stays as it is. The switch changes only the `kernel` UBI volume
+and adds `kernel6/` to the data volume. The stock kernel's second copy (`kernel2`) and the stock
+system files stay untouched. Install Harmony-NG first (section 4): the tools use its `/data/busybox`.
+
+The release bundle (`harmony-remote-v*.zip`) has the built system in `kernel6/`: run
+`python tools/install_remote_kernel6.py` from the unpacked bundle and skip the build.
+
+Build (WSL or Linux):
+
+```bash
+bash build/build_busybox.sh arm                  # remote/bin/busybox (static)
+HOST_TOOLS=$HOME/kbuild6/tools bash build/build_kernel6_remote.sh
+HOST_TOOLS=$HOME/kbuild6/tools bash build/build_rootfs6_remote.sh
+```
+
+Install or update, with the remote on USB (192.168.2.1):
+
+```bash
+python tools/install_remote_kernel6.py
+```
+
+On the stock kernel it first backs up every UBI volume to `backups/remote-<date>/` (about 120 MB,
+roughly 20 minutes over USB), then copies the files and writes the kernel. On 6.18 it updates
+the kernel and root file system. It waits until the remote is back on 6.18. If the kernel write
+fails, keep the remote plugged in and run it again (`--no-backup` when the backup of that run is
+complete).
+
+Back to the stock kernel:
+
+```bash
+python tools/rollback_remote_kernel6.py --backup backups/remote-<date>
+# without a backup: the remote's own stock kernel2
+python tools/rollback_remote_kernel6.py --kernel2
+```
+
+Add `--remove-files` to delete `kernel6/` from the data volume once the stock system is back.
+
+---
+
 
 ## Appendix: Flash Storage Architecture & Memory Footprint
 

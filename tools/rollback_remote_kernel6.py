@@ -1,0 +1,110 @@
+#!/usr/bin/env python3
+"""Put an Elite remote on the Linux 6.18 system back on its stock kernel, over SSH (USB network;
+Windows, macOS, Linux: Python 3 and OpenSSH).
+
+    python tools/rollback_remote_kernel6.py [remote-ip] (--backup DIR | --kernel2) [--remove-files] [--yes]
+
+The 6.18 system changed only the "kernel" UBI volume and /kernel6 in the data volume, so this
+writes the stock kernel back to "kernel" and restarts: the stock system then starts as it was.
+
+  --backup DIR     the stock kernel from the backup tools/install_remote_kernel6.py made at the
+                   switch (DIR/ubi0_N-kernel.img)
+  --kernel2        without a backup: the remote's own "kernel2" volume (the stock firmware's second
+                   kernel, an older build) copied to "kernel"
+  --remove-files   once the stock system is back: /kernel6 removed from the data volume
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import pathlib
+import sys
+import tempfile
+import time
+
+HERE = pathlib.Path(__file__).resolve().parent
+if str(HERE) not in sys.path:
+    sys.path.append(str(HERE))
+import ssh_hostkeys  # noqa: E402
+from install_kernel6 import find_key  # noqa: E402
+from install_remote_kernel6 import (CURRENT, DEFAULT_HOST, STOCK, VOLUMES_CMD, Remote, detect_mode,  # noqa: E402
+                                    parse_volumes, uimage_name)
+
+
+def stock_image(img: bytes, where: str) -> bytes:
+    """The uImage in img (a volume copy, padded to the volume size), checked to be a stock kernel."""
+    name = uimage_name(img)
+    if not name.startswith("Linux-2.6.37"):
+        raise SystemExit(f"Error: {where} holds {name}, not a stock 2.6.37 kernel")
+    return img[:int.from_bytes(img[12:16], "big") + 64]
+
+
+def backup_kernel(bk: pathlib.Path) -> bytes:
+    found = sorted(bk.glob("ubi0_*-kernel.img"))
+    if len(found) != 1:
+        raise SystemExit(f"Error: {bk} has no ubi0_N-kernel.img (a backup of tools/install_remote_kernel6.py)")
+    return stock_image(found[0].read_bytes(), str(found[0]))
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description="Put an Elite remote on the 6.18 system back on its stock kernel")
+    ap.add_argument("host", nargs="?", default=DEFAULT_HOST, help=f"remote IP (default {DEFAULT_HOST}, USB)")
+    src = ap.add_mutually_exclusive_group(required=True)
+    src.add_argument("--backup", type=pathlib.Path, help="backup folder of tools/install_remote_kernel6.py")
+    src.add_argument("--kernel2", action="store_true", help="copy the remote's own stock kernel2 to kernel")
+    ap.add_argument("--remove-files", action="store_true", help="remove /kernel6 once the stock system is back")
+    ap.add_argument("--key", "-k", help="SSH private key for root (default: SSH_KEY, ~/.ssh/harmony_owner_*)")
+    ap.add_argument("--yes", "-y", action="store_true", help="do not ask")
+    ssh_hostkeys.add_reset_option(ap, "the remote")
+    a = ap.parse_args()
+    ssh_hostkeys.require_known_hosts()
+    if getattr(a, "reset_host_key", False):
+        ssh_hostkeys.reset_host(a.host)
+
+    r = Remote(a.host, find_key(a.key))
+    img = backup_kernel(a.backup) if a.backup else None
+    if not r.reachable():
+        raise SystemExit(f"Error: no SSH login as root on {a.host}")
+    if detect_mode(r.run("uname -r")) != CURRENT:
+        raise SystemExit("Error: the remote runs the stock kernel already. Nothing was changed.")
+    vols = parse_volumes(r.run(VOLUMES_CMD))
+    if "kernel" not in vols or (a.kernel2 and "kernel2" not in vols):
+        raise SystemExit("Error: the remote lacks the \"kernel\" or \"kernel2\" volume. Nothing was changed.")
+    if img is None:
+        with tempfile.TemporaryDirectory() as tmp:
+            local = pathlib.Path(tmp) / "kernel2.img"
+            r.pull(vols["kernel2"][0], local)
+            img = stock_image(local.read_bytes(), "kernel2")
+    print(f"=== {a.host}: back to the stock kernel {uimage_name(img)} ===")
+    if not a.yes and input("The remote restarts on the stock system. Continue? [y/N] ").strip().lower() not in ("y", "yes"):
+        raise SystemExit("Nothing changed.")
+
+    dev = vols["kernel"][0]
+    r.push(img, "/tmp/stock.uImage")
+    out = r.run(f"ubiupdatevol {dev} /tmp/stock.uImage 2>&1; echo \"rc=$?\"", check=False)
+    back = r.run(f"dd if={dev} bs={len(img)} count=1 2>/dev/null | md5sum", check=False).split()[:1]
+    r.run("rm -f /tmp/stock.uImage; true", check=False)
+    if "rc=0" not in out or back != [hashlib.md5(img).hexdigest()]:
+        raise SystemExit(f"Error: the kernel write failed ({out.strip()}). Do not restart the remote: run this "
+                         "again now (the serial console's U-Boot can boot kernel2: ubi read c0700000 kernel2; bootm).")
+    print("=== Restarting ===")
+    r.run("sync; (setsid sh -c 'sleep 2; reboot' >/dev/null 2>&1 </dev/null &)", check=False, timeout=30)
+    time.sleep(20)
+    end = time.time() + 300
+    while time.time() < end:
+        if r.reachable():
+            if detect_mode(r.run("uname -r")) != STOCK:
+                raise SystemExit("Error: the remote is back, but not on the stock kernel")
+            if a.remove_files:
+                r.run("rm -rf /kernel6")   # the data volume's top is the stock union's writable layer
+                print("  /kernel6 removed")
+            print("Done: the remote runs its stock kernel.")
+            return
+        time.sleep(5)
+    raise SystemExit("Error: the remote did not come back within 5 minutes (the stock system has no SSH without "
+                     "Harmony-NG: check its screen).")
+
+
+if __name__ == "__main__":
+    main()
