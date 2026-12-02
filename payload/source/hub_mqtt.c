@@ -18,6 +18,7 @@
 #include "hub_events.h"
 #include "hub_cmd.h"
 #include "hub_ws.h"
+#include "sleep_timer.h"
 #include "config_store.h"
 #include "state_watch.h"
 #include "mqtt_client.h"
@@ -492,6 +493,7 @@ void hub_mqtt_deliver_reply(const cJSON *req, const cJSON *reply) {
 static void publish_hub_object(void);
 static long g_published_boot_time = 0; /* boot_time in the last hub object published, 0 = null */
 static void publish_last(hub_event_type_t type, const char *suffix);
+static void publish_sleep_timer_state(void);
 
 static void publish_discovery(void) {
     if (g_mqtt_ha_discovery) {
@@ -831,6 +833,30 @@ static void handle_command_topic(const char *topic, const char *payload) {
         hw_device_command_send(dev, cmd);
 }
 
+/* <base>/sleep_timer/set: minutes 1..240 start the sleep timer for the running activity (or
+ * replace its deadline), 0 cancels it (issue #338). The state follows on <base>/sleep_timer. */
+static void handle_sleep_timer_set(const char *payload) {
+    if (!payload) return;
+    char *end = NULL;
+    long v = strtol(payload, &end, 10);
+    while (end && *end && isspace((unsigned char)*end)) end++;
+    if (end == payload || (end && *end) || v < 0 || v > SLEEP_TIMER_MAX_MINUTES) {
+        printf("[-] MQTT sleep_timer/set: not a number of minutes 0..%d\n", SLEEP_TIMER_MAX_MINUTES);
+        return;
+    }
+    if (v == 0) {
+        sleep_timer_cancel();
+        return;
+    }
+    cJSON *resp = NULL;
+    int code = sleep_timer_start((int)v, &resp);
+    if (code != 200) {
+        const cJSON *je = resp ? cJSON_GetObjectItemCaseSensitive(resp, "error") : NULL;
+        printf("[-] MQTT sleep_timer/set: %s\n", cJSON_IsString(je) ? je->valuestring : "refused");
+    }
+    cJSON_Delete(resp);
+}
+
 static void on_alias(const char *topic, const char *payload, size_t len, void *ud) {
     (void)len;
     (void)ud;
@@ -854,12 +880,15 @@ static void on_alias(const char *topic, const char *payload, size_t len, void *u
         handle_activity_set(payload);
     } else if (strcmp(sub, "send_command") == 0) {
         handle_send_command(payload);
+    } else if (strcmp(sub, "sleep_timer/set") == 0) {
+        handle_sleep_timer_set(payload);
     } else if (strcmp(sub, "sync") == 0) {
         HUB_LOG_DEV("MQTT sync: republishing the retained state");
         publish_hub_object();
         publish_last(HUB_EV_ACTIVITY_STATE, "activity_state");
         publish_last(HUB_EV_BT_STATUS, "bt");
         publish_last(HUB_EV_RF_STATUS, "rf");
+        publish_sleep_timer_state();
         publish_inventory(1);
         publish_discovery();
     } else if (strcmp(sub, "remote/sleep") == 0) {
@@ -878,7 +907,7 @@ static void subscribe_cmd_topics(void) {
     mqtt_subscribe(t, on_cmd, NULL);
     snprintf(t, sizeof(t), "%s/ir/raw", g_mqtt_base_topic);
     mqtt_subscribe(t, on_cmd, NULL);
-    static const char *const aliases[] = { "activity/set", "send_command", "command/#", "sync", "remote/+/sleep", "remote/sleep", NULL };
+    static const char *const aliases[] = { "activity/set", "send_command", "command/#", "sync", "remote/+/sleep", "remote/sleep", "sleep_timer/set", NULL };
     for (int i = 0; aliases[i]; i++) {
         snprintf(t, sizeof(t), "%s/%s", g_mqtt_base_topic, aliases[i]);
         mqtt_subscribe(t, on_alias, NULL);
@@ -1069,6 +1098,16 @@ static void publish_last(hub_event_type_t type, const char *suffix) {
     pub_json(suffix, last, 1, 1);
 }
 
+/* The sleep timer's state as it is now, retained: also when no sleep_timer event came since the
+ * start (the timer is in RAM, so after a restart the broker would keep an old "active": true) */
+static void publish_sleep_timer_state(void) {
+    cJSON *st = sleep_timer_status();
+    if (!st) return;
+    cJSON_AddStringToObject(st, "type", "sleep_timer"); /* as the event carries it */
+    pub_json("sleep_timer", st, 1, 1);
+    cJSON_Delete(st);
+}
+
 static void on_connected(void) {
     /* The command topics were registered before connecting (subscribe_cmd_topics) and are
      * subscribed by mqtt_connect() before it publishes "online" */
@@ -1077,6 +1116,7 @@ static void on_connected(void) {
     publish_last(HUB_EV_ACTIVITY_STATE, "activity_state");
     publish_last(HUB_EV_BT_STATUS, "bt");
     publish_last(HUB_EV_RF_STATUS, "rf");
+    publish_sleep_timer_state();
     publish_inventory(1);
     publish_discovery();
 }
@@ -1090,6 +1130,7 @@ static void mqtt_event_sink(const hub_event_t *ev, void *user) {
         case HUB_EV_ACTIVITY_PROGRESS: pub_json("progress", ev->payload, 0, 0); break;
         case HUB_EV_BT_STATUS: pub_json("bt", ev->payload, 1, 1); break;
         case HUB_EV_RF_STATUS: pub_json("rf", ev->payload, 1, 1); break;
+        case HUB_EV_SLEEP_TIMER: pub_json("sleep_timer", ev->payload, 1, 1); break;
         case HUB_EV_IR_RECEIVED: pub_json("ir/received", ev->payload, 0, 0); break;
         case HUB_EV_IR_CAPTURE: publish_hub_object(); break;   /* the hub object carries ir_capture */
         case HUB_EV_UPDATE_STATE: publish_hub_object(); break; /* and the update state */

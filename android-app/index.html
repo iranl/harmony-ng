@@ -79,6 +79,8 @@
     <!-- Active Activity Banner -->
     <div class="activity-banner" id="activityBanner">
       <div class="banner-activities-scroll" id="bannerActivitiesList"></div>
+      <select id="bannerSleepTimer" class="form-control banner-sleep-select" style="display: none;"
+        data-i18n-aria-label="map_action_sleep_timer" data-i18n-title="map_action_sleep_timer"></select>
       <button type="button" id="btnBannerPowerOff" class="btn btn-xs btn-danger"
         style="display: inline-flex; align-items: center; gap: 4px;">
         <span data-i18n="power_off">Power Off</span>
@@ -3663,6 +3665,7 @@
                 <option value="activity_start" data-i18n="start_change_activity">Start / Change Activity</option>
                 <option value="activity_stop" data-i18n="stop_activity_power_off">Stop Activity (Power Off)</option>
                 <option value="help" data-i18n="map_action_help">Activity Help (Repair)</option>
+                <option value="sleep_timer" data-i18n="map_action_sleep_timer">Sleep Timer</option>
                 <option value="sequence" data-i18n="opt_run_sequence">Run Sequence</option>
                 <option value="script" data-i18n="opt_custom_script">Custom Script</option>
               </select>
@@ -3686,6 +3689,12 @@
             <div id="remoteActivityFields" style="display: none;">
               <label for="remoteTargetActivity" data-i18n="activity_to_start">Activity to Start:</label>
               <select id="remoteTargetActivity" class="form-control"></select>
+            </div>
+
+            <!-- Sleep Timer Fields -->
+            <div id="remoteSleepFields" style="display: none;">
+              <label for="remoteSleepMinutes" data-i18n="sleep_timer_minutes_lbl">Power off the activity after:</label>
+              <select id="remoteSleepMinutes" class="form-control"></select>
             </div>
 
             <!-- Sequence Fields -->

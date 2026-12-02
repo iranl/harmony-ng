@@ -567,7 +567,7 @@ int main(int argc, char **argv) {
         if (s_nav_hold_code != 0 && now_ms >= s_nav_hold_next_ms) {
             /* the kernel's key state ends it too: a release that was never read would move the
              * selection (and keep the screen on) until the next key */
-            if (!g_screen_on || g_menu_open || ui_help_active() || !remote_hard_key_down(s_nav_hold_code)) {
+            if (!g_screen_on || g_menu_open || ui_help_active() || ui_sleep_active() || !remote_hard_key_down(s_nav_hold_code)) {
                 s_nav_hold_code = 0; /* the release can come while the screen is dark or the menu open */
             } else if (!g_is_switching_activity && !g_is_syncing_config && !g_is_ota_updating) {
                 /* the gates a key event passes: an overlay pauses the steps */
@@ -643,6 +643,7 @@ int main(int argc, char **argv) {
         }
 
         ui_help_tick(now_ms);
+        ui_sleep_tick(now_ms);
         remote_stream_tick(now_ms);
 
         if (g_confirm_pending_idx >= 0 && now_ms >= g_confirm_pending_deadline_ms) {
@@ -829,6 +830,8 @@ int main(int argc, char **argv) {
                     if (g_menu_open && ev.value != 0 && ui_menu_handle_key(ev.code)) continue;
                     /* Help takes the D-pad, OK and Back; other keys, such as volume, still act */
                     if (!g_menu_open && ui_help_active() && ev.value != 0 && ui_help_handle_key(ev.code)) continue;
+                    /* The Sleep Timer screen too */
+                    if (!g_menu_open && ui_sleep_active() && ev.value != 0 && ui_sleep_handle_key(ev.code)) continue;
 
                     uint16_t rf_code = linux_to_harmony_rf_key(ev.code);
 
@@ -859,9 +862,9 @@ int main(int argc, char **argv) {
                     }
 
                     if (rf_code != 0) {
-                        /* A key that starts or stops an activity or opens Help acts on its press;
-                         * any other goes to the Hub, held until its release (remote_input.c, shared
-                         * with the number pad and the gesture screen) */
+                        /* A key that starts or stops an activity, or opens Help or the Sleep Timer,
+                         * acts on its press; any other goes to the Hub, held until its release
+                         * (remote_input.c, shared with the number pad and the gesture screen) */
                         if (ev.value == 1) remote_key_down(rf_code);
                         else if (ev.value == 0 && !remote_key_trigger(rf_code)) remote_key_up(rf_code);
                     }

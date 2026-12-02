@@ -8,6 +8,7 @@
 #include "rf_api.h"
 #include "rf_config_push.h"
 #include "rf_help.h"
+#include "rf_sleep.h"
 #include "rf_push_queue.h"
 #include "atomic_file.h"
 #include "hub_log.h"
@@ -125,6 +126,7 @@ void handle_rf_frame(const rf_frame_t *f) {
             /* Counts the key frames that did not arrive (rf_proto.h RF_KEY_COUNTER_OFF) */
             rf_key_note_event(slot, f->payload[RF_KEY_COUNTER_OFF], key_code, state, name);
             enqueue_remote_button(slot, name, action, dev_id);
+            if (!is_ota_busy()) rf_sleep_remote_heard(slot, 0);
 
             static uint32_t s_last_sync_ms = 0;
             uint32_t now_ms = (uint32_t)get_monotonic_ms();
@@ -155,6 +157,10 @@ void handle_rf_frame(const rf_frame_t *f) {
 
         case RF_MSG_HELP_ANSWER:
             rf_help_answer(f);
+            break;
+
+        case RF_MSG_SLEEP_REQUEST:
+            rf_sleep_request(f);
             break;
 
         case RF_MSG_DEVICE_CMD_REQUEST: {
@@ -188,7 +194,9 @@ void handle_rf_frame(const rf_frame_t *f) {
             } else {
                 char dev_str[64] = {0};
                 char cmd_str[64] = {0};
-                if (get_remote_screen_button(slot, act_or_dev, btn_idx, dev_str, sizeof(dev_str), cmd_str, sizeof(cmd_str))) {
+                if (rf_keymap_screen_button_action(slot, act_or_dev, btn_idx)) {
+                    handled = true;
+                } else if (get_remote_screen_button(slot, act_or_dev, btn_idx, dev_str, sizeof(dev_str), cmd_str, sizeof(cmd_str))) {
                     RF_LOG(LOG_LEVEL_DEV, "[*] Screen button dispatch: act=%s idx=%d -> dev=%s cmd=%s\n",
                            act_or_dev, btn_idx, dev_str, cmd_str);
                     enqueue_remote_device_cmd(dev_str, cmd_str);
@@ -225,6 +233,7 @@ void handle_rf_frame(const rf_frame_t *f) {
             RF_LOG(LOG_LEVEL_DEBUG, "[*] SYNC_REQUEST: type=%d seq=%d slot=%d\n", req_type, f->seq, slot);
 
             rf_send_hub_activity_query_reply(f->seq, slot);
+            rf_sleep_remote_heard(slot, 0);
 
             if (req_type == 0x02) {
                 rf_sync_cache_invalidate();
@@ -309,6 +318,7 @@ void handle_rf_frame(const rf_frame_t *f) {
             snprintf(vpath, sizeof(vpath), "/data/harmony/remote_slot%d_version.json", slot);
             if (ver_changed || access(vpath, F_OK) != 0) rf_state_save_version_file(slot);
             printf("[*] VERSION_REPORT: Slot %d -> SW v%s, Config v%d, caps 0x%04X\n", slot, g_remote_versions[idx].sw_version, cfg_ver, caps);
+            if (!is_ota_busy()) rf_sleep_remote_heard(slot, 1);
             if (caps_changed && cfg_ver == g_config_version) {
                 printf("[*] Slot %d capabilities changed: new config version for a push\n", slot);
                 rf_config_version_bump();
@@ -445,18 +455,10 @@ int main(int argc, char **argv) {
     /* Open SPI driver */
     if (rf_spi_open() < 0) {
         int open_err = errno;
-        if (open_err == EBUSY || open_err == EACCES || open_err == EPERM || open_err == EMFILE || open_err == ENFILE) {
-            /* Another process holds the device, or no file can be opened: writing the radio
-             * firmware would not help, and a second user of the SPI bus hangs the Hub */
-            fprintf(stderr, "[-] Fatal: cannot open %s: %s\n", RFSPI_DEV, strerror(open_err));
-            return 1;
-        }
-        fprintf(stderr, "[-] Warning: cannot open %s (%s), attempting CC2544 flash...\n", RFSPI_DEV, strerror(open_err));
-        if (flash_cc2544() != 0) fprintf(stderr, "[-] CC2544 flash failed: %s\n", strerror(errno));
-        if (rf_spi_open() < 0) {
-            fprintf(stderr, "[-] Fatal: cannot open %s: %s\n", RFSPI_DEV, strerror(errno));
-            return 1;
-        }
+        /* Busy (another process holds it), missing (driver not loaded) or no file can be
+         * opened: exit, the supervisor restarts hub_rf */
+        fprintf(stderr, "[-] Fatal: cannot open %s: %s\n", RFSPI_DEV, strerror(open_err));
+        return 1;
     }
     printf("[+] Opened %s (fd=%d)\n", RFSPI_DEV, g_rf_fd);
 

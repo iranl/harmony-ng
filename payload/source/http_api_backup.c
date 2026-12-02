@@ -2,6 +2,7 @@
 #include "http_util.h"
 #include "http_auth.h"
 #include "config_store.h"
+#include "config_sanitize.h"
 #include "resource_cache.h"
 #include "bt_common.h"
 #include "hub_cmd.h"
@@ -42,7 +43,8 @@ static int import_is_json_section(const char *key) {
 /* The text for one section's file. A JSON section must be an object, sent as an object or as a
  * string that parses completely to one; devices needs a "devices" array and activities an
  * "activities" array. Returns 1 when out is ready, 0 when there is nothing to write (the empty
- * list an export puts in for a file it could not read), -1 when the section is not valid. */
+ * list an export puts in for a file it could not read), -1 when the section is not valid, -2 when
+ * devices or activities would be CONFIG_FILE_MAX_BYTES or more. */
 static int import_prepare(const char *key, const char *path, const cJSON *sec, struct import_file *out) {
     out->path = path;
     out->text = NULL;
@@ -77,7 +79,27 @@ static int import_prepare(const char *key, const char *path, const cJSON *sec, s
     const char *list = strcmp(key, "devices") == 0 ? "devices" : strcmp(key, "activities") == 0 ? "activities" : NULL;
     if (list && obj && cJSON_IsArray(obj) && cJSON_GetArraySize(obj) == 0) {
         rc = 0;
-    } else if (obj && cJSON_IsObject(obj) && (!list || cJSON_IsArray(cJSON_GetObjectItemCaseSensitive(obj, list)))) {
+    } else if (list && obj && cJSON_IsObject(obj) && cJSON_IsArray(cJSON_GetObjectItemCaseSensitive(obj, list))) {
+        /* sanitized and written as config_store_save() writes it, under the same limit: the
+         * sanitizer adds fields (every code as keyCode and raw), so a section measured as sent
+         * could pass and the next save then write a file over the limit; a later save compares
+         * with this layout, and the readers load less than CONFIG_FILE_MAX_BYTES */
+        cJSON *tree = parsed ? parsed : cJSON_Duplicate(obj, 1);
+        if (tree) {
+            if (strcmp(key, "devices") == 0) sanitize_devices_json(tree);
+            else sanitize_activities_json(tree);
+            out->text = cJSON_Print(tree);
+            if (tree != parsed) cJSON_Delete(tree);
+        }
+        if (out->text && strlen(out->text) >= CONFIG_FILE_MAX_BYTES) {
+            free(out->text);
+            out->text = NULL;
+            rc = -2;
+        } else if (out->text) {
+            out->len = strlen(out->text);
+            rc = 1;
+        }
+    } else if (obj && cJSON_IsObject(obj) && !list) {
         if (cJSON_IsString(sec)) out->text = strdup(sec->valuestring);
         else out->text = cJSON_PrintUnformatted(sec);
         if (out->text) {
@@ -412,6 +434,7 @@ static int backup_handle(int client_fd, const char *method, const char *clean_pa
         int slot_map_restored = 0; /* the import changes the slot table: hub_rf restarts after it */
         int nfiles = 0;
         const char *refused = NULL; /* the section that is not valid */
+        int refused_large = 0;      /* refused is a section over CONFIG_FILE_MAX_BYTES: 413 */
         int write_failed = 0;
         int auth_before = 0; /* an import that turns authentication on answers what to check */
         /* the accounts before: an imported name that is new must not get the tokens a deleted
@@ -486,7 +509,10 @@ static int backup_handle(int client_fd, const char *method, const char *clean_pa
                              * number, cut to its first digits: skipped, not restored cut */
                             if (strcmp(b_files[i].key, "hub_id") == 0 && !cJSON_IsString(sec)) continue;
                             int pr = import_prepare(b_files[i].key, b_files[i].path, sec, &files[nfiles]);
-                            if (pr < 0) refused = b_files[i].key;
+                            if (pr < 0) {
+                                refused = b_files[i].key;
+                                refused_large = pr == -2;
+                            }
                             else if (pr > 0) {
                                 nfiles++;
                                 if (strcmp(b_files[i].key, "rf_slot_map") == 0)
@@ -568,8 +594,10 @@ static int backup_handle(int client_fd, const char *method, const char *clean_pa
 
                 if (file_to_write) {
                     /* the empty list counts as not valid here: there is nothing else to restore */
-                    if (import_prepare(key, file_to_write, p_pay, &files[0]) <= 0) {
+                    int pr = import_prepare(key, file_to_write, p_pay, &files[0]);
+                    if (pr <= 0) {
                         refused = tgt;
+                        refused_large = pr == -2;
                     } else {
                         nfiles = 1;
                         if (strcmp(tgt, "rf_slot_map") == 0) slot_map_restored = slot_table_changes(&files[0]);
@@ -607,10 +635,14 @@ static int backup_handle(int client_fd, const char *method, const char *clean_pa
             }
             import_free(files, nfiles);
             if (refused) {
-                char msg[96];
-                snprintf(msg, sizeof(msg), "Import refused, nothing was changed: '%s' is not valid", refused);
+                char msg[192];
+                if (refused_large)
+                    snprintf(msg, sizeof(msg), "Import refused, nothing was changed: '%s' would take 1 MB or more, "
+                             "more than the Hub can read back", refused);
+                else
+                    snprintf(msg, sizeof(msg), "Import refused, nothing was changed: '%s' is not valid", refused);
                 cJSON_Delete(params);
-                send_json_error(client_fd, 400, msg);
+                send_json_error(client_fd, refused_large ? 413 : 400, msg);
                 close(client_fd);
                 return 1;
             }

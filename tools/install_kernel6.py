@@ -33,8 +33,8 @@ build/deploy_hub.py (Harmony-NG for 6.18) unless --no-deploy. Only this tool swi
 Files, from the build (build/output/kernel6) or a release bundle (kernel6/ next to
 deploy_hub.py): harmony-hub-flash.uImage (build/build_kernel6.sh), harmony-hub-rootfs.sqfs
 (build/build_rootfs6.sh), static/hub_util (LINK=static sh build/compile_all.sh util), and the
-rescue boot's scripts (build/kernel6/*.sh). The CSR8811 PSKEY files and the CC2544 firmware
-come from the Hub's own stock root (on a stock Hub) or from --stock-root.
+rescue boot's scripts (build/kernel6/*.sh). The CSR8811 PSKEY files come from the Hub's own
+stock root (on a stock Hub) or from --stock-root.
 """
 
 from __future__ import annotations
@@ -54,8 +54,9 @@ if str(HERE) not in sys.path:
 import ssh_hostkeys  # noqa: E402
 
 RESCUE_SCRIPTS = ("rc.sh", "udhcpc.sh", "modprobe.sh", "usb_gadget.sh")
-# stock firmware the 6.18 system loads from /kernel6/firmware (data partition)
-STOCK_FIRMWARE = ("csr8811-a06.psr", "csr8811-a08.psr", "csr8811-a08-pb1.psr", "cc2544.bin")
+# stock firmware the 6.18 system loads from /kernel6/firmware (data partition): the CSR8811
+# Bluetooth PSKEY files
+STOCK_FIRMWARE = ("csr8811-a06.psr", "csr8811-a08.psr", "csr8811-a08-pb1.psr")
 # boot flags that survive the switch to one data partition (build/kernel6/init.c, rc.sh)
 KEEP_FLAGS = ("usb-storage", "serial-console")
 # Harmony-NG files a deploy puts back: always (stock-era builds, wrong C library for 6.18) ...
@@ -69,16 +70,20 @@ STOCK_ERA_BIN = ("for f in /data/harmony/bin/*; do case \"${f##*/}\" in dropbear
 REDEPLOYABLE = ("/data/harmony/www", "/data/harmony/icons.tar.gz", "/data/harmony/remote_ui.ota.gz")
 # Stock programs every release up to 3.x made non-executable at each start (init.sh, rcS.local:
 # chmod -x). The stock root is a union of the data partition (/mnt/data, written) over the stock
-# root (/mnt/root), so each chmod wrote a full copy of the program into the data partition: about
-# 1.3 MB for the five. They do not run on 6.18 and its root file system has none of these paths.
+# root (/mnt/root), so each chmod wrote a full copy of the program into the data partition: 1.3 MB
+# of file size for the five, about 0.6 MB on flash. They do not run on 6.18 and its root file
+# system has none of these paths.
 # The switch counts and removes them; removed through the union root they leave a whiteout, so the
 # stock original stays hidden and the stock software cannot start again, also if the switch stops.
-STOCK_UPPER = "/mnt/data"
 STOCK_COPIES = ("/usr/bin/hal", "/usr/sbin/bluetoothd", "/usr/bin/dbus-daemon", "/usr/bin/watchdog",
                 "/opt/luaworks/luaworks")
-# only where the data partition holds a copy: a Hub that never ran Harmony-NG keeps its programs
-STOCK_COPIES_RM = ("for p in " + " ".join(STOCK_COPIES) + f"; do [ -f \"{STOCK_UPPER}$p\" ] && "
-                   "rm -f \"$p\"; done; true")
+# Only where the data partition holds a copy: a Hub that never ran Harmony-NG keeps its programs.
+# On the stock kernel the union is mounted over / itself and neither layer is reachable under /mnt,
+# so the copies are found in the merged root: the stock SquashFS has all five executable, a regular
+# non-executable file there is a copy. A copy made executable again (the 3.x factory reset runs
+# chmod +x) is not seen; it only lowers the estimate, and the first 4.x deploy removes it.
+STOCK_COPIES_TEST = '[ -f "$p" ] && [ ! -x "$p" ]'
+STOCK_COPIES_RM = ("for p in " + " ".join(STOCK_COPIES) + f"; do {STOCK_COPIES_TEST} && rm -f \"$p\"; done; true")
 
 STOCK, OLD_LAYOUT, CURRENT = "stock", "old-layout", "current"
 # marks of a failed OTA kernel step (payload/scripts/update.sh): a written kernel clears them
@@ -92,17 +97,22 @@ def complete_backup(d: pathlib.Path) -> bool:
     return all((d / f"{p}.bin").is_file() for p in BACKUP_PARTS)
 
 
-def size_walk_cmd(paths: tuple[str, ...]) -> str:
+def size_walk_cmd(paths: tuple[str, ...], stock_copies: tuple[str, ...] = ()) -> str:
     """Shell command that prints the KB of the regular files under paths (sizes from "ls -ld",
     links not followed, dropbear*, scp and ssh left out). Shell builtins, ls and awk only: it runs
-    on the stock BusyBox 1.13.4."""
+    on the stock BusyBox 1.13.4. stock_copies: counted only where they are copies
+    (STOCK_COPIES_TEST)."""
+    copies = ""
+    if stock_copies:
+        merged = " ".join(f"'{p}'" for p in stock_copies)
+        copies = f"for p in {merged}; do {STOCK_COPIES_TEST} && ls -ld \"$p\"; done; "
     return ('walk() { for f in "$1"/* "$1"/.[!.]* "$1"/..?*; do '
             'if [ -L "$f" ]; then :; '
             'elif [ -f "$f" ]; then case "${f##*/}" in dropbear*|scp|ssh) ;; *) ls -ld "$f" ;; esac; '
             'elif [ -d "$f" ]; then walk "$f"; fi; done; }; '
-            'for p in ' + " ".join(f"'{p}'" for p in paths) + '; do '
+            '{ for p in ' + " ".join(f"'{p}'" for p in paths) + '; do '
             'if [ -L "$p" ]; then :; elif [ -f "$p" ]; then ls -ld "$p"; elif [ -d "$p" ]; then walk "$p"; fi; '
-            "done 2>/dev/null | awk '{ s += $5 } END { print int(s / 1024) }'")
+            f"done; {copies}}} 2>/dev/null | awk '{{ s += $5 }} END {{ print int(s / 1024) }}'")
 
 
 def detect_mode(uname_r: str, proc_mtd: str) -> str:
@@ -316,13 +326,13 @@ class Installer:
             out = self.hub.run(f"/tmp/k6_hub_util df '{path}' 2>/dev/null; true").strip()
         return int(out) if out.isdigit() else -1   # -1: could not be measured
 
-    def size_kb(self, paths: tuple[str, ...]) -> int:
+    def size_kb(self, paths: tuple[str, ...], stock_copies: tuple[str, ...] = ()) -> int:
         """KB the files under paths add up to by their sizes, without the SSH server STOCK_ERA_BIN
         keeps (dropbear*, scp, ssh) and without following links. The stock BusyBox 1.13.4 has no
         du, find or "ls -R" (the plain ls of an SSH command on a v3 Hub is the stock one): the
         shell walks the tree and "ls -ld" gives each size, as tools/backup_hub.py does. -1 when
         the Hub gives no number."""
-        out = self.hub.run(size_walk_cmd(paths)).strip()
+        out = self.hub.run(size_walk_cmd(paths, stock_copies)).strip()
         return int(out) if out.isdigit() else -1
 
     def need_kb(self) -> int:
@@ -416,7 +426,7 @@ class Installer:
                   "/cache/kernel6; until then the fallback boot has no rescue shell.")
 
     def firmware_from_stock_root(self, target: str) -> int:
-        """PSKEY files and CC2544 firmware from --stock-root, for a Hub whose stock root is gone.
+        """PSKEY files from --stock-root, for a Hub whose stock root is gone.
         Returns how many files were added."""
         self.hub.run(f"mkdir -p '{target}'")
         have = self.hub.run(f"ls '{target}' 2>/dev/null; true").split()
@@ -429,8 +439,7 @@ class Installer:
                 self.hub.push(src, f"{target}/{name}")
                 added += 1
             else:
-                print(f"[!] {name} is not on the Hub and no --stock-root has it: "
-                      + ("Bluetooth will not start" if name.endswith(".psr") else "/dev/rffw cannot reflash the CC2544"))
+                print(f"[!] {name} is not on the Hub and no --stock-root has it: Bluetooth will not start")
         return added
 
     def write_kernel(self, staged_root: str = "") -> None:
@@ -521,8 +530,7 @@ class Installer:
         free = self.room_kb("/data")
         if free < 0:
             raise SystemExit("Error: the free space of the data partition could not be measured: nothing was changed.")
-        files = self.size_kb(STOCK_ERA + ("/data/harmony/bin",) + REDEPLOYABLE
-                             + tuple(STOCK_UPPER + p for p in STOCK_COPIES))
+        files = self.size_kb(STOCK_ERA + ("/data/harmony/bin",) + REDEPLOYABLE, STOCK_COPIES)
         if files < 0:
             raise SystemExit("Error: the files in the data partition could not be counted: nothing was changed.")
         if free + files // 2 < need:
@@ -572,8 +580,8 @@ class Installer:
         self.hub.run('for p in /cache/* /cache/.[!.]*; do [ "$p" = /cache/bin ] || rm -rf "$p"; done; true',
                      check=False)
         self.stage("/cache-import/kernel6", "/data")
-        h.run("mkdir -p /kernel6/firmware && cp " + " ".join(f"/lib/firmware/{n}" for n in STOCK_FIRMWARE[:3])
-              + " /kernel6/firmware/ && { cp /lib/firmware/cc2544.bin /kernel6/firmware/ 2>/dev/null; true; }")
+        h.run("mkdir -p /kernel6/firmware && cp " + " ".join(f"/lib/firmware/{n}" for n in STOCK_FIRMWARE)
+              + " /kernel6/firmware/")
         print("=== Writing the 6.18 kernel ===")
         self.kernel_path = "/cache/k6_flash.uImage"
         self.write_kernel()
@@ -669,7 +677,7 @@ def main() -> None:
                     help="folder with harmony-hub-flash.uImage, harmony-hub-rootfs.sqfs, static/hub_util "
                          "(default: build/output/kernel6, or kernel6/ of a release bundle)")
     ap.add_argument("--stock-root", type=pathlib.Path,
-                    help="extracted stock root file system, for the PSKEY files and cc2544.bin on a Hub "
+                    help="extracted stock root file system, for the PSKEY files on a Hub "
                          "that has none (default: background/hub_firmware_extracted/squashfs-root)")
     ap.add_argument("--force", "-f", action="store_true",
                     help="update: write the kernel and root file system also when the Hub's partitions hold them")

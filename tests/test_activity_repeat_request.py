@@ -59,6 +59,17 @@ def wait_state(hub, activity, timeout=10.0):
     return False
 
 
+def wait_log(path, text, timeout=10.0):
+    """The log once it holds text (up to timeout: a loaded machine runs the tail late; a tail that
+    was dropped never comes, so the check still fails)"""
+    end = time.time() + timeout
+    while True:
+        log = open(path, errors="replace").read()
+        if text in log or time.time() >= end:
+            return log
+        time.sleep(0.05)
+
+
 def main():
     failures = []
 
@@ -76,19 +87,21 @@ def main():
             ws = hub.ws()
             st, r = hub.http_post("/api/activity", {"activity": "12"})
             check(st == 200, "asking for 12 again is accepted", "%s %s" % (st, r))
-            m, frames = ws.wait_for("activity_state", 3, lambda m: m.get("state") == 2 and m.get("activity") == "12")
-            check(m is not None and any(f.get("type") == "activity_state" and f.get("state") == 1 for f in frames),
-                  "it still reports an empty transition (starting, then running)", str(frames))
-            time.sleep(1.2)
-            log = open(log_path, errors="replace").read()
+            # starting first, then running: the running event that ends the first start's tail
+            # ("sending" false, 600 ms after the marker) also matched "running" alone, and on a
+            # loaded machine it came before the repeat's events and ended the wait too early
+            m1, frames = ws.wait_for("activity_state", 10, lambda m: m.get("state") == 1 and m.get("activity") == "12")
+            m2, more = ws.wait_for("activity_state", 10, lambda m: m.get("state") == 2 and m.get("activity") == "12")
+            check(m1 is not None and m2 is not None,
+                  "it still reports an empty transition (starting, then running)", str(frames + more))
+            log = wait_log(log_path, "Start tail: InputHdmi1")
             check("Start tail: InputHdmi1" in log, "the start tail is still sent")
 
             st, _ = hub.http_post("/api/poweroff", {})
             check(st == 200 and wait_state(hub, "-1"), "power off reports idle (Switched marker)")
             st, r = hub.http_post("/api/poweroff", {})
             check(st == 200, "a second power off is accepted", "%s %s" % (st, r))
-            time.sleep(1.0)
-            log = open(log_path, errors="replace").read()
+            log = wait_log(log_path, "Stop tail: VolumeDown")
             check("Stop tail: VolumeDown" in log, "the stop tail is still sent")
             check(log.count("stop_reconnect") <= 1 if "stop_reconnect" in log else True, "one stop_reconnect for one power off")
     finally:

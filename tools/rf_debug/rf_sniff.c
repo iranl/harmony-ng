@@ -13,8 +13,6 @@
 #include <signal.h>
 
 #define RFSPI_DEV "/dev/rfspi"
-#define RFFW_DEV  "/dev/rffw"
-#define CC2544_BIN "/lib/firmware/cc2544.bin"
 
 static volatile int g_running = 1;
 
@@ -23,36 +21,7 @@ static void sig_handler(int sig) {
     g_running = 0;
 }
 
-static int init_cc2544_fw(void) {
-    int f_in = open(CC2544_BIN, O_RDONLY);
-    if (f_in < 0) {
-        fprintf(stderr, "[-] Warning: cannot open %s: %s\n", CC2544_BIN, strerror(errno));
-        return -1;
-    }
-    int f_out = open(RFFW_DEV, O_WRONLY);
-    if (f_out < 0) {
-        fprintf(stderr, "[-] Warning: cannot open %s: %s\n", RFFW_DEV, strerror(errno));
-        close(f_in);
-        return -1;
-    }
-    char buf[1024];
-    ssize_t n, total = 0;
-    while ((n = read(f_in, buf, sizeof(buf))) > 0) {
-        if (write(f_out, buf, n) != n) {
-            fprintf(stderr, "[-] Error writing to %s\n", RFFW_DEV);
-            close(f_in);
-            close(f_out);
-            return -1;
-        }
-        total += n;
-    }
-    close(f_in);
-    close(f_out);
-    printf("[+] Programmed %zd bytes into CC2544 firmware\n", total);
-    return 0;
-}
-
-int main(int argc, char **argv) {
+int main(void) {
     setvbuf(stdout, NULL, _IONBF, 0);
     setvbuf(stderr, NULL, _IONBF, 0);
 
@@ -60,16 +29,6 @@ int main(int argc, char **argv) {
     signal(SIGTERM, sig_handler);
 
     if (rf_debug_take_lock() < 0) return 2;
-
-    int do_flash = 0;
-    if (argc > 1 && strcmp(argv[1], "--flash") == 0) {
-        do_flash = 1;
-    }
-
-    if (do_flash) {
-        init_cc2544_fw();
-        usleep(100000);
-    }
 
     int fd = open(RFSPI_DEV, O_RDWR);
     if (fd < 0) {

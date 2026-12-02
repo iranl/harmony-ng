@@ -7,6 +7,7 @@
 #include "hw_action.h"
 #include "ws_server.h"
 #include "hub_ws.h"
+#include "sleep_timer.h"
 #include "cJSON.h"
 
 #include <stdio.h>
@@ -412,6 +413,56 @@ int http_api_activities_handle(int client_fd, const char *method, const char *cl
         return 1;
     }
 
+    /* Route: /api/sleep-timer (issue #338). GET: the timer's state. POST {"minutes": 1..240}:
+       starts it for the running activity, or replaces its deadline; an optional "activity" makes
+       it 409 unless the Hub is in (or going to) that activity; {"minutes": 0} cancels it.
+       DELETE: cancels it. */
+    if (strcmp(clean_path, "/api/sleep-timer") == 0 &&
+        (strcmp(method, "GET") == 0 || strcmp(method, "POST") == 0 || strcmp(method, "DELETE") == 0)) {
+        int code = 200;
+        cJSON *resp = NULL;
+        if (strcmp(method, "POST") == 0) {
+            cJSON *req_j = body ? cJSON_Parse(body) : NULL;
+            const cJSON *jm = req_j ? cJSON_GetObjectItemCaseSensitive(req_j, "minutes") : NULL;
+            const cJSON *ja = req_j ? cJSON_GetObjectItemCaseSensitive(req_j, "activity") : NULL;
+            char want_act[32] = "";
+            if (cJSON_IsString(ja)) snprintf(want_act, sizeof(want_act), "%s", ja->valuestring);
+            int minutes = -1;
+            if (cJSON_IsNumber(jm) && jm->valuedouble >= 0 && jm->valuedouble <= 100000 &&
+                jm->valuedouble == (double)(int)jm->valuedouble) {
+                minutes = (int)jm->valuedouble;
+            } else if (cJSON_IsString(jm) && jm->valuestring[0]) {
+                char *end = NULL;
+                long v = strtol(jm->valuestring, &end, 10);
+                if (end && *end == '\0' && v >= 0 && v <= 100000) minutes = (int)v;
+            }
+            cJSON_Delete(req_j);
+            if (minutes == 0) {
+                sleep_timer_cancel();
+                resp = sleep_timer_status();
+            } else if (minutes < 0) {
+                code = 400;
+            } else {
+                code = sleep_timer_start_for(minutes, want_act, &resp);
+            }
+        } else if (strcmp(method, "DELETE") == 0) {
+            sleep_timer_cancel();
+            resp = sleep_timer_status();
+        } else {
+            resp = sleep_timer_status();
+        }
+        if (code == 200 && resp) {
+            send_cjson_resp(client_fd, 200, resp);
+        } else {
+            const cJSON *je = resp ? cJSON_GetObjectItemCaseSensitive(resp, "error") : NULL;
+            send_json_error(client_fd, code == 200 ? 500 : code,
+                            cJSON_IsString(je) ? je->valuestring : "minutes must be 1 to 240, or 0 to cancel");
+        }
+        cJSON_Delete(resp);
+        close(client_fd);
+        return 1;
+    }
+
     /* Route: POST /api/poweroff or POST /api/activity-stop */
     if ((strcmp(clean_path, "/api/poweroff") == 0 || strcmp(clean_path, "/api/activity-stop") == 0) && strcmp(method, "POST") == 0) {
         int dry_run = 0;
@@ -661,10 +712,9 @@ int http_api_activities_handle(int client_fd, const char *method, const char *cl
                         cJSON_AddItemToArray(acts, matched);
                     }
 
-                    if (config_store_save_activities(root) == 0) {
+                    if ((save_failed = config_store_save_activities(root)) == 0) {
                         success = 1;
                     } else {
-                        save_failed = 1;
                         cJSON_Delete(root);
                     }
                 } else {
@@ -686,8 +736,8 @@ int http_api_activities_handle(int client_fd, const char *method, const char *cl
         cJSON *resp = cJSON_CreateObject();
         cJSON_AddBoolToObject(resp, "ok", success);
         cJSON_AddStringToObject(resp, "message", success ? "Activity saved successfully" : "Failed to save activity");
-        if (save_failed) cJSON_AddStringToObject(resp, "error", "Could not save the activities (flash full?)");
-        send_cjson_resp(client_fd, success ? 200 : (save_failed ? 500 : 400), resp);
+        if (save_failed) cJSON_AddStringToObject(resp, "error", config_store_save_error(save_failed, "activities"));
+        send_cjson_resp(client_fd, success ? 200 : (save_failed ? config_store_save_http_code(save_failed) : 400), resp);
         cJSON_Delete(resp);
         close(client_fd);
         return 1;
@@ -802,6 +852,7 @@ int http_api_activities_handle(int client_fd, const char *method, const char *cl
     if (strcmp(clean_path, "/api/activity-delete") == 0 && strcmp(method, "POST") == 0) {
         cJSON *params = parse_request_params(body);
         int success = 0;
+        int save_rc = 0; /* activities.json could not be written (config_store_save_activities) */
         if (params) {
             cJSON *p_id = cJSON_GetObjectItemCaseSensitive(params, "id");
             if (p_id) {
@@ -834,7 +885,7 @@ int http_api_activities_handle(int client_fd, const char *method, const char *cl
                             else if (jid && cJSON_IsString(jid)) strncpy(item_id, jid->valuestring, sizeof(item_id) - 1);
                             if (strcmp(item_id, act_id_str) == 0) {
                                 cJSON_DeleteItemFromArray(acts, i);
-                                if (config_store_save_activities(root) == 0) {
+                                if ((save_rc = config_store_save_activities(root)) == 0) {
                                     root = NULL;
                                     success = 1;
                                 }
@@ -852,7 +903,8 @@ int http_api_activities_handle(int client_fd, const char *method, const char *cl
         }
         cJSON *resp = cJSON_CreateObject();
         cJSON_AddBoolToObject(resp, "ok", success);
-        send_cjson_resp(client_fd, 200, resp);
+        if (save_rc) cJSON_AddStringToObject(resp, "error", config_store_save_error(save_rc, "activities"));
+        send_cjson_resp(client_fd, save_rc ? config_store_save_http_code(save_rc) : 200, resp);
         cJSON_Delete(resp);
         close(client_fd);
         return 1;

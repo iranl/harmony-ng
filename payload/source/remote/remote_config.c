@@ -522,7 +522,7 @@ void init_act_triggers(void) {
 }
 
 void add_act_trigger(const rf_button_t *b) {
-    if (b->context_type != 0x00 || b->action_type < 0x02 || b->action_type > 0x04) return;
+    if (b->context_type != 0x00 || b->action_type < 0x02 || b->action_type > RF_ATYPE_SLEEP_MENU) return;
     activity_trigger_btn_t *t = &g_act_triggers[g_act_trigger_count];
     /* a chunk sent again after a lost ACK must not add the trigger a second time */
     for (int i = 0; i < g_act_trigger_count; i++) {

@@ -37,10 +37,11 @@ void remote_key_held_reset(void);
 /* The kernel says this hard key is down now */
 bool remote_hard_key_down(int code);
 
-/* A key that starts or stops an activity, or opens Help, in the button list the Hub pushed
- * (atype 0x02 to 0x04); NULL when the Hub maps the key. A Help key counts in its own activity only. */
+/* A key that starts or stops an activity, or opens Help or the Sleep Timer, in the button list the
+ * Hub pushed (atype 0x02 to 0x04, RF_ATYPE_SLEEP_MENU); NULL when the Hub maps the key. A Help or
+ * Sleep Timer key counts in its own activity only. */
 const activity_trigger_btn_t *remote_key_trigger(uint16_t rf_code);
-/* The press of such a key: Help, or the switch, with the Confirm activity question when it is on
+/* The press of such a key: Help, the Sleep Timer, or the switch, with the Confirm activity question when it is on
  * (a second press of the same key within 4 s, or OK, confirms) */
 void remote_key_trigger_press(const activity_trigger_btn_t *trig, uint16_t rf_code);
 /* A key going down and up on the remote, from a hard key, the number pad or the gesture screen:

@@ -91,8 +91,8 @@ bool remote_release_held_rf_key(int code) {
 
 const activity_trigger_btn_t *remote_key_trigger(uint16_t rf_code) {
     for (int t = 0; t < g_act_trigger_count; t++) {
-        /* A Help key counts in its own activity; elsewhere the Hub maps the key */
-        if (g_act_triggers[t].atype == 0x04 &&
+        /* A Help or Sleep Timer key counts in its own activity; elsewhere the Hub maps the key */
+        if ((g_act_triggers[t].atype == 0x04 || g_act_triggers[t].atype == RF_ATYPE_SLEEP_MENU) &&
             strcmp(g_act_triggers[t].target_act_id, g_active_activity_id) != 0) continue;
         if ((g_act_triggers[t].rf_key_code != 0 && g_act_triggers[t].rf_key_code == rf_code) ||
             strcasecmp(g_act_triggers[t].button_name, rf_short_button_name(rf_code)) == 0) {
@@ -105,6 +105,11 @@ const activity_trigger_btn_t *remote_key_trigger(uint16_t rf_code) {
 void remote_key_trigger_press(const activity_trigger_btn_t *trig, uint16_t rf_code) {
     if (trig->atype == 0x04) {
         ui_help_start();
+        g_screen_dirty = true;
+        return;
+    }
+    if (trig->atype == RF_ATYPE_SLEEP_MENU) {
+        ui_sleep_open();
         g_screen_dirty = true;
         return;
     }
@@ -338,6 +343,14 @@ void handle_screen_touch_tap(int x, int y) {
         if (is_tap) ui_help_handle_tap(x, y);
         return;
     }
+    if (ui_sleep_active()) {
+        if (is_tap) ui_sleep_handle_tap(x, y);
+        else if (dx >= h_thresh && dx >= (abs(dy) * 3 / 2)) { /* left to right goes back, as elsewhere */
+            ui_sleep_close();
+            render_screen();
+        }
+        return;
+    }
     if (g_menu_open) {
         if (is_tap) ui_menu_handle_tap(x, y);
         else { ui_menu_close(); render_screen(); }
@@ -517,7 +530,10 @@ void handle_screen_touch_tap(int x, int y) {
 
 void handle_navigation_key(int code, int value) {
     if (value == 1 && g_cap_buttons_enabled && (code == 102 || code == 364)) remote_haptic_tap();
-    if (value == 1) ui_help_close(); /* the Activities and Devices keys leave Help */
+    if (value == 1) { /* the Activities and Devices keys leave Help and the Sleep Timer */
+        ui_help_close();
+        ui_sleep_close();
+    }
     if (code == 364 && value == 0) {
         bool short_press = g_act_key_down_ms > 0 && !g_act_key_long_fired;
         g_act_key_down_ms = 0;
@@ -772,7 +788,8 @@ void handle_navigation_key(int code, int value) {
                 show_notice(NULL, 0);
                 activity_trigger_btn_t *matched_trig = NULL;
                 for (int t = 0; t < g_act_trigger_count; t++) {
-                    if (g_act_triggers[t].atype == 0x04) continue; /* Help needs no confirmation */
+                    /* Help and the Sleep Timer need no confirmation */
+                    if (g_act_triggers[t].atype == 0x04 || g_act_triggers[t].atype == RF_ATYPE_SLEEP_MENU) continue;
                     if ((g_act_triggers[t].rf_key_code != 0 && g_act_triggers[t].rf_key_code == pending_rf) ||
                         strcasecmp(g_act_triggers[t].button_name, rf_short_button_name(pending_rf)) == 0) {
                         matched_trig = &g_act_triggers[t];

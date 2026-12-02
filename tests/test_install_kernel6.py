@@ -84,22 +84,21 @@ class StockHubWithoutHarmonyNG(unittest.TestCase):
                          hub.cmds)
 
     def test_stock_copies_removed_only_where_the_data_partition_has_one(self):
-        # the union root: removing a copied program hides the stock original (whiteout); a program
-        # without a copy (never made non-executable) is left alone
+        # the stock kernel's union root: non-executable copies in the merged root are removed
+        # (whiteout); executable stock originals and other programs stay
         import subprocess
         with tempfile.TemporaryDirectory() as d:
             r = pathlib.Path(d)
-            for p in ("/usr/bin/hal", "/usr/sbin/bluetoothd", "/usr/bin/dbus-daemon", "/usr/bin/watchdog",
-                      "/opt/luaworks/luaworks", "/usr/bin/lua"):
+            for p, mode in (("/usr/bin/hal", 0o644), ("/usr/sbin/bluetoothd", 0o644),
+                            ("/usr/bin/dbus-daemon", 0o755), ("/usr/bin/watchdog", 0o644),
+                            ("/opt/luaworks/luaworks", 0o755), ("/usr/bin/lua", 0o644)):
                 (r / p[1:]).parent.mkdir(parents=True, exist_ok=True)
                 (r / p[1:]).write_text("merged view")
-            for p in ("/usr/bin/hal", "/usr/bin/watchdog", "/opt/luaworks/luaworks"):
-                (r / "mnt/data" / p[1:]).parent.mkdir(parents=True, exist_ok=True)
-                (r / "mnt/data" / p[1:]).write_text("copy")
-            cmd = ik.STOCK_COPIES_RM.replace('"/mnt/data$p"', f'"{r}/mnt/data$p"').replace('rm -f "$p"', f'rm -f "{r}$p"')
+                (r / p[1:]).chmod(mode)
+            cmd = ik.STOCK_COPIES_RM.replace('"$p"', f'"{r}$p"')
             subprocess.run(["sh", "-c", cmd], check=True)
-            left = sorted(str(f.relative_to(r)) for f in r.rglob("*") if f.is_file() and "mnt" not in f.parts)
-            self.assertEqual(left, ["usr/bin/dbus-daemon", "usr/bin/lua", "usr/sbin/bluetoothd"])
+            left = sorted(str(f.relative_to(r)) for f in r.rglob("*") if f.is_file())
+            self.assertEqual(left, ["opt/luaworks/luaworks", "usr/bin/dbus-daemon", "usr/bin/lua"])
 
     def test_switch_removes_the_stock_copies_with_the_old_binaries(self):
         # from_stock passes the copies' removal to make_room, after the backup and the stop
@@ -165,9 +164,10 @@ class LocalHub:
             return self.free() if callable(self.free) else self.free + "\n"
         if remote.startswith("walk()"):
             env = dict(os.environ, PATH=f"{self.bin}:{os.environ['PATH']}")
-            return subprocess.run(["sh", "-c", remote.replace("'/data/", f"'{self.root}/data/")
-                                   .replace("'/mnt/", f"'{self.root}/mnt/")],
-                                  capture_output=True, text=True, env=env, check=False).stdout
+            cmd = remote
+            for prefix in ("/data/", "/mnt/", "/usr/", "/opt/"):
+                cmd = cmd.replace(f"'{prefix}", f"'{self.root}{prefix}")
+            return subprocess.run(["sh", "-c", cmd], capture_output=True, text=True, env=env, check=False).stdout
         return ""
 
     def push(self, local, remote):
@@ -222,24 +222,23 @@ class RoomCheck(unittest.TestCase):
     def test_stock_copies_counted(self):
         # the copies the stock union root made of the programs older releases made non-executable
         # count like the other files (half of their sizes): with them a switch the old count
-        # refused fits (a Hub like ours: 2484 KB free, refused, the copies were the difference)
+        # refused fits. Non-executable copies in the merged root count, executable stock
+        # originals (never chmod -x) do not
         with tempfile.TemporaryDirectory() as d:
             root = pathlib.Path(d)
             v3_data_tree(root)
             for p, kb in (("usr/bin/hal", 355), ("usr/sbin/bluetoothd", 476), ("usr/bin/dbus-daemon", 468),
                           ("usr/bin/watchdog", 7), ("opt/luaworks/luaworks", 3)):
-                (root / "mnt/data" / p).parent.mkdir(parents=True, exist_ok=True)
-                (root / "mnt/data" / p).write_bytes(b"c" * kb * 1024)
-            # the stock original in the read-only root is not in the data partition: not counted
-            (root / "mnt/root/usr/bin").mkdir(parents=True)
-            (root / "mnt/root/usr/bin/lua").write_bytes(b"l" * 900 * 1024)
+                (root / p).parent.mkdir(parents=True, exist_ok=True)
+                (root / p).write_bytes(b"c" * kb * 1024)
+                (root / p).chmod(0o644)
             (root / "harmony-hub-rootfs.sqfs").write_bytes(b"R" * (3000 * 1024))
             inst = ik.Installer(LocalHub(root, free="2100"), root, root, None, root / "bk")
             inst.rescue_bb = None
             # 2100 + (1200 + 1309) / 2 = 3354 >= 3256; without the copies 2100 + 600 < 3256
             self.assertEqual(inst.from_stock_room(), 3256)
             for p in ("usr/bin/hal", "usr/sbin/bluetoothd", "usr/bin/dbus-daemon"):
-                (root / "mnt/data" / p).unlink()
+                (root / p).chmod(0o755)
             with self.assertRaises(SystemExit) as ctx:
                 inst.from_stock_room()
             self.assertIn("Nothing was changed", str(ctx.exception))
@@ -905,12 +904,14 @@ class KernelSha256Check(unittest.TestCase):
             hub, inst = self.make(d)
             fw = pathlib.Path(d) / "stock" / "lib" / "firmware"
             fw.mkdir(parents=True)
-            for name in ik.STOCK_FIRMWARE:
+            for name in ik.STOCK_FIRMWARE + ("cc2544.bin",):
                 (fw / name).write_bytes(b"F")
             inst.stock_root = pathlib.Path(d) / "stock"
             self.assertIs(inst.update(), False)
             self.assertEqual(self.called, [])
+            # the PSKEY files only: the CC2544 firmware has no user since /dev/rffw is gone
             self.assertEqual(sorted(hub.pushed), sorted(f"/kernel6/firmware/{n}" for n in ik.STOCK_FIRMWARE))
+            self.assertEqual(sorted(ik.STOCK_FIRMWARE), ["csr8811-a06.psr", "csr8811-a08-pb1.psr", "csr8811-a08.psr"])
 
     def test_other_kernel_same_root_uploads_no_root_image(self):
         with tempfile.TemporaryDirectory() as d:

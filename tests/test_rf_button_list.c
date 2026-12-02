@@ -40,7 +40,7 @@ static void test_issue96(void) {
     snprintf(json, sizeof(json), "{%s,\"-1\":{\"screen_buttons\":[{\"label\":\"A\"},{\"label\":\"B\"},{\"label\":\"C\"},{\"label\":\"D\"},{\"label\":\"E\"}]}}",
              hard_activity("1", 50, "\"PwrOff\":{\"type\":\"command\",\"action\":\"activity_stop\"}"));
     cJSON *a = acts(json);
-    int n = rf_build_button_list(a, g_out, RF_BUTTON_LIST_MAX, 0);
+    int n = rf_build_button_list(a, g_out, RF_BUTTON_LIST_MAX, 0, 0);
     CHECK(n == 6, "5 idle buttons and the PwrOff stop key, none of the 50 device-command keys (%d entries)", n);
     CHECK(n == 6 && g_out[0].ctype == 0x00 && g_out[0].atype == 0x03 && strcmp(g_out[0].label, "PwrOff") == 0 && g_out[0].idx == 50,
           "PwrOff first, as a stop key (its position in the activity's map, %d)", n == 6 ? g_out[0].idx : -1);
@@ -58,7 +58,7 @@ static void test_triggers_with_screen_buttons(void) {
                     "\"Menu\":{\"type\":\"command\",\"action\":\"device_cmd\",\"deviceId\":\"2\",\"command\":\"Home\"},"
                     "\"Red\":{\"type\":\"command\",\"action\":\"activity_start\",\"activityId\":\"11\"}},"
                     "\"11\":{\"screen_buttons\":[{\"label\":\"Guide\"}]}}");
-    int n = rf_build_button_list(a, g_out, RF_BUTTON_LIST_MAX, 0);
+    int n = rf_build_button_list(a, g_out, RF_BUTTON_LIST_MAX, 0, 0);
     CHECK(n == 4, "two on-screen buttons, the start key, the PwrOff fallback (%d entries)", n);
     CHECK(n == 4 && g_out[0].atype == 0x02 && strcmp(g_out[0].ctx, "11") == 0 && strcmp(g_out[0].label, "Red") == 0,
           "the start key is sent although the activity has on-screen buttons, targeting activity 11");
@@ -78,7 +78,7 @@ static void test_cap(void) {
     snprintf(json + w, cap - (size_t)w, "],\"PwrOff\":{\"action\":\"activity_stop\"}}}");
     cJSON *a = acts(json);
     free(json);
-    int n = rf_build_button_list(a, g_out, RF_BUTTON_LIST_MAX, 0);
+    int n = rf_build_button_list(a, g_out, RF_BUTTON_LIST_MAX, 0, 0);
     int all_screen = 1;
     for (int i = 0; i < n; i++) if (g_out[i].ctype != 0x01) all_screen = 0;
     int screen = 0;
@@ -86,7 +86,7 @@ static void test_cap(void) {
     (void)all_screen;
     CHECK(n == RF_BUTTON_LIST_MAX && screen == RF_BUTTON_LIST_MAX - 1 && g_out[0].atype == 0x03 && strcmp(g_out[0].label, "PwrOff") == 0,
           "300 on-screen buttons: %d of them fit, the PwrOff stop key keeps its place (%d entries)", RF_BUTTON_LIST_MAX - 1, n);
-    n = rf_build_button_list(a, g_out, 3, 0);
+    n = rf_build_button_list(a, g_out, 3, 0, 0);
     CHECK(n == 3 && g_out[0].atype == 0x03, "max is honoured, the stop key still in (%d entries)", n);
     cJSON_Delete(a);
     CHECK(RF_BUTTON_LIST_MAX <= 255, "the limit fits the one-byte entry index");
@@ -99,7 +99,7 @@ static void test_many_triggers(void) {
     for (int i = 0; i < 20; i++) w += snprintf(json + w, sizeof(json) - (size_t)w, "%s\"K%d\":{\"action\":\"activity_start\",\"activityId\":\"11\"}", i ? "," : "", i);
     snprintf(json + w, sizeof(json) - (size_t)w, ",\"screen_buttons\":[{\"label\":\"X\"}]}}");
     cJSON *a = acts(json);
-    int n = rf_build_button_list(a, g_out, RF_BUTTON_LIST_MAX, 0);
+    int n = rf_build_button_list(a, g_out, RF_BUTTON_LIST_MAX, 0, 0);
     CHECK(n == RF_BUTTON_TRIGGERS_MAX + 2, "%d start keys sent, plus the PwrOff fallback and the on-screen button (%d entries)", RF_BUTTON_TRIGGERS_MAX, n);
     cJSON_Delete(a);
 }
@@ -110,7 +110,7 @@ static void test_keymap_spellings(void) {
                     "\"Music\":{\"type\":\"command\",\"action\":\"change_activity\",\"activityId\":\"12\"},"
                     "\"Green\":{\"type\":\"command\",\"action\":\"activity_start\",\"deviceId\":\"13\"},"
                     "\"PowerOffActivity\":{\"type\":\"command\",\"action\":\"poweroff\"}}}");
-    int n = rf_build_button_list(a, g_out, RF_BUTTON_LIST_MAX, 0);
+    int n = rf_build_button_list(a, g_out, RF_BUTTON_LIST_MAX, 0, 0);
     CHECK(n == 4, "three start keys and one stop key (%d entries)", n);
     CHECK(n >= 1 && g_out[0].atype == 0x02 && strcmp(g_out[0].label, "Red") == 0 && strcmp(g_out[0].ctx, "11") == 0,
           "targetActivity: Red starts activity 11 (entry: %s -> %s)", n >= 1 ? g_out[0].label : "-", n >= 1 ? g_out[0].ctx : "-");
@@ -125,9 +125,9 @@ static void test_keymap_spellings(void) {
 
 static void test_empty(void) {
     printf("No map\n");
-    int n = rf_build_button_list(NULL, g_out, RF_BUTTON_LIST_MAX, 0);
+    int n = rf_build_button_list(NULL, g_out, RF_BUTTON_LIST_MAX, 0, 0);
     CHECK(n == 1 && strcmp(g_out[0].label, "PwrOff") == 0 && g_out[0].atype == 0x03, "only the PwrOff stop key");
-    CHECK(rf_build_button_list(NULL, g_out, 0, 0) == 0, "max 0: nothing");
+    CHECK(rf_build_button_list(NULL, g_out, 0, 0, 0) == 0, "max 0: nothing");
 }
 
 static void test_help_keys(void) {
@@ -135,12 +135,12 @@ static void test_help_keys(void) {
     const char *json = "{\"10\":{\"Info\":{\"type\":\"help\",\"action\":\"help\"},"
                        "\"Guide\":{\"type\":\"help\"}}}";
     cJSON *a = acts(json);
-    int n = rf_build_button_list(a, g_out, RF_BUTTON_LIST_MAX, 1);
+    int n = rf_build_button_list(a, g_out, RF_BUTTON_LIST_MAX, 1, 0);
     CHECK(n == 3 && g_out[0].atype == 0x04 && strcmp(g_out[0].ctx, "10") == 0 && strcmp(g_out[0].label, "Info") == 0,
           "remote with Help keys: Info is a Help key of activity 10");
     CHECK(n == 3 && g_out[1].atype == 0x04 && strcmp(g_out[1].label, "Guide") == 0,
           "type without action: Guide is a Help key too");
-    n = rf_build_button_list(a, g_out, RF_BUTTON_LIST_MAX, 0);
+    n = rf_build_button_list(a, g_out, RF_BUTTON_LIST_MAX, 0, 0);
     CHECK(n == 1 && g_out[0].atype == 0x03, "older remote: no Help keys, only the PwrOff stop key (%d entries)", n);
     cJSON_Delete(a);
 }
@@ -167,7 +167,7 @@ static void test_key_bound_otherwise(void) {
                     "\"Red\":{\"action\":\"activity_start\",\"activityId\":\"5\"},"
                     "\"Green\":{\"action\":\"activity_start\",\"activityId\":\"2\"},"
                     "\"Blue\":{\"action\":\"activity_stop\"}}}");
-    int n = rf_build_button_list(a, g_out, RF_BUTTON_LIST_MAX, 1);
+    int n = rf_build_button_list(a, g_out, RF_BUTTON_LIST_MAX, 1, 0);
     CHECK(!has_trigger(n, "SwipeLeft", 0x02), "a gesture key bound to a command in another activity is not sent");
     CHECK(!has_trigger(n, "Number1", 0x02), "nor a pad key (the other activity spells it number1)");
     CHECK(!has_trigger(n, "Red", 0x02), "nor a key that starts another activity elsewhere");
@@ -186,21 +186,21 @@ static void test_key_unbound_elsewhere(void) {
     char json[1024];
     snprintf(json, sizeof(json), "{%s}", one);
     cJSON *a = acts(json);
-    int n = rf_build_button_list(a, g_out, RF_BUTTON_LIST_MAX, 1);
+    int n = rf_build_button_list(a, g_out, RF_BUTTON_LIST_MAX, 1, 0);
     CHECK(!has_trigger(n, "SwipeLeft", 0x02) && !has_trigger(n, "Number1", 0x02),
           "no fallback entry: the keys bound in activity 1 only stay on the Hub");
     cJSON_Delete(a);
 
     snprintf(json, sizeof(json), "{\"-1\":{\"Number1\":{\"action\":\"device_cmd\",\"deviceId\":\"4\",\"command\":\"1\"}},%s}", one);
     a = acts(json);
-    n = rf_build_button_list(a, g_out, RF_BUTTON_LIST_MAX, 1);
+    n = rf_build_button_list(a, g_out, RF_BUTTON_LIST_MAX, 1, 0);
     CHECK(!has_trigger(n, "SwipeLeft", 0x02) && !has_trigger(n, "Number1", 0x02),
           "Off / Idle without the swipe and with the pad key on a command: both stay on the Hub");
     cJSON_Delete(a);
 
     snprintf(json, sizeof(json), "{\"-1\":{\"SwipeLeft\":{\"action\":\"activity_start\",\"activityId\":\"2\"}},%s}", one);
     a = acts(json);
-    n = rf_build_button_list(a, g_out, RF_BUTTON_LIST_MAX, 1);
+    n = rf_build_button_list(a, g_out, RF_BUTTON_LIST_MAX, 1, 0);
     int once = 0;
     for (int i = 0; i < n; i++) if (strcmp(g_out[i].label, "SwipeLeft") == 0) once++;
     CHECK(has_trigger(n, "SwipeLeft", 0x02) && once == 1 && !has_trigger(n, "Number1", 0x02),
@@ -208,13 +208,101 @@ static void test_key_unbound_elsewhere(void) {
     cJSON_Delete(a);
 
     a = acts("{\"7\":{\"Red\":{\"action\":\"activity_start\",\"activityId\":\"2\"}},\"8\":{}}");
-    n = rf_build_button_list(a, g_out, RF_BUTTON_LIST_MAX, 1);
+    n = rf_build_button_list(a, g_out, RF_BUTTON_LIST_MAX, 1, 0);
     CHECK(has_trigger(n, "Red", 0x02), "the map's only activity that binds anything is the fallback: its start key is sent");
+    cJSON_Delete(a);
+}
+
+static void test_sleep_menu(void) {
+    printf("Sleep Timer: a hard key and an on-screen button without minutes open the remote's screen (#338)\n");
+    const char *json = "{\"10\":{\"Red\":{\"action\":\"sleep_timer\"},"
+                       "\"Green\":{\"action\":\"sleep_timer\",\"minutes\":30},"
+                       "\"screen_buttons\":[{\"label\":\"Sleep Timer\",\"action\":\"sleep_timer\"},"
+                       "{\"label\":\"Sleep 60\",\"action\":\"sleep_timer\",\"minutes\":60},"
+                       "{\"label\":\"TV\",\"deviceId\":\"1\",\"command\":\"LiveTV\"}]}}";
+    cJSON *a = acts(json);
+    int n = rf_build_button_list(a, g_out, RF_BUTTON_LIST_MAX, 0, 1);
+    /* Red (menu key), PwrOff (no PwrOff mapping), then the three screen buttons */
+    CHECK(n == 5, "remote with the Sleep Timer screen: 5 entries (%d)", n);
+    CHECK(n == 5 && g_out[0].atype == RF_ATYPE_SLEEP_MENU && g_out[0].ctype == 0x00 &&
+          strcmp(g_out[0].label, "Red") == 0 && strcmp(g_out[0].ctx, "10") == 0,
+          "the key without minutes is a Sleep Timer key of activity 10");
+    CHECK(n == 5 && g_out[2].ctype == 0x01 && g_out[2].atype == RF_ATYPE_SLEEP_MENU &&
+          strcmp(g_out[2].label, "Sleep Timer") == 0, "the screen button without minutes opens the screen");
+    CHECK(n == 5 && g_out[3].atype == 0x01, "a screen button with minutes is a plain button (the Hub runs it)");
+    CHECK(n == 5 && g_out[4].atype == 0x01, "a device command screen button is plain");
+    n = rf_build_button_list(a, g_out, RF_BUTTON_LIST_MAX, 0, 0);
+    CHECK(n == 4 && g_out[0].atype == 0x03, "older remote: no Sleep Timer key, only the PwrOff stop key first (%d)", n);
+    CHECK(n == 4 && g_out[1].atype == 0x01 && g_out[2].atype == 0x01 && g_out[3].atype == 0x01,
+          "older remote: every screen button is plain");
+    cJSON_Delete(a);
+}
+
+static void test_sleep_menu_fallback(void) {
+    printf("Sleep Timer key in the fallback layout: one entry per activity that does not map the key\n");
+    /* "default" maps Red to the screen; activity 10 maps Red itself, 20 maps other keys, 30 has
+       no map of its own */
+    const char *json = "{\"default\":{\"Red\":{\"action\":\"sleep_timer\"}},"
+                       "\"10\":{\"Red\":{\"deviceId\":\"1\",\"command\":\"Red\"}},"
+                       "\"20\":{\"Blue\":{\"deviceId\":\"1\",\"command\":\"Blue\"}}}";
+    cJSON *a = acts(json);
+    const char *ids[] = { "10", "20", "30" };
+    int n = rf_build_button_list_ex(a, g_out, RF_BUTTON_LIST_MAX, 0, 1, ids, 3);
+    int k20 = 0, k30 = 0, k10 = 0, kdef = 0;
+    for (int i = 0; i < n; i++) {
+        if (g_out[i].atype != RF_ATYPE_SLEEP_MENU) continue;
+        if (strcmp(g_out[i].ctx, "10") == 0) k10++;
+        if (strcmp(g_out[i].ctx, "20") == 0) k20++;
+        if (strcmp(g_out[i].ctx, "30") == 0) k30++;
+        if (strcmp(g_out[i].ctx, "default") == 0) kdef++;
+    }
+    CHECK(k20 == 1 && k30 == 1, "activities 20 and 30 get the Red key (%d, %d)", k20, k30);
+    CHECK(k10 == 0, "activity 10 maps Red itself: no Sleep Timer key there");
+    CHECK(kdef == 0, "no entry for the layout itself, which the remote never matches");
+    n = rf_build_button_list(a, g_out, RF_BUTTON_LIST_MAX, 0, 1);
+    CHECK(n >= 1 && g_out[0].atype == RF_ATYPE_SLEEP_MENU && strcmp(g_out[0].ctx, "default") == 0,
+          "without the activity list the layout's own context stays");
+    cJSON_Delete(a);
+}
+
+static void test_sleep_menu_fallback_room(void) {
+    printf("Sleep Timer key in the fallback layout listed first: the activity start keys all stay\n");
+    /* "-1" with the Sleep key first, then 10 keys that each start one of 12 activities (a start
+       key is sent from the fallback entry only) */
+    char json[4096];
+    int len = snprintf(json, sizeof(json), "{\"-1\":{\"Red\":{\"action\":\"sleep_timer\"}");
+    const char *ids[12];
+    char idbuf[12][8];
+    for (int i = 0; i < 12; i++) {
+        snprintf(idbuf[i], sizeof(idbuf[i]), "%d", 100 + i);
+        ids[i] = idbuf[i];
+        if (i < 10) {
+            len += snprintf(json + len, sizeof(json) - len,
+                            ",\"Num%d\":{\"action\":\"activity_start\",\"activityId\":\"%d\"}", i, 101 + i);
+        }
+    }
+    snprintf(json + len, sizeof(json) - len, "}}");
+    cJSON *a = acts(json);
+    int n = rf_build_button_list_ex(a, g_out, RF_BUTTON_LIST_MAX, 0, 1, ids, 12);
+    int starts = 0, sleeps = 0, stops = 0;
+    for (int i = 0; i < n; i++) {
+        if (g_out[i].ctype != 0x00) continue;
+        if (g_out[i].atype == 0x02) starts++;
+        if (g_out[i].atype == RF_ATYPE_SLEEP_MENU) sleeps++;
+        if (g_out[i].atype == 0x03) stops++;
+    }
+    CHECK(starts == 10, "every one of the 10 start keys is sent (%d)", starts);
+    CHECK(stops == 1, "and the PwrOff stop key (%d)", stops);
+    CHECK(sleeps == RF_BUTTON_TRIGGERS_MAX - 10, "the Sleep key fills only the room left: %d of 12 activities", sleeps);
+    CHECK(n >= 1 && g_out[0].atype == 0x02, "start keys come first, the Sleep entries after them");
     cJSON_Delete(a);
 }
 
 int main(void) {
     test_help_keys();
+    test_sleep_menu();
+    test_sleep_menu_fallback();
+    test_sleep_menu_fallback_room();
     test_issue96();
     test_triggers_with_screen_buttons();
     test_cap();

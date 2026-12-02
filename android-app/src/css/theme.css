@@ -606,6 +606,22 @@ body.is-webui .hub-status-pill:hover {
   display: none;
 }
 
+/* Sleep timer next to Power Off: the durations, or the time left while a timer runs */
+.banner-sleep-select {
+  width: auto;
+  max-width: 170px;
+  flex-shrink: 0;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 4px 8px;
+  height: auto;
+}
+
+.banner-sleep-select.active {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
 .banner-activity-btn {
   white-space: nowrap;
   font-size: 11px;

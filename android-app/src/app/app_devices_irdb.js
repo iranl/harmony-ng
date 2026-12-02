@@ -15,7 +15,10 @@ import {
   rankIrdEntries,
   fetchIrdFile,
   sourceLabel,
-  safeImportName
+  safeImportName,
+  climateOptions,
+  climateMatch,
+  storedCommandBytes
 } from '../irdb.js';
 import { t, setLanguage, getInitialLanguage, tf } from '../i18n.js';
 import iconMetadata from '../icon-metadata.json';
@@ -81,7 +84,7 @@ export class HarmonyAppDevicesIrdb extends HarmonyAppDevicesStudio {
         resBox.style.display = matches.length ? 'block' : 'none';
         resBox.innerHTML = matches.map(m => `
           <button type="button" class="btn btn-xs btn-ghost irdb-pick" data-path="${escapeHtml(m.path)}" data-source="${escapeHtml(m.source)}" style="width: 100%; text-align: left; margin-bottom: 4px;">
-            <strong>[${sourceLabel(m.source)}]</strong> ${escapeHtml(m.path)}
+            <strong>[${sourceLabel(m.source)}]</strong> ${escapeHtml(m.label || m.path)}
           </button>
         `).join('');
 
@@ -93,6 +96,7 @@ export class HarmonyAppDevicesIrdb extends HarmonyAppDevicesStudio {
             if (pathInp) {
               pathInp.value = p;
               pathInp.dataset.source = s;
+              pathInp.dataset.picked = p;
             }
             this.fetchSelectedIrdbFile();
           });
@@ -106,7 +110,15 @@ export class HarmonyAppDevicesIrdb extends HarmonyAppDevicesStudio {
   async fetchSelectedIrdbFile() {
     const pathInp = document.getElementById('irdbPath');
     const p = pathInp?.value.trim();
-    const s = pathInp?.dataset.source || 'flipper';
+    const activeSrc = document.getElementById('irdbSource')?.value;
+    let s = pathInp?.dataset.source || activeSrc || 'flipper';
+    // a typed path or URL: its source from its look; a picked search result keeps its own
+    if (p !== pathInp?.dataset.picked || /^https?:\/\//i.test(p)) {
+      if (/smartir|smartHomeHub|climate/i.test(p)) s = 'smartir';
+      else if (/flipper/i.test(p)) s = 'flipper';
+      else if (/\.csv$/i.test(p)) s = 'irdb';
+      else if (/\.(conf|lircd)/i.test(p)) s = 'lirc';
+    }
     const status = document.getElementById('irdbStatus');
 
     if (!p) return alert(t("select_file_path_first"));
@@ -138,12 +150,44 @@ export class HarmonyAppDevicesIrdb extends HarmonyAppDevicesStudio {
       return;
     }
 
+    let room = null; // bytes devices.json may still grow on the Hub (null: not known)
     const updateIrdbCount = () => {
       const checked = previewBox.querySelectorAll('.irdb-cmd-cb:checked').length;
-      if (status) status.textContent = tf('irdb_parsed_selected', { count: rows.length, checked: checked });
+      if (status) {
+        const bytes = this.irdbChosenBytes();
+        status.textContent = tf('irdb_parsed_selected', { count: rows.length, checked: checked })
+          + (checked > 255 ? ' ' + t('irdb_ac_too_many') : '')
+          + (room === null ? '' : ' ' + tf('irdb_size_room', { size: Math.ceil(bytes / 1024), room: Math.max(0, Math.floor(room / 1024)) })
+            + (bytes >= room ? ' ' + t('irdb_too_large') : ''));
+      }
     };
+    this.irdbFreeBytes().then(r => { room = r; updateIrdbCount(); });
 
-    previewBox.innerHTML = `
+    // An air conditioner file (SmartIR climate): every state is a code. The picker keeps Off and
+    // the chosen modes, fan speeds, swing and temperature range, so the device stays small.
+    const ac = climateOptions(rows);
+    // more states than a remote takes: nothing but Off is ticked, the user picks first
+    const acFirst = !!ac && rows.filter(r => r.raw || r.keycode).length > 255;
+    const acBox = (key, list) => list.length ? `
+      <div class="mini" style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:4px;">
+        <span class="muted">${escapeHtml(t(key))}</span>
+        ${list.map(v => `<label style="display:inline-flex; align-items:center; gap:3px;"><input type="checkbox" class="irdb-ac" data-kind="${key}" value="${escapeHtml(v)}" ${acFirst && key === 'irdb_ac_modes' ? '' : 'checked'}>${escapeHtml(v.replace(/_/g, ' '))}</label>`).join('')}
+      </div>` : '';
+    const acHtml = !ac ? '' : `
+      <div id="irdbAcPicker" style="margin-bottom:8px; padding-bottom:6px; border-bottom:1px solid var(--border);">
+        <div class="mini" style="font-weight:600; margin-bottom:4px;">${escapeHtml(t('irdb_ac_title'))}</div>
+        <div class="mini muted" style="margin-bottom:4px;">${escapeHtml(t('irdb_ac_help'))}</div>
+        ${acBox('irdb_ac_modes', ac.modes)}${acBox('irdb_ac_fans', ac.fans)}${acBox('irdb_ac_swing', ac.swings)}
+        ${ac.min === null ? '' : `
+        <div class="mini" style="display:flex; gap:6px; align-items:center;">
+          <span class="muted">${escapeHtml(t('irdb_ac_temps'))}</span>
+          <input type="number" id="irdbAcMin" class="form-control" style="width:70px; padding:2px 4px;" step="0.5" min="${ac.min}" max="${ac.max}" value="${ac.min}">
+          <span>–</span>
+          <input type="number" id="irdbAcMax" class="form-control" style="width:70px; padding:2px 4px;" step="0.5" min="${ac.min}" max="${ac.max}" value="${ac.max}">
+        </div>`}
+      </div>`;
+
+    previewBox.innerHTML = `${acHtml}
       <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; padding-bottom:6px; border-bottom:1px solid var(--border);">
         <div style="display:flex; gap:6px;">
           <button type="button" id="btnIrdbSelectAll" class="btn btn-xs btn-secondary" style="padding:2px 8px; font-size:11px;">${t('select_all')}</button>
@@ -153,7 +197,7 @@ export class HarmonyAppDevicesIrdb extends HarmonyAppDevicesStudio {
       <div id="irdbCheckboxesList">
         ${rows.map((r, i) => `
           <label style="display: flex; align-items: center; gap: 8px; font-size: 11px; margin-bottom: 4px; cursor: pointer;">
-            <input type="checkbox" class="irdb-cmd-cb" data-name="${escapeHtml(r.name)}" data-keycode="${escapeHtml(r.keycode || '')}" data-raw="${escapeHtml(r.raw || '')}" checked>
+            <input type="checkbox" class="irdb-cmd-cb" data-row="${i}" data-name="${escapeHtml(r.name)}" data-keycode="${escapeHtml(r.keycode || '')}" data-raw="${escapeHtml(r.raw || '')}" ${!(r.raw || r.keycode) ? 'disabled' : acFirst && r.climate ? '' : 'checked'}>
             <span><strong>${escapeHtml(r.name)}</strong> (${escapeHtml(r.meta)})</span>
           </label>
         `).join('')}
@@ -161,7 +205,7 @@ export class HarmonyAppDevicesIrdb extends HarmonyAppDevicesStudio {
     `;
 
     document.getElementById('btnIrdbSelectAll')?.addEventListener('click', () => {
-      previewBox.querySelectorAll('.irdb-cmd-cb').forEach(cb => { cb.checked = true; });
+      previewBox.querySelectorAll('.irdb-cmd-cb').forEach(cb => { cb.checked = !cb.disabled; });
       updateIrdbCount();
     });
     document.getElementById('btnIrdbSelectNone')?.addEventListener('click', () => {
@@ -171,7 +215,47 @@ export class HarmonyAppDevicesIrdb extends HarmonyAppDevicesStudio {
     previewBox.querySelectorAll('.irdb-cmd-cb').forEach(cb => {
       cb.addEventListener('change', updateIrdbCount);
     });
+    if (ac) {
+      // a change in the picker ticks exactly the rows in the choice (rows that cannot be sent stay off)
+      const applyAc = () => {
+        const picked = kind => [...previewBox.querySelectorAll(`.irdb-ac[data-kind="${kind}"]`)].filter(c => c.checked).map(c => c.value);
+        const num = (id, d) => { const v = parseFloat(document.getElementById(id)?.value); return Number.isFinite(v) ? v : d; };
+        const sel = { modes: picked('irdb_ac_modes'), fans: picked('irdb_ac_fans'), swings: picked('irdb_ac_swing'),
+          min: num('irdbAcMin', ac.min), max: num('irdbAcMax', ac.max) };
+        previewBox.querySelectorAll('.irdb-cmd-cb').forEach(cb => {
+          if (!cb.disabled) cb.checked = climateMatch(rows[Number(cb.getAttribute('data-row'))], sel);
+        });
+        updateIrdbCount();
+      };
+      previewBox.querySelectorAll('.irdb-ac, #irdbAcMin, #irdbAcMax').forEach(el => el.addEventListener('change', applyAc));
+    }
     updateIrdbCount();
+  }
+
+  // What devices.json may still grow before the Hub refuses a save (configMaxBytes in /api/status);
+  // null when the Hub does not say (an older firmware) or cannot be reached
+  async irdbFreeBytes() {
+    try {
+      const s = await this.client.getStatus();
+      if (s && Number.isFinite(s.devicesBytes) && Number.isFinite(s.configMaxBytes)) return s.configMaxBytes - s.devicesBytes;
+    } catch (_) { /* unknown: the Hub still refuses a save that is too large */ }
+    return null;
+  }
+
+  // About the bytes the ticked rows add to devices.json: a command the device already has under
+  // the same name is replaced (commands-batch), so only the difference counts
+  irdbChosenBytes() {
+    const prefix = document.getElementById('irdbPrefix')?.value || '';
+    const devId = document.getElementById('manageDeviceSelect')?.value || document.getElementById('irdbDevice')?.value;
+    const dev = (this.inventory?.devices || []).find(d => String(d.id) === String(devId));
+    const have = new Map((dev?.commands || []).map(c => [c.name, storedCommandBytes(c.name, c.raw || c.keyCode)]));
+    let bytes = 0;
+    document.querySelectorAll('.irdb-cmd-cb:checked').forEach(cb => {
+      const name = prefix + cb.getAttribute('data-name');
+      bytes += storedCommandBytes(name, cb.getAttribute('data-raw') || cb.getAttribute('data-keycode')) - (have.get(name) || 0);
+      have.delete(name);
+    });
+    return bytes;
   }
 
   async saveSelectedIrdbCommands() {
@@ -195,8 +279,21 @@ export class HarmonyAppDevicesIrdb extends HarmonyAppDevicesStudio {
     });
 
     if (!cmdPayloads.length) return alert(t("no_cmds_selected"));
+    // an air conditioner file: a remote takes at most 255 commands of a device
+    if (document.getElementById('irdbAcPicker') && cmdPayloads.length > 255) return alert(t('irdb_ac_too_many'));
+    // the Hub keeps devices.json under 1 MB: refused before the first piece is sent
+    const room = await this.irdbFreeBytes();
+    if (room !== null && this.irdbChosenBytes() >= room) return alert(t('irdb_too_large'));
     try {
       const res = await this.client.saveBatchCommands(devId, cmdPayloads);
+      if (res && !res.ok && res.count) {
+        // earlier pieces were saved: say how many, and show them
+        alert(tf("imported_cmds_to", { count: res.count, device: targetDev?.name || devId }) + ' '
+          + t('import_failed', 'Import failed: ') + (res.error || t('hub_did_not_save_cmds')));
+        await this.refreshData();
+        this.renderIrView(devId);
+        return;
+      }
       if (!res || !res.ok) throw new Error(res?.error || t('hub_did_not_save_cmds'));
       alert(tf("imported_cmds_to", { count: cmdPayloads.length, device: targetDev?.name || devId }));
       await this.refreshData();

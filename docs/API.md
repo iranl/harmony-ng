@@ -52,6 +52,8 @@ Returns high-level hub status, firmware, identity, active activity, flash space,
     "activity": "123456",
     "state": 2,
     "busy": false,
+    "devicesBytes": 48211,
+    "configMaxBytes": 1000000,
     "ip": "192.168.1.100",
     "total_kb": 5120,
     "free_kb": 1372,
@@ -78,6 +80,9 @@ Returns high-level hub status, firmware, identity, active activity, flash space,
     `cache_total_kb`, `cache_free_kb`: the same for `/cache`, both `0` when `/cache` is on the data
     file system (the Linux 6.18 system's one data partition, or a USB stick): its space is in `total_kb`
     already (`GET /api/disk-space` adds `cache_shared: true`).
+  - `devicesBytes`: the size of `devices.json` as the Hub writes it (a file read in another layout
+    is measured as the next save would write it); `configMaxBytes`: the size it
+    must stay under (3.6). An import that adds more is refused with `413`.
   - `updating`: `true` while a firmware update runs or the services restart after it, as in `GET /api/update-status` (2.1).
     `update_state` (`idle`, `running`, `restarting`, `failed`), `update_run` (the id of the last
     apply, while the Hub has a record of it), `update_target` (only while `restarting`) and
@@ -1009,6 +1014,8 @@ it). The command fields are saved with `POST /api/command-save` (3.5) or a `comm
   delay is out of range, or `pressMinRepeats` is text that is not a number.
 - **Response `500`**: `{"ok": false, "error": "..."}` when `devices.json` could not be written (flash
   full); the stored devices are kept.
+- **Response `413`**: `{"ok": false, "error": "..."}` when `devices.json` would grow to
+  1,000,000 bytes or more (3.6); the stored devices are kept.
 
 ### 3.3 Delete Device
 #### `POST /api/device-delete` or `POST /ir/delete-device`
@@ -1037,6 +1044,8 @@ scanned: the web remote drops buttons of a device that no longer exists by itsel
   well as `deviceId` (a string or a number), and the body may also be form fields
   (`deviceId=70321456`). Without a body the id comes from the query (`?deviceId=` or `?id=`).
 - **Response `200 OK`**: `{"ok": true}` (`{"ok": false}` for an unknown device)
+- **Response `500`** / **`413`**: `{"ok": false, "error": "..."}` when `devices.json` could not be
+  written, or would still be 1,000,000 bytes or more (3.6); the device is kept.
 - **Response `409 Conflict`**: the device is in use; `users` lists what uses it: activities (with
   `name` and the `fields` that name the device), devices whose Bluetooth trigger names it, and per
   remote map the key bindings (`keys`: paths, at most 32, `count`: the total) and `groups`: the
@@ -1118,6 +1127,8 @@ Adds or updates a single command for a device.
   exist or `deviceId` or `name` is missing.
 - **Response `500`**: `{"ok": false, "error": "..."}` when `devices.json` could not be written (flash
   full); the stored devices are kept.
+- **Response `413`**: `{"ok": false, "error": "..."}` when `devices.json` would grow to
+  1,000,000 bytes or more (3.6); the stored devices are kept.
 
 ### 3.6 Batch Import Commands
 #### `POST /api/commands-batch` or `POST /ir/commands-batch`
@@ -1137,6 +1148,17 @@ Imports multiple commands into a device in one atomic write.
   `200`) when the device does not exist or `commands` is not a list.
 - **Response `500`**: `{"ok": false, "count": 0, "error": "..."}` when `devices.json` could not be
   written (flash full); nothing was stored.
+- **Response `413`**: `{"ok": false, "count": 0, "error": "..."}` when `devices.json` would grow to
+  1,000,000 bytes or more (`CONFIG_FILE_MAX_BYTES`, `config_store.h`): hub_rf, hub_btstack, the
+  MQTT inventory and the Logitech shim read less, and above 4 MB hub_daemon itself starts with no
+  devices. Nothing was stored. Every save of `devices.json` and `activities.json` keeps this limit
+  and answers `413` with this text (3.2, 3.3, 3.5, 3.7, 4.6, 4.7,
+  `bt-link-device`), and so does a restore (`POST /import`, 9.2) of a larger section. A change that
+  does not make the file longer than the configuration it replaces (both written the way the Hub
+  writes them) is saved, so a file already that large may still shrink one change at a time.
+  `GET /api/status` reports `devicesBytes` (the size of `devices.json` as the Hub writes it) and
+  `configMaxBytes`. A body of more than 64 KB is refused before it is read: send a long list in
+  pieces.
 
 ### 3.7 Delete Command
 #### `POST /api/command-delete` or `POST /ir/delete-command` or `POST /bt/delete-command`
@@ -1153,6 +1175,8 @@ Deletes a command by name from a device.
   command does not exist.
 - **Response `500`**: `{"ok": false, "error": "..."}` when `devices.json` could not be written (flash
   full); the stored devices are kept.
+- **Response `413`**: `{"ok": false, "error": "..."}` when `devices.json` would grow to
+  1,000,000 bytes or more (3.6); the stored devices are kept.
 
 ### 3.8 Device MQTT Test
 Publishes the MQTT pulse of a device once, the way a command to an MQTT-type device does (8.1,
@@ -1407,6 +1431,40 @@ Executes exit sequences for running devices and transitions to idle (`-1`).
   runs a dry run answers `409` (`"busy"`).
 - **Error `500`**: `{"ok": false, "error": "Could not build the transition"}`.
 
+### 4.4a Sleep Timer
+#### `GET`, `POST` or `DELETE /api/sleep-timer`
+The Hub powers off the running activity when the timer runs out, as the stock firmware's Sleep
+did: at the end it runs the same power off as 4.4. One timer per Hub, in RAM only (a reboot or a
+daemon restart clears it). It belongs to the activity that runs when it is set (during a switch,
+the activity being started), and is cancelled when that activity is stopped or another one is
+started, by anyone, as soon as that switch begins. A timer that runs out while the Hub is leaving
+its activity, or with another activity queued, powers nothing off.
+- `POST {"minutes": 30}`: 1 to 240 starts it, or replaces the deadline of the one that runs;
+  `{"minutes": 0}` cancels it. `DELETE` cancels it too. `POST` and `DELETE` are open to the user
+  role (11), as 4.4. An optional `"activity": "1"` names the activity the caller showed (a remote's
+  Sleep Timer screen sends it): the start is refused with `409` unless the Hub is in, or going to,
+  that activity, so a screen opened before someone switched activities never times another one.
+- **Response `200 OK`** (also the answer of `GET`), the state after the change:
+  ```json
+  {"active": true, "activity": "1", "minutes": 30, "endsAt": 1796031000, "remainingS": 1800}
+  ```
+  While no timer runs: `{"active": false, "activity": null, "minutes": null, "endsAt": null,
+  "remainingS": null}`. `endsAt` is a Unix time in seconds.
+- **Error `400`**: `minutes` missing, not a whole number, or outside 0..240.
+- **Error `409`**: no activity runs, or the running one is being stopped; or, with `activity`, the
+  Hub is no longer in that activity (`"that activity is no longer running"`).
+- On a remote (7.6), a key or an activity's screen button bound to `{"action": "sleep_timer"}`
+  opens the remote's Sleep Timer screen (durations, Cancel, the time left; see
+  docs/HARMONY_RF_PROTOCOL.md, `RF_MSG_SLEEP_REQUEST`). With `"minutes": N` it starts the timer
+  directly (`0` cancels it), also on remotes without that screen. `minutes` is a whole number
+  0..240 or a string holding one; any other value (`null`, `"abc"`, `500`) counts as no
+  `minutes`, so a binding never cancels the timer by mistake. The legacy web UI offers it as
+  "Sleep Timer" in the key editor and as the "Sleep Timer" target of a screen button, and next
+  to Power Off in its activity bar: a list of durations while an activity runs, the time left
+  while a timer runs.
+- Every change is a `sleep_timer` event (10.13e) and the retained MQTT `<base>/sleep_timer`;
+  `<base>/sleep_timer/set` (8.1) starts or cancels it.
+
 ### 4.5 Reset Interlock / Cancel Activity
 #### `POST /api/activity-cancel` or `POST /api/interlock-reset` or `POST /api/activity-reset`
 Forcibly clears stuck orchestrator step queues: the steps not sent yet and the queued request (4.3)
@@ -1483,13 +1541,17 @@ Saves activity configuration with start and stop sequence steps.
 - **Response `400`**: `{"ok": false, "message": "Failed to save activity"}` when the body is empty.
 - **Response `500`**: `{"ok": false, "error": "..."}` when `activities.json` could not be written
   (flash full); the stored activities are kept.
+- **Response `413`**: `{"ok": false, "error": "..."}` when `activities.json` would grow to
+  1,000,000 bytes or more (3.6); the stored activities are kept.
 
 ### 4.7 Delete Activity
 #### `POST /api/activity-delete`
 Deletes an activity by ID.
 - **Request Body**: `{"id": "123456"}`
-- **Response `200 OK`**: `{"ok": true}`; `{"ok": false}` (also `200`) when `id` is missing, no
-  activity has that id, or `activities.json` could not be written.
+- **Response `200 OK`**: `{"ok": true}`; `{"ok": false}` (also `200`) when `id` is missing or no
+  activity has that id.
+- **Response `500`** / **`413`**: `{"ok": false, "error": "..."}` when `activities.json` could not
+  be written, or would still be 1,000,000 bytes or more (3.6); the activity is kept.
 - **Error `409 Conflict`**: the activity is running (its power off is built from its definition):
   power off or start another activity first. If the activity file loses the running activity in
   another way (a restore, a reload), the Hub reports PowerOff (`-1`, idle).
@@ -1958,15 +2020,16 @@ Associates a logical device ID with a paired Bluetooth MAC address. An empty or 
   ```
 - **Response `200 OK`**: `{"ok": true}`
 - **Errors**: `400` without `deviceId` or with a `bdaddr` that is not an address; `404` when there
-  is no device with that id; `500` when `devices.json` could not be saved. (Older builds answered
+  is no device with that id; `500` when `devices.json` could not be saved; `413` when it would grow
+  to 1,000,000 bytes or more (3.6). (Older builds answered
   `200`: `{"ok": false}` without a device id or for an unknown device, `{"ok": true}` after a failed
   save.)
 
 `hub_daemon` is the only writer of `devices.json`. When a new pairing links a device, `hub_btstack`
 sends this request on loopback; when `hub_daemon` does not answer, or answers anything but `200`,
-`400` or `404` (restarting, busy, the save failed), `hub_btstack` keeps the link and sends it again
+`400`, `404` or `413` (restarting, busy, the save failed), `hub_btstack` keeps the link and sends it again
 after 1 s, then with a pause that doubles up to 60 s, until it is saved. It never writes the file
-itself. Only a `404` or `400` drops the link, and three `200 {"ok": false}` answers (an older
+itself. Only a `404`, `400` or `413` (the file would be too large: no retry can fit) drops the link, and three `200 {"ok": false}` answers (an older
 `hub_daemon`'s "no such device"). A newer link of the same device waits for the answer to the older
 one (or its 3 s timeout), so that the older address is not applied after it.
 
@@ -2424,6 +2487,7 @@ Returns physical button and screen mappings for the remote in the slot (1 to 6).
 - **File Persistence**: Slot N (1 to 6) uses `/data/harmony/remote_slot<N>_map.json`. Only `POST /api/rf-mapping-copy` falls back to the old name `/data/harmony/elite_remote_map.json` when slot 1's file is missing.
 - **Remote Model Awareness**: Mappings apply to any paired remote in that slot: a Harmony touchscreen remote (Elite, Ultimate), Harmony Companion, or Harmony Smart Control.
 - **Which mapping a key uses**: the running activity's entry under `activities`. A key that activity does not map, or any key while nothing runs, uses the `"-1"` entry, then `"default"`, then the map's only activity when the map has exactly one. With several activities and neither `"-1"` nor `"default"`, the key is not sent. The "only activity" counts the non-empty entries in the map. A `"-1"` or `"default"` entry, or a key binding, that is not an object (`null` in a hand-edited map) binds nothing and ends the search. This also covers `activity_start` bindings: a Companion or Smart Control activity key bound in one activity's entry starts nothing from Off or from the other activities; put keys meant for every activity and for Off under `"-1"`. `PowerOffActivity` is handled before the map and always works. A key pressed while the remote browses a device uses that device's entry under `devices`, then the device command with the button's name.
+- **Sleep timer binding**: a key, or an entry of an activity's `screen_buttons`, bound as `{"action": "sleep_timer"}` opens the remote's Sleep Timer screen, where the user picks a duration or Cancel (4.4a); on a remote without that screen the press does nothing. `{"action": "sleep_timer", "minutes": 30}` starts the timer for the running activity directly on the press, `"minutes": 0` cancels it. A screen button bound this way has a `label` and an `icon` like the others, and no `deviceId` or `command`.
 
 #### `POST /api/rf-mapping-save?slot={1..6}`
 Saves button assignments for the specified slot. The body must be one JSON object of less than 262144 bytes (256 KB): `400` otherwise, `413` when larger; the stored mapping is then kept.
@@ -2589,6 +2653,7 @@ and `ts` as on the WebSocket (10.8 to 10.13); `hub` and `config` carry `ts` only
 | `<base>/progress` | no | 0 | `activity_progress` (10.9) |
 | `<base>/bt` | yes | 1 | `bt_status` (10.11) |
 | `<base>/rf` | yes | 1 | `rf_status` (10.12) |
+| `<base>/sleep_timer` | yes | 1 | `sleep_timer` (10.13e): the sleep timer's state (4.4a), `active` false when none runs; published with the current state at every connect and `sync`, so a restart replaces an old `active: true` |
 | `<base>/config` | yes | 1 | `{"type":"config","files":{mtimes},"inventory_version":"<8 hex>","ts"}` |
 | `<base>/inventory/index` | yes | 1 | `{"type":"inventory_index","inventory_version","devices":[{"id","name","deviceType","manufacturer","model"}],"activities":[{"id","name","activityType","order"}]}` |
 | `<base>/inventory/<deviceId>` | yes | 1 | `{"type":"inventory_device","id","name","deviceType","manufacturer","model","controlPort","commands":["PowerToggle", ...]}` (names only); split into `<deviceId>/<n>` with `part`/`parts` when a device does not fit one packet |
@@ -2624,6 +2689,7 @@ These are aliases of the command channel for existing automations and for the di
 | `<base>/command/<device>/<command>` | any | one command to the device (id or name); a payload that is a plain integer is the command's `value` (plugin commands) |
 | `<base>/sync` | any | republishes every retained topic and the discovery entities |
 | `<base>/remote/<n>/sleep`, `<base>/remote/sleep` (slot 1) | any | `rf_sleep` |
+| `<base>/sleep_timer/set` | minutes, `1`..`240`, or `0` | starts the sleep timer for the running activity (4.4a), `0` cancels it |
 | `harmony/ir/pronto` | a Pronto hex code | sends it on every IR port once |
 
 They answer nothing on `cmd/response`; use `<base>/cmd` for acknowledged commands.
@@ -2913,6 +2979,12 @@ as the new web UI calls it). An import of the accounts that turns authentication
   `{"ok": false, "error": "Import refused, nothing was changed: 'devices' is not valid"}`.
   An unknown `target`, or a single target without `payload`, answers
   `{"ok": false, "message": "Import failed"}`.
+- **Response `413`**: the `devices` or `activities` section would be 1,000,000 bytes or more as the
+  Hub writes it (3.6, measured after the Hub's own clean-up, which for example stores every code
+  as both `keyCode` and `raw`); nothing was written, and no other section of a bundle is applied.
+  These two sections are written in the Hub's own layout (indented, as every later save writes
+  them). A bundle from a Hub that was already over the limit restores once its `devices` section
+  is taken out.
 - **Response `500`**: a file could not be written.
 
 ---
@@ -3396,6 +3468,19 @@ kept separately for the snapshot. On MQTT the change shows as a new retained `<b
  "update_error": "[-] Update refused: no valid release signature. Nothing was changed."}
 {"type": "update_state", "seq": 61, "ts": 1762387330, "updating": true, "update_state": "restarting",
  "update_run": "b3d9e4a1-7c2f-4e8b-a650-2f9d1c7e5b08", "update_target": "2.4.0"}
+```
+
+#### 10.13e Sleep Timer
+The sleep timer (4.4a) changed: the state of `GET /api/sleep-timer` and a `reason`: `started`
+(also a new start that replaces the deadline), `cancelled`, `activity_changed` (its activity was
+stopped or another one started), `warning` (once, 60 s before the end of a timer longer than a
+minute) or `expired` (the power off follows). The snapshot (10.14) carries the current state as
+`sleep_timer`.
+```json
+{"type": "sleep_timer", "seq": 70, "ts": 1796029200, "active": true, "activity": "1",
+ "minutes": 30, "endsAt": 1796031000, "remainingS": 1800, "reason": "started"}
+{"type": "sleep_timer", "seq": 84, "ts": 1796031000, "active": false, "activity": null,
+ "minutes": null, "endsAt": null, "remainingS": null, "reason": "expired"}
 ```
 
 #### 10.13a MQTT Status

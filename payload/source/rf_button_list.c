@@ -1,4 +1,5 @@
 #include "rf_button_list.h"
+#include "rf_proto.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -11,6 +12,12 @@ static void put(rf_button_entry_t *e, const char *ctx, const char *label, uint8_
     e->ctype = ctype;
     e->atype = atype;
     e->idx = (uint8_t)(idx < 0 ? 0 : (idx > 255 ? 255 : idx));
+}
+
+/* {"action": "sleep_timer"} without valid minutes: the remote's Sleep Timer screen */
+static int is_sleep_menu(const cJSON *b) {
+    const cJSON *ja = cJSON_GetObjectItemCaseSensitive(b, "action");
+    return cJSON_IsString(ja) && strcmp(ja->valuestring, "sleep_timer") == 0 && rf_sleep_binding_minutes(b) < 0;
 }
 
 /* What a hard key of an activity's map does, as dispatch_remote_button() reads it: 0x02 start
@@ -62,12 +69,18 @@ static int bound_otherwise(const cJSON *acts_map, const char *name, uint8_t atyp
     return 0;
 }
 
+/* The map object a key falls back to in an activity that does not map it, when the map names one
+ * (rf_keymap.c fallback_activity_obj): "-1", else "default" */
+static const cJSON *fallback_obj(const cJSON *acts_map) {
+    const cJSON *f = cJSON_GetObjectItemCaseSensitive(acts_map, "-1");
+    return f ? f : cJSON_GetObjectItemCaseSensitive(acts_map, "default");
+}
+
 /* The entry the Hub's key lookup falls back to for a key the running activity does not bind, and
- * with no activity running (rf_keymap.c fallback_activity_obj()): "-1", else "default", else the
- * one activity of the map that binds anything. NULL when there is none. */
+ * with no activity running (rf_keymap.c fallback_activity_obj()): fallback_obj(), else the one
+ * activity of the map that binds anything. NULL when there is none. */
 static const cJSON *fallback_entry(const cJSON *acts_map) {
-    const cJSON *o = cJSON_GetObjectItemCaseSensitive(acts_map, "-1");
-    if (!o) o = cJSON_GetObjectItemCaseSensitive(acts_map, "default");
+    const cJSON *o = fallback_obj(acts_map);
     if (o) return cJSON_IsObject(o) ? o : NULL;
     const cJSON *only = NULL, *c = NULL;
     int n = 0;
@@ -85,7 +98,12 @@ static int is_off_key(const char *name) {
     return strcasecmp(name, "PwrOff") == 0 || strcasecmp(name, "PowerOffActivity") == 0;
 }
 
-int rf_build_button_list(const cJSON *acts_map, rf_button_entry_t *out, int max, int help_keys) {
+int rf_build_button_list(const cJSON *acts_map, rf_button_entry_t *out, int max, int help_keys, int sleep_menu) {
+    return rf_build_button_list_ex(acts_map, out, max, help_keys, sleep_menu, NULL, 0);
+}
+
+int rf_build_button_list_ex(const cJSON *acts_map, rf_button_entry_t *out, int max, int help_keys, int sleep_menu,
+                            const char *const *act_ids, int n_act_ids) {
     if (!out || max <= 0) return 0;
     rf_button_entry_t trig[RF_BUTTON_TRIGGERS_MAX + 1];
     int nt = 0, n = 0;
@@ -121,6 +139,36 @@ int rf_build_button_list(const cJSON *acts_map, rf_button_entry_t *out, int max,
                 }
             }
         }
+
+        /* Sleep Timer keys only in the room the start/stop and Help keys leave: one in the
+         * fallback layout can take a slot per activity, and must not push those keys out */
+        if (sleep_menu) {
+            const cJSON *sleep_fb = act_ids ? fallback_obj(acts_map) : NULL;
+            cJSON_ArrayForEach(act, acts_map) {
+                if (!cJSON_IsObject(act)) continue;
+                const char *ctx = act->string ? act->string : "-1";
+                int hidx = 0;
+                const cJSON *b = NULL;
+                cJSON_ArrayForEach(b, act) {
+                    const char *name = b->string;
+                    if (!name || !cJSON_IsObject(b) || strcmp(name, "screen_buttons") == 0) continue;
+                    int pos = hidx++;
+                    if (!is_sleep_menu(b)) continue;
+                    if (act == sleep_fb) {
+                        /* A key of the fallback layout: the remote matches the Sleep Timer key
+                         * of the running activity only, so it gets one entry per activity that
+                         * does not map the key itself, as the Hub resolves it */
+                        for (int i = 0; i < n_act_ids && nt < RF_BUTTON_TRIGGERS_MAX; i++) {
+                            const cJSON *own = cJSON_GetObjectItemCaseSensitive(acts_map, act_ids[i]);
+                            if (own && cJSON_GetObjectItemCaseSensitive(own, name)) continue;
+                            put(&trig[nt++], act_ids[i], name, 0x00, RF_ATYPE_SLEEP_MENU, pos);
+                        }
+                    } else if (nt < RF_BUTTON_TRIGGERS_MAX) {
+                        put(&trig[nt++], ctx, name, 0x00, RF_ATYPE_SLEEP_MENU, pos);
+                    }
+                }
+            }
+        }
     }
     /* Without a PwrOff mapping anywhere, PwrOff stops the activity */
     if (!has_pwroff) put(&trig[nt++], "-1", "PwrOff", 0x00, 0x03, 0);
@@ -143,7 +191,8 @@ int rf_build_button_list(const cJSON *acts_map, rf_button_entry_t *out, int max,
                 if (!cJSON_IsObject(b)) continue;
                 if (n >= max) break;
                 const cJSON *jl = cJSON_GetObjectItemCaseSensitive(b, "label");
-                put(&out[n], ctx, cJSON_IsString(jl) ? jl->valuestring : "Button", 0x01, 0x01, sidx++);
+                put(&out[n], ctx, cJSON_IsString(jl) ? jl->valuestring : "Button", 0x01,
+                    sleep_menu && is_sleep_menu(b) ? RF_ATYPE_SLEEP_MENU : 0x01, sidx++);
                 const cJSON *ji = cJSON_GetObjectItemCaseSensitive(b, "icon");
                 if (cJSON_IsString(ji)) snprintf(out[n].icon, sizeof(out[n].icon), "%s", ji->valuestring);
                 n++;

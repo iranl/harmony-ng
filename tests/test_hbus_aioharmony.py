@@ -132,9 +132,12 @@ async def scenarios(hub, client, calls):
     print("[-] start_activity(10)")
     started, msg = await asyncio.wait_for(client.start_activity(10), 30)
     check(started is True, "start_activity returns True (startActivity 200 received)", str(msg))
-    check(client.current_activity == (10, "Watch TV"), "current activity after the start", str(client.current_activity))
     check(await wait_for(calls.starting, lambda a: aid(a) == 10), "new_activity_starting callback (10)", str(calls.starting))
+    # start_activity() returns on the 200 reply; the client sets current_activity from the
+    # startActivityFinished notification the shim sends right after it (another frame): read it
+    # once that notification was handled
     check(await wait_for(calls.new, lambda a: aid(a) == 10), "new_activity callback (10) from startActivityFinished", str(calls.new))
+    check(client.current_activity == (10, "Watch TV"), "current activity after the start", str(client.current_activity))
 
     print("[-] send_commands, change_channel, sync")
     errors = await asyncio.wait_for(client.send_commands([SendCommandDevice(device=1, command="VolumeUp", delay=0)]), 10)
@@ -156,8 +159,8 @@ async def scenarios(hub, client, calls):
     print("[-] power_off")
     ok = await asyncio.wait_for(client.power_off(), 30)
     check(ok is True, "power_off returns True")
+    check(await wait_for(calls.new, lambda a: aid(a) == -1), "new_activity callback (-1)")   # as for the start
     check(client.current_activity == (-1, "PowerOff"), "current activity PowerOff after power_off", str(client.current_activity))
-    check(await wait_for(calls.new, lambda a: aid(a) == -1), "new_activity callback (-1)")
 
 
 

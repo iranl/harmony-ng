@@ -348,6 +348,9 @@ export class HarmonyAppActivitiesState extends HarmonyAppEventsActions {
         this.activitiesData = acts;
         this.recordSuccess();
         this.updateActivityBanner();
+        /* the sleep timer's state once (again after a failed read), then the sleep_timer events
+         * keep it; a WebSocket reconnect reads it again (app_core.js) */
+        if (!this.sleepTimer && !this.sleepTimerUnsupported) this.loadSleepTimer();
       }
     } catch (err) {
       this.recordFailure(err);
@@ -500,6 +503,108 @@ export class HarmonyAppActivitiesState extends HarmonyAppEventsActions {
     check();
   }
 
+  /* Activity sleep timer (issue #338), next to Power Off: a list of durations while an activity
+   * runs; while a timer runs, its first entry shows the time left. The state comes from
+   * GET /api/sleep-timer and the sleep_timer WebSocket event. */
+  setSleepTimerState(st) {
+    if (!st || typeof st !== 'object') return;
+    this.sleepTimer = {
+      active: Boolean(st.active),
+      minutes: st.minutes ?? null,
+      remainingS: Number(st.remainingS) || 0,
+      at: Date.now(),
+    };
+    this.updateSleepTimerControl();
+  }
+
+  sleepTimerLeftMinutes() {
+    const st = this.sleepTimer;
+    if (!st?.active) return 0;
+    const left = st.remainingS - (Date.now() - st.at) / 1000;
+    return Math.max(1, Math.ceil(left / 60));
+  }
+
+  async loadSleepTimer() {
+    if (!this.client || typeof this.client.getSleepTimer !== 'function') return;
+    try {
+      this.setSleepTimerState(await this.client.getSleepTimer());
+    } catch (err) {
+      this.sleepTimer = null;
+      /* Only a Hub without the route hides the control for good: 404, or 403/405 from an older
+       * Hub that rejects the unknown route for the user role before routing it. Any other
+       * failure (network, timeout, 5xx, sign-in) leaves it, and the next activity refresh asks
+       * again */
+      if ([403, 404, 405].includes(err?.status)) this.sleepTimerUnsupported = true;
+      this.updateSleepTimerControl();
+    }
+  }
+
+  updateSleepTimerControl(isOff, isTransitioning) {
+    const sel = document.getElementById('bannerSleepTimer');
+    if (!sel) return;
+    if (isOff === undefined) {
+      const curId = String(this.activitiesData?.currentId || '-1');
+      isOff = curId === '-1' || curId === '0';
+      isTransitioning = Boolean(this.activitiesData?.isTransitioning || this.wsProgress);
+    }
+    const show = !isOff && !this.sleepTimerUnsupported;
+    sel.style.display = show ? '' : 'none';
+    if (!show) {
+      clearInterval(this.sleepTimerTick);
+      this.sleepTimerTick = null;
+      return;
+    }
+    const active = Boolean(this.sleepTimer?.active);
+    const head = active
+      ? tf('sleep_timer_left', { n: this.sleepTimerLeftMinutes() })
+      : t('map_action_sleep_timer');
+    const durations = [15, 30, 45, 60, 90, 120, 180, 240];
+    const label = m => (m >= 60 && m % 60 === 0 ? tf('sleep_timer_hours_opt', { n: m / 60 }) : tf('sleep_timer_minutes_opt', { n: m }));
+    /* The list is rebuilt only when what it shows changed, and never while it is open (focused):
+     * activity and timer events arrive at any time and a rebuild would close it under the
+     * user's finger. A change that waited is drawn when the list loses focus. */
+    const key = `${active ? 1 : 0}|${head}`;
+    if (document.activeElement === sel) {
+      sel.dataset.stale = sel.dataset.key === key ? '' : '1';
+    } else if (sel.dataset.key !== key) {
+      sel.innerHTML = `<option value="" selected>${escapeHtml(head)}</option>` +
+        (active ? `<option value="0">${escapeHtml(t('sleep_timer_cancel_opt'))}</option>` : '') +
+        durations.map(m => `<option value="${m}">${escapeHtml(label(m))}</option>`).join('');
+      sel.dataset.key = key;
+      sel.dataset.stale = '';
+      sel.value = '';
+    }
+    sel.disabled = Boolean(isTransitioning);
+    sel.classList.toggle('active', active);
+    if (!sel.dataset.bound) {
+      sel.dataset.bound = '1';
+      sel.addEventListener('blur', () => {
+        if (sel.dataset.stale) this.updateSleepTimerControl();
+      });
+      sel.addEventListener('change', async () => {
+        const v = sel.value;
+        if (v === '') return;
+        sel.dataset.key = ''; /* drawn again after the pick, whatever the answer */
+        /* A native select keeps focus after a pick: let it go, so the answer is drawn at once
+         * (not deferred as for an open list) and the same entry can be picked again */
+        sel.value = '';
+        sel.blur();
+        try {
+          this.setSleepTimerState(await this.client.setSleepTimer(Number(v)));
+        } catch (err) {
+          showToast(tf('sleep_timer_failed', { error: err?.message || '' }), 'error');
+          this.updateSleepTimerControl();
+        }
+      });
+    }
+    /* the time left goes down by itself between events */
+    clearInterval(this.sleepTimerTick);
+    this.sleepTimerTick = active ? setInterval(() => {
+      const first = sel.options[0];
+      if (first && this.sleepTimer?.active) first.textContent = tf('sleep_timer_left', { n: this.sleepTimerLeftMinutes() });
+    }, 30000) : null;
+  }
+
   updateActivityBanner() {
     const listEl = document.getElementById('bannerActivitiesList');
     if (!listEl) return;
@@ -514,6 +619,8 @@ export class HarmonyAppActivitiesState extends HarmonyAppEventsActions {
     const curName = (this.activitiesData.currentName || '').toLowerCase().replace(/[\s_-]/g, '');
     const isOff = curId === '-1' || curId === '0' || !curId || curName === 'poweroff';
     const isTransitioning = Boolean(this.activitiesData.isTransitioning || this.wsProgress);
+
+    this.updateSleepTimerControl(isOff, isTransitioning);
 
     const pwrBtn = document.getElementById('btnBannerPowerOff');
     if (pwrBtn) {

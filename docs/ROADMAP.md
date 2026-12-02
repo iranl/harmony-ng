@@ -1,6 +1,6 @@
 # Harmony-NG roadmap
 
-Version 0.5 (2026-11-30). Status: proposal for review. It collects the items of issue #17, the
+Version 0.6 (2026-12-02). Status: proposal for review. It collects the items of issue #17, the
 work in progress on branches and the open design questions into phases with tasks, priorities
 and a status for each task.
 
@@ -131,10 +131,11 @@ or verified, a failure handled instead of ignored. Today the sequences rely on f
 example the wait after a TV powers on before it takes an input command). Exit test: with a TV
 that has a state source, an activity started twice in a row sends the power command once; a
 device switched off by hand is switched on again; a failed step is shown with a repair.
+Design: `docs/ACTIVITY_FSM_DESIGN.md` (proposal, open to revision).
 
 | Id | Task | Pri | Size | Status |
 |---|---|---|---|---|
-| 3.1 | Agree the design: step contract, device state model, configuration fields, capability flag (a design proposal can be submitted as a separate PR) | P1 | S | open |
+| 3.1 | Agree the design: step contract, device state model, configuration fields, capability flag (a design proposal can be submitted as a separate PR) | P1 | S | in progress (proposal `docs/ACTIVITY_FSM_DESIGN.md`) |
 | 3.2 | The machine in the orchestrator, one step at a time, old configurations unchanged | P1 | L | open |
 | 3.3 | Bluetooth acknowledgements: request ids, replies and pushed link events from `hub_btstack` | P1 | M | open |
 | 3.4 | Device state module with the sources Bluetooth link and network probe | P1 | M | open |
@@ -296,3 +297,4 @@ state.
 | 0.3 | 2026-11-24 | Task 3.7 says that `device_command` covers commands from every source (web UI and API sends give no event today); tasks 4.10 and 6.14 added from the board |
 | 0.4 | 2026-11-24 | Task 2.14 (key layers) added with its pull request |
 | 0.5 | 2026-11-30 | Phase 5 after discussion #314: task 5.1 done (new app, Svelte 5, Tauri 2, Rust library for the device tools, `docs/UI_DESIGN.md`); tasks 5.2, 5.10 to 5.14 updated; tasks 5.16 to 5.19 added; 5.13 raised to P1 |
+| 0.6 | 2026-12-02 | Task 3.1 in progress: design proposal `docs/ACTIVITY_FSM_DESIGN.md` |

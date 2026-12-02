@@ -1139,13 +1139,14 @@ int http_api_remotes_handle(int client_fd, const char *method, const char *clean
             }
         }
         if (cleared > 0) {
-            if (config_store_save_devices(root) == 0) root = NULL;
-            else save_failed = 1;
+            if ((save_failed = config_store_save_devices(root)) == 0) root = NULL;
         }
         cJSON_Delete(root); /* NULL once the store took it */
         config_store_unlock();
         if (save_failed) {
-            send_json_error(client_fd, 500, "devices.json could not be saved: host not forgotten");
+            char msg[192];
+            snprintf(msg, sizeof(msg), "%s Host not forgotten.", config_store_save_error(save_failed, "devices"));
+            send_json_error(client_fd, config_store_save_http_code(save_failed), msg);
             close(client_fd);
             return 1;
         }
@@ -1212,9 +1213,10 @@ int http_api_remotes_handle(int client_fd, const char *method, const char *clean
             close(client_fd);
             return 1;
         }
-        /* found: no such device is 404, a failed save 500. hub_btstack sends a link again after
-         * any answer but 200 and 404/400: it used to see {"ok":false} for both. */
-        int success = 0, found = 0;
+        /* found: no such device is 404, a failed save 500 (413: devices.json would be too large).
+         * hub_btstack sends a link again after any answer but 200 and 404/400/413: it used to see
+         * {"ok":false} for both. */
+        int success = 0, found = 0, save_rc = 0;
         {
             config_store_lock();
             cJSON *root = config_store_devices_copy();
@@ -1234,7 +1236,7 @@ int http_api_remotes_handle(int client_fd, const char *method, const char *clean
                                 cJSON_AddStringToObject(dev_item, "bdaddr", bdaddr);
                             }
                             found = 1;
-                            if (config_store_save_devices(root) == 0) {
+                            if ((save_rc = config_store_save_devices(root)) == 0) {
                                 root = NULL;
                                 success = 1;
                             }
@@ -1247,7 +1249,8 @@ int http_api_remotes_handle(int client_fd, const char *method, const char *clean
             config_store_unlock();
         }
         if (!found || !success) {
-            send_json_error(client_fd, found ? 500 : 404, found ? "devices.json could not be saved" : "no device with that id");
+            send_json_error(client_fd, found ? config_store_save_http_code(save_rc) : 404,
+                            found ? config_store_save_error(save_rc, "devices") : "no device with that id");
             close(client_fd);
             return 1;
         }
