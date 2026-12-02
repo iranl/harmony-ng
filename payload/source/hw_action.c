@@ -63,10 +63,12 @@ void hw_get_hub_name(char *out, size_t len) {
  * device's pressMinRepeats, as on a stock Hub), so a quick tap still sends what a tap sends.
  * The command lock is not held while it plays, so the release gets in.
  *
- * At pressMinRepeats 0 (ir_press_waits_for_hold()) a held key repeats only once the remote says
- * it is held, as a stock Hub does at min_repeat 0: after the start part the player waits for the
- * key's first hold; a release, or no hold by the deadline, ends the press with no repeat. A
- * timed hold (hw_ir_hold_next_press_for()) is held from the start and does not wait.
+ * At pressMinRepeats 0, and for a code without a repeat sequence (ir_press_waits_for_hold()), a
+ * held key repeats only once the remote says it is held, as a stock Hub does at min_repeat 0 (and
+ * for a packet it sends once, which only a heartbeat sends again): after the start part the
+ * player waits for the key's first hold; a release, or no hold by the deadline, ends the press
+ * with no repeat. A timed hold (hw_ir_hold_next_press_for()) is held from the start and does not
+ * wait.
  *
  * A tap of a code with repeat parts is played by the same thread with the key already
  * released: the caller waits for it, and every other sender waits for it like for a held key,
@@ -305,20 +307,26 @@ __thread unsigned long long g_key_trace_daemon_ms = 0;
 static int ir_send_press(const char *name, uint8_t *bin, size_t bin_len, uint8_t ports, int parts,
                          const char *held_key, int wait_hold);
 
-/* A Pronto code given as it is (POST /api/ir-send and /api/pronto-blast, an activity step, MQTT)
- * goes out as one press, as a stock Hub sends every press: repeats is its N (0: not given,
+/* The header byte of a code given as it is: its N, or 3 when not given or 0 */
+static uint8_t given_repeats_byte(int repeats) {
+    if (repeats <= 0) return 3;
+    return (uint8_t)(repeats > IR_PRESS_MIN_REPEATS_MAX ? IR_PRESS_MIN_REPEATS_MAX : repeats);
+}
+
+/* A Pronto code given as it is (POST /api/ir-send and /api/pronto-blast, MQTT) goes out as one
+ * press, as a stock Hub sends every press: repeats is its N (negative: not given,
  * IR_PRESS_MIN_REPEATS_DEFAULT), see ir_press_repeat_parts() */
-int hw_ir_send_pronto(const char *pronto_hex, uint8_t ports, uint8_t repeats) {
+int hw_ir_send_pronto(const char *pronto_hex, uint8_t ports, int repeats) {
     if (!pronto_hex || !pronto_hex[0]) return -1;
     if (ports == 0) return 0; /* 0 = No blasters / IR disabled */
 
     uint8_t *bin = NULL;
     size_t bin_len = 0;
-    int rc = ir_encode_pronto(pronto_hex, repeats ? repeats : 3, 500, &bin, &bin_len);
+    int rc = ir_encode_pronto(pronto_hex, given_repeats_byte(repeats), 500, &bin, &bin_len);
     if (rc != 0 || !bin || bin_len == 0) {
         return -2;
     }
-    int parts = ir_press_repeat_parts(pronto_hex, bin, bin_len, repeats ? repeats : -1);
+    int parts = ir_press_repeat_parts(pronto_hex, bin, bin_len, repeats < 0 ? -1 : repeats);
 
     uint8_t port_mask = ports;
     if (g_dry_run) {
@@ -488,14 +496,14 @@ static int ir_send_keycode(const char *keycode, uint8_t ports, uint8_t repeats, 
         return 0;
     }
     return ir_send_press(keycode, bin, bin_len, port_mask, parts, held_key,
-                         ir_press_waits_for_hold(keycode, press_min_repeats));
+                         ir_press_waits_for_hold(keycode, bin, bin_len, press_min_repeats));
 }
 
-/* A keycode given as it is (a G: or Pronto code in POST /api/ir-send, a learned code to test, an
- * activity step that names a code) goes out as one press: repeats is its N (0: not given,
- * IR_PRESS_MIN_REPEATS_DEFAULT). A learned code still goes out once. */
-int hw_ir_send_harmony_keycode(const char *keycode, uint8_t ports, uint8_t repeats) {
-    return ir_send_keycode(keycode, ports, repeats, repeats ? repeats : -1, NULL, NULL);
+/* A keycode given as it is (a G: or Pronto code in POST /api/ir-send, a learned code to test)
+ * goes out as one press: repeats is its N (negative: not given, IR_PRESS_MIN_REPEATS_DEFAULT).
+ * A learned code still goes out once. */
+int hw_ir_send_harmony_keycode(const char *keycode, uint8_t ports, int repeats) {
+    return ir_send_keycode(keycode, ports, given_repeats_byte(repeats), repeats < 0 ? -1 : repeats, NULL, NULL);
 }
 
 static int is_bt_device_connected(const char *target_bdaddr) {

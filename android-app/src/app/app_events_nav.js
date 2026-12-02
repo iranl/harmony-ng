@@ -943,7 +943,9 @@ export class HarmonyAppEventsNav extends HarmonyAppIconPicker {
       if (stat) stat.textContent = t('testing_signal');
       try {
         if (raw.startsWith('0000 ') || raw.startsWith('0000')) {
-          await this.client.blastPronto(raw, devId);
+          /* as a tap of the saved command: the device's pressMinRepeats (none: 3) */
+          const dev = (this.inventory?.devices || []).find(d => String(d.id) === String(devId));
+          await this.client.blastPronto(raw, devId, 7, dev?.pressMinRepeats);
         } else {
           await this.client.sendCommand(devId, document.getElementById('editCmdName')?.value.trim());
         }

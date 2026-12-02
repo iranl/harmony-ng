@@ -81,6 +81,9 @@ int ir_encode_harmony_keycode_toggle(const char *keycode, uint8_t min_repeats, i
  * IR_PRESS_MIN_REPEATS_MAX). blob is the code as ir_encode_harmony_keycode() made it.
  *  - a learned code (F<carrier>P...S...) or keycode NULL (timings given as they are): 0, the
  *    code goes out once
+ *  - no repeat sequence (a Pronto code with a once sequence only, a keycode with its code in the
+ *    start group alone, "G:<protocol>:(code)()():3"): floor - 1, the frame once whatever N, as
+ *    a stock Hub's hal sends a packet without a repeat sequence (three frames for Sony)
  *  - start and repeat are the same sequence (a keycode with an empty start group, most
  *    protocols): max(N, floor) - 1, so a press sends the frame max(N, floor) times; floor is
  *    3 for Sony (its receivers act only on a repeated frame: a "G:Sony ..." keycode, or a
@@ -96,9 +99,11 @@ int ir_press_repeat_parts(const char *keycode, const uint8_t *blob, size_t blob_
  * stock Hub does at min_repeat 0 (hal ir_send_thread: after the start sequence it waits up to
  * 500 ms for a heartbeat or a cancel; on a cancel or a timeout it sends no repeat). True for
  * press_min_repeats 0 (the device's "pressMinRepeats" set to 0) unless the Sony floor raises
- * it, and for a learned code, whose stock record carries min_repeat 0.
+ * it, for a learned code, whose stock record carries min_repeat 0, and for a code without a
+ * repeat sequence (blob as ir_press_repeat_parts() takes it; NULL: not known), which stock
+ * sends once and repeats only for the heartbeats of a held key.
  */
-int ir_press_waits_for_hold(const char *keycode, int press_min_repeats);
+int ir_press_waits_for_hold(const char *keycode, const uint8_t *blob, size_t blob_len, int press_min_repeats);
 
 void ir_free_encoded(uint8_t *buf);
 

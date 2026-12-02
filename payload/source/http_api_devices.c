@@ -821,7 +821,7 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
         /* the code whole: a 511-character copy cut longer Pronto codes and sent the cut one */
         char *pronto = NULL;
         uint8_t ports = IR_PORT_ALL;
-        uint8_t repeats = 3;
+        int repeats = -1; /* the press's N, 0 to 20; -1: not given, 3 */
 
         cJSON *req_j = body ? cJSON_Parse(body) : NULL;
         if (req_j) {
@@ -836,7 +836,7 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
             int rep = -1;
             if (jrep && cJSON_IsNumber(jrep)) rep = jrep->valueint;
             else if (jrep && cJSON_IsString(jrep) && jrep->valuestring) rep = atoi(jrep->valuestring);
-            if (rep >= 0) repeats = (uint8_t)(rep > IR_PRESS_MIN_REPEATS_MAX ? IR_PRESS_MIN_REPEATS_MAX : rep);
+            if (rep >= 0) repeats = rep > IR_PRESS_MIN_REPEATS_MAX ? IR_PRESS_MIN_REPEATS_MAX : rep;
 
             cJSON_Delete(req_j);
         }
@@ -900,7 +900,7 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
         char cmd_name[128] = {0};
         char *pronto_buf = NULL; /* the code whole (a 2047-character copy cut longer ones) */
         int port = 7;
-        int repeats = 0; /* a code's press N; 0: not given, 3 as for a device without pressMinRepeats */
+        int repeats = -1; /* a code's press N, 0 to 20; -1: not given, 3 as for a device without pressMinRepeats */
         int btn_action = HW_BTN_ACTION_TAP;
         int value = 0, has_value = 0, bad_value = 0; /* a plugin command's numeric argument */
         int live = 0; /* "live": true, a person's press: sent like a key from a remote */
@@ -941,7 +941,7 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
             if (jport && cJSON_IsNumber(jport) && jport->valueint > 0) port = jport->valueint;
 
             cJSON *jrep = cJSON_GetObjectItemCaseSensitive(req_j, "repeats");
-            if (jrep && cJSON_IsNumber(jrep) && jrep->valueint > 0)
+            if (jrep && cJSON_IsNumber(jrep) && jrep->valueint >= 0)
                 repeats = jrep->valueint > IR_PRESS_MIN_REPEATS_MAX ? IR_PRESS_MIN_REPEATS_MAX : jrep->valueint;
 
             /* An integer (a number or its text); 1.9, "abc" or true is refused, not cut or taken as 0 */
@@ -975,11 +975,11 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
 
         int rc = -1;
         if (pronto_buf) {
-            rc = hw_ir_send_pronto(pronto_buf, (uint8_t)port, (uint8_t)repeats);
+            rc = hw_ir_send_pronto(pronto_buf, (uint8_t)port, repeats);
             /* Harmony codes (G:<protocol>:... and the raw timing form F<carrier>P..S..) are not
              * Pronto: the keycode sender takes them */
             if (rc != 0 && (strncmp(pronto_buf, "G:", 2) == 0 || pronto_buf[0] == 'F' || pronto_buf[0] == 'f')) {
-                rc = hw_ir_send_harmony_keycode(pronto_buf, (uint8_t)port, (uint8_t)repeats);
+                rc = hw_ir_send_harmony_keycode(pronto_buf, (uint8_t)port, repeats);
             }
             free(pronto_buf);
         } else if (dev_id[0] && cmd_name[0]) {
@@ -1120,7 +1120,7 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
             return 1;
         }
         uint8_t ports = device_ir_ports(dev_id);
-        int rc = hw_ir_send_harmony_keycode(code, ports, 1);
+        int rc = hw_ir_send_harmony_keycode(code, ports, 0); /* N 0: the start part alone */
         free(code);
         cJSON *resp = cJSON_CreateObject();
         cJSON_AddBoolToObject(resp, "ok", rc == 0);

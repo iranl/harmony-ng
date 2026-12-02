@@ -564,7 +564,7 @@ integration is needed.
   | `vnd.logitech.harmony/vnd.logitech.harmony.engine?config` | the stock configuration object built from `devices.json` and `activities.json` on every request: `activity[]` (with the `-1` `PowerOff` entry last), `device[]` with `controlGroup[].function[].action` as a JSON-encoded string, `global.timeStampHash` `<inventory_version>;<activeRemoteId>`. Ids are the daemon's ids when numeric, else a stable CRC32-derived number (mapped back on `runactivity` and `holdAction`) |
   | `...?getCurrentActivity` | `{"result":"<activity id>"}`, `"-1"` when idle |
   | `harmony.activityengine?runactivity` (`activityId`, `"-1"` = power off) | `{}` with `code` 200 at once (`500` "Unknown activity"), then the start sequence below. A request while a transition runs is acknowledged the same way and queued (REST 4.3); its frames follow when it starts |
-  | `...?holdAction` (`status` `press` or `release`; any other value, `hold` included, counts as a new press; `action` with `::` for `:`) | no reply on success; `code` 500 reply on error. Same press, hold and release path as `send_command` on 8089 |
+  | `...?holdAction` (`status` `press`, `hold` or `release`; `hold` is the held key's heartbeat, as `"action": "hold"` of 5.1; any other value counts as a new press; `action` with `::` for `:`) | no reply on success; `code` 500 reply on error. Same press, hold and release path as `send_command` on 8089 |
   | `harmony.engine?changeChannel` (`channel` digits) | `{}`; the digits go to the first device of the running activity with digit commands, 200 ms apart; `500` without one |
   | `setup.sync?None` | `{}` |
   | `vnd.logitech.connect/vnd.logitech.statedigest?get` | the digest: `activityId`, `activityStatus` (0 idle, 1 starting, 2 running, 3 stopping), `configVersion` (changes when the inventory changes), `syncStatus` 0, `hubSwVersion`, `runningActivityList`, and the other stock fields |
@@ -1658,23 +1658,27 @@ command of an HTTP or TCP device that finds their send queue full `503` `"send q
   when the device has none. The command's `repeats` and the keycode's trailing `:3` do not count.
   A code given as it is goes out as the same press, as a stock Hub builds one packet for a
   remote's press and for every other route: a code in `pronto`, `code` or `raw` of this route
-  (below; also a `G:` keycode), `POST /api/pronto-blast` (5.2), MQTT `harmony/ir/pronto` (8.1)
-  and an activity step that names a raw or Pronto code instead of a command. Their N is the
-  request's `repeats` (1 to 20, higher is 20), 3 when it has none.
+  (below; also a `G:` keycode), `POST /api/pronto-blast` (5.2) and MQTT `harmony/ir/pronto`
+  (8.1). Their N is the request's `repeats` (0 to 20, higher is 20), 3 when it has none.
 
   | Code | Frames of a press | N = 0 | N = 1 | N = 3 |
   |---|---|---|---|---|
   | empty start group, `G:<protocol>:()(code)():3` (most protocols; also Pronto with a repeat sequence only) | the frame max(N, 1) times | 1 | 1 | 3 |
   | start group, `G:Toshiba 32 Bit:(code)(Repeat)():3` (also Pronto with a once and a repeat sequence) | the frame, then N repeat parts (for NEC types the short repeat code) | frame | frame + 1 | frame + 3 |
-  | Sony (`G:Sony <n> Bit:...`, or Pronto with Sony SIRC timings: a 36 to 42 kHz carrier, a 2.4 ms leader, 12 to 20 bits) | the frame max(N, 3) times: Sony receivers act only on a repeated frame (a Pronto with a once and a repeat sequence: the frame, then max(N, 2) repeat parts) | 3 | 3 | 3 |
+  | no repeat sequence, `G:<protocol>:(code)()():3` (the code in the start group alone; also Pronto with a once sequence only) | once, whatever N: a stock Hub's hal sends a packet without a repeat sequence once | 1 | 1 | 1 |
+  | Sony (`G:Sony <n> Bit:...`, or Pronto with Sony SIRC timings: a 36 to 42 kHz carrier, a 2.4 ms leader, 12 to 20 bits) | the frame max(N, 3) times: Sony receivers act only on a repeated frame. A Pronto with a once and a repeat sequence: the frame, then max(N, 2) repeat parts (3 frames at N = 0 to 2, 4 at N = 3) | 3 | 3 | 3 |
   | learned code (`F<carrier>P...S...`) | once, whatever N (it holds every frame of the learned press, 5.2a) | 1 | 1 | 1 |
 
-  A held key sends at least these frames and then repeats until the release. At N = 0, and for
-  a learned code, it repeats only once the remote's first `hold` arrives, as a stock Hub does at
-  `min_repeat` 0: a release, or no `hold` within 600 ms of the press, ends it with the frame
-  alone. The `hold_secs` of `send_command` holds from the press and does not wait. A learned code
-  goes out once from every route, as its stock record carries no repeats: `POST
-  /api/ir-test-learned` (5.2a) and the timings of `POST /api/ir-raw` (5.4) are sent once.
+  A held key sends at least these frames and then repeats until the release. At N = 0, for a
+  learned code and for a code without a repeat sequence, it repeats only once the remote's first
+  `hold` arrives, as a stock Hub does at `min_repeat` 0: a release, or no `hold` within 600 ms
+  of the press, ends it with the frame alone. So a client that holds such a key must send `hold`
+  (above): a `press` and a late `release` alone send the frame once, as on a stock Hub, where the
+  remote's heartbeat starts the repeats (the web UI's repeating buttons send `hold` every
+  180 ms). The `hold_secs` of `send_command` holds from the press and does not wait. A learned
+  code goes out once from every route, as its stock record carries no repeats: `POST
+  /api/ir-raw` (5.4) sends its timings once. `POST /api/ir-test-learned` (5.2a) sends the start
+  part alone (N = 0).
 - **Request by Raw Pronto**:
   ```json
   {
@@ -1684,9 +1688,10 @@ command of an HTTP or TCP device that finds their send queue full `503` `"send q
   }
   ```
   - `port`: Port bitmask (`1` = Front Hub blaster, `2` = Jack 1, `4` = Jack 2, `7` = All emitters). Default 7.
-  - `repeats`: N of the press (above), 1 to 20 (higher is 20); left out, 3, as for a device
-    without `pressMinRepeats`. The web UI's Test Blast sends the device's `pressMinRepeats`, so a
-    test sends what a tap of the saved command sends.
+  - `repeats`: N of the press (above), 0 to 20 (higher is 20); left out, 3, as for a device
+    without `pressMinRepeats`. The Test buttons of the web UI, the legacy UI and the Android app
+    send the device's `pressMinRepeats`, 0 included, so a test sends what a tap of the saved
+    command sends.
   - `code` or `raw` is accepted for `pronto`. A Harmony code (`G:<protocol>:...`, or the raw timing
     form `F<carrier>P...S...` of 5.2a) given here is sent as that keycode.
 - **`live`** (optional, default `false`): `true` marks a person's press (a remote view, a
@@ -1720,7 +1725,7 @@ Dedicated blaster endpoint for raw Pronto hex code streams.
   }
   ```
   The body must be JSON. `ports` defaults to 7 (all emitters). The code goes out as one press
-  (5.1, "Frames of a press"): `repeats` (0 to 20, higher is 20) is its N, 3 when missing or 0.
+  (5.1, "Frames of a press"): `repeats` (0 to 20, higher is 20) is its N, 3 when missing.
 - **Response `200 OK`**: `{"success": true}`
 - **Error `400`**: `{"ok": false, "error": "Missing pronto parameter"}`.
 - **Error `500`**: `{"ok": false, "error": "IR send failed"}` (a code that is not Pronto, or a
@@ -1741,7 +1746,8 @@ Listens on the Hub's IR receiver until a signal arrives or the timeout ends, the
 - **Errors**: `408` no signal before the timeout, or only a flash that is not a code, `409` another capture is running, `503` no IR receiver, or the receiver stopped delivering data (the capture gives up after 2 s without data instead of hanging; a reboot clears a stuck receiver), or the Hub is shutting down, `500` other failures.
 
 #### `POST /api/ir-test-learned`
-Sends a captured code once through the IR ports of a device (its `controlPort`, default all).
+Sends a captured code once through the IR ports of a device (its `controlPort`, default all): a
+learned code as it was captured, a keycode as its start part alone (5.1, "Frames of a press", N = 0).
 - **Request Body**: `{"deviceId": "3", "keycode": "F9470P...S..."}` (`raw` or `code` are accepted for `keycode`).
 - **Response `200 OK`**: `{"ok": true, "port": 7}`
 - **Errors**: `400` missing code or a code the IR encoder does not understand, `500` transmit failure.
@@ -2657,7 +2663,7 @@ These are aliases of the command channel for existing automations and for the di
 | `<base>/command/<device>/<command>` | any | one command to the device (id or name); a payload that is a plain integer is the command's `value` (plugin commands) |
 | `<base>/sync` | any | republishes every retained topic and the discovery entities |
 | `<base>/remote/<n>/sleep`, `<base>/remote/sleep` (slot 1) | any | `rf_sleep` |
-| `harmony/ir/pronto` | a Pronto hex code | sends it on every IR port as one press, N 3 (5.1, "Frames of a press") |
+| `harmony/ir/pronto` | a Pronto hex code | sends it on every IR port as one press, N 3 (5.1, "Frames of a press"); the topic has no N: use `send_command` or `POST /api/ir-send` for one. The MQTT loop waits until the press is out (about 0.45 s for an NEC frame and 3 repeat codes) |
 
 They answer nothing on `cmd/response`; use `<base>/cmd` for acknowledged commands.
 
