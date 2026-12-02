@@ -68,11 +68,19 @@ struct frame {
 struct cc2544_variant {
 	u32 mode;
 	u32 cs_setup_us;
-	bool whole_frame;	/* one REMOTE_FRAME-byte transfer instead of byte by byte */
+	bool whole_frame;	/* a REMOTE_FRAME-byte exchange, not sized by the first byte */
+	u32 byte_gap_us;	/* whole_frame: pause after each byte, chip select held */
 };
 
 static const struct cc2544_variant hub_variant = { .mode = SPI_MODE_0, .cs_setup_us = 20 };
-static const struct cc2544_variant remote_variant = { .mode = SPI_MODE_3, .whole_frame = true };
+/* remote: the CC2544 needs time after chip select before its first byte, and between bytes to
+ * load the next one. The stock 2.6.37 driver gave both by taking an interrupt per byte; 6.18
+ * clocks the 32 bytes back to back, and the frames came late (4 to 11 bytes, first byte lost)
+ * or with doubled bytes (11 11 ff b5 03 03 ...), so the long replies (0x11) and the Hub's
+ * frames were lost */
+static const struct cc2544_variant remote_variant = {
+	.mode = SPI_MODE_3, .cs_setup_us = 200, .whole_frame = true, .byte_gap_us = 10,
+};
 
 struct cc2544 {
 	struct spi_device *spi;
@@ -157,11 +165,16 @@ static int cc2544_xfer(struct cc2544 *c, const u8 *tx, int tx_len)
 	}
 
 	if (c->var->whole_frame) {
-		memset(t, 0, sizeof(*t));
-		t[0].tx_buf = txb;
-		t[0].rx_buf = rxb;
-		t[0].len = max(tx_len, REMOTE_FRAME);
-		spi_message_init_with_transfers(&m, t, 1);
+		n = max(tx_len, REMOTE_FRAME);
+		memset(t, 0, sizeof(c->t));
+		for (i = 0; i < n; i++) {
+			t[i].tx_buf = &txb[i];
+			t[i].rx_buf = &rxb[i];
+			t[i].len = 1;
+			t[i].delay.value = c->var->byte_gap_us;
+			t[i].delay.unit = SPI_DELAY_UNIT_USECS;
+		}
+		spi_message_init_with_transfers(&m, t, n);
 		ret = spi_sync(c->spi, &m);
 		rx_len = ret ? 0 : frame_len(rxb[0]);
 		if (!ret && !rx_len && rxb[0])
