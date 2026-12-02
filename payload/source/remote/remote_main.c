@@ -539,8 +539,9 @@ int main(int argc, char **argv) {
 
         uint64_t now_ms = get_monotonic_ms();
         remote_wdt_ping();
-        bool has_paired_hub = (g_paired_hub_addr[0] != 0 || g_paired_hub_addr[1] != 0 ||
-                               g_paired_hub_addr[2] != 0 || g_paired_hub_addr[3] != 0);
+        /* the saved pairing too: after a boot the Hub's address is only learned over the link,
+         * so requiring it left the remote one sync attempt to find the Hub */
+        bool has_paired_hub = is_remote_paired();
         if (g_screen_on && g_rf_fd >= 0 && g_pairing_state != 1 && has_paired_hub && !g_is_syncing_config && !g_is_ota_updating && (now_ms - last_sync_query_ms >= 800)) {
             rf_send_sync_query();
             last_sync_query_ms = now_ms;
