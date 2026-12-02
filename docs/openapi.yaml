@@ -1779,6 +1779,9 @@ paths:
                   minimum: 0
                   maximum: 240
                   description: 1 to 240 starts the timer, 0 cancels it
+                activity:
+                  type: string
+                  description: Optional. The activity the caller showed (a remote's Sleep Timer screen); the start is refused with 409 unless the Hub is in, or going to, that activity
             example:
               minutes: 30
       responses:
@@ -1787,7 +1790,7 @@ paths:
         '400':
           description: minutes missing, not a whole number, or outside 0..240
         '409':
-          description: No activity running, or the running one is being stopped
+          description: No activity running, the running one is being stopped, or (with `activity`) the Hub is no longer in that activity ("that activity is no longer running")
           content:
             application/json:
               example:

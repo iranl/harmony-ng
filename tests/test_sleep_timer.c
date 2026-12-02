@@ -179,10 +179,21 @@ int main(void) {
         char act[32] = "";
         int n = sf ? fscanf(sf, "%lld %31s", &ends, act) : 0;
         if (sf) fclose(sf);
-        long long want = (long long)time(NULL) + 1800;
-        CHECK(n == 2 && strcmp(act, "1") == 0 && ends >= want - 2 && ends <= want + 2,
-              "the state file holds the end and the activity (%d fields, %lld, %s)", n, ends, act);
+        long long want = (long long)((g_now + 1800 * 1000ULL + 999) / 1000);
+        CHECK(n == 2 && strcmp(act, "1") == 0 && ends == want,
+              "the state file holds the monotonic end and the activity, not a wall-clock time (%d fields, %lld, %s)", n, ends, act);
     }
+
+    /* A remote's stale screen: the activity it showed is not where the Hub is */
+    resp = NULL;
+    CHECK(sleep_timer_start_for(60, "7", &resp) == 409, "a pick for activity 7 while the Hub runs 1: refused");
+    const cJSON *je = resp ? cJSON_GetObjectItemCaseSensitive(resp, "error") : NULL;
+    CHECK(cJSON_IsString(je) && strcmp(je->valuestring, SLEEP_TIMER_ERR_OTHER_ACTIVITY) == 0, "with the activity-changed error");
+    cJSON_Delete(resp);
+    CHECK(remaining() == 1800, "the running timer is left as it was");
+    CHECK(sleep_timer_start_for(30, "1", NULL) == 200, "a pick for the running activity is taken");
+    dispatch();
+    g_nreasons = 1; /* its "started" (same deadline) stands for the one above */
 
     /* Warning once, 60 s before the end; then the power off at expiry */
     g_now += 28 * 60000ULL;

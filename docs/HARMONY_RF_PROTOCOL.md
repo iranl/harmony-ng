@@ -354,8 +354,14 @@ Sleep Timer screen shows its state, the durations and Cancel:
 2. hub_rf asks the daemon (`GET /api/sleep-timer`, on its own thread) and replies with
    `RF_MSG_SLEEP_STATUS`.
 3. A picked duration or Cancel is one more `RF_MSG_SLEEP_REQUEST` with the minutes (`0` =
-   cancel), repeated the same way; hub_rf calls `POST /api/sleep-timer` and replies with the new
-   state.
+   cancel), repeated the same way; hub_rf calls `POST /api/sleep-timer` with the minutes and the
+   activity the screen showed, and replies with the new state. When the Hub has left that activity
+   meanwhile (someone switched it from the web UI or another remote), the daemon refuses and the
+   reply says so (`0x04`), so a stale screen never times another activity.
+
+Each reply carries `RF_SLEEP_REPLY` and the minutes of the request it answers; the remote takes
+as its answer only the reply to the request it waits for, and treats every other status (the
+unasked state below, a reply to an earlier request) as an update of the state shown.
 
 hub_rf answers from a short-lived thread, acknowledged. A request it refuses at once (minutes out
 of range, no thread) is answered from the RF receive thread without an ACK request, since that
@@ -363,8 +369,9 @@ thread could not receive the ACK.
 
 The Hub also sends `RF_MSG_SLEEP_STATUS` unasked, so a remote can show that a timer runs (a
 stopwatch in its status bar) whoever set it (web UI, MQTT, another remote) and clear it when the
-timer is cancelled or runs out. The daemon writes `/tmp/sleep_timer` (`<endsAt> <activity>`, Unix
-seconds) while a timer runs and removes it when none does; hub_rf reads it every 200 ms and sends
+timer is cancelled or runs out. The daemon writes `/tmp/sleep_timer` (`<end> <activity>`, the
+end in `CLOCK_MONOTONIC` seconds, which a wall-clock step such as the first SNTP sync after boot
+does not move) while a timer runs and removes it when none does; hub_rf reads it every 200 ms and sends
 each change to every slot whose remote reports `RF_CAP_SLEEP_TIMER`, acknowledged, up to 3
 times. A remote that does not acknowledge (asleep) gets the state again the next time it is
 heard (a key press, `RF_MSG_SYNC_REQUEST`); after its `RF_MSG_VERSION_REPORT` (a restart) it gets
@@ -375,13 +382,18 @@ keeps the end in wall-clock time and drops the icon itself when it is reached.
 `RF_MSG_SLEEP_REQUEST`:
 - `payload[0..1]`: Minutes, little endian: `1`..`240` start the timer (or replace its deadline),
   `0` cancels it, `0xFFFF` (`RF_SLEEP_QUERY`) only asks for the state
-- `payload[2..13]`: The activity ID the remote shows, NUL-padded (for the log; the timer belongs to
-  the running activity)
+- `payload[2..13]`: The activity ID the remote shows, NUL-padded; a start is refused (`0x04`)
+  when the Hub is no longer in, or going to, that activity
 
 `RF_MSG_SLEEP_STATUS`:
 - `payload[0]`: `0x00` no timer runs, `0x01` a timer runs, `0x02` refused: no activity runs (or it
-  is being stopped), `0x03` the Hub failed
+  is being stopped), `0x03` the Hub failed, `0x04` refused: the Hub left the activity the remote
+  showed (`RF_SLEEP_OTHER_ACTIVITY`)
 - `payload[1..2]`: Minutes left while a timer runs, little endian, rounded up
+- `payload[3]`: `0x01` (`RF_SLEEP_REPLY`) when this answers a request, `0x00` when the Hub sends the
+  state unasked
+- `payload[4..5]`: The minutes of the request it answers, little endian (`0xFFFF` for a state
+  request); `0` when unasked
 
 #### `RF_MSG_SETTINGS_PUSH` (`0x0E`)
 Hub -> remote, 24 bytes, ACK'd; built by `rf_build_settings_push()` (`rf_sync.c`) and read by

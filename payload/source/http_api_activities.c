@@ -414,7 +414,8 @@ int http_api_activities_handle(int client_fd, const char *method, const char *cl
     }
 
     /* Route: /api/sleep-timer (issue #338). GET: the timer's state. POST {"minutes": 1..240}:
-       starts it for the running activity, or replaces its deadline; {"minutes": 0} cancels it.
+       starts it for the running activity, or replaces its deadline; an optional "activity" makes
+       it 409 unless the Hub is in (or going to) that activity; {"minutes": 0} cancels it.
        DELETE: cancels it. */
     if (strcmp(clean_path, "/api/sleep-timer") == 0 &&
         (strcmp(method, "GET") == 0 || strcmp(method, "POST") == 0 || strcmp(method, "DELETE") == 0)) {
@@ -423,6 +424,9 @@ int http_api_activities_handle(int client_fd, const char *method, const char *cl
         if (strcmp(method, "POST") == 0) {
             cJSON *req_j = body ? cJSON_Parse(body) : NULL;
             const cJSON *jm = req_j ? cJSON_GetObjectItemCaseSensitive(req_j, "minutes") : NULL;
+            const cJSON *ja = req_j ? cJSON_GetObjectItemCaseSensitive(req_j, "activity") : NULL;
+            char want_act[32] = "";
+            if (cJSON_IsString(ja)) snprintf(want_act, sizeof(want_act), "%s", ja->valuestring);
             int minutes = -1;
             if (cJSON_IsNumber(jm) && jm->valuedouble >= 0 && jm->valuedouble <= 100000 &&
                 jm->valuedouble == (double)(int)jm->valuedouble) {
@@ -439,7 +443,7 @@ int http_api_activities_handle(int client_fd, const char *method, const char *cl
             } else if (minutes < 0) {
                 code = 400;
             } else {
-                code = sleep_timer_start(minutes, &resp);
+                code = sleep_timer_start_for(minutes, want_act, &resp);
             }
         } else if (strcmp(method, "DELETE") == 0) {
             sleep_timer_cancel();

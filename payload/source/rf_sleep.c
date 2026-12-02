@@ -5,6 +5,7 @@
 #define _GNU_SOURCE
 #include "rf_sleep.h"
 #include "rf_spi.h"
+#include "sleep_timer.h"  /* SLEEP_TIMER_ERR_OTHER_ACTIVITY */
 
 #include <math.h>
 #include <stdio.h>
@@ -15,7 +16,14 @@
 typedef struct {
     uint8_t slot;
     uint16_t minutes;
+    char act[13];        /* the activity the remote's screen showed */
 } sleep_job_t;
+
+static long long monotonic_s(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (long long)ts.tv_sec;
+}
 
 static uint8_t frame_slot(const rf_frame_t *f) {
     uint8_t slot = f->dev_slot & 0x0F;
@@ -32,7 +40,9 @@ static uint16_t minutes_left_of(double seconds) {
 
 uint8_t rf_sleep_status_from_http(int http_status, const char *body, uint16_t *minutes_left) {
     if (minutes_left) *minutes_left = 0;
-    if (http_status == 409) return RF_SLEEP_NO_ACTIVITY;
+    if (http_status == 409) {
+        return body && strstr(body, SLEEP_TIMER_ERR_OTHER_ACTIVITY) ? RF_SLEEP_OTHER_ACTIVITY : RF_SLEEP_NO_ACTIVITY;
+    }
     if (http_status != 200 || !body) return RF_SLEEP_FAILED;
     cJSON *j = cJSON_Parse(body);
     if (!j) return RF_SLEEP_FAILED;
@@ -47,14 +57,20 @@ uint8_t rf_sleep_status_from_http(int http_status, const char *body, uint16_t *m
 }
 
 /* acked: from a worker thread. The RF receive thread sends without ACK (as rf_help.c does): it
- * would wait for an ACK only it can receive. */
-static int send_status_ex(uint8_t slot, uint8_t code, uint16_t minutes_left, int acked) {
+ * would wait for an ACK only it can receive. reply: the request's minutes this answers, or -1
+ * for the state sent unasked, so the remote can tell its answer from an unasked update. */
+static int send_status_ex(uint8_t slot, uint8_t code, uint16_t minutes_left, int acked, int reply) {
     uint8_t p[25] = {0};
     p[0] = code;
     p[1] = (uint8_t)(minutes_left & 0xFF);
     p[2] = (uint8_t)(minutes_left >> 8);
+    if (reply >= 0) {
+        p[3] = RF_SLEEP_REPLY;
+        p[4] = (uint8_t)(reply & 0xFF);
+        p[5] = (uint8_t)((reply >> 8) & 0xFF);
+    }
     rf_frame_t f;
-    rf_build_frame(&f, slot, RF_MSG_SLEEP_STATUS, ++g_tx_seq, acked ? RF_FLAG_ACK_REQ : 0, p, 3);
+    rf_build_frame(&f, slot, RF_MSG_SLEEP_STATUS, ++g_tx_seq, acked ? RF_FLAG_ACK_REQ : 0, p, 6);
     if (!acked) return rf_send_frame(&f);
     for (int attempt = 0; attempt < 3; attempt++) {
         if (rf_send_frame_acked(&f, 300) == 0) return 0;
@@ -63,8 +79,18 @@ static int send_status_ex(uint8_t slot, uint8_t code, uint16_t minutes_left, int
     return -1;
 }
 
-static int send_status(uint8_t slot, uint8_t code, uint16_t minutes_left) {
-    return send_status_ex(slot, code, minutes_left, 1);
+static int is_plain_id(const char *s) {
+    if (!s || !s[0]) return 0;
+    for (; *s; s++) {
+        if (!((*s >= '0' && *s <= '9') || (*s >= 'a' && *s <= 'z') || (*s >= 'A' && *s <= 'Z') ||
+              *s == '_' || *s == '-' || *s == '.')) return 0;
+    }
+    return 1;
+}
+
+void rf_sleep_request_body(uint16_t minutes, const char *activity, char *out, size_t len) {
+    if (is_plain_id(activity)) snprintf(out, len, "{\"minutes\":%u,\"activity\":\"%s\"}", (unsigned)minutes, activity);
+    else snprintf(out, len, "{\"minutes\":%u}", (unsigned)minutes);
 }
 
 static void *sleep_worker(void *arg) {
@@ -75,15 +101,15 @@ static void *sleep_worker(void *arg) {
     if (job.minutes == RF_SLEEP_QUERY) {
         st = http_request_local(DAEMON_PORT, "GET", "/api/sleep-timer", NULL, resp, sizeof(resp), 2000);
     } else {
-        char body[32];
-        snprintf(body, sizeof(body), "{\"minutes\":%u}", (unsigned)job.minutes);
+        char body[80];
+        rf_sleep_request_body(job.minutes, job.act, body, sizeof(body));
         st = http_request_local(DAEMON_PORT, "POST", "/api/sleep-timer", body, resp, sizeof(resp), 2000);
     }
     uint16_t left = 0;
     uint8_t code = rf_sleep_status_from_http(st, resp, &left);
     printf("[*] Sleep timer from slot %d: %s -> HTTP %d, status 0x%02X, %u min left\n", job.slot,
            job.minutes == RF_SLEEP_QUERY ? "state" : "set", st, code, (unsigned)left);
-    send_status(job.slot, code, left);
+    send_status_ex(job.slot, code, left, 1, job.minutes);
     return NULL;
 }
 
@@ -92,22 +118,24 @@ void rf_sleep_request(const rf_frame_t *f) {
     uint16_t minutes = (uint16_t)(f->payload[0] | (f->payload[1] << 8));
     if (minutes != RF_SLEEP_QUERY && minutes > 240) {
         printf("[-] Sleep timer from slot %d: %u minutes is out of range\n", slot, (unsigned)minutes);
-        send_status_ex(slot, RF_SLEEP_FAILED, 0, 0);
+        send_status_ex(slot, RF_SLEEP_FAILED, 0, 0, minutes);
         return;
     }
     sleep_job_t *job = malloc(sizeof(*job));
     if (!job) {
-        send_status_ex(slot, RF_SLEEP_FAILED, 0, 0);
+        send_status_ex(slot, RF_SLEEP_FAILED, 0, 0, minutes);
         return;
     }
     job->slot = slot;
     job->minutes = minutes;
+    memcpy(job->act, &f->payload[2], 12);
+    job->act[12] = '\0';
     pthread_t th;
     if (rf_create_thread(&th, 64 * 1024, sleep_worker, job) == 0) {
         pthread_detach(th);
     } else {
         free(job);
-        send_status_ex(slot, RF_SLEEP_FAILED, 0, 0);
+        send_status_ex(slot, RF_SLEEP_FAILED, 0, 0, minutes);
     }
 }
 
@@ -119,7 +147,7 @@ void rf_sleep_request(const rf_frame_t *f) {
 
 typedef struct {
     int active;
-    long long ends;          /* Unix seconds */
+    long long ends;          /* CLOCK_MONOTONIC seconds */
     char act[32];
 } sleep_file_state_t;
 
@@ -143,7 +171,7 @@ void rf_sleep_set_state_file(const char *path) {
     pthread_mutex_unlock(&s_notify_lock);
 }
 
-/* The status for a timer ending at ends (Unix seconds) */
+/* The status for a timer ending at ends (CLOCK_MONOTONIC seconds) */
 static uint8_t status_for_end(long long ends, long long now, uint16_t *minutes_left) {
     if (minutes_left) *minutes_left = minutes_left_of((double)(ends - now));
     return RF_SLEEP_ON;
@@ -189,8 +217,8 @@ static void *notify_worker(void *arg) {
     notify_job_t job = *(notify_job_t *)arg;
     free(arg);
     uint16_t left = 0;
-    uint8_t code = job.st.active ? status_for_end(job.st.ends, (long long)time(NULL), &left) : RF_SLEEP_OFF;
-    int rc = send_status(job.slot, code, left);
+    uint8_t code = job.st.active ? status_for_end(job.st.ends, monotonic_s(), &left) : RF_SLEEP_OFF;
+    int rc = send_status_ex(job.slot, code, left, 1, -1);
     printf("[*] Sleep timer state to slot %d: %s, %u min left%s\n", job.slot, code == RF_SLEEP_ON ? "on" : "off",
            (unsigned)left, rc == 0 ? "" : " (not acknowledged, again when the remote is heard)");
     pthread_mutex_lock(&s_notify_lock);

@@ -61,18 +61,17 @@ static cJSON *state_locked(void) {
     return o;
 }
 
-/* The state for hub_rf, which tells the remotes (their status bar icon): "<endsAt> <activity>"
- * while a timer runs, no file while none does; g_lock held */
+/* The state for hub_rf, which tells the remotes (their status bar icon): "<end> <activity>"
+ * while a timer runs, no file while none does; the end is the monotonic deadline in seconds,
+ * so a wall-clock step between this write and hub_rf's read does not move it; g_lock held */
 static void write_state_file_locked(void) {
     if (!g_state_file) return;
     if (!g_active) {
         unlink(g_state_file);
         return;
     }
-    uint64_t now = g_now_ms();
-    long remaining = g_deadline_ms > now ? (long)((g_deadline_ms - now + 999) / 1000) : 0;
     char line[64];
-    snprintf(line, sizeof(line), "%lld %s\n", (long long)(time(NULL) + remaining), g_activity);
+    snprintf(line, sizeof(line), "%llu %s\n", (unsigned long long)((g_deadline_ms + 999) / 1000), g_activity);
     if (atomic_file_write_str(g_state_file, line) != 0) {
         fprintf(stderr, "[-] Sleep timer: could not write %s\n", g_state_file);
     }
@@ -103,6 +102,10 @@ static void where_going(orch_status_t *st, char *out, size_t len) {
 }
 
 int sleep_timer_start(int minutes, cJSON **resp) {
+    return sleep_timer_start_for(minutes, NULL, resp);
+}
+
+int sleep_timer_start_for(int minutes, const char *activity, cJSON **resp) {
     if (resp) *resp = NULL;
     if (minutes < SLEEP_TIMER_MIN_MINUTES || minutes > SLEEP_TIMER_MAX_MINUTES) {
         if (resp) *resp = error_obj("minutes must be 1 to 240");
@@ -113,6 +116,11 @@ int sleep_timer_start(int minutes, cJSON **resp) {
     where_going(&st, where, sizeof(where));
     if (!where[0] || strcmp(where, ORCH_POWEROFF_ID) == 0) {
         if (resp) *resp = error_obj("no activity running");
+        return 409;
+    }
+    if (activity && activity[0] && strcmp(activity, where) != 0) {
+        if (resp) *resp = error_obj(SLEEP_TIMER_ERR_OTHER_ACTIVITY);
+        printf("[-] Sleep timer: asked for activity %s, the Hub is in %s\n", activity, where);
         return 409;
     }
     pthread_mutex_lock(&g_lock);

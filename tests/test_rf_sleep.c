@@ -2,7 +2,8 @@
  * hub_rf's side of the remote's Sleep Timer screen (payload/source/rf_sleep.c, issue #338):
  * an RF_MSG_SLEEP_REQUEST becomes GET or POST /api/sleep-timer on the daemon, and the answer an
  * RF_MSG_SLEEP_STATUS frame to the remote's slot: the state, the minutes left rounded up, no
- * activity (409), a failure, and minutes out of range refused without asking the daemon. Then
+ * activity (409), another activity than the remote showed (409), a failure, and minutes out of
+ * range refused without asking the daemon; each answer echoes the request it answers. Then
  * the state sent unasked for the remotes' status bar icon: a change of the daemon's state file
  * goes once to each remote that reports RF_CAP_SLEEP_TIMER, and what a remote did not
  * acknowledge goes again when it is heard.
@@ -13,6 +14,7 @@
  */
 #include "rf_sleep.h"
 #include "rf_spi.h"
+#include "sleep_timer.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -29,7 +31,7 @@ static int failures;
 
 /* ── Daemon stub: the request it got, the answer it gives ── */
 static pthread_mutex_t s_lock = PTHREAD_MUTEX_INITIALIZER;
-static char s_method[8], s_endpoint[64], s_body[64];
+static char s_method[8], s_endpoint[64], s_body[96];
 static int s_status = 200;
 static const char *s_resp = "{}";
 
@@ -99,6 +101,15 @@ static int request(uint16_t minutes) {
 }
 
 static int left(void) { return s_sent.payload[1] | (s_sent.payload[2] << 8); }
+static int is_reply_to(int minutes) {
+    return s_sent.payload[3] == RF_SLEEP_REPLY && (s_sent.payload[4] | (s_sent.payload[5] << 8)) == minutes;
+}
+
+static long long mono_now(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (long long)ts.tv_sec;
+}
 
 static int nsent(void) {
     pthread_mutex_lock(&s_lock);
@@ -135,6 +146,16 @@ int main(void) {
     CHECK(rf_sleep_status_from_http(200, "{\"active\":true,\"remainingS\":61}", &m) == RF_SLEEP_ON && m == 2, "61 s left: rounded up to 2 min");
     CHECK(rf_sleep_status_from_http(200, "{\"active\":true,\"remainingS\":0}", &m) == RF_SLEEP_ON && m == 1, "the last instant still shows 1 min");
     CHECK(rf_sleep_status_from_http(409, "{\"error\":\"no activity running\"}", &m) == RF_SLEEP_NO_ACTIVITY, "409: no activity");
+    CHECK(rf_sleep_status_from_http(409, "{\"ok\":false,\"error\":\"" SLEEP_TIMER_ERR_OTHER_ACTIVITY "\"}", &m) == RF_SLEEP_OTHER_ACTIVITY,
+          "409 for another activity: the activity changed");
+
+    char body[96];
+    rf_sleep_request_body(30, "1", body, sizeof(body));
+    CHECK(strcmp(body, "{\"minutes\":30,\"activity\":\"1\"}") == 0, "the POST names the activity the remote showed (%s)", body);
+    rf_sleep_request_body(30, "a\"b", body, sizeof(body));
+    CHECK(strcmp(body, "{\"minutes\":30}") == 0, "an id that is not plain is left out (%s)", body);
+    rf_sleep_request_body(30, "", body, sizeof(body));
+    CHECK(strcmp(body, "{\"minutes\":30}") == 0, "no id: only the minutes");
     CHECK(rf_sleep_status_from_http(-1, NULL, &m) == RF_SLEEP_FAILED, "no answer: failed");
     CHECK(rf_sleep_status_from_http(200, "not json", &m) == RF_SLEEP_FAILED, "a broken answer: failed");
 
@@ -153,24 +174,32 @@ int main(void) {
     CHECK(strcmp(s_method, "GET") == 0 && strcmp(s_endpoint, "/api/sleep-timer") == 0, "it is GET /api/sleep-timer (%s %s)", s_method, s_endpoint);
     CHECK(s_sent.msg_type == RF_MSG_SLEEP_STATUS && s_sent.payload[0] == RF_SLEEP_OFF, "the status says no timer");
     CHECK((s_sent.dev_slot & 0x0F) == 2 && (s_sent.flags & RF_FLAG_ACK_REQ), "to the remote's slot, ACK requested");
+    CHECK(is_reply_to(RF_SLEEP_QUERY), "it is marked as the answer to the state request");
 
     reset(200, "{\"active\":true,\"activity\":\"1\",\"minutes\":60,\"remainingS\":3600}");
     CHECK(request(60) == 1, "60 minutes are answered once");
-    CHECK(strcmp(s_method, "POST") == 0 && strcmp(s_body, "{\"minutes\":60}") == 0, "it is POST {\"minutes\":60} (%s)", s_body);
+    CHECK(strcmp(s_method, "POST") == 0 && strcmp(s_body, "{\"minutes\":60,\"activity\":\"1\"}") == 0,
+          "it is POST {\"minutes\":60,\"activity\":\"1\"} (%s)", s_body);
     CHECK(s_sent.payload[0] == RF_SLEEP_ON && left() == 60, "the status says 60 min left (%d)", left());
+    CHECK(is_reply_to(60), "it echoes the 60 minutes it answers");
 
     reset(200, "{\"active\":false}");
-    CHECK(request(0) == 1 && strcmp(s_body, "{\"minutes\":0}") == 0 && s_sent.payload[0] == RF_SLEEP_OFF, "Cancel posts 0 and gets OFF");
+    CHECK(request(0) == 1 && strncmp(s_body, "{\"minutes\":0", 12) == 0 && s_sent.payload[0] == RF_SLEEP_OFF && is_reply_to(0),
+          "Cancel posts 0 and gets OFF, as the answer to 0");
 
     reset(409, "{\"ok\":false,\"error\":\"no activity running\"}");
     CHECK(request(30) == 1 && s_sent.payload[0] == RF_SLEEP_NO_ACTIVITY, "no activity running: the status says so");
+
+    reset(409, "{\"ok\":false,\"error\":\"" SLEEP_TIMER_ERR_OTHER_ACTIVITY "\"}");
+    CHECK(request(30) == 1 && s_sent.payload[0] == RF_SLEEP_OTHER_ACTIVITY && is_reply_to(30),
+          "the Hub left the activity the screen showed: the status says the activity changed");
 
     reset(200, "{}");
     CHECK(request(500) == 1 && s_endpoint[0] == '\0' && s_sent.payload[0] == RF_SLEEP_FAILED, "500 minutes: refused without asking the daemon");
     CHECK(!(s_sent.flags & RF_FLAG_ACK_REQ), "that refusal, sent from the RF receive thread, asks for no ACK (it could not receive it)");
 
     printf("Unasked state for the status bar icon\n");
-    long long now = (long long)time(NULL);
+    long long now = mono_now();
     CHECK(rf_sleep_status_from_state(NULL, now, &m) == RF_SLEEP_OFF && m == 0, "no file: OFF");
     CHECK(rf_sleep_status_from_state("garbage", now, &m) == RF_SLEEP_OFF, "a broken line: OFF");
     char line[64];
@@ -201,6 +230,7 @@ int main(void) {
     CHECK(settle() == 1, "a started timer goes to one remote (%d frames)", nsent());
     CHECK((s_sent.dev_slot & 0x0F) == 2 && s_sent.msg_type == RF_MSG_SLEEP_STATUS && s_sent.payload[0] == RF_SLEEP_ON &&
           left() == 30, "slot 2 gets ON, 30 min (slot %d, %d min)", s_sent.dev_slot & 0x0F, left());
+    CHECK(s_sent.payload[3] == 0, "marked as unasked, so a remote waiting for an answer does not take it as one");
     rf_sleep_poll();
     rf_sleep_remote_heard(2, 0);
     CHECK(settle() == 1, "the same state is not sent again");

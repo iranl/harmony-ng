@@ -773,6 +773,14 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
     showToast(tf('auto_mapped_remote', { count: mapped }), mapped ? 'success' : 'warning');
   }
 
+  /* A screen button leaving the Sleep Timer target: the label and icon that target filled in go
+   * with it (ones the user typed or picked stay) */
+  dropSleepTimerDefaults(btn) {
+    if (btn.label === t('map_action_sleep_timer')) delete btn.label;
+    if (btn.icon === 'footermenu_sleeptimer.png') delete btn.icon;
+    return btn;
+  }
+
   renderRemoteScreenButtons() {
     const sbtnsList = document.getElementById('remoteScreenButtonsList');
     const preview = document.getElementById('remoteScreenPreview');
@@ -970,6 +978,8 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
           this.renderRemoteScreenButtons();
           return;
         }
+        const wasSleep = sbtns[idx].action === 'sleep_timer';
+        if (wasSleep) this.dropSleepTimerDefaults(sbtns[idx]);
         delete sbtns[idx].action;
         delete sbtns[idx].minutes;
         sbtns[idx].deviceId = newDevId;
@@ -978,6 +988,7 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
           cmdSel.innerHTML = (d.commands || []).map(c => `<option value="${escapeHtml(c.name)}">${escapeHtml(c.name)}</option>`).join('');
           sbtns[idx].command = d.commands?.[0]?.name || '';
         }
+        if (wasSleep) this.renderRemoteScreenButtons(); /* the label and icon fields show the change */
       });
 
       cmdSel?.addEventListener('change', (e) => {

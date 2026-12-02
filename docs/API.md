@@ -1441,7 +1441,9 @@ started, by anyone, as soon as that switch begins. A timer that runs out while t
 its activity, or with another activity queued, powers nothing off.
 - `POST {"minutes": 30}`: 1 to 240 starts it, or replaces the deadline of the one that runs;
   `{"minutes": 0}` cancels it. `DELETE` cancels it too. `POST` and `DELETE` are open to the user
-  role (11), as 4.4.
+  role (11), as 4.4. An optional `"activity": "1"` names the activity the caller showed (a remote's
+  Sleep Timer screen sends it): the start is refused with `409` unless the Hub is in, or going to,
+  that activity, so a screen opened before someone switched activities never times another one.
 - **Response `200 OK`** (also the answer of `GET`), the state after the change:
   ```json
   {"active": true, "activity": "1", "minutes": 30, "endsAt": 1796031000, "remainingS": 1800}
@@ -1449,7 +1451,8 @@ its activity, or with another activity queued, powers nothing off.
   While no timer runs: `{"active": false, "activity": null, "minutes": null, "endsAt": null,
   "remainingS": null}`. `endsAt` is a Unix time in seconds.
 - **Error `400`**: `minutes` missing, not a whole number, or outside 0..240.
-- **Error `409`**: no activity runs, or the running one is being stopped.
+- **Error `409`**: no activity runs, or the running one is being stopped; or, with `activity`, the
+  Hub is no longer in that activity (`"that activity is no longer running"`).
 - On a remote (7.6), a key or an activity's screen button bound to `{"action": "sleep_timer"}`
   opens the remote's Sleep Timer screen (durations, Cancel, the time left; see
   docs/HARMONY_RF_PROTOCOL.md, `RF_MSG_SLEEP_REQUEST`). With `"minutes": N` it starts the timer

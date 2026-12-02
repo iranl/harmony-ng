@@ -123,11 +123,13 @@
  * (0x8000 set, sent with RF_MSG_ICON_START after the push like the activity and device icons). */
 #define RF_MSG_BUTTON_ICON         0x32
 
-/* Sleep Timer (issue #338); the Hub sends RF_MSG_SLEEP_STATUS only in reply to a remote's request.
- * RF_MSG_SLEEP_REQUEST payload[0..1] = minutes, little endian: 1..240 start the timer for the
- * running activity (or replace its deadline), 0 cancels it, RF_SLEEP_QUERY only asks for the
- * state; payload[2..13] = the activity id the remote shows, NUL-padded. RF_MSG_SLEEP_STATUS
- * payload[0] = RF_SLEEP_*, payload[1..2] = the minutes left (RF_SLEEP_ON), little endian. */
+/* Sleep Timer (issue #338). RF_MSG_SLEEP_REQUEST payload[0..1] = minutes, little endian: 1..240
+ * start the timer for the activity in payload[2..13] (the one the remote shows, NUL-padded; the
+ * Hub refuses with RF_SLEEP_OTHER_ACTIVITY when it is no longer in or going to it) or replace its
+ * deadline, 0 cancels it, RF_SLEEP_QUERY only asks for the state. RF_MSG_SLEEP_STATUS
+ * payload[0] = RF_SLEEP_*, payload[1..2] = the minutes left (RF_SLEEP_ON), little endian;
+ * payload[3] = RF_SLEEP_REPLY when it answers a request, whose minutes are echoed in
+ * payload[4..5], 0 when the Hub sends the state unasked (the timer changed elsewhere). */
 #define RF_MSG_SLEEP_REQUEST       0x33  /* Remote -> Hub: start, cancel or ask about the sleep timer */
 #define RF_MSG_SLEEP_STATUS        0x34  /* Hub -> Remote: the sleep timer's state (ACK'd) */
 #define RF_SLEEP_QUERY             0xFFFF
@@ -135,6 +137,8 @@
 #define RF_SLEEP_ON                0x01  /* a timer runs: [1..2] minutes left */
 #define RF_SLEEP_NO_ACTIVITY       0x02  /* refused: no activity runs, or it is being stopped */
 #define RF_SLEEP_FAILED            0x03  /* the Hub failed */
+#define RF_SLEEP_OTHER_ACTIVITY    0x04  /* refused: the Hub left the activity the remote showed */
+#define RF_SLEEP_REPLY             0x01  /* payload[3]: the answer to the request in [4..5] */
 /* Button list payload[24] (action type) of an entry that opens the remote's Sleep Timer screen:
  * an on-screen button or a hard key bound to {"action": "sleep_timer"} without minutes, sent only
  * to remotes that report RF_CAP_SLEEP_TIMER */

@@ -311,6 +311,8 @@ static const char * const g_remote_strings[STR_COUNT][REMOTE_LANG_COUNT] = {
     { "No activity running", "Keine Aktivitaet aktiv", "Aucune activite", "Geen activiteit actief", "Ninguna actividad", "Nessuna attivita" },
     /* STR_SLEEP_FAILED */
     { "Timer could not be set", "Timer nicht moeglich", "Minuterie impossible", "Timer niet ingesteld", "No se pudo programar", "Timer non impostato" },
+    /* STR_SLEEP_OTHER_ACTIVITY */
+    { "The activity changed", "Aktivitaet gewechselt", "L'activite a change", "Activiteit gewijzigd", "La actividad cambio", "Attivita cambiata" },
     /* STR_SLEEP_MINUTES */
     { "%d min", "%d Min.", "%d min", "%d min", "%d min", "%d min" },
     /* STR_SLEEP_HOURS */

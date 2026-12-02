@@ -28,6 +28,8 @@ function makeApp(currentId = '1') {
     },
   };
   delete sel.dataset.bound;
+  delete sel.dataset.key;
+  delete sel.dataset.stale;
   sel.listeners = {};
   return app;
 }
@@ -105,6 +107,38 @@ await t.check('any other failure keeps the control and the next read fills it', 
   }
 });
 
+await t.check('an older Hub that answers 403 or 405 for the unknown route hides it too', async () => {
+  for (const status of [403, 405]) {
+    const app = makeApp('1');
+    app.client.getSleepTimer = async () => { throw Object.assign(new Error(String(status)), { status }); };
+    await app.loadSleepTimer();
+    assert.equal(shown(), false, String(status));
+    assert.equal(app.sleepTimerUnsupported, true, String(status));
+  }
+});
+
+await t.check('the list is rebuilt only when it changes, and not while it is open', async () => {
+  const app = makeApp('1');
+  app.setSleepTimerState({ active: true, activity: '1', minutes: 60, remainingS: 3000 });
+  sel.innerHTML += '<!--mark-->';
+  app.updateSleepTimerControl();          /* an activity_state event: nothing changed */
+  assert.match(sel.innerHTML, /mark/, 'unchanged: not rebuilt');
+  const prev = Object.getOwnPropertyDescriptor(document, 'activeElement');
+  Object.defineProperty(document, 'activeElement', { configurable: true, get: () => sel });
+  try {
+    app.setSleepTimerState({ active: true, activity: '1', minutes: 60, remainingS: 59, reason: 'warning' });
+    assert.match(sel.innerHTML, /mark/, 'open: not rebuilt under the finger');
+    assert.match(sel.innerHTML, /50 min/);
+  } finally {
+    if (prev) Object.defineProperty(document, 'activeElement', prev);
+    else delete document.activeElement;
+  }
+  await sel.fire('blur');
+  assert.doesNotMatch(sel.innerHTML, /mark/, 'closed: the change is drawn');
+  assert.match(sel.innerHTML, /1 min/);
+  clearInterval(app.sleepTimerTick);
+});
+
 const { HarmonyAppCore } = await import('../android-app/src/app/app_core.js');
 
 await t.check('a WebSocket reconnect reads the state again; the snapshot carries it too', async () => {
@@ -137,6 +171,14 @@ await t.check('key editor: the Sleep Timer screen is the default, a binding with
   assert.match(html, /<option value="menu" selected>/);
   assert.match(editor.sleepTimerOptionsHtml(90), /<option value="90" selected>/);
   assert.match(editor.sleepTimerOptionsHtml(0), /<option value="0" selected>/);
+});
+
+await t.check('a screen button leaving the Sleep Timer target drops the label and icon it got', async () => {
+  const auto = editor.dropSleepTimerDefaults({ label: 'Sleep Timer', icon: 'footermenu_sleeptimer.png' });
+  assert.equal(auto.label, undefined);
+  assert.equal(auto.icon, undefined);
+  const own = editor.dropSleepTimerDefaults({ label: 'Noapte', icon: 'tv.png' });
+  assert.deepEqual(own, { label: 'Noapte', icon: 'tv.png' }, 'what the user set stays');
 });
 
 t.finish();

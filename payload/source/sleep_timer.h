@@ -36,6 +36,12 @@ extern "C" {
  * holds {"error": "..."}. The caller frees *resp. */
 int sleep_timer_start(int minutes, cJSON **resp);
 
+/* sleep_timer_start for the activity the caller showed (a remote's Sleep Timer screen): 409 when
+ * the Hub is no longer in, or going to, that activity, so a stale screen never times another
+ * one. NULL or "" checks nothing. */
+int sleep_timer_start_for(int minutes, const char *activity, cJSON **resp);
+#define SLEEP_TIMER_ERR_OTHER_ACTIVITY "that activity is no longer running"
+
 /* Cancels the timer. Returns 1 when one was running, 0 when none was. */
 int sleep_timer_cancel(void);
 
@@ -51,6 +57,8 @@ void sleep_timer_event_sink(const hub_event_t *ev, void *user);
 
 /* The file hub_rf reads to tell the remotes: "<endsAt> <activity>\n" while a timer runs (endsAt
  * in Unix seconds), removed when none runs. Tests point it elsewhere (NULL: no file). */
+/* "<end> <activity>" while a timer runs, the end in CLOCK_MONOTONIC seconds (the clock every
+ * process shares, which a wall-clock step such as the first SNTP sync does not move) */
 #define SLEEP_TIMER_STATE_FILE "/tmp/sleep_timer"
 void sleep_timer_set_state_file(const char *path);
 

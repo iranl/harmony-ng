@@ -43,6 +43,7 @@ static struct {
     int minutes_left;
     int sel;             /* the selected button: 0..7 a duration, SLEEP_CANCEL */
     remote_str_id_t error;
+    ui_view_t return_view; /* the view the screen opened over, shown again when it closes */
 } s_sleep;
 
 /* ui_sleep_on_status runs on the RF thread, everything else on the UI thread */
@@ -83,6 +84,7 @@ void ui_sleep_open(void) {
     memset(&s_sleep, 0, sizeof(s_sleep));
     snprintf(s_sleep.act_id, sizeof(s_sleep.act_id), "%s", g_active_activity_id);
     s_sleep.sel = 3; /* 1 h */
+    s_sleep.return_view = g_current_view;
     send_locked(RF_SLEEP_QUERY, SLEEP_ASKING);
     pthread_mutex_unlock(&s_sleep_lock);
 }
@@ -90,7 +92,7 @@ void ui_sleep_open(void) {
 static void close_locked(void) {
     if (s_sleep.state == SLEEP_CLOSED) return;
     s_sleep.state = SLEEP_CLOSED;
-    g_current_view = VIEW_DEVICES;
+    g_current_view = s_sleep.return_view;
     g_screen_dirty = true;
 }
 
@@ -107,11 +109,13 @@ bool ui_sleep_timer_running(void) {
     return on;
 }
 
-/* RF_MSG_SLEEP_STATUS from the Hub, on the RF thread: the answer to the screen's request, or the
- * state sent unasked when the timer changed */
+/* RF_MSG_SLEEP_STATUS from the Hub, on the RF thread: the answer to the screen's request (it
+ * echoes the request's minutes), or the state sent unasked when the timer changed */
 void ui_sleep_on_status(const rf_frame_t *f) {
     const uint8_t *p = f->payload;
     uint64_t now = get_monotonic_ms();
+    bool reply = p[3] == RF_SLEEP_REPLY;
+    uint16_t echoed = (uint16_t)(p[4] | (p[5] << 8));
     pthread_mutex_lock(&s_sleep_lock);
     if (p[0] == RF_SLEEP_ON || p[0] == RF_SLEEP_OFF || p[0] == RF_SLEEP_NO_ACTIVITY) {
         int left = p[1] | (p[2] << 8);
@@ -119,8 +123,9 @@ void ui_sleep_on_status(const rf_frame_t *f) {
         if ((until != 0) != (s_timer_until != 0)) g_screen_dirty = true;
         s_timer_until = until;
     }
-    if (s_sleep.state != SLEEP_ASKING && s_sleep.state != SLEEP_SETTING) {
-        /* unasked: the open screen shows the new state too */
+    bool waiting = s_sleep.state == SLEEP_ASKING || s_sleep.state == SLEEP_SETTING;
+    if (!waiting || !reply || echoed != s_sleep.pending) {
+        /* unasked (or the answer to an earlier request): the open screen shows the new state */
         if (s_sleep.state == SLEEP_READY && (p[0] == RF_SLEEP_ON || p[0] == RF_SLEEP_OFF)) {
             s_sleep.active = p[0] == RF_SLEEP_ON;
             s_sleep.minutes_left = p[1] | (p[2] << 8);
@@ -141,6 +146,10 @@ void ui_sleep_on_status(const rf_frame_t *f) {
             break;
         case RF_SLEEP_NO_ACTIVITY:
             s_sleep.error = STR_SLEEP_NO_ACTIVITY;
+            set_state(SLEEP_ERROR, now);
+            break;
+        case RF_SLEEP_OTHER_ACTIVITY:
+            s_sleep.error = STR_SLEEP_OTHER_ACTIVITY;
             set_state(SLEEP_ERROR, now);
             break;
         default:
