@@ -313,7 +313,7 @@ int main(void) {
     while (read(s_rx_fd, f, sizeof(f)) == (ssize_t)sizeof(f))
         if (f[5] == RF_MSG_VERSION_REPORT) caps_hi = f[7 + 5];
     CHECK(caps_hi >= 0 && ((caps_hi << 8) & RF_CAP_GESTURES), "the version report has RF_CAP_GESTURES in payload[5]");
-    CHECK(caps_hi >= 0 && !((caps_hi << 8) & 0x0100), "and not bit 0x0100, the Sleep Timer's (#346)");
+    CHECK(caps_hi >= 0 && ((caps_hi << 8) & RF_CAP_SLEEP_TIMER), "beside RF_CAP_SLEEP_TIMER, the other bit of that byte (#346)");
 
     printf("%s: %d failure(s)\n", s_failures ? "FAIL" : "PASS", s_failures);
     return s_failures ? 1 : 0;
