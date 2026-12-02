@@ -15,7 +15,7 @@
  * powered down, the usbdet GPIO pulses and the usbdcp GPIO tells a dedicated charger (wall
  * adapter) from a computer port. The stock driver then forced CFGCHIP2 to its own USB device
  * setting; here CFGCHIP2 gets back the value it had, since phy-da8xx-usb owns it.
- * On battery the voltage is checked every 60 s; at or below ADC 0x255 (3.50 V) the remote
+ * On battery the voltage is checked every 60 s; below ADC 0x255 (3.50 V) the remote
  * powers off.
  *
  * Not ported: the sysfs files ts, vdc, vsys, battcharge and tde, and the regulators (the
@@ -215,7 +215,7 @@ static void tps_check(struct work_struct *work)
 		dev_err(&t->client->dev, "can't read vbat\n");
 		return;
 	}
-	if (vbat <= VBAT_PANIC) {
+	if (vbat < VBAT_PANIC) {		/* stock: below, not at */
 		dev_emerg(&t->client->dev, "battery panic! %x\n", vbat);
 		orderly_poweroff(true);
 	}

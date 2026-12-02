@@ -119,9 +119,12 @@
 };
 
 /*
- * No cpufreq: the CPU keeps the 300 MHz U-Boot sets. The stock kernel had cpufreq with
- * 300 MHz as its maximum (300/200/96 MHz, no voltage scaling), governor performance, and
- * the stock firmware never changed it: the same 300 MHz.
+ * No cpufreq: the CPU keeps the 300 MHz U-Boot sets (PLL0 PLLM x25, POSTDIV /2, PLLDIV6 /1).
+ * The stock kernel ran faster: its juniper board init stores 456000 in da850_max_speed, so
+ * cpufreq (OPPs 456/408/372/300/200/96 MHz, no voltage scaling, governor performance) went to
+ * 456 MHz at boot. Not done here yet: a PLL0 change moves every PLL0 SYSCLK, and SYSCLK3
+ * clocks the NAND (EMIFA, A2CR timings are cycle counts for U-Boot's 25 MHz), so it needs
+ * SYSCLK3 re-divided (456/19 = 24 MHz) and a check on the remote.
  */
 
 &pmx_core {
@@ -185,6 +188,10 @@
  * there). */
 &i2c0 {
 	clock-frequency = <100000>;
+	/* bus recovery: SCL pulsed through the pin function registers while SDA is held low (the
+	 * stock da850_juniper_pm_wake pulsed 9 clocks at each wake when SDA was stuck); here on
+	 * any transfer that finds the bus busy */
+	ti,has-pfunc;
 	status = "okay";
 
 	accelerometer@19 {
