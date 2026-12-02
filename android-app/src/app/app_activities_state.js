@@ -585,6 +585,10 @@ export class HarmonyAppActivitiesState extends HarmonyAppEventsActions {
         const v = sel.value;
         if (v === '') return;
         sel.dataset.key = ''; /* drawn again after the pick, whatever the answer */
+        /* A native select keeps focus after a pick: let it go, so the answer is drawn at once
+         * (not deferred as for an open list) and the same entry can be picked again */
+        sel.value = '';
+        sel.blur();
         try {
           this.setSleepTimerState(await this.client.setSleepTimer(Number(v)));
         } catch (err) {

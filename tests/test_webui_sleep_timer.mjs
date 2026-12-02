@@ -139,6 +139,32 @@ await t.check('the list is rebuilt only when it changes, and not while it is ope
   clearInterval(app.sleepTimerTick);
 });
 
+await t.check('a pick on a desktop browser (the select keeps focus) shows the answer at once', async () => {
+  for (const fail of [false, true]) {
+    const app = makeApp('1');
+    await app.loadSleepTimer();
+    if (fail) app.client.setSleepTimer = async () => { throw new Error('boom'); };
+    let focused = true;
+    const prev = Object.getOwnPropertyDescriptor(document, 'activeElement');
+    Object.defineProperty(document, 'activeElement', { configurable: true, get: () => (focused ? sel : null) });
+    const blur = sel.blur;
+    sel.blur = () => { focused = false; };
+    try {
+      sel.value = '60';
+      await sel.fire('change');
+    } finally {
+      sel.blur = blur;
+      if (prev) Object.defineProperty(document, 'activeElement', prev);
+      else delete document.activeElement;
+    }
+    assert.equal(focused, false, 'the list let go of the focus');
+    assert.equal(sel.value, '', 'it no longer reads the picked entry');
+    if (fail) assert.doesNotMatch(sel.innerHTML, /Off in|min left|value="0"/, 'a failed pick shows no timer');
+    else assert.match(sel.innerHTML, /60 min|1 h/, 'the time left is drawn');
+    clearInterval(app.sleepTimerTick);
+  }
+});
+
 const { HarmonyAppCore } = await import('../android-app/src/app/app_core.js');
 
 await t.check('a WebSocket reconnect reads the state again; the snapshot carries it too', async () => {
