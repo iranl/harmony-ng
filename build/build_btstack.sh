@@ -7,11 +7,16 @@ REPO_ROOT=$(CDPATH= cd -- "$SCRIPT_DIR/.." && pwd)
 SRC="$REPO_ROOT/payload/source/hub_btstack"
 BIN="$REPO_ROOT/payload/bin"
 OUT="$SCRIPT_DIR/output"
-# against the toolchain's shared uClibc-ng 1.0.24, the Linux 6.18 Hub system's C library
+# against the toolchain's shared uClibc-ng 1.0.59 (Bootlin 2026.08-1), the Linux 6.18 Hub system's C library
 TMP="$SCRIPT_DIR/tmp"
 BTSTACK_DIR="$TMP/btstack"
 
-for t in "$SCRIPT_DIR/toolchains"/mips32--uclibc--stable*; do
+if [ "${TOOLCHAIN_VER:-}" = "2017.05" ]; then
+    TC_CANDIDATES="$SCRIPT_DIR/toolchains/mips32--uclibc--stable"
+else
+    TC_CANDIDATES="$SCRIPT_DIR/toolchains/mips32--uclibc--stable-2026.08-1 $SCRIPT_DIR/toolchains/mips32--uclibc--stable-* $SCRIPT_DIR/toolchains/mips32--uclibc--stable"
+fi
+for t in $TC_CANDIDATES; do
     if [ -d "$t/bin" ]; then
         export PATH="$t/bin:$PATH"
         break

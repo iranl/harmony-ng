@@ -14,7 +14,11 @@ BZ_VER=5.55
 BZ_SHA256=8863717113c4897e2ad3271fc808ea245319e6fd95eed2e934fae8e0894e9b88
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
-TC="$REPO_ROOT/build/toolchains/mips32--uclibc--stable/bin/mips-buildroot-linux-uclibc-"
+TC_ROOT=""
+for t in "$REPO_ROOT/build/toolchains"/mips32--uclibc--stable-2026.08-1 "$REPO_ROOT/build/toolchains"/mips32--uclibc--stable-* "$REPO_ROOT/build/toolchains"/mips32--uclibc--stable; do
+    [ -d "$t/bin" ] && { TC_ROOT="$t"; break; }
+done
+TC="${TC_ROOT}/bin/mips-buildroot-linux-uclibc-"
 WORK="${WORK:-$HOME/kbuild6/bluez}"
 OUT_DIR="${OUT_DIR:-$REPO_ROOT/build/output/kernel6/bin}"
 # against the toolchain's shared uClibc-ng, for the Linux 6.18 root file system

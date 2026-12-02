@@ -77,7 +77,12 @@ build_mips() {
 
     cd "$MIPS_BUILD"
     pin_build_stamp
-    for t in "$REPO_ROOT/build/toolchains"/mips32--uclibc--stable*; do
+    if [ "${TOOLCHAIN_VER:-}" = "2017.05" ]; then
+        TC_CANDIDATES="$REPO_ROOT/build/toolchains/mips32--uclibc--stable"
+    else
+        TC_CANDIDATES="$REPO_ROOT/build/toolchains/mips32--uclibc--stable-2026.08-1 $REPO_ROOT/build/toolchains/mips32--uclibc--stable-* $REPO_ROOT/build/toolchains/mips32--uclibc--stable"
+    fi
+    for t in $TC_CANDIDATES; do
         if [ -d "$t/bin" ]; then
             export PATH="$t/bin:$PATH"
             break
@@ -164,7 +169,12 @@ build_arm() {
 
     cd "$ARM_BUILD"
     pin_build_stamp
-    for t in "$REPO_ROOT/build/toolchains"/armv5-eabi--uclibc--stable*; do
+    if [ "${TOOLCHAIN_VER:-}" = "2017.05" ]; then
+        ARM_CANDIDATES="$REPO_ROOT/build/toolchains/armv5-eabi--uclibc--stable"
+    else
+        ARM_CANDIDATES="$REPO_ROOT/build/toolchains/armv5-eabi--uclibc--stable-2026.08-1 $REPO_ROOT/build/toolchains/armv5-eabi--uclibc--stable-* $REPO_ROOT/build/toolchains/armv5-eabi--uclibc--stable"
+    fi
+    for t in $ARM_CANDIDATES; do
         if [ -d "$t/bin" ]; then
             export PATH="$t/bin:$PATH"
             break

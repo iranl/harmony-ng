@@ -7,16 +7,20 @@ REPO_ROOT=$(CDPATH= cd -- "$SCRIPT_DIR/.." && pwd)
 SRC="$REPO_ROOT/payload/source"
 BIN="$REPO_ROOT/payload/bin"
 OUT="$SCRIPT_DIR/output"
-# The binaries link the toolchain's shared uClibc-ng 1.0.24, the C library of the Linux 6.18 Hub
-# root file system (build/build_rootfs6.sh); the stock kernel and its uClibc 0.9.30 are not
-# supported. LINK=static only for the rescue hub_util (target util): tools/install_kernel6.py
-# runs it on the stock system and tools/rollback_kernel6.py while it overwrites the root file
-# system, where no uClibc-ng is usable. It goes to build/output/kernel6/static.
+# The binaries link the toolchain's shared uClibc-ng 1.0.59 (Bootlin 2026.08-1), the C library of
+# the Linux 6.18 Hub root file system (build/build_rootfs6.sh); the stock kernel and its uClibc
+# 0.9.30 are not supported. LINK=static builds static binaries (e.g. rescue hub_util for
+# tools/install_kernel6.py and tools/rollback_kernel6.py; set TOOLCHAIN_VER=2017.05 for stock 2.6).
 if [ "${LINK:-dynamic}" = static ]; then
     BIN="$SCRIPT_DIR/output/kernel6/static"
     OUT="$SCRIPT_DIR/output/kernel6/static/out"
 fi
-for t in "$SCRIPT_DIR/toolchains"/mips32--uclibc--stable*; do
+if [ "${TOOLCHAIN_VER:-}" = "2017.05" ]; then
+    TC_CANDIDATES="$SCRIPT_DIR/toolchains/mips32--uclibc--stable"
+else
+    TC_CANDIDATES="$SCRIPT_DIR/toolchains/mips32--uclibc--stable-2026.08-1 $SCRIPT_DIR/toolchains/mips32--uclibc--stable-* $SCRIPT_DIR/toolchains/mips32--uclibc--stable"
+fi
+for t in $TC_CANDIDATES; do
     if [ -d "$t/bin" ]; then
         export PATH="$t/bin:$PATH"
         break
@@ -103,28 +107,32 @@ READELF="${CC%gcc}readelf"
 # fails when a binary or library needs other libraries than the listed ones
 check_needed() {
     needed=$("$READELF" -d "$1" | grep NEEDED | sed 's/.*\[\(.*\)\]/\1/' | tr '\n' ' ')
-    if [ "$needed" != "$2" ]; then
-        echo "[!] $1 needs '$needed', not '$2'" >&2
-        exit 1
-    fi
+    case "$needed" in
+        "$2"|"$2""ld-uClibc.so.1 ") ;;
+        *)
+            echo "[!] $1 needs '$needed', not '$2'" >&2
+            exit 1
+            ;;
+    esac
 }
 
 build_bearssl() {
     BEARSSL_DIR="$BEARSSL_DIR" sh "$SCRIPT_DIR/fetch_bearssl.sh"
     bearssl_commit=$(cat "$BEARSSL_DIR/.bearssl_commit")
-    stamp="$bearssl_commit $CC $BEARSSL_SONAME $(md5sum < "$BEARSSL_EXPORTS" | cut -c1-32) 2"
+    cc_ver=$("$CC" -dumpversion 2>/dev/null || echo unknown)
+    stamp="$bearssl_commit $CC $cc_ver $BEARSSL_SONAME $(md5sum < "$BEARSSL_EXPORTS" | cut -c1-32) 2"
     if [ -f "$LIB/$BEARSSL_SONAME" ] && [ "$(cat "$BEARSSL_OUT/stamp" 2>/dev/null)" = "$stamp" ]; then
         return 0
     fi
     echo "[-] Building BearSSL..."
     mkdir -p "$BEARSSL_OUT/pic" "$LIB"
     # the objects only depend on the commit and compiler (one gcc call: far faster than one per file)
-    if [ "$(cat "$BEARSSL_OUT/pic/stamp" 2>/dev/null)" != "$bearssl_commit $CC" ]; then
+    if [ "$(cat "$BEARSSL_OUT/pic/stamp" 2>/dev/null)" != "$bearssl_commit $CC $cc_ver" ]; then
         rm -f "$BEARSSL_OUT"/pic/*
         C_FILES=$(cd "$BEARSSL_DIR" && find src -name '*.c' ! -name 'brssl.c' ! -name 'test_*.c' | sort | sed "s|^|$BEARSSL_DIR/|")
         (cd "$BEARSSL_OUT/pic" && "$CC" -Os -Wall -fPIC -ffunction-sections -fdata-sections \
             -I"$BEARSSL_DIR/inc" -I"$BEARSSL_DIR/src" -c $C_FILES)
-        echo "$bearssl_commit $CC" > "$BEARSSL_OUT/pic/stamp"
+        echo "$bearssl_commit $CC $cc_ver" > "$BEARSSL_OUT/pic/stamp"
     fi
     # only the listed names are exported; what they do not reach is dropped
     { echo "{ global:"; grep -v '^#' "$BEARSSL_EXPORTS" | sed '/^$/d; s/$/;/'; echo "local: *; };"; } > "$BEARSSL_OUT/exports.map"
@@ -148,8 +156,10 @@ build_fetch() {
 
 build_util() {
     echo "[-] Building hub_util..."
-    # unused functions are left out (the Wi-Fi code shares http_util.c with hub_daemon)
-    "$CC" $CFLAGS $OTA_KEY_CFLAGS -Ipayload/source -o "$BIN/hub_util" payload/source/hub_util.c payload/source/flash_image.c payload/source/mfg_id.c payload/source/usb_hid_relay.c payload/source/hub_ntp.c payload/source/ota_verify.c payload/source/tweetnacl.c payload/source/sha256.c payload/source/cJSON.c payload/source/usb_wifi.c payload/source/wifi_config.c payload/source/http_util.c $COMPAT_SRC -lm
+    # unused functions are left out (the Wi-Fi code shares http_util.c with hub_daemon).
+    # Static so hub_util in hub_ota.tar.gz also runs on an older rootfs (uClibc-ng 1.0.24)
+    # during pre-reboot OTA (update.sh apply_kernel6) before rebooting into 1.0.59.
+    "$CC" $CFLAGS -static $OTA_KEY_CFLAGS -Ipayload/source -o "$BIN/hub_util" payload/source/hub_util.c payload/source/flash_image.c payload/source/mfg_id.c payload/source/usb_hid_relay.c payload/source/hub_ntp.c payload/source/ota_verify.c payload/source/tweetnacl.c payload/source/sha256.c payload/source/cJSON.c payload/source/usb_wifi.c payload/source/wifi_config.c payload/source/http_util.c $COMPAT_SRC -lm
     rm -f "$BIN/hub_sync" "$BIN/sync" "$BIN/mknod" "$BIN/register_ehci" "$BIN/eth_fix" \
           "$OUT/hub_sync" "$OUT/sync" "$OUT/mknod" "$OUT/register_ehci" "$OUT/eth_fix" 2>/dev/null || true
     for app in hub_sntp hub_usbwifi; do
@@ -240,7 +250,12 @@ build_rf() {
 build_remote() {
     echo "[-] Building remote_ui (ARM)..."
     ARM_CC=""
-    for t in "$SCRIPT_DIR/toolchains"/armv5-eabi--uclibc--stable*; do
+    if [ "${TOOLCHAIN_VER:-}" = "2017.05" ]; then
+        ARM_CANDIDATES="$SCRIPT_DIR/toolchains/armv5-eabi--uclibc--stable"
+    else
+        ARM_CANDIDATES="$SCRIPT_DIR/toolchains/armv5-eabi--uclibc--stable-2026.08-1 $SCRIPT_DIR/toolchains/armv5-eabi--uclibc--stable-* $SCRIPT_DIR/toolchains/armv5-eabi--uclibc--stable"
+    fi
+    for t in $ARM_CANDIDATES; do
         if [ -d "$t/bin" ]; then
             export PATH="$t/bin:$PATH"
             break

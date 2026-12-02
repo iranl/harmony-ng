@@ -38,8 +38,8 @@ cd harmony-ng
 
 # 0. Bootlin MIPS toolchain (the one the release build uses), unpacked into build/toolchains/
 mkdir -p build/toolchains
-curl -fsSLO https://toolchains.bootlin.com/downloads/releases/toolchains/mips32/tarballs/mips32--uclibc--stable-2017.05-toolchains-1-1.tar.bz2
-tar -xjf mips32--uclibc--stable-2017.05-toolchains-1-1.tar.bz2 -C build/toolchains/
+curl -fsSLO https://toolchains.bootlin.com/downloads/releases/toolchains/mips32/tarballs/mips32--uclibc--stable-2026.08-1.tar.xz
+tar -xJf mips32--uclibc--stable-2026.08-1.tar.xz -C build/toolchains/
 
 # 1. Compile MIPS userspace binaries (no target = "all"; the "hub" target leaves out
 #    hub_btstack, and the deploy then installs no Bluetooth daemon). Fetches BTstack with git.

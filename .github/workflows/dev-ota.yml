@@ -156,27 +156,27 @@ jobs:
         uses: actions/cache/restore@v5
         with:
           path: build/toolchains
-          key: bootlin-mips32-uclibc-2017.05-a75aeb0f82ea
+          key: bootlin-mips32-uclibc-2026.08-1-bc4529aec622
       - name: Install the Bootlin MIPS toolchain
         if: steps.mips-tc.outputs.cache-hit != 'true'
         run: |
           mkdir -p build/toolchains
-          curl -fsSL -o "$RUNNER_TEMP/mips.tar.bz2" "https://toolchains.bootlin.com/downloads/releases/toolchains/mips32/tarballs/mips32--uclibc--stable-2017.05-toolchains-1-1.tar.bz2"
-          echo "a75aeb0f82eaeaf1989a7dfdf80219486b5ed1470c29c6f253fbcf824922c29f  $RUNNER_TEMP/mips.tar.bz2" | sha256sum -c -
-          tar -xjf "$RUNNER_TEMP/mips.tar.bz2" -C build/toolchains/
+          curl -fsSL -o "$RUNNER_TEMP/mips.tar.xz" "https://toolchains.bootlin.com/downloads/releases/toolchains/mips32/tarballs/mips32--uclibc--stable-2026.08-1.tar.xz"
+          echo "bc4529aec62251d2dc59215944354b571dd8a66c4cfb17a552663f50a6d9e290  $RUNNER_TEMP/mips.tar.xz" | sha256sum -c -
+          tar -xJf "$RUNNER_TEMP/mips.tar.xz" -C build/toolchains/
       - name: Restore the Bootlin ARM toolchain
         id: arm-tc
         uses: actions/cache/restore@v5
         with:
           path: build/toolchains
-          key: bootlin-armv5-uclibc-2017.05-9afe6d92b2fd
+          key: bootlin-armv5-uclibc-2026.08-1-2e78440c4b37
       - name: Install the Bootlin ARM toolchain
         if: steps.arm-tc.outputs.cache-hit != 'true'
         run: |
           mkdir -p build/toolchains
-          curl -fsSL -o "$RUNNER_TEMP/arm.tar.bz2" "https://toolchains.bootlin.com/downloads/releases/toolchains/armv5-eabi/tarballs/armv5-eabi--uclibc--stable-2017.05-toolchains-1-1.tar.bz2"
-          echo "9afe6d92b2fdb5eee75c90f776374d19aa1203d5679651b289a4030dc9982036  $RUNNER_TEMP/arm.tar.bz2" | sha256sum -c -
-          tar -xjf "$RUNNER_TEMP/arm.tar.bz2" -C build/toolchains/
+          curl -fsSL -o "$RUNNER_TEMP/arm.tar.xz" "https://toolchains.bootlin.com/downloads/releases/toolchains/armv5-eabi/tarballs/armv5-eabi--uclibc--stable-2026.08-1.tar.xz"
+          echo "2e78440c4b37a9c84d6165f12fd2525e72bf88c32445e1c3400d1e01384c92ce  $RUNNER_TEMP/arm.tar.xz" | sha256sum -c -
+          tar -xJf "$RUNNER_TEMP/arm.tar.xz" -C build/toolchains/
       - name: Kernel source
         id: ksrc
         uses: actions/cache/restore@v5

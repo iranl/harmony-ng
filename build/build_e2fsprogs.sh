@@ -11,7 +11,11 @@ E2_VER=1.47.1
 E2_SHA256=5a33dc047fd47284bca4bb10c13cfe7896377ae3d01cb81a05d406025d99e0d1
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
-TC="$REPO_ROOT/build/toolchains/mips32--uclibc--stable/bin/mips-buildroot-linux-uclibc-"
+TC_ROOT=""
+for t in "$REPO_ROOT/build/toolchains"/mips32--uclibc--stable-2026.08-1 "$REPO_ROOT/build/toolchains"/mips32--uclibc--stable-* "$REPO_ROOT/build/toolchains"/mips32--uclibc--stable; do
+    [ -d "$t/bin" ] && { TC_ROOT="$t"; break; }
+done
+TC="${TC_ROOT}/bin/mips-buildroot-linux-uclibc-"
 WORK="${WORK:-$HOME/kbuild6/e2fsprogs}"
 OUT_DIR="${OUT_DIR:-$REPO_ROOT/build/output/kernel6/bin}"
 
