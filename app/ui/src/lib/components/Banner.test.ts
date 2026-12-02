@@ -1,0 +1,82 @@
+import { fireEvent, render, screen } from '@testing-library/svelte';
+import { createRawSnippet, tick } from 'svelte';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import Banner from './Banner.svelte';
+
+const icon = createRawSnippet(() => ({
+  render: () => '<svg width="16" height="16"></svg>',
+}));
+
+afterEach(() => {
+  document.body.innerHTML = '';
+});
+
+describe('Banner', () => {
+  it('shows a standing condition as a polite status', async () => {
+    render(Banner, { tone: 'warning', message: 'Dry run is on.' });
+    await tick();
+    await tick();
+
+    expect(screen.getByRole('status')).toHaveTextContent('Dry run is on.');
+  });
+
+  it('shows an unreachable Hub assertively', async () => {
+    render(Banner, { tone: 'error', message: 'Hub unreachable.' });
+    await tick();
+    await tick();
+
+    expect(screen.getByRole('alert')).toHaveTextContent('Hub unreachable.');
+  });
+
+  it('adds the message after the live region is already mounted', async () => {
+    render(Banner, { tone: 'info', message: 'Update ready.' });
+
+    const status = screen.getByRole('status');
+    expect(status).toBeInTheDocument();
+    expect(status).not.toHaveTextContent('Update ready.');
+
+    await tick();
+    await tick();
+
+    expect(status).toHaveTextContent('Update ready.');
+  });
+
+  it('does the same for an assertive error live region', async () => {
+    render(Banner, { tone: 'error', message: 'Hub unreachable.' });
+
+    const alert = screen.getByRole('alert');
+    expect(alert).not.toHaveTextContent('Hub unreachable.');
+
+    await tick();
+    await tick();
+
+    expect(alert).toHaveTextContent('Hub unreachable.');
+  });
+
+  it('renders the action and its leading icon', async () => {
+    render(Banner, {
+      tone: 'error',
+      message: 'Hub unreachable.',
+      action: { label: 'Retry', onclick: vi.fn() },
+      icon,
+    });
+    await tick();
+    await tick();
+
+    expect(screen.getByRole('alert')).toHaveTextContent('Hub unreachable.');
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+  });
+
+  it('calls the action when its button is pressed', async () => {
+    const retry = vi.fn();
+    render(Banner, {
+      tone: 'info',
+      message: 'Update ready.',
+      action: { label: 'Retry', onclick: retry },
+    });
+
+    await fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+
+    expect(retry).toHaveBeenCalledTimes(1);
+  });
+});
