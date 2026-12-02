@@ -16,7 +16,7 @@
 
 /* Durations: positive = mark (carrier on), negative = space */
 typedef struct {
-    int header[11];
+    int header[14];
     int bits;
     int zero[2]; /* atoms for a 0 bit */
     int one[2];  /* atoms for a 1 bit */
@@ -37,6 +37,14 @@ static const segment_t CAMBRIDGE_REPEAT = { { 9025, -2283 }, 0, { 0 }, { 0 }, { 
 static const segment_t SAITEK = { { 1874, -520 }, 11, { -525, 0 }, { 460, 0 }, { -809, 0 }, 0 };
 static const segment_t SKY = { { 2650, -910, 430, -460, 430, -460, 430, -890, 430, -890, 875 }, 28,
                                { 430, -460 }, { -460, 430 }, { 0 }, 150500 };
+static const segment_t MS30 = { { 2632, -900, 441, -443, 441, -439, 441, -887, 441, -879, 1323, -889, 441 }, 30,
+                                { 441, -446 }, { -446, 441 }, { 0 }, 105850 };
+static const segment_t MS36 = { { 2795, -270, 303 }, 36, { -310, 303 }, { 303, -310 }, { -74500 }, 0 };
+static const segment_t MSV2_29 = { { 2794, -268, 294, -317, 294, -317, 294, -317, 611, -294 }, 29,
+                                   { -317, 294 }, { 294, -317 }, { -75838 }, 0 };
+static const segment_t MS29 = { { 2794, -268, 294, -317, 294, -317, 294, -317, 611, -294 }, 29,
+                                { -317, 294 }, { 294, -317 }, { -11000 }, 0 };
+static const segment_t LOGITECH24 = { { 4000, -4500 }, 24, { 400, -1000 }, { 400, -500 }, { 400, -50000 }, 0 };
 
 typedef struct {
     int d[256];
@@ -59,7 +67,7 @@ static void wave_add(wave_t *w, int d) {
     }
 }
 
-static void wave_add_segment(wave_t *w, const segment_t *s, int bits, unsigned long value) {
+static void wave_add_segment(wave_t *w, const segment_t *s, int bits, uint64_t value) {
     int start = wave_sum(w);
     for (int i = 0; i < (int)(sizeof(s->header) / sizeof(s->header[0])); i++) wave_add(w, s->header[i]);
     for (int b = bits - 1; b >= 0; b--) {
@@ -112,7 +120,7 @@ static void check(const char *keycode, uint32_t carrier_hz, const wave_t *start,
 }
 
 static void check_frames(const char *keycode, uint32_t carrier_hz, const segment_t *s, int bits,
-                         unsigned long value, int frames) {
+                         uint64_t value, int frames) {
     wave_t w = { { 0 }, 0 };
     for (int f = 0; f < frames; f++) wave_add_segment(&w, s, bits, value);
     check(keycode, carrier_hz, &w, NULL);
@@ -233,6 +241,14 @@ int main(void) {
     check_frames("G:Sky 28 Bit:()(0xFF7E533)():3", 36000, &SKY, 28, 0xFF7E533, 1);
     check_frames("G:Sky 28 Bit:()(0xFF7E5F3)():3", 36000, &SKY, 28, 0xFF7E5F3, 1);
     check_frames("G:Sky 28 Bit:()(0xFF7E5FF)():3", 36000, &SKY, 28, 0xFF7E5FF, 1);
+
+    /* Microsoft 30 Bit, 36 Bit, V2 29 Bit, 29 Bit, and Logitech 24 Bit */
+    check_frames("G:Microsoft 30 Bit:()(0x20004123)():3", 36200, &MS30, 30, 0x20004123ULL, 1);
+    check_frames("G:Microsoft 36 Bit:()(0x800000001)(0x000000001):3", 36000, &MS36, 36, 0x800000001ULL, 1);
+    check_frames("G:Microsoft 36 Bit:()(0xA55A12345)():3", 36000, &MS36, 36, 0xA55A12345ULL, 1);
+    check_frames("G:MicrosoftV2 29 Bit:()(0x10000001)(0x0000001):3", 36000, &MSV2_29, 29, 0x10000001ULL, 1);
+    check_frames("G:Microsoft 29 Bit:()(0x15555555)():3", 36000, &MS29, 29, 0x15555555ULL, 1);
+    check_frames("G:Logitech 24 Bit:()(0x123456)():3", 38000, &LOGITECH24, 24, 0x123456ULL, 1);
 
     /* Marantz receiver PowerOn (address 16, command 12, data 1) and Back (field bit 0) */
     check_rc5ex("G:Philips RC5Ex:()(0x50_1x301)():3", 0x50, 0x301);

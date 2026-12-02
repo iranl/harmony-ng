@@ -345,6 +345,56 @@ int ir_encode_raw(uint32_t freq_hz, const uint32_t *timings_us, size_t count,
     return ir_encode_sequences(freq_hz, timings_us, count, timings_us, count, min_repeats, out_buf, out_len);
 }
 
+typedef struct {
+    const char *name;
+    uint32_t carrier_hz;
+    const int32_t *header;
+    size_t header_len;
+    int bits;
+    int zero_mark_first; /* 1: 0 = mark,space; 0: 0 = space,mark */
+    uint32_t mark_us;
+    uint32_t space_us;
+    uint32_t trailer_space_us;
+    uint32_t total_us;
+} biphase_proto_t;
+
+static const int32_t sky28_hdr[] = { 2650, -910, 430, -460, 430, -460, 430, -890, 430, -890, 875 };
+static const int32_t ms30_hdr[]  = { 2632, -900, 441, -443, 441, -439, 441, -887, 441, -879, 1323, -889, 441 };
+static const int32_t ms36_hdr[]  = { 2795, -270, 303 };
+static const int32_t ms29_hdr[]  = { 2794, -268, 294, -317, 294, -317, 294, -317, 611, -294 };
+
+static const biphase_proto_t biphase_protos[] = {
+    { "Sky 28 Bit",         36000, sky28_hdr, sizeof(sky28_hdr) / sizeof(sky28_hdr[0]), 28, 1, 430, 460,     0, 150500 },
+    { "Microsoft 30 Bit",   36200, ms30_hdr,  sizeof(ms30_hdr) / sizeof(ms30_hdr[0]),   30, 1, 441, 446,     0, 105850 },
+    { "Microsoft 36 Bit",   36000, ms36_hdr,  sizeof(ms36_hdr) / sizeof(ms36_hdr[0]),   36, 0, 303, 310, 74500,      0 },
+    { "MicrosoftV2 29 Bit", 36000, ms29_hdr,  sizeof(ms29_hdr) / sizeof(ms29_hdr[0]),   29, 0, 294, 317, 75838,      0 },
+    { "Microsoft 29 Bit",   36000, ms29_hdr,  sizeof(ms29_hdr) / sizeof(ms29_hdr[0]),   29, 0, 294, 317, 11000,      0 },
+};
+
+static const biphase_proto_t *find_biphase_proto(const char *proto) {
+    for (size_t i = 0; i < sizeof(biphase_protos) / sizeof(biphase_protos[0]); i++) {
+        if (strstr(proto, biphase_protos[i].name)) return &biphase_protos[i];
+    }
+    return NULL;
+}
+
+static void encode_biphase_proto(const biphase_proto_t *p, const char *hex,
+                                 uint32_t *timings, size_t *timing_count) {
+    uint64_t val = strtoull(hex, NULL, 16);
+    for (size_t i = 0; i < p->header_len; i++) {
+        int32_t d = p->header[i];
+        timings_add(timings, timing_count, d > 0, (uint32_t)(d > 0 ? d : -d));
+    }
+    for (int b = p->bits - 1; b >= 0; b--) {
+        int one = (int)((val >> b) & 1);
+        int mark_first = p->zero_mark_first ? !one : one;
+        timings_add(timings, timing_count, mark_first, mark_first ? p->mark_us : p->space_us);
+        timings_add(timings, timing_count, !mark_first, mark_first ? p->space_us : p->mark_us);
+    }
+    if (p->trailer_space_us) timings_add(timings, timing_count, 0, p->trailer_space_us);
+    if (p->total_us) timings_pad_to(timings, timing_count, 0, p->total_us);
+}
+
 /* Protocols the NEC encoder below is meant for. "Toshiba 32 Bit" is what the IR
  * database import (irdb.js) writes for NEC, Samsung32 and Pioneer codes. */
 #define IR_HEX_MAX_CHARS 120
@@ -682,25 +732,22 @@ int ir_encode_harmony_keycode_toggle(const char *keycode, uint8_t min_repeats, i
         }
         const uint32_t repeat[] = { 9025, 2283, 525, 95419 };
         return ir_encode_sequences(carrier_hz, timings, timing_count, repeat, 4, parsed_repeats, out_buf, out_len);
-    } else if (strstr(proto, "Sky 28 Bit")) {
-        /* Sky boxes (Sky Q, Sky+ HD), as a stock Hub's ProtocolList.json defines "Sky 28 Bit":
-         * RC6 mode 6 at 36 kHz. A fixed header (the leader, the start bit, mode bits 110 and the
-         * double-length trailer bit), then 28 bi-phase bits, MSB first, in the stock table's
-         * terms: 0 = 430 mark + 460 space, 1 = 460 space + 430 mark. The frame is padded to
-         * 150.5 ms. No toggle bit. */
-        static const int32_t sky_header[] = { 2650, -910, 430, -460, 430, -460, 430, -890, 430, -890, 875 };
-        carrier_hz = 36000;
+    } else if (find_biphase_proto(proto)) {
+        const biphase_proto_t *bp = find_biphase_proto(proto);
+        carrier_hz = bp->carrier_hz;
+        encode_biphase_proto(bp, hex, timings, &timing_count);
+    } else if (strstr(proto, "Logitech 24 Bit")) {
+        /* 38 kHz, 4000/4500 header, 24 bits MSB first (0 = 400/1000, 1 = 400/500), 400/50000 trailer */
+        carrier_hz = 38000;
         unsigned long val = strtoul(hex, NULL, 16);
-        for (size_t i = 0; i < sizeof(sky_header) / sizeof(sky_header[0]); i++) {
-            timings_add(timings, &timing_count, sky_header[i] > 0,
-                        (uint32_t)(sky_header[i] > 0 ? sky_header[i] : -sky_header[i]));
+        timings_add(timings, &timing_count, 1, 4000);
+        timings_add(timings, &timing_count, 0, 4500);
+        for (int b = 23; b >= 0; b--) {
+            timings_add(timings, &timing_count, 1, 400);
+            timings_add(timings, &timing_count, 0, ((val >> b) & 1) ? 500 : 1000);
         }
-        for (int b = 27; b >= 0; b--) {
-            int one = (val >> b) & 1;
-            timings_add(timings, &timing_count, !one, one ? 460 : 430);
-            timings_add(timings, &timing_count, one, one ? 430 : 460);
-        }
-        timings_pad_to(timings, &timing_count, 0, 150500);
+        timings_add(timings, &timing_count, 1, 400);
+        timings_add(timings, &timing_count, 0, 50000);
     } else if (strstr(proto, "RC5Ex")) {
         /* Philips RC5 extended ("0x<field,toggle,address>_1x<command,data>"): a start
          * mark, 7 bits, a 3.5 ms gap, then 12 bits padded to 95.7 ms */
