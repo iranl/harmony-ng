@@ -3,9 +3,9 @@
 The new Harmony-NG interface (roadmap phase 5, task 5.2). It is plain Svelte 5 + Vite +
 TypeScript — not SvelteKit — so it builds to static files the Hub can serve itself.
 
-This first lot is the skeleton only: the app name, the domain layout, the tooling and the
-size budget. Design tokens, base components, i18n, the router and the services land on top of
-it in later lots.
+What is here: the design tokens and shared components, the six-language i18n, the hash router
+with the four tabs and the responsive shell, and the Hub services (REST, WebSocket, live state).
+The tab screens are placeholders until their lots.
 
 ## Requirements
 
@@ -21,6 +21,7 @@ Run every command from `app/ui`.
 | `npm run build`        | Production build into `dist/`.                                       |
 | `npm run preview`      | Serves `dist/` locally (build first).                                |
 | `npm run check`        | Type checks Svelte and TypeScript sources (`svelte-check` + `tsc`).  |
+| `npm run i18n:check`   | Checks the six catalogues against English (keys, placeholders).      |
 | `npm run lint`         | ESLint, flat config with typescript-eslint and eslint-plugin-svelte. |
 | `npm run format`       | Formats the tree with Prettier.                                      |
 | `npm run format:check` | Fails when a file is not formatted.                                  |
@@ -58,22 +59,24 @@ src/
     design/      design tokens and the primitives that consume them
     i18n/        translation catalogue and helpers
     router/      lazy router and routes
-    services/    Hub API, real-time state, auth, storage
+    services/    Hub API, real-time state, storage
     components/  reusable presentation components
+    util/        small shared helpers
   features/
     remote/      Remote destination
     activities/  Activities destination and editor
     devices/     Devices destination
     settings/    Settings destination
+    shell/       app shell: navigation, top bar, not found, dev gallery
   App.svelte
   main.ts
 ```
 
-`src/lib/<area>/README.md` says what belongs in each shared folder; each feature folder is
-empty until its lot.
+`src/lib/<area>/README.md` says what belongs in each shared folder. `main.ts` applies the theme
+and loads the language before mounting; the shell starts the Hub connection.
 
 ## Continuous integration
 
 `.github/workflows/app-ui.yml` runs only when `app/ui/**` or the workflow itself changes:
-`npm ci`, format check, lint, type check, component tests, build, size budget, then the
-Playwright smoke test.
+`npm ci`, format check, lint, translation check, type check, component tests, build, size
+budget, then the Playwright smoke test.

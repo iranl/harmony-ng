@@ -1,0 +1,60 @@
+import type { Catalog } from './en';
+
+const nl: Catalog = {
+  terms: {
+    activity: 'Activiteit',
+    device: 'Apparaat',
+    command: 'Commando',
+    input: 'Ingang',
+    remote: 'Afstandsbediening',
+    hub: 'Hub',
+    turn_off: 'Uitschakelen',
+    fix_it: 'Oplossen',
+  },
+  app: {
+    name: 'Harmony-NG',
+    loading: 'Laden…',
+  },
+  nav: {
+    remote: 'Afstandsbediening',
+    activities: 'Activiteiten',
+    devices: 'Apparaten',
+    settings: 'Instellingen',
+    primary: 'Hoofdnavigatie',
+    not_found: 'Pagina niet gevonden',
+    not_found_body: 'Het adres hoort bij geen enkel scherm.',
+    open_remote: 'Afstandsbediening openen',
+    route_error: 'Dit scherm kon niet worden geladen.',
+  },
+  screen: {
+    activity_editor: 'Activiteit bewerken',
+    device: 'Apparaat',
+    device_commands: 'Commando’s',
+    settings_section: 'Instellingen',
+    remote_settings: 'Afstandsbediening',
+    gallery: 'Componentengalerij',
+    placeholder: 'Dit scherm volgt in een latere fase.',
+  },
+  actions: {
+    save: 'Opslaan',
+    cancel: 'Annuleren',
+    close: 'Sluiten',
+    retry: 'Opnieuw proberen',
+    delete: 'Verwijderen',
+    back: 'Terug',
+    show_password: 'Wachtwoord tonen',
+    hide_password: 'Wachtwoord verbergen',
+  },
+  counts: {
+    activities: {
+      one: '{count} activiteit',
+      other: '{count} activiteiten',
+    },
+  },
+  errors: {
+    generic: 'Er is iets misgegaan: {error}',
+    hub_unreachable: 'Hub onbereikbaar',
+  },
+};
+
+export default nl;
