@@ -28,9 +28,14 @@ typedef struct {
  * The remote uses two kinds of entries: on-screen buttons (its Devices view lists those of the
  * running activity, "-1" while idle) and the hard keys that start or stop an activity (it plays
  * the transition locally). Every other hard-key mapping stays on the Hub, which maps the raw key,
- * so it is not sent. The remote matches a start or stop key by name in every activity, so a key
- * that another activity binds to something else (a command, another activity) is not sent either:
- * the Hub maps it per activity from the raw key. The list starts with the start/stop keys of every activity (at most
+ * so it is not sent. The remote matches a start or stop key by name in every activity, so a start
+ * or stop key is sent only when the Hub would do the same in every activity: the entry it falls
+ * back to for a key an activity does not bind ("-1", else "default", else the map's only activity:
+ * rf_keymap.c) binds it that way, and no activity binds the name to something else (a command,
+ * another activity). Any other such key stays on the Hub, which maps the raw key per activity
+ * (and starts the activity without the remote's Confirm question). PwrOff and PowerOffActivity
+ * stop the activity everywhere anyway, and only need no activity binding them otherwise. The list
+ * starts with these start/stop keys (at most
  * RF_BUTTON_TRIGGERS_MAX, the remote keeps 16) and a PwrOff stop key when no activity maps PwrOff,
  * then the on-screen buttons of every activity; at most max entries. A limit therefore only ever
  * cuts on-screen buttons, also on a remote with an older firmware that keeps 48 entries.

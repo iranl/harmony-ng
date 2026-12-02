@@ -43,9 +43,9 @@ static uint8_t key_binding(const cJSON *b, const char *ctx, const char **target)
     return 0;
 }
 
-/* Another activity of the map binds the key name to something other than (atype, target). The
- * remote matches its start and stop keys by name in every activity (remote_input.c
- * remote_key_trigger()), so such a key stays on the Hub, which maps the raw key per activity. */
+/* An activity of the map binds the key name to something other than (atype, target). The remote
+ * matches its start and stop keys by name in every activity (remote_input.c remote_key_trigger()),
+ * so such a key stays on the Hub, which maps the raw key per activity. */
 static int bound_otherwise(const cJSON *acts_map, const char *name, uint8_t atype, const char *target) {
     const cJSON *act = NULL;
     cJSON_ArrayForEach(act, acts_map) {
@@ -62,12 +62,36 @@ static int bound_otherwise(const cJSON *acts_map, const char *name, uint8_t atyp
     return 0;
 }
 
+/* The entry the Hub's key lookup falls back to for a key the running activity does not bind, and
+ * with no activity running (rf_keymap.c fallback_activity_obj()): "-1", else "default", else the
+ * one activity of the map that binds anything. NULL when there is none. */
+static const cJSON *fallback_entry(const cJSON *acts_map) {
+    const cJSON *o = cJSON_GetObjectItemCaseSensitive(acts_map, "-1");
+    if (!o) o = cJSON_GetObjectItemCaseSensitive(acts_map, "default");
+    if (o) return cJSON_IsObject(o) ? o : NULL;
+    const cJSON *only = NULL, *c = NULL;
+    int n = 0;
+    cJSON_ArrayForEach(c, acts_map) {
+        if (!cJSON_IsObject(c) || !c->child) continue;
+        only = c;
+        n++;
+    }
+    return n == 1 ? only : NULL;
+}
+
+/* The remote's own stop key (remote_config.c init_act_triggers()) and the Hub's Off
+ * (rf_keymap.c): both stop the activity in every activity, whatever the map says */
+static int is_off_key(const char *name) {
+    return strcasecmp(name, "PwrOff") == 0 || strcasecmp(name, "PowerOffActivity") == 0;
+}
+
 int rf_build_button_list(const cJSON *acts_map, rf_button_entry_t *out, int max, int help_keys) {
     if (!out || max <= 0) return 0;
     rf_button_entry_t trig[RF_BUTTON_TRIGGERS_MAX + 1];
     int nt = 0, n = 0;
     int has_pwroff = 0;
     const int maps = acts_map && cJSON_IsObject(acts_map);
+    const cJSON *fb = maps ? fallback_entry(acts_map) : NULL;
     const cJSON *act = NULL;
 
     /* Hard keys that start or stop an activity, from every activity, collected first so the
@@ -87,7 +111,11 @@ int rf_build_button_list(const cJSON *acts_map, rf_button_entry_t *out, int max,
                 const char *target = "";
                 uint8_t at = key_binding(b, ctx, &target);
                 if (at == 0x02 || at == 0x03) {
-                    if (!bound_otherwise(acts_map, name, at, target)) put(&trig[nt++], target, name, 0x00, at, pos);
+                    /* The remote matches the key by name in every activity, and the Hub maps the
+                     * raw key of an activity that does not bind it with the fallback entry: sent
+                     * from the fallback entry only, when no activity binds the name otherwise */
+                    if ((act == fb || is_off_key(name)) && !bound_otherwise(acts_map, name, at, target))
+                        put(&trig[nt++], target, name, 0x00, at, pos);
                 } else if (at == 0x04 && help_keys) {
                     put(&trig[nt++], ctx, name, 0x00, 0x04, pos);
                 }
