@@ -11,6 +11,7 @@ updates/harmony_drv2605.ko
 updates/harmony_cc2544.ko
 updates/harmony_juniper_pm.ko
 updates/harmony_ir.ko
+updates/harmony_stc3115.ko
 kernel/sound/soc/generic/snd-soc-simple-card.ko
 kernel/sound/soc/ti/snd-soc-davinci-mcasp.ko
 kernel/sound/soc/codecs/snd-soc-spdif-rx.ko

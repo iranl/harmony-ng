@@ -35,7 +35,7 @@ echo 1 > /proc/sys/kernel/panic_on_oops
 # volume, where it would outlive a new root file system with other modules: rebuilt each boot
 rm -f /lib/modules/$(uname -r)/modules.dep.bb
 for m in harmony_msp430 harmony_lis3dh harmony_clearpad harmony_tps6507x harmony_ap3156 \
-         harmony_drv2605 harmony_cc2544 harmony_ili9340 tilcdc harmony_juniper_pm harmony_ir \
+         harmony_drv2605 harmony_cc2544 harmony_ili9340 tilcdc harmony_juniper_pm harmony_ir harmony_stc3115 \
          snd-soc-davinci-mcasp snd-soc-spdif-rx snd-soc-simple-card; do
     modprobe $m 2>/dev/null || echo "rcS: $m did not load"
 done

@@ -180,7 +180,7 @@
 };
 
 /* the stock kernel's "i2c_davinci.1" bus. Interrupt lines as stock (GPIO n = IRQ 101 + n
- * there). Not described: the STC3115 fuel gauge at 0x70 (nothing uses it). */
+ * there). */
 &i2c0 {
 	clock-frequency = <100000>;
 	status = "okay";
@@ -219,6 +219,11 @@
 	haptics@5a {
 		compatible = "logitech,harmony-drv2605";
 		reg = <0x5a>;
+	};
+
+	fuel-gauge@70 {
+		compatible = "logitech,harmony-stc3115";
+		reg = <0x70>;
 	};
 };
 
