@@ -848,6 +848,10 @@ static int ir_blob_loc_ok(const uint8_t *blob, size_t blob_len, uint16_t loc) {
     return loc >= IR_HEADER_SIZE && (size_t)loc + 4 <= blob_len && (blob[loc] || blob[loc + 1]);
 }
 
+int ir_blob_has_repeat_part(const uint8_t *blob, size_t blob_len) {
+    return blob && blob_len >= IR_HEADER_SIZE && ir_blob_loc_ok(blob, blob_len, (uint16_t)((blob[12] << 8) | blob[13]));
+}
+
 int ir_press_repeat_parts(const char *keycode, const uint8_t *blob, size_t blob_len, int press_min_repeats) {
     if (!keycode || !blob || blob_len < IR_HEADER_SIZE) return 0;
     /* A learned code (F<carrier>P<mark>S<space>...) goes out once whatever the count, as on a
@@ -887,8 +891,7 @@ int ir_press_waits_for_hold(const char *keycode, const uint8_t *blob, size_t blo
     if ((keycode[0] == 'F' || keycode[0] == 'f') && ir_parse_harmony_raw(keycode, NULL, t, 4) >= 4) return 1;
     if (ir_press_floor(keycode) > 1) return 0;
     /* a code without a repeat part: its press is the frame alone at any N, and only holds repeat it */
-    if (blob && blob_len >= IR_HEADER_SIZE && !ir_blob_loc_ok(blob, blob_len, (uint16_t)((blob[12] << 8) | blob[13])))
-        return 1;
+    if (blob && blob_len >= IR_HEADER_SIZE && !ir_blob_has_repeat_part(blob, blob_len)) return 1;
     return press_min_repeats == 0;
 }
 

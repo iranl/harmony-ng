@@ -1665,14 +1665,16 @@ command of an HTTP or TCP device that finds their send queue full `503` `"send q
   |---|---|---|---|---|
   | empty start group, `G:<protocol>:()(code)():3` (most protocols; also Pronto with a repeat sequence only) | the frame max(N, 1) times | 1 | 1 | 3 |
   | start group, `G:Toshiba 32 Bit:(code)(Repeat)():3` (also Pronto with a once and a repeat sequence) | the frame, then N repeat parts (for NEC types the short repeat code) | frame | frame + 1 | frame + 3 |
-  | no repeat sequence, `G:<protocol>:(code)()():3` (the code in the start group alone; also Pronto with a once sequence only) | once, whatever N: a stock Hub's hal sends a packet without a repeat sequence once | 1 | 1 | 1 |
-  | Sony (`G:Sony <n> Bit:...`, or Pronto with Sony SIRC timings: a 36 to 42 kHz carrier, a 2.4 ms leader, 12 to 20 bits) | the frame max(N, 3) times: Sony receivers act only on a repeated frame. A Pronto with a once and a repeat sequence: the frame, then max(N, 2) repeat parts (3 frames at N = 0 to 2, 4 at N = 3) | 3 | 3 | 3 |
+  | no repeat sequence, `G:<protocol>:(code)()():3` (the code in the start group alone; also Pronto with a once sequence only) | once, whatever N: a stock Hub's hal sends a packet without a repeat sequence once (a Sony code: the next row) | 1 | 1 | 1 |
+  | Sony (`G:Sony <n> Bit:...`, or Pronto with Sony SIRC timings: a 36 to 42 kHz carrier, a 2.4 ms leader, 12 to 20 bits) | the frame max(N, 3) times: Sony receivers act only on a repeated frame. A Pronto with a once and a repeat sequence: the frame, then max(N, 2) repeat parts (3 frames at N = 0 to 2, 4 at N = 3). A Sony code without a repeat sequence (`G:Sony <n> Bit:(code)()()`, a Pronto with a once sequence only): three frames whatever N | 3 | 3 | 3 |
   | learned code (`F<carrier>P...S...`) | once, whatever N (it holds every frame of the learned press, 5.2a) | 1 | 1 | 1 |
 
   A held key sends at least these frames and then repeats until the release. At N = 0, for a
   learned code and for a code without a repeat sequence, it repeats only once the remote's first
   `hold` arrives, as a stock Hub does at `min_repeat` 0: a release, or no `hold` within 600 ms
-  of the press, ends it with the frame alone. So a client that holds such a key must send `hold`
+  of the press, ends it with the frame alone. A code without a repeat sequence then goes out
+  once per `hold`, not back to back, as a stock Hub sends it once more for each heartbeat of the
+  remote (a hard key of the remote: every 300 ms). So a client that holds such a key must send `hold`
   (above): a `press` and a late `release` alone send the frame once, as on a stock Hub, where the
   remote's heartbeat starts the repeats (the web UI's repeating buttons send `hold` every
   180 ms). The `hold_secs` of `send_command` holds from the press and does not wait. A learned
@@ -1690,8 +1692,9 @@ command of an HTTP or TCP device that finds their send queue full `503` `"send q
   - `port`: Port bitmask (`1` = Front Hub blaster, `2` = Jack 1, `4` = Jack 2, `7` = All emitters). Default 7.
   - `repeats`: N of the press (above), 0 to 20 (higher is 20); left out, 3, as for a device
     without `pressMinRepeats`. The Test buttons of the web UI, the legacy UI and the Android app
-    send the device's `pressMinRepeats`, 0 included, so a test sends what a tap of the saved
-    command sends.
+    send the device's `pressMinRepeats`, 0 included, on the device's `controlPort`, so a test
+    sends what a tap of the saved command sends. A number or its text; anything else counts as
+    left out.
   - `code` or `raw` is accepted for `pronto`. A Harmony code (`G:<protocol>:...`, or the raw timing
     form `F<carrier>P...S...` of 5.2a) given here is sent as that keycode.
 - **`live`** (optional, default `false`): `true` marks a person's press (a remote view, a
@@ -2663,7 +2666,7 @@ These are aliases of the command channel for existing automations and for the di
 | `<base>/command/<device>/<command>` | any | one command to the device (id or name); a payload that is a plain integer is the command's `value` (plugin commands) |
 | `<base>/sync` | any | republishes every retained topic and the discovery entities |
 | `<base>/remote/<n>/sleep`, `<base>/remote/sleep` (slot 1) | any | `rf_sleep` |
-| `harmony/ir/pronto` | a Pronto hex code | sends it on every IR port as one press, N 3 (5.1, "Frames of a press"); the topic has no N: use `send_command` or `POST /api/ir-send` for one. The MQTT loop waits until the press is out (about 0.45 s for an NEC frame and 3 repeat codes) |
+| `harmony/ir/pronto` | a Pronto hex code | sends it on every IR port as one press, N 3 (5.1, "Frames of a press"); the topic has no N: use `POST /api/ir-send` (5.1) or `POST /api/pronto-blast` (5.2) for one. The MQTT loop waits until the press is out (about 0.45 s for an NEC frame and 3 repeat codes) |
 
 They answer nothing on `cmd/response`; use `<base>/cmd` for acknowledged commands.
 

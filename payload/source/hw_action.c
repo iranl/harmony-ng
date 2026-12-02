@@ -67,7 +67,9 @@ void hw_get_hub_name(char *out, size_t len) {
  * held key repeats only once the remote says it is held, as a stock Hub does at min_repeat 0 (and
  * for a packet it sends once, which only a heartbeat sends again): after the start part the
  * player waits for the key's first hold; a release, or no hold by the deadline, ends the press
- * with no repeat. A timed hold (hw_ir_hold_next_press_for()) is held from the start and does not
+ * with no repeat. A code without a repeat sequence then goes out once per hold, not back to
+ * back: a stock Hub's heartbeat wakes hal's idle send thread, which sends the stored packet
+ * again, one shot. A timed hold (hw_ir_hold_next_press_for()) is held from the start and does not
  * wait.
  *
  * A tap of a code with repeat parts is played by the same thread with the key already
@@ -93,8 +95,9 @@ static struct {
     unsigned job_done;      /* the last key that ended */
     int job_rc;             /* its result: 0, or the failed send's */
     int wait_hold;          /* repeats wait for the key's first hold (pressMinRepeats 0) */
+    int per_hold;           /* and every repeat for a hold of its own (no repeat sequence) */
     unsigned holds;         /* holds of the key since it was handed over */
-} s_ir_hold = { PTHREAD_MUTEX_INITIALIZER, PTHREAD_COND_INITIALIZER, 0, 0, 0, 0, {0}, NULL, 0, 0, 0, 0, 0, 0, 0, 0 };
+} s_ir_hold = { PTHREAD_MUTEX_INITIALIZER, PTHREAD_COND_INITIALIZER, 0, 0, 0, 0, {0}, NULL, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
 
 static uint64_t ir_hold_now_ms(void) {
     struct timespec ts;
@@ -141,6 +144,8 @@ static void *ir_hold_thread(void *arg) {
         uint8_t ports = s_ir_hold.ports;
         int min_parts = s_ir_hold.min_parts;
         int wait_hold = s_ir_hold.wait_hold;
+        int per_hold = s_ir_hold.per_hold;
+        unsigned seen = 0; /* holds that have had their frame */
         unsigned job = s_ir_hold.job;
         pthread_mutex_unlock(&s_ir_hold.lock);
 
@@ -164,16 +169,19 @@ static void *ir_hold_thread(void *arg) {
                     break;
                 }
             }
-            if (wait_hold && frames == 1) {
-                /* pressMinRepeats 0: no repeat until the remote says the key is held */
+            if (wait_hold && (frames == 1 || per_hold)) {
+                /* pressMinRepeats 0: no repeat until the remote says the key is held. A code
+                 * without a repeat sequence: one frame per hold, so it waits after every frame
+                 * (holds that came while a frame was on air count as one) */
                 pthread_mutex_lock(&s_ir_hold.lock);
                 struct timespec until = { (time_t)(s_ir_hold.deadline_ms / 1000ULL),
                                           (long)(s_ir_hold.deadline_ms % 1000ULL) * 1000000L };
-                while (!s_ir_hold.stop && !s_ir_hold.holds && ir_hold_now_ms() < s_ir_hold.deadline_ms) {
+                while (!s_ir_hold.stop && s_ir_hold.holds == seen && ir_hold_now_ms() < s_ir_hold.deadline_ms) {
                     pthread_cond_timedwait(&s_ir_hold.changed, &s_ir_hold.lock, &until);
                 }
-                int held = s_ir_hold.holds > 0; /* a hold before the release still sends a repeat */
+                int held = s_ir_hold.holds != seen; /* a hold before the release still sends a repeat */
                 int lost = !held && !s_ir_hold.stop;
+                seen = s_ir_hold.holds;
                 pthread_mutex_unlock(&s_ir_hold.lock);
                 if (!held) {
                     timed_out = lost;
@@ -212,7 +220,7 @@ static void ir_hold_stop_wait(void) {
 /* Starts a held key; the player frees blob. A key still playing ends first (its frame on air
  * goes out whole). min_parts: repeat parts it sends even when released at once; released: a tap,
  * the key is released already; wait_hold: its repeats wait for its first hold (pressMinRepeats
- * 0). *job_out gets the key's number. -1 without a player thread: blob stays the caller's. */
+ * 0), and a blob without a repeat part then sends one frame per hold. *job_out gets the key's number. -1 without a player thread: blob stays the caller's. */
 static int ir_hold_press(const char *key, uint8_t *blob, size_t blob_len, uint8_t ports, int min_parts,
                          int released, int wait_hold, unsigned *job_out) {
     pthread_mutex_lock(&s_ir_hold.lock);
@@ -247,6 +255,7 @@ static int ir_hold_press(const char *key, uint8_t *blob, size_t blob_len, uint8_
         s_ir_hold.deadline_ms += s_ir_next_press_hold_ms;
     /* a timed hold is held from the start: its repeats do not wait for a hold */
     s_ir_hold.wait_hold = wait_hold && !released && !s_ir_next_press_hold_ms;
+    s_ir_hold.per_hold = s_ir_hold.wait_hold && !ir_blob_has_repeat_part(blob, blob_len);
     s_ir_hold.holds = 0;
     s_ir_next_press_hold_ms = 0;
     s_ir_hold.stop = released ? 1 : 0;

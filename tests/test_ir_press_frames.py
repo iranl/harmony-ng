@@ -28,14 +28,14 @@ Checks:
  8. a code given as it is goes out as one press too (as stock builds one packet for every
     route): POST /api/ir-send with a Pronto code (once and repeat sequence, or repeat only) or
     a G: keycode sends the start part and N repeat parts, N its "repeats", 3 without it,
-    "repeats" 0 the start part alone; a learned code once; a code without a repeat sequence (a
+    "repeats" 0 the start part alone, as a number or as its text; a learned code once; a code without a repeat sequence (a
     Pronto once sequence only, a "(code)()()" keycode) once whatever "repeats"
  9. a Sony code given as Pronto (SIRC timings) gets Sony's three frames, as repeat only and as
     a once and a repeat sequence, also with "repeats" 1
 10. POST /api/pronto-blast: the same press, "repeats" its N, 3 without it, 0 the start part
 11. a saved "(code)()()" command (no repeat sequence): a tap is the frame once, without
     pressMinRepeats too, as a stock Hub's hal sends a packet without a repeat sequence; held,
-    it repeats the frame only from the remote's first hold
+    it sends the frame once more for each hold of the remote, not back to back
 12. POST /api/ir-test-learned sends the start part alone: a "(code)(Repeat)()" keycode its
     frame without the repeat code, a learned code once
 13. the Logitech shim (holdAction): press, "hold" every 200 ms, release, to a device at
@@ -245,6 +245,10 @@ def test_raw_codes(hub, tx):
     check(st == 200 and kinds(fr) == "S", "Pronto once + repeat, repeats 0: the frame alone (%s)" % kinds(fr))
     st, fr = send_code(hub, tx, {"pronto": repeat_only(nec), "port": 7, "repeats": 0})
     check(st == 200 and kinds(fr) == "S", "Pronto repeat only, repeats 0: one frame (%s)" % kinds(fr))
+    st, fr = send_code(hub, tx, {"pronto": nec, "port": 7, "repeats": "0"})
+    check(st == 200 and kinds(fr) == "S", "Pronto once + repeat, repeats \"0\" as text: the frame alone (%s)" % kinds(fr))
+    st, fr = send_code(hub, tx, {"pronto": nec, "port": 7, "repeats": "x"})
+    check(st == 200 and kinds(fr) == "Srrr", "repeats \"x\": not given, the frame and 3 repeat codes (%s)" % kinds(fr))
     st, fr = send_code(hub, tx, {"code": XBOX_CODE, "port": 7, "repeats": 0})
     check(st == 200 and kinds(fr) == "S", "a (code)(Repeat)() keycode, repeats 0: the frame alone (%s)" % kinds(fr))
     for reps in (None, 3):
@@ -274,6 +278,10 @@ def test_raw_codes(hub, tx):
     check(st == 200 and kinds(fr) == "SSS", "no repeats: the frame 3 times (%s)" % kinds(fr))
     st, fr = send_code(hub, tx, {"pronto": nec, "ports": 7, "repeats": 0}, "/api/pronto-blast")
     check(st == 200 and kinds(fr) == "S", "once + repeat, repeats 0: the frame alone (%s)" % kinds(fr))
+    st, fr = send_code(hub, tx, {"pronto": nec, "ports": 7, "repeats": "0"}, "/api/pronto-blast")
+    check(st == 200 and kinds(fr) == "S", "once + repeat, repeats \"0\" as text: the frame alone (%s)" % kinds(fr))
+    st, fr = send_code(hub, tx, {"pronto": nec, "ports": 7, "repeats": "x"}, "/api/pronto-blast")
+    check(st == 200 and kinds(fr) == "Srrr", "repeats \"x\": not given, the frame and 3 repeat codes (%s)" % kinds(fr))
     st, fr = send_code(hub, tx, {"pronto": once_only(nec), "ports": 7, "repeats": 3}, "/api/pronto-blast")
     check(st == 200 and kinds(fr) == "S", "once only, repeats 3: the frame once (%s)" % kinds(fr))
 
@@ -290,14 +298,18 @@ def test_once_only(hub, tx, keys):
     check(kinds(fr) == "S", "pressed and released at once: the frame once (%s)" % kinds(fr))
     time.sleep(0.3)
     tx.mark()
-    t0 = keys.play([(0, "press", "Key", "33"), (300, "hold", "Key", "33"), (500, "hold", "Key", "33"),
-                    (700, "release", "Key", "33")])
+    holds = (300, 600, 900)
+    t0 = keys.play([(0, "press", "Key", "33")] + [(h, "hold", "Key", "33") for h in holds]
+                   + [(1000, "release", "Key", "33")])
     fr = tx.wait_quiet()
-    gap = (fr[1].start - fr[0].end) / 1000.0 if len(fr) > 1 else None
-    first_repeat = (fr[1].start - t0) / 1000.0 if len(fr) > 1 else None
-    check(len(fr) >= 3 and set(kinds(fr)) == {"S"} and first_repeat is not None and first_repeat >= 300 - MARGIN_MS,
-          "held: the frame, then repeats of the frame from the first hold (%s, first repeat at %s ms, gap %s ms)"
-          % (kinds(fr), None if first_repeat is None else round(first_repeat), None if gap is None else round(gap)))
+    at = [round((f.start - t0) / 1000.0) for f in fr]
+    check(kinds(fr) == "SSSS" and all(h - 5 <= a <= h + MARGIN_MS for h, a in zip(holds, at[1:])),
+          "held with holds at 300, 600 and 900 ms: the frame, then one frame per hold (%s at %s ms)" % (kinds(fr), at))
+    time.sleep(0.3)
+    tx.mark()
+    keys.play([(0, "press", "Key", "33"), (300, "hold", "Key", "33")])
+    fr = tx.wait_quiet(quiet=1.2)
+    check(kinds(fr) == "SS", "one hold, then nothing: the frame twice, ended at the deadline (%s)" % kinds(fr))
 
 
 def test_learned_test_route(hub, tx):

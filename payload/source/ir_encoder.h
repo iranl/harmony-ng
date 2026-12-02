@@ -95,13 +95,20 @@ int ir_encode_harmony_keycode_toggle(const char *keycode, uint8_t min_repeats, i
 int ir_press_repeat_parts(const char *keycode, const uint8_t *blob, size_t blob_len, int press_min_repeats);
 
 /*
+ * Whether the encoded code has a repeat part of its own to send while a key is held. 0 for a
+ * Pronto code with a once sequence only and a "G:...:(code)()()" keycode: the sender then falls
+ * back to the start sequence, and a held key sends it once per hold (hw_action.c).
+ */
+int ir_blob_has_repeat_part(const uint8_t *blob, size_t blob_len);
+
+/*
  * Whether a held press of keycode waits for the remote's first hold before any repeat, as a
  * stock Hub does at min_repeat 0 (hal ir_send_thread: after the start sequence it waits up to
  * 500 ms for a heartbeat or a cancel; on a cancel or a timeout it sends no repeat). True for
  * press_min_repeats 0 (the device's "pressMinRepeats" set to 0) unless the Sony floor raises
  * it, for a learned code, whose stock record carries min_repeat 0, and for a code without a
  * repeat sequence (blob as ir_press_repeat_parts() takes it; NULL: not known), which stock
- * sends once and repeats only for the heartbeats of a held key.
+ * sends once and again once for each heartbeat of a held key.
  */
 int ir_press_waits_for_hold(const char *keycode, const uint8_t *blob, size_t blob_len, int press_min_repeats);
 

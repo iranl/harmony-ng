@@ -34,6 +34,16 @@
 #include <sys/stat.h>
 #include <fcntl.h>
 
+/* A press's "repeats" given as text: its whole number, or -1 (not given) for anything else, so
+ * "abc" or "" is not taken as 0, which is an N of its own */
+static int repeats_from_text(const char *s) {
+    if (!s || !s[0]) return -1;
+    char *end = NULL;
+    long v = strtol(s, &end, 10);
+    if (!end || *end != '\0' || v < 0) return -1;
+    return v > 1000 ? 1000 : (int)v;
+}
+
 /* The IR port mask of a device (its controlPort, 0..7), or all ports when it has none */
 static uint8_t device_ir_ports(const char *dev_id) {
     uint8_t ports = 7;
@@ -835,7 +845,7 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
             cJSON *jrep = cJSON_GetObjectItemCaseSensitive(req_j, "repeats");
             int rep = -1;
             if (jrep && cJSON_IsNumber(jrep)) rep = jrep->valueint;
-            else if (jrep && cJSON_IsString(jrep) && jrep->valuestring) rep = atoi(jrep->valuestring);
+            else if (jrep && cJSON_IsString(jrep) && jrep->valuestring) rep = repeats_from_text(jrep->valuestring);
             if (rep >= 0) repeats = rep > IR_PRESS_MIN_REPEATS_MAX ? IR_PRESS_MIN_REPEATS_MAX : rep;
 
             cJSON_Delete(req_j);
@@ -940,9 +950,12 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
             cJSON *jport = cJSON_GetObjectItemCaseSensitive(req_j, "port");
             if (jport && cJSON_IsNumber(jport) && jport->valueint > 0) port = jport->valueint;
 
+            /* a number or its text, as /api/pronto-blast takes it; anything else is not given */
             cJSON *jrep = cJSON_GetObjectItemCaseSensitive(req_j, "repeats");
-            if (jrep && cJSON_IsNumber(jrep) && jrep->valueint >= 0)
-                repeats = jrep->valueint > IR_PRESS_MIN_REPEATS_MAX ? IR_PRESS_MIN_REPEATS_MAX : jrep->valueint;
+            int rep = -1;
+            if (jrep && cJSON_IsNumber(jrep)) rep = jrep->valueint;
+            else if (jrep && cJSON_IsString(jrep) && jrep->valuestring) rep = repeats_from_text(jrep->valuestring);
+            if (rep >= 0) repeats = rep > IR_PRESS_MIN_REPEATS_MAX ? IR_PRESS_MIN_REPEATS_MAX : rep;
 
             /* An integer (a number or its text); 1.9, "abc" or true is refused, not cut or taken as 0 */
             cJSON *jval = cJSON_GetObjectItemCaseSensitive(req_j, "value");

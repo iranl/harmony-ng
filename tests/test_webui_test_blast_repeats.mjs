@@ -1,6 +1,7 @@
 // The Test buttons of both web UIs send a Pronto code as a tap of the saved command sends it: the
 // device's pressMinRepeats as the press's N in POST /api/ir-send (API.md 5.1), 0 included, and
-// nothing when the device has none (the Hub then uses 3).
+// nothing when the device has none (the Hub then uses 3). The legacy buttons send on the device's
+// controlPort, as the new UI's do (none: all ports).
 // - new UI: sendDirectPronto()
 // - legacy UI (also the Android app): sendDirectPronto(), the IR database's "Test pasted
 //   Pronto" and the command editor's Test
@@ -58,7 +59,7 @@ function input(id, value) {
   return el;
 }
 
-const INVENTORY = { devices: [{ id: '5', name: 'Sky', type: 'IR', pressMinRepeats: 0, commands: [] },
+const INVENTORY = { devices: [{ id: '5', name: 'Sky', type: 'IR', pressMinRepeats: 0, controlPort: 2, commands: [] },
                               { id: '6', name: 'TV', type: 'IR', commands: [] }] };
 
 await t.check('legacy UI: Test pasted Pronto sends the selected device\'s pressMinRepeats', async () => {
@@ -80,10 +81,12 @@ await t.check('legacy UI: Test pasted Pronto sends the selected device\'s pressM
   calls.length = 0;
   await btn.click();
   assert.equal(sent().repeats, 0, 'device 5 is at pressMinRepeats 0');
+  assert.equal(sent().port, 2, 'device 5 sends on its controlPort');
   sel.value = '6';
   calls.length = 0;
   await btn.click();
   assert.equal(sent().repeats, undefined, 'device 6 has none');
+  assert.equal(sent().port, 7, 'device 6 has no controlPort: all ports');
 });
 
 await t.check('legacy UI: the command editor\'s Test sends the device\'s pressMinRepeats', async () => {
@@ -105,6 +108,7 @@ await t.check('legacy UI: the command editor\'s Test sends the device\'s pressMi
   calls.length = 0;
   await btn.click();
   assert.equal(sent().repeats, 0);
+  assert.equal(sent().port, 2, 'on the device\'s controlPort');
 });
 
 console.warn = quietWarn;
