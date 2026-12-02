@@ -2,15 +2,19 @@
 """Put a Harmony screen remote on the Linux 6.18 system back on its stock kernel, over SSH (USB network;
 Windows, macOS, Linux: Python 3 and OpenSSH).
 
-    python tools/rollback_remote_kernel6.py [remote-ip] (--backup DIR | --kernel2) [--remove-files] [--yes]
+    python tools/rollback_remote_kernel6.py [remote-ip] [--backup DIR | --kernel2] [--remove-files] [--yes]
 
 The 6.18 system changed only the "kernel" UBI volume and /kernel6 in the data volume, so this
 writes the stock kernel back to "kernel" and restarts: the stock system then starts as it was.
 
+  (default)        the stock kernel the installer kept on the remote (kernel6/stock.uImage, the
+                   one that ran before the switch)
   --backup DIR     the stock kernel from the backup tools/install_remote_kernel6.py made at the
                    switch (DIR/ubi0_N-kernel.img)
-  --kernel2        without a backup: the remote's own "kernel2" volume (the stock firmware's second
-                   kernel, an older build) copied to "kernel"
+  --kernel2        the remote's own "kernel2" volume copied to "kernel"; only when it is the
+                   release the stock root file system has modules for (kernel6/stock.release):
+                   on 4.15.330 kernel2 is an older build, which would start with no modules, so
+                   no USB network and no SSH
   --remove-files   once the stock system is back: /kernel6 removed from the data volume
 """
 
@@ -40,6 +44,16 @@ def stock_image(img: bytes, where: str) -> bytes:
     return img[:int.from_bytes(img[12:16], "big") + 64]
 
 
+K6 = "/mnt/data/kernel6"
+
+
+def check_release(img: bytes, release: str, where: str) -> None:
+    """A stock kernel of another release than the stock root's modules boots without them."""
+    if release and not uimage_name(img).endswith(release):
+        raise SystemExit(f"Error: {where} holds {uimage_name(img)}, but the stock root file system has modules for "
+                         f"{release} only (no USB network or SSH with it). Nothing was changed.")
+
+
 def backup_kernel(bk: pathlib.Path) -> bytes:
     found = sorted(bk.glob("ubi0_*-kernel.img"))
     if len(found) != 1:
@@ -50,7 +64,7 @@ def backup_kernel(bk: pathlib.Path) -> bytes:
 def main() -> None:
     ap = argparse.ArgumentParser(description="Put a Harmony screen remote on the 6.18 system back on its stock kernel")
     ap.add_argument("host", nargs="?", default=DEFAULT_HOST, help=f"remote IP (default {DEFAULT_HOST}, USB)")
-    src = ap.add_mutually_exclusive_group(required=True)
+    src = ap.add_mutually_exclusive_group()
     src.add_argument("--backup", type=pathlib.Path, help="backup folder of tools/install_remote_kernel6.py")
     src.add_argument("--kernel2", action="store_true", help="copy the remote's own stock kernel2 to kernel")
     ap.add_argument("--remove-files", action="store_true", help="remove /kernel6 once the stock system is back")
@@ -71,11 +85,26 @@ def main() -> None:
     vols = parse_volumes(r.run(VOLUMES_CMD))
     if "kernel" not in vols or (a.kernel2 and "kernel2" not in vols):
         raise SystemExit("Error: the remote lacks the \"kernel\" or \"kernel2\" volume. Nothing was changed.")
-    if img is None:
-        with tempfile.TemporaryDirectory() as tmp:
-            local = pathlib.Path(tmp) / "kernel2.img"
-            r.pull(vols["kernel2"][0], local)
-            img = stock_image(local.read_bytes(), "kernel2")
+    release = r.run(f"cat {K6}/stock.release 2>/dev/null; true").strip()
+    with tempfile.TemporaryDirectory() as tmp:
+        if img is None:
+            local = pathlib.Path(tmp) / "stock.img"
+            if a.kernel2:
+                if not release:
+                    raise SystemExit("Error: the remote has no kernel6/stock.release, so kernel2 cannot be checked; "
+                                     "use --backup DIR. Nothing was changed.")
+                r.pull(vols["kernel2"][0], local)
+                img = stock_image(local.read_bytes(), "kernel2")
+            else:
+                if r.run(f"[ -s {K6}/stock.uImage ] && echo yes; true").strip() != "yes":
+                    raise SystemExit("Error: the remote has no kernel6/stock.uImage (installed by an older version of "
+                                     "tools/install_remote_kernel6.py): use --backup DIR. Nothing was changed.")
+                r.pull(f"{K6}/stock.uImage", local)
+                img = stock_image(local.read_bytes(), "kernel6/stock.uImage")
+                want = r.run(f"cat {K6}/stock.uImage.md5").strip()
+                if hashlib.md5(img).hexdigest() != want:
+                    raise SystemExit("Error: kernel6/stock.uImage differs from its checksum. Nothing was changed.")
+    check_release(img, release, "kernel2" if a.kernel2 else str(a.backup or "kernel6/stock.uImage"))
     print(f"=== {a.host}: back to the stock kernel {uimage_name(img)} ===")
     if not a.yes and input("The remote restarts on the stock system. Continue? [y/N] ").strip().lower() not in ("y", "yes"):
         raise SystemExit("Nothing changed.")

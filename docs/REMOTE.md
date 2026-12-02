@@ -277,7 +277,7 @@ the unblank as well. Touches and the capacitive keys only wake the screen.
 
 ### Power Optimizations & Measured Run Times
 
-Live hardware telemetry was captured via battery ADC moving-average tracking (`/sys/devices/platform/i2c_davinci.1/i2c-1/1-0048/tps6507x-juniper/vbat`):
+Live hardware telemetry was captured via battery ADC moving-average tracking (`/sys/bus/i2c/devices/1-0048/tps6507x-juniper/vbat`, the same file on the stock and the 6.18 kernel):
 
 | Firmware State | Hourly Battery Drain | Standby Current | Projected Standby Run Time | Measured Improvement |
 | :--- | :---: | :---: | :---: | :---: |

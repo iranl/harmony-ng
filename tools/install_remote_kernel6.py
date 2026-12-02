@@ -18,6 +18,13 @@ What it does depends on what the remote runs:
                           layer (/kernel6/upper), and "kernel2" keeps a stock kernel.
   6.18                    an update: the same files and kernel, no backup.
 
+Before the first write to "kernel", the running stock kernel is checked (its image name must be
+the running release, whose modules the stock root file system has) and kept on the remote as
+kernel6/stock.uImage (+ .md5, stock.release): tools/rollback_remote_kernel6.py, the factory reset
+and /kernel6/init take it back from there. Once the remote is back on the new system, this tool
+confirms it (removes kernel6/rootfs.unconfirmed); /kernel6/init goes back from an image that was
+never confirmed at the next boot.
+
 The remote needs Harmony-NG (remote/deploy_remote.py): its /data/busybox has the ubiupdatevol,
 dd and md5sum the stock BusyBox lacks. /kernel6/init (build/kernel6_remote/init) mounts a new
 root file system image (rootfs.sqfs.new) at the next boot and keeps the old one as
@@ -137,6 +144,56 @@ class Installer:
             raise SystemExit(f"Error: the kernel ({self.kernel.stat().st_size} bytes) does not fit the \"kernel\" "
                              f"volume ({self.vols['kernel'][1]} bytes). Nothing was changed.")
 
+    def keep_stock_kernel(self, img: bytes) -> None:
+        """The running stock kernel (a copy of the "kernel" volume) to kernel6/stock.uImage, after
+        checking it is the running one: a kernel of another release would boot without modules
+        (no USB network, no SSH)."""
+        rel = self.r.run("uname -r").strip()
+        name = uimage_name(img)
+        if not name.endswith(rel):
+            raise SystemExit(f"Error: the \"kernel\" volume holds {name}, not the running stock kernel {rel}. "
+                             "Nothing was changed.")
+        img = img[:struct.unpack(">I", img[12:16])[0] + 64]
+        print(f"=== Keeping the stock kernel {name} on the remote ({self.k6}/stock.uImage) ===")
+        self.r.run(f"mkdir -p '{self.k6}'")
+        self.push_bytes(img, f"{self.k6}/stock.uImage")
+        self.push_bytes(hashlib.md5(img).hexdigest().encode(), f"{self.k6}/stock.uImage.md5")
+        self.push_bytes(rel.encode(), f"{self.k6}/stock.release")
+
+    def stock_kernel_image(self, bk: pathlib.Path | None) -> bytes:
+        """The "kernel" volume as the backup has it, else read from the remote."""
+        if bk is not None:
+            found = sorted(bk.glob("ubi0_*-kernel.img"))
+            if len(found) == 1:
+                return found[0].read_bytes()
+        self.backups.mkdir(parents=True, exist_ok=True)
+        local = self.backups / "stock-kernel.tmp"
+        try:
+            self.r.pull(self.vols["kernel"][0], local)
+            return local.read_bytes()
+        finally:
+            local.unlink(missing_ok=True)
+
+    def keep_stock_kernel_unchecked(self, img: bytes) -> None:
+        """A stock kernel from a backup, on a remote that runs 6.18 (its stock release cannot be read)."""
+        img = img[:struct.unpack(">I", img[12:16])[0] + 64]
+        rel = uimage_name(img).removeprefix("Linux-")
+        print(f"=== Keeping the stock kernel Linux-{rel} of the backup on the remote ===")
+        self.push_bytes(img, f"{self.k6}/stock.uImage")
+        self.push_bytes(hashlib.md5(img).hexdigest().encode(), f"{self.k6}/stock.uImage.md5")
+        self.push_bytes(rel.encode(), f"{self.k6}/stock.release")
+
+    def has_stock_kernel(self) -> bool:
+        return self.r.run(f"[ -s '{self.k6}/stock.uImage.md5' ] && echo yes; true").strip() == "yes"
+
+    def check_space(self) -> None:
+        """Room in the data volume for the new root file system image next to the current one."""
+        need = self.rootfs.stat().st_size + sum(p.stat().st_size for p in self.support.values()) + (1 << 20)
+        out = self.r.run(f"{self.bb}df -k /mnt/data | sed -n 2p; true").split()
+        if len(out) >= 4 and out[3].isdigit() and int(out[3]) * 1024 < need:
+            raise SystemExit(f"Error: the data volume has {out[3]} KB free, {need // 1024} KB needed. "
+                             "Nothing was changed.")
+
     def backup(self) -> pathlib.Path:
         """Every UBI volume, as tools/rollback_remote_kernel6.py reads it. The mounted ones (data,
         log) can change while they are read: their check against a second read only warns."""
@@ -160,6 +217,9 @@ class Installer:
         data = local.read_bytes()
         if local.name in ("init", "usb_gadget.sh"):   # scripts: a Windows checkout has CRLF
             data = data.replace(b"\r\n", b"\n")
+        self.push_bytes(data, remote, mode)
+
+    def push_bytes(self, data: bytes, remote: str, mode: str = "644") -> None:
         have = self.r.run(f"{self.bb}md5sum '{remote}' 2>/dev/null; true").split()[:1]
         if have == [hashlib.md5(data).hexdigest()]:
             return
@@ -168,7 +228,7 @@ class Installer:
 
     def stage(self) -> None:
         print(f"=== Copying the 6.18 files to {self.k6} ===")
-        self.r.run(f"mkdir -p '{self.k6}'; rm -f '{self.k6}'/*.tmp; true")
+        self.r.run(f"mkdir -p '{self.k6}'; rm -f '{self.k6}'/*.tmp '{self.k6}/rootfs.sqfs.failed'; true")
         for dst, src in self.support.items():
             self.push_atomic(src, f"{self.k6}/{dst}", "755")
         have = self.r.run(f"{self.bb}md5sum '{self.k6}/rootfs.sqfs' 2>/dev/null; true").split()[:1]
@@ -193,8 +253,9 @@ class Installer:
                 self.r.run(f"rm -f '{self.k6}/rootfs.sqfs.new'; true", check=False)
             raise SystemExit("Error: the kernel write failed" + (f": {out.strip()}" if "rc=0" not in out else
                              " (read back differs)") + ". Do not restart or unplug the remote: run this tool "
-                             "again now. (Without a working \"kernel\" volume, U-Boot's serial console can boot "
-                             "the stock kernel2: ubi read c0700000 kernel2; bootm.)")
+                             "again now. (Restarted without a working \"kernel\" volume, U-Boot boots \"kernel2\" "
+                             "by itself: an older stock kernel that may have no modules, so no USB network and no "
+                             "SSH; then only the serial console helps.)")
 
     def restart(self) -> None:
         bb = self.bb
@@ -216,11 +277,13 @@ class Installer:
                 if have != [md5_file(self.rootfs)]:
                     raise SystemExit("Error: the new root file system image did not mount: the remote booted the "
                                      "previous one (rootfs.sqfs.old). Check the build and run this tool again.")
-                print(f"  back: {rel}, root file system {have[0][:8]}")
+                self.r.run("rm -f /mnt/data/kernel6/rootfs.unconfirmed; sync")
+                print(f"  back: {rel}, root file system {have[0][:8]} (confirmed)")
                 return
             time.sleep(5)
-        raise SystemExit("Error: the remote did not come back within 5 minutes. Unplug and plug the USB cable; "
-                         "the serial console shows the boot.")
+        raise SystemExit("Error: the remote did not come back within 5 minutes. Unplug and plug the USB cable, "
+                         "then run this tool again: it confirms the new system. Unconfirmed, the remote goes back "
+                         "to the previous root file system (or the stock kernel) at its next restart.")
 
 
 def main() -> None:
@@ -231,6 +294,9 @@ def main() -> None:
                     help="folder with harmony-remote.uImage and harmony-remote-rootfs.sqfs "
                          "(default: the bundle's kernel6/, else build/output/kernel6_remote)")
     ap.add_argument("--yes", "-y", action="store_true", help="do not ask before the switch")
+    ap.add_argument("--stock-from", type=pathlib.Path, metavar="BACKUP_DIR",
+                    help="6.18 system installed by an older version of this tool, without kernel6/stock.uImage: "
+                         "put the stock kernel of this backup there (for the rollback and the factory reset)")
     ap.add_argument("--no-backup", action="store_true",
                     help="switch without a new backup (a complete one of this remote exists, e.g. from a run "
                          "that stopped at the kernel write)")
@@ -258,11 +324,21 @@ def main() -> None:
             print("The remote restarts on the 6.18 kernel; keep it on USB until it is back (about a minute).")
             if input("Continue? [y/N] ").strip().lower() not in ("y", "yes"):
                 raise SystemExit("Nothing changed.")
+    inst.check_space()
     try:
         if inst.mode == STOCK:
             inst.r.run(MKNODS_CMD)
             if not a.no_backup:
                 bk = inst.backup()
+            inst.keep_stock_kernel(inst.stock_kernel_image(bk))
+        elif a.stock_from:
+            img = inst.stock_kernel_image(a.stock_from) if list(a.stock_from.glob("ubi0_*-kernel.img")) else b""
+            if not img or not uimage_name(img).startswith("Linux-2.6.37"):
+                raise SystemExit(f"Error: {a.stock_from} has no stock kernel (ubi0_N-kernel.img). Nothing was changed.")
+            inst.keep_stock_kernel_unchecked(img)
+        elif not inst.has_stock_kernel():
+            print("  [!] No copy of the stock kernel on the remote (installed by an older version of this tool): "
+                  "the factory reset and the automatic way back need it. Add --stock-from BACKUP_DIR.")
         inst.stage()
         inst.write_kernel()
     finally:

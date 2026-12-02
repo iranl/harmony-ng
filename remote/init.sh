@@ -101,6 +101,13 @@ case "$1" in
         ;;
 esac
 
+# a factory reset started on the Linux 6.18 system, which put the stock kernel back and
+# restarted: the reset itself runs here, on the stock system (remote/factory_reset.sh)
+if [ -f /data/factory_reset_pending ] && [ -f /data/factory_reset.sh ]; then
+    rm -f /data/factory_reset_pending
+    exec sh /data/factory_reset.sh --confirm
+fi
+
 migrate_legacy_names
 rm -f /tmp/remote_stop /tmp/elite_stop 2>/dev/null || true
 

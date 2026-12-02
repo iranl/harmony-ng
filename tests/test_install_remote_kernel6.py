@@ -28,13 +28,24 @@ def md5(b: bytes) -> str:
 class FakeRemote:
     """Files by path; the UBI kernel volume is the file /dev/ubi0_0."""
 
-    def __init__(self, files: dict[str, bytes] | None = None, ubi_fails: bool = False):
+    def __init__(self, files: dict[str, bytes] | None = None, ubi_fails: bool = False,
+                 release: str = "2.6.37-ge384483", mounts: str = "", df_kb: int = 100000,
+                 unreadable: tuple[str, ...] = ()):
         self.files = dict(files or {})
         self.ubi_fails = ubi_fails
+        self.release, self.mounts, self.df_kb, self.unreadable = release, mounts, df_kb, unreadable
         self.log: list[str] = []
 
     def run(self, cmd: str, check: bool = True, timeout: int = 600) -> str:
         self.log.append(cmd)
+        if cmd == "uname -r":
+            return self.release + "\n"
+        if cmd == "cat /proc/mounts":
+            return self.mounts
+        if "df -k /mnt/data" in cmd:
+            return f"ubi0:data 50000 1000 {self.df_kb} 2% /mnt/data\n"
+        if m := re.fullmatch(r"cat (\S+)( 2>/dev/null; true)?", cmd):
+            return self.files.get(m.group(1), b"").decode()
         if m := re.fullmatch(r"(?:\S+ )?md5sum '([^']+)'( 2>/dev/null; true)?", cmd):
             f = self.files.get(m.group(1))
             return f"{md5(f)}  {m.group(1)}\n" if f is not None else ""
@@ -54,6 +65,11 @@ class FakeRemote:
 
     def push(self, local, remote: str) -> None:
         self.files[remote] = local if isinstance(local, bytes) else local.read_bytes()
+
+    def pull(self, remote: str, local: pathlib.Path) -> None:
+        local.write_bytes(self.files[remote])   # as Hub.pull: copied, then compared
+        if remote in self.unreadable:
+            raise SystemExit(f"Error: the copy of {remote} does not match the remote")
 
 
 class Base(unittest.TestCase):
@@ -142,6 +158,80 @@ class WriteKernel(Base):
         r = self.inst.r = FakeRemote()
         self.inst.write_kernel()
         self.assertTrue(any(c.startswith("/data/busybox ubiupdatevol /dev/ubi0_0") for c in r.log))
+
+
+class StockKernel(Base):
+    def setUp(self):
+        super().setUp()
+        self.inst.mode, self.inst.k6 = irk.STOCK, "/kernel6"
+
+    def test_running_kernel_kept_trimmed_with_checksum_and_release(self):
+        img = uimage("Linux-2.6.37-ge384483", pad=500)
+        r = self.inst.r = FakeRemote()
+        self.inst.keep_stock_kernel(img)
+        self.assertEqual(r.files["/kernel6/stock.uImage"], img[:164])
+        self.assertEqual(r.files["/kernel6/stock.uImage.md5"], md5(img[:164]).encode())
+        self.assertEqual(r.files["/kernel6/stock.release"], b"2.6.37-ge384483")
+
+    def test_another_release_in_kernel_refused(self):
+        # 4.15.330: the stock root has modules for the running kernel only
+        r = self.inst.r = FakeRemote(release="2.6.37-ge384483")
+        with self.assertRaises(SystemExit) as cm:
+            self.inst.keep_stock_kernel(uimage("Linux-2.6.37-gc563a3e"))
+        self.assertIn("Nothing was changed", str(cm.exception.code))
+        self.assertFalse(r.files)
+
+    def test_kernel_read_from_the_remote_without_a_backup(self):
+        img = uimage("Linux-2.6.37-ge384483", pad=20)
+        self.inst.r = FakeRemote({"/dev/ubi0_0": img})
+        self.assertEqual(self.inst.stock_kernel_image(None), img)
+        self.assertFalse(list(self.inst.backups.glob("*.tmp")))
+
+
+class Space(Base):
+    def test_too_little_room_refused(self):
+        self.inst.r = FakeRemote(df_kb=500)
+        with self.assertRaises(SystemExit):
+            self.inst.check_space()
+
+    def test_enough_room(self):
+        self.inst.r = FakeRemote(df_kb=100000)
+        self.inst.check_space()
+
+
+class Backup(Base):
+    def test_every_volume_and_a_mounted_one_that_changed(self):
+        self.inst.vols = {"kernel": ("/dev/ubi0_0", 10), "data": ("/dev/ubi0_3", 10)}
+        self.inst.r = FakeRemote({"/dev/ubi0_0": b"k", "/dev/ubi0_3": b"d"},
+                                 mounts="ubi0:data /mnt/data ubifs rw 0 0\n", unreadable=("/dev/ubi0_3",))
+        bk = self.inst.backup()
+        self.assertEqual((bk / "ubi0_0-kernel.img").read_bytes(), b"k")
+        self.assertTrue((bk / "ubi0_3-data.img").exists())
+
+    def test_unmounted_volume_that_differs_stops(self):
+        self.inst.vols = {"kernel": ("/dev/ubi0_0", 10)}
+        self.inst.r = FakeRemote({"/dev/ubi0_0": b"k"}, unreadable=("/dev/ubi0_0",))
+        with self.assertRaises(SystemExit):
+            self.inst.backup()
+
+
+class RollbackRelease(unittest.TestCase):
+    def test_kernel2_of_another_release_refused(self):
+        with self.assertRaises(SystemExit) as cm:
+            rrk.check_release(uimage("Linux-2.6.37-gc563a3e"), "2.6.37-ge384483", "kernel2")
+        self.assertIn("modules", str(cm.exception.code))
+
+    def test_same_release_and_unknown_release_pass(self):
+        rrk.check_release(uimage("Linux-2.6.37-ge384483"), "2.6.37-ge384483", "kernel2")
+        rrk.check_release(uimage("Linux-2.6.37-ge384483"), "", "backup")
+
+
+class NodeCleanup(unittest.TestCase):
+    def test_only_the_nodes_this_run_made_are_removed(self):
+        self.assertIn(irk.MADE_NODES, irk.MKNODS_CMD)
+        self.assertIn("[ -c $n ] ||", irk.MKNODS_CMD)     # an existing node is not listed
+        self.assertEqual(irk.UNMKNODS_CMD, f"[ -f {irk.MADE_NODES} ] && rm -f $(cat {irk.MADE_NODES}) "
+                                           f"{irk.MADE_NODES}; true")
 
 
 if __name__ == "__main__":
