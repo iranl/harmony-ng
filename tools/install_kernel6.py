@@ -70,23 +70,20 @@ STOCK_ERA_BIN = ("for f in /data/harmony/bin/*; do case \"${f##*/}\" in dropbear
 REDEPLOYABLE = ("/data/harmony/www", "/data/harmony/icons.tar.gz", "/data/harmony/remote_ui.ota.gz")
 # Stock programs every release up to 3.x made non-executable at each start (init.sh, rcS.local:
 # chmod -x). The stock root is a union of the data partition (/mnt/data, written) over the stock
-# root (/mnt/root), so each chmod wrote a full copy of the program into the data partition: about
-# 1.3 MB for the five. They do not run on 6.18 and its root file system has none of these paths.
+# root (/mnt/root), so each chmod wrote a full copy of the program into the data partition: 1.3 MB
+# of file size for the five, about 0.6 MB on flash. They do not run on 6.18 and its root file
+# system has none of these paths.
 # The switch counts and removes them; removed through the union root they leave a whiteout, so the
 # stock original stays hidden and the stock software cannot start again, also if the switch stops.
-STOCK_UPPER = "/mnt/data"
 STOCK_COPIES = ("/usr/bin/hal", "/usr/sbin/bluetoothd", "/usr/bin/dbus-daemon", "/usr/bin/watchdog",
                 "/opt/luaworks/luaworks")
-# only where the data partition holds a copy: a Hub that never ran Harmony-NG keeps its programs.
-# On some stock Hubs /mnt/data is in /proc/mounts but inaccessible from the running root; there,
-# a regular non-executable file in the merged root is a copy (the stock SquashFS has all five +x).
-STOCK_COPIES_RM = (
-    f"if [ -d '{STOCK_UPPER}/usr' ] || [ -d '{STOCK_UPPER}/opt' ]; then "
-    + "for p in " + " ".join(STOCK_COPIES) + f"; do [ -f \"{STOCK_UPPER}$p\" ] && rm -f \"$p\"; done; "
-    + "else "
-    + "for p in " + " ".join(STOCK_COPIES) + "; do [ -f \"$p\" ] && [ ! -x \"$p\" ] && rm -f \"$p\"; done; "
-    + "fi; true"
-)
+# Only where the data partition holds a copy: a Hub that never ran Harmony-NG keeps its programs.
+# On the stock kernel the union is mounted over / itself and neither layer is reachable under /mnt,
+# so the copies are found in the merged root: the stock SquashFS has all five executable, a regular
+# non-executable file there is a copy. A copy made executable again (the 3.x factory reset runs
+# chmod +x) is not seen; it only lowers the estimate, and the first 4.x deploy removes it.
+STOCK_COPIES_TEST = '[ -f "$p" ] && [ ! -x "$p" ]'
+STOCK_COPIES_RM = ("for p in " + " ".join(STOCK_COPIES) + f"; do {STOCK_COPIES_TEST} && rm -f \"$p\"; done; true")
 
 STOCK, OLD_LAYOUT, CURRENT = "stock", "old-layout", "current"
 # marks of a failed OTA kernel step (payload/scripts/update.sh): a written kernel clears them
@@ -103,15 +100,12 @@ def complete_backup(d: pathlib.Path) -> bool:
 def size_walk_cmd(paths: tuple[str, ...], stock_copies: tuple[str, ...] = ()) -> str:
     """Shell command that prints the KB of the regular files under paths (sizes from "ls -ld",
     links not followed, dropbear*, scp and ssh left out). Shell builtins, ls and awk only: it runs
-    on the stock BusyBox 1.13.4. stock_copies: counted under STOCK_UPPER when visible there, else
-    non-executable copies in the merged root."""
+    on the stock BusyBox 1.13.4. stock_copies: counted only where they are copies
+    (STOCK_COPIES_TEST)."""
     copies = ""
     if stock_copies:
-        upper = " ".join(f"'{STOCK_UPPER}{p}'" for p in stock_copies)
         merged = " ".join(f"'{p}'" for p in stock_copies)
-        copies = (f"if [ -d '{STOCK_UPPER}/usr' ] || [ -d '{STOCK_UPPER}/opt' ]; then "
-                  f"for p in {upper}; do [ -f \"$p\" ] && ls -ld \"$p\"; done; "
-                  f"else for p in {merged}; do [ -f \"$p\" ] && [ ! -x \"$p\" ] && ls -ld \"$p\"; done; fi; ")
+        copies = f"for p in {merged}; do {STOCK_COPIES_TEST} && ls -ld \"$p\"; done; "
     return ('walk() { for f in "$1"/* "$1"/.[!.]* "$1"/..?*; do '
             'if [ -L "$f" ]; then :; '
             'elif [ -f "$f" ]; then case "${f##*/}" in dropbear*|scp|ssh) ;; *) ls -ld "$f" ;; esac; '
