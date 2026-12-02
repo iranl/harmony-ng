@@ -68,6 +68,8 @@ def get_ssh_opts(priv_key_path: pathlib.Path | None, host: str) -> list[str]:
         *ssh_hostkeys.ssh_options(host),
         "-o", "LogLevel=ERROR",
         "-o", "ConnectTimeout=10",
+        "-o", "ServerAliveInterval=5",
+        "-o", "ServerAliveCountMax=3",
     ]
     if priv_key_path and priv_key_path.is_file():
         opts.extend(["-i", str(priv_key_path)])

@@ -190,20 +190,24 @@ find_eth_interface() {
     return 0
   fi
 
-  # 2. USB-based Ethernet adapters (eth0, eth2, usb0, etc.)
-  for ifpath in /sys/class/net/*; do
+  # 2. USB-based Ethernet adapters (eth2, usb0, etc.). An adapter plugged in again while its
+  # driver is loaded can keep eth0 or eth1 (start_usb_eth.sh renames at its start only): taken
+  # when nothing else is there, and only when it is a USB interface (bInterfaceClass, which an
+  # onboard port has not; hub_network_util.c does the same)
+  _usb_eth01=""
+  for ifpath in /sys/class/net/eth* /sys/class/net/usb*; do
     [ -d "$ifpath" ] || continue
     ifname="${ifpath##*/}"
     case "$ifname" in
-      eth*|usb*)
-        if [ "$ifname" != "eth0" ] && [ "$ifname" != "eth1" ] && [ "$ifname" != "wifi0" ] && [ "$ifname" != "ath0" ] && [ "$ifname" != "lo" ]; then
-          echo "$ifname"
-          return 0
-        fi
-        ;;
+      eth0|eth1)
+        [ -z "$_usb_eth01" ] && [ -e "$ifpath/device/bInterfaceClass" ] && _usb_eth01="$ifname" ;;
+      *)
+        echo "$ifname"
+        return 0 ;;
     esac
   done
-  return 1
+  [ -n "$_usb_eth01" ] || return 1
+  echo "$_usb_eth01"
 }
 
 ensure_wifi() {

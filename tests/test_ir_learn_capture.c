@@ -379,7 +379,11 @@ static void behaviour(void) {
     check(l.rc == -5 && snd.rc == 0, what);
     free(l.raw);
 
-    /* 8. a stall in the middle of a learn ends it with -7 within ~2.5 s */
+    /* 8. a stall in the middle of a learn ends it with -7 within ~2.5 s: the watchdog signals
+     * the read after 2 s, about 2.0 s here. The end of the learn stops the receiver thread;
+     * that stop slept a full second about one time in five (its wake taken before the exit
+     * flag), which made this 3.02 s once in CI: it now takes milliseconds, and the limit stays
+     * 3 s so a stop that waits a second again fails here. */
     reset_rx();
     learn_start(&l, 8);
     write_file(g_stall, NULL, 0);

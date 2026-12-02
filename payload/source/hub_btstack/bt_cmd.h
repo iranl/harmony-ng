@@ -34,6 +34,12 @@ void pairing_timeout_hold_pin(void);
  * what the Hub offers itself as while pairing: name, class of device and SDP records of the
  * keyboard or of the BD Remote (BT_PROFILE_*); back to the keyboard when pairing ends */
 void bt_set_pairing_profile(uint8_t profile);
+/* name, class of device and SDP records of a profile with these pages (BT_PAGE_*): served
+ * before the Hub connects to a host, so a host that reads them again sees its own */
+void bt_serve_sdp(uint8_t profile, uint8_t pages);
+/* bt_hid.c: a raw report (a1 <id> ...) of a page the target host gets; logs a drop */
+bool bt_pages_report_ok(const uint8_t *r, int len);
+void bt_pages_note_drop(const char *msg);
 /* In bt_pin_hci.c (the HCI PIN replies; bt_pin.c keeps the state):
  * a PIN code request from addr while pairing mode is on: 0000 at once, or held for the code */
 void bt_pin_request(bd_addr_t addr);

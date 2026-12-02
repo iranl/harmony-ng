@@ -7,6 +7,14 @@
 #include "atomic_file.h"
 #include "resource_cache.h"
 #include "bt_common.h"
+#include "hub_log.h"
+
+#define ORCH_LOG(fmt, ...) do { \
+    if (g_log_level >= LOG_LVL_DEFAULT || g_dry_run) { \
+        printf("[*] " fmt "\n", ##__VA_ARGS__); \
+        fflush(stdout); \
+    } \
+} while (0)
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -228,8 +236,7 @@ static void orch_check_current_known(void) {
     if (strcmp(cur, ORCH_POWEROFF_ID) == 0 || activity_known(cur)) return;
     pthread_mutex_lock(&g_act_lock);
     if (!orch_is_busy() && strcmp(g_current_act, cur) == 0) {
-        printf("[!] Orch: activity %s is no longer configured, now PowerOff\n", cur);
-        fflush(stdout);
+        HUB_LOG_WARN("Orch: activity %s is no longer configured, now PowerOff", cur);
         snprintf(g_current_act, sizeof(g_current_act), "%s", ORCH_POWEROFF_ID);
         save_current_activity(g_current_act); /* writes /tmp/current_activity too */
         set_state(ORCH_STATE_IDLE);
@@ -265,7 +272,7 @@ int orch_init(void) {
     /* The saved activity may no longer exist (deleted, or a restored configuration without it):
      * staying "running" in it left a power off with nothing to send */
     if (!activity_known(g_current_act)) {
-        printf("[!] Orch: saved activity %s is not configured, starting as PowerOff\n", g_current_act);
+        HUB_LOG_WARN("Orch: saved activity %s is not configured, starting as PowerOff", g_current_act);
         snprintf(g_current_act, sizeof(g_current_act), "%s", ORCH_POWEROFF_ID);
     }
     write_activity_mirror(g_current_act);
@@ -357,15 +364,14 @@ static void orch_start_queued(void) {
     snprintf(cur, sizeof(cur), "%s", g_current_act);
     pthread_mutex_unlock(&g_act_lock);
     if (strcmp(next, cur) == 0) {
-        printf("[*] Orch: queued request %s is the activity reached, nothing to do\n", next);
+        ORCH_LOG("Orch: queued request %s is the activity reached, nothing to do", next);
         pthread_mutex_lock(&g_act_lock);
         g_queued_act[0] = '\0';
         set_state(g_state); /* publishes the emptied queue */
         pthread_mutex_unlock(&g_act_lock);
         return;
     }
-    printf("[*] Orch: starting the queued request %s\n", next);
-    fflush(stdout);
+    ORCH_LOG("Orch: starting the queued request %s", next);
 #ifdef TEST_HARNESS
     /* widens the hand-off, so test_update_activity_guard.py sees a reader inside it */
     const char *d = getenv("HARMONY_TEST_HANDOFF_DELAY_MS");
@@ -527,15 +533,14 @@ static size_t orch_take_pending_tail(orch_step_t *out, size_t max) {
     }
     for (size_t i = 0; i < cnt; i++) {
         if (!g_bg_queue[idx[i]].executed) {
-            printf("[!] Orch: no room for the tail step '%s' of the last switch, dropped\n",
-                   g_bg_queue[idx[i]].step.description);
+            HUB_LOG_WARN("Orch: no room for the tail step '%s' of the last switch, dropped",
+                     g_bg_queue[idx[i]].step.description);
             g_bg_queue[idx[i]].executed = 1;
         }
     }
     pthread_mutex_unlock(&g_bg_lock);
     if (n > 0) {
-        printf("[*] Orch: %zu tail step(s) of the last switch go out before the new one\n", n);
-        fflush(stdout);
+        ORCH_LOG("Orch: %zu tail step(s) of the last switch go out before the new one", n);
     }
     return n;
 }
@@ -552,8 +557,7 @@ static hw_hold_t g_held[ORCH_MAX_HOLDS];
 static void hold_release(void) {
     for (int i = 0; i < ORCH_MAX_HOLDS; i++) {
         if (!g_held[i].active) continue;
-        printf("[*] Orch: release held '%s' (device '%s')\n", g_held[i].command, g_held[i].target);
-        fflush(stdout);
+        ORCH_LOG("Orch: release held '%s' (device '%s')", g_held[i].command, g_held[i].target);
         hw_hold_release(&g_held[i]);
     }
 }
@@ -568,9 +572,8 @@ static void hold_release_other_bt(const orch_step_t *step) {
     for (int i = 0; i < ORCH_MAX_HOLDS; i++) {
         if (!g_held[i].active || strcmp(g_held[i].target, step->device_id) == 0 ||
             !hw_device_command_is_bt(g_held[i].target, g_held[i].match_mode, g_held[i].command)) continue;
-        printf("[*] Orch: release held '%s' (device '%s'): Bluetooth holds one key\n", g_held[i].command,
+        ORCH_LOG("Orch: release held '%s' (device '%s'): Bluetooth holds one key", g_held[i].command,
                g_held[i].target);
-        fflush(stdout);
         hw_hold_release(&g_held[i]);
     }
 }
@@ -591,8 +594,7 @@ static int hold_press(const orch_step_t *step) {
         }
     }
     uint32_t hold = hw_hold_clamp_ms((long)step->hold_ms);
-    printf("[*] Orch: hold '%s' (device '%s') for %u ms\n", step->command_name, step->device_id, hold);
-    fflush(stdout);
+    ORCH_LOG("Orch: hold '%s' (device '%s') for %u ms", step->command_name, step->device_id, hold);
     return hw_hold_press(slot, step->device_id, 0, step->command_name, hold, get_now_ms()); /* id or name, as a tap */
 }
 
@@ -617,8 +619,7 @@ static int hold_service(uint64_t now) {
             holding = 1;
         } else {
             released = 1;
-            printf("[*] Orch: release held '%s' (device '%s')\n", cmd, dev);
-            fflush(stdout);
+            ORCH_LOG("Orch: release held '%s' (device '%s')", cmd, dev);
         }
     }
     if (released && !holding && g_queue_len == 0 && g_bg_len == 0) {
@@ -697,13 +698,11 @@ static int execute_step(const orch_step_t *step) {
     }
     if (rc == HW_ERR_QUEUE_FULL) {
         /* called from orch_tick under the queue lock, which every write of g_target_act holds */
-        printf("[!] Orch: activity '%s' step '%s' lost: the HTTP/TCP send queue is full (device '%s', command '%s')\n",
-               g_target_act, step->description, step->device_id, step->command_name);
-        fflush(stdout);
+        HUB_LOG_WARN("Orch: activity '%s' step '%s' lost: the HTTP/TCP send queue is full (device '%s', command '%s')",
+                 g_target_act, step->description, step->device_id, step->command_name);
     } else if (rc != 0) {
-        printf("[!] Orch: step '%s' not sent (device '%s', command '%s', result %d)\n", step->description,
-               step->device_id, step->command_name, rc);
-        fflush(stdout);
+        HUB_LOG_WARN("Orch: step '%s' not sent (device '%s', command '%s', result %d)", step->description,
+                 step->device_id, step->command_name, rc);
         if (rc > 0) rc = -rc;
     }
     return rc;
@@ -759,8 +758,7 @@ static int orch_tick_locked(void) {
             }
             pthread_mutex_unlock(&g_bg_lock);
             if (!found) break;
-            printf("[*] Orch bg step %zu/%zu: %s (type=%d)\n", pos + 1, len, due.description, due.type);
-            fflush(stdout);
+            ORCH_LOG("Orch bg step %zu/%zu: %s (type=%d)", pos + 1, len, due.description, due.type);
             uint64_t start = get_now_ms();
             int due_rc = execute_step(&due);
             /* A held step's key goes down later than planned by how late the loop reached the step
@@ -836,9 +834,8 @@ static int orch_tick_locked(void) {
             g_next_deadline_ms = now;
             return 1;
         } else {
-            printf("[*] Orch step %zu/%zu: %s (type=%d, delay=%ums)\n",
+            ORCH_LOG("Orch step %zu/%zu: %s (type=%d, delay=%ums)",
                    g_current_step + 1, g_queue_len, step->description, step->type, step->delay_ms);
-            fflush(stdout);
         }
         int step_rc = execute_step(step);
         if (step_rc != 0) g_failed_steps++;
@@ -882,8 +879,7 @@ static int orch_tick_locked(void) {
         g_progress_cb(reached, reached_state, 0, 0, "Transition completed", 0, g_failed_steps, g_cb_user_data);
     }
     if (g_failed_steps > 0) {
-        printf("[!] Orch: %d step(s) of the switch to %s could not be sent\n", g_failed_steps, reached);
-        fflush(stdout);
+        HUB_LOG_WARN("Orch: %d step(s) of the switch to %s could not be sent", g_failed_steps, reached);
     }
     if (g_recheck_current && g_bg_len == 0) {
         g_recheck_current = 0;
@@ -1051,8 +1047,7 @@ static int switch_activity_locked(const char *target_activity_id, int dry_run,
         clear_activity_target();
         set_state(off ? ORCH_STATE_IDLE : ORCH_STATE_RUNNING);
         pthread_mutex_unlock(&g_act_lock);
-        printf("[*] Orch: %s is the current activity, nothing to do\n", target_activity_id);
-        fflush(stdout);
+        ORCH_LOG("Orch: %s is the current activity, nothing to do", target_activity_id);
         if (g_progress_cb) {
             g_progress_cb(target_activity_id, g_state, 0, 0, "Transition completed", 0, 0, g_cb_user_data);
         }

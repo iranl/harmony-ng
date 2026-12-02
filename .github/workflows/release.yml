@@ -313,6 +313,10 @@ jobs:
       KVER: '6.18.65'
     steps:
       - uses: actions/checkout@v7
+        with:
+          # the image time stamps are the last commit of the Hub system's sources
+          # (SOURCE_DATE_EPOCH in build/build_kernel6.sh): a shallow clone would give HEAD's
+          fetch-depth: 0
       - name: Set up Python
         uses: actions/setup-python@v7
         with:

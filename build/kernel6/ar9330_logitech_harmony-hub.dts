@@ -215,10 +215,10 @@
 		ready-gpios = <&gpio 6 GPIO_ACTIVE_HIGH>;
 		interrupt-parent = <&gpio>;
 		interrupts = <14 IRQ_TYPE_LEVEL_HIGH>;
-		/* /dev/rffw (the CC2544's flash, 8051 debug interface): debug data is the ready
-		 * line, debug clock the interrupt line. GPIO 15 resets the CC2544; the stock module
-		 * held it high, and the CSR8811 Bluetooth needs it high too ("Initialization timed
-		 * out" from bccmd otherwise): the driver drives it high at probe. */
+		/* dc: the interrupt line as a GPIO, whose level the interrupt thread reads. GPIO 15
+		 * resets the CC2544; the stock module held it high, and the CSR8811 Bluetooth needs
+		 * it high too ("Initialization timed out" from bccmd otherwise): the driver drives it
+		 * high at probe. */
 		dc-gpios = <&gpio 14 GPIO_ACTIVE_HIGH>;
 		reset-gpios = <&gpio 15 GPIO_ACTIVE_LOW>;
 	};

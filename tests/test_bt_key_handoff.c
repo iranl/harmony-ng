@@ -22,6 +22,7 @@
 #include "../payload/source/orchestrator.h"
 #include "../payload/source/hub_events.h"
 #include "../payload/source/net_action.h"
+int g_log_level = 3; /* hub_log.h: every line, as before the levels */
 
 
 #define PIPE_PATH "/tmp/bthid_input"
