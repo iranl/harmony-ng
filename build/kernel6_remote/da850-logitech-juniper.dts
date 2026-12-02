@@ -119,9 +119,9 @@
 };
 
 /*
- * cpufreq stays off until the TPS6507x core supply is described: the CPU keeps
- * the 456 MHz U-Boot sets (the stock kernel also ran at 456 MHz, governor
- * performance).
+ * No cpufreq: the CPU keeps the 300 MHz U-Boot sets. The stock kernel had cpufreq with
+ * 300 MHz as its maximum (300/200/96 MHz, no voltage scaling), governor performance, and
+ * the stock firmware never changed it: the same 300 MHz.
  */
 
 &pmx_core {
@@ -139,7 +139,9 @@
 			0x04 0x00000088 0xffffffff
 			0x08 0x02100008 0xffffffff
 			0x0c 0x00000000 0xffffffff
-			0x10 0x10222200 0xffffffff
+			/* PINMUX4[3:0] = 4: ECAP2_APWM2, as the stock board code sets it (no
+			 * driver uses eCAP2, the pin is its capture input) */
+			0x10 0x10222204 0xffffffff
 			0x14 0x11110180 0xffffffff
 			0x18 0x00000000 0xffffffff
 			0x1c 0x00118111 0xffffffff
