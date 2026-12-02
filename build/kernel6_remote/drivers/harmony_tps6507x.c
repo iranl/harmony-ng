@@ -347,6 +347,8 @@ static int tps_probe(struct i2c_client *client)
 
 	/* stock probe: running voltages, CHGCONFIG3 bits 6:5 = 10, INT bit 7 */
 	mutex_lock(&t->lock);
+	if (!tps_read(t, REG_DCDC3_HIGH, &v) && v != 0x17)	/* the CPU runs 456 MHz by now */
+		dev_info(dev, "core supply DCDC3 was 0x%02x, now 0x17 (1.3 V)\n", v);
 	ret = tps_write(t, REG_LDO2, 0x53) ?: tps_write(t, REG_DCDC3_HIGH, 0x17) ?:
 	      tps_read(t, REG_CHGCONFIG3, &v) ?: tps_write(t, REG_CHGCONFIG3, (v & ~0x60) | 0x40) ?:
 	      tps_read(t, REG_INT, &v) ?: tps_write(t, REG_INT, v | 0x80);

@@ -119,13 +119,19 @@
 };
 
 /*
- * No cpufreq: the CPU keeps the 300 MHz U-Boot sets (PLL0 PLLM x25, POSTDIV /2, PLLDIV6 /1).
- * The stock kernel ran faster: its juniper board init stores 456000 in da850_max_speed, so
- * cpufreq (OPPs 456/408/372/300/200/96 MHz, no voltage scaling, governor performance) went to
- * 456 MHz at boot. Not done here yet: a PLL0 change moves every PLL0 SYSCLK, and SYSCLK3
- * clocks the NAND (EMIFA, A2CR timings are cycle counts for U-Boot's 25 MHz), so it needs
- * SYSCLK3 re-divided (456/19 = 24 MHz) and a check on the remote.
+ * CPU at 456 MHz, as stock: its juniper board init stores 456000 in da850_max_speed and
+ * cpufreq (governor performance, no voltage scaling) went there at boot and stayed. U-Boot
+ * leaves 300 MHz (PLL0 PLLM x25, POSTDIV /2). Patch 0006 sets these rates once, before any
+ * peripheral driver probes (no cpufreq): PLL0 x19, POSTDIV /1, so the other SYSCLKs move by
+ * the same 456/300, all within their limits for this rate. SYSCLK3 clocks the NAND (EMIFA):
+ * U-Boot's A2CR timings are cycle counts for its 25 MHz, so SYSCLK3 goes to /19 = 24 MHz. The
+ * core supply for 456 MHz, 1.3 V (TPS6507x DCDC3), is what the stock driver and
+ * harmony_tps6507x set.
  */
+&cpu {
+	assigned-clocks = <&pll0_sysclk 6>, <&pll0_sysclk 3>;	/* the ARM clock first */
+	assigned-clock-rates = <456000000>, <24000000>;
+};
 
 &pmx_core {
 	status = "okay";
