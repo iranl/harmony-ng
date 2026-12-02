@@ -2265,4 +2265,13 @@ export default {
     "tpl_field_invalid": "Valor no válido: {field}",
     "tpl_hub_refused": "El Hub ha rechazado el dispositivo: comprueba la dirección y el puerto.",
     "tpl_created": "Dispositivo creado desde la plantilla",
+    "map_action_sleep_timer": "Temporizador de apagado",
+    "sleep_timer_minutes_lbl": "Apagar la actividad después de:",
+    "sleep_timer_cancel_opt": "Cancelar el temporizador",
+    "sleep_timer_minutes_opt": "{n} min",
+    "sleep_timer_hours_opt": "{n} h",
+    "sleep_timer_dev_opt": "Temporizador de apagado",
+    "sleep_timer_left": "Apagado: faltan {n} min",
+    "sleep_timer_failed": "Temporizador no establecido: {error}",
+    "sleep_timer_menu_opt": "Abrir la pantalla del temporizador",
 };

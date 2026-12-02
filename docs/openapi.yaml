@@ -1744,6 +1744,67 @@ paths:
         '500':
           description: The transition could not be built
 
+  /api/sleep-timer:
+    get:
+      tags:
+        - Activities
+      summary: Sleep timer state
+      description: |
+        The activity sleep timer (issue #338): the Hub powers off the running activity when it runs out, as POST /api/poweroff does. One timer per Hub, in RAM only (a restart clears it). It belongs to the activity running when it was set and is cancelled when that activity is stopped or another one is started. `activity`, `minutes`, `endsAt` (Unix time) and `remainingS` are null while no timer runs. Also pushed as the `sleep_timer` WebSocket event and the retained MQTT `<base>/sleep_timer`.
+      responses:
+        '200':
+          description: The timer's state
+          content:
+            application/json:
+              examples:
+                running:
+                  value: {active: true, activity: "1", minutes: 30, endsAt: 1796031000, remainingS: 1712}
+                none:
+                  value: {active: false, activity: null, minutes: null, endsAt: null, remainingS: null}
+    post:
+      tags:
+        - Activities
+      summary: Start or cancel the sleep timer
+      description: Starts the sleep timer for the running activity, or replaces the deadline of the one that runs. `minutes` 0 cancels it. Open to the user role, as POST /api/poweroff.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [minutes]
+              properties:
+                minutes:
+                  type: integer
+                  minimum: 0
+                  maximum: 240
+                  description: 1 to 240 starts the timer, 0 cancels it
+                activity:
+                  type: string
+                  description: Optional. The activity the caller showed (a remote's Sleep Timer screen); the start is refused with 409 unless the Hub is in, or going to, that activity
+            example:
+              minutes: 30
+      responses:
+        '200':
+          description: The timer's state after the change (as GET)
+        '400':
+          description: minutes missing, not a whole number, or outside 0..240
+        '409':
+          description: No activity running, the running one is being stopped, or (with `activity`) the Hub is no longer in that activity ("that activity is no longer running")
+          content:
+            application/json:
+              example:
+                ok: false
+                error: "no activity running"
+    delete:
+      tags:
+        - Activities
+      summary: Cancel the sleep timer
+      description: Cancels the timer when one runs. Open to the user role.
+      responses:
+        '200':
+          description: The timer's state (inactive)
+
   /api/activity-cancel:
     post:
       tags:

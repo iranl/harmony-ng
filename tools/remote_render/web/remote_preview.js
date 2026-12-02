@@ -85,7 +85,9 @@ export function writeRemoteConfig(module, { activities = [], devices = [], remot
         // the stock icon the Hub sends for an on-screen button (RF_MSG_BUTTON_ICON); a custom one
         // is not known here (see above), so that button shows its label's fallback
         const iconId = b.icon ? stockIconId(module, String(b.icon), '') : 0;
-        buttons.push({ ctx: ctx.slice(0, 9), label: String(b.label || 'Button').slice(0, 12), ctype: 1, atype: 1, bidx: i++,
+        // a Sleep Timer button without minutes opens the remote's Sleep Timer screen (issue #338)
+        const atype = b.action === 'sleep_timer' && b.minutes === undefined ? 5 : 1;
+        buttons.push({ ctx: ctx.slice(0, 9), label: String(b.label || 'Button').slice(0, 12), ctype: 1, atype, bidx: i++,
           ...(iconId ? { icon_id: iconId } : {}) });
       }
       continue;
@@ -99,6 +101,7 @@ export function writeRemoteConfig(module, { activities = [], devices = [], remot
       let target = ctx;
       if (b.action === 'activity_start') { atype = 2; target = String(b.activityId || ctx); }
       if (b.action === 'activity_stop') { atype = 3; target = '-1'; }
+      if (b.action === 'sleep_timer' && b.minutes === undefined) atype = 5;
       buttons.push({ ctx: target.slice(0, 9), label: name.slice(0, 12), ctype: 0, atype, bidx: i++ });
     }
   }

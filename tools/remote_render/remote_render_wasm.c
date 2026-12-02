@@ -52,7 +52,7 @@ EMSCRIPTEN_KEEPALIVE
 const char *er_hit(int x, int y) {
     static char hit[48];
     hit[0] = '\0';
-    if (g_menu_open || g_key_hint_pending || g_link_panel_open || ui_help_active() || g_is_syncing_config) return hit;
+    if (g_menu_open || g_key_hint_pending || g_link_panel_open || ui_help_active() || ui_sleep_active() || g_is_syncing_config) return hit;
     int dev = -1;
     if (g_current_view == VIEW_ACTIVITIES) {
         dev = home_card_device_at(y);

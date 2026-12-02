@@ -654,6 +654,7 @@ int http_auth_is_user_role_permitted(const char *method, const char *clean_path)
             strcmp(clean_path, "/api/icons/archive") == 0 ||
             strcmp(clean_path, "/api/custom-icons") == 0 ||
             strcmp(clean_path, "/api/ui-remote-layout") == 0 ||
+            strcmp(clean_path, "/api/sleep-timer") == 0 ||
             /* a remote's key layers: hub_rf routes GET only, so no HEAD */
             (strcmp(clean_path, "/api/rf/layer") == 0 && strcmp(method, "GET") == 0) ||
             strcmp(clean_path, "/assets/icons.tar.gz") == 0 ||
@@ -670,6 +671,11 @@ int http_auth_is_user_role_permitted(const char *method, const char *clean_path)
         return 1;
     }
 
+    /* Control: cancelling the sleep timer, like stopping an activity */
+    if (strcmp(method, "DELETE") == 0 && strcmp(clean_path, "/api/sleep-timer") == 0) {
+        return 1;
+    }
+
     /* Control only: start and stop activities, send stored or raw commands and keys. Saving
      * commands (commands-batch), broadcasting progress frames (activity-progress) and every
      * other route need the admin role. */
@@ -679,6 +685,7 @@ int http_auth_is_user_role_permitted(const char *method, const char *clean_path)
             strcmp(clean_path, "/api/activity-start") == 0 ||
             strcmp(clean_path, "/api/activity-stop") == 0 ||
             strcmp(clean_path, "/api/poweroff") == 0 ||
+            strcmp(clean_path, "/api/sleep-timer") == 0 || /* start or cancel the sleep timer */
             strcmp(clean_path, "/api/activity-cancel") == 0 ||
             strcmp(clean_path, "/api/ir-send") == 0 ||
             strcmp(clean_path, "/api/ir-raw") == 0 ||

@@ -1431,6 +1431,40 @@ Executes exit sequences for running devices and transitions to idle (`-1`).
   runs a dry run answers `409` (`"busy"`).
 - **Error `500`**: `{"ok": false, "error": "Could not build the transition"}`.
 
+### 4.4a Sleep Timer
+#### `GET`, `POST` or `DELETE /api/sleep-timer`
+The Hub powers off the running activity when the timer runs out, as the stock firmware's Sleep
+did: at the end it runs the same power off as 4.4. One timer per Hub, in RAM only (a reboot or a
+daemon restart clears it). It belongs to the activity that runs when it is set (during a switch,
+the activity being started), and is cancelled when that activity is stopped or another one is
+started, by anyone, as soon as that switch begins. A timer that runs out while the Hub is leaving
+its activity, or with another activity queued, powers nothing off.
+- `POST {"minutes": 30}`: 1 to 240 starts it, or replaces the deadline of the one that runs;
+  `{"minutes": 0}` cancels it. `DELETE` cancels it too. `POST` and `DELETE` are open to the user
+  role (11), as 4.4. An optional `"activity": "1"` names the activity the caller showed (a remote's
+  Sleep Timer screen sends it): the start is refused with `409` unless the Hub is in, or going to,
+  that activity, so a screen opened before someone switched activities never times another one.
+- **Response `200 OK`** (also the answer of `GET`), the state after the change:
+  ```json
+  {"active": true, "activity": "1", "minutes": 30, "endsAt": 1796031000, "remainingS": 1800}
+  ```
+  While no timer runs: `{"active": false, "activity": null, "minutes": null, "endsAt": null,
+  "remainingS": null}`. `endsAt` is a Unix time in seconds.
+- **Error `400`**: `minutes` missing, not a whole number, or outside 0..240.
+- **Error `409`**: no activity runs, or the running one is being stopped; or, with `activity`, the
+  Hub is no longer in that activity (`"that activity is no longer running"`).
+- On a remote (7.6), a key or an activity's screen button bound to `{"action": "sleep_timer"}`
+  opens the remote's Sleep Timer screen (durations, Cancel, the time left; see
+  docs/HARMONY_RF_PROTOCOL.md, `RF_MSG_SLEEP_REQUEST`). With `"minutes": N` it starts the timer
+  directly (`0` cancels it), also on remotes without that screen. `minutes` is a whole number
+  0..240 or a string holding one; any other value (`null`, `"abc"`, `500`) counts as no
+  `minutes`, so a binding never cancels the timer by mistake. The legacy web UI offers it as
+  "Sleep Timer" in the key editor and as the "Sleep Timer" target of a screen button, and next
+  to Power Off in its activity bar: a list of durations while an activity runs, the time left
+  while a timer runs.
+- Every change is a `sleep_timer` event (10.13e) and the retained MQTT `<base>/sleep_timer`;
+  `<base>/sleep_timer/set` (8.1) starts or cancels it.
+
 ### 4.5 Reset Interlock / Cancel Activity
 #### `POST /api/activity-cancel` or `POST /api/interlock-reset` or `POST /api/activity-reset`
 Forcibly clears stuck orchestrator step queues: the steps not sent yet and the queued request (4.3)
@@ -2447,6 +2481,7 @@ Returns physical button and screen mappings for the remote in the slot (1 to 6).
 - **File Persistence**: Slot N (1 to 6) uses `/data/harmony/remote_slot<N>_map.json`. Only `POST /api/rf-mapping-copy` falls back to the old name `/data/harmony/elite_remote_map.json` when slot 1's file is missing.
 - **Remote Model Awareness**: Mappings apply to any paired remote in that slot: a Harmony touchscreen remote (Elite, Ultimate), Harmony Companion, or Harmony Smart Control.
 - **Which mapping a key uses**: the running activity's entry under `activities`. A key that activity does not map, or any key while nothing runs, uses the `"-1"` entry, then `"default"`, then the map's only activity when the map has exactly one. With several activities and neither `"-1"` nor `"default"`, the key is not sent. The "only activity" counts the non-empty entries in the map. A `"-1"` or `"default"` entry, or a key binding, that is not an object (`null` in a hand-edited map) binds nothing and ends the search. This also covers `activity_start` bindings: a Companion or Smart Control activity key bound in one activity's entry starts nothing from Off or from the other activities; put keys meant for every activity and for Off under `"-1"`. `PowerOffActivity` is handled before the map and always works. A key pressed while the remote browses a device uses that device's entry under `devices`, then the device command with the button's name.
+- **Sleep timer binding**: a key, or an entry of an activity's `screen_buttons`, bound as `{"action": "sleep_timer"}` opens the remote's Sleep Timer screen, where the user picks a duration or Cancel (4.4a); on a remote without that screen the press does nothing. `{"action": "sleep_timer", "minutes": 30}` starts the timer for the running activity directly on the press, `"minutes": 0` cancels it. A screen button bound this way has a `label` and an `icon` like the others, and no `deviceId` or `command`.
 
 #### `POST /api/rf-mapping-save?slot={1..6}`
 Saves button assignments for the specified slot. The body must be one JSON object of less than 262144 bytes (256 KB): `400` otherwise, `413` when larger; the stored mapping is then kept.
@@ -2612,6 +2647,7 @@ and `ts` as on the WebSocket (10.8 to 10.13); `hub` and `config` carry `ts` only
 | `<base>/progress` | no | 0 | `activity_progress` (10.9) |
 | `<base>/bt` | yes | 1 | `bt_status` (10.11) |
 | `<base>/rf` | yes | 1 | `rf_status` (10.12) |
+| `<base>/sleep_timer` | yes | 1 | `sleep_timer` (10.13e): the sleep timer's state (4.4a), `active` false when none runs; published with the current state at every connect and `sync`, so a restart replaces an old `active: true` |
 | `<base>/config` | yes | 1 | `{"type":"config","files":{mtimes},"inventory_version":"<8 hex>","ts"}` |
 | `<base>/inventory/index` | yes | 1 | `{"type":"inventory_index","inventory_version","devices":[{"id","name","deviceType","manufacturer","model"}],"activities":[{"id","name","activityType","order"}]}` |
 | `<base>/inventory/<deviceId>` | yes | 1 | `{"type":"inventory_device","id","name","deviceType","manufacturer","model","controlPort","commands":["PowerToggle", ...]}` (names only); split into `<deviceId>/<n>` with `part`/`parts` when a device does not fit one packet |
@@ -2647,6 +2683,7 @@ These are aliases of the command channel for existing automations and for the di
 | `<base>/command/<device>/<command>` | any | one command to the device (id or name); a payload that is a plain integer is the command's `value` (plugin commands) |
 | `<base>/sync` | any | republishes every retained topic and the discovery entities |
 | `<base>/remote/<n>/sleep`, `<base>/remote/sleep` (slot 1) | any | `rf_sleep` |
+| `<base>/sleep_timer/set` | minutes, `1`..`240`, or `0` | starts the sleep timer for the running activity (4.4a), `0` cancels it |
 | `harmony/ir/pronto` | a Pronto hex code | sends it on every IR port once |
 
 They answer nothing on `cmd/response`; use `<base>/cmd` for acknowledged commands.
@@ -3425,6 +3462,19 @@ kept separately for the snapshot. On MQTT the change shows as a new retained `<b
  "update_error": "[-] Update refused: no valid release signature. Nothing was changed."}
 {"type": "update_state", "seq": 61, "ts": 1762387330, "updating": true, "update_state": "restarting",
  "update_run": "b3d9e4a1-7c2f-4e8b-a650-2f9d1c7e5b08", "update_target": "2.4.0"}
+```
+
+#### 10.13e Sleep Timer
+The sleep timer (4.4a) changed: the state of `GET /api/sleep-timer` and a `reason`: `started`
+(also a new start that replaces the deadline), `cancelled`, `activity_changed` (its activity was
+stopped or another one started), `warning` (once, 60 s before the end of a timer longer than a
+minute) or `expired` (the power off follows). The snapshot (10.14) carries the current state as
+`sleep_timer`.
+```json
+{"type": "sleep_timer", "seq": 70, "ts": 1796029200, "active": true, "activity": "1",
+ "minutes": 30, "endsAt": 1796031000, "remainingS": 1800, "reason": "started"}
+{"type": "sleep_timer", "seq": 84, "ts": 1796031000, "active": false, "activity": null,
+ "minutes": null, "endsAt": null, "remainingS": null, "reason": "expired"}
 ```
 
 #### 10.13a MQTT Status
