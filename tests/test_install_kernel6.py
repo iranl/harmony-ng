@@ -96,10 +96,30 @@ class StockHubWithoutHarmonyNG(unittest.TestCase):
             for p in ("/usr/bin/hal", "/usr/bin/watchdog", "/opt/luaworks/luaworks"):
                 (r / "mnt/data" / p[1:]).parent.mkdir(parents=True, exist_ok=True)
                 (r / "mnt/data" / p[1:]).write_text("copy")
-            cmd = ik.STOCK_COPIES_RM.replace('"/mnt/data$p"', f'"{r}/mnt/data$p"').replace('rm -f "$p"', f'rm -f "{r}$p"')
+            cmd = (ik.STOCK_COPIES_RM.replace('"/mnt/data$p"', f'"{r}/mnt/data$p"')
+                   .replace("'/mnt/data/", f"'{r}/mnt/data/")
+                   .replace('rm -f "$p"', f'rm -f "{r}$p"'))
             subprocess.run(["sh", "-c", cmd], check=True)
             left = sorted(str(f.relative_to(r)) for f in r.rglob("*") if f.is_file() and "mnt" not in f.parts)
             self.assertEqual(left, ["usr/bin/dbus-daemon", "usr/bin/lua", "usr/sbin/bluetoothd"])
+
+    def test_stock_copies_removed_when_upper_hidden(self):
+        # /mnt/data is in /proc/mounts on some stock Hubs but inaccessible from the running root:
+        # non-executable copies in the merged root are removed; executable stock originals stay
+        import subprocess
+        with tempfile.TemporaryDirectory() as d:
+            r = pathlib.Path(d)
+            for p, mode in (("/usr/bin/hal", 0o644), ("/usr/sbin/bluetoothd", 0o644),
+                            ("/usr/bin/dbus-daemon", 0o755), ("/usr/bin/watchdog", 0o644),
+                            ("/opt/luaworks/luaworks", 0o755), ("/usr/bin/lua", 0o644)):
+                (r / p[1:]).parent.mkdir(parents=True, exist_ok=True)
+                (r / p[1:]).write_text("merged view")
+                (r / p[1:]).chmod(mode)
+            cmd = (ik.STOCK_COPIES_RM.replace("'/mnt/data/", f"'{r}/mnt/data/")
+                   .replace('"$p"', f'"{r}$p"'))
+            subprocess.run(["sh", "-c", cmd], check=True)
+            left = sorted(str(f.relative_to(r)) for f in r.rglob("*") if f.is_file())
+            self.assertEqual(left, ["opt/luaworks/luaworks", "usr/bin/dbus-daemon", "usr/bin/lua"])
 
     def test_switch_removes_the_stock_copies_with_the_old_binaries(self):
         # from_stock passes the copies' removal to make_room, after the backup and the stop
@@ -165,9 +185,10 @@ class LocalHub:
             return self.free() if callable(self.free) else self.free + "\n"
         if remote.startswith("walk()"):
             env = dict(os.environ, PATH=f"{self.bin}:{os.environ['PATH']}")
-            return subprocess.run(["sh", "-c", remote.replace("'/data/", f"'{self.root}/data/")
-                                   .replace("'/mnt/", f"'{self.root}/mnt/")],
-                                  capture_output=True, text=True, env=env, check=False).stdout
+            cmd = remote
+            for prefix in ("/data/", "/mnt/", "/usr/", "/opt/"):
+                cmd = cmd.replace(f"'{prefix}", f"'{self.root}{prefix}")
+            return subprocess.run(["sh", "-c", cmd], capture_output=True, text=True, env=env, check=False).stdout
         return ""
 
     def push(self, local, remote):
@@ -240,6 +261,27 @@ class RoomCheck(unittest.TestCase):
             self.assertEqual(inst.from_stock_room(), 3256)
             for p in ("usr/bin/hal", "usr/sbin/bluetoothd", "usr/bin/dbus-daemon"):
                 (root / "mnt/data" / p).unlink()
+            with self.assertRaises(SystemExit) as ctx:
+                inst.from_stock_room()
+            self.assertIn("Nothing was changed", str(ctx.exception))
+
+    def test_stock_copies_counted_when_upper_hidden(self):
+        # /mnt/data is inaccessible from the running root: non-executable copies in the merged
+        # root count, executable stock originals (never chmod -x) do not
+        with tempfile.TemporaryDirectory() as d:
+            root = pathlib.Path(d)
+            v3_data_tree(root)
+            for p, kb in (("usr/bin/hal", 355), ("usr/sbin/bluetoothd", 476), ("usr/bin/dbus-daemon", 468),
+                          ("usr/bin/watchdog", 7), ("opt/luaworks/luaworks", 3)):
+                (root / p).parent.mkdir(parents=True, exist_ok=True)
+                (root / p).write_bytes(b"c" * kb * 1024)
+                (root / p).chmod(0o644)
+            (root / "harmony-hub-rootfs.sqfs").write_bytes(b"R" * (3000 * 1024))
+            inst = ik.Installer(LocalHub(root, free="2100"), root, root, None, root / "bk")
+            inst.rescue_bb = None
+            self.assertEqual(inst.from_stock_room(), 3256)
+            for p in ("usr/bin/hal", "usr/sbin/bluetoothd", "usr/bin/dbus-daemon"):
+                (root / p).chmod(0o755)
             with self.assertRaises(SystemExit) as ctx:
                 inst.from_stock_room()
             self.assertIn("Nothing was changed", str(ctx.exception))
