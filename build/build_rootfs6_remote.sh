@@ -71,6 +71,8 @@ EOF
 tr -d '\r' < "$SRC/rcS" > etc/init.d/rcS
 tr -d '\r' < "$SRC/usb_gadget.sh" > etc/usb_gadget.sh
 chmod 755 etc/init.d/rcS etc/usb_gadget.sh
+# remote_ui stops and restarts the USB network on cable unplug and plug with the stock usbeth
+ln -s ../../etc/usb_gadget.sh usr/bin/usbeth
 
 # kernel modules
 tar -xzf "$OUT/kernel6-remote-modules.tgz" -C lib/modules

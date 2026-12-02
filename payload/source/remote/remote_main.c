@@ -508,7 +508,7 @@ int main(int argc, char **argv) {
         }
         uint64_t standby_s = (s_last_blank_time_ms > 0) ? (get_boot_ms() - s_last_blank_time_ms) / 1000 : 0;
         bool is_docked = is_remote_docked();
-        bool allow_gyro_wake = !is_docked;
+        bool allow_gyro_wake = remote_gyro_wake_allowed();
         if (g_gyro_fd >= 0 && !g_screen_on && g_gyro_enabled && allow_gyro_wake) {
             FD_SET(g_gyro_fd, &rfds);
             if (g_gyro_fd > max_fd) max_fd = g_gyro_fd;
@@ -1023,8 +1023,7 @@ int main(int argc, char **argv) {
         if (g_gyro_fd >= 0 && FD_ISSET(g_gyro_fd, &rfds)) {
             struct input_event ev[16];
             ssize_t n = read(g_gyro_fd, ev, sizeof(ev));
-            bool is_docked = is_remote_docked();
-            bool allow_gyro_wake = !is_docked;
+            bool allow_gyro_wake = remote_gyro_wake_allowed();
             if (n > 0 && !g_screen_on && g_gyro_enabled && allow_gyro_wake) {
                 log_power_debug("[*] Accelerometer INT1 motion interrupt, waking display\n");
                 reset_idle_timer(); /* wakes and redraws; no second fb_set_blank(false) */

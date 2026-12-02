@@ -86,6 +86,13 @@ bool is_remote_docked(void) {
             g_battery_info.charging);
 }
 
+/* Pickup wake stays on with the remote on a PC's USB port (it is used there); on the cradle or a
+ * wall charger (USB charge port) the remote is put down, so the accelerometer does not wake it */
+bool remote_gyro_wake_allowed(void) {
+    const char *ps = g_battery_info.powersource;
+    return strcmp(ps, "cradle") != 0 && strcmp(ps, "wall_adapter") != 0 && strcmp(ps, "usb_charge") != 0;
+}
+
 bool remote_on_external_power(void) {
     char psrc[16] = {0};
     FILE *fp = fopen("/sys/bus/i2c/devices/1-0048/tps6507x-juniper/powersource", "r");
@@ -347,7 +354,9 @@ void start_usbeth_and_dropbear(void) {
     system("chmod -x /usr/bin/usbhid 2>/dev/null; killall -9 usbhid 2>/dev/null; "
            "if [ ! -d /sys/class/net/usb0 ]; then /usr/bin/usbeth start 2>/dev/null & fi; "
            "if ! pidof dropbear >/dev/null 2>&1 && ! pidof dropbearmulti >/dev/null 2>&1; then "
-           "/data/dropbear -R -p 0.0.0.0:22 2>/dev/null || /data/dropbear -R -B 2>/dev/null || true & fi");
+           /* the Linux 6.18 root file system (it has /etc/usb_gadget.sh) ships its own dropbear */
+           "if [ -x /etc/usb_gadget.sh ]; then /usr/sbin/dropbear -R -p 22 2>/dev/null & else "
+           "/data/dropbear -R -p 0.0.0.0:22 2>/dev/null || /data/dropbear -R -B 2>/dev/null || true & fi; fi");
     log_power_debug("[+] USB Ethernet and Dropbear started.\n");
 }
 

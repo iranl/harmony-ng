@@ -12,6 +12,7 @@ extern char g_timezone_str[64];
 
 void set_backlight_level(int level);
 bool is_remote_docked(void);
+bool remote_gyro_wake_allowed(void);
 /* The power source read now (cradle or USB), for the reboot decision: is_remote_docked() also
  * counts the debounced charging flag, which stays set for seconds after the remote leaves the
  * cradle, and a reboot on battery switches the remote off */
