@@ -1,12 +1,16 @@
 # Activity transitions as a state machine
 
-Design document, version 0.3 (2026-12-02). Status: proposal for roadmap phase 3 (task 3.1),
+Design document, version 0.4 (2026-12-02). Status: proposal for roadmap phase 3 (task 3.1),
 not implemented. Device names used as examples (a TV, a streamer, a soundbar) stand for any
 device of that transport.
 
 Roadmap tasks covered: 3.2 (sections 3, 4), 3.3 (8), 3.4 to 3.6 (5), 3.7 (9), 3.8 and 3.9 (10),
 3.10 and 3.11 (11, 13), 3.12 (11); 4.1 and 4.2 use 5.1 and 9; Home Assistant commands (4.3 to 4.6,
 discussion #351) use the step contract of section 4 and the rules of 7.
+
+Changes in 0.4: state reports always name a Hub device (5.1): a Home Assistant entity exported
+to the Hub becomes a Hub device of its own (discussion #351), so the catalog key case is gone;
+the `level` field stays.
 
 Changes in 0.3: brought up to date with main 4.x (plugins, HTTP and TCP devices, the activity
 request queue of #105, the Bluetooth power-off and wake rules of #104, Linux 6.18); Home
@@ -135,21 +139,21 @@ not for keystrokes, which stay `sent` or `acked`.
 ### 5.1 Device state reports
 
 A reporter (the Home Assistant integration, a plugin) sends the state of the devices it knows.
-Each entry names either a Hub device (`device`) or, for a Home Assistant entity exported to the
-Hub without being a Hub device (roadmap 4.3), its catalog key (`key`):
+A Home Assistant entity exported to the Hub is a Hub device of its own (roadmap 4.3 and 4.4), so
+every entry names a Hub device:
 
 ```json
 {"reporter": "ha", "session": "5f1c", "seq": 17,
  "states": [
    {"device": "3", "available": true, "power": "on", "input": "HDMI 2",
     "volume": 0.35, "muted": false, "playing": "playing", "app": "Netflix"},
-   {"key": "light.living", "available": true, "power": "on", "level": 0.5}
+   {"device": "12", "available": true, "power": "on", "level": 0.5}
  ]}
 ```
 
 | Field | Values | Used by |
 |---|---|---|
-| `device` or `key` | Hub device id, or catalog key (an opaque string chosen by the integration) | all |
+| `device` | Hub device id | all |
 | `available` | bool: the reporter can see the device | machine, UIs |
 | `power` | `on`, `off`, `unknown` | machine, UIs |
 | `input` | the device's input name as configured on the Hub, or null | machine, UIs |
@@ -164,7 +168,8 @@ tells reporters the Hub accepts reports.
 
 The mapping from an entity's own vocabulary to these fields is the reporter's job (for a media
 player, `standby` is `off`, `idle`, `playing` and `paused` are `on`). The Hub does not interpret
-entity ids, platforms or service names: a catalog key is only a name for the entry.
+entity ids, platforms or service names: it only keeps which catalog entry each Hub device came
+from, and the integration reports state by Hub device.
 
 ### 5.2 Rules for reported state
 
