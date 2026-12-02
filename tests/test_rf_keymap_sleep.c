@@ -17,6 +17,8 @@
 
 #include "rf_keymap.h"
 
+int g_log_level = 3; /* hub_log.h: every line, as rf_keymap.c logs with RF_LOG */
+
 volatile bool g_running = true;
 uint64_t get_monotonic_ms(void) { return 0; }
 void mark_remote_slot_active(uint8_t slot) { (void)slot; }
