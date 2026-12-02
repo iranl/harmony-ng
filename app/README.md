@@ -1,0 +1,99 @@
+# Harmony-NG app tools (`hng-core` and `hng`)
+
+Rust workspace for the device tools of the Harmony-NG app: the library
+`hng-core` and the command-line tool `hng`. It is milestone M0 of
+[`docs/APP_TOOLS_DESIGN.md`](../docs/APP_TOOLS_DESIGN.md): the workspace, the
+error and output contract, and the command-line skeleton are in place; the
+device modules are empty stubs until their port from the Python tools.
+
+## Crates
+
+| Path | Crate | What it is |
+|---|---|---|
+| `core/` | `hng-core` (lib `hng_core`) | Shared library: stable errors and exit codes, plain-text/JSON output, version information. Stub modules for `usb`, `ssh`, `release`, `steps`, `hub`, `remote` and `stock_fw`. |
+| `cli/` | `hng` | Command-line front end. |
+
+The web UI (`app/ui`) is built separately, and the desktop and mobile shell
+will come later; this workspace only contains the library and the CLI.
+
+## Requirements
+
+Stable Rust, version 1.85 or newer (`rust-version` in `Cargo.toml`).
+
+## Build and test
+
+From this directory:
+
+```sh
+cargo build
+cargo test
+cargo clippy --all-targets -- -D warnings
+cargo fmt --check
+cargo build --release -p hng
+```
+
+`app/target/` is ignored by git. The binary is `target/release/hng`.
+
+## Version stamp
+
+`hng version` prints the crate version and the `git describe` value recorded
+when `hng-core` was built, for example `v4.0.0-37-gd396d570`; it prints
+`unknown` when git is unavailable. The stamp names the commit that was built,
+not the state of the working tree: uncommitted changes are not recorded. The
+build script records which git state it saw (HEAD, the refs, packed refs) and
+reruns when that state moves, so a new commit or tag is picked up by the next
+build.
+
+A packager building from an archive can skip git by setting
+`HNG_GIT_DESCRIBE_OVERRIDE`:
+
+```sh
+HNG_GIT_DESCRIBE_OVERRIDE=v4.0.0 cargo build --release -p hng
+```
+
+## Command-line tool
+
+Plain text goes to stdout, JSON with the global `--json` flag, errors go to
+stderr.
+
+```sh
+hng --version
+hng version
+hng --json version
+hng hub status --usb
+hng hub status --ip 192.168.1.10
+```
+
+`hng hub status` parses its options but is not implemented yet: it exits with
+code 3 and says so. With `--json` the error is one JSON object on stderr:
+
+```json
+{"kind":"not_implemented","message":"not implemented yet: hub status over USB","exit_code":3}
+```
+
+`hng hub status --usb --ip <addr>` is rejected by the argument parser (exit
+code 2).
+
+## Exit codes
+
+The table is stable for scripts; it is also documented in `core/src/error.rs`.
+
+| Code | Meaning |
+|---:|---|
+| 0 | Success |
+| 2 | Invalid arguments |
+| 3 | Not implemented yet |
+| 4 | I/O failure |
+| 5 | Output serialization failure |
+
+Code 1 is deliberately unused so that a missing feature and a bad invocation
+stay distinguishable.
+
+## CI
+
+`../.github/workflows/app-rust.yml` runs formatting, clippy, tests and the release
+build of `hng` on Linux, macOS and Windows when the workspace changes, and
+uploads the binary as an artifact.
+
+See [`docs/APP_TOOLS_DESIGN.md`](../docs/APP_TOOLS_DESIGN.md) for the
+architecture, the milestones M0 to M5 and the Python tools being ported.

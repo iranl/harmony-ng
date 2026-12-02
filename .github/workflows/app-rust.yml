@@ -1,0 +1,57 @@
+name: App Rust
+
+# The Rust workspace behind the desktop app and the hng command-line tool.
+# Runs only when the workspace, one of its crates or this workflow changes.
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'app/Cargo.toml'
+      - 'app/Cargo.lock'
+      - 'app/core/**'
+      - 'app/cli/**'
+      - '.github/workflows/app-rust.yml'
+  pull_request:
+    branches: [ main ]
+    paths:
+      - 'app/Cargo.toml'
+      - 'app/Cargo.lock'
+      - 'app/core/**'
+      - 'app/cli/**'
+      - '.github/workflows/app-rust.yml'
+
+jobs:
+  test-app:
+    name: App Rust (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ ubuntu-latest, macos-latest, windows-latest ]
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v7
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: app
+      - name: Check formatting
+        run: cargo fmt --check
+      - name: Run clippy
+        run: cargo clippy --all-targets -- -D warnings
+      - name: Run tests
+        run: cargo test
+      - name: Build hng
+        run: cargo build --release -p hng
+      - name: Upload hng
+        uses: actions/upload-artifact@v7
+        with:
+          name: hng-${{ matrix.os }}
+          path: app/target/release/hng${{ runner.os == 'Windows' && '.exe' || '' }}
+          if-no-files-found: error

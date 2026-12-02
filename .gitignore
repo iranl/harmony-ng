@@ -5,6 +5,8 @@ AGENTS.md
 !.agents/rules/
 # web UI build output (android-app/dist, frontend/dist)
 dist/
+# Rust workspace build output
+app/target/
 # local work folders at the top of the checkout only: a source folder with one of these
 # names deeper in the tree (src/data/, tests/fixtures/data/, docs/release/) must not vanish
 /artifacts/
