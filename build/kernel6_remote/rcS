@@ -7,6 +7,8 @@
 # stock-era keys, then /data/init.sh (remote_ui and its supervisor) as the stock rcS.local did.
 #
 # /mnt/data/kernel6/no-ui  present: no remote_ui (SSH and the serial console only)
+# /mnt/data/kernel6/boot-logo  the start-up logo: "wordmark" (also when the file is missing),
+#                          "mark" or "none" (/usr/share/boot-logo/, remote/boot-logo in the repo)
 D=/mnt/data
 up() { echo "rcS: [$(cut -d' ' -f1 /proc/uptime) s] $*"; }
 
@@ -33,6 +35,15 @@ for m in harmony_msp430 harmony_lis3dh harmony_clearpad harmony_tps6507x harmony
          harmony_drv2605 harmony_cc2544 harmony_ili9340 tilcdc; do
     modprobe $m 2>/dev/null || echo "rcS: $m did not load"
 done
+# the Harmony-NG logo until remote_ui draws (the stock logo before it is U-Boot's)
+logo=$(cat $D/kernel6/boot-logo 2>/dev/null); logo=${logo:-wordmark}
+logo_at=
+if [ -f /usr/share/boot-logo/$logo.rgb565 ]; then
+    # no blinking text cursor of the frame buffer console over it
+    echo 0 > /sys/class/graphics/fbcon/cursor_blink 2>/dev/null
+    printf '\033[?25l' > /dev/tty1 2>/dev/null
+    cat /usr/share/boot-logo/$logo.rgb565 > /dev/fb0 2>/dev/null && logo_at=$(cut -d' ' -f1 /proc/uptime)
+fi
 hwclock -s 2>/dev/null
 up "drivers loaded"
 
@@ -41,6 +52,8 @@ sh /etc/usb_gadget.sh start && up "USB network 192.168.2.1"
 dropbear -R -p 22 && up "SSH"
 
 if [ ! -f $D/kernel6/no-ui ] && [ -x /data/init.sh ]; then
+    # the logo stays at least 4 s (remote_ui draws over it at once)
+    [ -n "$logo_at" ] && sleep $(awk -v t="$logo_at" '{ d = t + 4 - $1; print (d > 0 ? d : 0) }' /proc/uptime)
     /data/init.sh start &
     up "remote_ui started"
 fi

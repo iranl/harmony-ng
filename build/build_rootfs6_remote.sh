@@ -73,6 +73,11 @@ tr -d '\r' < "$SRC/usb_gadget.sh" > etc/usb_gadget.sh
 chmod 755 etc/init.d/rcS etc/usb_gadget.sh
 # remote_ui stops and restarts the USB network on cable unplug and plug with the stock usbeth
 ln -s ../../etc/usb_gadget.sh usr/bin/usbeth
+# start-up logos (rcS picks one, /mnt/data/kernel6/boot-logo)
+mkdir -p usr/share/boot-logo
+for l in wordmark mark; do
+    cp "$REPO_ROOT/remote/boot-logo/harmony-ng-boot-$l.rgb565" usr/share/boot-logo/$l.rgb565
+done
 
 # kernel modules
 tar -xzf "$OUT/kernel6-remote-modules.tgz" -C lib/modules
