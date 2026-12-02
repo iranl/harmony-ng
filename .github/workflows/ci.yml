@@ -134,9 +134,9 @@ jobs:
           echo "a75aeb0f82eaeaf1989a7dfdf80219486b5ed1470c29c6f253fbcf824922c29f  $RUNNER_TEMP/toolchain.tar.bz2" | sha256sum -c -
           tar -xjf "$RUNNER_TEMP/toolchain.tar.bz2" -C build/toolchains/
       - name: Remote kernel (uImage size checked against the stock volume)
-        run: WORK="$RUNNER_TEMP/kwork-remote" ./build/build_kernel6_remote.sh
+        run: WORK="$RUNNER_TEMP/kwork-remote" bash build/build_kernel6_remote.sh
       - name: Hub kernel
-        run: WORK="$RUNNER_TEMP/kwork-hub" ./build/build_kernel6.sh
+        run: WORK="$RUNNER_TEMP/kwork-hub" bash build/build_kernel6.sh
 
   build-remote:
     name: Compile Remote ARM Binaries
