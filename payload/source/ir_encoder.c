@@ -1,4 +1,5 @@
 #include "ir_encoder.h"
+#include "ir_protocols_gen.h"
 
 #include <ctype.h>
 #include <stdio.h>
@@ -248,7 +249,7 @@ static void timings_add(uint32_t *t, size_t *n, int is_mark, uint32_t us) {
     if (*n == 0 && !is_mark) return;
     if (*n > 0 && (((*n - 1) % 2 == 0) == (is_mark != 0))) {
         t[*n - 1] += us;
-    } else {
+    } else if (*n < 1024) {
         t[(*n)++] = us;
     }
 }
@@ -345,54 +346,113 @@ int ir_encode_raw(uint32_t freq_hz, const uint32_t *timings_us, size_t count,
     return ir_encode_sequences(freq_hz, timings_us, count, timings_us, count, min_repeats, out_buf, out_len);
 }
 
-typedef struct {
-    const char *name;
-    uint32_t carrier_hz;
-    const int32_t *header;
-    size_t header_len;
-    int bits;
-    int zero_mark_first; /* 1: 0 = mark,space; 0: 0 = space,mark */
-    uint32_t mark_us;
-    uint32_t space_us;
-    uint32_t trailer_space_us;
-    uint32_t total_us;
-} biphase_proto_t;
-
-static const int32_t sky28_hdr[] = { 2650, -910, 430, -460, 430, -460, 430, -890, 430, -890, 875 };
-static const int32_t ms30_hdr[]  = { 2632, -900, 441, -443, 441, -439, 441, -887, 441, -879, 1323, -889, 441 };
-static const int32_t ms36_hdr[]  = { 2795, -270, 303 };
-static const int32_t ms29_hdr[]  = { 2794, -268, 294, -317, 294, -317, 294, -317, 611, -294 };
-
-static const biphase_proto_t biphase_protos[] = {
-    { "Sky 28 Bit",         36000, sky28_hdr, sizeof(sky28_hdr) / sizeof(sky28_hdr[0]), 28, 1, 430, 460,     0, 150500 },
-    { "Microsoft 30 Bit",   36200, ms30_hdr,  sizeof(ms30_hdr) / sizeof(ms30_hdr[0]),   30, 1, 441, 446,     0, 105850 },
-    { "Microsoft 36 Bit",   36000, ms36_hdr,  sizeof(ms36_hdr) / sizeof(ms36_hdr[0]),   36, 0, 303, 310, 74500,      0 },
-    { "MicrosoftV2 29 Bit", 36000, ms29_hdr,  sizeof(ms29_hdr) / sizeof(ms29_hdr[0]),   29, 0, 294, 317, 75838,      0 },
-    { "Microsoft 29 Bit",   36000, ms29_hdr,  sizeof(ms29_hdr) / sizeof(ms29_hdr[0]),   29, 0, 294, 317, 11000,      0 },
-};
-
-static const biphase_proto_t *find_biphase_proto(const char *proto) {
-    for (size_t i = 0; i < sizeof(biphase_protos) / sizeof(biphase_protos[0]); i++) {
-        if (strstr(proto, biphase_protos[i].name)) return &biphase_protos[i];
-    }
-    return NULL;
+static int proto_def_cmp(const void *key, const void *elem) {
+    return strcasecmp((const char *)key, ((const ir_proto_def_t *)elem)->name);
 }
 
-static void encode_biphase_proto(const biphase_proto_t *p, const char *hex,
-                                 uint32_t *timings, size_t *timing_count) {
-    uint64_t val = strtoull(hex, NULL, 16);
-    for (size_t i = 0; i < p->header_len; i++) {
-        int32_t d = p->header[i];
-        timings_add(timings, timing_count, d > 0, (uint32_t)(d > 0 ? d : -d));
+static const ir_proto_def_t *find_ir_proto_def(const char *proto) {
+    return (const ir_proto_def_t *)bsearch(proto, ir_proto_table, IR_PROTO_TABLE_LEN,
+                                           sizeof(ir_proto_table[0]), proto_def_cmp);
+}
+
+static int hex_nibble(char c) {
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+    return -1;
+}
+
+static void emit_atom_slice(uint32_t *t, size_t *n, ir_atom_slice_t sl) {
+    for (uint8_t i = 0; i < sl.len; i++) {
+        int32_t d = ir_atom_pool[sl.off + i];
+        timings_add(t, n, d > 0, (uint32_t)(d > 0 ? d : -d));
     }
-    for (int b = p->bits - 1; b >= 0; b--) {
-        int one = (int)((val >> b) & 1);
-        int mark_first = p->zero_mark_first ? !one : one;
-        timings_add(timings, timing_count, mark_first, mark_first ? p->mark_us : p->space_us);
-        timings_add(timings, timing_count, !mark_first, mark_first ? p->space_us : p->mark_us);
+}
+
+/* Encodes one sequence (Start or Repeat) of a protocol definition using '_'-separated
+ * hex chunks from hex_str (one chunk per IRSegment; extra IRSegments stop if out of chunks). */
+static int encode_proto_seq(uint16_t step_off, uint8_t step_len, const char *hex_str,
+                            uint32_t *timings, size_t *timing_count) {
+    if (step_len == 0) return 0;
+    const char *cursor = hex_str ? hex_str : "";
+    int ir_idx = 0;
+
+    for (uint8_t i = 0; i < step_len; i++) {
+        ir_seq_step_t st = ir_seq_steps[step_off + i];
+        if (!st.is_ir) {
+            emit_atom_slice(timings, timing_count, ir_code_segs[st.idx]);
+            continue;
+        }
+        /* Extract next '_'-separated chunk */
+        while (*cursor == '_') cursor++;
+        if (!*cursor) {
+            if (ir_idx == 0) return -3;
+            break;
+        }
+        const char *end = strchr(cursor, '_');
+        size_t clen = end ? (size_t)(end - cursor) : strlen(cursor);
+        const char *digits = cursor;
+        size_t dlen = clen;
+        for (size_t k = 0; k < clen; k++) {
+            if (cursor[k] == 'x' || cursor[k] == 'X') {
+                digits = cursor + k + 1;
+                dlen = clen - (k + 1);
+                break;
+            }
+        }
+        cursor = end ? end + 1 : cursor + clen;
+
+        /* Trim to valid hex digits */
+        size_t hex_len = 0;
+        while (hex_len < dlen && hex_nibble(digits[hex_len]) >= 0) hex_len++;
+        if (hex_len == 0) return -3;
+
+        const ir_ir_seg_t *seg = &ir_ir_segs[st.idx];
+        uint32_t seg_start_us = timings_sum(timings, *timing_count);
+        emit_atom_slice(timings, timing_count, (ir_atom_slice_t){ seg->hdr_off, seg->hdr_len });
+        for (int sym = (int)seg->num_syms - 1; sym >= 0; sym--) {
+            uint32_t sym_val = 0;
+            for (int b = (int)seg->bits_per_sym - 1; b >= 0; b--) {
+                size_t bit_idx = (size_t)sym * seg->bits_per_sym + (size_t)b;
+                size_t nib_from_right = bit_idx / 4;
+                int bit_in_nib = (int)(bit_idx % 4);
+                int bit = 0;
+                if (nib_from_right < hex_len) {
+                    int nib = hex_nibble(digits[hex_len - 1 - nib_from_right]);
+                    bit = (nib >> bit_in_nib) & 1;
+                }
+                sym_val = (sym_val << 1) | (uint32_t)bit;
+            }
+            emit_atom_slice(timings, timing_count, ir_bit_encs[seg->enc_off + sym_val]);
+        }
+        emit_atom_slice(timings, timing_count, (ir_atom_slice_t){ seg->trl_off, seg->trl_len });
+        if (seg->total_us) timings_pad_to(timings, timing_count, seg_start_us, seg->total_us);
+        ir_idx++;
     }
-    if (p->trailer_space_us) timings_add(timings, timing_count, 0, p->trailer_space_us);
-    if (p->total_us) timings_pad_to(timings, timing_count, 0, p->total_us);
+    return 0;
+}
+
+static int encode_proto_def(const ir_proto_def_t *p, const char *start_hex, const char *repeat_hex,
+                            const char *fallback_hex, uint8_t repeats,
+                            uint8_t **out_buf, size_t *out_len) {
+    uint32_t start_t[1024], rep_t[1024];
+    size_t start_n = 0, rep_n = 0;
+
+    if (p->start_len > 0) {
+        const char *sh = (start_hex && start_hex[0]) ? start_hex : fallback_hex;
+        if (encode_proto_seq(p->start_off, p->start_len, sh, start_t, &start_n) != 0) return -3;
+    }
+    if (p->repeat_len > 0) {
+        const char *rh = (repeat_hex && repeat_hex[0]) ? repeat_hex : fallback_hex;
+        if (encode_proto_seq(p->repeat_off, p->repeat_len, rh, rep_t, &rep_n) != 0) return -3;
+    }
+
+    if (start_n > 0 && rep_n > 0) {
+        return ir_encode_sequences(p->carrier_hz, start_t, start_n, rep_t, rep_n, repeats, out_buf, out_len);
+    }
+    if (start_n > 0) return ir_encode_raw(p->carrier_hz, start_t, start_n, repeats, out_buf, out_len);
+    if (rep_n > 0) return ir_encode_raw(p->carrier_hz, rep_t, rep_n, repeats, out_buf, out_len);
+    return -3;
 }
 
 /* Protocols the NEC encoder below is meant for. "Toshiba 32 Bit" is what the IR
@@ -484,9 +544,11 @@ int ir_encode_harmony_keycode_toggle(const char *keycode, uint8_t min_repeats, i
 
     char proto[128] = {0};
     char hex[256] = {0};
+    char start_hex[256] = {0};
+    char repeat_hex[256] = {0};
     uint8_t parsed_repeats = min_repeats;
 
-    /* Check for Harmony protocol format: G:<Proto>:()(<HexCode>)():[Repeats] */
+    /* Check for Harmony protocol format: G:<Proto>:(start)(repeat)(finish):[Repeats] */
     if (strncmp(keycode, "G:", 2) == 0) {
         const char *p1 = keycode + 2;
         const char *p2 = strchr(p1, ':');
@@ -496,19 +558,19 @@ int ir_encode_harmony_keycode_toggle(const char *keycode, uint8_t min_repeats, i
         strncpy(proto, p1, proto_len);
 
         const char *open_p = strchr(p2, '(');
-        if (open_p) {
-            /* May have multiple sets of parens e.g. ()(0x...)(), find the one with hex */
-            while (open_p) {
-                const char *close_p = strchr(open_p, ')');
-                if (!close_p) break;
-                if (close_p > open_p + 1) {
-                    size_t hex_len = close_p - (open_p + 1);
-                    if (hex_len >= sizeof(hex)) return -2; /* was cut and sent as another code */
-                    strncpy(hex, open_p + 1, hex_len);
-                    break;
-                }
-                open_p = strchr(close_p + 1, '(');
+        int grp = 0;
+        while (open_p) {
+            const char *close_p = strchr(open_p, ')');
+            if (!close_p) break;
+            if (close_p > open_p + 1) {
+                size_t hex_len = (size_t)(close_p - (open_p + 1));
+                if (hex_len >= sizeof(hex)) return -2; /* was cut and sent as another code */
+                if (!hex[0]) memcpy(hex, open_p + 1, hex_len);
+                if (grp == 0) memcpy(start_hex, open_p + 1, hex_len);
+                else if (grp == 1) memcpy(repeat_hex, open_p + 1, hex_len);
             }
+            grp++;
+            open_p = strchr(close_p + 1, '(');
         }
 
         /* Check for trailing repeat count e.g. :3 */
@@ -732,22 +794,6 @@ int ir_encode_harmony_keycode_toggle(const char *keycode, uint8_t min_repeats, i
         }
         const uint32_t repeat[] = { 9025, 2283, 525, 95419 };
         return ir_encode_sequences(carrier_hz, timings, timing_count, repeat, 4, parsed_repeats, out_buf, out_len);
-    } else if (find_biphase_proto(proto)) {
-        const biphase_proto_t *bp = find_biphase_proto(proto);
-        carrier_hz = bp->carrier_hz;
-        encode_biphase_proto(bp, hex, timings, &timing_count);
-    } else if (strstr(proto, "Logitech 24 Bit")) {
-        /* 38 kHz, 4000/4500 header, 24 bits MSB first (0 = 400/1000, 1 = 400/500), 400/50000 trailer */
-        carrier_hz = 38000;
-        unsigned long val = strtoul(hex, NULL, 16);
-        timings_add(timings, &timing_count, 1, 4000);
-        timings_add(timings, &timing_count, 0, 4500);
-        for (int b = 23; b >= 0; b--) {
-            timings_add(timings, &timing_count, 1, 400);
-            timings_add(timings, &timing_count, 0, ((val >> b) & 1) ? 500 : 1000);
-        }
-        timings_add(timings, &timing_count, 1, 400);
-        timings_add(timings, &timing_count, 0, 50000);
     } else if (strstr(proto, "RC5Ex")) {
         /* Philips RC5 extended ("0x<field,toggle,address>_1x<command,data>"): a start
          * mark, 7 bits, a 3.5 ms gap, then 12 bits padded to 95.7 ms */
@@ -796,13 +842,15 @@ int ir_encode_harmony_keycode_toggle(const char *keycode, uint8_t min_repeats, i
         }
         timings[timing_count++] = 560;
         timings[timing_count++] = 40000;
+    } else if (strstr(proto, "Roku IP")) {
+        fprintf(stderr, "[!] IR: 'Roku IP' is a network protocol, not IR (route via MQTT bridge to Home Assistant)\n");
+        return -5;
+    } else if (find_ir_proto_def(proto)) {
+        return encode_proto_def(find_ir_proto_def(proto), start_hex, repeat_hex, hex,
+                                parsed_repeats, out_buf, out_len);
     } else {
         /* No encoder for this protocol: an NEC frame built from its digits would be
          * a different code, so report the error instead of sending it */
-        if (strstr(proto, "Roku IP")) {
-            fprintf(stderr, "[!] IR: 'Roku IP' is a network protocol, not IR (route via MQTT bridge to Home Assistant)\n");
-            return -5;
-        }
         fprintf(stderr, "[!] IR: no encoder for protocol '%s', keycode not sent\n", proto);
         return -4;
     }

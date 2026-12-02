@@ -1,0 +1,213 @@
+#!/usr/bin/env python3
+"""Generate payload/source/ir_protocols_gen.h from logitech-harmony-ir-archive/protocols."""
+
+import glob
+import json
+import os
+import sys
+
+
+def atoms_to_ints(atoms):
+    out = []
+    for a in atoms or []:
+        v = int(a["Value"])
+        out.append(v if a["Type"] == 1 else -v)
+    return tuple(out)
+
+
+def main():
+    if len(sys.argv) != 3:
+        print(f"Usage: {sys.argv[0]} <protocols_dir> <out_header>", file=sys.stderr)
+        sys.exit(1)
+
+    pdir, out_path = sys.argv[1], sys.argv[2]
+
+    atom_pool = []
+    atom_slice_map = {}
+
+    def intern_atoms(seq):
+        seq = tuple(seq)
+        if not seq:
+            return (0, 0)
+        if seq in atom_slice_map:
+            return atom_slice_map[seq]
+        off = len(atom_pool)
+        atom_pool.extend(seq)
+        assert len(seq) <= 255, f"atom slice too long: {len(seq)}"
+        val = (off, len(seq))
+        atom_slice_map[seq] = val
+        return val
+
+    bit_encs = []
+    bit_enc_map = {}
+
+    def intern_bit_encs(slices):
+        key = tuple(slices)
+        if key in bit_enc_map:
+            return bit_enc_map[key]
+        off = len(bit_encs)
+        bit_encs.extend(key)
+        bit_enc_map[key] = off
+        return off
+
+    ir_segs = []
+    ir_seg_map = {}
+
+    def intern_ir_seg(seg):
+        hdr_off, hdr_len = intern_atoms(atoms_to_ints(seg.get("Header")))
+        trl_off, trl_len = intern_atoms(atoms_to_ints(seg.get("Trailer")))
+        pl = seg["Payload"]
+        et = pl["EncodingType"]
+        if et in (0, 1):
+            bps, n_sym_vals = 1, 2
+        elif et == 2:
+            bps, n_sym_vals = 2, 4
+        elif et == 3:
+            bps, n_sym_vals = 4, 16
+        else:
+            raise ValueError(f"Unsupported EncodingType {et} in {seg.get('Name')}")
+
+        by_bt = {e["BitType"]: intern_atoms(atoms_to_ints(e.get("Atoms"))) for e in pl["Encodings"]}
+        slices = [by_bt.get(i, (0, 0)) for i in range(n_sym_vals)]
+        enc_off = intern_bit_encs(slices)
+        num_syms = int(pl["NumberOfBits"])
+        total_us = int(seg.get("TotalLength") or 0)
+        rec = (hdr_off, hdr_len, trl_off, trl_len, enc_off, num_syms, bps, total_us)
+        if rec in ir_seg_map:
+            return ir_seg_map[rec]
+        idx = len(ir_segs)
+        ir_segs.append(rec)
+        ir_seg_map[rec] = idx
+        return idx
+
+    code_segs = []
+    code_seg_map = {}
+
+    def intern_code_seg(seg):
+        sl = intern_atoms(atoms_to_ints(seg.get("Atoms")))
+        if sl in code_seg_map:
+            return code_seg_map[sl]
+        idx = len(code_segs)
+        code_segs.append(sl)
+        code_seg_map[sl] = idx
+        return idx
+
+    seq_steps = []
+    seq_map = {}
+
+    def intern_seq(steps):
+        if not steps:
+            return (0, 0)
+        key = tuple(steps)
+        if key in seq_map:
+            return seq_map[key]
+        off = len(seq_steps)
+        seq_steps.extend(key)
+        assert len(key) <= 255
+        val = (off, len(key))
+        seq_map[key] = val
+        return val
+
+    protos = []
+    seen_names = set()
+
+    for path in sorted(glob.glob(os.path.join(pdir, "*.json"))):
+        if os.path.basename(path) == "index.json":
+            continue
+        with open(path, "r", encoding="utf-8") as fh:
+            raw = json.load(fh)
+        d = raw.get("definition") or raw
+        if d.get("__type") != "IrProtocol":
+            continue
+        name = d["Name"]
+        if name.lower() in seen_names:
+            continue
+        seen_names.add(name.lower())
+
+        ir_by_name = {s["Name"]: s for s in (d.get("IRSegments") or [])}
+        code_by_name = {s["Name"]: s for s in (d.get("CodeSegments") or [])}
+        kc = d.get("KeyCode") or {}
+
+        def compile_list(items):
+            steps = []
+            for item in items or []:
+                st = item["SegmentType"]
+                sn = item["SegmentName"]
+                if st == 1 and sn in ir_by_name:
+                    steps.append((1, intern_ir_seg(ir_by_name[sn])))
+                elif st == 0 and sn in code_by_name:
+                    steps.append((0, intern_code_seg(code_by_name[sn])))
+            return intern_seq(steps)
+
+        start_off, start_len = compile_list(kc.get("Start"))
+        rep_off, rep_len = compile_list(kc.get("Repeat"))
+        carrier = int(d.get("CarrierFrequency") or raw.get("carrierHz") or 38000)
+        protos.append((name, carrier, start_off, start_len, rep_off, rep_len))
+
+    protos.sort(key=lambda p: p[0].lower())
+
+    assert len(atom_pool) <= 65535, f"atom_pool overflow: {len(atom_pool)}"
+    assert len(bit_encs) <= 65535
+    assert len(ir_segs) <= 65535
+    assert len(code_segs) <= 65535
+    assert len(seq_steps) <= 65535
+
+    with open(out_path, "w", encoding="utf-8", newline="\n") as out:
+        out.write("/* Auto-generated from logitech-harmony-ir-archive/protocols by tools/gen_ir_protocols.py.\n")
+        out.write(f" * {len(protos)} IR protocols, {len(ir_segs)} IR segments, {len(atom_pool)} atoms. */\n")
+        out.write("#ifndef HARMONY_IR_PROTOCOLS_GEN_H\n")
+        out.write("#define HARMONY_IR_PROTOCOLS_GEN_H\n\n")
+        out.write("#include <stdint.h>\n\n")
+        out.write("typedef struct {\n    uint16_t off;\n    uint8_t len;\n} ir_atom_slice_t;\n\n")
+        out.write("typedef struct {\n"
+                  "    uint16_t hdr_off;\n    uint8_t hdr_len;\n"
+                  "    uint16_t trl_off;\n    uint8_t trl_len;\n"
+                  "    uint16_t enc_off;\n    uint16_t num_syms;\n"
+                  "    uint8_t bits_per_sym;\n    uint32_t total_us;\n"
+                  "} ir_ir_seg_t;\n\n")
+        out.write("typedef struct {\n    uint8_t is_ir;\n    uint16_t idx;\n} ir_seq_step_t;\n\n")
+        out.write("typedef struct {\n"
+                  "    const char *name;\n    uint32_t carrier_hz;\n"
+                  "    uint16_t start_off;\n    uint8_t start_len;\n"
+                  "    uint16_t repeat_off;\n    uint8_t repeat_len;\n"
+                  "} ir_proto_def_t;\n\n")
+
+        out.write("static const int32_t ir_atom_pool[] = {\n")
+        for i in range(0, len(atom_pool), 16):
+            out.write("    " + ", ".join(str(x) for x in atom_pool[i:i + 16]) + ",\n")
+        out.write("};\n\n")
+
+        out.write("static const ir_atom_slice_t ir_bit_encs[] = {\n")
+        for i in range(0, len(bit_encs), 8):
+            out.write("    " + ", ".join(f"{{{o},{l}}}" for o, l in bit_encs[i:i + 8]) + ",\n")
+        out.write("};\n\n")
+
+        out.write("static const ir_ir_seg_t ir_ir_segs[] = {\n")
+        for r in ir_segs:
+            out.write(f"    {{{r[0]},{r[1]},{r[2]},{r[3]},{r[4]},{r[5]},{r[6]},{r[7]}u}},\n")
+        out.write("};\n\n")
+
+        out.write("static const ir_atom_slice_t ir_code_segs[] = {\n")
+        for i in range(0, len(code_segs), 8):
+            out.write("    " + ", ".join(f"{{{o},{l}}}" for o, l in code_segs[i:i + 8]) + ",\n")
+        out.write("};\n\n")
+
+        out.write("static const ir_seq_step_t ir_seq_steps[] = {\n")
+        for i in range(0, len(seq_steps), 10):
+            out.write("    " + ", ".join(f"{{{t},{x}}}" for t, x in seq_steps[i:i + 10]) + ",\n")
+        out.write("};\n\n")
+
+        out.write("static const ir_proto_def_t ir_proto_table[] = {\n")
+        for name, carrier, so, sl, ro, rl in protos:
+            esc = name.replace("\\", "\\\\").replace('"', '\\"')
+            out.write(f'    {{"{esc}",{carrier}u,{so},{sl},{ro},{rl}}},\n')
+        out.write("};\n\n")
+        out.write("#define IR_PROTO_TABLE_LEN (sizeof(ir_proto_table) / sizeof(ir_proto_table[0]))\n\n")
+        out.write("#endif /* HARMONY_IR_PROTOCOLS_GEN_H */\n")
+
+    print(f"Generated {out_path}: {len(protos)} protocols, {len(ir_segs)} IR segs, "
+          f"{len(code_segs)} code segs, {len(atom_pool)} atoms, {len(bit_encs)} bit encs")
+
+
+if __name__ == "__main__":
+    main()
