@@ -1,6 +1,7 @@
 import { HarmonyClient } from '../api.js';
 import { getSavedHubs, saveHub, deleteHub, getActiveHub, setActiveHubId } from '../storage.js';
 import { RemoteEngine } from '../remote-engine.js';
+import { bindBtPagesToProfile, readBtPages } from './bt_pages_ui.js';
 import {
   getHarmonyManufacturers,
   searchHarmonyManufacturers,
@@ -696,9 +697,16 @@ export class HarmonyAppEventsNav extends HarmonyAppIconPicker {
     });
 
     // Bluetooth Host Pairing Controls on Device Setup
+    bindBtPagesToProfile(document.getElementById('curDevBtPairProfile'), document.getElementById('curDevBtPairPages'));
     document.getElementById('btnCurDevBtStartPair')?.addEventListener('click', async () => {
       const devId = this.selectedIrDeviceId;
       if (!devId) return;
+      const pairProfile = document.getElementById('curDevBtPairProfile')?.value || 'keyboard';
+      const pairPages = readBtPages(document.getElementById('curDevBtPairPages'));
+      if (pairProfile !== 'ps3' && !pairPages.length) {
+        showToast(t('bt_pages_none'), 'error');
+        return;
+      }
       const helpBox = document.getElementById('curDevBtPairHelp');
       const statusMsg = document.getElementById('curDevBtPairStatusMsg');
       const startBtn = document.getElementById('btnCurDevBtStartPair');
@@ -710,7 +718,7 @@ export class HarmonyAppEventsNav extends HarmonyAppIconPicker {
         const initialBtSt = await this.client.getBtStatus().catch(() => null);
         const initialHosts = new Set(((initialBtSt?.hosts) || []).map(h => (h.addr || '').toLowerCase()));
         const profile = document.getElementById('curDevBtPairProfile')?.value || 'keyboard';
-        await this.client.setBtPairing(true, 'Harmony Keyboard', devId, profile);
+        await this.client.setBtPairing(true, 'Harmony Keyboard', devId, profile, pairPages);
         if (profile === 'ps3') showToast(t('bt_discoverable_ps3'), 'success');
 
         // Start polling for pairing completion. The poll follows pairing mode (host.pairing): a PIN

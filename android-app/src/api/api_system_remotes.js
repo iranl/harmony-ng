@@ -3,6 +3,34 @@ import { HarmonyClientActivitiesDevices } from './api_activities_devices.js';
 import { createAppToken, revokeAppToken, loginFields, finishReplace } from '../app_token.js';
 import { saveHub, getSavedHubs } from '../storage.js';
 
+// POST /api/commands-batch takes a body of at most 64 KB (HTTP_BODY_MAX, http_server.c): a long
+// list (an air conditioner file has hundreds of codes) goes in pieces of about 60 KB. Stops at
+// the first piece the Hub refuses (also with an HTTP error, which request() throws); count is
+// what was saved before it, error the Hub's reason.
+export async function postBatchPieces(commands, post, limit = 60000) {
+  const enc = new TextEncoder();
+  const pieces = [];
+  let cur = [], size = 0;
+  for (const c of commands) {
+    const n = enc.encode(JSON.stringify(c)).length + 1;
+    if (cur.length && size + n > limit) { pieces.push(cur); cur = []; size = 0; }
+    cur.push(c);
+    size += n;
+  }
+  if (cur.length) pieces.push(cur);
+  let count = 0, res = { ok: true };
+  for (const piece of pieces) {
+    try {
+      res = await post(piece);
+    } catch (err) {
+      return { ok: false, count, error: err.message, status: err.status };
+    }
+    if (!res || !res.ok) return { ...(res || {}), ok: false, count };
+    count += Number(res.count) || piece.length;
+  }
+  return { ...res, ok: true, count };
+}
+
 export class HarmonyClientSystemRemotes extends HarmonyClientActivitiesDevices {
   /* Homatics B25 / Physical BT Remote Mapping */
   async getRemoteMappings() {
@@ -162,11 +190,9 @@ export class HarmonyClientSystemRemotes extends HarmonyClientActivitiesDevices {
   }
 
   async saveBatchCommands(deviceId, commands) {
-    const list = (commands || []).map(c => this.withCommandTransport({ ...c, deviceId }));
-    return this.postJson('/api/commands-batch', {
-      deviceId: String(deviceId),
-      commands: list.map(({ deviceId: _d, ...c }) => c)
-    });
+    const list = (commands || []).map(c => this.withCommandTransport({ ...c, deviceId }))
+      .map(({ deviceId: _d, ...c }) => c);
+    return postBatchPieces(list, cmds => this.postJson('/api/commands-batch', { deviceId: String(deviceId), commands: cmds }));
   }
 
   /* Bulk IR Lab */

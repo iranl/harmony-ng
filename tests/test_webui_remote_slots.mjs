@@ -3,6 +3,7 @@
 //   alias the device has (Back is not taken by an Exit command listed before it)
 // - both UIs: a remote without a screen (Companion, Smart Control) cannot pick a device, so the
 //   editor offers no per-device bindings for it
+// - both UIs: Clear Map empties the editor only; the Hub keeps its map until a save
 // Runs in Node with a stand-in DOM and a stubbed fetch: no browser, no Hub.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -129,6 +130,81 @@ await t.check('new UI: no device bindings for a remote without a screen', async 
   editor.setScreenless(false);
   assert.ok(ctxValues().includes('d:7'));
   editor.element.remove();
+});
+
+await t.check('legacy UI: Clear Map empties the editor copy only, Save All writes it', async () => {
+  const html = readFileSync(new URL('../android-app/index.html', import.meta.url), 'utf8');
+  assert.match(html, /id="remoteClearMapBtn"/);
+  assert.match(html, /id="b25ClearMapBtn"/);
+  const app = legacyApp();
+  app.selectedRemoteSlot = 2;
+  app.remoteMapData = { activities: { '5': { Select: { command: 'Select', deviceId: '7' } } }, devices: { '7': { Back: { command: 'Back' } } } };
+  app.updateRemoteButtonStates = () => {};
+  app.selectRemoteButton = () => {};
+  app.renderRemoteScreenButtons = () => {};
+  const posts = [];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (url, opts = {}) => {
+    if ((opts.method || 'GET') !== 'GET') posts.push({ path: String(url).replace(/^https?:\/\/[^/]+/, ''), body: opts.body });
+    return realFetch(url, opts);
+  };
+  try {
+    await app.clearAllRemoteMappings();
+    assert.deepEqual(app.remoteMapData, { activities: {}, devices: {} });
+    assert.equal(posts.length, 0, `clear sent ${JSON.stringify(posts)}`);
+    await app.saveAllRemoteMappings();
+    assert.equal(posts.length, 1);
+    assert.equal(posts[0].path, '/api/rf-mapping-save?slot=2');
+    assert.deepEqual(JSON.parse(posts[0].body), { activities: {}, devices: {} });
+
+    // Bluetooth remote: activities go, the remote's name, address and other fields stay
+    app.b25MapData = { remote: { name: 'B25', bdaddr: 'AA', extra: 1 }, activities: { '-1': { power: { command: 'X' } } } };
+    app.updateB25ButtonStates = () => {};
+    app.selectB25Button = () => {};
+    posts.length = 0;
+    await app.clearAllB25Mappings();
+    assert.equal(posts.length, 0);
+    assert.deepEqual(app.b25MapData, { remote: { name: 'B25', bdaddr: 'AA', extra: 1 }, activities: {} });
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});
+
+await t.check('new UI: Clear Map is a draft edit, Revert brings the map back', async () => {
+  const { confirm } = await import('../frontend/src/components/confirm.js');
+  const realAsk = confirm.ask;
+  confirm.ask = async () => true;
+  const realFetch = globalThis.fetch;
+  const posts = [];
+  globalThis.fetch = async (url, opts = {}) => {
+    const path = String(url).replace(/^https?:\/\/[^/]+/, '');
+    if ((opts.method || 'GET') !== 'GET') posts.push(path);
+    if (path.startsWith('/api/rf-mapping?')) {
+      return new Response(JSON.stringify({ activities: { '-1': { VolumeUp: { action: 'command', deviceId: '7', command: 'VolumeUp' } } }, devices: {} }), { status: 200 });
+    }
+    return realFetch(url, opts);
+  };
+  const editor = createButtonEditor();
+  body.appendChild(editor.element);
+  try {
+    await editor.load(1);
+    const badge = [...editor.element.querySelectorAll('.badge')].find(b => /Unsaved/.test(b.textContent));
+    const button = text => [...editor.element.querySelectorAll('button')].find(b => b.textContent === text);
+    const hereKeys = () => editor.element.querySelectorAll('.eb-key.eb-here').length;
+    assert.ok(hereKeys() > 0, 'the loaded map binds a key');
+    assert.equal(badge.style.display, 'none');
+    await button('Clear Map').click();
+    assert.equal(posts.length, 0, `clear sent ${posts}`);
+    assert.equal(hereKeys(), 0, 'no key bound after the clear');
+    assert.equal(badge.style.display, '', 'the clear is an unsaved change');
+    await button('Revert').click();
+    assert.equal(hereKeys() > 0, true, 'Revert loads the Hub map again');
+    assert.equal(badge.style.display, 'none');
+  } finally {
+    editor.element.remove();
+    confirm.ask = realAsk;
+    globalThis.fetch = realFetch;
+  }
 });
 
 console.warn = quietWarn;

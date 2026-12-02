@@ -1,5 +1,6 @@
 #define _GNU_SOURCE
 #include "hw_action.h"
+#include "hub_log.h"
 #include "cmd_range.h"
 #include "cmd_ir_alt.h"
 #include "resource_cache.h"
@@ -716,7 +717,7 @@ static void check_and_trigger_bt_reconnect_for_command(const cJSON *devs, const 
         /* config/devices.json is the only device-to-host mapping: without an address there,
          * bt_reconnect.sh and hub_btstack use the default host (bthid_host_target) */
 
-        printf("[*] BT reconnect trigger: device='%s' (id=%s, target=%s) delay=%ds dur=%ds (triggered by cmd='%s' on dev='%s' id='%s')\n",
+        HUB_LOG_DEV("BT reconnect trigger: device='%s' (id=%s, target=%s) delay=%ds dur=%ds (triggered by cmd='%s' on dev='%s' id='%s')",
                cur_name[0] ? cur_name : "BT-Device", cur_id,
                target_bdaddr[0] ? target_bdaddr : "auto",
                dly, dur, executed_cmd,
@@ -735,7 +736,7 @@ static void check_and_trigger_bt_reconnect_for_command(const cJSON *devs, const 
             system(sh_cmd);
         } else {
             if (target_bdaddr[0] && is_bt_device_connected(target_bdaddr)) {
-                printf("[*] BT device '%s' (%s) already connected, skipping immediate reconnect\n",
+                HUB_LOG_DEV("BT device '%s' (%s) already connected, skipping immediate reconnect",
                        cur_name[0] ? cur_name : "BT-Device", target_bdaddr);
             } else {
                 char cmd[128];

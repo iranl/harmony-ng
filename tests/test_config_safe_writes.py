@@ -131,8 +131,56 @@ def replaced_not_rewritten():
         check(leftovers(hub) == [], "no temporary file left", str(leftovers(hub)))
 
 
+def size_limit():
+    """A commands batch that takes devices.json to 1 MB or more (CONFIG_FILE_MAX_BYTES, the size
+    hub_rf, hub_btstack and the MQTT inventory still read) is refused with 413 and writes nothing;
+    under the limit it is saved. Above 4 MB the daemon itself started with no devices."""
+    print("[-] devices.json size limit")
+    code = "F9470" + "P1F4S1F4" * 1000  # about 9 KB a command
+    with HubHarness(port=PORT) as hub:
+        dev_path = os.path.join(hub.data_dir, "config", "devices.json")
+        before = read(dev_path)
+        st, r = hub.http_post("/api/commands-batch", {"deviceId": "1", "commands": [
+            {"name": "Big%d" % i, "raw": code} for i in range(5)]})
+        check(st == 200 and isinstance(r, dict) and r.get("count") == 5, "a batch under the limit is saved", "%s %s" % (st, r))
+        refused = 0
+        for n in range(30):   # 30 batches of 5 x 9 KB: past 1 MB
+            st, r = hub.http_post("/api/commands-batch", {"deviceId": "1", "commands": [
+                {"name": "More%d_%d" % (n, i), "raw": code} for i in range(5)]})
+            if st != 200:
+                refused = n
+                break
+        check(st == 413 and isinstance(r, dict) and r.get("ok") is False and r.get("count") == 0,
+              "the batch that would pass 1 MB answers 413, count 0", "%s %s" % (st, r))
+        size = os.path.getsize(dev_path)
+        check(refused > 0 and size < 1000000, "devices.json stays under 1 MB (%d bytes)" % size)
+        check(read(dev_path) != before, "the batches before it were saved")
+        # every other save says the same, not "flash full?" (hub_btstack drops a 413 link)
+        st, r = hub.http_post("/api/command-save", {"deviceId": "1", "name": "One more", "raw": code * 3})
+        check(st == 413 and isinstance(r, dict) and "1 MB" in str(r.get("error")),
+              "command-save past the limit answers 413 with the size text", "%s %s" % (st, r))
+        st, r = hub.http_get("/api/status")
+        check(st == 200 and isinstance(r, dict) and r.get("configMaxBytes") == 1000000 and
+              0 < r.get("devicesBytes", 0) <= size, "status reports devicesBytes and configMaxBytes", "%s" % r)
+        st, r = hub.http_post("/api/command-delete", {"deviceId": "1", "command": "Big0"})
+        check(st == 200 and isinstance(r, dict) and r.get("ok") is True, "a delete is saved", "%s %s" % (st, r))
+        devices = json.loads(read(dev_path))
+        big = {"devices": [{"id": "99", "name": "Big", "type": "IR",
+                            "commands": [{"name": "C%d" % i, "raw": code} for i in range(140)]}]}
+        st, r = hub.http_post("/import", {"target": "devices", "payload": big}, timeout=10.0)
+        check(st == 413 and json.loads(read(dev_path)) == devices,
+              "a restore past the limit answers 413 and writes nothing", "%s %s" % (st, r))
+        # about 560 KB as sent, but the Hub stores every code as keyCode and raw: over 1 MB
+        half = {"devices": [{"id": "99", "name": "Half", "type": "IR",
+                             "commands": [{"name": "C%d" % i, "raw": code} for i in range(70)]}]}
+        st, r = hub.http_post("/import", {"target": "devices", "payload": half}, timeout=10.0)
+        check(st == 413 and json.loads(read(dev_path)) == devices,
+              "a restore is measured as the Hub stores it (code twice), not as sent", "%s %s" % (st, r))
+
+
 def main():
     build_hub_daemon_test()
+    size_limit()
     with tempfile.TemporaryDirectory() as tmp:
         wrapper = os.path.join(tmp, "hub_daemon_fsize")
         with open(wrapper, "w") as f:

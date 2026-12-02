@@ -33,6 +33,31 @@ KERNEL_TARBALL="${KERNEL_TARBALL:-$HOME/kbuild6/linux-$KVER.tar.xz}"
 BUSYBOX="${BUSYBOX:-}"
 OUT_DIR="${OUT_DIR:-$REPO_ROOT/build/output/kernel6}"
 WORK="${WORK:-$HOME/kbuild6/work}"
+
+# Reproducible images: every time stamp in them is SOURCE_DATE_EPOCH (the caller may set it),
+# else the time of the last commit that changed the Hub system's sources. Two builds of the same
+# sources in the same build folder (WORK, STAGE) are then the same bytes, and install_kernel6.py /
+# deploy_hub.py (which compare the Hub's partitions with these images) write nothing when only the
+# build time would differ. Not reached: the same bytes from another folder or compiler (the vDSO's
+# debug information and the modules hold the folder; the kernel banner the compiler version), and
+# for the root image another build day (payload/bin/hub_util holds its build day,
+# build/compile_all.sh HUB_BUILD_DATE_UTC).
+if [ -z "${SOURCE_DATE_EPOCH:-}" ]; then
+    SOURCE_DATE_EPOCH="$(git -C "$REPO_ROOT" log -1 --format=%ct -- build/kernel6 build/build_kernel6.sh \
+        build/build_rootfs6.sh 2>/dev/null || true)"
+    if [ -z "$SOURCE_DATE_EPOCH" ]; then
+        SOURCE_DATE_EPOCH="$(date +%s)"
+        echo "[!] git gave no commit time: the image time stamps are the build time" >&2
+    fi
+    [ "$(git -C "$REPO_ROOT" rev-parse --is-shallow-repository 2>/dev/null)" != true ] ||
+        echo "[!] Shallow clone: the image time stamps are HEAD's, not the sources' last change" >&2
+fi
+export SOURCE_DATE_EPOCH
+# the kernel's own build stamp (uname -v, the initramfs file times) and the uImage header
+# (mkimage reads SOURCE_DATE_EPOCH); user and host are fixed, the date in the C locale (as the
+# kernel's own default, init/Makefile) so the builder's locale does not change it
+export KBUILD_BUILD_TIMESTAMP="$(LC_ALL=C date -u -d "@$SOURCE_DATE_EPOCH")"
+export KBUILD_BUILD_USER=harmony KBUILD_BUILD_HOST=harmony-ng KBUILD_BUILD_VERSION=1
 DTS=ar9330_logitech_harmony-hub
 LOADADDR=0x80060000
 SLOT_SIZE=$((0x1E0000))  # stock kernel + kernel2

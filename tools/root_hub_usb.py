@@ -295,8 +295,23 @@ def find_hub_lan_ip(preferred_ip: str | None = None, port: int = 8088) -> str | 
     return None
 
 
-def wait_for_ssh(ip: str, port: int = 22, timeout_s: int = 60) -> bool:
-    """Check if SSH port is reachable."""
+def wait_for_ssh(ip: str, port: int = 22, timeout_s: int = 60, wait_down_s: int = 20) -> bool:
+    """Wait for the SSH port of a rebooting Hub: first for the old system to go down, then for the new one.
+
+    Two failed probes in a row count as down (one lost SYN is not a reboot). A port that stays
+    open for wait_down_s belongs to a Hub that did not reboot: report it and return False.
+    """
+    if wait_down_s > 0:
+        t_down = time.time() + wait_down_s
+        misses = 0
+        while misses < 2:
+            if time.time() >= t_down:
+                print(f"\n[-] Port {port} on {ip} did not go down within {wait_down_s} s: the Hub has not rebooted.")
+                return False
+            misses = 0 if check_tcp_port(ip, port, timeout_s=1.0) else misses + 1
+            if misses < 2:
+                time.sleep(1.0)
+                print(".", end="", flush=True)
     t_end = time.time() + timeout_s
     while time.time() < t_end:
         if check_tcp_port(ip, port, timeout_s=1.0):
@@ -336,6 +351,8 @@ def backup_stock_partitions(hub_ip: str, priv_key_path: pathlib.Path) -> pathlib
         *ssh_hostkeys.ssh_options(hub_ip),
         "-o", "LogLevel=ERROR",
         "-o", "ConnectTimeout=10",
+        "-o", "ServerAliveInterval=5",
+        "-o", "ServerAliveCountMax=3",
     ]
     if priv_key_path.is_file():
         ssh_opts.extend(["-i", str(priv_key_path)])
@@ -352,6 +369,10 @@ def backup_stock_partitions(hub_ip: str, priv_key_path: pathlib.Path) -> pathlib
             f"the Hub is rooted, only the stock backup is missing. Record the new key with\n"
             f"    `python tools/backup_hub.py {hub_ip} {ssh_hostkeys.RESET_OPTION}` (it also saves a backup of the Hub\n"
             f"    as it is now). The stock backup of /cache and /data needs this tool again with {ssh_hostkeys.RESET_OPTION}.")):
+        print("[-] No stock backup was taken.")
+        return None
+    if res.returncode != 0:
+        print(f"[-] SSH to {hub_ip} failed: {res.stderr.strip() or f'exit status {res.returncode}'}")
         print("[-] No stock backup was taken.")
         return None
     bb_bin = res.stdout.strip()
@@ -668,7 +689,7 @@ def main() -> None:
                     if not args.no_backup:
                         backup_stock_partitions(target_verify_ip, priv_key_file)
                 else:
-                    print(f"\n[-] Timed out waiting for SSH on {target_verify_ip}.")
+                    print(f"\n[-] No SSH server on {target_verify_ip} after the reboot.")
             else:
                 print("\n[+] Setup complete! Dropbear SSH will start on port 22 on your LAN IP.")
         else:
