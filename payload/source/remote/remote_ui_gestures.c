@@ -125,7 +125,9 @@ static void release_held(void) {
 }
 
 bool gestures_key_held(void) {
-    return s_touch.held >= 0 && get_monotonic_ms() - s_touch.held_since_ms <= GESTURE_HELD_AWAKE_MAX_MS;
+    /* read by the power thread while the main loop writes: the stamp goes first, and an older
+     * stamp than the clock read here cannot wrap the difference */
+    return s_touch.held >= 0 && ms_since(get_monotonic_ms(), s_touch.held_since_ms) <= GESTURE_HELD_AWAKE_MAX_MS;
 }
 
 void gestures_touch_woke(void) {
@@ -184,15 +186,16 @@ bool gestures_touch_move(int x, int y) {
     /* one key per touch: the first direction recognised, kept until the finger lifts */
     s_touch.shown = g;
     remote_haptic_tap();
-    if (remote_key_down(k_codes[g])) {
-        s_touch.held = g;
-        s_touch.held_since_ms = get_monotonic_ms();
-    }
+    s_touch.held_since_ms = get_monotonic_ms();
+    if (remote_key_down(k_codes[g])) s_touch.held = g;
     g_screen_dirty = true;
     return true;
 }
 
 bool gestures_touch_up(int x, int y) {
+    /* a lift ends any touch, also one that was down before the screen went off and so woke it
+     * without a new down: the next touch is not the waking one */
+    s_wake_touch = false;
     if (s_touch.tracking && on_pad()) g_screen_dirty = true; /* the touch mark goes */
     if (!s_touch.tracking) {
         /* a key held by a touch the screen no longer tracks: never leave it down */

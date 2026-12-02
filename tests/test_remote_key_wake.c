@@ -522,6 +522,36 @@ int main(void) {
     usleep(200000);
     CHECK(count("other-key", m) == 2, "the next tap is a Tap again (press and release: %d frames)", count("other-key", m));
 
+    /* 10. A finger that was already down when the screen went off wakes it by moving, with no new
+     *     down: its lift uses the waking up, and the next tap is a Tap (#355 second review) */
+    printf("[-] a finger at rest when the screen goes off, then moved\n");
+    usleep(250000);
+    touch_event(EV_ABS, ABS_X, 120);
+    touch_event(EV_ABS, ABS_Y, 240);
+    touch_event(EV_KEY, 330, 1);
+    touch_event(EV_SYN, 0, 0);
+    usleep(50000);
+    screen_off();
+    CHECK(!g_screen_on, "the screen is off with the finger at rest");
+    touch_event(EV_ABS, ABS_X, 124);
+    touch_event(EV_SYN, 0, 0);
+    wait_screen(true, 1500);
+    usleep(50000);
+    touch_event(EV_KEY, 330, 0);
+    touch_event(EV_SYN, 0, 0);
+    usleep(200000);
+    CHECK(g_screen_on, "the move woke the screen");
+    m = mark();
+    touch_event(EV_ABS, ABS_X, 120);
+    touch_event(EV_ABS, ABS_Y, 240);
+    touch_event(EV_KEY, 330, 1);
+    touch_event(EV_SYN, 0, 0);
+    usleep(50000);
+    touch_event(EV_KEY, 330, 0);
+    touch_event(EV_SYN, 0, 0);
+    usleep(200000);
+    CHECK(count("other-key", m) == 2, "the next tap is a Tap (press and release: %d frames)", count("other-key", m));
+
     g_running = false;
     {
         struct input_event ev;
