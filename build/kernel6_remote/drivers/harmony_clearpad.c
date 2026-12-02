@@ -23,6 +23,7 @@
  * Not ported: the firmware updater
  * (/dev/clearpad), the sensor's own sleep mode (stock did not use it either).
  */
+#include <linux/delay.h>
 #include <linux/i2c.h>
 #include <linux/input.h>
 #include <linux/interrupt.h>
@@ -60,7 +61,7 @@ struct clearpad {
 	bool pdt;		/* Hops or Juniper-01: found through the page description table */
 	bool flip_y;		/* Juniper-01 */
 	int key_row;
-	u8 f01_query, f34_ctrl, int_status;
+	u8 f01_query, f01_cmd, f34_ctrl, int_status;
 	enum touch_state state;
 	bool ignore_screen;	/* after resume, until the finger lifts */
 };
@@ -205,6 +206,7 @@ static int clearpad_probe(struct i2c_client *client)
 				break;
 			if (e[5] == 0x01) {		/* F01 device control */
 				c->f01_query = e[0];
+				c->f01_cmd = e[1];
 				int_enable = e[2] + 1;
 				c->int_status = e[3] + 1;
 			} else if (e[5] == 0x11) {	/* F11 2D sensor */
@@ -226,6 +228,11 @@ static int clearpad_probe(struct i2c_client *client)
 		}
 		c->pdt = true;
 		int_mask = 0x1f;
+		/* Soft reset (F01 command bit 0): the Hops sensor can come up from power-on reporting a
+		 * finger that is not there and never raising its interrupt again; the reset clears that.
+		 * Its own reset interrupt comes before the IRQ is requested and is cleared below. */
+		if (!i2c_smbus_write_byte_data(client, c->f01_cmd, 0x01))
+			msleep(100);
 	}
 	if (i2c_smbus_read_i2c_block_data(client, max_xy, 4, m) != 4)
 		return -EIO;

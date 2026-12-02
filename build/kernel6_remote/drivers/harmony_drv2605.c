@@ -34,9 +34,11 @@
 #define MAX_MS		10000
 
 static const u8 reset_seq[][2] = { { REG_LIBRARY, 0x10 }, { REG_MODE, 0x03 }, { REG_MODE, 0x83 } };
+/* out of standby first: after the reset the chip is in standby, and there it ignores writes to
+ * the setup registers (it then stayed in its ERM defaults and the LRA motor did not move) */
 static const u8 init_seq[][2] = {
-	{ 0x16, 0x50 }, { 0x17, 0x92 }, { 0x18, 0x0a }, { 0x19, 0x80 }, { 0x1a, 0xba },
-	{ 0x1c, 0xe5 }, { 0x1d, 0x90 }, { REG_MODE, 0x00 }, { REG_GO, 0x00 },
+	{ REG_MODE, 0x00 }, { 0x16, 0x50 }, { 0x17, 0x92 }, { 0x18, 0x0a }, { 0x19, 0x80 },
+	{ 0x1a, 0xba }, { 0x1c, 0xe5 }, { 0x1d, 0x90 }, { REG_GO, 0x00 },
 };
 
 struct drv {
