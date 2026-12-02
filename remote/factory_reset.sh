@@ -48,7 +48,7 @@ case "$(uname -r)" in
 2.6.37*) ;;
 *)
     K=/mnt/data/kernel6
-    sum=$(cat $K/stock.uImage.md5 2>/dev/null)
+    sum=$(cat $K/stock.uImage.md5 2>/dev/null || true)
     if [ -z "$sum" ] || [ "$(md5sum < $K/stock.uImage | cut -d' ' -f1)" != "$sum" ]; then
         echo "[!] Linux 6.18 system without a copy of the stock kernel ($K/stock.uImage): nothing changed."
         echo "    Go back with tools/rollback_remote_kernel6.py --backup DIR, then reset."
