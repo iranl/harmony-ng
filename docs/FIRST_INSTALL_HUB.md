@@ -24,6 +24,9 @@ This guide walks you through rooting and installing **Harmony-NG** (`hub_daemon`
   Without access the tools say that the device is on USB but may not be opened, and name the node.
 - **Local Network**: 2.4 GHz 802.11b/g/n Wi-Fi, or direct RJ45 Ethernet cable (Pro 2400).
 
+> [!NOTE]
+> When switching from another custom project such as Melodious or the original harmony-hub-control you should factory reset the device before proceeding. Otherwise you might run into issues rooting or deploying Harmony-NG. Make sure you have a backup before factory resetting.
+
 ### Choose Your Installation Method
 
 #### Option A: Release Bundle (Recommended — No Compilation)
