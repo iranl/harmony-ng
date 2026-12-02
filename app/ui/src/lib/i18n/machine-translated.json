@@ -1,0 +1,43 @@
+{
+  "about": "Texts in these lists were translated by machine and not yet checked by a person. When you have checked or corrected a text in a language, remove its key from that language's list. scripts/i18n-check.mjs reports what is left.",
+  "de": [
+    "terms.fix_it",
+    "actions.retry",
+    "actions.show_password",
+    "actions.hide_password",
+    "counts.activities",
+    "errors.generic"
+  ],
+  "es": [
+    "terms.fix_it",
+    "actions.retry",
+    "actions.show_password",
+    "actions.hide_password",
+    "counts.activities",
+    "errors.generic"
+  ],
+  "fr": [
+    "terms.fix_it",
+    "actions.retry",
+    "actions.show_password",
+    "actions.hide_password",
+    "counts.activities",
+    "errors.generic"
+  ],
+  "it": [
+    "terms.fix_it",
+    "actions.retry",
+    "actions.show_password",
+    "actions.hide_password",
+    "counts.activities",
+    "errors.generic"
+  ],
+  "nl": [
+    "terms.fix_it",
+    "actions.retry",
+    "actions.show_password",
+    "actions.hide_password",
+    "counts.activities",
+    "errors.generic"
+  ]
+}
