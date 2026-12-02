@@ -1,5 +1,10 @@
 # Harmony-NG
 
+[![GitHub Release](https://img.shields.io/github/v/release/iranl/harmony-ng?style=for-the-badge)](https://github.com/iranl/harmony-ng/releases)
+[![CI](https://img.shields.io/github/actions/workflow/status/iranl/harmony-ng/ci.yml?branch=main&style=for-the-badge&label=CI)](https://github.com/iranl/harmony-ng/actions/workflows/ci.yml)
+[![GitHub Downloads](https://img.shields.io/github/downloads/iranl/harmony-ng/total?style=for-the-badge)](https://github.com/iranl/harmony-ng/releases)
+[![GitHub Discussions](https://img.shields.io/github/discussions/iranl/harmony-ng?style=for-the-badge)](https://github.com/iranl/harmony-ng/discussions)
+
 Independent, open-source local control firmware and companion suite for the **Logitech Harmony Hub**, the **Harmony touchscreen remotes** (Elite, Ultimate, Ultimate One, Ultimate Home, 950, Touch), **Harmony Companion**, and **Harmony Smart Control** remotes. Restores the core universal remote and smart home functions locally, with zero cloud dependency, after Logitech's end-of-life (EOL).
 
 Harmony-NG 4.0.0 brings a **custom modern Linux 6.18 LTS kernel**, upstream wireless with **WPA3-Personal (SAE)**, **USB Wi-Fi 5 (5 GHz)** support, upstream USB Ethernet drivers, a shared C library, and local control extended through community plugins and Home Assistant MQTT integration.
