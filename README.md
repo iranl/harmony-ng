@@ -4,7 +4,7 @@
 [![CI](https://img.shields.io/github/actions/workflow/status/iranl/harmony-ng/ci.yml?branch=main&style=for-the-badge&label=CI)](https://github.com/iranl/harmony-ng/actions/workflows/ci.yml)
 [![GitHub Downloads](https://img.shields.io/github/downloads/iranl/harmony-ng/total?style=for-the-badge)](https://github.com/iranl/harmony-ng/releases)
 [![GitHub Discussions](https://img.shields.io/github/discussions/iranl/harmony-ng?style=for-the-badge)](https://github.com/iranl/harmony-ng/discussions)
-[![Discord](https://img.shields.io/badge/Discord-join-5865F2?style=for-the-badge&logo=discord&logoColor=white)](https://discord.gg/jRBYkZa4sG)
+[![Discord](https://img.shields.io/discord/1577466025832742963?style=for-the-badge&logo=discord&logoColor=white&label=Discord&color=5865F2)](https://discord.gg/jRBYkZa4sG)
 
 Independent, open-source local control firmware and companion suite for the **Logitech Harmony Hub**, the **Harmony touchscreen remotes** (Elite, Ultimate, Ultimate One, Ultimate Home, 950, Touch), **Harmony Companion**, and **Harmony Smart Control** remotes. Restores the core universal remote and smart home functions locally, with zero cloud dependency, after Logitech's end-of-life (EOL).
 
