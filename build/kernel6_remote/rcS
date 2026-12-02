@@ -31,8 +31,12 @@ echo 1 > /proc/sys/kernel/panic_on_oops
 
 # drivers: keys, accelerometer, touch first, so the input devices are event0, event1, event2 as
 # on the stock kernel (remote_ui finds the touch device by name, the others by number)
+# BusyBox modprobe caches its index (modules.dep.bb) in the overlay's upper layer on the data
+# volume, where it would outlive a new root file system with other modules: rebuilt each boot
+rm -f /lib/modules/$(uname -r)/modules.dep.bb
 for m in harmony_msp430 harmony_lis3dh harmony_clearpad harmony_tps6507x harmony_ap3156 \
-         harmony_drv2605 harmony_cc2544 harmony_ili9340 tilcdc; do
+         harmony_drv2605 harmony_cc2544 harmony_ili9340 tilcdc harmony_juniper_pm harmony_ir \
+         snd-soc-davinci-mcasp snd-soc-spdif-rx snd-soc-simple-card; do
     modprobe $m 2>/dev/null || echo "rcS: $m did not load"
 done
 # the Harmony-NG logo until remote_ui draws (the stock logo before it is U-Boot's)

@@ -384,8 +384,13 @@ static int msp430_suspend(struct device *dev)
 	if (!ret && pm_suspend_target_state == PM_SUSPEND_MEM)
 		ret = msp_write8(m, REG_POWER, 3);
 	mutex_unlock(&m->lock);
-	if (!ret)
+	if (!ret) {
+		/* no status read before the I2C controller is back (the wake edge, or the handshake
+		 * pulse of harmony_juniper_pm, fires as soon as interrupts are on): resume reads the
+		 * status first, as the wake source, then a latched edge replays */
+		disable_irq(m->client->irq);
 		enable_irq_wake(m->client->irq);
+	}
 	return ret < 0 ? ret : 0;
 }
 
@@ -399,6 +404,7 @@ static int msp430_resume(struct device *dev)
 	ret = msp_write8(m, REG_POWER, 0);
 	mutex_unlock(&m->lock);
 	msp430_read_status(m, true);
+	enable_irq(m->client->irq);
 	return ret < 0 ? ret : 0;
 }
 

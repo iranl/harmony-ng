@@ -58,6 +58,59 @@
 			};
 		};
 	};
+
+	/* suspend to RAM board code: pins and GPIOs for sleep, MSP430 handshake (harmony_juniper_pm) */
+	pm {
+		compatible = "logitech,harmony-juniper-pm";
+	};
+
+	/* IR transmitter: McBSP0 DX (pin MCBSP0_DX), fed by EDMA event 3 (McBSP0 transmit) */
+	ir@1d10000 {
+		compatible = "logitech,harmony-ir";
+		reg = <0x01d10000 0x1000>;
+		clocks = <&psc1 14>;
+		power-domains = <&psc1 14>;
+		dmas = <&edma0 3 0>;
+		dma-names = "tx";
+	};
+
+	/*
+	 * IR receiver (learning): McASP0 serializer AXR2 captured as audio, as the stock "Juniper"
+	 * card (davinci-mcasp.0 + spdif-dit, DSP_A, frame inverted, McASP frame provider and bit
+	 * clock consumer). The stock HAL reads it with ALSA (device "default").
+	 */
+	ir_rx_codec: ir-receiver {
+		compatible = "linux,spdif-dir";
+		#sound-dai-cells = <0>;
+	};
+
+	sound {
+		compatible = "simple-audio-card";
+		simple-audio-card,name = "Juniper";
+		simple-audio-card,format = "dsp_a";
+		simple-audio-card,frame-inversion;
+		simple-audio-card,bitclock-master = <&ir_rx_link_codec>;
+		simple-audio-card,frame-master = <&ir_rx_link_cpu>;
+
+		ir_rx_link_cpu: simple-audio-card,cpu {
+			sound-dai = <&mcasp0>;
+		};
+
+		ir_rx_link_codec: simple-audio-card,codec {
+			sound-dai = <&ir_rx_codec>;
+		};
+	};
+};
+
+/* stock snd_platform_data: I2S/TDM mode, 2 slots, AXR1 transmit, AXR2 receive, 1 event each */
+&mcasp0 {
+	#sound-dai-cells = <0>;
+	op-mode = <0>;
+	tdm-slots = <2>;
+	serial-dir = <0 1 2 0 0 0 0 0 0 0 0 0 0 0 0 0>;
+	tx-num-evt = <1>;
+	rx-num-evt = <1>;
+	status = "okay";
 };
 
 /* 24 MHz oscillator: PLL0 PLLM 18 gives the stock 456 MHz */
@@ -112,6 +165,14 @@
 
 &gpio {
 	status = "okay";
+
+	/* stock: "spi1 scs0" requested and driven high (SPI1 chip select 0, nothing on it) */
+	spi1-scs0-hog {
+		gpio-hog;
+		gpios = <46 GPIO_ACTIVE_HIGH>;
+		output-high;
+		line-name = "spi1 scs0";
+	};
 };
 
 &wdt {
