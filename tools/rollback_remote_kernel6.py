@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Put an Elite remote on the Linux 6.18 system back on its stock kernel, over SSH (USB network;
+"""Put a Harmony screen remote on the Linux 6.18 system back on its stock kernel, over SSH (USB network;
 Windows, macOS, Linux: Python 3 and OpenSSH).
 
     python tools/rollback_remote_kernel6.py [remote-ip] (--backup DIR | --kernel2) [--remove-files] [--yes]
@@ -48,7 +48,7 @@ def backup_kernel(bk: pathlib.Path) -> bytes:
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser(description="Put an Elite remote on the 6.18 system back on its stock kernel")
+    ap = argparse.ArgumentParser(description="Put a Harmony screen remote on the 6.18 system back on its stock kernel")
     ap.add_argument("host", nargs="?", default=DEFAULT_HOST, help=f"remote IP (default {DEFAULT_HOST}, USB)")
     src = ap.add_mutually_exclusive_group(required=True)
     src.add_argument("--backup", type=pathlib.Path, help="backup folder of tools/install_remote_kernel6.py")

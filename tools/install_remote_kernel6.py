@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Install or update the Linux 6.18 system of a Harmony Elite remote over SSH (USB network,
+"""Install or update the Linux 6.18 system of a Harmony screen remote (Elite, Ultimate,
+Touch, Pro 2400 remote: the one "Juniper" board) over SSH (USB network,
 192.168.2.1; Windows, macOS, Linux: Python 3 and the OpenSSH client).
 
     python tools/install_remote_kernel6.py [remote-ip] [--key KEY] [--files DIR] [--yes]
@@ -223,7 +224,7 @@ class Installer:
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser(description="Install or update the Linux 6.18 system of an Elite remote over SSH")
+    ap = argparse.ArgumentParser(description="Install or update the Linux 6.18 system of a Harmony screen remote over SSH")
     ap.add_argument("host", nargs="?", default=DEFAULT_HOST, help=f"remote IP (default {DEFAULT_HOST}, USB)")
     ap.add_argument("--key", "-k", help="SSH private key for root (default: SSH_KEY, ~/.ssh/harmony_owner_*)")
     ap.add_argument("--files", type=pathlib.Path,

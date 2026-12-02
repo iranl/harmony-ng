@@ -195,7 +195,7 @@ jobs:
         with:
           name: remote-binaries
           path: build/output/remote/
-      # the Linux 6.18 system of the Elite remote (tools/install_remote_kernel6.py), built here as
+      # the Linux 6.18 system of the screen remotes (tools/install_remote_kernel6.py), built here as
       # its root file system needs the ARM BusyBox of the step above
       - name: Install kernel build tools
         run: |

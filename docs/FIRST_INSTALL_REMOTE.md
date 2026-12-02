@@ -221,10 +221,11 @@ the remote again (section 2).
 
 ---
 
-## 8. Linux 6.18 Kernel (Elite 950, Experimental)
+## 8. Linux 6.18 Kernel (Screen Remotes, Experimental)
 
-The Elite can run a Linux 6.18 kernel with its own small root file system instead of the stock
-2.6.37 one. Harmony-NG (`/data`) stays as it is. The switch changes only the `kernel` UBI volume
+The screen remotes (Elite 950, Ultimate, Ultimate Home / Touch, Pro 2400 remote) share one board
+("Juniper", one stock kernel for all) and can run a Linux 6.18 kernel with its own small root file system instead of the stock
+2.6.37 one. Tested on an Elite 950 only so far; the others run the same kernel. Harmony-NG (`/data`) stays as it is. The switch changes only the `kernel` UBI volume
 and adds `kernel6/` to the data volume. The stock kernel's second copy (`kernel2`) and the stock
 system files stay untouched. Install Harmony-NG first (section 4): the tools use its `/data/busybox`.
 
