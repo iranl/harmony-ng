@@ -43,8 +43,8 @@ void header_layout(header_layout_t *l);
  * between (its commands, then its number pad), as the carousel home's dots */
 #define PAGE_DOT_SIZE  6
 #define PAGE_DOT_PITCH 10
-/* How many such pages there are (0 on any other screen, or with no activity running) and, in
- * *current, the one shown (0 the commands, 1 the number pad) */
+/* How many such pages there are (0 on any other screen, over Help or the Sleep Timer, or with no
+ * activity running) and, in *current, the one shown (0 the commands, 1 the number pad) */
 int activity_pages(int *current);
 /* Where the first dot goes, -1 when the status bar has no room left for them */
 int page_dots_x(const header_layout_t *l, int pages);

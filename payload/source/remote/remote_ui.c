@@ -176,6 +176,8 @@ void render_header(void) {
 int activity_pages(int *current) {
     bool running = g_active_activity_id[0] && strcmp(g_active_activity_id, "-1") != 0;
     if (!running || (g_current_view != VIEW_DEVICES && g_current_view != VIEW_NUMPAD)) return 0;
+    /* Help and the Sleep Timer cover the page under them, where a swipe moves nothing */
+    if (ui_help_active() || ui_sleep_active()) return 0;
     if (current) *current = g_current_view == VIEW_NUMPAD ? 1 : 0;
     return 2;
 }

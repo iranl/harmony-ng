@@ -267,6 +267,13 @@ int main(void) {
     CHECK(activity_pages(&cur) == 2 && cur == 1, "the number pad: page 2 of 2");
     g_current_view = VIEW_GESTURES;
     CHECK(activity_pages(NULL) == 0, "the gesture screen (pulled up, not a page): no dots");
+    g_current_view = VIEW_DEVICES;
+    ui_help_start();
+    CHECK(activity_pages(NULL) == 0, "Help over the activity's commands: no dots");
+    ui_help_close();
+    ui_sleep_open();
+    CHECK(activity_pages(NULL) == 0, "the Sleep Timer over the activity's commands: no dots");
+    ui_sleep_close();
     g_current_view = VIEW_ACTIVITIES;
     CHECK(activity_pages(NULL) == 0, "home: no dots of the activity");
     snprintf(g_active_activity_id, sizeof(g_active_activity_id), "-1");
