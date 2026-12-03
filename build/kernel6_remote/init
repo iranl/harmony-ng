@@ -35,43 +35,71 @@ say() { echo "init: $*" > /dev/console; }
 mkdir -p /sys
 mount -t sysfs sys /sys
 
-# 0: the stock kernel is in the "kernel" volume again, checked by reading it back
-stock_kernel_back() {
+# A valid kept copy of the running stock kernel is present (the installer saved it and checked its
+# release), apart from the write of it. Telling "no copy" from "the write failed" matters: a cut
+# write leaves "kernel" unbootable, and U-Boot then falls back to "kernel2", which the installer
+# wrote a working stock kernel to at the switch.
+have_stock_copy() {
     sum=$(cat $K/stock.uImage.md5 2>/dev/null)
-    [ -n "$sum" ] && [ "$(md5sum < $K/stock.uImage | cut -d' ' -f1)" = "$sum" ] || return 1
+    [ -n "$sum" ] && [ "$(md5sum < $K/stock.uImage | cut -d' ' -f1)" = "$sum" ]
+}
+
+# 0: the stock kernel is in the "kernel" volume again, checked by reading it back. 1: the write
+# failed after a few tries (the volume may be cut: U-Boot falls back to "kernel2").
+write_stock_kernel() {
+    sum=$(cat $K/stock.uImage.md5 2>/dev/null)
     dev=
     for v in /sys/class/ubi/ubi0_*; do
         [ "$(cat $v/name 2>/dev/null)" = kernel ] && dev=/dev/${v##*/}
     done
     [ -n "$dev" ] && [ -c "$dev" ] || return 1
-    ubiupdatevol "$dev" $K/stock.uImage || return 1
     size=$(wc -c < $K/stock.uImage)
-    [ "$(dd if="$dev" bs="$size" count=1 2>/dev/null | md5sum | cut -d' ' -f1)" = "$sum" ]
+    i=0
+    while [ $i -lt 3 ]; do
+        if ubiupdatevol "$dev" $K/stock.uImage &&
+           [ "$(dd if="$dev" bs="$size" count=1 2>/dev/null | md5sum | cut -d' ' -f1)" = "$sum" ]; then
+            return 0
+        fi
+        i=$((i + 1))
+    done
+    return 1
 }
 
 case " $(cat /sys/firmware/devicetree/base/chosen/u-boot,bootargs 2>/dev/null) " in
 *" factoryreset "*)
     say "factory reset (Menu + Off): stock kernel back, then the stock reset"
-    if stock_kernel_back; then
+    if have_stock_copy; then
+        # arm the reset first, so a cut "kernel" write still resets through the "kernel2" fallback
         mount -t ubifs ubi0:cache $K/cache && { touch $K/cache/factoryreset; umount $K/cache; }
         sync
+        write_stock_kernel || say "the stock kernel write failed: U-Boot boots the stock \"kernel2\""
         reboot -f
     fi
     say "no stock kernel copy (/kernel6/stock.uImage): no factory reset" ;;
 esac
 
 if [ -f $K/rootfs.unconfirmed ] && [ ! -f $K/rootfs.sqfs.new ]; then
-    rm -f $K/rootfs.unconfirmed
     if [ -f $K/rootfs.sqfs.old ]; then
         say "the new root file system was never confirmed: back to the previous one"
+        rm -f $K/rootfs.unconfirmed
         mv -f $K/rootfs.sqfs $K/rootfs.sqfs.failed
         mv -f $K/rootfs.sqfs.old $K/rootfs.sqfs
-    elif stock_kernel_back; then
-        say "the 6.18 system was never confirmed: back to the stock kernel"
+        sync
+    elif have_stock_copy; then
+        # keep the mark until the stock kernel is actually written back
+        if write_stock_kernel; then
+            say "the 6.18 system was never confirmed: back to the stock kernel"
+            rm -f $K/rootfs.unconfirmed
+        else
+            say "the 6.18 system was never confirmed; the stock kernel write failed: U-Boot boots the stock \"kernel2\""
+        fi
         sync
         reboot -f
+    else
+        say "the 6.18 system was never confirmed and there is no stock kernel copy: staying on 6.18"
+        rm -f $K/rootfs.unconfirmed
+        sync
     fi
-    sync
 fi
 if [ -f $K/rootfs.sqfs.new ]; then
     mv -f $K/rootfs.sqfs $K/rootfs.sqfs.old 2>/dev/null

@@ -11,6 +11,7 @@
 #include <string.h>
 #include <unistd.h>
 #include <sys/reboot.h>
+#include <sys/utsname.h>
 
 static void set_touch_enabled(bool enable) {
     g_touch_enabled = enable;
@@ -67,6 +68,17 @@ static void execute_remote_reboot(void) {
 static void execute_remote_factory_reset(void) {
     if (access("/data/factory_reset.sh", R_OK) != 0) {
         show_notice("Reset script missing: reinstall first", 4000);
+        render_screen();
+        return;
+    }
+    /* On the Linux 6.18 system the reset first writes the stock kernel back; without that kept
+     * copy the script refuses. Check before stopping the runtime, so a refusal does not leave the
+     * remote with no UI (remote_ui is about to exit and the watchdog is killed too). */
+    struct utsname u;
+    if (uname(&u) == 0 && strncmp(u.release, "2.6.37", 6) != 0 &&
+        (access("/mnt/data/kernel6/stock.uImage", R_OK) != 0 ||
+         access("/mnt/data/kernel6/stock.uImage.md5", R_OK) != 0)) {
+        show_notice("No stock kernel copy: roll back first", 4000);
         render_screen();
         return;
     }

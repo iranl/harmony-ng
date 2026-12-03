@@ -49,6 +49,9 @@ class FakeRemote:
         if m := re.fullmatch(r"(?:\S+ )?md5sum '([^']+)'( 2>/dev/null; true)?", cmd):
             f = self.files.get(m.group(1))
             return f"{md5(f)}  {m.group(1)}\n" if f is not None else ""
+        if m := re.fullmatch(r"(?:\S+ )?wc -c < (\S+)( 2>/dev/null; true)?", cmd):
+            f = self.files.get(m.group(1))
+            return f"{len(f)}\n" if f is not None else "\n"
         if m := re.fullmatch(r"chmod \d+ '([^']+)\.tmp' && mv -f '\1\.tmp' '\1'", cmd):
             self.files[m.group(1)] = self.files.pop(m.group(1) + ".tmp")
             return ""
@@ -59,7 +62,7 @@ class FakeRemote:
             return "rc=0\n"
         if m := re.match(r"(?:\S+ )?dd if=(\S+) bs=(\d+) count=1 2>/dev/null \| (?:\S+ )?md5sum", cmd):
             return f"{md5(self.files.get(m.group(1), b'')[:int(m.group(2))])}  -\n"
-        if m := re.fullmatch(r"rm -f '?([^' ]+)'?; true", cmd):
+        if m := re.fullmatch(r"rm -f '?([^' ]+)'?; (?:true|sync)", cmd):
             self.files.pop(m.group(1), None)
         return ""
 
@@ -224,6 +227,84 @@ class RollbackRelease(unittest.TestCase):
     def test_same_release_and_unknown_release_pass(self):
         rrk.check_release(uimage("Linux-2.6.37-ge384483"), "2.6.37-ge384483", "kernel2")
         rrk.check_release(uimage("Linux-2.6.37-ge384483"), "", "backup")
+
+
+class StockKernelKept(Base):
+    def setUp(self):
+        super().setUp()
+        self.inst.mode, self.inst.k6 = irk.STOCK, "/kernel6"
+        self.img = uimage("Linux-2.6.37-ge384483")[:164]
+
+    def _files(self, release=b"2.6.37-ge384483", checksum=None):
+        return {"/kernel6/stock.uImage": self.img,
+                "/kernel6/stock.uImage.md5": (checksum or md5(self.img)).encode(),
+                "/kernel6/stock.release": release}
+
+    def test_valid_kept_copy_is_reused(self):
+        self.inst.r = FakeRemote(self._files(), release="2.6.37-ge384483")
+        self.assertTrue(self.inst.stock_kernel_kept())
+
+    def test_another_release_not_reused(self):
+        self.inst.r = FakeRemote(self._files(release=b"2.6.37-gOTHER"), release="2.6.37-ge384483")
+        self.assertFalse(self.inst.stock_kernel_kept())
+
+    def test_wrong_checksum_not_reused(self):
+        self.inst.r = FakeRemote(self._files(checksum="0" * 32), release="2.6.37-ge384483")
+        self.assertFalse(self.inst.stock_kernel_kept())
+
+    def test_no_copy_not_reused(self):
+        self.inst.r = FakeRemote(release="2.6.37-ge384483")
+        self.assertFalse(self.inst.stock_kernel_kept())
+
+
+class EnsureStockFallback(Base):
+    def setUp(self):
+        super().setUp()
+        self.inst.mode, self.inst.k6 = irk.STOCK, "/kernel6"
+        self.inst.vols = {"kernel": ("/dev/ubi0_0", 4096), "kernel2": ("/dev/ubi0_1", 4096)}
+        self.stock = uimage("Linux-2.6.37-ge384483")[:164]
+        self.kept = {"/kernel6/stock.uImage": self.stock, "/kernel6/stock.uImage.md5": md5(self.stock).encode()}
+
+    def test_written_to_kernel2_when_it_differs(self):
+        r = self.inst.r = FakeRemote(dict(self.kept, **{"/dev/ubi0_1": b"old-kernel2"}))
+        self.inst.ensure_stock_fallback()
+        self.assertEqual(r.files["/dev/ubi0_1"], self.stock)
+
+    def test_skipped_when_kernel2_already_matches(self):
+        r = self.inst.r = FakeRemote(dict(self.kept, **{"/dev/ubi0_1": self.stock}))
+        self.inst.ensure_stock_fallback()
+        self.assertFalse(any("ubiupdatevol /dev/ubi0_1" in c for c in r.log))
+
+    def test_no_kernel2_volume_is_a_warning_not_an_error(self):
+        self.inst.vols = {"kernel": ("/dev/ubi0_0", 4096)}
+        r = self.inst.r = FakeRemote(self.kept)
+        self.inst.ensure_stock_fallback()
+        self.assertFalse(any("ubiupdatevol" in c for c in r.log))
+
+    def test_no_kept_copy_refuses(self):
+        self.inst.r = FakeRemote({"/dev/ubi0_1": b"old-kernel2"})
+        with self.assertRaises(SystemExit):
+            self.inst.ensure_stock_fallback()
+
+
+class Confirm(Base):
+    KEY = "/sys/class/block/loop*/loop/backing_file"
+    MARK = "/mnt/data/kernel6/rootfs.unconfirmed"
+
+    def test_confirms_when_the_current_image_booted(self):
+        r = self.inst.r = FakeRemote({self.KEY: b"/kernel6/rootfs.sqfs\n", self.MARK: b""})
+        self.assertTrue(self.inst.confirm())
+        self.assertNotIn(self.MARK, r.files)
+
+    def test_does_not_confirm_on_the_fallback_image(self):
+        r = self.inst.r = FakeRemote({self.KEY: b"/kernel6/rootfs.sqfs.old\n", self.MARK: b""})
+        self.assertFalse(self.inst.confirm())
+        self.assertIn(self.MARK, r.files)
+
+    def test_no_loop_backing_file_is_not_confirmed(self):
+        self.inst.r = FakeRemote({self.MARK: b""})
+        self.assertEqual(self.inst.booted_rootfs(), "")
+        self.assertFalse(self.inst.confirm())
 
 
 class NodeCleanup(unittest.TestCase):

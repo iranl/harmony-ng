@@ -69,6 +69,7 @@ case "$(uname -r)" in
         exit 0
     fi
     reboot -f
+    exit 1   # if the reboot ever returns, do not fall through into the stock-only steps on 6.18
     ;;
 esac
 

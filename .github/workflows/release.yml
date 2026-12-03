@@ -151,6 +151,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0   # the 6.18 kernel/rootfs set SOURCE_DATE_EPOCH from git log of their sources
       - name: Set up Python
         uses: actions/setup-python@v7
         with:
