@@ -27,7 +27,7 @@ OUT="${OUT:-$REPO_ROOT/build/output/kernel6}"
 DYN="$REPO_ROOT/build/output/kernel6/bin"   # system tools (busybox, dropbear, wpa_supplicant, BlueZ)
 HNG="$REPO_ROOT/payload/bin"                # Harmony-NG binaries (hub_util)
 TC_ROOT=""
-for t in "$REPO_ROOT/build/toolchains"/mips32--uclibc--stable-2026.08-1 "$REPO_ROOT/build/toolchains"/mips32--uclibc--stable-* "$REPO_ROOT/build/toolchains"/mips32--uclibc--stable; do
+for t in "$REPO_ROOT/build/toolchains"/mips32--uclibc--stable-2026.08-1 "$REPO_ROOT/build/toolchains"/mips32--uclibc--stable-*; do
     [ -d "$t/bin" ] && { TC_ROOT="$t"; break; }
 done
 SYSROOT="${TC_ROOT}/mips-buildroot-linux-uclibc/sysroot"

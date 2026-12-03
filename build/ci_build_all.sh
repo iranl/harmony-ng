@@ -50,7 +50,8 @@ chmod +x build/*.sh
 
 # 4. The Linux 6.18 system: kernel and root file system images (kernel6/ in the manifest)
 ./build/compile_all.sh util
-LINK=static ./build/compile_all.sh util
+# the rescue hub_util runs on stock 2.6.31 Hubs: build it with 2017.05 (uClibc-ng 1.0.24)
+LINK=static TOOLCHAIN_VER=2017.05 ./build/compile_all.sh util
 ./build/build_busybox.sh mips
 ./build/build_minimal_dropbear.sh
 ./build/build_wpa_supplicant.sh

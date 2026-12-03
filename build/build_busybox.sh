@@ -80,7 +80,7 @@ build_mips() {
     if [ "${TOOLCHAIN_VER:-}" = "2017.05" ]; then
         TC_CANDIDATES="$REPO_ROOT/build/toolchains/mips32--uclibc--stable"
     else
-        TC_CANDIDATES="$REPO_ROOT/build/toolchains/mips32--uclibc--stable-2026.08-1 $REPO_ROOT/build/toolchains/mips32--uclibc--stable-* $REPO_ROOT/build/toolchains/mips32--uclibc--stable"
+        TC_CANDIDATES="$REPO_ROOT/build/toolchains/mips32--uclibc--stable-2026.08-1 $REPO_ROOT/build/toolchains/mips32--uclibc--stable-*"
     fi
     for t in $TC_CANDIDATES; do
         if [ -d "$t/bin" ]; then
@@ -172,7 +172,7 @@ build_arm() {
     if [ "${TOOLCHAIN_VER:-}" = "2017.05" ]; then
         ARM_CANDIDATES="$REPO_ROOT/build/toolchains/armv5-eabi--uclibc--stable"
     else
-        ARM_CANDIDATES="$REPO_ROOT/build/toolchains/armv5-eabi--uclibc--stable-2026.08-1 $REPO_ROOT/build/toolchains/armv5-eabi--uclibc--stable-* $REPO_ROOT/build/toolchains/armv5-eabi--uclibc--stable"
+        ARM_CANDIDATES="$REPO_ROOT/build/toolchains/armv5-eabi--uclibc--stable-2026.08-1 $REPO_ROOT/build/toolchains/armv5-eabi--uclibc--stable-*"
     fi
     for t in $ARM_CANDIDATES; do
         if [ -d "$t/bin" ]; then

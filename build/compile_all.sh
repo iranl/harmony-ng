@@ -15,29 +15,34 @@ if [ "${LINK:-dynamic}" = static ]; then
     BIN="$SCRIPT_DIR/output/kernel6/static"
     OUT="$SCRIPT_DIR/output/kernel6/static/out"
 fi
-if [ "${TOOLCHAIN_VER:-}" = "2017.05" ]; then
+# The toolchain is picked from TOOLCHAIN_VER only (default 2026.08-1, uClibc-ng 1.0.59; 2017.05 is
+# uClibc-ng 1.0.24 for the stock 2.6 rescue hub_util). Missing: stop. No unversioned fallback and no
+# glibc fallback: either would silently build the wrong C-library ABI.
+TC_VER="${TOOLCHAIN_VER:-2026.08-1}"
+if [ "$TC_VER" = "2017.05" ]; then
     TC_CANDIDATES="$SCRIPT_DIR/toolchains/mips32--uclibc--stable"
 else
-    TC_CANDIDATES="$SCRIPT_DIR/toolchains/mips32--uclibc--stable-2026.08-1 $SCRIPT_DIR/toolchains/mips32--uclibc--stable-* $SCRIPT_DIR/toolchains/mips32--uclibc--stable"
+    TC_CANDIDATES="$SCRIPT_DIR/toolchains/mips32--uclibc--stable-$TC_VER $SCRIPT_DIR/toolchains/mips32--uclibc--stable-*"
 fi
+TC_ROOT=""
 for t in $TC_CANDIDATES; do
     if [ -d "$t/bin" ]; then
         export PATH="$t/bin:$PATH"
+        TC_ROOT="$t"
         break
     fi
 done
+if [ -z "$TC_ROOT" ]; then
+    echo "[!] No MIPS uClibc toolchain for TOOLCHAIN_VER=$TC_VER in $SCRIPT_DIR/toolchains." >&2
+    echo "    Install the Bootlin mips32 toolchain (default 2026.08-1; 2017.05 for the stock 2.6 rescue hub_util)." >&2
+    exit 1
+fi
+echo "[-] MIPS toolchain: $(basename "$TC_ROOT") (TOOLCHAIN_VER=$TC_VER)"
 
 if [ -z "${CC:-}" ]; then
-    if command -v mips-buildroot-linux-uclibc-gcc >/dev/null 2>&1; then
-        CC="mips-buildroot-linux-uclibc-gcc"
-        STRIP="mips-buildroot-linux-uclibc-strip"
-    elif command -v mips-linux-gnu-gcc >/dev/null 2>&1; then
-        CC="mips-linux-gnu-gcc"
-        STRIP="mips-linux-gnu-strip"
-    else
-        CC="mips-buildroot-linux-uclibc-gcc"
-        STRIP="mips-buildroot-linux-uclibc-strip"
-    fi
+    CC="mips-buildroot-linux-uclibc-gcc"
+    STRIP="mips-buildroot-linux-uclibc-strip"
+    command -v "$CC" >/dev/null 2>&1 || { echo "[!] $CC not found in $TC_ROOT/bin" >&2; exit 1; }
 fi
 if [ -z "${STRIP:-}" ]; then
     STRIP="strip"
@@ -59,8 +64,10 @@ if [ -n "$PYTHON" ] && [ -f "$REPO_ROOT/scripts/bump_version.py" ]; then
     "$PYTHON" "$REPO_ROOT/scripts/bump_version.py" --sync
 fi
 
-# Section GC: each function and object in its own section, the unreferenced ones dropped at link
-CFLAGS="-Wall -Os -flto -s -DNDEBUG -ffunction-sections -fdata-sections -Wl,--gc-sections"
+# Section GC: each function and object in its own section, the unreferenced ones dropped at link.
+# -no-pie: gcc 15 defaults to PIE; the crash handler logs absolute pc/ra (addr2line needs a fixed
+# load base), and PIE adds a 64 KB page-aligned RELRO gap. max-page-size=4096 drops that padding.
+CFLAGS="-Wall -Os -flto -s -DNDEBUG -ffunction-sections -fdata-sections -Wl,--gc-sections -no-pie -Wl,-z,max-page-size=4096"
 [ "${LINK:-dynamic}" = static ] && CFLAGS="$CFLAGS -static"
 # The commit the Hub reports (/api/status and the OTA status said "dev" for every release)
 GIT_COMMIT=$(git -C "$REPO_ROOT" rev-parse --short HEAD 2>/dev/null || echo dev)
@@ -148,7 +155,7 @@ build_fetch() {
     build_bearssl
     echo "[-] Building hub_fetch..."
     "$CC" -Wall -Os -s -DNDEBUG -DHUB_BUILD_DATE_UTC=$(date -u +%Y%m%d) -ffunction-sections -fdata-sections \
-        -Wl,--gc-sections -Ipayload/source -I"$BEARSSL_DIR/inc" -o "$BIN/hub_fetch" \
+        -Wl,--gc-sections -no-pie -Wl,-z,max-page-size=4096 -Ipayload/source -I"$BEARSSL_DIR/inc" -o "$BIN/hub_fetch" \
         payload/source/hub_fetch.c payload/source/tls_client.c payload/source/http_client.c \
         -L"$LIB" -l:"$BEARSSL_SONAME"
     check_needed "$BIN/hub_fetch" "$BEARSSL_SONAME libc.so.0 "
@@ -250,27 +257,27 @@ build_rf() {
 build_remote() {
     echo "[-] Building remote_ui (ARM)..."
     ARM_CC=""
-    if [ "${TOOLCHAIN_VER:-}" = "2017.05" ]; then
+    ARM_TC_VER="${TOOLCHAIN_VER:-2026.08-1}"
+    if [ "$ARM_TC_VER" = "2017.05" ]; then
         ARM_CANDIDATES="$SCRIPT_DIR/toolchains/armv5-eabi--uclibc--stable"
     else
-        ARM_CANDIDATES="$SCRIPT_DIR/toolchains/armv5-eabi--uclibc--stable-2026.08-1 $SCRIPT_DIR/toolchains/armv5-eabi--uclibc--stable-* $SCRIPT_DIR/toolchains/armv5-eabi--uclibc--stable"
+        ARM_CANDIDATES="$SCRIPT_DIR/toolchains/armv5-eabi--uclibc--stable-$ARM_TC_VER $SCRIPT_DIR/toolchains/armv5-eabi--uclibc--stable-*"
     fi
+    ARM_TC_ROOT=""
     for t in $ARM_CANDIDATES; do
         if [ -d "$t/bin" ]; then
             export PATH="$t/bin:$PATH"
+            ARM_TC_ROOT="$t"
             break
         fi
     done
-    if command -v arm-buildroot-linux-uclibcgnueabi-gcc >/dev/null 2>&1; then
-        ARM_CC="arm-buildroot-linux-uclibcgnueabi-gcc"
-    elif command -v arm-linux-gnueabi-gcc >/dev/null 2>&1; then
-        ARM_CC="arm-linux-gnueabi-gcc"
-    elif command -v arm-linux-gcc >/dev/null 2>&1; then
-        ARM_CC="arm-linux-gcc"
-    else
-        echo "[!] No ARM cross-compiler found. Extract Bootlin ARM toolchain into build/toolchains/." >&2
+    if [ -z "$ARM_TC_ROOT" ]; then
+        echo "[!] No ARM uClibc toolchain for TOOLCHAIN_VER=$ARM_TC_VER in $SCRIPT_DIR/toolchains." >&2
         exit 1
     fi
+    echo "[-] ARM toolchain: $(basename "$ARM_TC_ROOT") (TOOLCHAIN_VER=$ARM_TC_VER)"
+    ARM_CC="arm-buildroot-linux-uclibcgnueabi-gcc"
+    command -v "$ARM_CC" >/dev/null 2>&1 || { echo "[!] $ARM_CC not found in $ARM_TC_ROOT/bin" >&2; exit 1; }
 
     mkdir -p "$REPO_ROOT/remote/bin" "$REPO_ROOT/build/output/remote"
     if [ ! -f "$REPO_ROOT/remote/bin/busybox" ]; then
@@ -278,9 +285,9 @@ build_remote() {
         bash "$SCRIPT_DIR/build_busybox.sh" arm
     fi
     echo "[-] Building remote_ui (ARM)..."
-    "$ARM_CC" -static -Os -s -Wall -Ipayload/source -Ipayload/source/remote payload/source/remote/*.c payload/source/remote_stock_icons.c payload/source/mfg_id.c payload/source/timezone_db.c payload/source/cJSON.c payload/source/sha256.c payload/source/uclibc_static_locks.c -o "$REPO_ROOT/remote/bin/remote_ui" -lpthread -lm
+    "$ARM_CC" -static -no-pie -Wl,-z,max-page-size=4096 -Os -s -Wall -Ipayload/source -Ipayload/source/remote payload/source/remote/*.c payload/source/remote_stock_icons.c payload/source/mfg_id.c payload/source/timezone_db.c payload/source/cJSON.c payload/source/sha256.c payload/source/uclibc_static_locks.c -o "$REPO_ROOT/remote/bin/remote_ui" -lpthread -lm
     echo "[-] Building remote_sync (ARM)..."
-    "$ARM_CC" -static -Os -s -Wall payload/source/remote_sync.c -o "$REPO_ROOT/remote/bin/remote_sync"
+    "$ARM_CC" -static -no-pie -Wl,-z,max-page-size=4096 -Os -s -Wall payload/source/remote_sync.c -o "$REPO_ROOT/remote/bin/remote_sync"
     echo "[-] Packaging remote_ui.ota.gz (binary + scripts)..."
     mkdir -p "$REPO_ROOT/build/tmp/remote_ota_pkg"
     cp -f "$REPO_ROOT/remote/bin/remote_ui" "$REPO_ROOT/remote/bin/remote_sync" "$REPO_ROOT/build/tmp/remote_ota_pkg/"

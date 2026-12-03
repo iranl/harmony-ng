@@ -19,7 +19,7 @@ WOLF_SHA256=cbb9da98a678156b1b294301ffd0139cfae19c60b46dff397418940690291a20
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 TC_ROOT=""
-for t in "$REPO_ROOT/build/toolchains"/mips32--uclibc--stable-2026.08-1 "$REPO_ROOT/build/toolchains"/mips32--uclibc--stable-* "$REPO_ROOT/build/toolchains"/mips32--uclibc--stable; do
+for t in "$REPO_ROOT/build/toolchains"/mips32--uclibc--stable-2026.08-1 "$REPO_ROOT/build/toolchains"/mips32--uclibc--stable-*; do
     [ -d "$t/bin" ] && { TC_ROOT="$t"; break; }
 done
 TC="${TC_ROOT}/bin/mips-buildroot-linux-uclibc-"

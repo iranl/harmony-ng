@@ -15,7 +15,7 @@ BZ_SHA256=8863717113c4897e2ad3271fc808ea245319e6fd95eed2e934fae8e0894e9b88
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 TC_ROOT=""
-for t in "$REPO_ROOT/build/toolchains"/mips32--uclibc--stable-2026.08-1 "$REPO_ROOT/build/toolchains"/mips32--uclibc--stable-* "$REPO_ROOT/build/toolchains"/mips32--uclibc--stable; do
+for t in "$REPO_ROOT/build/toolchains"/mips32--uclibc--stable-2026.08-1 "$REPO_ROOT/build/toolchains"/mips32--uclibc--stable-*; do
     [ -d "$t/bin" ] && { TC_ROOT="$t"; break; }
 done
 TC="${TC_ROOT}/bin/mips-buildroot-linux-uclibc-"
