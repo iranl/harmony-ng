@@ -109,6 +109,10 @@ await t.check('legacy UI: the command editor\'s Test sends the device\'s pressMi
   await btn.click();
   assert.equal(sent().repeats, 0);
   assert.equal(sent().port, 2, 'on the device\'s controlPort');
+  input('editCmdPort', '4');
+  calls.length = 0;
+  await btn.click();
+  assert.equal(sent().port, 4, 'the command\'s own Emitter Port comes first');
 });
 
 console.warn = quietWarn;

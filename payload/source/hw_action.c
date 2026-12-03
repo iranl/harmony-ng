@@ -146,6 +146,8 @@ static void *ir_hold_thread(void *arg) {
         int wait_hold = s_ir_hold.wait_hold;
         int per_hold = s_ir_hold.per_hold;
         unsigned seen = 0; /* holds that have had their frame */
+        /* one frame per hold: one lost hold must not end the key, so it waits one hold longer */
+        uint64_t extra_ms = per_hold ? HW_IR_HOLD_PER_HOLD_EXTRA_MS : 0;
         unsigned job = s_ir_hold.job;
         pthread_mutex_unlock(&s_ir_hold.lock);
 
@@ -159,7 +161,7 @@ static void *ir_hold_thread(void *arg) {
             if (part == IR_BLOB_REPEAT) repeats++;
             pthread_mutex_lock(&s_ir_hold.lock);
             int stop = s_ir_hold.stop;
-            int late = ir_hold_now_ms() >= s_ir_hold.deadline_ms;
+            int late = ir_hold_now_ms() >= s_ir_hold.deadline_ms + extra_ms;
             pthread_mutex_unlock(&s_ir_hold.lock);
             /* a release or a lost hold ends it only once the press's minimum is out */
             if (repeats >= min_parts) {
@@ -174,9 +176,9 @@ static void *ir_hold_thread(void *arg) {
                  * without a repeat sequence: one frame per hold, so it waits after every frame
                  * (holds that came while a frame was on air count as one) */
                 pthread_mutex_lock(&s_ir_hold.lock);
-                struct timespec until = { (time_t)(s_ir_hold.deadline_ms / 1000ULL),
-                                          (long)(s_ir_hold.deadline_ms % 1000ULL) * 1000000L };
-                while (!s_ir_hold.stop && s_ir_hold.holds == seen && ir_hold_now_ms() < s_ir_hold.deadline_ms) {
+                uint64_t until_ms = s_ir_hold.deadline_ms + extra_ms;
+                struct timespec until = { (time_t)(until_ms / 1000ULL), (long)(until_ms % 1000ULL) * 1000000L };
+                while (!s_ir_hold.stop && s_ir_hold.holds == seen && ir_hold_now_ms() < until_ms) {
                     pthread_cond_timedwait(&s_ir_hold.changed, &s_ir_hold.lock, &until);
                 }
                 int held = s_ir_hold.holds != seen; /* a hold before the release still sends a repeat */
@@ -198,7 +200,7 @@ static void *ir_hold_thread(void *arg) {
             printf("[!] IR held key %s: send failed (%d) after %d frame(s)\n", s_ir_hold.key, rc, frames);
         } else if (timed_out) {
             printf("[*] IR held key %s: no hold or release for %d ms, stopped after %d frame(s)\n",
-                   s_ir_hold.key, HW_IR_HOLD_DEADLINE_MS, frames);
+                   s_ir_hold.key, HW_IR_HOLD_DEADLINE_MS + (int)extra_ms, frames);
         }
         ir_free_encoded(blob);
         s_ir_hold.blob = NULL;

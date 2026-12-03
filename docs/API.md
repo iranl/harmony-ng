@@ -1675,8 +1675,9 @@ command of an HTTP or TCP device that finds their send queue full `503` `"send q
 - **Held key (`"action"` with a device command)**: `press`, `hold` or `release`; `tap`, the
   default, is one full keystroke. For an infrared command a `press` starts the code and returns
   at once: the Hub sends the code and then repeats it in the code's own repeat format (its
-  repeat sequence, or the whole frame when it has none) with no pause, as the device's own
-  remote does, until the `release`. A `hold` sends nothing itself: it tells the Hub that the key
+  repeat sequence) with no pause, as the device's own remote does, until the `release`. A code
+  without a repeat sequence goes out once more for each `hold` instead (a timed hold and a Sony
+  code repeat the whole frame with no pause; "Frames of a press" below). A `hold` sends nothing itself: it tells the Hub that the key
   is still down. With no `hold` and no `release` for 600 ms the Hub stops repeating by itself
   (a lost release cannot leave a key repeating), so a client that holds a key longer sends a
   `hold` at least every 300 ms, as the remote does. The repeating always ends after a whole
@@ -1706,9 +1707,10 @@ command of an HTTP or TCP device that finds their send queue full `503` `"send q
   A held key sends at least these frames and then repeats until the release. At N = 0, for a
   learned code and for a code without a repeat sequence, it repeats only once the remote's first
   `hold` arrives, as a stock Hub does at `min_repeat` 0: a release, or no `hold` within 600 ms
-  of the press, ends it with the frame alone. A code without a repeat sequence then goes out
+  of the press (900 ms for a code without a repeat sequence), ends it with the frame alone. A code without a repeat sequence then goes out
   once per `hold`, not back to back, as a stock Hub sends it once more for each heartbeat of the
-  remote (a hard key of the remote: every 300 ms). So a client that holds such a key must send `hold`
+  remote (a hard key of the remote: every 300 ms). Such a key waits 900 ms for each `hold`, the
+  first one too, not 600 ms, so one lost `hold` costs one frame and does not end the key. So a client that holds such a key must send `hold`
   (above): a `press` and a late `release` alone send the frame once, as on a stock Hub, where the
   remote's heartbeat starts the repeats (the web UI's repeating buttons send `hold` every
   180 ms). The `hold_secs` of `send_command` holds from the press and does not wait. A learned

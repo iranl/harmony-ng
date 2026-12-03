@@ -310,6 +310,20 @@ def test_once_only(hub, tx, keys):
     keys.play([(0, "press", "Key", "33"), (300, "hold", "Key", "33")])
     fr = tx.wait_quiet(quiet=1.2)
     check(kinds(fr) == "SS", "one hold, then nothing: the frame twice, ended at the deadline (%s)" % kinds(fr))
+    time.sleep(0.3)
+    tx.mark()
+    holds = (300, 1050, 1350)
+    t0 = keys.play([(0, "press", "Key", "33")] + [(h, "hold", "Key", "33") for h in holds]
+                   + [(1450, "release", "Key", "33")])
+    fr = tx.wait_quiet(quiet=1.2)
+    at = [round((f.start - t0) / 1000.0) for f in fr]
+    check(kinds(fr) == "SSSS" and all(h - 5 <= a <= h + MARGIN_MS for h, a in zip(holds, at[1:])),
+          "one lost hold (the next 750 ms after the last): the key goes on (%s at %s ms)" % (kinds(fr), at))
+    time.sleep(0.3)
+    tx.mark()
+    t0 = keys.play([(0, "press", "Key", "33"), (300, "hold", "Key", "33"), (1300, "hold", "Key", "33")])
+    fr = tx.wait_quiet(quiet=1.2)
+    check(kinds(fr) == "SS", "two lost holds (the next 1000 ms after the last): the key has ended (%s)" % kinds(fr))
 
 
 def test_learned_test_route(hub, tx):

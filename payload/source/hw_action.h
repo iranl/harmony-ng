@@ -69,6 +69,13 @@ int hw_ir_send_raw(uint32_t freq_hz, const uint32_t *timings_us, size_t count, u
 #define HW_IR_HOLD_DEADLINE_MS 600
 
 /*
+ * A key that sends one frame per hold (a code without a repeat sequence) waits this much longer
+ * for its next hold: one hold interval of the remote, so one lost hold costs one frame and does
+ * not end the key. Nothing goes out while it waits.
+ */
+#define HW_IR_HOLD_PER_HOLD_EXTRA_MS 300
+
+/*
  * A timed hold (hw_hold.c) knows its length at the press: the next press of an infrared key on
  * the calling thread keeps playing for hold_ms plus HW_IR_HOLD_DEADLINE_MS from the moment it
  * goes on air (after the gap the send waits before it), even when its holds come late (a caller's
