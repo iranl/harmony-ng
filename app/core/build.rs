@@ -26,13 +26,22 @@ fn main() {
 fn git_describe() -> Option<String> {
     let git_dir = git_dir()?;
     watch_git_state(&git_dir);
-    git_stdout(&["describe", "--tags", "--always"])
+    git_stdout(&["describe", "--tags", "--always", "--abbrev=12"])
 }
 
 /// Resolves the git directory through git, which also works from a worktree,
 /// where `.git` is a file. Relative output is resolved against this crate's
 /// directory, where Cargo runs the build script.
+///
+/// The repository is only trusted when its top level contains this workspace:
+/// a copy of `app/` inside another repository (a packager's tree) would
+/// otherwise be stamped with that repository's tags.
 fn git_dir() -> Option<PathBuf> {
+    let root = PathBuf::from(git_stdout(&["rev-parse", "--show-toplevel"])?);
+    if !root.join("app").join("core").join("build.rs").is_file() {
+        return None;
+    }
+
     let reported = git_stdout(&["rev-parse", "--git-dir"])?;
     absolute_path(&reported)
 }

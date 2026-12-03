@@ -1,9 +1,9 @@
 //! Version information for the workspace.
 //!
 //! [`VERSION`] comes from Cargo. [`GIT_DESCRIBE`] comes from the environment
-//! variable set by `build.rs` when the crate is built inside a git checkout;
+//! variable set by `build.rs` when the crate is built inside this repository;
 //! it is `"unknown"` when `git describe` is unavailable (packaged sources, a
-//! missing tool, no tags).
+//! missing tool, no tags, or a copy of `app/` inside another repository).
 
 use serde::Serialize;
 
@@ -12,7 +12,7 @@ use crate::output::Output;
 /// The version of the `hng-core` crate, from `Cargo.toml`.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
-/// The `git describe --tags --always` value recorded at build time.
+/// The `git describe --tags --always --abbrev=12` value recorded at build time.
 pub const GIT_DESCRIBE: &str = match option_env!("HNG_GIT_DESCRIBE") {
     Some(value) => value,
     None => "unknown",

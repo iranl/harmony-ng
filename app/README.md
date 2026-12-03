@@ -37,12 +37,17 @@ cargo build --release -p hng
 ## Version stamp
 
 `hng version` prints the crate version and the `git describe` value recorded
-when `hng-core` was built, for example `v4.0.0-37-gd396d570`; it prints
+when `hng-core` was built, for example `v4.0.0-38-g37c8624aa5e4`; it prints
 `unknown` when git is unavailable. The stamp names the commit that was built,
 not the state of the working tree: uncommitted changes are not recorded. The
 build script records which git state it saw (HEAD, the refs, packed refs) and
 reruns when that state moves, so a new commit or tag is picked up by the next
-build.
+build. Commit abbreviations are 12 characters, enough to resolve the commit.
+
+The stamp is only trusted when the repository git reports is this one: the
+build script requires its top level to contain `app/core/build.rs`. A copy of
+`app/` inside another repository (a packager's tree) prints `unknown` instead
+of that repository's tags.
 
 A packager building from an archive can skip git by setting
 `HNG_GIT_DESCRIBE_OVERRIDE`:
@@ -116,7 +121,8 @@ contract.
 ## CI
 
 `../.github/workflows/app-rust.yml` runs formatting, clippy, tests and the release
-build of `hng` on Linux, macOS and Windows when the workspace changes, and
+build of `hng` on Linux, macOS and Windows when the workspace changes, checks
+the workspace against the declared MSRV (1.85) with `cargo check --locked`, and
 uploads the binary as an artifact.
 
 See [`docs/APP_TOOLS_DESIGN.md`](../docs/APP_TOOLS_DESIGN.md) for the

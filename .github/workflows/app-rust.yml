@@ -33,6 +33,12 @@ jobs:
         working-directory: app
     steps:
       - uses: actions/checkout@v7
+        with:
+          # A full clone with tags keeps the `git describe` stamp resolvable
+          # after the merge, and builds the branch head on a pull request
+          # instead of GitHub's temporary merge commit.
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha }}
       - name: Set up Rust
         uses: dtolnay/rust-toolchain@stable
         with:
@@ -44,14 +50,34 @@ jobs:
       - name: Check formatting
         run: cargo fmt --check
       - name: Run clippy
-        run: cargo clippy --all-targets -- -D warnings
+        run: cargo clippy --all-targets --locked -- -D warnings
       - name: Run tests
-        run: cargo test
+        run: cargo test --locked
       - name: Build hng
-        run: cargo build --release -p hng
+        run: cargo build --release --locked -p hng
       - name: Upload hng
         uses: actions/upload-artifact@v7
         with:
           name: hng-${{ matrix.os }}
           path: app/target/release/hng${{ runner.os == 'Windows' && '.exe' || '' }}
           if-no-files-found: error
+
+  msrv:
+    name: App Rust MSRV (1.85)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha }}
+      - name: Set up Rust 1.85
+        uses: dtolnay/rust-toolchain@1.85
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: app
+      - name: Check the declared MSRV against the lockfile
+        run: cargo check --locked
