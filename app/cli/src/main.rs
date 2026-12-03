@@ -162,17 +162,12 @@ fn exit_on_stdout_error(error: io::Error, json: bool) -> ExitCode {
 /// Writes the error to stderr. A write failure is ignored: the exit code is the
 /// answer, and there is nowhere left to report the failure.
 fn print_error(error: &Error, json: bool) {
-    let mut stderr = io::stderr().lock();
-    if json {
-        match error.report().to_json() {
-            Ok(report) => {
-                let _ = writeln!(stderr, "{report}");
-            }
-            Err(_) => {
-                let _ = writeln!(stderr, "hng: {error}");
-            }
-        }
+    let line = if json {
+        error.report().to_json().ok()
     } else {
-        let _ = writeln!(stderr, "hng: {error}");
+        None
     }
+    .unwrap_or_else(|| format!("hng: {error}"));
+
+    let _ = writeln!(io::stderr().lock(), "{line}");
 }
