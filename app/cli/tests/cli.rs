@@ -168,7 +168,9 @@ fn a_non_utf8_argument_is_a_usage_error_not_a_panic() {
     ];
     for arguments in argument_lists {
         let assert = hng().args(arguments).assert().code(2);
-        assert!(assert.get_output().stdout.is_empty());
+        let output = assert.get_output();
+        assert!(output.stdout.is_empty());
+        assert!(!output.stderr.is_empty());
     }
 
     let assert = hng()

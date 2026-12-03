@@ -24,7 +24,7 @@
 //!
 //! Codes 6 to 11 are reserved for the device flows of the later milestones so
 //! the contract stays stable, but no variant exists until a call site returns
-//! it: the enum carries no branches that M0 cannot produce.
+//! it: reserving a code does not add dead code.
 //!
 //! Code 101 is Rust's panic exit code: a bug in the tool, never a device or an
 //! argument result, and not part of the JSON error contract.
