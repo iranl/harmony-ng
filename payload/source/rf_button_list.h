@@ -30,15 +30,19 @@ typedef struct {
  *
  * The remote uses two kinds of entries: on-screen buttons (its Devices view lists those of the
  * running activity, "-1" while idle) and the hard keys that start or stop an activity (it plays
- * the transition locally). Every other hard-key mapping stays on the Hub, which maps the raw key,
+ * the transition locally). On-screen buttons are only pushed from a map's "activities" object: the
+ * Hub's screen-button lookups read only it, so a flat map's buttons would reach the remote and do
+ * nothing. Every other hard-key mapping stays on the Hub, which maps the raw key,
  * so it is not sent. The remote matches a start or stop key by name in every activity, so a start
  * or stop key is sent only when the Hub would do the same in every activity: the entry it falls
  * back to for a key an activity does not bind ("-1", else "default", else the map's only activity:
  * rf_keymap.c) binds it that way, and no activity or layer binds the name to something else (a
  * command, another activity; a layer comes first in the Hub's lookup and may be on). Any other
  * such key stays on the Hub, which maps the raw key per activity (and starts the activity without
- * the remote's Confirm question). PwrOff and PowerOffActivity stop the activity everywhere anyway,
- * and only need the latter. The list starts with these start/stop keys (at
+ * the remote's Confirm question). PwrOff is moot on a touch remote: it always plays PwrOff as a
+ * stop itself (remote_config.c init_act_triggers(), remote_input.c remote_key_down()), so a
+ * layer's PwrOff binding is never reached from it; the layer rule is about start and stop keys an
+ * activity binds. The list starts with these start/stop keys (at
  * most RF_BUTTON_TRIGGERS_MAX, the remote keeps 16) and a PwrOff stop key when no activity maps
  * PwrOff, then the on-screen buttons of every activity; at most max entries. A limit therefore only
  * ever cuts on-screen buttons, also on a remote with an older firmware that keeps 48 entries.
