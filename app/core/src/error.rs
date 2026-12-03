@@ -11,9 +11,23 @@
 //! | 3 | Not implemented yet | [`Error::NotImplemented`] |
 //! | 4 | I/O failure | [`Error::Io`] |
 //! | 5 | Output serialization failure | [`Error::Json`] |
+//! | 6 | No Hub found (reserved for M1) | none yet |
+//! | 7 | No permission on the USB device (reserved for M1) | none yet |
+//! | 8 | Device busy (reserved for M1) | none yet |
+//! | 9 | Precondition failed (reserved for M2 and M3) | none yet |
+//! | 10 | Verification failed (reserved for M2 and M3) | none yet |
+//! | 11 | Interrupted, can resume (reserved for M3) | none yet |
+//! | 101 | Internal error (panic) | none, a bug in `hng` |
 //!
 //! Code 1 is deliberately unused: every failure has a precise variant, so a
 //! script can tell a missing feature (3) from a bad invocation (2).
+//!
+//! Codes 6 to 11 are reserved for the device flows of the later milestones so
+//! the contract stays stable, but no variant exists until a call site returns
+//! it: the enum carries no branches that M0 cannot produce.
+//!
+//! Code 101 is Rust's panic exit code: a bug in the tool, never a device or an
+//! argument result, and not part of the JSON error contract.
 
 use serde::Serialize;
 use thiserror::Error;
@@ -39,8 +53,11 @@ pub enum Error {
     },
 
     /// A file, socket or process operation failed.
+    ///
+    /// Built at the call site rather than through `#[from]`, so a device
+    /// failure can return its own code instead of falling into this one.
     #[error("I/O error: {0}")]
-    Io(#[from] std::io::Error),
+    Io(std::io::Error),
 
     /// A result could not be rendered as JSON.
     #[error("JSON serialization error: {0}")]

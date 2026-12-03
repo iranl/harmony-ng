@@ -85,9 +85,21 @@ The table is stable for scripts; it is also documented in `core/src/error.rs`.
 | 3 | Not implemented yet |
 | 4 | I/O failure |
 | 5 | Output serialization failure |
+| 6 | No Hub found (reserved for M1) |
+| 7 | No permission on the USB device (reserved for M1) |
+| 8 | Device busy (reserved for M1) |
+| 9 | Precondition failed (reserved for M2 and M3) |
+| 10 | Verification failed (reserved for M2 and M3) |
+| 11 | Interrupted, can resume (reserved for M3) |
+| 101 | Internal error (panic) |
 
 Code 1 is deliberately unused so that a missing feature and a bad invocation
 stay distinguishable.
+
+Codes 6 to 11 are reserved for the device flows of M1 to M3 and documented in
+`core/src/error.rs`; `hng` does not return them yet. Code 101 is a panic: a bug
+in `hng`, never a device or an argument result, and not part of the JSON error
+contract.
 
 ## CI
 
