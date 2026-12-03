@@ -68,11 +68,23 @@ hng hub status --ip 192.168.1.10
 code 3 and says so. With `--json` the error is one JSON object on stderr:
 
 ```json
-{"kind":"not_implemented","message":"not implemented yet: hub status over USB","exit_code":3}
+{"kind":"not_implemented","message":"hub status over USB","exit_code":3}
 ```
 
 `hng hub status --usb --ip <addr>` is rejected by the argument parser (exit
 code 2).
+
+`--json` is global: it may come before or after the subcommand. Before clap
+runs, the tool looks for the exact argument `--json`, which decides the output
+of three corner cases: `--json=true` (a value clap rejects) gives a plain-text
+usage error; `hng -- --json` (a literal argument clap rejects) gives JSON; and
+`--json --help` or `--json --version` print the plain-text help or version on
+stdout with exit code 0.
+
+`kind` and `exit_code` are the stable fields of the JSON error: scripts branch
+on them. `message` is for people (for usage errors it is clap's wording and may
+change with clap), and new fields may appear, such as an optional `details`
+object for the device flows.
 
 ## Exit codes
 

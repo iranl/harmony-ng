@@ -89,18 +89,33 @@ impl Error {
     pub fn report(&self) -> ErrorReport {
         ErrorReport {
             kind: self.kind(),
-            message: self.to_string(),
+            message: self.message(),
             exit_code: self.exit_code(),
+        }
+    }
+
+    /// The human-readable detail without the kind prefix. Plain text keeps the
+    /// prefix through `Display`; the JSON object carries the kind in its own
+    /// field.
+    fn message(&self) -> String {
+        match self {
+            Self::InvalidArguments { message } => message.clone(),
+            Self::NotImplemented { feature } => feature.clone(),
+            Self::Io(error) => error.to_string(),
+            Self::Json(error) => error.to_string(),
         }
     }
 }
 
-/// A stable, machine-readable description of an [`Error`].
+/// A machine-readable description of an [`Error`].
+///
+/// `kind` and `exit_code` are stable; `message` is for people and its wording
+/// may change.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ErrorReport {
     /// Stable `snake_case` error kind.
     pub kind: &'static str,
-    /// Human-readable message, also printed as plain text.
+    /// Human-readable detail, without the kind prefix and not a stable field.
     pub message: String,
     /// Process exit code returned by the command.
     pub exit_code: u8,
@@ -165,7 +180,17 @@ mod tests {
 
         assert_eq!(
             report.to_json().expect("report serializes"),
-            r#"{"kind":"not_implemented","message":"not implemented yet: hub status","exit_code":3}"#
+            r#"{"kind":"not_implemented","message":"hub status","exit_code":3}"#
         );
+    }
+
+    #[test]
+    fn the_json_message_drops_the_kind_prefix_the_plain_text_keeps() {
+        let error = Error::NotImplemented {
+            feature: "hub status".to_owned(),
+        };
+
+        assert_eq!(error.to_string(), "not implemented yet: hub status");
+        assert_eq!(error.message(), "hub status");
     }
 }
