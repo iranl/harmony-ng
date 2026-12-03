@@ -3779,8 +3779,10 @@ any device.
 ### 12.1 The bridge
 
 - **WebSocket only.** The bridge is one WebSocket client on port 8089 (section 10). There is no
-  MQTT path for the bridge: MQTT (8.1) does not carry `ha_catalog`, `ha_command`,
-  `ha_command_result` or the bridge's state reports.
+  MQTT path for the bridge: MQTT (8.1) does not carry `ha_catalog`, `ha_command` or
+  `ha_command_result`, and takes no `device_state` report for a `HomeAssistant` device (12.5).
+  This is about what the bridge sends and receives: the Hub still publishes the bridge status on
+  the retained topic `<base>/ha_bridge` (12.6).
 - **Who may be the bridge.** A connection that upgraded with a token (11.2, 11.3) of an admin
   account while authentication is on (11.1). The first catalog accepted from such a connection
   makes it the bridge. Refused with `403`: a connection without a token (also one from the Hub
@@ -3806,8 +3808,9 @@ any device.
   loop. A second catalog while one is being applied is answered `409` "catalog being applied".
   The `ack` comes when the catalog is applied. A catalog that arrives during an activity switch
   is applied at once; the running transition keeps the devices it loaded. At most one catalog
-  that changes something every 5 s: an earlier one is answered `429` with `retry_after`
-  (seconds).
+  that changes something every 5 s: a catalog that would change something less than 5 s after
+  the last one that did is answered `429` with `retry_after` (seconds) and is not applied. A
+  catalog that changes nothing is answered as usual, whenever it comes.
 
 **Who may send to these devices.** The bridge being admin-only is not enough: once the devices
 exist, every path that sends device commands could reach Home Assistant. So:
@@ -3864,9 +3867,15 @@ always the whole catalog: what it does not list is no longer exported.
   registry id, or a key of its own for a grouped device). 1 to 64 ASCII characters from letters,
   digits, `.`, `_`, `-`, `:`, compared with case. It never changes when the entity is renamed.
   Two entries with one `key` are refused (`400`).
-- `devices[].name`: the Hub device name (1 to 63 bytes, refreshed at every catalog). It may not
-  equal, without case, the name or the id of another device on the Hub (`400`), because
-  `send_command` and the MQTT topics find a device by id or by name (8.1, 10.3).
+- `devices[].name`: the Hub device name (1 to 63 bytes). It follows Home Assistant: it is
+  refreshed at every catalog, so a rename there renames the Hub device. It may not equal,
+  without case, the name or the id of another device on the Hub (`400`), so the UIs and the
+  remotes never show two devices with one name. Because the name can change at any time, it is
+  not an address for these devices: `send_command`, `POST /api/ir-send` and the MQTT command
+  topics (8.1, 10.3), which find other devices by id or by name, find a `HomeAssistant` device
+  by its id only. A name that matches one is answered `400` "address Home Assistant devices by
+  id", from the first use, so a caller never works until a rename and then breaks. Key maps,
+  screen buttons, activities and power sequences already name devices by id.
 - `devices[].group`: what the UIs and the remotes sort it under, by default the Home Assistant
   domain (`light`, `cover`, ...); 1 to 32 characters of the key set. `area`: the Home Assistant
   area name (1 to 63 bytes) or `null`.
@@ -4052,9 +4061,18 @@ on the main loop blocks at all:
   single-command `send_command`. For a `HomeAssistant` command it is not the integer of 5.1: a
   value of the wrong type, outside 0 to 1, or not among the options answers `400` "value out of
   range"; a `slider` or `select` command without a value answers `400` "value required"; nothing
-  is sent. Remote keys, screen buttons and activity steps carry no value, so they cannot use
-  these commands: the key editors do not offer them, and a binding to one sends nothing and is
-  logged.
+  is sent.
+- **Fixed values in bindings.** A remote key, a screen button, an activity step or a power
+  sequence step that names a `slider` or `select` command carries a fixed `value` next to the
+  command name, chosen in the editor (one of the `options`, or a number from 0 to 1):
+  `{"action": "device_cmd", "deviceId": "23", "command": "Input", "value": "HDMI 2"}` in a key
+  map, `{"deviceId": "23", "command": "Input", "value": "HDMI 2"}` in a step. Every press sends
+  that value; a held key sends it once. The save of such a binding or step without a valid
+  `value` is refused (`400`), and one whose value left the `options` in a later catalog sends
+  nothing and is logged, like a command that is not exported. So an input kept as a `select`
+  with class `input` and `stateField` `input` can be an activity's input step: the activity
+  engine sends the input command with the activity's chosen option as the value. The
+  integration may still export each input as its own `button` with class `input` instead.
 - **Held keys.** `press` (or a tap) sends one `ha_command`. `hold` sends another one only for a
   `step` command, at most every 300 ms; a later one does not wait for the result of an earlier
   one. `release` sends nothing. The 90 ms duplicate filter of `hw_action.c` applies as to any
@@ -4118,5 +4136,6 @@ takes the place. Answer: `{"ok": true, "removed": 9, "kept": 3}`.
 
 This section adds nothing to the others yet. The code that implements it also changes: section
 10's introduction and 10.7d (frame size), 10.14 (the snapshot field and the capability), 10.15
-(the bridge's ping), 11.5 (the new routes), 8.1 (the topic, the MQTT refusal), 1.12 (port 8088),
-3.2, 3.3, 3.5 to 3.7, 3.10, 5.1 and 10.9 (the rules above).
+(the bridge's ping), 11.5 (the new routes), 8.1 (the topic, the MQTT refusal, addressing by id),
+1.12 (port 8088), 3.2, 3.3, 3.5 to 3.7, 3.10, 5.1 and 10.9 (the rules above), 10.3 (addressing by
+id), 4.6 and the key map format (the fixed `value` of a step or binding).
