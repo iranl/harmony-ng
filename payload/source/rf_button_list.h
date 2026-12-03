@@ -40,10 +40,10 @@ typedef struct {
  * command, another activity; a layer comes first in the Hub's lookup and may be on). Any other
  * such key stays on the Hub, which maps the raw key per activity (and starts the activity without
  * the remote's Confirm question). PwrOff and PowerOffActivity are pushed from any activity that
- * binds them as a stop, not only the fallback entry: they only need no activity or layer binding
- * the name otherwise. On a touch remote this is moot for PwrOff, which it always plays as a stop
- * itself (remote_config.c init_act_triggers(), remote_input.c remote_key_down()), so a layer's
- * PwrOff binding is never reached from it. The list starts with these keys (at
+ * binds them to a start or a stop, not only the fallback entry: they only need no activity or layer
+ * binding the name otherwise. On a touch remote this is moot for PwrOff, which it always plays as a
+ * stop itself (remote_config.c init_act_triggers(), remote_input.c remote_key_down()), so a
+ * layer's PwrOff binding is never reached from it. The list starts with these keys (at
  * most RF_BUTTON_TRIGGERS_MAX, the remote keeps 16) and a PwrOff stop key when no activity maps
  * PwrOff, then the on-screen buttons of every activity; at most max entries. A limit therefore only
  * ever cuts on-screen buttons, also on a remote with an older firmware that keeps 48 entries.
