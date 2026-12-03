@@ -2,13 +2,7 @@ import { expect, test } from '@playwright/test';
 
 type CspViolation = { directive: string; blockedURI: string };
 
-test('shows the application name', async ({ page }) => {
-  await page.goto('/');
-
-  await expect(page.getByRole('heading', { name: 'Harmony-NG' })).toBeVisible();
-});
-
-test('loads without a content security policy violation', async ({ page }) => {
+test('shows the application name without a content security policy violation', async ({ page }) => {
   const consoleErrors: string[] = [];
   page.on('console', (message) => {
     if (message.type() === 'error') consoleErrors.push(message.text());

@@ -3,9 +3,8 @@
 The new Harmony-NG interface (roadmap phase 5, task 5.2). It is plain Svelte 5 + Vite +
 TypeScript — not SvelteKit — so it builds to static files the Hub can serve itself.
 
-The first lot was the skeleton: the app name, the tooling and the size budget. This part adds
-the Hub REST client, storage and wire types. Design tokens, base components, i18n and the
-router land on top of it in later lots.
+Shared building blocks live under `src/lib/` — design tokens, i18n, router, Hub services and
+reusable components — and the destination screens live under `src/features/`.
 
 ## Requirements
 
@@ -64,7 +63,7 @@ rather than using this tag.
 
 ## Layout
 
-The series fills this planned layout part by part:
+The planned layout, whose folders appear with the part that brings them:
 
 ```text
 src/
@@ -82,11 +81,6 @@ src/
   App.svelte
   main.ts
 ```
-
-After this part the tree holds `src/lib/services/` (Hub API client, storage and wire types),
-`src/lib/util/` (shared type guards), `src/test/setup.ts`, `src/App.svelte` and `src/main.ts`.
-`src/lib/services/README.md` says what belongs in that folder; the other folders arrive with
-their part.
 
 ## Continuous integration
 
