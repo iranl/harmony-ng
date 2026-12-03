@@ -556,7 +556,7 @@ export interface HubAck {
   msgId?: number;
   code?: number;
   error?: string;
-  state?: 'started' | 'queued';
+  state?: 'started' | 'starting' | 'stopping' | 'queued';
   commandsCancelled?: number;
   [key: string]: unknown;
 }

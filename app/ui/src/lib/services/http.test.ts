@@ -6,10 +6,11 @@ interface Recorded {
   init: RequestInit;
 }
 
-function jsonResponse(body: string, status = 200): Response {
+function hubResponse(body: string, status = 200, contentType = 'application/json'): Response {
   return {
     ok: status >= 200 && status < 300,
     status,
+    headers: { get: (name: string) => (name === 'content-type' ? contentType : null) },
     text: async () => body,
   } as Response;
 }
@@ -17,12 +18,13 @@ function jsonResponse(body: string, status = 200): Response {
 function recordingFetch(recorded: Recorded[], body = '{"ok":true}', status = 200) {
   return vi.fn(async (url: string, init: RequestInit) => {
     recorded.push({ url, init });
-    return jsonResponse(body, status);
+    return hubResponse(body, status);
   });
 }
 
 afterEach(() => {
   vi.useRealTimers();
+  vi.restoreAllMocks();
 });
 
 describe('HubHttpClient', () => {
@@ -75,7 +77,7 @@ describe('HubHttpClient', () => {
     const onUnauthorized = vi.fn();
     const client = new HubHttpClient({
       onUnauthorized,
-      fetch: async () => jsonResponse('{"ok":false,"error":"Unauthorized"}', 401),
+      fetch: async () => hubResponse('{"ok":false,"error":"Unauthorized"}', 401),
     });
 
     await expect(client.get('/api/status')).rejects.toMatchObject({
@@ -87,10 +89,36 @@ describe('HubHttpClient', () => {
     expect(onUnauthorized).toHaveBeenCalledTimes(1);
   });
 
+  it('keeps the unauthorized error when the hook throws and reports the hook failure', async () => {
+    const hookError = new Error('hook failed');
+    const reported: unknown[] = [];
+    vi.spyOn(globalThis, 'queueMicrotask').mockImplementation((callback) => {
+      try {
+        callback();
+      } catch (error) {
+        reported.push(error);
+      }
+    });
+    const onUnauthorized = vi.fn(() => {
+      throw hookError;
+    });
+    const client = new HubHttpClient({
+      onUnauthorized,
+      fetch: async () => hubResponse('{"ok":false,"error":"Unauthorized"}', 401),
+    });
+
+    await expect(client.get('/api/status')).rejects.toMatchObject({
+      kind: 'unauthorized',
+      status: 401,
+    });
+    expect(onUnauthorized).toHaveBeenCalledTimes(1);
+    expect(reported).toEqual([hookError]);
+  });
+
   it('normalises a 500 with the error text the Hub sent', async () => {
     const client = new HubHttpClient({
       fetch: async () =>
-        jsonResponse('{"ok":false,"error":"devices.json could not be written"}', 500),
+        hubResponse('{"ok":false,"error":"devices.json could not be written"}', 500),
     });
 
     const error = await client.get('/api/inventory').catch((reason: unknown) => reason);
@@ -103,9 +131,9 @@ describe('HubHttpClient', () => {
     });
   });
 
-  it('treats an invalid JSON body on a 200 as a parse error', async () => {
+  it('treats an invalid body with a JSON content type as a parse error', async () => {
     const client = new HubHttpClient({
-      fetch: async () => jsonResponse('<html>proxy login</html>', 200),
+      fetch: async () => hubResponse('<html>proxy login</html>', 200, 'application/json'),
     });
 
     await expect(client.get('/api/status')).rejects.toMatchObject({
@@ -114,9 +142,17 @@ describe('HubHttpClient', () => {
     });
   });
 
+  it('resolves a non-JSON 200 body as text', async () => {
+    const client = new HubHttpClient({
+      fetch: async () => hubResponse('ssid=home\n', 200, 'text/plain; charset=utf-8'),
+    });
+
+    await expect(client.get<string>('/export/network')).resolves.toBe('ssid=home\n');
+  });
+
   it('keeps a 500 with an HTML body an http error, not a parse error', async () => {
     const client = new HubHttpClient({
-      fetch: async () => jsonResponse('<html>gateway error</html>', 500),
+      fetch: async () => hubResponse('<html>gateway error</html>', 500),
     });
 
     await expect(client.get('/api/status')).rejects.toMatchObject({
@@ -128,7 +164,7 @@ describe('HubHttpClient', () => {
 
   it('returns undefined for an empty 200 body', async () => {
     const client = new HubHttpClient({
-      fetch: async () => jsonResponse('', 200),
+      fetch: async () => hubResponse('', 200),
     });
 
     await expect(client.get('/api/activity-start')).resolves.toBeUndefined();
@@ -213,6 +249,14 @@ describe('HubHttpClient', () => {
     const headers = calls[0].init.headers as Record<string, string>;
     expect(calls[0].url).toBe('http://hub.example:8089/health');
     expect(headers.Authorization).toBeUndefined();
+  });
+
+  it('reports a status reply from another service as unreachable', async () => {
+    const client = new HubHttpClient({
+      fetch: async () => hubResponse('{"status":"ok","service":"other"}'),
+    });
+
+    await expect(client.checkHealth()).resolves.toBe(false);
   });
 
   it('reports an unreachable Hub when the health probe throws', async () => {
