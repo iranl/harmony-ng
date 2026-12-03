@@ -16,8 +16,13 @@ if [ "${LINK:-dynamic}" = static ]; then
     OUT="$SCRIPT_DIR/output/kernel6/static/out"
 fi
 # The toolchain is picked from TOOLCHAIN_VER only (default 2026.08-1, uClibc-ng 1.0.59; 2017.05 is
-# uClibc-ng 1.0.24 for the stock 2.6 rescue hub_util). Missing: stop. No unversioned fallback and no
-# glibc fallback: either would silently build the wrong C-library ABI.
+# uClibc-ng 1.0.24 for the stock 2.6 rescue hub_util). Missing: stop (for a MIPS target). No
+# unversioned fallback and no glibc fallback: either would silently build the wrong C-library ABI.
+# The remote (ARM) and apk targets need no MIPS toolchain (build_remote picks the ARM one itself).
+case "${1:-all}" in
+    remote|elite|apk) NEEDS_MIPS=0 ;;
+    *) NEEDS_MIPS=1 ;;
+esac
 TC_VER="${TOOLCHAIN_VER:-2026.08-1}"
 if [ "$TC_VER" = "2017.05" ]; then
     TC_CANDIDATES="$SCRIPT_DIR/toolchains/mips32--uclibc--stable"
@@ -32,14 +37,14 @@ for t in $TC_CANDIDATES; do
         break
     fi
 done
-if [ -z "$TC_ROOT" ]; then
+if [ -z "$TC_ROOT" ] && [ "$NEEDS_MIPS" = 1 ]; then
     echo "[!] No MIPS uClibc toolchain for TOOLCHAIN_VER=$TC_VER in $SCRIPT_DIR/toolchains." >&2
     echo "    Install the Bootlin mips32 toolchain (default 2026.08-1; 2017.05 for the stock 2.6 rescue hub_util)." >&2
     exit 1
 fi
-echo "[-] MIPS toolchain: $(basename "$TC_ROOT") (TOOLCHAIN_VER=$TC_VER)"
+[ -n "$TC_ROOT" ] && echo "[-] MIPS toolchain: $(basename "$TC_ROOT") (TOOLCHAIN_VER=$TC_VER)"
 
-if [ -z "${CC:-}" ]; then
+if [ -z "${CC:-}" ] && [ "$NEEDS_MIPS" = 1 ]; then
     CC="mips-buildroot-linux-uclibc-gcc"
     STRIP="mips-buildroot-linux-uclibc-strip"
     command -v "$CC" >/dev/null 2>&1 || { echo "[!] $CC not found in $TC_ROOT/bin" >&2; exit 1; }
