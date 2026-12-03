@@ -5,6 +5,7 @@
 //! `--json`, exit codes) and reports the device commands as not implemented
 //! yet.
 
+use std::io::{self, Write};
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
@@ -51,7 +52,9 @@ enum HubCommand {
 }
 
 fn main() -> ExitCode {
-    let json = std::env::args().any(|argument| argument == "--json");
+    // `args_os` rather than `args`: a non-UTF-8 argument must reach clap, which
+    // reports it as a usage error instead of panicking here.
+    let json = std::env::args_os().any(|argument| argument == "--json");
 
     let cli = match Cli::try_parse() {
         Ok(cli) => cli,
@@ -72,8 +75,10 @@ fn main() -> ExitCode {
 /// error object when `--json` was requested.
 fn exit_on_parse_error(error: clap::Error, json: bool) -> ExitCode {
     if !error.use_stderr() {
-        let _ = error.print();
-        return ExitCode::SUCCESS;
+        return match error.print() {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => exit_on_stdout_error(error, json),
+        };
     }
 
     if json {
@@ -84,6 +89,7 @@ fn exit_on_parse_error(error: clap::Error, json: bool) -> ExitCode {
         print_error(&usage, true);
         ExitCode::from(usage.exit_code())
     } else {
+        // A usage message that cannot reach stderr still keeps clap's code.
         let _ = error.print();
         ExitCode::from(error.exit_code() as u8)
     }
@@ -128,17 +134,45 @@ fn print_result<T: Output>(value: &T, json: bool) -> Result<(), Error> {
         OutputFormat::Text
     };
 
-    println!("{}", value.render(format)?);
-    Ok(())
+    write_stdout(&value.render(format)?)
 }
 
+/// Writes one line to stdout. A broken pipe means the reader is gone, so the
+/// tool ends quietly; any other write error is an I/O failure.
+fn write_stdout(line: &str) -> Result<(), Error> {
+    let mut stdout = io::stdout().lock();
+    match writeln!(stdout, "{line}") {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == io::ErrorKind::BrokenPipe => Ok(()),
+        Err(error) => Err(Error::Io(error)),
+    }
+}
+
+/// Reports a failed write on stdout, such as `hng version > /dev/full`.
+fn exit_on_stdout_error(error: io::Error, json: bool) -> ExitCode {
+    if error.kind() == io::ErrorKind::BrokenPipe {
+        return ExitCode::SUCCESS;
+    }
+
+    let error = Error::Io(error);
+    print_error(&error, json);
+    ExitCode::from(error.exit_code())
+}
+
+/// Writes the error to stderr. A write failure is ignored: the exit code is the
+/// answer, and there is nowhere left to report the failure.
 fn print_error(error: &Error, json: bool) {
+    let mut stderr = io::stderr().lock();
     if json {
         match error.report().to_json() {
-            Ok(report) => eprintln!("{report}"),
-            Err(_) => eprintln!("hng: {error}"),
+            Ok(report) => {
+                let _ = writeln!(stderr, "{report}");
+            }
+            Err(_) => {
+                let _ = writeln!(stderr, "hng: {error}");
+            }
         }
     } else {
-        eprintln!("hng: {error}");
+        let _ = writeln!(stderr, "hng: {error}");
     }
 }
