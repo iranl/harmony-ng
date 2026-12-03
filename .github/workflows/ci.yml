@@ -15,6 +15,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       code: ${{ steps.check.outputs.code }}
+      kernel: ${{ steps.kernel.outputs.kernel }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -32,6 +33,17 @@ jobs:
           files=$(git diff --name-only HEAD^1 HEAD) || files=""
           code=$(printf '%s\n' "$files" | sh .github/scripts/code_changed.sh)
           echo "code=$code" >> "$GITHUB_OUTPUT"
+      - name: Kernel sources changed?
+        id: kernel
+        run: |
+          # the Linux 6.18 kernels (Hub and remote) and their out-of-tree drivers; on a push the
+          # last commit, on a pull request the whole change (the merge's first parent is main)
+          files=$(git diff --name-only HEAD^1 HEAD) || files="build/kernel6/"
+          if printf '%s\n' "$files" | grep -qE '^build/(kernel6|kernel6_remote)/|^build/build_(kernel6|kernel6_remote|rootfs6|rootfs6_remote)\.sh$'; then
+            echo "kernel=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "kernel=false" >> "$GITHUB_OUTPUT"
+          fi
 
   check-version-sync:
     name: Check Version Consistency
@@ -80,6 +92,51 @@ jobs:
           test -f android-app/dist/index.html
           test -d android-app/dist/assets
           test -f android-app/dist/assets/remote_render.wasm
+
+  build-kernels:
+    # the Hub and remote kernels with their out-of-tree drivers (build/kernel6/drivers is shared):
+    # only a release built them before, so a driver that did not compile went unseen
+    name: Build Linux 6.18 Kernels (Hub, Remote)
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.kernel != 'false' }}
+    runs-on: ubuntu-24.04
+    env:
+      KVER: '6.18.65'
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install kernel build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-mips-linux-gnu gcc-arm-linux-gnueabi flex bison bc xz-utils u-boot-tools
+      - name: Cache kernel source
+        id: cache-kernel-src
+        uses: actions/cache@v5
+        with:
+          path: ~/kbuild6/linux-${{ env.KVER }}.tar.xz
+          key: linux-${{ env.KVER }}
+      - name: Download kernel source
+        if: steps.cache-kernel-src.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/kbuild6
+          # the build scripts check its SHA-256
+          curl -fsSL -o ~/kbuild6/linux-$KVER.tar.xz "https://cdn.kernel.org/pub/linux/kernel/v6.x/linux-$KVER.tar.xz"
+      - name: Cache Bootlin MIPS Toolchain
+        id: cache-mips-toolchain
+        uses: actions/cache@v5
+        with:
+          path: build/toolchains
+          key: bootlin-mips32-uclibc-2017.05-a75aeb0f82ea
+      - name: Install Bootlin MIPS uClibc Toolchain (the Hub's flash init)
+        if: steps.cache-mips-toolchain.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p build/toolchains
+          curl -fsSL -o "$RUNNER_TEMP/toolchain.tar.bz2" "https://toolchains.bootlin.com/downloads/releases/toolchains/mips32/tarballs/mips32--uclibc--stable-2017.05-toolchains-1-1.tar.bz2"
+          echo "a75aeb0f82eaeaf1989a7dfdf80219486b5ed1470c29c6f253fbcf824922c29f  $RUNNER_TEMP/toolchain.tar.bz2" | sha256sum -c -
+          tar -xjf "$RUNNER_TEMP/toolchain.tar.bz2" -C build/toolchains/
+      - name: Remote kernel (uImage size checked against the stock volume)
+        run: WORK="$RUNNER_TEMP/kwork-remote" bash build/build_kernel6_remote.sh
+      - name: Hub kernel
+        run: WORK="$RUNNER_TEMP/kwork-hub" bash build/build_kernel6.sh
 
   build-remote:
     name: Compile Remote ARM Binaries

@@ -17,7 +17,10 @@
  *   0 running, 1 shutdown   31 (1) boot command: 0 normal, 1 upgrade, 2 factory reset, 0xff
  *   watchdog (set at probe, so a restart nobody announced counts as a watchdog one)   99 (2) kill
  *
- * Not ported: the MSP430 firmware updater (/dev/mspfw) and the reset-on-I2C-timeout path.
+ * Not ported: the MSP430 firmware updater (/dev/mspfw) and the reset-on-I2C-timeout path (its
+ * reset drives the updater's programming lines). Instead a failed status read is tried again
+ * (RETRIES times, RETRY_MS apart): the interrupt is edge triggered and the MSP430 keeps its line
+ * low until the status is read, so without a read no new edge comes and keys would be lost.
  */
 #include <linux/i2c.h>
 #include <linux/input.h>
@@ -45,6 +48,8 @@
 #define NKEYS		33
 #define BANK0_KEYS	27
 #define POWER_HOLD_MS	8000
+#define RETRIES		5	/* a failed status read */
+#define RETRY_MS	20
 
 static const unsigned short msp430_keymap[NKEYS] = {
 	KEY_POWER, KEY_REWIND, KEY_RECORD, KEY_LEFT, KEY_OK, KEY_RIGHT, KEY_PLAY, KEY_PAUSE,
@@ -59,6 +64,8 @@ struct msp430 {
 	struct input_dev *input;
 	struct mutex lock;
 	struct delayed_work power_hold;
+	struct delayed_work retry;
+	int retries;		/* left for the failed status read; under lock */
 	struct notifier_block reboot_nb;
 	u32 down[2];		/* keys reported down, per bank */
 	u32 wakeup;		/* alarm interval for suspend, s */
@@ -137,9 +144,22 @@ static void msp430_read_status(struct msp430 *m, bool keep_event)
 	report_bank(m, 1, latch1, level1);
 	goto out;
 err:
-	dev_err_ratelimited(&m->client->dev, "status read failed\n");
-out:
+	if (m->retries-- > 0) {
+		schedule_delayed_work(&m->retry, msecs_to_jiffies(RETRY_MS));
+	} else {
+		dev_err_ratelimited(&m->client->dev, "status read failed\n");
+		m->retries = RETRIES;
+	}
 	mutex_unlock(&m->lock);
+	return;
+out:
+	m->retries = RETRIES;
+	mutex_unlock(&m->lock);
+}
+
+static void msp430_retry(struct work_struct *work)
+{
+	msp430_read_status(container_of(to_delayed_work(work), struct msp430, retry), false);
 }
 
 static irqreturn_t msp430_irq(int irq, void *data)
@@ -313,6 +333,8 @@ static int msp430_probe(struct i2c_client *client)
 	m->wakeup = 3600;
 	mutex_init(&m->lock);
 	INIT_DELAYED_WORK(&m->power_hold, msp430_power_hold);
+	INIT_DELAYED_WORK(&m->retry, msp430_retry);
+	m->retries = RETRIES;
 	i2c_set_clientdata(client, m);
 
 	if (msp_write8(m, REG_BOOTCMD, 0xff) < 0)
@@ -358,7 +380,10 @@ static int msp430_probe(struct i2c_client *client)
 
 static void msp430_remove(struct i2c_client *client)
 {
-	cancel_delayed_work_sync(&((struct msp430 *)i2c_get_clientdata(client))->power_hold);
+	struct msp430 *m = i2c_get_clientdata(client);
+
+	cancel_delayed_work_sync(&m->retry);
+	cancel_delayed_work_sync(&m->power_hold);
 }
 
 static void msp430_shutdown(struct i2c_client *client)
@@ -378,6 +403,7 @@ static int msp430_suspend(struct device *dev)
 
 	if (m->down[0] & 1)
 		return -EBUSY;		/* power key held: the stock driver refuses too */
+	cancel_delayed_work_sync(&m->retry);	/* resume reads the status anyway */
 	put_unaligned_le32(m->wakeup, b);
 	mutex_lock(&m->lock);
 	ret = msp_write(m, REG_ALARM, 4, b);

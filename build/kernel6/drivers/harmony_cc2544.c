@@ -37,6 +37,8 @@
 #define QUEUE_LEN	32	/* frames waiting for read */
 #define READY_WAIT_MS	1000
 
+#define REMOTE_FRAME	32	/* remote variant: every transfer clocks 32 bytes */
+
 struct frame {
 	u8 len;
 	u8 data[MAX_FRAME];
@@ -53,6 +55,7 @@ struct cc2544_variant {
 	u32 cs_setup_us;
 	bool whole_frame;	/* a REMOTE_FRAME-byte exchange, not sized by the first byte */
 	u32 byte_gap_us;	/* whole_frame: pause after each byte, chip select held */
+	bool reset_in_sleep;	/* in reset, its lines low, while the system sleeps and at shutdown */
 };
 
 static const struct cc2544_variant hub_variant = { .mode = SPI_MODE_0, .cs_setup_us = 20 };
@@ -63,6 +66,7 @@ static const struct cc2544_variant hub_variant = { .mode = SPI_MODE_0, .cs_setup
  * frames were lost */
 static const struct cc2544_variant remote_variant = {
 	.mode = SPI_MODE_3, .cs_setup_us = 200, .whole_frame = true, .byte_gap_us = 10,
+	.reset_in_sleep = true,
 };
 
 struct cc2544 {
@@ -360,6 +364,52 @@ static void cc2544_remove(struct spi_device *spi)
 	free_irq(spi->irq, c);
 }
 
+/*
+ * Remote only, as the stock cc2544_spi_suspend / _shutdown: the CC2544 in reset (no line driven
+ * high into it) while it has no power (harmony_juniper_pm takes RF enable, GPIO 60, low for the
+ * sleep), its interrupt off. Stock also drove the interrupt and ready lines low; they are inputs
+ * here (gpiolib refuses an output on a line in use as an interrupt), so nothing drives them.
+ * Resume as cc2544_spi_resume: out of reset. Not on the Hub: its reset line also resets the
+ * Bluetooth chip.
+ */
+static void cc2544_hold_reset(struct cc2544 *c)
+{
+	disable_irq(c->spi->irq);
+	mutex_lock(&c->xfer_lock);	/* no transfer runs into the reset */
+	gpiod_set_value_cansleep(c->reset, 1);
+	mutex_unlock(&c->xfer_lock);
+}
+
+static int cc2544_suspend(struct device *dev)
+{
+	struct cc2544 *c = dev_get_drvdata(dev);
+
+	if (c->var->reset_in_sleep)
+		cc2544_hold_reset(c);
+	return 0;
+}
+
+static int cc2544_resume(struct device *dev)
+{
+	struct cc2544 *c = dev_get_drvdata(dev);
+
+	if (!c->var->reset_in_sleep)
+		return 0;
+	gpiod_set_value_cansleep(c->reset, 0);
+	enable_irq(c->spi->irq);
+	return 0;
+}
+
+static DEFINE_SIMPLE_DEV_PM_OPS(cc2544_pm, cc2544_suspend, cc2544_resume);
+
+static void cc2544_shutdown(struct spi_device *spi)
+{
+	struct cc2544 *c = spi_get_drvdata(spi);
+
+	if (c && c->var->reset_in_sleep)
+		cc2544_hold_reset(c);
+}
+
 static const struct of_device_id cc2544_of_match[] = {
 	{ .compatible = "logitech,harmony-hub-cc2544", .data = &hub_variant },
 	{ .compatible = "logitech,harmony-remote-cc2544", .data = &remote_variant },
@@ -377,10 +427,12 @@ MODULE_DEVICE_TABLE(spi, cc2544_ids);
 static struct spi_driver cc2544_driver = {
 	.probe		= cc2544_probe,
 	.remove		= cc2544_remove,
+	.shutdown	= cc2544_shutdown,
 	.id_table	= cc2544_ids,
 	.driver		= {
 		.name = "harmony-cc2544",
 		.of_match_table = cc2544_of_match,
+		.pm = pm_sleep_ptr(&cc2544_pm),
 	},
 };
 module_spi_driver(cc2544_driver);

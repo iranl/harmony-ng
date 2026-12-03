@@ -15,7 +15,7 @@
  * powered down, the usbdet GPIO pulses and the usbdcp GPIO tells a dedicated charger (wall
  * adapter) from a computer port. The stock driver then forced CFGCHIP2 to its own USB device
  * setting; here CFGCHIP2 gets back the value it had, since phy-da8xx-usb owns it.
- * On battery the voltage is checked every 60 s; at or below ADC 0x255 (3.50 V) the remote
+ * On battery the voltage is checked every 60 s; below ADC 0x255 (3.50 V) the remote
  * powers off.
  *
  * Not ported: the sysfs files ts, vdc, vsys, battcharge and tde, and the regulators (the
@@ -215,7 +215,7 @@ static void tps_check(struct work_struct *work)
 		dev_err(&t->client->dev, "can't read vbat\n");
 		return;
 	}
-	if (vbat <= VBAT_PANIC) {
+	if (vbat < VBAT_PANIC) {		/* stock: below, not at */
 		dev_emerg(&t->client->dev, "battery panic! %x\n", vbat);
 		orderly_poweroff(true);
 	}
@@ -347,6 +347,8 @@ static int tps_probe(struct i2c_client *client)
 
 	/* stock probe: running voltages, CHGCONFIG3 bits 6:5 = 10, INT bit 7 */
 	mutex_lock(&t->lock);
+	if (!tps_read(t, REG_DCDC3_HIGH, &v) && v != 0x17)	/* the CPU runs 456 MHz by now */
+		dev_info(dev, "core supply DCDC3 was 0x%02x, now 0x17 (1.3 V)\n", v);
 	ret = tps_write(t, REG_LDO2, 0x53) ?: tps_write(t, REG_DCDC3_HIGH, 0x17) ?:
 	      tps_read(t, REG_CHGCONFIG3, &v) ?: tps_write(t, REG_CHGCONFIG3, (v & ~0x60) | 0x40) ?:
 	      tps_read(t, REG_INT, &v) ?: tps_write(t, REG_INT, v | 0x80);

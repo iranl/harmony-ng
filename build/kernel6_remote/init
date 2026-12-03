@@ -10,7 +10,16 @@
 #   then                   pivot to the overlay (the data volume moves to /mnt/data; its data/
 #                          becomes /data in the root file system's rcS), /sbin/init (BusyBox)
 # A waiting /kernel6/rootfs.sqfs.new replaces rootfs.sqfs first; the old one stays as
-# rootfs.sqfs.old and boots when the new one does not mount.
+# rootfs.sqfs.old and boots when the new one does not mount. A new image is unconfirmed
+# (/kernel6/rootfs.unconfirmed) until tools/install_remote_kernel6.py has it back on SSH: a boot
+# that finds it still unconfirmed goes back to rootfs.sqfs.old, after the first switch (no old
+# image) to the stock kernel. So an image that mounts but gives no SSH ends at the next restart.
+#
+# Stock kernel back (/kernel6/stock.uImage and .md5, which the installer saved from the running
+# stock system): for the case above, and for the Menu + Off reset, which U-Boot passes as
+# "factoryreset" (patches/0005: /chosen/u-boot,bootargs). There the stock kernel goes back to
+# "kernel" with /mnt/cache/factoryreset in the cache volume, which the stock kernel's own init
+# takes as the reset: the remote restarts into the stock reset, as without the 6.18 system.
 #
 # Rescue boot (no root file system): a shell on the serial console, plus the USB network
 # (192.168.2.1) and SSH when /kernel6/usb_gadget.sh and /kernel6/dropbearmulti are there.
@@ -18,12 +27,84 @@ K=/kernel6
 B=$K/busybox
 export PATH=$K/bin
 
-$B mkdir -p $K/bin $K/rom $K/upper $K/work $K/root
+$B mkdir -p $K/bin $K/rom $K/upper $K/work $K/root $K/cache
 $B --install -s $K/bin
+say() { echo "init: $*" > /dev/console; }
 
+# (empty directories only on the data volume: the stock union merges them with its own)
+mkdir -p /sys
+mount -t sysfs sys /sys
+
+# A valid kept copy of the running stock kernel is present (the installer saved it and checked its
+# release), apart from the write of it. Telling "no copy" from "the write failed" matters: a cut
+# write leaves "kernel" unbootable, and U-Boot then falls back to "kernel2", which the installer
+# wrote a working stock kernel to at the switch.
+have_stock_copy() {
+    sum=$(cat $K/stock.uImage.md5 2>/dev/null)
+    [ -n "$sum" ] && [ "$(md5sum < $K/stock.uImage | cut -d' ' -f1)" = "$sum" ]
+}
+
+# 0: the stock kernel is in the "kernel" volume again, checked by reading it back. 1: the write
+# failed after a few tries (the volume may be cut: U-Boot falls back to "kernel2").
+write_stock_kernel() {
+    sum=$(cat $K/stock.uImage.md5 2>/dev/null)
+    dev=
+    for v in /sys/class/ubi/ubi0_*; do
+        [ "$(cat $v/name 2>/dev/null)" = kernel ] && dev=/dev/${v##*/}
+    done
+    [ -n "$dev" ] && [ -c "$dev" ] || return 1
+    size=$(wc -c < $K/stock.uImage)
+    i=0
+    while [ $i -lt 3 ]; do
+        if ubiupdatevol "$dev" $K/stock.uImage &&
+           [ "$(dd if="$dev" bs="$size" count=1 2>/dev/null | md5sum | cut -d' ' -f1)" = "$sum" ]; then
+            return 0
+        fi
+        i=$((i + 1))
+    done
+    return 1
+}
+
+case " $(cat /sys/firmware/devicetree/base/chosen/u-boot,bootargs 2>/dev/null) " in
+*" factoryreset "*)
+    say "factory reset (Menu + Off): stock kernel back, then the stock reset"
+    if have_stock_copy; then
+        # arm the reset first, so a cut "kernel" write still resets through the "kernel2" fallback
+        mount -t ubifs ubi0:cache $K/cache && { touch $K/cache/factoryreset; umount $K/cache; }
+        sync
+        write_stock_kernel || say "the stock kernel write failed: U-Boot boots the stock \"kernel2\""
+        reboot -f
+    fi
+    say "no stock kernel copy (/kernel6/stock.uImage): no factory reset" ;;
+esac
+
+if [ -f $K/rootfs.unconfirmed ] && [ ! -f $K/rootfs.sqfs.new ]; then
+    if [ -f $K/rootfs.sqfs.old ]; then
+        say "the new root file system was never confirmed: back to the previous one"
+        rm -f $K/rootfs.unconfirmed
+        mv -f $K/rootfs.sqfs $K/rootfs.sqfs.failed
+        mv -f $K/rootfs.sqfs.old $K/rootfs.sqfs
+        sync
+    elif have_stock_copy; then
+        # keep the mark until the stock kernel is actually written back
+        if write_stock_kernel; then
+            say "the 6.18 system was never confirmed: back to the stock kernel"
+            rm -f $K/rootfs.unconfirmed
+        else
+            say "the 6.18 system was never confirmed; the stock kernel write failed: U-Boot boots the stock \"kernel2\""
+        fi
+        sync
+        reboot -f
+    else
+        say "the 6.18 system was never confirmed and there is no stock kernel copy: staying on 6.18"
+        rm -f $K/rootfs.unconfirmed
+        sync
+    fi
+fi
 if [ -f $K/rootfs.sqfs.new ]; then
     mv -f $K/rootfs.sqfs $K/rootfs.sqfs.old 2>/dev/null
     mv -f $K/rootfs.sqfs.new $K/rootfs.sqfs
+    touch $K/rootfs.unconfirmed
     sync
 fi
 rom=0
@@ -33,6 +114,7 @@ done
 if [ $rom = 1 ] && mount -t overlay overlay -o lowerdir=$K/rom,upperdir=$K/upper,workdir=$K/work $K/root; then
     # (no redirection on the exec: the new root's dev/ is empty until rcS mounts devtmpfs, and a
     # failed redirection ends the shell, PID 1; the kernel opened the console for us already)
+    umount /sys
     cd $K/root && mkdir -p mnt/data && pivot_root . mnt/data &&
         exec /bin/busybox chroot . /sbin/init
     echo "init: pivot to the root file system failed" > /dev/console
@@ -40,10 +122,9 @@ fi
 
 # rescue
 echo "init: no root file system: rescue shell (USB network 192.168.2.1 and SSH if present)" > /dev/console
-# (empty directories only on the data volume: the stock union merges them with its own)
-mkdir -p /proc /sys /tmp /var /dev/pts
+mountpoint -q /sys || mount -t sysfs sys /sys
+mkdir -p /proc /tmp /var /dev/pts
 mount -t proc proc /proc
-mount -t sysfs sys /sys
 mount -t tmpfs tmp /tmp
 mount -t tmpfs var /var
 mount -t devpts devpts /dev/pts

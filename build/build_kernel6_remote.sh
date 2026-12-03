@@ -46,6 +46,22 @@ done
 [ "$KVER" != 6.18.65 ] || echo "$KSHA256  $KERNEL_TARBALL" | sha256sum -c --quiet - \
     || { echo "Error: $KERNEL_TARBALL is not the expected file" >&2; exit 1; }
 
+# Reproducible images, as build/build_kernel6.sh and build_rootfs6.sh: every time stamp is
+# SOURCE_DATE_EPOCH (the caller may set it), else the time of the last commit that changed the
+# remote system's sources. A rebuild of the same sources is then the same image, and
+# tools/install_remote_kernel6.py skips what is already on the remote.
+if [ -z "${SOURCE_DATE_EPOCH:-}" ]; then
+    SOURCE_DATE_EPOCH="$(git -C "$REPO_ROOT" log -1 --format=%ct -- build/kernel6_remote build/kernel6/drivers         build/build_kernel6_remote.sh build/build_rootfs6_remote.sh remote/boot-logo 2>/dev/null || true)"
+    if [ -z "$SOURCE_DATE_EPOCH" ]; then
+        SOURCE_DATE_EPOCH="$(date +%s)"
+        echo "[!] git gave no commit time: the image time stamps are the build time" >&2
+    fi
+fi
+export SOURCE_DATE_EPOCH
+# the kernel's build stamp (uname -v) and the uImage header (mkimage reads SOURCE_DATE_EPOCH)
+export KBUILD_BUILD_TIMESTAMP="$(LC_ALL=C date -u -d "@$SOURCE_DATE_EPOCH")"
+export KBUILD_BUILD_USER=harmony KBUILD_BUILD_HOST=harmony-ng KBUILD_BUILD_VERSION=1
+
 MAKE=(make -j"$(nproc)" ARCH=arm CROSS_COMPILE=arm-linux-gnueabi-)
 
 echo "=== Unpacking linux-$KVER to $WORK ==="
@@ -118,7 +134,7 @@ echo "kernel6-remote-modules.tgz: $(find modset -name '*.ko' | wc -l) modules, $
 make_uimage "$OUT_DIR/harmony-remote.uImage" "Linux-$KVER-harmony"
 size=$(stat -c %s "$OUT_DIR/harmony-remote.uImage")
 echo "harmony-remote.uImage: $size bytes, $((KERNEL_VOL_SIZE - size)) of the $KERNEL_VOL_SIZE byte volume free"
-[ "$size" -le "$KERNEL_VOL_SIZE" ] || echo "Warning: larger than the stock kernel volume" >&2
+[ "$size" -le "$KERNEL_VOL_SIZE" ] || { echo "Error: larger than the stock kernel volume" >&2; exit 1; }
 [ -n "$BUSYBOX" ] || exit 0
 
 echo "=== Building the initramfs test image ==="

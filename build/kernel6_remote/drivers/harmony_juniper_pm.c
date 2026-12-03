@@ -7,19 +7,26 @@
  * Before the CPU sleeps (syscore, interrupts off, all devices suspended):
  *   - pins of SPI1, LCD_D_8..15 and others go to GPIO mode, a set of GPIOs is driven low,
  *     another made an input, GPIOs 47 and 61 driven high, GPIO 60 (RF enable) low;
+ * Then, from davinci_pm_enter (patches/0004: past the kernel's last check for a wakeup event,
+ * right before the PLL bypass and the SRAM sleep code, as the stock sleep code did it):
  *   - the handshake with the MSP430, which holds the CPU in deep sleep through the DEEPSLEEP
  *     pin: its interrupt line (GPIO 31) pulled low for 1 ms. A low line means a key event is
- *     pending, and the stock code then did not sleep: suspend is refused.
+ *     pending, and the stock code then did not sleep: suspend is refused. Once the pulse is
+ *     sent, the CPU always sleeps.
  * The MSP430 driver has already set its power state to 3 (suspend to RAM). The SRAM sleep code
  * waits for SLEEPCOMPLETE (patches/0002) once SLEEPENABLE is set.
  *
  * After wake: pin mux and GPIOs back as they were, GPIO 60 high again, 25 ms for the RF chip.
+ *
+ * Power off (stock da850_juniper_power_off): the sleep pin mux, the sleep-low GPIOs, GPIO 60 and
+ * GPIO 68 (power hold) low.
  */
 #include <linux/delay.h>
 #include <linux/io.h>
 #include <linux/module.h>
 #include <linux/of.h>
 #include <linux/platform_device.h>
+#include <linux/reboot.h>
 #include <linux/suspend.h>
 #include <linux/syscore_ops.h>
 
@@ -36,6 +43,10 @@
 
 #define MSP430_IRQ_GPIO	31
 #define RF_ENABLE_GPIO	60
+#define POWER_HOLD_GPIO	68
+
+/* patches/0004 (arch/arm/mach-davinci/pm.c) */
+extern int (*davinci_pm_board_enter)(void);
 
 struct mux { u8 reg, shift, mode; };
 
@@ -79,24 +90,9 @@ static void gpio_in(struct juniper_pm *pm, unsigned int n)
 	writel(readl(g + DIR) | BIT(n % 32), g + DIR);
 }
 
-static int juniper_pm_suspend(void *data)
+static void sleep_pins_and_lines(struct juniper_pm *pm)
 {
-	struct juniper_pm *pm = data;
-	void __iomem *g31 = pm->gpio + PAIR(MSP430_IRQ_GPIO / 32);
-	u32 bit31 = BIT(MSP430_IRQ_GPIO % 32), dir;
 	int i;
-
-	if (pm_suspend_target_state != PM_SUSPEND_MEM)
-		return 0;
-	if (!(readl(g31 + IN) & bit31))
-		return -EBUSY;		/* key event pending */
-
-	for (i = 0; i < NPINMUX; i++)
-		pm->mux_saved[i] = readl(pm->mux + 4 * i);
-	for (i = 0; i < NPAIRS; i++) {
-		pm->dir_saved[i] = readl(pm->gpio + PAIR(i) + DIR);
-		pm->out_saved[i] = readl(pm->gpio + PAIR(i) + OUT);
-	}
 
 	for (i = 0; i < ARRAY_SIZE(sleep_low); i++)
 		gpio_out(pm, sleep_low[i], false);
@@ -110,13 +106,41 @@ static int juniper_pm_suspend(void *data)
 
 		writel(v | sleep_pins[i].mode << sleep_pins[i].shift, r);
 	}
+}
 
-	/* "the CPU sleeps now": GPIO 31 low for 1 ms, then an input again */
+static struct juniper_pm *the_pm;	/* for davinci_pm_board_enter */
+
+/* "the CPU sleeps now": GPIO 31 low for 1 ms, then an input again; not when it is low already
+ * (a key event pending) */
+static int juniper_pm_enter(void)
+{
+	void __iomem *g31 = the_pm->gpio + PAIR(MSP430_IRQ_GPIO / 32);
+	u32 bit31 = BIT(MSP430_IRQ_GPIO % 32), dir;
+
+	if (!(readl(g31 + IN) & bit31))
+		return -EBUSY;
 	dir = readl(g31 + DIR);
 	writel(bit31, g31 + CLR);
 	writel(dir & ~bit31, g31 + DIR);
 	udelay(1000);
 	writel(dir | bit31, g31 + DIR);
+	return 0;
+}
+
+static int juniper_pm_suspend(void *data)
+{
+	struct juniper_pm *pm = data;
+	int i;
+
+	if (pm_suspend_target_state != PM_SUSPEND_MEM)
+		return 0;
+	for (i = 0; i < NPINMUX; i++)
+		pm->mux_saved[i] = readl(pm->mux + 4 * i);
+	for (i = 0; i < NPAIRS; i++) {
+		pm->dir_saved[i] = readl(pm->gpio + PAIR(i) + DIR);
+		pm->out_saved[i] = readl(pm->gpio + PAIR(i) + OUT);
+	}
+	sleep_pins_and_lines(pm);
 	return 0;
 }
 
@@ -136,6 +160,16 @@ static void juniper_pm_resume(void *data)
 	mdelay(25);		/* stock, after RF enable (GPIO 60) is high again */
 }
 
+static int juniper_power_off(struct sys_off_data *data)
+{
+	struct juniper_pm *pm = data->cb_data;
+
+	sleep_pins_and_lines(pm);	/* RF enable (GPIO 60) is in the low list */
+	gpio_out(pm, POWER_HOLD_GPIO, false);
+	mdelay(1000);
+	return NOTIFY_DONE;		/* still running (on USB power): the kernel halts */
+}
+
 static const struct syscore_ops juniper_pm_ops = {
 	.suspend = juniper_pm_suspend,
 	.resume = juniper_pm_resume,
@@ -145,6 +179,7 @@ static int juniper_pm_probe(struct platform_device *pdev)
 {
 	struct device *dev = &pdev->dev;
 	struct juniper_pm *pm;
+	int ret;
 
 	pm = devm_kzalloc(dev, sizeof(*pm), GFP_KERNEL);
 	if (!pm)
@@ -154,9 +189,15 @@ static int juniper_pm_probe(struct platform_device *pdev)
 	pm->gpio = devm_ioremap(dev, DA850_GPIO, PAIR(NPAIRS));
 	if (!pm->mux || !pm->gpio)
 		return -ENOMEM;
+	ret = devm_register_sys_off_handler(dev, SYS_OFF_MODE_POWER_OFF, SYS_OFF_PRIO_DEFAULT,
+					    juniper_power_off, pm);
+	if (ret)
+		return ret;
 	pm->syscore.ops = &juniper_pm_ops;
 	pm->syscore.data = pm;
 	register_syscore(&pm->syscore);
+	the_pm = pm;
+	davinci_pm_board_enter = juniper_pm_enter;
 	platform_set_drvdata(pdev, pm);
 	return 0;
 }
@@ -165,6 +206,7 @@ static void juniper_pm_remove(struct platform_device *pdev)
 {
 	struct juniper_pm *pm = platform_get_drvdata(pdev);
 
+	davinci_pm_board_enter = NULL;
 	unregister_syscore(&pm->syscore);
 }
 
