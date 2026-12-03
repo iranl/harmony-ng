@@ -33,12 +33,16 @@ fn git_describe() -> Option<String> {
 /// where `.git` is a file. Relative output is resolved against this crate's
 /// directory, where Cargo runs the build script.
 ///
-/// The repository is only trusted when its top level contains this workspace:
-/// a copy of `app/` inside another repository (a packager's tree) would
-/// otherwise be stamped with that repository's tags.
+/// The repository is only trusted when its top level looks like this one: a
+/// copy of `app/` inside another repository (a packager's tree) would
+/// otherwise be stamped with that repository's tags. `VERSION` is checked too
+/// because a copy placed under `app/` keeps the workspace marker at
+/// `app/core/build.rs`.
 fn git_dir() -> Option<PathBuf> {
     let root = PathBuf::from(git_stdout(&["rev-parse", "--show-toplevel"])?);
-    if !root.join("app").join("core").join("build.rs").is_file() {
+    let is_this_repository =
+        root.join("VERSION").is_file() && root.join("app").join("core").join("build.rs").is_file();
+    if !is_this_repository {
         return None;
     }
 

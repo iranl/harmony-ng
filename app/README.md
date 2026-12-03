@@ -45,9 +45,9 @@ reruns when that state moves, so a new commit or tag is picked up by the next
 build. Commit abbreviations are 12 characters, enough to resolve the commit.
 
 The stamp is only trusted when the repository git reports is this one: the
-build script requires its top level to contain `app/core/build.rs`. A copy of
-`app/` inside another repository (a packager's tree) prints `unknown` instead
-of that repository's tags.
+build script requires its top level to contain `VERSION` and
+`app/core/build.rs`. A copy of `app/` inside another repository (a packager's
+tree) prints `unknown` instead of that repository's tags.
 
 A packager building from an archive can skip git by setting
 `HNG_GIT_DESCRIBE_OVERRIDE`:
