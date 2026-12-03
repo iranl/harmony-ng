@@ -38,7 +38,7 @@ typedef struct {
  * command, another activity; a layer comes first in the Hub's lookup and may be on). Any other
  * such key stays on the Hub, which maps the raw key per activity (and starts the activity without
  * the remote's Confirm question). PwrOff and PowerOffActivity stop the activity everywhere anyway,
- * and only need no activity binding them otherwise. The list starts with these start/stop keys (at
+ * and only need the latter. The list starts with these start/stop keys (at
  * most RF_BUTTON_TRIGGERS_MAX, the remote keeps 16) and a PwrOff stop key when no activity maps
  * PwrOff, then the on-screen buttons of every activity; at most max entries. A limit therefore only
  * ever cuts on-screen buttons, also on a remote with an older firmware that keeps 48 entries.
