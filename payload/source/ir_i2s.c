@@ -480,11 +480,11 @@ static void ir_wake_signal(ir_wake_t *w) {
     pthread_mutex_unlock(&w->m);
 }
 
-/* Sleeps until a wake or timeout_ms (-1: no limit), and takes the wake */
-static void ir_wake_wait(ir_wake_t *w, int timeout_ms) {
+/* Sleeps until a wake or timeout_ms (-1: no limit), and takes the wake: 1 when it took one */
+static int ir_wake_wait(ir_wake_t *w, int timeout_ms) {
     if (!w->open) {
         usleep(timeout_ms >= 0 && timeout_ms < 5 ? (useconds_t)timeout_ms * 1000 : 5000);
-        return;
+        return 0;
     }
     struct timespec deadline = mono_deadline(timeout_ms > 0 ? timeout_ms : 0);
     pthread_mutex_lock(&w->m);
@@ -492,8 +492,10 @@ static void ir_wake_wait(ir_wake_t *w, int timeout_ms) {
         if (timeout_ms < 0) pthread_cond_wait(&w->c, &w->m);
         else if (pthread_cond_timedwait(&w->c, &w->m, &deadline) == ETIMEDOUT) break;
     }
+    int took = w->pending;
     w->pending = 0;
     pthread_mutex_unlock(&w->m);
+    return took;
 }
 
 typedef struct {
@@ -1143,9 +1145,14 @@ static void *ir_mode_thread(void *arg) {
 /* s_rx_lock held; returns with it held. Waits for the thread to end (a read returns within
  * ~10 ms, a stalled one within 3 s), then lets it go and closes the wake pipe. */
 static void ir_mode_wait_exit_locked(pthread_t t) {
+    int woke = 0;
     while (!s_mode_exited) {
         pthread_mutex_unlock(&s_rx_lock);
-        ir_wake_wait(&s_mode_wake, 1000);
+        /* the thread sends its last wake before it sets the flag, and must not touch the wake
+         * once the flag is set: after a wake the flag follows at once, so look every 5 ms
+         * instead of sleeping a full second (taken before the flag, that wake cost a stop of
+         * the thread, the end of a learn among them, 1 s about one time in five) */
+        if (ir_wake_wait(&s_mode_wake, woke ? 5 : 1000)) woke = 1;
         pthread_mutex_lock(&s_rx_lock);
     }
     pthread_detach(t);

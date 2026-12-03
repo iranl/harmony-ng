@@ -2265,4 +2265,13 @@ export default {
     "tpl_field_invalid": "Not a valid value: {field}",
     "tpl_hub_refused": "The Hub refused the device: check the address and the port.",
     "tpl_created": "Device created from the template",
+    "map_action_sleep_timer": "Sleep Timer",
+    "sleep_timer_minutes_lbl": "Power off the activity after:",
+    "sleep_timer_cancel_opt": "Cancel the sleep timer",
+    "sleep_timer_minutes_opt": "{n} min",
+    "sleep_timer_hours_opt": "{n} h",
+    "sleep_timer_dev_opt": "Sleep Timer",
+    "sleep_timer_left": "Sleep: {n} min left",
+    "sleep_timer_failed": "Sleep timer not set: {error}",
+    "sleep_timer_menu_opt": "Open the Sleep Timer screen",
 };

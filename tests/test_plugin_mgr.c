@@ -9,6 +9,9 @@
 #include <sys/wait.h>
 #include <pthread.h>
 #include <time.h>
+#include <sys/socket.h>
+#include <netinet/in.h>
+#include <arpa/inet.h>
 
 #include "../payload/source/plugin_mgr.h"
 #include "../payload/source/cJSON.h"
@@ -76,7 +79,9 @@ static int installed_field(const char *id, const char *field) {
     return v;
 }
 
-/* gone, or a zombie of another parent */
+/* gone, a zombie of another parent, or being reaped right now: the parent of a stopped helper
+ * is init, which reaps it at its own time, and while it does the stat reads state X, or the
+ * read fails once the entry goes (both were taken for "still running") */
 static int pid_gone(pid_t pid) {
     if (kill(pid, 0) != 0) return 1;
     char path[64], st[256];
@@ -86,7 +91,8 @@ static int pid_gone(pid_t pid) {
     int ok = fgets(st, sizeof(st), f) != NULL;
     fclose(f);
     const char *p = ok ? strrchr(st, ')') : NULL;
-    return p && p[1] == ' ' && p[2] == 'Z';
+    if (!p || p[1] != ' ') return 1;
+    return p[2] == 'Z' || p[2] == 'X' || p[2] == 'x';
 }
 
 static pid_t read_pid(const char *path) {
@@ -98,6 +104,26 @@ static pid_t read_pid(const char *path) {
             fclose(f);
         }
         if (pid > 1) return (pid_t)pid;
+        usleep(20000);
+    }
+    return 0;
+}
+
+/* 1 once something accepts on 127.0.0.1:port (up to 15 s): a python3 -m http.server started in
+ * the background took more than the fixed 0.5 s the checks waited on a loaded machine, and the
+ * install then failed with "connection refused" */
+static int wait_port(int port) {
+    for (int i = 0; i < 750; i++) {
+        int fd = socket(AF_INET, SOCK_STREAM, 0);
+        if (fd < 0) return 0;
+        struct sockaddr_in a;
+        memset(&a, 0, sizeof(a));
+        a.sin_family = AF_INET;
+        a.sin_port = htons((unsigned short)port);
+        a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        int ok = connect(fd, (struct sockaddr *)&a, sizeof(a)) == 0;
+        close(fd);
+        if (ok) return 1;
         usleep(20000);
     }
     return 0;
@@ -476,11 +502,61 @@ int main(void) {
     for (int i = 0; i < 100 && plugin_mgr_is_running("forky"); i++) usleep(20000);
     assert(!pid_gone(daemonized));
     assert(plugin_mgr_uninstall("forky") == 0);
-    for (int i = 0; i < 100 && !pid_gone(daemonized); i++) usleep(20000);
+    /* the sweep sends its SIGTERM at once; a missed copy would sleep 303 s, so a 10 s wait
+     * for a loaded machine still catches a miss */
+    for (int i = 0; i < 500 && !pid_gone(daemonized); i++) usleep(20000);
     assert(pid_gone(daemonized));
     unlink("/tmp/test_forky.tar.gz");
     unlink("/tmp/test_forky_child");
     printf("[+] Helpers of a dead leader and a daemonized copy are stopped; ramfs /tmp read from meminfo.\n");
+
+    /* 15c2. A daemonized copy inside an exec when the uninstall sweeps: its environ reads as
+     * empty for that moment, and the sweep took it for no plugin. Helpers that exec
+     * themselves without end spend about a fifth of their time there; without the second
+     * read of an empty environ about one in seven of them was left running. */
+    make_src("execy", "1", "L='exec sh -c \"$0\" \"$0\"'\n"
+             "for i in 1 2 3 4 5 6 7 8; do setsid sh -c \"$L\" \"$L\" </dev/null >/dev/null 2>&1 & echo $! >> /tmp/test_execy_children; done\n"
+             "echo end >> /tmp/test_execy_children\nexit 0");
+    pack("/tmp/test_execy.tar.gz");
+    int execy_left = 0;
+    for (int round = 0; round < 5; round++) {
+        unlink("/tmp/test_execy_children");
+        assert(plugin_mgr_install_archive("/tmp/test_execy.tar.gz", NULL, err, sizeof(err)) == 0);
+        pid_t kids[8];
+        int n_kids = 0, done = 0;
+        for (int i = 0; i < 500 && !done; i++) {
+            FILE *f = fopen("/tmp/test_execy_children", "r");
+            char line[32];
+            n_kids = 0;
+            while (f && fgets(line, sizeof(line), f)) {
+                if (line[0] == 'e') done = 1;
+                else if (n_kids < 8) kids[n_kids++] = (pid_t)atoi(line);
+            }
+            if (f) fclose(f);
+            if (!done) usleep(20000);
+        }
+        assert(done && n_kids == 8);
+        for (int i = 0; i < 500 && plugin_mgr_is_running("execy"); i++) usleep(20000);
+        assert(plugin_mgr_uninstall("execy") == 0);
+        for (int k = 0; k < n_kids; k++) {
+            /* the tick empties the leftover table (32 places) of the helpers that went: a full
+             * one SIGKILLs at once, which cut the EXIT trap of 15g short */
+            for (int i = 0; i < 500 && !pid_gone(kids[k]); i++) {
+                plugin_mgr_tick();
+                usleep(20000);
+            }
+            if (!pid_gone(kids[k])) {
+                fprintf(stderr, "round %d: helper %d inside an exec was left running\n", round, (int)kids[k]);
+                execy_left++;
+                kill(kids[k], SIGKILL);
+            }
+        }
+        plugin_mgr_tick();
+    }
+    unlink("/tmp/test_execy.tar.gz");
+    unlink("/tmp/test_execy_children");
+    assert(execy_left == 0);
+    printf("[+] Daemonized copies caught inside an exec are stopped by the uninstall (40 of 40).\n");
 
     /* 15d. An entrypoint with a dot name (the copy skips those) is refused; v1 stays */
     make_src("dotty", "1", "exec sleep 304");
@@ -728,7 +804,7 @@ int main(void) {
     write_file("/tmp/test_dev_src/bin/drv", "#!/bin/sh\nexec sleep 300\n", 1);
     write_file("/tmp/test_dev_src/sub/helper.sh", "#!/bin/sh\necho helper\n", 1);
     sh("python3 -m http.server 9988 --directory /tmp/test_dev_src >/dev/null 2>&1 & echo $! > /tmp/test_http_pid");
-    usleep(500000);
+    assert(wait_port(9988));
     rc = plugin_mgr_install_dev_raw("http://127.0.0.1:9988/manifest.json", err, sizeof(err));
     int rc_pull = plugin_mgr_pull("test-dev-plug", err, sizeof(err));
     sh("kill -9 $(cat /tmp/test_http_pid 2>/dev/null) 2>/dev/null; rm -f /tmp/test_http_pid");
@@ -767,7 +843,7 @@ int main(void) {
                "[\"http://127.0.0.1:9990/a.json\", \"http://127.0.0.1:9990/b.json\"]\n", 0);
     unlink(RUN "/marketplace_cache.json");
     sh("python3 -m http.server 9990 --directory /tmp/test_repo_srv >/dev/null 2>&1 & echo $! > /tmp/test_http_pid");
-    usleep(500000);
+    assert(wait_port(9990));
     int rc_twin = plugin_mgr_install_from_url("http://127.0.0.1:9990/b.tar.gz", NULL, err, sizeof(err));
     int had_b = manifest_has("twin", "1.0.0");
     int rc_twin_pull = plugin_mgr_pull("twin", err, sizeof(err));
@@ -805,7 +881,7 @@ int main(void) {
     char good_sha[65];
     file_sha("/tmp/test_sha_srv/p.tar.gz", good_sha);
     sh("python3 -m http.server 9989 --directory /tmp/test_sha_srv >/dev/null 2>&1 & echo $! > /tmp/test_http_pid");
-    usleep(500000);
+    assert(wait_port(9989));
     rc = plugin_mgr_install_from_url("http://127.0.0.1:9989/p.tar.gz",
                                      "0000000000000000000000000000000000000000000000000000000000000000", err, sizeof(err));
     int rc_good = plugin_mgr_install_from_url("http://127.0.0.1:9989/p.tar.gz", good_sha, err, sizeof(err));

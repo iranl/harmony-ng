@@ -2,6 +2,7 @@
 #define RF_BUTTON_LIST_H
 
 #include <stdint.h>
+#include <stdlib.h>
 #include "cJSON.h"
 
 #ifdef __cplusplus
@@ -35,8 +36,41 @@ typedef struct {
  * help_keys (the remote reports RF_CAP_HELP_KEY) adds the hard keys mapped to Help, with the
  * activity they belong to; an older remote would take such a key for an activity start, and the
  * Hub then runs Help from the raw key. Returns the number of entries written.
+ *
+ * sleep_menu (the remote reports RF_CAP_SLEEP_TIMER) sends an entry bound to {"action":
+ * "sleep_timer"} without minutes, a hard key or an on-screen button, with the action type
+ * RF_ATYPE_SLEEP_MENU: the remote opens its Sleep Timer screen. Without it such a hard key stays
+ * on the Hub and such an on-screen button is a plain one (the Hub does nothing for it). Such hard
+ * keys come after the start/stop and Help keys and only take the room those leave, so they can
+ * never push one out.
  */
-int rf_build_button_list(const cJSON *acts_map, rf_button_entry_t *out, int max, int help_keys);
+int rf_build_button_list(const cJSON *acts_map, rf_button_entry_t *out, int max, int help_keys, int sleep_menu);
+
+/* The minutes of a {"action": "sleep_timer"} binding, accepted as POST /api/sleep-timer accepts
+ * them (http_api_activities.c): a whole number, or a string of decimal digits, 0..240 (0
+ * cancels). -1 for anything the API answers 400 to (missing, null, 30.5, "30.0", "abc", 500):
+ * the binding then opens the remote's Sleep Timer screen, so it never cancels the timer by
+ * mistake. */
+static inline int rf_sleep_binding_minutes(const cJSON *b) {
+    const cJSON *jm = cJSON_GetObjectItemCaseSensitive(b, "minutes");
+    long v = -1;
+    if (cJSON_IsNumber(jm)) {
+        double d = jm->valuedouble;
+        if (d >= 0 && d <= 240 && d == (double)(int)d) v = (long)d;
+    } else if (cJSON_IsString(jm) && jm->valuestring[0]) {
+        char *end = NULL;
+        long n = strtol(jm->valuestring, &end, 10);
+        if (end && *end == '\0') v = n;
+    }
+    return (v >= 0 && v <= 240) ? (int)v : -1;
+}
+
+/* The same, with the configured activities (act_ids, not "-1"): a Sleep Timer key of the
+ * fallback layout ("-1", else "default") becomes one entry for each activity that does not map
+ * that key itself, since the remote opens the screen only for a key of the running activity.
+ * Without act_ids it keeps the layout's own context, as rf_build_button_list() does. */
+int rf_build_button_list_ex(const cJSON *acts_map, rf_button_entry_t *out, int max, int help_keys, int sleep_menu,
+                            const char *const *act_ids, int n_act_ids);
 
 #ifdef __cplusplus
 }

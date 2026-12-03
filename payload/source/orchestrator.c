@@ -308,6 +308,7 @@ void orch_get_status(orch_status_t *st) {
     pthread_mutex_lock(&g_act_lock);
     snprintf(st->activity, sizeof(st->activity), "%s", g_current_act);
     st->busy = orch_is_busy();
+    snprintf(st->target, sizeof(st->target), "%s", st->busy ? g_target_act : g_current_act);
     if (st->busy) st->state = (strcmp(g_target_act, ORCH_POWEROFF_ID) == 0) ? ORCH_STATE_STOPPING : ORCH_STATE_STARTING;
     else st->state = (strcmp(g_current_act, ORCH_POWEROFF_ID) == 0) ? ORCH_STATE_IDLE : ORCH_STATE_RUNNING;
     st->sending = orch_is_sending();
@@ -1131,6 +1132,20 @@ static int switch_activity_locked(const char *target_activity_id, int dry_run,
 
 int orch_power_off(int dry_run, char *preview_json, size_t preview_len) {
     return orch_switch_activity(ORCH_POWEROFF_ID, dry_run, preview_json, preview_len);
+}
+
+int orch_power_off_if_in(const char *act_id) {
+    if (!act_id || !act_id[0] || strcmp(act_id, ORCH_POWEROFF_ID) == 0) return -3;
+    /* The queue lock serializes every switch: no other can start between the check and the
+     * power off */
+    queue_lock();
+    pthread_mutex_lock(&g_act_lock);
+    const char *where = orch_is_busy() ? g_target_act : g_current_act;
+    int here = strcmp(where, act_id) == 0 && (!g_queued_act[0] || strcmp(g_queued_act, act_id) == 0);
+    pthread_mutex_unlock(&g_act_lock);
+    int rc = here ? switch_activity_locked(ORCH_POWEROFF_ID, 0, NULL, 0) : -3;
+    queue_unlock();
+    return rc;
 }
 
 static int is_power_toggle(const orch_step_t *s) {

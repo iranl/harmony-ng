@@ -228,6 +228,15 @@ export class HarmonyClientActivitiesDevices extends HarmonyClientCore {
     return this.postJson('/api/activity-stop', {});
   }
 
+  /* Activity sleep timer (issue #338): the state, a start (minutes 1..240) or a cancel (0) */
+  async getSleepTimer() {
+    return this.request('/api/sleep-timer');
+  }
+
+  async setSleepTimer(minutes) {
+    return this.postJson('/api/sleep-timer', { minutes: Number(minutes) || 0 });
+  }
+
   async cancelActivity() {
     if (this.isWsConnected()) {
       try {

@@ -2265,4 +2265,13 @@ export default {
     "tpl_field_invalid": "Valore non valido: {field}",
     "tpl_hub_refused": "L'Hub ha rifiutato il dispositivo: controlla l'indirizzo e la porta.",
     "tpl_created": "Dispositivo creato dal modello",
+    "map_action_sleep_timer": "Timer di spegnimento",
+    "sleep_timer_minutes_lbl": "Spegni l'attività dopo:",
+    "sleep_timer_cancel_opt": "Annulla il timer",
+    "sleep_timer_minutes_opt": "{n} min",
+    "sleep_timer_hours_opt": "{n} h",
+    "sleep_timer_dev_opt": "Timer di spegnimento",
+    "sleep_timer_left": "Spegnimento: mancano {n} min",
+    "sleep_timer_failed": "Timer non impostato: {error}",
+    "sleep_timer_menu_opt": "Apri la schermata del timer",
 };

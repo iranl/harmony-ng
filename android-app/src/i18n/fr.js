@@ -2265,4 +2265,13 @@ export default {
     "tpl_field_invalid": "Valeur non valide : {field}",
     "tpl_hub_refused": "Le Hub a refusé l'appareil : vérifiez l'adresse et le port.",
     "tpl_created": "Appareil créé depuis le modèle",
+    "map_action_sleep_timer": "Minuterie de mise en veille",
+    "sleep_timer_minutes_lbl": "Éteindre l'activité après :",
+    "sleep_timer_cancel_opt": "Annuler la minuterie",
+    "sleep_timer_minutes_opt": "{n} min",
+    "sleep_timer_hours_opt": "{n} h",
+    "sleep_timer_dev_opt": "Minuterie de veille",
+    "sleep_timer_left": "Veille : encore {n} min",
+    "sleep_timer_failed": "Minuterie non réglée : {error}",
+    "sleep_timer_menu_opt": "Ouvrir l'écran de la minuterie",
 };

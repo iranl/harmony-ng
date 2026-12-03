@@ -111,6 +111,14 @@ def main():
                 with open(log, errors="replace") as f:
                     return f.read()[mark:]
 
+            def wait_until(cond, timeout=15.0):
+                """cond() once it holds, up to timeout: MUTE holds the worker 4 s, and on a loaded
+                machine what comes after it can take longer than the fixed 5 s these checks waited"""
+                end = time.time() + timeout
+                while not cond() and time.time() < end:
+                    time.sleep(0.05)
+                return cond()
+
             def hold_worker(cmd):
                 post("/api/ir-send", {"deviceId": "64", "command": cmd}, timeout=5)
                 time.sleep(0.1)
@@ -122,7 +130,8 @@ def main():
             st1, _ = post("/api/ir-send", {"deviceId": "63", "command": "Down", "live": True}, timeout=5)
             st2, _ = post("/api/ir-send", {"deviceId": "63", "command": "Up"}, timeout=5)
             check(st1 == 200 and st2 == 200, "both sends queued", (st1, st2))
-            time.sleep(5)
+            # Up was queued after Down: once Up is out, Down was sent or dropped before it
+            wait_until(lambda: "/up" in GOT)
             text = log_since(mark)
             check("/up" in GOT, "ir-send without live: delivered after the wait", GOT)
             check("/down" not in GOT, "ir-send with live: not sent late", GOT)
@@ -142,7 +151,7 @@ def main():
             finally:
                 ws.close()
             check(ack1 and ack1.get("ok") and ack2 and ack2.get("ok"), "both WebSocket sends queued", (ack1, ack2))
-            time.sleep(5)
+            wait_until(lambda: "/right" in GOT)   # queued after Left, as above
             text = log_since(mark)
             check("/right" in GOT, "send_command without live: delivered after the wait", GOT)
             check("/left" not in GOT and "Fast (63) Left dropped: waited too long" in text,
@@ -159,7 +168,8 @@ def main():
             r = subprocess.run([client, str(PORT), sock, "500"], input="0 device 63 Menu\n", text=True,
                                capture_output=True, env=cenv, timeout=30)
             check(r.returncode == 0, "hub_rf dispatch ran", r.stderr[-300:])
-            time.sleep(5)
+            # sent late or dropped: either one ends the wait
+            wait_until(lambda: "/menu" in GOT or "Fast (63) Menu dropped" in log_since(mark))
             text = log_since(mark)
             check("/menu" not in GOT, "screen button behind a slow device: not sent late", GOT)
             check("Fast (63) Menu dropped: waited too long" in text, "screen button behind a slow device: dropped as late",
@@ -168,11 +178,13 @@ def main():
             t0 = time.time()
             r = subprocess.run([client, str(PORT), sock, "500"], input="0 device 63 Home\n", text=True,
                                capture_output=True, env=cenv, timeout=30)
-            for _ in range(30):
-                if "/home" in GOT:
-                    break
-                time.sleep(0.05)
-            check("/home" in GOT and time.time() - t0 < 2.5, "screen button with nothing queued: sent at once", GOT)
+            mark = os.path.getsize(log)
+            wait_until(lambda: "/home" in GOT or "Fast (63) Home dropped" in log_since(mark), timeout=10)
+            took = time.time() - t0
+            # under the 4 s MUTE holds the worker for: a press that waited for a held worker fails
+            # (and one that waited 2 s in the queue is dropped instead of sent)
+            check("/home" in GOT and "Home dropped" not in log_since(mark) and took < 4.0,
+                  "screen button with nothing queued: sent at once", (GOT, round(took, 2)))
     finally:
         fast.shutdown()
         fast.server_close()
