@@ -135,6 +135,7 @@ int rf_build_button_list_ex(const cJSON *map, rf_button_entry_t *out, int max, i
     int has_pwroff = 0;
     const int maps = map && cJSON_IsObject(map);
     const cJSON *acts = maps ? map_activities(map) : NULL;
+    const cJSON *screen_acts = acts != map ? acts : NULL;
     const cJSON *layers = maps ? cJSON_GetObjectItemCaseSensitive(map, "layers") : NULL;
     if (!cJSON_IsObject(layers)) layers = NULL;
     const cJSON *fb = maps ? fallback_entry(map, acts) : NULL;
@@ -206,10 +207,12 @@ int rf_build_button_list_ex(const cJSON *map, rf_button_entry_t *out, int max, i
     memcpy(out, trig, (size_t)nt * sizeof(trig[0]));
     n = nt;
 
-    /* On-screen buttons of every activity, in the room the start/stop keys leave */
-    if (maps) {
-        cJSON_ArrayForEach(act, acts) {
-            if (!cJSON_IsObject(act) || is_map_section(map, acts, act->string)) continue;
+    /* On-screen buttons of every activity, in the room the start/stop keys leave. Only a map
+     * with an "activities" object: the Hub's screen-button lookups read only that object
+     * (rf_keymap.c), so the buttons of an older flat map would reach the remote and do nothing */
+    if (screen_acts) {
+        cJSON_ArrayForEach(act, screen_acts) {
+            if (!cJSON_IsObject(act)) continue;
             const char *ctx = act->string ? act->string : "-1";
             const cJSON *sbtns = cJSON_GetObjectItemCaseSensitive(act, "screen_buttons");
             if (!cJSON_IsArray(sbtns)) continue;

@@ -11,8 +11,22 @@ static int failures = 0;
 
 static rf_button_entry_t g_out[RF_BUTTON_LIST_MAX + 8];
 
-/* {"activities": ...} built from a JSON string */
+/* A slot map from a JSON string: the activities object under "activities", as the config push
+ * passes the map (a string that already names "activities" is kept as it is) */
 static cJSON *acts(const char *json) {
+    cJSON *root = cJSON_Parse(json);
+    if (!root) {
+        printf("bad JSON in test\n");
+        exit(2);
+    }
+    if (cJSON_GetObjectItemCaseSensitive(root, "activities")) return root;
+    cJSON *map = cJSON_CreateObject();
+    cJSON_AddItemToObject(map, "activities", root);
+    return map;
+}
+
+/* An older flat map: no "activities" object, the activities are its top-level entries */
+static cJSON *flat(const char *json) {
     cJSON *root = cJSON_Parse(json);
     if (!root) {
         printf("bad JSON in test\n");
@@ -197,10 +211,37 @@ static void test_key_bound_by_layer(void) {
     cJSON_Delete(a);
 
     /* An older map has its activities at the top level, next to "layers", which is no activity */
-    a = acts("{\"-1\":{\"Red\":{\"action\":\"activity_start\",\"activityId\":\"2\"}},"
+    a = flat("{\"-1\":{\"Red\":{\"action\":\"activity_start\",\"activityId\":\"2\"}},"
              "\"layers\":{\"amp\":{\"Red\":{\"action\":\"device_cmd\",\"deviceId\":\"4\",\"command\":\"Rewind\"}}}}");
     n = rf_build_button_list(a, g_out, RF_BUTTON_LIST_MAX, 1, 0);
     CHECK(!has_trigger(n, "Red", 0x02), "flat map: the layer is no activity and keeps the key on the Hub");
+    cJSON_Delete(a);
+}
+
+static void test_flat_map_screen_buttons(void) {
+    printf("An older flat map keeps its screen buttons on the Hub (#355 fourth review)\n");
+    /* The Hub's screen-button lookups read only "activities" (rf_keymap.c), so the buttons of a
+     * flat map would reach the remote and do nothing: only the start key is sent. */
+    cJSON *a = flat("{\"-1\":{\"Red\":{\"action\":\"activity_start\",\"activityId\":\"2\"}},"
+                    "\"1\":{\"screen_buttons\":[{\"label\":\"Netflix\"}]},"
+                    "\"2\":{\"screen_buttons\":[{\"label\":\"Guide\"}]}}");
+    int n = rf_build_button_list(a, g_out, RF_BUTTON_LIST_MAX, 1, 0);
+    int buttons = 0;
+    for (int i = 0; i < n; i++) if (g_out[i].ctype == 0x01) buttons++;
+    CHECK(has_trigger(n, "Red", 0x02), "the flat map's start key is still sent");
+    CHECK(buttons == 0, "its on-screen buttons are not (the Hub reads only \"activities\")");
+    cJSON_Delete(a);
+}
+
+static void test_flat_map_sections_are_no_activities(void) {
+    printf("An older flat map: \"devices\" and \"layers\" are no activities (#355 fourth review)\n");
+    /* fallback_activity_obj() skips them, so the one activity that binds anything is the fallback */
+    cJSON *a = flat("{\"1\":{\"Red\":{\"action\":\"activity_start\",\"activityId\":\"2\"}},"
+                    "\"devices\":{\"1\":{\"name\":\"TV\"}},"
+                    "\"layers\":{}}");
+    int n = rf_build_button_list(a, g_out, RF_BUTTON_LIST_MAX, 1, 0);
+    CHECK(has_trigger(n, "Red", 0x02),
+          "the only activity next to \"devices\" and \"layers\" is the fallback: Red is sent");
     cJSON_Delete(a);
 }
 
@@ -353,6 +394,8 @@ int main(void) {
     test_empty();
     test_key_bound_otherwise();
     test_key_bound_by_layer();
+    test_flat_map_screen_buttons();
+    test_flat_map_sections_are_no_activities();
     test_key_unbound_elsewhere();
     if (failures) {
         printf("test_rf_button_list: %d FAILED\n", failures);
