@@ -50,42 +50,60 @@ static uint8_t key_binding(const cJSON *b, const char *ctx, const char **target)
     return 0;
 }
 
-/* An activity of the map binds the key name to something other than (atype, target). The remote
- * matches its start and stop keys by name in every activity (remote_input.c remote_key_trigger()),
- * so such a key stays on the Hub, which maps the raw key per activity. */
-static int bound_otherwise(const cJSON *acts_map, const char *name, uint8_t atype, const char *target) {
-    const cJSON *act = NULL;
-    cJSON_ArrayForEach(act, acts_map) {
-        if (!cJSON_IsObject(act)) continue;
-        const char *ctx = act->string ? act->string : "-1";
-        const cJSON *b = NULL;
-        cJSON_ArrayForEach(b, act) {
-            if (!b->string || !cJSON_IsObject(b) || strcasecmp(b->string, name) != 0) continue;
-            const char *t = "";
-            uint8_t at = key_binding(b, ctx, &t);
-            if (at != atype || strcmp(t, target) != 0) return 1;
-        }
+/* "devices" and "layers" are no activity in an older map whose activities are the top-level
+ * entries (rf_keymap.c fallback_activity_obj()) */
+static int is_map_section(const cJSON *map, const cJSON *acts, const char *name) {
+    return acts == map && name && (strcmp(name, "devices") == 0 || strcmp(name, "layers") == 0);
+}
+
+/* One layer or activity of the map binds the key name to something other than (atype, target) */
+static int owner_binds_otherwise(const cJSON *owner, const char *name, uint8_t atype, const char *target) {
+    const char *ctx = owner->string ? owner->string : "-1";
+    const cJSON *b = NULL;
+    cJSON_ArrayForEach(b, owner) {
+        if (!b->string || !cJSON_IsObject(b) || strcasecmp(b->string, name) != 0) continue;
+        const char *t = "";
+        uint8_t at = key_binding(b, ctx, &t);
+        if (at != atype || strcmp(t, target) != 0) return 1;
+    }
+    return 0;
+}
+
+/* A layer or an activity of the map binds the key name otherwise. Layers come first in the Hub's
+ * lookup (rf_keymap.c), and any of them may be on when the key is pressed, which the remote cannot
+ * know: so a layer binding the name otherwise keeps the key on the Hub as an activity's does. The
+ * remote matches its start and stop keys by name in every activity (remote_input.c
+ * remote_key_trigger()), so such a key stays on the Hub, which maps the raw key per activity. */
+static int bound_otherwise(const cJSON *layers, const cJSON *acts, const cJSON *map, const char *name,
+                           uint8_t atype, const char *target) {
+    const cJSON *owner = NULL;
+    cJSON_ArrayForEach(owner, layers) {
+        if (cJSON_IsObject(owner) && owner_binds_otherwise(owner, name, atype, target)) return 1;
+    }
+    cJSON_ArrayForEach(owner, acts) {
+        if (!cJSON_IsObject(owner) || is_map_section(map, acts, owner->string)) continue;
+        if (owner_binds_otherwise(owner, name, atype, target)) return 1;
     }
     return 0;
 }
 
 /* The map object a key falls back to in an activity that does not map it, when the map names one
  * (rf_keymap.c fallback_activity_obj): "-1", else "default" */
-static const cJSON *fallback_obj(const cJSON *acts_map) {
-    const cJSON *f = cJSON_GetObjectItemCaseSensitive(acts_map, "-1");
-    return f ? f : cJSON_GetObjectItemCaseSensitive(acts_map, "default");
+static const cJSON *fallback_obj(const cJSON *acts) {
+    const cJSON *f = cJSON_GetObjectItemCaseSensitive(acts, "-1");
+    return f ? f : cJSON_GetObjectItemCaseSensitive(acts, "default");
 }
 
 /* The entry the Hub's key lookup falls back to for a key the running activity does not bind, and
  * with no activity running (rf_keymap.c fallback_activity_obj()): fallback_obj(), else the one
  * activity of the map that binds anything. NULL when there is none. */
-static const cJSON *fallback_entry(const cJSON *acts_map) {
-    const cJSON *o = fallback_obj(acts_map);
+static const cJSON *fallback_entry(const cJSON *map, const cJSON *acts) {
+    const cJSON *o = fallback_obj(acts);
     if (o) return cJSON_IsObject(o) ? o : NULL;
     const cJSON *only = NULL, *c = NULL;
     int n = 0;
-    cJSON_ArrayForEach(c, acts_map) {
-        if (!cJSON_IsObject(c) || !c->child) continue;
+    cJSON_ArrayForEach(c, acts) {
+        if (!cJSON_IsObject(c) || !c->child || is_map_section(map, acts, c->string)) continue;
         only = c;
         n++;
     }
@@ -98,25 +116,35 @@ static int is_off_key(const char *name) {
     return strcasecmp(name, "PwrOff") == 0 || strcasecmp(name, "PowerOffActivity") == 0;
 }
 
-int rf_build_button_list(const cJSON *acts_map, rf_button_entry_t *out, int max, int help_keys, int sleep_menu) {
-    return rf_build_button_list_ex(acts_map, out, max, help_keys, sleep_menu, NULL, 0);
+/* The activities of a slot's map: its "activities" object, or the top-level entries of an older
+ * map (rf_keymap.c fallback_activity_obj()) */
+static const cJSON *map_activities(const cJSON *map) {
+    const cJSON *acts = cJSON_GetObjectItemCaseSensitive(map, "activities");
+    return acts && cJSON_IsObject(acts) ? acts : map;
 }
 
-int rf_build_button_list_ex(const cJSON *acts_map, rf_button_entry_t *out, int max, int help_keys, int sleep_menu,
+int rf_build_button_list(const cJSON *map, rf_button_entry_t *out, int max, int help_keys, int sleep_menu) {
+    return rf_build_button_list_ex(map, out, max, help_keys, sleep_menu, NULL, 0);
+}
+
+int rf_build_button_list_ex(const cJSON *map, rf_button_entry_t *out, int max, int help_keys, int sleep_menu,
                             const char *const *act_ids, int n_act_ids) {
     if (!out || max <= 0) return 0;
     rf_button_entry_t trig[RF_BUTTON_TRIGGERS_MAX + 1];
     int nt = 0, n = 0;
     int has_pwroff = 0;
-    const int maps = acts_map && cJSON_IsObject(acts_map);
-    const cJSON *fb = maps ? fallback_entry(acts_map) : NULL;
+    const int maps = map && cJSON_IsObject(map);
+    const cJSON *acts = maps ? map_activities(map) : NULL;
+    const cJSON *layers = maps ? cJSON_GetObjectItemCaseSensitive(map, "layers") : NULL;
+    if (!cJSON_IsObject(layers)) layers = NULL;
+    const cJSON *fb = maps ? fallback_entry(map, acts) : NULL;
     const cJSON *act = NULL;
 
     /* Hard keys that start or stop an activity, from every activity, collected first so the
      * on-screen buttons cannot push them out */
     if (maps) {
-        cJSON_ArrayForEach(act, acts_map) {
-            if (!cJSON_IsObject(act)) continue;
+        cJSON_ArrayForEach(act, acts) {
+            if (!cJSON_IsObject(act) || is_map_section(map, acts, act->string)) continue;
             const char *ctx = act->string ? act->string : "-1";
             int hidx = 0;
             const cJSON *b = NULL;
@@ -131,8 +159,8 @@ int rf_build_button_list_ex(const cJSON *acts_map, rf_button_entry_t *out, int m
                 if (at == 0x02 || at == 0x03) {
                     /* The remote matches the key by name in every activity, and the Hub maps the
                      * raw key of an activity that does not bind it with the fallback entry: sent
-                     * from the fallback entry only, when no activity binds the name otherwise */
-                    if ((act == fb || is_off_key(name)) && !bound_otherwise(acts_map, name, at, target))
+                     * from the fallback entry only, when no activity or layer binds it otherwise */
+                    if ((act == fb || is_off_key(name)) && !bound_otherwise(layers, acts, map, name, at, target))
                         put(&trig[nt++], target, name, 0x00, at, pos);
                 } else if (at == 0x04 && help_keys) {
                     put(&trig[nt++], ctx, name, 0x00, 0x04, pos);
@@ -143,9 +171,9 @@ int rf_build_button_list_ex(const cJSON *acts_map, rf_button_entry_t *out, int m
         /* Sleep Timer keys only in the room the start/stop and Help keys leave: one in the
          * fallback layout can take a slot per activity, and must not push those keys out */
         if (sleep_menu) {
-            const cJSON *sleep_fb = act_ids ? fallback_obj(acts_map) : NULL;
-            cJSON_ArrayForEach(act, acts_map) {
-                if (!cJSON_IsObject(act)) continue;
+            const cJSON *sleep_fb = act_ids ? fallback_obj(acts) : NULL;
+            cJSON_ArrayForEach(act, acts) {
+                if (!cJSON_IsObject(act) || is_map_section(map, acts, act->string)) continue;
                 const char *ctx = act->string ? act->string : "-1";
                 int hidx = 0;
                 const cJSON *b = NULL;
@@ -159,7 +187,7 @@ int rf_build_button_list_ex(const cJSON *acts_map, rf_button_entry_t *out, int m
                          * of the running activity only, so it gets one entry per activity that
                          * does not map the key itself, as the Hub resolves it */
                         for (int i = 0; i < n_act_ids && nt < RF_BUTTON_TRIGGERS_MAX; i++) {
-                            const cJSON *own = cJSON_GetObjectItemCaseSensitive(acts_map, act_ids[i]);
+                            const cJSON *own = cJSON_GetObjectItemCaseSensitive(acts, act_ids[i]);
                             if (own && cJSON_GetObjectItemCaseSensitive(own, name)) continue;
                             put(&trig[nt++], act_ids[i], name, 0x00, RF_ATYPE_SLEEP_MENU, pos);
                         }
@@ -180,8 +208,8 @@ int rf_build_button_list_ex(const cJSON *acts_map, rf_button_entry_t *out, int m
 
     /* On-screen buttons of every activity, in the room the start/stop keys leave */
     if (maps) {
-        cJSON_ArrayForEach(act, acts_map) {
-            if (!cJSON_IsObject(act)) continue;
+        cJSON_ArrayForEach(act, acts) {
+            if (!cJSON_IsObject(act) || is_map_section(map, acts, act->string)) continue;
             const char *ctx = act->string ? act->string : "-1";
             const cJSON *sbtns = cJSON_GetObjectItemCaseSensitive(act, "screen_buttons");
             if (!cJSON_IsArray(sbtns)) continue;

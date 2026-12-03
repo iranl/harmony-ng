@@ -176,6 +176,34 @@ static void test_key_bound_otherwise(void) {
     cJSON_Delete(a);
 }
 
+static void test_key_bound_by_layer(void) {
+    printf("A key a layer binds otherwise stays on the Hub (#355 third review)\n");
+    /* The layers come first in the Hub's lookup (rf_keymap.c), and any of them may be on when
+     * the key is pressed: the remote cannot know, so the key stays on the Hub. */
+    const char *json =
+        "{\"activities\":{"
+        "\"-1\":{\"Red\":{\"action\":\"activity_start\",\"activityId\":\"2\"},"
+        "\"Green\":{\"action\":\"activity_start\",\"activityId\":\"2\"},"
+        "\"Blue\":{\"action\":\"activity_start\",\"activityId\":\"2\"}},"
+        "\"1\":{\"Menu\":{\"action\":\"device_cmd\",\"deviceId\":\"4\",\"command\":\"Home\"}}},"
+        "\"layers\":{"
+        "\"1\":{\"Red\":{\"action\":\"device_cmd\",\"deviceId\":\"4\",\"command\":\"Rewind\"}},"
+        "\"amp\":{\"Green\":{\"action\":\"activity_start\",\"activityId\":\"2\"},\"Blue\":{}}}}";
+    cJSON *a = acts(json);
+    int n = rf_build_button_list(a, g_out, RF_BUTTON_LIST_MAX, 1, 0);
+    CHECK(!has_trigger(n, "Red", 0x02), "a layer binds the key to a command: it is not sent");
+    CHECK(has_trigger(n, "Green", 0x02), "a layer binding the same start changes nothing: it is sent");
+    CHECK(!has_trigger(n, "Blue", 0x02), "a layer binding the key to nothing: it is not sent");
+    cJSON_Delete(a);
+
+    /* An older map has its activities at the top level, next to "layers", which is no activity */
+    a = acts("{\"-1\":{\"Red\":{\"action\":\"activity_start\",\"activityId\":\"2\"}},"
+             "\"layers\":{\"amp\":{\"Red\":{\"action\":\"device_cmd\",\"deviceId\":\"4\",\"command\":\"Rewind\"}}}}");
+    n = rf_build_button_list(a, g_out, RF_BUTTON_LIST_MAX, 1, 0);
+    CHECK(!has_trigger(n, "Red", 0x02), "flat map: the layer is no activity and keeps the key on the Hub");
+    cJSON_Delete(a);
+}
+
 static void test_key_unbound_elsewhere(void) {
     printf("A start key that an activity leaves unbound (#355 second review)\n");
     /* Activity 1 binds SwipeLeft and Number1 to "start activity 2", activity 3 other keys only.
@@ -189,6 +217,13 @@ static void test_key_unbound_elsewhere(void) {
     int n = rf_build_button_list(a, g_out, RF_BUTTON_LIST_MAX, 1, 0);
     CHECK(!has_trigger(n, "SwipeLeft", 0x02) && !has_trigger(n, "Number1", 0x02),
           "no fallback entry: the keys bound in activity 1 only stay on the Hub");
+    cJSON_Delete(a);
+
+    a = acts("{\"1\":{\"Red\":{\"action\":\"activity_start\",\"activityId\":\"2\"}},"
+             "\"3\":{\"Red\":{\"action\":\"activity_start\",\"activityId\":\"2\"}}}");
+    n = rf_build_button_list(a, g_out, RF_BUTTON_LIST_MAX, 1, 0);
+    CHECK(!has_trigger(n, "Red", 0x02),
+          "the same start in every activity, but not in the fallback entry: not sent either");
     cJSON_Delete(a);
 
     snprintf(json, sizeof(json), "{\"-1\":{\"Number1\":{\"action\":\"device_cmd\",\"deviceId\":\"4\",\"command\":\"1\"}},%s}", one);
@@ -205,6 +240,13 @@ static void test_key_unbound_elsewhere(void) {
     for (int i = 0; i < n; i++) if (strcmp(g_out[i].label, "SwipeLeft") == 0) once++;
     CHECK(has_trigger(n, "SwipeLeft", 0x02) && once == 1 && !has_trigger(n, "Number1", 0x02),
           "Off / Idle binds the swipe the same way: it is sent, once; the pad key is not");
+    cJSON_Delete(a);
+
+    snprintf(json, sizeof(json), "{\"default\":{\"SwipeLeft\":{\"action\":\"activity_start\",\"activityId\":\"2\"}},%s}", one);
+    a = acts(json);
+    n = rf_build_button_list(a, g_out, RF_BUTTON_LIST_MAX, 1, 0);
+    CHECK(has_trigger(n, "SwipeLeft", 0x02) && !has_trigger(n, "Number1", 0x02),
+          "\"default\" is the fallback entry when Off / Idle has none: the swipe is sent");
     cJSON_Delete(a);
 
     a = acts("{\"7\":{\"Red\":{\"action\":\"activity_start\",\"activityId\":\"2\"}},\"8\":{}}");
@@ -310,6 +352,7 @@ int main(void) {
     test_keymap_spellings();
     test_empty();
     test_key_bound_otherwise();
+    test_key_bound_by_layer();
     test_key_unbound_elsewhere();
     if (failures) {
         printf("test_rf_button_list: %d FAILED\n", failures);

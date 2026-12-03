@@ -530,8 +530,7 @@ static void *config_push_once(void *arg) {
                                  (g_remote_versions[target_slot - 1].caps & RF_CAP_SLEEP_TIMER);
                 const char *act_ids[16];
                 for (int a = 0; a < act_count && a < 16; a++) act_ids[a] = acts[a].id;
-                n = rf_build_button_list_ex(map ? cJSON_GetObjectItemCaseSensitive(map, "activities") : NULL,
-                                            entries, RF_BUTTON_LIST_MAX, help_keys, sleep_menu, act_ids, act_count);
+                n = rf_build_button_list_ex(map, entries, RF_BUTTON_LIST_MAX, help_keys, sleep_menu, act_ids, act_count);
                 pthread_mutex_unlock(&g_map_lock);
             }
             for (int i = 0; i < n; i++) {
