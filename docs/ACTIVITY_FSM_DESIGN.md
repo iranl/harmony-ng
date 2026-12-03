@@ -249,6 +249,10 @@ uses these names for these meanings and puts its own vocabulary in the command's
 
 - A command can carry an explicit `class` in the device configuration; the name is only the
   default. This covers devices whose `Power` is in fact discrete, or a scene named freely.
+  The class ids in the configuration are `power_on`, `power_off` (the two discrete power
+  commands), `power_toggle`, `input`, `wake`, `toggle`, `step` and `action`. Home Assistant
+  devices use them (docs/API.md 12.2): for those the Hub takes power and input commands by
+  class, never by name alone.
 - "Fires once" is what stops a held toggle from flipping twice. It applies to every source of a
   press: remote keys, on-screen buttons, the web remotes, the API.
 - Names are matched without case, as today.
@@ -266,6 +270,11 @@ by the user) follows three rules:
   it, and the refusal names the references.
 - **An unchanged set writes nothing.** A source that sends the same set again (at every start,
   typically) causes no flash write, no config version bump and no remote sync.
+
+Home Assistant devices (docs/API.md 12.3) follow the third rule and the check of the second:
+nothing still in use is removed. The difference: a device or command that leaves the export
+stays only while something refers to it, and is removed automatically when the next catalog
+is applied after that, instead of waiting for the user to remove it.
 
 ## 8. Bluetooth acknowledgements
 
