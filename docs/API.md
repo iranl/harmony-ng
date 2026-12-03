@@ -3759,3 +3759,223 @@ With authentication on, each request is checked before its route runs:
   `500` when the accounts could not be stored.
 - `DELETE /api/users?username=<name>` (also `POST /api/users/delete` `{"username"}`): `404` for an
   unknown name, `400` for the only admin.
+
+---
+
+## 12. Home Assistant bridge (proposed, roadmap 4.3)
+
+**Status: proposed, not implemented.** This section fixes the message formats agreed in discussion
+#351 before any code is written. Nothing in it exists yet; a Hub that implements it announces the
+capability `ha_bridge` (`GET /api/status`, the snapshot's `hub.capabilities`). The design
+decisions behind it are the table in #351 and `docs/ACTIVITY_FSM_DESIGN.md` (device state 5.1 and
+5.2, command sets 7, command events 9).
+
+What it does: the Home Assistant integration (`ha-harmony-ng`) exports entities chosen in its own
+options flow. Each exported entity becomes a Hub device whose commands go back to Home Assistant,
+so it can be bound to keys and screen buttons, be an activity member and a step, like any device.
+
+### 12.1 The bridge
+
+- **WebSocket only.** The bridge is one WebSocket client on port 8089 (section 10). There is no
+  MQTT path for the bridge; MQTT (8.1) is unchanged and does not carry `ha_catalog`,
+  `ha_command` or `ha_command_result`.
+- **Who may be the bridge.** A client whose connection has the admin role (a personal access
+  token of an admin account, 11.3 and 11.4). While authentication is off (11.1) the Hub refuses
+  every catalog: the catalog writes configuration and decides which commands reach Home
+  Assistant.
+- **Becoming the bridge.** The first accepted `ha_catalog` (12.2) makes its connection the
+  bridge. One bridge at a time, identified by `instance` (the Home Assistant instance id):
+  - the same instance on another connection takes the place over (the old connection stops
+    being the bridge, it is not closed);
+  - another instance is refused with `409` and an `error` naming the instance that holds the
+    place, while that one is connected.
+- **Leaving.** The place is free as soon as the bridge's connection closes (or is closed by the
+  keepalive, 10.15). Nothing else frees it: there is no bridge heartbeat.
+- **Frame size.** Frames from a connection with the admin role may be up to 65535 bytes (other
+  clients keep the 4095 of section 10).
+  A larger frame closes the connection, as in section 10, so the integration checks the size
+  before sending. Measured with this format: 64 entities with 6 to 8 commands each and names of
+  about 30 characters come to about 42 KB.
+
+### 12.2 Catalog: `ha_catalog` (integration to Hub)
+
+Sent at every connect and after every change of the export or of a name, label or area. It is
+always the whole catalog: what it does not list is no longer exported.
+
+```json
+{
+  "action": "ha_catalog",
+  "msgId": 5,
+  "instance": "8a0c5bd3e2c14b8f9d7e6a5b4c3d2e1f",
+  "name": "Home",
+  "devices": [
+    {"key": "3f2a9c41d0b84e6f8a1b2c3d4e5f6071", "name": "Living lights", "group": "light",
+     "area": "Living room", "state": true,
+     "commands": [
+       {"key": "toggle", "name": "PowerToggle", "label": "Toggle", "kind": "button"},
+       {"key": "on", "name": "PowerOn", "label": "On", "kind": "button"},
+       {"key": "off", "name": "PowerOff", "label": "Off", "kind": "button"},
+       {"key": "bright_up", "name": "BrightnessUp", "label": "Dim +", "kind": "button", "repeat": true},
+       {"key": "brightness", "name": "Brightness", "label": "Brightness", "kind": "slider"}]},
+    {"key": "area:living_room:run", "name": "Scenes Living room", "group": "scene",
+     "area": "Living room", "state": false,
+     "commands": [
+       {"key": "9c1e0d7a5b3f4e2a8d6c4b2a0f9e8d7c", "name": "Movie", "label": "Movie", "kind": "button"},
+       {"key": "0b8d6c4a2e0f4d1c9b7a5e3c1a9f7d5b", "name": "Dinner", "label": "Dinner", "kind": "button"}]}
+  ]
+}
+```
+
+- `instance`: the Home Assistant instance id (32 hex digits). `name`: the instance's location
+  name, shown by the web UI.
+- `devices`: at most 64. One entry is one Hub device. The integration decides what a device is:
+  one per entity, and for entities with a single "run" action and no state (`scene`, `script`,
+  `button`) one per area holding one command each (#351, row 4). The Hub does not read entity
+  ids, domains or service names.
+- `devices[].key`: stable identity of the entry, chosen by the integration (the entity's
+  registry id, or a key of its own for a grouped device). 1 to 64 characters from letters,
+  digits, `.`, `_`, `-`, `:`. It never changes when the entity is renamed.
+- `devices[].name`: the Hub device name (1 to 63 bytes, refreshed at every catalog).
+- `devices[].group`: the group the UIs and the remotes sort it under, by default the Home
+  Assistant domain (`light`, `cover`, ...); 1 to 32 characters of the key set. `area`: the Home
+  Assistant area name, or `null`.
+- `devices[].state`: `true` when the integration will report this device's state (12.5); the
+  device then has `stateSource` `ha`. `false` for grouped devices.
+- `devices[].commands`: 1 to 24 per device, in display order.
+  - `key`: stable identity of the command within its device (same characters as above, 1 to 64).
+    The integration reads its meaning back from `deviceKey` and `commandKey` in `ha_command`.
+  - `name`: the Hub command name, unique per device without case (1 to 63 bytes). Use the
+    standard names where they fit (`PowerOn`, `PowerOff`, `PowerToggle`, `VolumeUp`,
+    `VolumeDown`, `Mute`, `PlayPause`, ...): the activity engine finds a command's class by its
+    name (design section 6), and key maps bind by name.
+  - `label`: what the UIs and the remote show (1 to 63 bytes); refreshed at every catalog.
+  - `kind`: the control the remote draws (roadmap 4.10): `button` (a press), `toggle` (on/off
+    with state), `slider` (a value from 0 to 1), `select` (one of `options`, a list of at most 16
+    strings of at most 31 bytes). A remote or UI that does not know a kind draws a `button`.
+  - `repeat`: `true` for a step command (Dim +, Vol -): while a key is held the Hub sends it
+    again at most every 300 ms. Without it a held key sends the command once.
+
+**Answer** (an `ack`, section 10):
+
+```json
+{"type": "ack", "action": "ha_catalog", "msgId": 5, "ok": true, "changed": true,
+ "devices": [{"key": "3f2a9c41d0b84e6f8a1b2c3d4e5f6071", "deviceId": "21"},
+             {"key": "area:living_room:run", "deviceId": "22"}]}
+```
+
+- `devices`: the Hub device id of every entry. The Hub gives a new entry the lowest free numeric
+  id and keeps it for that `key` for good, also when the entry leaves the catalog and comes back.
+  State reports (12.5) use these ids.
+- `changed`: `false` when the catalog equals the stored one. Equal means: the same entries by
+  `key` (their order does not count), and for each the same `name`, `group`, `area`, `state` and
+  the same commands in the same order with the same fields. An unchanged catalog writes nothing
+  to flash, bumps no config version and starts no remote sync (#351, row 11).
+- Refusals, with `ok: false`, `code` and `error`; nothing is stored:
+  - `403`: the connection is not admin, or authentication is off;
+  - `409`: another Home Assistant instance holds the bridge (the error names it);
+  - `400`: a field breaks a rule above (the error names the entry and the field);
+  - `500`: `devices.json` could not be written (flash full); the stored devices are kept.
+
+### 12.3 Exported devices on the Hub
+
+Each catalog entry is stored in `devices.json` as a device of type `HomeAssistant`. In
+`GET /api/inventory` and `GET /api/devices` it looks like this:
+
+```json
+{"id": "21", "name": "Living lights", "type": "HomeAssistant", "source": "ha",
+ "group": "light", "area": "Living room", "stateSource": "ha",
+ "ha": {"key": "3f2a9c41d0b84e6f8a1b2c3d4e5f6071", "exported": true},
+ "commands": [
+   {"name": "PowerToggle", "label": "Toggle", "transport": "ha", "kind": "button",
+    "ha": {"key": "toggle", "exported": true}},
+   {"name": "BrightnessUp", "label": "Dim +", "transport": "ha", "kind": "button", "repeat": true,
+    "ha": {"key": "bright_up", "exported": true}}]}
+```
+
+- Only the catalog creates, changes or removes these devices and commands.
+  `POST /api/device-save` on one accepts only `icon`, `hideOnRemote` and `hideInDevicesTab` (the
+  web UI arranges and hides, #351 row 5); any other field is refused with `400`.
+  `POST /api/command-save`, `commands-batch` and `command-delete` refuse `ha` commands with
+  `400`. `POST /api/device-delete` on an exported device is refused with `409` ("exported by
+  Home Assistant: remove it from the export there").
+- **Leaving the export** (#351 row 12, design section 7). An entry or a command the catalog no
+  longer lists gets `"exported": false` and stays while something refers to it: a key map entry,
+  a screen button, an activity step or power sequence, or a Combined device command. Once
+  nothing refers to it, it is removed at the next catalog. The web UI lists its references.
+  Sending a command that is not exported answers `409` ("not exported by Home Assistant").
+- **Combined devices** (3.10) may list `ha` among their `transports`. An `ha` command of a
+  combined device points at an exported command: `{"name": "Lights", "transport": "ha", "ha":
+  {"device": "21", "key": "toggle"}}`. The save is refused with `400` when that device or command
+  does not exist. It is sent through that device.
+- **Remotes.** A remote without the matching capability gets no `HomeAssistant` devices in its
+  Devices list and in activity device lists; keys and screen buttons bound to them work on every
+  remote, because the Hub sends the command (#351, step 1).
+- `config_changed` (10.10) is emitted after a catalog that changed something.
+
+### 12.4 Commands: `ha_command` (Hub to integration) and `ha_command_result`
+
+A command of a `HomeAssistant` device, whatever started it, goes to the bridge as one message on
+the bridge's connection only. It is not a bus event: it has no `seq` and no other client sees it.
+
+```json
+{"type": "ha_command", "requestId": "c41", "ts": 1764770000,
+ "device": "21", "deviceKey": "3f2a9c41d0b84e6f8a1b2c3d4e5f6071",
+ "command": "Brightness", "commandKey": "brightness", "value": 0.6,
+ "origin": "remote"}
+```
+
+- `requestId`: chosen by the Hub, unique on the connection, at most 16 characters.
+- `value`: only for `slider` (a number from 0 to 1) and `select` (one of the `options`). Absent
+  for `button`, and for `toggle` (the integration toggles).
+- `origin`: `remote` (a key or screen button), `activity` (a step), `api` (REST and WebSocket,
+  so also the web UIs), `mqtt`.
+
+The integration answers each one, once:
+
+```json
+{"action": "ha_command_result", "requestId": "c41", "ok": true}
+{"action": "ha_command_result", "requestId": "c42", "ok": false, "error": "Entity light.living is unavailable"}
+```
+
+The Hub sends no `ack` for `ha_command_result`. A result for an unknown `requestId`, or one that
+comes after the 2 s limit below, is ignored.
+
+**What the caller gets.** Nothing on the Hub blocks on the result (#351 row 8):
+
+- A key or screen button on a remote is sent and the remote moves on. A failure is logged; once
+  the command event of design section 9 exists (roadmap 3.7), it carries the result.
+- `POST /api/ir-send` (5.1), and `send_command` on WebSocket (10.3) or MQTT (8.1), answer when the
+  result comes, within 2 s: `200` with `ok: true`; `502` with the integration's `error`; `504`
+  "Home Assistant did not answer" after 2 s; `503` "Home Assistant not connected" when there is
+  no bridge (nothing is sent).
+- An activity step is sent and the sequence goes on, as for any other device. With the activity
+  engine of design section 4, an `ha` step can be `acked`: the engine waits for the result (2 s)
+  on its own thread.
+- A held key with `repeat` sends the command at most every 300 ms while held; a later
+  `ha_command` is not held back by an earlier one that has no result yet.
+
+### 12.5 State: `device_state`
+
+The bridge reports the state of the devices it marked `"state": true`, keyed by Hub device id,
+with the object, the rules and the routes of design section 5.1 and 5.2 (`"reporter": "ha"`;
+`level` for brightness, position or speed). That section is the reference; in short: one report
+for all devices, changes coalesced over 2 s, a heartbeat at least every 30 s, a device is
+`unknown` after 90 s without a report, never written to flash.
+
+When the bridge's connection closes, its commands answer `503` at once, while the reported state
+follows the 90 s rule (a bridge that reconnects within that time keeps its devices' state).
+
+### 12.6 Bridge status
+
+`GET /api/ha-bridge` (every role), the event `ha_bridge` on the bus (WebSocket and MQTT, sent
+when the bridge connects, leaves or changes its catalog), and the same object as
+`ha_bridge` in the snapshot (10.14):
+
+```json
+{"type": "ha_bridge", "seq": 88, "ts": 1764770000, "connected": true,
+ "instance": "8a0c5bd3e2c14b8f9d7e6a5b4c3d2e1f", "name": "Home",
+ "since": 1764769000, "devices": 12, "notExported": 1}
+```
+
+`connected: false` keeps the last `instance` and `name`. The web UI and the remotes grey the
+`HomeAssistant` devices while `connected` is false (#351 row 9).
