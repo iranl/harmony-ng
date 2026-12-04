@@ -877,6 +877,8 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
       if (!Array.isArray(devObj.screen_buttons)) {
         devObj.screen_buttons = sbtns.map(b => ({ ...b }));
         sbtns = devObj.screen_buttons;
+        const wrap = document.getElementById('resetDeviceScreenButtonsWrap');
+        if (wrap) wrap.style.display = 'flex';
       }
       return sbtns;
     };
@@ -908,8 +910,8 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
 
     // Update screen buttons list editor
     if (!sbtnsList) return;
-    const resetHtml = (isDevScope && isDevCustom)
-      ? `<div style="display:flex;justify-content:flex-end;margin-bottom:8px;">
+    const resetHtml = isDevScope
+      ? `<div id="resetDeviceScreenButtonsWrap" style="display:${isDevCustom ? 'flex' : 'none'};justify-content:flex-end;margin-bottom:8px;">
            <button type="button" id="resetDeviceScreenButtonsBtn" class="btn btn-xs btn-secondary">${escapeHtml(t('screen_btns_use_device_cmds'))}</button>
          </div>`
       : '';
@@ -1149,10 +1151,15 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
 
     if (this.remoteContextMode === 'device') {
       const devId = this.remoteSelectedDeviceId || document.getElementById('remoteDeviceSelect')?.value || (this.inventory.devices?.[0]?.id);
+      const dev = (this.inventory.devices || []).find(d => String(d.id) === String(devId));
+      const existing = this.remoteMapData.devices?.[devId]?.screen_buttons;
+      const curLen = Array.isArray(existing) ? existing.length : (dev?.commands?.length || 0);
+      if (curLen >= 255) {
+        return alert(t("max_screen_buttons"));
+      }
       if (!this.remoteMapData.devices) this.remoteMapData.devices = {};
       if (!this.remoteMapData.devices[devId]) this.remoteMapData.devices[devId] = {};
       const devObj = this.remoteMapData.devices[devId];
-      const dev = (this.inventory.devices || []).find(d => String(d.id) === String(devId));
       if (!Array.isArray(devObj.screen_buttons)) {
         devObj.screen_buttons = (dev?.commands || []).map(c => ({
           label: c.name || '',
@@ -1166,6 +1173,11 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
       firstCmd = dev?.commands?.[0]?.name || '';
     } else {
       const actId = this.remoteSelectedActivityId || document.getElementById('remoteActivitySelect')?.value || '-1';
+      const existing = this.remoteMapData.activities?.[actId]?.screen_buttons;
+      /* the config push carries 255 entries per remote, with room kept for the activity start/stop keys */
+      if (Array.isArray(existing) && existing.length >= 240) {
+        return alert(t("max_screen_buttons"));
+      }
       if (!this.remoteMapData.activities) this.remoteMapData.activities = {};
       if (!this.remoteMapData.activities[actId]) this.remoteMapData.activities[actId] = {};
       const actObj = this.remoteMapData.activities[actId];
@@ -1177,10 +1189,6 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
       firstCmd = firstDev?.commands?.[0]?.name || '';
     }
 
-    /* the config push carries 255 entries per remote, with room kept for the activity start/stop keys */
-    if (sbtns.length >= 240) {
-      return alert(t("max_screen_buttons"));
-    }
     sbtns.push({
       label: `Btn ${sbtns.length + 1}`,  // i18n-ok: default label stored on the Hub
       icon: '',

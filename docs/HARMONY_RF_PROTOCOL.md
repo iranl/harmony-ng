@@ -538,7 +538,7 @@ while the link is up, also one applied from a settings push, and when the Hub as
 - Hub sends one per command/button during a config push, after the `RF_MSG_DEVICE_LIST_CHUNK` frames:
   - `payload[0]`: Device index (position in the pushed device list).
   - `payload[1]`: Command/button index (position in the device's `devices.<id>.screen_buttons` array in the slot map when present, otherwise in the device's `commands` array in `devices.json`).
-  - `payload[2]`: Number of entries for the device (0 when `screen_buttons` is `[]`).
+  - `payload[2]`: Number of entries for the device (when `screen_buttons` is `[]`, no frames are sent).
   - `payload[3..24]`: Label/command name (up to 22 chars, NUL-padded; the remote replaces bytes outside `0x20..0x7E` with spaces).
 - A remote without device browsing does not ACK this type. For a remote that does not report `RF_CAP_DEVICE_CMDS`, the Hub stops sending device commands to that slot when the first one gets no ACK; for one that reports it, a missing ACK fails the push (it is not taken for a remote without device browsing).
 
