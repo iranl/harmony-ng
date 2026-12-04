@@ -4607,7 +4607,7 @@ paths:
         '404':
           description: Unknown target (Export target not found)
         '409':
-          description: Another import or export is running
+          description: Another import or export is still running after a wait of 1 s
 
   /import:
     post:
@@ -4653,7 +4653,7 @@ paths:
         '400':
           description: 'No or unknown target ({"ok": false, "message": "Import failed"}), or a section that is not valid ("Import refused, nothing was changed: ''<section>'' is not valid")'
         '409':
-          description: Another import or export is running
+          description: Another import or export is still running after a wait of 1 s
         '413':
           description: Body over 2 MB
         '500':
