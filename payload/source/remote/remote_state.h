@@ -99,6 +99,7 @@ typedef enum {
     VIEW_NOT_PAIRED,
     VIEW_DEVICE_BROWSER, /* all Hub devices, then one device's commands */
     VIEW_NUMPAD,         /* the running activity's number pad, right of its commands */
+    VIEW_GESTURES,       /* the running activity's gesture screen, pulled up from its commands */
     VIEW_COUNT
 } ui_view_t;
 

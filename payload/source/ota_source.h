@@ -12,13 +12,21 @@
  * pr/<N>, branch/<name>). Used only on a development channel (ota_channel.h), and then always:
  * no update_repo setting or request source replaces it. */
 #define HARMONY_OTA_DEV_URL "https://raw.githubusercontent.com/iranl/harmony-ng/ota-dev"
-/* The system this firmware runs on: its binaries need the Linux 6.18 root file system. A signed
- * manifest that names another platform is refused (ota_verify.c); a development build must name
- * this one. A constant of the build, not a runtime probe: hub_util and hub_rf cannot disagree. */
-#define HARMONY_OTA_PLATFORM "v4"
-
 #include <ctype.h>
-#include <string.h>
+#include <string.h>   /* (and features.h: on uClibc-ng, bits/uClibc_config.h) */
+
+/* The system this firmware runs on: its binaries need the Linux 6.18 root file system and its C
+ * library. "v4": uClibc-ng 1.0.24 (Bootlin 2017.05, 32-bit time_t). "v4-time64": uClibc-ng 1.0.59
+ * (Bootlin 2026.08-1), whose 64-bit time_t is an ABI break: binaries of one do not run on the
+ * other's libc.so.0. A signed manifest that names another platform is refused (ota_verify.c), so
+ * every Hub already in the field refuses a build of the other platform on every channel; a
+ * missing field means "v4". Taken from the C library's own configuration, not set by hand: a
+ * build cannot claim the wrong value, and hub_util, hub_rf and plugin_mgr cannot disagree. */
+#ifdef __UCLIBC_USE_TIME64__
+#define HARMONY_OTA_PLATFORM "v4-time64"
+#else
+#define HARMONY_OTA_PLATFORM "v4"
+#endif
 
 /* An update source the shell commands can take: http(s):// and a host, under 256 bytes, URL
  * characters only (no quote, space or shell character). Empty is not a source (the default is

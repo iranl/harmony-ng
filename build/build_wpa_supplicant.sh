@@ -18,7 +18,11 @@ WOLF_VER=5.7.6
 WOLF_SHA256=cbb9da98a678156b1b294301ffd0139cfae19c60b46dff397418940690291a20
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
-TC="$REPO_ROOT/build/toolchains/mips32--uclibc--stable/bin/mips-buildroot-linux-uclibc-"
+TC_ROOT=""
+for t in "$REPO_ROOT/build/toolchains"/mips32--uclibc--stable-2026.08-1; do
+    [ -d "$t/bin" ] && { TC_ROOT="$t"; break; }
+done
+TC="${TC_ROOT}/bin/mips-buildroot-linux-uclibc-"
 WORK="${WORK:-$HOME/kbuild6/wpa}"
 OUT_DIR="${OUT_DIR:-$REPO_ROOT/build/output/kernel6/bin}"
 # against the toolchain's shared uClibc-ng, for the Linux 6.18 root file system

@@ -564,7 +564,7 @@ integration is needed.
   | `vnd.logitech.harmony/vnd.logitech.harmony.engine?config` | the stock configuration object built from `devices.json` and `activities.json` on every request: `activity[]` (with the `-1` `PowerOff` entry last), `device[]` with `controlGroup[].function[].action` as a JSON-encoded string, `global.timeStampHash` `<inventory_version>;<activeRemoteId>`. Ids are the daemon's ids when numeric, else a stable CRC32-derived number (mapped back on `runactivity` and `holdAction`) |
   | `...?getCurrentActivity` | `{"result":"<activity id>"}`, `"-1"` when idle |
   | `harmony.activityengine?runactivity` (`activityId`, `"-1"` = power off) | `{}` with `code` 200 at once (`500` "Unknown activity"), then the start sequence below. A request while a transition runs is acknowledged the same way and queued (REST 4.3); its frames follow when it starts |
-  | `...?holdAction` (`status` `press` or `release`; any other value, `hold` included, counts as a new press; `action` with `::` for `:`) | no reply on success; `code` 500 reply on error. Same press, hold and release path as `send_command` on 8089 |
+  | `...?holdAction` (`status` `press`, `hold` or `release`; `hold` is the held key's heartbeat, as `"action": "hold"` of 5.1; any other value counts as a new press; `action` with `::` for `:`) | no reply on success; `code` 500 reply on error. Same press, hold and release path as `send_command` on 8089 |
   | `harmony.engine?changeChannel` (`channel` digits) | `{}`; the digits go to the first device of the running activity with digit commands, 200 ms apart; `500` without one |
   | `setup.sync?None` | `{}` |
   | `vnd.logitech.connect/vnd.logitech.statedigest?get` | the digest: `activityId`, `activityStatus` (0 idle, 1 starting, 2 running, 3 stopping), `configVersion` (changes when the inventory changes), `syncStatus` 0, `hubSwVersion`, `runningActivityList`, and the other stock fields |
@@ -1004,7 +1004,8 @@ it). The command fields are saved with `POST /api/command-save` (3.5) or a `comm
   The three waits are for commands a program sends (API, MQTT, activity sequences); a key pressed
   on a remote is sent without them.
 - `pressMinRepeats` (infrared devices): how many frames a press sends after the first, as the
-  Logitech account's `PressMinRepeats` (5.1, "Frames of a press"). 0 to 20 (a number or numeric
+  Logitech account's `PressMinRepeats` (5.1, "Frames of a press"); at 0 a held key also repeats
+  only from the remote's first hold, as on a stock Hub. 0 to 20 (a number or numeric
   text; a larger value is lowered to 20). `null`, `""` or a negative number removes it, and the
   Hub then uses 3, as a stock Hub does for an account without the value; left out, the stored
   value is kept. A device without it in `devices.json` gets none when the file is loaded (no
@@ -1431,6 +1432,40 @@ Executes exit sequences for running devices and transitions to idle (`-1`).
   runs a dry run answers `409` (`"busy"`).
 - **Error `500`**: `{"ok": false, "error": "Could not build the transition"}`.
 
+### 4.4a Sleep Timer
+#### `GET`, `POST` or `DELETE /api/sleep-timer`
+The Hub powers off the running activity when the timer runs out, as the stock firmware's Sleep
+did: at the end it runs the same power off as 4.4. One timer per Hub, in RAM only (a reboot or a
+daemon restart clears it). It belongs to the activity that runs when it is set (during a switch,
+the activity being started), and is cancelled when that activity is stopped or another one is
+started, by anyone, as soon as that switch begins. A timer that runs out while the Hub is leaving
+its activity, or with another activity queued, powers nothing off.
+- `POST {"minutes": 30}`: 1 to 240 starts it, or replaces the deadline of the one that runs;
+  `{"minutes": 0}` cancels it. `DELETE` cancels it too. `POST` and `DELETE` are open to the user
+  role (11), as 4.4. An optional `"activity": "1"` names the activity the caller showed (a remote's
+  Sleep Timer screen sends it): the start is refused with `409` unless the Hub is in, or going to,
+  that activity, so a screen opened before someone switched activities never times another one.
+- **Response `200 OK`** (also the answer of `GET`), the state after the change:
+  ```json
+  {"active": true, "activity": "1", "minutes": 30, "endsAt": 1796031000, "remainingS": 1800}
+  ```
+  While no timer runs: `{"active": false, "activity": null, "minutes": null, "endsAt": null,
+  "remainingS": null}`. `endsAt` is a Unix time in seconds.
+- **Error `400`**: `minutes` missing, not a whole number, or outside 0..240.
+- **Error `409`**: no activity runs, or the running one is being stopped; or, with `activity`, the
+  Hub is no longer in that activity (`"that activity is no longer running"`).
+- On a remote (7.6), a key or an activity's screen button bound to `{"action": "sleep_timer"}`
+  opens the remote's Sleep Timer screen (durations, Cancel, the time left; see
+  docs/HARMONY_RF_PROTOCOL.md, `RF_MSG_SLEEP_REQUEST`). With `"minutes": N` it starts the timer
+  directly (`0` cancels it), also on remotes without that screen. `minutes` is a whole number
+  0..240 or a string holding one; any other value (`null`, `"abc"`, `500`) counts as no
+  `minutes`, so a binding never cancels the timer by mistake. The legacy web UI offers it as
+  "Sleep Timer" in the key editor and as the "Sleep Timer" target of a screen button, and next
+  to Power Off in its activity bar: a list of durations while an activity runs, the time left
+  while a timer runs.
+- Every change is a `sleep_timer` event (10.13e) and the retained MQTT `<base>/sleep_timer`;
+  `<base>/sleep_timer/set` (8.1) starts or cancels it.
+
 ### 4.5 Reset Interlock / Cancel Activity
 #### `POST /api/activity-cancel` or `POST /api/interlock-reset` or `POST /api/activity-reset`
 Forcibly clears stuck orchestrator step queues: the steps not sent yet and the queued request (4.3)
@@ -1640,8 +1675,9 @@ command of an HTTP or TCP device that finds their send queue full `503` `"send q
 - **Held key (`"action"` with a device command)**: `press`, `hold` or `release`; `tap`, the
   default, is one full keystroke. For an infrared command a `press` starts the code and returns
   at once: the Hub sends the code and then repeats it in the code's own repeat format (its
-  repeat sequence, or the whole frame when it has none) with no pause, as the device's own
-  remote does, until the `release`. A `hold` sends nothing itself: it tells the Hub that the key
+  repeat sequence) with no pause, as the device's own remote does, until the `release`. A code
+  without a repeat sequence goes out once more for each `hold` instead (a timed hold and a Sony
+  code repeat the whole frame with no pause; "Frames of a press" below). A `hold` sends nothing itself: it tells the Hub that the key
   is still down. With no `hold` and no `release` for 600 ms the Hub stops repeating by itself
   (a lost release cannot leave a key repeating), so a client that holds a key longer sends a
   `hold` at least every 300 ms, as the remote does. The repeating always ends after a whole
@@ -1655,19 +1691,32 @@ command of an HTTP or TCP device that finds their send queue full `503` `"send q
   list, and the start of a held key) sends the code's start part, then N repeat parts, as a
   stock Hub does (its `irmanager.lua` and `hal`). N is the device's `pressMinRepeats` (3.2), 3
   when the device has none. The command's `repeats` and the keycode's trailing `:3` do not count.
+  A code given as it is goes out as the same press, as a stock Hub builds one packet for a
+  remote's press and for every other route: a code in `pronto`, `code` or `raw` of this route
+  (below; also a `G:` keycode), `POST /api/pronto-blast` (5.2) and MQTT `harmony/ir/pronto`
+  (8.1). Their N is the request's `repeats` (0 to 20, higher is 20), 3 when it has none.
 
   | Code | Frames of a press | N = 0 | N = 1 | N = 3 |
   |---|---|---|---|---|
   | empty start group, `G:<protocol>:()(code)():3` (most protocols; also Pronto with a repeat sequence only) | the frame max(N, 1) times | 1 | 1 | 3 |
   | start group, `G:Toshiba 32 Bit:(code)(Repeat)():3` (also Pronto with a once and a repeat sequence) | the frame, then N repeat parts (for NEC types the short repeat code) | frame | frame + 1 | frame + 3 |
-  | Sony (`G:Sony <n> Bit:...`) | the frame max(N, 3) times: Sony receivers act only on a repeated frame | 3 | 3 | 3 |
+  | no repeat sequence, `G:<protocol>:(code)()():3` (the code in the start group alone; also Pronto with a once sequence only) | once, whatever N: a stock Hub's hal sends a packet without a repeat sequence once (a Sony code: the next row) | 1 | 1 | 1 |
+  | Sony (`G:Sony <n> Bit:...`, or Pronto with Sony SIRC timings: a 36 to 42 kHz carrier, a 2.4 ms leader, 12 to 20 bits) | the frame max(N, 3) times: Sony receivers act only on a repeated frame. A Pronto with a once and a repeat sequence: the frame, then max(N, 2) repeat parts (3 frames at N = 0 to 2, 4 at N = 3). A Sony code without a repeat sequence (`G:Sony <n> Bit:(code)()()`, a Pronto with a once sequence only): three frames whatever N | 3 | 3 | 3 |
   | learned code (`F<carrier>P...S...`) | once, whatever N (it holds every frame of the learned press, 5.2a) | 1 | 1 | 1 |
 
-  A held key sends at least these frames and then repeats until the release. The routes that
-  send a code as given send it once: a code in `pronto`, `code` or `raw` of this route (below;
-  also a `G:` keycode), `POST /api/pronto-blast` (5.2), `POST /api/ir-test-learned` (5.2a),
-  `POST /api/ir-raw` (5.4), and an activity step that names a raw or Pronto code instead of a
-  command.
+  A held key sends at least these frames and then repeats until the release. At N = 0, for a
+  learned code and for a code without a repeat sequence, it repeats only once the remote's first
+  `hold` arrives, as a stock Hub does at `min_repeat` 0: a release, or no `hold` within 600 ms
+  of the press (900 ms for a code without a repeat sequence), ends it with the frame alone. A code without a repeat sequence then goes out
+  once per `hold`, not back to back, as a stock Hub sends it once more for each heartbeat of the
+  remote (a hard key of the remote: every 300 ms). Such a key waits 900 ms for each `hold`, the
+  first one too, not 600 ms, so one lost `hold` costs one frame and does not end the key. So a client that holds such a key must send `hold`
+  (above): a `press` and a late `release` alone send the frame once, as on a stock Hub, where the
+  remote's heartbeat starts the repeats (the web UI's repeating buttons send `hold` every
+  180 ms). The `hold_secs` of `send_command` holds from the press and does not wait. A learned
+  code goes out once from every route, as its stock record carries no repeats: `POST
+  /api/ir-raw` (5.4) sends its timings once. `POST /api/ir-test-learned` (5.2a) sends the start
+  part alone (N = 0).
 - **Request by Raw Pronto**:
   ```json
   {
@@ -1677,7 +1726,11 @@ command of an HTTP or TCP device that finds their send queue full `503` `"send q
   }
   ```
   - `port`: Port bitmask (`1` = Front Hub blaster, `2` = Jack 1, `4` = Jack 2, `7` = All emitters). Default 7.
-  - `repeats`: Repeat count (default: 1).
+  - `repeats`: N of the press (above), 0 to 20 (higher is 20); left out, 3, as for a device
+    without `pressMinRepeats`. The Test buttons of the web UI, the legacy UI and the Android app
+    send the device's `pressMinRepeats`, 0 included, on the device's `controlPort`, so a test
+    sends what a tap of the saved command sends. A number or its text; anything else counts as
+    left out.
   - `code` or `raw` is accepted for `pronto`. A Harmony code (`G:<protocol>:...`, or the raw timing
     form `F<carrier>P...S...` of 5.2a) given here is sent as that keycode.
 - **`live`** (optional, default `false`): `true` marks a person's press (a remote view, a
@@ -1710,7 +1763,8 @@ Dedicated blaster endpoint for raw Pronto hex code streams.
     "repeats": 3
   }
   ```
-  The body must be JSON. `ports` defaults to 7 (all emitters), `repeats` to 3.
+  The body must be JSON. `ports` defaults to 7 (all emitters). The code goes out as one press
+  (5.1, "Frames of a press"): `repeats` (0 to 20, higher is 20) is its N, 3 when missing.
 - **Response `200 OK`**: `{"success": true}`
 - **Error `400`**: `{"ok": false, "error": "Missing pronto parameter"}`.
 - **Error `500`**: `{"ok": false, "error": "IR send failed"}` (a code that is not Pronto, or a
@@ -1731,7 +1785,8 @@ Listens on the Hub's IR receiver until a signal arrives or the timeout ends, the
 - **Errors**: `408` no signal before the timeout, or only a flash that is not a code, `409` another capture is running, `503` no IR receiver, or the receiver stopped delivering data (the capture gives up after 2 s without data instead of hanging; a reboot clears a stuck receiver), or the Hub is shutting down, `500` other failures.
 
 #### `POST /api/ir-test-learned`
-Sends a captured code once through the IR ports of a device (its `controlPort`, default all).
+Sends a captured code once through the IR ports of a device (its `controlPort`, default all): a
+learned code as it was captured, a keycode as its start part alone (5.1, "Frames of a press", N = 0).
 - **Request Body**: `{"deviceId": "3", "keycode": "F9470P...S..."}` (`raw` or `code` are accepted for `keycode`).
 - **Response `200 OK`**: `{"ok": true, "port": 7}`
 - **Errors**: `400` missing code or a code the IR encoder does not understand, `500` transmit failure.
@@ -2169,6 +2224,7 @@ Returns CC2544 radio state, paired remote slots, model identification, screen ca
         "skin": 100,
         "equad_id": 16417,
         "has_screen": true,
+        "gestures": true,
         "supports_ota": true,
         "active": true,
         "in_sync": true,
@@ -2190,6 +2246,7 @@ Returns CC2544 radio state, paired remote slots, model identification, screen ca
         "skin": null,
         "equad_id": 16422,
         "has_screen": false,
+        "gestures": false,
         "supports_ota": false,
         "active": true,
         "in_sync": true,
@@ -2222,6 +2279,10 @@ Returns CC2544 radio state, paired remote slots, model identification, screen ca
   the last RF update sent while the remote's three-field report matches its first three fields (a
   development build has a fourth, 2.4), else `null`. `ota_available`: the Hub's remote image is
   offered to this remote (newer; or another version when either side is a development build).
+  `gestures`: the remote has the gesture screen (it reported `RF_CAP_GESTURES`,
+  `docs/HARMONY_RF_PROTOCOL.md`), so the keys `SwipeUp`, `SwipeDown`, `SwipeLeft`, `SwipeRight`
+  and `Tap` of an activity's key map reach the Hub from it; `false` for a remote with older
+  software and for a remote without a screen.
 - `slots[].link`: RF traffic with the remote since `hub_rf` started: protocol frames received, frames sent that wait for an ACK (resends included) and how many were ACKed, resends, sends the Hub's CC2544 refused (NAK), and seconds since the last frame from the remote (`-1` before the first).
 - `slots[].link.key_*`: key frames of a touchscreen remote since `hub_rf` started. A key frame is sent once, with no acknowledgement and no resend; a remote that numbers its key frames (`docs/HARMONY_RF_PROTOCOL.md`, `RF_MSG_BUTTON_PRESS`) lets the Hub count the ones that did not arrive. `key_events`: key frames received that carry a number. `key_events_lost`: numbers missing between them. The lost ones are split by what the frames around the gap show: `key_lost_press` (a hold or release arrived for a key whose press was not seen: the key did nothing or started late), `key_lost_release` (a key frame arrived while the key before it was still down: that key stayed down), `key_lost_other` (holds, or nothing to tell them by); the three add up to `key_events_lost`. All stay `0` for a remote that does not number its key frames (older remote software, Companion, Smart Control). Each gap is also one line in the Hub log: `[!] RF key events lost: slot 1, 2 missing before #57 (release DirectionRight)`. Like the other link counters they are read on request: a change does not send an `rf_status` event.
 
@@ -2447,6 +2508,7 @@ Returns physical button and screen mappings for the remote in the slot (1 to 6).
 - **File Persistence**: Slot N (1 to 6) uses `/data/harmony/remote_slot<N>_map.json`. Only `POST /api/rf-mapping-copy` falls back to the old name `/data/harmony/elite_remote_map.json` when slot 1's file is missing.
 - **Remote Model Awareness**: Mappings apply to any paired remote in that slot: a Harmony touchscreen remote (Elite, Ultimate), Harmony Companion, or Harmony Smart Control.
 - **Which mapping a key uses**: the running activity's entry under `activities`. A key that activity does not map, or any key while nothing runs, uses the `"-1"` entry, then `"default"`, then the map's only activity when the map has exactly one. With several activities and neither `"-1"` nor `"default"`, the key is not sent. The "only activity" counts the non-empty entries in the map. A `"-1"` or `"default"` entry, or a key binding, that is not an object (`null` in a hand-edited map) binds nothing and ends the search. This also covers `activity_start` bindings: a Companion or Smart Control activity key bound in one activity's entry starts nothing from Off or from the other activities; put keys meant for every activity and for Off under `"-1"`. `PowerOffActivity` is handled before the map and always works. A key pressed while the remote browses a device uses that device's entry under `devices`, then the device command with the button's name.
+- **Sleep timer binding**: a key, or an entry of an activity's `screen_buttons`, bound as `{"action": "sleep_timer"}` opens the remote's Sleep Timer screen, where the user picks a duration or Cancel (4.4a); on a remote without that screen the press does nothing. `{"action": "sleep_timer", "minutes": 30}` starts the timer for the running activity directly on the press, `"minutes": 0` cancels it. A screen button bound this way has a `label` and an `icon` like the others, and no `deviceId` or `command`.
 
 #### `POST /api/rf-mapping-save?slot={1..6}`
 Saves button assignments for the specified slot. The body must be one JSON object of less than 262144 bytes (256 KB): `400` otherwise, `413` when larger; the stored mapping is then kept.
@@ -2612,6 +2674,7 @@ and `ts` as on the WebSocket (10.8 to 10.13); `hub` and `config` carry `ts` only
 | `<base>/progress` | no | 0 | `activity_progress` (10.9) |
 | `<base>/bt` | yes | 1 | `bt_status` (10.11) |
 | `<base>/rf` | yes | 1 | `rf_status` (10.12) |
+| `<base>/sleep_timer` | yes | 1 | `sleep_timer` (10.13e): the sleep timer's state (4.4a), `active` false when none runs; published with the current state at every connect and `sync`, so a restart replaces an old `active: true` |
 | `<base>/config` | yes | 1 | `{"type":"config","files":{mtimes},"inventory_version":"<8 hex>","ts"}` |
 | `<base>/inventory/index` | yes | 1 | `{"type":"inventory_index","inventory_version","devices":[{"id","name","deviceType","manufacturer","model"}],"activities":[{"id","name","activityType","order"}]}` |
 | `<base>/inventory/<deviceId>` | yes | 1 | `{"type":"inventory_device","id","name","deviceType","manufacturer","model","controlPort","commands":["PowerToggle", ...]}` (names only); split into `<deviceId>/<n>` with `part`/`parts` when a device does not fit one packet |
@@ -2647,7 +2710,8 @@ These are aliases of the command channel for existing automations and for the di
 | `<base>/command/<device>/<command>` | any | one command to the device (id or name); a payload that is a plain integer is the command's `value` (plugin commands) |
 | `<base>/sync` | any | republishes every retained topic and the discovery entities |
 | `<base>/remote/<n>/sleep`, `<base>/remote/sleep` (slot 1) | any | `rf_sleep` |
-| `harmony/ir/pronto` | a Pronto hex code | sends it on every IR port once |
+| `<base>/sleep_timer/set` | minutes, `1`..`240`, or `0` | starts the sleep timer for the running activity (4.4a), `0` cancels it |
+| `harmony/ir/pronto` | a Pronto hex code | sends it on every IR port as one press, N 3 (5.1, "Frames of a press"); the topic has no N: use `POST /api/ir-send` (5.1) or `POST /api/pronto-blast` (5.2) for one. The MQTT loop waits until the press is out (about 0.45 s for an NEC frame and 3 repeat codes) |
 
 They answer nothing on `cmd/response`; use `<base>/cmd` for acknowledged commands.
 
@@ -3425,6 +3489,19 @@ kept separately for the snapshot. On MQTT the change shows as a new retained `<b
  "update_error": "[-] Update refused: no valid release signature. Nothing was changed."}
 {"type": "update_state", "seq": 61, "ts": 1762387330, "updating": true, "update_state": "restarting",
  "update_run": "b3d9e4a1-7c2f-4e8b-a650-2f9d1c7e5b08", "update_target": "2.4.0"}
+```
+
+#### 10.13e Sleep Timer
+The sleep timer (4.4a) changed: the state of `GET /api/sleep-timer` and a `reason`: `started`
+(also a new start that replaces the deadline), `cancelled`, `activity_changed` (its activity was
+stopped or another one started), `warning` (once, 60 s before the end of a timer longer than a
+minute) or `expired` (the power off follows). The snapshot (10.14) carries the current state as
+`sleep_timer`.
+```json
+{"type": "sleep_timer", "seq": 70, "ts": 1796029200, "active": true, "activity": "1",
+ "minutes": 30, "endsAt": 1796031000, "remainingS": 1800, "reason": "started"}
+{"type": "sleep_timer", "seq": 84, "ts": 1796031000, "active": false, "activity": null,
+ "minutes": null, "endsAt": null, "remainingS": null, "reason": "expired"}
 ```
 
 #### 10.13a MQTT Status

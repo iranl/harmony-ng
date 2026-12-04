@@ -110,6 +110,15 @@ int ir_press_repeat_parts(const char *keycode, const uint8_t *blob, size_t blob_
     (void)keycode; (void)blob; (void)blob_len; (void)press_min_repeats;
     return 0;
 }
+int ir_blob_has_repeat_part(const uint8_t *blob, size_t blob_len) {
+    (void)blob;
+    (void)blob_len;
+    return 1;
+}
+int ir_press_waits_for_hold(const char *keycode, const uint8_t *blob, size_t blob_len, int press_min_repeats) {
+    (void)keycode; (void)blob; (void)blob_len; (void)press_min_repeats;
+    return 0;
+}
 
 static volatile int s_taps = 0;    /* blocking sends: taps */
 static volatile int s_starts = 0;  /* held keys: start sequences sent by the player */

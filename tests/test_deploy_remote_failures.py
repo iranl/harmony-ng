@@ -31,7 +31,8 @@ def load_tool():
 
 
 class FakeRemote:
-    def __init__(self, scp_fails=(), mv_fails=()):
+    def __init__(self, scp_fails=(), mv_fails=(), release="6.18.65-harmony"):
+        self.release = release
         self.files: dict[str, bytes] = {}
         self.scp_fails = set(scp_fails)
         self.mv_fails = set(mv_fails)
@@ -49,6 +50,8 @@ class FakeRemote:
         self.commands.append(line)
         if line == "uname -a":
             return subprocess.CompletedProcess(cmd, 0, "Linux juniper armv5tejl\n", "")
+        if line == "uname -r":
+            return subprocess.CompletedProcess(cmd, 0, self.release + "\n", "")
         m = re.match(r"chmod \S+ (\S+)\.new.*mv -f \S+ (\S+)", line)
         if m:
             final = m.group(2)
@@ -123,6 +126,51 @@ class DeployRemoteFailures(unittest.TestCase):
         self.assertIn("Deployment complete", out)
         self.assertTrue(remote.restarted)
         self.assertEqual(remote.files["/data/remote_ui"], b"content of remote_ui\n")
+
+
+    def stock_kernel_files(self, platform: str) -> pathlib.Path:
+        """A bin/ with this platform and a busybox_stock"""
+        base = pathlib.Path(self.tmp.name)
+        (base / "platform").write_text(platform + "\n")
+        stock = base / "busybox_stock"
+        stock.write_bytes(b"stock busybox\n")
+        self.mod.BIN_DIR, self.mod.STOCK_BUSYBOX = base, stock
+        return stock
+
+    def test_stock_kernel_gets_no_time64_runtime(self):
+        # v4-time64 binaries cannot run on 2.6.37: only the scripts and busybox_stock go there
+        self.stock_kernel_files("v4-time64")
+        remote = FakeRemote(release="2.6.37-ge384483")
+        code, out = self.deploy(remote)
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("/data/remote_ui", remote.files)
+        self.assertNotIn("/data/remote_sync", remote.files)
+        self.assertEqual(remote.files["/data/busybox"], b"stock busybox\n")
+        self.assertIn("/data/init.sh", remote.files)
+        self.assertIn("install_remote_kernel6.py", out)
+        self.assertFalse(remote.restarted)
+
+    def test_6_18_kernel_gets_the_runtime(self):
+        self.stock_kernel_files("v4-time64")
+        remote = FakeRemote(release="6.18.65-harmony")
+        code, out = self.deploy(remote)
+        self.assertEqual(code, 0, out)
+        self.assertIn("/data/remote_ui", remote.files)
+
+    def test_v4_build_on_stock_kernel_gets_the_runtime(self):
+        self.stock_kernel_files("v4")
+        remote = FakeRemote(release="2.6.37-ge384483")
+        code, out = self.deploy(remote)
+        self.assertEqual(code, 0, out)
+        self.assertIn("/data/remote_ui", remote.files)
+
+    def test_kernel_too_old(self):
+        self.assertTrue(self.mod.kernel_too_old("2.6.37-ge384483", "v4-time64"))
+        self.assertTrue(self.mod.kernel_too_old("2.6.37-ge384483", ""))
+        self.assertFalse(self.mod.kernel_too_old("2.6.37-ge384483", "v4"))
+        self.assertFalse(self.mod.kernel_too_old("6.18.65-harmony", "v4-time64"))
+        self.assertTrue(self.mod.kernel_too_old("", "v4-time64"))
+        self.assertFalse(self.mod.kernel_too_old("", "v4"))
 
 
 if __name__ == "__main__":

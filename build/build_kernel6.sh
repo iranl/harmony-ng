@@ -61,7 +61,12 @@ export KBUILD_BUILD_USER=harmony KBUILD_BUILD_HOST=harmony-ng KBUILD_BUILD_VERSI
 DTS=ar9330_logitech_harmony-hub
 LOADADDR=0x80060000
 SLOT_SIZE=$((0x1E0000))  # stock kernel + kernel2
-INIT_CC="${INIT_CC:-$REPO_ROOT/build/toolchains/mips32--uclibc--stable/bin/mips-buildroot-linux-uclibc-gcc}"
+if [ -z "${INIT_CC:-}" ]; then
+    # the toolchain of the release (no fallback: CI and the release build the same init)
+    t="$REPO_ROOT/build/toolchains/mips32--uclibc--stable-2026.08-1"
+    [ -x "$t/bin/mips-buildroot-linux-uclibc-gcc" ] && INIT_CC="$t/bin/mips-buildroot-linux-uclibc-gcc"
+fi
+: "${INIT_CC:?No mips32--uclibc--stable-2026.08-1 toolchain in build/toolchains for the static init}"
 
 if [ -n "${HOST_TOOLS:-}" ]; then
     export PATH="$HOST_TOOLS/usr/bin:$PATH"

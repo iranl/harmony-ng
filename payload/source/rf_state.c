@@ -4,6 +4,7 @@
 #include "cJSON.h"
 #include "atomic_file.h"
 #include "rf_slot_table.h"
+#include "ota_source.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -286,6 +287,15 @@ void rf_slot_map_load(void) {
     pthread_mutex_unlock(&s_slot_map_lock);
     for (int s = 1; s <= MAX_PAIRED_REMOTES; s++)
         if (pipes[s - 1] != s) printf("[*] Slot %d is CC2544 pipe %d\n", s, pipes[s - 1]);
+}
+
+bool rf_image_runs_on(const char *platform, uint16_t caps) {
+    return strcmp(platform, "v4-time64") != 0 || (caps & RF_CAP_TIME64_KERNEL);
+}
+
+bool rf_remote_can_run_image(uint8_t slot) {
+    if (slot < 1 || slot > MAX_PAIRED_REMOTES) return false;
+    return rf_image_runs_on(HARMONY_OTA_PLATFORM, g_remote_versions[slot - 1].caps);
 }
 
 /* A slot holds nothing worth a file: what rf_slot_forget() leaves */
@@ -925,7 +935,7 @@ void rf_state_load_version_file(int slot) {
             if (cJSON_IsString(jsent) && strspn(jsent->valuestring, "0123456789.") == strlen(jsent->valuestring))
                 snprintf(v->ota_sent, sizeof(v->ota_sent), "%s", jsent->valuestring);
             if (cJSON_IsNumber(jskin) && jskin->valueint > 0 && jskin->valueint < 256) v->skin = (uint8_t)jskin->valueint;
-            if (cJSON_IsNumber(jcaps)) v->caps = (uint8_t)jcaps->valueint;
+            if (cJSON_IsNumber(jcaps)) v->caps = (uint16_t)jcaps->valueint;
             if (jv && cJSON_IsString(jv) && jv->valuestring) snprintf(v->sw_version, sizeof(v->sw_version), "%s", jv->valuestring);
             if (jcv && cJSON_IsNumber(jcv)) v->config_version = (uint8_t)jcv->valueint;
             if (jid && cJSON_IsString(jid) && jid->valuestring) snprintf(v->remote_id, sizeof(v->remote_id), "%s", jid->valuestring);

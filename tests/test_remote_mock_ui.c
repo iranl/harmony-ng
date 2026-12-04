@@ -411,6 +411,119 @@ int main(void) {
     assert(!ui_help_active());
     printf("[+] Help: menu item only while an activity runs, questions answered, late frames ignored\n");
 
+    /* 11b. Sleep Timer (issue #338): opens only while an activity runs, asks the Hub for the
+       state, a picked duration or Cancel follows the Hub's answer, closes after the
+       confirmation, Back, the back button and a swipe to the right close it, late frames are
+       ignored; the status bar icon follows the state the Hub sends, asked or not */
+    snprintf(g_active_activity_id, sizeof(g_active_activity_id), "-1");
+    ui_sleep_open();
+    assert(!ui_sleep_active());
+    snprintf(g_active_activity_id, sizeof(g_active_activity_id), "1001");
+    g_current_view = VIEW_DEVICES;
+    ui_sleep_open();
+    assert(ui_sleep_active());
+    /* The Hub's answer echoes the request it answers (RF_SLEEP_REPLY); unasked state has none */
+#define SLEEP_ST(code, left, echo, seq) do { memset(p, 0, sizeof(p)); p[0] = (code); p[1] = (uint8_t)(left); \
+        if ((echo) >= 0) { p[3] = RF_SLEEP_REPLY; p[4] = (uint8_t)((echo) & 0xFF); p[5] = (uint8_t)(((echo) >> 8) & 0xFF); } \
+        rf_build_frame(&rf, 1, RF_MSG_SLEEP_STATUS, (seq), RF_FLAG_ACK_REQ, p, 6); } while (0)
+    SLEEP_ST(RF_SLEEP_OFF, 0, RF_SLEEP_QUERY, 6);
+    handle_hub_frame_remote(&rf);
+    tap(140, UI_CONTENT_Y + 70 + 10);   /* the "30 min" button, right of the first row */
+    assert(ui_sleep_active());          /* waits for the Hub */
+    SLEEP_ST(RF_SLEEP_ON, 30, 30, 7);
+    handle_hub_frame_remote(&rf);
+    assert(ui_sleep_active());          /* the confirmation shows */
+    assert(ui_sleep_timer_running());   /* and the status bar icon */
+    ui_sleep_tick(get_monotonic_ms() + 1501);
+    assert(!ui_sleep_active() && g_current_view == VIEW_DEVICES);
+    handle_hub_frame_remote(&rf);       /* a late frame */
+    assert(!ui_sleep_active());
+
+    ui_sleep_open();
+    SLEEP_ST(RF_SLEEP_ON, 28, RF_SLEEP_QUERY, 8);
+    handle_hub_frame_remote(&rf);
+    ui_sleep_handle_key(108);           /* down from 1 h: 2 h */
+    ui_sleep_handle_key(108);           /* 4 h */
+    ui_sleep_handle_key(108);           /* Cancel timer */
+    ui_sleep_handle_key(28);            /* OK */
+    /* the Hub's unasked state, retried for a remote that was asleep, lands first: not the answer */
+    SLEEP_ST(RF_SLEEP_ON, 90, -1, 9);
+    handle_hub_frame_remote(&rf);
+    ui_sleep_tick(get_monotonic_ms() + 1600);
+    assert(ui_sleep_active());          /* still waiting: no "Off in 90 min" confirmation that closes */
+    SLEEP_ST(RF_SLEEP_ON, 90, 60, 10);  /* the answer to some other request: not this one either */
+    handle_hub_frame_remote(&rf);
+    ui_sleep_tick(get_monotonic_ms() + 1700);
+    assert(ui_sleep_active());
+    SLEEP_ST(RF_SLEEP_OFF, 0, 0, 11);   /* the answer to Cancel */
+    handle_hub_frame_remote(&rf);
+    tap(FB_WIDTH / 2, FB_HEIGHT / 2);   /* a tap closes the confirmation */
+    assert(!ui_sleep_active());
+    assert(!ui_sleep_timer_running());  /* no icon after the cancel */
+
+    /* The state the Hub sends unasked (a timer set from the web UI, its end): the icon */
+    header_layout_t shl;
+    SLEEP_ST(RF_SLEEP_ON, 45, -1, 12);
+    handle_hub_frame_remote(&rf);
+    assert(!ui_sleep_active() && ui_sleep_timer_running());
+    header_layout(&shl);
+    assert(shl.sleep_x > HDR_GEAR_W && shl.sleep_x < shl.link_x);
+    SLEEP_ST(RF_SLEEP_OFF, 0, -1, 13);
+    handle_hub_frame_remote(&rf);
+    assert(!ui_sleep_timer_running());
+    header_layout(&shl);
+    assert(shl.sleep_x < 0);
+
+    /* The back button at the left of the title, and a swipe to the right */
+    ui_sleep_open();
+    SLEEP_ST(RF_SLEEP_OFF, 0, RF_SLEEP_QUERY, 14);
+    handle_hub_frame_remote(&rf);
+    tap(20, UI_CONTENT_Y + 16);
+    assert(!ui_sleep_active() && g_current_view == VIEW_DEVICES);
+    ui_sleep_open();
+    handle_hub_frame_remote(&rf);
+    g_touch_down_x = 30;
+    g_touch_down_y = FB_HEIGHT / 2;
+    handle_screen_touch_tap(200, FB_HEIGHT / 2);
+    assert(!ui_sleep_active());
+
+    /* Opened from a hard key over another view: closing goes back there, not to Devices */
+    g_current_view = VIEW_ACTIVITIES;
+    ui_sleep_open();
+    SLEEP_ST(RF_SLEEP_OFF, 0, RF_SLEEP_QUERY, 15);
+    handle_hub_frame_remote(&rf);
+    ui_sleep_handle_key(158);
+    assert(!ui_sleep_active() && g_current_view == VIEW_ACTIVITIES);
+    g_current_view = VIEW_DEVICES;
+
+    ui_sleep_open();
+    SLEEP_ST(RF_SLEEP_NO_ACTIVITY, 0, RF_SLEEP_QUERY, 16);
+    handle_hub_frame_remote(&rf);
+    assert(ui_sleep_active());          /* the error stays until Back */
+    ui_sleep_handle_key(158);
+    assert(!ui_sleep_active());
+
+    /* The Hub left the activity the screen showed: the pick is refused and says so */
+    ui_sleep_open();
+    SLEEP_ST(RF_SLEEP_OFF, 0, RF_SLEEP_QUERY, 17);
+    handle_hub_frame_remote(&rf);
+    tap(140, UI_CONTENT_Y + 70 + 10);   /* 30 min */
+    SLEEP_ST(RF_SLEEP_OTHER_ACTIVITY, 0, 30, 18);
+    handle_hub_frame_remote(&rf);
+    ui_sleep_tick(get_monotonic_ms() + 1600);
+    assert(ui_sleep_active() && !ui_sleep_timer_running());
+    ui_sleep_handle_key(158);
+    assert(!ui_sleep_active());
+#undef SLEEP_ST
+    ui_sleep_open();
+    ui_sleep_tick(get_monotonic_ms() + 2001);
+    ui_sleep_tick(get_monotonic_ms() + 4002);
+    ui_sleep_tick(get_monotonic_ms() + 6003); /* three requests unanswered: the error */
+    assert(ui_sleep_active());
+    ui_sleep_close();
+    assert(!ui_sleep_active());
+    printf("[+] Sleep Timer: only while an activity runs, a pick and Cancel follow the Hub's answer (not its unasked state), errors stay until Back, back button, swipe, back to the view it opened over, status bar icon\n");
+
     /* 12. Drag scrolling of the home pages */
     g_activity_count = 13;
     for (int i = 0; i < g_activity_count; i++) {

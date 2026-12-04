@@ -418,7 +418,12 @@ static cJSON *cmd_holdaction(const char *cmd, const cJSON *id, const cJSON *para
     }
     char dev[32];
     hbus_resolve_id(dev_num, dev, sizeof(dev));
-    int btn = (status && strcasecmp(status, "release") == 0) ? HW_BTN_ACTION_RELEASE : HW_BTN_ACTION_PRESS;
+    /* press, then "hold" every ~200 ms while the key is down, then release: a hold is the held
+     * key's heartbeat (it was another press, so a device at Press Repeats 0 got a frame per
+     * message instead of repeats from the first hold) */
+    int btn = HW_BTN_ACTION_PRESS;
+    if (status && strcasecmp(status, "release") == 0) btn = HW_BTN_ACTION_RELEASE;
+    else if (status && strcasecmp(status, "hold") == 0) btn = HW_BTN_ACTION_REPEAT;
     int rc = hw_device_command_send_action(dev, 0, command, btn);
     cJSON_Delete(a);
     if (rc != 0) return reply(cmd, id, 500, "Command failed", NULL);

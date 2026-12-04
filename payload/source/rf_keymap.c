@@ -1,8 +1,11 @@
 #define _GNU_SOURCE
+#include "json_number.h"
 #include "rf_keymap.h"
+#include "rf_button_list.h"
 #include "hub_key_channel.h"
 #include "hub_log.h"
 #include <stdio.h>
+#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 #include <errno.h>
@@ -115,6 +118,32 @@ static void held_drop(uint8_t slot, const char *button) {
     held_key_t *h = held_find_unlocked(slot, button);
     if (h) h->button[0] = '\0';
     pthread_mutex_unlock(&g_map_lock);
+}
+
+/* Asks hub_daemon to start the sleep timer for the running activity (minutes 1..240), or to
+ * cancel it (0): the "sleep_timer" action of a key or a screen button (issue #338) */
+static void post_sleep_timer(int minutes, const char *from) {
+    char body[48];
+    snprintf(body, sizeof(body), "{\"minutes\":%d}", minutes);
+    printf("[*] RF Dispatch: sleep timer %d min (%s)\n", minutes, from);
+    http_post_local(DAEMON_PORT, "/api/sleep-timer", body);
+}
+
+static void *sleep_timer_post_worker(void *arg) {
+    int minutes = (int)(intptr_t)arg;
+    post_sleep_timer(minutes, "screen button");
+    return NULL;
+}
+
+/* The same from the RF receive thread (a screen button's DEVICE_CMD_REQUEST): on a short-lived
+ * thread, so that thread never waits for HTTP */
+static void post_sleep_timer_async(int minutes) {
+    pthread_t th;
+    if (rf_create_thread(&th, 64 * 1024, sleep_timer_post_worker, (void *)(intptr_t)minutes) == 0) {
+        pthread_detach(th);
+    } else {
+        post_sleep_timer(minutes, "screen button");
+    }
 }
 
 /* Asks hub_daemon to stop the activity. Once it took the stop, every slot's layer goes off at
@@ -374,6 +403,32 @@ bool get_remote_screen_button(uint8_t slot, const char *act_or_dev, int btn_idx,
     return handled;
 }
 
+
+/* A screen button whose "action" the Hub runs itself instead of a device command: today
+ * "sleep_timer" with "minutes" (0 cancels). Without minutes a remote with the Sleep Timer screen
+ * opens it and never sends the press; an older one sends it, and nothing happens. Returns true
+ * when the button had an action. */
+bool rf_keymap_screen_button_action(uint8_t slot, const char *act_or_dev, int btn_idx) {
+    if (!act_or_dev) return false;
+    char action[32] = {0};
+    int minutes = -1;
+    pthread_mutex_lock(&g_map_lock);
+    cJSON *map = get_remote_map_unlocked(slot);
+    cJSON *acts = map ? cJSON_GetObjectItemCaseSensitive(map, "activities") : NULL;
+    cJSON *act_obj = (acts && cJSON_IsObject(acts)) ? cJSON_GetObjectItemCaseSensitive(acts, act_or_dev) : NULL;
+    cJSON *sbtns = (act_obj && cJSON_IsObject(act_obj)) ? cJSON_GetObjectItemCaseSensitive(act_obj, "screen_buttons") : NULL;
+    cJSON *item = (sbtns && cJSON_IsArray(sbtns)) ? cJSON_GetArrayItem(sbtns, btn_idx) : NULL;
+    if (item && cJSON_IsObject(item)) {
+        cJSON *ja = cJSON_GetObjectItemCaseSensitive(item, "action");
+        if (cJSON_IsString(ja)) snprintf(action, sizeof(action), "%s", ja->valuestring);
+        minutes = rf_sleep_binding_minutes(item);
+    }
+    pthread_mutex_unlock(&g_map_lock);
+    if (strcmp(action, "sleep_timer") != 0) return false;
+    if (minutes >= 0) post_sleep_timer_async(minutes);
+    else printf("[*] Sleep Timer screen button from a remote without that screen: nothing to do\n");
+    return true;
+}
 
 int is_slot_direct_mode(uint8_t slot) {
     (void)slot;
@@ -678,6 +733,7 @@ static void run_remote_button(uint8_t slot, const char *button_name, const char 
     char dev_id_buf[64] = {0};
     char cmd_buf[64] = {0};
     char target_act_id_buf[64] = {0};
+    int sleep_minutes = -1; /* -1: no "minutes", the remote's Sleep Timer screen */
 
     pthread_mutex_lock(&g_map_lock);
     cJSON *map = get_remote_map_unlocked(slot);
@@ -763,6 +819,9 @@ static void run_remote_button(uint8_t slot, const char *button_name, const char 
         } else if (dev_id_buf[0]) {
             snprintf(target_act_id_buf, sizeof(target_act_id_buf), "%s", dev_id_buf);
         }
+        /* "sleep_timer": minutes 1..240 start it, 0 cancels it; without minutes the remote opens
+         * its Sleep Timer screen (RF_ATYPE_SLEEP_MENU) and the Hub has nothing to do */
+        sleep_minutes = rf_sleep_binding_minutes(btn_cfg);
     }
     int is_cmd = (strcmp(act_type_buf, "device_cmd") == 0 || strcmp(act_type_buf, "command") == 0 ||
                   (act_type_buf[0] == '\0' && dev_id_buf[0] && cmd_buf[0]));
@@ -787,6 +846,9 @@ static void run_remote_button(uint8_t slot, const char *button_name, const char 
         /* A remote without the Help screen: re-send the running activity's commands */
         printf("[*] RF Dispatch: Help for the running activity\n");
         http_post_local(DAEMON_PORT, "/api/activity/help", "{}");
+    } else if (is_press && strcmp(act_type_buf, "sleep_timer") == 0) {
+        if (sleep_minutes >= 0) post_sleep_timer(sleep_minutes, button_name);
+        else printf("[*] RF Dispatch: %s opens the Sleep Timer screen on remotes that have it\n", button_name);
     }
 }
 
@@ -1269,6 +1331,13 @@ const char *map_button_code(uint8_t k0, uint8_t k1) {
         case 0x0FF5: return "Ha4";
         case 0x0FF0: return "RockerUp";
         case 0x0FF1: return "RockerDown";
+        /* The gesture screen of the touch remotes (rf_proto.h RF_KEY_SWIPE_* and RF_KEY_TAP), with
+         * the stock remote's names */
+        case 0x0FF6: return "SwipeUp";
+        case 0x0FF7: return "SwipeDown";
+        case 0x0FF8: return "SwipeLeft";
+        case 0x0FF9: return "SwipeRight";
+        case 0x0FFA: return "Tap";
         default: return NULL;
     }
 }

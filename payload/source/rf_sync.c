@@ -1,5 +1,6 @@
 #define _GNU_SOURCE
 #include "rf_sync.h"
+#include "rf_sleep.h"
 #include "rf_spi.h"
 #include "rf_keymap.h"
 #include "rf_ota.h"
@@ -402,6 +403,7 @@ uint8_t rf_check_update_flags(uint8_t slot) {
 bool rf_remote_ota_available(uint8_t slot) {
     ota_version_cache_refresh();
     if (slot < 1 || slot > MAX_PAIRED_REMOTES || !s_cached_ota_avail || !s_cached_ota_ver[0]) return false;
+    if (!rf_remote_can_run_image(slot)) return false;   /* no update mark it could never install */
     const char *rv = rf_state_remote_version_full(slot);
     int cmp = harmony_version_compare(s_cached_ota_ver, rv);
     if (ota_version_is_dev(s_cached_ota_ver) || ota_version_is_dev(rv)) return cmp != 0;
@@ -684,6 +686,7 @@ void *activity_sync_worker(void *arg) {
                     rf_send_hub_activity_sync_state(cur_act, ++g_tx_seq, RF_ACT_SYNC_COMPLETE);
                 }
             }
+            rf_sleep_poll(); /* the sleep timer icon on the remotes */
         }
         usleep(200000);
     }

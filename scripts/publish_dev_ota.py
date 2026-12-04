@@ -53,10 +53,12 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT / "scripts"))
 import dev_ota_plan  # noqa: E402  (main's copy: the folder rule and the key parser)
 
-PLATFORM = "v4"
+PLATFORM = "v4"   # the index's platform (and the plan's): the platform the channel started on
+PLATFORMS = ("v4", "v4-time64")   # payload/source/ota_source.h
 BRANCH = "ota-dev"
 # name in the artifact and in the folder -> required
 ALLOWED = {
+    "platform": True,   # build/compile_all.sh: what the binaries were built for
     "hub_ota.tar.gz": True,
     "bin/arm/remote_ui.ota.gz": True,
     "kernel6/harmony-hub-flash.uImage": True,
@@ -313,8 +315,8 @@ def publish(args, current: Path, out: Path) -> dict:
         raise PublishError(f"not a development build version: {version!r}")
     if not re.fullmatch(r"[0-9a-f]{40}", sha):
         raise PublishError("not a commit id")
-    if args.platform != PLATFORM:
-        raise PublishError(f"platform must be {PLATFORM}")
+    if args.platform not in PLATFORMS:
+        raise PublishError(f"platform must be one of {', '.join(PLATFORMS)}")
     folder = safe_folder(args.folder)
     expect = {"nightly": "nightly", "pr": f"pr:{args.pr}", "branch": f"branch:{folder.split('/', 1)[-1]}"}.get(kind)
     if args.channel != expect or (kind == "pr" and folder != f"pr/{args.pr}") or (kind == "nightly" and folder != "nightly") \
@@ -326,6 +328,10 @@ def publish(args, current: Path, out: Path) -> dict:
         signer = build_signer(work)
         check_key(signer, keys_text)
         files = take_files(Path(args.artifact))
+        # the platform the build's binaries are for (data from the build, checked against the list)
+        platform = files.pop("platform").read_bytes()[:32].decode("ascii", "replace").strip()
+        if platform not in PLATFORMS:
+            raise PublishError(f"the build names an unknown platform: {platform!r}")
         check_versions(files, version)
         index = read_index(current)
         rerun = check_monotonic(index, version, sha)
@@ -351,14 +357,14 @@ def publish(args, current: Path, out: Path) -> dict:
         built_at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(args.built_at or time.time()))
         dev = {"channel": args.channel, "kind": kind, "pr": int(args.pr) if kind == "pr" else None,
                "branch": args.branch if kind == "branch" else None, "sha": sha, "run": int(args.run), "built_at": built_at}
-        manifest = {"version": version, "ota_installable": True, "platform": PLATFORM, "dev": dev, "files": manifest_files}
+        manifest = {"version": version, "ota_installable": True, "platform": platform, "dev": dev, "files": manifest_files}
         (dest / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
         (dest / "manifest.json.sig").write_text(sign(signer, dest / "manifest.json") + "\n", encoding="utf-8")
         (dest / "VERSION").write_text(version + "\n", encoding="utf-8")
         url = channel_url(kind, args.pr, args.branch, args.repository)
         (dest / "release.json").write_text(json.dumps({"version": version, "ota_installable": True, "channel": kind,
                                                        "release_url": url}, indent=2) + "\n", encoding="utf-8")
-        (dest / "build.json").write_text(json.dumps(dict(dev, version=version, platform=PLATFORM), indent=2) + "\n",
+        (dest / "build.json").write_text(json.dumps(dict(dev, version=version, platform=platform), indent=2) + "\n",
                                          encoding="utf-8")
         size = folder_size(dest)
         if size > MAX_BUILD_BYTES:
@@ -367,7 +373,7 @@ def publish(args, current: Path, out: Path) -> dict:
         entry = {"kind": kind, "channel": args.channel, "pr": int(args.pr) if kind == "pr" else None,
                  "branch": args.branch if kind == "branch" else None, "folder": folder,
                  "title": re.sub(r"[\x00-\x1f\x7f]", "", args.title or "")[:200], "version": version, "sha": sha,
-                 "run": int(args.run), "built_at": built_at, "platform": PLATFORM, "size": size}
+                 "run": int(args.run), "built_at": built_at, "platform": platform, "size": size}
         open_prs = read_list(args.open_prs, int) if args.open_prs else None
         branches = read_list(args.branches, str) if args.branches else None
         # fail closed: a listing that failed must never sweep every build

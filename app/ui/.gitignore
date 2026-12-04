@@ -1,0 +1,21 @@
+# Logs
+logs
+*.log
+npm-debug.log*
+
+# Dependencies and build output
+node_modules/
+dist/
+dist-ssr/
+coverage/
+
+# Test output
+playwright-report/
+test-results/
+
+# Local files
+*.local
+.DS_Store
+.vscode/*
+!.vscode/extensions.json
+.idea/

@@ -320,8 +320,13 @@ def forget_remote_host_key() -> None:
 
 
 def find_local_arm_busybox() -> pathlib.Path | None:
-    """The project's static ARM BusyBox: build/build_busybox.sh arm, or bin/ of the remote release bundle."""
+    """The project's static ARM BusyBox: build/build_busybox.sh arm, or bin/ of the remote release bundle.
+    busybox_stock (2017.05, 32-bit time) first: it runs on the stock 2.6.37 kernel, the build's
+    busybox (64-bit time) does not."""
     for cand in (
+        REPO_DIR / "remote" / "bin" / "busybox_stock",
+        REPO_DIR / "bin" / "busybox_stock",
+        SCRIPT_DIR / "bin" / "busybox_stock",
         REPO_DIR / "remote" / "bin" / "busybox",
         REPO_DIR / "bin" / "busybox",
         SCRIPT_DIR / "bin" / "busybox",
@@ -904,6 +909,32 @@ def step2_install_permanent_ssh(pub_path: pathlib.Path, no_screen: bool = False,
         SCRIPT_DIR / "bin",
     ])
     binaries = ["remote_ui", "remote_sync", "scp", "dropbearkey"]
+    # remote_ui and remote_sync built for 64-bit time (platform v4-time64, or no platform file) do
+    # not run on the stock 2.6.37 kernel: then only what the switch to the Linux 6.18 system needs
+    # (tools/install_remote_kernel6.py), with a BusyBox for this kernel as /data/busybox
+    try:
+        platform = (bin_dir / "platform").read_text(encoding="utf-8").strip()
+    except OSError:
+        platform = ""
+    release = subprocess.run(["ssh"] + ssh_opts + [target, "uname -r"], capture_output=True, text=True).stdout.strip()
+    major = release.split(".")[0]
+    stock_only = (not major.isdigit() or int(major) < 5) and platform != "v4"
+    if stock_only:
+        binaries = ["scp", "dropbearkey"]
+        print(f"[!] The remote runs the stock kernel ({release or 'unknown'}): this runtime is built for the Linux 6.18 system and "
+              "cannot run there. remote_ui and remote_sync are not installed; run tools/install_remote_kernel6.py "
+              "next, then remote/deploy_remote.py.")
+        stock_bb = bin_dir / "busybox_stock"
+        if not stock_bb.is_file():
+            print(f"[-] {stock_bb} not found (TOOLCHAIN_VER=2017.05 ./build/build_busybox.sh arm): "
+                  "tools/install_remote_kernel6.py needs it as /data/busybox. Nothing was changed.")
+            return False
+        print("    -> busybox (for the stock kernel)")
+        bb_res = subprocess.run(["scp"] + scp_opts + [str(stock_bb), f"{target}:/data/busybox"],
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+        if bb_res.returncode != 0:
+            print("[-] Failed to upload busybox_stock to /data/busybox.")
+            return False
     print("[*] Uploading ARM runtime binaries to /data/...")
     for b in binaries:
         src = bin_dir / b
@@ -962,10 +993,14 @@ def step2_install_permanent_ssh(pub_path: pathlib.Path, no_screen: bool = False,
 
     # Finalize permissions, symlinks, and launch runtime (via watchdog if present)
     print("[*] Finalizing permissions and starting remote supervisor...")
+    pf_val = platform or "v4-time64"
+    pf_cmd = "" if stock_only else f"printf '%s\\n' '{pf_val}' > /data/platform 2>/dev/null || true; "
     post_cmds = (
         "sed -i 's/\r$//' /etc/init.d/rcS.local /data/*.sh 2>/dev/null || true; "
-        "chmod 755 /data/remote_* /data/init.sh /data/safe_reboot.sh /data/dropbear* /data/scp /etc/init.d/rcS.local 2>/dev/null || true; "
-        "chmod -x /usr/bin/usbhid /usr/bin/watchdog 2>/dev/null || true; "
+        "chmod 755 /data/remote_* /data/init.sh /data/safe_reboot.sh /data/dropbear* /data/scp /data/busybox /etc/init.d/rcS.local 2>/dev/null || true; "
+        + ("chmod +x /usr/bin/hal /opt/luaworks/luaworks /opt/luadraws/luadraws 2>/dev/null || true; " if stock_only else "")
+        + pf_cmd
+        + "chmod -x /usr/bin/usbhid /usr/bin/watchdog 2>/dev/null || true; "
         "ln -sf /data/remote_sync /data/sync 2>/dev/null || true; "
         "ln -sf /data/remote_sync /usr/bin/sync 2>/dev/null || true; "
         "ln -sf /data/dropbearmulti /data/dropbear 2>/dev/null || true; "
