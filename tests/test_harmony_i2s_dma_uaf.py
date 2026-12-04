@@ -232,10 +232,10 @@ uint32_t readl(const volatile void *addr) {
 
 void writel(uint32_t val, volatile void *addr) {
     if (g_s) {
-        if (addr == g_s->mbox + MBOX_RX_CTRL && val == DMA_RESUME && !g_s->rx.open) {
+        if (addr == g_s->mbox + MBOX_RX_CTRL && val == DMA_RESUME && (!g_s->rx.open || !g_s->rx.started)) {
             rx_resume_while_closed++;
         }
-        if (addr == g_s->mbox + MBOX_TX_CTRL && val == DMA_RESUME && !g_s->tx.open) {
+        if (addr == g_s->mbox + MBOX_TX_CTRL && val == DMA_RESUME && (!g_s->tx.open || !g_s->tx.started)) {
             tx_resume_while_closed++;
         }
     }
@@ -338,6 +338,13 @@ int main(void) {
     assert(hi2s_release(&ino, &tx) == 0);
     assert(g_s->tx.started == false);
     run_rx_capture();
+
+    /* Reopen RX and fire hi2s_irq with INT_RX before the first read: must not DMA_RESUME */
+    struct file rx2 = { .f_mode = FMODE_READ, .private_data = reg_misc };
+    assert(hi2s_open(&ino, &rx2) == 0);
+    mbox_regs[MBOX_INT_STATUS / 4] = INT_RX;
+    hi2s_irq(1, g_s);
+    assert(hi2s_release(&ino, &rx2) == 0);
 
     assert(rx_resume_while_closed == 0);
     assert(tx_resume_while_closed == 0);

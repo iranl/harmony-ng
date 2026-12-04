@@ -161,12 +161,12 @@ static irqreturn_t hi2s_irq(int irq, void *data)
 	writel(st, s->mbox + MBOX_INT_STATUS);
 	if (st & INT_TX) {
 		wake_up_interruptible(&s->tx_wait);
-		if (s->tx.open && !tx_idle(s))
+		if (s->tx.open && s->tx.started && !tx_idle(s))
 			writel(DMA_RESUME, s->mbox + MBOX_TX_CTRL);
 	}
 	if (st & INT_RX) {
 		wake_up_interruptible(&s->rx_wait);
-		if (s->rx.open)
+		if (s->rx.open && s->rx.started)
 			writel(DMA_RESUME, s->mbox + MBOX_RX_CTRL);
 	}
 	return st & (INT_TX | INT_RX) ? IRQ_HANDLED : IRQ_NONE;
@@ -218,17 +218,20 @@ static int hi2s_release(struct inode *inode, struct file *f)
 	struct ring *r = (f->f_mode & FMODE_READ) ? &s->rx : &s->tx;
 	unsigned long flags;
 
+	u32 irq_bit = (f->f_mode & FMODE_READ) ? INT_RX : INT_TX;
+
 	mutex_lock(&s->lock);
 	spin_lock_irqsave(&s->irq_lock, flags);
 	writel(DMA_PAUSE, s->mbox + ((f->f_mode & FMODE_READ) ? MBOX_RX_CTRL : MBOX_TX_CTRL));
-	writel(readl(s->mbox + MBOX_INT_ENABLE) & ~((f->f_mode & FMODE_READ) ? INT_RX : INT_TX),
-	       s->mbox + MBOX_INT_ENABLE);
+	writel(readl(s->mbox + MBOX_INT_ENABLE) & ~irq_bit, s->mbox + MBOX_INT_ENABLE);
+	writel(irq_bit, s->mbox + MBOX_INT_STATUS);
 	r->open = false;
 	r->started = false;
 	spin_unlock_irqrestore(&s->irq_lock, flags);
 	if (!(f->f_mode & FMODE_READ))
 		gpiod_set_array_value(s->ports->ndescs, s->ports->desc, s->ports->info,
 				      (unsigned long[]){ 0 });
+	/* Match stock ath_i2s_close: pause DMA and free immediately without waiting for in-flight descriptor */
 	ring_free(s, r);
 	mutex_unlock(&s->lock);
 	return 0;
@@ -274,12 +277,12 @@ static ssize_t hi2s_read(struct file *f, char __user *ubuf, size_t len, loff_t *
 
 	if (len < BUF_SIZE)
 		return -EINVAL;
-	writel(readl(s->mbox + MBOX_INT_ENABLE) | INT_RX, s->mbox + MBOX_INT_ENABLE);
 	if (!r->started) {
 		writel(r->desc_dma, s->mbox + MBOX_RX_DESC);
 		writel(DMA_START, s->mbox + MBOX_RX_CTRL);
 		r->started = true;
 	}
+	writel(readl(s->mbox + MBOX_INT_ENABLE) | INT_RX, s->mbox + MBOX_INT_ENABLE);
 	d = &r->desc[r->head];
 	ret = wait_event_interruptible(s->rx_wait, !(READ_ONCE(d->ctrl) & DESC_OWN));
 	if (ret)
