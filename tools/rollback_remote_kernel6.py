@@ -16,6 +16,9 @@ writes the stock kernel back to "kernel" and restarts: the stock system then sta
                    on 4.15.330 kernel2 is an older build, which would start with no modules, so
                    no USB network and no SSH
   --remove-files   once the stock system is back: /kernel6 removed from the data volume
+
+A remote that already runs stock, from "kernel2" after a 6.18 write to "kernel" was cut, is accepted
+too: then only "kernel" is written back (its content is not a stock kernel).
 """
 
 from __future__ import annotations
@@ -32,8 +35,8 @@ if str(HERE) not in sys.path:
     sys.path.append(str(HERE))
 import ssh_hostkeys  # noqa: E402
 from install_kernel6 import find_key  # noqa: E402
-from install_remote_kernel6 import (CURRENT, DEFAULT_HOST, STOCK, VOLUMES_CMD, Remote, detect_mode,  # noqa: E402
-                                    parse_volumes, uimage_name)
+from install_remote_kernel6 import (CURRENT, DEFAULT_HOST, MKNODS_CMD, STOCK, UNMKNODS_CMD,  # noqa: E402
+                                    VOLUMES_CMD, Remote, detect_mode, parse_volumes, uimage_name)
 
 
 def stock_image(img: bytes, where: str) -> bytes:
@@ -44,7 +47,12 @@ def stock_image(img: bytes, where: str) -> bytes:
     return img[:int.from_bytes(img[12:16], "big") + 64]
 
 
-K6 = "/mnt/data/kernel6"
+def is_stock_kernel(img: bytes) -> bool:
+    """img (a volume copy) holds a whole stock 2.6.37 uImage."""
+    try:
+        return uimage_name(img).startswith("Linux-2.6.37")
+    except SystemExit:
+        return False
 
 
 def check_release(img: bytes, release: str, where: str) -> None:
@@ -80,13 +88,27 @@ def main() -> None:
     img = backup_kernel(a.backup) if a.backup else None
     if not r.reachable():
         raise SystemExit(f"Error: no SSH login as root on {a.host}")
-    if detect_mode(r.run("uname -r")) != CURRENT:
-        raise SystemExit("Error: the remote runs the stock kernel already. Nothing was changed.")
+    stock = detect_mode(r.run("uname -r")) == STOCK
+    # on stock: the data volume's top is the union root's writable layer, and the stock BusyBox
+    # lacks ubiupdatevol (Harmony-NG's /data/busybox has it)
+    K6, bb = ("/kernel6", "/data/busybox ") if stock else ("/mnt/data/kernel6", "")
     vols = parse_volumes(r.run(VOLUMES_CMD))
     if "kernel" not in vols or (a.kernel2 and "kernel2" not in vols):
         raise SystemExit("Error: the remote lacks the \"kernel\" or \"kernel2\" volume. Nothing was changed.")
     release = r.run(f"cat {K6}/stock.release 2>/dev/null; true").strip()
     with tempfile.TemporaryDirectory() as tmp:
+        if stock:
+            local = pathlib.Path(tmp) / "kernel.img"
+            r.run(MKNODS_CMD, check=False)
+            try:
+                r.pull(vols["kernel"][0], local)
+                cut = not is_stock_kernel(local.read_bytes())
+            except SystemExit:
+                cut = True   # unreadable: an update that was cut leaves the volume so
+            if not cut:
+                r.run(UNMKNODS_CMD, check=False)
+                raise SystemExit("Error: the remote runs the stock kernel already. Nothing was changed.")
+            print("  the remote runs stock from \"kernel2\"; \"kernel\" holds no stock kernel: writing it back")
         if img is None:
             local = pathlib.Path(tmp) / "stock.img"
             if a.kernel2:
@@ -107,18 +129,26 @@ def main() -> None:
     check_release(img, release, "kernel2" if a.kernel2 else str(a.backup or "kernel6/stock.uImage"))
     print(f"=== {a.host}: back to the stock kernel {uimage_name(img)} ===")
     if not a.yes and input("The remote restarts on the stock system. Continue? [y/N] ").strip().lower() not in ("y", "yes"):
+        if stock:
+            r.run(UNMKNODS_CMD, check=False)
         raise SystemExit("Nothing changed.")
 
     dev = vols["kernel"][0]
-    r.push(img, "/tmp/stock.uImage")
-    out = r.run(f"ubiupdatevol {dev} /tmp/stock.uImage 2>&1; echo \"rc=$?\"", check=False)
-    back = r.run(f"dd if={dev} bs={len(img)} count=1 2>/dev/null | md5sum", check=False).split()[:1]
-    r.run("rm -f /tmp/stock.uImage; true", check=False)
+    try:
+        r.push(img, "/tmp/stock.uImage")
+        out = r.run(f"{bb}ubiupdatevol {dev} /tmp/stock.uImage 2>&1; echo \"rc=$?\"", check=False)
+        back = r.run(f"{bb}dd if={dev} bs={len(img)} count=1 2>/dev/null | {bb}md5sum", check=False).split()[:1]
+        r.run("rm -f /tmp/stock.uImage; true", check=False)
+    finally:
+        if stock:
+            r.run(UNMKNODS_CMD, check=False)
     if "rc=0" not in out or back != [hashlib.md5(img).hexdigest()]:
-        raise SystemExit(f"Error: the kernel write failed ({out.strip()}). Do not restart the remote: run this "
-                         "again now (the serial console's U-Boot can boot kernel2: ubi read c0700000 kernel2; bootm).")
+        raise SystemExit(f"Error: the kernel write failed ({out.strip()}). Run this again now (a restart boots "
+                         "\"kernel2\" when \"kernel\" is cut; the serial console's U-Boot can boot it too: "
+                         "ubi read c0700000 kernel2; bootm).")
     print("=== Restarting ===")
-    r.run("sync; (setsid sh -c 'sleep 2; reboot' >/dev/null 2>&1 </dev/null &)", check=False, timeout=30)
+    r.run(f"{bb}sync; ({bb}setsid {bb}sh -c 'sleep 2; {bb}reboot' >/dev/null 2>&1 </dev/null &)", check=False,
+          timeout=30)
     time.sleep(20)
     end = time.time() + 300
     while time.time() < end:

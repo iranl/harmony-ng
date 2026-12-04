@@ -225,8 +225,10 @@ the remote again (section 2).
 
 The screen remotes (Elite 950, Ultimate, Ultimate Home / Touch, Pro 2400 remote) share one board
 ("Juniper", one stock kernel for all) and can run a Linux 6.18 kernel with its own small root file system instead of the stock
-2.6.37 one. Tested on an Elite 950 only so far; the others run the same kernel. Harmony-NG (`/data`) stays as it is. The switch changes only the `kernel` UBI volume
-and adds `kernel6/` to the data volume. The stock kernel's second copy (`kernel2`) and the stock
+2.6.37 one. Tested on an Elite 950 only so far; the others run the same kernel. Harmony-NG (`/data`) stays as it is. The switch writes the `kernel` UBI volume,
+writes the running stock kernel to `kernel2` (U-Boot starts `kernel2` when `kernel` is cut, so a
+cut write still boots a working stock system; the original `kernel2`, an older stock build, is
+only in the backup, so `--no-backup` loses it) and adds `kernel6/` to the data volume. The stock
 system files stay untouched. Install Harmony-NG first (section 4): the tools use its `/data/busybox`.
 
 The release bundle (`harmony-remote-v*.zip`) has the built system in `kernel6/`: run
@@ -250,13 +252,15 @@ On the stock kernel it first backs up every UBI volume to `backups/remote-<date>
 roughly 20 minutes over USB), then copies the files and writes the kernel. On 6.18 it updates
 the kernel and root file system. It waits until the remote is back on 6.18. If the kernel write
 fails, keep the remote plugged in and run it again (`--no-backup` when the backup of that run is
-complete).
+complete). If the remote restarted first, it runs stock from `kernel2`: run the tool again from
+there, or `rollback_remote_kernel6.py` to write the stock kernel back to `kernel` and stay on stock.
 
 Back to the stock kernel:
 
 ```bash
 python tools/rollback_remote_kernel6.py --backup backups/remote-<date>
-# without a backup: the remote's own stock kernel2
+# without a backup: the stock kernel kept on the remote (kernel6/stock.uImage), or kernel2
+python tools/rollback_remote_kernel6.py
 python tools/rollback_remote_kernel6.py --kernel2
 ```
 
