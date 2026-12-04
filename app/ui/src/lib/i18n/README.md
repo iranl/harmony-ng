@@ -1,0 +1,116 @@
+# i18n/
+
+The six-language catalogue, the translation helper, the missing-key checker and the
+pseudo-localisation used by tests. English is the reference language.
+
+## Files
+
+| File                           | Role                                                                                                           |
+| ------------------------------ | -------------------------------------------------------------------------------------------------------------- |
+| `locales/en.ts`                | Reference catalogue; its shape is the `Catalog` type. Always bundled.                                          |
+| `locales/<code>.ts`            | `de`, `es`, `fr`, `it`, `nl`; typed as `Catalog`, so a missing or extra key is a type error. Loaded on demand. |
+| `index.svelte.ts`              | Public entry point and reactive `$state`: lookup, interpolation, plurals, fallback, formatters.                |
+| `pseudo.ts`                    | Test-only pseudo-localisation generated from English. Not imported by the app.                                 |
+| `machine-translated.json`      | Keys translated by machine and not yet checked by a person.                                                    |
+| `../../scripts/i18n-check.mjs` | Checks every catalogue against English.                                                                        |
+
+## Using it
+
+```ts
+import { getLocale, setLocale, t } from '../lib/i18n/index.svelte';
+
+const label = t('actions.save'); // "Save"
+const count = t('counts.activities', { count: 2 }); // "2 activities"
+```
+
+The public API:
+
+- `getLocale(): Locale`: the current language; reactive when read in a component.
+- `setLocale(code: Locale): Promise<void>`: loads the catalogue, shows it, persists the choice
+  in the app storage (`harmony-ng.locale`) and sets `<html lang>`. Overlapping calls are safe:
+  the last request wins. A catalogue that fails to load keeps the current language and the stored
+  choice unchanged, and rejects.
+- `initLocale(): Promise<Locale>`: saved choice, else browser language (`fr-CA` → `fr`), else
+  English. The browser language is not persisted until the user picks one.
+- `t(key, params?)`: translation with `{name}` interpolation. In development a key missing from
+  the selected catalogue falls back to English with a `console.warn`; an unknown key returns
+  itself and warns. In production the English fallback still applies, without the warning.
+- `formatNumber(value, options?)`, `formatDate(value, options?)`,
+  `formatRelativeTime(value, unit, options?)`: `Intl` formatting in the current language.
+- `LOCALES`, `DEFAULT_LOCALE`, `isLocale(value)` for a language selector.
+
+`LOCALES` gives each language's own name (`Deutsch`, `Español`, …); those names are proper names
+and are never translated.
+
+## Catalogue syntax
+
+Keys are lower case with underscores, grouped in flat objects, and looked up with a dotted path:
+`terms.turn_off`, `actions.show_password`, `nav.settings`. A key names what the text is; one key
+per sentence, with values as `{name}` placeholders, never glued translated fragments.
+
+A message is either a string or a plural object:
+
+```ts
+counts: {
+  activities: {
+    one: '{count} activity',
+    other: '{count} activities',
+  },
+},
+```
+
+Plural forms are `Intl.PluralRules` categories (`zero`, `one`, `two`, `few`, `many`, `other`).
+`other` is required; the language provides the categories it uses. `t()` selects the form from
+`params.count`, then interpolates the placeholders. Without a numeric `count` it uses `other`
+and warns in development. A category the language does not define falls back to `other`.
+
+A translation must keep every `{placeholder}` of the English text, with the same spelling and
+the same number of occurrences, and add none. The checker enforces this.
+
+`terms.*` is the glossary: `nav.*`, `counts.*` and every other key that names the same thing must
+reuse its word, with the language's normal plural or inflection, so each term is translated once
+and the wording stays the same across the app.
+
+## Lazy loading
+
+English is imported statically because it is the fallback. The five other catalogues are
+`import()`ed by `index.svelte.ts`; Vite emits one chunk per language and only the selected one is
+fetched. A production build that imports the entry point contains them as `de-*.js`, `es-*.js`,
+`fr-*.js`, `it-*.js` and `nl-*.js` (until the app shell imports `index.svelte.ts`, Rollup
+tree-shakes the whole module out of the skeleton build).
+
+## Pseudo-localisation (tests only)
+
+`pseudo.ts` generates a pseudo language from English: ASCII letters get accents, the text is
+padded to 30% more than its English length and wrapped in brackets, and `{placeholders}` are
+kept. `pseudoCatalog` applies it to the whole catalogue. Render screens with it to catch
+hard-coded text and labels that clip when a translation is longer.
+
+The module is imported only by tests, so it is not in the production bundle. `pseudo` is not a
+selectable locale.
+
+## Checking
+
+```sh
+node scripts/i18n-check.mjs      # from app/ui
+npm run i18n:check               # same, used by CI
+```
+
+The checker fails when a catalogue misses a key, has a key English does not have, has a different
+placeholder set, misses a plural form, or when `machine-translated.json` names a key that does not
+exist. It prints how many machine translations each language still has.
+
+## Adding a key or a language
+
+1. Add the text to `locales/en.ts` first. Other catalogues then fail to type-check until they
+   have it too.
+2. Translate it in the five other catalogues; keep the placeholders and plural categories.
+3. If you translated it without a fluent speaker checking it, add the key to the language's list
+   in `machine-translated.json`, then run the checker.
+4. For a new language: add the code to `Locale`, `LOCALES` and the loaders in `i18n.ts`, create
+   `locales/<code>.ts` typed as `Catalog`, and add the code to `LOCALES` in
+   `scripts/i18n-check.mjs`.
+
+Reuse the legacy wording (`android-app/src/i18n/*.js`) when the same term exists, so the wording
+stays consistent between the two interfaces. The shared term list is Activity, Device, Command,
+Input, Remote, Hub, Turn off and Fix it.

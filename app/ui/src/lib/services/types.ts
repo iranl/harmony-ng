@@ -1,0 +1,570 @@
+/**
+ * Wire types for the Hub REST API and its WebSocket event stream.
+ *
+ * The shapes come from docs/API.md and docs/openapi.yaml (`x-websocket-messages`). Where those
+ * documents abbreviate an object with `"...": "..."`, the fields were checked against the legacy
+ * client in android-app/src/api/ (read-only reference) and only the fields a client reads are
+ * declared here.
+ */
+
+/** docs/API.md 4.2: 0 idle, 1 starting, 2 running, 3 stopping. */
+export type ActivityStateCode = 0 | 1 | 2 | 3;
+
+/** The word that goes with an {@link ActivityStateCode} (docs/API.md 10.8). */
+export type ActivityStateName = 'idle' | 'starting' | 'running' | 'stopping';
+
+/**
+ * Fields every pushed message carries (docs/API.md 10: `seq` starts at 1 for each daemon run and
+ * increases across all types). They are optional because a reply to `get_state` (10.2) and a
+ * polled REST state (4.2) carry the same payload without an envelope.
+ */
+export interface HubEventEnvelope {
+  seq?: number;
+  /** Unix seconds. */
+  ts?: number;
+}
+
+/** Current orchestrator state, shared by `GET /api/activity`, `get_state` and `activity_state`. */
+export interface ActivityCurrentState {
+  /** The running activity id, `"-1"` when idle. */
+  activity: string;
+  state: ActivityStateCode;
+  stateName?: ActivityStateName;
+  /** An activity change holds the interlock (docs/API.md 4.2). */
+  busy: boolean;
+  /** Commands of the last change are still to be sent. */
+  sending: boolean;
+  /** Id of the request waiting behind the running transition, `null` when none. */
+  queued: string | null;
+}
+
+/** docs/API.md 10.8. */
+export interface ActivityStateEvent extends ActivityCurrentState, HubEventEnvelope {
+  type: 'activity_state';
+  msgId?: number;
+}
+
+/** docs/API.md 10.9. One frame per executed step of an activity switch. */
+export interface ActivityProgressEvent extends HubEventEnvelope {
+  type: 'activity_progress';
+  activity: string;
+  activityId: string;
+  state: string;
+  stateCode: ActivityStateCode;
+  step: number;
+  currentStep: number;
+  total: number;
+  totalSteps: number;
+  desc: string;
+  stepDesc: string;
+  /** A step whose command could not be sent carries its error code. */
+  error?: number;
+  /** The `Transition completed` frame carries the number of failed steps. */
+  failedSteps?: number;
+}
+
+/** Configuration files the Hub watches (docs/API.md 10.10). */
+export const CONFIG_FILE_NAMES = ['devices', 'activities', 'settings', 'remote_map'] as const;
+
+export type ConfigFileName = (typeof CONFIG_FILE_NAMES)[number];
+
+/** docs/API.md 10.10. A file written again with the same content is still an event. */
+export interface ConfigChangedEvent extends HubEventEnvelope {
+  type: 'config_changed';
+  files: ConfigFileName[];
+}
+
+/**
+ * A physical remote key, docs/API.md 10.13. `source` is `remote_rf`, `bt_remote` or `api`;
+ * `deviceId` and `command` are present only when the key was mapped to a device command.
+ */
+export interface ButtonEvent extends HubEventEnvelope {
+  type: 'button';
+  /** Present only for a key of an RF remote. */
+  slot?: number;
+  button: string;
+  action: 'press' | 'release';
+  source: string;
+  deviceId?: string;
+  command?: string;
+}
+
+/** docs/API.md 10.13d; the same value as `GET /api/status` `update_state`. */
+export type UpdateStateName = 'idle' | 'running' | 'restarting' | 'failed';
+
+/** docs/API.md 10.13d. A firmware update changed state. */
+export interface UpdateStateEvent extends HubEventEnvelope {
+  type: 'update_state';
+  updating: boolean;
+  update_state: UpdateStateName;
+  /** Present while the Hub keeps a record of the last apply. */
+  update_run?: string;
+  /** Present only while `restarting`. */
+  update_target?: string;
+  /** Present only when `failed`. */
+  update_error?: string;
+}
+
+export interface BtHost {
+  addr: string;
+  name: string;
+  connected: boolean;
+  /** Present in `hosts`; the `host` object of docs/API.md 6.1 only carries `pairing`. */
+  paired?: boolean;
+  pairing?: boolean;
+  cid?: number;
+  profile?: string;
+  pages?: string[];
+  paired_pages?: string[];
+}
+
+export interface BtRemote {
+  connected: boolean;
+  addr?: string;
+}
+
+export interface BtPin {
+  state: 'none' | 'required' | 'waiting';
+  addr: string;
+  name: string;
+  reason?: 'default_refused' | 'wrong_pin' | null;
+}
+
+/** The `GET /api/bt-status` payload (docs/API.md 6.1), pushed as `bt_status` (10.11). */
+export interface BtStatus {
+  ok: boolean;
+  running: boolean;
+  connected: boolean;
+  pairing: boolean;
+  backend?: string;
+  pid?: number;
+  state?: string;
+  target?: string;
+  last_button?: string;
+  last_seen?: number;
+  remote?: BtRemote | null;
+  host?: BtHost | null;
+  pin?: BtPin;
+  hosts: BtHost[];
+}
+
+export interface BtStatusEvent extends BtStatus, HubEventEnvelope {
+  type: 'bt_status';
+}
+
+export interface RfBattery {
+  percent: number;
+  charging: boolean;
+  voltage_mv: number;
+  reported_at: number | null;
+  restored: boolean;
+}
+
+export interface RfLink {
+  frames_rx: number;
+  acked_sent: number;
+  acked_ok: number;
+  retries: number;
+  naks: number;
+  key_events: number;
+  key_events_lost: number;
+  key_lost_press: number;
+  key_lost_release: number;
+  key_lost_other: number;
+  /** Seconds since the last frame from the remote, `-1` before the first. */
+  last_seen_s: number;
+}
+
+export interface RfOtaState {
+  in_progress: boolean;
+  slot: number;
+  status: number;
+  sent_bytes: number;
+  total_bytes: number;
+  sent_chunks: number;
+  total_chunks: number;
+  error: string;
+}
+
+/** One CC2544 remote slot (docs/API.md 7.1). A slot without a remote has `active: false`. */
+export interface RfSlot {
+  slot: number;
+  name?: string;
+  model?: string;
+  model_name?: string | null;
+  skin?: number | null;
+  equad_id?: number | null;
+  has_screen?: boolean;
+  supports_ota?: boolean;
+  active: boolean;
+  in_sync?: boolean;
+  address?: string;
+  rf_address?: string;
+  sw_version?: string;
+  remote_id?: string;
+  config_version?: number;
+  battery?: RfBattery;
+  link?: RfLink;
+  ota_available?: boolean;
+  ota_sent?: string | null;
+}
+
+/** The `GET /api/rf/status` payload (docs/API.md 7.1), pushed as `rf_status` (10.12). */
+export interface RfStatus {
+  ok: boolean;
+  running: boolean;
+  state?: string;
+  connected?: boolean;
+  fw_version?: string;
+  paired?: boolean;
+  rf_address?: string;
+  hub_rf_address?: string;
+  pairing_active?: boolean;
+  sync_pending?: boolean;
+  sync_pending_slot?: number;
+  sync_pending_diff?: string;
+  hub_config_version?: number;
+  ota?: RfOtaState;
+  slots: RfSlot[];
+}
+
+export interface RfStatusEvent extends RfStatus, HubEventEnvelope {
+  type: 'rf_status';
+}
+
+/** docs/API.md 10.13a. */
+export interface MqttStatus {
+  ok?: boolean;
+  enabled: boolean;
+  connected: boolean;
+  /** Empty while MQTT is disabled. */
+  broker: string;
+  port: number;
+  baseTopic: string;
+  haDiscovery: boolean;
+  v2?: boolean;
+}
+
+export interface MqttStatusEvent extends MqttStatus, HubEventEnvelope {
+  type: 'mqtt_status';
+}
+
+/** docs/API.md 10.13b. `timings` are signed microseconds of one frame. */
+export interface IrReceivedEvent extends HubEventEnvelope {
+  type: 'ir_received';
+  /** Measured carrier in Hz, `null` when there were too few pulses to measure it. */
+  modulation: number | null;
+  timings: number[];
+}
+
+/** docs/API.md 10.13c. `ir_capture_error` is present only while the receiver has a problem. */
+export interface IrCaptureEvent extends HubEventEnvelope {
+  type: 'ir_capture';
+  ir_capture: boolean;
+  ir_capture_error?: string;
+}
+
+/** docs/API.md 10.13e: why the sleep timer changed. */
+export type SleepTimerReason = 'started' | 'cancelled' | 'activity_changed' | 'warning' | 'expired';
+
+/**
+ * docs/API.md 10.13e. Same state as `GET /api/sleep-timer`, also carried by the snapshot;
+ * `reason` is absent when the state comes from the snapshot rather than a change.
+ */
+export interface SleepTimerEvent extends SleepTimerState, HubEventEnvelope {
+  type: 'sleep_timer';
+}
+
+/** The pushed messages this client routes (docs/API.md 10.8 to 10.13e). */
+export interface HubEventMap {
+  activity_state: ActivityStateEvent;
+  activity_progress: ActivityProgressEvent;
+  config_changed: ConfigChangedEvent;
+  button: ButtonEvent;
+  update_state: UpdateStateEvent;
+  sleep_timer: SleepTimerEvent;
+  bt_status: BtStatusEvent;
+  rf_status: RfStatusEvent;
+  mqtt_status: MqttStatusEvent;
+  ir_received: IrReceivedEvent;
+  ir_capture: IrCaptureEvent;
+}
+
+export const HUB_EVENT_NAMES = [
+  'activity_state',
+  'activity_progress',
+  'config_changed',
+  'button',
+  'update_state',
+  'sleep_timer',
+  'bt_status',
+  'rf_status',
+  'mqtt_status',
+  'ir_received',
+  'ir_capture',
+] as const;
+
+export type HubEventName = keyof HubEventMap;
+
+export type HubEvent = HubEventMap[HubEventName];
+
+/** The `hub` object of the snapshot (docs/API.md 10.14). */
+export interface SnapshotHub {
+  hub_name: string;
+  hub_id: string;
+  version: string;
+  api_version: number;
+  capabilities: string[];
+  legacy_enabled: boolean;
+  mdns_enabled: boolean;
+  /** `null` while the Hub clock is not set yet. */
+  boot_time: number | null;
+  ir_capture: boolean;
+  ir_capture_error?: string;
+  updating: boolean;
+  update_state: UpdateStateName;
+  update_run?: string;
+  update_target?: string;
+  update_error?: string;
+  auth_enabled: boolean;
+  uptime_sec: number;
+  firmware?: string;
+  commit?: string;
+}
+
+/** docs/API.md 10.13e, carried by the snapshot. */
+export interface SleepTimerState {
+  active: boolean;
+  activity: string | null;
+  minutes: number | null;
+  endsAt: number | null;
+  remainingS: number | null;
+  reason?: SleepTimerReason;
+}
+
+/**
+ * The first frame after the upgrade and the reply to `get_snapshot` (docs/API.md 10.14).
+ * `seq` is the bus sequence at the time of the snapshot, so a client can tell whether it missed
+ * events while disconnected.
+ */
+export interface HubSnapshot extends HubEventEnvelope {
+  type: 'snapshot';
+  msgId?: number;
+  hub: SnapshotHub;
+  activity_state: ActivityStateEvent | null;
+  bt_status: BtStatusEvent | null;
+  rf_status: RfStatusEvent | null;
+  mqtt_status: MqttStatusEvent | null;
+  config: { files: Partial<Record<ConfigFileName, number>> };
+  sleep_timer?: SleepTimerState | null;
+  seq: number;
+  ts: number;
+}
+
+/** docs/API.md 1.1. */
+export interface HealthResponse {
+  status: string;
+  service: string;
+  version?: string;
+  min_app_version?: string;
+}
+
+/** docs/API.md 1.2. Only the fields the UI reads are declared; the Hub also sends more. */
+export interface HubStatus {
+  ok: boolean;
+  hub_name: string;
+  hub_id: string;
+  version: string;
+  firmware?: string;
+  commit?: string;
+  api_version: number;
+  capabilities: string[];
+  legacy_enabled: boolean;
+  mdns_enabled: boolean;
+  boot_time: number | null;
+  ir_capture: boolean;
+  ir_capture_error?: string;
+  updating: boolean;
+  update_state: UpdateStateName;
+  update_run?: string;
+  update_target?: string;
+  update_error?: string;
+  activity: string;
+  state: ActivityStateCode;
+  busy: boolean;
+  sending?: boolean;
+  auth_enabled: boolean;
+  role?: 'admin' | 'user';
+  user?: string;
+  uptime_sec: number;
+}
+
+export interface HttpHeader {
+  name: string;
+  value: string;
+}
+
+/**
+ * One device command (docs/API.md 3.1 and 3.4). Infrared commands carry `port` and `repeats`;
+ * HTTP/TCP commands carry the `http*`/`tcp*` fields instead; plugin commands may carry an
+ * infrared fallback (`irKeyCode` and `irWhen`, docs/API.md 3.2).
+ */
+export interface DeviceCommand {
+  name: string;
+  id?: number | string;
+  keyCode?: string;
+  raw?: string;
+  port?: number;
+  repeats?: number;
+  transport?: string;
+  isMacro?: boolean;
+  httpMethod?: string;
+  httpPath?: string;
+  httpBody?: string;
+  httpContentType?: string;
+  httpHeaders?: HttpHeader[];
+  tcpPayload?: string;
+  tcpFormat?: string;
+  irKeyCode?: string;
+  irWhen?: string;
+  [key: string]: unknown;
+}
+
+/**
+ * One device (docs/API.md 3.1). The kind-specific fields are optional because a device only has
+ * the ones of its transport (infrared, Bluetooth, MQTT, HTTP/TCP, plugin or combined).
+ */
+export interface Device {
+  id: string;
+  name: string;
+  type: string;
+  manufacturer?: string;
+  model?: string;
+  icon?: string;
+  controlPort?: number;
+  interDeviceDelay?: number;
+  interKeyDelay?: number;
+  holdInterKeyDelay?: number;
+  defaultInterDeviceDelay?: number;
+  powerOnDelay?: number;
+  pressMinRepeats?: number;
+  isPowerAlwaysOn?: boolean;
+  hideOnRemote?: boolean;
+  hideInDevicesTab?: boolean;
+  powerOnSequence?: ActivityStep[];
+  powerOffSequence?: ActivityStep[];
+  /** `commands` entries are objects on current firmware; the legacy client also accepts names. */
+  commands: Array<DeviceCommand | string>;
+  bdaddr?: string;
+  btHost?: string;
+  btAutoReconnect?: number;
+  btReconnectDurationSec?: number;
+  btReconnectDelaySec?: number;
+  btTriggerDeviceId?: string;
+  btTriggerCommandName?: string;
+  mqttEnabled?: boolean;
+  mqttTopic?: string;
+  mqttPulseMs?: number;
+  plugin?: string;
+  config?: unknown;
+  netHost?: string;
+  netPort?: number;
+  netTls?: boolean;
+  netTlsVerify?: 'verify' | 'pin' | 'insecure';
+  netTimeoutMs?: number;
+  httpHeaders?: HttpHeader[];
+  httpAuthType?: 'none' | 'basic' | 'bearer';
+  httpUser?: string;
+  hasHttpPassword?: boolean;
+  hasHttpToken?: boolean;
+  transports?: string[];
+  [key: string]: unknown;
+}
+
+/** docs/API.md 3.1. */
+export interface Inventory {
+  devices: Device[];
+}
+
+/**
+ * One activity step (docs/API.md 4.6). `Command`, `BTCommand`, `Delay` and `Switched` are the
+ * stored types; the Hub accepts the longer list of names in a request and stores them in this form.
+ */
+export interface ActivityStep {
+  id?: number;
+  type: 'Command' | 'BTCommand' | 'Delay' | 'Switched' | (string & {});
+  deviceId?: string;
+  command?: string;
+  /** Milliseconds after the step; 0 to 120000. */
+  delay?: number;
+  /** Milliseconds an infrared or Bluetooth key is held, 0 to 10000. */
+  hold?: number;
+  order?: number;
+}
+
+/** docs/API.md 4.1 and 4.6. */
+export interface Activity {
+  id: string;
+  name: string;
+  type?: string;
+  icon?: string;
+  order: number;
+  isDefault?: boolean;
+  deviceIds: string[];
+  startSequence: ActivityStep[];
+  stopSequence: ActivityStep[];
+}
+
+/** docs/API.md 4.1. `currentId` is `"-1"` when no activity runs. */
+export interface ActivitiesResponse {
+  activities: Activity[];
+  currentId?: string;
+  state?: ActivityStateCode;
+}
+
+/** docs/API.md 10.3 (`send_command` / `ir_send`). */
+export interface SendCommandRequest {
+  deviceId: string;
+  /** One command name or a list of up to 32. */
+  command: string | string[];
+  cmdAction?: 'tap' | 'press' | 'hold' | 'release';
+  num_repeats?: number;
+  delay_secs?: number;
+  hold_secs?: number;
+  /** A person's press; the Hub drops it when it would go out late (docs/API.md 5.1). */
+  live?: boolean;
+}
+
+/** docs/API.md 4.3 (`POST /api/activity`). */
+export interface StartActivityRequest {
+  activity?: string;
+  id?: string;
+  dry_run?: boolean;
+}
+
+/** docs/API.md 4.3 and 4.4. */
+export interface ActivityTransitionResponse {
+  success: true;
+  state: 'starting' | 'stopping' | 'queued';
+}
+
+/** An `ack` frame (docs/API.md 10). A failed one also carries `code` and `error`. */
+export interface HubAck {
+  type: 'ack';
+  action: string;
+  ok: boolean;
+  msgId?: number;
+  code?: number;
+  error?: string;
+  state?: 'started' | 'queued';
+  commandsCancelled?: number;
+  [key: string]: unknown;
+}
+
+/** docs/API.md 10.1. */
+export interface HubPong {
+  type: 'pong';
+  msgId?: number;
+  activity: string;
+  state: ActivityStateCode;
+}

@@ -1,0 +1,271 @@
+import { render, screen, waitFor } from '@testing-library/svelte';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { setLocale } from '../../lib/i18n/index.svelte';
+import type { HubConnectionState } from '../../lib/services/hub.svelte';
+import AppShell from './AppShell.svelte';
+
+interface FakeViewport {
+  setWidth(width: number): void;
+}
+
+class FakeMediaQuery {
+  readonly listeners = new Set<() => void>();
+
+  constructor(
+    readonly query: string,
+    public matches: boolean,
+  ) {}
+
+  addEventListener(_type: 'change', listener: () => void): void {
+    this.listeners.add(listener);
+  }
+
+  removeEventListener(_type: 'change', listener: () => void): void {
+    this.listeners.delete(listener);
+  }
+
+  update(matches: boolean): void {
+    if (matches === this.matches) {
+      return;
+    }
+    this.matches = matches;
+    for (const listener of this.listeners) {
+      listener();
+    }
+  }
+}
+
+function installMatchMedia(width: number): FakeViewport {
+  const queries: FakeMediaQuery[] = [];
+  let currentWidth = width;
+
+  Object.defineProperty(window, 'matchMedia', {
+    configurable: true,
+    value: (query: string): FakeMediaQuery => {
+      const media = new FakeMediaQuery(query, currentWidth >= minWidth(query));
+      queries.push(media);
+      return media;
+    },
+  });
+
+  return {
+    setWidth(next: number): void {
+      currentWidth = next;
+      for (const media of queries) {
+        media.update(currentWidth >= minWidth(media.query));
+      }
+    },
+  };
+}
+
+function minWidth(query: string): number {
+  return Number(/\d+/.exec(query)?.[0] ?? 0);
+}
+
+function createHub(connection: HubConnectionState) {
+  return {
+    connection,
+    start: vi.fn(),
+    dispose: vi.fn(),
+    retry: vi.fn(),
+  };
+}
+
+function renderShell(hub = createHub('connected')) {
+  return render(AppShell, { hub });
+}
+
+function setWidth(width: number): void {
+  viewport.setWidth(width);
+}
+
+function setHash(hash: string): void {
+  window.history.replaceState(null, '', hash);
+  window.dispatchEvent(new HashChangeEvent('hashchange'));
+}
+
+function setScroll(y: number): void {
+  Object.defineProperty(window, 'scrollY', { configurable: true, value: y });
+}
+
+let viewport: FakeViewport;
+
+beforeEach(() => {
+  window.history.replaceState(null, '', '#/');
+  viewport = installMatchMedia(360);
+  setScroll(0);
+  vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
+});
+
+afterEach(async () => {
+  vi.restoreAllMocks();
+  await setLocale('en');
+});
+
+describe('AppShell', () => {
+  it('shows the four tabs and opens Remote on compact screens', async () => {
+    const { container } = renderShell();
+
+    expect(await screen.findByRole('heading', { name: 'Remote' })).toBeTruthy();
+    const nav = screen.getByRole('navigation', { name: 'Primary' });
+    expect(nav).toBeTruthy();
+    expect(screen.getAllByRole('link')).toHaveLength(4);
+    expect(container.querySelector('.bottom-bar')).not.toBeNull();
+    expect(container.querySelector('.nav-rail')).toBeNull();
+    expect(screen.getByRole('link', { name: 'Remote' })).toHaveAttribute('aria-current', 'page');
+    expect(document.title).toBe('Remote \u2013 Harmony-NG');
+  });
+
+  it('uses the navigation rail on expanded screens', async () => {
+    setWidth(1024);
+    const { container } = renderShell();
+
+    expect(await screen.findByRole('heading', { name: 'Remote' })).toBeTruthy();
+    expect(container.querySelector('.nav-rail')).not.toBeNull();
+    expect(container.querySelector('.bottom-bar')).toBeNull();
+  });
+
+  it('keeps the bottom bar on medium screens', async () => {
+    setWidth(700);
+    const { container } = renderShell();
+
+    expect(await screen.findByRole('heading', { name: 'Remote' })).toBeTruthy();
+    expect(container.querySelector('.bottom-bar')).not.toBeNull();
+    expect(container.querySelector('.nav-rail')).toBeNull();
+  });
+
+  it('switches layout when the window crosses the expanded breakpoint', async () => {
+    const { container } = renderShell();
+    expect(await screen.findByRole('heading', { name: 'Remote' })).toBeTruthy();
+    expect(container.querySelector('.bottom-bar')).not.toBeNull();
+
+    setWidth(1024);
+
+    await waitFor(() => expect(container.querySelector('.nav-rail')).not.toBeNull());
+    expect(container.querySelector('.bottom-bar')).toBeNull();
+  });
+
+  it('switches tabs from the navigation', async () => {
+    renderShell();
+    await screen.findByRole('heading', { name: 'Remote' });
+
+    await userEvent.click(screen.getByRole('link', { name: 'Activities' }));
+
+    const heading = await screen.findByRole('heading', { name: 'Activities' });
+    expect(heading).toHaveFocus();
+    expect(document.title).toBe('Activities \u2013 Harmony-NG');
+    expect(screen.getByRole('link', { name: 'Activities' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+  });
+
+  it('shows the top bar and hides the bottom bar on a compact sub-page', async () => {
+    setHash('#/devices/tv-1/commands');
+    const { container } = renderShell();
+
+    expect(await screen.findByRole('heading', { name: 'Commands' })).toBeTruthy();
+    expect(document.title).toBe('Commands \u2013 Harmony-NG');
+    expect(screen.getByRole('button', { name: 'Back' })).toBeTruthy();
+    expect(container.querySelector('.bottom-bar')).toBeNull();
+  });
+
+  it('keeps the bottom bar on a medium sub-page', async () => {
+    setWidth(700);
+    setHash('#/devices/tv-1');
+    const { container } = renderShell();
+
+    expect(await screen.findByRole('heading', { name: 'Device' })).toBeTruthy();
+    expect(container.querySelector('.bottom-bar')).not.toBeNull();
+  });
+
+  it('goes back to the parent of a deep link with no history', async () => {
+    setHash('#/devices/tv-1');
+    renderShell();
+    await screen.findByRole('heading', { name: 'Device' });
+
+    await userEvent.click(screen.getByRole('button', { name: 'Back' }));
+
+    expect(await screen.findByRole('heading', { name: 'Devices' })).toBeTruthy();
+  });
+
+  it('starts a new screen at the top of the page', async () => {
+    renderShell();
+    await screen.findByRole('heading', { name: 'Remote' });
+    setScroll(240);
+    vi.mocked(window.scrollTo).mockClear();
+
+    await userEvent.click(screen.getByRole('link', { name: 'Devices' }));
+    await screen.findByRole('heading', { name: 'Devices' });
+
+    expect(window.scrollTo).toHaveBeenCalledWith(0, 0);
+  });
+
+  it('restores the previous scroll position on browser back', async () => {
+    renderShell();
+    await screen.findByRole('heading', { name: 'Remote' });
+    setScroll(240);
+
+    await userEvent.click(screen.getByRole('link', { name: 'Activities' }));
+    await screen.findByRole('heading', { name: 'Activities' });
+    vi.mocked(window.scrollTo).mockClear();
+
+    window.history.replaceState({ harmonyRouterIndex: 0 }, '', '#/remote');
+    window.dispatchEvent(new PopStateEvent('popstate'));
+
+    const heading = await screen.findByRole('heading', { name: 'Remote' });
+    await waitFor(() => expect(window.scrollTo).toHaveBeenCalledWith(0, 240));
+    expect(heading).toHaveFocus();
+  });
+
+  it('shows the not-found screen for an unknown address', async () => {
+    setHash('#/does-not-exist');
+    renderShell();
+
+    expect(await screen.findByRole('heading', { name: 'Page not found' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Open Remote' })).toHaveAttribute('href', '#/remote');
+  });
+
+  it('renders in the selected language', async () => {
+    await setLocale('de');
+    renderShell();
+
+    expect(await screen.findByRole('heading', { name: 'Fernbedienung' })).toBeTruthy();
+    expect(screen.getByRole('navigation', { name: 'Hauptnavigation' })).toBeTruthy();
+    expect(document.title).toBe('Fernbedienung \u2013 Harmony-NG');
+  });
+
+  it('shows the unreachable banner and retries the connection', async () => {
+    const hub = createHub('unreachable');
+    renderShell(hub);
+
+    expect(await screen.findByText('Hub unreachable')).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+
+    expect(hub.retry).toHaveBeenCalledOnce();
+  });
+
+  it('shows no connection banner while the Hub is connecting', async () => {
+    renderShell(createHub('connecting'));
+
+    expect(await screen.findByRole('heading', { name: 'Remote' })).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('starts the Hub on mount and disposes it on teardown', async () => {
+    const hub = createHub('connected');
+    const { unmount } = renderShell(hub);
+
+    await waitFor(() => expect(hub.start).toHaveBeenCalledOnce());
+    unmount();
+    expect(hub.dispose).toHaveBeenCalledOnce();
+  });
+
+  it('mounts the development gallery on its own route', async () => {
+    setHash('#/dev/gallery');
+    renderShell();
+
+    expect(await screen.findByRole('heading', { name: 'Component gallery' })).toBeTruthy();
+  });
+});
