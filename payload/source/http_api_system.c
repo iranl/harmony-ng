@@ -34,6 +34,7 @@
 #include <sys/stat.h>
 #include <sys/statvfs.h>
 #include <sys/socket.h>
+#include <sys/utsname.h>
 
 extern int g_dry_run;
 
@@ -596,6 +597,14 @@ int http_api_system_handle(int client_fd, const char *method, const char *clean_
                 cJSON *p_conf = cJSON_GetObjectItemCaseSensitive(params, "confirm");
                 if (p_conf && cJSON_IsString(p_conf) && strcmp(p_conf->valuestring, "RESET") == 0) {
                     cJSON_Delete(params);
+                    struct utsname uts;
+                    if (uname(&uts) == 0 && atoi(uts.release) >= 5) {
+                        send_json_error(client_fd, 409,
+                                        "Factory reset from the web UI is not supported on Linux 6.18. "
+                                        "Use tools/rollback_kernel6.py over SSH to restore the stock firmware.");
+                        close(client_fd);
+                        return 1;
+                    }
                     /* the reset ends in a reboot: with the kernel partition incomplete the Hub would
                      * not start again */
                     if (ota_kernel_incomplete()) {
