@@ -82,7 +82,7 @@ int main(void) {
             "      \"screen_buttons\": [\n"
             "        {\"label\":\"CustomPower\",\"deviceId\":\"dev1\",\"command\":\"PowerToggle\"},\n"
             "        {\"label\":\"HDMI 1\",\"deviceId\":\"dev2\",\"command\":\"InputHdmi1\"},\n"
-            "        {\"label\":\"Entr\\xc3\\xa9e HDMI 2\",\"deviceId\":\"dev2\",\"command\":\"InputHdmi2\"}\n"
+            "        {\"label\":\"Entr\xc3\xa9" "e HDMI 2\",\"deviceId\":\"dev2\",\"command\":\"InputHdmi2\"}\n"
             "      ]\n"
             "    },\n"
             "    \"dev3\": {\n"
