@@ -85,7 +85,7 @@ python tools/restore_stock.py --pure-stock
 ```
 
 The script automatically:
-1. Connects to the Hub over USB HID (`046D:C129` only: on a Pro 2400, `046D:C132`, pass `--skip-usb-root --hub-ip <ip>` while SSH works; after a reset root it first with `python tools/root_hub_usb.py --no-backup`).
+1. Connects to the Hub over USB HID (`046D:C129` only: on a Pro 2400, which has no USB data port, pass `--skip-usb-root --hub-ip <ip>` while SSH works; after a reset root it over LAN first with `python tools/root_hub_lan.py <ip> --no-backup`).
 2. Configures Wi-Fi credentials over USB if needed.
 3. Stages the Dropbear payload to `/sys/dropbear` and boots into root SSH.
 4. Kills the stock and Harmony-NG daemons (a fixed list; Dropbear keeps running) to release flash file locks.
