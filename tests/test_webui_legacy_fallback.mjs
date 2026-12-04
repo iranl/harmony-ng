@@ -190,7 +190,11 @@ await t.check('clearing in "-1" when inherited from "default" or sole activity p
     assert.equal(app.remoteMapData.activities['-1'].VolumeUp?.command, 'VolUp');
     assert.equal(hotspot.classList.contains('mapped'), false);
     assert.equal(app.resolveActivityBinding('6', 'VolumeUp').mapping?.command, 'VolUp');
-    assert.equal(app.resolveActivityBinding(fallbackKey, 'Ha3').mapping?.command, 'Toggle');
+    if (fallbackKey === 'default') {
+      assert.equal(app.remoteMapData.activities.default, undefined);
+    } else {
+      assert.equal(app.resolveActivityBinding(fallbackKey, 'Ha3').mapping?.command, 'Toggle');
+    }
     root.remove();
   }
 });
@@ -225,7 +229,46 @@ await t.check('clearing the last own key in one of two activities does not let t
   app.selectRemoteButton('Ha3', false);
   app.clearRemoteMapping();
   assert.deepEqual(app.remoteMapData.activities['6'].Ha3, { type: 'none', action: 'none' });
-  assert.equal(app.resolveActivityBinding('-1', 'Ha3').mapping?.command, 'A');
+  assert.equal(app.remoteMapData.activities['-1'], undefined);
+  assert.equal(app.resolveActivityBinding('-1', 'Ha3').mapping, null);
+  root.remove();
+});
+
+await t.check('setting and reverting a free key in "-1" leaves no empty "-1" entry', async () => {
+  const { root, typeSel, devSel } = makeEditorDom();
+  const app = makeApp({
+    activities: {
+      '5': { Play: { type: 'command', action: 'device_cmd', deviceId: '42', command: 'Play' } },
+    },
+    devices: {},
+  });
+  app.remoteSelectedActivityId = '-1';
+  app.selectRemoteButton('Stop', false);
+  typeSel.value = 'command';
+  devSel.value = '42';
+  const cmdSel = document.getElementById('remoteTargetCommand');
+  cmdSel.innerHTML = '<option value="On" selected>On</option>';
+  cmdSel.value = 'On';
+  app.applyRemoteMapping();
+  assert.equal(app.remoteMapData.activities['-1'].Stop?.command, 'On');
+  app.selectRemoteButton('Stop', false);
+  app.clearRemoteMapping();
+  assert.equal(app.remoteMapData.activities['-1'], undefined);
+  assert.equal(app.resolveActivityBinding('6', 'Play').mapping?.command, 'Play');
+  root.remove();
+});
+
+await t.check('renderRemoteScreenButtons does not create an activity entry on view', async () => {
+  const { root } = makeEditorDom();
+  const app = makeApp({
+    activities: {
+      '5': { Ha3: { type: 'command', action: 'device_cmd', deviceId: '42', command: 'Toggle' } },
+    },
+    devices: {},
+  });
+  app.remoteSelectedActivityId = '6';
+  app.renderRemoteScreenButtons();
+  assert.equal(app.remoteMapData.activities['6'], undefined);
   root.remove();
 });
 
