@@ -111,6 +111,30 @@ static int fld_is_boolean(const cJSON *fld) {
     return cJSON_IsString(t) && strcasecmp(t->valuestring, "boolean") == 0;
 }
 
+static void populate_plugin_cfg_defaults(cJSON *cur_cfg, const cJSON *dev_def) {
+    if (!cur_cfg || !cJSON_IsObject(cur_cfg) || !dev_def) return;
+    const cJSON *cfg_fields = cJSON_GetObjectItemCaseSensitive(dev_def, "config_fields");
+    if (!cfg_fields || !cJSON_IsArray(cfg_fields)) return;
+    const cJSON *fld = NULL;
+    cJSON_ArrayForEach(fld, cfg_fields) {
+        const cJSON *k = cJSON_GetObjectItemCaseSensitive(fld, "key");
+        if (!k || !cJSON_IsString(k) || !k->valuestring[0]) continue;
+        if (cJSON_GetObjectItemCaseSensitive(cur_cfg, k->valuestring)) continue;
+        const cJSON *def_val = cJSON_GetObjectItemCaseSensitive(fld, "default");
+        if (def_val && cJSON_IsNumber(def_val)) {
+            cJSON_AddNumberToObject(cur_cfg, k->valuestring, def_val->valuedouble);
+        } else if (def_val && cJSON_IsBool(def_val)) {
+            cJSON_AddBoolToObject(cur_cfg, k->valuestring, cJSON_IsTrue(def_val));
+        } else if (fld_is_boolean(fld)) {
+            cJSON_AddFalseToObject(cur_cfg, k->valuestring);
+        } else if (def_val && cJSON_IsString(def_val)) {
+            cJSON_AddStringToObject(cur_cfg, k->valuestring, def_val->valuestring);
+        } else {
+            cJSON_AddStringToObject(cur_cfg, k->valuestring, "");
+        }
+    }
+}
+
 /* Keys of a device that are its own fields: a plugin's config_fields key with such a name is
  * never copied into config from the top level */
 static int device_key_reserved(const char *key) {
@@ -908,6 +932,9 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
     if ((strcmp(clean_path, "/api/ir-send") == 0 || strcmp(clean_path, "/ir/send") == 0) && strcmp(method, "POST") == 0) {
         char dev_id[64] = {0};
         char cmd_name[128] = {0};
+        char cmd_id[64] = {0};
+        char cmd_tr[16] = {0};
+        char cmd_plug[64] = {0};
         char *pronto_buf = NULL; /* the code whole (a 2047-character copy cut longer ones) */
         int port = 7;
         int repeats = -1; /* a code's press N, 0 to 20; -1: not given, 3 as for a device without pressMinRepeats */
@@ -926,6 +953,13 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
             cJSON *jcmd = cJSON_GetObjectItemCaseSensitive(req_j, "command");
             if (!jcmd) jcmd = cJSON_GetObjectItemCaseSensitive(req_j, "name");
             if (jcmd && cJSON_IsString(jcmd) && jcmd->valuestring) strncpy(cmd_name, jcmd->valuestring, sizeof(cmd_name) - 1);
+
+            cJSON *jcid = cJSON_GetObjectItemCaseSensitive(req_j, "commandId");
+            if (jcid && cJSON_IsString(jcid) && jcid->valuestring) strncpy(cmd_id, jcid->valuestring, sizeof(cmd_id) - 1);
+            cJSON *jctr = cJSON_GetObjectItemCaseSensitive(req_j, "transport");
+            if (jctr && cJSON_IsString(jctr) && jctr->valuestring) strncpy(cmd_tr, jctr->valuestring, sizeof(cmd_tr) - 1);
+            cJSON *jcplug = cJSON_GetObjectItemCaseSensitive(req_j, "plugin");
+            if (jcplug && cJSON_IsString(jcplug) && jcplug->valuestring) strncpy(cmd_plug, jcplug->valuestring, sizeof(cmd_plug) - 1);
 
             cJSON *jact = cJSON_GetObjectItemCaseSensitive(req_j, "action");
             if (jact && cJSON_IsString(jact) && jact->valuestring) {
@@ -995,13 +1029,17 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                 rc = hw_ir_send_harmony_keycode(pronto_buf, (uint8_t)port, repeats);
             }
             free(pronto_buf);
-        } else if (dev_id[0] && cmd_name[0]) {
+        } else if (dev_id[0] && (cmd_id[0] || cmd_name[0])) {
             /* live: no gaps before it, and for an HTTP or TCP device dropped when it waited too
              * long in the send queue (net_action.c), as a key from a remote. Not live (scripts,
              * Home Assistant, MQTT): it waits its turn and goes out. */
             g_live_remote_key = live;
-            rc = has_value ? hw_device_command_send_value(dev_id, 0, cmd_name, btn_action, value)
-                           : hw_device_command_send_action(dev_id, 0, cmd_name, btn_action);
+            rc = hw_device_command_send_ref(dev_id, 0,
+                                            cmd_id[0] ? cmd_id : NULL,
+                                            cmd_name[0] ? cmd_name : NULL,
+                                            cmd_tr[0] ? cmd_tr : NULL,
+                                            cmd_plug[0] ? cmd_plug : NULL,
+                                            btn_action, has_value ? value : HW_VALUE_NONE);
             g_live_remote_key = 0;
             if (rc == HW_ERR_VALUE_RANGE || rc == HW_ERR_VALUE_MISSING) {
                 send_json_error(client_fd, 400, rc == HW_ERR_VALUE_RANGE ? "value out of range"
@@ -1018,12 +1056,14 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
         cJSON *resp = cJSON_CreateObject();
         cJSON_AddBoolToObject(resp, "ok", rc == 0);
         if (dev_id[0]) cJSON_AddStringToObject(resp, "deviceId", dev_id);
+        if (cmd_id[0]) cJSON_AddStringToObject(resp, "commandId", cmd_id);
         if (cmd_name[0]) cJSON_AddStringToObject(resp, "command", cmd_name);
         if (rc != 0) cJSON_AddStringToObject(resp, "error", rc == HW_ERR_QUEUE_FULL ? "send queue full" :
                                                           rc == -6 ? "The device has no command of that name" :
                                                           rc == HW_ERR_TRANSPORT_OFF ? "The command's transport is not on the device's list" :
+                                                          rc == HW_ERR_AMBIGUOUS_CMD ? "Multiple commands match that name; specify commandId or transport" :
                                                           "IR transmit failed");
-        send_cjson_resp(client_fd, rc == 0 ? 200 : rc == HW_ERR_QUEUE_FULL ? 503 : rc == HW_ERR_TRANSPORT_OFF ? 409 : 500, resp);
+        send_cjson_resp(client_fd, rc == 0 ? 200 : rc == HW_ERR_QUEUE_FULL ? 503 : (rc == HW_ERR_TRANSPORT_OFF || rc == HW_ERR_AMBIGUOUS_CMD) ? 409 : 500, resp);
         cJSON_Delete(resp);
         close(client_fd);
         return 1;
@@ -1659,22 +1699,72 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                     }
                 }
 
+                /* Combined device multi-plugin configs: "plugins": { "<id>": { ... } } */
+                cJSON *j_plugins = now_combined ? cJSON_GetObjectItemCaseSensitive(p, "plugins") : NULL;
+                if (now_combined && j_plugins) {
+                    if (cJSON_IsObject(j_plugins)) {
+                        cJSON *clean_plugins = cJSON_CreateObject();
+                        const cJSON *pc = NULL;
+                        cJSON_ArrayForEach(pc, j_plugins) {
+                            if (!pc->string || !net_safe_plugin_id(pc->string)) {
+                                snprintf(bad_msg, sizeof(bad_msg), "Invalid plugin id");
+                                break;
+                            }
+                            cJSON *dup_pc = cJSON_IsObject(pc) ? cJSON_Duplicate(pc, 1) : cJSON_CreateObject();
+                            cJSON_AddItemToObject(clean_plugins, pc->string, dup_pc);
+                        }
+                        if (!bad_msg[0]) {
+                            cJSON_DeleteItemFromObjectCaseSensitive(found_dev, "plugins");
+                            cJSON_AddItemToObject(found_dev, "plugins", clean_plugins);
+                        } else {
+                            cJSON_Delete(clean_plugins);
+                        }
+                    } else if (cJSON_IsNull(j_plugins)) {
+                        cJSON_DeleteItemFromObjectCaseSensitive(found_dev, "plugins");
+                    }
+                }
+
                 /* The plugin of the device: the "plugin" field or "plugin:<id>" type of this save,
                  * else the one stored. Never derived from the free-text type. A "plugin" field in
                  * the save decides alone: "" turns a plugin device back into an IR one. */
                 char resolved_plug[64] = {0};
                 int plug_given = cJSON_IsString(cJSON_GetObjectItemCaseSensitive(p, "plugin"));
                 if (!plugin_mgr_device_plugin_id(p, resolved_plug, sizeof(resolved_plug)) && !plug_given) {
-                    plugin_mgr_device_plugin_id(found_dev, resolved_plug, sizeof(resolved_plug));
+                    if (now_combined && cJSON_IsObject(j_plugins)) {
+                        const cJSON *first_p = j_plugins->child;
+                        if (first_p && first_p->string && net_safe_plugin_id(first_p->string)) {
+                            net_copy_id(first_p->string, resolved_plug, sizeof(resolved_plug));
+                        }
+                    } else {
+                        plugin_mgr_device_plugin_id(found_dev, resolved_plug, sizeof(resolved_plug));
+                    }
+                }
+                if (now_combined && resolved_plug[0]) {
+                    cJSON *dev_plugins = cJSON_GetObjectItemCaseSensitive(found_dev, "plugins");
+                    if (!cJSON_IsObject(dev_plugins)) {
+                        cJSON_DeleteItemFromObjectCaseSensitive(found_dev, "plugins");
+                        dev_plugins = cJSON_AddObjectToObject(found_dev, "plugins");
+                    }
+                    if (!cJSON_GetObjectItemCaseSensitive(dev_plugins, resolved_plug)) {
+                        cJSON *cur_cfg = cJSON_GetObjectItemCaseSensitive(found_dev, "config");
+                        cJSON_AddItemToObject(dev_plugins, resolved_plug,
+                                              cJSON_IsObject(cur_cfg) ? cJSON_Duplicate(cur_cfg, 1) : cJSON_CreateObject());
+                    } else if (j_config && cJSON_IsObject(j_config) && !j_plugins) {
+                        cJSON_ReplaceItemInObjectCaseSensitive(dev_plugins, resolved_plug, cJSON_Duplicate(j_config, 1));
+                    }
                 }
                 if (!resolved_plug[0]) {
                     cJSON_DeleteItemFromObjectCaseSensitive(found_dev, "plugin");
+                    if (now_combined && cJSON_IsObject(j_plugins) && cJSON_GetArraySize(j_plugins) == 0) {
+                        cJSON_DeleteItemFromObjectCaseSensitive(found_dev, "config");
+                    }
                     const cJSON *st = cJSON_GetObjectItemCaseSensitive(found_dev, "type");
                     if (cJSON_IsString(st) && strncasecmp(st->valuestring, "plugin:", 7) == 0) {
                         cJSON_ReplaceItemInObjectCaseSensitive(found_dev, "type", cJSON_CreateString("IR"));
                     }
                 }
-                int is_dev_plugin = resolved_plug[0] != '\0';
+                int is_dev_plugin = resolved_plug[0] != '\0' ||
+                    (now_combined && cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(found_dev, "plugins")) > 0);
 
                 /* Flat keys: only for a plugin device, and only the keys its manifest declares
                  * in config_fields (the UIs send them inside "config") */
@@ -1734,42 +1824,94 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                 if (is_dev_plugin) {
                     if (!now_combined) cJSON_DeleteItemFromObjectCaseSensitive(found_dev, "controlPort");
 
-                    if (resolved_plug[0]) {
+                    if (now_combined) {
+                        cJSON *dev_plugins = cJSON_GetObjectItemCaseSensitive(found_dev, "plugins");
+                        cJSON *pc = NULL;
+                        cJSON_ArrayForEach(pc, (cJSON_IsObject(dev_plugins) ? dev_plugins : NULL)) {
+                            if (!pc->string || !cJSON_IsObject(pc)) continue;
+                            cJSON *dd = plugin_mgr_get_device_definition(pc->string);
+                            if (dd) {
+                                populate_plugin_cfg_defaults(pc, dd);
+                                cJSON_Delete(dd);
+                            }
+                        }
+                        if (resolved_plug[0]) {
+                            cJSON_DeleteItemFromObjectCaseSensitive(found_dev, "plugin");
+                            cJSON_AddStringToObject(found_dev, "plugin", resolved_plug);
+                            cJSON *pc_main = cJSON_GetObjectItemCaseSensitive(dev_plugins, resolved_plug);
+                            if (cJSON_IsObject(pc_main)) {
+                                cJSON_DeleteItemFromObjectCaseSensitive(found_dev, "config");
+                                cJSON_AddItemToObject(found_dev, "config", cJSON_Duplicate(pc_main, 1));
+                            }
+                        }
+                        cJSON *cur_cmds = cJSON_GetObjectItemCaseSensitive(found_dev, "commands");
+                        if (!cur_cmds || !cJSON_IsArray(cur_cmds) || cJSON_GetArraySize(cur_cmds) == 0) {
+                            cJSON *new_cmds = cJSON_CreateArray();
+                            cJSON_ArrayForEach(pc, (cJSON_IsObject(dev_plugins) ? dev_plugins : NULL)) {
+                                if (!pc->string) continue;
+                                cJSON *dd = plugin_mgr_get_device_definition(pc->string);
+                                cJSON *def_cmds = dd ? cJSON_GetObjectItemCaseSensitive(dd, "default_commands") : NULL;
+                                cJSON *cmd_it = NULL;
+                                cJSON_ArrayForEach(cmd_it, (cJSON_IsArray(def_cmds) ? def_cmds : NULL)) {
+                                    cJSON *clone = cJSON_Duplicate(cmd_it, 1);
+                                    cJSON *raw = cJSON_GetObjectItemCaseSensitive(clone, "raw");
+                                    cJSON *kc = cJSON_GetObjectItemCaseSensitive(clone, "keyCode");
+                                    if (!raw && kc && cJSON_IsString(kc)) cJSON_AddStringToObject(clone, "raw", kc->valuestring);
+                                    if (!cJSON_GetObjectItemCaseSensitive(clone, "transport"))
+                                        cJSON_AddStringToObject(clone, "transport", "plugin");
+                                    if (!cJSON_GetObjectItemCaseSensitive(clone, "plugin"))
+                                        cJSON_AddStringToObject(clone, "plugin", pc->string);
+                                    cJSON_AddItemToArray(new_cmds, clone);
+                                }
+                                cJSON_Delete(dd);
+                            }
+                            if (cJSON_GetArraySize(new_cmds) > 0) {
+                                cJSON_DeleteItemFromObjectCaseSensitive(found_dev, "commands");
+                                cJSON_AddItemToObject(found_dev, "commands", new_cmds);
+                            } else {
+                                cJSON_Delete(new_cmds);
+                            }
+                        } else {
+                            cJSON *cmd_it = NULL;
+                            cJSON_ArrayForEach(cmd_it, cur_cmds) {
+                                cJSON *cn = cJSON_GetObjectItemCaseSensitive(cmd_it, "name");
+                                if (!cJSON_IsString(cn)) continue;
+                                if (device_command_transport(found_dev, cmd_it) != DEV_TR_PLUGIN) continue;
+                                char cpid[64] = {0};
+                                if (!device_command_plugin_id(found_dev, cmd_it, cpid, sizeof(cpid))) continue;
+                                int known = 0;
+                                const cJSON *sc = NULL;
+                                cJSON_ArrayForEach(sc, (cJSON_IsArray(stored_cmds) ? stored_cmds : NULL)) {
+                                    const cJSON *sn = cJSON_GetObjectItemCaseSensitive(sc, "name");
+                                    if (cJSON_IsString(sn) && strcmp(sn->valuestring, cn->valuestring) == 0 &&
+                                        device_command_transport(found_dev, sc) == DEV_TR_PLUGIN) {
+                                        char spid[64] = {0};
+                                        device_command_plugin_id(found_dev, sc, spid, sizeof(spid));
+                                        if (strcmp(spid, cpid) == 0) { known = 1; break; }
+                                    }
+                                }
+                                if (!known) {
+                                    cJSON *dd = plugin_mgr_get_device_definition(cpid);
+                                    cmd_range_fill_from_manifest(cmd_it, dd);
+                                    cmd_ir_alt_fill_from_manifest(cmd_it, dd);
+                                    cJSON_Delete(dd);
+                                }
+                            }
+                        }
+                    } else if (resolved_plug[0]) {
                         cJSON_DeleteItemFromObjectCaseSensitive(found_dev, "plugin");
                         cJSON_AddStringToObject(found_dev, "plugin", resolved_plug);
 
                         cJSON *dev_def = plugin_mgr_get_device_definition(resolved_plug);
                         if (dev_def) {
                             /* Auto-populate config fields defaults if not present */
-                            cJSON *cfg_fields = cJSON_GetObjectItemCaseSensitive(dev_def, "config_fields");
-                            if (cfg_fields && cJSON_IsArray(cfg_fields)) {
-                                cJSON *cur_cfg = cJSON_GetObjectItemCaseSensitive(found_dev, "config");
-                                if (!cur_cfg || !cJSON_IsObject(cur_cfg)) {
-                                    cJSON_DeleteItemFromObjectCaseSensitive(found_dev, "config");
-                                    cur_cfg = cJSON_CreateObject();
-                                    cJSON_AddItemToObject(found_dev, "config", cur_cfg);
-                                }
-                                cJSON *fld = NULL;
-                                cJSON_ArrayForEach(fld, cfg_fields) {
-                                    cJSON *k = cJSON_GetObjectItemCaseSensitive(fld, "key");
-                                    if (k && cJSON_IsString(k) && k->valuestring[0]) {
-                                        if (!cJSON_GetObjectItemCaseSensitive(cur_cfg, k->valuestring)) {
-                                            cJSON *def_val = cJSON_GetObjectItemCaseSensitive(fld, "default");
-                                            if (def_val && cJSON_IsNumber(def_val)) {
-                                                cJSON_AddNumberToObject(cur_cfg, k->valuestring, def_val->valuedouble);
-                                            } else if (def_val && cJSON_IsBool(def_val)) {
-                                                cJSON_AddBoolToObject(cur_cfg, k->valuestring, cJSON_IsTrue(def_val));
-                                            } else if (fld_is_boolean(fld)) {
-                                                cJSON_AddFalseToObject(cur_cfg, k->valuestring);
-                                            } else if (def_val && cJSON_IsString(def_val)) {
-                                                cJSON_AddStringToObject(cur_cfg, k->valuestring, def_val->valuestring);
-                                            } else {
-                                                cJSON_AddStringToObject(cur_cfg, k->valuestring, "");
-                                            }
-                                        }
-                                    }
-                                }
+                            cJSON *cur_cfg = cJSON_GetObjectItemCaseSensitive(found_dev, "config");
+                            if (!cur_cfg || !cJSON_IsObject(cur_cfg)) {
+                                cJSON_DeleteItemFromObjectCaseSensitive(found_dev, "config");
+                                cur_cfg = cJSON_CreateObject();
+                                cJSON_AddItemToObject(found_dev, "config", cur_cfg);
                             }
+                            populate_plugin_cfg_defaults(cur_cfg, dev_def);
 
                             /* Auto-populate default commands if empty */
                             cJSON *cur_cmds = cJSON_GetObjectItemCaseSensitive(found_dev, "commands");
@@ -1784,22 +1926,15 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                                         if (!raw && kc && cJSON_IsString(kc)) {
                                             cJSON_AddStringToObject(cmd_it, "raw", kc->valuestring);
                                         }
-                                        if (now_combined && !cJSON_GetObjectItemCaseSensitive(cmd_it, "transport"))
-                                            cJSON_AddStringToObject(cmd_it, "transport", "plugin");
                                     }
                                     cJSON_DeleteItemFromObjectCaseSensitive(found_dev, "commands");
                                     cJSON_AddItemToObject(found_dev, "commands", cloned_cmds);
                                 }
                             } else {
-                                /* A command saved without "range" (a client that copies only name and
-                                 * keyCode) takes the one of the manifest's command of that name: the
-                                 * Hub would otherwise send any value */
                                 cJSON *cmd_it = NULL;
                                 cJSON_ArrayForEach(cmd_it, cur_cmds) {
                                     cJSON *cn = cJSON_GetObjectItemCaseSensitive(cmd_it, "name");
                                     if (!cJSON_IsString(cn)) continue;
-                                    /* on a combined device only a plugin command takes the manifest's */
-                                    if (now_combined && device_command_transport(found_dev, cmd_it) != DEV_TR_PLUGIN) continue;
                                     int known = 0;
                                     const cJSON *sc = NULL;
                                     cJSON_ArrayForEach(sc, (cJSON_IsArray(stored_cmds) ? stored_cmds : NULL)) {

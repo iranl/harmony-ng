@@ -118,13 +118,16 @@ static inline int cmd_ir_switch_on(const cJSON *v) {
 /* The infrared code to send instead of the plugin command, or NULL: the command has an
  * irKeyCode and an irWhen, and the device's config[irWhen] is on. Reads only the device as
  * held in memory (the key path reads no file). */
-static inline const char *cmd_ir_alt_active(const cJSON *dev, const cJSON *cmd) {
+static inline const char *cmd_ir_alt_active_cfg(const cJSON *cfg, const cJSON *cmd) {
     const cJSON *kc = cJSON_GetObjectItemCaseSensitive(cmd, "irKeyCode");
     const cJSON *when = cJSON_GetObjectItemCaseSensitive(cmd, "irWhen");
     if (!cmd_ir_keycode_ok(kc) || !cmd_ir_when_ok(when)) return NULL;
-    const cJSON *cfg = cJSON_GetObjectItemCaseSensitive(dev, "config");
     if (!cJSON_IsObject(cfg)) return NULL;
     return cmd_ir_switch_on(cJSON_GetObjectItemCaseSensitive(cfg, when->valuestring)) ? kc->valuestring : NULL;
+}
+
+static inline const char *cmd_ir_alt_active(const cJSON *dev, const cJSON *cmd) {
+    return cmd_ir_alt_active_cfg(cJSON_GetObjectItemCaseSensitive(dev, "config"), cmd);
 }
 
 #endif

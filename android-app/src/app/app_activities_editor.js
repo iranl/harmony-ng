@@ -289,6 +289,7 @@ export class HarmonyAppActivitiesEditor extends HarmonyAppActivitiesView {
     const row = document.createElement('div');
     row.className = 'queue-row';
     const initCmd = initialData?.command || '';
+    const initCmdId = initialData?.commandId || '';
     const isSwitchedExplicit = (type === 'Switched' || initCmd === 'Switched' || initialData?.type === 'Switched');
     const normType = isSwitchedExplicit ? 'Switched' : (type || 'Command');
     const isDelay = (normType === 'Delay');
@@ -361,12 +362,24 @@ export class HarmonyAppActivitiesEditor extends HarmonyAppActivitiesView {
       if (!cmds.length) {
         cmdSel.innerHTML = `<option value="">${t('no_commands_paren')}</option>`;
       } else {
+        const counts = {};
+        cmds.forEach(c => { const k = String(c.name || c).toLowerCase(); counts[k] = (counts[k] || 0) + 1; });
+        let matched = false;
         cmds.forEach(c => {
           const cName = c.name || c;
+          const cId = c.id || '';
+          const cTr = c.transport || '';
+          const dup = counts[String(cName).toLowerCase()] > 1;
+          const badge = cTr === 'plugin' && c.plugin ? c.plugin : (cTr ? cTr.toUpperCase() : '');
           const opt = document.createElement('option');
           opt.value = cName;
-          opt.textContent = cName;
-          if (cName === initCmd) opt.selected = true;
+          if (cId) opt.dataset.cmdId = cId;
+          if (cTr) opt.dataset.tr = cTr;
+          opt.textContent = (dup && badge) ? `${cName} [${badge}]` : cName;
+          if (!matched && ((initCmdId && cId === initCmdId) || (!initCmdId && cName === initCmd))) {
+            opt.selected = true;
+            matched = true;
+          }
           cmdSel.appendChild(opt);
         });
       }
@@ -447,10 +460,15 @@ export class HarmonyAppActivitiesEditor extends HarmonyAppActivitiesView {
         const did = devSel?.value || '';
         const cmd = cmdSel?.value || '';
         if (did && cmd) {
+          const selOpt = cmdSel?.selectedOptions?.[0] || cmdSel?.options?.[cmdSel.selectedIndex];
+          const cmdId = selOpt?.dataset?.cmdId || '';
+          const cmdTr = selOpt?.dataset?.tr || '';
           const step = {
             type: 'Command',
             deviceId: String(did),
             command: String(cmd),
+            ...(cmdId ? { commandId: String(cmdId) } : {}),
+            ...(cmdTr ? { transport: String(cmdTr) } : {}),
             delay: 0
           };
           if (pressSel?.value === 'hold') {

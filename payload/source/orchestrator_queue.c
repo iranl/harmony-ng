@@ -39,6 +39,8 @@ void append_orch_step(orch_step_t *steps, size_t *count, const struct activity_s
         steps[*count].type = STEP_ACT_DEVICE_CMD;
         strncpy(steps[*count].device_id, st->device_id, sizeof(steps[*count].device_id) - 1);
         strncpy(steps[*count].command_name, st->command, sizeof(steps[*count].command_name) - 1);
+        strncpy(steps[*count].command_id, st->command_id, sizeof(steps[*count].command_id) - 1);
+        strncpy(steps[*count].transport, st->transport, sizeof(steps[*count].transport) - 1);
         steps[*count].delay_ms = st->delay_ms > 0 ? (uint32_t)st->delay_ms : 250;
         steps[*count].hold_ms = step_hold_ms(st);
         snprintf(steps[*count].description, sizeof(steps[*count].description), "%s: %s", prefix,
@@ -254,6 +256,8 @@ int orch_build_steps(const char *current_id, const char *target_id,
                             main_steps[main_count].type = STEP_ACT_DEVICE_CMD;
                             strncpy(main_steps[main_count].device_id, st->device_id, sizeof(main_steps[main_count].device_id) - 1);
                             strncpy(main_steps[main_count].command_name, st->command, sizeof(main_steps[main_count].command_name) - 1);
+                            strncpy(main_steps[main_count].command_id, st->command_id, sizeof(main_steps[main_count].command_id) - 1);
+                            strncpy(main_steps[main_count].transport, st->transport, sizeof(main_steps[main_count].transport) - 1);
                             main_steps[main_count].delay_ms = st->delay_ms > 0 ? (uint32_t)st->delay_ms : 250;
                             main_steps[main_count].hold_ms = step_hold_ms(st);
                             snprintf(main_steps[main_count].description, sizeof(main_steps[main_count].description),
@@ -344,6 +348,8 @@ int orch_build_steps(const char *current_id, const char *target_id,
                             main_steps[main_count].type = STEP_ACT_DEVICE_CMD;
                             strncpy(main_steps[main_count].device_id, st->device_id, sizeof(main_steps[main_count].device_id) - 1);
                             strncpy(main_steps[main_count].command_name, st->command, sizeof(main_steps[main_count].command_name) - 1);
+                            strncpy(main_steps[main_count].command_id, st->command_id, sizeof(main_steps[main_count].command_id) - 1);
+                            strncpy(main_steps[main_count].transport, st->transport, sizeof(main_steps[main_count].transport) - 1);
                             main_steps[main_count].delay_ms = st->delay_ms > 0 ? (uint32_t)st->delay_ms : 250;
                             main_steps[main_count].hold_ms = step_hold_ms(st);
                             snprintf(main_steps[main_count].description, sizeof(main_steps[main_count].description),

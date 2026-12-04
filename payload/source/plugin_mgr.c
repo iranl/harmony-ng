@@ -1816,6 +1816,12 @@ int plugin_mgr_is_in_use_by_device(const char *plugin_id, char *device_name_out,
 
             char res_id[64] = {0};
             int match = plugin_mgr_device_plugin_id(dev, res_id, sizeof(res_id)) && strcmp(res_id, plugin_id) == 0;
+            if (!match) {
+                const cJSON *dplugins = cJSON_GetObjectItemCaseSensitive(dev, "plugins");
+                if (cJSON_IsObject(dplugins) && cJSON_GetObjectItemCaseSensitive(dplugins, plugin_id)) {
+                    match = 1;
+                }
+            }
 
             if (!match) {
                 cJSON *cmds = cJSON_GetObjectItemCaseSensitive(dev, "commands");

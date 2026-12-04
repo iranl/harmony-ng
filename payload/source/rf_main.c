@@ -221,12 +221,13 @@ void handle_rf_frame(const rf_frame_t *f) {
             } else {
                 char dev_str[64] = {0};
                 char cmd_str[64] = {0};
+                char cmd_id_str[32] = {0};
                 if (rf_keymap_screen_button_action(slot, act_or_dev, btn_idx)) {
                     handled = true;
-                } else if (get_remote_screen_button(slot, act_or_dev, btn_idx, dev_str, sizeof(dev_str), cmd_str, sizeof(cmd_str))) {
+                } else if (get_remote_screen_button_ref(slot, act_or_dev, btn_idx, dev_str, sizeof(dev_str), cmd_str, sizeof(cmd_str), cmd_id_str, sizeof(cmd_id_str))) {
                     RF_LOG(LOG_LEVEL_DEV, "[*] Screen button dispatch: act=%s idx=%d -> dev=%s cmd=%s\n",
                            act_or_dev, btn_idx, dev_str, cmd_str);
-                    enqueue_remote_device_cmd(dev_str, cmd_str);
+                    enqueue_remote_device_cmd_id(dev_str, cmd_str, cmd_id_str);
                     handled = true;
                 }
             }

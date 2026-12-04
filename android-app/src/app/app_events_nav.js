@@ -949,7 +949,12 @@ export class HarmonyAppEventsNav extends HarmonyAppIconPicker {
           const port = Number(document.getElementById('editCmdPort')?.value) || dev?.controlPort || 7;
           await this.client.blastPronto(raw, devId, port, dev?.pressMinRepeats);
         } else {
-          await this.client.sendCommand(devId, document.getElementById('editCmdName')?.value.trim());
+          const modal = document.getElementById('cmdEditModal');
+          const opts = {};
+          if (modal?.dataset?.commandId) opts.commandId = modal.dataset.commandId;
+          if (modal?.dataset?.transport) opts.transport = modal.dataset.transport;
+          if (modal?.dataset?.plugin) opts.plugin = modal.dataset.plugin;
+          await this.client.sendCommand(devId, document.getElementById('editCmdName')?.value.trim(), 'tap', opts);
         }
         if (stat) stat.innerHTML = `<span style="color:var(--success)">✓ ${t('blasted_successfully')}</span>`;
       } catch (err) {
@@ -990,8 +995,10 @@ export class HarmonyAppEventsNav extends HarmonyAppIconPicker {
           payloadData.repeats = repeats;
           payloadData.port = port;
         }
-        // a command of a combined device keeps the transport it was opened with
+        // a command of a combined device keeps the transport (and plugin) it was opened with
+        if (modal?.dataset?.commandId) payloadData.commandId = modal.dataset.commandId;
         if (modal?.dataset?.transport) payloadData.transport = modal.dataset.transport;
+        if (modal?.dataset?.plugin) payloadData.plugin = modal.dataset.plugin;
         await this.client.saveLearnedCommand(payloadData);
         if (stat) stat.innerHTML = `<span style="color:var(--success)">✓ ${t('saved_status')}</span>`;
         setTimeout(() => {

@@ -212,12 +212,21 @@ export class HarmonyAppRemotesB25 extends HarmonyAppHarmonySearch {
     }
   }
 
-  updateB25CommandDropdown(curVal) {
+  updateB25CommandDropdown(curVal, curCmdId = '') {
     const devId = document.getElementById('b25TargetDevice')?.value;
     const cmdSel = document.getElementById('b25TargetCommand');
     if (!cmdSel) return;
     const dev = (this.inventory.devices || []).find(d => String(d.id) === String(devId));
-    cmdSel.innerHTML = (dev?.commands || []).map(c => `<option value="${escapeHtml(c.name)}" ${c.name === curVal ? 'selected' : ''}>${escapeHtml(c.name)}</option>`).join('');
+    const cmds = dev?.commands || [];
+    const counts = {};
+    cmds.forEach(c => { const k = String(c.name || '').toLowerCase(); counts[k] = (counts[k] || 0) + 1; });
+    cmdSel.innerHTML = cmds.map(c => {
+      const dup = counts[String(c.name || '').toLowerCase()] > 1;
+      const badge = c.transport === 'plugin' && c.plugin ? c.plugin : (c.transport ? c.transport.toUpperCase() : '');
+      const label = (dup && badge) ? `${c.name} [${badge}]` : c.name;
+      const sel = (curCmdId && c.id === curCmdId) || (!curCmdId && c.name === curVal);
+      return `<option value="${escapeHtml(c.name)}" data-cmd-id="${escapeHtml(c.id || '')}" data-tr="${escapeHtml(c.transport || '')}" ${sel ? 'selected' : ''}>${escapeHtml(label)}</option>`;
+    }).join('');
   }
 
   toggleB25ActionFields() {
@@ -241,13 +250,17 @@ export class HarmonyAppRemotesB25 extends HarmonyAppHarmonySearch {
       delete this.b25MapData.activities[actId][this.b25SelectedBtn];
     } else if (type === 'device_cmd') {
       const devId = document.getElementById('b25TargetDevice')?.value;
-      const cmd = document.getElementById('b25TargetCommand')?.value;
+      const cmdSel = document.getElementById('b25TargetCommand');
+      const cmd = cmdSel?.value;
+      const selOpt = cmdSel?.selectedOptions?.[0] || cmdSel?.options?.[cmdSel.selectedIndex];
+      const cmdId = selOpt?.dataset?.cmdId || '';
       this.b25MapData.activities[actId][this.b25SelectedBtn] = {
         action: 'device_cmd',
         type: 'device_cmd',
         deviceId: devId,
         targetDevice: devId,
-        command: cmd
+        command: cmd,
+        ...(cmdId ? { commandId: cmdId } : {})
       };
     } else if (type === 'activity_start') {
       const actTarget = document.getElementById('b25TargetActivity')?.value;
