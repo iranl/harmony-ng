@@ -7,8 +7,8 @@ This guide walks you through rooting and installing **Harmony-NG** (`hub_daemon`
 ## 1. Prerequisites & Getting the Files
 
 ### Hardware & Network Requirements
-- **Harmony Hub**: Standard Hub (Model O-R0004, USB `046D:C129`) or Harmony Pro 2400 (PoE/RJ45, USB `046D:C132`).
-- **Micro-USB Cable**: Data-capable cable (not charge-only).
+- **Harmony Hub**: Standard Hub (Model O-R0004, USB `046D:C129`) or Harmony Pro 2400 (PoE/RJ45 Ethernet; Micro-USB port is power-only with no USB data).
+- **Micro-USB Cable**: Data-capable cable (not charge-only) for Standard Hub.
 - **Host PC**: Windows 10/11, macOS, or Linux.
 - **Python 3.13 or newer**: Installed on host PC (no external libraries needed; uses standard library). Ubuntu 24.04 and Debian 12 ship an older Python: there, install 3.13 from python.org or with `uv python install 3.13`.
 - **OpenSSH client**: `ssh`, `scp` and `ssh-keygen` in the PATH. The tools run these programs.
@@ -65,9 +65,12 @@ cd android-app && npm install && npm run build && cd ..
 
 If your Hub is running stock firmware with SSH disabled, use this one-time automated USB HID rooting procedure.
 
-### Step 2.1: Connect Hub via Micro-USB
-1. Connect the Harmony Hub directly to your host PC using a standard Micro-USB data cable.
-2. The Hub powers on and enumerates on USB as `046D:C129` (Standard Hub) or `046D:C132` (Harmony Pro 2400).
+### Step 2.1: Connect Hub via Micro-USB (Standard Hub)
+1. Connect the Standard Harmony Hub (`046D:C129`) directly to your host PC using a standard Micro-USB data cable.
+2. The Hub powers on and enumerates on USB as `046D:C129`.
+
+> [!NOTE]
+> **Harmony Pro 2400**: The Pro 2400's Micro-USB port is power-only (no USB HID/data). Use **Step 2.3: LAN Rooting (Harmony Pro 2400)** below instead of `root_hub_usb.py`.
 
 ### Step 2.2: Run Automated USB Root Tool
 Run the all-in-one root tool:
@@ -93,6 +96,20 @@ The tool automatically:
 5. Arms the persistent boot trigger `/tde/enable` -> `/etc/tdeenable`.
 6. Sends reboot signal to `/sys/reboot`.
 7. Hub restarts with Dropbear SSH permanently enabled on port 22 on your local network, for key logins only (the key the tool installs; password logins are refused). A Hub rooted before this change gets key-only SSH from the first boot after harmony-ng is deployed; the server that already runs keeps its options until then.
+
+### Step 2.3: LAN Rooting (Harmony Pro 2400)
+Because the Harmony Pro 2400 has no USB data port and mounts `/` as read-only SquashFS, root it over Ethernet/LAN using `tools/root_hub_lan.py`:
+
+1. **Factory reset** the Pro 2400 (clears cloud auth so the local `setup.firmware?packageremove` path is permitted).
+2. **Connect Ethernet**: Plug the Pro 2400 into your network via RJ45/PoE so `eth1` obtains an IP address.
+3. **Run the LAN root tool**:
+   ```bash
+   python tools/root_hub_lan.py <YOUR_HUB_IP>
+   ```
+   The tool automatically provisions offline `mode=2` over HTTP port `8088` if needed, enables XMPP (or falls back to HTTP `8088` POST), stages Dropbear directly under `/data/dropbear` (without needing `/etc/tdeenable`), starts Dropbear SSH on port `22`, and takes a full stock partition backup.
+
+> [!WARNING]
+> **Pro 2400 & Linux 6.18 (v4.0.0)**: Harmony-NG v4.0.0 (`install_kernel6.py`) **currently fails to boot on the Harmony Pro 2400** (under serial investigation in [#337](https://github.com/iranl/harmony-ng/issues/337)). Do **not** run `install_kernel6.py` on a Pro 2400 unless you have UART serial recovery ready; use **Harmony-NG v3.x** (`deploy_hub.py`) on the stock kernel instead.
 8. **Automatically backs up stock partitions**: Streams the entire `/cache` and `/data` partitions to `backups/stock_hub_backup_<timestamp>.tar` and `backups/stock_hub_backup_latest.tar`, and on the first run also `backups/golden_hub_backup.tar` (uncompressed tar; no gzip is used to avoid memory/CPU exhaustion and BusyBox compression incompatibilities on embedded MIPS).
 
 What the root step changes on the Hub besides SSH: it empties the root password in `/etc/passwd` and turns the stock watchdog daemon off (`/etc/nowatchdog`). The backup of step 8 is a tar of the `/cache` and `/data` directories, taken after these changes, and `/etc` and `/usr`, which live on the same flash as `/data`, are not in it: it is a copy of the stock `/cache` and `/data` contents, not an image of the whole Hub.
@@ -343,7 +360,7 @@ python tools/restore_stock.py --backup backups/stock_hub_backup_latest.tar
 python tools/restore_stock.py --pure-stock
 ```
 
-`restore_stock.py` looks for the Hub on USB only as `046D:C129` (standard Hub). On a **Harmony Pro 2400** (`046D:C132`) it reports the Hub as not found: with SSH still working, run it with `--skip-usb-root --hub-ip <YOUR_HUB_IP>`. After a factory reset, root the Pro 2400 again first with `python tools/root_hub_usb.py --no-backup` (without `--no-backup` that run replaces `stock_hub_backup_latest.tar` with a backup of the reset Hub), then run `restore_stock.py` with `--skip-usb-root --hub-ip <YOUR_HUB_IP>`.
+`restore_stock.py` looks for the Hub on USB only as `046D:C129` (standard Hub). On a **Harmony Pro 2400** (no USB data port), with SSH still working, run it with `--skip-usb-root --hub-ip <YOUR_HUB_IP>`. After a factory reset, root the Pro 2400 again over LAN first with `python tools/root_hub_lan.py <YOUR_HUB_IP> --no-backup` (without `--no-backup` that run replaces `stock_hub_backup_latest.tar` with a backup of the reset Hub), then run `restore_stock.py` with `--skip-usb-root --hub-ip <YOUR_HUB_IP>`.
 
 This automated tool gains root over USB HID, terminates background processes, extracts your backed-up `/cache` and `/data` partitions (plain uncompressed tar stream, no gzip on Hub), flushes SPI flash, and cleanly reboots back into your configured stock Logitech system.
 
