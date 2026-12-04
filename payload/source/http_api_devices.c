@@ -1133,7 +1133,7 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
             return 1;
         }
         uint8_t ports = device_ir_ports(dev_id);
-        int rc = hw_ir_send_harmony_keycode(code, ports, 0); /* N 0: the start part alone */
+        int rc = hw_ir_send_harmony_keycode(code, ports, 0); /* N 0: the start part, and the finish part if the code has one */
         free(code);
         cJSON *resp = cJSON_CreateObject();
         cJSON_AddBoolToObject(resp, "ok", rc == 0);

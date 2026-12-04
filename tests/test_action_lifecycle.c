@@ -98,11 +98,11 @@ int ir_encode_harmony_keycode(const char *keycode, uint8_t repeats, uint8_t **ou
 }
 /* the RC5 toggle bit hw_action.c gave the last encode (ir_encoder.c) */
 static int s_last_toggle = -1;
-int ir_keycode_is_rc5_toggle(const char *keycode) {
+int ir_keycode_has_toggle(const char *keycode) {
     return keycode && strstr(keycode, "RC5") != NULL && strstr(keycode, "Toggle:") != NULL;
 }
-int ir_encode_harmony_keycode_toggle(const char *keycode, uint8_t repeats, int rc5_toggle, uint8_t **out_bin, size_t *out_len) {
-    s_last_toggle = rc5_toggle;
+int ir_encode_harmony_keycode_toggle(const char *keycode, uint8_t repeats, int toggle, uint8_t **out_bin, size_t *out_len) {
+    s_last_toggle = toggle;
     return ir_encode_harmony_keycode(keycode, repeats, out_bin, out_len);
 }
 /* repeat parts of a press (ir_encoder.c): none here, a tap is one send */
@@ -110,6 +110,12 @@ int ir_press_repeat_parts(const char *keycode, const uint8_t *blob, size_t blob_
     (void)keycode; (void)blob; (void)blob_len; (void)press_min_repeats;
     return 0;
 }
+int ir_blob_has_finish_part(const uint8_t *blob, size_t blob_len) {
+    (void)blob;
+    (void)blob_len;
+    return 0;
+}
+
 int ir_blob_has_repeat_part(const uint8_t *blob, size_t blob_len) {
     (void)blob;
     (void)blob_len;
