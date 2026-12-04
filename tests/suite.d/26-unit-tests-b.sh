@@ -129,6 +129,7 @@ python3 "$SCRIPT_DIR/test_safe_reboot.py"
 # update.sh apply in a host sandbox (a failed copy changes no installed file and no version)
 python3 "$SCRIPT_DIR/test_update_apply.py"
 python3 "$SCRIPT_DIR/test_update_kernel6.py"
+python3 "$SCRIPT_DIR/test_update_abi_guard.py"
 
 # 5. Run Hub & Remote Full Co-Simulation
 python3 "$SCRIPT_DIR/test_bt_connect_commands.py"

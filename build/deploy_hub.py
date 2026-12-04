@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import json
 import os
 import pathlib
 import re
@@ -253,6 +254,24 @@ class HubDeployer:
         if hub_r != local_r:
             differs.append(f"root file system: local {local_r[:12]}, Hub {hub_r[:12]}")
         return differs
+
+    def local_libc_abi(self) -> str:
+        """The C-library ABI of the binaries being deployed: the bundle manifest's libc_abi, else
+        build/LIBC_ABI. No marker means the legacy uClibc-ng 1.0.24 ABI."""
+        for mani in (self.script_dir / "manifest.json", self.bin_dir.parent / "manifest.json"):
+            try:
+                abi = json.loads(mani.read_text(encoding="utf-8")).get("libc_abi")
+                if abi:
+                    return abi
+            except Exception:  # noqa: BLE001
+                pass
+        try:
+            abi = (self.repo_root / "build" / "LIBC_ABI").read_text(encoding="utf-8").strip()
+            if abi:
+                return abi
+        except Exception:  # noqa: BLE001
+            pass
+        return "ng-1.0.24"
 
     def get_ssh_cmd(self, cmd_str: str) -> list[str]:
         cmd = [
@@ -739,6 +758,20 @@ class HubDeployer:
                               f"{tool_path} {self.hub_host} --files {flash_img.parent}. To deploy on the Hub's "
                               "system as it is: --skip-kernel-check.", file=sys.stderr)
                         return False
+
+        # ABI guard: never leave Hub binaries of another C-library ABI than the Hub's running root
+        # file system (uClibc-ng 1.0.59's 64-bit time_t is an ABI break). By here any matching
+        # Linux 6.18 system images offered above have been written and the Hub is back on them.
+        # --skip-kernel-check does not bypass this: a wrong-ABI deploy bricks the Hub's services.
+        if not self.webui_only and not self.dry_run:
+            local_abi = self.local_libc_abi()
+            hub_abi = (self.run_ssh("cat /etc/harmony_libc_abi 2>/dev/null").stdout or "").strip() or "ng-1.0.24"
+            if local_abi != hub_abi:
+                print(f"[-] The Hub runs C library {hub_abi} but the binaries here are {local_abi}. Deploying "
+                      "them would leave the Hub with programs its C library cannot run. Write the matching "
+                      "Linux 6.18 system first (tools/install_kernel6.py --files build/output/kernel6), then "
+                      "deploy again. Nothing was changed.", file=sys.stderr)
+                return False
 
         # If stock BusyBox lacks df, stage local BusyBox in RAM (/tmp)
         # so free space checks and tools work before /cache/bin/busybox is deployed.

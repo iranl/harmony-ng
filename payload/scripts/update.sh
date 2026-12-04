@@ -1131,6 +1131,24 @@ kernel6_fetch() {
   return 0
 }
 
+# ABI guard: never leave Hub binaries of another C-library ABI on the running root file system.
+# uClibc-ng 1.0.59 has 64-bit time_t, an ABI break against 1.0.24: a program of one ABI on the
+# other's libc.so.0 reads garbage times and oversized structs. The new binaries may be installed
+# only when this bundle also carries the matching kernel6 system images (K6=1), which the kernel's
+# init writes before the new binaries ever run. No marker means the legacy 1.0.24 ABI (an old
+# bundle, or an old root file system). Reads $TMPDIR/manifest.json, /etc/harmony_libc_abi and $K6.
+abi_guard() {
+  _new_abi=$(sed -n 's/.*"libc_abi"[: ]*"\([^"]*\)".*/\1/p' "$TMPDIR/manifest.json" | awk 'NR == 1')
+  [ -n "$_new_abi" ] || _new_abi="ng-1.0.24"
+  _cur_abi=$(cat /etc/harmony_libc_abi 2>/dev/null)
+  [ -n "$_cur_abi" ] || _cur_abi="ng-1.0.24"
+  if [ "$_new_abi" != "$_cur_abi" ] && [ "$K6" != 1 ]; then
+    echo "[-] This update's programs use C library ${_new_abi} but the Hub runs ${_cur_abi}, and the update carries no Linux 6.18 system image to switch the root file system. Installing them would leave the Hub with programs its C library cannot run. Aborting update, nothing was changed."
+    return 1
+  fi
+  return 0
+}
+
 # The marks are written with echo in a group: a redirection that fails on a special builtin
 # (": > file") ends the shell, and the caller's clean-up (services restart) would not run.
 
@@ -1354,6 +1372,12 @@ do_apply() {
 
   # The Linux 6.18 system image first: its download, check and room before anything is installed
   if ! kernel6_fetch; then
+    rm -rf "$TMPDIR" 2>/dev/null
+    return 1
+  fi
+
+  # Never leave Hub binaries of another C-library ABI on the running root file system (see abi_guard)
+  if ! abi_guard; then
     rm -rf "$TMPDIR" 2>/dev/null
     return 1
   fi

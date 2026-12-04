@@ -322,6 +322,12 @@ def package_ota(output_dir: Path, version: str, ota_installable: bool = True, ch
     # (payload/source/ota_verify.c), whatever its version number says.
     if major >= 4:
         manifest["platform"] = "v4"
+    # The C-library ABI of the binaries in this bundle (build/LIBC_ABI). Signed with the rest.
+    # update.sh refuses to install binaries of another ABI than the running root file system's
+    # unless this bundle also carries the matching kernel6 system images.
+    libc_abi_file = REPO_ROOT / "build" / "LIBC_ABI"
+    if libc_abi_file.is_file():
+        manifest["libc_abi"] = libc_abi_file.read_text(encoding="utf-8").strip()
     (output_dir / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
     write_release_info(output_dir, version, ota_installable, channel)
     print(f"[+] Packaged {len(manifest_files)} artifacts into {output_dir}")

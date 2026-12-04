@@ -172,6 +172,9 @@ echo HarmonyHub > etc/hostname
 # the system version the web UI shows as "Firmware" (hub_info_firmware): kernel release + the day
 # of SOURCE_DATE_EPOCH (it changes with the sources, not with each build)
 echo "$(ls lib/modules | sed -n 1p) ($(date -u -d "@$SOURCE_DATE_EPOCH" +%Y-%m-%d))" > etc/version
+# The C-library ABI of this root file system (build/LIBC_ABI). update.sh and deploy_hub.py refuse
+# to leave Hub binaries of another ABI on it (uClibc-ng 1.0.59's 64-bit time_t is an ABI break).
+cp -f "$REPO_ROOT/build/LIBC_ABI" etc/harmony_libc_abi
 echo '127.0.0.1 localhost' > etc/hosts
 echo /bin/sh > etc/shells
 printf 'export PATH=/data/harmony/bin:/cache/bin:/usr/sbin:/usr/bin:/sbin:/bin\nexport PS1="\\h:\\w\\$ "\n' > etc/profile
