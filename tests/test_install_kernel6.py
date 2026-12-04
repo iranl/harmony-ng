@@ -834,5 +834,65 @@ class DatacacheImage(unittest.TestCase):
                 rk.datacache_image(bk, False)
 
 
+class ConfirmPrompt(unittest.TestCase):
+    def _run_main(self, mode_mtd, uname, answer, extra_args=()):
+        import contextlib
+        import io
+        from unittest import mock
+
+        class Sentinel(Exception):
+            pass
+
+        class StubHub:
+            def __init__(self, host, key):
+                self.host, self.key = host, key
+
+            def reachable(self):
+                return True
+
+            def run(self, remote, check=True, timeout=600):
+                if remote == "uname -r":
+                    return uname
+                if remote == "cat /proc/mtd":
+                    return mode_mtd
+                return ""
+
+        with tempfile.TemporaryDirectory() as d:
+            files = pathlib.Path(d)
+            (files / "static").mkdir()
+            for name in ("harmony-hub-flash.uImage", "harmony-hub-rootfs.sqfs", "static/hub_util", *ik.RESCUE_SCRIPTS):
+                (files / name).write_bytes(b"x")
+            out = io.StringIO()
+            with mock.patch.object(ik, "Hub", StubHub), \
+                 mock.patch.object(ik.Installer, "from_stock", side_effect=Sentinel), \
+                 mock.patch.object(ik.Installer, "from_old_layout", side_effect=Sentinel), \
+                 mock.patch.object(ik.Installer, "update", side_effect=Sentinel), \
+                 mock.patch("builtins.input", return_value=answer) as m_in, \
+                 mock.patch.object(sys, "argv", ["install_kernel6.py", "10.0.0.1", "--files", str(files), *extra_args]), \
+                 contextlib.redirect_stdout(out):
+                try:
+                    ik.main()
+                except Sentinel:
+                    return out.getvalue(), m_in.called, True
+                return out.getvalue(), m_in.called, False
+
+    def test_prompts_in_all_modes_and_aborts_on_no(self):
+        for uname, mtd in (("2.6.31-g89d565c\n", OLD_MTD), ("6.18.65-harmony", OLD_MTD), ("6.18.65-harmony", NEW_MTD)):
+            with self.assertRaises(SystemExit) as ctx:
+                self._run_main(mtd, uname, "n")
+            self.assertEqual(str(ctx.exception), "Nothing changed.")
+
+    def test_proceeds_on_yes_and_skips_prompt_with_flag(self):
+        out, asked, proceeded = self._run_main(NEW_MTD, "6.18.65-harmony", "y")
+        self.assertTrue(asked)
+        self.assertTrue(proceeded)
+        self.assertIn("battery-backed", out)
+        self.assertIn("OFFLINE_UNBRICK_AND_ROOT_GUIDE.md", out)
+
+        out, asked, proceeded = self._run_main(NEW_MTD, "6.18.65-harmony", "n", extra_args=("--yes",))
+        self.assertFalse(asked)
+        self.assertTrue(proceeded)
+
+
 if __name__ == "__main__":
     unittest.main()

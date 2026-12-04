@@ -5,6 +5,7 @@ The stock Hub U-Boot (1.1.4, AP121) has no loady/loadb and the Hub has no Ethern
 only way in without writing flash is typing the image word by word into `mm`. `bootm` checks the
 uImage data CRC, so a corrupted transfer is refused rather than booted. Nothing is written to flash.
 
+    python tools/uboot_mm_load.py COM6 kernel6/harmony-hub-recovery.uImage --catch --boot
     python tools/uboot_mm_load.py COM6 build/output/kernel6/harmony-hub-initramfs.uImage --catch --boot
 
 --catch sends keys until the `ar7240>` prompt appears: start the tool, then power the Hub on.

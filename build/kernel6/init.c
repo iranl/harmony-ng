@@ -442,6 +442,26 @@ int main(void) {
     }
 
     merge_cache_partition();
+#ifdef HARMONY_RECOVERY_RAM
+    /* Emergency RAM-booted recovery (tools/uboot_mm_load.py): keep flash data/+cache mounted at
+     * /mnt/data and /cache, and hand off to /recovery.sh (USB gadget network + Dropbear SSH)
+     * without touching mtd "root" or switching root. */
+    if (mount_flash() == 0) {
+        if (access(CACHE_IMPORT, F_OK) == 0) {
+            merge_into(CACHE_IMPORT, "/overlay/cache");
+            sync();
+        }
+        mkdir("/mnt", 0755);
+        move_mount("/overlay", "/mnt/data");
+    } else {
+        msg("recovery:", "flash data partition unavailable; continuing with RAM /cache", 0);
+    }
+    execl("/bin/sh", "sh", "/recovery.sh", (char *)NULL);
+    msg("cannot run", "/recovery.sh", errno);
+    execl("/bin/sh", "sh", (char *)NULL);
+    for (;;)
+        pause();
+#endif
     mount_flash();
     if (access(CACHE_IMPORT, F_OK) == 0) {
         merge_into(CACHE_IMPORT, "/overlay/cache");

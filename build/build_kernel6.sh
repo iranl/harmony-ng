@@ -173,3 +173,47 @@ tr -d '\r' < "$SRC/initramfs_init" > initramfs-init
 build_with_initramfs "$WORK/initramfs.list" "$OUT_DIR/harmony-hub-initramfs.uImage" "Linux-$KVER-harmony-initramfs"
 
 echo "harmony-hub-initramfs.uImage: $(stat -c %s "$OUT_DIR/harmony-hub-initramfs.uImage") bytes (RAM boot only)"
+
+RECOVERY_DROPBEAR="${RECOVERY_DROPBEAR:-$REPO_ROOT/tools/bin/dropbearmulti_mips}"
+if [ -f "$RECOVERY_DROPBEAR" ]; then
+    echo "=== Building the emergency recovery image ==="
+    "$INIT_CC" -Os -static -Wall -Wextra -DHARMONY_RECOVERY_RAM -I"$REPO_ROOT/payload/source" -o recovery-init "$SRC/init.c" \
+        "$REPO_ROOT/payload/source/flash_image.c"
+    "${INIT_CC%gcc}strip" recovery-init
+    tr -d '\r' < "$SRC/recovery_init" > recovery-sh
+    tr -d '\r' < "$SRC/modprobe.sh" > rec-modprobe
+
+    rm -rf recmod && mkdir -p "recmod/lib/modules/$KREL"
+    (cd "modroot/lib/modules/$KREL" && \
+        for name in phy-ath79-usb ci_hdrc_usb2 usb_f_ncm; do
+            line=$(grep "/${name}\.ko:" modules.dep) || { echo "Error: ${name}.ko not in modules.dep" >&2; exit 1; }
+            echo "${line%%:*}"
+            echo "${line#*:}" | tr ' ' '\n' | grep . || true
+        done | sort -u | while read -r m; do
+            mkdir -p "$WORK/recmod/lib/modules/$KREL/$(dirname "$m")"
+            cp "$m" "$WORK/recmod/lib/modules/$KREL/$m"
+        done)
+    cp "modroot/lib/modules/$KREL/modules.dep" "modroot/lib/modules/$KREL"/modules.builtin* "recmod/lib/modules/$KREL/"
+
+    {
+        for d in /bin /sbin /dev /proc /sys /tmp /mnt /mnt/data /overlay /cache /etc /etc/dropbear \
+                 /home /home/root /home/root/.ssh /root /root/.ssh /var /var/run /var/log /lib /lib/modules \
+                 /usr /usr/bin /usr/sbin; do
+            echo "dir $d 755 0 0"
+        done
+        echo "nod /dev/console 600 0 0 c 5 1"
+        echo "file /init $WORK/recovery-init 755 0 0"
+        echo "file /recovery.sh $WORK/recovery-sh 755 0 0"
+        echo "file /bin/busybox $BUSYBOX 755 0 0"
+        echo "slink /bin/sh busybox 777 0 0"
+        echo "file /sbin/modprobe $WORK/rec-modprobe 755 0 0"
+        echo "file /usr/sbin/dropbearmulti $RECOVERY_DROPBEAR 755 0 0"
+        for a in dropbear dropbearkey scp; do
+            echo "slink /usr/sbin/$a dropbearmulti 777 0 0"
+        done
+        (cd recmod && find "lib/modules/$KREL" -type d | sort | sed 's|^|dir /|; s|$| 755 0 0|')
+        (cd recmod && find "lib/modules/$KREL" -type f | sort | sed "s|.*|file /& $WORK/recmod/& 644 0 0|")
+    } > recovery.list
+    build_with_initramfs "$WORK/recovery.list" "$OUT_DIR/harmony-hub-recovery.uImage" "Linux-$KVER-harmony-recovery"
+    echo "harmony-hub-recovery.uImage: $(stat -c %s "$OUT_DIR/harmony-hub-recovery.uImage") bytes (RAM recovery)"
+fi
