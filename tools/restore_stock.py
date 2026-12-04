@@ -169,8 +169,14 @@ def gain_root_over_usb(
         wifi_status = hid.get_wifi_status()
         if not wifi_status:
             raise RuntimeError(
-                "Hub did not answer the Wi-Fi status request over USB HID "
-                "(if the Hub is on Linux 6.18, restore over SSH using 192.168.7.1 instead)."
+                "Hub did not answer the Wi-Fi status request over USB HID. "
+                "Wait for it to finish booting or check with tools/set_wifi_usb.py --status."
+            )
+        if wifi_status.get("firmware", "").lower() == "harmony-ng":
+            raise RuntimeError(
+                "Hub is running Harmony-NG (not stock firmware). "
+                "Use tools/set_wifi_usb.py --ssh-key <pubkey> if needed, then SSH on 192.168.7.1 "
+                "(or tools/rollback_kernel6.py for Linux 6.18)."
             )
         conn_status = wifi_status.get("connect_status", "").lower()
         hub_ip = wifi_status.get("ip_address", "").strip()

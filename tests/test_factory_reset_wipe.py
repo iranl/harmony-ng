@@ -55,7 +55,7 @@ class Sandbox:
             f.write_text(f"#!/bin/sh\necho \"{cmd} $*\" >> '{self.calls}'\nexit 0\n")
             f.chmod(0o755)
         uname_stub = stub / "uname"
-        uname_stub.write_text("#!/bin/sh\necho 2.6.31\n")
+        uname_stub.write_text('#!/bin/sh\ncase "$1" in -r) echo "${FAKE_UNAME_R:-2.6.31}" ;; *) echo Linux ;; esac\n')
         uname_stub.chmod(0o755)
         self.stock = self.base / "stock"  # the stock file system, as the mount stub shows it
         mount = stub / "mount"
@@ -364,6 +364,7 @@ fi
 case "$last" in
   "uname -a") echo "Linux device" ;;
   "uname -m") echo "$FAKE_MACHINE" ;;
+  "uname -mr") echo "$FAKE_MACHINE ${FAKE_UNAME_R:-2.6.31}" ;;
 esac
 case "$last" in *"cat > "*) cat > "$FAKE_DIR/uploaded" ;; esac
 case "$last" in *--confirm*) touch "$FAKE_DIR/keys_gone" ;; esac

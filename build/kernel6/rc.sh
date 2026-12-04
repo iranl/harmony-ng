@@ -14,7 +14,7 @@
 # harmony.serial=1 on the kernel command line: the same for this boot only, from U-Boot without
 #                                writing flash ("setenv bootargs console=ttyATH0,115200
 #                                harmony.serial=1" then "bootm 0x9f010000")
-# Pair button held at boot for 5 s: factory reset (data erased by init at the reboot)
+# Pair button held at boot for 5 s: factory reset (data and cache erased by init at the reboot)
 
 if grep -q '^overlay / overlay' /proc/mounts; then
     # root file system: everything at its place in the squashfs, the stock layout in the overlay
@@ -93,17 +93,6 @@ if [ $ROOTFS = 1 ]; then
     for s in rc.sh udhcpc.sh modprobe.sh usb_gadget.sh; do
         cmp -s /usr/lib/kernel6/$s /cache/kernel6/$s 2>/dev/null ||
             { cp /usr/lib/kernel6/$s /cache/kernel6/$s.new && mv -f /cache/kernel6/$s.new /cache/kernel6/$s; }
-    done
-    # Keep the owner's SSH public key in /cache/kernel6 so a hardware factory reset (which erases
-    # /data) does not lock out SSH on 192.168.7.1.
-    for _ak in /home/root/.ssh/authorized_keys /root/.ssh/authorized_keys; do
-        if [ -f "$_ak" ]; then
-            cmp -s "$_ak" /cache/kernel6/authorized_keys 2>/dev/null ||
-                { cp "$_ak" /cache/kernel6/authorized_keys.new &&
-                  chmod 600 /cache/kernel6/authorized_keys.new &&
-                  mv -f /cache/kernel6/authorized_keys.new /cache/kernel6/authorized_keys; }
-            break
-        fi
     done
     if [ -d /data/harmony/bin ] && [ "$(readlink /data/harmony/bin/dropbearmulti)" != /usr/sbin/dropbearmulti ]; then
         ln -sf /usr/sbin/dropbearmulti /data/harmony/bin/dropbearmulti
@@ -380,20 +369,15 @@ if [ -f /etc/init.d/rcS.local ] && [ $RESCUE = 0 ]; then
     # key logins only (-s -g): root has no password; a wrapper of rcS.local adds the same flags
     [ -x /usr/sbin/dropbear ] && /usr/sbin/dropbear -s -g -K 300 -R
 else
-    # no Harmony-NG: Wi-Fi with the stock configuration, USB Wi-Fi setup, and SSH
-    if [ $ROOTFS = 1 ] && [ ! -f /home/root/.ssh/authorized_keys ] && [ -f /cache/kernel6/authorized_keys ]; then
-        mkdir -p /home/root/.ssh && chmod 700 /home/root/.ssh
-        cp /cache/kernel6/authorized_keys /home/root/.ssh/authorized_keys &&
-            chmod 600 /home/root/.ssh/authorized_keys
-    fi
+    # no Harmony-NG: Wi-Fi with the stock configuration, USB Wi-Fi/SSH setup, and SSH
     if [ $ROOTFS = 1 ] && [ $USBDATA = 0 ] && [ -z "$WIFI_DRV" ] && [ -x "$T/hub_util" ]; then
-        "$T/hub_util" usbwifi > /tmp/usbwifi.log 2>&1 &
+        (while true; do "$T/hub_util" usbwifi >> /tmp/usbwifi.log 2>&1; sleep 2; done) &
     fi
-    mkdir -p /var/run/wpa_supplicant
+    mkdir -p /var/run/wpa_supplicant /etc/dropbear
     /usr/sbin/wpa_supplicant -B -i ath0 -c /etc/wpa_supplicant.conf
-    udhcpc -b -i ath0 -x hostname:HarmonyHub
+    udhcpc -b -i ath0 -p /var/run/udhcpc.ath0.pid -x hostname:HarmonyHub
     for d in /usr/sbin/dropbearmulti /data/harmony/bin/dropbearmulti; do
-        [ -x $d ] && { $d dropbear -s -g -K 300; break; }
+        [ -x $d ] && { $d dropbear -s -g -K 300 -R; break; }
     done
 fi
 
