@@ -641,7 +641,7 @@ static int execute_step(const orch_step_t *step) {
     switch (step->type) {
     case STEP_ACT_IR_PRONTO:
         if (step->pronto_hex[0]) {
-            rc = hw_ir_send_pronto(step->pronto_hex, step->ir_ports, step->ir_repeats);
+            rc = hw_ir_send_pronto(step->pronto_hex, step->ir_ports, step->ir_repeats ? step->ir_repeats : -1);
         }
         break;
     case STEP_ACT_DEVICE_CMD:

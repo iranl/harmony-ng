@@ -872,7 +872,7 @@ static void on_alias(const char *topic, const char *payload, size_t len, void *u
     } else if (strcmp(topic, "harmony/ir/pronto") == 0) {
         if (payload && payload[0]) {
             HUB_LOG_DEV("MQTT: Pronto code received");
-            hw_ir_send_pronto(payload, IR_PORT_ALL, 1);
+            hw_ir_send_pronto(payload, IR_PORT_ALL, -1); /* one press, N 3 */
         }
     } else if (!sub) {
         return;
