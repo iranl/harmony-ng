@@ -41,6 +41,7 @@ Setting up Harmony-NG takes just a few minutes. Pre-built release bundles contai
 | **Android Companion App** | [Download APK from Releases](https://github.com/iranl/harmony-ng/releases) | Android phone or tablet (Android 6 or newer); with authentication on, the app keeps an access token, never your password ([details](docs/FIRST_INSTALL_HUB.md#5-accessing-the-web-console--android-app)) |
 | **Web UI** | Pre-installed on Hub at `http://<hub-ip>:8089` | Modern web browser |
 | **Ethernet Setup** | [**Ethernet & Network Guide**](docs/ETHERNET_AND_NETWORK_SETUP.md) | OTG Micro-USB Ethernet adapter (Standard Hub). Pro 2400: onboard RJ45/PoE on the stock kernel (Harmony-NG 3); on Linux 6.18 not yet confirmed ([#350](https://github.com/iranl/harmony-ng/issues/350)) |
+| **USB Devices & Hubs** | [**USB Devices Compatibility Guide**](docs/USB_DEVICES.md) | OTG Y-splitter + powered USB 2.0/3.0 hub, Wi-Fi 5 sticks, USB flash drives, USB Ethernet (Linux 6.18 for Wi-Fi 5 & storage) |
 | **Plugins & Marketplace** | [**Plugin Architecture & Guide**](docs/PLUGINS.md) | Community plugins (Android TV, Samsung TV, LG webOS, Sony Bravia, Roku ECP, PS5 Wake, Switch 2 Wake, Wake-on-LAN) via 1-click marketplace |
 
 ### 3-Step Hub Setup Workflow

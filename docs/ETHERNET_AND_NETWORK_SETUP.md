@@ -57,6 +57,8 @@ The Linux 6.18 Hub system carries these drivers in its root file system (`build/
 
 > [!WARNING]
 > **Use a high-speed (USB 2.0, 480 Mbps) adapter, hub or OTG cable.** On the stock kernel a network adapter at full or low speed (USB 1.1, or behind a USB 1.1 hub as in some OTG cables) froze the Hub as soon as its driver waited for received data. Until this is tested on Linux 6.18, `start_usb_eth.sh` loads no network driver while such a device is on the bus and logs `runs at full or low speed (USB 1.1)`. Check the speed with `cat /sys/bus/usb/devices/*/speed` (`480` is high speed, `12` full speed).
+>
+> **Connecting multiple USB devices (Ethernet + Wi-Fi 5 + USB flash drive)?** Do not use cheap OTG combo hubs (most are 12 Mbps USB 1.1). See the [**USB Devices Compatibility Guide**](USB_DEVICES.md) for using a Micro-USB OTG Y-splitter cable with a standard (preferably powered) USB 2.0/3.0 hub, supported Wi-Fi 5 sticks, flash drives, and Amazon.de hardware links.
 
 | Chipset Family | Example USB IDs | Driver | Notes |
 | :--- | :--- | :--- | :--- |
@@ -144,9 +146,13 @@ On Linux the user needs read and write access to the Hub's USB device node (or r
 Windows and macOS need no driver. `python tools/root_hub_usb.py --skip-fw-check
 --wifi-only --no-reboot --wifi-ssid "YourNetworkName"` does the same, with extra LAN checks.
 
-Only the Wi-Fi network can be read and set this way: the password is never sent back, and every
-other request of the stock USB protocol (SSH upload, boot trigger, factory reset, firmware) is
-refused. The same works in the Hub's emergency boot mode (after more than five failed boots).
+Only the Wi-Fi network (and, on a Hub with no `authorized_keys` file, an initial Ed25519 SSH
+public key via `python tools/set_wifi_usb.py --ssh-key <pubkey>`) can be set this way: the Wi-Fi
+password is never sent back, a key installed over USB can be replaced over USB only until
+`authorized_keys` is changed (or the Hub reboots), any other existing `authorized_keys` cannot be
+overwritten over USB, and every other request of the stock USB protocol (boot trigger, factory
+reset, firmware) is refused. The same works in the Hub's emergency boot mode (after more than five
+failed boots) and after a hardware factory reset on Linux 6.18.
 
 Like the stock firmware, the Hub answers any computer on its USB port without a login: it can
 read the network name and address and set another network (each failed attempt takes the Hub off

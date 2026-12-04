@@ -93,23 +93,35 @@ def run_ssh_cmd(target: str, cmd: str, ssh_opts: list[str]) -> subprocess.Comple
 REBOOT_CMD = "(sleep 1; reboot -f) </dev/null >/dev/null 2>&1 &"
 
 
-def device_machine(target: str, ssh_opts: list[str]) -> subprocess.CompletedProcess[str]:
-    return run_ssh_cmd(target, "uname -m", ssh_opts)
+def device_machine(target: str, ssh_opts: list[str], cmd: str = "uname -m") -> subprocess.CompletedProcess[str]:
+    return run_ssh_cmd(target, cmd, ssh_opts)
 
 
 def reset_hub(hub_ip: str, ssh_opts: list[str], backup: bool = True) -> bool:
     target = f"root@{hub_ip}"
     print(f"\n[*] Probing Harmony Hub at {target}...")
-    probe = device_machine(target, ssh_opts)
+    probe = device_machine(target, ssh_opts, "uname -m; uname -r")
     if probe.returncode != 0:
         if not ssh_hostkeys.report_failure(probe.stderr, hub_ip):
             print(f"[-] Cannot reach Hub over SSH at {target}: {probe.stderr.strip()}")
         return False
-    if not probe.stdout.strip().startswith("mips"):
-        print(f"[-] {hub_ip} is not a Harmony Hub (uname -m: {probe.stdout.strip() or 'no answer'}); nothing was changed.")
+    lines = [ln.strip() for ln in probe.stdout.splitlines() if ln.strip()]
+    mach = lines[0] if lines else ""
+    rel = lines[1] if len(lines) > 1 else ""
+    if not mach.startswith("mips"):
+        print(f"[-] {hub_ip} is not a Harmony Hub (uname -m: {mach or 'no answer'}); nothing was changed.")
+        return False
+    try:
+        major = int(rel.split(".", 1)[0]) if rel else 0
+    except ValueError:
+        major = 0
+    if major >= 5:
+        print(f"[-] Hub is running Linux {rel} (factory_reset.py cannot revert Linux 6.18 to stock).")
+        print("    Use tools/rollback_kernel6.py over SSH with your pre-switch backup:")
+        print(f"    python tools/rollback_kernel6.py {hub_ip} <backup-dir>")
         return False
 
-    print(f"[+] Connected to Hub ({probe.stdout.strip()})")
+    print(f"[+] Connected to Hub ({mach})")
     if backup:
         sys.path.insert(0, str(SCRIPT_DIR))
         import backup_hub
