@@ -1,0 +1,66 @@
+diff -ruN a/arch/arm/mach-davinci/da8xx-dt.c b/arch/arm/mach-davinci/da8xx-dt.c
+--- a/arch/arm/mach-davinci/da8xx-dt.c
++++ b/arch/arm/mach-davinci/da8xx-dt.c
+@@ -5,6 +5,15 @@
+  * Modified from mach-omap/omap2/board-generic.c
+  */
+ 
++#include <linux/clk.h>
++#include <linux/clk/clk-conf.h>
++#include <linux/delay.h>
++#include <linux/math64.h>
++#include <linux/mfd/da8xx-cfgchip.h>
++#include <linux/mfd/syscon.h>
++#include <linux/of.h>
++#include <linux/regmap.h>
++
+ #include <asm/mach/arch.h>
+ 
+ #include "common.h"
+@@ -12,8 +21,46 @@
+ 
+ #ifdef CONFIG_ARCH_DAVINCI_DA850
+ 
++/*
++ * The cpu node's assigned-clocks (a board's own ARM rate, e.g. the Harmony juniper's 456 MHz),
++ * set once here: delays are calibrated and no peripheral driver has probed yet, so every driver
++ * starts at the final PLL0 rates. PLL0's registers are unlocked first (CFGCHIP0; the PLL0 clock
++ * init runs before the CFGCHIP syscon can be looked up), and loops_per_jiffy follows the ARM
++ * rate (udelay counts loops on DA850).
++ */
++static void __init da850_cpu_assigned_clocks(void)
++{
++	struct device_node *np = of_get_cpu_node(0, NULL);
++	struct of_phandle_args arm;
++	struct regmap *cfgchip;
++	unsigned long old, new;
++	struct clk *clk;
++	int ret;
++
++	if (!np || of_parse_phandle_with_args(np, "assigned-clocks", "#clock-cells", 0, &arm))
++		goto out;
++	clk = of_clk_get_from_provider(&arm);	/* the first assigned clock: the ARM clock */
++	of_node_put(arm.np);
++	if (IS_ERR(clk))
++		goto out;
++	cfgchip = syscon_regmap_lookup_by_compatible("ti,da830-cfgchip");
++	if (!IS_ERR(cfgchip))
++		regmap_write_bits(cfgchip, CFGCHIP(0), CFGCHIP0_PLL_MASTER_LOCK, 0);
++	old = clk_get_rate(clk);
++	ret = of_clk_set_defaults(np, false);
++	new = clk_get_rate(clk);
++	if (old && new != old)
++		loops_per_jiffy = div_u64((u64)loops_per_jiffy * (new / 1000), old / 1000);
++	pr_info("da850: ARM clock %lu MHz (was %lu MHz)%s\n", new / 1000000, old / 1000000,
++		ret ? ", assigned-clocks failed" : "");
++	clk_put(clk);
++out:
++	of_node_put(np);
++}
++
+ static void __init da850_init_machine(void)
+ {
++	da850_cpu_assigned_clocks();
+ 	davinci_pm_init();
+ 	pdata_quirks_init();
+ }

@@ -1,0 +1,26 @@
+diff -ruN a/arch/arm/mach-davinci/pm.c b/arch/arm/mach-davinci/pm.c
+--- a/arch/arm/mach-davinci/pm.c
++++ b/arch/arm/mach-davinci/pm.c
+@@ -99,12 +99,22 @@
+ 	}
+ }
+ 
++/*
++ * Board step right before the sleep, interrupts off and past the last point where the kernel
++ * gives up a suspend (Harmony juniper: the handshake with the MSP430 that holds the DEEPSLEEP
++ * pin, which the stock kernel did in its sleep code). Nonzero: do not sleep.
++ */
++int (*davinci_pm_board_enter)(void);
++EXPORT_SYMBOL_GPL(davinci_pm_board_enter);
++
+ static int davinci_pm_enter(suspend_state_t state)
+ {
+ 	int ret = 0;
+ 
+ 	switch (state) {
+ 	case PM_SUSPEND_MEM:
++		if (davinci_pm_board_enter && davinci_pm_board_enter())
++			return -EBUSY;
+ 		davinci_pm_suspend();
+ 		break;
+ 	default:

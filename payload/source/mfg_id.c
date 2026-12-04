@@ -1,6 +1,7 @@
 /* Factory unit id reader, see mfg_id.h. Shared by hub_daemon and remote_ui. */
 #include "mfg_id.h"
 
+#include <dirent.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -82,9 +83,30 @@ static int find_mfg_mtd(char *dev, size_t dev_len) {
         }
     }
     fclose(f);
-    if (found < 0) return -1;
-    snprintf(dev, dev_len, "/dev/mtd%d", found);
-    return 0;
+    if (found >= 0) {
+        snprintf(dev, dev_len, "/dev/mtd%d", found);
+        return 0;
+    }
+    /* The screen remotes keep "mfg" as a UBI volume: the stock kernel shows it in /proc/mtd
+     * (gluebi), Linux 6.18 only as /dev/ubiX_Y; the records sit at the same offset in both */
+    DIR *d = opendir("/sys/class/ubi");
+    if (!d) return -1;
+    struct dirent *e;
+    while (found < 0 && (e = readdir(d)) != NULL) {
+        int u, v;
+        char path[300], name[64] = {0};
+        if (sscanf(e->d_name, "ubi%d_%d", &u, &v) != 2) continue;
+        snprintf(path, sizeof(path), "/sys/class/ubi/%s/name", e->d_name);
+        FILE *nf = fopen(path, "r");
+        if (!nf) continue;
+        if (fgets(name, sizeof(name), nf) && (name[strcspn(name, "\n")] = '\0', strcmp(name, "mfg") == 0)) {
+            snprintf(dev, dev_len, "/dev/ubi%d_%d", u, v);
+            found = 0;
+        }
+        fclose(nf);
+    }
+    closedir(d);
+    return found;
 }
 
 /* The partition (or the override file) read into a malloc'd buffer of *n bytes */

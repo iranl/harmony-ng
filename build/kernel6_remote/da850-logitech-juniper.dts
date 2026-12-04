@@ -1,0 +1,353 @@
+// SPDX-License-Identifier: GPL-2.0-only
+/*
+ * Logitech Harmony Elite / Ultimate / Touch screen remote ("Juniper" board):
+ * TI DA850 (ARM926EJ-S), 64 MB DDR, 128 MB 8-bit NAND, console on UART2.
+ *
+ * Board facts come from the stock 2.6.37 kernel (board data, read back from
+ * its image) and from the registers of a running stock remote (pinmux, GPIO,
+ * LCDC, SPI1, AEMIF). Stock U-Boot 2010.12 has no FDT support: the DTB is
+ * appended to the kernel and the U-Boot ATAGs are ignored.
+ */
+/dts-v1/;
+#include "da850.dtsi"
+#include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/interrupt-controller/irq.h>
+
+/ {
+	model = "Logitech Harmony Juniper (DA850)";
+	compatible = "logitech,harmony-juniper", "ti,da850";
+
+	aliases {
+		serial2 = &serial2;
+		i2c1 = &i2c0;	/* bus 1 as on the stock kernel: /sys/bus/i2c/devices/1-00xx */
+	};
+
+	chosen {
+		stdout-path = "serial2:115200n8";
+		/*
+		 * UBI with the stock VID header offset (2048; the 512-byte subpage default would not
+		 * match), root = the UBIFS "data" volume, whose /kernel6/init (a BusyBox script) mounts
+		 * the 6.18 root file system and pivots to it (build/kernel6_remote/init). The test
+		 * initramfs ignores root= and init=.
+		 */
+		bootargs = "console=ttyS2,115200n8 ubi.mtd=ubi,2048 root=ubi0:data rootfstype=ubifs rw init=/kernel6/init panic=10";
+	};
+
+	memory@c0000000 {
+		/* 64 MB mobile DDR */
+		reg = <0xc0000000 0x04000000>;
+	};
+
+	/* AP3156 single-wire LED driver */
+	backlight {
+		compatible = "logitech,harmony-ap3156";
+		gpios = <&gpio 143 GPIO_ACTIVE_HIGH>;
+	};
+
+	/* ILI9340/9341, set up over a bit-banged 3-wire SPI */
+	panel {
+		compatible = "logitech,harmony-ili9340";
+		reset-gpios = <&gpio 97 GPIO_ACTIVE_LOW>;
+		sck-gpios = <&gpio 98 GPIO_ACTIVE_HIGH>;
+		sdi-gpios = <&gpio 100 GPIO_ACTIVE_HIGH>;
+		cs-gpios = <&gpio 99 GPIO_ACTIVE_HIGH>;
+
+		port {
+			panel_in: endpoint {
+				remote-endpoint = <&lcdc_out>;
+			};
+		};
+	};
+
+	/* suspend to RAM board code: pins and GPIOs for sleep, MSP430 handshake (harmony_juniper_pm) */
+	pm {
+		compatible = "logitech,harmony-juniper-pm";
+	};
+
+	/* IR transmitter: McBSP0 DX (pin MCBSP0_DX), fed by EDMA event 3 (McBSP0 transmit) */
+	ir@1d10000 {
+		compatible = "logitech,harmony-ir";
+		reg = <0x01d10000 0x1000>;
+		clocks = <&psc1 14>;
+		power-domains = <&psc1 14>;
+		dmas = <&edma0 3 0>;
+		dma-names = "tx";
+	};
+
+	/*
+	 * IR receiver (learning): McASP0 serializer AXR2 captured as audio, as the stock "Juniper"
+	 * card (davinci-mcasp.0 + spdif-dit, DSP_A, frame inverted, McASP frame provider and bit
+	 * clock consumer). The stock HAL reads it with ALSA (device "default").
+	 */
+	ir_rx_codec: ir-receiver {
+		compatible = "linux,spdif-dir";
+		#sound-dai-cells = <0>;
+	};
+
+	sound {
+		compatible = "simple-audio-card";
+		simple-audio-card,name = "Juniper";
+		simple-audio-card,format = "dsp_a";
+		simple-audio-card,frame-inversion;
+		simple-audio-card,bitclock-master = <&ir_rx_link_codec>;
+		simple-audio-card,frame-master = <&ir_rx_link_cpu>;
+
+		ir_rx_link_cpu: simple-audio-card,cpu {
+			sound-dai = <&mcasp0>;
+		};
+
+		ir_rx_link_codec: simple-audio-card,codec {
+			sound-dai = <&ir_rx_codec>;
+		};
+	};
+};
+
+/* stock snd_platform_data: I2S/TDM mode, 2 slots, AXR1 transmit, AXR2 receive, 1 event each */
+&mcasp0 {
+	#sound-dai-cells = <0>;
+	op-mode = <0>;
+	tdm-slots = <2>;
+	serial-dir = <0 1 2 0 0 0 0 0 0 0 0 0 0 0 0 0>;
+	tx-num-evt = <1>;
+	rx-num-evt = <1>;
+	status = "okay";
+};
+
+/* 24 MHz oscillator: PLL0 PLLM 18 gives the stock 456 MHz */
+&ref_clk {
+	clock-frequency = <24000000>;
+};
+
+/*
+ * CPU at 456 MHz, as stock: its juniper board init stores 456000 in da850_max_speed and
+ * cpufreq (governor performance, no voltage scaling) went there at boot and stayed. U-Boot
+ * leaves 300 MHz (PLL0 PLLM x25, POSTDIV /2). Patch 0006 sets these rates once, before any
+ * peripheral driver probes (no cpufreq): PLL0 x19, POSTDIV /1, so the other SYSCLKs move by
+ * the same 456/300, all within their limits for this rate. SYSCLK3 clocks the NAND (EMIFA):
+ * U-Boot's A2CR timings are cycle counts for its 25 MHz, so SYSCLK3 goes to /19 = 24 MHz. The
+ * core supply for 456 MHz, 1.3 V (TPS6507x DCDC3), is what the stock driver and
+ * harmony_tps6507x set.
+ */
+&cpu {
+	assigned-clocks = <&pll0_sysclk 6>, <&pll0_sysclk 3>;	/* the ARM clock first */
+	assigned-clock-rates = <456000000>, <24000000>;
+};
+
+&pmx_core {
+	status = "okay";
+	pinctrl-names = "default";
+	pinctrl-0 = <&juniper_pins>;
+
+	/*
+	 * PINMUX0..19 exactly as a running stock remote has them (U-Boot plus the
+	 * stock board code), so every pin keeps the function it had.
+	 */
+	juniper_pins: juniper-pins {
+		pinctrl-single,bits = <
+			0x00 0x00088888 0xffffffff
+			0x04 0x00000088 0xffffffff
+			0x08 0x02100008 0xffffffff
+			0x0c 0x00000000 0xffffffff
+			/* PINMUX4[3:0] = 4: ECAP2_APWM2, as the stock board code sets it (no
+			 * driver uses eCAP2, the pin is its capture input) */
+			0x10 0x10222204 0xffffffff
+			0x14 0x11110180 0xffffffff
+			0x18 0x00000000 0xffffffff
+			0x1c 0x00118111 0xffffffff
+			0x20 0x11111111 0xffffffff
+			0x24 0x11111111 0xffffffff
+			0x28 0x00008080 0xffffffff
+			0x2c 0x80000080 0xffffffff
+			0x30 0x81188888 0xffffffff
+			0x34 0x00000000 0xffffffff
+			0x38 0x00000000 0xffffffff
+			0x3c 0x00000000 0xffffffff
+			0x40 0x22222200 0xffffffff
+			0x44 0x22222222 0xffffffff
+			0x48 0x22000822 0xffffffff
+			0x4c 0x02888822 0xffffffff
+		>;
+	};
+};
+
+&serial2 {
+	status = "okay";
+};
+
+&gpio {
+	status = "okay";
+
+	/* stock: "spi1 scs0" requested and driven high (SPI1 chip select 0, nothing on it) */
+	spi1-scs0-hog {
+		gpio-hog;
+		gpios = <46 GPIO_ACTIVE_HIGH>;
+		output-high;
+		line-name = "spi1 scs0";
+	};
+};
+
+&wdt {
+	status = "okay";
+};
+
+/* the stock kernel's "i2c_davinci.1" bus. Interrupt lines as stock (GPIO n = IRQ 101 + n
+ * there). */
+&i2c0 {
+	clock-frequency = <100000>;
+	/* bus recovery: SCL pulsed through the pin function registers while SDA is held low (the
+	 * stock da850_juniper_pm_wake pulsed 9 clocks at each wake when SDA was stuck); here on
+	 * any transfer that finds the bus busy */
+	ti,has-pfunc;
+	status = "okay";
+
+	accelerometer@19 {
+		compatible = "logitech,harmony-lis3dh";
+		reg = <0x19>;
+		interrupts-extended = <&gpio 7 IRQ_TYPE_EDGE_RISING>;
+	};
+
+	touchscreen@20 {
+		compatible = "logitech,harmony-clearpad";
+		reg = <0x20>;
+		interrupts-extended = <&gpio 17 IRQ_TYPE_EDGE_FALLING>;
+	};
+
+	/* keys, RTC, power controller */
+	mcu@34 {
+		compatible = "logitech,harmony-msp430";
+		reg = <0x34>;
+		/* no wakeup-source: its wakeup class directory would take the stock "wakeup" file's
+		 * name; the driver arms the IRQ as a wake source itself */
+		interrupts-extended = <&gpio 31 IRQ_TYPE_EDGE_FALLING>;
+	};
+
+	pmic@48 {
+		compatible = "logitech,harmony-tps6507x";
+		reg = <0x48>;
+		interrupts-extended = <&gpio 69 IRQ_TYPE_EDGE_FALLING>;
+		usbdcp-gpios = <&gpio 87 GPIO_ACTIVE_HIGH>;
+		usbdet-gpios = <&gpio 88 GPIO_ACTIVE_HIGH>;
+		charge600-gpios = <&gpio 94 GPIO_ACTIVE_HIGH>;
+		ti,cfgchip = <&cfgchip>;
+	};
+
+	haptics@5a {
+		compatible = "logitech,harmony-drv2605";
+		reg = <0x5a>;
+	};
+
+	fuel-gauge@70 {
+		compatible = "logitech,harmony-stc3115";
+		reg = <0x70>;
+	};
+};
+
+&spi1 {
+	status = "okay";
+
+	/* CC2544 RF transceiver: as the stock board, 1 MHz, mode 3, native chip select 2 */
+	rf@2 {
+		compatible = "logitech,harmony-remote-cc2544";
+		reg = <2>;
+		spi-max-frequency = <1000000>;
+		spi-cpol;
+		spi-cpha;
+		interrupts-extended = <&gpio 11 IRQ_TYPE_EDGE_RISING>;
+		ready-gpios = <&gpio 14 GPIO_ACTIVE_HIGH>;
+		dc-gpios = <&gpio 11 GPIO_ACTIVE_HIGH>;
+		reset-gpios = <&gpio 15 GPIO_ACTIVE_LOW>;
+	};
+};
+
+/*
+ * LCDC DMA first on the DDR bus (master priority 0) and the DDR controller's PBBPR at 0x20, the
+ * da850-lcdk values: with the defaults tilcdc reports FIFO underflows and sync lost
+ * (patches/0001-da8xx-lcdc-priority-harmony-juniper.patch adds this board to both drivers)
+ */
+&prictrl {
+	status = "okay";
+};
+
+&memctrl {
+	status = "okay";
+};
+
+&lcdc {
+	status = "okay";
+
+	port {
+		lcdc_out: endpoint {
+			remote-endpoint = <&panel_in>;
+		};
+	};
+};
+
+&usb_phy {
+	status = "okay";
+};
+
+&usb0 {
+	dr_mode = "peripheral";
+	status = "okay";
+};
+
+&aemif {
+	status = "okay";
+
+	cs3 {
+		#address-cells = <2>;
+		#size-cells = <1>;
+		clock-ranges;
+		ranges;
+
+		/* no ti,cs-*-ns timing: the driver keeps the A1CR value U-Boot set
+		 * (0x04100108 on a stock remote) */
+		ti,cs-chipselect = <3>;
+
+		/* Toshiba 0x98/0xf1, 128 MB, 2 KB pages; stock: 4-bit HW ECC, BBT in flash */
+		nand@2000000,0 {
+			compatible = "ti,davinci-nand";
+			#address-cells = <1>;
+			#size-cells = <1>;
+			reg = <0 0x02000000 0x02000000
+			       1 0x00000000 0x00008000>;
+
+			ti,davinci-chipselect = <1>;
+			ti,davinci-mask-ale = <0>;
+			ti,davinci-mask-cle = <0>;
+			ti,davinci-mask-chipsel = <0>;
+
+			ti,davinci-nand-buswidth = <8>;
+			ti,davinci-ecc-mode = "hw";
+			ti,davinci-ecc-bits = <4>;
+			ti,davinci-nand-use-bbt;
+
+			partitions {
+				compatible = "fixed-partitions";
+				#address-cells = <1>;
+				#size-cells = <1>;
+
+				partition@0 {
+					label = "u-boot env";
+					reg = <0x000000 0x020000>;
+					read-only;
+				};
+				partition@20000 {
+					label = "ubl";
+					reg = <0x020000 0x0a0000>;
+					read-only;
+				};
+				partition@c0000 {
+					label = "u-boot";
+					reg = <0x0c0000 0x140000>;
+					read-only;
+				};
+				/* UBI: kernel, kernel2, root, data, cache, mfg, log */
+				partition@200000 {
+					label = "ubi";
+					reg = <0x200000 0x7e00000>;
+				};
+			};
+		};
+	};
+};
