@@ -224,6 +224,7 @@ static int hi2s_release(struct inode *inode, struct file *f)
 	writel(readl(s->mbox + MBOX_INT_ENABLE) & ~((f->f_mode & FMODE_READ) ? INT_RX : INT_TX),
 	       s->mbox + MBOX_INT_ENABLE);
 	r->open = false;
+	r->started = false;
 	spin_unlock_irqrestore(&s->irq_lock, flags);
 	if (!(f->f_mode & FMODE_READ))
 		gpiod_set_array_value(s->ports->ndescs, s->ports->desc, s->ports->info,
@@ -318,43 +319,56 @@ static long hi2s_ioctl(struct file *f, unsigned int cmd, unsigned long arg)
 			v = vol < 0 ? 0x1f : ((~vol & 0xf) | 0x10);
 		else
 			v = vol < 23 ? vol - 15 : 7;
+		mutex_lock(&s->lock);
 		writel(v | (v << 8), s->stereo + ST_VOLUME);
+		mutex_unlock(&s->lock);
 		return 0;
 	}
 	case I2S_FREQ:
-		if (readl(s->stereo + ST_CLK_DIV) == (u32)arg)
+		mutex_lock(&s->lock);
+		if (readl(s->stereo + ST_CLK_DIV) == (u32)arg) {
+			mutex_unlock(&s->lock);
 			return 0;
-		if (s->tx.started)
+		}
+		if (s->tx.open && s->tx.started)
 			writel(DMA_PAUSE, s->mbox + MBOX_TX_CTRL);
-		if (s->rx.started)
+		if (s->rx.open && s->rx.started)
 			writel(DMA_PAUSE, s->mbox + MBOX_RX_CTRL);
 		writel((u32)arg, s->stereo + ST_CLK_DIV);
 		stereo_reset(s);
-		if (s->tx.started)
+		if (s->tx.open && s->tx.started)
 			writel(DMA_RESUME, s->mbox + MBOX_TX_CTRL);
-		if (s->rx.started)
+		if (s->rx.open && s->rx.started)
 			writel(DMA_RESUME, s->mbox + MBOX_RX_CTRL);
+		mutex_unlock(&s->lock);
 		return 0;
 	case I2S_DSIZE:
 		v = dsize_config((int)arg);
 		if (!v)
 			return -ENOTSUPP;
+		mutex_lock(&s->lock);
 		writel(v, s->stereo + ST_CONFIG);
 		stereo_reset(s);
+		mutex_unlock(&s->lock);
 		return 0;
 	case I2S_MODE:
+		mutex_lock(&s->lock);
 		v = readl(s->stereo + ST_CONFIG);
 		v = arg == 2 ? v & ~ST_CONFIG_SPKR : v | ST_CONFIG_SPKR;
 		writel(v, s->stereo + ST_CONFIG);
+		mutex_unlock(&s->lock);
 		return 0;
 	case I2S_START:
 		ports = 0;
 		for (i = 0; i < NR_PORTS; i++)
 			if (arg & BIT(16 + i))
 				ports |= BIT(i);
+		mutex_lock(&s->lock);
 		gpiod_set_array_value(s->ports->ndescs, s->ports->desc, s->ports->info, &ports);
-		if (!s->tx.open)
+		if (!s->tx.open) {
+			mutex_unlock(&s->lock);
 			return 0;
+		}
 		if (!s->tx.started) {
 			writel(s->tx.desc_dma, s->mbox + MBOX_TX_DESC);
 			writel(DMA_START, s->mbox + MBOX_TX_CTRL);
@@ -362,6 +376,7 @@ static long hi2s_ioctl(struct file *f, unsigned int cmd, unsigned long arg)
 		} else {
 			writel(DMA_RESUME, s->mbox + MBOX_TX_CTRL);
 		}
+		mutex_unlock(&s->lock);
 		return 0;
 	case I2S_DRAIN:
 		if (!s->tx.open)
