@@ -236,9 +236,14 @@ static int touch_scale(int v, int max, int out) {
     return scaled;
 }
 
-/* The end of a touch: a drag of the home pages or a list settles, anything else is a tap or swipe */
+/* The end of a touch: the gesture screen's (a swipe's key released, a tap sent), a drag of the home
+ * pages or a list that settles, anything else is a tap or swipe */
 static void touch_released(void) {
     uint64_t ms = get_monotonic_ms();
+    if (gestures_touch_up(g_touch_cur_x, g_touch_cur_y)) {
+        reset_idle_timer();
+        return;
+    }
     if (home_scroll_touch_up(g_touch_cur_x, g_touch_cur_y, ms) ||
         list_scroll_touch_up(g_touch_cur_x, g_touch_cur_y, ms)) {
         reset_idle_timer();
@@ -857,79 +862,11 @@ int main(int argc, char **argv) {
                     }
 
                     if (rf_code != 0) {
-                        activity_trigger_btn_t *matched_trig = NULL;
-                        for (int t = 0; t < g_act_trigger_count; t++) {
-                            /* A Help or Sleep Timer key counts in its own activity; elsewhere the Hub maps the key */
-                            if ((g_act_triggers[t].atype == 0x04 || g_act_triggers[t].atype == RF_ATYPE_SLEEP_MENU) &&
-                                strcmp(g_act_triggers[t].target_act_id, g_active_activity_id) != 0) continue;
-                            if ((g_act_triggers[t].rf_key_code != 0 && g_act_triggers[t].rf_key_code == rf_code) ||
-                                strcasecmp(g_act_triggers[t].button_name, rf_short_button_name(rf_code)) == 0) {
-                                matched_trig = &g_act_triggers[t];
-                                break;
-                            }
-                        }
-
-                        if (matched_trig) {
-                            if (ev.value == 1 && matched_trig->atype == 0x04) {
-                                ui_help_start();
-                                g_screen_dirty = true;
-                            } else if (ev.value == 1 && matched_trig->atype == RF_ATYPE_SLEEP_MENU) {
-                                ui_sleep_open();
-                                g_screen_dirty = true;
-                            } else if (ev.value == 1) {
-                                const char *target_id = matched_trig->target_act_id;
-                                if (matched_trig->atype == 0x03) target_id = "-1";
-
-                                if (strcmp(g_active_activity_id, target_id) == 0) {
-                                    if (strcmp(target_id, "-1") == 0) {
-                                        show_notice("Already Powered Off", 2000);
-                                    } else {
-                                        show_notice("Activity already active", 2000);
-                                    }
-                                    g_screen_dirty = true;
-                                    continue;
-                                }
-
-                                uint64_t now = get_monotonic_ms();
-                                if (g_confirm_activity) {
-                                    if (g_confirm_pending_rf_code == rf_code && now < g_confirm_pending_rf_deadline_ms) {
-                                        g_confirm_pending_rf_code = 0;
-                                        g_confirm_pending_rf_deadline_ms = 0;
-                                    } else {
-                                        g_confirm_pending_rf_code = rf_code;
-                                        g_confirm_pending_rf_deadline_ms = now + 4000;
-                                        show_notice("Press again or OK to confirm", 3000);
-                                        g_screen_dirty = true;
-                                        continue;
-                                    }
-                                }
-
-                                const char *target_name = "PowerOff";
-                                if (strcmp(target_id, "-1") != 0) {
-                                    for (int a = 0; a < g_activity_count; a++) {
-                                        if (strcmp(g_activities[a].id, target_id) == 0) {
-                                            target_name = g_activities[a].name;
-                                            break;
-                                        }
-                                    }
-                                }
-                                trigger_activity_switch(target_id, target_name);
-                            }
-                            continue;
-                        }
-
-                        if (ev.value == 1) {
-                            rf_send_button_event(rf_code, 1);
-                            pthread_mutex_lock(&g_repeat_mutex);
-                            g_held_rf_code = rf_code;
-                            pthread_cond_signal(&g_repeat_cond);
-                            pthread_mutex_unlock(&g_repeat_mutex);
-                        } else if (ev.value == 0) {
-                            pthread_mutex_lock(&g_repeat_mutex);
-                            if (g_held_rf_code == rf_code) g_held_rf_code = 0;
-                            pthread_mutex_unlock(&g_repeat_mutex);
-                            rf_send_button_event(rf_code, 0);
-                        }
+                        /* A key that starts or stops an activity, or opens Help or the Sleep Timer,
+                         * acts on its press; any other goes to the Hub, held until its release
+                         * (remote_input.c, shared with the number pad and the gesture screen) */
+                        if (ev.value == 1) remote_key_down(rf_code);
+                        else if (ev.value == 0 && !remote_key_trigger(rf_code)) remote_key_up(rf_code);
                     }
                 }
             }
@@ -958,7 +895,16 @@ int main(int argc, char **argv) {
                     if (should_wake) {
                         log_power_debug("[*] Touch / Cap button wake event: type=%d, code=%d, val=%d\n",
                                         ev.type, ev.code, ev.value);
+                        if (!(ev.type == EV_KEY && (ev.code == 102 || ev.code == 364))) gestures_touch_woke();
                         reset_idle_timer();
+                    }
+                    /* A lift with the screen off still ends the touch: a swipe's key it held goes
+                     * up (the gesture screen), whatever blanked the screen under the finger */
+                    if ((ev.type == EV_KEY && ev.code == 330 && ev.value == 0) ||
+                        (ev.type == EV_ABS && ev.code == ABS_PRESSURE && ev.value == 0)) {
+                        g_touch_is_down = false;
+                        g_touch_need_down_latch = false;
+                        gestures_screen_off_lift();
                     }
                     continue;
                 }
@@ -1014,8 +960,15 @@ int main(int argc, char **argv) {
                         g_touch_down_ms = get_monotonic_ms();
                         g_touch_need_down_latch = false;
                         printf("[*] Touch DOWN latched on SYN at (%d, %d)\n", g_touch_down_x, g_touch_down_y);
-                        home_scroll_touch_down(g_touch_down_x, g_touch_down_y, g_touch_down_ms);
-                        list_scroll_touch_down(g_touch_down_x, g_touch_down_y, g_touch_down_ms);
+                        /* The gesture screen and the activity screen's handle take their touches
+                         * whole: no list or page scrolls under them */
+                        if (!gestures_touch_down(g_touch_down_x, g_touch_down_y)) {
+                            home_scroll_touch_down(g_touch_down_x, g_touch_down_y, g_touch_down_ms);
+                            list_scroll_touch_down(g_touch_down_x, g_touch_down_y, g_touch_down_ms);
+                        }
+                    } else if (g_touch_is_down && gestures_touch_active()) {
+                        /* a swipe goes to the Hub while the finger moves, not when it lifts */
+                        gestures_touch_move(g_touch_cur_x, g_touch_cur_y);
                     } else if (g_touch_is_down) {
                         uint64_t ms = get_monotonic_ms();
                         if (home_scroll_touch_move(g_touch_cur_x, g_touch_cur_y, ms)) g_screen_dirty = true;

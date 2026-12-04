@@ -17,7 +17,7 @@
       "footer/flip.png": ["phosphor-duotone", "lightning", 20],
       "footer/footermenu_sleeptimer.png": ["phosphor-duotone", "timer", 20],
       "hue/brightness.png": ["phosphor-duotone", "sun", 20],
-      "gesture/gesturehand.png": ["phosphor-duotone", "hand-tap", 20],
+      "gesture/gesturehand.png": ["phosphor-duotone", "hand-tap", 96],
       "gesture/hint.png": ["phosphor-duotone", "hand-pointing", 20],
       "pairing/connectHub.png": ["phosphor-duotone", "plugs-connected", 20],
       "settings/checkmark.png": ["phosphor-duotone", "check-circle", 20],

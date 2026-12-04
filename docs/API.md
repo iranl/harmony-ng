@@ -2224,6 +2224,7 @@ Returns CC2544 radio state, paired remote slots, model identification, screen ca
         "skin": 100,
         "equad_id": 16417,
         "has_screen": true,
+        "gestures": true,
         "supports_ota": true,
         "active": true,
         "in_sync": true,
@@ -2245,6 +2246,7 @@ Returns CC2544 radio state, paired remote slots, model identification, screen ca
         "skin": null,
         "equad_id": 16422,
         "has_screen": false,
+        "gestures": false,
         "supports_ota": false,
         "active": true,
         "in_sync": true,
@@ -2277,6 +2279,10 @@ Returns CC2544 radio state, paired remote slots, model identification, screen ca
   the last RF update sent while the remote's three-field report matches its first three fields (a
   development build has a fourth, 2.4), else `null`. `ota_available`: the Hub's remote image is
   offered to this remote (newer; or another version when either side is a development build).
+  `gestures`: the remote has the gesture screen (it reported `RF_CAP_GESTURES`,
+  `docs/HARMONY_RF_PROTOCOL.md`), so the keys `SwipeUp`, `SwipeDown`, `SwipeLeft`, `SwipeRight`
+  and `Tap` of an activity's key map reach the Hub from it; `false` for a remote with older
+  software and for a remote without a screen.
 - `slots[].link`: RF traffic with the remote since `hub_rf` started: protocol frames received, frames sent that wait for an ACK (resends included) and how many were ACKed, resends, sends the Hub's CC2544 refused (NAK), and seconds since the last frame from the remote (`-1` before the first).
 - `slots[].link.key_*`: key frames of a touchscreen remote since `hub_rf` started. A key frame is sent once, with no acknowledgement and no resend; a remote that numbers its key frames (`docs/HARMONY_RF_PROTOCOL.md`, `RF_MSG_BUTTON_PRESS`) lets the Hub count the ones that did not arrive. `key_events`: key frames received that carry a number. `key_events_lost`: numbers missing between them. The lost ones are split by what the frames around the gap show: `key_lost_press` (a hold or release arrived for a key whose press was not seen: the key did nothing or started late), `key_lost_release` (a key frame arrived while the key before it was still down: that key stayed down), `key_lost_other` (holds, or nothing to tell them by); the three add up to `key_events_lost`. All stay `0` for a remote that does not number its key frames (older remote software, Companion, Smart Control). Each gap is also one line in the Hub log: `[!] RF key events lost: slot 1, 2 missing before #57 (release DirectionRight)`. Like the other link counters they are read on request: a change does not send an `rf_status` event.
 

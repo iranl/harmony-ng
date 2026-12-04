@@ -2832,6 +2832,7 @@ paths:
                     skin: null
                     equad_id: 16422
                     has_screen: false
+                    gestures: false
                     supports_ota: false
                     sw_version: "N/A"
                     ota_sent: null
@@ -2866,6 +2867,7 @@ paths:
                     skin: 100
                     equad_id: 16417
                     has_screen: true
+                    gestures: true
                     supports_ota: true
                     sw_version: "v2.0.2"
                     ota_sent: null
