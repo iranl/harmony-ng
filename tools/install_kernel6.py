@@ -680,7 +680,7 @@ def confirm_install(mode: str) -> None:
               "Harmony-NG's files back).")
     try:
         ans = input("Is the Hub connected to a battery-backed power source and ready to continue? [y/N] ")
-    except EOFError:
+    except (EOFError, RuntimeError, OSError):
         raise SystemExit("Nothing changed: no answer (stdin is not a terminal); --yes runs without the question.")
     if ans.strip().lower() not in ("y", "yes"):
         raise SystemExit("Nothing changed.")

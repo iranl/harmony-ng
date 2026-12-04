@@ -339,7 +339,7 @@ You can recover without desoldering the flash chip by loading the emergency reco
 - Serial UART adapter wired to J2 (Section 2).
 - `pyserial` installed on your PC (`pip install pyserial`).
 - **Battery-backed power** and a **micro-USB data cable** connecting the Hub to your PC (for example, a laptop USB port powering both the Hub and USB Gadget network, or a powered USB hub on a battery-backed UPS).
-- `tools/uboot_mm_load.py` and `kernel6/harmony-hub-recovery.uImage` (included in tagged release bundles; in a git checkout, built with `LINK=static ./build/build_busybox.sh mips && BUSYBOX="$PWD/payload/bin/busybox" ./build/build_kernel6.sh` into `build/output/kernel6/harmony-hub-recovery.uImage`).
+- `tools/uboot_mm_load.py` and `kernel6/harmony-hub-recovery.uImage` (included in tagged release bundles; in a git checkout, built with `LINK=static bash build/build_busybox.sh mips && BUSYBOX="$PWD/payload/bin/busybox" bash build/build_kernel6.sh` into `build/output/kernel6/harmony-hub-recovery.uImage`).
 
 ### Step 1: Load and Boot the Recovery Kernel into RAM
 Close any other serial terminal program holding the COM/tty port, then start `uboot_mm_load.py` **before** powering on the Hub:

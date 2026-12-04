@@ -920,6 +920,29 @@ class ConfirmPrompt(unittest.TestCase):
             self.assertFalse(inst.update(confirm=lambda: called.append(True)))
             self.assertEqual(called, [])
 
+    def test_update_prompts_when_images_differ(self):
+        from unittest import mock
+
+        class PromptCalled(Exception):
+            pass
+
+        with tempfile.TemporaryDirectory() as d:
+            root = pathlib.Path(d)
+            (root / "static").mkdir()
+            for name in ("harmony-hub-flash.uImage", "harmony-hub-rootfs.sqfs", "static/hub_util", *ik.RESCUE_SCRIPTS):
+                (root / name).write_bytes(b"x")
+            inst = ik.Installer(mock.Mock(), root, root, None, root / "bk")
+            inst.same_as_hub = lambda: (False, True)
+            called = []
+
+            def confirm():
+                called.append(True)
+                raise PromptCalled()
+
+            with self.assertRaises(PromptCalled):
+                inst.update(confirm=confirm)
+            self.assertEqual(called, [True])
+
     def test_recovery_init_sh_syntax(self):
         import subprocess
         rec_init = pathlib.Path(__file__).resolve().parent.parent / "build" / "kernel6" / "recovery_init"

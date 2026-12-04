@@ -717,10 +717,14 @@ class HubDeployer:
                     install_tool = self.find_install_kernel_tool()
                     run_install = False
                     if install_tool:
+                        mtd_txt = self.run_ssh("cat /proc/mtd") or ""
+                        cache_note = ("Everything in /cache except the boot flags goes (deploy puts Harmony-NG's files back).\n"
+                                      if '"cache"' in mtd_txt else "")
                         try:
                             reply = input(
                                 "[!] WARNING: Powering off or disconnecting the Hub during kernel installation "
                                 "can soft-brick it (use battery-backed power).\n"
+                                f"{cache_note}"
                                 f"[?] Write these local images over the Hub's with {install_tool.name} "
                                 "(the Hub restarts)? [y/N] "
                             )
