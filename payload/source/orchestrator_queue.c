@@ -268,14 +268,20 @@ int orch_build_steps(const char *current_id, const char *target_id,
                     }
                 } else {
                     const char *cmd_name = NULL;
+                    const char *cmd_id = NULL;
                     for (int k = 0; k < dev->command_count; k++) {
-                        if (strcasecmp(dev->commands[k].name, "PowerOff") == 0) { cmd_name = dev->commands[k].name; break; }
+                        if (strcasecmp(dev->commands[k].name, "PowerOff") == 0) {
+                            cmd_name = dev->commands[k].name;
+                            cmd_id = dev->commands[k].id;
+                            break;
+                        }
                     }
                     if (!cmd_name) {
                         for (int k = 0; k < dev->command_count; k++) {
                             if (strcasecmp(dev->commands[k].name, "PowerToggle") == 0 ||
                                 strcasecmp(dev->commands[k].name, "Power") == 0) {
                                 cmd_name = dev->commands[k].name;
+                                cmd_id = dev->commands[k].id;
                                 break;
                             }
                         }
@@ -285,6 +291,7 @@ int orch_build_steps(const char *current_id, const char *target_id,
                         main_steps[main_count].type = STEP_ACT_DEVICE_CMD;
                         strncpy(main_steps[main_count].device_id, dev->id, sizeof(main_steps[main_count].device_id) - 1);
                         strncpy(main_steps[main_count].command_name, cmd_name, sizeof(main_steps[main_count].command_name) - 1);
+                        if (cmd_id && cmd_id[0]) strncpy(main_steps[main_count].command_id, cmd_id, sizeof(main_steps[main_count].command_id) - 1);
                         main_steps[main_count].delay_ms = dev->inter_device_delay > 0 ? (uint32_t)dev->inter_device_delay : 250;
                         snprintf(main_steps[main_count].description, sizeof(main_steps[main_count].description), "Power off %s", dev->name);
                         t_sim += main_steps[main_count].delay_ms + main_steps[main_count].hold_ms;
@@ -360,14 +367,20 @@ int orch_build_steps(const char *current_id, const char *target_id,
                     }
                 } else {
                     const char *cmd_name = NULL;
+                    const char *cmd_id = NULL;
                     for (int k = 0; k < dev->command_count; k++) {
-                        if (strcasecmp(dev->commands[k].name, "PowerOn") == 0) { cmd_name = dev->commands[k].name; break; }
+                        if (strcasecmp(dev->commands[k].name, "PowerOn") == 0) {
+                            cmd_name = dev->commands[k].name;
+                            cmd_id = dev->commands[k].id;
+                            break;
+                        }
                     }
                     if (!cmd_name) {
                         for (int k = 0; k < dev->command_count; k++) {
                             if (strcasecmp(dev->commands[k].name, "PowerToggle") == 0 ||
                                 strcasecmp(dev->commands[k].name, "Power") == 0) {
                                 cmd_name = dev->commands[k].name;
+                                cmd_id = dev->commands[k].id;
                                 break;
                             }
                         }
@@ -377,6 +390,7 @@ int orch_build_steps(const char *current_id, const char *target_id,
                         main_steps[main_count].type = STEP_ACT_DEVICE_CMD;
                         strncpy(main_steps[main_count].device_id, dev->id, sizeof(main_steps[main_count].device_id) - 1);
                         strncpy(main_steps[main_count].command_name, cmd_name, sizeof(main_steps[main_count].command_name) - 1);
+                        if (cmd_id && cmd_id[0]) strncpy(main_steps[main_count].command_id, cmd_id, sizeof(main_steps[main_count].command_id) - 1);
                         main_steps[main_count].delay_ms = dev->inter_device_delay > 0 ? (uint32_t)dev->inter_device_delay : 250;
                         snprintf(main_steps[main_count].description, sizeof(main_steps[main_count].description), "Power on %s", dev->name);
                         t_sim += main_steps[main_count].delay_ms + main_steps[main_count].hold_ms;

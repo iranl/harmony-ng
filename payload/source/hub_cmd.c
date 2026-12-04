@@ -481,6 +481,13 @@ cJSON *hub_cmd_execute_from(const cJSON *req, int role, int origin) {
                 }
             }
         }
+        const char *req_cmd_id = json_str(req, "commandId", NULL, NULL);
+        const char *req_tr = json_str(req, "transport", NULL, NULL);
+        const char *req_plug = json_str(req, "plugin", NULL, NULL);
+        if (cmd_count == 0 && req_cmd_id && req_cmd_id[0]) {
+            cmd_list[0][0] = '\0';
+            cmd_count = 1;
+        }
         if (!dev_buf[0] || cmd_count == 0) return ack(req, action, 0, 400, "deviceId and command required");
         int btn_action = btn_action_from(json_str(req, "cmdAction", "status", "action_type"));
         if (btn_action == HW_BTN_ACTION_TAP) btn_action = btn_action_from(json_str(req, "btnAction", NULL, NULL));
@@ -503,15 +510,13 @@ cJSON *hub_cmd_execute_from(const cJSON *req, int role, int origin) {
         if (j_val && (cmd_count != 1 || num_repeats > 1 || hold_secs > 0.0))
             return ack(req, action, 0, 400, "value takes a single command");
 
-        const char *req_cmd_id = json_str(req, "commandId", NULL, NULL);
-        const char *req_tr = json_str(req, "transport", NULL, NULL);
-        const char *req_plug = json_str(req, "plugin", NULL, NULL);
-
         if (cmd_count == 1 && num_repeats <= 1 && hold_secs <= 0.0 && (j_val || !hub_mqtt_queue_busy())) {
             /* "live": true, a person's press (a remote view): sent like POST /api/ir-send with live */
             g_live_remote_key = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(req, "live"));
-            int rc = hw_device_command_send_ref(dev_buf, 0, req_cmd_id, cmd_list[0], req_tr, req_plug,
-                                                btn_action, j_val ? j_val->valueint : HW_VALUE_NONE);
+            int rc = hw_device_command_send_api_ref(dev_buf, 0, req_cmd_id,
+                                                    cmd_list[0][0] ? cmd_list[0] : NULL,
+                                                    req_tr, req_plug,
+                                                    btn_action, j_val ? j_val->valueint : HW_VALUE_NONE);
             g_live_remote_key = 0;
             if (rc == -5) return ack(req, action, 0, 404, "Device not found");
             if (rc == -6) return ack(req, action, 0, 404, "Command not found");
@@ -529,7 +534,8 @@ cJSON *hub_cmd_execute_from(const cJSON *req, int role, int origin) {
                 return ack(req, action, 0, 400, "value required (the command has a range)");
         }
         int waiting = hub_mqtt_queue_busy();
-        int rc = hub_mqtt_queue_commands(dev_buf, 0, cmd_list, cmd_count, num_repeats, btn_action, delay_secs, hold_secs);
+        int rc = hub_mqtt_queue_commands_ref(dev_buf, 0, cmd_list, cmd_count, req_cmd_id, req_tr, req_plug,
+                                             num_repeats, btn_action, delay_secs, hold_secs);
         if (rc == -5) return ack(req, action, 0, 404, "Device not found");
         if (rc == -6) return ack(req, action, 0, 404, "Command not found");
         if (rc == -7) return ack(req, action, 0, 409, "the command's transport is not on the device's list");

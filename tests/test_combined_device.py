@@ -684,6 +684,49 @@ def main():
             cmds90_del = (dev_by_id("90") or {}).get("commands", [])
             check(st == 200 and [c["id"] for c in cmds90_del] == [id_ir, id_kodi],
                   "command-delete by commandId removes only target", (st, cmds90_del))
+
+            # Finding 1: form post with config as JSON text updates plugins[primary]
+            st, r = hub.http_post("/api/device-save", None,
+                                  raw=urlencode({"id": "90", "type": "plugin:samsung-tv", "config": json.dumps({"host": "10.0.0.99"})}).encode(),
+                                  headers=form_hdr)
+            d90_cfg = dev_by_id("90") or {}
+            check(st == 200 and d90_cfg.get("plugins", {}).get("samsung-tv", {}).get("host") == "10.0.0.99",
+                  "form post config JSON text updates plugins[primary]", (st, d90_cfg.get("plugins")))
+
+            # Finding 3: stale commandId falls back to name; device-save without ids keeps stored ids; Finding 5: long id replaced
+            st, r = hub.http_post("/api/ir-send", {"deviceId": "60", "commandId": "c_deadbeef", "command": "PowerOn"}, timeout=5)
+            check(st == 200, "stale commandId falls back to name", (st, r))
+            st, r = hub.http_post("/api/device-save", {
+                "id": "91", "name": "IdKeep", "type": "Combined", "transports": ["ir"],
+                "commands": [{"id": "x" * 40, "name": "Up", "transport": "ir", "keyCode": pronto}]})
+            cid_1 = ((dev_by_id("91") or {}).get("commands") or [{}])[0].get("id", "")
+            check(st == 200 and len(cid_1) <= 15 and cid_1 != "x" * 40, "overlong id replaced with bounded id", cid_1)
+            st, r = hub.http_post("/api/device-save", {
+                "id": "91", "commands": [{"name": "Up", "transport": "ir", "keyCode": pronto}]})
+            cid_2 = ((dev_by_id("91") or {}).get("commands") or [{}])[0].get("id", "")
+            check(st == 200 and cid_2 == cid_1, "device-save without id keeps stored slot id", (cid_1, cid_2))
+
+            # Finding 4: WS send_command with commandId alone + hold_secs
+            ws = hub.ws()
+            ws.drain()
+            ws.send_json({"action": "send_command", "deviceId": "90", "commandId": id_kodi, "hold_secs": 0.3, "id": "cid_hold"})
+            ack_h = None
+            end = time.time() + 3
+            while time.time() < end and not ack_h:
+                try:
+                    m = ws.recv_json(timeout=0.5)
+                except Exception:
+                    break
+                if m and m.get("id") == "cid_hold":
+                    ack_h = m
+            ws.close()
+            check(ack_h and ack_h.get("ok") is True, "WS send_command with commandId alone + hold_secs", ack_h)
+
+            # Finding 7: plugin removed from plugins -> 409 instead of passing whole device
+            st, r = hub.http_post("/api/device-save", {
+                "id": "90", "plugins": {"samsung-tv": {"host": "10.0.0.99"}}})
+            st, r = hub.http_post("/api/ir-send", {"deviceId": "90", "commandId": id_kodi}, timeout=5)
+            check(st == 409, "removed plugin command refused with 409", (st, r))
     finally:
         web.shutdown()
         shutil.rmtree(cfg, ignore_errors=True)

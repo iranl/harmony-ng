@@ -111,6 +111,26 @@ static int fld_is_boolean(const cJSON *fld) {
     return cJSON_IsString(t) && strcasecmp(t->valuestring, "boolean") == 0;
 }
 
+static void cmd_ids_keep_stored(const cJSON *dev, cJSON *cmds, const cJSON *stored) {
+    if (!cJSON_IsArray(cmds) || !cJSON_IsArray(stored)) return;
+    cJSON *c = NULL;
+    cJSON_ArrayForEach(c, cmds) {
+        if (!cJSON_IsObject(c)) continue;
+        const char *cid = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(c, "id"));
+        if (command_id_ok(cid)) continue;
+        const cJSON *s = NULL;
+        cJSON_ArrayForEach(s, stored) {
+            if (!command_same_slot(dev, c, s)) continue;
+            const char *sid = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(s, "id"));
+            if (command_id_ok(sid)) {
+                cJSON_DeleteItemFromObjectCaseSensitive(c, "id");
+                cJSON_AddStringToObject(c, "id", sid);
+            }
+            break;
+        }
+    }
+}
+
 static void populate_plugin_cfg_defaults(cJSON *cur_cfg, const cJSON *dev_def) {
     if (!cur_cfg || !cJSON_IsObject(cur_cfg) || !dev_def) return;
     const cJSON *cfg_fields = cJSON_GetObjectItemCaseSensitive(dev_def, "config_fields");
@@ -1034,12 +1054,12 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
              * long in the send queue (net_action.c), as a key from a remote. Not live (scripts,
              * Home Assistant, MQTT): it waits its turn and goes out. */
             g_live_remote_key = live;
-            rc = hw_device_command_send_ref(dev_id, 0,
-                                            cmd_id[0] ? cmd_id : NULL,
-                                            cmd_name[0] ? cmd_name : NULL,
-                                            cmd_tr[0] ? cmd_tr : NULL,
-                                            cmd_plug[0] ? cmd_plug : NULL,
-                                            btn_action, has_value ? value : HW_VALUE_NONE);
+            rc = hw_device_command_send_api_ref(dev_id, 0,
+                                                cmd_id[0] ? cmd_id : NULL,
+                                                cmd_name[0] ? cmd_name : NULL,
+                                                cmd_tr[0] ? cmd_tr : NULL,
+                                                cmd_plug[0] ? cmd_plug : NULL,
+                                                btn_action, has_value ? value : HW_VALUE_NONE);
             g_live_remote_key = 0;
             if (rc == HW_ERR_VALUE_RANGE || rc == HW_ERR_VALUE_MISSING) {
                 send_json_error(client_fd, 400, rc == HW_ERR_VALUE_RANGE ? "value out of range"
@@ -1684,15 +1704,18 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
 
                 /* Plugin identification and settings persistence */
                 cJSON *j_config = cJSON_GetObjectItemCaseSensitive(p, "config");
+                int config_given = 0;
                 if (j_config) {
                     if (cJSON_IsObject(j_config)) {
                         cJSON_DeleteItemFromObjectCaseSensitive(found_dev, "config");
                         cJSON_AddItemToObject(found_dev, "config", cJSON_Duplicate(j_config, 1));
+                        config_given = 1;
                     } else if (cJSON_IsString(j_config) && j_config->valuestring && j_config->valuestring[0]) {
                         cJSON *parsed_cfg = cJSON_Parse(j_config->valuestring);
                         if (parsed_cfg && cJSON_IsObject(parsed_cfg)) {
                             cJSON_DeleteItemFromObjectCaseSensitive(found_dev, "config");
                             cJSON_AddItemToObject(found_dev, "config", parsed_cfg);
+                            config_given = 1;
                         } else if (parsed_cfg) {
                             cJSON_Delete(parsed_cfg);
                         }
@@ -1745,12 +1768,11 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                         cJSON_DeleteItemFromObjectCaseSensitive(found_dev, "plugins");
                         dev_plugins = cJSON_AddObjectToObject(found_dev, "plugins");
                     }
-                    if (!cJSON_GetObjectItemCaseSensitive(dev_plugins, resolved_plug)) {
+                    if (!cJSON_GetObjectItemCaseSensitive(dev_plugins, resolved_plug) || (config_given && !j_plugins)) {
                         cJSON *cur_cfg = cJSON_GetObjectItemCaseSensitive(found_dev, "config");
+                        cJSON_DeleteItemFromObjectCaseSensitive(dev_plugins, resolved_plug);
                         cJSON_AddItemToObject(dev_plugins, resolved_plug,
                                               cJSON_IsObject(cur_cfg) ? cJSON_Duplicate(cur_cfg, 1) : cJSON_CreateObject());
-                    } else if (j_config && cJSON_IsObject(j_config) && !j_plugins) {
-                        cJSON_ReplaceItemInObjectCaseSensitive(dev_plugins, resolved_plug, cJSON_Duplicate(j_config, 1));
                     }
                 }
                 if (!resolved_plug[0]) {
@@ -1771,7 +1793,8 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                 cJSON *flat_def = is_dev_plugin ? plugin_mgr_get_device_definition(resolved_plug) : NULL;
                 cJSON *flat_fields = flat_def ? cJSON_GetObjectItemCaseSensitive(flat_def, "config_fields") : NULL;
                 cJSON *fld_decl = NULL;
-                if (cJSON_IsArray(flat_fields)) {
+                    if (cJSON_IsArray(flat_fields)) {
+                    int flat_changed = 0;
                     cJSON_ArrayForEach(fld_decl, flat_fields) {
                         cJSON *k = cJSON_GetObjectItemCaseSensitive(fld_decl, "key");
                         if (!cJSON_IsString(k) || !k->valuestring[0]) continue;
@@ -1790,6 +1813,15 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                             cJSON_AddBoolToObject(cur_cfg, k->valuestring, cJSON_IsTrue(field_item));
                         } else if (cJSON_IsString(field_item) && field_item->valuestring) {
                             cJSON_AddStringToObject(cur_cfg, k->valuestring, field_item->valuestring);
+                        }
+                        flat_changed = 1;
+                    }
+                    if (flat_changed && now_combined && resolved_plug[0] && !j_plugins) {
+                        cJSON *dev_plugins = cJSON_GetObjectItemCaseSensitive(found_dev, "plugins");
+                        cJSON *cur_cfg = cJSON_GetObjectItemCaseSensitive(found_dev, "config");
+                        if (cJSON_IsObject(dev_plugins) && cJSON_IsObject(cur_cfg)) {
+                            cJSON_DeleteItemFromObjectCaseSensitive(dev_plugins, resolved_plug);
+                            cJSON_AddItemToObject(dev_plugins, resolved_plug, cJSON_Duplicate(cur_cfg, 1));
                         }
                     }
                 }
@@ -1813,6 +1845,7 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                         }
                     }
                     if (arr) {
+                        cmd_ids_keep_stored(found_dev, arr, stored_cmds);
                         cmd_ranges_keep_stored(arr, stored_cmds);
                         cmd_ir_alt_keep_stored(arr, stored_cmds);
                         cJSON_DeleteItemFromObjectCaseSensitive(found_dev, "commands");
@@ -1839,7 +1872,7 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                             cJSON_DeleteItemFromObjectCaseSensitive(found_dev, "plugin");
                             cJSON_AddStringToObject(found_dev, "plugin", resolved_plug);
                             cJSON *pc_main = cJSON_GetObjectItemCaseSensitive(dev_plugins, resolved_plug);
-                            if (cJSON_IsObject(pc_main)) {
+                            if (cJSON_IsObject(pc_main) && (j_plugins || !cJSON_GetObjectItemCaseSensitive(found_dev, "config"))) {
                                 cJSON_DeleteItemFromObjectCaseSensitive(found_dev, "config");
                                 cJSON_AddItemToObject(found_dev, "config", cJSON_Duplicate(pc_main, 1));
                             }

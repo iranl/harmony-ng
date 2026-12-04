@@ -55,6 +55,18 @@ int device_command_name_count(const cJSON *dev, const char *name) {
     return n;
 }
 
+/* Valid command id: 1..15 chars of [A-Za-z0-9_-] so it fits all step/key/queue buffers */
+int command_id_ok(const char *id) {
+    if (!id || !id[0]) return 0;
+    size_t n = 0;
+    for (const char *p = id; *p; p++, n++) {
+        char ch = *p;
+        if (!((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') ||
+              (ch >= '0' && ch <= '9') || ch == '_' || ch == '-')) return 0;
+    }
+    return n >= 1 && n <= 15;
+}
+
 /* Generate a short unique command id ("c_<8-hex>") not present in cmds */
 void command_id_generate(const cJSON *cmds, char *out, size_t out_sz) {
     if (!out || out_sz == 0) return;
@@ -731,14 +743,14 @@ int sanitize_devices_json_changed(cJSON *root) {
                 cJSON *ccmd = cJSON_CreateObject();
                 const char *cid_in = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(c, "id"));
                 int cid_dup = 0;
-                if (cid_in && cid_in[0]) {
+                if (command_id_ok(cid_in)) {
                     const cJSON *prev_c = NULL;
                     cJSON_ArrayForEach(prev_c, clean_cmds) {
                         const char *pid = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(prev_c, "id"));
                         if (pid && strcmp(pid, cid_in) == 0) { cid_dup = 1; break; }
                     }
                 }
-                if (cid_in && cid_in[0] && !cid_dup) {
+                if (command_id_ok(cid_in) && !cid_dup) {
                     cJSON_AddStringToObject(ccmd, "id", cid_in);
                 } else {
                     char new_cid[32];

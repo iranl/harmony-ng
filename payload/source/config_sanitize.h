@@ -28,6 +28,7 @@ int press_min_repeats_value(const cJSON *j, int *out);
 
 void sanitize_devices_json(cJSON *root);
 int sanitize_devices_json_changed(cJSON *root);
+int command_id_ok(const char *id);
 void command_id_generate(const cJSON *cmds, char *out, size_t out_sz);
 int command_same_slot(const cJSON *dev, const cJSON *a, const cJSON *b);
 void sanitize_activity_steps(cJSON *steps);

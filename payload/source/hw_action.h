@@ -177,6 +177,10 @@ int hw_device_command_send_ref(const char *target, int match_mode,
                                const char *command_id, const char *command,
                                const char *transport, const char *plugin_id,
                                int action, int value);
+int hw_device_command_send_api_ref(const char *target, int match_mode,
+                                   const char *command_id, const char *command,
+                                   const char *transport, const char *plugin_id,
+                                   int action, int value);
 #define HW_VALUE_NONE INT_MIN
 /* outside the errno range: the infrared senders return -errno codes (-7 is -E2BIG) */
 #define HW_ERR_VALUE_RANGE (-1007)
@@ -203,11 +207,17 @@ int hw_device_exists(const char *target, int match_mode);
 /* 1 when the command of a combined device names a transport the device no longer lists: the
  * sender refuses it (HW_ERR_TRANSPORT_OFF). 0 for any other device or command. */
 int hw_device_command_transport_off(const char *target, int match_mode, const char *command);
+int hw_device_command_transport_off_ref(const char *target, int match_mode,
+                                        const char *command_id, const char *command,
+                                        const char *transport, const char *plugin_id);
 /* 1 when the command goes to hub_btstack, decided as the sender does: a device of type BT, a HID:
  * code or a link command; for a combined device, its command's transport. The device by id or
  * name (match_mode as hw_device_command_send_action()). */
 int hw_device_command_is_bt(const char *target, int match_mode, const char *command);
 int hw_device_command_exists(const char *target, int match_mode, const char *command);
+int hw_device_command_exists_ref(const char *target, int match_mode,
+                                 const char *command_id, const char *command,
+                                 const char *transport, const char *plugin_id);
 
 /* The Hub's name for plugins (settings hub_name), sent as "hub_name" in every plugin datagram: a
  * plugin that registers the Hub on its device (a Samsung TV's list of allowed devices) shows it.

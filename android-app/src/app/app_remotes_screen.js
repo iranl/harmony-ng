@@ -947,13 +947,15 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
       const cmds = targetDev?.commands || [];
       const cmdCounts = {};
       cmds.forEach(c => { const k = String(c.name || '').toLowerCase(); cmdCounts[k] = (cmdCounts[k] || 0) + 1; });
+      let cmdMatched = false;
       const cmdOpts = isSleep
         ? this.sleepTimerOptionsHtml(btn.minutes)
         : cmds.map(c => {
             const dup = cmdCounts[String(c.name || '').toLowerCase()] > 1;
             const badge = c.transport === 'plugin' && c.plugin ? c.plugin : (c.transport ? c.transport.toUpperCase() : '');
             const label = (dup && badge) ? `${c.name} [${badge}]` : c.name;
-            const sel = (btn.commandId && c.id === btn.commandId) || (!btn.commandId && c.name === btn.command);
+            const sel = !cmdMatched && ((btn.commandId && c.id === btn.commandId) || (!btn.commandId && c.name === btn.command));
+            if (sel) cmdMatched = true;
             return `<option value="${escapeHtml(c.name)}" data-cmd-id="${escapeHtml(c.id || '')}" ${sel ? 'selected' : ''}>${escapeHtml(label)}</option>`;
           }).join('');
       const iconUrl = btn.icon ? getStockIconUrl(btn.icon) : '';

@@ -558,6 +558,9 @@ typedef struct {
     int dev_is_id;
     char cmd_list[32][64];
     int cmd_count;
+    char cmd_id[32];
+    char transport[16];
+    char plugin[64];
     int num_repeats;
     int cur_repeat;
     int cur_cmd;
@@ -583,8 +586,13 @@ static uint64_t mono_ms(void) {
 }
 
 static void seq_send(const mqtt_cmd_seq_t *q, const char *cmd, int action) {
-    if (!q || !cmd || !cmd[0]) return;
-    hw_device_command_send_action(q->dev, q->dev_is_id ? 1 : 0, cmd, action);
+    if (!q || ((!cmd || !cmd[0]) && !q->cmd_id[0])) return;
+    hw_device_command_send_ref(q->dev, q->dev_is_id ? 1 : 0,
+                               q->cmd_id[0] ? q->cmd_id : NULL,
+                               (cmd && cmd[0]) ? cmd : NULL,
+                               q->transport[0] ? q->transport : NULL,
+                               q->plugin[0] ? q->plugin : NULL,
+                               action, HW_VALUE_NONE);
 }
 
 static void seq_tick(void) {
@@ -603,7 +611,11 @@ static void seq_tick(void) {
                    q->cur_repeat + 1, q->num_repeats,
                    q->dev, q->dev_is_id ? "by ID" : "by Name",
                    cmd);
-            if (hw_hold_press(&q->hold, q->dev, q->dev_is_id ? 1 : 0, cmd, q->hold_ms, now) == 0) {
+            if (hw_hold_press_ref(&q->hold, q->dev, q->dev_is_id ? 1 : 0,
+                                  q->cmd_id[0] ? q->cmd_id : NULL,
+                                  (cmd && cmd[0]) ? cmd : NULL,
+                                  q->transport[0] ? q->transport : NULL,
+                                  q->hold_ms, now) == 0) {
                 q->next_exec_ms = hw_hold_next_ms(&q->hold);
                 return;
             }
@@ -667,20 +679,24 @@ static double num_of(const cJSON *root, const char *k1, const char *k2, const ch
     return (j && cJSON_IsNumber(j)) ? j->valuedouble : dflt;
 }
 
-int hub_mqtt_queue_commands(const char *dev, int is_id, const char cmd_list[32][64], int cmd_count,
-                            int num_repeats, int btn_action, double delay_secs, double hold_secs) {
+int hub_mqtt_queue_commands_ref(const char *dev, int is_id, const char cmd_list[32][64], int cmd_count,
+                                const char *cmd_id, const char *transport, const char *plugin_id,
+                                int num_repeats, int btn_action, double delay_secs, double hold_secs) {
     if (!dev || !dev[0] || cmd_count <= 0) return -1;
     if (!hw_device_exists(dev, is_id ? 1 : 0)) {
         HUB_LOG_ERROR("MQTT send_command: device '%s' not found", dev);
         return -5;
     }
+    const char *use_cid = (cmd_count == 1 && cmd_id && cmd_id[0]) ? cmd_id : NULL;
+    const char *use_tr = (cmd_count == 1 && transport && transport[0]) ? transport : NULL;
+    const char *use_plug = (cmd_count == 1 && plugin_id && plugin_id[0]) ? plugin_id : NULL;
     for (int i = 0; i < cmd_count; i++) {
-        if (!hw_device_command_exists(dev, is_id ? 1 : 0, cmd_list[i])) {
+        if (!hw_device_command_exists_ref(dev, is_id ? 1 : 0, use_cid, cmd_list[i], use_tr, use_plug)) {
             HUB_LOG_ERROR("MQTT send_command: command '%s' not found for device '%s'", cmd_list[i], dev);
             return -6;
         }
         /* refused now, not acked and skipped with a log line when its turn comes */
-        if (hw_device_command_transport_off(dev, is_id ? 1 : 0, cmd_list[i])) {
+        if (hw_device_command_transport_off_ref(dev, is_id ? 1 : 0, use_cid, cmd_list[i], use_tr, use_plug)) {
             HUB_LOG_ERROR("MQTT send_command: command '%s' of device '%s': its transport is not on the device's list",
                    cmd_list[i], dev);
             return -7;
@@ -718,6 +734,9 @@ int hub_mqtt_queue_commands(const char *dev, int is_id, const char cmd_list[32][
     q->dev_is_id = is_id;
     q->cmd_count = cmd_count;
     for (int i = 0; i < cmd_count; i++) snprintf(q->cmd_list[i], 64, "%.63s", cmd_list[i]);
+    if (use_cid) snprintf(q->cmd_id, sizeof(q->cmd_id), "%.31s", use_cid);
+    if (use_tr) snprintf(q->transport, sizeof(q->transport), "%.15s", use_tr);
+    if (use_plug) snprintf(q->plugin, sizeof(q->plugin), "%.63s", use_plug);
     q->num_repeats = num_repeats;
     q->cur_repeat = 0;
     q->cur_cmd = 0;
@@ -734,6 +753,12 @@ int hub_mqtt_queue_commands(const char *dev, int is_id, const char cmd_list[32][
         seq_tick();
     }
     return 0;
+}
+
+int hub_mqtt_queue_commands(const char *dev, int is_id, const char cmd_list[32][64], int cmd_count,
+                            int num_repeats, int btn_action, double delay_secs, double hold_secs) {
+    return hub_mqtt_queue_commands_ref(dev, is_id, cmd_list, cmd_count, NULL, NULL, NULL,
+                                       num_repeats, btn_action, delay_secs, hold_secs);
 }
 
 static void handle_send_command(const char *payload) {

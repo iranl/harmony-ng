@@ -204,7 +204,7 @@ export class HarmonyAppRemotesB25 extends HarmonyAppHarmonySearch {
       const actTargetSel = document.getElementById('b25TargetActivity');
       if (actTargetSel) actTargetSel.value = actTargetId;
     }
-    this.updateB25CommandDropdown(mapping?.command);
+    this.updateB25CommandDropdown(mapping?.command, mapping?.commandId || '');
 
     if (openModal) {
       const m = document.getElementById('b25BtnModal');
@@ -220,11 +220,13 @@ export class HarmonyAppRemotesB25 extends HarmonyAppHarmonySearch {
     const cmds = dev?.commands || [];
     const counts = {};
     cmds.forEach(c => { const k = String(c.name || '').toLowerCase(); counts[k] = (counts[k] || 0) + 1; });
+    let matched = false;
     cmdSel.innerHTML = cmds.map(c => {
       const dup = counts[String(c.name || '').toLowerCase()] > 1;
       const badge = c.transport === 'plugin' && c.plugin ? c.plugin : (c.transport ? c.transport.toUpperCase() : '');
       const label = (dup && badge) ? `${c.name} [${badge}]` : c.name;
-      const sel = (curCmdId && c.id === curCmdId) || (!curCmdId && c.name === curVal);
+      const sel = !matched && ((curCmdId && c.id === curCmdId) || (!curCmdId && c.name === curVal));
+      if (sel) matched = true;
       return `<option value="${escapeHtml(c.name)}" data-cmd-id="${escapeHtml(c.id || '')}" data-tr="${escapeHtml(c.transport || '')}" ${sel ? 'selected' : ''}>${escapeHtml(label)}</option>`;
     }).join('');
   }
