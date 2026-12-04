@@ -62,11 +62,16 @@ DTS=ar9330_logitech_harmony-hub
 LOADADDR=0x80060000
 SLOT_SIZE=$((0x1E0000))  # stock kernel + kernel2
 if [ -z "${INIT_CC:-}" ]; then
-    for t in "$REPO_ROOT/build/toolchains"/mips32--uclibc--stable-2026.08-1 "$REPO_ROOT/build/toolchains"/mips32--uclibc--stable-*; do
+    # init is statically linked, so any MIPS uClibc toolchain builds it: prefer the versioned 1.0.59
+    # directory, then any versioned one, then the unversioned directory the 2017.05 toolchain (the
+    # one the kernel CI job installs) extracts to.
+    for t in "$REPO_ROOT/build/toolchains"/mips32--uclibc--stable-2026.08-1 \
+             "$REPO_ROOT/build/toolchains"/mips32--uclibc--stable-* \
+             "$REPO_ROOT/build/toolchains"/mips32--uclibc--stable; do
         [ -x "$t/bin/mips-buildroot-linux-uclibc-gcc" ] && { INIT_CC="$t/bin/mips-buildroot-linux-uclibc-gcc"; break; }
     done
 fi
-INIT_CC="${INIT_CC:-$REPO_ROOT/build/toolchains/mips32--uclibc--stable-2026.08-1/bin/mips-buildroot-linux-uclibc-gcc}"
+: "${INIT_CC:?No MIPS uClibc toolchain (mips32--uclibc--stable*) in build/toolchains for the static init}"
 
 if [ -n "${HOST_TOOLS:-}" ]; then
     export PATH="$HOST_TOOLS/usr/bin:$PATH"

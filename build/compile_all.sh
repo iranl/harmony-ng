@@ -114,7 +114,9 @@ BEARSSL_OUT="$SCRIPT_DIR/tmp/bearssl_mips"
 BEARSSL_SONAME="libbearssl.so.0"
 BEARSSL_EXPORTS="$SCRIPT_DIR/bearssl_exports.txt"
 LIB="$REPO_ROOT/payload/lib"
-READELF="${CC%gcc}readelf"
+# Only the MIPS path sets CC and calls check_needed; the remote (ARM) path picks its own toolchain
+READELF=""
+[ -n "${CC:-}" ] && READELF="${CC%gcc}readelf"
 
 # fails when a binary or library needs other libraries than the listed ones
 check_needed() {
