@@ -268,6 +268,57 @@ class CleanFailures(unittest.TestCase):
                 self.assertFalse(hid.open())
             self.assertIsInstance(hid.open_error, PermissionError)
 
+    def test_ssh_key_cli(self):
+        import base64
+        import tempfile
+        from tools.harmony_hid import HidErrorResponse
+
+        blob = b"\x00\x00\x00\x0bssh-ed25519\x00\x00\x00\x20" + b"\x44" * 32
+        valid_line = f"ssh-ed25519 {base64.b64encode(blob).decode()} owner@test\n"
+
+        class KeyHub(FakeHub):
+            def __init__(self, st, err_code=None):
+                super().__init__(st)
+                self.err_code = err_code
+                self.written = None
+
+            def open_file_write(self, path, size=None, timeout_ms=15000):
+                if self.err_code is not None:
+                    raise HidErrorResponse("refused", 0x01, self.err_code)
+                self.written_path = path
+                return 1
+
+            def write_file_chunks(self, handle_id, payload, **kw):
+                self.written = payload
+                return True
+
+            def close_file(self, handle_id, timeout_ms=10000):
+                return True
+
+        with tempfile.TemporaryDirectory() as d:
+            pub = pathlib.Path(d) / "id.pub"
+            pub.write_text(valid_line)
+            hub = KeyHub({"connect_status": "inactive"})
+            rc, out = self.run_main(["--ssh-key", str(pub)], lambda: hub)
+            self.assertEqual(rc, 0, out)
+            self.assertEqual(hub.written_path, "/sys/ssh/authorized_keys")
+            self.assertEqual(hub.written, valid_line.encode())
+
+            # Refused when key already present (0x0B) vs parse error (0x0C)
+            rc, out = self.run_main(["--ssh-key", str(pub)], lambda: KeyHub({"connect_status": "inactive"}, 0x0B))
+            self.assertEqual(rc, 1)
+            self.assertIn("already installed", out)
+            rc, out = self.run_main(["--ssh-key", str(pub)], lambda: KeyHub({"connect_status": "inactive"}, 0x0C))
+            self.assertEqual(rc, 1)
+            self.assertIn("format or length", out)
+
+            # Non-Ed25519 rejected locally before sending
+            bad = pathlib.Path(d) / "bad.pub"
+            bad.write_text("ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQ== bad\n")
+            rc, out = self.run_main(["--ssh-key", str(bad)], lambda: KeyHub({"connect_status": "inactive"}))
+            self.assertEqual(rc, 1)
+            self.assertIn("ssh-ed25519", out)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

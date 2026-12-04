@@ -7,15 +7,19 @@ minute for it to boot, then:
     python tools/set_wifi_usb.py --status
     python tools/set_wifi_usb.py --ssid "MyNetwork"          # asks for the password
     python tools/set_wifi_usb.py --ssid "Guest" --encryption NONE
+    python tools/set_wifi_usb.py --ssh-key ~/.ssh/harmony_owner_ed25519.pub
 
 A harmony-ng Hub tests the network first and keeps its previous Wi-Fi settings when the test
-fails; the reason is shown. Only the Wi-Fi settings can be read and set this way. Stock
-(Logitech) firmware answers the same requests. See docs/ETHERNET_AND_NETWORK_SETUP.md.
+fails; the reason is shown. Only the Wi-Fi settings (and an initial Ed25519 SSH public key when
+none is installed) can be read and set this way. Stock (Logitech) firmware answers the Wi-Fi
+requests. See docs/ETHERNET_AND_NETWORK_SETUP.md.
 """
 
 from __future__ import annotations
 
 import argparse
+import base64
+import binascii
 import os
 import pathlib
 import sys
@@ -163,8 +167,22 @@ def set_wifi(hid: HarmonyHid, ssid: str, password: str, encryption: str, wait_s:
     return 1
 
 
+_ED25519_BLOB_HDR = b"\x00\x00\x00\x0bssh-ed25519\x00\x00\x00\x20"
+
+
+def _valid_ed25519_key(line: str) -> bool:
+    parts = line.split(None, 2)
+    if len(parts) < 2 or parts[0] != "ssh-ed25519":
+        return False
+    try:
+        blob = base64.b64decode(parts[1], validate=True)
+    except (binascii.Error, ValueError):
+        return False
+    return len(blob) == 51 and blob.startswith(_ED25519_BLOB_HDR)
+
+
 def set_ssh_key(hid: HarmonyHid, key_path: str) -> int:
-    """Install an SSH public key over USB HID (only accepted when none is installed on the Hub)."""
+    """Install an Ed25519 SSH public key over USB HID (only accepted when none is installed on the Hub)."""
     p = pathlib.Path(key_path).expanduser()
     try:
         raw = p.read_text(encoding="utf-8").strip()
@@ -174,8 +192,8 @@ def set_ssh_key(hid: HarmonyHid, key_path: str) -> int:
     if not raw or "\n" in raw or "\r" in raw:
         print(f"[-] '{p}' must contain a single-line SSH public key.")
         return 1
-    if not raw.startswith(("ssh-ed25519 ", "ssh-rsa ", "ecdsa-sha2-")):
-        print(f"[-] '{p}' does not look like an SSH public key (expected ssh-ed25519/ssh-rsa/ecdsa-sha2-).")
+    if not _valid_ed25519_key(raw):
+        print(f"[-] '{p}' must be a valid ssh-ed25519 public key (Dropbear on the Hub accepts Ed25519 keys only).")
         return 1
     payload = (raw + "\n").encode("utf-8")
     try:
@@ -195,7 +213,10 @@ def set_ssh_key(hid: HarmonyHid, key_path: str) -> int:
                 pass
     except HidErrorResponse as e:
         print(f"[-] The Hub refused the SSH key ({e}).")
-        print("    An authorized key is already installed on the Hub, or USB setup is disabled.")
+        if e.code == 0x0C:
+            print("    The key format or length was rejected by the Hub (only ssh-ed25519 is supported).")
+        elif e.code == 0x0B:
+            print("    An authorized key is already installed on the Hub, or USB setup is disabled.")
         return 1
     except (RuntimeError, OSError) as e:
         print(f"[-] The Hub did not answer the SSH key request: {e}")

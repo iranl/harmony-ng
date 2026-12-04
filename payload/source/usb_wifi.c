@@ -5,10 +5,12 @@
  * The USB side stays the stock /usr/bin/usbhid (started by the stock boot script): it presents
  * the Hub as the USB HID device the PC tools know (046D:C129) and relays the 64-byte reports
  * to a TCP peer on 127.0.0.1:16716. Stock, that peer was hal, which harmony-ng does not run.
- * This program takes its place, but only for Wi-Fi: it answers the stock file protocol for the
- * one virtual file /sys/wifi/connect (write = set the network, read = the status) and refuses
- * everything else with stock's error answer (no Dropbear upload, no boot trigger, no reset, no
- * firmware). tools/harmony_hid.py provision_wifi() and get_wifi_status() work unchanged.
+ * This program takes its place, for Wi-Fi and initial SSH key setup: it answers the stock file
+ * protocol for /sys/wifi/connect (write = set the network, read = the status) and
+ * /sys/ssh/authorized_keys (write = install an Ed25519 key when no authorized_keys exists, or
+ * replace one installed over USB in the same boot; read = present,0|1) and refuses everything
+ * else with stock's error answer (no Dropbear upload, no boot trigger, no reset, no firmware).
+ * tools/harmony_hid.py provision_wifi() and get_wifi_status() work unchanged.
  *
  * Stream: one connection type byte from usbhid (0x06), then 64-byte frames both ways.
  * Request (primary frame): FF <cmd> <seq> <param count>, then parameters: a type/length byte TL
@@ -285,7 +287,9 @@ static void apply_payload(const char *payload, size_t plen, int overflow) {
     }
 }
 
-/* ---- setting an SSH key (only when none is installed) ---- */
+/* ---- setting an SSH key (only when none is installed, or replacing one set in this boot) ---- */
+
+static int g_ssh_key_from_usb;
 
 static int file_nonempty(const char *path) {
     struct stat st;
@@ -297,6 +301,42 @@ static int ssh_key_present(void) {
     return file_nonempty(wifi_config_path("/home/root/.ssh/authorized_keys", pbuf, sizeof(pbuf))) ||
            file_nonempty(wifi_config_path("/root/.ssh/authorized_keys", pbuf, sizeof(pbuf))) ||
            file_nonempty(wifi_config_path("/etc/dropbear/authorized_keys", pbuf, sizeof(pbuf)));
+}
+
+static int ssh_key_locked(void) {
+    return ssh_key_present() && !g_ssh_key_from_usb;
+}
+
+static int b64_val(unsigned char c) {
+    if (c >= 'A' && c <= 'Z') return c - 'A';
+    if (c >= 'a' && c <= 'z') return c - 'a' + 26;
+    if (c >= '0' && c <= '9') return c - '0' + 52;
+    if (c == '+') return 62;
+    if (c == '/') return 63;
+    return -1;
+}
+
+static int valid_ed25519_b64(const char *s, size_t len) {
+    /* 51-byte Ed25519 blob encodes to exactly 68 base64 chars (68 % 4 == 0, no '=' padding) */
+    if (len != 68) return 0;
+    uint8_t raw[51];
+    size_t out = 0;
+    for (size_t i = 0; i < len; i += 4) {
+        int a = b64_val((unsigned char)s[i]);
+        int b = b64_val((unsigned char)s[i + 1]);
+        int c = b64_val((unsigned char)s[i + 2]);
+        int d = b64_val((unsigned char)s[i + 3]);
+        if (a < 0 || b < 0 || c < 0 || d < 0) return 0;
+        raw[out++] = (uint8_t)((a << 2) | (b >> 4));
+        raw[out++] = (uint8_t)(((b & 0x0F) << 4) | (c >> 2));
+        raw[out++] = (uint8_t)(((c & 0x03) << 6) | d);
+    }
+    static const uint8_t hdr[19] = {
+        0x00, 0x00, 0x00, 0x0b,
+        's', 's', 'h', '-', 'e', 'd', '2', '5', '5', '1', '9',
+        0x00, 0x00, 0x00, 0x20
+    };
+    return memcmp(raw, hdr, sizeof(hdr)) == 0;
 }
 
 static void mkdir_p_0700(const char *dir) {
@@ -314,11 +354,7 @@ static void mkdir_p_0700(const char *dir) {
 }
 
 static int apply_ssh_key(const char *payload, size_t plen, int overflow, uint8_t *err_code) {
-    if (overflow || plen == 0 || plen >= 512) {
-        *err_code = ERR_PARSE;
-        return -1;
-    }
-    if (memchr(payload, '\0', plen) != NULL) {
+    if (overflow || plen == 0 || plen >= 512 || memchr(payload, '\0', plen) != NULL) {
         *err_code = ERR_PARSE;
         return -1;
     }
@@ -332,13 +368,21 @@ static int apply_ssh_key(const char *payload, size_t plen, int overflow, uint8_t
         *err_code = ERR_PARSE;
         return -1;
     }
-    if (strncmp(line, "ssh-ed25519 ", 12) != 0 && strncmp(line, "ssh-rsa ", 8) != 0 &&
-        strncmp(line, "ecdsa-sha2-", 11) != 0) {
-        logmsg("SSH key setup refused: unsupported key format");
+    if (strncmp(line, "ssh-ed25519 ", 12) != 0) {
+        logmsg("SSH key setup refused: only ssh-ed25519 keys are supported");
         *err_code = ERR_PARSE;
         return -1;
     }
-    if (ssh_key_present()) {
+    const char *b64 = line + 12;
+    while (*b64 == ' ' || *b64 == '\t') b64++;
+    const char *end = b64;
+    while (*end && *end != ' ' && *end != '\t') end++;
+    if (!valid_ed25519_b64(b64, (size_t)(end - b64))) {
+        logmsg("SSH key setup refused: invalid ssh-ed25519 public key");
+        *err_code = ERR_PARSE;
+        return -1;
+    }
+    if (ssh_key_locked()) {
         logmsg("SSH key setup refused: authorized_keys already exists");
         *err_code = ERR_NO_FILE;
         return -1;
@@ -346,7 +390,7 @@ static int apply_ssh_key(const char *payload, size_t plen, int overflow, uint8_t
     line[plen++] = '\n';
     line[plen] = '\0';
 
-    char dirbuf[256], keybuf[256], cdir[256], ckey[256];
+    char dirbuf[256], keybuf[256];
     const char *ssh_dir = wifi_config_path("/home/root/.ssh", dirbuf, sizeof(dirbuf));
     const char *key_path = wifi_config_path("/home/root/.ssh/authorized_keys", keybuf, sizeof(keybuf));
     mkdir_p_0700(ssh_dir);
@@ -356,13 +400,7 @@ static int apply_ssh_key(const char *payload, size_t plen, int overflow, uint8_t
         return -1;
     }
     chmod(key_path, 0600);
-
-    const char *cache_dir = wifi_config_path("/cache/kernel6", cdir, sizeof(cdir));
-    struct stat st;
-    if (stat(cache_dir, &st) == 0 && S_ISDIR(st.st_mode)) {
-        const char *cache_key = wifi_config_path("/cache/kernel6/authorized_keys", ckey, sizeof(ckey));
-        if (atomic_file_write_str(cache_key, line) == 0) chmod(cache_key, 0600);
-    }
+    g_ssh_key_from_usb = 1;
     logmsg("SSH key setup over USB: installed authorized_keys");
     return 0;
 }
@@ -458,7 +496,7 @@ static void do_open(struct conn *c, uint8_t seq, const struct param *pv, int n) 
     int rd = memchr(pv[1].data, 'R', pv[1].len) != NULL;
     int wr = memchr(pv[1].data, 'W', pv[1].len) != NULL || memchr(pv[1].data, 'C', pv[1].len) != NULL;
     if (rd == wr) { send_error(c, 0x01, ERR_PARSE); return; }
-    if (is_ssh_key && wr && ssh_key_present()) {
+    if (is_ssh_key && wr && ssh_key_locked()) {
         logmsg("SSH key setup refused: authorized_keys already exists");
         send_error(c, 0x01, ERR_NO_FILE);
         return;
