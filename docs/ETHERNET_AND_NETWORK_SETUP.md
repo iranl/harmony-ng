@@ -57,6 +57,8 @@ The Linux 6.18 Hub system carries these drivers in its root file system (`build/
 
 > [!WARNING]
 > **Use a high-speed (USB 2.0, 480 Mbps) adapter, hub or OTG cable.** On the stock kernel a network adapter at full or low speed (USB 1.1, or behind a USB 1.1 hub as in some OTG cables) froze the Hub as soon as its driver waited for received data. Until this is tested on Linux 6.18, `start_usb_eth.sh` loads no network driver while such a device is on the bus and logs `runs at full or low speed (USB 1.1)`. Check the speed with `cat /sys/bus/usb/devices/*/speed` (`480` is high speed, `12` full speed).
+>
+> **Connecting multiple USB devices (Ethernet + Wi-Fi 5 + USB flash drive)?** Do not use cheap OTG combo hubs (most are 12 Mbps USB 1.1). See the [**USB Devices Compatibility Guide**](USB_DEVICES.md) for using a Micro-USB OTG Y-splitter cable with a standard (preferably powered) USB 2.0/3.0 hub, supported Wi-Fi 5 sticks, flash drives, and Amazon.de hardware links.
 
 | Chipset Family | Example USB IDs | Driver | Notes |
 | :--- | :--- | :--- | :--- |
