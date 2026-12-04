@@ -353,14 +353,10 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
   }
 
   hasDefaultFallbackBinding(actId, btnId) {
-    if (String(actId) === '-1') return false;
-    const acts = this.remoteMapData?.activities;
-    const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
-    if (!isObj(acts)) return false;
-    const defObj = ('-1' in acts) ? (isObj(acts['-1']) ? acts['-1'] : null)
-      : (('default' in acts) ? (isObj(acts.default) ? acts.default : null) : null);
-    const b = defObj?.[btnId];
-    return isObj(b) && b.type !== 'none' && b.action !== 'none';
+    const defObj = this.fallbackActivityEntry();
+    if (!defObj || defObj === this.remoteMapData?.activities?.[actId]) return false;
+    const b = defObj[btnId];
+    return Boolean(b && typeof b === 'object' && !Array.isArray(b) && b.type !== 'none' && b.action !== 'none');
   }
 
   resolveActivityBinding(actId, btnId) {
@@ -369,7 +365,7 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
     if (!isObj(acts)) return { source: 'none', mapping: null };
     if (String(actId) !== '-1') {
       const ownEntry = acts[actId];
-      if (isObj(ownEntry) && Object.hasOwn(ownEntry, btnId)) {
+      if (isObj(ownEntry) && Object.prototype.hasOwnProperty.call(ownEntry, btnId)) {
         const own = ownEntry[btnId];
         if (!isObj(own)) return { source: 'none', mapping: null };
         return { source: 'here', mapping: own };
@@ -629,7 +625,9 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
           this.remoteMapData.activities[actId][this.remoteSelectedBtn] = { type: 'none', action: 'none' };
         } else {
           delete this.remoteMapData.activities[actId][this.remoteSelectedBtn];
-          if (!Object.keys(this.remoteMapData.activities[actId]).length) delete this.remoteMapData.activities[actId];
+          if (!Object.keys(this.remoteMapData.activities[actId]).length && actId !== '-1' && actId !== 'default') {
+            delete this.remoteMapData.activities[actId];
+          }
         }
       } else {
         this.remoteMapData.activities[actId][this.remoteSelectedBtn] = mapObj;
@@ -654,7 +652,9 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
         this.remoteMapData.activities[actId][this.remoteSelectedBtn] = { type: 'none', action: 'none' };
       } else if (this.remoteMapData.activities?.[actId]) {
         delete this.remoteMapData.activities[actId][this.remoteSelectedBtn];
-        if (!Object.keys(this.remoteMapData.activities[actId]).length) delete this.remoteMapData.activities[actId];
+        if (!Object.keys(this.remoteMapData.activities[actId]).length && actId !== '-1' && actId !== 'default') {
+          delete this.remoteMapData.activities[actId];
+        }
       }
     }
     this.selectRemoteButton(this.remoteSelectedBtn, false);

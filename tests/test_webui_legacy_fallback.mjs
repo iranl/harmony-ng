@@ -127,20 +127,61 @@ await t.check('clearing without a "-1"/"default" fallback deletes the entry and 
   root.remove();
 });
 
-await t.check('clearing in "-1" deletes the "-1" binding', async () => {
+await t.check('clearing in "-1" keeps "-1": {} so another entry does not take over', async () => {
   const { root, hotspot } = makeEditorDom();
   const app = makeApp({
     activities: {
       '-1': { Ha3: { type: 'command', action: 'device_cmd', deviceId: '42', command: 'Toggle' } },
+      '5': { VolumeUp: { type: 'command', action: 'device_cmd', deviceId: '42', command: 'VolUp' } },
     },
     devices: {},
   });
   app.remoteSelectedActivityId = '-1';
   app.selectRemoteButton('Ha3', false);
   app.clearRemoteMapping();
-  assert.equal(app.remoteMapData.activities['-1'], undefined);
+  assert.deepEqual(app.remoteMapData.activities['-1'], {});
   assert.equal(hotspot.classList.contains('mapped'), false);
   root.remove();
+});
+
+await t.check('clearing a key inherited from "default" or sole activity writes "none" override', async () => {
+  for (const fallbackKey of ['default', '5']) {
+    const { root, hotspot } = makeEditorDom();
+    const app = makeApp({
+      activities: {
+        [fallbackKey]: { Ha3: { type: 'command', action: 'device_cmd', deviceId: '42', command: 'Toggle' } },
+      },
+      devices: {},
+    });
+    app.remoteSelectedActivityId = '6';
+    app.selectRemoteButton('Ha3', false);
+    app.updateRemoteButtonStates();
+    assert.equal(hotspot.classList.contains('mapped'), true);
+    app.clearRemoteMapping();
+    assert.deepEqual(app.remoteMapData.activities['6'].Ha3, { type: 'none', action: 'none' });
+    assert.equal(hotspot.classList.contains('mapped'), false);
+    root.remove();
+  }
+});
+
+await t.check('clearing in "-1" when inherited from "default" or sole activity writes "none" override', async () => {
+  for (const fallbackKey of ['default', '5']) {
+    const { root, hotspot } = makeEditorDom();
+    const app = makeApp({
+      activities: {
+        [fallbackKey]: { Ha3: { type: 'command', action: 'device_cmd', deviceId: '42', command: 'Toggle' } },
+      },
+      devices: {},
+    });
+    app.remoteSelectedActivityId = '-1';
+    app.selectRemoteButton('Ha3', false);
+    app.updateRemoteButtonStates();
+    assert.equal(hotspot.classList.contains('mapped'), true);
+    app.clearRemoteMapping();
+    assert.deepEqual(app.remoteMapData.activities['-1'].Ha3, { type: 'none', action: 'none' });
+    assert.equal(hotspot.classList.contains('mapped'), false);
+    root.remove();
+  }
 });
 
 t.finish();

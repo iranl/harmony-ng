@@ -278,8 +278,10 @@ export function createButtonEditor() {
     const entry = (map[kind][ctxId()] = map[kind][ctxId()] || {});
     if (binding) entry[keyId] = binding;
     else delete entry[keyId];
-    // An empty entry would count as an activity entry for the Hub's fallback (and bind nothing)
-    if (!Object.keys(entry).length) delete map[kind][ctxId()];
+    // Keep "-1" and "default" when empty so Hub lookup stops there instead of falling back further
+    if (!Object.keys(entry).length && (kind !== 'activities' || (ctxId() !== '-1' && ctxId() !== 'default'))) {
+      delete map[kind][ctxId()];
+    }
     dirty = true;
     refresh();
   }
