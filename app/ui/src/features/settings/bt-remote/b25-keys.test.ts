@@ -11,19 +11,16 @@ describe('B25_KEYS', () => {
   });
 
   it('names each key as hub_btstack reports it', () => {
-    // parse_button() turns the remote's reports into these names, which the map file keys.
+    // Its tables turn the remote's reports into these names, which the map file keys. They name
+    // other remotes' keys too (a Homatics BIG's), which this picture does not have.
     const source = readFileSync(
       resolve(process.cwd(), '../../payload/source/hub_btstack/bt_remote.c'),
       'utf8',
     );
-    const parser = source.slice(
-      source.indexOf('parse_button('),
-      source.indexOf('trigger_http_post'),
+    const reported = [...source.matchAll(/case 0x[0-9A-F]+: return "([a-z0-9_]+)";/g)].map(
+      (match) => match[1],
     );
-    const reported = new Set(
-      [...parser.matchAll(/return "([a-z0-9_]+)";/g)].map((match) => match[1]),
-    );
-    expect([...reported].sort()).toEqual(B25_KEYS.map((key) => key.id).sort());
+    expect(reported).toEqual(expect.arrayContaining(B25_KEYS.map((key) => key.id)));
   });
 
   it('keeps every key inside the picture', () => {

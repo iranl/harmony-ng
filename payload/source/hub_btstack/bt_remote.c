@@ -32,6 +32,25 @@ static uint64_t get_time_monotonic_ms(void) {
 static uint64_t g_remote_btn_down_ms = 0;
 static uint64_t g_remote_btn_last_repeat_ms = 0;
 
+/* Holds while a key is down. hub_daemon's IR player takes a hold as the heartbeat of a held key
+ * and ends the key when none comes for HW_IR_HOLD_DEADLINE_MS, as it does for an RF remote. A
+ * remote that sends its report again while the key is down gives the holds by its repeats. One
+ * that sends only the press and the release (the Homatics BIG does) gets them from this timer:
+ * REMOTE_HOLD_FIRST_MS after the press, then every REMOTE_HOLD_EVERY_MS, until the release or
+ * the remote's own first repeat. */
+#define REMOTE_HOLD_FIRST_MS 350
+#define REMOTE_HOLD_EVERY_MS 140
+static btstack_timer_source_t g_remote_hold_timer;
+static bool g_remote_hold_timer_active = false;
+static bool g_remote_btn_repeats = false; /* the remote repeats the key down: its repeats give the holds */
+
+/* The HIDS client (handle_gatt_client_event) reports every key while it is connected. The plain
+ * notification listener hears the same notifications then, and BTstack builds both events in the
+ * same buffer: the listener comes second and reads a length the HIDS client's event overwrote
+ * (the report ID times 256). The HIDS client is connected after a new pairing only; after a
+ * reconnection with the stored bond the listener is the only one. */
+static bool g_remote_hids_connected = false;
+
 const char *parse_button(const uint8_t *data, uint16_t len) {
     if (len < 1) return NULL;
 
@@ -119,6 +138,9 @@ const char *parse_button(const uint8_t *data, uint16_t len) {
         case 0x0096: return "settings";
         case 0x0221: return "assistant";
         case 0x022A: return "watchlist";
+        case 0x009F: return "settings"; /* the Homatics BIG's gear key */
+        case 0x0187: return "tv";       /* the Homatics BIG's TV key */
+        case 0x019C: return "profile";  /* the Homatics BIG's profile key */
         default: return NULL;
     }
 }
@@ -321,11 +343,70 @@ static void remote_wake_grace_timeout_handler(btstack_timer_source_t *ts) {
     hub_bt_log_debug("Remote wake grace window closed; full hold-mode active");
 }
 
+static void remote_hold_timer_stop(void) {
+    if (g_remote_hold_timer_active) {
+        btstack_run_loop_remove_timer(&g_remote_hold_timer);
+        g_remote_hold_timer_active = false;
+    }
+}
+
+static void remote_hold_timeout_handler(btstack_timer_source_t *ts);
+
+static void remote_hold_timer_start(uint32_t ms) {
+    remote_hold_timer_stop();
+    btstack_run_loop_set_timer_handler(&g_remote_hold_timer, remote_hold_timeout_handler);
+    btstack_run_loop_set_timer(&g_remote_hold_timer, ms);
+    btstack_run_loop_add_timer(&g_remote_hold_timer);
+    g_remote_hold_timer_active = true;
+}
+
+static void remote_hold_timeout_handler(btstack_timer_source_t *ts) {
+    UNUSED(ts);
+    g_remote_hold_timer_active = false;
+    if (!g_active_remote_btn[0] || g_remote_btn_repeats) return;
+    g_remote_btn_last_repeat_ms = get_time_monotonic_ms();
+    dispatch_button_event(g_active_remote_btn, 2 /* hold */);
+    remote_hold_timer_start(REMOTE_HOLD_EVERY_MS);
+}
+
+static void remote_watchdog_timeout_handler(btstack_timer_source_t *ts);
+
+static void remote_watchdog_arm(void) {
+    if (g_remote_watchdog_active) {
+        btstack_run_loop_remove_timer(&g_remote_watchdog_timer);
+    }
+    btstack_run_loop_set_timer_handler(&g_remote_watchdog_timer, remote_watchdog_timeout_handler);
+    btstack_run_loop_set_timer(&g_remote_watchdog_timer, 10000);
+    btstack_run_loop_add_timer(&g_remote_watchdog_timer);
+    g_remote_watchdog_active = true;
+}
+
+/* The key is up (a release report), or the link that would bring its release is gone */
+static void remote_key_up(void) {
+    if (g_remote_watchdog_active) {
+        btstack_run_loop_remove_timer(&g_remote_watchdog_timer);
+        g_remote_watchdog_active = false;
+    }
+    remote_hold_timer_stop();
+    g_remote_btn_down_ms = 0;
+    g_remote_btn_last_repeat_ms = 0;
+    g_remote_btn_repeats = false;
+    if (g_active_remote_btn[0]) {
+        dispatch_button_event(g_active_remote_btn, 0 /* release */);
+        g_active_remote_btn[0] = 0;
+    } else {
+        send_host_release_all();
+    }
+}
+
 static void remote_watchdog_timeout_handler(btstack_timer_source_t *ts) {
     UNUSED(ts);
+    g_remote_watchdog_active = false;
+    remote_hold_timer_stop();
     g_remote_wake_grace_active = false;
     g_remote_btn_down_ms = 0;
     g_remote_btn_last_repeat_ms = 0;
+    g_remote_btn_repeats = false;
     if (g_active_remote_btn[0]) {
         char msg[128];
         snprintf(msg, sizeof(msg), "Remote hold watchdog expired (auto-release): %s", g_active_remote_btn);
@@ -698,6 +779,60 @@ void dispatch_button(const char *btn) {
     dispatch_button_event(btn, 1);
 }
 
+/* Writes a report to the Bluetooth log while BT_DEBUG_FLAG exists */
+static void remote_log_report(const char *what, const uint8_t *val, uint16_t len) {
+    if (access(BT_DEBUG_FLAG, F_OK) != 0) return;
+    char hex_buf[128];
+    int hpos = snprintf(hex_buf, sizeof(hex_buf), "%s len=%u: ", what, len);
+    for (uint16_t i = 0; i < len && i < 16; i++) {
+        hpos += snprintf(hex_buf + hpos, sizeof(hex_buf) - hpos, "%02X ", val[i]);
+    }
+    log_msg(hex_buf);
+}
+
+/* One input report of the remote, from the HIDS client or the notification listener: a release,
+ * a key down, or the key that is down already again (the remote's repeat) */
+static void remote_report(const uint8_t *val, uint16_t len) {
+    if (is_remote_release_packet(val, len)) {
+        remote_key_up();
+        return;
+    }
+
+    const char *btn = parse_button(val, len);
+    if (!btn) return;
+    if (app_state != APP_READY) {
+        app_state = APP_READY;
+        bt_listen_remote_ready();
+        update_status("ready");
+    }
+    if (g_active_remote_btn[0] && strcmp(g_active_remote_btn, btn) == 0) {
+        /* the remote repeats: its repeats give the holds from now on */
+        g_remote_btn_repeats = true;
+        remote_hold_timer_stop();
+        remote_watchdog_arm();
+
+        uint64_t now = get_time_monotonic_ms();
+        if (now >= g_remote_btn_down_ms + REMOTE_HOLD_FIRST_MS && now >= g_remote_btn_last_repeat_ms + REMOTE_HOLD_EVERY_MS) {
+            g_remote_btn_last_repeat_ms = now;
+            dispatch_button_event(btn, 2 /* hold/repeat */);
+        }
+        return;
+    }
+    if (g_active_remote_btn[0]) {
+        dispatch_button_event(g_active_remote_btn, 0);
+        g_active_remote_btn[0] = 0;
+    }
+    remote_hold_timer_stop();
+    strncpy(g_active_remote_btn, btn, sizeof(g_active_remote_btn) - 1);
+    g_remote_btn_down_ms = get_time_monotonic_ms();
+    g_remote_btn_last_repeat_ms = g_remote_btn_down_ms;
+    g_remote_btn_repeats = false;
+    dispatch_button_event(btn, 1 /* press */);
+    remote_watchdog_arm();
+    /* a woken remote's first press is a tap (as for a Bluetooth host): no holds of its own */
+    if (!g_remote_wake_grace_active) remote_hold_timer_start(REMOTE_HOLD_FIRST_MS);
+}
+
 void handle_gatt_notification_event(uint8_t packet_type, uint16_t channel, uint8_t *packet, uint16_t size) {
     UNUSED(channel);
     UNUSED(size);
@@ -710,75 +845,15 @@ void handle_gatt_notification_event(uint8_t packet_type, uint16_t channel, uint8
      * peer without a bond. */
     if (app_state != APP_READY && app_state != APP_W4_HIDS) return;
 
+    /* the HIDS client has this report already, and the length read here is not the report's */
+    if (g_remote_hids_connected) return;
+
     uint16_t val_len = gatt_event_notification_get_value_length(packet);
     const uint8_t *val = gatt_event_notification_get_value(packet);
     if (!val || val_len == 0) return;
 
-    if (access(BT_DEBUG_FLAG, F_OK) == 0) {
-        char hex_buf[128];
-        int hpos = snprintf(hex_buf, sizeof(hex_buf), "GATT notify len=%u: ", val_len);
-        for (uint16_t i = 0; i < val_len && i < 16; i++) {
-            hpos += snprintf(hex_buf + hpos, sizeof(hex_buf) - hpos, "%02X ", val[i]);
-        }
-        log_msg(hex_buf);
-    }
-
-    if (is_remote_release_packet(val, val_len)) {
-        if (g_remote_watchdog_active) {
-            btstack_run_loop_remove_timer(&g_remote_watchdog_timer);
-            g_remote_watchdog_active = false;
-        }
-        g_remote_btn_down_ms = 0;
-        g_remote_btn_last_repeat_ms = 0;
-        if (g_active_remote_btn[0]) {
-            dispatch_button_event(g_active_remote_btn, 0 /* release */);
-            g_active_remote_btn[0] = 0;
-        } else {
-            send_host_release_all();
-        }
-        return;
-    }
-
-    const char *btn = parse_button(val, val_len);
-    if (btn) {
-        if (app_state != APP_READY) {
-            app_state = APP_READY;
-            bt_listen_remote_ready();
-            update_status("ready");
-        }
-        if (g_active_remote_btn[0] && strcmp(g_active_remote_btn, btn) == 0) {
-            if (g_remote_watchdog_active) {
-                btstack_run_loop_remove_timer(&g_remote_watchdog_timer);
-            }
-            btstack_run_loop_set_timer_handler(&g_remote_watchdog_timer, remote_watchdog_timeout_handler);
-            btstack_run_loop_set_timer(&g_remote_watchdog_timer, 10000);
-            btstack_run_loop_add_timer(&g_remote_watchdog_timer);
-            g_remote_watchdog_active = true;
-
-            uint64_t now = get_time_monotonic_ms();
-            if (now >= g_remote_btn_down_ms + 350 && now >= g_remote_btn_last_repeat_ms + 140) {
-                g_remote_btn_last_repeat_ms = now;
-                dispatch_button_event(btn, 2 /* hold/repeat */);
-            }
-            return;
-        }
-        if (g_active_remote_btn[0]) {
-            dispatch_button_event(g_active_remote_btn, 0);
-            g_active_remote_btn[0] = 0;
-        }
-        strncpy(g_active_remote_btn, btn, sizeof(g_active_remote_btn) - 1);
-        g_remote_btn_down_ms = get_time_monotonic_ms();
-        g_remote_btn_last_repeat_ms = g_remote_btn_down_ms;
-        dispatch_button_event(btn, 1 /* press */);
-
-        if (g_remote_watchdog_active) {
-            btstack_run_loop_remove_timer(&g_remote_watchdog_timer);
-        }
-        btstack_run_loop_set_timer_handler(&g_remote_watchdog_timer, remote_watchdog_timeout_handler);
-        btstack_run_loop_set_timer(&g_remote_watchdog_timer, 10000);
-        btstack_run_loop_add_timer(&g_remote_watchdog_timer);
-        g_remote_watchdog_active = true;
-    }
+    remote_log_report("GATT notify", val, val_len);
+    remote_report(val, val_len);
 }
 
 void handle_gatt_client_event(uint8_t packet_type, uint16_t channel, uint8_t *packet, uint16_t size) {
@@ -793,6 +868,7 @@ void handle_gatt_client_event(uint8_t packet_type, uint16_t channel, uint8_t *pa
             uint8_t status = gattservice_subevent_hid_service_connected_get_status(packet);
             if (status == ERROR_CODE_SUCCESS) {
                 log_msg("HIDS client connected successfully");
+                g_remote_hids_connected = true;
                 g_remote_wake_grace_active = true;
                 btstack_run_loop_remove_timer(&g_remote_wake_grace_timer);
                 btstack_run_loop_set_timer_handler(&g_remote_wake_grace_timer, remote_wake_grace_timeout_handler);
@@ -813,18 +889,10 @@ void handle_gatt_client_event(uint8_t packet_type, uint16_t channel, uint8_t *pa
         }
         case GATTSERVICE_SUBEVENT_HID_SERVICE_DISCONNECTED:
             log_msg("HIDS client disconnected");
+            g_remote_hids_connected = false;
             g_remote_wake_grace_active = true;
             btstack_run_loop_remove_timer(&g_remote_wake_grace_timer);
-            if (g_remote_watchdog_active) {
-                btstack_run_loop_remove_timer(&g_remote_watchdog_timer);
-                g_remote_watchdog_active = false;
-            }
-            if (g_active_remote_btn[0]) {
-                dispatch_button_event(g_active_remote_btn, 0);
-                g_active_remote_btn[0] = 0;
-            } else {
-                send_host_release_all();
-            }
+            remote_key_up();
             app_state = APP_IDLE;
             update_status("disconnected");
             schedule_reconnect(1000);
@@ -833,38 +901,8 @@ void handle_gatt_client_event(uint8_t packet_type, uint16_t channel, uint8_t *pa
         case GATTSERVICE_SUBEVENT_HID_REPORT: {
             const uint8_t *report = gattservice_subevent_hid_report_get_report(packet);
             uint16_t report_len = gattservice_subevent_hid_report_get_report_len(packet);
-            if (access(BT_DEBUG_FLAG, F_OK) == 0) {
-                char hex_buf[128];
-                int hpos = snprintf(hex_buf, sizeof(hex_buf), "HID report len=%u: ", report_len);
-                for (uint16_t i = 0; i < report_len && i < 16; i++) {
-                    hpos += snprintf(hex_buf + hpos, sizeof(hex_buf) - hpos, "%02X ", report[i]);
-                }
-                log_msg(hex_buf);
-            }
-
-            if (is_remote_release_packet(report, report_len)) {
-                if (g_remote_watchdog_active) {
-                    btstack_run_loop_remove_timer(&g_remote_watchdog_timer);
-                    g_remote_watchdog_active = false;
-                }
-                if (g_active_remote_btn[0]) {
-                    dispatch_button_event(g_active_remote_btn, 0 /* release */);
-                    g_active_remote_btn[0] = 0;
-                } else {
-                    send_host_release_all();
-                }
-                break;
-            }
-
-            const char *btn = parse_button(report, report_len);
-            if (btn) {
-                if (g_active_remote_btn[0]) {
-                    dispatch_button_event(g_active_remote_btn, 0);
-                    g_active_remote_btn[0] = 0;
-                }
-                strncpy(g_active_remote_btn, btn, sizeof(g_active_remote_btn) - 1);
-                dispatch_button(btn);
-            }
+            remote_log_report("HID report", report, report_len);
+            remote_report(report, report_len);
             break;
         }
         default:
@@ -873,16 +911,8 @@ void handle_gatt_client_event(uint8_t packet_type, uint16_t channel, uint8_t *pa
 }
 
 void bt_remote_on_disconnect(void) {
+    g_remote_hids_connected = false;
     g_remote_wake_grace_active = true;
     btstack_run_loop_remove_timer(&g_remote_wake_grace_timer);
-    if (g_remote_watchdog_active) {
-        btstack_run_loop_remove_timer(&g_remote_watchdog_timer);
-        g_remote_watchdog_active = false;
-    }
-    if (g_active_remote_btn[0]) {
-        dispatch_button_event(g_active_remote_btn, 0);
-        g_active_remote_btn[0] = 0;
-    } else {
-        send_host_release_all();
-    }
+    remote_key_up();
 }
