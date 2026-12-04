@@ -275,11 +275,14 @@ export function createButtonEditor() {
   function setBinding(keyId, binding) {
     const kind = ctxKind() === 'd' ? 'devices' : 'activities';
     map[kind] = map[kind] || {};
+    const hadEntry = Object.prototype.hasOwnProperty.call(map[kind], ctxId());
+    if (!binding && !hadEntry) return;
     const entry = (map[kind][ctxId()] = map[kind][ctxId()] || {});
     if (binding) entry[keyId] = binding;
     else delete entry[keyId];
-    // Keep "-1" and "default" when empty so Hub lookup stops there instead of falling back further
-    if (!Object.keys(entry).length && (kind !== 'activities' || (ctxId() !== '-1' && ctxId() !== 'default'))) {
+    // Keep "-1" and "default" when empty only if they existed before, so clearing the last key
+    // keeps stopping fallback while reverting an unstored edit leaves no empty "-1" behind.
+    if (!Object.keys(entry).length && (!hadEntry || kind !== 'activities' || (ctxId() !== '-1' && ctxId() !== 'default'))) {
       delete map[kind][ctxId()];
     }
     dirty = true;

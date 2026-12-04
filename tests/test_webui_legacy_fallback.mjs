@@ -144,12 +144,15 @@ await t.check('clearing in "-1" keeps "-1": {} so another entry does not take ov
   root.remove();
 });
 
-await t.check('clearing a key inherited from "default" or sole activity writes "none" override', async () => {
+await t.check('clearing a key inherited from "default" or sole activity writes "none" override and preserves other keys', async () => {
   for (const fallbackKey of ['default', '5']) {
     const { root, hotspot } = makeEditorDom();
     const app = makeApp({
       activities: {
-        [fallbackKey]: { Ha3: { type: 'command', action: 'device_cmd', deviceId: '42', command: 'Toggle' } },
+        [fallbackKey]: {
+          Ha3: { type: 'command', action: 'device_cmd', deviceId: '42', command: 'Toggle' },
+          VolumeUp: { type: 'command', action: 'device_cmd', deviceId: '42', command: 'VolUp' },
+        },
       },
       devices: {},
     });
@@ -160,16 +163,21 @@ await t.check('clearing a key inherited from "default" or sole activity writes "
     app.clearRemoteMapping();
     assert.deepEqual(app.remoteMapData.activities['6'].Ha3, { type: 'none', action: 'none' });
     assert.equal(hotspot.classList.contains('mapped'), false);
+    assert.equal(app.resolveActivityBinding('6', 'VolumeUp').mapping?.command, 'VolUp');
+    assert.equal(app.resolveActivityBinding('-1', 'Ha3').mapping?.command, 'Toggle');
     root.remove();
   }
 });
 
-await t.check('clearing in "-1" when inherited from "default" or sole activity writes "none" override', async () => {
+await t.check('clearing in "-1" when inherited from "default" or sole activity promotes other keys and deletes only that key', async () => {
   for (const fallbackKey of ['default', '5']) {
     const { root, hotspot } = makeEditorDom();
     const app = makeApp({
       activities: {
-        [fallbackKey]: { Ha3: { type: 'command', action: 'device_cmd', deviceId: '42', command: 'Toggle' } },
+        [fallbackKey]: {
+          Ha3: { type: 'command', action: 'device_cmd', deviceId: '42', command: 'Toggle' },
+          VolumeUp: { type: 'command', action: 'device_cmd', deviceId: '42', command: 'VolUp' },
+        },
       },
       devices: {},
     });
@@ -178,10 +186,47 @@ await t.check('clearing in "-1" when inherited from "default" or sole activity w
     app.updateRemoteButtonStates();
     assert.equal(hotspot.classList.contains('mapped'), true);
     app.clearRemoteMapping();
-    assert.deepEqual(app.remoteMapData.activities['-1'].Ha3, { type: 'none', action: 'none' });
+    assert.equal(app.remoteMapData.activities['-1'].Ha3, undefined);
+    assert.equal(app.remoteMapData.activities['-1'].VolumeUp?.command, 'VolUp');
     assert.equal(hotspot.classList.contains('mapped'), false);
+    assert.equal(app.resolveActivityBinding('6', 'VolumeUp').mapping?.command, 'VolUp');
+    assert.equal(app.resolveActivityBinding(fallbackKey, 'Ha3').mapping?.command, 'Toggle');
     root.remove();
   }
+});
+
+await t.check('Apply None on a free key in "-1" leaves a sole-activity map unchanged', async () => {
+  const { root, typeSel } = makeEditorDom();
+  const app = makeApp({
+    activities: {
+      '5': { Play: { type: 'command', action: 'device_cmd', deviceId: '42', command: 'Play' } },
+    },
+    devices: {},
+  });
+  app.remoteSelectedActivityId = '-1';
+  app.selectRemoteButton('Stop', false);
+  typeSel.value = 'none';
+  app.applyRemoteMapping();
+  assert.equal(app.remoteMapData.activities['-1'], undefined);
+  assert.equal(app.resolveActivityBinding('6', 'Play').mapping?.command, 'Play');
+  root.remove();
+});
+
+await t.check('clearing the last own key in one of two activities does not let the other take over', async () => {
+  const { root } = makeEditorDom();
+  const app = makeApp({
+    activities: {
+      '5': { Ha3: { type: 'command', action: 'device_cmd', deviceId: '42', command: 'A' } },
+      '6': { Ha3: { type: 'command', action: 'device_cmd', deviceId: '42', command: 'B' } },
+    },
+    devices: {},
+  });
+  app.remoteSelectedActivityId = '6';
+  app.selectRemoteButton('Ha3', false);
+  app.clearRemoteMapping();
+  assert.deepEqual(app.remoteMapData.activities['6'].Ha3, { type: 'none', action: 'none' });
+  assert.equal(app.resolveActivityBinding('-1', 'Ha3').mapping?.command, 'A');
+  root.remove();
 });
 
 t.finish();
