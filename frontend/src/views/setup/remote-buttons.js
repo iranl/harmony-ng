@@ -493,6 +493,23 @@ export function createButtonEditor() {
     text: t('revert', 'Revert'),
     onclick: () => load(slot),
   });
+  const clearBtn = h('button', {
+    className: 'btn btn-danger btn-sm',
+    text: t('clear_remote_map_btn', 'Clear Map'),
+    onclick: async () => {
+      const ok = await confirm.ask({
+        title: t('clear_remote_mappings', 'Clear Remote Mappings'),
+        message: t('clear_slot_mappings_confirm', 'Clear all button mappings of Remote Slot {slot}? The Hub keeps its map until you save; Revert brings it back.', { slot }),
+        danger: true,
+      });
+      if (!ok) return;
+      // Only the draft: Save to Hub writes it, Revert brings the Hub's map back
+      map = { activities: {}, devices: {} };
+      dirty = true;
+      refresh();
+      showScreen();
+    },
+  });
   const copyFrom = h('select', {
     className: 'form-select',
     'aria-label': t('copy_from', 'Copy from'),
@@ -907,7 +924,7 @@ export function createButtonEditor() {
   const element = h('div', { className: 'card' }, [
     h('div', { className: 'card-header' }, [
       title,
-      h('div', { style: { display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' } }, [dirtyBadge, copyFrom, copyBtn, revertBtn, saveBtn]),
+      h('div', { style: { display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' } }, [dirtyBadge, copyFrom, copyBtn, revertBtn, clearBtn, saveBtn]),
     ]),
     h('label', { className: 'eb-field eb-ctx' }, [h('span', { text: t('bindings_for', 'Bindings for') }), ctxSelect]),
     h('div', { className: 'eb-layout' }, [

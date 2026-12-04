@@ -5,6 +5,7 @@
 #include "bt_hid_queue.h"
 #include "bt_pairing.h"
 #include "bt_ps3.h"
+#include "bt_pages.h"
 
 btstack_timer_source_t g_host_key_release_timer;
 
@@ -141,6 +142,48 @@ static bool cid_connected(uint16_t cid) {
     return false;
 }
 
+/* The pages (BT_PAGE_*) of the host on this channel, else the target's */
+static uint8_t pages_for_cid(uint16_t cid) {
+    for (int i = 0; cid && i < MAX_HOST_CONNS; i++) {
+        if (g_hosts[i].hid_cid == cid) return host_pages_effective(&g_hosts[i]);
+    }
+    return target_host_pages();
+}
+
+/* A key or report the target host's pages have no place for: the first one per host is logged
+ * at the normal level (why a key does nothing), the others only with debug logging */
+static bool s_drop_noted[MAX_HOST_CONNS];
+void bt_pages_note_drop(const char *msg) {
+    int i = g_active_host_idx;
+    if (i < 0 || i >= MAX_HOST_CONNS) {
+        /* no chosen target ("Auto"): the host the report would have gone to */
+        uint16_t cid = get_target_host_hid_cid();
+        i = -1;
+        for (int k = 0; cid && k < MAX_HOST_CONNS; k++) {
+            if (g_hosts[k].hid_cid == cid) i = k;
+        }
+    }
+    if (i >= 0 && i < MAX_HOST_CONNS && !s_drop_noted[i]) {
+        s_drop_noted[i] = true;
+        char line[160];
+        snprintf(line, sizeof(line), "%s (more are logged with debug logging only)", msg);
+        log_msg(line);
+        return;
+    }
+    hub_bt_log_debug(msg);
+}
+
+/* A raw report (a1 <id> ...) of a page the target host gets: keyboard 1, consumer 2, mouse 3 */
+bool bt_pages_report_ok(const uint8_t *r, int len) {
+    if (len < 2 || r[0] != 0xa1 || target_host_profile() == BT_PROFILE_PS3) return true;
+    uint8_t page = r[1] == 0x01 ? BT_PAGE_KBD : r[1] == 0x02 ? BT_PAGE_MEDIA : r[1] == 0x03 ? BT_PAGE_MOUSE : 0;
+    if (!page || (target_host_pages() & page)) return true;
+    char msg[96];
+    snprintf(msg, sizeof(msg), "Report ID %u dropped: the target host does not get that page", r[1]);
+    bt_pages_note_drop(msg);
+    return false;
+}
+
 /* Where a release belongs: the channel of the pending press while it is up, else the target */
 static uint16_t release_cid(void) {
     if (cid_connected(g_host_pending_cid)) return g_host_pending_cid;
@@ -222,11 +265,18 @@ void send_host_release_all(void) {
         uint8_t release[PS3_REPORT_LEN];
         ps3_report(NULL, release);
         bt_hid_send_report(cid, release, sizeof(release));
+    } else if (prev_type != 1 && !(pages_for_cid(cid) & BT_PAGE_KBD)) {
+        /* a host without the keyboard page: only its consumer release means something. A key
+         * pressed as a keyboard key (type 1) before its page went off gets the keyboard release. */
+        if (pages_for_cid(cid) & BT_PAGE_MEDIA) {
+            uint8_t crelease[4] = {0xa1, 0x02, 0, 0};
+            bt_hid_send_report(cid, crelease, sizeof(crelease));
+        }
     } else {
         /* keyboard (type 1), or unknown: keyboard release now, consumer release 20 ms later */
         uint8_t release[10] = {0xa1, 0x01, 0, 0, 0, 0, 0, 0, 0, 0};
         bt_hid_send_report(cid, release, sizeof(release));
-        if (prev_type != 1) {
+        if (prev_type != 1 && (pages_for_cid(cid) & BT_PAGE_MEDIA)) {
             s_crelease_cid = cid;
             btstack_run_loop_remove_timer(&g_host_crelease_timer);
             btstack_run_loop_set_timer_handler(&g_host_crelease_timer, host_crelease_timer_handler);
@@ -271,6 +321,10 @@ static void host_link_down(const char *wake_key) {
 #define HOST_KEY_HOLD_MAX_MS 10000
 
 void send_host_mouse_report(uint8_t buttons, int8_t dx, int8_t dy, int8_t wheel) {
+    if (!(target_host_pages() & BT_PAGE_MOUSE)) {
+        hub_bt_log_debug("Mouse report dropped: the target host has no mouse page");
+        return;
+    }
     uint16_t cid = get_target_host_hid_cid();
     if (cid == 0) {
         if (g_active_host_idx == BT_HOST_IDX_NONE) return;
@@ -303,6 +357,10 @@ void send_host_mouse_report(uint8_t buttons, int8_t dx, int8_t dy, int8_t wheel)
 void send_host_mouse_click(uint8_t button) {
     uint16_t cid = get_target_host_hid_cid();
     if (cid == 0) return;
+    if (!(target_host_pages() & BT_PAGE_MOUSE)) {
+        hub_bt_log_debug("Mouse click dropped: the target host has no mouse page");
+        return;
+    }
     if (g_host_pending_release_type != 0) {
         btstack_run_loop_remove_timer(&g_host_key_release_timer);
         host_key_release_timer_handler(NULL);
@@ -375,6 +433,19 @@ void send_host_keyboard_report(uint8_t modifier, uint8_t keycode) {
         ps3_translated(ps3_key_from_keyboard(keycode), "keyboard usage", keycode);
         return;
     }
+    uint8_t pages = target_host_pages();
+    if (!(pages & BT_PAGE_KBD)) {
+        /* no keyboard page: the media key of the same meaning, if the host has that page */
+        uint16_t usage = (pages & BT_PAGE_MEDIA) ? bt_pages_kbd_to_consumer(keycode) : 0;
+        if (usage) {
+            send_host_consumer_report(usage);
+            return;
+        }
+        char msg[96];
+        snprintf(msg, sizeof(msg), "Keyboard usage 0x%02x dropped: the target host has no keyboard page", keycode);
+        bt_pages_note_drop(msg);
+        return;
+    }
     uint16_t cid = get_target_host_hid_cid();
     if (cid == 0) {
         char wake[24];
@@ -398,6 +469,19 @@ void send_host_keyboard_report(uint8_t modifier, uint8_t keycode) {
 void send_host_consumer_report(uint16_t usage_id) {
     if (target_host_profile() == BT_PROFILE_PS3) {
         ps3_translated(ps3_key_from_consumer(usage_id), "consumer usage", usage_id);
+        return;
+    }
+    uint8_t pages = target_host_pages();
+    if (!(pages & BT_PAGE_MEDIA)) {
+        /* no media page: the keyboard key of the same meaning, if the host has that page */
+        uint8_t keycode = (pages & BT_PAGE_KBD) ? bt_pages_consumer_to_kbd(usage_id) : 0;
+        if (keycode) {
+            send_host_keyboard_report(0, keycode);
+            return;
+        }
+        char msg[96];
+        snprintf(msg, sizeof(msg), "Consumer usage 0x%04x dropped: the target host has no media page", usage_id);
+        bt_pages_note_drop(msg);
         return;
     }
     uint16_t cid = get_target_host_hid_cid();

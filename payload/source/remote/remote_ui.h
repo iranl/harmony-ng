@@ -30,6 +30,7 @@ typedef struct {
     int update_x, update_w;
     int nav_x, nav_w;
     int link_x, link_w;
+    int sleep_x;          /* the sleep timer icon while a timer runs, else -1 */
     link_quality_t link;
 } header_layout_t;
 
@@ -38,6 +39,16 @@ void render_frame(void);
 void render_screen(void);
 void render_header(void);
 void header_layout(header_layout_t *l);
+/* Page dots in the middle of the status bar: the pages of the running activity a swipe moves
+ * between (its commands, then its number pad), as the carousel home's dots */
+#define PAGE_DOT_SIZE  6
+#define PAGE_DOT_PITCH 10
+/* How many such pages there are (0 on any other screen, over Help or the Sleep Timer, or with no
+ * activity running) and, in *current, the one shown (0 the commands, 1 the number pad) */
+int activity_pages(int *current);
+/* Where the first dot goes, -1 when the status bar has no room left for them */
+int page_dots_x(const header_layout_t *l, int pages);
+void render_activity_page_dots(const header_layout_t *l);
 void render_key_hint(void);
 void render_charging_page(void);
 void render_link_panel(void);
@@ -85,10 +96,50 @@ bool numpad_open(void);
 bool numpad_is_for(const char *act_id);
 /* The key at screen (x, y), or -1 */
 int numpad_key_at(int x, int y);
-/* A press and a release of key n, sent to the Hub (a touch adds the Vibration pulse itself) */
+/* A press and a release of key n, sent to the Hub, or the activity switch or Help it is bound to
+ * (remote_key_tap()); a touch adds the Vibration pulse itself */
 void numpad_press(int n);
 /* The RF key code of key n (rf_keymap.c map_button_code() names it), 0 for none */
 uint16_t numpad_key_code(int n);
+
+/* Gesture screen (remote_ui_gestures.c): pulled up from the running activity's commands by the
+ * handle at their bottom. A swipe up, down, left or right, or a tap, goes to the Hub as the key
+ * SwipeUp, SwipeDown, SwipeLeft, SwipeRight or Tap of the activity's key map. */
+enum { GESTURE_UP, GESTURE_DOWN, GESTURE_LEFT, GESTURE_RIGHT, GESTURE_TAP, GESTURE_COUNT };
+#define GESTURE_PULL_H 14 /* the handle below the last row of the activity screen (it ends at 306) */
+void render_gestures_screen(void);
+/* The handle at the bottom of the activity screen (drawn while gestures_available()) */
+void render_gestures_pull_handle(void);
+/* An activity runs and touch is on: the activity screen has the handle */
+bool gestures_available(void);
+/* Opens the gesture screen of the running activity; false when gestures_available() is false */
+bool gestures_open(void);
+/* true when the screen was opened for activity act_id (a report of that activity keeps it up) */
+bool gestures_is_for(const char *act_id);
+/* The RF key code of gesture g (rf_proto.h RF_KEY_SWIPE_UP..RF_KEY_TAP), 0 for none */
+uint16_t gesture_key_code(int g);
+/* The swipe a finger that moved (dx, dy) makes (GESTURE_UP..GESTURE_RIGHT), -1 while it is shorter
+ * than gestures_threshold() pixels */
+int gestures_direction(int dx, int dy);
+int gestures_threshold(void);
+/* (x, y) is on the activity screen's handle */
+bool gestures_pull_handle_at(int x, int y);
+/* The bottom of the activity screen's content: above the handle while it is drawn */
+int activity_screen_bottom(void);
+/* The main loop gives each touch here first: true when the gesture code takes it (a touch on the
+ * gesture screen below the status bar, or on the activity screen's handle); its moves and its end
+ * then come here too and nowhere else. gestures_touch_up() also releases a key a swipe holds. */
+bool gestures_touch_down(int x, int y);
+bool gestures_touch_move(int x, int y);
+bool gestures_touch_up(int x, int y);
+bool gestures_touch_active(void);
+/* A swipe's key is held (for at most a minute): the screen stays on and the remote does not
+ * suspend, as for a held hard key (remote_power.c remote_suspend_blocked()) */
+bool gestures_key_held(void);
+/* The main loop saw a touch wake the screen: on the gesture screen's pad that touch sends nothing */
+void gestures_touch_woke(void);
+/* The finger lifted while the screen was off: a held swipe key is released, the touch ends */
+void gestures_screen_off_lift(void);
 
 void render_settings_screen(void);
 void render_pairing_screen(void);
@@ -154,6 +205,21 @@ void ui_help_tick(uint64_t now);
 void render_help(void);
 bool ui_help_handle_key(int code);
 void ui_help_handle_tap(int x, int y);
+
+/* Sleep Timer (remote_ui_sleep.c, issue #338): opened by a screen button or a key bound to the
+ * Hub's sleep timer; the durations and Cancel, the pick goes to the Hub */
+void ui_sleep_open(void);
+void ui_sleep_close(void);
+bool ui_sleep_active(void);
+void ui_sleep_on_status(const rf_frame_t *f);
+void ui_sleep_tick(uint64_t now);
+void render_sleep(void);
+bool ui_sleep_handle_key(int code);
+void ui_sleep_handle_tap(int x, int y);
+/* A timer runs on the Hub (as it last said, until the end it gave): the status bar icon */
+bool ui_sleep_timer_running(void);
+/* The renderer: the screen in a given state, without the Hub */
+void ui_sleep_preview(bool active, int minutes_left, int sel);
 
 #ifdef __cplusplus
 }

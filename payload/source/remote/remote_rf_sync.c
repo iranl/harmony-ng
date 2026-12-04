@@ -140,9 +140,11 @@ static void handle_hub_frame_body(const rf_frame_t *f) {
                 if (f->payload[24] == RF_ACT_SYNC_STARTING || f->payload[24] == RF_ACT_SYNC_QUERY_SWITCHING) break; /* not running yet */
                 strncpy(g_active_activity_id, act_id, sizeof(g_active_activity_id) - 1);
                 strncpy(g_active_activity_name, act_name, sizeof(g_active_activity_name) - 1);
-                /* The pad of another activity (or of none) is not left up under the sync screen: its
-                   keys would act in the reported activity, and later reports of it return early */
-                if (g_current_view == VIEW_NUMPAD && !numpad_is_for(act_id)) remote_follow_hub_activity(act_id);
+                /* The pad or the gesture screen of another activity (or of none) is not left up under
+                   the sync screen: its keys would act in the reported activity, and later reports of
+                   it return early */
+                if ((g_current_view == VIEW_NUMPAD && !numpad_is_for(act_id)) ||
+                    (g_current_view == VIEW_GESTURES && !gestures_is_for(act_id))) remote_follow_hub_activity(act_id);
                 break;
             }
 
@@ -729,6 +731,16 @@ static void handle_hub_frame_body(const rf_frame_t *f) {
             read_remote_battery();
             if (strcmp(g_battery_info.powersource, "battery") == 0) {
                 enter_kernel_suspend();
+            }
+            break;
+        }
+
+        case RF_MSG_SLEEP_STATUS: {
+            ui_sleep_on_status(f);
+            if (f->flags & RF_FLAG_ACK_REQ) {
+                rf_frame_t ack;
+                rf_build_ack(&ack, g_remote_slot, f->seq, 0x00);
+                rf_send_frame(&ack);
             }
             break;
         }

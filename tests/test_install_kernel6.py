@@ -84,22 +84,21 @@ class StockHubWithoutHarmonyNG(unittest.TestCase):
                          hub.cmds)
 
     def test_stock_copies_removed_only_where_the_data_partition_has_one(self):
-        # the union root: removing a copied program hides the stock original (whiteout); a program
-        # without a copy (never made non-executable) is left alone
+        # the stock kernel's union root: non-executable copies in the merged root are removed
+        # (whiteout); executable stock originals and other programs stay
         import subprocess
         with tempfile.TemporaryDirectory() as d:
             r = pathlib.Path(d)
-            for p in ("/usr/bin/hal", "/usr/sbin/bluetoothd", "/usr/bin/dbus-daemon", "/usr/bin/watchdog",
-                      "/opt/luaworks/luaworks", "/usr/bin/lua"):
+            for p, mode in (("/usr/bin/hal", 0o644), ("/usr/sbin/bluetoothd", 0o644),
+                            ("/usr/bin/dbus-daemon", 0o755), ("/usr/bin/watchdog", 0o644),
+                            ("/opt/luaworks/luaworks", 0o755), ("/usr/bin/lua", 0o644)):
                 (r / p[1:]).parent.mkdir(parents=True, exist_ok=True)
                 (r / p[1:]).write_text("merged view")
-            for p in ("/usr/bin/hal", "/usr/bin/watchdog", "/opt/luaworks/luaworks"):
-                (r / "mnt/data" / p[1:]).parent.mkdir(parents=True, exist_ok=True)
-                (r / "mnt/data" / p[1:]).write_text("copy")
-            cmd = ik.STOCK_COPIES_RM.replace('"/mnt/data$p"', f'"{r}/mnt/data$p"').replace('rm -f "$p"', f'rm -f "{r}$p"')
+                (r / p[1:]).chmod(mode)
+            cmd = ik.STOCK_COPIES_RM.replace('"$p"', f'"{r}$p"')
             subprocess.run(["sh", "-c", cmd], check=True)
-            left = sorted(str(f.relative_to(r)) for f in r.rglob("*") if f.is_file() and "mnt" not in f.parts)
-            self.assertEqual(left, ["usr/bin/dbus-daemon", "usr/bin/lua", "usr/sbin/bluetoothd"])
+            left = sorted(str(f.relative_to(r)) for f in r.rglob("*") if f.is_file())
+            self.assertEqual(left, ["opt/luaworks/luaworks", "usr/bin/dbus-daemon", "usr/bin/lua"])
 
     def test_switch_removes_the_stock_copies_with_the_old_binaries(self):
         # from_stock passes the copies' removal to make_room, after the backup and the stop
@@ -165,9 +164,10 @@ class LocalHub:
             return self.free() if callable(self.free) else self.free + "\n"
         if remote.startswith("walk()"):
             env = dict(os.environ, PATH=f"{self.bin}:{os.environ['PATH']}")
-            return subprocess.run(["sh", "-c", remote.replace("'/data/", f"'{self.root}/data/")
-                                   .replace("'/mnt/", f"'{self.root}/mnt/")],
-                                  capture_output=True, text=True, env=env, check=False).stdout
+            cmd = remote
+            for prefix in ("/data/", "/mnt/", "/usr/", "/opt/"):
+                cmd = cmd.replace(f"'{prefix}", f"'{self.root}{prefix}")
+            return subprocess.run(["sh", "-c", cmd], capture_output=True, text=True, env=env, check=False).stdout
         return ""
 
     def push(self, local, remote):
@@ -222,24 +222,23 @@ class RoomCheck(unittest.TestCase):
     def test_stock_copies_counted(self):
         # the copies the stock union root made of the programs older releases made non-executable
         # count like the other files (half of their sizes): with them a switch the old count
-        # refused fits (a Hub like ours: 2484 KB free, refused, the copies were the difference)
+        # refused fits. Non-executable copies in the merged root count, executable stock
+        # originals (never chmod -x) do not
         with tempfile.TemporaryDirectory() as d:
             root = pathlib.Path(d)
             v3_data_tree(root)
             for p, kb in (("usr/bin/hal", 355), ("usr/sbin/bluetoothd", 476), ("usr/bin/dbus-daemon", 468),
                           ("usr/bin/watchdog", 7), ("opt/luaworks/luaworks", 3)):
-                (root / "mnt/data" / p).parent.mkdir(parents=True, exist_ok=True)
-                (root / "mnt/data" / p).write_bytes(b"c" * kb * 1024)
-            # the stock original in the read-only root is not in the data partition: not counted
-            (root / "mnt/root/usr/bin").mkdir(parents=True)
-            (root / "mnt/root/usr/bin/lua").write_bytes(b"l" * 900 * 1024)
+                (root / p).parent.mkdir(parents=True, exist_ok=True)
+                (root / p).write_bytes(b"c" * kb * 1024)
+                (root / p).chmod(0o644)
             (root / "harmony-hub-rootfs.sqfs").write_bytes(b"R" * (3000 * 1024))
             inst = ik.Installer(LocalHub(root, free="2100"), root, root, None, root / "bk")
             inst.rescue_bb = None
             # 2100 + (1200 + 1309) / 2 = 3354 >= 3256; without the copies 2100 + 600 < 3256
             self.assertEqual(inst.from_stock_room(), 3256)
             for p in ("usr/bin/hal", "usr/sbin/bluetoothd", "usr/bin/dbus-daemon"):
-                (root / "mnt/data" / p).unlink()
+                (root / p).chmod(0o755)
             with self.assertRaises(SystemExit) as ctx:
                 inst.from_stock_room()
             self.assertIn("Nothing was changed", str(ctx.exception))
@@ -892,6 +891,173 @@ class ConfirmPrompt(unittest.TestCase):
         out, asked, proceeded = self._run_main(NEW_MTD, "6.18.65-harmony", "n", extra_args=("--yes",))
         self.assertFalse(asked)
         self.assertTrue(proceeded)
+
+
+class KernelSha256Check(unittest.TestCase):
+    """update() reads the Hub's kernel and root partitions every run (no cached checksum files)"""
+
+    def make(self, d, hub_k=None, hub_r=None, marked=False, force=False):
+        root = pathlib.Path(d)
+        (root / "harmony-hub-flash.uImage").write_bytes(b"K" * 1024)
+        (root / "harmony-hub-rootfs.sqfs").write_bytes(b"R" * 2048)
+        for s in ik.RESCUE_SCRIPTS:
+            (root / s).write_text("#!/bin/sh\n")
+        k = ik.sha256_file(root / "harmony-hub-flash.uImage") if hub_k is None else hub_k
+        r = ik.sha256_file(root / "harmony-hub-rootfs.sqfs") if hub_r is None else hub_r
+
+        class Hub(FakeHub):
+            def run(self, remote, check=True, timeout=600):
+                self.cmds.append(remote)
+                if "sha256sum" in remote:
+                    self.reads = getattr(self, "reads", 0) + 1
+                    return ("mark\n" if marked else "") + f"{k}  -\n{r}  -\n"
+                if "df" in remote:
+                    return "50000\n"
+                return ""
+
+        hub = Hub()
+        inst = ik.Installer(hub, root, root, None, root / "bk", force=force)
+        inst.rescue_bb = None
+        self.called = []
+        inst.write_kernel = lambda *a, **kw: self.called.append("write_kernel")
+        inst.restart = lambda *a, **kw: self.called.append("restart")
+        inst.stop_services = lambda: self.called.append("stop")
+        return hub, inst
+
+    def test_same_images_write_nothing_and_do_not_restart(self):
+        with tempfile.TemporaryDirectory() as d:
+            hub, inst = self.make(d)
+            self.assertIs(inst.update(), False)
+            self.assertEqual(self.called, [])
+            self.assertEqual(hub.reads, 1, "one SSH call reads both partitions")
+            self.assertFalse(any("kernel.sha256" in c or "rootfs.sha256" in c for c in hub.cmds))
+
+    def test_forced(self):
+        with tempfile.TemporaryDirectory() as d:
+            hub, inst = self.make(d, force=True)
+            self.assertIs(inst.update(), True)
+            self.assertEqual(self.called, ["stop", "write_kernel", "restart"])
+            self.assertFalse(any("sha256sum" in c for c in hub.cmds), "--force does not read the partitions")
+
+    def test_marked_kernel_is_written_although_it_matches(self):
+        # a failed write (update.sh or this tool) set a mark: the partitions may be half written
+        with tempfile.TemporaryDirectory() as d:
+            _hub, inst = self.make(d, marked=True)
+            self.assertIs(inst.update(), True)
+            self.assertEqual(self.called, ["stop", "write_kernel", "restart"])
+
+    def test_other_kernel_on_the_hub_is_written(self):
+        # e.g. an OTA update wrote another kernel after this tool ran
+        with tempfile.TemporaryDirectory() as d:
+            _hub, inst = self.make(d, hub_k="0" * 64)
+            inst.update()
+            self.assertEqual(self.called, ["stop", "write_kernel", "restart"])
+
+    def test_same_kernel_other_root_restarts_without_a_kernel_write(self):
+        with tempfile.TemporaryDirectory() as d:
+            _hub, inst = self.make(d, hub_r="1" * 64)
+            self.assertIs(inst.update(), True)
+            self.assertEqual(self.called, ["stop", "restart"])
+
+    def test_same_images_stock_root_still_adds_missing_firmware(self):
+        with tempfile.TemporaryDirectory() as d:
+            hub, inst = self.make(d)
+            fw = pathlib.Path(d) / "stock" / "lib" / "firmware"
+            fw.mkdir(parents=True)
+            for name in ik.STOCK_FIRMWARE + ("cc2544.bin",):
+                (fw / name).write_bytes(b"F")
+            inst.stock_root = pathlib.Path(d) / "stock"
+            self.assertIs(inst.update(), False)
+            self.assertEqual(self.called, [])
+            # the PSKEY files only: the CC2544 firmware has no user since /dev/rffw is gone
+            self.assertEqual(sorted(hub.pushed), sorted(f"/kernel6/firmware/{n}" for n in ik.STOCK_FIRMWARE))
+            self.assertEqual(sorted(ik.STOCK_FIRMWARE), ["csr8811-a06.psr", "csr8811-a08-pb1.psr", "csr8811-a08.psr"])
+
+    def test_other_kernel_same_root_uploads_no_root_image(self):
+        with tempfile.TemporaryDirectory() as d:
+            hub, inst = self.make(d, hub_k="0" * 64)
+            inst.update()
+            self.assertEqual(self.called, ["stop", "write_kernel", "restart"])
+            self.assertFalse(any("rootfs.sqfs" in p for p in hub.pushed), hub.pushed)
+            self.assertTrue(any(p.endswith(ik.RESCUE_SCRIPTS[0]) for p in hub.pushed), "the rescue scripts are staged")
+
+    def test_unreadable_partitions_count_as_different(self):
+        with tempfile.TemporaryDirectory() as d:
+            _hub, inst = self.make(d, hub_k=ik.EMPTY_SHA256, hub_r=ik.EMPTY_SHA256)
+            inst.update()
+            self.assertEqual(self.called, ["stop", "write_kernel", "restart"])
+
+    def test_from_stock_empties_cache_but_bin_and_stages_the_kernel_there(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = pathlib.Path(d)
+            (root / "harmony-hub-flash.uImage").write_bytes(b"K" * 1024)
+            (root / "harmony-hub-rootfs.sqfs").write_bytes(b"R" * 2048)
+
+            class Hub(FakeHub):
+                host = "hub.invalid"
+
+                def run(self, remote, check=True, timeout=600):
+                    self.cmds.append(remote)
+                    if remote.startswith("ls /lib/firmware"):
+                        return "ok\n"
+                    return ""
+
+                def pull(self, remote, local):
+                    local.write_bytes(b"")
+
+                def mtd(self, name):
+                    return "/dev/mtd0"
+
+            hub = Hub()
+            inst = ik.Installer(hub, root, root, None, root / "bk")
+            inst.rescue_bb = None
+            inst.from_stock_room = lambda: 100
+            inst.stop_services = lambda: None
+            inst.make_room = lambda *a, **kw: None
+            for s in ik.RESCUE_SCRIPTS:
+                (root / s).write_text("#!/bin/sh\n")
+            called = []
+            inst.write_kernel = lambda *a, **kw: called.append(inst.kernel_path)
+            inst.restart = lambda *a, **kw: None
+            inst.from_stock()
+            wipe = [c for c in hub.cmds if "rm -rf" in c and "/cache/*" in c]
+            self.assertEqual(len(wipe), 1, hub.cmds)
+            self.assertIn('[ "$p" = /cache/bin ] ||', wipe[0], "BusyBox (sync) stays until the restart")
+            self.assertEqual(called, ["/cache/k6_flash.uImage"])
+
+    def test_kernel_goes_to_tmp_when_cache_takes_no_copy(self):
+        class Hub(FakeHub):
+            def push(self, local, remote):
+                if remote.startswith("/cache/"):
+                    raise SystemExit(f"Error: copying to {remote}: No space left on device")
+                self.pushed.append(remote)
+
+            def run(self, remote, check=True, timeout=600):
+                self.cmds.append(remote)
+                return "rc=0\n" if "flash-image" in remote else ""
+
+            def mtd(self, name):
+                return "/dev/mtd1"
+        hub = Hub()
+        with tempfile.TemporaryDirectory() as d:
+            inst = ik.Installer(hub, pathlib.Path(d), pathlib.Path(d), None, pathlib.Path(d))
+            inst.kernel_path = "/cache/k6_flash.uImage"
+            import contextlib
+            import io
+            with contextlib.redirect_stdout(io.StringIO()):
+                inst.write_kernel()
+        self.assertIn("/tmp/k6_flash.uImage", hub.pushed)
+        self.assertTrue(any("flash-image /tmp/k6_flash.uImage" in c for c in hub.cmds), hub.cmds)
+
+
+class HubImagesCommand(unittest.TestCase):
+    def test_parse(self):
+        a, b = "a" * 64, "b" * 64
+        self.assertEqual(ik.parse_hub_images(f"{a}  -\n{b}  -\n"), (False, a, b))
+        self.assertEqual(ik.parse_hub_images(f"mark\nmark\n{a}  -\n{b}  -\n"), (True, a, b))
+        self.assertEqual(ik.parse_hub_images(f"{ik.EMPTY_SHA256}  -\n{b}  -\n"), (False, "", b))
+        self.assertEqual(ik.parse_hub_images(""), (False, "", ""))
+        self.assertEqual(ik.parse_hub_images("sh: sha256sum: not found\n"), (False, "", ""))
 
 
 if __name__ == "__main__":

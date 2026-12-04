@@ -361,6 +361,10 @@ export class HarmonyAppCore {
         if (changed && this.currentTab === 'overview') this.loadDashboard();
         if (changed && this.currentTab === 'activities') this.loadActivitiesView();
         this.refreshActivityState();
+      } else if (data.type === 'sleep_timer') {
+        this.setSleepTimerState(data);
+      } else if (data.type === 'snapshot') {
+        if (data.sleep_timer) this.setSleepTimerState(data.sleep_timer);
       } else if (data.type === 'bt_status' || data.type === 'rf_status' || data.type === 'config_changed' ||
                  data.type === 'mqtt_status') {
         this.onLiveState(data);
@@ -370,6 +374,8 @@ export class HarmonyAppCore {
       if (online) {
         this.recordSuccess();
         this.setHubStatus(true);
+        /* a sleep_timer event sent while the WebSocket was down is not replayed */
+        if (!this.sleepTimerUnsupported) this.loadSleepTimer();
         if (!this.inventory?.devices?.length) {
           this.refreshData();
         }

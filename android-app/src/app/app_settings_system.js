@@ -1171,7 +1171,7 @@ export class HarmonyAppSettingsSystem extends HarmonyAppRemotesRf {
       const sys = await this.client.getSystemInfo();
       if (sys && sys.ok) {
         if (infoEl) {
-          const mem = kb => (kb ? `${Math.round(kb / 1024)} MB (${kb} kB)` : 'N/A');
+          const mem = kb => (kb != null && !isNaN(kb) ? `${Math.round(kb / 1024)} MB (${kb} kB)` : 'N/A');
           const rows = [
             [t('sysinfo_kernel'), sys.kernel || 'Linux'],
             [t('firmware'), sys.firmware || t('unknown')],
@@ -1181,6 +1181,21 @@ export class HarmonyAppSettingsSystem extends HarmonyAppRemotesRf {
             [t('sysinfo_memory_free'), mem(sys.mem_free_kb)],
             [t('sysinfo_memory_avail'), mem(sys.mem_available_kb)],
           ];
+          const zramAvail = Boolean(sys.zram_available || (sys.swap_total_kb > 0));
+          if (zramAvail) {
+            const swapTotal = sys.swap_total_kb || 0;
+            const swapFree = sys.swap_free_kb ?? swapTotal;
+            const swapUsed = sys.swap_used_kb != null ? sys.swap_used_kb : Math.max(0, swapTotal - swapFree);
+            const usedMb = Math.round(swapUsed / 1024);
+            const totalMb = Math.round(swapTotal / 1024);
+            const pct = swapTotal > 0 ? Math.round((swapUsed * 100) / swapTotal) : 0;
+            rows.push([t('sysinfo_zram'), t('available', 'Available')]);
+            if (swapTotal > 0) {
+              rows.push([t('sysinfo_zram_usage'), `${usedMb} MB / ${totalMb} MB (${pct}%)`]);
+            }
+          } else {
+            rows.push([t('sysinfo_zram'), t('not_available', 'Not available')]);
+          }
           // values in one column after the longest label of the chosen language
           const width = Math.max(...rows.map(([label]) => label.length)) + 2;
           const text = rows.map(([label, value]) => `${(label + ':').padEnd(width)}${value}\n`).join('');
@@ -1188,6 +1203,13 @@ export class HarmonyAppSettingsSystem extends HarmonyAppRemotesRf {
         }
         if (netEl && sys.network_details) {
           netEl.textContent = sys.network_details;
+        }
+        if (typeof sys.log_level !== 'undefined') {
+          const sel = document.getElementById('sysLogLevelSelect');
+          if (sel) sel.value = String(sys.log_level);
+          // Save stays off until the Hub's level is shown: a save before would write Default
+          const saveBtn = document.getElementById('btnSaveDebug');
+          if (saveBtn) saveBtn.disabled = false;
         }
       }
     } catch (err) {
@@ -1197,9 +1219,10 @@ export class HarmonyAppSettingsSystem extends HarmonyAppRemotesRf {
 
   async saveDebugLogging() {
     const status = document.getElementById('sysDebugStatus');
-    const on = document.getElementById('sysDebugCheck')?.checked ? 1 : 0;
+    const sel = document.getElementById('sysLogLevelSelect');
+    const lvl = sel ? parseInt(sel.value, 10) : 1;
     try {
-      await this.client.saveSystemAction('debug_logging', { debugLogging: on });
+      await this.client.saveSystemAction('log_level', { logLevel: lvl });
       if (status) status.innerHTML = `<span style="color:var(--success)">${t('saved_status')}</span>`;
     } catch (err) {
       if (status) status.innerHTML = `<span style="color:var(--danger)">${escapeHtml(tf('error_msg', { error: err.message }))}</span>`;

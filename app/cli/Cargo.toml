@@ -1,0 +1,21 @@
+[package]
+name = "hng"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Command-line tool for the Harmony-NG device tools"
+
+[[bin]]
+name = "hng"
+path = "src/main.rs"
+
+[dependencies]
+clap.workspace = true
+hng-core.workspace = true
+
+[dev-dependencies]
+assert_cmd.workspace = true
+predicates.workspace = true
+serde_json.workspace = true

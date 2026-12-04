@@ -9,6 +9,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <unistd.h>
 #include <fcntl.h>
 #include <errno.h>
@@ -86,6 +87,95 @@ bool remote_release_held_rf_key(int code) {
     pthread_mutex_unlock(&g_repeat_mutex);
     if (held) rf_send_button_event(rf_code, 0);
     return held;
+}
+
+const activity_trigger_btn_t *remote_key_trigger(uint16_t rf_code) {
+    for (int t = 0; t < g_act_trigger_count; t++) {
+        /* A Help or Sleep Timer key counts in its own activity; elsewhere the Hub maps the key */
+        if ((g_act_triggers[t].atype == 0x04 || g_act_triggers[t].atype == RF_ATYPE_SLEEP_MENU) &&
+            strcmp(g_act_triggers[t].target_act_id, g_active_activity_id) != 0) continue;
+        if ((g_act_triggers[t].rf_key_code != 0 && g_act_triggers[t].rf_key_code == rf_code) ||
+            strcasecmp(g_act_triggers[t].button_name, rf_short_button_name(rf_code)) == 0) {
+            return &g_act_triggers[t];
+        }
+    }
+    return NULL;
+}
+
+void remote_key_trigger_press(const activity_trigger_btn_t *trig, uint16_t rf_code) {
+    if (trig->atype == 0x04) {
+        ui_help_start();
+        g_screen_dirty = true;
+        return;
+    }
+    if (trig->atype == RF_ATYPE_SLEEP_MENU) {
+        ui_sleep_open();
+        g_screen_dirty = true;
+        return;
+    }
+    const char *target_id = trig->atype == 0x03 ? "-1" : trig->target_act_id;
+    if (strcmp(g_active_activity_id, target_id) == 0) {
+        show_notice(strcmp(target_id, "-1") == 0 ? "Already Powered Off" : "Activity already active", 2000);
+        g_screen_dirty = true;
+        return;
+    }
+
+    uint64_t now = get_monotonic_ms();
+    if (g_confirm_activity) {
+        if (g_confirm_pending_rf_code == rf_code && now < g_confirm_pending_rf_deadline_ms) {
+            g_confirm_pending_rf_code = 0;
+            g_confirm_pending_rf_deadline_ms = 0;
+        } else {
+            g_confirm_pending_rf_code = rf_code;
+            g_confirm_pending_rf_deadline_ms = now + 4000;
+            show_notice("Press again or OK to confirm", 3000);
+            g_screen_dirty = true;
+            return;
+        }
+    }
+
+    const char *target_name = "PowerOff";
+    if (strcmp(target_id, "-1") != 0) {
+        for (int a = 0; a < g_activity_count; a++) {
+            if (strcmp(g_activities[a].id, target_id) == 0) {
+                target_name = g_activities[a].name;
+                break;
+            }
+        }
+    }
+    trigger_activity_switch(target_id, target_name);
+}
+
+bool remote_key_down(uint16_t rf_code) {
+    const activity_trigger_btn_t *trig = remote_key_trigger(rf_code);
+    if (trig) {
+        remote_key_trigger_press(trig, rf_code);
+        return false;
+    }
+    rf_send_button_event(rf_code, 1);
+    pthread_mutex_lock(&g_repeat_mutex);
+    g_held_rf_code = rf_code;
+    pthread_cond_signal(&g_repeat_cond);
+    pthread_mutex_unlock(&g_repeat_mutex);
+    return true;
+}
+
+void remote_key_up(uint16_t rf_code) {
+    pthread_mutex_lock(&g_repeat_mutex);
+    if (g_held_rf_code == rf_code) g_held_rf_code = 0;
+    pthread_mutex_unlock(&g_repeat_mutex);
+    rf_send_button_event(rf_code, 0);
+}
+
+void remote_key_tap(uint16_t rf_code) {
+    const activity_trigger_btn_t *trig = remote_key_trigger(rf_code);
+    if (trig) {
+        remote_key_trigger_press(trig, rf_code);
+        return;
+    }
+    /* The key goes down and up at once: the Hub sends the command once and repeats nothing */
+    rf_send_button_event(rf_code, 1);
+    rf_send_button_event(rf_code, 0);
 }
 
 #define KEY_HELD_AWAKE_MAX_MS (5 * 60 * 1000)
@@ -253,6 +343,14 @@ void handle_screen_touch_tap(int x, int y) {
         if (is_tap) ui_help_handle_tap(x, y);
         return;
     }
+    if (ui_sleep_active()) {
+        if (is_tap) ui_sleep_handle_tap(x, y);
+        else if (dx >= h_thresh && dx >= (abs(dy) * 3 / 2)) { /* left to right goes back, as elsewhere */
+            ui_sleep_close();
+            render_screen();
+        }
+        return;
+    }
     if (g_menu_open) {
         if (is_tap) ui_menu_handle_tap(x, y);
         else { ui_menu_close(); render_screen(); }
@@ -384,7 +482,7 @@ void handle_screen_touch_tap(int x, int y) {
         } else if (get_active_dev_cmd_count() <= 0) {
             /* The hero card: a device row opens that device's commands */
             const rf_activity_t *act = rf_activity_by_id(g_active_activity_id);
-            int dev = act ? activity_card_device_at(act, FB_HEIGHT, y) : -1;
+            int dev = act ? activity_card_device_at(act, activity_screen_bottom(), y) : -1;
             if (dev >= 0) {
                 open_device_from_card(dev);
                 render_screen();
@@ -432,7 +530,10 @@ void handle_screen_touch_tap(int x, int y) {
 
 void handle_navigation_key(int code, int value) {
     if (value == 1 && g_cap_buttons_enabled && (code == 102 || code == 364)) remote_haptic_tap();
-    if (value == 1) ui_help_close(); /* the Activities and Devices keys leave Help */
+    if (value == 1) { /* the Activities and Devices keys leave Help and the Sleep Timer */
+        ui_help_close();
+        ui_sleep_close();
+    }
     if (code == 364 && value == 0) {
         bool short_press = g_act_key_down_ms > 0 && !g_act_key_long_fired;
         g_act_key_down_ms = 0;
@@ -616,7 +717,8 @@ void handle_navigation_key(int code, int value) {
                 } else {
                     open_device_browser();
                 }
-            } else if (g_current_view == VIEW_NUMPAD) {
+            } else if (g_current_view == VIEW_NUMPAD || g_current_view == VIEW_GESTURES) {
+                /* the gesture screen is pulled up from the activity's commands: back down to them */
                 g_current_view = VIEW_DEVICES;
             } else if (g_current_view == VIEW_DEVICES) {
                 g_current_view = VIEW_ACTIVITIES;
@@ -657,8 +759,9 @@ void handle_navigation_key(int code, int value) {
                 g_selected_sub_item = 0;
             } else if (g_current_view == VIEW_ACTIVITIES) {
                 g_current_view = VIEW_DEVICES;
-            } else if (g_current_view == VIEW_DEVICES) {
-                /* The pages in order: the activity's commands, its number pad, the devices */
+            } else if (g_current_view == VIEW_DEVICES || g_current_view == VIEW_GESTURES) {
+                /* The pages in order: the activity's commands, its number pad, the devices. The
+                 * gesture screen lies over the commands: Next Tab goes on from there */
                 if (!numpad_open()) open_device_browser();
             } else if (g_current_view == VIEW_NUMPAD) {
                 open_device_browser();
@@ -685,7 +788,8 @@ void handle_navigation_key(int code, int value) {
                 show_notice(NULL, 0);
                 activity_trigger_btn_t *matched_trig = NULL;
                 for (int t = 0; t < g_act_trigger_count; t++) {
-                    if (g_act_triggers[t].atype == 0x04) continue; /* Help needs no confirmation */
+                    /* Help and the Sleep Timer need no confirmation */
+                    if (g_act_triggers[t].atype == 0x04 || g_act_triggers[t].atype == RF_ATYPE_SLEEP_MENU) continue;
                     if ((g_act_triggers[t].rf_key_code != 0 && g_act_triggers[t].rf_key_code == pending_rf) ||
                         strcasecmp(g_act_triggers[t].button_name, rf_short_button_name(pending_rf)) == 0) {
                         matched_trig = &g_act_triggers[t];

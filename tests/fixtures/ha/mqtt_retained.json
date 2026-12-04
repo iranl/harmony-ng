@@ -43,7 +43,17 @@
         "connected": false,
         "paired": true,
         "cid": 2,
-        "profile": "keyboard"
+        "profile": "keyboard",
+        "pages": [
+          "keyboard",
+          "media",
+          "mouse"
+        ],
+        "paired_pages": [
+          "keyboard",
+          "media",
+          "mouse"
+        ]
       },
       {
         "addr": "AA:BB:CC:DD:EE:FF",
@@ -51,7 +61,17 @@
         "connected": true,
         "paired": true,
         "cid": 6,
-        "profile": "keyboard"
+        "profile": "keyboard",
+        "pages": [
+          "keyboard",
+          "media",
+          "mouse"
+        ],
+        "paired_pages": [
+          "keyboard",
+          "media",
+          "mouse"
+        ]
       }
     ],
     "ok": true,
@@ -202,6 +222,7 @@
         "skin": 100,
         "equad_id": 16417,
         "has_screen": true,
+        "gestures": false,
         "supports_ota": true,
         "active": true,
         "in_sync": true,
@@ -239,6 +260,7 @@
         "skin": null,
         "equad_id": null,
         "has_screen": true,
+        "gestures": false,
         "supports_ota": true,
         "active": false,
         "in_sync": false,
@@ -275,6 +297,7 @@
         "skin": null,
         "equad_id": null,
         "has_screen": true,
+        "gestures": false,
         "supports_ota": true,
         "active": false,
         "in_sync": false,
@@ -311,6 +334,7 @@
         "skin": null,
         "equad_id": null,
         "has_screen": true,
+        "gestures": false,
         "supports_ota": true,
         "active": false,
         "in_sync": false,
@@ -347,6 +371,7 @@
         "skin": null,
         "equad_id": null,
         "has_screen": true,
+        "gestures": false,
         "supports_ota": true,
         "active": false,
         "in_sync": false,
@@ -383,6 +408,7 @@
         "skin": null,
         "equad_id": null,
         "has_screen": true,
+        "gestures": false,
         "supports_ota": true,
         "active": false,
         "in_sync": false,

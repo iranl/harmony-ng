@@ -13,6 +13,9 @@ The daemon sends for real (dry run off) through the mock transmitter in real tim
 (<mock>/i2s_tx_realtime): <mock>/i2s_tx holds every stream that went out and <mock>/i2s_tx_log
 its start time and length. Keys come in on the key channel, as hub_rf sends them.
 
+Checks 1, 3, 4, 5 and 9 hold a key of a TV at pressMinRepeats 1 (repeats from the press);
+2 and 6 tap the same codes at pressMinRepeats 0.
+
 Checks:
  1. held key (press, hold every 300 ms, release at 1.5 s): start sequence once, then only the
     repeat sequence, back to back for 1.5 s, the last frame within one frame of the release;
@@ -32,6 +35,10 @@ Checks:
     frames, at least three for a press
  9. capture mode on: light read during the whole hold gives no ir_received event; the next
     real press after the release does
+10. pressMinRepeats 0, as a stock Hub's min_repeat 0: a held key sends its start sequence, then
+    nothing until the remote's first hold, then repeats back to back until the release; a release
+    or no hold by the deadline ends the press with the start sequence alone; a key pressed while
+    the first waits starts at once
 """
 
 import json
@@ -55,6 +62,7 @@ failed = 0
 # The sample TV's codes are Pronto with a start sequence (an NEC frame: 34 marks) and a repeat
 # sequence (the NEC repeat code: 2 marks, 108.9 ms with its space)
 TV = "1"
+HELD = "10"   # the TV's codes at pressMinRepeats 1: a held key repeats from the press
 PRONTO_REPEAT_MS = (0x0157 + 0x0056 + 0x0016 + 0x0E6C) * 0x6D * 0.241246 / 1000.0
 # A code without a repeat sequence: the whole frame repeats, 9 ms header + 32 bits + end mark
 # + the encoder's 45 ms gap
@@ -87,6 +95,9 @@ def devices():
     for dev in d["devices"]:
         if dev["id"] == TV:   # the test times the keys itself; a press is its start sequence only
             dev.update({"interDeviceDelay": 0, "interKeyDelay": 0, "holdInterKeyDelay": 0, "pressMinRepeats": 0})
+    held = json.loads(json.dumps(next(dev for dev in d["devices"] if dev["id"] == TV)))
+    held.update({"id": HELD, "name": "TV held", "pressMinRepeats": 1})
+    d["devices"].append(held)
     return d
 
 
@@ -171,9 +182,15 @@ class Keys:
     def __init__(self, path):
         self.path = path
         self.seq = 0
+        # when each event of the last play() really went out (ms after its start): on a loaded
+        # machine this process wakes late, and a release sent 150 ms after its planned time made
+        # the Hub look late. Checks of what the Hub does after an event count from these.
+        self.t0, self.sent_ms = None, []
 
     def send(self, action, command, dev=TV):
         self.seq += 1
+        if self.t0 is not None:
+            self.sent_ms.append((time.monotonic() - self.t0) * 1000.0)
         s = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
         try:
             s.sendto(json.dumps({"seq": self.seq, "ts": int(time.monotonic() * 1000), "slot": 1, "button": command,
@@ -181,14 +198,15 @@ class Keys:
         finally:
             s.close()
 
-    def play(self, events):
+    def play(self, events, dev=TV):
         """events: (ms after the start, action, command[, device]); returns the start (us)"""
         t0 = time.monotonic()
+        self.t0, self.sent_ms = t0, []
         for ev in events:
             delay = t0 + ev[0] / 1000.0 - time.monotonic()
             if delay > 0:
                 time.sleep(delay)
-            self.send(ev[1], ev[2], ev[3] if len(ev) > 3 else TV)
+            self.send(ev[1], ev[2], ev[3] if len(ev) > 3 else dev)
         return int(t0 * 1e6)
 
 
@@ -214,7 +232,7 @@ def test_held_key(hub, tx, keys, ws):
     tx.mark()
     ws.drain(0.2)
     t0 = keys.play([(0, "press", "VolumeUp"), (300, "hold", "VolumeUp"), (600, "hold", "VolumeUp"),
-                    (900, "hold", "VolumeUp"), (1200, "hold", "VolumeUp"), (1500, "release", "VolumeUp")])
+                    (900, "hold", "VolumeUp"), (1200, "hold", "VolumeUp"), (1500, "release", "VolumeUp")], dev=HELD)
     fr = tx.wait_quiet()
     k = kinds(fr)
     check(len(fr) >= 12 and k[0] == "S" and set(k[1:]) == {"r"},
@@ -226,7 +244,7 @@ def test_held_key(hub, tx, keys, ws):
     check(gap <= PRONTO_REPEAT_MS + MARGIN_MS,
           "frames back to back: no start-to-start time over the repeat period %.1f ms + %d ms (max %.1f ms)"
           % (PRONTO_REPEAT_MS, MARGIN_MS, gap))
-    release_ms = 1500.0
+    release_ms = keys.sent_ms[-1]   # planned at 1500
     last_start = (fr[-1].start - t0) / 1000.0
     last_end = (fr[-1].end - t0) / 1000.0
     check(last_end >= release_ms - MARGIN_MS, "frames go on until the release (last ends at %.0f ms)" % last_end)
@@ -263,12 +281,12 @@ def test_press_does_not_block(hub, tx, keys, ws):
 def test_lost_release(hub, tx, keys, log_path):
     print("[*] 3. lost release: press, two holds, then nothing")
     tx.mark()
-    t0 = keys.play([(0, "press", "VolumeUp"), (300, "hold", "VolumeUp"), (600, "hold", "VolumeUp")])
+    t0 = keys.play([(0, "press", "VolumeUp"), (300, "hold", "VolumeUp"), (600, "hold", "VolumeUp")], dev=HELD)
     fr = tx.wait_quiet(quiet=0.6)
     if not fr:
         check(False, "frames went out")
         return
-    stop_ms = 600 + DEADLINE_MS
+    stop_ms = keys.sent_ms[-1] + DEADLINE_MS   # the last hold, planned at 600
     last_start = (fr[-1].start - t0) / 1000.0
     last_end = (fr[-1].end - t0) / 1000.0
     check(last_end >= stop_ms - MARGIN_MS,
@@ -286,7 +304,7 @@ def test_old_remote_timing(hub, tx, keys):
     print("[*] 4. old remote timing: first hold after 450 ms, then every 150 ms")
     tx.mark()
     events = [(0, "press", "VolumeUp")] + [(t, "hold", "VolumeUp") for t in range(450, 1500, 150)] + [(1500, "release", "VolumeUp")]
-    t0 = keys.play(events)
+    t0 = keys.play(events, dev=HELD)
     fr = tx.wait_quiet()
     gap = max_start_gap_ms(fr)
     k = kinds(fr)
@@ -294,7 +312,8 @@ def test_old_remote_timing(hub, tx, keys):
           "no stop in between: %d frames, max start-to-start %.1f ms" % (len(fr), gap))
     check(k[:1] == "S" and set(k[1:]) == {"r"}, "one start sequence, then repeats (%s)" % k)
     if fr:
-        check((fr[-1].end - t0) / 1000.0 >= 1500 - MARGIN_MS, "until the release (last ends at %.0f ms)" % ((fr[-1].end - t0) / 1000.0))
+        check((fr[-1].end - t0) / 1000.0 >= keys.sent_ms[-1] - MARGIN_MS,
+              "until the release (last ends at %.0f ms, released at %.0f)" % ((fr[-1].end - t0) / 1000.0, keys.sent_ms[-1]))
 
 
 def test_second_key(hub, tx, keys):
@@ -302,7 +321,7 @@ def test_second_key(hub, tx, keys):
     tx.mark()
     t0 = keys.play([(0, "press", "VolumeUp"), (300, "hold", "VolumeUp"), (500, "press", "VolumeDown"),
                     (800, "hold", "VolumeDown"), (900, "release", "VolumeUp"), (1100, "hold", "VolumeDown"),
-                    (1300, "release", "VolumeDown")])
+                    (1300, "release", "VolumeDown")], dev=HELD)
     fr = tx.wait_quiet()
     k = kinds(fr)
     starts = [i for i, c in enumerate(k) if c == "S"]
@@ -314,13 +333,15 @@ def test_second_key(hub, tx, keys):
           "the second start sequence is the second key's code (%s, %s)"
           % ("%08X" % a.code() if a.code() is not None else None, "%08X" % b.code() if b.code() is not None else None))
     b_ms = (b.start - t0) / 1000.0
-    check(500 <= b_ms <= 500 + PRONTO_REPEAT_MS + MARGIN_MS,
-          "the second key starts when the first key's frame on air is out (%.0f ms, pressed at 500)" % b_ms)
+    pressed_ms = keys.sent_ms[2]   # VolumeDown, planned at 500
+    check(pressed_ms <= b_ms <= pressed_ms + PRONTO_REPEAT_MS + MARGIN_MS,
+          "the second key starts when the first key's frame on air is out (%.0f ms, pressed at %.0f)" % (b_ms, pressed_ms))
     check(not overlaps(fr), "no stream overlaps the next", str(overlaps(fr)))
     check(max_start_gap_ms(fr) <= PRONTO_REPEAT_MS + MARGIN_MS, "back to back across the change (max %.1f ms)" % max_start_gap_ms(fr))
     last_end = (fr[-1].end - t0) / 1000.0
-    check(last_end >= 1300 - MARGIN_MS,
-          "the first key's late release does not stop the second (last frame ends at %.0f ms)" % last_end)
+    check(last_end >= keys.sent_ms[-1] - MARGIN_MS,
+          "the first key's late release does not stop the second (last frame ends at %.0f ms, released at %.0f)"
+          % (last_end, keys.sent_ms[-1]))
 
 
 def test_taps_and_sequences(hub, tx, keys, ws):
@@ -447,7 +468,7 @@ def test_capture_mode(hub, tx, keys):
     th = threading.Thread(target=own_light)
     th.start()
     keys.play([(0, "press", "VolumeUp"), (300, "hold", "VolumeUp"), (600, "hold", "VolumeUp"),
-               (900, "hold", "VolumeUp"), (1100, "release", "VolumeUp")])
+               (900, "hold", "VolumeUp"), (1100, "release", "VolumeUp")], dev=HELD)
     th.join()
     fr = tx.wait_quiet()
     leaked = [m for m in ws.drain(0.6) if m.get("type") == "ir_received"]
@@ -460,6 +481,50 @@ def test_capture_mode(hub, tx, keys):
     check(msg is not None, "after the release the next press is received", str(frames)[:200])
     hub.http_post("/api/ir-capture", {"enabled": False})
     ws.close()
+
+
+def test_wait_for_hold(hub, tx, keys, log_path):
+    print("[*] 10. pressMinRepeats 0: repeats wait for the first hold")
+    tx.mark()
+    t0 = keys.play([(0, "press", "VolumeUp"), (300, "hold", "VolumeUp"), (600, "hold", "VolumeUp"),
+                    (900, "hold", "VolumeUp"), (1100, "release", "VolumeUp")])
+    fr = tx.wait_quiet()
+    k = kinds(fr)
+    check(len(fr) >= 8 and k[0] == "S" and set(k[1:]) == {"r"}, "held: the start sequence, then repeats (%s)" % k)
+    if len(fr) >= 2:
+        first_r = (fr[1].start - t0) / 1000.0
+        check(300 - 5 <= first_r <= 300 + MARGIN_MS,
+              "nothing between the start sequence and the first hold: the first repeat at %.0f ms (hold at 300)" % first_r)
+        gap = max_start_gap_ms(fr[1:])
+        check(gap <= PRONTO_REPEAT_MS + MARGIN_MS, "then back to back (max start-to-start %.1f ms)" % gap)
+        last_end = (fr[-1].end - t0) / 1000.0
+        check(1100 - MARGIN_MS <= last_end <= 1100 + PRONTO_REPEAT_MS + MARGIN_MS,
+              "until the release (last frame ends at %.0f ms)" % last_end)
+
+    time.sleep(0.3)
+    tx.mark()
+    keys.play([(0, "press", "VolumeUp"), (200, "release", "VolumeUp")])
+    fr = tx.wait_quiet()
+    check(kinds(fr) == "S", "released before any hold: the start sequence alone (%s)" % kinds(fr))
+
+    time.sleep(0.3)
+    tx.mark()
+    keys.play([(0, "press", "VolumeUp")])
+    fr = tx.wait_quiet(quiet=DEADLINE_MS / 1000.0 + 0.3)
+    with open(log_path, "rb") as f:
+        text = f.read().decode("utf-8", "replace")
+    check(kinds(fr) == "S" and "no hold or release for %d ms, stopped after 1 frame(s)" % DEADLINE_MS in text,
+          "no hold and no release: the start sequence alone, the stop logged (%s)" % kinds(fr))
+
+    time.sleep(0.3)
+    tx.mark()
+    t0 = keys.play([(0, "press", "VolumeUp"), (200, "press", "VolumeDown"), (250, "release", "VolumeUp"),
+                    (400, "release", "VolumeDown")])
+    fr = tx.wait_quiet()
+    k = kinds(fr)
+    b_ms = (fr[1].start - t0) / 1000.0 if len(fr) == 2 else -1
+    check(k == "SS" and 200 - 5 <= b_ms <= 200 + MARGIN_MS,
+          "a key pressed while the first waits starts at once (%s, the second at %.0f ms, pressed at 200)" % (k, b_ms))
 
 
 def main():
@@ -493,6 +558,8 @@ def main():
             test_repeat_formats(hub, tx, keys)
             time.sleep(0.3)
             test_capture_mode(hub, tx, keys)
+            time.sleep(0.3)
+            test_wait_for_hold(hub, tx, keys, log_path)
             ws.close()
     if failed:
         print("[-] test_ir_hold: %d check(s) failed" % failed)

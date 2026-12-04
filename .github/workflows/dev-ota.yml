@@ -105,7 +105,8 @@ jobs:
     name: Build (untrusted code, no secrets)
     needs: plan
     if: needs.plan.outputs.skip == 'false'
-    runs-on: ubuntu-latest
+    # the release's kernel job runs on ubuntu-24.04: the same compiler gives the same kernel bytes
+    runs-on: ubuntu-24.04
     cache-mode: read
     permissions:
       contents: read
@@ -126,7 +127,9 @@ jobs:
         uses: actions/checkout@v7
         with:
           ref: ${{ needs.plan.outputs.sha }}
-          fetch-depth: 1
+          # full history: the kernel and root images take the time of the last commit of their
+          # sources (SOURCE_DATE_EPOCH, build/build_kernel6.sh), a shallow clone would give HEAD's
+          fetch-depth: 0
           persist-credentials: false
       - name: The commit is the pinned one
         env:

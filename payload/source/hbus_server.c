@@ -13,6 +13,7 @@
 #include "sha256.h"
 #include "harmony_version.h"
 #include "cJSON.h"
+#include "hub_log.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -121,11 +122,11 @@ static void load_remote_id(void) {
             }
             cJSON_Delete(root);
         }
-        if (g_remote_id[0]) printf("[+] HBUS: activeRemoteId %s from the stock provisioning file\n", g_remote_id);
+        if (g_remote_id[0]) HUB_LOG_DEV("HBUS: activeRemoteId %s from the stock provisioning file", g_remote_id);
     }
     if (!g_remote_id[0]) {
         derive_remote_id();
-        printf("[+] HBUS: activeRemoteId %s derived from hub_id\n", g_remote_id);
+        HUB_LOG_DEV("HBUS: activeRemoteId %s derived from hub_id", g_remote_id);
     }
 }
 
@@ -376,7 +377,7 @@ static cJSON *cmd_runactivity(int fd, const char *cmd, const cJSON *id, const cJ
         return reply(cmd, id, 500, "Unknown activity", NULL);
     }
     /* rc 1: queued behind the running transition; its frames follow when it starts */
-    printf("[*] HBUS: runactivity %s (%s) from client fd %d\n", num, target, fd);
+    HUB_LOG_INFO("HBUS: runactivity %s (%s) from client fd %d", num, target, fd);
     return reply(cmd, id, 200, "OK", NULL);
 }
 
@@ -417,7 +418,12 @@ static cJSON *cmd_holdaction(const char *cmd, const cJSON *id, const cJSON *para
     }
     char dev[32];
     hbus_resolve_id(dev_num, dev, sizeof(dev));
-    int btn = (status && strcasecmp(status, "release") == 0) ? HW_BTN_ACTION_RELEASE : HW_BTN_ACTION_PRESS;
+    /* press, then "hold" every ~200 ms while the key is down, then release: a hold is the held
+     * key's heartbeat (it was another press, so a device at Press Repeats 0 got a frame per
+     * message instead of repeats from the first hold) */
+    int btn = HW_BTN_ACTION_PRESS;
+    if (status && strcasecmp(status, "release") == 0) btn = HW_BTN_ACTION_RELEASE;
+    else if (status && strcasecmp(status, "hold") == 0) btn = HW_BTN_ACTION_REPEAT;
     int rc = hw_device_command_send_action(dev, 0, command, btn);
     cJSON_Delete(a);
     if (rc != 0) return reply(cmd, id, 500, "Command failed", NULL);
@@ -793,7 +799,7 @@ void hbus_handle_client(int cfd) {
             send_http(cfd, 404, "Not Found", "text/plain", "");
             close(cfd);
         } else if (!hbus_origin_allowed(buf)) {
-            printf("[-] HBUS: WebSocket upgrade from another web origin refused\n");
+            HUB_LOG_ERROR("HBUS: WebSocket upgrade from another web origin refused");
             send_http(cfd, 403, "Forbidden", "text/plain", "");
             close(cfd);
         } else if (ws_handle_upgrade(cfd, buf, 0 /* no rights on the 8089 command channel */, 1) != 0) {
@@ -802,7 +808,7 @@ void hbus_handle_client(int cfd) {
             pthread_mutex_lock(&g_new_lock);
             if (g_new_count < WS_MAX_CLIENTS) g_new_clients[g_new_count++] = cfd;
             pthread_mutex_unlock(&g_new_lock);
-            printf("[+] HBUS: legacy client connected (fd %d)\n", cfd);
+            HUB_LOG_INFO("HBUS: legacy client connected (fd %d)", cfd);
         }
         free(buf);
         return;
@@ -850,7 +856,7 @@ static void start(void) {
         fprintf(stderr, "[-] HBUS: could not bind port %d: %s\n", g_port, strerror(errno));
         return;
     }
-    printf("[+] HBUS: Logitech protocol shim listening on port %d (no auth)\n", g_port);
+    HUB_LOG_NOTICE("HBUS: Logitech protocol shim listening on port %d (no auth)", g_port);
 }
 
 static void stop(void) {
@@ -862,7 +868,7 @@ static void stop(void) {
     pthread_mutex_lock(&g_new_lock);
     g_new_count = 0;
     pthread_mutex_unlock(&g_new_lock);
-    printf("[*] HBUS: shim stopped\n");
+    HUB_LOG_NOTICE("HBUS: shim stopped");
 }
 
 int hbus_init(int port) {

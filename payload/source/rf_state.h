@@ -19,8 +19,6 @@ static inline int rf_create_thread(pthread_t *th, size_t stack_size, void *(*sta
 }
 
 #define RFSPI_DEV          "/dev/rfspi"
-#define RFFW_DEV           "/dev/rffw"
-#define CC2544_FW          "/lib/firmware/cc2544.bin"
 #define DAEMON_PORT        8089
 #define WEBUI_PORT         8089
 #ifndef RF_API_PORT
@@ -31,9 +29,11 @@ static inline int rf_create_thread(pthread_t *th, size_t stack_size, void *(*sta
 #include "remote_slots.h"
 #define MAX_PAIRED_REMOTES REMOTE_SLOT_MAX
 
+/* The scale of hub_log.h: 0 errors and warnings, 1 default, 2 developer (a line per key), 3 debug */
 #define LOG_LEVEL_ERR   0
-#define LOG_LEVEL_WARN  1
-#define LOG_LEVEL_INFO  2
+#define LOG_LEVEL_WARN  0
+#define LOG_LEVEL_INFO  1
+#define LOG_LEVEL_DEV   2
 #define LOG_LEVEL_DEBUG 3
 
 extern int g_log_level;
@@ -97,7 +97,7 @@ typedef struct {
 typedef struct {
     char sw_version[32];
     uint8_t config_version;
-    uint8_t caps;             /* RF_CAP_* from the remote's VERSION_REPORT */
+    uint16_t caps;            /* RF_CAP_* from the remote's VERSION_REPORT (payload[4], and payload[5] the high byte) */
     uint64_t last_report_ms;
     char remote_id[32];       /* factory unit id from RF_MSG_UNIT_ID; empty until reported */
     uint8_t skin;             /* skin id from RF_MSG_UNIT_ID; 0 until reported */

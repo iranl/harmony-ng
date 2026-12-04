@@ -43,31 +43,6 @@ static void ack_cv_init(void) {
 /* CC2544 NAKs in a row (logged; senders retry on their own ACK timeouts) */
 static int g_nak_count = 0;
 
-int flash_cc2544(void) {
-    int fin = open(CC2544_FW, O_RDONLY);
-    if (fin < 0) return -1;
-    int fout = open(RFFW_DEV, O_WRONLY);
-    if (fout < 0) { close(fin); return -1; }
-
-    char buf[1024];
-    ssize_t n, total = 0;
-    while ((n = read(fin, buf, sizeof(buf))) > 0) {
-        if (write(fout, buf, n) != n) {
-            close(fin);
-            close(fout);
-            return -1;
-        }
-        total += n;
-    }
-    close(fin);
-    close(fout);
-    printf("[+] Programmed %zd bytes into CC2544 firmware\n", total);
-    /* the CC2544 reset line also resets the CSR8811 (build/kernel6/drivers/harmony_cc2544.c) */
-    printf("[!] Bluetooth stays off until the Hub restarts (the CC2544 reset also reset it)\n");
-    usleep(100000);
-    return 0;
-}
-
 int rf_write_cmd(const uint8_t *cmd, size_t len) {
     if (g_rf_fd < 0) return -1;
     pthread_mutex_lock(&g_rf_mutex);

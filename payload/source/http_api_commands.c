@@ -332,11 +332,9 @@ int http_api_commands_handle(int client_fd, const char *method, const char *clea
                                 /* a rename onto another command's name would make a pair */
                                 if (combined_dev && device_command_name_count(dev_item, name) > 1) {
                                     dup_name = 1;
-                                } else if (config_store_save_devices(root) == 0) {
+                                } else if ((save_failed = config_store_save_devices(root)) == 0) {
                                     root = NULL;
                                     success = 1;
-                                } else {
-                                    save_failed = 1;
                                 }
                                 break;
                             }
@@ -350,10 +348,10 @@ int http_api_commands_handle(int client_fd, const char *method, const char *clea
         }
         cJSON *resp = cJSON_CreateObject();
         cJSON_AddBoolToObject(resp, "ok", success);
-        if (save_failed) cJSON_AddStringToObject(resp, "error", "Could not save the devices (flash full?)");
+        if (save_failed) cJSON_AddStringToObject(resp, "error", config_store_save_error(save_failed, "devices"));
         else if (bad_transport) cJSON_AddStringToObject(resp, "error", BAD_TRANSPORT_MSG);
         else if (dup_name) cJSON_AddStringToObject(resp, "error", DUP_NAME_MSG);
-        send_cjson_resp(client_fd, save_failed ? 500 : (bad_transport || dup_name) ? 400 : 200, resp);
+        send_cjson_resp(client_fd, save_failed ? config_store_save_http_code(save_failed) : (bad_transport || dup_name) ? 400 : 200, resp);
         cJSON_Delete(resp);
         close(client_fd);
         return 1;
@@ -491,11 +489,9 @@ int http_api_commands_handle(int client_fd, const char *method, const char *clea
                                     saved_count++;
                                 }
                                 if (bad_transport) break;
-                                if (config_store_save_devices(root) == 0) {
+                                if ((save_failed = config_store_save_devices(root)) == 0) {
                                     root = NULL;
                                     success = 1;
-                                } else {
-                                    save_failed = 1;
                                 }
                                 break;
                             }
@@ -511,9 +507,9 @@ int http_api_commands_handle(int client_fd, const char *method, const char *clea
         cJSON_AddBoolToObject(resp, "ok", success);
         /* nothing was stored when the save failed: count only what reached the flash */
         cJSON_AddNumberToObject(resp, "count", success ? saved_count : 0);
-        if (save_failed) cJSON_AddStringToObject(resp, "error", "Could not save the devices (flash full?)");
+        if (save_failed) cJSON_AddStringToObject(resp, "error", config_store_save_error(save_failed, "devices"));
         else if (bad_transport) cJSON_AddStringToObject(resp, "error", BAD_TRANSPORT_MSG);
-        send_cjson_resp(client_fd, save_failed ? 500 : bad_transport ? 400 : 200, resp);
+        send_cjson_resp(client_fd, save_failed ? config_store_save_http_code(save_failed) : bad_transport ? 400 : 200, resp);
         cJSON_Delete(resp);
         close(client_fd);
         return 1;
@@ -560,11 +556,9 @@ int http_api_commands_handle(int client_fd, const char *method, const char *clea
                                         cJSON *cn = cJSON_GetObjectItemCaseSensitive(c_item, "name");
                                         if (cn && cJSON_IsString(cn) && strcmp(cn->valuestring, cmd_name) == 0) {
                                             cJSON_DeleteItemFromArray(cmds, ci);
-                                            if (config_store_save_devices(root) == 0) {
+                                            if ((save_failed = config_store_save_devices(root)) == 0) {
                                                 root = NULL;
                                                 success = 1;
-                                            } else {
-                                                save_failed = 1;
                                             }
                                             break;
                                         }
@@ -582,8 +576,8 @@ int http_api_commands_handle(int client_fd, const char *method, const char *clea
         }
         cJSON *resp = cJSON_CreateObject();
         cJSON_AddBoolToObject(resp, "ok", success);
-        if (save_failed) cJSON_AddStringToObject(resp, "error", "Could not save the devices (flash full?)");
-        send_cjson_resp(client_fd, save_failed ? 500 : 200, resp);
+        if (save_failed) cJSON_AddStringToObject(resp, "error", config_store_save_error(save_failed, "devices"));
+        send_cjson_resp(client_fd, save_failed ? config_store_save_http_code(save_failed) : 200, resp);
         cJSON_Delete(resp);
         close(client_fd);
         return 1;

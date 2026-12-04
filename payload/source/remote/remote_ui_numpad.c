@@ -5,7 +5,7 @@
  * so a number key needs no on-screen button and the web UI edits them as keys. */
 #include "remote_ui.h"
 #include "remote_fb.h"
-#include "remote_rf.h"
+#include "remote_input.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -74,9 +74,9 @@ void numpad_press(int n) {
     if (!code || !activity_running()) return;
     g_numpad_sel = n;
     /* A tap: the key goes down and up at once, so the Hub sends the command once and repeats
-     * nothing */
-    rf_send_button_event(code, 1);
-    rf_send_button_event(code, 0);
+     * nothing. A key bound to an activity or to Help acts as the same hard key would (the
+     * Confirm activity question, the Help screen) */
+    remote_key_tap(code);
 }
 
 void render_numpad_screen(void) {

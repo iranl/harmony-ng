@@ -7,6 +7,7 @@
 #include "rf_pairing.h"
 #include "rf_config_push.h"
 #include "atomic_file.h"
+#include "hub_log.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -297,11 +298,13 @@ int rf_build_status_json(char *body, size_t len, unsigned flags) {
             snprintf(sent_json, sizeof(sent_json), "\"%s\"", rf_state_remote_version_full(slot));
         int n = snprintf(body + blen, len - (size_t)blen,
             "%s{\"slot\":%d,\"name\":\"%s\",\"model\":\"%s\",\"model_name\":%s,\"skin\":%s,\"equad_id\":%s,"
-            "\"has_screen\":%s,\"supports_ota\":%s,\"active\":%s,\"in_sync\":%s,\"address\":\"%s\",\"rf_address\":\"%s\","
+            "\"has_screen\":%s,\"gestures\":%s,\"supports_ota\":%s,\"active\":%s,\"in_sync\":%s,\"address\":\"%s\",\"rf_address\":\"%s\","
             "\"sw_version\":\"%s\"%s,\"ota_sent\":%s,\"ota_available\":%s,\"config_version\":%d,"
             "\"battery\":{\"percent\":%d,\"charging\":%s,\"voltage_mv\":%d,\"reported_at\":%s,\"restored\":%s},\"link\":%s}",
             listed ? "," : "", slot, name, model, mname_s, skin_s, equad_s,
-            is_comp[i] ? "false" : "true", is_comp[i] ? "false" : "true",
+            is_comp[i] ? "false" : "true",
+            (!is_comp[i] && (g_remote_versions[i].caps & RF_CAP_GESTURES)) ? "true" : "false",
+            is_comp[i] ? "false" : "true",
             r->active ? "true" : "false", in_sync ? "true" : "false", addr_str, addr_str,
             ver_str, rid_json, sent_json, ota_avail ? "true" : "false", is_comp[i] ? 0 : g_remote_versions[i].config_version,
             g_remote_batteries[i].percent, g_remote_batteries[i].charging ? "true" : "false",
@@ -496,17 +499,22 @@ void *api_server_worker(void *arg) {
                     write(cli, res, rlen);
                 }
             } else if (route_is(buf, "GET /api/rf/log-level") || route_is(buf, "POST /api/rf/log-level")) {
-                char lv[8];
-                if (query_param(buf, "level", lv, sizeof(lv))) {
-                    int lvl = atoi(lv);
-                    if (lvl >= 0 && lvl <= 3) {
+                /* POST applies a level until hub_rf restarts; hub_daemon saves the level (hub_log.h) */
+                char lv[16];
+                int bad = 0;
+                if (route_is(buf, "POST /api/rf/log-level") && query_param(buf, "level", lv, sizeof(lv))) {
+                    int lvl = hub_log_parse_level(lv);
+                    if (lvl >= 0) {
                         g_log_level = lvl;
                         g_debug_logging = (g_log_level >= LOG_LEVEL_DEBUG);
+                    } else {
+                        bad = 1;
                     }
                 }
-                char res[128];
+                char res[160];
                 int rlen = snprintf(res, sizeof(res),
-                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{\"log_level\":%d,\"ok\":true}", g_log_level);
+                    "HTTP/1.1 %s\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{\"log_level\":%d,\"ok\":%s}",
+                    bad ? "400 Bad Request" : "200 OK", g_log_level, bad ? "false" : "true");
                 write(cli, res, rlen);
             } else if (layer_route) {
                 /* The key layers (rf_keymap.h): POST ?slot=N&on=0|1[&name=] turns one off, or on in
