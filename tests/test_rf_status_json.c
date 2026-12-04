@@ -162,7 +162,7 @@ int main(void) {
         g_remote_versions[0].skin = 0x64;
         snprintf(g_remote_versions[0].sw_version, sizeof(g_remote_versions[0].sw_version), "2.3.0");
         g_remote_versions[0].config_version = 29;
-        g_remote_versions[0].caps2 = RF_CAP2_KERNEL6;
+        g_remote_versions[0].caps = RF_CAP_BUTTON_ICONS | RF_CAP_TIME64_KERNEL;
         rf_state_save_version_file(1);
         rf_state_note_config_pushed(1, 30);
         memset(&g_remote_versions[0], 0, sizeof(g_remote_versions[0]));
@@ -171,7 +171,11 @@ int main(void) {
         CHECK(strcmp(g_remote_versions[0].remote_id, "20140101120000-000002") == 0, "config push: remote_id kept in the file");
         CHECK(g_remote_versions[0].skin == 0x64, "config push: skin kept in the file");
         CHECK(strcmp(g_remote_versions[0].sw_version, "2.3.0") == 0, "config push: software version kept");
-        CHECK(g_remote_versions[0].caps2 == RF_CAP2_KERNEL6, "config push: caps2 (kernel6 capability) kept in the file");
+        CHECK(g_remote_versions[0].caps == (RF_CAP_BUTTON_ICONS | RF_CAP_TIME64_KERNEL),
+              "config push: both bytes of the caps kept in the file");
+        CHECK(rf_image_runs_on("v4", 0), "a v4 image runs on any remote");
+        CHECK(!rf_image_runs_on("v4-time64", RF_CAP_BUTTON_ICONS), "a v4-time64 image not sent to a stock-kernel remote");
+        CHECK(rf_image_runs_on("v4-time64", RF_CAP_TIME64_KERNEL), "a v4-time64 image sent to a remote with the time64 kernel");
         g_remote_versions[0] = orig;
         char vp[64];
         snprintf(vp, sizeof(vp), "%s/remote_slot1_version.json", dir);

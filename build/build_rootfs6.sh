@@ -27,7 +27,7 @@ OUT="${OUT:-$REPO_ROOT/build/output/kernel6}"
 DYN="$REPO_ROOT/build/output/kernel6/bin"   # system tools (busybox, dropbear, wpa_supplicant, BlueZ)
 HNG="$REPO_ROOT/payload/bin"                # Harmony-NG binaries (hub_util)
 TC_ROOT=""
-for t in "$REPO_ROOT/build/toolchains"/mips32--uclibc--stable-2026.08-1 "$REPO_ROOT/build/toolchains"/mips32--uclibc--stable-*; do
+for t in "$REPO_ROOT/build/toolchains"/mips32--uclibc--stable-2026.08-1; do
     [ -d "$t/bin" ] && { TC_ROOT="$t"; break; }
 done
 SYSROOT="${TC_ROOT}/mips-buildroot-linux-uclibc/sysroot"
@@ -172,9 +172,15 @@ echo HarmonyHub > etc/hostname
 # the system version the web UI shows as "Firmware" (hub_info_firmware): kernel release + the day
 # of SOURCE_DATE_EPOCH (it changes with the sources, not with each build)
 echo "$(ls lib/modules | sed -n 1p) ($(date -u -d "@$SOURCE_DATE_EPOCH" +%Y-%m-%d))" > etc/version
-# The C-library ABI of this root file system (build/LIBC_ABI). update.sh and deploy_hub.py refuse
-# to leave Hub binaries of another ABI on it (uClibc-ng 1.0.59's 64-bit time_t is an ABI break).
-cp -f "$REPO_ROOT/build/LIBC_ABI" etc/harmony_libc_abi
+# The platform of this root file system (payload/source/ota_source.h), from its C library:
+# v4-time64 for uClibc-ng 1.0.59 (64-bit time_t), else v4. update.sh and deploy_hub.py read it as
+# /rom/etc/harmony/platform and refuse to leave Hub binaries of another platform on it.
+mkdir -p etc/harmony
+if grep -q '__UCLIBC_USE_TIME64__' "$SYSROOT/usr/include/bits/uClibc_config.h"; then
+    echo v4-time64 > etc/harmony/platform
+else
+    echo v4 > etc/harmony/platform
+fi
 echo '127.0.0.1 localhost' > etc/hosts
 echo /bin/sh > etc/shells
 printf 'export PATH=/data/harmony/bin:/cache/bin:/usr/sbin:/usr/bin:/sbin:/bin\nexport PS1="\\h:\\w\\$ "\n' > etc/profile

@@ -279,8 +279,7 @@ void handle_rf_frame(const rf_frame_t *f) {
             uint8_t min = f->payload[1];
             uint8_t pat = f->payload[2];
             uint8_t cfg_ver = f->payload[3];
-            uint8_t caps = f->payload[4];
-            uint8_t caps2 = f->payload[5];  /* extended caps; 0 from an older remote's 5-byte report */
+            uint16_t caps = (uint16_t)(f->payload[4] | (f->payload[5] << 8)); /* [5]: 0 from older remotes */
             int idx = slot - 1;
             char new_ver[sizeof(g_remote_versions[idx].sw_version)];
             snprintf(new_ver, sizeof(new_ver), "%u.%u.%u", maj, min, pat);
@@ -288,8 +287,7 @@ void handle_rf_frame(const rf_frame_t *f) {
              * so rewrite it only when something in it changed */
             bool ver_changed = strcmp(g_remote_versions[idx].sw_version, new_ver) != 0 ||
                                g_remote_versions[idx].config_version != cfg_ver ||
-                               g_remote_versions[idx].caps != caps ||
-                               g_remote_versions[idx].caps2 != caps2;
+                               g_remote_versions[idx].caps != caps;
             /* The push depends on the caps (Warmup steps, Help keys): a remote whose caps changed
                (an update, or init.sh falling back to remote_ui.bak) keeps a list built for the old
                ones. A new config version makes it ask for the push. Not for a remote not heard
@@ -305,13 +303,12 @@ void handle_rf_frame(const rf_frame_t *f) {
             }
             g_remote_versions[idx].config_version = cfg_ver;
             g_remote_versions[idx].caps = caps;
-            g_remote_versions[idx].caps2 = caps2;
             g_remote_versions[idx].last_report_ms = get_monotonic_ms();
 
             char vpath[64];
             snprintf(vpath, sizeof(vpath), "/data/harmony/remote_slot%d_version.json", slot);
             if (ver_changed || access(vpath, F_OK) != 0) rf_state_save_version_file(slot);
-            printf("[*] VERSION_REPORT: Slot %d -> SW v%s, Config v%d, caps 0x%02X, caps2 0x%02X\n", slot, g_remote_versions[idx].sw_version, cfg_ver, caps, caps2);
+            printf("[*] VERSION_REPORT: Slot %d -> SW v%s, Config v%d, caps 0x%04X\n", slot, g_remote_versions[idx].sw_version, cfg_ver, caps);
             if (caps_changed && cfg_ver == g_config_version) {
                 printf("[*] Slot %d capabilities changed: new config version for a push\n", slot);
                 rf_config_version_bump();

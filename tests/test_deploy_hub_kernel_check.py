@@ -103,6 +103,8 @@ class DeployHubKernelFreshnessCheck(unittest.TestCase):
             return subprocess.CompletedProcess(cmd, 0, "", "")
 
         d.run_ssh = fake_ssh
+        # the binaries' platform (bin/platform): v4, as the Hub's missing /rom/etc/harmony/platform
+        d.local_platform = lambda: "v4"
         d.finish_services = lambda: True
         d.deploy_file_if_changed = lambda *a, **k: True
         return d
@@ -159,6 +161,22 @@ class DeployHubKernelFreshnessCheck(unittest.TestCase):
         self.assertTrue(ok)
         self.assertNotIn("differs", out)
         self.assertEqual(sum("sha256sum" in c for c in self.ssh_cmds), 1, "one SSH call reads both partitions")
+
+    def test_binaries_of_another_platform_refused(self):
+        # time64 binaries on a Hub whose root file system is v4 (no /rom/etc/harmony/platform),
+        # with the kernel check skipped: still refused, nothing deployed
+        d = self.make_deployer(release="6.18.65-harmony", skip_kernel_check=True)
+        d.local_platform = lambda: "v4-time64"
+        ok, out = self.run_deploy(d)
+        self.assertFalse(ok)
+        self.assertIn("platform v4 but the binaries here are for v4-time64", out)
+
+    def test_binaries_without_a_platform_refused(self):
+        d = self.make_deployer(release="6.18.65-harmony")
+        d.local_platform = lambda: ""
+        ok, out = self.run_deploy(d)
+        self.assertFalse(ok)
+        self.assertIn("name no platform", out)
 
     def test_kernel6_mismatched_kernel_sha_aborts_on_no(self):
         d = self.make_deployer(release="6.18.65-harmony")

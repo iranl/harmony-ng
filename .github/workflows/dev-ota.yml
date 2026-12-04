@@ -156,18 +156,23 @@ jobs:
         uses: actions/cache/restore@v5
         with:
           path: build/toolchains
-          key: bootlin-mips32-uclibc-2026.08-1-bc4529aec622-2017.05-a75aeb0f82ea
+          # the key ci.yml saves on main (a key only release.yml saves is not there for the nightly)
+          key: bootlin-mips32-uclibc-2026.08-1-bc4529aec622
       - name: Install the Bootlin MIPS toolchains
-        if: steps.mips-tc.outputs.cache-hit != 'true'
         run: |
           mkdir -p build/toolchains
+          if [ ! -d build/toolchains/mips32--uclibc--stable-2026.08-1 ]; then
           curl -fsSL -o "$RUNNER_TEMP/mips.tar.xz" "https://toolchains.bootlin.com/downloads/releases/toolchains/mips32/tarballs/mips32--uclibc--stable-2026.08-1.tar.xz"
           echo "bc4529aec62251d2dc59215944354b571dd8a66c4cfb17a552663f50a6d9e290  $RUNNER_TEMP/mips.tar.xz" | sha256sum -c -
           tar -xJf "$RUNNER_TEMP/mips.tar.xz" -C build/toolchains/
-          # 2017.05 (uClibc-ng 1.0.24) for the static rescue hub_util on stock 2.6.31 Hubs
+          fi
+          # 2017.05 (uClibc-ng 1.0.24) for the static rescue hub_util on stock 2.6.31 Hubs: not in
+          # the cache it shares with ci.yml, so fetched each run
+          if [ ! -d build/toolchains/mips32--uclibc--stable ]; then
           curl -fsSL -o "$RUNNER_TEMP/mips2017.tar.bz2" "https://toolchains.bootlin.com/downloads/releases/toolchains/mips32/tarballs/mips32--uclibc--stable-2017.05-toolchains-1-1.tar.bz2"
           echo "a75aeb0f82eaeaf1989a7dfdf80219486b5ed1470c29c6f253fbcf824922c29f  $RUNNER_TEMP/mips2017.tar.bz2" | sha256sum -c -
           tar -xjf "$RUNNER_TEMP/mips2017.tar.bz2" -C build/toolchains/
+          fi
       - name: Restore the Bootlin ARM toolchain
         id: arm-tc
         uses: actions/cache/restore@v5

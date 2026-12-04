@@ -287,6 +287,8 @@ jobs:
           cp -a payload/bin/hub_* build/output/hub/ 2>/dev/null || cp -f payload/bin/hub_* build/output/hub/
           # shared BearSSL for plugins (scripts/publish_ota.py puts it in hub_ota.tar.gz as lib/)
           cp -f payload/lib/libbearssl.so.0 build/output/hub/
+          # the platform of these binaries (build/compile_all.sh): publish_ota.py and deploy_hub.py
+          cp -f build/output/platform build/output/hub/platform
           (cd build/output/hub && gzip -c -9 hub_daemon > hub_daemon.gz)
           ls -lh build/output/hub
           # BTstack dev build (info logs) and the two .debug files: a release asset of their own,

@@ -415,6 +415,14 @@ void *rf_ota_sender_worker(void *arg) {
         ota_set_status(-1, false, "Remote model does not support OTA");
         return NULL;
     }
+    /* every route (the web UI, a request from the remote, an image staged by hand without a
+     * manifest): the image is taken as built for the Hub's own platform (ota_source.h), and a
+     * v4-time64 one does not start on a stock-kernel remote (rf_remote_can_run_image) */
+    if (!rf_remote_can_run_image(target_slot)) {
+        printf("[-] Hub RF OTA rejected: the remote in slot %d does not report RF_CAP_TIME64_KERNEL\n", target_slot);
+        ota_set_status(-1, false, "This remote is not on the Linux 6.18 system: update it over USB first");
+        return NULL;
+    }
 
     pthread_mutex_lock(&g_ota_lock);
     g_rf_ota.in_progress = false;

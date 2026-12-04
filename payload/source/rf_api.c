@@ -954,13 +954,11 @@ void *api_server_worker(void *arg) {
                     int rlen = snprintf(res, sizeof(res),
                         "HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{\"status\":\"unsupported\",\"slot\":%d,\"error\":\"Companion remotes do not support OTA\",\"ok\":false}", slot);
                     write(cli, res, rlen);
-                } else if (slot >= 1 && slot <= MAX_PAIRED_REMOTES &&
-                           !(g_remote_versions[slot - 1].caps2 & RF_CAP2_KERNEL6)) {
-                    /* The Hub's remote_ui image is built for the Linux 6.18 remote (uClibc-ng 1.0.59,
-                     * 64-bit time_t). Sending it to a remote still on the stock 2.6.37 kernel installs
-                     * a binary its kernel cannot run and bricks the remote. A 6.18 remote advertises
-                     * RF_CAP2_KERNEL6 in its version report; refuse until it does (migrate it over USB
-                     * first with tools/install_remote_kernel6.py). */
+                } else if (slot >= 1 && slot <= MAX_PAIRED_REMOTES && !rf_remote_can_run_image((uint8_t)slot)) {
+                    /* A "v4-time64" remote_ui (uClibc-ng 1.0.59, 64-bit time_t) on a remote still on
+                     * the stock 2.6.37 kernel is a binary its kernel cannot run: the remote would be
+                     * left without its UI. Refused until the remote reports RF_CAP_TIME64_KERNEL
+                     * (migrate it over USB first with tools/install_remote_kernel6.py). */
                     char res[320];
                     int rlen = snprintf(res, sizeof(res),
                         "HTTP/1.1 409 Conflict\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{\"status\":\"needs_kernel6\",\"slot\":%d,\"error\":\"This remote is not on the Linux 6.18 system: update it over USB first, then it can be updated over RF\",\"ok\":false}", slot);

@@ -61,6 +61,28 @@ REMOTE_BINARIES = [
     "remote_ui.ota.gz",
 ]
 
+PLATFORMS = ("v4", "v4-time64")
+
+
+def build_platform() -> str:
+    """The platform of the Hub binaries (build/output/platform) and of the remote image
+    (build/output/remote/platform), as build/compile_all.sh wrote them: both there and equal. A
+    missing file is an error, not "v4": a v4-time64 build named v4 would reach every 32-bit Hub."""
+    found = []
+    for paths, what in ((MIPS_SEARCH_PATHS, "Hub"), (ARM_SEARCH_PATHS[:2], "remote")):
+        f = find_candidate_file("platform", paths)
+        if not f:
+            raise SystemExit(f"[-] No platform file for the {what} binaries: build them with build/compile_all.sh")
+        value = f.read_text(encoding="utf-8").strip()
+        if value not in PLATFORMS:
+            raise SystemExit(f"[-] {f}: unknown platform {value!r}")
+        found.append(value)
+    if found[0] != found[1]:
+        raise SystemExit(f"[-] The Hub binaries are for {found[0]}, the remote image for {found[1]}: "
+                         "build both with the same toolchain version")
+    return found[0]
+
+
 def find_candidate_file(name: str, search_paths: list[Path]) -> Path | None:
     for sp in search_paths:
         candidate = sp / name
@@ -317,17 +339,12 @@ def package_ota(output_dir: Path, version: str, ota_installable: bool = True, ch
         "ota_installable": ota_installable,
         "files": manifest_files
     }
-    # The system the binaries run on (v4: the Linux 6.18 root file system's shared C library).
-    # Signed with the rest: a v4 Hub refuses a manifest that names another platform
-    # (payload/source/ota_verify.c), whatever its version number says.
+    # The system the binaries run on (payload/source/ota_source.h: v4, or v4-time64 for uClibc-ng
+    # 1.0.59), as build/compile_all.sh read it from the compilers. Signed with the rest: a Hub
+    # refuses a manifest that names another platform (payload/source/ota_verify.c), whatever its
+    # version number says.
     if major >= 4:
-        manifest["platform"] = "v4"
-    # The C-library ABI of the binaries in this bundle (build/LIBC_ABI). Signed with the rest.
-    # update.sh refuses to install binaries of another ABI than the running root file system's
-    # unless this bundle also carries the matching kernel6 system images.
-    libc_abi_file = REPO_ROOT / "build" / "LIBC_ABI"
-    if libc_abi_file.is_file():
-        manifest["libc_abi"] = libc_abi_file.read_text(encoding="utf-8").strip()
+        manifest["platform"] = build_platform()
     (output_dir / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
     write_release_info(output_dir, version, ota_installable, channel)
     print(f"[+] Packaged {len(manifest_files)} artifacts into {output_dir}")

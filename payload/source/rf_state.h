@@ -97,8 +97,7 @@ typedef struct {
 typedef struct {
     char sw_version[32];
     uint8_t config_version;
-    uint8_t caps;             /* RF_CAP_* from the remote's VERSION_REPORT (payload[4]) */
-    uint8_t caps2;            /* RF_CAP2_* from the remote's VERSION_REPORT (payload[5]) */
+    uint16_t caps;            /* RF_CAP_* from the remote's VERSION_REPORT (payload[4], and payload[5] the high byte) */
     uint64_t last_report_ms;
     char remote_id[32];       /* factory unit id from RF_MSG_UNIT_ID; empty until reported */
     uint8_t skin;             /* skin id from RF_MSG_UNIT_ID; 0 until reported */
@@ -157,6 +156,11 @@ extern remote_link_stats_t g_remote_link[MAX_PAIRED_REMOTES];
 extern paired_remote_t g_paired_remotes[MAX_PAIRED_REMOTES];
 /* True while any slot holds a paired remote */
 bool rf_any_slot_active(void);
+/* The Hub's remote image (built for the Hub's own platform, ota_source.h) runs on the remote in
+ * this slot: a "v4-time64" image only on a remote that reports RF_CAP_TIME64_KERNEL (a stock
+ * 2.6.37 kernel has no 64-bit time system calls: the image would not start there) */
+bool rf_image_runs_on(const char *platform, uint16_t caps);
+bool rf_remote_can_run_image(uint8_t slot);
 extern rf_ota_state_t g_rf_ota;
 extern pthread_mutex_t g_ota_lock;
 extern int g_debug_logging;

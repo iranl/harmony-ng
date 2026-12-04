@@ -27,7 +27,7 @@ TC_VER="${TOOLCHAIN_VER:-2026.08-1}"
 if [ "$TC_VER" = "2017.05" ]; then
     TC_CANDIDATES="$SCRIPT_DIR/toolchains/mips32--uclibc--stable"
 else
-    TC_CANDIDATES="$SCRIPT_DIR/toolchains/mips32--uclibc--stable-$TC_VER $SCRIPT_DIR/toolchains/mips32--uclibc--stable-*"
+    TC_CANDIDATES="$SCRIPT_DIR/toolchains/mips32--uclibc--stable-$TC_VER"
 fi
 TC_ROOT=""
 for t in $TC_CANDIDATES; do
@@ -72,7 +72,10 @@ fi
 # Section GC: each function and object in its own section, the unreferenced ones dropped at link.
 # -no-pie: gcc 15 defaults to PIE; the crash handler logs absolute pc/ra (addr2line needs a fixed
 # load base), and PIE adds a 64 KB page-aligned RELRO gap. max-page-size=4096 drops that padding.
-CFLAGS="-Wall -Os -flto -s -DNDEBUG -ffunction-sections -fdata-sections -Wl,--gc-sections -no-pie -Wl,-z,max-page-size=4096"
+# Only for 2026.08-1: gcc 5.4 (2017.05, the rescue hub_util) builds non-PIE and knows neither.
+NOPIE="-no-pie -Wl,-z,max-page-size=4096"
+[ "$TC_VER" = "2017.05" ] && NOPIE=""
+CFLAGS="-Wall -Os -flto -s -DNDEBUG -ffunction-sections -fdata-sections -Wl,--gc-sections $NOPIE"
 [ "${LINK:-dynamic}" = static ] && CFLAGS="$CFLAGS -static"
 # The commit the Hub reports (/api/status and the OTA status said "dev" for every release)
 GIT_COMMIT=$(git -C "$REPO_ROOT" rev-parse --short HEAD 2>/dev/null || echo dev)
@@ -114,6 +117,21 @@ BEARSSL_OUT="$SCRIPT_DIR/tmp/bearssl_mips"
 BEARSSL_SONAME="libbearssl.so.0"
 BEARSSL_EXPORTS="$SCRIPT_DIR/bearssl_exports.txt"
 LIB="$REPO_ROOT/payload/lib"
+# The platform (payload/source/ota_source.h) a compiler builds for: v4-time64 when its C library
+# has 64-bit time_t (uClibc-ng 1.0.59), else v4. The publish scripts put it in the signed manifest.
+platform_of() {
+    if printf '#include <features.h>\n' | "$1" -dM -E -x c - 2>/dev/null | grep -q '__UCLIBC_USE_TIME64__'; then
+        echo v4-time64
+    else
+        echo v4
+    fi
+}
+# The MIPS build's platform (build/output/platform): not for the 2017.05 rescue hub_util, which is
+# not in the OTA bundle
+if [ -n "${CC:-}" ] && [ "$TC_VER" != "2017.05" ]; then
+    platform_of "$CC" > "$OUT/platform"
+    echo "[-] Platform: $(cat "$OUT/platform")"
+fi
 # Only the MIPS path sets CC and calls check_needed; the remote (ARM) path picks its own toolchain
 READELF=""
 [ -n "${CC:-}" ] && READELF="${CC%gcc}readelf"
@@ -162,7 +180,7 @@ build_fetch() {
     build_bearssl
     echo "[-] Building hub_fetch..."
     "$CC" -Wall -Os -s -DNDEBUG -DHUB_BUILD_DATE_UTC=$(date -u +%Y%m%d) -ffunction-sections -fdata-sections \
-        -Wl,--gc-sections -no-pie -Wl,-z,max-page-size=4096 -Ipayload/source -I"$BEARSSL_DIR/inc" -o "$BIN/hub_fetch" \
+        -Wl,--gc-sections $NOPIE -Ipayload/source -I"$BEARSSL_DIR/inc" -o "$BIN/hub_fetch" \
         payload/source/hub_fetch.c payload/source/tls_client.c payload/source/http_client.c \
         -L"$LIB" -l:"$BEARSSL_SONAME"
     check_needed "$BIN/hub_fetch" "$BEARSSL_SONAME libc.so.0 "
@@ -268,7 +286,7 @@ build_remote() {
     if [ "$ARM_TC_VER" = "2017.05" ]; then
         ARM_CANDIDATES="$SCRIPT_DIR/toolchains/armv5-eabi--uclibc--stable"
     else
-        ARM_CANDIDATES="$SCRIPT_DIR/toolchains/armv5-eabi--uclibc--stable-$ARM_TC_VER $SCRIPT_DIR/toolchains/armv5-eabi--uclibc--stable-*"
+        ARM_CANDIDATES="$SCRIPT_DIR/toolchains/armv5-eabi--uclibc--stable-$ARM_TC_VER"
     fi
     ARM_TC_ROOT=""
     for t in $ARM_CANDIDATES; do
@@ -285,6 +303,9 @@ build_remote() {
     echo "[-] ARM toolchain: $(basename "$ARM_TC_ROOT") (TOOLCHAIN_VER=$ARM_TC_VER)"
     ARM_CC="arm-buildroot-linux-uclibcgnueabi-gcc"
     command -v "$ARM_CC" >/dev/null 2>&1 || { echo "[!] $ARM_CC not found in $ARM_TC_ROOT/bin" >&2; exit 1; }
+    # the remote image's platform (scripts/publish_ota.py refuses a Hub and remote that disagree)
+    mkdir -p "$OUT/remote"
+    platform_of "$ARM_CC" > "$OUT/remote/platform"
 
     mkdir -p "$REPO_ROOT/remote/bin" "$REPO_ROOT/build/output/remote"
     if [ ! -f "$REPO_ROOT/remote/bin/busybox" ]; then
@@ -292,9 +313,9 @@ build_remote() {
         bash "$SCRIPT_DIR/build_busybox.sh" arm
     fi
     echo "[-] Building remote_ui (ARM)..."
-    "$ARM_CC" -static -no-pie -Wl,-z,max-page-size=4096 -Os -s -Wall -Ipayload/source -Ipayload/source/remote payload/source/remote/*.c payload/source/remote_stock_icons.c payload/source/mfg_id.c payload/source/timezone_db.c payload/source/cJSON.c payload/source/sha256.c payload/source/uclibc_static_locks.c -o "$REPO_ROOT/remote/bin/remote_ui" -lpthread -lm
+    "$ARM_CC" -static $NOPIE -Os -s -Wall -Ipayload/source -Ipayload/source/remote payload/source/remote/*.c payload/source/remote_stock_icons.c payload/source/mfg_id.c payload/source/timezone_db.c payload/source/cJSON.c payload/source/sha256.c payload/source/uclibc_static_locks.c -o "$REPO_ROOT/remote/bin/remote_ui" -lpthread -lm
     echo "[-] Building remote_sync (ARM)..."
-    "$ARM_CC" -static -no-pie -Wl,-z,max-page-size=4096 -Os -s -Wall payload/source/remote_sync.c -o "$REPO_ROOT/remote/bin/remote_sync"
+    "$ARM_CC" -static $NOPIE -Os -s -Wall payload/source/remote_sync.c -o "$REPO_ROOT/remote/bin/remote_sync"
     echo "[-] Packaging remote_ui.ota.gz (binary + scripts)..."
     mkdir -p "$REPO_ROOT/build/tmp/remote_ota_pkg"
     cp -f "$REPO_ROOT/remote/bin/remote_ui" "$REPO_ROOT/remote/bin/remote_sync" "$REPO_ROOT/build/tmp/remote_ota_pkg/"

@@ -66,6 +66,7 @@ env -u OTA_SIGNING_KEY python3 scripts/publish_ota.py --version "$DEV_VERSION"
 # 6. The files the signing job takes (it reads nothing else)
 mkdir -p "$DEV_OUT/bin/arm" "$DEV_OUT/kernel6"
 cp -f build/ota_staging/hub_ota.tar.gz "$DEV_OUT/"
+cp -f build/output/platform "$DEV_OUT/platform"
 cp -f build/ota_staging/bin/arm/remote_ui.ota.gz "$DEV_OUT/bin/arm/"
 cp -f build/ota_staging/kernel6/harmony-hub-flash.uImage build/ota_staging/kernel6/harmony-hub-rootfs.sqfs "$DEV_OUT/kernel6/"
 ls -lR "$DEV_OUT"

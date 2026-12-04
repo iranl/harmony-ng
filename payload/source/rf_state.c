@@ -4,6 +4,7 @@
 #include "cJSON.h"
 #include "atomic_file.h"
 #include "rf_slot_table.h"
+#include "ota_source.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -195,7 +196,6 @@ void rf_slot_forget(uint8_t slot) {
     snprintf(v->sw_version, sizeof(v->sw_version), "%s", "unknown");
     v->config_version = 0;
     v->caps = 0;
-    v->caps2 = 0;
     v->last_report_ms = 0;
     v->remote_id[0] = '\0';
     v->skin = 0;
@@ -289,9 +289,18 @@ void rf_slot_map_load(void) {
         if (pipes[s - 1] != s) printf("[*] Slot %d is CC2544 pipe %d\n", s, pipes[s - 1]);
 }
 
+bool rf_image_runs_on(const char *platform, uint16_t caps) {
+    return strcmp(platform, "v4-time64") != 0 || (caps & RF_CAP_TIME64_KERNEL);
+}
+
+bool rf_remote_can_run_image(uint8_t slot) {
+    if (slot < 1 || slot > MAX_PAIRED_REMOTES) return false;
+    return rf_image_runs_on(HARMONY_OTA_PLATFORM, g_remote_versions[slot - 1].caps);
+}
+
 /* A slot holds nothing worth a file: what rf_slot_forget() leaves */
 static bool version_state_empty(const remote_version_t *v) {
-    return !v->remote_id[0] && !v->skin && !v->caps && !v->caps2 && !v->config_version && strcmp(v->sw_version, "unknown") == 0;
+    return !v->remote_id[0] && !v->skin && !v->caps && !v->config_version && strcmp(v->sw_version, "unknown") == 0;
 }
 
 /* The remote's own settings (remote_slot<N>_config.json, sent back to it with every config
@@ -847,8 +856,8 @@ int rf_state_version_json(int slot, char *buf, size_t len) {
         snprintf(extra + el, sizeof(extra) - el, ",\"rf_address\":\"%02X%02X%02X%02X\"",
                  p->rf_addr[0], p->rf_addr[1], p->rf_addr[2], p->rf_addr[3]);
     }
-    n = snprintf(buf, len, "{\"slot\":%d,\"version\":\"%s\",\"config_version\":%d,\"caps\":%d,\"caps2\":%d%s%s,\"timestamp\":%ld}\n",
-                 slot, v->sw_version, v->config_version, v->caps, v->caps2, extra, sent, (long)time(NULL));
+    n = snprintf(buf, len, "{\"slot\":%d,\"version\":\"%s\",\"config_version\":%d,\"caps\":%d%s%s,\"timestamp\":%ld}\n",
+                 slot, v->sw_version, v->config_version, v->caps, extra, sent, (long)time(NULL));
     return (n > 0 && (size_t)n < len) ? n : -1;
 }
 
@@ -919,7 +928,6 @@ void rf_state_load_version_file(int slot) {
             cJSON *jv = cJSON_GetObjectItem(vroot, "version");
             cJSON *jcv = cJSON_GetObjectItem(vroot, "config_version");
             cJSON *jcaps = cJSON_GetObjectItem(vroot, "caps");
-            cJSON *jcaps2 = cJSON_GetObjectItem(vroot, "caps2");
             cJSON *jid = cJSON_GetObjectItem(vroot, "remote_id");
             cJSON *jskin = cJSON_GetObjectItem(vroot, "skin");
             cJSON *jaddr = cJSON_GetObjectItem(vroot, "rf_address");
@@ -927,8 +935,7 @@ void rf_state_load_version_file(int slot) {
             if (cJSON_IsString(jsent) && strspn(jsent->valuestring, "0123456789.") == strlen(jsent->valuestring))
                 snprintf(v->ota_sent, sizeof(v->ota_sent), "%s", jsent->valuestring);
             if (cJSON_IsNumber(jskin) && jskin->valueint > 0 && jskin->valueint < 256) v->skin = (uint8_t)jskin->valueint;
-            if (cJSON_IsNumber(jcaps)) v->caps = (uint8_t)jcaps->valueint;
-            if (cJSON_IsNumber(jcaps2)) v->caps2 = (uint8_t)jcaps2->valueint;
+            if (cJSON_IsNumber(jcaps)) v->caps = (uint16_t)jcaps->valueint;
             if (jv && cJSON_IsString(jv) && jv->valuestring) snprintf(v->sw_version, sizeof(v->sw_version), "%s", jv->valuestring);
             if (jcv && cJSON_IsNumber(jcv)) v->config_version = (uint8_t)jcv->valueint;
             if (jid && cJSON_IsString(jid) && jid->valuestring) snprintf(v->remote_id, sizeof(v->remote_id), "%s", jid->valuestring);

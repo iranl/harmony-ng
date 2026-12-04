@@ -1131,19 +1131,21 @@ kernel6_fetch() {
   return 0
 }
 
-# ABI guard: never leave Hub binaries of another C-library ABI on the running root file system.
-# uClibc-ng 1.0.59 has 64-bit time_t, an ABI break against 1.0.24: a program of one ABI on the
-# other's libc.so.0 reads garbage times and oversized structs. The new binaries may be installed
-# only when this bundle also carries the matching kernel6 system images (K6=1), which the kernel's
-# init writes before the new binaries ever run. No marker means the legacy 1.0.24 ABI (an old
-# bundle, or an old root file system). Reads $TMPDIR/manifest.json, /etc/harmony_libc_abi and $K6.
-abi_guard() {
-  _new_abi=$(sed -n 's/.*"libc_abi"[: ]*"\([^"]*\)".*/\1/p' "$TMPDIR/manifest.json" | awk 'NR == 1')
-  [ -n "$_new_abi" ] || _new_abi="ng-1.0.24"
-  _cur_abi=$(cat /etc/harmony_libc_abi 2>/dev/null)
-  [ -n "$_cur_abi" ] || _cur_abi="ng-1.0.24"
-  if [ "$_new_abi" != "$_cur_abi" ] && [ "$K6" != 1 ]; then
-    echo "[-] This update's programs use C library ${_new_abi} but the Hub runs ${_cur_abi}, and the update carries no Linux 6.18 system image to switch the root file system. Installing them would leave the Hub with programs its C library cannot run. Aborting update, nothing was changed."
+# Platform guard: never leave Hub binaries of another platform on the running root file system.
+# "v4-time64" (uClibc-ng 1.0.59) has 64-bit time_t, an ABI break against "v4" (1.0.24): a program
+# of one on the other's libc.so.0 reads garbage times and oversized structs. The new binaries may
+# be installed only when this bundle also carries the matching kernel6 system images (K6=1). The
+# signed manifest's "platform" (missing: v4) against the root file system's own
+# /rom/etc/harmony/platform (in the squashfs, so no file in the overlay can hide it; missing: v4).
+# hub_util ota-verify already refuses a manifest of another platform than its own build; this
+# covers an update.sh whose hub_util accepts both (a transition release).
+platform_guard() {
+  _new_pf=$(sed -n 's/.*"platform"[: ]*"\([^"]*\)".*/\1/p' "$TMPDIR/manifest.json" | awk 'NR == 1')
+  [ -n "$_new_pf" ] || _new_pf="v4"
+  _cur_pf=$(cat /rom/etc/harmony/platform 2>/dev/null)
+  [ -n "$_cur_pf" ] || _cur_pf="v4"
+  if [ "$_new_pf" != "$_cur_pf" ] && [ "$K6" != 1 ]; then
+    echo "[-] This update is for platform ${_new_pf} but the Hub runs ${_cur_pf}, and the update carries no Linux 6.18 system image to switch the root file system. Installing it would leave the Hub with programs its C library cannot run. Aborting update, nothing was changed."
     return 1
   fi
   return 0
@@ -1376,8 +1378,8 @@ do_apply() {
     return 1
   fi
 
-  # Never leave Hub binaries of another C-library ABI on the running root file system (see abi_guard)
-  if ! abi_guard; then
+  # Never leave Hub binaries of another platform on the running root file system (see platform_guard)
+  if ! platform_guard; then
     rm -rf "$TMPDIR" 2>/dev/null
     return 1
   fi

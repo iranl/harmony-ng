@@ -7,6 +7,7 @@
 #include "cJSON.h"
 #include "sha256.h"
 #include "harmony_version.h"
+#include "ota_source.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -564,38 +565,23 @@ int plugin_mgr_set_enabled(const char *plugin_id, int enabled) {
     return rc;
 }
 
-/* The C-library ABI the Hub's root file system was built for (/etc/harmony_libc_abi, or the
- * HARMONY_LIBC_ABI environment override the tests set). No marker means the legacy uClibc-ng
- * 1.0.24 ABI. Written to a caller buffer; not cached, so a test can vary it. */
-static void hub_libc_abi_into(char *out, size_t out_sz) {
-    const char *env = getenv("HARMONY_LIBC_ABI");
-    if (env && env[0]) {
-        snprintf(out, out_sz, "%s", env);
-        return;
-    }
-    out[0] = '\0';
-    size_t n = 0;
-    char *t = read_file_text_alloc("/etc/harmony_libc_abi", 64, &n);
-    if (t) {
-        snprintf(out, out_sz, "%s", t);
-        free(t);
-        char *nl = strpbrk(out, "\r\n");
-        if (nl) *nl = '\0';
-    }
-    if (!out[0]) snprintf(out, out_sz, "ng-1.0.24");
+/* The platform a manifest's binaries were built for ("platform", ota_source.h); no field means
+ * "v4". v4-time64's 64-bit time_t is an ABI break: a plugin of one platform on the other's
+ * libc.so.0 reads garbage times and oversized structs, and the SONAMEs match so the loader cannot
+ * catch it. The Hub's own platform is HARMONY_OTA_PLATFORM, a constant of this build. */
+static const char *manifest_platform(const cJSON *m) {
+    const cJSON *j = cJSON_GetObjectItemCaseSensitive(m, "platform");
+    return (j && cJSON_IsString(j) && j->valuestring[0]) ? j->valuestring : "v4";
 }
 
-/* The ABI a manifest's binaries were built for ("libc_abi"); no field means legacy 1.0.24.
- * uClibc-ng 1.0.59's 64-bit time_t is an ABI break: a plugin of one ABI on the other's libc.so.0
- * reads garbage times and oversized structs, and the SONAMEs match so the loader cannot catch it. */
-static const char *manifest_libc_abi(const cJSON *m) {
-    const cJSON *j = cJSON_GetObjectItemCaseSensitive(m, "libc_abi");
-    return (j && cJSON_IsString(j) && j->valuestring[0]) ? j->valuestring : "ng-1.0.24";
+/* "any": a plugin with no binary of its own (shell only) runs on every platform */
+static int platform_ok(const char *p) {
+    return strcmp(p, HARMONY_OTA_PLATFORM) == 0 || strcmp(p, "any") == 0;
 }
 
-/* The libc_abi a plugin directory's manifest declares, read from disk; legacy 1.0.24 when absent. */
-static void plugin_dir_libc_abi(const char *plug_dir, char *out, size_t out_sz) {
-    snprintf(out, out_sz, "ng-1.0.24");
+/* The platform a plugin directory's manifest declares, read from disk; v4 when absent. */
+static void plugin_dir_platform(const char *plug_dir, char *out, size_t out_sz) {
+    snprintf(out, out_sz, "v4");
     char mpath[300];
     snprintf(mpath, sizeof(mpath), "%s/manifest.json", plug_dir);
     size_t flen = 0;
@@ -604,7 +590,7 @@ static void plugin_dir_libc_abi(const char *plug_dir, char *out, size_t out_sz) 
     cJSON *root = cJSON_Parse(mtxt);
     free(mtxt);
     if (!root) return;
-    snprintf(out, out_sz, "%s", manifest_libc_abi(root));
+    snprintf(out, out_sz, "%s", manifest_platform(root));
     cJSON_Delete(root);
 }
 
@@ -649,15 +635,14 @@ static int do_start(const char *plugin_id) {
     char entry[208];
     if (read_entrypoint(plug_dir, entry, sizeof(entry)) != 0) return -1;
 
-    /* Never run a plugin built for another C-library ABI than the Hub's: an OTA that switched the
-     * root file system's ABI leaves old-ABI plugins installed, and starting one crashes or corrupts
-     * it (see manifest_libc_abi). Install refuses a mismatch too (validate_manifest). */
-    char p_abi[32], h_abi[32];
-    plugin_dir_libc_abi(plug_dir, p_abi, sizeof(p_abi));
-    hub_libc_abi_into(h_abi, sizeof(h_abi));
-    if (strcmp(p_abi, h_abi) != 0) {
-        printf("[!] plugin %s not started: built for C library %s, this Hub runs %s\n",
-               plugin_id, p_abi, h_abi);
+    /* Never run a plugin built for another platform than the Hub's: an OTA that switched the
+     * platform leaves the plugins installed before it, and starting one crashes or corrupts it
+     * (see manifest_platform). Install refuses a mismatch too (validate_manifest). */
+    char p_pf[32];
+    plugin_dir_platform(plug_dir, p_pf, sizeof(p_pf));
+    if (!platform_ok(p_pf)) {
+        printf("[!] plugin %s not started: built for platform %s, this Hub runs %s (update the plugin)\n",
+               plugin_id, p_pf, HARMONY_OTA_PLATFORM);
         fflush(stdout);
         return -1;
     }
@@ -1375,16 +1360,12 @@ static int validate_manifest(const cJSON *m, const char *src_dir, char *err_msg,
         return -1;
     }
     if (plugin_mgr_version_ok(m, err_msg, err_msg_sz) != 0) return -1;
-    /* The plugin's binaries must match the Hub's C-library ABI (see manifest_libc_abi) */
-    {
-        char h_abi[32];
-        hub_libc_abi_into(h_abi, sizeof(h_abi));
-        if (strcmp(manifest_libc_abi(m), h_abi) != 0) {
-            if (err_msg) snprintf(err_msg, err_msg_sz,
-                                  "This plugin is built for C library %.20s but this Hub runs %.20s (update the Hub software)",
-                                  manifest_libc_abi(m), h_abi);
-            return -1;
-        }
+    /* The plugin's binaries must match the Hub's platform (see manifest_platform) */
+    if (!platform_ok(manifest_platform(m))) {
+        if (err_msg) snprintf(err_msg, err_msg_sz,
+                              "This plugin is built for platform %.20s but this Hub runs %s",
+                              manifest_platform(m), HARMONY_OTA_PLATFORM);
+        return -1;
     }
     const cJSON *j_ep = cJSON_GetObjectItemCaseSensitive(m, "entrypoint");
     if (!cJSON_IsString(j_ep) || !is_safe_rel_path(j_ep->valuestring)) {

@@ -14,7 +14,7 @@ BTSTACK_DIR="$TMP/btstack"
 if [ "${TOOLCHAIN_VER:-}" = "2017.05" ]; then
     TC_CANDIDATES="$SCRIPT_DIR/toolchains/mips32--uclibc--stable"
 else
-    TC_CANDIDATES="$SCRIPT_DIR/toolchains/mips32--uclibc--stable-2026.08-1 $SCRIPT_DIR/toolchains/mips32--uclibc--stable-*"
+    TC_CANDIDATES="$SCRIPT_DIR/toolchains/mips32--uclibc--stable-2026.08-1"
 fi
 for t in $TC_CANDIDATES; do
     if [ -d "$t/bin" ]; then
@@ -24,16 +24,9 @@ for t in $TC_CANDIDATES; do
 done
 
 if [ -z "${CC:-}" ]; then
-    if command -v mips-buildroot-linux-uclibc-gcc >/dev/null 2>&1; then
-        CC="mips-buildroot-linux-uclibc-gcc"
-        STRIP="mips-buildroot-linux-uclibc-strip"
-    elif command -v mips-linux-gnu-gcc >/dev/null 2>&1; then
-        CC="mips-linux-gnu-gcc"
-        STRIP="mips-linux-gnu-strip"
-    else
-        CC="mips-buildroot-linux-uclibc-gcc"
-        STRIP="mips-buildroot-linux-uclibc-strip"
-    fi
+    # uClibc only: a glibc compiler (mips-linux-gnu-gcc) builds a binary the Hub cannot run
+    CC="mips-buildroot-linux-uclibc-gcc"
+    STRIP="mips-buildroot-linux-uclibc-strip"
 fi
 if ! command -v "$CC" >/dev/null 2>&1; then
     echo "[!] $CC not found. Extract the Bootlin mips32--uclibc--stable toolchain into build/toolchains/." >&2
@@ -85,7 +78,10 @@ cd "$REPO_ROOT"
 
 INCLUDES="-Ipayload/source/hub_btstack -Ipayload/source -Ibuild/tmp/btstack/src -Ibuild/tmp/btstack/platform/posix -Ibuild/tmp/btstack/3rd-party/micro-ecc -Ibuild/tmp/btstack/3rd-party/rijndael -Ibuild/tmp/btstack/3rd-party/bluedroid/encoder/include -Ibuild/tmp/btstack/3rd-party/bluedroid/decoder/include -Ibuild/tmp/btstack/3rd-party/yxml"
 
-CFLAGS="-Os -Wall -Wextra -Wno-unused-parameter -Wno-unused-function -static -DNDEBUG -ffunction-sections -fdata-sections -Wl,--gc-sections -no-pie -Wl,-z,max-page-size=4096"
+# -no-pie and the page size: gcc 15 (2026.08-1) defaults to PIE; gcc 5.4 (2017.05) knows neither
+NOPIE="-no-pie -Wl,-z,max-page-size=4096"
+[ "${TOOLCHAIN_VER:-}" = "2017.05" ] && NOPIE=""
+CFLAGS="-Os -Wall -Wextra -Wno-unused-parameter -Wno-unused-function -static -DNDEBUG -ffunction-sections -fdata-sections -Wl,--gc-sections $NOPIE"
 CFLAGS=$(echo "$CFLAGS" | sed "s/ -static//")
 
 BTSTACK_SRCS="

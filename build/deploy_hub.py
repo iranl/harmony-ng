@@ -255,23 +255,15 @@ class HubDeployer:
             differs.append(f"root file system: local {local_r[:12]}, Hub {hub_r[:12]}")
         return differs
 
-    def local_libc_abi(self) -> str:
-        """The C-library ABI of the binaries being deployed: the bundle manifest's libc_abi, else
-        build/LIBC_ABI. No marker means the legacy uClibc-ng 1.0.24 ABI."""
-        for mani in (self.script_dir / "manifest.json", self.bin_dir.parent / "manifest.json"):
-            try:
-                abi = json.loads(mani.read_text(encoding="utf-8")).get("libc_abi")
-                if abi:
-                    return abi
-            except Exception:  # noqa: BLE001
-                pass
+    def local_platform(self) -> str:
+        """The platform (payload/source/ota_source.h) of the binaries being deployed: bin/platform
+        of a release bundle, build/output/platform of a checkout (build/compile_all.sh writes
+        both). Empty when there is none: not taken as v4, a v4-time64 build would pass."""
+        f = self.bin_dir / "platform" if self.bundle_layout else self.repo_root / "build" / "output" / "platform"
         try:
-            abi = (self.repo_root / "build" / "LIBC_ABI").read_text(encoding="utf-8").strip()
-            if abi:
-                return abi
-        except Exception:  # noqa: BLE001
-            pass
-        return "ng-1.0.24"
+            return f.read_text(encoding="utf-8").strip()
+        except OSError:
+            return ""
 
     def get_ssh_cmd(self, cmd_str: str) -> list[str]:
         cmd = [
@@ -759,15 +751,20 @@ class HubDeployer:
                               "system as it is: --skip-kernel-check.", file=sys.stderr)
                         return False
 
-        # ABI guard: never leave Hub binaries of another C-library ABI than the Hub's running root
-        # file system (uClibc-ng 1.0.59's 64-bit time_t is an ABI break). By here any matching
-        # Linux 6.18 system images offered above have been written and the Hub is back on them.
-        # --skip-kernel-check does not bypass this: a wrong-ABI deploy bricks the Hub's services.
+        # Platform guard: never leave Hub binaries of another platform than the Hub's running root
+        # file system (v4-time64, uClibc-ng 1.0.59's 64-bit time_t, is an ABI break against v4).
+        # By here any matching Linux 6.18 system images offered above have been written and the
+        # Hub is back on them. No flag skips this (--skip-kernel-check does not): a deploy of the
+        # other platform leaves the Hub with programs its C library cannot run.
         if not self.webui_only and not self.dry_run:
-            local_abi = self.local_libc_abi()
-            hub_abi = (self.run_ssh("cat /etc/harmony_libc_abi 2>/dev/null").stdout or "").strip() or "ng-1.0.24"
-            if local_abi != hub_abi:
-                print(f"[-] The Hub runs C library {hub_abi} but the binaries here are {local_abi}. Deploying "
+            local_pf = self.local_platform()
+            hub_pf = (self.run_ssh("cat /rom/etc/harmony/platform 2>/dev/null").stdout or "").strip() or "v4"
+            if not local_pf:
+                print("[-] The binaries here name no platform (bin/platform, or build/output/platform from "
+                      "build/compile_all.sh): rebuild them. Nothing was changed.", file=sys.stderr)
+                return False
+            if local_pf != hub_pf:
+                print(f"[-] The Hub runs platform {hub_pf} but the binaries here are for {local_pf}. Deploying "
                       "them would leave the Hub with programs its C library cannot run. Write the matching "
                       "Linux 6.18 system first (tools/install_kernel6.py --files build/output/kernel6), then "
                       "deploy again. Nothing was changed.", file=sys.stderr)

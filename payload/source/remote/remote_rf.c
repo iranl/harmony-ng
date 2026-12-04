@@ -516,11 +516,12 @@ void send_version_report_rf(void) {
     payload[3] = (uint8_t)g_config_version;
     payload[4] = RF_CAP_ACT_DEVICES | RF_CAP_LONG_NAMES | RF_CAP_UNIT_ID | RF_CAP_DEVICE_CMDS | RF_CAP_SWITCH_START |
                  RF_CAP_HELP_KEY | RF_CAP_STREAM_PUSH | RF_CAP_BUTTON_ICONS;
-    /* payload[5]: extended caps. RF_CAP2_KERNEL6 tells the Hub this remote runs the Linux 6.18
-     * system, so the Hub may send it the 6.18 remote_ui image over RF (an older kernel cannot run
-     * that binary). Keyed on the running kernel, not the build, so the bit is never set on stock. */
+    /* payload[5], the second byte: RF_CAP_TIME64_KERNEL tells the Hub this remote's kernel has the
+     * 64-bit time system calls (release 5 or newer), so it may send a "v4-time64" remote_ui over
+     * RF (the stock 2.6.37 kernel cannot run one). From the running kernel, not the build: a
+     * remote back on stock never claims it. */
     struct utsname un;
-    if (uname(&un) == 0 && un.release[0] == '6') payload[5] = RF_CAP2_KERNEL6;
+    if (uname(&un) == 0 && atoi(un.release) >= 5) payload[5] = (uint8_t)(RF_CAP_TIME64_KERNEL >> 8);
     rf_build_frame(&f, g_remote_slot, RF_MSG_VERSION_REPORT, ++g_tx_seq, 0, payload, 6);
     rf_send_frame(&f);
     printf("[*] Sent 24h version report over RF: v%u.%u.%u (cfg=%u)\n", maj, min, pat, g_config_version);
