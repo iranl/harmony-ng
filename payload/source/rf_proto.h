@@ -146,6 +146,9 @@
 #define RF_CAP_HELP_KEY            0x20  /* button list atype 0x04, a hard key mapped to Help */
 #define RF_CAP_STREAM_PUSH         0x40  /* takes a streamed config push (RF_FLAG_STREAM) */
 #define RF_CAP_BUTTON_ICONS        0x80  /* stores and ACKs RF_MSG_BUTTON_ICON */
+/* VERSION_REPORT payload[5]: extended capabilities (payload[4]'s 8 bits are full). Older remotes
+ * send a 5-byte report, so the zero-padded frame reads payload[5] as 0 (no extended capability). */
+#define RF_CAP2_KERNEL6            0x01  /* runs the Linux 6.18 system (uClibc-ng 1.0.59, 64-bit time_t) */
 #define RF_WARMUP_STEPS_MAX        4     /* Warmup steps per start sequence (one per device, longest first) */
 
 /* Screen timeout of the remote settings, in seconds: 0 kept the screen on (and the remote awake)

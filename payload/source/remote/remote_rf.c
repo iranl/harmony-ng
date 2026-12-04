@@ -3,6 +3,7 @@
 #include "remote_power.h"
 #include "remote_config.h"
 #include "remote_battery.h"
+#include <sys/utsname.h>
 
 /* Each start of pairing gets a generation; a worker ends as soon as a newer start exists, so a
  * stop and a new start within its 1 s sleep no longer leave two workers sending requests */
@@ -515,7 +516,12 @@ void send_version_report_rf(void) {
     payload[3] = (uint8_t)g_config_version;
     payload[4] = RF_CAP_ACT_DEVICES | RF_CAP_LONG_NAMES | RF_CAP_UNIT_ID | RF_CAP_DEVICE_CMDS | RF_CAP_SWITCH_START |
                  RF_CAP_HELP_KEY | RF_CAP_STREAM_PUSH | RF_CAP_BUTTON_ICONS;
-    rf_build_frame(&f, g_remote_slot, RF_MSG_VERSION_REPORT, ++g_tx_seq, 0, payload, 5);
+    /* payload[5]: extended caps. RF_CAP2_KERNEL6 tells the Hub this remote runs the Linux 6.18
+     * system, so the Hub may send it the 6.18 remote_ui image over RF (an older kernel cannot run
+     * that binary). Keyed on the running kernel, not the build, so the bit is never set on stock. */
+    struct utsname un;
+    if (uname(&un) == 0 && un.release[0] == '6') payload[5] = RF_CAP2_KERNEL6;
+    rf_build_frame(&f, g_remote_slot, RF_MSG_VERSION_REPORT, ++g_tx_seq, 0, payload, 6);
     rf_send_frame(&f);
     printf("[*] Sent 24h version report over RF: v%u.%u.%u (cfg=%u)\n", maj, min, pat, g_config_version);
     /* A Hub without RF_MSG_UNIT_ID drops the frame like any unknown type: no cost */

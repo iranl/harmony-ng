@@ -162,6 +162,7 @@ int main(void) {
         g_remote_versions[0].skin = 0x64;
         snprintf(g_remote_versions[0].sw_version, sizeof(g_remote_versions[0].sw_version), "2.3.0");
         g_remote_versions[0].config_version = 29;
+        g_remote_versions[0].caps2 = RF_CAP2_KERNEL6;
         rf_state_save_version_file(1);
         rf_state_note_config_pushed(1, 30);
         memset(&g_remote_versions[0], 0, sizeof(g_remote_versions[0]));
@@ -170,6 +171,7 @@ int main(void) {
         CHECK(strcmp(g_remote_versions[0].remote_id, "20140101120000-000002") == 0, "config push: remote_id kept in the file");
         CHECK(g_remote_versions[0].skin == 0x64, "config push: skin kept in the file");
         CHECK(strcmp(g_remote_versions[0].sw_version, "2.3.0") == 0, "config push: software version kept");
+        CHECK(g_remote_versions[0].caps2 == RF_CAP2_KERNEL6, "config push: caps2 (kernel6 capability) kept in the file");
         g_remote_versions[0] = orig;
         char vp[64];
         snprintf(vp, sizeof(vp), "%s/remote_slot1_version.json", dir);
