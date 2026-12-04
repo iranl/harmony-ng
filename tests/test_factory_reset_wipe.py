@@ -54,6 +54,9 @@ class Sandbox:
             f = stub / cmd
             f.write_text(f"#!/bin/sh\necho \"{cmd} $*\" >> '{self.calls}'\nexit 0\n")
             f.chmod(0o755)
+        uname_stub = stub / "uname"
+        uname_stub.write_text("#!/bin/sh\necho 2.6.31\n")
+        uname_stub.chmod(0o755)
         self.stock = self.base / "stock"  # the stock file system, as the mount stub shows it
         mount = stub / "mount"
         # like the kernel: the same file system twice on one mount point is refused
