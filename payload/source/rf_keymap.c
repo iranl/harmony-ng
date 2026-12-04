@@ -1331,6 +1331,13 @@ const char *map_button_code(uint8_t k0, uint8_t k1) {
         case 0x0FF5: return "Ha4";
         case 0x0FF0: return "RockerUp";
         case 0x0FF1: return "RockerDown";
+        /* The gesture screen of the touch remotes (rf_proto.h RF_KEY_SWIPE_* and RF_KEY_TAP), with
+         * the stock remote's names */
+        case 0x0FF6: return "SwipeUp";
+        case 0x0FF7: return "SwipeDown";
+        case 0x0FF8: return "SwipeLeft";
+        case 0x0FF9: return "SwipeRight";
+        case 0x0FFA: return "Tap";
         default: return NULL;
     }
 }

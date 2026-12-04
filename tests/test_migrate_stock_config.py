@@ -83,6 +83,15 @@ def hard(key, dev, cmd, long_cmd=None):
     return b
 
 
+def gesture(key, dev, cmd, hold=None, double=None):
+    def action(d, c):
+        return {"__type": "ButtonCommandAction", "DeviceId-": d, "CommandName": c}
+    return {"__type": "GestureRemoteButton", "ButtonKey": key, "ButtonState": 1, "FunctionGroupType": 0,
+            "ButtonAction": action(dev, cmd) if cmd else None,
+            "ButtonLongPressAction": action(*hold) if hold else None,
+            "ButtonDoublePressAction": action(*double) if double else None}
+
+
 def soft(index, dev, cmd, group=0):
     return {"__type": "SoftRemoteButton", "TextOnRemote": cmd, "FunctionGroupType": group,
             "MenuItem": {"IndexInMenu": index},
@@ -112,12 +121,24 @@ MAP_LIST = {"ButtonMaps": [
         hard("Number1", TV, "Select"),
         # A digit outside the pad group stays an on-screen button
         soft(2, TV, "2"),
-        {"__type": "GestureRemoteButton", "ButtonKey": "SwipeUp",
-         "ButtonAction": {"__type": "ButtonCommandAction", "DeviceId-": SOUNDBAR, "CommandName": "VolumeUp"}},
+        # The stock gesture pad, as a real stock config has it: a swipe with a command, a swipe with
+        # only a hold, a tap with a hold and a double tap; one cleared on the remote, one with a
+        # client action, one with a command the device lacks
+        gesture("SwipeUp", SOUNDBAR, "VolumeUp"),
+        gesture("SwipeDown", SOUNDBAR, "VolumeDown"),
+        gesture("SwipeLeft", None, None, hold=(TV, "SkipBack")),
+        gesture("Tap", PLAYER, "Play", hold=(TV, "Mute"), double=(PLAYER, "Pause")),
+        {"__type": "GestureRemoteButton", "ButtonKey": "SwipeRight", "ButtonState": 4, "ButtonAction": None},
+        # cleared on the remote although it still carries a command: the stock pad ignores it too
+        {**gesture("SwipeRight", SOUNDBAR, "VolumeUp"), "ButtonState": 4},
+        {"__type": "GestureRemoteButton", "ButtonKey": "swiperight",
+         "ButtonAction": {"__type": "ButtonClientAction", "ActionName": "PLAY_PAUSE_TOGGLE"}},
     ]},
     {"ButtonMapIdentifier": f"16417Device{TV}", "RemoteId-": 1234567, "Buttons": [
         hard("PrevChannel", TV, "Return"),
         hard("VolumeMute", TV, "Mute"),
+        # the stock pad had gestures in activity maps only: one here is reported, not imported
+        gesture("SwipeUp", TV, "VolumeUp"),
     ]},
 ]}
 
@@ -199,7 +220,28 @@ class StockMigrationTest(unittest.TestCase):
         self.assertNotIn("TelevisionPower", m)
         self.assertTrue(self.warned("stock key 'TelevisionPower' has no hub_rf button name"))
         self.assertEqual([b["label"] for b in m["screen_buttons"]], ["SmartHub", "Exit", "2", "Mute", "1", "-"])
-        self.assertTrue(self.warned("1 gestures, 1 long/double presses"))
+        self.assertTrue(self.warned("1 long/double presses"))
+
+    def test_stock_gestures(self):
+        watch_id = self.activities["Watch TV"]["id"]
+        m = self.slot1["activities"][watch_id]
+        gestures = {k: (v["deviceId"], v["command"]) for k, v in m.items() if k.startswith("Swipe") or k == "Tap"}
+        # SwipeLeft had only a hold, SwipeRight was cleared or a client action: no key
+        bar, player = self.devices["Soundbar"]["id"], self.devices["Player"]["id"]
+        self.assertEqual(gestures, {"SwipeUp": (bar, "VolumeUp"), "SwipeDown": (bar, "VolumeDown"),
+                                    "Tap": (player, "Play")})
+        # what hub_rf has no place for is said, not dropped quietly
+        warning = next(w for w in self.stats["warnings"] if w.startswith(f"activity {watch_id}: not supported"))
+        self.assertIn("2 gesture holds", warning)
+        self.assertIn("1 gesture double taps", warning)
+        self.assertIn("1 non-command gestures", warning)
+        self.assertNotIn(" gestures,", warning.replace("non-command gestures", ""))
+        # a gesture in a device map: reported, no key
+        tv = self.devices["TV"]["id"]
+        self.assertNotIn("SwipeUp", self.slot1["devices"][tv])
+        self.assertTrue(self.warned(f"device {tv}: not supported by hub_rf, dropped: 1 gestures"))
+        # the gestures are no on-screen buttons
+        self.assertFalse(any(b["command"] in ("VolumeUp", "VolumeDown", "Play") for b in m["screen_buttons"]))
 
     def test_stock_number_pad(self):
         watch_id = self.activities["Watch TV"]["id"]
@@ -272,6 +314,30 @@ class StockMigrationTest(unittest.TestCase):
             maps = mig.generate_stock_remote_maps(str(path), devices, {str(TV): "1"}, {str(WATCH): "10"}, [])
         self.assertEqual(maps[0]["remote"], "Stock remote 16417")
         self.assertEqual(maps[0]["activities"]["10"]["Number1"]["command"], "1")
+
+    def test_smart_control_gesture_keys_are_not_imported(self):
+        """The stock config copies the gestures to the Smart Control's maps as keys named like them:
+        that remote has no gesture screen, so they are reported, not bound; the touchscreen remote's
+        gestures are bound"""
+        devices = {"devices": [{"id": "1", "name": "TV", "commands": [{"name": n} for n in ("VolumeUp", "Play")]}]}
+        stock = {"ButtonMaps": [
+            {"ButtonMapIdentifier": f"16414Activity{WATCH}", "RemoteId-": 1, "Buttons": [
+                hard("VolumeUp", TV, "VolumeUp"), hard("SwipeUp", TV, "VolumeUp"), hard("Tap", TV, "Play")]},
+            {"ButtonMapIdentifier": f"16417Activity{WATCH}", "RemoteId-": 1, "Buttons": [
+                gesture("SwipeUp", TV, "VolumeUp"), gesture("Tap", TV, "Play")]},
+        ]}
+        warnings = []
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "MapList.json"
+            path.write_text(json.dumps(stock))
+            maps = {m["remote"]: m for m in mig.generate_stock_remote_maps(str(path), devices, {str(TV): "1"},
+                                                                           {str(WATCH): "10"}, warnings)}
+        smart = maps["Stock remote 16414"]["activities"]["10"]
+        touch = maps["Stock remote 16417"]["activities"]["10"]
+        self.assertEqual(sorted(smart), ["VolumeUp"])
+        self.assertEqual({k: v["command"] for k, v in touch.items()}, {"SwipeUp": "VolumeUp", "Tap": "Play"})
+        self.assertIn("activity 10: not supported by hub_rf, dropped: 2 gestures", warnings)
+        self.assertFalse(any("has no hub_rf button name" in w for w in warnings))
 
     def test_stock_device_map(self):
         self.assertEqual(self.slot1["devices"]["1"]["Back"]["command"], "Return")

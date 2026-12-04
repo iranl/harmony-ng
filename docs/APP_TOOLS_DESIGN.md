@@ -162,7 +162,7 @@ hng remote ...                              (second step)
 hng release verify <zip>
 ```
 
-The output is plain text by default and JSON with `--json`, for scripts and CI.
+The output is plain text by default and JSON with `--json`, for scripts and CI. Errors go to stderr, as plain text or as one JSON object with `--json`, and the process exit code carries the outcome: 0 success, 2 invalid arguments, 3 not implemented yet, 4 I/O failure, 5 output serialization failure, and 6 to 11 reserved for the device flows (no Hub found, no permission on the USB device, device busy, precondition failed, verification failed, interrupted with a resume). `kind` and `exit_code` are the stable fields of the JSON error; `message` is for people and new fields may appear. A panic exits 101: a bug in the tool, not a device result.
 
 ## 11. Tests
 
@@ -182,24 +182,24 @@ Starting at no cost:
 
 ## 13. Where the code lives
 
-Proposed: an `app/` folder in this repository (Rust workspace: `app/core`, `app/cli`, `app/desktop`), so the tools always match the firmware they install, with CI jobs that run only when `app/` changes (as the host tools job does). The alternative is a separate repository; to agree on.
+An `app/` folder in this repository, so the tools always match the firmware they install: the Rust workspace `app/Cargo.toml` with `app/core` (`hng-core`) and `app/cli` (`hng`), the web UI in `app/ui`, and the Tauri shell for the desktop and the phones next to them when it comes. Each part has its own CI job that runs only when it changes (`app-rust.yml` today, `app-ui.yml` with the web UI), as the host tools job does.
 
 ## 14. Milestones
 
 | | Content | Done when |
 |---|---|---|
-| M0 | Workspace, CI building the CLI and an empty app on Windows, macOS and Linux | Builds are green on the three systems |
+| M0 | Workspace (`hng-core` and `hng`), CI building the CLI on Windows, macOS and Linux | Builds are green on the three systems |
 | M1 | USB HID in `hng-core`; `hng hub status --usb` | Reads a real Hub's state over USB on all three systems (the step users fail at most today) |
 | M2 | Wi-Fi over USB, root, stock backup | Roots our stock test Hub end to end from each system |
 | M3 | Releases (download, verify), the 6.18 install, deploy, update | A stock Hub reaches Harmony-NG 4.x through the CLI alone |
-| M4 | The install wizard in the app | A first-time user installs a Hub with the app and nothing else |
+| M4 | The desktop app (Tauri shell and web UI) and the install wizard in it | A first-time user installs a Hub with the app and nothing else |
 | M5 | Remote flows | A stock Elite gets Harmony-NG through the app |
 
 Each Python tool is retired only after its Rust replacement passed on hardware, and the docs (`FIRST_INSTALL_HUB.md`, `FIRST_INSTALL_REMOTE.md`) switch to the app at the same time.
 
 ## 15. Open questions
 
-1. Same repository (`app/`) or a separate one?
+1. ~~Same repository (`app/`) or a separate one?~~ Settled: `app/` in this repository (section 13).
 2. Should the app also offer the stock firmware update (step 8.1.2), or leave stock firmware alone unless the root needs it?
 3. macOS and the remote: does the remote's USB gadget offer CDC-ECM? If not, remote installs on macOS wait, or go through a Linux helper.
 4. Key storage: one key per computer, or one per device?

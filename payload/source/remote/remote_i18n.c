@@ -295,6 +295,8 @@ static const char * const g_remote_strings[STR_COUNT][REMOTE_LANG_COUNT] = {
     { "NUMBER PAD", "ZIFFERNBLOCK", "PAVE NUMERIQUE", "CIJFERBLOK", "TECLADO NUMERICO", "TASTIERINO" },
     /* STR_NUMPAD_ENTER: the Enter key of the number pad, at most 6 letters */
     { "Enter", "Enter", "Entree", "Enter", "Intro", "Invio" },
+    /* STR_GESTURES_HINT */
+    { "Swipe or tap anywhere", "Ueberall wischen oder tippen", "Balayez ou touchez partout", "Veeg of tik waar je wilt", "Desliza o toca donde sea", "Scorri o tocca ovunque" },
     /* STR_SLEEP_TIMER */
     { "Sleep Timer", "Sleep-Timer", "Minuterie", "Slaaptimer", "Temporizador", "Timer spegnimento" },
     /* STR_SLEEP_NOT_SET */

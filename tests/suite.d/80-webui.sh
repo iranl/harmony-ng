@@ -12,7 +12,9 @@ webui_node_test test_frontend_auth.mjs
 webui_node_test test_frontend_connection.mjs
 webui_node_test test_webui_keymap_load.mjs
 webui_node_test test_webui_numpad.mjs
+webui_node_test test_webui_gestures.mjs
 webui_node_test test_webui_command_port.mjs
+webui_node_test test_webui_test_blast_repeats.mjs
 webui_node_test test_webui_blaster_assignment.mjs
 webui_node_test test_webui_combined_device.mjs
 webui_node_test test_webui_device_templates.mjs

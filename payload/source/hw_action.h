@@ -44,10 +44,13 @@ extern int g_dry_run;
 
 /*
  * Direct Hardware IR Transmit via /dev/i2s
- * Encodes Pronto Hex string into binary waveform and transmits on specified blaster ports.
+ * Encodes Pronto Hex string into binary waveform and transmits it on the specified blaster
+ * ports as one press, the frames a tap of a saved command sends (ir_press_repeat_parts()):
+ * repeats is the press's N, 0 to IR_PRESS_MIN_REPEATS_MAX; negative: not given,
+ * IR_PRESS_MIN_REPEATS_DEFAULT.
  * Returns 0 on success, negative on error.
  */
-int hw_ir_send_pronto(const char *pronto_hex, uint8_t ports, uint8_t repeats);
+int hw_ir_send_pronto(const char *pronto_hex, uint8_t ports, int repeats);
 
 /*
  * Direct Hardware IR Transmit with raw microsecond timings.
@@ -64,6 +67,13 @@ int hw_ir_send_raw(uint32_t freq_hz, const uint32_t *timings_us, size_t count, u
  * 300 ms apart; remotes on older harmony-ng firmware send their first hold after 450 ms.
  */
 #define HW_IR_HOLD_DEADLINE_MS 600
+
+/*
+ * A key that sends one frame per hold (a code without a repeat sequence) waits this much longer
+ * for its next hold: one hold interval of the remote, so one lost hold costs one frame and does
+ * not end the key. Nothing goes out while it waits.
+ */
+#define HW_IR_HOLD_PER_HOLD_EXTRA_MS 300
 
 /*
  * A timed hold (hw_hold.c) knows its length at the press: the next press of an infrared key on
@@ -87,9 +97,11 @@ uint32_t hw_last_send_wait_ms(void);
 int hw_ir_cancel(uint8_t ports);
 
 /*
- * Direct Hardware IR Transmit for Harmony KeyCode (G:<Proto>:()(0x...):repeats or Pronto)
+ * Direct Hardware IR Transmit for Harmony KeyCode (G:<Proto>:()(0x...):repeats or Pronto), as
+ * one press like hw_ir_send_pronto(): repeats is its N (negative: not given,
+ * IR_PRESS_MIN_REPEATS_DEFAULT). A learned code (F<carrier>P...S...) goes out once.
  */
-int hw_ir_send_harmony_keycode(const char *keycode, uint8_t ports, uint8_t repeats);
+int hw_ir_send_harmony_keycode(const char *keycode, uint8_t ports, int repeats);
 
 /* Button actions for hold/repeat normalization */
 #define HW_BTN_ACTION_TAP     0

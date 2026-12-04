@@ -225,10 +225,10 @@ int ir_encode_pronto(const char *pronto_hex, uint8_t min_repeats, uint16_t pre_s
             if (w2 > 0) rep_words += (uint16_t)w2;
         }
         write_be16(&bb.data[repeat_loc], rep_words);
-    } else if (once_pairs > 0) {
-        /* If no explicit repeat burst, repeat points to once sequence */
-        repeat_loc = start_loc;
     }
+    /* A once sequence alone leaves the repeat location 0: the code has no repeat part, and a
+     * press sends the frame once, as a stock Hub's hal does for a packet without a repeat
+     * sequence (ir_press_repeat_parts()). A held key repeats the frame (ir_i2s_blast_blob_part()). */
 
     free(words);
 
@@ -642,7 +642,42 @@ int ir_encode_harmony_keycode(const char *keycode, uint8_t min_repeats,
     return ir_encode_harmony_keycode_toggle(keycode, min_repeats, 0, out_buf, out_len);
 }
 
+/* 1 when a G: keycode has its code in the start group and nothing in the others, the stock form
+ * of a code without a repeat part: "G:<protocol>:(code)()():3". A stock Hub's engine builds such
+ * a packet with a start sequence only, and its hal sends that once whatever min_repeat is. A
+ * keycode with one group only is not taken as this (it keeps the frame as its repeat). */
+static int ir_keycode_start_only(const char *keycode) {
+    if (strncmp(keycode, "G:", 2) != 0) return 0;
+    const char *p = strchr(keycode + 2, ':');
+    if (!p) return 0;
+    int groups = 0, start_filled = 0, other_filled = 0;
+    for (const char *o = strchr(p, '('); o; o = strchr(o, '(')) {
+        const char *c = strchr(o, ')');
+        if (!c) return 0;
+        if (c > o + 1) {
+            if (groups == 0) start_filled = 1;
+            else other_filled = 1;
+        }
+        groups++;
+        o = c + 1;
+    }
+    return groups >= 2 && start_filled && !other_filled;
+}
+
+static int ir_encode_keycode_frames(const char *keycode, uint8_t min_repeats, int toggle,
+                                    uint8_t **out_buf, size_t *out_len);
+
 int ir_encode_harmony_keycode_toggle(const char *keycode, uint8_t min_repeats, int toggle,
+                                    uint8_t **out_buf, size_t *out_len) {
+    int rc = ir_encode_keycode_frames(keycode, min_repeats, toggle, out_buf, out_len);
+    if (rc == 0 && *out_buf && *out_len >= IR_HEADER_SIZE && ir_keycode_start_only(keycode)) {
+        /* no repeat part (ir_press_repeat_parts()); a held key repeats the frame */
+        write_be16(&(*out_buf)[12], 0);
+    }
+    return rc;
+}
+
+static int ir_encode_keycode_frames(const char *keycode, uint8_t min_repeats, int toggle,
                                     uint8_t **out_buf, size_t *out_len) {
     if (!keycode || !keycode[0] || !out_buf || !out_len) return -1;
 
@@ -993,8 +1028,40 @@ int ir_encode_harmony_keycode_toggle(const char *keycode, uint8_t min_repeats, i
     return ir_encode_raw(carrier_hz, timings, timing_count, parsed_repeats, out_buf, out_len);
 }
 
-/* Frames a protocol needs per press at least: Sony receivers act only on a repeated frame */
+/* within a quarter of want, as Sony receivers take the SIRC timings */
+static int ir_us_near(uint32_t us, uint32_t want) {
+    uint32_t d = us > want ? us - want : want - us;
+    return d <= want / 4;
+}
+
+/* 1 when a Pronto code is a Sony SIRC frame: a carrier of 36 to 42 kHz, a 2.4 ms leader mark and
+ * a 0.6 ms space, then 12 to 20 bits of a 0.6 or 1.2 ms mark and a 0.6 ms space (the last bit's
+ * space is the gap to the next frame). The first sequence counts: the once sequence, else the
+ * repeat sequence. */
+static int ir_pronto_is_sony(const char *pronto) {
+    uint16_t *w = NULL;
+    size_t n = 0;
+    if (parse_hex_words(pronto, &w, &n) != 0) return 0;
+    int ok = n >= 4 && w[0] == 0x0000;
+    uint32_t period_ns = ok ? (uint32_t)((double)(w[1] ? w[1] : 109) * 241.246 + 0.5) : 0;
+    size_t pairs = ok ? (w[2] ? w[2] : w[3]) : 0;
+    ok = ok && period_ns >= 23810 && period_ns <= 27778 && pairs >= 13 && pairs <= 21 && 4 + pairs * 2 <= n;
+    for (size_t i = 0; ok && i < pairs; i++) {
+        uint32_t mark = (uint32_t)(((uint64_t)w[4 + 2 * i] * period_ns + 500) / 1000);
+        uint32_t space = (uint32_t)(((uint64_t)w[5 + 2 * i] * period_ns + 500) / 1000);
+        if (i == 0) ok = ir_us_near(mark, 2400) && ir_us_near(space, 600);
+        else ok = (ir_us_near(mark, 600) || ir_us_near(mark, 1200)) && (i + 1 == pairs || ir_us_near(space, 600));
+    }
+    free(w);
+    return ok;
+}
+
+/* Frames a protocol needs per press at least: Sony receivers act only on a repeated frame. A
+ * keycode names its protocol; a Pronto code is told by its timings. */
 static int ir_press_floor(const char *keycode) {
+    const char *p = keycode;
+    while (isspace((unsigned char)*p)) p++;
+    if (strncmp(p, "0000", 4) == 0) return ir_pronto_is_sony(p) ? 3 : 1;
     if (strncmp(keycode, "G:", 2) != 0) return 1;
     const char *end = strchr(keycode + 2, ':');
     if (!end) return 1;
@@ -1009,6 +1076,10 @@ static int ir_press_floor(const char *keycode) {
 /* A sequence location of the blob that can be sent: in the blob and with words in it */
 static int ir_blob_loc_ok(const uint8_t *blob, size_t blob_len, uint16_t loc) {
     return loc >= IR_HEADER_SIZE && (size_t)loc + 4 <= blob_len && (blob[loc] || blob[loc + 1]);
+}
+
+int ir_blob_has_repeat_part(const uint8_t *blob, size_t blob_len) {
+    return blob && blob_len >= IR_HEADER_SIZE && ir_blob_loc_ok(blob, blob_len, (uint16_t)((blob[12] << 8) | blob[13]));
 }
 
 int ir_press_repeat_parts(const char *keycode, const uint8_t *blob, size_t blob_len, int press_min_repeats) {
@@ -1026,16 +1097,32 @@ int ir_press_repeat_parts(const char *keycode, const uint8_t *blob, size_t blob_
     uint16_t start_loc = (uint16_t)((blob[10] << 8) | blob[11]);
     if (start_loc < IR_HEADER_SIZE || (size_t)start_loc + 2 > blob_len) start_loc = IR_HEADER_SIZE;
     uint16_t repeat_loc = (uint16_t)((blob[12] << 8) | blob[13]);
-    if (!ir_blob_loc_ok(blob, blob_len, repeat_loc)) repeat_loc = start_loc;
+    int floor = ir_press_floor(keycode);
 
+    if (!ir_blob_loc_ok(blob, blob_len, repeat_loc)) {
+        /* No repeat part (a Pronto code with a once sequence only, a "G:...:(code)()()" keycode):
+         * the frame goes out once whatever N, as a stock Hub's hal sends a packet without a
+         * repeat sequence; a Sony code still gets its floor */
+        return floor - 1;
+    }
     if (start_loc == repeat_loc) {
         /* The frame is the repeat part (stock: no start part): a press sends it max(N, 1) times */
-        int floor = ir_press_floor(keycode);
         if (n < floor) n = floor;
         return n - 1;
     }
-    /* The frame, then N repeat parts (for NEC types the short repeat code) */
-    return n;
+    /* The frame, then N repeat parts (for NEC types the short repeat code); a Sony code given as
+     * a once and a repeat sequence still sends three frames */
+    return n < floor - 1 ? floor - 1 : n;
+}
+
+int ir_press_waits_for_hold(const char *keycode, const uint8_t *blob, size_t blob_len, int press_min_repeats) {
+    if (!keycode) return 0;
+    int32_t t[4];
+    if ((keycode[0] == 'F' || keycode[0] == 'f') && ir_parse_harmony_raw(keycode, NULL, t, 4) >= 4) return 1;
+    if (ir_press_floor(keycode) > 1) return 0;
+    /* a code without a repeat part: its press is the frame alone at any N, and only holds repeat it */
+    if (blob && blob_len >= IR_HEADER_SIZE && !ir_blob_has_repeat_part(blob, blob_len)) return 1;
+    return press_min_repeats == 0;
 }
 
 void ir_free_encoded(uint8_t *buf) {

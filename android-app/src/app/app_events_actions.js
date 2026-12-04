@@ -63,7 +63,9 @@ export class HarmonyAppEventsActions extends HarmonyAppEventsNav {
       const stat = document.getElementById('pasteStatus');
       if (stat) stat.textContent = t('blasting_pronto_code');
       try {
-        await this.client.blastPronto(hex, devId);
+        /* as a tap of a saved command of that device: its pressMinRepeats (none: 3) and its IR port (none: all) */
+        const dev = (this.inventory?.devices || []).find(d => String(d.id) === String(devId));
+        await this.client.blastPronto(hex, devId, dev?.controlPort || 7, dev?.pressMinRepeats);
         if (stat) stat.innerHTML = `<span style="color:var(--success)">✓ ${t('blasted_successfully')}</span>`;
       } catch (err) {
         if (stat) stat.innerHTML = `<span style="color:var(--danger)">${tfHtml('error_msg', { error: err.message })}</span>`;

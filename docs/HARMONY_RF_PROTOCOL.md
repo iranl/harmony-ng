@@ -283,10 +283,11 @@ The remote sets no ACK request flag on `RF_MSG_BATTERY_STATUS`, `RF_MSG_REMOTE_C
   - `0x20` `RF_CAP_HELP_KEY`: understands Help keys in `RF_MSG_BUTTON_LIST_CHUNK` (`payload[24]` `0x04`)
   - `0x40` `RF_CAP_STREAM_PUSH`: takes a streamed config push (see `RF_MSG_CONFIG_END`)
   - `0x80` `RF_CAP_BUTTON_ICONS`: stores and ACKs `RF_MSG_BUTTON_ICON` (the icons of on-screen buttons)
-- `payload[5]`: Capabilities, second byte (bits 8 to 15 of `RF_CAP_*`). Older remotes send `0x00`.
+- `payload[5]`: Capabilities, second byte (bits 8 to 15 of `RF_CAP_*`), since `payload[4]` is full. The frame is zero-filled, so a remote that predates the byte sends `0x00`; an older Hub does not read it.
   - `0x01` (`RF_CAP_SLEEP_TIMER`, `0x0100`): has the Sleep Timer screen: understands
     `RF_ATYPE_SLEEP_MENU` in `RF_MSG_BUTTON_LIST_CHUNK` (`payload[24]` `0x05`) and
     `RF_MSG_SLEEP_STATUS`
+  - `0x02` (`RF_CAP_GESTURES`, `0x0200`): has the gesture screen and sends its keys (`RF_MSG_BUTTON_PRESS`, `0x0FF6`..`0x0FFA`). No push depends on it, though as any change of `caps` it raises the config version once when a remote first reports it (one push): the Hub keeps it (in `caps` of the version file) and shows it as `gestures` in `GET /api/rf/status`, where the web UI reads it to offer the gesture keys of a slot.
 
   The Hub stores both bytes as one 16-bit `caps`.
 
@@ -496,7 +497,7 @@ while the link is up, also one applied from a settings push, and when the Hub as
 
 #### `RF_MSG_BUTTON_PRESS` (`0x14`)
 - Remote transmits on key events:
-  - `payload[0..1]`: 16-bit Linux input event key code (big-endian).
+  - `payload[0..1]`: 16-bit Linux input event key code (big-endian). The gesture screen of the touch remotes sends `0x0FF6` `SwipeUp`, `0x0FF7` `SwipeDown`, `0x0FF8` `SwipeLeft`, `0x0FF9` `SwipeRight` and `0x0FFA` `Tap` (`RF_KEY_SWIPE_*`, `RF_KEY_TAP`): a swipe's press when the finger has moved far enough, its hold frames while the finger stays, its release when the finger lifts; a tap's press and release together.
   - `payload[2]`: State (`0x01` press, `0x02` hold, `0x00` release). While the key is down a hold follows the press after 300 ms and then every 300 ms: the Hub repeats a held infrared command by itself and stops when no hold arrived for 600 ms.
   - `payload[3..18]`: Short button name string (up to 16 chars).
   - `payload[19]`: Key event counter. The remote numbers every key frame it sends (press, hold and release alike): `1`..`255`, then `1` again. `0` means the remote does not count (older remotes). The counter starts at `1` when `remote_ui` starts and is not reset by a resume from suspend.
@@ -550,7 +551,7 @@ while the link is up, also one applied from a settings push, and when the Hub as
   - `payload[12..23]`: Label (12 bytes); for a hard key, the button name.
   - `payload[24]`: `0x01` device command, `0x02` activity start, `0x03` activity stop, `0x04` Help,
     `0x05` Sleep Timer (`RF_ATYPE_SLEEP_MENU`: opens the remote's Sleep Timer screen).
-- Only these entries are sent: the hard keys that start or stop an activity (the remote plays the switch by itself), the hard keys mapped to Help (`"type": "help"`) for a remote that reports `RF_CAP_HELP_KEY`, and the on-screen buttons. Every other hard-key mapping stays on the Hub, which maps the raw key. The start, stop and Help keys come first, at most 15, plus a `PwrOff` stop key when no activity maps one; then the on-screen buttons of every activity, up to 255 entries in all.
+- Only these entries are sent: the hard keys that start or stop an activity (the remote plays the switch by itself) the same way in every activity, the hard keys mapped to Help (`"type": "help"`) for a remote that reports `RF_CAP_HELP_KEY`, and the on-screen buttons. Every other hard-key mapping stays on the Hub, which maps the raw key. The remote matches a start or stop key by name whatever activity runs, so such a key is sent only when the entry the Hub falls back to for a key an activity leaves unbound (`"-1"`, else `"default"`, else the map's only activity) binds it that way and no activity or layer binds the name to something else (the layers come first in the Hub's lookup and may be on); `PwrOff` and `PowerOffActivity` are pushed from any activity that binds them to a start or a stop, not only the fallback entry, and only need no activity or layer binding the name otherwise. On a touch remote this is moot for `PwrOff`, which it always plays as a stop itself (`init_act_triggers()`, `remote_key_down()`), so a layer's `PwrOff` binding is never reached from it; the layer rule is about a key an activity binds, not the `PwrOff` stop key added when no activity maps one. A key bound in some activities only stays on the Hub, which starts or stops the activity from the raw key (without the remote's Confirm question); bound in Off / Idle, it keeps that question and the start from Off. The start, stop and Help keys come first, at most 15, plus a `PwrOff` stop key when no activity maps one; then the on-screen buttons of every activity, up to 255 entries in all.
 - A hard key bound to the Sleep Timer screen in the fallback layout (`"-1"`, else `"default"`) is
   sent once for each activity that does not map that key itself, with that activity as its
   context: the remote opens the screen only for a key of the running activity.

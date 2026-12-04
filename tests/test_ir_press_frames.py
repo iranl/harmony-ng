@@ -25,6 +25,23 @@ Checks:
     frame of one press has the same bit, the next press of the device the other one, the rest
     of the code unchanged; a held key keeps its press's bit; an RC5 code without "Toggle" goes
     out as stored each time
+ 8. a code given as it is goes out as one press too (as stock builds one packet for every
+    route): POST /api/ir-send with a Pronto code (once and repeat sequence, or repeat only) or
+    a G: keycode sends the start part and N repeat parts, N its "repeats", 3 without it,
+    "repeats" 0 the start part alone, as a number or as its text; a learned code once; a code without a repeat sequence (a
+    Pronto once sequence only, a "(code)()()" keycode) once whatever "repeats"
+ 9. a Sony code given as Pronto (SIRC timings) gets Sony's three frames, as repeat only and as
+    a once and a repeat sequence, also with "repeats" 1
+10. POST /api/pronto-blast: the same press, "repeats" its N, 3 without it, 0 the start part
+11. a saved "(code)()()" command (no repeat sequence): a tap is the frame once, without
+    pressMinRepeats too, as a stock Hub's hal sends a packet without a repeat sequence; held,
+    it sends the frame once more for each hold of the remote, not back to back
+12. POST /api/ir-test-learned sends the start part alone: a "(code)(Repeat)()" keycode its
+    frame without the repeat code, a learned code once
+13. the Logitech shim (holdAction): press, "hold" every 200 ms, release, to a device at
+    pressMinRepeats 0 is one held key, the frame and then repeats from the first hold back to
+    back, not one press per message; press and release alone, the frame
+14. MQTT harmony/ir/pronto: one press at N 3, a Pronto once sequence alone once
 """
 
 import json
@@ -34,13 +51,17 @@ import tempfile
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from hub_harness import HubHarness, SAMPLE_CONFIG  # noqa: E402
-from test_ir_hold import Keys, Tx, kinds  # noqa: E402
+from hub_harness import HubHarness, SAMPLE_CONFIG, WsClient  # noqa: E402
+from mock_mqtt import MockBroker, MockClient  # noqa: E402
+from test_ir_hold import Keys, Tx, kinds, MARGIN_MS  # noqa: E402
 
 PORT = 8958
+LEGACY_PORT = 18958   # the Logitech shim (check 13); test_hbus.py uses 18088
+REMOTE_ID = 7654321
 failed = 0
 
 TV_CODE = "G:GoVideoO1 32 Bit:()(0x0707FD02)():3"
+ONCE_CODE = "G:GoVideoO1 32 Bit:(0x0707FD02)()():3"   # the code in the start group: no repeat part
 XBOX_CODE = "G:Toshiba 32 Bit:(0x011B946B)(Repeat)():3"
 SONY_CODE = "G:Sony 12 Bit:()(0x481)():3"
 # a learned NEC frame: header, 32 bits, end mark, 40 ms gap (F = carrier in Hz, hex)
@@ -86,8 +107,16 @@ def devices():
         device("30", "BigCount", TV_CODE, 99),
         device("31", "Rc5Toggle", RC5_TOGGLE_CODE),
         device("32", "Rc5Plain", RC5_PLAIN_CODE),
+        device("33", "OnceOnly", ONCE_CODE),
     ]
     return d
+
+
+def settings():
+    with open(os.path.join(SAMPLE_CONFIG, "settings.json")) as f:
+        s = json.load(f)
+    s["legacy_enabled"] = True
+    return s
 
 
 def inventory(hub):
@@ -161,6 +190,185 @@ def test_quick_hold(hub, tx, keys):
     check(kinds(fr) == "Srrr", "(code)(Repeat)() without pressMinRepeats: the frame and 3 repeat codes (%s)" % kinds(fr))
 
 
+def sample_pronto():
+    """The sample TV's PowerOn: Pronto with a once (NEC frame) and a repeat (NEC repeat code) sequence"""
+    with open(os.path.join(SAMPLE_CONFIG, "devices.json")) as f:
+        d = json.load(f)
+    return next(c["raw"] for c in d["devices"][0]["commands"] if c["name"] == "PowerOn").strip()
+
+
+def repeat_only(pronto):
+    """The once sequence of a Pronto code as its only, repeat sequence"""
+    w = pronto.split()
+    once = int(w[2], 16)
+    return " ".join(w[:2] + ["0000", "%04x" % once] + w[4:4 + 2 * once])
+
+
+# Sony SIRC 12 bit (power): 2.4 ms leader, 0.6 / 1.2 ms marks, 0.6 ms spaces, at 40 kHz
+SONY_PRONTO = ("0000 0067 0000 000d 0060 0018 0030 0018 0018 0018 0030 0018 0018 0018 0030 0018 0018 0018 "
+               "0018 0018 0030 0018 0018 0018 0018 0018 0018 0018 0018 03a0")
+SONY_ONCE_REPEAT = " ".join(SONY_PRONTO.split()[:2] + ["000d", "000d"] + SONY_PRONTO.split()[4:] * 2)
+
+
+def send_code(hub, tx, body, path="/api/ir-send"):
+    tx.mark()
+    st, r = hub.http_post(path, body, timeout=10)
+    return st, tx.wait_quiet()
+
+
+def once_only(pronto):
+    """The once sequence of a Pronto code alone, without its repeat sequence"""
+    w = pronto.split()
+    once = int(w[2], 16)
+    return " ".join(w[:3] + ["0000"] + w[4:4 + 2 * once])
+
+
+def test_raw_codes(hub, tx):
+    print("[*] 8. a code given as it is: one press")
+    nec = sample_pronto()
+    st, fr = send_code(hub, tx, {"pronto": nec, "port": 7})
+    check(st == 200 and kinds(fr) == "Srrr", "Pronto once + repeat, no repeats: the frame and 3 repeat codes (%s)" % kinds(fr))
+    st, fr = send_code(hub, tx, {"pronto": nec, "port": 7, "repeats": 1})
+    check(st == 200 and kinds(fr) == "Sr", "Pronto once + repeat, repeats 1: the frame and one repeat code (%s)" % kinds(fr))
+    st, fr = send_code(hub, tx, {"pronto": repeat_only(nec), "port": 7})
+    check(st == 200 and kinds(fr) == "SSS", "Pronto repeat only, no repeats: the frame 3 times (%s)" % kinds(fr))
+    st, fr = send_code(hub, tx, {"pronto": repeat_only(nec), "port": 7, "repeats": 1})
+    check(st == 200 and kinds(fr) == "S", "Pronto repeat only, repeats 1: one frame (%s)" % kinds(fr))
+    st, fr = send_code(hub, tx, {"code": TV_CODE, "port": 7})
+    check(st == 200 and kinds(fr) == "SSS" and len(set(f.code() for f in fr)) == 1,
+          "a G: keycode, no repeats: the frame 3 times (%s)" % kinds(fr))
+    st, fr = send_code(hub, tx, {"code": TV_CODE, "port": 7, "repeats": 2})
+    check(st == 200 and kinds(fr) == "SS", "a G: keycode, repeats 2: the frame twice (%s)" % kinds(fr))
+    st, fr = send_code(hub, tx, {"code": LEARNED, "port": 7})
+    check(st == 200 and len(fr) == 1 and fr[0].code() == 0x20DF10EF, "a learned code: sent once (%d send(s))" % len(fr))
+    st, fr = send_code(hub, tx, {"pronto": nec, "port": 7, "repeats": 0})
+    check(st == 200 and kinds(fr) == "S", "Pronto once + repeat, repeats 0: the frame alone (%s)" % kinds(fr))
+    st, fr = send_code(hub, tx, {"pronto": repeat_only(nec), "port": 7, "repeats": 0})
+    check(st == 200 and kinds(fr) == "S", "Pronto repeat only, repeats 0: one frame (%s)" % kinds(fr))
+    st, fr = send_code(hub, tx, {"pronto": nec, "port": 7, "repeats": "0"})
+    check(st == 200 and kinds(fr) == "S", "Pronto once + repeat, repeats \"0\" as text: the frame alone (%s)" % kinds(fr))
+    st, fr = send_code(hub, tx, {"pronto": nec, "port": 7, "repeats": "x"})
+    check(st == 200 and kinds(fr) == "Srrr", "repeats \"x\": not given, the frame and 3 repeat codes (%s)" % kinds(fr))
+    st, fr = send_code(hub, tx, {"code": XBOX_CODE, "port": 7, "repeats": 0})
+    check(st == 200 and kinds(fr) == "S", "a (code)(Repeat)() keycode, repeats 0: the frame alone (%s)" % kinds(fr))
+    for reps in (None, 3):
+        body = {"pronto": once_only(nec), "port": 7}
+        if reps is not None:
+            body["repeats"] = reps
+        st, fr = send_code(hub, tx, body)
+        check(st == 200 and kinds(fr) == "S", "Pronto once only, repeats %s: the frame once (%s)" % (reps, kinds(fr)))
+        body = {"code": ONCE_CODE, "port": 7}
+        if reps is not None:
+            body["repeats"] = reps
+        st, fr = send_code(hub, tx, body)
+        check(st == 200 and kinds(fr) == "S" and fr[0].code() == 0x0707FD02,
+              "a (code)()() keycode, repeats %s: the frame once (%s)" % (reps, kinds(fr)))
+
+    print("[*] 9. Sony as Pronto")
+    for name, code in (("repeat only", SONY_PRONTO), ("once + repeat", SONY_ONCE_REPEAT)):
+        st, fr = send_code(hub, tx, {"pronto": code, "port": 7, "repeats": 1})
+        marks = [len(f.marks) for f in fr]
+        check(st == 200 and marks == [13, 13, 13],
+              "Sony Pronto %s, repeats 1: three single frames (marks per stream %s)" % (name, marks))
+
+    print("[*] 10. POST /api/pronto-blast")
+    st, fr = send_code(hub, tx, {"pronto": repeat_only(nec), "ports": 7, "repeats": 2}, "/api/pronto-blast")
+    check(st == 200 and kinds(fr) == "SS", "repeats 2: the frame twice (%s)" % kinds(fr))
+    st, fr = send_code(hub, tx, {"pronto": repeat_only(nec), "ports": 7}, "/api/pronto-blast")
+    check(st == 200 and kinds(fr) == "SSS", "no repeats: the frame 3 times (%s)" % kinds(fr))
+    st, fr = send_code(hub, tx, {"pronto": nec, "ports": 7, "repeats": 0}, "/api/pronto-blast")
+    check(st == 200 and kinds(fr) == "S", "once + repeat, repeats 0: the frame alone (%s)" % kinds(fr))
+    st, fr = send_code(hub, tx, {"pronto": nec, "ports": 7, "repeats": "0"}, "/api/pronto-blast")
+    check(st == 200 and kinds(fr) == "S", "once + repeat, repeats \"0\" as text: the frame alone (%s)" % kinds(fr))
+    st, fr = send_code(hub, tx, {"pronto": nec, "ports": 7, "repeats": "x"}, "/api/pronto-blast")
+    check(st == 200 and kinds(fr) == "Srrr", "repeats \"x\": not given, the frame and 3 repeat codes (%s)" % kinds(fr))
+    st, fr = send_code(hub, tx, {"pronto": once_only(nec), "ports": 7, "repeats": 3}, "/api/pronto-blast")
+    check(st == 200 and kinds(fr) == "S", "once only, repeats 3: the frame once (%s)" % kinds(fr))
+
+
+def test_once_only(hub, tx, keys):
+    print("[*] 11. a saved (code)()() command")
+    st, fr = tap(hub, tx, "33")
+    check(st == 200 and kinds(fr) == "S" and fr[0].code() == 0x0707FD02,
+          "a tap without pressMinRepeats: the frame once (%s)" % kinds(fr))
+    time.sleep(0.3)
+    tx.mark()
+    keys.play([(0, "press", "Key", "33"), (30, "release", "Key", "33")])
+    fr = tx.wait_quiet()
+    check(kinds(fr) == "S", "pressed and released at once: the frame once (%s)" % kinds(fr))
+    time.sleep(0.3)
+    tx.mark()
+    holds = (300, 600, 900)
+    t0 = keys.play([(0, "press", "Key", "33")] + [(h, "hold", "Key", "33") for h in holds]
+                   + [(1000, "release", "Key", "33")])
+    fr = tx.wait_quiet()
+    at = [round((f.start - t0) / 1000.0) for f in fr]
+    check(kinds(fr) == "SSSS" and all(h - 5 <= a <= h + MARGIN_MS for h, a in zip(holds, at[1:])),
+          "held with holds at 300, 600 and 900 ms: the frame, then one frame per hold (%s at %s ms)" % (kinds(fr), at))
+    time.sleep(0.3)
+    tx.mark()
+    keys.play([(0, "press", "Key", "33"), (300, "hold", "Key", "33")])
+    fr = tx.wait_quiet(quiet=1.2)
+    check(kinds(fr) == "SS", "one hold, then nothing: the frame twice, ended at the deadline (%s)" % kinds(fr))
+    time.sleep(0.3)
+    tx.mark()
+    holds = (300, 1050, 1350)
+    t0 = keys.play([(0, "press", "Key", "33")] + [(h, "hold", "Key", "33") for h in holds]
+                   + [(1450, "release", "Key", "33")])
+    fr = tx.wait_quiet(quiet=1.2)
+    at = [round((f.start - t0) / 1000.0) for f in fr]
+    check(kinds(fr) == "SSSS" and all(h - 5 <= a <= h + MARGIN_MS for h, a in zip(holds, at[1:])),
+          "one lost hold (the next 750 ms after the last): the key goes on (%s at %s ms)" % (kinds(fr), at))
+    time.sleep(0.3)
+    tx.mark()
+    t0 = keys.play([(0, "press", "Key", "33"), (300, "hold", "Key", "33"), (1300, "hold", "Key", "33")])
+    fr = tx.wait_quiet(quiet=1.2)
+    check(kinds(fr) == "SS", "two lost holds (the next 1000 ms after the last): the key has ended (%s)" % kinds(fr))
+
+
+def test_learned_test_route(hub, tx):
+    print("[*] 12. POST /api/ir-test-learned")
+    st, fr = send_code(hub, tx, {"deviceId": "24", "keycode": XBOX_CODE}, "/api/ir-test-learned")
+    check(st == 200 and kinds(fr) == "S", "a (code)(Repeat)() keycode: the frame alone (%s)" % kinds(fr))
+    st, fr = send_code(hub, tx, {"deviceId": "25", "raw": LEARNED}, "/api/ir-test-learned")
+    check(st == 200 and len(fr) == 1 and fr[0].code() == 0x20DF10EF, "a learned code: sent once (%d send(s))" % len(fr))
+
+
+def hbus_hold(ws, status, dev):
+    act = '{"command":: "Key","type":: "IRCommand","deviceId":: "%s"}' % dev
+    ws.send_json({"hubId": str(REMOTE_ID), "timeout": 5,
+                  "hbus": {"cmd": "vnd.logitech.harmony/vnd.logitech.harmony.engine?holdAction", "id": status,
+                           "params": {"status": status, "timestamp": "0", "verb": "render", "action": act}}})
+
+
+def test_shim_hold(tx):
+    print("[*] 13. the Logitech shim's holdAction")
+    ws = WsClient("127.0.0.1", LEGACY_PORT, path="/?domain=svcs.myharmony.com&hubId=%s" % REMOTE_ID, timeout=5.0)
+    try:
+        tx.mark()
+        t0 = time.monotonic()
+        hbus_hold(ws, "press", "22")
+        for ms in (200, 400, 600, 800):
+            time.sleep(max(0.0, t0 + ms / 1000.0 - time.monotonic()))
+            hbus_hold(ws, "hold", "22")
+        time.sleep(max(0.0, t0 + 1.0 - time.monotonic()))
+        hbus_hold(ws, "release", "22")
+        fr = tx.wait_quiet()
+        gaps = [round((b.start - a.end) / 1000.0) for a, b in zip(fr[1:], fr[2:])]
+        check(len(fr) >= 6 and set(kinds(fr)) == {"S"} and all(g <= MARGIN_MS for g in gaps),
+              "press, hold every 200 ms, release at 1 s (pressMinRepeats 0): one held key, repeats back to back "
+              "from the first hold (%s, gaps %s ms)" % (kinds(fr), gaps))
+        time.sleep(0.3)
+        tx.mark()
+        hbus_hold(ws, "press", "22")
+        time.sleep(0.05)
+        hbus_hold(ws, "release", "22")
+        fr = tx.wait_quiet()
+        check(kinds(fr) == "S", "press and release: the frame once (%s)" % kinds(fr))
+    finally:
+        ws.close()
+
+
 def rc5_value(frame):
     """The 13 bits of an RC5 frame as the keycode has them (None: no RC5 frame). On the wire it
     is 14 bits of two 889 us halves each, a 0 a mark then a space, a 1 a space then a mark; the
@@ -214,12 +422,32 @@ def test_rc5_toggle(hub, tx, keys):
     check(plain == [[RC5_VALUE] * 3] * 2, "a code without Toggle: as stored both times", str(plain))
 
 
+def test_mqtt_pronto(broker, tx):
+    print("[*] 14. MQTT harmony/ir/pronto")
+    nec = sample_pronto()
+    pub = MockClient("127.0.0.1", broker.port, "pronto-test")
+    try:
+        for name, code, want in (("once + repeat", nec, "Srrr"), ("once only", once_only(nec), "S")):
+            tx.mark()
+            pub.publish("harmony/ir/pronto", code)
+            fr = tx.wait_quiet()
+            check(kinds(fr) == want, "Pronto %s: %s (%s)" % (name, want, kinds(fr)))
+    finally:
+        pub.close()
+
+
 def main():
+    broker = MockBroker()
+    mqtt_cfg = {"enabled": True, "host": "127.0.0.1", "port": broker.port, "baseTopic": "harmony_press",
+                "clientId": "harmony-press-test", "haDiscovery": False}
     with tempfile.TemporaryDirectory(prefix="irpress_", dir="/tmp" if os.path.isdir("/tmp") else None) as tmp:
         sock_path = os.path.join(tmp, "keys.sock")
         log_path = os.path.join(tmp, "daemon.log")
-        with HubHarness(port=PORT, log_path=log_path, args=["--key-socket", sock_path],
-                        extra_config_files={"devices.json": devices()}) as hub:
+        with HubHarness(port=PORT, log_path=log_path,
+                        args=["--key-socket", sock_path, "--legacy-port", str(LEGACY_PORT), "--ssdp-port", "0"],
+                        env={"HARMONY_MQTT_LIVE": "1"}, extra_data_files={"mqtt.json": mqtt_cfg},
+                        extra_config_files={"devices.json": devices(), "settings.json": settings()},
+                        extra_root_files={"luaworks/provision/preferences": {"remoteId": REMOTE_ID, "accountId": 42}}) as hub:
             with open(os.path.join(hub.mock_dir, "i2s_tx_realtime"), "w") as f:
                 f.write("1")
             st, _ = hub.http_post("/api/settings", {"dry_run": False})
@@ -232,6 +460,21 @@ def main():
             test_quick_hold(hub, tx, keys)
             time.sleep(0.3)
             test_rc5_toggle(hub, tx, keys)
+            time.sleep(0.3)
+            test_raw_codes(hub, tx)
+            time.sleep(0.3)
+            test_once_only(hub, tx, keys)
+            time.sleep(0.3)
+            test_learned_test_route(hub, tx)
+            time.sleep(0.3)
+            test_shim_hold(tx)
+            time.sleep(0.3)
+            deadline = time.time() + 10
+            while time.time() < deadline and "harmony_press/status" not in broker.retained:
+                time.sleep(0.1)
+            check("harmony_press/status" in broker.retained, "the daemon is on the test broker")
+            test_mqtt_pronto(broker, tx)
+    broker.close()
     if failed:
         print("[-] test_ir_press_frames: %d check(s) failed" % failed)
         sys.exit(1)
