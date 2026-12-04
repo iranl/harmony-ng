@@ -31,7 +31,8 @@ fi
 printf '%s\\n' "$last" >> "$FAKE_DIR/log"
 case "$last" in
   "uname -m") echo "$FAKE_MACHINE" ;;
-  "uname -mr") echo "$FAKE_MACHINE ${FAKE_UNAME_R:-2.6.31}" ;;
+  "uname -m; uname -r") printf '%s\\n%s\\n' "$FAKE_MACHINE" "${FAKE_UNAME_R:-2.6.31}" ;;
+  "uname -mr") printf '%s %s\\n' "${FAKE_UNAME_R:-2.6.31}" "$FAKE_MACHINE" ;;
   *factory-reset-steps-done*)
     cat > /dev/null  # the reset script arrives on stdin
     if [ -n "$FAKE_CUT_AFTER" ]; then
@@ -111,14 +112,14 @@ class FactoryResetTool(unittest.TestCase):
     def test_hub_reset_refuses_the_remote(self):
         res = self.run_tool(["--target", "hub", "--hub-ip", "192.168.2.1", "--no-backup"])
         self.assertNotEqual(res.returncode, 0)
-        self.assertEqual(self.commands(), ["uname -mr"])
+        self.assertEqual(self.commands(), ["uname -m; uname -r"])
 
     def test_hub_reset_refuses_kernel6(self):
         res = self.run_tool(["--target", "hub", "--hub-ip", "192.168.1.20"],
                             FAKE_MACHINE="mips", FAKE_UNAME_R="6.18.0")
         self.assertNotEqual(res.returncode, 0)
         self.assertIn("rollback_kernel6.py", res.stdout)
-        self.assertEqual(self.commands(), ["uname -mr"], "stopped before backup")
+        self.assertEqual(self.commands(), ["uname -m; uname -r"], "stopped before backup")
 
     def test_remote_reset_refuses_the_hub(self):
         res = self.run_tool(["--target", "remote"], FAKE_MACHINE="mips")

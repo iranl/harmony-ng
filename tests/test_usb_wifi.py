@@ -799,7 +799,7 @@ class UsbWifi(unittest.TestCase):
         self.assertEqual(key_file.read_text(), k1)
         self.assertEqual(key_file.stat().st_mode & 0o777, 0o600)
 
-        # Same-boot replacement over USB is allowed
+        # Same-boot replacement over USB is allowed while file is unchanged
         k2 = self._ed25519_line(0x22, "second@test") + "\n"
         self.assertTrue(hid.write_full_file("/sys/ssh/authorized_keys", k2.encode()))
         self.assertEqual(key_file.read_text(), k2)
@@ -811,6 +811,15 @@ class UsbWifi(unittest.TestCase):
         with self.assertRaises(HidErrorResponse) as cm:
             hid.open_file_write("/sys/ssh/authorized_keys", size=len(k1))
         self.assertEqual(cm.exception.code, 0x0B)
+        eth_conf.write_text("USB_WIFI_SETUP=1\n")
+
+        # Once modified externally (e.g. owner appended a key over SSH), USB cannot overwrite it
+        k3 = self._ed25519_line(0x33, "ssh@test") + "\n"
+        key_file.write_text(k2 + k3)
+        with self.assertRaises(HidErrorResponse) as cm:
+            hid.open_file_write("/sys/ssh/authorized_keys", size=len(k1))
+        self.assertEqual(cm.exception.code, 0x0B)
+        self.assertEqual(key_file.read_text(), k2 + k3)
 
     def test_ssh_key_refused_when_already_present(self):
         existing = self.root / "home" / "root" / ".ssh" / "authorized_keys"

@@ -100,14 +100,14 @@ def device_machine(target: str, ssh_opts: list[str], cmd: str = "uname -m") -> s
 def reset_hub(hub_ip: str, ssh_opts: list[str], backup: bool = True) -> bool:
     target = f"root@{hub_ip}"
     print(f"\n[*] Probing Harmony Hub at {target}...")
-    probe = device_machine(target, ssh_opts, "uname -mr")
+    probe = device_machine(target, ssh_opts, "uname -m; uname -r")
     if probe.returncode != 0:
         if not ssh_hostkeys.report_failure(probe.stderr, hub_ip):
             print(f"[-] Cannot reach Hub over SSH at {target}: {probe.stderr.strip()}")
         return False
-    parts = probe.stdout.strip().split()
-    mach = parts[0] if parts else ""
-    rel = parts[1] if len(parts) > 1 else ""
+    lines = [ln.strip() for ln in probe.stdout.splitlines() if ln.strip()]
+    mach = lines[0] if lines else ""
+    rel = lines[1] if len(lines) > 1 else ""
     if not mach.startswith("mips"):
         print(f"[-] {hub_ip} is not a Harmony Hub (uname -m: {mach or 'no answer'}); nothing was changed.")
         return False

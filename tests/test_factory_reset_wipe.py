@@ -364,7 +364,8 @@ fi
 case "$last" in
   "uname -a") echo "Linux device" ;;
   "uname -m") echo "$FAKE_MACHINE" ;;
-  "uname -mr") echo "$FAKE_MACHINE ${FAKE_UNAME_R:-2.6.31}" ;;
+  "uname -m; uname -r") printf '%s\\n%s\\n' "$FAKE_MACHINE" "${FAKE_UNAME_R:-2.6.31}" ;;
+  "uname -mr") printf '%s %s\\n' "${FAKE_UNAME_R:-2.6.31}" "$FAKE_MACHINE" ;;
 esac
 case "$last" in *"cat > "*) cat > "$FAKE_DIR/uploaded" ;; esac
 case "$last" in *--confirm*) touch "$FAKE_DIR/keys_gone" ;; esac
