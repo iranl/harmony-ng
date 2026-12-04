@@ -289,7 +289,7 @@ static void apply_payload(const char *payload, size_t plen, int overflow) {
 
 /* ---- setting an SSH key (only when none is installed, or replacing one set in this boot) ---- */
 
-static int g_ssh_key_from_usb;
+static char g_usb_ssh_key[514];
 
 static int file_nonempty(const char *path) {
     struct stat st;
@@ -304,7 +304,20 @@ static int ssh_key_present(void) {
 }
 
 static int ssh_key_locked(void) {
-    return ssh_key_present() && !g_ssh_key_from_usb;
+    char pbuf[256];
+    if (file_nonempty(wifi_config_path("/root/.ssh/authorized_keys", pbuf, sizeof(pbuf))) ||
+        file_nonempty(wifi_config_path("/etc/dropbear/authorized_keys", pbuf, sizeof(pbuf))))
+        return 1;
+    const char *home_key = wifi_config_path("/home/root/.ssh/authorized_keys", pbuf, sizeof(pbuf));
+    if (!file_nonempty(home_key)) return 0;
+    if (g_usb_ssh_key[0] == '\0') return 1;
+    FILE *f = fopen(home_key, "rb");
+    if (!f) return 1;
+    char buf[sizeof(g_usb_ssh_key)];
+    size_t n = fread(buf, 1, sizeof(buf), f);
+    fclose(f);
+    size_t klen = strlen(g_usb_ssh_key);
+    return !(n == klen && memcmp(buf, g_usb_ssh_key, klen) == 0);
 }
 
 static int b64_val(unsigned char c) {
@@ -400,7 +413,7 @@ static int apply_ssh_key(const char *payload, size_t plen, int overflow, uint8_t
         return -1;
     }
     chmod(key_path, 0600);
-    g_ssh_key_from_usb = 1;
+    memcpy(g_usb_ssh_key, line, plen + 1);
     logmsg("SSH key setup over USB: installed authorized_keys");
     return 0;
 }
@@ -687,7 +700,8 @@ static int usage(void) {
             "Usage: hub_util usbwifi [--port N] [--verbose]\n"
             "       hub_util usbwifi --status\n"
             "Answers the stock USB Wi-Fi setup requests of /usr/bin/usbhid on 127.0.0.1:%d\n"
-            "(set and read /sys/wifi/connect only). --status prints the status the PC reads.\n",
+            "(/sys/wifi/connect, and /sys/ssh/authorized_keys when no key is installed).\n"
+            "--status prints the Wi-Fi status the PC reads.\n",
             USBWIFI_PORT);
     return 2;
 }

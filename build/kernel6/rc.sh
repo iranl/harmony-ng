@@ -371,7 +371,7 @@ if [ -f /etc/init.d/rcS.local ] && [ $RESCUE = 0 ]; then
 else
     # no Harmony-NG: Wi-Fi with the stock configuration, USB Wi-Fi/SSH setup, and SSH
     if [ $ROOTFS = 1 ] && [ $USBDATA = 0 ] && [ -z "$WIFI_DRV" ] && [ -x "$T/hub_util" ]; then
-        (while true; do "$T/hub_util" usbwifi >> /tmp/usbwifi.log 2>&1; sleep 2; done) &
+        (while [ ! -f /etc/init.d/rcS.local ]; do "$T/hub_util" usbwifi >> /tmp/usbwifi.log 2>&1; sleep 2; done) &
     fi
     mkdir -p /var/run/wpa_supplicant /etc/dropbear
     /usr/sbin/wpa_supplicant -B -i ath0 -c /etc/wpa_supplicant.conf
