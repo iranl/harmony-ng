@@ -53,6 +53,7 @@
 #include <string.h>
 #include <strings.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <sys/sysinfo.h>
 #include <sys/types.h>
 #include <unistd.h>
@@ -61,6 +62,7 @@
 #define MAX_HANDLES 4
 #define MAX_PAYLOAD 1024
 #define WIFI_FILE "/sys/wifi/connect"
+#define SSH_KEY_FILE "/sys/ssh/authorized_keys"
 #define RESULT_HOLD_S 120
 /* data frames one write command may announce: the largest request (MAX_PAYLOAD) needs 17;
  * more is a malformed request, refused before the count is used */
@@ -77,6 +79,7 @@ struct handle {
     int used;
     uint8_t id;
     int write;
+    int is_ssh_key;
     char text[512];
     size_t size;
     size_t off;
@@ -282,6 +285,88 @@ static void apply_payload(const char *payload, size_t plen, int overflow) {
     }
 }
 
+/* ---- setting an SSH key (only when none is installed) ---- */
+
+static int file_nonempty(const char *path) {
+    struct stat st;
+    return stat(path, &st) == 0 && S_ISREG(st.st_mode) && st.st_size > 0;
+}
+
+static int ssh_key_present(void) {
+    char pbuf[256];
+    return file_nonempty(wifi_config_path("/home/root/.ssh/authorized_keys", pbuf, sizeof(pbuf))) ||
+           file_nonempty(wifi_config_path("/root/.ssh/authorized_keys", pbuf, sizeof(pbuf))) ||
+           file_nonempty(wifi_config_path("/etc/dropbear/authorized_keys", pbuf, sizeof(pbuf)));
+}
+
+static void mkdir_p_0700(const char *dir) {
+    char tmp[256];
+    snprintf(tmp, sizeof(tmp), "%s", dir);
+    for (char *p = tmp + 1; *p; p++) {
+        if (*p == '/') {
+            *p = '\0';
+            mkdir(tmp, 0755);
+            *p = '/';
+        }
+    }
+    mkdir(tmp, 0700);
+    chmod(tmp, 0700);
+}
+
+static int apply_ssh_key(const char *payload, size_t plen, int overflow, uint8_t *err_code) {
+    if (overflow || plen == 0 || plen >= 512) {
+        *err_code = ERR_PARSE;
+        return -1;
+    }
+    if (memchr(payload, '\0', plen) != NULL) {
+        *err_code = ERR_PARSE;
+        return -1;
+    }
+    char line[514];
+    memcpy(line, payload, plen);
+    line[plen] = '\0';
+    while (plen > 0 && (line[plen - 1] == '\n' || line[plen - 1] == '\r' ||
+                        line[plen - 1] == ' ' || line[plen - 1] == '\t'))
+        line[--plen] = '\0';
+    if (plen == 0 || strchr(line, '\n') != NULL || strchr(line, '\r') != NULL) {
+        *err_code = ERR_PARSE;
+        return -1;
+    }
+    if (strncmp(line, "ssh-ed25519 ", 12) != 0 && strncmp(line, "ssh-rsa ", 8) != 0 &&
+        strncmp(line, "ecdsa-sha2-", 11) != 0) {
+        logmsg("SSH key setup refused: unsupported key format");
+        *err_code = ERR_PARSE;
+        return -1;
+    }
+    if (ssh_key_present()) {
+        logmsg("SSH key setup refused: authorized_keys already exists");
+        *err_code = ERR_NO_FILE;
+        return -1;
+    }
+    line[plen++] = '\n';
+    line[plen] = '\0';
+
+    char dirbuf[256], keybuf[256], cdir[256], ckey[256];
+    const char *ssh_dir = wifi_config_path("/home/root/.ssh", dirbuf, sizeof(dirbuf));
+    const char *key_path = wifi_config_path("/home/root/.ssh/authorized_keys", keybuf, sizeof(keybuf));
+    mkdir_p_0700(ssh_dir);
+    if (atomic_file_write_str(key_path, line) != 0) {
+        logmsg("SSH key setup failed: cannot write %s", key_path);
+        *err_code = ERR_GENERIC;
+        return -1;
+    }
+    chmod(key_path, 0600);
+
+    const char *cache_dir = wifi_config_path("/cache/kernel6", cdir, sizeof(cdir));
+    struct stat st;
+    if (stat(cache_dir, &st) == 0 && S_ISDIR(st.st_mode)) {
+        const char *cache_key = wifi_config_path("/cache/kernel6/authorized_keys", ckey, sizeof(ckey));
+        if (atomic_file_write_str(cache_key, line) == 0) chmod(cache_key, 0600);
+    }
+    logmsg("SSH key setup over USB: installed authorized_keys");
+    return 0;
+}
+
 /* ---- frames ---- */
 
 static int send_frame(struct conn *c, const uint8_t *data, size_t len) {
@@ -356,8 +441,11 @@ static struct handle *find_handle(struct conn *c, uint32_t id) {
 
 static void do_open(struct conn *c, uint8_t seq, const struct param *pv, int n) {
     if (n < 2 || pv[0].is_num || pv[1].is_num) { send_error(c, 0x01, ERR_PARSE); return; }
-    if (pv[0].len != strlen(WIFI_FILE) || memcmp(pv[0].data, WIFI_FILE, pv[0].len) != 0) {
-        if (g_verbose) logmsg("open of '%.*s' refused (only " WIFI_FILE ")", (int)pv[0].len, (const char *)pv[0].data);
+    int is_wifi = pv[0].len == strlen(WIFI_FILE) && memcmp(pv[0].data, WIFI_FILE, pv[0].len) == 0;
+    int is_ssh_key = pv[0].len == strlen(SSH_KEY_FILE) && memcmp(pv[0].data, SSH_KEY_FILE, pv[0].len) == 0;
+    if (!is_wifi && !is_ssh_key) {
+        if (g_verbose) logmsg("open of '%.*s' refused (only " WIFI_FILE " or " SSH_KEY_FILE ")",
+                              (int)pv[0].len, (const char *)pv[0].data);
         send_error(c, 0x01, ERR_NO_FILE);
         return;
     }
@@ -370,6 +458,11 @@ static void do_open(struct conn *c, uint8_t seq, const struct param *pv, int n) 
     int rd = memchr(pv[1].data, 'R', pv[1].len) != NULL;
     int wr = memchr(pv[1].data, 'W', pv[1].len) != NULL || memchr(pv[1].data, 'C', pv[1].len) != NULL;
     if (rd == wr) { send_error(c, 0x01, ERR_PARSE); return; }
+    if (is_ssh_key && wr && ssh_key_present()) {
+        logmsg("SSH key setup refused: authorized_keys already exists");
+        send_error(c, 0x01, ERR_NO_FILE);
+        return;
+    }
     struct handle *h = NULL;
     for (int i = 0; i < MAX_HANDLES; i++)
         if (!c->h[i].used) { h = &c->h[i]; break; }
@@ -377,13 +470,21 @@ static void do_open(struct conn *c, uint8_t seq, const struct param *pv, int n) 
     memset(h, 0, sizeof(*h));
     h->used = 1;
     h->write = wr;
+    h->is_ssh_key = is_ssh_key;
     /* ids are one byte: after 255 opens skip one still held by an open handle (at most
      * MAX_HANDLES - 1 others, so this ends) */
     do {
         if (++c->next_id == 0) c->next_id = 1;
     } while (find_handle(c, c->next_id) != NULL);
     h->id = c->next_id;
-    if (rd) h->size = usbwifi_status_text(h->text, sizeof(h->text));
+    if (rd) {
+        if (is_ssh_key) {
+            snprintf(h->text, sizeof(h->text), "present,%d\n", ssh_key_present() ? 1 : 0);
+            h->size = strlen(h->text);
+        } else {
+            h->size = usbwifi_status_text(h->text, sizeof(h->text));
+        }
+    }
     uint8_t a[11] = {0xFF, 0x01, (uint8_t)(seq | 0x80), 0x02, 0x01, h->id, 0x04,
                      (uint8_t)(h->size >> 24), (uint8_t)(h->size >> 16), (uint8_t)(h->size >> 8), (uint8_t)h->size};
     send_frame(c, a, sizeof(a));
@@ -396,9 +497,19 @@ static void finish_write(struct conn *c) {
         send_error(c, 0x03, ERR_HANDLE);
     } else {
         c->payload[c->plen] = '\0';
-        apply_payload(c->payload, c->plen, c->overflow);
-        uint8_t a[6] = {0xFF, 0x03, (uint8_t)(c->wr_seq | 0x80), 0x01, 0x01, h->id};
-        send_frame(c, a, sizeof(a));
+        if (h->is_ssh_key) {
+            uint8_t err_code = ERR_GENERIC;
+            if (apply_ssh_key(c->payload, c->plen, c->overflow, &err_code) == 0) {
+                uint8_t a[6] = {0xFF, 0x03, (uint8_t)(c->wr_seq | 0x80), 0x01, 0x01, h->id};
+                send_frame(c, a, sizeof(a));
+            } else {
+                send_error(c, 0x03, err_code);
+            }
+        } else {
+            apply_payload(c->payload, c->plen, c->overflow);
+            uint8_t a[6] = {0xFF, 0x03, (uint8_t)(c->wr_seq | 0x80), 0x01, 0x01, h->id};
+            send_frame(c, a, sizeof(a));
+        }
     }
     memset(c->payload, 0, sizeof(c->payload));
     c->plen = 0;

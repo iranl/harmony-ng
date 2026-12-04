@@ -24,6 +24,15 @@
 
 set -e
 
+case "$(uname -r 2>/dev/null || true)" in
+    [5-9].*|[1-9][0-9].*)
+        echo "[-] Error: factory_reset.sh cannot revert a Linux 6.18 Hub to stock firmware." >&2
+        echo "    Use tools/rollback_kernel6.py over SSH with your pre-switch backup:" >&2
+        echo "    python tools/rollback_kernel6.py <hub-ip> <backup-dir>" >&2
+        exit 1
+        ;;
+esac
+
 CONFIRMED=""
 REBOOT=1
 for _arg in "$@"; do
