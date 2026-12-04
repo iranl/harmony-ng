@@ -1471,6 +1471,7 @@ export default {
     "keymap_not_saved_retry_slot": "No guardado: no se cargó el mapa de teclas del Hub ({error}). Vuelva a abrir la ranura para reintentarlo.",
     "pushing_ellipsis": "Enviando...",
     "screen_btns_title_device": "Botones de la pantalla táctil (comandos del dispositivo)",
+    "screen_btns_use_device_cmds": "Usar los comandos del dispositivo",
     "screen_btns_title_activity": "Botones táctiles \"DEVICES\" en pantalla",
     "screen_btns_help_device": "Botones que se muestran en la pantalla táctil del mando al ver este dispositivo (los comandos se pueden reordenar, renombrar o eliminar).",
     "screen_btns_none_device": "Aún no hay botones táctiles para este dispositivo. Haga clic en \"+ Añadir botón de pantalla\" arriba.",

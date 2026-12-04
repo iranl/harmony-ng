@@ -86,6 +86,17 @@ static inline int rf_sleep_binding_minutes(const cJSON *b) {
 int rf_build_button_list_ex(const cJSON *map, rf_button_entry_t *out, int max, int help_keys, int sleep_menu,
                             const char *const *act_ids, int n_act_ids);
 
+/*
+ * Resolves the command list pushed as RF_MSG_DEVICE_CMD_CHUNK for dev_id: returns
+ * map["devices"][dev_id]["screen_buttons"] when it is a JSON array (*from_screen_buttons = 1),
+ * otherwise dev_cmds (*from_screen_buttons = 0).
+ */
+const cJSON *rf_resolve_device_cmd_list(const cJSON *map, const char *dev_id,
+                                        const cJSON *dev_cmds, int *from_screen_buttons);
+
+/* Display label for one item of the list returned by rf_resolve_device_cmd_list(). */
+const char *rf_device_cmd_label(const cJSON *item, int from_screen_buttons);
+
 #ifdef __cplusplus
 }
 #endif
