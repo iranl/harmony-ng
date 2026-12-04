@@ -231,7 +231,7 @@ static int hi2s_release(struct inode *inode, struct file *f)
 	if (!(f->f_mode & FMODE_READ))
 		gpiod_set_array_value(s->ports->ndescs, s->ports->desc, s->ports->info,
 				      (unsigned long[]){ 0 });
-	/* Match stock ath_i2s_close: pause DMA and free immediately without waiting for in-flight descriptor */
+	/* Stock ath_i2s_close does not wait for a running DMA either: it clears the own bits, resumes and frees. */
 	ring_free(s, r);
 	mutex_unlock(&s->lock);
 	return 0;
