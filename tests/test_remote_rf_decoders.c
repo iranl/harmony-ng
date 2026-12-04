@@ -130,6 +130,43 @@ int main(void) {
             g_pairing_state = 2;
             g_rf_link_connected = true;
 
+    /* 0. Link status events with wpid 0x0000 do not mark paired/connected or trigger RF TX;
+       run before TIME_SYNC so g_is_syncing_config is false and the 5 s sync backoff is clear. */
+    uint8_t discard[64];
+    while (recv(s_hub, discard, sizeof(discard), MSG_DONTWAIT) > 0) {}
+
+    g_has_hub_config = false;
+    g_is_syncing_config = false;
+    g_pairing_state = 0;
+    g_rf_link_connected = false;
+    uint8_t link_bad_wpid[7] = {0x10, 0x01, 0x41, 0x04, 0x00, 0x00, 0x00};
+    rf_handle_link_status(link_bad_wpid);
+    CHECK(!g_rf_link_connected && g_pairing_state == 0,
+        "link status with wpid 0x0000 marked paired/connected (state %d, connected %d)",
+        g_pairing_state, g_rf_link_connected);
+    CHECK(recv(s_hub, discard, sizeof(discard), MSG_DONTWAIT) < 0,
+        "link status with wpid 0x0000 triggered unexpected RF TX");
+
+    g_pairing_state = 1;
+    rf_handle_link_status(link_bad_wpid);
+    CHECK(!g_rf_link_connected && g_pairing_state == 1,
+        "link status with wpid 0x0000 completed pairing (state %d, connected %d)",
+        g_pairing_state, g_rf_link_connected);
+
+    g_pairing_state = 0;
+    g_rf_link_connected = true;
+    g_screen_on = true;
+    uint8_t link_ok_bad_wpid[7] = {0x10, 0x01, 0x41, 0x04, 0x07, 0x00, 0x00};
+    rf_handle_link_status(link_ok_bad_wpid);
+    CHECK(!g_rf_link_connected && g_pairing_state == 0,
+        "link status 0x07 with wpid 0x0000 kept connected (state %d, connected %d)",
+        g_pairing_state, g_rf_link_connected);
+
+    while (recv(s_hub, discard, sizeof(discard), MSG_DONTWAIT) > 0) {}
+    g_has_hub_config = true;
+    g_pairing_state = 2;
+    g_rf_link_connected = true;
+
     /* 1. The Hub's config version wrapped to 1 while the remote has 255 */
     g_config_version = 255;
     uint8_t ts[25] = {0};
@@ -333,27 +370,8 @@ int main(void) {
     uint8_t caps = 0;
     CHECK(sent_type(RF_MSG_VERSION_REPORT, &caps) && (caps & RF_CAP_DEVICE_CMDS), "version report caps 0x%02X", caps);
 
-    /* 6. Link status events require a non-zero peer WPID before marking link established */
-    uint8_t discard[64];
-    while (recv(s_hub, discard, sizeof(discard), MSG_DONTWAIT) > 0) {}
-
+    /* 6. Non-zero peer WPIDs establish link; lost status clears after 6 s and holds within 6 s */
     g_has_hub_config = false;
-    g_pairing_state = 0;
-    g_rf_link_connected = false;
-    uint8_t link_bad_wpid[7] = {0x10, 0x01, 0x41, 0x04, 0x00, 0x00, 0x00};
-    rf_handle_link_status(link_bad_wpid);
-    CHECK(!g_rf_link_connected && g_pairing_state == 0,
-        "link status with wpid 0x0000 marked paired/connected (state %d, connected %d)",
-        g_pairing_state, g_rf_link_connected);
-    CHECK(recv(s_hub, discard, sizeof(discard), MSG_DONTWAIT) < 0,
-        "link status with wpid 0x0000 triggered unexpected RF TX");
-
-    g_pairing_state = 1;
-    rf_handle_link_status(link_bad_wpid);
-    CHECK(!g_rf_link_connected && g_pairing_state == 1,
-        "link status with wpid 0x0000 completed pairing (state %d, connected %d)",
-        g_pairing_state, g_rf_link_connected);
-
     g_pairing_state = 0;
     g_rf_link_connected = true;
     g_screen_on = true;
@@ -363,22 +381,35 @@ int main(void) {
         "link status with lost bit set kept connected (state %d, connected %d)",
         g_pairing_state, g_rf_link_connected);
 
+    uint8_t link_other_wpid[7] = {0x10, 0x01, 0x41, 0x04, 0x07, 0x21, 0x40};
+    rf_handle_link_status(link_other_wpid);
+    CHECK(g_rf_link_connected && g_pairing_state == 2,
+        "link status 0x07 with non-zero wpid did not mark connected (state %d, connected %d)",
+        g_pairing_state, g_rf_link_connected);
+
+    g_pairing_state = 0;
+    g_rf_link_connected = false;
     uint8_t link_ok[7] = {0x10, 0x01, 0x41, 0x04, 0x07, 0x0B, 0x88};
     rf_handle_link_status(link_ok);
     CHECK(g_rf_link_connected && g_pairing_state == 2,
         "link status with wpid 0x880B did not mark connected (state %d, connected %d)",
         g_pairing_state, g_rf_link_connected);
+
+    /* A lost frame within 6 s of a good one keeps the link up. */
+    rf_handle_link_status(link_lost);
+    CHECK(g_rf_link_connected,
+        "link status lost within 6 s of link_ok cleared g_rf_link_connected");
     while (recv(s_hub, discard, sizeof(discard), MSG_DONTWAIT) > 0) {}
 
-        /* A status 0 event completes pairing and requests the Hub configuration. */
-        g_pairing_state = 1;
-        g_rf_link_connected = false;
-        pairing_event[4] = 0x00;
-        rf_handle_pairing_event(pairing_event);
-        CHECK(g_pairing_state == 2 && g_rf_link_connected,
-            "pairing status 0 did not complete pairing (state %d, connected %d)",
-            g_pairing_state, g_rf_link_connected);
-        while (recv(s_hub, discard, sizeof(discard), MSG_DONTWAIT) > 0) {}
+    /* A status 0 event completes pairing and requests the Hub configuration. */
+    g_pairing_state = 1;
+    g_rf_link_connected = false;
+    pairing_event[4] = 0x00;
+    rf_handle_pairing_event(pairing_event);
+    CHECK(g_pairing_state == 2 && g_rf_link_connected,
+        "pairing status 0 did not complete pairing (state %d, connected %d)",
+        g_pairing_state, g_rf_link_connected);
+    while (recv(s_hub, discard, sizeof(discard), MSG_DONTWAIT) > 0) {}
 
     g_running = false;
     if (s_failures) {
