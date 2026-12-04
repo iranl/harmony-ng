@@ -466,8 +466,10 @@ static int ir_send_press(const char *name, uint8_t *bin, size_t bin_len, uint8_t
                          const char *held_key, int wait_hold) {
     unsigned job = 0;
     if (held_key && ir_hold_press(held_key, bin, bin_len, ports, parts, 0, wait_hold, NULL) == 0) return 0;
-    if (parts > 0) {
-        /* the player sends the whole press, so no other send gets between its frames */
+    if (parts > 0 || ir_blob_has_finish_part(bin, bin_len)) {
+        /* the player sends the whole press, so no other send gets between its frames (also a
+         * tap with no repeat parts and a finish part: the start, then the finish, as stock's
+         * hal sends Microsoft 36 Bit) */
         if (ir_hold_press(held_key ? held_key : name, bin, bin_len, ports, parts, 1, 0, &job) == 0) {
             return ir_hold_wait_job(job);
         }
@@ -477,9 +479,7 @@ static int ir_send_press(const char *name, uint8_t *bin, size_t bin_len, uint8_t
         return ret;
     }
     ir_hold_stop_wait(); /* a held key ends for this send */
-    /* no repeat parts: the start and, as stock's hal sends it, the finish (Microsoft 36 Bit) */
-    int ret = ir_blob_has_finish_part(bin, bin_len) ? ir_play_press(bin, bin_len, ports, 0)
-                                                    : ir_i2s_blast_blob(bin, bin_len, ports);
+    int ret = ir_i2s_blast_blob(bin, bin_len, ports);
 
     ir_free_encoded(bin);
     return ret;

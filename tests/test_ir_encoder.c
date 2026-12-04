@@ -464,16 +464,24 @@ static void stock_playout_checks(void) {
     assert(leads == 4);
     ir_free_encoded(b);
 
-    /* Bell 16 Bit: the data bits start with a space, so the first bit is that space. The
-     * repeat sequence starts with a space word, and the first bit tells the codes apart. */
+    /* A sequence that starts with a space keeps it as its first word, and that space tells
+     * the codes apart (Medion 18 Bit: the data bits start with a space) */
     int w2[1024];
-    b = encode_ok("G:Bell 16 Bit:(Start)(0xBBFB)():3", &len);
+    b = encode_ok("G:Medion 18 Bit:()(0x1)():3", &len);
     n = raw_sequence(b, 12, w, 1024);
     ir_free_encoded(b);
-    b = encode_ok("G:Bell 16 Bit:(Start)(0x3BFB)():3", &len);
+    b = encode_ok("G:Medion 18 Bit:()(0x2)():3", &len);
     int n2 = raw_sequence(b, 12, w2, 1024);
     ir_free_encoded(b);
-    assert(n > 2 && w[0] == -2920 && w2[0] == -1700 && n == n2);
+    assert(n > 2 && n2 > 2 && w[0] == -13200 && w2[0] == -11550 && w[1] == 1650);
+
+    /* Bell 16 Bit: the repeat part starts with a space (its first data bit) after a start part
+     * that ends on a mark. The sender cannot join parts yet (40 ms and its own lead-in between
+     * them), so the first bit would be lost: refused until it can, as main did */
+    assert(ir_encode_harmony_keycode("G:Bell 16 Bit:(Start)(0xBBFB)():3", 0, &b, &len) == -2);
+    assert(ir_encode_harmony_keycode("G:Panasonic 31 Bit:()()(0x0):3", 0, &b, &len) == -2);
+    /* the keycode with no data in any group, refused with a log line */
+    assert(ir_encode_harmony_keycode("G:Bell 16 Bit:()()():3", 0, &b, &len) == -3);
 
     /* SamsungO1 32 Bit: the fixed repeat code (10.6 ms of atoms) lasts its 106.6 ms */
     b = encode_ok("G:SamsungO1 32 Bit:(0xB4B422DD)(Repeat)():3", &len);

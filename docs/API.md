@@ -1702,6 +1702,7 @@ command of an HTTP or TCP device that finds their send queue full `503` `"send q
   | start group, `G:Toshiba 32 Bit:(code)(Repeat)():3` (also Pronto with a once and a repeat sequence) | the frame, then N repeat parts (for NEC types the short repeat code) | frame | frame + 1 | frame + 3 |
   | no repeat sequence, `G:<protocol>:(code)()():3` (the code in the start group alone; also Pronto with a once sequence only) | once, whatever N: a stock Hub's hal sends a packet without a repeat sequence once (a Sony code: the next row) | 1 | 1 | 1 |
   | Sony (`G:Sony <n> Bit:...`, or Pronto with Sony SIRC timings: a 36 to 42 kHz carrier, a 2.4 ms leader, 12 to 20 bits) | the frame max(N, 3) times: Sony receivers act only on a repeated frame. A Pronto with a once and a repeat sequence: the frame, then max(N, 2) repeat parts (3 frames at N = 0 to 2, 4 at N = 3). A Sony code without a repeat sequence (`G:Sony <n> Bit:(code)()()`, a Pronto with a once sequence only): three frames whatever N | 3 | 3 | 3 |
+  | finish group, `G:Microsoft 36 Bit:()(code)(finish):3` (a code with a third, finish group) | as the rows above, then the finish frame once. With no start group the press is the repeat frame max(N, 1) times, then the finish: at N = 0 a stock Hub sends the finish alone | frame + finish | frame + finish | 3 frames + finish |
   | learned code (`F<carrier>P...S...`) | once, whatever N (it holds every frame of the learned press, 5.2a) | 1 | 1 | 1 |
 
   A held key sends at least these frames and then repeats until the release. At N = 0, for a
@@ -1716,7 +1717,7 @@ command of an HTTP or TCP device that finds their send queue full `503` `"send q
   180 ms). The `hold_secs` of `send_command` holds from the press and does not wait. A learned
   code goes out once from every route, as its stock record carries no repeats: `POST
   /api/ir-raw` (5.4) sends its timings once. `POST /api/ir-test-learned` (5.2a) sends the start
-  part alone (N = 0).
+  part alone (N = 0), and the finish part of a code that has one.
 - **Request by Raw Pronto**:
   ```json
   {
@@ -1786,7 +1787,8 @@ Listens on the Hub's IR receiver until a signal arrives or the timeout ends, the
 
 #### `POST /api/ir-test-learned`
 Sends a captured code once through the IR ports of a device (its `controlPort`, default all): a
-learned code as it was captured, a keycode as its start part alone (5.1, "Frames of a press", N = 0).
+learned code as it was captured, a keycode as its start part alone, then its finish part if it has one (5.1, "Frames
+of a press", N = 0).
 - **Request Body**: `{"deviceId": "3", "keycode": "F9470P...S..."}` (`raw` or `code` are accepted for `keycode`).
 - **Response `200 OK`**: `{"ok": true, "port": 7}`
 - **Errors**: `400` missing code or a code the IR encoder does not understand, `500` transmit failure.

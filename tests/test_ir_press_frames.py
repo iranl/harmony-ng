@@ -16,7 +16,8 @@ Checks:
  1. pressMinRepeats is kept by the loader and shown by GET /api/inventory, a device without it
     gets none; /api/device-save sets it, clamps it to 20, removes it with null and refuses text;
     the web UI's form post sets it and removes it with an empty field
- 2. a tap of a "()(code)()" command: pressMinRepeats 1 -> 1 frame, 0 -> 1 frame, absent -> 3
+ 2. a tap of a "()(code)()" command: pressMinRepeats 1 -> 1 frame, 0 -> 1 frame, absent -> 3;
+    a code with a finish group (Microsoft 36 Bit) at pressMinRepeats 0: the frame, then the finish
  3. a tap of a "(code)(Repeat)()" command with pressMinRepeats 1: the frame + 1 repeat code
  4. a learned "F..." command: one send, also without pressMinRepeats
  5. a Sony command with pressMinRepeats 1: 3 single frames (Sony receivers need a repeat)
@@ -37,7 +38,8 @@ Checks:
     pressMinRepeats too, as a stock Hub's hal sends a packet without a repeat sequence; held,
     it sends the frame once more for each hold of the remote, not back to back
 12. POST /api/ir-test-learned sends the start part alone: a "(code)(Repeat)()" keycode its
-    frame without the repeat code, a learned code once
+    frame without the repeat code, a learned code once, a code with a finish group the frame and
+    the finish
 13. the Logitech shim (holdAction): press, "hold" every 200 ms, release, to a device at
     pressMinRepeats 0 is one held key, the frame and then repeats from the first hold back to
     back, not one press per message; press and release alone, the frame
@@ -64,6 +66,7 @@ TV_CODE = "G:GoVideoO1 32 Bit:()(0x0707FD02)():3"
 ONCE_CODE = "G:GoVideoO1 32 Bit:(0x0707FD02)()():3"   # the code in the start group: no repeat part
 XBOX_CODE = "G:Toshiba 32 Bit:(0x011B946B)(Repeat)():3"
 SONY_CODE = "G:Sony 12 Bit:()(0x481)():3"
+FINISH_CODE = "G:Microsoft 36 Bit:()(0x414003D04)(1x400000000):3"   # a finish group, as stock's hal sends
 # a learned NEC frame: header, 32 bits, end mark, 40 ms gap (F = carrier in Hz, hex)
 RC5_VALUE = 0x140D
 RC5_TOGGLE_CODE = "G:Philips RC5 13 Bit Toggle:()(0x%04X)():3" % RC5_VALUE
@@ -108,6 +111,7 @@ def devices():
         device("31", "Rc5Toggle", RC5_TOGGLE_CODE),
         device("32", "Rc5Plain", RC5_PLAIN_CODE),
         device("33", "OnceOnly", ONCE_CODE),
+        device("34", "FinishZero", FINISH_CODE, 0),
     ]
     return d
 
@@ -180,6 +184,9 @@ def test_taps(hub, tx):
     marks = [len(f.marks) for f in fr]
     check(st == 200 and marks == [13, 13, 13],
           "Sony with pressMinRepeats 1: three single frames (marks per stream %s)" % marks)
+    st, fr = tap(hub, tx, "34")
+    check(st == 200 and len(fr) == 2 and fr[0].marks != fr[1].marks,
+          "a finish group with pressMinRepeats 0: the frame, then the finish (%d send(s))" % len(fr))
 
 
 def test_quick_hold(hub, tx, keys):
@@ -332,6 +339,8 @@ def test_learned_test_route(hub, tx):
     check(st == 200 and kinds(fr) == "S", "a (code)(Repeat)() keycode: the frame alone (%s)" % kinds(fr))
     st, fr = send_code(hub, tx, {"deviceId": "25", "raw": LEARNED}, "/api/ir-test-learned")
     check(st == 200 and len(fr) == 1 and fr[0].code() == 0x20DF10EF, "a learned code: sent once (%d send(s))" % len(fr))
+    st, fr = send_code(hub, tx, {"deviceId": "34", "keycode": FINISH_CODE}, "/api/ir-test-learned")
+    check(st == 200 and len(fr) == 2, "a code with a finish group: the frame and the finish (%d send(s))" % len(fr))
 
 
 def hbus_hold(ws, status, dev):

@@ -556,6 +556,36 @@ static int ir_encode_groups(uint32_t freq_hz,
     return 0;
 }
 
+/* A part that ends on a mark (odd count) followed by one that starts with a space (a 0 us mark
+ * at index 0): stock plays that space right after the mark, but the sender puts 40 ms of idle
+ * (bb_append_sequence) and its own lead-in and tail between parts, so the receiver misses the
+ * first symbol. Such a code is refused until the parts of a press are played as one stream. The
+ * pairs follow the sender: start (or repeat, or finish), repeat (or start) again and again,
+ * finish. Only for the five protocols whose definitions put a space-first part after one that
+ * ends on a mark (measured against the archive's Pronto): another protocol whose data bit
+ * happens to start with a space keeps the playout it had. */
+static int parts_gap_hides_space(const char *name, const uint32_t *s, size_t sn, const uint32_t *r,
+                                 size_t rn, const uint32_t *f, size_t fn) {
+    static const char *const gap_protocols[] = {"AMC 5 Bit", "Bell 16 Bit", "Bell 16 Bit 2",
+                                                "DreamMultimedia 16 Bit Hex", "Panasonic 31 Bit"};
+    int listed = 0;
+    for (size_t i = 0; i < sizeof(gap_protocols) / sizeof(gap_protocols[0]); i++) {
+        if (strcmp(name, gap_protocols[i]) == 0) listed = 1;
+    }
+    if (!listed) return 0;
+    const uint32_t *s2 = sn ? s : rn ? r : f;
+    size_t s2n = sn ? sn : rn ? rn : fn;
+    const uint32_t *r2 = rn ? r : s2;
+    size_t r2n = rn ? rn : s2n;
+#define ENDS_MARK(n) ((n) > 0 && (n) % 2 != 0)
+#define STARTS_SPACE(t, n) ((n) > 0 && (t)[0] == 0)
+    int bad = (ENDS_MARK(s2n) && STARTS_SPACE(r2, r2n)) || (ENDS_MARK(r2n) && STARTS_SPACE(r2, r2n)) ||
+              (ENDS_MARK(r2n) && STARTS_SPACE(f, fn)) || (ENDS_MARK(s2n) && STARTS_SPACE(f, fn));
+#undef ENDS_MARK
+#undef STARTS_SPACE
+    return bad;
+}
+
 static int encode_proto_def(const ir_proto_def_t *p, const char *start_hex, const char *repeat_hex,
                             const char *finish_hex, int toggle, uint8_t repeats,
                             uint8_t **out_buf, size_t *out_len) {
@@ -571,6 +601,11 @@ static int encode_proto_def(const ir_proto_def_t *p, const char *start_hex, cons
     }
     if (start_n > IR_TIMINGS_MAX || rep_n > IR_TIMINGS_MAX || fin_n > IR_TIMINGS_MAX) {
         fprintf(stderr, "[!] IR: '%s' code has more than %d timings, not sent\n", name, IR_TIMINGS_MAX);
+        return -2;
+    }
+    if (parts_gap_hides_space(name, start_t, start_n, rep_t, rep_n, fin_t, fin_n)) {
+        fprintf(stderr, "[!] IR: '%s' code has a part that starts with a space after one that ends on a "
+                "mark; the sender cannot join them yet, not sent\n", name);
         return -2;
     }
 
@@ -762,7 +797,10 @@ static int ir_encode_keycode_frames(const char *keycode, uint8_t min_repeats, in
         strncpy(proto, "NEC", sizeof(proto) - 1);
     }
 
-    if (!hex[0]) return -3;
+    if (!hex[0]) {
+        fprintf(stderr, "[!] IR: '%s' code has no data in any group, not sent\n", proto);
+        return -3;
+    }
     if (!parsed_repeats) parsed_repeats = 3;
 
     /* A protocol of the archive table goes there unless a hand-written encoder below is the
