@@ -333,18 +333,10 @@ int main(void) {
     uint8_t caps = 0;
     CHECK(sent_type(RF_MSG_VERSION_REPORT, &caps) && (caps & RF_CAP_DEVICE_CMDS), "version report caps 0x%02X", caps);
 
-        /* A status 0 event completes pairing and requests the Hub configuration. */
-        g_pairing_state = 1;
-        g_rf_link_connected = false;
-        pairing_event[4] = 0x00;
-        rf_handle_pairing_event(pairing_event);
-        CHECK(g_pairing_state == 2 && g_rf_link_connected,
-            "pairing status 0 did not complete pairing (state %d, connected %d)",
-            g_pairing_state, g_rf_link_connected);
-        uint8_t discard[64];
-        while (recv(s_hub, discard, sizeof(discard), MSG_DONTWAIT) > 0) {}
+    /* 6. Link status events require a non-zero peer WPID before marking link established */
+    uint8_t discard[64];
+    while (recv(s_hub, discard, sizeof(discard), MSG_DONTWAIT) > 0) {}
 
-    /* 6. Link status events require valid Hub WPID (0x880B) before marking link established */
     g_has_hub_config = false;
     g_pairing_state = 0;
     g_rf_link_connected = false;
@@ -363,10 +355,12 @@ int main(void) {
         g_pairing_state, g_rf_link_connected);
 
     g_pairing_state = 0;
-    uint8_t link_lost[7] = {0x10, 0x01, 0x41, 0x04, 0x40, 0x0B, 0x88};
+    g_rf_link_connected = true;
+    g_screen_on = true;
+    uint8_t link_lost[7] = {0x10, 0x01, 0x41, 0x04, 0x47, 0x0B, 0x88};
     rf_handle_link_status(link_lost);
     CHECK(!g_rf_link_connected && g_pairing_state == 0,
-        "link status with lost bit set marked connected (state %d, connected %d)",
+        "link status with lost bit set kept connected (state %d, connected %d)",
         g_pairing_state, g_rf_link_connected);
 
     uint8_t link_ok[7] = {0x10, 0x01, 0x41, 0x04, 0x07, 0x0B, 0x88};
@@ -375,6 +369,16 @@ int main(void) {
         "link status with wpid 0x880B did not mark connected (state %d, connected %d)",
         g_pairing_state, g_rf_link_connected);
     while (recv(s_hub, discard, sizeof(discard), MSG_DONTWAIT) > 0) {}
+
+        /* A status 0 event completes pairing and requests the Hub configuration. */
+        g_pairing_state = 1;
+        g_rf_link_connected = false;
+        pairing_event[4] = 0x00;
+        rf_handle_pairing_event(pairing_event);
+        CHECK(g_pairing_state == 2 && g_rf_link_connected,
+            "pairing status 0 did not complete pairing (state %d, connected %d)",
+            g_pairing_state, g_rf_link_connected);
+        while (recv(s_hub, discard, sizeof(discard), MSG_DONTWAIT) > 0) {}
 
     g_running = false;
     if (s_failures) {

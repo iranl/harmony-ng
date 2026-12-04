@@ -188,7 +188,7 @@ Query command: `10 FF 83 B5 <pipe> 00 00`:
 - **Link Status Event** (`10 <slot> 41 04 <status> <wpid_lo> <wpid_hi>`):
   - `status & 0x40 != 0`: Link **LOST** (`0x47`, `0x40`).
   - `status & 0x40 == 0`: Link **ESTABLISHED** (Remote: `0x07`, `0x0B`; Hub: `0x87`).
-  - `<wpid_lo> <wpid_hi>`: wireless product ID of the peer, little-endian, as in the HID++ 1.0 device connection notification. The Remote reports `0B 88` (the Hub, `0x880B`); the Hub reports `21 40` (the touchscreen remote, `0x4021`). The bytes stay the same whether the link is lost or established, so they carry no signal level.
+  - `<wpid_lo> <wpid_hi>`: wireless product ID of the peer, little-endian, as in the HID++ 1.0 device connection notification. The Remote reports `0B 88` (the Hub, `0x880B`); the Hub reports `21 40` (the touchscreen remote, `0x4021`). The bytes stay the same whether the link is lost or established, so they carry no signal level. An unpaired remote reports status `00` with peer `00 00`; `remote_ui` treats a frame with peer `00 00` as lost (no peer).
 - **Hardware TX Status Report** (`20 <slot> 42 <status>`):
   - `status == 0x00`: The remote's radio received the packet. The remote application can still drop it, so this does not count as delivery; only `RF_MSG_ACK` does.
   - `status != 0x00`: TX failure / drop (`0x01` while the link is lost).

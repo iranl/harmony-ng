@@ -806,22 +806,10 @@ void rf_handle_pairing_event(const uint8_t pkt[7]) {
     render_screen();
 }
 
-#define RF_HUB_WPID 0x880B /* Hub peer WPID in 10 <slot> 41 04 <status> 0B 88 */
-
 void rf_handle_link_status(const uint8_t pkt[7]) {
     uint16_t wpid = (uint16_t)pkt[5] | ((uint16_t)pkt[6] << 8);
-    if (wpid != RF_HUB_WPID) {
-        /* Unpaired/empty slots (e.g. 0x0000 on Harmony Touch) can emit status 0x00 without a Hub peer */
-        link_note_status(false, get_monotonic_ms());
-        if (g_log_level >= LOG_LEVEL_DEBUG) {
-            printf("[*] Remote RF CC2544 Link Status: IGNORED invalid peer (byte4=0x%02X wpid=0x%04X, connected=%d)\n",
-                   pkt[4], wpid, g_rf_link_connected);
-            fflush(stdout);
-        }
-        return;
-    }
-
-    bool cc2544_lost = (pkt[4] & 0x40) != 0;
+    /* Unpaired/empty slots (e.g. 0x0000 on Harmony Touch) can emit status 0x00 without a Hub peer */
+    bool cc2544_lost = (pkt[4] & 0x40) != 0 || wpid == 0;
     link_note_status(!cc2544_lost, get_monotonic_ms());
     static uint64_t s_last_link_ok_ms = 0;
     if (!cc2544_lost) {
