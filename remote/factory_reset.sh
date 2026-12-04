@@ -61,7 +61,8 @@ case "$(uname -r)" in
     echo "[*] Linux 6.18 system: the stock kernel back to $dev, the reset follows on the stock system..."
     [ -n "$dev" ] && ubiupdatevol "$dev" $K/stock.uImage &&
         [ "$(dd if="$dev" bs="$(wc -c < $K/stock.uImage)" count=1 2>/dev/null | md5sum | cut -d' ' -f1)" = "$sum" ] || {
-        echo "[!] The stock kernel write failed: do not restart; run this again"; exit 1; }
+        echo "[!] The stock kernel write failed: run this again. (If \"kernel\" was cut, a restart boots the stock"
+        echo "    kernel the installer wrote to \"kernel2\"; the reset then needs a second run there.)"; exit 1; }
     touch /data/factory_reset_pending
     sync
     if [ -z "$REBOOT" ]; then

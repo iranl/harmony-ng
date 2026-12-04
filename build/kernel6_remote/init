@@ -44,14 +44,18 @@ have_stock_copy() {
     [ -n "$sum" ] && [ "$(md5sum < $K/stock.uImage | cut -d' ' -f1)" = "$sum" ]
 }
 
+# The "kernel" volume's device node (empty when there is none)
+kernel_dev() {
+    for v in /sys/class/ubi/ubi0_*; do
+        [ "$(cat $v/name 2>/dev/null)" = kernel ] && echo /dev/${v##*/}
+    done
+}
+
 # 0: the stock kernel is in the "kernel" volume again, checked by reading it back. 1: the write
-# failed after a few tries (the volume may be cut: U-Boot falls back to "kernel2").
+# failed after a few tries (see kernel_is_running for what the volume then holds).
 write_stock_kernel() {
     sum=$(cat $K/stock.uImage.md5 2>/dev/null)
-    dev=
-    for v in /sys/class/ubi/ubi0_*; do
-        [ "$(cat $v/name 2>/dev/null)" = kernel ] && dev=/dev/${v##*/}
-    done
+    dev=$(kernel_dev)
     [ -n "$dev" ] && [ -c "$dev" ] || return 1
     size=$(wc -c < $K/stock.uImage)
     i=0
@@ -65,17 +69,39 @@ write_stock_kernel() {
     return 1
 }
 
+# 0 when the "kernel" volume still holds the running 6.18 kernel (its uImage name): a stock kernel
+# write that failed before it changed the volume. A started but cut update leaves the volume
+# unreadable (UBI's update marker), so U-Boot falls back to "kernel2" only in that case; a restart
+# here would boot this same 6.18 kernel and fail the same way again.
+kernel_is_running() {
+    dev=$(kernel_dev)
+    [ -n "$dev" ] || return 1
+    name=$(dd if="$dev" bs=64 count=1 2>/dev/null | dd bs=1 skip=32 count=32 2>/dev/null | tr -d '\000')
+    [ "$name" = "Linux-$(uname -r)" ]
+}
+
 case " $(cat /sys/firmware/devicetree/base/chosen/u-boot,bootargs 2>/dev/null) " in
 *" factoryreset "*)
     say "factory reset (Menu + Off): stock kernel back, then the stock reset"
-    if have_stock_copy; then
+    if ! have_stock_copy; then
+        say "no stock kernel copy (/kernel6/stock.uImage): no factory reset"
+    else
         # arm the reset first, so a cut "kernel" write still resets through the "kernel2" fallback
         mount -t ubifs ubi0:cache $K/cache && { touch $K/cache/factoryreset; umount $K/cache; }
         sync
-        write_stock_kernel || say "the stock kernel write failed: U-Boot boots the stock \"kernel2\""
-        reboot -f
-    fi
-    say "no stock kernel copy (/kernel6/stock.uImage): no factory reset" ;;
+        if write_stock_kernel; then
+            reboot -f
+        elif kernel_is_running; then
+            # nothing changed: disarm the reset, or the next return to stock by any route would wipe
+            # the settings without asking
+            mount -t ubifs ubi0:cache $K/cache && { rm -f $K/cache/factoryreset; umount $K/cache; }
+            sync
+            say "the stock kernel write failed and \"kernel\" is unchanged: no factory reset, staying on 6.18"
+        else
+            say "the stock kernel write failed: U-Boot boots the stock \"kernel2\", which resets"
+            reboot -f
+        fi
+    fi ;;
 esac
 
 if [ -f $K/rootfs.unconfirmed ] && [ ! -f $K/rootfs.sqfs.new ]; then
@@ -90,11 +116,19 @@ if [ -f $K/rootfs.unconfirmed ] && [ ! -f $K/rootfs.sqfs.new ]; then
         if write_stock_kernel; then
             say "the 6.18 system was never confirmed: back to the stock kernel"
             rm -f $K/rootfs.unconfirmed
+            sync
+            reboot -f
+        elif kernel_is_running; then
+            # the volume is intact: a restart would boot 6.18 into the same failure for ever
+            say "the 6.18 system was never confirmed; the stock kernel write failed and \"kernel\" is unchanged: staying on 6.18"
+            rm -f $K/rootfs.unconfirmed
+            sync
         else
+            # keep the mark: the stock "kernel2" boots now, and a later 6.18 boot tries again
             say "the 6.18 system was never confirmed; the stock kernel write failed: U-Boot boots the stock \"kernel2\""
+            sync
+            reboot -f
         fi
-        sync
-        reboot -f
     else
         say "the 6.18 system was never confirmed and there is no stock kernel copy: staying on 6.18"
         rm -f $K/rootfs.unconfirmed
@@ -102,7 +136,12 @@ if [ -f $K/rootfs.unconfirmed ] && [ ! -f $K/rootfs.sqfs.new ]; then
     fi
 fi
 if [ -f $K/rootfs.sqfs.new ]; then
-    mv -f $K/rootfs.sqfs $K/rootfs.sqfs.old 2>/dev/null
+    if [ -f $K/rootfs.unconfirmed ]; then
+        # the current image never booted confirmed: it must not replace the last good one (.old)
+        mv -f $K/rootfs.sqfs $K/rootfs.sqfs.failed 2>/dev/null
+    else
+        mv -f $K/rootfs.sqfs $K/rootfs.sqfs.old 2>/dev/null
+    fi
     mv -f $K/rootfs.sqfs.new $K/rootfs.sqfs
     touch $K/rootfs.unconfirmed
     sync

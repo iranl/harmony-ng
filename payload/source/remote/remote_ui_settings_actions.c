@@ -75,9 +75,10 @@ static void execute_remote_factory_reset(void) {
      * copy the script refuses. Check before stopping the runtime, so a refusal does not leave the
      * remote with no UI (remote_ui is about to exit and the watchdog is killed too). */
     struct utsname u;
+    /* the same check as the script: the copy must match its checksum, not only exist */
     if (uname(&u) == 0 && strncmp(u.release, "2.6.37", 6) != 0 &&
-        (access("/mnt/data/kernel6/stock.uImage", R_OK) != 0 ||
-         access("/mnt/data/kernel6/stock.uImage.md5", R_OK) != 0)) {
+        system("K=/mnt/data/kernel6; s=$(cat $K/stock.uImage.md5 2>/dev/null); "
+               "[ -n \"$s\" ] && [ \"$(md5sum < $K/stock.uImage 2>/dev/null | cut -d' ' -f1)\" = \"$s\" ]") != 0) {
         show_notice("No stock kernel copy: roll back first", 4000);
         render_screen();
         return;
