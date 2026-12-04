@@ -83,7 +83,14 @@ def main():
         enc_off = intern_bit_encs(slices)
         num_syms = int(pl["NumberOfBits"])
         total_us = int(seg.get("TotalLength") or 0)
-        rec = (hdr_off, hdr_len, trl_off, trl_len, enc_off, num_syms, bps, total_us)
+        # ToggleBit counts from the first bit sent (MSB); 0xFF = no toggle bit
+        tb = pl.get("ToggleBit")
+        if tb is None:
+            toggle = 0xFF
+        else:
+            assert et in (0, 1) and 0 <= int(tb) < num_syms, f"toggle bit {tb} in {seg.get('Name')}"
+            toggle = int(tb)
+        rec = (hdr_off, hdr_len, trl_off, trl_len, enc_off, num_syms, bps, toggle, total_us)
         if rec in ir_seg_map:
             return ir_seg_map[rec]
         idx = len(ir_segs)
@@ -133,6 +140,9 @@ def main():
         name = d["Name"]
         if name.lower() in seen_names:
             continue
+        carrier = int(d.get("CarrierFrequency") or raw.get("carrierHz") or 38000)
+        if carrier > 1000000 or name.startswith("QE Frquency Test"):
+            continue  # radio (ATI 21 Bit, 433 MHz) or a carrier test pattern: not an IR code
         seen_names.add(name.lower())
 
         ir_by_name = {s["Name"]: s for s in (d.get("IRSegments") or [])}
@@ -169,10 +179,20 @@ def main():
         fin_off, fin_len = compile_list(kc.get("Finish"))
         if start_len == 0 and rep_len == 0 and fin_len == 0:
             continue  # no IR sequence to send (e.g. HID 16 Bit, Sonos IP): drop it
-        carrier = int(d.get("CarrierFrequency") or raw.get("carrierHz") or 38000)
         protos.append((name, carrier, start_off, start_len, rep_off, rep_len, fin_off, fin_len))
 
     protos.sort(key=lambda p: p[0].lower())
+
+    # Names live in one string pool addressed by offset: the table then holds no pointers,
+    # needs no relocations and stays in read-only data.
+    name_pool = []
+    name_offs = []
+    pool_len = 0
+    for p in protos:
+        name_offs.append(pool_len)
+        name_pool.append(p[0])
+        pool_len += len(p[0].encode("utf-8")) + 1
+    assert pool_len <= 65535, f"name pool overflow: {pool_len}"
 
     assert len(atom_pool) <= 65535, f"atom_pool overflow: {len(atom_pool)}"
     assert len(bit_encs) <= 65535
@@ -196,14 +216,15 @@ def main():
                   "    uint16_t hdr_off;\n    uint8_t hdr_len;\n"
                   "    uint16_t trl_off;\n    uint8_t trl_len;\n"
                   "    uint16_t enc_off;\n    uint16_t num_syms;\n"
-                  "    uint8_t bits_per_sym;\n    uint32_t total_us;\n"
+                  "    uint8_t bits_per_sym;\n"
+                  "    uint8_t toggle_pos; /* toggle bit, counted from the first bit sent; 0xFF: none */\n"
+                  "    uint32_t total_us;\n"
                   "} ir_ir_seg_t;\n\n")
         out.write("typedef struct {\n    uint8_t is_ir;\n    uint8_t seg_id;\n    uint16_t idx;\n} ir_seq_step_t;\n\n")
         out.write("typedef struct {\n"
-                  "    const char *name;\n    uint32_t carrier_hz;\n"
-                  "    uint16_t start_off;\n    uint8_t start_len;\n"
-                  "    uint16_t repeat_off;\n    uint8_t repeat_len;\n"
-                  "    uint16_t finish_off;\n    uint8_t finish_len;\n"
+                  "    uint32_t carrier_hz;\n    uint16_t name_off; /* into ir_proto_names */\n"
+                  "    uint16_t start_off;\n    uint16_t repeat_off;\n    uint16_t finish_off;\n"
+                  "    uint8_t start_len;\n    uint8_t repeat_len;\n    uint8_t finish_len;\n"
                   "} ir_proto_def_t;\n\n")
 
         out.write("static const int32_t ir_atom_pool[] = {\n")
@@ -218,7 +239,7 @@ def main():
 
         out.write("static const ir_ir_seg_t ir_ir_segs[] = {\n")
         for r in ir_segs:
-            out.write(f"    {{{r[0]},{r[1]},{r[2]},{r[3]},{r[4]},{r[5]},{r[6]},{r[7]}u}},\n")
+            out.write(f"    {{{r[0]},{r[1]},{r[2]},{r[3]},{r[4]},{r[5]},{r[6]},{r[7]},{r[8]}u}},\n")
         out.write("};\n\n")
 
         out.write("static const ir_atom_slice_t ir_code_segs[] = {\n")
@@ -231,10 +252,15 @@ def main():
             out.write("    " + ", ".join(f"{{{t},{s},{x}}}" for t, s, x in seq_steps[i:i + 10]) + ",\n")
         out.write("};\n\n")
 
+        out.write("static const char ir_proto_names[] =\n")
+        for n in name_pool:
+            esc = n.replace("\\", "\\\\").replace('"', '\\"')
+            out.write(f'    "{esc}\\0"\n')
+        out.write(";\n\n")
+
         out.write("static const ir_proto_def_t ir_proto_table[] = {\n")
-        for name, carrier, so, sl, ro, rl, fo, fl in protos:
-            esc = name.replace("\\", "\\\\").replace('"', '\\"')
-            out.write(f'    {{"{esc}",{carrier}u,{so},{sl},{ro},{rl},{fo},{fl}}},\n')
+        for (name, carrier, so, sl, ro, rl, fo, fl), noff in zip(protos, name_offs):
+            out.write(f"    {{{carrier}u,{noff},{so},{ro},{fo},{sl},{rl},{fl}}}, /* {name} */\n")
         out.write("};\n\n")
         out.write("#define IR_PROTO_TABLE_LEN (sizeof(ir_proto_table) / sizeof(ir_proto_table[0]))\n\n")
         out.write("#endif /* HARMONY_IR_PROTOCOLS_GEN_H */\n")

@@ -98,11 +98,11 @@ int ir_encode_harmony_keycode(const char *keycode, uint8_t repeats, uint8_t **ou
 }
 /* the RC5 toggle bit hw_action.c gave the last encode (ir_encoder.c) */
 static int s_last_toggle = -1;
-int ir_keycode_is_rc5_toggle(const char *keycode) {
+int ir_keycode_has_toggle(const char *keycode) {
     return keycode && strstr(keycode, "RC5") != NULL && strstr(keycode, "Toggle:") != NULL;
 }
-int ir_encode_harmony_keycode_toggle(const char *keycode, uint8_t repeats, int rc5_toggle, uint8_t **out_bin, size_t *out_len) {
-    s_last_toggle = rc5_toggle;
+int ir_encode_harmony_keycode_toggle(const char *keycode, uint8_t repeats, int toggle, uint8_t **out_bin, size_t *out_len) {
+    s_last_toggle = toggle;
     return ir_encode_harmony_keycode(keycode, repeats, out_bin, out_len);
 }
 /* repeat parts of a press (ir_encoder.c): none here, a tap is one send */

@@ -248,12 +248,13 @@ static void gadd(wave_t *w, const gseg *s, uint64_t v) {
 
 /* Encodes keycode and checks the start (byte 10), repeat (12) and finish (14) HAL
  * sequences. A NULL want_repeat means the repeat must equal the start; a NULL want_finish
- * means there must be no finish sequence (header bytes 14-15 are zero). */
-static void check3(const char *keycode, uint32_t carrier_hz, const wave_t *want_start,
-                   const wave_t *want_repeat, const wave_t *want_finish) {
+ * means there must be no finish sequence (header bytes 14-15 are zero). toggle: the toggle
+ * bit of this press. */
+static void check3t(const char *keycode, int toggle, uint32_t carrier_hz, const wave_t *want_start,
+                    const wave_t *want_repeat, const wave_t *want_finish) {
     uint8_t *buf = NULL;
     size_t len = 0;
-    assert(ir_encode_harmony_keycode(keycode, 0, &buf, &len) == 0);
+    assert(ir_encode_harmony_keycode_toggle(keycode, 0, toggle, &buf, &len) == 0);
     uint32_t period_ns = ((uint32_t)buf[1] << 24) | ((uint32_t)buf[2] << 16) | ((uint32_t)buf[3] << 8) | buf[4];
     assert(period_ns == 1000000000u / carrier_hz);
     wave_t got_start = decode_sequence(buf, 10);
@@ -266,8 +267,13 @@ static void check3(const char *keycode, uint32_t carrier_hz, const wave_t *want_
     } else {
         assert(buf[14] == 0 && buf[15] == 0);
     }
-    printf("ok %s\n", keycode);
+    printf("ok %s toggle %d\n", keycode, toggle);
     ir_free_encoded(buf);
+}
+
+static void check3(const char *keycode, uint32_t carrier_hz, const wave_t *want_start,
+                   const wave_t *want_repeat, const wave_t *want_finish) {
+    check3t(keycode, 0, carrier_hz, want_start, want_repeat, want_finish);
 }
 
 /* Real archive keycodes covering the table-driven encoding classes: a finish group, a
@@ -333,6 +339,42 @@ static void table_proto_checks(void) {
     gadd(&dnw, &dn, 0xF8D);
     seal(&dnw);
     check3("G:Denon 12 Bit:()(0xE72_0xF8D):3", 36017, &dnw, &dnw, NULL);
+
+    /* Thomson 12 Bit Toggle: ToggleBit 4 (counted from the first bit sent, so value bit 7)
+     * is overwritten with the press's toggle, whatever the keycode stores there. */
+    static const int th0[] = { 470, -2040 }, th1[] = { 470, -4570 }, th_trl[] = { 470 };
+    gseg th = { NULL, 0, { th0, th1 }, { 2, 2 }, th_trl, 1, 12, 1, 1, 80000 };
+    wave_t t0 = { { 0 }, 0 }, t1 = { { 0 }, 0 };
+    gadd(&t0, &th, 0xA00);
+    gadd(&t1, &th, 0xA8E);
+    seal(&t0); seal(&t1);
+    check3t("G:Thomson 12 Bit Toggle:()(0xA80)():3", 0, 34000, &t0, &t0, NULL);
+    check3t("G:Thomson 12 Bit Toggle:()(0xA0E)():3", 1, 34000, &t1, &t1, NULL);
+    assert(ir_keycode_has_toggle("G:Thomson 12 Bit Toggle:()(0xA0E)():3") == 1);
+    assert(ir_keycode_has_toggle("G:Microsoft 30 Bit:()(0x20004123)():3") == 1);
+    assert(ir_keycode_has_toggle("G:Microsoft 29 Bit:()(0x15555555)():3") == 0);
+    assert(ir_keycode_has_toggle("G:Daewoo 16 Bit:()(Start_0xBF_1x6F):3") == 0);
+
+    /* Toshiba 32 Bit 2 is a table protocol of its own (4630 us lead, a fixed repeat code),
+     * not the "Toshiba 32 Bit" encoder its name contains */
+    static const int ts_hdr[] = { 4630, -4500 }, ts0[] = { 550, -600 }, ts1[] = { 550, -1700 };
+    static const int ts_trl[] = { 550, -40000 };
+    static const int ts_rep[] = { 4600, -4500, 630, -1650, 630, -97800 };
+    gseg ts = { ts_hdr, 2, { ts0, ts1 }, { 2, 2 }, ts_trl, 2, 32, 1, 1, 0 };
+    wave_t tss = { { 0 }, 0 }, tsr = { { 0 }, 0 };
+    gadd(&tss, &ts, 0x2525E01F);
+    for (int i = 0; i < 6; i++) wave_add(&tsr, ts_rep[i]);
+    check3("G:Toshiba 32 Bit 2:(0x2525E01F)(Repeat)():3", 38000, &tss, &tsr, NULL);
+
+    /* Variants the hand-written Sony and NEC encoders used to take (and refuse, for more
+     * than 32 bits) now encode from the table */
+    uint8_t *buf = NULL;
+    size_t len = 0;
+    assert(ir_encode_harmony_keycode("G:Sony HF 40 Bit:()(0x00005CE2BE)():3", 0, &buf, &len) == 0);
+    ir_free_encoded(buf);
+    buf = NULL;
+    assert(ir_encode_harmony_keycode("G:NEC 48 Bit:(0x1897827D00FF)(Repeat)():3", 0, &buf, &len) == 0);
+    ir_free_encoded(buf);
 }
 
 int main(void) {
@@ -346,10 +388,10 @@ int main(void) {
     check_toggle("G:Philips RC5 13 Bit Toggle:()(0x043B)():3", 36000, &RC5, 13, 1, 0x043B ^ 0x0800);
     check_toggle("G:Philips RC5 13 Bit Toggle:()(0x0C3B)():3", 36000, &RC5, 13, 1, 0x043B);
     check_toggle("G:Philips RC5 13 Bit:()(0x043B)():3", 36000, &RC5, 13, 1, 0x043B);
-    assert(ir_keycode_is_rc5_toggle("G:Philips RC5 13 Bit Toggle:()(0x043B)():3") == 1);
-    assert(ir_keycode_is_rc5_toggle("G:Philips RC5 13 Bit:()(0x043B)():3") == 0);
-    assert(ir_keycode_is_rc5_toggle("G:NEC1:()(0x20DF10EF)():3") == 0);
-    assert(ir_keycode_is_rc5_toggle("0000 006d 0022 0002") == 0 && ir_keycode_is_rc5_toggle(NULL) == 0);
+    assert(ir_keycode_has_toggle("G:Philips RC5 13 Bit Toggle:()(0x043B)():3") == 1);
+    assert(ir_keycode_has_toggle("G:Philips RC5 13 Bit:()(0x043B)():3") == 0);
+    assert(ir_keycode_has_toggle("G:NEC1:()(0x20DF10EF)():3") == 0);
+    assert(ir_keycode_has_toggle("0000 006d 0022 0002") == 0 && ir_keycode_has_toggle(NULL) == 0);
 
     /* Sky Q Mini: Home, PowerToggle and the digit 0 */
     check_frames("G:Sky 28 Bit:()(0xFF7E533)():3", 36000, &SKY, 28, 0xFF7E533, 1);
@@ -358,6 +400,9 @@ int main(void) {
 
     /* Microsoft 30 Bit, 29 Bit and Logitech 24 Bit: repeat-only frames */
     check_frames("G:Microsoft 30 Bit:()(0x20004123)():3", 36200, &MS30, 30, 0x20004123ULL, 1);
+    /* RC6 mode 6A toggle: ToggleBit 14 from the first bit sent (value bit 15), overwritten */
+    check_toggle("G:Microsoft 30 Bit:()(0x20004123)():3", 36200, &MS30, 30, 1, 0x20004123UL | 0x8000);
+    check_toggle("G:Microsoft 30 Bit:()(0x2000C123)():3", 36200, &MS30, 30, 0, 0x20004123UL);
     check_frames("G:Microsoft 29 Bit:()(0x15555555)():3", 36000, &MS29, 29, 0x15555555ULL, 1);
     check_frames("G:Logitech 24 Bit:()(0x123456)():3", 38000, &LOGITECH24, 24, 0x123456ULL, 1);
     /* Microsoft 36 Bit (finish group), MicrosoftV2 29 Bit (empty finish), quad, segment

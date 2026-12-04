@@ -21,7 +21,7 @@ Checks:
  4. a learned "F..." command: one send, also without pressMinRepeats
  5. a Sony command with pressMinRepeats 1: 3 single frames (Sony receivers need a repeat)
  6. a held key released at once still sends start + N repeat parts (N 3, the field absent)
- 7. an RC5 "Toggle" code goes out with its toggle bit (hw_action.c, rc5_toggle_take()): every
+ 7. an RC5 "Toggle" code goes out with its toggle bit (hw_action.c, toggle_take()): every
     frame of one press has the same bit, the next press of the device the other one, the rest
     of the code unchanged; a held key keeps its press's bit; an RC5 code without "Toggle" goes
     out as stored each time
