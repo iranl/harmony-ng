@@ -47,6 +47,13 @@ class FakeRemote:
             return self.mounts
         if "df -k /mnt/data" in cmd:
             return f"ubi0:data 50000 1000 {self.df_kb} 2% /mnt/data\n"
+        if "ubiupdatevol --help" in cmd:
+            return "ok\n"
+        if cmd.startswith("grep -c factory_reset_pending /data/init.sh"):
+            f = self.files.get("/data/init.sh")
+            return "" if f is None else f"{f.count(b'factory_reset_pending')}\n"
+        if cmd == irk.VOLUMES_CMD:
+            return "ubi0_0 kernel 4096 253:1\n"
         if m := re.fullmatch(r"cat (\S+)( 2>/dev/null; true)?", cmd):
             return self.files.get(m.group(1), b"").decode()
         if m := re.fullmatch(r"(?:\S+ )?md5sum '([^']+)'( 2>/dev/null; true)?", cmd):
@@ -374,6 +381,65 @@ class WaitBack(Base):
         r.files.update({self.KEY: b"/kernel6/rootfs.sqfs.old\n", "/mnt/data/kernel6/rootfs.sqfs": b"rootfs-new"})
         with self.assertRaises(SystemExit):
             self.inst.wait_back()
+
+
+class FirstSwitch(Base):
+    """probe() on stock, then wait_back() on the 6.18 system that booted (k6 changes place)."""
+    KEY = "/sys/class/block/loop*/loop/backing_file"
+
+    def setUp(self):
+        super().setUp()
+        p = mock.patch.object(irk.time, "sleep")
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_switch_from_stock_is_confirmed(self):
+        r = self.inst.r = FakeRemote({"/data/init.sh": b"[ -f /data/factory_reset_pending ]"})
+        self.inst.probe()
+        self.assertEqual((self.inst.mode, self.inst.k6), (irk.STOCK, "/kernel6"))
+        # the boot: data volume at /mnt/data, .new promoted, mark set
+        r.release = "6.18.65-harmony"
+        r.files.update({self.KEY: b"/kernel6/rootfs.sqfs\n", "/mnt/data/kernel6/rootfs.sqfs": b"rootfs-new",
+                        "/mnt/data/kernel6/rootfs.unconfirmed": b""})
+        self.inst.wait_back()
+        self.assertNotIn("/mnt/data/kernel6/rootfs.unconfirmed", r.files)
+
+    def test_old_init_sh_refused(self):
+        self.inst.r = FakeRemote({"/data/init.sh": b"old"})
+        with self.assertRaises(SystemExit) as cm:
+            self.inst.probe()
+        self.assertIn("Nothing was changed", str(cm.exception.code))
+
+    def test_rerun_of_an_image_that_fell_back_to_old_refused(self):
+        self.inst.r = FakeRemote({"/data/init.sh": b"factory_reset_pending", self.KEY: b"/x/rootfs.sqfs.old\n",
+                                  "/mnt/data/kernel6/rootfs.sqfs": b"rootfs-new"}, release="6.18.65-harmony")
+        with self.assertRaises(SystemExit) as cm:
+            self.inst.probe()
+        self.assertIn("rootfs.sqfs.old", str(cm.exception.code))
+
+
+class CutKernelRerun(Base):
+    def test_backup_takes_the_kept_kernel_instead_of_the_cut_volume(self):
+        self.inst.mode, self.inst.k6 = irk.STOCK, "/kernel6"
+        self.inst.vols = {"kernel": ("/dev/ubi0_0", 10), "kernel2": ("/dev/ubi0_1", 10)}
+        img = uimage("Linux-2.6.37-ge384483")
+        self.inst.r = FakeRemote({"/dev/ubi0_0": b"cut", "/dev/ubi0_1": img, "/kernel6/stock.uImage": img},
+                                 unreadable=("/dev/ubi0_0",))
+        bk = self.inst.backup(kept=True)
+        self.assertEqual((bk / "ubi0_0-kernel.img").read_bytes(), img)
+        self.assertEqual(rrk.backup_kernel(bk), img)
+
+    def test_failure_message_names_kernel2_only_when_written(self):
+        self.inst.mode, self.inst.bb = irk.STOCK, "/data/busybox "
+        self.inst.r = FakeRemote(ubi_fails=True)
+        with self.assertRaises(SystemExit) as cm:
+            self.inst.write_kernel()
+        self.assertIn("--no-backup", str(cm.exception.code))
+        self.assertIn("Do not restart", str(cm.exception.code))
+        self.inst.fallback = True
+        with self.assertRaises(SystemExit) as cm:
+            self.inst.write_kernel()
+        self.assertIn("U-Boot boots the stock kernel", str(cm.exception.code))
 
 
 class RollbackOnStock(unittest.TestCase):

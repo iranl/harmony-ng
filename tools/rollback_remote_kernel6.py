@@ -96,50 +96,48 @@ def main() -> None:
     if "kernel" not in vols or (a.kernel2 and "kernel2" not in vols):
         raise SystemExit("Error: the remote lacks the \"kernel\" or \"kernel2\" volume. Nothing was changed.")
     release = r.run(f"cat {K6}/stock.release 2>/dev/null; true").strip()
-    with tempfile.TemporaryDirectory() as tmp:
-        if stock:
-            local = pathlib.Path(tmp) / "kernel.img"
-            r.run(MKNODS_CMD, check=False)
-            try:
-                r.pull(vols["kernel"][0], local)
-                cut = not is_stock_kernel(local.read_bytes())
-            except SystemExit:
-                cut = True   # unreadable: an update that was cut leaves the volume so
-            if not cut:
-                r.run(UNMKNODS_CMD, check=False)
-                raise SystemExit("Error: the remote runs the stock kernel already. Nothing was changed.")
-            print("  the remote runs stock from \"kernel2\"; \"kernel\" holds no stock kernel: writing it back")
-        if img is None:
-            local = pathlib.Path(tmp) / "stock.img"
-            if a.kernel2:
-                if not release:
-                    raise SystemExit("Error: the remote has no kernel6/stock.release, so kernel2 cannot be checked; "
-                                     "use --backup DIR. Nothing was changed.")
-                r.pull(vols["kernel2"][0], local)
-                img = stock_image(local.read_bytes(), "kernel2")
-            else:
-                if r.run(f"[ -s {K6}/stock.uImage ] && echo yes; true").strip() != "yes":
-                    raise SystemExit("Error: the remote has no kernel6/stock.uImage (installed by an older version of "
-                                     "tools/install_remote_kernel6.py): use --backup DIR. Nothing was changed.")
-                r.pull(f"{K6}/stock.uImage", local)
-                img = stock_image(local.read_bytes(), "kernel6/stock.uImage")
-                want = r.run(f"cat {K6}/stock.uImage.md5").strip()
-                if hashlib.md5(img).hexdigest() != want:
-                    raise SystemExit("Error: kernel6/stock.uImage differs from its checksum. Nothing was changed.")
-    check_release(img, release, "kernel2" if a.kernel2 else str(a.backup or "kernel6/stock.uImage"))
-    print(f"=== {a.host}: back to the stock kernel {uimage_name(img)} ===")
-    if not a.yes and input("The remote restarts on the stock system. Continue? [y/N] ").strip().lower() not in ("y", "yes"):
-        if stock:
-            r.run(UNMKNODS_CMD, check=False)
-        raise SystemExit("Nothing changed.")
-
-    dev = vols["kernel"][0]
+    if stock:
+        r.run(MKNODS_CMD, check=False)
     try:
+        with tempfile.TemporaryDirectory() as tmp:
+            if stock:
+                local = pathlib.Path(tmp) / "kernel.img"
+                try:
+                    r.pull(vols["kernel"][0], local)
+                    cut = not is_stock_kernel(local.read_bytes())
+                except SystemExit:
+                    cut = True   # unreadable: an update that was cut leaves the volume so
+                if not cut:
+                    raise SystemExit("Error: the remote runs the stock kernel already. Nothing was changed.")
+                print("  the remote runs stock from \"kernel2\"; \"kernel\" holds no stock kernel: writing it back")
+            if img is None:
+                local = pathlib.Path(tmp) / "stock.img"
+                if a.kernel2:
+                    if not release:
+                        raise SystemExit("Error: the remote has no kernel6/stock.release, so kernel2 cannot be checked; "
+                                         "use --backup DIR. Nothing was changed.")
+                    r.pull(vols["kernel2"][0], local)
+                    img = stock_image(local.read_bytes(), "kernel2")
+                else:
+                    if r.run(f"[ -s {K6}/stock.uImage ] && echo yes; true").strip() != "yes":
+                        raise SystemExit("Error: the remote has no kernel6/stock.uImage (installed by an older version of "
+                                         "tools/install_remote_kernel6.py): use --backup DIR. Nothing was changed.")
+                    r.pull(f"{K6}/stock.uImage", local)
+                    img = stock_image(local.read_bytes(), "kernel6/stock.uImage")
+                    want = r.run(f"cat {K6}/stock.uImage.md5").strip()
+                    if hashlib.md5(img).hexdigest() != want:
+                        raise SystemExit("Error: kernel6/stock.uImage differs from its checksum. Nothing was changed.")
+        check_release(img, release, "kernel2" if a.kernel2 else str(a.backup or "kernel6/stock.uImage"))
+        print(f"=== {a.host}: back to the stock kernel {uimage_name(img)} ===")
+        if not a.yes and input("The remote restarts on the stock system. Continue? [y/N] ").strip().lower() not in ("y", "yes"):
+            raise SystemExit("Nothing changed.")
+
+        dev = vols["kernel"][0]
         r.push(img, "/tmp/stock.uImage")
         out = r.run(f"{bb}ubiupdatevol {dev} /tmp/stock.uImage 2>&1; echo \"rc=$?\"", check=False)
         back = r.run(f"{bb}dd if={dev} bs={len(img)} count=1 2>/dev/null | {bb}md5sum", check=False).split()[:1]
         r.run("rm -f /tmp/stock.uImage; true", check=False)
-    finally:
+    finally:   # every exit, also the refusals: the nodes are in the data volume's /dev
         if stock:
             r.run(UNMKNODS_CMD, check=False)
     if "rc=0" not in out or back != [hashlib.md5(img).hexdigest()]:
