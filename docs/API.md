@@ -3816,8 +3816,9 @@ any device.
   meanwhile does not wait for it: it answers `409` "catalog being applied" and changes nothing.
   That covers `device-save`, `command-save`, `commands-batch`, `command-delete`, `device-delete`,
   `POST /api/ha-bridge/forget`, the activity editor's device saves, an import or restore (9.2),
-  and the removals of 12.3. A write that holds the lock first makes the catalog thread wait; the
-  main loop never waits for a catalog.
+  and every save that removes an unreferenced device or command (12.3), `activity-save` and
+  `activity-delete` included. A write that holds the lock first makes the catalog thread wait;
+  the main loop never waits for a catalog.
 
 **Who may send to these devices.** The bridge being admin-only is not enough: once the devices
 exist, every path that sends device commands could reach Home Assistant. So:
@@ -3912,9 +3913,11 @@ always the whole catalog: what it does not list is no longer exported.
     from step 2 of the roadmap on (it needs a change of the RF config push, which today sends
     command names cut at 22 bytes).
   - `kind`: the control the UIs and remotes draw (roadmap 4.10): `button` (a press), `switch`
-    (on/off with state), `slider` (a value from 0 to 1), `select` (one of `options`, a list of 1
-    to 16 strings of at most 31 bytes). Another `kind` is refused (`400`). A remote or UI that
-    does not know a kind shows the command and does not send it.
+    (on/off with state), `slider` (a value from 0 to 1), `select` (one of `options`). Another
+    `kind` is refused (`400`). A remote or UI that does not know a kind shows the command and
+    does not send it.
+  - `options`: required for `kind` `select` and refused for every other kind (`400`): a list of
+    1 to 16 distinct strings of 1 to 31 bytes.
   - `class` (optional): the command class of design section 6, as one of `power_on`,
     `power_off`, `power_toggle`, `input`, `wake`, `toggle`, `step`, `action`. Without it the class
     follows the name (section 6). The Hub uses the class, never the name alone, to choose a
@@ -3925,8 +3928,8 @@ always the whole catalog: what it does not list is no longer exported.
   - `stateField` (optional): which field of the device's state report (12.5) the control shows:
     `power` (default for `switch`), `muted`, `level` (default for `slider`), `volume`, `input`
     (for `select`). A control whose field is `null` or `unknown` is drawn without a state.
-- Names, labels, `area` and the top-level `name` with `<`, `>` or control characters are refused
-  (`400`), so what is stored is what was sent (3.2 would clean them).
+- Names, labels, `options`, `area` and the top-level `name` with `<`, `>` or control characters
+  are refused (`400`), so what is stored is what was sent (3.2 would clean them).
 - **Size.** A catalog is at most 65535 bytes as sent; that frame limit is the binding rule, not
   the per-field maxima, which cannot all be used at once. The integration checks the size before
   sending, and its options flow refuses a selection that would not fit. It never sends a larger
@@ -3996,8 +3999,11 @@ Each entry is stored in `devices.json` as a device of type `HomeAssistant`. In
   and a device the user creates later is stored before them. Every list the Hub builds from
   devices (the remotes' device lists, activity device lists, the activity engine's power steps)
   therefore reaches the real devices first. The Hub keeps at most 64 `HomeAssistant` devices,
-  exported or not. The activity engine handles at most 96 devices (`MAX_IR_DEVICES`, raised from
-  32 in the same change, after a memory measurement on a 32 MB Hub).
+  exported or not. A catalog whose new entries would bring that count above 64, because devices
+  with `exported: false` are still referenced, is refused with `400` "at most 64 Home Assistant
+  devices", listing those devices; nothing is stored. The activity engine handles at most 96
+  devices (`MAX_IR_DEVICES`, raised from 32 in the same change, after a memory measurement on a
+  32 MB Hub).
 - **What may change them.** Only the catalog creates them and changes their catalog fields
   (`name`, `type`, `source`, `group`, `area`, `stateSource`, `ha`, `commands`). `device-save` on
   one also takes `icon`, `hideOnRemote`, `hideInDevicesTab`, `powerOnDelay`, `isPowerAlwaysOn`,
@@ -4015,22 +4021,27 @@ Each entry is stored in `devices.json` as a device of type `HomeAssistant`. In
   device's `btTriggerDeviceId`, every remote map including `bt_remote_map.json`), or a Combined
   device's `ha` command points at it. A command the catalog no longer lists gets `"exported":
   false` and stays while a key binding, a screen button, an activity step or power sequence, or a
-  Combined device's `ha` command names it. Once nothing does, it is removed by the save that
-  drops the last reference: a key map or screen button save, an activity save, a device save or
-  delete, or an import (9.2). The removal is written together with that save (one more write of
-  `devices.json`), emits `config_changed` and is refused with the save while a catalog is applied
-  (12.1). A reference dropped another way (a file edited by hand) is caught at the next catalog.
-  The web UI lists the references. Sending a command that is not exported answers `409` ("not
-  exported by Home Assistant"). For Home Assistant devices this replaces "removal is explicit" of
-  design section 7.
+  Combined device's `ha` command names it. Once nothing does, it is removed by the save that drops
+  the last reference: a key map or screen button save, `activity-save` or `activity-delete` (which
+  drops the activity's steps and its map sections, 3.3), `device-save` or `device-delete`,
+  `command-delete` (a Combined device's `ha` command), or an import (9.2). The removal is written
+  together with that save (one more write of `devices.json`), emits `config_changed` and is
+  refused with the save while a catalog is applied (12.1). A reference dropped another way (a file
+  edited by hand) is caught at the next catalog. The web UI lists the references. Sending a
+  command that is not exported answers `409` ("not exported by Home Assistant"). For Home
+  Assistant devices this replaces "removal is explicit" of design section 7.
 - **Activity members.** A `HomeAssistant` device with no `power_on`, `power_off` or
   `power_toggle` command is not offered as an activity member; its commands can still be steps.
 - **Combined devices** (3.10) may list `ha` among their `transports`, but not first (`400`). An
   `ha` command of a Combined device points at an exported command:
   `{"name": "Lights", "transport": "ha", "ha": {"device": "21", "key": "toggle"}}`, and stores no
   other field. `command-save`, `commands-batch` and the `commands` list of `device-save` take it;
-  the device must be a `HomeAssistant` device with that command (`400` otherwise).
-  `command-delete` removes it. It is sent through that device, with its rules.
+  the device must be a `HomeAssistant` device with that command (`400` otherwise). A new `ha`
+  command (one the Combined device did not have before the save) must point at an exported
+  command: one with `exported: false` is refused (`400` "not exported by Home Assistant"). An
+  `ha` command the device already has keeps pointing at its command after that command leaves
+  the export; it is one of the references that keep it (above). `command-delete` removes it.
+  It is sent through that device, with its rules.
 - **Remotes.** A remote without the Home Assistant capability (a bit of version report byte 5,
   allocated in step 2) gets no `HomeAssistant` devices in its Devices list and in activity device
   lists. Keys and screen buttons bound to them work on every remote, because the Hub sends the
@@ -4100,15 +4111,18 @@ on the main loop blocks at all:
   is sent.
 - **Fixed values in bindings.** A remote key, a screen button, an activity step or a power
   sequence step that names a `slider` or `select` command carries a fixed `value` next to the
-  command name, chosen in the editor (one of the `options`, or a number from 0 to 1):
-  `{"action": "device_cmd", "deviceId": "23", "command": "Input", "value": "HDMI 2"}` in a key
-  map, `{"deviceId": "23", "command": "Input", "value": "HDMI 2"}` in a step. Every press sends
-  that value; a held key sends it once. The save of such a binding or step without a valid
-  `value` is refused (`400`), and one whose value left the `options` in a later catalog sends
-  nothing and is logged, like a command that is not exported. So an input kept as a `select`
-  with class `input` and `stateField` `input` can be an activity's input step: the activity
-  engine sends the input command with the activity's chosen option as the value. The
-  integration may still export each input as its own `button` with class `input` instead.
+  command name, chosen in the editor (one of the `options`, or a number from 0 to 1): `{"action":
+  "device_cmd", "deviceId": "23", "command": "Input", "value": "HDMI 2"}` in a key map,
+  `{"deviceId": "23", "command": "Input", "value": "HDMI 2"}` in a step. Every press sends that
+  value; a held key sends it once. The save of such a binding or step without a valid `value` is
+  refused (`400`), and one whose value left the `options` in a later catalog sends nothing and is
+  logged, like a command that is not exported. The text form of a sequence (4.6,
+  `Type|deviceId|command|delay|hold`) gets no `value` field: a text line that names a `slider` or
+  `select` command is refused (`400` "value required"), so such steps are saved as JSON steps. So
+  an input kept as a `select` with class `input` and `stateField` `input` can be an activity's
+  input step: the activity engine sends the input command with the activity's chosen option as the
+  value. The integration may still export each input as its own `button` with class `input`
+  instead.
 - **Held keys.** `press` (or a tap) sends one `ha_command`. `hold` sends another one only for a
   `step` command, at most every 300 ms, and only when the previous `ha_command` of that held key
   has its result (or its 2 s are over): a hold tick while one is pending is skipped. So a held

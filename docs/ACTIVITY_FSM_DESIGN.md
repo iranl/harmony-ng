@@ -273,8 +273,10 @@ by the user) follows three rules:
 
 Home Assistant devices (docs/API.md 12.3) follow the third rule and the check of the second:
 nothing still in use is removed. The difference: a device or command that leaves the export
-stays only while something refers to it, and is removed automatically when the next catalog
-is applied after that, instead of waiting for the user to remove it.
+stays only while something refers to it, and is removed by the save that drops the last
+reference (a key map, screen button, activity, device or command save or delete, or an
+import), instead of waiting for the user to remove it. A reference dropped another way (a file
+edited by hand) is caught when the next catalog is applied.
 
 ## 8. Bluetooth acknowledgements
 
