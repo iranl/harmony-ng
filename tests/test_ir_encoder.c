@@ -419,6 +419,86 @@ static void table_proto_checks(void) {
     ir_free_encoded(buf);
 }
 
+/* The words of the HAL sequence at header `slot`, unmerged (+ mark, - space, in us) */
+static int raw_sequence(const uint8_t *b, int slot, int *out, int max) {
+    size_t loc = ((size_t)b[slot] << 8) | b[slot + 1];
+    if (!loc) return 0;
+    int words = ((int)b[loc] << 8) | b[loc + 1];
+    for (int i = 0; i < words && i < max; i++) {
+        uint16_t w = ((uint16_t)b[loc + 2 + 2 * i] << 8) | b[loc + 3 + 2 * i];
+        out[i] = (w & 0x8000) ? (int)(w & 0x7FFF) : -(int)(w & 0x7FFF);
+    }
+    return words < max ? words : max;
+}
+
+static uint8_t *encode_ok(const char *keycode, size_t *len) {
+    uint8_t *buf = NULL;
+    if (ir_encode_harmony_keycode(keycode, 0, &buf, len) != 0) {
+        printf("FAIL %s: not encoded\n", keycode);
+        exit(1);
+    }
+    return buf;
+}
+
+/* Stock plays a keycode group's tokens in keycode order, each as the segment its id names
+ * (irmanager.lua generateSequence), not the definition's KeyCode step list; a sequence keeps
+ * a leading space; a fixed segment is padded to its TotalLength. Real archive keycodes. */
+static void stock_playout_checks(void) {
+    int w[1024];
+    size_t len = 0;
+
+    /* RCAV1 24 Bit 2: the repeat group names segment 0 (19.8 ms lead), the definition's
+     * Repeat step is segment 1 (4 ms lead) */
+    uint8_t *b = encode_ok("G:RCAV1 24 Bit 2:(0xE301CF)(0xE301CF)():3", &len);
+    assert(raw_sequence(b, 12, w, 1024) > 2 && w[0] == 19800 && w[1] == -4000);
+    ir_free_encoded(b);
+
+    /* Samsung 42 Bit 2: a start token although the definition has no Start */
+    b = encode_ok("G:Samsung 42 Bit 2:(0x0E218EF00FF)(Repeat)():3", &len);
+    ir_free_encoded(b);
+
+    /* Microsoft 30 Bit: four tokens in the repeat group are four frames in each repeat part */
+    b = encode_ok("G:Microsoft 30 Bit:()(0x3FC759FF_0x3FC759FF_0x3FC759FF_0x3FC759FF)():3", &len);
+    int n = raw_sequence(b, 12, w, 1024), leads = 0;
+    for (int i = 0; i < n; i++) leads += w[i] == 2632;
+    assert(leads == 4);
+    ir_free_encoded(b);
+
+    /* Bell 16 Bit: the data bits start with a space, so the first bit is that space. The
+     * repeat sequence starts with a space word, and the first bit tells the codes apart. */
+    int w2[1024];
+    b = encode_ok("G:Bell 16 Bit:(Start)(0xBBFB)():3", &len);
+    n = raw_sequence(b, 12, w, 1024);
+    ir_free_encoded(b);
+    b = encode_ok("G:Bell 16 Bit:(Start)(0x3BFB)():3", &len);
+    int n2 = raw_sequence(b, 12, w2, 1024);
+    ir_free_encoded(b);
+    assert(n > 2 && w[0] == -2920 && w2[0] == -1700 && n == n2);
+
+    /* SamsungO1 32 Bit: the fixed repeat code (10.6 ms of atoms) lasts its 106.6 ms */
+    b = encode_ok("G:SamsungO1 32 Bit:(0xB4B422DD)(Repeat)():3", &len);
+    n = raw_sequence(b, 12, w, 1024);
+    int total = 0;
+    for (int i = 0; i < n; i++) total += abs(w[i]);
+    assert(total == 106600);
+    ir_free_encoded(b);
+
+    /* An unknown segment id is refused */
+    assert(ir_encode_harmony_keycode("G:Bell 16 Bit:(Nope)(0xBBFB)():3", 0, &b, &len) != 0);
+
+    /* A finish part of its own: a tap without repeat parts still ends with it */
+    b = encode_ok("G:Microsoft 36 Bit:()(0x414003D04)(1x400000000):3", &len);
+    assert(ir_blob_has_finish_part(b, len) == 1);
+    ir_free_encoded(b);
+    b = encode_ok("G:MicrosoftV2 29 Bit:()(0x00A0005A)():3", &len);
+    assert(ir_blob_has_finish_part(b, len) == 0);
+    ir_free_encoded(b);
+
+    /* Philips RC5Ex goes to the table, which gives it its toggle bit */
+    assert(ir_keycode_has_toggle("G:Philips RC5Ex:()(0x50_1x754)():3") == 1);
+    printf("ok stock playout\n");
+}
+
 int main(void) {
     /* Marantz receiver: address 16, command 13 (Mute) / 16 (Volume up) / 80 (S2 = 0) */
     check_frames("G:Philips RC5 13 Bit Toggle:()(0x140D)():3", 36000, &RC5, 13, 0x140D, 1);
@@ -450,6 +530,7 @@ int main(void) {
     /* Microsoft 36 Bit (finish group), MicrosoftV2 29 Bit (empty finish), quad, segment
      * ids and a dual-frame protocol, all with real archive keycodes */
     table_proto_checks();
+    stock_playout_checks();
 
     /* Marantz receiver PowerOn (address 16, command 12, data 1) and Back (field bit 0) */
     check_rc5ex("G:Philips RC5Ex:()(0x50_1x301)():3", 0x50, 0x301);

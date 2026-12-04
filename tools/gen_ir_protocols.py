@@ -102,7 +102,16 @@ def main():
     code_seg_map = {}
 
     def intern_code_seg(seg):
-        sl = intern_atoms(atoms_to_ints(seg.get("Atoms")))
+        # a fixed segment is padded with a space up to its TotalLength, as a stock Hub does
+        # when it loads the protocol (SamsungO1 32 Bit's repeat code: 10.6 of 106.6 ms)
+        atoms = list(atoms_to_ints(seg.get("Atoms")))
+        pad = int(seg.get("TotalLength") or 0) - sum(abs(a) for a in atoms)
+        if pad > 0:
+            if atoms and atoms[-1] < 0:
+                atoms[-1] -= pad
+            else:
+                atoms.append(-pad)
+        sl = intern_atoms(atoms)
         if sl in code_seg_map:
             return code_seg_map[sl]
         idx = len(code_segs)
@@ -110,20 +119,31 @@ def main():
         code_seg_map[sl] = idx
         return idx
 
-    seq_steps = []
-    seq_map = {}
+    # Segment ids, one string pool; a protocol's segments are a slice of seg_refs
+    id_pool = []
+    id_offs = {}
+    id_len = 0
 
-    def intern_seq(steps):
-        if not steps:
-            return (0, 0)
-        key = tuple(steps)
-        if key in seq_map:
-            return seq_map[key]
-        off = len(seq_steps)
-        seq_steps.extend(key)
+    def intern_id(sid):
+        nonlocal id_len
+        if sid not in id_offs:
+            id_offs[sid] = id_len
+            id_pool.append(sid)
+            id_len += len(sid.encode("utf-8")) + 1
+        return id_offs[sid]
+
+    seg_refs = []
+    refs_map = {}
+
+    def intern_refs(refs):
+        key = tuple(refs)
+        if key in refs_map:
+            return refs_map[key]
+        off = len(seg_refs)
+        seg_refs.extend(key)
         assert len(key) <= 255
         val = (off, len(key))
-        seq_map[key] = val
+        refs_map[key] = val
         return val
 
     protos = []
@@ -141,8 +161,8 @@ def main():
         if name.lower() in seen_names:
             continue
         carrier = int(d.get("CarrierFrequency") or raw.get("carrierHz") or 38000)
-        if carrier > 1000000 or name.startswith("QE Frquency Test"):
-            continue  # radio (ATI 21 Bit, 433 MHz) or a carrier test pattern: not an IR code
+        if carrier > 1000000 or name.startswith("QE "):
+            continue  # radio (ATI 21 Bit, 433 MHz) or a QE test pattern: not a device's IR code
         seen_names.add(name.lower())
 
         ir_by_name = {s["Name"]: s for s in (d.get("IRSegments") or [])}
@@ -162,24 +182,18 @@ def main():
                 return segname[len(name) + 1:]
             return segname
 
-        def compile_list(items):
-            steps = []
-            for item in items or []:
-                st = item["SegmentType"]
-                sn = item["SegmentName"]
-                if st == 1 and sn in ir_by_name:
-                    sid = seg_id(sn)
-                    steps.append((1, ord(sid[0]) if sid else 0, intern_ir_seg(ir_by_name[sn])))
-                elif st == 0 and sn in code_by_name:
-                    steps.append((0, 0, intern_code_seg(code_by_name[sn])))
-            return intern_seq(steps)
-
-        start_off, start_len = compile_list(kc.get("Start"))
-        rep_off, rep_len = compile_list(kc.get("Repeat"))
-        fin_off, fin_len = compile_list(kc.get("Finish"))
-        if start_len == 0 and rep_len == 0 and fin_len == 0:
-            continue  # no IR sequence to send (e.g. HID 16 Bit, Sonos IP): drop it
-        protos.append((name, carrier, start_off, start_len, rep_off, rep_len, fin_off, fin_len))
+        # A stock Hub plays a keycode's tokens in order, each as the segment its id names
+        # (IR or fixed); it never reads KeyCode.Start/Repeat/Finish. KeyCode only tells a
+        # protocol with something to send (not HID 16 Bit, Sonos IP) from one without.
+        if not any(item["SegmentName"] in ir_by_name or item["SegmentName"] in code_by_name
+                   for k in ("Start", "Repeat", "Finish") for item in (kc.get(k) or [])):
+            continue
+        refs = [(intern_id(seg_id(sn)), 1, intern_ir_seg(seg)) for sn, seg in ir_by_name.items()]
+        refs += [(intern_id(seg_id(sn)), 0, intern_code_seg(seg)) for sn, seg in code_by_name.items()]
+        ids = [r[0] for r in refs]
+        assert len(ids) == len(set(ids)), f"two segments share an id in {name}"
+        seg_off, seg_len = intern_refs(refs)
+        protos.append((name, carrier, seg_off, seg_len))
 
     protos.sort(key=lambda p: p[0].lower())
 
@@ -198,7 +212,8 @@ def main():
     assert len(bit_encs) <= 65535
     assert len(ir_segs) <= 65535
     assert len(code_segs) <= 65535
-    assert len(seq_steps) <= 65535
+    assert len(seg_refs) <= 65535
+    assert id_len <= 65535
 
     with open(out_path, "w", encoding="utf-8", newline="\n") as out:
         out.write("/* Auto-generated from logitech-harmony-ir-archive/protocols by tools/gen_ir_protocols.py.\n")
@@ -220,11 +235,11 @@ def main():
                   "    uint8_t toggle_pos; /* toggle bit, counted from the first bit sent; 0xFF: none */\n"
                   "    uint32_t total_us;\n"
                   "} ir_ir_seg_t;\n\n")
-        out.write("typedef struct {\n    uint8_t is_ir;\n    uint8_t seg_id;\n    uint16_t idx;\n} ir_seq_step_t;\n\n")
+        out.write("typedef struct {\n    uint16_t id_off; /* into ir_seg_ids */\n    uint8_t is_ir;\n"
+                  "    uint16_t idx; /* into ir_ir_segs (is_ir) or ir_code_segs */\n} ir_seg_ref_t;\n\n")
         out.write("typedef struct {\n"
                   "    uint32_t carrier_hz;\n    uint16_t name_off; /* into ir_proto_names */\n"
-                  "    uint16_t start_off;\n    uint16_t repeat_off;\n    uint16_t finish_off;\n"
-                  "    uint8_t start_len;\n    uint8_t repeat_len;\n    uint8_t finish_len;\n"
+                  "    uint16_t seg_off; /* into ir_seg_refs */\n    uint8_t seg_len;\n"
                   "} ir_proto_def_t;\n\n")
 
         out.write("static const int32_t ir_atom_pool[] = {\n")
@@ -247,10 +262,16 @@ def main():
             out.write("    " + ", ".join(f"{{{o},{l}}}" for o, l in code_segs[i:i + 8]) + ",\n")
         out.write("};\n\n")
 
-        out.write("static const ir_seq_step_t ir_seq_steps[] = {\n")
-        for i in range(0, len(seq_steps), 10):
-            out.write("    " + ", ".join(f"{{{t},{s},{x}}}" for t, s, x in seq_steps[i:i + 10]) + ",\n")
+        out.write("static const ir_seg_ref_t ir_seg_refs[] = {\n")
+        for i in range(0, len(seg_refs), 10):
+            out.write("    " + ", ".join(f"{{{o},{t},{x}}}" for o, t, x in seg_refs[i:i + 10]) + ",\n")
         out.write("};\n\n")
+
+        out.write("static const char ir_seg_ids[] =\n")
+        for sid in id_pool:
+            esc = sid.replace("\\", "\\\\").replace('"', '\\"')
+            out.write(f'    "{esc}\\0"\n')
+        out.write(";\n\n")
 
         out.write("static const char ir_proto_names[] =\n")
         for n in name_pool:
@@ -259,8 +280,8 @@ def main():
         out.write(";\n\n")
 
         out.write("static const ir_proto_def_t ir_proto_table[] = {\n")
-        for (name, carrier, so, sl, ro, rl, fo, fl), noff in zip(protos, name_offs):
-            out.write(f"    {{{carrier}u,{noff},{so},{ro},{fo},{sl},{rl},{fl}}}, /* {name} */\n")
+        for (name, carrier, so, sl), noff in zip(protos, name_offs):
+            out.write(f"    {{{carrier}u,{noff},{so},{sl}}}, /* {name} */\n")
         out.write("};\n\n")
         out.write("#define IR_PROTO_TABLE_LEN (sizeof(ir_proto_table) / sizeof(ir_proto_table[0]))\n\n")
         out.write("#endif /* HARMONY_IR_PROTOCOLS_GEN_H */\n")

@@ -104,6 +104,9 @@ int ir_press_repeat_parts(const char *keycode, const uint8_t *blob, size_t blob_
  */
 int ir_blob_has_repeat_part(const uint8_t *blob, size_t blob_len);
 
+/* 1 when the blob has a finish sequence of its own (not the start resolved to it) */
+int ir_blob_has_finish_part(const uint8_t *blob, size_t blob_len);
+
 /*
  * Whether a held press of keycode waits for the remote's first hold before any repeat, as a
  * stock Hub does at min_repeat 0 (hal ir_send_thread: after the start sequence it waits up to

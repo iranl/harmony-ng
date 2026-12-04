@@ -477,7 +477,9 @@ static int ir_send_press(const char *name, uint8_t *bin, size_t bin_len, uint8_t
         return ret;
     }
     ir_hold_stop_wait(); /* a held key ends for this send */
-    int ret = ir_i2s_blast_blob(bin, bin_len, ports);
+    /* no repeat parts: the start and, as stock's hal sends it, the finish (Microsoft 36 Bit) */
+    int ret = ir_blob_has_finish_part(bin, bin_len) ? ir_play_press(bin, bin_len, ports, 0)
+                                                    : ir_i2s_blast_blob(bin, bin_len, ports);
 
     ir_free_encoded(bin);
     return ret;
