@@ -344,6 +344,38 @@ int main(void) {
         uint8_t discard[64];
         while (recv(s_hub, discard, sizeof(discard), MSG_DONTWAIT) > 0) {}
 
+    /* 6. Link status events require valid Hub WPID (0x880B) before marking link established */
+    g_has_hub_config = false;
+    g_pairing_state = 0;
+    g_rf_link_connected = false;
+    uint8_t link_bad_wpid[7] = {0x10, 0x01, 0x41, 0x04, 0x00, 0x00, 0x00};
+    rf_handle_link_status(link_bad_wpid);
+    CHECK(!g_rf_link_connected && g_pairing_state == 0,
+        "link status with wpid 0x0000 marked paired/connected (state %d, connected %d)",
+        g_pairing_state, g_rf_link_connected);
+    CHECK(recv(s_hub, discard, sizeof(discard), MSG_DONTWAIT) < 0,
+        "link status with wpid 0x0000 triggered unexpected RF TX");
+
+    g_pairing_state = 1;
+    rf_handle_link_status(link_bad_wpid);
+    CHECK(!g_rf_link_connected && g_pairing_state == 1,
+        "link status with wpid 0x0000 completed pairing (state %d, connected %d)",
+        g_pairing_state, g_rf_link_connected);
+
+    g_pairing_state = 0;
+    uint8_t link_lost[7] = {0x10, 0x01, 0x41, 0x04, 0x40, 0x0B, 0x88};
+    rf_handle_link_status(link_lost);
+    CHECK(!g_rf_link_connected && g_pairing_state == 0,
+        "link status with lost bit set marked connected (state %d, connected %d)",
+        g_pairing_state, g_rf_link_connected);
+
+    uint8_t link_ok[7] = {0x10, 0x01, 0x41, 0x04, 0x07, 0x0B, 0x88};
+    rf_handle_link_status(link_ok);
+    CHECK(g_rf_link_connected && g_pairing_state == 2,
+        "link status with wpid 0x880B did not mark connected (state %d, connected %d)",
+        g_pairing_state, g_rf_link_connected);
+    while (recv(s_hub, discard, sizeof(discard), MSG_DONTWAIT) > 0) {}
+
     g_running = false;
     if (s_failures) {
         printf("[-] test_remote_rf_decoders: %d failure(s)\n", s_failures);
