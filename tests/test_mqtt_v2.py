@@ -78,7 +78,7 @@ def main():
             sub.subscribe("homeassistant/#")
             # wait for the daemon to connect and publish: config and the discovery topics come
             # after the inventory index, so wait for every retained topic this block reads
-            needed = [BASE + t for t in ("/status", "/hub", "/activity_state", "/config", "/inventory/index", "/inventory/1")]
+            needed = [BASE + t for t in ("/status", "/hub", "/activity_state", "/sleep_timer", "/config", "/inventory/index", "/inventory/1")]
             needed += ["homeassistant/%s/harmony-test_%s/config" % k for k in (
                 ("select", "activity"), ("sensor", "activity_id"), ("sensor", "ip"), ("sensor", "firmware"),
                 ("sensor", "ir_devices"), ("sensor", "ir_commands"), ("button", "power_off"), ("button", "sync"),
@@ -97,6 +97,9 @@ def main():
             hubo = retained_json(broker, BASE + "/hub")
             check(hubo is not None and hubo.get("type") == "hub" and hubo.get("hub_id") == UNIT_ID
                   and "mqtt_v2" in hubo.get("capabilities", []) and "ts" in hubo, "hub retained with hub_id and capabilities", str(hubo))
+            stt = retained_json(broker, BASE + "/sleep_timer")
+            check(stt is not None and stt.get("active") is False and stt.get("type") == "sleep_timer",
+                  "sleep_timer retained after connect, no timer (none since the start)", str(stt))
             act = retained_json(broker, BASE + "/activity_state")
             check(act is not None and act.get("type") == "activity_state" and act.get("activity") == "-1", "activity_state retained (idle)", str(act))
             cfg = retained_json(broker, BASE + "/config")

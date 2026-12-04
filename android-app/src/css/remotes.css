@@ -349,6 +349,34 @@
   grid-template-columns: repeat(3, 1fr);
   gap: 6px;
 }
+/* The gesture screen's five keys: the swipes around the tap */
+.remote-gesture-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  grid-template-areas: ". up ." "left tap right" ". down .";
+  gap: 6px;
+}
+.remote-gesture-grid .remote-hotspot {
+  position: static;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-height: 44px;
+  padding: 4px;
+  line-height: 1.15;
+}
+.remote-gesture-glyph {
+  font-size: 15px;
+  font-weight: 700;
+}
+.remote-gesture-name {
+  font-size: 11px;
+  font-weight: 500;
+  opacity: 0.85;
+  text-align: center;
+}
 .remote-numpad-grid .remote-hotspot {
   position: static;
   height: 32px;

@@ -21,12 +21,13 @@ static bool s_hint_back = false;
 
 screen_place_t screen_place(void) {
     screen_place_t p = { SECTION_OTHER, 0, (int)g_current_view, false };
-    p.overlay = g_is_switching_activity || g_is_syncing_config || g_is_ota_updating || ui_help_active() ||
+    p.overlay = g_is_switching_activity || g_is_syncing_config || g_is_ota_updating || ui_help_active() || ui_sleep_active() ||
                 g_key_hint_pending || g_link_panel_open || ui_charging_page_active();
     switch (g_current_view) {
         case VIEW_ACTIVITIES: p.section = SECTION_HOME; p.depth = 0; break;
         case VIEW_DEVICES:    p.section = SECTION_HOME; p.depth = 1; break;
         case VIEW_NUMPAD:     p.section = SECTION_HOME; p.depth = 2; break;
+        case VIEW_GESTURES:   p.section = SECTION_HOME; p.depth = 2; break;
         case VIEW_DEVICE_BROWSER:
             p.section = SECTION_DEVICES;
             p.depth = g_browse_dev >= 0 ? 1 : 0;

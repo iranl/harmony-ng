@@ -1,0 +1,264 @@
+//! End-to-end tests of the `hng` binary.
+
+use assert_cmd::Command;
+use predicates::prelude::*;
+use serde_json::Value;
+
+fn hng() -> Command {
+    Command::cargo_bin("hng").expect("the hng binary is built for the integration tests")
+}
+
+#[test]
+fn version_flag_prints_the_cli_name_and_version() {
+    hng()
+        .arg("--version")
+        .assert()
+        .success()
+        .stdout(predicate::str::contains(format!(
+            "hng {}",
+            env!("CARGO_PKG_VERSION")
+        )));
+}
+
+#[test]
+fn version_command_prints_plain_text() {
+    hng()
+        .arg("version")
+        .assert()
+        .success()
+        .stdout(predicate::str::contains(format!(
+            "version: {}",
+            env!("CARGO_PKG_VERSION")
+        )))
+        .stdout(predicate::str::contains("git describe:"))
+        .stderr(predicate::str::is_empty());
+}
+
+#[test]
+fn version_command_prints_json_with_the_global_flag() {
+    let assert = hng().args(["--json", "version"]).assert().success();
+    let output = assert.get_output();
+
+    assert!(output.stderr.is_empty());
+
+    let value: Value = serde_json::from_slice(&output.stdout).expect("version output is JSON");
+    assert_eq!(value["version"], env!("CARGO_PKG_VERSION"));
+    assert!(value["git_describe"].is_string());
+}
+
+#[test]
+fn hub_status_returns_the_not_implemented_exit_code() {
+    hng()
+        .args(["hub", "status", "--usb"])
+        .assert()
+        .code(3)
+        .stdout(predicate::str::is_empty())
+        .stderr(predicate::str::contains("not implemented yet: hub status"));
+}
+
+#[test]
+fn hub_status_prints_a_json_error_with_the_global_flag_after_the_subcommand() {
+    let assert = hng()
+        .args(["hub", "status", "--json", "--ip", "192.168.1.10"])
+        .assert()
+        .code(3);
+    let output = assert.get_output();
+
+    assert!(output.stdout.is_empty());
+
+    let value: Value = serde_json::from_slice(&output.stderr).expect("error output is JSON");
+    assert_eq!(value["kind"], "not_implemented");
+    assert_eq!(value["exit_code"], 3);
+    assert_eq!(value["message"], "hub status at 192.168.1.10");
+}
+
+#[test]
+fn hub_status_rejects_usb_and_ip_together() {
+    hng()
+        .args(["hub", "status", "--usb", "--ip", "192.168.1.10"])
+        .assert()
+        .code(2)
+        .stdout(predicate::str::is_empty())
+        .stderr(predicate::str::contains("--usb"))
+        .stderr(predicate::str::contains("--ip"));
+}
+
+#[test]
+fn json_usage_error_is_a_json_object_on_stderr() {
+    let assert = hng()
+        .args(["--json", "hub", "status", "--usb", "--ip", "1.2.3.4"])
+        .assert()
+        .code(2);
+    let output = assert.get_output();
+
+    assert!(output.stdout.is_empty());
+
+    let value: Value = serde_json::from_slice(&output.stderr).expect("error output is JSON");
+    assert_eq!(value["kind"], "invalid_arguments");
+    assert_eq!(value["exit_code"], 2);
+    let message = value["message"].as_str().expect("the message is a string");
+    assert!(message.contains("--usb"));
+    assert!(message.contains("--ip"));
+}
+
+#[test]
+fn help_exits_successfully() {
+    hng()
+        .arg("--help")
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("Usage:"))
+        .stderr(predicate::str::is_empty());
+}
+
+#[test]
+fn json_help_and_version_stay_plain_text() {
+    hng()
+        .args(["--json", "--help"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("Usage:"))
+        .stderr(predicate::str::is_empty());
+
+    hng()
+        .args(["--json", "--version"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains(format!(
+            "hng {}",
+            env!("CARGO_PKG_VERSION")
+        )))
+        .stderr(predicate::str::is_empty());
+}
+
+#[test]
+fn json_is_only_recognised_as_a_whole_argument() {
+    // `--json=true` is not the `--json` the pre-parse scan looks for, so clap's
+    // usage error stays plain text.
+    let assert = hng().args(["--json=true", "version"]).assert().code(2);
+    let output = assert.get_output();
+    assert!(output.stdout.is_empty());
+    assert!(serde_json::from_slice::<Value>(&output.stderr).is_err());
+
+    // A `--json` after `--` is a literal argument: the scan sees it, then clap
+    // rejects the argument and the error is JSON.
+    let assert = hng().args(["--", "--json"]).assert().code(2);
+    let output = assert.get_output();
+    let value: Value = serde_json::from_slice(&output.stderr).expect("error output is JSON");
+    assert_eq!(value["kind"], "invalid_arguments");
+    assert_eq!(value["exit_code"], 2);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_non_utf8_argument_is_a_usage_error_not_a_panic() {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+
+    let invalid = OsStr::from_bytes(b"\xff");
+
+    let argument_lists = [
+        vec![invalid],
+        vec![
+            OsStr::new("hub"),
+            OsStr::new("status"),
+            OsStr::new("--ip"),
+            invalid,
+        ],
+    ];
+    for arguments in argument_lists {
+        let assert = hng().args(arguments).assert().code(2);
+        let output = assert.get_output();
+        assert!(output.stdout.is_empty());
+        assert!(!output.stderr.is_empty());
+    }
+
+    let assert = hng()
+        .arg("--json")
+        .args(["hub", "status", "--ip"])
+        .arg(invalid)
+        .assert()
+        .code(2);
+    let value: Value =
+        serde_json::from_slice(&assert.get_output().stderr).expect("error output is JSON");
+    assert_eq!(value["kind"], "invalid_arguments");
+    assert_eq!(value["exit_code"], 2);
+}
+
+/// Output failures need a sink that rejects writes, so these run on Linux only.
+#[cfg(target_os = "linux")]
+mod output_failures {
+    use std::fs::OpenOptions;
+    use std::process::{Command as ProcessCommand, Output, Stdio};
+
+    use serde_json::Value;
+
+    fn hng() -> ProcessCommand {
+        ProcessCommand::new(env!("CARGO_BIN_EXE_hng"))
+    }
+
+    fn with_stdout(path: &str, arguments: &[&str]) -> Output {
+        let sink = OpenOptions::new()
+            .write(true)
+            .open(path)
+            .unwrap_or_else(|error| panic!("open {path}: {error}"));
+        hng()
+            .args(arguments)
+            .stdout(Stdio::from(sink))
+            .output()
+            .expect("run hng")
+    }
+
+    #[test]
+    fn a_failed_stdout_write_is_an_io_error() {
+        let output = with_stdout("/dev/full", &["version"]);
+
+        assert_eq!(output.status.code(), Some(4));
+        assert!(String::from_utf8_lossy(&output.stderr).contains("I/O error"));
+    }
+
+    #[test]
+    fn a_failed_json_stdout_write_is_a_json_io_error() {
+        let output = with_stdout("/dev/full", &["--json", "version"]);
+
+        assert_eq!(output.status.code(), Some(4));
+        let value: Value = serde_json::from_slice(&output.stderr).expect("error output is JSON");
+        assert_eq!(value["kind"], "io");
+        assert_eq!(value["exit_code"], 4);
+    }
+
+    #[test]
+    fn a_failed_stderr_write_keeps_the_exit_code() {
+        let sink = OpenOptions::new()
+            .write(true)
+            .open("/dev/full")
+            .expect("open /dev/full");
+        let output = hng()
+            .args(["--json", "hub", "status", "--usb"])
+            .stderr(Stdio::from(sink))
+            .output()
+            .expect("run hng");
+
+        assert_eq!(output.status.code(), Some(3));
+    }
+
+    #[test]
+    fn a_broken_stdout_pipe_ends_quietly() {
+        use std::os::fd::OwnedFd;
+        use std::os::unix::net::UnixStream;
+
+        // The read end is closed before the child starts, so its first write
+        // always sees EPIPE and the test does not race the reader.
+        let (writer, reader) = UnixStream::pair().expect("create a socket pair");
+        drop(reader);
+
+        let output = hng()
+            .args(["--json", "version"])
+            .stdout(Stdio::from(OwnedFd::from(writer)))
+            .output()
+            .expect("run hng");
+
+        assert_eq!(output.status.code(), Some(0));
+        assert!(output.stderr.is_empty());
+    }
+}

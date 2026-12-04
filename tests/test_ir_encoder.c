@@ -172,6 +172,22 @@ static void expect_parts(const char *keycode, int n, int want) {
     printf("ok press of %s with pressMinRepeats %d: start + %d\n", keycode, n, got);
 }
 
+/* Whether keycode's blob has a repeat part, and whether its held press at n waits for a hold */
+static void expect_repeat_part(const char *keycode, int has_repeat, int n, int waits) {
+    uint8_t *buf = NULL;
+    size_t len = 0;
+    assert(ir_encode_harmony_keycode(keycode, 0, &buf, &len) == 0);
+    int got_repeat = ir_blob_has_repeat_part(buf, len);
+    int got_waits = ir_press_waits_for_hold(keycode, buf, len, n);
+    ir_free_encoded(buf);
+    if (got_repeat != has_repeat || got_waits != waits) {
+        printf("FAIL %s at pressMinRepeats %d: repeat part %d (want %d), waits for a hold %d (want %d)\n",
+               keycode, n, got_repeat, has_repeat, got_waits, waits);
+        exit(1);
+    }
+    printf("ok %s at pressMinRepeats %d: repeat part %d, waits for a hold %d\n", keycode, n, got_repeat, got_waits);
+}
+
 /* Frames per press, as a stock Hub sends them (irmanager.lua generateFromKeyCode, hal) */
 static void press_parts_checks(void) {
     /* empty start group: the frame is the repeat part, a press sends it max(N, 1) times */
@@ -204,6 +220,32 @@ static void press_parts_checks(void) {
     const char *pronto_both = "0000 006D 0002 0002 0157 00AB 0016 0E6C 0157 0056 0016 0E6C";
     expect_parts(pronto_both, 1, 1);
     expect_parts(pronto_both, 0, 0);
+    /* no repeat sequence (a Pronto once sequence only, the code in the start group alone): the
+     * repeat location stays 0, the press is the frame alone whatever N (Sony: its three), and a
+     * held key waits for a hold whatever N (Sony repeats from the press) */
+    const char *pronto_once = "0000 006D 0002 0000 0157 00AB 0016 0E6C";
+    const char *kc_once = "G:GoVideoO1 32 Bit:(0x0707FD02)()():3";
+    const char *sony_once = "G:Sony 12 Bit:(0x481)()():3";
+    expect_parts(pronto_once, -1, 0);
+    expect_parts(pronto_once, 3, 0);
+    expect_parts(kc_once, -1, 0);
+    expect_parts(kc_once, 0, 0);
+    expect_parts(kc_once, 20, 0);
+    expect_parts(sony_once, 0, 2);
+    expect_parts(sony_once, 5, 2);
+    expect_repeat_part(pronto_once, 0, 3, 1);
+    expect_repeat_part(kc_once, 0, 3, 1);
+    expect_repeat_part(sony_once, 0, 3, 0);
+    /* with a repeat part: the wait is for N 0 only; a learned code always waits */
+    expect_repeat_part(pronto_rep, 1, 3, 0);
+    expect_repeat_part(pronto_both, 1, 0, 1);
+    expect_repeat_part(tv, 1, -1, 0);
+    expect_repeat_part(tv, 1, 0, 1);
+    expect_repeat_part(xbox, 1, 1, 0);
+    expect_repeat_part("G:Sony 12 Bit:()(0x481)():5", 1, 0, 0);
+    expect_repeat_part("F9470P2328S1194P230S230P230S668", 1, 3, 1);
+    assert(ir_blob_has_repeat_part(NULL, 0) == 0);
+    assert(ir_press_waits_for_hold(kc_once, NULL, 0, 3) == 0); /* blob not known: N decides */
     /* timings given as they are (no keycode): once */
     uint8_t *buf = NULL;
     size_t len = 0;

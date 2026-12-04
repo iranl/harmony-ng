@@ -362,6 +362,7 @@ class TestOpenApiCompliance(unittest.TestCase):
             "/api/activity/help",
             "/api/activity/help/answer",
             "/api/poweroff",
+            "/api/sleep-timer",
             "/api/ir-send",
             "/api/button-press",
             "/api/rf",
@@ -504,6 +505,30 @@ class TestOpenApiCompliance(unittest.TestCase):
             self.assertTrue(resp_j.get("success"))
             self.assertIn("toggleDevices", resp_j)
             self.assertIn("preview", resp_j)
+
+    def test_live_sleep_timer(self):
+        """GET, POST and DELETE /api/sleep-timer: the state, the minutes range, the cancel."""
+        self.require_live_hub()
+        status, st, _, _ = self.driver.request("GET", "/api/sleep-timer")
+        self.assertEqual(status, 200)
+        for key in ("active", "activity", "minutes", "endsAt", "remainingS"):
+            self.assertIn(key, st)
+        status, _, _, _ = self.driver.request("POST", "/api/sleep-timer", data={"minutes": 241})
+        self.assertEqual(status, 400)
+        status, _, _, _ = self.driver.request("POST", "/api/sleep-timer", data={})
+        self.assertEqual(status, 400)
+        # 200 while an activity runs, 409 while the Hub is off (the test Hub usually is)
+        status, st, _, _ = self.driver.request("POST", "/api/sleep-timer", data={"minutes": 30})
+        self.assertIn(status, (200, 409))
+        if status == 200:
+            self.assertTrue(st.get("active"))
+            self.assertEqual(st.get("minutes"), 30)
+        status, st, _, _ = self.driver.request("POST", "/api/sleep-timer", data={"minutes": 0})
+        self.assertEqual(status, 200)
+        self.assertFalse(st.get("active"))
+        status, st, _, _ = self.driver.request("DELETE", "/api/sleep-timer")
+        self.assertEqual(status, 200)
+        self.assertFalse(st.get("active"))
 
     def test_live_hardware_ir_send_schema(self):
         """Test POST /api/ir-send accepts action parameter (tap/press/hold/release)."""

@@ -70,16 +70,20 @@ STOCK_ERA_BIN = ("for f in /data/harmony/bin/*; do case \"${f##*/}\" in dropbear
 REDEPLOYABLE = ("/data/harmony/www", "/data/harmony/icons.tar.gz", "/data/harmony/remote_ui.ota.gz")
 # Stock programs every release up to 3.x made non-executable at each start (init.sh, rcS.local:
 # chmod -x). The stock root is a union of the data partition (/mnt/data, written) over the stock
-# root (/mnt/root), so each chmod wrote a full copy of the program into the data partition: about
-# 1.3 MB for the five. They do not run on 6.18 and its root file system has none of these paths.
+# root (/mnt/root), so each chmod wrote a full copy of the program into the data partition: 1.3 MB
+# of file size for the five, about 0.6 MB on flash. They do not run on 6.18 and its root file
+# system has none of these paths.
 # The switch counts and removes them; removed through the union root they leave a whiteout, so the
 # stock original stays hidden and the stock software cannot start again, also if the switch stops.
-STOCK_UPPER = "/mnt/data"
 STOCK_COPIES = ("/usr/bin/hal", "/usr/sbin/bluetoothd", "/usr/bin/dbus-daemon", "/usr/bin/watchdog",
                 "/opt/luaworks/luaworks")
-# only where the data partition holds a copy: a Hub that never ran Harmony-NG keeps its programs
-STOCK_COPIES_RM = ("for p in " + " ".join(STOCK_COPIES) + f"; do [ -f \"{STOCK_UPPER}$p\" ] && "
-                   "rm -f \"$p\"; done; true")
+# Only where the data partition holds a copy: a Hub that never ran Harmony-NG keeps its programs.
+# On the stock kernel the union is mounted over / itself and neither layer is reachable under /mnt,
+# so the copies are found in the merged root: the stock SquashFS has all five executable, a regular
+# non-executable file there is a copy. A copy made executable again (the 3.x factory reset runs
+# chmod +x) is not seen; it only lowers the estimate, and the first 4.x deploy removes it.
+STOCK_COPIES_TEST = '[ -f "$p" ] && [ ! -x "$p" ]'
+STOCK_COPIES_RM = ("for p in " + " ".join(STOCK_COPIES) + f"; do {STOCK_COPIES_TEST} && rm -f \"$p\"; done; true")
 
 STOCK, OLD_LAYOUT, CURRENT = "stock", "old-layout", "current"
 # marks of a failed OTA kernel step (payload/scripts/update.sh): a written kernel clears them
@@ -93,17 +97,22 @@ def complete_backup(d: pathlib.Path) -> bool:
     return all((d / f"{p}.bin").is_file() for p in BACKUP_PARTS)
 
 
-def size_walk_cmd(paths: tuple[str, ...]) -> str:
+def size_walk_cmd(paths: tuple[str, ...], stock_copies: tuple[str, ...] = ()) -> str:
     """Shell command that prints the KB of the regular files under paths (sizes from "ls -ld",
     links not followed, dropbear*, scp and ssh left out). Shell builtins, ls and awk only: it runs
-    on the stock BusyBox 1.13.4."""
+    on the stock BusyBox 1.13.4. stock_copies: counted only where they are copies
+    (STOCK_COPIES_TEST)."""
+    copies = ""
+    if stock_copies:
+        merged = " ".join(f"'{p}'" for p in stock_copies)
+        copies = f"for p in {merged}; do {STOCK_COPIES_TEST} && ls -ld \"$p\"; done; "
     return ('walk() { for f in "$1"/* "$1"/.[!.]* "$1"/..?*; do '
             'if [ -L "$f" ]; then :; '
             'elif [ -f "$f" ]; then case "${f##*/}" in dropbear*|scp|ssh) ;; *) ls -ld "$f" ;; esac; '
             'elif [ -d "$f" ]; then walk "$f"; fi; done; }; '
-            'for p in ' + " ".join(f"'{p}'" for p in paths) + '; do '
+            '{ for p in ' + " ".join(f"'{p}'" for p in paths) + '; do '
             'if [ -L "$p" ]; then :; elif [ -f "$p" ]; then ls -ld "$p"; elif [ -d "$p" ]; then walk "$p"; fi; '
-            "done 2>/dev/null | awk '{ s += $5 } END { print int(s / 1024) }'")
+            f"done; {copies}}} 2>/dev/null | awk '{{ s += $5 }} END {{ print int(s / 1024) }}'")
 
 
 def detect_mode(uname_r: str, proc_mtd: str) -> str:
@@ -319,13 +328,13 @@ class Installer:
             out = self.hub.run(f"/tmp/k6_hub_util df '{path}' 2>/dev/null; true").strip()
         return int(out) if out.isdigit() else -1   # -1: could not be measured
 
-    def size_kb(self, paths: tuple[str, ...]) -> int:
+    def size_kb(self, paths: tuple[str, ...], stock_copies: tuple[str, ...] = ()) -> int:
         """KB the files under paths add up to by their sizes, without the SSH server STOCK_ERA_BIN
         keeps (dropbear*, scp, ssh) and without following links. The stock BusyBox 1.13.4 has no
         du, find or "ls -R" (the plain ls of an SSH command on a v3 Hub is the stock one): the
         shell walks the tree and "ls -ld" gives each size, as tools/backup_hub.py does. -1 when
         the Hub gives no number."""
-        out = self.hub.run(size_walk_cmd(paths)).strip()
+        out = self.hub.run(size_walk_cmd(paths, stock_copies)).strip()
         return int(out) if out.isdigit() else -1
 
     def need_kb(self) -> int:
@@ -523,8 +532,7 @@ class Installer:
         free = self.room_kb("/data")
         if free < 0:
             raise SystemExit("Error: the free space of the data partition could not be measured: nothing was changed.")
-        files = self.size_kb(STOCK_ERA + ("/data/harmony/bin",) + REDEPLOYABLE
-                             + tuple(STOCK_UPPER + p for p in STOCK_COPIES))
+        files = self.size_kb(STOCK_ERA + ("/data/harmony/bin",) + REDEPLOYABLE, STOCK_COPIES)
         if files < 0:
             raise SystemExit("Error: the files in the data partition could not be counted: nothing was changed.")
         if free + files // 2 < need:

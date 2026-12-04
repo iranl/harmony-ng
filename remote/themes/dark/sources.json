@@ -17,7 +17,7 @@
       "footer/flip.png": ["phosphor-regular", "lightning", 20],
       "footer/footermenu_sleeptimer.png": ["phosphor-regular", "timer", 20],
       "hue/brightness.png": ["phosphor-regular", "sun", 20],
-      "gesture/gesturehand.png": ["phosphor-regular", "hand-tap", 20],
+      "gesture/gesturehand.png": ["phosphor-regular", "hand-tap", 96],
       "gesture/hint.png": ["phosphor-regular", "hand-pointing", 20],
       "pairing/connectHub.png": ["phosphor-regular", "plugs-connected", 20],
       "settings/checkmark.png": ["phosphor-regular", "check-circle", 20],

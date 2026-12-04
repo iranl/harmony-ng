@@ -1,0 +1,22 @@
+//! Core library for the Harmony-NG device tools.
+//!
+//! `hng-core` is the single implementation that both the `hng` command-line
+//! tool and the desktop app call. It is built in milestones: this first
+//! version only carries the foundations (errors, output and version
+//! information); the device modules in the second group below are empty stubs
+//! until their port from the Python tools lands.
+//!
+//! See `docs/APP_TOOLS_DESIGN.md` in the repository for the architecture and
+//! the milestones.
+
+pub mod error;
+pub mod output;
+pub mod version;
+
+pub mod hub;
+pub mod release;
+pub mod remote;
+pub mod ssh;
+pub mod steps;
+pub mod stock_fw;
+pub mod usb;

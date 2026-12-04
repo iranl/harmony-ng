@@ -123,6 +123,27 @@
  * (0x8000 set, sent with RF_MSG_ICON_START after the push like the activity and device icons). */
 #define RF_MSG_BUTTON_ICON         0x32
 
+/* Sleep Timer (issue #338). RF_MSG_SLEEP_REQUEST payload[0..1] = minutes, little endian: 1..240
+ * start the timer for the activity in payload[2..13] (the one the remote shows, NUL-padded; the
+ * Hub refuses with RF_SLEEP_OTHER_ACTIVITY when it is no longer in or going to it) or replace its
+ * deadline, 0 cancels it, RF_SLEEP_QUERY only asks for the state. RF_MSG_SLEEP_STATUS
+ * payload[0] = RF_SLEEP_*, payload[1..2] = the minutes left (RF_SLEEP_ON), little endian;
+ * payload[3] = RF_SLEEP_REPLY when it answers a request, whose minutes are echoed in
+ * payload[4..5], 0 when the Hub sends the state unasked (the timer changed elsewhere). */
+#define RF_MSG_SLEEP_REQUEST       0x33  /* Remote -> Hub: start, cancel or ask about the sleep timer */
+#define RF_MSG_SLEEP_STATUS        0x34  /* Hub -> Remote: the sleep timer's state (ACK'd) */
+#define RF_SLEEP_QUERY             0xFFFF
+#define RF_SLEEP_OFF               0x00  /* no timer runs */
+#define RF_SLEEP_ON                0x01  /* a timer runs: [1..2] minutes left */
+#define RF_SLEEP_NO_ACTIVITY       0x02  /* refused: no activity runs, or it is being stopped */
+#define RF_SLEEP_FAILED            0x03  /* the Hub failed */
+#define RF_SLEEP_OTHER_ACTIVITY    0x04  /* refused: the Hub left the activity the remote showed */
+#define RF_SLEEP_REPLY             0x01  /* payload[3]: the answer to the request in [4..5] */
+/* Button list payload[24] (action type) of an entry that opens the remote's Sleep Timer screen:
+ * an on-screen button or a hard key bound to {"action": "sleep_timer"} without minutes, sent only
+ * to remotes that report RF_CAP_SLEEP_TIMER */
+#define RF_ATYPE_SLEEP_MENU        0x05
+
 /* RF_MSG_BUTTON_PRESS payload[RF_KEY_COUNTER_OFF]: the key event counter. The remote numbers
  * every key frame it sends (press, hold, release) 1..255 and then 1 again; 0 = a remote without
  * the counter. Key frames are sent once and never acknowledged, so the Hub counts the gaps to
@@ -146,10 +167,19 @@
 #define RF_CAP_HELP_KEY            0x20  /* button list atype 0x04, a hard key mapped to Help */
 #define RF_CAP_STREAM_PUSH         0x40  /* takes a streamed config push (RF_FLAG_STREAM) */
 #define RF_CAP_BUTTON_ICONS        0x80  /* stores and ACKs RF_MSG_BUTTON_ICON */
-/* VERSION_REPORT payload[5]: the second byte of the capabilities (older remotes send 0). 0x0100
- * (RF_CAP_SLEEP_TIMER) and 0x0200 (RF_CAP_GESTURES) are main's. */
+/* VERSION_REPORT payload[5]: the second byte of the capabilities (older remotes send 0) */
+#define RF_CAP_SLEEP_TIMER         0x0100  /* the Sleep Timer screen: button list atype RF_ATYPE_SLEEP_MENU, RF_MSG_SLEEP_* */
+#define RF_CAP_GESTURES            0x0200  /* has the gesture screen: sends the RF_KEY_SWIPE_* / RF_KEY_TAP keys */
 #define RF_CAP_TIME64_KERNEL       0x0400  /* the remote's kernel has the 64-bit time system calls (release 5
                                               or newer): it can run a "v4-time64" remote_ui (ota_source.h) */
+
+/* The keys of the touch remotes' gesture screen (RF_MSG_BUTTON_PRESS), named by the Hub as the stock
+ * remote named them (rf_keymap.c map_button_code()): a key map binds them like any other key */
+#define RF_KEY_SWIPE_UP            0x0FF6
+#define RF_KEY_SWIPE_DOWN          0x0FF7
+#define RF_KEY_SWIPE_LEFT          0x0FF8
+#define RF_KEY_SWIPE_RIGHT         0x0FF9
+#define RF_KEY_TAP                 0x0FFA
 #define RF_WARMUP_STEPS_MAX        4     /* Warmup steps per start sequence (one per device, longest first) */
 
 /* Screen timeout of the remote settings, in seconds: 0 kept the screen on (and the remote awake)
@@ -203,14 +233,14 @@ static inline uint8_t rf_key_counter_next(uint8_t c) {
 }
 
 /* Helper: validate received frame. A new message type must be added here (the last one is
-   RF_MSG_BUTTON_ICON), or the remote drops it before any handler sees it. */
+   RF_MSG_SLEEP_STATUS), or the remote drops it before any handler sees it. */
 static inline int rf_is_valid_frame(const uint8_t *raw, size_t len) {
     if (len >= 32 && raw[0] == RF_REPORT_ID && raw[2] == 0x12) {
         if ((raw[4] & 0xE0) == 0x40 || (raw[4] & 0xE0) == 0x60) {
             uint8_t t = raw[5];
             return (t >= RF_MSG_ACTIVITY_SYNC && t <= RF_MSG_DEVICE_CMD_INDEX) ||
                    (t >= RF_MSG_BUTTON_PRESS && t <= RF_MSG_SLEEP_REQ) ||
-                   (t >= RF_MSG_OTA_START && t <= RF_MSG_BUTTON_ICON) ||
+                   (t >= RF_MSG_OTA_START && t <= RF_MSG_SLEEP_STATUS) ||
                    (t == RF_MSG_ACK || t == RF_MSG_PING);
         }
         return 0;
@@ -220,7 +250,7 @@ static inline int rf_is_valid_frame(const uint8_t *raw, size_t len) {
             uint8_t t = raw[3];
             return (t >= RF_MSG_ACTIVITY_SYNC && t <= RF_MSG_DEVICE_CMD_INDEX) ||
                    (t >= RF_MSG_BUTTON_PRESS && t <= RF_MSG_SLEEP_REQ) ||
-                   (t >= RF_MSG_OTA_START && t <= RF_MSG_BUTTON_ICON) ||
+                   (t >= RF_MSG_OTA_START && t <= RF_MSG_SLEEP_STATUS) ||
                    (t == RF_MSG_ACK || t == RF_MSG_PING);
         }
         return 0;
@@ -454,6 +484,12 @@ static inline const char *rf_short_button_name(uint16_t key_code) {
         case 0x0027: return "Number0";
         case 0x0056: return "NumberPlus";
         case 0x0028: return "NumberEnter";
+        /* The gesture screen of the touch remotes */
+        case RF_KEY_SWIPE_UP:    return "SwipeUp";
+        case RF_KEY_SWIPE_DOWN:  return "SwipeDown";
+        case RF_KEY_SWIPE_LEFT:  return "SwipeLeft";
+        case RF_KEY_SWIPE_RIGHT: return "SwipeRight";
+        case RF_KEY_TAP:         return "Tap";
         default:     return "Unknown";
     }
 }

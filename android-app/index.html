@@ -79,6 +79,8 @@
     <!-- Active Activity Banner -->
     <div class="activity-banner" id="activityBanner">
       <div class="banner-activities-scroll" id="bannerActivitiesList"></div>
+      <select id="bannerSleepTimer" class="form-control banner-sleep-select" style="display: none;"
+        data-i18n-aria-label="map_action_sleep_timer" data-i18n-title="map_action_sleep_timer"></select>
       <button type="button" id="btnBannerPowerOff" class="btn btn-xs btn-danger"
         style="display: inline-flex; align-items: center; gap: 4px;">
         <span data-i18n="power_off">Power Off</span>
@@ -3366,6 +3368,22 @@
                 <button type="button" class="remote-hotspot rect" data-btn="NumberEnter" title="Enter" data-i18n-title="btn_enter_title">E</button>
               </div>
             </div>
+            <!-- Gesture screen of the touchscreen remotes: pulled up from the activity screen by the
+                 handle at its bottom. A swipe or a tap is the key SwipeUp, SwipeDown, SwipeLeft,
+                 SwipeRight or Tap of the activity's key map. Shown for a remote that reports the
+                 screen (slots[].gestures of GET /api/rf/status). -->
+            <div class="remote-numpad-panel" id="remoteGesturePanel">
+              <div class="remote-numpad-title" data-i18n="gestures_title">Gestures</div>
+              <div class="remote-numpad-hint" data-i18n="gestures_hint">Each box is a gesture of the remote's gesture screen, not a key: click one to choose what it does. On the remote, the handle at the bottom of the activity screen opens that screen.</div>
+              <div class="remote-numpad-hint" id="remoteGestureUpdateHint" style="display: none;" data-i18n="gestures_update_hint">The remote in this slot has no gesture screen yet: update its software first.</div>
+              <div class="remote-gesture-grid" id="remoteGestureGrid">
+                <button type="button" class="remote-hotspot rect" style="grid-area: up;" data-btn="SwipeUp" title="Swipe up" data-i18n-title="gesture_swipe_up"><span class="remote-gesture-glyph" aria-hidden="true">↑</span><span class="remote-gesture-name" data-i18n="gesture_swipe_up">Swipe up</span></button>
+                <button type="button" class="remote-hotspot rect" style="grid-area: left;" data-btn="SwipeLeft" title="Swipe left" data-i18n-title="gesture_swipe_left"><span class="remote-gesture-glyph" aria-hidden="true">←</span><span class="remote-gesture-name" data-i18n="gesture_swipe_left">Swipe left</span></button>
+                <button type="button" class="remote-hotspot rect" style="grid-area: tap;" data-btn="Tap" title="Tap" data-i18n-title="gesture_tap"><span class="remote-gesture-glyph" aria-hidden="true">●</span><span class="remote-gesture-name" data-i18n="gesture_tap">Tap</span></button>
+                <button type="button" class="remote-hotspot rect" style="grid-area: right;" data-btn="SwipeRight" title="Swipe right" data-i18n-title="gesture_swipe_right"><span class="remote-gesture-glyph" aria-hidden="true">→</span><span class="remote-gesture-name" data-i18n="gesture_swipe_right">Swipe right</span></button>
+                <button type="button" class="remote-hotspot rect" style="grid-area: down;" data-btn="SwipeDown" title="Swipe down" data-i18n-title="gesture_swipe_down"><span class="remote-gesture-glyph" aria-hidden="true">↓</span><span class="remote-gesture-name" data-i18n="gesture_swipe_down">Swipe down</span></button>
+              </div>
+            </div>
             <div id="remoteScreenViewBar" class="segmented-nav" style="margin-top: 12px; display: none;">
               <button type="button" class="segmented-btn" data-view="activities" data-i18n="activities">Activities</button>
               <button type="button" class="segmented-btn" data-view="commands" data-i18n="buttons_tab">Buttons</button>
@@ -3647,6 +3665,7 @@
                 <option value="activity_start" data-i18n="start_change_activity">Start / Change Activity</option>
                 <option value="activity_stop" data-i18n="stop_activity_power_off">Stop Activity (Power Off)</option>
                 <option value="help" data-i18n="map_action_help">Activity Help (Repair)</option>
+                <option value="sleep_timer" data-i18n="map_action_sleep_timer">Sleep Timer</option>
                 <option value="sequence" data-i18n="opt_run_sequence">Run Sequence</option>
                 <option value="script" data-i18n="opt_custom_script">Custom Script</option>
               </select>
@@ -3670,6 +3689,12 @@
             <div id="remoteActivityFields" style="display: none;">
               <label for="remoteTargetActivity" data-i18n="activity_to_start">Activity to Start:</label>
               <select id="remoteTargetActivity" class="form-control"></select>
+            </div>
+
+            <!-- Sleep Timer Fields -->
+            <div id="remoteSleepFields" style="display: none;">
+              <label for="remoteSleepMinutes" data-i18n="sleep_timer_minutes_lbl">Power off the activity after:</label>
+              <select id="remoteSleepMinutes" class="form-control"></select>
             </div>
 
             <!-- Sequence Fields -->
