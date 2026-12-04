@@ -246,6 +246,26 @@ int main(void) {
     sh("rm -rf " ROOT "/lib");
     printf("[+] requires_libs with a library the Hub has: installed.\n");
 
+    /* A plugin's C-library ABI must match the Hub's (uClibc-ng 1.0.59 breaks the 1.0.24 ABI).
+     * HARMONY_LIBC_ABI overrides the Hub's running ABI for this check. */
+    setenv("HARMONY_LIBC_ABI", "ng-1.0.59", 1);
+    make_src("abimismatch", "1", "exec sleep 300");  /* manifest has no libc_abi: legacy ng-1.0.24 */
+    pack("/tmp/test_abi.tar.gz");
+    rc = plugin_mgr_install_archive("/tmp/test_abi.tar.gz", NULL, err, sizeof(err));
+    assert(rc == -1 && strstr(err, "C library"));
+    assert(access(ROOT "/plugins/abimismatch", F_OK) != 0);
+    make_src("abimatch", "1", "exec sleep 300");
+    write_file(SRC "/manifest.json",
+               "{\"id\": \"abimatch\", \"version\": \"1\", \"entrypoint\": \"bin/drv\", \"libc_abi\": \"ng-1.0.59\"}", 0);
+    pack("/tmp/test_abi.tar.gz");
+    rc = plugin_mgr_install_archive("/tmp/test_abi.tar.gz", NULL, err, sizeof(err));
+    if (rc != 0) fprintf(stderr, "abi match install: rc=%d err=%s\n", rc, err);
+    assert(rc == 0);
+    plugin_mgr_uninstall("abimatch");
+    unlink("/tmp/test_abi.tar.gz");
+    unsetenv("HARMONY_LIBC_ABI");
+    printf("[+] Plugin C-library ABI gate: other-ABI refused, matching ABI installed.\n");
+
     /* 3. Archives that write outside the unpack directory, or link, are refused before the
      * unpack. Python writes the entries: tar drops '../' when it packs. A hard link is
      * listed as a plain file by BusyBox tar ("-rw-r--r-- ... name -> target"). */
