@@ -145,8 +145,11 @@ export class HarmonyClientSystemRemotes extends HarmonyClientActivitiesDevices {
      its own transport keeps it */
   withCommandTransport(data) {
     const ct = this.commandTransport;
-    if (!ct || !data || data.transport || String(data.deviceId) !== String(ct.deviceId)) return data;
-    return { ...data, transport: ct.transport };
+    if (!ct || !data || String(data.deviceId) !== String(ct.deviceId)) return data;
+    const out = { ...data };
+    if (!out.transport && ct.transport) out.transport = ct.transport;
+    if ((out.transport === 'plugin' || ct.transport === 'plugin') && !out.plugin && ct.plugin) out.plugin = ct.plugin;
+    return out;
   }
 
   // config goes as one JSON field: copied flat on top, a config key named like a device field
@@ -185,8 +188,12 @@ export class HarmonyClientSystemRemotes extends HarmonyClientActivitiesDevices {
     return this.postJson('/ir/device-power', data);
   }
 
-  async deleteCommand(deviceId, command) {
-    return this.postForm('/ir/delete-command', { deviceId, command });
+  async deleteCommand(deviceId, command, opts = {}) {
+    const body = { deviceId, command };
+    if (opts && opts.commandId) body.commandId = String(opts.commandId);
+    if (opts && opts.transport) body.transport = String(opts.transport);
+    if (opts && opts.plugin) body.plugin = String(opts.plugin);
+    return this.postForm('/ir/delete-command', body);
   }
 
   async saveBatchCommands(deviceId, commands) {

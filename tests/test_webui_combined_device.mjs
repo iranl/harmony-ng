@@ -139,7 +139,8 @@ await t.check('new combined device: transports, plugin and its default commands'
   assert.deepEqual(p.transports, ['ir', 'http', 'plugin']);
   assert.equal(p.plugin, 'kodi');
   assert.deepEqual(p.config, { host: '10.0.0.7' });
-  assert.deepEqual(p.commands, [{ name: 'Home', keyCode: 'PLUGIN:kodi:home', raw: 'PLUGIN:kodi:home', transport: 'plugin' }]);
+  assert.deepEqual(p.plugins, { kodi: { host: '10.0.0.7' } });
+  assert.deepEqual(p.commands, [{ name: 'Home', keyCode: 'PLUGIN:kodi:home', raw: 'PLUGIN:kodi:home', transport: 'plugin', plugin: 'kodi' }]);
   assert.equal(p.mqttTopic, undefined, 'MQTT not ticked');
 });
 
@@ -226,6 +227,30 @@ await t.check('the command editor keeps the command\'s own transport (what Save 
   }
   app.openCommandEditModal(app.studioView(dev, 'plugin'), dev.commands[1]);
   assert.equal(document.getElementById('cmdEditModal').dataset.transport, 'ir');
+});
+
+await t.check('multi-plugin studioView switches plugin and config per plugin id', async () => {
+  const multi = {
+    id: '20', name: 'TV', type: 'Combined', transports: ['ir', 'plugin'],
+    plugin: 'kodi', config: { host: '10.0.0.10' },
+    plugins: { kodi: { host: '10.0.0.10' }, plex: { host: '10.0.0.11', port: 32400 } },
+    commands: [
+      { id: 'c_1', name: 'Play', transport: 'ir', keyCode: '0000 006D' },
+      { id: 'c_2', name: 'Play', transport: 'plugin', plugin: 'kodi', keyCode: 'PLUGIN:kodi:play' },
+      { id: 'c_3', name: 'Play', transport: 'plugin', plugin: 'plex', keyCode: 'PLUGIN:plex:play' }
+    ]
+  };
+  const vKodi = app.studioView(multi, 'plugin', 'kodi');
+  assert.equal(vKodi.plugin, 'kodi');
+  assert.deepEqual(vKodi.config, { host: '10.0.0.10' });
+  const vPlex = app.studioView(multi, 'plugin', 'plex');
+  assert.equal(vPlex.plugin, 'plex');
+  assert.deepEqual(vPlex.config, { host: '10.0.0.11', port: 32400 });
+  app.client.commandTransport = { deviceId: '20', transport: 'plugin', plugin: 'plex' };
+  const withTr = app.client.withCommandTransport({ deviceId: '20', name: 'Pause' });
+  assert.equal(withTr.transport, 'plugin');
+  assert.equal(withTr.plugin, 'plex');
+  app.client.commandTransport = null;
 });
 
 console.warn = quietWarn;

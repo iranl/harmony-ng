@@ -105,7 +105,14 @@ int config_store_init(void) {
         devices = cJSON_Parse(dev_raw);
         free(dev_raw);
         if (devices) {
-            sanitize_devices_json(devices);
+            if (sanitize_devices_json_changed(devices)) {
+                char *migrated = cJSON_Print(devices);
+                if (migrated) {
+                    if (write_file_atomic(dev_path, migrated) != 0)
+                        fprintf(stderr, "[-] Could not persist command IDs to %s (flash full?)\n", dev_path);
+                    free(migrated);
+                }
+            }
             /* the size the next save writes: a file the Hub did not write (by hand, another
              * tool) can be in another layout, and the status then shows a Hub already over */
             char *out = cJSON_Print(devices);
@@ -331,6 +338,10 @@ static void parse_steps(const cJSON *arr, const char *dev_id, struct activity_st
         if (cmd && cJSON_IsString(cmd) && cmd->valuestring) {
             strncpy(steps[cnt].command, cmd->valuestring, sizeof(steps[cnt].command) - 1);
         }
+        const char *cid = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(item, "commandId"));
+        if (cid && cid[0]) strncpy(steps[cnt].command_id, cid, sizeof(steps[cnt].command_id) - 1);
+        const char *tr = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(item, "transport"));
+        if (tr && tr[0]) strncpy(steps[cnt].transport, tr, sizeof(steps[cnt].transport) - 1);
         const cJSON *type = cJSON_GetObjectItemCaseSensitive(item, "type");
         if (type && cJSON_IsString(type) && type->valuestring) {
             strncpy(steps[cnt].type, type->valuestring, sizeof(steps[cnt].type) - 1);
@@ -533,6 +544,10 @@ static void parse_activity_steps_array(const cJSON *arr, struct activity_step *s
         if (cmd && cJSON_IsString(cmd) && cmd->valuestring) {
             strncpy(st->command, cmd->valuestring, sizeof(st->command) - 1);
         }
+        const char *cid = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(item, "commandId"));
+        if (cid && cid[0]) strncpy(st->command_id, cid, sizeof(st->command_id) - 1);
+        const char *tr = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(item, "transport"));
+        if (tr && tr[0]) strncpy(st->transport, tr, sizeof(st->transport) - 1);
 
         const cJSON *type = cJSON_GetObjectItemCaseSensitive(item, "type");
         if (type && cJSON_IsString(type) && type->valuestring) {

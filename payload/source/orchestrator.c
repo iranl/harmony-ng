@@ -596,7 +596,11 @@ static int hold_press(const orch_step_t *step) {
     }
     uint32_t hold = hw_hold_clamp_ms((long)step->hold_ms);
     ORCH_LOG("Orch: hold '%s' (device '%s') for %u ms", step->command_name, step->device_id, hold);
-    return hw_hold_press(slot, step->device_id, 0, step->command_name, hold, get_now_ms()); /* id or name, as a tap */
+    return hw_hold_press_ref(slot, step->device_id, 0,
+                             step->command_id[0] ? step->command_id : NULL,
+                             step->command_name,
+                             step->transport[0] ? step->transport : NULL,
+                             hold, get_now_ms()); /* id or name, as a tap */
 }
 
 static int hold_active(void) {
@@ -645,10 +649,14 @@ static int execute_step(const orch_step_t *step) {
         }
         break;
     case STEP_ACT_DEVICE_CMD:
-        if (step->device_id[0] && step->command_name[0] && step->hold_ms > 0) {
+        if (step->device_id[0] && (step->command_id[0] || step->command_name[0]) && step->hold_ms > 0) {
             rc = hold_press(step); /* hold_service() releases it */
-        } else if (step->device_id[0] && step->command_name[0]) {
-            rc = hw_device_command_send(step->device_id, step->command_name);
+        } else if (step->device_id[0] && (step->command_id[0] || step->command_name[0])) {
+            rc = hw_device_command_send_ref(step->device_id, 0,
+                                            step->command_id[0] ? step->command_id : NULL,
+                                            step->command_name[0] ? step->command_name : NULL,
+                                            step->transport[0] ? step->transport : NULL,
+                                            NULL, HW_BTN_ACTION_TAP, HW_VALUE_NONE);
             if (rc != 0 && (strncmp(step->command_name, "0000 ", 5) == 0 ||
                             step->command_name[0] == 'F' || step->command_name[0] == 'f')) {
                 rc = hw_ir_send_harmony_keycode(step->command_name, IR_PORT_ALL, 3);

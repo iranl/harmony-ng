@@ -30,6 +30,13 @@ int hw_device_command_send_action(const char *target, int match_mode, const char
     s_last_wait_ms = action == HW_BTN_ACTION_PRESS ? s_press_wait_ms : 0;
     return action == HW_BTN_ACTION_PRESS ? s_press_rc : 0;
 }
+int hw_device_command_send_ref(const char *target, int match_mode,
+                               const char *command_id, const char *command,
+                               const char *transport, const char *plugin_id,
+                               int action, int value) {
+    (void)command_id; (void)transport; (void)plugin_id; (void)value;
+    return hw_device_command_send_action(target, match_mode, command, action);
+}
 
 static int g_fails = 0;
 

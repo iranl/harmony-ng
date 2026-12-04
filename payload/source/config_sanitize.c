@@ -16,6 +16,9 @@
 #include <string.h>
 #include <ctype.h>
 #include <strings.h>
+#include <fcntl.h>
+#include <unistd.h>
+#include <stdint.h>
 
 /* Names end up in HTML (both web UIs, Home Assistant cards, other clients): keep '<', '>'
  * and control characters out of them, so a name can never become markup. Every other
@@ -52,7 +55,70 @@ int device_command_name_count(const cJSON *dev, const char *name) {
     return n;
 }
 
-/* A name two of the device's commands share (command_names_same): copied into dup, returns 1 */
+/* Valid command id: 1..15 chars of [A-Za-z0-9_-] so it fits all step/key/queue buffers */
+int command_id_ok(const char *id) {
+    if (!id || !id[0]) return 0;
+    size_t n = 0;
+    for (const char *p = id; *p; p++, n++) {
+        char ch = *p;
+        if (!((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') ||
+              (ch >= '0' && ch <= '9') || ch == '_' || ch == '-')) return 0;
+    }
+    return n >= 1 && n <= 15;
+}
+
+/* Generate a short unique command id ("c_<8-hex>") not present in cmds */
+void command_id_generate(const cJSON *cmds, char *out, size_t out_sz) {
+    if (!out || out_sz == 0) return;
+    out[0] = '\0';
+    for (int attempt = 0; attempt < 64; attempt++) {
+        uint32_t r = 0;
+        int fd = open("/dev/urandom", O_RDONLY);
+        if (fd >= 0) {
+            ssize_t n = read(fd, &r, sizeof(r));
+            close(fd);
+            if (n != (ssize_t)sizeof(r)) r = 0;
+        }
+        if (r == 0) {
+            static uint32_t s_seq = 0;
+            s_seq = s_seq * 1664525u + 1013904223u + (uint32_t)getpid();
+            r = s_seq ^ (uint32_t)rand();
+        }
+        snprintf(out, out_sz, "c_%08x", (unsigned)r);
+        int dup = 0;
+        const cJSON *c = NULL;
+        cJSON_ArrayForEach(c, (cJSON_IsArray(cmds) ? cmds : NULL)) {
+            const cJSON *cid = cJSON_GetObjectItemCaseSensitive(c, "id");
+            if (cJSON_IsString(cid) && strcmp(cid->valuestring, out) == 0) {
+                dup = 1;
+                break;
+            }
+        }
+        if (!dup) return;
+    }
+}
+
+/* Return 1 when two commands on dev occupy the same (name, transport, plugin) slot. */
+int command_same_slot(const cJSON *dev, const cJSON *a, const cJSON *b) {
+    if (!a || !b) return 0;
+    const cJSON *an = cJSON_GetObjectItemCaseSensitive(a, "name");
+    const cJSON *bn = cJSON_GetObjectItemCaseSensitive(b, "name");
+    if (!cJSON_IsString(an) || !cJSON_IsString(bn)) return 0;
+    if (!command_names_same(an->valuestring, bn->valuestring)) return 0;
+    if (!device_is_combined(dev)) return 1;
+    int ta = device_command_transport(dev, a);
+    int tb = device_command_transport(dev, b);
+    if (ta != tb) return 0;
+    if (ta == DEV_TR_PLUGIN) {
+        char pa[64] = {0}, pb[64] = {0};
+        int ha = device_command_plugin_id(dev, a, pa, sizeof(pa));
+        int hb = device_command_plugin_id(dev, b, pb, sizeof(pb));
+        if (ha && hb && strcmp(pa, pb) != 0) return 0;
+    }
+    return 1;
+}
+
+/* A name two of the device's commands share in the same (transport, plugin) slot: copied into dup, returns 1 */
 int device_commands_duplicate(const cJSON *dev, char *dup, size_t dup_sz) {
     const cJSON *c = NULL;
     const cJSON *cmds = dev ? cJSON_GetObjectItemCaseSensitive(dev, "commands") : NULL;
@@ -60,8 +126,7 @@ int device_commands_duplicate(const cJSON *dev, char *dup, size_t dup_sz) {
         const cJSON *cn = cJSON_GetObjectItemCaseSensitive(c, "name");
         if (!cJSON_IsString(cn)) continue;
         for (const cJSON *o = c->next; o; o = o->next) {
-            const cJSON *on = cJSON_GetObjectItemCaseSensitive(o, "name");
-            if (cJSON_IsString(on) && command_names_same(cn->valuestring, on->valuestring)) {
+            if (command_same_slot(dev, c, o)) {
                 clean_display_name(cn->valuestring, dup, dup_sz);
                 return 1;
             }
@@ -298,10 +363,15 @@ int press_min_repeats_value(const cJSON *j, int *out) {
 }
 
 void sanitize_devices_json(cJSON *root) {
-    if (!root) return;
+    (void)sanitize_devices_json_changed(root);
+}
+
+int sanitize_devices_json_changed(cJSON *root) {
+    if (!root) return 0;
 
     cJSON *devs = cJSON_GetObjectItemCaseSensitive(root, "devices");
-    if (!devs || !cJSON_IsArray(devs)) return;
+    if (!devs || !cJSON_IsArray(devs)) return 0;
+    int changed = 0;
 
     /* Before commandPorts 1 every IR command was given its device's controlPort of that time,
      * and no send read it. A command's port is now used before the device's: those copies are
@@ -389,6 +459,7 @@ void sanitize_devices_json(cJSON *root) {
             }
             if (cJSON_IsObject(cJSON_GetObjectItemCaseSensitive(src_d, "http"))) keep_mask |= DEV_TR_HTTP;
             if (cJSON_IsObject(cJSON_GetObjectItemCaseSensitive(src_d, "tcp"))) keep_mask |= DEV_TR_TCP;
+            if (cJSON_IsObject(cJSON_GetObjectItemCaseSensitive(src_d, "plugins"))) keep_mask |= DEV_TR_PLUGIN;
             is_plugin = 0;
             if (!(keep_mask & DEV_TR_PLUGIN)) res_plug_id[0] = '\0';
         }
@@ -578,19 +649,58 @@ void sanitize_devices_json(cJSON *root) {
         }
 
         /* Plugin */
-        if (res_plug_id[0]) {
-            cJSON_AddStringToObject(cdev, "plugin", res_plug_id);
+        cJSON *j_cfg = cJSON_GetObjectItemCaseSensitive(src_d, "config");
+        cJSON *parsed_cfg = NULL;
+        if (j_cfg && cJSON_IsObject(j_cfg)) {
+            parsed_cfg = cJSON_Duplicate(j_cfg, 1);
+        } else if (j_cfg && cJSON_IsString(j_cfg) && j_cfg->valuestring && j_cfg->valuestring[0]) {
+            cJSON *p_cfg = cJSON_Parse(j_cfg->valuestring);
+            if (p_cfg && cJSON_IsObject(p_cfg)) parsed_cfg = p_cfg;
+            else if (p_cfg) cJSON_Delete(p_cfg);
         }
 
-        cJSON *j_cfg = cJSON_GetObjectItemCaseSensitive(src_d, "config");
-        if (j_cfg && cJSON_IsObject(j_cfg)) {
-            cJSON_AddItemToObject(cdev, "config", cJSON_Duplicate(j_cfg, 1));
-        } else if (j_cfg && cJSON_IsString(j_cfg) && j_cfg->valuestring && j_cfg->valuestring[0]) {
-            cJSON *parsed = cJSON_Parse(j_cfg->valuestring);
-            if (parsed && cJSON_IsObject(parsed)) {
-                cJSON_AddItemToObject(cdev, "config", parsed);
-            } else if (parsed) {
-                cJSON_Delete(parsed);
+        if (combined && (keep_mask & DEV_TR_PLUGIN)) {
+            cJSON *clean_plugins = cJSON_CreateObject();
+            const cJSON *src_plugins = cJSON_GetObjectItemCaseSensitive(src_d, "plugins");
+            if (cJSON_IsObject(src_plugins)) {
+                const cJSON *pc = NULL;
+                cJSON_ArrayForEach(pc, src_plugins) {
+                    if (!pc->string || !plugin_mgr_is_safe_id(pc->string)) continue;
+                    cJSON *dup_pc = cJSON_IsObject(pc) ? cJSON_Duplicate(pc, 1) : cJSON_CreateObject();
+                    cJSON_AddItemToObject(clean_plugins, pc->string, dup_pc);
+                }
+            }
+            if (res_plug_id[0] && !cJSON_GetObjectItemCaseSensitive(clean_plugins, res_plug_id)) {
+                cJSON_AddItemToObject(clean_plugins, res_plug_id,
+                                      parsed_cfg ? cJSON_Duplicate(parsed_cfg, 1) : cJSON_CreateObject());
+                if (cJSON_IsObject(src_plugins)) changed = 1;
+            }
+            if (cJSON_GetArraySize(clean_plugins) > 0) {
+                cJSON_AddItemToObject(cdev, "plugins", clean_plugins);
+                const char *primary_pid = res_plug_id[0] ? res_plug_id : NULL;
+                if (!primary_pid || !cJSON_GetObjectItemCaseSensitive(clean_plugins, primary_pid)) {
+                    const cJSON *first = clean_plugins->child;
+                    primary_pid = first ? first->string : NULL;
+                }
+                if (primary_pid) {
+                    cJSON_AddStringToObject(cdev, "plugin", primary_pid);
+                    const cJSON *pc = cJSON_GetObjectItemCaseSensitive(clean_plugins, primary_pid);
+                    if (cJSON_IsObject(pc)) {
+                        cJSON_AddItemToObject(cdev, "config", cJSON_Duplicate(pc, 1));
+                    }
+                }
+            } else {
+                cJSON_Delete(clean_plugins);
+                if (res_plug_id[0]) cJSON_AddStringToObject(cdev, "plugin", res_plug_id);
+                if (parsed_cfg) cJSON_AddItemToObject(cdev, "config", cJSON_Duplicate(parsed_cfg, 1));
+            }
+            cJSON_Delete(parsed_cfg);
+        } else {
+            if (res_plug_id[0]) {
+                cJSON_AddStringToObject(cdev, "plugin", res_plug_id);
+            }
+            if (parsed_cfg) {
+                cJSON_AddItemToObject(cdev, "config", parsed_cfg);
             }
         }
 
@@ -631,6 +741,23 @@ void sanitize_devices_json(cJSON *root) {
                 clean_display_name(cname->valuestring, cmd_name, sizeof(cmd_name));
                 if (!cmd_name[0]) continue;
                 cJSON *ccmd = cJSON_CreateObject();
+                const char *cid_in = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(c, "id"));
+                int cid_dup = 0;
+                if (command_id_ok(cid_in)) {
+                    const cJSON *prev_c = NULL;
+                    cJSON_ArrayForEach(prev_c, clean_cmds) {
+                        const char *pid = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(prev_c, "id"));
+                        if (pid && strcmp(pid, cid_in) == 0) { cid_dup = 1; break; }
+                    }
+                }
+                if (command_id_ok(cid_in) && !cid_dup) {
+                    cJSON_AddStringToObject(ccmd, "id", cid_in);
+                } else {
+                    char new_cid[32];
+                    command_id_generate(clean_cmds, new_cid, sizeof(new_cid));
+                    cJSON_AddStringToObject(ccmd, "id", new_cid);
+                    changed = 1;
+                }
                 cJSON_AddStringToObject(ccmd, "name", cmd_name);
 
                 cJSON *ckc = cJSON_GetObjectItemCaseSensitive(c, "keyCode");
@@ -664,6 +791,10 @@ void sanitize_devices_json(cJSON *root) {
                  * fields (port, repeats) like a command of an IR device */
                 int ir_alt = 0;
                 if (combined ? ctr == DEV_TR_PLUGIN : is_plugin) {
+                    const char *cp = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(c, "plugin"));
+                    if (cp && plugin_mgr_is_safe_id(cp)) {
+                        cJSON_AddStringToObject(ccmd, "plugin", cp);
+                    }
                     cJSON *cikc = cJSON_GetObjectItemCaseSensitive(c, "irKeyCode");
                     cJSON *ciw = cJSON_GetObjectItemCaseSensitive(c, "irWhen");
                     if (cmd_ir_keycode_ok(cikc)) {
@@ -697,19 +828,27 @@ void sanitize_devices_json(cJSON *root) {
         if (adds_bt_cmds) {
             if (!has_connect) {
                 cJSON *cc = cJSON_CreateObject();
+                char new_cid[32];
+                command_id_generate(clean_cmds, new_cid, sizeof(new_cid));
+                cJSON_AddStringToObject(cc, "id", new_cid);
                 cJSON_AddStringToObject(cc, "name", "Connect");
                 cJSON_AddStringToObject(cc, "keyCode", "CONNECT");
                 cJSON_AddStringToObject(cc, "raw", "CONNECT");
                 if (combined) cJSON_AddStringToObject(cc, "transport", "bt");
                 cJSON_AddItemToArray(clean_cmds, cc);
+                changed = 1;
             }
             if (!has_disconnect) {
                 cJSON *dc = cJSON_CreateObject();
+                char new_cid[32];
+                command_id_generate(clean_cmds, new_cid, sizeof(new_cid));
+                cJSON_AddStringToObject(dc, "id", new_cid);
                 cJSON_AddStringToObject(dc, "name", "Disconnect");
                 cJSON_AddStringToObject(dc, "keyCode", "DISCONNECT");
                 cJSON_AddStringToObject(dc, "raw", "DISCONNECT");
                 if (combined) cJSON_AddStringToObject(dc, "transport", "bt");
                 cJSON_AddItemToArray(clean_cmds, dc);
+                changed = 1;
             }
         }
 
@@ -725,6 +864,7 @@ void sanitize_devices_json(cJSON *root) {
         cJSON_AddItemToArray(devs, item);
     }
     cJSON_Delete(clean_devs);
+    return changed;
 }
 
 /* Sanitize activity step arrays (PowerOn/PowerOff sequences, startSequence, stopSequence):
@@ -801,6 +941,14 @@ void sanitize_activity_steps(cJSON *steps) {
             int is_bt = strcasecmp(tstr, "BTCommand") == 0 || strncmp(cmd, "HID:", 4) == 0 || strncmp(cmd, "BT:", 3) == 0;
             cJSON_AddStringToObject(clean_step, "type", is_bt ? "BTCommand" : "Command");
             cJSON_AddStringToObject(clean_step, "command", cmd);
+            const char *step_cmd_id = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(s, "commandId"));
+            if (step_cmd_id && step_cmd_id[0]) {
+                cJSON_AddStringToObject(clean_step, "commandId", step_cmd_id);
+            }
+            const char *step_tr = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(s, "transport"));
+            if (step_tr && device_transport_bit(step_tr)) {
+                cJSON_AddStringToObject(clean_step, "transport", device_transport_name(device_transport_bit(step_tr)));
+            }
             cJSON_AddStringToObject(clean_step, "deviceId", (dev_id && dev_id[0]) ? dev_id : "0");
             if (delay_val > 0) {
                 cJSON_AddNumberToObject(clean_step, "delay", delay_val);

@@ -38,6 +38,7 @@ static void enqueue_browsed_device_cmd(uint8_t slot, const uint8_t *payload) {
 
     char matched_full_id[64] = {0};
     char matched_cmd_name[64] = {0};
+    char matched_cmd_id[32] = {0};
     int found = 0;
 
     rf_devices_cache_lock();
@@ -57,11 +58,14 @@ static void enqueue_browsed_device_cmd(uint8_t slot, const uint8_t *payload) {
     if (matched_full_id[0]) {
         char sbtn_dev[64] = {0};
         char sbtn_cmd[64] = {0};
-        int sbtn_res = get_remote_device_screen_button(slot, matched_full_id, cmd_idx, prefix,
-                                                       sbtn_dev, sizeof(sbtn_dev), sbtn_cmd, sizeof(sbtn_cmd));
+        char sbtn_cid[32] = {0};
+        int sbtn_res = get_remote_device_screen_button_ref(slot, matched_full_id, cmd_idx, prefix,
+                                                           sbtn_dev, sizeof(sbtn_dev), sbtn_cmd, sizeof(sbtn_cmd),
+                                                           sbtn_cid, sizeof(sbtn_cid));
         if (sbtn_res == 1) {
             strncpy(matched_full_id, sbtn_dev, sizeof(matched_full_id) - 1);
             strncpy(matched_cmd_name, sbtn_cmd, sizeof(matched_cmd_name) - 1);
+            strncpy(matched_cmd_id, sbtn_cid, sizeof(matched_cmd_id) - 1);
             found = 1;
         } else if (sbtn_res < 0) {
             rf_devices_cache_lock();
@@ -75,17 +79,21 @@ static void enqueue_browsed_device_cmd(uint8_t slot, const uint8_t *payload) {
                     cJSON *cmds = cJSON_GetObjectItem(dev, "commands");
                     int c = 0;
                     const char *cmd_name = NULL;
+                    const char *cmd_id = NULL;
                     cJSON *cmd = NULL;
                     cJSON_ArrayForEach(cmd, cmds) {
                         cJSON *jn = cJSON_IsString(cmd) ? cmd : cJSON_GetObjectItem(cmd, "name");
+                        cJSON *jcid = cJSON_IsObject(cmd) ? cJSON_GetObjectItem(cmd, "id") : NULL;
+                        const char *cid_s = (jcid && cJSON_IsString(jcid)) ? jcid->valuestring : NULL;
                         if (jn && cJSON_IsString(jn) && rf_label_matches_prefix(jn->valuestring, prefix)) {
-                            if (c == cmd_idx) { cmd_name = jn->valuestring; break; }
-                            if (!cmd_name) cmd_name = jn->valuestring; /* index moved: first name match */
+                            if (c == cmd_idx) { cmd_name = jn->valuestring; cmd_id = cid_s; break; }
+                            if (!cmd_name) { cmd_name = jn->valuestring; cmd_id = cid_s; } /* index moved: first name match */
                         }
                         c++;
                     }
                     if (cmd_name) {
                         strncpy(matched_cmd_name, cmd_name, sizeof(matched_cmd_name) - 1);
+                        if (cmd_id) strncpy(matched_cmd_id, cmd_id, sizeof(matched_cmd_id) - 1);
                         found = 1;
                     }
                     break;
@@ -97,7 +105,7 @@ static void enqueue_browsed_device_cmd(uint8_t slot, const uint8_t *payload) {
 
     if (found) {
         RF_LOG(LOG_LEVEL_DEV, "[*] Device browser command: dev=%s idx=%d -> %s\n", matched_full_id, cmd_idx, matched_cmd_name);
-        enqueue_remote_device_cmd(matched_full_id, matched_cmd_name);
+        enqueue_remote_device_cmd_id(matched_full_id, matched_cmd_name, matched_cmd_id);
     } else {
         printf("[-] Device browser command not found: dev=%s idx=%d name=%s\n", dev_id, cmd_idx, prefix);
     }
@@ -208,10 +216,12 @@ void handle_rf_frame(const rf_frame_t *f) {
                         if (item && cJSON_IsObject(item)) {
                             cJSON *jdev = cJSON_GetObjectItem(item, "deviceId");
                             cJSON *jcmd = cJSON_GetObjectItem(item, "command");
+                            cJSON *jcid = cJSON_GetObjectItem(item, "commandId");
                             if (jdev && jcmd && jdev->valuestring && jcmd->valuestring) {
                                 RF_LOG(LOG_LEVEL_DEV, "[*] Direct Screen button dispatch: slot=%d page=%s idx=%d -> dev=%s cmd=%s\n",
                                        slot, page_key, btn_idx, jdev->valuestring, jcmd->valuestring);
-                                enqueue_remote_device_cmd(jdev->valuestring, jcmd->valuestring);
+                                enqueue_remote_device_cmd_id(jdev->valuestring, jcmd->valuestring,
+                                                             (jcid && cJSON_IsString(jcid)) ? jcid->valuestring : NULL);
                                 handled = true;
                             }
                         }
@@ -221,12 +231,13 @@ void handle_rf_frame(const rf_frame_t *f) {
             } else {
                 char dev_str[64] = {0};
                 char cmd_str[64] = {0};
+                char cmd_id_str[32] = {0};
                 if (rf_keymap_screen_button_action(slot, act_or_dev, btn_idx)) {
                     handled = true;
-                } else if (get_remote_screen_button(slot, act_or_dev, btn_idx, dev_str, sizeof(dev_str), cmd_str, sizeof(cmd_str))) {
+                } else if (get_remote_screen_button_ref(slot, act_or_dev, btn_idx, dev_str, sizeof(dev_str), cmd_str, sizeof(cmd_str), cmd_id_str, sizeof(cmd_id_str))) {
                     RF_LOG(LOG_LEVEL_DEV, "[*] Screen button dispatch: act=%s idx=%d -> dev=%s cmd=%s\n",
                            act_or_dev, btn_idx, dev_str, cmd_str);
-                    enqueue_remote_device_cmd(dev_str, cmd_str);
+                    enqueue_remote_device_cmd_id(dev_str, cmd_str, cmd_id_str);
                     handled = true;
                 }
             }

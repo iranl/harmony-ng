@@ -289,7 +289,9 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
     // commands saved from them go over that transport
     const fullDev = dev;
     dev = this.studioView(fullDev);
-    if (this.client) this.client.commandTransport = dev.combined ? { deviceId: String(dev.id), transport: dev.transport } : null;
+    if (this.client) this.client.commandTransport = dev.combined
+      ? { deviceId: String(dev.id), transport: dev.transport, ...(dev.transport === 'plugin' && dev.plugin ? { plugin: dev.plugin } : {}) }
+      : null;
     this.renderCombinedControls(fullDev, dev);
 
     // Sync other hidden dropdowns & target selector
@@ -580,22 +582,38 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
 
     listEl.innerHTML = cmds.map(c => {
       const isLocked = isBt && (c.name === 'Connect' || c.name === 'Disconnect');
+      const cPlug = this.commandPluginId(c, dev);
+      const cCfg = (c.transport === 'plugin' && cPlug && dev.combined?.plugins?.[cPlug]) ? dev.combined.plugins[cPlug] : dev.config;
+      const trBadge = dev.combined && c.transport
+        ? (c.transport === 'plugin' && cPlug ? this.pluginLabel(cPlug) : c.transport.toUpperCase())
+        : '';
       return `
         <div style="display: flex; justify-content: space-between; align-items: center; padding: 6px 10px; background: var(--bg-card); border-radius: var(--radius-sm); margin-bottom: 4px; border: 1px solid var(--border);">
           <div style="display: flex; align-items: center; gap: 6px;">
             <strong style="font-size: 13px; color: var(--text-main);">${escapeHtml(c.name)}</strong>
-            ${dev.combined && c.transport ? `<span class="badge subtle mini" style="font-size: 10px;" translate="no">${escapeHtml(c.transport.toUpperCase())}</span>` : ''}
+            ${trBadge ? `<span class="badge subtle mini" style="font-size: 10px;" translate="no">${escapeHtml(trBadge)}</span>` : ''}
             ${isLocked ? `<span class="badge subtle mini" style="font-size: 10px;">${t('badge_locked')}</span>` : ''}
-            ${irAltBadgeHtml(c, dev.config)}
+            ${irAltBadgeHtml(c, cCfg)}
           </div>
           <div style="display: flex; gap: 6px; align-items: center;">
-            <button type="button" class="btn btn-xs btn-secondary btn-studio-test" data-dev="${escapeHtml(dev.id)}" data-cmd="${escapeHtml(c.name)}" title="${escapeHtml(t('send_command_title'))}">▶ ${t('test')}</button>
-            <button type="button" class="btn btn-xs btn-ghost btn-studio-edit" data-dev="${escapeHtml(dev.id)}" data-cmd="${escapeHtml(c.name)}" title="${escapeHtml(t('edit_command_title'))}">✎ ${t('edit')}</button>
-            ${isLocked ? '' : `<button type="button" class="btn btn-xs btn-ghost btn-studio-del" data-dev="${escapeHtml(dev.id)}" data-cmd="${escapeHtml(c.name)}" style="color: var(--danger);" title="${escapeHtml(t('delete_command_title'))}">✕</button>`}
+            <button type="button" class="btn btn-xs btn-secondary btn-studio-test" data-dev="${escapeHtml(dev.id)}" data-cmd="${escapeHtml(c.name)}" data-cmd-id="${escapeHtml(c.id || '')}" data-tr="${escapeHtml(c.transport || '')}" data-plugin="${escapeHtml(cPlug)}" title="${escapeHtml(t('send_command_title'))}">▶ ${t('test')}</button>
+            <button type="button" class="btn btn-xs btn-ghost btn-studio-edit" data-dev="${escapeHtml(dev.id)}" data-cmd="${escapeHtml(c.name)}" data-cmd-id="${escapeHtml(c.id || '')}" data-tr="${escapeHtml(c.transport || '')}" data-plugin="${escapeHtml(cPlug)}" title="${escapeHtml(t('edit_command_title'))}">✎ ${t('edit')}</button>
+            ${isLocked ? '' : `<button type="button" class="btn btn-xs btn-ghost btn-studio-del" data-dev="${escapeHtml(dev.id)}" data-cmd="${escapeHtml(c.name)}" data-cmd-id="${escapeHtml(c.id || '')}" data-tr="${escapeHtml(c.transport || '')}" data-plugin="${escapeHtml(cPlug)}" style="color: var(--danger);" title="${escapeHtml(t('delete_command_title'))}">✕</button>`}
           </div>
         </div>
       `;
     }).join('');
+
+    const cmdOpts = (btn) => {
+      const opts = {};
+      const cid = btn.getAttribute('data-cmd-id');
+      const tr = btn.getAttribute('data-tr');
+      const plug = btn.getAttribute('data-plugin');
+      if (cid) opts.commandId = cid;
+      if (tr) opts.transport = tr;
+      if (plug) opts.plugin = plug;
+      return opts;
+    };
 
     listEl.querySelectorAll('.btn-studio-test').forEach(btn => {
       btn.addEventListener('click', async (e) => {
@@ -604,7 +622,7 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
         const cmd = btn.getAttribute('data-cmd');
         btn.textContent = '...';
         try {
-          await this.client.sendCommand(dId, cmd);
+          await this.client.sendCommand(dId, cmd, 'tap', cmdOpts(btn));
           btn.textContent = `✓ ${t('sent_short')}`;
           setTimeout(() => { btn.textContent = `▶ ${t('test')}`; }, 1200);
         } catch (err) {
@@ -617,8 +635,14 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
     listEl.querySelectorAll('.btn-studio-edit').forEach(btn => {
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
+        const cmdId = btn.getAttribute('data-cmd-id');
         const cmdName = btn.getAttribute('data-cmd');
-        const c = (dev.commands || []).find(x => x.name === cmdName);
+        const tr = btn.getAttribute('data-tr');
+        const plug = btn.getAttribute('data-plugin');
+        const c = (dev.commands || []).find(x =>
+          (cmdId && x.id === cmdId) ||
+          (x.name === cmdName && (!tr || x.transport === tr) && (!plug || this.commandPluginId(x, dev) === plug))
+        ) || (dev.commands || []).find(x => x.name === cmdName);
         if (c) this.editStudioCommand(dev, c);
       });
     });
@@ -634,7 +658,7 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
         }
         if (!await showConfirm(tf('delete_cmd_from_dev_confirm', { cmd: cmd }), { title: t('delete_cmd', 'Delete Command'), okText: t('delete', 'Delete') })) return;
         try {
-          await this.client.deleteCommand(dId, cmd);
+          await this.client.deleteCommand(dId, cmd, cmdOpts(btn));
           await this.refreshData();
           this.renderIrView();
         } catch (err) {
@@ -654,11 +678,16 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
       showToast(tf('combined_tick_to_edit', { transport: this.transportLabel(c.transport, combined) }), 'warning', 6000);
       return false;
     }
-    if (combined && c.transport && c.transport !== dev.transport) {
-      // the panels of the command's own transport, then its editor
+    const cPlug = this.commandPluginId(c, dev);
+    if (combined && c.transport && (c.transport !== dev.transport || (c.transport === 'plugin' && cPlug && cPlug !== dev.plugin))) {
+      // the panels of the command's own transport (and plugin), then its editor
       this.studioTransports[String(dev.id)] = c.transport;
+      if (c.transport === 'plugin' && cPlug) {
+        this.studioPlugins = this.studioPlugins || {};
+        this.studioPlugins[String(dev.id)] = cPlug;
+      }
       this.updateStudioDeviceView();
-      this.openCommandEditModal(this.studioView(combined, c.transport), c);
+      this.openCommandEditModal(this.studioView(combined, c.transport, cPlug), c);
     } else {
       this.openCommandEditModal(dev, c);
     }
@@ -729,8 +758,12 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
     if (stat) stat.textContent = '';
 
     modal.dataset.deviceType = isPlugin ? 'PLUGIN' : (isBt ? 'BT' : (isMqtt ? 'MQTT' : 'IR'));
-    // a command of a combined device is saved over its own transport
+    modal.dataset.commandId = c.id || '';
+    // a command of a combined device is saved over its own transport (and plugin)
     modal.dataset.transport = dev.combined ? (c.transport || dev.transport) : '';
+    modal.dataset.plugin = dev.combined && (c.transport === 'plugin' || dev.transport === 'plugin')
+      ? (this.commandPluginId(c, dev) || dev.plugin || '')
+      : '';
     modal.style.display = 'flex';
   }
 
@@ -1402,25 +1435,53 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
   /* ---- Combined devices (payload/source/net_device.h): a transport per command ---- */
 
   isCombinedDevice(dev) {
-    return !!dev && dev.type === 'Combined';
+    return !!dev && String(dev.type || '').toLowerCase() === 'combined';
+  }
+
+  commandPluginId(c, dev) {
+    if (c?.plugin) return c.plugin;
+    const raw = c?.keyCode || c?.raw || '';
+    const m = /^PLUGIN:([^:]+):/i.exec(raw);
+    if (m) return m[1];
+    return dev?.plugin || '';
+  }
+
+  combinedPluginIds(dev) {
+    if (!dev) return [];
+    const ids = dev.plugins && typeof dev.plugins === 'object' ? Object.keys(dev.plugins) : [];
+    if (ids.length) return ids;
+    return dev.plugin ? [dev.plugin] : [];
+  }
+
+  pluginLabel(pid) {
+    const p = (this.installedPlugins || []).find(x => x.id === pid);
+    return p?.device_definition?.display_name || p?.name || pid || t('combined_plugin_lbl');
   }
 
   /* The combined device seen as a device of one of its transports (the one picked in the
      studio, else its first): the panels written for one transport (blaster, Bluetooth host, net
      connection, add-command panels) work on it unchanged. Its command list stays complete;
      combined and transport name the device and the transport. */
-  studioView(dev, transport) {
+  studioView(dev, transport, pluginId) {
     if (!this.isCombinedDevice(dev)) return dev;
     this.studioTransports = this.studioTransports || {};
+    this.studioPlugins = this.studioPlugins || {};
     const list = dev.transports && dev.transports.length ? dev.transports : ['ir'];
     const picked = this.studioTransports[String(dev.id)];
     const tr = list.includes(transport) ? transport : (list.includes(picked) ? picked : list[0]);
-    const types = { ir: 'IR', bt: 'BT', http: 'HTTP', tcp: 'TCP', mqtt: 'MQTT', plugin: dev.plugin ? `plugin:${dev.plugin}` : 'IR' };
+    const pids = this.combinedPluginIds(dev);
+    const pickedPlug = this.studioPlugins[String(dev.id)];
+    const pid = (tr === 'plugin')
+      ? (pluginId && pids.includes(pluginId) ? pluginId : (pickedPlug && pids.includes(pickedPlug) ? pickedPlug : (pids[0] || dev.plugin || '')))
+      : '';
+    const plugCfg = (pid && dev.plugins?.[pid]) ? dev.plugins[pid] : dev.config;
+    const types = { ir: 'IR', bt: 'BT', http: 'HTTP', tcp: 'TCP', mqtt: 'MQTT', plugin: pid ? `plugin:${pid}` : 'IR' };
     const conn = (tr === 'http' || tr === 'tcp') && dev[tr] ? dev[tr] : {};
     return {
       ...dev, ...conn,
       type: types[tr],
-      plugin: tr === 'plugin' ? dev.plugin : '',
+      plugin: pid,
+      config: tr === 'plugin' ? plugCfg : dev.config,
       isBt: tr === 'bt',
       mqttEnabled: tr === 'mqtt',
       combined: dev,
@@ -1428,10 +1489,9 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
     };
   }
 
-  transportLabel(tr, dev) {
+  transportLabel(tr, dev, pluginId) {
     if (tr === 'plugin') {
-      const p = (this.installedPlugins || []).find(x => x.id === dev?.plugin);
-      return p?.device_definition?.display_name || p?.name || dev?.plugin || t('combined_plugin_lbl');
+      return this.pluginLabel(pluginId || dev?.plugin);
     }
     return t({ ir: 'trans_ir', bt: 'trans_bt', http: 'trans_http', tcp: 'trans_tcp', mqtt: 'trans_mqtt' }[tr] || 'trans_ir');
   }
@@ -1444,11 +1504,28 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
     if (row) row.style.display = combined ? 'flex' : 'none';
     const btns = document.getElementById('combinedTransportBtns');
     if (btns && combined) {
-      btns.innerHTML = (fullDev.transports || []).map(tr =>
-        `<button type="button" class="btn btn-xs ${tr === view.transport ? 'btn-primary' : 'btn-ghost'} btn-combined-tr" data-tr="${escapeHtml(tr)}">${escapeHtml(this.transportLabel(tr, fullDev))}</button>`
-      ).join('');
+      const pids = this.combinedPluginIds(fullDev);
+      const htmlParts = [];
+      for (const tr of (fullDev.transports || [])) {
+        if (tr === 'plugin' && pids.length > 0) {
+          for (const pid of pids) {
+            const active = view.transport === 'plugin' && view.plugin === pid;
+            htmlParts.push(`<button type="button" class="btn btn-xs ${active ? 'btn-primary' : 'btn-ghost'} btn-combined-tr" data-tr="plugin" data-plugin="${escapeHtml(pid)}">${escapeHtml(this.pluginLabel(pid))}</button>`);
+          }
+        } else {
+          const active = tr === view.transport;
+          htmlParts.push(`<button type="button" class="btn btn-xs ${active ? 'btn-primary' : 'btn-ghost'} btn-combined-tr" data-tr="${escapeHtml(tr)}">${escapeHtml(this.transportLabel(tr, fullDev))}</button>`);
+        }
+      }
+      btns.innerHTML = htmlParts.join('');
       btns.querySelectorAll('.btn-combined-tr').forEach(b => b.addEventListener('click', () => {
-        this.studioTransports[String(fullDev.id)] = b.getAttribute('data-tr');
+        const tr = b.getAttribute('data-tr');
+        const pid = b.getAttribute('data-plugin');
+        this.studioTransports[String(fullDev.id)] = tr;
+        if (tr === 'plugin' && pid) {
+          this.studioPlugins = this.studioPlugins || {};
+          this.studioPlugins[String(fullDev.id)] = pid;
+        }
         this.updateStudioDeviceView();
       }));
     }
@@ -1457,8 +1534,10 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
     const conv = document.getElementById('devConvertCombinedBox');
     if (conv) conv.style.display = combined ? 'none' : 'block';
     if (combined) {
+      const pids = this.combinedPluginIds(fullDev);
       document.querySelectorAll('.edit-tr-chk').forEach(chk => { chk.checked = (fullDev.transports || []).includes(chk.value); });
-      this.fillPluginPick('editDevPluginPick', fullDev.plugin, false);
+      this.fillPluginPick('editDevPluginPick', pids[0] || fullDev.plugin, false);
+      this.renderPluginMultiCheck('editDevPluginsList', 'edit-plugin-chk', pids, false, () => this.saveDeviceTransports(fullDev), 'editDevPluginPick');
       const pw = document.getElementById('editDevPluginPickWrap');
       if (pw) pw.style.display = (fullDev.transports || []).includes('plugin') ? 'block' : 'none';
     }
@@ -1492,6 +1571,42 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
     });
   }
 
+  async renderPluginMultiCheck(containerId, chkClass, selectedIds, withCatalog, onChange, legacySelectId) {
+    const box = document.getElementById(containerId);
+    if (!box) return;
+    const legacySel = legacySelectId ? document.getElementById(legacySelectId) : null;
+    if (legacySel) legacySel.style.display = 'none';
+    const installed = (this.installedPlugins || []).filter(p => p.device_definition);
+    let catalog = [];
+    if (withCatalog && this.client?.getPluginMarketplace) {
+      try {
+        const res = await this.client.getPluginMarketplace();
+        const list = Array.isArray(res) ? res : (res?.marketplace || res?.plugins || []);
+        catalog = list.filter(p => p && p.id && p.device_definition && !installed.some(i => i.id === p.id));
+      } catch (_) {}
+    }
+    const selSet = new Set(selectedIds || []);
+    const all = [
+      ...installed.map(p => ({ id: p.id, label: p.device_definition.display_name || p.name || p.id })),
+      ...catalog.map(p => ({ id: p.id, label: tf('combined_plugin_install_opt', { name: p.device_definition.display_name || p.name || p.id }) }))
+    ];
+    box.innerHTML = all.map(p =>
+      `<label class="mini" style="display:flex;gap:4px;align-items:center;margin:0;"><input type="checkbox" class="${chkClass}" value="${escapeHtml(p.id)}" ${selSet.has(p.id) ? 'checked' : ''}> <span>${escapeHtml(p.label)}</span></label>`
+    ).join('');
+    if (onChange) {
+      box.querySelectorAll(`.${chkClass}`).forEach(chk => chk.addEventListener('change', onChange));
+    }
+  }
+
+  selectedPluginIds(chkClass, selectId) {
+    const chks = [...document.querySelectorAll(`.${chkClass}`)];
+    if (chks.length > 0) {
+      return chks.filter(c => c.checked).map(c => c.value).filter(Boolean);
+    }
+    const selVal = document.getElementById(selectId)?.value || '';
+    return selVal ? [selVal] : [];
+  }
+
   /* The transports ticked in the device's edit box, in the device's order (its first stays
      the default of a command that names none) */
   async saveDeviceTransports(dev) {
@@ -1505,15 +1620,22 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
     const order = [...(dev.transports || []).filter(x => ticked.includes(x)), ...ticked.filter(x => !(dev.transports || []).includes(x))];
     const payload = { id: String(dev.id), transports: order };
     if (order.includes('plugin')) {
-      const pid = document.getElementById('editDevPluginPick')?.value || '';
-      if (!pid) {
+      const pids = this.selectedPluginIds('edit-plugin-chk', 'editDevPluginPick');
+      if (pids.length === 0) {
         const pw = document.getElementById('editDevPluginPickWrap');
         if (pw) pw.style.display = 'block';
         if (stat) stat.innerHTML = `<span style="color:var(--danger)">${escapeHtml(t('combined_choose_plugin'))}</span>`;
         return;
       }
-      if (!await this.ensurePluginInstalled(pid)) return;
-      payload.plugin = pid;
+      for (const pid of pids) {
+        if (!await this.ensurePluginInstalled(pid)) return;
+      }
+      payload.plugin = pids[0];
+      const pluginsMap = {};
+      for (const pid of pids) {
+        pluginsMap[pid] = (dev.plugins && dev.plugins[pid]) ? dev.plugins[pid] : (pid === dev.plugin && dev.config ? dev.config : {});
+      }
+      payload.plugins = pluginsMap;
     }
     try {
       const res = await this.client.saveDeviceNet(payload);
@@ -1560,8 +1682,9 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
     if (plugTicked && !this._newPluginPickFilled) {
       this._newPluginPickFilled = true;
       this.fillPluginPick('newDevicePluginPick', '', true);
+      this.renderPluginMultiCheck('newDevicePluginsList', 'new-plugin-chk', [], true, () => this.updateNewDeviceTransports(), 'newDevicePluginPick');
     }
-    const pid = plugTicked ? (document.getElementById('newDevicePluginPick')?.value || '') : '';
+    const pid = plugTicked ? (this.selectedPluginIds('new-plugin-chk', 'newDevicePluginPick')[0] || '') : '';
     const plugInstalled = pid && (this.installedPlugins || []).some(p => p.id === pid);
     this._newDeviceConfigFor = plugInstalled ? pid : '';
     // the plugin's config fields (plug_cfg_*), as for a plugin device
@@ -1571,37 +1694,42 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
   async submitNewCombinedDevice({ name, manufacturer, model, status }) {
     const transports = [...document.querySelectorAll('.new-tr-chk')].filter(c => c.checked).map(c => c.value);
     if (transports.length === 0) return alert(t('combined_pick_transport'));
-    const pluginId = transports.includes('plugin') ? (document.getElementById('newDevicePluginPick')?.value || '') : '';
-    if (transports.includes('plugin') && !pluginId) return alert(t('combined_choose_plugin'));
+    const pluginIds = transports.includes('plugin') ? this.selectedPluginIds('new-plugin-chk', 'newDevicePluginPick') : [];
+    if (transports.includes('plugin') && pluginIds.length === 0) return alert(t('combined_choose_plugin'));
     if (!manufacturer || !model) return alert(t('name_mfr_model_required'));
     try {
       if (status) status.textContent = t('saving_new_device');
-      let plug = null;
-      if (pluginId) {
-        plug = await this.ensurePluginInstalled(pluginId);
+      const plugs = [];
+      for (const pid of pluginIds) {
+        const plug = await this.ensurePluginInstalled(pid);
         if (!plug) {
           if (status) status.textContent = '';
           return;
         }
+        plugs.push({ pid, plug });
       }
       const payload = {
         name, manufacturer, model, type: 'Combined', transports,
         icon: document.getElementById('newDeviceIcon')?.value || 'tv'
       };
       const commands = [];
-      if (plug) {
-        payload.plugin = pluginId;
-        const cfg = {};
-        for (const f of plug.device_definition?.config_fields || []) {
-          // the inputs show only once the plugin is installed: else the manifest's defaults
-          const inp = this._newDeviceConfigFor === pluginId ? document.getElementById(`plug_cfg_${f.key}`) : null;
-          const v = inp ? inp.value : '';
-          cfg[f.key] = f.type === 'number' ? Number(v || f.default || 0) : (v !== '' ? v : (f.default !== undefined ? f.default : ''));
-        }
-        payload.config = cfg;
-        for (const c of plug.device_definition?.default_commands || []) {
-          const kc = c.keyCode || `PLUGIN:${pluginId}:${c.name}`;
-          commands.push({ name: c.name, keyCode: kc, raw: kc, transport: 'plugin', ...(Array.isArray(c.range) ? { range: c.range } : {}) });
+      if (plugs.length > 0) {
+        payload.plugin = plugs[0].pid;
+        payload.plugins = {};
+        for (const { pid, plug } of plugs) {
+          const cfg = {};
+          for (const f of plug.device_definition?.config_fields || []) {
+            // the inputs show only once the plugin is installed: else the manifest's defaults
+            const inp = this._newDeviceConfigFor === pid ? document.getElementById(`plug_cfg_${f.key}`) : null;
+            const v = inp ? inp.value : '';
+            cfg[f.key] = f.type === 'number' ? Number(v || f.default || 0) : (v !== '' ? v : (f.default !== undefined ? f.default : ''));
+          }
+          payload.plugins[pid] = cfg;
+          if (pid === plugs[0].pid) payload.config = cfg;
+          for (const c of plug.device_definition?.default_commands || []) {
+            const kc = c.keyCode || `PLUGIN:${pid}:${c.name}`;
+            commands.push({ name: c.name, keyCode: kc, raw: kc, transport: 'plugin', plugin: pid, ...(Array.isArray(c.range) ? { range: c.range } : {}) });
+          }
         }
       }
       if (transports.includes('mqtt')) {
