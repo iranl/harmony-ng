@@ -553,6 +553,10 @@ def main() -> None:
         # 2. Check Wi-Fi Connection Status over USB HID
         print("[*] Checking Hub Wi-Fi connection over USB HID...")
         wifi_status = hid.get_wifi_status()
+        if not wifi_status:
+            print("[-] The Hub did not answer the Wi-Fi status request over USB HID.")
+            print("    If the Hub is on Linux 6.18 (192.168.7.1), use SSH instead of USB HID rooting.")
+            sys.exit(1)
         conn_status = wifi_status.get("connect_status", "").lower()
         hub_ip = wifi_status.get("ip_address", "").strip()
         ssid = wifi_status.get("ssid", "").strip()
