@@ -718,13 +718,17 @@ class HubDeployer:
                     run_install = False
                     if install_tool:
                         try:
-                            reply = input(f"[?] Write these local images over the Hub's with {install_tool.name} "
-                                          "(the Hub restarts)? [y/N] ")
+                            reply = input(
+                                "[!] WARNING: Powering off or disconnecting the Hub during kernel installation "
+                                "can soft-brick it (use battery-backed power).\n"
+                                f"[?] Write these local images over the Hub's with {install_tool.name} "
+                                "(the Hub restarts)? [y/N] "
+                            )
                             run_install = reply.strip().lower() in ("y", "yes")
                         except (EOFError, OSError):
                             run_install = False
                     if run_install and install_tool:
-                        cmd = [sys.executable, str(install_tool), self.hub_host, "--no-deploy",
+                        cmd = [sys.executable, str(install_tool), self.hub_host, "--no-deploy", "--yes",
                                "--files", str(flash_img.parent)]
                         if self.ssh_key:
                             cmd.extend(["--key", self.ssh_key])

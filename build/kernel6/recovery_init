@@ -74,7 +74,7 @@ echo
 echo "=== Harmony Hub $(uname -r) Emergency Recovery (RAM) ==="
 echo "USB network: 192.168.7.1 (connect micro-USB to PC)"
 echo "Run on PC:   python tools/install_kernel6.py 192.168.7.1"
-if [ ! -s /home/root/.ssh/authorized_keys ] && [ ! -s /root/.ssh/authorized_keys ] && [ ! -s /etc/dropbear/authorized_keys ]; then
+if [ ! -s /home/root/.ssh/authorized_keys ] && [ ! -s /root/.ssh/authorized_keys ]; then
     echo
     echo "[!] No SSH authorized_keys found on flash. Add your Ed25519 public key here:"
     echo "    echo 'ssh-ed25519 AAAA...' > /home/root/.ssh/authorized_keys && chmod 600 /home/root/.ssh/authorized_keys"

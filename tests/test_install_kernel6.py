@@ -861,11 +861,16 @@ class ConfirmPrompt(unittest.TestCase):
             (files / "static").mkdir()
             for name in ("harmony-hub-flash.uImage", "harmony-hub-rootfs.sqfs", "static/hub_util", *ik.RESCUE_SCRIPTS):
                 (files / name).write_bytes(b"x")
+            def fake_update(self, confirm=None):
+                if confirm is not None:
+                    confirm()
+                raise Sentinel()
+
             out = io.StringIO()
             with mock.patch.object(ik, "Hub", StubHub), \
                  mock.patch.object(ik.Installer, "from_stock", side_effect=Sentinel), \
                  mock.patch.object(ik.Installer, "from_old_layout", side_effect=Sentinel), \
-                 mock.patch.object(ik.Installer, "update", side_effect=Sentinel), \
+                 mock.patch.object(ik.Installer, "update", fake_update), \
                  mock.patch("builtins.input", return_value=answer) as m_in, \
                  mock.patch.object(sys, "argv", ["install_kernel6.py", "10.0.0.1", "--files", str(files), *extra_args]), \
                  contextlib.redirect_stdout(out):
@@ -891,6 +896,35 @@ class ConfirmPrompt(unittest.TestCase):
         out, asked, proceeded = self._run_main(NEW_MTD, "6.18.65-harmony", "n", extra_args=("--yes",))
         self.assertFalse(asked)
         self.assertTrue(proceeded)
+
+    def test_eoferror_exits_cleanly(self):
+        from unittest import mock
+
+        with mock.patch("builtins.input", side_effect=EOFError):
+            with self.assertRaises(SystemExit) as ctx:
+                ik.confirm_install(ik.CURRENT)
+        self.assertIn("--yes", str(ctx.exception))
+
+    def test_update_skips_prompt_when_same_as_hub(self):
+        from unittest import mock
+
+        with tempfile.TemporaryDirectory() as d:
+            root = pathlib.Path(d)
+            (root / "static").mkdir()
+            for name in ("harmony-hub-flash.uImage", "harmony-hub-rootfs.sqfs", "static/hub_util", *ik.RESCUE_SCRIPTS):
+                (root / name).write_bytes(b"x")
+            inst = ik.Installer(mock.Mock(), root, root, None, root / "bk")
+            inst.same_as_hub = lambda: (True, True)
+            inst.firmware_from_stock_root = lambda _p: False
+            called = []
+            self.assertFalse(inst.update(confirm=lambda: called.append(True)))
+            self.assertEqual(called, [])
+
+    def test_recovery_init_sh_syntax(self):
+        import subprocess
+        rec_init = pathlib.Path(__file__).resolve().parent.parent / "build" / "kernel6" / "recovery_init"
+        res = subprocess.run(["sh", "-n", str(rec_init)], capture_output=True, text=True)
+        self.assertEqual(res.returncode, 0, msg=res.stderr)
 
 
 class KernelSha256Check(unittest.TestCase):

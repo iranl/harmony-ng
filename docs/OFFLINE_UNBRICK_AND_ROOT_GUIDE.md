@@ -339,7 +339,7 @@ You can recover without desoldering the flash chip by loading the emergency reco
 - Serial UART adapter wired to J2 (Section 2).
 - `pyserial` installed on your PC (`pip install pyserial`).
 - **Battery-backed power** and a **micro-USB data cable** connecting the Hub to your PC (for example, a laptop USB port powering both the Hub and USB Gadget network, or a powered USB hub on a battery-backed UPS).
-- `tools/uboot_mm_load.py` and `kernel6/harmony-hub-recovery.uImage` (included in the release bundle; in a git checkout, built with `BUSYBOX=payload/bin/busybox ./build/build_kernel6.sh` into `build/output/kernel6/harmony-hub-recovery.uImage`).
+- `tools/uboot_mm_load.py` and `kernel6/harmony-hub-recovery.uImage` (included in tagged release bundles; in a git checkout, built with `LINK=static ./build/build_busybox.sh mips && BUSYBOX="$PWD/payload/bin/busybox" ./build/build_kernel6.sh` into `build/output/kernel6/harmony-hub-recovery.uImage`).
 
 ### Step 1: Load and Boot the Recovery Kernel into RAM
 Close any other serial terminal program holding the COM/tty port, then start `uboot_mm_load.py` **before** powering on the Hub:
@@ -352,10 +352,10 @@ python tools/uboot_mm_load.py COM6 kernel6/harmony-hub-recovery.uImage --catch -
 python tools/uboot_mm_load.py /dev/ttyUSB0 kernel6/harmony-hub-recovery.uImage --catch --boot
 ```
 
-Plug in the Hub when prompted (`Power the Hub on now...`). `uboot_mm_load.py` stops U-Boot autoboot, transfers the image word-by-word at 115200 baud (~9 minutes per MB; ~20–25 minutes total), and runs `bootm 0x81000000`. Nothing is written to flash during this step.
+Plug in the Hub when prompted (`Power the Hub on now...`). `uboot_mm_load.py` stops U-Boot autoboot, transfers the image word-by-word at 115200 baud (~9 minutes per MB; ~20–25 minutes total), and runs `bootm 0x81000000`. Nothing is written to flash while the image loads into RAM; once booted, the recovery kernel mounts `data` (on a stock or old-layout Hub, this erases `/cache` at once just like the first 6.18 boot, so returning to stock requires your switch backup).
 
 ### Step 2: Verify USB Network and SSH Key
-Once the recovery kernel finishes booting, it prints:
+Once `uboot_mm_load.py` finishes (it exits after `--watch`), open a serial terminal (115200 8N1) on the same port. Once the recovery kernel finishes booting, it prints:
 ```text
 === Harmony Hub 6.18.65-harmony Emergency Recovery (RAM) ===
 USB network: 192.168.7.1 (connect micro-USB to PC)

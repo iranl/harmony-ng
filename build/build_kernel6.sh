@@ -8,6 +8,8 @@
 #                                 hub_util flash-image; init then runs /cache/kernel6/rc.sh.
 #   harmony-hub-initramfs.uImage  same kernel with a BusyBox shell in RAM, for a serial test
 #                                 boot from U-Boot (loady/loadb to 0x81000000, bootm 0x81000000).
+#   harmony-hub-recovery.uImage   same kernel with Dropbear SSH + USB NCM gadget in RAM, for
+#                                 serial recovery (requires BUSYBOX; uses RECOVERY_DROPBEAR).
 #   modules.tar.gz, config, System.map
 #   kernel6-modules.tgz           the modules the Hub gets (build/kernel6/modules.list + needs),
 #                                 for the root file system (build/build_rootfs6.sh)
@@ -16,8 +18,10 @@
 #   INITRAMFS_MODULES=1  put every module in the initramfs image too (about 1 MB more: each
 #                   1 MB costs about 9 minutes with tools/uboot_mm_load.py)
 #   INIT_CC         C compiler for init.c (default: the uClibc toolchain in build/toolchains)
-#   BUSYBOX         static MIPS BusyBox for the initramfs test image (RAM boot over serial);
-#                   without it that image is not built
+#   BUSYBOX         static MIPS BusyBox for the initramfs and recovery images (RAM boot over
+#                   serial); without it those images are not built
+#   RECOVERY_DROPBEAR  multi-call Dropbear binary for harmony-hub-recovery.uImage (default:
+#                   tools/bin/dropbearmulti_mips)
 #   HOST_TOOLS      optional prefix with flex, bison, m4 and mkimage (usr/bin, usr/share/bison)
 #                   for a build host without them installed (apt-get download + dpkg -x)
 #
@@ -31,6 +35,9 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 SRC="$REPO_ROOT/build/kernel6"
 KERNEL_TARBALL="${KERNEL_TARBALL:-$HOME/kbuild6/linux-$KVER.tar.xz}"
 BUSYBOX="${BUSYBOX:-}"
+[ -z "$BUSYBOX" ] || BUSYBOX="$(realpath "$BUSYBOX")"
+RECOVERY_DROPBEAR="${RECOVERY_DROPBEAR:-$REPO_ROOT/tools/bin/dropbearmulti_mips}"
+RECOVERY_DROPBEAR="$(realpath "$RECOVERY_DROPBEAR")"
 OUT_DIR="${OUT_DIR:-$REPO_ROOT/build/output/kernel6}"
 WORK="${WORK:-$HOME/kbuild6/work}"
 
@@ -199,7 +206,6 @@ build_with_initramfs "$WORK/initramfs.list" "$OUT_DIR/harmony-hub-initramfs.uIma
 
 echo "harmony-hub-initramfs.uImage: $(stat -c %s "$OUT_DIR/harmony-hub-initramfs.uImage") bytes (RAM boot only)"
 
-RECOVERY_DROPBEAR="${RECOVERY_DROPBEAR:-$REPO_ROOT/tools/bin/dropbearmulti_mips}"
 if [ -f "$RECOVERY_DROPBEAR" ]; then
     echo "=== Building the emergency recovery image ==="
     "$INIT_CC" -Os -static -Wall -Wextra -DHARMONY_RECOVERY_RAM -I"$REPO_ROOT/payload/source" -o recovery-init "$SRC/init.c" \
