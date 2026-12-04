@@ -84,9 +84,9 @@ static void events(char *out, size_t len) {
     pthread_mutex_lock(&s_req_lock);
     for (; s_seen < s_req_count; s_seen++) {
         char cmd[64] = "", act[16] = "";
-        const char *c = strstr(s_req[s_seen], "\"command\":\"");
+        const char *c = strstr(s_req[s_seen], "\"button\":\"");
         const char *a = strstr(s_req[s_seen], "\"action\":\"");
-        if (c) sscanf(c + 11, "%63[^\"]", cmd);
+        if (c) sscanf(c + 10, "%63[^\"]", cmd);
         if (a) sscanf(a + 10, "%15[^\"]", act);
         size_t l = strlen(out);
         snprintf(out + l, len - l, "%s%s:%s", l ? " " : "", act, cmd);
