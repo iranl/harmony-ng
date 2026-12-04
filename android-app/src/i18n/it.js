@@ -1471,6 +1471,7 @@ export default {
     "keymap_not_saved_retry_slot": "Non salvato: la mappa dei tasti dell'Hub non è stata caricata ({error}). Riapri lo slot per riprovare.",
     "pushing_ellipsis": "Invio...",
     "screen_btns_title_device": "Pulsanti del touch screen (comandi del dispositivo)",
+    "screen_btns_use_device_cmds": "Usa i comandi del dispositivo",
     "screen_btns_title_activity": "Pulsanti touch \"DEVICES\" sullo schermo",
     "screen_btns_help_device": "Pulsanti mostrati sul touch screen del telecomando quando si apre questo dispositivo (i comandi possono essere riordinati, rinominati o eliminati).",
     "screen_btns_none_device": "Nessun pulsante touch configurato per questo dispositivo. Fai clic su \"+ Aggiungi pulsante schermo\" qui sopra.",

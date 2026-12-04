@@ -26,9 +26,9 @@
 #include <time.h>
 #include "cJSON.h"
 
-/* RF_MSG_DEVICE_CMD_INDEX payload: [0..9] device id, [10] command index, [11..24] name prefix.
+/* RF_MSG_DEVICE_CMD_INDEX payload: [0..3] device id, [4] command index, [5..24] name prefix.
    The index comes from the last config push; the name prefix guards against devices.json
-   having changed since then. */
+   or screen_buttons having changed since then. */
 static void enqueue_browsed_device_cmd(uint8_t slot, const uint8_t *payload) {
     char dev_id[8] = {0};
     char prefix[22] = {0};
@@ -52,6 +52,7 @@ static void enqueue_browsed_device_cmd(uint8_t slot, const uint8_t *payload) {
             break;
         }
     }
+    rf_devices_cache_unlock();
 
     if (matched_full_id[0]) {
         char sbtn_dev[64] = {0};
@@ -62,33 +63,37 @@ static void enqueue_browsed_device_cmd(uint8_t slot, const uint8_t *payload) {
             strncpy(matched_full_id, sbtn_dev, sizeof(matched_full_id) - 1);
             strncpy(matched_cmd_name, sbtn_cmd, sizeof(matched_cmd_name) - 1);
             found = 1;
-        } else if (sbtn_res < 0 && root) {
-            cJSON *devs_arr = cJSON_IsArray(root) ? root : cJSON_GetObjectItem(root, "devices");
-            cJSON *dev = NULL;
-            cJSON_ArrayForEach(dev, devs_arr) {
-                cJSON *jid = cJSON_GetObjectItem(dev, "id");
-                if (!jid || !cJSON_IsString(jid) || strcmp(jid->valuestring, matched_full_id) != 0) continue;
-                cJSON *cmds = cJSON_GetObjectItem(dev, "commands");
-                int c = 0;
-                const char *cmd_name = NULL;
-                cJSON *cmd = NULL;
-                cJSON_ArrayForEach(cmd, cmds) {
-                    cJSON *jn = cJSON_IsString(cmd) ? cmd : cJSON_GetObjectItem(cmd, "name");
-                    if (jn && cJSON_IsString(jn) && strncmp(jn->valuestring, prefix, 20) == 0) {
-                        if (c == cmd_idx) { cmd_name = jn->valuestring; break; }
-                        if (!cmd_name) cmd_name = jn->valuestring; /* index moved: first name match */
+        } else if (sbtn_res < 0) {
+            rf_devices_cache_lock();
+            root = rf_get_devices_cache();
+            if (root) {
+                cJSON *devs_arr = cJSON_IsArray(root) ? root : cJSON_GetObjectItem(root, "devices");
+                cJSON *dev = NULL;
+                cJSON_ArrayForEach(dev, devs_arr) {
+                    cJSON *jid = cJSON_GetObjectItem(dev, "id");
+                    if (!jid || !cJSON_IsString(jid) || strcmp(jid->valuestring, matched_full_id) != 0) continue;
+                    cJSON *cmds = cJSON_GetObjectItem(dev, "commands");
+                    int c = 0;
+                    const char *cmd_name = NULL;
+                    cJSON *cmd = NULL;
+                    cJSON_ArrayForEach(cmd, cmds) {
+                        cJSON *jn = cJSON_IsString(cmd) ? cmd : cJSON_GetObjectItem(cmd, "name");
+                        if (jn && cJSON_IsString(jn) && rf_label_matches_prefix(jn->valuestring, prefix)) {
+                            if (c == cmd_idx) { cmd_name = jn->valuestring; break; }
+                            if (!cmd_name) cmd_name = jn->valuestring; /* index moved: first name match */
+                        }
+                        c++;
                     }
-                    c++;
+                    if (cmd_name) {
+                        strncpy(matched_cmd_name, cmd_name, sizeof(matched_cmd_name) - 1);
+                        found = 1;
+                    }
+                    break;
                 }
-                if (cmd_name) {
-                    strncpy(matched_cmd_name, cmd_name, sizeof(matched_cmd_name) - 1);
-                    found = 1;
-                }
-                break;
             }
+            rf_devices_cache_unlock();
         }
     }
-    rf_devices_cache_unlock();
 
     if (found) {
         RF_LOG(LOG_LEVEL_DEV, "[*] Device browser command: dev=%s idx=%d -> %s\n", matched_full_id, cmd_idx, matched_cmd_name);

@@ -1471,6 +1471,7 @@ export default {
     "keymap_not_saved_retry_slot": "Not saved: the Hub's key map was not loaded ({error}). Open the slot again to retry.",
     "pushing_ellipsis": "Pushing...",
     "screen_btns_title_device": "Touch Screen Buttons (Device Commands)",
+    "screen_btns_use_device_cmds": "Use the device's commands",
     "screen_btns_title_activity": "On-Screen \"DEVICES\" Touch Buttons",
     "screen_btns_help_device": "Buttons shown on the remote's touchscreen when browsing this device (commands can be reordered, renamed, or deleted).",
     "screen_btns_none_device": "No touch buttons configured for this device yet. Click \"+ Add Screen Button\" above.",

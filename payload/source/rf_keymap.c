@@ -403,6 +403,18 @@ bool get_remote_screen_button(uint8_t slot, const char *act_or_dev, int btn_idx,
     return handled;
 }
 
+bool rf_label_matches_prefix(const char *label, const char *prefix) {
+    if (!label || !prefix) return false;
+    char san[21];
+    size_t i = 0;
+    for (; i < 20 && label[i] != '\0'; i++) {
+        unsigned char c = (unsigned char)label[i];
+        san[i] = (c >= 0x20 && c <= 0x7E) ? (char)c : ' ';
+    }
+    san[i] = '\0';
+    return strncmp(san, prefix, 20) == 0;
+}
+
 static const char *sbtn_display_label(const cJSON *item) {
     if (!item || !cJSON_IsObject(item)) return NULL;
     const cJSON *jl = cJSON_GetObjectItemCaseSensitive(item, "label");
@@ -430,13 +442,13 @@ int get_remote_device_screen_button(uint8_t slot, const char *dev_id, int btn_id
             cJSON *matched = NULL;
             cJSON *at_idx = (btn_idx >= 0) ? cJSON_GetArrayItem(sbtns, btn_idx) : NULL;
             const char *at_lbl = sbtn_display_label(at_idx);
-            if (at_idx && (!prefix || !prefix[0] || (at_lbl && strncmp(at_lbl, prefix, 20) == 0))) {
+            if (at_idx && (!prefix || !prefix[0] || rf_label_matches_prefix(at_lbl, prefix))) {
                 matched = at_idx;
             } else if (prefix && prefix[0]) {
                 cJSON *item = NULL;
                 cJSON_ArrayForEach(item, sbtns) {
                     const char *lbl = sbtn_display_label(item);
-                    if (lbl && strncmp(lbl, prefix, 20) == 0) {
+                    if (rf_label_matches_prefix(lbl, prefix)) {
                         matched = item;
                         break;
                     }
