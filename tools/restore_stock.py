@@ -167,6 +167,11 @@ def gain_root_over_usb(
         # Check Wi-Fi Status
         print("[*] Checking Hub Wi-Fi connection over USB HID...")
         wifi_status = hid.get_wifi_status()
+        if not wifi_status:
+            raise RuntimeError(
+                "Hub did not answer the Wi-Fi status request over USB HID "
+                "(if the Hub is on Linux 6.18, restore over SSH using 192.168.7.1 instead)."
+            )
         conn_status = wifi_status.get("connect_status", "").lower()
         hub_ip = wifi_status.get("ip_address", "").strip()
         ssid = wifi_status.get("ssid", "").strip()
