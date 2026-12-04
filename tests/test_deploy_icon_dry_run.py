@@ -49,6 +49,7 @@ def make_bundle(root: pathlib.Path) -> pathlib.Path:
             info.size = len(data)
             tf.addfile(info, io.BytesIO(data))
     (b / "VERSION").write_text("2.5.3\n")
+    (b / "bin" / "platform").write_text("v4\n")
     (b / "www" / "index.html.gz").write_bytes(b"x")
     return b
 

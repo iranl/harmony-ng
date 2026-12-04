@@ -139,9 +139,10 @@ class Installer:
         self.k6 = "/kernel6" if self.mode == STOCK else "/mnt/data/kernel6"
         if self.mode == STOCK:
             self.bb = "/data/busybox "
-            if self.r.run("/data/busybox ubiupdatevol --help >/dev/null 2>&1 && echo ok; true").strip() != "ok":
-                raise SystemExit("Error: /data/busybox with ubiupdatevol is missing: install Harmony-NG first "
-                                 "(remote/deploy_remote.py). Nothing was changed.")
+            if self.r.run("/data/busybox ubiupdatevol --help >/dev/null 2>&1 && /data/busybox stat / >/dev/null 2>&1 && echo ok; true").strip() != "ok":
+                raise SystemExit("Error: /data/busybox is missing or cannot run on this stock kernel "
+                                 "(64-bit time BusyBox from 6.18): run remote/deploy_remote.py first to install "
+                                 "busybox_stock. Nothing was changed.")
         # the stock system finishes a 6.18 factory reset through /data/init.sh (the pending mark);
         # an older Harmony-NG lacks that step, and its init.sh is not replaced here (it goes with
         # the remote's binaries)

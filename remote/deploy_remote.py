@@ -58,12 +58,14 @@ def runtime_platform() -> str:
 def kernel_too_old(uname_r: str, platform: str) -> bool:
     """The remote's kernel (uname -r) cannot run binaries of `platform`: v4-time64 (64-bit time_t)
     needs release 5 or newer, and the stock 2.6.37 kernel has none of its system calls. A build
-    without a platform file counts as v4-time64. An unknown release is not judged."""
+    without a platform file counts as v4-time64. An unknown release fails closed for non-v4."""
+    if platform == "v4":
+        return False
     try:
         major = int(uname_r.strip().split(".")[0])
     except ValueError:
-        return False
-    return major < 5 and platform != "v4"
+        return True
+    return major < 5
 
 
 def remote_name(src: pathlib.Path) -> str:
@@ -358,6 +360,10 @@ def main() -> None:
     if not args.factory_reset:
         global DEPLOY_FILES, REQUIRED_FILES, LOCAL_BUSYBOX, STOCK_ONLY
         release = run_cmd(["ssh"] + ssh_opts + [target, "uname -r"]).stdout.strip()
+        if not release:
+            parts = probe.stdout.strip().split()
+            if len(parts) >= 3:
+                release = parts[2]
         if kernel_too_old(release, runtime_platform()):
             # remote_ui and remote_sync of this build would not run: install what the switch to
             # the Linux 6.18 system needs (SSH tools, scripts, a BusyBox for this kernel)
@@ -499,11 +505,19 @@ def main() -> None:
 
     # 5. Set permissions and finalize
     print("[*] Verifying permissions and flushing NAND flash buffers...")
+    stock_neuter = (
+        "chmod +x /usr/bin/hal /opt/luaworks/luaworks /opt/luadraws/luadraws 2>/dev/null || true; "
+        if STOCK_ONLY else
+        "chmod -x /usr/bin/watchdog /usr/bin/usbhid /usr/bin/hal /opt/luaworks/luaworks /opt/luadraws/luadraws 2>/dev/null || true; "
+    )
+    pf_val = runtime_platform() or "v4-time64"
+    pf_cmd = "" if STOCK_ONLY else f"printf '%s\\n' '{pf_val}' > /data/platform 2>/dev/null || true; "
     post = (
         "sed -i 's/\r$//' /etc/init.d/rcS.local /data/*.sh 2>/dev/null || true; "
         "chmod 755 /data/remote_* /data/init.sh /data/safe_reboot.sh /data/dropbear* /data/scp /etc/init.d/rcS.local 2>/dev/null || true; "
-        "chmod -x /usr/bin/watchdog /usr/bin/usbhid /usr/bin/hal /opt/luaworks/luaworks /opt/luadraws/luadraws 2>/dev/null || true; "
-        "[ -e /data/sync ] || ln -sf /data/remote_sync /data/sync 2>/dev/null || true; "
+        + stock_neuter
+        + pf_cmd
+        + "[ -e /data/sync ] || ln -sf /data/remote_sync /data/sync 2>/dev/null || true; "
         "[ -e /usr/bin/sync ] || ln -sf /data/remote_sync /usr/bin/sync 2>/dev/null || true; "
         "[ -L /usr/sbin/dropbear ] || ln -sf /data/dropbear /usr/sbin/dropbear 2>/dev/null || true; "
         "rm -f /cache/crashlog-*.json 2>/dev/null || true; "

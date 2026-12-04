@@ -31,7 +31,7 @@ def load_tool():
 
 
 class FakeRemote:
-    def __init__(self, scp_fails=(), mv_fails=(), release=""):
+    def __init__(self, scp_fails=(), mv_fails=(), release="6.18.65-harmony"):
         self.release = release
         self.files: dict[str, bytes] = {}
         self.scp_fails = set(scp_fails)
@@ -169,7 +169,8 @@ class DeployRemoteFailures(unittest.TestCase):
         self.assertTrue(self.mod.kernel_too_old("2.6.37-ge384483", ""))
         self.assertFalse(self.mod.kernel_too_old("2.6.37-ge384483", "v4"))
         self.assertFalse(self.mod.kernel_too_old("6.18.65-harmony", "v4-time64"))
-        self.assertFalse(self.mod.kernel_too_old("", "v4-time64"))
+        self.assertTrue(self.mod.kernel_too_old("", "v4-time64"))
+        self.assertFalse(self.mod.kernel_too_old("", "v4"))
 
 
 if __name__ == "__main__":
