@@ -1,0 +1,271 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { HubError, HubHttpClient } from './http';
+
+interface Recorded {
+  url: string;
+  init: RequestInit;
+}
+
+function hubResponse(body: string, status = 200, contentType = 'application/json'): Response {
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    headers: { get: (name: string) => (name === 'content-type' ? contentType : null) },
+    text: async () => body,
+  } as Response;
+}
+
+function recordingFetch(recorded: Recorded[], body = '{"ok":true}', status = 200) {
+  return vi.fn(async (url: string, init: RequestInit) => {
+    recorded.push({ url, init });
+    return hubResponse(body, status);
+  });
+}
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+describe('HubHttpClient', () => {
+  it('joins the base URL, sends the bearer token and serialises a JSON body', async () => {
+    const calls: Recorded[] = [];
+    const client = new HubHttpClient({
+      baseUrl: 'http://hub.example:8089/',
+      token: 'pat_test',
+      fetch: recordingFetch(calls),
+    });
+
+    const result = await client.post<{ ok: boolean }>('/api/device-delete', {
+      deviceId: '2001',
+    });
+
+    expect(result).toEqual({ ok: true });
+    expect(calls).toHaveLength(1);
+    expect(calls[0].url).toBe('http://hub.example:8089/api/device-delete');
+    expect(calls[0].init.method).toBe('POST');
+    expect(calls[0].init.body).toBe('{"deviceId":"2001"}');
+    const headers = calls[0].init.headers as Record<string, string>;
+    expect(headers.Authorization).toBe('Bearer pat_test');
+    expect(headers['Content-Type']).toBe('application/json');
+    expect(headers.Accept).toBe('application/json');
+  });
+
+  it('keeps the same origin when no base URL is configured', async () => {
+    const calls: Recorded[] = [];
+    const client = new HubHttpClient({ fetch: recordingFetch(calls) });
+
+    await client.get('/api/status');
+
+    expect(calls[0].url).toBe('/api/status');
+  });
+
+  it('accepts a token that already carries the Bearer prefix', async () => {
+    const calls: Recorded[] = [];
+    const client = new HubHttpClient({
+      token: 'Bearer pat_test',
+      fetch: recordingFetch(calls),
+    });
+
+    await client.get('/api/status');
+
+    const headers = calls[0].init.headers as Record<string, string>;
+    expect(headers.Authorization).toBe('Bearer pat_test');
+  });
+
+  it('normalises a 401, names it unauthorized and calls the hook', async () => {
+    const onUnauthorized = vi.fn();
+    const client = new HubHttpClient({
+      onUnauthorized,
+      fetch: async () => hubResponse('{"ok":false,"error":"Unauthorized"}', 401),
+    });
+
+    await expect(client.get('/api/status')).rejects.toMatchObject({
+      name: 'HubError',
+      kind: 'unauthorized',
+      status: 401,
+      message: 'Unauthorized',
+    });
+    expect(onUnauthorized).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the unauthorized error when the hook throws and reports the hook failure', async () => {
+    const hookError = new Error('hook failed');
+    const reported: unknown[] = [];
+    vi.spyOn(globalThis, 'queueMicrotask').mockImplementation((callback) => {
+      try {
+        callback();
+      } catch (error) {
+        reported.push(error);
+      }
+    });
+    const onUnauthorized = vi.fn(() => {
+      throw hookError;
+    });
+    const client = new HubHttpClient({
+      onUnauthorized,
+      fetch: async () => hubResponse('{"ok":false,"error":"Unauthorized"}', 401),
+    });
+
+    await expect(client.get('/api/status')).rejects.toMatchObject({
+      kind: 'unauthorized',
+      status: 401,
+    });
+    expect(onUnauthorized).toHaveBeenCalledTimes(1);
+    expect(reported).toEqual([hookError]);
+  });
+
+  it('normalises a 500 with the error text the Hub sent', async () => {
+    const client = new HubHttpClient({
+      fetch: async () =>
+        hubResponse('{"ok":false,"error":"devices.json could not be written"}', 500),
+    });
+
+    const error = await client.get('/api/inventory').catch((reason: unknown) => reason);
+
+    expect(error).toBeInstanceOf(HubError);
+    expect(error).toMatchObject({
+      kind: 'http',
+      status: 500,
+      message: 'devices.json could not be written',
+    });
+  });
+
+  it('treats an invalid body with a JSON content type as a parse error', async () => {
+    const client = new HubHttpClient({
+      fetch: async () => hubResponse('<html>proxy login</html>', 200, 'application/json'),
+    });
+
+    await expect(client.get('/api/status')).rejects.toMatchObject({
+      kind: 'parse',
+      status: 200,
+    });
+  });
+
+  it('resolves a non-JSON 200 body as text', async () => {
+    const client = new HubHttpClient({
+      fetch: async () => hubResponse('ssid=home\n', 200, 'text/plain; charset=utf-8'),
+    });
+
+    await expect(client.get<string>('/export/network')).resolves.toBe('ssid=home\n');
+  });
+
+  it('keeps a 500 with an HTML body an http error, not a parse error', async () => {
+    const client = new HubHttpClient({
+      fetch: async () => hubResponse('<html>gateway error</html>', 500),
+    });
+
+    await expect(client.get('/api/status')).rejects.toMatchObject({
+      kind: 'http',
+      status: 500,
+      message: 'HTTP 500',
+    });
+  });
+
+  it('returns undefined for an empty 200 body', async () => {
+    const client = new HubHttpClient({
+      fetch: async () => hubResponse('', 200),
+    });
+
+    await expect(client.get('/api/activity-start')).resolves.toBeUndefined();
+  });
+
+  it('turns the timeout into a timeout error', async () => {
+    vi.useFakeTimers();
+    const client = new HubHttpClient({
+      timeoutMs: 50,
+      fetch: (_url, init) =>
+        new Promise((_resolve, reject) => {
+          init.signal?.addEventListener('abort', () => {
+            reject(new DOMException('Aborted', 'AbortError'));
+          });
+        }),
+    });
+
+    const assertion = expect(client.get('/api/status')).rejects.toMatchObject({
+      kind: 'timeout',
+      status: null,
+    });
+    await vi.advanceTimersByTimeAsync(50);
+    await assertion;
+  });
+
+  it('reports caller cancellation as a cancelled request', async () => {
+    const controller = new AbortController();
+    const client = new HubHttpClient({
+      fetch: (_url, init) =>
+        new Promise((_resolve, reject) => {
+          init.signal?.addEventListener('abort', () => {
+            reject(new DOMException('Aborted', 'AbortError'));
+          });
+        }),
+    });
+
+    const assertion = expect(
+      client.get('/api/status', { signal: controller.signal }),
+    ).rejects.toMatchObject({
+      kind: 'network',
+      cancelled: true,
+      message: 'Request cancelled',
+    });
+    controller.abort();
+    await assertion;
+  });
+
+  it('does not call fetch for an already cancelled request', async () => {
+    const fetchMock = vi.fn();
+    const controller = new AbortController();
+    controller.abort();
+    const client = new HubHttpClient({ fetch: fetchMock });
+
+    await expect(client.get('/api/status', { signal: controller.signal })).rejects.toMatchObject({
+      cancelled: true,
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('normalises a network failure', async () => {
+    const client = new HubHttpClient({
+      fetch: async () => {
+        throw new TypeError('Failed to fetch');
+      },
+    });
+
+    await expect(client.get('/api/status')).rejects.toMatchObject({
+      kind: 'network',
+      message: 'Cannot reach the Hub',
+    });
+  });
+
+  it('checks /health without credentials and reports a reachable Hub', async () => {
+    const calls: Recorded[] = [];
+    const client = new HubHttpClient({
+      baseUrl: 'http://hub.example:8089',
+      token: 'pat_test',
+      fetch: recordingFetch(calls, '{"status":"ok","service":"hub_daemon","version":"2.4.2"}'),
+    });
+
+    await expect(client.checkHealth()).resolves.toBe(true);
+    const headers = calls[0].init.headers as Record<string, string>;
+    expect(calls[0].url).toBe('http://hub.example:8089/health');
+    expect(headers.Authorization).toBeUndefined();
+  });
+
+  it('reports a status reply from another service as unreachable', async () => {
+    const client = new HubHttpClient({
+      fetch: async () => hubResponse('{"status":"ok","service":"other"}'),
+    });
+
+    await expect(client.checkHealth()).resolves.toBe(false);
+  });
+
+  it('reports an unreachable Hub when the health probe throws', async () => {
+    const client = new HubHttpClient({
+      fetch: async () => {
+        throw new TypeError('Failed to fetch');
+      },
+    });
+
+    await expect(client.checkHealth()).resolves.toBe(false);
+  });
+});
