@@ -27,7 +27,7 @@
 /* RF_MSG_DEVICE_CMD_INDEX payload: [0..9] device id, [10] command index, [11..24] name prefix.
    The index comes from the last config push; the name prefix guards against devices.json
    having changed since then. */
-static void enqueue_browsed_device_cmd(const uint8_t *payload) {
+static void enqueue_browsed_device_cmd(uint8_t slot, const uint8_t *payload) {
     char dev_id[8] = {0};
     char prefix[22] = {0};
     memcpy(dev_id, payload, 4);
@@ -46,25 +46,44 @@ static void enqueue_browsed_device_cmd(const uint8_t *payload) {
         cJSON_ArrayForEach(dev, devs_arr) {
             cJSON *jid = cJSON_GetObjectItem(dev, "id");
             if (!jid || !cJSON_IsString(jid) || strncmp(jid->valuestring, dev_id, 7) != 0) continue;
-            const char *full_id = jid->valuestring;
-            cJSON *cmds = cJSON_GetObjectItem(dev, "commands");
-            int c = 0;
-            const char *cmd_name = NULL;
-            cJSON *cmd = NULL;
-            cJSON_ArrayForEach(cmd, cmds) {
-                cJSON *jn = cJSON_IsString(cmd) ? cmd : cJSON_GetObjectItem(cmd, "name");
-                if (jn && cJSON_IsString(jn) && strncmp(jn->valuestring, prefix, 20) == 0) {
-                    if (c == cmd_idx) { cmd_name = jn->valuestring; break; }
-                    if (!cmd_name) cmd_name = jn->valuestring; /* index moved: first name match */
-                }
-                c++;
-            }
-            if (full_id && cmd_name) {
-                strncpy(matched_full_id, full_id, sizeof(matched_full_id) - 1);
-                strncpy(matched_cmd_name, cmd_name, sizeof(matched_cmd_name) - 1);
-                found = 1;
-            }
+            strncpy(matched_full_id, jid->valuestring, sizeof(matched_full_id) - 1);
             break;
+        }
+    }
+
+    if (matched_full_id[0]) {
+        char sbtn_dev[64] = {0};
+        char sbtn_cmd[64] = {0};
+        int sbtn_res = get_remote_device_screen_button(slot, matched_full_id, cmd_idx, prefix,
+                                                       sbtn_dev, sizeof(sbtn_dev), sbtn_cmd, sizeof(sbtn_cmd));
+        if (sbtn_res == 1) {
+            strncpy(matched_full_id, sbtn_dev, sizeof(matched_full_id) - 1);
+            strncpy(matched_cmd_name, sbtn_cmd, sizeof(matched_cmd_name) - 1);
+            found = 1;
+        } else if (sbtn_res < 0 && root) {
+            cJSON *devs_arr = cJSON_IsArray(root) ? root : cJSON_GetObjectItem(root, "devices");
+            cJSON *dev = NULL;
+            cJSON_ArrayForEach(dev, devs_arr) {
+                cJSON *jid = cJSON_GetObjectItem(dev, "id");
+                if (!jid || !cJSON_IsString(jid) || strcmp(jid->valuestring, matched_full_id) != 0) continue;
+                cJSON *cmds = cJSON_GetObjectItem(dev, "commands");
+                int c = 0;
+                const char *cmd_name = NULL;
+                cJSON *cmd = NULL;
+                cJSON_ArrayForEach(cmd, cmds) {
+                    cJSON *jn = cJSON_IsString(cmd) ? cmd : cJSON_GetObjectItem(cmd, "name");
+                    if (jn && cJSON_IsString(jn) && strncmp(jn->valuestring, prefix, 20) == 0) {
+                        if (c == cmd_idx) { cmd_name = jn->valuestring; break; }
+                        if (!cmd_name) cmd_name = jn->valuestring; /* index moved: first name match */
+                    }
+                    c++;
+                }
+                if (cmd_name) {
+                    strncpy(matched_cmd_name, cmd_name, sizeof(matched_cmd_name) - 1);
+                    found = 1;
+                }
+                break;
+            }
         }
     }
     rf_devices_cache_unlock();
@@ -144,9 +163,12 @@ void handle_rf_frame(const rf_frame_t *f) {
             break;
         }
 
-        case RF_MSG_DEVICE_CMD_INDEX:
-            enqueue_browsed_device_cmd(f->payload);
+        case RF_MSG_DEVICE_CMD_INDEX: {
+            uint8_t slot = (f->dev_slot & 0x0F);
+            if (slot < 1 || slot > MAX_PAIRED_REMOTES) slot = 1;
+            enqueue_browsed_device_cmd(slot, f->payload);
             break;
+        }
 
         case RF_MSG_HELP_REQUEST:
             rf_help_request(f);

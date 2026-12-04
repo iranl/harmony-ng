@@ -373,6 +373,61 @@ bool get_remote_screen_button(uint8_t slot, const char *act_or_dev, int btn_idx,
     return handled;
 }
 
+static const char *sbtn_display_label(const cJSON *item) {
+    if (!item || !cJSON_IsObject(item)) return NULL;
+    const cJSON *jl = cJSON_GetObjectItemCaseSensitive(item, "label");
+    if (cJSON_IsString(jl) && jl->valuestring[0]) return jl->valuestring;
+    const cJSON *jc = cJSON_GetObjectItemCaseSensitive(item, "command");
+    if (cJSON_IsString(jc) && jc->valuestring[0]) return jc->valuestring;
+    return "Button";
+}
+
+int get_remote_device_screen_button(uint8_t slot, const char *dev_id, int btn_idx, const char *prefix,
+                                    char *out_dev, size_t dev_sz, char *out_cmd, size_t cmd_sz) {
+    if (!dev_id || !dev_id[0] || !out_dev || !out_cmd || dev_sz == 0 || cmd_sz == 0) return -1;
+    out_dev[0] = '\0';
+    out_cmd[0] = '\0';
+    int res = -1;
+
+    pthread_mutex_lock(&g_map_lock);
+    cJSON *map = get_remote_map_unlocked(slot);
+    if (map) {
+        cJSON *devs = cJSON_GetObjectItemCaseSensitive(map, "devices");
+        cJSON *dobj = (devs && cJSON_IsObject(devs)) ? cJSON_GetObjectItemCaseSensitive(devs, dev_id) : NULL;
+        cJSON *sbtns = (dobj && cJSON_IsObject(dobj)) ? cJSON_GetObjectItemCaseSensitive(dobj, "screen_buttons") : NULL;
+        if (sbtns && cJSON_IsArray(sbtns)) {
+            res = 0;
+            cJSON *matched = NULL;
+            cJSON *at_idx = (btn_idx >= 0) ? cJSON_GetArrayItem(sbtns, btn_idx) : NULL;
+            const char *at_lbl = sbtn_display_label(at_idx);
+            if (at_idx && (!prefix || !prefix[0] || (at_lbl && strncmp(at_lbl, prefix, 20) == 0))) {
+                matched = at_idx;
+            } else if (prefix && prefix[0]) {
+                cJSON *item = NULL;
+                cJSON_ArrayForEach(item, sbtns) {
+                    const char *lbl = sbtn_display_label(item);
+                    if (lbl && strncmp(lbl, prefix, 20) == 0) {
+                        matched = item;
+                        break;
+                    }
+                }
+            }
+            if (matched && cJSON_IsObject(matched)) {
+                cJSON *jcmd = cJSON_GetObjectItemCaseSensitive(matched, "command");
+                cJSON *jdev = cJSON_GetObjectItemCaseSensitive(matched, "deviceId");
+                const char *target_dev = (jdev && cJSON_IsString(jdev) && jdev->valuestring[0]) ? jdev->valuestring : dev_id;
+                if (jcmd && cJSON_IsString(jcmd) && jcmd->valuestring[0]) {
+                    snprintf(out_dev, dev_sz, "%s", target_dev);
+                    snprintf(out_cmd, cmd_sz, "%s", jcmd->valuestring);
+                    res = 1;
+                }
+            }
+        }
+    }
+    pthread_mutex_unlock(&g_map_lock);
+    return res;
+}
+
 
 int is_slot_direct_mode(uint8_t slot) {
     (void)slot;

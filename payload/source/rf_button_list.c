@@ -87,3 +87,36 @@ int rf_build_button_list(const cJSON *acts_map, rf_button_entry_t *out, int max,
     }
     return n;
 }
+
+const cJSON *rf_resolve_device_cmd_list(const cJSON *map, const char *dev_id,
+                                        const cJSON *dev_cmds, int *from_screen_buttons) {
+    if (from_screen_buttons) *from_screen_buttons = 0;
+    if (map && cJSON_IsObject(map) && dev_id && dev_id[0]) {
+        const cJSON *devs = cJSON_GetObjectItemCaseSensitive(map, "devices");
+        if (devs && cJSON_IsObject(devs)) {
+            const cJSON *dobj = cJSON_GetObjectItemCaseSensitive(devs, dev_id);
+            if (dobj && cJSON_IsObject(dobj)) {
+                const cJSON *sbtns = cJSON_GetObjectItemCaseSensitive(dobj, "screen_buttons");
+                if (sbtns && cJSON_IsArray(sbtns)) {
+                    if (from_screen_buttons) *from_screen_buttons = 1;
+                    return sbtns;
+                }
+            }
+        }
+    }
+    return dev_cmds;
+}
+
+const char *rf_device_cmd_label(const cJSON *item, int from_screen_buttons) {
+    if (!item) return NULL;
+    if (from_screen_buttons) {
+        if (!cJSON_IsObject(item)) return NULL;
+        const cJSON *jl = cJSON_GetObjectItemCaseSensitive(item, "label");
+        if (cJSON_IsString(jl) && jl->valuestring[0]) return jl->valuestring;
+        const cJSON *jc = cJSON_GetObjectItemCaseSensitive(item, "command");
+        if (cJSON_IsString(jc) && jc->valuestring[0]) return jc->valuestring;
+        return "Button";
+    }
+    const cJSON *jn = cJSON_IsString(item) ? item : cJSON_GetObjectItem(item, "name");
+    return (jn && cJSON_IsString(jn) && jn->valuestring[0]) ? jn->valuestring : NULL;
+}

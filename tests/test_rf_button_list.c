@@ -145,6 +145,44 @@ static void test_help_keys(void) {
     cJSON_Delete(a);
 }
 
+static void test_device_screen_buttons(void) {
+    printf("#386: per-device screen_buttons override pushed device command list\n");
+    cJSON *map = acts("{\"devices\":{"
+                      "\"10\":{\"screen_buttons\":["
+                        "{\"label\":\"Power\",\"deviceId\":\"10\",\"command\":\"PowerToggle\"},"
+                        "{\"label\":\"\",\"deviceId\":\"10\",\"command\":\"InputHdmi1\"},"
+                        "{\"deviceId\":\"10\",\"command\":\"\"}"
+                      "]},"
+                      "\"11\":{\"screen_buttons\":[]},"
+                      "\"12\":{\"VolumeUp\":{\"type\":\"command\"}}"
+                      "}}");
+    cJSON *raw = acts("[{\"name\":\"PowerOn\"},{\"name\":\"PowerOff\"},\"Mute\"]");
+    int from_sbtns = 0;
+
+    const cJSON *list = rf_resolve_device_cmd_list(map, "10", raw, &from_sbtns);
+    CHECK(from_sbtns == 1 && cJSON_GetArraySize(list) == 3,
+          "dev 10 uses screen_buttons (3 entries, from_sbtns=%d)", from_sbtns);
+    CHECK(strcmp(rf_device_cmd_label(cJSON_GetArrayItem(list, 0), from_sbtns), "Power") == 0,
+          "dev 10[0] uses custom label");
+    CHECK(strcmp(rf_device_cmd_label(cJSON_GetArrayItem(list, 1), from_sbtns), "InputHdmi1") == 0,
+          "dev 10[1] empty label falls back to command");
+    CHECK(strcmp(rf_device_cmd_label(cJSON_GetArrayItem(list, 2), from_sbtns), "Button") == 0,
+          "dev 10[2] empty label and command falls back to Button");
+
+    list = rf_resolve_device_cmd_list(map, "11", raw, &from_sbtns);
+    CHECK(from_sbtns == 1 && cJSON_GetArraySize(list) == 0,
+          "dev 11 empty screen_buttons stays empty instead of falling back to raw");
+
+    list = rf_resolve_device_cmd_list(map, "12", raw, &from_sbtns);
+    CHECK(from_sbtns == 0 && list == raw && cJSON_GetArraySize(list) == 3,
+          "dev 12 without screen_buttons falls back to raw commands");
+    CHECK(strcmp(rf_device_cmd_label(cJSON_GetArrayItem(list, 2), from_sbtns), "Mute") == 0,
+          "raw string command label preserved");
+
+    cJSON_Delete(raw);
+    cJSON_Delete(map);
+}
+
 int main(void) {
     test_help_keys();
     test_issue96();
@@ -153,6 +191,7 @@ int main(void) {
     test_many_triggers();
     test_keymap_spellings();
     test_empty();
+    test_device_screen_buttons();
     if (failures) {
         printf("test_rf_button_list: %d FAILED\n", failures);
         return 1;
