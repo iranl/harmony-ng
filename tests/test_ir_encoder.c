@@ -39,9 +39,6 @@ static const segment_t SKY = { { 2650, -910, 430, -460, 430, -460, 430, -890, 43
                                { 430, -460 }, { -460, 430 }, { 0 }, 150500 };
 static const segment_t MS30 = { { 2632, -900, 441, -443, 441, -439, 441, -887, 441, -879, 1323, -889, 441 }, 30,
                                 { 441, -446 }, { -446, 441 }, { 0 }, 105850 };
-static const segment_t MS36 = { { 2795, -270, 303 }, 36, { -310, 303 }, { 303, -310 }, { -74500 }, 0 };
-static const segment_t MSV2_29 = { { 2794, -268, 294, -317, 294, -317, 294, -317, 611, -294 }, 29,
-                                   { -317, 294 }, { 294, -317 }, { -75838 }, 0 };
 static const segment_t MS29 = { { 2794, -268, 294, -317, 294, -317, 294, -317, 611, -294 }, 29,
                                 { -317, 294 }, { 294, -317 }, { -11000 }, 0 };
 static const segment_t LOGITECH24 = { { 4000, -4500 }, 24, { 400, -1000 }, { 400, -500 }, { 400, -50000 }, 0 };
@@ -221,6 +218,123 @@ static void press_parts_checks(void) {
     ir_free_encoded(buf);
 }
 
+/* A generic segment renderer for the table-driven protocols, built straight from the
+ * archive protocol definitions (not the encoder). `stride`/`mask` cover every encoding:
+ * one bit per symbol (stride 1, mask 1), a quad digit (stride 4, mask 3, value & 3), or a
+ * hex nibble (stride 4, mask 15). Symbols are emitted most-significant first. */
+typedef struct {
+    const int *hdr; int hlen;
+    const int *enc[16]; int enclen[16];
+    const int *trl; int tlen;
+    int nsym; int stride; int mask; int total;
+} gseg;
+
+/* The HAL writer appends a 40 ms idle space when a sequence ends on a mark, so the line
+ * returns to idle (ir_encoder.c bb_append_sequence). Mirror that on the expected wave. */
+static void seal(wave_t *w) {
+    if (w->n > 0 && w->d[w->n - 1] > 0) wave_add(w, -40000);
+}
+
+static void gadd(wave_t *w, const gseg *s, uint64_t v) {
+    int start = wave_sum(w);
+    for (int i = 0; i < s->hlen; i++) wave_add(w, s->hdr[i]);
+    for (int k = s->nsym - 1; k >= 0; k--) {
+        int sv = (int)((v >> (k * s->stride)) & s->mask);
+        for (int j = 0; j < s->enclen[sv]; j++) wave_add(w, s->enc[sv][j]);
+    }
+    for (int i = 0; i < s->tlen; i++) wave_add(w, s->trl[i]);
+    if (s->total) wave_add(w, -(s->total - (wave_sum(w) - start)));
+}
+
+/* Encodes keycode and checks the start (byte 10), repeat (12) and finish (14) HAL
+ * sequences. A NULL want_repeat means the repeat must equal the start; a NULL want_finish
+ * means there must be no finish sequence (header bytes 14-15 are zero). */
+static void check3(const char *keycode, uint32_t carrier_hz, const wave_t *want_start,
+                   const wave_t *want_repeat, const wave_t *want_finish) {
+    uint8_t *buf = NULL;
+    size_t len = 0;
+    assert(ir_encode_harmony_keycode(keycode, 0, &buf, &len) == 0);
+    uint32_t period_ns = ((uint32_t)buf[1] << 24) | ((uint32_t)buf[2] << 16) | ((uint32_t)buf[3] << 8) | buf[4];
+    assert(period_ns == 1000000000u / carrier_hz);
+    wave_t got_start = decode_sequence(buf, 10);
+    wave_t got_repeat = decode_sequence(buf, 12);
+    expect_wave(keycode, &got_start, want_start);
+    expect_wave(keycode, &got_repeat, want_repeat ? want_repeat : want_start);
+    if (want_finish) {
+        wave_t got_finish = decode_sequence(buf, 14);
+        expect_wave(keycode, &got_finish, want_finish);
+    } else {
+        assert(buf[14] == 0 && buf[15] == 0);
+    }
+    printf("ok %s\n", keycode);
+    ir_free_encoded(buf);
+}
+
+/* Real archive keycodes covering the table-driven encoding classes: a finish group, a
+ * quad (EncodingType 2) protocol, a leading CodeSegment with per-segment ids, and a
+ * dual-frame protocol that repeats one segment id twice. */
+static void table_proto_checks(void) {
+    /* Microsoft 36 Bit (Xbox): repeat frame then a distinct finish frame (segment "1"). */
+    static const int ms36_hdr[] = { 2795, -270, 303 };
+    static const int ms36_0[] = { -310, 303 }, ms36_1[] = { 303, -310 };
+    static const int ms36_trl[] = { -74500 };
+    gseg ms36 = { ms36_hdr, 3, { ms36_0, ms36_1 }, { 2, 2 }, ms36_trl, 1, 36, 1, 1, 0 };
+    gseg ms36f = { ms36_hdr, 3, { ms36_0, ms36_1 }, { 2, 2 }, NULL, 0, 36, 1, 1, 0 };
+    wave_t r = { { 0 }, 0 }, f = { { 0 }, 0 };
+    gadd(&r, &ms36, 0x416002002ULL);
+    gadd(&f, &ms36f, 0x400000000ULL);
+    seal(&r); seal(&f);
+    check3("G:Microsoft 36 Bit:()(0x416002002)(1x400000000):3", 36000, &r, &r, &f);
+
+    /* MicrosoftV2 29 Bit: defines a finish segment, but this keycode's finish group is
+     * empty, so no finish frame is sent. */
+    static const int msv2_hdr[] = { 2794, -268, 294, -317, 294, -317, 294, -317, 611, -294 };
+    static const int msv2_0[] = { -317, 294 }, msv2_1[] = { 294, -317 };
+    static const int msv2_trl[] = { -75838 };
+    gseg msv2 = { msv2_hdr, 10, { msv2_0, msv2_1 }, { 2, 2 }, msv2_trl, 1, 29, 1, 1, 0 };
+    wave_t v = { { 0 }, 0 };
+    gadd(&v, &msv2, 0x00A0005AULL);
+    seal(&v);
+    check3("G:MicrosoftV2 29 Bit:()(0x00A0005A)():3", 36000, &v, &v, NULL);
+
+    /* Russound 9 Bit Quad: EncodingType 2, one hex digit per 2-bit symbol. The start
+     * segment (long lead) and repeat segment (short lead) differ only in the header. */
+    static const int rus_h0[] = { 5996 }, rus_h1[] = { 3002 }, rus_trl[] = { -30035 };
+    static const int q0[] = { -1210, 595 }, q1[] = { -1210, 1180 }, q2[] = { -608, 595 }, q3[] = { -608, 1180 };
+    gseg rus0 = { rus_h0, 1, { q0, q1, q2, q3 }, { 2, 2, 2, 2 }, rus_trl, 1, 9, 4, 3, 0 };
+    gseg rus1 = { rus_h1, 1, { q0, q1, q2, q3 }, { 2, 2, 2, 2 }, rus_trl, 1, 9, 4, 3, 0 };
+    wave_t rs = { { 0 }, 0 }, rr = { { 0 }, 0 };
+    gadd(&rs, &rus0, 0x102202012ULL);
+    gadd(&rr, &rus1, 0x102202012ULL);
+    seal(&rs); seal(&rr);
+    check3("G:Russound 9 Bit Quad:(0x102202012)(1x102202012)():3", 37772, &rs, &rr, NULL);
+
+    /* Daewoo 16 Bit: a leading CodeSegment ("Start") then two IR segments ids 0 and 1.
+     * The bare "Start" token must not be fed to an IR segment (segment-id mapping). */
+    static const int dw_lead[] = { 8000, -4000 };
+    static const int dw0[] = { 500, -1500 }, dw1[] = { 500, -520 };
+    static const int dw_trl0[] = { 500, -4000 }, dw_trl1[] = { 500 };
+    gseg dwa = { NULL, 0, { dw0, dw1 }, { 2, 2 }, dw_trl0, 2, 8, 1, 1, 0 };
+    gseg dwb = { NULL, 0, { dw0, dw1 }, { 2, 2 }, dw_trl1, 1, 8, 1, 1, 33500 };
+    wave_t dw = { { 0 }, 0 };
+    for (int i = 0; i < 2; i++) wave_add(&dw, dw_lead[i]);
+    gadd(&dw, &dwa, 0xBF);
+    gadd(&dw, &dwb, 0x6F);
+    seal(&dw);
+    check3("G:Daewoo 16 Bit:()(Start_0xBF_1x6F):3", 38000, &dw, &dw, NULL);
+
+    /* Denon 12 Bit: a dual-frame protocol that lists segment id 0 twice; the two tokens
+     * ("0x..._0x...") must map to the two frames in order, not both to the first. */
+    static const int dn_hdr[] = { 264 };
+    static const int dn0[] = { -801, 257 }, dn1[] = { -1859, 257 };
+    gseg dn = { dn_hdr, 1, { dn0, dn1 }, { 2, 2 }, NULL, 0, 12, 1, 1, 50786 };
+    wave_t dnw = { { 0 }, 0 };
+    gadd(&dnw, &dn, 0xE72);
+    gadd(&dnw, &dn, 0xF8D);
+    seal(&dnw);
+    check3("G:Denon 12 Bit:()(0xE72_0xF8D):3", 36017, &dnw, &dnw, NULL);
+}
+
 int main(void) {
     /* Marantz receiver: address 16, command 13 (Mute) / 16 (Volume up) / 80 (S2 = 0) */
     check_frames("G:Philips RC5 13 Bit Toggle:()(0x140D)():3", 36000, &RC5, 13, 0x140D, 1);
@@ -242,13 +356,13 @@ int main(void) {
     check_frames("G:Sky 28 Bit:()(0xFF7E5F3)():3", 36000, &SKY, 28, 0xFF7E5F3, 1);
     check_frames("G:Sky 28 Bit:()(0xFF7E5FF)():3", 36000, &SKY, 28, 0xFF7E5FF, 1);
 
-    /* Microsoft 30 Bit, 36 Bit, V2 29 Bit, 29 Bit, and Logitech 24 Bit */
+    /* Microsoft 30 Bit, 29 Bit and Logitech 24 Bit: repeat-only frames */
     check_frames("G:Microsoft 30 Bit:()(0x20004123)():3", 36200, &MS30, 30, 0x20004123ULL, 1);
-    check_frames("G:Microsoft 36 Bit:()(0x800000001)(0x000000001):3", 36000, &MS36, 36, 0x800000001ULL, 1);
-    check_frames("G:Microsoft 36 Bit:()(0xA55A12345)():3", 36000, &MS36, 36, 0xA55A12345ULL, 1);
-    check_frames("G:MicrosoftV2 29 Bit:()(0x10000001)(0x0000001):3", 36000, &MSV2_29, 29, 0x10000001ULL, 1);
     check_frames("G:Microsoft 29 Bit:()(0x15555555)():3", 36000, &MS29, 29, 0x15555555ULL, 1);
     check_frames("G:Logitech 24 Bit:()(0x123456)():3", 38000, &LOGITECH24, 24, 0x123456ULL, 1);
+    /* Microsoft 36 Bit (finish group), MicrosoftV2 29 Bit (empty finish), quad, segment
+     * ids and a dual-frame protocol, all with real archive keycodes */
+    table_proto_checks();
 
     /* Marantz receiver PowerOn (address 16, command 12, data 1) and Back (field bit 0) */
     check_rc5ex("G:Philips RC5Ex:()(0x50_1x301)():3", 0x50, 0x301);

@@ -369,13 +369,39 @@ static void emit_atom_slice(uint32_t *t, size_t *n, ir_atom_slice_t sl) {
     }
 }
 
-/* Encodes one sequence (Start or Repeat) of a protocol definition using '_'-separated
- * hex chunks from hex_str (one chunk per IRSegment; extra IRSegments stop if out of chunks). */
-static int encode_proto_seq(uint16_t step_off, uint8_t step_len, const char *hex_str,
+/* Scans `from` for the next '_'-separated value token whose segment id matches `id`
+ * ("<id>x<hex>", the 'x' at index 1, e.g. "0x1A2B"), skipping bare tokens and tokens of
+ * other ids. On a match it points `digits` at the hex value, `dlen` at its length, and
+ * returns a cursor just past the token so repeated ids (dual-frame protocols) resolve in
+ * order; it returns NULL when no matching token remains. */
+static const char *find_seg_token(const char *from, char id, const char **digits, size_t *dlen) {
+    for (const char *p = from; p && *p;) {
+        const char *end = strchr(p, '_');
+        size_t tlen = end ? (size_t)(end - p) : strlen(p);
+        const char *next = end ? end + 1 : p + tlen;
+        if (tlen >= 2 && p[0] == id && (p[1] == 'x' || p[1] == 'X')) {
+            const char *d = p + 2;
+            size_t n = 0;
+            while (n < tlen - 2 && hex_nibble(d[n]) >= 0) n++;
+            if (n > 0) {
+                *digits = d;
+                *dlen = n;
+                return next;
+            }
+        }
+        p = next;
+    }
+    return NULL;
+}
+
+/* Encodes one sequence (Start, Repeat or Finish) of a protocol definition. The segments
+ * are played in the order the definition lists them; each IR (encoded) segment takes the
+ * value of the token in `group` filed under its segment id, each fixed CodeSegment plays
+ * its stored atoms. A required IR segment with no matching token is an error. */
+static int encode_proto_seq(uint16_t step_off, uint8_t step_len, const char *group,
                             uint32_t *timings, size_t *timing_count) {
     if (step_len == 0) return 0;
-    const char *cursor = hex_str ? hex_str : "";
-    int ir_idx = 0;
+    const char *cursor = group ? group : "";
 
     for (uint8_t i = 0; i < step_len; i++) {
         ir_seq_step_t st = ir_seq_steps[step_off + i];
@@ -383,37 +409,27 @@ static int encode_proto_seq(uint16_t step_off, uint8_t step_len, const char *hex
             emit_atom_slice(timings, timing_count, ir_code_segs[st.idx]);
             continue;
         }
-        /* Extract next '_'-separated chunk */
-        while (*cursor == '_') cursor++;
-        if (!*cursor) {
-            if (ir_idx == 0) return -3;
-            break;
-        }
-        const char *end = strchr(cursor, '_');
-        size_t clen = end ? (size_t)(end - cursor) : strlen(cursor);
-        const char *digits = cursor;
-        size_t dlen = clen;
-        for (size_t k = 0; k < clen; k++) {
-            if (cursor[k] == 'x' || cursor[k] == 'X') {
-                digits = cursor + k + 1;
-                dlen = clen - (k + 1);
-                break;
-            }
-        }
-        cursor = end ? end + 1 : cursor + clen;
-
-        /* Trim to valid hex digits */
+        const char *digits = NULL;
         size_t hex_len = 0;
-        while (hex_len < dlen && hex_nibble(digits[hex_len]) >= 0) hex_len++;
-        if (hex_len == 0) return -3;
+        const char *next = find_seg_token(cursor, (char)st.seg_id, &digits, &hex_len);
+        if (!next) {
+            fprintf(stderr, "[!] IR: segment '%c' has no token in \"%s\", keycode not sent\n",
+                    st.seg_id ? (char)st.seg_id : '?', group ? group : "");
+            return -3;
+        }
+        cursor = next;
 
         const ir_ir_seg_t *seg = &ir_ir_segs[st.idx];
         uint32_t seg_start_us = timings_sum(timings, *timing_count);
         emit_atom_slice(timings, timing_count, (ir_atom_slice_t){ seg->hdr_off, seg->hdr_len });
+        /* EncodingType 2 (quad) is one hex digit per symbol holding a 2-bit value: step a
+         * whole nibble per symbol and keep its low 2 bits. Types 0/1 pack one bit per symbol
+         * and type 3 one nibble per symbol, so there the stride equals bits_per_sym. */
+        int stride = seg->bits_per_sym == 2 ? 4 : (int)seg->bits_per_sym;
         for (int sym = (int)seg->num_syms - 1; sym >= 0; sym--) {
             uint32_t sym_val = 0;
             for (int b = (int)seg->bits_per_sym - 1; b >= 0; b--) {
-                size_t bit_idx = (size_t)sym * seg->bits_per_sym + (size_t)b;
+                size_t bit_idx = (size_t)sym * (size_t)stride + (size_t)b;
                 size_t nib_from_right = bit_idx / 4;
                 int bit_in_nib = (int)(bit_idx % 4);
                 int bit = 0;
@@ -427,16 +443,68 @@ static int encode_proto_seq(uint16_t step_off, uint8_t step_len, const char *hex
         }
         emit_atom_slice(timings, timing_count, (ir_atom_slice_t){ seg->trl_off, seg->trl_len });
         if (seg->total_us) timings_pad_to(timings, timing_count, seg_start_us, seg->total_us);
-        ir_idx++;
     }
     return 0;
 }
 
+/* Assembles up to three HAL timing sequences (start, repeat, finish) into one blob and
+ * records their locations in the header (10-11 start, 12-13 repeat, 14-15 finish). An
+ * empty group writes location 0; the sender then resolves a missing start to the repeat
+ * (or finish) and a missing repeat to the start, as it does for Pronto codes. */
+static int ir_encode_groups(uint32_t freq_hz,
+                            const uint32_t *start_us, size_t start_count,
+                            const uint32_t *repeat_us, size_t repeat_count,
+                            const uint32_t *finish_us, size_t finish_count,
+                            uint8_t min_repeats, uint8_t **out_buf, size_t *out_len) {
+    if ((start_count == 0 && repeat_count == 0 && finish_count == 0) || !out_buf || !out_len) return -1;
+
+    uint32_t period_ns = 26316; /* 38 kHz */
+    if (freq_hz > 0) {
+        period_ns = (uint32_t)(1000000000ULL / freq_hz);
+        if (period_ns == 0) return -1; /* above 1 GHz */
+    }
+
+    uint64_t total;
+    total = 0; for (size_t i = 0; i < start_count; i++) total += start_us[i];
+    if (total > IR_MAX_SEQUENCE_US) return -1;
+    total = 0; for (size_t i = 0; i < repeat_count; i++) total += repeat_us[i];
+    if (total > IR_MAX_SEQUENCE_US) return -1;
+    total = 0; for (size_t i = 0; i < finish_count; i++) total += finish_us[i];
+    if (total > IR_MAX_SEQUENCE_US) return -1;
+
+    byte_builder_t bb;
+    if (bb_init(&bb, (start_count + repeat_count + finish_count) * 2 + IR_HEADER_SIZE + 32) != 0) return -1;
+
+    uint8_t header[IR_HEADER_SIZE] = {0};
+    header[0] = 0x01;
+    write_be32(&header[1], period_ns);
+    header[5] = 50;
+    write_be16(&header[6], 500);
+    header[8] = min_repeats ? min_repeats : 3;
+    header[9] = 0x00;
+    bb_append_bytes(&bb, header, IR_HEADER_SIZE);
+
+    uint16_t start_loc = start_count ? bb_append_sequence(&bb, start_us, start_count) : 0;
+    uint16_t repeat_loc = repeat_count ? bb_append_sequence(&bb, repeat_us, repeat_count) : 0;
+    uint16_t finish_loc = finish_count ? bb_append_sequence(&bb, finish_us, finish_count) : 0;
+
+    if (!start_loc) start_loc = repeat_loc ? repeat_loc : finish_loc;
+    if (!repeat_loc) repeat_loc = start_loc;
+
+    write_be16(&bb.data[10], start_loc);
+    write_be16(&bb.data[12], repeat_loc);
+    write_be16(&bb.data[14], finish_loc);
+
+    *out_buf = bb.data;
+    *out_len = bb.len;
+    return 0;
+}
+
 static int encode_proto_def(const ir_proto_def_t *p, const char *start_hex, const char *repeat_hex,
-                            const char *fallback_hex, uint8_t repeats,
+                            const char *finish_hex, const char *fallback_hex, uint8_t repeats,
                             uint8_t **out_buf, size_t *out_len) {
-    uint32_t start_t[1024], rep_t[1024];
-    size_t start_n = 0, rep_n = 0;
+    uint32_t start_t[1024], rep_t[1024], fin_t[1024];
+    size_t start_n = 0, rep_n = 0, fin_n = 0;
 
     if (p->start_len > 0) {
         const char *sh = (start_hex && start_hex[0]) ? start_hex : fallback_hex;
@@ -446,13 +514,14 @@ static int encode_proto_def(const ir_proto_def_t *p, const char *start_hex, cons
         const char *rh = (repeat_hex && repeat_hex[0]) ? repeat_hex : fallback_hex;
         if (encode_proto_seq(p->repeat_off, p->repeat_len, rh, rep_t, &rep_n) != 0) return -3;
     }
-
-    if (start_n > 0 && rep_n > 0) {
-        return ir_encode_sequences(p->carrier_hz, start_t, start_n, rep_t, rep_n, repeats, out_buf, out_len);
+    /* The finish group is optional in the keycode: a protocol may define a finish segment
+     * while a given keycode leaves the third group empty. Encode it only when present. */
+    if (p->finish_len > 0 && finish_hex && finish_hex[0]) {
+        if (encode_proto_seq(p->finish_off, p->finish_len, finish_hex, fin_t, &fin_n) != 0) return -3;
     }
-    if (start_n > 0) return ir_encode_raw(p->carrier_hz, start_t, start_n, repeats, out_buf, out_len);
-    if (rep_n > 0) return ir_encode_raw(p->carrier_hz, rep_t, rep_n, repeats, out_buf, out_len);
-    return -3;
+
+    return ir_encode_groups(p->carrier_hz, start_t, start_n, rep_t, rep_n, fin_t, fin_n,
+                            repeats, out_buf, out_len);
 }
 
 /* Protocols the NEC encoder below is meant for. "Toshiba 32 Bit" is what the IR
@@ -546,6 +615,7 @@ int ir_encode_harmony_keycode_toggle(const char *keycode, uint8_t min_repeats, i
     char hex[256] = {0};
     char start_hex[256] = {0};
     char repeat_hex[256] = {0};
+    char finish_hex[256] = {0};
     uint8_t parsed_repeats = min_repeats;
 
     /* Check for Harmony protocol format: G:<Proto>:(start)(repeat)(finish):[Repeats] */
@@ -568,6 +638,7 @@ int ir_encode_harmony_keycode_toggle(const char *keycode, uint8_t min_repeats, i
                 if (!hex[0]) memcpy(hex, open_p + 1, hex_len);
                 if (grp == 0) memcpy(start_hex, open_p + 1, hex_len);
                 else if (grp == 1) memcpy(repeat_hex, open_p + 1, hex_len);
+                else if (grp == 2) memcpy(finish_hex, open_p + 1, hex_len);
             }
             grp++;
             open_p = strchr(close_p + 1, '(');
@@ -846,7 +917,7 @@ int ir_encode_harmony_keycode_toggle(const char *keycode, uint8_t min_repeats, i
         fprintf(stderr, "[!] IR: 'Roku IP' is a network protocol, not IR (route via MQTT bridge to Home Assistant)\n");
         return -5;
     } else if (find_ir_proto_def(proto)) {
-        return encode_proto_def(find_ir_proto_def(proto), start_hex, repeat_hex, hex,
+        return encode_proto_def(find_ir_proto_def(proto), start_hex, repeat_hex, finish_hex, hex,
                                 parsed_repeats, out_buf, out_len);
     } else {
         /* No encoder for this protocol: an NEC frame built from its digits would be

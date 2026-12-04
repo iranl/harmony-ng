@@ -1,5 +1,16 @@
 #!/usr/bin/env python3
-"""Generate payload/source/ir_protocols_gen.h from logitech-harmony-ir-archive/protocols."""
+"""Generate payload/source/ir_protocols_gen.h from logitech-harmony-ir-archive/protocols.
+
+Source: https://github.com/pickysysadmin/logitech-harmony-ir-archive (protocols/).
+Reproducible from archive commit f2d8adca (2026-11-10): regenerating from that commit
+produces a byte-identical header.
+
+The IR protocol definitions (timings, carriers, names) originate with Logitech. The
+archive is released CC0-1.0, but its README's Licence section is explicit that CC0
+waives only the maintainer's rights, not Logitech's, over the underlying data. This
+generator copies data only (no archive code); evaluate the data's status yourself
+before shipping it commercially.
+"""
 
 import glob
 import json
@@ -128,21 +139,38 @@ def main():
         code_by_name = {s["Name"]: s for s in (d.get("CodeSegments") or [])}
         kc = d.get("KeyCode") or {}
 
+        def seg_id(segname):
+            """Id a segment is filed under, per the archive README: the segment named
+            like the protocol is "0", a ...KeyCode<X> name gives "X", otherwise the
+            text after "<protocol name> ". IR (encoded) segment ids are single chars."""
+            if segname == name:
+                return "0"
+            k = segname.find("KeyCode")
+            if k != -1:
+                return segname[k + len("KeyCode"):]
+            if segname.startswith(name + " "):
+                return segname[len(name) + 1:]
+            return segname
+
         def compile_list(items):
             steps = []
             for item in items or []:
                 st = item["SegmentType"]
                 sn = item["SegmentName"]
                 if st == 1 and sn in ir_by_name:
-                    steps.append((1, intern_ir_seg(ir_by_name[sn])))
+                    sid = seg_id(sn)
+                    steps.append((1, ord(sid[0]) if sid else 0, intern_ir_seg(ir_by_name[sn])))
                 elif st == 0 and sn in code_by_name:
-                    steps.append((0, intern_code_seg(code_by_name[sn])))
+                    steps.append((0, 0, intern_code_seg(code_by_name[sn])))
             return intern_seq(steps)
 
         start_off, start_len = compile_list(kc.get("Start"))
         rep_off, rep_len = compile_list(kc.get("Repeat"))
+        fin_off, fin_len = compile_list(kc.get("Finish"))
+        if start_len == 0 and rep_len == 0 and fin_len == 0:
+            continue  # no IR sequence to send (e.g. HID 16 Bit, Sonos IP): drop it
         carrier = int(d.get("CarrierFrequency") or raw.get("carrierHz") or 38000)
-        protos.append((name, carrier, start_off, start_len, rep_off, rep_len))
+        protos.append((name, carrier, start_off, start_len, rep_off, rep_len, fin_off, fin_len))
 
     protos.sort(key=lambda p: p[0].lower())
 
@@ -154,6 +182,11 @@ def main():
 
     with open(out_path, "w", encoding="utf-8", newline="\n") as out:
         out.write("/* Auto-generated from logitech-harmony-ir-archive/protocols by tools/gen_ir_protocols.py.\n")
+        out.write(" * Source: https://github.com/pickysysadmin/logitech-harmony-ir-archive (protocols/),\n")
+        out.write(" * archive commit f2d8adca (2026-11-10); regenerating from that commit is byte-identical.\n")
+        out.write(" * Protocol definitions (timings, carriers, names) originate with Logitech. The archive\n")
+        out.write(" * is CC0-1.0, but per its README CC0 waives only the maintainer's rights, not Logitech's,\n")
+        out.write(" * over the underlying data. Data only is copied here; see tools/gen_ir_protocols.py.\n")
         out.write(f" * {len(protos)} IR protocols, {len(ir_segs)} IR segments, {len(atom_pool)} atoms. */\n")
         out.write("#ifndef HARMONY_IR_PROTOCOLS_GEN_H\n")
         out.write("#define HARMONY_IR_PROTOCOLS_GEN_H\n\n")
@@ -165,11 +198,12 @@ def main():
                   "    uint16_t enc_off;\n    uint16_t num_syms;\n"
                   "    uint8_t bits_per_sym;\n    uint32_t total_us;\n"
                   "} ir_ir_seg_t;\n\n")
-        out.write("typedef struct {\n    uint8_t is_ir;\n    uint16_t idx;\n} ir_seq_step_t;\n\n")
+        out.write("typedef struct {\n    uint8_t is_ir;\n    uint8_t seg_id;\n    uint16_t idx;\n} ir_seq_step_t;\n\n")
         out.write("typedef struct {\n"
                   "    const char *name;\n    uint32_t carrier_hz;\n"
                   "    uint16_t start_off;\n    uint8_t start_len;\n"
                   "    uint16_t repeat_off;\n    uint8_t repeat_len;\n"
+                  "    uint16_t finish_off;\n    uint8_t finish_len;\n"
                   "} ir_proto_def_t;\n\n")
 
         out.write("static const int32_t ir_atom_pool[] = {\n")
@@ -194,13 +228,13 @@ def main():
 
         out.write("static const ir_seq_step_t ir_seq_steps[] = {\n")
         for i in range(0, len(seq_steps), 10):
-            out.write("    " + ", ".join(f"{{{t},{x}}}" for t, x in seq_steps[i:i + 10]) + ",\n")
+            out.write("    " + ", ".join(f"{{{t},{s},{x}}}" for t, s, x in seq_steps[i:i + 10]) + ",\n")
         out.write("};\n\n")
 
         out.write("static const ir_proto_def_t ir_proto_table[] = {\n")
-        for name, carrier, so, sl, ro, rl in protos:
+        for name, carrier, so, sl, ro, rl, fo, fl in protos:
             esc = name.replace("\\", "\\\\").replace('"', '\\"')
-            out.write(f'    {{"{esc}",{carrier}u,{so},{sl},{ro},{rl}}},\n')
+            out.write(f'    {{"{esc}",{carrier}u,{so},{sl},{ro},{rl},{fo},{fl}}},\n')
         out.write("};\n\n")
         out.write("#define IR_PROTO_TABLE_LEN (sizeof(ir_proto_table) / sizeof(ir_proto_table[0]))\n\n")
         out.write("#endif /* HARMONY_IR_PROTOCOLS_GEN_H */\n")
