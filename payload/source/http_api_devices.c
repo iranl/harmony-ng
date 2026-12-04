@@ -9,6 +9,7 @@
 #include "resource_cache.h"
 #include "hw_action.h"
 #include "ir_i2s.h"
+#include "ir_encoder.h"
 #include "config_sanitize.h"
 #include "cmd_range.h"
 #include "cmd_ir_alt.h"
@@ -32,6 +33,16 @@
 #include <netinet/in.h>
 #include <sys/stat.h>
 #include <fcntl.h>
+
+/* A press's "repeats" given as text: its whole number, or -1 (not given) for anything else, so
+ * "abc" or "" is not taken as 0, which is an N of its own */
+static int repeats_from_text(const char *s) {
+    if (!s || !s[0]) return -1;
+    char *end = NULL;
+    long v = strtol(s, &end, 10);
+    if (!end || *end != '\0' || v < 0) return -1;
+    return v > 1000 ? 1000 : (int)v;
+}
 
 /* The IR port mask of a device (its controlPort, 0..7), or all ports when it has none */
 static uint8_t device_ir_ports(const char *dev_id) {
@@ -820,7 +831,7 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
         /* the code whole: a 511-character copy cut longer Pronto codes and sent the cut one */
         char *pronto = NULL;
         uint8_t ports = IR_PORT_ALL;
-        uint8_t repeats = 3;
+        int repeats = -1; /* the press's N, 0 to 20; -1: not given, 3 */
 
         cJSON *req_j = body ? cJSON_Parse(body) : NULL;
         if (req_j) {
@@ -832,8 +843,10 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
             else if (jport && cJSON_IsString(jport) && jport->valuestring) ports = (uint8_t)atoi(jport->valuestring);
 
             cJSON *jrep = cJSON_GetObjectItemCaseSensitive(req_j, "repeats");
-            if (jrep && cJSON_IsNumber(jrep)) repeats = (uint8_t)jrep->valuedouble;
-            else if (jrep && cJSON_IsString(jrep) && jrep->valuestring) repeats = (uint8_t)atoi(jrep->valuestring);
+            int rep = -1;
+            if (jrep && cJSON_IsNumber(jrep)) rep = jrep->valueint;
+            else if (jrep && cJSON_IsString(jrep) && jrep->valuestring) rep = repeats_from_text(jrep->valuestring);
+            if (rep >= 0) repeats = rep > IR_PRESS_MIN_REPEATS_MAX ? IR_PRESS_MIN_REPEATS_MAX : rep;
 
             cJSON_Delete(req_j);
         }
@@ -897,7 +910,7 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
         char cmd_name[128] = {0};
         char *pronto_buf = NULL; /* the code whole (a 2047-character copy cut longer ones) */
         int port = 7;
-        int repeats = 1;
+        int repeats = -1; /* a code's press N, 0 to 20; -1: not given, 3 as for a device without pressMinRepeats */
         int btn_action = HW_BTN_ACTION_TAP;
         int value = 0, has_value = 0, bad_value = 0; /* a plugin command's numeric argument */
         int live = 0; /* "live": true, a person's press: sent like a key from a remote */
@@ -937,8 +950,12 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
             cJSON *jport = cJSON_GetObjectItemCaseSensitive(req_j, "port");
             if (jport && cJSON_IsNumber(jport) && jport->valueint > 0) port = jport->valueint;
 
+            /* a number or its text, as /api/pronto-blast takes it; anything else is not given */
             cJSON *jrep = cJSON_GetObjectItemCaseSensitive(req_j, "repeats");
-            if (jrep && cJSON_IsNumber(jrep) && jrep->valueint > 0) repeats = jrep->valueint;
+            int rep = -1;
+            if (jrep && cJSON_IsNumber(jrep)) rep = jrep->valueint;
+            else if (jrep && cJSON_IsString(jrep) && jrep->valuestring) rep = repeats_from_text(jrep->valuestring);
+            if (rep >= 0) repeats = rep > IR_PRESS_MIN_REPEATS_MAX ? IR_PRESS_MIN_REPEATS_MAX : rep;
 
             /* An integer (a number or its text); 1.9, "abc" or true is refused, not cut or taken as 0 */
             cJSON *jval = cJSON_GetObjectItemCaseSensitive(req_j, "value");
@@ -971,11 +988,11 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
 
         int rc = -1;
         if (pronto_buf) {
-            rc = hw_ir_send_pronto(pronto_buf, (uint8_t)port, (uint8_t)repeats);
+            rc = hw_ir_send_pronto(pronto_buf, (uint8_t)port, repeats);
             /* Harmony codes (G:<protocol>:... and the raw timing form F<carrier>P..S..) are not
              * Pronto: the keycode sender takes them */
             if (rc != 0 && (strncmp(pronto_buf, "G:", 2) == 0 || pronto_buf[0] == 'F' || pronto_buf[0] == 'f')) {
-                rc = hw_ir_send_harmony_keycode(pronto_buf, (uint8_t)port, (uint8_t)repeats);
+                rc = hw_ir_send_harmony_keycode(pronto_buf, (uint8_t)port, repeats);
             }
             free(pronto_buf);
         } else if (dev_id[0] && cmd_name[0]) {
@@ -1116,7 +1133,7 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
             return 1;
         }
         uint8_t ports = device_ir_ports(dev_id);
-        int rc = hw_ir_send_harmony_keycode(code, ports, 1);
+        int rc = hw_ir_send_harmony_keycode(code, ports, 0); /* N 0: the start part alone */
         free(code);
         cJSON *resp = cJSON_CreateObject();
         cJSON_AddBoolToObject(resp, "ok", rc == 0);
@@ -1827,11 +1844,9 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                 } else if (device_is_combined(found_dev) && (j_cmds || !was_combined) &&
                            device_commands_duplicate(found_dev, dup_name, sizeof(dup_name))) {
                     snprintf(bad_msg, sizeof(bad_msg), "Two commands are named \"%s\": a name must be unique on a device", dup_name);
-                } else if (config_store_save_devices(root) == 0) {
+                } else if ((save_failed = config_store_save_devices(root)) == 0) {
                     root = NULL;
                     success = 1;
-                } else {
-                    save_failed = 1;
                 }
             }
         device_save_done:
@@ -1845,9 +1860,9 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
             cJSON_AddStringToObject(resp, "deviceId", dev_id_out);
             cJSON_AddStringToObject(resp, "id", dev_id_out);
         }
-        if (save_failed) cJSON_AddStringToObject(resp, "error", "Could not save the devices (flash full?)");
+        if (save_failed) cJSON_AddStringToObject(resp, "error", config_store_save_error(save_failed, "devices"));
         else if (bad_msg[0]) cJSON_AddStringToObject(resp, "error", bad_msg);
-        send_cjson_resp(client_fd, success ? 200 : (save_failed ? 500 : 400), resp);
+        send_cjson_resp(client_fd, success ? 200 : (save_failed ? config_store_save_http_code(save_failed) : 400), resp);
         cJSON_Delete(resp);
         close(client_fd);
         return 1;
@@ -1861,6 +1876,7 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
             p = parse_request_params(query);
         }
         int success = 0;
+        int save_rc = 0; /* devices.json could not be written (config_store_save_devices) */
         if (p) {
             cJSON *j_dev = cJSON_GetObjectItemCaseSensitive(p, "deviceId");
             if (!j_dev) j_dev = cJSON_GetObjectItemCaseSensitive(p, "id");
@@ -1908,7 +1924,7 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                             else if (jid && cJSON_IsString(jid)) strncpy(d_id_str, jid->valuestring, sizeof(d_id_str) - 1);
                             if (strcmp(d_id_str, dev_id) == 0) {
                                 cJSON_DeleteItemFromArray(devs, di);
-                                if (config_store_save_devices(root) == 0) {
+                                if ((save_rc = config_store_save_devices(root)) == 0) {
                                     root = NULL;
                                     success = 1;
                                 }
@@ -1926,7 +1942,8 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
         }
         cJSON *resp = cJSON_CreateObject();
         cJSON_AddBoolToObject(resp, "ok", success);
-        send_cjson_resp(client_fd, 200, resp);
+        if (save_rc) cJSON_AddStringToObject(resp, "error", config_store_save_error(save_rc, "devices"));
+        send_cjson_resp(client_fd, save_rc ? config_store_save_http_code(save_rc) : 200, resp);
         cJSON_Delete(resp);
         close(client_fd);
         return 1;

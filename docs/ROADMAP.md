@@ -1,6 +1,6 @@
 # Harmony-NG roadmap
 
-Version 0.5 (2026-11-30). Status: proposal for review. It collects the items of issue #17, the
+Version 0.6 (2026-12-02). Status: proposal for review. It collects the items of issue #17, the
 work in progress on branches and the open design questions into phases with tasks, priorities
 and a status for each task.
 
@@ -114,10 +114,10 @@ toggle fires once from every input.
 | 2.3 | Command classes: which commands repeat while held, which fire once; per-command override in the device editor | P1 | M | open |
 | 2.4 | Multi-command and repeated requests over MQTT and WebSocket | P1 | S | done (#110) |
 | 2.5 | Long press: a second action per hard key and per on-screen button (map format, RF key handling, remote interface, editors) | P1 | L | open |
-| 2.6 | Gestures on the touch remotes: swipe up, down, left, right and tap on a gesture screen, each mapped like a key | P1 | L | open |
+| 2.6 | Gestures on the touch remotes: swipe up, down, left, right and tap on a gesture screen, each mapped like a key | P1 | L | done (#355) |
 | 2.7 | Number pad screen on the touch remotes, per activity | P1 | M | done (#318) |
 | 2.8 | Device screens on the touch remotes: per-device page with chosen on-screen buttons and the hard keys mapped to that device, built automatically and editable | P1 | M | open |
-| 2.9 | Stock migration keeps long-press, gesture and number-pad entries of the stock maps | P1 | M | open |
+| 2.9 | Stock migration keeps long-press, gesture and number-pad entries of the stock maps | P1 | M | in progress (number pad #330; gestures, without their holds and double taps, #355; long presses open) |
 | 2.10 | Double press as a third action per key | P2 | M | open |
 | 2.11 | Favourite channels on the touch remotes | P2 | M | open |
 | 2.12 | Screenless remotes (Companion, Smart Control): long press on the activity keys, same editor as the touch remotes | P2 | M | open (unpair of screenless remotes, #263; long press open) |
@@ -131,10 +131,11 @@ or verified, a failure handled instead of ignored. Today the sequences rely on f
 example the wait after a TV powers on before it takes an input command). Exit test: with a TV
 that has a state source, an activity started twice in a row sends the power command once; a
 device switched off by hand is switched on again; a failed step is shown with a repair.
+Design: `docs/ACTIVITY_FSM_DESIGN.md` (proposal, open to revision).
 
 | Id | Task | Pri | Size | Status |
 |---|---|---|---|---|
-| 3.1 | Agree the design: step contract, device state model, configuration fields, capability flag (a design proposal can be submitted as a separate PR) | P1 | S | open |
+| 3.1 | Agree the design: step contract, device state model, configuration fields, capability flag (a design proposal can be submitted as a separate PR) | P1 | S | in progress (proposal `docs/ACTIVITY_FSM_DESIGN.md`) |
 | 3.2 | The machine in the orchestrator, one step at a time, old configurations unchanged | P1 | L | open |
 | 3.3 | Bluetooth acknowledgements: request ids, replies and pushed link events from `hub_btstack` | P1 | M | open |
 | 3.4 | Device state module with the sources Bluetooth link and network probe | P1 | M | open |
@@ -200,7 +201,7 @@ removed.
 | 5.14 | Size budget measured at each release; nothing loaded from the internet to draw a screen; first on today's interface: load only the chosen language, and the remote preview's wasm only where it is used | P1 | S | open |
 | 5.15 | Every interface text behind translation keys, six languages (machine translated, human review later) | P1 | M | done (#235); human review open |
 | 5.16 | Proof of concept: the Remote tab in Tauri on Linux, Windows and Android against a Hub; Hub API calls through the Tauri HTTP plugin; mDNS discovery on Android; size served by the Hub measured | P1 | S | open |
-| 5.17 | Rust library for the device tools, also built as a command-line tool: discovery, USB (Hub and remote), firmware, Wi-Fi over USB, backup and restore, deploy and update, the Linux 6.18 install, the stock configuration import; ported from the Python tools one at a time, each tested on a Hub and a remote before its script is retired | P1 | L | open |
+| 5.17 | Rust library for the device tools, also built as a command-line tool: discovery, USB (Hub and remote), firmware, Wi-Fi over USB, backup and restore, deploy and update, the Linux 6.18 install, the stock configuration import; ported from the Python tools one at a time, each tested on a Hub and a remote before its script is retired | P1 | L | in progress (#370) |
 | 5.18 | iOS app in Tauri (needs an Apple developer account; until then the Hub's page on the home screen) | P2 | M | open |
 | 5.19 | Signing and distribution: Windows (SignPath Foundation, free for open-source projects), Android APKs on the releases, macOS unsigned with a guide until there is an Apple developer account | P1 | S | open |
 
@@ -296,3 +297,4 @@ state.
 | 0.3 | 2026-11-24 | Task 3.7 says that `device_command` covers commands from every source (web UI and API sends give no event today); tasks 4.10 and 6.14 added from the board |
 | 0.4 | 2026-11-24 | Task 2.14 (key layers) added with its pull request |
 | 0.5 | 2026-11-30 | Phase 5 after discussion #314: task 5.1 done (new app, Svelte 5, Tauri 2, Rust library for the device tools, `docs/UI_DESIGN.md`); tasks 5.2, 5.10 to 5.14 updated; tasks 5.16 to 5.19 added; 5.13 raised to P1 |
+| 0.6 | 2026-12-02 | Task 3.1 in progress: design proposal `docs/ACTIVITY_FSM_DESIGN.md` |

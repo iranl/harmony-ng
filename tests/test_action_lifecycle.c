@@ -13,6 +13,7 @@
 #include "../payload/source/orchestrator.h"
 #include "../payload/source/hub_events.h"
 #include "../payload/source/net_action.h"
+int g_log_level = 3; /* hub_log.h: every line, as before the levels */
 
 /* Mock device database */
 static cJSON *s_mock_device_root = NULL;
@@ -106,6 +107,15 @@ int ir_encode_harmony_keycode_toggle(const char *keycode, uint8_t repeats, int r
 }
 /* repeat parts of a press (ir_encoder.c): none here, a tap is one send */
 int ir_press_repeat_parts(const char *keycode, const uint8_t *blob, size_t blob_len, int press_min_repeats) {
+    (void)keycode; (void)blob; (void)blob_len; (void)press_min_repeats;
+    return 0;
+}
+int ir_blob_has_repeat_part(const uint8_t *blob, size_t blob_len) {
+    (void)blob;
+    (void)blob_len;
+    return 1;
+}
+int ir_press_waits_for_hold(const char *keycode, const uint8_t *blob, size_t blob_len, int press_min_repeats) {
     (void)keycode; (void)blob; (void)blob_len; (void)press_min_repeats;
     return 0;
 }

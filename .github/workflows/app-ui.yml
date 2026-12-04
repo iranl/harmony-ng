@@ -1,0 +1,48 @@
+name: App UI
+
+# The new Svelte app (roadmap task 5.2). Runs only when the app or this workflow changes.
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'app/ui/**'
+      - '.github/workflows/app-ui.yml'
+  pull_request:
+    branches: [ main ]
+    paths:
+      - 'app/ui/**'
+      - '.github/workflows/app-ui.yml'
+
+jobs:
+  test-app-ui:
+    name: App UI (Node 22)
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: app/ui
+    steps:
+      - uses: actions/checkout@v7
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: 'app/ui/package-lock.json'
+      - name: Install dependencies
+        run: npm ci
+      - name: Check formatting
+        run: npm run format:check
+      - name: Lint
+        run: npm run lint
+      - name: Type check
+        run: npm run check
+      - name: Component tests
+        run: npm test
+      - name: Build
+        run: npm run build
+      - name: Size budget
+        run: npm run size
+      - name: Install Playwright browser
+        run: npx playwright install --with-deps chromium
+      - name: End-to-end smoke test
+        run: npm run test:e2e

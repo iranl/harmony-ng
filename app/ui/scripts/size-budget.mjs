@@ -1,0 +1,89 @@
+#!/usr/bin/env node
+// Sums the gzip size of every file in dist/ and fails when the total exceeds the budget.
+// The budget and the offline rule come from docs/UI_DESIGN.md section 16.
+import { readdir, readFile } from 'node:fs/promises';
+import { join, relative } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { gzipSync } from 'node:zlib';
+
+const BUDGET_BYTES = 250 * 1024;
+const DIST_DIR = fileURLToPath(new URL('../dist/', import.meta.url));
+
+async function collectFiles(directory) {
+  const entries = await readdir(directory, { withFileTypes: true });
+  const files = [];
+
+  for (const entry of entries) {
+    const path = join(directory, entry.name);
+    if (entry.isDirectory()) {
+      files.push(...(await collectFiles(path)));
+    } else if (entry.isFile()) {
+      files.push(path);
+    }
+  }
+
+  return files;
+}
+
+function kibibytes(bytes) {
+  return (bytes / 1024).toFixed(1);
+}
+
+async function main() {
+  let paths;
+  try {
+    paths = await collectFiles(DIST_DIR);
+  } catch {
+    console.error('dist/ not found: run "npm run build" before the size budget check.');
+    process.exitCode = 1;
+    return;
+  }
+
+  if (paths.length === 0) {
+    console.error('dist/ is empty: run "npm run build" before the size budget check.');
+    process.exitCode = 1;
+    return;
+  }
+
+  const rows = [];
+  for (const path of paths.sort()) {
+    const contents = await readFile(path);
+    rows.push({
+      file: relative(DIST_DIR, path),
+      raw: contents.byteLength,
+      gzip: gzipSync(contents, { level: 9 }).byteLength,
+    });
+  }
+
+  const totalRaw = rows.reduce((sum, row) => sum + row.raw, 0);
+  const totalGzip = rows.reduce((sum, row) => sum + row.gzip, 0);
+  const fileWidth = Math.max('File'.length, ...rows.map((row) => row.file.length));
+  const rawWidth = Math.max('Raw'.length, ...rows.map((row) => kibibytes(row.raw).length));
+  const gzipWidth = Math.max('Gzip'.length, ...rows.map((row) => kibibytes(row.gzip).length));
+
+  console.log(
+    `${'File'.padEnd(fileWidth)}  ${'Raw'.padStart(rawWidth)}  ${'Gzip'.padStart(gzipWidth)}`,
+  );
+  for (const row of rows) {
+    console.log(
+      `${row.file.padEnd(fileWidth)}  ${kibibytes(row.raw).padStart(rawWidth)}  ${kibibytes(row.gzip).padStart(gzipWidth)}`,
+    );
+  }
+  console.log(
+    `${'Total'.padEnd(fileWidth)}  ${kibibytes(totalRaw).padStart(rawWidth)}  ${kibibytes(totalGzip).padStart(gzipWidth)}`,
+  );
+
+  if (totalGzip > BUDGET_BYTES) {
+    console.error(
+      `Over budget: ${kibibytes(totalGzip)} KiB gzipped, budget is ${kibibytes(BUDGET_BYTES)} KiB.`,
+    );
+    process.exitCode = 1;
+    return;
+  }
+
+  console.log(
+    `Within budget: ${kibibytes(totalGzip)} KiB of ${kibibytes(BUDGET_BYTES)} KiB gzipped.`,
+  );
+}
+
+await main();

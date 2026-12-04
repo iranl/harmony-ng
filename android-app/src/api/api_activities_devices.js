@@ -228,6 +228,15 @@ export class HarmonyClientActivitiesDevices extends HarmonyClientCore {
     return this.postJson('/api/activity-stop', {});
   }
 
+  /* Activity sleep timer (issue #338): the state, a start (minutes 1..240) or a cancel (0) */
+  async getSleepTimer() {
+    return this.request('/api/sleep-timer');
+  }
+
+  async setSleepTimer(minutes) {
+    return this.postJson('/api/sleep-timer', { minutes: Number(minutes) || 0 });
+  }
+
   async cancelActivity() {
     if (this.isWsConnected()) {
       try {
@@ -367,14 +376,17 @@ export class HarmonyClientActivitiesDevices extends HarmonyClientCore {
     return this.request('/api/bt-status');
   }
 
-  /* profile: 'keyboard' (default) or 'ps3' (the Hub pairs as the PS3's BD Remote Control) */
-  async setBtPairing(enable, name = '', targetDev = '', profile = 'keyboard') {
-    return this.postJson('/api/bt-pairing', {
+  /* profile: 'keyboard' (default) or 'ps3' (the Hub pairs as the PS3's BD Remote Control);
+     pages: what a keyboard host gets, of 'keyboard', 'media', 'mouse' (omitted: every page) */
+  async setBtPairing(enable, name = '', targetDev = '', profile = 'keyboard', pages = null) {
+    const body = {
       enable: enable ? 1 : 0,
       name: name || 'Harmony Keyboard',
       targetDev: targetDev || '',
       profile: profile || 'keyboard'
-    });
+    };
+    if (Array.isArray(pages) && profile !== 'ps3') body.pages = pages;
+    return this.postJson('/api/bt-pairing', body);
   }
 
   /* The code a host shows while it pairs (bt-status pin.state "waiting"), or cancel it */
@@ -386,8 +398,11 @@ export class HarmonyClientActivitiesDevices extends HarmonyClientCore {
     return this.postJson('/api/bt-pairing-pin', { cancel: true });
   }
 
-  async connectBt(bdaddr) {
-    return this.postJson('/api/bt-connect', { bdaddr });
+  /* pages (optional): what this keyboard host gets from now on (see setBtPairing) */
+  async connectBt(bdaddr, pages = null) {
+    const body = { bdaddr };
+    if (Array.isArray(pages)) body.pages = pages;
+    return this.postJson('/api/bt-connect', body);
   }
 
   async disconnectBt(bdaddr = '') {

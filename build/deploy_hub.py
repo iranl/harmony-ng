@@ -83,6 +83,14 @@ def get_file_md5(path: pathlib.Path) -> str:
     return h.hexdigest().lower()
 
 
+def get_file_sha256(path: pathlib.Path) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(65536), b""):
+            h.update(chunk)
+    return h.hexdigest().lower()
+
+
 def parse_space_reply(reply: str) -> tuple[int | None, int]:
     """Parse the "<avail> <total> <old>" reply of the free space check.
 
@@ -155,6 +163,7 @@ class HubDeployer:
         no_backup: bool = False,
         stage_remote_ota: bool = False,
         dev_btstack: bool = False,
+        skip_kernel_check: bool = False,
     ):
         self.hub_host = hub_host
         self.hub_user = hub_user
@@ -166,6 +175,7 @@ class HubDeployer:
         self.no_backup = no_backup
         self.stage_remote_ota = stage_remote_ota
         self.dev_btstack = dev_btstack
+        self.skip_kernel_check = skip_kernel_check
 
         self.deploy_failures: list[str] = []
         # the last wait_for_services() ended with polls that found no SSH connection
@@ -213,6 +223,36 @@ class HubDeployer:
                 if m is not None and m != ELF_MACHINE_MIPS:
                     wrong.append(f.name)
         return wrong
+
+    def find_kernel_images(self) -> tuple[pathlib.Path | None, pathlib.Path | None]:
+        """The local kernel (harmony-hub-flash.uImage) and root file system (harmony-hub-rootfs.sqfs),
+        both from one folder: kernel6/ of a release bundle, build/output/kernel6 of a checkout."""
+        folder = self.script_dir / "kernel6" if self.bundle_layout else self.repo_root / "build" / "output" / "kernel6"
+        flash_img, rootfs_img = folder / "harmony-hub-flash.uImage", folder / "harmony-hub-rootfs.sqfs"
+        return (flash_img, rootfs_img) if flash_img.is_file() and rootfs_img.is_file() else (None, None)
+
+    def find_install_kernel_tool(self) -> pathlib.Path | None:
+        """tools/install_kernel6.py of the bundle or of the checkout"""
+        tool = (self.script_dir if self.bundle_layout else self.repo_root) / "tools" / "install_kernel6.py"
+        return tool if tool.is_file() else None
+
+    def hub_system_differs(self, flash_img: pathlib.Path, rootfs_img: pathlib.Path) -> list[str] | None:
+        """What of the Hub's 6.18 system differs from the local images, read from the flash
+        partitions (install_kernel6.hub_images_cmd); None when it could not be read."""
+        import install_kernel6  # tools/ is on sys.path (ssh_hostkeys)
+        out = self.run_ssh(install_kernel6.hub_images_cmd(flash_img.stat().st_size, rootfs_img.stat().st_size)).stdout
+        marked, hub_k, hub_r = install_kernel6.parse_hub_images(out)
+        if not hub_k or not hub_r:
+            return None
+        local_k, local_r = get_file_sha256(flash_img), get_file_sha256(rootfs_img)
+        differs = []
+        if marked:
+            differs.append("a kernel write mark is set (a write did not finish, or one is to be retried)")
+        if hub_k != local_k:
+            differs.append(f"kernel: local {local_k[:12]}, Hub {hub_k[:12]}")
+        if hub_r != local_r:
+            differs.append(f"root file system: local {local_r[:12]}, Hub {hub_r[:12]}")
+        return differs
 
     def get_ssh_cmd(self, cmd_str: str) -> list[str]:
         cmd = [
@@ -620,10 +660,34 @@ class HubDeployer:
         # cannot start. tools/install_kernel6.py switches a Hub (and deploys after it).
         rel = self.run_ssh("uname -r").stdout.strip()
         if "harmony" not in rel:
-            print(f"[-] {self.hub_host} runs the stock kernel ({rel or 'no answer'}): this Harmony-NG needs the "
-                  "Linux 6.18 system. Nothing was changed. Switch the Hub with: python tools/install_kernel6.py "
-                  f"{self.hub_host}", file=sys.stderr)
-            return False
+            # always refused (also with --skip-kernel-check): these binaries do not start on it
+            install_tool = self.find_install_kernel_tool()
+            run_install = False
+            if install_tool and not self.dry_run:
+                try:
+                    reply = input(f"[?] {self.hub_host} runs the stock kernel ({rel or 'no answer'}). "
+                                  "Run install_kernel6.py now? [y/N] ")
+                    run_install = reply.strip().lower() in ("y", "yes")
+                except (EOFError, OSError):
+                    run_install = False
+            if run_install and install_tool:
+                cmd = [sys.executable, str(install_tool), self.hub_host, "--no-deploy"]
+                if self.ssh_key:
+                    cmd.extend(["--key", self.ssh_key])
+                print(f"[*] Running {install_tool.name}...")
+                ret = subprocess.call(cmd)
+                if ret != 0:
+                    print("[-] install_kernel6.py failed.", file=sys.stderr)
+                    return False
+                rel = self.run_ssh("uname -r").stdout.strip()
+                if "harmony" not in rel:
+                    print(f"[-] {self.hub_host} still runs stock kernel after install.", file=sys.stderr)
+                    return False
+            else:
+                print(f"[-] {self.hub_host} runs the stock kernel ({rel or 'no answer'}): this Harmony-NG needs the "
+                      "Linux 6.18 system. Nothing was changed. Switch the Hub with: python tools/install_kernel6.py "
+                      f"{self.hub_host}", file=sys.stderr)
+                return False
         # A deploy without one of them reported success and left the Hub without it
         missing = [] if self.webui_only else [b for b in REQUIRED_HUB_BINARIES if not (self.bin_dir / b).is_file()]
         if missing:
@@ -637,6 +701,44 @@ class HubDeployer:
             print(f"[-] Not built for the Hub (MIPS) in {self.bin_dir}: {', '.join(wrong)}. Nothing was changed.",
                   file=sys.stderr)
             return False
+
+        # The Hub's 6.18 system against the local images (same build or not; neither is called newer)
+        flash_img, rootfs_img = (None, None) if self.skip_kernel_check or self.webui_only else self.find_kernel_images()
+        if flash_img and rootfs_img:
+            mismatches = self.hub_system_differs(flash_img, rootfs_img)
+            if mismatches is None:
+                print("[!] The Hub's kernel and root file system could not be checked against "
+                      f"{flash_img.parent}: deploying without the check.")
+            elif mismatches:
+                if self.dry_run:
+                    print(f"    [dry-run] The Hub's 6.18 system differs from {flash_img.parent}: {'; '.join(mismatches)}")
+                else:
+                    print(f"[!] The Hub's 6.18 system differs from {flash_img.parent}: {'; '.join(mismatches)}")
+                    install_tool = self.find_install_kernel_tool()
+                    run_install = False
+                    if install_tool:
+                        try:
+                            reply = input(f"[?] Write these local images over the Hub's with {install_tool.name} "
+                                          "(the Hub restarts)? [y/N] ")
+                            run_install = reply.strip().lower() in ("y", "yes")
+                        except (EOFError, OSError):
+                            run_install = False
+                    if run_install and install_tool:
+                        cmd = [sys.executable, str(install_tool), self.hub_host, "--no-deploy",
+                               "--files", str(flash_img.parent)]
+                        if self.ssh_key:
+                            cmd.extend(["--key", self.ssh_key])
+                        print(f"[*] Running {install_tool.name}...")
+                        ret = subprocess.call(cmd)
+                        if ret != 0:
+                            print("[-] install_kernel6.py failed.", file=sys.stderr)
+                            return False
+                    else:
+                        tool_path = str(install_tool) if install_tool else "tools/install_kernel6.py"
+                        print(f"[-] Deployment cancelled: nothing was changed. To write the local images: python "
+                              f"{tool_path} {self.hub_host} --files {flash_img.parent}. To deploy on the Hub's "
+                              "system as it is: --skip-kernel-check.", file=sys.stderr)
+                        return False
 
         # If stock BusyBox lacks df, stage local BusyBox in RAM (/tmp)
         # so free space checks and tools work before /cache/bin/busybox is deployed.
@@ -1102,6 +1204,9 @@ def main() -> None:
     parser.add_argument("--no-backup", action="store_true", help="Skip pre-deployment backup")
     parser.add_argument("--stage-remote-ota", action="store_true", help="Stage local remote_ui.ota.gz into Hub /tmp/remote_ui.ota.gz (RAM tmpfs) for offline testing")
     parser.add_argument("--dev-btstack", action="store_true", help="Install the hub_btstack dev build with BTstack info logs (build/output/hub_btstack_dev) instead of the release build")
+    parser.add_argument("--skip-kernel-check", action="store_true",
+                        help="Do not compare the Hub's kernel and root file system with the local images "
+                             "(a stock-kernel Hub is still refused)")
     ssh_hostkeys.add_reset_option(parser, "the Hub")
 
     args = parser.parse_args()
@@ -1134,6 +1239,7 @@ def main() -> None:
         no_backup=args.no_backup,
         stage_remote_ota=args.stage_remote_ota,
         dev_btstack=args.dev_btstack,
+        skip_kernel_check=args.skip_kernel_check,
     )
     success = deployer.deploy()
     sys.exit(0 if success else 1)

@@ -263,7 +263,7 @@ export class HarmonyAppHarmonySearch extends HarmonyAppBluetooth {
               if (!cmd || !cmd.pronto) return;
               btn.textContent = '...';
               try {
-                await this.client.sendDirectPronto(cmd.pronto, 7, 1);
+                await this.client.sendDirectPronto(cmd.pronto, 7);
                 btn.textContent = '✓';
                 setTimeout(() => { btn.textContent = `▶ ${t('test')}`; }, 1000);
               } catch (err) {
@@ -317,11 +317,18 @@ export class HarmonyAppHarmonySearch extends HarmonyAppBluetooth {
         })).filter(c => c.raw);
 
         let ok = false;
+        let res = null;
         try {
-          const res = await this.client.saveBatchCommands(targetDevId, cmdPayloads);
+          res = await this.client.saveBatchCommands(targetDevId, cmdPayloads);
           if (res && res.ok) ok = true;
         } catch {
           ok = false;
+        }
+        // devices.json would be too large, or part was saved: one at a time would only store what
+        // still fits and then fail
+        if (!ok && res && (res.status === 413 || res.count > 0)) {
+          if (res.count > 0) await this.refreshData();
+          throw new Error(res.error || t('hub_did_not_save_cmds'));
         }
 
         if (!ok) {

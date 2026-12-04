@@ -34,11 +34,15 @@ int rf_send_frame(rf_frame_t *frame) { (void)frame; return 0; }
 void rf_send_activity_start(const char *act_id) { (void)act_id; }
 void rf_send_help_request(const char *act_id) { (void)act_id; }
 void rf_send_help_answer(const char *dev_id, bool on) { (void)dev_id; (void)on; }
+void rf_send_sleep_request(const char *act_id, uint16_t minutes) { (void)act_id; (void)minutes; }
 void rf_send_full_sync_request(void) {}
 void rf_send_screen_button_press(const char *act_id, uint8_t btn_idx, const char *label) {
     (void)act_id; (void)btn_idx; (void)label;
 }
 void rf_send_button_event(uint16_t key_code, int value) { (void)key_code; (void)value; }
+void remote_key_tap(uint16_t rf_code) { (void)rf_code; }
+bool remote_key_down(uint16_t rf_code) { (void)rf_code; return false; }
+void remote_key_up(uint16_t rf_code) { (void)rf_code; }
 void rf_send_sync_query(void) {}
 void rf_start_pairing(void) {}
 void rf_stop_pairing(void) {}

@@ -107,6 +107,8 @@ static int count_lines_with(const char *log, const char *needle) {
 }
 
 int main(void) {
+    /* the BUTTON_PRESS lines this test counts are developer-level lines (hub_log.h) */
+    g_log_level = LOG_LEVEL_DEV;
     /* hub_rf logs to stdout: keep it in a file to read the lines back */
     char log_path[] = "/tmp/rfkeycntXXXXXX";
     int log_fd = mkstemp(log_path);
@@ -308,6 +310,47 @@ int main(void) {
           "slot 2 totals: 270 numbered frames, 5 lost = 1 press + 0 release + 4 other");
     rf_build_status_json(stable_after, sizeof(stable_after), RF_STATUS_STABLE_ONLY);
     CHECK(strcmp(stable_before, stable_after) == 0, "key frames and lost ones are not a status change: no push per key");
+
+    /* 12. At the default level a key prints no line; a lost key frame still does */
+    g_log_level = LOG_LEVEL_INFO;
+    int presses = count_lines_with(read_log(log_path), "[*] BUTTON_PRESS: ");
+    int gaps = count_lines_with(s_log, "[!] RF key events lost: slot 3,");
+    key(3, 10, K_RIGHT, PRESS);
+    key(3, 10, K_RIGHT, RELEASE);
+    key(3, 14, K_RIGHT, PRESS);
+    log = read_log(log_path);
+    CHECK(count_lines_with(log, "[*] BUTTON_PRESS: ") == presses, "default level: no BUTTON_PRESS line (%d new)",
+          count_lines_with(log, "[*] BUTTON_PRESS: ") - presses);
+    CHECK(count_lines_with(log, "[!] RF key events lost: slot 3,") == gaps + 1,
+          "default level: the lost key line is still printed");
+
+    /* The gesture screen (rf_proto.h RF_CAP_GESTURES, bit 0x02 of VERSION_REPORT payload[5]): the slot says
+     * whether its remote has it, an older remote's report (no such byte, 0) says no; the keys of
+     * the screen get the stock names */
+    {
+        const uint8_t ver2[6] = {4, 1, 0, 7, 0x07, RF_CAP_GESTURES >> 8};
+        frame_from(3, RF_MSG_VERSION_REPORT, ver2, sizeof(ver2));
+        char body[8192];
+        cJSON *js = rf_build_status_json(body, sizeof(body), RF_STATUS_STABLE_ONLY) > 0 ? cJSON_Parse(body) : NULL;
+        const cJSON *sl = cJSON_GetObjectItem(js, "slots");
+        CHECK(cJSON_IsTrue(cJSON_GetObjectItem(cJSON_GetArrayItem(sl, 2), "gestures")), "a remote reporting RF_CAP_GESTURES: gestures true");
+        CHECK(cJSON_IsFalse(cJSON_GetObjectItem(cJSON_GetArrayItem(sl, 0), "gestures")), "a remote without the byte: gestures false");
+        cJSON_Delete(js);
+        char vj[320];
+        CHECK(rf_state_version_json(3, vj, sizeof(vj)) > 0 && strstr(vj, "\"caps\":519"), "the version file keeps both bytes as one caps (0x0207): %s", vj);
+        g_log_level = LOG_LEVEL_DEV; /* the key lines are printed at the developer level */
+        key(3, 1, RF_KEY_SWIPE_UP, PRESS);
+        key(3, 2, RF_KEY_SWIPE_UP, RELEASE);
+        key(3, 3, RF_KEY_TAP, PRESS);
+        const char *lg = read_log(log_path);
+        CHECK(strstr(lg, "code=0x0FF6 state=press name=SwipeUp") && strstr(lg, "code=0x0FFA state=press name=Tap"),
+              "the gesture keys are named SwipeUp .. Tap");
+        frame_from(3, RF_MSG_VERSION_REPORT, ver2, 5); /* the same remote rolled back: no byte */
+        js = rf_build_status_json(body, sizeof(body), RF_STATUS_STABLE_ONLY) > 0 ? cJSON_Parse(body) : NULL;
+        CHECK(cJSON_IsFalse(cJSON_GetObjectItem(cJSON_GetArrayItem(cJSON_GetObjectItem(js, "slots"), 2), "gestures")),
+              "a later report without the byte: gestures false again");
+        cJSON_Delete(js);
+    }
 
     unlink(log_path);
     if (s_failures) {

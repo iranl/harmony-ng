@@ -1,6 +1,7 @@
 import { HarmonyClient } from '../api.js';
 import { getSavedHubs, saveHub, deleteHub, getActiveHub, setActiveHubId } from '../storage.js';
 import { RemoteEngine } from '../remote-engine.js';
+import { bindBtPagesToProfile } from './bt_pages_ui.js';
 import {
   getHarmonyManufacturers,
   searchHarmonyManufacturers,
@@ -62,7 +63,9 @@ export class HarmonyAppEventsActions extends HarmonyAppEventsNav {
       const stat = document.getElementById('pasteStatus');
       if (stat) stat.textContent = t('blasting_pronto_code');
       try {
-        await this.client.blastPronto(hex, devId);
+        /* as a tap of a saved command of that device: its pressMinRepeats (none: 3) and its IR port (none: all) */
+        const dev = (this.inventory?.devices || []).find(d => String(d.id) === String(devId));
+        await this.client.blastPronto(hex, devId, dev?.controlPort || 7, dev?.pressMinRepeats);
         if (stat) stat.innerHTML = `<span style="color:var(--success)">✓ ${t('blasted_successfully')}</span>`;
       } catch (err) {
         if (stat) stat.innerHTML = `<span style="color:var(--danger)">${tfHtml('error_msg', { error: err.message })}</span>`;
@@ -196,6 +199,8 @@ export class HarmonyAppEventsActions extends HarmonyAppEventsNav {
     // IR Wizard Actions
     document.getElementById('irdbSource')?.addEventListener('change', (e) => {
       const src = e.target.value;
+      const pathInp = document.getElementById('irdbPath');
+      if (pathInp) pathInp.dataset.source = src;
       const harmonyPanel = document.getElementById('harmonySearchPanel');
       const legacyPanel = document.getElementById('legacyDbSearchPanel');
       if (harmonyPanel && legacyPanel) {
@@ -235,6 +240,7 @@ export class HarmonyAppEventsActions extends HarmonyAppEventsNav {
 
     // Bluetooth View Actions
     document.getElementById('btPairToggleBtn')?.addEventListener('click', () => this.toggleBtPairing());
+    bindBtPagesToProfile(document.getElementById('btPairProfile'), document.getElementById('btPairPages'));
     document.getElementById('btPinSendBtn')?.addEventListener('click', () => this.sendBtPairingPin(false));
     document.getElementById('btPinCancelBtn')?.addEventListener('click', () => this.sendBtPairingPin(true));
     document.getElementById('btPinInput')?.addEventListener('keydown', (e) => { if (e.key === 'Enter') this.sendBtPairingPin(false); });
@@ -312,6 +318,7 @@ export class HarmonyAppEventsActions extends HarmonyAppEventsNav {
     document.getElementById('b25ActionType')?.addEventListener('change', () => this.toggleB25ActionFields());
     document.getElementById('b25ApplyBtn')?.addEventListener('click', () => this.applyB25Mapping());
     document.getElementById('b25ClearBtn')?.addEventListener('click', () => this.clearB25Mapping());
+    document.getElementById('b25ClearMapBtn')?.addEventListener('click', () => this.clearAllB25Mappings());
     document.getElementById('b25SaveAllBtn')?.addEventListener('click', () => this.saveAllB25Mappings());
     document.getElementById('b25RunPresetBtn')?.addEventListener('click', () => this.autoMapB25Preset());
     document.getElementById('b25ScanBtn')?.addEventListener('click', () => this.scanB25Remote());
@@ -353,6 +360,7 @@ export class HarmonyAppEventsActions extends HarmonyAppEventsNav {
     document.getElementById('remoteTargetDevice')?.addEventListener('change', () => this.updateRemoteCommandDropdown());
     document.getElementById('remoteApplyBtn')?.addEventListener('click', () => this.applyRemoteMapping());
     document.getElementById('remoteClearBtn')?.addEventListener('click', () => this.clearRemoteMapping());
+    document.getElementById('remoteClearMapBtn')?.addEventListener('click', () => this.clearAllRemoteMappings());
     document.getElementById('remoteSaveAllBtn')?.addEventListener('click', () => this.saveAllRemoteMappings());
     document.getElementById('remotePushRemoteBtn')?.addEventListener('click', () => this.pushRemoteConfiguration());
     document.getElementById('remoteRunPresetBtn')?.addEventListener('click', () => this.autoMapRemotePreset());

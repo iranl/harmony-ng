@@ -12,12 +12,16 @@ webui_node_test test_frontend_auth.mjs
 webui_node_test test_frontend_connection.mjs
 webui_node_test test_webui_keymap_load.mjs
 webui_node_test test_webui_numpad.mjs
+webui_node_test test_webui_gestures.mjs
 webui_node_test test_webui_command_port.mjs
+webui_node_test test_webui_test_blast_repeats.mjs
 webui_node_test test_webui_blaster_assignment.mjs
 webui_node_test test_webui_combined_device.mjs
 webui_node_test test_webui_device_templates.mjs
 # RF remote page: auto-map wiring and aliases, no device scope for a remote without a screen
 webui_node_test test_webui_remote_slots.mjs
+# Sleep timer next to Power Off: durations, time left, cancel, the sleep_timer event (issue #338)
+webui_node_test test_webui_sleep_timer.mjs
 webui_node_test test_frontend_b25.mjs
 webui_node_test test_webui_dead_routes.mjs
 # Every Hub path the two UIs call has a handler in payload/source
@@ -36,3 +40,5 @@ webui_node_test test_webui_update_banner.mjs
 webui_node_test test_webui_plugin_fields.mjs
 # Device setup page: the Bluetooth pairing poll follows pairing mode, the PIN prompt asks again on a bad entry
 webui_node_test test_webui_bt_pair_poll.mjs
+# Virtual remote editor: drag a button onto another slot to swap or move it
+webui_node_test test_webui_remote_drag.mjs
