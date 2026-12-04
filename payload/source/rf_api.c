@@ -963,7 +963,7 @@ void *api_server_worker(void *arg) {
                      * (migrate it over USB first with tools/install_remote_kernel6.py). */
                     char res[320];
                     int rlen = snprintf(res, sizeof(res),
-                        "HTTP/1.1 409 Conflict\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{\"status\":\"needs_kernel6\",\"slot\":%d,\"error\":\"This remote is not on the Linux 6.18 system: update it over USB first, then it can be updated over RF\",\"ok\":false}", slot);
+                        "HTTP/1.1 409 Conflict\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{\"status\":\"needs_kernel6\",\"slot\":%d,\"error\":\"This remote is not on the Linux 6.18 system: switch it over USB first (tools/install_remote_kernel6.py), then it can be updated over RF\",\"ok\":false}", slot);
                     write(cli, res, rlen);
                 } else {
                     int started = 0;

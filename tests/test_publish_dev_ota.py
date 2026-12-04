@@ -296,6 +296,11 @@ class Publish(unittest.TestCase):
         m = json.loads((self.d / "out" / "pr" / "317" / "manifest.json").read_text())
         self.assertEqual(m["platform"], "v4-time64")
         self.assertNotIn("platform", m["files"])
+        # the index entry and build.json name it too: a Hub lists only the builds of its platform
+        idx = json.loads((self.d / "out" / "index.json").read_text())
+        self.assertEqual([b["platform"] for b in idx["builds"]], ["v4-time64"])
+        b = json.loads((self.d / "out" / "pr" / "317" / "build.json").read_text())
+        self.assertEqual(b["platform"], "v4-time64")
 
     def test_unknown_or_missing_platform_refused(self):
         r = self.publish(art=self.artifact("4.0.0.58", extra={"platform": b"v5\n"}), check=False)

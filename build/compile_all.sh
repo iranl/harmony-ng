@@ -126,9 +126,10 @@ platform_of() {
         echo v4
     fi
 }
-# The MIPS build's platform (build/output/platform): not for the 2017.05 rescue hub_util, which is
-# not in the OTA bundle
-if [ -n "${CC:-}" ] && [ "$TC_VER" != "2017.05" ]; then
+# The MIPS build's platform ($OUT/platform), for every toolchain: a 2017.05 build into
+# build/output must not leave a v4-time64 there (deploy_hub.py trusts it). The static rescue
+# hub_util has its own $OUT.
+if [ -n "${CC:-}" ]; then
     platform_of "$CC" > "$OUT/platform"
     echo "[-] Platform: $(cat "$OUT/platform")"
 fi
@@ -307,6 +308,10 @@ build_remote() {
     # the remote image's platform (scripts/publish_ota.py refuses a Hub and remote that disagree)
     mkdir -p "$OUT/remote"
     platform_of "$ARM_CC" > "$OUT/remote/platform"
+    # next to the binaries for remote/deploy_remote.py and setup_remote.py (a release bundle has
+    # it in bin/ with the rest of build/output/remote)
+    mkdir -p "$REPO_ROOT/remote/bin"
+    cp -f "$OUT/remote/platform" "$REPO_ROOT/remote/bin/platform"
 
     mkdir -p "$REPO_ROOT/remote/bin" "$REPO_ROOT/build/output/remote"
     if [ ! -f "$REPO_ROOT/remote/bin/busybox" ]; then

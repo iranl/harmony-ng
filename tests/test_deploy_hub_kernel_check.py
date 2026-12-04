@@ -171,6 +171,23 @@ class DeployHubKernelFreshnessCheck(unittest.TestCase):
         self.assertFalse(ok)
         self.assertIn("platform v4 but the binaries here are for v4-time64", out)
 
+    def test_dry_run_reports_the_platform_refusal(self):
+        d = self.make_deployer(release="6.18.65-harmony", skip_kernel_check=True, dry_run=True)
+        d.local_platform = lambda: "v4-time64"
+        ok, out = self.run_deploy(d)
+        self.assertFalse(ok)
+        self.assertIn("platform v4 but the binaries here are for v4-time64", out)
+
+    def test_unreadable_hub_platform_refused(self):
+        # an SSH failure is not taken as v4: the message says what happened
+        d = self.make_deployer(release="6.18.65-harmony", skip_kernel_check=True)
+        ssh = d.run_ssh
+        d.run_ssh = lambda cmd: (subprocess.CompletedProcess(cmd, 255, "", "timeout") if "harmony/platform" in cmd
+                                 else ssh(cmd))
+        ok, out = self.run_deploy(d)
+        self.assertFalse(ok)
+        self.assertIn("platform could not be read", out)
+
     def test_binaries_without_a_platform_refused(self):
         d = self.make_deployer(release="6.18.65-harmony")
         d.local_platform = lambda: ""

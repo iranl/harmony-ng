@@ -756,17 +756,26 @@ class HubDeployer:
         # By here any matching Linux 6.18 system images offered above have been written and the
         # Hub is back on them. No flag skips this (--skip-kernel-check does not): a deploy of the
         # other platform leaves the Hub with programs its C library cannot run.
-        if not self.webui_only and not self.dry_run:
+        # A dry run checks it too (it only reads): it reports what the real run would refuse.
+        if not self.webui_only:
             local_pf = self.local_platform()
-            hub_pf = (self.run_ssh("cat /rom/etc/harmony/platform 2>/dev/null").stdout or "").strip() or "v4"
             if not local_pf:
                 print("[-] The binaries here name no platform (bin/platform, or build/output/platform from "
                       "build/compile_all.sh): rebuild them. Nothing was changed.", file=sys.stderr)
                 return False
+            # no file: a root file system from before the marker, v4
+            res = self.run_ssh("if [ -f /rom/etc/harmony/platform ]; then cat /rom/etc/harmony/platform; "
+                               "else echo v4; fi")
+            if res.returncode != 0:
+                print(f"[-] The Hub's platform could not be read over SSH ({(res.stderr or '').strip() or 'no answer'})."
+                      " Nothing was changed.", file=sys.stderr)
+                return False
+            hub_pf = (res.stdout or "").strip() or "v4"
             if local_pf != hub_pf:
+                files = "kernel6" if self.bundle_layout else "build/output/kernel6"
                 print(f"[-] The Hub runs platform {hub_pf} but the binaries here are for {local_pf}. Deploying "
                       "them would leave the Hub with programs its C library cannot run. Write the matching "
-                      "Linux 6.18 system first (tools/install_kernel6.py --files build/output/kernel6), then "
+                      f"Linux 6.18 system first (tools/install_kernel6.py --files {files}), then "
                       "deploy again. Nothing was changed.", file=sys.stderr)
                 return False
 

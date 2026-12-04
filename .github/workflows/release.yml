@@ -178,8 +178,15 @@ jobs:
           chmod +x build/*.sh
           ./build/compile_all.sh remote
           ./build/build_busybox.sh arm
+          # static BusyBox for remotes on the stock kernel (remote/deploy_remote.py installs it
+          # there, for tools/install_remote_kernel6.py): the 64-bit time build needs Linux 6.18
+          curl -fsSL -o "$RUNNER_TEMP/toolchain2017.tar.bz2" "https://toolchains.bootlin.com/downloads/releases/toolchains/armv5-eabi/tarballs/armv5-eabi--uclibc--stable-2017.05-toolchains-1-1.tar.bz2"
+          echo "9afe6d92b2fdb5eee75c90f776374d19aa1203d5679651b289a4030dc9982036  $RUNNER_TEMP/toolchain2017.tar.bz2" | sha256sum -c -
+          [ -d build/toolchains/armv5-eabi--uclibc--stable ] || tar -xjf "$RUNNER_TEMP/toolchain2017.tar.bz2" -C build/toolchains/
+          TOOLCHAIN_VER=2017.05 ./build/build_busybox.sh arm
           mkdir -p build/output/remote
           [ -f remote/bin/busybox ] && cp -f remote/bin/busybox build/output/remote/ || true
+          cp -f remote/bin/busybox_stock build/output/remote/busybox_stock
           [ -f remote/bin/dropbearmulti_musl ] && cp -f remote/bin/dropbearmulti_musl build/output/remote/ || true
           [ -f remote/b64dec_tiny ] && cp -f remote/b64dec_tiny build/output/remote/ || true
           if [ -f build/output/remote/dropbearmulti_musl ]; then
@@ -187,9 +194,8 @@ jobs:
               cp -f build/output/remote/dropbearmulti_musl "build/output/remote/$link"
             done
           fi
-          if [ -f build/output/remote/busybox ]; then
-            cp -f build/output/remote/busybox build/output/remote/mknod
-          fi
+          # /data/mknod: the stock-kernel BusyBox, which runs on both kernels
+          cp -f build/output/remote/busybox_stock build/output/remote/mknod
           (cd build/output/remote && gzip -c -9 remote_ui > remote_ui.gz)
           ls -lh build/output/remote
       - name: Archive Remote Binaries

@@ -200,8 +200,13 @@ build_arm() {
     make -j"$(nproc)" CROSS_COMPILE="$CROSS" busybox
     "${CROSS}strip" busybox
 
-    cp busybox "$REPO_ROOT/remote/bin/busybox"
-    echo "[+] ARM BusyBox built: $REPO_ROOT/remote/bin/busybox ($(ls -lh "$REPO_ROOT/remote/bin/busybox" | awk '{print $5}'))"
+    # TOOLCHAIN_VER=2017.05 (32-bit time): busybox_stock, the one that runs on the stock 2.6.37
+    # kernel (deploy_remote.py and setup_remote.py install it as /data/busybox there, for
+    # tools/install_remote_kernel6.py). The 2026.08-1 build (64-bit time) needs Linux 6.18.
+    dest="$REPO_ROOT/remote/bin/busybox"
+    [ "${TOOLCHAIN_VER:-}" = "2017.05" ] && dest="$REPO_ROOT/remote/bin/busybox_stock"
+    cp busybox "$dest"
+    echo "[+] ARM BusyBox built: $dest ($(ls -lh "$dest" | awk '{print $5}'))"
 }
 
 case "$TARGET" in

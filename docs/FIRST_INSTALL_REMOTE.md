@@ -154,6 +154,13 @@ The script:
 4. Disables the stock `luadraws` runtime to free `/dev/fb0` and `/dev/rfspi`, and deletes the stock `/data/resources/ActivityList.json`.
 5. Starts `remote_ui` with immediate vector graphics rendering. It restarts `remote_ui` without a reboot; it reboots the remote only with `--reboot`, or when an old process still holds the hardware watchdog.
 
+**A remote on the stock kernel (2.6.37).** This runtime is built for the Linux 6.18 system (64-bit time,
+`bin/platform` is `v4-time64`): `remote_ui`, `remote_sync` and the build's BusyBox do not run on the stock
+kernel. On such a remote `deploy_remote.py` (and step 2 of `setup_remote.py`) installs only the SSH
+programs, the scripts and `busybox_stock` (static, for the stock kernel) as `/data/busybox`, and leaves the
+running UI as it is. Then switch the remote with `python tools/install_remote_kernel6.py` (section 8) and run
+`deploy_remote.py` again for `remote_ui`.
+
 Other options: `--key <file>` (the SSH private key; default: the file named by `$SSH_KEY`, else the newest `~/.ssh/harmony_owner_*` key), `--user`, `--no-sync` (does not ask for a full configuration sync from the Hub after the start) and `--no-screen` (no-screen mode, for a remote with a broken screen).
 
 ---

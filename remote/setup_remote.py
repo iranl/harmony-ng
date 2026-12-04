@@ -320,8 +320,13 @@ def forget_remote_host_key() -> None:
 
 
 def find_local_arm_busybox() -> pathlib.Path | None:
-    """The project's static ARM BusyBox: build/build_busybox.sh arm, or bin/ of the remote release bundle."""
+    """The project's static ARM BusyBox: build/build_busybox.sh arm, or bin/ of the remote release bundle.
+    busybox_stock (2017.05, 32-bit time) first: it runs on the stock 2.6.37 kernel, the build's
+    busybox (64-bit time) does not."""
     for cand in (
+        REPO_DIR / "remote" / "bin" / "busybox_stock",
+        REPO_DIR / "bin" / "busybox_stock",
+        SCRIPT_DIR / "bin" / "busybox_stock",
         REPO_DIR / "remote" / "bin" / "busybox",
         REPO_DIR / "bin" / "busybox",
         SCRIPT_DIR / "bin" / "busybox",
@@ -904,6 +909,28 @@ def step2_install_permanent_ssh(pub_path: pathlib.Path, no_screen: bool = False,
         SCRIPT_DIR / "bin",
     ])
     binaries = ["remote_ui", "remote_sync", "scp", "dropbearkey"]
+    # remote_ui and remote_sync built for 64-bit time (platform v4-time64, or no platform file) do
+    # not run on the stock 2.6.37 kernel: then only what the switch to the Linux 6.18 system needs
+    # (tools/install_remote_kernel6.py), with a BusyBox for this kernel as /data/busybox
+    try:
+        platform = (bin_dir / "platform").read_text(encoding="utf-8").strip()
+    except OSError:
+        platform = ""
+    release = subprocess.run(["ssh"] + ssh_opts + [target, "uname -r"], capture_output=True, text=True).stdout.strip()
+    major = release.split(".")[0]
+    if major.isdigit() and int(major) < 5 and platform != "v4":
+        binaries = ["scp", "dropbearkey"]
+        print(f"[!] The remote runs the stock kernel {release}: this runtime is built for the Linux 6.18 system and "
+              "cannot run there. remote_ui and remote_sync are not installed; run tools/install_remote_kernel6.py "
+              "next, then remote/deploy_remote.py.")
+        stock_bb = bin_dir / "busybox_stock"
+        if stock_bb.is_file():
+            print("    -> busybox (for the stock kernel)")
+            subprocess.run(["scp"] + scp_opts + [str(stock_bb), f"{target}:/data/busybox"],
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+        else:
+            print(f"[-] Warning: {stock_bb} not found (TOOLCHAIN_VER=2017.05 ./build/build_busybox.sh arm): "
+                  "tools/install_remote_kernel6.py needs it as /data/busybox.")
     print("[*] Uploading ARM runtime binaries to /data/...")
     for b in binaries:
         src = bin_dir / b
@@ -964,7 +991,7 @@ def step2_install_permanent_ssh(pub_path: pathlib.Path, no_screen: bool = False,
     print("[*] Finalizing permissions and starting remote supervisor...")
     post_cmds = (
         "sed -i 's/\r$//' /etc/init.d/rcS.local /data/*.sh 2>/dev/null || true; "
-        "chmod 755 /data/remote_* /data/init.sh /data/safe_reboot.sh /data/dropbear* /data/scp /etc/init.d/rcS.local 2>/dev/null || true; "
+        "chmod 755 /data/remote_* /data/init.sh /data/safe_reboot.sh /data/dropbear* /data/scp /data/busybox /etc/init.d/rcS.local 2>/dev/null || true; "
         "chmod -x /usr/bin/usbhid /usr/bin/watchdog 2>/dev/null || true; "
         "ln -sf /data/remote_sync /data/sync 2>/dev/null || true; "
         "ln -sf /data/remote_sync /usr/bin/sync 2>/dev/null || true; "

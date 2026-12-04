@@ -364,7 +364,7 @@ def publish(args, current: Path, out: Path) -> dict:
         url = channel_url(kind, args.pr, args.branch, args.repository)
         (dest / "release.json").write_text(json.dumps({"version": version, "ota_installable": True, "channel": kind,
                                                        "release_url": url}, indent=2) + "\n", encoding="utf-8")
-        (dest / "build.json").write_text(json.dumps(dict(dev, version=version, platform=PLATFORM), indent=2) + "\n",
+        (dest / "build.json").write_text(json.dumps(dict(dev, version=version, platform=platform), indent=2) + "\n",
                                          encoding="utf-8")
         size = folder_size(dest)
         if size > MAX_BUILD_BYTES:
@@ -373,7 +373,7 @@ def publish(args, current: Path, out: Path) -> dict:
         entry = {"kind": kind, "channel": args.channel, "pr": int(args.pr) if kind == "pr" else None,
                  "branch": args.branch if kind == "branch" else None, "folder": folder,
                  "title": re.sub(r"[\x00-\x1f\x7f]", "", args.title or "")[:200], "version": version, "sha": sha,
-                 "run": int(args.run), "built_at": built_at, "platform": PLATFORM, "size": size}
+                 "run": int(args.run), "built_at": built_at, "platform": platform, "size": size}
         open_prs = read_list(args.open_prs, int) if args.open_prs else None
         branches = read_list(args.branches, str) if args.branches else None
         # fail closed: a listing that failed must never sweep every build

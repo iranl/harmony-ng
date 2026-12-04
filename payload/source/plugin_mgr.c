@@ -579,6 +579,13 @@ static int platform_ok(const char *p) {
     return strcmp(p, HARMONY_OTA_PLATFORM) == 0 || strcmp(p, "any") == 0;
 }
 
+int plugin_mgr_platform_ok(const cJSON *entry, char *err_msg, size_t err_msg_sz) {
+    if (platform_ok(manifest_platform(entry))) return 0;
+    if (err_msg) snprintf(err_msg, err_msg_sz, "This plugin is built for platform %.20s but this Hub runs %s",
+                          manifest_platform(entry), HARMONY_OTA_PLATFORM);
+    return -1;
+}
+
 /* The platform a plugin directory's manifest declares, read from disk; v4 when absent. */
 static void plugin_dir_platform(const char *plug_dir, char *out, size_t out_sz) {
     snprintf(out, out_sz, "v4");
@@ -1200,6 +1207,10 @@ void plugin_mgr_watchdog_tick(void) {
         if (de->d_name[0] == '.') continue;
         if (!is_safe_plugin_id(de->d_name)) continue;
         if (!is_plugin_enabled(de->d_name) || is_stopped_by_request(de->d_name)) continue;
+        char pdir[256], pf[32];
+        snprintf(pdir, sizeof(pdir), "%s/%s", HARMONY_PLUGINS_DIR, de->d_name);
+        plugin_dir_platform(pdir, pf, sizeof(pf));
+        if (!platform_ok(pf)) continue; /* needs an update; the installed list says so */
         int slot = wd_slot(de->d_name);
         if (plugin_mgr_is_running(de->d_name)) {
             /* ran a whole watchdog period: no longer counted as crashing */
@@ -1263,6 +1274,10 @@ cJSON *plugin_mgr_get_installed_json(void) {
         cJSON_AddBoolToObject(p_obj, "running", running);
         cJSON_AddBoolToObject(p_obj, "stopped", is_stopped_by_request(de->d_name));
         cJSON_AddNumberToObject(p_obj, "restarts", wd_restarts(de->d_name));
+        char why[128];
+        int compatible = plugin_mgr_platform_ok(manifest, why, sizeof(why)) == 0;
+        cJSON_AddBoolToObject(p_obj, "compatible", compatible);   /* false: not started, update it */
+        if (!compatible) cJSON_AddStringToObject(p_obj, "incompatible_reason", why);
         if (running) cJSON_AddNumberToObject(p_obj, "pid", (double)pid);
 
         cJSON *dev_def = cJSON_GetObjectItemCaseSensitive(manifest, "device_definition");
@@ -1303,13 +1318,15 @@ int plugin_mgr_version_ok(const cJSON *entry, char *err_msg, size_t err_msg_sz) 
     return -1;
 }
 
-/* A release block of a repository entry: {"version", "download_url", "sha256"[, "min_harmony_version"]} */
+/* A release block of a repository entry: {"version", "download_url", "sha256"[, "min_harmony_version",
+ * "platform"]}, for this Hub's version and platform (no "platform": v4) */
 static int release_block_ok(const cJSON *r) {
     const cJSON *v = cJSON_GetObjectItemCaseSensitive(r, "version");
     const cJSON *u = cJSON_GetObjectItemCaseSensitive(r, "download_url");
     const cJSON *h = cJSON_GetObjectItemCaseSensitive(r, "sha256");
     return cJSON_IsObject(r) && cJSON_IsString(v) && cJSON_IsString(u) && is_safe_url(u->valuestring) &&
-           cJSON_IsString(h) && strlen(h->valuestring) == 64 && plugin_mgr_version_ok(r, NULL, 0) == 0;
+           cJSON_IsString(h) && strlen(h->valuestring) == 64 && plugin_mgr_version_ok(r, NULL, 0) == 0 &&
+           plugin_mgr_platform_ok(r, NULL, 0) == 0;
 }
 
 /* The top level of a repository entry is the release every Hub can run: Hubs that do not know
@@ -1333,10 +1350,12 @@ static void apply_next_release(cJSON *e) {
         }
     }
     const cJSON *cur = cJSON_GetObjectItemCaseSensitive(e, "version");
-    if (best && (plugin_mgr_version_ok(e, NULL, 0) != 0 || !cJSON_IsString(cur) ||
+    if (best && (plugin_mgr_version_ok(e, NULL, 0) != 0 || plugin_mgr_platform_ok(e, NULL, 0) != 0 ||
+                 !cJSON_IsString(cur) ||
                  harmony_version_compare(cJSON_GetObjectItemCaseSensitive(best, "version")->valuestring,
                                          cur->valuestring) > 0)) {
-        const char *keys[] = {"version", "download_url", "sha256", "min_harmony_version"};
+        /* a key the block lacks is removed: no "platform" there means v4 */
+        const char *keys[] = {"version", "download_url", "sha256", "min_harmony_version", "platform"};
         for (size_t i = 0; i < sizeof(keys) / sizeof(keys[0]); i++) {
             const cJSON *src = cJSON_GetObjectItemCaseSensitive(best, keys[i]);
             cJSON *copy = cJSON_IsString(src) ? cJSON_CreateString(src->valuestring) : NULL;
@@ -1361,12 +1380,7 @@ static int validate_manifest(const cJSON *m, const char *src_dir, char *err_msg,
     }
     if (plugin_mgr_version_ok(m, err_msg, err_msg_sz) != 0) return -1;
     /* The plugin's binaries must match the Hub's platform (see manifest_platform) */
-    if (!platform_ok(manifest_platform(m))) {
-        if (err_msg) snprintf(err_msg, err_msg_sz,
-                              "This plugin is built for platform %.20s but this Hub runs %s",
-                              manifest_platform(m), HARMONY_OTA_PLATFORM);
-        return -1;
-    }
+    if (plugin_mgr_platform_ok(m, err_msg, err_msg_sz) != 0) return -1;
     const cJSON *j_ep = cJSON_GetObjectItemCaseSensitive(m, "entrypoint");
     if (!cJSON_IsString(j_ep) || !is_safe_rel_path(j_ep->valuestring)) {
         if (err_msg) snprintf(err_msg, err_msg_sz, "Manifest missing a valid entrypoint (relative path)");
