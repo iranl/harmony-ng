@@ -3811,6 +3811,13 @@ any device.
   that changes something every 5 s: a catalog that would change something less than 5 s after
   the last one that did is answered `429` with `retry_after` (seconds) and is not applied. A
   catalog that changes nothing is answered as usual, whenever it comes.
+- **Other writers while a catalog is applied.** The catalog thread holds the config store's
+  device lock from reading `devices.json` to writing it. A route that would write `devices.json`
+  meanwhile does not wait for it: it answers `409` "catalog being applied" and changes nothing.
+  That covers `device-save`, `command-save`, `commands-batch`, `command-delete`, `device-delete`,
+  `POST /api/ha-bridge/forget`, the activity editor's device saves, an import or restore (9.2),
+  and the removals of 12.3. A write that holds the lock first makes the catalog thread wait; the
+  main loop never waits for a catalog.
 
 **Who may send to these devices.** The bridge being admin-only is not enough: once the devices
 exist, every path that sends device commands could reach Home Assistant. So:
@@ -3869,8 +3876,14 @@ always the whole catalog: what it does not list is no longer exported.
   Two entries with one `key` are refused (`400`).
 - `devices[].name`: the Hub device name (1 to 63 bytes). It follows Home Assistant: it is
   refreshed at every catalog, so a rename there renames the Hub device. It may not equal,
-  without case, the name or the id of another device on the Hub (`400`), so the UIs and the
-  remotes never show two devices with one name. Because the name can change at any time, it is
+  without case, the name or the id of another device on the Hub, so the UIs and the remotes
+  never show two devices with one name. A catalog that breaks this rule is answered `400` with
+  every clash at once in `clashes`, so one round of renames fixes them all:
+  `"clashes": [{"key": "<entry key>", "name": "TV", "device": "4"}]` (`device`: the device it
+  clashes with). The other way round is blocked too: `device-save` and an import (9.2) refuse a
+  name that equals, without case, the name or id of a `HomeAssistant` device (`400`). Plain
+  devices left with such a name by a downgrade and upgrade (12.3) show up in `clashes` at the
+  first catalog. Because the name can change at any time, it is
   not an address for these devices: `send_command`, `POST /api/ir-send` and the MQTT command
   topics (8.1, 10.3), which find other devices by id or by name, find a `HomeAssistant` device
   by its id only. A name that matches one is answered `400` "address Home Assistant devices by
@@ -3887,12 +3900,14 @@ always the whole catalog: what it does not list is no longer exported.
     `deviceKey` and `commandKey` in `ha_command`.
   - `name`: the Hub command name (1 to 63 bytes). Key maps, screen buttons and activity steps
     bind by device and command name, so **a command's name never changes**: the Hub keeps the
-    name a `key` had when it was first stored, and a later catalog that gives the same `key`
-    another `name` is refused (`400`, naming the entry and the command; change `label`
-    instead). A command may not take the name, without case, of another command the device
-    keeps, exported or not (`400`). The integration derives `name` once: a standard name where
-    one fits (`PowerOn`, `PowerOff`, `PowerToggle`, `VolumeUp`, `VolumeDown`, `Mute`,
-    `PlayPause`, ...), else the label at export time.
+    name a `key` had when it was first stored. A later catalog that gives the same `key` another
+    `name` is not refused (an integration reinstalled or restored from a backup may derive
+    another name): the Hub keeps the stored name, applies the rest of the catalog, and lists
+    the kept names in the `ack` (`keptNames`, below). The integration then uses the stored name.
+    A command may not take the name, without case, of another command the device keeps,
+    exported or not; the stored names count (`400`). The integration derives `name` once: a
+    standard name where one fits (`PowerOn`, `PowerOff`, `PowerToggle`, `VolumeUp`,
+    `VolumeDown`, `Mute`, `PlayPause`, ...), else the label at export time.
   - `label`: what the UIs show (1 to 63 bytes); refreshed at every catalog. The remotes show it
     from step 2 of the roadmap on (it needs a change of the RF config push, which today sends
     command names cut at 22 bytes).
@@ -3924,24 +3939,38 @@ always the whole catalog: what it does not list is no longer exported.
 ```json
 {"type": "ack", "action": "ha_catalog", "msgId": 5, "ok": true, "changed": true,
  "devices": [{"key": "3f2a9c41d0b84e6f8a1b2c3d4e5f6071", "deviceId": "21"},
-             {"key": "area:living_room:run", "deviceId": "22"}]}
+             {"key": "area:living_room:run", "deviceId": "22"}],
+ "keptNames": []}
 ```
 
-- `devices`: the Hub device id of every entry. The Hub gives a new entry the lowest free numeric
-  id. The id stays the entry's while the Hub keeps the device (exported or not, 12.3). Once the
-  device is removed the id is free, and an entry that comes back later is a new device with a
-  new id. State reports (12.5) use these ids.
+- `devices`: the Hub device id of every entry. The id stays the entry's while the Hub keeps the
+  device (exported or not, 12.3). State reports (12.5) use these ids.
+- **Ids are not reused.** External callers must address these devices by id (above), so an id
+  that once named a `HomeAssistant` device does not name another device later. The Hub keeps
+  two values next to the stored instance (12.6), which a forget does not clear: `haNextId`, a
+  counter that only grows (it starts above the highest device id in use), and `haRetiredIds`,
+  the ids of removed `HomeAssistant` devices (the last 256, the oldest dropped first). A new
+  entry gets `haNextId`, or the highest device id in use plus one if that is higher.
+  `device-save` without an id keeps giving the lowest free id (3.2), but skips the ids in
+  `haRetiredIds`. An entry that comes back after its device was removed is a new device with a
+  new id.
+- `keptNames`: the commands whose stored `name` the Hub kept although the catalog sent another
+  one (12.2), each as `{"key": "<entry key>", "command": "<command key>", "name": "<stored
+  name>", "sent": "<name in the catalog>"}`. Empty when there are none. Sent with every `ack`
+  of a catalog that still sends another name, also when `changed` is `false`.
 - `changed`: `false` when nothing was written. The catalog is compared with the stored exported
   devices: the same entries by `key` (their order does not count), and for each the same
   `name`, `group`, `area`, `state` and the same commands in the same order with the same `key`,
   `name`, `label`, `kind`, `options`, `class` and `stateField`; plus the same top-level `name`.
+  A command name the Hub keeps instead of the one sent (`keptNames`) does not count as a change.
   Devices and commands with `exported: false` are not compared. An unchanged catalog writes
   nothing to flash, bumps no config version and starts no remote sync. Removing devices or
   commands that are no longer referenced (12.3) is a change.
 - Refusals, with `ok: false`, `code` and `error`; nothing is stored:
   - `403`: the connection may not be the bridge (12.1);
   - `409`: another instance is stored, or a catalog is being applied;
-  - `400`: a rule above is broken (the error names the entry, the command and the field);
+  - `400`: a rule above is broken (the error names the entry, the command and the field; name
+    clashes are all listed in `clashes`);
   - `413`: `devices.json` would reach 1,000,000 bytes or more (3.6);
   - `429`: too soon after the last changed catalog (`retry_after`);
   - `500`: `devices.json` could not be written (flash full); the stored devices are kept.
@@ -3986,12 +4015,16 @@ Each entry is stored in `devices.json` as a device of type `HomeAssistant`. In
   device's `btTriggerDeviceId`, every remote map including `bt_remote_map.json`), or a Combined
   device's `ha` command points at it. A command the catalog no longer lists gets `"exported":
   false` and stays while a key binding, a screen button, an activity step or power sequence, or a
-  Combined device's `ha` command names it. Once nothing does, it is removed when the next catalog
-  is applied, never by itself. The web UI lists the references. Sending a command that is not
-  exported answers `409` ("not exported by Home Assistant"). For Home Assistant devices this
-  replaces "removal is explicit" of design section 7.
-- **Activity members.** A grouped device (no power class among its commands) is not offered as an
-  activity member; its commands can still be steps.
+  Combined device's `ha` command names it. Once nothing does, it is removed by the save that
+  drops the last reference: a key map or screen button save, an activity save, a device save or
+  delete, or an import (9.2). The removal is written together with that save (one more write of
+  `devices.json`), emits `config_changed` and is refused with the save while a catalog is applied
+  (12.1). A reference dropped another way (a file edited by hand) is caught at the next catalog.
+  The web UI lists the references. Sending a command that is not exported answers `409` ("not
+  exported by Home Assistant"). For Home Assistant devices this replaces "removal is explicit" of
+  design section 7.
+- **Activity members.** A `HomeAssistant` device with no `power_on`, `power_off` or
+  `power_toggle` command is not offered as an activity member; its commands can still be steps.
 - **Combined devices** (3.10) may list `ha` among their `transports`, but not first (`400`). An
   `ha` command of a Combined device points at an exported command:
   `{"name": "Lights", "transport": "ha", "ha": {"device": "21", "key": "toggle"}}`, and stores no
@@ -4042,6 +4075,9 @@ The integration answers each one, once, on the same connection:
 - The Hub sends no `ack` for `ha_command_result` (the one action of section 10 without a reply).
   It takes results only from the bridge's connection; a result from any other connection, for an
   unknown `requestId`, or after the 2 s limit below is ignored (logged once).
+- The Hub keeps each `requestId` waiting for its result for 2 s, in a table of 32 entries. When
+  the table is full, the oldest entry is dropped and treated as if its 2 s were over (its sender,
+  if one waits, gets `504`). A held key holds at most one entry (held keys, below).
 
 **What each sender gets.** Nothing on the Hub blocks on a result for longer than 2 s, and nothing
 on the main loop blocks at all:
@@ -4074,9 +4110,11 @@ on the main loop blocks at all:
   engine sends the input command with the activity's chosen option as the value. The
   integration may still export each input as its own `button` with class `input` instead.
 - **Held keys.** `press` (or a tap) sends one `ha_command`. `hold` sends another one only for a
-  `step` command, at most every 300 ms; a later one does not wait for the result of an earlier
-  one. `release` sends nothing. The 90 ms duplicate filter of `hw_action.c` applies as to any
-  other command.
+  `step` command, at most every 300 ms, and only when the previous `ha_command` of that held key
+  has its result (or its 2 s are over): a hold tick while one is pending is skipped. So a held
+  key has at most one command in flight, a slow device steps as fast as it answers, and nothing
+  is queued that could keep stepping after the release. `release` sends nothing. The 90 ms
+  duplicate filter of `hw_action.c` applies as to any other command.
 - **Remote keys and screen buttons** are sent and the remote moves on. A failure is logged by
   `hub_daemon` (one line: device, command, origin, the integration's error) and, until the
   command event of design section 9 exists (roadmap 3.7), shows nowhere else.
@@ -4119,9 +4157,11 @@ MQTT the retained topic `<base>/ha_bridge`:
 
 - `devices`: the `HomeAssistant` devices the Hub keeps; `notExported`: those of them with
   `exported: false`.
-- `since`: when the bridge connected, or, while `connected` is false, when it left (`null` after
-  a restart with no bridge yet). `instance` and `name` are the stored ones (12.1), `null` when
-  none is stored.
+- `since`: when the bridge connected, or, while `connected` is false, when it last left. The
+  time it left is stored with the instance (written once per disconnect), so after a restart
+  `since` still shows it; it is `null` only while no instance is stored or the stored instance
+  never connected since it was stored. `instance` and `name` are the stored ones (12.1), `null`
+  when none is stored.
 - The web UI and the remotes grey the `HomeAssistant` devices while `connected` is false.
 - Every role sees this object and the exported devices in the inventory (the registry ids in
   `ha.key`, `area`, `group`, the instance id and name). None of it is secret.
@@ -4137,5 +4177,6 @@ takes the place. Answer: `{"ok": true, "removed": 9, "kept": 3}`.
 This section adds nothing to the others yet. The code that implements it also changes: section
 10's introduction and 10.7d (frame size), 10.14 (the snapshot field and the capability), 10.15
 (the bridge's ping), 11.5 (the new routes), 8.1 (the topic, the MQTT refusal, addressing by id),
-1.12 (port 8088), 3.2, 3.3, 3.5 to 3.7, 3.10, 5.1 and 10.9 (the rules above), 10.3 (addressing by
-id), 4.6 and the key map format (the fixed `value` of a step or binding).
+1.12 (port 8088), 3.2 (names, ids and the `409` while a catalog is applied), 3.3, 3.5 to 3.7,
+3.10, 5.1, 9.2 and 10.9 (the rules above), 10.3 (addressing by id), 4.6 and the key map format
+(the fixed `value` of a step or binding, the removals of 12.3 on save).
