@@ -113,22 +113,53 @@ static int fld_is_boolean(const cJSON *fld) {
 
 static void cmd_ids_keep_stored(const cJSON *dev, cJSON *cmds, const cJSON *stored) {
     if (!cJSON_IsArray(cmds) || !cJSON_IsArray(stored)) return;
+    int scount = cJSON_GetArraySize(stored);
+    if (scount <= 0) return;
+    uint8_t *used = calloc((size_t)scount, 1);
+    if (!used) return;
+
     cJSON *c = NULL;
     cJSON_ArrayForEach(c, cmds) {
         if (!cJSON_IsObject(c)) continue;
         const char *cid = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(c, "id"));
+        if (!command_id_ok(cid)) continue;
+        for (int j = 0; j < scount; j++) {
+            const cJSON *s = cJSON_GetArrayItem(stored, j);
+            const char *sid = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(s, "id"));
+            if (sid && strcmp(cid, sid) == 0) used[j] = 1;
+        }
+    }
+
+    cJSON_ArrayForEach(c, cmds) {
+        if (!cJSON_IsObject(c)) continue;
+        const char *cid = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(c, "id"));
         if (command_id_ok(cid)) continue;
-        const cJSON *s = NULL;
-        cJSON_ArrayForEach(s, stored) {
-            if (!command_same_slot(dev, c, s)) continue;
+        const char *cname = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(c, "name"));
+        int pick = -1;
+        for (int pass = 0; pass < 2 && pick < 0; pass++) {
+            for (int j = 0; j < scount; j++) {
+                if (used[j]) continue;
+                const cJSON *s = cJSON_GetArrayItem(stored, j);
+                if (!command_same_slot(dev, c, s)) continue;
+                if (pass == 0) {
+                    const char *sname = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(s, "name"));
+                    if (!cname || !sname || strcmp(cname, sname) != 0) continue;
+                }
+                pick = j;
+                break;
+            }
+        }
+        if (pick >= 0) {
+            used[pick] = 1;
+            const cJSON *s = cJSON_GetArrayItem(stored, pick);
             const char *sid = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(s, "id"));
             if (command_id_ok(sid)) {
                 cJSON_DeleteItemFromObjectCaseSensitive(c, "id");
                 cJSON_AddStringToObject(c, "id", sid);
             }
-            break;
         }
     }
+    free(used);
 }
 
 static void populate_plugin_cfg_defaults(cJSON *cur_cfg, const cJSON *dev_def) {
@@ -1054,12 +1085,19 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
              * long in the send queue (net_action.c), as a key from a remote. Not live (scripts,
              * Home Assistant, MQTT): it waits its turn and goes out. */
             g_live_remote_key = live;
-            rc = hw_device_command_send_api_ref(dev_id, 0,
-                                                cmd_id[0] ? cmd_id : NULL,
-                                                cmd_name[0] ? cmd_name : NULL,
-                                                cmd_tr[0] ? cmd_tr : NULL,
-                                                cmd_plug[0] ? cmd_plug : NULL,
-                                                btn_action, has_value ? value : HW_VALUE_NONE);
+            rc = live
+                ? hw_device_command_send_ref(dev_id, 0,
+                                             cmd_id[0] ? cmd_id : NULL,
+                                             cmd_name[0] ? cmd_name : NULL,
+                                             cmd_tr[0] ? cmd_tr : NULL,
+                                             cmd_plug[0] ? cmd_plug : NULL,
+                                             btn_action, has_value ? value : HW_VALUE_NONE)
+                : hw_device_command_send_api_ref(dev_id, 0,
+                                                 cmd_id[0] ? cmd_id : NULL,
+                                                 cmd_name[0] ? cmd_name : NULL,
+                                                 cmd_tr[0] ? cmd_tr : NULL,
+                                                 cmd_plug[0] ? cmd_plug : NULL,
+                                                 btn_action, has_value ? value : HW_VALUE_NONE);
             g_live_remote_key = 0;
             if (rc == HW_ERR_VALUE_RANGE || rc == HW_ERR_VALUE_MISSING) {
                 send_json_error(client_fd, 400, rc == HW_ERR_VALUE_RANGE ? "value out of range"
@@ -1725,10 +1763,13 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                 /* Combined device multi-plugin configs: "plugins": { "<id>": { ... } } */
                 cJSON *j_plugins = now_combined ? cJSON_GetObjectItemCaseSensitive(p, "plugins") : NULL;
                 if (now_combined && j_plugins) {
-                    if (cJSON_IsObject(j_plugins)) {
+                    cJSON *parsed_plugins = (cJSON_IsString(j_plugins) && j_plugins->valuestring[0])
+                        ? cJSON_Parse(j_plugins->valuestring) : NULL;
+                    cJSON *plugins_obj = cJSON_IsObject(j_plugins) ? j_plugins : (cJSON_IsObject(parsed_plugins) ? parsed_plugins : NULL);
+                    if (plugins_obj) {
                         cJSON *clean_plugins = cJSON_CreateObject();
                         const cJSON *pc = NULL;
-                        cJSON_ArrayForEach(pc, j_plugins) {
+                        cJSON_ArrayForEach(pc, plugins_obj) {
                             if (!pc->string || !net_safe_plugin_id(pc->string)) {
                                 snprintf(bad_msg, sizeof(bad_msg), "Invalid plugin id");
                                 break;
@@ -1745,6 +1786,7 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                     } else if (cJSON_IsNull(j_plugins)) {
                         cJSON_DeleteItemFromObjectCaseSensitive(found_dev, "plugins");
                     }
+                    if (parsed_plugins) cJSON_Delete(parsed_plugins);
                 }
 
                 /* The plugin of the device: the "plugin" field or "plugin:<id>" type of this save,

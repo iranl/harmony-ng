@@ -218,6 +218,9 @@ int hw_device_command_exists(const char *target, int match_mode, const char *com
 int hw_device_command_exists_ref(const char *target, int match_mode,
                                  const char *command_id, const char *command,
                                  const char *transport, const char *plugin_id);
+int hw_device_command_ambiguous_ref(const char *target, int match_mode,
+                                    const char *command_id, const char *command,
+                                    const char *transport, const char *plugin_id);
 
 /* The Hub's name for plugins (settings hub_name), sent as "hub_name" in every plugin datagram: a
  * plugin that registers the Hub on its device (a Samsung TV's list of allowed devices) shows it.

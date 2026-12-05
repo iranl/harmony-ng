@@ -656,9 +656,28 @@ def main():
             id_sam = cmds90[1]["id"]
             id_kodi = cmds90[2]["id"]
 
-            # Ambiguous name-only send -> 409
+            # Ambiguous name-only send -> 409; live: true -> 200; queued WS -> 409
             st, r = hub.http_post("/api/ir-send", {"deviceId": "90", "command": "Play"}, timeout=5)
             check(st == 409 and "commandId" in str(r.get("error", "")), "ambiguous ir-send returns 409", (st, r))
+
+            st, r = hub.http_post("/api/ir-send", {"deviceId": "90", "command": "Play", "live": True}, timeout=5)
+            check(st == 200 and r.get("ok") is True, "live ir-send on ambiguous Play succeeds (first match)", (st, r))
+
+            ws = hub.ws()
+            ws.drain()
+            ws.send_json({"action": "send_command", "deviceId": "90", "command": "Play", "num_repeats": 2, "id": "ambig_q"})
+            ack_q = None
+            end = time.time() + 3
+            while time.time() < end and not ack_q:
+                try:
+                    m = ws.recv_json(timeout=0.5)
+                except Exception:
+                    break
+                if m and m.get("id") == "ambig_q":
+                    ack_q = m
+            ws.close()
+            check(ack_q and ack_q.get("ok") is False and ack_q.get("code") == 409,
+                  "queued WS send_command on ambiguous Play refuses with 409", ack_q)
 
             # Disambiguate by commandId: samsung-tv uses its own config (hdmi_ir=True -> IR), kodi goes to kodi plugin
             st, r = hub.http_post("/api/ir-send", {"deviceId": "90", "commandId": id_sam}, timeout=5)

@@ -630,7 +630,33 @@ export class HarmonyAppEventsNav extends HarmonyAppIconPicker {
       let pluginDef = this.getPluginForType(type) || (curDev?.plugin ? (this.installedPlugins || []).find(p => p.id === curDev.plugin) : null);
       let pluginId = curDev?.plugin || pluginDef?.id || (type && type.startsWith('plugin:') ? type.substring(7) : null);
       let pluginCfg = null;
-      if (pluginId) {
+      let pluginsCfg = null;
+      const cfgCards = document.querySelectorAll('#editDevPluginConfigWrap .plug-cfg-card[data-plugin-id]');
+      if (cfgCards.length > 0 && (curDev?.plugins || cfgCards.length > 1)) {
+        pluginsCfg = {};
+        cfgCards.forEach(card => {
+          const pid = card.getAttribute('data-plugin-id');
+          if (!pid) return;
+          const pfx = (pid === pluginId) ? 'edit_plug_cfg_' : `edit_plug_cfg_${pid}__`;
+          const cfg = {};
+          card.querySelectorAll(`[id^="${pfx}"]`).forEach(inp => {
+            cfg[inp.id.slice(pfx.length)] = pluginInputValue(inp);
+          });
+          const plug = (this.installedPlugins || []).find(p => p.id === pid);
+          if (plug?.device_definition?.config_fields) {
+            for (const f of plug.device_definition.config_fields) {
+              if (cfg[f.key] === undefined || cfg[f.key] === '') {
+                const el = document.getElementById(`${pfx}${f.key}`);
+                const val = el ? el.value : undefined;
+                if (val !== undefined && val !== '') cfg[f.key] = (f.type === 'number') ? Number(val) : val;
+                else if (f.default !== undefined) cfg[f.key] = f.default;
+              }
+            }
+          }
+          pluginsCfg[pid] = cfg;
+          if (pid === pluginId) pluginCfg = cfg;
+        });
+      } else if (pluginId) {
         pluginCfg = {};
         document.querySelectorAll('[id^="edit_plug_cfg_"]').forEach(inp => {
           const key = inp.id.replace('edit_plug_cfg_', '');
@@ -668,6 +694,7 @@ export class HarmonyAppEventsNav extends HarmonyAppIconPicker {
           type: type || undefined,
           plugin: pluginId || undefined,
           config: pluginCfg || undefined,
+          plugins: pluginsCfg || undefined,
           manufacturer: mfg || undefined,
           model: model || undefined,
           icon: icon || undefined,

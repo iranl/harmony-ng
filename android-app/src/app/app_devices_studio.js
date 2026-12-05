@@ -206,8 +206,8 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
         this.renderControlView();
       },
       commandsMap: this.deviceCommandsMap,
-      onSendCommand: async (devId, cmd, action) => {
-        await this.client.sendCommand(devId, cmd, action, { live: true });
+      onSendCommand: async (devId, cmd, action, opts = {}) => {
+        await this.client.sendCommand(devId, cmd, action, { live: true, ...opts });
       }
     });
   }
@@ -518,7 +518,8 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
     if (typeof this.handleEditDeviceTypeChanged === 'function') {
       const editTypeVal = dev.combined ? (dev.combined.plugin ? `plugin:${dev.combined.plugin}` : 'Combined')
         : (editType ? editType.value : (dev.type || 'IR'));
-      this.handleEditDeviceTypeChanged(editTypeVal, dev.config || dev);
+      const primaryCfg = (dev.plugins && dev.plugin && dev.plugins[dev.plugin]) || dev.config;
+      this.handleEditDeviceTypeChanged(editTypeVal, dev.plugins ? { ...dev, config: primaryCfg } : (primaryCfg || dev));
     }
     if (editMfg) editMfg.value = dev.manufacturer || '';
     if (editMdl) editMdl.value = dev.model || '';
@@ -1684,11 +1685,13 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
       this.fillPluginPick('newDevicePluginPick', '', true);
       this.renderPluginMultiCheck('newDevicePluginsList', 'new-plugin-chk', [], true, () => this.updateNewDeviceTransports(), 'newDevicePluginPick');
     }
-    const pid = plugTicked ? (this.selectedPluginIds('new-plugin-chk', 'newDevicePluginPick')[0] || '') : '';
+    const selPids = plugTicked ? this.selectedPluginIds('new-plugin-chk', 'newDevicePluginPick') : [];
+    const pid = selPids[0] || '';
     const plugInstalled = pid && (this.installedPlugins || []).some(p => p.id === pid);
     this._newDeviceConfigFor = plugInstalled ? pid : '';
+    this._newDevicePluginIds = selPids;
     // the plugin's config fields (plug_cfg_*), as for a plugin device
-    this.handleDeviceTypeChanged(plugInstalled ? `plugin:${pid}` : 'Combined', true);
+    this.handleDeviceTypeChanged(plugInstalled ? `plugin:${pid}` : 'Combined', true, selPids);
   }
 
   async submitNewCombinedDevice({ name, manufacturer, model, status }) {
@@ -1716,11 +1719,13 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
       if (plugs.length > 0) {
         payload.plugin = plugs[0].pid;
         payload.plugins = {};
-        for (const { pid, plug } of plugs) {
+        for (let pi = 0; pi < plugs.length; pi++) {
+          const { pid, plug } = plugs[pi];
+          const cfgPrefix = pi === 0 ? 'plug_cfg_' : `plug_cfg_${pid}__`;
           const cfg = {};
           for (const f of plug.device_definition?.config_fields || []) {
             // the inputs show only once the plugin is installed: else the manifest's defaults
-            const inp = this._newDeviceConfigFor === pid ? document.getElementById(`plug_cfg_${f.key}`) : null;
+            const inp = document.getElementById(`${cfgPrefix}${f.key}`);
             const v = inp ? inp.value : '';
             cfg[f.key] = f.type === 'number' ? Number(v || f.default || 0) : (v !== '' ? v : (f.default !== undefined ? f.default : ''));
           }

@@ -701,6 +701,10 @@ int hub_mqtt_queue_commands_ref(const char *dev, int is_id, const char cmd_list[
                    cmd_list[i], dev);
             return -7;
         }
+        if (hw_device_command_ambiguous_ref(dev, is_id ? 1 : 0, use_cid, cmd_list[i], use_tr, use_plug)) {
+            HUB_LOG_ERROR("MQTT send_command: command '%s' of device '%s' is ambiguous", cmd_list[i], dev);
+            return -8;
+        }
     }
     if (g_mqtt_q_count >= MQTT_SEQ_QUEUE_MAX) {
         HUB_LOG_ERROR("MQTT send_command: sequence queue full (%d jobs), rejecting", g_mqtt_q_count);

@@ -512,11 +512,17 @@ cJSON *hub_cmd_execute_from(const cJSON *req, int role, int origin) {
 
         if (cmd_count == 1 && num_repeats <= 1 && hold_secs <= 0.0 && (j_val || !hub_mqtt_queue_busy())) {
             /* "live": true, a person's press (a remote view): sent like POST /api/ir-send with live */
-            g_live_remote_key = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(req, "live"));
-            int rc = hw_device_command_send_api_ref(dev_buf, 0, req_cmd_id,
-                                                    cmd_list[0][0] ? cmd_list[0] : NULL,
-                                                    req_tr, req_plug,
-                                                    btn_action, j_val ? j_val->valueint : HW_VALUE_NONE);
+            int is_live = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(req, "live"));
+            g_live_remote_key = is_live;
+            int rc = is_live
+                ? hw_device_command_send_ref(dev_buf, 0, req_cmd_id,
+                                             cmd_list[0][0] ? cmd_list[0] : NULL,
+                                             req_tr, req_plug,
+                                             btn_action, j_val ? j_val->valueint : HW_VALUE_NONE)
+                : hw_device_command_send_api_ref(dev_buf, 0, req_cmd_id,
+                                                 cmd_list[0][0] ? cmd_list[0] : NULL,
+                                                 req_tr, req_plug,
+                                                 btn_action, j_val ? j_val->valueint : HW_VALUE_NONE);
             g_live_remote_key = 0;
             if (rc == -5) return ack(req, action, 0, 404, "Device not found");
             if (rc == -6) return ack(req, action, 0, 404, "Command not found");
@@ -539,6 +545,7 @@ cJSON *hub_cmd_execute_from(const cJSON *req, int role, int origin) {
         if (rc == -5) return ack(req, action, 0, 404, "Device not found");
         if (rc == -6) return ack(req, action, 0, 404, "Command not found");
         if (rc == -7) return ack(req, action, 0, 409, "the command's transport is not on the device's list");
+        if (rc == -8) return ack(req, action, 0, 409, "Multiple commands match that name; specify commandId or transport");
         if (rc == -2) return ack(req, action, 0, 409, "Command queue full");
         if (rc == -3) return ack(req, action, 0, 400, "Command sequence too long (more than 300 s)");
         if (rc != 0) return ack(req, action, 0, 500, "Failed to queue command sequence");

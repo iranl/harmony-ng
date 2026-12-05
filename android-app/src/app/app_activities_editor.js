@@ -364,6 +364,7 @@ export class HarmonyAppActivitiesEditor extends HarmonyAppActivitiesView {
       } else {
         const counts = {};
         cmds.forEach(c => { const k = String(c.name || c).toLowerCase(); counts[k] = (counts[k] || 0) + 1; });
+        const hasIdMatch = Boolean(initCmdId && cmds.some(c => (c.id || '') === initCmdId));
         let matched = false;
         cmds.forEach(c => {
           const cName = c.name || c;
@@ -376,7 +377,7 @@ export class HarmonyAppActivitiesEditor extends HarmonyAppActivitiesView {
           if (cId) opt.dataset.cmdId = cId;
           if (cTr) opt.dataset.tr = cTr;
           opt.textContent = (dup && badge) ? `${cName} [${badge}]` : cName;
-          if (!matched && ((initCmdId && cId === initCmdId) || (!initCmdId && cName === initCmd))) {
+          if (!matched && (hasIdMatch ? cId === initCmdId : cName === initCmd)) {
             opt.selected = true;
             matched = true;
           }

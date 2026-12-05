@@ -220,14 +220,15 @@ export class HarmonyAppRemotesB25 extends HarmonyAppHarmonySearch {
     const cmds = dev?.commands || [];
     const counts = {};
     cmds.forEach(c => { const k = String(c.name || '').toLowerCase(); counts[k] = (counts[k] || 0) + 1; });
+    const hasIdMatch = Boolean(curCmdId && cmds.some(c => c.id === curCmdId));
     let matched = false;
     cmdSel.innerHTML = cmds.map(c => {
       const dup = counts[String(c.name || '').toLowerCase()] > 1;
       const badge = c.transport === 'plugin' && c.plugin ? c.plugin : (c.transport ? c.transport.toUpperCase() : '');
       const label = (dup && badge) ? `${c.name} [${badge}]` : c.name;
-      const sel = !matched && ((curCmdId && c.id === curCmdId) || (!curCmdId && c.name === curVal));
+      const sel = !matched && (hasIdMatch ? c.id === curCmdId : c.name === curVal);
       if (sel) matched = true;
-      return `<option value="${escapeHtml(c.name)}" data-cmd-id="${escapeHtml(c.id || '')}" data-tr="${escapeHtml(c.transport || '')}" ${sel ? 'selected' : ''}>${escapeHtml(label)}</option>`;
+      return `<option value="${escapeHtml(c.name)}" data-cmd-id="${escapeHtml(c.id || '')}" data-tr="${escapeHtml(c.transport || '')}" data-plug="${escapeHtml(c.plugin || '')}" ${sel ? 'selected' : ''}>${escapeHtml(label)}</option>`;
     }).join('');
   }
 
@@ -256,13 +257,17 @@ export class HarmonyAppRemotesB25 extends HarmonyAppHarmonySearch {
       const cmd = cmdSel?.value;
       const selOpt = cmdSel?.selectedOptions?.[0] || cmdSel?.options?.[cmdSel.selectedIndex];
       const cmdId = selOpt?.dataset?.cmdId || '';
+      const tr = selOpt?.dataset?.tr || '';
+      const plug = selOpt?.dataset?.plug || '';
       this.b25MapData.activities[actId][this.b25SelectedBtn] = {
         action: 'device_cmd',
         type: 'device_cmd',
         deviceId: devId,
         targetDevice: devId,
         command: cmd,
-        ...(cmdId ? { commandId: cmdId } : {})
+        ...(cmdId ? { commandId: cmdId } : {}),
+        ...(tr ? { transport: tr } : {}),
+        ...(plug ? { plugin: plug } : {})
       };
     } else if (type === 'activity_start') {
       const actTarget = document.getElementById('b25TargetActivity')?.value;

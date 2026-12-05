@@ -161,6 +161,9 @@ export class HarmonyClientSystemRemotes extends HarmonyClientActivitiesDevices {
     if (data.config && typeof data.config === 'object') {
       payload.config = JSON.stringify(data.config);
     }
+    if (data.plugins && typeof data.plugins === 'object') {
+      payload.plugins = JSON.stringify(data.plugins);
+    }
     if (data.commands && typeof data.commands === 'object') {
       payload.commands = JSON.stringify(data.commands);
     }
@@ -171,6 +174,9 @@ export class HarmonyClientSystemRemotes extends HarmonyClientActivitiesDevices {
     const payload = { ...data };
     if (data.config && typeof data.config === 'object') {
       payload.config = JSON.stringify(data.config);
+    }
+    if (data.plugins && typeof data.plugins === 'object') {
+      payload.plugins = JSON.stringify(data.plugins);
     }
     if (data.commands && typeof data.commands === 'object') {
       payload.commands = JSON.stringify(data.commands);

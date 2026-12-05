@@ -1410,13 +1410,14 @@ static void key_channel_handle(const char *msg) {
     static uint32_t s_last_seq = 0;
     cJSON *o = cJSON_Parse(msg);
     if (!o) return;
-    char button[64] = {0}, action[16] = {0}, dev[64] = {0}, cmd[128] = {0}, cmd_id[32] = {0}, tr[16] = {0};
+    char button[64] = {0}, action[16] = {0}, dev[64] = {0}, cmd[128] = {0}, cmd_id[32] = {0}, tr[16] = {0}, plug[64] = {0};
     key_copy_str(o, "button", button, sizeof(button));
     key_copy_str(o, "action", action, sizeof(action));
     key_copy_str(o, "deviceId", dev, sizeof(dev));
     key_copy_str(o, "command", cmd, sizeof(cmd));
     key_copy_str(o, "commandId", cmd_id, sizeof(cmd_id));
     key_copy_str(o, "transport", tr, sizeof(tr));
+    key_copy_str(o, "plugin", plug, sizeof(plug));
     cJSON *j = cJSON_GetObjectItemCaseSensitive(o, "seq");
     uint32_t seq = (j && cJSON_IsNumber(j)) ? (uint32_t)j->valuedouble : 0;
     j = cJSON_GetObjectItemCaseSensitive(o, "ts");
@@ -1452,7 +1453,7 @@ static void key_channel_handle(const char *msg) {
                                    cmd_id[0] ? cmd_id : NULL,
                                    cmd[0] ? cmd : NULL,
                                    tr[0] ? tr : NULL,
-                                   NULL, btn_action, HW_VALUE_NONE);
+                                   plug[0] ? plug : NULL, btn_action, HW_VALUE_NONE);
         g_key_trace_rx_ms = 0;
         g_key_trace_daemon_ms = 0;
         g_live_remote_key = 0;
