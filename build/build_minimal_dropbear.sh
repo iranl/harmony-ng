@@ -68,7 +68,7 @@ cat << 'EOF' > localoptions.h
 #define DROPBEAR_SFTPSERVER 0
 #define DO_MOTD 0
 #define DO_HOST_LOOKUP 0
-#define DROPBEAR_SVR_PASSWORD_AUTH 0
+#define DROPBEAR_SVR_PASSWORD_AUTH 1
 #define DROPBEAR_SVR_PUBKEY_AUTH 1
 EOF
 

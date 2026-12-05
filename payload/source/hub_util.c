@@ -16,6 +16,7 @@
 #include <stdlib.h>
 #include <stdint.h>
 #include <string.h>
+#include <crypt.h>
 #include <unistd.h>
 #include <fcntl.h>
 #include <errno.h>
@@ -495,20 +496,76 @@ out:
     return rc;
 }
 
-/* hub_util mfg skin: prints the factory skin number (115 = Harmony Hub Pro 2400). The Linux 6.18
- * boot script (build/kernel6/rc.sh) reads it before hub_daemon has written /data/harmony/skin. */
+/* hub_util mfg <skin|unitid|set-root-pw> */
 static int run_mfg(int argc, char **argv) {
-    uint8_t skin;
-    if (argc != 2 || strcmp(argv[1], "skin") != 0) {
-        fprintf(stderr, "usage: hub_util mfg skin\n");
+    if (argc != 2) {
+        fprintf(stderr, "usage: hub_util mfg <skin|unitid|set-root-pw>\n");
         return 2;
     }
-    if (mfg_read_skin(NULL, &skin) != 0) {
-        fprintf(stderr, "mfg: no skin record\n");
-        return 1;
+    if (strcmp(argv[1], "skin") == 0) {
+        uint8_t skin;
+        if (mfg_read_skin(NULL, &skin) != 0) {
+            fprintf(stderr, "mfg: no skin record\n");
+            return 1;
+        }
+        printf("%u\n", skin);
+        return 0;
     }
-    printf("%u\n", skin);
-    return 0;
+    if (strcmp(argv[1], "unitid") == 0) {
+        char uid[64];
+        if (mfg_read_unitid(NULL, uid, sizeof(uid)) != 0) {
+            fprintf(stderr, "mfg: no unitid record\n");
+            return 1;
+        }
+        printf("%s\n", uid);
+        return 0;
+    }
+    if (strcmp(argv[1], "set-root-pw") == 0) {
+        char uid[64];
+        if (mfg_read_unitid(NULL, uid, sizeof(uid)) != 0) {
+            fprintf(stderr, "mfg: no unitid record\n");
+            return 1;
+        }
+        const char *hash = crypt(uid, "$1$hngmfg01$");
+        if (!hash) {
+            fprintf(stderr, "crypt failed\n");
+            return 1;
+        }
+        FILE *in = fopen("/etc/passwd", "r");
+        if (!in) { perror("/etc/passwd"); return 1; }
+        char out_buf[4096];
+        size_t out_len = 0;
+        char line[512];
+        int updated = 0;
+        while (fgets(line, sizeof(line), in)) {
+            if (strncmp(line, "root:", 5) == 0) {
+                const char *rest = strchr(line + 5, ':');
+                if (rest) {
+                    int n = snprintf(out_buf + out_len, sizeof(out_buf) - out_len,
+                                     "root:%s%s", hash, rest);
+                    if (n > 0 && out_len + (size_t)n < sizeof(out_buf)) {
+                        out_len += (size_t)n;
+                        updated = 1;
+                        continue;
+                    }
+                }
+            }
+            size_t l = strlen(line);
+            if (out_len + l < sizeof(out_buf)) {
+                memcpy(out_buf + out_len, line, l);
+                out_len += l;
+            }
+        }
+        fclose(in);
+        if (!updated) return 1;
+        FILE *out = fopen("/etc/passwd", "w");
+        if (!out) { perror("/etc/passwd"); return 1; }
+        fwrite(out_buf, 1, out_len, out);
+        fclose(out);
+        return 0;
+    }
+    fprintf(stderr, "usage: hub_util mfg <skin|unitid|set-root-pw>\n");
+    return 2;
 }
 
 /* hub_util df <path>: the KB free for root in the file system of path. The stock BusyBox has no

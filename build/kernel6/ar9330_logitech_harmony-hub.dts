@@ -141,13 +141,13 @@
  * modules, and userland uses the interface that has a link.
  */
 &eth0 {
-	nvmem-cells = <&macaddr_mfg_1002 1>;
+	nvmem-cells = <&macaddr_mfg_6 0>;
 	nvmem-cell-names = "mac-address";
 	status = "okay";
 };
 
 &eth1 {
-	nvmem-cells = <&macaddr_mfg_1002 2>;
+	nvmem-cells = <&macaddr_mfg_6 1>;
 	nvmem-cell-names = "mac-address";
 	status = "okay";
 };
@@ -284,9 +284,14 @@
 						reg = <0x1000 0x440>;
 					};
 
-					/* Wi-Fi MAC (inside the calibration data). The mfg partition holds no
-					 * Ethernet MAC (0x0 and 0x6 are erased): the Pro 2400's MACs are this
-					 * one + 1 (eth0) and + 2 (eth1), fixed instead of random at each boot. */
+					/* Pro 2400 Ethernet MAC in mfg (0x0 is erased; 0x6 holds Wi-Fi MAC + 1). */
+					macaddr_mfg_6: macaddr@6 {
+						compatible = "mac-base";
+						reg = <0x6 0x6>;
+						#nvmem-cell-cells = <1>;
+					};
+
+					/* Wi-Fi MAC (inside the calibration data at 0x1002). */
 					macaddr_mfg_1002: macaddr@1002 {
 						compatible = "mac-base";
 						reg = <0x1002 0x6>;

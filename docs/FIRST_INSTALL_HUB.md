@@ -108,8 +108,8 @@ Because the Harmony Pro 2400 has no USB data port and mounts `/` as read-only Sq
    ```
    The tool automatically provisions offline `mode=2` over HTTP port `8088` if needed, enables XMPP (or falls back to HTTP `8088` POST), stages Dropbear directly under `/data/dropbear` (without needing `/etc/tdeenable`), starts Dropbear SSH on port `22`, and takes a full stock partition backup.
 
-> [!WARNING]
-> **Pro 2400 & Linux 6.18 (v4.0.0)**: Harmony-NG v4.0.0 (`install_kernel6.py`) **currently fails to boot on the Harmony Pro 2400** (under serial investigation in [#337](https://github.com/iranl/harmony-ng/issues/337)). Do **not** run `install_kernel6.py` on a Pro 2400 unless you have UART serial recovery ready; use **Harmony-NG v3.x** (`deploy_hub.py`) on the stock kernel instead.
+> [!NOTE]
+> **Harmony Pro 2400 (Supported & Tested)**: The Pro 2400 has no USB data port (power-only Micro-USB) and is rooted over LAN (`Step 2.3`). Both stock-kernel Harmony-NG 3.x and Linux 6.18 / v4.0.0 (with `CONFIG_NET_DSA_TAG_AR9331`) are supported.
 8. **Automatically backs up stock partitions**: Streams the entire `/cache` and `/data` partitions to `backups/stock_hub_backup_<timestamp>.tar` and `backups/stock_hub_backup_latest.tar`, and on the first run also `backups/golden_hub_backup.tar` (uncompressed tar; no gzip is used to avoid memory/CPU exhaustion and BusyBox compression incompatibilities on embedded MIPS).
 
 What the root step changes on the Hub besides SSH: it empties the root password in `/etc/passwd` and turns the stock watchdog daemon off (`/etc/nowatchdog`). The backup of step 8 is a tar of the `/cache` and `/data` directories, taken after these changes, and `/etc` and `/usr`, which live on the same flash as `/data`, are not in it: it is a copy of the stock `/cache` and `/data` contents, not an image of the whole Hub.

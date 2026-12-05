@@ -32,6 +32,7 @@ kernel/drivers/net/wireless/realtek/rtw88/rtw88_8822bu.ko
 kernel/drivers/bluetooth/hci_uart.ko
 # Hub Pro 2400 Ethernet
 kernel/drivers/net/ethernet/atheros/ag71xx.ko
+kernel/net/dsa/tag_ar9331.ko
 kernel/drivers/net/dsa/qca/ar9331.ko
 kernel/net/bridge/bridge.ko
 # Hub hardware (build/kernel6/drivers); evdev: /dev/input/event0 of the Pair button (hub_rf)

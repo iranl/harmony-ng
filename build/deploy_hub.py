@@ -10,6 +10,8 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import base64
+import getpass
 import hashlib
 import os
 import pathlib
@@ -1002,6 +1004,45 @@ class HubDeployer:
             if ver_file.is_file():
                 print("[*] Syncing VERSION file to /data/harmony/VERSION...")
                 self.deploy_file_if_changed(ver_file, "/data/harmony/VERSION", "644")
+
+            # Persist factory skin ID to /data/harmony/skin and require Wi-Fi fallback on Pro 2400 (115)
+            if not self.dry_run:
+                skin_res = self.run_ssh(
+                    "skin=$(cat /data/harmony/skin 2>/dev/null); "
+                    "[ -n \"$skin\" ] || skin=$(/data/harmony/bin/hub_util mfg skin 2>/dev/null); "
+                    "[ -n \"$skin\" ] || skin=$(/usr/lib/kernel6/bin/hub_util mfg skin 2>/dev/null); "
+                    "if [ -n \"$skin\" ]; then echo \"$skin\" > /data/harmony/skin; fi; "
+                    "echo \"$skin\""
+                )
+                hub_skin = skin_res.stdout.strip().splitlines()[-1].strip() if skin_res.stdout.strip() else ""
+                if hub_skin == "115":
+                    wpa_ok_res = self.run_ssh(
+                        "grep -q '^[[:space:]]*ssid=\"[^\"]\\+\"' /etc/wpa_supplicant.conf 2>/dev/null && "
+                        "grep -q '^[[:space:]]*psk=' /etc/wpa_supplicant.conf 2>/dev/null && echo 1 || echo 0"
+                    )
+                    if wpa_ok_res.stdout.strip() != "1":
+                        print("\n[!] Harmony Pro 2400 (skin 115) requires a fallback Wi-Fi network in /etc/wpa_supplicant.conf.")
+                        ssid = ""
+                        while not ssid:
+                            ssid = input("    Enter fallback Wi-Fi SSID: ").strip()
+                        psk = ""
+                        while not psk:
+                            psk = getpass.getpass("    Enter fallback Wi-Fi password: ").strip()
+                        esc_ssid = ssid.replace("\\", "\\\\").replace('"', '\\"')
+                        esc_psk = psk.replace("\\", "\\\\").replace('"', '\\"')
+                        wpa_conf = (
+                            "ctrl_interface=/var/run/wpa_supplicant\n"
+                            "ap_scan=1\n\n"
+                            "network={\n"
+                            f'    ssid="{esc_ssid}"\n'
+                            f'    psk="{esc_psk}"\n'
+                            "}\n"
+                        )
+                        b64_wpa = base64.b64encode(wpa_conf.encode("utf-8")).decode("ascii")
+                        self.run_ssh(
+                            f"echo '{b64_wpa}' | /cache/bin/busybox base64 -d > /etc/wpa_supplicant.conf && chmod 600 /etc/wpa_supplicant.conf"
+                        )
+                        print("[+] Saved fallback Wi-Fi credentials to /etc/wpa_supplicant.conf.")
 
             # Remote OTA: Do not deploy remote_ui.ota.gz to flash storage on Hub.
             # Only record remote version metadata and clean up any legacy flash OTA binaries.

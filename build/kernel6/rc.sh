@@ -131,11 +131,13 @@ fi
 # only when the mode changed.
 for t in bccmd hciattach hciconfig; do
     if [ $SERIAL = 0 ]; then
-        [ -e /usr/sbin/$t ] || ln -s $T/$t /usr/sbin/$t
+        ln -sf $T/$t /usr/sbin/$t || echo "rc.sh: failed to link $t"
     else
         [ -e /usr/sbin/$t ] && rm -f /usr/sbin/$t
     fi
 done
+skin=$(cat /data/harmony/skin 2>/dev/null)
+[ -n "$skin" ] || skin=$($T/hub_util mfg skin 2>/dev/null)
 
 up "layout done"
 # --- drivers ---
@@ -223,7 +225,7 @@ if [ $ROOTFS = 1 ] && [ $RESCUE = 0 ] &&
         WIFI_DRV=""
     fi
 fi
-if [ $USBDATA = 0 ] && [ -z "$WIFI_DRV" ]; then
+if [ $USBDATA = 0 ] && [ -z "$WIFI_DRV" ] && [ "$skin" != 115 ]; then
     echo gadget > $R 2>/dev/null || echo "rc.sh: cannot set the USB role"
 fi
 
@@ -241,6 +243,10 @@ up "Wi-Fi driver"
 # (input0), RF (/dev/rfspi), IR (/dev/i2s). harmony_pimento first: it disables JTAG, whose pins
 # are the RF ready line and chip select and the Pair button.
 for m in harmony_pimento evdev harmony_cc2544 harmony_i2s; do
+    if [ "$m" = harmony_cc2544 ] && [ $SERIAL = 1 ]; then
+        echo "rc.sh: skipping harmony_cc2544 on serial console (keeps GPIO 15 / UART RX free)"
+        continue
+    fi
     modprobe $m || echo "rc.sh: $m did not load"
 done
 
@@ -264,9 +270,7 @@ fi
 # Hub Pro 2400 (skin 115) Ethernet: the AR9331 MACs and the internal switch (DSA). The stock
 # kernel showed the jack as eth1; here eth1 is a bridge of the switch ports and eth0, so it has
 # a link whichever port the jack is on, and network_manager.sh keeps using eth1.
-skin=$(cat /data/harmony/skin 2>/dev/null)
-[ -n "$skin" ] || skin=$($T/hub_util mfg skin 2>/dev/null)
-if [ "$skin" = 115 ] && modprobe ag71xx && modprobe ar9331 && modprobe bridge; then
+if [ "$skin" = 115 ] && modprobe ag71xx && modprobe tag_ar9331 && modprobe ar9331 && modprobe bridge; then
     waitfor /sys/class/net/lan0 50
     ip link set eth1 name ethsw && ip link set ethsw up
     brctl addbr eth1
@@ -353,7 +357,10 @@ up "syslog, watchdog, crash records, zram"
 # 192.168.7.1 and gives the PC 192.168.7.2. The network interface is renamed usb0 -> gadget0:
 # network_manager.sh takes usb* for a USB Ethernet adapter. start_usb_eth.sh takes all of it
 # down for host mode.
-if [ $USBDATA = 0 ] && [ -z "$WIFI_DRV" ] && HUB_UTIL=$T/hub_util sh $K/usb_gadget.sh start; then
+if [ "$skin" = 115 ]; then
+    echo none > /tmp/harmony_usb_port_mode
+    echo "rc.sh: Pro 2400 (skin 115): skipping USB gadget"
+elif [ $USBDATA = 0 ] && [ -z "$WIFI_DRV" ] && HUB_UTIL=$T/hub_util sh $K/usb_gadget.sh start; then
     :
 else
     echo "rc.sh: no USB device side"
@@ -366,15 +373,30 @@ if [ -f /etc/init.d/rcS.local ] && [ $RESCUE = 0 ]; then
     # PID 1 must not exit), then start /usr/sbin/dropbear, which rcS.local set up.
     load_modules() { :; }   # the stock rcS function: the drivers are loaded above
     ( . /etc/init.d/rcS.local )
-    # key logins only (-s -g): root has no password; a wrapper of rcS.local adds the same flags
-    [ -x /usr/sbin/dropbear ] && /usr/sbin/dropbear -s -g -K 300 -R
+    _ssh_flags="-s -g"
+    _has_key=0
+    for _ak in /home/root/.ssh/authorized_keys /root/.ssh/authorized_keys /etc/dropbear/authorized_keys /data/dropbear/authorized_keys; do
+        grep -q '^ssh-' "$_ak" 2>/dev/null && { _has_key=1; break; }
+    done
+    if [ "$_has_key" = 0 ] && $T/hub_util mfg set-root-pw 2>/dev/null; then
+        _ssh_flags=""
+    fi
+    [ -x /usr/sbin/dropbear ] && /usr/sbin/dropbear $_ssh_flags -K 300 -R
 else
     # no Harmony-NG: Wi-Fi with the stock configuration and SSH
     mkdir -p /var/run/wpa_supplicant
     /usr/sbin/wpa_supplicant -B -i ath0 -c /etc/wpa_supplicant.conf
     udhcpc -b -i ath0 -x hostname:HarmonyHub
+    _ssh_flags="-s -g"
+    _has_key=0
+    for _ak in /home/root/.ssh/authorized_keys /root/.ssh/authorized_keys /etc/dropbear/authorized_keys /data/dropbear/authorized_keys; do
+        grep -q '^ssh-' "$_ak" 2>/dev/null && { _has_key=1; break; }
+    done
+    if [ "$_has_key" = 0 ] && $T/hub_util mfg set-root-pw 2>/dev/null; then
+        _ssh_flags=""
+    fi
     for d in /usr/sbin/dropbearmulti /data/harmony/bin/dropbearmulti; do
-        [ -x $d ] && { $d dropbear -s -g -K 300; break; }
+        [ -x $d ] && { $d dropbear $_ssh_flags -K 300; break; }
     done
 fi
 

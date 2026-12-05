@@ -128,21 +128,28 @@ The backup that step 1 takes is of the reset Hub, and it replaces `backups/stock
 8. Look for the J2 header
 
 ### UART Pinout
-The J2 header is a 10-pin test point header:
-
-```
-  [ 2 ] [ 4 ] [ 6 ] [ 8 ] [ 10 ]
-  [ 1 ] [ 3 ] [ 5 ] [ 7 ] [ 9 ]
-```
+- **Standard Hub**: J2 is a 10-pin header:
+  ```
+    [ 2 ] [ 4 ] [ 6 ] [ 8 ] [ 10 ]
+    [ 1 ] [ 3 ] [ 5 ] [ 7 ] [ 9 ]
+  ```
+- **Harmony Pro 2400 (`Crackerjack PB2.3`)**: J2 is a **12-pad** surface-mount test-point header on the back of the PCB (pins 1–10 match the standard Hub; pins 11–12 are extra; J3 is a separate 10-pad header).
 
 | Pin | Label | Description | Connection to USB-UART Adapter |
 |---|---|---|---|
-| **2** | **RX** | Hub UART Receive | Connect to adapter **TX** |
+| **2** | **RX** | Hub UART Receive (shared with CSR8811 BT TX) | Connect to adapter **TX** *(disconnect for Bluetooth)* |
 | **4** | **TX** | Hub UART Transmit | Connect to adapter **RX** |
 | **8** | **GND** | Ground | Connect to adapter **GND** |
 
+![Pro 2400 J2 Pinout](images/pro2400_j2_pinout.jpg)
+![Pro 2400 PCB Overview](images/pro2400_board.jpg)
+*(Pro 2400 PCB photos and pinout verification courtesy of `@jes1417` in [#337](https://github.com/iranl/harmony-ng/issues/337).)*
+
 > [!CAUTION]
-> The Hub's UART uses **3.3V TTL logic**. Ensure your USB-UART adapter is set to **3.3V** (never 5V). Do not connect VCC; power the Hub normally through its micro-USB port.
+> The Hub's UART uses **3.3V TTL logic**. Ensure your USB-UART adapter is set to **3.3V** (never 5V). Do not connect VCC; power the Hub normally through its micro-USB port (or PoE on Pro 2400).
+
+> [!NOTE]
+> **Pro 2400 shared UART RX (Pad 2) & Bluetooth**: Pad 2 is shared with the CSR8811 Bluetooth chip's TX. Leaving the USB-UART adapter's **TX** connected to pad 2 holds the line idle-high and blocks Bluetooth (`bccmd` / `hciattach` time out). Disconnect pad 2 after recovery so Bluetooth works.
 
 ### Serial Terminal Settings
 - **Baud Rate**: `115200`
@@ -150,20 +157,25 @@ The J2 header is a 10-pin test point header:
 - **Parity**: `None`
 - **Stop Bits**: `1`
 - **Flow Control**: `None`
+- **USB-Serial Latency (Windows)**: Set the adapter's **Latency Timer** to **`1 ms`** (Device Manager -> Ports (COM & LPT) -> Properties -> Port Settings -> Advanced -> Latency Timer = `1` msec). Without 1 ms latency, `bootdelay=0` U-Boot autoboot cannot be interrupted reliably.
 
 ---
 
 ## 3. Entering Single-User Mode (U-Boot Interruption)
 
-When powered on, U-Boot listens on serial for ~1 second before booting the kernel.
+Stock U-Boot prints `Hit any key to stop autoboot: 0` (`bootdelay=0` on Pro 2400) and gives only a tiny window before booting the kernel. A single Enter keystroke usually misses it—use a **continuous key flood** (with 1 ms USB-serial latency set above):
 
-1. Open your serial terminal (PuTTY, Tera Term, or `picocom -b 115200 /dev/ttyUSB0`).
-2. Start spamming the **Enter** key.
-3. Plug in the micro-USB power cable.
-4. U-Boot will halt autoboot and drop to the command prompt:
+1. Run the included U-Boot catcher before powering the Hub (requires `pyserial`):
+   ```bash
+   python tools/uboot_catch.py COM4
+   ```
+   *(Or in PuTTY / Tera Term / `picocom -b 115200 /dev/ttyUSB0`, hold/spam **Enter** before applying power.)*
+2. Plug in the micro-USB power cable (or PoE Ethernet on Pro 2400).
+3. U-Boot halts autoboot and drops to:
    ```text
    ar7240> 
    ```
+4. Close `uboot_catch.py` and open your serial terminal on the same port, then press Enter.
 
 5. In U-Boot, boot into a single-user root shell with active serial console:
    ```text

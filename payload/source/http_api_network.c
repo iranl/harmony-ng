@@ -623,7 +623,7 @@ int http_api_network_handle(int client_fd, const char *method, const char *clean
             cJSON *p_usb = cJSON_GetObjectItemCaseSensitive(params, "usb_wifi_setup");
 
             int eth_en = 1;
-            if (p_en) {
+            if (p_en && !net_is_onboard_eth_device("eth1")) {
                 if (cJSON_IsBool(p_en)) eth_en = cJSON_IsTrue(p_en);
                 else if (cJSON_IsNumber(p_en)) eth_en = (p_en->valueint != 0);
                 else if (cJSON_IsString(p_en)) eth_en = (strcmp(p_en->valuestring, "0") != 0 && strcasecmp(p_en->valuestring, "false") != 0);
