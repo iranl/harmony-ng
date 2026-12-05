@@ -158,7 +158,9 @@ The script:
 `bin/platform` is `v4-time64`): `remote_ui`, `remote_sync` and the build's BusyBox do not run on the stock
 kernel. On such a remote `deploy_remote.py` (and step 2 of `setup_remote.py`) installs only the SSH
 programs, the scripts and `busybox_stock` (static, for the stock kernel) as `/data/busybox`, and keeps
-the stock UI executable and running (instead of starting `remote_ui`). Then switch the remote with
+the stock programs as they are (instead of starting `remote_ui`): the stock UI starts at the next boot,
+so restart the remote if it shows no UI. SSH over USB on such a remote starts only at a boot with the USB
+cable connected, so restart it with the cable in before the switch. Then switch the remote with
 `python tools/install_remote_kernel6.py` (section 8) and run `deploy_remote.py` again for `remote_ui`
 (RF pairing in section 5 requires `remote_ui`).
 

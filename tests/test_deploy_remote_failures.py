@@ -149,6 +149,11 @@ class DeployRemoteFailures(unittest.TestCase):
         self.assertIn("/data/init.sh", remote.files)
         self.assertIn("install_remote_kernel6.py", out)
         self.assertFalse(remote.restarted)
+        # a remote in use today keeps its older remote_ui: making the stock UI executable would
+        # start it beside remote_ui at the next boot; rcS.local makes it executable when needed
+        sent = "\n".join(remote.commands)
+        self.assertNotIn("/opt/luadraws/luadraws", sent)
+        self.assertNotIn("/data/platform", sent)
 
     def test_6_18_kernel_gets_the_runtime(self):
         self.stock_kernel_files("v4-time64")

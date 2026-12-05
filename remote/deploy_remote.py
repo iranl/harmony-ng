@@ -505,9 +505,10 @@ def main() -> None:
 
     # 5. Set permissions and finalize
     print("[*] Verifying permissions and flushing NAND flash buffers...")
+    # Stock-only: the stock programs' modes stay as they are. rcS.local makes them executable at a
+    # stock boot without a compatible remote_ui; a remote that runs an older remote_ui keeps them off.
     stock_neuter = (
-        "chmod +x /usr/bin/hal /opt/luaworks/luaworks /opt/luadraws/luadraws 2>/dev/null || true; "
-        if STOCK_ONLY else
+        "" if STOCK_ONLY else
         "chmod -x /usr/bin/watchdog /usr/bin/usbhid /usr/bin/hal /opt/luaworks/luaworks /opt/luadraws/luadraws 2>/dev/null || true; "
     )
     pf_val = runtime_platform() or "v4-time64"
@@ -531,6 +532,7 @@ def main() -> None:
         # the runtime that runs now (stock UI, or an older remote_ui) stays: no restart
         print("[+] Ready for the switch: run python tools/install_remote_kernel6.py, then this tool again "
               "for remote_ui (docs/FIRST_INSTALL_REMOTE.md).")
+        print("    If the remote shows no UI now, restart it: the stock UI starts at the next boot.")
         return
 
     if args.no_screen:

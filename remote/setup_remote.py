@@ -742,6 +742,7 @@ def update_ssh_config(key_path: pathlib.Path, write: bool = False) -> None:
 
 
 SETTINGS_CONF = "/data/remote_settings.conf"
+STOCK_KERNEL = False   # step2_install_permanent_ssh(): the remote runs the stock kernel (2.6.37)
 NO_SCREEN_CMD = (f"touch {SETTINGS_CONF} && sed -i '/^no_screen=/d' {SETTINGS_CONF} && "
                  f"echo 'no_screen=1' >> {SETTINGS_CONF} && grep -q '^no_screen=1' {SETTINGS_CONF}")
 
@@ -919,6 +920,8 @@ def step2_install_permanent_ssh(pub_path: pathlib.Path, no_screen: bool = False,
     release = subprocess.run(["ssh"] + ssh_opts + [target, "uname -r"], capture_output=True, text=True).stdout.strip()
     major = release.split(".")[0]
     stock_only = (not major.isdigit() or int(major) < 5) and platform != "v4"
+    global STOCK_KERNEL
+    STOCK_KERNEL = stock_only
     if stock_only:
         binaries = ["scp", "dropbearkey"]
         print(f"[!] The remote runs the stock kernel ({release or 'unknown'}): this runtime is built for the Linux 6.18 system and "
@@ -927,7 +930,8 @@ def step2_install_permanent_ssh(pub_path: pathlib.Path, no_screen: bool = False,
         stock_bb = bin_dir / "busybox_stock"
         if not stock_bb.is_file():
             print(f"[-] {stock_bb} not found (TOOLCHAIN_VER=2017.05 ./build/build_busybox.sh arm): "
-                  "tools/install_remote_kernel6.py needs it as /data/busybox. Nothing was changed.")
+                  "tools/install_remote_kernel6.py needs it as /data/busybox. The SSH setup and the backup are "
+                  "done; the runtime was not installed. Build busybox_stock and run this step again.")
             return False
         print("    -> busybox (for the stock kernel)")
         bb_res = subprocess.run(["scp"] + scp_opts + [str(stock_bb), f"{target}:/data/busybox"],
@@ -998,7 +1002,6 @@ def step2_install_permanent_ssh(pub_path: pathlib.Path, no_screen: bool = False,
     post_cmds = (
         "sed -i 's/\r$//' /etc/init.d/rcS.local /data/*.sh 2>/dev/null || true; "
         "chmod 755 /data/remote_* /data/init.sh /data/safe_reboot.sh /data/dropbear* /data/scp /data/busybox /etc/init.d/rcS.local 2>/dev/null || true; "
-        + ("chmod +x /usr/bin/hal /opt/luaworks/luaworks /opt/luadraws/luadraws 2>/dev/null || true; " if stock_only else "")
         + pf_cmd
         + "chmod -x /usr/bin/usbhid /usr/bin/watchdog 2>/dev/null || true; "
         "ln -sf /data/remote_sync /data/sync 2>/dev/null || true; "
@@ -1233,8 +1236,14 @@ def print_success(priv_path: pathlib.Path):
     print(" or simply:")
     print(f"    ssh root@{REMOTE_IP}")
     print()
-    print(" Next Step: Install Harmony-NG Custom Firmware & UI:")
-    print(f"    python remote/deploy_remote.py --key {priv_path}")
+    if STOCK_KERNEL:
+        print(" The stock UI starts at the next boot (restart the remote if it shows no UI).")
+        print(" Next Step: switch the remote to the Linux 6.18 system, then install the UI:")
+        print("    python tools/install_remote_kernel6.py")
+        print(f"    python remote/deploy_remote.py --key {priv_path}")
+    else:
+        print(" Next Step: Install Harmony-NG Custom Firmware & UI:")
+        print(f"    python remote/deploy_remote.py --key {priv_path}")
     print("=" * 70 + "\n")
 
 

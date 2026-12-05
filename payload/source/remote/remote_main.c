@@ -14,6 +14,7 @@
 #include "remote_migrate.h"
 #include "remote_flightlog.h"
 #include "remote_battery.h"
+#include "ota_source.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -167,6 +168,32 @@ static int start_thread(pthread_t *th, void *(*fn)(void *), const char *what) {
     return rc;
 }
 
+/* /data/platform tells init.sh and rcS.local whether this remote_ui runs on the stock kernel
+ * ("v4") or needs the Linux 6.18 system ("v4-time64"). The installers write it, but an RF update
+ * or an install by an older tool does not: a remote_ui that runs knows its own platform, and one
+ * that cannot run never gets here, so it records it at start when the file differs. */
+static void record_platform(void) {
+    static const char path[] = "/data/platform";
+    char cur[32] = "";
+    FILE *f = fopen(path, "r");
+    if (f) {
+        if (fgets(cur, sizeof(cur), f)) cur[strcspn(cur, "\r\n")] = '\0';
+        fclose(f);
+    }
+    if (strcmp(cur, HARMONY_OTA_PLATFORM) == 0) return;
+    int fd = open("/data/platform.tmp", O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+    if (fd < 0) return;
+    char line[32];
+    int n = snprintf(line, sizeof(line), "%s\n", HARMONY_OTA_PLATFORM);
+    bool ok = write(fd, line, (size_t)n) == n && fsync(fd) == 0;
+    close(fd);
+    if (ok && rename("/data/platform.tmp", path) == 0) {
+        printf("[+] Recorded platform %s in %s\n", HARMONY_OTA_PLATFORM, path);
+    } else {
+        unlink("/data/platform.tmp");
+    }
+}
+
 static void sig_handler(int sig) {
     (void)sig;
     g_running = false;
@@ -260,6 +287,7 @@ int main(int argc, char **argv) {
     /* Builds before the elite -> remote rename kept /data/elite_* files, and an older installer
      * may have started this binary as /data/elite_ui: rename them before any config is read */
     remote_migrate_legacy("/data");
+    record_platform();
 
     /* Every long-lived fd is close-on-exec: dropbear and the other helpers started with system()
      * must not hold the lock (the execv restart would find it taken), /dev/rfspi (one user only),

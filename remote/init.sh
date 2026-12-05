@@ -137,7 +137,7 @@ if [ "${_k_maj:-0}" -lt 5 ] && { [ ! -x /data/remote_ui ] || [ "$_pf" = "v4-time
     exit 0
 fi
 chmod -x /usr/bin/watchdog /usr/bin/hal /opt/luaworks/luaworks /opt/luadraws/luadraws 2>/dev/null || true
-killall -9 watchdog hal luaworks luadraws lua luajit 2>/dev/null || true
+killall -9 watchdog hal luaworks luadraws lua luajit luajit-2.0.0-beta10 2>/dev/null || true
 
 # Kernel auto-reboot on panic, oops, or hung D-state task
 echo 3 > /proc/sys/kernel/panic 2>/dev/null || true
