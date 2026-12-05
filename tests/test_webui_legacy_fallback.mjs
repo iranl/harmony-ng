@@ -294,4 +294,24 @@ await t.check('Apply None on a free key of an empty activity entry does not end 
   root.remove();
 });
 
+await t.check('a save in flight does not set the fallback keys of a map loaded meanwhile', async () => {
+  // slot 1 has no "-1"; while its save is in flight the editor loads slot 2, which has one
+  const slot1 = { activities: { '5': { Ha3: { type: 'command', action: 'device_cmd', deviceId: '42', command: 'Toggle' } } }, devices: {} };
+  const slot2 = { activities: { '-1': { Stop: { type: 'command', action: 'device_cmd', deviceId: '42', command: 'On' } } }, devices: {} };
+  const app = makeApp(slot1);
+  app.selectedRemoteSlot = 1;
+  app.syncPersistedFallbackKeys();
+  let finishSave;
+  let sent = null;
+  app.client = { saveRFMapping: (map) => { sent = map; return new Promise((resolve) => { finishSave = resolve; }); } };
+  const saving = app.saveAllRemoteMappings();
+  assert.equal(sent, slot1);
+  app.selectedRemoteSlot = 2;
+  app.remoteMapData = slot2;
+  app.syncPersistedFallbackKeys();
+  finishSave({ ok: true });
+  await saving;
+  assert.equal(app.isPersistedFallbackKey('-1'), true, 'slot 2 keeps its stored "-1"');
+});
+
 t.finish();

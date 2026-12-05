@@ -822,8 +822,11 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
       const savedFallbackKeys = new Set(
         ['-1', 'default'].filter((k) => this.remoteMapData?.activities && Object.prototype.hasOwnProperty.call(this.remoteMapData.activities, k))
       );
-      await this.client.saveRFMapping(this.remoteMapData, slot);
-      this._persistedFallbackKeys = savedFallbackKeys;
+      // another slot may load (or Clear all run) while the save is in flight: the set belongs
+      // to the map that was sent, so it is kept only while that map is still the editor's
+      const sentMap = this.remoteMapData;
+      await this.client.saveRFMapping(sentMap, slot);
+      if (this.remoteMapData === sentMap) this._persistedFallbackKeys = savedFallbackKeys;
       showToast(t('rf_config_saved'), 'success');
     } catch (err) {
       showToast(t('save_failed') + (err.message || err), 'danger');
