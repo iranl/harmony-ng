@@ -4533,6 +4533,7 @@ paths:
                 ok: true
                 status: applying
                 message: Software update triggered. Hub services downloading and applying in background.
+                update_run: 3f0c6a52-6a0e-4d5e-9b1c-2f4b8e7d9a10
         '409':
           description: An update started earlier is still running (one started more than 30 minutes ago no longer blocks)
           content:

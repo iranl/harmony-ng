@@ -287,6 +287,8 @@ def main():
                 rid = (ev or {}).get("update_run")
                 check(st == 200 and rid and rid not in runs and ev.get("updating") is True,
                       "apply %d: running with a new update_run" % (len(runs) + 1), (st, r, ev))
+                check(isinstance(r, dict) and r.get("update_run") == rid,
+                      "apply %d: its reply names the same update_run" % (len(runs) + 1), (r, rid))
                 runs.append(rid)
                 write(log, fail_log)
                 write(state, "state=failed\nrun=%s\nsince=1100\n" % rid)

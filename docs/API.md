@@ -800,9 +800,13 @@ Executes `/data/harmony/update.sh` in the background and restarts services.
   {
     "ok": true,
     "status": "applying",
-    "message": "Software update triggered. Hub services downloading and applying in background."
+    "message": "Software update triggered. Hub services downloading and applying in background.",
+    "update_run": "3f0c6a52-6a0e-4d5e-9b1c-2f4b8e7d9a10"
   }
   ```
+  `update_run` is the id of this apply, the same one the update state carries from then on
+  (2.3): a client can tell its own run apart at once, also when it fails before it was seen
+  `running`.
 - **Response `409 Conflict`**: `{"ok": false, "status": "busy", "error": "A software update is already running"}` while an update started earlier is still running or the services restart after it (`update_state` `running` or `restarting`, 2.1). `update.sh apply` also runs only once at a time.
 
 ### 2.4 Development builds (nightly, pull request and branch builds)
@@ -3199,7 +3203,7 @@ check, plus the check's `message`. The check runs `update.sh check` or downloads
 version, which takes seconds: the action runs it on a thread and the reply comes when it ends
 (other actions are answered meanwhile). One check at a time; another request meanwhile gets
 `409`. `update_apply` starts `POST /api/update-apply` (optional `repo`, `token`) and answers at
-once with its `status` (`applying`) and `message`, or `409` while an update is already running;
+once with its `status` (`applying`), `message` and `update_run`, or `409` while an update is already running;
 the Hub restarts its services when the update is installed. Both are admin actions, like their REST endpoints.
 ```json
 {"action": "update_check", "msgId": 41}
