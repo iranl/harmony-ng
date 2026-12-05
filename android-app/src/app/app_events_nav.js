@@ -528,7 +528,7 @@ export class HarmonyAppEventsNav extends HarmonyAppIconPicker {
             }
             typeInp.value = opt ? opt.value : targetTypeVal;
             if (typeof this.handleEditDeviceTypeChanged === 'function') {
-              this.handleEditDeviceTypeChanged(typeInp.value, dev.config || dev);
+              this.handleEditDeviceTypeChanged(typeInp.value, { ...dev, config: dev.plugins?.[dev.plugin] || dev.config });
             }
           }
           if (mfgInp) mfgInp.value = dev.manufacturer || '';
@@ -581,7 +581,7 @@ export class HarmonyAppEventsNav extends HarmonyAppIconPicker {
         const sel = document.getElementById('manageDeviceSelect');
         const devId = this.selectedIrDeviceId || sel?.value;
         const curDev = (this.inventory?.devices || []).find(d => String(d.id) === String(devId));
-        this.handleEditDeviceTypeChanged(val, curDev?.config || curDev);
+        this.handleEditDeviceTypeChanged(val, curDev ? { ...curDev, config: curDev.plugins?.[curDev.plugin] || curDev.config } : null);
       }
     });
     document.getElementById('btnSaveDevDetails')?.addEventListener('click', async () => {
@@ -633,7 +633,7 @@ export class HarmonyAppEventsNav extends HarmonyAppIconPicker {
       let pluginsCfg = null;
       const cfgCards = document.querySelectorAll('#editDevPluginConfigWrap .plug-cfg-card[data-plugin-id]');
       if (cfgCards.length > 0 && (curDev?.plugins || cfgCards.length > 1)) {
-        pluginsCfg = {};
+        pluginsCfg = curDev?.plugins ? { ...curDev.plugins } : {};
         cfgCards.forEach(card => {
           const pid = card.getAttribute('data-plugin-id');
           if (!pid) return;

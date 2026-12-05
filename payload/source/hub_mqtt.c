@@ -615,6 +615,7 @@ static void seq_tick(void) {
                                   q->cmd_id[0] ? q->cmd_id : NULL,
                                   (cmd && cmd[0]) ? cmd : NULL,
                                   q->transport[0] ? q->transport : NULL,
+                                  q->plugin[0] ? q->plugin : NULL,
                                   q->hold_ms, now) == 0) {
                 q->next_exec_ms = hw_hold_next_ms(&q->hold);
                 return;
@@ -681,7 +682,8 @@ static double num_of(const cJSON *root, const char *k1, const char *k2, const ch
 
 int hub_mqtt_queue_commands_ref(const char *dev, int is_id, const char cmd_list[32][64], int cmd_count,
                                 const char *cmd_id, const char *transport, const char *plugin_id,
-                                int num_repeats, int btn_action, double delay_secs, double hold_secs) {
+                                int num_repeats, int btn_action, double delay_secs, double hold_secs,
+                                int allow_ambiguous) {
     if (!dev || !dev[0] || cmd_count <= 0) return -1;
     if (!hw_device_exists(dev, is_id ? 1 : 0)) {
         HUB_LOG_ERROR("MQTT send_command: device '%s' not found", dev);
@@ -701,7 +703,8 @@ int hub_mqtt_queue_commands_ref(const char *dev, int is_id, const char cmd_list[
                    cmd_list[i], dev);
             return -7;
         }
-        if (hw_device_command_ambiguous_ref(dev, is_id ? 1 : 0, use_cid, cmd_list[i], use_tr, use_plug)) {
+        if (!allow_ambiguous &&
+            hw_device_command_ambiguous_ref(dev, is_id ? 1 : 0, use_cid, cmd_list[i], use_tr, use_plug)) {
             HUB_LOG_ERROR("MQTT send_command: command '%s' of device '%s' is ambiguous", cmd_list[i], dev);
             return -8;
         }
@@ -762,7 +765,7 @@ int hub_mqtt_queue_commands_ref(const char *dev, int is_id, const char cmd_list[
 int hub_mqtt_queue_commands(const char *dev, int is_id, const char cmd_list[32][64], int cmd_count,
                             int num_repeats, int btn_action, double delay_secs, double hold_secs) {
     return hub_mqtt_queue_commands_ref(dev, is_id, cmd_list, cmd_count, NULL, NULL, NULL,
-                                       num_repeats, btn_action, delay_secs, hold_secs);
+                                       num_repeats, btn_action, delay_secs, hold_secs, 0);
 }
 
 static void handle_send_command(const char *payload) {

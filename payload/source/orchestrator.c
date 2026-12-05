@@ -600,6 +600,7 @@ static int hold_press(const orch_step_t *step) {
                              step->command_id[0] ? step->command_id : NULL,
                              step->command_name,
                              step->transport[0] ? step->transport : NULL,
+                             step->plugin[0] ? step->plugin : NULL,
                              hold, get_now_ms()); /* id or name, as a tap */
 }
 
@@ -656,7 +657,8 @@ static int execute_step(const orch_step_t *step) {
                                             step->command_id[0] ? step->command_id : NULL,
                                             step->command_name[0] ? step->command_name : NULL,
                                             step->transport[0] ? step->transport : NULL,
-                                            NULL, HW_BTN_ACTION_TAP, HW_VALUE_NONE);
+                                            step->plugin[0] ? step->plugin : NULL,
+                                            HW_BTN_ACTION_TAP, HW_VALUE_NONE);
             if (rc != 0 && (strncmp(step->command_name, "0000 ", 5) == 0 ||
                             step->command_name[0] == 'F' || step->command_name[0] == 'f')) {
                 rc = hw_ir_send_harmony_keycode(step->command_name, IR_PORT_ALL, 3);

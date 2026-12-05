@@ -741,6 +741,71 @@ def main():
             ws.close()
             check(ack_h and ack_h.get("ok") is True, "WS send_command with commandId alone + hold_secs", ack_h)
 
+            # Pass-3 Finding 2 & 3: held send_command with plugin targets kodi (not samsung-tv),
+            # and live: true single press by name succeeds even while a hold job is running
+            st, _ = hub.http_post("/api/device-save", {
+                "id": "90", "name": "Multi TV", "type": "Combined",
+                "transports": ["ir", "plugin"],
+                "plugins": {
+                    "samsung-tv": {"host": "10.0.0.91", "hdmi_ir": False},
+                    "kodi": {"host": "10.0.0.92", "hdmi_ir": False}
+                },
+                "commands": [
+                    {"name": "Play", "transport": "ir", "keyCode": pronto, "port": 1},
+                    {"name": "Play", "transport": "plugin", "plugin": "samsung-tv", "keyCode": "PLUGIN:samsung-tv:KEY_PLAY"},
+                    {"name": "Play", "transport": "plugin", "plugin": "kodi", "keyCode": "PLUGIN:kodi:Player.PlayPause"}
+                ]
+            })
+            check(st == 200, "re-save Multi TV with two plugins for hold+live checks", st)
+            mark = len(log_text())
+            ws = hub.ws()
+            ws.drain()
+            ws.send_json({"action": "send_command", "deviceId": "90", "command": "Play",
+                          "transport": "plugin", "plugin": "kodi", "hold_secs": 0.4, "id": "plug_hold"})
+            ws.send_json({"action": "send_command", "deviceId": "90", "command": "Play",
+                          "live": True, "id": "live_queued"})
+            acks = {}
+            end = time.time() + 3
+            while time.time() < end and len(acks) < 2:
+                try:
+                    m = ws.recv_json(timeout=0.5)
+                except Exception:
+                    break
+                if m and m.get("id") in ("plug_hold", "live_queued"):
+                    acks[m["id"]] = m
+            ws.close()
+            time.sleep(0.55)
+            delta = log_text()[mark:]
+            check(acks.get("plug_hold", {}).get("ok") is True and
+                  "plugin=kodi dev=90 (Multi TV) cmd=Player.PlayPause" in delta and
+                  "plugin=samsung-tv" not in delta,
+                  "held send_command with plugin targets kodi only", (acks, delta[-300:]))
+            check(acks.get("live_queued", {}).get("ok") is True,
+                  "live WS send_command by name succeeds while hold job runs", acks.get("live_queued"))
+
+            # Suggestion: case-pair device-save without ids keeps stored ids
+            st, _ = hub.http_post("/api/device-save", {
+                "id": "92", "name": "CasePair", "type": "Combined", "transports": ["ir"],
+                "commands": [
+                    {"name": "Mute", "transport": "ir", "keyCode": pronto},
+                    {"name": "mute", "transport": "ir", "keyCode": ir2}
+                ]
+            })
+            # Inject case pair directly if deduplicated by device-save: test when both exist
+            d92_cmds = (dev_by_id("92") or {}).get("commands", [])
+            if len(d92_cmds) == 2:
+                cid_u, cid_l = d92_cmds[0]["id"], d92_cmds[1]["id"]
+                st, _ = hub.http_post("/api/device-save", {
+                    "id": "92",
+                    "commands": [
+                        {"name": "mute", "transport": "ir", "keyCode": ir2},
+                        {"name": "Mute", "transport": "ir", "keyCode": pronto}
+                    ]
+                })
+                d92_after = {c["name"]: c["id"] for c in (dev_by_id("92") or {}).get("commands", [])}
+                check(st == 200 and d92_after.get("Mute") == cid_u and d92_after.get("mute") == cid_l,
+                      "case-pair device-save without ids keeps exact-case ids", (cid_u, cid_l, d92_after))
+
             # Finding 7: plugin removed from plugins -> 409 instead of passing whole device
             st, r = hub.http_post("/api/device-save", {
                 "id": "90", "plugins": {"samsung-tv": {"host": "10.0.0.99"}}})

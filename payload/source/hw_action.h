@@ -139,6 +139,7 @@ typedef struct {
     char command[64];
     char command_id[32];
     char transport[16];
+    char plugin[64];
     uint64_t release_ms;    /* CLOCK_MONOTONIC */
     uint64_t next_beat_ms;
 } hw_hold_t;
@@ -153,7 +154,7 @@ int hw_hold_press(hw_hold_t *h, const char *target, int match_mode, const char *
                   uint32_t hold_ms, uint64_t now_ms);
 int hw_hold_press_ref(hw_hold_t *h, const char *target, int match_mode,
                       const char *command_id, const char *command, const char *transport,
-                      uint32_t hold_ms, uint64_t now_ms);
+                      const char *plugin_id, uint32_t hold_ms, uint64_t now_ms);
 /* Sends the hold that is due, or the release when the time is up; 1 while the key is held */
 int hw_hold_tick(hw_hold_t *h, uint64_t now_ms);
 /* When hw_hold_tick() has something to send next; 0 when nothing is held */

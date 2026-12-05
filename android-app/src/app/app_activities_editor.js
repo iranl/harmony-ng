@@ -376,6 +376,7 @@ export class HarmonyAppActivitiesEditor extends HarmonyAppActivitiesView {
           opt.value = cName;
           if (cId) opt.dataset.cmdId = cId;
           if (cTr) opt.dataset.tr = cTr;
+          if (c.plugin) opt.dataset.plug = c.plugin;
           opt.textContent = (dup && badge) ? `${cName} [${badge}]` : cName;
           if (!matched && (hasIdMatch ? cId === initCmdId : cName === initCmd)) {
             opt.selected = true;
@@ -464,12 +465,14 @@ export class HarmonyAppActivitiesEditor extends HarmonyAppActivitiesView {
           const selOpt = cmdSel?.selectedOptions?.[0] || cmdSel?.options?.[cmdSel.selectedIndex];
           const cmdId = selOpt?.dataset?.cmdId || '';
           const cmdTr = selOpt?.dataset?.tr || '';
+          const cmdPlug = selOpt?.dataset?.plug || '';
           const step = {
             type: 'Command',
             deviceId: String(did),
             command: String(cmd),
             ...(cmdId ? { commandId: String(cmdId) } : {}),
             ...(cmdTr ? { transport: String(cmdTr) } : {}),
+            ...(cmdPlug ? { plugin: String(cmdPlug) } : {}),
             delay: 0
           };
           if (pressSel?.value === 'hold') {

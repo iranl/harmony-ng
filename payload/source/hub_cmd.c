@@ -510,9 +510,9 @@ cJSON *hub_cmd_execute_from(const cJSON *req, int role, int origin) {
         if (j_val && (cmd_count != 1 || num_repeats > 1 || hold_secs > 0.0))
             return ack(req, action, 0, 400, "value takes a single command");
 
+        int is_live = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(req, "live"));
         if (cmd_count == 1 && num_repeats <= 1 && hold_secs <= 0.0 && (j_val || !hub_mqtt_queue_busy())) {
             /* "live": true, a person's press (a remote view): sent like POST /api/ir-send with live */
-            int is_live = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(req, "live"));
             g_live_remote_key = is_live;
             int rc = is_live
                 ? hw_device_command_send_ref(dev_buf, 0, req_cmd_id,
@@ -540,8 +540,9 @@ cJSON *hub_cmd_execute_from(const cJSON *req, int role, int origin) {
                 return ack(req, action, 0, 400, "value required (the command has a range)");
         }
         int waiting = hub_mqtt_queue_busy();
+        int live_single = is_live && cmd_count == 1 && num_repeats <= 1 && hold_secs <= 0.0;
         int rc = hub_mqtt_queue_commands_ref(dev_buf, 0, cmd_list, cmd_count, req_cmd_id, req_tr, req_plug,
-                                             num_repeats, btn_action, delay_secs, hold_secs);
+                                             num_repeats, btn_action, delay_secs, hold_secs, live_single);
         if (rc == -5) return ack(req, action, 0, 404, "Device not found");
         if (rc == -6) return ack(req, action, 0, 404, "Command not found");
         if (rc == -7) return ack(req, action, 0, 409, "the command's transport is not on the device's list");
