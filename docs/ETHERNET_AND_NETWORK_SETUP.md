@@ -147,8 +147,8 @@ Windows and macOS need no driver. `python tools/root_hub_usb.py --skip-fw-check
 Only the Wi-Fi network (and, on a Hub with no `authorized_keys` file, an initial Ed25519 SSH
 public key via `python tools/set_wifi_usb.py --ssh-key <pubkey>`) can be set this way: the Wi-Fi
 password is never sent back, a key installed over USB can be replaced over USB only until
-`authorized_keys` is changed (or the Hub reboots), any other existing `authorized_keys` cannot be
-overwritten over USB, and every other request of the stock USB protocol (boot trigger, factory
+`authorized_keys` is changed (or the setup service or Hub restarts), any other existing
+`authorized_keys` cannot be overwritten over USB, and every other request of the stock USB protocol (boot trigger, factory
 reset, firmware) is refused. The same works in the Hub's emergency boot mode (after more than five
 failed boots) and after a hardware factory reset on Linux 6.18.
 

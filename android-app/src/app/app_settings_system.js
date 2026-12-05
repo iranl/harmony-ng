@@ -1171,7 +1171,8 @@ export class HarmonyAppSettingsSystem extends HarmonyAppRemotesRf {
       const sys = await this.client.getSystemInfo();
       if (sys && sys.ok) {
         const btnReset = document.getElementById('btnFactoryResetHub');
-        if (btnReset && sys.kernel && parseInt(sys.kernel, 10) >= 5) {
+        const m = /Linux version (\d+)\./.exec(sys.kernel || '');
+        if (btnReset && m && +m[1] >= 5) {
           btnReset.style.display = 'none';
         }
         if (infoEl) {
