@@ -56,8 +56,18 @@ class DeployRemoteArchives(unittest.TestCase):
         theme = self.make_theme()
         empty_path = self.base / "empty-path"
         empty_path.mkdir()
+        original_gettarinfo = tarfile.TarFile.gettarinfo
+
+        def set_host_metadata(archive, *args, **kwargs):
+            info = original_gettarinfo(archive, *args, **kwargs)
+            info.uid = info.gid = 1234567890
+            info.uname = info.gname = "host-user"
+            info.mode = 0o777 if info.isdir() else 0o666
+            return info
+
         with mock.patch.dict(os.environ, {"PATH": str(empty_path)}), \
-             mock.patch.object(self.mod.subprocess, "run", side_effect=AssertionError("external command used")):
+             mock.patch.object(self.mod.subprocess, "run", side_effect=AssertionError("external command used")), \
+             mock.patch.object(tarfile.TarFile, "gettarinfo", set_host_metadata):
             data = self.mod.create_theme_archive(theme)
 
         self.assertEqual(data[257:263], b"ustar\0")
@@ -69,6 +79,13 @@ class DeployRemoteArchives(unittest.TestCase):
             self.assertIn("./empty directory", members)
             self.assertTrue(members["./empty directory"].isdir())
             self.assertIn("./nested dir/notes and spaces.txt", members)
+            self.assertEqual((members["."].uid, members["."].gid), (0, 0))
+            self.assertEqual((members["."].uname, members["."].gname), ("root", "root"))
+            self.assertEqual(members["."].mode, 0o755)
+            self.assertEqual((members["./.hidden"].uid, members["./.hidden"].gid), (0, 0))
+            self.assertEqual((members["./.hidden"].uname, members["./.hidden"].gname), ("root", "root"))
+            self.assertEqual(members["./.hidden"].mode, 0o644)
+            self.assertEqual(members["./empty directory"].mode, 0o755)
             self.assertEqual(archive.extractfile("./.hidden").read(), b"hidden\x00asset")
             self.assertEqual(archive.extractfile("./nested dir/image.bin").read(), bytes(range(256)))
 
@@ -141,6 +158,7 @@ class DeployRemoteArchives(unittest.TestCase):
         output = io.StringIO()
 
         with mock.patch.object(self.mod.ssh_hostkeys, "require_known_hosts"), \
+             mock.patch.object(self.mod.subprocess, "run", side_effect=AssertionError("unexpected subprocess call")), \
              mock.patch.object(sys, "argv", ["deploy_remote.py", "--no-sync"]), \
              contextlib.redirect_stdout(output):
             with self.assertRaises(SystemExit) as result:

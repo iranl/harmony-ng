@@ -147,6 +147,14 @@ def theme_dirs() -> list[pathlib.Path]:
     return sorted(p for p in THEMES_DIR.iterdir() if (p / "theme.json").is_file())
 
 
+def _theme_member(info: tarfile.TarInfo) -> tarfile.TarInfo:
+    """Use stable owner and permissions on every host, within USTAR's numeric limits."""
+    info.uid = info.gid = 0
+    info.uname = info.gname = "root"
+    info.mode = 0o755 if info.isdir() else 0o644
+    return info
+
+
 def probe_archive() -> bytes:
     """A one-file archive that a working tar lists as ready_to_go"""
     buf = io.BytesIO()
@@ -159,7 +167,7 @@ def create_theme_archive(theme: pathlib.Path) -> bytes:
     """Package a theme using the USTAR format supported by the remote BusyBox tar."""
     buf = io.BytesIO()
     with tarfile.open(fileobj=buf, mode="w", format=tarfile.USTAR_FORMAT) as archive:
-        archive.add(theme, arcname=".")
+        archive.add(theme, arcname=".", filter=_theme_member)
     return buf.getvalue()
 
 
