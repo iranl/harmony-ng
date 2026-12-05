@@ -1,0 +1,14 @@
+diff -ruN a/drivers/spi/spi-davinci.c b/drivers/spi/spi-davinci.c
+--- a/drivers/spi/spi-davinci.c
++++ b/drivers/spi/spi-davinci.c
+@@ -392,7 +392,9 @@
+ 			spicfg->wdelay = (u8)prop;
+ 		spi->controller_data = spicfg;
+ 
+-		if (dspi->dma_rx && dspi->dma_tx)
++		if (of_property_read_bool(np, "ti,spi-poll"))
++			spicfg->io_type = SPI_IO_TYPE_POLL;
++		else if (dspi->dma_rx && dspi->dma_tx)
+ 			spicfg->io_type = SPI_IO_TYPE_DMA;
+ 	}
+ 

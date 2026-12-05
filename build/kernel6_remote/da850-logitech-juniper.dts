@@ -252,6 +252,7 @@
 		spi-max-frequency = <1000000>;
 		spi-cpol;
 		spi-cpha;
+		ti,spi-poll;
 		interrupts-extended = <&gpio 11 IRQ_TYPE_EDGE_RISING>;
 		ready-gpios = <&gpio 14 GPIO_ACTIVE_HIGH>;
 		dc-gpios = <&gpio 11 GPIO_ACTIVE_HIGH>;

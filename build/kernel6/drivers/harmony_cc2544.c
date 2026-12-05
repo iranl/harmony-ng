@@ -56,9 +56,12 @@ struct cc2544_variant {
 	bool whole_frame;	/* a REMOTE_FRAME-byte exchange, not sized by the first byte */
 	u32 byte_gap_us;	/* whole_frame: pause after each byte, chip select held */
 	bool reset_in_sleep;	/* in reset, its lines low, while the system sleeps and at shutdown */
+	bool mask_irq_in_handler; /* level-like IRQ (ath79 handle_simple_irq): mask while thread runs */
 };
 
-static const struct cc2544_variant hub_variant = { .mode = SPI_MODE_0, .cs_setup_us = 20 };
+static const struct cc2544_variant hub_variant = {
+	.mode = SPI_MODE_0, .cs_setup_us = 20, .mask_irq_in_handler = true,
+};
 /* remote: the CC2544 needs time after chip select before its first byte, and between bytes to
  * load the next one. The stock 2.6.37 driver gave both by taking an interrupt per byte; 6.18
  * clocks the 32 bytes back to back, and the frames came late (4 to 11 bytes, first byte lost)
@@ -214,21 +217,31 @@ out:
  * while the thread runs (IRQF_ONESHOT masks only with handle_level_irq): the line, high until
  * the frame is read, fired thousands of times per frame, each counted as unhandled, and the
  * kernel disabled interrupt 14 ("nobody cared") within a minute of boot. The interrupt is
- * masked here and unmasked once the thread has read the frame. */
+ * masked here and unmasked once the thread has read the frame.
+ *
+ * On the remote (gpio-davinci, IRQ_TYPE_EDGE_RISING), gpio_irq_mask clears SET_RISING in hardware:
+ * masking here would drop any rising edge that arrives while the thread runs, and reading only
+ * one frame would strand additional queued frames with dc still high. */
 static irqreturn_t cc2544_irq(int irq, void *data)
 {
-	disable_irq_nosync(irq);
+	struct cc2544 *c = data;
+
+	if (c->var->mask_irq_in_handler)
+		disable_irq_nosync(irq);
 	return IRQ_WAKE_THREAD;
 }
 
 static irqreturn_t cc2544_irq_thread(int irq, void *data)
 {
 	struct cc2544 *c = data;
+	int n;
 
-	/* a resent interrupt (pending while masked) for a frame already read: line low */
-	if (gpiod_get_value_cansleep(c->dc))
-		cc2544_xfer(c, NULL, 0);
-	enable_irq(irq);
+	for (n = 0; n < QUEUE_LEN && gpiod_get_value_cansleep(c->dc); n++) {
+		if (cc2544_xfer(c, NULL, 0) < 0)
+			break;
+	}
+	if (c->var->mask_irq_in_handler)
+		enable_irq(irq);
 	return IRQ_HANDLED;
 }
 
