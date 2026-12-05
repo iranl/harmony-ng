@@ -6,7 +6,7 @@ build_test -Wall -Wextra -O2 -DTEST_HARNESS -I"$REPO_ROOT/payload/source" -DOTA_
     "$REPO_ROOT/payload/source/ota_verify.c" "$REPO_ROOT/payload/source/tweetnacl.c" "$REPO_ROOT/payload/source/sha256.c" "$REPO_ROOT/payload/source/cJSON.c" -lm && \
     "$BUILD_DIR/test_ota_channel"
 build_test -Wall -Wextra -O2 -DTEST_HARNESS -I"$REPO_ROOT/payload/source" -DOTA_EXTRA_PUBKEY="$(cat "$SCRIPT_DIR/ota_test_pubkey.txt")" \
-    -o "$BUILD_DIR/test_ota_channel_nodev" "$SCRIPT_DIR/test_ota_channel.c" \
+    -DOTA_NO_BUILTIN_DEV_KEYS -o "$BUILD_DIR/test_ota_channel_nodev" "$SCRIPT_DIR/test_ota_channel.c" \
     "$REPO_ROOT/payload/source/ota_verify.c" "$REPO_ROOT/payload/source/tweetnacl.c" "$REPO_ROOT/payload/source/sha256.c" "$REPO_ROOT/payload/source/cJSON.c" -lm && \
     "$BUILD_DIR/test_ota_channel_nodev" nodev
 # update.sh on a development channel with the real signature check (hub_util built for the host
