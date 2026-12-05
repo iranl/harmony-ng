@@ -42,7 +42,7 @@ Returns high-level hub status, firmware, identity, active activity, flash space,
     "version": "2.2.0",
     "commit": "abc1234",
     "api_version": 2,
-    "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake", "update_state"],
+    "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake", "update_state", "sleep_timer"],
     "legacy_enabled": false,
     "mdns_enabled": true,
     "boot_time": 1762352379,
@@ -111,7 +111,9 @@ Returns high-level hub status, firmware, identity, active activity, flash space,
     `events` (event bus, pushed WebSocket messages 10.8 to 10.13), `snapshot` (10.14), `ws_auth`
     (11.4), `ws_keepalive` (10.15), `ir_raw` (5.4), `ir_capture` (5.5), `mdns` (1.11), `legacy`
     (1.12), `mqtt_v2` (8.1), `rf_wake` (`POST /api/rf/wake`), `update_state` (the update fields of
-    the hub object, their push 10.13d and the `update_status` action 10.6a).
+    the hub object, their push 10.13d and the `update_status` action 10.6a), `sleep_timer`
+    (`/api/sleep-timer` 4.4a, the snapshot's `sleep_timer` 10.14, its push 10.13e, MQTT
+    `<base>/sleep_timer`).
   - `legacy_enabled`, `mdns_enabled`: mirror the settings of the Logitech protocol shim (default
     off) and the mDNS responder (default on), see 1.9.
   - `ir_capture`: whether the IR capture mode (5.5) is on; `false` at every start, never stored.
@@ -800,9 +802,13 @@ Executes `/data/harmony/update.sh` in the background and restarts services.
   {
     "ok": true,
     "status": "applying",
-    "message": "Software update triggered. Hub services downloading and applying in background."
+    "message": "Software update triggered. Hub services downloading and applying in background.",
+    "update_run": "3f0c6a52-6a0e-4d5e-9b1c-2f4b8e7d9a10"
   }
   ```
+  `update_run` is the id of this apply, the same one the update state carries from then on
+  (2.3): a client can tell its own run apart at once, also when it fails before it was seen
+  `running`.
 - **Response `409 Conflict`**: `{"ok": false, "status": "busy", "error": "A software update is already running"}` while an update started earlier is still running or the services restart after it (`update_state` `running` or `restarting`, 2.1). `update.sh apply` also runs only once at a time.
 
 ### 2.4 Development builds (nightly, pull request and branch builds)
@@ -3199,7 +3205,7 @@ check, plus the check's `message`. The check runs `update.sh check` or downloads
 version, which takes seconds: the action runs it on a thread and the reply comes when it ends
 (other actions are answered meanwhile). One check at a time; another request meanwhile gets
 `409`. `update_apply` starts `POST /api/update-apply` (optional `repo`, `token`) and answers at
-once with its `status` (`applying`) and `message`, or `409` while an update is already running;
+once with its `status` (`applying`), `message` and `update_run`, or `409` while an update is already running;
 the Hub restarts its services when the update is installed. Both are admin actions, like their REST endpoints.
 ```json
 {"action": "update_check", "msgId": 41}
@@ -3530,7 +3536,7 @@ above 65535 bytes uses the 64-bit length form of RFC 6455).
   "type": "snapshot",
   "msgId": 8,
   "hub": {"hub_name": "Living Room Hub", "hub_id": "20140101120000-000001", "version": "2.2.0",
-          "api_version": 2, "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake", "update_state"],
+          "api_version": 2, "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake", "update_state", "sleep_timer"],
           "legacy_enabled": false, "mdns_enabled": true, "boot_time": 1762352379, "ir_capture": false,
           "updating": false, "update_state": "idle", "auth_enabled": false, "uptime_sec": 34821},
   "activity_state": {"type": "activity_state", "activity": "-1", "state": 0, "stateName": "idle", "busy": false, "sending": false, "queued": null, "seq": 3, "ts": 1762387100},
