@@ -167,6 +167,11 @@ class Installer:
             if have == [md5_file(self.rootfs)]:
                 raise SystemExit("Error: the remote runs its previous root file system (rootfs.sqfs.old): this image "
                                  "did not mount or gave no SSH here. Check the build. Nothing was changed.")
+        failed = self.r.run(f"md5sum '{self.k6}/rootfs.sqfs.failed' 2>/dev/null; true").split()[:1]
+        if failed == [md5_file(self.rootfs)]:
+            raise SystemExit(f"Error: this image is the remote's {self.k6}/rootfs.sqfs.failed: it did not mount or gave "
+                             "no SSH here. Check the build (to try it again anyway, remove that file on the remote). "
+                             "Nothing was changed.")
 
     def keep_stock_kernel(self, img: bytes) -> None:
         """The running stock kernel (a copy of the "kernel" volume) to kernel6/stock.uImage, after

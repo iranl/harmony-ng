@@ -417,6 +417,13 @@ class FirstSwitch(Base):
             self.inst.probe()
         self.assertIn("rootfs.sqfs.old", str(cm.exception.code))
 
+    def test_rerun_of_an_image_that_failed_refused(self):
+        self.inst.r = FakeRemote({"/data/init.sh": b"factory_reset_pending", self.KEY: b"/x/rootfs.sqfs.old\n",
+                                  "/mnt/data/kernel6/rootfs.sqfs.failed": b"rootfs-new"}, release="6.18.65-harmony")
+        with self.assertRaises(SystemExit) as cm:
+            self.inst.probe()
+        self.assertIn("rootfs.sqfs.failed", str(cm.exception.code))
+
 
 class CutKernelRerun(Base):
     def test_backup_takes_the_kept_kernel_instead_of_the_cut_volume(self):

@@ -135,6 +135,11 @@ static int cc2544_xfer(struct cc2544 *c, const u8 *tx, int tx_len)
 	if (tx_len > MAX_FRAME)
 		return -EINVAL;
 	mutex_lock(&c->xfer_lock);
+	/* a read on interrupt: a write that held the lock may have taken the frame out already */
+	if (!tx && !gpiod_get_value_cansleep(c->dc)) {
+		ret = 0;
+		goto out;
+	}
 	memset(txb, 0, MAX_FRAME);
 	if (tx)
 		memcpy(txb, tx, tx_len);
@@ -219,9 +224,10 @@ out:
  * kernel disabled interrupt 14 ("nobody cared") within a minute of boot. The interrupt is
  * masked here and unmasked once the thread has read the frame.
  *
- * On the remote (gpio-davinci, IRQ_TYPE_EDGE_RISING), gpio_irq_mask clears SET_RISING in hardware:
- * masking here would drop any rising edge that arrives while the thread runs, and reading only
- * one frame would strand additional queued frames with dc still high. */
+ * On the remote (gpio-davinci, IRQ_TYPE_EDGE_RISING) no mask is needed: an edge while the thread
+ * runs makes the thread run once more. The fix there is the drain loop in the thread: after one
+ * frame dc can stay high with the next frame behind it and no new rising edge, and a thread that
+ * read only one frame left that frame until the next write. Keep the loop on both boards. */
 static irqreturn_t cc2544_irq(int irq, void *data)
 {
 	struct cc2544 *c = data;

@@ -125,8 +125,9 @@
  * peripheral driver probes (no cpufreq): PLL0 x19, POSTDIV /1, so the other SYSCLKs move by
  * the same 456/300, all within their limits for this rate. SYSCLK3 clocks the NAND (EMIFA):
  * U-Boot's A2CR timings are cycle counts for its 25 MHz, so SYSCLK3 goes to /19 = 24 MHz. The
- * core supply for 456 MHz, 1.3 V (TPS6507x DCDC3), is what the stock driver and
- * harmony_tps6507x set.
+ * core supply for 456 MHz, 1.3 V (TPS6507x DCDC3; 1.2 V after a cold power-up), is set by
+ * patch 0006 right before, on the pmic@48 node's bus; if that write fails the rates stay at
+ * U-Boot's 300 MHz. harmony_tps6507x sets it again, as the stock driver did.
  */
 &cpu {
 	assigned-clocks = <&pll0_sysclk 6>, <&pll0_sysclk 3>;	/* the ARM clock first */

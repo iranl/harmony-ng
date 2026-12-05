@@ -228,7 +228,8 @@ The screen remotes (Elite 950, Ultimate, Ultimate Home / Touch, Pro 2400 remote)
 2.6.37 one. Tested on an Elite 950 only so far; the others run the same kernel. Harmony-NG (`/data`) stays as it is. The switch writes the `kernel` UBI volume,
 writes the running stock kernel to `kernel2` (U-Boot starts `kernel2` when `kernel` is cut, so a
 cut write still boots a working stock system; the original `kernel2`, an older stock build, is
-only in the backup, so `--no-backup` loses it) and adds `kernel6/` to the data volume. The stock
+only in the backup of the first run, so `--no-backup` loses it; a later run's backup has the
+kept stock kernel in `kernel2`) and adds `kernel6/` to the data volume. The stock
 system files stay untouched. Install a current Harmony-NG first (section 4): the tools use its `/data/busybox`,
 and the installer refuses an older `/data/init.sh` (it could not finish a factory reset started on 6.18).
 
