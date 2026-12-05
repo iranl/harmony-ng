@@ -167,7 +167,7 @@ class UsbWifi(unittest.TestCase):
         cls.tmp = tempfile.TemporaryDirectory()
         cls.bin = pathlib.Path(cls.tmp.name) / "hub_util"
         subprocess.run(["gcc", "-Wall", "-O2", "-DTEST_HARNESS", f"-I{SRC}", "-o", str(cls.bin),
-                        *hub_util_sources(), "-lm"], check=True)
+                        *hub_util_sources(), "-lm", "-lcrypt"], check=True)
 
     @classmethod
     def tearDownClass(cls):
