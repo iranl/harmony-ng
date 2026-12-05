@@ -24,7 +24,9 @@ static const unsigned char g_release_keys[][OTA_PUBKEY_BYTES] = {
 
 /* The development keys (ota_keys.h): never accepted on the stable or beta channel */
 static const unsigned char g_dev_keys[][OTA_PUBKEY_BYTES] = {
+#ifndef OTA_NO_BUILTIN_DEV_KEYS
     OTA_DEV_PUBKEYS
+#endif
 #ifdef OTA_EXTRA_DEV_PUBKEY
     { OTA_EXTRA_DEV_PUBKEY },
 #endif

@@ -43,6 +43,9 @@ concurrency:
   group: ota-publish
   cancel-in-progress: false
 
+# A release should not restore caches at all (docs/DEV_BUILDS.md)
+cache-mode: none
+
 jobs:
   prepare-version:
     name: Prepare Release Version
@@ -410,6 +413,7 @@ jobs:
     name: Package and Publish GitHub Release
     needs: [prepare-version, build-webui, build-remote, build-hub, build-kernel6, build-android]
     runs-on: ubuntu-latest
+    environment: release
     steps:
       - uses: actions/checkout@v7
         with:
