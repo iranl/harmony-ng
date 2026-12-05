@@ -22,6 +22,7 @@ import io
 import json
 import os
 import pathlib
+import re
 import shutil
 import subprocess
 import sys
@@ -38,8 +39,19 @@ SHA2 = "b" * 40
 DEV_SEED = "".join("%02x" % i for i in range(33, 65))
 REL_SEED = "".join("%02x" % i for i in range(1, 33))
 DEV_KEY_LINE = (REPO_DIR / "tests" / "ota_test_dev_pubkey.txt").read_text().strip()
-KEYS_WITH_DEV = (REPO_DIR / "payload" / "source" / "ota_keys.h").read_text().replace(
-    "#define OTA_DEV_PUBKEYS\n", "#define OTA_DEV_PUBKEYS \\\n    { " + DEV_KEY_LINE.replace(",", ", ") + " },\n")
+_ota_keys_txt = (REPO_DIR / "payload" / "source" / "ota_keys.h").read_text()
+_dev_entry = "    { " + DEV_KEY_LINE.replace(",", ", ") + " }"
+KEYS_NO_DEV = re.sub(
+    r"#define OTA_DEV_PUBKEYS\b.*?(?=\n\s*\n|\n#endif)",
+    "#define OTA_DEV_PUBKEYS",
+    _ota_keys_txt,
+    flags=re.S,
+)
+KEYS_WITH_DEV = (
+    _ota_keys_txt.replace("#define OTA_DEV_PUBKEYS \\\n", f"#define OTA_DEV_PUBKEYS \\\n{_dev_entry}, \\\n")
+    if "#define OTA_DEV_PUBKEYS \\\n" in _ota_keys_txt
+    else _ota_keys_txt.replace("#define OTA_DEV_PUBKEYS\n", f"#define OTA_DEV_PUBKEYS \\\n{_dev_entry},\n")
+)
 
 
 def tree(files: dict[str, str]):
@@ -79,11 +91,10 @@ class Plan(unittest.TestCase):
             self.run_plan("pr", main_version="3.1.1\n")
 
     def test_no_dev_key_refused(self):
-        keys = (REPO_DIR / "payload" / "source" / "ota_keys.h").read_text()
         with self.assertRaises(plan.PlanSkip):
-            self.run_plan("nightly", main_keys_text=keys, show=tree(dict(FEATURE_TREE, **{"payload/source/ota_keys.h": keys})))
+            self.run_plan("nightly", main_keys_text=KEYS_NO_DEV, show=tree(dict(FEATURE_TREE, **{"payload/source/ota_keys.h": KEYS_NO_DEV})))
         with self.assertRaises(plan.PlanError):
-            self.run_plan("pr", main_keys_text=keys)
+            self.run_plan("pr", main_keys_text=KEYS_NO_DEV)
 
     def test_pr_checks(self):
         with self.assertRaisesRegex(plan.PlanError, "not open"):
@@ -123,9 +134,8 @@ class Plan(unittest.TestCase):
         with self.assertRaises(plan.PlanSkip) as e:
             self.run_plan("nightly", main_version="3.1.1\n")
         self.assertFalse(e.exception.sweep)
-        keys = (REPO_DIR / "payload" / "source" / "ota_keys.h").read_text()
         with self.assertRaises(plan.PlanSkip) as e:
-            self.run_plan("nightly", main_keys_text=keys)
+            self.run_plan("nightly", main_keys_text=KEYS_NO_DEV, show=tree(dict(FEATURE_TREE, **{"payload/source/ota_keys.h": KEYS_NO_DEV})))
         self.assertFalse(e.exception.sweep)
 
     def test_nightly_is_mains_head_only(self):
@@ -162,8 +172,8 @@ class Plan(unittest.TestCase):
             self.assertEqual(got, want)
 
     def test_dev_pubkeys_parser(self):
-        self.assertEqual(len(plan.dev_pubkeys(KEYS_WITH_DEV)), 1)
-        self.assertEqual(plan.dev_pubkeys((REPO_DIR / "payload" / "source" / "ota_keys.h").read_text()), [])
+        self.assertEqual(len(plan.dev_pubkeys(KEYS_WITH_DEV)), len(plan.dev_pubkeys(_ota_keys_txt)) + 1)
+        self.assertEqual(plan.dev_pubkeys(KEYS_NO_DEV), [])
 
 
 def tgz(members: dict[str, bytes]) -> bytes:
