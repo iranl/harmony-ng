@@ -15,7 +15,6 @@ import hashlib
 import io
 import os
 import pathlib
-import shutil
 import subprocess
 import sys
 import tarfile
@@ -156,17 +155,36 @@ def probe_archive() -> bytes:
     return buf.getvalue()
 
 
-def ready_to_go(target: str, ssh_opts: list[str], scp_opts: list[str], remote_hashes: dict[str, str]) -> bool:
+def create_theme_archive(theme: pathlib.Path) -> bytes:
+    """Package a theme using the USTAR format supported by the remote BusyBox tar."""
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w", format=tarfile.USTAR_FORMAT) as archive:
+        archive.add(theme, arcname=".")
+    return buf.getvalue()
+
+
+def ready_to_go(target: str, ssh_opts: list[str], scp_opts: list[str], remote_hashes: dict[str, str],
+                theme_archives: dict[pathlib.Path, bytes] | None = None) -> bool:
     """Checks, before anything on the remote changes, that the deployment can finish: the local
-    files, the remote's commands, a BusyBox with tar for the themes, and the space on /data."""
+    files, theme archives, the remote's commands, a BusyBox with tar, and the space on /data."""
     problems: list[tuple[str, str]] = []  # what is wrong, what to do about it
     themes = theme_dirs()
+    if theme_archives is not None:
+        theme_archives.clear()
+
+    for theme in themes:
+        try:
+            archive = create_theme_archive(theme)
+        except (OSError, tarfile.TarError, ValueError) as e:
+            problems.append((f"Could not create an archive for theme {theme.name}: {e}",
+                             "Check that the theme files are readable and have paths supported by USTAR"))
+        else:
+            if theme_archives is not None:
+                theme_archives[theme] = archive
 
     for f in REQUIRED_FILES:
         if not f.is_file():
             problems.append((f"{f} is missing", "Build it with ./build/compile_all.sh remote"))
-    if themes and not shutil.which("tar"):
-        problems.append(("tar is not installed on this computer; it packs the themes", "Install tar"))
 
     # The BusyBox whose tar unpacks the themes: the local one when it will replace /data/busybox,
     # run from RAM so the check changes nothing on /data
@@ -379,7 +397,8 @@ def main() -> None:
                 remote_hashes[parts[1].strip()] = parts[0].strip().lower()
 
     scp_opts = ["-O"] + ssh_opts
-    if not ready_to_go(target, ssh_opts, scp_opts, remote_hashes):
+    theme_archives: dict[pathlib.Path, bytes] = {}
+    if not ready_to_go(target, ssh_opts, scp_opts, remote_hashes, theme_archives):
         sys.exit(1)
     if args.check:
         sys.exit(0)
@@ -421,13 +440,20 @@ def main() -> None:
     # unpacked beside the old one and swapped in, since remote_ui may be drawing from it.
     for theme in theme_dirs():
         print(f"[*] Syncing theme /data/themes/{theme.name}...")
-        tar = subprocess.run(["tar", "-c", "-C", str(theme), "."], capture_output=True, check=True).stdout
+        try:
+            archive = theme_archives.get(theme)
+            if archive is None:
+                archive = create_theme_archive(theme)
+        except (OSError, tarfile.TarError, ValueError) as e:
+            print(f"[-] Failed creating archive for theme {theme.name}: {e}")
+            failed.append(f"theme {theme.name}")
+            continue
         d, tmp = f"/data/themes/{theme.name}", f"/data/themes/.{theme.name}.new"  # the theme list skips dot names
         res = subprocess.run(["ssh"] + ssh_opts + [target,
                               f"mkdir -p /data/themes && rm -rf {tmp} && mkdir {tmp} && "
-                              f"/data/busybox tar -x -C {tmp} && "
+                              f"/data/busybox tar -xf - -C {tmp} && "
                               f"rm -rf {d} && mv {tmp} {d}"],
-                             input=tar, capture_output=True)
+                             input=archive, capture_output=True)
         if res.returncode != 0:
             print(f"[-] Failed syncing theme {theme.name}: {res.stderr.decode(errors='replace').strip()}")
             failed.append(f"theme {theme.name}")
