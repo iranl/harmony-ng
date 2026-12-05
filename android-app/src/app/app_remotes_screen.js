@@ -671,6 +671,7 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
     const wasInherited = this.hasDefaultFallbackBinding(actId, btnId);
     const hadEntry = Object.prototype.hasOwnProperty.call(acts, actId);
     if (hadEntry && acts[actId] && typeof acts[actId] === 'object') {
+      const hadKey = Object.prototype.hasOwnProperty.call(acts[actId], btnId);
       delete acts[actId][btnId];
       if (!Object.keys(acts[actId]).length) {
         const keepEmptyFallback = (actId === '-1' || actId === 'default') && this.isPersistedFallbackKey(actId);
@@ -679,7 +680,7 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
           const hasExplicitFallback = Object.prototype.hasOwnProperty.call(acts, '-1')
             || Object.prototype.hasOwnProperty.call(acts, 'default');
           const otherNonEmpty = Object.entries(acts).filter(([k, v]) => k !== actId && isObj(v) && Object.keys(v).length > 0);
-          if (!hasExplicitFallback && otherNonEmpty.length === 1 && !wasInherited && actId !== '-1' && actId !== 'default') {
+          if (hadKey && !hasExplicitFallback && otherNonEmpty.length === 1 && !wasInherited && actId !== '-1' && actId !== 'default') {
             acts[actId][btnId] = { type: 'none', action: 'none' };
             return;
           }
@@ -818,8 +819,11 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
     }
     try {
       if (btn) btn.textContent = t('saving_ellipsis');
+      const savedFallbackKeys = new Set(
+        ['-1', 'default'].filter((k) => this.remoteMapData?.activities && Object.prototype.hasOwnProperty.call(this.remoteMapData.activities, k))
+      );
       await this.client.saveRFMapping(this.remoteMapData, slot);
-      this.syncPersistedFallbackKeys();
+      this._persistedFallbackKeys = savedFallbackKeys;
       showToast(t('rf_config_saved'), 'success');
     } catch (err) {
       showToast(t('save_failed') + (err.message || err), 'danger');

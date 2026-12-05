@@ -272,4 +272,26 @@ await t.check('renderRemoteScreenButtons does not create an activity entry on vi
   root.remove();
 });
 
+await t.check('Apply None on a free key of an empty activity entry does not end sole-activity fallback', async () => {
+  const { root, typeSel } = makeEditorDom();
+  const app = makeApp({
+    activities: {
+      '5': {
+        Ha3: { type: 'command', action: 'device_cmd', deviceId: '42', command: 'Toggle' },
+        VolumeUp: { type: 'command', action: 'device_cmd', deviceId: '42', command: 'VolUp' },
+      },
+      '6': {},
+    },
+    devices: {},
+  });
+  app.remoteSelectedActivityId = '6';
+  app.selectRemoteButton('Mute', false);
+  typeSel.value = 'none';
+  app.applyRemoteMapping();
+  assert.equal(app.remoteMapData.activities['6'], undefined);
+  assert.equal(app.resolveActivityBinding('6', 'Ha3').mapping?.command, 'Toggle');
+  assert.equal(app.resolveActivityBinding('-1', 'VolumeUp').mapping?.command, 'VolUp');
+  root.remove();
+});
+
 t.finish();
