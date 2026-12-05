@@ -171,10 +171,17 @@ static int start_thread(pthread_t *th, void *(*fn)(void *), const char *what) {
 /* /data/platform tells init.sh and rcS.local whether this remote_ui runs on the stock kernel
  * ("v4") or needs the Linux 6.18 system ("v4-time64"). The installers write it, but an RF update
  * or an install by an older tool does not: a remote_ui that runs knows its own platform, and one
- * that cannot run never gets here, so it records it at start when the file differs. */
+ * that cannot run never gets here, so it records it at start when the file differs. Only a
+ * remote_ui installed under /data/ (also the remote_ui.bak fallback): a test build run from /tmp
+ * must not change what init.sh starts after a rollback. */
 static void record_platform(void) {
     static const char path[] = "/data/platform";
     char cur[32] = "";
+    char exe[256];
+    ssize_t len = readlink("/proc/self/exe", exe, sizeof(exe) - 1);
+    if (len <= 0) return;
+    exe[len] = '\0';
+    if (strncmp(exe, "/data/", 6) != 0) return;
     FILE *f = fopen(path, "r");
     if (f) {
         if (fgets(cur, sizeof(cur), f)) cur[strcspn(cur, "\r\n")] = '\0';

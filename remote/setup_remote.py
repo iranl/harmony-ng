@@ -887,8 +887,9 @@ def step2_install_permanent_ssh(pub_path: pathlib.Path, no_screen: bool = False,
         return False
 
     # Back up the remote before the Harmony-NG runtime changes /data
+    backed_up = False
     if not no_backup:
-        backup_remote(pub_path.with_suffix(""))
+        backed_up = backup_remote(pub_path.with_suffix("")) is not None
 
     # 10. Deploy remote payload binaries & rcS.local (from deploy_remote.py)
     print("\n" + "=" * 70)
@@ -930,8 +931,9 @@ def step2_install_permanent_ssh(pub_path: pathlib.Path, no_screen: bool = False,
         stock_bb = bin_dir / "busybox_stock"
         if not stock_bb.is_file():
             print(f"[-] {stock_bb} not found (TOOLCHAIN_VER=2017.05 ./build/build_busybox.sh arm): "
-                  "tools/install_remote_kernel6.py needs it as /data/busybox. The SSH setup and the backup are "
-                  "done; the runtime was not installed. Build busybox_stock and run this step again.")
+                  "tools/install_remote_kernel6.py needs it as /data/busybox. The SSH setup "
+                  f"{'and the backup are' if backed_up else 'is'} done; the runtime was not installed. "
+                  "Build busybox_stock and run this step again.")
             return False
         print("    -> busybox (for the stock kernel)")
         bb_res = subprocess.run(["scp"] + scp_opts + [str(stock_bb), f"{target}:/data/busybox"],
