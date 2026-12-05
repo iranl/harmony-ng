@@ -341,6 +341,45 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
     }
   }
 
+  // Mirrors rf_keymap.c fallback_activity_obj(): "-1", then "default", then sole non-empty activity.
+  fallbackActivityEntry() {
+    const acts = this.remoteMapData?.activities;
+    const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+    if (!isObj(acts)) return null;
+    if ('-1' in acts) return isObj(acts['-1']) ? acts['-1'] : null;
+    if ('default' in acts) return isObj(acts.default) ? acts.default : null;
+    const entries = Object.values(acts).filter((v) => isObj(v) && Object.keys(v).length > 0);
+    return entries.length === 1 ? entries[0] : null;
+  }
+
+  hasDefaultFallbackBinding(actId, btnId) {
+    const defObj = this.fallbackActivityEntry();
+    if (!defObj || defObj === this.remoteMapData?.activities?.[actId]) return false;
+    const b = defObj[btnId];
+    return Boolean(b && typeof b === 'object' && !Array.isArray(b) && Object.keys(b).length > 0 && b.type !== 'none' && b.action !== 'none');
+  }
+
+  resolveActivityBinding(actId, btnId) {
+    const acts = this.remoteMapData?.activities;
+    const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+    if (!isObj(acts)) return { source: 'none', mapping: null };
+    if (String(actId) !== '-1') {
+      const ownEntry = acts[actId];
+      if (isObj(ownEntry) && Object.prototype.hasOwnProperty.call(ownEntry, btnId)) {
+        const own = ownEntry[btnId];
+        if (!isObj(own)) return { source: 'none', mapping: null };
+        return { source: 'here', mapping: own };
+      }
+    }
+    const defObj = this.fallbackActivityEntry();
+    const def = defObj?.[btnId];
+    if (isObj(def)) {
+      const src = (String(actId) === '-1' && isObj(acts['-1'])) ? 'here' : 'default';
+      return { source: src, mapping: def };
+    }
+    return { source: 'none', mapping: null };
+  }
+
   selectRemoteButton(btnId, openModal = false) {
     const isPhysNav = Boolean(this.remoteConfig?.physicalNavEnabled || this.remoteConfig?.physical_nav === 1 || this.remoteConfig?.physical_nav === true);
     const physNavKeys = new Set(['Ha1', 'Ha2', 'Ha3', 'Ha4', 'RockerUp', 'RockerDown']);
@@ -368,15 +407,19 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
     if (modalActLbl) modalActLbl.textContent = actName;
 
     let mapping = null;
+    let bindingSource = 'none';
     if (this.remoteContextMode === 'device') {
       const devSel = document.getElementById('remoteDeviceSelect');
       const devId = this.remoteSelectedDeviceId || devSel?.value || (this.inventory.devices?.[0]?.id);
       const devName = devSel ? devSel.options[devSel.selectedIndex]?.text || devId : devId;
       if (modalActLbl) modalActLbl.textContent = tf('device_with_name', { name: devName });
       mapping = this.remoteMapData?.devices?.[devId]?.[btnId];
+      bindingSource = mapping ? 'here' : 'none';
     } else {
       if (modalActLbl) modalActLbl.textContent = actName;
-      mapping = this.remoteMapData?.activities?.[actId]?.[btnId];
+      const resolved = this.resolveActivityBinding(actId, btnId);
+      mapping = resolved.mapping;
+      bindingSource = resolved.source;
     }
 
     const typeSel = document.getElementById('remoteActionType');
@@ -440,9 +483,14 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
         stat.className = 'badge warning';
         stat.textContent = t('badge_reserved_physical_nav');
       } else {
-        const isMapped = Boolean(mapping);
-        stat.className = `badge ${isMapped ? 'ok' : 'subtle'}`;
-        stat.textContent = isMapped ? t('badge_mapped') : t('unmapped');
+        const isMapped = Boolean(mapping && mapping.type !== 'none' && mapping.action !== 'none');
+        if (isMapped && bindingSource === 'default') {
+          stat.className = 'badge subtle';
+          stat.textContent = t('hub_default');
+        } else {
+          stat.className = `badge ${isMapped ? 'ok' : 'subtle'}`;
+          stat.textContent = isMapped ? t('badge_mapped') : t('unmapped');
+        }
       }
     }
 
@@ -569,18 +617,87 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
       }
     } else {
       const actId = this.remoteSelectedActivityId || document.getElementById('remoteActivitySelect')?.value || '-1';
+      if (!this._persistedFallbackKeys) this.syncPersistedFallbackKeys();
       if (!this.remoteMapData.activities) this.remoteMapData.activities = {};
-      if (!this.remoteMapData.activities[actId]) this.remoteMapData.activities[actId] = {};
 
       if (type === 'none' || !mapObj) {
-        delete this.remoteMapData.activities[actId][this.remoteSelectedBtn];
+        this.clearActivityKey(actId, this.remoteSelectedBtn);
       } else {
+        if (!this.remoteMapData.activities[actId]) this.remoteMapData.activities[actId] = {};
         this.remoteMapData.activities[actId][this.remoteSelectedBtn] = mapObj;
       }
     }
     this.updateRemoteButtonStates();
     const modal = document.getElementById('remoteBtnModal');
     if (modal) modal.style.display = 'none';
+  }
+
+  syncPersistedFallbackKeys() {
+    const acts = this.remoteMapData?.activities;
+    this._persistedFallbackKeys = new Set(
+      ['-1', 'default'].filter((k) => acts && Object.prototype.hasOwnProperty.call(acts, k))
+    );
+  }
+
+  isPersistedFallbackKey(actId) {
+    if (!this._persistedFallbackKeys) this.syncPersistedFallbackKeys();
+    return this._persistedFallbackKeys.has(actId);
+  }
+
+  promoteFallbackToOff() {
+    const acts = this.remoteMapData?.activities;
+    if (!acts || Object.prototype.hasOwnProperty.call(acts, '-1')) return;
+    const defObj = this.fallbackActivityEntry();
+    if (!defObj || typeof defObj !== 'object' || Array.isArray(defObj)) return;
+    const offEntry = {};
+    for (const [k, v] of Object.entries(defObj)) {
+      if (k !== 'screen_buttons') {
+        offEntry[k] = typeof structuredClone === 'function' ? structuredClone(v) : JSON.parse(JSON.stringify(v));
+      }
+    }
+    acts['-1'] = offEntry;
+    if (!this._persistedFallbackKeys) this.syncPersistedFallbackKeys();
+    this._persistedFallbackKeys.add('-1');
+    if (defObj === acts.default) {
+      delete acts.default;
+      this._persistedFallbackKeys.delete('default');
+    }
+  }
+
+  clearActivityKey(actId, btnId) {
+    const acts = this.remoteMapData?.activities;
+    if (!acts) return;
+    if (!this._persistedFallbackKeys) this.syncPersistedFallbackKeys();
+    const wasInherited = this.hasDefaultFallbackBinding(actId, btnId);
+    const hadEntry = Object.prototype.hasOwnProperty.call(acts, actId);
+    if (hadEntry && acts[actId] && typeof acts[actId] === 'object') {
+      const hadKey = Object.prototype.hasOwnProperty.call(acts[actId], btnId);
+      delete acts[actId][btnId];
+      if (!Object.keys(acts[actId]).length) {
+        const keepEmptyFallback = (actId === '-1' || actId === 'default') && this.isPersistedFallbackKey(actId);
+        if (!keepEmptyFallback) {
+          const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+          const hasExplicitFallback = Object.prototype.hasOwnProperty.call(acts, '-1')
+            || Object.prototype.hasOwnProperty.call(acts, 'default');
+          const otherNonEmpty = Object.entries(acts).filter(([k, v]) => k !== actId && isObj(v) && Object.keys(v).length > 0);
+          if (hadKey && !hasExplicitFallback && otherNonEmpty.length === 1 && !wasInherited && actId !== '-1' && actId !== 'default') {
+            acts[actId][btnId] = { type: 'none', action: 'none' };
+            return;
+          }
+          delete acts[actId];
+        }
+      }
+    }
+    if (wasInherited) {
+      this.promoteFallbackToOff();
+      if (String(actId) === '-1') {
+        if (!acts['-1']) acts['-1'] = {};
+        delete acts['-1'][btnId];
+      } else {
+        if (!acts[actId]) acts[actId] = {};
+        acts[actId][btnId] = { type: 'none', action: 'none' };
+      }
+    }
   }
 
   clearRemoteMapping() {
@@ -591,9 +708,7 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
       }
     } else {
       const actId = this.remoteSelectedActivityId || document.getElementById('remoteActivitySelect')?.value || '-1';
-      if (this.remoteMapData.activities?.[actId]) {
-        delete this.remoteMapData.activities[actId][this.remoteSelectedBtn];
-      }
+      this.clearActivityKey(actId, this.remoteSelectedBtn);
     }
     this.selectRemoteButton(this.remoteSelectedBtn, false);
     this.updateRemoteButtonStates();
@@ -603,12 +718,13 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
 
   updateRemoteButtonStates() {
     let actMap = {};
+    let actId = '-1';
     let numpadShown = false;
     if (this.remoteContextMode === 'device') {
       const devId = this.remoteSelectedDeviceId || document.getElementById('remoteDeviceSelect')?.value;
       actMap = this.remoteMapData?.devices?.[devId] || {};
     } else {
-      const actId = this.remoteSelectedActivityId || document.getElementById('remoteActivitySelect')?.value || '-1';
+      actId = this.remoteSelectedActivityId || document.getElementById('remoteActivitySelect')?.value || '-1';
       actMap = this.remoteMapData?.activities?.[actId] || {};
       // The touch remotes show the number pad while an activity runs: a page of that activity
       numpadShown = !this.remoteIsScreenless && String(actId) !== '-1';
@@ -630,10 +746,20 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
     const isPhysNav = Boolean(this.remoteConfig?.physicalNavEnabled || this.remoteConfig?.physical_nav === 1 || this.remoteConfig?.physical_nav === true);
     const physNavKeys = new Set(['Ha1', 'Ha2', 'Ha3', 'Ha4', 'RockerUp', 'RockerDown']);
 
+    const isKeyMapped = (id) => {
+      if (this.remoteContextMode === 'device') {
+        const b = actMap[id];
+        return { mapped: Boolean(b && b.type !== 'none' && b.action !== 'none'), source: b ? 'here' : 'none' };
+      }
+      const resolved = this.resolveActivityBinding(actId, id);
+      const mapped = Boolean(resolved.mapping && resolved.mapping.type !== 'none' && resolved.mapping.action !== 'none');
+      return { mapped, source: resolved.source };
+    };
+
     document.querySelectorAll('.remote-hotspot').forEach(b => {
       const id = b.getAttribute('data-btn');
       const isReserved = isPhysNav && physNavKeys.has(id);
-      b.classList.toggle('mapped', Boolean(actMap[id]));
+      b.classList.toggle('mapped', isKeyMapped(id).mapped);
       b.classList.toggle('disabled', isReserved);
       b.classList.toggle('nav-reserved', isReserved);
       if (isReserved) {
@@ -647,9 +773,14 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
         stat.className = 'badge warning';
         stat.textContent = t('badge_reserved_physical_nav');
       } else {
-        const isMapped = Boolean(actMap[this.remoteSelectedBtn]);
-        stat.className = `badge ${isMapped ? 'ok' : 'subtle'}`;
-        stat.textContent = isMapped ? t('badge_mapped') : t('unmapped');
+        const { mapped, source } = isKeyMapped(this.remoteSelectedBtn);
+        if (mapped && source === 'default') {
+          stat.className = 'badge subtle';
+          stat.textContent = t('hub_default');
+        } else {
+          stat.className = `badge ${mapped ? 'ok' : 'subtle'}`;
+          stat.textContent = mapped ? t('badge_mapped') : t('unmapped');
+        }
       }
     }
   }
@@ -675,6 +806,7 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
       this.remoteMapData = { activities: {}, devices: {} };
       showToast(tf('keymap_load_failed_slot', { slot: slot, error: this.remoteMapLoadError }), 'danger');
     }
+    this.syncPersistedFallbackKeys();
     const btn = document.getElementById('remoteSaveAllBtn');
     if (btn) btn.disabled = Boolean(this.remoteMapLoadError);
   }
@@ -688,7 +820,14 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
     }
     try {
       if (btn) btn.textContent = t('saving_ellipsis');
-      await this.client.saveRFMapping(this.remoteMapData, slot);
+      const savedFallbackKeys = new Set(
+        ['-1', 'default'].filter((k) => this.remoteMapData?.activities && Object.prototype.hasOwnProperty.call(this.remoteMapData.activities, k))
+      );
+      // another slot may load (or Clear all run) while the save is in flight: the set belongs
+      // to the map that was sent, so it is kept only while that map is still the editor's
+      const sentMap = this.remoteMapData;
+      await this.client.saveRFMapping(sentMap, slot);
+      if (this.remoteMapData === sentMap) this._persistedFallbackKeys = savedFallbackKeys;
       showToast(t('rf_config_saved'), 'success');
     } catch (err) {
       showToast(t('save_failed') + (err.message || err), 'danger');
@@ -707,6 +846,7 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
 
     // Only the editor's copy: Save All writes it, reloading the slot brings the Hub's map back
     this.remoteMapData = { activities: {}, devices: {} };
+    this.syncPersistedFallbackKeys();
     this.updateRemoteButtonStates();
     this.selectRemoteButton(this.remoteSelectedBtn || 'Select', false);
     this.renderRemoteScreenButtons();
@@ -860,13 +1000,8 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
       }
     } else {
       const actId = this.remoteSelectedActivityId || document.getElementById('remoteActivitySelect')?.value || '-1';
-      if (!this.remoteMapData.activities) this.remoteMapData.activities = {};
-      if (!this.remoteMapData.activities[actId]) this.remoteMapData.activities[actId] = {};
-      const actObj = this.remoteMapData.activities[actId];
-      if (!Array.isArray(actObj.screen_buttons)) {
-        actObj.screen_buttons = [];
-      }
-      sbtns = actObj.screen_buttons;
+      const actObj = this.remoteMapData.activities?.[actId];
+      sbtns = Array.isArray(actObj?.screen_buttons) ? actObj.screen_buttons : [];
     }
 
     const ensureWritableScreenButtons = () => {
