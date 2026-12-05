@@ -771,6 +771,67 @@ class UsbWifi(unittest.TestCase):
         self.assertEqual(len(listen), 1)
         self.assertTrue(listen[0].split()[1].startswith("0100007F:"), listen[0])
 
+    # ---- initial Ed25519 SSH key route ----
+
+    def _ed25519_line(self, fill: int = 0x42, comment: str = "owner@test") -> str:
+        import base64
+        blob = b"\x00\x00\x00\x0bssh-ed25519\x00\x00\x00\x20" + bytes([fill]) * 32
+        return f"ssh-ed25519 {base64.b64encode(blob).decode()} {comment}"
+
+    def test_ssh_key_install_replace_and_validation(self):
+        hid = self.hid()
+        key_file = self.root / "home" / "root" / ".ssh" / "authorized_keys"
+        # Invalid key formats are rejected with ERR_PARSE (0x0C) and leave no file
+        for bad in (
+            b"ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQ== bad\n",
+            b"ecdsa-sha2-nistp256 AAAAE2VjZHNh bad\n",
+            b"ssh-ed25519 not-a-key\n",
+        ):
+            with self.subTest(bad=bad):
+                with self.assertRaises(HidErrorResponse) as cm:
+                    hid.write_full_file("/sys/ssh/authorized_keys", bad)
+                self.assertEqual(cm.exception.code, 0x0C)
+                self.assertFalse(key_file.exists())
+
+        # Valid Ed25519 key installs with mode 0600
+        k1 = self._ed25519_line(0x11, "first@test") + "\n"
+        self.assertTrue(hid.write_full_file("/sys/ssh/authorized_keys", k1.encode()))
+        self.assertEqual(key_file.read_text(), k1)
+        self.assertEqual(key_file.stat().st_mode & 0o777, 0o600)
+
+        # Same-boot replacement over USB is allowed while file is unchanged
+        k2 = self._ed25519_line(0x22, "second@test") + "\n"
+        self.assertTrue(hid.write_full_file("/sys/ssh/authorized_keys", k2.encode()))
+        self.assertEqual(key_file.read_text(), k2)
+
+        # USB_WIFI_SETUP=0 refuses
+        eth_conf = self.root / "data" / "harmony" / "ethernet.conf"
+        eth_conf.parent.mkdir(parents=True, exist_ok=True)
+        eth_conf.write_text("USB_WIFI_SETUP=0\n")
+        with self.assertRaises(HidErrorResponse) as cm:
+            hid.open_file_write("/sys/ssh/authorized_keys", size=len(k1))
+        self.assertEqual(cm.exception.code, 0x0B)
+        eth_conf.write_text("USB_WIFI_SETUP=1\n")
+
+        # Once modified externally (e.g. owner appended a key over SSH), USB cannot overwrite it
+        k3 = self._ed25519_line(0x33, "ssh@test") + "\n"
+        key_file.write_text(k2 + k3)
+        with self.assertRaises(HidErrorResponse) as cm:
+            hid.open_file_write("/sys/ssh/authorized_keys", size=len(k1))
+        self.assertEqual(cm.exception.code, 0x0B)
+        self.assertEqual(key_file.read_text(), k2 + k3)
+
+    def test_ssh_key_refused_when_already_present(self):
+        existing = self.root / "home" / "root" / ".ssh" / "authorized_keys"
+        existing.parent.mkdir(parents=True, exist_ok=True)
+        k1 = self._ed25519_line(0x33, "preexisting@test") + "\n"
+        existing.write_text(k1)
+        hid = self.hid()
+        with self.assertRaises(HidErrorResponse) as cm:
+            hid.open_file_write("/sys/ssh/authorized_keys", size=len(k1))
+        self.assertEqual(cm.exception.code, 0x0B)
+        self.assertEqual(existing.read_text(), k1)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

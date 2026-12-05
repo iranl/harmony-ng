@@ -1170,6 +1170,11 @@ export class HarmonyAppSettingsSystem extends HarmonyAppRemotesRf {
     try {
       const sys = await this.client.getSystemInfo();
       if (sys && sys.ok) {
+        const btnReset = document.getElementById('btnFactoryResetHub');
+        const m = /Linux version (\d+)\./.exec(sys.kernel || '');
+        if (btnReset && m && +m[1] >= 5) {
+          btnReset.style.display = 'none';
+        }
         if (infoEl) {
           const mem = kb => (kb != null && !isNaN(kb) ? `${Math.round(kb / 1024)} MB (${kb} kB)` : 'N/A');
           const rows = [

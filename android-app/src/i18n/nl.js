@@ -1471,6 +1471,7 @@ export default {
     "keymap_not_saved_retry_slot": "Niet opgeslagen: de toetsenindeling van de Hub is niet geladen ({error}). Open het slot opnieuw om het nogmaals te proberen.",
     "pushing_ellipsis": "Verzenden...",
     "screen_btns_title_device": "Touchscreenknoppen (apparaatopdrachten)",
+    "screen_btns_use_device_cmds": "Opdrachten van apparaat gebruiken",
     "screen_btns_title_activity": "Aanraakknoppen onder \"DEVICES\" op het scherm",
     "screen_btns_help_device": "Knoppen die op het touchscreen van de afstandsbediening verschijnen bij het bekijken van dit apparaat (opdrachten kunnen worden verplaatst, hernoemd of verwijderd).",
     "screen_btns_none_device": "Nog geen aanraakknoppen ingesteld voor dit apparaat. Klik hierboven op \"+ Schermknop toevoegen\".",

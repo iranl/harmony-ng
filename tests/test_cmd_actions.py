@@ -109,6 +109,10 @@ def main():
             r = ask(cmd, {"id": "a1", "action": "update_apply"})
             check(r is not None and r.get("ok") is True and r.get("status") == "applying" and "message" in r,
                   "answered with the REST fields (the test build does not run the updater)", str(r))
+            run_id = (r or {}).get("update_run")
+            check(isinstance(run_id, str) and 1 <= len(run_id) <= 40
+                  and all(c.isalnum() or c == "-" for c in run_id),
+                  "the ack names the apply's update_run", str(r))
 
             print("[-] activity_help and its answer")
             r = ask(cmd, {"id": "h0", "action": "activity_help", "activity": "11"})

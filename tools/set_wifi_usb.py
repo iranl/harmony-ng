@@ -7,15 +7,19 @@ minute for it to boot, then:
     python tools/set_wifi_usb.py --status
     python tools/set_wifi_usb.py --ssid "MyNetwork"          # asks for the password
     python tools/set_wifi_usb.py --ssid "Guest" --encryption NONE
+    python tools/set_wifi_usb.py --ssh-key ~/.ssh/harmony_owner_ed25519.pub
 
 A harmony-ng Hub tests the network first and keeps its previous Wi-Fi settings when the test
-fails; the reason is shown. Only the Wi-Fi settings can be read and set this way. Stock
-(Logitech) firmware answers the same requests. See docs/ETHERNET_AND_NETWORK_SETUP.md.
+fails; the reason is shown. Only the Wi-Fi settings (and an initial Ed25519 SSH public key when
+none is installed) can be read and set this way. Stock (Logitech) firmware answers the Wi-Fi
+requests. See docs/ETHERNET_AND_NETWORK_SETUP.md.
 """
 
 from __future__ import annotations
 
 import argparse
+import base64
+import binascii
 import os
 import pathlib
 import sys
@@ -163,9 +167,70 @@ def set_wifi(hid: HarmonyHid, ssid: str, password: str, encryption: str, wait_s:
     return 1
 
 
+_ED25519_BLOB_HDR = b"\x00\x00\x00\x0bssh-ed25519\x00\x00\x00\x20"
+
+
+def _valid_ed25519_key(line: str) -> bool:
+    parts = line.split(None, 2)
+    if len(parts) < 2 or parts[0] != "ssh-ed25519":
+        return False
+    try:
+        blob = base64.b64decode(parts[1], validate=True)
+    except (binascii.Error, ValueError):
+        return False
+    return len(blob) == 51 and blob.startswith(_ED25519_BLOB_HDR)
+
+
+def set_ssh_key(hid: HarmonyHid, key_path: str) -> int:
+    """Install an Ed25519 SSH public key over USB HID (only accepted when none is installed on the Hub)."""
+    p = pathlib.Path(key_path).expanduser()
+    try:
+        raw = p.read_text(encoding="utf-8").strip()
+    except OSError as e:
+        print(f"[-] Cannot read SSH public key '{p}': {e}")
+        return 1
+    if not raw or "\n" in raw or "\r" in raw:
+        print(f"[-] '{p}' must contain a single-line SSH public key.")
+        return 1
+    if not _valid_ed25519_key(raw):
+        print(f"[-] '{p}' must be a valid ssh-ed25519 public key (Dropbear on the Hub accepts Ed25519 keys only).")
+        return 1
+    payload = (raw + "\n").encode("utf-8")
+    try:
+        handle_id = hid.open_file_write("/sys/ssh/authorized_keys", size=len(payload), timeout_ms=15000)
+        try:
+            ok = hid.write_file_chunks(
+                handle_id,
+                payload,
+                packets_per_chunk=50,
+                timeout_ms=15000,
+                count_width="byte",
+            )
+        finally:
+            try:
+                hid.close_file(handle_id, timeout_ms=10000)
+            except Exception:
+                pass
+    except HidErrorResponse as e:
+        print(f"[-] The Hub refused the SSH key ({e}).")
+        if e.code == 0x0C:
+            print("    The key format or length was rejected by the Hub (only ssh-ed25519 is supported).")
+        elif e.code == 0x0B:
+            print("    An authorized key is already installed on the Hub, or USB setup is disabled.")
+        return 1
+    except (RuntimeError, OSError) as e:
+        print(f"[-] The Hub did not answer the SSH key request: {e}")
+        return 1
+    if not ok:
+        print("[-] Failed to write SSH public key over USB HID.")
+        return 1
+    print("[+] SSH public key installed on Hub.")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Read or set the Hub's Wi-Fi network over USB (the Hub on this computer's USB port).")
+        description="Read or set the Hub's Wi-Fi network (or install an initial SSH key) over USB.")
     parser.add_argument("--status", action="store_true", help="only show the Hub's Wi-Fi state")
     parser.add_argument("--ssid", help="Wi-Fi network name (2.4 GHz)")
     parser.add_argument("--password", default=None,
@@ -174,9 +239,11 @@ def main(argv: list[str] | None = None) -> int:
                         help="WPA2-PSK (default), WPA-PSK, or NONE for an open network")
     parser.add_argument("--wait", type=int, default=40, metavar="SECONDS",
                         help="how long to wait for an address after the settings were accepted (default 40)")
+    parser.add_argument("--ssh-key", metavar="PUBKEY",
+                        help="install an SSH public key when the Hub has none")
     args = parser.parse_args(argv)
-    if not args.status and not args.ssid:
-        parser.error("give --ssid to set the network, or --status")
+    if not args.status and not args.ssid and not args.ssh_key:
+        parser.error("give --ssid to set the network, --ssh-key to install a key, or --status")
 
     try:
         hid = connect()
@@ -201,6 +268,10 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         if args.status:
             return 0
+        if args.ssh_key:
+            rc = set_ssh_key(current, args.ssh_key)
+            if rc != 0 or not args.ssid:
+                return rc
         password = ask_password(args, args.ssid)
         return set_wifi(current, args.ssid, password, args.encryption, args.wait)
     finally:

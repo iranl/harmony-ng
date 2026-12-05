@@ -408,7 +408,11 @@ export class HarmonyAppHubsNetwork extends HarmonyAppAuthUsers {
       try {
         await this.client.saveSystemAction('factory_reset', { confirm: 'RESET' });
       } catch (err) {
-        // Hub reboots quickly and connection drops
+        if (err && err.status >= 400) {
+          closeModal();
+          showToast(err.message || t('error'), 'error');
+        }
+        // Otherwise Hub reboots quickly and connection drops
       }
     });
   }

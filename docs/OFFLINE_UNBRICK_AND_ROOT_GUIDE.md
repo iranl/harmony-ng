@@ -11,7 +11,7 @@ This guide documents the complete hardware and software procedure for recovering
 > - **Zero Risk & No Disassembly**: The Hub's read-only factory filesystem (`mtd3`, SquashFS) is physically immutable. Custom software, boot scripts (`rcS.local`), and configuration files only live on the writable UnionFS overlay (`mtd4` /mnt/data and `mtd5` /cache).
 > - **Instant Recovery**: Performing a **Hardware Factory Reset** (holding the Pair/Reset button while plugging USB into your PC) completely wipes corrupted writable partitions back to pristine factory state in 30 seconds.
 > - **Automated Re-Root & Full Configuration Restore**: After factory resetting, you can immediately restore your Hub with full configuration intact using `python tools/restore_stock.py`, or re-root offline over USB HID in 60 seconds using `python tools/root_hub_usb.py`.
-> - **Serial Console UART Recovery** (Sections 2–8 below) is an emergency last-resort procedure intended solely for rare bootloader (U-Boot) corruption or hardware diagnostic debugging.
+> - **Serial Console UART Recovery** (Sections 2–9 below) is an emergency last-resort procedure intended for **failed/interrupted kernel installations** (power cut while writing `kernel`/`kernel2` to flash, which a hardware factory reset cannot fix), rare bootloader (U-Boot) issues, or hardware diagnostic debugging.
 
 ---
 
@@ -101,6 +101,9 @@ Before it starts:
 
 #### Option B: Re-Root and Deploy Harmony-NG
 If you wish to reinstall Harmony-NG after a clean reset:
+
+> [!CAUTION]
+> **Battery-Backed Power Required**: Only run `tools/install_kernel6.py` when the Hub is powered from a **battery-backed device** (e.g., a power bank or laptop). Losing power during kernel installation risks soft-bricking the Hub and requiring serial recovery (Section 9).
 
 ```bash
 # 1. Provision Wi-Fi and gain root over USB (with automatic stock backup):
@@ -335,3 +338,58 @@ ssh -i ~/.ssh/harmony_owner_ed25519 root@<Hub_IP> "uname -a; id"
 ```
 
 You now have permanent root SSH access again when recovering from a bricked state.
+
+---
+
+## 9. Recovering from a Failed Linux 6.18 Kernel Install
+
+If power was disconnected while `tools/install_kernel6.py` (or an OTA update) was writing `kernel`/`kernel2`, the kernel partition in SPI NOR flash may be incomplete. In that state U-Boot cannot boot from flash, and a **hardware factory reset will not fix it** (factory reset only wipes `data` and `cache`).
+
+You can recover without desoldering the flash chip by loading the emergency recovery kernel (`harmony-hub-recovery.uImage`) into RAM over the serial console with `tools/uboot_mm_load.py`. Its minimal RAM filesystem mounts your flash `data` partition, starts Dropbear SSH, and brings up USB Gadget networking (`192.168.7.1`) so `tools/install_kernel6.py` can run normally to re-flash the Hub.
+
+### Prerequisites
+- Serial UART adapter wired to J2 (Section 2).
+- `pyserial` installed on your PC (`pip install pyserial`).
+- **Battery-backed power** and a **micro-USB data cable** connecting the Hub to your PC (for example, a laptop USB port powering both the Hub and USB Gadget network, or a powered USB hub on a battery-backed UPS).
+- `tools/uboot_mm_load.py` and `kernel6/harmony-hub-recovery.uImage` (included in tagged release bundles; in a git checkout, built with `LINK=static bash build/build_busybox.sh mips && BUSYBOX="$PWD/payload/bin/busybox" bash build/build_kernel6.sh` into `build/output/kernel6/harmony-hub-recovery.uImage`).
+
+### Step 1: Load and Boot the Recovery Kernel into RAM
+Close any other serial terminal program holding the COM/tty port, then start `uboot_mm_load.py` **before** powering on the Hub:
+
+```bash
+# Windows example (replace COM6 with your USB-UART port):
+python tools/uboot_mm_load.py COM6 kernel6/harmony-hub-recovery.uImage --catch --boot
+
+# Linux/macOS example:
+python tools/uboot_mm_load.py /dev/ttyUSB0 kernel6/harmony-hub-recovery.uImage --catch --boot
+```
+
+Plug in the Hub when prompted (`Power the Hub on now...`). `uboot_mm_load.py` stops U-Boot autoboot, transfers the image word-by-word at 115200 baud (~9 minutes per MB; ~20–25 minutes total), and runs `bootm 0x81000000`. Nothing is written to flash while the image loads into RAM; once booted, the recovery kernel mounts `data` (on a stock or old-layout Hub, this erases `/cache` at once just like the first 6.18 boot, so returning to stock requires your switch backup).
+
+### Step 2: Verify USB Network and SSH Key
+Once `uboot_mm_load.py` finishes (it exits after `--watch`), open a serial terminal (115200 8N1) on the same port. Once the recovery kernel finishes booting, it prints:
+```text
+=== Harmony Hub 6.18.65-harmony Emergency Recovery (RAM) ===
+USB network: 192.168.7.1 (connect micro-USB to PC)
+Run on PC:   python tools/install_kernel6.py 192.168.7.1
+```
+
+Your PC should receive `192.168.7.2` over the Hub's USB CDC NCM network adapter.
+- If the recovery console warns `No SSH authorized_keys found on flash`, paste your Ed25519 public key (from `~/.ssh/harmony_owner_ed25519.pub`) directly into the serial shell:
+  ```sh
+  echo 'ssh-ed25519 AAAA...' > /home/root/.ssh/authorized_keys && chmod 600 /home/root/.ssh/authorized_keys
+  ```
+
+### Step 3: Re-Run `install_kernel6.py`
+From your PC, run `install_kernel6.py` against the recovery IP `192.168.7.1`:
+
+```bash
+python tools/install_kernel6.py 192.168.7.1
+```
+
+If SSH reports a changed host key (for example, if the Hub previously only had an RSA host key), re-run with `--reset-host-key`:
+```bash
+python tools/install_kernel6.py 192.168.7.1 --reset-host-key
+```
+
+`install_kernel6.py` will stage `harmony-hub-rootfs.sqfs`, write `harmony-hub-flash.uImage` to `kernel`/`kernel2`, reboot into the flash-installed 6.18 system, and deploy Harmony-NG. Keep the Hub connected to battery-backed power until the entire process completes.

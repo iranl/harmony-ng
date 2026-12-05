@@ -31,6 +31,8 @@ python3 "$SCRIPT_DIR/test_setup_remote_bundle.py"
 python3 "$SCRIPT_DIR/test_host_tools_ssh.py"
 # remote/deploy_remote.py: stops before the restart when an upload fails (fake remote)
 python3 "$SCRIPT_DIR/test_deploy_remote_failures.py"
+# remote/deploy_remote.py: theme archives are built locally with USTAR and streamed to BusyBox
+python3 "$SCRIPT_DIR/test_deploy_remote_archives.py"
 # USB root boot scripts of tools/root_hub_usb.py and remote/setup_remote.py (refuse the other device class)
 python3 "$SCRIPT_DIR/test_root_boot_scripts.py"
 

@@ -833,6 +833,123 @@ class DatacacheImage(unittest.TestCase):
                 rk.datacache_image(bk, False)
 
 
+class ConfirmPrompt(unittest.TestCase):
+    def _run_main(self, mode_mtd, uname, answer, extra_args=()):
+        import contextlib
+        import io
+        from unittest import mock
+
+        class Sentinel(Exception):
+            pass
+
+        class StubHub:
+            def __init__(self, host, key):
+                self.host, self.key = host, key
+
+            def reachable(self):
+                return True
+
+            def run(self, remote, check=True, timeout=600):
+                if remote == "uname -r":
+                    return uname
+                if remote == "cat /proc/mtd":
+                    return mode_mtd
+                return ""
+
+        with tempfile.TemporaryDirectory() as d:
+            files = pathlib.Path(d)
+            (files / "static").mkdir()
+            for name in ("harmony-hub-flash.uImage", "harmony-hub-rootfs.sqfs", "static/hub_util", *ik.RESCUE_SCRIPTS):
+                (files / name).write_bytes(b"x")
+            def fake_update(self, confirm=None):
+                if confirm is not None:
+                    confirm()
+                raise Sentinel()
+
+            out = io.StringIO()
+            with mock.patch.object(ik, "Hub", StubHub), \
+                 mock.patch.object(ik.Installer, "from_stock", side_effect=Sentinel), \
+                 mock.patch.object(ik.Installer, "from_old_layout", side_effect=Sentinel), \
+                 mock.patch.object(ik.Installer, "update", fake_update), \
+                 mock.patch("builtins.input", return_value=answer) as m_in, \
+                 mock.patch.object(sys, "argv", ["install_kernel6.py", "10.0.0.1", "--files", str(files), *extra_args]), \
+                 contextlib.redirect_stdout(out):
+                try:
+                    ik.main()
+                except Sentinel:
+                    return out.getvalue(), m_in.called, True
+                return out.getvalue(), m_in.called, False
+
+    def test_prompts_in_all_modes_and_aborts_on_no(self):
+        for uname, mtd in (("2.6.31-g89d565c\n", OLD_MTD), ("6.18.65-harmony", OLD_MTD), ("6.18.65-harmony", NEW_MTD)):
+            with self.assertRaises(SystemExit) as ctx:
+                self._run_main(mtd, uname, "n")
+            self.assertEqual(str(ctx.exception), "Nothing changed.")
+
+    def test_proceeds_on_yes_and_skips_prompt_with_flag(self):
+        out, asked, proceeded = self._run_main(NEW_MTD, "6.18.65-harmony", "y")
+        self.assertTrue(asked)
+        self.assertTrue(proceeded)
+        self.assertIn("battery-backed", out)
+        self.assertIn("OFFLINE_UNBRICK_AND_ROOT_GUIDE.md", out)
+
+        out, asked, proceeded = self._run_main(NEW_MTD, "6.18.65-harmony", "n", extra_args=("--yes",))
+        self.assertFalse(asked)
+        self.assertTrue(proceeded)
+
+    def test_eoferror_exits_cleanly(self):
+        from unittest import mock
+
+        with mock.patch("builtins.input", side_effect=EOFError):
+            with self.assertRaises(SystemExit) as ctx:
+                ik.confirm_install(ik.CURRENT)
+        self.assertIn("--yes", str(ctx.exception))
+
+    def test_update_skips_prompt_when_same_as_hub(self):
+        from unittest import mock
+
+        with tempfile.TemporaryDirectory() as d:
+            root = pathlib.Path(d)
+            (root / "static").mkdir()
+            for name in ("harmony-hub-flash.uImage", "harmony-hub-rootfs.sqfs", "static/hub_util", *ik.RESCUE_SCRIPTS):
+                (root / name).write_bytes(b"x")
+            inst = ik.Installer(mock.Mock(), root, root, None, root / "bk")
+            inst.same_as_hub = lambda: (True, True)
+            inst.firmware_from_stock_root = lambda _p: False
+            called = []
+            self.assertFalse(inst.update(confirm=lambda: called.append(True)))
+            self.assertEqual(called, [])
+
+    def test_update_prompts_when_images_differ(self):
+        from unittest import mock
+
+        class PromptCalled(Exception):
+            pass
+
+        with tempfile.TemporaryDirectory() as d:
+            root = pathlib.Path(d)
+            (root / "static").mkdir()
+            for name in ("harmony-hub-flash.uImage", "harmony-hub-rootfs.sqfs", "static/hub_util", *ik.RESCUE_SCRIPTS):
+                (root / name).write_bytes(b"x")
+            inst = ik.Installer(mock.Mock(), root, root, None, root / "bk")
+            inst.same_as_hub = lambda: (False, True)
+            called = []
+
+            def confirm():
+                called.append(True)
+                raise PromptCalled()
+
+            with self.assertRaises(PromptCalled):
+                inst.update(confirm=confirm)
+            self.assertEqual(called, [True])
+
+    def test_recovery_init_sh_syntax(self):
+        import subprocess
+        rec_init = pathlib.Path(__file__).resolve().parent.parent / "build" / "kernel6" / "recovery_init"
+        res = subprocess.run(["sh", "-n", str(rec_init)], capture_output=True, text=True)
+        self.assertEqual(res.returncode, 0, msg=res.stderr)
+
+
 class KernelSha256Check(unittest.TestCase):
     """update() reads the Hub's kernel and root partitions every run (no cached checksum files)"""
 

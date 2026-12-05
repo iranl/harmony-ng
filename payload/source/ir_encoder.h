@@ -59,14 +59,17 @@ int ir_parse_harmony_raw(const char *code, uint32_t *carrier_hz, int32_t *timing
 int ir_encode_harmony_keycode(const char *keycode, uint8_t min_repeats,
                              uint8_t **out_buf, size_t *out_len);
 
-/* 1 when keycode is a "G:<protocol>:..." code of an RC5 protocol with a toggle bit (its
- * protocol name has "RC5" and "Toggle", as "Philips RC5 13 Bit Toggle") */
-int ir_keycode_is_rc5_toggle(const char *keycode);
+/* 1 when keycode is a "G:<protocol>:..." code whose protocol has a toggle bit: an RC5
+ * "Toggle" protocol of the hand-written encoder, or a table protocol with a ToggleBit
+ * (Microsoft 30 Bit, Thomson 12 Bit Toggle, ...) */
+int ir_keycode_has_toggle(const char *keycode);
 
-/* ir_encode_harmony_keycode() with the RC5 toggle bit of this press: rc5_toggle 1 sends an RC5
- * "Toggle" code with its toggle bit (bit 11 of the 13 sent) flipped, 0 as stored. Other codes
- * ignore it. A stock Hub keeps the bit per device and protocol and flips it after each press. */
-int ir_encode_harmony_keycode_toggle(const char *keycode, uint8_t min_repeats, int rc5_toggle,
+/* ir_encode_harmony_keycode() with the toggle bit of this press. An RC5 "Toggle" code gets its
+ * toggle bit (bit 11 of the 13 sent) flipped for toggle 1 and is sent as stored for 0; a table
+ * protocol's toggle bit is overwritten with toggle, as a stock Hub overwrites it with its press
+ * counter. Other codes ignore it. A stock Hub keeps the bit per device and protocol and flips
+ * it after each press. */
+int ir_encode_harmony_keycode_toggle(const char *keycode, uint8_t min_repeats, int toggle,
                                     uint8_t **out_buf, size_t *out_len);
 
 /* A device's "pressMinRepeats" when it has none: what a stock Hub uses for an account without
@@ -100,6 +103,9 @@ int ir_press_repeat_parts(const char *keycode, const uint8_t *blob, size_t blob_
  * back to the start sequence, and a held key sends it once per hold (hw_action.c).
  */
 int ir_blob_has_repeat_part(const uint8_t *blob, size_t blob_len);
+
+/* 1 when the blob has a finish sequence of its own (not the start resolved to it) */
+int ir_blob_has_finish_part(const uint8_t *blob, size_t blob_len);
 
 /*
  * Whether a held press of keycode waits for the remote's first hold before any repeat, as a

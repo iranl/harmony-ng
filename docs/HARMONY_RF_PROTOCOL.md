@@ -188,7 +188,7 @@ Query command: `10 FF 83 B5 <pipe> 00 00`:
 - **Link Status Event** (`10 <slot> 41 04 <status> <wpid_lo> <wpid_hi>`):
   - `status & 0x40 != 0`: Link **LOST** (`0x47`, `0x40`).
   - `status & 0x40 == 0`: Link **ESTABLISHED** (Remote: `0x07`, `0x0B`; Hub: `0x87`).
-  - `<wpid_lo> <wpid_hi>`: wireless product ID of the peer, little-endian, as in the HID++ 1.0 device connection notification. The Remote reports `0B 88` (the Hub, `0x880B`); the Hub reports `21 40` (the touchscreen remote, `0x4021`). The bytes stay the same whether the link is lost or established, so they carry no signal level.
+  - `<wpid_lo> <wpid_hi>`: wireless product ID of the peer, little-endian, as in the HID++ 1.0 device connection notification. The Remote reports `0B 88` (the Hub, `0x880B`); the Hub reports `21 40` (the touchscreen remote, `0x4021`). The bytes stay the same whether the link is lost or established, so they carry no signal level. An unpaired remote reports status `00` with peer `00 00`; `remote_ui` treats a frame with peer `00 00` as lost (no peer).
 - **Hardware TX Status Report** (`20 <slot> 42 <status>`):
   - `status == 0x00`: The remote's radio received the packet. The remote application can still drop it, so this does not count as delivery; only `RF_MSG_ACK` does.
   - `status != 0x00`: TX failure / drop (`0x01` while the link is lost).
@@ -535,11 +535,11 @@ while the link is up, also one applied from a settings push, and when the Hub as
 - If no frame arrives for 15 s (30 s when the clear carried no total), the remote abandons the push and restores its last complete config. It then waits 10 s (3 s when it has no config yet) before requesting a full sync on its own again.
 
 #### `RF_MSG_DEVICE_CMD_CHUNK` (`0x12`)
-- Hub sends one per command during a config push, after the `RF_MSG_DEVICE_LIST_CHUNK` frames:
+- Hub sends one per command/button during a config push, after the `RF_MSG_DEVICE_LIST_CHUNK` frames:
   - `payload[0]`: Device index (position in the pushed device list).
-  - `payload[1]`: Command index (position in the device's `commands` array in `devices.json`).
-  - `payload[2]`: Number of commands for the device.
-  - `payload[3..24]`: Command name (up to 22 chars, NUL-padded).
+  - `payload[1]`: Command/button index (position in the device's `devices.<id>.screen_buttons` array in the slot map when present, otherwise in the device's `commands` array in `devices.json`).
+  - `payload[2]`: Number of entries for the device (when `screen_buttons` is `[]`, no frames are sent).
+  - `payload[3..24]`: Label/command name (up to 22 chars, NUL-padded; the remote replaces bytes outside `0x20..0x7E` with spaces).
 - A remote without device browsing does not ACK this type. For a remote that does not report `RF_CAP_DEVICE_CMDS`, the Hub stops sending device commands to that slot when the first one gets no ACK; for one that reports it, a missing ACK fails the push (it is not taken for a remote without device browsing).
 
 #### `RF_MSG_BUTTON_LIST_CHUNK` (`0x0D`)
@@ -587,9 +587,9 @@ while the link is up, also one applied from a settings push, and when the Hub as
 #### `RF_MSG_DEVICE_CMD_INDEX` (`0x13`)
 - Remote transmits when a command is chosen in the device browser:
   - `payload[0..3]`: Shortened Device ID (4 bytes, null-terminated).
-  - `payload[4]`: Command index.
-  - `payload[5..24]`: First 20 chars of the command name prefix.
-- The Hub sends the command at that index if its name matches the prefix, otherwise the first command whose name matches the prefix.
+  - `payload[4]`: Command/button index.
+  - `payload[5..24]`: First 20 chars of the sanitized label/command name prefix.
+- When `devices.<id>.screen_buttons` exists in the slot's key map, the Hub resolves the button at that index (if its sanitized label matches the prefix) or the first button whose sanitized label matches the prefix, and sends its `command` to its `deviceId`; if nothing matches (or `screen_buttons` is `[]`), it sends nothing (no fallback to `devices.json`). When `screen_buttons` is absent, the Hub falls back to `devices.json` commands in the same way.
 
 #### `RF_MSG_DEVICE_CMD_REQUEST` (`0x16`)
 - Remote transmits for a screen button (bit 0 of the flags byte set; `rf_send_screen_button_press()`):

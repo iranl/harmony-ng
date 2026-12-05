@@ -1471,6 +1471,7 @@ export default {
     "keymap_not_saved_retry_slot": "Nicht gespeichert: Die Tastenbelegung des Hubs wurde nicht geladen ({error}). Öffnen Sie den Slot erneut, um es noch einmal zu versuchen.",
     "pushing_ellipsis": "Wird übertragen...",
     "screen_btns_title_device": "Touchscreen-Tasten (Gerätebefehle)",
+    "screen_btns_use_device_cmds": "Gerätebefehle verwenden",
     "screen_btns_title_activity": "Touch-Tasten unter \"DEVICES\" auf dem Bildschirm",
     "screen_btns_help_device": "Tasten, die auf dem Touchscreen der Fernbedienung beim Anzeigen dieses Geräts erscheinen (Befehle können umsortiert, umbenannt oder gelöscht werden).",
     "screen_btns_none_device": "Für dieses Gerät sind noch keine Touch-Tasten eingerichtet. Klicken Sie oben auf \"+ Display-Taste hinzufügen\".",

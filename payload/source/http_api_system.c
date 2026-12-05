@@ -34,6 +34,7 @@
 #include <sys/stat.h>
 #include <sys/statvfs.h>
 #include <sys/socket.h>
+#include <sys/utsname.h>
 
 extern int g_dry_run;
 
@@ -608,6 +609,14 @@ int http_api_system_handle(int client_fd, const char *method, const char *clean_
                      * "initiated" for a reset that never runs */
                     if (access("/data/harmony/bin/factory_reset.sh", X_OK) != 0) {
                         send_json_error(client_fd, 500, "Factory reset script not installed on this Hub");
+                        close(client_fd);
+                        return 1;
+                    }
+                    struct utsname uts;
+                    if (uname(&uts) == 0 && atoi(uts.release) >= 5) {
+                        send_json_error(client_fd, 409,
+                                        "Factory reset from the web UI is not supported on Linux 6.18. "
+                                        "Use tools/rollback_kernel6.py over SSH to restore the stock firmware.");
                         close(client_fd);
                         return 1;
                     }

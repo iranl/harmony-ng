@@ -313,6 +313,7 @@ static void *config_push_once(void *arg) {
         int always_on;         /* isPowerAlwaysOn: the Hub never powers it on, so no warmup */
     } devs[16];
     cJSON *dev_cmds[16] = {0}; /* each device's "commands" array, owned by dev_root */
+    char dev_full_ids[16][32] = {{0}};
     cJSON *dev_root = NULL;
     int dev_count = 0;
 
@@ -358,6 +359,7 @@ static void *config_push_once(void *arg) {
                                                id_str, jname->valuestring);
                                     }
                                     strncpy(devs[dev_count].id, id_str, 7);
+                                    strncpy(dev_full_ids[dev_count], id_str, sizeof(dev_full_ids[0]) - 1);
                                     devs[dev_count].id[7] = '\0';
                                     strncpy(devs[dev_count].name, jname->valuestring, sizeof(devs[0].name) - 1);
                                     devs[dev_count].name[sizeof(devs[0].name) - 1] = '\0';
@@ -451,27 +453,32 @@ static void *config_push_once(void *arg) {
     /* 3b. Device command names, for browsing devices on the remote */
     for (int t = 0; t < num_targets; t++) {
         uint8_t target_slot = target_slots[t];
+        pthread_mutex_lock(&g_map_lock);
+        cJSON *map = get_remote_map_unlocked(target_slot);
         for (int i = 0; i < dev_count; i++) {
-            if (!cJSON_IsArray(dev_cmds[i])) continue;
-            int total = cJSON_GetArraySize(dev_cmds[i]);
+            int from_sbtns = 0;
+            const cJSON *cmd_list = rf_resolve_device_cmd_list(map, dev_full_ids[i], dev_cmds[i], &from_sbtns);
+            if (!cJSON_IsArray(cmd_list)) continue;
+            int total = cJSON_GetArraySize(cmd_list);
             if (total > 255) total = 255;
             int c = 0;
-            cJSON *cmd = NULL;
-            cJSON_ArrayForEach(cmd, dev_cmds[i]) {
+            const cJSON *cmd = NULL;
+            cJSON_ArrayForEach(cmd, cmd_list) {
                 if (c >= total) break;
-                cJSON *jn = cJSON_IsString(cmd) ? cmd : cJSON_GetObjectItem(cmd, "name");
-                if (jn && cJSON_IsString(jn) && jn->valuestring[0]) {
+                const char *lbl = rf_device_cmd_label(cmd, from_sbtns);
+                if (lbl && lbl[0]) {
                     uint8_t payload[25] = {0};
                     payload[0] = (uint8_t)i;
                     payload[1] = (uint8_t)c;
                     payload[2] = (uint8_t)total;
-                    strncpy((char *)&payload[3], jn->valuestring, 22);
+                    strncpy((char *)&payload[3], lbl, 22);
                     rf_build_frame(&f, target_slot, RF_MSG_DEVICE_CMD_CHUNK, ++g_tx_seq, RF_FLAG_ACK_REQ, payload, 25);
                     push_queue_add(&queue[t], &f);
                 }
                 c++;
             }
         }
+        pthread_mutex_unlock(&g_map_lock);
     }
     cJSON_Delete(dev_root);
 

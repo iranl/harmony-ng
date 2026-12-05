@@ -679,20 +679,47 @@ static int backup_handle(int client_fd, const char *method, const char *clean_pa
 
 /* One import or export at a time: each holds the whole configuration in memory several times
  * (request body, parsed tree, printed sections), and several at once could run the Hub out of
- * memory. A second one gets 409. */
+ * memory. The slot is held until the answer is sent. A request that finds it taken tries again
+ * for up to BACKUP_BUSY_WAIT_MS, then gets 409: a client that sends its next import or export as
+ * soon as it has an answer must not be refused because the request it was answered by has not
+ * freed the slot yet. The wait is timed on the monotonic clock (a clock step cannot stretch it)
+ * and never blocks in the lock. */
+#define BACKUP_BUSY_WAIT_MS 1000
+#define BACKUP_BUSY_RETRY_MS 20
 static pthread_mutex_t g_backup_busy = PTHREAD_MUTEX_INITIALIZER;
+
+static long long backup_now_ms(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (long long)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+}
+
+static int backup_take_slot(void) {
+    long long until = backup_now_ms() + BACKUP_BUSY_WAIT_MS;
+    for (;;) {
+        if (pthread_mutex_trylock(&g_backup_busy) == 0) return 1;
+        if (backup_now_ms() >= until) return 0;
+        usleep(BACKUP_BUSY_RETRY_MS * 1000);
+    }
+}
 
 int http_api_backup_handle(int client_fd, const char *method, const char *clean_path,
                            const char *query, const char *body, const char *req) {
     int is_backup = (strncmp(clean_path, "/export/", 8) == 0 && strcmp(method, "GET") == 0) ||
                     (strcmp(clean_path, "/import") == 0 && strcmp(method, "POST") == 0);
     if (!is_backup) return 0;
-    if (pthread_mutex_trylock(&g_backup_busy) != 0) {
+    if (!backup_take_slot()) {
         send_json_error(client_fd, 409, "Another import or export is running");
         close(client_fd);
         return 1;
     }
     int handled = backup_handle(client_fd, method, clean_path, query, body, req);
+#ifdef TEST_HARNESS
+    /* widens the window between the answer and the end of the request, so the test can send its
+     * next import or export inside it */
+    const char *d = getenv("HARMONY_TEST_BACKUP_DONE_DELAY_MS");
+    if (d && *d) usleep((useconds_t)strtoul(d, NULL, 10) * 1000);
+#endif
     pthread_mutex_unlock(&g_backup_busy);
     return handled;
 }
