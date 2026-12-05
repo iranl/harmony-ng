@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """
-WebSocket event tests against hub_daemon_test (spec docs/HA_INTEGRATION_FIRMWARE_SPEC.md,
-milestone 1): activity_state and activity_progress on an activity switch (3.2), config_changed
+WebSocket event tests against hub_daemon_test (docs/API.md section 10): activity_state and activity_progress on an activity switch (3.2), config_changed
 and bt_status from the state watcher (3.3), button events from /api/button-press (3.4), rf_status from hub_rf's push to /api/rf/status-changed (3.5), the snapshot on connect and on
 get_snapshot (3.9), ir_received while the IR capture mode is on (3.14).
 
