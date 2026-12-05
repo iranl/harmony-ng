@@ -932,7 +932,7 @@ int main(void) {
         uint64_t saved_blank = s_last_blank_time_ms;
         FILE *f;
 #define SET_SYSFS(path, val) do { f = fopen(path, "w"); assert(f); fputs(val, f); fclose(f); } while (0)
-#define PMIC "/sys/devices/platform/i2c_davinci.1/i2c-1/1-0048/tps6507x-juniper/"
+#define PMIC "/sys/bus/i2c/devices/1-0048/tps6507x-juniper/"
         /* the mock keeps these files between runs and test_mock_hardware reads them first:
          * saved here and written back at the end */
         static const char *const pmic_files[3] = { PMIC "vbat", PMIC "powersource", PMIC "charger" };

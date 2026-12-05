@@ -41,6 +41,8 @@ python3 "$SCRIPT_DIR/test_backup_hub_check.py"
 # tools/install_kernel6.py (mode detection, free space without Harmony-NG's BusyBox) and
 # tools/uboot_mm_load.py (serial RAM load)
 python3 "$SCRIPT_DIR/test_install_kernel6.py"
+python3 "$SCRIPT_DIR/test_install_remote_kernel6.py"
+python3 "$SCRIPT_DIR/test_uboot_loady_boot.py"
 # build/deploy_hub.py: stock-kernel refusal, the Hub's 6.18 system against the local images
 python3 "$SCRIPT_DIR/test_deploy_hub_kernel_check.py"
 python3 "$SCRIPT_DIR/test_uboot_mm_load.py"

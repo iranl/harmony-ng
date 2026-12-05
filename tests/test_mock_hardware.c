@@ -69,14 +69,14 @@ int main(void) {
 
     /* 3. Sysfs Virtualization Verification */
     printf("[-] Testing Sysfs power & backlight virtualization...\n");
-    FILE *fp = fopen("/sys/devices/platform/i2c_davinci.1/i2c-1/1-0048/tps6507x-juniper/powersource", "r");
+    FILE *fp = fopen("/sys/bus/i2c/devices/1-0048/tps6507x-juniper/powersource", "r");
     assert(fp != NULL);
     char buf[64] = {0};
     assert(fgets(buf, sizeof(buf), fp) != NULL);
     assert(strlen(buf) > 0);
     fclose(fp);
 
-    FILE *fv = fopen("/sys/devices/platform/i2c_davinci.1/i2c-1/1-0048/tps6507x-juniper/vbat", "r");
+    FILE *fv = fopen("/sys/bus/i2c/devices/1-0048/tps6507x-juniper/vbat", "r");
     assert(fv != NULL);
     char vbuf[64] = {0};
     assert(fgets(vbuf, sizeof(vbuf), fv) != NULL);

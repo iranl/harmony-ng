@@ -183,6 +183,8 @@ def find_key(explicit: str | None) -> str | None:
 
 
 class Hub:
+    name = "Hub"   # in messages (tools/install_remote_kernel6.py: "remote")
+
     def __init__(self, host: str, key: str | None):
         self.host = host
         self.key = key
@@ -199,7 +201,7 @@ class Hub:
         r = subprocess.run(self._cmd(remote), stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=timeout)
         if check and r.returncode != 0:
             ssh_hostkeys.report_failure(r.stderr, self.host)
-            raise SystemExit(f"Error: on the Hub: {remote.splitlines()[0][:80]}\n{r.stderr.strip()}")
+            raise SystemExit(f"Error: on the {self.name}: {remote.splitlines()[0][:80]}\n{r.stderr.strip()}")
         return r.stdout
 
     def reachable(self) -> bool:
@@ -215,7 +217,7 @@ class Hub:
         if r.returncode != 0:
             raise SystemExit(f"Error: copying to {remote}: {r.stderr.decode(errors='replace').strip()}")
         if self.run(f"md5sum '{remote}'").split()[0] != hashlib.md5(data).hexdigest():
-            raise SystemExit(f"Error: {remote} on the Hub does not match the local file")
+            raise SystemExit(f"Error: {remote} on the {self.name} does not match the local file")
 
     def pull(self, remote: str, local: pathlib.Path) -> None:
         with open(local, "wb") as f:
@@ -223,7 +225,7 @@ class Hub:
         if r.returncode != 0:
             raise SystemExit(f"Error: reading {remote}: {r.stderr.decode(errors='replace').strip()}")
         if self.run(f"md5sum '{remote}'").split()[0] != md5_file(local):
-            raise SystemExit(f"Error: the copy of {remote} does not match the Hub")
+            raise SystemExit(f"Error: the copy of {remote} does not match the {self.name}")
 
     def mtd(self, name: str) -> str:
         n = self.run(f"grep '\"{name}\"' /proc/mtd | cut -d: -f1").strip()
