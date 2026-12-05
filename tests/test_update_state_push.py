@@ -146,6 +146,7 @@ def main():
                   and "update_target" not in h and "update_error" not in h,
                   "snapshot hub: updating false, update_state idle, no target or error", h)
             check("update_state" in h.get("capabilities", []), "capability update_state", h.get("capabilities"))
+            check("sleep_timer" in h.get("capabilities", []), "capability sleep_timer", h.get("capabilities"))
             body = raw_get("127.0.0.1", PORT, "/api/status")
             check(body.count('"updating"') == 1, "GET /api/status has one updating key", body.count('"updating"'))
             st, s = hub.http_get("/api/status")
@@ -287,6 +288,8 @@ def main():
                 rid = (ev or {}).get("update_run")
                 check(st == 200 and rid and rid not in runs and ev.get("updating") is True,
                       "apply %d: running with a new update_run" % (len(runs) + 1), (st, r, ev))
+                check(isinstance(r, dict) and r.get("update_run") == rid,
+                      "apply %d: its reply names the same update_run" % (len(runs) + 1), (r, rid))
                 runs.append(rid)
                 write(log, fail_log)
                 write(state, "state=failed\nrun=%s\nsince=1100\n" % rid)

@@ -43,6 +43,9 @@ class FactoryResetScript(unittest.TestCase):
             f = r / "stub" / cmd
             f.write_text(f"#!/bin/sh\necho \"{cmd} $*\" >> '{self.calls}'\nexit 0\n")
             f.chmod(0o755)
+        uname_stub = r / "stub" / "uname"
+        uname_stub.write_text("#!/bin/sh\necho 2.6.31\n")
+        uname_stub.chmod(0o755)
         bb = r / "cache" / "bin" / "busybox"
         bb.write_text(f"#!/bin/sh\necho \"busybox $*\" >> '{self.calls}'\nexit 0\n")
         bb.chmod(0o755)
@@ -103,6 +106,13 @@ class FactoryResetScript(unittest.TestCase):
         calls = self.calls.read_text().splitlines()
         self.assertIn("init.sh start", calls)
         self.assertNotIn("reboot -f", calls)
+
+    def test_refused_on_kernel6(self):
+        (self.root / "stub" / "uname").write_text("#!/bin/sh\necho 6.18.0\n")
+        res = self.run_reset()
+        self.assertEqual(res.returncode, 1)
+        self.assertIn("rollback_kernel6.py", res.stderr)
+        self.assertTrue((self.root / "data" / "harmony" / "bin" / "hub_util").exists(), "nothing removed")
 
 
 if __name__ == "__main__":

@@ -429,30 +429,31 @@ static int ir_play_press(const uint8_t *blob, size_t blob_len, uint8_t ports, in
     return rc;
 }
 
-/* The RC5 toggle bit, as a stock Hub keeps it (device.lua toggleByte): one per device and
- * protocol, 0 after a start. A press or tap sends the stored bit and then flips it, so a
- * receiver tells a new press of a key from the key held; a held key's repeats are that
- * press's frames and keep its bit. No device (a keycode sent on its own): 0, as stored. */
-#define RC5_TOGGLE_MAX 32
-static struct { char key[128]; int bit; } s_rc5_toggles[RC5_TOGGLE_MAX];
-static pthread_mutex_t s_rc5_toggle_lock = PTHREAD_MUTEX_INITIALIZER;
+/* The toggle bit, as a stock Hub keeps it (device.lua toggleByte): one per device and protocol
+ * with a toggle bit (RC5 "Toggle", Microsoft 30 Bit, Thomson 12 Bit Toggle, ...), 0 after a
+ * start. A press or tap sends the stored bit and then flips it, so a receiver tells a new press
+ * of a key from the key held; a held key's repeats are that press's frames and keep its bit.
+ * No device (a keycode sent on its own): 0. */
+#define TOGGLE_MAX 32
+static struct { char key[128]; int bit; } s_toggles[TOGGLE_MAX];
+static pthread_mutex_t s_toggle_lock = PTHREAD_MUTEX_INITIALIZER;
 
-static int rc5_toggle_take(const char *device_id, const char *keycode) {
-    if (!device_id || !device_id[0] || !ir_keycode_is_rc5_toggle(keycode)) return 0;
-    char key[sizeof(s_rc5_toggles[0].key)];
+static int toggle_take(const char *device_id, const char *keycode) {
+    if (!device_id || !device_id[0] || !ir_keycode_has_toggle(keycode)) return 0;
+    char key[sizeof(s_toggles[0].key)];
     snprintf(key, sizeof(key), "%s/%.*s", device_id, (int)strcspn(keycode + 2, ":"), keycode + 2);
     int bit = 0;
-    pthread_mutex_lock(&s_rc5_toggle_lock);
-    for (int i = 0; i < RC5_TOGGLE_MAX; i++) {
-        if (!s_rc5_toggles[i].key[0]) snprintf(s_rc5_toggles[i].key, sizeof(s_rc5_toggles[i].key), "%s", key);
-        if (strcmp(s_rc5_toggles[i].key, key) == 0) {
-            bit = s_rc5_toggles[i].bit;
-            s_rc5_toggles[i].bit = !bit;
+    pthread_mutex_lock(&s_toggle_lock);
+    for (int i = 0; i < TOGGLE_MAX; i++) {
+        if (!s_toggles[i].key[0]) snprintf(s_toggles[i].key, sizeof(s_toggles[i].key), "%s", key);
+        if (strcmp(s_toggles[i].key, key) == 0) {
+            bit = s_toggles[i].bit;
+            s_toggles[i].bit = !bit;
             break;
         }
     }
-    pthread_mutex_unlock(&s_rc5_toggle_lock);
-    return bit; /* more than RC5_TOGGLE_MAX devices with RC5: the others send the code as stored */
+    pthread_mutex_unlock(&s_toggle_lock);
+    return bit; /* more than TOGGLE_MAX device/protocol pairs: the others always send 0 */
 }
 
 /* One press of an encoded code, as a stock Hub sends a press from every route (irmanager.lua
@@ -465,8 +466,10 @@ static int ir_send_press(const char *name, uint8_t *bin, size_t bin_len, uint8_t
                          const char *held_key, int wait_hold) {
     unsigned job = 0;
     if (held_key && ir_hold_press(held_key, bin, bin_len, ports, parts, 0, wait_hold, NULL) == 0) return 0;
-    if (parts > 0) {
-        /* the player sends the whole press, so no other send gets between its frames */
+    if (parts > 0 || ir_blob_has_finish_part(bin, bin_len)) {
+        /* the player sends the whole press, so no other send gets between its frames (also a
+         * tap with no repeat parts and a finish part: the start, then the finish, as stock's
+         * hal sends Microsoft 36 Bit) */
         if (ir_hold_press(held_key ? held_key : name, bin, bin_len, ports, parts, 1, 0, &job) == 0) {
             return ir_hold_wait_job(job);
         }
@@ -484,7 +487,7 @@ static int ir_send_press(const char *name, uint8_t *bin, size_t bin_len, uint8_t
 
 /* A press of keycode as a stock Hub sends it, with ir_press_repeat_parts() repeat parts for
  * press_min_repeats (negative: not set); held_key as ir_send_press(). device_id: the device the
- * code belongs to, for its RC5 toggle bit; NULL: the code goes out as stored. */
+ * code belongs to, for its toggle bit; NULL: toggle bit 0. */
 static int ir_send_keycode(const char *keycode, uint8_t ports, uint8_t repeats, int press_min_repeats,
                            const char *held_key, const char *device_id) {
     if (!keycode || !keycode[0]) return -1;
@@ -492,7 +495,7 @@ static int ir_send_keycode(const char *keycode, uint8_t ports, uint8_t repeats, 
 
     uint8_t *bin = NULL;
     size_t bin_len = 0;
-    int rc = ir_encode_harmony_keycode_toggle(keycode, repeats ? repeats : 3, rc5_toggle_take(device_id, keycode),
+    int rc = ir_encode_harmony_keycode_toggle(keycode, repeats ? repeats : 3, toggle_take(device_id, keycode),
                                               &bin, &bin_len);
     if (rc != 0 || !bin || bin_len == 0) {
         return -2;

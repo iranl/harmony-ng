@@ -320,7 +320,7 @@ Harmony-NG supports all major Logitech Harmony physical remotes:
 │       ├── ws_server.c     # RFC 6455 WebSocket server
 │       ├── state_watch.c   # Pushes Bluetooth, remote and config changes to web UIs
 │       ├── ir_i2s.c        # IR transmitter and receiver on DMA I2S driver (/dev/i2s)
-│       ├── ir_encoder.c    # Protocol bit encoders (NEC, Sony, RC5, Sharp, Samsung, ...)
+│       ├── ir_encoder.c    # IR keycode encoders: special cases + table of all archive protocols
 │       ├── rf_main.c       # hub_rf: CC2544 RF protocol engine (with rf_*.c)
 │       ├── hub_btstack/    # BTstack Bluetooth HID daemon integration
 │       ├── remote/         # Remote framebuffer GUI & input application (remote_ui)

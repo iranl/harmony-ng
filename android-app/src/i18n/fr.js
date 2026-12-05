@@ -1471,6 +1471,7 @@ export default {
     "keymap_not_saved_retry_slot": "Non enregistré : la carte des touches du Hub n'a pas été chargée ({error}). Rouvrez l'emplacement pour réessayer.",
     "pushing_ellipsis": "Envoi...",
     "screen_btns_title_device": "Boutons de l'écran tactile (commandes de l'appareil)",
+    "screen_btns_use_device_cmds": "Utiliser les commandes de l'appareil",
     "screen_btns_title_activity": "Boutons tactiles \"DEVICES\" à l'écran",
     "screen_btns_help_device": "Boutons affichés sur l'écran tactile de la télécommande lors de la navigation dans cet appareil (les commandes peuvent être réordonnées, renommées ou supprimées).",
     "screen_btns_none_device": "Aucun bouton tactile configuré pour cet appareil. Cliquez sur \"+ Ajouter un bouton écran\" ci-dessus.",

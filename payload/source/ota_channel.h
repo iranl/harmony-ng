@@ -188,7 +188,9 @@ static inline void ota_channel_dev_url(const ota_channel_t *ch, char *out, size_
  * build of hub_daemon has none and takes HARMONY_TEST_DEV_KEYS instead. */
 static inline int ota_dev_keys_built_in(void) {
     static const unsigned char k[][32] = {
+#ifndef OTA_NO_BUILTIN_DEV_KEYS
         OTA_DEV_PUBKEYS
+#endif
 #ifdef OTA_EXTRA_DEV_PUBKEY
         { OTA_EXTRA_DEV_PUBKEY },
 #endif

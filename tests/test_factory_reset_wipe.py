@@ -55,11 +55,12 @@ class Sandbox:
             f = stub / cmd
             f.write_text(f"#!/bin/sh\necho \"{cmd} $*\" >> '{self.calls}'\nexit 0\n")
             f.chmod(0o755)
-        # the kernel release the remote's script checks: the stock one unless a test says otherwise
-        uname = stub / "uname"
-        uname.write_text('#!/bin/sh\n[ "$1" = -r ] && { echo "${FAKE_UNAME_R:-2.6.37-ge384483}"; exit 0; }\n'
-                         'exec /usr/bin/uname "$@"\n')
-        uname.chmod(0o755)
+        default_uname_r = "2.6.37-ge384483" if script == REMOTE_SCRIPT else "2.6.31"
+        uname_stub = stub / "uname"
+        uname_stub.write_text(
+            f'#!/bin/sh\ncase "$1" in -r) echo "${{FAKE_UNAME_R:-{default_uname_r}}}" ;; *) echo Linux ;; esac\n'
+        )
+        uname_stub.chmod(0o755)
         self.stock = self.base / "stock"  # the stock file system, as the mount stub shows it
         mount = stub / "mount"
         # like the kernel: the same file system twice on one mount point is refused
@@ -376,6 +377,8 @@ fi
 case "$last" in
   "uname -a") echo "Linux device" ;;
   "uname -m") echo "$FAKE_MACHINE" ;;
+  "uname -m; uname -r") printf '%s\\n%s\\n' "$FAKE_MACHINE" "${FAKE_UNAME_R:-2.6.31}" ;;
+  "uname -mr") printf '%s %s\\n' "${FAKE_UNAME_R:-2.6.31}" "$FAKE_MACHINE" ;;
 esac
 case "$last" in *"cat > "*) cat > "$FAKE_DIR/uploaded" ;; esac
 case "$last" in *--confirm*) touch "$FAKE_DIR/keys_gone" ;; esac

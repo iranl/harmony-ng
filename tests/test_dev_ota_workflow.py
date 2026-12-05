@@ -77,7 +77,7 @@ class DevOtaWorkflow(unittest.TestCase):
         p = self.jobs["publish"]
         self.assertEqual(p["environment"], "ota-dev")
         self.assertEqual(p["cache-mode"], "none")
-        self.assertNotIn("write", yaml.safe_dump(p["permissions"]))
+        self.assertEqual(p["permissions"], {"contents": "write", "actions": "read", "pull-requests": "read"})
         steps = p["steps"]
         for s in steps:
             u = s.get("uses", "")
@@ -129,11 +129,10 @@ class DevOtaWorkflow(unittest.TestCase):
         self.assertEqual(self.jobs["plan"]["outputs"]["sweep"], "${{ steps.plan.outputs.sweep }}")
         self.assertEqual(w["environment"], "ota-dev")
         self.assertEqual(w["cache-mode"], "none")
-        self.assertNotIn("write", yaml.safe_dump(w["permissions"]))
+        self.assertEqual(w["permissions"], {"contents": "write", "pull-requests": "read"})
         self.assertEqual(w["concurrency"], self.jobs["publish"]["concurrency"])
         dump = yaml.safe_dump(w)
         self.assertNotIn("OTA_DEV_SIGNING_KEY", dump)
-        self.assertIn("secrets.OTA_DEV_DEPLOY_KEY", dump)
         for s in w["steps"]:
             u = s.get("uses", "")
             if u:

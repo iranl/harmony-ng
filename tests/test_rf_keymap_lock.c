@@ -78,12 +78,35 @@ int main(void) {
             "  },\n"
             "  \"devices\": {\n"
             "    \"dev1\": {\n"
+            "      \"VolumeUp\": {\"type\":\"command\",\"action\":\"device_cmd\",\"command\":\"VolUp\"},\n"
+            "      \"screen_buttons\": [\n"
+            "        {\"label\":\"CustomPower\",\"deviceId\":\"dev1\",\"command\":\"PowerToggle\"},\n"
+            "        {\"label\":\"HDMI 1\",\"deviceId\":\"dev2\",\"command\":\"InputHdmi1\"},\n"
+            "        {\"label\":\"Entr\xc3\xa9" "e HDMI 2\",\"deviceId\":\"dev2\",\"command\":\"InputHdmi2\"}\n"
+            "      ]\n"
+            "    },\n"
+            "    \"dev3\": {\n"
             "      \"VolumeUp\": {\"type\":\"command\",\"action\":\"device_cmd\",\"command\":\"VolUp\"}\n"
             "    }\n"
             "  }\n"
             "}\n";
         fputs(sample, f);
         fclose(f);
+
+    /* Verify per-device screen_buttons lookup (#386) before concurrency stress */
+    char out_dev[64], out_cmd[64];
+    assert(get_remote_device_screen_button(1, "dev1", 0, "CustomPower", out_dev, sizeof(out_dev), out_cmd, sizeof(out_cmd)) == 1);
+    assert(strcmp(out_dev, "dev1") == 0 && strcmp(out_cmd, "PowerToggle") == 0);
+    /* Index moved: prefix still resolves */
+    assert(get_remote_device_screen_button(1, "dev1", 5, "HDMI 1", out_dev, sizeof(out_dev), out_cmd, sizeof(out_cmd)) == 1);
+    assert(strcmp(out_dev, "dev2") == 0 && strcmp(out_cmd, "InputHdmi1") == 0);
+    /* Non-ASCII label: remote replaces bytes outside 0x20..0x7E with spaces */
+    assert(get_remote_device_screen_button(1, "dev1", 2, "Entr  e HDMI 2", out_dev, sizeof(out_dev), out_cmd, sizeof(out_cmd)) == 1);
+    assert(strcmp(out_dev, "dev2") == 0 && strcmp(out_cmd, "InputHdmi2") == 0);
+    /* Unknown index/prefix when screen_buttons exists returns 0 (no fallback to raw commands) */
+    assert(get_remote_device_screen_button(1, "dev1", 5, "NoSuchBtn", out_dev, sizeof(out_dev), out_cmd, sizeof(out_cmd)) == 0);
+    /* Device without screen_buttons returns -1 (caller falls back to devices.json) */
+    assert(get_remote_device_screen_button(1, "dev3", 0, "PowerOn", out_dev, sizeof(out_dev), out_cmd, sizeof(out_cmd)) == -1);
 
     pthread_t inv_th;
     pthread_t rdr_th1, rdr_th2;

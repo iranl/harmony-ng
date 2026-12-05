@@ -1,4 +1,5 @@
 #include "ir_encoder.h"
+#include "ir_protocols_gen.h"
 
 #include <ctype.h>
 #include <stdio.h>
@@ -241,20 +242,29 @@ int ir_encode_pronto(const char *pronto_hex, uint8_t min_repeats, uint16_t pre_s
     return 0;
 }
 
+/* Capacity of a timing list. A list that would grow past it is marked overflowed by a count
+ * of IR_TIMINGS_MAX + 1, which stays (callers refuse the code: it used to be cut silently
+ * and sent as if complete). */
+#define IR_TIMINGS_MAX 2048 /* as IR_RAW_MAX_TIMINGS: 30 Logitech 24 Bit frames in one group are ~1600 */
+
 /* Appends a mark or space to an alternating mark/space timing list (marks at even
  * indexes), merging it into the previous entry when that has the same level.
  * A space before the first mark is idle line and is dropped. */
 static void timings_add(uint32_t *t, size_t *n, int is_mark, uint32_t us) {
+    if (*n > IR_TIMINGS_MAX) return;
     if (*n == 0 && !is_mark) return;
     if (*n > 0 && (((*n - 1) % 2 == 0) == (is_mark != 0))) {
         t[*n - 1] += us;
-    } else {
+    } else if (*n < IR_TIMINGS_MAX) {
         t[(*n)++] = us;
+    } else {
+        *n = IR_TIMINGS_MAX + 1;
     }
 }
 
 static uint32_t timings_sum(const uint32_t *t, size_t n) {
     uint32_t sum = 0;
+    if (n > IR_TIMINGS_MAX) n = IR_TIMINGS_MAX;
     for (size_t i = 0; i < n; i++) sum += t[i];
     return sum;
 }
@@ -282,6 +292,7 @@ static uint16_t bb_append_sequence(byte_builder_t *bb, const uint32_t *timings_u
 
     uint16_t word_count = 0;
     for (size_t i = 0; i < count; i++) {
+        if (i == 0 && timings_us[0] == 0) continue; /* the sequence starts with a space */
         int is_pulse = (i % 2 == 0);
         int w = bb_append_duration(bb, timings_us[i], is_pulse);
         if (w > 0) word_count += (uint16_t)w;
@@ -345,9 +356,271 @@ int ir_encode_raw(uint32_t freq_hz, const uint32_t *timings_us, size_t count,
     return ir_encode_sequences(freq_hz, timings_us, count, timings_us, count, min_repeats, out_buf, out_len);
 }
 
+static int proto_def_cmp(const void *key, const void *elem) {
+    return strcasecmp((const char *)key, ir_proto_names + ((const ir_proto_def_t *)elem)->name_off);
+}
+
+static const ir_proto_def_t *find_ir_proto_def(const char *proto) {
+    return (const ir_proto_def_t *)bsearch(proto, ir_proto_table, IR_PROTO_TABLE_LEN,
+                                           sizeof(ir_proto_table[0]), proto_def_cmp);
+}
+
+/* 1 when one of the protocol's IR segments has a toggle bit */
+static int proto_def_has_toggle(const ir_proto_def_t *p) {
+    for (uint8_t i = 0; i < p->seg_len; i++) {
+        ir_seg_ref_t r = ir_seg_refs[p->seg_off + i];
+        if (r.is_ir && ir_ir_segs[r.idx].toggle_pos != 0xFF) return 1;
+    }
+    return 0;
+}
+
+/* Protocols the hand-written encoders below were written and checked for. A protocol of the
+ * table that is not one of them goes to the table even if its name contains one of theirs
+ * ("Toshiba 32 Bit 2", "NEC 48 Bit", "Sony HF 40 Bit"); a name the table does not hold
+ * ("NEC1", "Philips RC5 13 Bit") still reaches them by the patterns they match. */
+static int is_hand_protocol(const char *proto) {
+    /* Sharp 15 Bit 2, Roku 32 Bit 1, Philips RC5Ex and SIRC other than 12/15/20 bits go to the
+     * table: it matches the archive's rendering for them, the hand encoders did not (and RC5Ex
+     * gets its toggle bit there) */
+    static const char *const names[] = {
+        "Sharp 48 Bit 2", "GoVideoO1 32 Bit", "Saitek 11 Bit", "Samsung 16 and 20 Bit",
+        "Toshiba 32 Bit", "Cambridge 32 Bit Dual", "Philips RC5 13 Bit Toggle",
+    };
+    for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
+        if (strcasecmp(proto, names[i]) == 0) return 1;
+    }
+    /* SIRC "Sony 12/15/20 Bit": the Sony encoder (45 ms frames, 3 per press) */
+    int bits = 0;
+    char tail = 0;
+    return sscanf(proto, "Sony %d Bit%c", &bits, &tail) == 1 && (bits == 12 || bits == 15 || bits == 20);
+}
+
+/* The table protocol a keycode's protocol name goes to, or NULL for the hand-written ones */
+static const ir_proto_def_t *table_proto(const char *proto) {
+    return is_hand_protocol(proto) ? NULL : find_ir_proto_def(proto);
+}
+
+static int hex_nibble(char c) {
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+    return -1;
+}
+
+/* timings_add() for the table path: a sequence that starts with a space keeps it, as a stock
+ * Hub's record does (Bell 16 Bit's first data bit, Panasonic 31 Bit's lead-in gap). It is held
+ * as a mark of 0 us at index 0, which bb_append_sequence() does not write. */
+static void seq_add(uint32_t *t, size_t *n, int is_mark, uint32_t us) {
+    if (*n == 0 && !is_mark) {
+        t[0] = 0;
+        *n = 1;
+    }
+    timings_add(t, n, is_mark, us);
+}
+
+static void emit_atom_slice(uint32_t *t, size_t *n, ir_atom_slice_t sl) {
+    for (uint8_t i = 0; i < sl.len; i++) {
+        int32_t d = ir_atom_pool[sl.off + i];
+        seq_add(t, n, d > 0, (uint32_t)(d > 0 ? d : -d));
+    }
+}
+
+/* The segment of protocol p filed under the id tok[0..len), or NULL */
+static const ir_seg_ref_t *find_seg(const ir_proto_def_t *p, const char *tok, size_t len) {
+    for (uint8_t i = 0; i < p->seg_len; i++) {
+        const ir_seg_ref_t *r = &ir_seg_refs[p->seg_off + i];
+        const char *id = ir_seg_ids + r->id_off;
+        if (strlen(id) == len && strncmp(id, tok, len) == 0) return r;
+    }
+    return NULL;
+}
+
+/* Plays one IR (encoded) segment with the value digits[0..hex_len): header, the symbols
+ * (most significant first; zero-padded, or leading digits dropped when too wide), trailer,
+ * then a space up to its TotalLength. Its toggle bit is overwritten with `toggle` (the press
+ * counter), as a stock Hub does. */
+static void play_ir_seg(const ir_ir_seg_t *seg, const char *digits, size_t hex_len, int toggle,
+                        uint32_t *timings, size_t *timing_count) {
+    uint32_t seg_start_us = timings_sum(timings, *timing_count);
+    emit_atom_slice(timings, timing_count, (ir_atom_slice_t){ seg->hdr_off, seg->hdr_len });
+    /* EncodingType 2 (quad) is one hex digit per symbol holding a 2-bit value: step a
+     * whole nibble per symbol and keep its low 2 bits. Types 0/1 pack one bit per symbol
+     * and type 3 one nibble per symbol, so there the stride equals bits_per_sym. */
+    int stride = seg->bits_per_sym == 2 ? 4 : (int)seg->bits_per_sym;
+    for (int sym = (int)seg->num_syms - 1; sym >= 0; sym--) {
+        uint32_t sym_val = 0;
+        for (int b = (int)seg->bits_per_sym - 1; b >= 0; b--) {
+            size_t bit_idx = (size_t)sym * (size_t)stride + (size_t)b;
+            size_t nib_from_right = bit_idx / 4;
+            int bit_in_nib = (int)(bit_idx % 4);
+            int bit = 0;
+            if (nib_from_right < hex_len) {
+                int nib = hex_nibble(digits[hex_len - 1 - nib_from_right]);
+                bit = (nib >> bit_in_nib) & 1;
+            }
+            sym_val = (sym_val << 1) | (uint32_t)bit;
+        }
+        if (seg->toggle_pos != 0xFF && (int)seg->num_syms - 1 - sym == seg->toggle_pos) {
+            sym_val = toggle ? 1 : 0; /* toggle bits exist on one-bit encodings only */
+        }
+        emit_atom_slice(timings, timing_count, ir_bit_encs[seg->enc_off + sym_val]);
+    }
+    emit_atom_slice(timings, timing_count, (ir_atom_slice_t){ seg->trl_off, seg->trl_len });
+    if (seg->total_us) {
+        uint32_t elapsed = timings_sum(timings, *timing_count) - seg_start_us;
+        if (elapsed < seg->total_us) seq_add(timings, timing_count, 0, seg->total_us - elapsed);
+    }
+}
+
+/* Encodes one group of a keycode (its start, repeat or finish) as a stock Hub does
+ * (irmanager.lua generateSequence): the group's '_'-separated tokens in keycode order, each
+ * played as the segment its id names. A token is "<id>x<hex>" (an IR segment and its value,
+ * the 'x' at index 1) or a bare id naming a fixed segment ("Start"). The definition's
+ * KeyCode step lists play no part, as on stock. An unknown id is an error. */
+static int encode_group(const ir_proto_def_t *p, const char *group, int toggle,
+                        uint32_t *timings, size_t *timing_count) {
+    for (const char *t = group; t && *t;) {
+        const char *end = strchr(t, '_');
+        size_t tlen = end ? (size_t)(end - t) : strlen(t);
+        const ir_seg_ref_t *r = NULL;
+        size_t nd = 0;
+        if (tlen >= 3 && (t[1] == 'x' || t[1] == 'X')) {
+            while (2 + nd < tlen && hex_nibble(t[2 + nd]) >= 0) nd++;
+            if (2 + nd == tlen) r = find_seg(p, t, 1);
+            if (r && !r->is_ir) r = NULL;
+        }
+        if (r) {
+            play_ir_seg(&ir_ir_segs[r->idx], t + 2, nd, toggle, timings, timing_count);
+        } else if ((r = find_seg(p, t, tlen)) != NULL && !r->is_ir) {
+            emit_atom_slice(timings, timing_count, ir_code_segs[r->idx]);
+        } else if (tlen > 0) {
+            fprintf(stderr, "[!] IR: '%s' has no segment for token \"%.*s\", keycode not sent\n",
+                    ir_proto_names + p->name_off, (int)tlen, t);
+            return -3;
+        }
+        t = end ? end + 1 : t + tlen;
+    }
+    return 0;
+}
+
+/* Assembles up to three HAL timing sequences (start, repeat, finish) into one blob and
+ * records their locations in the header (10-11 start, 12-13 repeat, 14-15 finish). An
+ * empty group writes location 0; the sender then resolves a missing start to the repeat
+ * (or finish) and a missing repeat to the start, as it does for Pronto codes. */
+static int ir_encode_groups(uint32_t freq_hz,
+                            const uint32_t *start_us, size_t start_count,
+                            const uint32_t *repeat_us, size_t repeat_count,
+                            const uint32_t *finish_us, size_t finish_count,
+                            uint8_t min_repeats, uint8_t **out_buf, size_t *out_len) {
+    if ((start_count == 0 && repeat_count == 0 && finish_count == 0) || !out_buf || !out_len) return -1;
+
+    uint32_t period_ns = 26316; /* 38 kHz */
+    if (freq_hz > 0) {
+        period_ns = (uint32_t)(1000000000ULL / freq_hz);
+        if (period_ns == 0) return -1; /* above 1 GHz */
+    }
+
+    uint64_t total;
+    total = 0; for (size_t i = 0; i < start_count; i++) total += start_us[i];
+    if (total > IR_MAX_SEQUENCE_US) return -1;
+    total = 0; for (size_t i = 0; i < repeat_count; i++) total += repeat_us[i];
+    if (total > IR_MAX_SEQUENCE_US) return -1;
+    total = 0; for (size_t i = 0; i < finish_count; i++) total += finish_us[i];
+    if (total > IR_MAX_SEQUENCE_US) return -1;
+
+    byte_builder_t bb;
+    if (bb_init(&bb, (start_count + repeat_count + finish_count) * 2 + IR_HEADER_SIZE + 32) != 0) return -1;
+
+    uint8_t header[IR_HEADER_SIZE] = {0};
+    header[0] = 0x01;
+    write_be32(&header[1], period_ns);
+    header[5] = 50;
+    write_be16(&header[6], 500);
+    header[8] = min_repeats ? min_repeats : 3;
+    header[9] = 0x00;
+    bb_append_bytes(&bb, header, IR_HEADER_SIZE);
+
+    uint16_t start_loc = start_count ? bb_append_sequence(&bb, start_us, start_count) : 0;
+    uint16_t repeat_loc = repeat_count ? bb_append_sequence(&bb, repeat_us, repeat_count) : 0;
+    uint16_t finish_loc = finish_count ? bb_append_sequence(&bb, finish_us, finish_count) : 0;
+
+    if (!start_loc) start_loc = repeat_loc ? repeat_loc : finish_loc;
+    if (!repeat_loc) repeat_loc = start_loc;
+
+    write_be16(&bb.data[10], start_loc);
+    write_be16(&bb.data[12], repeat_loc);
+    write_be16(&bb.data[14], finish_loc);
+
+    *out_buf = bb.data;
+    *out_len = bb.len;
+    return 0;
+}
+
+/* A part that ends on a mark (odd count) followed by one that starts with a space (a 0 us mark
+ * at index 0): stock plays that space right after the mark, but the sender puts 40 ms of idle
+ * (bb_append_sequence) and its own lead-in and tail between parts, so the receiver misses the
+ * first symbol. Such a code is refused until the parts of a press are played as one stream. The
+ * pairs follow the sender: start (or repeat, or finish), repeat (or start) again and again,
+ * finish. Only for the five protocols whose definitions put a space-first part after one that
+ * ends on a mark (measured against the archive's Pronto): another protocol whose data bit
+ * happens to start with a space keeps the playout it had. */
+static int parts_gap_hides_space(const char *name, const uint32_t *s, size_t sn, const uint32_t *r,
+                                 size_t rn, const uint32_t *f, size_t fn) {
+    static const char *const gap_protocols[] = {"AMC 5 Bit", "Bell 16 Bit", "Bell 16 Bit 2",
+                                                "DreamMultimedia 16 Bit Hex", "Panasonic 31 Bit"};
+    int listed = 0;
+    for (size_t i = 0; i < sizeof(gap_protocols) / sizeof(gap_protocols[0]); i++) {
+        if (strcmp(name, gap_protocols[i]) == 0) listed = 1;
+    }
+    if (!listed) return 0;
+    const uint32_t *s2 = sn ? s : rn ? r : f;
+    size_t s2n = sn ? sn : rn ? rn : fn;
+    const uint32_t *r2 = rn ? r : s2;
+    size_t r2n = rn ? rn : s2n;
+#define ENDS_MARK(n) ((n) > 0 && (n) % 2 != 0)
+#define STARTS_SPACE(t, n) ((n) > 0 && (t)[0] == 0)
+    int bad = (ENDS_MARK(s2n) && STARTS_SPACE(r2, r2n)) || (ENDS_MARK(r2n) && STARTS_SPACE(r2, r2n)) ||
+              (ENDS_MARK(r2n) && STARTS_SPACE(f, fn)) || (ENDS_MARK(s2n) && STARTS_SPACE(f, fn));
+#undef ENDS_MARK
+#undef STARTS_SPACE
+    return bad;
+}
+
+static int encode_proto_def(const ir_proto_def_t *p, const char *start_hex, const char *repeat_hex,
+                            const char *finish_hex, int toggle, uint8_t repeats,
+                            uint8_t **out_buf, size_t *out_len) {
+    const char *name = ir_proto_names + p->name_off;
+    uint32_t start_t[IR_TIMINGS_MAX], rep_t[IR_TIMINGS_MAX], fin_t[IR_TIMINGS_MAX];
+    size_t start_n = 0, rep_n = 0, fin_n = 0;
+
+    /* An empty group gets location 0: the sender resolves it as for Pronto codes */
+    if (encode_group(p, start_hex, toggle, start_t, &start_n) != 0 ||
+        encode_group(p, repeat_hex, toggle, rep_t, &rep_n) != 0 ||
+        encode_group(p, finish_hex, toggle, fin_t, &fin_n) != 0) {
+        return -3;
+    }
+    if (start_n > IR_TIMINGS_MAX || rep_n > IR_TIMINGS_MAX || fin_n > IR_TIMINGS_MAX) {
+        fprintf(stderr, "[!] IR: '%s' code has more than %d timings, not sent\n", name, IR_TIMINGS_MAX);
+        return -2;
+    }
+    if (parts_gap_hides_space(name, start_t, start_n, rep_t, rep_n, fin_t, fin_n)) {
+        fprintf(stderr, "[!] IR: '%s' code has a part that starts with a space after one that ends on a "
+                "mark; the sender cannot join them yet, not sent\n", name);
+        return -2;
+    }
+
+    int rc = ir_encode_groups(p->carrier_hz, start_t, start_n, rep_t, rep_n, fin_t, fin_n,
+                              repeats, out_buf, out_len);
+    if (rc != 0) fprintf(stderr, "[!] IR: '%s' code could not be encoded (%d), not sent\n", name, rc);
+    return rc;
+}
+
 /* Protocols the NEC encoder below is meant for. "Toshiba 32 Bit" is what the IR
  * database import (irdb.js) writes for NEC, Samsung32 and Pioneer codes. */
 #define IR_HEX_MAX_CHARS 120
+/* A keycode group of the table path: one token per frame, and stock plays long lists (30
+ * Logitech 24 Bit tokens are about 300 characters) */
+#define IR_GROUP_MAX_CHARS 1024
 
 static int is_nec_family(const char *proto) {
     for (const char *p = proto; p[0] && p[1] && p[2]; p++) {
@@ -387,14 +660,16 @@ int ir_parse_harmony_raw(const char *code, uint32_t *carrier_hz, int32_t *timing
     return (int)count;
 }
 
-int ir_keycode_is_rc5_toggle(const char *keycode) {
+int ir_keycode_has_toggle(const char *keycode) {
     if (!keycode || strncmp(keycode, "G:", 2) != 0) return 0;
     const char *proto = keycode + 2;
     size_t n = strcspn(proto, ":");
-    char name[64];
+    char name[128];
     if (n == 0 || n >= sizeof(name)) return 0;
     memcpy(name, proto, n);
     name[n] = '\0';
+    const ir_proto_def_t *def = table_proto(name);
+    if (def) return proto_def_has_toggle(def);
     return strstr(name, "RC5") != NULL && strstr(name, "Toggle") != NULL;
 }
 
@@ -425,12 +700,12 @@ static int ir_keycode_start_only(const char *keycode) {
     return groups >= 2 && start_filled && !other_filled;
 }
 
-static int ir_encode_keycode_frames(const char *keycode, uint8_t min_repeats, int rc5_toggle,
+static int ir_encode_keycode_frames(const char *keycode, uint8_t min_repeats, int toggle,
                                     uint8_t **out_buf, size_t *out_len);
 
-int ir_encode_harmony_keycode_toggle(const char *keycode, uint8_t min_repeats, int rc5_toggle,
+int ir_encode_harmony_keycode_toggle(const char *keycode, uint8_t min_repeats, int toggle,
                                     uint8_t **out_buf, size_t *out_len) {
-    int rc = ir_encode_keycode_frames(keycode, min_repeats, rc5_toggle, out_buf, out_len);
+    int rc = ir_encode_keycode_frames(keycode, min_repeats, toggle, out_buf, out_len);
     if (rc == 0 && *out_buf && *out_len >= IR_HEADER_SIZE && ir_keycode_start_only(keycode)) {
         /* no repeat part (ir_press_repeat_parts()); a held key repeats the frame */
         write_be16(&(*out_buf)[12], 0);
@@ -438,7 +713,7 @@ int ir_encode_harmony_keycode_toggle(const char *keycode, uint8_t min_repeats, i
     return rc;
 }
 
-static int ir_encode_keycode_frames(const char *keycode, uint8_t min_repeats, int rc5_toggle,
+static int ir_encode_keycode_frames(const char *keycode, uint8_t min_repeats, int toggle,
                                     uint8_t **out_buf, size_t *out_len) {
     if (!keycode || !keycode[0] || !out_buf || !out_len) return -1;
 
@@ -468,10 +743,13 @@ static int ir_encode_keycode_frames(const char *keycode, uint8_t min_repeats, in
     }
 
     char proto[128] = {0};
-    char hex[256] = {0};
+    char hex[IR_GROUP_MAX_CHARS] = {0};
+    char start_hex[IR_GROUP_MAX_CHARS] = {0};
+    char repeat_hex[IR_GROUP_MAX_CHARS] = {0};
+    char finish_hex[IR_GROUP_MAX_CHARS] = {0};
     uint8_t parsed_repeats = min_repeats;
 
-    /* Check for Harmony protocol format: G:<Proto>:()(<HexCode>)():[Repeats] */
+    /* Check for Harmony protocol format: G:<Proto>:(start)(repeat)(finish):[Repeats] */
     if (strncmp(keycode, "G:", 2) == 0) {
         const char *p1 = keycode + 2;
         const char *p2 = strchr(p1, ':');
@@ -481,19 +759,24 @@ static int ir_encode_keycode_frames(const char *keycode, uint8_t min_repeats, in
         strncpy(proto, p1, proto_len);
 
         const char *open_p = strchr(p2, '(');
-        if (open_p) {
-            /* May have multiple sets of parens e.g. ()(0x...)(), find the one with hex */
-            while (open_p) {
-                const char *close_p = strchr(open_p, ')');
-                if (!close_p) break;
-                if (close_p > open_p + 1) {
-                    size_t hex_len = close_p - (open_p + 1);
-                    if (hex_len >= sizeof(hex)) return -2; /* was cut and sent as another code */
-                    strncpy(hex, open_p + 1, hex_len);
-                    break;
+        int grp = 0;
+        while (open_p) {
+            const char *close_p = strchr(open_p, ')');
+            if (!close_p) break;
+            if (close_p > open_p + 1) {
+                size_t hex_len = (size_t)(close_p - (open_p + 1));
+                if (hex_len >= sizeof(hex)) { /* was cut and sent as another code */
+                    fprintf(stderr, "[!] IR: '%s' keycode group longer than %d characters, not sent\n",
+                            proto, IR_GROUP_MAX_CHARS - 1);
+                    return -2;
                 }
-                open_p = strchr(close_p + 1, '(');
+                if (!hex[0]) memcpy(hex, open_p + 1, hex_len);
+                if (grp == 0) memcpy(start_hex, open_p + 1, hex_len);
+                else if (grp == 1) memcpy(repeat_hex, open_p + 1, hex_len);
+                else if (grp == 2) memcpy(finish_hex, open_p + 1, hex_len);
             }
+            grp++;
+            open_p = strchr(close_p + 1, '(');
         }
 
         /* Check for trailing repeat count e.g. :3 */
@@ -514,14 +797,27 @@ static int ir_encode_keycode_frames(const char *keycode, uint8_t min_repeats, in
         strncpy(proto, "NEC", sizeof(proto) - 1);
     }
 
-    if (!hex[0]) return -3;
-    /* The bit loops below stop at 1000 timings: a longer code was cut there and sent as if
-     * complete. A field of 120 characters (at most 480 bits) always fits. */
-    if (strlen(hex) > IR_HEX_MAX_CHARS) return -2;
+    if (!hex[0]) {
+        fprintf(stderr, "[!] IR: '%s' code has no data in any group, not sent\n", proto);
+        return -3;
+    }
     if (!parsed_repeats) parsed_repeats = 3;
 
+    /* A protocol of the archive table goes there unless a hand-written encoder below is the
+     * one checked for it (is_hand_protocol) */
+    const ir_proto_def_t *def = table_proto(proto);
+    if (def) return encode_proto_def(def, start_hex, repeat_hex, finish_hex, toggle,
+                                     parsed_repeats, out_buf, out_len);
+
+    /* The bit loops below stop at 1000 timings: a longer code was cut there and sent as if
+     * complete. A field of 120 characters (at most 480 bits) always fits. */
+    if (strlen(hex) > IR_HEX_MAX_CHARS) {
+        fprintf(stderr, "[!] IR: '%s' code longer than %d characters, not sent\n", proto, IR_HEX_MAX_CHARS);
+        return -2;
+    }
+
     uint32_t carrier_hz = 38000;
-    uint32_t timings[1024];
+    uint32_t timings[IR_TIMINGS_MAX];
     size_t timing_count = 0;
 
     if (strstr(proto, "Sharp 48 Bit 2") || strcasecmp(proto, "Sharp 48 Bit 2") == 0) {
@@ -717,25 +1013,6 @@ static int ir_encode_keycode_frames(const char *keycode, uint8_t min_repeats, in
         }
         const uint32_t repeat[] = { 9025, 2283, 525, 95419 };
         return ir_encode_sequences(carrier_hz, timings, timing_count, repeat, 4, parsed_repeats, out_buf, out_len);
-    } else if (strstr(proto, "Sky 28 Bit")) {
-        /* Sky boxes (Sky Q, Sky+ HD), as a stock Hub's ProtocolList.json defines "Sky 28 Bit":
-         * RC6 mode 6 at 36 kHz. A fixed header (the leader, the start bit, mode bits 110 and the
-         * double-length trailer bit), then 28 bi-phase bits, MSB first, in the stock table's
-         * terms: 0 = 430 mark + 460 space, 1 = 460 space + 430 mark. The frame is padded to
-         * 150.5 ms. No toggle bit. */
-        static const int32_t sky_header[] = { 2650, -910, 430, -460, 430, -460, 430, -890, 430, -890, 875 };
-        carrier_hz = 36000;
-        unsigned long val = strtoul(hex, NULL, 16);
-        for (size_t i = 0; i < sizeof(sky_header) / sizeof(sky_header[0]); i++) {
-            timings_add(timings, &timing_count, sky_header[i] > 0,
-                        (uint32_t)(sky_header[i] > 0 ? sky_header[i] : -sky_header[i]));
-        }
-        for (int b = 27; b >= 0; b--) {
-            int one = (val >> b) & 1;
-            timings_add(timings, &timing_count, !one, one ? 460 : 430);
-            timings_add(timings, &timing_count, one, one ? 430 : 460);
-        }
-        timings_pad_to(timings, &timing_count, 0, 150500);
     } else if (strstr(proto, "RC5Ex")) {
         /* Philips RC5 extended ("0x<field,toggle,address>_1x<command,data>"): a start
          * mark, 7 bits, a 3.5 ms gap, then 12 bits padded to 95.7 ms */
@@ -756,7 +1033,7 @@ static int ir_encode_keycode_frames(const char *keycode, uint8_t min_repeats, in
         /* A "Toggle" code's toggle bit (bit 11 of the 13 sent) as this press has it: a
          * receiver tells a new press of a key from the key held by it. The caller keeps the
          * bit (hw_action.c, per device and protocol); 0 sends the code as stored. */
-        if (rc5_toggle && ir_keycode_is_rc5_toggle(keycode)) val ^= 0x0800;
+        if (toggle && strstr(proto, "Toggle")) val ^= 0x0800;
         /* Harmony "RC5 13 Bit" codes omit the first start bit, which is always 1;
          * its first half is idle line, so the frame begins with a mark */
         timings_add_biphase(timings, &timing_count, val | 0x2000, 14, 889);
@@ -784,17 +1061,17 @@ static int ir_encode_keycode_frames(const char *keycode, uint8_t min_repeats, in
         }
         timings[timing_count++] = 560;
         timings[timing_count++] = 40000;
+    } else if (strstr(proto, "Roku IP")) {
+        fprintf(stderr, "[!] IR: 'Roku IP' is a network protocol, not IR (route via MQTT bridge to Home Assistant)\n");
+        return -5;
     } else {
         /* No encoder for this protocol: an NEC frame built from its digits would be
          * a different code, so report the error instead of sending it */
-        if (strstr(proto, "Roku IP")) {
-            fprintf(stderr, "[!] IR: 'Roku IP' is a network protocol, not IR (route via MQTT bridge to Home Assistant)\n");
-            return -5;
-        }
         fprintf(stderr, "[!] IR: no encoder for protocol '%s', keycode not sent\n", proto);
         return -4;
     }
 
+    if (timing_count > IR_TIMINGS_MAX) return -2;
     return ir_encode_raw(carrier_hz, timings, timing_count, parsed_repeats, out_buf, out_len);
 }
 
@@ -846,6 +1123,13 @@ static int ir_press_floor(const char *keycode) {
 /* A sequence location of the blob that can be sent: in the blob and with words in it */
 static int ir_blob_loc_ok(const uint8_t *blob, size_t blob_len, uint16_t loc) {
     return loc >= IR_HEADER_SIZE && (size_t)loc + 4 <= blob_len && (blob[loc] || blob[loc + 1]);
+}
+
+int ir_blob_has_finish_part(const uint8_t *blob, size_t blob_len) {
+    if (!blob || blob_len < IR_HEADER_SIZE) return 0;
+    uint16_t start_loc = (uint16_t)((blob[10] << 8) | blob[11]);
+    uint16_t finish_loc = (uint16_t)((blob[14] << 8) | blob[15]);
+    return finish_loc != start_loc && ir_blob_loc_ok(blob, blob_len, finish_loc);
 }
 
 int ir_blob_has_repeat_part(const uint8_t *blob, size_t blob_len) {
