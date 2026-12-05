@@ -827,7 +827,7 @@ export class HarmonyAppPlugins extends HarmonyAppHubsNetwork {
       let fields = Array.isArray(p.device_definition?.config_fields)
         ? p.device_definition.config_fields.filter(f => f && f.key) : null;
       if (!fields && cfgObj && typeof cfgObj === 'object') {
-        const knownKeys = Object.keys(cfgObj).filter(k => !['id', 'name', 'type', 'config', 'plugins', 'commands', 'icon', 'manufacturer', 'model', 'interDeviceDelay', 'interKeyDelay', 'holdInterKeyDelay', 'powerOnDelay', 'pressMinRepeats', 'isPowerAlwaysOn'].includes(k));
+        const knownKeys = Object.keys(cfgObj).filter(k => !['id', 'name', 'type', 'config', 'plugins', 'commands', 'icon', 'manufacturer', 'model', 'interDeviceDelay', 'interKeyDelay', 'holdInterKeyDelay', 'powerOnDelay', 'pressMinRepeats', 'isPowerAlwaysOn'].includes(k)); // i18n-ok: internal device config property keys
         if (knownKeys.length > 0) {
           fields = knownKeys.map(k => ({ key: k, label: k.replace(/_/g, ' ').toUpperCase(), type: typeof cfgObj[k] === 'number' ? 'number' : (typeof cfgObj[k] === 'boolean' ? 'boolean' : 'string') }));
         }
