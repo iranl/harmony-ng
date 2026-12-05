@@ -146,6 +146,7 @@ def main():
                   and "update_target" not in h and "update_error" not in h,
                   "snapshot hub: updating false, update_state idle, no target or error", h)
             check("update_state" in h.get("capabilities", []), "capability update_state", h.get("capabilities"))
+            check("sleep_timer" in h.get("capabilities", []), "capability sleep_timer", h.get("capabilities"))
             body = raw_get("127.0.0.1", PORT, "/api/status")
             check(body.count('"updating"') == 1, "GET /api/status has one updating key", body.count('"updating"'))
             st, s = hub.http_get("/api/status")
