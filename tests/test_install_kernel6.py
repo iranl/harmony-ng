@@ -84,22 +84,21 @@ class StockHubWithoutHarmonyNG(unittest.TestCase):
                          hub.cmds)
 
     def test_stock_copies_removed_only_where_the_data_partition_has_one(self):
-        # the union root: removing a copied program hides the stock original (whiteout); a program
-        # without a copy (never made non-executable) is left alone
+        # the stock kernel's union root: non-executable copies in the merged root are removed
+        # (whiteout); executable stock originals and other programs stay
         import subprocess
         with tempfile.TemporaryDirectory() as d:
             r = pathlib.Path(d)
-            for p in ("/usr/bin/hal", "/usr/sbin/bluetoothd", "/usr/bin/dbus-daemon", "/usr/bin/watchdog",
-                      "/opt/luaworks/luaworks", "/usr/bin/lua"):
+            for p, mode in (("/usr/bin/hal", 0o644), ("/usr/sbin/bluetoothd", 0o644),
+                            ("/usr/bin/dbus-daemon", 0o755), ("/usr/bin/watchdog", 0o644),
+                            ("/opt/luaworks/luaworks", 0o755), ("/usr/bin/lua", 0o644)):
                 (r / p[1:]).parent.mkdir(parents=True, exist_ok=True)
                 (r / p[1:]).write_text("merged view")
-            for p in ("/usr/bin/hal", "/usr/bin/watchdog", "/opt/luaworks/luaworks"):
-                (r / "mnt/data" / p[1:]).parent.mkdir(parents=True, exist_ok=True)
-                (r / "mnt/data" / p[1:]).write_text("copy")
-            cmd = ik.STOCK_COPIES_RM.replace('"/mnt/data$p"', f'"{r}/mnt/data$p"').replace('rm -f "$p"', f'rm -f "{r}$p"')
+                (r / p[1:]).chmod(mode)
+            cmd = ik.STOCK_COPIES_RM.replace('"$p"', f'"{r}$p"')
             subprocess.run(["sh", "-c", cmd], check=True)
-            left = sorted(str(f.relative_to(r)) for f in r.rglob("*") if f.is_file() and "mnt" not in f.parts)
-            self.assertEqual(left, ["usr/bin/dbus-daemon", "usr/bin/lua", "usr/sbin/bluetoothd"])
+            left = sorted(str(f.relative_to(r)) for f in r.rglob("*") if f.is_file())
+            self.assertEqual(left, ["opt/luaworks/luaworks", "usr/bin/dbus-daemon", "usr/bin/lua"])
 
     def test_switch_removes_the_stock_copies_with_the_old_binaries(self):
         # from_stock passes the copies' removal to make_room, after the backup and the stop
@@ -165,9 +164,10 @@ class LocalHub:
             return self.free() if callable(self.free) else self.free + "\n"
         if remote.startswith("walk()"):
             env = dict(os.environ, PATH=f"{self.bin}:{os.environ['PATH']}")
-            return subprocess.run(["sh", "-c", remote.replace("'/data/", f"'{self.root}/data/")
-                                   .replace("'/mnt/", f"'{self.root}/mnt/")],
-                                  capture_output=True, text=True, env=env, check=False).stdout
+            cmd = remote
+            for prefix in ("/data/", "/mnt/", "/usr/", "/opt/"):
+                cmd = cmd.replace(f"'{prefix}", f"'{self.root}{prefix}")
+            return subprocess.run(["sh", "-c", cmd], capture_output=True, text=True, env=env, check=False).stdout
         return ""
 
     def push(self, local, remote):
@@ -222,24 +222,23 @@ class RoomCheck(unittest.TestCase):
     def test_stock_copies_counted(self):
         # the copies the stock union root made of the programs older releases made non-executable
         # count like the other files (half of their sizes): with them a switch the old count
-        # refused fits (a Hub like ours: 2484 KB free, refused, the copies were the difference)
+        # refused fits. Non-executable copies in the merged root count, executable stock
+        # originals (never chmod -x) do not
         with tempfile.TemporaryDirectory() as d:
             root = pathlib.Path(d)
             v3_data_tree(root)
             for p, kb in (("usr/bin/hal", 355), ("usr/sbin/bluetoothd", 476), ("usr/bin/dbus-daemon", 468),
                           ("usr/bin/watchdog", 7), ("opt/luaworks/luaworks", 3)):
-                (root / "mnt/data" / p).parent.mkdir(parents=True, exist_ok=True)
-                (root / "mnt/data" / p).write_bytes(b"c" * kb * 1024)
-            # the stock original in the read-only root is not in the data partition: not counted
-            (root / "mnt/root/usr/bin").mkdir(parents=True)
-            (root / "mnt/root/usr/bin/lua").write_bytes(b"l" * 900 * 1024)
+                (root / p).parent.mkdir(parents=True, exist_ok=True)
+                (root / p).write_bytes(b"c" * kb * 1024)
+                (root / p).chmod(0o644)
             (root / "harmony-hub-rootfs.sqfs").write_bytes(b"R" * (3000 * 1024))
             inst = ik.Installer(LocalHub(root, free="2100"), root, root, None, root / "bk")
             inst.rescue_bb = None
             # 2100 + (1200 + 1309) / 2 = 3354 >= 3256; without the copies 2100 + 600 < 3256
             self.assertEqual(inst.from_stock_room(), 3256)
             for p in ("usr/bin/hal", "usr/sbin/bluetoothd", "usr/bin/dbus-daemon"):
-                (root / "mnt/data" / p).unlink()
+                (root / p).chmod(0o755)
             with self.assertRaises(SystemExit) as ctx:
                 inst.from_stock_room()
             self.assertIn("Nothing was changed", str(ctx.exception))
@@ -832,6 +831,123 @@ class DatacacheImage(unittest.TestCase):
             (bk / "cache.bin").write_bytes(b"C")
             with self.assertRaises(SystemExit):
                 rk.datacache_image(bk, False)
+
+
+class ConfirmPrompt(unittest.TestCase):
+    def _run_main(self, mode_mtd, uname, answer, extra_args=()):
+        import contextlib
+        import io
+        from unittest import mock
+
+        class Sentinel(Exception):
+            pass
+
+        class StubHub:
+            def __init__(self, host, key):
+                self.host, self.key = host, key
+
+            def reachable(self):
+                return True
+
+            def run(self, remote, check=True, timeout=600):
+                if remote == "uname -r":
+                    return uname
+                if remote == "cat /proc/mtd":
+                    return mode_mtd
+                return ""
+
+        with tempfile.TemporaryDirectory() as d:
+            files = pathlib.Path(d)
+            (files / "static").mkdir()
+            for name in ("harmony-hub-flash.uImage", "harmony-hub-rootfs.sqfs", "static/hub_util", *ik.RESCUE_SCRIPTS):
+                (files / name).write_bytes(b"x")
+            def fake_update(self, confirm=None):
+                if confirm is not None:
+                    confirm()
+                raise Sentinel()
+
+            out = io.StringIO()
+            with mock.patch.object(ik, "Hub", StubHub), \
+                 mock.patch.object(ik.Installer, "from_stock", side_effect=Sentinel), \
+                 mock.patch.object(ik.Installer, "from_old_layout", side_effect=Sentinel), \
+                 mock.patch.object(ik.Installer, "update", fake_update), \
+                 mock.patch("builtins.input", return_value=answer) as m_in, \
+                 mock.patch.object(sys, "argv", ["install_kernel6.py", "10.0.0.1", "--files", str(files), *extra_args]), \
+                 contextlib.redirect_stdout(out):
+                try:
+                    ik.main()
+                except Sentinel:
+                    return out.getvalue(), m_in.called, True
+                return out.getvalue(), m_in.called, False
+
+    def test_prompts_in_all_modes_and_aborts_on_no(self):
+        for uname, mtd in (("2.6.31-g89d565c\n", OLD_MTD), ("6.18.65-harmony", OLD_MTD), ("6.18.65-harmony", NEW_MTD)):
+            with self.assertRaises(SystemExit) as ctx:
+                self._run_main(mtd, uname, "n")
+            self.assertEqual(str(ctx.exception), "Nothing changed.")
+
+    def test_proceeds_on_yes_and_skips_prompt_with_flag(self):
+        out, asked, proceeded = self._run_main(NEW_MTD, "6.18.65-harmony", "y")
+        self.assertTrue(asked)
+        self.assertTrue(proceeded)
+        self.assertIn("battery-backed", out)
+        self.assertIn("OFFLINE_UNBRICK_AND_ROOT_GUIDE.md", out)
+
+        out, asked, proceeded = self._run_main(NEW_MTD, "6.18.65-harmony", "n", extra_args=("--yes",))
+        self.assertFalse(asked)
+        self.assertTrue(proceeded)
+
+    def test_eoferror_exits_cleanly(self):
+        from unittest import mock
+
+        with mock.patch("builtins.input", side_effect=EOFError):
+            with self.assertRaises(SystemExit) as ctx:
+                ik.confirm_install(ik.CURRENT)
+        self.assertIn("--yes", str(ctx.exception))
+
+    def test_update_skips_prompt_when_same_as_hub(self):
+        from unittest import mock
+
+        with tempfile.TemporaryDirectory() as d:
+            root = pathlib.Path(d)
+            (root / "static").mkdir()
+            for name in ("harmony-hub-flash.uImage", "harmony-hub-rootfs.sqfs", "static/hub_util", *ik.RESCUE_SCRIPTS):
+                (root / name).write_bytes(b"x")
+            inst = ik.Installer(mock.Mock(), root, root, None, root / "bk")
+            inst.same_as_hub = lambda: (True, True)
+            inst.firmware_from_stock_root = lambda _p: False
+            called = []
+            self.assertFalse(inst.update(confirm=lambda: called.append(True)))
+            self.assertEqual(called, [])
+
+    def test_update_prompts_when_images_differ(self):
+        from unittest import mock
+
+        class PromptCalled(Exception):
+            pass
+
+        with tempfile.TemporaryDirectory() as d:
+            root = pathlib.Path(d)
+            (root / "static").mkdir()
+            for name in ("harmony-hub-flash.uImage", "harmony-hub-rootfs.sqfs", "static/hub_util", *ik.RESCUE_SCRIPTS):
+                (root / name).write_bytes(b"x")
+            inst = ik.Installer(mock.Mock(), root, root, None, root / "bk")
+            inst.same_as_hub = lambda: (False, True)
+            called = []
+
+            def confirm():
+                called.append(True)
+                raise PromptCalled()
+
+            with self.assertRaises(PromptCalled):
+                inst.update(confirm=confirm)
+            self.assertEqual(called, [True])
+
+    def test_recovery_init_sh_syntax(self):
+        import subprocess
+        rec_init = pathlib.Path(__file__).resolve().parent.parent / "build" / "kernel6" / "recovery_init"
+        res = subprocess.run(["sh", "-n", str(rec_init)], capture_output=True, text=True)
+        self.assertEqual(res.returncode, 0, msg=res.stderr)
 
 
 class KernelSha256Check(unittest.TestCase):

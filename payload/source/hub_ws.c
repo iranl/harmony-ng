@@ -2,6 +2,7 @@
 #include "hub_ws.h"
 #include "ws_server.h"
 #include "hub_events.h"
+#include "sleep_timer.h"
 #include "hub_info.h"
 #include "http_auth.h"
 #include "hub_cmd.h"
@@ -85,6 +86,10 @@ cJSON *hub_ws_snapshot_object(int msg_id) {
     const cJSON *rf = hub_events_last(HUB_EV_RF_STATUS);
     if (rf) cJSON_AddItemToObject(root, "rf_status", cJSON_Duplicate(rf, 1));
     else cJSON_AddNullToObject(root, "rf_status");
+    /* the activity sleep timer as it is now (active false when none runs) */
+    cJSON *sleep = sleep_timer_status();
+    if (sleep) cJSON_AddItemToObject(root, "sleep_timer", sleep);
+    else cJSON_AddNullToObject(root, "sleep_timer");
     const cJSON *mq = hub_events_last(HUB_EV_MQTT_STATUS);
     if (mq) cJSON_AddItemToObject(root, "mqtt_status", cJSON_Duplicate(mq, 1));
     else cJSON_AddNullToObject(root, "mqtt_status");

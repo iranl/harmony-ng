@@ -97,6 +97,14 @@ const normKeyName = s => {
   return text.replace(/[^a-z0-9]/g, '') || text;
 };
 
+// Whether the remote in a slot (an entry of GET /api/rf/status slots) has the gesture screen: 'yes'
+// when it reported it, 'no' for a remote whose software has none (an older one), 'unknown' for a
+// slot with no remote yet, whose keys can be bound before it is paired
+export const slotGestureScreen = slot => (slot?.active ? (slot.gestures === true ? 'yes' : 'no') : 'unknown');
+
+// The "device" a screen button names when it starts the Hub's sleep timer instead of a command
+const SLEEP_TIMER_TARGET = '__sleep_timer';
+
 export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
   async loadRemoteView() {
     // Check RF enabled status from backend
@@ -192,6 +200,7 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
     if (remoteShell) remoteShell.style.display = isScreenless ? 'none' : 'flex';
     if (compShell) compShell.style.display = isScreenless ? 'flex' : 'none';
     this.remoteIsScreenless = isScreenless;
+    this.remoteGestures = slotGestureScreen(curSlotInfo);
     const viewBar = document.getElementById('remoteScreenViewBar');
     if (viewBar && isScreenless) viewBar.style.display = 'none';
 
@@ -388,6 +397,7 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
         if (!mapping) typeSel.value = 'none';
         else if (mapping.type === 'activity_start' || mapping.action === 'activity_start') typeSel.value = 'activity_start';
         else if (mapping.type === 'activity_stop' || mapping.action === 'activity_stop' || mapping.action === 'poweroff') typeSel.value = 'activity_stop';
+        else if (mapping.action === 'sleep_timer') typeSel.value = 'sleep_timer';
         else if (mapping.type) typeSel.value = mapping.type;
         else if (mapping.action === 'device_cmd' || mapping.command) typeSel.value = 'command';
         else typeSel.value = 'none';
@@ -412,6 +422,8 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
       const actTgt = document.getElementById('remoteTargetActivity');
       if (actTgt) actTgt.value = mapping.activityId || mapping.targetActivity;
     }
+    this.fillSleepMinutesSelect(document.getElementById('remoteSleepMinutes'),
+      mapping && mapping.action === 'sleep_timer' ? mapping.minutes : undefined);
     if (mapping && mapping.sequence) {
       const seqSel = document.getElementById('remoteTargetSequence');
       if (seqSel) seqSel.value = mapping.sequence;
@@ -460,6 +472,45 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
     if (wAct) wAct.style.display = t === 'activity_start' ? 'block' : 'none';
     if (wSeq) wSeq.style.display = t === 'sequence' ? 'block' : 'none';
     if (wScr) wScr.style.display = t === 'script' ? 'block' : 'none';
+    const wSleep = document.getElementById('remoteSleepFields');
+    if (wSleep) wSleep.style.display = t === 'sleep_timer' ? 'block' : 'none';
+  }
+
+  // What a "sleep_timer" binding does (issue #338): 'menu' (no minutes) opens the remote's Sleep
+  // Timer screen, the default; minutes start the timer directly, 0 cancels it
+  sleepTimerOptions() {
+    return ['menu', 15, 30, 45, 60, 90, 120, 180, 240, 0];
+  }
+
+  sleepTimerValue(minutes) {
+    return minutes === undefined || minutes === null || minutes === '' ? 'menu' : Number(minutes);
+  }
+
+  sleepTimerOptionLabel(min) {
+    if (min === 'menu') return t('sleep_timer_menu_opt');
+    if (min === 0) return t('sleep_timer_cancel_opt');
+    return min % 60 === 0 && min >= 60 ? tf('sleep_timer_hours_opt', { n: min / 60 }) : tf('sleep_timer_minutes_opt', { n: min });
+  }
+
+  sleepTimerOptionsHtml(minutes) {
+    const sel = this.sleepTimerValue(minutes);
+    return this.sleepTimerOptions()
+      .map(m => `<option value="${m}" ${m === sel ? 'selected' : ''}>${escapeHtml(this.sleepTimerOptionLabel(m))}</option>`)
+      .join('');
+  }
+
+  fillSleepMinutesSelect(selEl, minutes) {
+    if (!selEl) return;
+    const want = this.sleepTimerOptions().includes(this.sleepTimerValue(minutes)) ? this.sleepTimerValue(minutes) : 'menu';
+    selEl.innerHTML = this.sleepTimerOptionsHtml(want === 'menu' ? undefined : want);
+    selEl.value = String(want);
+  }
+
+  // A binding from the editor's choice: no "minutes" for the menu
+  sleepTimerBinding(value) {
+    const b = { type: 'sleep_timer', action: 'sleep_timer' };
+    if (value !== 'menu' && value !== undefined && value !== '') b.minutes = parseInt(value, 10) || 0;
+    return b;
   }
 
   applyRemoteMapping() {
@@ -489,6 +540,8 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
         type: 'help',
         action: 'help'
       };
+    } else if (type === 'sleep_timer') {
+      mapObj = this.sleepTimerBinding(document.getElementById('remoteSleepMinutes')?.value || 'menu');
     } else if (type === 'sequence') {
       mapObj = {
         type: 'sequence',
@@ -562,6 +615,15 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
     }
     const numpad = document.getElementById('remoteNumpadPanel');
     if (numpad) numpad.style.display = numpadShown ? '' : 'none';
+    // The gesture keys: per activity too, as the gesture screen is pulled up from an activity's
+    // screen; hidden in Off / Idle, where bindings would act unseen in every activity. A remote whose
+    // software has no gesture screen gets a note instead of the keys.
+    const gestures = document.getElementById('remoteGesturePanel');
+    if (gestures) gestures.style.display = numpadShown ? '' : 'none';
+    const gestureGrid = document.getElementById('remoteGestureGrid');
+    if (gestureGrid) gestureGrid.style.display = this.remoteGestures === 'no' ? 'none' : '';
+    const gestureNote = document.getElementById('remoteGestureUpdateHint');
+    if (gestureNote) gestureNote.style.display = this.remoteGestures === 'no' ? '' : 'none';
     // The number keys are mapped per activity: on the touch remotes the pad is a page of the activity
     const numpadPreset = document.getElementById('remoteNumpadPresetRow');
     if (numpadPreset) numpadPreset.style.display = this.remoteNumberKeysEditable() ? '' : 'none';
@@ -606,6 +668,7 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
       if (!m.activities) m.activities = {};
       if (!m.devices) m.devices = {};
       this.remoteMapData = m;
+      this.pruneDefaultDeviceScreenButtons();
     } catch (e) {
       console.warn(`Failed to load slot ${slot} mappings:`, e);
       this.remoteMapLoadError = e?.message || String(e);
@@ -726,6 +789,37 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
     showToast(tf('auto_mapped_remote', { count: mapped }), mapped ? 'success' : 'warning');
   }
 
+  /* A screen button leaving the Sleep Timer target: the label and icon that target filled in go
+   * with it (ones the user typed or picked stay) */
+  dropSleepTimerDefaults(btn) {
+    if (btn.label === t('map_action_sleep_timer')) delete btn.label;
+    if (btn.icon === 'footermenu_sleeptimer.png') delete btn.icon;
+    return btn;
+  }
+
+  pruneDefaultDeviceScreenButtons() {
+    const devs = this.inventory?.devices;
+    const mapDevs = this.remoteMapData?.devices;
+    if (!Array.isArray(devs) || !mapDevs || typeof mapDevs !== 'object') return;
+    for (const [devId, devObj] of Object.entries(mapDevs)) {
+      if (!devObj || typeof devObj !== 'object' || !Array.isArray(devObj.screen_buttons)) continue;
+      const curDev = devs.find(d => String(d.id) === String(devId));
+      const cmds = curDev?.commands;
+      if (!Array.isArray(cmds) || cmds.length === 0 || devObj.screen_buttons.length !== cmds.length) continue;
+      const isExactCopy = devObj.screen_buttons.every((b, i) => {
+        const cName = cmds[i]?.name || '';
+        return b && typeof b === 'object'
+          && !b.action && !b.icon
+          && (!b.deviceId || String(b.deviceId) === String(devId))
+          && b.command === cName && (b.label || '') === cName;
+      });
+      if (isExactCopy) {
+        delete devObj.screen_buttons;
+        if (Object.keys(devObj).length === 0) delete mapDevs[devId];
+      }
+    }
+  }
+
   renderRemoteScreenButtons() {
     const sbtnsList = document.getElementById('remoteScreenButtonsList');
     const preview = document.getElementById('remoteScreenPreview');
@@ -745,29 +839,25 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
 
     let sbtns = [];
     let curDev = null;
+    let curDevId = null;
+    let isDevCustom = false;
 
     if (isDevScope) {
       const devSel = document.getElementById('remoteDeviceSelect');
-      const devId = this.remoteSelectedDeviceId || devSel?.value || (devs[0]?.id);
-      if (!this.remoteMapData.devices) this.remoteMapData.devices = {};
-      if (!this.remoteMapData.devices[devId]) this.remoteMapData.devices[devId] = {};
-      const devObj = this.remoteMapData.devices[devId];
-      curDev = devs.find(d => String(d.id) === String(devId)) || devs[0];
-
-      // Auto-populate with all device commands by default if not populated yet
-      if (!Array.isArray(devObj.screen_buttons)) {
-        if (curDev && Array.isArray(curDev.commands) && curDev.commands.length > 0) {
-          devObj.screen_buttons = curDev.commands.map(c => ({
-            label: c.name || '',
-            deviceId: String(devId),
-            command: c.name,
-            icon: ''
-          }));
-        } else {
-          devObj.screen_buttons = [];
-        }
+      curDevId = this.remoteSelectedDeviceId || devSel?.value || (devs[0]?.id);
+      curDev = devs.find(d => String(d.id) === String(curDevId)) || devs[0];
+      const devObj = this.remoteMapData.devices?.[curDevId];
+      isDevCustom = Array.isArray(devObj?.screen_buttons);
+      if (isDevCustom) {
+        sbtns = devObj.screen_buttons;
+      } else if (curDev && Array.isArray(curDev.commands) && curDev.commands.length > 0) {
+        sbtns = curDev.commands.map(c => ({
+          label: c.name || '',
+          deviceId: String(curDevId),
+          command: c.name,
+          icon: ''
+        }));
       }
-      sbtns = devObj.screen_buttons;
     } else {
       const actId = this.remoteSelectedActivityId || document.getElementById('remoteActivitySelect')?.value || '-1';
       if (!this.remoteMapData.activities) this.remoteMapData.activities = {};
@@ -778,6 +868,20 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
       }
       sbtns = actObj.screen_buttons;
     }
+
+    const ensureWritableScreenButtons = () => {
+      if (!isDevScope) return sbtns;
+      if (!this.remoteMapData.devices) this.remoteMapData.devices = {};
+      if (!this.remoteMapData.devices[curDevId]) this.remoteMapData.devices[curDevId] = {};
+      const devObj = this.remoteMapData.devices[curDevId];
+      if (!Array.isArray(devObj.screen_buttons)) {
+        devObj.screen_buttons = sbtns.map(b => ({ ...b }));
+        sbtns = devObj.screen_buttons;
+        const wrap = document.getElementById('resetDeviceScreenButtonsWrap');
+        if (wrap) wrap.style.display = 'flex';
+      }
+      return sbtns;
+    };
 
     // Update screen preview inside the vector remote visual
     if (preview) {
@@ -806,21 +910,44 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
 
     // Update screen buttons list editor
     if (!sbtnsList) return;
+    const resetHtml = isDevScope
+      ? `<div id="resetDeviceScreenButtonsWrap" style="display:${isDevCustom ? 'flex' : 'none'};justify-content:flex-end;margin-bottom:8px;">
+           <button type="button" id="resetDeviceScreenButtonsBtn" class="btn btn-xs btn-secondary">${escapeHtml(t('screen_btns_use_device_cmds'))}</button>
+         </div>`
+      : '';
+
     if (sbtns.length === 0) {
       const msg = isDevScope
         ? escapeHtml(t('screen_btns_none_device'))
         : escapeHtml(t('screen_btns_none_activity'));
-      sbtnsList.innerHTML = `<div class="subtle" style="font-size: 13px; padding: 8px 0;">${msg}</div>`;
+      sbtnsList.innerHTML = `${resetHtml}<div class="subtle" style="font-size: 13px; padding: 8px 0;">${msg}</div>`;
+      document.getElementById('resetDeviceScreenButtonsBtn')?.addEventListener('click', () => {
+        if (this.remoteMapData.devices?.[curDevId]) {
+          delete this.remoteMapData.devices[curDevId].screen_buttons;
+          if (Object.keys(this.remoteMapData.devices[curDevId]).length === 0) {
+            delete this.remoteMapData.devices[curDevId];
+          }
+        }
+        this.renderRemoteScreenButtons();
+      });
       return;
     }
 
-    sbtnsList.innerHTML = sbtns.map((btn, idx) => {
+    sbtnsList.innerHTML = resetHtml + sbtns.map((btn, idx) => {
+      // An activity's screen button can also be the Sleep Timer (issue #338): "action":
+      // "sleep_timer" instead of a device and a command; without "minutes" it opens the remote's
+      // Sleep Timer screen
+      const isSleep = !isDevScope && btn.action === 'sleep_timer';
+      const sleepOpt = isDevScope ? ''
+        : `<option value="${SLEEP_TIMER_TARGET}" ${isSleep ? 'selected' : ''}>${escapeHtml(t('sleep_timer_dev_opt'))}</option>`;
       const devOpts = isDevScope
         ? `<option value="${escapeHtml(curDev?.id)}">${escapeHtml(curDev?.name || curDev?.id)}</option>`
-        : devs.map(d => `<option value="${escapeHtml(d.id)}" ${String(d.id) === String(btn.deviceId) ? 'selected' : ''}>${escapeHtml(d.name || d.id)}</option>`).join('');
+        : devs.map(d => `<option value="${escapeHtml(d.id)}" ${!isSleep && String(d.id) === String(btn.deviceId) ? 'selected' : ''}>${escapeHtml(d.name || d.id)}</option>`).join('') + sleepOpt;
       const targetDev = isDevScope ? curDev : (devs.find(d => String(d.id) === String(btn.deviceId)) || devs[0]);
       const cmds = targetDev?.commands || [];
-      const cmdOpts = cmds.map(c => `<option value="${escapeHtml(c.name)}" ${c.name === btn.command ? 'selected' : ''}>${escapeHtml(c.name)}</option>`).join('');
+      const cmdOpts = isSleep
+        ? this.sleepTimerOptionsHtml(btn.minutes)
+        : cmds.map(c => `<option value="${escapeHtml(c.name)}" ${c.name === btn.command ? 'selected' : ''}>${escapeHtml(c.name)}</option>`).join('');
       const iconUrl = btn.icon ? getStockIconUrl(btn.icon) : '';
       const iconDispName = btn.icon ? this.formatIconDisplayName(btn.icon) : t('pick_icon');
       const shouldInvert = isDarkMonochromeIcon(btn.icon);
@@ -848,6 +975,16 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
       `;
     }).join('');
 
+    document.getElementById('resetDeviceScreenButtonsBtn')?.addEventListener('click', () => {
+      if (this.remoteMapData.devices?.[curDevId]) {
+        delete this.remoteMapData.devices[curDevId].screen_buttons;
+        if (Object.keys(this.remoteMapData.devices[curDevId]).length === 0) {
+          delete this.remoteMapData.devices[curDevId];
+        }
+      }
+      this.renderRemoteScreenButtons();
+    });
+
     // Attach row events
     sbtnsList.querySelectorAll('.screen-btn-row').forEach(row => {
       const idx = parseInt(row.getAttribute('data-idx'), 10);
@@ -874,50 +1011,74 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
       };
 
       lblIn?.addEventListener('input', (e) => {
-        sbtns[idx].label = e.target.value.trim();
+        ensureWritableScreenButtons()[idx].label = e.target.value.trim();
         updatePreviewTile();
         this.updateRemoteScreenCanvas();
       });
 
       iconBtn?.addEventListener('click', () => {
         this.openIconPicker((selectedIcon) => {
-          sbtns[idx].icon = selectedIcon;
+          ensureWritableScreenButtons()[idx].icon = selectedIcon;
           this.renderRemoteScreenButtons();
         }, sbtns[idx].icon);
       });
 
       upBtn?.addEventListener('click', () => {
         if (idx > 0) {
-          const item = sbtns.splice(idx, 1)[0];
-          sbtns.splice(idx - 1, 0, item);
+          const list = ensureWritableScreenButtons();
+          const item = list.splice(idx, 1)[0];
+          list.splice(idx - 1, 0, item);
           this.renderRemoteScreenButtons();
         }
       });
 
       downBtn?.addEventListener('click', () => {
         if (idx < sbtns.length - 1) {
-          const item = sbtns.splice(idx, 1)[0];
-          sbtns.splice(idx + 1, 0, item);
+          const list = ensureWritableScreenButtons();
+          const item = list.splice(idx, 1)[0];
+          list.splice(idx + 1, 0, item);
           this.renderRemoteScreenButtons();
         }
       });
 
       devSel?.addEventListener('change', (e) => {
         const newDevId = e.target.value;
+        if (newDevId === SLEEP_TIMER_TARGET) {
+          delete sbtns[idx].deviceId;
+          delete sbtns[idx].command;
+          delete sbtns[idx].minutes;
+          sbtns[idx].action = 'sleep_timer';
+          if (!sbtns[idx].label) sbtns[idx].label = t('map_action_sleep_timer');
+          if (!sbtns[idx].icon) sbtns[idx].icon = 'footermenu_sleeptimer.png';
+          if (cmdSel) cmdSel.innerHTML = this.sleepTimerOptionsHtml(undefined);
+          this.renderRemoteScreenButtons();
+          return;
+        }
+        const wasSleep = sbtns[idx].action === 'sleep_timer';
+        if (wasSleep) this.dropSleepTimerDefaults(sbtns[idx]);
+        delete sbtns[idx].action;
+        delete sbtns[idx].minutes;
         sbtns[idx].deviceId = newDevId;
         const d = devs.find(x => String(x.id) === String(newDevId));
         if (cmdSel && d) {
           cmdSel.innerHTML = (d.commands || []).map(c => `<option value="${escapeHtml(c.name)}">${escapeHtml(c.name)}</option>`).join('');
           sbtns[idx].command = d.commands?.[0]?.name || '';
         }
+        if (wasSleep) this.renderRemoteScreenButtons(); /* the label and icon fields show the change */
       });
 
       cmdSel?.addEventListener('change', (e) => {
-        sbtns[idx].command = e.target.value;
+        const list = ensureWritableScreenButtons();
+        if (list[idx].action === 'sleep_timer') {
+          if (e.target.value === 'menu') delete list[idx].minutes;
+          else list[idx].minutes = parseInt(e.target.value, 10) || 0;
+        } else {
+          list[idx].command = e.target.value;
+        }
       });
 
       delBtn?.addEventListener('click', () => {
-        sbtns.splice(idx, 1);
+        ensureWritableScreenButtons().splice(idx, 1);
         this.renderRemoteScreenButtons();
       });
     });
@@ -990,16 +1151,33 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
 
     if (this.remoteContextMode === 'device') {
       const devId = this.remoteSelectedDeviceId || document.getElementById('remoteDeviceSelect')?.value || (this.inventory.devices?.[0]?.id);
+      const dev = (this.inventory.devices || []).find(d => String(d.id) === String(devId));
+      const existing = this.remoteMapData.devices?.[devId]?.screen_buttons;
+      const curLen = Array.isArray(existing) ? existing.length : (dev?.commands?.length || 0);
+      if (curLen >= 255) {
+        return alert(t("max_screen_buttons"));
+      }
       if (!this.remoteMapData.devices) this.remoteMapData.devices = {};
       if (!this.remoteMapData.devices[devId]) this.remoteMapData.devices[devId] = {};
       const devObj = this.remoteMapData.devices[devId];
-      if (!Array.isArray(devObj.screen_buttons)) devObj.screen_buttons = [];
+      if (!Array.isArray(devObj.screen_buttons)) {
+        devObj.screen_buttons = (dev?.commands || []).map(c => ({
+          label: c.name || '',
+          deviceId: String(devId),
+          command: c.name,
+          icon: ''
+        }));
+      }
       sbtns = devObj.screen_buttons;
       targetDevId = String(devId);
-      const dev = (this.inventory.devices || []).find(d => String(d.id) === String(devId));
       firstCmd = dev?.commands?.[0]?.name || '';
     } else {
       const actId = this.remoteSelectedActivityId || document.getElementById('remoteActivitySelect')?.value || '-1';
+      const existing = this.remoteMapData.activities?.[actId]?.screen_buttons;
+      /* the config push carries 255 entries per remote, with room kept for the activity start/stop keys */
+      if (Array.isArray(existing) && existing.length >= 240) {
+        return alert(t("max_screen_buttons"));
+      }
       if (!this.remoteMapData.activities) this.remoteMapData.activities = {};
       if (!this.remoteMapData.activities[actId]) this.remoteMapData.activities[actId] = {};
       const actObj = this.remoteMapData.activities[actId];
@@ -1011,10 +1189,6 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
       firstCmd = firstDev?.commands?.[0]?.name || '';
     }
 
-    /* the config push carries 255 entries per remote, with room kept for the activity start/stop keys */
-    if (sbtns.length >= 240) {
-      return alert(t("max_screen_buttons"));
-    }
     sbtns.push({
       label: `Btn ${sbtns.length + 1}`,  // i18n-ok: default label stored on the Hub
       icon: '',

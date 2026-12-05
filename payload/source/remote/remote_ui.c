@@ -27,11 +27,12 @@ void show_notice(const char *msg, int duration_ms) {
 }
 
 /* Right side of the status bar, laid out from the right edge: time, battery, USB, RF link,
-   NAV indicator, update badge. The gear sits alone at the left. */
+   sleep timer, NAV indicator, update badge. The gear sits alone at the left. */
 #define HDR_Y 9
 
 #define LINK_BARS_W 15  /* four 3 px bars, 1 px apart */
 #define BATT_W      21  /* 19 px body and a 2 px terminal */
+#define SLEEP_ICON_W 13 /* a stopwatch: an 11 px dial, its button above */
 
 /* Bars, USB and battery stand on the clock's baseline and are no taller than its digits */
 #define HDR_GLYPH_H 9
@@ -50,6 +51,12 @@ void header_layout(header_layout_t *l) {
     l->link_w = badge ? 6 + 8 * (int)strlen(badge) : LINK_BARS_W;
     l->link_x = x - l->link_w;
     x -= 4 + l->link_w;
+    l->sleep_x = -1;
+    if (ui_sleep_timer_running()) {
+        x -= 2 + SLEEP_ICON_W;
+        l->sleep_x = x;
+        x -= 4;
+    }
     l->nav_x = -1;
     l->nav_w = 22;
     if (!g_touch_enabled) {
@@ -63,6 +70,25 @@ void header_layout(header_layout_t *l) {
         x -= 6 + l->update_w;
         l->update_x = x;
     }
+}
+
+/* The sleep timer icon: a stopwatch SLEEP_ICON_W wide standing on the baseline (bottom row) */
+static void draw_stopwatch(int x, int base, uint16_t col) {
+    /* an 11 px ring, row by row: the half widths of its outer and inner edge */
+    static const int8_t outer[11] = { 2, 4, 5, 5, 5, 5, 5, 5, 5, 4, 2 };
+    static const int8_t inner[11] = { -1, 2, 3, 4, 4, 4, 4, 4, 3, 2, -1 };
+    int cx = x + SLEEP_ICON_W / 2, top = base - 10;
+    for (int r = 0; r < 11; r++) {
+        int o = outer[r], i = inner[r];
+        if (i < 0) fb_fill_rect(cx - o, top + r, 2 * o + 1, 1, col);
+        else {
+            fb_fill_rect(cx - o, top + r, o - i, 1, col);
+            fb_fill_rect(cx + i + 1, top + r, o - i, 1, col);
+        }
+    }
+    fb_fill_rect(cx - 1, top - 3, 3, 2, col);   /* the button */
+    fb_fill_rect(cx, top + 2, 1, 4, col);       /* the hand, from the centre up */
+    fb_fill_rect(cx, top + 5, 3, 1, col);       /* and to the right */
 }
 
 void render_header(void) {
@@ -103,6 +129,8 @@ void render_header(void) {
         fb_fill_rect(cx, cy, 1, 1, RGB_TEAL);
     }
 
+    if (l.sleep_x >= 0) draw_stopwatch(l.sleep_x, HDR_BASE, RGB_CYAN);
+
     int x = l.link_x;
     const char *badge = link_badge(&l.link);
     if (badge) {
@@ -141,7 +169,46 @@ void render_header(void) {
     if (tm_info) strftime(time_str, sizeof(time_str), "%H:%M", tm_info);
     fb_draw_text_aa(FB_WIDTH - 4 - fb_text_width_aa(time_str, &g_font_main), HDR_Y, time_str, RGB_WHITE, &g_font_main);
 
+    render_activity_page_dots(&l);
     fb_fill_rect(0, 34, FB_WIDTH, 1, RGB_DIVIDER);
+}
+
+int activity_pages(int *current) {
+    bool running = g_active_activity_id[0] && strcmp(g_active_activity_id, "-1") != 0;
+    if (!running || (g_current_view != VIEW_DEVICES && g_current_view != VIEW_NUMPAD)) return 0;
+    /* Help and the Sleep Timer cover the page under them, where a swipe moves nothing */
+    if (ui_help_active() || ui_sleep_active()) return 0;
+    if (current) *current = g_current_view == VIEW_NUMPAD ? 1 : 0;
+    return 2;
+}
+
+int page_dots_x(const header_layout_t *l, int pages) {
+    /* centred in the room between the gear and the leftmost element at the right */
+    int right = l->link_x;
+    if (l->nav_x >= 0 && l->nav_x < right) right = l->nav_x;
+    if (l->update_x >= 0 && l->update_x < right) right = l->update_x;
+    int w = (pages - 1) * PAGE_DOT_PITCH + PAGE_DOT_SIZE;
+    if (right - HDR_GEAR_W < w + 8) return -1;
+    int x = FB_WIDTH / 2 - w / 2;
+    if (x < HDR_GEAR_W + 4) x = HDR_GEAR_W + 4;
+    if (x + w > right - 4) x = right - 4 - w;
+    return x;
+}
+
+/* The pages of the running activity a swipe moves between, as dots in the middle of the status
+ * bar: the stock remote shows its activity pages there, so the swipe to the number pad can be
+ * found. The dots of the carousel home (remote_ui_activities.c): the page shown filled. */
+void render_activity_page_dots(const header_layout_t *l) {
+    int cur = 0;
+    int pages = activity_pages(&cur);
+    if (pages < 2) return;
+    int x = page_dots_x(l, pages);
+    if (x < 0) return;
+    int y = HDR_Y + 8 - PAGE_DOT_SIZE / 2;
+    for (int i = 0; i < pages; i++, x += PAGE_DOT_PITCH) {
+        if (i == cur) fb_fill_rect(x, y, PAGE_DOT_SIZE, PAGE_DOT_SIZE, RGB_TEAL);
+        else fb_draw_rect(x, y, PAGE_DOT_SIZE, PAGE_DOT_SIZE, RGB_TEXT_MUTED);
+    }
 }
 
 /* "page/pages" in the 8 px font at the bottom right, below the last list row */
@@ -296,10 +363,12 @@ void render_frame(void) {
             case VIEW_NOT_PAIRED: render_not_paired_screen(); break;
             case VIEW_DEVICE_BROWSER: render_device_browser_view(); break;
             case VIEW_NUMPAD:     render_numpad_screen();     break;
+            case VIEW_GESTURES:   render_gestures_screen();   break;
             default: break;
         }
 
         if (ui_help_active()) render_help();
+        if (ui_sleep_active()) render_sleep();
         if (g_menu_open) render_menu();
         else if (g_key_hint_pending && is_remote_paired()) render_key_hint();
         else if (g_link_panel_open) render_link_panel();
@@ -320,7 +389,7 @@ void render_frame(void) {
 
 /* What the frame shows, for the frame timing log */
 static const char *screen_name(void) {
-    static const char *views[VIEW_COUNT] = { "activities", "activity", "settings", "pairing", "not-paired", "devices", "numpad" };
+    static const char *views[VIEW_COUNT] = { "activities", "activity", "settings", "pairing", "not-paired", "devices", "numpad", "gestures" };
     static char name[32];
     if (g_is_ota_updating) return "ota";
     if (g_is_syncing_config) return "sync";
@@ -328,6 +397,7 @@ static const char *screen_name(void) {
     if (ui_charging_page_active()) return "charging";
     if (g_menu_open) return "menu";
     if (ui_help_active()) return "help";
+    if (ui_sleep_active()) return "sleep";
     if (g_current_view == VIEW_SETTINGS) {
         snprintf(name, sizeof(name), "settings/%d", (int)g_settings_subview);
         return name;

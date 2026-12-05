@@ -369,12 +369,15 @@ if [ -f /etc/init.d/rcS.local ] && [ $RESCUE = 0 ]; then
     # key logins only (-s -g): root has no password; a wrapper of rcS.local adds the same flags
     [ -x /usr/sbin/dropbear ] && /usr/sbin/dropbear -s -g -K 300 -R
 else
-    # no Harmony-NG: Wi-Fi with the stock configuration and SSH
-    mkdir -p /var/run/wpa_supplicant
+    # no Harmony-NG: Wi-Fi with the stock configuration, USB Wi-Fi/SSH setup, and SSH
+    if [ $ROOTFS = 1 ] && [ $USBDATA = 0 ] && [ -z "$WIFI_DRV" ] && [ -x "$T/hub_util" ]; then
+        (while [ $RESCUE = 1 ] || [ ! -f /etc/init.d/rcS.local ]; do "$T/hub_util" usbwifi >> /tmp/usbwifi.log 2>&1; sleep 2; done) &
+    fi
+    mkdir -p /var/run/wpa_supplicant /etc/dropbear
     /usr/sbin/wpa_supplicant -B -i ath0 -c /etc/wpa_supplicant.conf
-    udhcpc -b -i ath0 -x hostname:HarmonyHub
+    udhcpc -b -i ath0 -p /var/run/udhcpc.ath0.pid -x hostname:HarmonyHub
     for d in /usr/sbin/dropbearmulti /data/harmony/bin/dropbearmulti; do
-        [ -x $d ] && { $d dropbear -s -g -K 300; break; }
+        [ -x $d ] && { $d dropbear -s -g -K 300 -R; break; }
     done
 fi
 

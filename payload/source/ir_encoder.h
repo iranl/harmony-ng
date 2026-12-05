@@ -59,14 +59,17 @@ int ir_parse_harmony_raw(const char *code, uint32_t *carrier_hz, int32_t *timing
 int ir_encode_harmony_keycode(const char *keycode, uint8_t min_repeats,
                              uint8_t **out_buf, size_t *out_len);
 
-/* 1 when keycode is a "G:<protocol>:..." code of an RC5 protocol with a toggle bit (its
- * protocol name has "RC5" and "Toggle", as "Philips RC5 13 Bit Toggle") */
-int ir_keycode_is_rc5_toggle(const char *keycode);
+/* 1 when keycode is a "G:<protocol>:..." code whose protocol has a toggle bit: an RC5
+ * "Toggle" protocol of the hand-written encoder, or a table protocol with a ToggleBit
+ * (Microsoft 30 Bit, Thomson 12 Bit Toggle, ...) */
+int ir_keycode_has_toggle(const char *keycode);
 
-/* ir_encode_harmony_keycode() with the RC5 toggle bit of this press: rc5_toggle 1 sends an RC5
- * "Toggle" code with its toggle bit (bit 11 of the 13 sent) flipped, 0 as stored. Other codes
- * ignore it. A stock Hub keeps the bit per device and protocol and flips it after each press. */
-int ir_encode_harmony_keycode_toggle(const char *keycode, uint8_t min_repeats, int rc5_toggle,
+/* ir_encode_harmony_keycode() with the toggle bit of this press. An RC5 "Toggle" code gets its
+ * toggle bit (bit 11 of the 13 sent) flipped for toggle 1 and is sent as stored for 0; a table
+ * protocol's toggle bit is overwritten with toggle, as a stock Hub overwrites it with its press
+ * counter. Other codes ignore it. A stock Hub keeps the bit per device and protocol and flips
+ * it after each press. */
+int ir_encode_harmony_keycode_toggle(const char *keycode, uint8_t min_repeats, int toggle,
                                     uint8_t **out_buf, size_t *out_len);
 
 /* A device's "pressMinRepeats" when it has none: what a stock Hub uses for an account without
@@ -81,14 +84,39 @@ int ir_encode_harmony_keycode_toggle(const char *keycode, uint8_t min_repeats, i
  * IR_PRESS_MIN_REPEATS_MAX). blob is the code as ir_encode_harmony_keycode() made it.
  *  - a learned code (F<carrier>P...S...) or keycode NULL (timings given as they are): 0, the
  *    code goes out once
+ *  - no repeat sequence (a Pronto code with a once sequence only, a keycode with its code in the
+ *    start group alone, "G:<protocol>:(code)()():3"): floor - 1, the frame once whatever N, as
+ *    a stock Hub's hal sends a packet without a repeat sequence (three frames for Sony)
  *  - start and repeat are the same sequence (a keycode with an empty start group, most
  *    protocols): max(N, floor) - 1, so a press sends the frame max(N, floor) times; floor is
- *    3 for Sony (its receivers act only on a repeated frame), else 1
+ *    3 for Sony (its receivers act only on a repeated frame: a "G:Sony ..." keycode, or a
+ *    Pronto code with SIRC timings), else 1
  *  - a start and a separate repeat sequence (e.g. "Toshiba 32 Bit", the frame then the NEC
- *    repeat code): N
+ *    repeat code): max(N, floor - 1)
  * The command's own "repeats" and the keycode's trailing ":N" do not count, as on stock.
  */
 int ir_press_repeat_parts(const char *keycode, const uint8_t *blob, size_t blob_len, int press_min_repeats);
+
+/*
+ * Whether the encoded code has a repeat part of its own to send while a key is held. 0 for a
+ * Pronto code with a once sequence only and a "G:...:(code)()()" keycode: the sender then falls
+ * back to the start sequence, and a held key sends it once per hold (hw_action.c).
+ */
+int ir_blob_has_repeat_part(const uint8_t *blob, size_t blob_len);
+
+/* 1 when the blob has a finish sequence of its own (not the start resolved to it) */
+int ir_blob_has_finish_part(const uint8_t *blob, size_t blob_len);
+
+/*
+ * Whether a held press of keycode waits for the remote's first hold before any repeat, as a
+ * stock Hub does at min_repeat 0 (hal ir_send_thread: after the start sequence it waits up to
+ * 500 ms for a heartbeat or a cancel; on a cancel or a timeout it sends no repeat). True for
+ * press_min_repeats 0 (the device's "pressMinRepeats" set to 0) unless the Sony floor raises
+ * it, for a learned code, whose stock record carries min_repeat 0, and for a code without a
+ * repeat sequence (blob as ir_press_repeat_parts() takes it; NULL: not known), which stock
+ * sends once and again once for each heartbeat of a held key.
+ */
+int ir_press_waits_for_hold(const char *keycode, const uint8_t *blob, size_t blob_len, int press_min_repeats);
 
 void ir_free_encoded(uint8_t *buf);
 

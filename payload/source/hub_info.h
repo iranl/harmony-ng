@@ -1,8 +1,8 @@
 #ifndef HUB_INFO_H
 #define HUB_INFO_H
 
-/* Hub identity (factory unit id), API version and capability flags, see
- * docs/HA_INTEGRATION_FIRMWARE_SPEC.md 2.1, 2.2 and 3.6. */
+/* Hub identity (factory unit id), API version and capability flags, see docs/API.md 1.2
+ * (GET /api/status) and 10.14 (the snapshot). */
 
 #include "cJSON.h"
 #include "config_store.h"

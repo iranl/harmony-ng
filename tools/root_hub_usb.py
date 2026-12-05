@@ -553,6 +553,14 @@ def main() -> None:
         # 2. Check Wi-Fi Connection Status over USB HID
         print("[*] Checking Hub Wi-Fi connection over USB HID...")
         wifi_status = hid.get_wifi_status()
+        if not wifi_status:
+            print("[-] The Hub did not answer the Wi-Fi status request over USB HID.")
+            print("    Wait for the Hub to finish booting and try again (or check with tools/set_wifi_usb.py --status).")
+            sys.exit(1)
+        if wifi_status.get("firmware", "").lower() == "harmony-ng":
+            print("[-] Hub is already running Harmony-NG (not stock firmware); USB HID rooting is for stock firmware only.")
+            print("    Use tools/set_wifi_usb.py --ssh-key <pubkey> (if no SSH key is installed) and SSH on 192.168.7.1.")
+            sys.exit(1)
         conn_status = wifi_status.get("connect_status", "").lower()
         hub_ip = wifi_status.get("ip_address", "").strip()
         ssid = wifi_status.get("ssid", "").strip()

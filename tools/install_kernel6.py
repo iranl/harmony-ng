@@ -70,16 +70,20 @@ STOCK_ERA_BIN = ("for f in /data/harmony/bin/*; do case \"${f##*/}\" in dropbear
 REDEPLOYABLE = ("/data/harmony/www", "/data/harmony/icons.tar.gz", "/data/harmony/remote_ui.ota.gz")
 # Stock programs every release up to 3.x made non-executable at each start (init.sh, rcS.local:
 # chmod -x). The stock root is a union of the data partition (/mnt/data, written) over the stock
-# root (/mnt/root), so each chmod wrote a full copy of the program into the data partition: about
-# 1.3 MB for the five. They do not run on 6.18 and its root file system has none of these paths.
+# root (/mnt/root), so each chmod wrote a full copy of the program into the data partition: 1.3 MB
+# of file size for the five, about 0.6 MB on flash. They do not run on 6.18 and its root file
+# system has none of these paths.
 # The switch counts and removes them; removed through the union root they leave a whiteout, so the
 # stock original stays hidden and the stock software cannot start again, also if the switch stops.
-STOCK_UPPER = "/mnt/data"
 STOCK_COPIES = ("/usr/bin/hal", "/usr/sbin/bluetoothd", "/usr/bin/dbus-daemon", "/usr/bin/watchdog",
                 "/opt/luaworks/luaworks")
-# only where the data partition holds a copy: a Hub that never ran Harmony-NG keeps its programs
-STOCK_COPIES_RM = ("for p in " + " ".join(STOCK_COPIES) + f"; do [ -f \"{STOCK_UPPER}$p\" ] && "
-                   "rm -f \"$p\"; done; true")
+# Only where the data partition holds a copy: a Hub that never ran Harmony-NG keeps its programs.
+# On the stock kernel the union is mounted over / itself and neither layer is reachable under /mnt,
+# so the copies are found in the merged root: the stock SquashFS has all five executable, a regular
+# non-executable file there is a copy. A copy made executable again (the 3.x factory reset runs
+# chmod +x) is not seen; it only lowers the estimate, and the first 4.x deploy removes it.
+STOCK_COPIES_TEST = '[ -f "$p" ] && [ ! -x "$p" ]'
+STOCK_COPIES_RM = ("for p in " + " ".join(STOCK_COPIES) + f"; do {STOCK_COPIES_TEST} && rm -f \"$p\"; done; true")
 
 STOCK, OLD_LAYOUT, CURRENT = "stock", "old-layout", "current"
 # marks of a failed OTA kernel step (payload/scripts/update.sh): a written kernel clears them
@@ -93,17 +97,22 @@ def complete_backup(d: pathlib.Path) -> bool:
     return all((d / f"{p}.bin").is_file() for p in BACKUP_PARTS)
 
 
-def size_walk_cmd(paths: tuple[str, ...]) -> str:
+def size_walk_cmd(paths: tuple[str, ...], stock_copies: tuple[str, ...] = ()) -> str:
     """Shell command that prints the KB of the regular files under paths (sizes from "ls -ld",
     links not followed, dropbear*, scp and ssh left out). Shell builtins, ls and awk only: it runs
-    on the stock BusyBox 1.13.4."""
+    on the stock BusyBox 1.13.4. stock_copies: counted only where they are copies
+    (STOCK_COPIES_TEST)."""
+    copies = ""
+    if stock_copies:
+        merged = " ".join(f"'{p}'" for p in stock_copies)
+        copies = f"for p in {merged}; do {STOCK_COPIES_TEST} && ls -ld \"$p\"; done; "
     return ('walk() { for f in "$1"/* "$1"/.[!.]* "$1"/..?*; do '
             'if [ -L "$f" ]; then :; '
             'elif [ -f "$f" ]; then case "${f##*/}" in dropbear*|scp|ssh) ;; *) ls -ld "$f" ;; esac; '
             'elif [ -d "$f" ]; then walk "$f"; fi; done; }; '
-            'for p in ' + " ".join(f"'{p}'" for p in paths) + '; do '
+            '{ for p in ' + " ".join(f"'{p}'" for p in paths) + '; do '
             'if [ -L "$p" ]; then :; elif [ -f "$p" ]; then ls -ld "$p"; elif [ -d "$p" ]; then walk "$p"; fi; '
-            "done 2>/dev/null | awk '{ s += $5 } END { print int(s / 1024) }'")
+            f"done; {copies}}} 2>/dev/null | awk '{{ s += $5 }} END {{ print int(s / 1024) }}'")
 
 
 def detect_mode(uname_r: str, proc_mtd: str) -> str:
@@ -189,7 +198,7 @@ class Hub:
 
     def run(self, remote: str, check: bool = True, timeout: int = 600) -> str:
         """Runs a shell command on the Hub (its /bin/sh), returns stdout."""
-        r = subprocess.run(self._cmd(remote), capture_output=True, text=True, timeout=timeout)
+        r = subprocess.run(self._cmd(remote), stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=timeout)
         if check and r.returncode != 0:
             ssh_hostkeys.report_failure(r.stderr, self.host)
             raise SystemExit(f"Error: on the {self.name}: {remote.splitlines()[0][:80]}\n{r.stderr.strip()}")
@@ -197,7 +206,7 @@ class Hub:
 
     def reachable(self) -> bool:
         try:
-            return subprocess.run(self._cmd("true", timeout=5), capture_output=True, timeout=20).returncode == 0
+            return subprocess.run(self._cmd("true", timeout=5), stdin=subprocess.DEVNULL, capture_output=True, timeout=20).returncode == 0
         except subprocess.TimeoutExpired:
             return False
 
@@ -319,13 +328,13 @@ class Installer:
             out = self.hub.run(f"/tmp/k6_hub_util df '{path}' 2>/dev/null; true").strip()
         return int(out) if out.isdigit() else -1   # -1: could not be measured
 
-    def size_kb(self, paths: tuple[str, ...]) -> int:
+    def size_kb(self, paths: tuple[str, ...], stock_copies: tuple[str, ...] = ()) -> int:
         """KB the files under paths add up to by their sizes, without the SSH server STOCK_ERA_BIN
         keeps (dropbear*, scp, ssh) and without following links. The stock BusyBox 1.13.4 has no
         du, find or "ls -R" (the plain ls of an SSH command on a v3 Hub is the stock one): the
         shell walks the tree and "ls -ld" gives each size, as tools/backup_hub.py does. -1 when
         the Hub gives no number."""
-        out = self.hub.run(size_walk_cmd(paths)).strip()
+        out = self.hub.run(size_walk_cmd(paths, stock_copies)).strip()
         return int(out) if out.isdigit() else -1
 
     def need_kb(self) -> int:
@@ -484,8 +493,9 @@ class Installer:
                              "stay (the next run uses them). Run this tool again.")
         self.hub.run(": > /tmp/harmony_kernel_incomplete; true", check=False)
         raise SystemExit(f"Error: flash-image failed (exit {rc or 'unknown'}): the kernel partition may be "
-                         "incomplete. Do not restart or unplug the Hub: run this tool again now (or use the "
-                         "serial console, docs/OFFLINE_UNBRICK_AND_ROOT_GUIDE.md).")
+                         "incomplete. Do not restart or unplug the Hub: run this tool again now. If the Hub "
+                         "will not boot, recover over serial with tools/uboot_mm_load.py and "
+                         "harmony-hub-recovery.uImage (see docs/OFFLINE_UNBRICK_AND_ROOT_GUIDE.md).")
 
     def restart(self) -> None:
         self.hub.run("(/data/harmony/bin/hub_sync || /cache/bin/busybox sync || sync) 2>/dev/null || true; sleep 2; "
@@ -508,7 +518,9 @@ class Installer:
                                  "Over SSH: cat /tmp/rc.log, ls /cache/kernel6")
             time.sleep(10)
         raise SystemExit("Error: the Hub did not come back within 10 minutes. Check the light; the serial "
-                         "console shows the boot (docs/OFFLINE_UNBRICK_AND_ROOT_GUIDE.md).")
+                         "console shows the boot. If the Hub will not boot, recover over serial with "
+                         "tools/uboot_mm_load.py and harmony-hub-recovery.uImage "
+                         "(docs/OFFLINE_UNBRICK_AND_ROOT_GUIDE.md).")
 
     # --- the modes ---
 
@@ -523,8 +535,7 @@ class Installer:
         free = self.room_kb("/data")
         if free < 0:
             raise SystemExit("Error: the free space of the data partition could not be measured: nothing was changed.")
-        files = self.size_kb(STOCK_ERA + ("/data/harmony/bin",) + REDEPLOYABLE
-                             + tuple(STOCK_UPPER + p for p in STOCK_COPIES))
+        files = self.size_kb(STOCK_ERA + ("/data/harmony/bin",) + REDEPLOYABLE, STOCK_COPIES)
         if files < 0:
             raise SystemExit("Error: the files in the data partition could not be counted: nothing was changed.")
         if free + files // 2 < need:
@@ -618,7 +629,7 @@ class Installer:
         print("=== Restarting ===")
         self.restart()
 
-    def update(self) -> bool:
+    def update(self, confirm=None) -> bool:
         """Writes what differs from the Hub's partitions and restarts; False when nothing differs
         (nothing is stopped or written, no restart)."""
         kernel_same, root_same = self.same_as_hub()
@@ -629,6 +640,8 @@ class Installer:
             if self.firmware_from_stock_root("/kernel6/firmware"):
                 print("  Firmware files added from --stock-root: restart the Hub for Bluetooth to use them.")
             return False
+        if confirm is not None:
+            confirm()
         # measured before the services stop: a refusal leaves the Hub running
         self.prepare_staged("/cache/kernel6")
         if root_same:
@@ -656,6 +669,25 @@ class Installer:
         return True
 
 
+def confirm_install(mode: str) -> None:
+    print("WARNING: Powering off or disconnecting the Hub during kernel installation or its first")
+    print("reboot can soft-brick the device and require serial UART recovery")
+    print("(docs/OFFLINE_UNBRICK_AND_ROOT_GUIDE.md).")
+    print("Strongly advised: only proceed when the Hub is powered from a battery-backed device")
+    print("(such as a power bank or a laptop) until the installation and reboot finish.")
+    if mode == OLD_LAYOUT:
+        print("Everything in /cache except the boot flags goes (the deploy afterwards puts Harmony-NG's files back).")
+    elif mode == STOCK:
+        print("Everything in /cache goes (the 6.18 system makes a new one; the deploy afterwards puts "
+              "Harmony-NG's files back).")
+    try:
+        ans = input("Is the Hub connected to a battery-backed power source and ready to continue? [y/N] ")
+    except (EOFError, RuntimeError, OSError):
+        raise SystemExit("Nothing changed: no answer (stdin is not a terminal); --yes runs without the question.")
+    if ans.strip().lower() not in ("y", "yes"):
+        raise SystemExit("Nothing changed.")
+
+
 def find_deploy_tool() -> pathlib.Path | None:
     for p in (HERE.parent / "build" / "deploy_hub.py", HERE.parent / "deploy_hub.py"):
         if p.is_file():
@@ -676,7 +708,7 @@ def main() -> None:
     ap.add_argument("--force", "-f", action="store_true",
                     help="update: write the kernel and root file system also when the Hub's partitions hold them")
     ap.add_argument("--no-deploy", action="store_true", help="do not run build/deploy_hub.py afterwards")
-    ap.add_argument("--yes", "-y", action="store_true", help="do not ask before the switch")
+    ap.add_argument("--yes", "-y", action="store_true", help="do not ask for confirmation before installing or updating")
     ssh_hostkeys.add_reset_option(ap, "the Hub")
     a = ap.parse_args()
     if getattr(a, "reset_host_key", False):
@@ -699,16 +731,13 @@ def main() -> None:
                                 OLD_LAYOUT: "6.18 system, old flash layout: switch to one data partition",
                                 CURRENT: "6.18 system: update"}[mode] + " ===")
     inst.refuse_during_update()
-    if mode != CURRENT and not a.yes:
-        print("The Hub restarts and writes its flash; do not cut its power until it is back (a few minutes).")
-        if mode == OLD_LAYOUT:
-            print("Everything in /cache except the boot flags goes (the deploy afterwards puts Harmony-NG's files back).")
-        else:
-            print("Everything in /cache goes (the 6.18 system makes a new one; the deploy afterwards puts "
-                  "Harmony-NG's files back).")
-        if input("Continue? [y/N] ").strip().lower() not in ("y", "yes"):
-            raise SystemExit("Nothing changed.")
-    if {STOCK: inst.from_stock, OLD_LAYOUT: inst.from_old_layout, CURRENT: inst.update}[mode]() is not False:
+    if mode == CURRENT:
+        changed = inst.update(confirm=None if a.yes else lambda: confirm_install(CURRENT))
+    else:
+        if not a.yes:
+            confirm_install(mode)
+        changed = {STOCK: inst.from_stock, OLD_LAYOUT: inst.from_old_layout}[mode]() is not False
+    if changed:
         inst.wait_back()
     inst.push_rescue_busybox()
     deploy = find_deploy_tool()

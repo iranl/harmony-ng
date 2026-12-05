@@ -370,6 +370,16 @@ def test_query_params():
         print("[-] 5  factory reset")
         st, r = raw("POST", "/system", json.dumps({"action": "factory_reset", "confirm": "RESET"}).encode())
         check(st == 500, "missing script reported, not 'initiated'", "%s %s" % (st, r))
+        import platform
+        if int(platform.release().split(".", 1)[0]) >= 5:
+            fr_path = os.path.join(hub.mock_dir, "data", "harmony", "bin", "factory_reset.sh")
+            os.makedirs(os.path.dirname(fr_path), exist_ok=True)
+            with open(fr_path, "w") as f:
+                f.write("#!/bin/sh\n")
+            os.chmod(fr_path, 0o755)
+            st, r = raw("POST", "/system", json.dumps({"action": "factory_reset", "confirm": "RESET"}).encode())
+            check(st == 409 and "6.18" in (r.get("error", "") if isinstance(r, dict) else ""),
+                  "factory reset refused with 409 on Linux >= 5", "%s %s" % (st, r))
 
 
 def test_no_stock_resources_delete():

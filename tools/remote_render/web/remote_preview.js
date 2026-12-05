@@ -64,11 +64,15 @@ export function writeRemoteConfig(module, { activities = [], devices = [], remot
     const name = String(d.name || d.Name);
     const stored = name.slice(0, 16);
     const type = d.type || d.Type || d.deviceType || d.DeviceTypeDisplayName;
+    const sbtns = remoteMap?.devices?.[String(d.id)]?.screen_buttons;
+    const cmds = Array.isArray(sbtns)
+      ? sbtns.slice(0, 255).map((b) => String(b?.label || b?.command || 'Button').slice(0, 22))
+      : (d.commands || []).slice(0, 255).map((c) => String(typeof c === 'string' ? c : c.name || '').slice(0, 22));
     return {
       id: String(d.id).slice(0, 4),
       name: name.slice(0, 39),
       ...iconFields(d.icon || d.Icon, name, type, stored),
-      commands: (d.commands || []).slice(0, 255).map((c) => String(typeof c === 'string' ? c : c.name || '').slice(0, 22)),
+      commands: cmds,
     };
   });
 
@@ -85,7 +89,9 @@ export function writeRemoteConfig(module, { activities = [], devices = [], remot
         // the stock icon the Hub sends for an on-screen button (RF_MSG_BUTTON_ICON); a custom one
         // is not known here (see above), so that button shows its label's fallback
         const iconId = b.icon ? stockIconId(module, String(b.icon), '') : 0;
-        buttons.push({ ctx: ctx.slice(0, 9), label: String(b.label || 'Button').slice(0, 12), ctype: 1, atype: 1, bidx: i++,
+        // a Sleep Timer button without minutes opens the remote's Sleep Timer screen (issue #338)
+        const atype = b.action === 'sleep_timer' && b.minutes === undefined ? 5 : 1;
+        buttons.push({ ctx: ctx.slice(0, 9), label: String(b.label || 'Button').slice(0, 12), ctype: 1, atype, bidx: i++,
           ...(iconId ? { icon_id: iconId } : {}) });
       }
       continue;
@@ -99,6 +105,7 @@ export function writeRemoteConfig(module, { activities = [], devices = [], remot
       let target = ctx;
       if (b.action === 'activity_start') { atype = 2; target = String(b.activityId || ctx); }
       if (b.action === 'activity_stop') { atype = 3; target = '-1'; }
+      if (b.action === 'sleep_timer' && b.minutes === undefined) atype = 5;
       buttons.push({ ctx: target.slice(0, 9), label: name.slice(0, 12), ctype: 0, atype, bidx: i++ });
     }
   }

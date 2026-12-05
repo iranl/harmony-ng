@@ -79,7 +79,7 @@ until the new app has every function listed here (task 5.10), then both old UIs 
 | Bluetooth hosts | `app/app_bluetooth.js`, `app/bt_*.js` | 🟡 | link a host to a device, diagnostics log, Hub Bluetooth name, daemon details |
 | BT keyboard and macros | `app/app_bluetooth.js`, `remote/engine_bt_input.js` | 🟡 | host picker, F1 to F12 and modifier keys, media keys, macro scripts, saved macros |
 | BT remote (B25) | `app/app_remotes_b25.js` | 🟡 | read only: no status, no pairing, no mapping edit, no presets |
-| Harmony RF remote | `app/app_remotes_rf.js`, `app/app_remotes_screen.js` | 🟡 | remote settings, pull config, per-slot OTA and status, sequence and script actions, screen buttons, presets |
+| Harmony RF remote | `app/app_remotes_rf.js`, `app/app_remotes_screen.js` | 🟡 | remote settings, pull config, per-slot OTA and status, sequence and script actions, screen buttons, presets, gesture keys |
 | MQTT and Home Assistant | `app/app_settings_system.js` | 🟡 | enabled switch, client id, topics reference card |
 | Network | `app/app_settings_system.js` | 🟡 | static IP, Wi-Fi test, hidden and open networks, diagnostics |
 | Backup | `app/app_settings_system.js` | 🟡 | only full bundle, activities, devices; restore picks no type |
@@ -375,6 +375,7 @@ Legacy: `#view-rf-remote`, `app/app_remotes_rf.js`, `app/app_remotes_screen.js`.
 | 11.3.14 | On-screen touch buttons per activity or device: add, label, icon, move, remove | `renderRemoteScreenButtons`, `addRemoteScreenButton` | ❌ | 7.4 | ☐ |
 | 11.3.15 | Preset: map navigation and volume from a device | `autoMapRemotePreset` | ❌ | 7.4 | ☐ |
 | 11.3.16 | Preset: map the number keys from a device | `autoMapRemoteNumbers` | ✅ | 7.4 | ☐ |
+| 11.3.17 | Gesture keys of touch remotes, per activity: swipe up, down, left, right and tap (`SwipeUp` .. `Tap`), each box named; hidden in Off / idle; a note to update the remote when the slot reports no gesture screen (`gestures` of `/api/rf/status`) | `#remoteGesturePanel`, `slotGestureScreen` | ❌ | 7.4 | ☐ |
 
 ## 12. MQTT and Home Assistant
 
