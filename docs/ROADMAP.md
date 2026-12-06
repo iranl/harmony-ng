@@ -1,6 +1,6 @@
 # Harmony-NG roadmap
 
-Version 0.14 (2026-12-06). Status: proposal for review. It collects the items of issue #17, the
+Version 0.15 (2026-12-06). Status: proposal for review. It collects the
 work in progress on branches and the open design questions into phases with tasks, priorities
 and a status for each task.
 
