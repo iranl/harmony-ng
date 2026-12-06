@@ -108,6 +108,7 @@ function errorMessage(data: unknown, text: string, status: number): string {
 
 /** JSON client for one Hub. `baseUrl` and `token` can change when the active Hub or login does. */
 export class HubHttpClient {
+  private readonly tokenListeners = new Set<(token: string | null) => void>();
   private base: string;
   private bearerToken: string | null;
   private readonly timeoutMs: number;
@@ -135,7 +136,15 @@ export class HubHttpClient {
   }
 
   setToken(token: string | null): void {
-    this.bearerToken = token ? normalizeBearerToken(token) : null;
+    const next = token ? normalizeBearerToken(token) : null;
+    if (next === this.bearerToken) return;
+    this.bearerToken = next;
+    for (const listener of this.tokenListeners) listener(next);
+  }
+
+  onTokenChange(listener: (token: string | null) => void): () => void {
+    this.tokenListeners.add(listener);
+    return () => this.tokenListeners.delete(listener);
   }
 
   setOnUnauthorized(hook: (() => void) | null): void {
