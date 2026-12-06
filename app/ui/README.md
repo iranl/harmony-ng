@@ -3,13 +3,12 @@
 The new Harmony-NG interface (roadmap phase 5, task 5.2). It is plain Svelte 5 + Vite +
 TypeScript — not SvelteKit — so it builds to static files the Hub can serve itself.
 
-This first lot is the skeleton only: the app name, the domain layout, the tooling and the
-size budget. Design tokens, base components, i18n, the router and the services land on top of
-it in later lots.
+Shared building blocks live under `src/lib/` — design tokens, i18n, router, Hub services and
+reusable components — and the destination screens live under `src/features/`.
 
 ## Requirements
 
-- Node.js 22.12 or newer.
+- Node.js `^22.22.2 || ^24.15.0 || >=26`, the floor of jsdom, Vitest and ESLint.
 
 ## Scripts
 
@@ -21,6 +20,7 @@ Run every command from `app/ui`.
 | `npm run build`        | Production build into `dist/`.                                       |
 | `npm run preview`      | Serves `dist/` locally (build first).                                |
 | `npm run check`        | Type checks Svelte and TypeScript sources (`svelte-check` + `tsc`).  |
+| `npm run i18n:check`   | Checks the six catalogues against English (keys, placeholders).      |
 | `npm run lint`         | ESLint, flat config with typescript-eslint and eslint-plugin-svelte. |
 | `npm run format`       | Formats the tree with Prettier.                                      |
 | `npm run format:check` | Fails when a file is not formatted.                                  |
@@ -38,6 +38,13 @@ npx playwright install chromium
 The end-to-end test starts `vite preview` on port 4173 itself, so run `npm run build` before
 `npm run test:e2e`.
 
+## Browser support
+
+`vite.config.ts` pins `build.target` to Vite 8's `baseline-widely-available` default: Chrome and
+Edge 111, Firefox 114, Safari 16.4 and iOS 16.4. That keeps the build usable on the "phone from
+2018" of `docs/UI_DESIGN.md` section 16. Moving the target is a decision, not a side effect of a
+Vite upgrade.
+
 ## Size budget
 
 `npm run size` gzips every file in `dist/` (level 9), prints a table and fails when the total
@@ -50,7 +57,14 @@ Nothing is loaded from the internet to draw a screen: no CDN, no web font, no ex
 service. Everything the UI needs ships in the Hub's image. A feature that genuinely needs the
 internet (code database search, plugin marketplace) says so and fetches only when used.
 
+The `Content-Security-Policy` meta tag in `index.html` lets the browser enforce this rule. It
+allows same-origin code, styles and images, `data:` images, inline styles, and `ws:`/`wss:`
+connections for the Hub's WebSocket and the Vite dev client. The Tauri shell sets its own CSP
+rather than using this tag.
+
 ## Layout
+
+The planned layout, whose folders appear with the part that brings them:
 
 ```text
 src/
@@ -58,22 +72,24 @@ src/
     design/      design tokens and the primitives that consume them
     i18n/        translation catalogue and helpers
     router/      lazy router and routes
-    services/    Hub API, real-time state, auth, storage
+    services/    Hub API, real-time state, storage
     components/  reusable presentation components
+    util/        small shared helpers
   features/
     remote/      Remote destination
     activities/  Activities destination and editor
     devices/     Devices destination
     settings/    Settings destination
+    shell/       app shell: navigation, top bar, not found, dev gallery
   App.svelte
   main.ts
 ```
 
-`src/lib/<area>/README.md` says what belongs in each shared folder; each feature folder is
-empty until its lot.
+`src/lib/<area>/README.md` says what belongs in each shared folder. `main.ts` applies the theme
+and loads the language before mounting; the shell starts the Hub connection.
 
 ## Continuous integration
 
 `.github/workflows/app-ui.yml` runs only when `app/ui/**` or the workflow itself changes:
-`npm ci`, format check, lint, type check, component tests, build, size budget, then the
-Playwright smoke test.
+`npm ci`, format check, lint, translation check, type check, component tests, build, size
+budget, then the Playwright smoke test.

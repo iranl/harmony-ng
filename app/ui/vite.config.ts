@@ -5,6 +5,11 @@ import { defineConfig } from 'vitest/config';
 export default defineConfig({
   base: './',
   plugins: [svelte()],
+  // Vite 8's baseline-widely-available default, pinned so a Vite major cannot move it.
+  // It keeps the build usable on the "phone from 2018" of docs/UI_DESIGN.md section 16.
+  build: {
+    target: ['chrome111', 'edge111', 'firefox114', 'safari16.4', 'ios16.4'],
+  },
   // Resolve Svelte's client runtime in tests instead of its server entry.
   resolve: {
     conditions: ['module', 'browser', 'development|production'],
