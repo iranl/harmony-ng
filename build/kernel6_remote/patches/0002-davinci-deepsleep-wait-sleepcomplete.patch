@@ -1,0 +1,39 @@
+--- a/arch/arm/mach-davinci/sleep.S
++++ b/arch/arm/mach-davinci/sleep.S
+@@ -22,6 +22,7 @@
+ #define PLL_LOCK_CYCLES		(PLL_LOCK_TIME * 25)
+ 
+ #define DEEPSLEEP_SLEEPENABLE_BIT	BIT(31)
++#define DEEPSLEEP_SLEEPCOMPLETE_BIT	BIT(30)
+ 
+ 	.text
+ 	.arch	armv5te
+@@ -96,6 +97,19 @@
+ 	/* System goes to sleep beyond after this instruction */
+ 	str	ip, [r4]
+ 
++	/*
++	 * With the external DEEPSLEEP pin (Harmony juniper: the MSP430 holds it) the clocks
++	 * stop only once the pin goes low: wait for SLEEPCOMPLETE, as the stock juniper kernel
++	 * did (about 10 ms at the bypass clock), before sleep enable is cleared. Clearing it at
++	 * once left the remote hung or awake.
++	 */
++	ldr	r5, DEEPSLEEP_WAIT_COUNT
++1:	ldr	ip, [r4]
++	tst	ip, #DEEPSLEEP_SLEEPCOMPLETE_BIT
++	bne	2f
++	subs	r5, r5, #1
++	bne	1b
++2:
+ 	/* Wake up from sleep */
+ 
+ 	/* Clear sleep enable */
+@@ -204,6 +218,8 @@
+ 	ret	lr
+ ENDPROC(davinci_ddr_psc_config)
+ 
++DEEPSLEEP_WAIT_COUNT:
++	.word	0x29a
+ CACHE_FLUSH:
+ #ifdef CONFIG_CPU_V6
+ 	.word	v6_flush_kern_cache_all

@@ -279,7 +279,7 @@ def main():
 
         print("[-] No development key in the firmware")
         nokey = dict(env)
-        del nokey["HARMONY_TEST_DEV_KEYS"]
+        nokey["HARMONY_TEST_DEV_KEYS"] = "0"
         with HubHarness(port=PORT_NOKEY, host="127.0.0.2", env=nokey, extra_config_files={"users.json": USERS}) as hub:
             st, r = hub.http_post("/api/update-channel", {"channel": "nightly"}, headers=ADMIN)
             check(st == 400 and "No development key" in str(r.get("error")), "400 without a development key", (st, r))

@@ -29,6 +29,7 @@ static const char *const k_capabilities[] = {
     "mqtt_v2",
     "rf_wake",
     "update_state",
+    "sleep_timer",
     NULL
 };
 

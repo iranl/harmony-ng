@@ -20,6 +20,9 @@ concurrency:
   group: ota-publish
   cancel-in-progress: false
 
+# A release should not restore caches at all (docs/DEV_BUILDS.md)
+cache-mode: none
+
 jobs:
   promote:
     name: Publish the release to the stable branch

@@ -17,7 +17,8 @@
     "legacy",
     "mqtt_v2",
     "rf_wake",
-    "update_state"
+    "update_state",
+    "sleep_timer"
   ],
   "legacy_enabled": false,
   "mdns_enabled": true,

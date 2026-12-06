@@ -646,6 +646,7 @@ cJSON *ota_update_apply(const cJSON *params) {
     cJSON_AddBoolToObject(st, "ok", 1);
     cJSON_AddStringToObject(st, "status", "applying");
     cJSON_AddStringToObject(st, "message", "Software update triggered. Hub services downloading and applying in background.");
+    cJSON_AddStringToObject(st, "update_run", run); /* the client knows its own run before any state of it is seen */
     return st;
 }
 

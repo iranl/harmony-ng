@@ -513,7 +513,7 @@ int main(int argc, char **argv) {
         }
         uint64_t standby_s = (s_last_blank_time_ms > 0) ? (get_boot_ms() - s_last_blank_time_ms) / 1000 : 0;
         bool is_docked = is_remote_docked();
-        bool allow_gyro_wake = !is_docked;
+        bool allow_gyro_wake = remote_gyro_wake_allowed();
         if (g_gyro_fd >= 0 && !g_screen_on && g_gyro_enabled && allow_gyro_wake) {
             FD_SET(g_gyro_fd, &rfds);
             if (g_gyro_fd > max_fd) max_fd = g_gyro_fd;
@@ -544,8 +544,9 @@ int main(int argc, char **argv) {
 
         uint64_t now_ms = get_monotonic_ms();
         remote_wdt_ping();
-        bool has_paired_hub = (g_paired_hub_addr[0] != 0 || g_paired_hub_addr[1] != 0 ||
-                               g_paired_hub_addr[2] != 0 || g_paired_hub_addr[3] != 0);
+        /* the saved pairing too: after a boot the Hub's address is only learned over the link,
+         * so requiring it left the remote one sync attempt to find the Hub */
+        bool has_paired_hub = is_remote_paired();
         if (g_screen_on && g_rf_fd >= 0 && g_pairing_state != 1 && has_paired_hub && !g_is_syncing_config && !g_is_ota_updating && (now_ms - last_sync_query_ms >= 800)) {
             rf_send_sync_query();
             last_sync_query_ms = now_ms;
@@ -982,8 +983,7 @@ int main(int argc, char **argv) {
         if (g_gyro_fd >= 0 && FD_ISSET(g_gyro_fd, &rfds)) {
             struct input_event ev[16];
             ssize_t n = read(g_gyro_fd, ev, sizeof(ev));
-            bool is_docked = is_remote_docked();
-            bool allow_gyro_wake = !is_docked;
+            bool allow_gyro_wake = remote_gyro_wake_allowed();
             if (n > 0 && !g_screen_on && g_gyro_enabled && allow_gyro_wake) {
                 log_power_debug("[*] Accelerometer INT1 motion interrupt, waking display\n");
                 reset_idle_timer(); /* wakes and redraws; no second fb_set_blank(false) */

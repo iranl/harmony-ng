@@ -2,6 +2,7 @@
 /*
  * /dev/rfspi for the Logitech Harmony Hub (AR9330) on Linux 6.x: the CC2544 RF transceiver of
  * the Harmony remotes, on the SPI bus it shares with the NOR flash (chip select GPIO 8).
+ * Also the screen remotes (DA850, "logitech,harmony-remote-cc2544"): see the remote variant below.
  * It keeps the interface of the stock 2.6.31 module cc2544.ko that hub_rf uses
  * (payload/source/rf_spi.c):
  *
@@ -36,13 +37,44 @@
 #define QUEUE_LEN	32	/* frames waiting for read */
 #define READY_WAIT_MS	1000
 
+#define REMOTE_FRAME	32	/* remote variant: every transfer clocks 32 bytes */
+
 struct frame {
 	u8 len;
 	u8 data[MAX_FRAME];
 };
 
+/*
+ * The remote's stock cc2544.ko (2.6.37, same source as the Hub's) differs only in the transfer:
+ * SPI mode 3 at 1 MHz, no chip select delay, and one 32-byte full-duplex transfer per frame
+ * (the frame length table still sorts what comes in). Its GPIOs: reset 15, interrupt / debug
+ * clock 11 (rising edge), ready / debug data 14.
+ */
+struct cc2544_variant {
+	u32 mode;
+	u32 cs_setup_us;
+	bool whole_frame;	/* a REMOTE_FRAME-byte exchange, not sized by the first byte */
+	u32 byte_gap_us;	/* whole_frame: pause after each byte, chip select held */
+	bool reset_in_sleep;	/* in reset, its lines low, while the system sleeps and at shutdown */
+	bool mask_irq_in_handler; /* level-like IRQ (ath79 handle_simple_irq): mask while thread runs */
+};
+
+static const struct cc2544_variant hub_variant = {
+	.mode = SPI_MODE_0, .cs_setup_us = 20, .mask_irq_in_handler = true,
+};
+/* remote: the CC2544 needs time after chip select before its first byte, and between bytes to
+ * load the next one. The stock 2.6.37 driver gave both by taking an interrupt per byte; 6.18
+ * clocks the 32 bytes back to back, and the frames came late (4 to 11 bytes, first byte lost)
+ * or with doubled bytes (11 11 ff b5 03 03 ...), so the long replies (0x11) and the Hub's
+ * frames were lost */
+static const struct cc2544_variant remote_variant = {
+	.mode = SPI_MODE_3, .cs_setup_us = 200, .whole_frame = true, .byte_gap_us = 10,
+	.reset_in_sleep = true,
+};
+
 struct cc2544 {
 	struct spi_device *spi;
+	const struct cc2544_variant *var;
 	struct gpio_desc *ready;
 	struct mutex xfer_lock;		/* one transfer at a time */
 	spinlock_t q_lock;
@@ -103,6 +135,11 @@ static int cc2544_xfer(struct cc2544 *c, const u8 *tx, int tx_len)
 	if (tx_len > MAX_FRAME)
 		return -EINVAL;
 	mutex_lock(&c->xfer_lock);
+	/* a read on interrupt: a write that held the lock may have taken the frame out already */
+	if (!tx && !gpiod_get_value_cansleep(c->dc)) {
+		ret = 0;
+		goto out;
+	}
 	memset(txb, 0, MAX_FRAME);
 	if (tx)
 		memcpy(txb, tx, tx_len);
@@ -114,6 +151,24 @@ static int cc2544_xfer(struct cc2544 *c, const u8 *tx, int tx_len)
 			goto out;
 		}
 		usleep_range(500, 1000);
+	}
+
+	if (c->var->whole_frame) {
+		n = max(tx_len, REMOTE_FRAME);
+		memset(t, 0, sizeof(c->t));
+		for (i = 0; i < n; i++) {
+			t[i].tx_buf = &txb[i];
+			t[i].rx_buf = &rxb[i];
+			t[i].len = 1;
+			t[i].delay.value = c->var->byte_gap_us;
+			t[i].delay.unit = SPI_DELAY_UNIT_USECS;
+		}
+		spi_message_init_with_transfers(&m, t, n);
+		ret = spi_sync(c->spi, &m);
+		rx_len = ret ? 0 : frame_len(rxb[0]);
+		if (!ret && !rx_len && rxb[0])
+			dev_warn_ratelimited(&c->spi->dev, "frame length 0x%02x unknown\n", rxb[0]);
+		goto done;
 	}
 
 	spi_bus_lock(ctlr);
@@ -153,6 +208,7 @@ static int cc2544_xfer(struct cc2544 *c, const u8 *tx, int tx_len)
 	}
 unlock:
 	spi_bus_unlock(ctlr);
+done:
 	if (!ret && rx_len && atomic_read(&c->users))
 		queue_frame(c, rxb, rx_len);
 	if (!ret)
@@ -166,21 +222,32 @@ out:
  * while the thread runs (IRQF_ONESHOT masks only with handle_level_irq): the line, high until
  * the frame is read, fired thousands of times per frame, each counted as unhandled, and the
  * kernel disabled interrupt 14 ("nobody cared") within a minute of boot. The interrupt is
- * masked here and unmasked once the thread has read the frame. */
+ * masked here and unmasked once the thread has read the frame.
+ *
+ * On the remote (gpio-davinci, IRQ_TYPE_EDGE_RISING) no mask is needed: an edge while the thread
+ * runs makes the thread run once more. The fix there is the drain loop in the thread: after one
+ * frame dc can stay high with the next frame behind it and no new rising edge, and a thread that
+ * read only one frame left that frame until the next write. Keep the loop on both boards. */
 static irqreturn_t cc2544_irq(int irq, void *data)
 {
-	disable_irq_nosync(irq);
+	struct cc2544 *c = data;
+
+	if (c->var->mask_irq_in_handler)
+		disable_irq_nosync(irq);
 	return IRQ_WAKE_THREAD;
 }
 
 static irqreturn_t cc2544_irq_thread(int irq, void *data)
 {
 	struct cc2544 *c = data;
+	int n;
 
-	/* a resent interrupt (pending while masked) for a frame already read: line low */
-	if (gpiod_get_value_cansleep(c->dc))
-		cc2544_xfer(c, NULL, 0);
-	enable_irq(irq);
+	for (n = 0; n < QUEUE_LEN && gpiod_get_value_cansleep(c->dc); n++) {
+		if (cc2544_xfer(c, NULL, 0) < 0)
+			break;
+	}
+	if (c->var->mask_irq_in_handler)
+		enable_irq(irq);
 	return IRQ_HANDLED;
 }
 
@@ -263,6 +330,7 @@ static int cc2544_probe(struct spi_device *spi)
 	if (!c)
 		return -ENOMEM;
 	c->spi = spi;
+	c->var = of_device_get_match_data(dev) ?: &hub_variant;
 	mutex_init(&c->xfer_lock);
 	spin_lock_init(&c->q_lock);
 	init_waitqueue_head(&c->rx_wait);
@@ -278,9 +346,9 @@ static int cc2544_probe(struct spi_device *spi)
 	c->dc = devm_gpiod_get(dev, "dc", GPIOD_ASIS);
 	if (IS_ERR(c->dc))
 		return dev_err_probe(dev, PTR_ERR(c->dc), "dc-gpios\n");
-	spi->mode = SPI_MODE_0;
+	spi->mode = c->var->mode;
 	spi->bits_per_word = 8;
-	spi->cs_setup.value = 20;
+	spi->cs_setup.value = c->var->cs_setup_us;
 	spi->cs_setup.unit = SPI_DELAY_UNIT_USECS;
 	ret = spi_setup(spi);
 	if (ret)
@@ -315,14 +383,62 @@ static void cc2544_remove(struct spi_device *spi)
 	free_irq(spi->irq, c);
 }
 
+/*
+ * Remote only, as the stock cc2544_spi_suspend / _shutdown: the CC2544 in reset (no line driven
+ * high into it) while it has no power (harmony_juniper_pm takes RF enable, GPIO 60, low for the
+ * sleep), its interrupt off. Stock also drove the interrupt and ready lines low; they are inputs
+ * here (gpiolib refuses an output on a line in use as an interrupt), so nothing drives them.
+ * Resume as cc2544_spi_resume: out of reset. Not on the Hub: its reset line also resets the
+ * Bluetooth chip.
+ */
+static void cc2544_hold_reset(struct cc2544 *c)
+{
+	disable_irq(c->spi->irq);
+	mutex_lock(&c->xfer_lock);	/* no transfer runs into the reset */
+	gpiod_set_value_cansleep(c->reset, 1);
+	mutex_unlock(&c->xfer_lock);
+}
+
+static int cc2544_suspend(struct device *dev)
+{
+	struct cc2544 *c = dev_get_drvdata(dev);
+
+	if (c->var->reset_in_sleep)
+		cc2544_hold_reset(c);
+	return 0;
+}
+
+static int cc2544_resume(struct device *dev)
+{
+	struct cc2544 *c = dev_get_drvdata(dev);
+
+	if (!c->var->reset_in_sleep)
+		return 0;
+	gpiod_set_value_cansleep(c->reset, 0);
+	enable_irq(c->spi->irq);
+	return 0;
+}
+
+static DEFINE_SIMPLE_DEV_PM_OPS(cc2544_pm, cc2544_suspend, cc2544_resume);
+
+static void cc2544_shutdown(struct spi_device *spi)
+{
+	struct cc2544 *c = spi_get_drvdata(spi);
+
+	if (c && c->var->reset_in_sleep)
+		cc2544_hold_reset(c);
+}
+
 static const struct of_device_id cc2544_of_match[] = {
-	{ .compatible = "logitech,harmony-hub-cc2544" },
+	{ .compatible = "logitech,harmony-hub-cc2544", .data = &hub_variant },
+	{ .compatible = "logitech,harmony-remote-cc2544", .data = &remote_variant },
 	{}
 };
 MODULE_DEVICE_TABLE(of, cc2544_of_match);
 
 static const struct spi_device_id cc2544_ids[] = {
 	{ "harmony-hub-cc2544" },
+	{ "harmony-remote-cc2544" },
 	{}
 };
 MODULE_DEVICE_TABLE(spi, cc2544_ids);
@@ -330,13 +446,15 @@ MODULE_DEVICE_TABLE(spi, cc2544_ids);
 static struct spi_driver cc2544_driver = {
 	.probe		= cc2544_probe,
 	.remove		= cc2544_remove,
+	.shutdown	= cc2544_shutdown,
 	.id_table	= cc2544_ids,
 	.driver		= {
 		.name = "harmony-cc2544",
 		.of_match_table = cc2544_of_match,
+		.pm = pm_sleep_ptr(&cc2544_pm),
 	},
 };
 module_spi_driver(cc2544_driver);
 
-MODULE_DESCRIPTION("Harmony Hub CC2544 RF transceiver (/dev/rfspi, cc2544.ko interface)");
+MODULE_DESCRIPTION("Harmony Hub / remote CC2544 RF transceiver (/dev/rfspi, cc2544.ko interface)");
 MODULE_LICENSE("GPL");

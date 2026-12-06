@@ -31,6 +31,8 @@ python3 "$SCRIPT_DIR/test_setup_remote_bundle.py"
 python3 "$SCRIPT_DIR/test_host_tools_ssh.py"
 # remote/deploy_remote.py: stops before the restart when an upload fails (fake remote)
 python3 "$SCRIPT_DIR/test_deploy_remote_failures.py"
+# remote/deploy_remote.py: theme archives are built locally with USTAR and streamed to BusyBox
+python3 "$SCRIPT_DIR/test_deploy_remote_archives.py"
 # USB root boot scripts of tools/root_hub_usb.py and remote/setup_remote.py (refuse the other device class)
 python3 "$SCRIPT_DIR/test_root_boot_scripts.py"
 
@@ -39,6 +41,8 @@ python3 "$SCRIPT_DIR/test_backup_hub_check.py"
 # tools/install_kernel6.py (mode detection, free space without Harmony-NG's BusyBox) and
 # tools/uboot_mm_load.py (serial RAM load)
 python3 "$SCRIPT_DIR/test_install_kernel6.py"
+python3 "$SCRIPT_DIR/test_install_remote_kernel6.py"
+python3 "$SCRIPT_DIR/test_uboot_loady_boot.py"
 # build/deploy_hub.py: stock-kernel refusal, the Hub's 6.18 system against the local images
 python3 "$SCRIPT_DIR/test_deploy_hub_kernel_check.py"
 python3 "$SCRIPT_DIR/test_uboot_mm_load.py"
