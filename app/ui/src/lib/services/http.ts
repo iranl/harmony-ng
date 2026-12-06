@@ -144,7 +144,8 @@ export class HubHttpClient {
 
   /**
    * Sends one request and resolves with its body: parsed JSON, or the raw text of a reply whose
-   * content type is not JSON (`undefined` for an empty one). Text callers ask for `string`.
+   * content type is not JSON (`undefined` for an empty one). Without a content type, valid JSON
+   * is parsed and other bodies stay as text. Text callers ask for `string`.
    */
   async request<T = unknown>(path: string, options: HubRequestOptions = {}): Promise<T> {
     const method = options.method ?? 'GET';
@@ -158,18 +159,16 @@ export class HubHttpClient {
       });
     }
 
-    const headers: Record<string, string> = {
-      Accept: 'application/json',
-      ...options.headers,
-    };
+    const headers = new Headers(options.headers);
+    if (!headers.has('Accept')) headers.set('Accept', 'application/json');
     if (options.auth !== false && this.bearerToken) {
-      headers.Authorization = this.bearerToken;
+      headers.set('Authorization', this.bearerToken);
     }
 
     let body: string | undefined;
     if (options.body !== undefined) {
       body = typeof options.body === 'string' ? options.body : JSON.stringify(options.body);
-      if (!headers['Content-Type']) headers['Content-Type'] = 'application/json';
+      if (!headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
     }
 
     const controller = new AbortController();
@@ -236,6 +235,7 @@ export class HubHttpClient {
 
     if (text.trim().length === 0) return undefined as T;
     const contentType = response.headers.get('content-type') ?? '';
+    if (!contentType.trim()) return (bodyData === undefined ? text : bodyData) as T;
     if (!isJsonContentType(contentType)) return text as T;
     if (bodyData === undefined) {
       throw new HubError('parse', 'The Hub answered with invalid JSON', {

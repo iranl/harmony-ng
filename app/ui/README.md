@@ -56,10 +56,13 @@ Nothing is loaded from the internet to draw a screen: no CDN, no web font, no ex
 service. Everything the UI needs ships in the Hub's image. A feature that genuinely needs the
 internet (code database search, plugin marketplace) says so and fetches only when used.
 
-The `Content-Security-Policy` meta tag in `index.html` lets the browser enforce this rule. It
-allows same-origin code, styles and images, `data:` images, inline styles, and `ws:`/`wss:`
-connections for the Hub's WebSocket and the Vite dev client. The Tauri shell sets its own CSP
-rather than using this tag.
+The `Content-Security-Policy` meta tag in `index.html` restricts code, styles and images to the
+same origin, with exceptions for `data:` images and inline styles. Connections allow `http:`,
+`https:`, `ws:` and `wss:` so the REST client and WebSocket can reach a configured Hub origin,
+including during development and multi-Hub switching. The offline rule above remains an
+application requirement; CSP does not restrict connections to local Hubs. Any additional CSP
+set by the Tauri shell is enforced together with this meta policy and can only restrict it
+further.
 
 ## Layout
 

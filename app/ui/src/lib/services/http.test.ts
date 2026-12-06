@@ -6,7 +6,11 @@ interface Recorded {
   init: RequestInit;
 }
 
-function hubResponse(body: string, status = 200, contentType = 'application/json'): Response {
+function hubResponse(
+  body: string,
+  status = 200,
+  contentType: string | null = 'application/json',
+): Response {
   return {
     ok: status >= 200 && status < 300,
     status,
@@ -45,11 +49,29 @@ describe('HubHttpClient', () => {
     expect(calls[0].url).toBe('http://hub.example:8089/api/device-delete');
     expect(calls[0].init.method).toBe('POST');
     expect(calls[0].init.body).toBe('{"deviceId":"2001"}');
-    const headers = calls[0].init.headers as Record<string, string>;
-    expect(headers.Authorization).toBe('Bearer pat_test');
-    expect(headers['Content-Type']).toBe('application/json');
-    expect(headers.Accept).toBe('application/json');
+    const headers = new Headers(calls[0].init.headers);
+    expect(headers.get('Authorization')).toBe('Bearer pat_test');
+    expect(headers.get('Content-Type')).toBe('application/json');
+    expect(headers.get('Accept')).toBe('application/json');
   });
+
+  it.each(['content-type', 'Content-Type', 'CONTENT-TYPE'])(
+    'preserves an explicit %s without duplicate defaults',
+    async (header) => {
+      const calls: Recorded[] = [];
+      const client = new HubHttpClient({ token: 'pat_test', fetch: recordingFetch(calls) });
+
+      await client.post('/api/status', 'payload', {
+        headers: { [header]: 'text/plain', accept: 'text/plain', authorization: 'Bearer old' },
+      });
+
+      const headers = new Headers(calls[0].init.headers);
+      expect(headers.get('Content-Type')).toBe('text/plain');
+      expect(headers.get('Accept')).toBe('text/plain');
+      expect(headers.get('Authorization')).toBe('Bearer pat_test');
+      expect(calls[0].init.body).toBe('payload');
+    },
+  );
 
   it('keeps the same origin when no base URL is configured', async () => {
     const calls: Recorded[] = [];
@@ -69,8 +91,8 @@ describe('HubHttpClient', () => {
 
     await client.get('/api/status');
 
-    const headers = calls[0].init.headers as Record<string, string>;
-    expect(headers.Authorization).toBe('Bearer pat_test');
+    const headers = new Headers(calls[0].init.headers);
+    expect(headers.get('Authorization')).toBe('Bearer pat_test');
   });
 
   it('normalises a 401, names it unauthorized and calls the hook', async () => {
@@ -148,6 +170,30 @@ describe('HubHttpClient', () => {
     });
 
     await expect(client.get<string>('/export/network')).resolves.toBe('ssid=home\n');
+  });
+
+  it.each([
+    ['{"ok":true}', { ok: true }],
+    ['null', null],
+    ['false', false],
+    ['0', 0],
+    ['ssid=home\n', 'ssid=home\n'],
+    ['{invalid', '{invalid'],
+    ['', undefined],
+  ])('handles a response without Content-Type: %s', async (body, expected) => {
+    const client = new HubHttpClient({
+      fetch: async () => hubResponse(body, 200, null),
+    });
+
+    await expect(client.get('/api/status')).resolves.toEqual(expected);
+  });
+
+  it('preserves JSON-looking text with an explicit text content type', async () => {
+    const client = new HubHttpClient({
+      fetch: async () => hubResponse('{"ok":true}', 200, 'text/plain'),
+    });
+
+    await expect(client.get('/export/network')).resolves.toBe('{"ok":true}');
   });
 
   it('keeps a 500 with an HTML body an http error, not a parse error', async () => {
@@ -246,9 +292,9 @@ describe('HubHttpClient', () => {
     });
 
     await expect(client.checkHealth()).resolves.toBe(true);
-    const headers = calls[0].init.headers as Record<string, string>;
+    const headers = new Headers(calls[0].init.headers);
     expect(calls[0].url).toBe('http://hub.example:8089/health');
-    expect(headers.Authorization).toBeUndefined();
+    expect(headers.get('Authorization')).toBeNull();
   });
 
   it('reports a status reply from another service as unreachable', async () => {
