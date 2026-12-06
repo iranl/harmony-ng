@@ -1,5 +1,5 @@
 /** Why a WebSocket request failed: the socket was shut, slow or absent. */
-export type HubWsErrorKind = 'not-open' | 'timeout' | 'closed' | 'send';
+export type HubWsErrorKind = 'not-open' | 'timeout' | 'closed' | 'send' | 'frame-too-large';
 
 /** A failed WebSocket request, `kind` saying whether the socket was shut, slow or absent. */
 export class HubWsError extends Error {

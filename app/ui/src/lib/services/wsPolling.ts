@@ -16,6 +16,7 @@ const DEFAULT_INTERVAL_MS = 2000;
 export class TransitionPoller {
   private timer: ReturnType<typeof setInterval> | null = null;
   private busy = false;
+  private generation = 0;
 
   constructor(
     private readonly options: () => TransitionPollOptions | null,
@@ -30,6 +31,7 @@ export class TransitionPoller {
   }
 
   stop(): void {
+    this.generation += 1;
     if (this.timer === null) return;
     clearInterval(this.timer);
     this.timer = null;
@@ -38,10 +40,11 @@ export class TransitionPoller {
   private async pollOnce(): Promise<void> {
     const poll = this.options();
     if (!poll || this.busy || !this.allowed()) return;
+    const generation = this.generation;
     this.busy = true;
     try {
       const state = await poll.fetch();
-      if (this.allowed()) this.deliver(state);
+      if (generation === this.generation && this.allowed()) this.deliver(state);
     } catch {
       // The reconnect loop owns unreachable reporting; a failed poll is retried next tick.
     } finally {

@@ -195,6 +195,7 @@ export interface RfSlot {
   skin?: number | null;
   equad_id?: number | null;
   has_screen?: boolean;
+  gestures?: boolean;
   supports_ota?: boolean;
   active: boolean;
   in_sync?: boolean;

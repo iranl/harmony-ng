@@ -42,7 +42,7 @@ export interface HubWsOptions {
   /** `ws://hub:8089/ws`, or a function evaluated on every connection attempt. */
   url: string | (() => string);
   /** Token appended as `?token=`; a browser socket cannot send headers (API.md 11.4). */
-  token?: string | null;
+  token?: string | null | (() => string | null);
   socketFactory?: (url: string) => HubWebSocket;
   reconnect?: Partial<ReconnectOptions>;
   /** HTTP `/health` probe used before reconnect attempts and on resume. */

@@ -46,7 +46,8 @@ export class HubWsClient {
   private readonly poller: TransitionPoller;
   private socket: HubWebSocket | null = null;
   private state: HubWsState = 'idle';
-  private token: string | null;
+  private token: HubWsOptions['token'];
+  private idleTimer: ReturnType<typeof setTimeout> | null = null;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private reconnectAttempt = 0;
   private transitionActive = false;
@@ -143,19 +144,31 @@ export class HubWsClient {
       return Promise.reject(new HubWsError('not-open', 'Hub WebSocket is not open'));
     }
 
+    const socket = this.socket;
     const msgId = this.requests.nextId();
+    const frame = { ...payload, action, msgId };
+    try {
+      this.serializeFrame(frame);
+    } catch (error) {
+      return Promise.reject(error);
+    }
     const reply = this.requests.wait<T>(
       msgId,
       action,
       options.timeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS,
     );
-    if (!this.sendFrame({ ...payload, action, msgId })) {
+    if (!this.sendFrame(frame)) {
       this.requests.cancel(
         msgId,
         new HubWsError('send', `Could not send ${action} to the Hub`, msgId),
       );
     }
-    return reply;
+    return reply.catch((error: unknown) => {
+      if (error instanceof HubWsError && error.kind === 'timeout' && this.socket === socket) {
+        void this.verifyConnection();
+      }
+      throw error;
+    });
   }
 
   /** Pings the Hub; `false` on timeout, a closed socket or a frame the Hub refused to take. */
@@ -168,22 +181,35 @@ export class HubWsClient {
     }
   }
 
+  private serializeFrame(frame: Record<string, unknown>): string {
+    const data = JSON.stringify(frame);
+    if (new TextEncoder().encode(data).byteLength > 4095) {
+      throw new HubWsError(
+        'frame-too-large',
+        'Hub WebSocket frames must not exceed 4095 bytes; use POST /api/ir-raw for large IR commands',
+      );
+    }
+    return data;
+  }
+
   private sendFrame(frame: Record<string, unknown>): boolean {
     const socket = this.socket;
     if (!this.canRun || !socket || this.state !== 'open' || socket.readyState !== OPEN)
       return false;
     try {
-      socket.send(JSON.stringify(frame));
+      socket.send(this.serializeFrame(frame));
       return true;
-    } catch {
+    } catch (error) {
+      if (error instanceof HubWsError) this.options.onError?.(error);
       return false;
     }
   }
 
   /** Opens the socket now. A hidden page keeps it closed until {@link resume}. */
   connect(): void {
-    this.wanted = true;
     if (this.destroyed) return;
+    if (!this.wanted) this.reconnectAttempt = 0;
+    this.wanted = true;
     this.visibility?.addEventListener('visibilitychange', this.onVisibilityChange);
     this.online?.addEventListener('online', this.onOnline);
     if (this.visibility?.visibilityState === 'hidden') {
@@ -207,7 +233,7 @@ export class HubWsClient {
   /** Retry action behind the unreachable banner: resets the backoff and tries at once. */
   reconnectNow(): void {
     this.wanted = true;
-    this.paused = false;
+    this.paused = this.visibility?.visibilityState === 'hidden';
     this.reconnectAttempt = 0;
     this.clearReconnectTimer();
     this.closeSocket();
@@ -269,13 +295,28 @@ export class HubWsClient {
    */
   private async verifyConnection(): Promise<void> {
     if (this.verifying || !this.canRun || !this.isOpen) return;
+    const socket = this.socket;
     this.verifying = true;
     try {
       const answered = await this.ping(this.probeTimeoutMs);
-      if (this.canRun && !answered) this.reconnectNow();
+      if (this.canRun && this.socket === socket && !answered) this.reconnectNow();
     } finally {
       this.verifying = false;
     }
+  }
+
+  private armIdleProbe(): void {
+    this.clearIdleTimer();
+    if (!this.isOpen) return;
+    this.idleTimer = setTimeout(() => {
+      this.idleTimer = null;
+      void this.verifyConnection();
+    }, 30000);
+  }
+
+  private clearIdleTimer(): void {
+    if (this.idleTimer !== null) clearTimeout(this.idleTimer);
+    this.idleTimer = null;
   }
 
   destroy(): void {
@@ -308,7 +349,10 @@ export class HubWsClient {
     }
 
     this.setState('connecting');
-    const url = withToken(rawUrl, this.token);
+    const url = withToken(
+      rawUrl,
+      typeof this.token === 'function' ? this.token() : (this.token ?? null),
+    );
 
     let socket: HubWebSocket;
     try {
@@ -326,6 +370,7 @@ export class HubWsClient {
       if (this.socket !== socket) return;
       this.reconnectAttempt = 0;
       this.setState('open');
+      this.armIdleProbe();
       // A live socket supersedes the REST fallback (docs/UI_DESIGN 1: never poll where an event exists).
       this.poller.stop();
       if (this.probeAfterOpen) {
@@ -334,23 +379,27 @@ export class HubWsClient {
       }
     };
     socket.onmessage = (event) => {
-      if (this.socket === socket) this.handleRawMessage(event.data);
-    };
-    socket.onclose = () => {
       if (this.socket !== socket) return;
-      this.socket = null;
-      this.requests.rejectAll('closed', 'Hub WebSocket closed');
+      this.armIdleProbe();
+      this.handleRawMessage(event.data);
+    };
+    const disconnected = () => {
+      if (this.socket !== socket) return;
+      this.closeSocket();
       this.setState('closed');
       this.poller.start();
       this.scheduleReconnect();
     };
+    socket.onclose = disconnected;
     socket.onerror = () => {
       if (this.socket !== socket) return;
       this.options.onError?.(new Error('Hub WebSocket connection failed'));
+      if (this.state === 'connecting') disconnected();
     };
   }
 
   private closeSocket(): void {
+    this.clearIdleTimer();
     const socket = this.socket;
     this.socket = null;
     this.requests.rejectAll('closed', 'Hub WebSocket closed');
@@ -410,7 +459,7 @@ export class HubWsClient {
       this.options.onError?.(new Error('Malformed Hub WebSocket frame'));
       return;
     }
-    if (!isRecord(parsed) || typeof parsed.type !== 'string') return;
+    if (!isRecord(parsed)) return;
 
     // A reply can also be a pushed event (a `get_state` reply is an `activity_state`): settle the
     // request first, then route it so a listener still sees it.
@@ -420,8 +469,10 @@ export class HubWsClient {
       this.acceptSnapshot(parsed as unknown as HubSnapshot);
       return;
     }
-    if (!isHubEventName(parsed.type)) return;
-    this.acceptEvent(parsed as unknown as HubEvent);
+    if (!this.acceptSequence(parsed.seq)) return;
+    if (typeof parsed.type === 'string' && isHubEventName(parsed.type)) {
+      this.emitEvent(parsed as unknown as HubEvent);
+    }
   }
 
   private acceptSnapshot(snapshot: HubSnapshot): void {
@@ -436,32 +487,36 @@ export class HubWsClient {
     // The snapshot is the authoritative sequence of this daemon run (docs/API.md 10.14); it is
     // also the first frame, so no earlier event of the connection can be newer than it.
     this.lastSeqValue = typeof snapshot.seq === 'number' ? snapshot.seq : null;
+    this.setTransition(snapshot.activity_state?.state);
     this.options.onSnapshot?.(snapshot);
   }
 
-  private acceptEvent(event: HubEvent): void {
-    const seq = event.seq;
+  private acceptSequence(seq: unknown): boolean {
     if (typeof seq === 'number') {
       if (this.lastSeqValue !== null) {
-        if (seq <= this.lastSeqValue) return;
+        if (seq <= this.lastSeqValue) return false;
         const gap = sequenceGap(this.lastSeqValue, seq);
         if (gap) this.options.onSequenceGap?.(gap);
       }
       this.lastSeqValue = seq;
     }
-    this.emitEvent(event);
+    return true;
   }
 
   private emitEvent(event: HubEvent): void {
     if (event.type === 'activity_state') {
-      this.transitionActive = event.state === 1 || event.state === 3;
-      if (this.transitionActive) this.poller.start();
-      else this.poller.stop();
+      this.setTransition(event.state);
     }
     this.events.emit(event.type, event);
   }
 
+  private setTransition(state: number | undefined): void {
+    this.transitionActive = state === 1 || state === 3;
+    if (this.transitionActive) this.poller.start();
+    else this.poller.stop();
+  }
+
   private pollingAllowed(): boolean {
-    return !this.destroyed && !this.paused && this.transitionActive && this.state !== 'open';
+    return this.canRun && this.transitionActive && this.state !== 'open';
   }
 }

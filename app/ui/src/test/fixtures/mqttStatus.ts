@@ -11,7 +11,6 @@ export const mqttStatusFixture = {
   port: 1883,
   baseTopic: 'harmony/hub',
   haDiscovery: true,
-  v2: true,
 } satisfies MqttStatusEvent;
 
 export const mqttStatusDisabledFixture = {

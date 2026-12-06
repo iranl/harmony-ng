@@ -17,6 +17,7 @@ import { rfStatusFixture, rfStatusStoppedFixture } from '../../test/fixtures/rfS
 import { sleepTimerStartedFixture } from '../../test/fixtures/sleepTimer';
 import { snapshotFixture } from '../../test/fixtures/snapshot';
 import { updateStateRunningFixture } from '../../test/fixtures/updateState';
+import { HubHttpClient } from './http';
 import { HubStore, getHub, type HubStoreHttp, type HubStoreOptions } from './hub.svelte';
 
 interface Harness {
@@ -332,5 +333,197 @@ describe('getHub', () => {
     expect(second.isConnected).toBe(true);
 
     second.dispose();
+  });
+});
+
+describe('store review regressions', () => {
+  it('passes the HTTP token, checks refused upgrades, stops on 401 and resumes with a new token', async () => {
+    vi.useFakeTimers();
+    const onUnauthorized = vi.fn();
+    const fetch = vi.fn(
+      async (url: string) =>
+        new Response(
+          JSON.stringify(
+            url.endsWith('/health') ? { service: 'hub_daemon' } : { error: 'expired' },
+          ),
+          {
+            status: url.endsWith('/health') ? 200 : 401,
+            headers: { 'Content-Type': 'application/json' },
+          },
+        ),
+    );
+    const http = new HubHttpClient({ token: 'old', fetch, onUnauthorized });
+    const { store } = createStore({ http });
+    store.start();
+    expect(FakeWebSocket.instances[0].url).toContain('?token=old');
+    FakeWebSocket.instances[0].fail();
+    await vi.advanceTimersByTimeAsync(10);
+    expect(onUnauthorized).not.toHaveBeenCalled();
+    FakeWebSocket.instances[1].fail();
+    await vi.advanceTimersByTimeAsync(20);
+    expect(store.connection).toBe('unauthorized');
+    expect(onUnauthorized).toHaveBeenCalledTimes(1);
+    expect(fetch).toHaveBeenCalledWith(
+      '/api/auth/me',
+      expect.objectContaining({ headers: expect.any(Headers) }),
+    );
+    store.retry();
+    await vi.advanceTimersByTimeAsync(60000);
+    expect(FakeWebSocket.instances).toHaveLength(2);
+    expect(vi.getTimerCount()).toBe(0);
+    http.setToken('new');
+    expect(FakeWebSocket.instances).toHaveLength(3);
+    expect(FakeWebSocket.instances[2].url).toContain('?token=new');
+    FakeWebSocket.instances[2].open();
+    expect(store.connection).toBe('connected');
+    store.dispose();
+    http.setToken('later');
+    expect(vi.getTimerCount()).toBe(0);
+    expect(FakeWebSocket.instances).toHaveLength(3);
+  });
+
+  it('replaces stale update, status and progress state with a restart snapshot', () => {
+    const { store } = createStore();
+    store.start();
+    const socket = FakeWebSocket.instances[0];
+    socket.open();
+    socket.message(snapshotFixture);
+    socket.message({ ...updateStateRunningFixture, update_state: 'restarting', seq: 43 });
+    socket.message({ ...activityProgressFixture, seq: 44 });
+    socket.message({
+      ...snapshotFixture,
+      seq: 1,
+      activity_state: activityStateRunningFixture,
+      bt_status: null,
+      rf_status: null,
+      mqtt_status: null,
+      sleep_timer: null,
+    });
+    expect(store.updateState).toMatchObject({ updating: false, update_state: 'idle' });
+    expect(store.updateState?.update_target).toBeUndefined();
+    expect(store.btStatus).toBeNull();
+    expect(store.rfStatus).toBeNull();
+    expect(store.mqttStatus).toBeNull();
+    expect(store.sleepTimer).toBeNull();
+    expect(store.activityProgress).toBeNull();
+    socket.message({ ...snapshotFixture, seq: 2, activity_state: null });
+    expect(store.activityState).toBeNull();
+  });
+
+  it('requests a fresh snapshot after a sequence gap', () => {
+    const { store } = createStore();
+    store.start();
+    const socket = FakeWebSocket.instances[0];
+    socket.open();
+    socket.message(snapshotFixture);
+    socket.message({ ...activityStateRunningFixture, seq: 45 });
+    expect(JSON.parse(socket.sent[0])).toMatchObject({ action: 'get_snapshot' });
+  });
+
+  it('does not leave timers or change connection state after disposal', () => {
+    vi.useFakeTimers();
+    const { store } = createStore();
+    store.start();
+    FakeWebSocket.instances[0].open();
+    store.dispose();
+    expect(store.connection).toBe('connected');
+    expect(vi.getTimerCount()).toBe(0);
+    store.start();
+    store.retry();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+describe('authentication recovery races', () => {
+  it.each([200, 500])(
+    'keeps reconnecting when the authenticated route returns %s',
+    async (status) => {
+      vi.useFakeTimers();
+      const http = new HubHttpClient({
+        token: 'valid',
+        fetch: async (url) =>
+          new Response(JSON.stringify(url === '/health' ? { service: 'hub_daemon' } : {}), {
+            status: url === '/health' ? 200 : status,
+            headers: { 'Content-Type': 'application/json' },
+          }),
+      });
+      const get = vi.spyOn(http, 'get');
+      const { store } = createStore({ http });
+      store.start();
+      FakeWebSocket.instances[0].fail();
+      await vi.advanceTimersByTimeAsync(10);
+      FakeWebSocket.instances[1].fail();
+      await vi.advanceTimersByTimeAsync(20);
+      expect(get).toHaveBeenCalledWith('/api/auth/me', { timeoutMs: 3000 });
+      expect(store.connection).toBe('connecting');
+      expect(FakeWebSocket.instances).toHaveLength(3);
+    },
+  );
+
+  it('handles an auth hook that clears the expired token', async () => {
+    vi.useFakeTimers();
+    const http = new HubHttpClient({
+      token: 'expired',
+      fetch: async (url) =>
+        new Response(JSON.stringify(url === '/health' ? { service: 'hub_daemon' } : {}), {
+          status: url === '/health' ? 200 : 401,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+    });
+    http.setOnUnauthorized(() => http.setToken(null));
+    const { store } = createStore({ http });
+    store.start();
+    FakeWebSocket.instances[0].fail();
+    await vi.advanceTimersByTimeAsync(10);
+    FakeWebSocket.instances[1].fail();
+    await vi.advanceTimersByTimeAsync(20);
+    expect(store.connection).toBe('unauthorized');
+    http.setToken('replacement');
+    expect(FakeWebSocket.instances[2].url).toContain('token=replacement');
+  });
+
+  it('does not apply a late 401 after disposal', async () => {
+    vi.useFakeTimers();
+    let answer: (response: Response) => void = () => {};
+    const http = new HubHttpClient({
+      token: 'expired',
+      fetch: async (url) =>
+        url === '/health'
+          ? new Response(JSON.stringify({ service: 'hub_daemon' }), {
+              headers: { 'Content-Type': 'application/json' },
+            })
+          : new Promise<Response>((resolve) => {
+              answer = resolve;
+            }),
+    });
+    const { store } = createStore({ http });
+    store.start();
+    FakeWebSocket.instances[0].fail();
+    await vi.advanceTimersByTimeAsync(10);
+    FakeWebSocket.instances[1].fail();
+    await vi.advanceTimersByTimeAsync(20);
+    store.dispose();
+    answer(new Response('{}', { status: 401 }));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(store.connection).toBe('connecting');
+    expect(vi.getTimerCount()).toBe(0);
+    expect(FakeWebSocket.instances).toHaveLength(2);
+  });
+
+  it('marks config stale even if the recovered snapshot has the latest event sequence', () => {
+    const { store } = createStore();
+    store.start();
+    const socket = FakeWebSocket.instances[0];
+    socket.open();
+    socket.message(snapshotFixture);
+    socket.message({ ...activityStateRunningFixture, seq: 45 });
+    const request = JSON.parse(socket.sent[0]) as { msgId: number };
+    socket.message({
+      ...snapshotFixture,
+      seq: 45,
+      msgId: request.msgId,
+      config: { files: { ...snapshotFixture.config.files, devices: 999 } },
+    });
+    expect(store.staleFiles).toContain('devices');
   });
 });

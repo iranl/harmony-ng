@@ -5,11 +5,11 @@
  * unreachable with a retry) and the latest snapshot plus the latest payload of every event the
  * screens consume. All state is written from {@link HubWsClient}; a screen only reads it.
  */
-import { HubHttpClient } from './http';
+import { HubError, HubHttpClient } from './http';
 import { HubWsClient } from './ws';
 import { webSocketUrlFromBase } from './wsUrl';
 import type { HubWebSocket, HubWsState, ReconnectOptions, VisibilitySource } from './wsTypes';
-import type { ResyncInfo } from './wsProtocol';
+import { changedConfigFiles, type ResyncInfo } from './wsProtocol';
 import {
   CONFIG_FILE_NAMES,
   type ActivityCurrentState,
@@ -29,11 +29,13 @@ import {
   type UpdateStateEvent,
 } from './types';
 
-export type HubConnectionState = 'connecting' | 'connected' | 'unreachable';
+export type HubConnectionState = 'connecting' | 'connected' | 'unreachable' | 'unauthorized';
 
 /** The REST calls the store needs; {@link HubHttpClient} implements it. */
 export interface HubStoreHttp {
   readonly baseUrl: string;
+  readonly token: string | null;
+  onTokenChange?(listener: (token: string | null) => void): () => void;
   checkHealth(timeoutMs?: number): Promise<boolean>;
   get<T>(path: string, options?: { timeoutMs?: number }): Promise<T>;
 }
@@ -89,6 +91,13 @@ export class HubStore {
   private readonly connectingGraceMs: number;
   private readonly unreachableAfter: number;
   private failures = 0;
+  private upgradeFailures = 0;
+  private socketState: HubWsState = 'idle';
+  private disposed = false;
+  private resyncPending = false;
+  private started = false;
+  private rejectedToken: string | null = null;
+  private readonly unsubscribeToken: (() => void) | undefined;
   private graceTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(options: HubStoreOptions = {}) {
@@ -100,18 +109,26 @@ export class HubStore {
 
     this.ws = new HubWsClient({
       url: wsUrl,
+      token: () => this.http.token,
       socketFactory: options.socketFactory,
       visibility: options.visibility,
       reconnect: options.reconnect,
-      healthCheck: () => this.http.checkHealth(),
+      healthCheck: () => this.checkConnectionHealth(),
       onStatus: (state) => this.handleSocketState(state),
       onSnapshot: (snapshot) => this.applySnapshot(snapshot),
+      onSequenceGap: () => this.resyncSnapshot(),
       onResync: (info) => this.applyResync(info),
       onHealthResult: (reachable) => this.handleHealth(reachable),
       transitionPoll: {
         fetch: () => this.http.get<ActivityCurrentState>('/api/activity', { timeoutMs: 3000 }),
         intervalMs: options.pollIntervalMs ?? TRANSITION_POLL_MS,
       },
+    });
+
+    this.unsubscribeToken = this.http.onTokenChange?.((token) => {
+      if (token && this.started && !this.disposed && this.connection === 'unauthorized') {
+        this.retry();
+      }
     });
 
     this.ws.on('activity_state', (event) => this.applyEvent(event));
@@ -129,12 +146,20 @@ export class HubStore {
 
   /** Opens the socket and arms the 2 s "connecting" indicator. Call once from the app shell. */
   start(): void {
-    this.ws.connect();
+    if (this.disposed) return;
+    this.started = true;
+    if (this.connection === 'unauthorized') {
+      this.retry();
+      return;
+    }
     this.beginConnecting();
+    this.ws.connect();
   }
 
   /** Closes the socket and releases the timers; the next {@link getHub} call builds a fresh store. */
   dispose(): void {
+    this.disposed = true;
+    this.unsubscribeToken?.();
     this.clearGraceTimer();
     this.ws.destroy();
     if (instance === this) instance = null;
@@ -142,9 +167,13 @@ export class HubStore {
 
   /** The Retry action of the unreachable banner. */
   retry(): void {
+    if (this.disposed) return;
+    if (this.connection === 'unauthorized' && this.http.token === this.rejectedToken) return;
+    this.upgradeFailures = 0;
     this.failures = 0;
     this.beginConnecting();
-    this.ws.reconnectNow();
+    this.ws.disconnect();
+    this.ws.connect();
   }
 
   /** Called once a screen refetched these config files; they leave {@link staleFiles}. */
@@ -153,7 +182,11 @@ export class HubStore {
   }
 
   private handleSocketState(state: HubWsState): void {
+    if (this.disposed || this.connection === 'unauthorized') return;
+    if (state === 'closed' && this.socketState === 'connecting') this.upgradeFailures += 1;
+    this.socketState = state;
     if (state === 'open') {
+      this.upgradeFailures = 0;
       this.markConnected();
       return;
     }
@@ -163,7 +196,46 @@ export class HubStore {
     if (state === 'connecting' || state === 'closed') this.beginConnecting();
   }
 
+  private resyncSnapshot(): void {
+    if (this.resyncPending) return;
+    this.resyncPending = true;
+    void this.ws
+      .request('get_snapshot')
+      .catch(() => {
+        if (!this.disposed && this.ws.isOpen) this.ws.reconnectNow();
+      })
+      .finally(() => {
+        this.resyncPending = false;
+      });
+  }
+
+  private async checkConnectionHealth(): Promise<boolean> {
+    const reachable = await this.http.checkHealth();
+    if (!reachable || this.upgradeFailures < 2 || this.disposed) return reachable;
+    const token = this.http.token;
+    try {
+      await this.http.get('/api/auth/me', { timeoutMs: 3000 });
+    } catch (error) {
+      if (
+        !this.disposed &&
+        this.socketState !== 'open' &&
+        this.socketState !== 'paused' &&
+        (this.http.token === token || this.http.token === null) &&
+        error instanceof HubError &&
+        error.kind === 'unauthorized'
+      ) {
+        this.connection = 'unauthorized';
+        this.rejectedToken = this.http.token;
+        this.connectingVisible = false;
+        this.clearGraceTimer();
+        this.ws.disconnect();
+      }
+    }
+    return reachable;
+  }
+
   private handleHealth(reachable: boolean): void {
+    if (this.disposed || this.connection === 'unauthorized') return;
     if (reachable) {
       this.failures = 0;
       return;
@@ -210,18 +282,40 @@ export class HubStore {
   }
 
   private applySnapshot(snapshot: HubSnapshot): void {
+    if (this.snapshot) {
+      const changed = changedConfigFiles(this.snapshot, snapshot);
+      this.staleFiles = [
+        ...this.staleFiles,
+        ...changed.filter((file) => !this.staleFiles.includes(file)),
+      ];
+    }
     this.snapshot = snapshot;
-    if (typeof snapshot.seq === 'number') this.lastSeq = snapshot.seq;
-    if (snapshot.activity_state) this.activityState = snapshot.activity_state;
-    if (snapshot.bt_status) this.btStatus = snapshot.bt_status;
-    if (snapshot.rf_status) this.rfStatus = snapshot.rf_status;
-    if (snapshot.mqtt_status) this.mqttStatus = snapshot.mqtt_status;
+    this.lastSeq = snapshot.seq ?? null;
+    this.activityState = snapshot.activity_state;
+    this.btStatus = snapshot.bt_status;
+    this.rfStatus = snapshot.rf_status;
+    this.mqttStatus = snapshot.mqtt_status;
+    if (snapshot.activity_state?.state !== 1 && snapshot.activity_state?.state !== 3) {
+      this.activityProgress = null;
+    }
+    this.sleepTimer = null;
+    this.irCapture = null;
+    this.updateState = null;
     // The snapshot carries the sleep timer state (docs/API.md 10.13e, 10.14); it has no reason.
     if (snapshot.sleep_timer) {
       this.sleepTimer = { type: 'sleep_timer', ...snapshot.sleep_timer };
     }
     // The snapshot carries the current capture mode in its hub object (docs/API.md 10.13c, 10.14).
     if (snapshot.hub) {
+      const { updating, update_state, update_run, update_target, update_error } = snapshot.hub;
+      this.updateState = {
+        type: 'update_state',
+        updating,
+        update_state,
+        update_run,
+        update_target,
+        update_error,
+      };
       const capture: IrCaptureEvent = {
         type: 'ir_capture',
         ir_capture: snapshot.hub.ir_capture,

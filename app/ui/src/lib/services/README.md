@@ -24,3 +24,23 @@ store. Feature-specific logic stays in `src/features/`.
 
 Fixtures shared by contract tests live in `src/test/fixtures/`. They use placeholder names,
 ids and addresses only.
+
+Connection recovery reads `http.token` on every socket attempt. After two upgrades fail before
+opening while `/health` answers, the store checks `/api/auth/me`; a 401 reaches the HTTP auth
+hook and leaves the store `unauthorized` without retries. `HubHttpClient.setToken()` notifies the
+store when login supplies a new token. Custom HTTP adapters can implement `onTokenChange`, or
+call `store.retry()` after changing their token. Dispose removes the subscription.
+
+An open socket sends a ping after 30 seconds without incoming frames, and also after a request
+timeout. A failed probe reconnects. A sequence gap requests a fresh authoritative snapshot.
+Frames above 4095 UTF-8 bytes are refused locally; large IR payloads use `POST /api/ir-raw`.
+
+`baseUrl` selects a Hub; it does not bypass the Hub's origin policy (`http_util.c`). Browser
+transports work from the Hub's own origin, local development origins and the allowed Capacitor
+origins. Arbitrary hosted pages and Tauri webview origins are not currently allowed. The Tauri
+shell is not implemented by this service PR: it must supply native HTTP and WebSocket adapters
+through `fetch` and `socketFactory`, or land a separately reviewed Hub origin-policy change.
+The CSP alone does not enable cross-origin access. No native adapter is included here.
+
+The build size reported by this standalone PR excludes services not yet imported by a screen.
+Measure again when the shell integrates them.

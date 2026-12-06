@@ -565,3 +565,207 @@ describe('HubWsClient', () => {
     expect(client.lastSeq).toBe(3);
   });
 });
+
+describe('review regressions', () => {
+  it('reads the token getter again for each attempt and strips Bearer', async () => {
+    vi.useFakeTimers();
+    let token = 'Bearer old';
+    const client = createClient({ token: () => token, reconnect: { initialDelayMs: 10 } });
+    client.connect();
+    expect(FakeWebSocket.instances[0].url).toContain('?token=old');
+    token = 'Bearer new';
+    FakeWebSocket.instances[0].fail();
+    await vi.advanceTimersByTimeAsync(10);
+    expect(FakeWebSocket.instances[1].url).toContain('?token=new');
+  });
+
+  it('takes sequence numbers from unknown frames without reporting false gaps', () => {
+    const onSequenceGap = vi.fn();
+    const client = createClient({ onSequenceGap });
+    client.connect();
+    const socket = FakeWebSocket.instances[0];
+    socket.open();
+    socket.message({ ...snapshotFixture, seq: 5 });
+    socket.message({ type: 'device_state', seq: 6 });
+    socket.message({ ...activityStateFixture, seq: 7 });
+    expect(client.lastSeq).toBe(7);
+    expect(onSequenceGap).not.toHaveBeenCalled();
+    socket.message({ type: 'future_event', seq: 10 });
+    expect(onSequenceGap).toHaveBeenCalledWith({ lastSeq: 7, received: 10, missed: 2 });
+  });
+
+  it('limits frames by UTF-8 bytes and keeps the socket open', async () => {
+    const onError = vi.fn();
+    const client = createClient({ onError });
+    client.connect();
+    const socket = FakeWebSocket.instances[0];
+    socket.open();
+    expect(client.send({ data: 'a'.repeat(4084) })).toBe(true);
+    expect(new TextEncoder().encode(socket.sent[0]).length).toBe(4095);
+    expect(client.send({ data: 'a'.repeat(4085) })).toBe(false);
+    expect(client.send({ data: 'é'.repeat(2043) })).toBe(false);
+    await expect(client.request('ir_raw', { data: 'a'.repeat(4095) })).rejects.toMatchObject({
+      kind: 'frame-too-large',
+      message: expect.stringContaining('POST /api/ir-raw'),
+    });
+    expect(onError).toHaveBeenCalledTimes(2);
+    expect(socket.sent).toHaveLength(1);
+    expect(client.isOpen).toBe(true);
+  });
+
+  it('probes after 30 seconds without an incoming frame and reconnects on timeout', async () => {
+    vi.useFakeTimers();
+    const client = createClient();
+    client.connect();
+    const socket = FakeWebSocket.instances[0];
+    socket.open();
+    await vi.advanceTimersByTimeAsync(29000);
+    socket.message({ type: 'pong' });
+    await vi.advanceTimersByTimeAsync(29999);
+    expect(socket.sent).toHaveLength(0);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(JSON.parse(socket.sent[0])).toMatchObject({ action: 'ping' });
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(FakeWebSocket.instances).toHaveLength(2);
+    expect(socket.close).toHaveBeenCalledTimes(1);
+    expect(client.stateValue).toBe('connecting');
+  });
+
+  it('keeps probing a healthy quiet socket after each pong', async () => {
+    vi.useFakeTimers();
+    const client = createClient();
+    client.connect();
+    const socket = FakeWebSocket.instances[0];
+    socket.open();
+    await vi.advanceTimersByTimeAsync(30000);
+    const ping = JSON.parse(socket.sent[0]) as { msgId: number };
+    socket.message({ type: 'pong', msgId: ping.msgId });
+    await vi.advanceTimersByTimeAsync(30000);
+    expect(socket.sent).toHaveLength(2);
+    expect(FakeWebSocket.instances).toHaveLength(1);
+  });
+
+  it('probes a connected socket when a command times out', async () => {
+    vi.useFakeTimers();
+    const client = createClient();
+    client.connect();
+    const socket = FakeWebSocket.instances[0];
+    socket.open();
+    const result = expect(client.request('get_state', {}, { timeoutMs: 10 })).rejects.toMatchObject(
+      { kind: 'timeout' },
+    );
+    await vi.advanceTimersByTimeAsync(10);
+    await result;
+    expect(JSON.parse(socket.sent[1])).toMatchObject({ action: 'ping' });
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(client.isOpen).toBe(false);
+    expect(FakeWebSocket.instances).toHaveLength(2);
+  });
+
+  it('does not open on a hidden page, including a manual retry', () => {
+    const visibility = new FakeVisibility();
+    visibility.set('hidden');
+    const client = createClient({ visibility });
+    client.connect();
+    client.reconnectNow();
+    expect(FakeWebSocket.instances).toHaveLength(0);
+    visibility.set('visible');
+    expect(FakeWebSocket.instances).toHaveLength(1);
+  });
+
+  it('caps positive jitter at 30 seconds', async () => {
+    vi.useFakeTimers();
+    const client = createClient({ random: () => 1, reconnect: { initialDelayMs: 30000 } });
+    client.connect();
+    FakeWebSocket.instances[0].close();
+    await vi.advanceTimersByTimeAsync(29999);
+    expect(FakeWebSocket.instances).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(FakeWebSocket.instances).toHaveLength(2);
+  });
+
+  it('polls transitions seen only in the snapshot and ignores a late REST result', async () => {
+    vi.useFakeTimers();
+    let deliver: (value: {
+      activity: string;
+      state: 0;
+      busy: boolean;
+      sending: boolean;
+      queued: null;
+    }) => void = () => {};
+    const fetch = vi.fn(
+      () =>
+        new Promise<{ activity: string; state: 0; busy: boolean; sending: boolean; queued: null }>(
+          (resolve) => {
+            deliver = resolve;
+          },
+        ),
+    );
+    const listener = vi.fn();
+    const client = createClient({
+      transitionPoll: { fetch, intervalMs: 10 },
+      reconnect: { initialDelayMs: 20 },
+    });
+    client.on('activity_state', listener);
+    client.connect();
+    FakeWebSocket.instances[0].open();
+    FakeWebSocket.instances[0].message(snapshotFixture);
+    FakeWebSocket.instances[0].close();
+    await vi.advanceTimersByTimeAsync(10);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(10);
+    FakeWebSocket.instances[1].open();
+    deliver({ activity: '-1', state: 0, busy: false, sending: false, queued: null });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(listener).not.toHaveBeenCalled();
+  });
+});
+
+it('ignores a failed old probe after another socket has opened', async () => {
+  vi.useFakeTimers();
+  const online = new FakeOnline();
+  const client = createClient({ online });
+  client.connect();
+  FakeWebSocket.instances[0].open();
+  online.goOnline();
+  client.reconnectNow();
+  FakeWebSocket.instances[1].open();
+  await vi.advanceTimersByTimeAsync(3000);
+  expect(client.isOpen).toBe(true);
+  expect(FakeWebSocket.instances).toHaveLength(2);
+});
+
+it('does not revive a stale poll after reopening and losing the socket again', async () => {
+  vi.useFakeTimers();
+  let resolve: (value: {
+    activity: string;
+    state: 0;
+    busy: boolean;
+    sending: boolean;
+    queued: null;
+  }) => void = () => {};
+  const fetch = vi.fn(
+    () =>
+      new Promise<{ activity: string; state: 0; busy: boolean; sending: boolean; queued: null }>(
+        (done) => {
+          resolve = done;
+        },
+      ),
+  );
+  const client = createClient({
+    transitionPoll: { fetch, intervalMs: 10 },
+    reconnect: { initialDelayMs: 20 },
+  });
+  const listener = vi.fn();
+  client.on('activity_state', listener);
+  client.connect();
+  FakeWebSocket.instances[0].open();
+  FakeWebSocket.instances[0].message(snapshotFixture);
+  FakeWebSocket.instances[0].close();
+  await vi.advanceTimersByTimeAsync(20);
+  FakeWebSocket.instances[1].open();
+  FakeWebSocket.instances[1].close();
+  resolve({ activity: '-1', state: 0, busy: false, sending: false, queued: null });
+  await vi.advanceTimersByTimeAsync(0);
+  expect(listener).not.toHaveBeenCalled();
+});
