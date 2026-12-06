@@ -3866,9 +3866,10 @@ any device.
   itself, `127.0.0.1` or `::1`), a non-admin one, and any catalog while authentication is off.
 - **One instance.** The Hub stores the `instance` (the Home Assistant instance id) and `name` of
   the catalog that created its exported devices, with those devices, across restarts. While
-  `HomeAssistant` devices exist, a catalog from another instance is refused with `409` and an
-  `error` naming the stored one, also while no bridge is connected. `POST /api/ha-bridge/forget`
-  (12.6) is the way to change instance.
+  `HomeAssistant` devices exist, a catalog from another instance is refused with `409`,
+  `"reason": "instance"`, the stored `instance` and `name` (as in 12.6) and an `error` naming
+  the stored one, also while no bridge is connected. `POST /api/ha-bridge/forget` (12.6) is the
+  way to change instance.
 - **The same instance again.** A catalog from the stored instance on a new connection makes that
   connection the bridge; the Hub closes the old one, and commands still waiting for its result
   are answered `503`.
@@ -3882,12 +3883,17 @@ any device.
   an admin token while authentication is on. Every other client keeps the 4095 bytes of
   section 10.
 - **Applying a catalog** runs on a thread of its own, one catalog at a time, never on the main
-  loop. A second catalog while one is being applied is answered `409` "catalog being applied".
-  The `ack` comes when the catalog is applied. A catalog that arrives during an activity switch
-  is applied at once; the running transition keeps the devices it loaded. At most one catalog
-  that changes something every 5 s: a catalog that would change something less than 5 s after
-  the last one that did is answered `429` with `retry_after` (seconds) and is not applied. A
-  catalog that changes nothing is answered as usual, whenever it comes.
+  loop. A second catalog while one is being applied is answered `409` with
+  `"reason": "applying"` and the `error` "catalog being applied". The `ack` comes when the
+  catalog is applied. A bridge that has no `ack` 30 s after sending a catalog may send it again
+  on the same connection, 5 s later. The Hub answers it like any other catalog: `409` with
+  `"reason": "applying"` while the first is still being applied, `changed: false` if the first
+  was applied. The Hub needs no timer of its own for this. A catalog that arrives during an
+  activity switch is applied at once; the running transition keeps the devices it loaded. At
+  most one catalog that changes something every 5 s: a catalog that would change something
+  less than 5 s after the last one that did is answered `429` with `retry_after` (seconds) and
+  is not applied. A forget (12.6) does not reset this count. A catalog that changes nothing is
+  answered as usual, whenever it comes.
 - **Other writers while a catalog is applied.** The catalog thread holds the config store's
   device lock from reading `devices.json` to writing it. A route that would write `devices.json`
   meanwhile does not wait for it: it answers `409` "catalog being applied" and changes nothing.
@@ -3925,12 +3931,14 @@ always the whole catalog: what it does not list is no longer exported.
     {"key": "3f2a9c41d0b84e6f8a1b2c3d4e5f6071", "name": "Living lights", "group": "light",
      "area": "Living room", "state": true,
      "commands": [
-       {"key": "toggle", "name": "PowerToggle", "label": "Toggle", "kind": "switch"},
-       {"key": "on", "name": "PowerOn", "label": "On", "kind": "button"},
-       {"key": "off", "name": "PowerOff", "label": "Off", "kind": "button"},
-       {"key": "bright_up", "name": "BrightnessUp", "label": "Dim +", "kind": "button", "class": "step"},
+       {"key": "toggle", "name": "PowerToggle", "label": "Toggle", "kind": "switch",
+        "class": "power_toggle"},
+       {"key": "on", "name": "PowerOn", "label": "On", "kind": "button", "class": "power_on"},
+       {"key": "off", "name": "PowerOff", "label": "Off", "kind": "button", "class": "power_off"},
+       {"key": "bright_up", "name": "BrightnessUp", "label": "Dim +", "kind": "button",
+        "class": "step"},
        {"key": "brightness", "name": "Brightness", "label": "Brightness", "kind": "slider",
-        "stateField": "level"}]},
+        "class": "action", "stateField": "level"}]},
     {"key": "area:living_room:run", "name": "Scenes Living room", "group": "scene",
      "area": "Living room", "state": false,
      "commands": [
@@ -3947,7 +3955,8 @@ always the whole catalog: what it does not list is no longer exported.
 - `devices`: 0 to 64 entries. An empty list takes every entry out of the export. One entry is one
   Hub device. The integration decides what a device is: one per entity, and for entities with a
   single "run" action and no state (`scene`, `script`, `button`) one per area holding one command
-  each. The Hub does not read entity ids, domains or service names.
+  each, keyed `area:<area id>:run`. Those without an area go to one device keyed
+  `area:none:run`. The Hub does not read entity ids, domains or service names.
 - `devices[].key`: stable identity of the entry, chosen by the integration (the entity's
   registry id, or a key of its own for a grouped device). 1 to 64 ASCII characters from letters,
   digits, `.`, `_`, `-`, `:`, compared with case. It never changes when the entity is renamed.
@@ -3971,8 +3980,12 @@ always the whole catalog: what it does not list is no longer exported.
   domain (`light`, `cover`, ...); 1 to 32 characters of the key set. `area`: the Home Assistant
   area name (1 to 63 bytes) or `null`.
 - `devices[].state`: `true` when the integration will report this device's state (12.5); the
-  device then has `stateSource` `ha`. `false` for grouped devices.
-- `devices[].commands`: 1 to 24 per device, in display order.
+  device then has `stateSource` `ha`. `false` for grouped devices. Until the integration sends
+  state reports (12.5, step 3 of the plan in #351), it sends `false` for every device; turning
+  them on later is one changed catalog.
+- `devices[].commands`: 1 to 24 per device, in display order. A grouped device has one command
+  per scene, script or button of its area; the integration's options flow refuses an area with
+  more than 24 of them, so a catalog never carries more than 24 commands for a grouped device.
   - `key`: stable identity of the command within its device (as `devices[].key`). Two commands of
     one device with one `key` are refused (`400`). The integration reads its meaning back from
     `deviceKey` and `commandKey` in `ha_command`.
@@ -3994,14 +4007,21 @@ always the whole catalog: what it does not list is no longer exported.
     `kind` is refused (`400`). A remote or UI that does not know a kind shows the command and
     does not send it.
   - `options`: required for `kind` `select` and refused for every other kind (`400`): a list of
-    1 to 16 distinct strings of 1 to 31 bytes.
+    1 to 16 distinct strings of 1 to 31 bytes. A media player's sources become the `options` of
+    one `select` command with class `input` and `stateField` `input`: the sources of 1 to 31
+    bytes without `<`, `>` or control characters, distinct, the first 16 in Home Assistant's
+    order. The others are left out; a media player with none left gets no such command.
   - `class` (optional): the command class of design section 6, as one of `power_on`,
     `power_off`, `power_toggle`, `input`, `wake`, `toggle`, `step`, `action`. Without it the class
     follows the name (section 6). The Hub uses the class, never the name alone, to choose a
     `HomeAssistant` device's power and input commands, so the integration sends
     `"class": "action"` for every command of a grouped device: a scene named "Power" is never a
-    power command. `step` makes a held key send the command again (at most every 300 ms); every
-    other class sends it once per press.
+    power command. `class` stays optional in the format, but the integration always sends it:
+    the class of design section 6 where the name has one (`PlayPause` is `toggle`, `VolumeUp`
+    is `step`), and where section 6 does not list the name, `step` for `BrightnessUp`,
+    `BrightnessDown`, `SpeedUp` and `SpeedDown` (they repeat while held) and `action` for
+    sliders, `Open`, `Close` and every scene, script and button. `step` makes a held key send
+    the command again (at most every 300 ms); every other class sends it once per press.
   - `stateField` (optional): which field of the device's state report (12.5) the control shows:
     `power` (default for `switch`), `muted`, `level` (default for `slider`), `volume`, `input`
     (for `select`). A control whose field is `null` or `unknown` is drawn without a state.
@@ -4048,12 +4068,20 @@ always the whole catalog: what it does not list is no longer exported.
   commands that are no longer referenced (12.3) is a change.
 - Refusals, with `ok: false`, `code` and `error`; nothing is stored:
   - `403`: the connection may not be the bridge (12.1);
-  - `409`: another instance is stored, or a catalog is being applied;
+  - `409` with a `reason`: `"instance"` when another instance is stored (the answer then also
+    carries the stored `instance` and `name`, as in 12.6), `"applying"` when a catalog is being
+    applied (12.1). A bridge tells the two apart by `reason`, not by the `error` text;
   - `400`: a rule above is broken (the error names the entry, the command and the field; name
     clashes are all listed in `clashes`);
   - `413`: `devices.json` would reach 1,000,000 bytes or more (3.6);
   - `429`: too soon after the last changed catalog (`retry_after`);
   - `500`: `devices.json` could not be written (flash full); the stored devices are kept.
+
+```json
+{"type": "ack", "action": "ha_catalog", "msgId": 6, "ok": false, "code": 409,
+ "reason": "instance", "instance": "8a0c5bd3e2c14b8f9d7e6a5b4c3d2e1f", "name": "Home",
+ "error": "Home Assistant instance Home (8a0c5bd3e2c14b8f9d7e6a5b4c3d2e1f) is stored"}
+```
 
 ### 12.3 Exported devices on the Hub
 
@@ -4157,9 +4185,20 @@ The integration answers each one, once, on the same connection:
 
 - `ok: true` means Home Assistant accepted the service call (it returned without an error). It
   does not mean the device reached the new state; that is what state reports are for.
-- The integration runs the commands of one device in the order received, one after the other,
-  and answers each within 1.5 s; a call still running then is answered `ok: false` "still
-  running" and allowed to finish.
+- The integration runs the commands of one device in the order received, one after the other.
+  A command waits at most 10 s for the device's previous one; after that it runs anyway, so one
+  call that hangs does not block every later press of that device.
+- It answers each command within 1.5 s of the command's arrival (not of the start of its call).
+  A call that has started and is still running then is answered `ok: false` "still running"
+  and allowed to finish. A `step` command that has not started within those 1.5 s (it waits
+  behind a slower call) is answered `ok: false`, `"error": "device busy"`, and is not run: the
+  Hub sends a held key's next tick as soon as the previous one is answered (**Held keys**,
+  below), so a tick run later could step after the release.
+- Error texts, for information: `value out of range`, `device <key> is not exported`,
+  `command <key> of <device name> is not exported`, `Entity <entity id> not found`,
+  `Entity <entity id> is unavailable`, `still running`, `device busy`, or Home Assistant's own
+  error message. The Hub logs them and passes them on (`502`, below), but matches none of them,
+  so the texts may change.
 - The Hub sends no `ack` for `ha_command_result` (the one action of section 10 without a reply).
   It takes results only from the bridge's connection; a result from any other connection, for an
   unknown `requestId`, or after the 2 s limit below is ignored (logged once).
@@ -4202,10 +4241,11 @@ on the main loop blocks at all:
   instead.
 - **Held keys.** `press` (or a tap) sends one `ha_command`. `hold` sends another one only for a
   `step` command, at most every 300 ms, and only when the previous `ha_command` of that held key
-  has its result (or its 2 s are over): a hold tick while one is pending is skipped. So a held
-  key has at most one command in flight, a slow device steps as fast as it answers, and nothing
-  is queued that could keep stepping after the release. `release` sends nothing. The 90 ms
-  duplicate filter of `hw_action.c` applies as to any other command.
+  has its result (or its 2 s are over; "still running" and "device busy" are results): a hold
+  tick while one is pending is skipped. So a held key has at most one command in flight, a slow
+  device steps as fast as it answers, and nothing is queued that could keep stepping after the
+  release. `release` sends nothing. The 90 ms duplicate filter of `hw_action.c` applies as to
+  any other command.
 - **Remote keys and screen buttons** are sent and the remote moves on. A failure is logged by
   `hub_daemon` (one line: device, command, origin, the integration's error) and, until the
   command event of design section 9 exists (roadmap 3.7), shows nowhere else.
@@ -4231,7 +4271,8 @@ in short: one report for all devices, changes coalesced over 2 s, a heartbeat at
   within that time keeps its devices' state.
 - `device_state` and `stateSource` do not exist on main yet (design section 13, step 2). Until a
   Hub announces the capability `device_state`, `state` is stored and `stateSource` shown, but no
-  report is accepted and the UIs show no state.
+  report is accepted and the UIs show no state. The integration sends `state: false` for every
+  device until it sends reports (12.2).
 
 ### 12.6 Bridge status and forgetting the instance
 
@@ -4262,6 +4303,11 @@ closes the bridge's connection if there is one, and treats every `HomeAssistant`
 entry that left the export (12.3): those nothing refers to are removed at once, the others stay
 with `exported: false` until their references are gone. The next instance to send a catalog
 takes the place. Answer: `{"ok": true, "removed": 9, "kept": 3}`.
+
+An instance refused because another one was stored (`409`, `"reason": "instance"`) learns that
+the place is free from the `ha_bridge` event the forget sends, whose `instance` is `null`; the
+integration then sends its catalog again. A forget does not reset the 5 s rule of 12.1: that
+catalog may still be answered `429`, and is sent again after `retry_after`.
 
 ### 12.7 Sections to change when this is implemented
 
