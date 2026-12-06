@@ -720,6 +720,8 @@ export class HarmonyAppPlugins extends HarmonyAppHubsNetwork {
         ? plug.device_definition.config_fields.filter(f => f && f.key) : null;
       if (!fields || fields.length === 0) return '';
       const cfgPrefix = idx === 0 ? 'plug_cfg_' : `plug_cfg_${plug.id}__`;
+      // each card has its own pairing status line; its button names it (data-status-id)
+      const statusId = idx === 0 ? 'new_plug_pair_status' : `new_plug_pair_status_${escapeHtml(plug.id)}`;
       const displayName = plug.device_definition?.display_name || plug.name || plug.id;
       const pairingDef = plug.manifest?.pairing || plug.pairing;
       const hasPairing = !!pairingDef?.supported;
@@ -733,9 +735,9 @@ export class HarmonyAppPlugins extends HarmonyAppHubsNetwork {
             <div style="margin-top: 10px; padding: 10px; background: rgba(59, 130, 246, 0.08); border: 1px solid rgba(59, 130, 246, 0.25); border-radius: 6px; display: flex; justify-content: space-between; align-items: center; gap: 8px;">
               <div>
                 <div style="font-weight: 600; font-size: 12px; color: var(--text-main);">${escapeHtml(pairingDef.title || t('plg_device_pairing'))}</div>
-                <div class="muted mini" id="${idx === 0 ? 'new_plug_pair_status' : `new_plug_pair_status_${escapeHtml(plug.id)}`}">${escapeHtml(pairingDef.description || tf('plg_pairing_required', { name: displayName }))}</div>
+                <div class="muted mini" id="${statusId}">${escapeHtml(pairingDef.description || tf('plg_pairing_required', { name: displayName }))}</div>
               </div>
-              <button type="button" class="btn btn-xs btn-primary btn-trigger-plug-pair" data-plugin-id="${escapeHtml(plug.id)}" data-input-id="${escapeHtml(cfgPrefix)}host" data-prefix="${escapeHtml(cfgPrefix)}">
+              <button type="button" class="btn btn-xs btn-primary btn-trigger-plug-pair" data-plugin-id="${escapeHtml(plug.id)}" data-input-id="${escapeHtml(cfgPrefix)}host" data-prefix="${escapeHtml(cfgPrefix)}" data-status-id="${statusId}">
                 🔗 ${escapeHtml(pairingDef.button_label || t('plg_pair_device'))}
               </button>
             </div>
@@ -757,16 +759,17 @@ export class HarmonyAppPlugins extends HarmonyAppHubsNetwork {
         const pId = btn.getAttribute('data-plugin-id');
         const inpId = btn.getAttribute('data-input-id');
         const prefix = btn.getAttribute('data-prefix') || 'plug_cfg_';
+        const statusId = btn.getAttribute('data-status-id') || 'new_plug_pair_status';
         const plug = (this.installedPlugins || []).find(p => p.id === pId);
         const pairingDef = plug?.manifest?.pairing || plug?.pairing;
         if (pairingDef?.type === 'listen' || pairingDef?.type === 'confirm') {
           const host = pairingDef.type === 'confirm' ? (document.getElementById(inpId)?.value || '').trim() : '';
-          this.runListenPairing(pId, prefix, 'new_plug_pair_status', btn, pairingDef.timeout_s,
+          this.runListenPairing(pId, prefix, statusId, btn, pairingDef.timeout_s,
             pairingDef.type === 'confirm', host);
           return;
         }
         const hostVal = document.getElementById(inpId)?.value || '';
-        this.openPluginPairingModal(pId, hostVal);
+        this.openPluginPairingModal(pId, hostVal, statusId);
       });
     });
   }
@@ -834,6 +837,7 @@ export class HarmonyAppPlugins extends HarmonyAppHubsNetwork {
       }
       if (!fields || fields.length === 0) return '';
       const cfgPrefix = isPrimary ? 'edit_plug_cfg_' : `edit_plug_cfg_${p.id}__`;
+      const statusId = isPrimary ? 'edit_plug_pair_status' : `edit_plug_pair_status_${escapeHtml(p.id)}`;
       const displayName = p.device_definition?.display_name || p.name || p.id;
       const pairingDef = p.manifest?.pairing || p.pairing;
       const hasPairing = !!pairingDef?.supported;
@@ -855,9 +859,9 @@ export class HarmonyAppPlugins extends HarmonyAppHubsNetwork {
             <div style="margin-top: 10px; padding: 10px; background: rgba(59, 130, 246, 0.08); border: 1px solid rgba(59, 130, 246, 0.25); border-radius: 6px; display: flex; justify-content: space-between; align-items: center; gap: 8px;">
               <div>
                 <div style="font-weight: 600; font-size: 12px; color: var(--text-main);">${escapeHtml(pairingDef.title || t('plg_device_pairing'))}</div>
-                <div class="muted mini" id="${isPrimary ? 'edit_plug_pair_status' : `edit_plug_pair_status_${escapeHtml(p.id)}`}">${escapeHtml(pairingDef.description || tf('plg_pairing_required', { name: displayName }))}</div>
+                <div class="muted mini" id="${statusId}">${escapeHtml(pairingDef.description || tf('plg_pairing_required', { name: displayName }))}</div>
               </div>
-              <button type="button" class="btn btn-xs btn-primary btn-trigger-plug-pair" data-plugin-id="${escapeHtml(p.id)}" data-input-id="${escapeHtml(cfgPrefix)}host" data-prefix="${escapeHtml(cfgPrefix)}">
+              <button type="button" class="btn btn-xs btn-primary btn-trigger-plug-pair" data-plugin-id="${escapeHtml(p.id)}" data-input-id="${escapeHtml(cfgPrefix)}host" data-prefix="${escapeHtml(cfgPrefix)}" data-status-id="${statusId}">
                 🔗 ${escapeHtml(pairingDef.button_label || t('plg_pair_device'))}
               </button>
             </div>
@@ -880,16 +884,17 @@ export class HarmonyAppPlugins extends HarmonyAppHubsNetwork {
         const pId = btn.getAttribute('data-plugin-id');
         const inpId = btn.getAttribute('data-input-id');
         const prefix = btn.getAttribute('data-prefix') || 'edit_plug_cfg_';
+        const statusId = btn.getAttribute('data-status-id') || 'edit_plug_pair_status';
         const pObj = (this.installedPlugins || []).find(p => p.id === pId);
         const pairingDef = pObj?.manifest?.pairing || pObj?.pairing;
         if (pairingDef?.type === 'listen' || pairingDef?.type === 'confirm') {
           const host = pairingDef.type === 'confirm' ? (document.getElementById(inpId)?.value || '').trim() : '';
-          this.runListenPairing(pId, prefix, 'edit_plug_pair_status', btn, pairingDef.timeout_s,
+          this.runListenPairing(pId, prefix, statusId, btn, pairingDef.timeout_s,
             pairingDef.type === 'confirm', host);
           return;
         }
         const hostVal = document.getElementById(inpId)?.value || '';
-        this.openPluginPairingModal(pId, hostVal);
+        this.openPluginPairingModal(pId, hostVal, statusId);
       });
     });
   }
@@ -947,7 +952,9 @@ export class HarmonyAppPlugins extends HarmonyAppHubsNetwork {
     }
   }
 
-  openPluginPairingModal(pluginId, initialHost = '') {
+  // statusId: the pairing status line of the card that opened the dialog; without it (the
+  // marketplace) both primary lines are updated
+  openPluginPairingModal(pluginId, initialHost = '', statusId = '') {
     const plug = (this.installedPlugins || []).find(p => p.id === pluginId);
     const dispName = plug?.device_definition?.display_name || plug?.name || pluginId;
     const pairingDef = plug?.manifest?.pairing || plug?.pairing || {};
@@ -1078,7 +1085,7 @@ export class HarmonyAppPlugins extends HarmonyAppHubsNetwork {
           modal.querySelector('#pairStep3').style.display = 'block';
           showToast(t('plg_paired_toast'), 'success');
 
-          ['edit_plug_pair_status', 'new_plug_pair_status'].forEach(id => {
+          (modal._statusId ? [modal._statusId] : ['edit_plug_pair_status', 'new_plug_pair_status']).forEach(id => {
             const el = document.getElementById(id);
             if (el) el.innerHTML = `<span style="color: var(--success); font-weight: 600;">${tfHtml('plg_paired_with', { host })}</span>`;
           });
@@ -1104,6 +1111,7 @@ export class HarmonyAppPlugins extends HarmonyAppHubsNetwork {
     }
 
     modal._currentPluginId = pluginId;
+    modal._statusId = statusId;
     modal._expectedPinLength = pinLen;
     modal.querySelector('#pairModalTitle').textContent = titleText;
     modal.querySelector('#pairModalInstructions').textContent = descText;

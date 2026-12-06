@@ -359,5 +359,41 @@ await t.check('device edit box prefill and save keeps all plugins of a multi-plu
   assert.deepEqual(savedPlugins, { kodi: { host: '10.0.0.10' }, plex: { token: 'xyz' }, nocards: { enabled: true } });
 });
 
+await t.check('each plugin card\'s pair button names its own status line (edit box and new device)', async () => {
+  const { HarmonyAppPlugins } = await import('../android-app/src/app/app_plugins.js');
+  const app = Object.create(HarmonyAppPlugins.prototype);
+  const pairing = { supported: true, type: 'listen', timeout_s: 30 };
+  app.installedPlugins = [
+    { id: 'kodi', name: 'Kodi', pairing, device_definition: { display_name: 'Kodi', config_fields: [{ key: 'host', type: 'string', default: '' }] } },
+    { id: 'plex', name: 'Plex', pairing, device_definition: { display_name: 'Plex', config_fields: [{ key: 'token', type: 'string', default: '' }] } }
+  ];
+  app.fetchInstalledPluginsOnce = () => {};
+  app.updateDeviceStudioPluginTypes = () => {};
+  app.getPluginForType = HarmonyAppPlugins.prototype.getPluginForType;
+  // the status line ids of the rendered cards, and the status line each pair button names
+  const pairs = html => ({
+    statusIds: [...html.matchAll(/class="muted mini" id="([^"]+)"/g)].map(m => m[1]),
+    named: [...html.matchAll(/btn-trigger-plug-pair" data-plugin-id="([^"]+)"[^>]*?(?:data-status-id="([^"]*)")?>/g)]
+      .map(m => ({ plugin: m[1], status: m[2] || null }))
+  });
+  const wrapEl = id => {
+    let el = document.getElementById(id);
+    if (!el) { el = document.createElement('div'); el.setAttribute('id', id); body.appendChild(el); }
+    return el;
+  };
+
+  const edit = wrapEl('editDevPluginConfigWrap');
+  app.handleEditDeviceTypeChanged('plugin:kodi', { plugin: 'kodi', plugins: { kodi: {}, plex: {} } });
+  const e = pairs(edit.innerHTML);
+  assert.deepEqual(e.statusIds, ['edit_plug_pair_status', 'edit_plug_pair_status_plex']);
+  assert.deepEqual(e.named, [{ plugin: 'kodi', status: 'edit_plug_pair_status' }, { plugin: 'plex', status: 'edit_plug_pair_status_plex' }]);
+
+  const nw = wrapEl('newDevicePluginConfigWrap');
+  app.handleDeviceTypeChanged('Combined', true, ['kodi', 'plex']);
+  const n = pairs(nw.innerHTML);
+  assert.deepEqual(n.statusIds, ['new_plug_pair_status', 'new_plug_pair_status_plex']);
+  assert.deepEqual(n.named, [{ plugin: 'kodi', status: 'new_plug_pair_status' }, { plugin: 'plex', status: 'new_plug_pair_status_plex' }]);
+});
+
 console.warn = quietWarn;
 t.finish();
