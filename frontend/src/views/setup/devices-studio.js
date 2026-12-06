@@ -385,6 +385,53 @@ export function createView() {
     container.appendChild(header);
     container.appendChild(iconCard);
     container.appendChild(visibilityCard);
+    if (dev.type === 'IR') {
+      const deviceType = h('select', { className: 'form-select', 'aria-label': 'IR transmitter' });
+      const status = h('div', { className: 'text-dim mini', role: 'status' });
+      const current = handsetIrValue(dev);
+      deviceType.innerHTML = '<option value="IR">Hub IR</option>';
+      if (dev.irRemoteSlot > 0) deviceType.innerHTML += `<option value="handset:${dev.irRemoteSlot}:${dev.irRemoteId}" selected>Paired handset — slot ${dev.irRemoteSlot}</option>`;
+      const slot = h('select', { className: 'form-select', 'aria-label': 'Paired handset slot' }, [h('option', { value: 'IR', text: 'Hub IR' })]);
+      deviceType.replaceWith(slot);
+      api.getRfStatus().then(rf => {
+        (rf?.slots || []).filter(r => r.active && r.has_screen && /^[A-Za-z0-9_-]{1,31}$/.test(r.remote_id || '')).forEach(r => slot.appendChild(h('option', { value: `handset:${r.slot}:${r.remote_id}`, text: `Slot ${r.slot} — ${r.model_name || r.name}` })));
+        slot.value = dev.irRemoteSlot > 0 ? `handset:${dev.irRemoteSlot}:${dev.irRemoteId}` : 'IR';
+      }).catch(() => { status.textContent = 'Could not load handset slots.'; });
+      slot.onchange = async () => {
+        const previous = dev.irRemoteSlot > 0 ? `handset:${dev.irRemoteSlot}:${dev.irRemoteId}` : 'IR';
+        slot.disabled = true;
+        try {
+          const rf = await api.getRfStatus();
+          const choices = (rf?.slots || []).filter(r => r.active && r.has_screen && /^[A-Za-z0-9_-]{1,31}$/.test(r.remote_id || '')).map(r => ({ value: `handset:${r.slot}:${r.remote_id}` }));
+          const match = /^handset:([1-6]):([A-Za-z0-9_-]{1,31})$/.exec(slot.value);
+          const target = slot.value === 'IR' ? { irRemoteSlot: 0, irRemoteId: '', touchLocalIr: false } : (match && choices.some(c => c.value === slot.value) ? { irRemoteSlot: Number(match[1]), irRemoteId: match[2], touchLocalIr: true } : null);
+          if (!target) throw new Error('That handset is no longer paired in this slot.');
+          await api.saveDeviceDetails({ id: dev.id, ...target });
+          Object.assign(dev, target); status.textContent = 'Saved. Sync this device to the selected handset over USB.';
+        } catch (e) { slot.value = previous; toast.error(e.message); }
+        finally { slot.disabled = false; }
+      };
+      deviceType.onchange = async () => {
+        const previous = handsetIrValue(dev);
+        deviceType.disabled = true;
+        try {
+          const fresh = deviceType.value === 'IR' ? [] : handsetIrChoices(await api.getRfStatus());
+          const target = handsetIrTarget(deviceType.value, fresh);
+          await api.saveDeviceDetails({ id: dev.id, ...target });
+          Object.assign(dev, target);
+          status.textContent = 'Saved. Sync this device to the selected handset over USB.';
+        } catch (e) {
+          deviceType.value = previous;
+          toast.error(e.message);
+        } finally {
+          deviceType.disabled = false;
+        }
+      };
+      container.appendChild(h('div', { className: 'card' }, [
+        h('label', { className: 'form-label' }, ['IR transmitter', deviceType]), status,
+        h('p', { className: 'text-dim', text: 'Choose a compatible paired handset slot. Sync this device over USB. Activities, physical buttons and web commands still use the hub.' }),
+      ]));
+    }
     if (pluginCard) {
       container.appendChild(pluginCard);
     } else {
@@ -470,6 +517,10 @@ export function createView() {
         text: t('device_type_plugin_option', '🧩 {name} (Plugin)', { name: p.device_definition.display_name || p.name })
       }))
     ]);
+    let handsetChoices = [];
+    try { handsetChoices = handsetIrChoices(await api.getRfStatus()); }
+    catch (_) { /* Hub IR remains available; paired slots are loaded again on selection. */ }
+    handsetChoices.forEach(o => typeSelect.appendChild(h('option', { value: o.value, text: o.label, disabled: o.disabled })));
 
     const portSelect = h('select', { className: 'form-select' }, [
       h('option', { value: 7, text: t('ir_port_all', 'All IR Ports (7)') }),
@@ -488,8 +539,8 @@ export function createView() {
 
     function updateTypeVisibility() {
       const selectedType = typeSelect.value;
-      if (selectedType === 'IR') {
-        portGroup.style.display = 'flex';
+      if (selectedType === 'IR' || selectedType === 'touch-ir') {
+        portGroup.style.display = selectedType === 'IR' ? 'flex' : 'none';
         dynamicConfigContainer.style.display = 'none';
         dynamicConfigContainer.innerHTML = '';
       } else {
@@ -547,13 +598,17 @@ export function createView() {
             }
             try {
               const selectedType = typeSelect.value;
-              if (selectedType === 'IR') {
+              if (selectedType === 'IR' || selectedType.startsWith('handset:')) {
+                let fresh = [];
+                if (selectedType !== 'IR') fresh = handsetIrChoices(await api.getRfStatus());
+                const target = handsetIrTarget(selectedType, fresh);
                 await api.saveNewDevice({
                   name,
                   manufacturer: mfgInput.value.trim(),
                   model: modelInput.value.trim(),
                   controlPort: Number(portSelect.value) || 7,
                   type: 'IR',
+                  ...target,
                 });
               } else {
                 const plugId = selectedType.replace('plugin:', '');

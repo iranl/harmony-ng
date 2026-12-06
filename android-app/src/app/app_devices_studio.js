@@ -1,4 +1,5 @@
 import { HarmonyClient } from '../api.js';
+import { handsetIrChoices, handsetIrValue, handsetIrTarget } from '../handset_ir.js';
 import { getSavedHubs, saveHub, deleteHub, getActiveHub, setActiveHubId } from '../storage.js';
 import { RemoteEngine } from '../remote-engine.js';
 import {
@@ -229,7 +230,6 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
       }
     });
     this.updateStudioDeviceView();
-
     if (window.innerWidth <= 768) {
       const activeBtn = document.querySelector('#irStudioMobileNav .segmented-btn.active');
       const tab = activeBtn ? activeBtn.getAttribute('data-ir-tab') : 'cmds';
@@ -331,8 +331,15 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
      * sanitizer (a type list hid the blaster row of an IR device of another type on a redraw) */
     const isIr = !isPlugin && !isBt && !isMqtt && !this.isNetDevice(dev);
 
-    const blasterBox = document.getElementById('curDevBlasterBox');
-    if (blasterBox) blasterBox.style.display = isIr ? 'flex' : 'none';
+    const touchIrBox = document.getElementById('curDevTouchIrBox');
+    const touchIrSelect = document.getElementById('curDevTouchIrSelect');
+    if (touchIrBox) touchIrBox.style.display = isIr && !dev.combined ? 'block' : 'none';
+    if (touchIrSelect) {
+      touchIrSelect.onchange = () => this.saveTouchIrChoice(fullDev, touchIrSelect);
+      if (touchIrBox.style.display !== 'none') this.refreshHandsetIrChoices(fullDev, touchIrSelect);
+    }
+
+    this.updateIrBlasterAssignment(dev, isIr);
 
     const devEditBtBox = document.getElementById('devEditBtReconnectBox');
     if (devEditBtBox) devEditBtBox.style.display = isBt ? 'block' : 'none';
@@ -734,9 +741,94 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
     modal.style.display = 'flex';
   }
 
+  async refreshHandsetIrChoices(dev, select) {
+    const request = this._irChoiceRequest = (this._irChoiceRequest || 0) + 1;
+    select.disabled = true;
+    const status = document.getElementById('curDevTouchIrStatus');
+    if (status) status.textContent = 'Loading paired handsets…';
+    let failed = false;
+    let choices = [];
+    try { choices = handsetIrChoices(await this.client.getRfStatus()); }
+    catch (_) { failed = true; }
+    if (request !== this._irChoiceRequest || (dev && String(this.selectedIrDeviceId) !== String(dev.id))) return;
+    this._irHandsetChoices = choices;
+    const value = handsetIrValue(dev || {});
+    const options = [{ value: 'IR', label: 'Hub IR' }, ...choices];
+    if (!options.some(o => o.value === value)) options.push({
+      value, disabled: true,
+      label: `Saved handset (slot ${dev?.irRemoteSlot}) unavailable`,
+    });
+    select.innerHTML = options.map(o => `<option value="${escapeHtml(o.value)}"${o.disabled ? ' disabled' : ''}>${escapeHtml(o.label)}</option>`).join('');
+    select.value = value;
+    select.disabled = false;
+    if (status) status.textContent = failed ? 'Could not load handset slots. Saved routing is unchanged.' : '';
+    const newType = document.getElementById('newDeviceType');
+    if (newType) {
+      let group = document.getElementById('newDeviceHandsetGroup');
+      if (!group) {
+        group = document.createElement('optgroup');
+        group.id = 'newDeviceHandsetGroup'; group.label = 'Handset IR'; newType.appendChild(group);
+      }
+      group.innerHTML = choices.map(o => `<option value="${escapeHtml(o.value)}"${o.disabled ? ' disabled' : ''}>${escapeHtml(o.label)}</option>`).join('');
+    }
+  }
+
+  updateIrBlasterAssignment(dev, isIr) {
+    const box = document.getElementById('curDevBlasterBox');
+    const label = document.getElementById('curDevBlasterLabel');
+    const portSelect = document.getElementById('curDevPortSelect');
+    const handsetValue = document.getElementById('curDevHandsetIrValue');
+    const slot = Number(dev?.irRemoteSlot);
+    const usesHandsetIr = isIr && dev?.touchLocalIr === true && Number.isInteger(slot) && slot >= 1 && slot <= 6;
+    if (box) {
+      box.style.display = isIr ? 'flex' : 'none';
+      box.dataset.irRoute = usesHandsetIr ? 'handset' : 'hub';
+    }
+    if (label) {
+      if (usesHandsetIr) {
+        label.removeAttribute('data-i18n');
+        label.textContent = 'IR sender:';
+      } else {
+        label.setAttribute('data-i18n', 'blaster_assignment');
+        label.textContent = t('blaster_assignment');
+      }
+    }
+    if (portSelect) {
+      portSelect.style.display = usesHandsetIr ? 'none' : '';
+      portSelect.disabled = usesHandsetIr;
+    }
+    if (handsetValue) {
+      handsetValue.style.display = usesHandsetIr ? 'inline' : 'none';
+      handsetValue.textContent = usesHandsetIr ? `Harmony handset — slot ${slot}` : '';
+    }
+  }
+
+  async saveTouchIrChoice(dev, select) {
+    const status = document.getElementById('curDevTouchIrStatus');
+    const previous = handsetIrValue(dev);
+    select.disabled = true;
+    if (status) status.textContent = 'Saving…';
+    try {
+      // Re-read slots at save time: a handset can be replaced while the form is open.
+      const choices = select.value === 'IR' ? [] : handsetIrChoices(await this.client.getRfStatus());
+      const target = handsetIrTarget(select.value, choices);
+      const result = await this.client.saveDeviceDetails({ deviceId: dev.id, ...target });
+      if (result?.ok === false) throw new Error(result.error || 'Could not save IR device type');
+      Object.assign(dev, target);
+      this.updateIrBlasterAssignment(dev, true);
+      if (status) status.textContent = 'Saved. Sync the IR profile over USB to apply.';
+    } catch (error) {
+      select.value = previous;
+      if (status) status.textContent = error.message;
+    } finally {
+      select.disabled = false;
+    }
+  }
+
   async submitNewDeviceProfile() {
     const name = document.getElementById('newDeviceName')?.value.trim();
-    const type = document.getElementById('newDeviceType')?.value || 'IR';
+    const selectedType = document.getElementById('newDeviceType')?.value || 'IR';
+    const type = selectedType === 'IR' || selectedType.startsWith('handset:') ? 'IR' : selectedType;
     const manufacturer = document.getElementById('newDeviceManufacturer')?.value.trim();
     const model = document.getElementById('newDeviceModel')?.value.trim();
     const status = document.getElementById('profileStatus');
@@ -771,6 +863,10 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
         model: effectiveModel || 'Generic',
         icon
       };
+      if (type === 'IR') {
+        const choices = selectedType === 'IR' ? [] : handsetIrChoices(await this.client.getRfStatus());
+        Object.assign(devPayload, handsetIrTarget(selectedType, choices));
+      }
 
       if (isPlugin) {
         devPayload.type = type;

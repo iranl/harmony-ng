@@ -3,6 +3,7 @@
 #include "remote_config.h"
 #include "remote_rf.h"
 #include "remote_ui_scroll.h"
+#include "remote_local_ir.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -152,7 +153,9 @@ void device_browser_activate(int n) {
         return;
     }
     const rf_dev_cmd_t *c = browser_cmd(n);
-    if (!c || g_rf_fd < 0) return;
+    if (!c || g_browse_dev >= g_rf_device_count) return;
+    if (local_ir_device_command(g_rf_devices[g_browse_dev].id, c->name)) return;
+    if (g_rf_fd < 0) return;
     uint8_t payload[25] = {0};
     memcpy(payload, g_rf_devices[g_browse_dev].id, strnlen(g_rf_devices[g_browse_dev].id, 4));
     payload[4] = c->cmd_idx;

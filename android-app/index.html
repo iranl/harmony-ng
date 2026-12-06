@@ -1298,9 +1298,17 @@
               </div>
 
               <!-- IR Blaster Assignment (IR Devices Only) -->
+              <div id="curDevTouchIrBox" style="display: none; margin-top: 10px;">
+                <label for="curDevTouchIrSelect">IR transmitter</label>
+                <select id="curDevTouchIrSelect" class="form-control">
+                  <option value="IR">Hub IR</option>
+                </select>
+                <div class="mini muted">Choose a paired handset slot. Sync the IR profile over USB to apply it to that handset's Devices browser. Only handsets with a tested local IR sender can transmit. Activities, physical buttons and web commands still use the hub.</div>
+                <div id="curDevTouchIrStatus" class="mini" role="status"></div>
+              </div>
               <div id="curDevBlasterBox"
                 style="display: none; align-items: center; justify-content: space-between; margin-top: 10px; border-top: 1px dotted var(--border); padding-top: 8px;">
-                <span class="muted mini" data-i18n="blaster_assignment">Blaster Assignment:</span>
+                <span id="curDevBlasterLabel" class="muted mini" data-i18n="blaster_assignment">Blaster Assignment:</span>
                 <select id="curDevPortSelect" class="form-control form-control-sm"
                   style="width: auto; padding: 2px 8px; font-size: 11px;">
                   <option value="0" data-i18n="no_blasters">No Blasters / Disabled (Virtual, MQTT, BT)</option>
@@ -1312,6 +1320,7 @@
                   <option value="6" data-i18n="hub_plus_blaster_2">Hub + Precision Blaster 2</option>
                   <option value="3" data-i18n="blaster_1_plus_2">Precision Blaster 1 + 2</option>
                 </select>
+                <span id="curDevHandsetIrValue" class="muted mini" style="display: none;"></span>
               </div>
 
               <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 8px;">

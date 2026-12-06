@@ -32,6 +32,47 @@
 #include <linux/fb.h>
 #include <linux/input.h>
 
+#define LOCAL_MUTE_DIR "/data/local-ir"
+static pthread_mutex_t local_mute_lock = PTHREAD_MUTEX_INITIALIZER;
+static bool local_mute_busy;
+
+static void *send_local_mute(void *unused) {
+    (void)unused;
+    int status = system(LOCAL_MUTE_DIR "/send < " LOCAL_MUTE_DIR "/samsung-mute.bin");
+    if (status != 0) fprintf(stderr, "Local IR Mute failed (status=%d)\n", status);
+    pthread_mutex_lock(&local_mute_lock);
+    local_mute_busy = false;
+    pthread_mutex_unlock(&local_mute_lock);
+    return NULL;
+}
+
+static bool handle_local_mute(const struct input_event *event) {
+    static bool local_press;
+    if (event->code != KEY_MUTE) return false;
+    if (event->value != 1) {
+        bool consumed = local_press;
+        if (event->value == 0) local_press = false;
+        return consumed;
+    }
+
+    local_press = false;
+    if (access(LOCAL_MUTE_DIR "/enable-samsung-mute", F_OK) != 0 ||
+        access(LOCAL_MUTE_DIR "/send", X_OK) != 0 ||
+        access(LOCAL_MUTE_DIR "/samsung-mute.bin", R_OK) != 0) return false;
+
+    pthread_mutex_lock(&local_mute_lock);
+    local_press = true;
+    if (!local_mute_busy) {
+        pthread_t worker;
+        local_mute_busy = true;
+        int error = pthread_create(&worker, NULL, send_local_mute, NULL);
+        if (error == 0) pthread_detach(worker);
+        else local_mute_busy = local_press = false;
+    }
+    pthread_mutex_unlock(&local_mute_lock);
+    return local_press;
+}
+
 /* The crash handler runs on the faulting thread, often inside malloc or stdio after a heap
  * corruption: it may only use calls that are async-signal-safe (open, read, write, close, time,
  * clock_gettime). A stdio or localtime call would wait for a lock that thread already holds, the
@@ -814,6 +855,8 @@ int main(int argc, char **argv) {
                     }
 
                     if (g_is_switching_activity || g_is_syncing_config || g_is_ota_updating) continue;
+
+                    if (handle_local_mute(&ev)) continue;
 
                     if (ev.value == 1 && (ui_charging_page_dismiss() || ui_key_hint_dismiss())) {
                         key_set_swallowed(ev.code, true);
