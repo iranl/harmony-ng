@@ -622,8 +622,17 @@ int http_api_network_handle(int client_fd, const char *method, const char *clean
             cJSON *p_dns = cJSON_GetObjectItemCaseSensitive(params, "eth_dns");
             cJSON *p_usb = cJSON_GetObjectItemCaseSensitive(params, "usb_wifi_setup");
 
+            int is_pro = (access("/usr/bin/network_switch.sh", F_OK) == 0 || access("/sys/class/net/ethsw", F_OK) == 0);
+            if (!is_pro) {
+                FILE *sf = fopen(config_store_path("skin"), "r");
+                if (sf) {
+                    char sbuf[16] = {0};
+                    if (fgets(sbuf, sizeof(sbuf), sf) && strstr(sbuf, "115")) is_pro = 1;
+                    fclose(sf);
+                }
+            }
             int eth_en = 1;
-            if (p_en && !net_is_onboard_eth_device("eth1")) {
+            if (p_en && !is_pro) {
                 if (cJSON_IsBool(p_en)) eth_en = cJSON_IsTrue(p_en);
                 else if (cJSON_IsNumber(p_en)) eth_en = (p_en->valueint != 0);
                 else if (cJSON_IsString(p_en)) eth_en = (strcmp(p_en->valuestring, "0") != 0 && strcasecmp(p_en->valuestring, "false") != 0);

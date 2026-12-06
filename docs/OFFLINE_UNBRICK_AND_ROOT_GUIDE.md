@@ -194,7 +194,7 @@ Stock U-Boot prints `Hit any key to stop autoboot: 0` (`bootdelay=0` on Pro 2400
 
    **Linux 6.18 system:** its kernel ignores `init=` (its init always runs the boot script, and
    Bluetooth then takes the serial port). Ask the boot script to keep the serial console for this
-   boot instead; the system starts as usual, with a root shell on the serial port and Bluetooth off:
+   boot instead; the system starts as usual, with a root shell on the serial port and Bluetooth + RF (`harmony_cc2544`) off:
    ```text
    setenv bootargs console=ttyATH0,115200 harmony.serial=1
    bootm 0x9f010000

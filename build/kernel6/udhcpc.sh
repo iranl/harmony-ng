@@ -6,6 +6,7 @@ case "$1" in
         ;;
     bound|renew)
         ifconfig "$interface" "$ip" netmask "${subnet:-255.255.255.0}" up
+        echo "${subnet:-255.255.255.0}" > "/tmp/udhcpc.${interface}.mask" 2>/dev/null || true
         if [ -n "$router" ]; then
             while route del default dev "$interface" 2>/dev/null; do :; done
             for r in $router; do

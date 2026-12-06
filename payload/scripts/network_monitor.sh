@@ -67,7 +67,7 @@ run_monitor() {
           *)
             target_ip="${ETH_IP:-$canonical_ip}"
             if [ -n "$target_ip" ]; then
-              migrate_to_ethernet "$cur_eth" "$target_ip" "${ETH_NETMASK:-255.255.255.0}" "$ETH_GATEWAY"
+              migrate_to_ethernet "$cur_eth" "$target_ip" "$(effective_netmask "$cur_eth")" "$ETH_GATEWAY"
             else
               # Pure DHCP mode
               udhcpc -i "$cur_eth" -p /var/run/udhcpc.$cur_eth.pid -b -t 5 -T 3 >> "$LOG" 2>&1
@@ -93,7 +93,7 @@ run_monitor() {
           "$cur_eth:ethernet:"*)
             target_ip="${ETH_IP:-$canonical_ip}"
             if [ -n "$target_ip" ]; then
-              migrate_to_wifi "$cur_eth" "$target_ip" "${ETH_NETMASK:-255.255.255.0}" "$ETH_GATEWAY"
+              migrate_to_wifi "$cur_eth" "$target_ip" "$(effective_netmask "$cur_eth")" "$ETH_GATEWAY"
             else
               ensure_wifi
               echo "ath0:wifi-fallback:" > "$STATE_FILE"
@@ -106,7 +106,7 @@ run_monitor() {
               cur_wifi_ip=$(ifconfig ath0 2>/dev/null | grep 'inet addr' | awk -F: '{print $2}' | awk '{print $1}')
               if [ "$cur_wifi_ip" != "$target_ip" ]; then
                 log "Ethernet carrier 0: migrating ath0 ($cur_wifi_ip) to fallback IP $target_ip..."
-                migrate_to_wifi "$cur_eth" "$target_ip" "${ETH_NETMASK:-255.255.255.0}" "$ETH_GATEWAY"
+                migrate_to_wifi "$cur_eth" "$target_ip" "$(effective_netmask "$cur_eth")" "$ETH_GATEWAY"
               fi
             fi
             # Wi-Fi active: verify default gateway route is present

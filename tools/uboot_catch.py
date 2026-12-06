@@ -20,7 +20,10 @@ PROMPT = b"ar7240>"
 
 
 def catch_uboot(port: str, baud: int = 115200, timeout_s: float = 60.0) -> bool:
-    import serial  # pyserial
+    try:
+        import serial  # pyserial
+    except ImportError:
+        sys.exit("[-] pyserial is required (install with: pip install pyserial)")
 
     ser = serial.Serial(port, baud, timeout=0.01, write_timeout=0.05)
     buf = b""

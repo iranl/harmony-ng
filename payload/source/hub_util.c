@@ -496,10 +496,69 @@ out:
     return rc;
 }
 
-/* hub_util mfg <skin|unitid|set-root-pw> */
+/* Set or clear root's password field in /etc/passwd atomically, writing only when it changes. */
+static int update_root_passwd(const char *new_hash) {
+    FILE *in = fopen("/etc/passwd", "r");
+    if (!in) { perror("/etc/passwd"); return 1; }
+    char out_buf[8192];
+    size_t out_len = 0;
+    char line[512];
+    int found = 0;
+    int changed = 0;
+    size_t hlen = strlen(new_hash);
+    while (fgets(line, sizeof(line), in)) {
+        if (strncmp(line, "root:", 5) == 0) {
+            const char *rest = strchr(line + 5, ':');
+            if (rest) {
+                found = 1;
+                size_t cur_len = (size_t)(rest - (line + 5));
+                if (cur_len == hlen && memcmp(line + 5, new_hash, hlen) == 0) {
+                    fclose(in);
+                    return 0; /* already matches: skip flash write */
+                }
+                int n = snprintf(out_buf + out_len, sizeof(out_buf) - out_len,
+                                 "root:%s%s", new_hash, rest);
+                if (n < 0 || out_len + (size_t)n >= sizeof(out_buf)) {
+                    fclose(in);
+                    fprintf(stderr, "/etc/passwd too large\n");
+                    return 1;
+                }
+                out_len += (size_t)n;
+                changed = 1;
+                continue;
+            }
+        }
+        size_t l = strlen(line);
+        if (out_len + l >= sizeof(out_buf)) {
+            fclose(in);
+            fprintf(stderr, "/etc/passwd too large\n");
+            return 1;
+        }
+        memcpy(out_buf + out_len, line, l);
+        out_len += l;
+    }
+    fclose(in);
+    if (!found || !changed) return found ? 0 : 1;
+    FILE *out = fopen("/etc/passwd.new", "w");
+    if (!out) { perror("/etc/passwd.new"); return 1; }
+    if (fwrite(out_buf, 1, out_len, out) != out_len || fflush(out) != 0 ||
+        fsync(fileno(out)) != 0 || fclose(out) != 0) {
+        perror("/etc/passwd.new");
+        unlink("/etc/passwd.new");
+        return 1;
+    }
+    if (rename("/etc/passwd.new", "/etc/passwd") != 0) {
+        perror("rename /etc/passwd");
+        unlink("/etc/passwd.new");
+        return 1;
+    }
+    return 0;
+}
+
+/* hub_util mfg <skin|unitid|set-root-pw|clear-root-pw> */
 static int run_mfg(int argc, char **argv) {
     if (argc != 2) {
-        fprintf(stderr, "usage: hub_util mfg <skin|unitid|set-root-pw>\n");
+        fprintf(stderr, "usage: hub_util mfg <skin|unitid|set-root-pw|clear-root-pw>\n");
         return 2;
     }
     if (strcmp(argv[1], "skin") == 0) {
@@ -531,40 +590,12 @@ static int run_mfg(int argc, char **argv) {
             fprintf(stderr, "crypt failed\n");
             return 1;
         }
-        FILE *in = fopen("/etc/passwd", "r");
-        if (!in) { perror("/etc/passwd"); return 1; }
-        char out_buf[4096];
-        size_t out_len = 0;
-        char line[512];
-        int updated = 0;
-        while (fgets(line, sizeof(line), in)) {
-            if (strncmp(line, "root:", 5) == 0) {
-                const char *rest = strchr(line + 5, ':');
-                if (rest) {
-                    int n = snprintf(out_buf + out_len, sizeof(out_buf) - out_len,
-                                     "root:%s%s", hash, rest);
-                    if (n > 0 && out_len + (size_t)n < sizeof(out_buf)) {
-                        out_len += (size_t)n;
-                        updated = 1;
-                        continue;
-                    }
-                }
-            }
-            size_t l = strlen(line);
-            if (out_len + l < sizeof(out_buf)) {
-                memcpy(out_buf + out_len, line, l);
-                out_len += l;
-            }
-        }
-        fclose(in);
-        if (!updated) return 1;
-        FILE *out = fopen("/etc/passwd", "w");
-        if (!out) { perror("/etc/passwd"); return 1; }
-        fwrite(out_buf, 1, out_len, out);
-        fclose(out);
-        return 0;
+        return update_root_passwd(hash);
     }
-    fprintf(stderr, "usage: hub_util mfg <skin|unitid|set-root-pw>\n");
+    if (strcmp(argv[1], "clear-root-pw") == 0) {
+        return update_root_passwd("");
+    }
+    fprintf(stderr, "usage: hub_util mfg <skin|unitid|set-root-pw|clear-root-pw>\n");
     return 2;
 }
 

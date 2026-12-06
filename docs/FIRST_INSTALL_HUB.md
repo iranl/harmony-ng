@@ -95,21 +95,7 @@ The tool automatically:
 4. Stages the self-extracting MIPS Dropbear payload to `/sys/dropbear`.
 5. Arms the persistent boot trigger `/tde/enable` -> `/etc/tdeenable`.
 6. Sends reboot signal to `/sys/reboot`.
-7. Hub restarts with Dropbear SSH permanently enabled on port 22 on your local network, for key logins only (the key the tool installs; password logins are refused). A Hub rooted before this change gets key-only SSH from the first boot after harmony-ng is deployed; the server that already runs keeps its options until then.
-
-### Step 2.3: LAN Rooting (Harmony Pro 2400)
-Because the Harmony Pro 2400 has no USB data port and mounts `/` as read-only SquashFS, root it over Ethernet/LAN using `tools/root_hub_lan.py`:
-
-1. **Factory reset** the Pro 2400 (clears cloud auth so the local `setup.firmware?packageremove` path is permitted).
-2. **Connect Ethernet**: Plug the Pro 2400 into your network via RJ45/PoE so `eth1` obtains an IP address.
-3. **Run the LAN root tool**:
-   ```bash
-   python tools/root_hub_lan.py <YOUR_HUB_IP>
-   ```
-   The tool automatically provisions offline `mode=2` over HTTP port `8088` if needed, enables XMPP (or falls back to HTTP `8088` POST), stages Dropbear directly under `/data/dropbear` (without needing `/etc/tdeenable`), starts Dropbear SSH on port `22`, and takes a full stock partition backup.
-
-> [!NOTE]
-> **Harmony Pro 2400 (Supported & Tested)**: The Pro 2400 has no USB data port (power-only Micro-USB) and is rooted over LAN (`Step 2.3`). Both stock-kernel Harmony-NG 3.x and Linux 6.18 / v4.0.0 (with `CONFIG_NET_DSA_TAG_AR9331`) are supported.
+7. Hub restarts with Dropbear SSH permanently enabled on port 22 on your local network, for key logins when an Ed25519 key is present in `authorized_keys` (if no Ed25519 key is present, Harmony-NG falls back to the factory Hub `unitid` password). A Hub rooted before this change gets key-only SSH from the first boot after harmony-ng is deployed; the server that already runs keeps its options until then.
 8. **Automatically backs up stock partitions**: Streams the entire `/cache` and `/data` partitions to `backups/stock_hub_backup_<timestamp>.tar` and `backups/stock_hub_backup_latest.tar`, and on the first run also `backups/golden_hub_backup.tar` (uncompressed tar; no gzip is used to avoid memory/CPU exhaustion and BusyBox compression incompatibilities on embedded MIPS).
 
 What the root step changes on the Hub besides SSH: it empties the root password in `/etc/passwd` and turns the stock watchdog daemon off (`/etc/nowatchdog`). The backup of step 8 is a tar of the `/cache` and `/data` directories, taken after these changes, and `/etc` and `/usr`, which live on the same flash as `/data`, are not in it: it is a copy of the stock `/cache` and `/data` contents, not an image of the whole Hub.
@@ -124,14 +110,33 @@ What the root step changes on the Hub besides SSH: it empties the root password 
 > Other subcommands and options: `check --all-skins` (every known skin), `download` (`--target hub|remote`, `--skin <id>`, `--out-dir <folder>`, `--extract-ezhex`), and for `flash`: `--firmware <file.hfw2>`, `--dry-run` (checks the bundle, writes nothing) and `--yes` (no confirmation question). Downloads go to the `firmware/` folder next to `tools/`.
 > Certificates: queries and downloads always check certificates, with the system CA store first, then the `certifi` package when installed, then the CA file shipped with the tools (`config/cacert.pem` in a release bundle). `check-certs` says which one verifies Logitech's service; `install-certs` installs root certificates for Python (the python.org macOS installer, otherwise `pip install certifi`) and does nothing when the system store already works.
 
-What the root tool needs, and when it stops:
+What `tools/root_hub_usb.py` needs, and when it stops:
 - It reads the Hub's Wi-Fi state over USB. When the Hub is not connected, it asks for the SSID and the password, and stops without rooting if the Hub is not connected 40 seconds later.
 - It stops without rooting when the PC cannot reach the Hub's address on port 8088 or 22, so the PC and the Hub must be on the same network.
 - The stock backup of step 8 is taken only when SSH answers within 60 seconds after the reboot. If the tool prints a timeout instead, no backup was taken.
 
 Other options of `tools/root_hub_usb.py`: `--pubkey <file.pub>` (authorize this key, an Ed25519 key only: the Hub's SSH server takes no RSA or ECDSA key; default: the newest `~/.ssh/harmony_owner_*.pub`, created as `harmony_owner_ed25519` when there is none), `--wifi-pass <password>` or the environment variable `HARMONY_WIFI_PASS` (instead of the password prompt), `--wifi-enc` (default `WPA2-PSK`; `NONE` or `OPEN` for a network without a password), `--wifi-only` (set up Wi-Fi and reboot, without SSH), `--no-reboot` and `--no-backup`.
 
-### Step 2.3: Verify SSH Access
+### Step 2.3: LAN Rooting (Harmony Pro 2400)
+Because the Harmony Pro 2400 has no USB data port and mounts `/` as read-only SquashFS, root it over Ethernet/LAN using `tools/root_hub_lan.py`:
+
+1. **Factory reset** the Pro 2400 (clears cloud auth so the local `setup.firmware?packageremove` path is permitted).
+2. **Connect Ethernet**: Plug the Pro 2400 into your network via RJ45/PoE so `eth1` obtains an IP address.
+3. **Run the LAN root tool**:
+   ```bash
+   python tools/root_hub_lan.py <YOUR_HUB_IP>
+   ```
+   What `tools/root_hub_lan.py` does, needs, and leaves:
+   - Requires the Hub's IP (argument or prompt) and reachability on port `5222` or `8088`.
+   - If the Hub is unprovisioned and `5222` is closed, provisions offline `mode=2` over HTTP `8088`, sets `enableXMPP=1` (left enabled until Harmony-NG replaces stock `luaworks`), or falls back to HTTP `8088` POST.
+   - Stages Dropbear directly under `/data/dropbear` (without needing `/etc/tdeenable` when `/` is read-only), waits up to 45 s for port `22`, backs up `/cache` and `/data` unless `--no-backup`, and opens an interactive root shell unless `--no-shell`.
+   - On read-only `/` hardware (Pro 2400), SSH is **session-only** until you deploy Harmony-NG (`deploy_hub.py` or `install_kernel6.py`); do not reboot before deploying.
+   - Options: `--pubkey`, `--dropbear-binary`, `--xmpp-port`, `--hbus-port`, `--domain`, `--chunk-size`, `--no-backup`, `--no-shell`, `--dry-run`, `--reset-host-key`.
+
+> [!NOTE]
+> **Harmony Pro 2400 (Supported & Tested)**: The Pro 2400 has no USB data port (power-only Micro-USB) and is rooted over LAN (`Step 2.3`). Both stock-kernel Harmony-NG 3.x and Linux 6.18 / v4.0.0 (with `tag_ar9331.ko` / `CONFIG_NET_DSA_AR9331`) are supported.
+
+### Step 2.4: Verify SSH Access
 Test SSH connectivity over your local network:
 ```bash
 ssh -i ~/.ssh/harmony_owner_ed25519 root@<YOUR_HUB_IP>

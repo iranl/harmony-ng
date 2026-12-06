@@ -1015,9 +1015,15 @@ def main() -> None:
 
     host = args.host.strip() if args.host else ""
     if not host and not args.dry_run:
-        host = input("Enter Harmony Hub IP address: ").strip()
+        try:
+            host = input("Enter Harmony Hub IP address: ").strip()
+        except EOFError:
+            sys.exit("[-] Error: Hub IP address is required (no interactive terminal).")
     if not host and not args.dry_run:
         sys.exit("[-] Error: Hub IP address is required.")
+
+    if ssh_hostkeys and getattr(args, "reset_host_key", False) and not args.dry_run:
+        ssh_hostkeys.reset_host(host)
 
     # 1. Resolve Dropbear Binary & SSH Key
     dropbear_path = find_dropbear_binary(args.dropbear_binary)
@@ -1039,12 +1045,16 @@ def main() -> None:
         print("[+] Dry-run validation complete. Exiting without making network calls.")
         return
 
-    # 2. Verify Port Reachability
+    # 2. Verify Port Reachability & Already-Rooted Guard (L1)
     print(f"\n[*] Probing Hub on {host}...")
+    if check_tcp_port(host, DEFAULT_SSH_PORT, 1.5) and check_tcp_port(host, 8089, 1.5):
+        sys.exit(f"[+] Hub at {host} already has SSH (22) and Harmony-NG WebUI (8089) open; nothing to do.")
     use_http_post = False
     if not check_tcp_port(host, args.xmpp_port, 2.0):
         print(f"[*] Port {args.xmpp_port} (XMPP) is closed. Checking port {args.hbus_port}...")
         if not check_tcp_port(host, args.hbus_port, 2.0):
+            if check_tcp_port(host, DEFAULT_SSH_PORT, 1.5):
+                sys.exit(f"[+] SSH (22) is already open on {host} and stock XMPP/8088 are closed; nothing to do.")
             sys.exit(f"[-] Error: Neither port {args.xmpp_port} nor {args.hbus_port} is reachable on {host}.")
         print("[*] Port 8088 reachable. Enabling XMPP via WebSocket preflight...")
         if not enable_xmpp_via_websocket(host, args.hbus_port, args.domain, [], args.xmpp_port):
@@ -1056,6 +1066,7 @@ def main() -> None:
 
     # 3. Connect to XMPP (or HTTP 8088 POST fallback) & Query Device Info
     transport_cm = HttpPostTransport(host, args.hbus_port) if use_http_post else XmppTransport(host, args.xmpp_port)
+    session_only = False
     with transport_cm as xmpp:
         print("[*] Authenticated to XMPP. Querying system info...")
         sysinfo_resp = xmpp.call("connect.sysinfo?get", "", 15)
@@ -1064,6 +1075,8 @@ def main() -> None:
         fw_ver = sysinfo.get("fw_ver") or sysinfo.get("version") or sysinfo.get("hubFirmwareVersion") or "?"
         model_name = "Harmony Pro 2400 Hub" if str(skin) in ("115", "0x73") else "Harmony Hub"
         print(f"[+] Connected to {model_name} (Skin: {skin}, Firmware: {fw_ver})")
+        if check_tcp_port(host, DEFAULT_SSH_PORT, 1.0):
+            sys.exit(f"[+] Dropbear SSH is already listening on {host}:22; nothing to do.")
 
         # 3b. Diagnostic: provisioning mode. harmony.log?put's direct local-write
         # path (vs. forwarding over hbus to "hot.1", which can return 200 as a
@@ -1158,13 +1171,17 @@ def main() -> None:
             check_resp = xmpp.call("connect.jsonfiletransfer?get", "path=../../etc&file=tdeenable", 20)
             print(f"    connect.jsonfiletransfer?get (post-reboot) -> {fmt_xmpp_resp(check_resp)}")
 
+        if injection_confirmed:
+            # Sweep any leftover staging/probe files from interrupted runs (L4)
+            inject_shell_cmd(xmpp, host, args.hbus_port, args.domain,
+                             "/bin/busybox rm -rf /pkg/_roottest /pkg/hngssh_* /data/hngssh_*_stage /cache/hngssh_*_stage")
         tde_active = check_resp.code == "200"
         if tde_active:
             print("[+] SUCCESS: TDE gate confirmed active on persistent overlay!")
         elif injection_confirmed:
+            session_only = True
             print("[!] TDE gate inactive (594), but packageremove shell injection is confirmed.")
-            print("[*] Staging Dropbear directly to /data without /etc/tdeenable...")
-            inject_shell_cmd(xmpp, host, args.hbus_port, args.domain, "/bin/busybox rm -rf /pkg/_roottest")
+            print("[*] Staging Dropbear directly to /data without /etc/tdeenable (session-only SSH until deploy/upgrade)...")
         else:
             sys.exit(f"[-] TDE gate verification failed: code={check_resp.code} err={check_resp.error}")
 
@@ -1265,7 +1282,12 @@ def main() -> None:
     clean_opts.extend(["-i", str(priv_key)])
 
     print("[*] Cleaning up temporary installer files on the Hub...")
-    clean_cmd = f"rm -rf /data/{package_name}_stage /cache/{package_name}_stage /data/resources/pkg/{package_name} /cache/resources/pkg/{package_name}"
+    clean_cmd = (
+        f"rm -rf /data/{package_name}_stage /cache/{package_name}_stage "
+        f"/data/hngssh_*_stage /cache/hngssh_*_stage "
+        f"/pkg/_roottest /pkg/{package_name} /pkg/hngssh_* "
+        f"/data/resources/pkg/{package_name} /cache/resources/pkg/{package_name} 2>/dev/null || true"
+    )
     subprocess.run(["ssh"] + clean_opts + [f"root@{host}", clean_cmd], capture_output=True)
 
     # 10. Stock Partition Backup
@@ -1280,6 +1302,9 @@ def main() -> None:
     print(f"  SSH Port:     22")
     print(f"  SSH Key:      {priv_key}")
     print(f"  Connect:      ssh -i {priv_key} root@{host}")
+    if session_only:
+        print("  Persistence:  SESSION-ONLY (/ is read-only; SSH will NOT survive reboot")
+        print("                until you run deploy_hub.py or install_kernel6.py)")
     print("=" * 70)
     print("\n[+] NEXT STEP: Upgrade to modern Linux 6.18 Harmony-NG over LAN:")
     print(f"    python tools/install_kernel6.py {host}")

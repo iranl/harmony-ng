@@ -55,6 +55,7 @@ python3 "$SCRIPT_DIR/test_harmony_firmware_flash.py"
 # tools/migrate_hub_configs.py: tar.gz members stay in the extraction folder, transport and isMacro kept
 python3 "$SCRIPT_DIR/test_migrate_tar_paths.py"
 python3 "$SCRIPT_DIR/test_migrate_keep_transport.py"
+python3 "$SCRIPT_DIR/test_root_hub_lan.py"
 
 # Test groups of the host tools kept in their own files (tests/suite.d/*host-tools*.sh)
 for suite_part in "$SCRIPT_DIR"/suite.d/*host-tools*.sh; do

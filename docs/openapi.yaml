@@ -2776,7 +2776,7 @@ paths:
         Proxied to hub_rf (port 8092). Returns remote RF status, paired slots, battery telemetry, and RF link statistics (frames_rx, acked_sent, acked_ok, retries, naks, last_seen_s).
         link.key_events counts the key frames received from a remote that numbers them, link.key_events_lost the numbers missing between them (key frames are sent once, without acknowledgement), split into key_lost_press, key_lost_release and key_lost_other; all 0 for a remote that does not number its key frames. docs/API.md 7.1.
         battery.reported_at is the Unix time of the last report (null before the first one or while the clock was not set), battery.restored is true for a value read back from RAM after a hub_rf restart, until the remote reports again. docs/API.md 7.1.
-        Per slot, the product: model (ultimate, ultimate_one, ultimate_home, elite, 950, touch,
+        Per slot, the product: model (ultimate, ultimate_one, ultimate_home, elite, 950, pro_2400, touch,
         companion, smart_control, unknown), model_name (the stock product name, null
         while unknown), skin (the skin id a touchscreen remote reports, null when not reported) and
         equad_id (the CC2544's EquadID for the slot, null when not known: 16417 = 0x4021
