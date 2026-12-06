@@ -37,8 +37,6 @@ THEMES_DIR = BIN_DIR / "themes"
 DEPLOY_FILES = [BIN_DIR / b for b in ("busybox", "remote_ui", "remote_sync", "dropbear", "dropbearkey", "scp")] + \
                [SCRIPT_DIR / s for s in ("init.sh", "remote_watchdog.sh", "safe_reboot.sh", "factory_reset.sh")]
 REQUIRED_FILES = [BIN_DIR / "remote_ui", BIN_DIR / "remote_sync", BIN_DIR / "busybox"]
-# The BusyBox /data/busybox gets: the build's, or on a stock-kernel remote busybox_stock
-LOCAL_BUSYBOX = BIN_DIR / "busybox"
 # Static BusyBox of the 2017.05 toolchain (32-bit time_t): runs on the stock 2.6.37 kernel, which
 # has none of the 64-bit time system calls (statx, clock_gettime64) the build's binaries make.
 # tools/install_remote_kernel6.py switches a stock remote with it (md5sum, dd, ubiupdatevol).
@@ -230,7 +228,7 @@ def ready_to_go(target: str, ssh_opts: list[str], scp_opts: list[str], remote_ha
 
     # The BusyBox whose tar unpacks the themes: the local one when it will replace /data/busybox,
     # run from RAM so the check changes nothing on /data
-    local_bb = LOCAL_BUSYBOX
+    local_bb = STOCK_BUSYBOX if STOCK_ONLY else BIN_DIR / "busybox"
     staged = local_bb.is_file() and remote_hashes.get("/data/busybox") != get_file_md5(local_bb)
     if staged:
         try:
@@ -384,7 +382,7 @@ def main() -> None:
     print(f"[+] Remote system online: {probe.stdout.strip()}")
 
     if not args.factory_reset:
-        global DEPLOY_FILES, REQUIRED_FILES, LOCAL_BUSYBOX, STOCK_ONLY
+        global DEPLOY_FILES, REQUIRED_FILES, STOCK_ONLY
         release = run_cmd(["ssh"] + ssh_opts + [target, "uname -r"]).stdout.strip()
         if not release:
             parts = probe.stdout.strip().split()
@@ -399,7 +397,6 @@ def main() -> None:
                       "missing (TOOLCHAIN_VER=2017.05 ./build/build_busybox.sh arm). Nothing was changed.")
                 sys.exit(1)
             STOCK_ONLY = True
-            LOCAL_BUSYBOX = STOCK_BUSYBOX
             skip = {"remote_ui", "remote_sync", "busybox"}
             DEPLOY_FILES = [STOCK_BUSYBOX] + [f for f in DEPLOY_FILES if f.name not in skip]
             REQUIRED_FILES = [STOCK_BUSYBOX]
