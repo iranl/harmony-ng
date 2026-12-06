@@ -1,6 +1,6 @@
 # Harmony-NG roadmap
 
-Version 0.15 (2026-12-06). Status: proposal for review. It collects the
+Version 0.16 (2026-12-07). Status: proposal for review. It collects the
 work in progress on branches and the open design questions into phases with tasks, priorities
 and a status for each task.
 
@@ -107,7 +107,7 @@ the marketplace and run in an activity with power on, input and navigation.
 
 | Id | Task | Pri | Size | Status |
 |---|---|---|---|---|
-| 1.1 | Plugin manager, marketplace, plugin devices in the device editor, documentation | P0 | L | done (#243, #253); extended by #292, #293 |
+| 1.1 | Plugin manager, marketplace, plugin devices in the device editor, documentation | P0 | L | done (#243, #253); extended by #292, #293; on-demand plugins #411 open |
 | 1.2 | Reference plugins: Roku (ECP), PlayStation wake, Android TV | P0 | M | done (#243; plugins in `iranl/harmony-ng-plugins`) |
 | 1.3 | Plugin packages verified before install (checksum from the repository index; signature for the official repository) and installed with a flash-space check | P0 | M | in progress (#243, #253: SHA-256 required for every install except dev, free-space check, swap only when complete; signed `repository.json` open) |
 | 1.4 | Optional reply datagram: a plugin can confirm or refuse a command (request id, ok, reason) | P1 | S | open |
@@ -250,7 +250,7 @@ version.
 | 6.12 | Free flash on the Hub: one copy of the SSH server, stock resources that can be emptied | P1 | S | done (#239, #246, #254, #255, #258, #264) |
 | 6.13 | RF protocol version exchanged between Hub and remote, so mixed versions are detected | P2 | M | open (deferred in #220) |
 | 6.14 | Allow OTA using dev/beta builds, OTA from PRs: an update channel besides the releases, so a Hub and its remotes can take a development or beta build, or the build of a pull request, for testing | P2 | M | done (beta channel #305, development builds #329, keys and Environment #405; nightly builds published on `ota-dev`); not yet installed on a Hub |
-| 6.15 | Linux 6.18 system for the Hub and the screen remotes: kernel, root file system, install and roll back tools | P1 | L | in progress (Hub: base of v4.0.0, #308, #309, #310, #332, #335, #344, #345, #363, #390, #393, #396; screen remotes: experimental, installed by hand, #365; toolchain upgrade #367 open; #365, #390, #393, #396 not yet tested on hardware) |
+| 6.15 | Linux 6.18 system for the Hub and the screen remotes: kernel, root file system, install and roll back tools | P1 | L | in progress (Hub: base of v4.0.0, #308, #309, #310, #332, #335, #344, #345, #363, #390, #393, #396; screen remotes: experimental, installed by hand, #365; toolchain upgrade #367 open; RF startup fix #410 open; #365, #390, #393, #396 not yet tested on hardware) |
 | 6.16 | Harmony Pro 2400 support: LAN rooting, Linux 6.18, install guide | P2 | M | done (LAN rooting, Linux 6.18 and install guide #397; Ethernet bridge in BusyBox #357); #397 not yet tested on hardware |
 
 ## Dependencies
@@ -309,3 +309,4 @@ state.
 | 0.13 | 2026-12-06 | 4.8 done (ha-harmony-ng #86 merged) |
 | 0.14 | 2026-12-06 | 6.16 done (#397 merged: Harmony Pro 2400 LAN rooting, Linux 6.18, install guide); not yet tested on hardware |
 | 0.15 | 2026-12-06 | Cleanup references to issue #17 |
+| 0.16 | 2026-12-07 | Open pull requests recorded: 1.1 on-demand plugins (#411), 6.15 RF startup fix on Linux 6.18 (#410); no status changed |
