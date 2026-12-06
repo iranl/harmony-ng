@@ -159,6 +159,7 @@ Query command: `10 FF 83 B5 <pipe> 00 00`:
   | `0x69` (105), `0x6C` (108) | Harmony Ultimate Home | `ultimate_home` |
   | `0x6F` (111) | Harmony Elite | `elite` |
   | `0x70` (112) | Harmony 950 | `950` |
+  | `0x74` (116) | Harmony Pro 2400 Remote | `pro_2400` |
   | other | Harmony Touch | `touch` |
   - `pipe 0x30..0x35`: Remote 4-byte RF address for slot (`11 FF 83 B5 30 <addr:4> ...`).
   - `pipe 0x40..0x45`: Remote name string for slot (`11 FF 83 B5 40 <len> <name...>`).

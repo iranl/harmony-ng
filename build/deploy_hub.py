@@ -10,6 +10,8 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import base64
+import getpass
 import hashlib
 import os
 import pathlib
@@ -164,6 +166,8 @@ class HubDeployer:
         stage_remote_ota: bool = False,
         dev_btstack: bool = False,
         skip_kernel_check: bool = False,
+        wifi_ssid: str | None = None,
+        wifi_pass: str | None = None,
     ):
         self.hub_host = hub_host
         self.hub_user = hub_user
@@ -176,6 +180,8 @@ class HubDeployer:
         self.stage_remote_ota = stage_remote_ota
         self.dev_btstack = dev_btstack
         self.skip_kernel_check = skip_kernel_check
+        self.wifi_ssid = wifi_ssid
+        self.wifi_pass = wifi_pass
 
         self.deploy_failures: list[str] = []
         # the last wait_for_services() ended with polls that found no SSH connection
@@ -1012,6 +1018,55 @@ class HubDeployer:
                 print("[*] Syncing VERSION file to /data/harmony/VERSION...")
                 self.deploy_file_if_changed(ver_file, "/data/harmony/VERSION", "644")
 
+            # Persist factory skin ID to /data/harmony/skin (only when missing or changed) and offer Wi-Fi fallback on Pro 2400 (115)
+            if not self.dry_run:
+                skin_res = self.run_ssh(
+                    "cur=$(cat /data/harmony/skin 2>/dev/null); "
+                    "skin=$(/data/harmony/bin/hub_util mfg skin 2>/dev/null); "
+                    "[ -n \"$skin\" ] || skin=$(/usr/lib/kernel6/bin/hub_util mfg skin 2>/dev/null); "
+                    "[ -n \"$skin\" ] || skin=$cur; "
+                    "if [ -n \"$skin\" ] && [ \"$cur\" != \"$skin\" ]; then echo \"$skin\" > /data/harmony/skin; fi; "
+                    "echo \"$skin\""
+                )
+                hub_skin = skin_res.stdout.strip().splitlines()[-1].strip() if skin_res.stdout.strip() else ""
+                if hub_skin == "115":
+                    wpa_ok_res = self.run_ssh(
+                        "grep -q '^[[:space:]]*network={' /etc/wpa_supplicant.conf 2>/dev/null && echo 1 || echo 0"
+                    )
+                    if wpa_ok_res.stdout.strip() != "1":
+                        ssid = (self.wifi_ssid or "").strip()
+                        psk = (self.wifi_pass or "").strip()
+                        if not ssid:
+                            print("\n[!] Harmony Pro 2400 (skin 115) has no Wi-Fi fallback in /etc/wpa_supplicant.conf.")
+                            try:
+                                ssid = input("    Enter fallback Wi-Fi SSID (leave blank to skip for Ethernet-only): ").strip()
+                                if ssid and not psk:
+                                    psk = getpass.getpass("    Enter fallback Wi-Fi password (blank for open network): ").strip()
+                            except EOFError:
+                                print("    [!] No interactive terminal; skipping Wi-Fi fallback prompt (pass --wifi-ssid/--wifi-pass).")
+                                ssid = ""
+                        if ssid:
+                            is_hex_psk = bool(re.fullmatch(r"[0-9a-fA-F]{64}", psk))
+                            psk_line = f"    psk={psk}\n" if is_hex_psk else (f'    psk="{psk}"\n' if psk else "    key_mgmt=NONE\n")
+                            wpa_conf = (
+                                "ctrl_interface=/var/run/wpa_supplicant\n"
+                                "ap_scan=1\n\n"
+                                "network={\n"
+                                f'    ssid="{ssid}"\n'
+                                f"{psk_line}"
+                                "}\n"
+                            )
+                            b64_wpa = base64.b64encode(wpa_conf.encode("utf-8")).decode("ascii")
+                            wr_res = self.run_ssh(
+                                f"echo '{b64_wpa}' | /cache/bin/busybox base64 -d > /etc/wpa_supplicant.conf.new && "
+                                "chmod 600 /etc/wpa_supplicant.conf.new && "
+                                "mv -f /etc/wpa_supplicant.conf.new /etc/wpa_supplicant.conf && echo OK"
+                            )
+                            if "OK" in wr_res.stdout:
+                                print("[+] Saved fallback Wi-Fi credentials to /etc/wpa_supplicant.conf.")
+                            else:
+                                print("[-] Warning: failed to write /etc/wpa_supplicant.conf.", file=sys.stderr)
+
             # Remote OTA: Do not deploy remote_ui.ota.gz to flash storage on Hub.
             # Only record remote version metadata and clean up any legacy flash OTA binaries.
             print("[*] Recording remote version metadata and cleaning flash OTA cache...")
@@ -1216,6 +1271,8 @@ def main() -> None:
     parser.add_argument("--skip-kernel-check", action="store_true",
                         help="Do not compare the Hub's kernel and root file system with the local images "
                              "(a stock-kernel Hub is still refused)")
+    parser.add_argument("--wifi-ssid", help="Fallback Wi-Fi SSID to configure if missing (Pro 2400)")
+    parser.add_argument("--wifi-pass", help="Fallback Wi-Fi password to configure if missing (Pro 2400)")
     ssh_hostkeys.add_reset_option(parser, "the Hub")
 
     args = parser.parse_args()
@@ -1249,6 +1306,8 @@ def main() -> None:
         stage_remote_ota=args.stage_remote_ota,
         dev_btstack=args.dev_btstack,
         skip_kernel_check=args.skip_kernel_check,
+        wifi_ssid=args.wifi_ssid,
+        wifi_pass=args.wifi_pass,
     )
     success = deployer.deploy()
     sys.exit(0 if success else 1)

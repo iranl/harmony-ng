@@ -77,7 +77,9 @@ class InitFlashWrites(unittest.TestCase):
         for p in self.paths:
             self.assertTrue(os.path.lexists(p), p)
         self.assertFalse((self.root / "usr" / "sbin" / "dropbear").is_symlink())
-        self.assertIn("-s -g -K 300", (self.root / "usr" / "sbin" / "dropbear").read_text())
+        dropbear_text = (self.root / "usr" / "sbin" / "dropbear").read_text()
+        self.assertIn('_auth_flags="-s -g"', dropbear_text)
+        self.assertIn("$_auth_flags -K 300", dropbear_text)
         self.assertEqual((self.root / "usr" / "sbin" / "dropbear").stat().st_mode & 0o777, 0o755)
         self.assertEqual((self.root / "root" / ".profile").stat().st_mode & 0o777, 0o644)
         before = self.state()

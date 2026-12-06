@@ -33,7 +33,7 @@ class HubUtilCli(unittest.TestCase):
         cls.tmp = tempfile.TemporaryDirectory()
         cls.bin = pathlib.Path(cls.tmp.name) / "hub_util"
         srcs = hub_util_sources()
-        subprocess.run(["gcc", "-Wall", "-O2", "-DTEST_HARNESS", f"-I{SRC}", "-o", str(cls.bin), *srcs, "-lm"], check=True)
+        subprocess.run(["gcc", "-Wall", "-O2", "-DTEST_HARNESS", f"-I{SRC}", "-o", str(cls.bin), *srcs, "-lm", "-lcrypt"], check=True)
 
     @classmethod
     def tearDownClass(cls):

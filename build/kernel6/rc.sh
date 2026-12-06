@@ -10,7 +10,7 @@
 # Bluetooth and init.sh (network_manager.sh, hub_daemon, hub_rf, hub_btstack, SSH). Without
 # Harmony-NG installed it brings up Wi-Fi, USB network and SSH itself.
 #
-# /cache/kernel6/serial-console  present: keep the serial console, no Bluetooth (shared UART)
+# /cache/kernel6/serial-console  present: keep the serial console, no Bluetooth or RF (shared UART / GPIO 15)
 # harmony.serial=1 on the kernel command line: the same for this boot only, from U-Boot without
 #                                writing flash ("setenv bootargs console=ttyATH0,115200
 #                                harmony.serial=1" then "bootm 0x9f010000")
@@ -131,11 +131,13 @@ fi
 # only when the mode changed.
 for t in bccmd hciattach hciconfig; do
     if [ $SERIAL = 0 ]; then
-        [ -e /usr/sbin/$t ] || ln -s $T/$t /usr/sbin/$t
+        [ "$(readlink /usr/sbin/$t 2>/dev/null)" = "$T/$t" ] || ln -sf $T/$t /usr/sbin/$t || echo "rc.sh: failed to link $t"
     else
         [ -e /usr/sbin/$t ] && rm -f /usr/sbin/$t
     fi
 done
+skin=$(cat /data/harmony/skin 2>/dev/null)
+[ -n "$skin" ] || skin=$($T/hub_util mfg skin 2>/dev/null)
 
 up "layout done"
 # --- drivers ---
@@ -223,7 +225,7 @@ if [ $ROOTFS = 1 ] && [ $RESCUE = 0 ] &&
         WIFI_DRV=""
     fi
 fi
-if [ $USBDATA = 0 ] && [ -z "$WIFI_DRV" ]; then
+if [ $USBDATA = 0 ] && [ -z "$WIFI_DRV" ] && [ "$skin" != 115 ]; then
     echo gadget > $R 2>/dev/null || echo "rc.sh: cannot set the USB role"
 fi
 
@@ -241,6 +243,10 @@ up "Wi-Fi driver"
 # (input0), RF (/dev/rfspi), IR (/dev/i2s). harmony_pimento first: it disables JTAG, whose pins
 # are the RF ready line and chip select and the Pair button.
 for m in harmony_pimento evdev harmony_cc2544 harmony_i2s; do
+    if [ "$m" = harmony_cc2544 ] && [ $SERIAL = 1 ]; then
+        echo "rc.sh: skipping harmony_cc2544 on serial console (keeps GPIO 15 / UART RX free)"
+        continue
+    fi
     modprobe $m || echo "rc.sh: $m did not load"
 done
 
@@ -264,17 +270,38 @@ fi
 # Hub Pro 2400 (skin 115) Ethernet: the AR9331 MACs and the internal switch (DSA). The stock
 # kernel showed the jack as eth1; here eth1 is a bridge of the switch ports and eth0, so it has
 # a link whichever port the jack is on, and network_manager.sh keeps using eth1.
-skin=$(cat /data/harmony/skin 2>/dev/null)
-[ -n "$skin" ] || skin=$($T/hub_util mfg skin 2>/dev/null)
-if [ "$skin" = 115 ] && modprobe ag71xx && modprobe ar9331 && modprobe bridge; then
-    waitfor /sys/class/net/lan0 50
-    ip link set eth1 name ethsw && ip link set ethsw up
-    brctl addbr eth1
-    for p in eth0 lan0 lan1 lan2 lan3; do
-        [ -e /sys/class/net/$p ] && brctl addif eth1 $p && ip link set $p up
-    done
-    # the bridge keeps eth0's fixed MAC (DTS: Wi-Fi MAC + 1), whichever port joined first
-    ip link set eth1 address "$(cat /sys/class/net/eth0/address)"
+if [ "$skin" = 115 ]; then
+    grep -q 'tag_ar9331\.ko:' "/lib/modules/$(uname -r)/modules.dep" 2>/dev/null || depmod -a 2>/dev/null || true
+    if modprobe ag71xx && modprobe tag_ar9331 && modprobe ar9331 && modprobe bridge; then
+        waitfor /sys/class/net/lan0 50
+        ip link set eth1 name ethsw && ip link set ethsw up
+        # Use eth0's mfg@6 MAC for bridge eth1 unless locally administered (erased 0x6 -> ath0 + 1).
+        # Give eth0 a distinct offset (+1, skipping ath0) so eth1 does not see its own MAC on lan0..3.
+        _eth_mac=$(cat /sys/class/net/eth0/address 2>/dev/null)
+        _wmac=$(cat /sys/class/net/ath0/address 2>/dev/null)
+        case "$_eth_mac" in
+            ?[2367abef]:*)
+                if [ -n "$_wmac" ]; then
+                    _last=$((0x${_wmac##*:} + 1))
+                    _eth_mac=$(printf '%s:%02x' "${_wmac%:*}" "$((_last & 0xff))")
+                fi
+                ;;
+        esac
+        if [ -n "$_eth_mac" ]; then
+            _e0_last=$((0x${_eth_mac##*:} + 1))
+            _eth0_mac=$(printf '%s:%02x' "${_eth_mac%:*}" "$((_e0_last & 0xff))")
+            if [ "$_eth0_mac" = "$_wmac" ]; then
+                _e0_last=$((_e0_last + 1))
+                _eth0_mac=$(printf '%s:%02x' "${_eth_mac%:*}" "$((_e0_last & 0xff))")
+            fi
+            ip link set eth0 address "$_eth0_mac" 2>/dev/null || true
+        fi
+        brctl addbr eth1
+        for p in eth0 lan0 lan1 lan2 lan3; do
+            [ -e /sys/class/net/$p ] && brctl addif eth1 $p && ip link set $p up
+        done
+        [ -n "$_eth_mac" ] && ip link set eth1 address "$_eth_mac"
+    fi
 fi
 
 up "Hub drivers, factory reset check, Pro Ethernet"
@@ -353,7 +380,10 @@ up "syslog, watchdog, crash records, zram"
 # 192.168.7.1 and gives the PC 192.168.7.2. The network interface is renamed usb0 -> gadget0:
 # network_manager.sh takes usb* for a USB Ethernet adapter. start_usb_eth.sh takes all of it
 # down for host mode.
-if [ $USBDATA = 0 ] && [ -z "$WIFI_DRV" ] && HUB_UTIL=$T/hub_util sh $K/usb_gadget.sh start; then
+if [ "$skin" = 115 ]; then
+    echo none > /tmp/harmony_usb_port_mode
+    echo "rc.sh: Pro 2400 (skin 115): skipping USB gadget"
+elif [ $USBDATA = 0 ] && [ -z "$WIFI_DRV" ] && HUB_UTIL=$T/hub_util sh $K/usb_gadget.sh start; then
     :
 else
     echo "rc.sh: no USB device side"
@@ -361,23 +391,44 @@ fi
 
 [ $RESCUE = 1 ] && echo "rc.sh: the USB stick with the Hub's data is missing: rescue (no Harmony-NG)"
 up "USB device side"
+_dropbear_auth_flags() {
+    _has_key=0
+    for _ak in /home/root/.ssh/authorized_keys /root/.ssh/authorized_keys /etc/dropbear/authorized_keys /data/dropbear/authorized_keys; do
+        [ -f "$_ak" ] || continue
+        if grep -v '^[[:blank:]]*#' "$_ak" 2>/dev/null |
+           grep -v '^[[:blank:]]*\(ssh-\|ecdsa-\|sk-\)[^[:blank:]]*[[:blank:]]ssh-ed25519 ' |
+           grep -q '^\([[:blank:]]*\([^[:blank:]"]\|"[^"]*"\)\{1,\}[[:blank:]]\)\{0,1\}ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI[A-Za-z0-9+/]\{43\}\( \|$\)'; then
+            _has_key=1
+            break
+        fi
+    done
+    if [ "$_has_key" = 1 ]; then
+        $T/hub_util mfg clear-root-pw 2>/dev/null || true
+        echo "-s -g"
+    elif $T/hub_util mfg set-root-pw 2>/dev/null; then
+        echo ""
+    else
+        echo "-s -g"
+    fi
+}
 if [ -f /etc/init.d/rcS.local ] && [ $RESCUE = 0 ]; then
     # As the stock rcS: source rcS.local (in a subshell: its emergency branch ends in exit, and
     # PID 1 must not exit), then start /usr/sbin/dropbear, which rcS.local set up.
     load_modules() { :; }   # the stock rcS function: the drivers are loaded above
     ( . /etc/init.d/rcS.local )
-    # key logins only (-s -g): root has no password; a wrapper of rcS.local adds the same flags
-    [ -x /usr/sbin/dropbear ] && /usr/sbin/dropbear -s -g -K 300 -R
+    _ssh_flags=$(_dropbear_auth_flags)
+    [ -x /usr/sbin/dropbear ] && /usr/sbin/dropbear $_ssh_flags -K 300 -R
 else
     # no Harmony-NG: Wi-Fi with the stock configuration, USB Wi-Fi/SSH setup, and SSH
-    if [ $ROOTFS = 1 ] && [ $USBDATA = 0 ] && [ -z "$WIFI_DRV" ] && [ -x "$T/hub_util" ]; then
+    if [ $ROOTFS = 1 ] && [ $USBDATA = 0 ] && [ -z "$WIFI_DRV" ] && [ "$skin" != 115 ] && [ -x "$T/hub_util" ]; then
         (while [ $RESCUE = 1 ] || [ ! -f /etc/init.d/rcS.local ]; do "$T/hub_util" usbwifi >> /tmp/usbwifi.log 2>&1; sleep 2; done) &
     fi
     mkdir -p /var/run/wpa_supplicant /etc/dropbear
     /usr/sbin/wpa_supplicant -B -i ath0 -c /etc/wpa_supplicant.conf
     udhcpc -b -i ath0 -p /var/run/udhcpc.ath0.pid -x hostname:HarmonyHub
+    _ssh_flags=$(_dropbear_auth_flags)
     for d in /usr/sbin/dropbearmulti /data/harmony/bin/dropbearmulti; do
-        [ -x $d ] && { $d dropbear -s -g -K 300 -R; break; }
+        [ -x $d ] && { $d dropbear $_ssh_flags -K 300 -R; break; }
     done
 fi
 

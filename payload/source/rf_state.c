@@ -571,6 +571,7 @@ static const juniper_product_t k_juniper[] = {
     { RF_SKIN_ULTIMATE_HOME_B, "ultimate_home", "Harmony Ultimate Home" },
     { RF_SKIN_ELITE,           "elite",         "Harmony Elite" },
     { RF_SKIN_950,             "950",           "Harmony 950" },
+    { RF_SKIN_PRO_2400,        "pro_2400",      "Harmony Pro 2400 Remote" },
 };
 
 const char *rf_model_id_for(remote_model_t family, uint16_t equad_id, uint8_t skin) {

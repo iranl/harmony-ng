@@ -373,6 +373,37 @@ class NetworkManagerScript(unittest.TestCase):
         self.assertEqual(out.count("ENSURE_WIFI"), 1)
         self.assertEqual(self.netlog().count("did not load"), 1, "logged once, not every cycle")
 
+    def test_corrupted_conf_resets_to_dhcp_enabled(self):
+        self.conf.write_text("CORRUPT_GARBAGE\n\x00\n")
+        out = self.run_sh('load_config; echo "EN=$ETH_ENABLED MODE=$ETH_MODE"')
+        self.assertIn("EN=1 MODE=dhcp\n", out)
+        saved = self.conf.read_text()
+        self.assertIn("ETH_ENABLED=1", saved)
+        self.assertIn('ETH_MODE="dhcp"', saved)
+
+    def test_onboard_eth_ignores_disabled_setting(self):
+        self.conf.write_text('ETH_ENABLED=0\nETH_MODE="dhcp"\n')
+        out = self.run_sh('is_pro_2400() { return 0; }\nload_config\necho "EN=$ETH_ENABLED"')
+        self.assertIn("EN=1\n", out)
+
+    def test_non_pro_onboard_eth_allows_disabled_setting(self):
+        self.conf.write_text('ETH_ENABLED=0\nETH_MODE="dhcp"\n')
+        out = self.run_sh(
+            'is_pro_2400() { return 1; }\n'
+            'is_onboard_eth() { return 0; }\n'
+            'load_config\necho "EN=$ETH_ENABLED"'
+        )
+        self.assertIn("EN=0\n", out)
+
+    def test_effective_netmask_preserves_dhcp_subnet(self):
+        mask_file = self.root / "tmp" / "udhcpc.eth1.mask"
+        mask_file.write_text("255.255.254.0\n")
+        out = self.run_sh('echo "M1=$(effective_netmask eth1)"')
+        self.assertIn("M1=255.255.254.0\n", out)
+        mask_file.unlink()
+        out = self.run_sh('echo "M2=$(effective_netmask eth1)"')
+        self.assertIn("M2=255.255.255.0\n", out)
+
     def test_adapter_fallback_cut_after_the_rename_is_finished(self):
         # killed after ath9k became ath0 (marker still there): the next cycle restarts Wi-Fi and
         # removes the marker, without touching the drivers again
