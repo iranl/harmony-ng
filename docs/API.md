@@ -1280,8 +1280,11 @@ the inputs the plugin cannot select; a receiver on Telnet and HTTP).
   there): ticking it again restores it. `"http": null` (or `"tcp": null`) removes a kept
   connection, with its credentials, once no transport lists it and no command names it; while
   one still does, the save is refused with `400`.
-- Each command has a stable `id` (`[A-Za-z0-9_-]{1,15}`, generated as `c_<8-hex>` when omitted;
-  existing IDs are preserved across renames and `device-save` slot updates), `transport`, and the
+- Each command has a stable `id` (`[A-Za-z0-9_-]{1,15}`, generated as `c_<8-hex>` when omitted).
+  A `device-save` command without `id` keeps the stored id of the command in the same
+  `(name, transport, plugin)` slot; a rename through `device-save` is a new slot and gets a new id
+  unless the command carries its `id`. A rename through `command-save` (`oldName` or `commandId`)
+  keeps the id. Each command has a `transport`, and the
   fields of that transport only: `keyCode`, `port` and
   `repeats` (IR), `HID:` codes (BT), `PLUGIN:<id>:<sub>` and optional `plugin` (plugin),
   `HTTP:<name>` with the
@@ -1305,9 +1308,12 @@ the inputs the plugin cannot select; a receiver on Telnet and HTTP).
   `error` naming it. `command-save` and `commands-batch` match within the resolved
   `(name, transport, plugin)` slot (or by `commandId`); a rename onto another command's name in
   the same slot is `400`.
-- Activity steps and remote key/screen button mappings may carry `commandId` (and `transport`)
-  alongside `command` so mappings survive renames and target a specific command in a pair. If a
-  `commandId` is no longer present, lookup falls back to `command` name.
+- Activity steps, device power sequence steps and remote key/screen button mappings may carry
+  `commandId`, `transport` and `plugin` alongside `command`, so they survive renames and target a
+  specific command in a pair. If a `commandId` is no longer present, lookup falls back to
+  `command` name within the given `transport` and `plugin` (a step keeps `plugin` only with
+  `"transport": "plugin"` or no transport). These senders never answer `409` for an ambiguous
+  name: they send the first match.
 - `POST /api/command-save` and `POST /api/commands-batch` take `transport` per command: one the
   device lists, or the command's own while it is off the list (an edit that keeps it there).
   Any other or unknown `transport` is refused with `400` (in a batch, nothing is saved). Without
@@ -1676,7 +1682,8 @@ command of an HTTP or TCP device that finds their send queue full `503` `"send q
   `commandId` (or `transport` / `plugin`) is optional; when `command` matches multiple commands on
   different `(transport, plugin)` slots of a Combined device without disambiguation, `POST /api/ir-send`
   and WebSocket `send_command` answer `409 Conflict` (`"Multiple commands match that name; specify commandId or transport"`).
-  `commandId` may be passed without `command`.
+  A request with `"live": true` (a person's press) is not refused: like a remote key, it sends
+  the first match. `commandId` may be passed without `command`.
 - **Value (plugin commands)**: `"value": 42` (an integer, or a string holding one; `1.9`,
   `"abc"` or `true` answers `400` "value must be an integer") reaches the plugin as the
   datagram's `value`. A plugin command with `"range": [min, max]` refuses a value outside it with

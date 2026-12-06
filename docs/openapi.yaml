@@ -2069,7 +2069,7 @@ paths:
         '500':
           description: The send failed, or the device or the command is not known ("error":"IR transmit failed")
         '409':
-          description: The command of a combined device names a transport or plugin the device no longer lists, or command matches multiple (transport, plugin) slots without commandId/transport
+          description: The command of a combined device names a transport or plugin the device no longer lists, or command matches multiple (transport, plugin) slots without commandId/transport (with live true the first match is sent instead)
         '503':
           description: The command of an HTTP or TCP device found their send queue (16 sends) full ("error":"send queue full")
 
