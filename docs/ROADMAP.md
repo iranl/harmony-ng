@@ -253,27 +253,6 @@ version.
 | 6.15 | Linux 6.18 system for the Hub and the screen remotes: kernel, root file system, install and roll back tools | P1 | L | in progress (Hub: base of v4.0.0, #308, #309, #310, #332, #335, #344, #345, #363, #390, #393, #396; screen remotes: experimental, installed by hand, #365; toolchain upgrade #367 open; #365, #390, #393, #396 not yet tested on hardware) |
 | 6.16 | Harmony Pro 2400 support: LAN rooting, Linux 6.18, install guide | P2 | M | done (LAN rooting, Linux 6.18 and install guide #397; Ethernet bridge in BusyBox #357); #397 not yet tested on hardware |
 
-## Items of issue #17
-
-The TODO list of #17 as it stood on 2026-11-18, with its status and where each item lives in this
-roadmap.
-
-| #17 item | Status | Task |
-|---|---|---|
-| Hygiene: documentation fully up to date and reviewed | done | 0.3 |
-| Hygiene: OpenAPI up to date and reviewed | done | 0.4 |
-| Hygiene: tests complete for all features and parts | done in #17; a coverage map is still open | 0.5 |
-| Hygiene: code review | done | 0.1, 0.2 |
-| Feature: plugin system | done (#243, #253) | 1.1, 1.2 |
-| Feature: bi-directional communication between Elite/Hub and MQTT (smart home control on the Elite and the Hub) | in progress (#380; steps of discussion #351) | 4.3, 4.6 |
-| Feature: better press, release and hold for every input (Bluetooth remote, RF remote, web, Android) and output (IR, Bluetooth, MQTT) | in progress (#110, #207-#210, #288, #301, #353) | 2.1, 2.2, 2.3 |
-| Feature: the new frontend reaches parity with the legacy interface, or a new unified UI | in progress (#372, #373 merged; #374-#378 open) | 5.1 |
-| Feature: reduce flash wear and SPI contention (Hub and Linux RF remotes) | done (#106) | |
-| Feature: full Elite physical button navigation | done (506794a) | |
-| Feature: no Elite update image on the Hub's flash; downloaded to `/tmp` only for an update | done (#108) | |
-| Bug: Elite screen turns off and on again at the first display timeout, off only after two (2.2.1) | done (#251) | 0.9 |
-| Docs: README screenshots of the new Elite interface after #36 | done (#248) | 0.10 |
-
 ## Dependencies
 
 ```
@@ -308,7 +287,6 @@ state.
 - **Issues only when needed:** a draft item becomes an issue when someone starts the work or it
   needs a written decision. Discussion otherwise happens on Discord. Pull requests reference the
   issue (`Refs #<issue>`).
-- **Issue #17** is replaced by this document and the board; its items are mapped above.
 - **This document** changes when a task is added, dropped or moved between phases, or changes
   hands. The live status is on the board; the Status column here is refreshed at releases.
 
@@ -330,3 +308,4 @@ state.
 | 0.12 | 2026-12-06 | 4.7 is the integration's task, worded with what is done and what is left: in progress (ha-harmony-ng #8, #16); power switch and input select need 3.5 |
 | 0.13 | 2026-12-06 | 4.8 done (ha-harmony-ng #86 merged) |
 | 0.14 | 2026-12-06 | 6.16 done (#397 merged: Harmony Pro 2400 LAN rooting, Linux 6.18, install guide); not yet tested on hardware |
+| 0.15 | 2026-12-06 | Cleanup references to issue #17 |
