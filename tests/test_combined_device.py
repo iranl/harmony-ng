@@ -115,6 +115,21 @@ def step_plugin_checks(check, cfg, tmp):
               "activity step keeps its plugin at save", a.get("startSequence"))
         st, sends = start_77(hub, log1)
         check(st == 200 and sends == want, "steps with plugin kodi go to kodi after the save", sends)
+
+        # The dry run marks a step as not sent the way the run looks it up: within its plugin
+        st, _ = hub.http_post("/api/device-save", {
+            "id": "58", "name": "One left", "type": "Combined", "transports": ["plugin"], "plugin": "kodi",
+            "plugins": {"kodi": {"host": "10.0.0.92"}},
+            "commands": [{"name": "Play", "transport": "plugin", "plugin": "samsung-tv", "keyCode": "PLUGIN:samsung-tv:KEY_PLAY"},
+                         {"name": "Play", "transport": "plugin", "plugin": "kodi", "keyCode": "PLUGIN:kodi:Player.Play"}]})
+        st2, _ = hub.http_post("/api/activity-save", {
+            "id": "76", "name": "Dry", "deviceIds": ["58"], "stopSequence": [],
+            "startSequence": [{"type": "Command", "deviceId": "58", "command": "Play", "plugin": "kodi"},
+                              {"type": "Command", "deviceId": "58", "command": "Play", "plugin": "samsung-tv"}]})
+        st3, r = hub.http_post("/api/activity", {"activity": "76", "dry_run": True})
+        marks = [x.get("notSent") for x in (r.get("steps") or []) if x.get("deviceId") == "58" and x.get("command") == "Play"]
+        check(st == 200 and st2 == 200 and st3 == 200 and marks == [None, "transport off"],
+              "dry run: only the step of the removed plugin is marked not sent", (st, st2, st3, marks))
         for name in ("devices.json", "activities.json"):
             shutil.copy(os.path.join(hub.data_dir, "config", name), os.path.join(saved, name))
     log2 = os.path.join(tmp, "hub_steps2.log")

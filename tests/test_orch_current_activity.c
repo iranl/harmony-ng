@@ -15,6 +15,7 @@
 int g_dry_run = 0;
 int g_log_level = 1;
 int hw_device_command_transport_off(const char *target, int match_mode, const char *command) { (void)target; (void)match_mode; (void)command; return 0; }
+int hw_device_command_transport_off_ref(const char *target, int match_mode, const char *command_id, const char *command, const char *transport, const char *plugin_id) { (void)target; (void)match_mode; (void)command_id; (void)command; (void)transport; (void)plugin_id; return 0; }
 int hw_device_command_is_bt(const char *target, int match_mode, const char *command) { (void)target; (void)match_mode; (void)command; return 0; }
 const cJSON *config_store_activities_acquire(cfg_snap_t **snap) { *snap = NULL; return NULL; }
 void config_store_release(cfg_snap_t **snap) { *snap = NULL; }

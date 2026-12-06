@@ -938,6 +938,18 @@ static int orch_compile_transition(const char *target_id) {
     return rc;
 }
 
+/* 1 when the run will skip the step: its command (looked up as the run does, by commandId, then
+ * by name within the step's transport and plugin) names a transport or plugin the combined
+ * device no longer lists */
+static int step_transport_off(const orch_step_t *step) {
+    if (!step->device_id[0] || !step->command_name[0]) return 0;
+    return hw_device_command_transport_off_ref(step->device_id, 0,
+                                               step->command_id[0] ? step->command_id : NULL,
+                                               step->command_name[0] ? step->command_name : NULL,
+                                               step->transport[0] ? step->transport : NULL,
+                                               step->plugin[0] ? step->plugin : NULL);
+}
+
 static void orch_format_preview_json(const char *target_id,
                                      const orch_step_t *steps, size_t count,
                                      const orch_bg_step_t *bg_steps, size_t bg_count,
@@ -960,8 +972,7 @@ static void orch_format_preview_json(const char *target_id,
         if (steps[i].device_id[0]) cJSON_AddStringToObject(st, "deviceId", steps[i].device_id);
         if (steps[i].command_name[0]) cJSON_AddStringToObject(st, "command", steps[i].command_name);
         /* a combined device's command whose transport is off its list: the run skips it */
-        if (steps[i].device_id[0] && steps[i].command_name[0] &&
-            hw_device_command_transport_off(steps[i].device_id, 0, steps[i].command_name))
+        if (step_transport_off(&steps[i]))
             cJSON_AddStringToObject(st, "notSent", "transport off");
         cJSON_AddNumberToObject(st, "delayMs", steps[i].delay_ms);
         /* the key held before the delay runs; trueEndMs counts it */
@@ -977,8 +988,7 @@ static void orch_format_preview_json(const char *target_id,
         cJSON_AddNumberToObject(st, "type", (int)bg_steps[i].step.type);
         if (bg_steps[i].step.device_id[0]) cJSON_AddStringToObject(st, "deviceId", bg_steps[i].step.device_id);
         if (bg_steps[i].step.command_name[0]) cJSON_AddStringToObject(st, "command", bg_steps[i].step.command_name);
-        if (bg_steps[i].step.device_id[0] && bg_steps[i].step.command_name[0] &&
-            hw_device_command_transport_off(bg_steps[i].step.device_id, 0, bg_steps[i].step.command_name))
+        if (step_transport_off(&bg_steps[i].step))
             cJSON_AddStringToObject(st, "notSent", "transport off");
         cJSON_AddNumberToObject(st, "delayMs", bg_steps[i].step.delay_ms);
         if (bg_steps[i].step.hold_ms > 0)
