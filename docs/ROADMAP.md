@@ -1,6 +1,6 @@
 # Harmony-NG roadmap
 
-Version 0.12 (2026-12-06). Status: proposal for review. It collects the items of issue #17, the
+Version 0.13 (2026-12-06). Status: proposal for review. It collects the items of issue #17, the
 work in progress on branches and the open design questions into phases with tasks, priorities
 and a status for each task.
 
@@ -190,7 +190,7 @@ plan and the split of the work are in discussion #351. Step 1 is 4.4 and 4.5, st
 | 4.5 | Integration side: pick devices or single entities, command profiles per kind of entity (lights, switches, covers, fans, scenes, scripts, media players), state back | P1 | L | in progress (alexdelprete, in the integration's repository: export options, catalog builder and `ha_command` handler merged, ha-harmony-ng #84; state back open) |
 | 4.6 | Home control keys of the Elite (the four keys and the rocker) mapped to Home Assistant devices, with their state on the remote's screen | P1 | M | open (#17); step 2 of #351 (aurelmarius): RF protocol docs first, remote device limit 16 to 32, a capability bit |
 | 4.7 | Integration: Hub devices mirrored into Home Assistant per device. Child device with a `remote` entity and command buttons, opt-in; power switch and input select per device with state (needs 3.5) | P2 | M | in progress (child device with a `remote` entity, ha-harmony-ng #8; command buttons, disabled by default, ha-harmony-ng #16; power switch and input select open, they need the device state of 3.5) |
-| 4.8 | Integration follows the Hub without reloads: new and removed remotes, hosts and devices | P1 | M | in progress (in the integration's repository: remotes, hosts and devices added and removed, device info refreshed, ha-harmony-ng #43, #46; the reload when a remote first reports its unit id removed in ha-harmony-ng #86, open) |
+| 4.8 | Integration follows the Hub without reloads: new and removed remotes, hosts and devices | P1 | M | done (in the integration's repository: ha-harmony-ng #43, #46, #86; release 0.1.17, not released yet) |
 | 4.9 | MQTT command roles (which account may send which command) and MQTT over TLS | P2 | M | open (deferred in #220) |
 | 4.10 | Home Assistant UI Control Primitives: the controls the remote's touchscreen needs for Home Assistant entities (momentary button, toggle, segmented action with optional PIN, slider or stepper, option list, text input and checklist, date and time picker; optional colour picker and D-pad mapping), with the entity domains each one serves (design in the board item; builds on 4.4 to 4.6) | P2 | L | open; step 2 of #351 (aurelmarius) |
 
@@ -328,3 +328,4 @@ state.
 | 0.10 | 2026-12-06 | Tasks 1.11 (device model, done), 6.15 (Linux 6.18 system, in progress) and 6.16 (Harmony Pro 2400, in progress) added; IR learning recorded in 6.5; done rows whose pull requests still wait for a Hub test say "not yet tested on hardware" |
 | 0.11 | 2026-12-06 | Pull requests of the integration's repository checked: 4.5 records the export step merged (ha-harmony-ng #84); 4.8 in progress (ha-harmony-ng #43, #46; #86 open) |
 | 0.12 | 2026-12-06 | 4.7 is the integration's task, worded with what is done and what is left: in progress (ha-harmony-ng #8, #16); power switch and input select need 3.5 |
+| 0.13 | 2026-12-06 | 4.8 done (ha-harmony-ng #86 merged) |
