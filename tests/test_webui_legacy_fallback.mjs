@@ -78,7 +78,7 @@ await t.check('activity inherits "-1" binding in modal and hotspot state', async
     app.updateRemoteButtonStates();
     assert.equal(typeSel.value, 'command');
     assert.equal(devSel.value, '42');
-    assert.match(document.getElementById('remoteTargetCommand').innerHTML, /<option value="Toggle" selected>/);
+    assert.match(document.getElementById('remoteTargetCommand').innerHTML, /<option value="Toggle"[^>]*\sselected>/);
     assert.equal(document.getElementById('remoteSelectedBtnStatus').textContent, 'Hub Default');
     assert.equal(hotspot.classList.contains('mapped'), true);
   } finally {
