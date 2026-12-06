@@ -35,24 +35,28 @@ Setting up Harmony-NG takes just a few minutes. Pre-built release bundles contai
 
 | Target | Installation Guide | Requirements |
 | :--- | :--- | :--- |
-| **Harmony Hub** | [**Harmony Hub Installation Guide**](docs/FIRST_INSTALL_HUB.md) | Harmony Hub (Standard `046D:C129` or Pro 2400 `046D:C132`), Micro-USB cable, PC (Windows, macOS, or Linux) with Python 3.13 or newer |
+| **Harmony Hub** | [**Harmony Hub Installation Guide**](docs/FIRST_INSTALL_HUB.md) | Standard Hub (`046D:C129`) + Micro-USB data cable, or Pro 2400 (supported & tested; PoE/RJ45 Ethernet, rooted over LAN via `tools/root_hub_lan.py`; USB port is power-only), PC (Windows, macOS, or Linux) with Python 3.13 or newer |
 | **Harmony Touchscreen Remotes** | [**Harmony Remote Installation Guide**](docs/FIRST_INSTALL_REMOTE.md) | Harmony Elite, 950, Ultimate or Pro 2400 Remote (Skin 116), Micro-USB cable, PC with Python 3.13 or newer *(tested on a Harmony Ultimate, 2013; Ultimate Home, Touch and Pro 2400 supported, untested on physical hardware)* |
 | **Harmony Companion & Smart Control** | [**RF Remotes Guide**](docs/REMOTE.md#harmony-companion--smart-control-screenless-remotes) | Harmony Companion or Smart Control remote; pairs directly over 2.4 GHz RF (no USB connection or rooting needed) |
 | **Android Companion App** | [Download APK from Releases](https://github.com/iranl/harmony-ng/releases) | Android phone or tablet (Android 6 or newer); with authentication on, the app keeps an access token, never your password ([details](docs/FIRST_INSTALL_HUB.md#5-accessing-the-web-console--android-app)) |
 | **Web UI** | Pre-installed on Hub at `http://<hub-ip>:8089` | Modern web browser |
-| **Ethernet Setup** | [**Ethernet & Network Guide**](docs/ETHERNET_AND_NETWORK_SETUP.md) | OTG Micro-USB Ethernet adapter (Standard Hub). Pro 2400: onboard RJ45/PoE on the stock kernel (Harmony-NG 3); on Linux 6.18 not yet confirmed ([#350](https://github.com/iranl/harmony-ng/issues/350)) |
+| **Ethernet Setup** | [**Ethernet & Network Guide**](docs/ETHERNET_AND_NETWORK_SETUP.md) | OTG Micro-USB Ethernet adapter (Standard Hub). Pro 2400: onboard RJ45/PoE supported on stock kernel and Linux 6.18 (`CONFIG_NET_DSA_TAG_AR9331`) |
 | **Plugins & Marketplace** | [**Plugin Architecture & Guide**](docs/PLUGINS.md) | Community plugins (Android TV, Samsung TV, LG webOS, Sony Bravia, Roku ECP, PS5 Wake, Switch 2 Wake, Wake-on-LAN) via 1-click marketplace |
 
 ### 3-Step Hub Setup Workflow
 
-1. **Step 1: Root Hub over USB HID** (Stock Hub only):
-   Connect the Hub to your PC via Micro-USB and run the automated root tool:
+1. **Step 1: Root Hub** (Standard Hub over USB HID; Pro 2400 over LAN):
+   Connect a Standard Hub to your PC via Micro-USB and run:
    ```bash
    python tools/root_hub_usb.py --wifi-ssid "YourNetworkName"   # asks for Wi-Fi password
    # Or if already connected to your network:
    python tools/root_hub_usb.py --hub-ip <YOUR_HUB_IP>
    ```
-   This verifies official firmware, saves `/cache` and `/data` as a tar in `backups/`, installs Dropbear SSH with an Ed25519 key, and enables permanent key-only SSH access.
+   On a **Harmony Pro 2400** (power-only USB, PoE/RJ45 Ethernet; supported and tested), factory-reset first and root over LAN instead:
+   ```bash
+   python tools/root_hub_lan.py <YOUR_HUB_IP>
+   ```
+   The USB tool (`root_hub_usb.py`) verifies official firmware, saves `/cache` and `/data` as a tar in `backups/`, installs Dropbear SSH with an Ed25519 key, and enables permanent SSH access. The LAN tool (`root_hub_lan.py`) installs Dropbear SSH with an Ed25519 key (session-only on Pro 2400 until `deploy_hub.py` or `install_kernel6.py` runs) and saves a partition backup; SSH runs key-only when a valid key is present, with Hub `unitid` password fallback when no key is set.
 
 2. **Step 2: Transition to Linux 6.18 LTS System**:
    Run the automated kernel 6 installer from your PC:
@@ -125,7 +129,7 @@ The table below details every major functional component for both the **Harmony 
 | **Cloud Dependency** | **100% Mandatory**: Requires Logitech AWS cloud servers for account authentication, provisioning, configuration sync, and unbricking. Bricked once servers go offline. | **No Cloud**: Fully autonomous local operation. No account, no cloud service and no telemetry. The Hub contacts an NTP server and, for updates, plugins and code databases, GitHub. |
 | **Kernel & Base OS** | **End-of-Life Linux 2.6.31 (2011)**: Ancient vendor kernel without Device Tree, monolithic Lua 5.1 runtime consuming 12–16 MB RAM and 15–30% CPU, guarded by aggressive watchdog (`/usr/bin/watchdog`). | **Modern Linux 6.18 LTS Kernel**: Custom AR9330 port with an own device tree on the upstream AR9331 description, kernel futexes, SquashFS XZ rootfs + writable overlay, single ~10 MB storage partition, and a daemon supervisor loop in `init.sh`. |
 | **Web & App Interface** | **Cloud-Mediated Mobile App**: iOS/Android app routes all initial discovery and setups through remote AWS endpoints. Local WebUI was completely removed in v4.x. | **Integrated Local WebUI & Android App**: Fast SPA served directly from Hub flash (gzip-compressed), with companion Capacitor Android app and live WebSocket streaming. Optional login with user accounts (admin/operator roles) and API tokens. |
-| **Networking & Wi-Fi** | **Wi-Fi 2.4 GHz Only (WPA2)**: Restricted to 802.11b/g/n wireless. Micro-USB port locked to device gadget mode (USB serial / HID). No Ethernet support. | **Dual Network (Wi-Fi + Ethernet) & WPA3**: WPA3-Personal (SAE) + WPA2 via upstream mac80211 and `wpa_supplicant 2.11`. Supports optional **USB Wi-Fi 5 (802.11ac / 5 GHz)** adapters (fixed list), with a return to the built-in radio when unplugged. Ethernet over a USB adapter on the Standard Hub (Device Tree EHCI USB host mode). Pro 2400 onboard Ethernet (`eth1`, PoE): stock kernel (Harmony-NG 3); on Linux 6.18 not yet confirmed ([#350](https://github.com/iranl/harmony-ng/issues/350)). Link-state failover and unified static IP handover. See [Ethernet & Network Setup Guide](docs/ETHERNET_AND_NETWORK_SETUP.md). |
+| **Networking & Wi-Fi** | **Wi-Fi 2.4 GHz Only (WPA2)**: Restricted to 802.11b/g/n wireless. Micro-USB port locked to device gadget mode (USB serial / HID). No Ethernet support. | **Dual Network (Wi-Fi + Ethernet) & WPA3**: WPA3-Personal (SAE) + WPA2 via upstream mac80211 and `wpa_supplicant 2.11`. Supports optional **USB Wi-Fi 5 (802.11ac / 5 GHz)** adapters (fixed list), with a return to the built-in radio when unplugged. Ethernet over a USB adapter on the Standard Hub (Device Tree EHCI USB host mode). Pro 2400 onboard Ethernet (`eth1`, PoE): supported on stock kernel and Linux 6.18 (`CONFIG_NET_DSA_TAG_AR9331`). Link-state failover and unified static IP handover. See [Ethernet & Network Setup Guide](docs/ETHERNET_AND_NETWORK_SETUP.md). |
 | **Ethernet Subsystem** | **Zero / Unsupported**: No Ethernet hardware on standard Hub; Pro 2400 locked to factory network configuration. | **Native In-Tree USB Host & Ethernet**: High-Speed (480 Mbps) USB 2.0 host controller probed natively via Device Tree on Linux 6.18 (retiring legacy `/dev/mem` `register_ehci` hacks). Upstream kernel drivers (Realtek RTL8152/8153, ASIX, CDC-Ethernet), no `eth_fix` needed. |
 | **IR Transmission** | **HAL Subsystem**: Closed-source `hal` binary driving proprietary I2S kernel driver, restricted to fixed cloud database code sets. | **Own I2S IR Engine**: Own kernel driver (`harmony_i2s.c`) and userspace engine (`ir_i2s.c` / `ir_encoder.c`). Supports raw Pronto hex, Harmony raw timings, NEC family, Sony, RC5, RC5x, Sharp, Samsung, Toshiba, GoVideo, Roku, Saitek, Cambridge, and Sky 28 Bit keycodes across Port 1, Port 2, or front blaster. Hardware learning receiver with one-shot and continuous capture modes. |
 | **Bluetooth Engine** | **BlueZ 4 Stack**: Legacy BlueZ daemon with heavy D-Bus overhead, prone to random disconnections and pairing drops. | **BlueKitchen BTstack**: Exclusive `HCI_CHANNEL_USER` socket access, persistent pairing table, media keys, and automatic reconnect scripts. |
@@ -171,7 +175,7 @@ Harmony-NG 4.0.0 completely replaces the 15-year-old vendor Linux 2.6.31 kernel 
 ### 3. Native Ethernet & Device Tree USB EHCI
 - **Device Tree USB EHCI Host Controller**: In Linux 6.18, USB 2.0 High-Speed (480 Mbps) host mode is probed natively via Device Tree. This completely retires the legacy Linux 2.6.31 runtime `/dev/mem` syscall table patch (`register_ehci`).
 - **Upstream USB Ethernet Drivers**: Upstream kernel drivers (Realtek RTL8152/8153, ASIX AX88772/AX88179, CDC-Ethernet), no `eth_fix` needed (see the [Ethernet guide](docs/ETHERNET_AND_NETWORK_SETUP.md) for which adapters are tested on Linux 6.18). This retires the legacy `eth_fix` ioctl tool and eliminates all out-of-tree binary `.ko` modules.
-- **Hardware Link Failover**: When Ethernet is plugged in, default routes and subnet traffic switch immediately to the wired link (`eth2` on Standard Hub; `eth1` on Pro 2400, not yet confirmed on Linux 6.18, [#350](https://github.com/iranl/harmony-ng/issues/350)). If unplugged, the network subsystem seamlessly falls back to Wi-Fi (`ath0`).
+- **Hardware Link Failover**: When Ethernet is plugged in, default routes and subnet traffic switch immediately to the wired link (`eth2` on Standard Hub; `eth1` on Pro 2400). If unplugged, the network subsystem seamlessly falls back to Wi-Fi (`ath0`).
 - **Unified Static IP Handover**: With static IP configuration, Ethernet and Wi-Fi share the identical IP address. Immediate Gratuitous ARP announcement (`arping -U -A`) ensures zero dropped TCP sessions or Home Assistant disconnections during cable pull.
 
 ### 4. Shared C Library

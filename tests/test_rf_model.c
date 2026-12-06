@@ -56,6 +56,7 @@ int main(void) {
         {0x64, "ultimate", "Harmony Ultimate"}, {0x66, "ultimate_one", "Harmony Ultimate One"},
         {0x69, "ultimate_home", "Harmony Ultimate Home"}, {0x6C, "ultimate_home", "Harmony Ultimate Home"},
         {0x6F, "elite", "Harmony Elite"}, {0x70, "950", "Harmony 950"},
+        {0x74, "pro_2400", "Harmony Pro 2400 Remote"},
         {0x63, "touch", "Harmony Touch"}, {0x01, "touch", "Harmony Touch"},
     };
     for (size_t i = 0; i < sizeof(table) / sizeof(table[0]); i++) {

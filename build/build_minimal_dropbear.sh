@@ -1,7 +1,8 @@
 #!/bin/bash
-# Minimal Hub dropbearmulti (dropbear dropbearkey scp). Hub SSH takes Ed25519 keys only and
-# OpenSSH clients only: curve25519 key exchange, chacha20-poly1305 (its own MAC, so no HMAC),
-# no RSA/DSS/ECDSA/DH (so no bignum code), no passwords, no forwarding.
+# Minimal Hub dropbearmulti (dropbear dropbearkey scp). Hub SSH uses Ed25519 keys (and
+# falls back to the factory unitid password only when no Ed25519 key is present):
+# curve25519 key exchange, chacha20-poly1305 (its own MAC, so no HMAC), no RSA/DSS/ECDSA/DH
+# (so no bignum code), no forwarding.
 # Static: the toolchain (uClibc-ng) and the stock uClibc 0.9.30 differ in ABI (sigset_t is 16 vs
 # 128 bytes), so a dynamic build against the Hub's /lib overruns every sigset_t and segfaults.
 set -euo pipefail
@@ -68,7 +69,7 @@ cat << 'EOF' > localoptions.h
 #define DROPBEAR_SFTPSERVER 0
 #define DO_MOTD 0
 #define DO_HOST_LOOKUP 0
-#define DROPBEAR_SVR_PASSWORD_AUTH 0
+#define DROPBEAR_SVR_PASSWORD_AUTH 1
 #define DROPBEAR_SVR_PUBKEY_AUTH 1
 EOF
 

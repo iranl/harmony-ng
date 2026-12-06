@@ -129,6 +129,7 @@ void net_get_iface_ip_mask_mac(const char *ifname,
 int net_is_onboard_eth_device(const char *ifname) {
     if (strcmp(ifname, "eth1") == 0) {
         if (access("/usr/bin/network_switch.sh", F_OK) == 0) return 1;
+        if (access("/sys/class/net/ethsw", F_OK) == 0) return 1;
         FILE *f = fopen(config_store_path("skin"), "r");
         if (f) {
             char buf[16] = {0};
