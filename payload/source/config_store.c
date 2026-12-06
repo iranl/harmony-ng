@@ -550,6 +550,8 @@ static void parse_activity_steps_array(const cJSON *arr, struct activity_step *s
         if (cid && cid[0]) strncpy(st->command_id, cid, sizeof(st->command_id) - 1);
         const char *tr = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(item, "transport"));
         if (tr && tr[0]) strncpy(st->transport, tr, sizeof(st->transport) - 1);
+        const char *plug = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(item, "plugin"));
+        if (plug && plug[0]) strncpy(st->plugin, plug, sizeof(st->plugin) - 1);
 
         const cJSON *type = cJSON_GetObjectItemCaseSensitive(item, "type");
         if (type && cJSON_IsString(type) && type->valuestring) {

@@ -60,6 +60,74 @@ PRONTO = ("0000 0067 0000 000d 0060 0018 0030 0018 0018 0018 0030 0018 0018 0018
           "0018 0018 0030 0018 0018 0018 0018 0018 0018 0018 0018 03a0")
 
 
+# Two plugins with a command of the same name: a step that names its plugin (no commandId, or a
+# stale one) goes to that plugin, after the save and after a restart (load)
+STEP_DEV = {"id": "59", "name": "Two", "type": "Combined", "transports": ["plugin"], "plugin": "samsung-tv",
+            "plugins": {"samsung-tv": {"host": "10.0.0.91"}, "kodi": {"host": "10.0.0.92"}},
+            "commands": [{"name": "Play", "transport": "plugin", "plugin": "samsung-tv", "keyCode": "PLUGIN:samsung-tv:KEY_PLAY"},
+                         {"name": "Play", "transport": "plugin", "plugin": "kodi", "keyCode": "PLUGIN:kodi:Player.Play"},
+                         {"name": "PowerOn", "transport": "plugin", "plugin": "samsung-tv", "keyCode": "PLUGIN:samsung-tv:KEY_POWERON"},
+                         {"name": "PowerOn", "transport": "plugin", "plugin": "kodi", "keyCode": "PLUGIN:kodi:System.Wake"}],
+            "powerOnSequence": [{"type": "Command", "deviceId": "59", "command": "PowerOn", "plugin": "kodi"}]}
+STEP_ACT = {"id": "77", "name": "KodiAct", "deviceIds": ["59"], "stopSequence": [],
+            "startSequence": [{"type": "Command", "deviceId": "59", "command": "Play", "plugin": "kodi"},
+                              {"type": "Command", "deviceId": "59", "command": "Play", "transport": "plugin",
+                               "plugin": "kodi", "commandId": "c_deadbeef"}]}
+
+
+def step_plugin_checks(check, cfg, tmp):
+    """Activity steps and device power steps keep their plugin at save and at load"""
+
+    def start_77(hub, log):
+        hub.http_post("/api/activity", {"activity": "-1"}, timeout=10)
+        time.sleep(1.0)
+        mark = len(open(log, errors="replace").read())
+        st, _ = hub.http_post("/api/activity", {"activity": "77"}, timeout=10)
+        sends = []
+        end = time.time() + 6
+        while time.time() < end:
+            time.sleep(0.3)
+            sends = [ln.split("simulated: ", 1)[1].split(" action=")[0]
+                     for ln in open(log, errors="replace").read()[mark:].splitlines()
+                     if "Plugin command simulated" in ln and "dev=59" in ln]
+            if len(sends) >= 3:
+                break
+        return st, sends
+
+    want = ["plugin=kodi dev=59 (Two) cmd=System.Wake", "plugin=kodi dev=59 (Two) cmd=Player.Play",
+            "plugin=kodi dev=59 (Two) cmd=Player.Play"]
+    saved = tempfile.mkdtemp(prefix="combined_steps_")
+    for name in ("settings.json",):
+        shutil.copy(os.path.join(cfg, name), os.path.join(saved, name))
+    log1 = os.path.join(tmp, "hub_steps1.log")
+    with HubHarness(port=PORT, config_dir=cfg, log_path=log1) as hub:
+        st1, _ = hub.http_post("/api/device-save", STEP_DEV)
+        st2, _ = hub.http_post("/api/activity-save", STEP_ACT)
+        st, r = hub.http_get("/api/devices")
+        d = next((x for x in r.get("devices", []) if x.get("id") == "59"), {})
+        check(st1 == 200 and [x.get("plugin") for x in d.get("powerOnSequence", [])] == ["kodi"],
+              "power sequence step keeps its plugin at save", d.get("powerOnSequence"))
+        st, r = hub.http_get("/api/activities")
+        acts = r.get("activities", r) if isinstance(r, dict) else r
+        a = next((x for x in acts if str(x.get("id")) == "77"), {})
+        check(st2 == 200 and [x.get("plugin") for x in a.get("startSequence", [])] == ["kodi", "kodi"],
+              "activity step keeps its plugin at save", a.get("startSequence"))
+        st, sends = start_77(hub, log1)
+        check(st == 200 and sends == want, "steps with plugin kodi go to kodi after the save", sends)
+        for name in ("devices.json", "activities.json"):
+            shutil.copy(os.path.join(hub.data_dir, "config", name), os.path.join(saved, name))
+    log2 = os.path.join(tmp, "hub_steps2.log")
+    with HubHarness(port=PORT, config_dir=saved, log_path=log2) as hub:
+        st, r = hub.http_get("/api/activities")
+        acts = r.get("activities", r) if isinstance(r, dict) else r
+        a = next((x for x in acts if str(x.get("id")) == "77"), {})
+        check([x.get("plugin") for x in a.get("startSequence", [])] == ["kodi", "kodi"],
+              "activity step keeps its plugin at load", a.get("startSequence"))
+        st, sends = start_77(hub, log2)
+        check(st == 200 and sends == want, "steps with plugin kodi go to kodi after a restart", sends)
+    shutil.rmtree(saved, ignore_errors=True)
+
+
 def main():
     failures = []
 
@@ -811,6 +879,7 @@ def main():
                 "id": "90", "plugins": {"samsung-tv": {"host": "10.0.0.99"}}})
             st, r = hub.http_post("/api/ir-send", {"deviceId": "90", "commandId": id_kodi}, timeout=5)
             check(st == 409, "removed plugin command refused with 409", (st, r))
+        step_plugin_checks(check, cfg, tmp)
     finally:
         web.shutdown()
         shutil.rmtree(cfg, ignore_errors=True)

@@ -946,8 +946,16 @@ void sanitize_activity_steps(cJSON *steps) {
                 cJSON_AddStringToObject(clean_step, "commandId", step_cmd_id);
             }
             const char *step_tr = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(s, "transport"));
-            if (step_tr && device_transport_bit(step_tr)) {
-                cJSON_AddStringToObject(clean_step, "transport", device_transport_name(device_transport_bit(step_tr)));
+            int step_tr_bit = step_tr ? device_transport_bit(step_tr) : 0;
+            if (step_tr_bit) {
+                cJSON_AddStringToObject(clean_step, "transport", device_transport_name(step_tr_bit));
+            }
+            /* The plugin a step of a device with several plugins goes to (a command name two
+             * plugins share); kept for a plugin step or a step without a transport. On another
+             * transport, or on a Bluetooth step, no command would match it, so it is dropped. */
+            const char *step_plug = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(s, "plugin"));
+            if (!is_bt && plugin_mgr_is_safe_id(step_plug) && (!step_tr_bit || step_tr_bit == DEV_TR_PLUGIN)) {
+                cJSON_AddStringToObject(clean_step, "plugin", step_plug);
             }
             cJSON_AddStringToObject(clean_step, "deviceId", (dev_id && dev_id[0]) ? dev_id : "0");
             if (delay_val > 0) {
