@@ -1,6 +1,6 @@
 # Harmony-NG roadmap
 
-Version 0.13 (2026-12-06). Status: proposal for review. It collects the items of issue #17, the
+Version 0.14 (2026-12-06). Status: proposal for review. It collects the items of issue #17, the
 work in progress on branches and the open design questions into phases with tasks, priorities
 and a status for each task.
 
@@ -251,7 +251,7 @@ version.
 | 6.13 | RF protocol version exchanged between Hub and remote, so mixed versions are detected | P2 | M | open (deferred in #220) |
 | 6.14 | Allow OTA using dev/beta builds, OTA from PRs: an update channel besides the releases, so a Hub and its remotes can take a development or beta build, or the build of a pull request, for testing | P2 | M | done (beta channel #305, development builds #329, keys and Environment #405; nightly builds published on `ota-dev`); not yet installed on a Hub |
 | 6.15 | Linux 6.18 system for the Hub and the screen remotes: kernel, root file system, install and roll back tools | P1 | L | in progress (Hub: base of v4.0.0, #308, #309, #310, #332, #335, #344, #345, #363, #390, #393, #396; screen remotes: experimental, installed by hand, #365; toolchain upgrade #367 open; #365, #390, #393, #396 not yet tested on hardware) |
-| 6.16 | Harmony Pro 2400 support: LAN rooting, Linux 6.18, install guide | P2 | M | in progress (#397 open; Ethernet bridge in BusyBox #357) |
+| 6.16 | Harmony Pro 2400 support: LAN rooting, Linux 6.18, install guide | P2 | M | done (LAN rooting, Linux 6.18 and install guide #397; Ethernet bridge in BusyBox #357); #397 not yet tested on hardware |
 
 ## Items of issue #17
 
@@ -329,3 +329,4 @@ state.
 | 0.11 | 2026-12-06 | Pull requests of the integration's repository checked: 4.5 records the export step merged (ha-harmony-ng #84); 4.8 in progress (ha-harmony-ng #43, #46; #86 open) |
 | 0.12 | 2026-12-06 | 4.7 is the integration's task, worded with what is done and what is left: in progress (ha-harmony-ng #8, #16); power switch and input select need 3.5 |
 | 0.13 | 2026-12-06 | 4.8 done (ha-harmony-ng #86 merged) |
+| 0.14 | 2026-12-06 | 6.16 done (#397 merged: Harmony Pro 2400 LAN rooting, Linux 6.18, install guide); not yet tested on hardware |
