@@ -25,6 +25,7 @@ Combined devices (payload/source/net_device.h): one device, a transport per comm
 import json
 import os
 import shutil
+import socket
 import sys
 import tempfile
 import time
@@ -117,7 +118,8 @@ def step_plugin_checks(check, cfg, tmp):
         for name in ("devices.json", "activities.json"):
             shutil.copy(os.path.join(hub.data_dir, "config", name), os.path.join(saved, name))
     log2 = os.path.join(tmp, "hub_steps2.log")
-    with HubHarness(port=PORT, config_dir=saved, log_path=log2) as hub:
+    sock = os.path.join(tmp, "keys.sock")
+    with HubHarness(port=PORT, config_dir=saved, log_path=log2, args=["--key-socket", sock]) as hub:
         st, r = hub.http_get("/api/activities")
         acts = r.get("activities", r) if isinstance(r, dict) else r
         a = next((x for x in acts if str(x.get("id")) == "77"), {})
@@ -125,6 +127,28 @@ def step_plugin_checks(check, cfg, tmp):
               "activity step keeps its plugin at load", a.get("startSequence"))
         st, sends = start_77(hub, log2)
         check(st == 200 and sends == want, "steps with plugin kodi go to kodi after a restart", sends)
+
+        # A remote key whose plugin matches no command of the device: one log line per key
+        seq = [0]
+
+        def key(**kw):
+            seq[0] += 1
+            d = dict(seq=seq[0], ts=int(time.monotonic() * 1000), slot=1, button="Play", deviceId="59",
+                     command="Play", transport="plugin", **kw)
+            k = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+            k.sendto(json.dumps(d).encode(), sock)
+            k.close()
+
+        mark = len(open(log2, errors="replace").read())
+        key(action="tap", plugin="kodi")
+        for action in ("press", "hold", "hold", "release"):
+            key(action=action, plugin="roku")
+        key(action="tap", plugin="roku")
+        time.sleep(1.5)
+        delta = open(log2, errors="replace").read()[mark:]
+        lines = [ln for ln in delta.splitlines() if "has no command 'Play', transport plugin, plugin roku, nothing sent" in ln]
+        check(len(lines) == 2 and "cmd=Player.Play" in delta and "plugin=samsung-tv dev=59" not in delta,
+              "key with a plugin the device lacks: one log line per press or tap", delta[-600:])
     shutil.rmtree(saved, ignore_errors=True)
 
 

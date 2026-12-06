@@ -1449,14 +1449,21 @@ static void key_channel_handle(const char *msg) {
         g_live_remote_key = 1; /* no interKeyDelay / interDeviceDelay before a key from a remote */
         g_key_trace_rx_ms = ts; /* key trace: used only with debug logging on */
         g_key_trace_daemon_ms = now;
-        hw_device_command_send_ref(dev, 0,
-                                   cmd_id[0] ? cmd_id : NULL,
-                                   cmd[0] ? cmd : NULL,
-                                   tr[0] ? tr : NULL,
-                                   plug[0] ? plug : NULL, btn_action, HW_VALUE_NONE);
+        int rc = hw_device_command_send_ref(dev, 0,
+                                            cmd_id[0] ? cmd_id : NULL,
+                                            cmd[0] ? cmd : NULL,
+                                            tr[0] ? tr : NULL,
+                                            plug[0] ? plug : NULL, btn_action, HW_VALUE_NONE);
         g_key_trace_rx_ms = 0;
         g_key_trace_daemon_ms = 0;
         g_live_remote_key = 0;
+        /* No command of the device matches (a map naming a plugin the device no longer has, or
+         * a deleted command): one line per key, not per hold or release, so the key that does
+         * nothing shows up in the log */
+        if (rc == -6 && (btn_action == HW_BTN_ACTION_TAP || btn_action == HW_BTN_ACTION_PRESS)) {
+            printf("[!] Key channel: #%u %s: device %s has no command '%s'%s%s%s%s, nothing sent\n", seq, button,
+                   dev, cmd[0] ? cmd : cmd_id, tr[0] ? ", transport " : "", tr, plug[0] ? ", plugin " : "", plug);
+        }
     }
     /* The button event, as POST /api/button-press: the first press and the release */
     if (strcmp(action, "press") == 0 || is_release) {
