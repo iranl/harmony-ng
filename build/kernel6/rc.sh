@@ -275,21 +275,31 @@ if [ "$skin" = 115 ]; then
     if modprobe ag71xx && modprobe tag_ar9331 && modprobe ar9331 && modprobe bridge; then
         waitfor /sys/class/net/lan0 50
         ip link set eth1 name ethsw && ip link set ethsw up
-        brctl addbr eth1
-        for p in eth0 lan0 lan1 lan2 lan3; do
-            [ -e /sys/class/net/$p ] && brctl addif eth1 $p && ip link set $p up
-        done
-        # Use eth0's mfg@6 MAC unless locally administered (erased 0x6 -> fallback to ath0 + 1)
+        # Use eth0's mfg@6 MAC for bridge eth1 unless locally administered (erased 0x6 -> ath0 + 1).
+        # Give eth0 a distinct offset (+1, skipping ath0) so eth1 does not see its own MAC on lan0..3.
         _eth_mac=$(cat /sys/class/net/eth0/address 2>/dev/null)
+        _wmac=$(cat /sys/class/net/ath0/address 2>/dev/null)
         case "$_eth_mac" in
             ?[2367abef]:*)
-                _wmac=$(cat /sys/class/net/ath0/address 2>/dev/null)
                 if [ -n "$_wmac" ]; then
                     _last=$((0x${_wmac##*:} + 1))
                     _eth_mac=$(printf '%s:%02x' "${_wmac%:*}" "$((_last & 0xff))")
                 fi
                 ;;
         esac
+        if [ -n "$_eth_mac" ]; then
+            _e0_last=$((0x${_eth_mac##*:} + 1))
+            _eth0_mac=$(printf '%s:%02x' "${_eth_mac%:*}" "$((_e0_last & 0xff))")
+            if [ "$_eth0_mac" = "$_wmac" ]; then
+                _e0_last=$((_e0_last + 1))
+                _eth0_mac=$(printf '%s:%02x' "${_eth_mac%:*}" "$((_e0_last & 0xff))")
+            fi
+            ip link set eth0 address "$_eth0_mac" 2>/dev/null || true
+        fi
+        brctl addbr eth1
+        for p in eth0 lan0 lan1 lan2 lan3; do
+            [ -e /sys/class/net/$p ] && brctl addif eth1 $p && ip link set $p up
+        done
         [ -n "$_eth_mac" ] && ip link set eth1 address "$_eth_mac"
     fi
 fi
