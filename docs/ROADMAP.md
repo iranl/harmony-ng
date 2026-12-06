@@ -1,6 +1,6 @@
 # Harmony-NG roadmap
 
-Version 0.6 (2026-12-02). Status: proposal for review. It collects the items of issue #17, the
+Version 0.7 (2026-12-06). Status: proposal for review. It collects the items of issue #17, the
 work in progress on branches and the open design questions into phases with tasks, priorities
 and a status for each task.
 
@@ -155,22 +155,24 @@ Exit test: a light and a media player from Home Assistant are on an Elite key an
 the state of an infrared TV known to Home Assistant drives the activity's power step.
 
 Today the Hub is controlled from Home Assistant three ways (`HOME_ASSISTANT.md`): the
-`ha-harmony-ng` custom integration over the API and WebSocket, MQTT with discovery, and the
-Logitech-compatible mode for the built-in Harmony integration. Control in the other direction is
-open.
+`ha-harmony-ng` custom integration over the WebSocket (WebSocket only since its 0.1.13), MQTT
+with discovery, and the Logitech-compatible mode for the built-in Harmony integration. Control in
+the other direction is being built: the message formats are `docs/API.md` section 12 (#380), the
+plan and the split of the work are in discussion #351. Step 1 is 4.4 and 4.5, step 2 is 4.6 and
+4.10, step 3 is 4.1 after 3.5. Task 3.5 stays with the activity engine work (phase 3).
 
 | Id | Task | Pri | Size | Status |
 |---|---|---|---|---|
-| 4.1 | The integration reports chosen entities as device state (needs 3.5) | P1 | M | open |
+| 4.1 | The integration reports chosen entities as device state (needs 3.5) | P1 | M | open (step 3 of #351, after 3.5) |
 | 4.2 | The integration exposes `device_command` as events, so any key or step can start an automation (needs 3.7) | P1 | S | open |
-| 4.3 | Design: Home Assistant devices as Hub devices. Commands travel as events on the connection the integration already holds, with a reply; no token on the Hub | P1 | S | open (#17) |
-| 4.4 | Hub device type for Home Assistant devices: commands, power and inputs supplied by the integration, command sets that only grow | P1 | L | open |
-| 4.5 | Integration side: pick devices or single entities, command profiles per kind of entity (lights, switches, covers, fans, scenes, scripts, media players), state back | P1 | L | open |
-| 4.6 | Home control keys of the Elite (the four keys and the rocker) mapped to Home Assistant devices, with their state on the remote's screen | P1 | M | open (#17) |
+| 4.3 | Design: Home Assistant devices as Hub devices. Commands travel as events on the connection the integration already holds, with a reply; no token on the Hub | P1 | S | done (#380: `API.md` section 12; discussion #351) |
+| 4.4 | Hub device type for Home Assistant devices: commands, power and inputs supplied by the integration, command sets that only grow | P1 | L | in progress (aurelmarius, step 1 of #351: bridge and catalog, the `ha` transport, legacy web UI; device limit 32 to 96) |
+| 4.5 | Integration side: pick devices or single entities, command profiles per kind of entity (lights, switches, covers, fans, scenes, scripts, media players), state back | P1 | L | in progress (alexdelprete, in the integration's repository: export options, catalog builder, `ha_command` handler) |
+| 4.6 | Home control keys of the Elite (the four keys and the rocker) mapped to Home Assistant devices, with their state on the remote's screen | P1 | M | open (#17); step 2 of #351 (aurelmarius): RF protocol docs first, remote device limit 16 to 32, a capability bit |
 | 4.7 | Hub devices mirrored into Home Assistant per device (power switch, input select, command buttons), opt-in | P2 | M | open |
 | 4.8 | Integration follows the Hub without reloads: new and removed remotes, hosts and devices | P1 | M | open (in the integration's repository) |
 | 4.9 | MQTT command roles (which account may send which command) and MQTT over TLS | P2 | M | open (deferred in #220) |
-| 4.10 | Home Assistant UI Control Primitives: the controls the remote's touchscreen needs for Home Assistant entities (momentary button, toggle, segmented action with optional PIN, slider or stepper, option list, text input and checklist, date and time picker; optional colour picker and D-pad mapping), with the entity domains each one serves (design in the board item; builds on 4.4 to 4.6) | P2 | L | open |
+| 4.10 | Home Assistant UI Control Primitives: the controls the remote's touchscreen needs for Home Assistant entities (momentary button, toggle, segmented action with optional PIN, slider or stepper, option list, text input and checklist, date and time picker; optional colour picker and D-pad mapping), with the entity domains each one serves (design in the board item; builds on 4.4 to 4.6) | P2 | L | open; step 2 of #351 (aurelmarius) |
 
 ## Phase 5. One app
 
@@ -285,8 +287,8 @@ state.
   needs a written decision. Discussion otherwise happens on Discord. Pull requests reference the
   issue (`Refs #<issue>`).
 - **Issue #17** is replaced by this document and the board; its items are mapped above.
-- **This document** changes by pull request when a task is added, dropped or moved between
-  phases. The live status is on the board; the Status column here is refreshed at releases.
+- **This document** changes when a task is added, dropped or moved between phases, or changes
+  hands. The live status is on the board; the Status column here is refreshed at releases.
 
 ## Changes to this roadmap
 
@@ -298,3 +300,4 @@ state.
 | 0.4 | 2026-11-24 | Task 2.14 (key layers) added with its pull request |
 | 0.5 | 2026-11-30 | Phase 5 after discussion #314: task 5.1 done (new app, Svelte 5, Tauri 2, Rust library for the device tools, `docs/UI_DESIGN.md`); tasks 5.2, 5.10 to 5.14 updated; tasks 5.16 to 5.19 added; 5.13 raised to P1 |
 | 0.6 | 2026-12-02 | Task 3.1 in progress: design proposal `docs/ACTIVITY_FSM_DESIGN.md` |
+| 0.7 | 2026-12-06 | Phase 4 after discussion #351: 4.3 done (#380), 4.4 and 4.5 in progress, steps of the plan and who works on them; 3.5 stays with phase 3; the integration is WebSocket only; this document changes without a pull request |
