@@ -1,0 +1,88 @@
+import { createRawSnippet } from 'svelte';
+import { render, screen } from '@testing-library/svelte';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it, vi } from 'vitest';
+import Button from './Button.svelte';
+
+const text = (value: string) => createRawSnippet(() => ({ render: () => value }));
+
+describe('Button', () => {
+  it('renders its label and fires onclick', async () => {
+    const user = userEvent.setup();
+    const onclick = vi.fn();
+
+    render(Button, { props: { children: text('Save activity'), onclick } });
+
+    const button = screen.getByRole('button', { name: 'Save activity' });
+    await user.click(button);
+
+    expect(onclick).toHaveBeenCalledTimes(1);
+  });
+
+  it('exposes the chosen variant and size', () => {
+    render(Button, {
+      props: { children: text('Turn off'), variant: 'power', size: 'large' },
+    });
+
+    const button = screen.getByRole('button', { name: 'Turn off' });
+    expect(button).toHaveAttribute('data-variant', 'power');
+    expect(button).toHaveAttribute('data-size', 'large');
+  });
+
+  it('keeps its name when disabled and does not fire', async () => {
+    const user = userEvent.setup();
+    const onclick = vi.fn();
+
+    render(Button, { props: { children: text('Delete'), disabled: true, onclick } });
+
+    const button = screen.getByRole('button', { name: 'Delete' });
+    expect(button).toBeDisabled();
+    await user.click(button);
+
+    expect(onclick).not.toHaveBeenCalled();
+  });
+
+  it('stays focusable while loading but ignores clicks', async () => {
+    const user = userEvent.setup();
+    const onclick = vi.fn();
+
+    render(Button, { props: { children: text('Saving'), loading: true, onclick } });
+
+    const button = screen.getByRole('button', { name: 'Saving' });
+    expect(button).toHaveAttribute('aria-busy', 'true');
+    expect(button).toHaveAttribute('aria-disabled', 'true');
+    expect(button).not.toBeDisabled();
+
+    await user.click(button);
+    expect(onclick).not.toHaveBeenCalled();
+  });
+
+  it('keeps focus when it starts loading after a click', async () => {
+    const user = userEvent.setup();
+    const onclick = vi.fn();
+
+    const { rerender } = render(Button, {
+      props: { children: text('Save'), loading: false, onclick },
+    });
+
+    const button = screen.getByRole('button', { name: 'Save' });
+    await user.click(button);
+    expect(button).toHaveFocus();
+
+    await rerender({ loading: true });
+
+    expect(screen.getByRole('button', { name: 'Save' })).toHaveFocus();
+    expect(button).toHaveAttribute('aria-busy', 'true');
+    expect(button).toHaveAttribute('aria-disabled', 'true');
+  });
+
+  it('is reachable with the keyboard', async () => {
+    const user = userEvent.setup();
+
+    render(Button, { props: { children: text('Next') } });
+
+    await user.tab();
+
+    expect(screen.getByRole('button', { name: 'Next' })).toHaveFocus();
+  });
+});
