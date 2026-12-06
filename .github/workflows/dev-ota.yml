@@ -211,7 +211,7 @@ jobs:
     environment: ota-dev
     cache-mode: none
     permissions:
-      contents: read
+      contents: write
       actions: read
       pull-requests: read
     # one publish at a time (each force-pushes ota-dev); queue: max keeps every pending one (by
@@ -264,7 +264,7 @@ jobs:
       - name: Sign and push to ota-dev
         env:
           OTA_DEV_SIGNING_KEY: ${{ secrets.OTA_DEV_SIGNING_KEY }}
-          OTA_DEV_DEPLOY_KEY: ${{ secrets.OTA_DEV_DEPLOY_KEY }}
+          GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           DEV_VERSION: ${{ needs.plan.outputs.version }}
           DEV_KIND: ${{ needs.plan.outputs.kind }}
@@ -277,16 +277,10 @@ jobs:
           DEV_TITLE: ${{ needs.plan.outputs.title }}
           RUN: ${{ github.run_number }}
         run: |
-          umask 077
-          printf '%s\n' "$OTA_DEV_DEPLOY_KEY" > "$RUNNER_TEMP/deploy_key"
-          # GitHub's published host key (gh api meta)
-          echo 'github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl' > "$RUNNER_TEMP/known_hosts"
-          export GIT_SSH_COMMAND="ssh -i $RUNNER_TEMP/deploy_key -o IdentitiesOnly=yes -o UserKnownHostsFile=$RUNNER_TEMP/known_hosts -o StrictHostKeyChecking=yes"
           python3 scripts/publish_dev_ota.py --artifact "$RUNNER_TEMP/artifact" --version "$DEV_VERSION" --kind "$DEV_KIND" \
             --channel "$DEV_CHANNEL" --folder "$DEV_FOLDER" --pr "$DEV_PR" --branch "$DEV_BRANCH" --sha "$DEV_SHA" \
             --run "$RUN" --platform "$DEV_PLATFORM" --open-prs "$RUNNER_TEMP/open_prs.json" \
-            --branches "$RUNNER_TEMP/branches.json" --remote "git@github.com:$REPO.git"
-          rm -f "$RUNNER_TEMP/deploy_key"
+            --branches "$RUNNER_TEMP/branches.json" --remote "https://x-access-token:${GH_TOKEN}@github.com/${REPO}.git"
 
   sweep:
     name: Remove builds of closed pull requests and deleted branches (Environment ota-dev)
@@ -296,7 +290,7 @@ jobs:
     environment: ota-dev
     cache-mode: none
     permissions:
-      contents: read
+      contents: write
       pull-requests: read
     # the same group as publish: both force-push ota-dev
     concurrency:
@@ -326,17 +320,11 @@ jobs:
           git ls-remote --heads "https://github.com/$REPO.git" | sed 's|.*refs/heads/||' | python3 -c 'import json,sys; print(json.dumps([l.strip() for l in sys.stdin if l.strip()]))' > "$RUNNER_TEMP/branches.json"
       - name: Remove them from ota-dev
         env:
-          OTA_DEV_DEPLOY_KEY: ${{ secrets.OTA_DEV_DEPLOY_KEY }}
+          GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
         run: |
-          umask 077
-          printf '%s\n' "$OTA_DEV_DEPLOY_KEY" > "$RUNNER_TEMP/deploy_key"
-          # GitHub's published host key (gh api meta)
-          echo 'github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl' > "$RUNNER_TEMP/known_hosts"
-          export GIT_SSH_COMMAND="ssh -i $RUNNER_TEMP/deploy_key -o IdentitiesOnly=yes -o UserKnownHostsFile=$RUNNER_TEMP/known_hosts -o StrictHostKeyChecking=yes"
           python3 scripts/publish_dev_ota.py --sweep-only --open-prs "$RUNNER_TEMP/open_prs.json" \
-            --branches "$RUNNER_TEMP/branches.json" --remote "git@github.com:$REPO.git"
-          rm -f "$RUNNER_TEMP/deploy_key"
+            --branches "$RUNNER_TEMP/branches.json" --remote "https://x-access-token:${GH_TOKEN}@github.com/${REPO}.git"
 
   comment:
     name: Comment on the pull request

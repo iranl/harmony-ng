@@ -64,11 +64,15 @@ export function writeRemoteConfig(module, { activities = [], devices = [], remot
     const name = String(d.name || d.Name);
     const stored = name.slice(0, 16);
     const type = d.type || d.Type || d.deviceType || d.DeviceTypeDisplayName;
+    const sbtns = remoteMap?.devices?.[String(d.id)]?.screen_buttons;
+    const cmds = Array.isArray(sbtns)
+      ? sbtns.slice(0, 255).map((b) => String(b?.label || b?.command || 'Button').slice(0, 22))
+      : (d.commands || []).slice(0, 255).map((c) => String(typeof c === 'string' ? c : c.name || '').slice(0, 22));
     return {
       id: String(d.id).slice(0, 4),
       name: name.slice(0, 39),
       ...iconFields(d.icon || d.Icon, name, type, stored),
-      commands: (d.commands || []).slice(0, 255).map((c) => String(typeof c === 'string' ? c : c.name || '').slice(0, 22)),
+      commands: cmds,
     };
   });
 

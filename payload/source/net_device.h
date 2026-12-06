@@ -12,6 +12,7 @@
  * httpPassword and httpToken never leave the Hub: GET /api/devices and /api/inventory send
  * them as "" with hasHttpPassword / hasHttpToken (config_mask_device_secrets). */
 
+#include <string.h>
 #include <strings.h>
 #include "cJSON.h"
 
@@ -116,6 +117,135 @@ static inline const cJSON *net_device_conn(const cJSON *dev, const cJSON *cmd, i
     if (!cJSON_IsObject(conn)) return NULL;
     *kind = want;
     return conn;
+}
+
+static inline int net_safe_plugin_id(const char *id)
+{
+    if (!id || !id[0]) return 0;
+    for (const char *p = id; *p; p++) {
+        if (!((*p >= 'a' && *p <= 'z') || (*p >= 'A' && *p <= 'Z') ||
+              (*p >= '0' && *p <= '9') || *p == '-' || *p == '_')) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+static inline void net_copy_id(const char *id, char *out, size_t out_sz)
+{
+    if (!out || !out_sz) return;
+    size_t n = strlen(id);
+    if (n >= out_sz) n = out_sz - 1;
+    memcpy(out, id, n);
+    out[n] = '\0';
+}
+
+/* Parse "PLUGIN:<plugin_id>[:<cmd>]" (case-insensitive prefix); returns 1 if valid safe id */
+static inline int net_parse_plugin_keycode(const char *s, char *out_id, size_t out_sz)
+{
+    if (!s || strncasecmp(s, "PLUGIN:", 7) != 0) return 0;
+    const char *p = s + 7;
+    const char *colon = strchr(p, ':');
+    size_t len = colon ? (size_t)(colon - p) : strlen(p);
+    if (len == 0 || len >= 64) return 0;
+    char buf[64];
+    memcpy(buf, p, len);
+    buf[len] = '\0';
+    if (!net_safe_plugin_id(buf)) return 0;
+    net_copy_id(buf, out_id, out_sz);
+    return 1;
+}
+
+/* Resolve the plugin id a command targets on a device: cmd["plugin"], else "PLUGIN:<id>:" in
+ * keyCode/raw, else dev["plugin"] / "plugin:<id>" type, else first entry in dev["plugins"]. */
+static inline int device_command_plugin_id(const cJSON *dev, const cJSON *cmd, char *out_id, size_t out_sz)
+{
+    if (out_id && out_sz) out_id[0] = '\0';
+    if (cmd) {
+        const cJSON *cp = cJSON_GetObjectItemCaseSensitive(cmd, "plugin");
+        if (cJSON_IsString(cp) && net_safe_plugin_id(cp->valuestring)) {
+            net_copy_id(cp->valuestring, out_id, out_sz);
+            return 1;
+        }
+        const cJSON *kc = cJSON_GetObjectItemCaseSensitive(cmd, "keyCode");
+        if (cJSON_IsString(kc) && net_parse_plugin_keycode(kc->valuestring, out_id, out_sz)) return 1;
+        const cJSON *rw = cJSON_GetObjectItemCaseSensitive(cmd, "raw");
+        if (cJSON_IsString(rw) && net_parse_plugin_keycode(rw->valuestring, out_id, out_sz)) return 1;
+    }
+    if (dev) {
+        const cJSON *dp = cJSON_GetObjectItemCaseSensitive(dev, "plugin");
+        if (cJSON_IsString(dp) && dp->valuestring[0]) {
+            const char *id = dp->valuestring;
+            if (strncasecmp(id, "plugin:", 7) == 0) id += 7;
+            if (net_safe_plugin_id(id)) {
+                net_copy_id(id, out_id, out_sz);
+                return 1;
+            }
+        }
+        const cJSON *dt = cJSON_GetObjectItemCaseSensitive(dev, "type");
+        if (cJSON_IsString(dt) && strncasecmp(dt->valuestring, "plugin:", 7) == 0) {
+            const char *id = dt->valuestring + 7;
+            if (net_safe_plugin_id(id)) {
+                net_copy_id(id, out_id, out_sz);
+                return 1;
+            }
+        }
+        const cJSON *dplugins = cJSON_GetObjectItemCaseSensitive(dev, "plugins");
+        if (cJSON_IsObject(dplugins)) {
+            const cJSON *child = NULL;
+            cJSON_ArrayForEach(child, dplugins) {
+                if (child->string && net_safe_plugin_id(child->string)) {
+                    net_copy_id(child->string, out_id, out_sz);
+                    return 1;
+                }
+            }
+        }
+    }
+    return 0;
+}
+
+/* Return the config object for plugin_id on dev: dev["plugins"][plugin_id] if present,
+ * else dev["config"] when plugin_id is empty or matches dev["plugin"]. */
+static inline cJSON *device_plugin_config(const cJSON *dev, const char *plugin_id)
+{
+    if (!dev) return NULL;
+    if (plugin_id && plugin_id[0]) {
+        const cJSON *dplugins = cJSON_GetObjectItemCaseSensitive(dev, "plugins");
+        if (cJSON_IsObject(dplugins)) {
+            cJSON *pc = cJSON_GetObjectItemCaseSensitive(dplugins, plugin_id);
+            if (cJSON_IsObject(pc)) return pc;
+        }
+        const cJSON *dp = cJSON_GetObjectItemCaseSensitive(dev, "plugin");
+        const cJSON *dt = cJSON_GetObjectItemCaseSensitive(dev, "type");
+        const char *id = NULL;
+        if (cJSON_IsString(dp) && dp->valuestring[0]) {
+            id = dp->valuestring;
+            if (strncasecmp(id, "plugin:", 7) == 0) id += 7;
+        } else if (cJSON_IsString(dt) && strncasecmp(dt->valuestring, "plugin:", 7) == 0) {
+            id = dt->valuestring + 7;
+        }
+        if (!id || strcmp(id, plugin_id) != 0) return NULL;
+    }
+    cJSON *cfg = cJSON_GetObjectItemCaseSensitive(dev, "config");
+    return cJSON_IsObject(cfg) ? cfg : NULL;
+}
+
+/* Return 1 if dev references plugin_id via "plugins", "plugin", or "type": "plugin:<id>". */
+static inline int device_has_plugin_id(const cJSON *dev, const char *plugin_id)
+{
+    if (!dev || !plugin_id || !plugin_id[0]) return 0;
+    const cJSON *dplugins = cJSON_GetObjectItemCaseSensitive(dev, "plugins");
+    if (cJSON_IsObject(dplugins) && cJSON_GetObjectItemCaseSensitive(dplugins, plugin_id)) return 1;
+    const cJSON *dp = cJSON_GetObjectItemCaseSensitive(dev, "plugin");
+    if (cJSON_IsString(dp)) {
+        const char *id = dp->valuestring;
+        if (strncasecmp(id, "plugin:", 7) == 0) id += 7;
+        if (strcmp(id, plugin_id) == 0) return 1;
+    }
+    const cJSON *dt = cJSON_GetObjectItemCaseSensitive(dev, "type");
+    if (cJSON_IsString(dt) && strncasecmp(dt->valuestring, "plugin:", 7) == 0 &&
+        strcmp(dt->valuestring + 7, plugin_id) == 0) return 1;
+    return 0;
 }
 
 #endif

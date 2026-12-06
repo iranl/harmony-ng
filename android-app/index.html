@@ -969,6 +969,7 @@
             <div id="newDevicePluginPickWrap" style="display: none; margin-top: 8px;">
               <label for="newDevicePluginPick" class="mini" data-i18n="combined_plugin_lbl">Plugin</label>
               <select id="newDevicePluginPick" class="form-control form-control-sm"></select>
+              <div id="newDevicePluginsList" style="display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px;"></div>
             </div>
           </div>
           <div class="row" style="margin-top: 10px;">
@@ -1129,6 +1130,7 @@
                 <div id="editDevPluginPickWrap" style="display: none; margin-top: 6px;">
                   <label for="editDevPluginPick" class="mini muted" data-i18n="combined_plugin_lbl">Plugin</label>
                   <select id="editDevPluginPick" class="form-control form-control-sm"></select>
+                  <div id="editDevPluginsList" style="display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px;"></div>
                 </div>
                 <div id="devTransportsStatus" class="mini" style="margin-top: 4px;"></div>
               </div>
@@ -3366,6 +3368,22 @@
                 <button type="button" class="remote-hotspot rect" data-btn="NumberPlus" title="Dash (-)" data-i18n-title="numpad_dash_title">-</button>
                 <button type="button" class="remote-hotspot rect" data-btn="Number0" title="0">0</button>
                 <button type="button" class="remote-hotspot rect" data-btn="NumberEnter" title="Enter" data-i18n-title="btn_enter_title">E</button>
+              </div>
+            </div>
+            <!-- Gesture screen of the touchscreen remotes: pulled up from the activity screen by the
+                 handle at its bottom. A swipe or a tap is the key SwipeUp, SwipeDown, SwipeLeft,
+                 SwipeRight or Tap of the activity's key map. Shown for a remote that reports the
+                 screen (slots[].gestures of GET /api/rf/status). -->
+            <div class="remote-numpad-panel" id="remoteGesturePanel">
+              <div class="remote-numpad-title" data-i18n="gestures_title">Gestures</div>
+              <div class="remote-numpad-hint" data-i18n="gestures_hint">Each box is a gesture of the remote's gesture screen, not a key: click one to choose what it does. On the remote, the handle at the bottom of the activity screen opens that screen.</div>
+              <div class="remote-numpad-hint" id="remoteGestureUpdateHint" style="display: none;" data-i18n="gestures_update_hint">The remote in this slot has no gesture screen yet: update its software first.</div>
+              <div class="remote-gesture-grid" id="remoteGestureGrid">
+                <button type="button" class="remote-hotspot rect" style="grid-area: up;" data-btn="SwipeUp" title="Swipe up" data-i18n-title="gesture_swipe_up"><span class="remote-gesture-glyph" aria-hidden="true">↑</span><span class="remote-gesture-name" data-i18n="gesture_swipe_up">Swipe up</span></button>
+                <button type="button" class="remote-hotspot rect" style="grid-area: left;" data-btn="SwipeLeft" title="Swipe left" data-i18n-title="gesture_swipe_left"><span class="remote-gesture-glyph" aria-hidden="true">←</span><span class="remote-gesture-name" data-i18n="gesture_swipe_left">Swipe left</span></button>
+                <button type="button" class="remote-hotspot rect" style="grid-area: tap;" data-btn="Tap" title="Tap" data-i18n-title="gesture_tap"><span class="remote-gesture-glyph" aria-hidden="true">●</span><span class="remote-gesture-name" data-i18n="gesture_tap">Tap</span></button>
+                <button type="button" class="remote-hotspot rect" style="grid-area: right;" data-btn="SwipeRight" title="Swipe right" data-i18n-title="gesture_swipe_right"><span class="remote-gesture-glyph" aria-hidden="true">→</span><span class="remote-gesture-name" data-i18n="gesture_swipe_right">Swipe right</span></button>
+                <button type="button" class="remote-hotspot rect" style="grid-area: down;" data-btn="SwipeDown" title="Swipe down" data-i18n-title="gesture_swipe_down"><span class="remote-gesture-glyph" aria-hidden="true">↓</span><span class="remote-gesture-name" data-i18n="gesture_swipe_down">Swipe down</span></button>
               </div>
             </div>
             <div id="remoteScreenViewBar" class="segmented-nav" style="margin-top: 12px; display: none;">

@@ -140,9 +140,11 @@ static void handle_hub_frame_body(const rf_frame_t *f) {
                 if (f->payload[24] == RF_ACT_SYNC_STARTING || f->payload[24] == RF_ACT_SYNC_QUERY_SWITCHING) break; /* not running yet */
                 strncpy(g_active_activity_id, act_id, sizeof(g_active_activity_id) - 1);
                 strncpy(g_active_activity_name, act_name, sizeof(g_active_activity_name) - 1);
-                /* The pad of another activity (or of none) is not left up under the sync screen: its
-                   keys would act in the reported activity, and later reports of it return early */
-                if (g_current_view == VIEW_NUMPAD && !numpad_is_for(act_id)) remote_follow_hub_activity(act_id);
+                /* The pad or the gesture screen of another activity (or of none) is not left up under
+                   the sync screen: its keys would act in the reported activity, and later reports of
+                   it return early */
+                if ((g_current_view == VIEW_NUMPAD && !numpad_is_for(act_id)) ||
+                    (g_current_view == VIEW_GESTURES && !gestures_is_for(act_id))) remote_follow_hub_activity(act_id);
                 break;
             }
 
@@ -804,6 +806,52 @@ void rf_handle_pairing_event(const uint8_t pkt[7]) {
     render_screen();
 }
 
+void rf_handle_link_status(const uint8_t pkt[7]) {
+    uint16_t wpid = (uint16_t)pkt[5] | ((uint16_t)pkt[6] << 8);
+    /* Unpaired/empty slots (e.g. 0x0000 on Harmony Touch) can emit status 0x00 without a Hub peer */
+    bool cc2544_lost = (pkt[4] & 0x40) != 0 || wpid == 0;
+    link_note_status(!cc2544_lost, get_monotonic_ms());
+    static uint64_t s_last_link_ok_ms = 0;
+    if (!cc2544_lost) {
+        s_last_link_ok_ms = get_monotonic_ms();
+        if (!g_rf_link_connected) {
+            g_rf_link_connected = true;
+            g_screen_dirty = true;
+        }
+        if (g_pairing_state == 1) {
+            g_pairing_state = 2;
+            if (g_current_view == VIEW_PAIRING) {
+                if (has_configured_activities()) {
+                    g_current_view = VIEW_ACTIVITIES;
+                } else {
+                    open_device_browser();
+                }
+                render_screen();
+            }
+        } else if (g_pairing_state == 0) {
+            g_pairing_state = 2;
+        }
+        if (g_activity_count <= 1 && !g_has_hub_config && !sync_backoff_active(get_monotonic_ms())) {
+            rf_send_full_sync_request();
+            render_screen();
+        }
+    } else if (g_screen_on) {
+        if (get_monotonic_ms() - s_last_link_ok_ms > 6000) {
+            if (g_rf_link_connected) {
+                g_rf_link_connected = false;
+                g_screen_dirty = true;
+            }
+        }
+    }
+    static bool s_prev_cc2544_lost = true;
+    if (cc2544_lost != s_prev_cc2544_lost || g_log_level >= LOG_LEVEL_DEBUG) {
+        s_prev_cc2544_lost = cc2544_lost;
+        printf("[*] Remote RF CC2544 Link Status: %s (byte4=0x%02X byte5=0x%02X byte6=0x%02X, connected=%d)\n",
+               cc2544_lost ? "LOST" : "ESTABLISHED", pkt[4], pkt[5], pkt[6], g_rf_link_connected);
+        fflush(stdout);
+    }
+}
+
 void *rf_rx_worker(void *arg) {
     (void)arg;
     uint8_t pkt[64];
@@ -817,47 +865,8 @@ void *rf_rx_worker(void *arg) {
         }
 
         if (n == 7 && pkt[0] == 0x10 && pkt[2] == 0x41) {
-            bool cc2544_lost = (pkt[4] & 0x40) != 0;
-            link_note_status(!cc2544_lost, get_monotonic_ms());
-            static uint64_t s_last_link_ok_ms = 0;
-            if (!cc2544_lost) {
-                s_last_link_ok_ms = get_monotonic_ms();
-                if (!g_rf_link_connected) {
-                    g_rf_link_connected = true;
-                    g_screen_dirty = true;
-                }
-                if (g_pairing_state == 1) {
-                    g_pairing_state = 2;
-                    if (g_current_view == VIEW_PAIRING) {
-                        if (has_configured_activities()) {
-                            g_current_view = VIEW_ACTIVITIES;
-                        } else {
-                            open_device_browser();
-                        }
-                        render_screen();
-                    }
-                } else if (g_pairing_state == 0) {
-                    g_pairing_state = 2;
-                }
-                if (g_activity_count <= 1 && !g_has_hub_config && !sync_backoff_active(get_monotonic_ms())) {
-                    rf_send_full_sync_request();
-                    render_screen();
-                }
-            } else if (g_screen_on) {
-                if (get_monotonic_ms() - s_last_link_ok_ms > 6000) {
-                    if (g_rf_link_connected) {
-                        g_rf_link_connected = false;
-                        g_screen_dirty = true;
-                    }
-                }
-            }
-            static bool s_prev_cc2544_lost = true;
-            if (cc2544_lost != s_prev_cc2544_lost || g_log_level >= LOG_LEVEL_DEBUG) {
-                s_prev_cc2544_lost = cc2544_lost;
-                printf("[*] Remote RF CC2544 Link Status: %s (byte4=0x%02X byte5=0x%02X byte6=0x%02X, connected=%d)\n",
-                       cc2544_lost ? "LOST" : "ESTABLISHED", pkt[4], pkt[5], pkt[6], g_rf_link_connected);
-                fflush(stdout);
-            }
+            rf_handle_link_status(pkt);
+            continue;
         }
 
         /* Pipe Device Info replies (11 FF 83 B5 <pipe> <data...>) */

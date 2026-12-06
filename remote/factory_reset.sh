@@ -9,6 +9,11 @@
 # authorized keys and host keys). Kept: the stock firmware's own data (/data/resources) and the
 # RF pairing with the Hub (in the radio chip). The hardware reset (Menu + Off) wipes everything.
 #
+# On the Linux 6.18 system (tools/install_remote_kernel6.py) the stock files are not there to
+# restore: the stock kernel goes back to the "kernel" volume first (/mnt/data/kernel6/stock.uImage,
+# checked by reading it back), /data/factory_reset_pending is left, and the remote restarts on
+# the stock system, where /data/init.sh runs this script again. Without that copy nothing changes.
+#
 # Usage: factory_reset.sh [--confirm] [--no-reboot]
 #   --confirm    no prompt
 #   --no-reboot  everything but the reboot (the caller reboots; tools/factory_reset.py does)
@@ -38,6 +43,36 @@ if [ -z "$CONFIRMED" ]; then
         exit 1
     fi
 fi
+
+case "$(uname -r)" in
+2.6.37*) ;;
+*)
+    K=/mnt/data/kernel6
+    sum=$(cat $K/stock.uImage.md5 2>/dev/null || true)
+    if [ -z "$sum" ] || [ "$(md5sum < $K/stock.uImage | cut -d' ' -f1)" != "$sum" ]; then
+        echo "[!] Linux 6.18 system without a copy of the stock kernel ($K/stock.uImage): nothing changed."
+        echo "    Go back with tools/rollback_remote_kernel6.py --backup DIR, then reset."
+        exit 1
+    fi
+    dev=
+    for v in /sys/class/ubi/ubi0_*; do
+        if [ "$(cat $v/name 2>/dev/null)" = kernel ]; then dev=/dev/${v##*/}; fi
+    done
+    echo "[*] Linux 6.18 system: the stock kernel back to $dev, the reset follows on the stock system..."
+    [ -n "$dev" ] && ubiupdatevol "$dev" $K/stock.uImage &&
+        [ "$(dd if="$dev" bs="$(wc -c < $K/stock.uImage)" count=1 2>/dev/null | md5sum | cut -d' ' -f1)" = "$sum" ] || {
+        echo "[!] The stock kernel write failed: run this again. (If \"kernel\" was cut, a restart boots the stock"
+        echo "    kernel the installer wrote to \"kernel2\"; the reset then needs a second run there.)"; exit 1; }
+    touch /data/factory_reset_pending
+    sync
+    if [ -z "$REBOOT" ]; then
+        echo "[+] Stock kernel back; reboot the remote: the stock system finishes the reset."
+        exit 0
+    fi
+    reboot -f
+    exit 1   # if the reboot ever returns, do not fall through into the stock-only steps on 6.18
+    ;;
+esac
 
 echo "[*] Stopping remote runtime..."
 if [ -x /data/init.sh ]; then
@@ -83,6 +118,8 @@ sleep 1
 echo "[*] Removing custom binaries and supervisor scripts..."
 rm -f /data/remote_ui /data/remote_ui.new /data/elite_ui /data/elite_ui.new /data/elite_watchdog.sh /data/init.sh /data/safe_reboot.sh /data/remote_watchdog.sh /data/factory_reset.sh /data/dropbear* /data/mknod /data/scp /data/busybox 2>/dev/null || true
 rm -rf /data/stock_backup /data/assets /data/themes 2>/dev/null || true
+# the Linux 6.18 system's files (tools/install_remote_kernel6.py), at the top of the data volume
+rm -rf /kernel6 /data/factory_reset_pending 2>/dev/null || true
 
 echo "[*] Removing settings, logs and SSH keys..."
 # remote_sync and the elite_sync link stay until the flush below

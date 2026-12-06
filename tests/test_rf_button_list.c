@@ -11,8 +11,22 @@ static int failures = 0;
 
 static rf_button_entry_t g_out[RF_BUTTON_LIST_MAX + 8];
 
-/* {"activities": ...} built from a JSON string */
+/* A slot map from a JSON string: the activities object under "activities", as the config push
+ * passes the map (a string that already names "activities" is kept as it is) */
 static cJSON *acts(const char *json) {
+    cJSON *root = cJSON_Parse(json);
+    if (!root) {
+        printf("bad JSON in test\n");
+        exit(2);
+    }
+    if (cJSON_GetObjectItemCaseSensitive(root, "activities")) return root;
+    cJSON *map = cJSON_CreateObject();
+    cJSON_AddItemToObject(map, "activities", root);
+    return map;
+}
+
+/* An older flat map: no "activities" object, the activities are its top-level entries */
+static cJSON *flat(const char *json) {
     cJSON *root = cJSON_Parse(json);
     if (!root) {
         printf("bad JSON in test\n");
@@ -54,7 +68,7 @@ static void test_issue96(void) {
 
 static void test_triggers_with_screen_buttons(void) {
     printf("Start/stop keys of an activity that also has on-screen buttons\n");
-    cJSON *a = acts("{\"10\":{\"screen_buttons\":[{\"label\":\"Netflix\"}],"
+    cJSON *a = acts("{\"-1\":{\"screen_buttons\":[{\"label\":\"Netflix\"}],"
                     "\"Menu\":{\"type\":\"command\",\"action\":\"device_cmd\",\"deviceId\":\"2\",\"command\":\"Home\"},"
                     "\"Red\":{\"type\":\"command\",\"action\":\"activity_start\",\"activityId\":\"11\"}},"
                     "\"11\":{\"screen_buttons\":[{\"label\":\"Guide\"}]}}");
@@ -145,6 +159,181 @@ static void test_help_keys(void) {
     cJSON_Delete(a);
 }
 
+static void test_device_screen_buttons(void) {
+    printf("#386: per-device screen_buttons override pushed device command list\n");
+    cJSON *map = flat("{\"devices\":{"
+                      "\"10\":{\"screen_buttons\":["
+                        "{\"label\":\"Power\",\"deviceId\":\"10\",\"command\":\"PowerToggle\"},"
+                        "{\"label\":\"\",\"deviceId\":\"10\",\"command\":\"InputHdmi1\"},"
+                        "{\"deviceId\":\"10\",\"command\":\"\"}"
+                      "]},"
+                      "\"11\":{\"screen_buttons\":[]},"
+                      "\"12\":{\"VolumeUp\":{\"type\":\"command\"}}"
+                      "}}");
+    cJSON *raw = flat("[{\"name\":\"PowerOn\"},{\"name\":\"PowerOff\"},\"Mute\"]");
+    int from_sbtns = 0;
+
+    const cJSON *list = rf_resolve_device_cmd_list(map, "10", raw, &from_sbtns);
+    CHECK(from_sbtns == 1 && cJSON_GetArraySize(list) == 3,
+          "dev 10 uses screen_buttons (3 entries, from_sbtns=%d)", from_sbtns);
+    CHECK(strcmp(rf_device_cmd_label(cJSON_GetArrayItem(list, 0), from_sbtns), "Power") == 0,
+          "dev 10[0] uses custom label");
+    CHECK(strcmp(rf_device_cmd_label(cJSON_GetArrayItem(list, 1), from_sbtns), "InputHdmi1") == 0,
+          "dev 10[1] empty label falls back to command");
+    CHECK(strcmp(rf_device_cmd_label(cJSON_GetArrayItem(list, 2), from_sbtns), "Button") == 0,
+          "dev 10[2] empty label and command falls back to Button");
+
+    list = rf_resolve_device_cmd_list(map, "11", raw, &from_sbtns);
+    CHECK(from_sbtns == 1 && cJSON_GetArraySize(list) == 0,
+          "dev 11 empty screen_buttons stays empty instead of falling back to raw");
+
+    list = rf_resolve_device_cmd_list(map, "12", raw, &from_sbtns);
+    CHECK(from_sbtns == 0 && list == raw && cJSON_GetArraySize(list) == 3,
+          "dev 12 without screen_buttons falls back to raw commands");
+    CHECK(strcmp(rf_device_cmd_label(cJSON_GetArrayItem(list, 2), from_sbtns), "Mute") == 0,
+          "raw string command label preserved");
+
+    cJSON_Delete(raw);
+    cJSON_Delete(map);
+}
+
+static int has_trigger(int n, const char *label, uint8_t atype) {
+    for (int i = 0; i < n; i++)
+        if (g_out[i].ctype == 0x00 && g_out[i].atype == atype && strcmp(g_out[i].label, label) == 0) return 1;
+    return 0;
+}
+
+static void test_key_bound_otherwise(void) {
+    printf("A key one activity binds to an activity start and another to a command (#355 review)\n");
+    /* Activity 1: SwipeLeft, Number1 and Red start activity 2; activity 3 binds the three to
+     * commands. The remote matches its start keys by name in every activity: these stay on the Hub. */
+    cJSON *a = acts("{\"-1\":{\"Green\":{\"action\":\"activity_start\",\"activityId\":\"2\"},"
+                    "\"Blue\":{\"action\":\"activity_stop\"}},"
+                    "\"1\":{\"SwipeLeft\":{\"action\":\"activity_start\",\"activityId\":\"2\"},"
+                    "\"Number1\":{\"action\":\"activity_start\",\"activityId\":\"2\"},"
+                    "\"Red\":{\"action\":\"activity_start\",\"activityId\":\"2\"},"
+                    "\"Green\":{\"action\":\"activity_start\",\"activityId\":\"2\"},"
+                    "\"Blue\":{\"action\":\"activity_stop\"}},"
+                    "\"3\":{\"SwipeLeft\":{\"action\":\"device_cmd\",\"deviceId\":\"4\",\"command\":\"Rewind\"},"
+                    "\"number1\":{\"action\":\"device_cmd\",\"deviceId\":\"4\",\"command\":\"1\"},"
+                    "\"Red\":{\"action\":\"activity_start\",\"activityId\":\"5\"},"
+                    "\"Green\":{\"action\":\"activity_start\",\"activityId\":\"2\"},"
+                    "\"Blue\":{\"action\":\"activity_stop\"}}}");
+    int n = rf_build_button_list(a, g_out, RF_BUTTON_LIST_MAX, 1, 0);
+    CHECK(!has_trigger(n, "SwipeLeft", 0x02), "a gesture key bound to a command in another activity is not sent");
+    CHECK(!has_trigger(n, "Number1", 0x02), "nor a pad key (the other activity spells it number1)");
+    CHECK(!has_trigger(n, "Red", 0x02), "nor a key that starts another activity elsewhere");
+    CHECK(has_trigger(n, "Green", 0x02), "a key that Off / Idle and both activities bind to the same start is sent");
+    CHECK(has_trigger(n, "Blue", 0x03), "a stop key bound the same way there is sent");
+    cJSON_Delete(a);
+}
+
+static void test_key_bound_by_layer(void) {
+    printf("A key a layer binds otherwise stays on the Hub (#355 third review)\n");
+    /* The layers come first in the Hub's lookup (rf_keymap.c), and any of them may be on when
+     * the key is pressed: the remote cannot know, so the key stays on the Hub. */
+    const char *json =
+        "{\"activities\":{"
+        "\"-1\":{\"Red\":{\"action\":\"activity_start\",\"activityId\":\"2\"},"
+        "\"Green\":{\"action\":\"activity_start\",\"activityId\":\"2\"},"
+        "\"Blue\":{\"action\":\"activity_start\",\"activityId\":\"2\"}},"
+        "\"1\":{\"Menu\":{\"action\":\"device_cmd\",\"deviceId\":\"4\",\"command\":\"Home\"}}},"
+        "\"layers\":{"
+        "\"1\":{\"Red\":{\"action\":\"device_cmd\",\"deviceId\":\"4\",\"command\":\"Rewind\"}},"
+        "\"amp\":{\"Green\":{\"action\":\"activity_start\",\"activityId\":\"2\"},\"Blue\":{}}}}";
+    cJSON *a = acts(json);
+    int n = rf_build_button_list(a, g_out, RF_BUTTON_LIST_MAX, 1, 0);
+    CHECK(!has_trigger(n, "Red", 0x02), "a layer binds the key to a command: it is not sent");
+    CHECK(has_trigger(n, "Green", 0x02), "a layer binding the same start changes nothing: it is sent");
+    CHECK(!has_trigger(n, "Blue", 0x02), "a layer binding the key to nothing: it is not sent");
+    cJSON_Delete(a);
+
+    /* An older map has its activities at the top level, next to "layers", which is no activity */
+    a = flat("{\"-1\":{\"Red\":{\"action\":\"activity_start\",\"activityId\":\"2\"}},"
+             "\"layers\":{\"amp\":{\"Red\":{\"action\":\"device_cmd\",\"deviceId\":\"4\",\"command\":\"Rewind\"}}}}");
+    n = rf_build_button_list(a, g_out, RF_BUTTON_LIST_MAX, 1, 0);
+    CHECK(!has_trigger(n, "Red", 0x02), "flat map: the layer is no activity and keeps the key on the Hub");
+    cJSON_Delete(a);
+}
+
+static void test_flat_map_screen_buttons(void) {
+    printf("An older flat map keeps its screen buttons on the Hub (#355 fourth review)\n");
+    /* The Hub's screen-button lookups read only "activities" (rf_keymap.c), so the buttons of a
+     * flat map would reach the remote and do nothing: only the start key is sent. */
+    cJSON *a = flat("{\"-1\":{\"Red\":{\"action\":\"activity_start\",\"activityId\":\"2\"}},"
+                    "\"1\":{\"screen_buttons\":[{\"label\":\"Netflix\"}]},"
+                    "\"2\":{\"screen_buttons\":[{\"label\":\"Guide\"}]}}");
+    int n = rf_build_button_list(a, g_out, RF_BUTTON_LIST_MAX, 1, 0);
+    int buttons = 0;
+    for (int i = 0; i < n; i++) if (g_out[i].ctype == 0x01) buttons++;
+    CHECK(has_trigger(n, "Red", 0x02), "the flat map's start key is still sent");
+    CHECK(buttons == 0, "its on-screen buttons are not (the Hub reads only \"activities\")");
+    cJSON_Delete(a);
+}
+
+static void test_flat_map_sections_are_no_activities(void) {
+    printf("An older flat map: \"devices\" and \"layers\" are no activities (#355 fourth review)\n");
+    /* fallback_activity_obj() skips them, so the one activity that binds anything is the fallback */
+    cJSON *a = flat("{\"1\":{\"Red\":{\"action\":\"activity_start\",\"activityId\":\"2\"}},"
+                    "\"devices\":{\"1\":{\"name\":\"TV\"}},"
+                    "\"layers\":{}}");
+    int n = rf_build_button_list(a, g_out, RF_BUTTON_LIST_MAX, 1, 0);
+    CHECK(has_trigger(n, "Red", 0x02),
+          "the only activity next to \"devices\" and \"layers\" is the fallback: Red is sent");
+    cJSON_Delete(a);
+}
+
+static void test_key_unbound_elsewhere(void) {
+    printf("A start key that an activity leaves unbound (#355 second review)\n");
+    /* Activity 1 binds SwipeLeft and Number1 to "start activity 2", activity 3 other keys only.
+     * In activity 3 the Hub maps the raw key with the fallback entry, which has none: nothing. */
+    const char *one = "\"1\":{\"SwipeLeft\":{\"action\":\"activity_start\",\"activityId\":\"2\"},"
+                      "\"Number1\":{\"action\":\"activity_start\",\"activityId\":\"2\"}},"
+                      "\"3\":{\"Menu\":{\"action\":\"device_cmd\",\"deviceId\":\"4\",\"command\":\"Home\"}}";
+    char json[1024];
+    snprintf(json, sizeof(json), "{%s}", one);
+    cJSON *a = acts(json);
+    int n = rf_build_button_list(a, g_out, RF_BUTTON_LIST_MAX, 1, 0);
+    CHECK(!has_trigger(n, "SwipeLeft", 0x02) && !has_trigger(n, "Number1", 0x02),
+          "no fallback entry: the keys bound in activity 1 only stay on the Hub");
+    cJSON_Delete(a);
+
+    a = acts("{\"1\":{\"Red\":{\"action\":\"activity_start\",\"activityId\":\"2\"}},"
+             "\"3\":{\"Red\":{\"action\":\"activity_start\",\"activityId\":\"2\"}}}");
+    n = rf_build_button_list(a, g_out, RF_BUTTON_LIST_MAX, 1, 0);
+    CHECK(!has_trigger(n, "Red", 0x02),
+          "the same start in every activity, but not in the fallback entry: not sent either");
+    cJSON_Delete(a);
+
+    snprintf(json, sizeof(json), "{\"-1\":{\"Number1\":{\"action\":\"device_cmd\",\"deviceId\":\"4\",\"command\":\"1\"}},%s}", one);
+    a = acts(json);
+    n = rf_build_button_list(a, g_out, RF_BUTTON_LIST_MAX, 1, 0);
+    CHECK(!has_trigger(n, "SwipeLeft", 0x02) && !has_trigger(n, "Number1", 0x02),
+          "Off / Idle without the swipe and with the pad key on a command: both stay on the Hub");
+    cJSON_Delete(a);
+
+    snprintf(json, sizeof(json), "{\"-1\":{\"SwipeLeft\":{\"action\":\"activity_start\",\"activityId\":\"2\"}},%s}", one);
+    a = acts(json);
+    n = rf_build_button_list(a, g_out, RF_BUTTON_LIST_MAX, 1, 0);
+    int once = 0;
+    for (int i = 0; i < n; i++) if (strcmp(g_out[i].label, "SwipeLeft") == 0) once++;
+    CHECK(has_trigger(n, "SwipeLeft", 0x02) && once == 1 && !has_trigger(n, "Number1", 0x02),
+          "Off / Idle binds the swipe the same way: it is sent, once; the pad key is not");
+    cJSON_Delete(a);
+
+    snprintf(json, sizeof(json), "{\"default\":{\"SwipeLeft\":{\"action\":\"activity_start\",\"activityId\":\"2\"}},%s}", one);
+    a = acts(json);
+    n = rf_build_button_list(a, g_out, RF_BUTTON_LIST_MAX, 1, 0);
+    CHECK(has_trigger(n, "SwipeLeft", 0x02) && !has_trigger(n, "Number1", 0x02),
+          "\"default\" is the fallback entry when Off / Idle has none: the swipe is sent");
+    cJSON_Delete(a);
+
+    a = acts("{\"7\":{\"Red\":{\"action\":\"activity_start\",\"activityId\":\"2\"}},\"8\":{}}");
+    n = rf_build_button_list(a, g_out, RF_BUTTON_LIST_MAX, 1, 0);
+    CHECK(has_trigger(n, "Red", 0x02), "the map's only activity that binds anything is the fallback: its start key is sent");
+    cJSON_Delete(a);
+}
+
 static void test_sleep_menu(void) {
     printf("Sleep Timer: a hard key and an on-screen button without minutes open the remote's screen (#338)\n");
     const char *json = "{\"10\":{\"Red\":{\"action\":\"sleep_timer\"},"
@@ -199,10 +388,10 @@ static void test_sleep_menu_fallback(void) {
 
 static void test_sleep_menu_fallback_room(void) {
     printf("Sleep Timer key in the fallback layout listed first: the activity start keys all stay\n");
-    /* "-1" comes first with the Sleep key; then 12 activities, the first 10 each with a key that
-       starts the next activity */
+    /* "-1" with the Sleep key first, then 10 keys that each start one of 12 activities (a start
+       key is sent from the fallback entry only) */
     char json[4096];
-    int len = snprintf(json, sizeof(json), "{\"-1\":{\"Red\":{\"action\":\"sleep_timer\"}}");
+    int len = snprintf(json, sizeof(json), "{\"-1\":{\"Red\":{\"action\":\"sleep_timer\"}");
     const char *ids[12];
     char idbuf[12][8];
     for (int i = 0; i < 12; i++) {
@@ -210,11 +399,10 @@ static void test_sleep_menu_fallback_room(void) {
         ids[i] = idbuf[i];
         if (i < 10) {
             len += snprintf(json + len, sizeof(json) - len,
-                            ",\"%d\":{\"Num%d\":{\"action\":\"activity_start\",\"activityId\":\"%d\"}}",
-                            100 + i, i, 101 + i);
+                            ",\"Num%d\":{\"action\":\"activity_start\",\"activityId\":\"%d\"}", i, 101 + i);
         }
     }
-    snprintf(json + len, sizeof(json) - len, "}");
+    snprintf(json + len, sizeof(json) - len, "}}");
     cJSON *a = acts(json);
     int n = rf_build_button_list_ex(a, g_out, RF_BUTTON_LIST_MAX, 0, 1, ids, 12);
     int starts = 0, sleeps = 0, stops = 0;
@@ -242,6 +430,12 @@ int main(void) {
     test_many_triggers();
     test_keymap_spellings();
     test_empty();
+    test_device_screen_buttons();
+    test_key_bound_otherwise();
+    test_key_bound_by_layer();
+    test_flat_map_screen_buttons();
+    test_flat_map_sections_are_no_activities();
+    test_key_unbound_elsewhere();
     if (failures) {
         printf("test_rf_button_list: %d FAILED\n", failures);
         return 1;

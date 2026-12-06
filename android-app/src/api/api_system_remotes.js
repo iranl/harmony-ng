@@ -145,8 +145,11 @@ export class HarmonyClientSystemRemotes extends HarmonyClientActivitiesDevices {
      its own transport keeps it */
   withCommandTransport(data) {
     const ct = this.commandTransport;
-    if (!ct || !data || data.transport || String(data.deviceId) !== String(ct.deviceId)) return data;
-    return { ...data, transport: ct.transport };
+    if (!ct || !data || String(data.deviceId) !== String(ct.deviceId)) return data;
+    const out = { ...data };
+    if (!out.transport && ct.transport) out.transport = ct.transport;
+    if ((out.transport === 'plugin' || ct.transport === 'plugin') && !out.plugin && ct.plugin) out.plugin = ct.plugin;
+    return out;
   }
 
   // config goes as one JSON field: copied flat on top, a config key named like a device field
@@ -158,6 +161,9 @@ export class HarmonyClientSystemRemotes extends HarmonyClientActivitiesDevices {
     if (data.config && typeof data.config === 'object') {
       payload.config = JSON.stringify(data.config);
     }
+    if (data.plugins && typeof data.plugins === 'object') {
+      payload.plugins = JSON.stringify(data.plugins);
+    }
     if (data.commands && typeof data.commands === 'object') {
       payload.commands = JSON.stringify(data.commands);
     }
@@ -168,6 +174,9 @@ export class HarmonyClientSystemRemotes extends HarmonyClientActivitiesDevices {
     const payload = { ...data };
     if (data.config && typeof data.config === 'object') {
       payload.config = JSON.stringify(data.config);
+    }
+    if (data.plugins && typeof data.plugins === 'object') {
+      payload.plugins = JSON.stringify(data.plugins);
     }
     if (data.commands && typeof data.commands === 'object') {
       payload.commands = JSON.stringify(data.commands);
@@ -185,8 +194,12 @@ export class HarmonyClientSystemRemotes extends HarmonyClientActivitiesDevices {
     return this.postJson('/ir/device-power', data);
   }
 
-  async deleteCommand(deviceId, command) {
-    return this.postForm('/ir/delete-command', { deviceId, command });
+  async deleteCommand(deviceId, command, opts = {}) {
+    const body = { deviceId, command };
+    if (opts && opts.commandId) body.commandId = String(opts.commandId);
+    if (opts && opts.transport) body.transport = String(opts.transport);
+    if (opts && opts.plugin) body.plugin = String(opts.plugin);
+    return this.postForm('/ir/delete-command', body);
   }
 
   async saveBatchCommands(deviceId, commands) {
@@ -483,11 +496,13 @@ export class HarmonyClientSystemRemotes extends HarmonyClientActivitiesDevices {
     return this.postJson('/api/settings', settings);
   }
 
-  async sendDirectPronto(prontoHex, port = 7, repeats = 1) {
-    return this.postJson('/api/ir-send', { pronto: String(prontoHex), port: Number(port) || 7, repeats: Number(repeats) || 1 });
+  /* one press, as a tap of a saved command: repeats is its N (a device's pressMinRepeats, 0 included); left out, 3 as for a device without one */
+  async sendDirectPronto(prontoHex, port = 7, repeats) {
+    const n = Number(repeats);
+    return this.postJson('/api/ir-send', { pronto: String(prontoHex), port: Number(port) || 7, ...(repeats != null && repeats !== '' && Number.isInteger(n) && n >= 0 ? { repeats: n } : {}) });
   }
 
-  async blastPronto(prontoHex, devId = null, port = 7, repeats = 1) {
+  async blastPronto(prontoHex, devId = null, port = 7, repeats) {
     return this.sendDirectPronto(prontoHex, port, repeats);
   }
 

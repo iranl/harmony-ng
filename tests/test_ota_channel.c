@@ -215,7 +215,8 @@ static void accept_cases(int has_dev_key) {
         CHECK(ota_dev_key_count() == 0 && ota_dev_keys_built_in() == 0, "no development key counted");
         return;
     }
-    CHECK(ota_dev_key_count() == 1 && ota_dev_keys_built_in() == 1, "one development key counted (C and header)");
+    CHECK(ota_dev_key_count() == ota_dev_keys_built_in() && ota_dev_key_count() >= 1,
+          "development key count matches between C and header");
     CHECK(accepted("nightly", &k, err, sizeof(err)) && k == OTA_CLASS_DEV, "nightly build on nightly");
     CHECK(!accepted("stable", NULL, err, sizeof(err)) && strstr(err, "refused on the stable channel"), "dev build refused on stable");
     CHECK(!accepted("beta", NULL, err, sizeof(err)), "dev build refused on beta");

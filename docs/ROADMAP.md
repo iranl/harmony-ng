@@ -114,10 +114,10 @@ toggle fires once from every input.
 | 2.3 | Command classes: which commands repeat while held, which fire once; per-command override in the device editor | P1 | M | open |
 | 2.4 | Multi-command and repeated requests over MQTT and WebSocket | P1 | S | done (#110) |
 | 2.5 | Long press: a second action per hard key and per on-screen button (map format, RF key handling, remote interface, editors) | P1 | L | open |
-| 2.6 | Gestures on the touch remotes: swipe up, down, left, right and tap on a gesture screen, each mapped like a key | P1 | L | open |
+| 2.6 | Gestures on the touch remotes: swipe up, down, left, right and tap on a gesture screen, each mapped like a key | P1 | L | done (#355) |
 | 2.7 | Number pad screen on the touch remotes, per activity | P1 | M | done (#318) |
 | 2.8 | Device screens on the touch remotes: per-device page with chosen on-screen buttons and the hard keys mapped to that device, built automatically and editable | P1 | M | open |
-| 2.9 | Stock migration keeps long-press, gesture and number-pad entries of the stock maps | P1 | M | open |
+| 2.9 | Stock migration keeps long-press, gesture and number-pad entries of the stock maps | P1 | M | in progress (number pad #330; gestures, without their holds and double taps, #355; long presses open) |
 | 2.10 | Double press as a third action per key | P2 | M | open |
 | 2.11 | Favourite channels on the touch remotes | P2 | M | open |
 | 2.12 | Screenless remotes (Companion, Smart Control): long press on the activity keys, same editor as the touch remotes | P2 | M | open (unpair of screenless remotes, #263; long press open) |
@@ -217,7 +217,7 @@ version.
 | 6.1 | Deploy and update with a preflight (space, versions, reachability), staged files, verified switch-over and automatic roll back, on Hub and remote | P1 | L | in progress (signed updates, verify then install #197, atomic remote install #198, deploy dry run, real update state and service restart #249, Ed25519 checks #254, #276; automatic roll back open) |
 | 6.2 | One guided installer for the first install (root, back up, install, migrate stock configuration) with a dry run | P1 | L | open |
 | 6.3 | Setting up a factory-fresh Hub without a Logitech account: research, then document or automate | P2 | M | not needed: Harmony-NG installs on a factory-fresh Hub with no Logitech account the same way as on a set-up Hub |
-| 6.4 | Infrared encoder coverage: list of protocols seen in the stock database against the encoder, add the missing common ones | P1 | M | in progress (Samsung, Toshiba, Saitek, Sky 28 Bit encoders #279; stock polarity #282; START played once #283; press frames as stock #288 in review; no coverage list yet) |
+| 6.4 | Infrared encoder coverage: list of protocols seen in the stock database against the encoder, add the missing common ones | P1 | M | in progress (Samsung, Toshiba, Saitek, Sky 28 Bit encoders #279; stock polarity #282; START played once #283; press frames as stock #288; table of all archive IR protocols #371) |
 | 6.5 | Code import from more formats (Pronto, Flipper, LIRC, pasted lists) with a preview that explains what was skipped | P1 | M | open |
 | 6.6 | Backup and restore: one bundle, checked before restore, secrets left out unless asked | P1 | M | in progress (`backup_hub.py`; import checked before it is applied #195; slot table restore #277; USB storage restore in #250) |
 | 6.7 | Hub tests on the real MIPS binaries under emulation in CI | P2 | L | open |

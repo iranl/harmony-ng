@@ -34,9 +34,10 @@ from unittest import mock
 REPO_DIR = pathlib.Path(__file__).resolve().parent.parent
 HUB_SCRIPT = REPO_DIR / "payload" / "scripts" / "factory_reset.sh"
 REMOTE_SCRIPT = REPO_DIR / "remote" / "factory_reset.sh"
-TOP = "tmp|data|etc|cache|usr|opt|mnt|root|home|bin|sbin|lib|proc|sys"
-# absolute paths left as they are: output redirection and text written into a file
-ALLOWED = ("/dev/null", "/var/run/wpa_supplicant", "/dev/mspfw", "/dev/clearpad")
+TOP = "tmp|data|etc|cache|usr|opt|mnt|root|home|bin|sbin|lib|proc|sys|kernel6"
+# absolute paths left as they are: output redirection and text written into a file; the remote's
+# "kernel" UBI volume is written only on the 6.18 system, which needs a stock kernel copy first
+ALLOWED = ("/dev/null", "/var/run/wpa_supplicant", "/dev/mspfw", "/dev/clearpad", "/dev/${v##*/}")
 PATH_RE = re.compile(r"(?<![\w./$!-])/(" + TOP + r")(?=[/\s\"';.,)]|$)", re.M)
 
 
@@ -54,6 +55,12 @@ class Sandbox:
             f = stub / cmd
             f.write_text(f"#!/bin/sh\necho \"{cmd} $*\" >> '{self.calls}'\nexit 0\n")
             f.chmod(0o755)
+        default_uname_r = "2.6.37-ge384483" if script == REMOTE_SCRIPT else "2.6.31"
+        uname_stub = stub / "uname"
+        uname_stub.write_text(
+            f'#!/bin/sh\ncase "$1" in -r) echo "${{FAKE_UNAME_R:-{default_uname_r}}}" ;; *) echo Linux ;; esac\n'
+        )
+        uname_stub.chmod(0o755)
         self.stock = self.base / "stock"  # the stock file system, as the mount stub shows it
         mount = stub / "mount"
         # like the kernel: the same file system twice on one mount point is refused
@@ -346,6 +353,15 @@ class RemoteScript(unittest.TestCase):
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
         self.assertIn("reboot -f", self.s.call_log())
 
+    def test_kernel6_without_a_stock_kernel_copy_changes_nothing(self):
+        self.s.env["FAKE_UNAME_R"] = "6.18.65-harmony"
+        res = self.s.run("--confirm")
+        self.assertEqual(res.returncode, 1, res.stdout + res.stderr)
+        self.assertIn("nothing changed", res.stdout)
+        for rel in REMOTE_SECRETS:
+            self.assertTrue((self.s.root / rel).exists(), f"{rel} was removed")
+        self.assertEqual(self.s.call_log(), [])
+
 
 TOOL_HELP = subprocess.run([sys.executable, str(REPO_DIR / "tools" / "factory_reset.py"), "--help"],
                            capture_output=True, text=True, timeout=30).stdout
@@ -361,6 +377,8 @@ fi
 case "$last" in
   "uname -a") echo "Linux device" ;;
   "uname -m") echo "$FAKE_MACHINE" ;;
+  "uname -m; uname -r") printf '%s\\n%s\\n' "$FAKE_MACHINE" "${FAKE_UNAME_R:-2.6.31}" ;;
+  "uname -mr") printf '%s %s\\n' "${FAKE_UNAME_R:-2.6.31}" "$FAKE_MACHINE" ;;
 esac
 case "$last" in *"cat > "*) cat > "$FAKE_DIR/uploaded" ;; esac
 case "$last" in *--confirm*) touch "$FAKE_DIR/keys_gone" ;; esac

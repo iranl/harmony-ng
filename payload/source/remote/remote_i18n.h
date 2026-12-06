@@ -191,6 +191,7 @@ typedef enum {
     STR_CHARGING,
     STR_NUMPAD,
     STR_NUMPAD_ENTER,
+    STR_GESTURES_HINT,
 
     /* Sleep Timer (issue #338) */
     STR_SLEEP_TIMER,

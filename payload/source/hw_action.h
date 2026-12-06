@@ -44,10 +44,13 @@ extern int g_dry_run;
 
 /*
  * Direct Hardware IR Transmit via /dev/i2s
- * Encodes Pronto Hex string into binary waveform and transmits on specified blaster ports.
+ * Encodes Pronto Hex string into binary waveform and transmits it on the specified blaster
+ * ports as one press, the frames a tap of a saved command sends (ir_press_repeat_parts()):
+ * repeats is the press's N, 0 to IR_PRESS_MIN_REPEATS_MAX; negative: not given,
+ * IR_PRESS_MIN_REPEATS_DEFAULT.
  * Returns 0 on success, negative on error.
  */
-int hw_ir_send_pronto(const char *pronto_hex, uint8_t ports, uint8_t repeats);
+int hw_ir_send_pronto(const char *pronto_hex, uint8_t ports, int repeats);
 
 /*
  * Direct Hardware IR Transmit with raw microsecond timings.
@@ -64,6 +67,13 @@ int hw_ir_send_raw(uint32_t freq_hz, const uint32_t *timings_us, size_t count, u
  * 300 ms apart; remotes on older harmony-ng firmware send their first hold after 450 ms.
  */
 #define HW_IR_HOLD_DEADLINE_MS 600
+
+/*
+ * A key that sends one frame per hold (a code without a repeat sequence) waits this much longer
+ * for its next hold: one hold interval of the remote, so one lost hold costs one frame and does
+ * not end the key. Nothing goes out while it waits.
+ */
+#define HW_IR_HOLD_PER_HOLD_EXTRA_MS 300
 
 /*
  * A timed hold (hw_hold.c) knows its length at the press: the next press of an infrared key on
@@ -87,9 +97,11 @@ uint32_t hw_last_send_wait_ms(void);
 int hw_ir_cancel(uint8_t ports);
 
 /*
- * Direct Hardware IR Transmit for Harmony KeyCode (G:<Proto>:()(0x...):repeats or Pronto)
+ * Direct Hardware IR Transmit for Harmony KeyCode (G:<Proto>:()(0x...):repeats or Pronto), as
+ * one press like hw_ir_send_pronto(): repeats is its N (negative: not given,
+ * IR_PRESS_MIN_REPEATS_DEFAULT). A learned code (F<carrier>P...S...) goes out once.
  */
-int hw_ir_send_harmony_keycode(const char *keycode, uint8_t ports, uint8_t repeats);
+int hw_ir_send_harmony_keycode(const char *keycode, uint8_t ports, int repeats);
 
 /* Button actions for hold/repeat normalization */
 #define HW_BTN_ACTION_TAP     0
@@ -125,6 +137,9 @@ typedef struct {
     int match_mode;         /* as for hw_device_command_send_action(): 1 by id, 2 by name, 0 either */
     char target[128];
     char command[64];
+    char command_id[32];
+    char transport[16];
+    char plugin[64];
     uint64_t release_ms;    /* CLOCK_MONOTONIC */
     uint64_t next_beat_ms;
 } hw_hold_t;
@@ -137,6 +152,9 @@ uint32_t hw_hold_clamp_ms(long ms);
  * holds is released first. Returns the press's result: on an error nothing is held. */
 int hw_hold_press(hw_hold_t *h, const char *target, int match_mode, const char *command,
                   uint32_t hold_ms, uint64_t now_ms);
+int hw_hold_press_ref(hw_hold_t *h, const char *target, int match_mode,
+                      const char *command_id, const char *command, const char *transport,
+                      const char *plugin_id, uint32_t hold_ms, uint64_t now_ms);
 /* Sends the hold that is due, or the release when the time is up; 1 while the key is held */
 int hw_hold_tick(hw_hold_t *h, uint64_t now_ms);
 /* When hw_hold_tick() has something to send next; 0 when nothing is held */
@@ -156,6 +174,14 @@ int hw_device_command_send_action(const char *target, int match_mode, const char
  * and the senders without a value (HW_VALUE_NONE: remote keys, activity steps, send_command
  * without "value") with HW_ERR_VALUE_MISSING. Other command types ignore the value. */
 int hw_device_command_send_value(const char *target, int match_mode, const char *command, int action, int value);
+int hw_device_command_send_ref(const char *target, int match_mode,
+                               const char *command_id, const char *command,
+                               const char *transport, const char *plugin_id,
+                               int action, int value);
+int hw_device_command_send_api_ref(const char *target, int match_mode,
+                                   const char *command_id, const char *command,
+                                   const char *transport, const char *plugin_id,
+                                   int action, int value);
 #define HW_VALUE_NONE INT_MIN
 /* outside the errno range: the infrared senders return -errno codes (-7 is -E2BIG) */
 #define HW_ERR_VALUE_RANGE (-1007)
@@ -164,12 +190,17 @@ int hw_device_command_send_value(const char *target, int match_mode, const char 
 #define HW_ERR_QUEUE_FULL (-1009)
 /* a combined device's command whose transport the device no longer lists: not sent */
 #define HW_ERR_TRANSPORT_OFF (-1010)
+/* multiple commands on a combined device match the given name without commandId/transport */
+#define HW_ERR_AMBIGUOUS_CMD (-1011)
 /* 1 when value fits the command's "range" (or the command has none) */
 int hw_command_value_in_range(const cJSON *cmd, int value);
 /* 1 when the device's command (exact name, any case) is a plugin command with a range, so a
  * send without a value would be refused. 0 while the command's infrared alternative is on: the
  * infrared send takes no value */
 int hw_device_command_needs_value(const char *target, int match_mode, const char *command);
+int hw_device_command_needs_value_ref(const char *target, int match_mode,
+                                      const char *command_id, const char *command,
+                                      const char *transport, const char *plugin_id);
 int hw_device_command_send(const char *device_id, const char *command);
 int hw_device_command_send_by_id(const char *device_id, const char *command);
 int hw_device_command_send_by_name(const char *device_name, const char *command);
@@ -177,11 +208,20 @@ int hw_device_exists(const char *target, int match_mode);
 /* 1 when the command of a combined device names a transport the device no longer lists: the
  * sender refuses it (HW_ERR_TRANSPORT_OFF). 0 for any other device or command. */
 int hw_device_command_transport_off(const char *target, int match_mode, const char *command);
+int hw_device_command_transport_off_ref(const char *target, int match_mode,
+                                        const char *command_id, const char *command,
+                                        const char *transport, const char *plugin_id);
 /* 1 when the command goes to hub_btstack, decided as the sender does: a device of type BT, a HID:
  * code or a link command; for a combined device, its command's transport. The device by id or
  * name (match_mode as hw_device_command_send_action()). */
 int hw_device_command_is_bt(const char *target, int match_mode, const char *command);
 int hw_device_command_exists(const char *target, int match_mode, const char *command);
+int hw_device_command_exists_ref(const char *target, int match_mode,
+                                 const char *command_id, const char *command,
+                                 const char *transport, const char *plugin_id);
+int hw_device_command_ambiguous_ref(const char *target, int match_mode,
+                                    const char *command_id, const char *command,
+                                    const char *transport, const char *plugin_id);
 
 /* The Hub's name for plugins (settings hub_name), sent as "hub_name" in every plugin datagram: a
  * plugin that registers the Hub on its device (a Samsung TV's list of allowed devices) shows it.

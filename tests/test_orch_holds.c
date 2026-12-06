@@ -41,6 +41,7 @@ int hw_device_command_is_bt(const char *target, int match_mode, const char *comm
 }
 int hw_device_command_send(const char *device_id, const char *command) { (void)device_id; (void)command; return 0; }
 int hw_device_command_transport_off(const char *target, int match_mode, const char *command) { (void)target; (void)match_mode; (void)command; return 0; }
+int hw_device_command_transport_off_ref(const char *target, int match_mode, const char *command_id, const char *command, const char *transport, const char *plugin_id) { (void)target; (void)match_mode; (void)command_id; (void)command; (void)transport; (void)plugin_id; return 0; }
 /* records what the holds send: "<device>/<command> <action>" */
 static char s_sent[64][96];
 static int s_count = 0;
@@ -50,13 +51,20 @@ int hw_device_command_send_action(const char *target, int match_mode, const char
     if (s_count < 64) snprintf(s_sent[s_count++], sizeof(s_sent[0]), "%s/%s %d", target, command, action);
     return 0;
 }
+int hw_device_command_send_ref(const char *target, int match_mode,
+                               const char *command_id, const char *command,
+                               const char *transport, const char *plugin_id,
+                               int action, int value) {
+    (void)command_id; (void)transport; (void)plugin_id; (void)value;
+    return hw_device_command_send_action(target, match_mode, command, action);
+}
 int hw_ir_cancel(uint8_t ports) { (void)ports; return 0; }
 void hw_ir_hold_next_press_for(uint32_t hold_ms) { (void)hold_ms; }
 /* the gap the last press "waited" (the device's interDeviceDelay), set by the test */
 static uint32_t s_send_wait_ms = 0;
 uint32_t hw_last_send_wait_ms(void) { return s_send_wait_ms; }
-int hw_ir_send_harmony_keycode(const char *keycode, uint8_t ports, uint8_t repeats) { (void)keycode; (void)ports; (void)repeats; return 0; }
-int hw_ir_send_pronto(const char *pronto_hex, uint8_t ports, uint8_t repeats) { (void)pronto_hex; (void)ports; (void)repeats; return 0; }
+int hw_ir_send_harmony_keycode(const char *keycode, uint8_t ports, int repeats) { (void)keycode; (void)ports; (void)repeats; return 0; }
+int hw_ir_send_pronto(const char *pronto_hex, uint8_t ports, int repeats) { (void)pronto_hex; (void)ports; (void)repeats; return 0; }
 int orch_build_steps(const char *current_id, const char *target_id,
                      orch_step_t *main_steps, size_t max_main, size_t *main_count_out,
                      orch_bg_step_t *bg_steps, size_t max_bg, size_t *bg_count_out,

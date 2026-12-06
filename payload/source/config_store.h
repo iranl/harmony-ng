@@ -24,6 +24,9 @@ struct activity_step {
     char type[32];
     char device_id[32];
     char command[80];
+    char command_id[32];
+    char transport[16];
+    char plugin[64];
     int delay_ms;
     int hold_ms; /* a Command step: how long the key is held (0 = a tap), at most HW_HOLD_MAX_MS */
     int order;

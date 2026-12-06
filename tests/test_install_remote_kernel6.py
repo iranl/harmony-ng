@@ -1,0 +1,588 @@
+"""Host tests for tools/install_remote_kernel6.py and tools/rollback_remote_kernel6.py (no device:
+a fake remote that keeps files in memory and understands the commands the tools send)."""
+
+from __future__ import annotations
+
+import hashlib
+import pathlib
+import re
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "tools"))
+import install_remote_kernel6 as irk  # noqa: E402
+import rollback_remote_kernel6 as rrk  # noqa: E402
+
+
+def uimage(name: str, payload: bytes = b"k" * 100, pad: int = 0) -> bytes:
+    hdr = struct.pack(">IIIIIIIBBBB", irk.UIMAGE_MAGIC, 0, 0, len(payload), 0, 0, 0, 5, 2, 2, 0)
+    return hdr + name.encode().ljust(32, b"\0") + payload + b"\xff" * pad
+
+
+def md5(b: bytes) -> str:
+    return hashlib.md5(b).hexdigest()
+
+
+class FakeRemote:
+    """Files by path; the UBI kernel volume is the file /dev/ubi0_0."""
+
+    def __init__(self, files: dict[str, bytes] | None = None, ubi_fails: bool = False,
+                 release: str = "2.6.37-ge384483", mounts: str = "", df_kb: int = 100000,
+                 unreadable: tuple[str, ...] = ()):
+        self.files = dict(files or {})
+        self.ubi_fails = ubi_fails
+        self.release, self.mounts, self.df_kb, self.unreadable = release, mounts, df_kb, unreadable
+        self.log: list[str] = []
+
+    def run(self, cmd: str, check: bool = True, timeout: int = 600) -> str:
+        self.log.append(cmd)
+        if cmd == "uname -r":
+            return self.release + "\n"
+        if cmd == "cat /proc/mounts":
+            return self.mounts
+        if "df -k /mnt/data" in cmd:
+            return f"ubi0:data 50000 1000 {self.df_kb} 2% /mnt/data\n"
+        if "ubiupdatevol --help" in cmd:
+            return "ok\n"
+        if cmd.startswith("grep -c factory_reset_pending /data/init.sh"):
+            f = self.files.get("/data/init.sh")
+            return "" if f is None else f"{f.count(b'factory_reset_pending')}\n"
+        if cmd == irk.VOLUMES_CMD:
+            return "ubi0_0 kernel 4096 253:1\n"
+        if m := re.fullmatch(r"cat (\S+)( 2>/dev/null; true)?", cmd):
+            return self.files.get(m.group(1), b"").decode()
+        if m := re.fullmatch(r"(?:\S+ )?md5sum '([^']+)'( 2>/dev/null; true)?", cmd):
+            f = self.files.get(m.group(1))
+            return f"{md5(f)}  {m.group(1)}\n" if f is not None else ""
+        if m := re.fullmatch(r"(?:\S+ )?wc -c < (\S+)( 2>/dev/null; true)?", cmd):
+            f = self.files.get(m.group(1))
+            return f"{len(f)}\n" if f is not None else "\n"
+        if m := re.fullmatch(r"chmod \d+ '([^']+)\.tmp' && mv -f '\1\.tmp' '\1'", cmd):
+            self.files[m.group(1)] = self.files.pop(m.group(1) + ".tmp")
+            return ""
+        if m := re.match(r"(?:\S+ )?ubiupdatevol (\S+) (\S+) 2>&1", cmd):
+            if self.ubi_fails:
+                return "ubiupdatevol: error\nrc=1\n"
+            self.files[m.group(1)] = self.files[m.group(2)]
+            return "rc=0\n"
+        if m := re.match(r"(?:\S+ )?dd if=(\S+) bs=(\d+) count=1 2>/dev/null \| (?:\S+ )?md5sum", cmd):
+            return f"{md5(self.files.get(m.group(1), b'')[:int(m.group(2))])}  -\n"
+        if m := re.fullmatch(r"rm -f '?([^' ]+)'?; (?:true|sync)", cmd):
+            self.files.pop(m.group(1), None)
+            return ""
+        if cmd.startswith("grep -c '^overlay / overlay'"):
+            return "1\n"
+        for part in cmd.split("; "):   # stage(): "rm -f 'a'; mv -f 'b' 'c'; true"
+            if m := re.fullmatch(r"rm -f '([^'*]+)'", part):
+                self.files.pop(m.group(1), None)
+            elif m := re.fullmatch(r"mv -f '([^']+)' '([^']+)'", part):
+                self.files[m.group(2)] = self.files.pop(m.group(1))
+        return ""
+
+    def reachable(self) -> bool:
+        return True
+
+    def push(self, local, remote: str) -> None:
+        self.files[remote] = local if isinstance(local, bytes) else local.read_bytes()
+
+    def pull(self, remote: str, local: pathlib.Path) -> None:
+        local.write_bytes(self.files[remote])   # as Hub.pull: copied, then compared
+        if remote in self.unreadable:
+            raise SystemExit(f"Error: the copy of {remote} does not match the remote")
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        d = pathlib.Path(self.tmp.name)
+        (d / "out").mkdir()
+        (d / "out" / "harmony-remote.uImage").write_bytes(uimage("Linux-6.18.65-harmony"))
+        (d / "out" / "harmony-remote-rootfs.sqfs").write_bytes(b"rootfs-new")
+        for n in ("init", "usb_gadget.sh"):
+            (d / n).write_bytes(b"#!/bin/sh\r\necho " + n.encode() + b"\r\n")
+        for n in ("busybox", "dropbearmulti_musl"):
+            (d / n).write_bytes(n.encode())
+        (d / "factory_reset.sh").write_bytes(b"#!/bin/sh\r\necho reset\r\n")
+        self.inst = irk.Installer(None, d / "out", d, d, d / "backups", d)
+        self.inst.k6, self.inst.mode = "/mnt/data/kernel6", irk.CURRENT
+        self.inst.vols = {"kernel": ("/dev/ubi0_0", 4096)}
+
+
+class PureFunctions(unittest.TestCase):
+    def test_modes(self):
+        self.assertEqual(irk.detect_mode("2.6.37-ge384483\n"), irk.STOCK)
+        self.assertEqual(irk.detect_mode("6.18.65-harmony"), irk.CURRENT)
+        with self.assertRaises(SystemExit):
+            irk.detect_mode("5.10.0")
+
+    def test_uimage(self):
+        self.assertEqual(irk.uimage_name(uimage("Linux-2.6.37-ge384483", pad=50)), "Linux-2.6.37-ge384483")
+        with self.assertRaises(SystemExit):
+            irk.uimage_name(b"\0" * 200)
+        with self.assertRaises(SystemExit):   # cut short
+            irk.uimage_name(uimage("Linux-6.18")[:120])
+
+    def test_volumes(self):
+        out = "ubi0_0 kernel 2158592 253:1\nubi0_1 kernel2 2158592 253:2\nubi0_3 data 52695040 253:4\nbad line\n"
+        v = irk.parse_volumes(out)
+        self.assertEqual(v["kernel"], ("/dev/ubi0_0", 2158592))
+        self.assertEqual(v["data"], ("/dev/ubi0_3", 52695040))
+        self.assertEqual(len(v), 3)
+
+    def test_rollback_takes_only_a_stock_kernel_and_drops_the_padding(self):
+        img = uimage("Linux-2.6.37-g0bc2ea5", pad=1000)
+        self.assertEqual(rrk.stock_image(img, "x"), img[:164])
+        with self.assertRaises(SystemExit):
+            rrk.stock_image(uimage("Linux-6.18.65-harmony"), "x")
+
+
+class Stage(Base):
+    def test_files_go_through_tmp_and_scripts_lose_crlf(self):
+        r = self.inst.r = FakeRemote()
+        self.inst.stage()
+        k6 = "/mnt/data/kernel6"
+        self.assertEqual(r.files[f"{k6}/init"], b"#!/bin/sh\necho init\n")
+        self.assertEqual(r.files[f"{k6}/dropbearmulti"], b"dropbearmulti_musl")
+        self.assertEqual(r.files[f"{k6}/rootfs.sqfs.new"], b"rootfs-new")
+        self.assertFalse([p for p in r.files if p.endswith(".tmp")])
+
+    def test_current_image_not_staged_again(self):
+        r = self.inst.r = FakeRemote({"/mnt/data/kernel6/rootfs.sqfs": b"rootfs-new",
+                                      "/mnt/data/kernel6/rootfs.sqfs.new": b"older-staged"})
+        self.inst.stage()
+        self.assertNotIn("/mnt/data/kernel6/rootfs.sqfs.new", r.files)
+
+    def test_reset_script_pushed(self):
+        r = self.inst.r = FakeRemote()
+        self.inst.stage()
+        self.assertEqual(r.files["/data/factory_reset.sh"], b"#!/bin/sh\necho reset\n")
+
+    def test_switch_after_a_revert_stages_the_same_image_as_new(self):
+        # init reverted a first switch: rootfs.sqfs is the image, no mark. A new switch must stage
+        # it as .new again, so init sets the mark, and drop any .old
+        self.inst.mode, self.inst.k6 = irk.STOCK, "/kernel6"
+        r = self.inst.r = FakeRemote({"/kernel6/rootfs.sqfs": b"rootfs-new", "/kernel6/rootfs.sqfs.old": b"x"})
+        self.inst.stage()
+        self.assertEqual(r.files["/kernel6/rootfs.sqfs.new"], b"rootfs-new")
+        self.assertNotIn("/kernel6/rootfs.sqfs", r.files)
+        self.assertNotIn("/kernel6/rootfs.sqfs.old", r.files)
+
+    def test_switch_with_another_image_drops_the_old_one(self):
+        self.inst.mode, self.inst.k6 = irk.STOCK, "/kernel6"
+        r = self.inst.r = FakeRemote({"/kernel6/rootfs.sqfs": b"older"})
+        self.inst.stage()
+        self.assertEqual(r.files["/kernel6/rootfs.sqfs.new"], b"rootfs-new")
+        self.assertNotIn("/kernel6/rootfs.sqfs", r.files)
+
+    def test_unchanged_files_not_copied(self):
+        r = self.inst.r = FakeRemote({"/mnt/data/kernel6/busybox": b"busybox"})
+        self.inst.stage()
+        self.assertFalse(any("busybox.tmp" in c for c in r.log))
+
+
+class WriteKernel(Base):
+    def test_written_and_read_back(self):
+        r = self.inst.r = FakeRemote()
+        self.inst.write_kernel()
+        self.assertEqual(r.files["/dev/ubi0_0"], self.inst.kernel.read_bytes())
+        self.assertNotIn("/tmp/k6.uImage", r.files)
+
+    def test_failed_write_drops_the_staged_root(self):
+        r = self.inst.r = FakeRemote({"/mnt/data/kernel6/rootfs.sqfs.new": b"rootfs-new"}, ubi_fails=True)
+        with self.assertRaises(SystemExit) as cm:
+            self.inst.write_kernel()
+        self.assertIn("Run this tool again", str(cm.exception.code))
+        self.assertNotIn("/mnt/data/kernel6/rootfs.sqfs.new", r.files)
+
+    def test_stock_uses_the_harmony_busybox(self):
+        self.inst.mode, self.inst.bb = irk.STOCK, "/data/busybox "
+        r = self.inst.r = FakeRemote()
+        self.inst.write_kernel()
+        self.assertTrue(any(c.startswith("/data/busybox ubiupdatevol /dev/ubi0_0") for c in r.log))
+
+
+class StockKernel(Base):
+    def setUp(self):
+        super().setUp()
+        self.inst.mode, self.inst.k6 = irk.STOCK, "/kernel6"
+
+    def test_running_kernel_kept_trimmed_with_checksum_and_release(self):
+        img = uimage("Linux-2.6.37-ge384483", pad=500)
+        r = self.inst.r = FakeRemote()
+        self.inst.keep_stock_kernel(img)
+        self.assertEqual(r.files["/kernel6/stock.uImage"], img[:164])
+        self.assertEqual(r.files["/kernel6/stock.uImage.md5"], md5(img[:164]).encode())
+        self.assertEqual(r.files["/kernel6/stock.release"], b"2.6.37-ge384483")
+
+    def test_another_release_in_kernel_refused(self):
+        # 4.15.330: the stock root has modules for the running kernel only
+        r = self.inst.r = FakeRemote(release="2.6.37-ge384483")
+        with self.assertRaises(SystemExit) as cm:
+            self.inst.keep_stock_kernel(uimage("Linux-2.6.37-gc563a3e"))
+        self.assertIn("Nothing was changed", str(cm.exception.code))
+        self.assertFalse(r.files)
+
+    def test_kernel_read_from_the_remote_without_a_backup(self):
+        img = uimage("Linux-2.6.37-ge384483", pad=20)
+        self.inst.r = FakeRemote({"/dev/ubi0_0": img})
+        self.assertEqual(self.inst.stock_kernel_image(None), img)
+        self.assertFalse(list(self.inst.backups.glob("*.tmp")))
+
+
+class Space(Base):
+    def test_too_little_room_refused(self):
+        self.inst.r = FakeRemote(df_kb=500)
+        with self.assertRaises(SystemExit):
+            self.inst.check_space()
+
+    def test_enough_room(self):
+        self.inst.r = FakeRemote(df_kb=100000)
+        self.inst.check_space()
+
+
+class Backup(Base):
+    def test_every_volume_and_a_mounted_one_that_changed(self):
+        self.inst.vols = {"kernel": ("/dev/ubi0_0", 10), "data": ("/dev/ubi0_3", 10)}
+        self.inst.r = FakeRemote({"/dev/ubi0_0": b"k", "/dev/ubi0_3": b"d"},
+                                 mounts="ubi0:data /mnt/data ubifs rw 0 0\n", unreadable=("/dev/ubi0_3",))
+        bk = self.inst.backup()
+        self.assertEqual((bk / "ubi0_0-kernel.img").read_bytes(), b"k")
+        self.assertTrue((bk / "ubi0_3-data.img").exists())
+
+    def test_unmounted_volume_that_differs_stops(self):
+        self.inst.vols = {"kernel": ("/dev/ubi0_0", 10)}
+        self.inst.r = FakeRemote({"/dev/ubi0_0": b"k"}, unreadable=("/dev/ubi0_0",))
+        with self.assertRaises(SystemExit):
+            self.inst.backup()
+
+
+class RollbackRelease(unittest.TestCase):
+    def test_kernel2_of_another_release_refused(self):
+        with self.assertRaises(SystemExit) as cm:
+            rrk.check_release(uimage("Linux-2.6.37-gc563a3e"), "2.6.37-ge384483", "kernel2")
+        self.assertIn("modules", str(cm.exception.code))
+
+    def test_same_release_and_unknown_release_pass(self):
+        rrk.check_release(uimage("Linux-2.6.37-ge384483"), "2.6.37-ge384483", "kernel2")
+        rrk.check_release(uimage("Linux-2.6.37-ge384483"), "", "backup")
+
+
+class StockKernelKept(Base):
+    def setUp(self):
+        super().setUp()
+        self.inst.mode, self.inst.k6 = irk.STOCK, "/kernel6"
+        self.img = uimage("Linux-2.6.37-ge384483")[:164]
+
+    def _files(self, release=b"2.6.37-ge384483", checksum=None):
+        return {"/kernel6/stock.uImage": self.img,
+                "/kernel6/stock.uImage.md5": (checksum or md5(self.img)).encode(),
+                "/kernel6/stock.release": release}
+
+    def test_valid_kept_copy_is_reused(self):
+        self.inst.r = FakeRemote(self._files(), release="2.6.37-ge384483")
+        self.assertTrue(self.inst.stock_kernel_kept())
+
+    def test_another_release_not_reused(self):
+        self.inst.r = FakeRemote(self._files(release=b"2.6.37-gOTHER"), release="2.6.37-ge384483")
+        self.assertFalse(self.inst.stock_kernel_kept())
+
+    def test_wrong_checksum_not_reused(self):
+        self.inst.r = FakeRemote(self._files(checksum="0" * 32), release="2.6.37-ge384483")
+        self.assertFalse(self.inst.stock_kernel_kept())
+
+    def test_no_copy_not_reused(self):
+        self.inst.r = FakeRemote(release="2.6.37-ge384483")
+        self.assertFalse(self.inst.stock_kernel_kept())
+
+
+class EnsureStockFallback(Base):
+    def setUp(self):
+        super().setUp()
+        self.inst.mode, self.inst.k6 = irk.STOCK, "/kernel6"
+        self.inst.vols = {"kernel": ("/dev/ubi0_0", 4096), "kernel2": ("/dev/ubi0_1", 4096)}
+        self.stock = uimage("Linux-2.6.37-ge384483")[:164]
+        self.kept = {"/kernel6/stock.uImage": self.stock, "/kernel6/stock.uImage.md5": md5(self.stock).encode()}
+
+    def test_written_to_kernel2_when_it_differs(self):
+        r = self.inst.r = FakeRemote(dict(self.kept, **{"/dev/ubi0_1": b"old-kernel2"}))
+        self.inst.ensure_stock_fallback()
+        self.assertEqual(r.files["/dev/ubi0_1"], self.stock)
+
+    def test_skipped_when_kernel2_already_matches(self):
+        r = self.inst.r = FakeRemote(dict(self.kept, **{"/dev/ubi0_1": self.stock}))
+        self.inst.ensure_stock_fallback()
+        self.assertFalse(any("ubiupdatevol /dev/ubi0_1" in c for c in r.log))
+
+    def test_no_kernel2_volume_is_a_warning_not_an_error(self):
+        self.inst.vols = {"kernel": ("/dev/ubi0_0", 4096)}
+        r = self.inst.r = FakeRemote(self.kept)
+        self.inst.ensure_stock_fallback()
+        self.assertFalse(any("ubiupdatevol" in c for c in r.log))
+
+    def test_no_kept_copy_refuses(self):
+        self.inst.r = FakeRemote({"/dev/ubi0_1": b"old-kernel2"})
+        with self.assertRaises(SystemExit):
+            self.inst.ensure_stock_fallback()
+
+
+class Confirm(Base):
+    KEY = "/sys/class/block/loop*/loop/backing_file"
+    MARK = "/mnt/data/kernel6/rootfs.unconfirmed"
+
+    def test_confirms_when_the_current_image_booted(self):
+        r = self.inst.r = FakeRemote({self.KEY: b"/kernel6/rootfs.sqfs\n", self.MARK: b""})
+        self.assertTrue(self.inst.confirm())
+        self.assertNotIn(self.MARK, r.files)
+
+    def test_does_not_confirm_on_the_fallback_image(self):
+        r = self.inst.r = FakeRemote({self.KEY: b"/kernel6/rootfs.sqfs.old\n", self.MARK: b""})
+        self.assertFalse(self.inst.confirm())
+        self.assertIn(self.MARK, r.files)
+
+    def test_no_loop_backing_file_is_not_confirmed(self):
+        self.inst.r = FakeRemote({self.MARK: b""})
+        self.assertEqual(self.inst.booted_rootfs(), "")
+        self.assertFalse(self.inst.confirm())
+
+
+class WaitBack(Base):
+    KEY = "/sys/class/block/loop*/loop/backing_file"
+
+    def setUp(self):
+        super().setUp()
+        self.inst.r = FakeRemote(release="6.18.65-harmony")
+        p = mock.patch.object(irk.time, "sleep")
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_confirms_the_new_image(self):
+        r = self.inst.r
+        r.files.update({self.KEY: b"/kernel6/rootfs.sqfs\n", "/mnt/data/kernel6/rootfs.sqfs": b"rootfs-new",
+                        "/mnt/data/kernel6/rootfs.unconfirmed": b""})
+        self.inst.wait_back()
+        self.assertNotIn("/mnt/data/kernel6/rootfs.unconfirmed", r.files)
+
+    def test_rerun_after_a_revert_is_not_confirmed(self):
+        # init reverted: the previous image is rootfs.sqfs again (and booted), the new one .failed
+        r = self.inst.r
+        r.files.update({self.KEY: b"/kernel6/rootfs.sqfs\n", "/mnt/data/kernel6/rootfs.sqfs": b"previous"})
+        with self.assertRaises(SystemExit) as cm:
+            self.inst.wait_back()
+        self.assertIn("previous one", str(cm.exception.code))
+
+    def test_fallback_image_is_not_confirmed(self):
+        r = self.inst.r
+        r.files.update({self.KEY: b"/kernel6/rootfs.sqfs.old\n", "/mnt/data/kernel6/rootfs.sqfs": b"rootfs-new"})
+        with self.assertRaises(SystemExit):
+            self.inst.wait_back()
+
+
+class FirstSwitch(Base):
+    """probe() on stock, then wait_back() on the 6.18 system that booted (k6 changes place)."""
+    KEY = "/sys/class/block/loop*/loop/backing_file"
+
+    def setUp(self):
+        super().setUp()
+        p = mock.patch.object(irk.time, "sleep")
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_switch_from_stock_is_confirmed(self):
+        r = self.inst.r = FakeRemote({"/data/init.sh": b"[ -f /data/factory_reset_pending ]"})
+        self.inst.probe()
+        self.assertEqual((self.inst.mode, self.inst.k6), (irk.STOCK, "/kernel6"))
+        # the boot: data volume at /mnt/data, .new promoted, mark set
+        r.release = "6.18.65-harmony"
+        r.files.update({self.KEY: b"/kernel6/rootfs.sqfs\n", "/mnt/data/kernel6/rootfs.sqfs": b"rootfs-new",
+                        "/mnt/data/kernel6/rootfs.unconfirmed": b""})
+        self.inst.wait_back()
+        self.assertNotIn("/mnt/data/kernel6/rootfs.unconfirmed", r.files)
+
+    def test_old_init_sh_refused(self):
+        self.inst.r = FakeRemote({"/data/init.sh": b"old"})
+        with self.assertRaises(SystemExit) as cm:
+            self.inst.probe()
+        self.assertIn("Nothing was changed", str(cm.exception.code))
+
+    def test_rerun_of_an_image_that_fell_back_to_old_refused(self):
+        self.inst.r = FakeRemote({"/data/init.sh": b"factory_reset_pending", self.KEY: b"/x/rootfs.sqfs.old\n",
+                                  "/mnt/data/kernel6/rootfs.sqfs": b"rootfs-new"}, release="6.18.65-harmony")
+        with self.assertRaises(SystemExit) as cm:
+            self.inst.probe()
+        self.assertIn("rootfs.sqfs.old", str(cm.exception.code))
+
+    def test_rerun_of_an_image_that_failed_refused(self):
+        self.inst.r = FakeRemote({"/data/init.sh": b"factory_reset_pending", self.KEY: b"/x/rootfs.sqfs.old\n",
+                                  "/mnt/data/kernel6/rootfs.sqfs.failed": b"rootfs-new"}, release="6.18.65-harmony")
+        with self.assertRaises(SystemExit) as cm:
+            self.inst.probe()
+        self.assertIn("rootfs.sqfs.failed", str(cm.exception.code))
+
+
+class CutKernelRerun(Base):
+    def test_backup_takes_the_kept_kernel_instead_of_the_cut_volume(self):
+        self.inst.mode, self.inst.k6 = irk.STOCK, "/kernel6"
+        self.inst.vols = {"kernel": ("/dev/ubi0_0", 10), "kernel2": ("/dev/ubi0_1", 10)}
+        img = uimage("Linux-2.6.37-ge384483")
+        self.inst.r = FakeRemote({"/dev/ubi0_0": b"cut", "/dev/ubi0_1": img, "/kernel6/stock.uImage": img},
+                                 unreadable=("/dev/ubi0_0",))
+        bk = self.inst.backup(kept=True)
+        self.assertEqual((bk / "ubi0_0-kernel.img").read_bytes(), img)
+        self.assertEqual(rrk.backup_kernel(bk), img)
+
+    def test_failure_message_names_kernel2_only_when_written(self):
+        self.inst.mode, self.inst.bb = irk.STOCK, "/data/busybox "
+        self.inst.r = FakeRemote(ubi_fails=True)
+        with self.assertRaises(SystemExit) as cm:
+            self.inst.write_kernel()
+        self.assertIn("--no-backup", str(cm.exception.code))
+        self.assertIn("Do not restart", str(cm.exception.code))
+        self.inst.fallback = True
+        with self.assertRaises(SystemExit) as cm:
+            self.inst.write_kernel()
+        self.assertIn("U-Boot boots the stock kernel", str(cm.exception.code))
+
+
+class RollbackOnStock(unittest.TestCase):
+    def test_a_cut_or_6_18_kernel_volume_is_not_stock(self):
+        self.assertTrue(rrk.is_stock_kernel(uimage("Linux-2.6.37-ge384483", pad=10)))
+        self.assertFalse(rrk.is_stock_kernel(uimage("Linux-6.18.65-harmony")))
+        self.assertFalse(rrk.is_stock_kernel(b"\xff" * 200))
+        self.assertFalse(rrk.is_stock_kernel(uimage("Linux-2.6.37-ge384483")[:100]))
+
+
+INIT = pathlib.Path(__file__).resolve().parent.parent / "build" / "kernel6_remote" / "init"
+SH = shutil.which("sh")
+
+
+@unittest.skipUnless(SH, "no sh")
+class InitDecisions(unittest.TestCase):
+    """The decision part of /kernel6/init (stock kernel back, revert, promotion) on a fake data
+    volume: stubs for mount, reboot, uname and ubiupdatevol (ok, failing before it writes, cut)."""
+    RUNNING = uimage("Linux-6.18.65-harmony")
+    STOCK_IMG = uimage("Linux-2.6.37-ge384483")
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.d = pathlib.Path(self.tmp.name)
+        self.k = self.d / "kernel6"
+        (self.k / "cache").mkdir(parents=True)
+        (self.d / "sys" / "ubi0_0").mkdir(parents=True)
+        (self.d / "sys" / "ubi0_0" / "name").write_text("kernel\n")
+        (self.d / "dev").mkdir()
+        self.kernel = self.d / "dev" / "ubi0_0"
+        self.kernel.write_bytes(self.RUNNING)
+        (self.k / "stock.uImage").write_bytes(self.STOCK_IMG)
+        (self.k / "stock.uImage.md5").write_text(md5(self.STOCK_IMG) + "\n")
+        (self.d / "bootargs").write_text("")
+
+    def run_init(self, ubi: str = "ok", bootargs: str = "") -> str:
+        (self.d / "bootargs").write_text(bootargs)
+        src = INIT.read_bytes().decode().replace("\r\n", "\n")
+        part = src[src.index("have_stock_copy() {"):src.index("for img in $K/rootfs.sqfs")]
+        part = (part.replace("/sys/class/ubi", f"{self.d.as_posix()}/sys")
+                .replace("/dev/${v##*/}", f"{self.d.as_posix()}/dev/${{v##*/}}")
+                .replace('[ -c "$dev" ]', '[ -f "$dev" ]')
+                .replace("/sys/firmware/devicetree/base/chosen/u-boot,bootargs", f"{self.d.as_posix()}/bootargs"))
+        stubs = f"""K={self.k.as_posix()}
+say() {{ echo "say: $*"; }}
+mount() {{ return 0; }}
+umount() {{ return 0; }}
+sync() {{ :; }}
+reboot() {{ echo REBOOT; exit 0; }}
+uname() {{ echo 6.18.65-harmony; }}
+ubiupdatevol() {{
+    case {ubi} in
+    ok) cat "$2" > "$1" ;;
+    cut) printf 'cut' > "$1"; return 1 ;;
+    *) return 1 ;;
+    esac
+}}
+"""
+        script = self.d / "sim.sh"
+        script.write_bytes((stubs + part + "echo CONTINUE\n").encode())
+        return subprocess.run([SH, script.as_posix()], capture_output=True, text=True, check=True).stdout
+
+    def mark(self, on: bool = True):
+        if on:
+            (self.k / "rootfs.unconfirmed").write_bytes(b"")
+        (self.k / "rootfs.sqfs").write_bytes(b"A")
+
+    def test_unconfirmed_first_switch_goes_back_to_stock(self):
+        self.mark()
+        out = self.run_init()
+        self.assertIn("REBOOT", out)
+        self.assertEqual(self.kernel.read_bytes(), self.STOCK_IMG)
+        self.assertFalse((self.k / "rootfs.unconfirmed").exists())
+
+    def test_write_failing_before_it_writes_boots_on(self):
+        # "kernel" still holds the running 6.18 kernel: a restart would loop
+        self.mark()
+        out = self.run_init(ubi="fail")
+        self.assertNotIn("REBOOT", out)
+        self.assertIn("CONTINUE", out)
+        self.assertIn("unchanged", out)
+        self.assertFalse((self.k / "rootfs.unconfirmed").exists())
+
+    def test_cut_write_keeps_the_mark_and_restarts_to_kernel2(self):
+        self.mark()
+        out = self.run_init(ubi="cut")
+        self.assertIn("REBOOT", out)
+        self.assertTrue((self.k / "rootfs.unconfirmed").exists())
+
+    def test_menu_off_with_a_failed_write_disarms_the_reset(self):
+        self.mark(on=False)
+        out = self.run_init(ubi="fail", bootargs="console=x factoryreset")
+        self.assertNotIn("REBOOT", out)
+        self.assertIn("no factory reset", out)
+        self.assertFalse((self.k / "cache" / "factoryreset").exists())
+
+    def test_menu_off_writes_the_stock_kernel_and_arms_the_reset(self):
+        self.mark(on=False)
+        out = self.run_init(bootargs="factoryreset")
+        self.assertIn("REBOOT", out)
+        self.assertEqual(self.kernel.read_bytes(), self.STOCK_IMG)
+        self.assertTrue((self.k / "cache" / "factoryreset").exists())
+
+    def test_menu_off_with_a_cut_write_restarts_armed(self):
+        self.mark(on=False)
+        out = self.run_init(ubi="cut", bootargs="factoryreset")
+        self.assertIn("REBOOT", out)
+        self.assertTrue((self.k / "cache" / "factoryreset").exists())
+
+    def test_unconfirmed_image_does_not_replace_the_last_good_one(self):
+        self.mark()
+        (self.k / "rootfs.sqfs.old").write_bytes(b"good")
+        (self.k / "rootfs.sqfs.new").write_bytes(b"C")
+        self.assertIn("CONTINUE", self.run_init())
+        self.assertEqual((self.k / "rootfs.sqfs").read_bytes(), b"C")
+        self.assertEqual((self.k / "rootfs.sqfs.old").read_bytes(), b"good")
+        self.assertEqual((self.k / "rootfs.sqfs.failed").read_bytes(), b"A")
+        self.assertTrue((self.k / "rootfs.unconfirmed").exists())
+
+    def test_confirmed_image_becomes_the_old_one(self):
+        self.mark(on=False)
+        (self.k / "rootfs.sqfs.old").write_bytes(b"older")
+        (self.k / "rootfs.sqfs.new").write_bytes(b"C")
+        self.run_init()
+        self.assertEqual((self.k / "rootfs.sqfs.old").read_bytes(), b"A")
+        self.assertTrue((self.k / "rootfs.unconfirmed").exists())
+
+
+class NodeCleanup(unittest.TestCase):
+    def test_only_the_nodes_this_run_made_are_removed(self):
+        self.assertIn(irk.MADE_NODES, irk.MKNODS_CMD)
+        self.assertIn("[ -c $n ] ||", irk.MKNODS_CMD)     # an existing node is not listed
+        self.assertEqual(irk.UNMKNODS_CMD, f"[ -f {irk.MADE_NODES} ] && rm -f $(cat {irk.MADE_NODES}) "
+                                           f"{irk.MADE_NODES}; true")
+
+
+if __name__ == "__main__":
+    unittest.main()

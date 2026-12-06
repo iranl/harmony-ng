@@ -12,6 +12,7 @@ extern char g_timezone_str[64];
 
 void set_backlight_level(int level);
 bool is_remote_docked(void);
+bool remote_gyro_wake_allowed(void);
 /* The power source read now (cradle or USB), for the reboot decision: is_remote_docked() also
  * counts the debounced charging flag, which stays set for seconds after the remote leaves the
  * cradle, and a reboot on battery switches the remote off */
@@ -21,7 +22,8 @@ bool remote_on_external_power(void);
  * keep it on for as long as the step */
 void remote_set_clock(time_t epoch);
 /* A pairing, an activity switch, a config sync or an RF update is running, or a key is held
- * (remote_key_held()): no suspend (from any path) and no idle blank while it does */
+ * (remote_key_held(), or a swipe's key: gestures_key_held()): no suspend (from any path) and no
+ * idle blank while it does */
 bool remote_suspend_blocked(void);
 /* SIGUSR2 asks for an immediate deep standby; the power thread does it */
 extern volatile sig_atomic_t g_deep_sleep_requested;

@@ -1,0 +1,75 @@
+diff -ruN a/arch/arm/mach-davinci/Makefile b/arch/arm/mach-davinci/Makefile
+--- a/arch/arm/mach-davinci/Makefile
++++ b/arch/arm/mach-davinci/Makefile
+@@ -19,3 +19,6 @@
+ ifeq ($(CONFIG_SUSPEND),y)
+ obj-$(CONFIG_ARCH_DAVINCI_DA850)	+= pm.o sleep.o
+ endif
++
++# cpuidle with a DDR power-down state (the driver mainline dropped, as the stock remote kernel had it)
++obj-$(CONFIG_CPU_IDLE)			+= cpuidle.o
+diff -ruN a/arch/arm/mach-davinci/cpuidle.c b/arch/arm/mach-davinci/cpuidle.c
+--- a/arch/arm/mach-davinci/cpuidle.c
++++ b/arch/arm/mach-davinci/cpuidle.c
+@@ -0,0 +1,61 @@
++// SPDX-License-Identifier: GPL-2.0
++/*
++ * DA850 cpuidle: WFI, and WFI with the DDR controller in low power mode (power-down), as the
++ * davinci cpuidle driver mainline removed in 6.4 and the stock Harmony remote kernel (2.6.37,
++ * da8xx_register_cpuidle with ddr2_pdown = 1) had it.
++ */
++#include <linux/cpuidle.h>
++#include <linux/init.h>
++#include <linux/io.h>
++#include <linux/of.h>
++#include <asm/cpuidle.h>
++
++#include "da8xx.h"
++#include "ddr2.h"
++
++static void __iomem *ddr2_ctlr;
++
++static void ddr2_low_power(bool enter)
++{
++	u32 val = readl_relaxed(ddr2_ctlr + DDR2_SDRCR_OFFSET);
++
++	if (enter)
++		val |= DDR2_SRPD_BIT | DDR2_LPMODEN_BIT;	/* power-down */
++	else
++		val &= ~(DDR2_SRPD_BIT | DDR2_LPMODEN_BIT);
++	writel_relaxed(val, ddr2_ctlr + DDR2_SDRCR_OFFSET);
++}
++
++static __cpuidle int davinci_enter_idle(struct cpuidle_device *dev, struct cpuidle_driver *drv,
++					int index)
++{
++	ddr2_low_power(true);
++	cpu_do_idle();
++	ddr2_low_power(false);
++	return index;
++}
++
++static struct cpuidle_driver davinci_idle_driver = {
++	.name			= "cpuidle-davinci",
++	.owner			= THIS_MODULE,
++	.states[0]		= ARM_CPUIDLE_WFI_STATE,
++	.states[1]		= {
++		.enter			= davinci_enter_idle,
++		.exit_latency		= 10,
++		.target_residency	= 10000,
++		.name			= "DDR SR",
++		.desc			= "WFI and DDR Self Refresh",
++	},
++	.state_count		= 2,
++};
++
++static int __init davinci_cpuidle_init(void)
++{
++	if (!of_machine_is_compatible("ti,da850"))
++		return 0;
++	ddr2_ctlr = da8xx_get_mem_ctlr();
++	if (!ddr2_ctlr)
++		return -ENOMEM;
++	return cpuidle_register(&davinci_idle_driver, NULL);
++}
++device_initcall(davinci_cpuidle_init);

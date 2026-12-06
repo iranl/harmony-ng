@@ -1,5 +1,5 @@
 /**
- * Typed JSON client for the Hub REST API.
+ * Typed client for the Hub REST API.
  *
  * The behaviour mirrors the legacy web and Android clients (android-app/src/api/api_core.js):
  * a 12 s default timeout, `Authorization: Bearer <token>`, a 401 that wakes an auth hook, and a
@@ -51,7 +51,10 @@ export interface HubHttpOptions {
   timeoutMs?: number;
   /** Custom fetch implementation (tests, Tauri); defaults to the global `fetch`. */
   fetch?: HubFetch;
-  /** Called once for every 401 before the request rejects. */
+  /**
+   * Called once for every 401 before the request rejects. An exception from the hook is reported
+   * as an uncaught error and never replaces the request's `HubError`.
+   */
   onUnauthorized?: (() => void) | null;
 }
 
@@ -83,6 +86,11 @@ function joinUrl(baseUrl: string, path: string): string {
 
 function isAbortError(error: unknown): boolean {
   return isRecord(error) && error.name === 'AbortError';
+}
+
+function isJsonContentType(contentType: string): boolean {
+  const mime = contentType.split(';')[0].trim().toLowerCase();
+  return mime === 'application/json' || mime.endsWith('+json');
 }
 
 function errorMessage(data: unknown, text: string, status: number): string {
@@ -134,7 +142,11 @@ export class HubHttpClient {
     this.unauthorizedHook = hook;
   }
 
-  /** Sends one request and resolves with its parsed JSON body (`undefined` for an empty one). */
+  /**
+   * Sends one request and resolves with its body: parsed JSON, or the raw text of a reply whose
+   * content type is not JSON (`undefined` for an empty one). Without a content type, valid JSON
+   * is parsed and other bodies stay as text. Text callers ask for `string`.
+   */
   async request<T = unknown>(path: string, options: HubRequestOptions = {}): Promise<T> {
     const method = options.method ?? 'GET';
     const timeoutMs = options.timeoutMs ?? this.timeoutMs;
@@ -147,18 +159,16 @@ export class HubHttpClient {
       });
     }
 
-    const headers: Record<string, string> = {
-      Accept: 'application/json',
-      ...options.headers,
-    };
+    const headers = new Headers(options.headers);
+    if (!headers.has('Accept')) headers.set('Accept', 'application/json');
     if (options.auth !== false && this.bearerToken) {
-      headers.Authorization = this.bearerToken;
+      headers.set('Authorization', this.bearerToken);
     }
 
     let body: string | undefined;
     if (options.body !== undefined) {
       body = typeof options.body === 'string' ? options.body : JSON.stringify(options.body);
-      if (!headers['Content-Type']) headers['Content-Type'] = 'application/json';
+      if (!headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
     }
 
     const controller = new AbortController();
@@ -209,7 +219,7 @@ export class HubHttpClient {
     const bodyData = this.parseJson(text);
 
     if (response.status === 401) {
-      this.unauthorizedHook?.();
+      this.notifyUnauthorized();
       throw new HubError('unauthorized', errorMessage(bodyData, text, 401), {
         status: 401,
         data: bodyData,
@@ -224,6 +234,9 @@ export class HubHttpClient {
     }
 
     if (text.trim().length === 0) return undefined as T;
+    const contentType = response.headers.get('content-type') ?? '';
+    if (!contentType.trim()) return (bodyData === undefined ? text : bodyData) as T;
+    if (!isJsonContentType(contentType)) return text as T;
     if (bodyData === undefined) {
       throw new HubError('parse', 'The Hub answered with invalid JSON', {
         status: response.status,
@@ -252,9 +265,20 @@ export class HubHttpClient {
   async checkHealth(timeoutMs = 3000): Promise<boolean> {
     try {
       const health = await this.get<HealthResponse>('/health', { timeoutMs, auth: false });
-      return health?.status === 'ok' || health?.service === 'hub_daemon';
+      return health?.service === 'hub_daemon';
     } catch {
       return false;
+    }
+  }
+
+  private notifyUnauthorized(): void {
+    try {
+      this.unauthorizedHook?.();
+    } catch (error) {
+      // The request must still reject with HubError; report the hook failure like an event listener.
+      queueMicrotask(() => {
+        throw error;
+      });
     }
   }
 

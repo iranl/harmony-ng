@@ -6,11 +6,14 @@
  * HUB_KEY_SOCK, read in order by one thread of hub_daemon. A datagram is a JSON object:
  *
  *   {"seq": 12, "ts": 5839211, "slot": 1, "button": "VolumeUp", "action": "press",
- *    "deviceId": "3", "command": "VolumeUp"}
+ *    "deviceId": "3", "command": "VolumeUp", "commandId": "c_1a2b3c4d", "transport": "ir"}
  *
  * seq counts the events hub_rf sent since it started; ts is CLOCK_MONOTONIC in ms when hub_rf
  * received the key from the remote (the same clock in both processes). deviceId and command
- * are present when hub_rf mapped the key to a device command. action "tap" is a screen button or
+ * are present when hub_rf mapped the key to a device command; commandId, transport and plugin
+ * when the mapping has them (a stale commandId falls back to the command name within transport
+ * and plugin; a name two commands share sends the first match, never refused). A press or tap
+ * that matches no command of the device is logged once. action "tap" is a screen button or
  * a device page command of a touchscreen remote: the device command once, no button event.
  *
  * hub_daemon sends the device command and gives the button event, as POST /api/ir-send and

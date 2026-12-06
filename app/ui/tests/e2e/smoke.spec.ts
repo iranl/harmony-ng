@@ -26,3 +26,24 @@ test('shows the application name without a content security policy violation', a
   expect(violations).toEqual([]);
   expect(consoleErrors).toEqual([]);
 });
+
+for (const protocol of ['http', 'https']) {
+  test(`allows a configured ${protocol} Hub origin through CSP`, async ({ page }) => {
+    const hubUrl = `${protocol}://hub.example:8089/health`;
+    await page.route(hubUrl, (route) =>
+      route.fulfill({
+        contentType: 'application/json',
+        headers: { 'Access-Control-Allow-Origin': '*' },
+        body: JSON.stringify({ service: 'hub_daemon', status: 'ok' }),
+      }),
+    );
+    await page.goto('/');
+
+    const health = await page.evaluate(async (url) => {
+      const response = await fetch(url);
+      return response.json();
+    }, hubUrl);
+
+    expect(health).toEqual({ service: 'hub_daemon', status: 'ok' });
+  });
+}

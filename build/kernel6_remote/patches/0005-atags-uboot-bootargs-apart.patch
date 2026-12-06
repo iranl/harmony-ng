@@ -1,0 +1,19 @@
+diff -ruN a/arch/arm/boot/compressed/atags_to_fdt.c b/arch/arm/boot/compressed/atags_to_fdt.c
+--- a/arch/arm/boot/compressed/atags_to_fdt.c
++++ b/arch/arm/boot/compressed/atags_to_fdt.c
+@@ -166,8 +166,13 @@
+ 			if (do_extend_cmdline)
+ 				merge_fdt_bootargs(fdt,
+ 						   atag->u.cmdline.cmdline);
+-			else
+-				setprop_string(fdt, "/chosen", "bootargs",
++			else	/* Harmony juniper: U-Boot's command line is
++				 * the stock system's (its root=, init=): kept
++				 * apart for userspace (/proc/device-tree/chosen/
++				 * u-boot,bootargs: the "factoryreset" of the
++				 * Menu + Off reset); the device tree's bootargs
++				 * stay as they are */
++				setprop_string(fdt, "/chosen", "u-boot,bootargs",
+ 					       atag->u.cmdline.cmdline);
+ 		} else if (atag->hdr.tag == ATAG_MEM) {
+ 			if (memcount >= sizeof(mem_reg_property)/4)

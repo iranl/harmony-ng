@@ -183,6 +183,8 @@ def find_key(explicit: str | None) -> str | None:
 
 
 class Hub:
+    name = "Hub"   # in messages (tools/install_remote_kernel6.py: "remote")
+
     def __init__(self, host: str, key: str | None):
         self.host = host
         self.key = key
@@ -196,15 +198,15 @@ class Hub:
 
     def run(self, remote: str, check: bool = True, timeout: int = 600) -> str:
         """Runs a shell command on the Hub (its /bin/sh), returns stdout."""
-        r = subprocess.run(self._cmd(remote), capture_output=True, text=True, timeout=timeout)
+        r = subprocess.run(self._cmd(remote), stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=timeout)
         if check and r.returncode != 0:
             ssh_hostkeys.report_failure(r.stderr, self.host)
-            raise SystemExit(f"Error: on the Hub: {remote.splitlines()[0][:80]}\n{r.stderr.strip()}")
+            raise SystemExit(f"Error: on the {self.name}: {remote.splitlines()[0][:80]}\n{r.stderr.strip()}")
         return r.stdout
 
     def reachable(self) -> bool:
         try:
-            return subprocess.run(self._cmd("true", timeout=5), capture_output=True, timeout=20).returncode == 0
+            return subprocess.run(self._cmd("true", timeout=5), stdin=subprocess.DEVNULL, capture_output=True, timeout=20).returncode == 0
         except subprocess.TimeoutExpired:
             return False
 
@@ -215,7 +217,7 @@ class Hub:
         if r.returncode != 0:
             raise SystemExit(f"Error: copying to {remote}: {r.stderr.decode(errors='replace').strip()}")
         if self.run(f"md5sum '{remote}'").split()[0] != hashlib.md5(data).hexdigest():
-            raise SystemExit(f"Error: {remote} on the Hub does not match the local file")
+            raise SystemExit(f"Error: {remote} on the {self.name} does not match the local file")
 
     def pull(self, remote: str, local: pathlib.Path) -> None:
         with open(local, "wb") as f:
@@ -223,7 +225,7 @@ class Hub:
         if r.returncode != 0:
             raise SystemExit(f"Error: reading {remote}: {r.stderr.decode(errors='replace').strip()}")
         if self.run(f"md5sum '{remote}'").split()[0] != md5_file(local):
-            raise SystemExit(f"Error: the copy of {remote} does not match the Hub")
+            raise SystemExit(f"Error: the copy of {remote} does not match the {self.name}")
 
     def mtd(self, name: str) -> str:
         n = self.run(f"grep '\"{name}\"' /proc/mtd | cut -d: -f1").strip()
@@ -491,8 +493,9 @@ class Installer:
                              "stay (the next run uses them). Run this tool again.")
         self.hub.run(": > /tmp/harmony_kernel_incomplete; true", check=False)
         raise SystemExit(f"Error: flash-image failed (exit {rc or 'unknown'}): the kernel partition may be "
-                         "incomplete. Do not restart or unplug the Hub: run this tool again now (or use the "
-                         "serial console, docs/OFFLINE_UNBRICK_AND_ROOT_GUIDE.md).")
+                         "incomplete. Do not restart or unplug the Hub: run this tool again now. If the Hub "
+                         "will not boot, recover over serial with tools/uboot_mm_load.py and "
+                         "harmony-hub-recovery.uImage (see docs/OFFLINE_UNBRICK_AND_ROOT_GUIDE.md).")
 
     def restart(self) -> None:
         self.hub.run("(/data/harmony/bin/hub_sync || /cache/bin/busybox sync || sync) 2>/dev/null || true; sleep 2; "
@@ -515,7 +518,9 @@ class Installer:
                                  "Over SSH: cat /tmp/rc.log, ls /cache/kernel6")
             time.sleep(10)
         raise SystemExit("Error: the Hub did not come back within 10 minutes. Check the light; the serial "
-                         "console shows the boot (docs/OFFLINE_UNBRICK_AND_ROOT_GUIDE.md).")
+                         "console shows the boot. If the Hub will not boot, recover over serial with "
+                         "tools/uboot_mm_load.py and harmony-hub-recovery.uImage "
+                         "(docs/OFFLINE_UNBRICK_AND_ROOT_GUIDE.md).")
 
     # --- the modes ---
 
@@ -624,7 +629,7 @@ class Installer:
         print("=== Restarting ===")
         self.restart()
 
-    def update(self) -> bool:
+    def update(self, confirm=None) -> bool:
         """Writes what differs from the Hub's partitions and restarts; False when nothing differs
         (nothing is stopped or written, no restart)."""
         kernel_same, root_same = self.same_as_hub()
@@ -635,6 +640,8 @@ class Installer:
             if self.firmware_from_stock_root("/kernel6/firmware"):
                 print("  Firmware files added from --stock-root: restart the Hub for Bluetooth to use them.")
             return False
+        if confirm is not None:
+            confirm()
         # measured before the services stop: a refusal leaves the Hub running
         self.prepare_staged("/cache/kernel6")
         if root_same:
@@ -662,6 +669,25 @@ class Installer:
         return True
 
 
+def confirm_install(mode: str) -> None:
+    print("WARNING: Powering off or disconnecting the Hub during kernel installation or its first")
+    print("reboot can soft-brick the device and require serial UART recovery")
+    print("(docs/OFFLINE_UNBRICK_AND_ROOT_GUIDE.md).")
+    print("Strongly advised: only proceed when the Hub is powered from a battery-backed device")
+    print("(such as a power bank or a laptop) until the installation and reboot finish.")
+    if mode == OLD_LAYOUT:
+        print("Everything in /cache except the boot flags goes (the deploy afterwards puts Harmony-NG's files back).")
+    elif mode == STOCK:
+        print("Everything in /cache goes (the 6.18 system makes a new one; the deploy afterwards puts "
+              "Harmony-NG's files back).")
+    try:
+        ans = input("Is the Hub connected to a battery-backed power source and ready to continue? [y/N] ")
+    except (EOFError, RuntimeError, OSError):
+        raise SystemExit("Nothing changed: no answer (stdin is not a terminal); --yes runs without the question.")
+    if ans.strip().lower() not in ("y", "yes"):
+        raise SystemExit("Nothing changed.")
+
+
 def find_deploy_tool() -> pathlib.Path | None:
     for p in (HERE.parent / "build" / "deploy_hub.py", HERE.parent / "deploy_hub.py"):
         if p.is_file():
@@ -682,7 +708,7 @@ def main() -> None:
     ap.add_argument("--force", "-f", action="store_true",
                     help="update: write the kernel and root file system also when the Hub's partitions hold them")
     ap.add_argument("--no-deploy", action="store_true", help="do not run build/deploy_hub.py afterwards")
-    ap.add_argument("--yes", "-y", action="store_true", help="do not ask before the switch")
+    ap.add_argument("--yes", "-y", action="store_true", help="do not ask for confirmation before installing or updating")
     ssh_hostkeys.add_reset_option(ap, "the Hub")
     a = ap.parse_args()
     if getattr(a, "reset_host_key", False):
@@ -705,16 +731,13 @@ def main() -> None:
                                 OLD_LAYOUT: "6.18 system, old flash layout: switch to one data partition",
                                 CURRENT: "6.18 system: update"}[mode] + " ===")
     inst.refuse_during_update()
-    if mode != CURRENT and not a.yes:
-        print("The Hub restarts and writes its flash; do not cut its power until it is back (a few minutes).")
-        if mode == OLD_LAYOUT:
-            print("Everything in /cache except the boot flags goes (the deploy afterwards puts Harmony-NG's files back).")
-        else:
-            print("Everything in /cache goes (the 6.18 system makes a new one; the deploy afterwards puts "
-                  "Harmony-NG's files back).")
-        if input("Continue? [y/N] ").strip().lower() not in ("y", "yes"):
-            raise SystemExit("Nothing changed.")
-    if {STOCK: inst.from_stock, OLD_LAYOUT: inst.from_old_layout, CURRENT: inst.update}[mode]() is not False:
+    if mode == CURRENT:
+        changed = inst.update(confirm=None if a.yes else lambda: confirm_install(CURRENT))
+    else:
+        if not a.yes:
+            confirm_install(mode)
+        changed = {STOCK: inst.from_stock, OLD_LAYOUT: inst.from_old_layout}[mode]() is not False
+    if changed:
         inst.wait_back()
     inst.push_rescue_busybox()
     deploy = find_deploy_tool()

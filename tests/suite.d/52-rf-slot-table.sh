@@ -1,6 +1,7 @@
 # The RF slot table and hub_rf's restart (sourced by tests/run_mock_suite.sh): a config push asked
 # for while a slot moved, a push skipped during a remote update, the per-slot state after a
-# restored table, the way out of the restart, and the table check of the backup import
+# restored table, the way out of the restart, and the table check of the backup import. Also the
+# one-at-a-time slot of import and export: a request sent right after an answer is not refused
 
 RF52_SRCS=$(sed -n 's/^ *RF_SRCS="\(.*\)"$/\1/p' "$REPO_ROOT/build/compile_all.sh" | sed "s|payload/|$REPO_ROOT/payload/|g")
 RF52_MOCK=$(mktemp -d /tmp/hng_rf52.XXXXXX)
@@ -13,5 +14,6 @@ done
 
 python3 "$SCRIPT_DIR/test_rf_restart_state.py"
 python3 "$SCRIPT_DIR/test_import_slot_map.py"
+python3 "$SCRIPT_DIR/test_backup_busy_release.py"
 
 rm -rf "$RF52_MOCK"

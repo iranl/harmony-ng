@@ -12,12 +12,16 @@ webui_node_test test_frontend_auth.mjs
 webui_node_test test_frontend_connection.mjs
 webui_node_test test_webui_keymap_load.mjs
 webui_node_test test_webui_numpad.mjs
+webui_node_test test_webui_gestures.mjs
 webui_node_test test_webui_command_port.mjs
+webui_node_test test_webui_test_blast_repeats.mjs
 webui_node_test test_webui_blaster_assignment.mjs
 webui_node_test test_webui_combined_device.mjs
 webui_node_test test_webui_device_templates.mjs
 # RF remote page: auto-map wiring and aliases, no device scope for a remote without a screen
 webui_node_test test_webui_remote_slots.mjs
+# Legacy UI: RF button fallback display and explicit none override (#387)
+webui_node_test test_webui_legacy_fallback.mjs
 # Sleep timer next to Power Off: durations, time left, cancel, the sleep_timer event (issue #338)
 webui_node_test test_webui_sleep_timer.mjs
 webui_node_test test_frontend_b25.mjs

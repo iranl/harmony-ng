@@ -16,6 +16,9 @@ const char *map_button_code(uint8_t k0, uint8_t k1);
 void dispatch_remote_button(uint8_t slot, const char *button_name, const char *action_state, const char *dev_id);
 void enqueue_remote_button(uint8_t slot, const char *name, const char *action, const char *dev_id);
 void enqueue_remote_device_cmd(const char *dev_id, const char *cmd);
+void enqueue_remote_device_cmd_id(const char *dev_id, const char *cmd, const char *cmd_id);
+void enqueue_remote_device_cmd_ref(const char *dev_id, const char *cmd, const char *cmd_id,
+                                   const char *tr, const char *plug);
 void enqueue_remote_activity(const char *act_id);
 void *dispatch_worker(void *arg);
 void handle_companion_packet(const uint8_t *pkt, size_t len);
@@ -23,6 +26,14 @@ void check_companion_timeouts(void);
 
 cJSON *get_remote_map_unlocked(uint8_t slot);
 bool get_remote_screen_button(uint8_t slot, const char *act_or_dev, int btn_idx, char *out_dev, size_t dev_sz, char *out_cmd, size_t cmd_sz);
+bool get_remote_screen_button_ref(uint8_t slot, const char *act_or_dev, int btn_idx, char *out_dev, size_t dev_sz, char *out_cmd, size_t cmd_sz, char *out_cmd_id, size_t cmd_id_sz, char *out_tr, size_t tr_sz, char *out_plug, size_t plug_sz);
+int get_remote_device_screen_button(uint8_t slot, const char *dev_id, int btn_idx, const char *prefix,
+                                    char *out_dev, size_t dev_sz, char *out_cmd, size_t cmd_sz);
+int get_remote_device_screen_button_ref(uint8_t slot, const char *dev_id, int btn_idx, const char *prefix,
+                                        char *out_dev, size_t dev_sz, char *out_cmd, size_t cmd_sz,
+                                        char *out_cmd_id, size_t cmd_id_sz,
+                                        char *out_tr, size_t tr_sz, char *out_plug, size_t plug_sz);
+bool rf_label_matches_prefix(const char *label, const char *prefix);
 /* A screen button with an action the Hub runs itself ("sleep_timer" with "minutes"); true when it
  * had an action (one without minutes opens the remote's Sleep Timer screen: nothing to send) */
 bool rf_keymap_screen_button_action(uint8_t slot, const char *act_or_dev, int btn_idx);

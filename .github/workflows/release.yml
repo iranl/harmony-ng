@@ -43,6 +43,9 @@ concurrency:
   group: ota-publish
   cancel-in-progress: false
 
+# A release should not restore caches at all (docs/DEV_BUILDS.md)
+cache-mode: none
+
 jobs:
   prepare-version:
     name: Prepare Release Version
@@ -151,6 +154,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0   # the 6.18 kernel/rootfs set SOURCE_DATE_EPOCH from git log of their sources
       - name: Set up Python
         uses: actions/setup-python@v7
         with:
@@ -195,6 +200,38 @@ jobs:
         with:
           name: remote-binaries
           path: build/output/remote/
+      # the Linux 6.18 system of the screen remotes (tools/install_remote_kernel6.py), built here as
+      # its root file system needs the ARM BusyBox of the step above
+      - name: Install kernel build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-arm-linux-gnueabi flex bison bc xz-utils u-boot-tools squashfs-tools
+      - name: Cache kernel source
+        id: cache-kernel-src
+        uses: actions/cache@v5
+        with:
+          path: ~/kbuild6/linux-6.18.65.tar.xz
+          key: linux-6.18.65
+      - name: Download kernel source
+        if: steps.cache-kernel-src.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/kbuild6
+          # build/build_kernel6_remote.sh checks its SHA-256
+          curl -fsSL -o ~/kbuild6/linux-6.18.65.tar.xz "https://cdn.kernel.org/pub/linux/kernel/v6.x/linux-6.18.65.tar.xz"
+      - name: Build the remote's Linux 6.18 kernel and root file system
+        run: |
+          WORK="$RUNNER_TEMP/kwork" ./build/build_kernel6_remote.sh
+          STAGE="$RUNNER_TEMP/rootfs" ./build/build_rootfs6_remote.sh
+          # the bundle's kernel6/: what tools/install_remote_kernel6.py takes from it
+          mkdir -p build/output/kernel6_remote_asset
+          cp -f build/output/kernel6_remote/harmony-remote.uImage build/output/kernel6_remote/harmony-remote-rootfs.sqfs build/output/kernel6_remote_asset/
+          for s in init usb_gadget.sh; do tr -d '\r' < build/kernel6_remote/$s > build/output/kernel6_remote_asset/$s; done
+          ls -l build/output/kernel6_remote_asset
+      - name: Archive the remote's Linux 6.18 System
+        uses: actions/upload-artifact@v7
+        with:
+          name: kernel6-remote-images
+          path: build/output/kernel6_remote_asset/
 
   build-hub:
     name: Build Hub MIPS Binaries
@@ -326,15 +363,16 @@ jobs:
           ./build/compile_all.sh util
           LINK=static ./build/compile_all.sh util
           ./build/build_busybox.sh mips
+          LINK=static ./build/build_busybox.sh mips
           ./build/build_minimal_dropbear.sh
           ./build/build_wpa_supplicant.sh
           ./build/build_bluez_tools.sh
           ./build/build_e2fsprogs.sh
-          WORK="$RUNNER_TEMP/kwork" ./build/build_kernel6.sh
+          BUSYBOX="$PWD/payload/bin/busybox" RECOVERY_DROPBEAR="$PWD/tools/bin/dropbearmulti_mips" WORK="$RUNNER_TEMP/kwork" ./build/build_kernel6.sh
           STAGE="$RUNNER_TEMP/rootfs" ./build/build_rootfs6.sh
           # what tools/install_kernel6.py needs, in the layout of the release bundle (kernel6/)
           mkdir -p build/output/kernel6_asset/static
-          cp -f build/output/kernel6/harmony-hub-flash.uImage build/output/kernel6/harmony-hub-rootfs.sqfs build/output/kernel6_asset/
+          cp -f build/output/kernel6/harmony-hub-flash.uImage build/output/kernel6/harmony-hub-recovery.uImage build/output/kernel6/harmony-hub-rootfs.sqfs build/output/kernel6_asset/
           cp -f build/output/kernel6/static/hub_util build/output/kernel6_asset/static/
           for s in rc.sh udhcpc.sh modprobe.sh usb_gadget.sh; do tr -d '\r' < build/kernel6/$s > build/output/kernel6_asset/$s; done
           ls -lR build/output/kernel6_asset
@@ -409,6 +447,7 @@ jobs:
     name: Package and Publish GitHub Release
     needs: [prepare-version, build-webui, build-remote, build-hub, build-kernel6, build-android]
     runs-on: ubuntu-latest
+    environment: release
     steps:
       - uses: actions/checkout@v7
         with:
@@ -441,7 +480,7 @@ jobs:
               mkdir -p staging_hub/tools/bin
               cp -f artifacts/stock-tools/* staging_hub/tools/bin/
             fi
-            cp -f tools/root_hub_usb.py tools/harmony_hid.py tools/harmony_firmware.py tools/migrate_hub_configs.py tools/backup_hub.py tools/restore_stock.py tools/factory_reset.py tools/ssh_hostkeys.py tools/icon_pack.py tools/install_kernel6.py tools/rollback_kernel6.py staging_hub/tools/
+            cp -f tools/root_hub_usb.py tools/harmony_hid.py tools/harmony_firmware.py tools/migrate_hub_configs.py tools/backup_hub.py tools/restore_stock.py tools/factory_reset.py tools/ssh_hostkeys.py tools/icon_pack.py tools/install_kernel6.py tools/rollback_kernel6.py tools/uboot_mm_load.py staging_hub/tools/
             # the Linux 6.18 system for tools/install_kernel6.py (bundle layout: kernel6/)
             if [ -d artifacts/kernel6-images ]; then
               mkdir -p staging_hub/kernel6
@@ -470,6 +509,12 @@ jobs:
             cp -f remote/deploy_remote.py staging_remote/
             cp -f tools/harmony_hid.py tools/harmony_firmware.py tools/usb_state.py tools/setup_remote_driver.ps1 tools/factory_reset.py tools/ssh_hostkeys.py remote/setup_remote.py staging_remote/tools/
             cp -rf drivers/windows/rndis/* staging_remote/drivers/windows/rndis/
+            # the Linux 6.18 system (experimental) for tools/install_remote_kernel6.py (bundle layout: kernel6/, bin/)
+            if [ -d artifacts/kernel6-remote-images ]; then
+              mkdir -p staging_remote/kernel6
+              cp -rf artifacts/kernel6-remote-images/* staging_remote/kernel6/
+              cp -f tools/install_kernel6.py tools/install_remote_kernel6.py tools/rollback_remote_kernel6.py staging_remote/tools/
+            fi
             # harmony_firmware.py retries with this CA file after a certificate error (config/, as in the Hub bundle)
             mkdir -p staging_remote/config
             cp -f payload/config/cacert.pem staging_remote/config/
