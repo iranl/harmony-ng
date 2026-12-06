@@ -384,7 +384,8 @@ _dropbear_auth_flags() {
     _has_key=0
     for _ak in /home/root/.ssh/authorized_keys /root/.ssh/authorized_keys /etc/dropbear/authorized_keys /data/dropbear/authorized_keys; do
         [ -f "$_ak" ] || continue
-        if grep -v '^[[:blank:]]*#' "$_ak" 2>/dev/null |
+        if tr -d '\r' < "$_ak" 2>/dev/null |
+           grep -v '^[[:blank:]]*#' |
            grep -q '^\([[:blank:]]*\([^[:blank:]"]\|"[^"]*"\)\{1,\}[[:blank:]]\)\{0,1\}\(ssh-ed25519\|ssh-rsa\|ecdsa-sha2-nistp256\|ecdsa-sha2-nistp384\|ecdsa-sha2-nistp521\|sk-ssh-ed25519@openssh\.com\|sk-ecdsa-sha2-nistp256@openssh\.com\)[[:blank:]]\{1,\}[A-Za-z0-9+/]\{16,\}=\{0,2\}\([[:blank:]]\|$\)'; then
             _has_key=1
             break

