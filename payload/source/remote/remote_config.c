@@ -546,6 +546,7 @@ void save_rf_config(void) {
     if (!root) return;
     cJSON_AddNumberToObject(root, "version", g_config_version);
     cJSON_AddNumberToObject(root, "slot", g_remote_slot);
+    cJSON_AddStringToObject(root, "remote_id", g_remote_unit_id);
 
     cJSON *acts = cJSON_AddArrayToObject(root, "activities");
     for (int i = 0; i < g_rf_activity_count; i++) {

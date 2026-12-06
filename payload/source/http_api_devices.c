@@ -19,6 +19,7 @@
 #include "bt_common.h"
 #include "state_watch.h"
 #include "remote_slots.h"
+#include "ir_remote_target.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -1325,6 +1326,14 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
             cJSON_Delete(p);
             p = NULL;
         }
+        int ir_slot = 0;
+        const char *ir_id = NULL;
+        int ir_target_present = p ? ir_remote_target(p, &ir_slot, &ir_id) : 0;
+        if (ir_target_present < 0) {
+            cJSON_Delete(p);
+            send_json_error(client_fd, 400, "IR transmitter requires slot 0 with empty identity, or slot 1-6 with handset identity");
+            return 1;
+        }
         char bad_msg[192] = "";
         int success = 0;
         int save_failed = 0; /* valid request, devices.json could not be written: 500, not 400 */
@@ -1524,6 +1533,22 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                 }
 
                 cJSON *j_hide = cJSON_GetObjectItemCaseSensitive(p, "hideOnRemote");
+                cJSON *j_local_ir = cJSON_GetObjectItemCaseSensitive(p, "touchLocalIr");
+                if (j_local_ir) {
+                    int enabled = cJSON_IsTrue(j_local_ir) ||
+                                  (cJSON_IsString(j_local_ir) &&
+                                   strcmp(j_local_ir->valuestring, "true") == 0);
+                    cJSON_DeleteItemFromObjectCaseSensitive(found_dev, "touchLocalIr");
+                    cJSON_AddBoolToObject(found_dev, "touchLocalIr", enabled);
+                }
+                if (ir_target_present == 1) {
+                    cJSON_DeleteItemFromObjectCaseSensitive(found_dev, "irRemoteSlot");
+                    cJSON_DeleteItemFromObjectCaseSensitive(found_dev, "irRemoteId");
+                    cJSON_DeleteItemFromObjectCaseSensitive(found_dev, "touchLocalIr");
+                    cJSON_AddNumberToObject(found_dev, "irRemoteSlot", ir_slot);
+                    cJSON_AddStringToObject(found_dev, "irRemoteId", ir_id);
+                    cJSON_AddBoolToObject(found_dev, "touchLocalIr", ir_slot > 0);
+                }
                 if (j_hide) {
                     int val = cJSON_IsTrue(j_hide) || (cJSON_IsNumber(j_hide) && j_hide->valuedouble > 0) || (cJSON_IsString(j_hide) && (strcmp(j_hide->valuestring, "1") == 0 || strcasecmp(j_hide->valuestring, "true") == 0));
                     cJSON_DeleteItemFromObjectCaseSensitive(found_dev, "hideOnRemote");

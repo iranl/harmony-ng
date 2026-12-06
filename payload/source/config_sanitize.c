@@ -9,6 +9,7 @@
 #include "cmd_ir_alt.h"
 #include "net_device.h"
 #include "ir_encoder.h"
+#include "ir_remote_target.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -466,6 +467,15 @@ void sanitize_devices_json(cJSON *root) {
             cJSON *jcp = cJSON_GetObjectItemCaseSensitive(src_d, "controlPort");
             int cp_val = (jcp && cJSON_IsNumber(jcp)) ? jcp->valueint : 7;
             cJSON_AddNumberToObject(cdev, "controlPort", (cp_val >= 0 && cp_val <= 7) ? cp_val : 7);
+            cJSON *local_ir = cJSON_GetObjectItemCaseSensitive(src_d, "touchLocalIr");
+            int ir_slot = 0;
+            const char *ir_id = NULL;
+            if (ir_remote_target(src_d, &ir_slot, &ir_id) == 1) {
+                cJSON_AddNumberToObject(cdev, "irRemoteSlot", ir_slot);
+                cJSON_AddStringToObject(cdev, "irRemoteId", ir_id);
+                cJSON_AddBoolToObject(cdev, "touchLocalIr", ir_slot > 0);
+            } else if (cJSON_IsBool(local_ir))
+                cJSON_AddBoolToObject(cdev, "touchLocalIr", cJSON_IsTrue(local_ir));
         }
 
         /* Timings */

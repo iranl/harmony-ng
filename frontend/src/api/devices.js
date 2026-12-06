@@ -2,6 +2,7 @@
 
 export function createDevicesApi(client) {
   return {
+    async getRfStatus() { return client.request('/api/rf/status'); },
     async getInventory() {
       const data = await client.request('/api/inventory');
       if (!data) return { devices: [] };
@@ -27,6 +28,9 @@ export function createDevicesApi(client) {
           manufacturer: dev.manufacturer || '',
           model: dev.model || '',
           controlPort: dev.controlPort !== undefined ? Number(dev.controlPort) : 7,
+          touchLocalIr: dev.touchLocalIr === true,
+          irRemoteSlot: dev.irRemoteSlot !== undefined ? Number(dev.irRemoteSlot) : 0,
+          irRemoteId: dev.irRemoteId || '',
           icon: dev.icon || '',
           interDeviceDelay: dev.interDeviceDelay !== undefined ? Number(dev.interDeviceDelay) : 500,
           interKeyDelay: dev.interKeyDelay !== undefined ? Number(dev.interKeyDelay) : 100,

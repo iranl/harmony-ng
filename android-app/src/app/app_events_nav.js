@@ -494,8 +494,7 @@ export class HarmonyAppEventsNav extends HarmonyAppIconPicker {
           if (devEditBtBox) devEditBtBox.style.display = isBt ? 'block' : 'none';
           const devEditTimingsBox = document.getElementById('devEditTimingsBox');
           if (devEditTimingsBox) devEditTimingsBox.style.display = isIr ? 'block' : 'none';
-          const blasterBox = document.getElementById('curDevBlasterBox');
-          if (blasterBox) blasterBox.style.display = isIr ? 'flex' : 'none';
+          this.updateIrBlasterAssignment(dev, isIr);
           const portEl = document.getElementById('curDevPortSelect');
           if (portEl) portEl.value = String(dev.controlPort !== undefined ? dev.controlPort : 7);
 
@@ -572,12 +571,11 @@ export class HarmonyAppEventsNav extends HarmonyAppIconPicker {
       if (devEditBtBox) devEditBtBox.style.display = isBt ? 'block' : 'none';
       const devEditTimingsBox = document.getElementById('devEditTimingsBox');
       if (devEditTimingsBox) devEditTimingsBox.style.display = isIr ? 'block' : 'none';
-      const blasterBox = document.getElementById('curDevBlasterBox');
-      if (blasterBox) blasterBox.style.display = isIr ? 'flex' : 'none';
+      const sel = document.getElementById('manageDeviceSelect');
+      const devId = this.selectedIrDeviceId || sel?.value;
+      const curDev = (this.inventory?.devices || []).find(d => String(d.id) === String(devId));
+      this.updateIrBlasterAssignment(curDev, isIr);
       if (typeof this.handleEditDeviceTypeChanged === 'function') {
-        const sel = document.getElementById('manageDeviceSelect');
-        const devId = this.selectedIrDeviceId || sel?.value;
-        const curDev = (this.inventory?.devices || []).find(d => String(d.id) === String(devId));
         this.handleEditDeviceTypeChanged(val, curDev?.config || curDev);
       }
     });
@@ -603,7 +601,8 @@ export class HarmonyAppEventsNav extends HarmonyAppIconPicker {
       const pmr = parseInt(pmrText, 10);
       const pao = document.getElementById('devIsPowerAlwaysOn')?.checked ? 1 : 0;
       /* only an IR device has the blaster choice: others keep their saved port */
-      const blasterShown = document.getElementById('curDevBlasterBox')?.style.display !== 'none';
+      const blasterBox = document.getElementById('curDevBlasterBox');
+      const blasterShown = blasterBox?.style.display !== 'none' && blasterBox?.dataset.irRoute !== 'handset';
       const portVal = parseInt(document.getElementById('curDevPortSelect')?.value, 10);
       const hideOnRemote = Boolean(document.getElementById('devHideOnRemote')?.checked);
       const hideInDevicesTab = Boolean(document.getElementById('devHideInDevicesTab')?.checked);
