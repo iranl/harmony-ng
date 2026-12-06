@@ -271,35 +271,24 @@ fi
 # kernel showed the jack as eth1; here eth1 is a bridge of the switch ports and eth0, so it has
 # a link whichever port the jack is on, and network_manager.sh keeps using eth1.
 if [ "$skin" = 115 ]; then
-    grep -q 'tag_ar9331\.ko:' "/lib/modules/$(uname -r)/modules.dep" 2>/dev/null || depmod -a 2>/dev/null || true
     if modprobe ag71xx && modprobe tag_ar9331 && modprobe ar9331 && modprobe bridge; then
         waitfor /sys/class/net/lan0 50
         ip link set eth1 name ethsw && ip link set ethsw up
-        # Use eth0's mfg@6 MAC for bridge eth1 unless locally administered (erased 0x6 -> ath0 + 1).
-        # Give eth0 a distinct offset (+1, skipping ath0) so eth1 does not see its own MAC on lan0..3.
+        brctl addbr eth1
+        for p in eth0 lan0 lan1 lan2 lan3; do
+            [ -e /sys/class/net/$p ] && brctl addif eth1 $p && ip link set $p up
+        done
+        # Use eth0's mfg@6 MAC for bridge eth1 unless locally administered (erased 0x6 -> ath0 + 1)
         _eth_mac=$(cat /sys/class/net/eth0/address 2>/dev/null)
-        _wmac=$(cat /sys/class/net/ath0/address 2>/dev/null)
         case "$_eth_mac" in
             ?[2367abef]:*)
+                _wmac=$(cat /sys/class/net/ath0/address 2>/dev/null)
                 if [ -n "$_wmac" ]; then
                     _last=$((0x${_wmac##*:} + 1))
                     _eth_mac=$(printf '%s:%02x' "${_wmac%:*}" "$((_last & 0xff))")
                 fi
                 ;;
         esac
-        if [ -n "$_eth_mac" ]; then
-            _e0_last=$((0x${_eth_mac##*:} + 1))
-            _eth0_mac=$(printf '%s:%02x' "${_eth_mac%:*}" "$((_e0_last & 0xff))")
-            if [ "$_eth0_mac" = "$_wmac" ]; then
-                _e0_last=$((_e0_last + 1))
-                _eth0_mac=$(printf '%s:%02x' "${_eth_mac%:*}" "$((_e0_last & 0xff))")
-            fi
-            ip link set eth0 address "$_eth0_mac" 2>/dev/null || true
-        fi
-        brctl addbr eth1
-        for p in eth0 lan0 lan1 lan2 lan3; do
-            [ -e /sys/class/net/$p ] && brctl addif eth1 $p && ip link set $p up
-        done
         [ -n "$_eth_mac" ] && ip link set eth1 address "$_eth_mac"
     fi
 fi
@@ -396,8 +385,7 @@ _dropbear_auth_flags() {
     for _ak in /home/root/.ssh/authorized_keys /root/.ssh/authorized_keys /etc/dropbear/authorized_keys /data/dropbear/authorized_keys; do
         [ -f "$_ak" ] || continue
         if grep -v '^[[:blank:]]*#' "$_ak" 2>/dev/null |
-           grep -v '^[[:blank:]]*\(ssh-\|ecdsa-\|sk-\)[^[:blank:]]*[[:blank:]]ssh-ed25519 ' |
-           grep -q '^\([[:blank:]]*\([^[:blank:]"]\|"[^"]*"\)\{1,\}[[:blank:]]\)\{0,1\}ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI[A-Za-z0-9+/]\{43\}\( \|$\)'; then
+           grep -q '^\([[:blank:]]*\([^[:blank:]"]\|"[^"]*"\)\{1,\}[[:blank:]]\)\{0,1\}\(ssh-ed25519\|ssh-rsa\|ecdsa-sha2-nistp256\|ecdsa-sha2-nistp384\|ecdsa-sha2-nistp521\|sk-ssh-ed25519@openssh\.com\|sk-ecdsa-sha2-nistp256@openssh\.com\)[[:blank:]]\{1,\}[A-Za-z0-9+/]\{16,\}=\{0,2\}\([[:blank:]]\|$\)'; then
             _has_key=1
             break
         fi

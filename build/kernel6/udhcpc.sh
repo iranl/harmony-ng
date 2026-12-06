@@ -3,6 +3,7 @@
 case "$1" in
     deconfig)
         ifconfig "$interface" 0.0.0.0
+        rm -f "/tmp/udhcpc.${interface}.mask" 2>/dev/null || true
         ;;
     bound|renew)
         ifconfig "$interface" "$ip" netmask "${subnet:-255.255.255.0}" up

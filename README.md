@@ -56,7 +56,7 @@ Setting up Harmony-NG takes just a few minutes. Pre-built release bundles contai
    ```bash
    python tools/root_hub_lan.py <YOUR_HUB_IP>
    ```
-   This verifies official firmware (USB), saves `/cache` and `/data` as a tar in `backups/`, installs Dropbear SSH with an Ed25519 key, and enables permanent SSH access (key-only when an Ed25519 key is present; Hub `unitid` password fallback when no key is set).
+   The USB tool (`root_hub_usb.py`) verifies official firmware, saves `/cache` and `/data` as a tar in `backups/`, installs Dropbear SSH with an Ed25519 key, and enables permanent SSH access. The LAN tool (`root_hub_lan.py`) installs Dropbear SSH with an Ed25519 key (session-only on Pro 2400 until `deploy_hub.py` or `install_kernel6.py` runs) and saves a partition backup; SSH runs key-only when a valid key is present, with Hub `unitid` password fallback when no key is set.
 
 2. **Step 2: Transition to Linux 6.18 LTS System**:
    Run the automated kernel 6 installer from your PC:

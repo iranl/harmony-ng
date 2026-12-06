@@ -288,13 +288,6 @@
 					macaddr_mfg_6: macaddr@6 {
 						reg = <0x6 0x6>;
 					};
-
-					/* Wi-Fi MAC (inside the calibration data at 0x1002). */
-					macaddr_mfg_1002: macaddr@1002 {
-						compatible = "mac-base";
-						reg = <0x1002 0x6>;
-						#nvmem-cell-cells = <1>;
-					};
 				};
 			};
 		};

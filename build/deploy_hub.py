@@ -1034,14 +1034,14 @@ class HubDeployer:
                         "grep -q '^[[:space:]]*network={' /etc/wpa_supplicant.conf 2>/dev/null && echo 1 || echo 0"
                     )
                     if wpa_ok_res.stdout.strip() != "1":
-                        ssid = (self.wifi_ssid or "").strip()
-                        psk = (self.wifi_pass or "").strip()
+                        ssid = (self.wifi_ssid or "").rstrip("\r\n")
+                        psk = (self.wifi_pass or "").rstrip("\r\n")
                         if not ssid:
                             print("\n[!] Harmony Pro 2400 (skin 115) has no Wi-Fi fallback in /etc/wpa_supplicant.conf.")
                             try:
-                                ssid = input("    Enter fallback Wi-Fi SSID (leave blank to skip for Ethernet-only): ").strip()
+                                ssid = input("    Enter fallback Wi-Fi SSID (leave blank to skip for Ethernet-only): ").rstrip("\r\n")
                                 if ssid and not psk:
-                                    psk = getpass.getpass("    Enter fallback Wi-Fi password (blank for open network): ").strip()
+                                    psk = getpass.getpass("    Enter fallback Wi-Fi password (blank for open network): ").rstrip("\r\n")
                             except EOFError:
                                 print("    [!] No interactive terminal; skipping Wi-Fi fallback prompt (pass --wifi-ssid/--wifi-pass).")
                                 ssid = ""

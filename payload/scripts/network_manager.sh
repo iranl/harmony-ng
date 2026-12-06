@@ -159,7 +159,7 @@ write_default_conf() {
   mkdir -p /data/harmony 2>/dev/null || true
   _adp=0
   [ -s "$CONF" ] && tr -d '\r"' < "$CONF" 2>/dev/null | grep -qx 'USB_WIFI_ADAPTER=1' && _adp=1
-  cat << EOF > "${CONF}.new"
+  cat << EOF > "${CONF}.new" && mv -f "${CONF}.new" "$CONF" || rm -f "${CONF}.new"
 ETH_ENABLED=1
 ETH_FALLBACK_WIFI=1
 ETH_MODE="dhcp"
@@ -170,7 +170,6 @@ ETH_DNS=""
 USB_WIFI_SETUP=1
 USB_WIFI_ADAPTER=${_adp}
 EOF
-  mv -f "${CONF}.new" "$CONF"
 }
 
 load_config() {
