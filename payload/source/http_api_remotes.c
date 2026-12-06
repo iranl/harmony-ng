@@ -1410,11 +1410,14 @@ static void key_channel_handle(const char *msg) {
     static uint32_t s_last_seq = 0;
     cJSON *o = cJSON_Parse(msg);
     if (!o) return;
-    char button[64] = {0}, action[16] = {0}, dev[64] = {0}, cmd[128] = {0};
+    char button[64] = {0}, action[16] = {0}, dev[64] = {0}, cmd[128] = {0}, cmd_id[32] = {0}, tr[16] = {0}, plug[64] = {0};
     key_copy_str(o, "button", button, sizeof(button));
     key_copy_str(o, "action", action, sizeof(action));
     key_copy_str(o, "deviceId", dev, sizeof(dev));
     key_copy_str(o, "command", cmd, sizeof(cmd));
+    key_copy_str(o, "commandId", cmd_id, sizeof(cmd_id));
+    key_copy_str(o, "transport", tr, sizeof(tr));
+    key_copy_str(o, "plugin", plug, sizeof(plug));
     cJSON *j = cJSON_GetObjectItemCaseSensitive(o, "seq");
     uint32_t seq = (j && cJSON_IsNumber(j)) ? (uint32_t)j->valuedouble : 0;
     j = cJSON_GetObjectItemCaseSensitive(o, "ts");
@@ -1438,7 +1441,7 @@ static void key_channel_handle(const char *msg) {
     }
 
     /* The device command, as POST /api/ir-send with this action */
-    if (dev[0] && cmd[0]) {
+    if (dev[0] && (cmd_id[0] || cmd[0])) {
         int btn_action = HW_BTN_ACTION_TAP;
         if (strcmp(action, "press") == 0) btn_action = HW_BTN_ACTION_PRESS;
         else if (strcmp(action, "hold") == 0) btn_action = HW_BTN_ACTION_REPEAT;
@@ -1446,10 +1449,21 @@ static void key_channel_handle(const char *msg) {
         g_live_remote_key = 1; /* no interKeyDelay / interDeviceDelay before a key from a remote */
         g_key_trace_rx_ms = ts; /* key trace: used only with debug logging on */
         g_key_trace_daemon_ms = now;
-        hw_device_command_send_action(dev, 0, cmd, btn_action);
+        int rc = hw_device_command_send_ref(dev, 0,
+                                            cmd_id[0] ? cmd_id : NULL,
+                                            cmd[0] ? cmd : NULL,
+                                            tr[0] ? tr : NULL,
+                                            plug[0] ? plug : NULL, btn_action, HW_VALUE_NONE);
         g_key_trace_rx_ms = 0;
         g_key_trace_daemon_ms = 0;
         g_live_remote_key = 0;
+        /* No command of the device matches (a map naming a plugin the device no longer has, or
+         * a deleted command): one line per key, not per hold or release, so the key that does
+         * nothing shows up in the log */
+        if (rc == -6 && (btn_action == HW_BTN_ACTION_TAP || btn_action == HW_BTN_ACTION_PRESS)) {
+            printf("[!] Key channel: #%u %s: device %s has no command '%s'%s%s%s%s, nothing sent\n", seq, button,
+                   dev, cmd[0] ? cmd : cmd_id, tr[0] ? ", transport " : "", tr, plug[0] ? ", plugin " : "", plug);
+        }
     }
     /* The button event, as POST /api/button-press: the first press and the release */
     if (strcmp(action, "press") == 0 || is_release) {

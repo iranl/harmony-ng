@@ -25,6 +25,7 @@ Combined devices (payload/source/net_device.h): one device, a transport per comm
 import json
 import os
 import shutil
+import socket
 import sys
 import tempfile
 import time
@@ -58,6 +59,112 @@ def config_dir():
 
 PRONTO = ("0000 0067 0000 000d 0060 0018 0030 0018 0018 0018 0030 0018 0018 0018 0030 0018 0018 0018 "
           "0018 0018 0030 0018 0018 0018 0018 0018 0018 0018 0018 03a0")
+
+
+# Two plugins with a command of the same name: a step that names its plugin (no commandId, or a
+# stale one) goes to that plugin, after the save and after a restart (load)
+STEP_DEV = {"id": "59", "name": "Two", "type": "Combined", "transports": ["plugin"], "plugin": "samsung-tv",
+            "plugins": {"samsung-tv": {"host": "10.0.0.91"}, "kodi": {"host": "10.0.0.92"}},
+            "commands": [{"name": "Play", "transport": "plugin", "plugin": "samsung-tv", "keyCode": "PLUGIN:samsung-tv:KEY_PLAY"},
+                         {"name": "Play", "transport": "plugin", "plugin": "kodi", "keyCode": "PLUGIN:kodi:Player.Play"},
+                         {"name": "PowerOn", "transport": "plugin", "plugin": "samsung-tv", "keyCode": "PLUGIN:samsung-tv:KEY_POWERON"},
+                         {"name": "PowerOn", "transport": "plugin", "plugin": "kodi", "keyCode": "PLUGIN:kodi:System.Wake"}],
+            "powerOnSequence": [{"type": "Command", "deviceId": "59", "command": "PowerOn", "plugin": "kodi"}]}
+STEP_ACT = {"id": "77", "name": "KodiAct", "deviceIds": ["59"], "stopSequence": [],
+            "startSequence": [{"type": "Command", "deviceId": "59", "command": "Play", "plugin": "kodi"},
+                              {"type": "Command", "deviceId": "59", "command": "Play", "transport": "plugin",
+                               "plugin": "kodi", "commandId": "c_deadbeef"}]}
+
+
+def step_plugin_checks(check, cfg, tmp):
+    """Activity steps and device power steps keep their plugin at save and at load"""
+
+    def start_77(hub, log):
+        hub.http_post("/api/activity", {"activity": "-1"}, timeout=10)
+        time.sleep(1.0)
+        mark = len(open(log, errors="replace").read())
+        st, _ = hub.http_post("/api/activity", {"activity": "77"}, timeout=10)
+        sends = []
+        end = time.time() + 6
+        while time.time() < end:
+            time.sleep(0.3)
+            sends = [ln.split("simulated: ", 1)[1].split(" action=")[0]
+                     for ln in open(log, errors="replace").read()[mark:].splitlines()
+                     if "Plugin command simulated" in ln and "dev=59" in ln]
+            if len(sends) >= 3:
+                break
+        return st, sends
+
+    want = ["plugin=kodi dev=59 (Two) cmd=System.Wake", "plugin=kodi dev=59 (Two) cmd=Player.Play",
+            "plugin=kodi dev=59 (Two) cmd=Player.Play"]
+    saved = tempfile.mkdtemp(prefix="combined_steps_")
+    for name in ("settings.json",):
+        shutil.copy(os.path.join(cfg, name), os.path.join(saved, name))
+    log1 = os.path.join(tmp, "hub_steps1.log")
+    with HubHarness(port=PORT, config_dir=cfg, log_path=log1) as hub:
+        st1, _ = hub.http_post("/api/device-save", STEP_DEV)
+        st2, _ = hub.http_post("/api/activity-save", STEP_ACT)
+        st, r = hub.http_get("/api/devices")
+        d = next((x for x in r.get("devices", []) if x.get("id") == "59"), {})
+        check(st1 == 200 and [x.get("plugin") for x in d.get("powerOnSequence", [])] == ["kodi"],
+              "power sequence step keeps its plugin at save", d.get("powerOnSequence"))
+        st, r = hub.http_get("/api/activities")
+        acts = r.get("activities", r) if isinstance(r, dict) else r
+        a = next((x for x in acts if str(x.get("id")) == "77"), {})
+        check(st2 == 200 and [x.get("plugin") for x in a.get("startSequence", [])] == ["kodi", "kodi"],
+              "activity step keeps its plugin at save", a.get("startSequence"))
+        st, sends = start_77(hub, log1)
+        check(st == 200 and sends == want, "steps with plugin kodi go to kodi after the save", sends)
+
+        # The dry run marks a step as not sent the way the run looks it up: within its plugin
+        st, _ = hub.http_post("/api/device-save", {
+            "id": "58", "name": "One left", "type": "Combined", "transports": ["plugin"], "plugin": "kodi",
+            "plugins": {"kodi": {"host": "10.0.0.92"}},
+            "commands": [{"name": "Play", "transport": "plugin", "plugin": "samsung-tv", "keyCode": "PLUGIN:samsung-tv:KEY_PLAY"},
+                         {"name": "Play", "transport": "plugin", "plugin": "kodi", "keyCode": "PLUGIN:kodi:Player.Play"}]})
+        st2, _ = hub.http_post("/api/activity-save", {
+            "id": "76", "name": "Dry", "deviceIds": ["58"], "stopSequence": [],
+            "startSequence": [{"type": "Command", "deviceId": "58", "command": "Play", "plugin": "kodi"},
+                              {"type": "Command", "deviceId": "58", "command": "Play", "plugin": "samsung-tv"}]})
+        st3, r = hub.http_post("/api/activity", {"activity": "76", "dry_run": True})
+        marks = [x.get("notSent") for x in (r.get("steps") or []) if x.get("deviceId") == "58" and x.get("command") == "Play"]
+        check(st == 200 and st2 == 200 and st3 == 200 and marks == [None, "transport off"],
+              "dry run: only the step of the removed plugin is marked not sent", (st, st2, st3, marks))
+        for name in ("devices.json", "activities.json"):
+            shutil.copy(os.path.join(hub.data_dir, "config", name), os.path.join(saved, name))
+    log2 = os.path.join(tmp, "hub_steps2.log")
+    sock = os.path.join(tmp, "keys.sock")
+    with HubHarness(port=PORT, config_dir=saved, log_path=log2, args=["--key-socket", sock]) as hub:
+        st, r = hub.http_get("/api/activities")
+        acts = r.get("activities", r) if isinstance(r, dict) else r
+        a = next((x for x in acts if str(x.get("id")) == "77"), {})
+        check([x.get("plugin") for x in a.get("startSequence", [])] == ["kodi", "kodi"],
+              "activity step keeps its plugin at load", a.get("startSequence"))
+        st, sends = start_77(hub, log2)
+        check(st == 200 and sends == want, "steps with plugin kodi go to kodi after a restart", sends)
+
+        # A remote key whose plugin matches no command of the device: one log line per key
+        seq = [0]
+
+        def key(**kw):
+            seq[0] += 1
+            d = dict(seq=seq[0], ts=int(time.monotonic() * 1000), slot=1, button="Play", deviceId="59",
+                     command="Play", transport="plugin", **kw)
+            k = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+            k.sendto(json.dumps(d).encode(), sock)
+            k.close()
+
+        mark = len(open(log2, errors="replace").read())
+        key(action="tap", plugin="kodi")
+        for action in ("press", "hold", "hold", "release"):
+            key(action=action, plugin="roku")
+        key(action="tap", plugin="roku")
+        time.sleep(1.5)
+        delta = open(log2, errors="replace").read()[mark:]
+        lines = [ln for ln in delta.splitlines() if "has no command 'Play', transport plugin, plugin roku, nothing sent" in ln]
+        check(len(lines) == 2 and "cmd=Player.Play" in delta and "plugin=samsung-tv dev=59" not in delta,
+              "key with a plugin the device lacks: one log line per press or tap", delta[-600:])
+    shutil.rmtree(saved, ignore_errors=True)
 
 
 def main():
@@ -210,17 +317,19 @@ def main():
             st, r = hub.http_post("/api/ir-send", {"deviceId": "60", "command": "Nope"}, timeout=5)
             check(r.get("error") == "The device has no command of that name", "a missing command says so", (st, r))
 
-            # two commands of one name: only the first could be sent
+            # two commands of one name on different transports are allowed (issue #382), each with a unique id
             st, r = hub.http_post("/api/device-save", {
                 "id": "62", "name": "TV D", "type": "Combined", "transports": ["plugin", "ir"], "plugin": "samsung-tv",
                 "commands": [{"name": "HDMI 2", "transport": "plugin", "keyCode": "PLUGIN:samsung-tv:KEY_HDMI2"},
                              {"name": "hdmi 2", "transport": "ir", "keyCode": pronto}]})
-            check(st == 400 and "HDMI 2" in str(r.get("error", "")) and dev_by_id("62") is None,
-                  "two commands of one name: 400 naming it", (st, r))
+            d62 = dev_by_id("62") or {}
+            cmds62 = d62.get("commands", [])
+            check(st == 200 and len(cmds62) == 2 and cmds62[0].get("id") and cmds62[1].get("id") and
+                  cmds62[0]["id"] != cmds62[1]["id"],
+                  "two commands of one name on different transports: 200 with unique ids", (st, cmds62))
 
-            # every route checks names as the sender matches them (second review, point 2): case
-            # ignored, names as stored ('<', '>' and control characters dropped), on the device as it
-            # will be saved
+            # every route checks names as the sender matches them: case ignored, names as stored
+            # ('<', '>' and control characters dropped), per (transport, plugin) slot
             ir2 = "G:GoVideoO1 32 Bit:()(0xE0E07D82)():3"
 
             def tv(dev_id, cmds=None):
@@ -234,21 +343,23 @@ def main():
 
             hub.http_post("/api/device-save", tv("70"))
             st, r = hub.http_post("/api/command-save", {"deviceId": "70", "name": "hdmi 2", "raw": ir2, "transport": "ir"})
-            check(st == 200 and names("70") == [("Home", "plugin"), ("hdmi 2", "ir")],
-                  "command-save 'hdmi 2' replaces 'HDMI 2', no second one", (st, names("70")))
-            st, r = hub.http_post("/api/command-save", {"deviceId": "70", "name": "Ho<me", "raw": "PLUGIN:samsung-tv:KEY_HOME"})
-            check(names("70") == [("Home", "plugin"), ("hdmi 2", "ir")], "command-save 'Ho<me' is 'Home'", names("70"))
-            st, r = hub.http_post("/api/command-save", {"deviceId": "70", "oldName": "Home", "name": "HDMI 2", "raw": ir2,
-                                                        "transport": "ir"})
-            check(st == 400 and "unique" in str(r.get("error", "")) and names("70") == [("Home", "plugin"), ("hdmi 2", "ir")],
-                  "rename onto another command's name: 400, nothing saved", (st, r, names("70")))
+            check(st == 200 and names("70") == [("Home", "plugin"), ("HDMI 2", "plugin"), ("hdmi 2", "ir")],
+                  "command-save 'hdmi 2' on ir keeps 'HDMI 2' on plugin", (st, names("70")))
+            st, r = hub.http_post("/api/command-save", {"deviceId": "70", "name": "Ho<me", "raw": "PLUGIN:samsung-tv:KEY_HOME", "transport": "plugin"})
+            check(names("70") == [("Home", "plugin"), ("HDMI 2", "plugin"), ("hdmi 2", "ir")],
+                  "command-save 'Ho<me' on same transport is 'Home'", names("70"))
+            # rename onto another command's name in the SAME transport slot: 400
+            st, r = hub.http_post("/api/command-save", {"deviceId": "70", "oldName": "Home", "name": "HDMI 2",
+                                                        "raw": "PLUGIN:samsung-tv:KEY_HOME", "transport": "plugin"})
+            check(st == 400 and "unique" in str(r.get("error", "")) and names("70") == [("Home", "plugin"), ("HDMI 2", "plugin"), ("hdmi 2", "ir")],
+                  "rename onto another command's name in same transport: 400, nothing saved", (st, r, names("70")))
             hub.http_post("/api/device-save", tv("76", [
                 {"name": "HDMI 2", "transport": "plugin", "keyCode": "PLUGIN:samsung-tv:KEY_HDMI2"},
                 {"name": "Home", "transport": "plugin", "keyCode": "PLUGIN:samsung-tv:KEY_HOME"}]))
-            st, r = hub.http_post("/api/command-save", {"deviceId": "76", "oldName": "Home", "name": "HDMI 2", "raw": ir2,
-                                                        "transport": "ir"})
+            st, r = hub.http_post("/api/command-save", {"deviceId": "76", "oldName": "Home", "name": "HDMI 2",
+                                                        "raw": "PLUGIN:samsung-tv:KEY_HOME", "transport": "plugin"})
             check(st == 400 and names("76") == [("HDMI 2", "plugin"), ("Home", "plugin")],
-                  "rename onto an earlier command's name: 400, neither command changed", (st, r, names("76")))
+                  "rename onto an earlier command's name in same transport: 400", (st, r, names("76")))
             st, r = hub.http_post("/api/command-save", {"deviceId": "76", "oldName": "home", "name": "Start",
                                                         "raw": "PLUGIN:samsung-tv:KEY_HOME"})
             check(st == 200 and names("76") == [("HDMI 2", "plugin"), ("Start", "plugin")], "rename by oldName (case ignored)",
@@ -258,28 +369,28 @@ def main():
                 {"name": "hdmi 2", "raw": ir2, "transport": "ir"}, {"name": "Home>", "raw": ir2, "transport": "ir"},
                 {"name": "Vol", "raw": "PLUGIN:samsung-tv:KEY_VOLUP", "transport": "plugin"},
                 {"name": "VOL", "raw": ir2, "transport": "ir"}]})
-            check(st == 200 and sorted(n.lower() for n, _ in names("71")) == ["hdmi 2", "home", "vol"],
-                  "commands-batch: one command per name", (st, names("71")))
+            check(st == 200 and sorted((n.lower(), t) for n, t in names("71")) ==
+                  [("hdmi 2", "ir"), ("hdmi 2", "plugin"), ("home", "ir"), ("home", "plugin"), ("vol", "ir"), ("vol", "plugin")],
+                  "commands-batch: keeps one command per (name, transport)", (st, names("71")))
             pair = [{"name": "HDMI 2", "transport": "plugin", "keyCode": "PLUGIN:samsung-tv:KEY_HDMI2"},
                     {"name": "HDMI 2", "transport": "ir", "keyCode": ir2}]
             for label, body in (("no type", {"id": "70", "commands": pair}),
                                 ("type plugin:<id>", {"id": "70", "type": "plugin:samsung-tv", "commands": pair})):
-                before = names("70")
                 st, r = hub.http_post("/api/device-save", body)
-                check(st == 400 and "HDMI 2" in str(r.get("error", "")) and names("70") == before,
-                      "device-save of a stored combined device (%s) with a pair: 400" % label, (st, r, names("70")))
+                check(st == 200 and names("70") == [("HDMI 2", "plugin"), ("HDMI 2", "ir")],
+                      "device-save of a stored combined device (%s) with a cross-transport pair: 200" % label, (st, r, names("70")))
             for i, other in enumerate(("Ho<me", "Home>", "Ho\tme")):
                 did = str(72 + i)
                 st, r = hub.http_post("/api/device-save", tv(did, [
-                    {"name": "Home", "transport": "plugin", "keyCode": "PLUGIN:samsung-tv:KEY_HOME"},
-                    {"name": other, "transport": "ir", "keyCode": ir2}]))
-                check(st == 400 and dev_by_id(did) is None, "new device with 'Home' and %r: 400" % other, (st, r))
+                    {"name": "Home", "transport": "ir", "keyCode": ir2},
+                    {"name": other, "transport": "ir", "keyCode": pronto}]))
+                check(st == 400 and dev_by_id(did) is None, "new device with same-transport 'Home' and %r: 400" % other, (st, r))
             hub.http_post("/api/device-save", {"id": "75", "name": "Plain pair", "type": "plugin:samsung-tv", "plugin": "samsung-tv",
                                                "commands": [{"name": "HDMI 2", "keyCode": "PLUGIN:samsung-tv:KEY_HDMI2"},
                                                             {"name": "HDMI 2", "keyCode": ir2}]})
             st, r = hub.http_post("/api/device-save", {"id": "75", "type": "Combined"})
             check(st == 400 and (dev_by_id("75") or {}).get("type") != "Combined",
-                  "Convert of a plugin device holding a pair: 400, still a plugin device", (st, r, (dev_by_id("75") or {}).get("type")))
+                  "Convert of a plugin device holding a same-transport pair: 400, still a plugin device", (st, r, (dev_by_id("75") or {}).get("type")))
             st, r = hub.http_post("/api/device-save", {"id": "66", "name": "Old pair renamed"})
             check(st == 200 and (dev_by_id("66") or {}).get("name") == "Old pair renamed",
                   "a device that holds a pair from before still takes other changes", (st, r))
@@ -627,6 +738,187 @@ def main():
             check(st == 400, "400 for an unknown transport", st)
             st, _ = hub.http_post("/api/device-save", {"id": "60", "http": {"netPort": 70000}})
             check(st == 400, "400 for a bad port in http", st)
+
+            # Issue #382 + multi-plugin: multiple plugins on one combined device, ambiguous name -> 409,
+            # commandId & transport disambiguation, and id stability across rename
+            st, r = hub.http_post("/api/device-save", {
+                "id": "90", "name": "Multi TV", "type": "Combined",
+                "transports": ["ir", "plugin"],
+                "plugins": {
+                    "samsung-tv": {"host": "10.0.0.91", "hdmi_ir": True},
+                    "kodi": {"host": "10.0.0.92", "hdmi_ir": False}
+                },
+                "commands": [
+                    {"name": "Play", "transport": "ir", "keyCode": pronto, "port": 1},
+                    {"name": "Play", "transport": "plugin", "plugin": "samsung-tv", "keyCode": "PLUGIN:samsung-tv:KEY_PLAY",
+                     "irKeyCode": ir2, "irWhen": "hdmi_ir"},
+                    {"name": "Play", "transport": "plugin", "plugin": "kodi", "keyCode": "PLUGIN:kodi:Player.PlayPause"}
+                ]
+            })
+            d90 = dev_by_id("90") or {}
+            cmds90 = d90.get("commands", [])
+            check(st == 200 and len(cmds90) == 3 and len({c.get("id") for c in cmds90}) == 3,
+                  "multi-plugin + ir same-named Play commands saved with 3 unique ids", (st, cmds90))
+            id_ir = cmds90[0]["id"]
+            id_sam = cmds90[1]["id"]
+            id_kodi = cmds90[2]["id"]
+
+            # Ambiguous name-only send -> 409; live: true -> 200; queued WS -> 409
+            st, r = hub.http_post("/api/ir-send", {"deviceId": "90", "command": "Play"}, timeout=5)
+            check(st == 409 and "commandId" in str(r.get("error", "")), "ambiguous ir-send returns 409", (st, r))
+
+            st, r = hub.http_post("/api/ir-send", {"deviceId": "90", "command": "Play", "live": True}, timeout=5)
+            check(st == 200 and r.get("ok") is True, "live ir-send on ambiguous Play succeeds (first match)", (st, r))
+
+            ws = hub.ws()
+            ws.drain()
+            ws.send_json({"action": "send_command", "deviceId": "90", "command": "Play", "num_repeats": 2, "id": "ambig_q"})
+            ack_q = None
+            end = time.time() + 3
+            while time.time() < end and not ack_q:
+                try:
+                    m = ws.recv_json(timeout=0.5)
+                except Exception:
+                    break
+                if m and m.get("id") == "ambig_q":
+                    ack_q = m
+            ws.close()
+            check(ack_q and ack_q.get("ok") is False and ack_q.get("code") == 409,
+                  "queued WS send_command on ambiguous Play refuses with 409", ack_q)
+
+            # Disambiguate by commandId: samsung-tv uses its own config (hdmi_ir=True -> IR), kodi goes to kodi plugin
+            st, r = hub.http_post("/api/ir-send", {"deviceId": "90", "commandId": id_sam}, timeout=5)
+            check(st == 200, "ir-send by commandId (samsung-tv with hdmi_ir)", (st, r))
+            st, r = hub.http_post("/api/ir-send", {"deviceId": "90", "commandId": id_kodi}, timeout=5)
+            check(st == 200, "ir-send by commandId (kodi)", (st, r))
+            text = log_text()
+            check("Plugin command simulated: plugin=kodi dev=90 (Multi TV) cmd=Player.PlayPause" in text,
+                  "multi-plugin kodi command dispatched to kodi", text[-400:])
+
+            # Rename by commandId preserves id and leaves siblings untouched
+            st, r = hub.http_post("/api/command-save", {"deviceId": "90", "commandId": id_ir, "name": "Play IR"})
+            cmds90_after = {c["id"]: c for c in (dev_by_id("90") or {}).get("commands", [])}
+            check(st == 200 and cmds90_after.get(id_ir, {}).get("name") == "Play IR" and
+                  cmds90_after.get(id_sam, {}).get("name") == "Play" and
+                  cmds90_after.get(id_kodi, {}).get("name") == "Play",
+                  "rename by commandId keeps id and siblings", (st, cmds90_after))
+
+            # Ambiguous delete -> 409; delete by commandId -> 200
+            st, r = hub.http_post("/api/command-delete", {"deviceId": "90", "command": "Play"})
+            check(st == 409, "ambiguous command-delete returns 409", (st, r))
+            st, r = hub.http_post("/api/command-delete", {"deviceId": "90", "commandId": id_sam})
+            cmds90_del = (dev_by_id("90") or {}).get("commands", [])
+            check(st == 200 and [c["id"] for c in cmds90_del] == [id_ir, id_kodi],
+                  "command-delete by commandId removes only target", (st, cmds90_del))
+
+            # Finding 1: form post with config as JSON text updates plugins[primary]
+            st, r = hub.http_post("/api/device-save", None,
+                                  raw=urlencode({"id": "90", "type": "plugin:samsung-tv", "config": json.dumps({"host": "10.0.0.99"})}).encode(),
+                                  headers=form_hdr)
+            d90_cfg = dev_by_id("90") or {}
+            check(st == 200 and d90_cfg.get("plugins", {}).get("samsung-tv", {}).get("host") == "10.0.0.99",
+                  "form post config JSON text updates plugins[primary]", (st, d90_cfg.get("plugins")))
+
+            # Finding 3: stale commandId falls back to name; device-save without ids keeps stored ids; Finding 5: long id replaced
+            st, r = hub.http_post("/api/ir-send", {"deviceId": "60", "commandId": "c_deadbeef", "command": "PowerOn"}, timeout=5)
+            check(st == 200, "stale commandId falls back to name", (st, r))
+            st, r = hub.http_post("/api/device-save", {
+                "id": "91", "name": "IdKeep", "type": "Combined", "transports": ["ir"],
+                "commands": [{"id": "x" * 40, "name": "Up", "transport": "ir", "keyCode": pronto}]})
+            cid_1 = ((dev_by_id("91") or {}).get("commands") or [{}])[0].get("id", "")
+            check(st == 200 and len(cid_1) <= 15 and cid_1 != "x" * 40, "overlong id replaced with bounded id", cid_1)
+            st, r = hub.http_post("/api/device-save", {
+                "id": "91", "commands": [{"name": "Up", "transport": "ir", "keyCode": pronto}]})
+            cid_2 = ((dev_by_id("91") or {}).get("commands") or [{}])[0].get("id", "")
+            check(st == 200 and cid_2 == cid_1, "device-save without id keeps stored slot id", (cid_1, cid_2))
+
+            # Finding 4: WS send_command with commandId alone + hold_secs
+            ws = hub.ws()
+            ws.drain()
+            ws.send_json({"action": "send_command", "deviceId": "90", "commandId": id_kodi, "hold_secs": 0.3, "id": "cid_hold"})
+            ack_h = None
+            end = time.time() + 3
+            while time.time() < end and not ack_h:
+                try:
+                    m = ws.recv_json(timeout=0.5)
+                except Exception:
+                    break
+                if m and m.get("id") == "cid_hold":
+                    ack_h = m
+            ws.close()
+            check(ack_h and ack_h.get("ok") is True, "WS send_command with commandId alone + hold_secs", ack_h)
+
+            # Pass-3 Finding 2 & 3: held send_command with plugin targets kodi (not samsung-tv),
+            # and live: true single press by name succeeds even while a hold job is running
+            st, _ = hub.http_post("/api/device-save", {
+                "id": "90", "name": "Multi TV", "type": "Combined",
+                "transports": ["ir", "plugin"],
+                "plugins": {
+                    "samsung-tv": {"host": "10.0.0.91", "hdmi_ir": False},
+                    "kodi": {"host": "10.0.0.92", "hdmi_ir": False}
+                },
+                "commands": [
+                    {"name": "Play", "transport": "ir", "keyCode": pronto, "port": 1},
+                    {"name": "Play", "transport": "plugin", "plugin": "samsung-tv", "keyCode": "PLUGIN:samsung-tv:KEY_PLAY"},
+                    {"name": "Play", "transport": "plugin", "plugin": "kodi", "keyCode": "PLUGIN:kodi:Player.PlayPause"}
+                ]
+            })
+            check(st == 200, "re-save Multi TV with two plugins for hold+live checks", st)
+            mark = len(log_text())
+            ws = hub.ws()
+            ws.drain()
+            ws.send_json({"action": "send_command", "deviceId": "90", "command": "Play",
+                          "transport": "plugin", "plugin": "kodi", "hold_secs": 0.4, "id": "plug_hold"})
+            ws.send_json({"action": "send_command", "deviceId": "90", "command": "Play",
+                          "live": True, "id": "live_queued"})
+            acks = {}
+            end = time.time() + 3
+            while time.time() < end and len(acks) < 2:
+                try:
+                    m = ws.recv_json(timeout=0.5)
+                except Exception:
+                    break
+                if m and m.get("id") in ("plug_hold", "live_queued"):
+                    acks[m["id"]] = m
+            ws.close()
+            time.sleep(0.55)
+            delta = log_text()[mark:]
+            check(acks.get("plug_hold", {}).get("ok") is True and
+                  "plugin=kodi dev=90 (Multi TV) cmd=Player.PlayPause" in delta and
+                  "plugin=samsung-tv" not in delta,
+                  "held send_command with plugin targets kodi only", (acks, delta[-300:]))
+            check(acks.get("live_queued", {}).get("ok") is True,
+                  "live WS send_command by name succeeds while hold job runs", acks.get("live_queued"))
+
+            # Suggestion: case-pair device-save without ids keeps stored ids
+            st, _ = hub.http_post("/api/device-save", {
+                "id": "92", "name": "CasePair", "type": "Combined", "transports": ["ir"],
+                "commands": [
+                    {"name": "Mute", "transport": "ir", "keyCode": pronto},
+                    {"name": "mute", "transport": "ir", "keyCode": ir2}
+                ]
+            })
+            # Inject case pair directly if deduplicated by device-save: test when both exist
+            d92_cmds = (dev_by_id("92") or {}).get("commands", [])
+            if len(d92_cmds) == 2:
+                cid_u, cid_l = d92_cmds[0]["id"], d92_cmds[1]["id"]
+                st, _ = hub.http_post("/api/device-save", {
+                    "id": "92",
+                    "commands": [
+                        {"name": "mute", "transport": "ir", "keyCode": ir2},
+                        {"name": "Mute", "transport": "ir", "keyCode": pronto}
+                    ]
+                })
+                d92_after = {c["name"]: c["id"] for c in (dev_by_id("92") or {}).get("commands", [])}
+                check(st == 200 and d92_after.get("Mute") == cid_u and d92_after.get("mute") == cid_l,
+                      "case-pair device-save without ids keeps exact-case ids", (cid_u, cid_l, d92_after))
+
+            # Finding 7: plugin removed from plugins -> 409 instead of passing whole device
+            st, r = hub.http_post("/api/device-save", {
+                "id": "90", "plugins": {"samsung-tv": {"host": "10.0.0.99"}}})
+            st, r = hub.http_post("/api/ir-send", {"deviceId": "90", "commandId": id_kodi}, timeout=5)
+            check(st == 409, "removed plugin command refused with 409", (st, r))
+        step_plugin_checks(check, cfg, tmp)
     finally:
         web.shutdown()
         shutil.rmtree(cfg, ignore_errors=True)

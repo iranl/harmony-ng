@@ -139,7 +139,8 @@ await t.check('new combined device: transports, plugin and its default commands'
   assert.deepEqual(p.transports, ['ir', 'http', 'plugin']);
   assert.equal(p.plugin, 'kodi');
   assert.deepEqual(p.config, { host: '10.0.0.7' });
-  assert.deepEqual(p.commands, [{ name: 'Home', keyCode: 'PLUGIN:kodi:home', raw: 'PLUGIN:kodi:home', transport: 'plugin' }]);
+  assert.deepEqual(p.plugins, { kodi: { host: '10.0.0.7' } });
+  assert.deepEqual(p.commands, [{ name: 'Home', keyCode: 'PLUGIN:kodi:home', raw: 'PLUGIN:kodi:home', transport: 'plugin', plugin: 'kodi' }]);
   assert.equal(p.mqttTopic, undefined, 'MQTT not ticked');
 });
 
@@ -226,6 +227,172 @@ await t.check('the command editor keeps the command\'s own transport (what Save 
   }
   app.openCommandEditModal(app.studioView(dev, 'plugin'), dev.commands[1]);
   assert.equal(document.getElementById('cmdEditModal').dataset.transport, 'ir');
+});
+
+await t.check('multi-plugin studioView switches plugin and config per plugin id', async () => {
+  const multi = {
+    id: '20', name: 'TV', type: 'Combined', transports: ['ir', 'plugin'],
+    plugin: 'kodi', config: { host: '10.0.0.10' },
+    plugins: { kodi: { host: '10.0.0.10' }, plex: { host: '10.0.0.11', port: 32400 } },
+    commands: [
+      { id: 'c_1', name: 'Play', transport: 'ir', keyCode: '0000 006D' },
+      { id: 'c_2', name: 'Play', transport: 'plugin', plugin: 'kodi', keyCode: 'PLUGIN:kodi:play' },
+      { id: 'c_3', name: 'Play', transport: 'plugin', plugin: 'plex', keyCode: 'PLUGIN:plex:play' }
+    ]
+  };
+  const vKodi = app.studioView(multi, 'plugin', 'kodi');
+  assert.equal(vKodi.plugin, 'kodi');
+  assert.deepEqual(vKodi.config, { host: '10.0.0.10' });
+  const vPlex = app.studioView(multi, 'plugin', 'plex');
+  assert.equal(vPlex.plugin, 'plex');
+  assert.deepEqual(vPlex.config, { host: '10.0.0.11', port: 32400 });
+  app.client.commandTransport = { deviceId: '20', transport: 'plugin', plugin: 'plex' };
+  const withTr = app.client.withCommandTransport({ deviceId: '20', name: 'Pause' });
+  assert.equal(withTr.transport, 'plugin');
+  assert.equal(withTr.plugin, 'plex');
+  app.client.commandTransport = null;
+});
+
+await t.check('device edit box prefill and save keeps all plugins of a multi-plugin device', async () => {
+  const { HarmonyAppPlugins } = await import('../android-app/src/app/app_plugins.js');
+  const { HarmonyAppEventsNav } = await import('../android-app/src/app/app_events_nav.js');
+  const navApp = Object.create(HarmonyAppEventsNav.prototype);
+  const origEditTypeChanged = HarmonyAppPlugins.prototype.handleEditDeviceTypeChanged;
+  let editCalls = 0;
+  for (const k of Object.getOwnPropertyNames(HarmonyAppDevicesStudio.prototype)) {
+    if (k !== 'constructor') navApp[k] = HarmonyAppDevicesStudio.prototype[k];
+  }
+  navApp.handleEditDeviceTypeChanged = function(st, pc) { editCalls++; return origEditTypeChanged.call(this, st, pc); };
+  navApp.getPluginForType = HarmonyAppPlugins.prototype.getPluginForType;
+  navApp.studioTransports = {};
+  navApp.studioPlugins = {};
+  navApp.fetchInstalledPluginsOnce = () => {};
+  navApp.client = new HarmonyClient();
+  navApp.installedPlugins = [
+    { id: 'kodi', name: 'Kodi', device_definition: { display_name: 'Kodi', config_fields: [{ key: 'host', type: 'string', default: '' }] } },
+    { id: 'plex', name: 'Plex', device_definition: { display_name: 'Plex', config_fields: [{ key: 'token', type: 'string', default: '' }] } }
+  ];
+  navApp.inventory = { devices: [{
+    id: '20', name: 'TV', type: 'Combined', transports: ['ir', 'plugin'],
+    plugin: 'kodi', config: { host: '10.0.0.10' },
+    plugins: { kodi: { host: '10.0.0.10' }, plex: { token: 'abc' }, nocards: { enabled: true } },
+    commands: []
+  }] };
+  navApp.selectedIrDeviceId = '20';
+  navApp.updateBadgeForSelect = () => {};
+  navApp.formatIconDisplayName = (x) => x;
+  navApp.loadIrDevices = async () => {};
+  navApp.renderDevicesList = () => {};
+
+  const mkEl = (tag, id, attrs = {}) => {
+    let el = document.getElementById(id);
+    if (!el) {
+      el = document.createElement(tag);
+      el.setAttribute('id', id);
+      body.appendChild(el);
+    }
+    for (const [k, v] of Object.entries(attrs)) el[k] = v;
+    return el;
+  };
+  const sel = mkEl('select', 'manageDeviceSelect');
+  sel.innerHTML = '';
+  const opt20 = document.createElement('option');
+  opt20.value = '20';
+  opt20.selected = true;
+  sel.appendChild(opt20);
+  sel.value = '20';
+
+  mkEl('button', 'btnEditCurrentDevice');
+  const editBox = mkEl('div', 'devEditConfigBox');
+  editBox.style.display = 'none';
+  mkEl('input', 'editDevName');
+  const editType = mkEl('select', 'editDevType');
+  editType.innerHTML = '';
+  for (const val of ['Combined', 'plugin:kodi']) {
+    const o = document.createElement('option');
+    o.setAttribute('value', val);
+    o.value = val;
+    editType.appendChild(o);
+  }
+  editType.value = 'plugin:kodi';
+  mkEl('input', 'editDevMfg');
+  mkEl('input', 'editDevModel');
+  mkEl('select', 'editDevIcon');
+  mkEl('div', 'editDevPluginConfigWrap');
+  mkEl('button', 'btnSaveDevDetails');
+  mkEl('div', 'devEditStatus');
+
+  navApp.bindNavigationAndDeviceEvents();
+
+  // Trigger Edit button click
+  await document.getElementById('btnEditCurrentDevice').click();
+  const wrap = document.getElementById('editDevPluginConfigWrap');
+  assert.ok(wrap.innerHTML.includes('data-plugin-id="kodi"'), `editCalls=${editCalls} curId=${navApp.selectedIrDeviceId} devs=${navApp.inventory?.devices?.length} name=${document.getElementById('editDevName').value} boxDisplay=${editBox.style.display} type=${editType.value} wrap=${wrap.innerHTML.slice(0, 120)}`);
+  assert.ok(wrap.innerHTML.includes('data-plugin-id="plex"'), 'plex card rendered on edit open');
+
+  // Create card DOM nodes for fake DOM querySelectorAll and trigger Save
+  const c1 = document.createElement('div');
+  c1.className = 'card plug-cfg-card';
+  c1.setAttribute('data-plugin-id', 'kodi');
+  const i1 = document.createElement('input');
+  i1.id = 'edit_plug_cfg_host';
+  i1.value = '10.0.0.10';
+  c1.appendChild(i1);
+  wrap.appendChild(c1);
+
+  const c2 = document.createElement('div');
+  c2.className = 'card plug-cfg-card';
+  c2.setAttribute('data-plugin-id', 'plex');
+  const i2 = document.createElement('input');
+  i2.id = 'edit_plug_cfg_plex__token';
+  i2.value = 'xyz';
+  c2.appendChild(i2);
+  wrap.appendChild(c2);
+
+  calls.length = 0;
+  await document.getElementById('btnSaveDevDetails').click();
+  await new Promise(r => setTimeout(r, 10));
+  const saveCall = calls.find(c => c.path.includes('/ir/device'));
+  assert.ok(saveCall, 'edit save posted /ir/device: ' + JSON.stringify(calls.map(c => c.path)));
+  const saved = bodyOf(saveCall);
+  const savedPlugins = typeof saved.plugins === 'string' ? JSON.parse(saved.plugins) : saved.plugins;
+  assert.deepEqual(savedPlugins, { kodi: { host: '10.0.0.10' }, plex: { token: 'xyz' }, nocards: { enabled: true } });
+});
+
+await t.check('each plugin card\'s pair button names its own status line (edit box and new device)', async () => {
+  const { HarmonyAppPlugins } = await import('../android-app/src/app/app_plugins.js');
+  const app = Object.create(HarmonyAppPlugins.prototype);
+  const pairing = { supported: true, type: 'listen', timeout_s: 30 };
+  app.installedPlugins = [
+    { id: 'kodi', name: 'Kodi', pairing, device_definition: { display_name: 'Kodi', config_fields: [{ key: 'host', type: 'string', default: '' }] } },
+    { id: 'plex', name: 'Plex', pairing, device_definition: { display_name: 'Plex', config_fields: [{ key: 'token', type: 'string', default: '' }] } }
+  ];
+  app.fetchInstalledPluginsOnce = () => {};
+  app.updateDeviceStudioPluginTypes = () => {};
+  app.getPluginForType = HarmonyAppPlugins.prototype.getPluginForType;
+  // the status line ids of the rendered cards, and the status line each pair button names
+  const pairs = html => ({
+    statusIds: [...html.matchAll(/class="muted mini" id="([^"]+)"/g)].map(m => m[1]),
+    named: [...html.matchAll(/btn-trigger-plug-pair" data-plugin-id="([^"]+)"[^>]*?(?:data-status-id="([^"]*)")?>/g)]
+      .map(m => ({ plugin: m[1], status: m[2] || null }))
+  });
+  const wrapEl = id => {
+    let el = document.getElementById(id);
+    if (!el) { el = document.createElement('div'); el.setAttribute('id', id); body.appendChild(el); }
+    return el;
+  };
+
+  const edit = wrapEl('editDevPluginConfigWrap');
+  app.handleEditDeviceTypeChanged('plugin:kodi', { plugin: 'kodi', plugins: { kodi: {}, plex: {} } });
+  const e = pairs(edit.innerHTML);
+  assert.deepEqual(e.statusIds, ['edit_plug_pair_status', 'edit_plug_pair_status_plex']);
+  assert.deepEqual(e.named, [{ plugin: 'kodi', status: 'edit_plug_pair_status' }, { plugin: 'plex', status: 'edit_plug_pair_status_plex' }]);
+
+  const nw = wrapEl('newDevicePluginConfigWrap');
+  app.handleDeviceTypeChanged('Combined', true, ['kodi', 'plex']);
+  const n = pairs(nw.innerHTML);
+  assert.deepEqual(n.statusIds, ['new_plug_pair_status', 'new_plug_pair_status_plex']);
+  assert.deepEqual(n.named, [{ plugin: 'kodi', status: 'new_plug_pair_status' }, { plugin: 'plex', status: 'new_plug_pair_status_plex' }]);
 });
 
 console.warn = quietWarn;

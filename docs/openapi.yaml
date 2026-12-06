@@ -1299,6 +1299,7 @@ paths:
                 btTriggerDeviceId: {type: string, description: "Device whose command starts the reconnect"}
                 btTriggerCommandName: {type: string, description: "Command that starts the reconnect (also deviceId:Command)"}
                 plugin: {type: string, description: "Id of the plugin this device belongs to (a safe id: letters, digits, - and _; 400 otherwise). Only this field or a type plugin:<id> makes a device a plugin device; it then has no controlPort."}
+                plugins: {oneOf: [{type: object}, {type: "null"}], description: "Combined devices: object mapping <plugin_id> to its config object for multiple plugins on one device."}
                 config: {oneOf: [{type: object}, {type: string}], description: "Plugin device settings (the plugin's config_fields), an object or that object as a JSON string. A top-level key is copied into config only for a plugin device and only when its config_fields declare it."}
                 transports:
                   type: array
@@ -1326,7 +1327,7 @@ paths:
                 deviceId: "70321456"
                 id: "70321456"
         '400':
-          description: 'No usable body, a timing field that is not a number, or a send delay outside 0..10000 ms; the body is {"ok": false} and nothing is saved. A combined device also: two commands of one name (case ignored), another type than Combined or plugin:<its plugin>, http or tcp null while still in use (with error)'
+          description: 'No usable body, a timing field that is not a number, or a send delay outside 0..10000 ms; the body is {"ok": false} and nothing is saved. A combined device also: two commands of one name in the same (transport, plugin) slot (case ignored), another type than Combined or plugin:<its plugin>, http or tcp null while still in use (with error)'
         '500':
           description: devices.json could not be written (ok false, with error)
 
@@ -1413,6 +1414,7 @@ paths:
               type: object
               properties:
                 deviceId: {type: string, description: "Also accepted as id"}
+                commandId: {type: string, description: "Optional stable command ID ([A-Za-z0-9_-]{1,15}) to update or rename that exact command"}
                 name: {type: string}
                 oldName: {type: string, description: "Current name of the command, to rename it to name"}
                 raw: {type: string, description: "The code (also accepted as code). Left out on an update, the stored code is kept"}
@@ -1422,6 +1424,7 @@ paths:
                 port: {type: integer, description: "The command's own IR port mask 1..7, used by a send instead of the device's controlPort; 0 removes it (the device's port applies); left out, the stored one is kept. Numeric text (form post) is accepted"}
                 repeats: {type: integer, default: 3, description: "1..20 (higher is 20); left out, the stored value is kept (3 for a new command). Numeric text (form post) is accepted. Stored only: how many frames a press sends comes from the device's pressMinRepeats"}
                 transport: {type: string, enum: [ir, bt, http, tcp, mqtt, plugin], description: "Combined devices (API.md 3.10): the command's transport, one the device lists or the command's own while it is off the list (else 400). Left out, the code decides when it plainly belongs to a listed transport, else the stored command's, else the device's first"}
+                plugin: {type: string, description: "Optional plugin ID for a plugin command on a multi-plugin Combined device"}
               required: [deviceId, name]
             example:
               deviceId: "70321456"
@@ -1436,8 +1439,13 @@ paths:
             application/json:
               example:
                 ok: true
+                commandId: c_1a2b3c4d
         '400':
-          description: A combined device's command with a transport the device does not list or does not know, or renamed onto another command's name (ok false, with error)
+          description: A combined device's command with a transport the device does not list or does not know, or renamed onto another command's name in the same (transport, plugin) slot (ok false, with error)
+        '404':
+          description: commandId was given but not found on the device (ok false, with error)
+        '409':
+          description: oldName matches multiple commands on a Combined device without commandId or transport (ok false, with error)
         '500':
           description: devices.json could not be written (ok false, with error)
 
@@ -1456,7 +1464,10 @@ paths:
               properties:
                 deviceId: {type: string}
                 command: {type: string}
-              required: [deviceId, command]
+                commandId: {type: string, description: "Optional stable command ID to delete that exact command"}
+                transport: {type: string, enum: [ir, bt, http, tcp, mqtt, plugin], description: "Optional transport filter on a Combined device"}
+                plugin: {type: string, description: "Optional plugin filter on a multi-plugin Combined device"}
+              required: [deviceId]
             example:
               deviceId: "70321456"
               command: VolumeUp
@@ -1467,6 +1478,8 @@ paths:
             application/json:
               example:
                 ok: true
+        '409':
+          description: command matches multiple commands on a Combined device without commandId or transport (ok false, with error)
         '500':
           description: devices.json could not be written (ok false, with error)
 
@@ -2008,6 +2021,9 @@ paths:
               properties:
                 deviceId: {type: string, description: "Device id (also accepted as device_id, device or id)"}
                 command: {type: string, description: "One command name (also accepted as name); a list answers 400"}
+                commandId: {type: string, description: "Optional stable command ID; may be passed without command"}
+                transport: {type: string, enum: [ir, bt, http, tcp, mqtt, plugin], description: "Optional transport selector on a Combined device"}
+                plugin: {type: string, description: "Optional plugin selector on a multi-plugin Combined device"}
                 action:
                   type: string
                   enum: [press, down, hold, repeat, release, up, tap]
@@ -2053,7 +2069,7 @@ paths:
         '500':
           description: The send failed, or the device or the command is not known ("error":"IR transmit failed")
         '409':
-          description: The command of a combined device names a transport the device no longer lists ("error":"The command's transport is not on the device's list")
+          description: The command of a combined device names a transport or plugin the device no longer lists, or command matches multiple (transport, plugin) slots without commandId/transport (with live true the first match is sent instead)
         '503':
           description: The command of an HTTP or TCP device found their send queue (16 sends) full ("error":"send queue full")
 
