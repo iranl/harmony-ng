@@ -5,7 +5,8 @@ Windows, macOS, Linux: Python 3 and OpenSSH).
     python tools/rollback_remote_kernel6.py [remote-ip] [--backup DIR | --kernel2] [--remove-files] [--yes]
 
 The 6.18 system changed only the "kernel" UBI volume and /kernel6 in the data volume, so this
-writes the stock kernel back to "kernel" and restarts: the stock system then starts as it was.
+writes the stock kernel back to "kernel" and restarts: `init.sh` / `rcS.local` skips any `v4-time64`
+`/data/remote_ui` on the stock kernel and restores the stock UI (`hal`, `luaworks`, `luadraws`).
 
   (default)        the stock kernel the installer kept on the remote (kernel6/stock.uImage, the
                    one that ran before the switch)

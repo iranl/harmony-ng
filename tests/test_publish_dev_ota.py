@@ -240,6 +240,7 @@ class Publish(unittest.TestCase):
         (a / "bin/arm/remote_ui.ota.gz").write_bytes(tgz({"remote_ui": b"ARM\x00" + dv.encode() + b"\x00", "init.sh": b"#!/bin/sh\n"}))
         (a / "kernel6/harmony-hub-flash.uImage").write_bytes(b"K" * 1000)
         (a / "kernel6/harmony-hub-rootfs.sqfs").write_bytes(b"R" * 1000)
+        (a / "platform").write_bytes(b"v4\n")
         (a / "manifest.json").write_text('{"version": "9.9.9", "evil": true}')
         (a / "scripts").mkdir()
         (a / "scripts" / "publish_dev_ota.py").write_text("raise SystemExit('artifact code ran')\n")
@@ -298,6 +299,28 @@ class Publish(unittest.TestCase):
         idx = json.loads((self.d / "out" / "index.json").read_text())
         self.assertEqual([b["channel"] for b in idx["builds"]], ["pr:317"])
         self.assertEqual(idx["builds"][0]["title"], "t")
+
+    def test_platform_from_the_build(self):
+        # a uClibc-ng 1.0.59 build names v4-time64: every 32-bit Hub refuses its manifest
+        self.publish(art=self.artifact("4.0.0.58", extra={"platform": b"v4-time64\n"}))
+        m = json.loads((self.d / "out" / "pr" / "317" / "manifest.json").read_text())
+        self.assertEqual(m["platform"], "v4-time64")
+        self.assertNotIn("platform", m["files"])
+        # the index entry and build.json name it too: a Hub lists only the builds of its platform
+        idx = json.loads((self.d / "out" / "index.json").read_text())
+        self.assertEqual([b["platform"] for b in idx["builds"]], ["v4-time64"])
+        b = json.loads((self.d / "out" / "pr" / "317" / "build.json").read_text())
+        self.assertEqual(b["platform"], "v4-time64")
+
+    def test_unknown_or_missing_platform_refused(self):
+        r = self.publish(art=self.artifact("4.0.0.58", extra={"platform": b"v5\n"}), check=False)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("unknown platform", r.stdout)
+        a = self.artifact("4.0.0.58")
+        (a / "platform").unlink()
+        r = self.publish(art=a, check=False)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("no platform", r.stdout)
 
     def test_version_must_reach_the_binaries(self):
         r = self.publish(art=self.artifact("4.0.0.58", daemon_version="4.0.0"), check=False)

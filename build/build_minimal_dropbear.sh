@@ -25,7 +25,12 @@ fi
 
 cd "$BUILD_DIR"
 
-for t in "$REPO_ROOT/build/toolchains"/mips32--uclibc--stable*; do
+if [ "${TOOLCHAIN_VER:-}" = "2017.05" ]; then
+    TC_CANDIDATES="$REPO_ROOT/build/toolchains/mips32--uclibc--stable"
+else
+    TC_CANDIDATES="$REPO_ROOT/build/toolchains/mips32--uclibc--stable-2026.08-1"
+fi
+for t in $TC_CANDIDATES; do
     if [ -d "$t/bin" ]; then
         export PATH="$t/bin:$PATH"
         break

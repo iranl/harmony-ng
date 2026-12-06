@@ -1131,6 +1131,26 @@ kernel6_fetch() {
   return 0
 }
 
+# Platform guard: never leave Hub binaries of another platform on the running root file system.
+# "v4-time64" (uClibc-ng 1.0.59) has 64-bit time_t, an ABI break against "v4" (1.0.24): a program
+# of one on the other's libc.so.0 reads garbage times and oversized structs. The new binaries may
+# be installed only when this bundle also carries the matching kernel6 system images (K6=1). The
+# signed manifest's "platform" (missing: v4) against the root file system's own
+# /rom/etc/harmony/platform (in the squashfs, so no file in the overlay can hide it; missing: v4).
+# hub_util ota-verify already refuses a manifest of another platform than its own build; this
+# covers an update.sh whose hub_util accepts both (a transition release).
+platform_guard() {
+  _new_pf=$(sed -n 's/.*"platform"[: ]*"\([^"]*\)".*/\1/p' "$TMPDIR/manifest.json" | awk 'NR == 1')
+  [ -n "$_new_pf" ] || _new_pf="v4"
+  _cur_pf=$(cat /rom/etc/harmony/platform 2>/dev/null)
+  [ -n "$_cur_pf" ] || _cur_pf="v4"
+  if [ "$_new_pf" != "$_cur_pf" ] && [ "$K6" != 1 ]; then
+    echo "[-] This update is for platform ${_new_pf} but the Hub runs ${_cur_pf}, and the update carries no Linux 6.18 system image to switch the root file system. Installing it would leave the Hub with programs its C library cannot run. Aborting update, nothing was changed."
+    return 1
+  fi
+  return 0
+}
+
 # The marks are written with echo in a group: a redirection that fails on a special builtin
 # (": > file") ends the shell, and the caller's clean-up (services restart) would not run.
 
@@ -1354,6 +1374,12 @@ do_apply() {
 
   # The Linux 6.18 system image first: its download, check and room before anything is installed
   if ! kernel6_fetch; then
+    rm -rf "$TMPDIR" 2>/dev/null
+    return 1
+  fi
+
+  # Never leave Hub binaries of another platform on the running root file system (see platform_guard)
+  if ! platform_guard; then
     rm -rf "$TMPDIR" 2>/dev/null
     return 1
   fi

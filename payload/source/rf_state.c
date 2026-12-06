@@ -4,6 +4,7 @@
 #include "cJSON.h"
 #include "atomic_file.h"
 #include "rf_slot_table.h"
+#include "ota_source.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -286,6 +287,15 @@ void rf_slot_map_load(void) {
     pthread_mutex_unlock(&s_slot_map_lock);
     for (int s = 1; s <= MAX_PAIRED_REMOTES; s++)
         if (pipes[s - 1] != s) printf("[*] Slot %d is CC2544 pipe %d\n", s, pipes[s - 1]);
+}
+
+bool rf_image_runs_on(const char *platform, uint16_t caps) {
+    return strcmp(platform, "v4-time64") != 0 || (caps & RF_CAP_TIME64_KERNEL);
+}
+
+bool rf_remote_can_run_image(uint8_t slot) {
+    if (slot < 1 || slot > MAX_PAIRED_REMOTES) return false;
+    return rf_image_runs_on(HARMONY_OTA_PLATFORM, g_remote_versions[slot - 1].caps);
 }
 
 /* A slot holds nothing worth a file: what rf_slot_forget() leaves */

@@ -246,6 +246,37 @@ int main(void) {
     sh("rm -rf " ROOT "/lib");
     printf("[+] requires_libs with a library the Hub has: installed.\n");
 
+    /* A plugin's C-library ABI must match the Hub's (uClibc-ng 1.0.59 breaks the 1.0.24 ABI).
+     * The host build is platform "v4" (no __UCLIBC_USE_TIME64__). */
+    make_src("abimismatch", "1", "exec sleep 300");
+    write_file(SRC "/manifest.json",
+               "{\"id\": \"abimismatch\", \"version\": \"1\", \"entrypoint\": \"bin/drv\", \"platform\": \"v4-time64\"}", 0);
+    pack("/tmp/test_abi.tar.gz");
+    rc = plugin_mgr_install_archive("/tmp/test_abi.tar.gz", NULL, err, sizeof(err));
+    assert(rc == -1 && strstr(err, "platform"));
+    assert(access(ROOT "/plugins/abimismatch", F_OK) != 0);
+    make_src("abimatch", "1", "exec sleep 300");  /* no platform field: v4 */
+    pack("/tmp/test_abi.tar.gz");
+    rc = plugin_mgr_install_archive("/tmp/test_abi.tar.gz", NULL, err, sizeof(err));
+    if (rc != 0) fprintf(stderr, "platform match install: rc=%d err=%s\n", rc, err);
+    assert(rc == 0);
+    /* installed, then its manifest changed on disk (a plugin of the other platform left over
+     * from before an OTA): it is not started */
+    plugin_mgr_stop("abimatch");
+    write_file(ROOT "/plugins/abimatch/manifest.json",
+               "{\"id\": \"abimatch\", \"version\": \"1\", \"entrypoint\": \"bin/drv\", \"platform\": \"v4-time64\"}", 0);
+    assert(plugin_mgr_start("abimatch") != 0);
+    plugin_mgr_uninstall("abimatch");
+    make_src("abiany", "1", "exec sleep 300");  /* a shell-only plugin: every platform */
+    write_file(SRC "/manifest.json",
+               "{\"id\": \"abiany\", \"version\": \"1\", \"entrypoint\": \"bin/drv\", \"platform\": \"any\"}", 0);
+    pack("/tmp/test_abi.tar.gz");
+    rc = plugin_mgr_install_archive("/tmp/test_abi.tar.gz", NULL, err, sizeof(err));
+    assert(rc == 0);
+    plugin_mgr_uninstall("abiany");
+    unlink("/tmp/test_abi.tar.gz");
+    printf("[+] Plugin platform gate: other platform refused at install and start, matching one installed.\n");
+
     /* 3. Archives that write outside the unpack directory, or link, are refused before the
      * unpack. Python writes the entries: tar drops '../' when it packs. A hard link is
      * listed as a plain file by BusyBox tar ("-rw-r--r-- ... name -> target"). */
