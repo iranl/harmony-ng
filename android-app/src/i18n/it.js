@@ -2106,6 +2106,7 @@ export default {
     "plg_start_failed": "Avvio non riuscito: {error}",
     "plg_start_pairing": "Avvia associazione",
     "plg_status_disabled": "Disattivato",
+    "plg_status_on_demand": "Su richiesta (Inattivo)",
     "plg_status_running": "In esecuzione (PID {pid})",
     "plg_status_stopped": "Arrestato",
     "plg_stop": "Arresta",

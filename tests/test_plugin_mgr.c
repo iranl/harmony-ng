@@ -796,6 +796,87 @@ int main(void) {
     assert(installed_field("test-roku", "pid") == -1);
     printf("[+] Uninstall removes plugin, data and log; unknown id refused.\n");
 
+    /* 18b. On-demand plugins: manifest validation, no autostart/watchdog restart, HARMONY_ON_DEMAND=1,
+     * serialized back-to-back command delivery, disabled refusal, and runtime safety cap */
+    sh("rm -rf " SRC " && mkdir -p " SRC "/bin");
+    write_file(SRC "/manifest.json", "{\"id\": \"badod\", \"version\": \"1\", \"entrypoint\": \"bin/drv\", \"on_demand\": \"yes\"}\n", 0);
+    write_file(SRC "/bin/drv", "#!/bin/sh\nexit 0\n", 1);
+    pack("/tmp/test_bad_od.tar.gz");
+    assert(plugin_mgr_install_archive("/tmp/test_bad_od.tar.gz", NULL, err, sizeof(err)) == -1);
+    assert(strstr(err, "on_demand") != NULL);
+    unlink("/tmp/test_bad_od.tar.gz");
+
+    sh("rm -rf " SRC " && mkdir -p " SRC "/bin");
+    write_file(SRC "/manifest.json", "{\"id\": \"ondem\", \"version\": \"1\", \"entrypoint\": \"bin/drv\", \"on_demand\": true}\n", 0);
+    write_file(SRC "/bin/drv",
+               "#!/usr/bin/env python3\n"
+               "import os, socket, sys\n"
+               "s = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)\n"
+               "s.bind(sys.argv[1])\n"
+               "msg = s.recv(4096).decode()\n"
+               "with open('/tmp/test_od_out', 'a') as f:\n"
+               "    f.write(os.environ.get('HARMONY_ON_DEMAND', '') + ':' + msg + '\\n')\n"
+               "s.close()\n"
+               "if 'HANG' in msg:\n"
+               "    import time; time.sleep(30)\n",
+               1);
+    pack("/tmp/test_od.tar.gz");
+    unlink("/tmp/test_od_out");
+    assert(plugin_mgr_install_archive("/tmp/test_od.tar.gz", NULL, err, sizeof(err)) == 0);
+    unlink("/tmp/test_od.tar.gz");
+
+    assert(plugin_mgr_is_on_demand("ondem") == 1);
+    assert(installed_field("ondem", "on_demand") == 1);
+    assert(!plugin_mgr_is_running("ondem"));
+    plugin_mgr_init();
+    assert(!plugin_mgr_is_running("ondem"));
+    assert(plugin_mgr_set_enabled("ondem", 1) == 0);
+    assert(!plugin_mgr_is_running("ondem"));
+    plugin_mgr_watchdog_tick();
+    assert(!plugin_mgr_is_running("ondem"));
+
+    /* Two back-to-back commands: both delivered across separate invocations */
+    assert(plugin_mgr_send_on_demand("ondem", "{\"command\":\"Wake1\"}") == 0);
+    assert(plugin_mgr_send_on_demand("ondem", "{\"command\":\"Wake2\"}") == 0);
+    int got_both = 0;
+    for (int i = 0; i < 150; i++) {
+        FILE *f = fopen("/tmp/test_od_out", "r");
+        if (f) {
+            char buf[512] = {0};
+            size_t n = fread(buf, 1, sizeof(buf) - 1, f);
+            fclose(f);
+            buf[n] = '\0';
+            if (strstr(buf, "1:{\"command\":\"Wake1\"}") && strstr(buf, "1:{\"command\":\"Wake2\"}")) {
+                got_both = 1;
+                break;
+            }
+        }
+        usleep(50000);
+    }
+    assert(got_both);
+    for (int i = 0; i < 40 && plugin_mgr_is_running("ondem"); i++) usleep(50000);
+    assert(!plugin_mgr_is_running("ondem"));
+    plugin_mgr_watchdog_tick();
+    assert(!plugin_mgr_is_running("ondem"));
+
+    /* Disabled on-demand plugin refuses commands */
+    assert(plugin_mgr_set_enabled("ondem", 0) == 0);
+    assert(plugin_mgr_send_on_demand("ondem", "{\"command\":\"Wake3\"}") == -1);
+    assert(plugin_mgr_set_enabled("ondem", 1) == 0);
+
+    /* Hung on-demand plugin stopped by watchdog safety cap (-DPLUGIN_ON_DEMAND_MAX_RUN_S=2) */
+    assert(plugin_mgr_send_on_demand("ondem", "{\"command\":\"HANG\"}") == 0);
+    for (int i = 0; i < 60 && !plugin_mgr_is_running("ondem"); i++) usleep(50000);
+    assert(plugin_mgr_is_running("ondem"));
+    sleep(3);
+    plugin_mgr_watchdog_tick();
+    assert(!plugin_mgr_is_running("ondem"));
+
+    plugin_mgr_shutdown();
+    assert(plugin_mgr_uninstall("ondem") == 0);
+    unlink("/tmp/test_od_out");
+    printf("[+] On-demand plugin validation, serialized execution, and safety timeout verified.\n");
+
     /* 19. Dev install from raw files over HTTP; pull installs it again from the same URL */
     sh("rm -rf /tmp/test_dev_src && mkdir -p /tmp/test_dev_src/bin /tmp/test_dev_src/sub");
     write_file("/tmp/test_dev_src/manifest.json",

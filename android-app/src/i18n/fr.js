@@ -2106,6 +2106,7 @@ export default {
     "plg_start_failed": "Échec du démarrage : {error}",
     "plg_start_pairing": "Lancer l'appairage",
     "plg_status_disabled": "Désactivé",
+    "plg_status_on_demand": "À la demande (Inactif)",
     "plg_status_running": "En cours (PID {pid})",
     "plg_status_stopped": "Arrêté",
     "plg_stop": "Arrêter",

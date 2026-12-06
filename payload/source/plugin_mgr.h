@@ -52,6 +52,14 @@ cJSON *plugin_mgr_get_installed_json(void);
 /* Check if a plugin is currently running */
 int plugin_mgr_is_running(const char *plugin_id);
 
+/* 1 when the installed plugin declares "on_demand": true (in-memory cache, zero flash I/O) */
+int plugin_mgr_is_on_demand(const char *plugin_id);
+
+/* Queue a JSON datagram for an on-demand plugin: starts it if idle, waits for its socket,
+   delivers the datagram, and serializes subsequent commands for the same plugin until it exits.
+   Returns 0 when queued, -1 when disabled, invalid, or queue full. */
+int plugin_mgr_send_on_demand(const char *plugin_id, const char *json_payload);
+
 /* Start (fork and exec of the manifest's entrypoint, which stays in the foreground), stop or
    restart a plugin */
 int plugin_mgr_start(const char *plugin_id);

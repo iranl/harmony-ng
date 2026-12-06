@@ -2106,6 +2106,7 @@ export default {
     "plg_start_failed": "Start failed: {error}",
     "plg_start_pairing": "Start Pairing",
     "plg_status_disabled": "Disabled",
+    "plg_status_on_demand": "On-demand (Idle)",
     "plg_status_running": "Running (PID {pid})",
     "plg_status_stopped": "Stopped",
     "plg_stop": "Stop",

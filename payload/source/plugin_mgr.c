@@ -7,6 +7,7 @@
 #include "cJSON.h"
 #include "sha256.h"
 #include "harmony_version.h"
+#include "mono_cond.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -20,6 +21,8 @@
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <sys/statvfs.h>
+#include <sys/socket.h>
+#include <sys/un.h>
 #include <time.h>
 #include <ctype.h>
 #include <pthread.h>
@@ -220,8 +223,21 @@ static struct {
     char id[64];
     pid_t pid;
     time_t started;
+    time_t started_mono;
+    int on_demand;
 } s_kids[MAX_CHILDREN];
 static pthread_mutex_t s_kids_lock = PTHREAD_MUTEX_INITIALIZER;
+
+/* In-memory plugin metadata cache so key-path lookups (on_demand, enabled) never read flash.
+ * Refreshed on init, install/update, enable/disable, and uninstall. Leaf lock only. */
+#define MAX_PLUGIN_META 64
+static struct {
+    char id[64];
+    int on_demand;
+    int enabled;
+} s_meta[MAX_PLUGIN_META];
+static int s_meta_ready = 0;
+static pthread_mutex_t s_meta_lock = PTHREAD_MUTEX_INITIALIZER;
 
 /* Plugins with a start or stop under way: a second one for the same id answers busy. Two
  * restarts at once removed the socket the newer instance had just bound. Its own lock:
@@ -508,13 +524,17 @@ static int kid_alive_locked(int i) {
     if (r < 0 && errno == ECHILD && kill(s_kids[i].pid, 0) == 0) return 1;
     if (r == s_kids[i].pid) {
         if (WIFEXITED(status)) {
-            printf("[!] Plugin '%s' (pid %d) exited with status %d\n", s_kids[i].id, (int)r, WEXITSTATUS(status));
+            if (!s_kids[i].on_demand || WEXITSTATUS(status) != 0) {
+                printf("[!] Plugin '%s' (pid %d) exited with status %d\n", s_kids[i].id, (int)r, WEXITSTATUS(status));
+            }
         } else if (WIFSIGNALED(status)) {
             printf("[!] Plugin '%s' (pid %d) killed by signal %d\n", s_kids[i].id, (int)r, WTERMSIG(status));
         }
     }
     s_kids[i].pid = 0;
     s_kids[i].id[0] = '\0';
+    s_kids[i].on_demand = 0;
+    s_kids[i].started_mono = 0;
     return 0;
 }
 
@@ -539,6 +559,386 @@ static int is_plugin_enabled(const char *plugin_id) {
     return (access(dis_path, F_OK) != 0);
 }
 
+/* Read manifest launch fields ("entrypoint", optional "on_demand") in one parse. */
+static int read_manifest_launch(const char *plug_dir, char *entry_out, size_t entry_sz, int *on_demand_out) {
+    if (entry_out && entry_sz) entry_out[0] = '\0';
+    if (on_demand_out) *on_demand_out = 0;
+    char mpath[300];
+    snprintf(mpath, sizeof(mpath), "%s/manifest.json", plug_dir);
+    size_t flen = 0;
+    char *mtxt = read_file_text_alloc(mpath, 32768, &flen);
+    if (!mtxt) return -1;
+    cJSON *root = cJSON_Parse(mtxt);
+    free(mtxt);
+    if (!root) return -1;
+    const cJSON *j_ep = cJSON_GetObjectItemCaseSensitive(root, "entrypoint");
+    const cJSON *j_od = cJSON_GetObjectItemCaseSensitive(root, "on_demand");
+    int ok = cJSON_IsString(j_ep) && is_safe_rel_path(j_ep->valuestring);
+    if (ok && entry_out && entry_sz) snprintf(entry_out, entry_sz, "%s", j_ep->valuestring);
+    if (on_demand_out) *on_demand_out = cJSON_IsTrue(j_od) ? 1 : 0;
+    cJSON_Delete(root);
+    return ok ? 0 : -1;
+}
+
+static int is_plugin_on_demand_disk(const char *plugin_id) {
+    if (!is_safe_plugin_id(plugin_id)) return 0;
+    char plug_dir[256];
+    snprintf(plug_dir, sizeof(plug_dir), "%s/%s", HARMONY_PLUGINS_DIR, plugin_id);
+    int od = 0;
+    read_manifest_launch(plug_dir, NULL, 0, &od);
+    return od;
+}
+
+static void meta_set(const char *id, int on_demand, int enabled) {
+    if (!is_safe_plugin_id(id)) return;
+    pthread_mutex_lock(&s_meta_lock);
+    int slot = -1;
+    for (int i = 0; i < MAX_PLUGIN_META; i++) {
+        if (strcmp(s_meta[i].id, id) == 0) {
+            slot = i;
+            break;
+        }
+        if (!s_meta[i].id[0] && slot < 0) slot = i;
+    }
+    if (slot >= 0) {
+        snprintf(s_meta[slot].id, sizeof(s_meta[slot].id), "%s", id);
+        s_meta[slot].on_demand = on_demand ? 1 : 0;
+        s_meta[slot].enabled = enabled ? 1 : 0;
+    }
+    pthread_mutex_unlock(&s_meta_lock);
+}
+
+static void meta_remove(const char *id) {
+    pthread_mutex_lock(&s_meta_lock);
+    for (int i = 0; i < MAX_PLUGIN_META; i++) {
+        if (strcmp(s_meta[i].id, id) == 0) {
+            s_meta[i].id[0] = '\0';
+            s_meta[i].on_demand = 0;
+            s_meta[i].enabled = 0;
+            break;
+        }
+    }
+    pthread_mutex_unlock(&s_meta_lock);
+}
+
+static void meta_refresh_all(void) {
+    pthread_mutex_lock(&s_meta_lock);
+    memset(s_meta, 0, sizeof(s_meta));
+    s_meta_ready = 1;
+    pthread_mutex_unlock(&s_meta_lock);
+
+    DIR *d = opendir(HARMONY_PLUGINS_DIR);
+    if (!d) return;
+    struct dirent *de;
+    while ((de = readdir(d)) != NULL) {
+        if (de->d_name[0] == '.' || !is_safe_plugin_id(de->d_name)) continue;
+        meta_set(de->d_name, is_plugin_on_demand_disk(de->d_name), is_plugin_enabled(de->d_name));
+    }
+    closedir(d);
+}
+
+int plugin_mgr_is_on_demand(const char *plugin_id) {
+    if (!is_safe_plugin_id(plugin_id)) return 0;
+    int ready = 0, found = 0, od = 0;
+    pthread_mutex_lock(&s_meta_lock);
+    ready = s_meta_ready;
+    for (int i = 0; i < MAX_PLUGIN_META; i++) {
+        if (strcmp(s_meta[i].id, plugin_id) == 0) {
+            found = 1;
+            od = s_meta[i].on_demand;
+            break;
+        }
+    }
+    pthread_mutex_unlock(&s_meta_lock);
+    if (found) return od;
+    if (ready) return 0;
+    return is_plugin_on_demand_disk(plugin_id);
+}
+
+static int meta_is_enabled_or_disk(const char *plugin_id) {
+    if (!is_safe_plugin_id(plugin_id)) return 0;
+    int ready = 0, found = 0, en = 0;
+    pthread_mutex_lock(&s_meta_lock);
+    ready = s_meta_ready;
+    for (int i = 0; i < MAX_PLUGIN_META; i++) {
+        if (strcmp(s_meta[i].id, plugin_id) == 0) {
+            found = 1;
+            en = s_meta[i].enabled;
+            break;
+        }
+    }
+    pthread_mutex_unlock(&s_meta_lock);
+    if (found) return en;
+    if (ready) return 0;
+    return is_plugin_enabled(plugin_id);
+}
+
+/* On-demand async command dispatcher: one worker thread handles all queued commands
+ * without blocking the caller's send lock, serializing invocations per plugin_id so
+ * back-to-back commands wait for the previous instance to exit before spawning the next. */
+#define OD_QUEUE_LEN 16
+#define OD_QUEUE_MAX_AGE_MS 10000
+#define OD_START_TIMEOUT_MS 3000
+
+typedef enum { OD_IDLE = 0, OD_STARTING, OD_RUNNING } od_state_t;
+
+typedef struct {
+    char id[64];
+    char *json;
+    uint64_t queued_ms;
+} od_job_t;
+
+static pthread_mutex_t s_od_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t s_od_cond;
+static int s_od_cond_inited = 0;
+static int s_od_thread_up = 0;
+static int s_od_stop = 0;
+static pthread_t s_od_thread;
+static od_job_t s_od_queue[OD_QUEUE_LEN];
+static int s_od_head = 0, s_od_count = 0;
+
+static uint64_t od_mono_ms(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (uint64_t)ts.tv_sec * 1000ULL + (uint64_t)ts.tv_nsec / 1000000ULL;
+}
+
+static void od_purge_id(const char *plugin_id) {
+    pthread_mutex_lock(&s_od_lock);
+    int keep = 0;
+    for (int i = 0; i < s_od_count; i++) {
+        int idx = (s_od_head + i) % OD_QUEUE_LEN;
+        if (!plugin_id || strcmp(s_od_queue[idx].id, plugin_id) == 0) {
+            free(s_od_queue[idx].json);
+            s_od_queue[idx].json = NULL;
+        } else {
+            if (keep != i) s_od_queue[(s_od_head + keep) % OD_QUEUE_LEN] = s_od_queue[idx];
+            keep++;
+        }
+    }
+    s_od_count = keep;
+    if (keep == 0) s_od_head = 0;
+    pthread_mutex_unlock(&s_od_lock);
+}
+
+static int od_try_sendto(const char *plugin_id, const char *json) {
+    char sock_path[128];
+    snprintf(sock_path, sizeof(sock_path), "%s/%s.sock", HARMONY_PLUGINS_RUN_DIR, plugin_id);
+    int s = socket(AF_UNIX, SOCK_DGRAM, 0);
+    if (s < 0) return -1;
+    struct sockaddr_un sun;
+    memset(&sun, 0, sizeof(sun));
+    sun.sun_family = AF_UNIX;
+    snprintf(sun.sun_path, sizeof(sun.sun_path), "%s", sock_path);
+    ssize_t sent = sendto(s, json, strlen(json), MSG_DONTWAIT, (struct sockaddr *)&sun, sizeof(sun));
+    close(s);
+    return sent > 0 ? 0 : -1;
+}
+
+static void *od_worker_thread(void *arg) {
+    (void)arg;
+    struct {
+        char id[64];
+        od_state_t state;
+        int need_start;
+        char *json;
+        uint64_t deadline_ms;
+    } slots[MAX_CHILDREN];
+    memset(slots, 0, sizeof(slots));
+
+    for (;;) {
+        uint64_t now = od_mono_ms();
+
+        /* 1. Advance active per-plugin slots (lock-free w.r.t. s_od_lock) */
+        int active = 0;
+        for (int i = 0; i < MAX_CHILDREN; i++) {
+            if (slots[i].state == OD_IDLE) continue;
+            if (slots[i].state == OD_STARTING) {
+                if (slots[i].need_start) {
+                    if (!meta_is_enabled_or_disk(slots[i].id)) {
+                        free(slots[i].json);
+                        slots[i].json = NULL;
+                        slots[i].state = OD_IDLE;
+                        continue;
+                    }
+                    int rc = plugin_mgr_start(slots[i].id);
+                    if (rc == 0) {
+                        slots[i].need_start = 0;
+                    } else if (rc != PLUGIN_ERR_BUSY) {
+                        printf("[-] On-demand plugin '%s' failed to start (%d)\n", slots[i].id, rc);
+                        free(slots[i].json);
+                        slots[i].json = NULL;
+                        slots[i].state = OD_IDLE;
+                        continue;
+                    }
+                }
+                if (!slots[i].need_start && od_try_sendto(slots[i].id, slots[i].json) == 0) {
+                    free(slots[i].json);
+                    slots[i].json = NULL;
+                    slots[i].state = OD_RUNNING;
+                } else if (!slots[i].need_start && !plugin_mgr_is_running(slots[i].id)) {
+                    printf("[-] On-demand plugin '%s' exited before receiving command\n", slots[i].id);
+                    free(slots[i].json);
+                    slots[i].json = NULL;
+                    slots[i].state = OD_IDLE;
+                    continue;
+                } else if (now >= slots[i].deadline_ms) {
+                    printf("[-] On-demand plugin '%s' socket not ready after %d ms: command dropped\n",
+                           slots[i].id, OD_START_TIMEOUT_MS);
+                    free(slots[i].json);
+                    slots[i].json = NULL;
+                    slots[i].state = plugin_mgr_is_running(slots[i].id) ? OD_RUNNING : OD_IDLE;
+                }
+            }
+            if (slots[i].state == OD_RUNNING) {
+                if (!plugin_mgr_is_running(slots[i].id)) {
+                    slots[i].state = OD_IDLE;
+                    continue;
+                }
+            }
+            if (slots[i].state != OD_IDLE) active++;
+        }
+
+        /* 2. Pop up to one ready job from s_od_queue whose plugin_id is currently OD_IDLE */
+        int popped = 0;
+        pthread_mutex_lock(&s_od_lock);
+        if (s_od_stop) {
+            pthread_mutex_unlock(&s_od_lock);
+            break;
+        }
+        /* Drop expired items */
+        int keep = 0;
+        for (int i = 0; i < s_od_count; i++) {
+            int idx = (s_od_head + i) % OD_QUEUE_LEN;
+            if (now > s_od_queue[idx].queued_ms + OD_QUEUE_MAX_AGE_MS) {
+                free(s_od_queue[idx].json);
+                s_od_queue[idx].json = NULL;
+            } else {
+                if (keep != i) s_od_queue[(s_od_head + keep) % OD_QUEUE_LEN] = s_od_queue[idx];
+                keep++;
+            }
+        }
+        s_od_count = keep;
+        if (keep == 0) s_od_head = 0;
+
+        for (int i = 0; i < s_od_count; i++) {
+            int idx = (s_od_head + i) % OD_QUEUE_LEN;
+            int busy_slot = 0, free_slot = -1;
+            for (int k = 0; k < MAX_CHILDREN; k++) {
+                if (slots[k].state != OD_IDLE && strcmp(slots[k].id, s_od_queue[idx].id) == 0) {
+                    busy_slot = 1;
+                    break;
+                }
+                if (slots[k].state == OD_IDLE && free_slot < 0) free_slot = k;
+            }
+            if (busy_slot || free_slot < 0) continue;
+
+            snprintf(slots[free_slot].id, sizeof(slots[free_slot].id), "%s", s_od_queue[idx].id);
+            slots[free_slot].json = s_od_queue[idx].json;
+            slots[free_slot].state = OD_STARTING;
+            slots[free_slot].need_start = 1;
+            slots[free_slot].deadline_ms = now + OD_START_TIMEOUT_MS;
+            /* Remove idx from ring buffer preserving order */
+            for (int m = i; m + 1 < s_od_count; m++) {
+                s_od_queue[(s_od_head + m) % OD_QUEUE_LEN] = s_od_queue[(s_od_head + m + 1) % OD_QUEUE_LEN];
+            }
+            s_od_count--;
+            if (s_od_count == 0) s_od_head = 0;
+            popped = 1;
+            active++;
+            break;
+        }
+        if (popped) {
+            pthread_mutex_unlock(&s_od_lock);
+            continue;
+        }
+        if (active > 0 || s_od_count > 0) {
+            struct timespec dl = mono_deadline(20);
+            pthread_cond_timedwait(&s_od_cond, &s_od_lock, &dl);
+        } else {
+            pthread_cond_wait(&s_od_cond, &s_od_lock);
+        }
+        pthread_mutex_unlock(&s_od_lock);
+    }
+
+    for (int i = 0; i < MAX_CHILDREN; i++) {
+        free(slots[i].json);
+        slots[i].json = NULL;
+    }
+    return NULL;
+}
+
+int plugin_mgr_send_on_demand(const char *plugin_id, const char *json_payload) {
+    if (!is_safe_plugin_id(plugin_id) || !json_payload || !json_payload[0]) return -1;
+    if (!meta_is_enabled_or_disk(plugin_id)) return -1;
+    char *copy = strdup(json_payload);
+    if (!copy) return -1;
+
+    pthread_mutex_lock(&s_od_lock);
+    if (!s_od_thread_up && !s_od_stop) {
+        if (!s_od_cond_inited) {
+            mono_cond_init(&s_od_cond);
+            s_od_cond_inited = 1;
+        }
+        pthread_attr_t attr;
+        pthread_attr_init(&attr);
+        pthread_attr_setstacksize(&attr, 128 * 1024);
+        int err = pthread_create(&s_od_thread, &attr, od_worker_thread, NULL);
+        pthread_attr_destroy(&attr);
+        if (err != 0) {
+            pthread_mutex_unlock(&s_od_lock);
+            free(copy);
+            return -1;
+        }
+        s_od_thread_up = 1;
+    }
+    if (s_od_stop || s_od_count >= OD_QUEUE_LEN) {
+        pthread_mutex_unlock(&s_od_lock);
+        free(copy);
+        if (s_od_count >= OD_QUEUE_LEN) printf("[!] On-demand queue full: '%s' dropped\n", plugin_id);
+        return -1;
+    }
+    int tail = (s_od_head + s_od_count) % OD_QUEUE_LEN;
+    snprintf(s_od_queue[tail].id, sizeof(s_od_queue[tail].id), "%s", plugin_id);
+    s_od_queue[tail].json = copy;
+    s_od_queue[tail].queued_ms = od_mono_ms();
+    s_od_count++;
+    pthread_cond_broadcast(&s_od_cond);
+    pthread_mutex_unlock(&s_od_lock);
+    return 0;
+}
+
+static void od_shutdown(void) {
+    pthread_t th;
+    int join = 0;
+    pthread_mutex_lock(&s_od_lock);
+    s_od_stop = 1;
+    for (int i = 0; i < s_od_count; i++) {
+        int idx = (s_od_head + i) % OD_QUEUE_LEN;
+        free(s_od_queue[idx].json);
+        s_od_queue[idx].json = NULL;
+    }
+    s_od_count = 0;
+    s_od_head = 0;
+    if (s_od_thread_up) {
+        th = s_od_thread;
+        join = 1;
+        pthread_cond_broadcast(&s_od_cond);
+    }
+    pthread_mutex_unlock(&s_od_lock);
+
+    if (join) pthread_join(th, NULL);
+
+    pthread_mutex_lock(&s_od_lock);
+    s_od_thread_up = 0;
+    s_od_stop = 0;
+    if (s_od_cond_inited) {
+        pthread_cond_destroy(&s_od_cond);
+        s_od_cond_inited = 0;
+    }
+    pthread_mutex_unlock(&s_od_lock);
+}
+
 static int do_start(const char *plugin_id);
 static int do_stop(const char *plugin_id);
 
@@ -551,34 +951,21 @@ int plugin_mgr_set_enabled(const char *plugin_id, int enabled) {
     /* busy first: a disable during a restart wrote the marker, answered busy and left the
      * plugin running, then not started after the next boot */
     if (!busy_take(plugin_id)) return PLUGIN_ERR_BUSY;
+    int on_demand = is_plugin_on_demand_disk(plugin_id);
     int rc;
     if (enabled) {
         unlink(dis_path);
-        rc = do_start(plugin_id);
+        meta_set(plugin_id, on_demand, 1);
+        rc = on_demand ? 0 : do_start(plugin_id);
     } else {
         int fd = open(dis_path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
         if (fd >= 0) close(fd);
+        meta_set(plugin_id, on_demand, 0);
+        od_purge_id(plugin_id);
         rc = do_stop(plugin_id);
     }
     busy_drop(plugin_id);
     return rc;
-}
-
-/* The manifest's entrypoint, checked: a relative path inside the plugin directory */
-static int read_entrypoint(const char *plug_dir, char *out, size_t out_sz) {
-    char mpath[300];
-    snprintf(mpath, sizeof(mpath), "%s/manifest.json", plug_dir);
-    size_t flen = 0;
-    char *mtxt = read_file_text_alloc(mpath, 32768, &flen);
-    if (!mtxt) return -1;
-    cJSON *root = cJSON_Parse(mtxt);
-    free(mtxt);
-    if (!root) return -1;
-    const cJSON *j_ep = cJSON_GetObjectItemCaseSensitive(root, "entrypoint");
-    int ok = cJSON_IsString(j_ep) && is_safe_rel_path(j_ep->valuestring);
-    if (ok) snprintf(out, out_sz, "%s", j_ep->valuestring);
-    cJSON_Delete(root);
-    return ok ? 0 : -1;
 }
 
 /* Start and stop with the plugin's busy flag held by the caller */
@@ -603,7 +990,8 @@ static int do_start(const char *plugin_id) {
     mkdir(data_dir, 0700);
 
     char entry[208];
-    if (read_entrypoint(plug_dir, entry, sizeof(entry)) != 0) return -1;
+    int on_demand = 0;
+    if (read_manifest_launch(plug_dir, entry, sizeof(entry), &on_demand) != 0) return -1;
 
     /* Everything the child needs is built here: between fork() and exec() of a threaded
      * process only async-signal-safe calls are allowed (no malloc, no printf, no setenv) */
@@ -621,7 +1009,7 @@ static int do_start(const char *plugin_id) {
     if (!s_env_path || !s_env_ldpath) return -1;
     size_t n_env = 0;
     while (s_base_env && s_base_env[n_env]) n_env++;
-    char **envp = calloc(n_env + 6, sizeof(char *));
+    char **envp = calloc(n_env + 7, sizeof(char *));
     if (!envp) return -1;
     size_t k = 0;
     for (size_t i = 0; i < n_env; i++) envp[k++] = s_base_env[i];
@@ -630,6 +1018,7 @@ static int do_start(const char *plugin_id) {
     envp[k++] = e_id;
     envp[k++] = e_sock;
     envp[k++] = e_data;
+    if (on_demand) envp[k++] = (char *)"HARMONY_ON_DEMAND=1";
     envp[k] = NULL;
     char *argv[] = { exe, sock_path, NULL };
     /* hub_daemon ignores SIGPIPE: a plugin inherited that, and a shell plugin whose pipe
@@ -676,6 +1065,8 @@ static int do_start(const char *plugin_id) {
             snprintf(s_kids[slot].id, sizeof(s_kids[slot].id), "%s", plugin_id);
             s_kids[slot].pid = pid;
             s_kids[slot].started = time(NULL);
+            s_kids[slot].started_mono = mono_s();
+            s_kids[slot].on_demand = on_demand;
         }
     }
     pthread_mutex_unlock(&s_kids_lock);
@@ -898,8 +1289,10 @@ int plugin_mgr_uninstall(const char *plugin_id) {
         return PLUGIN_ERR_BUSY;
     }
 
+    od_purge_id(plugin_id);
     do_stop(plugin_id);
     delete_dir_recursive(plug_dir);
+    meta_remove(plugin_id);
     busy_drop(plugin_id);
 
     /* Its state (pairing keys) and its log go too */
@@ -996,7 +1389,11 @@ static int replace_plugin_dir(const char *plug_id, const char *src_dir, const ch
     } else {
         delete_dir_recursive(old_dir);
     }
-    if (!was_disabled) do_start(plug_id);
+    int on_demand = is_plugin_on_demand_disk(plug_id);
+    if (rc == 0) {
+        meta_set(plug_id, on_demand, !was_disabled);
+    }
+    if (!was_disabled && !on_demand) do_start(plug_id);
     busy_drop(plug_id);
     return rc;
 }
@@ -1049,6 +1446,7 @@ int plugin_mgr_init(void) {
      * copies start meanwhile, as at a watchdog restart. */
     sweep_leftovers(NULL, 0);
     recover_replaced_dirs();
+    meta_refresh_all();
 
     DIR *d = opendir(HARMONY_PLUGINS_DIR);
     if (!d) return 0;
@@ -1057,7 +1455,7 @@ int plugin_mgr_init(void) {
     while ((de = readdir(d)) != NULL) {
         if (de->d_name[0] == '.') continue;
         if (!is_safe_plugin_id(de->d_name)) continue;
-        if (is_plugin_enabled(de->d_name)) {
+        if (is_plugin_enabled(de->d_name) && !is_plugin_on_demand_disk(de->d_name)) {
             plugin_mgr_start(de->d_name);
         }
     }
@@ -1066,6 +1464,7 @@ int plugin_mgr_init(void) {
 }
 
 void plugin_mgr_shutdown(void) {
+    od_shutdown();
     char ids[MAX_CHILDREN][64];
     pid_t pids[MAX_CHILDREN];
     int n = 0;
@@ -1148,15 +1547,38 @@ void plugin_mgr_tick(void) {
     closedir(d);
 }
 
+/* Safety runtime cap for on-demand plugins (overridden in host tests) */
+#ifndef PLUGIN_ON_DEMAND_MAX_RUN_S
+#define PLUGIN_ON_DEMAND_MAX_RUN_S 120
+#endif
+
 void plugin_mgr_watchdog_tick(void) {
     DIR *d = opendir(HARMONY_PLUGINS_DIR);
     if (!d) return;
 
     time_t now = time(NULL);
+    time_t now_mono = mono_s();
     struct dirent *de;
     while ((de = readdir(d)) != NULL) {
         if (de->d_name[0] == '.') continue;
         if (!is_safe_plugin_id(de->d_name)) continue;
+        int on_demand = is_plugin_on_demand_disk(de->d_name);
+        if (on_demand) {
+            int running = plugin_mgr_is_running(de->d_name); /* also reaps exited child */
+            if (running) {
+                time_t started_mono = 0;
+                pthread_mutex_lock(&s_kids_lock);
+                int idx = kid_find_locked(de->d_name);
+                if (idx >= 0) started_mono = s_kids[idx].started_mono;
+                pthread_mutex_unlock(&s_kids_lock);
+                if (started_mono > 0 && now_mono - started_mono >= PLUGIN_ON_DEMAND_MAX_RUN_S) {
+                    printf("[!] On-demand plugin '%s' ran over %d s: stopping\n",
+                           de->d_name, PLUGIN_ON_DEMAND_MAX_RUN_S);
+                    plugin_mgr_stop(de->d_name);
+                }
+            }
+            continue;
+        }
         if (!is_plugin_enabled(de->d_name) || is_stopped_by_request(de->d_name)) continue;
         int slot = wd_slot(de->d_name);
         if (plugin_mgr_is_running(de->d_name)) {
@@ -1219,6 +1641,7 @@ cJSON *plugin_mgr_get_installed_json(void) {
         pid_t pid = running_pid(de->d_name);
         int running = (pid > 0);
         cJSON_AddBoolToObject(p_obj, "running", running);
+        cJSON_AddBoolToObject(p_obj, "on_demand", cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(manifest, "on_demand")));
         cJSON_AddBoolToObject(p_obj, "stopped", is_stopped_by_request(de->d_name));
         cJSON_AddNumberToObject(p_obj, "restarts", wd_restarts(de->d_name));
         if (running) cJSON_AddNumberToObject(p_obj, "pid", (double)pid);
@@ -1321,6 +1744,11 @@ static int validate_manifest(const cJSON *m, const char *src_dir, char *err_msg,
     const cJSON *j_ep = cJSON_GetObjectItemCaseSensitive(m, "entrypoint");
     if (!cJSON_IsString(j_ep) || !is_safe_rel_path(j_ep->valuestring)) {
         if (err_msg) snprintf(err_msg, err_msg_sz, "Manifest missing a valid entrypoint (relative path)");
+        return -1;
+    }
+    const cJSON *j_od = cJSON_GetObjectItemCaseSensitive(m, "on_demand");
+    if (j_od && !cJSON_IsBool(j_od)) {
+        if (err_msg) snprintf(err_msg, err_msg_sz, "Manifest on_demand must be a boolean");
         return -1;
     }
     if (src_dir) {

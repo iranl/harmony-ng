@@ -2106,6 +2106,7 @@ export default {
     "plg_start_failed": "Error al iniciar: {error}",
     "plg_start_pairing": "Iniciar emparejamiento",
     "plg_status_disabled": "Desactivado",
+    "plg_status_on_demand": "Bajo demanda (Inactivo)",
     "plg_status_running": "En ejecución (PID {pid})",
     "plg_status_stopped": "Detenido",
     "plg_stop": "Detener",

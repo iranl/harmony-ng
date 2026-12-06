@@ -339,10 +339,15 @@ int http_api_plugins_handle(int client_fd, const char *method, const char *path,
                 cJSON_AddStringToObject(res_obj, "stage", "waiting");
             }
         } else {
-            /* Ensure plugin daemon is running */
-            if (!plugin_mgr_is_running(id)) {
-                plugin_mgr_start(id);
-                usleep(200000);
+            /* Ensure plugin daemon is running (retry briefly if an on-demand start/stop is finishing) */
+            for (int tries = 0; tries < 30 && !plugin_mgr_is_running(id); tries++) {
+                int rc = plugin_mgr_start(id);
+                if (rc == 0) {
+                    usleep(200000);
+                    break;
+                }
+                if (rc != PLUGIN_ERR_BUSY) break;
+                usleep(100000);
             }
 
             const char *fwd_action = is_pin ? "finish_pair" : "start_pair";
