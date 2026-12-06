@@ -417,6 +417,15 @@ void rf_slot_map_note_pair_success(void) {
     pthread_mutex_unlock(&s_slot_map_lock);
 }
 
+bool rf_slot_map_has_pair_target(void) {
+    pthread_mutex_lock(&s_slot_map_lock);
+    if (s_pair_target && get_monotonic_ms() > s_pair_target_until_ms)
+        s_pair_target = 0;
+    bool has = (s_pair_target != 0);
+    pthread_mutex_unlock(&s_slot_map_lock);
+    return has;
+}
+
 uint8_t rf_slot_map_claim_pipe(uint8_t pipe, bool from_pipe_table) {
     if (pipe < 1 || pipe > MAX_PAIRED_REMOTES) return pipe;
     char text[4 * MAX_PAIRED_REMOTES + 2] = "";

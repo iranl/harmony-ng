@@ -34,7 +34,7 @@
 #include <linux/wait.h>
 
 #define MAX_FRAME	64
-#define QUEUE_LEN	32	/* frames waiting for read */
+#define QUEUE_LEN	128	/* frames waiting for read */
 #define READY_WAIT_MS	1000
 
 #define REMOTE_FRAME	32	/* remote variant: every transfer clocks 32 bytes */

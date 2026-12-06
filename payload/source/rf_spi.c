@@ -197,16 +197,52 @@ void rf_signal_ack(uint8_t seq, uint8_t status, const uint8_t *payload) {
     rf_signal_ack_from(0, seq, status, payload);
 }
 
+void rf_query_fw_version(void) {
+    uint8_t pkt_ver[7] = {0x10, 0xFF, 0x81, 0xF1, 0x01, 0x00, 0x00};
+    rf_write_cmd(pkt_ver, sizeof(pkt_ver));
+}
+
 void query_paired_devices(void) {
     /* per slot: EquadID (0x20 + n), address (0x30 + n), name (0x40 + n); then the Hub's own address */
-    for (int n = 0; n <= MAX_PAIRED_REMOTES; n++) {
-        for (int k = 0; k < 3; k++) {
+    for (int n = 0; n <= MAX_PAIRED_REMOTES && g_running; n++) {
+        for (int k = 0; k < 3 && g_running; k++) {
             uint8_t pipe = (n < MAX_PAIRED_REMOTES) ? (uint8_t)(0x20 + 0x10 * k + n) : 0x03;
             uint8_t q[7] = {0x10, 0xFF, 0x83, 0xB5, pipe, 0x00, 0x00};
             rf_write_cmd(q, sizeof(q));
             usleep(50000);
             if (n == MAX_PAIRED_REMOTES) break;
         }
+    }
+}
+
+static pthread_mutex_t g_paired_query_lock = PTHREAD_MUTEX_INITIALIZER;
+static int g_paired_query_active = 0;
+
+static void *query_paired_devices_worker(void *arg) {
+    (void)arg;
+    query_paired_devices();
+    pthread_mutex_lock(&g_paired_query_lock);
+    g_paired_query_active = 0;
+    pthread_mutex_unlock(&g_paired_query_lock);
+    return NULL;
+}
+
+void rf_request_paired_devices_query(void) {
+    pthread_mutex_lock(&g_paired_query_lock);
+    if (g_paired_query_active) {
+        pthread_mutex_unlock(&g_paired_query_lock);
+        return;
+    }
+    g_paired_query_active = 1;
+    pthread_mutex_unlock(&g_paired_query_lock);
+
+    pthread_t th;
+    if (rf_create_thread(&th, 64 * 1024, query_paired_devices_worker, NULL) == 0) {
+        pthread_detach(th);
+    } else {
+        pthread_mutex_lock(&g_paired_query_lock);
+        g_paired_query_active = 0;
+        pthread_mutex_unlock(&g_paired_query_lock);
     }
 }
 
@@ -239,14 +275,22 @@ static void handle_rf_packet(const uint8_t *raw, size_t len) {
     }
     if (active_slot >= 1 && active_slot <= MAX_PAIRED_REMOTES) {
         paired_remote_t *pr = &g_paired_remotes[active_slot - 1];
-        if (!pr->rf_addr[0] && !pr->rf_addr[1] && !pr->rf_addr[2] && !pr->rf_addr[3]) {
-            static uint32_t s_last_addr_req_ms = 0;
+        bool need_addr = !pr->rf_addr[0] && !pr->rf_addr[1] && !pr->rf_addr[2] && !pr->rf_addr[3];
+        bool need_equad = !pr->equad_id;
+        if (need_addr || need_equad) {
+            static uint32_t s_last_info_req_ms = 0;
             uint32_t now_ms = (uint32_t)get_monotonic_ms();
-            if (now_ms - s_last_addr_req_ms > 2000) {
-                s_last_addr_req_ms = now_ms;
+            if (now_ms - s_last_info_req_ms > 2000) {
+                s_last_info_req_ms = now_ms;
                 uint8_t pipe = rf_slot_to_pipe(active_slot);
-                uint8_t q[7] = {0x10, 0xFF, 0x83, 0xB5, (uint8_t)(0x30 + pipe - 1), 0x00, 0x00};
-                rf_write_cmd(q, sizeof(q));
+                if (need_equad) {
+                    uint8_t q[7] = {0x10, 0xFF, 0x83, 0xB5, (uint8_t)(0x20 + pipe - 1), 0x00, 0x00};
+                    rf_write_cmd(q, sizeof(q));
+                }
+                if (need_addr) {
+                    uint8_t q[7] = {0x10, 0xFF, 0x83, 0xB5, (uint8_t)(0x30 + pipe - 1), 0x00, 0x00};
+                    rf_write_cmd(q, sizeof(q));
+                }
             }
         }
     }
@@ -380,11 +424,16 @@ static void handle_rf_packet(const uint8_t *raw, size_t len) {
             printf("[*] CC2544 Pairing event: code=0x%02X status=0x%02X (pkt: %02X %02X %02X %02X %02X %02X %02X)\n",
                    pair_code, pair_status, pkt[0], pkt[1], pkt[2], pkt[3], pkt[4], pkt[5], pkt[6]);
             if (pair_code == 0x00 && pair_status == 0x00) {
-                printf("[+] CC2544 Pairing SUCCESS! Remote paired to Hub!\n");
-                rf_slot_map_note_pair_success();
-                query_paired_devices();
-                /* the chosen slot stays until the table replies above are read */
-                stop_pairing_after_success();
+                if (g_pairing_mode || rf_slot_map_has_pair_target()) {
+                    printf("[+] CC2544 Pairing SUCCESS! Remote paired to Hub!\n");
+                    rf_slot_map_note_pair_success();
+                    /* Query off rx_worker so 19x50 ms sleeps never stall /dev/rfspi reads */
+                    rf_request_paired_devices_query();
+                    /* the chosen slot stays until the table replies above are read */
+                    stop_pairing_after_success();
+                } else if (g_debug_logging) {
+                    printf("[*] CC2544 Pairing lock closed (no pairing active)\n");
+                }
             } else if (pair_code >= 0x01 && pair_status == 0x00) {
                 printf("[+] CC2544 Pairing lock is OPEN (listening for remotes on slot=%d)...\n", pair_code);
             } else {

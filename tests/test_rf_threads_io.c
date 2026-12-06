@@ -124,12 +124,40 @@ int main(void) {
     CHECK(dt >= 0 && dt < 1000, "a status request during an icon transfer waited %ld ms", dt);
     sleep(3); /* let the transfer give up */
 
+    /* 2b. Startup close-lock 4A (00 00) without active pairing must not query paired devices
+     * or stall rx_worker; FW version reply still sets g_fw_version; active pairing queries
+     * asynchronously without blocking rx_worker. */
+    while (recv(sv[1], drain, sizeof(drain), MSG_DONTWAIT) > 0) {}
+    pthread_t rx_ok;
+    pthread_create(&rx_ok, NULL, rx_thread, NULL);
+    g_pairing_mode = false;
+    uint8_t pkt_4a[7] = {0x10, 0xFF, 0x4A, 0x00, 0x00, 0x00, 0x00};
+    uint8_t pkt_fw[7] = {0x10, 0xFF, 0x81, 0xF1, 0x01, 0x27, 0x00};
+    if (write(sv[1], pkt_4a, sizeof(pkt_4a)) != sizeof(pkt_4a)) return 1;
+    if (write(sv[1], pkt_fw, sizeof(pkt_fw)) != sizeof(pkt_fw)) return 1;
+    for (int i = 0; i < 40 && g_fw_version == 0; i++) usleep(25000);
+    CHECK(g_fw_version == 0x27, "FW version reply after idle 4A set g_fw_version=0x%02X (expected 0x27)", g_fw_version);
+    usleep(100000);
+    int spurious_q = 0;
+    while (recv(sv[1], drain, sizeof(drain), MSG_DONTWAIT) > 0) spurious_q++;
+    CHECK(spurious_q == 0, "idle 4A sent %d unexpected SPI command(s)", spurious_q);
+
+    g_fw_version = 0;
+    g_pairing_mode = true;
+    if (write(sv[1], pkt_4a, sizeof(pkt_4a)) != sizeof(pkt_4a)) return 1;
+    if (write(sv[1], pkt_fw, sizeof(pkt_fw)) != sizeof(pkt_fw)) return 1;
+    uint64_t t_start = now_ms();
+    for (int i = 0; i < 20 && g_fw_version == 0; i++) usleep(25000);
+    long rx_dt = (long)(now_ms() - t_start);
+    CHECK(g_fw_version == 0x27 && rx_dt < 400, "active pairing 4A blocked rx_worker (%ld ms, fw=0x%02X)", rx_dt, g_fw_version);
+
     /* 3. A /dev/rfspi whose every read fails stops hub_rf (its supervisor restarts it) */
     int bad = open("/dev/null", O_WRONLY); /* read() fails with EBADF */
     g_rf_fd = bad;
-    pthread_t rx;
-    pthread_create(&rx, NULL, rx_thread, NULL);
-    pthread_detach(rx);
+    pthread_detach(rx_ok);
+    shutdown(sv[0], SHUT_RDWR);
+    close(sv[1]);
+    close(sv[0]);
     for (int i = 0; i < 100 && !s_rx_returned; i++) usleep(100000);
     CHECK(s_rx_returned && g_rf_read_failed && !g_running,
           "the receive thread kept running on a device that fails every read (returned: %s)", s_rx_returned ? "yes" : "no");

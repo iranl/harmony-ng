@@ -216,6 +216,8 @@ int rf_slot_map_follow_file(void);
  * the pipes that hold a remote are noted; a second request in the same window only changes
  * the slot. */
 void rf_slot_map_set_pair_target(uint8_t slot, bool new_window);
+/* True while a pairing into a chosen slot is still pending (before its timeout) */
+bool rf_slot_map_has_pair_target(void);
 /* A pipe-table reply: whether the pipe holds a remote (EquadID), or an unpair emptied it */
 void rf_slot_map_note_table(uint8_t pipe, bool has_remote);
 /* The CC2544 reported a completed pairing: the chosen slot is kept 15 s more for the pipe-table
