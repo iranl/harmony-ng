@@ -15,6 +15,7 @@ import json
 import os
 import socket
 import sys
+import threading
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -146,6 +147,26 @@ def close_code(c):
     except (ConnectionError, OSError):
         return 0
     return None
+
+
+def listen_frames(c, timeout=1.0):
+    """Reads without sending: (number of text frames, close code) within timeout; the close code
+    is None when no close frame came, 0 when the socket ended without one."""
+    texts = 0
+    deadline = time.time() + timeout
+    try:
+        while time.time() < deadline:
+            fr = c.recv_frame(deadline - time.time())
+            if fr is None:
+                return texts, None
+            op, data = fr
+            if op == 0x1:
+                texts += 1
+            elif op == 0x8:
+                return texts, (int.from_bytes(data[:2], "big") if len(data) >= 2 else 0)
+    except (ConnectionError, OSError):
+        return texts, 0
+    return texts, None
 
 
 def listen_close_code(c, timeout=1.0):
@@ -332,6 +353,34 @@ def main():
         time.sleep(3.0)
         check(closed(c), "token socket of an account removed from the file is closed within the check period")
         check(works(other), "a socket of another account keeps working")
+
+    print("[-] 11 credential ended while the upgrade is under way (test build waits 500 ms in it)")
+    PORT = 8961
+    with HubHarness(port=PORT, host=HOST, env={"HARMONY_TEST_WS_UPGRADE_DELAY_MS": "500"},
+                    extra_config_files={"users.json": USERS}):
+        s11 = login("admin", "secret123")
+        res = {}
+
+        def upgrade():
+            try:
+                res["c"] = WsClient(HOST, PORT, "/ws?token=%s" % s11, timeout=3.0)
+            except (WsHandshakeError, OSError) as e:
+                res["e"] = e
+
+        th = threading.Thread(target=upgrade)
+        th.start()
+        time.sleep(0.15)  # inside the wait: the role was given, the client is not registered yet
+        st, _ = call("POST", "/api/auth/logout", None, bearer(s11))
+        check(st == 200, "logout during the upgrade (%s)" % st)
+        th.join(5.0)
+        c = res.get("c")
+        check(c is not None, "the upgrade was answered (the check had passed)", str(res.get("e")))
+        if c is not None:
+            texts, code = listen_frames(c, 1.5)
+            check(texts == 0, "no snapshot and no event for it (%d text frame(s))" % texts)
+            check(code == 1008, "it is closed with 1008 right after the registration (%s)" % code)
+        ok = open_ws(login("admin", "secret123"))
+        check(works(ok), "an upgrade whose credential stays valid works")
 
     print("\n%s" % ("%d check(s) failed" % failed if failed else "all WebSocket session end checks passed"))
     return 1 if failed else 0

@@ -687,6 +687,14 @@ void http_handle_client(int client_fd) {
             unsigned int auth_gen = http_auth_generation();
             enum http_role ws_role = http_auth_check_ws_upgrade(init_buf, ws_ip, ws_user, sizeof(ws_user),
                                                                 ws_cred, sizeof(ws_cred));
+#ifdef TEST_HARNESS
+            /* test build: a wait between the check and the registration, so that a test can end
+             * the credential inside it (test_ws_session_end.py) */
+            {
+                const char *d = getenv("HARMONY_TEST_WS_UPGRADE_DELAY_MS");
+                if (d && atoi(d) > 0) usleep((useconds_t)atoi(d) * 1000);
+            }
+#endif
             if (ws_role == ROLE_NONE) {
                 http_auth_send_challenge(client_fd, ws_ip); /* 401, closes the socket */
                 free(init_buf);

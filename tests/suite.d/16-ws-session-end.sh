@@ -9,3 +9,5 @@ AUTH_RECHECK_DIR="$(mktemp -d /tmp/hng_auth_recheck.XXXXXX)"
 HARMONY_MOCK_DIR="$AUTH_RECHECK_DIR" LD_PRELOAD="$BUILD_DIR/libmock_hardware.so" "$BUILD_DIR/test_http_auth_recheck" \
     || { rm -rf "$AUTH_RECHECK_DIR"; exit 1; }
 rm -rf "$AUTH_RECHECK_DIR"
+# ws_server.c recheck on socket pairs: generation per client, close 1008, roles only lowered, a late upgrade waits for a check
+build_test -Wall -Wextra -O2 -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_ws_recheck_clients" "$SCRIPT_DIR/test_ws_recheck_clients.c" "$REPO_ROOT/payload/source/ws_server.c" -lpthread && "$BUILD_DIR/test_ws_recheck_clients"

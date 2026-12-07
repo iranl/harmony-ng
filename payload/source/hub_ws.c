@@ -132,21 +132,25 @@ static int recheck_period(void) {
 /* A WebSocket is authenticated once, at the upgrade: close the ones whose credential ended
  * since (logout, token deleted, account deleted, demoted or given a new password, authentication
  * turned on). Cheap when nothing changed: one look at each client's generation. */
-static void ws_auth_recheck(void) {
+static unsigned int ws_auth_recheck(void) {
     static time_t next_full;
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
     int force = ts.tv_sec >= next_full;
     if (force) next_full = ts.tv_sec + recheck_period();
-    int closed = ws_recheck_clients(http_auth_generation(), force, http_auth_credential_roles);
+    unsigned int gen = http_auth_generation();
+    int closed = ws_recheck_clients(gen, force, http_auth_credential_roles);
     if (closed > 0) HUB_LOG_INFO("WS: closed %d client(s) whose credential ended", closed);
+    return gen;
 }
 
 void hub_ws_tick(void) {
-    /* before the snapshot: a client whose credential ended during its upgrade gets none */
-    ws_auth_recheck();
+    /* before the snapshot: a client whose credential ended during its upgrade gets none. One that
+     * upgrades after this check (its credential checked against an older generation) waits for
+     * the next one. */
+    unsigned int gen = ws_auth_recheck();
     int fds[WS_MAX_CLIENTS];
-    int n = ws_take_pending_clients(fds, WS_MAX_CLIENTS);
+    int n = ws_take_pending_clients(fds, WS_MAX_CLIENTS, gen);
     for (int i = 0; i < n; i++) send_snapshot(fds[i], 0);
 }
 

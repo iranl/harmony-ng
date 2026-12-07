@@ -79,8 +79,10 @@ int ws_read_frame(int client_fd, char *out_buf, size_t max_len, int *out_opcode)
 /* Retrieve active client socket descriptors for event loop polling */
 int ws_get_clients(int *out_fds, size_t max_count);
 /* Clients that upgraded since the last call and have not received their snapshot yet: they are
- * excluded from broadcasts until taken here (main loop). Returns the count. */
-int ws_take_pending_clients(int *out_fds, size_t max_count);
+ * excluded from broadcasts until taken here (main loop). A client with a credential that was not
+ * checked against auth_gen (the generation of the last ws_recheck_clients() pass) is left pending
+ * until a pass checked it. Returns the count. */
+int ws_take_pending_clients(int *out_fds, size_t max_count, unsigned int auth_gen);
 /* Legacy (Logitech protocol, port 8088) clients share the table but never receive the 8089
  * broadcasts; hbus_server.c talks to them. */
 int ws_is_client_legacy(int client_fd);

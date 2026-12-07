@@ -574,12 +574,15 @@ void ws_sha1(const uint8_t *data, size_t len, uint8_t digest[20]) {
     sha1_final(digest, &ctx);
 }
 
-int ws_take_pending_clients(int *out_fds, size_t max_count) {
+int ws_take_pending_clients(int *out_fds, size_t max_count, unsigned int auth_gen) {
     if (!out_fds || max_count == 0) return 0;
     size_t count = 0;
     pthread_mutex_lock(&g_clients_lock);
     for (size_t i = 0; i < WS_MAX_CLIENTS && count < max_count; i++) {
         if (g_clients[i] >= 0 && g_client_pending[i]) {
+            /* upgraded after the last check against auth_gen, with a credential checked against
+             * an older one: it stays pending (no snapshot, no broadcast) until the next check */
+            if (g_client_checked[i] && g_client_auth_gen[i] != auth_gen) continue;
             g_client_pending[i] = 0;
             out_fds[count++] = g_clients[i];
         }
