@@ -3783,13 +3783,15 @@ in the request line:
   a close frame with code `1008` when nothing else is still waiting to be sent to the client, when:
   - its session ends: logout (`POST /api/auth/logout`), the session ran out (24 h after the login,
     not extended by use), it was replaced by newer logins (11.2), its account was deleted, renamed
-    or given a new password or another role, or authentication was turned on or off;
+    or given a new password or another role, or authentication was turned on (turning it off ends
+    the sessions too, but closes no connection, see below);
   - its access token ends: the token deleted, its account deleted or renamed (also the admin
     renamed with `POST /api/system-action` `auth`), or the token file moved aside
     (`POST /api/auth/tokens-reset`);
   - its password (Basic) ends: the account deleted or given a new password;
-  - accounts are replaced by an import (`POST /import`): every session ends, and the access token
-    and Basic connections of an account that is gone or has a new password end;
+  - accounts are replaced by an import (`POST /import`): every session ends, the access token and
+    Basic connections of an account that is gone end, and the Basic connections of an account
+    whose password changed;
   - authentication is turned on for a connection opened while it was off without a valid access
     token or password (a session made while authentication is off counts as none: any name and
     password give one). A connection opened while it was off with a valid access token (in

@@ -129,9 +129,9 @@ paths:
         with close code 1008 (policy violation), when the credential it was opened with ends:
         logout, session expired or replaced by newer logins, token deleted, account deleted,
         renamed or given a new password (sessions and Basic passwords; access tokens survive a
-        new password), accounts replaced by an import, authentication turned on for a socket
-        opened while it was off without a valid credential; also when the account files change
-        outside the API. Loopback and port 8088 sockets are not closed this way. See docs/API.md
+        new password), accounts removed or given a new password by an import (every session
+        ends then), authentication turned on for a socket opened while it was off without a
+        valid credential; also when the account files change outside the API. Loopback and port 8088 sockets are not closed this way. See docs/API.md
         section 11.4.
         Pushed messages (type, seq, ts): activity_state, activity_progress, config_changed,
         bt_status, rf_status, mqtt_status, button, ir_received, ir_capture; see docs/API.md
