@@ -124,7 +124,15 @@ paths:
         a request on any path that carries `Upgrade: websocket`, not only `/ws`.
         With authentication enabled the upgrade needs a PAT or session token, as
         `Authorization: Bearer <token>` or `?token=<token>` in the request line (401 otherwise;
-        loopback callers are exempt). The token's role applies to the actions sent on the socket.
+        loopback callers are exempt). The token's role applies to the actions sent on the socket
+        (lowered in place when the account is demoted, never raised). The Hub closes the socket,
+        with close code 1008 (policy violation), when the credential it was opened with ends:
+        logout, session expired or replaced by newer logins, token deleted, account deleted,
+        renamed or given a new password (sessions and Basic passwords; access tokens survive a
+        new password), accounts replaced by an import, authentication turned on for a socket
+        opened while it was off without a valid credential; also when the account files change
+        outside the API. Loopback and port 8088 sockets are not closed this way. See docs/API.md
+        section 11.4.
         Pushed messages (type, seq, ts): activity_state, activity_progress, config_changed,
         bt_status, rf_status, mqtt_status, button, ir_received, ir_capture; see docs/API.md
         section 10.
@@ -727,7 +735,8 @@ paths:
       tags:
         - Authentication & Users
       summary: Session Logout
-      description: Invalidates active Bearer session token.
+      description: Invalidates active Bearer session token. WebSockets opened with it are closed
+        (close code 1008).
       security:
         - bearerAuth: []
       responses:

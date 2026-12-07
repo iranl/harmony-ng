@@ -3705,10 +3705,14 @@ curl -u admin:secret123 http://192.168.1.1:8089/api/status
 Recommended for SPAs, WebUI, and Mobile Apps. The login is a plain JSON request with `username`
 and `password`, not an RFC 6749 token endpoint (there are no grant types); the token it returns is
 used as an RFC 6750 Bearer token. A session lasts 24 hours (`expires_in`). The Hub keeps at most
-32 sessions: one more replaces the session used least recently. A wrong name or password answers
+32 sessions: one more replaces the session used least recently (a REST request with it, or a text
+frame on a WebSocket opened with it, counts as use). A session also ends when its account is
+deleted, renamed or given a new password or another role, through the API or outside it
+(`hub_user.sh`, an edited `users.json`). A wrong name or password answers
 `401` `{"ok": false, "error": "Invalid username or password"}`; while the address is locked after
 failed logins (11.1) the answer is `429` with `retry_after`, the seconds to wait. While
-authentication is off the login gives an admin session for any name and password.
+authentication is off the login gives an admin session for any name and password; such a session
+ends when authentication is turned on (also from the shell).
 
 ```bash
 # 1. Acquire Bearer token
@@ -3775,16 +3779,39 @@ in the request line:
   `bt_key`, `bt_text`, `bt_mouse` = their endpoints). A refused action is answered with
   `{"type": "ack", "action": ..., "ok": false, "code": 403, "error": "Forbidden: Admin access required"}`
   (with the request's `msgId`).
-- The connection lasts only as long as its credential. When it ends (logout, session expired or
-  replaced by newer logins, token deleted, account deleted or given a new password, a session of an
-  account whose role changed, authentication turned on for a connection opened while it was off)
-  the Hub closes the connection, with a close frame with code `1008` when nothing else is still
-  waiting to be sent to the client; a command sent after the REST call that ended the credential
-  is not run. An expired session (24 h after the login, not extended by use) and accounts changed
-  outside the Hub's API (`hub_user.sh`) are seen within a minute. A token whose account was
-  demoted keeps the connection with the `user` role, as over REST, until it reconnects (also when
-  the account is promoted again). Turning authentication off closes nothing and raises no role:
-  reconnect to get `admin`. Callers on `127.0.0.1` are never closed this way.
+- The connection lasts only as long as the credential it was opened with. The Hub closes it, with
+  a close frame with code `1008` when nothing else is still waiting to be sent to the client, when:
+  - its session ends: logout (`POST /api/auth/logout`), the session ran out (24 h after the login,
+    not extended by use), it was replaced by newer logins (11.2), its account was deleted, renamed
+    or given a new password or another role, or authentication was turned on or off;
+  - its access token ends: the token deleted, its account deleted or renamed (also the admin
+    renamed with `POST /api/system-action` `auth`), or the token file moved aside
+    (`POST /api/auth/tokens-reset`);
+  - its password (Basic) ends: the account deleted or given a new password;
+  - accounts are replaced by an import (`POST /import`): every session ends, and the access token
+    and Basic connections of an account that is gone or has a new password end;
+  - authentication is turned on for a connection opened while it was off without a valid access
+    token or password (a session made while authentication is off counts as none: any name and
+    password give one). A connection opened while it was off with a valid access token (in
+    `?token=` or `Authorization`) or a valid Basic password stays and gets that credential's role.
+- A new password ends the account's sessions and its Basic connections, not its access tokens:
+  their connections stay, as the tokens stay valid over REST.
+- When the account of an access token or of a Basic connection is demoted, the connection stays
+  with the `user` role, as over REST. A role is never raised on an open connection (the account
+  promoted again, authentication turned off): reconnect to get it. Turning authentication off
+  closes nothing.
+- A command sent after the REST call that ended the credential is not run. A session that ran out
+  ends at the next frame on its connection; a connection that only listens is closed by the check
+  of every connection once a minute.
+- Changes made outside the Hub's API (`hub_user.sh`, a hand edit or a copy of `users.json`,
+  `webui_auth.conf` or `tokens.json`) count as if made through it: the Hub notices them at the
+  next request or main-loop pass, closes the connections they end at once, and refuses the
+  sessions they end over REST too (a session made while authentication was off no longer works
+  once `hub_user.sh enable-auth` turned it on, a session of an account given a new password with
+  `hub_user.sh set-admin` ends).
+- A frame on a connection opened with a session counts as use of that session (11.2).
+- Callers on `127.0.0.1` or `::1`, and connections on port 8088 (Logitech protocol), are never
+  closed this way. The log says which kind of credential of a closed connection ended.
 - Both web UIs pass their session token as `?token=` when they open the WebSocket.
 - Capability flag: `ws_auth`.
 
