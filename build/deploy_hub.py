@@ -757,6 +757,24 @@ class HubDeployer:
                               "system as it is: --skip-kernel-check.", file=sys.stderr)
                         return False
 
+        # The programs' platform against the Hub's root file system (/rom: the 6.18 root's own
+        # mark, none before the time64 platform: v4). On another one init.sh would start nothing.
+        if not self.webui_only:
+            rom = self.run_ssh("cat /rom/etc/harmony/platform 2>/dev/null")
+            rom_platform = ((getattr(rom, "stdout", "") or "").strip() if getattr(rom, "returncode", 1) == 0
+                            else "") or "v4"
+            if rom_platform != DEPLOY_PLATFORM:
+                msg = (f"The Hub's root file system is for platform {rom_platform}, these programs are for "
+                       f"{DEPLOY_PLATFORM}: their C library differs and the Hub would start no Harmony-NG "
+                       "service (init.sh).")
+                if self.dry_run:
+                    print(f"    [dry-run] {msg}")
+                else:
+                    print(f"[-] {msg} Nothing was changed. Deploy a build for {rom_platform}, or write this "
+                          "build's system images first (tools/install_kernel6.py --files build/output/kernel6).",
+                          file=sys.stderr)
+                    return False
+
         # If stock BusyBox lacks df, stage local BusyBox in RAM (/tmp)
         # so free space checks and tools work before /cache/bin/busybox is deployed.
         has_df = self.run_ssh("test -x /cache/bin/busybox && /cache/bin/busybox df -k / >/dev/null 2>&1 || type df >/dev/null 2>&1")

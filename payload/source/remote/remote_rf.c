@@ -517,6 +517,12 @@ void send_unit_id_rf(void) {
     printf("[*] Sent unit id over RF: %.*s (skin 0x%02X)\n", (int)n, g_remote_unit_id, g_remote_skin_id);
 }
 
+/* A kernel release (uname -r) with the 64-bit time system calls: 5 or newer (the stock remote runs
+ * 2.6.37, the Linux 6.18 system 6.18) */
+bool rf_kernel_has_time64(const char *release) {
+    return release && atoi(release) >= 5;
+}
+
 void send_version_report_rf(void) {
     if (g_rf_fd < 0) return;
     rf_frame_t f;
@@ -535,7 +541,7 @@ void send_version_report_rf(void) {
      * kernel cannot run one). From the running kernel, not the build: a remote back on stock
      * never claims it. */
     struct utsname un;
-    if (uname(&un) == 0 && atoi(un.release) >= 5) payload[5] |= (uint8_t)(RF_CAP_TIME64_KERNEL >> 8);
+    if (uname(&un) == 0 && rf_kernel_has_time64(un.release)) payload[5] |= (uint8_t)(RF_CAP_TIME64_KERNEL >> 8);
     rf_build_frame(&f, g_remote_slot, RF_MSG_VERSION_REPORT, ++g_tx_seq, 0, payload, 6);
     rf_send_frame(&f);
     printf("[*] Sent 24h version report over RF: v%u.%u.%u (cfg=%u)\n", maj, min, pat, g_config_version);

@@ -88,6 +88,7 @@ class DeployHubKernelFreshnessCheck(unittest.TestCase):
         self.hub_k_sha = self.k_sha
         self.hub_r_sha = self.r_sha
         self.hub_marked = False
+        self.rom_platform = ""
 
         def fake_ssh(cmd: str) -> subprocess.CompletedProcess[str]:
             self.ssh_cmds.append(cmd)
@@ -98,6 +99,9 @@ class DeployHubKernelFreshnessCheck(unittest.TestCase):
             if "sha256sum" in cmd:
                 out = ("mark\n" if self.hub_marked else "") + f"{self.hub_k_sha}  -\n{self.hub_r_sha}  -\n"
                 return subprocess.CompletedProcess(cmd, 0, out, "")
+            if cmd.startswith("cat /rom/etc/harmony/platform"):
+                return subprocess.CompletedProcess(cmd, 0 if self.rom_platform else 1,
+                                                   self.rom_platform and self.rom_platform + "\n", "")
             if cmd.startswith("pidof"):
                 return subprocess.CompletedProcess(cmd, 0, "101 102\n", "")
             return subprocess.CompletedProcess(cmd, 0, "", "")
@@ -225,6 +229,37 @@ class DeployHubKernelFreshnessCheck(unittest.TestCase):
         ok, out = self.run_deploy(d)
         self.assertTrue(ok)
         self.assertIn("[dry-run] The Hub's 6.18 system differs", out)
+
+
+    def test_root_of_another_platform_refused(self):
+        """A Hub that crossed to v4-time64: v4 programs would make init.sh start nothing"""
+        d = self.make_deployer(release="6.18.65-harmony", skip_kernel_check=True)
+        self.rom_platform = "v4-time64"
+        ok, out = self.run_deploy(d)
+        self.assertFalse(ok)
+        self.assertIn(f"root file system is for platform v4-time64, these programs are for {deploy_hub.DEPLOY_PLATFORM}", out)
+        self.assertIn("Nothing was changed", out)
+        self.assertFalse(any("init.sh" in c or "harmony/platform" in c and "echo" in c for c in self.ssh_cmds), self.ssh_cmds)
+
+    def test_root_of_the_same_platform_deploys(self):
+        d = self.make_deployer(release="6.18.65-harmony")
+        self.rom_platform = deploy_hub.DEPLOY_PLATFORM
+        ok, out = self.run_deploy(d)
+        self.assertTrue(ok, out)
+        self.assertNotIn("for platform", out)
+
+    def test_root_of_another_platform_dry_run_reports(self):
+        d = self.make_deployer(release="6.18.65-harmony", dry_run=True)
+        self.rom_platform = "v4-time64"
+        ok, out = self.run_deploy(d)
+        self.assertTrue(ok)
+        self.assertIn("[dry-run] The Hub's root file system is for platform v4-time64", out)
+
+    def test_web_ui_only_deploys_on_any_platform(self):
+        d = self.make_deployer(release="6.18.65-harmony", webui_only=True)
+        self.rom_platform = "v4-time64"
+        ok, out = self.run_deploy(d)
+        self.assertNotIn("for platform", out)
 
 
 class DeployHubImageFolders(unittest.TestCase):

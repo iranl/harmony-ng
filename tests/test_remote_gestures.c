@@ -321,6 +321,12 @@ int main(void) {
     bool new_kernel = uname(&un) == 0 && atoi(un.release) >= 5;
     CHECK(caps_hi >= 0 && (((caps_hi << 8) & RF_CAP_TIME64_KERNEL) != 0) == new_kernel,
           "RF_CAP_TIME64_KERNEL follows the running kernel's release");
+    /* the release rule itself, on both sides of it */
+    CHECK(!rf_kernel_has_time64("2.6.37"), "stock 2.6.37: no 64-bit time calls");
+    CHECK(!rf_kernel_has_time64("4.19.0"), "release 4: none");
+    CHECK(rf_kernel_has_time64("5.1.0"), "release 5 has them");
+    CHECK(rf_kernel_has_time64("6.18.65-harmony"), "the Linux 6.18 system has them");
+    CHECK(!rf_kernel_has_time64("") && !rf_kernel_has_time64(NULL), "no release: not claimed");
 
     printf("%s: %d failure(s)\n", s_failures ? "FAIL" : "PASS", s_failures);
     return s_failures ? 1 : 0;

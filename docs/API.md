@@ -779,7 +779,9 @@ restart after one. The same as the command-channel action `update_channel` (10.6
 unchanged (`.github/workflows/release-promote.yml`: branch `ota4` with the `VERSION_V4` pointer on
 `ota` for a v4 release, `ota` for a v3 one), unless the stable branch holds the same or
 a newer release. Back on stable after installing a newer pre-release, the Hub stays on it (nothing older
-is offered) until a full release passes it.
+is offered) until a full release passes it. The 64-bit time platform has branches of its own
+(`ota4-time64`, `ota-beta-time64`): a Hub on that platform reads `ota4` and `ota-beta` as those, and
+a v4 Hub moves to them once, by the crossing (2.5).
 
 ### 2.3 Apply Update
 #### `POST /api/update-apply`
@@ -790,6 +792,10 @@ Executes `/data/harmony/update.sh` in the background and restarts services.
   `update-check`. `repo` chooses the server the new firmware is downloaded from, so like every
   route that changes the Hub this one is for admins once authentication is on (11.5). With
   authentication off (the default after install) any client on the LAN may call it.
+- **Platform**: the signed manifest's `"platform"` (none: `v4`) must be the one of the Hub's root
+  file system (`/rom/etc/harmony/platform`, none: `v4`). The one exception is the crossing from `v4`
+  to `v4-time64` (2.5): a Hub package that also carries the Linux 6.18 kernel and root file system.
+  Anything else is refused with nothing changed.
 - **Signed releases only**: the update source (the official `ota4` branch, or `repo`) must publish `manifest.json` and `manifest.json.sig`, the Ed25519 signature of the manifest by a release key built into the Hub firmware (`payload/source/ota_keys.h`). `update.sh` checks the signature with `hub_util ota-verify`, takes the version from the signed manifest, and installs a file only when its SHA-256 matches the manifest. Without a valid signature nothing is changed, whatever server `repo` names. Downloads use `hub_fetch`, which checks the server certificate against the CA bundle (`/data/harmony/cacert.pem`); a Hub without `hub_fetch` (the first update from an older release) or without the bundle falls back to BusyBox `wget`, which checks no certificate. The signature check does not depend on TLS either way. When the certificate check fails, a file the signature covers (the manifest, its signature, the package and the files checked against the manifest) is fetched again without it and without the token of a private source, and the signature decides; the version check (`VERSION` files, the GitHub release list) is not fetched that way, since nothing signs it, and fails instead.
 - **Services restart, no reboot**: once every file is installed, `update.sh` restarts the Hub services with `init.sh restart`, as `build/deploy_hub.py` does by default. An update has no kernel modules. The restart starts the network monitor again from the new `network_monitor.sh`, and leaves Wi-Fi, DHCP and the USB port as they are. Waiting for the next boot: a new `rcS.local`, the running SSH server (it keeps its old binary), the network boot itself (`network_manager.sh boot`: the USB port probe, the USB port mode chosen at boot, the start of Ethernet over USB). `update.sh` removes what a reboot used to clear and the new daemon would reuse: the icons extracted from the old `icons.tar.gz` (`/tmp/www/assets/icons`) and a remote image kept for a resume (`/tmp/remote_ui.ota.gz`, `/tmp/remote_manifest.json*`). Without an executable `init.sh` it reboots the Hub (`safe_reboot.sh`) instead.
 - **Not during an activity switch**: the update ends with a services restart, which must not cut an activity switch in the middle. While a switch runs, a request is queued behind it, or the steps after the switch point are still being sent, the request is refused with **`409 Conflict`** and starts nothing:
@@ -827,7 +833,8 @@ Untested builds a maintainer publishes for testing (`docs/DEV_BUILDS.md`): the n
 - **Signature**: a development build is signed with a development key (`OTA_DEV_PUBKEYS` in
   `payload/source/ota_keys.h`, never a release key). The Hub accepts it only on the channel its
   signed manifest names (`"dev": {"channel": "pr:317", ...}`, compared byte for byte) and only for
-  its own system (`"platform": "v4"`). A release-signed manifest installs on every channel. A
+  its own system (`"platform": "v4"`), or for the crossing to `v4-time64` with its system images
+  (2.5). A release-signed manifest installs on every channel. A
   firmware with no development key refuses every development build, and the routes refuse the
   development channels (`400`). The same decision covers the remote image (`hub_rf`).
 - **Versions**: `x.y.z.N`: `x.y.z` is the release `main` was at when the build was made, `N` the
@@ -867,6 +874,48 @@ The published development builds for this Hub's system (admin; `403` while authe
   64 entries. `502` when the list cannot be fetched or is not valid.
 
 ---
+
+### 2.5 The 64-bit time platform (v4-time64) and the crossing
+From 4.1.0 Harmony-NG is built with uClibc-ng 1.0.59 and a 64-bit `time_t` (platform
+`v4-time64`), the 4.0 releases with uClibc-ng 1.0.24 (platform `v4`). The two are not compatible
+(an ABI break): a program of one does not run on the other's C library, which is in the root file
+system. So programs, root file system and remote image change together, once, by the crossing.
+- **Platform marks**: `/rom/etc/harmony/platform`, in the root file system image (none: `v4`), is
+  the platform of the running system; `/data/harmony/platform` the one of the programs in
+  `/data/harmony` (written by every update and by `deploy_hub.py`; none: `v4`). When they differ,
+  `init.sh` starts no Harmony-NG service: its log (`/tmp/harmony-init.log`) and the kernel log
+  (`dmesg`) say "no Hub service started" with both platforms, and the network and SSH stay up. Way out: run the update again over SSH
+  (`sh /data/harmony/update.sh apply`; the `hub_util` of the transition release checks signatures
+  on both C libraries), or deploy a build of the root file system's platform (`deploy_hub.py`
+  refuses a build of another platform and says so).
+- **Branches**: the `v4-time64` releases are on `ota4-time64` and `ota-beta-time64`. The v4
+  branches `ota4` and `ota-beta` name the newest release there in `VERSION_TIME64`. A 4.0.0 Hub
+  never reads it (its `hub_util` would refuse such a release anyway).
+- **Who crosses**: a Hub with the transition release (a 4.0 release, still `v4`) on the stable or
+  beta channel, on the Linux 6.18 system with one data partition, that runs the newest release of
+  its v4 branch. Its update check follows `VERSION_TIME64` when that is newer (on beta the newer of
+  both branches' pointers). A Hub on an older v4 release installs the newest v4 release first, so
+  a fix of the crossing code reaches every Hub before it crosses. Development channels and other
+  sources never cross by themselves.
+- **The crossing** (`update.sh apply`): the signed manifest must be `"platform": "v4-time64"` and
+  list `hub_ota.tar.gz`, `kernel6/harmony-hub-flash.uImage` and `kernel6/harmony-hub-rootfs.sqfs`
+  (`hub_util ota-verify`). The scripts, the CA bundle, the web UI and the icons are installed as
+  usual; the programs and libraries go to `/cache/kernel6/stage` instead (beside a stage that is
+  still pending, swapped with the root file system image), its `platform` mark written last. The
+  old `hub_util` writes the kernel; at the next boot the kernel writes the new root file system,
+  and its `rc.sh` moves the staged programs into `/data/harmony` and writes
+  `/data/harmony/platform`. The flash holds the programs twice until then: about 0.75 MB more room
+  than an update of the same platform.
+- **When it fails**: a failed kernel write, a kill or a package that cannot be installed drops the
+  stage; the old programs stay, with the new scripts and web UI (so every later release's scripts
+  and web UI must work with the transition release's programs). A root file system that does not
+  boot (`rootfs.sqfs.failed`) leaves the old one: its `rc.sh` drops the stage and puts back the
+  old version (`VERSION`, `remote_ui.version`, `/etc/harmony_version`, `installed_build`), so the
+  update is offered again. A rescue boot (data on a missing USB stick) leaves the stage for the
+  boot with the stick.
+- **Remotes**: a `v4-time64` remote image needs the remote's Linux 6.18 system. The remote reports
+  it in its version report (`RF_CAP_TIME64_KERNEL`, from the running kernel, docs/HARMONY_RF_PROTOCOL.md).
+  The transition release's `hub_rf` never sends a `v4-time64` image.
 
 ## 3. Inventory & Device Management
 

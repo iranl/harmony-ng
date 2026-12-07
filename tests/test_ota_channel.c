@@ -212,6 +212,8 @@ static void accept_cases(int has_dev_key) {
     CHECK(accepted("stable", NULL, err, sizeof(err)), "v4-time64 package with its kernel and root file system (the crossing)");
     sign_manifest(rel, "{\"version\":\"4.1.0\",\"platform\":\"v4-time64\",\"files\":{\"hub_ota.tar.gz\":{},\"kernel6/harmony-hub-flash.uImage\":{}}}");
     CHECK(!accepted("stable", NULL, err, sizeof(err)) && strstr(err, "another system"), "v4-time64 package without its root file system refused");
+    sign_manifest(rel, "{\"version\":\"4.1.0\",\"platform\":\"v4-time64\",\"files\":{\"hub_ota.tar.gz\":{},\"kernel6/harmony-hub-rootfs.sqfs\":{}}}");
+    CHECK(!accepted("stable", NULL, err, sizeof(err)) && strstr(err, "another system"), "v4-time64 package without its kernel refused");
     sign_manifest(rel, "{\"version\":\"4.1.0\",\"platform\":\"v4-time64\",\"files\":{\"hub_ota.tar.gz\":{}}}");
     CHECK(!accepted("stable", NULL, err, sizeof(err)), "v4-time64 package without system images refused");
     snprintf(cross, sizeof(cross), "{\"version\":\"4.1.0\",\"platform\":\"v4-time64\",\"files\":{%s}}", k6);

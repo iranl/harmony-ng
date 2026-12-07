@@ -85,9 +85,13 @@ if [ $ROOTFS = 1 ]; then
     # copied beside its place and renamed over it, then dropped from the stage: a power cut
     # leaves whole files, and the next boot goes on. For another platform (the new root file
     # system was refused, init.c: rootfs.sqfs.failed) they never run: the old programs stay, and
-    # the version they are is recorded again, so the update is offered again.
+    # the version they are is recorded again (also as the remote image's version, hub_rf offers
+    # that one; and their development build mark), so the update is offered again. Not on a rescue
+    # boot: /data is then the flash's old data, not the USB stick's the stage was made for (it
+    # waits for the boot with the stick). stage.new: one an update did not finish.
     S=/cache/kernel6/stage
-    if [ -d $S ]; then
+    [ $RESCUE = 0 ] && rm -rf $S.new
+    if [ $RESCUE = 0 ] && [ -d $S ]; then
         pf=$(cat /rom/etc/harmony/platform 2>/dev/null)
         [ -n "$pf" ] || pf=v4
         spf=$(cat $S/platform 2>/dev/null)
@@ -107,7 +111,18 @@ if [ $ROOTFS = 1 ]; then
             fi
         else
             v=$(cat $S/prev_version 2>/dev/null)
-            [ -n "$v" ] && { echo "$v" > /data/harmony/VERSION.new && mv -f /data/harmony/VERSION.new /data/harmony/VERSION; }
+            if [ -n "$v" ]; then
+                for f in VERSION remote_ui.version; do
+                    echo "$v" > /data/harmony/$f.new && mv -f /data/harmony/$f.new /data/harmony/$f
+                done
+                [ -f /etc/harmony_version ] && echo "$v" > /etc/harmony_version
+                if [ -f $S/prev_installed_build ]; then
+                    cp $S/prev_installed_build /data/harmony/installed_build.new &&
+                        mv -f /data/harmony/installed_build.new /data/harmony/installed_build
+                else
+                    rm -f /data/harmony/installed_build
+                fi
+            fi
             rm -rf $S
             up "staged Hub programs for ${spf:-an unfinished update} not installed: this root file system is $pf${v:+ (version $v kept)}"
         fi

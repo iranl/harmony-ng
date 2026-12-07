@@ -871,7 +871,10 @@ pick_official_branch() {
 
 # The crossing from v4 to v4-time64 (check and apply on a v4 Hub, stable or beta): the time64
 # branch is followed when the v4 branch names a release there (VERSION_TIME64) that is newer than
-# what the v4 branch holds. Only a Hub that can take its Linux 6.18 system image (kernel6_fetch:
+# what the v4 branch holds, and only from the newest release of the v4 branch: a Hub on an older
+# one (also one whose install of that release stopped half way, with the scripts new and hub_util
+# old) installs it first, so the crossing always runs with the newest transition code (a fix
+# published on the v4 branch reaches every Hub before it crosses). Only a Hub that can take its Linux 6.18 system image (kernel6_fetch:
 # the 6.18 kernel and the one data partition): its hub_util accepts that release only with the
 # image (ota_verify.c), and update.sh stages its programs until the new root file system boots
 # (stage_dir). On beta also the beta branch's pointer, the newer of the two counts.
@@ -883,6 +886,8 @@ follow_time64() {
   _ft_cur="$PICKED_VER"
   [ "$REPO" = "$PICKED_REPO" ] || _ft_cur=""
   [ -n "$_ft_cur" ] || _ft_cur=$(source_version "$REPO")
+  [ -n "$_ft_cur" ] || return 0
+  is_version_newer "$_ft_cur" "$(get_local_version)" && return 0
   _ft_best=""
   _ft_repo=""
   _ft_srcs="$OTA_STABLE"
@@ -898,7 +903,7 @@ follow_time64() {
   done
   rm -f /tmp/ota_t64.$$ 2>/dev/null
   [ -n "$_ft_best" ] || return 0
-  [ -z "$_ft_cur" ] || is_version_newer "$_ft_best" "$_ft_cur" || return 0
+  is_version_newer "$_ft_best" "$_ft_cur" || return 0
   REPO="$_ft_repo"
   PICKED_REPO="$REPO"
   PICKED_VER="$_ft_best"
@@ -1229,18 +1234,45 @@ platform_guard() {
     echo "[-] This update is for platform ${NEW_PLATFORM} but the Hub runs ${ROM_PLATFORM}, and the update carries no Linux 6.18 system image to switch the root file system. Installing it would leave the Hub with programs its C library cannot run. Aborting update, nothing was changed."
     return 1
   fi
-  # the version the old programs are: rc.sh records it again when the new root file system does
-  # not boot (the staged programs then never run)
-  rm -rf "$STAGE_DIR" 2>/dev/null
-  if ! mkdir -p "$STAGE_DIR/bin" "$STAGE_DIR/lib" || ! { echo "$LOCAL_VER" > "$STAGE_DIR/prev_version"; } 2>/dev/null; then
-    rm -rf "$STAGE_DIR" 2>/dev/null
+  # Built beside the stage of a crossing that is still pending (its root file system staged, the
+  # Hub not restarted yet): that one stays with its root until stage_commit swaps both. The
+  # version the old programs are, and their development build mark: rc.sh puts them back when the
+  # new root file system does not boot (the staged programs then never run)
+  rm -rf "$STAGE_DIR.new" 2>/dev/null
+  if ! mkdir -p "$STAGE_DIR.new/bin" "$STAGE_DIR.new/lib" ||
+     ! { echo "$LOCAL_VER" > "$STAGE_DIR.new/prev_version"; } 2>/dev/null ||
+     { [ -f /data/harmony/installed_build ] && ! cp /data/harmony/installed_build "$STAGE_DIR.new/prev_installed_build" 2>/dev/null; }; then
+    rm -rf "$STAGE_DIR.new" 2>/dev/null
     echo "[-] $STAGE_DIR could not be created. Nothing was changed: free space and run the update again."
     return 1
   fi
-  STAGE="$STAGE_DIR"
-  echo "[*] Crossing from platform ${ROM_PLATFORM} to ${NEW_PLATFORM}: the new programs are staged in $STAGE and take their place at the first boot of the new root file system."
+  STAGE="$STAGE_DIR.new"
+  echo "[*] Crossing from platform ${ROM_PLATFORM} to ${NEW_PLATFORM}: the new programs are staged in $STAGE_DIR and take their place at the first boot of the new root file system."
   return 0
 }
+
+# apply_kernel6, right after the new root file system took the place of a pending one: the
+# programs staged for it take the place of that root's stage (a crossing), or a stage left by a
+# pending crossing goes (an update of the running platform replaced its root). 1 when the stage
+# could not be put in place.
+stage_commit() {
+  if [ -z "$STAGE" ]; then
+    rm -rf "$STAGE_DIR" 2>/dev/null
+    return 0
+  fi
+  rm -rf "$STAGE_DIR" 2>/dev/null
+  mv -f "$STAGE" "$STAGE_DIR" 2>/dev/null || return 1
+  STAGE="$STAGE_DIR"
+  return 0
+}
+
+# The rule a crossing relies on: install_bundle installs the scripts (init.sh, update.sh,
+# network_manager.sh, safe_reboot.sh, rcS.local), the CA bundle, the web UI and the icons in place
+# also for a crossing, and only the programs and libraries are staged. A crossing that fails (the
+# kernel write, a refused root file system) leaves these new files with the old programs. So every
+# release's scripts and web UI must work with the programs of every release a Hub can be left on
+# by a failed crossing (the transition release on: platform v4), for as long as Hubs can fail to
+# cross. Never move a program's work into a script, or a script's into a program, without that.
 
 # The marks are written with echo in a group: a redirection that fails on a special builtin
 # (": > file") ends the shell, and the caller's clean-up (services restart) would not run.
@@ -1297,7 +1329,7 @@ kernel6_killed() {
   done
   { echo > /tmp/harmony_kernel_incomplete; } 2>/dev/null
   rm -f /tmp/harmony_kernel_step /cache/kernel6/rootfs.sqfs 2>/dev/null
-  rm -rf "$STAGE_DIR" 2>/dev/null
+  rm -rf "$STAGE_DIR" "$STAGE_DIR.new" 2>/dev/null
   echo "[-] The update was stopped during the kernel write: the kernel partition may be incomplete. Do not restart the Hub; run the update again, or the install tool from a PC (tools/install_kernel6.py)."
   rm -f /tmp/harmony_stop 2>/dev/null
   [ -x /data/harmony/init.sh ] && /data/harmony/init.sh restart >/dev/null 2>&1 </dev/null &
@@ -1312,6 +1344,11 @@ apply_kernel6() {
   if ! mv -f /cache/kernel6/rootfs.sqfs.new /cache/kernel6/rootfs.sqfs; then
     rm -f /cache/kernel6/rootfs.sqfs.new /cache/kernel6/rootfs.sqfs
     kernel6_not_written "[-] The root file system could not be staged in /cache: the kernel was not written and the old system stays (the Hub can be restarted). Run the update again."
+    return $?
+  fi
+  if ! stage_commit; then
+    rm -f /cache/kernel6/rootfs.sqfs
+    kernel6_not_written "[-] The staged programs could not be put beside the root file system in /cache: the kernel was not written and the old system stays (the Hub can be restarted). Run the update again."
     return $?
   fi
   # the CC2544 shares the SPI bus with the flash (hub_util refuses while hub_rf runs); the stop
@@ -1520,7 +1557,7 @@ do_apply() {
           echo "[-] $STAGE/platform could not be written (flash full?). Version not changed: free space and run the update again."
           return 1
         fi
-        echo "[+] Programs for ${NEW_PLATFORM} staged in $STAGE."
+        echo "[+] Programs for ${NEW_PLATFORM} staged in $STAGE_DIR."
       else
         if [ -f "$TMPDIR/pkg/bin/hub_util" ]; then
           link_hub_util
@@ -1714,8 +1751,8 @@ do_apply() {
     0) K6_REBOOT=1 ;;
     2|3)
       rm -rf "$TMPDIR" 2>/dev/null
-      # the staged programs never run under the old root file system
-      [ -n "$STAGE" ] && rm -rf "$STAGE" 2>/dev/null
+      # (the staged programs never run under the old root file system: apply_kernel6 removed the
+      # root file system, and apply_locked removes the stage with it)
       # the services again (no reboot!): the web UI shows the error. As at the normal end, not in
       # the middle of an activity switch
       wait_activity_switch
@@ -2000,8 +2037,10 @@ apply_locked() {
     fi
     rm -f /tmp/hub_updating.flag /cache/kernel6/rootfs.sqfs.new 2>/dev/null
     rm -rf /tmp/ota_update 2>/dev/null
-    # programs staged for a crossing whose root file system was not staged (apply_kernel6 never
-    # got there): nothing would ever move them
+    # programs staged for a crossing that did not reach stage_commit; a committed stage without
+    # its root file system (apply_kernel6 removed it): nothing would ever move them. A pending
+    # root keeps its own stage.
+    rm -rf "$STAGE_DIR.new" 2>/dev/null
     [ -e /cache/kernel6/rootfs.sqfs ] || rm -rf "$STAGE_DIR" 2>/dev/null
   fi
   rm -rf "$APPLY_LOCK" 2>/dev/null
