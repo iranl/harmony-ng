@@ -239,6 +239,7 @@ static uint8_t s_slot_of_pipe[MAX_PAIRED_REMOTES + 1]; /* [pipe] = slot */
 static pthread_mutex_t s_slot_map_lock = PTHREAD_MUTEX_INITIALIZER;
 static uint8_t s_pair_target;            /* 0: no chosen slot */
 static uint64_t s_pair_target_until_ms;  /* the chosen slot is dropped after this */
+static bool s_pair_success_seen;         /* the CC2544 reported this pairing already */
 
 /* s_slot_map_lock held */
 static void slot_map_set_locked(const uint8_t *pipes) {
@@ -399,6 +400,7 @@ void rf_slot_map_set_pair_target(uint8_t slot, bool new_window) {
     pthread_mutex_lock(&s_slot_map_lock);
     s_pair_target = (slot >= 1 && slot <= MAX_PAIRED_REMOTES) ? slot : 0;
     s_pair_target_until_ms = get_monotonic_ms() + 45000; /* the 30 s window and the table reply */
+    s_pair_success_seen = false;
     if (new_window) {
         /* a pipe whose slot holds a remote counts too: the choice must not depend on a complete
          * table read (a missed reply made an existing remote look new) */
@@ -414,7 +416,17 @@ void rf_slot_map_note_pair_success(void) {
     if (s_pair_target) {
         s_pair_target_until_ms = get_monotonic_ms() + 15000;
     }
+    s_pair_success_seen = true;
     pthread_mutex_unlock(&s_slot_map_lock);
+}
+
+bool rf_slot_map_awaits_pair_success(void) {
+    pthread_mutex_lock(&s_slot_map_lock);
+    if (s_pair_target && get_monotonic_ms() > s_pair_target_until_ms)
+        s_pair_target = 0;
+    bool awaits = (s_pair_target != 0) && !s_pair_success_seen;
+    pthread_mutex_unlock(&s_slot_map_lock);
+    return awaits;
 }
 
 uint8_t rf_slot_map_claim_pipe(uint8_t pipe, bool from_pipe_table) {

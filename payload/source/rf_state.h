@@ -221,6 +221,9 @@ void rf_slot_map_note_table(uint8_t pipe, bool has_remote);
 /* The CC2544 reported a completed pairing: the chosen slot is kept 15 s more for the pipe-table
  * reply that decides (a frame never moves a pipe) */
 void rf_slot_map_note_pair_success(void);
+/* True while a chosen slot is pending and the CC2544 has not reported its pairing yet: a later
+ * 4A 00 00 (the close lock answer) is not a second pairing */
+bool rf_slot_map_awaits_pair_success(void);
 /* A pipe shows a remote (from_pipe_table: its EquadID reply; else a frame from it). While a
  * pairing into a chosen slot is pending, a pipe-table reply for a pipe that held no remote when
  * the window opened moves that pipe to the chosen slot; a frame only maps. Returns the slot. */
