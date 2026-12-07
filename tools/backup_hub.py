@@ -315,21 +315,17 @@ def backup_hub(
         if local_bb and not dry_run:
             print(f"[*] Hub BusyBox has no tar: staging {local_bb.name} to /tmp/busybox (RAM)...")
             try:
-                with open(local_bb, "rb") as f_in:
-                    stage_res = subprocess.run(
-                        ssh_base + ["cat > /tmp/busybox && chmod 755 /tmp/busybox"],
-                        stdin=f_in,
-                        capture_output=True,
-                    )
+                stage_res = ssh_hostkeys.stage_busybox(ssh_base, local_bb, "/tmp/busybox", timeout=120)
                 if stage_res.returncode == 0:
-                    test_tar = subprocess.run(ssh_base + [f"/tmp/busybox tar {tar_probe}"], capture_output=True)
+                    test_tar = subprocess.run(ssh_base + [f"/tmp/busybox tar {tar_probe}"], capture_output=True, timeout=30)
                     if test_tar.returncode == 0:
                         tar_cmd = "/tmp/busybox tar"
                         staged_ram_bb = True
                     else:
                         # a copy that does not run here must not stay in /tmp: the root tools
                         # would find it there and use it until the Hub reboots
-                        subprocess.run(ssh_base + ["rm -f /tmp/busybox"], capture_output=True)
+                        subprocess.run(ssh_base + ["rm -f /tmp/busybox 2>/dev/null || true"],
+                                       capture_output=True, timeout=15, check=False)
             except Exception as e:
                 print(f"[!] Warning during RAM BusyBox staging: {e}")
 

@@ -384,14 +384,12 @@ def stage_stock_busybox(target: str, ssh_opts: list[str], hub_bb: str) -> tuple[
         return None
     print(f"[*] Staging temporary BusyBox ({local_bb.stat().st_size:,} bytes) to Hub /tmp/busybox...")
     try:
-        with open(local_bb, "rb") as f_in:
-            subprocess.run(["ssh"] + ssh_opts + [target, "cat > /tmp/busybox && chmod 755 /tmp/busybox"],
-                           input=f_in.read(), check=True, timeout=120)
+        ssh_hostkeys.stage_busybox(["ssh", *ssh_opts, target], local_bb, "/tmp/busybox", timeout=120, check=True)
     except Exception as e:
         print(f"[-] Failed to stage BusyBox on Hub: {e}")
         return None
     if not busybox_runs(target, ssh_opts, "/tmp/busybox"):
-        subprocess.run(["ssh"] + ssh_opts + [target, "rm -f /tmp/busybox"], capture_output=True)
+        subprocess.run(["ssh"] + ssh_opts + [target, "rm -f /tmp/busybox"], capture_output=True, timeout=15)
         return None
     print("[+] Staged /tmp/busybox successfully.")
     return "/tmp/busybox", True

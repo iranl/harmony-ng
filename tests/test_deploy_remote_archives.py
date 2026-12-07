@@ -190,14 +190,19 @@ class DeployRemoteArchives(unittest.TestCase):
             command = cmd[-1]
             if command.startswith("export PATH=/data:$PATH;"):
                 return self.remote_probe(cmd, **kwargs)
-            if "tar -xf - -C" in command:
-                streamed.append((command, kwargs["input"]))
-                return subprocess.CompletedProcess(cmd, 0, b"", b"")
             self.fail(f"unexpected subprocess call: {cmd}")
+
+        def fake_run_with_input(cmd, data, timeout=120):
+            command = cmd[-1]
+            if "tar -xf - -C" in command:
+                streamed.append((command, data))
+                return subprocess.CompletedProcess(cmd, 0, b"", b"")
+            self.fail(f"unexpected run_with_input call: {cmd}")
 
         output = io.StringIO()
         with mock.patch.object(self.mod.ssh_hostkeys, "require_known_hosts"), \
              mock.patch.object(self.mod.subprocess, "run", side_effect=fake_subprocess_run), \
+             mock.patch.object(self.mod.ssh_hostkeys, "run_with_input", side_effect=fake_run_with_input), \
              mock.patch.object(sys, "argv", ["deploy_remote.py", "--no-sync"]), \
              contextlib.redirect_stdout(output):
             self.mod.main()

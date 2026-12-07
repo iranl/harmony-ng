@@ -107,7 +107,7 @@ class BackupHubTarget(unittest.TestCase):
         self.assertFalse(self.run_backup())
         cmds = self.commands()
         self.assertIn("cat > /tmp/busybox && chmod 755 /tmp/busybox", cmds)
-        self.assertEqual(cmds[-1], "rm -f /tmp/busybox")
+        self.assertEqual(cmds[-1], "rm -f /tmp/busybox 2>/dev/null || true")
 
     def test_checkout_stages_the_stock_build(self):
         bb = self.base / "payload" / "bin"

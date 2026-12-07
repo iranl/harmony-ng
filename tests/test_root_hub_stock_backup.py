@@ -73,6 +73,10 @@ class StockBackupCases:
             return subprocess.CompletedProcess(argv, self.probe.get(cmd.split()[0], 0), b"", b"")
         return subprocess.CompletedProcess(argv, 0, b"", b"")
 
+    def stage_busybox(self, ssh_base, local_bb, remote_path="/tmp/busybox", timeout=120, check=False, **k):
+        # tools/ssh_hostkeys.py streams the file: here only the command it sends is recorded
+        return self.run_([*ssh_base, f"cat > {remote_path} && chmod 755 {remote_path}"])
+
     def popen(self, argv, *a, **k):
         self.commands.append(argv[-1])
         return REAL_POPEN(["cat", str(self.archive)], *a, **k)
@@ -84,6 +88,7 @@ class StockBackupCases:
              mock.patch.object(self.mod, "BIN_DIR", self.base / "tools" / "bin"), \
              mock.patch.object(self.mod.subprocess, "run", self.run_), \
              mock.patch.object(self.mod.subprocess, "Popen", self.popen), \
+             mock.patch.object(self.mod.ssh_hostkeys, "stage_busybox", self.stage_busybox), \
              contextlib.redirect_stdout(out):
             res = self.mod.backup_stock_partitions("hub.invalid", self.base / "key")
         return res, out.getvalue()
