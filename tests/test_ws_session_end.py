@@ -14,6 +14,7 @@ working. Clients use 127.0.0.2, which http_auth does not trust as loopback.
 import json
 import os
 import socket
+import subprocess
 import sys
 import threading
 import time
@@ -22,6 +23,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from hub_harness import HubHarness, WsClient, WsHandshakeError, _http  # noqa: E402
 
 PORT = 8957
+HUB_USER_SH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "payload", "scripts", "hub_user.sh")
 HOST = "127.0.0.2"
 USERS = {
     "auth_enabled": True,
@@ -185,6 +187,21 @@ def listen_close_code(c, timeout=1.0):
     except (ConnectionError, OSError):
         return 0
     return None
+
+
+def hub_user(hub, *args):
+    """payload/scripts/hub_user.sh on the daemon's mock root (its /data and /tmp paths moved
+    there, as tests/test_hub_user_sh.py does), run with the host's sh."""
+    root = os.path.dirname(os.path.dirname(hub.data_dir))
+    tmp = os.path.join(root, "hub_user_tmp")
+    os.makedirs(tmp, exist_ok=True)
+    text = open(HUB_USER_SH).read()
+    text = text.replace('"/tmp/', '"%s/' % tmp)
+    text = text.replace("/data/harmony", hub.data_dir)
+    script = os.path.join(root, "hub_user.sh")
+    with open(script, "w") as f:
+        f.write(text)
+    return subprocess.run(["sh", script] + list(args), capture_output=True, text=True, timeout=30)
 
 
 def main():
@@ -372,29 +389,77 @@ def main():
         check(st == 401, "B, used last over REST before A's frame, is the one replaced (%s)" % st)
         check(works(ca), "A's socket keeps working: its frame counted as use of its session")
 
-    print("[-] 10 account removed outside the API (users.json edited, as hub_user.sh does)")
+    print("[-] 10 account removed outside the API (users.json edited by hand)")
     PORT = 8959
-    # every client checked again every 2 s instead of every minute
-    with HubHarness(port=PORT, host=HOST, env={"HARMONY_TEST_WS_RECHECK_S": "2"},
-                    extra_config_files={"users.json": USERS}) as hub:
+    with HubHarness(port=PORT, host=HOST, extra_config_files={"users.json": USERS}) as hub:
         gs = login("guest", "guestpass")
         gtok, _ = make_pat(gs, "guest app", "user")
         c = open_ws(gtok)
         other = open_ws(login("admin", "secret123"))
-        check(works(c) and works(other), "sockets work before")
+        b_sess = login("boss", "bosspass1")
+        c_boss = open_ws(b_sess)
+        check(works(c) and works(other) and works(c_boss), "sockets work before")
         path = os.path.join(hub.data_dir, "config", "users.json")
         with open(path) as f:
             cur = json.load(f)
         # the file as the daemon wrote it (digests only): reading it back changes nothing, so
-        # only the periodic check can see the account is gone
+        # only the daemon noticing the outside change closes the socket within the minute; boss
+        # is demoted in the same edit (the API would end boss's sessions)
         cur["users"] = [u for u in cur["users"] if u.get("username") != "guest"]
+        for u in cur["users"]:
+            if u.get("username") == "boss":
+                u["role"] = "user"
         check(all("password" not in u for u in cur["users"]), "users.json holds digests only")
         with open(path + ".tmp", "w") as f:
             json.dump(cur, f)
         os.rename(path + ".tmp", path)
-        time.sleep(3.0)
-        check(closed(c), "token socket of an account removed from the file is closed within the check period")
-        check(works(other), "a socket of another account keeps working")
+        code = listen_close_code(c)
+        check(code == 1008, "token socket of an account removed from the file is closed at once (%s)" % code)
+        check(works(other), "a session socket of another account keeps working")
+        st, _ = call("GET", "/api/status", None, bearer(gtok))
+        check(st == 401, "the token of the removed account is refused over REST (%s)" % st)
+        check(closed(c_boss), "the session socket of the account demoted in the file is closed")
+        st, _ = call("GET", "/api/status", None, bearer(b_sess))
+        check(st == 401, "and that session is refused over REST, as after a demotion over the API (%s)" % st)
+
+    print("[-] 14 the periodic check alone (sessions of 1 s, every client checked every 2 s)")
+    PORT = 8965
+    with HubHarness(port=PORT, host=HOST, env={"HARMONY_TEST_SESSION_TTL_S": "1", "HARMONY_TEST_WS_RECHECK_S": "2"},
+                    extra_config_files={"users.json": USERS}):
+        c = open_ws(login("admin", "secret123"))
+        # nothing moves the generation (no frame, no login, no file write): only the pass that
+        # checks every client every period sees the session ran out
+        code = listen_close_code(c, 4.5)
+        check(code == 1008, "a socket that only listens is closed by the periodic check once its session ran out (%s)" % code)
+
+    print("[-] 15 hub_user.sh run while the daemon runs (authentication off, then on from the shell)")
+    PORT = 8967
+    users_off = dict(USERS, auth_enabled=False)
+    with HubHarness(port=PORT, host=HOST, extra_config_files={"users.json": users_off}) as hub:
+        call("GET", "/api/status")  # the daemon reads the accounts (and stores them as digests)
+        # while it is off any name and password give a session: here under an existing name
+        s_off = login("admin", "not the password")
+        c_off = open_ws(s_off)
+        c_basic = open_ws(headers={"Authorization": "Basic YWRtaW46c2VjcmV0MTIz"})  # admin:secret123
+        check(works(c_off) and works(c_basic), "sockets opened while authentication is off work")
+        r = hub_user(hub, "enable-auth")
+        check(r.returncode == 0, "hub_user.sh enable-auth", r.stdout + r.stderr)
+        code = listen_close_code(c_off)
+        check(code == 1008, "the socket of a session made while it was off is closed at once (%s)" % code)
+        st, _ = call("GET", "/api/status", None, bearer(s_off))
+        check(st == 401, "that session is refused over REST too (%s)" % st)
+        check(works(c_basic), "a socket opened while off with a valid password keeps working")
+        # a new password from the shell ends the account's sessions, as the API does
+        s_on = login("admin", "secret123")
+        c_on = open_ws(s_on)
+        check(works(c_on), "a session made while it is on works")
+        r = hub_user(hub, "set-admin", "admin", "newsecret1")
+        check(r.returncode == 0, "hub_user.sh set-admin with a new password", r.stdout + r.stderr)
+        code = listen_close_code(c_on)
+        check(code == 1008, "its socket is closed at once (%s)" % code)
+        st, _ = call("GET", "/api/status", None, bearer(s_on))
+        check(st == 401, "and the session is refused over REST (%s)" % st)
+        check(closed(c_basic), "the Basic socket with the old password is closed")
 
     print("[-] 11 credential ended while the upgrade is under way (test build waits 500 ms in it)")
     PORT = 8961

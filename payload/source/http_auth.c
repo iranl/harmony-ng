@@ -24,6 +24,10 @@ struct auth_session {
     time_t expires_at;
     time_t last_seen;
     char client_ip[40];
+    /* what the session was granted for: the account's digest at the login, and whether
+     * authentication was off then (any name and password gave a session) */
+    char ha1[65];
+    int made_auth_off;
     int active;
 };
 
@@ -38,6 +42,8 @@ void http_auth_wipe(void *p, size_t n) {
     while (n--) *v++ = 0;
 }
 
+static const struct user_account *find_account(const struct user_account *users, int count, const char *name);
+
 /* Moves on whenever a credential may have ended: a session ended or its slot reused, the accounts
  * or the token file written. The WebSocket clients are checked again when it moved (hub_ws.c). */
 static unsigned int s_auth_gen = 1;
@@ -48,6 +54,93 @@ static void auth_changed(void) {
 
 unsigned int http_auth_generation(void) {
     return __sync_add_and_fetch(&s_auth_gen, 0);
+}
+
+/* The account and token files as the daemon last saw them: a change made outside the daemon
+ * (hub_user.sh, a hand edit, a file copied back) moves the generation, so the open WebSockets
+ * are checked again at once, and a change of the authentication switch ends every session, as
+ * the API routes that turn it on or off do. The daemon's own writes are recorded as seen. */
+struct file_sig {
+    int exists;
+    dev_t dev;
+    ino_t ino;
+    off_t size;
+    time_t mtime, ctime;
+    long mtime_ns, ctime_ns;
+};
+
+enum { WATCH_USERS, WATCH_CONF, WATCH_TOKENS, WATCH_FILES };
+static const char *const s_watch_paths[WATCH_FILES] = {HARMONY_USERS_JSON, HARMONY_AUTH_CONF, HARMONY_TOKENS_JSON};
+static struct file_sig s_watch_sig[WATCH_FILES];
+static int s_watch_auth_enabled = -1; /* -1: not known yet */
+static int s_watch_ready;
+static pthread_mutex_t s_watch_mutex = PTHREAD_MUTEX_INITIALIZER;
+
+static void file_sig_read(const char *path, struct file_sig *sig) {
+    struct stat st;
+    memset(sig, 0, sizeof(*sig));
+    if (stat(path, &st) != 0) return;
+    sig->exists = 1;
+    sig->dev = st.st_dev;
+    sig->ino = st.st_ino;
+    sig->size = st.st_size;
+    sig->mtime = st.st_mtime;
+    sig->ctime = st.st_ctime;
+    sig->mtime_ns = (long)st.st_mtim.tv_nsec;
+    sig->ctime_ns = (long)st.st_ctim.tv_nsec;
+}
+
+static int file_sig_same(const struct file_sig *a, const struct file_sig *b) {
+    return a->exists == b->exists && a->dev == b->dev && a->ino == b->ino && a->size == b->size &&
+           a->mtime == b->mtime && a->ctime == b->ctime && a->mtime_ns == b->mtime_ns && a->ctime_ns == b->ctime_ns;
+}
+
+void http_auth_drop_all_sessions(void);
+
+/* The authentication switch as last seen. A change (on to off or off to on) ends every session,
+ * as when the API turns it on or off. Called without the watch lock. */
+static void auth_switch_seen(int auth_enabled) {
+    pthread_mutex_lock(&s_watch_mutex);
+    int before = s_watch_auth_enabled;
+    s_watch_auth_enabled = auth_enabled;
+    pthread_mutex_unlock(&s_watch_mutex);
+    if (before >= 0 && before != auth_enabled) http_auth_drop_all_sessions();
+}
+
+void http_auth_watch_files(void) {
+    struct file_sig now[WATCH_FILES];
+    for (int f = 0; f < WATCH_FILES; f++) file_sig_read(s_watch_paths[f], &now[f]);
+    int users_changed = 0, tokens_changed = 0;
+    pthread_mutex_lock(&s_watch_mutex);
+    int first = !s_watch_ready;
+    for (int f = 0; f < WATCH_FILES; f++) {
+        if (!first && file_sig_same(&now[f], &s_watch_sig[f])) continue;
+        if (f == WATCH_TOKENS) tokens_changed = 1;
+        else users_changed = 1;
+        s_watch_sig[f] = now[f];
+    }
+    s_watch_ready = 1;
+    pthread_mutex_unlock(&s_watch_mutex);
+    if (!users_changed && !tokens_changed) return;
+    if (users_changed) {
+        /* not under the watch lock: loading may resave the file, which records it here */
+        int auth_enabled = 0;
+        load_user_accounts(NULL, 0, &auth_enabled);
+        auth_switch_seen(auth_enabled);
+    }
+    if (first) return; /* the first look only records what is there */
+    printf("[*] AUTH: %s changed outside the daemon: sessions and WebSockets are checked again\n",
+           users_changed ? "the account file" : "the token file");
+    auth_changed();
+}
+
+/* After the daemon wrote one of the files itself: what is there now is what it wrote */
+static void watch_note_own_write(int file) {
+    struct file_sig sig;
+    file_sig_read(s_watch_paths[file], &sig);
+    pthread_mutex_lock(&s_watch_mutex);
+    s_watch_sig[file] = sig;
+    pthread_mutex_unlock(&s_watch_mutex);
 }
 
 /* Random hex from /dev/urandom. Returns 0, or -1 when no random bytes can be read: a token
@@ -184,6 +277,11 @@ static time_t session_ttl(void) {
 }
 
 int create_auth_session(const char *username, enum http_role role, const char *client_ip, char *out_token, size_t out_len) {
+    /* what the session is granted for, read before the lock (the account file) */
+    struct user_account users[MAX_HTTP_USERS];
+    int auth_enabled = 0;
+    int count = load_user_accounts(users, MAX_HTTP_USERS, &auth_enabled);
+    const struct user_account *acc = find_account(users, count, username ? username : "admin");
     pthread_mutex_lock(&s_session_mutex);
     time_t now = time(NULL);
 
@@ -219,6 +317,8 @@ int create_auth_session(const char *username, enum http_role role, const char *c
     s_sessions[slot].expires_at = now + session_ttl();
     s_sessions[slot].last_seen = now;
     if (client_ip) strncpy(s_sessions[slot].client_ip, client_ip, sizeof(s_sessions[slot].client_ip) - 1);
+    snprintf(s_sessions[slot].ha1, sizeof(s_sessions[slot].ha1), "%s", acc ? acc->ha1 : "");
+    s_sessions[slot].made_auth_off = !auth_enabled;
     s_sessions[slot].active = 1;
 
     if (out_token && out_len > 0) {
@@ -249,7 +349,12 @@ static enum http_role validate_auth_session(const char *token, const struct user
     for (int i = 0; i < MAX_AUTH_SESSIONS; i++) {
         if (s_sessions[i].active && http_auth_secret_equal(s_sessions[i].token, token)) {
             const struct user_account *acc = find_account(users, count, s_sessions[i].username);
-            if (s_sessions[i].expires_at < now || !acc) {
+            /* Only reached while authentication is on. A session ends when it ran out, its account
+             * is gone, it was made while authentication was off, or the account's password or role
+             * is no longer what it was at the login: the API routes drop those sessions themselves,
+             * this also covers users.json changed outside the daemon (hub_user.sh, a hand edit). */
+            if (s_sessions[i].expires_at < now || !acc || s_sessions[i].made_auth_off ||
+                strcmp(s_sessions[i].ha1, acc->ha1) != 0 || s_sessions[i].role != acc->role) {
                 s_sessions[i].active = 0;
                 http_auth_wipe(s_sessions[i].token, sizeof(s_sessions[i].token));
                 auth_changed();
@@ -570,7 +675,11 @@ int save_user_accounts(const struct user_account *users, int count, int auth_ena
     /* accounts, roles, passwords or the on/off switch may have changed. Not on a failed write:
      * load_user_accounts() resaves an old file, and a resave failing on every check would move
      * the generation, and so the next check, for ever. */
-    if (rc == 0) auth_changed();
+    if (rc == 0) {
+        watch_note_own_write(WATCH_USERS);
+        auth_switch_seen(auth_enabled ? 1 : 0);
+        auth_changed();
+    }
     if (rc != 0) {
         fprintf(stderr, "[-] AUTH: could not save %s (flash full?)\n", HARMONY_USERS_JSON);
         return 0;
@@ -669,6 +778,7 @@ static enum http_role check_request(const char *req, const char *client_ip, char
         return ROLE_ADMIN;
     }
 
+    http_auth_watch_files(); /* account or token files changed outside the daemon */
     struct user_account users[MAX_HTTP_USERS];
     int auth_enabled = 0;
     int count = load_user_accounts(users, MAX_HTTP_USERS, &auth_enabled);
@@ -1042,6 +1152,7 @@ int http_tokens_reset_unreadable(void) {
     /* an earlier .bad copy is replaced */
     if (rename(HARMONY_TOKENS_JSON, HTTP_TOKENS_JSON_BAD) != 0) return -1;
     auth_changed(); /* every access token is gone */
+    watch_note_own_write(WATCH_TOKENS);
     root = cJSON_CreateObject();
     if (root) cJSON_AddItemToObject(root, "tokens", cJSON_CreateArray());
     /* no file reads as an empty list too: a failed write here still leaves a working state */
@@ -1130,7 +1241,10 @@ int http_tokens_save(const cJSON *root) {
         mkdir("/data/harmony", 0755);
         mkdir("/data/harmony/config", 0755);
         rc = write_file_atomic_sized(HARMONY_TOKENS_JSON, txt, n) == 0 ? 0 : -1;
-        if (rc == 0) auth_changed(); /* a token may be gone */
+        if (rc == 0) {
+            watch_note_own_write(WATCH_TOKENS);
+            auth_changed(); /* a token may be gone */
+        }
     }
     free(txt);
     return rc;

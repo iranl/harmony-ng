@@ -128,6 +128,11 @@ void http_auth_wipe(void *p, size_t n);
 /* Moves on whenever a credential may have ended (see http_auth.c); read it before a check, so
  * a change during the check is seen at the next comparison */
 unsigned int http_auth_generation(void);
+/* Looks whether users.json, webui_auth.conf or tokens.json changed outside the daemon since it
+ * last read or wrote them (a few stat() calls); when they did, the generation moves, and a change
+ * of the authentication switch ends every session. Called before each request check and on each
+ * main-loop tick (hub_ws.c). */
+void http_auth_watch_files(void);
 /* A text frame on a WebSocket opened with cred (from http_auth_check_ws_upgrade): for a session,
  * counts as use of it (it is not the first one replaced when the session slots fill up), and a
  * session that ran out ends here, as a REST request would end it (the generation moves, so the

@@ -138,6 +138,7 @@ static unsigned int ws_auth_recheck(void) {
     clock_gettime(CLOCK_MONOTONIC, &ts);
     int force = ts.tv_sec >= next_full;
     if (force) next_full = ts.tv_sec + recheck_period();
+    http_auth_watch_files(); /* account or token files changed outside the daemon */
     unsigned int gen = http_auth_generation();
     int closed = ws_recheck_clients(gen, force, http_auth_credential_roles);
     if (closed > 0) HUB_LOG_INFO("WS: closed %d client(s) whose credential ended", closed);
