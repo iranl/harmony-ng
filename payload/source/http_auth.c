@@ -208,8 +208,9 @@ int create_auth_session(const char *username, enum http_role role, const char *c
         pthread_mutex_unlock(&s_session_mutex);
         return 0;
     }
-    /* all slots in use: the oldest session ends here */
-    if (s_sessions[slot].active && s_sessions[slot].expires_at >= now) auth_changed();
+    /* a session in the slot ends here: the oldest one when all slots are in use, or one that ran
+     * out but is still marked active (its WebSocket must not wait for the next sweep) */
+    if (s_sessions[slot].active) auth_changed();
 
     snprintf(s_sessions[slot].token, sizeof(s_sessions[slot].token), "hht_%s", hex);
     strncpy(s_sessions[slot].username, username ? username : "admin", sizeof(s_sessions[slot].username) - 1);

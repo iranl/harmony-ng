@@ -428,6 +428,13 @@ def main():
     PORT = 8963
     with HubHarness(port=PORT, host=HOST, env={"HARMONY_TEST_SESSION_TTL_S": "2"},
                     extra_config_files={"users.json": USERS}):
+        # the first login of this daemon takes slot 0; once it ran out the next login reuses it
+        s_old = login("admin", "secret123")
+        c_old = open_ws(s_old)
+        time.sleep(2.6)
+        login("admin", "secret123")
+        code = listen_close_code(c_old)
+        check(code == 1008, "a socket that only listens is closed when its expired session's slot is reused (%s)" % code)
         s13 = login("admin", "secret123")
         c = open_ws(s13)
         check(works(c), "session socket works while the session runs")
