@@ -299,6 +299,30 @@ class Publish(unittest.TestCase):
         self.assertEqual([b["channel"] for b in idx["builds"]], ["pr:317"])
         self.assertEqual(idx["builds"][0]["title"], "t")
 
+    def test_platform_from_the_build(self):
+        # a uClibc-ng 1.0.59 build names v4-time64: every 32-bit time Hub refuses its manifest
+        self.publish(art=self.artifact("4.0.0.58", extra={"platform": b"v4-time64\n"}))
+        m = json.loads((self.d / "out" / "pr" / "317" / "manifest.json").read_text())
+        self.assertEqual(m["platform"], "v4-time64")
+        self.assertNotIn("platform", m["files"])
+        self.assertFalse((self.d / "out" / "pr" / "317" / "platform").exists())
+        # the index entry and build.json name it too: a Hub lists only the builds of its platform
+        idx = json.loads((self.d / "out" / "index.json").read_text())
+        self.assertEqual([b["platform"] for b in idx["builds"]], ["v4-time64"])
+        self.assertEqual(idx["platform"], "v4")
+        b = json.loads((self.d / "out" / "pr" / "317" / "build.json").read_text())
+        self.assertEqual(b["platform"], "v4-time64")
+
+    def test_build_without_a_platform_file_is_v4(self):
+        self.publish(art=self.artifact("4.0.0.58"))
+        m = json.loads((self.d / "out" / "pr" / "317" / "manifest.json").read_text())
+        self.assertEqual(m["platform"], "v4")
+
+    def test_unknown_platform_refused(self):
+        r = self.publish(art=self.artifact("4.0.0.58", extra={"platform": b"v5\n"}), check=False)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("unknown platform", r.stdout)
+
     def test_version_must_reach_the_binaries(self):
         r = self.publish(art=self.artifact("4.0.0.58", daemon_version="4.0.0"), check=False)
         self.assertNotEqual(r.returncode, 0)

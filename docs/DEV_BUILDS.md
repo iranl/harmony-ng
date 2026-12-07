@@ -79,21 +79,24 @@ renamed workflow counts from 1 again (the publisher then refuses every build as 
 | Job | Runs | Can |
 |---|---|---|
 | plan | `main`'s `scripts/dev_ota_plan.py` | read the repository; decides the commit, the version (base from `main` and the newest release tag, never the build's own `VERSION`), the channel, the platform |
-| build | the commit's `build/ci_build_all.sh` (untrusted code) | read the repository; restore the toolchain caches (`cache-mode: read`: it cannot save one); upload an artifact |
+| build | the commit's `build/ci_build_all.sh` (untrusted code) | read the repository; restore the toolchain caches (`cache-mode: read`: it cannot save one), download (SHA-256 checked) the toolchains no cache holds: Bootlin 2017.05 and 2026.08-1 for MIPS and ARM, the build's `compile_all.sh` picks; upload an artifact |
 | publish | `main`'s `scripts/publish_dev_ota.py`, Environment `ota-dev` | sign with the development key and push the branch `ota-dev` |
 | comment | shell | comment on the pull request (version and commit only) |
 | sweep | `main`'s `scripts/publish_dev_ota.py --sweep-only`, Environment `ota-dev` | only when the nightly is skipped because `main` did not move: remove the builds of closed pull requests and deleted branches (no signing key; pushes only when a folder goes) |
 
 The publish job reads the artifact as data, outside the checkout: it takes only
-`hub_ota.tar.gz`, `bin/arm/remote_ui.ota.gz` and the two `kernel6/` images (regular files, 32 MB
-per build), checks that `hub_daemon` and `remote_ui` carry the version, and writes a new
-`manifest.json` (`version`, `ota_installable`, `platform: "v4"`, `dev: {channel, kind, pr, branch,
+`hub_ota.tar.gz`, `bin/arm/remote_ui.ota.gz`, the two `kernel6/` images and `platform` (regular
+files, 32 MB per build), checks that `hub_daemon` and `remote_ui` carry the version, and writes a new
+`manifest.json` (`version`, `ota_installable`, `platform`, `dev: {channel, kind, pr, branch,
 sha, run, built_at}`, `files`) signed with `OTA_DEV_SIGNING_KEY`. It refuses a key that is not in
 `OTA_DEV_PUBKEYS` or that is a release key, and a version that is not newer than every published
 one (a re-run of the same commit is allowed). Before it signs anything it checks that the build
 job could not save a cache (a canary entry the build job tries to save before it runs any build
 code): if the entry exists, `cache-mode` was not enforced and nothing is signed (then build pull
-requests in a container that cannot reach the runner, and delete the entry).
+requests in a container that cannot reach the runner, and delete the entry). `platform` is what the
+build's binaries are for (`build/output/platform`): `v4` (uClibc-ng 1.0.24) or `v4-time64`
+(uClibc-ng 1.0.59, 64-bit `time_t`), anything else is refused; a build without the file (a commit
+from before it) is `v4`. The manifest, `build.json` and the build's entry in `index.json` name it.
 
 Branch `ota-dev` holds one squashed commit, replaced at every publish: `index.json` (the build
 list the Hub's `GET /api/update-dev-builds` reads and checks), `nightly/`, `pr/<N>/`,
@@ -147,8 +150,9 @@ not when the nightly is skipped for another reason (no development key yet, `VER
 - Two keys, decided in C in one place (`payload/source/ota_verify.c`, `ota_manifest_accept`, used
   by `update.sh` through `hub_util ota-verify` and by `hub_rf` for the remote image): a release key
   on every channel; the development key only on the development channel the signed manifest names
-  (byte for byte) and only for `platform: "v4"`. A manifest naming another platform is refused on
-  every channel. Firmware without a development key, and every release before this feature,
+  (byte for byte) and only for the Hub's own platform (`platform: "v4"` on a v4 Hub). A manifest
+  naming another platform is refused on every channel, except the crossing to `v4-time64` with its
+  Linux 6.18 system images on a Hub with the transition release (#416). Firmware without a development key, and every release before this feature,
   refuses all development builds.
 - The channel is read by C from `/data/harmony/update_channel` (`hub_util ota-channel` for
   `update.sh`): never passed in by a script.
