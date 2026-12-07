@@ -706,7 +706,7 @@ void http_handle_client(int client_fd) {
             /* A failed upgrade (bad request, no free client slot, send error) leaves the socket
              * unregistered: close it here, nobody else will */
             int up = ws_handle_upgrade_cred(client_fd, init_buf, (int)ws_role, ws_cred, auth_gen);
-            memset(ws_cred, 0, sizeof(ws_cred));
+            http_auth_wipe(ws_cred, sizeof(ws_cred)); /* a plain memset here is a dead store */
             if (up != 0) {
                 close(client_fd);
             }

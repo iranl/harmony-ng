@@ -241,6 +241,7 @@ static enum http_role validate_auth_session(const char *token, const struct user
             const struct user_account *acc = find_account(users, count, s_sessions[i].username);
             if (s_sessions[i].expires_at < now || !acc) {
                 s_sessions[i].active = 0;
+                http_auth_wipe(s_sessions[i].token, sizeof(s_sessions[i].token));
                 auth_changed();
                 pthread_mutex_unlock(&s_session_mutex);
                 return ROLE_NONE;
@@ -265,7 +266,10 @@ void http_auth_drop_user_sessions(const char *username) {
     if (!username || !*username) return;
     pthread_mutex_lock(&s_session_mutex);
     for (int i = 0; i < MAX_AUTH_SESSIONS; i++) {
-        if (s_sessions[i].active && strcmp(s_sessions[i].username, username) == 0) s_sessions[i].active = 0;
+        if (s_sessions[i].active && strcmp(s_sessions[i].username, username) == 0) {
+            s_sessions[i].active = 0;
+            http_auth_wipe(s_sessions[i].token, sizeof(s_sessions[i].token));
+        }
     }
     auth_changed();
     pthread_mutex_unlock(&s_session_mutex);
@@ -274,7 +278,10 @@ void http_auth_drop_user_sessions(const char *username) {
 /* End every session (authentication turned on or off). */
 void http_auth_drop_all_sessions(void) {
     pthread_mutex_lock(&s_session_mutex);
-    for (int i = 0; i < MAX_AUTH_SESSIONS; i++) s_sessions[i].active = 0;
+    for (int i = 0; i < MAX_AUTH_SESSIONS; i++) {
+        s_sessions[i].active = 0;
+        http_auth_wipe(s_sessions[i].token, sizeof(s_sessions[i].token));
+    }
     auth_changed();
     pthread_mutex_unlock(&s_session_mutex);
 }
@@ -285,6 +292,7 @@ int destroy_auth_session(const char *token) {
     for (int i = 0; i < MAX_AUTH_SESSIONS; i++) {
         if (s_sessions[i].active && strcmp(s_sessions[i].token, token) == 0) {
             s_sessions[i].active = 0;
+            http_auth_wipe(s_sessions[i].token, sizeof(s_sessions[i].token));
             auth_changed();
             pthread_mutex_unlock(&s_session_mutex);
             return 1;

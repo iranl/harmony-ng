@@ -93,6 +93,7 @@ int main(void) {
     check("one client closed", closed == 1);
     check("the peer got the close frame 1008", peer_close_code(a[1]) == 1008);
     check("no longer a client", ws_client_gen(a[0]) == 0);
+    check("its kept credential is wiped", ws_test_creds_left() == 0);
     close(a[1]);
     g_role = 2;
 
@@ -115,7 +116,9 @@ int main(void) {
         check("socket pair for the client without credential", 0);
     }
 
+    check("a kept credential is held while the client is open", ws_test_creds_left() == 1);
     ws_close_all();
+    check("ws_close_all() wipes the kept credentials", ws_test_creds_left() == 0);
     printf("\n%s\n", g_fail ? "ws_server recheck checks FAILED" : "all ws_server recheck checks passed");
     return g_fail ? 1 : 0;
 }

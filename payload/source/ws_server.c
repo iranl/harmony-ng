@@ -33,6 +33,12 @@ static char g_client_cred[WS_MAX_CLIENTS][WS_CRED_MAX];
 static int g_client_checked[WS_MAX_CLIENTS];
 static unsigned int g_client_auth_gen[WS_MAX_CLIENTS];
 
+/* Overwrites a kept credential; volatile stores, so the compiler does not drop them as dead */
+static void cred_wipe(void *p, size_t n) {
+    volatile unsigned char *v = (volatile unsigned char *)p;
+    while (n--) *v++ = 0;
+}
+
 static time_t mono_now(void) {
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
@@ -232,7 +238,7 @@ void ws_remove_client(int client_fd) {
         if (g_clients[i] == client_fd) {
             g_clients[i] = -1;
             g_client_checked[i] = 0;
-            memset(g_client_cred[i], 0, sizeof(g_client_cred[i])); /* no token left in memory */
+            cred_wipe(g_client_cred[i], sizeof(g_client_cred[i])); /* the kept credential goes with it */
             if (g_client_count > 0) g_client_count--;
             found = 1;
             break;
@@ -251,6 +257,8 @@ void ws_close_all(void) {
             close(g_clients[i]);
             g_clients[i] = -1;
         }
+        g_client_checked[i] = 0;
+        cred_wipe(g_client_cred[i], sizeof(g_client_cred[i]));
     }
     g_client_count = 0;
     pthread_mutex_unlock(&g_clients_lock);
@@ -496,7 +504,7 @@ static void close_client_with(int client_fd, unsigned int gen, uint16_t code) {
             slot = (int)i;
             g_clients[i] = -1;
             g_client_checked[i] = 0;
-            memset(g_client_cred[i], 0, sizeof(g_client_cred[i]));
+            cred_wipe(g_client_cred[i], sizeof(g_client_cred[i]));
             if (g_client_count > 0) g_client_count--;
             break;
         }
@@ -535,7 +543,7 @@ int ws_recheck_clients(unsigned int auth_gen, int force,
         n++;
     }
     pthread_mutex_unlock(&g_clients_lock);
-    if (n == 0) return 0;
+    if (n == 0) return 0; /* nothing copied */
 
     /* the check reads the account and token files (once for all clients): not under the
      * client lock */
@@ -563,6 +571,7 @@ int ws_recheck_clients(unsigned int auth_gen, int force,
         g_client_auth_gen[i] = auth_gen;
     }
     pthread_mutex_unlock(&g_clients_lock);
+    cred_wipe(work, sizeof(work)); /* the copies of the credentials on this stack */
     for (int k = 0; k < n_close; k++) close_client_with(to_close[k], close_gen[k], WS_CLOSE_POLICY);
     return n_close;
 }
@@ -818,3 +827,18 @@ int ws_send_pong(int client_fd) {
     uint8_t frame[2] = {0x8A, 0x00};
     return ws_queue_frame(client_fd, frame, 2, NULL, 0);
 }
+
+#ifdef TEST_HARNESS
+/* test build: slots that still hold a kept credential or its flag (none once the clients are gone) */
+int ws_test_creds_left(void) {
+    int left = 0;
+    pthread_mutex_lock(&g_clients_lock);
+    for (size_t i = 0; i < WS_MAX_CLIENTS; i++) {
+        int any = g_client_checked[i] != 0;
+        for (size_t b = 0; b < sizeof(g_client_cred[i]); b++) any |= g_client_cred[i][b] != 0;
+        left += any;
+    }
+    pthread_mutex_unlock(&g_clients_lock);
+    return left;
+}
+#endif

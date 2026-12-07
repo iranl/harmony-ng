@@ -55,6 +55,9 @@ int ws_handle_upgrade_cred(int client_fd, const char *http_req, int role, const 
  * higher one is not taken over. Returns the number of clients closed. */
 int ws_recheck_clients(unsigned int auth_gen, int force,
                        void (*roles_of)(const char *const *creds, int n, int *roles));
+#ifdef TEST_HARNESS
+int ws_test_creds_left(void);
+#endif
 /* Generation of the client on client_fd, 0 when none (see ws_server.c) */
 unsigned int ws_client_gen(int client_fd);
 
