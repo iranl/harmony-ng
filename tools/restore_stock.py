@@ -421,12 +421,9 @@ def restore_stock_configuration(
                 "(tools/bin/busybox of the release bundle, or build it with LINK=static ./build/build_busybox.sh mips)."
             )
         print(f"    + Staging temporary BusyBox ({local_bb.stat().st_size:,} bytes) to /tmp/busybox...")
-        proc = subprocess.run(
-            ["ssh"] + ssh_opts + [target, "cat > /tmp/busybox && chmod 755 /tmp/busybox"],
-            input=local_bb.read_bytes(),
-            check=True,
-            timeout=120,
-        )
+        proc = ssh_hostkeys.stage_busybox(["ssh", *ssh_opts, target], local_bb, "/tmp/busybox", timeout=120)
+        if proc.returncode != 0:
+            raise subprocess.CalledProcessError(proc.returncode, proc.args, output=proc.stdout, stderr=proc.stderr)
         bb_bin = "/tmp/busybox"
 
     # Clean old transient files in /cache

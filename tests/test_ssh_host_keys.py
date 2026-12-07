@@ -26,6 +26,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -688,9 +689,68 @@ class SetupRemoteBackupErrors(unittest.TestCase):
                 out = io.StringIO()
                 with self.subTest(error=type(err).__name__), \
                      mock.patch.dict(os.environ, {ssh_hostkeys.KNOWN_HOSTS_ENV: str(pathlib.Path(tmp) / "kh")}), \
-                     mock.patch.object(mod.subprocess, "run", fail), contextlib.redirect_stdout(out):
+                    mock.patch.object(mod.subprocess, "run", fail), contextlib.redirect_stdout(out):
                     self.assertIsNone(mod.backup_remote(pathlib.Path(tmp) / "key"))
                     self.assertIn("Backup failed", out.getvalue())
+
+
+class RunWithInputAndStageBusybox(unittest.TestCase):
+    """ssh_hostkeys.run_with_input enforces timeout during stdin writes on large payloads."""
+
+    def test_transfers_payload_larger_than_pipe_buffer(self):
+        payload = b"0123456789abcdef" * 100_000  # 1.6 MB (> OS pipe buffer)
+        script = "import hashlib, sys; d = sys.stdin.buffer.read(); print(len(d), hashlib.md5(d).hexdigest())"
+        res = ssh_hostkeys.run_with_input([sys.executable, "-c", script], payload, timeout=10)
+        self.assertEqual(res.returncode, 0)
+        self.assertEqual(
+            res.stdout.decode().strip(),
+            f"{len(payload)} {hashlib.md5(payload).hexdigest()}",
+        )
+
+    def test_timeout_applies_while_reader_never_drains_stdin(self):
+        payload = b"x" * 1_600_000  # > pipe buffer so write blocks if done synchronously
+        t0 = time.monotonic()
+        with self.assertRaises(subprocess.TimeoutExpired):
+            ssh_hostkeys.run_with_input(
+                [sys.executable, "-c", "import time; time.sleep(30)"],
+                payload,
+                timeout=0.4,
+            )
+        elapsed = time.monotonic() - t0
+        self.assertLess(elapsed, 3.0)
+
+    def test_early_exit_does_not_hang_writer(self):
+        payload = b"y" * 1_600_000
+        res = ssh_hostkeys.run_with_input(
+            [sys.executable, "-c", "import sys; sys.stderr.write('boom'); sys.exit(2)"],
+            payload,
+            timeout=5,
+        )
+        self.assertEqual(res.returncode, 2)
+        self.assertIn(b"boom", res.stderr)
+
+    def test_stage_busybox_cleans_up_on_failure_and_timeout(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            bb = pathlib.Path(tmp) / "busybox"
+            bb.write_bytes(b"bb-bytes")
+            cleanups = []
+
+            def fake_run(cmd, **kwargs):
+                cleanups.append(cmd)
+                return subprocess.CompletedProcess(cmd, 0, b"", b"")
+
+            with mock.patch.object(ssh_hostkeys, "run_with_input", return_value=subprocess.CompletedProcess(["ssh"], 1, b"", b"err")), \
+                 mock.patch.object(ssh_hostkeys.subprocess, "run", side_effect=fake_run):
+                res = ssh_hostkeys.stage_busybox(["ssh", "root@192.168.2.1"], bb)
+            self.assertEqual(res.returncode, 1)
+            self.assertEqual(cleanups[-1], ["ssh", "root@192.168.2.1", "rm -f /tmp/busybox"])
+
+            cleanups.clear()
+            with mock.patch.object(ssh_hostkeys, "run_with_input", side_effect=subprocess.TimeoutExpired(["ssh"], 120)), \
+                 mock.patch.object(ssh_hostkeys.subprocess, "run", side_effect=fake_run):
+                with self.assertRaises(subprocess.TimeoutExpired):
+                    ssh_hostkeys.stage_busybox(["ssh", "root@192.168.2.1"], bb)
+            self.assertEqual(cleanups[-1], ["ssh", "root@192.168.2.1", "rm -f /tmp/busybox"])
 
 
 if __name__ == "__main__":

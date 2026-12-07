@@ -30,8 +30,10 @@ import hmac
 import os
 import pathlib
 import stat
+import subprocess
 import sys
 import tempfile
+import threading
 
 KNOWN_HOSTS_ENV = "HARMONY_KNOWN_HOSTS"
 RESET_OPTION = "--reset-host-key"
@@ -260,3 +262,101 @@ def add_reset_option(parser: argparse.ArgumentParser, what: str = "the target") 
     parser.add_argument(RESET_OPTION, action="store_true",
                         help=f"Forget the recorded SSH host key of {what} first (after a device was rooted "
                              f"again, factory reset or replaced). Keys are kept in {known_hosts_file()}")
+
+
+def run_with_input(cmd: list[str], data: bytes, timeout: float = 120) -> subprocess.CompletedProcess[bytes]:
+    """Run cmd with bytes on stdin, enforcing timeout across the whole transfer.
+
+    On Windows Python 3.13 before CPython gh-87512, subprocess.run(..., input=data, timeout=...)
+    writes data on the calling thread before checking timeout, so a stalled ssh child blocks
+    without limit. Writing stdin and draining stdout/stderr in daemon threads keeps
+    proc.wait(timeout) responsible for the whole call on every Python 3.13 release.
+    """
+    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    out_chunks: list[bytes] = []
+    err_chunks: list[bytes] = []
+
+    def _write_stdin() -> None:
+        assert proc.stdin is not None
+        try:
+            view = memoryview(data)
+            for off in range(0, len(view), 65536):
+                proc.stdin.write(view[off:off + 65536])
+            proc.stdin.flush()
+        except OSError:
+            pass
+        finally:
+            try:
+                proc.stdin.close()
+            except OSError:
+                pass
+
+    def _read_stream(stream, target: list[bytes]) -> None:
+        try:
+            while True:
+                chunk = stream.read(65536)
+                if not chunk:
+                    break
+                target.append(chunk)
+        except OSError:
+            pass
+        finally:
+            try:
+                stream.close()
+            except OSError:
+                pass
+
+    writer = threading.Thread(target=_write_stdin, daemon=True)
+    out_reader = threading.Thread(target=_read_stream, args=(proc.stdout, out_chunks), daemon=True)
+    err_reader = threading.Thread(target=_read_stream, args=(proc.stderr, err_chunks), daemon=True)
+    writer.start()
+    out_reader.start()
+    err_reader.start()
+
+    try:
+        rc = proc.wait(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        proc.wait()
+        writer.join(timeout=2)
+        out_reader.join(timeout=2)
+        err_reader.join(timeout=2)
+        raise subprocess.TimeoutExpired(cmd, timeout, output=b"".join(out_chunks), stderr=b"".join(err_chunks))
+
+    writer.join()
+    out_reader.join()
+    err_reader.join()
+    return subprocess.CompletedProcess(cmd, rc, b"".join(out_chunks), b"".join(err_chunks))
+
+
+def _cleanup_remote_path(ssh_base: list[str], remote_path: str, timeout: float) -> None:
+    try:
+        subprocess.run(
+            [*ssh_base, f"rm -f {remote_path}"],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            timeout=timeout,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
+def stage_busybox(
+    ssh_base: list[str],
+    local_bb: pathlib.Path,
+    remote_path: str = "/tmp/busybox",
+    timeout: float = 120,
+    cleanup_timeout: float = 15,
+) -> subprocess.CompletedProcess[bytes]:
+    """Copy local_bb to remote_path over ssh and chmod 755 it; remove partial copy on failure."""
+    data = local_bb.read_bytes()
+    cmd = [*ssh_base, f"cat > {remote_path} && chmod 755 {remote_path}"]
+    try:
+        res = run_with_input(cmd, data, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        _cleanup_remote_path(ssh_base, remote_path, cleanup_timeout)
+        raise
+    if res.returncode != 0:
+        _cleanup_remote_path(ssh_base, remote_path, cleanup_timeout)
+    return res

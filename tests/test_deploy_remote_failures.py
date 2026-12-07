@@ -12,6 +12,7 @@ import contextlib
 import hashlib
 import importlib.util
 import io
+import os
 import pathlib
 import re
 import subprocess
@@ -166,38 +167,46 @@ class ReadyToGoTests(unittest.TestCase):
         )
 
     def test_staging_uses_input_bytes_and_long_timeout(self):
-        calls = []
+        run_with_input_calls = []
+        run_calls = []
+
+        def fake_run_with_input(cmd, data, timeout=120):
+            run_with_input_calls.append((cmd, data, timeout))
+            return subprocess.CompletedProcess(cmd, 0, b"", b"")
 
         def fake_run(cmd, **kwargs):
-            calls.append((cmd, kwargs))
-            remote_cmd = cmd[-1]
-            if "cat > /tmp/busybox" in remote_cmd:
-                return subprocess.CompletedProcess(cmd, 0, b"", b"")
+            run_calls.append((cmd, kwargs))
             return subprocess.CompletedProcess(cmd, 0, self._df_output(), b"")
 
         out = io.StringIO()
-        with mock.patch.object(self.mod.subprocess, "run", side_effect=fake_run), contextlib.redirect_stdout(out):
+        with mock.patch.object(self.mod.ssh_hostkeys, "run_with_input", side_effect=fake_run_with_input), \
+             mock.patch.object(self.mod.subprocess, "run", side_effect=fake_run), \
+             contextlib.redirect_stdout(out):
             ok = self.mod.ready_to_go("root@192.168.2.1", [], [], {})
 
         self.assertTrue(ok, out.getvalue())
-        stage_cmd, stage_kwargs = calls[0]
+        stage_cmd, stage_data, stage_timeout = run_with_input_calls[0]
         self.assertIn("cat > /tmp/busybox", stage_cmd[-1])
-        self.assertIsNone(stage_kwargs.get("stdin"))
-        self.assertEqual(stage_kwargs.get("input"), self.bb_bytes)
-        self.assertGreaterEqual(stage_kwargs.get("timeout", 0), 120)
+        self.assertEqual(stage_data, self.bb_bytes)
+        self.assertGreaterEqual(stage_timeout, 120)
+        self.assertEqual(len(run_calls), 1)
 
     def test_staging_timeout_fresh_remote_no_bogus_errors(self):
-        calls = []
+        run_calls = []
+
+        def fake_run_with_input(cmd, data, timeout=120):
+            raise subprocess.TimeoutExpired(cmd, timeout)
 
         def fake_run(cmd, **kwargs):
-            calls.append((cmd, kwargs))
-            remote_cmd = cmd[-1]
-            if "cat > /tmp/busybox" in remote_cmd:
-                raise subprocess.TimeoutExpired(cmd, kwargs.get("timeout", 120))
+            run_calls.append((cmd, kwargs))
+            if "rm -f /tmp/busybox" == cmd[-1]:
+                return subprocess.CompletedProcess(cmd, 0, b"", b"")
             return subprocess.CompletedProcess(cmd, 0, b"arch=armv5tejl\ndf=\n", b"")
 
         out = io.StringIO()
-        with mock.patch.object(self.mod.subprocess, "run", side_effect=fake_run), contextlib.redirect_stdout(out):
+        with mock.patch.object(self.mod.ssh_hostkeys, "run_with_input", side_effect=fake_run_with_input), \
+             mock.patch.object(self.mod.subprocess, "run", side_effect=fake_run), \
+             contextlib.redirect_stdout(out):
             ok = self.mod.ready_to_go("root@192.168.2.1", [], [], {})
 
         text = out.getvalue()
@@ -206,18 +215,21 @@ class ReadyToGoTests(unittest.TestCase):
         self.assertNotIn("has no working tar applet", text)
         self.assertNotIn("stock BusyBox lacks df", text)
         self.assertNotIn("unpacked with the new", text)
-        probe_cmd = calls[1][0][-1]
+        self.assertEqual(run_calls[0][0][-1], "rm -f /tmp/busybox")
+        probe_cmd = run_calls[1][0][-1]
         self.assertNotIn("/tmp/busybox tar", probe_cmd)
         self.assertIn("rm -f /tmp/busybox", probe_cmd)
 
     def test_staging_failure_with_existing_data_busybox(self):
-        calls = []
+        run_calls = []
+
+        def fake_run_with_input(cmd, data, timeout=120):
+            return subprocess.CompletedProcess(cmd, 1, b"", b"write error")
 
         def fake_run(cmd, **kwargs):
-            calls.append((cmd, kwargs))
-            remote_cmd = cmd[-1]
-            if "cat > /tmp/busybox" in remote_cmd:
-                return subprocess.CompletedProcess(cmd, 1, b"", b"write error")
+            run_calls.append((cmd, kwargs))
+            if cmd[-1] == "rm -f /tmp/busybox":
+                return subprocess.CompletedProcess(cmd, 0, b"", b"")
             return subprocess.CompletedProcess(
                 cmd, 0,
                 b"arch=armv5tejl\ndf=\nFilesystem 1K-blocks Used Available Use% Mounted on\nubi0:data 30000 5000 25000 17% /data\n",
@@ -225,7 +237,9 @@ class ReadyToGoTests(unittest.TestCase):
             )
 
         out = io.StringIO()
-        with mock.patch.object(self.mod.subprocess, "run", side_effect=fake_run), contextlib.redirect_stdout(out):
+        with mock.patch.object(self.mod.ssh_hostkeys, "run_with_input", side_effect=fake_run_with_input), \
+             mock.patch.object(self.mod.subprocess, "run", side_effect=fake_run), \
+             contextlib.redirect_stdout(out):
             ok = self.mod.ready_to_go("root@192.168.2.1", [], [], {"/data/busybox": "oldmd5"})
 
         text = out.getvalue()
@@ -234,28 +248,144 @@ class ReadyToGoTests(unittest.TestCase):
         self.assertIn("/data 25000 KB free", text)
         self.assertNotIn("has no working tar applet", text)
         self.assertNotIn("stock BusyBox lacks df", text)
-        probe_cmd = calls[1][0][-1]
+        self.assertEqual(run_calls[0][0][-1], "rm -f /tmp/busybox")
+        probe_cmd = run_calls[1][0][-1]
         self.assertIn("/data/busybox df -k /data", probe_cmd)
         self.assertIn("rm -f /tmp/busybox", probe_cmd)
 
-    def test_setup_remote_stage_busybox_uses_input_bytes(self):
+    def test_setup_remote_stage_busybox_cleans_up_on_timeout(self):
         setup_mod = load_setup_tool()
-        calls = []
+        run_with_input_calls = []
+        run_calls = []
+
+        def fake_run_with_input(cmd, data, timeout=120):
+            run_with_input_calls.append((cmd, data, timeout))
+            raise subprocess.TimeoutExpired(cmd, timeout)
 
         def fake_run(cmd, **kwargs):
-            calls.append((cmd, kwargs))
-            if "cat > /tmp/busybox" in cmd[-1]:
-                raise subprocess.TimeoutExpired(cmd, kwargs.get("timeout", 120))
+            run_calls.append((cmd, kwargs))
             return subprocess.CompletedProcess(cmd, 0, "", "")
 
         out = io.StringIO()
-        with mock.patch.object(setup_mod.subprocess, "run", side_effect=fake_run), contextlib.redirect_stdout(out):
+        with mock.patch.object(setup_mod.ssh_hostkeys, "run_with_input", side_effect=fake_run_with_input), \
+             mock.patch.object(setup_mod.subprocess, "run", side_effect=fake_run), \
+             contextlib.redirect_stdout(out):
             staged = setup_mod.stage_busybox(["ssh", "root@192.168.2.1"], self.bin_dir / "busybox")
 
         self.assertEqual(staged, "")
-        self.assertIsNone(calls[0][1].get("stdin"))
-        self.assertEqual(calls[0][1].get("input"), self.bb_bytes)
-        self.assertIn("rm -f /tmp/busybox", calls[1][0][-1])
+        self.assertEqual(run_with_input_calls[0][1], self.bb_bytes)
+        self.assertGreaterEqual(run_with_input_calls[0][2], 120)
+        self.assertEqual(run_calls[0][0][-1], "rm -f /tmp/busybox")
+
+
+class HubBusyboxStagingTests(unittest.TestCase):
+    """deploy_hub, backup_hub, and restore_stock stage /tmp/busybox via ssh_hostkeys and clean up on failure."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.base = pathlib.Path(self.tmp.name)
+        self.bb = self.base / "busybox"
+        self.bb.write_bytes(b"fake-mips-busybox")
+        self.kh = self.base / "known_hosts"
+        self.env_patch = mock.patch.dict(os.environ, {"HARMONY_KNOWN_HOSTS": str(self.kh)})
+        self.env_patch.start()
+
+    def tearDown(self):
+        self.env_patch.stop()
+        self.tmp.cleanup()
+
+    def _load(self, rel: str, name: str):
+        spec = importlib.util.spec_from_file_location(name, REPO_DIR / rel)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod
+
+    def test_deploy_hub_staging_failure_cleans_tmp_busybox(self):
+        mod = self._load("build/deploy_hub.py", "deploy_hub_stage_test")
+        bin_dir = self.base / "hub_bin"
+        bin_dir.mkdir()
+        (bin_dir / "busybox").write_bytes(self.bb.read_bytes())
+        d = mod.HubDeployer(hub_host="hub.invalid", no_backup=True, webui_only=True, skip_kernel_check=True)
+        d.bin_dir = bin_dir
+
+        def fake_ssh(cmd):
+            if cmd == "uname -m":
+                return subprocess.CompletedProcess(cmd, 0, "mips\n", "")
+            if cmd == "uname -r":
+                return subprocess.CompletedProcess(cmd, 0, "6.18.65-harmony\n", "")
+            if "df -k" in cmd:
+                return subprocess.CompletedProcess(cmd, 1, "", "")
+            return subprocess.CompletedProcess(cmd, 0, "", "")
+
+        d.run_ssh = fake_ssh
+        run_calls = []
+
+        def fake_run(cmd, **kwargs):
+            run_calls.append(cmd)
+            return subprocess.CompletedProcess(cmd, 0, "", "")
+
+        with mock.patch.object(mod.ssh_hostkeys, "run_with_input", side_effect=subprocess.TimeoutExpired(["ssh"], 120)), \
+             mock.patch.object(mod.subprocess, "run", side_effect=fake_run), \
+             mock.patch.object(d, "deploy_webui_files", return_value=True), \
+             contextlib.redirect_stdout(io.StringIO()), \
+             contextlib.redirect_stderr(io.StringIO()):
+            d.deploy()
+
+        self.assertFalse(d.staged_ram_bb)
+        self.assertTrue(any(c[-1] == "rm -f /tmp/busybox" for c in run_calls))
+
+    def test_backup_hub_staging_failure_cleans_tmp_busybox(self):
+        mod = self._load("tools/backup_hub.py", "backup_hub_stage_test")
+        fake_repo = self.base / "repo"
+        (fake_repo / "payload" / "bin").mkdir(parents=True)
+        (fake_repo / "payload" / "bin" / "busybox").write_bytes(self.bb.read_bytes())
+        run_calls = []
+
+        def fake_run(cmd, **kwargs):
+            run_calls.append(cmd)
+            if cmd[-1] == "uname -m":
+                return subprocess.CompletedProcess(cmd, 0, "mips\n", "")
+            if "test -x /cache/bin/busybox" in cmd[-1] or "test -x /data/harmony/bin/busybox" in cmd[-1]:
+                return subprocess.CompletedProcess(cmd, 1, "", "")
+            if "tar --help" in cmd[-1]:
+                return subprocess.CompletedProcess(cmd, 1, "", "")
+            return subprocess.CompletedProcess(cmd, 0, "", "")
+
+        with mock.patch.object(mod, "hub_tag", return_value="001122334455"), \
+             mock.patch.object(mod.ssh_hostkeys, "run_with_input", side_effect=subprocess.TimeoutExpired(["ssh"], 120)), \
+             mock.patch.object(mod.subprocess, "run", side_effect=fake_run), \
+             contextlib.redirect_stdout(io.StringIO()):
+            ok = mod.backup_hub(hub_host="hub.invalid", backup_dir=self.base / "bk", repo_root=fake_repo)
+
+        self.assertFalse(ok)
+        self.assertTrue(any(c[-1] == "rm -f /tmp/busybox" for c in run_calls))
+
+    def test_restore_stock_staging_failure_cleans_tmp_busybox(self):
+        mod = self._load("tools/restore_stock.py", "restore_stock_stage_test")
+        run_calls = []
+
+        def fake_run(cmd, **kwargs):
+            run_calls.append(cmd)
+            return subprocess.CompletedProcess(cmd, 0, "", "")
+
+        def fake_ssh(target, cmd, opts, timeout=30):
+            if cmd == "uname -m":
+                return subprocess.CompletedProcess(cmd, 0, "mips\n", "")
+            if cmd == "uname -r":
+                return subprocess.CompletedProcess(cmd, 0, "2.6.31-stock\n", "")
+            return subprocess.CompletedProcess(cmd, 0, "", "")
+
+        with mock.patch.object(mod, "run_ssh_cmd", side_effect=fake_ssh), \
+             mock.patch.object(mod, "stock_resources_to_add", return_value=None), \
+             mock.patch.object(mod, "find_busybox_binary", return_value=self.bb), \
+             mock.patch.object(mod.ssh_hostkeys, "run_with_input", return_value=subprocess.CompletedProcess(["ssh"], 1, b"", b"fail")), \
+             mock.patch.object(mod.subprocess, "run", side_effect=fake_run), \
+             mock.patch.object(mod.time, "sleep"), \
+             contextlib.redirect_stdout(io.StringIO()):
+            with self.assertRaises(subprocess.CalledProcessError):
+                mod.restore_stock_configuration("hub.invalid", None, self.base / "bk.tar", False, ["cache/x"])
+
+        self.assertTrue(any(c[-1] == "rm -f /tmp/busybox" for c in run_calls))
 
 
 if __name__ == "__main__":

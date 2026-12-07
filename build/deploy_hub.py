@@ -762,10 +762,10 @@ class HubDeployer:
             local_bb = self.bin_dir / "busybox"
             if local_bb.is_file():
                 try:
-                    stage_res = subprocess.run(
-                        self.get_ssh_cmd("cat > /tmp/busybox && chmod 755 /tmp/busybox"),
-                        input=local_bb.read_bytes(),
-                        capture_output=True,
+                    stage_res = ssh_hostkeys.stage_busybox(
+                        self.get_ssh_cmd("")[:-1],
+                        local_bb,
+                        "/tmp/busybox",
                         timeout=120,
                     )
                     if stage_res.returncode == 0:

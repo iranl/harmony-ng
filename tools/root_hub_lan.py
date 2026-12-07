@@ -888,10 +888,14 @@ def backup_stock_partitions(hub_ip: str, priv_key_path: pathlib.Path) -> pathlib
             return None
         print(f"[*] Staging temporary BusyBox ({local_bb.stat().st_size:,} bytes) to Hub /tmp/busybox...")
         try:
-            with open(local_bb, "rb") as f_in:
+            if ssh_hostkeys:
+                res = ssh_hostkeys.stage_busybox(["ssh", *ssh_opts, target], local_bb, "/tmp/busybox", timeout=120)
+                if res.returncode != 0:
+                    raise subprocess.CalledProcessError(res.returncode, res.args, output=res.stdout, stderr=res.stderr)
+            else:
                 subprocess.run(
                     ["ssh"] + ssh_opts + [target, "cat > /tmp/busybox && chmod 755 /tmp/busybox"],
-                    input=f_in.read(),
+                    input=local_bb.read_bytes(),
                     check=True,
                     timeout=120,
                 )

@@ -201,10 +201,7 @@ def ready_to_go(target: str, ssh_opts: list[str], scp_opts: list[str], remote_ha
     stage_failed = False
     if staged:
         try:
-            res = subprocess.run(
-                ["ssh"] + ssh_opts + [target, f"cat > {CHECK_BUSYBOX} && chmod 755 {CHECK_BUSYBOX}"],
-                input=local_bb.read_bytes(), capture_output=True, timeout=120,
-            )
+            res = ssh_hostkeys.stage_busybox(["ssh", *ssh_opts, target], local_bb, CHECK_BUSYBOX, timeout=120)
             if res.returncode != 0:
                 stage_failed = True
                 problems.append((f"Copying {local_bb.name} to the remote's /tmp failed: {res.stderr.decode(errors='replace').strip()}",
