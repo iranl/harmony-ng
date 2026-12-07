@@ -422,6 +422,24 @@ def main():
         st, _ = call("GET", "/api/status", None, bearer(b_sess))
         check(st == 401, "and that session is refused over REST, as after a demotion over the API (%s)" % st)
 
+        print("[-] 16 accounts replaced by an import (POST /import, a bundle with a users section)")
+        a16 = login("admin", "secret123")
+        c_admin = open_ws(a16)
+        c_carol = open_ws(headers={"Authorization": "Basic Y2Fyb2w6Y2Fyb2xwYXNz"})  # carol:carolpass
+        c_boss_b = open_ws(headers={"Authorization": "Basic Ym9zczpib3NzcGFzczE="})  # boss:bosspass1
+        check(works(c_admin) and works(c_carol) and works(c_boss_b), "sockets work before the import")
+        with open(path) as f:
+            cur = json.load(f)
+        kept = [u for u in cur["users"] if u.get("username") in ("admin", "carol")]  # boss is not in the bundle
+        bundle = {"users": {"auth_enabled": True, "users": kept}}
+        st, r = call("POST", "/import", {"target": "all", "payload": bundle}, bearer(a16))
+        check(st == 200, "bundle imported (%s)" % st, str(r))
+        check(closed(c_admin), "a session socket is closed (an import ends every session)")
+        st, _ = call("GET", "/api/status", None, bearer(a16))
+        check(st == 401, "that session is refused over REST (%s)" % st)
+        check(closed(c_boss_b), "the Basic socket of an account the import removed is closed")
+        check(works(c_carol), "the Basic socket of an account the import kept with its password keeps working")
+
     print("[-] 14 the periodic check alone (sessions of 1 s, every client checked every 2 s)")
     PORT = 8965
     with HubHarness(port=PORT, host=HOST, env={"HARMONY_TEST_SESSION_TTL_S": "1", "HARMONY_TEST_WS_RECHECK_S": "2"},
