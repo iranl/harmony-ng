@@ -107,9 +107,22 @@ enum http_role http_auth_check_request(const char *req, const char *client_ip,
 int http_auth_is_user_role_permitted(const char *method, const char *clean_path);
 /* Role for a WebSocket upgrade request: like http_auth_check_request, plus a "?token=<pat_ or
  * hht_ token>" in the request line when there is no Authorization header (browsers cannot set
- * headers on a WebSocket). */
+ * headers on a WebSocket). out_cred (HTTP_AUTH_CRED_MAX bytes, may be NULL) gets the credential
+ * the role was given for, for http_auth_credential_role() to check again while the WebSocket
+ * stays open. */
+#define HTTP_AUTH_CRED_MAX 128
 enum http_role http_auth_check_ws_upgrade(const char *req, const char *client_ip,
-                                          char *out_user, size_t out_user_len);
+                                          char *out_user, size_t out_user_len,
+                                          char *out_cred, size_t out_cred_len);
+/* Role a credential from http_auth_check_ws_upgrade() has now: ROLE_NONE once it ended
+ * (logout, session expired or replaced, token deleted, account deleted or given a new password,
+ * authentication turned on for a client that had none). Loopback stays admin, and while
+ * authentication is off every credential is admin, as for a request. No side effects: the
+ * session is not touched and the failed-login limiter not used. */
+enum http_role http_auth_credential_role(const char *cred);
+/* Moves on whenever a credential may have ended (see http_auth.c); read it before a check, so
+ * a change during the check is seen at the next comparison */
+unsigned int http_auth_generation(void);
 void http_auth_send_challenge(int client_fd, const char *client_ip);
 
 /* Handles /api/auth/me, /api/auth/token, /api/auth/logout, /api/auth/tokens, /api/users */

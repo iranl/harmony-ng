@@ -39,6 +39,20 @@ int ws_is_upgrade_req(const char *http_req);
  * sent, or send failure); the socket is then not registered and the caller closes it.
  */
 int ws_handle_upgrade(int client_fd, const char *http_req, int role, int legacy);
+/* The same for a port 8089 client, with the credential the role was given for (opaque here, at
+ * most WS_CRED_MAX - 1 bytes) and the auth generation read before that check:
+ * ws_recheck_clients() checks the client again whenever the generation moves. */
+#define WS_CRED_MAX 128
+int ws_handle_upgrade_cred(int client_fd, const char *http_req, int role, const char *cred, unsigned int auth_gen);
+/* Status code of the close frame sent to a client whose credential ended (RFC 6455 1008,
+ * policy violation) */
+#define WS_CLOSE_POLICY 1008
+/* Main loop only. Checks again the clients upgraded with a credential (ws_handle_upgrade_cred)
+ * that were last checked against another generation than auth_gen, or all of them with force:
+ * role_of(cred) gives the role the credential has now. A client whose credential ended (role 0)
+ * gets a close frame (WS_CLOSE_POLICY) and is closed; a lower role replaces the stored one; a
+ * higher one is not taken over. Returns the number of clients closed. */
+int ws_recheck_clients(unsigned int auth_gen, int force, int (*role_of)(const char *cred));
 /* Generation of the client on client_fd, 0 when none (see ws_server.c) */
 unsigned int ws_client_gen(int client_fd);
 

@@ -3775,6 +3775,16 @@ in the request line:
   `bt_key`, `bt_text`, `bt_mouse` = their endpoints). A refused action is answered with
   `{"type": "ack", "action": ..., "ok": false, "code": 403, "error": "Forbidden: Admin access required"}`
   (with the request's `msgId`).
+- The connection lasts only as long as its credential. When it ends (logout, session expired or
+  replaced by newer logins, token deleted, account deleted or given a new password, a session of an
+  account whose role changed, authentication turned on for a connection opened while it was off)
+  the Hub closes the connection, with a close frame with code `1008` when nothing else is still
+  waiting to be sent to the client; a command sent after the REST call that ended the credential
+  is not run. An expired session (24 h after the login, not extended by use) and accounts changed
+  outside the Hub's API (`hub_user.sh`) are seen within a minute. A token whose account was
+  demoted keeps the connection with the `user` role, as over REST, until it reconnects (also when
+  the account is promoted again). Turning authentication off closes nothing and raises no role:
+  reconnect to get `admin`. Callers on `127.0.0.1` are never closed this way.
 - Both web UIs pass their session token as `?token=` when they open the WebSocket.
 - Capability flag: `ws_auth`.
 

@@ -27,6 +27,11 @@ static int g_client_legacy[WS_MAX_CLIENTS];
  * sent and still wait to be answered (0 = none outstanding) */
 static time_t g_client_last_rx[WS_MAX_CLIENTS];
 static time_t g_client_ping_sent[WS_MAX_CLIENTS];
+/* The credential the client upgraded with (opaque here, see ws_recheck_clients) and the auth
+ * generation it was last checked against. Legacy (8088) clients have none and are not checked. */
+static char g_client_cred[WS_MAX_CLIENTS][WS_CRED_MAX];
+static int g_client_checked[WS_MAX_CLIENTS];
+static unsigned int g_client_auth_gen[WS_MAX_CLIENTS];
 
 static time_t mono_now(void) {
     struct timespec ts;
@@ -192,9 +197,12 @@ static void release_slot(int slot) {
 
 /* Publish the client with its final role and legacy flag in one step, after the 101 went
  * out: the main loop, broadcasts and the snapshot see it only from here on. */
-static void commit_slot(int slot, int fd, int role, int legacy) {
+static void commit_slot(int slot, int fd, int role, int legacy, const char *cred, unsigned int auth_gen) {
     pthread_mutex_lock(&g_clients_lock);
     g_client_roles[slot] = role;
+    g_client_checked[slot] = cred != NULL;
+    snprintf(g_client_cred[slot], sizeof(g_client_cred[slot]), "%s", cred ? cred : "");
+    g_client_auth_gen[slot] = auth_gen;
     g_client_legacy[slot] = legacy ? 1 : 0;
     g_client_pending[slot] = legacy ? 0 : 1; /* no 8089 snapshot for a legacy client */
     g_client_last_rx[slot] = mono_now();
@@ -223,6 +231,8 @@ void ws_remove_client(int client_fd) {
     for (size_t i = 0; i < WS_MAX_CLIENTS; i++) {
         if (g_clients[i] == client_fd) {
             g_clients[i] = -1;
+            g_client_checked[i] = 0;
+            memset(g_client_cred[i], 0, sizeof(g_client_cred[i])); /* no token left in memory */
             if (g_client_count > 0) g_client_count--;
             found = 1;
             break;
@@ -246,7 +256,8 @@ void ws_close_all(void) {
     pthread_mutex_unlock(&g_clients_lock);
 }
 
-int ws_handle_upgrade(int client_fd, const char *http_req, int role, int legacy) {
+static int handle_upgrade(int client_fd, const char *http_req, int role, int legacy,
+                          const char *cred, unsigned int auth_gen) {
     const char *key_hdr = strcasestr(http_req, "Sec-WebSocket-Key: ");
     if (!key_hdr) return -1;
     key_hdr += 19;
@@ -290,8 +301,16 @@ int ws_handle_upgrade(int client_fd, const char *http_req, int role, int legacy)
         release_slot(slot);
         return -1;
     }
-    commit_slot(slot, client_fd, role, legacy);
+    commit_slot(slot, client_fd, role, legacy, cred, auth_gen);
     return 0;
+}
+
+int ws_handle_upgrade(int client_fd, const char *http_req, int role, int legacy) {
+    return handle_upgrade(client_fd, http_req, role, legacy, NULL, 0);
+}
+
+int ws_handle_upgrade_cred(int client_fd, const char *http_req, int role, const char *cred, unsigned int auth_gen) {
+    return handle_upgrade(client_fd, http_req, role, 0, cred ? cred : "", auth_gen);
 }
 
 /* Output queue of each client. Frames are written with MSG_DONTWAIT; what the socket does not
@@ -463,6 +482,83 @@ void ws_close_legacy_clients(void) {
     }
     pthread_mutex_unlock(&g_clients_lock);
     for (int i = 0; i < n; i++) ws_remove_client(fds[i]);
+}
+
+/* Removes the client (only while client_fd still holds generation gen), sends it a close frame
+ * with a status code and closes the socket. The frame is sent only when nothing of this client
+ * waits in its output queue (it must not land inside a frame sent in part), and only as far as
+ * the socket takes it at once. */
+static void close_client_with(int client_fd, unsigned int gen, uint16_t code) {
+    int slot = -1;
+    pthread_mutex_lock(&g_clients_lock);
+    for (size_t i = 0; i < WS_MAX_CLIENTS; i++) {
+        if (g_clients[i] == client_fd && g_client_gen[i] == gen) {
+            slot = (int)i;
+            g_clients[i] = -1;
+            g_client_checked[i] = 0;
+            memset(g_client_cred[i], 0, sizeof(g_client_cred[i]));
+            if (g_client_count > 0) g_client_count--;
+            break;
+        }
+    }
+    pthread_mutex_unlock(&g_clients_lock);
+    if (slot < 0) return; /* gone meanwhile: someone else closed it */
+    struct ws_txq *q = &g_txq[slot];
+    pthread_mutex_lock(&q->lock);
+    if (q->gen != gen || q->len <= q->off) {
+        uint8_t frame[4] = {0x88, 0x02, (uint8_t)(code >> 8), (uint8_t)(code & 0xFF)};
+        if (send(client_fd, frame, sizeof(frame), MSG_NOSIGNAL | MSG_DONTWAIT) < 0) { /* best effort */ }
+    }
+    pthread_mutex_unlock(&q->lock);
+    close(client_fd);
+}
+
+int ws_recheck_clients(unsigned int auth_gen, int force, int (*role_of)(const char *cred)) {
+    if (!role_of) return 0;
+    struct {
+        int fd;
+        int slot;
+        unsigned int gen;
+        char cred[WS_CRED_MAX];
+        int role;
+    } work[WS_MAX_CLIENTS];
+    int n = 0;
+    pthread_mutex_lock(&g_clients_lock);
+    for (size_t i = 0; i < WS_MAX_CLIENTS; i++) {
+        if (g_clients[i] < 0 || !g_client_checked[i]) continue;
+        if (!force && g_client_auth_gen[i] == auth_gen) continue;
+        work[n].fd = g_clients[i];
+        work[n].slot = (int)i;
+        work[n].gen = g_client_gen[i];
+        memcpy(work[n].cred, g_client_cred[i], sizeof(work[n].cred));
+        n++;
+    }
+    pthread_mutex_unlock(&g_clients_lock);
+    if (n == 0) return 0;
+
+    /* the check reads the account and token files: not under the client lock */
+    for (int k = 0; k < n; k++) work[k].role = role_of(work[k].cred);
+
+    int to_close[WS_MAX_CLIENTS];
+    unsigned int close_gen[WS_MAX_CLIENTS];
+    int n_close = 0;
+    pthread_mutex_lock(&g_clients_lock);
+    for (int k = 0; k < n; k++) {
+        int i = work[k].slot;
+        if (g_clients[i] != work[k].fd || g_client_gen[i] != work[k].gen) continue; /* gone meanwhile */
+        if (work[k].role <= 0) {
+            close_gen[n_close] = work[k].gen;
+            to_close[n_close++] = work[k].fd;
+            continue;
+        }
+        /* a lower role is taken over (an access token of a demoted account); a role is never
+         * raised in place (authentication turned off): a new connection gets the new one */
+        if (work[k].role < g_client_roles[i]) g_client_roles[i] = work[k].role;
+        g_client_auth_gen[i] = auth_gen;
+    }
+    pthread_mutex_unlock(&g_clients_lock);
+    for (int k = 0; k < n_close; k++) close_client_with(to_close[k], close_gen[k], WS_CLOSE_POLICY);
+    return n_close;
 }
 
 void ws_sha1(const uint8_t *data, size_t len, uint8_t digest[20]) {

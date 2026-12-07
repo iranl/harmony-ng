@@ -31,6 +31,18 @@ static struct auth_session s_sessions[MAX_AUTH_SESSIONS];
 static pthread_mutex_t s_session_mutex = PTHREAD_MUTEX_INITIALIZER;
 static int s_accounts_unreadable_logged;
 
+/* Moves on whenever a credential may have ended: a session ended or its slot reused, the accounts
+ * or the token file written. The WebSocket clients are checked again when it moved (hub_ws.c). */
+static unsigned int s_auth_gen = 1;
+
+static void auth_changed(void) {
+    __sync_add_and_fetch(&s_auth_gen, 1);
+}
+
+unsigned int http_auth_generation(void) {
+    return __sync_add_and_fetch(&s_auth_gen, 0);
+}
+
 /* Random hex from /dev/urandom. Returns 0, or -1 when no random bytes can be read: a token
  * from a predictable generator would be worse than no token. */
 int generate_random_hex(char *out, size_t num_bytes) {
@@ -180,6 +192,8 @@ int create_auth_session(const char *username, enum http_role role, const char *c
         pthread_mutex_unlock(&s_session_mutex);
         return 0;
     }
+    /* all slots in use: the oldest session ends here */
+    if (s_sessions[slot].active && s_sessions[slot].expires_at >= now) auth_changed();
 
     snprintf(s_sessions[slot].token, sizeof(s_sessions[slot].token), "hht_%s", hex);
     strncpy(s_sessions[slot].username, username ? username : "admin", sizeof(s_sessions[slot].username) - 1);
@@ -207,9 +221,10 @@ static const struct user_account *find_account(const struct user_account *users,
 }
 
 /* A session counts only while its account exists, with the account's current role: deleting
- * or demoting an account takes effect at once. */
+ * or demoting an account takes effect at once. touch 0: a check of an open WebSocket, which
+ * does not count as use of the session. */
 static enum http_role validate_auth_session(const char *token, const struct user_account *users, int count,
-                                            char *out_user, size_t out_user_len) {
+                                            char *out_user, size_t out_user_len, int touch) {
     if (!token || !*token) return ROLE_NONE;
     pthread_mutex_lock(&s_session_mutex);
     time_t now = time(NULL);
@@ -219,10 +234,11 @@ static enum http_role validate_auth_session(const char *token, const struct user
             const struct user_account *acc = find_account(users, count, s_sessions[i].username);
             if (s_sessions[i].expires_at < now || !acc) {
                 s_sessions[i].active = 0;
+                auth_changed();
                 pthread_mutex_unlock(&s_session_mutex);
                 return ROLE_NONE;
             }
-            s_sessions[i].last_seen = now;
+            if (touch) s_sessions[i].last_seen = now;
             enum http_role role = acc->role;
             if (out_user && out_user_len > 0) {
                 strncpy(out_user, s_sessions[i].username, out_user_len - 1);
@@ -244,6 +260,7 @@ void http_auth_drop_user_sessions(const char *username) {
     for (int i = 0; i < MAX_AUTH_SESSIONS; i++) {
         if (s_sessions[i].active && strcmp(s_sessions[i].username, username) == 0) s_sessions[i].active = 0;
     }
+    auth_changed();
     pthread_mutex_unlock(&s_session_mutex);
 }
 
@@ -251,6 +268,7 @@ void http_auth_drop_user_sessions(const char *username) {
 void http_auth_drop_all_sessions(void) {
     pthread_mutex_lock(&s_session_mutex);
     for (int i = 0; i < MAX_AUTH_SESSIONS; i++) s_sessions[i].active = 0;
+    auth_changed();
     pthread_mutex_unlock(&s_session_mutex);
 }
 
@@ -260,6 +278,7 @@ int destroy_auth_session(const char *token) {
     for (int i = 0; i < MAX_AUTH_SESSIONS; i++) {
         if (s_sessions[i].active && strcmp(s_sessions[i].token, token) == 0) {
             s_sessions[i].active = 0;
+            auth_changed();
             pthread_mutex_unlock(&s_session_mutex);
             return 1;
         }
@@ -268,13 +287,9 @@ int destroy_auth_session(const char *token) {
     return 0;
 }
 
-static enum http_role validate_pat_token(const char *token, const struct user_account *users, int count,
-                                        char *out_user, size_t out_user_len) {
-    if (!token || !*token) return ROLE_NONE;
-
-    char hash[65];
-    sha256_hex((const uint8_t *)token, strlen(token), hash);
-
+/* Role of the access token whose SHA-256 is hash (ROLE_NONE when it is not in the file) */
+static enum http_role validate_pat_hash(const char *hash, const struct user_account *users, int count,
+                                       char *out_user, size_t out_user_len) {
     const char *path = HARMONY_TOKENS_JSON;
     size_t flen = 0;
     char *json_txt = read_file_text_alloc(path, HTTP_TOKENS_FILE_MAX, &flen);
@@ -323,6 +338,16 @@ static enum http_role validate_pat_token(const char *token, const struct user_ac
 
     cJSON_Delete(root);
     return matched_role;
+}
+
+static enum http_role validate_pat_token(const char *token, const struct user_account *users, int count,
+                                        char *out_user, size_t out_user_len, char *out_cred, size_t out_cred_len) {
+    if (!token || !*token) return ROLE_NONE;
+    char hash[65];
+    sha256_hex((const uint8_t *)token, strlen(token), hash);
+    enum http_role role = validate_pat_hash(hash, users, count, out_user, out_user_len);
+    if (role != ROLE_NONE && out_cred && out_cred_len > 0) snprintf(out_cred, out_cred_len, "P%s", hash);
+    return role;
 }
 
 int load_user_accounts(struct user_account *users, int max_users, int *auth_enabled) {
@@ -489,6 +514,10 @@ int save_user_accounts(const struct user_account *users, int count, int auth_ena
     mkdir("/data/harmony/config", 0755);
     int rc = write_file_atomic_sized(HARMONY_USERS_JSON, json_out, strlen(json_out));
     free(json_out);
+    /* accounts, roles, passwords or the on/off switch may have changed. Not on a failed write:
+     * load_user_accounts() resaves an old file, and a resave failing on every check would move
+     * the generation, and so the next check, for ever. */
+    if (rc == 0) auth_changed();
     if (rc != 0) {
         fprintf(stderr, "[-] AUTH: could not save %s (flash full?)\n", HARMONY_USERS_JSON);
         return 0;
@@ -522,13 +551,18 @@ int save_user_accounts(const struct user_account *users, int count, int auth_ena
     return 1;
 }
 
-enum http_role http_auth_check_request(const char *req, const char *client_ip,
-                                       const char *method, char *out_user, size_t out_user_len) {
+/* The request check; out_cred (when not NULL) gets what the role was given for, in the form
+ * http_auth_credential_role() checks again: "L" loopback, "A" authentication off, "S<session
+ * token>", "P<SHA-256 of the access token>", "B<ha1>:<account>" for a Basic password. */
+static enum http_role check_request(const char *req, const char *client_ip, char *out_user, size_t out_user_len,
+                                    char *out_cred, size_t out_cred_len) {
     if (out_user && out_user_len > 0) out_user[0] = '\0';
+    if (out_cred && out_cred_len > 0) out_cred[0] = '\0';
 
     /* Local loopback IPC (hub_rf, hub_btstack) is always trusted as admin */
     if (client_ip && (strcmp(client_ip, "127.0.0.1") == 0 || strcmp(client_ip, "::1") == 0)) {
         if (out_user && out_user_len > 0) strncpy(out_user, "admin", out_user_len - 1);
+        if (out_cred && out_cred_len > 0) snprintf(out_cred, out_cred_len, "L");
         return ROLE_ADMIN;
     }
 
@@ -538,6 +572,7 @@ enum http_role http_auth_check_request(const char *req, const char *client_ip,
 
     if (!auth_enabled) {
         if (out_user && out_user_len > 0) strncpy(out_user, "admin", out_user_len - 1);
+        if (out_cred && out_cred_len > 0) snprintf(out_cred, out_cred_len, "A");
         return ROLE_ADMIN;
     }
     if (count == 0) return ROLE_NONE; /* enabled but no readable account: fail closed */
@@ -559,9 +594,11 @@ enum http_role http_auth_check_request(const char *req, const char *client_ip,
         token[ti] = '\0';
 
         if (strncmp(token, "pat_", 4) == 0) {
-            return validate_pat_token(token, users, count, out_user, out_user_len);
+            return validate_pat_token(token, users, count, out_user, out_user_len, out_cred, out_cred_len);
         }
-        return validate_auth_session(token, users, count, out_user, out_user_len);
+        enum http_role srole = validate_auth_session(token, users, count, out_user, out_user_len, 1);
+        if (srole != ROLE_NONE && out_cred && out_cred_len > 0) snprintf(out_cred, out_cred_len, "S%s", token);
+        return srole;
     }
 
     /* 2. Basic: a password check like the login route, under the same failed-login limiter */
@@ -593,6 +630,8 @@ enum http_role http_auth_check_request(const char *req, const char *client_ip,
             if (acc && http_auth_password_matches(acc, c + 1)) {
                 matched_role = acc->role;
                 if (out_user && out_user_len > 0) strncpy(out_user, acc->username, out_user_len - 1);
+                /* the stored digest, not the password: a new password ends the credential */
+                if (out_cred && out_cred_len > 0) snprintf(out_cred, out_cred_len, "B%s:%s", acc->ha1, acc->username);
             }
         }
         free(decoded);
@@ -604,6 +643,43 @@ enum http_role http_auth_check_request(const char *req, const char *client_ip,
     return ROLE_NONE;
 }
 
+enum http_role http_auth_check_request(const char *req, const char *client_ip,
+                                       const char *method, char *out_user, size_t out_user_len) {
+    (void)method;
+    return check_request(req, client_ip, out_user, out_user_len, NULL, 0);
+}
+
+enum http_role http_auth_credential_role(const char *cred) {
+    if (!cred || !cred[0]) return ROLE_NONE;
+    if (cred[0] == 'L') return ROLE_ADMIN; /* loopback stays trusted */
+
+    struct user_account users[MAX_HTTP_USERS];
+    int auth_enabled = 0;
+    int count = load_user_accounts(users, MAX_HTTP_USERS, &auth_enabled);
+    if (!auth_enabled) return ROLE_ADMIN; /* as every request while authentication is off */
+    if (count == 0) return ROLE_NONE;     /* enabled but no readable account: fail closed */
+
+    switch (cred[0]) {
+    case 'S':
+        return validate_auth_session(cred + 1, users, count, NULL, 0, 0);
+    case 'P':
+        return validate_pat_hash(cred + 1, users, count, NULL, 0);
+    case 'B': {
+        const char *colon = strchr(cred + 1, ':');
+        if (!colon) return ROLE_NONE;
+        char ha1[65] = {0};
+        size_t hl = (size_t)(colon - (cred + 1));
+        if (hl >= sizeof(ha1)) return ROLE_NONE;
+        memcpy(ha1, cred + 1, hl);
+        const struct user_account *acc = find_account(users, count, colon + 1);
+        if (!acc || !http_auth_secret_equal(acc->ha1, ha1)) return ROLE_NONE;
+        return acc->role;
+    }
+    default: /* 'A': opened while authentication was off, without a credential */
+        return ROLE_NONE;
+    }
+}
+
 int http_auth_is_enabled(void) {
     struct user_account users[MAX_HTTP_USERS];
     int auth_enabled = 0;
@@ -612,10 +688,12 @@ int http_auth_is_enabled(void) {
 }
 
 enum http_role http_auth_check_ws_upgrade(const char *req, const char *client_ip,
-                                          char *out_user, size_t out_user_len) {
+                                          char *out_user, size_t out_user_len,
+                                          char *out_cred, size_t out_cred_len) {
+    if (out_cred && out_cred_len > 0) out_cred[0] = '\0';
     if (!req) return ROLE_NONE;
     if (strcasestr(req, "Authorization:")) {
-        return http_auth_check_request(req, client_ip, "GET", out_user, out_user_len);
+        return check_request(req, client_ip, out_user, out_user_len, out_cred, out_cred_len);
     }
     /* token in the query string of the request line only (never read it from a body) */
     const char *line_end = strpbrk(req, "\r\n");
@@ -637,7 +715,8 @@ enum http_role http_auth_check_ws_upgrade(const char *req, const char *client_ip
      * loopback, auth-disabled, PAT and session rules in one place */
     char synth[256];
     snprintf(synth, sizeof(synth), "GET /ws HTTP/1.1\r\nAuthorization: Bearer %s\r\n\r\n", token);
-    return http_auth_check_request(token[0] ? synth : "GET /ws HTTP/1.1\r\n\r\n", client_ip, "GET", out_user, out_user_len);
+    return check_request(token[0] ? synth : "GET /ws HTTP/1.1\r\n\r\n", client_ip, out_user, out_user_len,
+                         out_cred, out_cred_len);
 }
 
 int http_auth_is_user_role_permitted(const char *method, const char *clean_path) {
@@ -831,6 +910,7 @@ int http_tokens_reset_unreadable(void) {
     }
     /* an earlier .bad copy is replaced */
     if (rename(HARMONY_TOKENS_JSON, HTTP_TOKENS_JSON_BAD) != 0) return -1;
+    auth_changed(); /* every access token is gone */
     root = cJSON_CreateObject();
     if (root) cJSON_AddItemToObject(root, "tokens", cJSON_CreateArray());
     /* no file reads as an empty list too: a failed write here still leaves a working state */
@@ -919,6 +999,7 @@ int http_tokens_save(const cJSON *root) {
         mkdir("/data/harmony", 0755);
         mkdir("/data/harmony/config", 0755);
         rc = write_file_atomic_sized(HARMONY_TOKENS_JSON, txt, n) == 0 ? 0 : -1;
+        if (rc == 0) auth_changed(); /* a token may be gone */
     }
     free(txt);
     return rc;

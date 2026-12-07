@@ -1,0 +1,301 @@
+#!/usr/bin/env python3
+"""
+A WebSocket on port 8089 is authenticated once, at the upgrade. When the credential it was
+opened with ends (logout, access token deleted, account deleted, demoted or given a new
+password, authentication turned on), the Hub has to close it: the role stored with the socket
+must not outlive the credential.
+
+Each case opens a socket, ends its credential over REST, then sends a command on the socket at
+once: the command must not be answered and the socket must be closed. Sockets whose credential
+did not end (another account, a token of an account whose password changed, loopback) must keep
+working. Clients use 127.0.0.2, which http_auth does not trust as loopback.
+"""
+
+import json
+import os
+import socket
+import sys
+import time
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from hub_harness import BUILD_DIR, HubHarness, WsClient, WsHandshakeError, _http, build_hub_daemon_test  # noqa: E402
+
+PORT = 8957
+HOST = "127.0.0.2"
+# a daemon that checks every client again every 2 s instead of every minute (case 10)
+RECHECK_BIN = os.path.join(BUILD_DIR, "hub_daemon_test_ws_recheck")
+USERS = {
+    "auth_enabled": True,
+    "users": [
+        {"username": "admin", "password": "secret123", "role": "admin"},
+        {"username": "guest", "password": "guestpass", "role": "user"},
+        {"username": "boss", "password": "bosspass1", "role": "admin"},
+        {"username": "carol", "password": "carolpass", "role": "admin"},
+    ],
+}
+failed = 0
+
+
+def check(cond, name, detail=""):
+    global failed
+    if cond:
+        print("  PASS %s" % name)
+    else:
+        failed += 1
+        print("  FAIL %s %s" % (name, detail))
+
+
+def call(method, path, body=None, headers=None):
+    hdrs = {"Content-Type": "application/json"}
+    hdrs.update(headers or {})
+    data = json.dumps(body).encode("utf-8") if body is not None else None
+    return _http(HOST, PORT, method, path, data, hdrs, 5.0)
+
+
+def bearer(tok):
+    return {"Authorization": "Bearer %s" % tok}
+
+
+def login(user, password):
+    st, r = call("POST", "/api/auth/token", {"username": user, "password": password})
+    tok = r.get("access_token") if isinstance(r, dict) else None
+    check(st == 200 and tok, "login %s" % user, "%s %s" % (st, r))
+    return tok
+
+
+def make_pat(session, name, role="admin"):
+    st, r = call("POST", "/api/auth/tokens", {"name": name, "role": role}, bearer(session))
+    ok = st in (200, 201) and isinstance(r, dict) and r.get("token")
+    check(ok, "token %s created" % name, "%s %s" % (st, r))
+    return (r.get("token"), r.get("id")) if ok else (None, None)
+
+
+def open_ws(tok=None, host=HOST, headers=None):
+    path = "/ws?token=%s" % tok if tok else "/ws"
+    try:
+        c = WsClient(host, PORT, path, headers=headers, timeout=3.0)
+    except WsHandshakeError as e:
+        check(False, "upgrade (%s)" % e.status)
+        return None
+    c.drain(0.3)  # the snapshot
+    return c
+
+
+_msg_id = [100]
+
+
+def answer(c, action, timeout=2.0):
+    """Sends an action on c at once and returns its reply, "closed" when the Hub closed the
+    socket instead of answering, or None when nothing came in time."""
+    if c is None:
+        return None
+    _msg_id[0] += 1
+    mid = _msg_id[0]
+    try:
+        c.send_json({"action": action, "msgId": mid})
+    except OSError:
+        return "closed"
+    deadline = time.time() + timeout
+    try:
+        while time.time() < deadline:
+            msg = c.recv_json(deadline - time.time())
+            if msg is None:
+                return None
+            if msg.get("msgId") == mid:
+                return msg
+    except (ConnectionError, OSError):
+        return "closed"
+    return None
+
+
+def works(c):
+    r = answer(c, "ping")
+    return isinstance(r, dict) and r.get("type") == "pong"
+
+
+def closed(c):
+    """True when the next command gets no answer and the socket is closed (within 2 s)."""
+    r = answer(c, "ping")
+    if r == "closed":
+        return True
+    if isinstance(r, dict):
+        return False
+    # no answer: closed only if the socket ends too
+    try:
+        c.sock.settimeout(2.0)
+        return c.sock.recv(1) == b""
+    except socket.timeout:
+        return False
+    except OSError:  # reset: closed as well
+        return True
+
+
+def close_code(c):
+    """Sends a ping and reads until the close frame: its status code, None when the ping is
+    answered or nothing comes, 0 when the socket ends without a close frame."""
+    try:
+        c.send_json({"action": "ping", "msgId": 1})
+        deadline = time.time() + 2.0
+        while time.time() < deadline:
+            fr = c.recv_frame(deadline - time.time())
+            if fr is None:
+                return None
+            op, data = fr
+            if op == 0x8:
+                return int.from_bytes(data[:2], "big") if len(data) >= 2 else 0
+            if op == 0x1:
+                return None
+    except (ConnectionError, OSError):
+        return 0
+    return None
+
+
+def main():
+    global PORT
+    print("[-] WebSockets whose credential ended (client %s)" % HOST)
+    with HubHarness(port=PORT, host=HOST, extra_config_files={"users.json": USERS}) as hub:
+        adm = login("admin", "secret123")
+        A = bearer(adm)
+        # control sockets: an admin token nobody touches, and the trusted loopback
+        keep_tok, _ = make_pat(adm, "Keep")
+        keep = open_ws(keep_tok)
+        loop = open_ws(host="127.0.0.1")
+        check(works(keep) and works(loop), "control sockets work")
+
+        print("[-] 1 session logout")
+        s1 = login("admin", "secret123")
+        c = open_ws(s1)
+        check(works(c), "session socket works before the logout")
+        st, _ = call("POST", "/api/auth/logout", None, bearer(s1))
+        check(st == 200, "logout (%s)" % st)
+        check(closed(c), "socket of a logged out session is closed, the next command not run")
+        check(works(keep), "an unrelated token socket keeps working")
+
+        print("[-] 2 access token deleted")
+        tok, tid = make_pat(adm, "HA")
+        c = open_ws(tok)
+        check(works(c), "token socket works before the delete")
+        st, _ = call("DELETE", "/api/auth/tokens?id=%s" % tid, None, A)
+        check(st == 200, "token deleted (%s)" % st)
+        code = close_code(c)
+        check(code == 1008, "socket of a deleted token is closed with code 1008 (%s)" % code)
+
+        print("[-] 3 account deleted")
+        gs = login("guest", "guestpass")
+        gtok, _ = make_pat(gs, "guest app", "user")
+        c_sess = open_ws(gs)
+        c_pat = open_ws(gtok)
+        c_basic = open_ws(headers={"Authorization": "Basic Z3Vlc3Q6Z3Vlc3RwYXNz"})  # guest:guestpass
+        check(works(c_sess) and works(c_pat) and works(c_basic), "guest sockets work before the delete")
+        st, _ = call("DELETE", "/api/users", {"username": "guest"}, A)
+        check(st == 200, "guest deleted (%s)" % st)
+        check(closed(c_sess), "session socket of a deleted account is closed")
+        check(closed(c_pat), "token socket of a deleted account is closed")
+        check(closed(c_basic), "password (Basic) socket of a deleted account is closed")
+
+        print("[-] 4 account demoted (admin -> user)")
+        bs = login("boss", "bosspass1")
+        btok, _ = make_pat(bs, "boss token")
+        c_sess = open_ws(bs)
+        c_pat = open_ws(btok)
+        r = answer(c_pat, "update_status")
+        check(isinstance(r, dict) and r.get("code") != 403, "admin token may run an admin action before", str(r))
+        st, _ = call("POST", "/api/users", {"username": "boss", "role": "user"}, A)
+        check(st == 200, "boss demoted (%s)" % st)
+        check(closed(c_sess), "session socket of a demoted account is closed (the session ended)")
+        r = answer(c_pat, "update_status")
+        check(isinstance(r, dict) and r.get("code") == 403,
+              "token socket of a demoted account loses the admin action, as over REST", str(r))
+        check(works(c_pat), "and keeps the user rights (the token is still valid over REST)")
+
+        print("[-] 5 new password")
+        cs = login("carol", "carolpass")
+        ctok, _ = make_pat(cs, "carol token")
+        c_sess = open_ws(cs)
+        c_pat = open_ws(ctok)
+        c_basic = open_ws(headers={"Authorization": "Basic Y2Fyb2w6Y2Fyb2xwYXNz"})  # carol:carolpass
+        st, _ = call("POST", "/api/users", {"username": "carol", "password": "newpass99"}, A)
+        check(st == 200, "carol has a new password (%s)" % st)
+        check(closed(c_sess), "session socket of an account with a new password is closed")
+        check(closed(c_basic), "Basic socket with the old password is closed")
+        check(works(c_pat), "token socket of that account keeps working (tokens survive a password change)")
+
+        print("[-] 6 authentication off, then on")
+        s6 = login("admin", "secret123")
+        c_sess = open_ws(s6)
+        st, _ = call("POST", "/api/users", {"username": "admin", "auth_enabled": False}, A)
+        check(st == 200, "authentication off (%s)" % st)
+        check(works(c_sess), "with authentication off the socket stays (every client is admin now)")
+        anon = open_ws()
+        check(works(anon), "a socket opened while authentication is off works")
+        st, _ = call("POST", "/api/users", {"username": "admin", "auth_enabled": True})
+        check(st == 200, "authentication on again (%s)" % st)
+        check(closed(c_sess), "socket of a session ended by the switch is closed")
+        check(closed(anon), "socket opened without credentials while it was off is closed")
+        check(works(loop), "the loopback socket keeps working")
+        check(works(keep), "the token socket keeps working through the switches")
+
+        print("[-] 7 unreadable token file moved aside")
+        adm = login("admin", "secret123")
+        A = bearer(adm)
+        tok, _ = make_pat(adm, "doomed")
+        c = open_ws(tok)
+        check(works(c), "token socket works before")
+        with open(os.path.join(hub.data_dir, "config", "tokens.json"), "w") as f:
+            f.write("{ cut")
+        st, r = call("POST", "/api/auth/tokens-reset", {"confirm": True}, A)
+        check(st == 200, "token file reset (%s)" % st, str(r))
+        check(closed(c), "socket of a token lost with the file is closed")
+        check(closed(keep), "the other token socket is closed too")
+        check(works(loop), "the loopback socket keeps working")
+
+        print("[-] 8 session replaced (all %d session slots taken by newer logins)" % 32)
+        old_s = login("admin", "secret123")
+        c = open_ws(old_s)
+        check(works(c), "session socket works before")
+        time.sleep(1.1)  # a login replaces the oldest session seen before the current second
+        for _ in range(33):
+            st, _ = call("POST", "/api/auth/token", {"username": "admin", "password": "secret123"})
+        st, _ = call("GET", "/api/status", None, bearer(old_s))
+        check(st == 401, "the oldest session no longer works over REST (%s)" % st)
+        check(closed(c), "its socket is closed")
+
+        print("[-] 9 admin password changed with the system action")
+        s9 = login("admin", "secret123")
+        c = open_ws(s9)
+        check(works(c), "session socket works before")
+        st, r = call("POST", "/api/system-action", {"action": "auth", "authPassword": "secret456"}, bearer(s9))
+        check(st == 200, "admin password changed (%s)" % st, str(r))
+        check(closed(c), "session socket of the admin is closed")
+        check(works(loop), "the loopback socket keeps working")
+
+    print("[-] 10 account removed outside the API (users.json edited, as hub_user.sh does)")
+    build_hub_daemon_test(force=not os.path.exists(RECHECK_BIN), extra_cflags=["-DWS_AUTH_RECHECK_S=2"],
+                          out=RECHECK_BIN)
+    PORT = 8959
+    with HubHarness(port=PORT, host=HOST, hub_bin=RECHECK_BIN, extra_config_files={"users.json": USERS}) as hub:
+        gs = login("guest", "guestpass")
+        gtok, _ = make_pat(gs, "guest app", "user")
+        c = open_ws(gtok)
+        other = open_ws(login("admin", "secret123"))
+        check(works(c) and works(other), "sockets work before")
+        path = os.path.join(hub.data_dir, "config", "users.json")
+        with open(path) as f:
+            cur = json.load(f)
+        # the file as the daemon wrote it (digests only): reading it back changes nothing, so
+        # only the periodic check can see the account is gone
+        cur["users"] = [u for u in cur["users"] if u.get("username") != "guest"]
+        check(all("password" not in u for u in cur["users"]), "users.json holds digests only")
+        with open(path + ".tmp", "w") as f:
+            json.dump(cur, f)
+        os.rename(path + ".tmp", path)
+        time.sleep(3.0)
+        check(closed(c), "token socket of an account removed from the file is closed within the check period")
+        check(works(other), "a socket of another account keeps working")
+
+    print("\n%s" % ("%d check(s) failed" % failed if failed else "all WebSocket session end checks passed"))
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

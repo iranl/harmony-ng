@@ -682,7 +682,11 @@ void http_handle_client(int client_fd) {
                 return;
             }
             char ws_user[MAX_USERNAME_LEN] = {0};
-            enum http_role ws_role = http_auth_check_ws_upgrade(init_buf, ws_ip, ws_user, sizeof(ws_user));
+            char ws_cred[HTTP_AUTH_CRED_MAX] = {0};
+            /* read before the check: a credential that ends during it is checked again */
+            unsigned int auth_gen = http_auth_generation();
+            enum http_role ws_role = http_auth_check_ws_upgrade(init_buf, ws_ip, ws_user, sizeof(ws_user),
+                                                                ws_cred, sizeof(ws_cred));
             if (ws_role == ROLE_NONE) {
                 http_auth_send_challenge(client_fd, ws_ip); /* 401, closes the socket */
                 free(init_buf);
@@ -690,7 +694,9 @@ void http_handle_client(int client_fd) {
             }
             /* A failed upgrade (bad request, no free client slot, send error) leaves the socket
              * unregistered: close it here, nobody else will */
-            if (ws_handle_upgrade(client_fd, init_buf, (int)ws_role, 0) != 0) {
+            int up = ws_handle_upgrade_cred(client_fd, init_buf, (int)ws_role, ws_cred, auth_gen);
+            memset(ws_cred, 0, sizeof(ws_cred));
+            if (up != 0) {
                 close(client_fd);
             }
             /* registered with its role: the main loop owns the socket now, do not touch it */
