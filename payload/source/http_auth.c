@@ -31,6 +31,13 @@ static struct auth_session s_sessions[MAX_AUTH_SESSIONS];
 static pthread_mutex_t s_session_mutex = PTHREAD_MUTEX_INITIALIZER;
 static int s_accounts_unreadable_logged;
 
+/* Overwrites a secret in memory; the volatile stores are not dropped as dead by the compiler
+ * (memset of a buffer that is not read again can be) */
+void http_auth_wipe(void *p, size_t n) {
+    volatile unsigned char *v = (volatile unsigned char *)p;
+    while (n--) *v++ = 0;
+}
+
 /* Moves on whenever a credential may have ended: a session ended or its slot reused, the accounts
  * or the token file written. The WebSocket clients are checked again when it moved (hub_ws.c). */
 static unsigned int s_auth_gen = 1;
@@ -551,6 +558,56 @@ int save_user_accounts(const struct user_account *users, int count, int auth_ena
     return 1;
 }
 
+/* While authentication is off: the credential of a request that carries an access token or a
+ * Basic password valid for an account (no limiter: nothing is refused here). Returns 1 with
+ * out_cred set ("P..." or "B..."), 0 otherwise. */
+static int credential_while_off(const char *req, const struct user_account *users, int count,
+                                char *out_cred, size_t out_cred_len) {
+    const char *hdr = req ? strcasestr(req, "Authorization:") : NULL;
+    if (!hdr || count <= 0) return 0;
+    hdr += 14;
+    while (*hdr == ' ' || *hdr == '\t') hdr++;
+    if (strncasecmp(hdr, "Bearer ", 7) == 0) {
+        hdr += 7;
+        while (*hdr == ' ' || *hdr == '\t') hdr++;
+        char token[128] = {0};
+        int ti = 0;
+        while (*hdr && *hdr != '\r' && *hdr != '\n' && *hdr != ' ' && ti < (int)sizeof(token) - 1) token[ti++] = *hdr++;
+        token[ti] = '\0';
+        int ok = strncmp(token, "pat_", 4) == 0 &&
+                 validate_pat_token(token, users, count, NULL, 0, out_cred, out_cred_len) != ROLE_NONE;
+        http_auth_wipe(token, sizeof(token));
+        return ok;
+    }
+    if (strncasecmp(hdr, "Basic ", 6) == 0) {
+        hdr += 6;
+        while (*hdr == ' ' || *hdr == '\t') hdr++;
+        char b64[256] = {0};
+        int bi = 0;
+        while (*hdr && *hdr != '\r' && *hdr != '\n' && *hdr != ' ' && bi < (int)sizeof(b64) - 1) b64[bi++] = *hdr++;
+        b64[bi] = '\0';
+        size_t dlen = 0;
+        unsigned char *decoded = b64_decode(b64, &dlen);
+        http_auth_wipe(b64, sizeof(b64));
+        if (!decoded) return 0;
+        decoded[dlen] = '\0';
+        int ok = 0;
+        char *c = strchr((char *)decoded, ':');
+        if (c) {
+            *c = '\0';
+            const struct user_account *acc = find_account(users, count, (const char *)decoded);
+            if (acc && http_auth_password_matches(acc, c + 1)) {
+                snprintf(out_cred, out_cred_len, "B%s:%s", acc->ha1, acc->username);
+                ok = 1;
+            }
+        }
+        http_auth_wipe(decoded, dlen);
+        free(decoded);
+        return ok;
+    }
+    return 0;
+}
+
 /* The request check; out_cred (when not NULL) gets what the role was given for, in the form
  * http_auth_credential_role() checks again: "L" loopback, "A" authentication off, "S<session
  * token>", "P<SHA-256 of the access token>", "B<ha1>:<account>" for a Basic password. */
@@ -572,7 +629,14 @@ static enum http_role check_request(const char *req, const char *client_ip, char
 
     if (!auth_enabled) {
         if (out_user && out_user_len > 0) strncpy(out_user, "admin", out_user_len - 1);
-        if (out_cred && out_cred_len > 0) snprintf(out_cred, out_cred_len, "A");
+        if (out_cred && out_cred_len > 0) {
+            /* A WebSocket upgrade that carries an access token or a Basic password that is valid
+             * keeps that credential, so the socket follows it once authentication is on again
+             * (the token's own role then). A session (made while authentication is off needs no
+             * password) and no credential stay "A", which ends at the switch. */
+            if (!credential_while_off(req, users, count, out_cred, out_cred_len))
+                snprintf(out_cred, out_cred_len, "A");
+        }
         return ROLE_ADMIN;
     }
     if (count == 0) return ROLE_NONE; /* enabled but no readable account: fail closed */

@@ -120,6 +120,8 @@ enum http_role http_auth_check_ws_upgrade(const char *req, const char *client_ip
  * authentication is off every credential is admin, as for a request. No side effects: the
  * session is not touched and the failed-login limiter not used. */
 enum http_role http_auth_credential_role(const char *cred);
+/* Overwrites n bytes at p with zeros in a way the compiler keeps (for copies of credentials) */
+void http_auth_wipe(void *p, size_t n);
 /* Moves on whenever a credential may have ended (see http_auth.c); read it before a check, so
  * a change during the check is seen at the next comparison */
 unsigned int http_auth_generation(void);
