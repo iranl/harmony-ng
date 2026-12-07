@@ -383,8 +383,11 @@ def main() -> None:
                      "echo factory-reset-steps-done >> /tmp/factory_reset.log && "
                      "{ (sleep 1; reboot -f) </dev/null >/dev/null 2>&1 & }); "
                      "cat /tmp/factory_reset.log; grep -q '^factory-reset-steps-done$' /tmp/factory_reset.log")
-        res = subprocess.run(["ssh"] + ssh_opts + [target, login_cmd],
-                             input=data, capture_output=True, check=False)
+        try:
+            res = ssh_hostkeys.run_with_input(["ssh", *ssh_opts, target, login_cmd], data, timeout=120)
+        except subprocess.TimeoutExpired as e:
+            print(f"[-] The factory reset timed out after {e.timeout}s: {(e.stderr or b'').decode(errors='replace').strip()}")
+            sys.exit(1)
         out = res.stdout.decode(errors="replace")
         for line in out.splitlines():
             if line.strip() and line.strip() != "factory-reset-steps-done":
@@ -465,11 +468,19 @@ def main() -> None:
             failed.append(f"theme {theme.name}")
             continue
         d, tmp = f"/data/themes/{theme.name}", f"/data/themes/.{theme.name}.new"  # the theme list skips dot names
-        res = subprocess.run(["ssh"] + ssh_opts + [target,
-                              f"mkdir -p /data/themes && rm -rf {tmp} && mkdir {tmp} && "
-                              f"/data/busybox tar -xf - -C {tmp} && "
-                              f"rm -rf {d} && mv {tmp} {d}"],
-                             input=archive, capture_output=True)
+        try:
+            res = ssh_hostkeys.run_with_input(
+                ["ssh", *ssh_opts, target,
+                 f"mkdir -p /data/themes && rm -rf {tmp} && mkdir {tmp} && "
+                 f"/data/busybox tar -xf - -C {tmp} && "
+                 f"rm -rf {d} && mv {tmp} {d}"],
+                archive,
+                timeout=300,
+            )
+        except subprocess.TimeoutExpired as e:
+            print(f"[-] Failed syncing theme {theme.name}: timed out after {e.timeout}s")
+            failed.append(f"theme {theme.name}")
+            continue
         if res.returncode != 0:
             print(f"[-] Failed syncing theme {theme.name}: {res.stderr.decode(errors='replace').strip()}")
             failed.append(f"theme {theme.name}")

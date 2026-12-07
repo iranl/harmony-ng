@@ -729,6 +729,13 @@ class RunWithInputAndStageBusybox(unittest.TestCase):
         self.assertEqual(res.returncode, 2)
         self.assertIn(b"boom", res.stderr)
 
+    def test_timeout_enforced_when_grandchild_holds_pipe_open(self):
+        script = "import subprocess, sys; subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(8)']); sys.exit(0)"
+        t0 = time.monotonic()
+        with self.assertRaises(subprocess.TimeoutExpired):
+            ssh_hostkeys.run_with_input([sys.executable, "-c", script], b"hello", timeout=0.5)
+        self.assertLess(time.monotonic() - t0, 3.0)
+
     def test_stage_busybox_cleans_up_on_failure_and_timeout(self):
         with tempfile.TemporaryDirectory() as tmp:
             bb = pathlib.Path(tmp) / "busybox"
@@ -739,17 +746,25 @@ class RunWithInputAndStageBusybox(unittest.TestCase):
                 cleanups.append(cmd)
                 return subprocess.CompletedProcess(cmd, 0, b"", b"")
 
-            with mock.patch.object(ssh_hostkeys, "run_with_input", return_value=subprocess.CompletedProcess(["ssh"], 1, b"", b"err")), \
+            with mock.patch.object(ssh_hostkeys, "run_with_input", return_value=subprocess.CompletedProcess(["ssh"], 1, b"", b"No space left on device")), \
                  mock.patch.object(ssh_hostkeys.subprocess, "run", side_effect=fake_run):
                 res = ssh_hostkeys.stage_busybox(["ssh", "root@192.168.2.1"], bb)
             self.assertEqual(res.returncode, 1)
             self.assertEqual(cleanups[-1], ["ssh", "root@192.168.2.1", "rm -f /tmp/busybox"])
 
             cleanups.clear()
+            with mock.patch.object(ssh_hostkeys, "run_with_input", return_value=subprocess.CompletedProcess(["ssh"], 1, b"", b"No space left on device")), \
+                 mock.patch.object(ssh_hostkeys.subprocess, "run", side_effect=fake_run), \
+                 self.assertRaises(RuntimeError) as ctx:
+                ssh_hostkeys.stage_busybox(["ssh", "root@192.168.2.1"], bb, check=True)
+            self.assertIn("No space left on device", str(ctx.exception))
+            self.assertEqual(cleanups[-1], ["ssh", "root@192.168.2.1", "rm -f /tmp/busybox"])
+
+            cleanups.clear()
             with mock.patch.object(ssh_hostkeys, "run_with_input", side_effect=subprocess.TimeoutExpired(["ssh"], 120)), \
-                 mock.patch.object(ssh_hostkeys.subprocess, "run", side_effect=fake_run):
-                with self.assertRaises(subprocess.TimeoutExpired):
-                    ssh_hostkeys.stage_busybox(["ssh", "root@192.168.2.1"], bb)
+                 mock.patch.object(ssh_hostkeys.subprocess, "run", side_effect=fake_run), \
+                 self.assertRaises(subprocess.TimeoutExpired):
+                ssh_hostkeys.stage_busybox(["ssh", "root@192.168.2.1"], bb)
             self.assertEqual(cleanups[-1], ["ssh", "root@192.168.2.1", "rm -f /tmp/busybox"])
 
 

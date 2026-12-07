@@ -358,7 +358,10 @@ def stage_busybox(ssh: list[str], local_bb: pathlib.Path) -> str:
     except (OSError, subprocess.TimeoutExpired) as e:
         print(f"[-] Could not stage /tmp/busybox on the remote: {e}")
         return ""
-    if res.returncode != 0 or find_remote_tar_busybox(ssh, ["/tmp/busybox"]) != "/tmp/busybox":
+    if res.returncode != 0:
+        print("[-] Could not stage /tmp/busybox on the remote.")
+        return ""
+    if find_remote_tar_busybox(ssh, ["/tmp/busybox"]) != "/tmp/busybox":
         print("[-] Could not stage /tmp/busybox on the remote.")
         subprocess.run(ssh + ["rm -f /tmp/busybox"], capture_output=True, timeout=30, check=False)
         return ""

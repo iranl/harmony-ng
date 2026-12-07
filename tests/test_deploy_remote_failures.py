@@ -277,6 +277,23 @@ class ReadyToGoTests(unittest.TestCase):
         self.assertGreaterEqual(run_with_input_calls[0][2], 120)
         self.assertEqual(run_calls[0][0][-1], "rm -f /tmp/busybox")
 
+    def test_setup_remote_stage_busybox_skips_duplicate_rm_on_copy_error(self):
+        setup_mod = load_setup_tool()
+        run_calls = []
+
+        def fake_run(cmd, **kwargs):
+            run_calls.append((cmd, kwargs))
+            return subprocess.CompletedProcess(cmd, 0, "", "")
+
+        out = io.StringIO()
+        with mock.patch.object(setup_mod.ssh_hostkeys, "run_with_input", return_value=subprocess.CompletedProcess(["ssh"], 1, b"", b"err")), \
+             mock.patch.object(setup_mod.subprocess, "run", side_effect=fake_run), \
+             contextlib.redirect_stdout(out):
+            staged = setup_mod.stage_busybox(["ssh", "root@192.168.2.1"], self.bin_dir / "busybox")
+
+        self.assertEqual(staged, "")
+        self.assertEqual([c[0][-1] for c in run_calls], ["rm -f /tmp/busybox"])
+
 
 class HubBusyboxStagingTests(unittest.TestCase):
     """deploy_hub, backup_hub, and restore_stock stage /tmp/busybox via ssh_hostkeys and clean up on failure."""
@@ -297,6 +314,7 @@ class HubBusyboxStagingTests(unittest.TestCase):
     def _load(self, rel: str, name: str):
         spec = importlib.util.spec_from_file_location(name, REPO_DIR / rel)
         mod = importlib.util.module_from_spec(spec)
+        sys.modules[name] = mod
         spec.loader.exec_module(mod)
         return mod
 
@@ -378,14 +396,137 @@ class HubBusyboxStagingTests(unittest.TestCase):
         with mock.patch.object(mod, "run_ssh_cmd", side_effect=fake_ssh), \
              mock.patch.object(mod, "stock_resources_to_add", return_value=None), \
              mock.patch.object(mod, "find_busybox_binary", return_value=self.bb), \
-             mock.patch.object(mod.ssh_hostkeys, "run_with_input", return_value=subprocess.CompletedProcess(["ssh"], 1, b"", b"fail")), \
+             mock.patch.object(mod.ssh_hostkeys, "run_with_input", return_value=subprocess.CompletedProcess(["ssh"], 1, b"", b"No space left on device")), \
              mock.patch.object(mod.subprocess, "run", side_effect=fake_run), \
              mock.patch.object(mod.time, "sleep"), \
-             contextlib.redirect_stdout(io.StringIO()):
-            with self.assertRaises(subprocess.CalledProcessError):
-                mod.restore_stock_configuration("hub.invalid", None, self.base / "bk.tar", False, ["cache/x"])
+             contextlib.redirect_stdout(io.StringIO()), \
+             self.assertRaises(RuntimeError) as ctx:
+            mod.restore_stock_configuration("hub.invalid", None, self.base / "bk.tar", False, ["cache/x"])
 
+        self.assertIn("No space left on device", str(ctx.exception))
         self.assertTrue(any(c[-1] == "rm -f /tmp/busybox" for c in run_calls))
+
+    def test_root_hub_usb_staging_failure_cleans_and_reports_stderr(self):
+        mod = self._load("tools/root_hub_usb.py", "root_hub_usb_stage_test")
+        run_calls = []
+
+        def fake_run(cmd, **kwargs):
+            run_calls.append(cmd)
+            return subprocess.CompletedProcess(cmd, 0, "", "")
+
+        out = io.StringIO()
+        with mock.patch.object(mod, "REPO_DIR", self.base), \
+             mock.patch.object(mod, "find_busybox_binary", return_value=self.bb), \
+             mock.patch.object(mod.ssh_hostkeys, "run_with_input", return_value=subprocess.CompletedProcess(["ssh"], 1, b"", b"disk full")), \
+             mock.patch.object(mod.subprocess, "run", side_effect=fake_run), \
+             contextlib.redirect_stdout(out):
+            res = mod.backup_stock_partitions("hub.invalid", self.base / "missing_key")
+
+        self.assertIsNone(res)
+        self.assertIn("disk full", out.getvalue())
+        self.assertTrue(any(c[-1] == "rm -f /tmp/busybox" for c in run_calls))
+
+    def test_root_hub_lan_staging_failure_cleans_and_reports_stderr(self):
+        mod = self._load("tools/root_hub_lan.py", "root_hub_lan_stage_test")
+        run_calls = []
+
+        def fake_run(cmd, **kwargs):
+            run_calls.append(cmd)
+            return subprocess.CompletedProcess(cmd, 0, "", "")
+
+        out = io.StringIO()
+        with mock.patch.object(mod, "REPO_DIR", self.base), \
+             mock.patch.object(mod, "find_busybox_binary", return_value=self.bb), \
+             mock.patch.object(mod.ssh_hostkeys, "run_with_input", return_value=subprocess.CompletedProcess(["ssh"], 1, b"", b"disk full")), \
+             mock.patch.object(mod.subprocess, "run", side_effect=fake_run), \
+             contextlib.redirect_stdout(out):
+            res = mod.backup_stock_partitions("hub.invalid", self.base / "missing_key")
+
+        self.assertIsNone(res)
+        self.assertIn("disk full", out.getvalue())
+        self.assertTrue(any(c[-1] == "rm -f /tmp/busybox" for c in run_calls))
+
+    def test_install_kernel6_push_uses_run_with_input(self):
+        mod = self._load("tools/install_kernel6.py", "install_kernel6_push_test")
+        hub = mod.Hub("hub.invalid", None)
+        calls = []
+
+        def fake_run_with_input(cmd, data, timeout=120):
+            calls.append((cmd, data, timeout))
+            return subprocess.CompletedProcess(cmd, 0, b"", b"")
+
+        payload = b"kernel-image-bytes"
+        expected_md5 = hashlib.md5(payload).hexdigest()
+        with mock.patch.object(mod.ssh_hostkeys, "run_with_input", side_effect=fake_run_with_input), \
+             mock.patch.object(hub, "run", return_value=f"{expected_md5}  /cache/img\n"):
+            hub.push(payload, "/cache/img")
+
+        self.assertEqual(len(calls), 1)
+        self.assertIn("cat > '/cache/img'", calls[0][0][-1])
+        self.assertEqual(calls[0][1], payload)
+        self.assertEqual(calls[0][2], 900)
+
+    def test_deploy_remote_themes_use_run_with_input(self):
+        mod = load_tool()
+        theme = self.base / "themes" / "dark"
+        theme.mkdir(parents=True)
+        (theme / "theme.json").write_text('{"name": "dark"}\n')
+        mod.THEMES_DIR = self.base / "themes"
+        mod.DEPLOY_FILES = []
+        mod.RCS_LOCAL_FILE = self.base / "no_rcS"
+        mod.ready_to_go = lambda *a, **k: True
+        calls = []
+
+        def fake_run_cmd(cmd):
+            line = cmd[-1]
+            if line == "uname -a":
+                return subprocess.CompletedProcess(cmd, 0, "Linux juniper armv5tejl\n", "")
+            if "init.sh stop" in line:
+                return subprocess.CompletedProcess(cmd, 0, "RESTARTING\n", "")
+            return subprocess.CompletedProcess(cmd, 0, "", "")
+
+        def fake_run_with_input(cmd, data, timeout=120):
+            calls.append((cmd, data, timeout))
+            return subprocess.CompletedProcess(cmd, 0, b"", b"")
+
+        out = io.StringIO()
+        with mock.patch.object(mod, "run_cmd", side_effect=fake_run_cmd), \
+             mock.patch.object(mod.ssh_hostkeys, "run_with_input", side_effect=fake_run_with_input), \
+             mock.patch.object(sys, "argv", ["deploy_remote.py", "--no-sync"]), \
+             contextlib.redirect_stdout(out):
+            mod.main()
+
+        self.assertEqual(len(calls), 1)
+        self.assertIn("/data/busybox tar -xf -", calls[0][0][-1])
+        self.assertEqual(calls[0][2], 300)
+
+    def test_deploy_remote_factory_reset_uses_run_with_input(self):
+        mod = load_tool()
+        script = self.base / "factory_reset.sh"
+        script.write_bytes(b"#!/bin/sh\necho ok\n")
+        mod.SCRIPT_DIR = self.base
+        calls = []
+
+        def fake_run_cmd(cmd):
+            return subprocess.CompletedProcess(cmd, 0, "Linux juniper armv5tejl\n", "")
+
+        def fake_run_with_input(cmd, data, timeout=120):
+            calls.append((cmd, data, timeout))
+            return subprocess.CompletedProcess(cmd, 0, b"factory-reset-steps-done\n", b"")
+
+        out = io.StringIO()
+        with mock.patch.object(mod, "run_cmd", side_effect=fake_run_cmd), \
+             mock.patch.object(mod.ssh_hostkeys, "run_with_input", side_effect=fake_run_with_input), \
+             mock.patch("builtins.input", return_value="RESET"), \
+             mock.patch.object(sys, "argv", ["deploy_remote.py", "--factory-reset"]), \
+             contextlib.redirect_stdout(out), \
+             self.assertRaises(SystemExit) as cm:
+            mod.main()
+
+        self.assertEqual(cm.exception.code, 0)
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0][1], b"#!/bin/sh\necho ok\n")
+        self.assertEqual(calls[0][2], 120)
 
 
 if __name__ == "__main__":
