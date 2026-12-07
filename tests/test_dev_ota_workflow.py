@@ -155,6 +155,62 @@ class DevOtaWorkflow(unittest.TestCase):
         self.assertIn("Beta (pre-releases)", text)
         self.assertIn("release bundle", text)
 
+    def test_comment_names_the_published_platform(self):
+        # the platform comes from the publisher (a value from its list), checked again in the shell
+        pub = self.jobs["publish"]
+        self.assertEqual(pub["outputs"], {"platform": "${{ steps.publish.outputs.platform }}"})
+        step = next(s for s in pub["steps"] if s.get("id") == "publish")
+        self.assertIn("scripts/publish_dev_ota.py", step["run"])
+        self.assertNotIn("--platform", step["run"])
+        self.assertNotIn("platform", self.jobs["plan"]["outputs"], "the build names the platform, not the plan")
+        c = self.jobs["comment"]
+        self.assertIn("publish", c["needs"])
+        step = c["steps"][0]
+        self.assertEqual(step["env"]["DEV_PLATFORM"], "${{ needs.publish.outputs.platform }}")
+        self.assertIn('case "$DEV_PLATFORM" in v4|v4-time64) ;; *) exit 1 ;; esac', step["run"])
+        # a v4-time64 build gets its own steps: a plain v4 Hub refuses it and does not list it
+        self.assertIn('if [ "$DEV_PLATFORM" = v4 ]; then', step["run"])
+        self.assertIn("POST /api/update-channel", step["run"])
+        self.assertIn("transition release", step["run"])
+
+    def test_toolchains_pinned_everywhere(self):
+        # every Bootlin tarball has one SHA-256 in all workflows, every download checks it, and
+        # every cache key ends with the first 12 digits of that SHA-256
+        url_re = re.compile(r"(?:https://toolchains\.bootlin\.com|\$B)/\S*?/((mips32|armv5-eabi)--uclibc--stable-"
+                            r"(2017\.05|2026\.08-1)\S*?\.tar\.(?:bz2|xz))")
+        hashes = {}
+        for wf in sorted(WF.parent.glob("*.yml")):
+            text = wf.read_text()
+            for m in url_re.finditer(text):
+                after = text[m.end():m.end() + 300]
+                h = re.search(r"\b[0-9a-f]{64}\b", after)
+                self.assertIsNotNone(h, f"{wf.name}: {m.group(1)} is downloaded without a SHA-256 check")
+                # a direct download checks right after it; dev-ota's fetch() checks inside (below)
+                if not m.group(0).startswith("$B"):
+                    self.assertIn("sha256sum -c", after, f"{wf.name}: {m.group(1)}")
+                arch = "mips32" if m.group(2) == "mips32" else "armv5"
+                hashes.setdefault((arch, m.group(3)), set()).add(h.group(0))
+        for k, v in hashes.items():
+            self.assertEqual(len(v), 1, f"{k}: more than one SHA-256 across the workflows: {v}")
+        # the published SHA-256 of each Bootlin tarball (toolchains.bootlin.com, .sha256 files)
+        self.assertEqual({k: next(iter(v)) for k, v in hashes.items()}, {
+            ("mips32", "2017.05"): "a75aeb0f82eaeaf1989a7dfdf80219486b5ed1470c29c6f253fbcf824922c29f",
+            ("mips32", "2026.08-1"): "bc4529aec62251d2dc59215944354b571dd8a66c4cfb17a552663f50a6d9e290",
+            ("armv5", "2017.05"): "9afe6d92b2fdb5eee75c90f776374d19aa1203d5679651b289a4030dc9982036",
+            ("armv5", "2026.08-1"): "2e78440c4b37a9c84d6165f12fd2525e72bf88c32445e1c3400d1e01384c92ce",
+        })
+        keys = 0
+        for wf in sorted(WF.parent.glob("*.yml")):
+            for m in re.finditer(r"key: bootlin-(mips32|armv5)-uclibc-(2017\.05|2026\.08-1)-([0-9a-f]+)", wf.read_text()):
+                keys += 1
+                (h,) = hashes[(m.group(1), m.group(2))]
+                self.assertEqual(m.group(3), h[:12], f"{wf.name}: {m.group(0)}")
+        self.assertGreaterEqual(keys, 4)
+        # the build job downloads each of the four (no restore can leave one out unseen)
+        run = "".join(s.get("run", "") for s in self.jobs["build"]["steps"])
+        self.assertEqual(len(re.findall(r'^\s*fetch "\$B/', run, re.M)), 4)
+        self.assertIn('echo "$2  $RUNNER_TEMP/tc.tar" | sha256sum -c -', run)
+
     def test_plan_job(self):
         p = self.jobs["plan"]
         self.assertEqual(p.get("if"), "github.ref == 'refs/heads/main'", "the plan runs for main only")

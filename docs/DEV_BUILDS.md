@@ -35,6 +35,16 @@ Roadmap task 6.14. The HTTP side is in [API.md, section 2.4](API.md#24-developme
    it, install a release with the release bundle (`build/deploy_hub.py`). The check says so
    instead of "up to date".
 
+**`v4-time64` builds** (the pull request comment names the platform). From #367 on, builds are
+for the platform `v4-time64` (uClibc-ng 1.0.59, 64-bit `time_t`), not `v4`. A plain v4 Hub
+refuses such a build (the check may offer it, the install then ends with "Update refused") and
+its build list does not show it. Only a Hub that runs the transition release (#416: its
+development build, or a release that has it) can install one, and the channel is then set
+through the API instead of step 4: `POST /api/update-channel` with `{"channel": "pr:367"}` (or
+the MQTT `update_channel` action), then step 5. That install is the crossing: it replaces the
+system, and no update channel leads back to `v4` afterwards (a `v4-time64` Hub follows the
+`v4-time64` releases only).
+
 What to expect:
 
 - Versions are `x.y.z.N`: `x.y.z` is the release `main` was at when the build was made, `N` the
@@ -78,10 +88,10 @@ renamed workflow counts from 1 again (the publisher then refuses every build as 
 
 | Job | Runs | Can |
 |---|---|---|
-| plan | `main`'s `scripts/dev_ota_plan.py` | read the repository; decides the commit, the version (base from `main` and the newest release tag, never the build's own `VERSION`), the channel, the platform |
-| build | the commit's `build/ci_build_all.sh` (untrusted code) | read the repository; restore the toolchain caches (`cache-mode: read`: it cannot save one), download (SHA-256 checked) the toolchains no cache holds: Bootlin 2017.05 and 2026.08-1 for MIPS and ARM, the build's `compile_all.sh` picks; upload an artifact |
+| plan | `main`'s `scripts/dev_ota_plan.py` | read the repository; decides the commit, the version (base from `main` and the newest release tag, never the build's own `VERSION`), the channel (the platform is the build's, see below) |
+| build | the commit's `build/ci_build_all.sh` (untrusted code) | read the repository; restore the toolchain caches (`cache-mode: read`: it cannot save one), download (SHA-256 checked) the toolchains no cache holds: Bootlin 2017.05 for MIPS and ARM, and 2026.08-1 when the commit's `compile_all.sh` names it (a failed 2026.08-1 download is a warning: that build then stops in `compile_all.sh`), the build's `compile_all.sh` picks; upload an artifact |
 | publish | `main`'s `scripts/publish_dev_ota.py`, Environment `ota-dev` | sign with the development key and push the branch `ota-dev` |
-| comment | shell | comment on the pull request (version and commit only) |
+| comment | shell | comment on the pull request (version, commit and the published platform, with the steps for that platform) |
 | sweep | `main`'s `scripts/publish_dev_ota.py --sweep-only`, Environment `ota-dev` | only when the nightly is skipped because `main` did not move: remove the builds of closed pull requests and deleted branches (no signing key; pushes only when a folder goes) |
 
 The publish job reads the artifact as data, outside the checkout: it takes only
@@ -94,12 +104,15 @@ one (a re-run of the same commit is allowed). Before it signs anything it checks
 job could not save a cache (a canary entry the build job tries to save before it runs any build
 code): if the entry exists, `cache-mode` was not enforced and nothing is signed (then build pull
 requests in a container that cannot reach the runner, and delete the entry). `platform` is what the
-build's binaries are for (`build/output/platform`): `v4` (uClibc-ng 1.0.24) or `v4-time64`
-(uClibc-ng 1.0.59, 64-bit `time_t`), anything else is refused; a build without the file (a commit
-from before it) is `v4`. The manifest, `build.json` and the build's entry in `index.json` name it.
+build's binaries are for (`build/output/platform`, written by `build/compile_all.sh` from #367
+on): exactly `v4` (uClibc-ng 1.0.24) or `v4-time64` (uClibc-ng 1.0.59, 64-bit `time_t`) after
+leading and trailing white space, anything else (empty included) is refused; a build without the
+file (a tree before #367) is `v4`. The manifest, `build.json` and the build's entry in
+`index.json` name it, and the publish job hands it to the comment job.
 
 Branch `ota-dev` holds one squashed commit, replaced at every publish: `index.json` (the build
-list the Hub's `GET /api/update-dev-builds` reads and checks), `nightly/`, `pr/<N>/`,
+list the Hub's `GET /api/update-dev-builds` reads and checks: `{"builds": [...]}`, each entry
+with its own `platform`; a Hub lists only the builds of its platform), `nightly/`, `pr/<N>/`,
 `branch/<folder>/`, each with `VERSION`, `release.json`, `build.json`, `manifest.json`,
 `manifest.json.sig` and the files. Retention: the nightly and the 10 newest pull request and
 branch builds; closed pull requests and deleted branches go; 250 MB in all. Retention runs at
@@ -151,8 +164,8 @@ not when the nightly is skipped for another reason (no development key yet, `VER
   by `update.sh` through `hub_util ota-verify` and by `hub_rf` for the remote image): a release key
   on every channel; the development key only on the development channel the signed manifest names
   (byte for byte) and only for the Hub's own platform (`platform: "v4"` on a v4 Hub). A manifest
-  naming another platform is refused on every channel, except the crossing to `v4-time64` with its
-  Linux 6.18 system images on a Hub with the transition release (#416). Firmware without a development key, and every release before this feature,
+  naming another platform is refused on every channel; with #416, the transition release also
+  takes the crossing to `v4-time64` with its Linux 6.18 system images. Firmware without a development key, and every release before this feature,
   refuses all development builds.
 - The channel is read by C from `/data/harmony/update_channel` (`hub_util ota-channel` for
   `update.sh`): never passed in by a script.
