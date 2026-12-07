@@ -34,6 +34,9 @@
 #include <netinet/in.h>
 #include <arpa/inet.h>
 
+/* the credential kept for a WebSocket (http_auth_check_ws_upgrade) is stored whole by ws_server */
+_Static_assert(WS_CRED_MAX >= HTTP_AUTH_CRED_MAX, "WS_CRED_MAX must hold a credential of HTTP_AUTH_CRED_MAX bytes");
+
 #define HTTP_REQ_BUF_SIZE 8192
 #define STATIC_CACHE_MAX_ENTRIES 32
 #define STATIC_CACHE_MAX_SIZE (384 * 1024)
