@@ -488,9 +488,9 @@ def main():
         check(st == 401, "and the session is refused over REST (%s)" % st)
         check(closed(c_basic), "the Basic socket with the old password is closed")
 
-    print("[-] 11 credential ended while the upgrade is under way (test build waits 500 ms in it)")
+    print("[-] 11 credential ended while the upgrade is under way (test build waits 1 s in it)")
     PORT = 8961
-    with HubHarness(port=PORT, host=HOST, env={"HARMONY_TEST_WS_UPGRADE_DELAY_MS": "500"},
+    with HubHarness(port=PORT, host=HOST, env={"HARMONY_TEST_WS_UPGRADE_DELAY_MS": "1000"},
                     extra_config_files={"users.json": USERS}):
         s11 = login("admin", "secret123")
         res = {}
@@ -516,21 +516,22 @@ def main():
         ok = open_ws(login("admin", "secret123"))
         check(works(ok), "an upgrade whose credential stays valid works")
 
-    print("[-] 13 sessions that run out (test build: sessions last 2 s)")
+    print("[-] 13 sessions that run out (test build: sessions last 1 s)")
     PORT = 8963
-    with HubHarness(port=PORT, host=HOST, env={"HARMONY_TEST_SESSION_TTL_S": "2"},
+    # expiry is checked in whole seconds: a 1 s session has run out at most 2 s after the login
+    with HubHarness(port=PORT, host=HOST, env={"HARMONY_TEST_SESSION_TTL_S": "1"},
                     extra_config_files={"users.json": USERS}):
         # the first login of this daemon takes slot 0; once it ran out the next login reuses it
         s_old = login("admin", "secret123")
         c_old = open_ws(s_old)
-        time.sleep(2.6)
+        time.sleep(2.2)
         login("admin", "secret123")
         code = listen_close_code(c_old)
         check(code == 1008, "a socket that only listens is closed when its expired session's slot is reused (%s)" % code)
         s13 = login("admin", "secret123")
         c = open_ws(s13)
         check(works(c), "session socket works while the session runs")
-        time.sleep(2.6)
+        time.sleep(2.2)
         # no REST call with it first: that would end the session and move the generation
         check(closed(c), "a command after the session ran out is not run and the socket closes")
 

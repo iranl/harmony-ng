@@ -236,10 +236,48 @@ static void test_generation_hooks(void) {
     CHECK(http_auth_generation() == g, "the daemon's own write is not taken for an outside change");
 }
 
+/* users.json written as a hand edit would (no daemon write, no file watch): admin and guest with
+ * their digests, authentication on */
+static void hand_write_users_on(void) {
+    FILE *o = fopen(HARMONY_USERS_JSON ".hand", "w");
+    if (o) {
+        fprintf(o, "{\"auth_enabled\": true, \"users\": [{\"username\": \"admin\", \"ha1\": \"%s\", \"role\": \"admin\"}, "
+                   "{\"username\": \"guest\", \"ha1\": \"%s\", \"role\": \"user\"}]}",
+                s_users[0].ha1, s_users[1].ha1);
+        fclose(o);
+    }
+    rename(HARMONY_USERS_JSON ".hand", HARMONY_USERS_JSON);
+}
+
+/* A session made while authentication was off has no role once it is on, also when the change of
+ * the switch was not seen (the file watch is not called here): the REST guarantee for a change the
+ * watch cannot tell apart (same size and times) */
+static void test_session_made_off(void) {
+    printf("[-] a session made while authentication was off\n");
+    char tok[68], cred[HTTP_AUTH_CRED_MAX];
+    make_accounts(0);
+    create_auth_session("admin", ROLE_ADMIN, "127.0.0.2", tok, sizeof(tok));
+    snprintf(cred, sizeof(cred), "S%s", tok);
+    hand_write_users_on();
+    const char *creds[1] = {cred};
+    int role = -1;
+    http_auth_credential_roles(creds, 1, &role);
+    CHECK(role == ROLE_NONE, "has no role once authentication is on, under an existing account's name");
+
+    /* the same with authentication on at the login: the session keeps working */
+    create_auth_session("admin", ROLE_ADMIN, "127.0.0.2", tok, sizeof(tok));
+    snprintf(cred, sizeof(cred), "S%s", tok);
+    role = -1;
+    http_auth_credential_roles(creds, 1, &role);
+    CHECK(role == ROLE_ADMIN, "a session made while it is on keeps its role");
+    http_auth_drop_all_sessions();
+}
+
 int main(void) {
     printf("[-] http_auth recheck helpers\n");
     test_one_read_per_pass();
     test_generation_hooks();
+    test_session_made_off();
     printf("\n%s\n", failed ? "http_auth recheck checks FAILED" : "all http_auth recheck checks passed");
     return failed ? 1 : 0;
 }
