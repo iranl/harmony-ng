@@ -811,3 +811,51 @@ describe('opening deadline', () => {
     },
   );
 });
+
+describe('opening failure notifications', () => {
+  it.each(['error', 'close', 'timeout'] as const)('reports an opening %s once', async (failure) => {
+    vi.useFakeTimers();
+    const onOpenFailure = vi.fn();
+    const client = createClient({ onOpenFailure });
+    client.connect();
+    const socket = FakeWebSocket.instances[0];
+    if (failure === 'error') socket.fail();
+    else if (failure === 'close') socket.close();
+    else await vi.advanceTimersByTimeAsync(10000);
+    expect(onOpenFailure).toHaveBeenCalledTimes(1);
+    socket.close();
+    expect(onOpenFailure).toHaveBeenCalledTimes(1);
+  });
+
+  it('reports a constructor failure', () => {
+    const onOpenFailure = vi.fn();
+    const client = createClient({
+      onOpenFailure,
+      socketFactory: () => {
+        throw new Error('Cannot open');
+      },
+    });
+    client.connect();
+    expect(onOpenFailure).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['reconnectNow', 'disconnect', 'pause', 'destroy'] as const)(
+    'does not report %s as an opening failure',
+    (action) => {
+      const onOpenFailure = vi.fn();
+      const client = createClient({ onOpenFailure });
+      client.connect();
+      client[action]();
+      expect(onOpenFailure).not.toHaveBeenCalled();
+    },
+  );
+
+  it('does not report closing an established socket as an opening failure', () => {
+    const onOpenFailure = vi.fn();
+    const client = createClient({ onOpenFailure });
+    client.connect();
+    FakeWebSocket.instances[0].open();
+    FakeWebSocket.instances[0].close();
+    expect(onOpenFailure).not.toHaveBeenCalled();
+  });
+});

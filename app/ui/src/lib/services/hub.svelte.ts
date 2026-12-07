@@ -96,7 +96,7 @@ export class HubStore {
   private disposed = false;
   private resyncPending = false;
   private started = false;
-  private rejectedToken: string | null = null;
+  private rejectedFor: { baseUrl: string; token: string | null } | null = null;
   private readonly unsubscribeToken: (() => void) | undefined;
   private graceTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -115,6 +115,9 @@ export class HubStore {
       reconnect: options.reconnect,
       healthCheck: () => this.checkConnectionHealth(),
       onStatus: (state) => this.handleSocketState(state),
+      onOpenFailure: () => {
+        this.upgradeFailures += 1;
+      },
       onSnapshot: (snapshot) => this.applySnapshot(snapshot),
       onSequenceGap: () => this.resyncSnapshot(),
       onResync: (info) => this.applyResync(info),
@@ -168,7 +171,12 @@ export class HubStore {
   /** The Retry action of the unreachable banner. */
   retry(): void {
     if (this.disposed) return;
-    if (this.connection === 'unauthorized' && this.http.token === this.rejectedToken) return;
+    if (
+      this.connection === 'unauthorized' &&
+      this.http.baseUrl === this.rejectedFor?.baseUrl &&
+      this.http.token === this.rejectedFor?.token
+    )
+      return;
     this.ws.disconnect();
     this.upgradeFailures = 0;
     this.socketState = 'closed';
@@ -184,7 +192,6 @@ export class HubStore {
 
   private handleSocketState(state: HubWsState): void {
     if (this.disposed || this.connection === 'unauthorized') return;
-    if (state === 'closed' && this.socketState === 'connecting') this.upgradeFailures += 1;
     this.socketState = state;
     if (state === 'open') {
       this.upgradeFailures = 0;
@@ -214,6 +221,7 @@ export class HubStore {
     const reachable = await this.http.checkHealth();
     if (!reachable || this.upgradeFailures < 2 || this.disposed) return reachable;
     const token = this.http.token;
+    const baseUrl = this.http.baseUrl;
     try {
       await this.http.get('/api/auth/me', { timeoutMs: 3000 });
     } catch (error) {
@@ -221,12 +229,13 @@ export class HubStore {
         !this.disposed &&
         this.socketState !== 'open' &&
         this.socketState !== 'paused' &&
+        this.http.baseUrl === baseUrl &&
         (this.http.token === token || this.http.token === null) &&
         error instanceof HubError &&
         error.kind === 'unauthorized'
       ) {
         this.connection = 'unauthorized';
-        this.rejectedToken = this.http.token;
+        this.rejectedFor = { baseUrl, token: this.http.token };
         this.connectingVisible = false;
         this.clearGraceTimer();
         this.ws.disconnect();

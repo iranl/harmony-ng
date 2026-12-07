@@ -363,6 +363,7 @@ export class HubWsClient {
         ? this.options.socketFactory(url)
         : (new WebSocket(url) as unknown as HubWebSocket);
     } catch {
+      this.options.onOpenFailure?.();
       this.setState('closed');
       this.scheduleReconnect();
       return;
@@ -389,6 +390,7 @@ export class HubWsClient {
     };
     const disconnected = () => {
       if (this.socket !== socket) return;
+      if (this.state === 'connecting') this.options.onOpenFailure?.();
       this.closeSocket();
       this.setState('closed');
       this.poller.start();

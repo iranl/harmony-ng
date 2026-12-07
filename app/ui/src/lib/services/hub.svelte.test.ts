@@ -670,3 +670,93 @@ describe('second review regressions', () => {
     expect(store.connection).toBe('connected');
   });
 });
+
+describe('third review regressions', () => {
+  describe.each([null, 'rejected-token'])('with token %s', (token) => {
+    it.each(['retry', 'start'] as const)(
+      'allows %s to switch Hubs from unauthorized with unchanged credentials',
+      async (action) => {
+        vi.useFakeTimers();
+        const http = new HubHttpClient({
+          baseUrl: 'http://hub-a:8089',
+          token,
+          fetch: async (url) =>
+            new Response(JSON.stringify(url.endsWith('/health') ? { service: 'hub_daemon' } : {}), {
+              status: url.endsWith('/health') || url.startsWith('http://hub-b:') ? 200 : 401,
+              headers: { 'Content-Type': 'application/json' },
+            }),
+        });
+        const { store } = createStore({ http, webSocketUrl: undefined });
+        store.start();
+        FakeWebSocket.instances[0].fail();
+        await vi.advanceTimersByTimeAsync(10);
+        FakeWebSocket.instances[1].fail();
+        await vi.advanceTimersByTimeAsync(20);
+        expect(store.connection).toBe('unauthorized');
+        store[action]();
+        await vi.advanceTimersByTimeAsync(5000);
+        expect(FakeWebSocket.instances).toHaveLength(2);
+        http.setBaseUrl('http://hub-b:8089');
+        store[action]();
+        expect(FakeWebSocket.instances).toHaveLength(3);
+        const socket = FakeWebSocket.instances[2];
+        const url = new URL(socket.url);
+        expect(url.origin).toBe('ws://hub-b:8089');
+        expect(url.searchParams.get('token')).toBe(token);
+        socket.open();
+        socket.message(snapshotFixture);
+        expect(store.connection).toBe('connected');
+      },
+    );
+  });
+
+  it('does not count the online event cancellation as a refused upgrade', async () => {
+    vi.useFakeTimers();
+    const http = new HubHttpClient({ fetch: async () => new Response('{}') });
+    vi.spyOn(http, 'checkHealth').mockResolvedValue(true);
+    const get = vi.spyOn(http, 'get').mockResolvedValue({});
+    const { store } = createStore({ http });
+    store.start();
+    window.dispatchEvent(new Event('online'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(FakeWebSocket.instances).toHaveLength(2);
+    FakeWebSocket.instances[1].fail();
+    await vi.advanceTimersByTimeAsync(10);
+    expect(get).not.toHaveBeenCalled();
+    FakeWebSocket.instances[2].fail();
+    await vi.advanceTimersByTimeAsync(20);
+    expect(get).toHaveBeenCalledExactlyOnceWith('/api/auth/me', { timeoutMs: 3000 });
+  });
+
+  it('ignores a late unauthorized response from the previous Hub', async () => {
+    vi.useFakeTimers();
+    let answer: (response: Response) => void = () => {};
+    const http = new HubHttpClient({
+      baseUrl: 'http://hub-a:8089',
+      fetch: async (url) =>
+        url.endsWith('/health')
+          ? new Response(JSON.stringify({ service: 'hub_daemon' }), {
+              headers: { 'Content-Type': 'application/json' },
+            })
+          : new Promise<Response>((resolve) => {
+              answer = resolve;
+            }),
+    });
+    const { store } = createStore({ http, webSocketUrl: undefined });
+    store.start();
+    FakeWebSocket.instances[0].fail();
+    await vi.advanceTimersByTimeAsync(10);
+    FakeWebSocket.instances[1].fail();
+    await vi.advanceTimersByTimeAsync(20);
+    http.setBaseUrl('http://hub-b:8089');
+    store.retry();
+    answer(new Response('{}', { status: 401 }));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(store.connection).toBe('connecting');
+    const socket = FakeWebSocket.instances.at(-1)!;
+    expect(socket.url).toBe('ws://hub-b:8089/ws');
+    expect(socket.close).not.toHaveBeenCalled();
+    socket.open();
+    expect(store.connection).toBe('connected');
+  });
+});

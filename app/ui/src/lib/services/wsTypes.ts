@@ -48,6 +48,8 @@ export interface HubWsOptions {
   /** HTTP `/health` probe used before reconnect attempts and on resume. */
   healthCheck?: (() => Promise<boolean>) | null;
   onStatus?: (state: HubWsState) => void;
+  /** Opening failed or timed out; never called for a client-initiated cancellation. */
+  onOpenFailure?: () => void;
   onSnapshot?: (snapshot: HubSnapshot) => void;
   onSequenceGap?: (gap: SequenceGap) => void;
   onResync?: (info: ResyncInfo) => void;

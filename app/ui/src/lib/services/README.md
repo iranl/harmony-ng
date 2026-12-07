@@ -60,7 +60,9 @@ getHub({ http, socketFactory: nativeSocketFactory });
 
 The native adapters in this example are supplied by the future Tauri integration. Supplying
 options after the singleton exists throws instead of silently ignoring them; dispose it first
-when replacing adapters. For a changed `http.baseUrl`, call `getHub().retry()` to reconnect.
+when replacing adapters. For a changed `http.baseUrl`, call `getHub().retry()` to reconnect,
+including from `unauthorized`: rejected credentials are remembered for that Hub only.
+Use the selected Hub's token (or `null`) when switching; session tokens belong to their Hub.
 Native HTTP requests and WebSocket upgrades must omit `Origin`: forwarding the Tauri webview
 origin is still rejected by the Hub. Validate this on the wire when integrating the adapters;
 a transport being native alone does not guarantee that it omits that header.
