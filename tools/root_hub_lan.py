@@ -725,11 +725,14 @@ def find_dropbear_binary(custom_path: str | None = None) -> pathlib.Path:
     )
 
 
+# The BusyBox for a stock Hub: tools/bin/busybox of the release bundle, payload/bin/busybox_stock of
+# a git checkout (TOOLCHAIN_VER=2017.05 LINK=static ./build/build_busybox.sh mips). The 2026.08-1
+# build (payload/bin/busybox) needs statx and the 64-bit time calls, which 2.6.31 does not have.
 def find_busybox_binary() -> pathlib.Path | None:
     candidates = [
         BIN_DIR / "busybox",
         REPO_DIR / "tools" / "bin" / "busybox",
-        REPO_DIR / "payload" / "bin" / "busybox",
+        REPO_DIR / "payload" / "bin" / "busybox_stock",
         REPO_DIR / "bin" / "busybox",
         SCRIPT_DIR / "busybox",
     ]
@@ -901,6 +904,15 @@ def backup_stock_partitions(hub_ip: str, priv_key_path: pathlib.Path) -> pathlib
         except Exception as e:
             print(f"[-] Failed to stage BusyBox on Hub: {e}")
             return None
+    probe = subprocess.run(["ssh"] + ssh_opts + [target, f"{bb_bin} tar -cf - /etc/passwd >/dev/null 2>&1"],
+                           capture_output=True, timeout=60)
+    if probe.returncode != 0:
+        print(f"[-] {bb_bin} does not run on this Hub (its tar cannot read a file): it is not a BusyBox for the stock "
+              "kernel. Use tools/bin/busybox of the release bundle, or build payload/bin/busybox_stock with "
+              "TOOLCHAIN_VER=2017.05 LINK=static ./build/build_busybox.sh mips. No stock backup was made.")
+        if uploaded_temp_bb:
+            subprocess.run(["ssh"] + ssh_opts + [target, "rm -f /tmp/busybox"], capture_output=True)
+        return None
 
     print(f"[*] Streaming entire /cache and /data partitions to {backup_path.name}...")
     tar_cmd = f"{bb_bin} tar -cf - /cache /data 2>/dev/null"
@@ -917,6 +929,10 @@ def backup_stock_partitions(hub_ip: str, priv_key_path: pathlib.Path) -> pathlib
 
         with tarfile.open(backup_path, "r:*") as tar:
             members = tar.getnames()
+        if not members:
+            print("[-] Backup archive has no entries: nothing was read from /cache and /data.")
+            backup_path.unlink(missing_ok=True)
+            return None
 
         elapsed = time.time() - t0
         size_mb = backup_path.stat().st_size / (1024 * 1024)

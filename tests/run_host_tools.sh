@@ -51,6 +51,8 @@ python3 "$SCRIPT_DIR/test_uboot_mm_load.py"
 python3 "$SCRIPT_DIR/test_factory_reset_tool.py"
 # tools/restore_stock.py against a fake Hub root (no network)
 python3 "$SCRIPT_DIR/test_restore_stock.py"
+# tools/root_hub_usb.py stock backup: the staged BusyBox must read a file, an archive needs entries
+python3 "$SCRIPT_DIR/test_root_hub_stock_backup.py"
 # tools/harmony_hid.py reports a cut file write (fake USB HID transport)
 python3 "$SCRIPT_DIR/test_hid_write_result.py"
 # tools/harmony_firmware.py flash flow (fake USB device)

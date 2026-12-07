@@ -3736,14 +3736,27 @@ paths:
                 error: Companion remotes do not support OTA
                 ok: false
         '409':
-          description: Update or download already in progress, or a config push is running (status config_push_running)
+          description: >-
+            Update or download already in progress, a config push is running (status
+            config_push_running), or the remote cannot run the Hub's remote image (status
+            needs_kernel6: a v4-time64 image and the remote does not report RF_CAP_TIME64_KERNEL;
+            switch it with tools/install_remote_kernel6.py, or, already on Linux 6.18, install once
+            with remote/deploy_remote.py). Such a remote is never offered an update.
           content:
             application/json:
-              example:
-                status: already_in_progress
-                slot: 1
-                error: RF OTA already in progress on slot 1
-                ok: false
+              examples:
+                already_in_progress:
+                  value:
+                    status: already_in_progress
+                    slot: 1
+                    error: RF OTA already in progress on slot 1
+                    ok: false
+                needs_kernel6:
+                  value:
+                    status: needs_kernel6
+                    slot: 1
+                    error: 'This remote does not report the Linux 6.18 system: switch it over USB first (tools/install_remote_kernel6.py). A remote already on 6.18 needs one install over USB (remote/deploy_remote.py), then it can be updated over RF'
+                    ok: false
 
   /api/ui-remote-layout:
     get:

@@ -287,10 +287,10 @@ jobs:
         run: |
           chmod +x build/*.sh
           ./build/compile_all.sh all
-          # static BusyBox for stock Hubs (tools/root_hub_usb.py, tools/backup_hub.py): payload/bin/busybox
+          # static BusyBox for stock Hubs (tools/root_hub_usb.py, tools/backup_hub.py): payload/bin/busybox_stock
           TOOLCHAIN_VER=2017.05 LINK=static ./build/build_busybox.sh mips
           mkdir -p build/output/stock_tools
-          cp -f payload/bin/busybox build/output/stock_tools/busybox
+          cp -f payload/bin/busybox_stock build/output/stock_tools/busybox
           cp -f tools/bin/dropbearmulti_mips build/output/stock_tools/dropbearmulti_mips
           mkdir -p build/output/hub
           cp -a payload/bin/hub_* build/output/hub/ 2>/dev/null || cp -f payload/bin/hub_* build/output/hub/

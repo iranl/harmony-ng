@@ -46,6 +46,8 @@ from tools.harmony_hid import HarmonyHid, HUB_PID, usb_open_failure_message
 from tools.root_hub_usb import (
     build_payload,
     check_tcp_port,
+    STOCK_BUSYBOX_HINT,
+    busybox_runs,
     find_busybox_binary,
     find_hub_lan_ip,
     private_key_path,
@@ -417,8 +419,7 @@ def restore_stock_configuration(
         local_bb = find_busybox_binary()
         if not local_bb:
             raise FileNotFoundError(
-                "Local MIPS BusyBox binary with tar support not found "
-                "(tools/bin/busybox of the release bundle, or build it with LINK=static ./build/build_busybox.sh mips)."
+                f"Local MIPS BusyBox binary with tar support not found ({STOCK_BUSYBOX_HINT})."
             )
         print(f"    + Staging temporary BusyBox ({local_bb.stat().st_size:,} bytes) to /tmp/busybox...")
         with open(local_bb, "rb") as f_in:
@@ -429,6 +430,8 @@ def restore_stock_configuration(
                 timeout=30,
             )
         bb_bin = "/tmp/busybox"
+    if not busybox_runs(target, ssh_opts, bb_bin):
+        raise RuntimeError(f"{bb_bin} does not run on this Hub: nothing was restored.")
 
     # Clean old transient files in /cache
     run_ssh_cmd(target, "rm -rf /cache/* 2>/dev/null || true", ssh_opts)

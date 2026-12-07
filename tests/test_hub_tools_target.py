@@ -41,8 +41,8 @@ FAKE_SSH = """#!/bin/sh
 for last; do :; done
 printf '%s\\n' "$last" >> "$FAKE_DIR/log"
 case "$last" in
+  *"-cf - /etc/passwd >/dev/null"*) exit "${FAKE_TAR_PROBE_RC:-0}" ;;  # the tar probe
   *"-cf -"*) cat "$FAKE_TAR"; exit 0 ;;
-  *"--help"*) exit "${FAKE_TAR_HELP_RC:-0}" ;;
   "uname -m") echo "$FAKE_MACHINE" ;;
   *ath0/address*) echo "$FAKE_MAC" ;;
   *"walk()"*) echo "2 99914b932bd37a50b983c5e7c90ae93b /data/resources/DeviceList.json" ;;  # stock files on the Hub
@@ -94,7 +94,7 @@ class BackupHubTarget(unittest.TestCase):
         self.assertEqual(list(self.backups.glob("*.tar")), [])
 
     def test_no_tar_is_a_failure(self):
-        os.environ["FAKE_TAR_HELP_RC"] = "1"  # no tar applet, and no local busybox to stage
+        os.environ["FAKE_TAR_PROBE_RC"] = "1"  # no working tar, and no local busybox to stage
         self.assertFalse(self.run_backup(), "a skipped backup was reported as done")
 
     def test_saves_wifi_host_keys_and_stock_boot_script(self):

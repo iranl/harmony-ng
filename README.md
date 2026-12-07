@@ -374,8 +374,9 @@ The Linux 6.18 kernel and root file system also need on the build host: `mips-li
 #    hub_btstack fetches the pinned BTstack commit with git (network needed once).
 ./build/compile_all.sh all
 
-# 3. The static hub_util that tools/install_kernel6.py needs
-LINK=static ./build/compile_all.sh util
+# 3. The static hub_util that tools/install_kernel6.py needs (it runs on the stock 2.6.31 kernel
+#    too: the 2017.05 toolchain, 32-bit time)
+LINK=static TOOLCHAIN_VER=2017.05 ./build/compile_all.sh util
 
 # 4. The parts of the root file system, then the kernel and the root file system images
 ./build/build_busybox.sh mips && ./build/build_minimal_dropbear.sh && bash build/build_wpa_supplicant.sh

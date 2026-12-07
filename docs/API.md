@@ -2533,6 +2533,8 @@ Starts background remote firmware update (touchscreen remotes only).
   - `400 Bad Request`: `{"status":"unsupported","slot":1,"error":"Companion remotes do not support OTA","ok":false}` — slot holds a Companion remote (no screen/firmware OTA).
   - `409 Conflict`: `{"status":"already_in_progress","slot":1,"error":"RF OTA already in progress on slot 1","ok":false}` — an update or download is already running.
   - `409 Conflict`: `{"status":"config_push_running","error":"A config push is running: start the update when it ends","ok":false}` — a config push is running. An update the remote asks for itself, or one started during a push, waits up to 60 s for the push before its transfer starts.
+  - `409 Conflict`: `{"status":"needs_kernel6","slot":1,"error":"This remote does not report the Linux 6.18 system: switch it over USB first (tools/install_remote_kernel6.py). A remote already on 6.18 needs one install over USB (remote/deploy_remote.py), then it can be updated over RF","ok":false}` — the Hub's remote image is `v4-time64` (64-bit time) and the remote does not report `RF_CAP_TIME64_KERNEL` (its running kernel has the 64-bit time calls, docs/HARMONY_RF_PROTOCOL.md). Such an image would leave a remote on the stock 2.6.37 kernel without its UI. A remote switched to 6.18 whose `remote_ui` is older than the capability bit does not report it either: one `deploy_remote.py` over USB, then RF updates work.
+- **No update offer**: a remote that cannot run the Hub's remote image (the same rule) is never offered an update: no update mark on the remote, and its own update request is refused.
 - **Status reporting (`GET /api/rf/ota-status`)**:
   - `status: 0`: Idle.
   - `status: 3`: Downloading and verifying OTA image into `/tmp` (RF sync and ACKs remain unblocked).
@@ -2545,6 +2547,7 @@ Starts background remote firmware update (touchscreen remotes only).
     - `"Remote rejected OTA: Low battery (<40%)"`: remote battery is below 40%.
     - `"Chunk N ACK timeout (can resume)"` / `"Chunk N: no progress for 20 s (can resume)"`: RF communication stalled. The staged file in `/tmp` is preserved so the update can be resumed.
     - `"Remote failed to ACK OTA_START (timeout - wake remote)"`: the remote did not answer the start (asleep or out of range).
+    - `"This remote does not report the Linux 6.18 system: switch it over USB first (tools/install_remote_kernel6.py), or, already on 6.18, install once over USB (remote/deploy_remote.py)"`: the `needs_kernel6` case above, for an update the remote asked for itself or that started another way.
     - `"Remote OTA manifest missing or invalid"` / `"Remote OTA manifest not signed by a release key"`: the downloaded image has no usable signed manifest.
     - `"Invalid OTA file size: N"`, `"OTA_END ACK timeout"`, `"Remote rejected OTA: SHA-256 integrity check failed"`, `"Remote rejected OTA: Error code 0xNN"`.
   - While `status` is `3`, `error` holds the text `"Preparing OTA update..."`: it is not an error.

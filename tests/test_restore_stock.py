@@ -29,8 +29,12 @@ REAL_RUN = subprocess.run
 REAL_POPEN = subprocess.Popen
 
 FAKE_BUSYBOX = '#!/bin/sh\ncase "$1" in\n  tar) shift; exec tar "$@" ;;\n  sync) exit 0 ;;\nesac\nexit 1\n'
-# A tar that fails at once without reading its input
-FAILING_BUSYBOX = '#!/bin/sh\ncase "$1" in\n  tar) echo "tar: invalid option" >&2; exit 1 ;;\n  sync) exit 0 ;;\nesac\nexit 1\n'
+# A tar that fails at once without reading its input (it still creates archives: the tools' probe)
+FAILING_BUSYBOX = ('#!/bin/sh\ncase "$1" in\n  tar) shift; case "$1" in -c*) exec tar "$@" ;; esac\n'
+                   '    echo "tar: invalid option" >&2; exit 1 ;;\n  sync) exit 0 ;;\nesac\nexit 1\n')
+# A BusyBox built for the Linux 6.18 system on the stock kernel: no statx, so tar reads no file
+NO_STAT_BUSYBOX = ('#!/bin/sh\ncase "$1" in\n  tar) echo "tar: can\'t stat tar file: Function not implemented" >&2; '
+                   'exit 1 ;;\n  sync) exit 0 ;;\nesac\nexit 1\n')
 
 
 def make_backup(path: pathlib.Path) -> None:
@@ -97,6 +101,7 @@ class RestoreStock(unittest.TestCase):
         self.root = base / "hub"
         for d in ("cache/bin", "data/harmony", "tmp", "usr/sbin", "etc"):
             (self.root / d).mkdir(parents=True)
+        (self.root / "etc" / "passwd").write_text("root:x:0:0::/root:/bin/sh\n")
         (self.root / "cache" / "www_leftover").write_text("old\n")
         # The stock files on the Hub (the backups made here hold none)
         (self.root / "data" / "resources").mkdir()
@@ -175,6 +180,16 @@ class RestoreStock(unittest.TestCase):
         self.assertIn("invalid option", str(ctx.exception))
         self.assertFalse(self.rebooted())
         self.assertFalse(any("dropbear" in c for c in self.hub.commands))
+
+    def test_busybox_that_cannot_read_files_is_refused_first(self):
+        """A BusyBox whose tar cannot read a file (a Linux 6.18 build on the stock kernel): the
+        restore stops before /cache is emptied"""
+        self.install_busybox("cache/bin/busybox", NO_STAT_BUSYBOX)
+        with self.assertRaises(RuntimeError) as ctx:
+            self.restore(pure_stock=True)
+        self.assertIn("does not run on this Hub", str(ctx.exception))
+        self.assertTrue((self.root / "cache" / "www_leftover").exists(), "nothing was changed")
+        self.assertFalse(self.rebooted())
 
     def emptied_hub(self) -> None:
         for f in (self.root / "data" / "resources").iterdir():

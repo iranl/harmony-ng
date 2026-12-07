@@ -288,15 +288,17 @@ def backup_hub(
         if res.returncode == 0:
             tar_cmd = "/data/harmony/bin/busybox tar"
 
-    # Test if tar works
-    res = subprocess.run(ssh_base + [f"{tar_cmd} --help"], capture_output=True)
+    # Test if tar works: it must read a file (a BusyBox built for the Linux 6.18 system answers
+    # --help on the stock kernel, but cannot stat a file there)
+    tar_probe = "-cf - /etc/passwd >/dev/null 2>&1"
+    res = subprocess.run(ssh_base + [f"{tar_cmd} {tar_probe}"], capture_output=True)
     staged_ram_bb = False
     if res.returncode != 0:
         # Stock BusyBox lacks tar: stage local MIPS BusyBox in RAM (/tmp)
         local_bb = None
         for cand in [
             repo_root / "build" / "bin" / "busybox",
-            repo_root / "payload" / "bin" / "busybox",
+            repo_root / "payload" / "bin" / "busybox_stock",   # TOOLCHAIN_VER=2017.05 LINK=static
             repo_root / "tools" / "bin" / "busybox",   # release bundle
             repo_root / "bin" / "busybox",
         ]:
@@ -314,7 +316,7 @@ def backup_hub(
                         capture_output=True,
                     )
                 if stage_res.returncode == 0:
-                    test_tar = subprocess.run(ssh_base + ["/tmp/busybox tar --help"], capture_output=True)
+                    test_tar = subprocess.run(ssh_base + [f"/tmp/busybox tar {tar_probe}"], capture_output=True)
                     if test_tar.returncode == 0:
                         tar_cmd = "/tmp/busybox tar"
                         staged_ram_bb = True
@@ -322,8 +324,9 @@ def backup_hub(
                 print(f"[!] Warning during RAM BusyBox staging: {e}")
 
         if not staged_ram_bb and not dry_run:
-            print("[-] No backup made: the Hub's BusyBox has no tar applet and no MIPS BusyBox could be staged")
-            print("    (build one with LINK=static build/build_busybox.sh mips, or put it in payload/bin/busybox).")
+            print("[-] No backup made: the Hub's BusyBox has no working tar and no MIPS BusyBox that runs here could be staged")
+            print("    (tools/bin/busybox of the release bundle; in a git checkout build payload/bin/busybox_stock with")
+            print("    TOOLCHAIN_VER=2017.05 LINK=static ./build/build_busybox.sh mips).")
             return False
 
     try:

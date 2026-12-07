@@ -321,18 +321,40 @@ def wait_for_ssh(ip: str, port: int = 22, timeout_s: int = 60, wait_down_s: int 
     return False
 
 
+# The BusyBox for a stock Hub (2.6.31 kernel): built with the 2017.05 toolchain (32-bit time) as
+# payload/bin/busybox_stock in a git checkout, tools/bin/busybox in the release bundle. A
+# 2026.08-1 build (payload/bin/busybox, the Linux 6.18 rescue copy) calls statx and the 64-bit
+# time calls, which 2.6.31 does not have: its tar stops at the first file.
+STOCK_BUSYBOX_HINT = ("tools/bin/busybox of the release bundle; in a git checkout build it with "
+                      "TOOLCHAIN_VER=2017.05 LINK=static ./build/build_busybox.sh mips (payload/bin/busybox_stock)")
+# Run on the Hub with the staged BusyBox's path in front: its tar must read a file
+STOCK_BUSYBOX_PROBE = "tar -cf - /etc/passwd >/dev/null 2>&1"
+
+
 def find_busybox_binary() -> pathlib.Path | None:
-    """Find MIPS BusyBox binary with tar support."""
+    """Find the MIPS BusyBox for a stock Hub (with tar)."""
     candidates = [
         SCRIPT_DIR / "bin" / "busybox",
-        REPO_DIR / "payload" / "bin" / "busybox",
+        REPO_DIR / "payload" / "bin" / "busybox_stock",
         REPO_DIR / "bin" / "busybox",
-        SCRIPT_DIR.parent / "payload" / "bin" / "busybox",
+        SCRIPT_DIR.parent / "payload" / "bin" / "busybox_stock",
     ]
     for c in candidates:
         if c.is_file():
             return c
     return None
+
+
+def busybox_runs(target: str, ssh_opts: list[str], bb_bin: str) -> bool:
+    """Whether BusyBox at bb_bin on the Hub can read a file with tar (a build for the Linux 6.18
+    system cannot on the stock kernel); says so when not"""
+    res = subprocess.run(["ssh"] + ssh_opts + [target, f"{bb_bin} {STOCK_BUSYBOX_PROBE}"],
+                         capture_output=True, timeout=60)
+    if res.returncode == 0:
+        return True
+    print(f"[-] {bb_bin} does not run on this Hub (its tar cannot read a file): it is not a BusyBox for the "
+          f"stock kernel. Use {STOCK_BUSYBOX_HINT}.")
+    return False
 
 
 def backup_stock_partitions(hub_ip: str, priv_key_path: pathlib.Path) -> pathlib.Path | None:
@@ -382,7 +404,7 @@ def backup_stock_partitions(hub_ip: str, priv_key_path: pathlib.Path) -> pathlib
         local_bb = find_busybox_binary()
         if not local_bb:
             print("[-] Error: BusyBox binary with tar support not found locally. Cannot take stock backup.")
-            print("    It is tools/bin/busybox in the release bundle; in a git checkout build it with LINK=static ./build/build_busybox.sh mips.")
+            print(f"    It is {STOCK_BUSYBOX_HINT}.")
             return None
         print(f"[*] Staging temporary BusyBox ({local_bb.stat().st_size:,} bytes) to Hub /tmp/busybox...")
         try:
@@ -399,6 +421,11 @@ def backup_stock_partitions(hub_ip: str, priv_key_path: pathlib.Path) -> pathlib
         except Exception as e:
             print(f"[-] Failed to stage BusyBox on Hub: {e}")
             return None
+    if not busybox_runs(target, ssh_opts, bb_bin):
+        print("[-] No stock backup was made.")
+        if uploaded_temp_bb:
+            subprocess.run(["ssh"] + ssh_opts + [target, "rm -f /tmp/busybox"], capture_output=True)
+        return None
 
     # Stream tarball from Hub (plain tar, no gzip)
     print(f"[*] Streaming entire /cache and /data partitions to {backup_path.name}...")
@@ -422,6 +449,12 @@ def backup_stock_partitions(hub_ip: str, priv_key_path: pathlib.Path) -> pathlib
 
         with tarfile.open(backup_path, "r:*") as tar:
             members = tar.getnames()
+        # a tar whose every path failed (BusyBox cannot stat on this kernel) still writes the
+        # end blocks: 1024 bytes that open as an archive with nothing in it
+        if not members:
+            print("[-] Backup archive has no entries: nothing was read from /cache and /data.")
+            backup_path.unlink(missing_ok=True)
+            return None
 
         elapsed = time.time() - t0
         size_mb = backup_path.stat().st_size / (1024 * 1024)
@@ -694,8 +727,10 @@ def main() -> None:
                     print(f"    Connect: ssh -i {priv_key_file} root@{target_verify_ip}")
                     if args.reset_host_key:
                         ssh_hostkeys.reset_host(target_verify_ip)
-                    if not args.no_backup:
-                        backup_stock_partitions(target_verify_ip, priv_key_file)
+                    if not args.no_backup and backup_stock_partitions(target_verify_ip, priv_key_file) is None:
+                        print("\n[!] WARNING: the Hub is rooted, but NO stock backup was made (see the [-] lines "
+                              "above). restore_stock.py and a return to stock need it: take one with "
+                              f"tools/backup_hub.py {target_verify_ip} before deploying Harmony-NG.")
                 else:
                     print(f"\n[-] No SSH server on {target_verify_ip} after the reboot.")
             else:

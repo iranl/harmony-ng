@@ -54,7 +54,7 @@ cd android-app && npm install && npm run build && cd ..
 ```
 
 > [!NOTE]
-> The automatic stock backup in `tools/root_hub_usb.py` needs a MIPS BusyBox with `tar` (the stock one has none). The release bundle ships it as `tools/bin/busybox`; a git checkout does not, so build it first with `LINK=static ./build/build_busybox.sh mips` (output: `payload/bin/busybox`), otherwise the root tool cannot take the backup.
+> The automatic stock backup in `tools/root_hub_usb.py` needs a MIPS BusyBox with `tar` (the stock one has none). The release bundle ships it as `tools/bin/busybox`; a git checkout does not, so build it first with `TOOLCHAIN_VER=2017.05 LINK=static ./build/build_busybox.sh mips` (output: `payload/bin/busybox_stock`), otherwise the root tool cannot take the backup. The stock 2.6.31 kernel needs this 2017.05 build (32-bit time): `LINK=static` alone builds the Linux 6.18 rescue BusyBox (`payload/bin/busybox`), whose `tar` cannot read a file there. The tools try the BusyBox on the Hub before they use it, and say when it does not run.
 
 ---
 
@@ -382,7 +382,7 @@ This automated tool gains root over USB HID, terminates background processes, ex
 What to expect when you run it:
 - It asks you to type `RESTORE` before it changes anything (`--force` skips the question).
 - Without `--backup` it takes `backups/stock_hub_backup_latest.tar`, else the newest `stock_hub_backup_*` file.
-- After a factory reset the Hub has no BusyBox with `tar`, so the tool copies one from the PC: `bin/busybox` of the release bundle. In a git checkout build it first with `./build/build_busybox.sh mips`; without it the restore stops.
+- After a factory reset the Hub has no BusyBox with `tar`, so the tool copies one from the PC: `tools/bin/busybox` of the release bundle. In a git checkout build it first with `TOOLCHAIN_VER=2017.05 LINK=static ./build/build_busybox.sh mips` (`payload/bin/busybox_stock`); without it the restore stops.
 - The PC must reach the Hub's Wi-Fi address (port 8088 or 22), so both must be on the same network. `--wifi-ssid`, `--wifi-pass` and `--wifi-enc` work as in the root tool.
 - When SSH on the Hub already works, `--skip-usb-root --hub-ip <YOUR_HUB_IP>` leaves out the USB step.
 

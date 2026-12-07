@@ -90,8 +90,11 @@ build_mips() {
     done
 
     make defconfig
-    # LINK=static: the stock Hub's copy (tools/root_hub_usb.py, tools/backup_hub.py stage it on
-    # a stock Hub, whose C library is not the toolchain's)
+    # LINK=static: no C library from the system. With TOOLCHAIN_VER=2017.05 (32-bit time) the stock
+    # Hub's copy, busybox_stock: tools/root_hub_usb.py, root_hub_lan.py, backup_hub.py and
+    # restore_stock.py stage it on a stock Hub, whose 2.6.31 kernel has none of the 64-bit time
+    # calls (statx, clock_gettime64) a 2026.08-1 build makes. Otherwise the rescue BusyBox of the
+    # Linux 6.18 system (payload/bin/busybox: build_kernel6.sh, deploy_hub.py /cache/kernel6/busybox).
     if [ "${LINK:-dynamic}" = static ]; then
         sed -i 's/.*CONFIG_STATIC.*/CONFIG_STATIC=y/' .config
         sed -i 's/.*CONFIG_STATIC_LIBGCC.*/CONFIG_STATIC_LIBGCC=y/' .config
@@ -152,9 +155,12 @@ build_mips() {
     "${CROSS}strip" busybox
 
     # shared uClibc-ng, for the Linux 6.18 root file system (build/build_rootfs6.sh); static: the
-    # stock Hub's
+    # 6.18 rescue copy, or with 2017.05 the stock Hub's (above)
     dest="$REPO_ROOT/build/output/kernel6/bin/busybox"
-    [ "${LINK:-dynamic}" = static ] && dest="$REPO_ROOT/payload/bin/busybox"
+    if [ "${LINK:-dynamic}" = static ]; then
+        dest="$REPO_ROOT/payload/bin/busybox"
+        [ "${TOOLCHAIN_VER:-}" = "2017.05" ] && dest="$REPO_ROOT/payload/bin/busybox_stock"
+    fi
     mkdir -p "$(dirname "$dest")"
     cp busybox "$dest"
     echo "[+] MIPS BusyBox built: $dest ($(ls -lh "$dest" | awk '{print $5}'))"

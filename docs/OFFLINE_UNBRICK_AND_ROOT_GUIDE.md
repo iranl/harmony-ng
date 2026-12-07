@@ -95,7 +95,7 @@ The script automatically:
 
 Before it starts:
 - The script asks you to type `RESTORE` before it changes anything (`--force` skips the question).
-- A factory-reset Hub has no BusyBox with `tar`, so the script copies one from the PC: `tools/bin/busybox` of the release bundle. In a git checkout build it first with `LINK=static ./build/build_busybox.sh mips` (it writes `payload/bin/busybox`); without it the restore stops.
+- A factory-reset Hub has no BusyBox with `tar`, so the script copies one from the PC: `tools/bin/busybox` of the release bundle. In a git checkout build it first with `TOOLCHAIN_VER=2017.05 LINK=static ./build/build_busybox.sh mips` (it writes `payload/bin/busybox_stock`: the stock kernel needs the 2017.05 build); without it the restore stops.
 - The PC must reach the Hub's Wi-Fi address (port 8088 or 22), so both must be on the same network.
 - Without `--backup` the script takes `backups/stock_hub_backup_latest.tar`. Every run of `tools/root_hub_usb.py` replaces that file, so if you rooted the Hub again after the reset, name the dated backup with `--backup`.
 

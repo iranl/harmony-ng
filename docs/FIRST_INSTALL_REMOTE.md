@@ -164,6 +164,15 @@ cable connected, so restart it with the cable in before the switch. Then switch 
 `python tools/install_remote_kernel6.py` (section 8) and run `deploy_remote.py` again for `remote_ui`
 (RF pairing in section 5 requires `remote_ui`).
 
+**The platform mark `/data/platform`.** The platform of the installed `remote_ui` (`v4` or
+`v4-time64`, the build's `bin/platform`). `deploy_remote.py` and `setup_remote.py` write it with
+`remote_ui` (not when they install only the stock-kernel tools), and `remote_ui` writes it itself at
+each start when it runs from `/data` (an RF update installs no mark of its own). At boot,
+`init.sh` and `rcS.local` read it on the stock kernel: with `v4-time64`, or without an executable
+`/data/remote_ui`, they keep the stock UI (a `v4-time64` `remote_ui` cannot run there). No file and
+a `remote_ui` counts as a `remote_ui` that runs on the stock kernel (`v4`, from before the mark). A
+factory reset (`factory_reset.sh`) removes it with the rest of the runtime.
+
 Other options: `--key <file>` (the SSH private key; default: the file named by `$SSH_KEY`, else the newest `~/.ssh/harmony_owner_*` key), `--user`, `--no-sync` (does not ask for a full configuration sync from the Hub after the start) and `--no-screen` (no-screen mode, for a remote with a broken screen).
 
 ---
