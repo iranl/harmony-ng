@@ -3,6 +3,7 @@
 #include "remote_power.h"
 #include "remote_config.h"
 #include "remote_battery.h"
+#include <sys/utsname.h>
 
 /* Each start of pairing gets a generation; a worker ends as soon as a newer start exists, so a
  * stop and a new start within its 1 s sleep no longer leave two workers sending requests */
@@ -529,6 +530,12 @@ void send_version_report_rf(void) {
     payload[4] = RF_CAP_ACT_DEVICES | RF_CAP_LONG_NAMES | RF_CAP_UNIT_ID | RF_CAP_DEVICE_CMDS | RF_CAP_SWITCH_START |
                  RF_CAP_HELP_KEY | RF_CAP_STREAM_PUSH | RF_CAP_BUTTON_ICONS;
     payload[5] = (uint8_t)((RF_CAP_SLEEP_TIMER | RF_CAP_GESTURES) >> 8); /* the second byte of the capabilities */
+    /* RF_CAP_TIME64_KERNEL tells the Hub this remote's kernel has the 64-bit time system calls
+     * (release 5 or newer), so it may send a "v4-time64" remote_ui over RF (the stock 2.6.37
+     * kernel cannot run one). From the running kernel, not the build: a remote back on stock
+     * never claims it. */
+    struct utsname un;
+    if (uname(&un) == 0 && atoi(un.release) >= 5) payload[5] |= (uint8_t)(RF_CAP_TIME64_KERNEL >> 8);
     rf_build_frame(&f, g_remote_slot, RF_MSG_VERSION_REPORT, ++g_tx_seq, 0, payload, 6);
     rf_send_frame(&f);
     printf("[*] Sent 24h version report over RF: v%u.%u.%u (cfg=%u)\n", maj, min, pat, g_config_version);

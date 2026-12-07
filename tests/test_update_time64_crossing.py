@@ -1,0 +1,343 @@
+#!/usr/bin/env python3
+"""The crossing from platform v4 (uClibc-ng 1.0.24) to v4-time64 (1.0.59, 64-bit time_t): the
+release that every Hub installs before it can cross.
+
+- update.sh platform_guard: another platform's package only with the Linux 6.18 system image
+  (K6=1); then its programs are staged (STAGE) and not installed.
+- "update.sh apply" in the sandbox of tests/test_update_kernel6.py (DoApplyKernel6), as a v4 Hub
+  on Linux 6.18, with a signed v4-time64 manifest: the programs go to /cache/kernel6/stage with
+  the platform mark written last, the scripts and the web UI are installed, the root file system
+  is staged and the kernel written, the Hub restarts. A failed kernel write drops the stage; a
+  package without the system image is refused with nothing changed; an update of the same
+  platform records /data/harmony/platform.
+- update.sh follow_time64: the time64 branch named by VERSION_TIME64 on the v4 branch, when newer.
+- build/kernel6/rc.sh: the staged programs take their place only on a root file system of their
+  platform; otherwise the version the old programs are is recorded again.
+- payload/scripts/init.sh: no daemon when /data/harmony/platform and the root file system's differ.
+"""
+
+from __future__ import annotations
+
+import os
+import pathlib
+import re
+import subprocess
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import test_update_apply as tua  # noqa: E402
+import test_update_kernel6 as tuk  # noqa: E402
+
+REPO_DIR = pathlib.Path(__file__).resolve().parent.parent
+SCRIPT = REPO_DIR / "payload" / "scripts" / "update.sh"
+RC_SH = REPO_DIR / "build" / "kernel6" / "rc.sh"
+INIT_SH = REPO_DIR / "payload" / "scripts" / "init.sh"
+
+STAGED = ["hub_util", "hub_daemon", "hub_rf", "hub_btstack"]
+
+
+def function_text(path: pathlib.Path, name: str) -> str:
+    m = re.search(rf"^{name}\(\) \{{\n.*?^\}}\n", path.read_text(), re.S | re.M)
+    assert m, name
+    return m.group(0)
+
+
+class PlatformGuard(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = pathlib.Path(self.tmp.name)
+        (self.root / "tmpdir").mkdir()
+        (self.root / "harness.sh").write_text(
+            "TMPDIR=tmpdir\nSTAGE_DIR=stage\nLOCAL_VER=4.0.0\n" + function_text(SCRIPT, "platform_guard")
+            + 'platform_guard\necho "rc=$? stage=$STAGE new=$NEW_PLATFORM"\n')
+
+    def run_guard(self, manifest: str, rom: str, k6: str) -> str:
+        (self.root / "tmpdir/manifest.json").write_text(manifest)
+        e = dict(os.environ, PATH="/usr/bin:/bin", K6=k6, ROM_PLATFORM=rom)
+        return subprocess.run(["sh", "harness.sh"], cwd=str(self.root), env=e, capture_output=True, text=True,
+                              timeout=30).stdout
+
+    def test_same_platform_installs_in_place(self):
+        out = self.run_guard('{"platform": "v4"}', "v4", "0")
+        self.assertIn("rc=0 stage= new=v4", out)
+        self.assertFalse((self.root / "stage").exists())
+
+    def test_no_field_is_v4(self):
+        self.assertIn("rc=0 stage= new=v4", self.run_guard('{"files": {}}', "v4", "0"))
+
+    def test_other_platform_without_system_image_refused(self):
+        out = self.run_guard('{"platform": "v4-time64"}', "v4", "0")
+        self.assertIn("rc=1", out)
+        self.assertIn("nothing was changed", out)
+        self.assertFalse((self.root / "stage").exists())
+
+    def test_other_platform_with_system_image_is_staged(self):
+        out = self.run_guard('{"platform": "v4-time64"}', "v4", "1")
+        self.assertIn("rc=0 stage=stage new=v4-time64", out)
+        self.assertEqual((self.root / "stage/prev_version").read_text().strip(), "4.0.0")
+        self.assertTrue((self.root / "stage/bin").is_dir())
+        self.assertFalse((self.root / "stage/platform").exists(), "the mark is written once the set is whole")
+
+    def test_v4_package_on_a_time64_root_refused(self):
+        self.assertIn("rc=1", self.run_guard('{"platform": "v4", "files": {}}', "v4-time64", "0"))
+
+
+class ApplyCrossing(unittest.TestCase):
+    """A v4 Hub on Linux 6.18 (no /rom marker: v4) given a signed v4-time64 release, in the sandbox
+    of DoApplyKernel6 (its set-up and helpers, not its tests)"""
+
+    tearDown = tuk.DoApplyKernel6.tearDown
+    apply = tuk.DoApplyKernel6.apply
+    fail_twice = tuk.DoApplyKernel6.fail_twice
+
+    def setUp(self):
+        tuk.DoApplyKernel6.setUp(self)
+        # a crossing writes the kernel with the installed (old) hub_util: the new one is staged
+        self.u.write(self.u.data / "bin/hub_util", tuk.K6_HUB_UTIL.replace("@ROOT@", str(self.root)) + "# old\n", 0o755)
+        self.serve_platform("v4-time64")
+        self.stage = self.root / "cache/kernel6/stage"
+
+    def serve_platform(self, platform: str, kernel6: bool = True) -> None:
+        k6 = ('"kernel6/harmony-hub-flash.uImage": {}, "kernel6/harmony-hub-rootfs.sqfs": {}' if kernel6 else "")
+        self.u.write(self.root / "serve/manifest.json",
+                     f'{{"version": "{tua.NEW_VER}", "platform": "{platform}", "files": {{{k6}}}}}\n')
+
+    def old(self, b: str) -> str:
+        return (self.u.data / "bin" / b).read_text()
+
+    def test_programs_staged_not_installed(self):
+        before = {b: self.old(b) for b in STAGED}
+        a = self.apply()
+        self.assertEqual(a.returncode, 0, a.stdout + a.stderr)
+        self.assertIn("Crossing from platform v4 to v4-time64", a.stdout)
+        for b in STAGED:
+            self.assertEqual(self.old(b), before[b], f"{b} stays the old one until the new root boots")
+            self.assertEqual((self.stage / "bin" / b).read_text(), self.u.new_files[f"bin/{b}"], b)
+        self.assertEqual((self.stage / "platform").read_text().strip(), "v4-time64")
+        self.assertEqual((self.stage / "prev_version").read_text().strip(), tua.OLD_VER)
+        self.assertFalse((self.stage / "bin/dropbearmulti").exists(), "the new root brings its SSH server")
+        self.assertFalse((self.stage / "bin/busybox").exists(), "and its BusyBox")
+        self.assertNotEqual((self.root / "cache/bin/busybox").read_text(), self.u.new_files["bin/busybox"])
+        # the platform-neutral files are installed
+        self.assertEqual((self.u.data / "init.sh").read_text(), self.u.new_files["scripts/init.sh"])
+        self.assertEqual((self.u.data / "cacert.pem").read_text(), "new ca\n")
+        self.assertEqual(self.u.version(), tua.NEW_VER)
+        self.assertFalse((self.u.data / "platform").exists(), "rc.sh writes it when the programs are in place")
+        self.assertTrue((self.root / "cache/kernel6/rootfs.sqfs").exists())
+        self.assertIn("safe_reboot.sh", self.u.restarted(), "the new root file system needs a reboot")
+
+    def test_failed_kernel_write_drops_the_stage(self):
+        before = {b: self.old(b) for b in STAGED}
+        a = self.fail_twice()
+        self.assertNotEqual(a.returncode, 0)
+        self.assertFalse(self.stage.exists(), "staged programs never run under the old root file system")
+        for b in STAGED:
+            self.assertEqual(self.old(b), before[b], b)
+        self.assertEqual(self.u.version(), tua.OLD_VER)
+        self.assertIn("init.sh restart", self.u.restarted())
+
+    def test_without_system_image_nothing_changes(self):
+        self.serve_platform("v4-time64", kernel6=False)
+        before = self.u.installed()
+        a = self.apply()
+        self.assertNotEqual(a.returncode, 0)
+        self.assertIn("carries no Linux 6.18 system image", a.stdout)
+        self.assertEqual(self.u.installed(), before)
+        self.assertEqual(self.u.version(), tua.OLD_VER)
+        self.assertFalse(self.stage.exists())
+
+    def test_package_that_cannot_be_installed_leaves_no_stage(self):
+        self.u.write(self.root / "serve/hub_ota.tar.gz", "not a package")
+        a = self.apply()
+        self.assertNotEqual(a.returncode, 0)
+        self.assertIn("needs it", a.stdout)
+        self.assertFalse(self.stage.exists())
+        self.assertFalse((self.root / "cache/kernel6/rootfs.sqfs").exists())
+        self.assertEqual(self.u.version(), tua.OLD_VER)
+
+    def test_same_platform_records_the_platform(self):
+        self.serve_platform("v4")
+        a = self.apply()
+        self.assertEqual(a.returncode, 0, a.stdout + a.stderr)
+        self.assertNotIn("Crossing", a.stdout)
+        self.assertFalse(self.stage.exists())
+        self.assertEqual((self.u.data / "platform").read_text().strip(), "v4")
+        self.assertEqual(self.old("hub_daemon"), self.u.new_files["bin/hub_daemon"])
+
+
+class FollowTime64(unittest.TestCase):
+    """follow_time64 alone: VERSION files and VERSION_TIME64 pointers served from a dict"""
+
+    STABLE = "https://raw.githubusercontent.com/iranl/harmony-ng/ota4"
+    BETA = "https://raw.githubusercontent.com/iranl/harmony-ng/ota-beta"
+    T64 = "https://raw.githubusercontent.com/iranl/harmony-ng/ota4-time64"
+    T64_BETA = "https://raw.githubusercontent.com/iranl/harmony-ng/ota-beta-time64"
+
+    def run_follow(self, files: dict[str, str], repo: str = STABLE, channel: str = "stable", rom: str = "v4",
+                   kernel: str = "6.18.65-harmony", mtd: str = '"kernel"', dev: str = "0") -> str:
+        with tempfile.TemporaryDirectory() as t:
+            r = pathlib.Path(t)
+            (r / "srv").mkdir()
+            for url, body in files.items():
+                (r / "srv" / url.replace("/", "_")).write_text(body)
+            (r / "mtd").write_text(mtd + "\n")
+            (r / "uname").write_text(f"#!/bin/sh\necho {kernel}\n")
+            (r / "uname").chmod(0o755)
+            text = SCRIPT.read_text()
+            head = re.search(r"^OTA_STABLE=.*?^DEFAULT_OTA=", text, re.S | re.M).group(0)
+            funcs = "".join(function_text(SCRIPT, n) for n in ("is_version_newer", "follow_time64"))
+            funcs = funcs.replace("/tmp/", f"{r}/").replace("/proc/mtd", f"{r}/mtd")
+            head = head.replace("/rom/etc/harmony/platform", f"{r}/rom")
+            (r / "rom").write_text(rom + "\n")
+            harness = f"""{head}x
+download_retry() {{ f="{r}/srv/$(echo "${{1%%\\?*}}" | tr / _)"; [ -f "$f" ] && cp "$f" "$2"; }}
+source_version() {{ f="{r}/srv/$(echo "$1/VERSION" | tr / _)"; [ -f "$f" ] && tr -d '\\r\\n v' < "$f"; }}
+{funcs}
+REPO="$OTA_STABLE"; [ "{channel}" = beta ] && REPO="$OTA_BETA"
+[ -n "{repo}" ] && [ "{repo}" != "{self.STABLE}" ] && REPO="{repo}"
+UPDATE_CHANNEL={channel}; DEV_CHANNEL={dev}; TIMESTAMP=1; PICKED_REPO=""; PICKED_VER=""
+follow_time64
+echo "repo=$REPO ver=$PICKED_VER"
+"""
+            (r / "h.sh").write_text(harness)
+            return subprocess.run(["sh", str(r / "h.sh")], env=dict(os.environ, PATH=f"{r}:/usr/bin:/bin"),
+                                  capture_output=True, text=True, timeout=30).stdout.strip()
+
+    def test_newer_time64_release_is_followed(self):
+        out = self.run_follow({f"{self.STABLE}/VERSION": "4.0.1", f"{self.STABLE}/VERSION_TIME64": "4.1.0"})
+        self.assertEqual(out, f"repo={self.T64} ver=4.1.0")
+
+    def test_not_newer_stays(self):
+        out = self.run_follow({f"{self.STABLE}/VERSION": "4.1.0", f"{self.STABLE}/VERSION_TIME64": "4.1.0"})
+        self.assertEqual(out, f"repo={self.STABLE} ver=")
+
+    def test_no_pointer_stays(self):
+        self.assertEqual(self.run_follow({f"{self.STABLE}/VERSION": "4.0.1"}), f"repo={self.STABLE} ver=")
+
+    def test_beta_takes_the_newer_pointer(self):
+        files = {f"{self.BETA}/VERSION": "4.0.1", f"{self.STABLE}/VERSION_TIME64": "4.1.0",
+                 f"{self.BETA}/VERSION_TIME64": "4.1.1-beta"}
+        # a pre-release tag is not a version of digits: ignored, the stable pointer counts
+        self.assertEqual(self.run_follow(files, channel="beta"), f"repo={self.T64} ver=4.1.0")
+        files[f"{self.BETA}/VERSION_TIME64"] = "4.1.1"
+        self.assertEqual(self.run_follow(files, channel="beta"), f"repo={self.T64_BETA} ver=4.1.1")
+
+    def test_stable_ignores_the_beta_pointer(self):
+        files = {f"{self.STABLE}/VERSION": "4.0.1", f"{self.BETA}/VERSION_TIME64": "4.2.0"}
+        self.assertEqual(self.run_follow(files), f"repo={self.STABLE} ver=")
+
+    def test_only_a_hub_that_can_cross(self):
+        files = {f"{self.STABLE}/VERSION": "4.0.1", f"{self.STABLE}/VERSION_TIME64": "4.1.0"}
+        self.assertIn(f"repo={self.STABLE} ", self.run_follow(files, kernel="2.6.31--LSDK-9.2.0_U4.2007"))
+        self.assertIn(f"repo={self.STABLE} ", self.run_follow(files, mtd='"cache"'), "old flash layout")
+        self.assertIn(f"repo={self.STABLE} ", self.run_follow(files, dev="1"), "a development channel")
+        self.assertIn("repo=https://mirror.example/ota ver=", self.run_follow(files, repo="https://mirror.example/ota"))
+
+    def test_time64_hub_uses_its_own_branches(self):
+        files = {f"{self.T64}/VERSION_TIME64": "9.9.9"}
+        out = self.run_follow(files, rom="v4-time64", repo="")
+        self.assertEqual(out, f"repo={self.T64} ver=", "OTA_STABLE is the time64 branch, nothing to follow")
+
+
+class RcShStage(unittest.TestCase):
+    """The stage block of build/kernel6/rc.sh, alone"""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        r = self.root = pathlib.Path(self.tmp.name)
+        text = RC_SH.read_text()
+        block = re.search(r"^    S=/cache/kernel6/stage\n.*?^    fi\n", text, re.S | re.M).group(0)
+        block = block.replace("/cache/", f"{r}/cache/").replace("/data/", f"{r}/data/").replace("/rom/", f"{r}/rom/")
+        (r / "rc.sh").write_text('up() { echo "rc.sh: $*"; }\n' + block)
+        for d in ("cache/kernel6/stage/bin", "cache/kernel6/stage/lib", "data/harmony/bin", "rom/etc/harmony"):
+            (r / d).mkdir(parents=True)
+        self.stage = r / "cache/kernel6/stage"
+        for b in STAGED:
+            (r / "data/harmony/bin" / b).write_text(f"old {b}\n")
+            (self.stage / "bin" / b).write_text(f"new {b}\n")
+        (self.stage / "lib/libbearssl.so.0").write_text("new lib\n")
+        (self.stage / "prev_version").write_text("4.0.0\n")
+        (r / "data/harmony/VERSION").write_text("4.1.0\n")
+        (r / "data/harmony/platform").write_text("v4\n")
+
+    def boot(self, rom: str | None, staged: str | None = "v4-time64") -> str:
+        if rom is not None:
+            (self.root / "rom/etc/harmony/platform").write_text(rom + "\n")
+        if staged is not None:
+            (self.stage / "platform").write_text(staged + "\n")
+        return subprocess.run(["sh", str(self.root / "rc.sh")], capture_output=True, text=True, timeout=30).stdout
+
+    def test_moved_on_the_new_root(self):
+        out = self.boot("v4-time64")
+        self.assertIn("installed", out)
+        for b in STAGED:
+            self.assertEqual((self.root / "data/harmony/bin" / b).read_text(), f"new {b}\n")
+        self.assertEqual((self.root / "data/harmony/lib/libbearssl.so.0").read_text(), "new lib\n")
+        self.assertEqual((self.root / "data/harmony/platform").read_text().strip(), "v4-time64")
+        self.assertEqual((self.root / "data/harmony/VERSION").read_text().strip(), "4.1.0")
+        self.assertFalse(self.stage.exists())
+        self.assertEqual(list(self.root.rglob("*.new")), [])
+
+    def test_root_not_switched_keeps_the_old_programs(self):
+        out = self.boot(None)   # no marker: v4
+        self.assertIn("not installed", out)
+        for b in STAGED:
+            self.assertEqual((self.root / "data/harmony/bin" / b).read_text(), f"old {b}\n")
+        self.assertEqual((self.root / "data/harmony/VERSION").read_text().strip(), "4.0.0", "offered again")
+        self.assertEqual((self.root / "data/harmony/platform").read_text().strip(), "v4")
+        self.assertFalse(self.stage.exists())
+
+    def test_unfinished_stage_is_not_moved(self):
+        out = self.boot("v4-time64", staged=None)
+        self.assertIn("unfinished", out)
+        self.assertEqual((self.root / "data/harmony/bin/hub_daemon").read_text(), "old hub_daemon\n")
+        self.assertFalse(self.stage.exists())
+
+
+class InitShPlatformCheck(unittest.TestCase):
+    """Section 4b of payload/scripts/init.sh, alone, with what follows reduced to the exit before 6"""
+
+    def run_check(self, rom: str | None, data: str | None) -> tuple[str, str]:
+        with tempfile.TemporaryDirectory() as t:
+            r = pathlib.Path(t)
+            text = INIT_SH.read_text()
+            block = re.search(r"^# 4b\. Platform check.*?^# 5\. Network Time Sync", text, re.S | re.M).group(0)
+            exit_line = re.search(r"^\[ -n \"\$PLATFORM_MISMATCH\" \] && exit 0\n", text, re.M).group(0)
+            block = block.replace("/rom/", f"{r}/rom/").replace("/data/", f"{r}/data/").replace("/dev/kmsg", "/dev/null")
+            (r / "init.sh").write_text(f'LOG="{r}/log"\n{block}\n{exit_line}echo daemons started\n')
+            (r / "rom").mkdir()
+            (r / "data").mkdir()
+            if rom is not None:
+                (r / "rom/platform").write_text(rom + "\n")
+            if data is not None:
+                (r / "data/platform").write_text(data + "\n")
+            text = (r / "init.sh").read_text().replace(f"{r}/rom/etc/harmony/platform", f"{r}/rom/platform") \
+                .replace(f"{r}/data/harmony/platform", f"{r}/data/platform")
+            (r / "init.sh").write_text(text)
+            out = subprocess.run(["sh", str(r / "init.sh")], capture_output=True, text=True, timeout=30).stdout
+            log = (r / "log").read_text() if (r / "log").exists() else ""
+            return out, log
+
+    def test_no_markers_start(self):
+        self.assertIn("daemons started", self.run_check(None, None)[0])
+
+    def test_same_platform_starts(self):
+        self.assertIn("daemons started", self.run_check("v4-time64", "v4-time64")[0])
+        self.assertIn("daemons started", self.run_check(None, "v4")[0])
+
+    def test_v4_programs_on_a_time64_root_do_not_start(self):
+        out, log = self.run_check("v4-time64", None)
+        self.assertNotIn("daemons started", out)
+        self.assertIn("platform v4 but the root file system is v4-time64", log)
+
+    def test_time64_programs_on_a_v4_root_do_not_start(self):
+        out, _ = self.run_check(None, "v4-time64")
+        self.assertNotIn("daemons started", out)
+
+
+if __name__ == "__main__":
+    unittest.main()

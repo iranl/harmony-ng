@@ -180,6 +180,15 @@ int main(void) {
     write_file("/data/harmony/update_channel", "nightly\n");
     manifest_for(k_test_seed, k_test_pk, text);
     CHECK(rf_ota_verify_manifest(digest, err, sizeof(err)), "release image on a development channel");
+    /* the crossing release (v4-time64 with its system images): hub_util takes it for the Hub
+     * package, but its remote image is for the other platform */
+    unlink("/data/harmony/update_channel");
+    snprintf(text, sizeof(text), "{\"version\":\"4.0.0\",\"platform\":\"v4-time64\",\"files\":{\"hub_ota.tar.gz\":{},"
+             "\"kernel6/harmony-hub-flash.uImage\":{},\"kernel6/harmony-hub-rootfs.sqfs\":{},"
+             "\"bin/arm/remote_ui.ota.gz\":{\"sha256\":\"%s\"}}}", sha);
+    manifest_for(k_test_seed, k_test_pk, text);
+    CHECK(!rf_ota_verify_manifest(digest, err, sizeof(err)) && strstr(err, "another platform"),
+          "the remote image of a crossing (v4-time64) release refused");
 
     printf("[-] A remote image kept in /tmp after a transfer that can be resumed\n");
     {

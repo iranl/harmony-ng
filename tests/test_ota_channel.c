@@ -204,6 +204,22 @@ static void accept_cases(int has_dev_key) {
     CHECK(!accepted("stable", NULL, err, sizeof(err)) && strstr(err, "another system"), "release of the v3 system refused");
     sign_manifest(rel, "{\"version\":\"4.0.0\",\"platform\":4,\"files\":{}}");
     CHECK(!accepted("stable", NULL, err, sizeof(err)), "platform that is not a string refused");
+    /* the crossing to v4-time64 (HARMONY_OTA_CROSS_PLATFORM): only a Hub package with both system images */
+    const char *k6 = "\"kernel6/harmony-hub-flash.uImage\":{},\"kernel6/harmony-hub-rootfs.sqfs\":{}";
+    char cross[512];
+    snprintf(cross, sizeof(cross), "{\"version\":\"4.1.0\",\"platform\":\"v4-time64\",\"files\":{\"hub_ota.tar.gz\":{},%s}}", k6);
+    sign_manifest(rel, cross);
+    CHECK(accepted("stable", NULL, err, sizeof(err)), "v4-time64 package with its kernel and root file system (the crossing)");
+    sign_manifest(rel, "{\"version\":\"4.1.0\",\"platform\":\"v4-time64\",\"files\":{\"hub_ota.tar.gz\":{},\"kernel6/harmony-hub-flash.uImage\":{}}}");
+    CHECK(!accepted("stable", NULL, err, sizeof(err)) && strstr(err, "another system"), "v4-time64 package without its root file system refused");
+    sign_manifest(rel, "{\"version\":\"4.1.0\",\"platform\":\"v4-time64\",\"files\":{\"hub_ota.tar.gz\":{}}}");
+    CHECK(!accepted("stable", NULL, err, sizeof(err)), "v4-time64 package without system images refused");
+    snprintf(cross, sizeof(cross), "{\"version\":\"4.1.0\",\"platform\":\"v4-time64\",\"files\":{%s}}", k6);
+    sign_manifest(rel, cross);
+    CHECK(!accepted("stable", NULL, err, sizeof(err)), "v4-time64 system images without the Hub package refused");
+    snprintf(cross, sizeof(cross), "{\"version\":\"4.1.0\",\"platform\":\"v5\",\"files\":{\"hub_ota.tar.gz\":{},%s}}", k6);
+    sign_manifest(rel, cross);
+    CHECK(!accepted("stable", NULL, err, sizeof(err)), "another platform with system images still refused");
     sign_manifest(rel, "{\"version\":\"4.0.0.57\",\"platform\":\"v4\",\"dev\":{\"channel\":\"nightly\"},\"files\":{}}");
     CHECK(!accepted("nightly", NULL, err, sizeof(err)) && strstr(err, "development build object"), "release-signed dev object refused");
 

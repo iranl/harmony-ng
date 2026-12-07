@@ -62,6 +62,8 @@ ELF_MACHINE_MIPS = 8
 
 # The core binaries a deploy needs (a deploy without hub_rf left the Hub without its RF daemon)
 REQUIRED_HUB_BINARIES = ("hub_daemon", "hub_rf", "hub_btstack", "hub_util")
+# The platform these binaries are built for (payload/source/ota_source.h HARMONY_OTA_PLATFORM)
+DEPLOY_PLATFORM = "v4"
 
 
 def elf_machine(path: pathlib.Path) -> int | None:
@@ -1017,6 +1019,12 @@ class HubDeployer:
             if ver_file.is_file():
                 print("[*] Syncing VERSION file to /data/harmony/VERSION...")
                 self.deploy_file_if_changed(ver_file, "/data/harmony/VERSION", "644")
+
+            # The platform of the programs deployed (payload/source/ota_source.h): init.sh starts
+            # none on a root file system of another platform (/rom/etc/harmony/platform)
+            if not self.dry_skip(f"record platform {DEPLOY_PLATFORM} in /data/harmony/platform"):
+                self.run_ssh(f'[ "$(cat /data/harmony/platform 2>/dev/null)" = {DEPLOY_PLATFORM} ] || '
+                             f'echo {DEPLOY_PLATFORM} > /data/harmony/platform')
 
             # Persist factory skin ID to /data/harmony/skin (only when missing or changed) and offer Wi-Fi fallback on Pro 2400 (115)
             if not self.dry_run:

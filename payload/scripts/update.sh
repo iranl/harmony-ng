@@ -49,6 +49,21 @@ fi
 
 OTA_STABLE="https://raw.githubusercontent.com/iranl/harmony-ng/ota4"
 OTA_BETA="https://raw.githubusercontent.com/iranl/harmony-ng/ota-beta"
+# The 64-bit time line ("v4-time64": uClibc-ng 1.0.59, payload/source/ota_source.h) has branches
+# of its own: a Hub whose hub_util refuses its manifests (4.0.0 and older) never sees it. Each v4
+# branch names the newest release of its time64 branch in VERSION_TIME64 (follow_time64).
+OTA_V4_STABLE="$OTA_STABLE"
+OTA_V4_BETA="$OTA_BETA"
+OTA_T64_STABLE="https://raw.githubusercontent.com/iranl/harmony-ng/ota4-time64"
+OTA_T64_BETA="https://raw.githubusercontent.com/iranl/harmony-ng/ota-beta-time64"
+# The platform of the running root file system (build/build_rootfs6.sh; in the squashfs, so no
+# file in the overlay can hide it). None: a root file system from before the marker, v4.
+ROM_PLATFORM=$(tr -d '\r\n ' 2>/dev/null < /rom/etc/harmony/platform)
+[ -n "$ROM_PLATFORM" ] || ROM_PLATFORM=v4
+if [ "$ROM_PLATFORM" = v4-time64 ]; then
+  OTA_STABLE="$OTA_T64_STABLE"
+  OTA_BETA="$OTA_T64_BETA"
+fi
 DEFAULT_OTA="$OTA_STABLE"
 # Update channel (POST /api/update-channel): "beta" follows the pre-releases and drafts (branch
 # ota-beta, scripts/publish_ota.py --channel beta) as well as the full releases
@@ -112,6 +127,13 @@ REPO="${REPO%/}"
 [ -z "$REPO" ] && REPO="$DEFAULT_OTA"
 # the v3 releases' official source (a setting kept from before the migration): v4 is on ota4
 [ "$REPO" = "https://raw.githubusercontent.com/iranl/harmony-ng/ota" ] && REPO="$OTA_STABLE"
+# The other platform's official branches mean this platform's: the web UI and hub_rf pass the v4
+# stable URL (HARMONY_OTA_DEFAULT_URL), and update_state.conf may hold a time64 branch that a
+# check followed (follow_time64) while the remote commands want this Hub's own release
+case "$REPO" in
+  "$OTA_V4_STABLE"|"$OTA_T64_STABLE") REPO="$OTA_STABLE" ;;
+  "$OTA_V4_BETA"|"$OTA_T64_BETA") REPO="$OTA_BETA" ;;
+esac
 # the web UI passes the stable URL by default: on the beta channel that means the beta branch
 [ "$UPDATE_CHANNEL" = beta ] && [ "$REPO" = "$OTA_STABLE" ] && REPO="$OTA_BETA"
 # A development channel: always the build's folder on the official branch, whatever the argument,
@@ -372,6 +394,15 @@ link_kept() {
 # BUNDLE_BINS: Binaries of the unified package that go to /data/harmony/bin
 BUNDLE_BINS="hub_daemon hub_fetch hub_rf hub_btstack dropbearmulti"
 
+# STAGE: set for a crossing to another platform (platform_guard): the package's programs and
+# libraries go to $STAGE/bin and $STAGE/lib instead of /data/harmony, beside the staged root file
+# system, and that root file system's rc.sh (build/kernel6/rc.sh) puts them in place at its first
+# boot, before anything runs them. Until then the old programs keep running on the old root file
+# system, and a crossing that does not get there leaves them. Not staged: the SSH server and
+# BusyBox (the new root file system brings its own; rc.sh links them).
+STAGE=""
+STAGE_DIR=/cache/kernel6/stage
+
 # install_bundle PKG: install every file of the unpacked package; stops at the first failure.
 install_bundle() {
   _pkg="$1"
@@ -395,6 +426,7 @@ install_bundle() {
   for _b in hub_util $BUNDLE_BINS; do
     _src="$_pkg/bin/$_b"
     if [ "$_b" = dropbearmulti ]; then
+      [ -n "$STAGE" ] && continue
       # bin/dropbearmulti_ed25519: a name the update.sh of v2.5.3 and older does not install
       _src=$(pkg_dropbear "$_pkg")
       if [ -n "$_src" ] && ! has_ed25519_user_key; then
@@ -405,18 +437,24 @@ install_bundle() {
       fi
     fi
     if [ -n "$_src" ] && [ -f "$_src" ]; then
+      if [ -n "$STAGE" ]; then
+        install_file "$_src" "$STAGE/bin/$_b" 755 || return 1
+        continue
+      fi
       link_kept "$_src" "/data/harmony/bin/$_b" "$_pkg" && continue
       install_file "$_src" "/data/harmony/bin/$_b" 755 || return 1
     fi
   done
-  # Shared libraries for plugins (libbearssl.so.0) -> /data/harmony/lib/
+  # Shared libraries for plugins (libbearssl.so.0) -> /data/harmony/lib/ (staged: $STAGE/lib/)
+  _libdir=/data/harmony/lib
+  [ -n "$STAGE" ] && _libdir="$STAGE/lib"
   for _f in "$_pkg/lib/"*; do
     [ -f "$_f" ] || continue
-    mkdir -p /data/harmony/lib 2>/dev/null
-    install_file "$_f" "/data/harmony/lib/${_f##*/}" 755 || return 1
+    mkdir -p "$_libdir" 2>/dev/null
+    install_file "$_f" "$_libdir/${_f##*/}" 755 || return 1
   done
   # C. BusyBox -> /cache/bin/
-  if [ -f "$_pkg/bin/busybox" ]; then
+  if [ -z "$STAGE" ] && [ -f "$_pkg/bin/busybox" ]; then
     install_file "$_pkg/bin/busybox" /cache/bin/busybox 755 || return 1
   fi
   # F. Icons archive -> /cache/icons.tar.gz, or to the USB stick it was moved to
@@ -503,13 +541,22 @@ install_room_kb() {
   for _b in hub_util $BUNDLE_BINS; do
     _src="$_irk_pkg/bin/$_b"
     if [ "$_b" = dropbearmulti ]; then
+      [ -n "$STAGE" ] && continue
       _src=$(pkg_dropbear "$_irk_pkg")
       [ -n "$_src" ] && ! has_ed25519_user_key && continue
     fi
+    if [ -n "$STAGE" ]; then
+      _irk "$_src" "$STAGE/bin/$_b"
+      continue
+    fi
     [ -n "$_src" ] && ! link_kept "$_src" "/data/harmony/bin/$_b" "$_irk_pkg" && _irk "$_src" "/data/harmony/bin/$_b"
   done
-  for _f in "$_irk_pkg/lib/"*; do _irk "$_f" "/data/harmony/lib/${_f##*/}"; done
-  _irk "$_irk_pkg/bin/busybox" /cache/bin/busybox
+  if [ -n "$STAGE" ]; then
+    for _f in "$_irk_pkg/lib/"*; do _irk "$_f" "$STAGE/lib/${_f##*/}"; done
+  else
+    for _f in "$_irk_pkg/lib/"*; do _irk "$_f" "/data/harmony/lib/${_f##*/}"; done
+    _irk "$_irk_pkg/bin/busybox" /cache/bin/busybox
+  fi
   [ "$(icons_dest)" = /cache/icons.tar.gz ] && _irk "$_irk_pkg/icons.tar.gz" /cache/icons.tar.gz
   if [ -d "$_irk_pkg/www" ] && [ "$_irk_part" != data ]; then
     _w=$(www_room_bytes "$_irk_pkg/www" "$_irk_mode")
@@ -822,6 +869,41 @@ pick_official_branch() {
   esac
 }
 
+# The crossing from v4 to v4-time64 (check and apply on a v4 Hub, stable or beta): the time64
+# branch is followed when the v4 branch names a release there (VERSION_TIME64) that is newer than
+# what the v4 branch holds. Only a Hub that can take its Linux 6.18 system image (kernel6_fetch:
+# the 6.18 kernel and the one data partition): its hub_util accepts that release only with the
+# image (ota_verify.c), and update.sh stages its programs until the new root file system boots
+# (stage_dir). On beta also the beta branch's pointer, the newer of the two counts.
+follow_time64() {
+  [ "$ROM_PLATFORM" = v4 ] && [ "$DEV_CHANNEL" != 1 ] || return 0
+  [ "$REPO" = "$OTA_STABLE" ] || [ "$REPO" = "$OTA_BETA" ] || return 0
+  uname -r | grep -q harmony || return 0
+  grep -q '"cache"' /proc/mtd 2>/dev/null && return 0
+  _ft_cur="$PICKED_VER"
+  [ "$REPO" = "$PICKED_REPO" ] || _ft_cur=""
+  [ -n "$_ft_cur" ] || _ft_cur=$(source_version "$REPO")
+  _ft_best=""
+  _ft_repo=""
+  _ft_srcs="$OTA_STABLE"
+  [ "$UPDATE_CHANNEL" = beta ] && _ft_srcs="$OTA_BETA $OTA_STABLE"
+  for _ft_src in $_ft_srcs; do
+    download_retry "${_ft_src}/VERSION_TIME64?_=${TIMESTAMP}" /tmp/ota_t64.$$ 8 1 || continue
+    _ft_v=$(tr -d '\r\n v' < /tmp/ota_t64.$$)
+    case "$_ft_v" in ""|*[!0-9.]*) continue ;; esac
+    [ -z "$_ft_best" ] || is_version_newer "$_ft_v" "$_ft_best" || continue
+    _ft_best="$_ft_v"
+    _ft_repo="$OTA_T64_STABLE"
+    [ "$_ft_src" = "$OTA_BETA" ] && _ft_repo="$OTA_T64_BETA"
+  done
+  rm -f /tmp/ota_t64.$$ 2>/dev/null
+  [ -n "$_ft_best" ] || return 0
+  [ -z "$_ft_cur" ] || is_version_newer "$_ft_best" "$_ft_cur" || return 0
+  REPO="$_ft_repo"
+  PICKED_REPO="$REPO"
+  PICKED_VER="$_ft_best"
+}
+
 do_check() {
   LOCAL_VER=$(get_local_version)
   if [ "$DEV_CHANNEL" = 1 ] && ! fetch_usable; then
@@ -1131,6 +1213,35 @@ kernel6_fetch() {
   return 0
 }
 
+# Platform guard: never leave Hub binaries of another platform on the running root file system.
+# "v4-time64" (uClibc-ng 1.0.59) has 64-bit time_t, an ABI break against "v4" (1.0.24): a program
+# of one on the other's libc.so.0 reads garbage times and oversized structs. NEW_PLATFORM: the
+# signed manifest's "platform" (none: v4), against ROM_PLATFORM. Another one only with the
+# matching Linux 6.18 system image (K6=1, kernel6_fetch): the crossing, whose programs are staged
+# (STAGE) and put in place by the new root file system at its first boot. hub_util ota-verify
+# already refuses another platform than its own build's, except that crossing (ota_verify.c).
+platform_guard() {
+  NEW_PLATFORM=$(sed -n 's/.*"platform"[: ]*"\([^"]*\)".*/\1/p' "$TMPDIR/manifest.json" | awk 'NR == 1')
+  [ -n "$NEW_PLATFORM" ] || NEW_PLATFORM="v4"
+  STAGE=""
+  [ "$NEW_PLATFORM" = "$ROM_PLATFORM" ] && return 0
+  if [ "$K6" != 1 ]; then
+    echo "[-] This update is for platform ${NEW_PLATFORM} but the Hub runs ${ROM_PLATFORM}, and the update carries no Linux 6.18 system image to switch the root file system. Installing it would leave the Hub with programs its C library cannot run. Aborting update, nothing was changed."
+    return 1
+  fi
+  # the version the old programs are: rc.sh records it again when the new root file system does
+  # not boot (the staged programs then never run)
+  rm -rf "$STAGE_DIR" 2>/dev/null
+  if ! mkdir -p "$STAGE_DIR/bin" "$STAGE_DIR/lib" || ! { echo "$LOCAL_VER" > "$STAGE_DIR/prev_version"; } 2>/dev/null; then
+    rm -rf "$STAGE_DIR" 2>/dev/null
+    echo "[-] $STAGE_DIR could not be created. Nothing was changed: free space and run the update again."
+    return 1
+  fi
+  STAGE="$STAGE_DIR"
+  echo "[*] Crossing from platform ${ROM_PLATFORM} to ${NEW_PLATFORM}: the new programs are staged in $STAGE and take their place at the first boot of the new root file system."
+  return 0
+}
+
 # The marks are written with echo in a group: a redirection that fails on a special builtin
 # (": > file") ends the shell, and the caller's clean-up (services restart) would not run.
 
@@ -1186,6 +1297,7 @@ kernel6_killed() {
   done
   { echo > /tmp/harmony_kernel_incomplete; } 2>/dev/null
   rm -f /tmp/harmony_kernel_step /cache/kernel6/rootfs.sqfs 2>/dev/null
+  rm -rf "$STAGE_DIR" 2>/dev/null
   echo "[-] The update was stopped during the kernel write: the kernel partition may be incomplete. Do not restart the Hub; run the update again, or the install tool from a PC (tools/install_kernel6.py)."
   rm -f /tmp/harmony_stop 2>/dev/null
   [ -x /data/harmony/init.sh ] && /data/harmony/init.sh restart >/dev/null 2>&1 </dev/null &
@@ -1358,6 +1470,12 @@ do_apply() {
     return 1
   fi
 
+  # Never leave Hub binaries of another platform on the running root file system (see platform_guard)
+  if ! platform_guard; then
+    rm -rf "$TMPDIR" 2>/dev/null
+    return 1
+  fi
+
   # 2. Attempt unified RAM bundle update (hub_ota.tar.gz)
   OTA_BUNDLE_OK=0
   INSTALL_OK=0
@@ -1395,10 +1513,20 @@ do_apply() {
       fi
       INSTALL_OK=1
 
-      if [ -f "$TMPDIR/pkg/bin/hub_util" ]; then
-        link_hub_util
+      if [ -n "$STAGE" ]; then
+        # the staged set is whole: the mark rc.sh moves it by, written last
+        if ! { echo "$NEW_PLATFORM" > "$STAGE/platform"; } 2>/dev/null; then
+          rm -rf "$TMPDIR" 2>/dev/null
+          echo "[-] $STAGE/platform could not be written (flash full?). Version not changed: free space and run the update again."
+          return 1
+        fi
+        echo "[+] Programs for ${NEW_PLATFORM} staged in $STAGE."
+      else
+        if [ -f "$TMPDIR/pkg/bin/hub_util" ]; then
+          link_hub_util
+        fi
+        link_dropbear "$(pkg_dropbear "$TMPDIR/pkg")"
       fi
-      link_dropbear "$(pkg_dropbear "$TMPDIR/pkg")"
       # The package no longer has the recovery access point: its script, settings and the
       # hub_util links it used go (one still running stops at the next reboot)
       rm -f /data/harmony/recovery_ap.sh /data/harmony/scripts/recovery_ap.sh /data/harmony/bin/recovery_ap.sh \
@@ -1459,8 +1587,14 @@ do_apply() {
     rm -rf "$TMPDIR/hub_ota.tar.gz" "$TMPDIR/pkg" 2>/dev/null
   fi
 
-  # 3. Fallback to individual asset download if unified bundle missing
+  # 3. Fallback to individual asset download if unified bundle missing (not for a crossing: its
+  # programs are staged from the package only)
   OTA_FALLBACK_OK=0
+  if [ "$OTA_BUNDLE_OK" != "1" ] && [ -n "$STAGE" ]; then
+    rm -rf "$TMPDIR" 2>/dev/null
+    echo "[-] hub_ota.tar.gz could not be downloaded or unpacked, and a crossing to ${NEW_PLATFORM} needs it. Version not changed: run the update again."
+    return 1
+  fi
   if [ "$OTA_BUNDLE_OK" != "1" ]; then
     echo "[*] Falling back to modular asset download..."
     FB_FILES=""
@@ -1580,6 +1714,8 @@ do_apply() {
     0) K6_REBOOT=1 ;;
     2|3)
       rm -rf "$TMPDIR" 2>/dev/null
+      # the staged programs never run under the old root file system
+      [ -n "$STAGE" ] && rm -rf "$STAGE" 2>/dev/null
       # the services again (no reboot!): the web UI shows the error. As at the normal end, not in
       # the middle of an activity switch
       wait_activity_switch
@@ -1595,6 +1731,12 @@ do_apply() {
   rm -f /data/harmony/kernel_retry 2>/dev/null
   # the one-shot marker of a channel change is used (offer_rule): later builds must be newer
   rm -f /data/harmony/update_channel_switch 2>/dev/null
+  # The platform of the programs in /data/harmony (init.sh starts none on a root file system of
+  # another one); after a crossing rc.sh writes it when it puts the staged programs in place
+  if [ -z "$STAGE" ] && [ "$(cat /data/harmony/platform 2>/dev/null)" != "$NEW_PLATFORM" ]; then
+    { echo "$NEW_PLATFORM" > /data/harmony/platform.new && mv -f /data/harmony/platform.new /data/harmony/platform; } 2>/dev/null ||
+      echo "[!] Could not record platform ${NEW_PLATFORM} in /data/harmony/platform."
+  fi
   # A development build: its channel and commit from the signed manifest (the release_url of a
   # branch channel links to that commit); a release has none
   rm -f /data/harmony/installed_build 2>/dev/null
@@ -1858,12 +2000,16 @@ apply_locked() {
     fi
     rm -f /tmp/hub_updating.flag /cache/kernel6/rootfs.sqfs.new 2>/dev/null
     rm -rf /tmp/ota_update 2>/dev/null
+    # programs staged for a crossing whose root file system was not staged (apply_kernel6 never
+    # got there): nothing would ever move them
+    [ -e /cache/kernel6/rootfs.sqfs ] || rm -rf "$STAGE_DIR" 2>/dev/null
   fi
   rm -rf "$APPLY_LOCK" 2>/dev/null
   return $_rc
 }
 
 pick_official_branch
+case "$CMD" in check|apply) follow_time64 ;; esac
 
 case "$CMD" in
   check)
