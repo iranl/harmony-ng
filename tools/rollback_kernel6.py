@@ -7,7 +7,7 @@ tools/install_kernel6.py made at the switch (Windows, macOS, Linux; Python 3 and
 The backup's kernel + kernel2, root, data and cache partitions are written back byte for byte:
 the Hub is as it was at the switch (stock firmware, the Harmony-NG and settings of that day;
 what changed since is lost). The images go to the Hub's RAM (/tmp) first; the static rescue
-hub_util (LINK=static sh build/compile_all.sh util) checks them, makes every flash file system
+hub_util (TOOLCHAIN_VER=2017.05 LINK=static sh build/compile_all.sh util) checks them, makes every flash file system
 read-only, writes them and restarts the Hub (hub_util restore). Do not cut the power until the
 Hub is back on the stock firmware: a cut write leaves a Hub that needs the serial console.
 
@@ -55,7 +55,7 @@ def main() -> None:
                     default=next((p for p in (HERE.parent / "build" / "output" / "kernel6" / "static" / "hub_util",
                                               HERE.parent / "kernel6" / "static" / "hub_util") if p.is_file()),
                                  HERE.parent / "build" / "output" / "kernel6" / "static" / "hub_util"),
-                    help="static hub_util (LINK=static sh build/compile_all.sh util; kernel6/static in a release bundle)")
+                    help="static hub_util (TOOLCHAIN_VER=2017.05 LINK=static sh build/compile_all.sh util; kernel6/static in a release bundle)")
     ap.add_argument("--factory-fresh", action="store_true", help="erase data and cache when the backup has none")
     ap.add_argument("--yes", "-y", action="store_true", help="do not ask")
     ssh_hostkeys.add_reset_option(ap, "the Hub")

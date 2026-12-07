@@ -68,6 +68,23 @@ else
     fi
 fi
 
+# The toolchain folder for TOOLCHAIN_VER (2017.05, or the default 2026.08-1), required: the output
+# name (busybox_stock for 2017.05) follows TOOLCHAIN_VER, so a compiler found elsewhere on PATH
+# would put a 64-bit time build under the name the stock-Hub tools trust. Stops when the folder is
+# missing, as build/compile_all.sh does; CROSS is then that folder's compiler by full path.
+use_toolchain() {  # <bootlin arch prefix, e.g. mips32 or armv5-eabi> <compiler prefix>
+    local dir="$REPO_ROOT/build/toolchains/$1--uclibc--stable-2026.08-1"
+    [ "${TOOLCHAIN_VER:-}" = "2017.05" ] && dir="$REPO_ROOT/build/toolchains/$1--uclibc--stable"
+    if [ ! -x "$dir/bin/${2}gcc" ]; then
+        echo "[!] No $1 uClibc toolchain for TOOLCHAIN_VER=${TOOLCHAIN_VER:-2026.08-1}: $dir/bin/${2}gcc is missing." >&2
+        echo "    Extract the Bootlin $1 uClibc toolchain of that version into build/toolchains/." >&2
+        exit 1
+    fi
+    export PATH="$dir/bin:$PATH"
+    CROSS="$dir/bin/$2"
+    echo "[-] Toolchain: $(basename "$dir")"
+}
+
 build_mips() {
     echo "=== Building BusyBox ${BB_VER} for Hub (MIPS big-endian) ==="
     MIPS_BUILD="$TMP_DIR/busybox-${BB_VER}-mips"
@@ -77,17 +94,7 @@ build_mips() {
 
     cd "$MIPS_BUILD"
     pin_build_stamp
-    if [ "${TOOLCHAIN_VER:-}" = "2017.05" ]; then
-        TC_CANDIDATES="$REPO_ROOT/build/toolchains/mips32--uclibc--stable"
-    else
-        TC_CANDIDATES="$REPO_ROOT/build/toolchains/mips32--uclibc--stable-2026.08-1"
-    fi
-    for t in $TC_CANDIDATES; do
-        if [ -d "$t/bin" ]; then
-            export PATH="$t/bin:$PATH"
-            break
-        fi
-    done
+    use_toolchain mips32 mips-buildroot-linux-uclibc-
 
     make defconfig
     # LINK=static: no C library from the system. With TOOLCHAIN_VER=2017.05 (32-bit time) the stock
@@ -146,7 +153,6 @@ build_mips() {
         # unexpand, shuf) stay: about 20 KB together, and plugin shell scripts may use them.
         sed -i "s/^${opt}=y/# ${opt} is not set/" .config
     done
-    CROSS="mips-buildroot-linux-uclibc-"
     sed -i 's/.*CONFIG_SH_IS_ASH.*/CONFIG_SH_IS_ASH=y/' .config
     sed -i 's/.*CONFIG_BASH_IS_NONE.*/CONFIG_BASH_IS_NONE=y/' .config
     scripts/kconfig/conf -D .config Config.in < /dev/null
@@ -175,17 +181,7 @@ build_arm() {
 
     cd "$ARM_BUILD"
     pin_build_stamp
-    if [ "${TOOLCHAIN_VER:-}" = "2017.05" ]; then
-        ARM_CANDIDATES="$REPO_ROOT/build/toolchains/armv5-eabi--uclibc--stable"
-    else
-        ARM_CANDIDATES="$REPO_ROOT/build/toolchains/armv5-eabi--uclibc--stable-2026.08-1"
-    fi
-    for t in $ARM_CANDIDATES; do
-        if [ -d "$t/bin" ]; then
-            export PATH="$t/bin:$PATH"
-            break
-        fi
-    done
+    use_toolchain armv5-eabi arm-buildroot-linux-uclibcgnueabi-
 
     make defconfig
     # Enable static compilation and disable tc and seedrng
@@ -197,11 +193,6 @@ build_arm() {
 
     # The remote runs Linux 2.6.37. A static glibc BusyBox breaks there (tar -c,
     # find and du fail), so only the uClibc toolchain is accepted.
-    CROSS="arm-buildroot-linux-uclibcgnueabi-"
-    if ! command -v "${CROSS}gcc" >/dev/null 2>&1; then
-        echo "[!] ${CROSS}gcc not found. Extract the Bootlin armv5-eabi--uclibc--stable toolchain into build/toolchains/." >&2
-        exit 1
-    fi
     scripts/kconfig/conf -D .config Config.in
     make -j"$(nproc)" CROSS_COMPILE="$CROSS" busybox
     "${CROSS}strip" busybox

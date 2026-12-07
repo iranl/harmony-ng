@@ -113,4 +113,27 @@ named=$(cd "$REPO_ROOT" && grep -rlI -e 'bearssl\.org' -e 'busybox\.net' .github
 [ "$named" = "build/build_busybox.sh build/fetch_bearssl.sh build/vendor/README.md " ] \
     || { echo "FAIL: bearssl.org or busybox.net named in: $named"; exit 1; }
 
+# 7. The output name follows TOOLCHAIN_VER, so the toolchain of that version is required: with
+# only another compiler on PATH (a 2026.08-1 build would land as busybox_stock, which the stock-Hub
+# tools stage) the build stops and writes nothing
+mkdir -p "$WORK/tc/repo/build/vendor" "$WORK/tc/repo/build/toolchains/mips32--uclibc--stable-2026.08-1/bin" \
+    "$WORK/tc/repo/build/toolchains/armv5-eabi--uclibc--stable-2026.08-1/bin" "$WORK/tc/bin"
+cp "$REPO_ROOT/build/build_busybox.sh" "$WORK/tc/repo/build/"
+cp "$REPO_ROOT/build/vendor/busybox-1.36.1.tar.bz2" "$WORK/tc/repo/build/vendor/"
+for cc in mips-buildroot-linux-uclibc-gcc arm-buildroot-linux-uclibcgnueabi-gcc; do
+    printf '#!/bin/sh\necho "%s ran" >> "$FAKE_LOG"\nexit 1\n' "$cc" > "$WORK/tc/bin/$cc"
+    chmod +x "$WORK/tc/bin/$cc"
+done
+for arch in mips arm; do
+    : > "$WORK/log"
+    if PATH="$WORK/tc/bin:$PATH" FAKE_LOG="$WORK/log" TOOLCHAIN_VER=2017.05 LINK=static \
+            bash "$WORK/tc/repo/build/build_busybox.sh" "$arch" >"$WORK/out" 2>&1; then
+        echo "FAIL: $arch BusyBox with TOOLCHAIN_VER=2017.05 built without the 2017.05 toolchain"; exit 1
+    fi
+    grep -q 'toolchain for TOOLCHAIN_VER=2017.05' "$WORK/out" || { echo "FAIL: $arch: no word about the missing toolchain"; cat "$WORK/out"; exit 1; }
+    [ ! -s "$WORK/log" ] || { echo "FAIL: $arch: a compiler from PATH ran:"; cat "$WORK/log"; exit 1; }
+done
+[ ! -e "$WORK/tc/repo/payload/bin/busybox_stock" ] && [ ! -e "$WORK/tc/repo/remote/bin/busybox_stock" ] \
+    || { echo "FAIL: a busybox_stock was written"; exit 1; }
+
 echo "PASS: build downloads are checked against their SHA-256, BearSSL and BusyBox build without network"

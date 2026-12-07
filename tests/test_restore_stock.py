@@ -23,7 +23,7 @@ REPO_DIR = pathlib.Path(__file__).resolve().parent.parent
 if str(REPO_DIR) not in sys.path:
     sys.path.insert(0, str(REPO_DIR))
 
-from tools import restore_stock  # noqa: E402
+from tools import restore_stock, root_hub_usb  # noqa: E402
 
 REAL_RUN = subprocess.run
 REAL_POPEN = subprocess.Popen
@@ -114,6 +114,8 @@ class RestoreStock(unittest.TestCase):
         self.backup = base / "stock_hub_backup_latest.tar"
         make_backup(self.backup)
         self.hub = FakeHub(self.root)
+        # the BusyBox on this PC (none unless a test puts one): never the checkout's real build
+        self.local_bb: pathlib.Path | None = None
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -132,6 +134,7 @@ class RestoreStock(unittest.TestCase):
             members = []
         with patch.object(restore_stock.subprocess, "run", side_effect=self.hub.run), \
              patch.object(restore_stock.subprocess, "Popen", side_effect=self.hub.popen), \
+             patch.object(root_hub_usb, "find_busybox_binary", lambda: self.local_bb), \
              patch.object(restore_stock.time, "sleep"):
             restore_stock.restore_stock_configuration("hub.invalid", None, self.backup, pure_stock, members,
                                                       stock_copy)
@@ -187,9 +190,28 @@ class RestoreStock(unittest.TestCase):
         self.install_busybox("cache/bin/busybox", NO_STAT_BUSYBOX)
         with self.assertRaises(RuntimeError) as ctx:
             self.restore(pure_stock=True)
-        self.assertIn("does not run on this Hub", str(ctx.exception))
+        self.assertIn("No BusyBox that runs on this Hub", str(ctx.exception))
         self.assertTrue((self.root / "cache" / "www_leftover").exists(), "nothing was changed")
         self.assertFalse(self.rebooted())
+
+    def test_failing_busybox_on_the_hub_gives_way_to_the_local_one(self):
+        """A copy on the Hub that fails the check (a wrong build an earlier run left in /tmp) does
+        not block a good local stock BusyBox: that one is staged over it and used"""
+        self.install_busybox("tmp/busybox", NO_STAT_BUSYBOX)
+        self.local_bb = pathlib.Path(self.tmp.name) / "busybox_stock"
+        self.local_bb.write_text(FAKE_BUSYBOX)
+        self.restore(pure_stock=True)
+        self.assertTrue((self.root / "cache" / "stock_cache_file").exists(), "the backup was not restored")
+        self.assertFalse((self.root / "cache" / "www_leftover").exists())
+
+    def test_local_busybox_that_fails_too_is_refused(self):
+        self.install_busybox("cache/bin/busybox", NO_STAT_BUSYBOX)
+        self.local_bb = pathlib.Path(self.tmp.name) / "busybox_stock"
+        self.local_bb.write_text(NO_STAT_BUSYBOX)
+        with self.assertRaises(RuntimeError):
+            self.restore(pure_stock=True)
+        self.assertTrue((self.root / "cache" / "www_leftover").exists(), "nothing was changed")
+        self.assertFalse((self.root / "tmp" / "busybox").exists(), "the failing staged copy was left on the Hub")
 
     def emptied_hub(self) -> None:
         for f in (self.root / "data" / "resources").iterdir():

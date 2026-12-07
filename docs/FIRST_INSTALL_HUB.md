@@ -114,8 +114,9 @@ What `tools/root_hub_usb.py` needs, and when it stops:
 - It reads the Hub's Wi-Fi state over USB. When the Hub is not connected, it asks for the SSID and the password, and stops without rooting if the Hub is not connected 40 seconds later.
 - It stops without rooting when the PC cannot reach the Hub's address on port 8088 or 22, so the PC and the Hub must be on the same network.
 - The stock backup of step 8 is taken only when SSH answers within 60 seconds after the reboot. If the tool prints a timeout instead, no backup was taken.
+- When the stock backup was not made (a timeout, or no BusyBox that runs on the Hub), the tool ends with a warning. Fix the cause, then take only the backup, without rooting again: `python tools/root_hub_usb.py --backup-only --hub-ip <ip>` (or `python tools/root_hub_lan.py <ip> --backup-only`). `tools/backup_hub.py` is no substitute: it saves a few configuration paths, not `/cache` and `/data` whole, so `restore_stock.py` cannot bring back the stock state from it.
 
-Other options of `tools/root_hub_usb.py`: `--pubkey <file.pub>` (authorize this key, an Ed25519 key only: the Hub's SSH server takes no RSA or ECDSA key; default: the newest `~/.ssh/harmony_owner_*.pub`, created as `harmony_owner_ed25519` when there is none), `--wifi-pass <password>` or the environment variable `HARMONY_WIFI_PASS` (instead of the password prompt), `--wifi-enc` (default `WPA2-PSK`; `NONE` or `OPEN` for a network without a password), `--wifi-only` (set up Wi-Fi and reboot, without SSH), `--no-reboot` and `--no-backup`.
+Other options of `tools/root_hub_usb.py`: `--pubkey <file.pub>` (authorize this key, an Ed25519 key only: the Hub's SSH server takes no RSA or ECDSA key; default: the newest `~/.ssh/harmony_owner_*.pub`, created as `harmony_owner_ed25519` when there is none), `--wifi-pass <password>` or the environment variable `HARMONY_WIFI_PASS` (instead of the password prompt), `--wifi-enc` (default `WPA2-PSK`; `NONE` or `OPEN` for a network without a password), `--wifi-only` (set up Wi-Fi and reboot, without SSH), `--no-reboot`, `--no-backup` and `--backup-only` (with `--hub-ip`: only the stock backup of a Hub rooted earlier).
 
 ### Step 2.3: LAN Rooting (Harmony Pro 2400)
 Because the Harmony Pro 2400 has no USB data port and mounts `/` as read-only SquashFS, root it over Ethernet/LAN using `tools/root_hub_lan.py`:
@@ -129,9 +130,9 @@ Because the Harmony Pro 2400 has no USB data port and mounts `/` as read-only Sq
    What `tools/root_hub_lan.py` does, needs, and leaves:
    - Requires the Hub's IP (argument or prompt) and reachability on port `5222` or `8088`.
    - If the Hub is unprovisioned and `5222` is closed, provisions offline `mode=2` over HTTP `8088`, sets `enableXMPP=1` (left enabled until Harmony-NG replaces stock `luaworks`), or falls back to HTTP `8088` POST.
-   - Stages Dropbear directly under `/data/dropbear` (without needing `/etc/tdeenable` when `/` is read-only), waits up to 45 s for port `22`, backs up `/cache` and `/data` unless `--no-backup`, and opens an interactive root shell unless `--no-shell`.
+   - Stages Dropbear directly under `/data/dropbear` (without needing `/etc/tdeenable` when `/` is read-only), waits up to 45 s for port `22`, backs up `/cache` and `/data` unless `--no-backup` (the summary says whether the stock backup was made), and opens an interactive root shell unless `--no-shell`.
    - On read-only `/` hardware (Pro 2400), SSH is **session-only** until you deploy Harmony-NG (`deploy_hub.py` or `install_kernel6.py`); do not reboot before deploying.
-   - Options: `--pubkey`, `--dropbear-binary`, `--xmpp-port`, `--hbus-port`, `--domain`, `--chunk-size`, `--no-backup`, `--no-shell`, `--dry-run`, `--reset-host-key`.
+   - Options: `--pubkey`, `--dropbear-binary`, `--xmpp-port`, `--hbus-port`, `--domain`, `--chunk-size`, `--no-backup`, `--backup-only` (only the stock backup of a Hub rooted earlier), `--no-shell`, `--dry-run`, `--reset-host-key`.
 
 > [!NOTE]
 > **Harmony Pro 2400 (Supported & Tested)**: The Pro 2400 has no USB data port (power-only Micro-USB) and is rooted over LAN (`Step 2.3`). Both stock-kernel Harmony-NG 3.x and Linux 6.18 / v4.0.0 (with `tag_ar9331.ko` / `CONFIG_NET_DSA_AR9331`) are supported.

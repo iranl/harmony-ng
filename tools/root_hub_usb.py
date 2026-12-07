@@ -345,16 +345,56 @@ def find_busybox_binary() -> pathlib.Path | None:
     return None
 
 
-def busybox_runs(target: str, ssh_opts: list[str], bb_bin: str) -> bool:
+# Where a BusyBox may already be on the Hub (printed path, or an empty line)
+HUB_BUSYBOX_LOOKUP = ("if [ -x /cache/bin/busybox ]; then echo /cache/bin/busybox; elif [ -x /data/harmony/bin/busybox ]; "
+                      "then echo /data/harmony/bin/busybox; elif [ -x /tmp/busybox ]; then echo /tmp/busybox; else echo ''; fi")
+
+
+def busybox_runs(target: str, ssh_opts: list[str], bb_bin: str, quiet: bool = False) -> bool:
     """Whether BusyBox at bb_bin on the Hub can read a file with tar (a build for the Linux 6.18
-    system cannot on the stock kernel); says so when not"""
-    res = subprocess.run(["ssh"] + ssh_opts + [target, f"{bb_bin} {STOCK_BUSYBOX_PROBE}"],
-                         capture_output=True, timeout=60)
+    system cannot on the stock kernel); says so when not (unless quiet). An ssh that does not
+    answer is a failed check, not a traceback."""
+    try:
+        res = subprocess.run(["ssh"] + ssh_opts + [target, f"{bb_bin} {STOCK_BUSYBOX_PROBE}"],
+                             capture_output=True, timeout=60)
+    except (subprocess.TimeoutExpired, OSError) as e:
+        print(f"[-] The check of {bb_bin} on the Hub did not complete: {e}")
+        return False
     if res.returncode == 0:
         return True
-    print(f"[-] {bb_bin} does not run on this Hub (its tar cannot read a file): it is not a BusyBox for the "
-          f"stock kernel. Use {STOCK_BUSYBOX_HINT}.")
+    if not quiet:
+        print(f"[-] {bb_bin} does not run on this Hub (its tar cannot read a file): it is not a BusyBox for the "
+              f"stock kernel. Use {STOCK_BUSYBOX_HINT}.")
     return False
+
+
+def stage_stock_busybox(target: str, ssh_opts: list[str], hub_bb: str) -> tuple[str, bool] | None:
+    """The BusyBox to use on a stock Hub: hub_bb (found on the Hub) when it passes the check,
+    otherwise the local stock build staged to /tmp/busybox and checked (a copy on the Hub that
+    fails, a wrong build staged by an earlier run for example, never blocks a good local one).
+    Returns (path, staged here) or None, having said why; a staged copy that fails is removed."""
+    if hub_bb:
+        if busybox_runs(target, ssh_opts, hub_bb, quiet=True):
+            return hub_bb, False
+        print(f"[-] {hub_bb} on the Hub does not run on this kernel (its tar cannot read a file): "
+              "staging the local stock BusyBox instead.")
+    local_bb = find_busybox_binary()
+    if not local_bb:
+        print(f"[-] No BusyBox for the stock Hub found locally. It is {STOCK_BUSYBOX_HINT}.")
+        return None
+    print(f"[*] Staging temporary BusyBox ({local_bb.stat().st_size:,} bytes) to Hub /tmp/busybox...")
+    try:
+        with open(local_bb, "rb") as f_in:
+            subprocess.run(["ssh"] + ssh_opts + [target, "cat > /tmp/busybox && chmod 755 /tmp/busybox"],
+                           input=f_in.read(), check=True, timeout=120)
+    except Exception as e:
+        print(f"[-] Failed to stage BusyBox on Hub: {e}")
+        return None
+    if not busybox_runs(target, ssh_opts, "/tmp/busybox"):
+        subprocess.run(["ssh"] + ssh_opts + [target, "rm -f /tmp/busybox"], capture_output=True)
+        return None
+    print("[+] Staged /tmp/busybox successfully.")
+    return "/tmp/busybox", True
 
 
 def backup_stock_partitions(hub_ip: str, priv_key_path: pathlib.Path) -> pathlib.Path | None:
@@ -382,50 +422,24 @@ def backup_stock_partitions(hub_ip: str, priv_key_path: pathlib.Path) -> pathlib
     target = f"root@{hub_ip}"
 
     # Determine busybox command on Hub (check if /cache/bin/busybox or /data/harmony/bin/busybox exists)
-    chk_cmd = ["ssh"] + ssh_opts + [
-        target,
-        "if [ -x /cache/bin/busybox ]; then echo /cache/bin/busybox; elif [ -x /data/harmony/bin/busybox ]; then echo /data/harmony/bin/busybox; elif [ -x /tmp/busybox ]; then echo /tmp/busybox; else echo ''; fi",
-    ]
+    chk_cmd = ["ssh"] + ssh_opts + [target, HUB_BUSYBOX_LOOKUP]
     res = subprocess.run(chk_cmd, capture_output=True, text=True)
     if res.returncode != 0 and ssh_hostkeys.report_failure(res.stderr, hub_ip, hint=(
             f"the Hub is rooted, only the stock backup is missing. Record the new key with\n"
             f"    `python tools/backup_hub.py {hub_ip} {ssh_hostkeys.RESET_OPTION}` (it also saves a backup of the Hub\n"
-            f"    as it is now). The stock backup of /cache and /data needs this tool again with {ssh_hostkeys.RESET_OPTION}.")):
+            f"    as it is now). Then take the stock backup of /cache and /data with\n"
+            f"    `python tools/root_hub_usb.py --backup-only --hub-ip {hub_ip} {ssh_hostkeys.RESET_OPTION}`.")):
         print("[-] No stock backup was taken.")
         return None
     if res.returncode != 0:
         print(f"[-] SSH to {hub_ip} failed: {res.stderr.strip() or f'exit status {res.returncode}'}")
         print("[-] No stock backup was taken.")
         return None
-    bb_bin = res.stdout.strip()
-    uploaded_temp_bb = False
-
-    if not bb_bin:
-        local_bb = find_busybox_binary()
-        if not local_bb:
-            print("[-] Error: BusyBox binary with tar support not found locally. Cannot take stock backup.")
-            print(f"    It is {STOCK_BUSYBOX_HINT}.")
-            return None
-        print(f"[*] Staging temporary BusyBox ({local_bb.stat().st_size:,} bytes) to Hub /tmp/busybox...")
-        try:
-            with open(local_bb, "rb") as f_in:
-                subprocess.run(
-                    ["ssh"] + ssh_opts + [target, "cat > /tmp/busybox && chmod 755 /tmp/busybox"],
-                    input=f_in.read(),
-                    check=True,
-                    timeout=120,
-                )
-            bb_bin = "/tmp/busybox"
-            uploaded_temp_bb = True
-            print("[+] Staged /tmp/busybox successfully.")
-        except Exception as e:
-            print(f"[-] Failed to stage BusyBox on Hub: {e}")
-            return None
-    if not busybox_runs(target, ssh_opts, bb_bin):
+    picked = stage_stock_busybox(target, ssh_opts, res.stdout.strip())
+    if picked is None:
         print("[-] No stock backup was made.")
-        if uploaded_temp_bb:
-            subprocess.run(["ssh"] + ssh_opts + [target, "rm -f /tmp/busybox"], capture_output=True)
         return None
+    bb_bin, uploaded_temp_bb = picked
 
     # Stream tarball from Hub (plain tar, no gzip)
     print(f"[*] Streaming entire /cache and /data partitions to {backup_path.name}...")
@@ -479,6 +493,27 @@ def backup_stock_partitions(hub_ip: str, priv_key_path: pathlib.Path) -> pathlib
     return backup_path
 
 
+# The end warning when the stock backup failed: how to get the full one, and why backup_hub.py
+# is no substitute (it saves a few configuration paths, not /cache and /data whole)
+def no_stock_backup_warning(hub_ip: str, tool: str) -> str:
+    return (f"\n[!] WARNING: the Hub is rooted, but NO stock backup of /cache and /data was made (see the [-] lines "
+            f"above). restore_stock.py and a return to stock need it. Fix the cause above, then take it before "
+            f"deploying Harmony-NG:\n    python {tool}\n"
+            f"    (tools/backup_hub.py {hub_ip} saves only a few configuration paths: a copy in the meantime, not a "
+            "stock backup.)")
+
+
+def backup_only(hub_ip: str, pubkey: str | None, reset_host_key: bool) -> int:
+    """--backup-only: the stock backup of a Hub rooted earlier; 0 when it was made"""
+    pub_path, _ = resolve_ssh_key(pubkey, authorize=False)
+    if reset_host_key:
+        ssh_hostkeys.reset_host(hub_ip)
+    if backup_stock_partitions(hub_ip, private_key_path(pub_path)) is None:
+        print(no_stock_backup_warning(hub_ip, f"tools/root_hub_usb.py --backup-only --hub-ip {hub_ip}"))
+        return 1
+    return 0
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Logitech Harmony Hub USB Root & Persistence Tool")
     parser.add_argument("--pubkey", help="Path to SSH public key to authorize")
@@ -490,12 +525,19 @@ def main() -> None:
     parser.add_argument("--hub-ip", help="Known Hub LAN IP address to verify SSH after reboot")
     parser.add_argument("--no-reboot", action="store_true", help="Do not reboot Hub after staging Dropbear")
     parser.add_argument("--no-backup", action="store_true", help="Skip automatic stock backup on gaining root")
+    parser.add_argument("--backup-only", action="store_true",
+                        help="Only take the stock backup of /cache and /data of a Hub rooted earlier (with --hub-ip): "
+                             "when the automatic one failed")
     parser.add_argument("--skip-fw-check", action="store_true", help="Skip firmware version check and upgrade prompt")
     ssh_hostkeys.add_reset_option(parser, "the Hub")
     args = parser.parse_args()
+    if args.backup_only and not args.hub_ip:
+        parser.error("--backup-only needs --hub-ip (the rooted Hub's LAN address)")
     # Before any USB or device work: a stop here leaves the device untouched
     if not args.wifi_only:
         ssh_hostkeys.require_known_hosts()
+    if args.backup_only:
+        sys.exit(backup_only(args.hub_ip, args.pubkey, args.reset_host_key))
 
     print("=" * 70)
     print(" LOGITECH HARMONY HUB USB ROOT & PERSISTENCE TOOL")
@@ -728,9 +770,8 @@ def main() -> None:
                     if args.reset_host_key:
                         ssh_hostkeys.reset_host(target_verify_ip)
                     if not args.no_backup and backup_stock_partitions(target_verify_ip, priv_key_file) is None:
-                        print("\n[!] WARNING: the Hub is rooted, but NO stock backup was made (see the [-] lines "
-                              "above). restore_stock.py and a return to stock need it: take one with "
-                              f"tools/backup_hub.py {target_verify_ip} before deploying Harmony-NG.")
+                        print(no_stock_backup_warning(
+                            target_verify_ip, f"tools/root_hub_usb.py --backup-only --hub-ip {target_verify_ip}"))
                 else:
                     print(f"\n[-] No SSH server on {target_verify_ip} after the reboot.")
             else:
