@@ -421,10 +421,15 @@ static void handle_rf_packet(const uint8_t *raw, size_t len) {
         if (sub_id == 0x4A) {
             uint8_t pair_code = pkt[3];
             uint8_t pair_status = pkt[4];
-            printf("[*] CC2544 Pairing event: code=0x%02X status=0x%02X (pkt: %02X %02X %02X %02X %02X %02X %02X)\n",
-                   pair_code, pair_status, pkt[0], pkt[1], pkt[2], pkt[3], pkt[4], pkt[5], pkt[6]);
-            if (pair_code == 0x00 && pair_status == 0x00) {
-                if (g_pairing_mode || rf_slot_map_has_pair_target()) {
+            /* 4A 00 00 is a pairing only while one is awaited; otherwise it answers a close lock
+             * (every hub_rf start sends one) and is logged at debug level only */
+            bool pair_done = (pair_code == 0x00 && pair_status == 0x00);
+            bool pair_awaited = pair_done && (g_pairing_mode || rf_slot_map_awaits_pair_success());
+            if (!pair_done || pair_awaited || g_debug_logging)
+                printf("[*] CC2544 Pairing event: code=0x%02X status=0x%02X (pkt: %02X %02X %02X %02X %02X %02X %02X)\n",
+                       pair_code, pair_status, pkt[0], pkt[1], pkt[2], pkt[3], pkt[4], pkt[5], pkt[6]);
+            if (pair_done) {
+                if (pair_awaited) {
                     printf("[+] CC2544 Pairing SUCCESS! Remote paired to Hub!\n");
                     rf_slot_map_note_pair_success();
                     /* Query off rx_worker so 19x50 ms sleeps never stall /dev/rfspi reads */

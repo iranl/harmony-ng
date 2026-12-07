@@ -35,6 +35,7 @@
 
 #define MAX_FRAME	64
 #define QUEUE_LEN	128	/* frames waiting for read */
+#define DRAIN_MAX	32	/* frames read per interrupt (thread drain loop) */
 #define READY_WAIT_MS	1000
 
 #define REMOTE_FRAME	32	/* remote variant: every transfer clocks 32 bytes */
@@ -81,6 +82,7 @@ struct cc2544 {
 	wait_queue_head_t rx_wait;
 	struct frame q[QUEUE_LEN];
 	unsigned int q_head, q_tail;	/* q_head == q_tail: empty */
+	unsigned long q_dropped;	/* frames dropped on a full ring */
 	atomic_t users;
 	struct miscdevice misc;
 	struct gpio_desc *dc;		/* the interrupt line, read by the threaded handler */
@@ -109,15 +111,21 @@ static void queue_frame(struct cc2544 *c, const u8 *data, int len)
 {
 	unsigned long flags;
 	unsigned int next;
+	unsigned long dropped = 0;
 
 	spin_lock_irqsave(&c->q_lock, flags);
 	next = (c->q_head + 1) % QUEUE_LEN;
-	if (next == c->q_tail)		/* full: drop the oldest */
+	if (next == c->q_tail) {	/* full: drop the oldest */
 		c->q_tail = (c->q_tail + 1) % QUEUE_LEN;
+		dropped = ++c->q_dropped;
+	}
 	c->q[c->q_head].len = len;
 	memcpy(c->q[c->q_head].data, data, len);
 	c->q_head = next;
 	spin_unlock_irqrestore(&c->q_lock, flags);
+	if (dropped)
+		dev_warn_ratelimited(&c->spi->dev, "rx ring full, oldest frame dropped (%lu total)\n",
+				     dropped);
 	wake_up_interruptible(&c->rx_wait);
 }
 
@@ -242,7 +250,7 @@ static irqreturn_t cc2544_irq_thread(int irq, void *data)
 	struct cc2544 *c = data;
 	int n;
 
-	for (n = 0; n < QUEUE_LEN && gpiod_get_value_cansleep(c->dc); n++) {
+	for (n = 0; n < DRAIN_MAX && gpiod_get_value_cansleep(c->dc); n++) {
 		if (cc2544_xfer(c, NULL, 0) < 0)
 			break;
 	}
