@@ -198,29 +198,36 @@ def ready_to_go(target: str, ssh_opts: list[str], scp_opts: list[str], remote_ha
     # run from RAM so the check changes nothing on /data
     local_bb = BIN_DIR / "busybox"
     staged = local_bb.is_file() and remote_hashes.get("/data/busybox") != get_file_md5(local_bb)
+    stage_failed = False
     if staged:
         try:
-            with open(local_bb, "rb") as fh:
-                res = subprocess.run(["ssh"] + ssh_opts + [target, f"cat > {CHECK_BUSYBOX} && chmod 755 {CHECK_BUSYBOX}"],
-                                     stdin=fh, capture_output=True, timeout=30)
+            res = ssh_hostkeys.stage_busybox(["ssh", *ssh_opts, target], local_bb, CHECK_BUSYBOX, timeout=120)
             if res.returncode != 0:
+                stage_failed = True
                 problems.append((f"Copying {local_bb.name} to the remote's /tmp failed: {res.stderr.decode(errors='replace').strip()}",
                                  "Check the USB connection and free space on /tmp"))
         except (OSError, subprocess.TimeoutExpired) as e:
+            stage_failed = True
             problems.append((f"Copying {local_bb.name} to the remote's /tmp failed: {e}",
                              "Check the USB connection and free space on /tmp"))
-    bb = CHECK_BUSYBOX if staged else "/data/busybox"
+    if staged and not stage_failed:
+        bb = CHECK_BUSYBOX
+    elif "/data/busybox" in remote_hashes or not staged:
+        bb = "/data/busybox"
+    else:
+        bb = ""
 
     # tar lists the probe archive from stdin; df's output follows its marker line
     probe = (
         "export PATH=/data:$PATH; " +
-        (f"chmod 755 {bb} 2>/dev/null; " if staged else "") +
+        (f"chmod 755 {bb} 2>/dev/null; " if (staged and not stage_failed) else "") +
         "echo arch=$(uname -m); "
         f"for c in {' '.join(REMOTE_COMMANDS)}; do type $c >/dev/null 2>&1 || echo missing=$c; done; "
-        f"[ -x {bb} ] && {bb} tar -t 2>/dev/null | grep -q ready_to_go && echo tar=ok; "
-        "echo df=; "
-        f"{bb} df -k /data 2>/dev/null || df -k /data 2>/dev/null; "
-        f"rm -f {CHECK_BUSYBOX}"
+        + (f"[ -x {bb} ] && {bb} tar -t 2>/dev/null | grep -q ready_to_go && echo tar=ok; " if bb else "")
+        + "echo df=; "
+        + (f"{bb} df -k /data 2>/dev/null || " if bb else "")
+        + "df -k /data 2>/dev/null; "
+        + f"rm -f {CHECK_BUSYBOX}"
     )
     try:
         res = subprocess.run(["ssh"] + ssh_opts + [target, probe], input=probe_archive(), capture_output=True, timeout=30)
@@ -252,7 +259,7 @@ def ready_to_go(target: str, ssh_opts: list[str], scp_opts: list[str], remote_ha
         hint = ("Install dropbear and its scp with remote/setup_remote.py" if c == "scp" else
                 "The remote's firmware lacks a command the deployment uses; report this with the remote's model")
         problems.append((f"The remote has no {c} command", hint))
-    if themes and "tar" not in facts:
+    if themes and "tar" not in facts and not stage_failed:
         if local_bb.is_file():
             problems.append((f"{local_bb} has no working tar applet; the themes cannot be unpacked",
                              "Rebuild it with ./build/build_busybox.sh arm"))
@@ -271,15 +278,16 @@ def ready_to_go(target: str, ssh_opts: list[str], scp_opts: list[str], remote_ha
     df = (facts.get("df") or [""])[0].split()
     avail_kb = int(df[-3]) if len(df) >= 10 and df[-3].isdigit() else None
     if avail_kb is None:
-        problems.append(("The free space on the remote's /data cannot be measured (stock BusyBox lacks df)",
-                         "Build BusyBox with ./build/build_busybox.sh arm, which writes remote/bin/busybox"))
+        if not stage_failed:
+            problems.append(("The free space on the remote's /data cannot be measured (stock BusyBox lacks df)",
+                             "Build BusyBox with ./build/build_busybox.sh arm, which writes remote/bin/busybox"))
     elif avail_kb < need_kb:
         problems.append((f"The remote's /data has {avail_kb} KB free and the deployment needs {need_kb} KB",
                          "Free space on /data, for example by removing themes from /data/themes that you do not use"))
 
     print("[*] Ready-to-go check:")
     print(f"    Remote: {arch or 'unknown'}, /data {avail_kb if avail_kb is not None else 'unknown'} KB free, "
-          f"{need_kb} KB needed; themes: {len(themes)}, unpacked with {'the new ' if staged else ''}/data/busybox tar")
+          f"{need_kb} KB needed; themes: {len(themes)}, unpacked with {'the new ' if (staged and not stage_failed) else ''}/data/busybox tar")
     if not problems:
         print("[+] Ready to go")
         return True
@@ -375,8 +383,15 @@ def main() -> None:
                      "echo factory-reset-steps-done >> /tmp/factory_reset.log && "
                      "{ (sleep 1; reboot -f) </dev/null >/dev/null 2>&1 & }); "
                      "cat /tmp/factory_reset.log; grep -q '^factory-reset-steps-done$' /tmp/factory_reset.log")
-        res = subprocess.run(["ssh"] + ssh_opts + [target, login_cmd],
-                             input=data, capture_output=True, check=False)
+        try:
+            res = ssh_hostkeys.run_with_input(["ssh", *ssh_opts, target, login_cmd], data, timeout=120)
+        except subprocess.TimeoutExpired as e:
+            err = (e.stderr or b"").decode(errors="replace").strip()
+            suffix = f": {err}" if err else ""
+            print(f"[-] The factory reset timed out after {e.timeout}s{suffix}")
+            print(f"    No answer within {e.timeout}s; the tool stopped waiting. The reset may still have finished: the remote then reboots by itself.")
+            print("    If it does not come back with the stock firmware and SSH refuses the key, power-cycle it.")
+            sys.exit(1)
         out = res.stdout.decode(errors="replace")
         for line in out.splitlines():
             if line.strip() and line.strip() != "factory-reset-steps-done":
@@ -457,11 +472,19 @@ def main() -> None:
             failed.append(f"theme {theme.name}")
             continue
         d, tmp = f"/data/themes/{theme.name}", f"/data/themes/.{theme.name}.new"  # the theme list skips dot names
-        res = subprocess.run(["ssh"] + ssh_opts + [target,
-                              f"mkdir -p /data/themes && rm -rf {tmp} && mkdir {tmp} && "
-                              f"/data/busybox tar -xf - -C {tmp} && "
-                              f"rm -rf {d} && mv {tmp} {d}"],
-                             input=archive, capture_output=True)
+        try:
+            res = ssh_hostkeys.run_with_input(
+                ["ssh", *ssh_opts, target,
+                 f"mkdir -p /data/themes && rm -rf {tmp} && mkdir {tmp} && "
+                 f"/data/busybox tar -xf - -C {tmp} && "
+                 f"rm -rf {d} && mv {tmp} {d}"],
+                archive,
+                timeout=300,
+            )
+        except subprocess.TimeoutExpired as e:
+            print(f"[-] Failed syncing theme {theme.name}: timed out after {e.timeout}s")
+            failed.append(f"theme {theme.name}")
+            continue
         if res.returncode != 0:
             print(f"[-] Failed syncing theme {theme.name}: {res.stderr.decode(errors='replace').strip()}")
             failed.append(f"theme {theme.name}")

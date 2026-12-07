@@ -213,7 +213,7 @@ class Hub:
     def push(self, local: pathlib.Path | bytes, remote: str) -> None:
         """Copies a file (or bytes) to the Hub and checks its MD5 there."""
         data = local if isinstance(local, bytes) else local.read_bytes()
-        r = subprocess.run(self._cmd(f"cat > '{remote}'"), input=data, capture_output=True, timeout=900)
+        r = ssh_hostkeys.run_with_input(self._cmd(f"cat > '{remote}'"), data, timeout=900)
         if r.returncode != 0:
             raise SystemExit(f"Error: copying to {remote}: {r.stderr.decode(errors='replace').strip()}")
         if self.run(f"md5sum '{remote}'").split()[0] != hashlib.md5(data).hexdigest():
