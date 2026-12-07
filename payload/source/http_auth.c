@@ -286,6 +286,22 @@ void http_auth_drop_all_sessions(void) {
     pthread_mutex_unlock(&s_session_mutex);
 }
 
+int http_auth_session_use(const char *cred) {
+    if (!cred || cred[0] != 'S') return 1; /* not a session: nothing to note */
+    const char *token = cred + 1;
+    int found = 0;
+    pthread_mutex_lock(&s_session_mutex);
+    for (int i = 0; i < MAX_AUTH_SESSIONS; i++) {
+        if (s_sessions[i].active && strcmp(s_sessions[i].token, token) == 0) {
+            s_sessions[i].last_seen = time(NULL); /* RAM only: no file is written */
+            found = 1;
+            break;
+        }
+    }
+    pthread_mutex_unlock(&s_session_mutex);
+    return found;
+}
+
 int destroy_auth_session(const char *token) {
     if (!token || !*token) return 0;
     pthread_mutex_lock(&s_session_mutex);

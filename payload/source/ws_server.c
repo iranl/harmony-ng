@@ -521,6 +521,25 @@ static void close_client_with(int client_fd, unsigned int gen, uint16_t code) {
     close(client_fd);
 }
 
+int ws_client_use_cred(int client_fd, int (*use)(const char *cred)) {
+    if (!use) return 1;
+    char cred[WS_CRED_MAX];
+    int checked = 0;
+    pthread_mutex_lock(&g_clients_lock);
+    for (size_t i = 0; i < WS_MAX_CLIENTS; i++) {
+        if (g_clients[i] == client_fd) {
+            checked = g_client_checked[i];
+            if (checked) memcpy(cred, g_client_cred[i], sizeof(cred));
+            break;
+        }
+    }
+    pthread_mutex_unlock(&g_clients_lock);
+    if (!checked) return 1; /* 8088 clients and clients registered without a credential */
+    int r = use(cred);
+    cred_wipe(cred, sizeof(cred));
+    return r;
+}
+
 int ws_recheck_clients(unsigned int auth_gen, int force,
                        void (*roles_of)(const char *const *creds, int n, int *roles)) {
     if (!roles_of) return 0;

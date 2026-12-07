@@ -351,6 +351,27 @@ def main():
         check(closed(c), "session socket of the admin is closed")
         check(works(loop), "the loopback socket keeps working")
 
+        print("[-] 12 a session used only over its WebSocket counts as used")
+        # A login replaces the session used least recently (whole seconds, older than the current
+        # one; case 9 set the admin password secret456): fill all 32 slots in one second, then A (socket only), B (REST only), a frame on
+        # A, and 31 more logins: the 30 fills go, then the one used least recently
+        time.sleep(1.1)
+        for _ in range(32):
+            call("POST", "/api/auth/token", {"username": "admin", "password": "secret456"})
+        time.sleep(1.1)
+        sa = login("admin", "secret456")
+        ca = open_ws(sa)
+        time.sleep(1.1)
+        sb = login("admin", "secret456")
+        time.sleep(1.1)
+        check(works(ca), "socket of A works (a frame on it, its only use)")
+        time.sleep(1.1)
+        for _ in range(31):
+            call("POST", "/api/auth/token", {"username": "admin", "password": "secret456"})
+        st, _ = call("GET", "/api/status", None, bearer(sb))
+        check(st == 401, "B, used last over REST before A's frame, is the one replaced (%s)" % st)
+        check(works(ca), "A's socket keeps working: its frame counted as use of its session")
+
     print("[-] 10 account removed outside the API (users.json edited, as hub_user.sh does)")
     PORT = 8959
     # every client checked again every 2 s instead of every minute

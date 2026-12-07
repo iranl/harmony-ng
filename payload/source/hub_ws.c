@@ -205,6 +205,8 @@ void handle_ws_client_message(int cfd) {
     /* A command sent right after the REST call that ended its credential: the main loop may read
      * it before its next tick, so check here first */
     unsigned int gen = ws_client_gen(cfd);
+    /* a frame on a session's socket is a use of that session, as a REST request */
+    ws_client_use_cred(cfd, http_auth_session_use);
     ws_auth_recheck();
     /* closed by the check (the fd number may already belong to a new client) */
     if (ws_client_gen(cfd) != gen) return;

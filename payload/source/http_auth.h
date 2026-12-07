@@ -128,6 +128,10 @@ void http_auth_wipe(void *p, size_t n);
 /* Moves on whenever a credential may have ended (see http_auth.c); read it before a check, so
  * a change during the check is seen at the next comparison */
 unsigned int http_auth_generation(void);
+/* A text frame on a WebSocket opened with cred (from http_auth_check_ws_upgrade): for a session,
+ * counts as use of it (it is not the first one replaced when the session slots fill up). Returns
+ * 1 when the frame may run, 0 when the session is gone. No file access. */
+int http_auth_session_use(const char *cred);
 void http_auth_send_challenge(int client_fd, const char *client_ip);
 
 /* Handles /api/auth/me, /api/auth/token, /api/auth/logout, /api/auth/tokens, /api/users */

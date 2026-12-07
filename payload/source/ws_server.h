@@ -58,6 +58,9 @@ int ws_recheck_clients(unsigned int auth_gen, int force,
 #ifdef TEST_HARNESS
 int ws_test_creds_left(void);
 #endif
+/* Main loop: use(cred) with a copy of the credential the client upgraded with (wiped after);
+ * 1 for a client without one. Returns what use() returns. */
+int ws_client_use_cred(int client_fd, int (*use)(const char *cred));
 /* Generation of the client on client_fd, 0 when none (see ws_server.c) */
 unsigned int ws_client_gen(int client_fd);
 
