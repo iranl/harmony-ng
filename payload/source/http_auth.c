@@ -706,6 +706,7 @@ int save_user_accounts(const struct user_account *users, int count, int auth_ena
         }
         rc = write_file_atomic_sized(HARMONY_AUTH_CONF, conf_buf, (size_t)offset);
     }
+    watch_note_own_write(WATCH_CONF); /* the daemon's own write, whatever came of it */
     if (rc != 0) {
         fprintf(stderr, "[-] AUTH: could not save %s (flash full?)\n", HARMONY_AUTH_CONF);
         return 0;

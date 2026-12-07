@@ -14,6 +14,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 static int failed;
 
@@ -128,9 +129,117 @@ static void test_one_read_per_pass(void) {
     CHECK(reads_users == 0 && reads_tokens == 0 && roles[0] == ROLE_ADMIN, "loopback alone reads no file");
 }
 
+static int s_fail_writes; /* write_file_atomic_sized() fails while set */
+int __real_write_file_atomic_sized(const char *filepath, const char *content, size_t len);
+int __wrap_write_file_atomic_sized(const char *filepath, const char *content, size_t len) {
+    if (s_fail_writes) return -1;
+    return __real_write_file_atomic_sized(filepath, content, len);
+}
+
+/* each step alone must move the generation (in the daemon several run within a millisecond and
+ * hide one another) */
+static void expect_moved(const char *what, unsigned int before) {
+    char msg[160];
+    snprintf(msg, sizeof(msg), "%s moves the generation", what);
+    CHECK(http_auth_generation() != before, msg);
+}
+
+static void test_generation_hooks(void) {
+    printf("[-] every step that may end a credential moves the generation\n");
+    char tok[68];
+    unsigned int g;
+
+    make_accounts(1);
+    g = http_auth_generation();
+    make_accounts(1);
+    expect_moved("users.json written (save_user_accounts)", g);
+
+    create_auth_session("guest", ROLE_USER, "127.0.0.2", tok, sizeof(tok));
+    g = http_auth_generation();
+    http_auth_drop_user_sessions("guest");
+    expect_moved("sessions of an account dropped", g);
+
+    create_auth_session("guest", ROLE_USER, "127.0.0.2", tok, sizeof(tok));
+    g = http_auth_generation();
+    http_auth_drop_all_sessions();
+    expect_moved("every session dropped", g);
+
+    create_auth_session("admin", ROLE_ADMIN, "127.0.0.2", tok, sizeof(tok));
+    g = http_auth_generation();
+    destroy_auth_session(tok);
+    expect_moved("a logout (destroy_auth_session)", g);
+
+    /* all 32 slots in use: a login replaces the oldest one */
+    for (int i = 0; i < MAX_AUTH_SESSIONS; i++) create_auth_session("admin", ROLE_ADMIN, "127.0.0.2", tok, sizeof(tok));
+    g = http_auth_generation();
+    create_auth_session("admin", ROLE_ADMIN, "127.0.0.2", tok, sizeof(tok));
+    expect_moved("a login that replaces a session", g);
+    http_auth_drop_all_sessions();
+
+    /* sessions of 1 s (test build) that ran out */
+    setenv("HARMONY_TEST_SESSION_TTL_S", "1", 1);
+    char cred[HTTP_AUTH_CRED_MAX];
+    create_auth_session("admin", ROLE_ADMIN, "127.0.0.2", tok, sizeof(tok));
+    snprintf(cred, sizeof(cred), "S%s", tok);
+    sleep(2);
+    g = http_auth_generation();
+    const char *creds[1] = {cred};
+    int role = -1;
+    http_auth_credential_roles(creds, 1, &role);
+    CHECK(role == ROLE_NONE, "a session that ran out has no role");
+    expect_moved("a check that finds a session ran out", g);
+
+    create_auth_session("admin", ROLE_ADMIN, "127.0.0.2", tok, sizeof(tok));
+    snprintf(cred, sizeof(cred), "S%s", tok);
+    sleep(2);
+    g = http_auth_generation();
+    http_auth_session_use(cred);
+    expect_moved("a frame on the socket of a session that ran out", g);
+    unsetenv("HARMONY_TEST_SESSION_TTL_S");
+    http_auth_drop_all_sessions();
+
+    make_tokens(2);
+    g = http_auth_generation();
+    make_tokens(1);
+    expect_moved("tokens.json written (http_tokens_save)", g);
+
+    /* the token file moved aside; the new empty file cannot be written */
+    FILE *f = fopen(HARMONY_TOKENS_JSON, "w");
+    if (f) {
+        fputs("{ cut", f);
+        fclose(f);
+    }
+    s_fail_writes = 1;
+    g = http_auth_generation();
+    int rc = http_tokens_reset_unreadable();
+    s_fail_writes = 0;
+    CHECK(rc == 0, "an unreadable token file is moved aside");
+    expect_moved("the token file moved aside (even when the empty one is not written)", g);
+
+    /* the account file changed outside the daemon, then by the daemon itself */
+    http_auth_watch_files();
+    struct user_account u = s_users[0];
+    snprintf(u.username, sizeof(u.username), "%s", "outsider");
+    FILE *o = fopen(HARMONY_USERS_JSON ".hand", "w");
+    if (o) {
+        fprintf(o, "{\"auth_enabled\": true, \"users\": [{\"username\": \"admin\", \"ha1\": \"%s\", \"role\": \"admin\"}]}",
+                s_users[0].ha1);
+        fclose(o);
+    }
+    rename(HARMONY_USERS_JSON ".hand", HARMONY_USERS_JSON);
+    g = http_auth_generation();
+    http_auth_watch_files();
+    expect_moved("users.json changed outside the daemon, seen by the file watch", g);
+    make_accounts(1);
+    g = http_auth_generation();
+    http_auth_watch_files();
+    CHECK(http_auth_generation() == g, "the daemon's own write is not taken for an outside change");
+}
+
 int main(void) {
     printf("[-] http_auth recheck helpers\n");
     test_one_read_per_pass();
+    test_generation_hooks();
     printf("\n%s\n", failed ? "http_auth recheck checks FAILED" : "all http_auth recheck checks passed");
     return failed ? 1 : 0;
 }
