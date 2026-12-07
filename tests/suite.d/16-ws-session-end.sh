@@ -11,3 +11,6 @@ HARMONY_MOCK_DIR="$AUTH_RECHECK_DIR" LD_PRELOAD="$BUILD_DIR/libmock_hardware.so"
 rm -rf "$AUTH_RECHECK_DIR"
 # ws_server.c recheck on socket pairs: generation per client, close 1008, roles only lowered, a late upgrade waits for a check
 build_test -Wall -Wextra -O2 -DTEST_HARNESS=1 -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_ws_recheck_clients" "$SCRIPT_DIR/test_ws_recheck_clients.c" "$REPO_ROOT/payload/source/ws_server.c" -lpthread && "$BUILD_DIR/test_ws_recheck_clients"
+# hub_ws_tick(): a credential that ends between the recheck pass and the pending clients sends no snapshot
+build_test -Wall -Wextra -O2 -DTEST_HARNESS=1 -Wl,--wrap=ws_recheck_clients -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_hub_ws_tick_gen" "$SCRIPT_DIR/test_hub_ws_tick_gen.c" \
+    "$REPO_ROOT"/payload/source/{hub_ws,ws_server,cJSON}.c -lpthread -lm && "$BUILD_DIR/test_hub_ws_tick_gen"
