@@ -270,34 +270,42 @@ static int link_target_exists(const char *upper, const char *dir, const char *ta
  * an entry the root file system also has goes (stock-era copies, whiteouts that hide its
  * programs), and so does a link that points nowhere (stock links to /data/dropbearmulti).
  * What Harmony-NG adds there (its /usr/sbin/dropbear wrapper) stays. */
-static void clean_system_dirs(const char *upper) {
-    static const char *const dirs[] = { "bin", "sbin", "usr/bin", "usr/sbin" };
-    char path[512], low[512], target[256];
+static void clean_system_dir(const char *upper, const char *rel) {
+    char path[512], low[512], target[256], sub[512];
     struct stat st;
-    for (int i = 0; i < 4; i++) {
-        snprintf(path, sizeof(path), "%s/%s", upper, dirs[i]);
-        DIR *d = opendir(path);
-        if (!d) continue;
-        struct dirent *e;
-        while ((e = readdir(d))) {
-            if (e->d_name[0] == '.' && (!e->d_name[1] || (e->d_name[1] == '.' && !e->d_name[2])))
-                continue;
-            snprintf(path, sizeof(path), "%s/%s/%s", upper, dirs[i], e->d_name);
-            snprintf(low, sizeof(low), "/rom/%s/%s", dirs[i], e->d_name);
-            if (lstat(path, &st) != 0 || S_ISDIR(st.st_mode)) continue;
-            int drop = lstat(low, &(struct stat){0}) == 0;
-            if (!drop && S_ISLNK(st.st_mode)) {
-                ssize_t n = readlink(path, target, sizeof(target) - 1);
-                if (n > 0) {
-                    target[n] = 0;
-                    drop = !link_target_exists(upper, dirs[i], target);
-                }
-            }
-            if (!drop && S_ISCHR(st.st_mode) && st.st_rdev == 0) drop = 1;   /* lone whiteout */
-            if (drop && unlink(path) == 0) msg("removed", path, 0);
+    snprintf(path, sizeof(path), "%s/%s", upper, rel);
+    DIR *d = opendir(path);
+    if (!d) return;
+    struct dirent *e;
+    while ((e = readdir(d))) {
+        if (e->d_name[0] == '.' && (!e->d_name[1] || (e->d_name[1] == '.' && !e->d_name[2])))
+            continue;
+        snprintf(path, sizeof(path), "%s/%s/%s", upper, rel, e->d_name);
+        snprintf(low, sizeof(low), "/rom/%s/%s", rel, e->d_name);
+        if (lstat(path, &st) != 0) continue;
+        if (S_ISDIR(st.st_mode)) {
+            snprintf(sub, sizeof(sub), "%s/%s", rel, e->d_name);
+            clean_system_dir(upper, sub);
+            continue;
         }
-        closedir(d);
+        int drop = lstat(low, &(struct stat){0}) == 0;
+        if (!drop && S_ISLNK(st.st_mode)) {
+            ssize_t n = readlink(path, target, sizeof(target) - 1);
+            if (n > 0) {
+                target[n] = 0;
+                drop = !link_target_exists(upper, rel, target);
+            }
+        }
+        if (!drop && S_ISCHR(st.st_mode) && st.st_rdev == 0) drop = 1;   /* lone whiteout */
+        if (drop && unlink(path) == 0) msg("removed", path, 0);
     }
+    closedir(d);
+}
+
+static void clean_system_dirs(const char *upper) {
+    static const char *const dirs[] = { "bin", "sbin", "usr/bin", "usr/sbin", "lib/modules" };
+    for (int i = 0; i < 5; i++)
+        clean_system_dir(upper, dirs[i]);
 }
 
 static void migrate_data(void) {

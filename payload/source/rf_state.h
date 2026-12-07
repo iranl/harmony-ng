@@ -69,6 +69,7 @@ typedef enum {
 #define RF_SKIN_ULTIMATE_HOME_B 0x6C
 #define RF_SKIN_ELITE           0x6F
 #define RF_SKIN_950             0x70
+#define RF_SKIN_PRO_2400        0x74
 
 typedef struct {
     uint8_t slot;

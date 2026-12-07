@@ -16,6 +16,7 @@
 #include <stdlib.h>
 #include <stdint.h>
 #include <string.h>
+#include <crypt.h>
 #include <unistd.h>
 #include <fcntl.h>
 #include <errno.h>
@@ -495,20 +496,107 @@ out:
     return rc;
 }
 
-/* hub_util mfg skin: prints the factory skin number (115 = Harmony Hub Pro 2400). The Linux 6.18
- * boot script (build/kernel6/rc.sh) reads it before hub_daemon has written /data/harmony/skin. */
-static int run_mfg(int argc, char **argv) {
-    uint8_t skin;
-    if (argc != 2 || strcmp(argv[1], "skin") != 0) {
-        fprintf(stderr, "usage: hub_util mfg skin\n");
-        return 2;
+/* Set or clear root's password field in /etc/passwd atomically, writing only when it changes. */
+static int update_root_passwd(const char *new_hash) {
+    FILE *in = fopen("/etc/passwd", "r");
+    if (!in) { perror("/etc/passwd"); return 1; }
+    char out_buf[8192];
+    size_t out_len = 0;
+    char line[512];
+    int found = 0;
+    int changed = 0;
+    size_t hlen = strlen(new_hash);
+    while (fgets(line, sizeof(line), in)) {
+        if (strncmp(line, "root:", 5) == 0) {
+            const char *rest = strchr(line + 5, ':');
+            if (rest) {
+                found = 1;
+                size_t cur_len = (size_t)(rest - (line + 5));
+                if (cur_len == hlen && memcmp(line + 5, new_hash, hlen) == 0) {
+                    fclose(in);
+                    return 0; /* already matches: skip flash write */
+                }
+                int n = snprintf(out_buf + out_len, sizeof(out_buf) - out_len,
+                                 "root:%s%s", new_hash, rest);
+                if (n < 0 || out_len + (size_t)n >= sizeof(out_buf)) {
+                    fclose(in);
+                    fprintf(stderr, "/etc/passwd too large\n");
+                    return 1;
+                }
+                out_len += (size_t)n;
+                changed = 1;
+                continue;
+            }
+        }
+        size_t l = strlen(line);
+        if (out_len + l >= sizeof(out_buf)) {
+            fclose(in);
+            fprintf(stderr, "/etc/passwd too large\n");
+            return 1;
+        }
+        memcpy(out_buf + out_len, line, l);
+        out_len += l;
     }
-    if (mfg_read_skin(NULL, &skin) != 0) {
-        fprintf(stderr, "mfg: no skin record\n");
+    fclose(in);
+    if (!found || !changed) return found ? 0 : 1;
+    FILE *out = fopen("/etc/passwd.new", "w");
+    if (!out) { perror("/etc/passwd.new"); return 1; }
+    if (fwrite(out_buf, 1, out_len, out) != out_len || fflush(out) != 0 ||
+        fsync(fileno(out)) != 0 || fclose(out) != 0) {
+        perror("/etc/passwd.new");
+        unlink("/etc/passwd.new");
         return 1;
     }
-    printf("%u\n", skin);
+    if (rename("/etc/passwd.new", "/etc/passwd") != 0) {
+        perror("rename /etc/passwd");
+        unlink("/etc/passwd.new");
+        return 1;
+    }
     return 0;
+}
+
+/* hub_util mfg <skin|unitid|set-root-pw|clear-root-pw> */
+static int run_mfg(int argc, char **argv) {
+    if (argc != 2) {
+        fprintf(stderr, "usage: hub_util mfg <skin|unitid|set-root-pw|clear-root-pw>\n");
+        return 2;
+    }
+    if (strcmp(argv[1], "skin") == 0) {
+        uint8_t skin;
+        if (mfg_read_skin(NULL, &skin) != 0) {
+            fprintf(stderr, "mfg: no skin record\n");
+            return 1;
+        }
+        printf("%u\n", skin);
+        return 0;
+    }
+    if (strcmp(argv[1], "unitid") == 0) {
+        char uid[64];
+        if (mfg_read_unitid(NULL, uid, sizeof(uid)) != 0) {
+            fprintf(stderr, "mfg: no unitid record\n");
+            return 1;
+        }
+        printf("%s\n", uid);
+        return 0;
+    }
+    if (strcmp(argv[1], "set-root-pw") == 0) {
+        char uid[64];
+        if (mfg_read_unitid(NULL, uid, sizeof(uid)) != 0) {
+            fprintf(stderr, "mfg: no unitid record\n");
+            return 1;
+        }
+        const char *hash = crypt(uid, "$1$hngmfg01$");
+        if (!hash) {
+            fprintf(stderr, "crypt failed\n");
+            return 1;
+        }
+        return update_root_passwd(hash);
+    }
+    if (strcmp(argv[1], "clear-root-pw") == 0) {
+        return update_root_passwd("");
+    }
+    fprintf(stderr, "usage: hub_util mfg <skin|unitid|set-root-pw|clear-root-pw>\n");
+    return 2;
 }
 
 /* hub_util df <path>: the KB free for root in the file system of path. The stock BusyBox has no

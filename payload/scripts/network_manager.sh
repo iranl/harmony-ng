@@ -123,26 +123,92 @@ ETH_GATEWAY=""
 ETH_DNS=""
 USB_WIFI_SETUP=1
 
+is_pro_2400() {
+  [ -e /usr/bin/network_switch.sh ] && return 0
+  [ -d /sys/class/net/ethsw ] && return 0
+  _skin=$(cat /data/harmony/skin 2>/dev/null)
+  if [ -z "$_skin" ]; then
+    for _hu in /data/harmony/bin/hub_util /usr/lib/kernel6/bin/hub_util; do
+      [ -x "$_hu" ] && _skin=$("$_hu" mfg skin 2>/dev/null) && [ -n "$_skin" ] && break
+    done
+  fi
+  [ "$_skin" = "115" ]
+}
+
+effective_netmask() {
+  if [ -n "$ETH_NETMASK" ]; then
+    echo "$ETH_NETMASK"
+    return 0
+  fi
+  for _mf in "/tmp/udhcpc.${1}.mask" /tmp/udhcpc.eth1.mask /tmp/udhcpc.ath0.mask; do
+    if [ -s "$_mf" ]; then
+      cat "$_mf"
+      return 0
+    fi
+  done
+  _ifm=$(ifconfig "$1" 2>/dev/null | sed -n 's/.*Mask:\([0-9.]*\).*/\1/p' | sed -n 1p)
+  if [ -n "$_ifm" ]; then
+    echo "$_ifm"
+    return 0
+  fi
+  _ifm=$(ifconfig ath0 2>/dev/null | sed -n 's/.*Mask:\([0-9.]*\).*/\1/p' | sed -n 1p)
+  echo "${_ifm:-255.255.255.0}"
+}
+
+write_default_conf() {
+  mkdir -p /data/harmony 2>/dev/null || true
+  _adp=0
+  [ -s "$CONF" ] && tr -d '\r"' < "$CONF" 2>/dev/null | grep -qx 'USB_WIFI_ADAPTER=1' && _adp=1
+  cat << EOF > "${CONF}.new" && mv -f "${CONF}.new" "$CONF" || rm -f "${CONF}.new"
+ETH_ENABLED=1
+ETH_FALLBACK_WIFI=1
+ETH_MODE="dhcp"
+ETH_IP=""
+ETH_NETMASK=""
+ETH_GATEWAY=""
+ETH_DNS=""
+USB_WIFI_SETUP=1
+USB_WIFI_ADAPTER=${_adp}
+EOF
+}
+
 load_config() {
-  if [ -f "$CONF" ]; then
+  ETH_ENABLED=1
+  ETH_FALLBACK_WIFI=1
+  ETH_MODE="dhcp"
+  ETH_IP=""
+  ETH_NETMASK=""
+  ETH_GATEWAY=""
+  ETH_DNS=""
+  USB_WIFI_SETUP=1
+  _seen_any=0
+  if [ -s "$CONF" ]; then
     # Parse KEY=VALUE safely
     while IFS='=' read -r key val || [ -n "$key" ]; do
       key=$(echo "$key" | tr -d ' \t\r\n')
       val=$(echo "$val" | tr -d '\r\n"')
       case "$key" in
-        ETH_ENABLED) case "$val" in 0|1) ETH_ENABLED="$val" ;; esac ;;
-        ETH_FALLBACK_WIFI) case "$val" in 0|1) ETH_FALLBACK_WIFI="$val" ;; esac ;;
-        USB_WIFI_SETUP) case "$val" in 0|1) USB_WIFI_SETUP="$val" ;; esac ;;
-        ETH_MODE) ETH_MODE="$val" ;;
-        ETH_IP) ETH_IP="$val" ;;
-        ETH_NETMASK) ETH_NETMASK="$val" ;;
-        ETH_GATEWAY) ETH_GATEWAY="$val" ;;
-        ETH_DNS) ETH_DNS="$val" ;;
+        ETH_ENABLED) case "$val" in 0|1) ETH_ENABLED="$val"; _seen_any=1 ;; esac ;;
+        ETH_FALLBACK_WIFI) case "$val" in 0|1) ETH_FALLBACK_WIFI="$val"; _seen_any=1 ;; esac ;;
+        USB_WIFI_SETUP) case "$val" in 0|1) USB_WIFI_SETUP="$val"; _seen_any=1 ;; esac ;;
+        USB_WIFI_ADAPTER) case "$val" in 0|1) _seen_any=1 ;; esac ;;
+        ETH_MODE) case "$val" in dhcp|static) ETH_MODE="$val"; _seen_any=1 ;; esac ;;
+        ETH_IP) ETH_IP="$val"; _seen_any=1 ;;
+        ETH_NETMASK) ETH_NETMASK="$val"; _seen_any=1 ;;
+        ETH_GATEWAY) ETH_GATEWAY="$val"; _seen_any=1 ;;
+        ETH_DNS) ETH_DNS="$val"; _seen_any=1 ;;
       esac
     done < "$CONF"
   fi
+  if [ ! -s "$CONF" ] || [ "$_seen_any" = 0 ]; then
+    log "ethernet.conf missing, empty, or invalid; writing default (ETH_ENABLED=1, dhcp)."
+    write_default_conf
+  fi
+  if is_pro_2400 && [ "$ETH_ENABLED" != "1" ]; then
+    log "Onboard Ethernet (Pro 2400) cannot be disabled; ignoring ETH_ENABLED=0."
+    ETH_ENABLED=1
+  fi
 }
-load_config
 
 # ETH_DNS may list several servers (space or comma separated): one nameserver line each.
 # Only blanks or commas leave /etc/resolv.conf alone (printf wrote an empty "nameserver" line);
@@ -174,7 +240,13 @@ is_onboard_eth() {
   # On standard Hub, eth1 has no physical PHY/RJ45, so carrier is always 0.
   if [ -d /sys/class/net/eth1 ]; then
     [ -e /usr/bin/network_switch.sh ] && return 0
+    [ -d /sys/class/net/ethsw ] && return 0
     skin=$(cat /data/harmony/skin 2>/dev/null)
+    if [ -z "$skin" ]; then
+      for _hu in /data/harmony/bin/hub_util /usr/lib/kernel6/bin/hub_util; do
+        [ -x "$_hu" ] && skin=$("$_hu" mfg skin 2>/dev/null) && [ -n "$skin" ] && break
+      done
+    fi
     [ "$skin" = "115" ] && return 0
     if [ -f /sys/class/net/eth1/carrier ] && [ "$(cat /sys/class/net/eth1/carrier 2>/dev/null)" = "1" ]; then
       return 0
@@ -182,6 +254,7 @@ is_onboard_eth() {
   fi
   return 1
 }
+load_config
 
 find_eth_interface() {
   # 1. Onboard physical Ethernet (Pro 2400 has physical eth1 port)
@@ -670,7 +743,7 @@ send_garp() {
 migrate_to_ethernet() {
   local eth_if="$1"
   local target_ip="$2"
-  local target_mask="${3:-255.255.255.0}"
+  local target_mask="${3:-$(effective_netmask "$eth_if")}"
   local target_gw="$4"
   [ -z "$target_gw" ] && target_gw=$(get_current_gw)
   if [ -z "$target_gw" ] && [ -n "$target_ip" ]; then
@@ -715,7 +788,7 @@ migrate_to_ethernet() {
 migrate_to_wifi() {
   local eth_if="$1"
   local target_ip="$2"
-  local target_mask="${3:-255.255.255.0}"
+  local target_mask="${3:-$(effective_netmask "$eth_if")}"
   local target_gw="$4"
   [ -z "$target_gw" ] && target_gw=$(get_current_gw)
   if [ -z "$target_gw" ] && [ -n "$target_ip" ]; then

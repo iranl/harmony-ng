@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Every path that starts SSH on the Hub starts dropbear for key logins only (-s -g), and the Hub
-never loses SSH because of it.
+"""Every path that starts SSH on the Hub uses key-only logins (-s -g) whenever any valid SSH key
+(Ed25519, RSA, ECDSA, SK) is present in authorized_keys, and falls back to Hub unitid password
+via hub_util mfg set-root-pw when no key is configured.
 
 The scripts run with sh in a sandbox: device paths are moved under a temporary root, the server
 binaries are stand-ins that write the arguments they got (and whether SIGHUP is ignored) to a
@@ -43,7 +44,7 @@ DEVICE_DIRS = "data|tmp|etc|root|home|usr|sbin|bin|cache|proc|sys|opt|lib"
 STUBS = ("killall", "reboot", "mount", "sleep", "sync", "load_modules", "udhcpc", "wlanconfig")
 # Applets of the stock Hub BusyBox (v1.13.4) that the boot script may use; readlink is not one
 STOCK_APPLETS = ("sh", "cat", "chmod", "cp", "cut", "date", "dirname", "echo", "expr", "grep", "ln", "ls",
-                 "mkdir", "mv", "rm", "sed", "touch", "test", "[")
+                 "mkdir", "mv", "rm", "sed", "touch", "test", "tr", "[")
 # What dropbear before this change found at /data/harmony/dropbear (older releases ship it)
 OLD_WRAPPER = '#!/bin/sh\nBIN=/data/harmony/bin/dropbear\nexec "$BIN" -s -g -K 300 "$@"\n'
 # The dropbear block of init.sh before this change: it only acts when a separate binary exists
@@ -205,6 +206,62 @@ class Wrapper(unittest.TestCase):
         self.s.write(empty, "good key\n", 0o600)
         self.s.run(self.wrapper, stock_path=True)
         self.assertEqual(empty.read_text(), "good key\n")
+
+    def test_auth_decision_with_hub_util(self):
+        """hub_sshd passes -s -g and clear-root-pw for any valid key type; drops -s -g only when none."""
+        self.s.fake_server("data/dropbearmulti")
+        hub_util_log = self.s.base / "hub_util.log"
+        self.s.write(
+            self.s.root / "data" / "harmony" / "bin" / "hub_util",
+            f'#!/bin/sh\necho "$@" >> "{hub_util_log}"\nexit 0\n',
+        )
+        ak = self.s.root / "root" / ".ssh" / "authorized_keys"
+        cases = [
+            ("ed25519", "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMockKeyData1234567890abcdefghijklmnopqrstu user@h\n", True),
+            ("ed25519-crlf", "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMockKeyData1234567890abcdefghijklmnopqrstu user@h\r\n", True),
+            ("opts-ed25519", 'no-port-forwarding,from="10.0.0.1" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMockKeyData1234567890abcdefghijklmnopqrstu user@h\n', True),
+            ("quoted-opts-ed25519", 'command="a b" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMockKeyData1234567890abcdefghijklmnopqrstu user@h\n', True),
+            ("sk-ed25519", "sk-ssh-ed25519@openssh.com AAAAGnNrLXNzaC1lZDI1NTE5QG9wZW5zc2guY29tMockKeyData12345678 user@h\n", True),
+            ("rsa", "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQCMockRsaKeyBlob1234567890 user@h\n", True),
+            ("ecdsa", "ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIMockEcdsaKeyBlob12345 user@h\n", True),
+            ("comment-only", "# ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMockKeyData1234567890abcdefghijklmnopqrstu\n\n", False),
+            ("empty", "", False),
+        ]
+        # Extract _dropbear_auth_flags() from rc.sh so both hub_sshd and rc.sh stay tested together
+        rc_text = (REPO_DIR / "build" / "kernel6" / "rc.sh").read_text()
+        m = re.search(r"_dropbear_auth_flags\(\) \{\n.*?\n\}", rc_text, re.DOTALL)
+        self.assertIsNotNone(m, "_dropbear_auth_flags not found in rc.sh")
+        rc_fn = self.s.sandboxed_text(m.group(0)).replace("$T/hub_util", f"{self.s.root}/data/harmony/bin/hub_util")
+        rc_driver = self.s.base / "rc_auth_flags.sh"
+        rc_driver.write_text(f"#!/bin/sh\n{rc_fn}\n_dropbear_auth_flags\n")
+        rc_driver.chmod(0o755)
+        for label, content, expect_key_only in cases:
+            self.s.clear()
+            hub_util_log.write_text("")
+            self.s.write(ak, content, 0o600)
+            res = self.s.run(self.wrapper, stock_path=True)
+            self.assertEqual(res.returncode, 0, f"{label}: {res.stderr}")
+            started = self.s.started()
+            self.assertEqual(len(started), 1, label)
+            util_calls = hub_util_log.read_text().strip().splitlines()
+            if expect_key_only:
+                self.assertIn(" -s -g ", started[0], label)
+                self.assertEqual(util_calls, ["mfg clear-root-pw"], label)
+            else:
+                self.assertNotIn(" -s ", started[0], label)
+                self.assertNotIn(" -g ", started[0], label)
+                self.assertEqual(util_calls, ["mfg set-root-pw"], label)
+
+            hub_util_log.write_text("")
+            rc_res = self.s.run(rc_driver, stock_path=True)
+            self.assertEqual(rc_res.returncode, 0, f"rc.sh {label}: {rc_res.stderr}")
+            rc_calls = hub_util_log.read_text().strip().splitlines()
+            if expect_key_only:
+                self.assertEqual(rc_res.stdout.strip(), "-s -g", f"rc.sh {label}")
+                self.assertEqual(rc_calls, ["mfg clear-root-pw"], f"rc.sh {label}")
+            else:
+                self.assertEqual(rc_res.stdout.strip(), "", f"rc.sh {label}")
+                self.assertEqual(rc_calls, ["mfg set-root-pw"], f"rc.sh {label}")
 
 
 class BootScripts(unittest.TestCase):

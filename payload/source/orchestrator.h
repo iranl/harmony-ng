@@ -28,6 +28,9 @@ typedef struct {
     step_action_type_t type;
     char device_id[32];
     char command_name[64];
+    char command_id[32];
+    char transport[16];
+    char plugin[64];
     char pronto_hex[512];
     uint8_t ir_ports;
     uint8_t ir_repeats;

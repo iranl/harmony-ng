@@ -4,9 +4,10 @@
 # the stock boot script starts (a copy, so it needs nothing else in /data/harmony and keeps working
 # when an older build, which ships no file of this name, is deployed over this one).
 #
-# Key logins only: -s refuses password logins, -g also refuses them for root. -K 300 sends a
-# keepalive every 5 minutes. -R creates a missing host key at the first login (the current
-# dropbearmulti loads only an Ed25519 one; a Hub can have only the stock RSA key).
+# Key logins (-s -g) whenever any valid SSH key (Ed25519, RSA, ECDSA, SK) is present in
+# authorized_keys; falls back to Hub unitid password via hub_util mfg set-root-pw when no key is
+# configured. -K 300 sends a keepalive every 5 minutes. -R creates a missing host key at the first
+# login (the current dropbearmulti loads only an Ed25519 one; a Hub can have only the stock RSA key).
 #
 # The server binary is the first of: a separate dropbear in /data/harmony/bin (older installs),
 # the multi-call binary of an update package, the multi-call binary of the USB root tool, the
@@ -29,9 +30,29 @@ for _b in /data/harmony/bin/dropbear /data/harmony/bin/dropbearmulti /data/dropb
         [ -f "$_k" ] && [ ! -s "$_k" ] && rm -f "$_k"
     done
     export PATH=/data/harmony/bin:/cache/bin:$PATH
+    _auth_flags="-s -g"
+    _has_key=0
+    for _ak in /home/root/.ssh/authorized_keys /root/.ssh/authorized_keys /etc/dropbear/authorized_keys /data/dropbear/authorized_keys; do
+        [ -f "$_ak" ] || continue
+        if tr -d '\r' < "$_ak" 2>/dev/null |
+           grep -v '^[[:blank:]]*#' |
+           grep -q '^\([[:blank:]]*\([^[:blank:]"]\|"[^"]*"\)\{1,\}[[:blank:]]\)\{0,1\}\(ssh-ed25519\|ssh-rsa\|ecdsa-sha2-nistp256\|ecdsa-sha2-nistp384\|ecdsa-sha2-nistp521\|sk-ssh-ed25519@openssh\.com\|sk-ecdsa-sha2-nistp256@openssh\.com\)[[:blank:]]\{1,\}[A-Za-z0-9+/]\{16,\}=\{0,2\}\([[:blank:]]\|$\)'; then
+            _has_key=1
+            break
+        fi
+    done
+    for _u in /data/harmony/bin/hub_util /usr/lib/kernel6/bin/hub_util; do
+        [ -x "$_u" ] || continue
+        if [ "$_has_key" = 1 ]; then
+            "$_u" mfg clear-root-pw 2>/dev/null || true
+        elif "$_u" mfg set-root-pw 2>/dev/null; then
+            _auth_flags=""
+        fi
+        break
+    done
     case "$_b" in
-        *dropbearmulti) exec "$_b" dropbear -s -g -K 300 -R "$@" ;;
-        *) exec "$_b" -s -g -K 300 -R "$@" ;;
+        *dropbearmulti) exec "$_b" dropbear $_auth_flags -K 300 -R "$@" ;;
+        *) exec "$_b" $_auth_flags -K 300 -R "$@" ;;
     esac
 done
 echo "dropbear: no SSH server binary found" >&2

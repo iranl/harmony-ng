@@ -73,7 +73,7 @@ def build_tools(tmp: pathlib.Path) -> tuple[pathlib.Path, pathlib.Path]:
     rel_key = (REPO_DIR / "tests" / "ota_test_pubkey.txt").read_text().strip()
     dev_key = (REPO_DIR / "tests" / "ota_test_dev_pubkey.txt").read_text().strip()
     subprocess.run(["gcc", "-O2", "-DTEST_HARNESS", f"-DOTA_EXTRA_PUBKEY={rel_key}", f"-DOTA_EXTRA_DEV_PUBKEY={dev_key}",
-                    f"-I{SRC}", "-o", str(hub_util), *srcs, "-lm"], check=True)
+                    f"-I{SRC}", "-o", str(hub_util), *srcs, "-lm", "-lcrypt"], check=True)
     signer = tmp / "ota_sign"
     subprocess.run(["gcc", "-O2", f"-I{SRC}", "-o", str(signer), str(REPO_DIR / "tools" / "ota_sign.c"),
                     str(SRC / "tweetnacl.c")], check=True)
