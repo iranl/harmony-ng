@@ -109,9 +109,12 @@ static void auth_switch_seen(int auth_enabled) {
 
 void http_auth_watch_files(void) {
     struct file_sig now[WATCH_FILES];
-    for (int f = 0; f < WATCH_FILES; f++) file_sig_read(s_watch_paths[f], &now[f]);
     int users_changed = 0, tokens_changed = 0;
+    /* the stat() calls under the lock too: one read before a save of the daemon and taken over
+     * after watch_note_own_write() would put the older signature back, and the next check would
+     * see a change outside the daemon that never was. Nothing else is taken under this lock. */
     pthread_mutex_lock(&s_watch_mutex);
+    for (int f = 0; f < WATCH_FILES; f++) file_sig_read(s_watch_paths[f], &now[f]);
     int first = !s_watch_ready;
     for (int f = 0; f < WATCH_FILES; f++) {
         if (!first && file_sig_same(&now[f], &s_watch_sig[f])) continue;
@@ -136,10 +139,8 @@ void http_auth_watch_files(void) {
 
 /* After the daemon wrote one of the files itself: what is there now is what it wrote */
 static void watch_note_own_write(int file) {
-    struct file_sig sig;
-    file_sig_read(s_watch_paths[file], &sig);
-    pthread_mutex_lock(&s_watch_mutex);
-    s_watch_sig[file] = sig;
+    pthread_mutex_lock(&s_watch_mutex); /* the stat() too: see http_auth_watch_files() */
+    file_sig_read(s_watch_paths[file], &s_watch_sig[file]);
     pthread_mutex_unlock(&s_watch_mutex);
 }
 

@@ -4,16 +4,19 @@
  *
  * Runs under the mock library (HARMONY_MOCK_DIR, LD_PRELOAD libmock_hardware.so) so that
  * /data/harmony/config is a temporary folder. read_file_text_alloc() is wrapped
- * (-Wl,--wrap=read_file_text_alloc) to count the reads of the account and token files.
+ * (-Wl,--wrap=read_file_text_alloc) to count the reads of the account and token files, and
+ * stat() (-Wl,--wrap=stat) to let the daemon save the accounts in the middle of a file check.
  */
 #include "http_auth.h"
 #include "http_util.h"
 #include "sha256.h"
 #include "cJSON.h"
 
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 static int failed;
@@ -273,11 +276,68 @@ static void test_session_made_off(void) {
     http_auth_drop_all_sessions();
 }
 
+/* ---- A save in the middle of a file check (stat wrapped) ----
+ * The file check reads the signature of users.json; the daemon then saves the accounts and
+ * records what it wrote; the check must not take its older signature over the recorded one,
+ * else the next check sees a change "outside the daemon" that never was (and moves the
+ * generation). The stat of the check runs under the watch lock, so the save waits for it: the
+ * wrap gives the saver up to 300 ms, which it only gets on code that reads the signature
+ * outside the lock. */
+static volatile int s_stat_armed;
+static pthread_t s_stat_main;
+static volatile int s_save_go, s_save_done;
+
+int __real_stat(const char *path, struct stat *st);
+int __wrap_stat(const char *path, struct stat *st) {
+    int rc = __real_stat(path, st);
+    if (s_stat_armed && pthread_equal(pthread_self(), s_stat_main) && path && strstr(path, "users.json")) {
+        s_stat_armed = 0;
+        __atomic_store_n(&s_save_go, 1, __ATOMIC_SEQ_CST);
+        for (int i = 0; i < 300 && !__atomic_load_n(&s_save_done, __ATOMIC_SEQ_CST); i++) usleep(1000);
+    }
+    return rc;
+}
+
+static void *saver_thread(void *arg) {
+    (void)arg;
+    while (!__atomic_load_n(&s_save_go, __ATOMIC_SEQ_CST)) usleep(1000);
+    s_users[1].role = ROLE_ADMIN; /* any change the daemon saves itself */
+    if (!save_user_accounts(s_users, 3, 1)) {
+        printf("  FAIL could not write users.json from the saver thread\n");
+        failed++;
+    }
+    __atomic_store_n(&s_save_done, 1, __ATOMIC_SEQ_CST);
+    return NULL;
+}
+
+static void test_save_during_file_check(void) {
+    printf("[-] the daemon saves the accounts while a file check runs\n");
+    make_accounts(1);
+    http_auth_watch_files(); /* the check knows the files as they are */
+    s_stat_main = pthread_self();
+    s_save_go = s_save_done = 0;
+    pthread_t th;
+    if (pthread_create(&th, NULL, saver_thread, NULL) != 0) {
+        printf("  FAIL could not start the saver thread\n");
+        failed++;
+        return;
+    }
+    s_stat_armed = 1;
+    http_auth_watch_files(); /* the save happens inside its stat */
+    pthread_join(th, NULL);
+    s_stat_armed = 0;
+    unsigned int g0 = http_auth_generation();
+    http_auth_watch_files();
+    CHECK(http_auth_generation() == g0,
+          "the next file check sees no change outside the daemon (the save was recorded as its own)");
+}
+
 int main(void) {
     printf("[-] http_auth recheck helpers\n");
     test_one_read_per_pass();
     test_generation_hooks();
     test_session_made_off();
+    test_save_during_file_check();
     printf("\n%s\n", failed ? "http_auth recheck checks FAILED" : "all http_auth recheck checks passed");
     return failed ? 1 : 0;
 }
