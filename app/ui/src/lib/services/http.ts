@@ -52,8 +52,9 @@ export interface HubHttpOptions {
   /** Custom fetch implementation (tests, Tauri); defaults to the global `fetch`. */
   fetch?: HubFetch;
   /**
-   * Called once for every 401 before the request rejects. An exception from the hook is reported
-   * as an uncaught error and never replaces the request's `HubError`.
+   * Called once for every 401 for the current Hub and token before the request rejects. An
+   * exception from the hook is reported as an uncaught error and never replaces the request's
+   * `HubError`.
    */
   onUnauthorized?: (() => void) | null;
 }
@@ -109,6 +110,7 @@ function errorMessage(data: unknown, text: string, status: number): string {
 /** JSON client for one Hub. `baseUrl` and `token` can change when the active Hub or login does. */
 export class HubHttpClient {
   private readonly tokenListeners = new Set<(token: string | null) => void>();
+  private contextVersion = 0;
   private base: string;
   private bearerToken: string | null;
   private readonly timeoutMs: number;
@@ -128,7 +130,10 @@ export class HubHttpClient {
   }
 
   setBaseUrl(baseUrl: string): void {
-    this.base = baseUrl.replace(/\/+$/, '');
+    const next = baseUrl.replace(/\/+$/, '');
+    if (next === this.base) return;
+    this.base = next;
+    this.contextVersion += 1;
   }
 
   get token(): string | null {
@@ -139,6 +144,7 @@ export class HubHttpClient {
     const next = token ? normalizeBearerToken(token) : null;
     if (next === this.bearerToken) return;
     this.bearerToken = next;
+    this.contextVersion += 1;
     for (const listener of this.tokenListeners) listener(next);
   }
 
@@ -157,6 +163,7 @@ export class HubHttpClient {
    * is parsed and other bodies stay as text. Text callers ask for `string`.
    */
   async request<T = unknown>(path: string, options: HubRequestOptions = {}): Promise<T> {
+    const contextVersion = this.contextVersion;
     const method = options.method ?? 'GET';
     const timeoutMs = options.timeoutMs ?? this.timeoutMs;
     const caller = options.signal;
@@ -228,7 +235,7 @@ export class HubHttpClient {
     const bodyData = this.parseJson(text);
 
     if (response.status === 401) {
-      this.notifyUnauthorized();
+      if (contextVersion === this.contextVersion) this.notifyUnauthorized();
       throw new HubError('unauthorized', errorMessage(bodyData, text, 401), {
         status: 401,
         data: bodyData,

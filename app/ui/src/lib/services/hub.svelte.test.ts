@@ -17,7 +17,7 @@ import { rfStatusFixture, rfStatusStoppedFixture } from '../../test/fixtures/rfS
 import { sleepTimerStartedFixture } from '../../test/fixtures/sleepTimer';
 import { snapshotFixture } from '../../test/fixtures/snapshot';
 import { updateStateRunningFixture } from '../../test/fixtures/updateState';
-import { HubHttpClient } from './http';
+import { HubError, HubHttpClient } from './http';
 import { HubStore, getHub, type HubStoreHttp, type HubStoreOptions } from './hub.svelte';
 
 interface Harness {
@@ -758,5 +758,227 @@ describe('third review regressions', () => {
     expect(socket.close).not.toHaveBeenCalled();
     socket.open();
     expect(store.connection).toBe('connected');
+  });
+});
+
+describe('Hub switch isolation', () => {
+  function httpForA(): HubHttpClient {
+    return new HubHttpClient({
+      baseUrl: 'http://hub-a:8089',
+      token: 'token-a',
+      fetch: async () =>
+        new Response(JSON.stringify({ service: 'hub_daemon' }), {
+          headers: { 'Content-Type': 'application/json' },
+        }),
+    });
+  }
+
+  function seedA(socket: FakeWebSocket): void {
+    socket.open();
+    socket.message(snapshotFixture);
+    socket.message({ ...activityProgressFixture, seq: 43 });
+    socket.message({ ...buttonFixture, seq: 44 });
+    socket.message({ ...irReceivedFixture, seq: 45 });
+    socket.message({ ...configChangedFixture, seq: 46 });
+  }
+
+  function expectCleared(store: HubStore): void {
+    for (const field of [
+      'snapshot',
+      'lastSeq',
+      'activityState',
+      'activityProgress',
+      'btStatus',
+      'rfStatus',
+      'mqttStatus',
+      'lastButton',
+      'irReceived',
+      'irCapture',
+      'configChanged',
+      'sleepTimer',
+      'updateState',
+    ] as const)
+      expect(store[field], field).toBeNull();
+    expect(store.isTransitioning).toBe(false);
+    expect(store.resyncCount).toBe(0);
+    expect(store.staleFiles).toEqual(['devices', 'activities', 'settings', 'remote_map']);
+  }
+
+  it.each(['unreachable', 'unauthorized'] as const)(
+    'clears A state and polling when B becomes %s',
+    async (outcome) => {
+      vi.useFakeTimers();
+      const http = httpForA();
+      const health = vi.spyOn(http, 'checkHealth').mockResolvedValue(outcome === 'unauthorized');
+      const get = vi
+        .spyOn(http, 'get')
+        .mockRejectedValue(new HubError('unauthorized', 'Sign in', { status: 401 }));
+      const { store } = createStore({ http, webSocketUrl: undefined });
+      store.start();
+      seedA(FakeWebSocket.instances[0]);
+      http.setBaseUrl('http://hub-b:8089');
+      http.setToken('token-b');
+      store.retry();
+      expectCleared(store);
+      if (outcome === 'unauthorized') {
+        FakeWebSocket.instances.at(-1)!.fail();
+        await vi.advanceTimersByTimeAsync(10);
+        FakeWebSocket.instances.at(-1)!.fail();
+        await vi.advanceTimersByTimeAsync(20);
+      }
+      await vi.advanceTimersByTimeAsync(60000);
+      expect(store.connection).toBe(outcome);
+      expectCleared(store);
+      expect(health).toHaveBeenCalled();
+      expect(get).not.toHaveBeenCalledWith('/api/activity', expect.anything());
+      for (const socket of FakeWebSocket.instances) {
+        const url = new URL(socket.url);
+        expect(url.searchParams.get('token')).toBe(
+          url.hostname === 'hub-a' ? 'token-a' : 'token-b',
+        );
+      }
+    },
+  );
+
+  it('starts fresh sequence history and invalidates every config even with equal mtimes', async () => {
+    vi.useFakeTimers();
+    const http = httpForA();
+    const { store } = createStore({ http, webSocketUrl: undefined });
+    store.start();
+    seedA(FakeWebSocket.instances[0]);
+    // Leave a snapshot request pending on A while switching to B.
+    FakeWebSocket.instances[0].message({ ...activityStateRunningFixture, seq: 50 });
+    http.setBaseUrl('http://hub-b:8089');
+    http.setToken('token-b');
+    store.retry();
+    const socket = FakeWebSocket.instances.at(-1)!;
+    socket.open();
+    socket.message({ ...snapshotFixture, seq: 200, activity_state: activityStateRunningFixture });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(socket.close).not.toHaveBeenCalled();
+    expect(store.connection).toBe('connected');
+    expect(store.resyncCount).toBe(0);
+    expect(store.lastSeq).toBe(200);
+    expect(store.staleFiles).toEqual(['devices', 'activities', 'settings', 'remote_map']);
+    socket.message({ ...buttonFixture, seq: 201 });
+    expect(store.lastButton?.seq).toBe(201);
+    expect(socket.sent).toHaveLength(0);
+  });
+
+  it('preserves state and config freshness on a retry of the same Hub', () => {
+    const http = httpForA();
+    const { store } = createStore({ http, webSocketUrl: undefined });
+    store.start();
+    seedA(FakeWebSocket.instances[0]);
+    store.retry();
+    expect(store.snapshot).toEqual(snapshotFixture);
+    expect(store.activityProgress).not.toBeNull();
+    expect(store.staleFiles).toEqual([]);
+  });
+
+  it('does not count a late health failure from A against B', async () => {
+    vi.useFakeTimers();
+    const http = httpForA();
+    let answer: (reachable: boolean) => void = () => {};
+    vi.spyOn(http, 'checkHealth')
+      .mockImplementationOnce(
+        () =>
+          new Promise<boolean>((resolve) => {
+            answer = resolve;
+          }),
+      )
+      .mockResolvedValue(true);
+    const { store } = createStore({ http, webSocketUrl: undefined, unreachableAfter: 1 });
+    store.start();
+    seedA(FakeWebSocket.instances[0]);
+    store.retry();
+    http.setBaseUrl('http://hub-b:8089');
+    http.setToken('token-b');
+    store.retry();
+    answer(false);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(store.connection).toBe('connecting');
+    expectCleared(store);
+  });
+
+  it('discards an old activity poll and does not poll B for A transition', async () => {
+    vi.useFakeTimers();
+    const http = httpForA();
+    let answer: (response: Response) => void = () => {};
+    const fetch = vi.fn(
+      async () =>
+        new Promise<Response>((resolve) => {
+          answer = resolve;
+        }),
+    );
+    const pollingHttp = new HubHttpClient({ baseUrl: http.baseUrl, token: 'token-a', fetch });
+    vi.spyOn(pollingHttp, 'checkHealth').mockResolvedValue(true);
+    const { store } = createStore({
+      http: pollingHttp,
+      webSocketUrl: undefined,
+      reconnect: { initialDelayMs: 10000, maxDelayMs: 10000 },
+    });
+    store.start();
+    seedA(FakeWebSocket.instances[0]);
+    FakeWebSocket.instances[0].close();
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    pollingHttp.setBaseUrl('http://hub-b:8089');
+    pollingHttp.setToken('token-b');
+    store.retry();
+    answer(
+      new Response(
+        JSON.stringify({ activity: '10', state: 2, busy: false, sending: false, queued: null }),
+        { headers: { 'Content-Type': 'application/json' } },
+      ),
+    );
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expectCleared(store);
+  });
+
+  it('switches while hidden without sending either token to the other Hub', () => {
+    const http = httpForA();
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+    try {
+      const { store } = createStore({ http, webSocketUrl: undefined, visibility: document });
+      store.start();
+      seedA(FakeWebSocket.instances[0]);
+      visibility.mockReturnValue('hidden');
+      document.dispatchEvent(new Event('visibilitychange'));
+      http.setBaseUrl('http://hub-b:8089');
+      http.setToken('token-b');
+      store.retry();
+      expectCleared(store);
+      expect(FakeWebSocket.instances).toHaveLength(1);
+      visibility.mockReturnValue('visible');
+      document.dispatchEvent(new Event('visibilitychange'));
+      expect(FakeWebSocket.instances).toHaveLength(2);
+      expect(FakeWebSocket.instances[1].url).toBe('ws://hub-b:8089/ws?token=token-b');
+    } finally {
+      visibility.mockRestore();
+    }
+  });
+
+  it('clears real opening failures when Retry is pressed after the Hub recovers', async () => {
+    vi.useFakeTimers();
+    const http = httpForA();
+    const health = vi.spyOn(http, 'checkHealth').mockResolvedValue(false);
+    const get = vi.spyOn(http, 'get').mockResolvedValue({});
+    const { store } = createStore({ http });
+    store.start();
+    FakeWebSocket.instances[0].fail();
+    await vi.advanceTimersByTimeAsync(10);
+    FakeWebSocket.instances[1].fail();
+    await vi.advanceTimersByTimeAsync(20);
+    health.mockResolvedValue(true);
+    store.retry();
+    await vi.advanceTimersByTimeAsync(0);
+    FakeWebSocket.instances.at(-1)!.fail();
+    await vi.advanceTimersByTimeAsync(10);
+    expect(get).not.toHaveBeenCalled();
+    FakeWebSocket.instances.at(-1)!.fail();
+    await vi.advanceTimersByTimeAsync(20);
+    expect(get).toHaveBeenCalledExactlyOnceWith('/api/auth/me', { timeoutMs: 3000 });
   });
 });

@@ -60,16 +60,26 @@ getHub({ http, socketFactory: nativeSocketFactory });
 
 The native adapters in this example are supplied by the future Tauri integration. Supplying
 options after the singleton exists throws instead of silently ignoring them; dispose it first
-when replacing adapters. For a changed `http.baseUrl`, call `getHub().retry()` to reconnect,
-including from `unauthorized`: rejected credentials are remembered for that Hub only.
-Use the selected Hub's token (or `null`) when switching; session tokens belong to their Hub.
+when replacing adapters. To switch Hubs, perform these calls in this order, without awaiting
+between them (including when the new token is `null` or unchanged):
+
+```ts
+http.setBaseUrl(nextHub.baseUrl);
+http.setToken(nextHub.token ?? null);
+getHub().retry();
+```
+
+Set the base URL before the token because token changes reconnect immediately. Do not retry
+between those two setters: that would send the previous Hub's token to the new Hub. Any custom
+`webSocketUrl` getter must already point to the selected Hub before setting its token.
+The store detects a changed base URL, replaces its WebSocket client, clears all per-Hub state
+and marks every config file stale. Sequence history and activity-transition polling start fresh;
+late responses from the previous Hub are ignored. Retrying the same Hub preserves its last state.
+
 Native HTTP requests and WebSocket upgrades must omit `Origin`: forwarding the Tauri webview
 origin is still rejected by the Hub. Validate this on the wire when integrating the adapters;
 a transport being native alone does not guarantee that it omits that header.
 
-Firmware follow-up (outside this PR): the Hub authenticates a WebSocket at upgrade and currently
-keeps that role after the session is logged out. Closing this app's socket on a token change
-prevents it from reusing the old session, but cannot revoke other already-open sockets. The Hub
-needs to close sockets associated with ended sessions and cover that behavior with an integration
-test. Revoked tokens and deleted accounts need their own verification too; the review measured
-session logout only. See the [follow-up review comment](https://github.com/iranl/harmony-ng/pull/374#issuecomment-7465428940).
+Server-side revocation of sockets whose session or token ended is tracked separately in
+[firmware PR #414](https://github.com/iranl/harmony-ng/pull/414). This app still closes its own
+socket on logout and account switches; no firmware changes are included here.

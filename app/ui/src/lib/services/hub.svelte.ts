@@ -87,7 +87,9 @@ export class HubStore {
   isTransitioning = $derived(this.activityState?.state === 1 || this.activityState?.state === 3);
 
   private readonly http: HubStoreHttp;
-  private readonly ws: HubWsClient;
+  private ws: HubWsClient;
+  private hubBaseUrl: string;
+  private hubGeneration = 0;
   private readonly connectingGraceMs: number;
   private readonly unreachableAfter: number;
   private failures = 0;
@@ -100,14 +102,26 @@ export class HubStore {
   private readonly unsubscribeToken: (() => void) | undefined;
   private graceTimer: ReturnType<typeof setTimeout> | null = null;
 
-  constructor(options: HubStoreOptions = {}) {
+  constructor(private readonly options: HubStoreOptions = {}) {
     this.http = options.http ?? new HubHttpClient();
+    this.hubBaseUrl = this.http.baseUrl;
     this.connectingGraceMs = options.connectingGraceMs ?? CONNECTING_GRACE_MS;
     this.unreachableAfter = options.unreachableAfter ?? UNREACHABLE_AFTER;
 
+    this.ws = this.createWs();
+
+    this.unsubscribeToken = this.http.onTokenChange?.(() => {
+      if (this.started && !this.disposed) {
+        this.retry();
+      }
+    });
+  }
+
+  private createWs(): HubWsClient {
+    const options = this.options;
     const wsUrl = options.webSocketUrl ?? (() => webSocketUrlFromBase(this.http.baseUrl));
 
-    this.ws = new HubWsClient({
+    const ws = new HubWsClient({
       url: wsUrl,
       token: () => this.http.token,
       socketFactory: options.socketFactory,
@@ -128,30 +142,25 @@ export class HubStore {
       },
     });
 
-    this.unsubscribeToken = this.http.onTokenChange?.(() => {
-      if (this.started && !this.disposed) {
-        this.retry();
-      }
-    });
-
-    this.ws.on('activity_state', (event) => this.applyEvent(event));
-    this.ws.on('activity_progress', (event) => this.applyEvent(event));
-    this.ws.on('config_changed', (event) => this.applyEvent(event));
-    this.ws.on('button', (event) => this.applyEvent(event));
-    this.ws.on('update_state', (event) => this.applyEvent(event));
-    this.ws.on('sleep_timer', (event) => this.applyEvent(event));
-    this.ws.on('bt_status', (event) => this.applyEvent(event));
-    this.ws.on('rf_status', (event) => this.applyEvent(event));
-    this.ws.on('mqtt_status', (event) => this.applyEvent(event));
-    this.ws.on('ir_received', (event) => this.applyEvent(event));
-    this.ws.on('ir_capture', (event) => this.applyEvent(event));
+    ws.on('activity_state', (event) => this.applyEvent(event));
+    ws.on('activity_progress', (event) => this.applyEvent(event));
+    ws.on('config_changed', (event) => this.applyEvent(event));
+    ws.on('button', (event) => this.applyEvent(event));
+    ws.on('update_state', (event) => this.applyEvent(event));
+    ws.on('sleep_timer', (event) => this.applyEvent(event));
+    ws.on('bt_status', (event) => this.applyEvent(event));
+    ws.on('rf_status', (event) => this.applyEvent(event));
+    ws.on('mqtt_status', (event) => this.applyEvent(event));
+    ws.on('ir_received', (event) => this.applyEvent(event));
+    ws.on('ir_capture', (event) => this.applyEvent(event));
+    return ws;
   }
 
   /** Opens the socket and arms the 2 s "connecting" indicator. Call once from the app shell. */
   start(): void {
     if (this.disposed) return;
     this.started = true;
-    if (this.connection === 'unauthorized') {
+    if (this.connection === 'unauthorized' || this.http.baseUrl !== this.hubBaseUrl) {
       this.retry();
       return;
     }
@@ -171,6 +180,7 @@ export class HubStore {
   /** The Retry action of the unreachable banner. */
   retry(): void {
     if (this.disposed) return;
+    if (this.http.baseUrl !== this.hubBaseUrl) this.resetHub();
     if (
       this.connection === 'unauthorized' &&
       this.http.baseUrl === this.rejectedFor?.baseUrl &&
@@ -183,6 +193,33 @@ export class HubStore {
     this.failures = 0;
     this.beginConnecting();
     this.ws.reconnectNow();
+  }
+
+  private resetHub(): void {
+    this.hubGeneration += 1;
+    this.ws.destroy();
+    this.hubBaseUrl = this.http.baseUrl;
+    this.ws = this.createWs();
+    this.clearGraceTimer();
+    this.connection = 'connecting';
+    this.connectingVisible = false;
+    this.snapshot = null;
+    this.activityState = null;
+    this.activityProgress = null;
+    this.configChanged = null;
+    this.lastButton = null;
+    this.updateState = null;
+    this.sleepTimer = null;
+    this.btStatus = null;
+    this.rfStatus = null;
+    this.mqttStatus = null;
+    this.irReceived = null;
+    this.irCapture = null;
+    this.lastSeq = null;
+    this.resyncCount = 0;
+    this.staleFiles = [...CONFIG_FILE_NAMES];
+    this.resyncPending = false;
+    this.rejectedFor = null;
   }
 
   /** Called once a screen refetched these config files; they leave {@link staleFiles}. */
@@ -207,19 +244,28 @@ export class HubStore {
   private resyncSnapshot(): void {
     if (this.resyncPending) return;
     this.resyncPending = true;
+    const generation = this.hubGeneration;
     void this.ws
       .request('get_snapshot')
       .catch(() => {
-        if (!this.disposed && this.ws.isOpen) this.ws.reconnectNow();
+        if (!this.disposed && generation === this.hubGeneration && this.ws.isOpen)
+          this.ws.reconnectNow();
       })
       .finally(() => {
-        this.resyncPending = false;
+        if (generation === this.hubGeneration) this.resyncPending = false;
       });
   }
 
   private async checkConnectionHealth(): Promise<boolean> {
+    const generation = this.hubGeneration;
     const reachable = await this.http.checkHealth();
-    if (!reachable || this.upgradeFailures < 2 || this.disposed) return reachable;
+    if (
+      generation !== this.hubGeneration ||
+      !reachable ||
+      this.upgradeFailures < 2 ||
+      this.disposed
+    )
+      return reachable;
     const token = this.http.token;
     const baseUrl = this.http.baseUrl;
     try {
@@ -227,6 +273,7 @@ export class HubStore {
     } catch (error) {
       if (
         !this.disposed &&
+        generation === this.hubGeneration &&
         this.socketState !== 'open' &&
         this.socketState !== 'paused' &&
         this.http.baseUrl === baseUrl &&
