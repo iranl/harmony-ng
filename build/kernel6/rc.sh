@@ -88,9 +88,16 @@ if [ $ROOTFS = 1 ]; then
     # the version they are is recorded again (also as the remote image's version, hub_rf offers
     # that one; and their development build mark), so the update is offered again. Not on a rescue
     # boot: /data is then the flash's old data, not the USB stick's the stage was made for (it
-    # waits for the boot with the stick). stage.new: one an update did not finish.
+    # waits for the boot with the stick). stage.new: one an update did not finish. stage.old: the
+    # stage of this root, set aside by an update cut before it put its own in place (update.sh
+    # stage_commit): it is this root's again.
     S=/cache/kernel6/stage
-    [ $RESCUE = 0 ] && rm -rf $S.new
+    if [ $RESCUE = 0 ]; then
+        rm -rf $S.new
+        if [ -d $S.old ]; then
+            if [ -d $S ]; then rm -rf $S.old; else mv -f $S.old $S; fi
+        fi
+    fi
     if [ $RESCUE = 0 ] && [ -d $S ]; then
         pf=$(cat /rom/etc/harmony/platform 2>/dev/null)
         [ -n "$pf" ] || pf=v4

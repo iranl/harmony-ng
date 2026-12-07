@@ -45,6 +45,22 @@ def function_text(path: pathlib.Path, name: str) -> str:
     return m.group(0)
 
 
+def rc_stage_script(root: pathlib.Path) -> pathlib.Path:
+    """The stage block of build/kernel6/rc.sh, alone, with its paths under root"""
+    block = re.search(r"^    S=/cache/kernel6/stage\n.*?^    if \[ \$RESCUE = 0 \] && \[ -d \$S \].*?^    fi\n", RC_SH.read_text(),
+                      re.S | re.M).group(0)
+    block = (block.replace("/cache/", f"{root}/cache/").replace("/data/", f"{root}/data/").replace("/rom/", f"{root}/rom/")
+             .replace("/etc/harmony_version", f"{root}/etc/harmony_version"))
+    script = root / "rc.sh"
+    script.write_text('up() { echo "rc.sh: $*"; }\nRESCUE=${RESCUE:-0}\n' + block)
+    return script
+
+
+def boot_rc(root: pathlib.Path, rescue: str = "0") -> str:
+    return subprocess.run(["sh", str(rc_stage_script(root))], capture_output=True, text=True, timeout=30,
+                          env=dict(os.environ, RESCUE=rescue)).stdout
+
+
 class PlatformGuard(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -224,6 +240,130 @@ class ApplyCrossing(unittest.TestCase):
         self.assertNotIn("bin/hub_stale", self.staged())
         self.assertFalse(leftover.exists())
 
+    # A fake mv that stops the run at one of apply_kernel6's two renames: CUT_AT=root (the root
+    # file system) or stage (stage.new to stage). It first copies /cache/kernel6 to snap (what a
+    # power cut there would leave), then kills the shell that runs it (as an OOM kill).
+    def cut_at(self, at: str) -> tuple[subprocess.CompletedProcess, pathlib.Path]:
+        r = self.root
+        snap = r / f"snap_{at}"
+        self.u.write(r / "fakebin/mv", (
+            "#!/bin/sh\n"
+            "cut=\n"
+            'case "$2" in\n'
+            '  *rootfs.sqfs.new) case "$3" in *rootfs.sqfs) [ "$CUT_AT" = root ] && cut=1 ;; esac ;;\n'
+            '  *stage.new) case "$3" in */stage) [ "$CUT_AT" = stage ] && cut=1 ;; esac ;;\n'
+            "esac\n"
+            f'if [ -n "$cut" ]; then cp -a "{r}/cache/kernel6" "{snap}"; kill -9 $PPID; /bin/sleep 1; exit 1; fi\n'
+            'exec /bin/mv "$@"\n'), 0o755)
+        (r / "tmp/restarted").unlink(missing_ok=True)
+        a = self.u.run_apply(extra_env={"CUT_AT": at})
+        (r / "fakebin/mv").unlink()
+        self.assertTrue(snap.is_dir(), f"the run never reached the {at} rename: {a.stdout}{a.stderr}")
+        return a, snap
+
+    def assert_root_has_its_stage(self, kernel6: pathlib.Path, where: str) -> None:
+        """A staged v4-time64 root file system always has its programs beside it: stage, or
+        stage.old when a cut stage_commit left only that (rc.sh puts it back)"""
+        if (kernel6 / "rootfs.sqfs").exists():
+            stage = kernel6 / "stage" if (kernel6 / "stage").is_dir() else kernel6 / "stage.old"
+            self.assertEqual((stage / "platform").read_text().strip() if (stage / "platform").exists()
+                             else None, "v4-time64", f"{where}: a v4-time64 root without its programs")
+            self.assertEqual((stage / "prev_version").read_text().strip(), tua.OLD_VER, where)
+
+    def test_cut_between_the_renames_never_leaves_a_root_without_its_stage(self):
+        """The stage takes its place before the root file system: a kill or a power cut at either
+        rename leaves the old root with the new stage (the old root's rc.sh drops it) or the new
+        root with its stage, never a v4-time64 root whose programs are gone"""
+        for at in ("stage", "root"):
+            with self.subTest(cut=at):
+                a, snap = self.cut_at(at)
+                self.assertNotEqual(a.returncode, 0)
+                self.assert_root_has_its_stage(snap, f"power cut at the {at} rename")
+                self.assert_root_has_its_stage(self.root / "cache/kernel6", f"kill at the {at} rename")
+                # the kill: nothing pending is left, the old programs stay
+                self.assertFalse((self.root / "cache/kernel6/rootfs.sqfs").exists())
+                self.assertFalse(self.stage.exists())
+                self.assertFalse(pathlib.Path(f"{self.stage}.new").exists())
+                self.assertNotEqual(self.old("hub_daemon"), self.u.new_files["bin/hub_daemon"])
+
+    def test_cut_while_replacing_a_pending_crossing(self):
+        """A crossing pending, a newer one applied and cut at either rename: the pending root
+        (or the newer one) still has a stage of its platform, recorded against the programs that run"""
+        self.assertEqual(self.apply().returncode, 0)
+        self.serve_platform("v4-time64", version="2.9.10")
+        self.u.write(self.root / "serve/kernel6/harmony-hub-rootfs.sqfs", "S" * 4096)
+        for at in ("stage", "root"):
+            with self.subTest(cut=at):
+                a, snap = self.cut_at(at)
+                self.assertNotEqual(a.returncode, 0)
+                self.assert_root_has_its_stage(snap, f"power cut at the {at} rename")
+                self.assert_root_has_its_stage(self.root / "cache/kernel6", f"kill at the {at} rename")
+
+    def test_crossing_order_stage_before_root(self):
+        """apply_kernel6 of a crossing: stage_commit before the root file system's rename; for the
+        running platform after it"""
+        body = function_text(SCRIPT, "apply_kernel6")
+        commit = body.index('if [ -n "$STAGE" ] && ! stage_commit')
+        root_mv = body.index("mv -f /cache/kernel6/rootfs.sqfs.new /cache/kernel6/rootfs.sqfs")
+        after = body.index('if [ -z "$STAGE" ]; then\n    stage_commit')
+        self.assertLess(commit, root_mv)
+        self.assertLess(root_mv, after)
+
+    def test_stage_that_cannot_be_put_in_place_writes_no_kernel(self):
+        r = self.root
+        self.u.write(r / "fakebin/mv", (
+            '#!/bin/sh\ncase "$2" in *stage.new) case "$3" in */stage) exit 1 ;; esac ;; esac\nexec /bin/mv "$@"\n'), 0o755)
+        a = self.apply()
+        self.assertNotEqual(a.returncode, 0)
+        self.assertIn("staged programs could not be put beside the root file system", a.stdout)
+        self.assertFalse((r / "cache/kernel6/rootfs.sqfs").exists())
+        self.assertFalse(self.stage.exists())
+        self.assertFalse(pathlib.Path(f"{self.stage}.new").exists())
+        log = (r / "flash_calls").read_text() if (r / "flash_calls").exists() else ""
+        self.assertNotIn("flash-image", log)
+        self.assertNotIn("safe_reboot.sh", self.u.restarted())
+
+    def test_replaced_crossing_keeps_the_version_to_go_back_to(self):
+        """Two crossings before the restart: the stage of the second records the programs that
+        run (2.4.2 and its development build mark), not the first crossing's version"""
+        mark = "version=2.4.2.7\nchannel=pr:416\nsha=" + "a" * 40 + "\n"
+        (self.u.data / "installed_build").write_text(mark)
+        self.assertEqual(self.apply().returncode, 0)
+        self.assertEqual(self.u.version(), tua.NEW_VER)
+        self.serve_platform("v4-time64", version="2.9.10")
+        a = self.apply()
+        self.assertEqual(a.returncode, 0, a.stdout + a.stderr)
+        self.assertEqual((self.stage / "prev_version").read_text().strip(), tua.OLD_VER)
+        self.assertEqual((self.stage / "prev_installed_build").read_text(), mark)
+        # the new root refused: the old version and its mark come back
+        boot_rc(self.root)
+        self.assertEqual(self.u.version(), tua.OLD_VER)
+        self.assertEqual((self.u.data / "installed_build").read_text(), mark)
+
+    def test_refused_root_after_a_full_apply(self):
+        """A full apply, then the boot on a root that is not v4-time64: with a development build
+        mark before the crossing it comes back; without one, a mark the crossing wrote goes"""
+        for before in ("version=2.4.2.7\nchannel=pr:416\nsha=" + "a" * 40 + "\n", None):
+            with self.subTest(installed_build=bool(before)):
+                ib = self.u.data / "installed_build"
+                (self.u.data / "VERSION").write_text(tua.OLD_VER + "\n")
+                ib.unlink(missing_ok=True)
+                if before:
+                    ib.write_text(before)
+                a = self.apply()
+                self.assertEqual(a.returncode, 0, a.stdout + a.stderr)
+                self.assertEqual((self.stage / "prev_installed_build").exists(), bool(before))
+                # what a crossing on a development channel writes (here: a release, so write it)
+                ib.write_text("version=2.9.9.3\nchannel=pr:367\nsha=" + "b" * 40 + "\n")
+                out = boot_rc(self.root)
+                self.assertIn("not installed", out)
+                self.assertEqual(self.u.version(), tua.OLD_VER)
+                if before:
+                    self.assertEqual(ib.read_text(), before)
+                else:
+                    self.assertFalse(ib.exists(), "the refused crossing's development build mark stayed")
+                (self.root / "cache/kernel6/rootfs.sqfs").unlink(missing_ok=True)
+
     def test_same_platform_records_the_platform(self):
         self.serve_platform("v4")
         a = self.apply()
@@ -364,11 +504,7 @@ class RcShStage(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         r = self.root = pathlib.Path(self.tmp.name)
-        text = RC_SH.read_text()
-        block = re.search(r"^    S=/cache/kernel6/stage\n.*?^    if \[ \$RESCUE.*?^    fi\n", text, re.S | re.M).group(0)
-        block = (block.replace("/cache/", f"{r}/cache/").replace("/data/", f"{r}/data/").replace("/rom/", f"{r}/rom/")
-                 .replace("/etc/harmony_version", f"{r}/etc/harmony_version"))
-        (r / "rc.sh").write_text('up() { echo "rc.sh: $*"; }\nRESCUE=${RESCUE:-0}\n' + block)
+        rc_stage_script(r)
         for d in ("cache/kernel6/stage/bin", "cache/kernel6/stage/lib", "data/harmony/bin", "rom/etc/harmony", "etc"):
             (r / d).mkdir(parents=True)
         self.stage = r / "cache/kernel6/stage"
@@ -433,6 +569,24 @@ class RcShStage(unittest.TestCase):
         (new / "bin").mkdir(parents=True)
         self.boot("v4-time64")
         self.assertFalse(new.exists())
+
+    def test_stage_set_aside_by_a_cut_update_is_put_back(self):
+        """stage.old with no stage (update.sh stage_commit cut between its renames): it is this
+        root's stage and is installed"""
+        (self.stage / "platform").write_text("v4-time64\n")
+        self.stage.rename(pathlib.Path(f"{self.stage}.old"))
+        out = self.boot("v4-time64", staged=None)
+        self.assertIn("installed", out)
+        self.assertEqual((self.root / "data/harmony/bin/hub_daemon").read_text(), "new hub_daemon\n")
+        self.assertFalse(pathlib.Path(f"{self.stage}.old").exists())
+
+    def test_stage_old_beside_a_stage_goes(self):
+        old = pathlib.Path(f"{self.stage}.old")
+        (old / "bin").mkdir(parents=True)
+        (old / "bin/hub_daemon").write_text("older\n")
+        self.boot("v4-time64")
+        self.assertFalse(old.exists())
+        self.assertEqual((self.root / "data/harmony/bin/hub_daemon").read_text(), "new hub_daemon\n")
 
     def test_unfinished_stage_is_not_moved(self):
         out = self.boot("v4-time64", staged=None)

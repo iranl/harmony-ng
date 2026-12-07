@@ -1237,11 +1237,19 @@ platform_guard() {
   # Built beside the stage of a crossing that is still pending (its root file system staged, the
   # Hub not restarted yet): that one stays with its root until stage_commit swaps both. The
   # version the old programs are, and their development build mark: rc.sh puts them back when the
-  # new root file system does not boot (the staged programs then never run)
+  # new root file system does not boot (the staged programs then never run). When a crossing is
+  # pending, VERSION already names it and its install removed or replaced installed_build: the
+  # programs that run are still those its stage recorded, so that record is carried over.
+  _pg_prev="$LOCAL_VER"
+  _pg_build=/data/harmony/installed_build
+  if [ -f /cache/kernel6/rootfs.sqfs ] && [ -f "$STAGE_DIR/prev_version" ]; then
+    _pg_prev=$(cat "$STAGE_DIR/prev_version" 2>/dev/null)
+    _pg_build="$STAGE_DIR/prev_installed_build"
+  fi
   rm -rf "$STAGE_DIR.new" 2>/dev/null
-  if ! mkdir -p "$STAGE_DIR.new/bin" "$STAGE_DIR.new/lib" ||
-     ! { echo "$LOCAL_VER" > "$STAGE_DIR.new/prev_version"; } 2>/dev/null ||
-     { [ -f /data/harmony/installed_build ] && ! cp /data/harmony/installed_build "$STAGE_DIR.new/prev_installed_build" 2>/dev/null; }; then
+  if [ -z "$_pg_prev" ] || ! mkdir -p "$STAGE_DIR.new/bin" "$STAGE_DIR.new/lib" ||
+     ! { echo "$_pg_prev" > "$STAGE_DIR.new/prev_version"; } 2>/dev/null ||
+     { [ -f "$_pg_build" ] && ! cp "$_pg_build" "$STAGE_DIR.new/prev_installed_build" 2>/dev/null; }; then
     rm -rf "$STAGE_DIR.new" 2>/dev/null
     echo "[-] $STAGE_DIR could not be created. Nothing was changed: free space and run the update again."
     return 1
@@ -1251,19 +1259,41 @@ platform_guard() {
   return 0
 }
 
-# apply_kernel6, right after the new root file system took the place of a pending one: the
-# programs staged for it take the place of that root's stage (a crossing), or a stage left by a
-# pending crossing goes (an update of the running platform replaced its root). 1 when the stage
-# could not be put in place.
+# apply_kernel6: the programs staged for a crossing take the place of a pending root's stage,
+# BEFORE the new root file system moves (a cut between the two renames then leaves either the old
+# root with the new stage, which the old root's rc.sh drops, or the new root with its stage; never
+# a v4-time64 root without its programs). For an update of the running platform it runs after the
+# root moved: a stage left by a pending crossing goes with that root. 1 when the stage could not be
+# put in place. A pending crossing's stage is set aside as stage.old, not removed, until the new
+# one is in place: a cut between leaves the pending root its stage (apply_locked, or rc.sh at the
+# next boot, puts stage.old back when there is no stage).
 stage_commit() {
   if [ -z "$STAGE" ]; then
-    rm -rf "$STAGE_DIR" 2>/dev/null
+    rm -rf "$STAGE_DIR" "$STAGE_DIR.old" 2>/dev/null
     return 0
   fi
-  rm -rf "$STAGE_DIR" 2>/dev/null
-  mv -f "$STAGE" "$STAGE_DIR" 2>/dev/null || return 1
+  rm -rf "$STAGE_DIR.old" 2>/dev/null
+  if [ -d "$STAGE_DIR" ] && ! mv -f "$STAGE_DIR" "$STAGE_DIR.old" 2>/dev/null; then
+    return 1
+  fi
+  if ! mv -f "$STAGE" "$STAGE_DIR" 2>/dev/null; then
+    [ -d "$STAGE_DIR.old" ] && mv -f "$STAGE_DIR.old" "$STAGE_DIR" 2>/dev/null
+    return 1
+  fi
+  rm -rf "$STAGE_DIR.old" 2>/dev/null
   STAGE="$STAGE_DIR"
   return 0
+}
+
+# A stage set aside by a stage_commit that was cut (stage.old, no stage): it is the pending root's
+stage_recover() {
+  if [ -d "$STAGE_DIR.old" ]; then
+    if [ -d "$STAGE_DIR" ]; then
+      rm -rf "$STAGE_DIR.old" 2>/dev/null
+    else
+      mv -f "$STAGE_DIR.old" "$STAGE_DIR" 2>/dev/null
+    fi
+  fi
 }
 
 # The rule a crossing relies on: install_bundle installs the scripts (init.sh, update.sh,
@@ -1329,7 +1359,7 @@ kernel6_killed() {
   done
   { echo > /tmp/harmony_kernel_incomplete; } 2>/dev/null
   rm -f /tmp/harmony_kernel_step /cache/kernel6/rootfs.sqfs 2>/dev/null
-  rm -rf "$STAGE_DIR" "$STAGE_DIR.new" 2>/dev/null
+  rm -rf "$STAGE_DIR" "$STAGE_DIR.new" "$STAGE_DIR.old" 2>/dev/null
   echo "[-] The update was stopped during the kernel write: the kernel partition may be incomplete. Do not restart the Hub; run the update again, or the install tool from a PC (tools/install_kernel6.py)."
   rm -f /tmp/harmony_stop 2>/dev/null
   [ -x /data/harmony/init.sh ] && /data/harmony/init.sh restart >/dev/null 2>&1 </dev/null &
@@ -1341,15 +1371,22 @@ apply_kernel6() {
   # an earlier run left the kernel partition incomplete (before this run sets the mark itself)
   K6_WAS_INCOMPLETE=0
   [ -e /tmp/harmony_kernel_incomplete ] && K6_WAS_INCOMPLETE=1
+  # a crossing: its stage first, then its root (stage_commit above)
+  if [ -n "$STAGE" ] && ! stage_commit; then
+    rm -f /cache/kernel6/rootfs.sqfs.new /cache/kernel6/rootfs.sqfs
+    rm -rf "$STAGE_DIR" "$STAGE_DIR.new" "$STAGE_DIR.old" 2>/dev/null
+    kernel6_not_written "[-] The staged programs could not be put beside the root file system in /cache: the kernel was not written and the old system stays (the Hub can be restarted). Run the update again."
+    return $?
+  fi
   if ! mv -f /cache/kernel6/rootfs.sqfs.new /cache/kernel6/rootfs.sqfs; then
     rm -f /cache/kernel6/rootfs.sqfs.new /cache/kernel6/rootfs.sqfs
+    rm -rf "$STAGE_DIR" "$STAGE_DIR.new" "$STAGE_DIR.old" 2>/dev/null
     kernel6_not_written "[-] The root file system could not be staged in /cache: the kernel was not written and the old system stays (the Hub can be restarted). Run the update again."
     return $?
   fi
-  if ! stage_commit; then
-    rm -f /cache/kernel6/rootfs.sqfs
-    kernel6_not_written "[-] The staged programs could not be put beside the root file system in /cache: the kernel was not written and the old system stays (the Hub can be restarted). Run the update again."
-    return $?
+  # the running platform: a pending crossing's stage goes with the root this one replaced
+  if [ -z "$STAGE" ]; then
+    stage_commit
   fi
   # the CC2544 shares the SPI bus with the flash (hub_util refuses while hub_rf runs); the stop
   # flag keeps init.sh's supervisor from starting them again during the write and its retry
@@ -2041,6 +2078,7 @@ apply_locked() {
     # its root file system (apply_kernel6 removed it): nothing would ever move them. A pending
     # root keeps its own stage.
     rm -rf "$STAGE_DIR.new" 2>/dev/null
+    stage_recover
     [ -e /cache/kernel6/rootfs.sqfs ] || rm -rf "$STAGE_DIR" 2>/dev/null
   fi
   rm -rf "$APPLY_LOCK" 2>/dev/null
