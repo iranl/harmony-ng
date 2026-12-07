@@ -241,8 +241,11 @@ def main():
         btok, _ = make_pat(bs, "boss token")
         c_sess = open_ws(bs)
         c_pat = open_ws(btok)
+        c_basic = open_ws(headers={"Authorization": "Basic Ym9zczpib3NzcGFzczE="})  # boss:bosspass1
         r = answer(c_pat, "update_status")
         check(isinstance(r, dict) and r.get("code") != 403, "admin token may run an admin action before", str(r))
+        r = answer(c_basic, "update_status")
+        check(isinstance(r, dict) and r.get("code") != 403, "admin Basic socket may run an admin action before", str(r))
         st, _ = call("POST", "/api/users", {"username": "boss", "role": "user"}, A)
         check(st == 200, "boss demoted (%s)" % st)
         check(closed(c_sess), "session socket of a demoted account is closed (the session ended)")
@@ -250,6 +253,20 @@ def main():
         check(isinstance(r, dict) and r.get("code") == 403,
               "token socket of a demoted account loses the admin action, as over REST", str(r))
         check(works(c_pat), "and keeps the user rights (the token is still valid over REST)")
+        r = answer(c_basic, "update_status")
+        check(isinstance(r, dict) and r.get("code") == 403,
+              "Basic socket of a demoted account loses the admin action (the password is still valid)", str(r))
+        check(works(c_basic), "and keeps the user rights")
+        st, _ = call("POST", "/api/users", {"username": "boss", "role": "admin"}, A)
+        check(st == 200, "boss promoted again (%s)" % st)
+        r = answer(c_pat, "update_status")
+        check(isinstance(r, dict) and r.get("code") == 403,
+              "the token socket is not raised in place after the promotion", str(r))
+        r = answer(c_basic, "update_status")
+        check(isinstance(r, dict) and r.get("code") == 403,
+              "the Basic socket is not raised in place after the promotion", str(r))
+        st, _ = call("POST", "/api/users", {"username": "boss", "role": "user"}, A)
+        check(st == 200, "boss demoted again for the next cases (%s)" % st)
 
         print("[-] 5 new password")
         cs = login("carol", "carolpass")
@@ -268,9 +285,13 @@ def main():
         c_sess = open_ws(s6)
         a6_tok, _ = make_pat(adm, "admin app 6")
         u6_tok, _ = make_pat(adm, "user app 6", "user")
+        u_before = open_ws(u6_tok)
         st, _ = call("POST", "/api/users", {"username": "admin", "auth_enabled": False}, A)
         check(st == 200, "authentication off (%s)" % st)
         check(works(c_sess), "with authentication off the socket stays (every client is admin now)")
+        r = answer(u_before, "update_status")
+        check(isinstance(r, dict) and r.get("code") == 403,
+              "a user token socket opened before is not raised to admin while it is off", str(r))
         anon = open_ws()
         check(works(anon), "a socket opened while authentication is off works")
         # valid credentials sent while it is off are kept with the socket (not "authentication off")
