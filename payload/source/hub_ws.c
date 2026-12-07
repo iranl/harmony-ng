@@ -145,6 +145,10 @@ static unsigned int ws_auth_recheck(void) {
     return gen;
 }
 
+void hub_ws_auth_check(void) {
+    (void)ws_auth_recheck();
+}
+
 void hub_ws_tick(void) {
     /* before the snapshot: a client whose credential ended during its upgrade gets none. One that
      * upgrades after this check (its credential checked against an older generation) waits for

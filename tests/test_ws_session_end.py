@@ -16,6 +16,7 @@ import os
 import socket
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 
@@ -391,7 +392,8 @@ def main():
 
     print("[-] 10 account removed outside the API (users.json edited by hand)")
     PORT = 8959
-    with HubHarness(port=PORT, host=HOST, extra_config_files={"users.json": USERS}) as hub:
+    log10 = tempfile.NamedTemporaryFile(prefix="ws_session_end_", suffix=".log", delete=False).name
+    with HubHarness(port=PORT, host=HOST, log_path=log10, extra_config_files={"users.json": USERS}) as hub:
         gs = login("guest", "guestpass")
         gtok, _ = make_pat(gs, "guest app", "user")
         c = open_ws(gtok)
@@ -439,6 +441,13 @@ def main():
         check(st == 401, "that session is refused over REST (%s)" % st)
         check(closed(c_boss_b), "the Basic socket of an account the import removed is closed")
         check(works(c_carol), "the Basic socket of an account the import kept with its password keeps working")
+    with open(log10) as f:
+        log_text = f.read()
+    os.unlink(log10)
+    check("its access token ended" in log_text and "its session ended" in log_text
+          and "its password of account boss ended" in log_text,
+          "the log says which credential of each closed client ended")
+    check("hht_" not in log_text and "pat_" not in log_text, "and has no token in it")
 
     print("[-] 14 the periodic check alone (sessions of 1 s, every client checked every 2 s)")
     PORT = 8965

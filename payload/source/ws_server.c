@@ -573,12 +573,21 @@ int ws_recheck_clients(unsigned int auth_gen, int force,
 
     int to_close[WS_MAX_CLIENTS];
     unsigned int close_gen[WS_MAX_CLIENTS];
+    char why[WS_MAX_CLIENTS][80]; /* which credential ended, for the log (no secret in it) */
     int n_close = 0;
     pthread_mutex_lock(&g_clients_lock);
     for (int k = 0; k < n; k++) {
         int i = work[k].slot;
         if (g_clients[i] != work[k].fd || g_client_gen[i] != work[k].gen) continue; /* gone meanwhile */
         if (work[k].role <= 0) {
+            const char *c = work[k].cred;
+            const char *acct = c[0] == 'B' ? strchr(c, ':') : NULL;
+            if (acct)
+                snprintf(why[n_close], sizeof(why[n_close]), "password of account %.40s", acct + 1);
+            else
+                snprintf(why[n_close], sizeof(why[n_close]), "%s",
+                         c[0] == 'S' ? "session" : c[0] == 'P' ? "access token" :
+                         c[0] == 'A' ? "connection made while authentication was off" : "credential");
             close_gen[n_close] = work[k].gen;
             to_close[n_close++] = work[k].fd;
             continue;
@@ -590,7 +599,10 @@ int ws_recheck_clients(unsigned int auth_gen, int force,
     }
     pthread_mutex_unlock(&g_clients_lock);
     cred_wipe(work, sizeof(work)); /* the copies of the credentials on this stack */
-    for (int k = 0; k < n_close; k++) close_client_with(to_close[k], close_gen[k], WS_CLOSE_POLICY);
+    for (int k = 0; k < n_close; k++) {
+        printf("[*] WS: closing client %d: its %s ended\n", to_close[k], why[k]);
+        close_client_with(to_close[k], close_gen[k], WS_CLOSE_POLICY);
+    }
     return n_close;
 }
 
