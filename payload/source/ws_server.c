@@ -513,8 +513,9 @@ static void close_client_with(int client_fd, unsigned int gen, uint16_t code) {
     close(client_fd);
 }
 
-int ws_recheck_clients(unsigned int auth_gen, int force, int (*role_of)(const char *cred)) {
-    if (!role_of) return 0;
+int ws_recheck_clients(unsigned int auth_gen, int force,
+                       void (*roles_of)(const char *const *creds, int n, int *roles)) {
+    if (!roles_of) return 0;
     struct {
         int fd;
         int slot;
@@ -536,8 +537,13 @@ int ws_recheck_clients(unsigned int auth_gen, int force, int (*role_of)(const ch
     pthread_mutex_unlock(&g_clients_lock);
     if (n == 0) return 0;
 
-    /* the check reads the account and token files: not under the client lock */
-    for (int k = 0; k < n; k++) work[k].role = role_of(work[k].cred);
+    /* the check reads the account and token files (once for all clients): not under the
+     * client lock */
+    const char *creds[WS_MAX_CLIENTS];
+    int roles[WS_MAX_CLIENTS];
+    for (int k = 0; k < n; k++) creds[k] = work[k].cred;
+    roles_of(creds, n, roles);
+    for (int k = 0; k < n; k++) work[k].role = roles[k];
 
     int to_close[WS_MAX_CLIENTS];
     unsigned int close_gen[WS_MAX_CLIENTS];

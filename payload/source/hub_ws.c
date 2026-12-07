@@ -128,9 +128,6 @@ static int recheck_period(void) {
     return WS_AUTH_RECHECK_S;
 }
 
-static int credential_role(const char *cred) {
-    return (int)http_auth_credential_role(cred);
-}
 
 /* A WebSocket is authenticated once, at the upgrade: close the ones whose credential ended
  * since (logout, token deleted, account deleted, demoted or given a new password, authentication
@@ -141,7 +138,7 @@ static void ws_auth_recheck(void) {
     clock_gettime(CLOCK_MONOTONIC, &ts);
     int force = ts.tv_sec >= next_full;
     if (force) next_full = ts.tv_sec + recheck_period();
-    int closed = ws_recheck_clients(http_auth_generation(), force, credential_role);
+    int closed = ws_recheck_clients(http_auth_generation(), force, http_auth_credential_roles);
     if (closed > 0) HUB_LOG_INFO("WS: closed %d client(s) whose credential ended", closed);
 }
 

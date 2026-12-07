@@ -1,0 +1,136 @@
+/*
+ * http_auth.c as the WebSocket recheck uses it (PR 414): the credentials kept with open sockets
+ * checked again in one pass, and the auth generation that tells the main loop to check them.
+ *
+ * Runs under the mock library (HARMONY_MOCK_DIR, LD_PRELOAD libmock_hardware.so) so that
+ * /data/harmony/config is a temporary folder. read_file_text_alloc() is wrapped
+ * (-Wl,--wrap=read_file_text_alloc) to count the reads of the account and token files.
+ */
+#include "http_auth.h"
+#include "http_util.h"
+#include "sha256.h"
+#include "cJSON.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static int failed;
+
+#define CHECK(cond, name)                                                       \
+    do {                                                                        \
+        if (cond) {                                                             \
+            printf("  PASS %s\n", name);                                        \
+        } else {                                                                \
+            printf("  FAIL %s (%s:%d)\n", name, __FILE__, __LINE__);            \
+            failed++;                                                           \
+        }                                                                       \
+    } while (0)
+
+static int reads_users, reads_tokens;
+
+char *__real_read_file_text_alloc(const char *path, size_t max_sz, size_t *out_len);
+char *__wrap_read_file_text_alloc(const char *path, size_t max_sz, size_t *out_len) {
+    if (path && strstr(path, "users.json")) reads_users++;
+    if (path && strstr(path, "tokens.json")) reads_tokens++;
+    return __real_read_file_text_alloc(path, max_sz, out_len);
+}
+
+static struct user_account s_users[3];
+
+static void make_accounts(int auth_on) {
+    memset(s_users, 0, sizeof(s_users));
+    const char *names[3] = {"admin", "guest", "boss"};
+    const char *pw[3] = {"secret123", "guestpass", "bosspass1"};
+    enum http_role roles[3] = {ROLE_ADMIN, ROLE_USER, ROLE_ADMIN};
+    for (int i = 0; i < 3; i++) {
+        snprintf(s_users[i].username, sizeof(s_users[i].username), "%s", names[i]);
+        compute_ha1(names[i], HARMONY_AUTH_REALM, pw[i], s_users[i].ha1);
+        s_users[i].role = roles[i];
+    }
+    if (!save_user_accounts(s_users, 3, auth_on)) {
+        printf("  FAIL could not write users.json\n");
+        failed++;
+    }
+}
+
+/* tokens.json with n tokens "pat_tok<k>" (owner admin, role admin) */
+static void make_tokens(int n) {
+    cJSON *root = cJSON_CreateObject();
+    cJSON *arr = cJSON_AddArrayToObject(root, "tokens");
+    for (int k = 0; k < n; k++) {
+        char tok[32], hash[65], id[16];
+        snprintf(tok, sizeof(tok), "pat_tok%d", k);
+        snprintf(id, sizeof(id), "t%d", k);
+        sha256_hex((const uint8_t *)tok, strlen(tok), hash);
+        cJSON *t = cJSON_CreateObject();
+        cJSON_AddStringToObject(t, "id", id);
+        cJSON_AddStringToObject(t, "name", id);
+        cJSON_AddStringToObject(t, "token_hash", hash);
+        cJSON_AddStringToObject(t, "role", "admin");
+        cJSON_AddStringToObject(t, "owner", "admin");
+        cJSON_AddItemToArray(arr, t);
+    }
+    if (http_tokens_save(root) != 0) {
+        printf("  FAIL could not write tokens.json\n");
+        failed++;
+    }
+    cJSON_Delete(root);
+}
+
+static void pat_cred(char *out, size_t n, int k) {
+    char tok[32], hash[65];
+    snprintf(tok, sizeof(tok), "pat_tok%d", k);
+    sha256_hex((const uint8_t *)tok, strlen(tok), hash);
+    snprintf(out, n, "P%s", hash);
+}
+
+static void basic_cred(char *out, size_t n, int idx) {
+    snprintf(out, n, "B%s:%s", s_users[idx].ha1, s_users[idx].username);
+}
+
+/* 2.6: one pass over many kept credentials reads each file once */
+static void test_one_read_per_pass(void) {
+    printf("[-] one read of each file per recheck pass\n");
+    make_accounts(1);
+    make_tokens(8);
+    char store[12][HTTP_AUTH_CRED_MAX];
+    const char *creds[12];
+    for (int k = 0; k < 6; k++) pat_cred(store[k], sizeof(store[k]), k);
+    pat_cred(store[6], sizeof(store[6]), 99); /* not in the file */
+    basic_cred(store[7], sizeof(store[7]), 0);
+    basic_cred(store[8], sizeof(store[8]), 1);
+    snprintf(store[9], sizeof(store[9]), "B%064d:%s", 0, "boss"); /* wrong digest */
+    snprintf(store[10], sizeof(store[10]), "L");
+    snprintf(store[11], sizeof(store[11]), "Shht_nosuchsession");
+    for (int k = 0; k < 12; k++) creds[k] = store[k];
+    int roles[12];
+    reads_users = reads_tokens = 0;
+    http_auth_credential_roles(creds, 12, roles);
+    char msg[96];
+    snprintf(msg, sizeof(msg), "users.json read once for 12 credentials (%d)", reads_users);
+    CHECK(reads_users == 1, msg);
+    snprintf(msg, sizeof(msg), "tokens.json read once for 7 token credentials (%d)", reads_tokens);
+    CHECK(reads_tokens == 1, msg);
+    int ok = 1;
+    for (int k = 0; k < 6; k++) ok &= roles[k] == ROLE_ADMIN;
+    CHECK(ok, "the access tokens in the file are admin");
+    CHECK(roles[6] == ROLE_NONE, "a token not in the file has no role");
+    CHECK(roles[7] == ROLE_ADMIN && roles[8] == ROLE_USER, "Basic credentials have their account's role");
+    CHECK(roles[9] == ROLE_NONE, "a Basic credential with another digest has no role");
+    CHECK(roles[10] == ROLE_ADMIN, "loopback stays admin");
+    CHECK(roles[11] == ROLE_NONE, "an unknown session has no role");
+
+    /* nothing but loopback: no file is read */
+    const char *loop[1] = {"L"};
+    reads_users = reads_tokens = 0;
+    http_auth_credential_roles(loop, 1, roles);
+    CHECK(reads_users == 0 && reads_tokens == 0 && roles[0] == ROLE_ADMIN, "loopback alone reads no file");
+}
+
+int main(void) {
+    printf("[-] http_auth recheck helpers\n");
+    test_one_read_per_pass();
+    printf("\n%s\n", failed ? "http_auth recheck checks FAILED" : "all http_auth recheck checks passed");
+    return failed ? 1 : 0;
+}

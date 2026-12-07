@@ -49,10 +49,12 @@ int ws_handle_upgrade_cred(int client_fd, const char *http_req, int role, const 
 #define WS_CLOSE_POLICY 1008
 /* Main loop only. Checks again the clients upgraded with a credential (ws_handle_upgrade_cred)
  * that were last checked against another generation than auth_gen, or all of them with force:
- * role_of(cred) gives the role the credential has now. A client whose credential ended (role 0)
+ * roles_of(creds, n, roles) gives the role each credential has now (one call for the whole pass,
+ * so the account and token files are read once). A client whose credential ended (role 0)
  * gets a close frame (WS_CLOSE_POLICY) and is closed; a lower role replaces the stored one; a
  * higher one is not taken over. Returns the number of clients closed. */
-int ws_recheck_clients(unsigned int auth_gen, int force, int (*role_of)(const char *cred));
+int ws_recheck_clients(unsigned int auth_gen, int force,
+                       void (*roles_of)(const char *const *creds, int n, int *roles));
 /* Generation of the client on client_fd, 0 when none (see ws_server.c) */
 unsigned int ws_client_gen(int client_fd);
 

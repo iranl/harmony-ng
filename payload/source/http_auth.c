@@ -294,23 +294,22 @@ int destroy_auth_session(const char *token) {
     return 0;
 }
 
-/* Role of the access token whose SHA-256 is hash (ROLE_NONE when it is not in the file) */
-static enum http_role validate_pat_hash(const char *hash, const struct user_account *users, int count,
-                                       char *out_user, size_t out_user_len) {
-    const char *path = HARMONY_TOKENS_JSON;
+/* The token file, parsed (NULL when it cannot be read) */
+static cJSON *load_tokens_root(void) {
     size_t flen = 0;
-    char *json_txt = read_file_text_alloc(path, HTTP_TOKENS_FILE_MAX, &flen);
-    if (!json_txt) return ROLE_NONE;
-
+    char *json_txt = read_file_text_alloc(HARMONY_TOKENS_JSON, HTTP_TOKENS_FILE_MAX, &flen);
+    if (!json_txt) return NULL;
     cJSON *root = cJSON_Parse(json_txt);
     free(json_txt);
-    if (!root) return ROLE_NONE;
+    return root;
+}
 
-    cJSON *arr = cJSON_GetObjectItemCaseSensitive(root, "tokens");
-    if (!arr || !cJSON_IsArray(arr)) {
-        cJSON_Delete(root);
-        return ROLE_NONE;
-    }
+/* Role of the access token whose SHA-256 is hash in the parsed token file root (ROLE_NONE when
+ * it is not there) */
+static enum http_role pat_hash_role(const cJSON *root, const char *hash, const struct user_account *users, int count,
+                                    char *out_user, size_t out_user_len) {
+    cJSON *arr = root ? cJSON_GetObjectItemCaseSensitive(root, "tokens") : NULL;
+    if (!arr || !cJSON_IsArray(arr)) return ROLE_NONE;
 
     enum http_role matched_role = ROLE_NONE;
     const cJSON *it = NULL;
@@ -342,9 +341,16 @@ static enum http_role validate_pat_hash(const char *hash, const struct user_acco
             break;
         }
     }
-
-    cJSON_Delete(root);
     return matched_role;
+}
+
+/* Role of the access token whose SHA-256 is hash (ROLE_NONE when it is not in the file) */
+static enum http_role validate_pat_hash(const char *hash, const struct user_account *users, int count,
+                                       char *out_user, size_t out_user_len) {
+    cJSON *root = load_tokens_root();
+    enum http_role role = pat_hash_role(root, hash, users, count, out_user, out_user_len);
+    cJSON_Delete(root);
+    return role;
 }
 
 static enum http_role validate_pat_token(const char *token, const struct user_account *users, int count,
@@ -713,21 +719,20 @@ enum http_role http_auth_check_request(const char *req, const char *client_ip,
     return check_request(req, client_ip, out_user, out_user_len, NULL, 0);
 }
 
-enum http_role http_auth_credential_role(const char *cred) {
+/* Role of one kept credential against accounts and tokens loaded once for the whole pass
+ * (tokens: NULL when the file cannot be read, or not loaded because no credential needs it) */
+static enum http_role credential_role_in(const char *cred, const struct user_account *users, int count,
+                                         int auth_enabled, const cJSON *tokens) {
     if (!cred || !cred[0]) return ROLE_NONE;
     if (cred[0] == 'L') return ROLE_ADMIN; /* loopback stays trusted */
-
-    struct user_account users[MAX_HTTP_USERS];
-    int auth_enabled = 0;
-    int count = load_user_accounts(users, MAX_HTTP_USERS, &auth_enabled);
-    if (!auth_enabled) return ROLE_ADMIN; /* as every request while authentication is off */
-    if (count == 0) return ROLE_NONE;     /* enabled but no readable account: fail closed */
+    if (!auth_enabled) return ROLE_ADMIN;  /* as every request while authentication is off */
+    if (count == 0) return ROLE_NONE;      /* enabled but no readable account: fail closed */
 
     switch (cred[0]) {
     case 'S':
         return validate_auth_session(cred + 1, users, count, NULL, 0, 0);
     case 'P':
-        return validate_pat_hash(cred + 1, users, count, NULL, 0);
+        return pat_hash_role(tokens, cred + 1, users, count, NULL, 0);
     case 'B': {
         const char *colon = strchr(cred + 1, ':');
         if (!colon) return ROLE_NONE;
@@ -742,6 +747,28 @@ enum http_role http_auth_credential_role(const char *cred) {
     default: /* 'A': opened while authentication was off, without a credential */
         return ROLE_NONE;
     }
+}
+
+void http_auth_credential_roles(const char *const *creds, int n, int *roles) {
+    if (!creds || !roles || n <= 0) return;
+    int need_accounts = 0, need_tokens = 0;
+    for (int k = 0; k < n; k++) {
+        if (creds[k] && creds[k][0] && creds[k][0] != 'L') need_accounts = 1;
+        if (creds[k] && creds[k][0] == 'P') need_tokens = 1;
+    }
+    struct user_account users[MAX_HTTP_USERS];
+    int auth_enabled = 0, count = 0;
+    /* one read of each file for the whole pass: every client is checked against the same view */
+    if (need_accounts) count = load_user_accounts(users, MAX_HTTP_USERS, &auth_enabled);
+    cJSON *tokens = (need_accounts && auth_enabled && count > 0 && need_tokens) ? load_tokens_root() : NULL;
+    for (int k = 0; k < n; k++) roles[k] = (int)credential_role_in(creds[k], users, count, auth_enabled, tokens);
+    cJSON_Delete(tokens);
+}
+
+enum http_role http_auth_credential_role(const char *cred) {
+    int role = ROLE_NONE;
+    http_auth_credential_roles(&cred, 1, &role);
+    return (enum http_role)role;
 }
 
 int http_auth_is_enabled(void) {

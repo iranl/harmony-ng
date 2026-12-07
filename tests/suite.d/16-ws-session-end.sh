@@ -2,3 +2,10 @@
 # (logout, token deleted, account deleted, demoted or given a new password, authentication on)
 echo "[-] Running WebSocket session end tests..."
 python3 "$SCRIPT_DIR/test_ws_session_end.py"
+# http_auth.c as the recheck uses it: one read of each file per pass, the generation hooks (own mock folder)
+build_test -Wall -Wextra -Wno-format-truncation -O2 -DTEST_HARNESS=1 -Wl,--wrap=read_file_text_alloc -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_http_auth_recheck" \
+    "$SCRIPT_DIR/test_http_auth_recheck.c" "$REPO_ROOT"/payload/source/{http_auth,http_util,sha256,cJSON}.c -lpthread -lm
+AUTH_RECHECK_DIR="$(mktemp -d /tmp/hng_auth_recheck.XXXXXX)"
+HARMONY_MOCK_DIR="$AUTH_RECHECK_DIR" LD_PRELOAD="$BUILD_DIR/libmock_hardware.so" "$BUILD_DIR/test_http_auth_recheck" \
+    || { rm -rf "$AUTH_RECHECK_DIR"; exit 1; }
+rm -rf "$AUTH_RECHECK_DIR"
