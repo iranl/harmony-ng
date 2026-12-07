@@ -132,7 +132,7 @@ typedef struct {
     uint16_t total_chunks;
     uint16_t sent_chunks;
     int status_code; /* 0=idle, 1=running, 2=complete, -1=error */
-    char error_msg[64];
+    char error_msg[192];   /* the whole needs_kernel6 text fits */
 } rf_ota_state_t;
 
 /* Globals */

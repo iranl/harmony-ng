@@ -420,7 +420,7 @@ void *rf_ota_sender_worker(void *arg) {
      * v4-time64 one does not start on a stock-kernel remote (rf_remote_can_run_image) */
     if (!rf_remote_can_run_image(target_slot)) {
         printf("[-] Hub RF OTA rejected: the remote in slot %d does not report RF_CAP_TIME64_KERNEL\n", target_slot);
-        ota_set_status(-1, false, "This remote is not on the Linux 6.18 system: switch it over USB first (tools/install_remote_kernel6.py)");
+        ota_set_status(-1, false, "This remote does not report the Linux 6.18 system: switch it over USB first (tools/install_remote_kernel6.py), or, already on 6.18, install once over USB (remote/deploy_remote.py)");
         return NULL;
     }
 

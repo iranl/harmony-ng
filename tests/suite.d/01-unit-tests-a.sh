@@ -178,6 +178,8 @@ build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -I"$REPO_ROOT/payload/source/
     "$REPO_ROOT"/payload/source/{remote_stock_icons,cJSON,sha256,timezone_db}.c -lpthread -lm && \
     HARMONY_MOCK_DIR="/tmp/harmony_mock" LD_PRELOAD="$BUILD_DIR/libmock_hardware.so" "$BUILD_DIR/test_remote_help_clock"
 build_test -Wall -O2 -I"$REPO_ROOT/payload/source/remote" -o "$BUILD_DIR/test_remote_migrate" "$SCRIPT_DIR/test_remote_migrate.c" "$REPO_ROOT/payload/source/remote/remote_migrate.c" && "$BUILD_DIR/test_remote_migrate"
+# remote_ui records its platform in /data/platform: only from /data/, only when it differs
+build_test -Wall -Wextra -O2 -I"$REPO_ROOT/payload/source/remote" -o "$BUILD_DIR/test_remote_platform" "$SCRIPT_DIR/test_remote_platform.c" "$REPO_ROOT/payload/source/remote/remote_platform.c" && "$BUILD_DIR/test_remote_platform"
 sh "$SCRIPT_DIR/test_remote_supervisor.sh"
 build_test -Wall -O2 -I"$REPO_ROOT/payload/source/remote" -o "$BUILD_DIR/test_remote_battery" "$SCRIPT_DIR/test_remote_battery.c" "$REPO_ROOT/payload/source/remote/remote_battery.c" && "$BUILD_DIR/test_remote_battery"
 # Remote ACTIVITY_SYNC decoder: the name stays inside its field (frames at the end of a heap block)

@@ -12,6 +12,7 @@
 #include "remote_ui_scroll.h"
 #include "harmony_version.h"
 #include "remote_migrate.h"
+#include "remote_platform.h"
 #include "remote_flightlog.h"
 #include "remote_battery.h"
 #include "ota_source.h"
@@ -168,37 +169,14 @@ static int start_thread(pthread_t *th, void *(*fn)(void *), const char *what) {
     return rc;
 }
 
-/* /data/platform tells init.sh and rcS.local whether this remote_ui runs on the stock kernel
- * ("v4") or needs the Linux 6.18 system ("v4-time64"). The installers write it, but an RF update
- * or an install by an older tool does not: a remote_ui that runs knows its own platform, and one
- * that cannot run never gets here, so it records it at start when the file differs. Only a
- * remote_ui installed under /data/ (also the remote_ui.bak fallback): a test build run from /tmp
- * must not change what init.sh starts after a rollback. */
+/* /data/platform: the platform this remote_ui is built for (remote_platform.h) */
 static void record_platform(void) {
-    static const char path[] = "/data/platform";
-    char cur[32] = "";
     char exe[256];
     ssize_t len = readlink("/proc/self/exe", exe, sizeof(exe) - 1);
     if (len <= 0) return;
     exe[len] = '\0';
-    if (strncmp(exe, "/data/", 6) != 0) return;
-    FILE *f = fopen(path, "r");
-    if (f) {
-        if (fgets(cur, sizeof(cur), f)) cur[strcspn(cur, "\r\n")] = '\0';
-        fclose(f);
-    }
-    if (strcmp(cur, HARMONY_OTA_PLATFORM) == 0) return;
-    int fd = open("/data/platform.tmp", O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
-    if (fd < 0) return;
-    char line[32];
-    int n = snprintf(line, sizeof(line), "%s\n", HARMONY_OTA_PLATFORM);
-    bool ok = write(fd, line, (size_t)n) == n && fsync(fd) == 0;
-    close(fd);
-    if (ok && rename("/data/platform.tmp", path) == 0) {
-        printf("[+] Recorded platform %s in %s\n", HARMONY_OTA_PLATFORM, path);
-    } else {
-        unlink("/data/platform.tmp");
-    }
+    if (remote_record_platform(exe, "/data", HARMONY_OTA_PLATFORM) > 0)
+        printf("[+] Recorded platform %s in /data/platform\n", HARMONY_OTA_PLATFORM);
 }
 
 static void sig_handler(int sig) {
