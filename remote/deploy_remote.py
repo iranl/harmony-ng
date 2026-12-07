@@ -389,7 +389,7 @@ def main() -> None:
             err = (e.stderr or b"").decode(errors="replace").strip()
             suffix = f": {err}" if err else ""
             print(f"[-] The factory reset timed out after {e.timeout}s{suffix}")
-            print("    The connection was lost. The reset may still have finished: the remote then reboots by itself.")
+            print(f"    No answer within {e.timeout}s; the tool stopped waiting. The reset may still have finished: the remote then reboots by itself.")
             print("    If it does not come back with the stock firmware and SSH refuses the key, power-cycle it.")
             sys.exit(1)
         out = res.stdout.decode(errors="replace")

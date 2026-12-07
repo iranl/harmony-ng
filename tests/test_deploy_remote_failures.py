@@ -583,23 +583,36 @@ class HubBusyboxStagingTests(unittest.TestCase):
         text = out.getvalue()
         self.assertEqual(cm.exception.code, 1)
         self.assertIn("timed out after 120s\n", text)
+        self.assertIn("stopped waiting", text)
         self.assertIn("reboots by itself", text)
         self.assertIn("power-cycle", text)
 
     def test_tools_factory_reset_uses_run_with_input_and_handles_timeout(self):
         mod = self._load("tools/factory_reset.py", "factory_reset_tool_test")
         script = self.base / "factory_reset.sh"
-        script.write_bytes(b"#!/bin/sh\necho reset\n")
+        payload = b"#!/bin/sh\necho reset\n"
+        script.write_bytes(payload)
+        calls = []
+
+        def fake_run_with_input(cmd, data, timeout=120):
+            calls.append((cmd, data, timeout))
+            raise subprocess.TimeoutExpired(cmd, timeout)
+
         out = io.StringIO()
         with mock.patch.object(mod, "reset_script_path", return_value=script), \
              mock.patch.object(mod.subprocess, "run", side_effect=AssertionError("unexpected subprocess call")), \
-             mock.patch.object(mod.ssh_hostkeys, "run_with_input", side_effect=subprocess.TimeoutExpired(["ssh"], 120)), \
+             mock.patch.object(mod.ssh_hostkeys, "run_with_input", side_effect=fake_run_with_input), \
              contextlib.redirect_stdout(out):
             ok = mod.run_reset_script("root@192.168.2.1", "remote", [])
 
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0][1], payload)
+        self.assertEqual(calls[0][2], 120)
+        self.assertIn(hashlib.md5(payload).hexdigest(), calls[0][0][-1])
         text = out.getvalue()
         self.assertFalse(ok)
         self.assertIn("timed out after 120s\n", text)
+        self.assertIn("stopped waiting", text)
         self.assertIn("reboots by itself", text)
         self.assertIn("power-cycle", text)
 

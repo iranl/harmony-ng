@@ -232,7 +232,7 @@ def run_reset_script(target: str, device: str, ssh_opts: list[str]) -> bool:
         err = (e.stderr or b"").decode(errors="replace").strip()
         suffix = f": {err}" if err else ""
         print(f"[-] The factory reset of the {device} timed out after {e.timeout}s{suffix}")
-        print(f"    The connection was lost. The reset may still have finished: the {device} then reboots by itself")
+        print(f"    No answer within {e.timeout}s; the tool stopped waiting. The reset may still have finished: the {device} then reboots by itself")
         print("    within a minute. If it does not come back with the stock firmware and SSH refuses the key,")
         print(f"    power-cycle the {device}.")
         return False
