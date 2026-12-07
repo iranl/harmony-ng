@@ -89,6 +89,7 @@ class DeployHubKernelFreshnessCheck(unittest.TestCase):
         self.hub_r_sha = self.r_sha
         self.hub_marked = False
         self.rom_platform = ""
+        self.rom_ssh_fails = False
 
         def fake_ssh(cmd: str) -> subprocess.CompletedProcess[str]:
             self.ssh_cmds.append(cmd)
@@ -100,8 +101,10 @@ class DeployHubKernelFreshnessCheck(unittest.TestCase):
                 out = ("mark\n" if self.hub_marked else "") + f"{self.hub_k_sha}  -\n{self.hub_r_sha}  -\n"
                 return subprocess.CompletedProcess(cmd, 0, out, "")
             if cmd.startswith("cat /rom/etc/harmony/platform"):
-                return subprocess.CompletedProcess(cmd, 0 if self.rom_platform else 1,
-                                                   self.rom_platform and self.rom_platform + "\n", "")
+                if self.rom_ssh_fails:
+                    return subprocess.CompletedProcess(cmd, 255, "", "ssh: connect to host hub.invalid: timed out")
+                # "|| echo v4": a root without the mark answers v4 with status 0
+                return subprocess.CompletedProcess(cmd, 0, (self.rom_platform or "v4") + "\n", "")
             if cmd.startswith("pidof"):
                 return subprocess.CompletedProcess(cmd, 0, "101 102\n", "")
             return subprocess.CompletedProcess(cmd, 0, "", "")
@@ -239,7 +242,44 @@ class DeployHubKernelFreshnessCheck(unittest.TestCase):
         self.assertFalse(ok)
         self.assertIn(f"root file system is for platform v4-time64, these programs are for {deploy_hub.DEPLOY_PLATFORM}", out)
         self.assertIn("Nothing was changed", out)
-        self.assertFalse(any("init.sh" in c or "harmony/platform" in c and "echo" in c for c in self.ssh_cmds), self.ssh_cmds)
+        writes = [c for c in self.ssh_cmds if not c.startswith("cat /rom/etc/harmony/platform")]
+        self.assertFalse(any("init.sh" in c or "harmony/platform" in c and "echo" in c for c in writes), self.ssh_cmds)
+
+    def test_root_platform_unreadable_refused(self):
+        """A failed SSH call is no answer: it is not read as v4 (which would let v4 programs onto
+        a Hub that crossed)"""
+        d = self.make_deployer(release="6.18.65-harmony", skip_kernel_check=True)
+        self.rom_ssh_fails = True
+        ok, out = self.run_deploy(d)
+        self.assertFalse(ok)
+        self.assertIn("platform could not be read", out)
+        self.assertFalse(any("init.sh" in c for c in self.ssh_cmds), self.ssh_cmds)
+
+    def test_refusal_names_the_images_found(self):
+        d = self.make_deployer(release="6.18.65-harmony")
+        self.rom_platform = "v4-time64"
+        ok, out = self.run_deploy(d)
+        self.assertFalse(ok)
+        self.assertIn(f"install_kernel6.py hub.invalid --files {self.kernel_dir}", out)
+
+    def test_other_platform_root_is_first_offered_the_images(self):
+        """The platform check comes after the system image step: a Hub that crossed is offered
+        this tree's images (the way out the refusal names); once written, /rom is this platform"""
+        d = self.make_deployer(release="6.18.65-harmony")
+        self.rom_platform = "v4-time64"
+        self.hub_k_sha = "0" * 64
+        install_called = []
+
+        def fake_call(cmd: list[str]) -> int:
+            install_called.append(cmd)
+            self.rom_platform = deploy_hub.DEPLOY_PLATFORM   # the tree's root file system now
+            return 0
+
+        with mock.patch.object(deploy_hub.subprocess, "call", side_effect=fake_call):
+            ok, out = self.run_deploy(d, user_input="y")
+        self.assertEqual(len(install_called), 1, out)
+        self.assertTrue(ok, out)
+        self.assertNotIn("for platform", out)
 
     def test_root_of_the_same_platform_deploys(self):
         d = self.make_deployer(release="6.18.65-harmony")

@@ -759,19 +759,31 @@ class HubDeployer:
 
         # The programs' platform against the Hub's root file system (/rom: the 6.18 root's own
         # mark, none before the time64 platform: v4). On another one init.sh would start nothing.
+        # Runs after the system image step above: a Hub whose root is another platform is first
+        # offered this tree's images, the way out this refusal names. Only exit status 0 is an
+        # answer (no mark prints v4): a failed SSH call is not read as v4.
         if not self.webui_only:
-            rom = self.run_ssh("cat /rom/etc/harmony/platform 2>/dev/null")
-            rom_platform = ((getattr(rom, "stdout", "") or "").strip() if getattr(rom, "returncode", 1) == 0
-                            else "") or "v4"
-            if rom_platform != DEPLOY_PLATFORM:
+            rom = self.run_ssh("cat /rom/etc/harmony/platform 2>/dev/null || echo v4")
+            if getattr(rom, "returncode", 1) != 0:
+                msg = "The Hub's root file system platform could not be read (SSH failed)."
+                if self.dry_run:
+                    print(f"    [dry-run] {msg}")
+                else:
+                    print(f"[-] {msg} Nothing was changed. Run the deploy again.", file=sys.stderr)
+                    return False
+            rom_platform = (getattr(rom, "stdout", "") or "").strip() or "v4"
+            if getattr(rom, "returncode", 1) == 0 and rom_platform != DEPLOY_PLATFORM:
                 msg = (f"The Hub's root file system is for platform {rom_platform}, these programs are for "
                        f"{DEPLOY_PLATFORM}: their C library differs and the Hub would start no Harmony-NG "
                        "service (init.sh).")
                 if self.dry_run:
                     print(f"    [dry-run] {msg}")
                 else:
+                    # the images this deploy found, or where they would be (bundle or checkout)
+                    folder = flash_img.parent if flash_img else (
+                        self.script_dir / "kernel6" if self.bundle_layout else self.repo_root / "build" / "output" / "kernel6")
                     print(f"[-] {msg} Nothing was changed. Deploy a build for {rom_platform}, or write this "
-                          "build's system images first (tools/install_kernel6.py --files build/output/kernel6).",
+                          f"build's system images first (tools/install_kernel6.py {self.hub_host} --files {folder}).",
                           file=sys.stderr)
                     return False
 

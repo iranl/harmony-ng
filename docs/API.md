@@ -900,14 +900,17 @@ system. So programs, root file system and remote image change together, once, by
 - **The crossing** (`update.sh apply`): the signed manifest must be `"platform": "v4-time64"` and
   list `hub_ota.tar.gz`, `kernel6/harmony-hub-flash.uImage` and `kernel6/harmony-hub-rootfs.sqfs`
   (`hub_util ota-verify`). The scripts, the CA bundle, the web UI and the icons are installed as
-  usual; the programs and libraries go to `/cache/kernel6/stage` instead (beside a stage that is
-  still pending, swapped with the root file system image), its `platform` mark written last. The
+  usual; the programs and libraries go to `/cache/kernel6/stage` instead, its `platform` mark
+  written last. The stage takes its place before the root file system image (a pending crossing's
+  stage is set aside as `stage.old` until the new one is in place), so a cut never leaves a
+  `v4-time64` root without its programs; a stage replacing a pending one keeps that one's record of
+  the version that runs. The
   old `hub_util` writes the kernel; at the next boot the kernel writes the new root file system,
   and its `rc.sh` moves the staged programs into `/data/harmony` and writes
   `/data/harmony/platform`. The flash holds the programs twice until then: about 0.75 MB more room
   than an update of the same platform.
 - **When it fails**: a failed kernel write, a kill or a package that cannot be installed drops the
-  stage; the old programs stay, with the new scripts and web UI (so every later release's scripts
+  stage (a stage beside a still pending root stays with it); the old programs stay, with the new scripts and web UI (so every later release's scripts
   and web UI must work with the transition release's programs). A root file system that does not
   boot (`rootfs.sqfs.failed`) leaves the old one: its `rc.sh` drops the stage and puts back the
   old version (`VERSION`, `remote_ui.version`, `/etc/harmony_version`, `installed_build`), so the
