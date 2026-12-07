@@ -353,9 +353,15 @@ def find_remote_tar_busybox(ssh: list[str], candidates: list[str] | None = None)
 def stage_busybox(ssh: list[str], local_bb: pathlib.Path) -> str:
     """Copy local_bb to /tmp/busybox (tmpfs, gone after a reboot); return its path or '' on failure."""
     print(f"[*] Staging the project's BusyBox ({local_bb.stat().st_size:,} bytes) as /tmp/busybox (RAM)...")
-    with open(local_bb, "rb") as f:
-        res = subprocess.run(ssh + ["cat > /tmp/busybox && chmod 755 /tmp/busybox"], stdin=f,
-                             capture_output=True, timeout=120, check=False)
+    try:
+        res = subprocess.run(
+            ssh + ["cat > /tmp/busybox && chmod 755 /tmp/busybox"],
+            input=local_bb.read_bytes(), capture_output=True, timeout=120, check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as e:
+        print(f"[-] Could not stage /tmp/busybox on the remote: {e}")
+        subprocess.run(ssh + ["rm -f /tmp/busybox"], capture_output=True, timeout=30, check=False)
+        return ""
     if res.returncode != 0 or find_remote_tar_busybox(ssh, ["/tmp/busybox"]) != "/tmp/busybox":
         print("[-] Could not stage /tmp/busybox on the remote.")
         subprocess.run(ssh + ["rm -f /tmp/busybox"], capture_output=True, timeout=30, check=False)

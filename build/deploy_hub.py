@@ -762,12 +762,12 @@ class HubDeployer:
             local_bb = self.bin_dir / "busybox"
             if local_bb.is_file():
                 try:
-                    with open(local_bb, "rb") as f_in:
-                        stage_res = subprocess.run(
-                            self.get_ssh_cmd("cat > /tmp/busybox && chmod 755 /tmp/busybox"),
-                            stdin=f_in,
-                            capture_output=True,
-                        )
+                    stage_res = subprocess.run(
+                        self.get_ssh_cmd("cat > /tmp/busybox && chmod 755 /tmp/busybox"),
+                        input=local_bb.read_bytes(),
+                        capture_output=True,
+                        timeout=120,
+                    )
                     if stage_res.returncode == 0:
                         self.staged_ram_bb = True
                 except Exception as e:
