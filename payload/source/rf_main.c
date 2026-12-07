@@ -577,8 +577,7 @@ int main(int argc, char **argv) {
     }
 
     /* Query initial state */
-    uint8_t pkt_ver[7] = {0x10, 0xFF, 0x81, 0xF1, 0x01, 0x00, 0x00};
-    rf_write_cmd(pkt_ver, sizeof(pkt_ver));
+    rf_query_fw_version();
     usleep(50000);
 
     rf_slot_map_load();
@@ -619,9 +618,14 @@ int main(int argc, char **argv) {
      * it into an rf_status event; the link counters and the battery voltage are not changes. */
     char *last_key = NULL;
     int push_failing = 0;
+    int fw_retries = 0;
     bool restarting = false;
     while (g_running) {
         sleep(1);
+        if (g_fw_version == 0 && fw_retries < 5) {
+            rf_query_fw_version();
+            fw_retries++;
+        }
         if (rf_restart_due()) {
             /* the same way out as SIGTERM: /dev/rfspi is closed below, init.sh starts hub_rf again */
             printf("[*] hub_rf restarts to read the restored slot table\n");

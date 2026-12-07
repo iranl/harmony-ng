@@ -22,7 +22,9 @@ int rf_wake_remote(uint8_t slot, int attempts);
 /* An ACK received from slot (0 = not known) for the frame with sequence number seq */
 void rf_signal_ack_from(uint8_t slot, uint8_t seq, uint8_t status, const uint8_t *payload);
 void rf_signal_ack(uint8_t seq, uint8_t status, const uint8_t *payload);
+void rf_query_fw_version(void);
 void query_paired_devices(void);
+void rf_request_paired_devices_query(void);
 void *rx_worker(void *arg);
 /* Read errors in a row (100 ms apart) after which rx_worker() sets g_rf_read_failed and stops
  * hub_rf (g_running false): main() then exits with 1 and the supervisor restarts it */
