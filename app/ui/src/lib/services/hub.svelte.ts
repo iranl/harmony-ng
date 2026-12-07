@@ -2,8 +2,8 @@
  * Reactive Hub store for the Svelte 5 UI.
  *
  * It keeps the connection state of docs/UI_DESIGN.md section 9 (connected, connecting after 2 s,
- * unreachable with a retry) and the latest snapshot plus the latest payload of every event the
- * screens consume. All state is written from {@link HubWsClient}; a screen only reads it.
+ * unreachable with a retry, unauthorized) and the latest snapshot plus the latest payload of every
+ * event the screens consume. All state is written from {@link HubWsClient}; a screen only reads it.
  */
 import { HubError, HubHttpClient } from './http';
 import { HubWsClient } from './ws';
@@ -125,8 +125,8 @@ export class HubStore {
       },
     });
 
-    this.unsubscribeToken = this.http.onTokenChange?.((token) => {
-      if (token && this.started && !this.disposed && this.connection === 'unauthorized') {
+    this.unsubscribeToken = this.http.onTokenChange?.(() => {
+      if (this.started && !this.disposed) {
         this.retry();
       }
     });
@@ -169,11 +169,12 @@ export class HubStore {
   retry(): void {
     if (this.disposed) return;
     if (this.connection === 'unauthorized' && this.http.token === this.rejectedToken) return;
+    this.ws.disconnect();
     this.upgradeFailures = 0;
+    this.socketState = 'closed';
     this.failures = 0;
     this.beginConnecting();
-    this.ws.disconnect();
-    this.ws.connect();
+    this.ws.reconnectNow();
   }
 
   /** Called once a screen refetched these config files; they leave {@link staleFiles}. */
@@ -386,8 +387,13 @@ let instance: HubStore | null = null;
 /**
  * The app's Hub store, created on first call. Call `start()` once when the shell mounts and
  * `dispose()` when it unmounts; the next call after dispose creates a fresh, startable store.
+ * Supply the app's HTTP client and native adapters on the first call, before mounting the shell.
+ * Later calls must omit options; reconfiguration requires disposing the existing store first.
  */
-export function getHub(): HubStore {
-  instance ??= new HubStore();
+export function getHub(options?: HubStoreOptions): HubStore {
+  if (instance && options !== undefined) {
+    throw new Error('Hub store is already configured; dispose it before supplying new options');
+  }
+  instance ??= new HubStore(options);
   return instance;
 }

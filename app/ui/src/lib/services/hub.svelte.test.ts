@@ -311,7 +311,9 @@ describe('HubStore', () => {
 
 describe('getHub', () => {
   it('creates one store for the whole app', () => {
-    expect(getHub()).toBe(getHub());
+    const store = getHub();
+    stores.push(store);
+    expect(store).toBe(getHub());
   });
 
   it('connects again when getHub() is started after dispose', () => {
@@ -376,6 +378,7 @@ describe('store review regressions', () => {
     expect(FakeWebSocket.instances[2].url).toContain('?token=new');
     FakeWebSocket.instances[2].open();
     expect(store.connection).toBe('connected');
+    await vi.advanceTimersByTimeAsync(0);
     store.dispose();
     http.setToken('later');
     expect(vi.getTimerCount()).toBe(0);
@@ -479,7 +482,7 @@ describe('authentication recovery races', () => {
     await vi.advanceTimersByTimeAsync(20);
     expect(store.connection).toBe('unauthorized');
     http.setToken('replacement');
-    expect(FakeWebSocket.instances[2].url).toContain('token=replacement');
+    expect(FakeWebSocket.instances.at(-1)?.url).toContain('token=replacement');
   });
 
   it('does not apply a late 401 after disposal', async () => {
@@ -525,5 +528,145 @@ describe('authentication recovery races', () => {
       config: { files: { ...snapshotFixture.config.files, devices: 999 } },
     });
     expect(store.staleFiles).toContain('devices');
+  });
+});
+
+describe('second review regressions', () => {
+  function authenticatedHttp(): HubHttpClient {
+    const http: HubHttpClient = new HubHttpClient({
+      baseUrl: 'http://hub.example:8089',
+      token: 'first',
+      fetch: async (url) =>
+        new Response(JSON.stringify(url.endsWith('/health') ? { service: 'hub_daemon' } : {}), {
+          status: url.endsWith('/health') || http.token ? 200 : 401,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+    });
+    return http;
+  }
+
+  it('configures the app singleton with its HTTP client and adapters', () => {
+    const http = authenticatedHttp();
+    const factory = vi.fn((url: string) => new FakeWebSocket(url));
+    const store = getHub({ http, socketFactory: factory, visibility: null });
+    stores.push(store);
+    http.setToken('app-login');
+    getHub().start();
+    expect(factory).toHaveBeenCalledWith('ws://hub.example:8089/ws?token=app-login');
+    expect(getHub()).toBe(store);
+    expect(() => getHub({ http })).toThrow('already configured');
+    store.dispose();
+    const next = getHub({ http, socketFactory: factory, visibility: null });
+    stores.push(next);
+    expect(next).not.toBe(store);
+  });
+
+  it('closes the old session on logout and reaches unauthorized', async () => {
+    vi.useFakeTimers();
+    const http = authenticatedHttp();
+    const { store } = createStore({ http });
+    store.start();
+    const old = FakeWebSocket.instances[0];
+    old.open();
+    old.message(snapshotFixture);
+    http.setToken(null);
+    expect(old.close).toHaveBeenCalledTimes(1);
+    expect(store.connection).toBe('connecting');
+    expect(FakeWebSocket.instances[1].url).not.toContain('token=');
+    old.message({ ...activityStateRunningFixture, seq: 100 });
+    expect(store.lastSeq).toBe(snapshotFixture.seq);
+    FakeWebSocket.instances[1].fail();
+    await vi.advanceTimersByTimeAsync(10);
+    FakeWebSocket.instances[2].fail();
+    await vi.advanceTimersByTimeAsync(20);
+    expect(store.connection).toBe('unauthorized');
+    const attempts = FakeWebSocket.instances.length;
+    await vi.advanceTimersByTimeAsync(60000);
+    expect(FakeWebSocket.instances).toHaveLength(attempts);
+  });
+
+  it('replaces the authenticated socket immediately on an account switch', () => {
+    const http = authenticatedHttp();
+    const { store } = createStore({ http });
+    store.start();
+    const first = FakeWebSocket.instances[0];
+    first.open();
+    http.setToken('second');
+    expect(first.close).toHaveBeenCalledTimes(1);
+    expect(FakeWebSocket.instances[1].url).toContain('token=second');
+    expect(store.isConnected).toBe(false);
+    FakeWebSocket.instances[1].open();
+    expect(store.isConnected).toBe(true);
+    http.setToken('second');
+    expect(FakeWebSocket.instances).toHaveLength(2);
+    store.dispose();
+    http.setToken('third');
+    expect(FakeWebSocket.instances).toHaveLength(2);
+  });
+
+  it('does not count a Retry cancellation as a refused upgrade and probes health on Retry', async () => {
+    vi.useFakeTimers();
+    const http = authenticatedHttp();
+    const get = vi.spyOn(http, 'get');
+    const health = vi.spyOn(http, 'checkHealth');
+    const { store } = createStore({ http });
+    store.start();
+    store.retry();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(health).toHaveBeenCalledTimes(1);
+    FakeWebSocket.instances[1].fail();
+    await vi.advanceTimersByTimeAsync(10);
+    expect(get).not.toHaveBeenCalledWith('/api/auth/me', expect.anything());
+    FakeWebSocket.instances[2].fail();
+    await vi.advanceTimersByTimeAsync(20);
+    expect(get).toHaveBeenCalledWith('/api/auth/me', { timeoutMs: 3000 });
+  });
+
+  it('does not count closing an established connection as a refused upgrade', async () => {
+    vi.useFakeTimers();
+    const http = authenticatedHttp();
+    const get = vi.spyOn(http, 'get');
+    const { store } = createStore({ http });
+    store.start();
+    FakeWebSocket.instances[0].open();
+    FakeWebSocket.instances[0].close();
+    await vi.advanceTimersByTimeAsync(10);
+    FakeWebSocket.instances[1].fail();
+    await vi.advanceTimersByTimeAsync(20);
+    expect(get).not.toHaveBeenCalledWith('/api/auth/me', expect.anything());
+  });
+
+  it('keeps an open socket connected when an in-flight health probe fails', async () => {
+    vi.useFakeTimers();
+    const http = authenticatedHttp();
+    let answer: (reachable: boolean) => void = () => {};
+    vi.spyOn(http, 'checkHealth').mockImplementation(
+      () =>
+        new Promise<boolean>((resolve) => {
+          answer = resolve;
+        }),
+    );
+    const { store } = createStore({ http, unreachableAfter: 1 });
+    store.start();
+    store.retry();
+    FakeWebSocket.instances[1].open();
+    answer(false);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(store.connection).toBe('connected');
+  });
+
+  it('reaches unreachable when every opening attempt hangs', async () => {
+    vi.useFakeTimers();
+    const { store, checkHealth } = createStore({}, false);
+    store.start();
+    await vi.advanceTimersByTimeAsync(30070);
+    expect(checkHealth).toHaveBeenCalledTimes(3);
+    expect(store.connection).toBe('unreachable');
+    store.retry();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(checkHealth).toHaveBeenCalledTimes(4);
+    expect(store.connection).toBe('connecting');
+    FakeWebSocket.instances.at(-1)?.open();
+    expect(store.connection).toBe('connected');
   });
 });

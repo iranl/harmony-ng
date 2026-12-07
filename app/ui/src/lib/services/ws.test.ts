@@ -769,3 +769,45 @@ it('does not revive a stale poll after reopening and losing the socket again', a
   await vi.advanceTimersByTimeAsync(0);
   expect(listener).not.toHaveBeenCalled();
 });
+
+describe('opening deadline', () => {
+  it('closes a stuck attempt after 10 seconds and continues health checks and retries', async () => {
+    vi.useFakeTimers();
+    const healthCheck = vi.fn(async () => false);
+    const client = createClient({ healthCheck, reconnect: { initialDelayMs: 10 } });
+    client.connect();
+    const first = FakeWebSocket.instances[0];
+    await vi.advanceTimersByTimeAsync(9999);
+    expect(first.close).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(first.close).toHaveBeenCalledTimes(1);
+    expect(client.stateValue).toBe('closed');
+    await vi.advanceTimersByTimeAsync(10);
+    expect(healthCheck).toHaveBeenCalledTimes(1);
+    expect(FakeWebSocket.instances).toHaveLength(2);
+    await vi.advanceTimersByTimeAsync(10020);
+    expect(healthCheck).toHaveBeenCalledTimes(2);
+    expect(FakeWebSocket.instances).toHaveLength(3);
+  });
+
+  it.each(['open', 'pause', 'disconnect', 'destroy'] as const)(
+    'clears the opening deadline on %s',
+    async (action) => {
+      vi.useFakeTimers();
+      const client = createClient();
+      client.connect();
+      const socket = FakeWebSocket.instances[0];
+      if (action === 'open') socket.open();
+      else client[action]();
+      await vi.advanceTimersByTimeAsync(10000);
+      expect(FakeWebSocket.instances).toHaveLength(1);
+      if (action === 'open') {
+        expect(socket.close).not.toHaveBeenCalled();
+        expect(client.isOpen).toBe(true);
+      } else {
+        expect(socket.close).toHaveBeenCalledTimes(1);
+        expect(vi.getTimerCount()).toBe(0);
+      }
+    },
+  );
+});

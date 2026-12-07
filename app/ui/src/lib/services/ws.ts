@@ -27,6 +27,7 @@ const DEFAULT_RECONNECT: ReconnectOptions = {
 
 const DEFAULT_REQUEST_TIMEOUT_MS = 4000;
 const DEFAULT_PROBE_TIMEOUT_MS = 3000;
+const OPEN_TIMEOUT_MS = 10000;
 const OPEN = 1;
 
 function defaultVisibility(): VisibilitySource | null {
@@ -47,6 +48,7 @@ export class HubWsClient {
   private socket: HubWebSocket | null = null;
   private state: HubWsState = 'idle';
   private token: HubWsOptions['token'];
+  private openTimer: ReturnType<typeof setTimeout> | null = null;
   private idleTimer: ReturnType<typeof setTimeout> | null = null;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private reconnectAttempt = 0;
@@ -186,7 +188,7 @@ export class HubWsClient {
     if (new TextEncoder().encode(data).byteLength > 4095) {
       throw new HubWsError(
         'frame-too-large',
-        'Hub WebSocket frames must not exceed 4095 bytes; use POST /api/ir-raw for large IR commands',
+        'This app limits WebSocket frames to 4095 bytes; use POST /api/ir-raw for large IR commands',
       );
     }
     return data;
@@ -232,13 +234,14 @@ export class HubWsClient {
 
   /** Retry action behind the unreachable banner: resets the backoff and tries at once. */
   reconnectNow(): void {
+    if (this.destroyed) return;
     this.wanted = true;
     this.paused = this.visibility?.visibilityState === 'hidden';
     this.reconnectAttempt = 0;
     this.clearReconnectTimer();
     this.closeSocket();
     this.setState('closed');
-    this.openSocket();
+    this.connect();
     void this.checkHealth();
   }
 
@@ -368,6 +371,7 @@ export class HubWsClient {
     this.socket = socket;
     socket.onopen = () => {
       if (this.socket !== socket) return;
+      this.clearOpenTimer();
       this.reconnectAttempt = 0;
       this.setState('open');
       this.armIdleProbe();
@@ -390,6 +394,7 @@ export class HubWsClient {
       this.poller.start();
       this.scheduleReconnect();
     };
+    this.openTimer = setTimeout(disconnected, OPEN_TIMEOUT_MS);
     socket.onclose = disconnected;
     socket.onerror = () => {
       if (this.socket !== socket) return;
@@ -398,7 +403,13 @@ export class HubWsClient {
     };
   }
 
+  private clearOpenTimer(): void {
+    if (this.openTimer !== null) clearTimeout(this.openTimer);
+    this.openTimer = null;
+  }
+
   private closeSocket(): void {
+    this.clearOpenTimer();
     this.clearIdleTimer();
     const socket = this.socket;
     this.socket = null;
