@@ -10,11 +10,11 @@ extern "C" {
 
 /* Event bus sink that broadcasts every event to the WebSocket clients */
 void hub_ws_event_sink(const hub_event_t *ev, void *user);
-/* Main loop, once per iteration after hub_events_dispatch(): sends the snapshot to clients that
- * upgraded since the last call (their first frame) */
 /* Closes the WebSocket clients whose credential ended (main loop, before the events of the pass
  * go out, so such a client gets none of them) */
 void hub_ws_auth_check(void);
+/* Main loop, once per iteration after hub_events_dispatch(): sends the snapshot to clients that
+ * upgraded since the last call (their first frame) */
 void hub_ws_tick(void);
 /* The snapshot object (spec 3.9) with msgId when non-zero; also the MQTT get_snapshot reply */
 cJSON *hub_ws_snapshot_object(int msg_id);

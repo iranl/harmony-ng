@@ -815,12 +815,15 @@ static enum http_role check_request(const char *req, const char *client_ip, char
         }
         token[ti] = '\0';
 
+        enum http_role brole;
         if (strncmp(token, "pat_", 4) == 0) {
-            return validate_pat_token(token, users, count, out_user, out_user_len, out_cred, out_cred_len);
+            brole = validate_pat_token(token, users, count, out_user, out_user_len, out_cred, out_cred_len);
+        } else {
+            brole = validate_auth_session(token, users, count, out_user, out_user_len, 1);
+            if (brole != ROLE_NONE && out_cred && out_cred_len > 0) snprintf(out_cred, out_cred_len, "S%s", token);
         }
-        enum http_role srole = validate_auth_session(token, users, count, out_user, out_user_len, 1);
-        if (srole != ROLE_NONE && out_cred && out_cred_len > 0) snprintf(out_cred, out_cred_len, "S%s", token);
-        return srole;
+        http_auth_wipe(token, sizeof(token));
+        return brole;
     }
 
     /* 2. Basic: a password check like the login route, under the same failed-login limiter */
@@ -838,6 +841,7 @@ static enum http_role check_request(const char *req, const char *client_ip, char
 
         size_t dlen = 0;
         unsigned char *decoded = b64_decode(b64, &dlen);
+        http_auth_wipe(b64, sizeof(b64));
         if (!decoded) {
             http_auth_note_failure(client_ip);
             return ROLE_NONE;
@@ -856,6 +860,7 @@ static enum http_role check_request(const char *req, const char *client_ip, char
                 if (out_cred && out_cred_len > 0) snprintf(out_cred, out_cred_len, "B%s:%s", acc->ha1, acc->username);
             }
         }
+        http_auth_wipe(decoded, dlen);
         free(decoded);
         if (matched_role == ROLE_NONE) http_auth_note_failure(client_ip);
         else http_auth_note_success(client_ip);
@@ -958,8 +963,11 @@ enum http_role http_auth_check_ws_upgrade(const char *req, const char *client_ip
      * loopback, auth-disabled, PAT and session rules in one place */
     char synth[256];
     snprintf(synth, sizeof(synth), "GET /ws HTTP/1.1\r\nAuthorization: Bearer %s\r\n\r\n", token);
-    return check_request(token[0] ? synth : "GET /ws HTTP/1.1\r\n\r\n", client_ip, out_user, out_user_len,
-                         out_cred, out_cred_len);
+    enum http_role role = check_request(token[0] ? synth : "GET /ws HTTP/1.1\r\n\r\n", client_ip, out_user,
+                                        out_user_len, out_cred, out_cred_len);
+    http_auth_wipe(token, sizeof(token));
+    http_auth_wipe(synth, sizeof(synth));
+    return role;
 }
 
 int http_auth_is_user_role_permitted(const char *method, const char *clean_path) {
