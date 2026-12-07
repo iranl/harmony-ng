@@ -359,7 +359,9 @@ def stage_busybox(ssh: list[str], local_bb: pathlib.Path) -> str:
         print(f"[-] Could not stage /tmp/busybox on the remote: {e}")
         return ""
     if res.returncode != 0:
-        print("[-] Could not stage /tmp/busybox on the remote.")
+        err = res.stderr.decode(errors="replace").strip()
+        msg = f": {err}" if err else "."
+        print(f"[-] Could not stage /tmp/busybox on the remote{msg}")
         return ""
     if find_remote_tar_busybox(ssh, ["/tmp/busybox"]) != "/tmp/busybox":
         print("[-] Could not stage /tmp/busybox on the remote.")

@@ -286,12 +286,13 @@ class ReadyToGoTests(unittest.TestCase):
             return subprocess.CompletedProcess(cmd, 0, "", "")
 
         out = io.StringIO()
-        with mock.patch.object(setup_mod.ssh_hostkeys, "run_with_input", return_value=subprocess.CompletedProcess(["ssh"], 1, b"", b"err")), \
+        with mock.patch.object(setup_mod.ssh_hostkeys, "run_with_input", return_value=subprocess.CompletedProcess(["ssh"], 1, b"", b"No space left on device")), \
              mock.patch.object(setup_mod.subprocess, "run", side_effect=fake_run), \
              contextlib.redirect_stdout(out):
             staged = setup_mod.stage_busybox(["ssh", "root@192.168.2.1"], self.bin_dir / "busybox")
 
         self.assertEqual(staged, "")
+        self.assertIn("No space left on device", out.getvalue())
         self.assertEqual([c[0][-1] for c in run_calls], ["rm -f /tmp/busybox"])
 
 
@@ -491,6 +492,7 @@ class HubBusyboxStagingTests(unittest.TestCase):
 
         out = io.StringIO()
         with mock.patch.object(mod, "run_cmd", side_effect=fake_run_cmd), \
+             mock.patch.object(mod.subprocess, "run", side_effect=AssertionError("unexpected subprocess call")), \
              mock.patch.object(mod.ssh_hostkeys, "run_with_input", side_effect=fake_run_with_input), \
              mock.patch.object(sys, "argv", ["deploy_remote.py", "--no-sync"]), \
              contextlib.redirect_stdout(out):
@@ -499,6 +501,36 @@ class HubBusyboxStagingTests(unittest.TestCase):
         self.assertEqual(len(calls), 1)
         self.assertIn("/data/busybox tar -xf -", calls[0][0][-1])
         self.assertEqual(calls[0][2], 300)
+
+    def test_deploy_remote_theme_timeout_does_not_restart(self):
+        mod = load_tool()
+        theme = self.base / "themes" / "dark"
+        theme.mkdir(parents=True)
+        (theme / "theme.json").write_text('{"name": "dark"}\n')
+        mod.THEMES_DIR = self.base / "themes"
+        mod.DEPLOY_FILES = []
+        mod.RCS_LOCAL_FILE = self.base / "no_rcS"
+        mod.ready_to_go = lambda *a, **k: True
+        commands = []
+
+        def fake_run_cmd(cmd):
+            commands.append(cmd[-1])
+            if cmd[-1] == "uname -a":
+                return subprocess.CompletedProcess(cmd, 0, "Linux juniper armv5tejl\n", "")
+            return subprocess.CompletedProcess(cmd, 0, "", "")
+
+        out = io.StringIO()
+        with mock.patch.object(mod, "run_cmd", side_effect=fake_run_cmd), \
+             mock.patch.object(mod.subprocess, "run", side_effect=AssertionError("unexpected subprocess call")), \
+             mock.patch.object(mod.ssh_hostkeys, "run_with_input", side_effect=subprocess.TimeoutExpired(["ssh"], 300)), \
+             mock.patch.object(sys, "argv", ["deploy_remote.py", "--no-sync"]), \
+             contextlib.redirect_stdout(out), \
+             self.assertRaises(SystemExit) as cm:
+            mod.main()
+
+        self.assertEqual(cm.exception.code, 1)
+        self.assertIn("timed out after 300s", out.getvalue())
+        self.assertFalse(any("init.sh stop" in c for c in commands))
 
     def test_deploy_remote_factory_reset_uses_run_with_input(self):
         mod = load_tool()
@@ -516,6 +548,7 @@ class HubBusyboxStagingTests(unittest.TestCase):
 
         out = io.StringIO()
         with mock.patch.object(mod, "run_cmd", side_effect=fake_run_cmd), \
+             mock.patch.object(mod.subprocess, "run", side_effect=AssertionError("unexpected subprocess call")), \
              mock.patch.object(mod.ssh_hostkeys, "run_with_input", side_effect=fake_run_with_input), \
              mock.patch("builtins.input", return_value="RESET"), \
              mock.patch.object(sys, "argv", ["deploy_remote.py", "--factory-reset"]), \
@@ -527,6 +560,48 @@ class HubBusyboxStagingTests(unittest.TestCase):
         self.assertEqual(len(calls), 1)
         self.assertEqual(calls[0][1], b"#!/bin/sh\necho ok\n")
         self.assertEqual(calls[0][2], 120)
+
+    def test_deploy_remote_factory_reset_timeout_reports_recovery_guidance(self):
+        mod = load_tool()
+        script = self.base / "factory_reset.sh"
+        script.write_bytes(b"#!/bin/sh\necho ok\n")
+        mod.SCRIPT_DIR = self.base
+
+        def fake_run_cmd(cmd):
+            return subprocess.CompletedProcess(cmd, 0, "Linux juniper armv5tejl\n", "")
+
+        out = io.StringIO()
+        with mock.patch.object(mod, "run_cmd", side_effect=fake_run_cmd), \
+             mock.patch.object(mod.subprocess, "run", side_effect=AssertionError("unexpected subprocess call")), \
+             mock.patch.object(mod.ssh_hostkeys, "run_with_input", side_effect=subprocess.TimeoutExpired(["ssh"], 120)), \
+             mock.patch("builtins.input", return_value="RESET"), \
+             mock.patch.object(sys, "argv", ["deploy_remote.py", "--factory-reset"]), \
+             contextlib.redirect_stdout(out), \
+             self.assertRaises(SystemExit) as cm:
+            mod.main()
+
+        text = out.getvalue()
+        self.assertEqual(cm.exception.code, 1)
+        self.assertIn("timed out after 120s\n", text)
+        self.assertIn("reboots by itself", text)
+        self.assertIn("power-cycle", text)
+
+    def test_tools_factory_reset_uses_run_with_input_and_handles_timeout(self):
+        mod = self._load("tools/factory_reset.py", "factory_reset_tool_test")
+        script = self.base / "factory_reset.sh"
+        script.write_bytes(b"#!/bin/sh\necho reset\n")
+        out = io.StringIO()
+        with mock.patch.object(mod, "reset_script_path", return_value=script), \
+             mock.patch.object(mod.subprocess, "run", side_effect=AssertionError("unexpected subprocess call")), \
+             mock.patch.object(mod.ssh_hostkeys, "run_with_input", side_effect=subprocess.TimeoutExpired(["ssh"], 120)), \
+             contextlib.redirect_stdout(out):
+            ok = mod.run_reset_script("root@192.168.2.1", "remote", [])
+
+        text = out.getvalue()
+        self.assertFalse(ok)
+        self.assertIn("timed out after 120s\n", text)
+        self.assertIn("reboots by itself", text)
+        self.assertIn("power-cycle", text)
 
 
 if __name__ == "__main__":

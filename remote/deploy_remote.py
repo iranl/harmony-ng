@@ -386,7 +386,11 @@ def main() -> None:
         try:
             res = ssh_hostkeys.run_with_input(["ssh", *ssh_opts, target, login_cmd], data, timeout=120)
         except subprocess.TimeoutExpired as e:
-            print(f"[-] The factory reset timed out after {e.timeout}s: {(e.stderr or b'').decode(errors='replace').strip()}")
+            err = (e.stderr or b"").decode(errors="replace").strip()
+            suffix = f": {err}" if err else ""
+            print(f"[-] The factory reset timed out after {e.timeout}s{suffix}")
+            print("    The connection was lost. The reset may still have finished: the remote then reboots by itself.")
+            print("    If it does not come back with the stock firmware and SSH refuses the key, power-cycle it.")
             sys.exit(1)
         out = res.stdout.decode(errors="replace")
         for line in out.splitlines():

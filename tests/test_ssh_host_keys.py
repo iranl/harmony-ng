@@ -736,6 +736,30 @@ class RunWithInputAndStageBusybox(unittest.TestCase):
             ssh_hostkeys.run_with_input([sys.executable, "-c", script], b"hello", timeout=0.5)
         self.assertLess(time.monotonic() - t0, 3.0)
 
+    def test_base_exception_kills_child(self):
+        real_popen = subprocess.Popen
+        spawned = []
+
+        def interrupting_popen(*args, **kwargs):
+            proc = real_popen(*args, **kwargs)
+            orig_wait = proc.wait
+
+            def fake_wait(*w_args, **w_kwargs):
+                if not spawned:
+                    spawned.append(proc)
+                    raise KeyboardInterrupt("user cancel")
+                return orig_wait(*w_args, **w_kwargs)
+
+            proc.wait = fake_wait
+            return proc
+
+        with mock.patch.object(ssh_hostkeys.subprocess, "Popen", side_effect=interrupting_popen), \
+             self.assertRaises(KeyboardInterrupt):
+            ssh_hostkeys.run_with_input([sys.executable, "-c", "import time; time.sleep(30)"], b"hi", timeout=10)
+
+        self.assertEqual(len(spawned), 1)
+        self.assertIsNotNone(spawned[0].poll())
+
     def test_stage_busybox_cleans_up_on_failure_and_timeout(self):
         with tempfile.TemporaryDirectory() as tmp:
             bb = pathlib.Path(tmp) / "busybox"

@@ -222,8 +222,20 @@ def run_reset_script(target: str, device: str, ssh_opts: list[str]) -> bool:
         print(f"[-] The {device} reset script (factory_reset.sh) is not next to this tool; nothing was changed.")
         return False
     data = script.read_bytes()
-    res = subprocess.run(["ssh"] + ssh_opts + [target, reset_login_cmd(hashlib.md5(data).hexdigest())],
-                         input=data, capture_output=True, check=False)
+    try:
+        res = ssh_hostkeys.run_with_input(
+            ["ssh", *ssh_opts, target, reset_login_cmd(hashlib.md5(data).hexdigest())],
+            data,
+            timeout=120,
+        )
+    except subprocess.TimeoutExpired as e:
+        err = (e.stderr or b"").decode(errors="replace").strip()
+        suffix = f": {err}" if err else ""
+        print(f"[-] The factory reset of the {device} timed out after {e.timeout}s{suffix}")
+        print(f"    The connection was lost. The reset may still have finished: the {device} then reboots by itself")
+        print("    within a minute. If it does not come back with the stock firmware and SSH refuses the key,")
+        print(f"    power-cycle the {device}.")
+        return False
     finished = False
     for line in res.stdout.decode(errors="replace").splitlines():
         if line.strip() == RESET_DONE_MARK:
