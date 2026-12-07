@@ -638,8 +638,8 @@ int load_activity_inventory(struct activity_inventory *inv) {
             if (devs && cJSON_IsArray(devs)) {
                 const cJSON *d = NULL;
                 cJSON_ArrayForEach(d, devs) {
-                    if (act->device_count >= 16) {
-                        fprintf(stderr, "[!] Config: activity %s lists more than 16 devices, the rest are not powered\n", id_str);
+                    if (act->device_count >= MAX_IR_DEVICES) {
+                        fprintf(stderr, "[!] Config: activity %s lists more than %d devices, the rest are not powered\n", id_str, MAX_IR_DEVICES);
                         break;
                     }
                     if (cJSON_IsString(d) && d->valuestring) {
@@ -657,7 +657,7 @@ int load_activity_inventory(struct activity_inventory *inv) {
             parse_activity_steps_array(stop_arr, act->stop_steps, MAX_ACTIVITY_STEPS, &act->stop_count);
 
             /* Extract any devices present in actions if not yet recorded */
-            for (int s = 0; s < act->start_count && act->device_count < 16; s++) {
+            for (int s = 0; s < act->start_count && act->device_count < MAX_IR_DEVICES; s++) {
                 if (act->start_steps[s].device_id[0] && strcmp(act->start_steps[s].device_id, "0") != 0) {
                     int dup = 0;
                     for (int di = 0; di < act->device_count; di++) {

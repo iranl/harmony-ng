@@ -348,6 +348,13 @@ export class HarmonyAppRemotesRf extends HarmonyAppRemotesScreen {
 
       const powerDebug = typeof cfg.power_debug !== 'undefined' ? cfg.power_debug : (typeof cfg.powerDebug !== 'undefined' ? (cfg.powerDebug ? 1 : 0) : 0);
       if (document.getElementById('rfCfgPowerDebug')) document.getElementById('rfCfgPowerDebug').value = String(powerDebug ? 1 : 0);
+
+      const fontSize = ['normal', 'large', 'xlarge'].includes(cfg.fontSize) ? cfg.fontSize
+        : (cfg.font_size === 1 ? 'large' : (cfg.font_size === 2 ? 'xlarge' : 'normal'));
+      if (document.getElementById('rfCfgFontSize')) document.getElementById('rfCfgFontSize').value = fontSize;
+
+      const numpadEnabled = (cfg.numpadEnabled === false || cfg.numpad_enabled === 0) ? '0' : '1';
+      if (document.getElementById('rfCfgNumpadEnabled')) document.getElementById('rfCfgNumpadEnabled').value = numpadEnabled;
     } catch (e) {
       console.warn('Could not fetch existing remote config:', e);
       alert(t('rf_config_load_failed', 'Could not load the remote settings from the Hub (nothing was changed): ') + e.message);
@@ -381,6 +388,9 @@ export class HarmonyAppRemotesRf extends HarmonyAppRemotesScreen {
     const language = document.getElementById('rfCfgLanguage')?.value || 'en';
     const langMap = ['en', 'de', 'fr', 'nl', 'es', 'it'];
     const language_id = langMap.indexOf(language) >= 0 ? langMap.indexOf(language) : 0;
+    const fontSize = document.getElementById('rfCfgFontSize')?.value || 'normal';
+    const font_size = fontSize === 'large' ? 1 : (fontSize === 'xlarge' ? 2 : 0);
+    const numpad_enabled = document.getElementById('rfCfgNumpadEnabled')?.value === '0' ? 0 : 1;
 
     let no_screen = parseInt(document.getElementById('rfCfgNoScreen')?.value || '0', 10);
     if (no_screen === 1) {
@@ -433,7 +443,10 @@ export class HarmonyAppRemotesRf extends HarmonyAppRemotesScreen {
       no_screen: no_screen,
       noScreen: no_screen === 1,
       language: language,
-      language_id: language_id
+      language_id: language_id,
+      fontSize: fontSize,
+      font_size: font_size,
+      numpadEnabled: numpad_enabled === 1
     };
 
     const saveBtn = document.getElementById('rfConfigSaveBtn');

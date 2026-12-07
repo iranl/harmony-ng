@@ -44,3 +44,5 @@ webui_node_test test_webui_plugin_fields.mjs
 webui_node_test test_webui_bt_pair_poll.mjs
 # Virtual remote editor: drag a button onto another slot to swap or move it
 webui_node_test test_webui_remote_drag.mjs
+# Visual & functional RF remote improvements: font size, numpad/favorites settings, copy slot, widths, confirm
+webui_node_test test_webui_rf_visual_improvements.mjs

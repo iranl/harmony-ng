@@ -50,6 +50,8 @@ typedef struct {
     theme_palette_t pal;
     const font_aa_t *font_main;
     const font_aa_t *font_title;
+    const font_aa_t *font_main_base;
+    const font_aa_t *font_title_base;
     theme_layout_t layout;
     char wallpaper[96];        /* remote path of the wallpaper; empty: Classic's; "none": pal.bg */
     uint8_t line_art[3];       /* RGB the dark pixels of stock line art are drawn in: near-white on
@@ -62,6 +64,9 @@ extern theme_t g_theme;
    theme that can't be read. Reload the config and wallpaper afterwards, since icon paths and
    the wallpaper depend on the theme. */
 void theme_load(const char *name);
+
+/* Scales the loaded theme fonts for Normal (0), Large (1), Extra-Large (2) display. */
+void theme_apply_font_size(int font_size);
 
 /* The name of the theme after the current one: Classic, then the themes in THEME_DIR in
    name order */

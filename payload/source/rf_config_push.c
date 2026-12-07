@@ -66,38 +66,45 @@ typedef struct {
     uint16_t id;
     char name[64];
 } btn_custom_icon_t;
-#define BTN_CUSTOM_ICONS_MAX 16
+#define BTN_CUSTOM_ICONS_MAX 32
 
-/* Queue the icon of the on-screen button at index idx of the button list (the payload[0] of the
-   BUTTON_LIST_CHUNK just queued), for remotes that report RF_CAP_BUTTON_ICONS: a stock icon id,
-   or a custom icon id that is noted in custom[] for the icon transfer after the push */
-static void queue_button_icon(push_queue_t *q, uint8_t slot, int idx, const char *icon,
+/* Queue the icon and/or layout/confirm flags of the on-screen/favorite button at index idx of the
+   button list, for remotes that report RF_CAP_BUTTON_ICONS or RF_CAP_BUTTON_LAYOUT. */
+static void queue_button_icon(push_queue_t *q, uint8_t slot, int idx, const char *icon, uint8_t btn_flags,
                               btn_custom_icon_t *custom, int *custom_count) {
-    if (!icon || !icon[0]) return;
-    if (slot < 1 || slot > MAX_PAIRED_REMOTES || !(g_remote_versions[slot - 1].caps & RF_CAP_BUTTON_ICONS)) return;
-    uint16_t icon_id;
-    if (send_as_custom_icon(icon)) {
-        icon_id = custom_icon_registry_get_id(icon);
-        if (icon_id) {
-            bool known = false;
-            for (int i = 0; i < *custom_count; i++) {
-                if (custom[i].id == icon_id) { known = true; break; }
+    if (slot < 1 || slot > MAX_PAIRED_REMOTES) return;
+    uint32_t caps = g_remote_versions[slot - 1].caps;
+    int can_icon = (caps & RF_CAP_BUTTON_ICONS) != 0;
+    int can_layout = (caps & RF_CAP_BUTTON_LAYOUT) != 0;
+    if (!can_icon && !can_layout) return;
+
+    uint16_t icon_id = 0;
+    if (can_icon && icon && icon[0]) {
+        if (send_as_custom_icon(icon)) {
+            icon_id = custom_icon_registry_get_id(icon);
+            if (icon_id) {
+                bool known = false;
+                for (int i = 0; i < *custom_count; i++) {
+                    if (custom[i].id == icon_id) { known = true; break; }
+                }
+                if (!known && *custom_count < BTN_CUSTOM_ICONS_MAX) {
+                    custom[*custom_count].id = icon_id;
+                    snprintf(custom[*custom_count].name, sizeof(custom[0].name), "%s", icon);
+                    (*custom_count)++;
+                }
             }
-            if (!known && *custom_count < BTN_CUSTOM_ICONS_MAX) {
-                custom[*custom_count].id = icon_id;
-                snprintf(custom[*custom_count].name, sizeof(custom[0].name), "%s", icon);
-                (*custom_count)++;
-            }
+        } else {
+            icon_id = lookup_stock_icon_id(icon);
         }
-    } else {
-        icon_id = lookup_stock_icon_id(icon);
     }
-    if (!icon_id) return;
+    uint8_t flags_out = can_layout ? btn_flags : 0;
+    if (!icon_id && !flags_out) return;
     uint8_t payload[25] = {0};
     rf_frame_t f;
     payload[0] = (uint8_t)idx;
     payload[1] = (uint8_t)(icon_id & 0xFF);
     payload[2] = (uint8_t)((icon_id >> 8) & 0xFF);
+    payload[3] = flags_out;
     rf_build_frame(&f, slot, RF_MSG_BUTTON_ICON, ++g_tx_seq, RF_FLAG_ACK_REQ, payload, 25);
     push_queue_add(q, &f);
 }
@@ -185,7 +192,7 @@ static void *config_push_once(void *arg) {
         char icon_name[64];
         uint16_t icon_id;
         uint8_t icon_type;
-        char dev_ids[16][8];  /* deviceIds, matched to the device list in section 3a */
+        char dev_ids[RF_MAX_DEVICES][8];  /* deviceIds, matched to the device list in section 3a */
         int dev_id_count;
     } acts[16];
     int act_count = 0;
@@ -257,7 +264,7 @@ static void *config_push_once(void *arg) {
                                     cJSON *j_devs = cJSON_GetObjectItem(act_obj, "deviceIds");
                                     cJSON *j_dev = NULL;
                                     cJSON_ArrayForEach(j_dev, j_devs) {
-                                        if (acts[act_count].dev_id_count >= 16) break;
+                                        if (acts[act_count].dev_id_count >= RF_MAX_DEVICES) break;
                                         char *d = acts[act_count].dev_ids[acts[act_count].dev_id_count];
                                         if (cJSON_IsNumber(j_dev)) snprintf(d, 8, "%d", j_dev->valueint);
                                         else if (cJSON_IsString(j_dev)) snprintf(d, 8, "%s", j_dev->valuestring);
@@ -311,9 +318,9 @@ static void *config_push_once(void *arg) {
         uint8_t icon_type;
         int power_on_delay;    /* ms the Hub waits after powering it on (orchestrator warmup) */
         int always_on;         /* isPowerAlwaysOn: the Hub never powers it on, so no warmup */
-    } devs[16];
-    cJSON *dev_cmds[16] = {0}; /* each device's "commands" array, owned by dev_root */
-    char dev_full_ids[16][32] = {{0}};
+    } devs[RF_MAX_DEVICES];
+    cJSON *dev_cmds[RF_MAX_DEVICES] = {0}; /* each device's "commands" array, owned by dev_root */
+    char dev_full_ids[RF_MAX_DEVICES][32] = {{0}};
     cJSON *dev_root = NULL;
     int dev_count = 0;
 
@@ -334,7 +341,7 @@ static void *config_push_once(void *arg) {
                     if (devs_arr && cJSON_IsArray(devs_arr)) {
                         cJSON *d_obj = NULL;
                         cJSON_ArrayForEach(d_obj, devs_arr) {
-                            if (dev_count >= 16) break;
+                            if (dev_count >= RF_MAX_DEVICES) break;
                             /* Hidden from the remote's device pages and activity cards only */
                             if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(d_obj, "hideOnRemote"))) continue;
 
@@ -432,21 +439,35 @@ static void *config_push_once(void *arg) {
         uint8_t target_slot = target_slots[t];
         if (target_slot < 1 || target_slot > MAX_PAIRED_REMOTES || !(g_remote_versions[target_slot - 1].caps & RF_CAP_ACT_DEVICES)) continue;
         for (int i = 0; i < act_count; i++) {
-            uint8_t payload[25] = {0};
-            payload[0] = (uint8_t)i;
-            payload[1] = (uint8_t)act_count;
-            int n = 0;
-            for (int k = 0; k < acts[i].dev_id_count && n < 22; k++) {
+            uint8_t dev_idxs[RF_MAX_DEVICES];
+            int total_n = 0;
+            for (int k = 0; k < acts[i].dev_id_count && total_n < RF_MAX_DEVICES; k++) {
                 for (int d = 0; d < dev_count; d++) {
                     if (strcmp(acts[i].dev_ids[k], devs[d].id) == 0) {
-                        payload[3 + n++] = (uint8_t)d;
+                        dev_idxs[total_n++] = (uint8_t)d;
                         break;
                     }
                 }
             }
-            payload[2] = (uint8_t)n;
+            int first_n = total_n > 22 ? 22 : total_n;
+            uint8_t payload[25] = {0};
+            payload[0] = (uint8_t)i;
+            payload[1] = (uint8_t)act_count;
+            payload[2] = (uint8_t)first_n;
+            if (first_n > 0) memcpy(&payload[3], dev_idxs, (size_t)first_n);
             rf_build_frame(&f, target_slot, RF_MSG_ACT_DEVICES_CHUNK, ++g_tx_seq, RF_FLAG_ACK_REQ, payload, 25);
             push_queue_add(&queue[t], &f);
+            if (total_n > 22) {
+                int rem = total_n - 22;
+                if (rem > 22) rem = 22;
+                memset(payload, 0, sizeof(payload));
+                payload[0] = (uint8_t)i;
+                payload[1] = (uint8_t)act_count;
+                payload[2] = (uint8_t)(0x80 | rem);
+                memcpy(&payload[3], &dev_idxs[22], (size_t)rem);
+                rf_build_frame(&f, target_slot, RF_MSG_ACT_DEVICES_CHUNK, ++g_tx_seq, RF_FLAG_ACK_REQ, payload, 25);
+                push_queue_add(&queue[t], &f);
+            }
         }
     }
 
@@ -514,7 +535,7 @@ static void *config_push_once(void *arg) {
                             push_queue_add(&queue[t], &f);
                             cJSON *jicon = cJSON_GetObjectItem(sitem, "icon");
                             queue_button_icon(&queue[t], target_slot, btn_count,
-                                              cJSON_IsString(jicon) ? jicon->valuestring : NULL,
+                                              cJSON_IsString(jicon) ? jicon->valuestring : NULL, 0,
                                               btn_custom[t], &btn_custom_count[t]);
                             btn_count++;
                             sidx++;
@@ -528,16 +549,19 @@ static void *config_push_once(void *arg) {
              * activity (rf_button_list.c says why nothing else is sent) */
             rf_button_entry_t *entries = (rf_button_entry_t *)calloc(RF_BUTTON_LIST_MAX, sizeof(rf_button_entry_t));
             int n = 0;
+            uint32_t scaps = (target_slot >= 1 && target_slot <= MAX_PAIRED_REMOTES)
+                             ? g_remote_versions[target_slot - 1].caps : 0;
+            int act_ui_opts = (scaps & RF_CAP_ACT_UI_OPTS) != 0;
+            int btn_layout = (scaps & RF_CAP_BUTTON_LAYOUT) != 0;
             if (entries) {
                 pthread_mutex_lock(&g_map_lock);
                 cJSON *map = get_remote_map_unlocked(target_slot);
-                int help_keys = target_slot >= 1 && target_slot <= MAX_PAIRED_REMOTES &&
-                                (g_remote_versions[target_slot - 1].caps & RF_CAP_HELP_KEY);
-                int sleep_menu = target_slot >= 1 && target_slot <= MAX_PAIRED_REMOTES &&
-                                 (g_remote_versions[target_slot - 1].caps & RF_CAP_SLEEP_TIMER);
+                int help_keys = (scaps & RF_CAP_HELP_KEY) != 0;
+                int sleep_menu = (scaps & RF_CAP_SLEEP_TIMER) != 0;
                 const char *act_ids[16];
                 for (int a = 0; a < act_count && a < 16; a++) act_ids[a] = acts[a].id;
-                n = rf_build_button_list_ex(map, entries, RF_BUTTON_LIST_MAX, help_keys, sleep_menu, act_ids, act_count);
+                n = rf_build_button_list_opts(map, entries, RF_BUTTON_LIST_MAX, help_keys, sleep_menu,
+                                              act_ui_opts, act_ids, act_count);
                 pthread_mutex_unlock(&g_map_lock);
             }
             for (int i = 0; i < n; i++) {
@@ -551,13 +575,96 @@ static void *config_push_once(void *arg) {
 
                 rf_build_frame(&f, target_slot, RF_MSG_BUTTON_LIST_CHUNK, ++g_tx_seq, RF_FLAG_ACK_REQ, payload, 25);
                 push_queue_add(&queue[t], &f);
-                if (entries[i].ctype == 0x01) {
-                    queue_button_icon(&queue[t], target_slot, btn_count, entries[i].icon,
+                if (entries[i].ctype == RF_CTYPE_SCREEN_BTN || entries[i].ctype == RF_CTYPE_FAVORITE) {
+                    uint8_t btn_flags = (uint8_t)((entries[i].width & RF_BTN_WIDTH_MASK) |
+                                                  (entries[i].icon_only ? RF_BTN_FLAG_ICON_ONLY : 0) |
+                                                  (entries[i].confirm ? RF_BTN_FLAG_CONFIRM : 0));
+                    queue_button_icon(&queue[t], target_slot, btn_count, entries[i].icon, btn_flags,
                                       btn_custom[t], &btn_custom_count[t]);
                 }
                 btn_count++;
             }
             free(entries);
+
+            /* 4b. Per-activity UI flags (numpadDisabled, favoritesEnabled, favoritesIconOnly) &
+             * per-key confirm rules */
+            if (act_ui_opts || btn_layout) {
+                pthread_mutex_lock(&g_map_lock);
+                cJSON *map = get_remote_map_unlocked(target_slot);
+                cJSON *map_acts = map ? cJSON_GetObjectItemCaseSensitive(map, "activities") : NULL;
+                if (!map_acts || !cJSON_IsObject(map_acts)) map_acts = map;
+                const char *ctxs[17];
+                int nctx = 0;
+                ctxs[nctx++] = "-1";
+                for (int a = 0; a < act_count && nctx < 17; a++) ctxs[nctx++] = acts[a].id;
+
+                if (act_ui_opts && map_acts && cJSON_IsObject(map_acts)) {
+                    for (int ci = 0; ci < nctx; ci++) {
+                        cJSON *aobj = cJSON_GetObjectItemCaseSensitive(map_acts, ctxs[ci]);
+                        if (!aobj || !cJSON_IsObject(aobj)) continue;
+                        uint8_t aflags = 0;
+                        cJSON *jnd = cJSON_GetObjectItemCaseSensitive(aobj, "numpadDisabled");
+                        cJSON *jfe = cJSON_GetObjectItemCaseSensitive(aobj, "favoritesEnabled");
+                        cJSON *jfi = cJSON_GetObjectItemCaseSensitive(aobj, "favoritesIconOnly");
+                        if (jnd && cJSON_IsTrue(jnd)) aflags |= RF_ACT_FLAG_NUMPAD_DISABLED;
+                        if (jfe && cJSON_IsTrue(jfe)) aflags |= RF_ACT_FLAG_FAVORITES_ENABLED;
+                        if (jfi && cJSON_IsTrue(jfi)) aflags |= RF_ACT_FLAG_FAVORITES_ICON_ONLY;
+                        if (aflags) {
+                            uint8_t ap[25] = {0};
+                            strncpy((char *)&ap[0], ctxs[ci], 11);
+                            ap[12] = aflags;
+                            rf_build_frame(&f, target_slot, RF_MSG_ACT_FLAGS, ++g_tx_seq, RF_FLAG_ACK_REQ, ap, 13);
+                            push_queue_add(&queue[t], &f);
+                        }
+                    }
+                }
+
+                if (btn_layout && map_acts && cJSON_IsObject(map_acts)) {
+                    cJSON *fb = cJSON_GetObjectItemCaseSensitive(map_acts, "-1");
+                    if (!fb || !cJSON_IsObject(fb)) fb = cJSON_GetObjectItemCaseSensitive(map_acts, "default");
+                    uint8_t ckp[25] = {0};
+                    int ck_in_pkt = 0;
+                    for (int ci = 0; ci < nctx; ci++) {
+                        cJSON *aobj = cJSON_GetObjectItemCaseSensitive(map_acts, ctxs[ci]);
+                        /* Check keys defined on aobj plus fallback keys not overridden on aobj */
+                        for (int pass = 0; pass < 2; pass++) {
+                            cJSON *src = (pass == 0) ? aobj : fb;
+                            if (!src || !cJSON_IsObject(src) || (pass == 1 && src == aobj)) continue;
+                            cJSON *kitem = NULL;
+                            cJSON_ArrayForEach(kitem, src) {
+                                if (!kitem->string || !cJSON_IsObject(kitem)) continue;
+                                if (strcmp(kitem->string, "screen_buttons") == 0 ||
+                                    strcmp(kitem->string, "favorites") == 0) continue;
+                                if (pass == 1 && aobj && cJSON_GetObjectItemCaseSensitive(aobj, kitem->string)) continue;
+                                cJSON *jcfm = cJSON_GetObjectItemCaseSensitive(kitem, "confirm");
+                                if (!jcfm || !cJSON_IsTrue(jcfm)) continue;
+                                uint16_t code = rf_button_name_to_code(kitem->string);
+                                if (!code) continue;
+                                int off = 1 + ck_in_pkt * 12;
+                                strncpy((char *)&ckp[off], ctxs[ci], 9);
+                                ckp[off + 10] = (uint8_t)(code & 0xFF);
+                                ckp[off + 11] = (uint8_t)((code >> 8) & 0xFF);
+                                ck_in_pkt++;
+                                if (ck_in_pkt == 2) {
+                                    ckp[0] = 2;
+                                    rf_build_frame(&f, target_slot, RF_MSG_CONFIRM_KEY, ++g_tx_seq,
+                                                   RF_FLAG_ACK_REQ, ckp, 25);
+                                    push_queue_add(&queue[t], &f);
+                                    memset(ckp, 0, sizeof(ckp));
+                                    ck_in_pkt = 0;
+                                }
+                            }
+                        }
+                    }
+                    if (ck_in_pkt > 0) {
+                        ckp[0] = (uint8_t)ck_in_pkt;
+                        rf_build_frame(&f, target_slot, RF_MSG_CONFIRM_KEY, ++g_tx_seq,
+                                       RF_FLAG_ACK_REQ, ckp, 25);
+                        push_queue_add(&queue[t], &f);
+                    }
+                }
+                pthread_mutex_unlock(&g_map_lock);
+            }
         }
     }
 
@@ -962,8 +1069,23 @@ static void *config_push_once(void *arg) {
                 if (!jpn) jpn = cJSON_GetObjectItem(sroot, "screen_nav_mode");
                 int physical_nav = (jpn && (cJSON_IsTrue(jpn) || (cJSON_IsNumber(jpn) && jpn->valueint != 0))) ? 1 : 0;
                 if (physical_nav) layout = rf_layout_id("list");
+                int font_size = RF_FONT_NORMAL;
+                cJSON *jfs = cJSON_GetObjectItem(sroot, "fontSize");
+                if (!jfs) jfs = cJSON_GetObjectItem(sroot, "font_size");
+                if (jfs) {
+                    if (cJSON_IsNumber(jfs)) {
+                        font_size = jfs->valueint;
+                    } else if (cJSON_IsString(jfs)) {
+                        if (strcasecmp(jfs->valuestring, "large") == 0) font_size = RF_FONT_LARGE;
+                        else if (strcasecmp(jfs->valuestring, "xlarge") == 0 || strcasecmp(jfs->valuestring, "extra-large") == 0) font_size = RF_FONT_XLARGE;
+                    }
+                }
+                if (font_size < RF_FONT_NORMAL || font_size > RF_FONT_XLARGE) font_size = RF_FONT_NORMAL;
+                int numpad_enabled = 1;
+                cJSON *jnp = cJSON_GetObjectItem(sroot, "numpadEnabled");
+                if (jnp && (cJSON_IsFalse(jnp) || (cJSON_IsNumber(jnp) && jnp->valueint == 0))) numpad_enabled = 0;
                 cJSON_Delete(sroot);
-                rf_build_settings_push(&f, target_slot, bright, timeout, touch, gyro, nav_key, nav_mode, confirm_act, touch_sens, remote_mode, btn_backlight, night_start, night_end, usbeth, no_screen, cap_buttons, power_debug, language, theme, layout, physical_nav);
+                rf_build_settings_push_ex(&f, target_slot, bright, timeout, touch, gyro, nav_key, nav_mode, confirm_act, touch_sens, remote_mode, btn_backlight, night_start, night_end, usbeth, no_screen, cap_buttons, power_debug, language, theme, layout, physical_nav, font_size, numpad_enabled);
                 push_queue_add(&queue[t], &f);
             }
         }
@@ -991,7 +1113,7 @@ static void *config_push_once(void *arg) {
         printf("[+] Config v%d delivered to slot %d (%d device commands)\n", config_ver, target_slot, sent);
 
         /* 8b. Wirelessly sync custom icons to the remote over RF if needed */
-        uint16_t synced_ids[32];
+        uint16_t synced_ids[64];
         int synced_count = 0;
 
         for (int i = 0; i < act_count; i++) {
@@ -1001,7 +1123,7 @@ static void *config_push_once(void *arg) {
                     if (synced_ids[p] == acts[i].icon_id) { already = true; break; }
                 }
                 if (!already) {
-                    if (synced_count < 32) synced_ids[synced_count++] = acts[i].icon_id;
+                    if (synced_count < 64) synced_ids[synced_count++] = acts[i].icon_id;
                     custom_icon_registry_sync_remote(target_slot, acts[i].icon_id, acts[i].icon_name);
                 }
             }
@@ -1013,7 +1135,7 @@ static void *config_push_once(void *arg) {
                     if (synced_ids[p] == devs[i].icon_id) { already = true; break; }
                 }
                 if (!already) {
-                    if (synced_count < 32) synced_ids[synced_count++] = devs[i].icon_id;
+                    if (synced_count < 64) synced_ids[synced_count++] = devs[i].icon_id;
                     custom_icon_registry_sync_remote(target_slot, devs[i].icon_id, devs[i].icon_name);
                 }
             }
@@ -1025,7 +1147,7 @@ static void *config_push_once(void *arg) {
                 if (synced_ids[p] == btn_custom[t][i].id) { already = true; break; }
             }
             if (!already) {
-                if (synced_count < 32) synced_ids[synced_count++] = btn_custom[t][i].id;
+                if (synced_count < 64) synced_ids[synced_count++] = btn_custom[t][i].id;
                 custom_icon_registry_sync_remote(target_slot, btn_custom[t][i].id, btn_custom[t][i].name);
             }
         }

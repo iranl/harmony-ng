@@ -419,7 +419,62 @@ static void test_sleep_menu_fallback_room(void) {
     cJSON_Delete(a);
 }
 
+static void test_visual_improvements(void) {
+    printf("Visual improvements: screen_buttons widths/flags, favorites gating, RF_MAX_DEVICES=32\n");
+    cJSON *a = acts("{\"10\":{"
+                    "\"numpadDevice\":\"7\","
+                    "\"favoritesEnabled\":true,"
+                    "\"favoritesIconOnly\":true,"
+                    "\"screen_buttons\":["
+                    "{\"label\":\"Netflix\",\"icon\":\"app\",\"width\":50,\"iconOnly\":true,\"confirm\":true},"
+                    "{\"label\":\"Guide\",\"width\":33},"
+                    "{\"label\":\"Menu\",\"width\":100}"
+                    "],"
+                    "\"favorites\":["
+                    "{\"label\":\"CNN\",\"icon\":\"cnn\",\"confirm\":true},"
+                    "{\"label\":\"ESPN\"}"
+                    "]},"
+                    "\"20\":{"
+                    "\"favoritesEnabled\":false,"
+                    "\"favorites\":[{\"label\":\"Hidden\"}]"
+                    "}}");
+    int n_nofav = rf_build_button_list_opts(a, g_out, RF_BUTTON_LIST_MAX, 0, 0, 0, NULL, 0);
+    int sbtns = 0, favs = 0;
+    for (int i = 0; i < n_nofav; i++) {
+        if (g_out[i].ctype == RF_CTYPE_SCREEN_BTN) sbtns++;
+        if (g_out[i].ctype == RF_CTYPE_FAVORITE) favs++;
+    }
+    CHECK(sbtns == 3 && favs == 0, "favorites_cap=0 suppresses RF_CTYPE_FAVORITE entries");
+    CHECK(g_out[1].ctype == RF_CTYPE_SCREEN_BTN && g_out[1].width == RF_BTN_WIDTH_HALF &&
+          g_out[1].icon_only == 1 && g_out[1].confirm == 1,
+          "screen button 0 carries width=50(HALF), icon_only=1, confirm=1");
+    CHECK(g_out[2].width == RF_BTN_WIDTH_THIRD && g_out[3].width == RF_BTN_WIDTH_FULL,
+          "widths 33(THIRD) and 100(FULL) decoded accurately");
+
+    int n_fav = rf_build_button_list_opts(a, g_out, RF_BUTTON_LIST_MAX, 0, 0, 1, NULL, 0);
+    favs = 0;
+    const rf_button_entry_t *f0 = NULL, *f1 = NULL;
+    for (int i = 0; i < n_fav; i++) {
+        if (g_out[i].ctype == RF_CTYPE_FAVORITE) {
+            if (favs == 0) f0 = &g_out[i];
+            else if (favs == 1) f1 = &g_out[i];
+            favs++;
+        }
+    }
+    CHECK(favs == 2, "favorites_cap=1 emits favorites only for activities with favoritesEnabled=true (%d)", favs);
+    CHECK(f0 && strcmp(f0->ctx, "10") == 0 && strcmp(f0->label, "CNN") == 0 &&
+          f0->width == RF_BTN_WIDTH_THIRD && f0->icon_only == 1 && f0->confirm == 1,
+          "favorite 0 carries CTYPE_FAVORITE, THIRD width, iconOnly and confirm");
+    CHECK(f1 && strcmp(f1->label, "ESPN") == 0 && f1->icon_only == 1 && f1->confirm == 0,
+          "activity favoritesIconOnly applies across favorites without explicit confirm");
+    CHECK(RF_MAX_DEVICES == 32, "RF_MAX_DEVICES raised to 32");
+    CHECK(rf_button_name_to_code("Number5") == 0x22 && rf_button_name_to_code("Ha1") == 0x0FF2,
+          "rf_button_name_to_code maps Number5 and Ha1 OK button");
+    cJSON_Delete(a);
+}
+
 int main(void) {
+    test_visual_improvements();
     test_help_keys();
     test_sleep_menu();
     test_sleep_menu_fallback();

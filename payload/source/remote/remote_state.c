@@ -29,6 +29,7 @@ bool g_initial_sync_received = false;
 
 int g_selected_device_cmd = 0;
 int g_numpad_sel = 0;
+int g_fav_sel = 0;
 rf_activity_t g_rf_activities[MAX_RF_ACTIVITIES];
 int g_rf_activity_count = 0;
 rf_device_t g_rf_devices[MAX_RF_DEVICES];
@@ -123,10 +124,17 @@ int g_brightness_val = 2; /* 1..5 */
 bool g_confirm_activity = true;
 int g_home_layout = HOME_LAYOUT_THEME;
 int g_activity_order = ACTIVITY_ORDER_YOURS;
+int g_font_size = RF_FONT_NORMAL;
+bool g_numpad_enabled = true;
+rf_confirm_key_t g_confirm_keys[MAX_CONFIRM_KEYS];
+int g_confirm_key_count = 0;
 int g_confirm_pending_idx = -1;
 uint64_t g_confirm_pending_deadline_ms = 0;
 int g_confirm_pending_rf_code = 0;
 uint64_t g_confirm_pending_rf_deadline_ms = 0;
+uint8_t g_confirm_pending_btn_ctype = 0;
+int g_confirm_pending_btn_idx = -1;
+uint64_t g_confirm_pending_btn_deadline_ms = 0;
 bool g_settings_dirty = false;
 
 remote_battery_info_t g_battery_info = { 100, 0, 4100, "battery" };
@@ -274,33 +282,61 @@ bool has_configured_activities(void) {
     return false;
 }
 
-int get_active_dev_cmd_count(void) {
+static const rf_activity_t *active_rf_act(void) {
+    if (!g_active_activity_id[0] || strcmp(g_active_activity_id, "-1") == 0) return NULL;
+    for (int i = 0; i < g_rf_activity_count; i++) {
+        if (strcmp(g_rf_activities[i].id, g_active_activity_id) == 0) return &g_rf_activities[i];
+    }
+    return NULL;
+}
+
+bool rf_key_requires_confirm(uint16_t rf_code) {
+    if (!rf_code) return false;
+    const char *ctx = (g_active_activity_id[0]) ? g_active_activity_id : "-1";
+    for (int i = 0; i < g_confirm_key_count; i++) {
+        if (g_confirm_keys[i].code == rf_code && strcmp(g_confirm_keys[i].ctx, ctx) == 0) return true;
+    }
+    return false;
+}
+
+bool activity_numpad_enabled(void) {
+    if (!g_numpad_enabled || !g_active_activity_id[0] || strcmp(g_active_activity_id, "-1") == 0) return false;
+    const rf_activity_t *a = active_rf_act();
+    return !(a && (a->ui_flags & RF_ACT_FLAG_NUMPAD_DISABLED));
+}
+
+bool activity_favorites_enabled(void) {
+    const rf_activity_t *a = active_rf_act();
+    if (!a) return false;
+    return (a->ui_flags & RF_ACT_FLAG_FAVORITES_ENABLED) != 0 && get_active_btn_count(RF_CTYPE_FAVORITE) > 0;
+}
+
+bool activity_favorites_icon_only(void) {
+    const rf_activity_t *a = active_rf_act();
+    return a && (a->ui_flags & RF_ACT_FLAG_FAVORITES_ICON_ONLY) != 0;
+}
+
+int get_active_btn_count(uint8_t ctype) {
     if (!g_has_hub_config || g_rf_button_count == 0) {
         return 0;
     }
     const char *target_ctx = g_active_activity_id;
     int count = 0;
     for (int i = 0; i < g_rf_button_count; i++) {
-        if (g_rf_buttons[i].context_type != 0x01) {
-            continue;
-        }
-        if (strcmp(g_rf_buttons[i].context_id, target_ctx) == 0) {
-            count++;
-        }
+        if (g_rf_buttons[i].context_type != ctype) continue;
+        if (strcmp(g_rf_buttons[i].context_id, target_ctx) == 0) count++;
     }
     return count;
 }
 
-int get_active_dev_cmd_item(int filtered_idx, char *out_label, size_t label_len, uint8_t *out_btn_index, uint8_t *out_atype, char *out_icon, size_t icon_len, uint16_t *out_icon_id) {
+int get_active_btn_item(uint8_t ctype, int filtered_idx, char *out_label, size_t label_len, uint8_t *out_btn_index, uint8_t *out_atype, char *out_icon, size_t icon_len, uint16_t *out_icon_id, uint8_t *out_width, uint8_t *out_icon_only, uint8_t *out_confirm) {
     if (!g_has_hub_config || g_rf_button_count == 0) {
         return -1;
     }
     const char *target_ctx = g_active_activity_id;
     int cur = 0;
     for (int i = 0; i < g_rf_button_count; i++) {
-        if (g_rf_buttons[i].context_type != 0x01) {
-            continue;
-        }
+        if (g_rf_buttons[i].context_type != ctype) continue;
         if (strcmp(g_rf_buttons[i].context_id, target_ctx) == 0) {
             if (cur == filtered_idx) {
                 if (out_label && label_len > 0) {
@@ -314,12 +350,23 @@ int get_active_dev_cmd_item(int filtered_idx, char *out_label, size_t label_len,
                     out_icon[icon_len - 1] = '\0';
                 }
                 if (out_icon_id) *out_icon_id = g_rf_buttons[i].icon_id;
+                if (out_width) *out_width = g_rf_buttons[i].width;
+                if (out_icon_only) *out_icon_only = g_rf_buttons[i].icon_only;
+                if (out_confirm) *out_confirm = g_rf_buttons[i].confirm;
                 return 0;
             }
             cur++;
         }
     }
     return -1;
+}
+
+int get_active_dev_cmd_count(void) {
+    return get_active_btn_count(RF_CTYPE_SCREEN_BTN);
+}
+
+int get_active_dev_cmd_item(int filtered_idx, char *out_label, size_t label_len, uint8_t *out_btn_index, uint8_t *out_atype, char *out_icon, size_t icon_len, uint16_t *out_icon_id) {
+    return get_active_btn_item(RF_CTYPE_SCREEN_BTN, filtered_idx, out_label, label_len, out_btn_index, out_atype, out_icon, icon_len, out_icon_id, NULL, NULL, NULL);
 }
 
 bool remote_log_rotate(const char *path, long max_bytes) {

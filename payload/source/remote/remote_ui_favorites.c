@@ -1,0 +1,152 @@
+/* Customizable Favorites grid (3 horizontal x 4 vertical visible, scrollable when >12).
+ * Mirrors Numpad grid proportions while showing larger icons with optional names (or icon-only),
+ * supports physical rocker + Ha1 OK button navigation and per-button confirm. */
+#include "remote_ui.h"
+#include "remote_ui_scroll.h"
+#include "remote_fb.h"
+#include "remote_config.h"
+
+#include <stdio.h>
+#include <string.h>
+
+#define FAV_COLS       3
+#define FAV_VIS_ROWS   4
+#define FAV_X          8
+#define FAV_Y          66
+#define FAV_GAP        6
+#define FAV_CELL_H     57
+#define FAV_ROW_PITCH  (FAV_CELL_H + FAV_GAP)
+#define FAV_VIEW_H     (FAV_VIS_ROWS * FAV_ROW_PITCH - FAV_GAP)
+
+static char s_fav_activity[sizeof(g_active_activity_id)];
+
+static bool activity_running(void) {
+    return g_active_activity_id[0] && strcmp(g_active_activity_id, "-1") != 0;
+}
+
+bool favorites_open(void) {
+    if (!activity_running() || !activity_favorites_enabled()) return false;
+    snprintf(s_fav_activity, sizeof(s_fav_activity), "%s", g_active_activity_id);
+    g_current_view = VIEW_FAVORITES;
+    int n = get_active_btn_count(RF_CTYPE_FAVORITE);
+    if (g_fav_sel < 0 || g_fav_sel >= n) g_fav_sel = 0;
+    return true;
+}
+
+bool favorites_is_for(const char *act_id) {
+    return act_id && act_id[0] && strcmp(act_id, s_fav_activity) == 0;
+}
+
+static int fav_cell_w(int count) {
+    int avail_w = (count > FAV_COLS * FAV_VIS_ROWS) ? (FB_WIDTH - 20) : (FB_WIDTH - 2 * FAV_X);
+    return (avail_w - (FAV_COLS - 1) * FAV_GAP) / FAV_COLS;
+}
+
+static void fav_cell_rect(int n, int count, int *x, int *y, int *w, int *h) {
+    int cw = fav_cell_w(count);
+    *x = FAV_X + (n % FAV_COLS) * (cw + FAV_GAP);
+    *y = FAV_Y + (n / FAV_COLS) * FAV_ROW_PITCH;
+    *w = cw;
+    *h = FAV_CELL_H;
+}
+
+void favorites_item_y(int idx, int *top_rel, int *bot_rel, int *total_h) {
+    int n = get_active_btn_count(RF_CTYPE_FAVORITE);
+    int rows = (n + FAV_COLS - 1) / FAV_COLS;
+    if (total_h) *total_h = rows > 0 ? (rows * FAV_ROW_PITCH - FAV_GAP) : 0;
+    int r = (idx >= 0 ? idx : 0) / FAV_COLS;
+    if (top_rel) *top_rel = r * FAV_ROW_PITCH;
+    if (bot_rel) *bot_rel = r * FAV_ROW_PITCH + FAV_CELL_H;
+}
+
+int favorites_item_at(int x, int y, int scroll) {
+    int n = get_active_btn_count(RF_CTYPE_FAVORITE);
+    if (y < FAV_Y || y >= FAV_Y + FAV_VIEW_H + 6) return -1;
+    for (int i = 0; i < n; i++) {
+        int cx, cy, cw, ch;
+        fav_cell_rect(i, n, &cx, &cy, &cw, &ch);
+        int sy = cy - scroll;
+        if (x >= cx && x < cx + cw && y >= sy && y < sy + ch) return i;
+    }
+    return -1;
+}
+
+void favorites_press(int n) {
+    int count = get_active_btn_count(RF_CTYPE_FAVORITE);
+    if (n < 0 || n >= count || !activity_running()) return;
+    g_fav_sel = n;
+    execute_confirmable_btn(RF_CTYPE_FAVORITE, n);
+}
+
+void render_favorites_screen(void) {
+    fb_draw_text_aa(14, SETTINGS_HEADING_Y, tr(STR_FAVORITES), RGB_CYAN, &g_font_title);
+    int total = get_active_btn_count(RF_CTYPE_FAVORITE);
+    if (total <= 0) {
+        fb_draw_text_aa(14, FAV_Y + 20, tr(STR_NO_COMMANDS), RGB_WHITE, &g_font_title);
+        return;
+    }
+
+    int scroll = list_scroll_offset();
+    bool show_sel = g_physical_nav_enabled || !g_touch_enabled;
+    bool page_icon_only = activity_favorites_icon_only();
+    uint64_t now = get_monotonic_ms();
+
+    fb_clip_rows(FAV_Y, FAV_Y + FAV_VIEW_H + 6);
+    for (int i = 0; i < total; i++) {
+        int cx, cy, cw, ch;
+        fav_cell_rect(i, total, &cx, &cy, &cw, &ch);
+        int y = cy - scroll;
+        if (y + ch <= FAV_Y || y >= FAV_Y + FAV_VIEW_H + 6) continue;
+
+        char label[32] = {0}, icon_key[24] = {0};
+        uint8_t bidx = 0, atype = 1, icon_only = 0, confirm = 0;
+        uint16_t icon_id = 0;
+        get_active_btn_item(RF_CTYPE_FAVORITE, i, label, sizeof(label), &bidx, &atype,
+                            icon_key, sizeof(icon_key), &icon_id, NULL, &icon_only, &confirm);
+        (void)bidx; (void)atype; (void)confirm;
+
+        bool confirming = (g_confirm_pending_btn_ctype == RF_CTYPE_FAVORITE &&
+                           g_confirm_pending_btn_idx == i &&
+                           now < g_confirm_pending_btn_deadline_ms);
+        bool sel = (i == g_fav_sel && show_sel);
+        uint16_t bg = confirming ? g_theme.pal.warning_bg : (sel ? RGB_CARD_SEL : RGB_CARD);
+        uint16_t border = confirming ? RGB_YELLOW : (sel ? RGB_TEAL : g_theme.pal.outline);
+
+        fb_fill_rect(cx, y, cw, ch, bg);
+        fb_draw_rect(cx, y, cw, ch, border);
+
+        char icon_path[128] = {0};
+        bool has_icon = resolve_button_icon_id(icon_id, icon_path, sizeof(icon_path)) ||
+                        resolve_button_icon(icon_key, label, icon_path, sizeof(icon_path));
+
+        const char *disp = confirming ? tr(STR_CONFIRM_QUESTION) : label;
+        bool hide_text = !confirming && (page_icon_only || icon_only) && has_icon;
+
+        if (hide_text) {
+            int sz = 36;
+            if (blit_png_file(cx + (cw - sz) / 2, y + (ch - sz) / 2, sz, sz, icon_path)) {
+                continue;
+            }
+        }
+
+        const font_aa_t *f = &g_font_main;
+        char fit[32];
+        fb_fit_text_aa(fit, sizeof(fit), disp, f, cw - 6);
+        int tw = fb_text_width_aa(fit, f);
+
+        if (has_icon && !confirming) {
+            int max_isz = ch - 8 - f->height;
+            int isz = max_isz > 28 ? 28 : (max_isz < 18 ? 18 : max_isz);
+            if (blit_png_file(cx + (cw - isz) / 2, y + 4, isz, isz, icon_path)) {
+                fb_draw_text_aa(cx + (cw - tw) / 2, y + ch - f->height - 4, fit,
+                                sel ? RGB_WHITE : RGB_CYAN, f);
+                continue;
+            }
+        }
+
+        fb_draw_text_aa(cx + (cw - tw) / 2, y + (ch - f->height) / 2, fit,
+                        confirming ? RGB_YELLOW : (sel ? RGB_WHITE : RGB_WHITE), f);
+    }
+    fb_clip_reset();
+    render_list_scrollbar();
+}

@@ -58,7 +58,14 @@ export class HarmonyClientSystemRemotes extends HarmonyClientActivitiesDevices {
     return this.postJson(`/api/rf-mapping-save?slot=${slot}`, data);
   }
 
-  async copyRFMapping(fromSlot, toSlot) {
+  async copyRFMapping(fromSlot, toSlot, opts = null) {
+    if (opts && typeof opts === 'object') {
+      return this.postJson(`/api/rf-mapping-copy?from=${fromSlot}&to=${toSlot}`, {
+        from: fromSlot,
+        to: toSlot,
+        ...opts,
+      });
+    }
     return this.request(`/api/rf-mapping-copy?from=${fromSlot}&to=${toSlot}`, { method: 'POST' });
   }
 

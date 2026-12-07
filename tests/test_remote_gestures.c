@@ -292,11 +292,20 @@ int main(void) {
     gestures_open();
     drain(kf, 16);
     touch(PAD_X, PAD_Y, PAD_X, PAD_Y - 90);
+    CHECK(drain(kf, 16) == 0 && g_is_switching_activity && strcmp(g_switching_target_id, "40002") == 0,
+          "touch-only confirm_activity does not block unflagged gesture trigger");
+    g_is_switching_activity = false;
+    g_confirm_key_count = 1;
+    g_confirm_keys[0].code = 0x0FF6;
+    snprintf(g_confirm_keys[0].ctx, sizeof(g_confirm_keys[0].ctx), "%s", "40001");
+    gestures_open();
+    touch(PAD_X, PAD_Y, PAD_X, PAD_Y - 90);
     CHECK(drain(kf, 16) == 0 && g_confirm_pending_rf_code == 0x0FF6 && !g_is_switching_activity && g_held_rf_code == 0,
-          "a swipe bound to an activity asks to confirm and sends no key");
+          "a flagged swipe bound to an activity asks to confirm and sends no key");
     touch(PAD_X, PAD_Y, PAD_X, PAD_Y - 90);
     CHECK(drain(kf, 16) == 0 && g_is_switching_activity && strcmp(g_switching_target_id, "40002") == 0,
           "a second swipe starts the switch");
+    g_confirm_key_count = 0;
     g_is_switching_activity = false;
     g_confirm_activity = false;
     gestures_open();

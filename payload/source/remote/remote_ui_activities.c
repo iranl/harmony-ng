@@ -16,15 +16,17 @@ bool remote_view_follows_hub(void) {
     /* "Not paired" is left too, as before: an activity from the Hub means the remote is paired
        and that page is out of date (shown when the chip's pairing reply was missed at start) */
     return g_current_view == VIEW_ACTIVITIES || g_current_view == VIEW_DEVICES ||
-           g_current_view == VIEW_NUMPAD || g_current_view == VIEW_GESTURES || g_current_view == VIEW_NOT_PAIRED;
+           g_current_view == VIEW_NUMPAD || g_current_view == VIEW_FAVORITES ||
+           g_current_view == VIEW_GESTURES || g_current_view == VIEW_NOT_PAIRED;
 }
 
-/* The number pad and the gesture screen stay up while their activity runs: a wake or a query reply
- * that reports the same activity must not close them. A switch to another activity ends on that
- * activity's screen, as a switch from any other view does. */
+/* The number pad, favorites grid and gesture screen stay up while their activity runs: a wake or
+ * a query reply that reports the same activity must not close them. A switch to another activity
+ * ends on that activity's screen, as a switch from any other view does. */
 static void show_activity_screen(const char *act_id) {
     bool running = act_id && act_id[0] && strcmp(act_id, "-1") != 0;
-    if (running && g_current_view == VIEW_NUMPAD && numpad_is_for(act_id)) return;
+    if (running && g_current_view == VIEW_NUMPAD && numpad_is_for(act_id) && activity_numpad_enabled()) return;
+    if (running && g_current_view == VIEW_FAVORITES && favorites_is_for(act_id) && activity_favorites_enabled()) return;
     if (running && g_current_view == VIEW_GESTURES && gestures_is_for(act_id)) return;
     g_current_view = running ? VIEW_DEVICES : VIEW_ACTIVITIES;
 }

@@ -17,10 +17,13 @@ typedef struct {
     char ctx[12];        /* activity of an on-screen button ("-1" = idle), a trigger's target, or
                             the activity a Help key belongs to */
     char label[16];
-    uint8_t ctype;       /* 0x01 on-screen button, 0x00 hard key */
+    uint8_t ctype;       /* 0x01 on-screen button, 0x00 hard key, 0x02 favorite grid button */
     uint8_t atype;       /* 0x01 device command, 0x02 activity start, 0x03 activity stop, 0x04 Help */
-    uint8_t idx;         /* position in the activity's on-screen list or hard-key map */
-    char icon[64];       /* an on-screen button's icon name ("bulb.png"), "" for none */
+    uint8_t idx;         /* position in the activity's on-screen/favorite list or hard-key map */
+    uint8_t width;       /* RF_BTN_WIDTH_FULL / _HALF / _THIRD (screen_buttons only) */
+    uint8_t icon_only;   /* 1 = hide label when icon present */
+    uint8_t confirm;     /* 1 = require second press within 4s */
+    char icon[64];       /* an on-screen / favorite button's icon name ("bulb.png"), "" for none */
 } rf_button_entry_t;
 
 /*
@@ -85,6 +88,8 @@ static inline int rf_sleep_binding_minutes(const cJSON *b) {
  * activity. Without act_ids it keeps the layout's own context, as rf_build_button_list() does. */
 int rf_build_button_list_ex(const cJSON *map, rf_button_entry_t *out, int max, int help_keys, int sleep_menu,
                             const char *const *act_ids, int n_act_ids);
+int rf_build_button_list_opts(const cJSON *map, rf_button_entry_t *out, int max, int help_keys, int sleep_menu,
+                              int favorites_cap, const char *const *act_ids, int n_act_ids);
 
 /*
  * Resolves the command list pushed as RF_MSG_DEVICE_CMD_CHUNK for dev_id: returns

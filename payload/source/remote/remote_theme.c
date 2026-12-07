@@ -16,8 +16,95 @@ static const theme_palette_t CLASSIC_PALETTE = CLASSIC_PALETTE_INIT;
 
 theme_t g_theme = {
     .name = "classic", .label = "Classic", .pal = CLASSIC_PALETTE_INIT,
-    .font_main = &g_font_main_classic, .font_title = &g_font_title_classic, .line_art = { 245, 245, 250 },
+    .font_main = &g_font_main_classic, .font_title = &g_font_title_classic,
+    .font_main_base = &g_font_main_classic, .font_title_base = &g_font_title_classic,
+    .line_art = { 245, 245, 250 },
 };
+
+static font_aa_t *s_scaled_main = NULL;
+static font_aa_t *s_scaled_title = NULL;
+
+static font_aa_t *scale_font_aa(const font_aa_t *src, int num, int den) {
+    if (!src || num <= den || den <= 0) return NULL;
+    size_t total_px = 0;
+    for (int i = 0; i < 95; i++) {
+        const glyph_aa_t *sg = &src->glyphs[i];
+        int dw = sg->w ? (sg->w * num + den - 1) / den : 0;
+        int dh = sg->h ? (sg->h * num + den - 1) / den : 0;
+        if (total_px + (size_t)dw * (size_t)dh > 65000u) continue;
+        total_px += (size_t)dw * (size_t)dh;
+    }
+    font_aa_t *dst = malloc(sizeof(font_aa_t) + 95 * sizeof(glyph_aa_t) + (total_px ? total_px : 1));
+    if (!dst) return NULL;
+    glyph_aa_t *dg = (glyph_aa_t *)(dst + 1);
+    uint8_t *alpha = (uint8_t *)(dg + 95);
+    size_t off = 0;
+    for (int i = 0; i < 95; i++) {
+        const glyph_aa_t *sg = &src->glyphs[i];
+        int dw = sg->w ? (sg->w * num + den - 1) / den : 0;
+        int dh = sg->h ? (sg->h * num + den - 1) / den : 0;
+        dg[i].ox = (int8_t)((sg->ox * num) / den);
+        dg[i].oy = (int8_t)((sg->oy * num) / den);
+        dg[i].adv = (uint8_t)((sg->adv * num + den / 2) / den);
+        if (!dw || !dh || off + (size_t)dw * (size_t)dh > total_px) {
+            dg[i].w = 0;
+            dg[i].h = 0;
+            dg[i].offset = (uint16_t)off;
+            continue;
+        }
+        dg[i].w = (uint8_t)dw;
+        dg[i].h = (uint8_t)dh;
+        dg[i].offset = (uint16_t)off;
+        const uint8_t *sa = src->alpha_data + sg->offset;
+        uint8_t *da = alpha + off;
+        for (int y = 0; y < dh; y++) {
+            float fy = ((y + 0.5f) * sg->h) / (float)dh - 0.5f;
+            int y0 = (int)fy;
+            if (fy < 0) y0 = 0;
+            int y1 = y0 + 1 < sg->h ? y0 + 1 : sg->h - 1;
+            float wy = fy - y0;
+            if (wy < 0) wy = 0;
+            for (int x = 0; x < dw; x++) {
+                float fx = ((x + 0.5f) * sg->w) / (float)dw - 0.5f;
+                int x0 = (int)fx;
+                if (fx < 0) x0 = 0;
+                int x1 = x0 + 1 < sg->w ? x0 + 1 : sg->w - 1;
+                float wx = fx - x0;
+                if (wx < 0) wx = 0;
+                float a00 = sa[y0 * sg->w + x0];
+                float a10 = sa[y0 * sg->w + x1];
+                float a01 = sa[y1 * sg->w + x0];
+                float a11 = sa[y1 * sg->w + x1];
+                float val = a00 * (1 - wx) * (1 - wy) + a10 * wx * (1 - wy) +
+                            a01 * (1 - wx) * wy + a11 * wx * wy;
+                int iv = (int)(val + 0.5f);
+                da[y * dw + x] = (uint8_t)(iv < 0 ? 0 : (iv > 255 ? 255 : iv));
+            }
+        }
+        off += (size_t)dw * (size_t)dh;
+    }
+    dst->height = (uint8_t)((src->height * num + den - 1) / den);
+    dst->ascent = (uint8_t)((src->ascent * num + den - 1) / den);
+    dst->glyphs = dg;
+    dst->alpha_data = alpha;
+    return dst;
+}
+
+void theme_apply_font_size(int font_size) {
+    if (!g_theme.font_main_base) g_theme.font_main_base = &g_font_main_classic;
+    if (!g_theme.font_title_base) g_theme.font_title_base = &g_font_title_classic;
+    free(s_scaled_main); s_scaled_main = NULL;
+    free(s_scaled_title); s_scaled_title = NULL;
+    if (font_size == RF_FONT_LARGE) {
+        s_scaled_main = scale_font_aa(g_theme.font_main_base, 5, 4);
+        s_scaled_title = scale_font_aa(g_theme.font_title_base, 5, 4);
+    } else if (font_size == RF_FONT_XLARGE) {
+        s_scaled_main = scale_font_aa(g_theme.font_main_base, 7, 5);
+        s_scaled_title = scale_font_aa(g_theme.font_title_base, 7, 5);
+    }
+    g_theme.font_main = s_scaled_main ? s_scaled_main : g_theme.font_main_base;
+    g_theme.font_title = s_scaled_title ? s_scaled_title : g_theme.font_title_base;
+}
 
 static const struct { const char *name; size_t offset; } PALETTE_ROLES[] = {
 #define ROLE(r) { #r, offsetof(theme_palette_t, r) }
@@ -111,7 +198,8 @@ static bool parse_colour(const char *s, uint16_t *out) {
 }
 
 void theme_load(const char *name) {
-    const font_aa_t *main_font = g_theme.font_main, *title_font = g_theme.font_title;
+    const font_aa_t *main_font = g_theme.font_main_base ? g_theme.font_main_base : &g_font_main_classic;
+    const font_aa_t *title_font = g_theme.font_title_base ? g_theme.font_title_base : &g_font_title_classic;
     snprintf(g_theme.name, sizeof(g_theme.name), "classic");
     snprintf(g_theme.label, sizeof(g_theme.label), "Classic");
     g_theme.dir[0] = '\0';
@@ -119,6 +207,8 @@ void theme_load(const char *name) {
     g_theme.layout = THEME_LAYOUT_LIST;
     g_theme.wallpaper[0] = '\0';
     g_theme.line_art[0] = 245; g_theme.line_art[1] = 245; g_theme.line_art[2] = 250;
+    g_theme.font_main_base = main_font;
+    g_theme.font_title_base = title_font;
     g_theme.font_main = main_font;
     g_theme.font_title = title_font;
 
@@ -151,8 +241,10 @@ void theme_load(const char *name) {
         g_theme.line_art[0] = (uint8_t)lr; g_theme.line_art[1] = (uint8_t)lg; g_theme.line_art[2] = (uint8_t)lb;
     }
     const cJSON *fonts = cJSON_GetObjectItem(root, "fonts");
-    set_font(&g_theme.font_main, &g_font_main_classic, fonts, "main");
-    set_font(&g_theme.font_title, &g_font_title_classic, fonts, "title");
+    set_font(&g_theme.font_main_base, &g_font_main_classic, fonts, "main");
+    set_font(&g_theme.font_title_base, &g_font_title_classic, fonts, "title");
+    g_theme.font_main = g_theme.font_main_base;
+    g_theme.font_title = g_theme.font_title_base;
     const cJSON *layout = cJSON_GetObjectItem(root, "layout");
     if (cJSON_IsString(layout) && strcmp(layout->valuestring, "grid") == 0) g_theme.layout = THEME_LAYOUT_GRID;
     if (cJSON_IsString(layout) && strcmp(layout->valuestring, "carousel") == 0) g_theme.layout = THEME_LAYOUT_CAROUSEL;
@@ -163,6 +255,7 @@ void theme_load(const char *name) {
         snprintf(g_theme.wallpaper, sizeof(g_theme.wallpaper), "%s/%s", g_theme.dir, wallpaper->valuestring);
     }
     cJSON_Delete(root);
+    theme_apply_font_size(g_font_size);
 }
 
 void theme_next_name(char *out, size_t len) {

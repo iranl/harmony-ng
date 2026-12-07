@@ -347,7 +347,7 @@ int main(int argc, char **argv) {
         int bfd = open("/sys/class/backlight/ap3156_backlight/brightness", O_WRONLY);
         if (bfd >= 0) { write(bfd, "0\n", 2); close(bfd); }
     } else if (!g_touch_enabled) {
-        show_notice("Screen nav moved to bottom buttons", 4000);
+        show_notice(tr(STR_NOTICE_NAV_MOVED), 3000);
     }
 
     init_act_triggers();
@@ -654,6 +654,12 @@ int main(int argc, char **argv) {
         if (g_confirm_pending_rf_code != 0 && now_ms >= g_confirm_pending_rf_deadline_ms) {
             g_confirm_pending_rf_code = 0;
             g_confirm_pending_rf_deadline_ms = 0;
+            g_screen_dirty = true;
+        }
+        if (g_confirm_pending_btn_idx >= 0 && now_ms >= g_confirm_pending_btn_deadline_ms) {
+            g_confirm_pending_btn_ctype = 0;
+            g_confirm_pending_btn_idx = -1;
+            g_confirm_pending_btn_deadline_ms = 0;
             g_screen_dirty = true;
         }
 

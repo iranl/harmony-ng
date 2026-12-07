@@ -387,6 +387,40 @@ export class HarmonyAppEventsActions extends HarmonyAppEventsNav {
     });
     document.getElementById('btnPushConfigToRemote')?.addEventListener('click', () => this.pushConfigToRemote());
     document.getElementById('rfCopySlotMappingBtn')?.addEventListener('click', () => this.copySlotMappings());
+    document.getElementById('rfCopySlotCloseBtn')?.addEventListener('click', () => this.closeCopySlotModal());
+    document.getElementById('rfCopySlotCancelBtn')?.addEventListener('click', () => this.closeCopySlotModal());
+    document.getElementById('rfCopySlotConfirmBtn')?.addEventListener('click', () => this.confirmCopySlotModal());
+    document.getElementById('rfCopySourceSelect')?.addEventListener('change', () => this.updateCopySlotNote());
+    document.getElementById('remoteActNumpadEnabled')?.addEventListener('change', (e) => {
+      const actId = this.remoteSelectedActivityId || '-1';
+      if (!this.remoteMapData.activities) this.remoteMapData.activities = {};
+      if (!this.remoteMapData.activities[actId]) this.remoteMapData.activities[actId] = {};
+      if (e.target.checked) delete this.remoteMapData.activities[actId].numpadDisabled;
+      else this.remoteMapData.activities[actId].numpadDisabled = true;
+      this.updateRemoteButtonStates();
+    });
+    document.getElementById('remoteActNumpadDevice')?.addEventListener('change', (e) => {
+      const actId = this.remoteSelectedActivityId || '-1';
+      if (!this.remoteMapData.activities) this.remoteMapData.activities = {};
+      if (!this.remoteMapData.activities[actId]) this.remoteMapData.activities[actId] = {};
+      if (e.target.value) this.remoteMapData.activities[actId].numpadDevice = e.target.value;
+      else delete this.remoteMapData.activities[actId].numpadDevice;
+    });
+    document.getElementById('remoteFavEnabledChk')?.addEventListener('change', (e) => {
+      const actId = this.remoteSelectedActivityId || '-1';
+      if (!this.remoteMapData.activities) this.remoteMapData.activities = {};
+      if (!this.remoteMapData.activities[actId]) this.remoteMapData.activities[actId] = {};
+      this.remoteMapData.activities[actId].favoritesEnabled = Boolean(e.target.checked);
+      this.renderRemoteFavorites();
+    });
+    document.getElementById('remoteFavIconOnlyChk')?.addEventListener('change', (e) => {
+      const actId = this.remoteSelectedActivityId || '-1';
+      if (!this.remoteMapData.activities) this.remoteMapData.activities = {};
+      if (!this.remoteMapData.activities[actId]) this.remoteMapData.activities[actId] = {};
+      this.remoteMapData.activities[actId].favoritesIconOnly = Boolean(e.target.checked);
+      this.renderRemoteFavorites();
+    });
+    document.getElementById('btnRemoteAddFavorite')?.addEventListener('click', () => this.addRemoteFavorite());
 
     // MQTT Actions
     document.getElementById('mqttSaveBtn')?.addEventListener('click', () => this.saveMqttSettings());

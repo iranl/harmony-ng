@@ -650,7 +650,7 @@ void *api_server_worker(void *arg) {
                         fclose(f);
                     } else {
                         snprintf(res_body, sizeof(res_body),
-                            "{\"slot\":%d,\"brightness\":2,\"timeout\":10,\"touchEnabled\":true,\"touch\":1,\"physicalNavEnabled\":false,\"physical_nav\":0,\"capButtonsEnabled\":true,\"cap_buttons\":1,\"gyroEnabled\":true,\"gyro\":1,\"btnBacklight\":2,\"btn_backlight\":2,\"nightStart\":22,\"night_start\":22,\"nightEnd\":7,\"night_end\":7,\"navToggleKey\":139,\"nav_key\":139,\"navToggleMode\":1,\"nav_mode\":1,\"usbEth\":false,\"usbeth\":0,\"confirmActivity\":true,\"confirm_act\":1,\"touchSensitivity\":2,\"touch_sensitivity\":2,\"remoteMode\":0,\"remote_mode\":0,\"noScreen\":false,\"no_screen\":0,\"debugLogging\":false,\"debug_logging\":0,\"powerDebug\":false,\"power_debug\":0,\"language\":\"en\",\"language_id\":0}",
+                            "{\"slot\":%d,\"brightness\":2,\"timeout\":10,\"touchEnabled\":true,\"touch\":1,\"physicalNavEnabled\":false,\"physical_nav\":0,\"capButtonsEnabled\":true,\"cap_buttons\":1,\"gyroEnabled\":true,\"gyro\":1,\"btnBacklight\":2,\"btn_backlight\":2,\"nightStart\":22,\"night_start\":22,\"nightEnd\":7,\"night_end\":7,\"navToggleKey\":139,\"nav_key\":139,\"navToggleMode\":1,\"nav_mode\":1,\"usbEth\":false,\"usbeth\":0,\"confirmActivity\":true,\"confirm_act\":1,\"touchSensitivity\":2,\"touch_sensitivity\":2,\"remoteMode\":0,\"remote_mode\":0,\"noScreen\":false,\"no_screen\":0,\"debugLogging\":false,\"debug_logging\":0,\"powerDebug\":false,\"power_debug\":0,\"language\":\"en\",\"language_id\":0,\"fontSize\":\"normal\",\"font_size\":0,\"numpadEnabled\":true}",
                             slot);
                     }
                 }
@@ -722,6 +722,21 @@ void *api_server_worker(void *arg) {
                             if (!jpn) jpn = cJSON_GetObjectItem(root, "screen_nav_mode");
                             int physical_nav = (jpn && (cJSON_IsTrue(jpn) || (cJSON_IsNumber(jpn) && jpn->valueint != 0))) ? 1 : 0;
                             if (physical_nav) layout = rf_layout_id("list");
+                            cJSON *jfs = cJSON_GetObjectItem(root, "fontSize");
+                            if (!jfs) jfs = cJSON_GetObjectItem(root, "font_size");
+                            int font_size = RF_FONT_NORMAL;
+                            if (jfs) {
+                                if (cJSON_IsNumber(jfs)) {
+                                    font_size = jfs->valueint;
+                                } else if (cJSON_IsString(jfs)) {
+                                    if (strcasecmp(jfs->valuestring, "large") == 0) font_size = RF_FONT_LARGE;
+                                    else if (strcasecmp(jfs->valuestring, "xlarge") == 0 || strcasecmp(jfs->valuestring, "extra-large") == 0) font_size = RF_FONT_XLARGE;
+                                }
+                            }
+                            if (font_size < RF_FONT_NORMAL || font_size > RF_FONT_XLARGE) font_size = RF_FONT_NORMAL;
+                            const char *font_str = (font_size == RF_FONT_LARGE) ? "large" : (font_size == RF_FONT_XLARGE ? "xlarge" : "normal");
+                            cJSON *jnp = cJSON_GetObjectItem(root, "numpadEnabled");
+                            int numpad_enabled = (jnp && (cJSON_IsFalse(jnp) || (cJSON_IsNumber(jnp) && jnp->valueint == 0))) ? 0 : 1;
 
                             int bright = jb ? jb->valueint : 2;
                             int timeout = jt ? rf_clamp_screen_timeout(jt->valueint) : 10;
@@ -801,6 +816,9 @@ void *api_server_worker(void *arg) {
                             if (layout) cJSON_AddStringToObject(norm, "layout", rf_layout_name((uint8_t)layout));
                             cJSON_AddBoolToObject(norm, "physicalNavEnabled", physical_nav != 0);
                             cJSON_AddNumberToObject(norm, "physical_nav", physical_nav);
+                            cJSON_AddStringToObject(norm, "fontSize", font_str);
+                            cJSON_AddNumberToObject(norm, "font_size", font_size);
+                            cJSON_AddBoolToObject(norm, "numpadEnabled", numpad_enabled != 0);
 
                             char path[64];
                             snprintf(path, sizeof(path), "/data/harmony/remote_slot%d_config.json", slot);
@@ -823,10 +841,11 @@ void *api_server_worker(void *arg) {
                                 free(norm_str);
                             }
 
-                            int push_res = rf_send_settings_push_slot((uint8_t)slot, bright, timeout, touch, gyro, nav_key, nav_mode,
+                            int push_res = rf_send_settings_push_slot_ex((uint8_t)slot, bright, timeout, touch, gyro, nav_key, nav_mode,
                                                        confirm_act, touch_sens, remote_mode,
                                                        btn_backlight, night_start, night_end, usbeth, no_screen,
-                                                       cap_buttons, power_debug, lang_id, theme, layout, physical_nav);
+                                                       cap_buttons, power_debug, lang_id, theme, layout, physical_nav,
+                                                       font_size, numpad_enabled);
                             if (push_res == 0) {
                                 /* Successfully pushed and ACKed by remote: clear pending flag if it was for this slot */
                                 int cur_pending_slot = -1;

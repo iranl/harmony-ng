@@ -5,6 +5,28 @@
 #include <string.h>
 #include <strings.h>
 
+static uint8_t parse_btn_width(const cJSON *b) {
+    const cJSON *jw = cJSON_GetObjectItemCaseSensitive(b, "width");
+    if (cJSON_IsString(jw) && jw->valuestring) {
+        const char *s = jw->valuestring;
+        if (strncmp(s, "50", 2) == 0 || strcasecmp(s, "half") == 0) return RF_BTN_WIDTH_HALF;
+        if (strncmp(s, "33", 2) == 0 || strcasecmp(s, "third") == 0) return RF_BTN_WIDTH_THIRD;
+    } else if (cJSON_IsNumber(jw)) {
+        int v = jw->valueint;
+        if (v >= 40 && v < 80) return RF_BTN_WIDTH_HALF;
+        if (v >= 20 && v < 40) return RF_BTN_WIDTH_THIRD;
+        if (v == 1) return RF_BTN_WIDTH_HALF;
+        if (v == 2) return RF_BTN_WIDTH_THIRD;
+    }
+    return RF_BTN_WIDTH_FULL;
+}
+
+static uint8_t is_bool_true(const cJSON *obj, const char *k1, const char *k2) {
+    const cJSON *v = cJSON_GetObjectItemCaseSensitive(obj, k1);
+    if (!v && k2) v = cJSON_GetObjectItemCaseSensitive(obj, k2);
+    return (v && cJSON_IsTrue(v)) ? 1 : 0;
+}
+
 static void put(rf_button_entry_t *e, const char *ctx, const char *label, uint8_t ctype, uint8_t atype, int idx) {
     memset(e, 0, sizeof(*e));
     snprintf(e->ctx, sizeof(e->ctx), "%s", ctx ? ctx : "-1");
@@ -129,6 +151,11 @@ int rf_build_button_list(const cJSON *map, rf_button_entry_t *out, int max, int 
 
 int rf_build_button_list_ex(const cJSON *map, rf_button_entry_t *out, int max, int help_keys, int sleep_menu,
                             const char *const *act_ids, int n_act_ids) {
+    return rf_build_button_list_opts(map, out, max, help_keys, sleep_menu, 0, act_ids, n_act_ids);
+}
+
+int rf_build_button_list_opts(const cJSON *map, rf_button_entry_t *out, int max, int help_keys, int sleep_menu,
+                              int favorites_cap, const char *const *act_ids, int n_act_ids) {
     if (!out || max <= 0) return 0;
     rf_button_entry_t trig[RF_BUTTON_TRIGGERS_MAX + 1];
     int nt = 0, n = 0;
@@ -151,7 +178,8 @@ int rf_build_button_list_ex(const cJSON *map, rf_button_entry_t *out, int max, i
             const cJSON *b = NULL;
             cJSON_ArrayForEach(b, act) {
                 const char *name = b->string;
-                if (!name || !cJSON_IsObject(b) || strcmp(name, "screen_buttons") == 0) continue;
+                if (!name || !cJSON_IsObject(b) || strcmp(name, "screen_buttons") == 0 ||
+                    strcmp(name, "favorites") == 0) continue;
                 int pos = hidx++;
                 if (strcasecmp(name, "PwrOff") == 0 || strcasecmp(name, "PowerOffActivity") == 0) has_pwroff = 1;
                 if (nt >= RF_BUTTON_TRIGGERS_MAX) continue;
@@ -180,7 +208,8 @@ int rf_build_button_list_ex(const cJSON *map, rf_button_entry_t *out, int max, i
                 const cJSON *b = NULL;
                 cJSON_ArrayForEach(b, act) {
                     const char *name = b->string;
-                    if (!name || !cJSON_IsObject(b) || strcmp(name, "screen_buttons") == 0) continue;
+                    if (!name || !cJSON_IsObject(b) || strcmp(name, "screen_buttons") == 0 ||
+                    strcmp(name, "favorites") == 0) continue;
                     int pos = hidx++;
                     if (!is_sleep_menu(b)) continue;
                     if (act == sleep_fb) {
@@ -215,18 +244,43 @@ int rf_build_button_list_ex(const cJSON *map, rf_button_entry_t *out, int max, i
             if (!cJSON_IsObject(act)) continue;
             const char *ctx = act->string ? act->string : "-1";
             const cJSON *sbtns = cJSON_GetObjectItemCaseSensitive(act, "screen_buttons");
-            if (!cJSON_IsArray(sbtns)) continue;
-            int sidx = 0;
-            const cJSON *b = NULL;
-            cJSON_ArrayForEach(b, sbtns) {
-                if (!cJSON_IsObject(b)) continue;
-                if (n >= max) break;
-                const cJSON *jl = cJSON_GetObjectItemCaseSensitive(b, "label");
-                put(&out[n], ctx, cJSON_IsString(jl) ? jl->valuestring : "Button", 0x01,
-                    sleep_menu && is_sleep_menu(b) ? RF_ATYPE_SLEEP_MENU : 0x01, sidx++);
-                const cJSON *ji = cJSON_GetObjectItemCaseSensitive(b, "icon");
-                if (cJSON_IsString(ji)) snprintf(out[n].icon, sizeof(out[n].icon), "%s", ji->valuestring);
-                n++;
+            if (cJSON_IsArray(sbtns)) {
+                int sidx = 0;
+                const cJSON *b = NULL;
+                cJSON_ArrayForEach(b, sbtns) {
+                    if (!cJSON_IsObject(b)) continue;
+                    if (n >= max) break;
+                    const cJSON *jl = cJSON_GetObjectItemCaseSensitive(b, "label");
+                    put(&out[n], ctx, cJSON_IsString(jl) ? jl->valuestring : "Button", RF_CTYPE_SCREEN_BTN,
+                        sleep_menu && is_sleep_menu(b) ? RF_ATYPE_SLEEP_MENU : 0x01, sidx++);
+                    out[n].width = parse_btn_width(b);
+                    out[n].icon_only = is_bool_true(b, "iconOnly", "icon_only");
+                    out[n].confirm = is_bool_true(b, "confirm", NULL);
+                    const cJSON *ji = cJSON_GetObjectItemCaseSensitive(b, "icon");
+                    if (cJSON_IsString(ji)) snprintf(out[n].icon, sizeof(out[n].icon), "%s", ji->valuestring);
+                    n++;
+                }
+            }
+            if (favorites_cap && is_bool_true(act, "favoritesEnabled", "favorites_enabled")) {
+                int fav_io = is_bool_true(act, "favoritesIconOnly", "favorites_icon_only");
+                const cJSON *favs = cJSON_GetObjectItemCaseSensitive(act, "favorites");
+                if (cJSON_IsArray(favs)) {
+                    int fidx = 0;
+                    const cJSON *b = NULL;
+                    cJSON_ArrayForEach(b, favs) {
+                        if (!cJSON_IsObject(b)) continue;
+                        if (n >= max) break;
+                        const cJSON *jl = cJSON_GetObjectItemCaseSensitive(b, "label");
+                        put(&out[n], ctx, cJSON_IsString(jl) ? jl->valuestring : "Favorite", RF_CTYPE_FAVORITE,
+                            sleep_menu && is_sleep_menu(b) ? RF_ATYPE_SLEEP_MENU : 0x01, fidx++);
+                        out[n].width = RF_BTN_WIDTH_THIRD;
+                        out[n].icon_only = (uint8_t)(fav_io || is_bool_true(b, "iconOnly", "icon_only"));
+                        out[n].confirm = is_bool_true(b, "confirm", NULL);
+                        const cJSON *ji = cJSON_GetObjectItemCaseSensitive(b, "icon");
+                        if (cJSON_IsString(ji)) snprintf(out[n].icon, sizeof(out[n].icon), "%s", ji->valuestring);
+                        n++;
+                    }
+                }
             }
         }
     }

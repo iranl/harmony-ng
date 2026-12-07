@@ -1,0 +1,150 @@
+import assert from 'node:assert/strict';
+import { installFakeDom, allowJsonImports, makeChecker } from './webui_fake_dom.mjs';
+
+const { body } = installFakeDom();
+await allowJsonImports();
+const t = makeChecker('Web UI (android-app): RF remote visual & functional improvements');
+
+const { HarmonyAppRemotesRf } = await import('../android-app/src/app/app_remotes_rf.js');
+const { HarmonyAppRemotesScreen } = await import('../android-app/src/app/app_remotes_screen.js');
+
+const quietAlert = globalThis.alert;
+globalThis.alert = () => {};
+
+function el(tag, id) {
+  let n = document.getElementById(id);
+  if (!n) {
+    n = document.createElement(tag);
+    n.setAttribute('id', id);
+    body.appendChild(n);
+  }
+  return n;
+}
+
+const DEVICES = [
+  { id: '1', name: 'TV', commands: [{ name: 'PowerToggle' }, { name: '1' }, { name: '2' }, { name: 'Dash' }, { name: 'Enter' }] },
+  { id: '2', name: 'AVR', commands: [{ name: 'VolumeUp' }, { name: 'Mute' }] }
+];
+
+function setupDom() {
+  for (const id of [
+    'rfConfigModal', 'rfConfigTitle', 'rfConfigSlot', 'rfCfgNoScreen', 'rfCfgPhysicalNav',
+    'rfCfgTouch', 'rfCfgTouchSens', 'rfCfgConfirmAct', 'rfCfgCapButtons', 'rfCfgBtnBacklight',
+    'rfCfgFontSize', 'rfCfgNumpadEnabled', 'rfCfgBrightness', 'rfCfgTimeout',
+    'rfCfgNightStart', 'rfCfgNightEnd', 'rfCfgGyro', 'rfCfgHomeLayout',
+    'rfCfgLanguage', 'rfCfgPowerDebug', 'rfCfgNavKey', 'rfCfgNavMode', 'rfConfigSaveBtn',
+    'rfCopySlotModal', 'rfCopySourceSelect', 'rfCopyMappingsChk', 'rfCopySettingsWrap',
+    'rfCopySettingsChk', 'rfCopyNonComparableNote',
+    'remoteContextMode', 'remoteActivitySelect', 'remoteDeviceSelect', 'remoteNumpadPanel',
+    'remoteActNumpadEnabled', 'remoteNumpadDisabledHint', 'remoteActNumpadDevice',
+    'remoteSectionFavorites', 'remoteFavEnabledChk', 'remoteFavIconOnlyChk', 'remoteFavGridPreview',
+    'remoteFavoritesList', 'remoteScreenButtonsList', 'remoteScreenPreview', 'remoteScreenTitle',
+    'remoteScreenSubtitle', 'remoteScreenDeviceNote', 'remoteBtnInfo', 'remotePresetDevice',
+    'remoteNumpadPresetDevice', 'remoteNumpadPresetRow', 'remoteGesturePanel', 'remoteGestureGrid',
+    'remoteGestureUpdateHint', 'remoteScreenDeviceScopeRow', 'remoteScreenActivitiesPreview',
+    'remoteScreenCommandsPreview', 'remoteScreenNumpadPreview', 'remoteScreenSettingsPreview',
+    'remoteScreenTopBarTitle', 'remoteScreenCarouselNav', 'remoteScreenFooter'
+  ]) {
+    const tag = (id.endsWith('Select') || id.endsWith('Device') || id.startsWith('rfCfg')) && id !== 'rfCfgNoScreen'
+      ? (id.includes('Layout') || id.includes('Size') || id.includes('Enabled') || id.includes('Lang') || id.includes('Night') ? 'select' : 'input')
+      : (id.endsWith('Chk') || id === 'remoteActNumpadEnabled' ? 'input' : 'div');
+    const n = el(tag, id);
+    if (tag === 'input' && (id.endsWith('Chk') || id === 'remoteActNumpadEnabled')) n.type = 'checkbox';
+  }
+}
+
+setupDom();
+
+await t.check('RF remote config modal populates and saves fontSize and numpadEnabled', async () => {
+  const savedPosts = [];
+  const rfApp = Object.create(HarmonyAppRemotesRf.prototype);
+  rfApp.client = {
+    async request(url, opts) {
+      if (url.startsWith('/api/rf/remote-config') && (!opts || !opts.method || opts.method === 'GET')) {
+        return { fontSize: 'large', numpadEnabled: false, physicalNavEnabled: true };
+      }
+      savedPosts.push({ url, body: JSON.parse(opts.body) });
+      return { ok: true };
+    }
+  };
+  rfApp.loadRemoteView = async () => {};
+  await rfApp.openRfConfigModal(1);
+  assert.equal(document.getElementById('rfCfgFontSize').value, 'large');
+  assert.equal(document.getElementById('rfCfgNumpadEnabled').value, '0');
+  document.getElementById('rfCfgFontSize').value = 'xlarge';
+  document.getElementById('rfCfgNumpadEnabled').value = '1';
+  await rfApp.saveRfConfig();
+  assert.equal(savedPosts.length, 1);
+  assert.equal(savedPosts[0].body.fontSize, 'xlarge');
+  assert.equal(savedPosts[0].body.font_size, 2);
+  assert.equal(savedPosts[0].body.numpadEnabled, true);
+});
+
+await t.check('copySlotMappings lists comparable & non-comparable slots and sends targetHasScreen', async () => {
+  const copyCalls = [];
+  const app = Object.create(HarmonyAppRemotesScreen.prototype);
+  app.selectedRemoteSlot = 2; // Companion (screenless)
+  app.remoteIsScreenless = true;
+  app.rfCopySlotsMeta = [
+    { slot: 1, active: true, name: 'Harmony Elite', hasScreen: true },
+    { slot: 2, active: true, name: 'Harmony Companion', hasScreen: false }
+  ];
+  app.client = {
+    async copyRFMapping(from, to, opts) { copyCalls.push({ from, to, opts }); return { ok: true }; }
+  };
+  app.loadRemoteView = async () => {};
+  app.copySlotMappings();
+  const sel = document.getElementById('rfCopySourceSelect');
+  assert.equal(sel.value, '1', 'screen source slot is offered for screenless destination slot');
+  assert.equal(document.getElementById('rfCopyNonComparableNote').style.display, 'block',
+    'shows non-comparable copy notice when copying touchscreen -> screenless');
+  document.getElementById('rfCopyMappingsChk').checked = true;
+  await app.confirmCopySlotModal();
+  assert.equal(copyCalls.length, 1);
+  assert.deepEqual(copyCalls[0], {
+    from: 1,
+    to: 2,
+    opts: { copyMappings: true, copySettings: false, targetHasScreen: false }
+  });
+});
+
+await t.check('screen buttons render float-left 100/50/33 widths and confirm flags', async () => {
+  const app = Object.create(HarmonyAppRemotesScreen.prototype);
+  app.selectedRemoteSlot = 1;
+  app.remoteContextMode = 'activity';
+  app.remoteSelectedActivityId = '10';
+  app.remoteIsScreenless = false;
+  app.inventory = { devices: DEVICES, activities: [{ id: '10', name: 'Watch TV' }] };
+  app.remoteConfig = { numpadEnabled: true };
+  app.remoteMapData = {
+    activities: {
+      '10': {
+        screen_buttons: [
+          { label: 'Full', width: 100, deviceId: '1', command: '1', confirm: true },
+          { label: 'HalfA', width: 50, deviceId: '1', command: '2' },
+          { label: 'ThirdA', width: 33, icon: 'star', iconOnly: true, deviceId: '2', command: 'Mute' }
+        ],
+        numpadDevice: '1',
+        favoritesEnabled: true,
+        favoritesIconOnly: false,
+        favorites: Array.from({ length: 14 }, (_, i) => ({ label: `Fav${i + 1}`, deviceId: '1', command: '1', confirm: i === 0 }))
+      }
+    },
+    devices: {}
+  };
+  app.renderRemoteScreenButtons();
+  const prevHtml = document.getElementById('remoteScreenPreview').innerHTML;
+  assert.ok(prevHtml.includes('w-100'), 'renders 100% tile class');
+  assert.ok(prevHtml.includes('w-50'), 'renders 50% float-left tile class');
+  assert.ok(prevHtml.includes('w-33'), 'renders 33% float-left tile class');
+  assert.ok(prevHtml.includes('is-confirm'), 'renders confirm highlight class on screen button');
+  app.updateRemoteButtonStates();
+  assert.equal(document.getElementById('remoteActNumpadDevice').value, '1', 'restores per-activity numpadDevice');
+  assert.equal(document.getElementById('remoteActNumpadEnabled').checked, true);
+  const favPrev = document.getElementById('remoteFavGridPreview').innerHTML;
+  assert.ok(favPrev.includes('+2'), 'shows scroll indicator when favorites > 12');
+  assert.ok(favPrev.includes('is-confirm'), 'marks confirm-flagged favorite in grid preview');
+});
+
+globalThis.alert = quietAlert;
+t.finish();
