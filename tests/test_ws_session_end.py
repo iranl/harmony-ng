@@ -18,12 +18,10 @@ import sys
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from hub_harness import BUILD_DIR, HubHarness, WsClient, WsHandshakeError, _http, build_hub_daemon_test  # noqa: E402
+from hub_harness import HubHarness, WsClient, WsHandshakeError, _http  # noqa: E402
 
 PORT = 8957
 HOST = "127.0.0.2"
-# a daemon that checks every client again every 2 s instead of every minute (case 10)
-RECHECK_BIN = os.path.join(BUILD_DIR, "hub_daemon_test_ws_recheck")
 USERS = {
     "auth_enabled": True,
     "users": [
@@ -288,10 +286,10 @@ def main():
         check(works(loop), "the loopback socket keeps working")
 
     print("[-] 10 account removed outside the API (users.json edited, as hub_user.sh does)")
-    build_hub_daemon_test(force=not os.path.exists(RECHECK_BIN), extra_cflags=["-DWS_AUTH_RECHECK_S=2"],
-                          out=RECHECK_BIN)
     PORT = 8959
-    with HubHarness(port=PORT, host=HOST, hub_bin=RECHECK_BIN, extra_config_files={"users.json": USERS}) as hub:
+    # every client checked again every 2 s instead of every minute
+    with HubHarness(port=PORT, host=HOST, env={"HARMONY_TEST_WS_RECHECK_S": "2"},
+                    extra_config_files={"users.json": USERS}) as hub:
         gs = login("guest", "guestpass")
         gtok, _ = make_pat(gs, "guest app", "user")
         c = open_ws(gtok)

@@ -116,11 +116,17 @@ static void send_snapshot(int cfd, int msg_id) {
 }
 
 /* Every client is checked again at least this often (a session runs out after 24 h without any
- * change that moves the generation; the account files may be changed outside the daemon).
- * Overridable at compile time (test_ws_session_end.py uses -DWS_AUTH_RECHECK_S=2). */
-#ifndef WS_AUTH_RECHECK_S
+ * change that moves the generation; the account files may be changed outside the daemon). The
+ * test build takes another period from HARMONY_TEST_WS_RECHECK_S (test_ws_session_end.py). */
 #define WS_AUTH_RECHECK_S 60
+
+static int recheck_period(void) {
+#ifdef TEST_HARNESS
+    const char *e = getenv("HARMONY_TEST_WS_RECHECK_S");
+    if (e && atoi(e) > 0) return atoi(e);
 #endif
+    return WS_AUTH_RECHECK_S;
+}
 
 static int credential_role(const char *cred) {
     return (int)http_auth_credential_role(cred);
@@ -134,7 +140,7 @@ static void ws_auth_recheck(void) {
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
     int force = ts.tv_sec >= next_full;
-    if (force) next_full = ts.tv_sec + WS_AUTH_RECHECK_S;
+    if (force) next_full = ts.tv_sec + recheck_period();
     int closed = ws_recheck_clients(http_auth_generation(), force, credential_role);
     if (closed > 0) HUB_LOG_INFO("WS: closed %d client(s) whose credential ended", closed);
 }
