@@ -174,6 +174,15 @@ void compute_ha1(const char *username, const char *realm, const char *password, 
     sha256_hex((const uint8_t *)buf, strlen(buf), ha1_out);
 }
 
+/* Lifetime of a session; the test build takes a short one from HARMONY_TEST_SESSION_TTL_S */
+static time_t session_ttl(void) {
+#ifdef TEST_HARNESS
+    const char *e = getenv("HARMONY_TEST_SESSION_TTL_S");
+    if (e && atoi(e) > 0) return (time_t)atoi(e);
+#endif
+    return AUTH_SESSION_TTL;
+}
+
 int create_auth_session(const char *username, enum http_role role, const char *client_ip, char *out_token, size_t out_len) {
     pthread_mutex_lock(&s_session_mutex);
     time_t now = time(NULL);
@@ -206,7 +215,7 @@ int create_auth_session(const char *username, enum http_role role, const char *c
     strncpy(s_sessions[slot].username, username ? username : "admin", sizeof(s_sessions[slot].username) - 1);
     s_sessions[slot].role = role;
     s_sessions[slot].created_at = now;
-    s_sessions[slot].expires_at = now + AUTH_SESSION_TTL;
+    s_sessions[slot].expires_at = now + session_ttl();
     s_sessions[slot].last_seen = now;
     if (client_ip) strncpy(s_sessions[slot].client_ip, client_ip, sizeof(s_sessions[slot].client_ip) - 1);
     s_sessions[slot].active = 1;
@@ -286,20 +295,26 @@ void http_auth_drop_all_sessions(void) {
     pthread_mutex_unlock(&s_session_mutex);
 }
 
-int http_auth_session_use(const char *cred) {
-    if (!cred || cred[0] != 'S') return 1; /* not a session: nothing to note */
+void http_auth_session_use(const char *cred) {
+    if (!cred || cred[0] != 'S') return; /* not a session: nothing to note */
     const char *token = cred + 1;
-    int found = 0;
     pthread_mutex_lock(&s_session_mutex);
     for (int i = 0; i < MAX_AUTH_SESSIONS; i++) {
         if (s_sessions[i].active && strcmp(s_sessions[i].token, token) == 0) {
-            s_sessions[i].last_seen = time(NULL); /* RAM only: no file is written */
-            found = 1;
+            time_t now = time(NULL);
+            if (s_sessions[i].expires_at < now) {
+                /* ran out (the same test as a REST request): it ends here, not at the next sweep,
+                 * and the generation moves, so the check that follows closes the socket */
+                s_sessions[i].active = 0;
+                http_auth_wipe(s_sessions[i].token, sizeof(s_sessions[i].token));
+                auth_changed();
+                break;
+            }
+            s_sessions[i].last_seen = now; /* RAM only: no file is written */
             break;
         }
     }
     pthread_mutex_unlock(&s_session_mutex);
-    return found;
 }
 
 int destroy_auth_session(const char *token) {

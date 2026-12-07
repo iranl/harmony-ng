@@ -424,6 +424,17 @@ def main():
         ok = open_ws(login("admin", "secret123"))
         check(works(ok), "an upgrade whose credential stays valid works")
 
+    print("[-] 13 sessions that run out (test build: sessions last 2 s)")
+    PORT = 8963
+    with HubHarness(port=PORT, host=HOST, env={"HARMONY_TEST_SESSION_TTL_S": "2"},
+                    extra_config_files={"users.json": USERS}):
+        s13 = login("admin", "secret123")
+        c = open_ws(s13)
+        check(works(c), "session socket works while the session runs")
+        time.sleep(2.6)
+        # no REST call with it first: that would end the session and move the generation
+        check(closed(c), "a command after the session ran out is not run and the socket closes")
+
     print("\n%s" % ("%d check(s) failed" % failed if failed else "all WebSocket session end checks passed"))
     return 1 if failed else 0
 
