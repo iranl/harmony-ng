@@ -148,6 +148,24 @@ def close_code(c):
     return None
 
 
+def listen_close_code(c, timeout=1.0):
+    """Reads without sending anything (a client that only listens for events): the status code
+    of the close frame that comes within timeout, None when none comes, 0 when the socket ends
+    without one. Event frames on the way are skipped."""
+    deadline = time.time() + timeout
+    try:
+        while time.time() < deadline:
+            fr = c.recv_frame(deadline - time.time())
+            if fr is None:
+                return None
+            op, data = fr
+            if op == 0x8:
+                return int.from_bytes(data[:2], "big") if len(data) >= 2 else 0
+    except (ConnectionError, OSError):
+        return 0
+    return None
+
+
 def main():
     global PORT
     print("[-] WebSockets whose credential ended (client %s)" % HOST)
@@ -163,18 +181,24 @@ def main():
         print("[-] 1 session logout")
         s1 = login("admin", "secret123")
         c = open_ws(s1)
+        c_listen = open_ws(s1)
         check(works(c), "session socket works before the logout")
         st, _ = call("POST", "/api/auth/logout", None, bearer(s1))
         check(st == 200, "logout (%s)" % st)
+        code = listen_close_code(c_listen)
+        check(code == 1008, "a socket of that session that only listens gets the 1008 close within 1 s (%s)" % code)
         check(closed(c), "socket of a logged out session is closed, the next command not run")
         check(works(keep), "an unrelated token socket keeps working")
 
         print("[-] 2 access token deleted")
         tok, tid = make_pat(adm, "HA")
         c = open_ws(tok)
+        c_listen = open_ws(tok)
         check(works(c), "token socket works before the delete")
         st, _ = call("DELETE", "/api/auth/tokens?id=%s" % tid, None, A)
         check(st == 200, "token deleted (%s)" % st)
+        code = listen_close_code(c_listen)
+        check(code == 1008, "a socket of that token that only listens gets the 1008 close within 1 s (%s)" % code)
         code = close_code(c)
         check(code == 1008, "socket of a deleted token is closed with code 1008 (%s)" % code)
 
