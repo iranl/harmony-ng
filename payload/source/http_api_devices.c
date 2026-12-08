@@ -15,6 +15,7 @@
 #include "cmd_ir_alt.h"
 #include "plugin_mgr.h"
 #include "net_device.h"
+#include "device_state.h"
 #include "net_action.h"
 #include "cJSON.h"
 #include "bt_common.h"
@@ -196,7 +197,7 @@ static int device_key_reserved(const char *key) {
         "bdaddr", "btHost", "btAutoReconnect", "btReconnectDurationSec", "btReconnectDelaySec",
         "btTriggerDeviceId", "btTriggerCommandName", "powerOnSequence", "powerOffSequence",
         "netHost", "netPort", "netTls", "netTlsVerify", "netTimeoutMs", "httpHeaders",
-        "httpAuthType", "httpUser", "httpPassword", "httpToken", NULL
+        "httpAuthType", "httpUser", "httpPassword", "httpToken", "stateSource", "stateProbe", NULL
     };
     for (int k = 0; reserved_dev_keys[k]; k++) {
         if (strcasecmp(key, reserved_dev_keys[k]) == 0) return 1;
@@ -887,6 +888,26 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
         return 1;
     }
 
+    /* Route: GET /api/device-state[?device=<id>] (docs/API.md 13.5): every role */
+    if (strcmp(clean_path, "/api/device-state") == 0 && strcmp(method, "GET") == 0) {
+        char want[64] = "";
+        if (query) http_query_param(query, "device", want, sizeof(want));
+        cJSON *resp = cJSON_CreateObject();
+        cJSON *arr = device_state_entries(want[0] ? want : NULL);
+        if (!resp || !arr) {
+            cJSON_Delete(resp);
+            cJSON_Delete(arr);
+            send_json_error(client_fd, 500, "Out of memory");
+        } else {
+            cJSON_AddBoolToObject(resp, "ok", 1);
+            cJSON_AddItemToObject(resp, "devices", arr);
+            send_cjson_resp(client_fd, 200, resp);
+            cJSON_Delete(resp);
+        }
+        close(client_fd);
+        return 1;
+    }
+
     /* Route: GET /api/devices */
     if (strcmp(clean_path, "/api/devices") == 0 && strcmp(method, "GET") == 0) {
         cfg_snap_t *snap = NULL;
@@ -1526,6 +1547,12 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                     }
                 }
                 int dev_existed = found_dev != NULL;
+                /* the stored source, for the device state's 33rd-probe check (13.3) */
+                char stored_src[16] = "";
+                if (found_dev) {
+                    const cJSON *js = cJSON_GetObjectItemCaseSensitive(found_dev, "stateSource");
+                    if (cJSON_IsString(js)) snprintf(stored_src, sizeof(stored_src), "%s", js->valuestring);
+                }
                 if (!found_dev) {
                     found_dev = cJSON_CreateObject();
                     cJSON_AddStringToObject(found_dev, "id", dev_id);
@@ -2028,6 +2055,31 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                 }
 
                 cJSON_Delete(stored_cmds);
+                /* Device state (13.1, 13.3): left out keeps the stored value; null, "" or
+                 * "assumed" removes the source (assumed is the default), null removes the probe */
+                const cJSON *j_ss = cJSON_GetObjectItemCaseSensitive(p, "stateSource");
+                if (j_ss && !bad_msg[0]) {
+                    cJSON_DeleteItemFromObjectCaseSensitive(found_dev, "stateSource");
+                    if (cJSON_IsString(j_ss) && j_ss->valuestring[0] && strcmp(j_ss->valuestring, "assumed") != 0) {
+                        cJSON_AddStringToObject(found_dev, "stateSource", j_ss->valuestring);
+                    } else if (!cJSON_IsNull(j_ss) && !cJSON_IsString(j_ss)) {
+                        snprintf(bad_msg, sizeof(bad_msg), "stateSource: must be text");
+                    }
+                }
+                const cJSON *j_sp = cJSON_GetObjectItemCaseSensitive(p, "stateProbe");
+                if (j_sp && !bad_msg[0]) {
+                    cJSON_DeleteItemFromObjectCaseSensitive(found_dev, "stateProbe");
+                    if (!cJSON_IsNull(j_sp)) cJSON_AddItemToObject(found_dev, "stateProbe", cJSON_Duplicate(j_sp, 1));
+                }
+                /* checked on the device as it will be saved (after the merge), when the save sets
+                 * one of the two: a save of other fields is never refused for them (a source that
+                 * broke later, a bdaddr dropped by forgetting the host, runs as assumed and is
+                 * logged by the device state, and the device stays editable) */
+                if (!bad_msg[0] && (j_ss || j_sp)) {
+                    char st_err[160];
+                    if (device_state_check_save(found_dev, devs, dev_existed ? stored_src : NULL, st_err, sizeof(st_err)) != 0)
+                        snprintf(bad_msg, sizeof(bad_msg), "%s", st_err);
+                }
                 /* "http": null or "tcp": null removes a combined device's kept connection (with its
                  * user and password) once no transport lists it and no command names it; while one
                  * still does, the save is refused (the commands would have nowhere to go) */

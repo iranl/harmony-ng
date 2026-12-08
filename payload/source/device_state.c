@@ -1,0 +1,768 @@
+/*
+ * Device state, part 1: the table, the bt_link and probe sources, the readers (device_state.h,
+ * docs/API.md section 13).
+ *
+ * One mutex guards the table. It is held for memory work only: never across a connection, a
+ * name lookup, a config store call or hub_events_emit (the main loop runs the orchestrator).
+ * Every timer runs on CLOCK_MONOTONIC (SNTP steps the wall clock); "since" is kept as the
+ * monotonic time of the change and turned into Hub clock seconds when it is read.
+ *
+ * The functions named ds_*_locked take the time as an argument and are the rules themselves
+ * (tests/test_device_state.c runs them on a fake clock); the rest is the wiring.
+ */
+#define _GNU_SOURCE
+#include "device_state.h"
+#include "config_sanitize.h"
+#include "config_store.h"
+#include "hub_events.h"
+#include "net_action.h"
+#include "hub_log.h"
+#include "cJSON.h"
+
+#include <errno.h>
+#include <fcntl.h>
+#include <netdb.h>
+#include <poll.h>
+#include <pthread.h>
+#include <signal.h>
+#include <stdarg.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <strings.h>
+#include <time.h>
+#include <unistd.h>
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
+
+#define DS_MAX MAX_IR_DEVICES          /* entries: devices whose source is not assumed */
+#define DS_PROBE_INTERVAL_MS 10000     /* a probe round every 10 s (13.3) */
+#define DS_PROBE_TIMEOUT_MS 2000       /* connection, request and status line together */
+#define DS_RESOLVE_MS 300000           /* a probe host name is looked up at most every 5 min */
+#define DS_BT_HOLD_MS 10000            /* a host that closed its link is off after 10 s down (13.2) */
+#define DS_EVENT_GAP_MS 1000           /* at most one device_state event per device per second */
+#define DS_CLOCK_VALID 1704067200L     /* before 2024-01-01 the Hub clock is not set: since null */
+
+enum { DS_P_UNKNOWN = 0, DS_P_ON, DS_P_OFF };
+
+typedef struct {
+    char id[32];
+    int source;               /* STATE_SRC_* (never assumed in the table) */
+    unsigned gen;             /* new for each setup of this entry: stale probe results are dropped */
+    int available;
+    int power;                /* DS_P_* */
+    long long since_ms;       /* monotonic time of the last change of available, power or input */
+    long long value_ms;       /* monotonic time the source last gave a value; 0: never (age null) */
+    long long last_emit_ms;   /* last device_state event with this entry; 0: never */
+    int dirty;                /* changed since that event */
+    /* bt_link */
+    char bdaddr[18];
+    int bt_hold;              /* the host closed its link: off at bt_end_ms + hold if still down */
+    long long bt_end_ms;
+    /* probe */
+    state_probe_t probe;
+    uint32_t addr;            /* network order, the last address the target resolved to */
+    int addr_ok;
+    long long resolve_due_ms; /* next lookup; 0: at the next round */
+    int fails;                /* probes failed in a row */
+    int resolve_logged;       /* a failed lookup was logged for this gen */
+} ds_entry_t;
+
+static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
+static ds_entry_t g_ent[DS_MAX];
+static int g_n;
+static unsigned g_gen;
+#define DS_REMOVED_MAX (2 * DS_MAX)
+static char g_removed[DS_REMOVED_MAX][32]; /* left the list since the last event */
+static int g_n_removed;
+static int g_config_changed = 1;           /* __atomic: the next tick rebuilds the table */
+static long long g_bt_hold_ms = DS_BT_HOLD_MS;
+
+/* Devices whose source runs as assumed, with the reason last logged: a rebuild logs only what
+ * is new, not the same line at every save */
+#define DS_FALLBACK_MAX 48
+static struct {
+    char id[32];
+    char why[160];
+} g_fallback[DS_FALLBACK_MAX];
+static int g_n_fallback;
+/* Log lines made under the lock, printed after it */
+static char g_logbuf[2048];
+static size_t g_loglen;
+
+static long long mono_ms(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (long long)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+}
+
+static void log_later(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
+static void log_later(const char *fmt, ...) {
+    if (g_loglen >= sizeof(g_logbuf) - 2) return;
+    va_list ap;
+    va_start(ap, fmt);
+    int w = vsnprintf(g_logbuf + g_loglen, sizeof(g_logbuf) - g_loglen - 1, fmt, ap);
+    va_end(ap);
+    if (w < 0) return;
+    g_loglen += (size_t)w < sizeof(g_logbuf) - g_loglen - 1 ? (size_t)w : sizeof(g_logbuf) - g_loglen - 2;
+    g_logbuf[g_loglen++] = '\n';
+    g_logbuf[g_loglen] = '\0';
+}
+
+/* Prints and clears the lines made under the lock (call without it) */
+static void flush_logs(void) {
+    char out[sizeof(g_logbuf)];
+    pthread_mutex_lock(&g_lock);
+    memcpy(out, g_logbuf, g_loglen + 1);
+    g_loglen = 0;
+    g_logbuf[0] = '\0';
+    pthread_mutex_unlock(&g_lock);
+    for (char *line = out, *nl; *line; line = nl + 1) {
+        nl = strchr(line, '\n');
+        if (!nl) break;
+        *nl = '\0';
+        HUB_LOG_WARN("Device state: %s", line);
+    }
+}
+
+static const char *power_name(int p) {
+    return p == DS_P_ON ? "on" : p == DS_P_OFF ? "off" : "unknown";
+}
+
+/* A new value from the source: marks the entry for the next event when it differs */
+static void ds_set(ds_entry_t *e, int available, int power, long long now) {
+    if (!available) power = DS_P_UNKNOWN; /* never invent state: not seen is unknown */
+    if (e->available == available && e->power == power) return;
+    e->available = available;
+    e->power = power;
+    e->since_ms = now;
+    e->dirty = 1;
+}
+
+static ds_entry_t *find_entry(const char *id) {
+    for (int i = 0; i < g_n; i++) {
+        if (strcmp(g_ent[i].id, id) == 0) return &g_ent[i];
+    }
+    return NULL;
+}
+
+static ds_entry_t *find_gen(unsigned gen) {
+    for (int i = 0; i < g_n; i++) {
+        if (g_ent[i].gen == gen) return &g_ent[i];
+    }
+    return NULL;
+}
+
+static void device_id(const cJSON *dev, char *out, size_t cap) {
+    const cJSON *jid = cJSON_GetObjectItemCaseSensitive(dev, "id");
+    out[0] = '\0';
+    if (cJSON_IsString(jid) && jid->valuestring) snprintf(out, cap, "%s", jid->valuestring);
+    else if (cJSON_IsNumber(jid)) snprintf(out, cap, "%ld", (long)jid->valuedouble);
+}
+
+/* Logs a device that runs as assumed, once per reason; forget: the devices not in this rebuild */
+static void note_fallback(const char *id, const char *why, char seen[][32], int *n_seen) {
+    if (*n_seen < DS_FALLBACK_MAX) snprintf(seen[(*n_seen)++], 32, "%s", id);
+    for (int i = 0; i < g_n_fallback; i++) {
+        if (strcmp(g_fallback[i].id, id) == 0) {
+            if (strncmp(g_fallback[i].why, why, sizeof(g_fallback[i].why) - 1) == 0) return;
+            snprintf(g_fallback[i].why, sizeof(g_fallback[i].why), "%s", why);
+            log_later("device %s runs as assumed: %s", id, why);
+            return;
+        }
+    }
+    if (g_n_fallback < DS_FALLBACK_MAX) {
+        snprintf(g_fallback[g_n_fallback].id, sizeof(g_fallback[0].id), "%s", id);
+        snprintf(g_fallback[g_n_fallback].why, sizeof(g_fallback[0].why), "%s", why);
+        g_n_fallback++;
+    }
+    log_later("device %s runs as assumed: %s", id, why);
+}
+
+/* Rebuilds the table from the device list (13.1). An entry whose source, Bluetooth address or
+ * probe target is the same keeps its state; any other change of them starts it again as
+ * unknown; a device that left the list is queued for its removed form. */
+static void ds_reload_locked(const cJSON *root, long long now) {
+    ds_entry_t *next = (ds_entry_t *)calloc(DS_MAX, sizeof(ds_entry_t));
+    if (!next) return; /* out of memory: keep the old table, the next change tries again */
+    int n = 0, probes = 0;
+    char seen[DS_FALLBACK_MAX][32];
+    int n_seen = 0;
+    const cJSON *dev = NULL;
+    const cJSON *list = root ? cJSON_GetObjectItemCaseSensitive(root, "devices") : NULL;
+    cJSON_ArrayForEach(dev, list) {
+        char id[32];
+        device_id(dev, id, sizeof(id));
+        if (!id[0]) continue;
+        int dup = 0;
+        for (int i = 0; i < n; i++) dup |= strcmp(next[i].id, id) == 0;
+        if (dup) continue; /* the sender takes the first device of an id */
+        state_probe_t target;
+        char why[160];
+        int src = device_state_source(dev, &target, why, sizeof(why));
+        if (src == STATE_SRC_PROBE && ++probes > DEVICE_STATE_MAX_PROBES) {
+            src = STATE_SRC_ASSUMED;
+            snprintf(why, sizeof(why), "at most %d devices can have a probe: this one is past the %dth",
+                     DEVICE_STATE_MAX_PROBES, DEVICE_STATE_MAX_PROBES);
+        }
+        if (src != STATE_SRC_ASSUMED && n >= DS_MAX) {
+            src = STATE_SRC_ASSUMED;
+            snprintf(why, sizeof(why), "more than %d devices have a state source", DS_MAX);
+        }
+        if (src == STATE_SRC_ASSUMED) {
+            if (why[0]) note_fallback(id, why, seen, &n_seen);
+            continue;
+        }
+        ds_entry_t *e = &next[n++];
+        snprintf(e->id, sizeof(e->id), "%s", id);
+        e->source = src;
+        if (src == STATE_SRC_BT_LINK) {
+            const cJSON *ja = cJSON_GetObjectItemCaseSensitive(dev, "bdaddr");
+            if (!cJSON_IsString(ja) || !ja->valuestring || !ja->valuestring[0])
+                ja = cJSON_GetObjectItemCaseSensitive(dev, "btHost");
+            snprintf(e->bdaddr, sizeof(e->bdaddr), "%s", cJSON_GetStringValue(ja) ? cJSON_GetStringValue(ja) : "");
+        } else if (src == STATE_SRC_PROBE) {
+            e->probe = target;
+        }
+        const ds_entry_t *old = find_entry(id);
+        int same = old && old->source == src && strcasecmp(old->bdaddr, e->bdaddr) == 0 &&
+                   (src != STATE_SRC_PROBE || (old->probe.http == target.http && old->probe.port == target.port &&
+                    strcmp(old->probe.host, target.host) == 0 && strcmp(old->probe.path, target.path) == 0));
+        if (same) {
+            *e = *old;  /* its state, its probe address and counters, its event timing */
+            e->probe = target;
+            continue;
+        }
+        /* new, or its source or target changed: its state is dropped (13.1) */
+        e->gen = ++g_gen;
+        e->available = 0;
+        e->power = DS_P_UNKNOWN;
+        e->since_ms = now;
+        e->dirty = 1;
+        if (old) e->last_emit_ms = old->last_emit_ms; /* still at most one event a second */
+    }
+    /* a device that leaves the list is sent once in the removed form (13.5) */
+    for (int i = 0; i < g_n; i++) {
+        int kept = 0;
+        for (int j = 0; j < n && !kept; j++) kept = strcmp(next[j].id, g_ent[i].id) == 0;
+        if (!kept && g_n_removed < DS_REMOVED_MAX) snprintf(g_removed[g_n_removed++], 32, "%.31s", g_ent[i].id);
+    }
+    memcpy(g_ent, next, sizeof(ds_entry_t) * DS_MAX);
+    g_n = n;
+    free(next);
+    /* a device no longer falling back (fixed, deleted) is logged again if it falls back later */
+    for (int i = 0; i < g_n_fallback; ) {
+        int still = 0;
+        for (int j = 0; j < n_seen && !still; j++) still = strcmp(seen[j], g_fallback[i].id) == 0;
+        if (still) {
+            i++;
+        } else {
+            g_fallback[i] = g_fallback[--g_n_fallback];
+        }
+    }
+}
+
+/* hub_btstack's status (13.2). alive: its process runs. Applied whole each time: a value that
+ * did not change marks nothing. */
+static void ds_bt_locked(const cJSON *bt, int alive, long long now) {
+    const cJSON *hosts = cJSON_GetObjectItemCaseSensitive(bt, "hosts");
+    for (int i = 0; i < g_n; i++) {
+        ds_entry_t *e = &g_ent[i];
+        if (e->source != STATE_SRC_BT_LINK) continue;
+        const cJSON *host = NULL, *h = NULL;
+        const cJSON *seen_hosts = alive ? hosts : NULL;
+        cJSON_ArrayForEach(h, seen_hosts) {
+            const char *a = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(h, "addr"));
+            if (a && strcasecmp(a, e->bdaddr) == 0) {
+                host = h;
+                break;
+            }
+        }
+        if (!host) {
+            /* hub_btstack is not running, or does not know the host: no link, no attempt */
+            e->bt_hold = 0;
+            ds_set(e, 0, DS_P_UNKNOWN, now);
+            continue;
+        }
+        const cJSON *jms = cJSON_GetObjectItemCaseSensitive(host, "link_ms");
+        long long link_ms = cJSON_IsNumber(jms) && jms->valuedouble > 0 ? (long long)jms->valuedouble : 0;
+        if (link_ms > now) link_ms = now;
+        const char *end = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(host, "link_end"));
+        if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(host, "connected"))) {
+            e->bt_hold = 0;
+            e->value_ms = link_ms ? link_ms : now;
+            ds_set(e, 1, DS_P_ON, now);
+        } else if (end && strcmp(end, "host") == 0) {
+            /* closed by the host: off once it stayed down 10 s (a quick drop and reopen stays on) */
+            e->value_ms = link_ms ? link_ms : now;
+            if (link_ms && link_ms + g_bt_hold_ms <= now) {
+                e->bt_hold = 0;
+                ds_set(e, 1, DS_P_OFF, now);
+            } else if (!e->bt_hold || e->bt_end_ms != (link_ms ? link_ms : now)) {
+                e->bt_hold = 1;
+                e->bt_end_ms = link_ms ? link_ms : now;
+            }
+        } else if (end && strcmp(end, "timeout") == 0) {
+            /* the Hub tried and nobody answered */
+            e->bt_hold = 0;
+            e->value_ms = link_ms ? link_ms : now;
+            ds_set(e, 1, DS_P_OFF, now);
+        } else if (end && strcmp(end, "failed") == 0) {
+            /* refused or another failure: says nothing about power; a running hold goes on */
+        } else {
+            /* closed by the Hub itself (a power-off step), or nothing since hub_btstack started */
+            e->bt_hold = 0;
+            if (end) e->value_ms = link_ms ? link_ms : now;
+            ds_set(e, 0, DS_P_UNKNOWN, now);
+        }
+    }
+}
+
+/* The 10 s hold of a host that closed its link */
+static void ds_tick_locked(long long now) {
+    for (int i = 0; i < g_n; i++) {
+        ds_entry_t *e = &g_ent[i];
+        if (e->source == STATE_SRC_BT_LINK && e->bt_hold && e->bt_end_ms + g_bt_hold_ms <= now) {
+            e->bt_hold = 0;
+            ds_set(e, 1, DS_P_OFF, now);
+        }
+    }
+}
+
+/* A probe ended (13.3): one success is on, two failures in a row are off; available once any
+ * probe ended. Dropped when the entry was set up again meanwhile. */
+static void ds_probe_result_locked(unsigned gen, int ok, long long now) {
+    ds_entry_t *e = find_gen(gen);
+    if (!e || e->source != STATE_SRC_PROBE) return;
+    e->value_ms = now;
+    if (ok) {
+        e->fails = 0;
+        ds_set(e, 1, DS_P_ON, now);
+    } else {
+        if (e->fails < 1000) e->fails++;
+        ds_set(e, 1, e->fails >= 2 ? DS_P_OFF : e->power, now);
+    }
+}
+
+/* A lookup of a probe host ended: rc 0 with addr (network order), -1 not resolved, -2 the Hub
+ * itself. A failed lookup keeps the last address; one that points at the Hub drops it. */
+static void ds_resolve_result_locked(unsigned gen, int rc, uint32_t addr, long long now, long long next_ms) {
+    ds_entry_t *e = find_gen(gen);
+    if (!e || e->source != STATE_SRC_PROBE) return;
+    e->resolve_due_ms = next_ms;
+    if (rc == 0) {
+        e->addr = addr;
+        e->addr_ok = 1;
+        e->resolve_logged = 0;
+        return;
+    }
+    if (rc == -2) {
+        if (e->addr_ok || !e->resolve_logged) {
+            log_later("device %s: probe host %s is the Hub itself: not probed", e->id, e->probe.host);
+        }
+        e->addr_ok = 0;
+        e->addr = 0;
+        e->fails = 0;
+        e->resolve_logged = 1;
+        ds_set(e, 0, DS_P_UNKNOWN, now);
+        return;
+    }
+    if (!e->resolve_logged) {
+        log_later("device %s: probe host %s does not resolve%s", e->id, e->probe.host,
+                  e->addr_ok ? " (the last address is kept)" : "");
+        e->resolve_logged = 1;
+    }
+}
+
+/* One entry as GET /api/device-state lists it */
+static cJSON *entry_json(const ds_entry_t *e, long long now, time_t wall) {
+    cJSON *o = cJSON_CreateObject();
+    if (!o) return NULL;
+    cJSON_AddStringToObject(o, "device", e->id);
+    cJSON_AddStringToObject(o, "source", state_source_name(e->source));
+    cJSON_AddBoolToObject(o, "available", e->available);
+    cJSON_AddStringToObject(o, "power", power_name(e->power));
+    cJSON_AddNullToObject(o, "input"); /* neither measured source knows the input */
+    if (e->source == STATE_SRC_HA || e->source == STATE_SRC_PLUGIN) {
+        /* the display fields: always all five for a reported source, null until reports exist */
+        static const char *const disp[] = { "volume", "muted", "playing", "app", "level" };
+        for (size_t i = 0; i < sizeof(disp) / sizeof(disp[0]); i++) cJSON_AddNullToObject(o, disp[i]);
+    }
+    if ((long)wall >= DS_CLOCK_VALID) {
+        long long ago = (now - e->since_ms) / 1000;
+        cJSON_AddNumberToObject(o, "since", (double)((long long)wall - (ago > 0 ? ago : 0)));
+    } else {
+        cJSON_AddNullToObject(o, "since");
+    }
+    if (e->value_ms > 0) {
+        long long age = (now - e->value_ms) / 1000;
+        cJSON_AddNumberToObject(o, "age", (double)(age > 0 ? age : 0));
+    } else {
+        cJSON_AddNullToObject(o, "age");
+    }
+    return o;
+}
+
+static cJSON *ds_entries_locked(const char *device, long long now, time_t wall) {
+    cJSON *arr = cJSON_CreateArray();
+    if (!arr) return NULL;
+    for (int i = 0; i < g_n; i++) {
+        if (device && strcmp(device, g_ent[i].id) != 0) continue;
+        cJSON *o = entry_json(&g_ent[i], now, wall);
+        if (o) cJSON_AddItemToArray(arr, o);
+    }
+    return arr;
+}
+
+/* The payload of the next device_state event ({"devices": [...]}), or NULL when nothing is due:
+ * the removed forms, and each changed entry whose last event is at least a second old */
+static cJSON *ds_take_event_locked(long long now, time_t wall) {
+    cJSON *arr = NULL;
+    for (int i = 0; i < g_n_removed; i++) {
+        if (find_entry(g_removed[i])) continue; /* back in the list: its entry says it all */
+        if (!arr) arr = cJSON_CreateArray();
+        cJSON *o = cJSON_CreateObject();
+        if (!arr || !o) {
+            cJSON_Delete(o);
+            break;
+        }
+        cJSON_AddStringToObject(o, "device", g_removed[i]);
+        cJSON_AddTrueToObject(o, "removed");
+        cJSON_AddItemToArray(arr, o);
+    }
+    g_n_removed = 0;
+    for (int i = 0; i < g_n; i++) {
+        ds_entry_t *e = &g_ent[i];
+        if (!e->dirty || (e->last_emit_ms && now - e->last_emit_ms < DS_EVENT_GAP_MS)) continue;
+        if (!arr) arr = cJSON_CreateArray();
+        cJSON *o = arr ? entry_json(e, now, wall) : NULL;
+        if (!o) break;
+        cJSON_AddItemToArray(arr, o);
+        e->dirty = 0;
+        e->last_emit_ms = now;
+    }
+    if (!arr) return NULL;
+    cJSON *payload = cJSON_CreateObject();
+    if (!payload) {
+        cJSON_Delete(arr);
+        return NULL;
+    }
+    cJSON_AddItemToObject(payload, "devices", arr);
+    return payload;
+}
+
+/* ---- wiring ---- */
+
+static void reload_now(void) {
+    cfg_snap_t *snap = NULL;
+    const cJSON *root = config_store_devices_acquire(&snap);
+    pthread_mutex_lock(&g_lock);
+    ds_reload_locked(root, mono_ms());
+    pthread_mutex_unlock(&g_lock);
+    config_store_release(&snap);
+}
+
+void device_state_config_changed(void) {
+    __atomic_store_n(&g_config_changed, 1, __ATOMIC_SEQ_CST);
+}
+
+void device_state_tick(void) {
+    if (__atomic_exchange_n(&g_config_changed, 0, __ATOMIC_SEQ_CST)) reload_now();
+    long long now = mono_ms();
+    time_t wall = time(NULL);
+    pthread_mutex_lock(&g_lock);
+    ds_tick_locked(now);
+    cJSON *payload = ds_take_event_locked(now, wall);
+    int logs = g_loglen > 0;
+    pthread_mutex_unlock(&g_lock);
+    if (payload) hub_events_emit(HUB_EV_DEVICE_STATE, payload);
+    if (logs) flush_logs();
+}
+
+void device_state_feed_bt_status(const cJSON *bt) {
+    if (!bt) return;
+    const cJSON *jpid = cJSON_GetObjectItemCaseSensitive(bt, "pid");
+    int alive = 1;
+    if (cJSON_IsNumber(jpid) && jpid->valueint > 0) {
+        alive = kill((pid_t)jpid->valueint, 0) == 0 || errno == EPERM;
+    }
+    pthread_mutex_lock(&g_lock);
+    ds_bt_locked(bt, alive, mono_ms());
+    pthread_mutex_unlock(&g_lock);
+}
+
+cJSON *device_state_entries(const char *device) {
+    long long now = mono_ms();
+    time_t wall = time(NULL);
+    pthread_mutex_lock(&g_lock);
+    cJSON *arr = ds_entries_locked(device, now, wall);
+    pthread_mutex_unlock(&g_lock);
+    return arr;
+}
+
+int device_state_check_save(const cJSON *dev, const cJSON *devs, const char *stored_source, char *err, size_t err_sz) {
+    char why[160];
+    int src = device_state_source(dev, NULL, why, sizeof(why));
+    if (why[0]) {
+        snprintf(err, err_sz, "%s", why);
+        return -1;
+    }
+    if (src != STATE_SRC_PROBE) return 0;
+    if (stored_source && strcmp(stored_source, "probe") == 0) return 0; /* not a new probe: the limit is the loader's */
+    int count = 0;
+    const cJSON *d = NULL;
+    cJSON_ArrayForEach(d, devs) {
+        const char *s = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(d, "stateSource"));
+        if (s && strcmp(s, "probe") == 0) count++;
+    }
+    if (count > DEVICE_STATE_MAX_PROBES) {
+        snprintf(err, err_sz, "at most %d devices can have a probe", DEVICE_STATE_MAX_PROBES);
+        return -1;
+    }
+    return 0;
+}
+
+/* ---- the probe worker (13.3) ---- */
+
+typedef struct {
+    unsigned gen;
+    char host[STATE_PROBE_HOST_MAX + 1];
+    int port;
+} ds_lookup_t;
+
+typedef struct {
+    unsigned gen;
+    int http;
+    uint32_t addr;
+    int port;
+    char host[STATE_PROBE_HOST_MAX + 1];
+    char path[STATE_PROBE_PATH_MAX + 1];
+} ds_job_t;
+
+/* The worker's own copies (only that thread uses them) */
+static ds_lookup_t s_lookups[DS_MAX];
+static ds_job_t s_jobs[DS_MAX];
+
+static long long env_ms(const char *name, long long dflt) {
+#ifdef TEST_HARNESS
+    const char *v = getenv(name);
+    if (v && atoll(v) > 0) return atoll(v);
+#else
+    (void)name;
+#endif
+    return dflt;
+}
+
+/* 0 with the address, -1 not resolved, -2 the Hub itself (13.3: checked at each lookup) */
+static int lookup(const char *host, int port, uint32_t *addr) {
+    struct addrinfo hints, *res = NULL;
+    memset(&hints, 0, sizeof(hints));
+    hints.ai_family = AF_INET; /* no IPv6 in the Hub kernel */
+    hints.ai_socktype = SOCK_STREAM;
+    if (getaddrinfo(host, NULL, &hints, &res) != 0 || !res) return -1;
+    int rc = -1;
+    for (const struct addrinfo *ai = res; ai; ai = ai->ai_next) {
+        if (ai->ai_family != AF_INET) continue;
+        uint32_t a = ((const struct sockaddr_in *)ai->ai_addr)->sin_addr.s_addr;
+        if (net_ipv4_on_hub(a, port)) {
+            rc = -2; /* any address on the Hub: the whole name counts as not resolved */
+            break;
+        }
+        if (rc == -1) {
+            *addr = a;
+            rc = 0;
+        }
+    }
+    freeaddrinfo(res);
+    return rc;
+}
+
+/* The lookups that are due, outside the lock: a name that does not answer delays this round by
+ * the resolver's timeout, not every round (the next lookup is 5 minutes later) */
+static void resolve_due(long long resolve_ms) {
+    int n = 0;
+    long long now = mono_ms();
+    pthread_mutex_lock(&g_lock);
+    for (int i = 0; i < g_n && n < DS_MAX; i++) {
+        ds_entry_t *e = &g_ent[i];
+        if (e->source != STATE_SRC_PROBE || e->resolve_due_ms > now) continue;
+        s_lookups[n].gen = e->gen;
+        snprintf(s_lookups[n].host, sizeof(s_lookups[n].host), "%s", e->probe.host);
+        s_lookups[n].port = e->probe.port;
+        n++;
+    }
+    pthread_mutex_unlock(&g_lock);
+    for (int i = 0; i < n; i++) {
+        uint32_t a = 0;
+        int rc = lookup(s_lookups[i].host, s_lookups[i].port, &a);
+        long long t = mono_ms();
+        pthread_mutex_lock(&g_lock);
+        ds_resolve_result_locked(s_lookups[i].gen, rc, a, t, t + resolve_ms);
+        pthread_mutex_unlock(&g_lock);
+    }
+}
+
+enum { PH_CONNECT = 0, PH_SEND, PH_READ, PH_DONE };
+
+/* One round: every probe at once, non-blocking, one poll() for all, DS_PROBE_TIMEOUT_MS for the
+ * connection, the request and the status line together */
+static void probe_round(void) {
+    int n = 0;
+    pthread_mutex_lock(&g_lock);
+    for (int i = 0; i < g_n && n < DS_MAX; i++) {
+        const ds_entry_t *e = &g_ent[i];
+        if (e->source != STATE_SRC_PROBE || !e->addr_ok) continue;
+        ds_job_t *j = &s_jobs[n++];
+        j->gen = e->gen;
+        j->http = e->probe.http;
+        j->addr = e->addr;
+        j->port = e->probe.port;
+        snprintf(j->host, sizeof(j->host), "%s", e->probe.host);
+        snprintf(j->path, sizeof(j->path), "%s", e->probe.path[0] ? e->probe.path : "/");
+    }
+    pthread_mutex_unlock(&g_lock);
+    if (n == 0) return;
+
+    struct pollfd pfd[DS_MAX];
+    int phase[DS_MAX], ok[DS_MAX];
+    size_t sent[DS_MAX], rlen[DS_MAX];
+    char rbuf[DS_MAX][16];
+    static char req[DS_MAX][STATE_PROBE_HOST_MAX + STATE_PROBE_PATH_MAX + 96];
+    long long start = mono_ms();
+    for (int i = 0; i < n; i++) {
+        ok[i] = 0;
+        sent[i] = rlen[i] = 0;
+        phase[i] = PH_DONE;
+        pfd[i].fd = -1;
+        pfd[i].events = 0;
+        pfd[i].revents = 0;
+        int s = socket(AF_INET, SOCK_STREAM, 0);
+        if (s < 0) continue;
+        fcntl(s, F_SETFD, FD_CLOEXEC);
+        fcntl(s, F_SETFL, fcntl(s, F_GETFL) | O_NONBLOCK);
+        struct sockaddr_in sin;
+        memset(&sin, 0, sizeof(sin));
+        sin.sin_family = AF_INET;
+        sin.sin_port = htons((uint16_t)s_jobs[i].port);
+        sin.sin_addr.s_addr = s_jobs[i].addr;
+        int rc = connect(s, (struct sockaddr *)&sin, sizeof(sin));
+        if (rc != 0 && errno != EINPROGRESS) {
+            close(s);
+            continue;
+        }
+        pfd[i].fd = s;
+        pfd[i].events = POLLOUT;
+        phase[i] = PH_CONNECT;
+        if (s_jobs[i].http) {
+            if (s_jobs[i].port == 80) {
+                snprintf(req[i], sizeof(req[i]), "GET %s HTTP/1.1\r\nHost: %s\r\nConnection: close\r\n"
+                         "User-Agent: Harmony-NG\r\n\r\n", s_jobs[i].path, s_jobs[i].host);
+            } else {
+                snprintf(req[i], sizeof(req[i]), "GET %s HTTP/1.1\r\nHost: %s:%d\r\nConnection: close\r\n"
+                         "User-Agent: Harmony-NG\r\n\r\n", s_jobs[i].path, s_jobs[i].host, s_jobs[i].port);
+            }
+        }
+    }
+    for (;;) {
+        int pending = 0;
+        for (int i = 0; i < n; i++) pending += phase[i] != PH_DONE;
+        long long left = start + DS_PROBE_TIMEOUT_MS - mono_ms();
+        if (!pending || left <= 0) break;
+        int pr = poll(pfd, (nfds_t)n, (int)left);
+        if (pr < 0 && errno != EINTR) break;
+        if (pr <= 0) continue;
+        for (int i = 0; i < n; i++) {
+            if (phase[i] == PH_DONE || !pfd[i].revents) continue;
+            int s = pfd[i].fd;
+            if (phase[i] == PH_CONNECT) {
+                int soerr = 0;
+                socklen_t sl = sizeof(soerr);
+                if (getsockopt(s, SOL_SOCKET, SO_ERROR, &soerr, &sl) != 0 || soerr != 0) {
+                    phase[i] = PH_DONE;
+                    continue;
+                }
+                if (!s_jobs[i].http) {
+                    ok[i] = 1; /* TCP: the connection opened; nothing is sent */
+                    phase[i] = PH_DONE;
+                    continue;
+                }
+                phase[i] = PH_SEND;
+            }
+            if (phase[i] == PH_SEND) {
+                size_t len = strlen(req[i]);
+                ssize_t w = send(s, req[i] + sent[i], len - sent[i], MSG_NOSIGNAL | MSG_DONTWAIT);
+                if (w < 0 && errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR) {
+                    phase[i] = PH_DONE;
+                    continue;
+                }
+                if (w > 0) sent[i] += (size_t)w;
+                if (sent[i] >= len) {
+                    phase[i] = PH_READ;
+                    pfd[i].events = POLLIN;
+                }
+                continue;
+            }
+            if (phase[i] == PH_READ) {
+                ssize_t r = recv(s, rbuf[i] + rlen[i], sizeof(rbuf[i]) - 1 - rlen[i], MSG_DONTWAIT);
+                if (r < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR)) continue;
+                if (r > 0) rlen[i] += (size_t)r;
+                rbuf[i][rlen[i]] = '\0';
+                /* "HTTP/1.x NNN": any 2xx counts (13.3) */
+                if (rlen[i] >= 12 || r <= 0) {
+                    ok[i] = rlen[i] >= 12 && strncmp(rbuf[i], "HTTP/1.", 7) == 0 && rbuf[i][8] == ' ' &&
+                            rbuf[i][9] == '2' && rbuf[i][10] >= '0' && rbuf[i][10] <= '9' &&
+                            rbuf[i][11] >= '0' && rbuf[i][11] <= '9';
+                    phase[i] = PH_DONE;
+                }
+            }
+        }
+    }
+    long long end = mono_ms();
+    pthread_mutex_lock(&g_lock);
+    for (int i = 0; i < n; i++) {
+        if (pfd[i].fd >= 0) close(pfd[i].fd);
+        ds_probe_result_locked(s_jobs[i].gen, ok[i], end);
+    }
+    pthread_mutex_unlock(&g_lock);
+}
+
+static void *probe_thread(void *arg) {
+    (void)arg;
+    long long interval = env_ms("HARMONY_TEST_PROBE_INTERVAL_MS", DS_PROBE_INTERVAL_MS);
+    long long resolve_ms = env_ms("HARMONY_TEST_PROBE_RESOLVE_MS", DS_RESOLVE_MS);
+    long long next = mono_ms();
+    for (;;) {
+        long long wait = next - mono_ms();
+        if (wait > 0) poll(NULL, 0, (int)(wait > 60000 ? 60000 : wait));
+        if (mono_ms() < next) continue;
+        next += interval;
+        if (next < mono_ms()) next = mono_ms() + interval;
+        resolve_due(resolve_ms);
+        probe_round();
+        int logs;
+        pthread_mutex_lock(&g_lock);
+        logs = g_loglen > 0;
+        pthread_mutex_unlock(&g_lock);
+        if (logs) flush_logs();
+    }
+    return NULL;
+}
+
+int device_state_init(void) {
+    g_bt_hold_ms = env_ms("HARMONY_TEST_BT_HOLD_MS", DS_BT_HOLD_MS);
+    config_store_set_devices_listener(device_state_config_changed);
+    __atomic_store_n(&g_config_changed, 0, __ATOMIC_SEQ_CST);
+    reload_now();
+    flush_logs();
+    pthread_t th;
+    pthread_attr_t attr;
+    pthread_attr_init(&attr);
+    pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
+    /* poll and getaddrinfo, as the net_action worker; the round's buffers are static */
+    pthread_attr_setstacksize(&attr, 128 * 1024);
+    int rc = pthread_create(&th, &attr, probe_thread, NULL);
+    pthread_attr_destroy(&attr);
+    return rc == 0 ? 0 : -1;
+}

@@ -1,5 +1,6 @@
 #define _GNU_SOURCE
 #include "hub_ws.h"
+#include "device_state.h"
 #include "ws_server.h"
 #include "hub_events.h"
 #include "sleep_timer.h"
@@ -94,6 +95,10 @@ cJSON *hub_ws_snapshot_object(int msg_id) {
     const cJSON *mq = hub_events_last(HUB_EV_MQTT_STATUS);
     if (mq) cJSON_AddItemToObject(root, "mqtt_status", cJSON_Duplicate(mq, 1));
     else cJSON_AddNullToObject(root, "mqtt_status");
+    /* every device state entry, from the table (never the last partial event): 13.5 */
+    cJSON *ds = device_state_entries(NULL);
+    if (ds) cJSON_AddItemToObject(root, "device_state", ds);
+    else cJSON_AddArrayToObject(root, "device_state");
 
     cJSON *cfg = cJSON_CreateObject();
     cJSON *files = state_watch_config_mtimes();

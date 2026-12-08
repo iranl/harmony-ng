@@ -5,6 +5,7 @@
  * Whether or not a client is connected (MQTT and other sinks need the events too), it checks:
  *   - Bluetooth: hub_btstack's status file (same JSON as GET /api/bt-status), when inotify
  *     reports it written, and every 5 s (hub_btstack may die with the file unchanged)
+ *       -> the device state's bt_link source (device_state_feed_bt_status), then
  *       -> HUB_EV_BT_STATUS, payload = the /api/bt-status object
  *   - RF remotes: pushed by hub_rf to POST /api/rf/status-changed (state_watch_offer_rf_status),
  *     fetched once from GET /api/rf/status on 127.0.0.1:8092 at start as the baseline
@@ -27,6 +28,7 @@
 #include "hub_events.h"
 #include "config_store.h"
 #include "http_api_ota.h"
+#include "device_state.h"
 #include "cJSON.h"
 
 #include <errno.h>
@@ -225,6 +227,13 @@ int state_watch_offer_rf_status(cJSON *obj) {
 
 void bt_status_normalize(cJSON *bt) {
     if (!bt || !cJSON_IsObject(bt)) return;
+    /* each host's link_end and link_ms feed the device state (device_state_feed_bt_status), not
+     * the API: a failed reconnect every few seconds would otherwise be a bt_status event each */
+    cJSON *hh = NULL;
+    cJSON_ArrayForEach(hh, cJSON_GetObjectItemCaseSensitive(bt, "hosts")) {
+        cJSON_DeleteItemFromObjectCaseSensitive(hh, "link_end");
+        cJSON_DeleteItemFromObjectCaseSensitive(hh, "link_ms");
+    }
     if (!cJSON_GetObjectItem(bt, "ok")) cJSON_AddBoolToObject(bt, "ok", 1);
     if (!cJSON_GetObjectItem(bt, "running")) {
         int running = 1;
@@ -352,6 +361,8 @@ static void *state_watch_thread(void *arg) {
             cJSON *bt = raw ? cJSON_Parse(raw) : NULL;
             free(raw);
             if (bt) {
+                /* the bt_link device state, also without a WebSocket or MQTT client (13.2) */
+                device_state_feed_bt_status(bt);
                 bt_status_normalize(bt); /* also catches hub_btstack dying with the file unchanged */
                 emit_if_changed(bt, HUB_EV_BT_STATUS, &last_bt, bt_drop, NULL);
             }

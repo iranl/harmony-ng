@@ -1,0 +1,56 @@
+#ifndef HARMONY_DEVICE_STATE_H
+#define HARMONY_DEVICE_STATE_H
+
+/*
+ * Device state (docs/API.md section 13, roadmap 3.4; capability "device_state"): for each device
+ * whose stateSource is not "assumed", whether it is on and whether its source can see it. Kept in
+ * RAM only. This part measures two sources itself:
+ *   - bt_link (13.2): from the link events hub_btstack writes in its status file (link_end,
+ *     link_ms per host), fed by the state watcher thread (state_watch.c);
+ *   - probe (13.3): one worker thread opens a TCP connection, or makes one HTTP GET, to each
+ *     probe target every 10 s, all at once with a 2 s limit.
+ * "ha" and "plugin" are valid sources but stay unknown until reports exist (13.4, a later part).
+ * Readers: GET /api/device-state, the device_state event, the snapshot, MQTT <base>/device_state.
+ */
+
+#include <stddef.h>
+#include "cJSON.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* At most this many devices can have a probe (13.3) */
+#define DEVICE_STATE_MAX_PROBES 32
+
+/* Builds the table from devices.json, hooks the config store (every save, import or reload
+ * rebuilds it) and starts the probe thread. Once, before the main loop. */
+int device_state_init(void);
+
+/* Main loop: a rebuild after a configuration change, the 10 s hold of a Bluetooth host that
+ * closed its link, and the device_state event (changed entries, at most once a second each). */
+void device_state_tick(void);
+
+/* hub_btstack's status file as parsed (before bt_status_normalize takes link_end and link_ms
+ * out). Any thread. */
+void device_state_feed_bt_status(const cJSON *bt);
+
+/* Every entry as GET /api/device-state lists it (a new array; device: only that device's entry,
+ * none when it has no state source). Any thread. */
+cJSON *device_state_entries(const char *device);
+
+/* Something changed devices.json (a save, an import, a cache reload): the next tick rebuilds the
+ * table. Any thread; the config store calls it. */
+void device_state_config_changed(void);
+
+/* POST /api/device-save: dev is the device as it will be saved, devs the whole list it is in,
+ * stored_source the stateSource it had (NULL: a new device; "" none). 0 when its stateSource and
+ * stateProbe can be used; -1 with the reason, naming the field, in err (13.1, 13.3; a 33rd
+ * probe: a device that already had a probe is not refused for the count). */
+int device_state_check_save(const cJSON *dev, const cJSON *devs, const char *stored_source, char *err, size_t err_sz);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* HARMONY_DEVICE_STATE_H */
