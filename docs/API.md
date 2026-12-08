@@ -4302,8 +4302,8 @@ of 12.2, with the object, the routes and the rules of section 13 (design section
 in short: one report for all devices, changes coalesced over 2 s, a heartbeat at least every
 30 s, a device is `unknown` after 90 s without a report, never written to flash.
 
-- Reports for a `HomeAssistant` device are taken only from the bridge's connection; from any
-  other client they are refused (`403`), so no other reporter can claim these devices first
+- Reports with `"reporter": "ha"` are taken only from the bridge's connection while an instance
+  is stored (13.4), so no other client can claim these devices or replace the bridge's reports
   (design 5.2, rule 7).
 - When the bridge's connection closes, a command waiting for a result and every later send
   answer `503` at once, while the reported state follows the 90 s rule: a bridge that reconnects
@@ -4382,7 +4382,7 @@ Each device has a `stateSource` in its configuration (3.2). Without one it is `a
 | `bt_link` | the device's Bluetooth link to the Hub (13.2) | a device with a `bdaddr` |
 | `probe` | a TCP connection or an HTTP request the Hub makes (13.3) | any device |
 | `ha` | reports from the Home Assistant integration (13.4) | any device; a `HomeAssistant` device gets it from its catalog entry (12.2) |
-| `plugin` | reports from the device's plugin (13.4) | a device with a `plugin` (3.2, 3.10) |
+| `plugin` | reports from the device's plugin (13.4) | a device with a `plugin` (3.2, 3.10); on a Combined device with several `plugins`, the primary `plugin` reports |
 | `assumed` | nothing: the activity engine keeps the state it assumes today | any device |
 
 A save with a source the device cannot have (`bt_link` without a `bdaddr`, `plugin` without a
@@ -4418,8 +4418,10 @@ The device configuration carries the target:
 "stateProbe": {"host": "192.168.1.40", "port": 8009}
 ```
 
-or `"stateProbe": {"url": "http://192.168.1.40:8080/status"}`. An HTTP or TCP device (3.9) that
-has no `stateProbe` uses a TCP connection to its `netHost:netPort`.
+or `"stateProbe": {"url": "http://192.168.1.40:8080/status"}`. A device without `stateProbe` uses
+a TCP connection to `netHost:netPort`: an HTTP or TCP device (3.9) its own, a Combined device
+(3.10) that of its first `http` or `tcp` transport. Any other device needs `stateProbe`: a save
+with `probe` and no target is refused (`400`).
 
 - A TCP probe is a connection opened and closed again; nothing is sent. An HTTP probe is one
   `GET` with `Connection: close`; any answer from 200 to 299 counts. Only `http://` URLs are
@@ -4454,7 +4456,7 @@ A reporter sends the state of every device it reports in one object:
 | `states[].device` | Hub device id |
 | `available` | bool: the reporter can see the device |
 | `power` | `on`, `off` or `unknown` |
-| `input` | an input name of the device as configured on the Hub, or null |
+| `input` | up to 63 bytes, or null: an input name of the device as configured on the Hub; for a `HomeAssistant` device, one of the `options` of its `select` command whose `stateField` is `input` (12.2) |
 | `volume`, `muted`, `playing`, `app` | 0 to 1, bool, `playing` / `paused` / `idle`, string up to 32 characters; each may be null or left out |
 | `level` | 0 to 1 (brightness, position or speed); may be null or left out |
 
@@ -4473,11 +4475,18 @@ most 8 KiB (a longer one is dropped, 8.1), a REST body of at most 64 KiB. A full
 display fields is about 200 bytes per device, so about 15 devices fit a WebSocket frame and 35
 an MQTT packet; a reporter with more uses `POST /api/device-state`.
 
+`"reporter": "ha"` has one sender. While a Home Assistant instance is stored (12.1), reports with
+it are taken from the bridge's connection only; from any other client the whole report is
+refused (`409`, `"error": "reporter ha is the Home Assistant bridge"`). Without a stored instance
+any admin client may report as `ha`. A plugin reports only through the plugin protocol.
+
+`"states": []` is a valid report: every device that reporter reported before goes to `unknown`,
+and the report counts for `seq` and the 90 s rule like any other.
+
 Answer: `{"ok": true, "accepted": 2, "rejected": [{"device": "9", "error": "state source is probe"}]}`.
 An entry is rejected when the device does not exist, its `stateSource` does not match the
 reporter (`ha` takes reports from `ha` only, `plugin` from that device's plugin only), or a value
-is out of range; the other entries are applied. A `HomeAssistant` device takes reports only from
-the bridge's connection (12.5).
+is out of range; the other entries are applied.
 
 The whole report is refused when:
 
@@ -4534,13 +4543,17 @@ platforms or service names.
 - `since`: when `available`, `power` or `input` last changed (Hub clock, seconds; null while the
   clock is not set). `age`: seconds since the source last gave a value (a probe, a link event, an
   accepted report).
-- Display fields are present for `ha` and `plugin` sources only.
+- Display fields are present for `ha` and `plugin` sources only, always all five (null when the
+  reporter did not send them).
 
-The event `device_state` on the bus carries the entries that changed:
+The event `device_state` on the bus carries the entries that changed, each whole, with the same
+fields as in `GET /api/device-state`: a field is never left out because it did not change, and
+null means not known.
 
 ```json
 {"type": "device_state", "seq": 91, "ts": 1764770004,
  "devices": [{"device": "3", "source": "ha", "available": true, "power": "off", "input": null,
+              "volume": null, "muted": null, "playing": null, "app": null, "level": null,
               "since": 1764770004, "age": 0}]}
 ```
 
