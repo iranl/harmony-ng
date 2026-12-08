@@ -255,7 +255,7 @@ def downgrade_and_restore(backup_ha):
         ids_now = [d["id"] for d in devices_file(hub)]
         check(st == 200 and [d["id"] for d in has] == taken_ids and ids_now[-len(taken_ids):] == taken_ids
               and "62" not in ids_now, "import on a Hub without them: taken with their ids, stored last", "%s %s %s" % (st, r, ids_now))
-        check(all(d.get("ha", {}).get("exported") is False and all(c.get("ha", {}).get("exported") is False
+        check(len(has) == len(taken_ids) and all(d.get("ha", {}).get("exported") is False and all(c.get("ha", {}).get("exported") is False
                                                                    for c in d.get("commands", [])) for d in has),
               "taken out of the export: every device and command exported false", json.dumps(has)[:300])
         check(state_file(hub).get("haNextId", 0) > max(int(i) for i in taken_ids), "haNextId raised above their ids", str(state_file(hub)))
@@ -264,13 +264,20 @@ def downgrade_and_restore(backup_ha):
         st, r = call("POST", "/api/ir-send", {"deviceId": taken_ids[0], "command": "PowerOn"}, session)
         check(st == 409 and (r or {}).get("error") == "not exported by Home Assistant",
               "their commands: 409 not exported until a catalog", "%s %s" % (st, r))
+        # nothing names them yet: a save before the first catalog does not remove them
+        check(state_file(hub).get("haImportPending") is True, "the wait for the first catalog is stored", str(state_file(hub)))
+        st, r = call("POST", "/api/device-save", {"name": "Spare", "type": "IR"}, session)
+        check(st == 200 and [d["id"] for d in ha_devices(hub)] == taken_ids,
+              "a save before the first catalog keeps them", "%s %s %s" % (st, r, [d["id"] for d in ha_devices(hub)]))
         # the first catalog finds them by key: the same ids
         r = b.catalog(catalog([LIGHTS, SCENES]))
         got = {d["key"]: d["deviceId"] for d in (r.get("devices") or [])} if isinstance(r, dict) else {}
         want = {d["ha"]["key"]: d["id"] for d in backup_ha}
         check(isinstance(r, dict) and r.get("ok") is True and got == want, "the first catalog gives the entries their old ids",
               "%s vs %s" % (str(r)[:200], want))
-        check(all(d.get("ha", {}).get("exported") is not False for d in ha_devices(hub)), "exported again")
+        check(len(ha_devices(hub)) == len(taken_ids) and all(d.get("ha", {}).get("exported") is not False for d in ha_devices(hub)),
+              "exported again", json.dumps(ha_devices(hub))[:300])
+        check("haImportPending" not in state_file(hub), "the first catalog ends the wait", str(state_file(hub)))
         b.close()
 
 
@@ -464,6 +471,13 @@ def main():
         st, r = call("POST", "/api/activity-delete", {"id": act_id}, session)
         check(st == 200 and not ha_devices(hub), "activity-delete removes the scenes", "%s %s" % (st, [d["id"] for d in ha_devices(hub)]))
 
+        # ---- an id that named a Home Assistant device is not given to another device, even when
+        # asked for (while a Home Assistant device is left: the forget below that keeps none clears
+        # the retired ids, 12.2)
+        st, r = call("POST", "/api/device-save", {"deviceId": lights_id, "name": "Reuse", "type": "IR"}, session)
+        check(st == 400 and lights_id not in [d["id"] for d in devices_file(hub)],
+              "device-save with a retired id: 400", "%s %s" % (st, r))
+
         # ---- forget: the instance goes, the bridge is closed, the place is free
         time.sleep(5.2)
         r = bridge.catalog(catalog([LIGHTS]))
@@ -475,6 +489,8 @@ def main():
         check(st == 403, "forget needs admin", "%s %s" % (st, r))
         st, r = call("POST", "/api/ha-bridge/forget", {}, session)
         check(st == 200 and r.get("ok") is True and r.get("removed") == 1 and r.get("kept") == 0, "forget answer", "%s %s" % (st, r))
+        check(state_file(hub).get("haRetiredIds") == [], "a forget that keeps no device clears haRetiredIds",
+              str(state_file(hub)))
         check(bridge.wait(2.0) == "closed", "the bridge's connection is closed by the forget")
         watcher.wait(1.0)
         check(any(e.get("instance") is None for e in watcher.events), "ha_bridge event after the forget: instance null", str(watcher.events))
@@ -501,11 +517,6 @@ def main():
         huge.close()
         st, r = call("GET", "/api/ha-bridge", tok=guest)
         check(r.get("connected") is True and r.get("instance") == INST_B, "the bridge keeps its place", str(r))
-
-        # ---- an id that named a Home Assistant device is not given to another device, even when asked for
-        st, r = call("POST", "/api/device-save", {"deviceId": lights_id, "name": "Reuse", "type": "IR"}, session)
-        check(st == 400 and lights_id not in [d["id"] for d in devices_file(hub)],
-              "device-save with a retired id: 400", "%s %s" % (st, r))
 
         # ---- the remote maps count as 3.3 counts them: a device's own page and a key layer keep
         # nothing; the device goes with the catalog that drops it, and its page with it

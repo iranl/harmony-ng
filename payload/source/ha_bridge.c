@@ -31,6 +31,7 @@ static char g_instance[40];
 static char g_name[HA_TEXT_MAX + 1];
 static long g_left;         /* when the bridge last left (wall clock), 0: never since stored */
 static long g_next_id;      /* haNextId */
+static int g_import_pending; /* an import took Home Assistant devices; no catalog since (12.3) */
 static cJSON *g_retired;    /* haRetiredIds */
 
 /* runtime */
@@ -104,6 +105,7 @@ static void state_clear(void) {
     g_instance[0] = g_name[0] = '\0';
     g_left = 0;
     g_next_id = 0;
+    g_import_pending = 0;
     cJSON_Delete(g_retired);
     g_retired = cJSON_CreateArray();
 }
@@ -123,6 +125,7 @@ static char *state_text(unsigned long *seq) {
     if (g_left) cJSON_AddNumberToObject(o, "left", (double)g_left);
     else cJSON_AddNullToObject(o, "left");
     cJSON_AddNumberToObject(o, "haNextId", (double)g_next_id);
+    if (g_import_pending) cJSON_AddTrueToObject(o, "haImportPending");
     cJSON_AddItemToObject(o, "haRetiredIds", g_retired ? cJSON_Duplicate(g_retired, 1) : cJSON_CreateArray());
     char *txt = cJSON_Print(o);
     cJSON_Delete(o);
@@ -169,6 +172,7 @@ typedef struct {
     char name[sizeof(g_name)];
     long left;
     long next_id;
+    int import_pending;
     cJSON *retired;
 } state_saved_t;
 
@@ -179,6 +183,7 @@ static void state_keep(state_saved_t *s) {
     memcpy(s->name, g_name, sizeof(s->name));
     s->left = g_left;
     s->next_id = g_next_id;
+    s->import_pending = g_import_pending;
     s->retired = cJSON_Duplicate(g_retired, 1);
 }
 
@@ -189,6 +194,7 @@ static void state_put_back(state_saved_t *s) {
     memcpy(g_name, s->name, sizeof(g_name));
     g_left = s->left;
     g_next_id = s->next_id;
+    g_import_pending = s->import_pending;
     if (s->retired) {
         cJSON_Delete(g_retired);
         g_retired = s->retired;
@@ -244,6 +250,7 @@ int ha_bridge_init(void) {
         if (cJSON_IsNumber(jl) && jl->valuedouble > 0) g_left = (long)jl->valuedouble;
         const cJSON *jx = cJSON_GetObjectItemCaseSensitive(o, "haNextId");
         if (cJSON_IsNumber(jx) && jx->valuedouble > 0 && jx->valuedouble <= (double)HA_ID_MAX) g_next_id = (long)jx->valuedouble;
+        g_import_pending = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(o, "haImportPending"));
         const cJSON *jr = cJSON_GetObjectItemCaseSensitive(o, "haRetiredIds");
         const cJSON *e;
         cJSON_ArrayForEach(e, jr) {
@@ -313,26 +320,25 @@ int ha_bridge_retire_id(const char *id) {
     return rc;
 }
 
-int ha_bridge_raise_next_id(long above) {
-    if (above <= 0) return 0;
+int ha_bridge_import_took(long above) {
     if (above >= HA_ID_MAX) above = HA_ID_MAX - 1;
-    char *st = NULL;
-    unsigned long seq = 0;
-    long before = 0;
+    state_saved_t old = {0};
     pthread_mutex_lock(&g_lock);
-    before = g_next_id;
-    if (g_next_id < above + 1) {
-        g_next_id = above + 1;
-        st = state_text(&seq);
-    }
+    state_keep(&old);
+    if (above > 0 && g_next_id < above + 1) g_next_id = above + 1;
+    g_import_pending = 1;
+    unsigned long seq = 0;
+    char *st = state_text(&seq);
     pthread_mutex_unlock(&g_lock);
-    if (st && state_write(st, seq) != 0) {
+    int rc = 0;
+    if (state_write(st, seq) != 0) {
         pthread_mutex_lock(&g_lock);
-        if (g_next_id == above + 1) g_next_id = before;
+        state_put_back(&old);
         pthread_mutex_unlock(&g_lock);
-        return -1;
+        rc = -1;
     }
-    return 0;
+    cJSON_Delete(old.retired);
+    return rc;
 }
 
 int ha_bridge_have_instance(void) {
@@ -544,7 +550,8 @@ static cJSON *apply_catalog(const cJSON *req, int fd, unsigned int gen) {
     /* ha_bridge.json first (its ids and instance), devices.json after: a devices.json that names
      * an id the state file lacks could give that id again after a restart */
     pthread_mutex_lock(&g_lock);
-    int state_changed = name_changed || ids.next_id != g_next_id || !cJSON_Compare(ids.retired, g_retired, 1);
+    int state_changed = name_changed || g_import_pending || ids.next_id != g_next_id ||
+                        !cJSON_Compare(ids.retired, g_retired, 1);
     state_saved_t old = {0};
     unsigned long seq = 0;
     char *st = NULL;
@@ -555,6 +562,7 @@ static cJSON *apply_catalog(const cJSON *req, int fd, unsigned int gen) {
         snprintf(g_instance, sizeof(g_instance), "%s", inst);
         snprintf(g_name, sizeof(g_name), "%s", name);
         g_next_id = ids.next_id;
+        g_import_pending = 0; /* the catalog took the imported devices back (or let them leave) */
         cJSON_Delete(g_retired);
         g_retired = ids.retired;
         ids.retired = NULL;
@@ -847,6 +855,7 @@ int ha_bridge_forget(cJSON **reply) {
     g_instance[0] = g_name[0] = '\0';
     g_left = 0;
     g_next_id = ids.next_id;
+    g_import_pending = 0;
     cJSON_Delete(g_retired);
     g_retired = ids.retired;
     ids.retired = NULL;
@@ -902,6 +911,12 @@ int ha_bridge_forget(cJSON **reply) {
 }
 
 int ha_bridge_prune_after_save(void) {
+    /* devices an import took wait for the first catalog, referenced or not (12.3 "Import on a
+     * Hub without them") */
+    pthread_mutex_lock(&g_lock);
+    int waiting = g_import_pending;
+    pthread_mutex_unlock(&g_lock);
+    if (waiting) return 0;
     /* most saves, and every save on a Hub without Home Assistant devices, end here without a copy */
     if (g_h.any_unexported) {
         if (!g_h.any_unexported()) return 0;

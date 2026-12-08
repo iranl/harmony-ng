@@ -198,7 +198,7 @@ static int import_finish_devices(struct import_file *f, int *took) {
         return -2;
     }
     f->len = strlen(f->text);
-    if (*took && ha_bridge_raise_next_id(taken_max) != 0) {
+    if (*took && ha_bridge_import_took(taken_max) != 0) {
         snprintf(g_import_refusal, sizeof(g_import_refusal), "ha_bridge.json could not be written");
         return -3;
     }
@@ -209,13 +209,14 @@ static int import_finish_devices(struct import_file *f, int *took) {
  * 409 is the caller's) and settles the devices file under it. Leaves *refused, *refused_large
  * or *write_failed set when that went wrong; the lock is held whenever 1 is returned. */
 static int import_lock(struct import_file *files, int n, const char **refused, int *refused_large,
-                       int *write_failed, int *devices_in) {
+                       int *write_failed, int *devices_in, int *ha_taken) {
     if (config_store_lock_for_write() != 0) return 0;
     for (int i = 0; i < n; i++) {
         if (!files[i].devices_tree) continue;
         *devices_in = 1;
         int took = 0;
         int r = import_finish_devices(&files[i], &took);
+        *ha_taken = took;
         if (r == -3) {
             *write_failed = 1;
         } else if (r < 0) {
@@ -501,6 +502,7 @@ static int backup_handle(int client_fd, const char *method, const char *clean_pa
          * for the check of the Home Assistant devices, the commit and the reload: no other writer
          * between them; refused at once while a catalog is applied (API.md 12.1). */
         int locked = 0, gate_refused = 0, devices_in = 0;
+        int ha_taken = 0; /* the import took Home Assistant devices (12.3 "Import on a Hub without them") */
         g_import_refusal[0] = '\0';
         cJSON *params = parse_request_params(body);
         int success = 0;
@@ -623,7 +625,7 @@ static int backup_handle(int client_fd, const char *method, const char *clean_pa
                     }
 
                     if (!refused) {
-                        locked = import_lock(files, nfiles, &refused, &refused_large, &write_failed, &devices_in);
+                        locked = import_lock(files, nfiles, &refused, &refused_large, &write_failed, &devices_in, &ha_taken);
                         gate_refused = !locked;
                     }
                     if (locked && !refused && !write_failed) {
@@ -686,7 +688,7 @@ static int backup_handle(int client_fd, const char *method, const char *clean_pa
                     } else {
                         nfiles = 1;
                         if (strcmp(tgt, "rf_slot_map") == 0) slot_map_restored = slot_table_changes(&files[0]);
-                        locked = import_lock(files, nfiles, &refused, &refused_large, &write_failed, &devices_in);
+                        locked = import_lock(files, nfiles, &refused, &refused_large, &write_failed, &devices_in, &ha_taken);
                         gate_refused = !locked;
                         if (locked && !refused && !write_failed) {
                             if (import_commit(files, nfiles) != 0) write_failed = 1;
@@ -755,8 +757,10 @@ static int backup_handle(int client_fd, const char *method, const char *clean_pa
         }
 
         /* a Home Assistant device or command the imported files no longer name goes (12.3) */
+        /* not after an import that took Home Assistant devices: they are kept, out of the export,
+         * until the first catalog finds them by key (12.3 "Import on a Hub without them") */
         int pruned = 0;
-        if (success) pruned = ha_bridge_prune_after_save() > 0;
+        if (success && !ha_taken) pruned = ha_bridge_prune_after_save() > 0;
         if (locked) config_store_unlock();
         ha_bridge_drop_pages();
         if (success && devices_in && !pruned) ha_bridge_changed(); /* devices, notExported (12.6) */

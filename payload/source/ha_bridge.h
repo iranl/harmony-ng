@@ -128,9 +128,10 @@ cJSON *ha_bridge_retired_copy(void);
  * written; -1 when ha_bridge.json could not be written (nothing changed then). */
 int ha_bridge_retire_id(const char *id);
 /* An import took Home Assistant devices with ids up to above (12.3 "Import on a Hub without
- * them"): haNextId becomes above + 1 when lower. Before devices.json is written; -1 when
- * ha_bridge.json could not be written (nothing changed then). */
-int ha_bridge_raise_next_id(long above);
+ * them"): haNextId becomes above + 1 when lower, and until the first catalog (or a forget) no
+ * save removes them (ha_bridge_prune_after_save does nothing; stored as haImportPending). Before
+ * devices.json is written; -1 when ha_bridge.json could not be written (nothing changed then). */
+int ha_bridge_import_took(long above);
 /* 1 while an instance is stored */
 int ha_bridge_have_instance(void);
 /* Home Assistant devices were removed or added outside a catalog (device-delete, an import):

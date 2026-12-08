@@ -51,7 +51,7 @@ static int g_events;
 static cJSON *g_last_event;
 static double g_now = 1000.0;
 static int g_write_locks;         /* f_lock_for_write calls */
-static char g_state_path[256];
+static char g_state_path[512];
 static long g_next_at_save = -1;  /* haNextId in the state file when devices.json was "written" */
 static int g_race_fd = -1;        /* f_alive: a catalog from fd 6 takes the place first */
 
@@ -86,15 +86,26 @@ static void f_ping(int fd, unsigned int gen, int secs) { (void)gen; g_ping[fd] =
 static int f_auth(void) { return g_auth; }
 static void f_lock(void) { pthread_mutex_lock(&g_store_lock); }
 
-static long state_next_id(void) {
+static cJSON *state_read(void) {
     FILE *f = fopen(g_state_path, "rb");
-    if (!f) return -1;
+    if (!f) return NULL;
     char buf[8192];
     size_t n = fread(buf, 1, sizeof(buf) - 1, f);
     fclose(f);
     buf[n] = '\0';
-    cJSON *o = cJSON_Parse(buf);
+    return cJSON_Parse(buf);
+}
+
+static long state_next_id(void) {
+    cJSON *o = state_read();
     long v = cJSON_IsNumber(cJSON_GetObjectItem(o, "haNextId")) ? (long)cJSON_GetObjectItem(o, "haNextId")->valuedouble : -1;
+    cJSON_Delete(o);
+    return v;
+}
+
+static int state_import_pending(void) {
+    cJSON *o = state_read();
+    int v = cJSON_IsTrue(cJSON_GetObjectItem(o, "haImportPending"));
     cJSON_Delete(o);
     return v;
 }
@@ -572,7 +583,7 @@ static void test_write_order(const char *state_path) {
     CHECK(top > 0 && g_next_at_save > top);
 
     /* the state cannot be written: 500, devices.json untouched, the instance and ids as before */
-    char bad[300];
+    char bad[sizeof(g_state_path) - 64];
     snprintf(bad, sizeof(bad), "%s.missing/ha_bridge.json", state_path);
     ha_bridge_set_state_path(bad);
     snprintf(g_state_path, sizeof(g_state_path), "%s", bad);
@@ -592,11 +603,25 @@ static void test_write_order(const char *state_path) {
     st = ha_bridge_status(NULL);
     CHECK(strcmp(str(st, "instance"), INST_B) == 0);
     cJSON_Delete(st);
-    CHECK(ha_bridge_raise_next_id(500) == -1);
+    CHECK(ha_bridge_import_took(500) == -1);
     ha_bridge_set_state_path(state_path);
     snprintf(g_state_path, sizeof(g_state_path), "%s", state_path);
-    CHECK(ha_bridge_raise_next_id(500) == 0);
+    CHECK(!state_import_pending());
+    CHECK(ha_bridge_import_took(500) == 0);
     CHECK(state_next_id() == 501);
+    CHECK(state_import_pending());
+    /* review of #423 (Linux run): the devices an import took stay until the first catalog, even
+     * unreferenced: no save removes them */
+    f_lock();
+    CHECK(ha_bridge_prune_after_save() == 0);
+    f_unlock();
+    /* the first catalog ends the wait */
+    g_now += 6;
+    r = send_catalog(6, catalog_text(INST_B, "Other", "Lamp", 0), 1);
+    CHECK(r && cJSON_IsTrue(cJSON_GetObjectItem(r, "ok")));
+    cJSON_Delete(r);
+    CHECK(!state_import_pending());
+    ha_bridge_wait_idle(2000);
 }
 
 /* Review of #423: the tick reads the bridge, then finds its connection closed; a catalog from
@@ -609,6 +634,7 @@ static void test_left_race(void) {
     cJSON_Delete(r);
     CHECK(ha_bridge_is_bridge(7, g_gen[7]));
     open_conn(6);
+    g_now += 6; /* not a take-over too soon after 7's */
     g_race_fd = 7;
     ha_bridge_tick(); /* f_alive(7) lets fd 6 take the place, then says 7 is gone */
     CHECK(g_race_fd == -1);

@@ -4259,8 +4259,9 @@ it. Only its name still matters to a catalog, through `clashes` (12.2). In
   `"exported": false`, stored after every other device. The rules of 12.2 apply to them as to a
   catalog (at most 64, names and ids distinct from the other devices: a file that breaks one is
   refused with `400` and nothing is changed), and `haNextId` is raised above their ids. Until a
-  catalog comes, sending one of their commands answers `409` "not exported by Home Assistant".
-  The first catalog finds them by `key`: an entry whose key matches one gets that device back,
+  catalog comes, sending one of their commands answers `409` "not exported by Home Assistant",
+  and no save removes them, referred to or not (`ha_bridge.json` keeps `"haImportPending": true`
+  until that catalog or a forget). The first catalog finds them by `key`: an entry whose key matches one gets that device back,
   with its id, so the key bindings, screen buttons and steps that name it keep working. Those the
   catalog does not list follow "Leaving the export" (below): kept while something refers to them,
   removed by that catalog otherwise. A file's devices of type `HomeAssistant` without `ha.key`

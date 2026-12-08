@@ -137,24 +137,8 @@ static void map_save_end(int saved) {
     ha_bridge_drop_pages();
 }
 
-static int remotes_route(int client_fd, const char *method, const char *clean_path, const char *query,
-                         const char *body, const char *req);
-
 int http_api_remotes_handle(int client_fd, const char *method, const char *clean_path,
                             const char *query, const char *body, const char *req) {
-    /* rf-mapping-copy writes a key map: a key map save (map_save_begin), held around the whole
-     * route so every way out of it ends the save; the removals of 12.3 come after its answer */
-    if (strcmp(clean_path, "/api/rf-mapping-copy") == 0 && strcmp(method, "POST") == 0) {
-        if (!map_save_begin(client_fd)) return 1;
-        int r = remotes_route(client_fd, method, clean_path, query, body, req);
-        map_save_end(1);
-        return r;
-    }
-    return remotes_route(client_fd, method, clean_path, query, body, req);
-}
-
-static int remotes_route(int client_fd, const char *method, const char *clean_path, const char *query,
-                         const char *body, const char *req) {
     (void)query;
     (void)req;
 
@@ -693,6 +677,7 @@ static int remotes_route(int client_fd, const char *method, const char *clean_pa
 
     /* Route: POST /api/rf-mapping-copy */
     if (strcmp(clean_path, "/api/rf-mapping-copy") == 0 && strcmp(method, "POST") == 0) {
+        if (!map_save_begin(client_fd)) return 1;
         int from_slot = 1;
         int to_slot = 2;
         from_slot = query_slot(query, "from", from_slot);
@@ -725,12 +710,14 @@ static int remotes_route(int client_fd, const char *method, const char *clean_pa
             free(content);
             if (wrc != 0) {
                 send_json_error(client_fd, 500, "Could not save the button mappings (flash full?)");
+                map_save_end(0);
                 close(client_fd);
                 return 1;
             }
             char diff[128];
             snprintf(diff, sizeof(diff), "Remote Slot %d button mappings copied from Slot %d. Push settings to sync.", to_slot, from_slot);
             mark_rf_sync_pending(to_slot, diff);
+            map_save_end(1); /* the removals of 12.3 before the answer */
             cJSON *resp = cJSON_CreateObject();
             cJSON_AddBoolToObject(resp, "ok", 1);
             cJSON_AddNumberToObject(resp, "from", from_slot);
@@ -738,6 +725,7 @@ static int remotes_route(int client_fd, const char *method, const char *clean_pa
             send_cjson_resp(client_fd, 200, resp);
             cJSON_Delete(resp);
         } else {
+            map_save_end(0);
             send_json_error(client_fd, 500, "Failed to copy slot mapping");
         }
         close(client_fd);
