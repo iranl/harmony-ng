@@ -1,6 +1,8 @@
 #include "http_api_backup.h"
 #include "http_util.h"
 #include "http_auth.h"
+#include "ha_bridge.h"
+#include "ha_catalog.h"
 #include "config_store.h"
 #include "config_sanitize.h"
 #include "resource_cache.h"
@@ -45,6 +47,9 @@ static int import_is_json_section(const char *key) {
  * "activities" array. Returns 1 when out is ready, 0 when there is nothing to write (the empty
  * list an export puts in for a file it could not read), -1 when the section is not valid, -2 when
  * devices or activities would be CONFIG_FILE_MAX_BYTES or more. */
+/* Why an import was refused when that is not the section's form (a Home Assistant device's name) */
+static char g_import_refusal[192];
+
 static int import_prepare(const char *key, const char *path, const cJSON *sec, struct import_file *out) {
     out->path = path;
     out->text = NULL;
@@ -85,6 +90,18 @@ static int import_prepare(const char *key, const char *path, const cJSON *sec, s
          * could pass and the next save then write a file over the limit; a later save compares
          * with this layout, and the readers load less than CONFIG_FILE_MAX_BYTES */
         cJSON *tree = parsed ? parsed : cJSON_Duplicate(obj, 1);
+        if (tree && strcmp(key, "devices") == 0) {
+            /* the stored Home Assistant devices stay, the file's are ignored (API.md 12.3) */
+            cfg_snap_t *snap = NULL;
+            const cJSON *stored = config_store_devices_acquire(&snap);
+            int hrc = ha_import_merge(tree, stored, g_import_refusal, sizeof(g_import_refusal));
+            config_store_release(&snap);
+            if (hrc != 0) {
+                if (tree != parsed) cJSON_Delete(tree);
+                cJSON_Delete(parsed);
+                return -1;
+            }
+        }
         if (tree) {
             if (strcmp(key, "devices") == 0) sanitize_devices_json(tree);
             else sanitize_activities_json(tree);
@@ -422,6 +439,14 @@ static int backup_handle(int client_fd, const char *method, const char *clean_pa
 
     /* Route: POST /import */
     if (strcmp(clean_path, "/import") == 0 && strcmp(method, "POST") == 0) {
+        /* held to the answer: no other writer between the check of the Home Assistant devices
+         * and the files written; refused at once while a catalog is applied (API.md 12.1) */
+        if (config_store_lock_for_write() != 0) {
+            send_json_error(client_fd, 409, CATALOG_APPLYING_MSG);
+            close(client_fd);
+            return 1;
+        }
+        g_import_refusal[0] = '\0';
         cJSON *params = parse_request_params(body);
         int success = 0;
         /* Every section is checked and turned into its file's text before anything is written:
@@ -639,15 +664,19 @@ static int backup_handle(int client_fd, const char *method, const char *clean_pa
                 if (refused_large)
                     snprintf(msg, sizeof(msg), "Import refused, nothing was changed: '%s' would take 1 MB or more, "
                              "more than the Hub can read back", refused);
+                else if (g_import_refusal[0])
+                    snprintf(msg, sizeof(msg), "Import refused, nothing was changed: %s", g_import_refusal);
                 else
                     snprintf(msg, sizeof(msg), "Import refused, nothing was changed: '%s' is not valid", refused);
                 cJSON_Delete(params);
+                config_store_unlock();
                 send_json_error(client_fd, refused_large ? 413 : 400, msg);
                 close(client_fd);
                 return 1;
             }
             if (write_failed) {
                 cJSON_Delete(params);
+                config_store_unlock();
                 send_json_error(client_fd, 500, "Import failed: could not write the files");
                 close(client_fd);
                 return 1;
@@ -655,6 +684,9 @@ static int backup_handle(int client_fd, const char *method, const char *clean_pa
             cJSON_Delete(params);
         }
 
+        /* a Home Assistant device or command the imported files no longer name goes (12.3) */
+        if (success) ha_bridge_prune_after_save();
+        config_store_unlock();
         cJSON *resp = cJSON_CreateObject();
         cJSON_AddBoolToObject(resp, "ok", success);
         cJSON_AddStringToObject(resp, "message", success ? "Restored successfully" : "Import failed");

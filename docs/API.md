@@ -946,7 +946,8 @@ Other aliases of this route: `POST /api/new-device`, `/ir/new-device`, `/ir/devi
 `/ir/device-power`.
 
 Without `deviceId` (also accepted as `id`) the Hub creates a device and gives it the lowest free
-number as id; the answer carries it. A new device without `controlPort` gets `7`, without `type`
+number as id, skipping the ids of removed Home Assistant devices (`haRetiredIds`, 12.2); the
+answer carries it. A new device is stored before the `HomeAssistant` devices (12.3). A new device without `controlPort` gets `7`, without `type`
 gets `"Generic"`, and without `name` is named after its id. `powerOnDelay` is 0 to 120000 ms
 (default 1500; a larger value is lowered to 120000).
 
@@ -1017,6 +1018,18 @@ it). The command fields are saved with `POST /api/command-save` (3.5) or a `comm
   Hub then uses 3, as a stock Hub does for an account without the value; left out, the stored
   value is kept. A device without it in `devices.json` gets none when the file is loaded (no
   default is written); a value that is not a count is dropped there.
+- **Home Assistant devices (12.3).** A save with `type` `HomeAssistant`, or with a `name` that
+  equals, without case, the name or id of a `HomeAssistant` device, is refused (`400`). A save of a
+  `HomeAssistant` device takes only `icon`, `hideOnRemote`, `hideInDevicesTab`, `powerOnDelay`,
+  `isPowerAlwaysOn`, `powerOnSequence` and `powerOffSequence` (naming its own commands),
+  `interDeviceDelay` and `interKeyDelay`; a catalog field (`name`, `type`, `source`, `group`,
+  `area`, `stateSource`, `ha`, `commands`) that differs from the stored one is refused (`400`).
+  A Combined device's `ha` commands follow 3.10.
+- **Response `409`**: `{"ok": false, "error": "catalog being applied"}` while a Home Assistant
+  catalog is applied (12.1); nothing is changed. The same answer comes from every route that
+  writes `devices.json` (the device and command routes, `bt-forget-host`, `bt-link-device`),
+  `activity-save`, `activity-delete`, the key map saves (`remote-mapping-save`,
+  `rf-mapping-save`, `rf-mapping-copy`) and `POST /import`.
 - **Response `200 OK`**: `{"ok": true, "deviceId": "70321456", "id": "70321456"}` (both carry the device's id, the new one for a device the Hub just created)
 - **Response `400`**: `{"ok": false}` when a timing field (the three delays, `powerOnDelay`, `btReconnectDurationSec`, `btReconnectDelaySec`) is not a number (or numeric string) or a
   delay is out of range, or `pressMinRepeats` is text that is not a number.
@@ -1027,7 +1040,11 @@ it). The command fields are saved with `POST /api/command-save` (3.5) or a `comm
 
 ### 3.3 Delete Device
 #### `POST /api/device-delete` or `POST /ir/delete-device`
-Deletes a device that nothing uses any more. References are not removed: while an activity (its
+Deletes a device that nothing uses any more. A `HomeAssistant` device that is exported is refused
+with `409` ("exported by Home Assistant: remove it from the export there, or forget the instance,
+12.6"); one with `exported: false` follows the rules below, and its id is not given again (12.2).
+A `HomeAssistant` device or command that left the export and that only the deleted device (or its
+map page) named is removed with it (12.3). References are not removed: while an activity (its
 `startSequence`, `stopSequence`, `deviceIds` or any other step), another device's
 `btTriggerDeviceId`, or a key binding of a remote map (`remote_slot1_map.json` to
 `remote_slot6_map.json`, `bt_remote_map.json`) names the device, the delete is refused and nothing
@@ -1273,7 +1290,13 @@ A device of type `Combined` sends each command over its own transport, so one de
 infrared, Bluetooth, HTTP, TCP, MQTT and plugin commands (a TV driven by its plugin, with IR for
 the inputs the plugin cannot select; a receiver on Telnet and HTTP).
 - `transports`: the ones the device uses, in order, from `ir`, `bt`, `http`, `tcp`, `mqtt`,
-  `plugin`. The first is the transport of a command that names none (or an unknown name).
+  `plugin`, `ha`. The first is the transport of a command that names none (or an unknown name);
+  `ha` may not be first (`400`).
+- An `ha` command points at a command of a `HomeAssistant` device (12.3) and stores nothing else:
+  `{"name": "Lights", "transport": "ha", "ha": {"device": "21", "key": "toggle"}}`. The
+  `commands` of `device-save`, `command-save` and `commands-batch` take it; the device must be a
+  `HomeAssistant` device with that command (`400`), and a new one must point at an exported
+  command (`400` "not exported by Home Assistant"). It is not sent yet (12.4 is not implemented).
 - The settings of each listed transport are the usual device fields: `controlPort` (IR),
   `bdaddr` and the `bt*` fields (BT), `mqttTopic` and `mqttPulseMs` (MQTT), `plugin` and `config`
   (single plugin) or `plugins` (object mapping `<plugin_id>` to its config object for multiple
@@ -2726,6 +2749,7 @@ and `ts` as on the WebSocket (10.8 to 10.13); `hub` and `config` carry `ts` only
 | `<base>/rf` | yes | 1 | `rf_status` (10.12) |
 | `<base>/sleep_timer` | yes | 1 | `sleep_timer` (10.13e): the sleep timer's state (4.4a), `active` false when none runs; published with the current state at every connect and `sync`, so a restart replaces an old `active: true` |
 | `<base>/config` | yes | 1 | `{"type":"config","files":{mtimes},"inventory_version":"<8 hex>","ts"}` |
+| `<base>/ha_bridge` | yes | 1 | `ha_bridge` (12.6): the Home Assistant bridge's status; published on connect, on `<base>/sync` and with every `ha_bridge` event |
 | `<base>/inventory/index` | yes | 1 | `{"type":"inventory_index","inventory_version","devices":[{"id","name","deviceType","manufacturer","model"}],"activities":[{"id","name","activityType","order"}]}` |
 | `<base>/inventory/<deviceId>` | yes | 1 | `{"type":"inventory_device","id","name","deviceType","manufacturer","model","controlPort","commands":["PowerToggle", ...]}` (names only); split into `<deviceId>/<n>` with `part`/`parts` when a device does not fit one packet |
 | `<base>/remote/<slot>/button` | no | 1 | `button` (10.13); events without a slot go to `<base>/button` |
@@ -3014,7 +3038,10 @@ Exports complete hub configuration bundle or individual configuration elements.
 ### 9.2 Import Configuration
 #### `POST /import`
 Imports and atomically applies configuration files or full bundle (`target` `bundle`, or `all`
-as the new web UI calls it). An import of the accounts that turns authentication on also answers
+as the new web UI calls it). The stored `HomeAssistant` devices (12.3) stay, after the imported
+devices; those in the imported file are ignored. An imported device whose name or id equals,
+without case, the name or id of a stored `HomeAssistant` device refuses the import (`400`,
+nothing changed). `409` "catalog being applied" while a Home Assistant catalog is applied. An import of the accounts that turns authentication on also answers
 `auth_enabled` and `to_check`, the accounts and access tokens to check (11.1).
 - **Request Body**:
   ```json
@@ -3064,7 +3091,7 @@ as the new web UI calls it). An import of the accounts that turns authentication
 
 Connect via WebSocket to `ws://<hub_ip>:8089/ws`. In normal operation nothing listens on port 80. The upgrade is recognised by its `Upgrade: websocket` header, on any path. The Hub serves at most 16 WebSocket clients, ports 8089 and 8088 together: a further upgrade is answered `503`.
 
-A client frame may arrive in several pieces; the Hub acts on it once it is complete. A frame longer than 4095 bytes (65535 on port 8088) closes the connection, and only complete frames count as traffic for the keepalive (10.15).
+A client frame may arrive in several pieces; the Hub acts on it once it is complete. A frame longer than 4095 bytes (65535 on port 8088, and on a connection that upgraded with an admin token while authentication is on, as the Home Assistant bridge does, 12.1) closes the connection, and only complete frames count as traffic for the keepalive (10.15).
 
 **Replies.** A reply carries the request's `msgId` when it is a number other than 0, and the request's `id` when it is a text (cut to 64 characters), so `id` works as a request id as on MQTT (8.1). An `ack` always has `ok`; a failed one also has `code` (the status the REST route would give) and `error`:
 ```json
@@ -3391,7 +3418,8 @@ configuration as waiting for a push, as `POST /api/sync` (4.10). The ack carries
 `{"action": "ir_raw", "frequency": 38000, "timings": [9000, -4500, 560, -560], "port": 1, "repeats": 1, "msgId": 84}`
 takes the fields of `POST /api/ir-raw` (5.4). The ack carries `count` and `duration_ms`; an error
 carries the code and `error` of the REST reply (`400` naming the field, `409` busy). A client frame
-can be at most 4095 bytes, so send a long timing list with `POST /api/ir-raw` instead.
+can be at most 4095 bytes (65535 on a connection that upgraded with an admin token while
+authentication is on, 12.1), so send a long timing list with `POST /api/ir-raw` instead.
 
 ### Server-to-Client Messages (pushed events)
 
@@ -3567,6 +3595,8 @@ update the MQTT page's badge from it.
 The first frame a client receives after the upgrade, and the reply to `get_snapshot` (10.8a).
 `activity_state`, `bt_status`, `rf_status` and `mqtt_status` are the last payloads pushed for those types
 (`null` before the first one; `activity_state` is built from the orchestrator if needed).
+`ha_bridge` is the Home Assistant bridge's status as it is now (12.6: `connected`, `instance`,
+`name`, `since`, `devices`, `notExported`, without `type`, `seq` and `ts`).
 `config.files` holds the mtimes (Unix seconds) the watcher tracks, so a client can tell whether its
 cached inventory is stale. `seq` is the bus sequence at the time of the snapshot: a client that
 stored the last `seq` it processed can tell whether it missed events while disconnected and
@@ -3584,6 +3614,7 @@ above 65535 bytes uses the 64-bit length form of RFC 6455).
   "bt_status": {"type": "bt_status", "seq": 20, "ts": 1762387200, "...": "..."},
   "rf_status": {"type": "rf_status", "seq": 21, "ts": 1762387200, "...": "..."},
   "mqtt_status": {"type": "mqtt_status", "seq": 23, "ts": 1762387200, "enabled": true, "connected": true, "...": "..."},
+  "ha_bridge": {"connected": false, "instance": null, "name": null, "since": null, "devices": 0, "notExported": 0},
   "config": {"files": {"devices": 1762387000, "activities": 1762387000, "settings": 1762380000, "remote_map": 1762387000}},
   "seq": 42,
   "ts": 1762387200
@@ -3591,7 +3622,8 @@ above 65535 bytes uses the 64-bit length form of RFC 6455).
 ```
 
 #### 10.15 Keepalive
-The server sends a WebSocket ping to a client that has sent nothing for 30 s; a client that
+The server sends a WebSocket ping to a client that has sent nothing for 30 s (10 s for the Home
+Assistant bridge, from its first accepted catalog on, 12.1); a client that
 answers nothing (pong or any other frame) within 10 s of the ping is closed. Client pings are
 still answered with pongs. Capability flag: `ws_keepalive`.
 
@@ -3831,7 +3863,7 @@ With authentication on, each request is checked before its route runs:
 
   | Method | Paths |
   | --- | --- |
-  | `GET`, `HEAD` | `/api/status`, `/api/auth/me`, `/api/activities`, `/api/activity`, `/api/current_activity`, `/api/devices`, `/api/inventory`, `/api/icons`, `/api/icons/...`, `/api/icons/archive`, `/api/custom-icons`, `/api/ui-remote-layout`, `/api/rf/layer` (`GET` only), `/assets/...` |
+  | `GET`, `HEAD` | `/api/status`, `/api/auth/me`, `/api/activities`, `/api/activity`, `/api/current_activity`, `/api/devices`, `/api/inventory`, `/api/ha-bridge`, `/api/icons`, `/api/icons/...`, `/api/icons/archive`, `/api/custom-icons`, `/api/ui-remote-layout`, `/api/rf/layer` (`GET` only), `/assets/...` |
   | `POST` | `/api/auth/logout`, `/api/activity`, `/api/activity-start`, `/api/activity-stop`, `/api/poweroff`, `/api/activity-cancel`, `/api/ir-send`, `/ir/send`, `/api/ir-raw`, `/api/button-press`, `/api/mqtt-publish`, `/api/bt-key`, `/api/bt-text`, `/api/bt-mouse`, `/api/v1/bt/mouse`, `/api/rf/layer` |
 
   `/api/bt-key` and `/api/bt-text` are not REST routes: the two entries only decide whether a
@@ -3880,8 +3912,11 @@ With authentication on, each request is checked before its route runs:
 
 ## 12. Home Assistant bridge (proposed, roadmap 4.3)
 
-**Status: proposed, not implemented.** This section fixes the message formats agreed in discussion
-#351 before any code is written. Nothing in it exists yet. A Hub that implements it announces the
+**Status: partly implemented.** This section fixes the message formats agreed in discussion
+#351. The bridge, the catalog, the exported devices and the bridge status (12.1, 12.2, 12.3,
+12.6) are implemented; the commands (12.4) are not yet: a command of a `HomeAssistant` device,
+or an `ha` command of a Combined device, is not sent (`409`). 12.5 is not implemented. The
+capability is not announced yet. A Hub that implements all of it announces the
 capability `ha_bridge` (`GET /api/status`, the snapshot's `hub.capabilities`); only firmware 4.x
 (Linux 6.18) will have it. The rules are stated here in full; #351 holds the reasons, and
 `docs/ACTIVITY_FSM_DESIGN.md` the activity engine they plug into (classes 6, device state 5.1

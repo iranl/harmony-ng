@@ -12,6 +12,7 @@
 #include "hw_action.h"
 #include "cJSON.h"
 #include "hub_log.h"
+#include "ha_bridge.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -91,6 +92,10 @@ cJSON *hub_ws_snapshot_object(int msg_id) {
     cJSON *sleep = sleep_timer_status();
     if (sleep) cJSON_AddItemToObject(root, "sleep_timer", sleep);
     else cJSON_AddNullToObject(root, "sleep_timer");
+    /* the Home Assistant bridge's status (API.md 12.6), as it is now */
+    cJSON *hab = ha_bridge_status(NULL);
+    if (hab) cJSON_AddItemToObject(root, "ha_bridge", hab);
+    else cJSON_AddNullToObject(root, "ha_bridge");
     const cJSON *mq = hub_events_last(HUB_EV_MQTT_STATUS);
     if (mq) cJSON_AddItemToObject(root, "mqtt_status", cJSON_Duplicate(mq, 1));
     else cJSON_AddNullToObject(root, "mqtt_status");
@@ -192,9 +197,16 @@ void on_orch_progress(const char *activity_id, orch_state_t state,
 }
 
 void handle_ws_client_message(int cfd) {
-    char buf[4096];
+    /* 4095 bytes for every client; 65535 for one that upgraded with an admin token while
+     * authentication was on, as the Home Assistant bridge does (API.md 12.1). Main loop only:
+     * the large buffer is static, not on its stack. */
+    static char big[HA_BRIDGE_FRAME_MAX + 1];
+    char small[4096];
+    int large = (ws_client_flags(cfd) & WS_FLAG_ADMIN_TOKEN) != 0;
+    char *buf = large ? big : small;
+    size_t cap = large ? sizeof(big) : sizeof(small);
     int opcode = 0;
-    int len = ws_read_frame(cfd, buf, sizeof(buf), &opcode);
+    int len = ws_read_frame(cfd, buf, cap, &opcode);
     if (len == WS_READ_AGAIN) return; /* nothing to read after all: keep the client */
     if (len < 0 || opcode == WS_OP_CLOSE) {
         ws_remove_client(cfd);  /* closes the socket (it used to be closed twice here) */

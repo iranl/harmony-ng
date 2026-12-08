@@ -5,7 +5,9 @@
 #include <stdint.h>
 #include "cJSON.h"
 
-#define MAX_IR_DEVICES 32
+/* The activity engine's device table (struct ir_inventory). 96 since the Home Assistant bridge
+ * (docs/API.md 12.3: up to 64 HomeAssistant devices after the real ones) */
+#define MAX_IR_DEVICES 96
 #define MAX_IR_COMMANDS 512
 #define MAX_ACTIVITIES 24
 #define MAX_ACTIVITY_STEPS 64
@@ -152,6 +154,16 @@ int config_store_init(void);
  */
 void config_store_lock(void);
 void config_store_unlock(void);
+/* For a route that writes devices.json (or a save that may remove a Home Assistant device or
+ * command): takes the lock like config_store_lock() and returns 0, or returns -1 at once, without
+ * the lock, while a Home Assistant catalog is being applied (the route then answers 409 "catalog
+ * being applied" and changes nothing; docs/API.md 12.1). Never waits for the catalog. */
+int config_store_lock_for_write(void);
+/* 1 while such a writer would be refused (a catalog is being applied) */
+int config_store_write_refused(void);
+/* ha_bridge.c: busy() is 1 while a catalog is being applied */
+void config_store_set_write_gate(int (*busy)(void));
+#define CATALOG_APPLYING_MSG "catalog being applied"
 typedef struct cfg_snap cfg_snap_t;
 const cJSON *config_store_devices_acquire(cfg_snap_t **snap);
 const cJSON *config_store_activities_acquire(cfg_snap_t **snap);

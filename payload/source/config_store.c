@@ -162,6 +162,33 @@ void config_store_lock(void) {
     g_cfg_depth++;
 }
 
+/* The Home Assistant catalog thread holds the lock while it applies a catalog (ha_bridge.c):
+ * a writer that asks through config_store_lock_for_write() meanwhile is refused at once instead
+ * of waiting for it (docs/API.md 12.1). The gate says whether one is being applied. */
+static int (*g_write_gate)(void);
+
+void config_store_set_write_gate(int (*busy)(void)) {
+    g_write_gate = busy;
+}
+
+int config_store_write_refused(void) {
+    return g_write_gate && g_write_gate();
+}
+
+int config_store_lock_for_write(void) {
+    for (;;) {
+        if (config_store_write_refused()) return -1;
+        if (pthread_mutex_trylock(&g_cfg_lock) == 0) {
+            g_cfg_depth++;
+            return 0;
+        }
+        /* another writer (or the catalog thread, which sets the gate before it takes the lock):
+         * look again shortly. No condition variable: the Hub's 3.x kernel has no futex. */
+        struct timespec ts = {0, 2 * 1000 * 1000};
+        nanosleep(&ts, NULL);
+    }
+}
+
 void config_store_unlock(void) {
     unsigned changed = 0;
     if (--g_cfg_depth == 0) {

@@ -20,6 +20,8 @@
 #include "bt_common.h"
 #include "state_watch.h"
 #include "remote_slots.h"
+#include "ha_bridge.h"
+#include "ha_catalog.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -874,6 +876,24 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
     (void)req;
 
     /* Route: GET /api/inventory */
+    /* Route: GET /api/ha-bridge (every role) and POST /api/ha-bridge/forget (admin), API.md 12.6 */
+    if (strcmp(clean_path, "/api/ha-bridge") == 0 && strcmp(method, "GET") == 0) {
+        cJSON *st = ha_bridge_status(NULL);
+        if (st) cJSON_AddTrueToObject(st, "ok");
+        send_cjson_resp(client_fd, st ? 200 : 500, st);
+        cJSON_Delete(st);
+        close(client_fd);
+        return 1;
+    }
+    if (strcmp(clean_path, "/api/ha-bridge/forget") == 0 && strcmp(method, "POST") == 0) {
+        cJSON *reply = NULL;
+        int code = ha_bridge_forget(&reply);
+        send_cjson_resp(client_fd, code, reply);
+        cJSON_Delete(reply);
+        close(client_fd);
+        return 1;
+    }
+
     if (strcmp(clean_path, "/api/inventory") == 0 && strcmp(method, "GET") == 0) {
         cfg_snap_t *snap = NULL;
         const cJSON *devs = config_store_devices_acquire(&snap);
@@ -1120,8 +1140,10 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                                                           rc == -6 ? "The device has no command of that name" :
                                                           rc == HW_ERR_TRANSPORT_OFF ? "The command's transport is not on the device's list" :
                                                           rc == HW_ERR_AMBIGUOUS_CMD ? "Multiple commands match that name; specify commandId or transport" :
+                                                          rc == HW_ERR_HA_BY_NAME ? "address Home Assistant devices by id" :
                                                           "IR transmit failed");
-        send_cjson_resp(client_fd, rc == 0 ? 200 : rc == HW_ERR_QUEUE_FULL ? 503 : (rc == HW_ERR_TRANSPORT_OFF || rc == HW_ERR_AMBIGUOUS_CMD) ? 409 : 500, resp);
+        send_cjson_resp(client_fd, rc == 0 ? 200 : rc == HW_ERR_QUEUE_FULL ? 503 : rc == HW_ERR_HA_BY_NAME ? 400 :
+                        (rc == HW_ERR_TRANSPORT_OFF || rc == HW_ERR_AMBIGUOUS_CMD) ? 409 : 500, resp);
         cJSON_Delete(resp);
         close(client_fd);
         return 1;
@@ -1442,6 +1464,7 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
         char bad_msg[192] = "";
         int success = 0;
         int save_failed = 0; /* valid request, devices.json could not be written: 500, not 400 */
+        cJSON *ha_old_dev = NULL; /* the device before this save, for the "ha" command rules */
         char dev_id_out[32] = {0};
         if (p) {
             cJSON *j_dev = cJSON_GetObjectItemCaseSensitive(p, "deviceId");
@@ -1479,8 +1502,14 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                 else if (cJSON_IsString(j_en)) en_val = (strcmp(j_en->valuestring, "1") == 0 || strcasecmp(j_en->valuestring, "true") == 0) ? 1 : 0;
             }
 
-            /* held until the new list is saved: another save cannot slip in between */
-            config_store_lock();
+            /* held until the new list is saved: another save cannot slip in between. Refused at
+             * once while a Home Assistant catalog is applied (API.md 12.1) */
+            if (config_store_lock_for_write() != 0) {
+                cJSON_Delete(p);
+                send_json_error(client_fd, 409, CATALOG_APPLYING_MSG);
+                close(client_fd);
+                return 1;
+            }
             cJSON *root = config_store_devices_copy(); /* NULL only when out of memory: nothing saved */
             cJSON *devs = root ? cJSON_GetObjectItemCaseSensitive(root, "devices") : NULL;
             if (root && !devs) {
@@ -1502,6 +1531,8 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                         else if (jid && cJSON_IsString(jid)) strncpy(cur_id, jid->valuestring, sizeof(cur_id) - 1);
                         if (strcmp(cur_id, cand_s) == 0) { used = 1; break; }
                     }
+                    /* an id a removed Home Assistant device had stays retired (API.md 12.2) */
+                    if (!used && ha_bridge_id_retired(cand_s)) used = 1;
                     if (!used) {
                         snprintf(dev_buf, sizeof(dev_buf), "%d", cand);
                         dev_id = dev_buf;
@@ -1526,6 +1557,26 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                     }
                 }
                 int dev_existed = found_dev != NULL;
+                /* Home Assistant devices (API.md 12.3): only the catalog makes them and changes
+                 * their catalog fields; a save takes the few fields of the Hub's own */
+                if (found_dev && device_is_home_assistant(found_dev)) {
+                    if (ha_device_save_apply(found_dev, p, bad_msg, sizeof(bad_msg)) == 0 &&
+                        (save_failed = config_store_save_devices(root)) == 0) {
+                        root = NULL;
+                        success = 1;
+                    }
+                    goto device_save_done;
+                }
+                if (cJSON_IsString(j_type) && strcasecmp(j_type->valuestring, HA_DEVICE_TYPE) == 0) {
+                    snprintf(bad_msg, sizeof(bad_msg), "HomeAssistant devices are made by the Home Assistant catalog only");
+                    goto device_save_done;
+                }
+                if (cJSON_IsString(j_name) && j_name->valuestring[0] && ha_name_clash(root, j_name->valuestring, dev_id)) {
+                    snprintf(bad_msg, sizeof(bad_msg), "\"%.100s\" is the name or id of a Home Assistant device",
+                             j_name->valuestring);
+                    goto device_save_done;
+                }
+                ha_old_dev = found_dev ? cJSON_Duplicate(found_dev, 1) : NULL;
                 if (!found_dev) {
                     found_dev = cJSON_CreateObject();
                     cJSON_AddStringToObject(found_dev, "id", dev_id);
@@ -1539,7 +1590,11 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                         cJSON_AddNumberToObject(found_dev, "controlPort", cp_val > 0 ? cp_val : 7);
                     }
                     cJSON_AddItemToObject(found_dev, "commands", cJSON_CreateArray());
-                    cJSON_AddItemToArray(devs, found_dev);
+                    /* before the Home Assistant devices, which stay last (API.md 12.3) */
+                    int first_ha = 0, n_devs = cJSON_GetArraySize(devs);
+                    while (first_ha < n_devs && !device_is_home_assistant(cJSON_GetArrayItem(devs, first_ha))) first_ha++;
+                    if (first_ha < n_devs) cJSON_InsertItemInArray(devs, first_ha, found_dev);
+                    else cJSON_AddItemToArray(devs, found_dev);
                 }
                 int was_combined = device_is_combined(found_dev);
                 int old_tr = was_combined ? 0 : device_single_transport(found_dev);
@@ -2054,6 +2109,9 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                 } else if (device_is_combined(found_dev) && (j_cmds || !was_combined) &&
                            device_commands_duplicate(found_dev, dup_name, sizeof(dup_name))) {
                     snprintf(bad_msg, sizeof(bad_msg), "Two commands are named \"%s\": a name must be unique on a device", dup_name);
+                } else if (device_is_combined(found_dev) &&
+                           ha_combined_check(root, found_dev, ha_old_dev, bad_msg, sizeof(bad_msg)) != 0) {
+                    /* an "ha" command that points nowhere, or "ha" first (API.md 12.3) */
                 } else if ((save_failed = config_store_save_devices(root)) == 0) {
                     root = NULL;
                     success = 1;
@@ -2061,6 +2119,9 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
             }
         device_save_done:
             cJSON_Delete(root); /* NULL once the store took it */
+            cJSON_Delete(ha_old_dev);
+            /* a Home Assistant device or command nothing names any more goes with this save */
+            if (success) ha_bridge_prune_after_save();
             config_store_unlock();
             cJSON_Delete(p);
         }
@@ -2102,7 +2163,30 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
             }
             if (dev_id[0]) {
                 cJSON *users = device_map_users(dev_id); /* the maps are not under the lock */
-                config_store_lock();
+                if (config_store_lock_for_write() != 0) {
+                    /* a Home Assistant catalog is being applied (API.md 12.1) */
+                    cJSON_Delete(users);
+                    cJSON_Delete(p);
+                    send_json_error(client_fd, 409, CATALOG_APPLYING_MSG);
+                    close(client_fd);
+                    return 1;
+                }
+                {
+                    /* an exported Home Assistant device goes only by leaving the export (12.3) */
+                    cfg_snap_t *hsnap = NULL;
+                    const cJSON *hroot = config_store_devices_acquire(&hsnap);
+                    const cJSON *hdev = ha_find_device((cJSON *)hroot, dev_id);
+                    int exported = hdev && ha_is_exported(hdev);
+                    config_store_release(&hsnap);
+                    if (exported) {
+                        config_store_unlock();
+                        cJSON_Delete(users);
+                        cJSON_Delete(p);
+                        send_json_error(client_fd, 409, "exported by Home Assistant: remove it from the export there, or forget the instance, 12.6");
+                        close(client_fd);
+                        return 1;
+                    }
+                }
                 /* Refused while activities, other devices or remote key maps still use the device
                  * (as agreed in #220): the reply lists them so they can be changed first */
                 int exists = device_config_users(dev_id, users);
@@ -2133,10 +2217,12 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                             if (jid && cJSON_IsNumber(jid)) snprintf(d_id_str, sizeof(d_id_str), "%ld", (long)jid->valuedouble);
                             else if (jid && cJSON_IsString(jid)) strncpy(d_id_str, jid->valuestring, sizeof(d_id_str) - 1);
                             if (strcmp(d_id_str, dev_id) == 0) {
+                                int was_ha = device_is_home_assistant(dev_item);
                                 cJSON_DeleteItemFromArray(devs, di);
                                 if ((save_rc = config_store_save_devices(root)) == 0) {
                                     root = NULL;
                                     success = 1;
+                                    if (was_ha) ha_bridge_retire_id(dev_id);
                                 }
                                 break;
                             }
@@ -2147,6 +2233,12 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                 config_store_unlock();
                 /* its own page in the remote maps: a new device given the same id would inherit it */
                 if (success) remote_maps_drop_section("devices", dev_id);
+                /* a Home Assistant device or command only this device (or its map page) named goes
+                 * with it (12.3); while a catalog is applied, that catalog removes it */
+                if (success && config_store_lock_for_write() == 0) {
+                    ha_bridge_prune_after_save();
+                    config_store_unlock();
+                }
             }
             cJSON_Delete(p);
         }

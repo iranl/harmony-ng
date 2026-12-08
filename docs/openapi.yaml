@@ -1766,6 +1766,45 @@ paths:
         '500':
           description: The transition could not be built
 
+  /api/ha-bridge:
+    get:
+      tags:
+        - Devices & Commands
+      summary: Home Assistant bridge status
+      description: |
+        The Home Assistant bridge's status (docs/API.md 12.6), open to every role: whether the bridge is connected, the stored instance id and name (null while none is stored), `since` (when the bridge connected or, while it is not connected, when it last left; null while no instance is stored or it never connected since it was stored), and the `HomeAssistant` devices the Hub keeps (`devices`) and those of them with `exported: false` (`notExported`). Also the `ha_bridge` WebSocket event, the snapshot's `ha_bridge` and the retained MQTT `<base>/ha_bridge`.
+      responses:
+        '200':
+          description: The bridge's status
+          content:
+            application/json:
+              examples:
+                connected:
+                  value: {ok: true, connected: true, instance: "8a0c5bd3e2c14b8f9d7e6a5b4c3d2e1f", name: "Home", since: 1764769000, devices: 12, notExported: 1}
+                none:
+                  value: {ok: true, connected: false, instance: null, name: null, since: null, devices: 0, notExported: 0}
+  /api/ha-bridge/forget:
+    post:
+      tags:
+        - Devices & Commands
+      summary: Forget the Home Assistant instance
+      description: |
+        Admin only (docs/API.md 12.6). Forgets the stored instance, closes the bridge's connection if there is one, and treats every `HomeAssistant` device as an entry that left the export (12.3): those nothing refers to are removed at once, the others stay with `exported: false` until their references are gone. Sends an `ha_bridge` event with `instance` null. Does not reset the 5 s rule of 12.1.
+      responses:
+        '200':
+          description: Forgotten
+          content:
+            application/json:
+              example: {ok: true, removed: 9, kept: 3}
+        '409':
+          description: A catalog is being applied
+          content:
+            application/json:
+              example: {ok: false, error: "catalog being applied"}
+        '413':
+          description: devices.json would reach 1000000 bytes
+        '500':
+          description: devices.json could not be read or written
   /api/sleep-timer:
     get:
       tags:

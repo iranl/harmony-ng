@@ -40,7 +40,8 @@ static inline int net_device_kind(const cJSON *dev)
  * the HTTP and TCP connections sit in the objects "http" and "tcp", with the same keys as an
  * HTTP or TCP device (netHost, netPort, ...). */
 enum {
-    DEV_TR_IR = 1, DEV_TR_BT = 2, DEV_TR_HTTP = 4, DEV_TR_TCP = 8, DEV_TR_MQTT = 16, DEV_TR_PLUGIN = 32
+    DEV_TR_IR = 1, DEV_TR_BT = 2, DEV_TR_HTTP = 4, DEV_TR_TCP = 8, DEV_TR_MQTT = 16, DEV_TR_PLUGIN = 32,
+    DEV_TR_HA = 64 /* a Combined device's commands sent through a HomeAssistant device (12.3) */
 };
 
 static inline int device_is_combined(const cJSON *dev)
@@ -49,11 +50,18 @@ static inline int device_is_combined(const cJSON *dev)
     return cJSON_IsString(jt) && jt->valuestring && strcasecmp(jt->valuestring, "Combined") == 0;
 }
 
-/* DEV_TR_* of a name ("ir", "bt", "http", "tcp", "mqtt", "plugin"), 0 for anything else */
+/* A device the Home Assistant catalog made (12.3; ha_catalog.c has the rest of its rules) */
+static inline int device_is_home_assistant(const cJSON *dev)
+{
+    const cJSON *jt = dev ? cJSON_GetObjectItemCaseSensitive(dev, "type") : NULL;
+    return cJSON_IsString(jt) && jt->valuestring && strcasecmp(jt->valuestring, "HomeAssistant") == 0;
+}
+
+/* DEV_TR_* of a name ("ir", "bt", "http", "tcp", "mqtt", "plugin", "ha"), 0 for anything else */
 static inline int device_transport_bit(const char *n)
 {
-    static const char *const names[] = { "ir", "bt", "http", "tcp", "mqtt", "plugin" };
-    for (int i = 0; n && i < 6; i++) {
+    static const char *const names[] = { "ir", "bt", "http", "tcp", "mqtt", "plugin", "ha" };
+    for (int i = 0; n && i < 7; i++) {
         if (strcasecmp(n, names[i]) == 0) return 1 << i;
     }
     return 0;
@@ -61,8 +69,8 @@ static inline int device_transport_bit(const char *n)
 
 static inline const char *device_transport_name(int bit)
 {
-    static const char *const names[] = { "ir", "bt", "http", "tcp", "mqtt", "plugin" };
-    for (int i = 0; i < 6; i++) {
+    static const char *const names[] = { "ir", "bt", "http", "tcp", "mqtt", "plugin", "ha" };
+    for (int i = 0; i < 7; i++) {
         if (bit == 1 << i) return names[i];
     }
     return "";

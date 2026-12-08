@@ -362,6 +362,79 @@ int press_min_repeats_value(const cJSON *j, int *out) {
     return 1;
 }
 
+/* A HomeAssistant device (docs/API.md 12.3): what the catalog wrote and the fields a save may
+ * change, nothing else; its commands keep id, name and the catalog's fields. */
+static void ha_keep(const cJSON *src, cJSON *dst, const char *const *keys) {
+    for (int i = 0; keys[i]; i++) {
+        const cJSON *v = cJSON_GetObjectItemCaseSensitive(src, keys[i]);
+        if (v) cJSON_AddItemToObject(dst, keys[i], cJSON_Duplicate(v, 1));
+    }
+}
+
+static cJSON *sanitize_ha_device(const cJSON *src, const char *id, int *changed) {
+    static const char *const dev_keys[] = {
+        "name", "type", "source", "group", "area", "stateSource", "ha", "icon", "hideOnRemote",
+        "hideInDevicesTab", "isPowerAlwaysOn", "powerOnDelay", "interDeviceDelay", "interKeyDelay",
+        "powerOnSequence", "powerOffSequence", NULL
+    };
+    static const char *const cmd_keys[] = {
+        "name", "label", "transport", "kind", "options", "class", "stateField", "ha", NULL
+    };
+    cJSON *d = cJSON_CreateObject();
+    cJSON_AddStringToObject(d, "id", id);
+    ha_keep(src, d, dev_keys);
+    if (!cJSON_IsString(cJSON_GetObjectItemCaseSensitive(d, "name")))
+        cJSON_AddStringToObject(d, "name", id);
+    cJSON *seqs[2] = { cJSON_GetObjectItemCaseSensitive(d, "powerOnSequence"),
+                       cJSON_GetObjectItemCaseSensitive(d, "powerOffSequence") };
+    for (int i = 0; i < 2; i++) {
+        if (cJSON_IsArray(seqs[i])) sanitize_activity_steps(seqs[i]);
+    }
+    cJSON *ccmds = cJSON_AddArrayToObject(d, "commands");
+    const cJSON *c = NULL;
+    cJSON_ArrayForEach(c, cJSON_GetObjectItemCaseSensitive(src, "commands")) {
+        if (!cJSON_IsObject(c) || !cJSON_IsString(cJSON_GetObjectItemCaseSensitive(c, "name"))) {
+            *changed = 1;
+            continue;
+        }
+        cJSON *cc = cJSON_CreateObject();
+        const char *cid = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(c, "id"));
+        int dup = 0;
+        const cJSON *prev = NULL;
+        cJSON_ArrayForEach(prev, ccmds) {
+            const char *pid = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(prev, "id"));
+            if (cid && pid && strcmp(pid, cid) == 0) dup = 1;
+        }
+        if (command_id_ok(cid) && !dup) {
+            cJSON_AddStringToObject(cc, "id", cid);
+        } else {
+            char new_cid[32];
+            command_id_generate(ccmds, new_cid, sizeof(new_cid));
+            cJSON_AddStringToObject(cc, "id", new_cid);
+            *changed = 1;
+        }
+        ha_keep(c, cc, cmd_keys);
+        cJSON_AddItemToArray(ccmds, cc);
+    }
+    /* anything left out, an id given or a step cleaned: the file is written again */
+    if (!cJSON_Compare(d, src, 1)) *changed = 1;
+    return d;
+}
+
+/* A Combined device's command on the "ha" transport: id, name, transport and ha {device, key} */
+static void sanitize_ha_command(const cJSON *src, cJSON *ccmd) {
+    cJSON_AddStringToObject(ccmd, "transport", "ha");
+    const cJSON *ha = cJSON_GetObjectItemCaseSensitive(src, "ha");
+    const cJSON *dv = cJSON_GetObjectItemCaseSensitive(ha, "device");
+    char dev_id[32] = {0};
+    if (cJSON_IsString(dv) && dv->valuestring) snprintf(dev_id, sizeof(dev_id), "%s", dv->valuestring);
+    else if (cJSON_IsNumber(dv)) snprintf(dev_id, sizeof(dev_id), "%ld", (long)dv->valuedouble);
+    const char *key = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(ha, "key"));
+    cJSON *cha = cJSON_AddObjectToObject(ccmd, "ha");
+    cJSON_AddStringToObject(cha, "device", dev_id);
+    cJSON_AddStringToObject(cha, "key", key ? key : "");
+}
+
 void sanitize_devices_json(cJSON *root) {
     (void)sanitize_devices_json_changed(root);
 }
@@ -410,6 +483,12 @@ int sanitize_devices_json_changed(cJSON *root) {
                     break;
                 }
             }
+        }
+
+        if (device_is_home_assistant(src_d)) {
+            /* made by the Home Assistant catalog: its own fields (docs/API.md 12.3) */
+            cJSON_AddItemToArray(clean_devs, sanitize_ha_device(src_d, id_str, &changed));
+            continue;
         }
 
         cJSON *cdev = cJSON_CreateObject();
@@ -759,6 +838,16 @@ int sanitize_devices_json_changed(cJSON *root) {
                     changed = 1;
                 }
                 cJSON_AddStringToObject(ccmd, "name", cmd_name);
+
+                if (combined) {
+                    /* an "ha" command points at a Home Assistant device's command, nothing else */
+                    const char *hct = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(c, "transport"));
+                    if (hct && device_transport_bit(hct) == DEV_TR_HA) {
+                        sanitize_ha_command(c, ccmd);
+                        cJSON_AddItemToArray(clean_cmds, ccmd);
+                        continue;
+                    }
+                }
 
                 cJSON *ckc = cJSON_GetObjectItemCaseSensitive(c, "keyCode");
                 const char *kc_str = (ckc && ckc->valuestring) ? ckc->valuestring : "";

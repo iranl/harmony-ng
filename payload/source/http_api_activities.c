@@ -1,6 +1,7 @@
 #define _GNU_SOURCE
 #include "http_api_activities.h"
 #include "http_util.h"
+#include "ha_bridge.h"
 #include "config_store.h"
 #include "config_sanitize.h"
 #include "orchestrator.h"
@@ -624,8 +625,18 @@ int http_api_activities_handle(int client_fd, const char *method, const char *cl
                 }
             }
 
-            /* held until the new list is saved: another save cannot slip in between */
-            config_store_lock();
+            /* held until the new list is saved: another save cannot slip in between. Refused at
+             * once while a Home Assistant catalog is applied: its removals go with this save
+             * (API.md 12.1, 12.3) */
+            if (config_store_lock_for_write() != 0) {
+                cJSON_Delete(dev_ids_arr);
+                cJSON_Delete(enter_steps);
+                cJSON_Delete(leave_steps);
+                cJSON_Delete(params);
+                send_json_error(client_fd, 409, CATALOG_APPLYING_MSG);
+                close(client_fd);
+                return 1;
+            }
             cJSON *root = config_store_activities_copy(); /* NULL only when out of memory */
             if (root) {
                 cJSON *acts = cJSON_GetObjectItemCaseSensitive(root, "activities");
@@ -728,6 +739,8 @@ int http_api_activities_handle(int client_fd, const char *method, const char *cl
                 cJSON_Delete(enter_steps);
                 cJSON_Delete(leave_steps);
             }
+            /* a Home Assistant device or command only the old steps named goes with them (12.3) */
+            if (success) ha_bridge_prune_after_save();
             config_store_unlock();
 
             cJSON_Delete(params);
@@ -871,7 +884,13 @@ int http_api_activities_handle(int client_fd, const char *method, const char *cl
                     close(client_fd);
                     return 1;
                 }
-                config_store_lock();
+                if (config_store_lock_for_write() != 0) {
+                    /* a Home Assistant catalog is being applied (API.md 12.1) */
+                    cJSON_Delete(params);
+                    send_json_error(client_fd, 409, CATALOG_APPLYING_MSG);
+                    close(client_fd);
+                    return 1;
+                }
                 cJSON *root = config_store_activities_copy();
                 if (root) {
                     cJSON *acts = cJSON_GetObjectItemCaseSensitive(root, "activities");
@@ -898,6 +917,12 @@ int http_api_activities_handle(int client_fd, const char *method, const char *cl
                 config_store_unlock();
                 /* its key bindings in the remote maps: no editor shows them any more */
                 if (success) remote_maps_drop_section("activities", act_id_str);
+                /* a Home Assistant device or command only this activity named goes with it (12.3);
+                 * while a catalog is applied, that catalog removes it */
+                if (success && config_store_lock_for_write() == 0) {
+                    ha_bridge_prune_after_save();
+                    config_store_unlock();
+                }
             }
             cJSON_Delete(params);
         }

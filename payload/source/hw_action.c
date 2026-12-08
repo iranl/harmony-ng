@@ -912,6 +912,10 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
     if (!target_dev) {
         return -5;
     }
+    if (device_is_home_assistant(target_dev) && strcmp(target_id_str, target) != 0) {
+        printf("[!] Device '%s' not found by id: Home Assistant devices are addressed by id\n", target);
+        return HW_ERR_HA_BY_NAME;
+    }
 
     int is_bt = 0;
     char bdaddr[32] = {0};
@@ -989,6 +993,13 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
     int combined = device_is_combined(target_dev);
     if (!target_cmd && (combined || (!is_mqtt && !is_plugin))) {
         return -6;
+    }
+    /* Home Assistant devices, and a Combined device's "ha" commands, go to the bridge (12.4,
+     * not implemented yet): never out as infrared or over another transport */
+    if (device_is_home_assistant(target_dev) || (combined && device_command_transport(target_dev, target_cmd) == DEV_TR_HA)) {
+        printf("[!] Command '%s' of device '%s' not sent: Home Assistant commands are not sent yet\n",
+               command, dev_name[0] ? dev_name : target);
+        return HW_ERR_TRANSPORT_OFF;
     }
     if (combined && !plugin_id[0]) {
         device_command_plugin_id(target_dev, target_cmd, plugin_id, sizeof(plugin_id));

@@ -18,6 +18,7 @@
 #include "hub_info.h"
 #include "bt_common.h"
 #include "remote_slots.h"
+#include "ha_bridge.h"
 #include <pthread.h>
 
 #include <stdio.h>
@@ -531,6 +532,7 @@ cJSON *hub_cmd_execute_from(const cJSON *req, int role, int origin) {
             if (rc == HW_ERR_QUEUE_FULL) return ack(req, action, 0, 503, "send queue full");
             if (rc == HW_ERR_TRANSPORT_OFF) return ack(req, action, 0, 409, "the command's transport is not on the device's list");
             if (rc == HW_ERR_AMBIGUOUS_CMD) return ack(req, action, 0, 409, "Multiple commands match that name; specify commandId or transport");
+            if (rc == HW_ERR_HA_BY_NAME) return ack(req, action, 0, 400, "address Home Assistant devices by id");
             return (rc == 0) ? ack(req, action, 1, 200, NULL) : ack(req, action, 0, 500, "IR transmit failed");
         }
         /* queued commands carry no value: a ranged plugin command among them is refused now,
@@ -782,6 +784,12 @@ cJSON *hub_cmd_execute_from(const cJSON *req, int role, int origin) {
         cJSON *r = ack_with(req, action, code, rest);
         cJSON_Delete(rest);
         return r;
+    }
+    /* The Home Assistant bridge's catalog (API.md 12.2): WebSocket only, never MQTT. Applied on
+     * a thread of its own; the ack comes from ha_bridge_tick() once applied. */
+    if (strcmp(action, "ha_catalog") == 0 && origin >= 0) {
+        int may = role == (int)ROLE_ADMIN && (ws_client_flags(origin) & WS_FLAG_ADMIN_TOKEN);
+        return ha_bridge_catalog(req, origin, ws_client_gen(origin), may);
     }
     return ack(req, action[0] ? action : "unknown", 0, 400, "unknown action");
 }
