@@ -4388,9 +4388,9 @@ Each device has a `stateSource` in its configuration (3.2). Without one it is `a
 A save with a source the device cannot have (`bt_link` without a `bdaddr`, `plugin` without a
 `plugin`) is refused (`400`, naming the field). An import (9.2) does not run these checks, so the
 loader does: a device whose source it cannot have, or a `probe` without a target, runs as
-`assumed` and is logged, and probes past the 32nd device (in the order of `devices.json`) are not
-started. Changing a device's source drops its state: the device
-is `unknown` until the new source gives a value.
+`assumed` and is logged, and so does every `probe` device past the 32nd (in the order of
+`devices.json`): its probe is not started. Changing a device's source drops its state: the
+device is `unknown` until the new source gives a value.
 
 ### 13.2 Bluetooth link (`bt_link`)
 
@@ -4447,6 +4447,8 @@ with `probe` and no target is refused (`400`).
 - At most 32 devices can have a probe. A save that would make a 33rd is refused (`400`, `"error":
   "at most 32 devices can have a probe"`).
 - The target is checked at save as `netHost` is (3.9): an address on the Hub itself is refused.
+  A name is checked again at each lookup, as the send path checks at each send: a name that now
+  resolves to an address on the Hub counts as not resolved.
 - A probe cannot tell a device that is off from one that left the network, and a device that
   answers in network standby reads as `on`. Choose a port that only answers while the device is
   on (a TV's casting or remote-control port, a streamer's local API).
@@ -4603,8 +4605,9 @@ which replaces the old retained copy. A device that left the list is simply not 
 ### 13.6 Sections to change when this is implemented
 
 This section adds nothing to the others yet. The code that implements it also changes: 1.2 and
-10.14 (the capability, the snapshot field), 9.2 (the loader's checks after an import), 3.1 and 3.2 (`stateSource`, `stateProbe` and their
-checks), 3.10 (a combined device's source), 8.1 (the two topics), 10 (the `device_state` action
-and event), 11.5 (the two routes, and the WebSocket bullet: the `device_state` action is admin
-only), 12.5 (the 12.5 bullet that says the capability does not exist yet), and `docs/PLUGINS.md`
-(the reserved id `ha` now; the plugin state datagram once it exists).
+10.14 (the capability, the snapshot field), 3.1 and 3.2 (`stateSource`, `stateProbe` and their
+checks), 3.10 (a combined device's source), 8.1 (the two topics), 9.2 (the loader's checks after
+an import), 10 (the `device_state` action and event), 11.5 (the two routes, and the WebSocket
+bullet: the `device_state` action is admin only), 12.5 (the 12.5 bullet that says the capability
+does not exist yet), and `docs/PLUGINS.md` (the reserved id `ha` now; the plugin state datagram
+once it exists).
