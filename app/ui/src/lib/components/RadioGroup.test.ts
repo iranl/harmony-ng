@@ -89,4 +89,16 @@ describe('RadioGroup', () => {
       'TV and lights',
     );
   });
+
+  it('wraps from the first row to the last with ArrowUp', async () => {
+    const user = userEvent.setup();
+
+    render(RadioGroup, { props: { label: 'Default room', options, value: 'living' } });
+
+    await user.click(screen.getByRole('radio', { name: 'Living room' }));
+    await user.keyboard('{ArrowUp}');
+
+    expect(screen.getByRole('radio', { name: 'Office' })).toBeChecked();
+    expect(screen.getByRole('radio', { name: 'Office' })).toHaveFocus();
+  });
 });

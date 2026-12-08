@@ -89,4 +89,34 @@ describe('TextField', () => {
 
     expect(screen.getByLabelText('Device name')).toHaveFocus();
   });
+
+  it('shows the error instead of the hint', () => {
+    render(TextField, {
+      props: { label: 'Hub address', hint: 'Use the address shown in Settings.', error: 'Bad.' },
+    });
+
+    expect(screen.getByLabelText('Hub address')).toHaveAccessibleDescription('Bad.');
+    expect(screen.queryByText('Use the address shown in Settings.')).not.toBeInTheDocument();
+  });
+
+  it("keeps the caller's aria-describedby next to its own hint", () => {
+    const outside = document.createElement('p');
+    outside.id = 'outside-help';
+    outside.textContent = 'Ask your admin.';
+    document.body.append(outside);
+
+    const { unmount } = render(TextField, {
+      props: { label: 'Token', 'aria-describedby': 'outside-help' },
+    });
+    expect(screen.getByLabelText('Token')).toHaveAttribute('aria-describedby', 'outside-help');
+    unmount();
+
+    render(TextField, {
+      props: { label: 'Token', hint: 'From the Hub.', 'aria-describedby': 'outside-help' },
+    });
+    expect(screen.getByLabelText('Token')).toHaveAccessibleDescription(
+      'Ask your admin. From the Hub.',
+    );
+    outside.remove();
+  });
 });

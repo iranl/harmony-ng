@@ -26,4 +26,10 @@ describe('IconTile', () => {
 
     expect(container.querySelector('[data-active]')).toHaveAttribute('data-active', 'true');
   });
+
+  it('hides a decorative tile from assistive technology', () => {
+    const { container } = render(IconTile, { props: { icon } });
+
+    expect(container.querySelector('.icon-tile')).toHaveAttribute('aria-hidden', 'true');
+  });
 });

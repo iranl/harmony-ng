@@ -114,4 +114,42 @@ describe('ListRow', () => {
     await user.click(row);
     expect(onclick).not.toHaveBeenCalled();
   });
+
+  it('puts a plain value inside the action, before the chevron', async () => {
+    const user = userEvent.setup();
+    const onclick = vi.fn();
+
+    const { container } = render(ListRow, {
+      props: { title: 'Network', value: 'Connected', chevron: true, onclick },
+    });
+
+    const row = screen.getByRole('button', { name: 'Network Connected' });
+    const value = screen.getByText('Connected');
+    const chevron = container.querySelector('.chevron')!;
+    expect(row).toContainElement(value);
+    expect(value.compareDocumentPosition(chevron) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    await user.click(value);
+    expect(onclick).toHaveBeenCalledTimes(1);
+  });
+
+  it('draws the chevron after a trailing snippet', () => {
+    const { container } = render(ListRow, {
+      props: { title: 'Remotes', trailing, chevron: true },
+    });
+
+    const value = screen.getByText('87%');
+    const chevron = container.querySelector('.chevron')!;
+    expect(container.querySelectorAll('.chevron')).toHaveLength(1);
+    expect(value.compareDocumentPosition(chevron) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('does not follow a disabled link', () => {
+    render(ListRow, { props: { title: 'Network', href: '#network', disabled: true } });
+
+    const event = new MouseEvent('click', { bubbles: true, cancelable: true });
+    screen.getByRole('link', { name: /Network/ }).dispatchEvent(event);
+
+    expect(event.defaultPrevented).toBe(true);
+  });
 });

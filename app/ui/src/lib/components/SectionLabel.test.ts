@@ -9,4 +9,10 @@ describe('SectionLabel', () => {
     const heading = screen.getByRole('heading', { level: 2, name: 'Devices' });
     expect(heading).toHaveAttribute('id', 'devices-label');
   });
+
+  it('takes a lower heading level inside a sheet or dialog', () => {
+    render(SectionLabel, { props: { label: 'Advanced', level: 3 } });
+
+    expect(screen.getByRole('heading', { level: 3, name: 'Advanced' })).toBeInTheDocument();
+  });
 });

@@ -63,6 +63,17 @@
     color: var(--text);
   }
 
+  /* The filter chip keeps its 32 px look; this transparent layer makes the hit area 48 px. */
+  .filter {
+    position: relative;
+  }
+
+  .filter::before {
+    content: '';
+    position: absolute;
+    inset: calc((32px - var(--touch-min)) / 2) 0;
+  }
+
   .filter {
     background: transparent;
     border-color: var(--outline);

@@ -78,10 +78,11 @@
 {/snippet}
 
 <div class="gallery">
-  <h1>Base components</h1>
+  <!-- The ScreenTitle sample below is the page's h1; this title and the sections sit under it. -->
+  <h2 class="gallery-title">Base components</h2>
 
   <section>
-    <SectionLabel label="Screen title" />
+    <SectionLabel label="Screen title" level={3} />
     <ScreenTitle
       title="Everything is off"
       subtitle="What do you want to do?"
@@ -92,13 +93,14 @@
   </section>
 
   <section>
-    <SectionLabel label="Buttons" />
+    <SectionLabel label="Buttons" level={3} />
     <div class="row">
       <Button>Filled</Button>
       <Button variant="tonal">Tonal</Button>
       <Button variant="outlined">Outlined</Button>
       <Button variant="text">Text</Button>
       <Button variant="power">Power</Button>
+      <Button variant="inverse">Inverse</Button>
     </div>
     <div class="row">
       <Button size="small">Small</Button>
@@ -109,11 +111,12 @@
     <div class="row">
       <IconButton aria-label="Add device" icon={plusIcon} />
       <IconButton aria-label="Add device (disabled)" icon={plusIcon} disabled />
+      <IconButton aria-label="Add device (ghost)" icon={plusIcon} variant="ghost" />
     </div>
   </section>
 
   <section>
-    <SectionLabel label="Fields" />
+    <SectionLabel label="Fields" level={3} />
     <div class="stack">
       <TextField label="Device name" bind:value={name} hint="Shown in the device list." />
       <TextField
@@ -142,7 +145,7 @@
   </section>
 
   <section>
-    <SectionLabel label="Switches and radios" />
+    <SectionLabel label="Switches and radios" level={3} />
     <div class="stack">
       <SwitchRow
         label="Wi-Fi"
@@ -159,7 +162,7 @@
   </section>
 
   <section>
-    <SectionLabel label="Chips and badges" />
+    <SectionLabel label="Chips and badges" level={3} />
     <div class="row">
       <Chip label="TV on" />
       <Chip label="HDMI 2" />
@@ -182,8 +185,8 @@
   </section>
 
   <section>
-    <SectionLabel label="List group" />
-    <ListGroup label="Settings">
+    <SectionLabel label="List group" id="gallery-list-label" level={3} />
+    <ListGroup labelledby="gallery-list-label">
       <ListRow
         title="Living room Hub"
         subtitle="4.3.1 · connected"
@@ -196,12 +199,12 @@
         subtitle="Harmony Elite · 87%"
         leading={rowTile}
         trailing={rowMenu}
-        chevron
         onclick={() => (activitySwitch = !activitySwitch)}
       />
       <ListRow
         title="Network"
         subtitle="Wi-Fi · 192.168.1.20"
+        value="Connected"
         leading={rowTile}
         chevron
         href="#network"
@@ -215,7 +218,7 @@
   </section>
 
   <section>
-    <SectionLabel label="Progress" />
+    <SectionLabel label="Progress" level={3} />
     <div class="stack">
       <Progress label="Saving the activity" />
       <Progress label="Updating the remote" variant="stepped" value={3} max={5} />
@@ -223,7 +226,7 @@
   </section>
 
   <section>
-    <SectionLabel label="Empty state" />
+    <SectionLabel label="Empty state" level={3} />
     <EmptyState
       icon={emptyIcon}
       message="No devices yet. Add one to start building activities."
@@ -248,7 +251,7 @@
     gap: var(--space-3);
   }
 
-  h1 {
+  .gallery-title {
     margin: 0;
     font-size: var(--size-screen-title);
     font-weight: 500;

@@ -85,9 +85,17 @@
   }
 
   .button[data-size='small'] {
+    position: relative;
     min-height: 40px;
     padding: 0 var(--space-4);
     font-size: var(--size-label);
+  }
+
+  /* The small button keeps its 40 px look; this transparent layer makes the hit area 48 px. */
+  .button[data-size='small']::before {
+    content: '';
+    position: absolute;
+    inset: calc((40px - var(--touch-min)) / 2) 0;
   }
 
   .button[data-size='large'] {

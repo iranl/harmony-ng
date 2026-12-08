@@ -2,12 +2,14 @@
   interface Props {
     label: string;
     id?: string;
+    /** Heading level: 3 inside a sheet or dialog whose own title is the h2. */
+    level?: 2 | 3 | 4;
   }
 
-  let { label, id }: Props = $props();
+  let { label, id, level = 2 }: Props = $props();
 </script>
 
-<h2 class="section-label" {id}>{label}</h2>
+<svelte:element this={`h${level}`} class="section-label" {id}>{label}</svelte:element>
 
 <style>
   .section-label {

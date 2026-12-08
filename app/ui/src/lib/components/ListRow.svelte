@@ -4,7 +4,10 @@
   interface Props {
     title: string;
     subtitle?: string;
+    /** A plain value shown before the chevron, part of the row's action. */
+    value?: string;
     leading?: Snippet;
+    /** A control of its own (a switch, a button): it stays outside the row's action. */
     trailing?: Snippet;
     chevron?: boolean;
     href?: string;
@@ -15,6 +18,7 @@
   let {
     title,
     subtitle,
+    value,
     leading,
     trailing,
     chevron = false,
@@ -24,6 +28,7 @@
   }: Props = $props();
 
   const clickable = $derived(Boolean(href || onclick));
+  const hasTrailing = $derived(Boolean(trailing));
 
   function handleLinkClick(event: MouseEvent): void {
     if (disabled) {
@@ -48,12 +53,21 @@
     {/if}
   </span>
 
-  {#if chevron}
+  {#if value}
+    <span class="value">{value}</span>
+  {/if}
+
+  {#if chevron && !hasTrailing}
     <span class="chevron" aria-hidden="true"></span>
   {/if}
 {/snippet}
 
-<li class="list-row" class:clickable class:inactive={clickable && disabled}>
+<li
+  class="list-row"
+  class:clickable
+  class:has-trailing={hasTrailing}
+  class:inactive={clickable && disabled}
+>
   {#if href}
     <a
       class="row-action"
@@ -76,7 +90,12 @@
   {/if}
 
   {#if trailing}
-    <span class="trailing">{@render trailing()}</span>
+    <span class="trailing">
+      {@render trailing()}
+      {#if chevron}
+        <span class="chevron" aria-hidden="true"></span>
+      {/if}
+    </span>
   {/if}
 </li>
 
@@ -137,7 +156,11 @@
   }
 
   @media (hover: hover) {
-    .list-row.clickable:not(.inactive):hover {
+    /* With a control of its own beside it, only the action lights up: the control is not part
+       of the row's click. */
+    .list-row.clickable:not(.inactive):not(.has-trailing):hover,
+    .list-row.has-trailing button.row-action:not(:disabled):hover,
+    .list-row.has-trailing a.row-action:not(.disabled):hover {
       background: var(--key);
     }
   }
@@ -162,21 +185,27 @@
     min-width: 0;
   }
 
+  /* Rows grow with their text: long names and longer languages wrap instead of being cut. */
   .title {
-    overflow: hidden;
     font-size: var(--size-row);
     line-height: 1.3;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
   }
 
   .subtitle {
-    overflow: hidden;
     color: var(--text-variant);
     font-size: var(--size-subtitle);
     line-height: 1.4;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
+  }
+
+  .value {
+    flex: 0 1 auto;
+    max-width: 50%;
+    color: var(--text-variant);
+    font-size: var(--size-label);
+    text-align: right;
+    overflow-wrap: anywhere;
   }
 
   .trailing {

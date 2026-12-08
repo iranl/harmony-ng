@@ -48,9 +48,10 @@
   .message {
     max-width: 36ch;
     margin: 0;
-    color: var(--text-variant);
-    font-size: var(--size-body);
-    line-height: 1.5;
+    color: var(--text);
+    font-size: var(--size-card-title);
+    font-weight: 500;
+    line-height: 1.3;
   }
 
   .action {

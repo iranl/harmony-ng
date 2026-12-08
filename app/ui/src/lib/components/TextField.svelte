@@ -3,21 +3,29 @@
 
   type InputType = 'text' | 'password' | 'email' | 'number' | 'search' | 'tel' | 'url';
 
-  interface Props extends Omit<
+  interface BaseProps extends Omit<
     HTMLInputAttributes,
     'value' | 'type' | 'id' | 'disabled' | 'class'
   > {
     label: string;
     id?: string;
     value?: string | number;
-    type?: InputType;
     disabled?: boolean;
     hint?: string;
     error?: string;
-    showPasswordLabel?: string;
-    hidePasswordLabel?: string;
     class?: string;
   }
+
+  /** A password field always has its show/hide toggle, so both of its labels are required. */
+  type Props = BaseProps &
+    (
+      | {
+          type?: Exclude<InputType, 'password'>;
+          showPasswordLabel?: never;
+          hidePasswordLabel?: never;
+        }
+      | { type: 'password'; showPasswordLabel: string; hidePasswordLabel: string }
+    );
 
   let {
     label,
@@ -30,6 +38,7 @@
     showPasswordLabel,
     hidePasswordLabel,
     class: className = '',
+    'aria-describedby': describedByProp,
     ...rest
   }: Props = $props();
 
@@ -40,7 +49,10 @@
   let revealed = $state(false);
 
   const message = $derived(error ?? hint);
-  const describedBy = $derived(message ? messageId : undefined);
+  // The caller's own description is kept next to the field's hint or error.
+  const describedBy = $derived(
+    [describedByProp, message ? messageId : undefined].filter(Boolean).join(' ') || undefined,
+  );
   const inputType = $derived(type === 'password' && revealed ? 'text' : type);
   const hasPasswordToggle = $derived(
     type === 'password' && Boolean(showPasswordLabel && hidePasswordLabel),
@@ -110,6 +122,8 @@
 
   .input-shell:focus-within {
     border-color: var(--primary);
+    outline: 2px solid transparent;
+    outline-offset: 2px;
     box-shadow: var(--focus-ring);
   }
 

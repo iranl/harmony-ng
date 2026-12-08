@@ -23,4 +23,16 @@ describe('ListGroup', () => {
 
     expect(container.firstElementChild).toHaveAttribute('id', 'settings-list');
   });
+
+  it('is named by the section label above it', () => {
+    const heading = document.createElement('h2');
+    heading.id = 'hubs-label';
+    heading.textContent = 'Hubs';
+    document.body.append(heading);
+
+    render(ListGroup, { props: { label: 'Ignored', labelledby: 'hubs-label', children: rows } });
+
+    expect(screen.getByRole('list', { name: 'Hubs' })).not.toHaveAttribute('aria-label');
+    heading.remove();
+  });
 });

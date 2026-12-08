@@ -33,4 +33,10 @@ describe('EmptyState', () => {
 
     expect(screen.getByText('Nothing here yet.')).toBeInTheDocument();
   });
+
+  it('hides its icon from assistive technology', () => {
+    render(EmptyState, { props: { icon, message: 'Nothing here yet.', action } });
+
+    expect(screen.getByTestId('empty-icon').parentElement).toHaveAttribute('aria-hidden', 'true');
+  });
 });

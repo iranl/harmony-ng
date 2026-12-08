@@ -40,9 +40,15 @@
     return Number(clamped.toFixed(10));
   }
 
+  /** The typed number, or null when the field is blank or holds text a number input cannot read. */
+  function draftNumber(): number | null {
+    if (draft === null || draft.trim() === '') return null;
+    const parsed = Number(draft);
+    return Number.isFinite(parsed) ? parsed : null;
+  }
+
   function currentNumber(): number {
-    const parsed = Number(draft ?? String(value));
-    return normalize(Number.isFinite(parsed) ? parsed : value);
+    return normalize(draftNumber() ?? value);
   }
 
   function apply(next: number): void {
@@ -96,6 +102,7 @@
       step={effectiveStep}
       {disabled}
       value={display}
+      style:--number-chars={Math.max(3, display.length)}
       aria-labelledby={labelId}
       aria-describedby={hint ? hintId : undefined}
       oninput={(event) => (draft = event.currentTarget.value)}
@@ -196,13 +203,15 @@
   }
 
   .number {
-    width: 72px;
+    /* Grows with the digits and the text size instead of clipping them. */
+    box-sizing: content-box;
+    min-width: 3ch;
+    width: calc(var(--number-chars, 3) * 1ch + 1ch);
     height: var(--touch-min);
     padding: 0 var(--space-1);
     border: 0;
     border-right: 1px solid var(--divider);
     border-left: 1px solid var(--divider);
-    outline: none;
     background: transparent;
     color: var(--text);
     font-family: var(--font-mono);

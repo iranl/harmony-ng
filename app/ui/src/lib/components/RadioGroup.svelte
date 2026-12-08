@@ -136,8 +136,18 @@
     cursor: pointer;
   }
 
-  .row:has(.radio:focus-visible) {
-    box-shadow: var(--focus-ring);
+  /* Browsers without :has() (Firefox before 121) keep the ring on the radio itself. */
+  @supports selector(:has(a)) {
+    .row:has(.radio:focus-visible) {
+      outline: 2px solid transparent;
+      outline-offset: 2px;
+      box-shadow: var(--focus-ring);
+    }
+
+    .radio:focus-visible {
+      outline: none;
+      box-shadow: none;
+    }
   }
 
   .row.disabled {
@@ -177,8 +187,20 @@
     background: var(--primary);
   }
 
-  .radio:focus-visible {
-    box-shadow: none;
+  @media (forced-colors: active) {
+    .radio {
+      forced-color-adjust: none;
+      border-color: CanvasText;
+      background: Canvas;
+    }
+
+    .radio:checked {
+      border-color: Highlight;
+    }
+
+    .radio:checked::before {
+      background: Highlight;
+    }
   }
 
   .text {

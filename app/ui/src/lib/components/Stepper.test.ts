@@ -90,4 +90,50 @@ describe('Stepper', () => {
     await user.tab();
     expect(screen.getByRole('spinbutton', { name: 'Delay' })).toHaveFocus();
   });
+
+  it('keeps the value and reports nothing when the field is cleared and left', async () => {
+    const user = userEvent.setup();
+    const onchange = vi.fn();
+    render(Stepper, { props: { ...labels, value: 30, min: 10, max: 120, step: 5, onchange } });
+
+    const input = screen.getByRole('spinbutton', { name: 'Delay' });
+    await user.clear(input);
+    await user.tab();
+
+    expect(input).toHaveValue(30);
+    expect(onchange).not.toHaveBeenCalled();
+  });
+
+  it('steps from the last value when the field is cleared', async () => {
+    const user = userEvent.setup();
+    const onchange = vi.fn();
+    render(Stepper, { props: { ...labels, value: 30, min: 0, max: 120, step: 5, onchange } });
+
+    await user.clear(screen.getByRole('spinbutton', { name: 'Delay' }));
+    await user.click(screen.getByRole('button', { name: 'Increase delay' }));
+
+    expect(onchange).toHaveBeenCalledExactlyOnceWith(35);
+  });
+
+  it('does not report a typed value equal to the current one', async () => {
+    const user = userEvent.setup();
+    const onchange = vi.fn();
+    render(Stepper, { props: { ...labels, value: 10, onchange } });
+
+    const input = screen.getByRole('spinbutton', { name: 'Delay' });
+    await user.clear(input);
+    await user.type(input, '10{Enter}');
+
+    expect(onchange).not.toHaveBeenCalled();
+  });
+
+  it('steps by 1 when the step is not positive', async () => {
+    const user = userEvent.setup();
+    const onchange = vi.fn();
+    render(Stepper, { props: { ...labels, value: 3, step: 0, onchange } });
+
+    await user.click(screen.getByRole('button', { name: 'Increase delay' }));
+
+    expect(onchange).toHaveBeenCalledExactlyOnceWith(4);
+  });
 });

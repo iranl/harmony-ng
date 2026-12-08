@@ -126,4 +126,26 @@
     background: var(--on-primary);
     transform: translateX(20px);
   }
+
+  /* Forced colours would paint the track and the thumb alike; keep on and off apart. */
+  @media (forced-colors: active) {
+    .track {
+      forced-color-adjust: none;
+      outline: 1px solid CanvasText;
+      outline-offset: -1px;
+      background: Canvas;
+    }
+
+    .thumb {
+      background: CanvasText;
+    }
+
+    .track.on {
+      background: Highlight;
+    }
+
+    .track.on .thumb {
+      background: HighlightText;
+    }
+  }
 </style>
