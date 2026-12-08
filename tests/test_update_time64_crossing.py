@@ -480,6 +480,118 @@ class ApplyCrossing(unittest.TestCase):
         self.assertFalse(self.stage.exists())
         self.assertEqual(self.record(), before)
 
+    def kill_after_root_rename(self) -> subprocess.CompletedProcess:
+        self.u.write(self.root / "fakebin/mv", (
+            '#!/bin/sh\n/bin/mv "$@"; rc=$?\n'
+            'case "$2" in *rootfs.sqfs.new) case "$3" in *rootfs.sqfs) kill -9 $PPID; /bin/sleep 1 ;; esac ;; esac\n'
+            'exit $rc\n'), 0o755)
+        a = self.apply()
+        (self.root / "fakebin/mv").unlink()
+        return a
+
+    def test_next_crossing_does_not_carry_a_superseded_record(self):
+        """A crossing pending, a v4 update killed after its root rename (its programs in place,
+        the time64 stage superseded), then a crossing without a restart: its stage records the
+        version that runs now, not 2.4.2, and a refused root or a failed apply puts that back"""
+        for end in ("refused root", "failed apply"):
+            with self.subTest(end):
+                self.tearDown()
+                self.setUp()
+                self.pending_crossing()
+                self.serve_platform("v4", version="2.9.10")
+                self.assertNotEqual(self.kill_after_root_rename().returncode, 0)
+                running = self.u.version()
+                self.assertNotEqual(running, tua.OLD_VER)
+                self.serve_platform("v4-time64", version="2.9.11")
+                if end == "failed apply":
+                    (self.root / "flash_rc3").write_text("")
+                a = self.apply()
+                if end == "refused root":
+                    self.assertEqual(a.returncode, 0, a.stdout + a.stderr)
+                    self.assertEqual((self.stage / "prev_version").read_text().strip(), running)
+                    self.assertFalse((self.stage / "prev_installed_build").exists())
+                    boot_rc(self.root)
+                else:
+                    self.assertNotEqual(a.returncode, 0)
+                    (self.root / "flash_rc3").unlink()
+                self.assertEqual(self.u.version(), running)
+                self.assertFalse((self.u.data / "installed_build").exists(), "the 2.4.2 mark came back")
+
+    def test_failed_apply_keeps_the_running_roots_own_stage(self):
+        """A v4-time64 root whose first boot could not install all its staged programs (its root
+        written, the stage left for the next boot): a failed apply leaves that stage and the record
+        alone (here the root is v4, so the stage is marked v4)"""
+        self.stage.joinpath("bin").mkdir(parents=True)
+        (self.stage / "bin/hub_daemon").write_text("still staged\n")
+        (self.stage / "prev_version").write_text(tua.OLD_VER + "\n")
+        (self.stage / "prev_installed_build").write_text(self.MARK)
+        (self.stage / "platform").write_text("v4\n")
+        (self.u.data / "VERSION").write_text(tua.NEW_VER + "\n")
+        (self.u.data / "remote_ui.version").write_text(tua.NEW_VER + "\n")
+        self.serve_platform("v4", version=tua.NEW_VER)
+        a = self.apply()
+        self.assertNotEqual(a.returncode, 0)
+        self.assertIn("not newer", a.stdout)
+        self.assertEqual((self.stage / "bin/hub_daemon").read_text(), "still staged\n")
+        self.assertEqual(self.record()[:2], (tua.NEW_VER, tua.NEW_VER))
+        self.assertFalse((self.u.data / "installed_build").exists())
+
+    def test_update_without_system_image_over_a_pending_crossing_refused(self):
+        self.pending_crossing()
+        before = self.u.installed()
+        self.serve_platform("v4", kernel6=False, version="2.9.10")
+        a = self.apply()
+        self.assertNotEqual(a.returncode, 0)
+        self.assertIn("A crossing to another platform is pending", a.stdout)
+        self.assertEqual(self.u.installed(), before)
+        self.assertFalse((self.stage / "superseded").exists())
+        self.assertTrue((self.root / "cache/kernel6/rootfs.sqfs").exists())
+
+    def test_stage_superseded_before_programs_are_installed(self):
+        """A v4 update over a pending crossing that stops in install_bundle (after some programs):
+        the pending stage is already marked"""
+        self.pending_crossing()
+        self.serve_platform("v4", version="2.9.10")
+        self.u.write(self.root / "fakebin/cp", (
+            '#!/bin/sh\nfor last; do :; done\n'
+            'case "$last" in */bin/hub_rf*) exit 1 ;; esac\nexec /bin/cp "$@"\n'), 0o755)
+        a = self.apply()
+        (self.root / "fakebin/cp").unlink()
+        self.assertNotEqual(a.returncode, 0)
+        self.assertTrue((self.stage / "superseded").exists(), a.stdout)
+
+    def test_package_platform_mark_is_not_installed_in_place(self):
+        """scripts/platform is for the update.sh of 4.0.x; this one writes the mark itself (the
+        version record, or rc.sh after a crossing)"""
+        self.u.new_files["scripts/platform"] = "v4-time64\n"
+        self.u.serve_bundle()
+        a = self.apply()
+        self.assertEqual(a.returncode, 0, a.stdout + a.stderr)
+        self.assertNotEqual((self.u.data / "platform").read_text().strip() if (self.u.data / "platform").exists()
+                            else None, "v4-time64", "a crossing's mark before its root boots")
+
+    def test_running_platform_update_marks_its_version_for_a_retry(self):
+        """Every update with a system image writes kernel_retry before anything moves: a kill
+        after its programs are installed leaves the version offered again"""
+        self.serve_platform("v4", version="2.9.10")
+        self.assertNotEqual(self.kill_after_root_rename().returncode, 0)
+        self.assertEqual((self.u.data / "kernel_retry").read_text().strip(), "2.9.10")
+
+    def test_failed_replacing_crossing_from_a_release(self):
+        """The same with no development build mark before the crossing and an /etc/harmony_version:
+        the mark the crossing wrote goes, /etc/harmony_version is 2.4.2 again"""
+        (self.root / "etc").mkdir(exist_ok=True)
+        (self.root / "etc/harmony_version").write_text(tua.OLD_VER + "\n")
+        (self.u.data / "remote_ui.version").write_text(tua.OLD_VER + "\n")
+        self.assertEqual(self.apply().returncode, 0)
+        (self.u.data / "installed_build").write_text("version=2.9.9.3\nchannel=pr:367\nsha=" + "b" * 40 + "\n")
+        self.serve_platform("v4-time64", version="2.9.10")
+        (self.root / "flash_rc3").write_text("")
+        a = self.apply()
+        self.assertNotEqual(a.returncode, 0)
+        self.assertEqual(self.record(), (tua.OLD_VER, tua.OLD_VER, None))
+        self.assertEqual((self.root / "etc/harmony_version").read_text().strip(), tua.OLD_VER)
+
     def test_crossing_marks_its_version_for_a_retry(self):
         """A crossing cut after its stage moved: kernel_retry names its version (offered again);
         a full apply leaves no mark"""

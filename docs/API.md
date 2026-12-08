@@ -917,12 +917,21 @@ system. So programs, root file system and remote image change together, once, by
   update is offered again. A failed update that drops a pending crossing (a newer crossing whose
   stage, root rename or kernel write fails, or that is killed in the kernel write) puts back the
   same record, from that crossing's stage. An update of the running platform over a pending
-  crossing marks that stage `superseded`: its programs replace the old ones in place, so neither
-  `update.sh` nor `rc.sh` puts the old record back when the stage goes. A crossing writes the
-  retry mark (`kernel_retry`) of its version before its stage moves, so a cut before the kernel is
-  written leaves that version offered again. A `stage.old` left by an `update.sh` stopped as a
-  whole is put back at the start of the next apply. A rescue boot (data on a missing USB stick)
-  leaves the stage for the boot with the stick.
+  crossing must carry the system image (otherwise it is refused: restart the Hub first), and marks
+  that stage `superseded` right before it installs its programs in place: neither `update.sh`
+  (`stage_drop`, and `platform_guard` for the next crossing) nor `rc.sh` uses the old record
+  then. A failed apply leaves a stage of the running root's own platform alone (one its first
+  boot could not install whole: `rc.sh` finishes it). Every update with a system image writes the
+  retry mark (`kernel_retry`) of its version before anything moves, unless an earlier run left the
+  kernel partition incomplete, so a cut before the kernel is written leaves that version offered
+  again. A `stage.old` left by an `update.sh` stopped as a whole is put back at the start of the
+  next apply. A rescue boot (data on a missing USB stick) leaves the stage for the boot with the
+  stick.
+- **The platform mark in the package**: `hub_ota.tar.gz` carries `scripts/platform` (the
+  manifest's platform). The `update.sh` of 4.0.x installs every file of `scripts/` into
+  `/data/harmony`, so it replaces a `v4-time64` mark that a Hub kept after it went back from
+  `v4-time64` with a 4.0.x bundle (the transition release's `init.sh` would start no service
+  otherwise). The transition release's `update.sh` skips that file and writes the mark itself.
 - **Remotes**: a `v4-time64` remote image needs the remote's Linux 6.18 system. The remote reports
   it in its version report (`RF_CAP_TIME64_KERNEL`, from the running kernel, docs/HARMONY_RF_PROTOCOL.md).
   The transition release's `hub_rf` never sends a `v4-time64` image.

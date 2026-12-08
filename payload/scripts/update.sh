@@ -410,6 +410,10 @@ install_bundle() {
   if [ -d "$_pkg/scripts" ]; then
     for _f in "$_pkg/scripts/"*; do
       [ -f "$_f" ] || continue
+      # scripts/platform is the mark for the update.sh of 4.0.x, which installs every file of
+      # scripts/ (a Hub that went back from v4-time64 with a 4.0.x bundle kept the old mark).
+      # Here the version record writes it, or rc.sh after a crossing.
+      [ "${_f##*/}" = platform ] && continue
       install_file "$_f" "/data/harmony/${_f##*/}" 755 || return 1
     done
     if [ -f "$_pkg/scripts/rcS.local" ]; then
@@ -531,7 +535,7 @@ install_room_kb() {
   }
   _grow=0
   _peak=0
-  for _f in "$_irk_pkg/scripts/"*; do _irk "$_f" "/data/harmony/${_f##*/}"; done
+  for _f in "$_irk_pkg/scripts/"*; do [ "${_f##*/}" = platform ] || _irk "$_f" "/data/harmony/${_f##*/}"; done
   _irk "$_irk_pkg/scripts/rcS.local" /etc/init.d/rcS.local
   if [ -f "$_irk_pkg/config/cacert.pem" ]; then
     _irk "$_irk_pkg/config/cacert.pem" /data/harmony/cacert.pem
@@ -1229,7 +1233,17 @@ platform_guard() {
   NEW_PLATFORM=$(sed -n 's/.*"platform"[: ]*"\([^"]*\)".*/\1/p' "$TMPDIR/manifest.json" | awk 'NR == 1')
   [ -n "$NEW_PLATFORM" ] || NEW_PLATFORM="v4"
   STAGE=""
-  [ "$NEW_PLATFORM" = "$ROM_PLATFORM" ] && return 0
+  if [ "$NEW_PLATFORM" = "$ROM_PLATFORM" ]; then
+    # A crossing pending (its root file system and stage, the Hub not restarted): an update of the
+    # running platform must replace that root with its own, or the next boot puts the crossing's
+    # programs over this update's
+    if [ "$K6" != 1 ] && [ -f /cache/kernel6/rootfs.sqfs ] && [ -d "$STAGE_DIR" ] &&
+       [ "$(cat "$STAGE_DIR/platform" 2>/dev/null)" != "$ROM_PLATFORM" ]; then
+      echo "[-] A crossing to another platform is pending (the Hub was not restarted after it), and this update carries no Linux 6.18 system image to replace it. Restart the Hub first, then run the update again. Nothing was changed."
+      return 1
+    fi
+    return 0
+  fi
   if [ "$K6" != 1 ]; then
     echo "[-] This update is for platform ${NEW_PLATFORM} but the Hub runs ${ROM_PLATFORM}, and the update carries no Linux 6.18 system image to switch the root file system. Installing it would leave the Hub with programs its C library cannot run. Aborting update, nothing was changed."
     return 1
@@ -1242,7 +1256,7 @@ platform_guard() {
   # programs that run are still those its stage recorded, so that record is carried over.
   _pg_prev="$LOCAL_VER"
   _pg_build=/data/harmony/installed_build
-  if [ -f /cache/kernel6/rootfs.sqfs ] && [ -f "$STAGE_DIR/prev_version" ]; then
+  if [ -f /cache/kernel6/rootfs.sqfs ] && [ -f "$STAGE_DIR/prev_version" ] && [ ! -e "$STAGE_DIR/superseded" ]; then
     _pg_prev=$(cat "$STAGE_DIR/prev_version" 2>/dev/null)
     _pg_build="$STAGE_DIR/prev_installed_build"
   fi
@@ -1294,6 +1308,16 @@ stage_recover() {
       mv -f "$STAGE_DIR.old" "$STAGE_DIR" 2>/dev/null
     fi
   fi
+}
+
+# stage_supersede: an update of the running platform over a pending crossing, right before it
+# installs its programs in place: that crossing's record no longer names the programs in place, so
+# neither stage_drop, platform_guard nor rc.sh uses it when the stage is dropped or replaced.
+stage_supersede() {
+  if [ -z "$STAGE" ] && [ -d "$STAGE_DIR" ]; then
+    { echo > "$STAGE_DIR/superseded"; } 2>/dev/null
+  fi
+  return 0
 }
 
 # stage_drop: removes every stage (stage, stage.new, stage.old). A crossing's stage records the
@@ -1398,18 +1422,14 @@ apply_kernel6() {
   # an earlier run left the kernel partition incomplete (before this run sets the mark itself)
   K6_WAS_INCOMPLETE=0
   [ -e /tmp/harmony_kernel_incomplete ] && K6_WAS_INCOMPLETE=1
-  # A crossing: the retry mark of its version before its stage moves. A kill or power cut after
-  # stage_commit leaves its programs on the pending root, or none of it: the next check offers
-  # this version again (a written kernel or the version record removes the mark).
-  if [ -n "$STAGE" ]; then
+  # The retry mark of this version before anything moves: a kill or power cut from here to the
+  # written kernel leaves this update's programs (in place, or staged on a pending root) without
+  # its kernel and root file system, and the next check offers this version again (a written
+  # kernel or the version record removes the mark). Not over a kernel partition an earlier run
+  # left incomplete: /tmp/harmony_kernel_incomplete already offers it (kernel6_not_written).
+  if [ "$K6_WAS_INCOMPLETE" != 1 ]; then
     [ "$(cat /data/harmony/kernel_retry 2>/dev/null)" = "$NEW_VER" ] ||
       { echo "$NEW_VER" > /data/harmony/kernel_retry; } 2>/dev/null
-  fi
-  # An update of the running platform over a pending crossing: that crossing's record no longer
-  # names the programs in place (installed by this update), so neither stage_drop nor rc.sh puts
-  # it back when the stage is dropped
-  if [ -z "$STAGE" ] && [ -d "$STAGE_DIR" ]; then
-    { echo > "$STAGE_DIR/superseded"; } 2>/dev/null
   fi
   # a crossing: its stage first, then its root (stage_commit above)
   if [ -n "$STAGE" ] && ! stage_commit; then
@@ -1620,6 +1640,7 @@ do_apply() {
       # Prune redundant/bloated binaries to ensure flash space
       rm -f /cache/bin/hub_portal /cache/bin/hub_dhcpd /cache/bin/hub_sntp 2>/dev/null || true
       echo "[*] Installing package files one at a time..."
+      stage_supersede
       if ! install_bundle "$TMPDIR/pkg"; then
         rm -rf "$TMPDIR" 2>/dev/null
         echo "[-] Software update stopped: a file could not be written to flash. Every file is whole, but some are new and some old. Version not changed: free space and run the update again."
@@ -1711,6 +1732,8 @@ do_apply() {
   fi
   if [ "$OTA_BUNDLE_OK" != "1" ]; then
     echo "[*] Falling back to modular asset download..."
+    # (installs in place: a pending crossing's record no longer names the programs)
+    stage_supersede
     FB_FILES=""
     if download_retry "${REPO}/www.tar.gz?_=${TIMESTAMP}" "$TMPDIR/www.tar.gz" 30 3 signed; then
       FB_FILES="$FB_FILES www.tar.gz=$TMPDIR/www.tar.gz"
@@ -2123,6 +2146,9 @@ apply_locked() {
     # root keeps its own stage.
     stage_recover
     if [ -e /cache/kernel6/rootfs.sqfs ]; then
+      rm -rf "$STAGE_DIR.new" 2>/dev/null
+    elif [ -d "$STAGE_DIR" ] && [ "$(cat "$STAGE_DIR/platform" 2>/dev/null)" = "$ROM_PLATFORM" ]; then
+      # this root's own stage, which its first boot could not install whole (rc.sh finishes it)
       rm -rf "$STAGE_DIR.new" 2>/dev/null
     else
       stage_drop
