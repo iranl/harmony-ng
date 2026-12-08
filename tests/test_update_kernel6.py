@@ -83,7 +83,8 @@ class ApplyKernel6(unittest.TestCase):
             "exit ${FLASH_RC:-0}\n")
         hub_util.chmod(0o755)
         func = "".join(function_text(n) for n in ("kernel6_fetch", "kernel6_incomplete", "kernel6_not_written",
-                                                  "kernel6_flash", "stage_commit", "apply_kernel6"))
+                                                  "kernel_retry_early", "kernel6_flash", "stage_commit",
+                                                  "apply_kernel6"))
         func = re.sub(r"(?<![\w/.-])/(proc|cache|tmp|data)/", lambda m: f"{r}{m.group(0)}", func)
         harness = f"""
 TMPDIR='{r}/tmpdir'

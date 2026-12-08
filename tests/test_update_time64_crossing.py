@@ -546,6 +546,10 @@ class ApplyCrossing(unittest.TestCase):
         self.assertEqual(self.u.installed(), before)
         self.assertFalse((self.stage / "superseded").exists())
         self.assertTrue((self.root / "cache/kernel6/rootfs.sqfs").exists())
+        # a pending stage of the running platform (v4 here) is no crossing: not refused for it
+        (self.stage / "platform").write_text("v4\n")
+        a = self.apply()
+        self.assertNotIn("A crossing to another platform is pending", a.stdout)
 
     def test_stage_superseded_before_programs_are_installed(self):
         """A v4 update over a pending crossing that stops in install_bundle (after some programs):
@@ -571,10 +575,69 @@ class ApplyCrossing(unittest.TestCase):
                             else None, "v4-time64", "a crossing's mark before its root boots")
 
     def test_running_platform_update_marks_its_version_for_a_retry(self):
-        """Every update with a system image writes kernel_retry before anything moves: a kill
-        after its programs are installed leaves the version offered again"""
+        """Every update with a system image writes kernel_retry where its programs start to move:
+        a kill after its root rename, and a web UI copy that fails after the programs are in place
+        (the new hub_daemon then records 2.9.10), each leave the version offered again"""
         self.serve_platform("v4", version="2.9.10")
         self.assertNotEqual(self.kill_after_root_rename().returncode, 0)
+        self.assertEqual((self.u.data / "kernel_retry").read_text().strip(), "2.9.10")
+        self.tearDown()
+        self.setUp()
+        self.u.new_files["www/index.html"] = "<html>new</html>\n"
+        self.u.serve_bundle()
+        self.serve_platform("v4", version="2.9.10")
+        self.u.write(self.root / "fakebin/cp", (
+            '#!/bin/sh\nfor last; do :; done\n'
+            'case "$last" in */cache/www/) exit 1 ;; esac\nexec /bin/cp "$@"\n'), 0o755)
+        a = self.apply()
+        (self.root / "fakebin/cp").unlink()
+        self.assertNotEqual(a.returncode, 0)
+        self.assertIn("WebUI bundle could not be copied", a.stdout)
+        self.assertEqual((self.u.data / "kernel_retry").read_text().strip(), "2.9.10", a.stdout)
+
+    def serve_fallback(self, missing: str = "") -> None:
+        """A v4 2.9.10 with a system image and no hub_ota.tar.gz: the modular fallback, every
+        program listed, the one named missing not served"""
+        bins = ["hub_util", "hub_daemon", "hub_fetch", "hub_rf", "hub_btstack"]
+        files = ", ".join(f'"bin/mips/{b}": {{}}' for b in bins)
+        self.u.write(self.root / "serve/manifest.json", (
+            f'{{"version": "2.9.10", "platform": "v4", "files": {{{files}, '
+            '"kernel6/harmony-hub-flash.uImage": {}, "kernel6/harmony-hub-rootfs.sqfs": {}}}\n'))
+        (self.root / "serve/hub_ota.tar.gz").unlink()
+        for b in bins:
+            if b != missing:
+                self.u.write(self.root / "serve/bin/mips" / b, self.u.new_files.get(f"bin/{b}", f"new {b}\n"), 0o755)
+
+    def test_fallback_that_changes_nothing_keeps_the_pending_crossing(self):
+        """The modular fallback ending "nothing was changed" (a listed program not downloadable)
+        leaves a pending crossing's stage unmarked and writes no retry mark: a refused root then
+        puts back 2.4.2 and its development build mark"""
+        self.pending_crossing()
+        self.serve_fallback(missing="hub_rf")
+        before = self.u.installed()
+        a = self.apply()
+        self.assertNotEqual(a.returncode, 0)
+        self.assertIn("Falling back to modular", a.stdout)
+        self.assertIn("nothing was changed", a.stdout)
+        self.assertEqual(self.u.installed(), before)
+        self.assertFalse((self.stage / "superseded").exists())
+        self.assertFalse((self.u.data / "kernel_retry").exists())
+        boot_rc(self.root)
+        self.assertEqual(self.record(), (tua.OLD_VER, tua.OLD_VER, self.MARK))
+
+    def test_fallback_marks_the_stage_and_the_retry_before_installing(self):
+        """The modular fallback that stops in its installs (after some programs): the pending
+        stage is marked superseded and the version is marked for a retry"""
+        self.pending_crossing()
+        self.serve_fallback()
+        self.u.write(self.root / "fakebin/cp", (
+            '#!/bin/sh\nfor last; do :; done\n'
+            'case "$last" in */bin/hub_rf*) exit 1 ;; esac\nexec /bin/cp "$@"\n'), 0o755)
+        a = self.apply()
+        (self.root / "fakebin/cp").unlink()
+        self.assertNotEqual(a.returncode, 0)
+        self.assertIn("Falling back to modular", a.stdout)
+        self.assertTrue((self.stage / "superseded").exists(), a.stdout)
         self.assertEqual((self.u.data / "kernel_retry").read_text().strip(), "2.9.10")
 
     def test_failed_replacing_crossing_from_a_release(self):

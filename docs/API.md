@@ -922,9 +922,11 @@ system. So programs, root file system and remote image change together, once, by
   (`stage_drop`, and `platform_guard` for the next crossing) nor `rc.sh` uses the old record
   then. A failed apply leaves a stage of the running root's own platform alone (one its first
   boot could not install whole: `rc.sh` finishes it). Every update with a system image writes the
-  retry mark (`kernel_retry`) of its version before anything moves, unless an earlier run left the
-  kernel partition incomplete, so a cut before the kernel is written leaves that version offered
-  again. A `stage.old` left by an `update.sh` stopped as a whole is put back at the start of the
+  retry mark (`kernel_retry`) of its version right before its first program is installed (the
+  package and the modular fallback alike), unless an earlier run left the kernel partition
+  incomplete, so a cut or a failed install before the kernel is written leaves that version
+  offered again. An update that ends "nothing was changed" writes neither the mark nor
+  `superseded`. A `stage.old` left by an `update.sh` stopped as a whole is put back at the start of the
   next apply. A rescue boot (data on a missing USB stick) leaves the stage for the boot with the
   stick.
 - **The platform mark in the package**: `hub_ota.tar.gz` carries `scripts/platform` (the

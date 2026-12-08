@@ -1380,6 +1380,20 @@ kernel6_not_written() {
   return 3
 }
 
+# kernel_retry_early: an update with a system image (K6=1) marks its version for a retry where its
+# programs start to move (both install paths, and apply_kernel6 again): a kill, power cut or failed
+# install from there to the written kernel leaves the version offered again, also once the new
+# hub_daemon has recorded it. Not over a kernel partition an earlier run left incomplete:
+# /tmp/harmony_kernel_incomplete already offers it (kernel6_not_written). A mark naming a version
+# that never ran is dropped by the next apply of another version and not offered by ota_kernel_retry.
+kernel_retry_early() {
+  [ "$K6" = 1 ] || return 0
+  [ -e /tmp/harmony_kernel_incomplete ] && return 0
+  [ "$(cat /data/harmony/kernel_retry 2>/dev/null)" = "$NEW_VER" ] ||
+    { echo "$NEW_VER" > /data/harmony/kernel_retry; } 2>/dev/null
+  return 0
+}
+
 # apply_kernel6: 0 when the system was updated and needs a reboot, 1 when there was nothing to
 # write (K6=0), 2 when the kernel partition is incomplete (kernel6_incomplete), 3 when the kernel
 # was not written and the old system stays whole (the root file system not staged, or both tries
@@ -1422,15 +1436,11 @@ apply_kernel6() {
   # an earlier run left the kernel partition incomplete (before this run sets the mark itself)
   K6_WAS_INCOMPLETE=0
   [ -e /tmp/harmony_kernel_incomplete ] && K6_WAS_INCOMPLETE=1
-  # The retry mark of this version before anything moves: a kill or power cut from here to the
-  # written kernel leaves this update's programs (in place, or staged on a pending root) without
-  # its kernel and root file system, and the next check offers this version again (a written
-  # kernel or the version record removes the mark). Not over a kernel partition an earlier run
-  # left incomplete: /tmp/harmony_kernel_incomplete already offers it (kernel6_not_written).
-  if [ "$K6_WAS_INCOMPLETE" != 1 ]; then
-    [ "$(cat /data/harmony/kernel_retry 2>/dev/null)" = "$NEW_VER" ] ||
-      { echo "$NEW_VER" > /data/harmony/kernel_retry; } 2>/dev/null
-  fi
+  # The retry mark of this version (already written where the programs started to move): a kill
+  # or power cut from here to the written kernel leaves this update's programs (in place, or
+  # staged on a pending root) without its kernel and root file system, and the next check offers
+  # this version again (a written kernel or the version record removes the mark)
+  kernel_retry_early
   # a crossing: its stage first, then its root (stage_commit above)
   if [ -n "$STAGE" ] && ! stage_commit; then
     rm -f /cache/kernel6/rootfs.sqfs.new /cache/kernel6/rootfs.sqfs
@@ -1640,6 +1650,7 @@ do_apply() {
       # Prune redundant/bloated binaries to ensure flash space
       rm -f /cache/bin/hub_portal /cache/bin/hub_dhcpd /cache/bin/hub_sntp 2>/dev/null || true
       echo "[*] Installing package files one at a time..."
+      kernel_retry_early
       stage_supersede
       if ! install_bundle "$TMPDIR/pkg"; then
         rm -rf "$TMPDIR" 2>/dev/null
@@ -1732,8 +1743,6 @@ do_apply() {
   fi
   if [ "$OTA_BUNDLE_OK" != "1" ]; then
     echo "[*] Falling back to modular asset download..."
-    # (installs in place: a pending crossing's record no longer names the programs)
-    stage_supersede
     FB_FILES=""
     if download_retry "${REPO}/www.tar.gz?_=${TIMESTAMP}" "$TMPDIR/www.tar.gz" 30 3 signed; then
       FB_FILES="$FB_FILES www.tar.gz=$TMPDIR/www.tar.gz"
@@ -1796,6 +1805,10 @@ do_apply() {
     mkdir -p /data/harmony/bin /cache/bin /cache/www 2>/dev/null
     # Prune redundant/bloated binaries to ensure flash space
     rm -f /cache/bin/hub_portal /cache/bin/hub_dhcpd /cache/bin/hub_sntp 2>/dev/null || true
+    # installs in place from here, as the package path: the retry mark, and a pending crossing's
+    # record no longer names the programs
+    kernel_retry_early
+    stage_supersede
     for b in $FB_BINS; do
       link_kept "$TMPDIR/$b" "/data/harmony/bin/$b" "$FB_PKG" && continue
       if ! install_file "$TMPDIR/$b" "/data/harmony/bin/$b" 755; then
