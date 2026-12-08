@@ -920,7 +920,7 @@ def stage_stock_busybox(target: str, ssh_opts: list[str], hub_bb: str) -> tuple[
             subprocess.run(["ssh"] + ssh_opts + [target, "cat > /tmp/busybox && chmod 755 /tmp/busybox"],
                            input=local_bb.read_bytes(), check=True, timeout=120)
     except Exception as e:
-        print(f"[-] Failed to stage BusyBox on Hub: {e}")
+        print(f"[-] Failed to stage BusyBox on Hub: {ssh_failure_text(e)}")
         return None
     if not busybox_runs(target, ssh_opts, "/tmp/busybox"):
         cleanup_tmp_busybox(target, ssh_opts)

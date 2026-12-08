@@ -399,7 +399,7 @@ def stage_stock_busybox(target: str, ssh_opts: list[str], hub_bb: str) -> tuple[
     try:
         ssh_hostkeys.stage_busybox(["ssh", *ssh_opts, target], local_bb, "/tmp/busybox", timeout=120, check=True)
     except Exception as e:
-        print(f"[-] Failed to stage BusyBox on Hub: {e}")
+        print(f"[-] Failed to stage BusyBox on Hub: {ssh_failure_text(e)}")
         return None
     if not busybox_runs(target, ssh_opts, "/tmp/busybox"):
         ssh_hostkeys._cleanup_remote_path(["ssh", *ssh_opts, target], "/tmp/busybox", 15)

@@ -283,10 +283,12 @@ class StockBackupCases:
         self.write_archive(3)
         self.hub_bb = ""
         self.local_stock_build()
-        self.stage_raises = subprocess.TimeoutExpired(["ssh"], 120)
+        self.stage_raises = subprocess.TimeoutExpired(["ssh", "-o", "ConnectTimeout=10", "root@hub.invalid"], 120)
         res, out = self.backup()
         self.assertIsNone(res)
         self.assertIn("No stock backup was made", out)
+        self.assertIn("Failed to stage BusyBox on Hub: timed out after 120 s", out)
+        self.assertNotIn("ConnectTimeout", out, "the whole ssh command")
 
     def test_backup_only_never_makes_a_new_key(self):
         home = self.base / "home"
@@ -337,12 +339,12 @@ class RootHubUsb(StockBackupCases, unittest.TestCase):
     def key_answer(self):
         return self.base / "k.pub", ""
 
-    def after_reboot(self, ip, ssh_up=True, backup=True, no_backup=False):
+    def after_reboot(self, ip, ssh_up=True, backup=True, no_backup=False, pubkey=None):
         out = io.StringIO()
         with mock.patch.object(rhu, "wait_for_ssh", return_value=ssh_up), \
              mock.patch.object(rhu, "backup_stock_partitions", return_value=self.base if backup else None) as b, \
              contextlib.redirect_stdout(out):
-            res = rhu.after_reboot(ip, self.base / "k.pub", no_backup, False)
+            res = rhu.after_reboot(ip, self.base / "k.pub", no_backup, False, pubkey)
         return res, out.getvalue(), b
 
     def test_printed_commands_name_the_key_given(self):
@@ -358,16 +360,19 @@ class RootHubUsb(StockBackupCases, unittest.TestCase):
         self.assertIn("--pubkey '/keys/my key.pub'", out.getvalue())
         out = io.StringIO()
         with mock.patch.object(rhu, "resolve_ssh_key", return_value=(self.base / "k.pub", "")), \
-             mock.patch.object(rhu, "backup_stock_partitions", return_value=None), contextlib.redirect_stdout(out):
+             mock.patch.object(rhu, "backup_stock_partitions", return_value=None) as b, contextlib.redirect_stdout(out):
             rhu.backup_only("hub.invalid", key, False)
         self.assertIn("--pubkey '/keys/my key.pub'", out.getvalue())
+        b.assert_called_once_with("hub.invalid", self.base / "k", backup_only=True, pubkey=key)  # reaches the hint
+        _, _, b = self.after_reboot("hub.invalid", backup=False, pubkey=key)
+        b.assert_called_once_with("hub.invalid", self.base / "k", pubkey=key)
         # the host-key hint: both commands it names log in with the key given
         self.lookup = (255, "Host key verification failed.")
         err = io.StringIO()
         with contextlib.redirect_stderr(err):
             self.backup_with_key(key)
         hint = err.getvalue()
-        self.assertIn(f"backup_hub.py hub.invalid --reset-host-key --key {self.base / 'key'}", hint)
+        self.assertIn(f"backup_hub.py hub.invalid --reset-host-key --key '{self.base / 'my key'}'", hint)
         self.assertIn("--backup-only --hub-ip hub.invalid --pubkey '/keys/my key.pub' --reset-host-key", hint)
         err = io.StringIO()
         with contextlib.redirect_stderr(err):
@@ -377,7 +382,7 @@ class RootHubUsb(StockBackupCases, unittest.TestCase):
 
     def backup_with_key(self, pubkey):
         with mock.patch.object(self.mod.subprocess, "run", self.run_), contextlib.redirect_stdout(io.StringIO()):
-            self.assertIsNone(self.mod.backup_stock_partitions("hub.invalid", self.base / "key", pubkey=pubkey))
+            self.assertIsNone(self.mod.backup_stock_partitions("hub.invalid", self.base / "my key", pubkey=pubkey))
 
     def test_no_reboot_names_backup_only(self):
         self.assertIn("--backup-only --hub-ip hub.invalid", rhu.deferred_reboot_note("hub.invalid", False))
