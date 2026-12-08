@@ -1,4 +1,4 @@
-import type { Component } from 'svelte';
+import { getContext, setContext, type Component } from 'svelte';
 import { normalizePath, type RouteParams } from './match';
 import {
   notFoundRoute,
@@ -7,11 +7,14 @@ import {
   routes,
   type AppRoute,
   type Redirect,
+  type ScreenProps,
 } from './routes';
 
 export type RouterStatus = 'idle' | 'loading' | 'ready' | 'not-found' | 'error';
 
-export type RouteComponent = Component;
+export type { ScreenProps } from './routes';
+
+export type RouteComponent = Component<ScreenProps>;
 
 /** Why the router is showing a screen; the shell uses it to manage focus and scroll. */
 export type NavigationKind = 'initial' | 'push' | 'replace' | 'pop';
@@ -186,7 +189,20 @@ export class Router {
 
     this.route = resolution.route;
     this.params = resolution.params;
+    this.canonicalizeAddress(path);
     await this.loadRoute(resolution.route, token, 'ready');
+  }
+
+  /**
+   * A legacy address that already names a route (`#activities`) keeps working, but the address
+   * bar is rewritten to the canonical form (`#/activities`) so bookmarks stay uniform. Replaces
+   * the entry: no extra history step.
+   */
+  private canonicalizeAddress(path: string): void {
+    if (!this.started || window.location.hash === `#${path}`) return;
+    const state = historyStateBase();
+    state['harmonyRouterIndex'] = this.currentIndex;
+    window.history.replaceState(state, '', `#${path}`);
   }
 
   private async loadRoute(
@@ -285,4 +301,21 @@ export class Router {
 
 export function createRouter(options: RouterOptions = {}): Router {
   return new Router(options);
+}
+
+const ROUTER_CONTEXT = Symbol('router');
+
+/** Makes the router available to the screens below the calling component (the app shell). */
+export function setRouterContext(router: Router): void {
+  setContext(ROUTER_CONTEXT, router);
+}
+
+/**
+ * The app router, from a screen or any component under the shell: read `params` or call
+ * `navigate()` and `back()`. Throws when no shell provided one.
+ */
+export function getRouter(): Router {
+  const router = getContext<Router | undefined>(ROUTER_CONTEXT);
+  if (router === undefined) throw new Error('getRouter() needs the app shell above it.');
+  return router;
 }

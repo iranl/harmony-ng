@@ -33,7 +33,7 @@ const it: Catalog = {
     settings_section: 'Impostazioni',
     remote_settings: 'Telecomando',
     gallery: 'Galleria dei componenti',
-    placeholder: 'Questa schermata arriverà in una fase successiva.',
+    placeholder: 'Questa schermata non è ancora disponibile.',
   },
   actions: {
     save: 'Salva',
@@ -54,6 +54,7 @@ const it: Catalog = {
   errors: {
     generic: 'Qualcosa è andato storto: {error}',
     hub_unreachable: 'Hub irraggiungibile',
+    hub_sign_in: 'Accesso richiesto su questo Hub',
   },
 };
 

@@ -23,7 +23,8 @@
     "actions.hide_password",
     "counts.activities",
     "errors.generic",
-    "errors.hub_unreachable"
+    "errors.hub_unreachable",
+    "errors.hub_sign_in"
   ],
   "es": [
     "terms.activity",
@@ -48,7 +49,8 @@
     "actions.hide_password",
     "counts.activities",
     "errors.generic",
-    "errors.hub_unreachable"
+    "errors.hub_unreachable",
+    "errors.hub_sign_in"
   ],
   "fr": [
     "terms.activity",
@@ -73,7 +75,8 @@
     "actions.hide_password",
     "counts.activities",
     "errors.generic",
-    "errors.hub_unreachable"
+    "errors.hub_unreachable",
+    "errors.hub_sign_in"
   ],
   "it": [
     "terms.activity",
@@ -98,7 +101,8 @@
     "actions.hide_password",
     "counts.activities",
     "errors.generic",
-    "errors.hub_unreachable"
+    "errors.hub_unreachable",
+    "errors.hub_sign_in"
   ],
   "nl": [
     "terms.activity",
@@ -123,6 +127,7 @@
     "actions.hide_password",
     "counts.activities",
     "errors.generic",
-    "errors.hub_unreachable"
+    "errors.hub_unreachable",
+    "errors.hub_sign_in"
   ]
 }

@@ -16,3 +16,20 @@ one, and falls back to the route's parent for a deep link opened in a fresh tab.
 Old addresses redirect from the table in `routes.ts`; add an entry there with the reason
 instead of keeping a stale view alive. The component gallery at `#/dev/gallery` is only part of
 development and test builds.
+
+## Screens
+
+The shell renders the route's screen with its `:params` as a prop, and puts the router in
+context:
+
+```svelte
+<script lang="ts">
+  import { getRouter, type ScreenProps } from '../../lib/router/router.svelte';
+
+  let { params }: ScreenProps = $props(); // { id: 'tv-1' } at #/devices/tv-1
+  const router = getRouter(); // router.navigate('/devices/tv-1/commands'), router.back()
+</script>
+```
+
+A legacy address that already names a route (`#activities`) is rewritten to its canonical form
+(`#/activities`) in place, without a new history entry.

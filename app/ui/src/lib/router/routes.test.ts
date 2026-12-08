@@ -1,3 +1,6 @@
+/// <reference types="node" />
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { galleryEnabled, notFoundRoute, redirects, resolvePath, routes } from './routes';
 
@@ -117,6 +120,38 @@ describe('legacy redirects', () => {
     ['/mqtt', '/settings/integrations'],
   ])('redirects %s to %s', (from, to) => {
     expect(resolvePath(from)).toEqual({ kind: 'redirect', to });
+  });
+
+  it.each([
+    ['/setup/menu', '/settings'],
+    ['/setup/harmony-search', '/devices'],
+    ['/setup/ir-lab', '/devices'],
+    ['/setup/rf-remote', '/settings/remotes'],
+    ['/setup/b25-remote', '/settings/remotes'],
+    ['/setup/bt-hosts', '/settings/bluetooth'],
+    ['/setup/network', '/settings/network'],
+    ['/setup/backup', '/settings/backup'],
+    ['/setup/system', '/settings/system'],
+    ['/setup/plugins', '/settings/plugins'],
+    ['/setup/users', '/settings/users'],
+    ['/setup/hubs', '/settings/hubs'],
+  ])('redirects the old Setup section %s to %s', (from, to) => {
+    expect(resolvePath(`#${from}`)).toEqual({ kind: 'redirect', to });
+  });
+
+  it('redirects every Setup section the previous web UI has', () => {
+    // The ids of SETUP_ITEMS, plus the mobile menu: a new section there needs a redirect here.
+    const source = readFileSync(
+      resolve(process.cwd(), '../../frontend/src/views/setup/index.js'),
+      'utf8',
+    );
+    const items = source.slice(source.indexOf('SETUP_ITEMS'), source.indexOf('];'));
+    const ids = [...items.matchAll(/\{\s*id:\s*'([^']+)'/g)].map((match) => match[1]);
+    expect(ids.length).toBeGreaterThan(10);
+
+    for (const id of ['menu', ...ids]) {
+      expect(resolvePath(`/setup/${id}`).kind, `/setup/${id}`).toBe('redirect');
+    }
   });
 
   it('documents why every redirect exists', () => {

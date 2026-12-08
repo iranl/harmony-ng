@@ -44,7 +44,7 @@ const en = {
     settings_section: 'Settings',
     remote_settings: 'Remote',
     gallery: 'Component gallery',
-    placeholder: 'This screen arrives in a later lot.',
+    placeholder: 'This screen is not available yet.',
   },
   actions: {
     save: 'Save',
@@ -65,6 +65,7 @@ const en = {
   errors: {
     generic: 'Something went wrong: {error}',
     hub_unreachable: 'Hub unreachable',
+    hub_sign_in: 'Sign-in required on this Hub',
   },
 };
 

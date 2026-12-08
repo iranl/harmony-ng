@@ -4,7 +4,13 @@ import { fillPattern, matchPath, normalizePath, type RouteParams } from './match
 
 export type TabId = 'remote' | 'activities' | 'devices' | 'settings';
 
+/** What the shell passes to every screen: the `:params` its route captured. */
+export interface ScreenProps {
+  readonly params: RouteParams;
+}
+
 export interface RouteModule {
+  /** A screen; one whose route has `:params` declares `let { params }: ScreenProps = $props()`. */
   default: Component;
 }
 
@@ -231,6 +237,60 @@ export const redirects: readonly Redirect[] = [
     from: '/setup/mqtt',
     to: '/settings/integrations',
     reason: 'MQTT and Home Assistant live under Settings, Integrations.',
+  },
+  // Every other Setup section of the previous web UI (SETUP_ITEMS in
+  // frontend/src/views/setup/index.js, plus its mobile menu), following docs/UI_DESIGN.md 6.3.
+  { from: '/setup/menu', to: '/settings', reason: 'The old Setup menu is the Settings tab.' },
+  {
+    from: '/setup/harmony-search',
+    to: '/devices',
+    reason: 'The Harmony database search lives in the Devices tab.',
+  },
+  { from: '/setup/ir-lab', to: '/devices', reason: 'The IR lab lives in the Devices tab, Tools.' },
+  {
+    from: '/setup/rf-remote',
+    to: '/settings/remotes',
+    reason: 'RF remote configuration lives under Settings, Remotes.',
+  },
+  {
+    from: '/setup/b25-remote',
+    to: '/settings/remotes',
+    reason: 'The Bluetooth remote lives under Settings, Remotes.',
+  },
+  {
+    from: '/setup/bt-hosts',
+    to: '/settings/bluetooth',
+    reason: 'Bluetooth hosts live under Settings, Bluetooth.',
+  },
+  {
+    from: '/setup/network',
+    to: '/settings/network',
+    reason: 'Network settings live under Settings, Network.',
+  },
+  {
+    from: '/setup/backup',
+    to: '/settings/backup',
+    reason: 'Backup and restore live under Settings, Backup.',
+  },
+  {
+    from: '/setup/system',
+    to: '/settings/system',
+    reason: 'System administration lives under Settings, System.',
+  },
+  {
+    from: '/setup/plugins',
+    to: '/settings/plugins',
+    reason: 'Plugins and Marketplace live under Settings, Plugins.',
+  },
+  {
+    from: '/setup/users',
+    to: '/settings/users',
+    reason: 'Users, passwords and tokens live under Settings, Users and access.',
+  },
+  {
+    from: '/setup/hubs',
+    to: '/settings/hubs',
+    reason: 'Hub management lives under Settings, Hubs.',
   },
 ];
 

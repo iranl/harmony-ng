@@ -22,4 +22,18 @@ describe('GalleryScreen', () => {
     expect(document.documentElement.dataset['theme']).toBe('light');
     expect(screen.getByRole('button', { name: 'Use dark theme' })).toBeTruthy();
   });
+
+  it('switches through the theme store and puts the preference back on exit', async () => {
+    const { unmount } = render(GalleryScreen);
+    const root = document.documentElement;
+    const before = { theme: root.dataset['theme'], scheme: root.style.colorScheme };
+
+    await userEvent.click(screen.getByRole('button', { name: /Use (light|dark) theme/ }));
+    expect(root.style.colorScheme).toBe(root.dataset['theme']);
+
+    unmount();
+
+    expect(root.dataset['theme']).toBe(before.theme);
+    expect(root.style.colorScheme).toBe(before.scheme);
+  });
 });

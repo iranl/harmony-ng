@@ -33,7 +33,7 @@ const de: Catalog = {
     settings_section: 'Einstellungen',
     remote_settings: 'Fernbedienung',
     gallery: 'Komponentengalerie',
-    placeholder: 'Dieser Bildschirm folgt in einem späteren Schritt.',
+    placeholder: 'Dieser Bildschirm ist noch nicht verfügbar.',
   },
   actions: {
     save: 'Speichern',
@@ -54,6 +54,7 @@ const de: Catalog = {
   errors: {
     generic: 'Etwas ist schiefgelaufen: {error}',
     hub_unreachable: 'Hub nicht erreichbar',
+    hub_sign_in: 'Anmeldung an diesem Hub erforderlich',
   },
 };
 

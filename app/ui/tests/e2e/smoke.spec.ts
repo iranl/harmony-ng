@@ -110,3 +110,49 @@ for (const protocol of ['http', 'https']) {
     expect(health).toEqual({ service: 'hub_daemon', status: 'ok' });
   });
 }
+
+// Long tab labels (section 4: no fixed-width labels; section 13: 30% longer strings) wrap
+// instead of being cut with an ellipsis.
+for (const { locale, labels } of [
+  { locale: 'de-DE', labels: ['Fernbedienung', 'Einstellungen'] },
+  { locale: 'nl-NL', labels: ['Afstandsbediening', 'Activiteiten', 'Instellingen'] },
+]) {
+  for (const layout of layouts) {
+    test.describe(`${locale} ${layout.name} navigation`, () => {
+      test.use({ locale, viewport: { width: layout.width, height: layout.height } });
+
+      test('shows every tab label in full', async ({ page }) => {
+        await page.goto('/');
+        const navigation = page.getByRole('navigation').first();
+        for (const label of labels) {
+          const text = navigation.getByText(label, { exact: true });
+          await expect(text).toBeVisible();
+          const clipped = await text.evaluate(
+            (element) =>
+              element.scrollWidth > element.clientWidth + 1 ||
+              element.scrollHeight > element.clientHeight + 1,
+          );
+          expect(clipped, label).toBe(false);
+        }
+      });
+    });
+  }
+}
+
+test('redirects the old Setup sections of the previous web UI', async ({ page }) => {
+  for (const [from, to] of [
+    ['/setup/menu', '/settings'],
+    ['/setup/ir-lab', '/devices'],
+    ['/setup/users', '/settings/users'],
+  ]) {
+    await page.goto(`/#${from}`);
+    await expect(page).toHaveURL(new RegExp(`#${to}$`));
+    await expect(page.getByRole('heading', { name: 'Page not found' })).toHaveCount(0);
+  }
+});
+
+test('rewrites a legacy view address to its canonical form', async ({ page }) => {
+  await page.goto('/#activities');
+  await expect(page).toHaveURL(/#\/activities$/);
+  await expect(page.getByRole('heading', { name: 'Activities' })).toBeVisible();
+});

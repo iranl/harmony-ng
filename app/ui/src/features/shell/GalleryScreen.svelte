@@ -2,6 +2,7 @@
   import type { Component } from 'svelte';
   import Button from '../../lib/components/Button.svelte';
   import ScreenTitle from '../../lib/components/ScreenTitle.svelte';
+  import { initTheme } from '../../lib/design/theme.svelte';
   import { t } from '../../lib/i18n/index.svelte';
 
   interface GalleryModule {
@@ -20,7 +21,11 @@
   let galleries = $state<LoadedGallery[]>([]);
   let loaded = $state(false);
   let loadError = $state<string | null>(null);
-  let theme = $state<'dark' | 'light'>('dark');
+  // The gallery switches the theme through the app's theme store, so it shows the real theme
+  // handling (data-theme and color-scheme together), and puts the user's preference back on exit.
+  const themeStore = initTheme();
+  const previousPreference = themeStore.preference;
+  const theme = $derived(themeStore.resolved);
 
   function galleryName(path: string): string {
     const file = path.split('/').pop() ?? path;
@@ -55,10 +60,7 @@
   });
 
   $effect(() => {
-    document.documentElement.dataset['theme'] = theme;
-    return () => {
-      delete document.documentElement.dataset['theme'];
-    };
+    return () => themeStore.setPreference(previousPreference);
   });
 </script>
 
@@ -68,7 +70,7 @@
       <Button
         variant="outlined"
         aria-pressed={theme === 'light'}
-        onclick={() => (theme = theme === 'dark' ? 'light' : 'dark')}
+        onclick={() => themeStore.setPreference(theme === 'dark' ? 'light' : 'dark')}
       >
         {theme === 'dark' ? 'Use light theme' : 'Use dark theme'}
       </Button>

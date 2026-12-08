@@ -8,9 +8,9 @@
   import TopBar from '../../lib/components/TopBar.svelte';
   import { t } from '../../lib/i18n/index.svelte';
   import { fillPattern } from '../../lib/router/match';
-  import { createRouter } from '../../lib/router/router.svelte';
+  import { createRouter, setRouterContext } from '../../lib/router/router.svelte';
   import type { TabId } from '../../lib/router/routes';
-  import { getHub, type HubStore } from '../../lib/services/hub.svelte';
+  import { getHub, type HubConnectionState, type HubStore } from '../../lib/services/hub.svelte';
   import { tabs } from './nav';
   import { createWindowSize } from './window-size.svelte';
 
@@ -19,6 +19,8 @@
   let { hub = getHub() }: { hub?: ShellHub } = $props();
 
   const router = createRouter();
+  // Screens read their parameters from props and reach navigate() and back() through context.
+  setRouterContext(router);
   const windowSize = createWindowSize();
   let shellElement = $state<HTMLElement | null>(null);
   let handledNavigation = 0;
@@ -39,6 +41,23 @@
       icon: tabIcons[tab.id],
     })),
   );
+
+  interface ConnectionBanner {
+    tone: 'error' | 'warning';
+    messageKey: 'errors.hub_unreachable' | 'errors.hub_sign_in';
+    retry: boolean;
+  }
+
+  // One entry per connection state: a new state fails the type check until the shell says what
+  // it shows for it. Unauthorized gets a standing banner until the sign-in card arrives.
+  const connectionBanners: Record<HubConnectionState, ConnectionBanner | null> = {
+    connecting: null,
+    connected: null,
+    unreachable: { tone: 'error', messageKey: 'errors.hub_unreachable', retry: true },
+    unauthorized: { tone: 'warning', messageKey: 'errors.hub_sign_in', retry: false },
+  };
+
+  const connectionBanner = $derived(connectionBanners[hub.connection]);
 
   const expanded = $derived(windowSize.current === 'expanded');
   const compact = $derived(windowSize.current === 'compact');
@@ -75,6 +94,12 @@
     const navigation = router.navigation;
     const status = router.status;
 
+    if (status === 'error') {
+      // A first route that failed to load still counts as the first load: once Retry brings
+      // the screen, it gets the focus and the scroll reset like any other navigation.
+      firstLoad = false;
+      return;
+    }
     if (status !== 'ready' && status !== 'not-found') {
       return;
     }
@@ -117,11 +142,13 @@
       />
     {/if}
     <main class="shell__content">
-      {#if hub.connection === 'unreachable'}
+      {#if connectionBanner}
         <Banner
-          tone="error"
-          message={t('errors.hub_unreachable')}
-          action={{ label: t('actions.retry'), onclick: () => hub.retry() }}
+          tone={connectionBanner.tone}
+          message={t(connectionBanner.messageKey)}
+          action={connectionBanner.retry
+            ? { label: t('actions.retry'), onclick: () => hub.retry() }
+            : undefined}
         />
       {/if}
       <div class="shell__frame">
@@ -143,7 +170,7 @@
     </div>
   {:else if router.component}
     {@const Screen = router.component}
-    <Screen />
+    <Screen params={router.params} />
   {:else}
     <p class="shell__status" role="status">{t('app.loading')}</p>
   {/if}

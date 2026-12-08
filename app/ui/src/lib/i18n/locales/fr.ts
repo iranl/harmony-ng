@@ -33,7 +33,7 @@ const fr: Catalog = {
     settings_section: 'Paramètres',
     remote_settings: 'Télécommande',
     gallery: 'Galerie de composants',
-    placeholder: 'Cet écran arrivera dans une prochaine étape.',
+    placeholder: "Cet écran n'est pas encore disponible.",
   },
   actions: {
     save: 'Enregistrer',
@@ -54,6 +54,7 @@ const fr: Catalog = {
   errors: {
     generic: 'Une erreur est survenue : {error}',
     hub_unreachable: 'Hub injoignable',
+    hub_sign_in: 'Connexion requise sur ce Hub',
   },
 };
 

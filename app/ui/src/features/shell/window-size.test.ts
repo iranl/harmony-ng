@@ -97,3 +97,31 @@ describe('createWindowSize', () => {
     expect(size.current).toBe('compact');
   });
 });
+
+describe('window size in landscape', () => {
+  function viewport(width: number, height: number): MediaQuerySource {
+    return {
+      matchMedia(query: string): MediaQuery {
+        const minW = Number(/min-width:\s*(\d+)/.exec(query)?.[1] ?? 0);
+        const minH = Number(/min-height:\s*(\d+)/.exec(query)?.[1] ?? 0);
+        return {
+          matches: width >= minW && height >= minH,
+          addEventListener: () => {},
+          removeEventListener: () => {},
+        };
+      },
+    };
+  }
+
+  it('keeps a phone in landscape on the compact layout', () => {
+    const size = createWindowSize(viewport(844, 390));
+    expect(size.current).toBe('compact');
+    size.destroy();
+  });
+
+  it('gives a tablet in landscape the expanded layout', () => {
+    const size = createWindowSize(viewport(1024, 768));
+    expect(size.current).toBe('expanded');
+    size.destroy();
+  });
+});

@@ -253,6 +253,25 @@ describe('AppShell', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
+  it.each<[HubConnectionState, string | null, boolean]>([
+    ['connecting', null, false],
+    ['connected', null, false],
+    ['unreachable', 'Hub unreachable', true],
+    ['unauthorized', 'Sign-in required on this Hub', false],
+  ])('shows the banner of the %s state', async (state, message, retry) => {
+    const { container } = renderShell(createHub(state));
+    expect(await screen.findByRole('heading', { name: 'Remote' })).toBeTruthy();
+
+    const banners = container.querySelectorAll('.banner');
+    if (message === null) {
+      expect(banners).toHaveLength(0);
+      return;
+    }
+    expect(banners).toHaveLength(1);
+    await waitFor(() => expect(banners[0]).toHaveTextContent(message));
+    expect(screen.queryByRole('button', { name: 'Retry' }) !== null).toBe(retry);
+  });
+
   it('starts the Hub on mount and disposes it on teardown', async () => {
     const hub = createHub('connected');
     const { unmount } = renderShell(hub);

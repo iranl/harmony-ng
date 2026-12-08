@@ -33,7 +33,7 @@ const nl: Catalog = {
     settings_section: 'Instellingen',
     remote_settings: 'Afstandsbediening',
     gallery: 'Componentengalerij',
-    placeholder: 'Dit scherm volgt in een latere fase.',
+    placeholder: 'Dit scherm is nog niet beschikbaar.',
   },
   actions: {
     save: 'Opslaan',
@@ -54,6 +54,7 @@ const nl: Catalog = {
   errors: {
     generic: 'Er is iets misgegaan: {error}',
     hub_unreachable: 'Hub onbereikbaar',
+    hub_sign_in: 'Aanmelden vereist op deze Hub',
   },
 };
 

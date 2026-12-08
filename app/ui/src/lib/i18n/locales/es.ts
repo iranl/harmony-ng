@@ -33,7 +33,7 @@ const es: Catalog = {
     settings_section: 'Ajustes',
     remote_settings: 'Mando',
     gallery: 'Galería de componentes',
-    placeholder: 'Esta pantalla llegará en una fase posterior.',
+    placeholder: 'Esta pantalla aún no está disponible.',
   },
   actions: {
     save: 'Guardar',
@@ -54,6 +54,7 @@ const es: Catalog = {
   errors: {
     generic: 'Algo ha ido mal: {error}',
     hub_unreachable: 'Hub inalcanzable',
+    hub_sign_in: 'Este Hub requiere iniciar sesión',
   },
 };
 

@@ -117,11 +117,19 @@
     height: 100%;
   }
 
+  /* Labels wrap instead of being cut ("Fernbedienung", "Afstandsbediening"): two lines, broken
+     with the page language's hyphenation, and clamped only as a last resort. */
   .nav-rail__label {
+    display: -webkit-box;
     max-width: 100%;
     overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    hyphens: auto;
+    overflow-wrap: anywhere;
+    text-align: center;
+    line-height: 1.2;
   }
 
   .nav-rail__item:focus-visible {
