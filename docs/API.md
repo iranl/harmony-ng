@@ -4386,7 +4386,10 @@ Each device has a `stateSource` in its configuration (3.2). Without one it is `a
 | `assumed` | nothing: the activity engine keeps the state it assumes today | any device |
 
 A save with a source the device cannot have (`bt_link` without a `bdaddr`, `plugin` without a
-`plugin`) is refused (`400`, naming the field). Changing a device's source drops its state: the device
+`plugin`) is refused (`400`, naming the field). An import (9.2) does not run these checks, so the
+loader does: a device whose source it cannot have, or a `probe` without a target, runs as
+`assumed` and is logged, and probes past the 32nd device (in the order of `devices.json`) are not
+started. Changing a device's source drops its state: the device
 is `unknown` until the new source gives a value.
 
 ### 13.2 Bluetooth link (`bt_link`)
@@ -4427,12 +4430,18 @@ a TCP connection to `netHost:netPort`: an HTTP or TCP device (3.9) its own, a Co
 with `probe` and no target is refused (`400`).
 
 - A TCP probe is a connection opened and closed again; nothing is sent. An HTTP probe is one
-  `GET` with `Connection: close`; any answer from 200 to 299 counts. Only `http://` URLs are
-  taken: for a device that answers on HTTPS only, probe its port with TCP.
+  `GET` with `Connection: close`; any answer from 200 to 299 counts, and its 2 s cover the
+  connection, the request and the status line together. Only `http://` URLs are taken: for a
+  device that answers on HTTPS only, probe its port with TCP.
+- A target given as a host name (3.9 allows names) is resolved outside the round, at most every
+  5 minutes, and the round uses the last address. A name that does not resolve leaves its
+  device `unknown` and, while it is being resolved, delays one round by the resolver's timeout,
+  not every round.
 - One success gives `power` `on`; two failures in a row give `power` `off`. `available` is true
   once a probe ended either way.
 - Every 10 s the worker thread starts every probe at once (non-blocking connections, one
-  `select`), each with a 2 s timeout, so a round takes at most 2 s however many devices are off:
+  `select`), each with a 2 s timeout, so a round takes at most 2 s however many devices are off
+  (name lookups aside, above):
   a host that is off usually answers nothing, and each of its probes runs to the timeout. One
   thread for all probes; the key path and the steps never wait for it.
 - At most 32 devices can have a probe. A save that would make a 33rd is refused (`400`, `"error":
@@ -4510,8 +4519,9 @@ The whole report is refused when:
   `{"ok": false, "error": "session older", "last_session": 1764769912000}`: a lower `session`
   than the last one accepted, such as a late report from the reporter's previous run. A higher
   `session` is a restart of the reporter and starts a new count of `seq`. When the reporter's
-  devices go to `unknown` after 90 s of silence (rule 3), the Hub forgets its session too, so a
-  reporter whose clock went back can start again;
+  devices go to `unknown` after 90 s of silence (rule 3), the Hub forgets its session too. A
+  reporter whose clock went back does not need to wait for that: it can go on at once with
+  `last_session + 1` from this answer (on MQTT there is no answer: it waits the 90 s);
 - `429` `{"ok": false, "error": "too many reports", "retry_after": 1}`: more than one report per
   second from that reporter.
 
@@ -4564,8 +4574,8 @@ platforms or service names.
   reporter did not send them).
 
 The event `device_state` on the bus carries the entries that changed, each whole, with the same
-fields as in `GET /api/device-state`: a field is never left out because it did not change, and
-null means not known.
+fields as in `GET /api/device-state` (except the removed form below): a field is never left out
+because it did not change, and null means not known.
 
 ```json
 {"type": "device_state", "seq": 91, "ts": 1764770004,
@@ -4593,7 +4603,7 @@ which replaces the old retained copy. A device that left the list is simply not 
 ### 13.6 Sections to change when this is implemented
 
 This section adds nothing to the others yet. The code that implements it also changes: 1.2 and
-10.14 (the capability, the snapshot field), 3.1 and 3.2 (`stateSource`, `stateProbe` and their
+10.14 (the capability, the snapshot field), 9.2 (the loader's checks after an import), 3.1 and 3.2 (`stateSource`, `stateProbe` and their
 checks), 3.10 (a combined device's source), 8.1 (the two topics), 10 (the `device_state` action
 and event), 11.5 (the two routes, and the WebSocket bullet: the `device_state` action is admin
 only), 12.5 (the 12.5 bullet that says the capability does not exist yet), and `docs/PLUGINS.md`
