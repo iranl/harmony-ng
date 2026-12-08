@@ -1187,4 +1187,20 @@ describe('seventh review regressions', () => {
     else expect(replacement).not.toContain('token=');
     expect(store.connection).toBe('connecting');
   });
+
+  it('opens nothing on a token change before the first start() or retry()', () => {
+    const http = new HubHttpClient({ baseUrl: 'http://hub-a:8089' });
+    vi.spyOn(http, 'checkHealth').mockResolvedValue(true);
+    const { store } = createStore({ http, webSocketUrl: undefined });
+
+    http.setToken('tok1');
+    http.setToken('tok2');
+
+    expect(FakeWebSocket.instances).toHaveLength(0);
+
+    store.start();
+
+    expect(FakeWebSocket.instances).toHaveLength(1);
+    expect(FakeWebSocket.instances[0].url).toContain('?token=tok2');
+  });
 });
