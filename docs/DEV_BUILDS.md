@@ -26,7 +26,7 @@ Roadmap task 6.14. The HTTP side is in [API.md, section 2.4](API.md#24-developme
 6. Remotes: after the Hub, update each remote from the **Remotes** page (the remote's own update
    mark does not show development builds). The remote image must be the Hub's version: when the
    nightly moved on after the Hub update, update the Hub first. For a `v4-time64` build, see
-   below for remotes.
+   below for remotes (a transition Hub updates them before step 5).
 7. Going back: **Update channel** **Stable releases**, then **Install Update**. The Hub offers the
    release the build was based on, or a newer one, although its version is lower than the build's
    (`4.0.0` after `4.0.0.57`). Then update the remotes the same way. While that base is only a
@@ -45,18 +45,19 @@ its build list does not show it.
 - A Hub already on `v4-time64` (it installed an earlier `v4-time64` build) takes the next one
   with steps 4 and 5.
 - A v4 Hub that runs the transition release (#416: its development build, or a release that has
-  it) sets the channel through the API instead of step 4: `POST /api/update-channel` with
+  it) first updates each remote (see Remotes below: before the crossing, not after it), then sets
+  the channel through the API instead of step 4: `POST /api/update-channel` with
   `{"channel": "pr:367"}`, then step 5. That install is the crossing: it replaces the system.
   (Over MQTT the `update_channel` action refuses a development channel unless the Hub logs in to
   the broker.)
-- Remotes (step 6): a `v4-time64` Hub sends its remote image only to a remote whose `remote_ui`
+- Remotes (on a transition Hub before step 5, otherwise step 6): a `v4-time64` Hub sends its remote image only to a remote whose `remote_ui`
   reports the Linux 6.18 system (`RF_CAP_TIME64_KERNEL`). The transition release's `remote_ui`
   reports it, from the running kernel. So, while the Hub still runs the transition release,
   update each remote from the **Remotes** page; a remote on the stock kernel (2.6.37) also gets
   Linux 6.18 over USB with `tools/install_remote_kernel6.py` (it keeps `/data/remote_ui`). After
   the crossing the **Remotes** page updates them. Only a remote the Hub could not update before
-  the crossing (it still runs an older `remote_ui`) needs USB: build this tree's `remote_ui`
-  (`bash build/compile_all.sh remote`, with the ARM 2026.08-1 toolchain in `build/toolchains`),
+  the crossing (it still runs an older `remote_ui`) needs USB: build the pull request's
+  `remote_ui`, at the build's commit (`bash build/compile_all.sh remote`, with the ARM 2026.08-1 toolchain in `build/toolchains`),
   then install it with `python remote/deploy_remote.py`.
 - Going back (instead of step 7): no update channel leads back to `v4`, a `v4-time64` Hub follows
   the `v4-time64` builds and releases only. Install a `v4` release with its release bundle

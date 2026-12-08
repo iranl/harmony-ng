@@ -211,14 +211,21 @@ class DevOtaWorkflow(unittest.TestCase):
         self.assertIn("pick #4242", t64)
         self.assertIn("This install is the crossing to v4-time64", t64)
         self.assertNotIn("MQTT", t64)
-        # remotes: no remote reports the new kernel yet: the stock kernel first, then one USB
-        # install of this tree's remote_ui, then RF; going back, the Remotes page again
+        # remotes: the transition Hub updates them first (its remote_ui reports Linux 6.18 once the
+        # remote runs it), so the crossing line sends the tester there before it crosses
+        crossing = next(line for line in t64.splitlines() if "This install is the crossing" in line)
+        self.assertLess(crossing.index("first update each remote (see Remotes below)"),
+                        crossing.index("POST /api/update-channel"))
         remotes = next(line for line in t64.splitlines() if line.startswith("- Remotes:"))
+        self.assertIn("a v4-time64 Hub updates over RF only a remote whose remote_ui reports the Linux 6.18 system", remotes)
+        self.assertIn("the transition release's remote_ui does, once the remote runs Linux 6.18", remotes)
+        self.assertIn("After the crossing the Remotes page updates them", remotes)
+        self.assertIn("Only a remote the Hub could not update before the crossing needs USB", remotes)
         self.assertIn("tools/install_remote_kernel6.py", remotes)
         # the transition release's remote_ui reports Linux 6.18: the Remotes page before the
         # crossing, USB (built first) only for a remote it could not update
         self.assertIn("while the Hub still runs the transition release, update each remote from the Remotes page", remotes)
-        self.assertIn("bash build/compile_all.sh remote", remotes)
+        self.assertIn("build this tree's remote_ui (bash build/compile_all.sh remote)", remotes)
         self.assertIn("remote/deploy_remote.py", remotes)
         self.assertNotIn("today every remote", remotes)
         self.assertNotIn("Remotes are updated from the Remotes page afterwards", t64)
