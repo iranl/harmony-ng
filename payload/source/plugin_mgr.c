@@ -1640,6 +1640,12 @@ static int install_dev_raw_unlocked(const char *url, char *err_msg, size_t err_m
         if (err_msg) snprintf(err_msg, err_msg_sz, "Failed to download manifest.json from URL");
         return -1;
     }
+    struct stat dmst;
+    if (stat(mpath, &dmst) == 0 && dmst.st_size > 32768) {
+        delete_dir_recursive(tmp_dev);
+        if (err_msg) snprintf(err_msg, err_msg_sz, "manifest.json is larger than 32 KB");
+        return -1;
+    }
 
     size_t flen = 0;
     char *mtxt = read_file_text_alloc(mpath, 32768, &flen);

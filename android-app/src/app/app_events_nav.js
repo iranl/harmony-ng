@@ -385,44 +385,10 @@ export class HarmonyAppEventsNav extends HarmonyAppIconPicker {
     });
     document.getElementById('plugPresetsFilter')?.addEventListener('input', () => {
       const dev = (this.inventory.devices || []).find(d => String(d.id) === String(document.getElementById('manageDeviceSelect')?.value));
-      if (dev) this.renderPluginPresetsList(dev);
+      // the plugin the studio shows (a combined device with two plugins), as when it opened
+      if (dev) this.renderPluginPresetsList(this.studioView ? this.studioView(dev) : dev);
     });
-    document.getElementById('btnPlugAddAllPresets')?.addEventListener('click', async () => {
-      const devId = this.selectedIrDeviceId || document.getElementById('manageDeviceSelect')?.value;
-      const dev = (this.inventory.devices || []).find(d => String(d.id) === String(devId));
-      if (!dev) return;
-      const pluginId = dev.plugin || (dev.type && dev.type.startsWith('plugin:') ? dev.type.substring(7) : '');
-      const plug = (this.installedPlugins || []).find(p => p.id === pluginId);
-      const defCmds = pluginDefaultCommands(plug);
-      if (defCmds.length === 0) return alert(t('plg_no_default_cmds'));
-      const existingNames = new Set((dev.commands || []).map(c => (typeof c === 'string' ? c : c.name || '').toLowerCase()));
-      const toAdd = defCmds.filter(c => !existingNames.has(c.name.toLowerCase()));
-      if (toAdd.length === 0) return alert(t('plg_all_cmds_added'));
-      const btn = document.getElementById('btnPlugAddAllPresets');
-      if (btn) btn.textContent = t('plg_adding');
-      try {
-        for (const c of toAdd) {
-          // JSON, not the form saveLearnedCommand sends: a form cannot carry the range array
-          // withCommandTransport: on a combined device, the plugin transport the studio shows
-          await this.client.postJson('/api/command-save', this.client.withCommandTransport({
-            deviceId: String(dev.id),
-            name: c.name,
-            raw: c.keyCode,
-            mode: 'plugin',
-            ...(Array.isArray(c.range) ? { range: c.range } : {}),
-            ...(c.irKeyCode ? { irKeyCode: c.irKeyCode } : {}),
-            ...(c.irWhen ? { irWhen: c.irWhen } : {})
-          }));
-        }
-        await this.refreshData();
-        const updatedDev = (this.inventory.devices || []).find(d => String(d.id) === String(dev.id));
-        if (updatedDev) this.updateStudioDeviceView(updatedDev);
-      } catch (err) {
-        alert(t('failed_to_save', 'Failed to save: ') + err.message);
-      } finally {
-        if (btn) btn.textContent = t('plg_add_all');
-      }
-    });
+    document.getElementById('btnPlugAddAllPresets')?.addEventListener('click', () => this.addPluginDefaultPresets());
     document.getElementById('btnTestPlugCustom')?.addEventListener('click', async () => {
       const devId = this.selectedIrDeviceId || document.getElementById('manageDeviceSelect')?.value;
       const name = document.getElementById('plugCustomCmdName')?.value.trim();
@@ -1055,5 +1021,47 @@ export class HarmonyAppEventsNav extends HarmonyAppIconPicker {
       await this.refreshData();
       this.renderIrView();
     });
+  }
+
+  /* "+ Add defaults" in a plugin device's editor: the default_commands of the plugin the studio
+     shows that the device does not have yet, each with its range and infrared alternative */
+  async addPluginDefaultPresets() {
+    const devId = this.selectedIrDeviceId || document.getElementById('manageDeviceSelect')?.value;
+    const dev = (this.inventory.devices || []).find(d => String(d.id) === String(devId));
+    if (!dev) return;
+    // the plugin the studio shows: on a combined device with two plugins, the one in view (its
+    // commands go to it through withCommandTransport), not the device's first plugin
+    const view = this.studioView ? this.studioView(dev) : dev;
+    const pluginId = view.plugin || (view.type && String(view.type).startsWith('plugin:') ? String(view.type).substring(7) : '');
+    const plug = (this.installedPlugins || []).find(p => p.id === pluginId);
+    const defCmds = pluginDefaultCommands(plug);
+    if (defCmds.length === 0) return alert(t('plg_no_default_cmds'));
+    const existingNames = new Set((dev.commands || []).map(c => (typeof c === 'string' ? c : c.name || '').toLowerCase()));
+    const toAdd = defCmds.filter(c => !existingNames.has(c.name.toLowerCase()));
+    if (toAdd.length === 0) return alert(t('plg_all_cmds_added'));
+    const btn = document.getElementById('btnPlugAddAllPresets');
+    if (btn) btn.textContent = t('plg_adding');
+    try {
+      for (const c of toAdd) {
+        // JSON, not the form saveLearnedCommand sends: a form cannot carry the range array
+        // withCommandTransport: on a combined device, the plugin transport the studio shows
+        await this.client.postJson('/api/command-save', this.client.withCommandTransport({
+          deviceId: String(dev.id),
+          name: c.name,
+          raw: c.keyCode,
+          mode: 'plugin',
+          ...(Array.isArray(c.range) ? { range: c.range } : {}),
+          ...(c.irKeyCode ? { irKeyCode: c.irKeyCode } : {}),
+          ...(c.irWhen ? { irWhen: c.irWhen } : {})
+        }));
+      }
+      await this.refreshData();
+      const updatedDev = (this.inventory.devices || []).find(d => String(d.id) === String(dev.id));
+      if (updatedDev) this.updateStudioDeviceView(updatedDev);
+    } catch (err) {
+      alert(t('failed_to_save', 'Failed to save: ') + err.message);
+    } finally {
+      if (btn) btn.textContent = t('plg_add_all');
+    }
   }
 }

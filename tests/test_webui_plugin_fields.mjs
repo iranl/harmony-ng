@@ -241,4 +241,59 @@ await t.check('legacy UI: renderPluginPresetsList shows optional_commands and si
   assert.deepEqual(posted[0].payload.range, [1, 5]);
 });
 
+await t.check('legacy UI: "+ Add defaults" adds the defaults of the plugin the studio shows, to that plugin', async () => {
+  const { HarmonyAppDevicesStudio } = await import('../android-app/src/app/app_devices_studio.js');
+  const { HarmonyAppEventsNav } = await import('../android-app/src/app/app_events_nav.js');
+  const { HarmonyClientSystemRemotes } = await import('../android-app/src/api/api_system_remotes.js');
+  const alerts = [];
+  globalThis.alert = msg => { alerts.push(msg); };
+  const posted = [];
+  // a combined device with two plugins, the studio on the second one
+  const dev = {
+    id: '77', type: 'combined', transports: ['plugin'], plugin: 'opt',
+    plugins: { opt: {}, opt2: {} }, commands: [{ name: 'Home', keyCode: 'PLUGIN:opt:Home' }],
+  };
+  const plugins = [
+    { id: 'opt', device_definition: { default_commands: [{ name: 'Home', keyCode: 'PLUGIN:opt:Home' }] } },
+    { id: 'opt2', device_definition: { default_commands: [{ name: 7, keyCode: 'PLUGIN:opt2:Bad' },
+      { name: 'Menu', keyCode: 'PLUGIN:opt2:Menu', range: [1, 3] }] } },
+    { id: 'optonly', device_definition: { optional_commands: [{ name: 'Extra', keyCode: 'PLUGIN:optonly:Extra' }] } },
+  ];
+  const S = HarmonyAppDevicesStudio.prototype;
+  const ctx = {
+    selectedIrDeviceId: '77',
+    installedPlugins: plugins,
+    inventory: { devices: [dev] },
+    studioPlugins: { 77: 'opt2' },
+    studioTransports: { 77: 'plugin' },
+    studioView: S.studioView, isCombinedDevice: S.isCombinedDevice, combinedPluginIds: S.combinedPluginIds,
+    client: {
+      postJson: async (path, payload) => { posted.push({ path, payload }); return { ok: true }; },
+      withCommandTransport: HarmonyClientSystemRemotes.prototype.withCommandTransport,
+      commandTransport: { deviceId: '77', transport: 'plugin', plugin: 'opt2' },
+    },
+    refreshData: async () => {},
+    updateStudioDeviceView: () => {},
+  };
+  await HarmonyAppEventsNav.prototype.addPluginDefaultPresets.call(ctx);
+  assert.deepEqual(alerts, []);
+  assert.equal(posted.length, 1, JSON.stringify(posted));
+  assert.equal(posted[0].payload.raw, 'PLUGIN:opt2:Menu');
+  assert.equal(posted[0].payload.plugin, 'opt2');
+  assert.equal(posted[0].payload.transport, 'plugin');
+  assert.deepEqual(posted[0].payload.range, [1, 3]);
+  // a plugin with only optional_commands: says it has no defaults, adds nothing
+  posted.length = 0;
+  const single = { id: '78', plugin: 'optonly', type: 'plugin:optonly', commands: [] };
+  ctx.inventory.devices.push(single);
+  ctx.selectedIrDeviceId = '78';
+  ctx.client.commandTransport = null;
+  await HarmonyAppEventsNav.prototype.addPluginDefaultPresets.call(ctx);
+  assert.equal(posted.length, 0);
+  assert.equal(alerts.length, 1);
+  const { t: tr } = await import('../android-app/src/i18n.js');
+  assert.equal(alerts[0], tr('plg_no_default_cmds'));
+  assert.notEqual(tr('plg_no_default_cmds'), tr('plg_all_cmds_added'));
+});
+
 t.finish();
