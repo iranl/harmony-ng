@@ -180,9 +180,12 @@ jobs:
         run: |
           mkdir -p build/toolchains
           # fetch URL SHA256 FOLDER [optional|skip]: download, check, unpack (skipped when FOLDER is
-          # there). 2017.05 is needed by every build: a failure stops the job. 2026.08-1 only by
-          # the v4-time64 tree (#367): a failure is a warning and leaves no folder, and that
-          # build's compile_all.sh then stops ("No MIPS uClibc toolchain for TOOLCHAIN_VER=...").
+          # there). A v4 tree (main before #367) builds with 2017.05 only: both are needed, a
+          # failure stops the job. A v4-time64 tree (#367, its compile_all.sh names 2026.08-1)
+          # builds with 2026.08-1, and with MIPS 2017.05 for the rescue hub_util only: MIPS
+          # 2017.05 is needed, ARM 2017.05 is not downloaded, and a failed 2026.08-1 install is a
+          # warning that leaves no folder (that build's compile_all.sh then stops with "No MIPS
+          # uClibc toolchain for TOOLCHAIN_VER=...").
           fetch() {
             [ -d "build/toolchains/$3" ] && return 0
             [ "$4" = skip ] && return 0
@@ -203,16 +206,19 @@ jobs:
             exit 1
           }
           B=https://toolchains.bootlin.com/downloads/releases/toolchains
-          # 2026.08-1 only for a tree whose compile_all.sh names it (this job runs the commit's
-          # code anyway): a build of main today does not download 161 MB it does not use
-          new=optional
-          grep -q '2026\.08-1' build/compile_all.sh 2>/dev/null || new=skip
+          # which toolchains the commit's tree uses (this job runs the commit's code anyway): a
+          # build downloads none it does not use
+          if grep -q '2026\.08-1' build/compile_all.sh 2>/dev/null; then
+            new=optional; arm_old=skip
+          else
+            new=skip; arm_old=
+          fi
           fetch "$B/mips32/tarballs/mips32--uclibc--stable-2017.05-toolchains-1-1.tar.bz2" \
             a75aeb0f82eaeaf1989a7dfdf80219486b5ed1470c29c6f253fbcf824922c29f mips32--uclibc--stable
           fetch "$B/mips32/tarballs/mips32--uclibc--stable-2026.08-1.tar.xz" \
             bc4529aec62251d2dc59215944354b571dd8a66c4cfb17a552663f50a6d9e290 mips32--uclibc--stable-2026.08-1 "$new"
           fetch "$B/armv5-eabi/tarballs/armv5-eabi--uclibc--stable-2017.05-toolchains-1-1.tar.bz2" \
-            9afe6d92b2fdb5eee75c90f776374d19aa1203d5679651b289a4030dc9982036 armv5-eabi--uclibc--stable
+            9afe6d92b2fdb5eee75c90f776374d19aa1203d5679651b289a4030dc9982036 armv5-eabi--uclibc--stable "$arm_old"
           fetch "$B/armv5-eabi/tarballs/armv5-eabi--uclibc--stable-2026.08-1.tar.xz" \
             2e78440c4b37a9c84d6165f12fd2525e72bf88c32445e1c3400d1e01384c92ce armv5-eabi--uclibc--stable-2026.08-1 "$new"
           ls build/toolchains
@@ -396,10 +402,16 @@ jobs:
             echo
             if [ "$DEV_PLATFORM" = v4 ]; then
               echo "To test it on a v4 Hub (authentication on): web UI, System, Software Update, update channel \"Development build\", pick #$DEV_PR, then Install. Remotes are updated from the Remotes page afterwards."
+              echo
+              echo "It is untested code that runs as root on the Hub and writes the flash and the kernel partition. Go back with the update channel \"Stable releases\" and Install (the release the build is based on, or a newer one); while that base is only a pre-release, the channel \"Beta (pre-releases)\" has it instead, and when neither has it, install a release with the release bundle (build/deploy_hub.py). A build published before a newer release cannot be installed by a Hub that took that release: ask for a new build. Builds of closed pull requests are removed."
             else
-              echo "This build is for the v4-time64 platform (uClibc-ng 1.0.59, 64-bit time_t). A plain v4 Hub refuses it and its web UI does not list it. Only a Hub that runs the transition release (#416: its development build, or a release that has it) can install it, and only with the channel set through the API (authentication on): \`POST /api/update-channel\` with \`{\"channel\": \"pr:$DEV_PR\"}\` (or the MQTT \`update_channel\` action), then Install Update. Remotes are updated from the Remotes page afterwards. See docs/DEV_BUILDS.md, section 1."
+              echo "This build is for the v4-time64 platform (uClibc-ng 1.0.59, 64-bit time_t). A plain v4 Hub refuses it and its web UI does not list it. To test it (authentication on):"
+              echo
+              echo "- A Hub already on v4-time64 (it installed an earlier v4-time64 build): web UI, System, Software Update, update channel \"Development build\", pick #$DEV_PR, then Install."
+              echo "- A v4 Hub that runs the transition release (#416: its development build, or a release that has it): set the channel through the API, \`POST /api/update-channel\` with \`{\"channel\": \"pr:$DEV_PR\"}\`, then Install Update. This install is the crossing to v4-time64."
+              echo "- Remotes: the Hub refuses an RF update to a remote on the stock kernel (2.6.37); switch such a remote to Linux 6.18 over USB first (tools/install_remote_kernel6.py). Remotes on Linux 6.18 are updated from the Remotes page after the Hub."
+              echo
+              echo "It is untested code that runs as root on the Hub and writes the flash and the kernel partition. No update channel leads back to v4: a v4-time64 Hub follows v4-time64 builds and releases only. The way back is a v4 release bundle with build/deploy_hub.py: answer yes when it offers to write the bundle's kernel and root file system (never --skip-kernel-check, which would put v4 programs on the v4-time64 C library). A build published before a newer release cannot be installed by a Hub that took that release: ask for a new build. Builds of closed pull requests are removed. See docs/DEV_BUILDS.md, section 1."
             fi
-            echo
-            echo "It is untested code that runs as root on the Hub and writes the flash and the kernel partition. Go back with the update channel \"Stable releases\" and Install (the release the build is based on, or a newer one); while that base is only a pre-release, the channel \"Beta (pre-releases)\" has it instead, and when neither has it, install a release with the release bundle (build/deploy_hub.py). A build published before a newer release cannot be installed by a Hub that took that release: ask for a new build. Builds of closed pull requests are removed."
           } > "$RUNNER_TEMP/comment.md"
           gh pr comment "$DEV_PR" --repo "$REPO" --body-file "$RUNNER_TEMP/comment.md"

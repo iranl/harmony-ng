@@ -342,7 +342,7 @@ def publish(args, current: Path, out: Path) -> dict:
         if "platform" in files:
             platform = files.pop("platform").read_bytes().decode("ascii", "replace").strip()
         if platform not in PLATFORMS:
-            raise PublishError(f"the build names an unknown platform: {platform!r}")
+            raise PublishError(f"the build names an unknown platform: {platform[:40]!r} ({len(platform)} characters)")
         check_versions(files, version)
         index = read_index(current)
         rerun = check_monotonic(index, version, sha)

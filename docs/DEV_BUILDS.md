@@ -25,7 +25,8 @@ Roadmap task 6.14. The HTTP side is in [API.md, section 2.4](API.md#24-developme
    itself).
 6. Remotes: after the Hub, update each remote from the **Remotes** page (the remote's own update
    mark does not show development builds). The remote image must be the Hub's version: when the
-   nightly moved on after the Hub update, update the Hub first.
+   nightly moved on after the Hub update, update the Hub first. On a `v4-time64` Hub, see below
+   for remotes on the stock kernel.
 7. Going back: **Update channel** **Stable releases**, then **Install Update**. The Hub offers the
    release the build was based on, or a newer one, although its version is lower than the build's
    (`4.0.0` after `4.0.0.57`). Then update the remotes the same way. While that base is only a
@@ -33,17 +34,30 @@ Roadmap task 6.14. The HTTP side is in [API.md, section 2.4](API.md#24-developme
    after a version bump before its release), Stable releases has no such release: choose **Beta
    (pre-releases)** instead, which has it once the pre-release is out; when neither channel has
    it, install a release with the release bundle (`build/deploy_hub.py`). The check says so
-   instead of "up to date".
+   instead of "up to date". This is for `v4` builds; a Hub that took a `v4-time64` build goes
+   back as described below.
 
 **`v4-time64` builds** (the pull request comment names the platform). From #367 on, builds are
 for the platform `v4-time64` (uClibc-ng 1.0.59, 64-bit `time_t`), not `v4`. A plain v4 Hub
 refuses such a build (the check may offer it, the install then ends with "Update refused") and
-its build list does not show it. Only a Hub that runs the transition release (#416: its
-development build, or a release that has it) can install one, and the channel is then set
-through the API instead of step 4: `POST /api/update-channel` with `{"channel": "pr:367"}` (or
-the MQTT `update_channel` action), then step 5. That install is the crossing: it replaces the
-system, and no update channel leads back to `v4` afterwards (a `v4-time64` Hub follows the
-`v4-time64` releases only).
+its build list does not show it.
+
+- A Hub already on `v4-time64` (it installed an earlier `v4-time64` build) takes the next one
+  with steps 4 and 5.
+- A v4 Hub that runs the transition release (#416: its development build, or a release that has
+  it) sets the channel through the API instead of step 4: `POST /api/update-channel` with
+  `{"channel": "pr:367"}`, then step 5. That install is the crossing: it replaces the system.
+  (Over MQTT the `update_channel` action refuses a development channel unless the Hub logs in to
+  the broker.)
+- Remotes (step 6): a `v4-time64` Hub refuses an RF update to a remote that still runs the stock
+  kernel (2.6.37). Switch such a remote to Linux 6.18 over USB first
+  (`tools/install_remote_kernel6.py`); remotes on Linux 6.18 are updated from the **Remotes**
+  page.
+- Going back (instead of step 7): no update channel leads back to `v4`, a `v4-time64` Hub follows
+  the `v4-time64` builds and releases only. Install a `v4` release with its release bundle
+  (`build/deploy_hub.py`) and answer yes when it offers to write the bundle's kernel and root
+  file system. Never use `--skip-kernel-check` there: it would put `v4` programs on the
+  `v4-time64` C library.
 
 What to expect:
 

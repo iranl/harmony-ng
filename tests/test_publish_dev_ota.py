@@ -344,6 +344,9 @@ class Publish(unittest.TestCase):
                 self.assertNotEqual(r.returncode, 0)
                 self.assertIn("unknown platform", r.stdout)
                 self.assertEqual(self.outputs, "")
+                # the refusal quotes the start of the file and its length, never all of it
+                self.assertLess(len(r.stdout) + len(r.stderr), 2000)
+                self.assertIn(f"({len(raw.decode('ascii', 'replace').strip())} characters)", r.stdout)
 
     def test_version_must_reach_the_binaries(self):
         r = self.publish(art=self.artifact("4.0.0.58", daemon_version="4.0.0"), check=False)
