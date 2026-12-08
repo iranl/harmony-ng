@@ -45,6 +45,8 @@ class StockBackupCases:
         self.staged = 0
         self.lookup = (0, "")                # exit status and stderr of the lookup (the first login)
         self.stock_answer = "2.6.31-g89d565c\n"   # what HUB_STOCK_CHECK prints (--backup-only)
+        self.stock_rc = 0                    # its exit status
+        self.stock_timeout = False           # it does not answer
         self.rm_timeout = False              # the removal of /tmp/busybox does not answer
         self.stage_raises: Exception | None = None
 
@@ -73,7 +75,10 @@ class StockBackupCases:
             rc, err = self.lookup
             return subprocess.CompletedProcess(argv, rc, self.hub_bb + "\n" if rc == 0 else "", err)
         if cmd == self.mod.HUB_STOCK_CHECK:
-            return subprocess.CompletedProcess(argv, 0, self.stock_answer, "")
+            if self.stock_timeout:
+                raise subprocess.TimeoutExpired(argv, 30)
+            return subprocess.CompletedProcess(argv, self.stock_rc, self.stock_answer,
+                                               "" if self.stock_rc == 0 else "Connection closed")
         if cmd == "rm -f /tmp/busybox" and self.rm_timeout:
             raise subprocess.TimeoutExpired(argv, 15)
         if self.mod.STOCK_BUSYBOX_PROBE in cmd:
@@ -101,7 +106,10 @@ class StockBackupCases:
              mock.patch.object(self.mod.subprocess, "Popen", self.popen), \
              mock.patch.object(self.mod.ssh_hostkeys, "stage_busybox", self.stage_busybox), \
              contextlib.redirect_stdout(out):
-            res = self.mod.backup_stock_partitions("hub.invalid", self.base / "key", backup_only=backup_only)
+            try:
+                res = self.mod.backup_stock_partitions("hub.invalid", self.base / "key", backup_only=backup_only)
+            except self.mod.HubNotStock:
+                res = "refused"
         return res, out.getvalue()
 
     def streamed(self) -> bool:
@@ -174,12 +182,49 @@ class StockBackupCases:
                 self.latest().parent.mkdir(parents=True, exist_ok=True)
                 self.latest().write_bytes(b"stock from the root")
                 res, out = self.backup(backup_only=True)
-                self.assertIsNone(res)
+                self.assertEqual(res, "refused")
                 self.assertIn("no longer stock", out)
                 self.assertIn(why, out)
                 self.assertFalse(self.streamed())
                 self.assertEqual(self.staged, 0)
                 self.assertEqual(self.latest().read_bytes(), b"stock from the root")
+
+    def test_failed_stock_check_is_no_backup_and_no_refusal(self):
+        """The check exits non-zero, times out, or answers without a kernel line: no backup, but
+        no "no longer stock" either (running --backup-only again is right)"""
+        for name, kw in (("exit 255", dict(stock_rc=255, stock_answer="")),
+                         ("timeout", dict(stock_timeout=True)),
+                         ("empty answer", dict(stock_answer=""))):
+            with self.subTest(name):
+                self.commands.clear()
+                self.write_archive(3)
+                for k, v in kw.items():
+                    setattr(self, k, v)
+                self.latest().parent.mkdir(parents=True, exist_ok=True)
+                self.latest().write_bytes(b"stock from the root")
+                res, out = self.backup(backup_only=True)
+                self.assertIsNone(res)
+                self.assertIn("did not complete", out)
+                self.assertNotIn("no longer stock", out)
+                self.assertFalse(self.streamed())
+                self.assertEqual(self.staged, 0)
+                self.assertEqual(self.latest().read_bytes(), b"stock from the root")
+                self.stock_rc, self.stock_timeout, self.stock_answer = 0, False, "2.6.31-g89d565c\n"
+
+    def test_backup_only_warns_after_a_failure_not_after_a_refusal(self):
+        for made, warned in (("refused", False), (None, True), (self.base, False)):
+            with self.subTest(made=made):
+                def fake(*a, **k):
+                    if made == "refused":
+                        raise self.mod.HubNotStock("Harmony-NG is installed")
+                    return made
+                out = io.StringIO()
+                with mock.patch.object(self.mod, "resolve_ssh_key", return_value=self.key_answer()), \
+                     mock.patch.object(self.mod, "backup_stock_partitions", side_effect=fake), \
+                     contextlib.redirect_stdout(out):
+                    rc = self.call_backup_only()
+                self.assertEqual(rc, 0 if made == self.base else 1)
+                self.assertEqual("NO stock backup" in out.getvalue(), warned, out.getvalue())
 
     def test_backup_only_keeps_an_earlier_latest(self):
         self.write_archive(3)
@@ -282,6 +327,9 @@ class RootHubUsb(StockBackupCases, unittest.TestCase):
     def call_backup_only(self) -> int:
         return rhu.backup_only("hub.invalid", None, False)
 
+    def key_answer(self):
+        return self.base / "k.pub", ""
+
     def after_reboot(self, ip, ssh_up=True, backup=True, no_backup=False):
         out = io.StringIO()
         with mock.patch.object(rhu, "wait_for_ssh", return_value=ssh_up), \
@@ -289,6 +337,11 @@ class RootHubUsb(StockBackupCases, unittest.TestCase):
              contextlib.redirect_stdout(out):
             res = rhu.after_reboot(ip, self.base / "k.pub", no_backup, False)
         return res, out.getvalue(), b
+
+    def test_no_reboot_names_backup_only(self):
+        self.assertIn("--backup-only --hub-ip hub.invalid", rhu.deferred_reboot_note("hub.invalid", False))
+        self.assertIn("--hub-ip <Hub IP>", rhu.deferred_reboot_note(None, False))
+        self.assertIsNone(rhu.deferred_reboot_note("hub.invalid", True))
 
     def test_every_way_without_a_backup_ends_with_the_warning(self):
         for kw, want in ((dict(ip="hub.invalid", backup=False), "NOT MADE"),
@@ -320,6 +373,9 @@ class RootHubLan(StockBackupCases, unittest.TestCase):
 
     def call_backup_only(self) -> int:
         return rhl.backup_only("hub.invalid", None)
+
+    def key_answer(self):
+        return self.base / "k", None, ""
 
     def test_backup_only_exit_status(self):
         for made, rc in ((None, 1), (self.base, 0)):

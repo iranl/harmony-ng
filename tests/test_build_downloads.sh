@@ -99,7 +99,10 @@ grep -q 'BEARSSL_FETCH=1' "$WORK/out" || { echo "FAIL: no word about BEARSSL_FET
 # 5. build/vendor/bearssl is the upstream tree of the pinned commit, byte for byte
 BEARSSL_TREE=$(sed -n 's/^BEARSSL_TREE="\([0-9a-f]*\)"$/\1/p' "$REPO_ROOT/build/fetch_bearssl.sh")
 if git -C "$REPO_ROOT" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-    tree=$(cd "$REPO_ROOT" && GIT_INDEX_FILE="$WORK/vendor.index" git add -f build/vendor/bearssl \
+    # the index starts from HEAD: with core.fileMode=false (the Windows default) git add keeps the
+    # committed mode of a tracked file instead of recording 100644 for the three 100755 ones
+    tree=$(cd "$REPO_ROOT" && GIT_INDEX_FILE="$WORK/vendor.index" git read-tree HEAD \
+        && GIT_INDEX_FILE="$WORK/vendor.index" git add -f build/vendor/bearssl \
         && GIT_INDEX_FILE="$WORK/vendor.index" git write-tree --prefix=build/vendor/bearssl/)
     [ "$tree" = "$BEARSSL_TREE" ] || { echo "FAIL: build/vendor/bearssl has tree $tree, not $BEARSSL_TREE (BearSSL $BEARSSL_COMMIT)"; exit 1; }
 else
@@ -124,6 +127,12 @@ for cc in mips-buildroot-linux-uclibc-gcc arm-buildroot-linux-uclibcgnueabi-gcc;
     printf '#!/bin/sh\necho "%s ran" >> "$FAKE_LOG"\nexit 1\n' "$cc" > "$WORK/tc/bin/$cc"
     chmod +x "$WORK/tc/bin/$cc"
 done
+# the 2026.08-1 compilers are there too: a 2017.05 build must never take them
+for t in mips32:mips-buildroot-linux-uclibc-gcc armv5-eabi:arm-buildroot-linux-uclibcgnueabi-gcc; do
+    f="$WORK/tc/repo/build/toolchains/${t%%:*}--uclibc--stable-2026.08-1/bin/${t#*:}"
+    printf '#!/bin/sh\necho "2026.08-1 %s ran" >> "$FAKE_LOG"\nexit 1\n' "${t#*:}" > "$f"
+    chmod +x "$f"
+done
 for arch in mips arm; do
     : > "$WORK/log"
     if PATH="$WORK/tc/bin:$PATH" FAKE_LOG="$WORK/log" TOOLCHAIN_VER=2017.05 LINK=static \
@@ -131,7 +140,8 @@ for arch in mips arm; do
         echo "FAIL: $arch BusyBox with TOOLCHAIN_VER=2017.05 built without the 2017.05 toolchain"; exit 1
     fi
     grep -q 'toolchain for TOOLCHAIN_VER=2017.05' "$WORK/out" || { echo "FAIL: $arch: no word about the missing toolchain"; cat "$WORK/out"; exit 1; }
-    [ ! -s "$WORK/log" ] || { echo "FAIL: $arch: a compiler from PATH ran:"; cat "$WORK/log"; exit 1; }
+    [ ! -s "$WORK/log" ] || { echo "FAIL: $arch: another toolchain's compiler ran:"; cat "$WORK/log"; exit 1; }
+    ! grep -q 'Toolchain:' "$WORK/out" || { echo "FAIL: $arch: the build went on without its toolchain"; cat "$WORK/out"; exit 1; }
 done
 [ ! -e "$WORK/tc/repo/payload/bin/busybox_stock" ] && [ ! -e "$WORK/tc/repo/remote/bin/busybox_stock" ] \
     || { echo "FAIL: a busybox_stock was written"; exit 1; }

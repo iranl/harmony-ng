@@ -934,6 +934,11 @@ def no_stock_backup_warning(host: str) -> str:
 HUB_STOCK_CHECK = "uname -r; [ -e /data/harmony ] && echo harmony-ng; true"
 
 
+class HubNotStock(Exception):
+    """--backup-only refused: the Hub is no longer stock (said why already); running it again
+    cannot help, unlike a failed backup"""
+
+
 def hub_not_stock_reason(out: str) -> str | None:
     """Why the answer of HUB_STOCK_CHECK is not a stock Hub, or None when it is"""
     lines = out.split()
@@ -945,7 +950,7 @@ def hub_not_stock_reason(out: str) -> str | None:
 
 
 def backup_stock_partitions(hub_ip: str, priv_key_path: pathlib.Path, backup_only: bool = False) -> pathlib.Path | None:
-    """The stock backup of /cache and /data into backups/. backup_only (--backup-only): refused
+    """The stock backup of /cache and /data into backups/. backup_only (--backup-only): HubNotStock
     unless the Hub is still stock, and an existing stock_hub_backup_latest.tar is kept
     (restore_stock.py takes that one first)."""
     print("\n[*] Starting automated stock backup of entire /cache and /data partitions...")
@@ -987,16 +992,20 @@ def backup_stock_partitions(hub_ip: str, priv_key_path: pathlib.Path, backup_onl
             st = subprocess.run(["ssh"] + ssh_opts + [target, HUB_STOCK_CHECK], capture_output=True, text=True,
                                 timeout=30)
         except (subprocess.TimeoutExpired, OSError) as e:
-            print(f"[-] Could not check that the Hub is still stock: {e}")
+            st = subprocess.CompletedProcess([], 255, "", str(e))
+        # an answer without a kernel line (uname missing, a dropped connection) is no answer
+        if st.returncode != 0 or not st.stdout.split():
+            err = (st.stderr or "").strip() or f"exit status {st.returncode}, no kernel version"
+            print(f"[-] The check that the Hub is still stock did not complete ({err}).")
             print("[-] No stock backup was taken.")
             return None
-        why = hub_not_stock_reason(st.stdout) if st.returncode == 0 else "the check failed"
+        why = hub_not_stock_reason(st.stdout)
         if why:
             print(f"[-] This Hub is no longer stock: {why}. A backup now would not be a stock backup; nothing "
-                  "was saved. The stock state is in the archives taken when it was rooted "
-                  f"({backup_dir}: golden_hub_backup.tar, stock_hub_backup_<date>.tar; "
-                  "restore_stock.py --backup <file>).")
-            return None
+                  "was saved, and running --backup-only again will not change that. The stock state is only in "
+                  f"archives taken before, if any ({backup_dir}: golden_hub_backup.tar, "
+                  "stock_hub_backup_<date>.tar; restore_stock.py --backup <file>).")
+            raise HubNotStock(why)
     try:
         picked = stage_stock_busybox(target, ssh_opts, res.stdout.strip())
     except (subprocess.TimeoutExpired, OSError) as e:
@@ -1059,7 +1068,11 @@ def backup_only(host: str, pubkey: str | None) -> int:
     except (OSError, ValueError, subprocess.SubprocessError) as e:
         print(f"[-] SSH key: {e}")
         return 1
-    if backup_stock_partitions(host, priv_key, backup_only=True) is None:
+    try:
+        made = backup_stock_partitions(host, priv_key, backup_only=True)
+    except HubNotStock:
+        return 1
+    if made is None:
         print(no_stock_backup_warning(host))
         return 1
     return 0

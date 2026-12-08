@@ -405,6 +405,11 @@ def stage_stock_busybox(target: str, ssh_opts: list[str], hub_bb: str) -> tuple[
 HUB_STOCK_CHECK = "uname -r; [ -e /data/harmony ] && echo harmony-ng; true"
 
 
+class HubNotStock(Exception):
+    """--backup-only refused: the Hub is no longer stock (said why already); running it again
+    cannot help, unlike a failed backup"""
+
+
 def hub_not_stock_reason(out: str) -> str | None:
     """Why the answer of HUB_STOCK_CHECK is not a stock Hub, or None when it is"""
     lines = out.split()
@@ -417,7 +422,7 @@ def hub_not_stock_reason(out: str) -> str | None:
 
 def backup_stock_partitions(hub_ip: str, priv_key_path: pathlib.Path, backup_only: bool = False) -> pathlib.Path | None:
     """Auto backup entire /cache and /data partitions over SSH to local backups/ directory.
-    backup_only (--backup-only, a Hub rooted earlier): refused unless the Hub is still stock, and
+    backup_only (--backup-only, a Hub rooted earlier): HubNotStock unless the Hub is still stock, and
     an existing stock_hub_backup_latest.tar is kept (restore_stock.py takes that one first)."""
     print("\n[*] Starting automated stock backup of entire /cache and /data partitions...")
     backup_dir = REPO_DIR / "backups"
@@ -460,16 +465,20 @@ def backup_stock_partitions(hub_ip: str, priv_key_path: pathlib.Path, backup_onl
             st = subprocess.run(["ssh"] + ssh_opts + [target, HUB_STOCK_CHECK], capture_output=True, text=True,
                                 timeout=30)
         except (subprocess.TimeoutExpired, OSError) as e:
-            print(f"[-] Could not check that the Hub is still stock: {e}")
+            st = subprocess.CompletedProcess([], 255, "", str(e))
+        # an answer without a kernel line (uname missing, a dropped connection) is no answer
+        if st.returncode != 0 or not st.stdout.split():
+            err = (st.stderr or "").strip() or f"exit status {st.returncode}, no kernel version"
+            print(f"[-] The check that the Hub is still stock did not complete ({err}).")
             print("[-] No stock backup was taken.")
             return None
-        why = hub_not_stock_reason(st.stdout) if st.returncode == 0 else "the check failed"
+        why = hub_not_stock_reason(st.stdout)
         if why:
             print(f"[-] This Hub is no longer stock: {why}. A backup now would not be a stock backup; nothing "
-                  "was saved. The stock state is in the archives taken when it was rooted "
-                  f"({backup_dir}: golden_hub_backup.tar, stock_hub_backup_<date>.tar; "
-                  "restore_stock.py --backup <file>).")
-            return None
+                  "was saved, and running --backup-only again will not change that. The stock state is only in "
+                  f"archives taken before, if any ({backup_dir}: golden_hub_backup.tar, "
+                  "stock_hub_backup_<date>.tar; restore_stock.py --backup <file>).")
+            raise HubNotStock(why)
     try:
         picked = stage_stock_busybox(target, ssh_opts, res.stdout.strip())
     except (subprocess.TimeoutExpired, OSError) as e:
@@ -555,10 +564,22 @@ def backup_only(hub_ip: str, pubkey: str | None, reset_host_key: bool) -> int:
         return 1
     if reset_host_key:
         ssh_hostkeys.reset_host(hub_ip)
-    if backup_stock_partitions(hub_ip, private_key_path(pub_path), backup_only=True) is None:
+    try:
+        made = backup_stock_partitions(hub_ip, private_key_path(pub_path), backup_only=True)
+    except HubNotStock:
+        return 1
+    if made is None:
         print(no_stock_backup_warning(hub_ip, f"tools/root_hub_usb.py --backup-only --hub-ip {hub_ip}"))
         return 1
     return 0
+
+
+def deferred_reboot_note(ip: str | None, no_backup: bool) -> str | None:
+    """--no-reboot: no stock backup was taken; what to run after the reboot (None with --no-backup)"""
+    if no_backup:
+        return None
+    return ("[!] No stock backup was taken (the Hub was not rebooted). After the reboot, before deploying "
+            f"anything: python tools/root_hub_usb.py --backup-only --hub-ip {ip or '<Hub IP>'}")
 
 
 def after_reboot(ip: str | None, pub_path: pathlib.Path, no_backup: bool, reset_host_key: bool) -> str:
@@ -842,6 +863,9 @@ def main() -> None:
             after_reboot(lan_ip or args.hub_ip or hub_ip, pub_path, args.no_backup, args.reset_host_key)
         else:
             print("[+] Setup complete (reboot deferred).")
+            note = deferred_reboot_note(lan_ip or args.hub_ip or hub_ip, args.no_backup)
+            if note:
+                print(note)
 
     finally:
         hid.close()
