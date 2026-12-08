@@ -7,6 +7,14 @@ const icon = createRawSnippet(() => ({
   render: () => '<svg width="16" height="16"></svg>',
 }));
 
+/** Two rendered frames, then Svelte's flush: the banner sets its text after one frame. */
+async function frames(): Promise<void> {
+  await new Promise<void>((resolve) =>
+    requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+  );
+  await tick();
+}
+
 afterEach(() => {
   document.body.innerHTML = '';
 });
@@ -14,16 +22,14 @@ afterEach(() => {
 describe('Banner', () => {
   it('shows a standing condition as a polite status', async () => {
     render(Banner, { tone: 'warning', message: 'Dry run is on.' });
-    await tick();
-    await tick();
+    await frames();
 
     expect(screen.getByRole('status')).toHaveTextContent('Dry run is on.');
   });
 
   it('shows an unreachable Hub assertively', async () => {
     render(Banner, { tone: 'error', message: 'Hub unreachable.' });
-    await tick();
-    await tick();
+    await frames();
 
     expect(screen.getByRole('alert')).toHaveTextContent('Hub unreachable.');
   });
@@ -35,8 +41,12 @@ describe('Banner', () => {
     expect(status).toBeInTheDocument();
     expect(status).not.toHaveTextContent('Update ready.');
 
+    // Not in the same task: the empty region must reach a rendered frame first.
     await tick();
     await tick();
+    expect(status).not.toHaveTextContent('Update ready.');
+
+    await frames();
 
     expect(status).toHaveTextContent('Update ready.');
   });
@@ -47,8 +57,7 @@ describe('Banner', () => {
     const alert = screen.getByRole('alert');
     expect(alert).not.toHaveTextContent('Hub unreachable.');
 
-    await tick();
-    await tick();
+    await frames();
 
     expect(alert).toHaveTextContent('Hub unreachable.');
   });
@@ -60,8 +69,7 @@ describe('Banner', () => {
       action: { label: 'Retry', onclick: vi.fn() },
       icon,
     });
-    await tick();
-    await tick();
+    await frames();
 
     expect(screen.getByRole('alert')).toHaveTextContent('Hub unreachable.');
     expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();

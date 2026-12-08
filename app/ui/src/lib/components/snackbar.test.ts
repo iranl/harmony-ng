@@ -121,4 +121,35 @@ describe('Snackbar', () => {
     await act(() => vi.advanceTimersByTime(1));
     expect(screen.queryByText('Saved.')).toBeNull();
   });
+
+  it('keeps the live region mounted and announces only the message', async () => {
+    const region = screen.getByRole('status');
+    expect(region).toHaveTextContent('');
+
+    await act(() =>
+      service.show('Could not reach the Hub.', { action: { label: 'Retry', onclick: vi.fn() } }),
+    );
+
+    expect(screen.getByRole('status')).toBe(region);
+    expect(region).toHaveTextContent('Could not reach the Hub.');
+    expect(region).not.toHaveTextContent('Retry');
+    expect(region).not.toHaveTextContent('Dismiss');
+  });
+
+  it('returns the focus to where it came from when the focused snackbar is dismissed', async () => {
+    const origin = document.createElement('button');
+    origin.textContent = 'Origin';
+    document.body.prepend(origin);
+    await act(() => service.show('Saved.'));
+
+    origin.focus();
+    const dismiss = screen.getByRole('button', { name: 'Dismiss' });
+    await fireEvent.focusIn(dismiss, { relatedTarget: origin });
+    dismiss.focus();
+    await fireEvent.click(dismiss);
+    await act(() => Promise.resolve());
+
+    expect(origin).toHaveFocus();
+    origin.remove();
+  });
 });

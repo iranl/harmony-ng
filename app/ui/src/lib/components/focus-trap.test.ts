@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { getFocusableElements, trapFocus } from './focus-trap';
+import { FOCUS_TRAP_COMPANION, getFocusableElements, trapFocus } from './focus-trap';
 
 function press(key: string, init: KeyboardEventInit = {}): void {
   document.dispatchEvent(
@@ -124,5 +124,60 @@ describe('trapFocus', () => {
     outside.focus();
 
     expect(document.activeElement).toBe(outside);
+  });
+
+  it('skips elements that are not rendered', () => {
+    const container = createContainer(
+      '<button type="button">Visible</button><button type="button" style="display: none">Gone</button>',
+    );
+    const trap = trapFocus(container);
+    const [visible] = container.querySelectorAll('button');
+
+    expect(getFocusableElements(container)).toEqual([visible]);
+    press('Tab');
+    expect(document.activeElement).toBe(visible);
+    trap.release();
+  });
+
+  it('lets only the newest trap act, and hands back to the one below on release', () => {
+    const lower = createContainer('<button type="button">Lower</button>');
+    const lowerTrap = trapFocus(lower);
+    const lowerButton = lower.querySelector('button')!;
+    expect(document.activeElement).toBe(lowerButton);
+
+    const upper = createContainer(
+      '<button type="button">A</button><button type="button">B</button>',
+    );
+    const upperTrap = trapFocus(upper);
+    const [a, b] = upper.querySelectorAll('button');
+    expect(document.activeElement).toBe(a);
+
+    press('Tab');
+    expect(document.activeElement).toBe(b);
+    press('Tab');
+    expect(document.activeElement).toBe(a);
+
+    upperTrap.release();
+    expect(document.activeElement).toBe(lowerButton);
+    lowerTrap.release();
+  });
+
+  it('lets the focus into a companion region and tabs through it', () => {
+    const companion = document.createElement('div');
+    companion.setAttribute(FOCUS_TRAP_COMPANION, '');
+    companion.innerHTML = '<button type="button">Retry</button>';
+    document.body.append(companion);
+    const container = createContainer('<button type="button">Only</button>');
+    const trap = trapFocus(container);
+    const only = container.querySelector('button')!;
+    const retry = companion.querySelector('button')!;
+
+    press('Tab');
+    expect(document.activeElement).toBe(retry);
+    press('Tab');
+    expect(document.activeElement).toBe(only);
+    retry.focus();
+    expect(document.activeElement).toBe(retry);
+    trap.release();
   });
 });

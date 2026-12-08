@@ -1,5 +1,7 @@
 <script lang="ts">
+  import { tick } from 'svelte';
   import Button from './Button.svelte';
+  import { FOCUS_TRAP_COMPANION } from './focus-trap';
   import { snackbar as defaultService, type SnackbarService } from './snackbar.svelte.js';
 
   interface Props {
@@ -37,8 +39,24 @@
     hovering = false;
   }
 
-  function onfocusin(): void {
+  /** Where the keyboard came from, to go back there when the focused snackbar goes away. */
+  let focusOrigin: HTMLElement | null = null;
+
+  function onfocusin(event: FocusEvent): void {
+    if (!focusWithin) {
+      const from = event.relatedTarget;
+      focusOrigin = from instanceof HTMLElement && !surface?.contains(from) ? from : null;
+    }
     focusWithin = true;
+  }
+
+  async function restoreFocus(): Promise<void> {
+    const origin = focusOrigin;
+    await tick();
+    const active = document.activeElement;
+    if (active && active !== document.body && active.isConnected) return;
+    if (origin?.isConnected) origin.focus();
+    focusOrigin = null;
   }
 
   function onfocusout(event: FocusEvent): void {
@@ -54,33 +72,44 @@
       item.action.onclick();
     } finally {
       service.dismiss(item.id);
+      void restoreFocus();
     }
   }
 
   function dismiss(): void {
     const item = current;
-    if (item) service.dismiss(item.id);
+    if (!item) return;
+    service.dismiss(item.id);
+    void restoreFocus();
   }
 </script>
 
-<div class="snackbar" role="status" aria-live="polite" aria-atomic="true">
-  {#if current}
-    <div
-      class="surface"
-      role="group"
-      bind:this={surface}
-      {onpointerenter}
-      {onpointerleave}
-      {onfocusin}
-      {onfocusout}
-    >
-      <span class="message">{current.message}</span>
+<!--
+  The surface stays mounted so its live region exists before a message arrives. Only the message
+  is the live region: the buttons' labels are not part of the announcement. Open sheets and dialogs
+  let the focus into this region (FOCUS_TRAP_COMPANION), so its action stays reachable.
+-->
+<div class="snackbar" {...{ [FOCUS_TRAP_COMPANION]: '' }}>
+  <div
+    class="surface"
+    class:idle={!current}
+    role={current ? 'group' : undefined}
+    bind:this={surface}
+    {onpointerenter}
+    {onpointerleave}
+    {onfocusin}
+    {onfocusout}
+  >
+    <span class="message" role="status" aria-live="polite" aria-atomic="true">
+      {current?.message ?? ''}
+    </span>
+    {#if current}
       {#if current.action}
         <Button variant="inverse" onclick={runAction}>{current.action.label}</Button>
       {/if}
       <Button variant="inverse" onclick={dismiss}>{dismissLabel}</Button>
-    </div>
-  {/if}
+    {/if}
+  </div>
 </div>
 
 <style>
@@ -108,6 +137,15 @@
     font-family: var(--font-sans);
     font-size: var(--size-body);
     pointer-events: auto;
+  }
+
+  /* Idle: nothing drawn, but the live region stays in the accessibility tree (no hidden or
+     display: none, which would make the first message an insertion again). */
+  .surface.idle {
+    padding: 0;
+    background: transparent;
+    box-shadow: none;
+    pointer-events: none;
   }
 
   .message {

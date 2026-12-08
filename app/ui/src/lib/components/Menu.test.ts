@@ -17,7 +17,7 @@ const items = [
 async function openMenu(onselect = vi.fn()) {
   render(Menu, { label: 'Activity actions', items, onselect, trigger });
   await tick();
-  await userEvent.setup().click(screen.getByRole('button', { name: 'Activity actions' }));
+  await userEvent.setup().click(screen.getByRole('button', { name: 'More' }));
   return onselect;
 }
 
@@ -62,7 +62,7 @@ describe('Menu', () => {
     render(Menu, { label: 'Activity actions', items, onselect: vi.fn(), trigger });
     await tick();
     const user = userEvent.setup();
-    screen.getByRole('button', { name: 'Activity actions' }).focus();
+    screen.getByRole('button', { name: 'More' }).focus();
 
     await user.keyboard('{ArrowDown}');
 
@@ -74,7 +74,7 @@ describe('Menu', () => {
     render(Menu, { label: 'Activity actions', items, onselect: vi.fn(), trigger });
     await tick();
     const user = userEvent.setup();
-    screen.getByRole('button', { name: 'Activity actions' }).focus();
+    screen.getByRole('button', { name: 'More' }).focus();
 
     await user.keyboard('{ArrowUp}');
 
@@ -85,7 +85,7 @@ describe('Menu', () => {
   it('opens on Enter and Space at the first enabled item', async () => {
     render(Menu, { label: 'Activity actions', items, onselect: vi.fn(), trigger });
     await tick();
-    const triggerButton = screen.getByRole('button', { name: 'Activity actions' });
+    const triggerButton = screen.getByRole('button', { name: 'More' });
     const user = userEvent.setup();
     triggerButton.focus();
 
@@ -116,10 +116,7 @@ describe('Menu', () => {
   it('opens from its trigger button and focuses the first item', async () => {
     await openMenu();
 
-    expect(screen.getByRole('button', { name: 'Activity actions' })).toHaveAttribute(
-      'aria-expanded',
-      'true',
-    );
+    expect(screen.getByRole('button', { name: 'More' })).toHaveAttribute('aria-expanded', 'true');
     expect(screen.getByRole('menu', { name: 'Activity actions' })).toBeInTheDocument();
     expect(screen.getByRole('menuitem', { name: 'Edit activity' })).toHaveFocus();
   });
@@ -151,7 +148,7 @@ describe('Menu', () => {
     await user.keyboard('{Escape}');
 
     expect(screen.queryByRole('menu')).toBeNull();
-    expect(screen.getByRole('button', { name: 'Activity actions' })).toHaveFocus();
+    expect(screen.getByRole('button', { name: 'More' })).toHaveFocus();
   });
 
   it('closes on pick and reports the item', async () => {
@@ -161,7 +158,7 @@ describe('Menu', () => {
 
     expect(onselect).toHaveBeenCalledWith('delete');
     expect(screen.queryByRole('menu')).toBeNull();
-    expect(screen.getByRole('button', { name: 'Activity actions' })).toHaveFocus();
+    expect(screen.getByRole('button', { name: 'More' })).toHaveFocus();
   });
 
   it('closes when something outside is pressed', async () => {
@@ -176,5 +173,40 @@ describe('Menu', () => {
     await openMenu();
 
     expect(screen.getByRole('menuitem', { name: 'Duplicate' })).toBeDisabled();
+  });
+
+  it('names a trigger with visible text by that text, and an empty one by its label', async () => {
+    render(Menu, { label: 'Activity actions', items, onselect: vi.fn(), trigger });
+    await tick();
+    expect(screen.getByRole('button', { name: 'More' })).not.toHaveAttribute('aria-label');
+    document.body.innerHTML = '';
+
+    const iconOnly = createRawSnippet(() => ({ render: () => '<svg aria-hidden="true"></svg>' }));
+    render(Menu, { label: 'Activity actions', items, onselect: vi.fn(), trigger: iconOnly });
+    await tick();
+    expect(screen.getByRole('button', { name: 'Activity actions' })).toBeInTheDocument();
+  });
+
+  it('keeps the items out of the tab order so Tab leaves the menu in one step', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    render(Menu, { label: 'Activity actions', items, onselect: vi.fn(), trigger });
+    const after = document.createElement('button');
+    after.textContent = 'After';
+    document.body.append(after);
+    await tick();
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    await user.click(screen.getByRole('button', { name: 'More' }));
+    expect(screen.getByRole('menuitem', { name: 'Edit activity' })).toHaveFocus();
+
+    for (const item of screen.getAllByRole('menuitem')) {
+      expect(item).toHaveAttribute('tabindex', '-1');
+    }
+    await user.tab();
+    vi.runAllTimers();
+    await tick();
+
+    expect(after).toHaveFocus();
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+    vi.useRealTimers();
   });
 });

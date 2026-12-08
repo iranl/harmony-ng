@@ -125,4 +125,24 @@ describe('SegmentedTabs', () => {
     expect(onselect).toHaveBeenLastCalledWith('stopped');
     expect(screen.getByRole('tab', { name: 'Running' })).toBeDisabled();
   });
+
+  it('moves between segments whose ids need escaping', async () => {
+    const user = userEvent.setup();
+    const onselect = vi.fn();
+    const odd = [
+      { id: 'say "hi"', label: 'Quote' },
+      { id: 'two words', label: 'Space' },
+    ];
+    render(SegmentedTabs, {
+      props: { label: 'Odd', segments: odd, selected: odd[0]!.id, onselect },
+    });
+
+    await user.click(screen.getByRole('tab', { name: 'Quote' }));
+    await user.keyboard('{ArrowRight}');
+
+    expect(onselect).toHaveBeenLastCalledWith('two words');
+    const space = screen.getByRole('tab', { name: 'Space' });
+    expect(space).toHaveFocus();
+    expect(space.id).not.toMatch(/\s/);
+  });
 });

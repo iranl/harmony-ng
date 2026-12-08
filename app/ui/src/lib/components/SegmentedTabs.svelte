@@ -35,7 +35,10 @@
   );
 
   function focusSegment(id: string): void {
-    const button = root?.querySelector<HTMLButtonElement>(`[role="tab"][data-segment-id="${id}"]`);
+    // Compare the data attribute instead of building a selector: an id may hold any character.
+    const button = Array.from(root?.querySelectorAll<HTMLButtonElement>('[role="tab"]') ?? []).find(
+      (tab) => tab.dataset.segmentId === id,
+    );
     button?.focus();
   }
 

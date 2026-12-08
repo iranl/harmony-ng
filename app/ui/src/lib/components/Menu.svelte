@@ -26,6 +26,9 @@
   let menu = $state<HTMLUListElement>();
   let open = $state(false);
   let placement = $state<'below' | 'above'>('below');
+  let maxHeight = $state<number | null>(null);
+  /** True when the trigger shows text of its own: that text then names it (label in name). */
+  let triggerHasText = $state(false);
 
   // Which item to focus once the menu has opened: ArrowUp enters at the end.
   let pendingFocus: 'first' | 'last' = 'first';
@@ -42,9 +45,18 @@
     if (!open || !menu || !triggerElement) return;
 
     const triggerRect = triggerElement.getBoundingClientRect();
-    const menuHeight = menu.getBoundingClientRect().height;
-    const spaceBelow = window.innerHeight - triggerRect.bottom;
-    placement = spaceBelow < menuHeight + MENU_GAP ? 'above' : 'below';
+    const menuHeight = menu.scrollHeight || menu.getBoundingClientRect().height;
+    const spaceBelow = window.innerHeight - triggerRect.bottom - MENU_GAP;
+    const spaceAbove = triggerRect.top - MENU_GAP;
+    // Flip only when it fits better above; the menu then scrolls inside the room it has.
+    placement = spaceBelow < menuHeight && spaceAbove > spaceBelow ? 'above' : 'below';
+    maxHeight = Math.max(0, placement === 'above' ? spaceAbove : spaceBelow);
+  });
+
+  $effect(() => {
+    if (!triggerElement) return;
+    void trigger;
+    triggerHasText = (triggerElement.textContent ?? '').trim() !== '';
   });
 
   $effect(() => {
@@ -140,7 +152,8 @@
         close(true);
         return;
       case 'Tab':
-        // Let the browser move on first, then remove the menu under the old focus.
+        // The items are out of the tab order, so Tab leaves the menu in one step: let the
+        // browser move on first, then remove the menu.
         setTimeout(() => close(false), 0);
         return;
       default:
@@ -156,7 +169,7 @@
     aria-haspopup="menu"
     aria-expanded={open}
     aria-controls={open ? menuId : undefined}
-    aria-label={label}
+    aria-label={triggerHasText ? undefined : label}
     onclick={toggle}
     onkeydown={onTriggerKeydown}
   >
@@ -170,6 +183,7 @@
       data-placement={placement}
       role="menu"
       aria-label={label}
+      style:max-height={maxHeight === null ? undefined : `${maxHeight}px`}
       bind:this={menu}
       onkeydown={onMenuKeydown}
     >
@@ -178,6 +192,7 @@
           <button
             type="button"
             role="menuitem"
+            tabindex="-1"
             class="item"
             disabled={item.disabled}
             onclick={() => pick(item)}

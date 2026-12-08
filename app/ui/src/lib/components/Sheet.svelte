@@ -1,7 +1,8 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
+  import IconButton from './IconButton.svelte';
   import Scrim from './Scrim.svelte';
-  import { trapFocus } from './focus-trap';
+  import { getFocusableElements, trapFocus } from './focus-trap';
   import { lockScroll } from './scroll-lock';
 
   interface Props {
@@ -9,19 +10,23 @@
     open: boolean;
     /** The sheet title, shown as its heading and used as its accessible name. */
     title: string;
-    /** Called when the scrim is clicked or Escape is pressed. */
+    /** Name of the close button in the header: the way out without Escape or a scrim tap. */
+    closeLabel: string;
+    /** Called when the close button or the scrim is clicked, or Escape is pressed. */
     onclose: () => void;
     children?: Snippet;
   }
 
-  let { open, title, onclose, children }: Props = $props();
+  let { open, title, closeLabel, onclose, children }: Props = $props();
 
   const titleId = $props.id();
   let panel = $state<HTMLDivElement>();
+  let body = $state<HTMLDivElement>();
 
   $effect(() => {
     if (!open || !panel) return;
-    const trap = trapFocus(panel);
+    // Start on the sheet's content; the close button takes the focus only when there is none.
+    const trap = trapFocus(panel, { initialFocus: body ? getFocusableElements(body)[0] : null });
     return () => trap.release();
   });
 
@@ -36,6 +41,12 @@
     onclose();
   }
 </script>
+
+{#snippet closeIcon()}
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+    <path d="M6 6l12 12M18 6L6 18" stroke-linecap="round" />
+  </svg>
+{/snippet}
 
 {#if open}
   <div class="sheet-layer">
@@ -52,8 +63,15 @@
       <div class="handle" aria-hidden="true"></div>
       <header class="head">
         <h2 id={titleId}>{title}</h2>
+        <IconButton
+          class="close"
+          variant="ghost"
+          aria-label={closeLabel}
+          icon={closeIcon}
+          onclick={onclose}
+        />
       </header>
-      <div class="body">
+      <div class="body" bind:this={body}>
         {#if children}{@render children()}{/if}
       </div>
     </div>
@@ -99,7 +117,11 @@
 
   .head {
     flex: none;
-    padding: var(--space-4) var(--gutter) var(--space-2);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    padding: var(--space-4) var(--space-2) var(--space-2) var(--gutter);
   }
 
   h2 {

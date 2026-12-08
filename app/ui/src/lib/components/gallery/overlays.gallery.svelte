@@ -53,11 +53,18 @@
   <section>
     <h2>Sheet</h2>
     <Button variant="tonal" onclick={() => (sheetOpen = true)}>Open sheet</Button>
-    <Sheet open={sheetOpen} title="Activity options" onclose={() => (sheetOpen = false)}>
+    <Sheet
+      open={sheetOpen}
+      title="Activity options"
+      closeLabel="Close"
+      onclose={() => (sheetOpen = false)}
+    >
       <p>
         A sheet rises from the bottom on compact windows and becomes a centred card from 840 px.
       </p>
       <p>It closes on Escape, on the scrim and when the parent sets open to false.</p>
+      <!-- The dialog opens beside the sheet: the newest focus trap owns the focus. -->
+      <Button variant="power" onclick={() => (destructiveOpen = true)}>Delete device</Button>
     </Sheet>
   </section>
 

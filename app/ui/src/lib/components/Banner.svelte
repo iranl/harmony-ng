@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { tick } from 'svelte';
   import type { Snippet } from 'svelte';
   import Button from './Button.svelte';
 
@@ -20,21 +19,18 @@
 
   const role = $derived(tone === 'error' ? 'alert' : 'status');
 
-  // A live region inserted together with its text is often not announced: keep the empty
-  // container in the document first, then let the text change on the next tick.
+  // A live region inserted together with its text is often not announced. tick() resolves in the
+  // same task, before anything is drawn, so wait for a rendered frame: the empty region is then
+  // in the accessibility tree when the text arrives.
   let liveMessage = $state('');
 
   $effect(() => {
     const text = message;
-    let cancelled = false;
-
-    void tick().then(() => {
-      if (!cancelled) liveMessage = text;
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => (liveMessage = text));
     });
 
-    return () => {
-      cancelled = true;
-    };
+    return () => cancelAnimationFrame(frame);
   });
 </script>
 

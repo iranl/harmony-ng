@@ -5,23 +5,27 @@
   import { trapFocus } from './focus-trap';
   import { lockScroll } from './scroll-lock';
 
-  interface Props {
+  interface BaseProps {
     /** Whether the dialog is on screen. */
     open: boolean;
     /** The question, shown as the dialog title and used as its accessible name. */
     title: string;
     /** One line explaining the consequence. Kept out of the title. */
     message?: string;
-    /** An alert has a single acknowledgement button instead of a cancel/confirm pair. */
-    variant?: 'confirm' | 'alert';
     /** Paints the confirm button on the power container for a destructive action. */
     destructive?: boolean;
     confirmLabel: string;
-    cancelLabel?: string;
     onconfirm: () => void;
     oncancel: () => void;
     children?: Snippet;
   }
+
+  /**
+   * A confirm dialog renders a cancel button and gives it the focus, so its label is required;
+   * an alert has a single acknowledgement button instead of a cancel/confirm pair.
+   */
+  type Props = BaseProps &
+    ({ variant?: 'confirm'; cancelLabel: string } | { variant: 'alert'; cancelLabel?: never });
 
   let {
     open,

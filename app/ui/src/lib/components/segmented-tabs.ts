@@ -9,5 +9,6 @@
  * ```
  */
 export function segmentTabId(uid: string, segmentId: string): string {
-  return `${uid}-tab-${segmentId}`;
+  // An id cannot hold whitespace (aria-labelledby splits on it); percent-encode the segment id.
+  return `${uid}-tab-${encodeURIComponent(segmentId)}`;
 }
