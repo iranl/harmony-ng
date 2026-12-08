@@ -148,6 +148,13 @@ describe('plurals', () => {
 
     expect(t('counts.activities', { count: 1234 })).toBe('1.234 activities');
   });
+
+  it('inserts other numbers as given: they may be ports, years or codes', async () => {
+    await setLocale('de');
+
+    expect(t('errors.generic', { error: 8089 })).toContain('8089');
+    expect(t('errors.generic', { error: 2026 })).toContain('2026');
+  });
 });
 
 describe('locale', () => {

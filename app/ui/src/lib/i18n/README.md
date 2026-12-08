@@ -28,15 +28,18 @@ The public API:
 - `getLocale(): Locale`: the current language; reactive when read in a component.
 - `setLocale(code: Locale): Promise<void>`: loads the catalogue, shows it, persists the choice
   in the app storage (`harmony-ng.locale`) and sets `<html lang>`. Overlapping calls are safe:
-  the last request wins. A catalogue that fails to load keeps the current language and the stored
-  choice unchanged, and rejects.
+  only the last request is applied, even when it fails. A catalogue that fails to load keeps the
+  current language and the stored choice unchanged, and rejects.
 - `initLocale(): Promise<Locale>`: saved choice, else browser language (`fr-CA` → `fr`), else
   English. The browser language is not persisted until the user picks one. It rejects when that
   language's catalogue cannot be loaded (the UI then stays in English); catch it at start-up.
-  A later request that fails does not cancel an earlier one still loading.
-- `t(key, params?)`: translation with `{name}` interpolation. Numbers are written in the
-  language's format (`{count}` of 1234 is `1.234` in German); plural forms follow the rules of
-  the language the text is written in, so an English fallback uses the English rules. In development a key missing from
+  When every request made after it fails, its language is still shown (not stored), so a failed
+  `setLocale()` during start-up does not leave the UI in English.
+- `t(key, params?)`: translation with `{name}` interpolation. A numeric `count` is written in the
+  language's format (1234 is `1.234` in German); every other value is inserted as given, so pass
+  a quantity through `formatNumber()` first, and ports, years, ids or codes as they are. Plural
+  forms follow the rules of the language the text is written in, so an English fallback uses the
+  English rules. In development a key missing from
   the selected catalogue falls back to English with a `console.warn`; an unknown key returns
   itself and warns. In production the English fallback still applies, without the warning.
 - `formatNumber(value, options?)`, `formatDate(value, options?)`,
@@ -88,8 +91,10 @@ tree-shakes the whole module out of the skeleton build).
 `pseudo.ts` generates a pseudo language from English: ASCII letters get accents, the text is
 padded to 30% more than its English length and wrapped in brackets, and `{placeholders}` are
 kept; short labels are padded up to three times their length, since they grow the most in
-translation. `pseudoCatalog` applies it to the whole catalogue. Render screens with it to catch
-hard-coded text and labels that clip when a translation is longer:
+translation. `pseudoCatalog` applies it to the whole catalogue. Render screens with it in Vitest
+to catch hard-coded text: it shows without the brackets. Vitest runs in jsdom, which has no
+layout, so it cannot show labels that clip; the e2e tests check that with the longest real
+languages instead:
 
 ```ts
 import { useCatalogForTests } from '../lib/i18n/index.svelte'; // path from your test

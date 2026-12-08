@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { isLocale, t, useCatalogForTests } from './index.svelte';
+import { isLocale, setLocale, t, useCatalogForTests } from './index.svelte';
+import de from './locales/de';
 import { pseudoCatalog, pseudoLocalize } from './pseudo';
 
 describe('pseudo-localisation', () => {
@@ -44,5 +45,15 @@ describe('pseudo-localisation', () => {
 
     useCatalogForTests(null);
     expect(t('actions.save')).toBe('Save');
+  });
+
+  it('goes back to the selected language, not English, when the hook is cleared', async () => {
+    await setLocale('de');
+    useCatalogForTests(pseudoCatalog);
+    expect(t('actions.save')).toBe(pseudoLocalize('Save'));
+
+    useCatalogForTests(null);
+    expect(t('actions.save')).toBe(de.actions.save);
+    await setLocale('en');
   });
 });

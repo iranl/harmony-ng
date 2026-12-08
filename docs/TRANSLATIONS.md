@@ -95,10 +95,11 @@ unified app), one list per language:
 }
 ```
 
-To check a language: open the list for it, check (and correct) each text in `<lang>.js`, then
-remove the checked keys from that language's list. A key still in the list means "machine
-translated, not yet checked by a person". When you add a new text and translate it yourself
-without being a fluent speaker, add its key to the lists of the languages you did not check.
+To check a language: open the list for it, check (and correct) each text in `<lang>.js`
+(`<lang>.ts` in the unified app), then remove the checked keys from that language's list. A key
+still in the list means "machine translated, not yet checked by a person". When you add a new
+text and translate it yourself without being a fluent speaker, add its key to the lists of the
+languages you did not check.
 
 ## Checking
 
@@ -131,8 +132,8 @@ together with the tests named above.
 3. Add an `<option>` for it to every language select (`class="lang-select"`): two in
    `android-app/index.html`, one in `frontend/index.html`.
 4. Add the language code to `LANGS` in `frontend/scripts/i18n-check.js`.
-5. If the texts were translated by machine, add a list for the language to both
-   `machine-translated.json` files.
+5. If the texts were translated by machine, add a list for the language to each UI's
+   `machine-translated.json`.
 6. Unified app: add `locales/<code>.ts` typed as `Catalog`, add the code to `Locale`, `LOCALES`
    and the loaders in `app/ui/src/lib/i18n/index.svelte.ts` and to `LOCALES` in
    `app/ui/scripts/i18n-check.mjs`, and a list in its `machine-translated.json` (see its README).

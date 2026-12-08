@@ -121,6 +121,65 @@ describe('concurrent language changes', () => {
     expect(i18n.getLocale()).toBe('de');
     expect(i18n.t('actions.save')).toBe('Speichern (Test)');
   });
+
+  it('applies the start-up language that loaded first once every later request failed', async () => {
+    const deGate = gate();
+    const itGate = gate();
+    mockCatalogue('de', deGate, 'Speichern (Test)');
+    mockCatalogue('it', itGate, 'Salva (Test)');
+    const i18n = await freshModule();
+    localStorage.setItem(STORED_LOCALE, 'de');
+
+    const init = i18n.initLocale();
+    const later = i18n.setLocale('it');
+    const failure = expect(later).rejects.toThrow();
+    await vi.waitFor(() => expect(loads).toEqual({ de: 1, it: 1 }));
+
+    deGate.resolve();
+    await expect(init).resolves.toBe('en');
+    expect(i18n.getLocale()).toBe('en');
+
+    itGate.reject(new Error('network down'));
+    await failure;
+
+    expect(i18n.getLocale()).toBe('de');
+    expect(i18n.t('actions.save')).toBe('Speichern (Test)');
+    expect(localStorage.getItem(STORED_LOCALE)).toBe('de');
+    expect(document.documentElement.lang).toBe('de');
+  });
+
+  it.each([
+    ['the older request finishes first', true],
+    ['the newer request fails first', false],
+  ])('applies only the last setLocale() when %s', async (_case, olderFirst) => {
+    const frGate = gate();
+    const deGate = gate();
+    mockCatalogue('fr', frGate, 'Enregistrer (Test)');
+    mockCatalogue('de', deGate, 'Speichern (Test)');
+    const i18n = await freshModule();
+
+    const fr = i18n.setLocale('fr');
+    const de = i18n.setLocale('de');
+    const failure = expect(de).rejects.toThrow();
+    await vi.waitFor(() => expect(loads).toEqual({ fr: 1, de: 1 }));
+
+    if (olderFirst) {
+      frGate.resolve();
+      await fr;
+      deGate.reject(new Error('network down'));
+      await failure;
+    } else {
+      deGate.reject(new Error('network down'));
+      await failure;
+      frGate.resolve();
+      await fr;
+    }
+
+    expect(i18n.getLocale()).toBe('en');
+    expect(i18n.t('actions.save')).toBe('Save');
+    expect(localStorage.getItem(STORED_LOCALE)).toBeNull();
+    expect(document.documentElement.lang).toBe('en');
+  });
 });
 
 describe('English fallback', () => {

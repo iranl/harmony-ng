@@ -4,7 +4,7 @@
  * English is bundled so there is always a fallback. The five other catalogues are separate
  * dynamic imports: only the selected language is fetched, and Vite emits one chunk per language.
  *
- * This is a rune module (`.svelte.ts`): `locale` and `catalog` are `$state`, so `t()`,
+ * This is a rune module (`.svelte.ts`): `locale` is `$state` and `catalog` is `$state.raw`, so `t()`,
  * `getLocale()` and the formatters stay reactive when read from a component.
  */
 import { appStorage } from '../services/storage';
@@ -61,10 +61,16 @@ let selectedCatalog: Catalog = en;
 let localeRequest = 0;
 
 /**
- * Id of the request whose catalogue is shown. A result older than it is dropped, so the last
- * request wins; a request that fails does not block an older one that is still loading.
+ * The start-up request (`initLocale()`) still waiting for its turn, 0 when there is none. Only
+ * the latest request is applied, with one exception: when every request made after the start-up
+ * one failed, the start-up language is applied after all, so a failed `setLocale()` does not
+ * leave the UI in English.
  */
-let appliedRequest = 0;
+let startupRequest = 0;
+/** How many requests made after the start-up one have failed. */
+let failedAfterStartup = 0;
+/** The start-up catalogue when it loaded while a newer request was still loading. */
+let parkedStartup: { next: Locale; catalog: Catalog } | null = null;
 
 /** The language currently shown. Reactive when read from a component or a template. */
 export function getLocale(): Locale {
@@ -89,12 +95,13 @@ function resolve(source: Catalog, key: string): Message | undefined {
 }
 
 function interpolate(text: string, params: Readonly<Record<string, string | number>>): string {
-  // One pass: a string is inserted as typed, even when it contains `{name}` or `$&`; a number
-  // is written in the language's own format (1.234 in German, 1 234 in French).
+  // One pass: a value is inserted as typed, even when it contains `{name}` or `$&`. Only a
+  // numeric `count` is written in the language's own format (1.234 in German, 1 234 in French):
+  // other numbers may be ports, years or codes, which must not get group separators.
   return text.replace(PLACEHOLDER, (placeholder, name: string) => {
     if (!Object.prototype.hasOwnProperty.call(params, name)) return placeholder;
     const value = params[name];
-    return typeof value === 'number' ? formatNumber(value) : String(value);
+    return name === 'count' && typeof value === 'number' ? formatNumber(value) : String(value);
   });
 }
 
@@ -121,7 +128,9 @@ function selectPlural(
 /**
  * Translate `key`, interpolating `{name}` placeholders from `params`.
  *
- * A plural message picks its form from `params.count` with `Intl.PluralRules`.
+ * A plural message picks its form from `params.count` with `Intl.PluralRules`. A numeric `count`
+ * is written in the language's format; every other value is inserted as given, so format a
+ * quantity with {@link formatNumber} first and pass ports, years, ids or codes as they are.
  * A key missing from the selected catalogue falls back to English (with a dev warning), and a
  * key known nowhere returns itself so the screen shows what is wrong instead of staying blank.
  */
@@ -149,17 +158,7 @@ async function loadCatalog(next: Locale): Promise<Catalog> {
   return next === 'en' ? en : (await loaders[next]()).default;
 }
 
-/**
- * Load and apply a catalogue. The state, `<html lang>` and the saved preference all change
- * together, and only when no newer request has been applied: a slower import finishing after a
- * newer one changes nothing. A failed import throws before anything is touched, and does not
- * stop an older request that is still loading.
- */
-async function applyLocale(next: Locale, request: number, persist: boolean): Promise<boolean> {
-  const nextCatalog = await loadCatalog(next);
-  if (request < appliedRequest) return false;
-  appliedRequest = request;
-
+function show(next: Locale, nextCatalog: Catalog, persist: boolean): void {
   catalog = nextCatalog;
   selectedCatalog = nextCatalog;
   locale = next;
@@ -167,7 +166,43 @@ async function applyLocale(next: Locale, request: number, persist: boolean): Pro
     document.documentElement.lang = next;
   }
   if (persist) storeLocale(next);
-  return true;
+}
+
+/** True when every request made after the start-up one has failed. */
+function onlyFailuresSinceStartup(): boolean {
+  return localeRequest - startupRequest === failedAfterStartup;
+}
+
+/**
+ * Load and apply a catalogue. The state, `<html lang>` and the saved preference all change
+ * together, and only for the latest request: a slower import finishing after a newer request
+ * changes nothing. A failed import throws before anything is touched. The start-up request is
+ * the one exception, see {@link startupRequest}.
+ */
+async function applyLocale(next: Locale, request: number, persist: boolean): Promise<boolean> {
+  let nextCatalog: Catalog;
+  try {
+    nextCatalog = await loadCatalog(next);
+  } catch (error) {
+    if (startupRequest !== 0 && request > startupRequest) {
+      failedAfterStartup += 1;
+      if (parkedStartup && onlyFailuresSinceStartup()) {
+        show(parkedStartup.next, parkedStartup.catalog, false);
+        startupRequest = 0;
+        parkedStartup = null;
+      }
+    }
+    throw error;
+  }
+
+  if (request === localeRequest || (request === startupRequest && onlyFailuresSinceStartup())) {
+    show(next, nextCatalog, persist);
+    startupRequest = 0;
+    parkedStartup = null;
+    return true;
+  }
+  if (request === startupRequest) parkedStartup = { next, catalog: nextCatalog };
+  return false;
 }
 
 function readStoredLocale(): Locale | null {
@@ -192,9 +227,10 @@ function detectBrowserLocale(): Locale {
 /**
  * Load a language, remember it and set `<html lang>`.
  *
- * When calls overlap, the last one wins: an earlier catalogue that finishes later is ignored.
- * A catalogue that fails to load leaves the current language and the stored choice untouched,
- * and the error is rethrown.
+ * When calls overlap, the last one wins: an earlier catalogue that finishes later is ignored,
+ * even when the last one fails. A catalogue that fails to load leaves the current language and
+ * the stored choice untouched, and the error is rethrown. The language `initLocale()` is still
+ * loading is the one exception: it is applied (not stored) when every later request failed.
  *
  * @throws when `next` is not one of the six supported language codes, or when its catalogue
  * cannot be loaded.
@@ -208,7 +244,9 @@ export async function setLocale(next: Locale): Promise<void> {
 /**
  * Start the UI in the saved language, else the browser language, else English.
  * The browser's choice is not persisted until the user picks a language. A concurrent
- * `setLocale` (or another `initLocale`) started later wins.
+ * `setLocale` (or another `initLocale`) started later wins; when every later request fails, this
+ * language is shown after all (and the promise may then already have resolved with the language
+ * shown before).
  *
  * @throws when the chosen language's catalogue cannot be loaded; the UI then stays in English.
  * Callers at start-up should catch it and go on.
@@ -216,6 +254,9 @@ export async function setLocale(next: Locale): Promise<void> {
 export async function initLocale(): Promise<Locale> {
   const next = readStoredLocale() ?? detectBrowserLocale();
   const request = ++localeRequest;
+  startupRequest = request;
+  failedAfterStartup = 0;
+  parkedStartup = null;
   const applied = await applyLocale(next, request, false);
   return applied ? next : getLocale();
 }
@@ -241,8 +282,9 @@ export function formatRelativeTime(
 
 /**
  * Tests only: render with `testCatalog` (for example `pseudoCatalog` from `./pseudo`) instead of
- * the selected language, to catch hard-coded and clipped text; `null` goes back to the selected
- * language. Throws outside Vitest. Nothing in the app imports it, so the build drops it.
+ * the selected language, to catch hard-coded text; `null` goes back to the selected language.
+ * A later `setLocale()` replaces the test catalogue. Throws outside Vitest. Nothing in the app
+ * imports it, so the build drops it.
  */
 export function useCatalogForTests(testCatalog: Catalog | null): void {
   if (import.meta.env.MODE !== 'test') {
