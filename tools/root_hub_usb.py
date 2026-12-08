@@ -24,6 +24,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 import hashlib
 import os
 import pathlib
+import shlex
 import shutil
 import socket
 import subprocess
@@ -464,7 +465,9 @@ def backup_stock_partitions(hub_ip: str, priv_key_path: pathlib.Path, backup_onl
         try:
             st = subprocess.run(["ssh"] + ssh_opts + [target, HUB_STOCK_CHECK], capture_output=True, text=True,
                                 timeout=30)
-        except (subprocess.TimeoutExpired, OSError) as e:
+        except subprocess.TimeoutExpired:
+            st = subprocess.CompletedProcess([], 255, "", "timed out after 30 s")
+        except OSError as e:
             st = subprocess.CompletedProcess([], 255, "", str(e))
         # an answer without a kernel line (uname missing, a dropped connection) is no answer
         if st.returncode != 0 or not st.stdout.split():
@@ -555,6 +558,13 @@ def no_stock_backup_warning(hub_ip: str, tool: str) -> str:
             "stock backup.)")
 
 
+def backup_only_command(ip: str | None, pubkey: str | None = None) -> str:
+    """The --backup-only command for this Hub; with the key it was rooted with when one was given
+    (the default key may be another one, which the Hub refuses)"""
+    cmd = f"tools/root_hub_usb.py --backup-only --hub-ip {ip or '<Hub IP>'}"
+    return cmd + (f" --pubkey {shlex.quote(str(pubkey))}" if pubkey else "")
+
+
 def backup_only(hub_ip: str, pubkey: str | None, reset_host_key: bool) -> int:
     """--backup-only: the stock backup of a Hub rooted earlier; 0 when it was made"""
     try:
@@ -569,24 +579,25 @@ def backup_only(hub_ip: str, pubkey: str | None, reset_host_key: bool) -> int:
     except HubNotStock:
         return 1
     if made is None:
-        print(no_stock_backup_warning(hub_ip, f"tools/root_hub_usb.py --backup-only --hub-ip {hub_ip}"))
+        print(no_stock_backup_warning(hub_ip, backup_only_command(hub_ip, pubkey)))
         return 1
     return 0
 
 
-def deferred_reboot_note(ip: str | None, no_backup: bool) -> str | None:
+def deferred_reboot_note(ip: str | None, no_backup: bool, pubkey: str | None = None) -> str | None:
     """--no-reboot: no stock backup was taken; what to run after the reboot (None with --no-backup)"""
     if no_backup:
         return None
     return ("[!] No stock backup was taken (the Hub was not rebooted). After the reboot, before deploying "
-            f"anything: python tools/root_hub_usb.py --backup-only --hub-ip {ip or '<Hub IP>'}")
+            f"anything: python {backup_only_command(ip, pubkey)}")
 
 
-def after_reboot(ip: str | None, pub_path: pathlib.Path, no_backup: bool, reset_host_key: bool) -> str:
+def after_reboot(ip: str | None, pub_path: pathlib.Path, no_backup: bool, reset_host_key: bool,
+                 pubkey: str | None = None) -> str:
     """After the rooting reboot: wait for SSH and take the stock backup. The outcome: "saved",
     "NOT MADE", "skipped" or "no SSH"; every way without a backup (unless --no-backup) ends with
     the warning that names --backup-only."""
-    tool = f"tools/root_hub_usb.py --backup-only --hub-ip {ip or '<Hub IP>'}"
+    tool = backup_only_command(ip, pubkey)
     if not ip:
         print("\n[+] Setup complete! Dropbear SSH will start on port 22 on your LAN IP.")
         if no_backup:
@@ -860,10 +871,10 @@ def main() -> None:
             except Exception:
                 pass
 
-            after_reboot(lan_ip or args.hub_ip or hub_ip, pub_path, args.no_backup, args.reset_host_key)
+            after_reboot(lan_ip or args.hub_ip or hub_ip, pub_path, args.no_backup, args.reset_host_key, args.pubkey)
         else:
             print("[+] Setup complete (reboot deferred).")
-            note = deferred_reboot_note(lan_ip or args.hub_ip or hub_ip, args.no_backup)
+            note = deferred_reboot_note(lan_ip or args.hub_ip or hub_ip, args.no_backup, args.pubkey)
             if note:
                 print(note)
 

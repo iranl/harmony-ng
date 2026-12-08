@@ -184,6 +184,7 @@ class StockBackupCases:
                 res, out = self.backup(backup_only=True)
                 self.assertEqual(res, "refused")
                 self.assertIn("no longer stock", out)
+                self.assertIn("running --backup-only again will not change that", out)
                 self.assertIn(why, out)
                 self.assertFalse(self.streamed())
                 self.assertEqual(self.staged, 0)
@@ -192,9 +193,11 @@ class StockBackupCases:
     def test_failed_stock_check_is_no_backup_and_no_refusal(self):
         """The check exits non-zero, times out, or answers without a kernel line: no backup, but
         no "no longer stock" either (running --backup-only again is right)"""
-        for name, kw in (("exit 255", dict(stock_rc=255, stock_answer="")),
-                         ("timeout", dict(stock_timeout=True)),
-                         ("empty answer", dict(stock_answer=""))):
+        # "exit 255 after the kernel line": the connection dropped before the /data/harmony test
+        for name, kw, why in (("exit 255", dict(stock_rc=255, stock_answer=""), "Connection closed"),
+                              ("exit 255 after the kernel line", dict(stock_rc=255), "Connection closed"),
+                              ("timeout", dict(stock_timeout=True), "timed out after 30 s"),
+                              ("empty answer", dict(stock_answer=""), "exit status 0, no kernel version")):
             with self.subTest(name):
                 self.commands.clear()
                 self.write_archive(3)
@@ -204,8 +207,9 @@ class StockBackupCases:
                 self.latest().write_bytes(b"stock from the root")
                 res, out = self.backup(backup_only=True)
                 self.assertIsNone(res)
-                self.assertIn("did not complete", out)
+                self.assertIn(f"did not complete ({why})", out)
                 self.assertNotIn("no longer stock", out)
+                self.assertNotIn("ssh", out.split("did not complete")[1].splitlines()[0], "the whole ssh command")
                 self.assertFalse(self.streamed())
                 self.assertEqual(self.staged, 0)
                 self.assertEqual(self.latest().read_bytes(), b"stock from the root")
@@ -338,6 +342,23 @@ class RootHubUsb(StockBackupCases, unittest.TestCase):
             res = rhu.after_reboot(ip, self.base / "k.pub", no_backup, False)
         return res, out.getvalue(), b
 
+    def test_printed_commands_name_the_key_given(self):
+        """A Hub rooted with --pubkey refuses the default key: every printed --backup-only command
+        carries the key that was given (quoted), and none when none was given"""
+        key = "/keys/my key.pub"
+        self.assertTrue(rhu.backup_only_command("hub.invalid", key).endswith("--pubkey '/keys/my key.pub'"))
+        self.assertNotIn("--pubkey", rhu.backup_only_command("hub.invalid"))
+        self.assertIn("--pubkey '/keys/my key.pub'", rhu.deferred_reboot_note("hub.invalid", False, key))
+        out = io.StringIO()
+        with mock.patch.object(rhu, "wait_for_ssh", return_value=False), contextlib.redirect_stdout(out):
+            rhu.after_reboot("hub.invalid", self.base / "k.pub", False, False, key)
+        self.assertIn("--pubkey '/keys/my key.pub'", out.getvalue())
+        out = io.StringIO()
+        with mock.patch.object(rhu, "resolve_ssh_key", return_value=(self.base / "k.pub", "")), \
+             mock.patch.object(rhu, "backup_stock_partitions", return_value=None), contextlib.redirect_stdout(out):
+            rhu.backup_only("hub.invalid", key, False)
+        self.assertIn("--pubkey '/keys/my key.pub'", out.getvalue())
+
     def test_no_reboot_names_backup_only(self):
         self.assertIn("--backup-only --hub-ip hub.invalid", rhu.deferred_reboot_note("hub.invalid", False))
         self.assertIn("--hub-ip <Hub IP>", rhu.deferred_reboot_note(None, False))
@@ -387,6 +408,19 @@ class RootHubLan(StockBackupCases, unittest.TestCase):
                     self.assertEqual(rhl.backup_only("hub.invalid", None), rc)
                 b.assert_called_once_with("hub.invalid", self.base / "k", backup_only=True)
                 self.assertEqual("NO stock backup" in out.getvalue(), made is None)
+
+    def test_printed_commands_name_the_key_given(self):
+        key = "/keys/my key.pub"
+        self.assertIn("--backup-only --pubkey '/keys/my key.pub'", rhl.no_stock_backup_warning("hub.invalid", key))
+        self.assertNotIn("--pubkey", rhl.no_stock_backup_warning("hub.invalid"))
+        with mock.patch.object(rhl, "backup_stock_partitions", return_value=None):
+            _, warning = rhl.stock_backup_step("hub.invalid", self.base / "k", False, key)
+        self.assertIn("--pubkey '/keys/my key.pub'", warning)
+        out = io.StringIO()
+        with mock.patch.object(rhl, "resolve_ssh_key", return_value=(self.base / "k", None, "")), \
+             mock.patch.object(rhl, "backup_stock_partitions", return_value=None), contextlib.redirect_stdout(out):
+            rhl.backup_only("hub.invalid", key)
+        self.assertIn("--pubkey '/keys/my key.pub'", out.getvalue())
 
     def test_summary_and_warning(self):
         with mock.patch.object(rhl, "backup_stock_partitions", return_value=None):

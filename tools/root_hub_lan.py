@@ -33,6 +33,7 @@ import json
 import os
 import pathlib
 import re
+import shlex
 import shutil
 import socket
 import struct
@@ -921,10 +922,13 @@ def stage_stock_busybox(target: str, ssh_opts: list[str], hub_bb: str) -> tuple[
     return "/tmp/busybox", True
 
 
-def no_stock_backup_warning(host: str) -> str:
+def no_stock_backup_warning(host: str, pubkey: str | None = None) -> str:
+    """The end warning; the --backup-only command names the key the Hub was rooted with when one
+    was given (the default key may be another one, which the Hub refuses)"""
+    key = f" --pubkey {shlex.quote(str(pubkey))}" if pubkey else ""
     return (f"\n[!] WARNING: the Hub is rooted, but NO stock backup of /cache and /data was made (see the [-] lines "
             f"above). restore_stock.py and a return to stock need it. Fix the cause above, then take it before "
-            f"deploying Harmony-NG:\n    python tools/root_hub_lan.py {host} --backup-only\n"
+            f"deploying Harmony-NG:\n    python tools/root_hub_lan.py {host} --backup-only{key}\n"
             f"    (tools/backup_hub.py {host} saves only a few configuration paths: a copy in the meantime, not a "
             "stock backup.)")
 
@@ -991,7 +995,9 @@ def backup_stock_partitions(hub_ip: str, priv_key_path: pathlib.Path, backup_onl
         try:
             st = subprocess.run(["ssh"] + ssh_opts + [target, HUB_STOCK_CHECK], capture_output=True, text=True,
                                 timeout=30)
-        except (subprocess.TimeoutExpired, OSError) as e:
+        except subprocess.TimeoutExpired:
+            st = subprocess.CompletedProcess([], 255, "", "timed out after 30 s")
+        except OSError as e:
             st = subprocess.CompletedProcess([], 255, "", str(e))
         # an answer without a kernel line (uname missing, a dropped connection) is no answer
         if st.returncode != 0 or not st.stdout.split():
@@ -1073,19 +1079,20 @@ def backup_only(host: str, pubkey: str | None) -> int:
     except HubNotStock:
         return 1
     if made is None:
-        print(no_stock_backup_warning(host))
+        print(no_stock_backup_warning(host, pubkey))
         return 1
     return 0
 
 
-def stock_backup_step(host: str, priv_key: pathlib.Path, no_backup: bool) -> tuple[str, str | None]:
+def stock_backup_step(host: str, priv_key: pathlib.Path, no_backup: bool,
+                      pubkey: str | None = None) -> tuple[str, str | None]:
     """The stock backup after the rooting: (the summary's "Stock backup" value, the warning to
     print after the summary or None)"""
     if no_backup:
         return "skipped (--no-backup)", None
     if backup_stock_partitions(host, priv_key) is not None:
         return "saved", None
-    return "NOT MADE", no_stock_backup_warning(host)
+    return "NOT MADE", no_stock_backup_warning(host, pubkey)
 
 
 def open_root_shell(host: str, private_key: pathlib.Path) -> int:
@@ -1487,7 +1494,7 @@ def main() -> None:
         session_only = True
 
     # 10. Stock Partition Backup
-    stock_backup, backup_warning = stock_backup_step(host, priv_key, args.no_backup)
+    stock_backup, backup_warning = stock_backup_step(host, priv_key, args.no_backup, args.pubkey)
 
     # 11. Final Summary & Next Steps
     print("\n" + "=" * 70)
