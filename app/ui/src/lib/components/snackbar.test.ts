@@ -34,6 +34,18 @@ describe('Snackbar', () => {
     expect(screen.getByRole('status')).toHaveTextContent('Second');
   });
 
+  it('announces a repeated message again by clearing the region for a frame', async () => {
+    await act(() => service.show('Saved.'));
+    await act(() => service.show('Saved.'));
+    const region = screen.getByRole('status');
+
+    await act(() => service.dismiss());
+    expect(region.textContent?.trim()).toBe('');
+
+    await act(() => vi.advanceTimersByTime(20));
+    expect(region).toHaveTextContent('Saved.');
+  });
+
   it('keeps an action snackbar for eight seconds', async () => {
     await act(() =>
       service.show('Could not reach the Hub', { action: { label: 'Retry', onclick: vi.fn() } }),
@@ -124,7 +136,7 @@ describe('Snackbar', () => {
 
   it('keeps the live region mounted and announces only the message', async () => {
     const region = screen.getByRole('status');
-    expect(region).toHaveTextContent('');
+    expect(region.textContent?.trim()).toBe('');
 
     await act(() =>
       service.show('Could not reach the Hub.', { action: { label: 'Retry', onclick: vi.fn() } }),

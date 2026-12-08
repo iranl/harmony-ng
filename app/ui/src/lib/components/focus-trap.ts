@@ -1,9 +1,11 @@
 /**
  * A small focus trap for modal surfaces (sheets and dialogs).
  *
- * While it is active it keeps the focus inside the container: Tab and Shift+Tab wrap around the
- * focusable elements, and a focus moved outside by any other means is brought back. Releasing it
- * removes the listeners and returns the focus to the element that was focused before.
+ * While it is active it keeps the focus inside the container: the browser moves the focus within
+ * it (so a radio group stays one tab stop and a focused menu item tabs on in page order), and the
+ * trap takes over only at the ends, where Tab and Shift+Tab wrap around. A focus moved outside by
+ * any other means is brought back. Releasing it removes the listeners and returns the focus to
+ * the element that was focused before.
  *
  * Traps stack: only the newest one acts, so a dialog opened beside an open sheet owns the focus
  * until it is released, and the sheet's trap takes over again after that.
@@ -17,15 +19,54 @@ export const FOCUS_TRAP_COMPANION = 'data-focus-trap-companion';
 
 interface StackEntry {
   container: HTMLElement;
+  /**
+   * Where the focus goes when this trap is released, in order of preference: its own return
+   * target, then those of traps below it that were released while this one was on top.
+   */
+  returnTargets: HTMLElement[];
+  /** Set when the entry left the stack by pruning: whether it was the top one then. */
+  prunedAsTop?: boolean;
 }
 
 const stack: StackEntry[] = [];
 
+/** Removes the entry at `index`, passing its return targets to the trap above it, if any. */
+function removeEntry(index: number): void {
+  const [entry] = stack.splice(index, 1);
+  const above = stack[index];
+  if (entry && above) above.returnTargets.push(...entry.returnTargets);
+}
+
 /** Drops traps whose container left the document without being released. */
 function pruneStack(): void {
   for (let index = stack.length - 1; index >= 0; index -= 1) {
-    if (!stack[index]!.container.isConnected) stack.splice(index, 1);
+    const entry = stack[index]!;
+    if (entry.container.isConnected) continue;
+    entry.prunedAsTop = index === stack.length - 1;
+    removeEntry(index);
   }
+}
+
+function isRadio(element: Element | null): element is HTMLInputElement {
+  return element instanceof HTMLInputElement && element.type === 'radio' && element.name !== '';
+}
+
+/** The radios that form one tab stop with `radio`. */
+function radioGroup(radio: HTMLInputElement): HTMLInputElement[] {
+  const scope = radio.form ?? radio.ownerDocument;
+  return Array.from(scope.querySelectorAll<HTMLInputElement>('input[type="radio"]')).filter(
+    (other) => other.name === radio.name && (other.form ?? other.ownerDocument) === scope,
+  );
+}
+
+function inSameRadioGroup(a: Element | null, b: Element): boolean {
+  return isRadio(a) && isRadio(b) && a !== b && radioGroup(a).includes(b);
+}
+
+/** The element the browser would focus for `element`: the checked radio of a group. */
+function tabStop(element: HTMLElement): HTMLElement {
+  if (!isRadio(element)) return element;
+  return radioGroup(element).find((radio) => radio.checked) ?? element;
 }
 
 const FOCUSABLE_SELECTOR = [
@@ -101,7 +142,10 @@ export function trapFocus(container: HTMLElement, options: FocusTrapOptions = {}
   }
 
   let released = false;
-  const entry: StackEntry = { container };
+  const entry: StackEntry = {
+    container,
+    returnTargets: returnTarget ? [returnTarget] : [],
+  };
   const isTop = (): boolean => {
     pruneStack();
     return stack.at(-1) === entry;
@@ -116,37 +160,59 @@ export function trapFocus(container: HTMLElement, options: FocusTrapOptions = {}
     container.contains(target) || companions().some((companion) => companion.contains(target));
 
   const focusInside = (): void => {
+    // The chosen element may have left since the trap started (a "Cancel loading" button).
+    const initial = options.initialFocus;
+    if (initial?.isConnected && container.contains(initial) && isFocusable(initial)) {
+      initial.focus();
+      return;
+    }
     const [first] = getFocusableElements(container);
-    (options.initialFocus ?? first ?? container).focus();
+    (first ?? container).focus();
   };
 
   const onKeyDown = (event: KeyboardEvent): void => {
     if (event.key !== 'Tab' || !isTop()) return;
 
-    const items = [
-      ...getFocusableElements(container),
-      ...companions().flatMap((companion) => getFocusableElements(companion)),
-    ];
-    if (items.length === 0) {
+    const inner = getFocusableElements(container);
+    const regions = companions();
+    const outer = regions.flatMap((companion) => getFocusableElements(companion));
+    if (inner.length === 0 && outer.length === 0) {
       event.preventDefault();
       container.focus();
       return;
     }
 
-    const first = items[0]!;
-    const last = items[items.length - 1]!;
-    const active = doc.activeElement;
-
-    const index = active instanceof HTMLElement ? items.indexOf(active) : -1;
-
-    // The browser's own order would leave the container for the companions' place in the page;
-    // move through the combined list instead and wrap at both ends.
-    event.preventDefault();
-    if (event.shiftKey) {
-      (index <= 0 ? last : items[index - 1]!).focus();
+    const active = doc.activeElement instanceof HTMLElement ? doc.activeElement : null;
+    const backward = event.shiftKey;
+    let own: HTMLElement[];
+    let other: HTMLElement[];
+    if (active && container.contains(active)) {
+      [own, other] = [inner, outer];
+    } else if (active && regions.some((companion) => companion.contains(active))) {
+      [own, other] = [outer, inner];
     } else {
-      (index === -1 || active === last ? first : items[index + 1]!).focus();
+      // The focus is outside the trap: bring it to the matching end.
+      const all = [...inner, ...outer];
+      event.preventDefault();
+      tabStop((backward ? all.at(-1) : all[0])!).focus();
+      return;
     }
+
+    // While a tab stop is left in this direction, the browser moves the focus in its own order.
+    const ahead = own.some((item) => {
+      if (item === active || inSameRadioGroup(active, item)) return false;
+      const position = active!.compareDocumentPosition(item);
+      return backward
+        ? (position & Node.DOCUMENT_POSITION_PRECEDING) !== 0 &&
+            (position & Node.DOCUMENT_POSITION_CONTAINS) === 0
+        : (position & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+    });
+    if (ahead) return;
+
+    // At an end: go on to the other region (container and companions), or wrap around.
+    event.preventDefault();
+    const next = backward ? (other.at(-1) ?? own.at(-1)) : (other[0] ?? own[0]);
+    if (next) tabStop(next).focus();
   };
 
   const onFocusIn = (event: FocusEvent): void => {
@@ -163,9 +229,11 @@ export function trapFocus(container: HTMLElement, options: FocusTrapOptions = {}
     release(): void {
       if (released) return;
       released = true;
-      const wasTop = !container.isConnected || isTop();
+      // Decided by the stack alone: a trap whose container left under a newer one is not the top
+      // one, and hands its return targets to the trap above it instead of moving the focus.
       const index = stack.indexOf(entry);
-      if (index !== -1) stack.splice(index, 1);
+      const wasTop = index === -1 ? entry.prunedAsTop === true : index === stack.length - 1;
+      if (index !== -1) removeEntry(index);
       pruneStack();
       doc.removeEventListener('keydown', onKeyDown, true);
       doc.removeEventListener('focusin', onFocusIn, true);
@@ -173,13 +241,15 @@ export function trapFocus(container: HTMLElement, options: FocusTrapOptions = {}
       // A trap released under a newer one leaves the focus where the newer trap keeps it.
       if (!wasTop) return;
       const below = stack.at(-1);
-      if (returnTarget?.isConnected && (!below || below.container.contains(returnTarget))) {
-        returnTarget.focus();
+      const connected = entry.returnTargets.filter((target) => target.isConnected);
+      const target = below
+        ? connected.find((candidate) => below.container.contains(candidate))
+        : connected[0];
+      if (target) {
+        target.focus();
       } else if (below) {
         const [first] = getFocusableElements(below.container);
         (first ?? below.container).focus();
-      } else if (returnTarget?.isConnected) {
-        returnTarget.focus();
       }
     },
   };

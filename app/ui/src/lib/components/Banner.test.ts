@@ -72,6 +72,7 @@ describe('Banner', () => {
     await frames();
 
     expect(screen.getByRole('alert')).toHaveTextContent('Hub unreachable.');
+    expect(screen.getByRole('alert')).not.toHaveTextContent('Retry');
     expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
   });
 

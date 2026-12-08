@@ -1,4 +1,6 @@
+import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
+import { screen } from '@testing-library/svelte';
 import { FOCUS_TRAP_COMPANION, getFocusableElements, trapFocus } from './focus-trap';
 
 function press(key: string, init: KeyboardEventInit = {}): void {
@@ -139,7 +141,7 @@ describe('trapFocus', () => {
     trap.release();
   });
 
-  it('lets only the newest trap act, and hands back to the one below on release', () => {
+  it('lets only the newest trap act, and hands back to the one below on release', async () => {
     const lower = createContainer('<button type="button">Lower</button>');
     const lowerTrap = trapFocus(lower);
     const lowerButton = lower.querySelector('button')!;
@@ -152,9 +154,10 @@ describe('trapFocus', () => {
     const [a, b] = upper.querySelectorAll('button');
     expect(document.activeElement).toBe(a);
 
-    press('Tab');
+    const user = userEvent.setup();
+    await user.tab();
     expect(document.activeElement).toBe(b);
-    press('Tab');
+    await user.tab();
     expect(document.activeElement).toBe(a);
 
     upperTrap.release();
@@ -179,5 +182,112 @@ describe('trapFocus', () => {
     retry.focus();
     expect(document.activeElement).toBe(retry);
     trap.release();
+  });
+
+  it('lets the browser tab on from a focused menu item inside the trap', async () => {
+    const user = userEvent.setup();
+    const container = createContainer(`
+      <button type="button">Before menu</button>
+      <div role="menu"><button type="button" role="menuitem" tabindex="-1">Rename</button></div>
+      <button type="button">After menu</button>
+      <button type="button">Close</button>
+    `);
+    const trap = trapFocus(container);
+    const item = screen.getByRole('menuitem', { name: 'Rename' });
+
+    item.focus();
+    await user.tab();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'After menu' }));
+
+    item.focus();
+    await user.tab({ shift: true });
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Before menu' }));
+    trap.release();
+  });
+
+  it('keeps a radio group one tab stop on its checked radio', async () => {
+    const user = userEvent.setup();
+    const container = createContainer(`
+      <button type="button">Close</button>
+      <input type="radio" name="theme" value="system" aria-label="System" />
+      <input type="radio" name="theme" value="light" aria-label="Light" checked />
+      <input type="radio" name="theme" value="dark" aria-label="Dark" />
+      <button type="button">Save</button>
+    `);
+    const trap = trapFocus(container);
+    const close = screen.getByRole('button', { name: 'Close' });
+    const light = screen.getByRole('radio', { name: 'Light' });
+    const save = screen.getByRole('button', { name: 'Save' });
+
+    await user.tab();
+    expect(document.activeElement).toBe(light);
+    await user.tab();
+    expect(document.activeElement).toBe(save);
+    await user.tab();
+    expect(document.activeElement).toBe(close);
+    await user.tab({ shift: true });
+    expect(document.activeElement).toBe(save);
+    await user.tab({ shift: true });
+    expect(document.activeElement).toBe(light);
+    trap.release();
+  });
+
+  it('wraps from a radio group that ends the container to its first control', async () => {
+    const user = userEvent.setup();
+    const container = createContainer(`
+      <button type="button">Close</button>
+      <input type="radio" name="theme" value="light" aria-label="Light" checked />
+      <input type="radio" name="theme" value="dark" aria-label="Dark" />
+    `);
+    const trap = trapFocus(container);
+    const light = screen.getByRole('radio', { name: 'Light' });
+
+    light.focus();
+    await user.tab();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Close' }));
+    await user.tab({ shift: true });
+    expect(document.activeElement).toBe(light);
+    trap.release();
+  });
+
+  it('falls back to the first control when the initial focus target is gone', () => {
+    const container = createContainer(
+      '<button type="button">Cancel loading</button><button type="button">Save</button>',
+    );
+    const [cancel, save] = container.querySelectorAll('button');
+    const trap = trapFocus(container, { initialFocus: cancel });
+    expect(document.activeElement).toBe(cancel);
+
+    cancel!.remove();
+    const outside = createContainer('<button type="button">Outside</button>').querySelector(
+      'button',
+    )!;
+    outside.focus();
+
+    expect(document.activeElement).toBe(save);
+    trap.release();
+  });
+
+  it('returns the focus to the opener of a lower trap that closes under the upper one', () => {
+    const opener = createContainer('<button type="button">Edit device</button>').querySelector(
+      'button',
+    )!;
+    opener.focus();
+    const sheet = createContainer('<button type="button">Delete device</button>');
+    const sheetTrap = trapFocus(sheet);
+    const dialog = createContainer(
+      '<button type="button">Cancel</button><button type="button">Delete</button>',
+    );
+    const dialogTrap = trapFocus(dialog);
+    const [, confirm] = dialog.querySelectorAll('button');
+    confirm!.focus();
+
+    sheet.remove();
+    sheetTrap.release();
+    expect(document.activeElement).toBe(confirm);
+
+    dialog.remove();
+    dialogTrap.release();
+    expect(document.activeElement).toBe(opener);
   });
 });

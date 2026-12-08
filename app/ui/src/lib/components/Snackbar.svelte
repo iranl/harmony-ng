@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { tick } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import Button from './Button.svelte';
   import { FOCUS_TRAP_COMPANION } from './focus-trap';
   import { snackbar as defaultService, type SnackbarService } from './snackbar.svelte.js';
@@ -14,6 +14,28 @@
   let { dismissLabel, service = defaultService }: Props = $props();
 
   const current = $derived(service.current);
+  const currentId = $derived(current?.id ?? null);
+  const currentMessage = $derived(current?.message ?? '');
+
+  // The live region's text. A next snackbar with the same message would change nothing in the
+  // region, so nothing would be announced: clear it for a frame first.
+  let liveText = $state('');
+
+  $effect(() => {
+    const id = currentId;
+    const message = currentMessage;
+    if (id === null) {
+      liveText = '';
+      return;
+    }
+    if (untrack(() => liveText) !== message) {
+      liveText = message;
+      return;
+    }
+    liveText = '';
+    const frame = requestAnimationFrame(() => (liveText = message));
+    return () => cancelAnimationFrame(frame);
+  });
   let surface = $state<HTMLDivElement>();
   let hovering = $state(false);
   let focusWithin = $state(false);
@@ -101,7 +123,7 @@
     {onfocusout}
   >
     <span class="message" role="status" aria-live="polite" aria-atomic="true">
-      {current?.message ?? ''}
+      {liveText}
     </span>
     {#if current}
       {#if current.action}

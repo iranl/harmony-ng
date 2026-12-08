@@ -34,9 +34,11 @@
   });
 </script>
 
-<div class="banner" data-tone={tone} {role}>
+<!-- Only the message is the live region: alert and status are atomic, so a role on the whole
+     strip would read the action's label too. -->
+<div class="banner" data-tone={tone}>
   {#if icon}<span class="icon" aria-hidden="true">{@render icon()}</span>{/if}
-  <p class="message">{liveMessage}</p>
+  <p class="message" {role}>{liveMessage}</p>
   {#if action}
     <div class="action">
       <Button variant="text" onclick={action.onclick}>{action.label}</Button>
