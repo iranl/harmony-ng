@@ -186,6 +186,13 @@ class XmppResponse:
     payload: str
 
 
+def ssh_failure_text(e: Exception) -> str:
+    """A failed ssh call in one line: a timeout names its limit, not the whole ssh command"""
+    if isinstance(e, subprocess.TimeoutExpired):
+        return f"timed out after {e.timeout:g} s"
+    return str(e)
+
+
 def recv_until(sock: socket.socket, needles: list[bytes], timeout: float = 10.0, limit: int = 2_000_000) -> str:
     end = time.time() + timeout
     chunks: list[bytes] = []
@@ -873,7 +880,7 @@ def busybox_runs(target: str, ssh_opts: list[str], bb_bin: str, quiet: bool = Fa
         res = subprocess.run(["ssh"] + ssh_opts + [target, f"{bb_bin} {STOCK_BUSYBOX_PROBE}"],
                              capture_output=True, timeout=60)
     except (subprocess.TimeoutExpired, OSError) as e:
-        print(f"[-] The check of {bb_bin} on the Hub did not complete: {e}")
+        print(f"[-] The check of {bb_bin} on the Hub did not complete: {ssh_failure_text(e)}")
         return False
     if res.returncode == 0:
         return True
@@ -984,7 +991,7 @@ def backup_stock_partitions(hub_ip: str, priv_key_path: pathlib.Path, backup_onl
     try:
         res = subprocess.run(chk_cmd, capture_output=True, text=True, timeout=60)
     except (subprocess.TimeoutExpired, OSError) as e:
-        print(f"[-] SSH to {hub_ip} did not answer: {e}")
+        print(f"[-] SSH to {hub_ip} did not answer: {ssh_failure_text(e)}")
         print("[-] No stock backup was taken.")
         return None
     if res.returncode != 0:
@@ -1015,7 +1022,7 @@ def backup_stock_partitions(hub_ip: str, priv_key_path: pathlib.Path, backup_onl
     try:
         picked = stage_stock_busybox(target, ssh_opts, res.stdout.strip())
     except (subprocess.TimeoutExpired, OSError) as e:
-        print(f"[-] BusyBox for the backup could not be prepared on the Hub: {e}")
+        print(f"[-] BusyBox for the backup could not be prepared on the Hub: {ssh_failure_text(e)}")
         picked = None
     if picked is None:
         print("[-] No stock backup was made.")

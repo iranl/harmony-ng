@@ -72,6 +72,8 @@ class StockBackupCases:
             if self.staged_copy_runs:
                 self.probe.pop("/tmp/busybox", None)
         if cmd.startswith("if [ -x /cache/bin/busybox ]"):
+            if self.lookup == "timeout":
+                raise subprocess.TimeoutExpired(argv, 60)
             rc, err = self.lookup
             return subprocess.CompletedProcess(argv, rc, self.hub_bb + "\n" if rc == 0 else "", err)
         if cmd == self.mod.HUB_STOCK_CHECK:
@@ -158,7 +160,8 @@ class StockBackupCases:
         self.probe_timeout = True
         res, out = self.backup()
         self.assertIsNone(res)
-        self.assertIn("did not complete", out)
+        self.assertIn("did not complete: timed out after 60 s", out)
+        self.assertNotIn("ssh", out.lower().replace("ssh to", ""), "the whole ssh command")
         self.assertFalse(self.streamed())
 
     def test_archive_without_entries_is_no_backup(self):
@@ -325,7 +328,7 @@ class RootHubUsb(StockBackupCases, unittest.TestCase):
              mock.patch.object(rhu, "backup_stock_partitions", return_value=None) as b, \
              contextlib.redirect_stdout(out):
             self.assertEqual(rhu.backup_only("hub.invalid", None, False), 1)
-        b.assert_called_once_with("hub.invalid", self.base / "k", backup_only=True)
+        b.assert_called_once_with("hub.invalid", self.base / "k", backup_only=True, pubkey=None)
         self.assertIn("NO stock backup", out.getvalue())
 
     def call_backup_only(self) -> int:
@@ -358,6 +361,23 @@ class RootHubUsb(StockBackupCases, unittest.TestCase):
              mock.patch.object(rhu, "backup_stock_partitions", return_value=None), contextlib.redirect_stdout(out):
             rhu.backup_only("hub.invalid", key, False)
         self.assertIn("--pubkey '/keys/my key.pub'", out.getvalue())
+        # the host-key hint: both commands it names log in with the key given
+        self.lookup = (255, "Host key verification failed.")
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            self.backup_with_key(key)
+        hint = err.getvalue()
+        self.assertIn(f"backup_hub.py hub.invalid --reset-host-key --key {self.base / 'key'}", hint)
+        self.assertIn("--backup-only --hub-ip hub.invalid --pubkey '/keys/my key.pub' --reset-host-key", hint)
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            self.backup_with_key(None)
+        self.assertNotIn("--key", err.getvalue())
+        self.assertNotIn("--pubkey", err.getvalue())
+
+    def backup_with_key(self, pubkey):
+        with mock.patch.object(self.mod.subprocess, "run", self.run_), contextlib.redirect_stdout(io.StringIO()):
+            self.assertIsNone(self.mod.backup_stock_partitions("hub.invalid", self.base / "key", pubkey=pubkey))
 
     def test_no_reboot_names_backup_only(self):
         self.assertIn("--backup-only --hub-ip hub.invalid", rhu.deferred_reboot_note("hub.invalid", False))
@@ -376,7 +396,7 @@ class RootHubUsb(StockBackupCases, unittest.TestCase):
         res, out, b = self.after_reboot("hub.invalid")
         self.assertEqual(res, "saved")
         self.assertNotIn("NO stock backup", out)
-        b.assert_called_once_with("hub.invalid", self.base / "k")
+        b.assert_called_once_with("hub.invalid", self.base / "k", pubkey=None)
         for kw in (dict(ip="hub.invalid"), dict(ip="hub.invalid", ssh_up=False), dict(ip=None)):
             with self.subTest(no_backup=True, **kw):
                 res, out, b = self.after_reboot(no_backup=True, **kw)
@@ -408,6 +428,13 @@ class RootHubLan(StockBackupCases, unittest.TestCase):
                     self.assertEqual(rhl.backup_only("hub.invalid", None), rc)
                 b.assert_called_once_with("hub.invalid", self.base / "k", backup_only=True)
                 self.assertEqual("NO stock backup" in out.getvalue(), made is None)
+
+    def test_lookup_that_does_not_answer_names_the_timeout(self):
+        self.lookup = "timeout"
+        res, out = self.backup()
+        self.assertIsNone(res)
+        self.assertIn("did not answer: timed out after 60 s", out)
+        self.assertNotIn("-o", out, "the whole ssh command")
 
     def test_printed_commands_name_the_key_given(self):
         key = "/keys/my key.pub"

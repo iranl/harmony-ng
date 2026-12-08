@@ -100,6 +100,13 @@ exit 0
 WIFI_PASS_ENV = "HARMONY_WIFI_PASS"
 
 
+def ssh_failure_text(e: Exception) -> str:
+    """A failed ssh call in one line: a timeout names its limit, not the whole ssh command"""
+    if isinstance(e, subprocess.TimeoutExpired):
+        return f"timed out after {e.timeout:g} s"
+    return str(e)
+
+
 def wifi_password(args, ssid: str) -> str | None:
     """The Wi-Fi password: --wifi-pass, else $HARMONY_WIFI_PASS, else a prompt (open networks:
     none). On the command line it lands in the shell history and the process list, so say so."""
@@ -364,7 +371,7 @@ def busybox_runs(target: str, ssh_opts: list[str], bb_bin: str, quiet: bool = Fa
         res = subprocess.run(["ssh"] + ssh_opts + [target, f"{bb_bin} {STOCK_BUSYBOX_PROBE}"],
                              capture_output=True, timeout=60)
     except (subprocess.TimeoutExpired, OSError) as e:
-        print(f"[-] The check of {bb_bin} on the Hub did not complete: {e}")
+        print(f"[-] The check of {bb_bin} on the Hub did not complete: {ssh_failure_text(e)}")
         return False
     if res.returncode == 0:
         return True
@@ -421,10 +428,12 @@ def hub_not_stock_reason(out: str) -> str | None:
     return None
 
 
-def backup_stock_partitions(hub_ip: str, priv_key_path: pathlib.Path, backup_only: bool = False) -> pathlib.Path | None:
+def backup_stock_partitions(hub_ip: str, priv_key_path: pathlib.Path, backup_only: bool = False,
+                            pubkey: str | None = None) -> pathlib.Path | None:
     """Auto backup entire /cache and /data partitions over SSH to local backups/ directory.
     backup_only (--backup-only, a Hub rooted earlier): HubNotStock unless the Hub is still stock, and
-    an existing stock_hub_backup_latest.tar is kept (restore_stock.py takes that one first)."""
+    an existing stock_hub_backup_latest.tar is kept (restore_stock.py takes that one first).
+    pubkey: the --pubkey the Hub was rooted with, named in the printed commands."""
     print("\n[*] Starting automated stock backup of entire /cache and /data partitions...")
     backup_dir = REPO_DIR / "backups"
     backup_dir.mkdir(parents=True, exist_ok=True)
@@ -448,13 +457,14 @@ def backup_stock_partitions(hub_ip: str, priv_key_path: pathlib.Path, backup_onl
     target = f"root@{hub_ip}"
 
     # Determine busybox command on Hub (check if /cache/bin/busybox or /data/harmony/bin/busybox exists)
+    key_opt = f" --key {shlex.quote(str(priv_key_path))}" if pubkey else ""
     chk_cmd = ["ssh"] + ssh_opts + [target, HUB_BUSYBOX_LOOKUP]
     res = subprocess.run(chk_cmd, capture_output=True, text=True)
     if res.returncode != 0 and ssh_hostkeys.report_failure(res.stderr, hub_ip, hint=(
             f"the Hub is rooted, only the stock backup is missing. Record the new key with\n"
-            f"    `python tools/backup_hub.py {hub_ip} {ssh_hostkeys.RESET_OPTION}` (it also saves a backup of the Hub\n"
-            f"    as it is now). Then take the stock backup of /cache and /data with\n"
-            f"    `python tools/root_hub_usb.py --backup-only --hub-ip {hub_ip} {ssh_hostkeys.RESET_OPTION}`.")):
+            f"    `python tools/backup_hub.py {hub_ip} {ssh_hostkeys.RESET_OPTION}{key_opt}` (it also saves a backup of\n"
+            f"    the Hub as it is now). Then take the stock backup of /cache and /data with\n"
+            f"    `python {backup_only_command(hub_ip, pubkey)} {ssh_hostkeys.RESET_OPTION}`.")):
         print("[-] No stock backup was taken.")
         return None
     if res.returncode != 0:
@@ -485,7 +495,7 @@ def backup_stock_partitions(hub_ip: str, priv_key_path: pathlib.Path, backup_onl
     try:
         picked = stage_stock_busybox(target, ssh_opts, res.stdout.strip())
     except (subprocess.TimeoutExpired, OSError) as e:
-        print(f"[-] BusyBox for the backup could not be prepared on the Hub: {e}")
+        print(f"[-] BusyBox for the backup could not be prepared on the Hub: {ssh_failure_text(e)}")
         picked = None
     if picked is None:
         print("[-] No stock backup was made.")
@@ -575,7 +585,7 @@ def backup_only(hub_ip: str, pubkey: str | None, reset_host_key: bool) -> int:
     if reset_host_key:
         ssh_hostkeys.reset_host(hub_ip)
     try:
-        made = backup_stock_partitions(hub_ip, private_key_path(pub_path), backup_only=True)
+        made = backup_stock_partitions(hub_ip, private_key_path(pub_path), backup_only=True, pubkey=pubkey)
     except HubNotStock:
         return 1
     if made is None:
@@ -619,7 +629,7 @@ def after_reboot(ip: str | None, pub_path: pathlib.Path, no_backup: bool, reset_
         ssh_hostkeys.reset_host(ip)
     if no_backup:
         return "skipped"
-    if backup_stock_partitions(ip, priv_key_file) is None:
+    if backup_stock_partitions(ip, priv_key_file, pubkey=pubkey) is None:
         print(no_stock_backup_warning(ip, tool))
         return "NOT MADE"
     return "saved"
