@@ -4086,13 +4086,14 @@ always the whole catalog: what it does not list is no longer exported.
   device (exported or not, 12.3). State reports (12.5) use these ids.
 - **Ids are not reused.** External callers must address these devices by id (above), so an id
   that once named a `HomeAssistant` device does not name another device later. The Hub keeps
-  two values next to the stored instance (12.6), which a forget does not clear: `haNextId`, a
-  counter that only grows (it starts above the highest device id in use), and `haRetiredIds`,
-  the ids of removed `HomeAssistant` devices (the last 256, the oldest dropped first). A new
-  entry gets `haNextId`, or the highest device id in use plus one if that is higher.
-  `device-save` without an id keeps giving the lowest free id (3.2), but skips the ids in
-  `haRetiredIds`. An entry that comes back after its device was removed is a new device with a
-  new id.
+  two values next to the stored instance (12.6): `haNextId`, a counter that only grows (it
+  starts above the highest device id in use) and that a forget does not clear, and
+  `haRetiredIds`, the ids of removed `HomeAssistant` devices (the last 256, the oldest dropped
+  first). A forget clears `haRetiredIds` only when it leaves no `HomeAssistant` device: no
+  integration is left that could still address those ids. A new entry gets `haNextId`, or the
+  highest device id in use plus one if that is higher. `device-save` without an id keeps giving
+  the lowest free id (3.2), but skips the ids in `haRetiredIds`. An entry that comes back after
+  its device was removed is a new device with a new id.
 - `keptNames`: the commands whose stored `name` the Hub kept although the catalog sent another
   one (12.2), each as `{"key": "<entry key>", "command": "<command key>", "name": "<stored
   name>", "sent": "<name in the catalog>"}`. Empty when there are none. Sent with every `ack`
@@ -4161,9 +4162,25 @@ it. Only its name still matters to a catalog, through `clashes` (12.2). In
   and `interKeyDelay`. A catalog field in a save is ignored when it equals the stored value and
   refused with `400` when it differs; any other field is ignored, as in 3.2. A new exported device
   gets `powerOnDelay` 0 and `interDeviceDelay` 0. `command-save`, `commands-batch` and
-  `command-delete` refuse the commands of a `HomeAssistant` device (`400`). An import (9.2) keeps
-  the stored `HomeAssistant` devices and ignores those in the imported file: every device of
-  type `HomeAssistant` in the file, with or without `ha.key`.
+  `command-delete` refuse the commands of a `HomeAssistant` device (`400`).
+- **Import** (9.2), when the Hub has a `HomeAssistant` device or a stored instance: the import
+  keeps the stored `HomeAssistant` devices and ignores those in the imported file, that is every
+  device of type `HomeAssistant` in the file, with or without `ha.key`. A file whose other
+  devices use the id of a stored `HomeAssistant` device or an id in `haRetiredIds` is refused
+  with `400`, naming those ids, and nothing is changed. A forget that leaves no `HomeAssistant`
+  device clears `haRetiredIds` (12.2), so such a backup can then be restored.
+- **Import on a Hub without them** (no `HomeAssistant` device and no stored instance, as on a
+  replaced or reset Hub): the import takes the file's devices of type `HomeAssistant` that have
+  `ha.key` as `HomeAssistant` devices, with their ids, every device and command with
+  `"exported": false`, stored after every other device. The rules of 12.2 apply to them as to a
+  catalog (at most 64, names and ids distinct from the other devices: a file that breaks one is
+  refused with `400` and nothing is changed), and `haNextId` is raised above their ids. Until a
+  catalog comes, sending one of their commands answers `409` "not exported by Home Assistant".
+  The first catalog finds them by `key`: an entry whose key matches one gets that device back,
+  with its id, so the key bindings, screen buttons and steps that name it keep working. Those the
+  catalog does not list follow "Leaving the export" (below): kept while something refers to them,
+  removed by that catalog otherwise. A file's devices of type `HomeAssistant` without `ha.key`
+  are ignored, as above.
 - **Deleting.** `device-delete` on an exported device answers `409` ("exported by Home
   Assistant: remove it from the export there, or forget the instance, 12.6"). On a device with
   `exported: false` it follows 3.3.
@@ -4351,8 +4368,9 @@ MQTT the retained topic `<base>/ha_bridge`:
 `POST /api/ha-bridge/forget` (admin; also a button in the web UI): forgets the stored instance,
 closes the bridge's connection if there is one, and treats every `HomeAssistant` device as an
 entry that left the export (12.3): those nothing refers to are removed at once, the others stay
-with `exported: false` until their references are gone. The next instance to send a catalog
-takes the place. Answer: `{"ok": true, "removed": 9, "kept": 3}`.
+with `exported: false` until their references are gone. When none is kept, it also clears
+`haRetiredIds` (12.2); `haNextId` stays. The next instance to send a catalog takes the place.
+Answer: `{"ok": true, "removed": 9, "kept": 3}`.
 
 An instance refused because another one was stored (`409`, `"reason": "instance"`) learns that
 the place is free from the `ha_bridge` event the forget sends, whose `instance` is `null`; the
