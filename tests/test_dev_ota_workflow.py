@@ -185,7 +185,7 @@ class DevOtaWorkflow(unittest.TestCase):
         (d / "gh").write_text('#!/bin/sh\nwhile [ $# -gt 0 ]; do [ "$1" = --body-file ] && cp "$2" "$OUT"; shift; done\n')
         (d / "gh").chmod(0o755)
         env = {**os.environ, "PATH": f"{d}:{os.environ['PATH']}", "RUNNER_TEMP": str(d), "OUT": str(d / "body.md"),
-               "GH_TOKEN": "x", "REPO": "o/r", "DEV_PR": "367", "DEV_VERSION": "4.0.0.58", "DEV_SHA": "ab12",
+               "GH_TOKEN": "x", "REPO": "o/r", "DEV_PR": "4242", "DEV_VERSION": "4.0.0.58", "DEV_SHA": "ab12",
                "DEV_PLATFORM": platform, "ACTOR": "someone"}
         r = subprocess.run(["bash", "-e", "-c", self.jobs["comment"]["steps"][0]["run"]], env=env,
                            capture_output=True, text=True)
@@ -196,6 +196,8 @@ class DevOtaWorkflow(unittest.TestCase):
         self.assertEqual(rc, 0)
         self.assertIn("Stable releases", v4)
         self.assertNotIn("v4-time64", v4)
+        self.assertIn("pick #4242", v4)
+        self.assertIn("Remotes are updated from the Remotes page afterwards", v4)
         rc, t64 = self.render_comment("v4-time64")
         self.assertEqual(rc, 0)
         # no channel leads back: only a v4 bundle with its kernel and root file system
@@ -205,10 +207,20 @@ class DevOtaWorkflow(unittest.TestCase):
         self.assertIn("never --skip-kernel-check", t64)
         # a Hub already on v4-time64 takes it the usual way; the API way for a transition Hub
         self.assertIn("A Hub already on v4-time64", t64)
-        self.assertIn('{"channel": "pr:367"}', t64)
+        self.assertIn('{"channel": "pr:4242"}', t64)
+        self.assertIn("pick #4242", t64)
+        self.assertIn("This install is the crossing to v4-time64", t64)
         self.assertNotIn("MQTT", t64)
-        # remotes on the stock kernel are refused over RF
-        self.assertIn("tools/install_remote_kernel6.py", t64)
+        # remotes: no remote reports the new kernel yet: the stock kernel first, then one USB
+        # install of this tree's remote_ui, then RF; going back, the Remotes page again
+        remotes = next(line for line in t64.splitlines() if line.startswith("- Remotes:"))
+        self.assertIn("tools/install_remote_kernel6.py", remotes)
+        self.assertIn("remote/deploy_remote.py", remotes)
+        self.assertNotIn("Remotes are updated from the Remotes page afterwards", t64)
+        # the bundle that leads back, and the platform mark an older one leaves
+        self.assertIn("transition release", t64.split("No update channel leads back")[1])
+        self.assertIn("remove /data/harmony/platform", t64)
+        self.assertIn("Then update the remotes from the Remotes page", t64)
         for bad in ("", "v5", "v4;id"):
             self.assertEqual(self.render_comment(bad), (1, None))
 
@@ -286,7 +298,7 @@ class DevOtaWorkflow(unittest.TestCase):
 
 class ToolchainStep(unittest.TestCase):
     """Runs the build job's "Install the Bootlin toolchains a cache did not hold" step as GitHub
-    does (bash -e -o pipefail), with file:// stand-ins for the four tarballs (their pinned SHA-256
+    does (bash -e: the step has no shell:, so GitHub runs "bash -e {0}"), with file:// stand-ins for the four tarballs (their pinned SHA-256
     replaced by the stand-ins'), in a tree whose compile_all.sh is main's (2017.05 only) or the
     v4-time64 one (names 2026.08-1)."""
 
@@ -352,7 +364,7 @@ class ToolchainStep(unittest.TestCase):
             script = script.replace(pinned, self.sha[folder])
         tmp = self.d / "runner_temp"
         tmp.mkdir(exist_ok=True)
-        r = subprocess.run(["bash", "--noprofile", "--norc", "-e", "-o", "pipefail", "-c", script], cwd=tree,
+        r = subprocess.run(["bash", "--noprofile", "--norc", "-e", "-c", script], cwd=tree,
                            env={**os.environ, "RUNNER_TEMP": str(tmp)}, capture_output=True, text=True, timeout=120)
         tc = tree / "build" / "toolchains"
         have = {p.name for p in tc.iterdir()} if tc.is_dir() else set()
@@ -382,11 +394,31 @@ class ToolchainStep(unittest.TestCase):
                             ("cut", self.cut)):
             with self.subTest(name):
                 self.setUp()
+                # both: the ARM one is the last fetch, so no later download hides a temp file left
                 spoil("mips32--uclibc--stable-2026.08-1")
+                spoil("armv5-eabi--uclibc--stable-2026.08-1")
                 r, have, left = self.run_step(new_tree=True)
                 self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-                self.assertIn("::warning::", r.stdout)
-                self.assertEqual(have, self.NEW - {"mips32--uclibc--stable-2026.08-1"})
+                self.assertEqual(r.stdout.count("::warning::"), 2)
+                self.assertEqual(have, {"mips32--uclibc--stable"})
+                self.assertEqual(left, [])
+
+    def test_a_tarball_without_its_folder_is_refused(self):
+        # a good hash, but the tarball unpacks to another folder name: 2017.05 stops, 2026.08-1 warns
+        for folder, new_tree, ok in (("mips32--uclibc--stable", False, False),
+                                     ("armv5-eabi--uclibc--stable-2026.08-1", True, True)):
+            with self.subTest(folder):
+                self.setUp()
+                arch, name, _ = self.NAMES[folder]
+                src = self.d / "other"
+                (src / "renamed" / "bin").mkdir(parents=True)
+                out = self.tarball(folder)
+                subprocess.run(["tar", "-c" + ("j" if name.endswith("bz2") else "J") + "f", str(out), "-C", str(src),
+                                "renamed"], check=True)
+                self.sha[folder] = hashlib.sha256(out.read_bytes()).hexdigest()
+                r, have, left = self.run_step(new_tree=new_tree)
+                self.assertEqual(r.returncode == 0, ok, r.stdout + r.stderr)
+                self.assertNotIn(folder, have)
                 self.assertEqual(left, [])
 
     def test_old_toolchain_failures_stop_the_step(self):

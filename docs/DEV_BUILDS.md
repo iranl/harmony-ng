@@ -49,15 +49,21 @@ its build list does not show it.
   `{"channel": "pr:367"}`, then step 5. That install is the crossing: it replaces the system.
   (Over MQTT the `update_channel` action refuses a development channel unless the Hub logs in to
   the broker.)
-- Remotes (step 6): a `v4-time64` Hub refuses an RF update to a remote that still runs the stock
-  kernel (2.6.37). Switch such a remote to Linux 6.18 over USB first
-  (`tools/install_remote_kernel6.py`); remotes on Linux 6.18 are updated from the **Remotes**
-  page.
+- Remotes (step 6): a `v4-time64` Hub sends its remote image only to a remote whose `remote_ui`
+  reports the Linux 6.18 system (`RF_CAP_TIME64_KERNEL`, new in #367): today no remote does, so
+  each needs USB once. A remote on the stock kernel (2.6.37) first gets Linux 6.18 with
+  `tools/install_remote_kernel6.py`. Then, on Linux 6.18 (also right after that tool, which does
+  not install `remote_ui`), one install with `remote/deploy_remote.py` from the pull request's
+  tree. From then on the **Remotes** page updates it.
 - Going back (instead of step 7): no update channel leads back to `v4`, a `v4-time64` Hub follows
-  the `v4-time64` builds and releases only. Install a `v4` release with its release bundle
-  (`build/deploy_hub.py`) and answer yes when it offers to write the bundle's kernel and root
-  file system. Never use `--skip-kernel-check` there: it would put `v4` programs on the
-  `v4-time64` C library.
+  the `v4-time64` builds and releases only. Install the transition release (or a newer `v4`
+  release) with its release bundle (`build/deploy_hub.py`) and answer yes when it offers to write
+  the bundle's kernel and root file system. Never use `--skip-kernel-check` there: it would put
+  `v4` programs on the `v4-time64` C library. An older bundle (4.0.x) also works, but its
+  `deploy_hub.py` leaves the Hub's platform mark at `v4-time64`: remove
+  `/data/harmony/platform` over SSH afterwards, or the transition release, when it is installed
+  later, starts no Hub service (its `init.sh` compares that mark with the root file system).
+  Then update the remotes from the **Remotes** page (a `v4` Hub sends its image to any remote).
 
 What to expect:
 
@@ -103,7 +109,7 @@ renamed workflow counts from 1 again (the publisher then refuses every build as 
 | Job | Runs | Can |
 |---|---|---|
 | plan | `main`'s `scripts/dev_ota_plan.py` | read the repository; decides the commit, the version (base from `main` and the newest release tag, never the build's own `VERSION`), the channel (the platform is the build's, see below) |
-| build | the commit's `build/ci_build_all.sh` (untrusted code) | read the repository; restore the toolchain caches (`cache-mode: read`: it cannot save one), download (SHA-256 checked) the toolchains no cache holds: Bootlin 2017.05 for MIPS and ARM, and 2026.08-1 when the commit's `compile_all.sh` names it (a failed 2026.08-1 download is a warning: that build then stops in `compile_all.sh`), the build's `compile_all.sh` picks; upload an artifact |
+| build | the commit's `build/ci_build_all.sh` (untrusted code) | read the repository; restore the toolchain caches (`cache-mode: read`: it cannot save one), download (SHA-256 checked) the toolchains no cache holds and the commit's tree uses: Bootlin 2017.05 for MIPS and ARM when its `compile_all.sh` does not name 2026.08-1; when it does, 2026.08-1 for MIPS and ARM plus MIPS 2017.05 (the rescue `hub_util`), no ARM 2017.05 (a failed 2026.08-1 download is a warning: that build then stops in `compile_all.sh`); upload an artifact |
 | publish | `main`'s `scripts/publish_dev_ota.py`, Environment `ota-dev` | sign with the development key and push the branch `ota-dev` |
 | comment | shell | comment on the pull request (version, commit and the published platform, with the steps for that platform) |
 | sweep | `main`'s `scripts/publish_dev_ota.py --sweep-only`, Environment `ota-dev` | only when the nightly is skipped because `main` did not move: remove the builds of closed pull requests and deleted branches (no signing key; pushes only when a folder goes) |
