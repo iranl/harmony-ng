@@ -1,0 +1,391 @@
+/*
+ * The device state's rules (payload/source/device_state.c, docs/API.md section 13) on a fake
+ * clock: the table built from the device list, the bt_link and probe sources, the device_state
+ * event and the save checks. device_state.c is built into this file; the config store, the event
+ * bus and the send path's Hub-address check are stubs. No thread runs.
+ *
+ * Checks, each a rule of section 13:
+ *   13.1  only devices with a source other than assumed are listed; a source the device cannot
+ *         have, a probe without a target and every probe past the 32nd run as assumed, logged
+ *         once; a changed source drops the state; a device that leaves the list is sent once
+ *         in the removed form
+ *   13.2  link up is on; a host close is off only after 10 s down (a quick reopen stays on); an
+ *         attempt that times out is off at once; a close by the Hub, no attempt or no
+ *         hub_btstack is unknown and not available; another failure changes nothing
+ *   13.3  one success is on, two failures in a row are off, available after any probe; a result
+ *         for a target changed meanwhile is dropped; a changed target drops the state; a name
+ *         that points at the Hub is not probed; a failed lookup keeps the last address
+ *   13.5  entries whole (display fields only for ha and plugin), since null before the clock is
+ *         set, age from the last value, at most one event per device per second (merged)
+ *   save  400 reasons name the field; a 33rd probe is refused, an existing one is not
+ *
+ * Build: see tests/suite.d/18-device-state.sh
+ */
+#define TEST_DEVICE_STATE 1
+#include "../payload/source/device_state.c"
+
+int g_log_level = LOG_LVL_DEFAULT;
+
+/* ---- stubs of the rest of the Hub ---- */
+static cJSON *s_root;
+const cJSON *config_store_devices_acquire(cfg_snap_t **snap) {
+    (void)snap;
+    return s_root;
+}
+void config_store_release(cfg_snap_t **snap) { (void)snap; }
+void config_store_set_devices_listener(void (*fn)(void)) { (void)fn; }
+static int s_events;
+void hub_events_emit(hub_event_type_t type, cJSON *payload) {
+    (void)type;
+    s_events++;
+    cJSON_Delete(payload);
+}
+int net_ipv4_on_hub(uint32_t addr_be, int port) {
+    (void)port;
+    uint32_t a = ntohl(addr_be);
+    return (a >> 24) == 127 || a == 0;
+}
+/* the sanitizer asks which types belong to a plugin: none here */
+int plugin_mgr_device_plugin_id(const cJSON *dev, char *out, size_t out_len) {
+    (void)dev;
+    if (out && out_len) out[0] = '\0';
+    return 0;
+}
+int plugin_mgr_is_safe_id(const char *id) { return id && id[0]; }
+
+static int s_fail;
+#define CHECK(cond, ...) do { if (!(cond)) { printf("[-] FAIL: " __VA_ARGS__); printf("\n"); s_fail = 1; } \
+                              else { printf("  ok  " __VA_ARGS__); printf("\n"); } } while (0)
+
+#define WALL 1764770000L /* a set Hub clock */
+
+static void load(const char *json, long long now) {
+    cJSON_Delete(s_root);
+    s_root = cJSON_Parse(json);
+    if (!s_root) {
+        printf("bad test JSON: %s\n", json);
+        exit(2);
+    }
+    pthread_mutex_lock(&g_lock);
+    ds_reload_locked(s_root, now);
+    pthread_mutex_unlock(&g_lock);
+}
+
+static ds_entry_t *ent(const char *id) { return find_entry(id); }
+
+/* The next event's payload as text ("" when none is due), and the entry of id in it */
+static char s_ev[8192];
+static const char *take(long long now, time_t wall) {
+    cJSON *p = ds_take_event_locked(now, wall);
+    s_ev[0] = '\0';
+    if (p) {
+        char *t = cJSON_PrintUnformatted(p);
+        snprintf(s_ev, sizeof(s_ev), "%s", t ? t : "");
+        free(t);
+        cJSON_Delete(p);
+    }
+    return s_ev;
+}
+
+static cJSON *one(const char *id, long long now, time_t wall) {
+    cJSON *arr = ds_entries_locked(id, now, wall);
+    cJSON *o = cJSON_DetachItemFromArray(arr, 0);
+    cJSON_Delete(arr);
+    return o;
+}
+
+static int has_log(const char *needle) { return strstr(g_logbuf, needle) != NULL; }
+static void clear_log(void) {
+    g_loglen = 0;
+    g_logbuf[0] = '\0';
+}
+
+/* hub_btstack's status file with one host */
+static cJSON *bt_file(const char *addr, int connected, const char *end, long long link_ms) {
+    char buf[512];
+    snprintf(buf, sizeof(buf), "{\"pid\": 1, \"hosts\": [{\"addr\": \"%s\", \"connected\": %s, \"link_end\": %s%s%s, "
+             "\"link_ms\": %lld}]}", addr, connected ? "true" : "false", end ? "\"" : "", end ? end : "null",
+             end ? "\"" : "", link_ms);
+    return cJSON_Parse(buf);
+}
+
+static void bt(const char *addr, int connected, const char *end, long long link_ms, int alive, long long now) {
+    cJSON *b = bt_file(addr, connected, end, link_ms);
+    ds_bt_locked(b, alive, now);
+    cJSON_Delete(b);
+}
+
+static void test_table(void) {
+    printf("[-] 13.1 the table\n");
+    clear_log();
+    load("{\"devices\": ["
+         "{\"id\": \"1\", \"type\": \"Television\"},"
+         "{\"id\": \"2\", \"type\": \"BT\", \"bdaddr\": \"48:B0:2D:04:6F:6E\", \"stateSource\": \"bt_link\"},"
+         "{\"id\": \"3\", \"type\": \"IR\", \"stateSource\": \"probe\", \"stateProbe\": {\"host\": \"192.0.2.10\", \"port\": 8009}},"
+         "{\"id\": \"4\", \"type\": \"HTTP\", \"netHost\": \"tv.lan\", \"netPort\": 8080, \"stateSource\": \"probe\"},"
+         "{\"id\": \"5\", \"type\": \"IR\", \"stateSource\": \"ha\"},"
+         "{\"id\": \"6\", \"type\": \"IR\", \"stateSource\": \"bt_link\"},"
+         "{\"id\": \"7\", \"type\": \"IR\", \"stateSource\": \"plugin\"},"
+         "{\"id\": \"8\", \"type\": \"IR\", \"stateSource\": \"probe\"},"
+         "{\"id\": \"9\", \"type\": \"IR\", \"plugin\": \"roku\", \"stateSource\": \"plugin\"},"
+         "{\"id\": \"10\", \"type\": \"Combined\", \"transports\": [\"ir\", \"tcp\", \"http\"],"
+         "  \"tcp\": {\"netHost\": \"192.0.2.20\", \"netPort\": 23}, \"http\": {\"netHost\": \"192.0.2.20\", \"netPort\": 80},"
+         "  \"stateSource\": \"probe\"},"
+         "{\"id\": \"11\", \"type\": \"IR\", \"stateSource\": \"nonsense\"}"
+         "]}", 1000);
+    CHECK(g_n == 6, "six devices have a usable source (%d)", g_n);
+    CHECK(!ent("1") && !ent("6") && !ent("7") && !ent("8") && !ent("11"), "no source, or one the device cannot have: not listed");
+    CHECK(ent("2") && ent("2")->source == STATE_SRC_BT_LINK && strcmp(ent("2")->bdaddr, "48:B0:2D:04:6F:6E") == 0, "bt_link with its bdaddr");
+    CHECK(ent("4") && ent("4")->probe.port == 8080 && strcmp(ent("4")->probe.host, "tv.lan") == 0 && !ent("4")->probe.http,
+          "an HTTP device without stateProbe probes netHost:netPort with TCP");
+    CHECK(ent("10") && ent("10")->probe.port == 23 && strcmp(ent("10")->probe.host, "192.0.2.20") == 0,
+          "a combined device probes its first http or tcp transport (tcp here)");
+    CHECK(has_log("device 6 runs as assumed: stateSource: bt_link needs the device's bdaddr") &&
+          has_log("device 7 runs as assumed: stateSource: plugin needs the device's plugin") &&
+          has_log("device 8 runs as assumed: stateProbe: a probe needs a target") &&
+          has_log("device 11 runs as assumed: stateSource: not bt_link"), "each fallback is logged with its reason");
+    CHECK(ent("2")->power == DS_P_UNKNOWN && !ent("2")->available, "a new entry is unknown and not available");
+    clear_log();
+    char *again = cJSON_PrintUnformatted(s_root);
+    load(again, 1200); /* the same list again */
+    free(again);
+    CHECK(g_loglen == 0, "the same fallbacks are not logged again at the next rebuild");
+
+    printf("[-] 13.1 at most 32 probes\n");
+    char big[16384];
+    size_t len = (size_t)snprintf(big, sizeof(big), "{\"devices\": [");
+    for (int i = 1; i <= 33; i++) {
+        len += (size_t)snprintf(big + len, sizeof(big) - len, "%s{\"id\": \"p%d\", \"stateSource\": \"probe\", "
+                                "\"stateProbe\": {\"host\": \"192.0.2.%d\", \"port\": 80}}", i > 1 ? "," : "", i, i);
+    }
+    snprintf(big + len, sizeof(big) - len, "]}");
+    clear_log();
+    load(big, 2000);
+    CHECK(g_n == 32 && ent("p32") && !ent("p33"), "the 33rd probe device (in file order) runs as assumed");
+    CHECK(has_log("device p33 runs as assumed: at most 32 devices can have a probe"), "and is logged");
+}
+
+static void test_source_change_and_removed(void) {
+    printf("[-] 13.1 / 13.5 a changed source drops the state; removed form\n");
+    load("{\"devices\": [{\"id\": \"3\", \"stateSource\": \"probe\", \"stateProbe\": {\"host\": \"192.0.2.10\", \"port\": 8009}},"
+         "{\"id\": \"4\", \"stateSource\": \"probe\", \"stateProbe\": {\"host\": \"192.0.2.11\", \"port\": 80}},"
+         "{\"id\": \"5\", \"stateSource\": \"ha\"}]}", 10000);
+    take(10000, WALL);
+    ds_probe_result_locked(ent("3")->gen, 1, 11000);
+    ds_probe_result_locked(ent("4")->gen, 1, 11000);
+    CHECK(ent("3")->power == DS_P_ON, "probe 3 is on");
+    unsigned gen4 = ent("4")->gen;
+    load("{\"devices\": [{\"id\": \"3\", \"stateSource\": \"probe\", \"stateProbe\": {\"host\": \"192.0.2.10\", \"port\": 8009}},"
+         "{\"id\": \"4\", \"stateSource\": \"probe\", \"stateProbe\": {\"host\": \"192.0.2.99\", \"port\": 80}},"
+         "{\"id\": \"5\", \"stateSource\": \"probe\", \"stateProbe\": {\"host\": \"192.0.2.12\", \"port\": 80}}]}", 12000);
+    CHECK(ent("3")->power == DS_P_ON, "the same source and target keeps the state");
+    CHECK(ent("4")->power == DS_P_UNKNOWN && ent("4")->gen != gen4, "a changed probe target drops the state");
+    CHECK(ent("5")->source == STATE_SRC_PROBE && ent("5")->power == DS_P_UNKNOWN, "a changed source drops the state");
+    ds_probe_result_locked(gen4, 1, 12500);
+    CHECK(ent("4")->power == DS_P_UNKNOWN, "a result for the old target is dropped");
+    take(13000, WALL);
+    load("{\"devices\": [{\"id\": \"3\", \"stateSource\": \"assumed\"}]}", 14000);
+    const char *ev = take(14000, WALL);
+    CHECK(strstr(ev, "{\"device\":\"3\",\"removed\":true}") && strstr(ev, "{\"device\":\"4\",\"removed\":true}") &&
+          strstr(ev, "{\"device\":\"5\",\"removed\":true}"), "back to assumed or deleted: the removed form, once (%s)", ev);
+    CHECK(take(16000, WALL)[0] == '\0', "and not again");
+    load("{\"devices\": [{\"id\": \"5\", \"stateSource\": \"ha\"}]}", 17000);
+    load("{\"devices\": []}", 17100);
+    load("{\"devices\": [{\"id\": \"5\", \"stateSource\": \"ha\"}]}", 17200);
+    ev = take(17300, WALL);
+    CHECK(!strstr(ev, "removed") && strstr(ev, "\"device\":\"5\""), "removed then back before the event: only its entry (%s)", ev);
+}
+
+static void test_bt_link(void) {
+    printf("[-] 13.2 bt_link\n");
+    const char *A = "48:B0:2D:04:6F:6E";
+    load("{\"devices\": [{\"id\": \"2\", \"type\": \"BT\", \"bdaddr\": \"48:b0:2d:04:6f:6e\", \"stateSource\": \"bt_link\"}]}", 100000);
+    bt(A, 0, NULL, 0, 1, 100000);
+    CHECK(ent("2")->power == DS_P_UNKNOWN && !ent("2")->available && ent("2")->value_ms == 0, "no attempt since the start: unknown, not available");
+    bt(A, 1, NULL, 100500, 1, 101000);
+    CHECK(ent("2")->power == DS_P_ON && ent("2")->available && ent("2")->value_ms == 100500, "link up: on (address case ignored), age from the link event");
+    bt(A, 0, "host", 102000, 1, 102100);
+    CHECK(ent("2")->power == DS_P_ON, "closed by the host: still on right after");
+    pthread_mutex_lock(&g_lock);
+    ds_tick_locked(111900);
+    pthread_mutex_unlock(&g_lock);
+    CHECK(ent("2")->power == DS_P_ON, "still on 9.9 s later");
+    bt(A, 1, NULL, 105000, 1, 105100);
+    pthread_mutex_lock(&g_lock);
+    ds_tick_locked(113000);
+    pthread_mutex_unlock(&g_lock);
+    CHECK(ent("2")->power == DS_P_ON, "opened again within 10 s: stays on");
+    bt(A, 0, "host", 120000, 1, 120000);
+    pthread_mutex_lock(&g_lock);
+    ds_tick_locked(130000);
+    pthread_mutex_unlock(&g_lock);
+    CHECK(ent("2")->power == DS_P_OFF && ent("2")->available, "down 10 s after the host closed it: off, available");
+    bt(A, 1, NULL, 131000, 1, 131000);
+    bt(A, 0, "host", 140000, 1, 155000);
+    CHECK(ent("2")->power == DS_P_OFF, "a host close read late (over 10 s ago): off at once");
+    bt(A, 1, NULL, 160000, 1, 160000);
+    bt(A, 0, "timeout", 161000, 1, 161000);
+    CHECK(ent("2")->power == DS_P_OFF && ent("2")->available, "the Hub's attempt timed out: off at once");
+    bt(A, 1, NULL, 162000, 1, 162000);
+    bt(A, 0, "hub", 163000, 1, 163000);
+    CHECK(ent("2")->power == DS_P_UNKNOWN && !ent("2")->available, "closed by the Hub itself: unknown, not available");
+    bt(A, 1, NULL, 164000, 1, 164000);
+    bt(A, 0, "host", 165000, 1, 165000);
+    bt(A, 0, "failed", 166000, 1, 166000);
+    CHECK(ent("2")->power == DS_P_ON, "a refused attempt says nothing about power");
+    pthread_mutex_lock(&g_lock);
+    ds_tick_locked(175000);
+    pthread_mutex_unlock(&g_lock);
+    CHECK(ent("2")->power == DS_P_OFF, "and the host close before it still ends in off after 10 s");
+    bt(A, 1, NULL, 176000, 0, 176000);
+    CHECK(ent("2")->power == DS_P_UNKNOWN && !ent("2")->available, "hub_btstack not running: unknown");
+    bt("00:11:22:33:44:55", 1, NULL, 177000, 1, 177000);
+    CHECK(ent("2")->power == DS_P_UNKNOWN, "a host hub_btstack does not know: unknown");
+}
+
+static void test_probe(void) {
+    printf("[-] 13.3 probe results and lookups\n");
+    load("{\"devices\": [{\"id\": \"3\", \"stateSource\": \"probe\", \"stateProbe\": {\"url\": \"http://tv.lan:8080/status\"}}]}", 200000);
+    ds_entry_t *e = ent("3");
+    CHECK(e && e->probe.http && e->probe.port == 8080 && strcmp(e->probe.path, "/status") == 0, "an url: HTTP, its port and path");
+    unsigned g = e->gen;
+    ds_resolve_result_locked(g, -1, 0, 200000, 500000);
+    CHECK(!e->addr_ok && e->power == DS_P_UNKNOWN && !e->available, "a name that does not resolve: unknown");
+    ds_resolve_result_locked(g, 0, htonl(0xC000020A), 200100, 500100);
+    CHECK(e->addr_ok, "resolved");
+    ds_probe_result_locked(g, 0, 201000);
+    CHECK(e->power == DS_P_UNKNOWN && e->available, "one failure from unknown: available, power still unknown");
+    ds_probe_result_locked(g, 0, 211000);
+    CHECK(e->power == DS_P_OFF && e->available, "two failures in a row: off");
+    ds_probe_result_locked(g, 1, 221000);
+    CHECK(e->power == DS_P_ON, "one success: on");
+    ds_probe_result_locked(g, 0, 231000);
+    CHECK(e->power == DS_P_ON, "one failure after on: still on");
+    ds_probe_result_locked(g, 1, 241000);
+    ds_probe_result_locked(g, 0, 251000);
+    ds_probe_result_locked(g, 1, 261000);
+    ds_probe_result_locked(g, 0, 271000);
+    CHECK(e->power == DS_P_ON, "failures not in a row never give off");
+    ds_resolve_result_locked(g, -1, 0, 280000, 580000);
+    CHECK(e->addr_ok && e->addr == htonl(0xC000020A), "a failed lookup keeps the last address");
+    clear_log();
+    ds_resolve_result_locked(g, -2, 0, 290000, 590000);
+    CHECK(!e->addr_ok && e->power == DS_P_UNKNOWN && !e->available && has_log("is the Hub itself"),
+          "a name that now points at the Hub: not probed, unknown, logged");
+}
+
+static void test_entries_and_events(void) {
+    printf("[-] 13.5 entries and events\n");
+    load("{\"devices\": [{\"id\": \"3\", \"stateSource\": \"probe\", \"stateProbe\": {\"host\": \"192.0.2.10\", \"port\": 8009}},"
+         "{\"id\": \"5\", \"stateSource\": \"ha\"}, {\"id\": \"9\", \"plugin\": \"roku\", \"stateSource\": \"plugin\"}]}", 300000);
+    const char *ev = take(300000, WALL);
+    CHECK(strstr(ev, "\"device\":\"3\"") && strstr(ev, "\"device\":\"5\"") && strstr(ev, "\"device\":\"9\""),
+          "new entries go out in the next event");
+    cJSON *o = one("3", 300000, (time_t)1000);
+    CHECK(cJSON_IsNull(cJSON_GetObjectItem(o, "since")) && cJSON_IsNull(cJSON_GetObjectItem(o, "age")) &&
+          cJSON_IsNull(cJSON_GetObjectItem(o, "input")) && !cJSON_GetObjectItem(o, "volume") &&
+          strcmp(cJSON_GetObjectItem(o, "power")->valuestring, "unknown") == 0 &&
+          strcmp(cJSON_GetObjectItem(o, "source")->valuestring, "probe") == 0,
+          "probe entry: since null before the clock is set, age null before a value, no display fields");
+    cJSON_Delete(o);
+    o = one("5", 300000, WALL);
+    CHECK(cJSON_IsNull(cJSON_GetObjectItem(o, "volume")) && cJSON_IsNull(cJSON_GetObjectItem(o, "muted")) &&
+          cJSON_IsNull(cJSON_GetObjectItem(o, "playing")) && cJSON_IsNull(cJSON_GetObjectItem(o, "app")) &&
+          cJSON_IsNull(cJSON_GetObjectItem(o, "level")) && cJSON_GetNumberValue(cJSON_GetObjectItem(o, "since")) == WALL,
+          "ha entry: the five display fields as null; since in Hub clock seconds");
+    cJSON_Delete(o);
+    unsigned g = ent("3")->gen;
+    ds_probe_result_locked(g, 1, 300500);
+    ev = take(300500, WALL);
+    CHECK(ev[0] == '\0', "a change within a second of the last event waits");
+    ds_probe_result_locked(g, 0, 300600);
+    ds_probe_result_locked(g, 0, 300700);
+    ev = take(301000, WALL);
+    CHECK(strstr(ev, "\"device\":\"3\"") && strstr(ev, "\"power\":\"off\"") && !strstr(ev, "\"device\":\"5\""),
+          "changes in between are merged: one event with the latest, only that device (%s)", ev);
+    CHECK(take(301100, WALL)[0] == '\0', "nothing more");
+    ds_probe_result_locked(g, 0, 305000);
+    CHECK(take(306100, WALL)[0] == '\0', "a probe that changes only age sends nothing");
+    o = one("3", 310000, WALL);
+    CHECK(cJSON_GetNumberValue(cJSON_GetObjectItem(o, "age")) == 5 &&
+          cJSON_GetNumberValue(cJSON_GetObjectItem(o, "since")) == WALL - 9,
+          "age counts from the last probe, since from the last change");
+    cJSON_Delete(o);
+    cJSON *arr = ds_entries_locked("nope", 310000, WALL);
+    CHECK(cJSON_GetArraySize(arr) == 0, "a device without an entry: an empty list");
+    cJSON_Delete(arr);
+}
+
+static void test_save_checks(void) {
+    printf("[-] save checks\n");
+    char err[160];
+    cJSON *devs = cJSON_Parse("[{\"id\": \"1\", \"type\": \"IR\", \"stateSource\": \"bt_link\"}]");
+    CHECK(device_state_check_save(cJSON_GetArrayItem(devs, 0), devs, "", err, sizeof(err)) == -1 &&
+          strncmp(err, "stateSource:", 12) == 0, "bt_link without bdaddr: refused, naming stateSource (%s)", err);
+    cJSON_Delete(devs);
+    devs = cJSON_Parse("[{\"id\": \"1\", \"type\": \"IR\", \"stateSource\": \"probe\", \"stateProbe\": {\"url\": \"https://tv/\"}}]");
+    CHECK(device_state_check_save(cJSON_GetArrayItem(devs, 0), devs, "", err, sizeof(err)) == -1 &&
+          strncmp(err, "stateProbe:", 11) == 0, "an https url: refused, naming stateProbe (%s)", err);
+    cJSON_Delete(devs);
+    static const char *const bad[] = {
+        "{\"host\": \"localhost\", \"port\": 80}", "{\"host\": \"127.0.0.5\", \"port\": 80}",
+        "{\"host\": \"tv\", \"port\": 0}", "{\"host\": \"tv\", \"port\": 65536}", "{\"url\": \"http://tv/a b\"}",
+        "{\"url\": \"http://user@tv/\"}", "{\"url\": \"http://tv:99999/\"}", "{\"url\": \"http://[::1]/\"}",
+        "{\"host\": \"-tv\", \"port\": 80}", "\"tv\"", NULL
+    };
+    for (int i = 0; bad[i]; i++) {
+        char js[256];
+        snprintf(js, sizeof(js), "[{\"id\": \"1\", \"stateSource\": \"probe\", \"stateProbe\": %s}]", bad[i]);
+        devs = cJSON_Parse(js);
+        int rc = device_state_check_save(cJSON_GetArrayItem(devs, 0), devs, "", err, sizeof(err));
+        CHECK(rc == -1 && strncmp(err, "stateProbe:", 11) == 0, "stateProbe %s refused (%s)", bad[i], err);
+        cJSON_Delete(devs);
+    }
+    char big[16384];
+    size_t len = (size_t)snprintf(big, sizeof(big), "[");
+    for (int i = 1; i <= 33; i++) {
+        len += (size_t)snprintf(big + len, sizeof(big) - len, "%s{\"id\": \"%d\", \"stateSource\": \"probe\", "
+                                "\"stateProbe\": {\"host\": \"192.0.2.%d\", \"port\": 80}}", i > 1 ? "," : "", i, i);
+    }
+    snprintf(big + len, sizeof(big) - len, "]");
+    devs = cJSON_Parse(big);
+    CHECK(device_state_check_save(cJSON_GetArrayItem(devs, 32), devs, NULL, err, sizeof(err)) == -1 &&
+          strcmp(err, "at most 32 devices can have a probe") == 0, "the 33rd probe is refused (%s)", err);
+    CHECK(device_state_check_save(cJSON_GetArrayItem(devs, 32), devs, "probe", err, sizeof(err)) == 0,
+          "a device that already had its probe is not refused for the count");
+    cJSON_Delete(cJSON_DetachItemFromArray(devs, 32));
+    CHECK(device_state_check_save(cJSON_GetArrayItem(devs, 31), devs, NULL, err, sizeof(err)) == 0, "the 32nd is fine");
+    cJSON_Delete(devs);
+    devs = cJSON_Parse("[{\"id\": \"1\", \"type\": \"TCP\", \"netHost\": \"192.0.2.9\", \"netPort\": 23, \"stateSource\": \"probe\"}]");
+    CHECK(device_state_check_save(cJSON_GetArrayItem(devs, 0), devs, NULL, err, sizeof(err)) == 0, "a TCP device probes its own address");
+    cJSON_Delete(devs);
+    {
+        /* the default target of a Combined device: its first http or tcp transport; HTTP without
+         * netPort is 80, or 443 with TLS */
+        state_probe_t t;
+        cJSON *d = cJSON_Parse("{\"id\": \"4\", \"type\": \"Combined\", \"transports\": [\"ir\", \"http\", \"tcp\"],"
+                               " \"http\": {\"netHost\": \"192.0.2.7\", \"netTls\": true},"
+                               " \"tcp\": {\"netHost\": \"192.0.2.8\", \"netPort\": 23}, \"stateSource\": \"probe\"}");
+        int src = device_state_source(d, &t, err, sizeof(err));
+        CHECK(src == STATE_SRC_PROBE && strcmp(t.host, "192.0.2.7") == 0 && t.port == 443 && !t.http,
+              "a Combined device probes its first http transport, port 443 with TLS (%d %s:%d %s)", src, t.host, t.port, err);
+        cJSON_Delete(d);
+        d = cJSON_Parse("{\"id\": \"5\", \"type\": \"HTTP\", \"netHost\": \"192.0.2.9\", \"stateSource\": \"probe\"}");
+        src = device_state_source(d, &t, err, sizeof(err));
+        CHECK(src == STATE_SRC_PROBE && t.port == 80, "an HTTP device without netPort probes port 80 (%d)", t.port);
+        cJSON_Delete(d);
+    }
+}
+
+int main(void) {
+    test_table();
+    test_source_change_and_removed();
+    test_bt_link();
+    test_probe();
+    test_entries_and_events();
+    test_save_checks();
+    cJSON_Delete(s_root);
+    if (s_fail) return 1;
+    printf("[+] test_device_state: table, bt_link, probe, events and save checks\n");
+    return 0;
+}
