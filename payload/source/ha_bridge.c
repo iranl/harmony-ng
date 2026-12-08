@@ -16,6 +16,11 @@
 #define ROLE_ADMIN_VALUE 2 /* enum http_role ROLE_ADMIN (http_auth.h), not included: tests link this file alone */
 
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
+/* HA_BRIDGE_STATE_FILE is written under this one, never under g_lock: the main loop takes g_lock
+ * and must not wait for the flash (12.1) */
+static pthread_mutex_t g_save_lock = PTHREAD_MUTEX_INITIALIZER;
+static unsigned long g_state_seq;   /* under g_lock: the version of the state last built */
+static unsigned long g_written_seq; /* under g_save_lock: the version last written */
 static ha_bridge_hooks_t g_h;
 static char g_path[256] = HA_BRIDGE_STATE_FILE;
 
@@ -31,7 +36,7 @@ static cJSON *g_retired;    /* haRetiredIds */
 static int g_bridge_fd = -1;
 static unsigned int g_bridge_gen;
 static long g_since;        /* when the bridge connected (wall clock) */
-static int g_applying;      /* under g_lock */
+static int g_applying;      /* set and cleared under g_lock, read atomically (the write gate) */
 static int g_have_last_change;
 static double g_last_change; /* monotonic seconds of the last catalog that changed something */
 static double (*g_clock)(void);
@@ -44,6 +49,9 @@ typedef struct out {
     struct out *next;
 } out_t;
 static out_t *g_out_head, *g_out_tail;
+
+/* ids of HomeAssistant devices removed whose remote-map pages are still to drop (under g_lock) */
+static cJSON *g_drop_ids;
 
 static double mono_now(void) {
     if (g_clock) return g_clock();
@@ -97,10 +105,11 @@ static void state_clear(void) {
     g_retired = cJSON_CreateArray();
 }
 
-/* call with g_lock held; 0 when written */
-static int state_save(void) {
+/* call with g_lock held: the stored state as text (to write with state_write once g_lock is
+ * released), and its version in *seq */
+static char *state_text(unsigned long *seq) {
     cJSON *o = cJSON_CreateObject();
-    if (!o) return -1;
+    if (!o) return NULL;
     if (g_have_instance) {
         cJSON_AddStringToObject(o, "instance", g_instance);
         cJSON_AddStringToObject(o, "name", g_name);
@@ -111,13 +120,54 @@ static int state_save(void) {
     if (g_left) cJSON_AddNumberToObject(o, "left", (double)g_left);
     else cJSON_AddNullToObject(o, "left");
     cJSON_AddNumberToObject(o, "haNextId", (double)g_next_id);
-    cJSON_AddItemToObject(o, "haRetiredIds", cJSON_Duplicate(g_retired ? g_retired : cJSON_CreateArray(), 1));
+    cJSON_AddItemToObject(o, "haRetiredIds", g_retired ? cJSON_Duplicate(g_retired, 1) : cJSON_CreateArray());
     char *txt = cJSON_Print(o);
     cJSON_Delete(o);
-    int rc = txt ? atomic_file_write_str(g_path, txt) : -1;
+    *seq = ++g_state_seq;
+    return txt;
+}
+
+/* call WITHOUT g_lock: writes (and frees) a text from state_text, unless a newer one was written
+ * already. 0 when written or superseded. */
+static int state_write(char *txt, unsigned long seq) {
+    if (!txt) return -1;
+    pthread_mutex_lock(&g_save_lock);
+    int rc = 0;
+    if (seq > g_written_seq) {
+        char path[sizeof(g_path)];
+        pthread_mutex_lock(&g_lock);
+        snprintf(path, sizeof(path), "%s", g_path);
+        pthread_mutex_unlock(&g_lock);
+        rc = atomic_file_write_str(path, txt);
+        if (rc == 0) g_written_seq = seq;
+        else printf("[-] HA bridge: could not write %s\n", path);
+    }
+    pthread_mutex_unlock(&g_save_lock);
     free(txt);
-    if (rc != 0) printf("[-] HA bridge: could not write %s\n", g_path);
     return rc;
+}
+
+/* call with g_lock held: remember the removed devices of ids->removed for ha_bridge_drop_pages */
+static void queue_drops(const cJSON *removed) {
+    const cJSON *e;
+    cJSON_ArrayForEach(e, removed) {
+        if (!cJSON_IsString(e)) continue;
+        if (!g_drop_ids) g_drop_ids = cJSON_CreateArray();
+        if (g_drop_ids) cJSON_AddItemToArray(g_drop_ids, cJSON_CreateString(e->valuestring));
+    }
+}
+
+void ha_bridge_drop_pages(void) {
+    pthread_mutex_lock(&g_lock);
+    cJSON *ids = g_drop_ids;
+    g_drop_ids = NULL;
+    void (*drop)(const char *) = g_h.drop_page;
+    pthread_mutex_unlock(&g_lock);
+    const cJSON *e;
+    cJSON_ArrayForEach(e, ids) {
+        if (drop && cJSON_IsString(e)) drop(e->valuestring);
+    }
+    cJSON_Delete(ids);
 }
 
 int ha_bridge_init(void) {
@@ -161,8 +211,10 @@ void ha_bridge_reset(void) {
     g_bridge_fd = -1;
     g_bridge_gen = 0;
     g_since = 0;
-    g_applying = 0;
+    __atomic_store_n(&g_applying, 0, __ATOMIC_RELEASE);
     g_have_last_change = 0;
+    cJSON_Delete(g_drop_ids);
+    g_drop_ids = NULL;
     while (g_out_head) {
         out_t *o = g_out_head;
         g_out_head = o->next;
@@ -181,20 +233,28 @@ int ha_bridge_id_retired(const char *id) {
     return r;
 }
 
+cJSON *ha_bridge_retired_copy(void) {
+    pthread_mutex_lock(&g_lock);
+    cJSON *r = g_retired ? cJSON_Duplicate(g_retired, 1) : cJSON_CreateArray();
+    pthread_mutex_unlock(&g_lock);
+    return r;
+}
+
 void ha_bridge_retire_id(const char *id) {
+    char *st = NULL;
+    unsigned long seq = 0;
     pthread_mutex_lock(&g_lock);
     if (!ha_id_retired(g_retired, id)) {
         ha_retire_id(g_retired, id);
-        state_save();
+        st = state_text(&seq);
     }
     pthread_mutex_unlock(&g_lock);
+    if (st) state_write(st, seq);
 }
 
 int ha_bridge_applying(void) {
-    pthread_mutex_lock(&g_lock);
-    int r = g_applying;
-    pthread_mutex_unlock(&g_lock);
-    return r;
+    /* no lock: every writer's lock_for_write asks, on the main loop too */
+    return __atomic_load_n(&g_applying, __ATOMIC_ACQUIRE);
 }
 
 int ha_bridge_is_bridge(int fd, unsigned int gen) {
@@ -309,14 +369,15 @@ static cJSON *apply_catalog(const cJSON *req, int fd, unsigned int gen) {
     const char *inst = cJSON_GetObjectItemCaseSensitive(req, "instance")->valuestring;
     const char *name = cJSON_GetObjectItemCaseSensitive(req, "name")->valuestring;
 
-    /* the config store's lock from reading devices.json to writing it (12.1): a writer that has
-     * it now makes this thread wait; writers that come later are refused (the gate) */
+    /* A writer that holds the config store's lock now makes this thread wait for its save; the
+     * writers that come later are refused (the gate, set before this thread started), so the
+     * copy stays the stored tree while this thread works on it without the lock: the readers on
+     * the main loop never wait for a catalog (12.1). The lock is taken again only to publish
+     * (save_devices_gated). */
     if (g_h.lock) g_h.lock();
     cJSON *root = g_h.devices_copy ? g_h.devices_copy() : NULL;
-    if (!root) {
-        if (g_h.unlock) g_h.unlock();
-        return refusal(req, 500, NULL, "devices.json could not be read");
-    }
+    if (g_h.unlock) g_h.unlock();
+    if (!root) return refusal(req, 500, NULL, "devices.json could not be read");
     int n_ha = 0;
     ha_counts(root, &n_ha, NULL);
 
@@ -325,10 +386,9 @@ static cJSON *apply_catalog(const cJSON *req, int fd, unsigned int gen) {
         cJSON *r = refusal_instance(req);
         pthread_mutex_unlock(&g_lock);
         cJSON_Delete(root);
-        if (g_h.unlock) g_h.unlock();
         return r;
     }
-    ha_ids_t ids = {g_next_id, cJSON_Duplicate(g_retired, 1)};
+    ha_ids_t ids = {g_next_id, cJSON_Duplicate(g_retired, 1), cJSON_CreateArray()};
     int name_changed = !g_have_instance || strcmp(g_instance, inst) != 0 || strcmp(g_name, name) != 0;
     pthread_mutex_unlock(&g_lock);
 
@@ -381,7 +441,14 @@ static cJSON *apply_catalog(const cJSON *req, int fd, unsigned int gen) {
         goto done;
     }
     if (res.changed) {
-        int src = g_h.save_devices ? g_h.save_devices(root) : -1;
+        int src = -1;
+        if (g_h.save_devices_gated) {
+            src = g_h.save_devices_gated(root);
+        } else if (g_h.save_devices) {
+            if (g_h.lock) g_h.lock();
+            src = g_h.save_devices(root);
+            if (g_h.unlock) g_h.unlock();
+        }
         if (src == 0) {
             root = NULL; /* the store took it */
         } else {
@@ -406,7 +473,9 @@ static cJSON *apply_catalog(const cJSON *req, int fd, unsigned int gen) {
     cJSON_Delete(g_retired);
     g_retired = ids.retired;
     ids.retired = NULL;
-    if (state_changed) state_save();
+    unsigned long seq = 0;
+    char *st = state_changed ? state_text(&seq) : NULL;
+    queue_drops(ids.removed);
 
     /* this connection takes the place (12.1); the old one is closed */
     int became = 0;
@@ -419,6 +488,8 @@ static cJSON *apply_catalog(const cJSON *req, int fd, unsigned int gen) {
         became = 1;
     }
     pthread_mutex_unlock(&g_lock);
+    if (st) state_write(st, seq);
+    ha_bridge_drop_pages();
     if (became) {
         if (g_h.ping_every) g_h.ping_every(fd, gen, HA_BRIDGE_PING_S);
         printf("[*] HA bridge: %s (instance %s) connected\n", name, inst);
@@ -432,19 +503,12 @@ static cJSON *apply_catalog(const cJSON *req, int fd, unsigned int gen) {
     cJSON_AddItemToObject(ack, "devices", res.devices);
     cJSON_AddItemToObject(ack, "keptNames", res.kept_names);
     res.devices = res.kept_names = NULL;
-    if (became || any_change) {
-        if (g_h.unlock) g_h.unlock(); /* the counts read the store again */
-        emit_status(NULL);
-        cJSON_Delete(root);
-        cJSON_Delete(ids.retired);
-        ha_merge_result_free(&res);
-        return ack;
-    }
+    if (became || any_change) emit_status(NULL);
 done:
     cJSON_Delete(root);
     cJSON_Delete(ids.retired);
+    cJSON_Delete(ids.removed);
     ha_merge_result_free(&res);
-    if (g_h.unlock) g_h.unlock();
     return ack;
 }
 
@@ -455,7 +519,7 @@ static void *catalog_thread(void *arg) {
     cJSON_Delete(ack);
     pthread_mutex_lock(&g_lock);
     if (txt) queue_out(job->fd, job->gen, txt);
-    g_applying = 0;
+    __atomic_store_n(&g_applying, 0, __ATOMIC_RELEASE);
     pthread_mutex_unlock(&g_lock);
     cJSON_Delete(job->req);
     free(job);
@@ -470,7 +534,7 @@ cJSON *ha_bridge_catalog(const cJSON *req, int fd, unsigned int gen, int may_bri
         pthread_mutex_unlock(&g_lock);
         return refusal(req, 409, "applying", CATALOG_APPLYING_TEXT);
     }
-    g_applying = 1;
+    __atomic_store_n(&g_applying, 1, __ATOMIC_RELEASE);
     pthread_mutex_unlock(&g_lock);
 
     job_t *job = (job_t *)calloc(1, sizeof(*job));
@@ -491,7 +555,7 @@ cJSON *ha_bridge_catalog(const cJSON *req, int fd, unsigned int gen, int may_bri
         if (job) cJSON_Delete(job->req);
         free(job);
         pthread_mutex_lock(&g_lock);
-        g_applying = 0;
+        __atomic_store_n(&g_applying, 0, __ATOMIC_RELEASE);
         pthread_mutex_unlock(&g_lock);
         return refusal(req, 500, NULL, "could not start applying the catalog");
     }
@@ -520,11 +584,14 @@ static void bridge_left(const char *why) {
     g_bridge_fd = -1;
     g_bridge_gen = 0;
     g_since = 0;
+    char *st = NULL;
+    unsigned long seq = 0;
     if (g_have_instance) {
         g_left = (long)time(NULL);
-        state_save();
+        st = state_text(&seq);
     }
     pthread_mutex_unlock(&g_lock);
+    if (st) state_write(st, seq);
     printf("[*] HA bridge: the bridge left (%s)\n", why);
     emit_status(NULL);
 }
@@ -592,7 +659,7 @@ int ha_bridge_forget(cJSON **reply) {
     }
     cJSON *refs = g_h.refs ? g_h.refs(root) : NULL;
     pthread_mutex_lock(&g_lock);
-    ha_ids_t ids = {g_next_id, cJSON_Duplicate(g_retired, 1)};
+    ha_ids_t ids = {g_next_id, cJSON_Duplicate(g_retired, 1), cJSON_CreateArray()};
     pthread_mutex_unlock(&g_lock);
     int removed = 0, kept = 0, changed = 0;
     if (refs) {
@@ -623,6 +690,7 @@ int ha_bridge_forget(cJSON **reply) {
     if (code != 200) {
         cJSON_Delete(root);
         cJSON_Delete(ids.retired);
+        cJSON_Delete(ids.removed);
         if (g_h.unlock) g_h.unlock();
         cJSON_AddFalseToObject(*reply, "ok");
         cJSON_AddStringToObject(*reply, "error", code == 413 ? "devices.json would reach 1000000 bytes"
@@ -637,7 +705,10 @@ int ha_bridge_forget(cJSON **reply) {
     g_next_id = ids.next_id;
     cJSON_Delete(g_retired);
     g_retired = ids.retired;
-    state_save();
+    unsigned long seq = 0;
+    char *st = state_text(&seq);
+    queue_drops(ids.removed);
+    cJSON_Delete(ids.removed);
     int bfd = g_bridge_fd;
     unsigned int bgen = g_bridge_gen;
     g_bridge_fd = -1;
@@ -647,6 +718,8 @@ int ha_bridge_forget(cJSON **reply) {
     pthread_mutex_unlock(&g_lock);
     cJSON_Delete(root);
     if (g_h.unlock) g_h.unlock();
+    state_write(st, seq);
+    ha_bridge_drop_pages();
     printf("[*] HA bridge: instance forgotten%s: %d devices removed, %d kept\n", had ? "" : " (none stored)", removed, kept);
     emit_status(NULL);
     cJSON_AddTrueToObject(*reply, "ok");
@@ -655,23 +728,13 @@ int ha_bridge_forget(cJSON **reply) {
     return 200;
 }
 
-/* any HomeAssistant device or command with exported false in the tree */
-static int has_unexported(const cJSON *root) {
-    const cJSON *d;
-    cJSON_ArrayForEach(d, cJSON_GetObjectItemCaseSensitive(root, "devices")) {
-        if (!ha_is_device(d)) continue;
-        if (!ha_is_exported(d)) return 1;
-        const cJSON *c;
-        cJSON_ArrayForEach(c, cJSON_GetObjectItemCaseSensitive(d, "commands")) {
-            if (!ha_is_exported(c)) return 1;
-        }
-    }
-    return 0;
-}
-
 int ha_bridge_prune_after_save(void) {
+    /* most saves, and every save on a Hub without Home Assistant devices, end here without a copy */
+    if (g_h.any_unexported) {
+        if (!g_h.any_unexported()) return 0;
+    }
     cJSON *root = g_h.devices_copy ? g_h.devices_copy() : NULL;
-    if (!root || !has_unexported(root)) {
+    if (!root || !ha_any_unexported(root)) {
         cJSON_Delete(root);
         return 0;
     }
@@ -681,27 +744,33 @@ int ha_bridge_prune_after_save(void) {
         return 0;
     }
     pthread_mutex_lock(&g_lock);
-    ha_ids_t ids = {g_next_id, cJSON_Duplicate(g_retired, 1)};
+    ha_ids_t ids = {g_next_id, cJSON_Duplicate(g_retired, 1), cJSON_CreateArray()};
     pthread_mutex_unlock(&g_lock);
     int removed = ha_prune(root, refs, &ids);
     cJSON_Delete(refs);
     if (removed <= 0) {
         cJSON_Delete(root);
         cJSON_Delete(ids.retired);
+        cJSON_Delete(ids.removed);
         return 0;
     }
     int src = g_h.save_devices ? g_h.save_devices(root) : -1;
     if (src != 0) {
         cJSON_Delete(root);
         cJSON_Delete(ids.retired);
+        cJSON_Delete(ids.removed);
         printf("[-] HA bridge: %d unused Home Assistant devices or commands not removed (devices.json not written)\n", removed);
         return -1;
     }
     pthread_mutex_lock(&g_lock);
     cJSON_Delete(g_retired);
     g_retired = ids.retired;
-    state_save();
+    unsigned long seq = 0;
+    char *st = state_text(&seq);
+    queue_drops(ids.removed); /* their map pages: ha_bridge_drop_pages, once the caller unlocks */
     pthread_mutex_unlock(&g_lock);
+    cJSON_Delete(ids.removed);
+    state_write(st, seq);
     printf("[*] HA bridge: %d Home Assistant devices or commands no longer used, removed\n", removed);
     return removed;
 }

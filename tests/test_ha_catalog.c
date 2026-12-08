@@ -99,7 +99,7 @@ static void test_format_rules(void) {
 
 static void test_merge_new_and_unchanged(void) {
     cJSON *root = J(k_plain);
-    ha_ids_t ids = {0, cJSON_CreateArray()};
+    ha_ids_t ids = {0, cJSON_CreateArray(), NULL};
     ha_merge_result_t res;
     CHECK(merge(root, k_catalog, NULL, &ids, &res) == 0);
     CHECK(res.changed);
@@ -139,7 +139,7 @@ static void test_merge_new_and_unchanged(void) {
 
 static void test_kept_names(void) {
     cJSON *root = J(k_plain);
-    ha_ids_t ids = {0, cJSON_CreateArray()};
+    ha_ids_t ids = {0, cJSON_CreateArray(), NULL};
     ha_merge_result_t res;
     CHECK(merge(root, k_catalog, NULL, &ids, &res) == 0);
     ha_merge_result_free(&res);
@@ -161,7 +161,7 @@ static void test_kept_names(void) {
 
 static void test_clashes(void) {
     cJSON *root = J(k_plain);
-    ha_ids_t ids = {0, cJSON_CreateArray()};
+    ha_ids_t ids = {0, cJSON_CreateArray(), NULL};
     ha_merge_result_t res;
     /* "tv" is the name of device 1, "7" the id of device 7: both listed at once */
     const char *cat =
@@ -191,7 +191,7 @@ static void test_clashes(void) {
 
 static void test_leave_export_and_prune(void) {
     cJSON *root = J(k_plain);
-    ha_ids_t ids = {0, cJSON_CreateArray()};
+    ha_ids_t ids = {0, cJSON_CreateArray(), NULL};
     ha_merge_result_t res;
     CHECK(merge(root, k_catalog, NULL, &ids, &res) == 0);
     ha_merge_result_free(&res);
@@ -271,7 +271,7 @@ static void test_device_cap(void) {
         ha_refs_add_tree(refs, one);
         cJSON_Delete(one);
     }
-    ha_ids_t ids = {0, cJSON_CreateArray()};
+    ha_ids_t ids = {0, cJSON_CreateArray(), NULL};
     ha_merge_result_t res;
     const char *cat = "{\"instance\":\"" INST "\",\"name\":\"Home\",\"devices\":["
                       "{\"key\":\"new\",\"name\":\"New\",\"group\":\"light\",\"area\":null,\"state\":false,\"commands\":[" ONE_CMD "]}]}";
@@ -286,7 +286,7 @@ static void test_device_cap(void) {
 
 static void test_device_save_rules(void) {
     cJSON *root = J(k_plain);
-    ha_ids_t ids = {0, cJSON_CreateArray()};
+    ha_ids_t ids = {0, cJSON_CreateArray(), NULL};
     ha_merge_result_t res;
     CHECK(merge(root, k_catalog, NULL, &ids, &res) == 0);
     ha_merge_result_free(&res);
@@ -327,7 +327,7 @@ static void test_device_save_rules(void) {
 
 static void test_combined_rules(void) {
     cJSON *root = J(k_plain);
-    ha_ids_t ids = {0, cJSON_CreateArray()};
+    ha_ids_t ids = {0, cJSON_CreateArray(), NULL};
     ha_merge_result_t res;
     CHECK(merge(root, k_catalog, NULL, &ids, &res) == 0);
     ha_merge_result_free(&res);
@@ -381,7 +381,7 @@ static void test_combined_rules(void) {
 
 static void test_import_merge(void) {
     cJSON *stored = J(k_plain);
-    ha_ids_t ids = {0, cJSON_CreateArray()};
+    ha_ids_t ids = {0, cJSON_CreateArray(), NULL};
     ha_merge_result_t res;
     CHECK(merge(stored, k_catalog, NULL, &ids, &res) == 0);
     ha_merge_result_free(&res);
@@ -390,7 +390,7 @@ static void test_import_merge(void) {
     /* the file's HomeAssistant device is ignored, the stored ones are appended */
     cJSON *imp = J("{\"devices\":[{\"id\":\"1\",\"name\":\"TV\",\"type\":\"IR\"},"
                    "{\"id\":\"30\",\"name\":\"Old HA\",\"type\":\"HomeAssistant\"}]}");
-    CHECK(ha_import_merge(imp, stored, err, sizeof(err)) == 0);
+    CHECK(ha_import_merge(imp, stored, NULL, err, sizeof(err)) == 0);
     cJSON *devs = cJSON_GetObjectItem(imp, "devices");
     CHECK(cJSON_GetArraySize(devs) == 3);
     CHECK(!ha_find_device(imp, "30"));
@@ -399,18 +399,87 @@ static void test_import_merge(void) {
 
     /* a file device named like a stored HA device, or with its id */
     imp = J("{\"devices\":[{\"id\":\"1\",\"name\":\"living lights\",\"type\":\"IR\"}]}");
-    CHECK(ha_import_merge(imp, stored, err, sizeof(err)) == 400);
+    CHECK(ha_import_merge(imp, stored, NULL, err, sizeof(err)) == 400);
     cJSON_Delete(imp);
     imp = J("{\"devices\":[{\"id\":\"9\",\"name\":\"Fan\",\"type\":\"IR\"}]}");
-    CHECK(ha_import_merge(imp, stored, err, sizeof(err)) == 400);
+    CHECK(ha_import_merge(imp, stored, NULL, err, sizeof(err)) == 400);
     cJSON_Delete(imp);
     cJSON_Delete(ids.retired);
     cJSON_Delete(stored);
 }
 
+/* A remote map counted as 3.3 counts it (review of PR 8): a device's own page keeps its commands
+ * but not the device; key layers, pages of missing devices and sections of missing activities
+ * hold nothing; "-1" and other devices' pages do */
+static void test_map_refs(void) {
+    cJSON *root = J(k_plain);
+    ha_ids_t ids = {0, cJSON_CreateArray(), cJSON_CreateArray()};
+    ha_merge_result_t res;
+    CHECK(merge(root, k_catalog, NULL, &ids, &res) == 0); /* lights 8, scenes 9 */
+    ha_merge_result_free(&res);
+    cJSON *acts = J("{\"activities\":[{\"id\":\"10\",\"name\":\"Watch\"}]}");
+    CHECK(!ha_any_unexported(root));
+
+    cJSON *map = J("{\"devices\":{\"8\":{\"OK\":{\"deviceId\":\"8\",\"command\":\"PowerToggle\"}},"
+                   "                 \"123\":{\"OK\":{\"deviceId\":\"9\",\"command\":\"Movie\"}}},"
+                   " \"layers\":{\"shift\":{\"OK\":{\"deviceId\":\"9\",\"command\":\"Movie\"}}},"
+                   " \"activities\":{\"55\":{\"OK\":{\"deviceId\":\"9\",\"command\":\"Mode\"}}}}");
+    cJSON *refs = ha_refs_new();
+    ha_refs_add_map(refs, map, root, acts);
+    CHECK(!ha_refs_device(refs, "8"));                          /* its own page */
+    CHECK(ha_refs_command(refs, "8", "PowerToggle", NULL));     /* ... names its command */
+    CHECK(!ha_refs_device(refs, "9"));                          /* layer, missing device, missing activity */
+    CHECK(!ha_refs_command(refs, "9", "Movie", NULL) && !ha_refs_command(refs, "9", "Mode", NULL));
+    cJSON_Delete(refs);
+    cJSON_Delete(map);
+
+    map = J("{\"devices\":{\"1\":{\"OK\":{\"deviceId\":\"9\",\"command\":\"Movie\"}}},"
+            " \"activities\":{\"-1\":{\"Home\":{\"deviceId\":\"8\",\"command\":\"PowerOn\"}},"
+            "                 \"10\":{\"Mode\":{\"targetDevice\":\"9\",\"command\":\"Mode\"}}}}");
+    refs = ha_refs_new();
+    ha_refs_add_map(refs, map, root, acts);
+    CHECK(ha_refs_device(refs, "9") && ha_refs_command(refs, "9", "Movie", NULL) && ha_refs_command(refs, "9", "Mode", NULL));
+    CHECK(ha_refs_device(refs, "8") && ha_refs_command(refs, "8", "PowerOn", NULL));
+    cJSON_Delete(refs);
+    cJSON_Delete(map);
+
+    /* device 8 leaves the export; bound only on its own page, it goes and its id is reported */
+    cJSON *d8 = ha_find_device(root, "8");
+    cJSON_ReplaceItemInObject(cJSON_GetObjectItem(d8, "ha"), "exported", cJSON_CreateFalse());
+    CHECK(ha_any_unexported(root));
+    map = J("{\"devices\":{\"8\":{\"OK\":{\"deviceId\":\"8\",\"command\":\"PowerToggle\"}}}}");
+    refs = ha_refs_new();
+    ha_refs_add_devices(refs, root);
+    ha_refs_add_tree(refs, acts);
+    ha_refs_add_map(refs, map, root, acts);
+    CHECK(ha_prune(root, refs, &ids) == 1);
+    CHECK(!ha_find_device(root, "8"));
+    CHECK(cJSON_GetArraySize(ids.removed) == 1 && strcmp(cJSON_GetArrayItem(ids.removed, 0)->valuestring, "8") == 0);
+    CHECK(ha_id_retired(ids.retired, "8"));
+    CHECK(!ha_any_unexported(root));
+    cJSON_Delete(refs);
+    cJSON_Delete(map);
+
+    /* an import may not give a retired id to a device; the message says what to do */
+    char err[256] = "";
+    cJSON *imp = J("{\"devices\":[{\"id\":\"8\",\"name\":\"Old box\",\"type\":\"IR\"}]}");
+    CHECK(ha_import_merge(imp, root, ids.retired, err, sizeof(err)) == 400);
+    CHECK(strstr(err, "another id") != NULL);
+    cJSON_Delete(imp);
+    imp = J("{\"devices\":[{\"id\":\"9\",\"name\":\"Old box\",\"type\":\"IR\"}]}");
+    CHECK(ha_import_merge(imp, root, ids.retired, err, sizeof(err)) == 400);
+    CHECK(strstr(err, "another id") != NULL && strstr(err, "Scenes Living room") != NULL);
+    cJSON_Delete(imp);
+
+    cJSON_Delete(acts);
+    cJSON_Delete(ids.retired);
+    cJSON_Delete(ids.removed);
+    cJSON_Delete(root);
+}
+
 static void test_unexport_all(void) {
     cJSON *root = J(k_plain);
-    ha_ids_t ids = {0, cJSON_CreateArray()};
+    ha_ids_t ids = {0, cJSON_CreateArray(), NULL};
     ha_merge_result_t res;
     CHECK(merge(root, k_catalog, NULL, &ids, &res) == 0);
     ha_merge_result_free(&res);
@@ -441,6 +510,7 @@ int main(void) {
     test_device_save_rules();
     test_combined_rules();
     test_import_merge();
+    test_map_refs();
     test_unexport_all();
     if (g_fail) {
         fprintf(stderr, "test_ha_catalog: FAILED\n");

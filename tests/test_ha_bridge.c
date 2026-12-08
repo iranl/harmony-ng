@@ -8,6 +8,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <unistd.h>
 
 #include "cJSON.h"
@@ -29,6 +30,11 @@ static pthread_mutex_t g_store_lock;
 static cJSON *g_devices;    /* devices.json */
 static cJSON *g_acts;       /* activities.json */
 static int g_saves;
+static int g_copies;              /* f_copy calls */
+static int g_in_save;             /* the gated save is writing (atomic) */
+static int g_slow_ms;             /* how long the gated save "writes" */
+static char g_dropped[256];       /* drop_page ids, comma separated */
+static int g_unexported_asked;
 static int g_auth = 1;
 static int g_role = 2;
 
@@ -66,6 +72,7 @@ static int f_lock_for_write(void) {
 }
 static void f_unlock(void) { pthread_mutex_unlock(&g_store_lock); }
 static cJSON *f_copy(void) {
+    g_copies++;
     f_lock();
     cJSON *c = cJSON_Duplicate(g_devices, 1);
     f_unlock();
@@ -78,6 +85,34 @@ static int f_save(cJSON *root) {
     g_saves++;
     f_unlock();
     return 0;
+}
+/* the catalog thread's save: "writes" without the store's lock, takes it only to publish */
+static int f_save_gated(cJSON *root) {
+    __atomic_store_n(&g_in_save, 1, __ATOMIC_SEQ_CST);
+    usleep((useconds_t)g_slow_ms * 1000);
+    f_lock();
+    cJSON_Delete(g_devices);
+    g_devices = root;
+    g_saves++;
+    f_unlock();
+    __atomic_store_n(&g_in_save, 0, __ATOMIC_SEQ_CST);
+    return 0;
+}
+static int f_any_unexported(void) {
+    g_unexported_asked++;
+    f_lock();
+    int r = ha_any_unexported(g_devices);
+    f_unlock();
+    return r;
+}
+static void f_drop_page(const char *id) {
+    size_t n = strlen(g_dropped);
+    snprintf(g_dropped + n, sizeof(g_dropped) - n, "%s%s", n ? "," : "", id);
+}
+static double wall_ms(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return ts.tv_sec * 1000.0 + ts.tv_nsec / 1e6;
 }
 static cJSON *f_refs(const cJSON *root) {
     cJSON *r = ha_refs_new();
@@ -379,6 +414,77 @@ static void test_removal_and_forget(void) {
     cJSON_Delete(r);
 }
 
+/* Review of PR 8: with the daemon's kind of save, the catalog thread holds the store's lock only
+ * to copy and to publish: while it "writes" for 400 ms the lock is free for the readers on the main
+ * loop (12.1), and a writer is still refused at once */
+static void test_store_free_while_applying(void) {
+    ha_bridge_hooks_t h;
+    memset(&h, 0, sizeof(h));
+    h.send = f_send;
+    h.alive = f_alive;
+    h.close = f_close;
+    h.role = f_role;
+    h.ping_every = f_ping;
+    h.auth_enabled = f_auth;
+    h.lock = f_lock;
+    h.lock_for_write = f_lock_for_write;
+    h.unlock = f_unlock;
+    h.devices_copy = f_copy;
+    h.save_devices = f_save;
+    h.save_devices_gated = f_save_gated;
+    h.any_unexported = f_any_unexported;
+    h.drop_page = f_drop_page;
+    h.refs = f_refs;
+    h.emit = f_emit;
+    ha_bridge_set_hooks(&h);
+
+    g_now += 6;
+    g_slow_ms = 400;
+    int saves = g_saves;
+    cJSON *req = J(catalog_text(INST_B, "Other", "Lamp two", 0));
+    CHECK(ha_bridge_catalog(req, 6, g_gen[6], 1) == NULL);
+    cJSON_Delete(req);
+    for (int i = 0; i < 400 && !__atomic_load_n(&g_in_save, __ATOMIC_SEQ_CST); i++) usleep(5000);
+    CHECK(__atomic_load_n(&g_in_save, __ATOMIC_SEQ_CST));
+    double t0 = wall_ms();
+    f_lock(); /* a reader on the main loop (config_store_devices_acquire) */
+    f_unlock();
+    double waited = wall_ms() - t0;
+    CHECK(waited < 100.0);
+    CHECK(ha_bridge_applying());
+    CHECK(f_lock_for_write() == -1);
+    CHECK(__atomic_load_n(&g_in_save, __ATOMIC_SEQ_CST)); /* all of the above happened during the save */
+    CHECK(ha_bridge_wait_idle(5000) == 0);
+    ha_bridge_tick();
+    cJSON *ack = cJSON_Parse(g_last[6]);
+    CHECK(ack && cJSON_IsTrue(cJSON_GetObjectItem(ack, "ok")) && cJSON_IsTrue(cJSON_GetObjectItem(ack, "changed")));
+    cJSON_Delete(ack);
+    CHECK(g_saves == saves + 1);
+    g_slow_ms = 0;
+
+    /* a save on a Hub whose Home Assistant devices are all exported: no copy of devices.json */
+    int copies = g_copies, asked = g_unexported_asked;
+    f_lock();
+    CHECK(ha_bridge_prune_after_save() == 0);
+    f_unlock();
+    CHECK(g_unexported_asked == asked + 1);
+    CHECK(g_copies == copies);
+
+    /* forget: the lamp, named by nothing, goes, and its remote-map page with it */
+    char lamp[32] = "";
+    const cJSON *e;
+    cJSON_ArrayForEach(e, cJSON_GetObjectItem(g_devices, "devices")) {
+        if (ha_is_device(e)) ha_id_text(e, lamp, sizeof(lamp));
+    }
+    CHECK(lamp[0]);
+    g_dropped[0] = '\0';
+    cJSON *reply = NULL;
+    CHECK(ha_bridge_forget(&reply) == 200);
+    CHECK(num(reply, "removed") == 1);
+    cJSON_Delete(reply);
+    CHECK(strcmp(g_dropped, lamp) == 0);
+}
+
 int main(void) {
     pthread_mutexattr_t a;
     pthread_mutexattr_init(&a);
@@ -401,6 +507,7 @@ int main(void) {
     test_new_connection_and_leaving();
     test_restart_keeps_instance(state_path);
     test_removal_and_forget();
+    test_store_free_while_applying();
 
     unlink(state_path);
     rmdir(dir);

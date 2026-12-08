@@ -9,9 +9,11 @@ authentication off), the accepted catalog and its ack, the devices it stores aft
 an unchanged catalog, the 5 s rule (429), another instance (409), name clashes (400), large frames
 only for the admin-token connection, the 10 s ping, the rules for the other writers (device-save,
 command-save, device-delete, a new device's id), leaving the export and the removal by the save
-that drops the last reference, GET /api/ha-bridge, the ha_bridge event and snapshot field, and
-forget. One catalog at a time (409 "applying") and the gate for the other writers are timing
-cases: tests/test_ha_bridge.c covers them.
+that drops the last reference (an activity, a key map; a device's own map page and a key layer
+do not count), a retired id asked for by device-save, GET /api/ha-bridge, the ha_bridge event and
+snapshot field, and forget. One catalog at a time (409 "applying"), the gate for the other writers
+and the store's lock left free while a catalog is written are timing cases: tests/test_ha_bridge.c
+covers them.
 """
 
 import json
@@ -348,6 +350,87 @@ def main():
             time.sleep(r.get("retry_after", 5) + 0.2)
             r = other.catalog(catalog([entry("lamp", "Lamp", [cmd("on", "PowerOn")])], instance=INST_B, name="Other"))
         check(isinstance(r, dict) and r.get("ok") is True, "another instance takes the free place", str(r))
+
+        # ---- frames over 65535 bytes are not taken from an admin-token connection either; the
+        # bridge keeps its place
+        lamp = entry("lamp", "Lamp", [cmd("on", "PowerOn")])
+        huge = Bridge(admin_tok)
+        hc = catalog([lamp], instance=INST_B, name="Other")
+        hc["pad"] = "z" * 70000
+        r = huge.catalog(hc, timeout=3.0)
+        check(r in ("closed", None) or (isinstance(r, dict) and r.get("ok") is not True),
+              "a 70 KB frame from an admin-token connection is not taken", str(r)[:120])
+        huge.close()
+        st, r = call("GET", "/api/ha-bridge", tok=guest)
+        check(r.get("connected") is True and r.get("instance") == INST_B, "the bridge keeps its place", str(r))
+
+        # ---- an id that named a Home Assistant device is not given to another device, even when asked for
+        st, r = call("POST", "/api/device-save", {"deviceId": lights_id, "name": "Reuse", "type": "IR"}, session)
+        check(st == 400 and lights_id not in [d["id"] for d in devices_file(hub)],
+              "device-save with a retired id: 400", "%s %s" % (st, r))
+
+        # ---- the remote maps count as 3.3 counts them: a device's own page and a key layer keep
+        # nothing; the device goes with the catalog that drops it, and its page with it
+        slot1 = os.path.join(hub.data_dir, "remote_slot1_map.json")
+
+        def read_map():
+            with open(slot1) as f:
+                return json.load(f)
+
+        def save_map(m):
+            return call("POST", "/api/rf-mapping-save", m, session)
+
+        lamp_id = next((d["id"] for d in ha_devices(hub) if d.get("ha", {}).get("key") == "lamp"), None)
+        check(lamp_id is not None, "the lamp is stored", str([d["id"] for d in ha_devices(hub)]))
+        m = read_map()
+        bind = {"type": "command", "action": "device_cmd", "deviceId": lamp_id, "command": "PowerOn"}
+        m.setdefault("devices", {})[lamp_id] = {"OK": dict(bind)}
+        m.setdefault("layers", {})["shift"] = {"OK": dict(bind)}
+        st, r = save_map(m)
+        check(st == 200, "key map with the lamp on its own page and in a layer saved", "%s %s" % (st, r))
+        check(lamp_id in [d["id"] for d in ha_devices(hub)], "the save keeps the exported lamp")
+        time.sleep(5.2)
+        r = other.catalog(catalog([], instance=INST_B, name="Other"))
+        check(isinstance(r, dict) and r.get("ok") is True and r.get("changed") is True, "catalog without the lamp applied", str(r))
+        check(lamp_id not in [d["id"] for d in ha_devices(hub)], "bound only on its own page and in a layer: removed",
+              str([d["id"] for d in ha_devices(hub)]))
+        check(lamp_id not in read_map().get("devices", {}), "its own page is dropped from the map", str(list(read_map().get("devices", {}))))
+
+        # ---- removal by a key-map save: a binding in an activity's section keeps the device until
+        # the save that drops it
+        time.sleep(5.2)
+        r = other.catalog(catalog([lamp], instance=INST_B, name="Other"))
+        lamp2 = (r.get("devices") or [{}])[0].get("deviceId") if isinstance(r, dict) else None
+        check(lamp2 and lamp2 != lamp_id, "the lamp is exported again with a new id", str(r))
+        m = read_map()
+        m.setdefault("activities", {}).setdefault("10", {})["Lamp"] = dict(bind, deviceId=lamp2)
+        st, r = save_map(m)
+        check(st == 200, "key map with the lamp in activity 10 saved", "%s %s" % (st, r))
+        time.sleep(5.2)
+        r = other.catalog(catalog([], instance=INST_B, name="Other"))
+        kept = next((d for d in ha_devices(hub) if d["id"] == lamp2), {})
+        check(isinstance(r, dict) and r.get("ok") is True and kept.get("ha", {}).get("exported") is False,
+              "the lamp, bound in an activity's section, stays with exported false", json.dumps(kept)[:200])
+        del m["activities"]["10"]["Lamp"]
+        st, r = save_map(m)
+        check(st == 200 and lamp2 not in [d["id"] for d in ha_devices(hub)], "the key-map save that drops the binding removes it",
+              "%s %s" % (st, [d["id"] for d in ha_devices(hub)]))
+
+        # ---- an import keeps the stored Home Assistant devices and refuses a device named like one
+        time.sleep(5.2)
+        r = other.catalog(catalog([lamp], instance=INST_B, name="Other"))
+        lamp3 = (r.get("devices") or [{}])[0].get("deviceId") if isinstance(r, dict) else None
+        check(lamp3 is not None, "the lamp is exported again", str(r))
+        plain = [d for d in devices_file(hub) if d.get("type") != "HomeAssistant"]
+        st, r = call("POST", "/import", {"target": "devices", "payload": {"devices": plain + [
+            {"id": "60", "name": "LAMP", "type": "IR", "commands": []}]}}, session)
+        check(st == 400 and "Home Assistant" in (r or {}).get("error", ""), "import of a device named like a Home Assistant device: 400",
+              "%s %s" % (st, r))
+        st, r = call("POST", "/import", {"target": "devices", "payload": {"devices": plain + [
+            {"id": "61", "name": "Old lamp", "type": "HomeAssistant", "commands": []}]}}, session)
+        ids_now = [d["id"] for d in devices_file(hub)]
+        check(st == 200 and lamp3 in ids_now and "61" not in ids_now and ids_now[-1] == lamp3,
+              "an import keeps the stored Home Assistant device (last) and ignores the file's", "%s %s %s" % (st, r, ids_now))
 
         # ---- authentication turned off: the Hub closes the bridge, and a catalog is refused
         st, r = call("POST", "/api/users", {"username": "admin", "role": "admin", "auth_enabled": False}, session)

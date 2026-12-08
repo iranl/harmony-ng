@@ -181,6 +181,15 @@ cJSON *config_store_activities_copy(void);
  * caller still owns it) when the file would grow to CONFIG_FILE_MAX_BYTES or more: nothing is
  * written. A file already that large may still shrink. */
 int config_store_save_devices(cJSON *devices_json);
+/* A save that changed only Home Assistant devices (a catalog, a removal, a forget): the same as
+ * config_store_save_devices(), with the config_changed event, but no remote sync is started
+ * (docs/API.md 12.3 "Remotes") */
+int config_store_save_devices_ha(cJSON *devices_json);
+/* The same, for the Home Assistant catalog thread, which holds the write gate instead of the
+ * lock (every writer is refused while it applies): sanitizes, prints and writes the file without
+ * the lock, and takes the lock only to compare the size and publish the tree, so readers on the
+ * main loop never wait for the flash (docs/API.md 12.1). Do not call with the lock held. */
+int config_store_save_devices_ha_gated(cJSON *devices_json);
 int config_store_save_activities(cJSON *activities_json);
 /* The HTTP answer to a failed save (rc from config_store_save_devices/_activities, not 0):
  * 413 when the file would be too large, else 500. what: "devices" or "activities". */

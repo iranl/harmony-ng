@@ -153,6 +153,28 @@ int main(int argc, char **argv) {
     cJSON_Delete(cfg);
     CHECK(g_held == 0, "every acquired configuration tree was released");
 
+    /* a Home Assistant device is not listed on port 8088, nor in an activity's controls (API.md
+     * 12.1): added to the sample with an activity naming it */
+    cJSON *ha = cJSON_Parse("{\"id\":\"77\",\"name\":\"HA Lamp\",\"type\":\"HomeAssistant\","
+                            "\"commands\":[{\"id\":\"c1\",\"name\":\"Toggle\",\"ha\":{\"key\":\"t\"}}]}");
+    cJSON_AddItemToArray(cJSON_GetObjectItemCaseSensitive(g_devs, "devices"), ha);
+    cJSON *ha_act = cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(g_acts, "activities"), 0);
+    cJSON *dids = cJSON_GetObjectItemCaseSensitive(ha_act, "deviceIds");
+    if (!dids) dids = cJSON_AddArrayToObject(ha_act, "deviceIds");
+    cJSON_AddItemToArray(dids, cJSON_CreateString("77"));
+    cfg = hbus_build_config("1234567", "0a1b2c3d");
+    int ha_listed = 0, ha_control = 0;
+    cJSON_ArrayForEach(it, cJSON_GetObjectItemCaseSensitive(cfg, "device")) {
+        if (strcmp(s_of(it, "id"), "77") == 0) ha_listed = 1;
+    }
+    cJSON_ArrayForEach(it, cJSON_GetObjectItemCaseSensitive(cfg, "activity")) {
+        if (cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(it, "fixit"), "77")) ha_control = 1;
+    }
+    CHECK(!ha_listed, "a HomeAssistant device is not in the device list");
+    CHECK(!ha_control, "a HomeAssistant device is not in an activity's fixit/controls");
+    cJSON_Delete(cfg);
+    CHECK(g_held == 0, "every acquired configuration tree was released (Home Assistant)");
+
     if (g_failures) {
         printf("%d check(s) FAILED\n", g_failures);
         return 1;

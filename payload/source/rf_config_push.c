@@ -337,6 +337,12 @@ static void *config_push_once(void *arg) {
                             if (dev_count >= 16) break;
                             /* Hidden from the remote's device pages and activity cards only */
                             if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(d_obj, "hideOnRemote"))) continue;
+                            /* Home Assistant devices only reach a remote that reports the
+                             * ha_bridge capability (docs/API.md 12.3); none does yet. Their
+                             * place in activities' device lists goes with them (3a matches
+                             * this list). */
+                            const cJSON *j_t = cJSON_GetObjectItemCaseSensitive(d_obj, "type");
+                            if (cJSON_IsString(j_t) && strcasecmp(j_t->valuestring, "HomeAssistant") == 0) continue;
 
                             cJSON *jid = cJSON_GetObjectItemCaseSensitive(d_obj, "id");
                             cJSON *jname = cJSON_GetObjectItem(d_obj, "name");

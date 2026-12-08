@@ -10,6 +10,7 @@
 #include "http_auth.h"
 #include "hub_events.h"
 #include "hub_log.h"
+#include "http_api_devices.h" /* remote_maps_drop_section */
 #include "cJSON.h"
 
 #include <stdio.h>
@@ -40,7 +41,19 @@ static void hab_ping_every(int fd, unsigned int gen, int secs) {
 }
 
 static int hab_save(cJSON *root) {
-    return config_store_save_devices(root);
+    return config_store_save_devices_ha(root);
+}
+
+static int hab_any_unexported(void) {
+    cfg_snap_t *snap = NULL;
+    const cJSON *root = config_store_devices_acquire(&snap);
+    int r = ha_any_unexported(root);
+    config_store_release(&snap);
+    return r;
+}
+
+static void hab_drop_page(const char *device_id) {
+    remote_maps_drop_section("devices", device_id);
 }
 
 static void hab_counts(int *devices, int *not_exported) {
@@ -50,9 +63,9 @@ static void hab_counts(int *devices, int *not_exported) {
     config_store_release(&snap);
 }
 
-/* A remote map file into refs; 0 when it is missing or was added, -1 when it is there but cannot
- * be read (then nothing may be removed) */
-static int refs_add_file(cJSON *refs, const char *name) {
+/* A remote map file into refs, as 3.3 counts it; 0 when it is missing or was added, -1 when it is
+ * there but cannot be read (then nothing may be removed) */
+static int refs_add_file(cJSON *refs, const char *name, const cJSON *devices_root, const cJSON *acts) {
     const char *path = config_store_path(name);
     if (access(path, F_OK) != 0) return 0;
     size_t len = 0;
@@ -63,7 +76,7 @@ static int refs_add_file(cJSON *refs, const char *name) {
         HUB_LOG_ERROR("HA bridge: %s cannot be read: no Home Assistant device or command is removed", name);
         return -1;
     }
-    ha_refs_add_tree(refs, j);
+    ha_refs_add_map(refs, j, devices_root, acts);
     cJSON_Delete(j);
     return 0;
 }
@@ -78,13 +91,13 @@ static cJSON *hab_refs(const cJSON *devices_root) {
         return NULL;
     }
     ha_refs_add_tree(refs, acts);
-    cJSON_Delete(acts);
-    int bad = refs_add_file(refs, "bt_remote_map.json");
+    int bad = refs_add_file(refs, "bt_remote_map.json", devices_root, acts);
     for (int slot = 1; slot <= REMOTE_SLOT_MAX && !bad; slot++) {
         char name[40];
         snprintf(name, sizeof(name), "remote_slot%d_map.json", slot);
-        bad = refs_add_file(refs, name);
+        bad = refs_add_file(refs, name, devices_root, acts);
     }
+    cJSON_Delete(acts);
     if (bad) {
         cJSON_Delete(refs);
         return NULL;
@@ -114,6 +127,9 @@ void ha_bridge_daemon_init(void) {
     h.unlock = config_store_unlock;
     h.devices_copy = config_store_devices_copy;
     h.save_devices = hab_save;
+    h.save_devices_gated = config_store_save_devices_ha_gated;
+    h.any_unexported = hab_any_unexported;
+    h.drop_page = hab_drop_page;
     h.refs = hab_refs;
     h.counts = hab_counts;
     h.emit = hab_emit;

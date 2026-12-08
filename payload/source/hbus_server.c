@@ -453,6 +453,8 @@ static int channel_device_in(const cJSON *aroot, const cJSON *droot, const char 
                 if (ij && cJSON_IsString(ij) && ij->valuestring) snprintf(xid, sizeof(xid), "%s", ij->valuestring);
                 else if (ij && cJSON_IsNumber(ij)) json_number_text(ij, xid, sizeof(xid));
                 if (strcmp(xid, did) != 0) continue;
+                const cJSON *tj = cJSON_GetObjectItemCaseSensitive(d, "type");
+                if (cJSON_IsString(tj) && strcasecmp(tj->valuestring, "HomeAssistant") == 0) continue; /* not on 8088 (12.1) */
                 const cJSON *c = NULL;
                 cJSON_ArrayForEach(c, cJSON_GetObjectItemCaseSensitive(d, "commands")) {
                     const char *nm = cJSON_IsString(c) ? c->valuestring : NULL;

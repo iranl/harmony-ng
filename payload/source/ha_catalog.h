@@ -54,6 +54,7 @@ cJSON *ha_find_command(const cJSON *dev, const char *key);
 typedef struct {
     long next_id;
     cJSON *retired; /* array of id strings, oldest first, at most HA_RETIRED_MAX */
+    cJSON *removed; /* optional (NULL: not wanted): ha_prune appends the ids of devices it removed */
 } ha_ids_t;
 
 /* The highest numeric device id in the tree (0 when none) */
@@ -73,6 +74,12 @@ cJSON *ha_refs_new(void);
  * command), and any "deviceIds" list names its devices: activities, remote maps (key bindings and
  * screen buttons), bt_remote_map.json */
 void ha_refs_add_tree(cJSON *refs, const cJSON *tree);
+/* A remote map (remote_slotN_map.json, bt_remote_map.json), counted as 3.3 counts it
+ * (http_api_devices.c map_keys_using): a device's own page ("devices/<id>") does not keep that
+ * device (its commands named there stay), and sections no editor shows do not count at all: the
+ * key layers ("layers/<name>"), sections of activities that devices_root/activities_root no
+ * longer have (except "-1" and "default") and pages of devices that no longer exist */
+void ha_refs_add_map(cJSON *refs, const cJSON *map, const cJSON *devices_root, const cJSON *activities_root);
 /* What devices name: power sequences (a device's own steps name only its commands, not the
  * device), btTriggerDeviceId and btTriggerCommandName, Combined devices' "ha" commands */
 void ha_refs_add_devices(cJSON *refs, const cJSON *devices_root);
@@ -88,6 +95,9 @@ int ha_prune(cJSON *devices_root, const cJSON *refs, ha_ids_t *ids);
 int ha_unexport_all(cJSON *devices_root, const cJSON *refs, ha_ids_t *ids, int *removed, int *kept);
 /* HomeAssistant devices the tree keeps, and those of them with exported false */
 void ha_counts(const cJSON *devices_root, int *devices, int *not_exported);
+/* 1 when a HomeAssistant device or command of the tree has exported false (only then can a save
+ * leave something to remove) */
+int ha_any_unexported(const cJSON *devices_root);
 
 /* ------------------------------------------------------------------------------------------ */
 /* The catalog (12.2) */
@@ -138,8 +148,10 @@ int ha_combined_check(const cJSON *devices_root, const cJSON *dev, const cJSON *
 void ha_command_shape(cJSON *cmd, const cJSON *req);
 
 /* An import of devices (9.2, 12.3): drops the file's HomeAssistant devices, refuses (400, err) a
- * device whose name or id is the name or id of a stored one, and appends the stored ones */
-int ha_import_merge(cJSON *imported_root, const cJSON *stored_root, char *err, size_t err_len);
+ * device whose name or id is the name or id of a stored one, or whose id is in retired
+ * (haRetiredIds, may be NULL), and appends the stored ones */
+int ha_import_merge(cJSON *imported_root, const cJSON *stored_root, const cJSON *retired, char *err,
+                    size_t err_len);
 
 #ifdef __cplusplus
 }

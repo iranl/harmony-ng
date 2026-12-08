@@ -1576,6 +1576,12 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                              j_name->valuestring);
                     goto device_save_done;
                 }
+                if (!found_dev && ha_bridge_id_retired(dev_id)) {
+                    /* an id that once named a Home Assistant device names no other (API.md 12.2) */
+                    snprintf(bad_msg, sizeof(bad_msg), "id %.32s named a Home Assistant device and is not given to "
+                             "another device: leave deviceId out, the Hub picks a free one", dev_id);
+                    goto device_save_done;
+                }
                 ha_old_dev = found_dev ? cJSON_Duplicate(found_dev, 1) : NULL;
                 if (!found_dev) {
                     found_dev = cJSON_CreateObject();
@@ -2123,6 +2129,7 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
             /* a Home Assistant device or command nothing names any more goes with this save */
             if (success) ha_bridge_prune_after_save();
             config_store_unlock();
+            ha_bridge_drop_pages();
             cJSON_Delete(p);
         }
         cJSON *resp = cJSON_CreateObject();
@@ -2238,6 +2245,7 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                 if (success && config_store_lock_for_write() == 0) {
                     ha_bridge_prune_after_save();
                     config_store_unlock();
+                    ha_bridge_drop_pages();
                 }
             }
             cJSON_Delete(p);

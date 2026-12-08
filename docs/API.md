@@ -539,6 +539,9 @@ default. Port 8088 is never authenticated: the stock protocol has no authenticat
 only on a trusted network. The daemon's own API on 8089 (sections 1 to 11) is unchanged; both
 integrations can be used at the same time.
 
+`HomeAssistant` devices (12.3) are not listed in the `config` object, nor among an activity's
+devices or controls, and the channel device is never one of them (12.1).
+
 **Authentication on 8089 does not cover 8088.** With the shim on, any client on the LAN can read the
 inventory, start and stop activities and send any device command through 8088 without credentials,
 even when authentication is enabled for 8089. Leave `legacy_enabled` off unless the core `harmony`
@@ -947,7 +950,8 @@ Other aliases of this route: `POST /api/new-device`, `/ir/new-device`, `/ir/devi
 
 Without `deviceId` (also accepted as `id`) the Hub creates a device and gives it the lowest free
 number as id, skipping the ids of removed Home Assistant devices (`haRetiredIds`, 12.2); the
-answer carries it. A new device is stored before the `HomeAssistant` devices (12.3). A new device without `controlPort` gets `7`, without `type`
+answer carries it. A `deviceId` given for a new device that is one of `haRetiredIds` is refused
+(`400`): such an id names no other device (12.2). A new device is stored before the `HomeAssistant` devices (12.3). A new device without `controlPort` gets `7`, without `type`
 gets `"Generic"`, and without `name` is named after its id. `powerOnDelay` is 0 to 120000 ms
 (default 1500; a larger value is lowered to 120000).
 
@@ -1154,10 +1158,15 @@ Adds or updates a single command for a device.
     one is kept; a new command without them gets those of the plugin manifest's `default_commands`
     entry of the same name. A plugin command with an `irKeyCode` stores `port` and `repeats` like
     an IR command; other plugin commands store neither. 3.6 treats both fields the same way.
+- **Home Assistant devices (12.3).** The commands of a `HomeAssistant` device come from its
+  catalog: a save to one answers `400` "the commands of a Home Assistant device come from its
+  catalog". On a Combined device, `transport` `ha` with `ha` `{"device", "key"}` stores a command
+  of a `HomeAssistant` device (3.10).
 - **Response `200 OK`**: `{"ok": true, "commandId": "c_..."}`; `{"ok": false}` (also `200`) when the device does not
   exist or `deviceId` or `name` is missing.
 - **Response `409 Conflict`**: `{"ok": false, "error": "..."}` when `oldName` matches multiple
-  commands on a Combined device without `commandId` or `transport`.
+  commands on a Combined device without `commandId` or `transport`, and `"catalog being
+  applied"` while a Home Assistant catalog is applied (12.1, as in 3.2).
 - **Response `500`**: `{"ok": false, "error": "..."}` when `devices.json` could not be written (flash
   full); the stored devices are kept.
 - **Response `413`**: `{"ok": false, "error": "..."}` when `devices.json` would grow to
@@ -1177,8 +1186,12 @@ Imports multiple commands into a device in one atomic write.
   }
   ```
 - **Response `200 OK`**: `{"ok": true, "count": 2}` (`count`: the commands stored; an entry
-  without `name` or without `raw` (or `code`) is skipped). `{"ok": false, "count": 0}` (also
+  without `name` or without `raw` (or `code`) is skipped; on a Combined device an entry with
+  `transport` `ha` needs no code, 3.10). `{"ok": false, "count": 0}` (also
   `200`) when the device does not exist or `commands` is not a list.
+- **Response `400`**: `{"ok": false, "count": 0, "error": "the commands of a Home Assistant device
+  come from its catalog"}` for a `HomeAssistant` device (12.3).
+- **Response `409`**: `"catalog being applied"` while a Home Assistant catalog is applied (12.1).
 - **Response `500`**: `{"ok": false, "count": 0, "error": "..."}` when `devices.json` could not be
   written (flash full); nothing was stored.
 - **Response `413`**: `{"ok": false, "count": 0, "error": "..."}` when `devices.json` would grow to
@@ -1208,8 +1221,11 @@ Deletes a command by `commandId` or name from a device.
   `plugin` disambiguate same-named commands on a Combined device.
 - **Response `200 OK`**: `{"ok": true}`; `{"ok": false}` (also `200`) when the device or the
   command does not exist.
+- **Response `400`**: `{"ok": false, "error": "the commands of a Home Assistant device come from
+  its catalog"}` for a `HomeAssistant` device (12.3): its commands leave with the catalog.
 - **Response `409 Conflict`**: `{"ok": false, "error": "..."}` when `command` matches multiple
-  commands on a Combined device without `commandId` or `transport`.
+  commands on a Combined device without `commandId` or `transport`, and `"catalog being
+  applied"` while a Home Assistant catalog is applied (12.1).
 - **Response `500`**: `{"ok": false, "error": "..."}` when `devices.json` could not be written (flash
   full); the stored devices are kept.
 - **Response `413`**: `{"ok": false, "error": "..."}` when `devices.json` would grow to
@@ -1822,6 +1838,11 @@ command of an HTTP or TCP device that finds their send queue full `503` `"send q
   a transmit error (the text is the same for a Bluetooth or MQTT device).
 - **Error `503`**: `{"ok": false, "deviceId": "50", "command": "Power", "error": "send queue full"}`
   when the command of an HTTP or TCP device finds their send queue (16 sends) full (3.9).
+
+- **Home Assistant devices (12.3)**: found by `deviceId` only. A `device` name that matches a
+  `HomeAssistant` device answers `400` `"address Home Assistant devices by id"`. Until the bridge
+  sends commands (12.4) a command of a `HomeAssistant` device, or an `ha` command of a Combined
+  device, is not sent: `409`.
 
 ### 5.2 Raw Pronto Blast
 #### `POST /api/pronto-blast`
@@ -2793,7 +2814,9 @@ They answer nothing on `cmd/response`; use `<base>/cmd` for acknowledged command
 `command`, `num_repeats` or `numRepeats` for `repeats`, `delay_secs` or `delaySecs` for `delay`,
 `delayMs` for `delay_ms`, `hold_secs` or `holdSecs` for `hold`, and `holdMs` for `hold_ms`.
 `action` is `press`, `hold` or `release` (a tap otherwise); `hold` without a hold time holds the
-key for 0.5 s. The limits of 10.3 apply (32 commands, 50 repeats, 60 s delay, 10 s hold, 16 jobs,
+key for 0.5 s. A `HomeAssistant` device (12.3) is found by `deviceId` only: a `device` name that
+matches one is refused, `400` "address Home Assistant devices by id" on `<base>/cmd` (10.3);
+the topics without a reply send nothing. The limits of 10.3 apply (32 commands, 50 repeats, 60 s delay, 10 s hold, 16 jobs,
 300 s per job). `<base>/remote/<n>/sleep` takes slot 1 to 6 only: there is no "all remotes" topic. Home Assistant
 discovery announces the sleep button of every slot.
 
@@ -3039,9 +3062,13 @@ Exports complete hub configuration bundle or individual configuration elements.
 #### `POST /import`
 Imports and atomically applies configuration files or full bundle (`target` `bundle`, or `all`
 as the new web UI calls it). The stored `HomeAssistant` devices (12.3) stay, after the imported
-devices; those in the imported file are ignored. An imported device whose name or id equals,
-without case, the name or id of a stored `HomeAssistant` device refuses the import (`400`,
-nothing changed). `409` "catalog being applied" while a Home Assistant catalog is applied. An import of the accounts that turns authentication on also answers
+devices; those in the imported file are ignored. An imported device whose name equals, without
+case, the name or id of a stored `HomeAssistant` device, whose id is the id of one, or whose id
+is one of `haRetiredIds` (12.2), refuses the import (`400`, nothing changed); the `error` names
+the device and says what to change. The imported device is not given another id: the file's
+activities and key maps, and automations outside the Hub, name it by that id. To restore such a
+file, give the device another id in the file (and in the sections that name it), or remove the
+`HomeAssistant` device from the export in Home Assistant and forget the instance (12.6) first. `409` "catalog being applied" while a Home Assistant catalog is applied. An import of the accounts that turns authentication on also answers
 `auth_enabled` and `to_check`, the accounts and access tokens to check (11.1).
 - **Request Body**:
   ```json
@@ -3198,8 +3225,10 @@ Multiple commands or repeats can be queued as an array:
 A list, repeats or a hold run as a job of the command sequencer, one job after the other (at most
 16 jobs, the running one included). The ack of a job carries `"state": "started"`, or `"queued"` when another job runs
 first. A job may last at most 300 s (commands x repeats x (gap + hold)); a longer one is refused
-with code 400. Errors: 400 without `deviceId` or `command`, 404 unknown device or command, 409
-queue full, 500 `IR transmit failed` for a single command that could not be sent.
+with code 400. Errors: 400 without `deviceId` or `command`, 400 `address Home Assistant devices
+by id` when `device` is the name of a `HomeAssistant` device (12.3), 404 unknown device or
+command, 409 queue full (and, until 12.4, a command of a `HomeAssistant` device), 500 `IR
+transmit failed` for a single command that could not be sent.
 
 #### 10.4 Start Activity
 ```json
@@ -3913,10 +3942,15 @@ With authentication on, each request is checked before its route runs:
 ## 12. Home Assistant bridge (proposed, roadmap 4.3)
 
 **Status: partly implemented.** This section fixes the message formats agreed in discussion
-#351. The bridge, the catalog, the exported devices and the bridge status (12.1, 12.2, 12.3,
-12.6) are implemented; the commands (12.4) are not yet: a command of a `HomeAssistant` device,
-or an `ha` command of a Combined device, is not sent (`409`). 12.5 is not implemented. The
-capability is not announced yet. A Hub that implements all of it announces the
+#351. Implemented: the bridge (12.1: who may be the bridge, one catalog at a time, the 5 s rule,
+the frame size, the ping, the gate for the other writers), the catalog (12.2), the exported
+devices with the rules for the other writers and the removals (12.3), the bridge status and
+forget (12.6). `HomeAssistant` devices are kept off port 8088 (1.12) and off every remote (none
+announces the capability yet), and a change of them alone starts no remote sync. Not yet: the
+commands (12.4; a command of a `HomeAssistant` device, or an `ha` command of a Combined device,
+is not sent: `409`), so neither the `403` for sends while authentication is off nor the MQTT
+refusal of 12.1; the remote capability filter (12.3 "Remotes"); the fixed `value` of 4.6 and
+the key maps; state (12.5). The capability is not announced yet. A Hub that implements all of it announces the
 capability `ha_bridge` (`GET /api/status`, the snapshot's `hub.capabilities`); only firmware 4.x
 (Linux 6.18) will have it. The rules are stated here in full; #351 holds the reasons, and
 `docs/ACTIVITY_FSM_DESIGN.md` the activity engine they plug into (classes 6, device state 5.1
@@ -4385,9 +4419,10 @@ catalog may still be answered `429`, and is sent again after `retry_after`.
 
 ### 12.7 Sections to change when this is implemented
 
-This section adds nothing to the others yet. The code that implements it also changes: section
-10's introduction and 10.7d (frame size), 10.14 (the snapshot field and the capability), 10.15
-(the bridge's ping), 11.5 (the new routes), 8.1 (the topic, the MQTT refusal, addressing by id),
-1.12 (port 8088), 3.2 (names, ids and the `409` while a catalog is applied), 3.3, 3.5 to 3.7,
-3.10, 5.1, 9.2 and 10.9 (the rules above), 10.3 (addressing by id), 4.6 and the key map format
-(the fixed `value` of a step or binding, the removals of 12.3 on save).
+Done with 12.1, 12.2, 12.3 and 12.6: section 10's introduction and 10.7d (frame size), 10.14
+(the snapshot field), 10.15 (the bridge's ping), 11.5 (the new routes), 8.1 (the topic,
+addressing by id), 1.12 (port 8088), 3.2 (names, ids and the `409` while a catalog is applied),
+3.3, 3.5 to 3.7, 3.10, 5.1 and 9.2 (the rules above), 10.3 (addressing by id).
+
+Still to change with 12.4 and 12.5: 10.14 (the capability), 8.1 (the MQTT refusal), 10.9, 4.6
+and the key map format (the fixed `value` of a step or binding).

@@ -32,6 +32,7 @@ static unsigned g_cfg_changed = 0; /* change notices to send at the outermost un
 static size_t g_devices_bytes = 0; /* devices.json as last read or written (config_store_devices_bytes) */
 #define CFG_CHANGED_DEVICES 1u
 #define CFG_CHANGED_ACTIVITIES 2u
+#define CFG_CHANGED_DEVICES_HA 4u /* only Home Assistant devices: config_changed, no remote sync */
 
 char *read_file_text(const char *path, size_t max_bytes) {
     if (!path) return NULL;
@@ -162,9 +163,9 @@ void config_store_lock(void) {
     g_cfg_depth++;
 }
 
-/* The Home Assistant catalog thread holds the lock while it applies a catalog (ha_bridge.c):
- * a writer that asks through config_store_lock_for_write() meanwhile is refused at once instead
- * of waiting for it (docs/API.md 12.1). The gate says whether one is being applied. */
+/* While the Home Assistant catalog thread applies a catalog (ha_bridge.c) it works on its own
+ * copy without the lock: a writer that asks through config_store_lock_for_write() meanwhile is
+ * refused at once (docs/API.md 12.1). The gate says whether one is being applied. */
 static int (*g_write_gate)(void);
 
 void config_store_set_write_gate(int (*busy)(void)) {
@@ -179,6 +180,13 @@ int config_store_lock_for_write(void) {
     for (;;) {
         if (config_store_write_refused()) return -1;
         if (pthread_mutex_trylock(&g_cfg_lock) == 0) {
+            /* the gate may have gone up between the look and the lock: the catalog thread then
+             * copies devices.json once this writer is done and works without the lock, so a
+             * writer that got the lock after that must not change anything */
+            if (config_store_write_refused()) {
+                pthread_mutex_unlock(&g_cfg_lock);
+                return -1;
+            }
             g_cfg_depth++;
             return 0;
         }
@@ -197,8 +205,8 @@ void config_store_unlock(void) {
     }
     pthread_mutex_unlock(&g_cfg_lock);
     /* sent with the lock released: the event sinks may read the configuration themselves */
-    if (changed) notify_rf_push_config();
-    if (changed & CFG_CHANGED_DEVICES) state_watch_notify_config_changed("devices");
+    if (changed & (CFG_CHANGED_DEVICES | CFG_CHANGED_ACTIVITIES)) notify_rf_push_config();
+    if (changed & (CFG_CHANGED_DEVICES | CFG_CHANGED_DEVICES_HA)) state_watch_notify_config_changed("devices");
     if (changed & CFG_CHANGED_ACTIVITIES) state_watch_notify_config_changed("activities");
 }
 
@@ -302,6 +310,52 @@ static int config_store_save(struct cfg_snap_slot *slot, cJSON *tree, void (*san
 int config_store_save_devices(cJSON *devices_json) {
     return config_store_save(&g_devices_snap, devices_json, sanitize_devices_json,
                              HARMONY_DEVICES_FILE, CFG_CHANGED_DEVICES);
+}
+
+int config_store_save_devices_ha(cJSON *devices_json) {
+    return config_store_save(&g_devices_snap, devices_json, sanitize_devices_json,
+                             HARMONY_DEVICES_FILE, CFG_CHANGED_DEVICES_HA);
+}
+
+int config_store_save_devices_ha_gated(cJSON *tree) {
+    if (!tree) return -1;
+    sanitize_devices_json(tree); /* the caller's own copy: no lock needed */
+    char *out = cJSON_Print(tree);
+    if (!out) return -1;
+    size_t len = strlen(out);
+    if (len >= CONFIG_FILE_MAX_BYTES) {
+        /* as config_store_save(): a file that only shrinks may stay over the limit */
+        size_t old_len = 0;
+        cfg_snap_t *snap = NULL;
+        const cJSON *cur = config_store_devices_acquire(&snap);
+        char *old = cur ? cJSON_Print(cur) : NULL;
+        config_store_release(&snap);
+        if (old) old_len = strlen(old);
+        free(old);
+        if (old_len < len) {
+            fprintf(stderr, "[-] Not saved: %s would be %zu bytes (the limit is %d)\n", HARMONY_DEVICES_FILE, len,
+                    CONFIG_FILE_MAX_BYTES);
+            free(out);
+            return -2;
+        }
+    }
+    /* every other writer of devices.json is refused while the gate is up: the file and the
+     * published tree cannot change under this write */
+    int rc = write_file_atomic(HARMONY_DEVICES_FILE, out);
+    free(out);
+    if (rc != 0) {
+        fprintf(stderr, "[-] Could not save %s (flash full?)\n", HARMONY_DEVICES_FILE);
+        return -1;
+    }
+    config_store_lock();
+    g_devices_bytes = len;
+    if (cfg_snap_publish(&g_devices_snap, tree) != 0) {
+        cfg_snap_unpublish(&g_devices_snap);
+        cJSON_Delete(tree);
+    }
+    g_cfg_changed |= CFG_CHANGED_DEVICES_HA;
+    config_store_unlock();
+    return 0;
 }
 
 int config_store_save_activities(cJSON *activities_json) {

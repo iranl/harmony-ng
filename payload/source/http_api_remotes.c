@@ -134,6 +134,7 @@ static int map_save_begin(int client_fd) {
 static void map_save_end(int saved) {
     if (saved) ha_bridge_prune_after_save();
     config_store_unlock();
+    ha_bridge_drop_pages();
 }
 
 int http_api_remotes_handle(int client_fd, const char *method, const char *clean_path,

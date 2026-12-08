@@ -201,7 +201,9 @@ static void id_of_value(const cJSON *j, char *out, size_t out_sz) {
         snprintf(out, out_sz, "%ld", (long)j->valuedouble);
 }
 
-static void refs_walk(cJSON *refs, const cJSON *node, int depth) {
+/* own: the id of the device whose own map page this is (NULL: none); its "deviceId" there names
+ * its commands but does not keep the device */
+static void refs_walk(cJSON *refs, const cJSON *node, int depth, const char *own) {
     if (!node || depth > 32) return;
     if (cJSON_IsObject(node)) {
         const cJSON *dj = cJSON_GetObjectItemCaseSensitive(node, "deviceId");
@@ -209,24 +211,58 @@ static void refs_walk(cJSON *refs, const cJSON *node, int depth) {
         if (dj) {
             char id[32];
             id_of_value(dj, id, sizeof(id));
-            refs_mark(refs, id, 1, str_of(node, "command"), NULL);
+            refs_mark(refs, id, !own || strcmp(id, own) != 0, str_of(node, "command"), NULL);
         }
         const cJSON *ids = cJSON_GetObjectItemCaseSensitive(node, "deviceIds");
         const cJSON *e;
         cJSON_ArrayForEach(e, (cJSON_IsArray(ids) ? ids : (const cJSON *)0)) {
             char id[32];
             id_of_value(e, id, sizeof(id));
-            refs_mark(refs, id, 1, NULL, NULL);
+            refs_mark(refs, id, !own || strcmp(id, own) != 0, NULL, NULL);
         }
     }
     const cJSON *c;
     cJSON_ArrayForEach(c, node) {
-        if (cJSON_IsObject(c) || cJSON_IsArray(c)) refs_walk(refs, c, depth + 1);
+        if (cJSON_IsObject(c) || cJSON_IsArray(c)) refs_walk(refs, c, depth + 1, own);
     }
 }
 
 void ha_refs_add_tree(cJSON *refs, const cJSON *tree) {
-    refs_walk(refs, tree, 0);
+    refs_walk(refs, tree, 0, NULL);
+}
+
+/* 1 when list (devices or activities) has an item whose id is id */
+static int list_has_id(const cJSON *list, const char *id) {
+    const cJSON *x;
+    cJSON_ArrayForEach(x, list) {
+        char xid[32];
+        id_of_value(cJSON_GetObjectItemCaseSensitive(x, "id"), xid, sizeof(xid));
+        if (xid[0] && strcmp(xid, id) == 0) return 1;
+    }
+    return 0;
+}
+
+void ha_refs_add_map(cJSON *refs, const cJSON *map, const cJSON *devices_root, const cJSON *activities_root) {
+    const cJSON *acts = cJSON_IsArray(activities_root) ? activities_root
+                                                       : cJSON_GetObjectItemCaseSensitive(activities_root, "activities");
+    const cJSON *devs = devices_of(devices_root);
+    const cJSON *sec;
+    cJSON_ArrayForEach(sec, map) {
+        const char *k = sec->string ? sec->string : "";
+        int is_act = strcmp(k, "activities") == 0, is_dev = strcmp(k, "devices") == 0;
+        if (strcmp(k, "layers") == 0) continue; /* no editor shows a key layer: it holds nothing */
+        if (!(is_act || is_dev) || !cJSON_IsObject(sec)) {
+            if (cJSON_IsObject(sec) || cJSON_IsArray(sec)) refs_walk(refs, sec, 1, NULL);
+            continue;
+        }
+        const cJSON *page;
+        cJSON_ArrayForEach(page, sec) {
+            const char *id = page->string ? page->string : "";
+            if (is_act && strcmp(id, "-1") != 0 && strcmp(id, "default") != 0 && !list_has_id(acts, id)) continue;
+            if (is_dev && !list_has_id(devs, id)) continue;
+            refs_walk(refs, page, 2, is_dev ? id : NULL);
+        }
+    }
 }
 
 void ha_refs_add_devices(cJSON *refs, const cJSON *devices_root) {
@@ -298,6 +334,7 @@ int ha_prune(cJSON *devices_root, const cJSON *refs, ha_ids_t *ids) {
             ha_id_text(d, id, sizeof(id));
             if (!ha_is_exported(d) && !ha_refs_device(refs, id)) {
                 if (ids) ha_retire_id(ids->retired, id);
+                if (ids && ids->removed) cJSON_AddItemToArray(ids->removed, cJSON_CreateString(id));
                 cJSON_Delete(cJSON_DetachItemViaPointer(devs, d));
                 removed++;
                 d = next;
@@ -317,6 +354,19 @@ int ha_prune(cJSON *devices_root, const cJSON *refs, ha_ids_t *ids) {
         d = next;
     }
     return removed;
+}
+
+int ha_any_unexported(const cJSON *devices_root) {
+    const cJSON *d;
+    cJSON_ArrayForEach(d, devices_of(devices_root)) {
+        if (!ha_is_device(d)) continue;
+        if (!ha_is_exported(d)) return 1;
+        const cJSON *c;
+        cJSON_ArrayForEach(c, cJSON_GetObjectItemCaseSensitive(d, "commands")) {
+            if (!ha_is_exported(c)) return 1;
+        }
+    }
+    return 0;
 }
 
 int ha_unexport_all(cJSON *devices_root, const cJSON *refs, ha_ids_t *ids, int *removed, int *kept) {
@@ -759,7 +809,7 @@ int ha_catalog_merge(cJSON *root, const cJSON *cat, const cJSON *refs, ha_ids_t 
     /* what left the export and nothing names goes */
     cJSON *retired = cJSON_Duplicate(ids->retired, 1);
     if (!retired) retired = cJSON_CreateArray();
-    ha_ids_t tmp = {next, retired};
+    ha_ids_t tmp = {next, retired, NULL};
     res->removed = ha_prune(root, refs, &tmp);
 
     /* changed: the stored HomeAssistant devices compared by key (their order does not count) */
@@ -938,7 +988,8 @@ void ha_command_shape(cJSON *cmd, const cJSON *req) {
     cJSON_Delete(ha);
 }
 
-int ha_import_merge(cJSON *imported_root, const cJSON *stored_root, char *err, size_t err_len) {
+int ha_import_merge(cJSON *imported_root, const cJSON *stored_root, const cJSON *retired, char *err,
+                    size_t err_len) {
     cJSON *devs = cJSON_GetObjectItemCaseSensitive(imported_root, "devices");
     if (!cJSON_IsArray(devs)) return 0;
     /* the imported file's HomeAssistant devices are ignored */
@@ -948,19 +999,34 @@ int ha_import_merge(cJSON *imported_root, const cJSON *stored_root, char *err, s
         if (ha_is_device(d)) cJSON_Delete(cJSON_DetachItemViaPointer(devs, d));
         d = next;
     }
-    /* a device of the file may not take the name or the id of a stored one (12.2) */
+    /* a device of the file may not take the name or the id of a stored one (12.2), nor an id
+     * that once named one (haRetiredIds). The file's device is not renumbered: its activities,
+     * key maps and the automations outside the Hub name it by that id. */
     cJSON_ArrayForEach(d, devs) {
         char id[32];
         id_of_value(cJSON_GetObjectItemCaseSensitive(d, "id"), id, sizeof(id));
         const char *name = str_of(d, "name");
         const cJSON *with = name ? ha_name_clash(stored_root, name, NULL) : NULL;
-        if (!with && id[0]) with = ha_find_device((cJSON *)stored_root, id);
+        int by_id = 0;
+        if (!with && id[0] && (with = ha_find_device((cJSON *)stored_root, id)) != NULL) by_id = 1;
         if (with) {
             char wid[32];
             id_of_value(cJSON_GetObjectItemCaseSensitive(with, "id"), wid, sizeof(wid));
+            if (err && err_len) {
+                if (by_id)
+                    snprintf(err, err_len, "device \"%s\" of the file has id %s, the id of Home Assistant device "
+                             "\"%s\": give it another id in the file, or remove that device from the export in Home "
+                             "Assistant first", name ? name : "", id, str_of(with, "name") ? str_of(with, "name") : "");
+                else
+                    snprintf(err, err_len, "device \"%s\" of the file has the name of Home Assistant device %s: "
+                             "rename it in the file, or rename that device first", name ? name : "", wid);
+            }
+            return 400;
+        }
+        if (id[0] && ha_id_retired(retired, id)) {
             if (err && err_len)
-                snprintf(err, err_len, "device \"%s\" (id %s): name or id of Home Assistant device %s",
-                         name ? name : "", id, wid);
+                snprintf(err, err_len, "device \"%s\" of the file has id %s, which named a Home Assistant device: "
+                         "give it another id in the file", name ? name : "", id);
             return 400;
         }
     }

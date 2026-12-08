@@ -183,6 +183,11 @@ static cJSON *device_control_groups(const cJSON *dev, const char *dev_numeric) {
     return groups;
 }
 
+/* Home Assistant devices are not listed on port 8088 (docs/API.md 12.1, 1.12) */
+static int is_home_assistant(const cJSON *d) {
+    return strcasecmp(obj_str(d, "type"), "HomeAssistant") == 0;
+}
+
 static const cJSON *find_device(const cJSON *devs, const char *id) {
     cJSON *d = NULL;
     cJSON_ArrayForEach(d, devs) {
@@ -246,7 +251,7 @@ static cJSON *make_activity(const cJSON *act, const cJSON *devs, int is_power_of
         int n = hbus_activity_devices(act, ids);
         for (int i = 0; i < n; i++) {
             const cJSON *dev = find_device(devs, ids[i]);
-            if (!dev) continue;
+            if (!dev || is_home_assistant(dev)) continue;
             char dnum[32];
             hbus_numeric_id(ids[i], dnum, sizeof(dnum));
             const cJSON *c = NULL;
@@ -290,7 +295,7 @@ cJSON *hbus_build_config(const char *remote_id, const char *inventory_version) {
     cJSON_ArrayForEach(d, devs) {
         char id[32], num[32];
         id_of(d, id, sizeof(id));
-        if (!id[0]) continue;
+        if (!id[0] || is_home_assistant(d)) continue;
         hbus_numeric_id(id, num, sizeof(num));
         cJSON *o = cJSON_CreateObject();
         cJSON_AddStringToObject(o, "id", num);

@@ -742,6 +742,7 @@ int http_api_activities_handle(int client_fd, const char *method, const char *cl
             /* a Home Assistant device or command only the old steps named goes with them (12.3) */
             if (success) ha_bridge_prune_after_save();
             config_store_unlock();
+            ha_bridge_drop_pages();
 
             cJSON_Delete(params);
         }
@@ -922,6 +923,7 @@ int http_api_activities_handle(int client_fd, const char *method, const char *cl
                 if (success && config_store_lock_for_write() == 0) {
                     ha_bridge_prune_after_save();
                     config_store_unlock();
+                    ha_bridge_drop_pages();
                 }
             }
             cJSON_Delete(params);

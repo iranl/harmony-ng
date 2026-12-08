@@ -13,8 +13,8 @@
  *
  * Everything outside (WebSocket clients, the config store, the event bus, the account files) is
  * reached through hooks, so the unit tests run this file without the daemon
- * (tests/test_ha_bridge.c); hub_daemon installs the real ones (ha_bridge_install_daemon_hooks in
- * hub_ws.c).
+ * (tests/test_ha_bridge.c); hub_daemon installs the real ones (ha_bridge_daemon_init in
+ * ha_bridge_daemon.c).
  *
  * Not here yet: commands (ha_command, ha_command_result, 12.4) and state (12.5).
  */
@@ -52,15 +52,25 @@ typedef struct {
     /* 1 while authentication is on */
     int (*auth_enabled)(void);
     /* the config store (config_store.h): lock and unlock, the lock for a writer (-1: refused),
-     * a copy of devices.json's tree, its save (0: taken, -2: would be too large, else failed) */
+     * a copy of devices.json's tree, its save with the lock held (0: taken, -2: would be too
+     * large, else failed; a change of Home Assistant devices only: no remote sync) */
     void (*lock)(void);
     int (*lock_for_write)(void);
     void (*unlock)(void);
     cJSON *(*devices_copy)(void);
     int (*save_devices)(cJSON *root);
+    /* The catalog thread's save, called without the lock while the write gate is up: takes the
+     * lock only to publish (config_store_save_devices_ha_gated). NULL: save_devices under lock. */
+    int (*save_devices_gated)(cJSON *root);
+    /* 1 when the stored devices have a HomeAssistant device or command with exported false,
+     * read on the shared tree without a copy (NULL: checked on devices_copy()) */
+    int (*any_unexported)(void);
+    /* drops a removed device's own page from the remote maps (remote_maps_drop_section);
+     * called without the config store's lock */
+    void (*drop_page)(const char *device_id);
     /* The references of 12.3 for devices_root: its own (ha_refs_add_devices), the activities and
-     * every remote map (ha_refs_add_tree). A new object, or NULL when they cannot be read (then
-     * nothing is removed). */
+     * the remote maps as 3.3 counts them (ha_refs_add_map). A new object, or NULL when they cannot
+     * be read (then nothing is removed). */
     cJSON *(*refs)(const cJSON *devices_root);
     /* HomeAssistant devices kept, and those with exported false, as stored now (cheaper than a
      * copy; NULL: counted on devices_copy()) */
@@ -105,8 +115,13 @@ int ha_bridge_forget(cJSON **reply);
  * export (12.3): removes them, in one more write of devices.json. Call with the config store's
  * lock held, after the save. Returns the number removed (-1: the write failed). */
 int ha_bridge_prune_after_save(void);
+/* The remote-map pages of the devices the last removals took: call after the config store's
+ * lock is released (every caller of ha_bridge_prune_after_save) */
+void ha_bridge_drop_pages(void);
 /* 1 when id is one of haRetiredIds (device-save does not give it to a new device) */
 int ha_bridge_id_retired(const char *id);
+/* A copy of haRetiredIds (an import refuses them, 12.2); the caller frees it */
+cJSON *ha_bridge_retired_copy(void);
 /* device-delete removed a HomeAssistant device (exported false): its id joins haRetiredIds */
 void ha_bridge_retire_id(const char *id);
 

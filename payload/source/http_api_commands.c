@@ -488,6 +488,7 @@ int http_api_commands_handle(int client_fd, const char *method, const char *clea
                 /* a Home Assistant device or command nothing names any more goes with this save (12.3) */
                 if (success) ha_bridge_prune_after_save();
                 config_store_unlock();
+                ha_bridge_drop_pages();
             }
             cJSON_Delete(p);
         }
@@ -698,6 +699,7 @@ int http_api_commands_handle(int client_fd, const char *method, const char *clea
                 /* a Home Assistant device or command nothing names any more goes with this save (12.3) */
                 if (success) ha_bridge_prune_after_save();
                 config_store_unlock();
+                ha_bridge_drop_pages();
             }
             cJSON_Delete(p);
         }
@@ -816,6 +818,7 @@ int http_api_commands_handle(int client_fd, const char *method, const char *clea
                 /* a Home Assistant device or command nothing names any more goes with this save (12.3) */
                 if (success) ha_bridge_prune_after_save();
                 config_store_unlock();
+                ha_bridge_drop_pages();
             }
             cJSON_Delete(p);
         }

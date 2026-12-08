@@ -2113,11 +2113,12 @@ paths:
         '400':
           description: |
             Neither deviceId with one command name nor a Pronto code; "value must be an integer"; "value out of
-            range" (a plugin command with a range); "value required (the command has a range)"
+            range" (a plugin command with a range); "value required (the command has a range)"; "address Home
+            Assistant devices by id" (device is the name of a HomeAssistant device, API.md 12.3)
         '500':
           description: The send failed, or the device or the command is not known ("error":"IR transmit failed")
         '409':
-          description: The command of a combined device names a transport or plugin the device no longer lists, or command matches multiple (transport, plugin) slots without commandId/transport (with live true the first match is sent instead)
+          description: The command of a combined device names a transport or plugin the device no longer lists, or command matches multiple (transport, plugin) slots without commandId/transport (with live true the first match is sent instead); a command of a HomeAssistant device or an ha command (not sent until API.md 12.4)
         '503':
           description: The command of an HTTP or TCP device found their send queue (16 sends) full ("error":"send queue full")
 
