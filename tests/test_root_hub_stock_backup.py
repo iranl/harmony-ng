@@ -43,6 +43,10 @@ class StockBackupCases:
         self.probe_timeout = False
         self.staged_copy_runs = False      # the copy staged from this PC passes the check
         self.staged = 0
+        self.lookup = (0, "")                # exit status and stderr of the lookup (the first login)
+        self.stock_answer = "2.6.31-g89d565c\n"   # what HUB_STOCK_CHECK prints (--backup-only)
+        self.rm_timeout = False              # the removal of /tmp/busybox does not answer
+        self.stage_raises: Exception | None = None
 
     def write_archive(self, entries: int) -> None:
         with tarfile.open(self.archive, "w") as tar:
@@ -66,7 +70,12 @@ class StockBackupCases:
             if self.staged_copy_runs:
                 self.probe.pop("/tmp/busybox", None)
         if cmd.startswith("if [ -x /cache/bin/busybox ]"):
-            return subprocess.CompletedProcess(argv, 0, self.hub_bb + "\n", "")
+            rc, err = self.lookup
+            return subprocess.CompletedProcess(argv, rc, self.hub_bb + "\n" if rc == 0 else "", err)
+        if cmd == self.mod.HUB_STOCK_CHECK:
+            return subprocess.CompletedProcess(argv, 0, self.stock_answer, "")
+        if cmd == "rm -f /tmp/busybox" and self.rm_timeout:
+            raise subprocess.TimeoutExpired(argv, 15)
         if self.mod.STOCK_BUSYBOX_PROBE in cmd:
             if self.probe_timeout:
                 raise subprocess.TimeoutExpired(argv, 60)
@@ -75,13 +84,15 @@ class StockBackupCases:
 
     def stage_busybox(self, ssh_base, local_bb, remote_path="/tmp/busybox", timeout=120, check=False, **k):
         # tools/ssh_hostkeys.py streams the file: here only the command it sends is recorded
+        if self.stage_raises:
+            raise self.stage_raises
         return self.run_([*ssh_base, f"cat > {remote_path} && chmod 755 {remote_path}"])
 
     def popen(self, argv, *a, **k):
         self.commands.append(argv[-1])
         return REAL_POPEN(["cat", str(self.archive)], *a, **k)
 
-    def backup(self) -> tuple[pathlib.Path | None, str]:
+    def backup(self, backup_only: bool = False) -> tuple[pathlib.Path | None, str]:
         out = io.StringIO()
         with mock.patch.object(self.mod, "REPO_DIR", self.base), \
              mock.patch.object(self.mod, "SCRIPT_DIR", self.base / "tools"), \
@@ -90,7 +101,7 @@ class StockBackupCases:
              mock.patch.object(self.mod.subprocess, "Popen", self.popen), \
              mock.patch.object(self.mod.ssh_hostkeys, "stage_busybox", self.stage_busybox), \
              contextlib.redirect_stdout(out):
-            res = self.mod.backup_stock_partitions("hub.invalid", self.base / "key")
+            res = self.mod.backup_stock_partitions("hub.invalid", self.base / "key", backup_only=backup_only)
         return res, out.getvalue()
 
     def streamed(self) -> bool:
@@ -150,6 +161,95 @@ class StockBackupCases:
         self.assertIn("no entries", out)
         self.assertEqual(list((self.base / "backups").glob("stock_hub_backup_2*.tar")), [])
 
+    def latest(self) -> pathlib.Path:
+        return self.base / "backups" / "stock_hub_backup_latest.tar"
+
+    def test_backup_only_refuses_a_hub_that_is_no_longer_stock(self):
+        for answer, why in (("2.6.31-g89d565c\nharmony-ng\n", "Harmony-NG is installed"),
+                            ("6.18.65-harmony\n", "Linux 6.18.65-harmony")):
+            with self.subTest(answer=answer):
+                self.commands.clear()
+                self.write_archive(3)
+                self.stock_answer = answer
+                self.latest().parent.mkdir(parents=True, exist_ok=True)
+                self.latest().write_bytes(b"stock from the root")
+                res, out = self.backup(backup_only=True)
+                self.assertIsNone(res)
+                self.assertIn("no longer stock", out)
+                self.assertIn(why, out)
+                self.assertFalse(self.streamed())
+                self.assertEqual(self.staged, 0)
+                self.assertEqual(self.latest().read_bytes(), b"stock from the root")
+
+    def test_backup_only_keeps_an_earlier_latest(self):
+        self.write_archive(3)
+        self.latest().parent.mkdir(parents=True, exist_ok=True)
+        self.latest().write_bytes(b"stock from the root")
+        res, out = self.backup(backup_only=True)
+        self.assertIsNotNone(res, out)
+        self.assertEqual(self.latest().read_bytes(), b"stock from the root")
+        self.assertIn(f"--backup {res}", out)
+        # the backup right after the root replaces it, and --backup-only writes one when none is there
+        res, out = self.backup()
+        self.assertEqual(self.latest().read_bytes(), res.read_bytes())
+        self.latest().unlink()
+        res, out = self.backup(backup_only=True)
+        self.assertEqual(self.latest().read_bytes(), res.read_bytes())
+
+    def test_the_stock_check_runs_only_for_backup_only(self):
+        self.write_archive(3)
+        self.stock_answer = "6.18.65-harmony\n"
+        res, out = self.backup()
+        self.assertIsNotNone(res, out)
+        self.assertNotIn(self.mod.HUB_STOCK_CHECK, self.commands)
+
+    def test_refused_login_is_reported_as_such(self):
+        self.write_archive(3)
+        self.lookup = (255, "Permission denied (publickey).")
+        self.local_stock_build()
+        res, out = self.backup()
+        self.assertIsNone(res)
+        self.assertIn("SSH to hub.invalid failed", out)
+        self.assertIn("Permission denied", out)
+        self.assertEqual(self.staged, 0, "a refused login went on to staging")
+
+    def test_removal_that_does_not_answer_is_no_traceback(self):
+        self.write_archive(3)
+        self.hub_bb = ""
+        self.probe = {"/tmp/busybox": 1}
+        self.local_stock_build()
+        self.rm_timeout = True
+        res, out = self.backup()
+        self.assertIsNone(res)
+        self.assertIn("No stock backup was made", out)
+        # and after a good backup with a staged copy
+        self.probe = {}
+        res, out = self.backup()
+        self.assertIsNotNone(res, out)
+
+    def test_staging_that_does_not_answer_is_no_traceback(self):
+        self.write_archive(3)
+        self.hub_bb = ""
+        self.local_stock_build()
+        self.stage_raises = subprocess.TimeoutExpired(["ssh"], 120)
+        res, out = self.backup()
+        self.assertIsNone(res)
+        self.assertIn("No stock backup was made", out)
+
+    def test_backup_only_never_makes_a_new_key(self):
+        home = self.base / "home"
+        home.mkdir()
+        ran = []
+        with mock.patch.object(pathlib.Path, "home", return_value=home), \
+             mock.patch.object(self.mod.subprocess, "run", lambda argv, *a, **k: ran.append(argv)), \
+             mock.patch.object(self.mod, "backup_stock_partitions") as b, \
+             contextlib.redirect_stdout(io.StringIO()) as out:
+            rc = self.call_backup_only()
+        self.assertEqual(rc, 1)
+        self.assertIn("--pubkey", out.getvalue())
+        self.assertEqual(ran, [], "ssh-keygen ran")
+        b.assert_not_called()
+
     def test_checkout_takes_the_stock_build(self):
         bb = self.base / "payload" / "bin"
         bb.mkdir(parents=True)
@@ -176,8 +276,38 @@ class RootHubUsb(StockBackupCases, unittest.TestCase):
              mock.patch.object(rhu, "backup_stock_partitions", return_value=None) as b, \
              contextlib.redirect_stdout(out):
             self.assertEqual(rhu.backup_only("hub.invalid", None, False), 1)
-        b.assert_called_once_with("hub.invalid", self.base / "k")
+        b.assert_called_once_with("hub.invalid", self.base / "k", backup_only=True)
         self.assertIn("NO stock backup", out.getvalue())
+
+    def call_backup_only(self) -> int:
+        return rhu.backup_only("hub.invalid", None, False)
+
+    def after_reboot(self, ip, ssh_up=True, backup=True, no_backup=False):
+        out = io.StringIO()
+        with mock.patch.object(rhu, "wait_for_ssh", return_value=ssh_up), \
+             mock.patch.object(rhu, "backup_stock_partitions", return_value=self.base if backup else None) as b, \
+             contextlib.redirect_stdout(out):
+            res = rhu.after_reboot(ip, self.base / "k.pub", no_backup, False)
+        return res, out.getvalue(), b
+
+    def test_every_way_without_a_backup_ends_with_the_warning(self):
+        for kw, want in ((dict(ip="hub.invalid", backup=False), "NOT MADE"),
+                         (dict(ip="hub.invalid", ssh_up=False), "NOT MADE"),
+                         (dict(ip=None), "NOT MADE")):
+            with self.subTest(**kw):
+                res, out, _ = self.after_reboot(**kw)
+                self.assertEqual(res, want)
+                self.assertIn("NO stock backup", out)
+                self.assertIn("--backup-only --hub-ip", out)
+        res, out, b = self.after_reboot("hub.invalid")
+        self.assertEqual(res, "saved")
+        self.assertNotIn("NO stock backup", out)
+        b.assert_called_once_with("hub.invalid", self.base / "k")
+        for kw in (dict(ip="hub.invalid"), dict(ip="hub.invalid", ssh_up=False), dict(ip=None)):
+            with self.subTest(no_backup=True, **kw):
+                res, out, b = self.after_reboot(no_backup=True, **kw)
+                self.assertNotIn("NO stock backup", out)
+                b.assert_not_called()
 
 
 class RootHubLan(StockBackupCases, unittest.TestCase):
@@ -187,6 +317,31 @@ class RootHubLan(StockBackupCases, unittest.TestCase):
         text = rhl.no_stock_backup_warning("hub.invalid")
         self.assertIn("root_hub_lan.py hub.invalid --backup-only", text)
         self.assertIn("not a stock backup", text)
+
+    def call_backup_only(self) -> int:
+        return rhl.backup_only("hub.invalid", None)
+
+    def test_backup_only_exit_status(self):
+        for made, rc in ((None, 1), (self.base, 0)):
+            with self.subTest(made=made):
+                out = io.StringIO()
+                with mock.patch.object(rhl, "resolve_ssh_key", return_value=(self.base / "k", None, "")), \
+                     mock.patch.object(rhl, "backup_stock_partitions", return_value=made) as b, \
+                     contextlib.redirect_stdout(out):
+                    self.assertEqual(rhl.backup_only("hub.invalid", None), rc)
+                b.assert_called_once_with("hub.invalid", self.base / "k", backup_only=True)
+                self.assertEqual("NO stock backup" in out.getvalue(), made is None)
+
+    def test_summary_and_warning(self):
+        with mock.patch.object(rhl, "backup_stock_partitions", return_value=None):
+            status, warning = rhl.stock_backup_step("hub.invalid", self.base / "k", False)
+        self.assertEqual(status, "NOT MADE")
+        self.assertIn("--backup-only", warning)
+        with mock.patch.object(rhl, "backup_stock_partitions", return_value=self.base):
+            self.assertEqual(rhl.stock_backup_step("hub.invalid", self.base / "k", False), ("saved", None))
+        with mock.patch.object(rhl, "backup_stock_partitions") as b:
+            self.assertEqual(rhl.stock_backup_step("hub.invalid", self.base / "k", True), ("skipped (--no-backup)", None))
+        b.assert_not_called()
 
 
 if __name__ == "__main__":

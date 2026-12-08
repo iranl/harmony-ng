@@ -135,5 +135,12 @@ for arch in mips arm; do
 done
 [ ! -e "$WORK/tc/repo/payload/bin/busybox_stock" ] && [ ! -e "$WORK/tc/repo/remote/bin/busybox_stock" ] \
     || { echo "FAIL: a busybox_stock was written"; exit 1; }
+# any other TOOLCHAIN_VER takes that version's folder, never the 2026.08-1 one
+: > "$WORK/log"
+if PATH="$WORK/tc/bin:$PATH" FAKE_LOG="$WORK/log" TOOLCHAIN_VER=2025.08-1 \
+        bash "$WORK/tc/repo/build/build_busybox.sh" mips >"$WORK/out" 2>&1; then
+    echo "FAIL: TOOLCHAIN_VER=2025.08-1 built with another version's toolchain"; exit 1
+fi
+grep -q 'mips32--uclibc--stable-2025.08-1/bin' "$WORK/out" || { echo "FAIL: TOOLCHAIN_VER=2025.08-1: not its own folder"; cat "$WORK/out"; exit 1; }
 
 echo "PASS: build downloads are checked against their SHA-256, BearSSL and BusyBox build without network"

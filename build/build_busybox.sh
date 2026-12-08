@@ -73,8 +73,9 @@ fi
 # would put a 64-bit time build under the name the stock-Hub tools trust. Stops when the folder is
 # missing, as build/compile_all.sh does; CROSS is then that folder's compiler by full path.
 use_toolchain() {  # <bootlin arch prefix, e.g. mips32 or armv5-eabi> <compiler prefix>
-    local dir="$REPO_ROOT/build/toolchains/$1--uclibc--stable-2026.08-1"
-    [ "${TOOLCHAIN_VER:-}" = "2017.05" ] && dir="$REPO_ROOT/build/toolchains/$1--uclibc--stable"
+    local ver="${TOOLCHAIN_VER:-2026.08-1}"
+    local dir="$REPO_ROOT/build/toolchains/$1--uclibc--stable-$ver"
+    [ "$ver" = "2017.05" ] && dir="$REPO_ROOT/build/toolchains/$1--uclibc--stable"
     if [ ! -x "$dir/bin/${2}gcc" ]; then
         echo "[!] No $1 uClibc toolchain for TOOLCHAIN_VER=${TOOLCHAIN_VER:-2026.08-1}: $dir/bin/${2}gcc is missing." >&2
         echo "    Extract the Bootlin $1 uClibc toolchain of that version into build/toolchains/." >&2

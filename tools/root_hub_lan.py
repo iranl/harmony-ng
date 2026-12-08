@@ -748,7 +748,9 @@ def find_busybox_binary() -> pathlib.Path | None:
     return None
 
 
-def resolve_ssh_key(pubkey_path: str | None = None) -> tuple[pathlib.Path, pathlib.Path, str]:
+def resolve_ssh_key(pubkey_path: str | None = None, generate: bool = True) -> tuple[pathlib.Path, pathlib.Path, str]:
+    """The owner key (--pubkey, else ~/.ssh/harmony_owner_ed25519), generated when missing unless
+    generate=False (--backup-only: a new key cannot log in to a Hub rooted earlier)."""
     ssh_dir = pathlib.Path.home() / ".ssh"
     ssh_dir.mkdir(parents=True, exist_ok=True)
 
@@ -773,6 +775,8 @@ def resolve_ssh_key(pubkey_path: str | None = None) -> tuple[pathlib.Path, pathl
         pub.write_text(pub_text + "\n", encoding="utf-8")
         return priv, pub, pub_text
 
+    if not generate:
+        raise FileNotFoundError(f"no owner key {priv} here: pass the key the Hub was rooted with (--pubkey)")
     print(f"[*] Generating new Ed25519 owner keypair at {priv}...")
     subprocess.run(
         ["ssh-keygen", "-t", "ed25519", "-f", str(priv), "-N", "", "-C", "harmony-hub-owner"],
@@ -878,6 +882,15 @@ def busybox_runs(target: str, ssh_opts: list[str], bb_bin: str, quiet: bool = Fa
     return False
 
 
+def cleanup_tmp_busybox(target: str, ssh_opts: list[str]) -> None:
+    """Removes /tmp/busybox on the Hub; an ssh that does not answer is no error here"""
+    try:
+        subprocess.run(["ssh"] + ssh_opts + [target, "rm -f /tmp/busybox"], stdin=subprocess.DEVNULL,
+                       capture_output=True, timeout=15)
+    except (subprocess.SubprocessError, OSError):
+        pass
+
+
 def stage_stock_busybox(target: str, ssh_opts: list[str], hub_bb: str) -> tuple[str, bool] | None:
     """hub_bb when it passes the check, otherwise the local stock build staged to /tmp/busybox and
     checked (a failing copy on the Hub never blocks a good local one); (path, staged here) or
@@ -902,7 +915,7 @@ def stage_stock_busybox(target: str, ssh_opts: list[str], hub_bb: str) -> tuple[
         print(f"[-] Failed to stage BusyBox on Hub: {e}")
         return None
     if not busybox_runs(target, ssh_opts, "/tmp/busybox"):
-        subprocess.run(["ssh"] + ssh_opts + [target, "rm -f /tmp/busybox"], capture_output=True, timeout=15)
+        cleanup_tmp_busybox(target, ssh_opts)
         return None
     print("[+] Staged /tmp/busybox successfully.")
     return "/tmp/busybox", True
@@ -916,7 +929,25 @@ def no_stock_backup_warning(host: str) -> str:
             "stock backup.)")
 
 
-def backup_stock_partitions(hub_ip: str, priv_key_path: pathlib.Path) -> pathlib.Path | None:
+# --backup-only reaches a Hub rooted earlier: it must still be stock (no Harmony-NG in /data, the
+# stock 2.6 kernel). The same rule as tools/root_hub_usb.py.
+HUB_STOCK_CHECK = "uname -r; [ -e /data/harmony ] && echo harmony-ng; true"
+
+
+def hub_not_stock_reason(out: str) -> str | None:
+    """Why the answer of HUB_STOCK_CHECK is not a stock Hub, or None when it is"""
+    lines = out.split()
+    if "harmony-ng" in lines:
+        return "Harmony-NG is installed (/data/harmony)"
+    if lines and not lines[0].startswith("2."):
+        return f"it runs Linux {lines[0]}, not the stock 2.6 kernel"
+    return None
+
+
+def backup_stock_partitions(hub_ip: str, priv_key_path: pathlib.Path, backup_only: bool = False) -> pathlib.Path | None:
+    """The stock backup of /cache and /data into backups/. backup_only (--backup-only): refused
+    unless the Hub is still stock, and an existing stock_hub_backup_latest.tar is kept
+    (restore_stock.py takes that one first)."""
     print("\n[*] Starting automated stock backup of entire /cache and /data partitions...")
     backup_dir = REPO_DIR / "backups"
     backup_dir.mkdir(parents=True, exist_ok=True)
@@ -941,8 +972,36 @@ def backup_stock_partitions(hub_ip: str, priv_key_path: pathlib.Path) -> pathlib
         target,
         "if [ -x /cache/bin/busybox ]; then echo /cache/bin/busybox; elif [ -x /data/harmony/bin/busybox ]; then echo /data/harmony/bin/busybox; elif [ -x /tmp/busybox ]; then echo /tmp/busybox; else echo ''; fi",
     ]
-    res = subprocess.run(chk_cmd, capture_output=True, text=True)
-    picked = stage_stock_busybox(target, ssh_opts, res.stdout.strip())
+    try:
+        res = subprocess.run(chk_cmd, capture_output=True, text=True, timeout=60)
+    except (subprocess.TimeoutExpired, OSError) as e:
+        print(f"[-] SSH to {hub_ip} did not answer: {e}")
+        print("[-] No stock backup was taken.")
+        return None
+    if res.returncode != 0:
+        print(f"[-] SSH to {hub_ip} failed: {res.stderr.strip() or f'exit status {res.returncode}'}")
+        print("[-] No stock backup was taken.")
+        return None
+    if backup_only:
+        try:
+            st = subprocess.run(["ssh"] + ssh_opts + [target, HUB_STOCK_CHECK], capture_output=True, text=True,
+                                timeout=30)
+        except (subprocess.TimeoutExpired, OSError) as e:
+            print(f"[-] Could not check that the Hub is still stock: {e}")
+            print("[-] No stock backup was taken.")
+            return None
+        why = hub_not_stock_reason(st.stdout) if st.returncode == 0 else "the check failed"
+        if why:
+            print(f"[-] This Hub is no longer stock: {why}. A backup now would not be a stock backup; nothing "
+                  "was saved. The stock state is in the archives taken when it was rooted "
+                  f"({backup_dir}: golden_hub_backup.tar, stock_hub_backup_<date>.tar; "
+                  "restore_stock.py --backup <file>).")
+            return None
+    try:
+        picked = stage_stock_busybox(target, ssh_opts, res.stdout.strip())
+    except (subprocess.TimeoutExpired, OSError) as e:
+        print(f"[-] BusyBox for the backup could not be prepared on the Hub: {e}")
+        picked = None
     if picked is None:
         print("[-] No stock backup was made.")
         return None
@@ -973,7 +1032,12 @@ def backup_stock_partitions(hub_ip: str, priv_key_path: pathlib.Path) -> pathlib
         print(f"[+] Stock backup verified successfully! ({size_mb:.2f} MB, {len(members)} entries in {elapsed:.1f}s)")
         print(f"    Saved to: {backup_path}")
 
-        shutil.copyfile(backup_path, latest_path)
+        if backup_only and latest_path.is_file():
+            print(f"    Kept: {latest_path.name} (an earlier backup; restore this one with "
+                  f"restore_stock.py --backup {backup_path})")
+        else:
+            shutil.copyfile(backup_path, latest_path)
+            print(f"    Updated: {latest_path.name}")
         if not golden_path.is_file():
             shutil.copyfile(backup_path, golden_path)
             print(f"    Created golden baseline: {golden_path.name}")
@@ -983,9 +1047,32 @@ def backup_stock_partitions(hub_ip: str, priv_key_path: pathlib.Path) -> pathlib
         return None
     finally:
         if uploaded_temp_bb:
-            subprocess.run(["ssh"] + ssh_opts + [target, "rm -f /tmp/busybox"], capture_output=True)
+            cleanup_tmp_busybox(target, ssh_opts)
 
     return backup_path
+
+
+def backup_only(host: str, pubkey: str | None) -> int:
+    """--backup-only: the stock backup of a Hub rooted earlier; 0 when it was made"""
+    try:
+        priv_key, _pub_key, _pub_text = resolve_ssh_key(pubkey, generate=False)
+    except (OSError, ValueError, subprocess.SubprocessError) as e:
+        print(f"[-] SSH key: {e}")
+        return 1
+    if backup_stock_partitions(host, priv_key, backup_only=True) is None:
+        print(no_stock_backup_warning(host))
+        return 1
+    return 0
+
+
+def stock_backup_step(host: str, priv_key: pathlib.Path, no_backup: bool) -> tuple[str, str | None]:
+    """The stock backup after the rooting: (the summary's "Stock backup" value, the warning to
+    print after the summary or None)"""
+    if no_backup:
+        return "skipped (--no-backup)", None
+    if backup_stock_partitions(host, priv_key) is not None:
+        return "saved", None
+    return "NOT MADE", no_stock_backup_warning(host)
 
 
 def open_root_shell(host: str, private_key: pathlib.Path) -> int:
@@ -1081,11 +1168,7 @@ def main() -> None:
     if args.backup_only:
         if args.dry_run:
             sys.exit("[-] Error: --backup-only contacts the Hub; it has no dry run.")
-        priv_key, _pub_key, _pub_text = resolve_ssh_key(args.pubkey)
-        if backup_stock_partitions(host, priv_key) is None:
-            print(no_stock_backup_warning(host))
-            sys.exit(1)
-        sys.exit(0)
+        sys.exit(backup_only(host, args.pubkey))
 
     # 1. Resolve Dropbear Binary & SSH Key
     dropbear_path = find_dropbear_binary(args.dropbear_binary)
@@ -1391,9 +1474,7 @@ def main() -> None:
         session_only = True
 
     # 10. Stock Partition Backup
-    stock_backup = "skipped (--no-backup)"
-    if not args.no_backup:
-        stock_backup = "saved" if backup_stock_partitions(host, priv_key) is not None else "NOT MADE"
+    stock_backup, backup_warning = stock_backup_step(host, priv_key, args.no_backup)
 
     # 11. Final Summary & Next Steps
     print("\n" + "=" * 70)
@@ -1408,8 +1489,8 @@ def main() -> None:
         print("  Persistence:  SESSION-ONLY (/ is read-only; SSH will NOT survive reboot")
         print("                until you run deploy_hub.py or install_kernel6.py)")
     print("=" * 70)
-    if stock_backup == "NOT MADE":
-        print(no_stock_backup_warning(host))
+    if backup_warning:
+        print(backup_warning)
     print("\n[+] NEXT STEP: Upgrade to modern Linux 6.18 Harmony-NG over LAN:")
     print(f"    python tools/install_kernel6.py {host}")
     print("=" * 70 + "\n")

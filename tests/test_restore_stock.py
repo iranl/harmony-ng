@@ -204,6 +204,26 @@ class RestoreStock(unittest.TestCase):
         self.assertTrue((self.root / "cache" / "stock_cache_file").exists(), "the backup was not restored")
         self.assertFalse((self.root / "cache" / "www_leftover").exists())
 
+    def test_hub_copy_that_cannot_go_to_tmp_gives_way_to_the_local_one(self):
+        """The Hub's BusyBox works but cannot be copied to /tmp (the extraction empties /cache):
+        the local stock build is staged and used, not a refusal"""
+        self.install_busybox("cache/bin/busybox")
+        self.local_bb = pathlib.Path(self.tmp.name) / "busybox_stock"
+        self.local_bb.write_text(FAKE_BUSYBOX)
+        real = self.hub.run
+
+        def run(argv, *a, **k):
+            if argv and argv[0] == "ssh" and argv[-1].startswith("cp -f /cache/bin/busybox /tmp/busybox"):
+                self.hub.commands.append(argv[-1])
+                return subprocess.CompletedProcess(argv, 1, "", "cp: write error: No space left on device")
+            return real(argv, *a, **k)
+        self.hub.run = run
+        self.restore(pure_stock=True)
+        self.assertTrue((self.root / "cache" / "stock_cache_file").exists(), "the backup was not restored")
+        self.assertTrue(any(c.startswith("cp -f /cache/bin/busybox") for c in self.hub.commands))
+        self.assertTrue(any(c.startswith("cat > /tmp/busybox") or "/tmp/busybox" in c and "chmod" in c
+                            for c in self.hub.commands), self.hub.commands)
+
     def test_local_busybox_that_fails_too_is_refused(self):
         self.install_busybox("cache/bin/busybox", NO_STAT_BUSYBOX)
         self.local_bb = pathlib.Path(self.tmp.name) / "busybox_stock"
