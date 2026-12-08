@@ -4124,8 +4124,14 @@ always the whole catalog: what it does not list is no longer exported.
 
 ### 12.3 Exported devices on the Hub
 
-Each entry is stored in `devices.json` as a device of type `HomeAssistant`. In
-`GET /api/inventory` and `GET /api/devices` it looks like this:
+Each entry is stored in `devices.json` as a device of type `HomeAssistant`, with an `ha` object
+that holds the entry's `key`. Only such a device is a Home Assistant device: where section 12
+says a `HomeAssistant` device, it means one with `ha.key`. A device of type `HomeAssistant`
+without `ha.key` (left by a downgrade, below) is a plain device. The rules of section 12 skip
+it, 3.x applies to it as to any device (`device-save` may change its type, `device-delete`
+follows 3.3), it is not counted in the 64 below, and a forget (12.6) does not count or remove
+it. Only its name still matters to a catalog, through `clashes` (12.2). In
+`GET /api/inventory` and `GET /api/devices` an exported device looks like this:
 
 ```json
 {"id": "21", "name": "Living lights", "type": "HomeAssistant", "source": "ha",
@@ -4156,7 +4162,8 @@ Each entry is stored in `devices.json` as a device of type `HomeAssistant`. In
   refused with `400` when it differs; any other field is ignored, as in 3.2. A new exported device
   gets `powerOnDelay` 0 and `interDeviceDelay` 0. `command-save`, `commands-batch` and
   `command-delete` refuse the commands of a `HomeAssistant` device (`400`). An import (9.2) keeps
-  the stored `HomeAssistant` devices and ignores those in the imported file.
+  the stored `HomeAssistant` devices and ignores those in the imported file: every device of
+  type `HomeAssistant` in the file, with or without `ha.key`.
 - **Deleting.** `device-delete` on an exported device answers `409` ("exported by Home
   Assistant: remove it from the export there, or forget the instance, 12.6"). On a device with
   `exported: false` it follows 3.3.
@@ -4191,9 +4198,13 @@ Each entry is stored in `devices.json` as a device of type `HomeAssistant`. In
   lists. Keys and screen buttons bound to them work on every remote, because the Hub sends the
   command. A change that touches only `HomeAssistant` devices starts no sync for those remotes.
 - `config_changed` (10.10) is emitted after a catalog that changed something.
-- **Downgrade.** Older firmware loads a `HomeAssistant` device as an IR device, and its next save
-  drops `source`, `ha` and the command fields. After an upgrade again the catalog creates new
-  devices with new ids; the old ones are plain devices to delete by hand.
+- **Downgrade.** Firmware without the bridge keeps a `HomeAssistant` device's `type` but drops
+  `source`, `ha` and the command fields at its next save of `devices.json` (measured with main
+  before the bridge was merged). After an upgrade again these are plain devices (above). The
+  catalog does not take them back: it creates new devices with new ids. While an old device
+  still has the name of a catalog entry, that catalog is refused with the clash (12.2), so the
+  user deletes or renames the old device first. Deleting one adds its id to `haRetiredIds`
+  (12.2), because the id once named a Home Assistant device.
 
 ### 12.4 Commands: `ha_command` (Hub to integration) and `ha_command_result`
 
