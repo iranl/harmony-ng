@@ -18,7 +18,7 @@ import {
   safeImportName
 } from '../irdb.js';
 import { t, setLanguage, getInitialLanguage, tf } from '../i18n.js';
-import { pluginFieldIsBoolean, configFlagOn, pluginDefaultCommand, irAltBadgeHtml } from './plugin_fields.js';
+import { pluginFieldIsBoolean, configFlagOn, pluginDefaultCommand, pluginSelectableCommands, irAltBadgeHtml } from './plugin_fields.js';
 import iconMetadata from '../icon-metadata.json';
 import {
   initIconCache,
@@ -1048,7 +1048,7 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
     }
 
     const plug = (this.installedPlugins || []).find(p => p.id === pluginId);
-    const defCmds = plug?.device_definition?.default_commands || plug?.manifest?.device_definition?.default_commands || [];
+    const defCmds = pluginSelectableCommands(plug);
 
     const existingCmds = dev.commands || [];
     const existingNames = new Set(existingCmds.map(c => (typeof c === 'string' ? c : (c.name || '')).toLowerCase()));

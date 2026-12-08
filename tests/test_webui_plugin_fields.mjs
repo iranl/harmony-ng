@@ -139,4 +139,28 @@ await t.check('new UI: the marketplace offers only a newer release as an update'
   }
 });
 
+await t.check('legacy UI: pluginSelectableCommands merges default_commands and optional_commands without duplicating defaults', () => {
+  const plug = {
+    id: 'ps5-ava',
+    device_definition: {
+      default_commands: [
+        { name: 'PowerOff', keyCode: 'PLUGIN:ps5-ava:PowerOff' },
+        { name: 'Standby', keyCode: 'PLUGIN:ps5-ava:Standby' },
+      ],
+      optional_commands: [
+        { name: 'Standby', keyCode: 'PLUGIN:ps5-ava:Standby' },
+        { name: 'Astro Bot', keyCode: 'PLUGIN:ps5-ava:launch:PPSA21564' },
+      ],
+    },
+  };
+  assert.deepEqual(
+    legacy.pluginSelectableCommands(plug).map(c => c.name),
+    ['PowerOff', 'Standby', 'Astro Bot']
+  );
+  assert.deepEqual(
+    legacy.pluginSelectableCommands({ device_definition: { default_commands: plug.device_definition.default_commands } }).map(c => c.name),
+    ['PowerOff', 'Standby']
+  );
+});
+
 t.finish();

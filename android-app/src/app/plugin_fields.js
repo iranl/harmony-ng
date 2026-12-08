@@ -66,6 +66,24 @@ export function pluginDefaultCommand(c, pluginId) {
   };
 }
 
+// Commands selectable in the device editor: default_commands followed by optional_commands
+// (deduped by lowercased name; optional_commands are not added to a newly created device).
+export function pluginSelectableCommands(plug) {
+  const dd = plug?.device_definition || plug?.manifest?.device_definition;
+  const def = Array.isArray(dd?.default_commands) ? dd.default_commands : [];
+  const opt = Array.isArray(dd?.optional_commands) ? dd.optional_commands : [];
+  if (opt.length === 0) return def;
+  const seen = new Set(def.map(c => String(c?.name || '').toLowerCase()));
+  const out = [...def];
+  for (const c of opt) {
+    const n = String(c?.name || '').toLowerCase();
+    if (!n || seen.has(n)) continue;
+    seen.add(n);
+    out.push(c);
+  }
+  return out;
+}
+
 // An "IR" badge for a command with an infrared alternative (irKeyCode, irWhen): lit while the
 // device's config field irWhen is on (the command then goes out as infrared), dimmed while off.
 // cfg: the device's config (null: dimmed)
