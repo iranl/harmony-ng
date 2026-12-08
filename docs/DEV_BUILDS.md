@@ -56,13 +56,13 @@ its build list does not show it.
   not install `remote_ui`), one install with `remote/deploy_remote.py` from the pull request's
   tree. From then on the **Remotes** page updates it.
 - Going back (instead of step 7): no update channel leads back to `v4`, a `v4-time64` Hub follows
-  the `v4-time64` builds and releases only. Install the transition release (or a newer `v4`
-  release) with its release bundle (`build/deploy_hub.py`) and answer yes when it offers to write
-  the bundle's kernel and root file system. Never use `--skip-kernel-check` there: it would put
-  `v4` programs on the `v4-time64` C library. An older bundle (4.0.x) also works, but its
-  `deploy_hub.py` leaves the Hub's platform mark at `v4-time64`: remove
-  `/data/harmony/platform` over SSH afterwards, or the transition release, when it is installed
-  later, starts no Hub service (its `init.sh` compares that mark with the root file system).
+  the `v4-time64` builds and releases only. Install a `v4` release with its release bundle
+  (`build/deploy_hub.py`; the transition release's or a newer one, a 4.0.x one works too) and
+  answer yes when it offers to write the bundle's kernel and root file system. Never use
+  `--skip-kernel-check` there: it would put `v4` programs on the `v4-time64` C library. A 4.0.x
+  bundle leaves the Hub's platform mark (`/data/harmony/platform`) at `v4-time64`, which 4.0.x
+  ignores; the transition release's package carries the `v4` mark, so its update replaces it
+  (#416).
   Then update the remotes from the **Remotes** page (a `v4` Hub sends its image to any remote).
 
 What to expect:

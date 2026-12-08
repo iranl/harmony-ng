@@ -218,8 +218,9 @@ class DevOtaWorkflow(unittest.TestCase):
         self.assertIn("remote/deploy_remote.py", remotes)
         self.assertNotIn("Remotes are updated from the Remotes page afterwards", t64)
         # the bundle that leads back, and the platform mark an older one leaves
-        self.assertIn("transition release", t64.split("No update channel leads back")[1])
-        self.assertIn("remove /data/harmony/platform", t64)
+        back = t64.split("No update channel leads back")[1]
+        self.assertIn("a v4 release bundle", back)
+        self.assertIn("a 4.0.x one works too", back)
         self.assertIn("Then update the remotes from the Remotes page", t64)
         for bad in ("", "v5", "v4;id"):
             self.assertEqual(self.render_comment(bad), (1, None))
