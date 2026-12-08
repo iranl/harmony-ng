@@ -42,7 +42,7 @@ Returns high-level hub status, firmware, identity, active activity, flash space,
     "version": "2.2.0",
     "commit": "abc1234",
     "api_version": 2,
-    "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake", "update_state", "sleep_timer"],
+    "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake", "update_state", "sleep_timer", "device_state"],
     "legacy_enabled": false,
     "mdns_enabled": true,
     "boot_time": 1762352379,
@@ -113,7 +113,9 @@ Returns high-level hub status, firmware, identity, active activity, flash space,
     (1.12), `mqtt_v2` (8.1), `rf_wake` (`POST /api/rf/wake`), `update_state` (the update fields of
     the hub object, their push 10.13d and the `update_status` action 10.6a), `sleep_timer`
     (`/api/sleep-timer` 4.4a, the snapshot's `sleep_timer` 10.14, its push 10.13e, MQTT
-    `<base>/sleep_timer`).
+    `<base>/sleep_timer`), `device_state` (the device state of section 13 without reports:
+    `GET /api/device-state`, the `device_state` event, the snapshot's `device_state`, MQTT
+    `<base>/device_state`; `device_state_reports` is not announced yet, 13.4).
   - `legacy_enabled`, `mdns_enabled`: mirror the settings of the Logitech protocol shim (default
     off) and the mDNS responder (default on), see 1.9.
   - `ir_capture`: whether the IR capture mode (5.5) is on; `false` at every start, never stored.
@@ -925,6 +927,7 @@ Returns all registered devices and basic commands from `/data/harmony/config/dev
     `httpContentType`, or `TCP:<name>` with `tcpPayload` and `tcpFormat`.
 
   A command carries its code as `keyCode` and as `raw`, and `"isMacro": true` when it is a macro.
+  Any kind of device has `stateSource` and `stateProbe` when they are set (3.2, section 13).
 - **Response `404`**: `{"ok": false, "error": "DeviceList not found"}` when the list cannot be loaded.
 
 #### `GET /api/devices`
@@ -1017,7 +1020,18 @@ it). The command fields are saved with `POST /api/command-save` (3.5) or a `comm
   Hub then uses 3, as a stock Hub does for an account without the value; left out, the stored
   value is kept. A device without it in `devices.json` gets none when the file is loaded (no
   default is written); a value that is not a count is dropped there.
+- `stateSource` (`bt_link`, `probe`, `ha`, `plugin` or `assumed`) and `stateProbe` (an object
+  `{"host", "port"}` or `{"url"}`) choose how the Hub knows the device's state (section 13, 13.1
+  and 13.3). `null`, `""` or `"assumed"` removes `stateSource`, `null` removes `stateProbe`; left
+  out, the stored value is kept. They are checked only when the save carries one of them, against
+  the device as it is after the save: `bt_link` needs a `bdaddr`, `plugin` a `plugin`, `probe` a
+  target (`stateProbe`, or the device's own `netHost` and `netPort`, 13.3) and at most 32 devices
+  can have a probe. A save that changes other fields only is never refused for them. The loader
+  checks them again (13.1): a stored value the device cannot have runs as `assumed`, logged.
 - **Response `200 OK`**: `{"ok": true, "deviceId": "70321456", "id": "70321456"}` (both carry the device's id, the new one for a device the Hub just created)
+- **Response `400`**: `{"ok": false, "error": "stateSource: ..."}` or `"stateProbe: ..."` (the
+  error starts with the field's name) when the device cannot have the source or the probe target
+  cannot be used; `{"ok": false, "error": "at most 32 devices can have a probe"}` for a 33rd.
 - **Response `400`**: `{"ok": false}` when a timing field (the three delays, `powerOnDelay`, `btReconnectDurationSec`, `btReconnectDelaySec`) is not a number (or numeric string) or a
   delay is out of range, or `pressMinRepeats` is text that is not a number.
 - **Response `500`**: `{"ok": false, "error": "..."}` when `devices.json` could not be written (flash
@@ -1298,6 +1312,9 @@ the inputs the plugin cannot select; a receiver on Telnet and HTTP).
   request fields, or `TCP:<name>` with `tcpPayload` (3.9). Connect and Disconnect are added (BT)
   when `bt` is listed. A plugin command keeps its infrared alternative (`irKeyCode`, `irWhen`,
   evaluated against `plugins[<id>]`).
+- `stateSource` (section 13): `bt_link` follows the device's `bdaddr`, `plugin` the primary
+  `plugin`, and a `probe` without `stateProbe` connects to the `netHost` and `netPort` of the
+  first `http` or `tcp` transport in `transports` (13.3).
 - A command whose `transport` is taken off the list (or whose `plugin` is removed from `plugins`)
   keeps it and is not sent while it is off:
   `POST /api/ir-send` answers `409` with `"error": "The command's transport is not on the
@@ -2725,6 +2742,7 @@ and `ts` as on the WebSocket (10.8 to 10.13); `hub` and `config` carry `ts` only
 | `<base>/bt` | yes | 1 | `bt_status` (10.11) |
 | `<base>/rf` | yes | 1 | `rf_status` (10.12) |
 | `<base>/sleep_timer` | yes | 1 | `sleep_timer` (10.13e): the sleep timer's state (4.4a), `active` false when none runs; published with the current state at every connect and `sync`, so a restart replaces an old `active: true` |
+| `<base>/device_state` | yes | 1 | `{"type":"device_state_list","ts","devices":[...]}`: every device state entry (13.5), rebuilt from the Hub's list each time; published at most once a second after a change, at every connect and `sync` |
 | `<base>/config` | yes | 1 | `{"type":"config","files":{mtimes},"inventory_version":"<8 hex>","ts"}` |
 | `<base>/inventory/index` | yes | 1 | `{"type":"inventory_index","inventory_version","devices":[{"id","name","deviceType","manufacturer","model"}],"activities":[{"id","name","activityType","order"}]}` |
 | `<base>/inventory/<deviceId>` | yes | 1 | `{"type":"inventory_device","id","name","deviceType","manufacturer","model","controlPort","commands":["PowerToggle", ...]}` (names only); split into `<deviceId>/<n>` with `part`/`parts` when a device does not fit one packet |
@@ -3045,6 +3063,10 @@ as the new web UI calls it). An import of the accounts that turns authentication
   text files and are written as sent. An empty `devices` or `activities` list in a bundle (what an
   export holds when the file could not be read) is skipped.
 - The new files are written under temporary names first and then renamed into place.
+- `stateSource` and `stateProbe` of the imported devices are not checked as a save checks them
+  (3.2). The loader checks them when it reads the new `devices.json` (13.1): a device whose source
+  it cannot have, a `probe` without a usable target and every `probe` past the 32nd run as
+  `assumed`, and each is logged once.
 - **Response `200 OK`**: `{"ok": true, "message": "Restored successfully"}`
 - **Response `400`**: a section is not valid; nothing was written:
   `{"ok": false, "error": "Import refused, nothing was changed: 'devices' is not valid"}`.
@@ -3554,6 +3576,18 @@ minute) or `expired` (the power off follows). The snapshot (10.14) carries the c
  "minutes": null, "endsAt": null, "remainingS": null, "reason": "expired"}
 ```
 
+#### 10.13f Device State
+The device state of section 13 changed: `devices` holds the entries that changed, each whole (the
+fields of `GET /api/device-state`, 13.5), at most one event per device per second, and the form
+`{"device": "3", "removed": true}` once for a device that left the list. The snapshot (10.14)
+carries every entry as `device_state`.
+```json
+{"type": "device_state", "seq": 91, "ts": 1764770004,
+ "devices": [{"device": "5", "source": "bt_link", "available": true, "power": "off", "input": null,
+              "since": 1764770004, "age": 0},
+             {"device": "7", "removed": true}]}
+```
+
 #### 10.13a MQTT Status
 The broker connection state, pushed when hub_daemon starts, when the client connects or loses the
 broker, and after `POST /api/mqtt-save`. `broker` is empty while MQTT is disabled. Both web UIs
@@ -3567,6 +3601,8 @@ update the MQTT page's badge from it.
 The first frame a client receives after the upgrade, and the reply to `get_snapshot` (10.8a).
 `activity_state`, `bt_status`, `rf_status` and `mqtt_status` are the last payloads pushed for those types
 (`null` before the first one; `activity_state` is built from the orchestrator if needed).
+`device_state` holds every device state entry (13.5), read from the Hub's list (`[]` when no
+device has a state source).
 `config.files` holds the mtimes (Unix seconds) the watcher tracks, so a client can tell whether its
 cached inventory is stale. `seq` is the bus sequence at the time of the snapshot: a client that
 stored the last `seq` it processed can tell whether it missed events while disconnected and
@@ -3577,7 +3613,7 @@ above 65535 bytes uses the 64-bit length form of RFC 6455).
   "type": "snapshot",
   "msgId": 8,
   "hub": {"hub_name": "Living Room Hub", "hub_id": "20140101120000-000001", "version": "2.2.0",
-          "api_version": 2, "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake", "update_state", "sleep_timer"],
+          "api_version": 2, "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake", "update_state", "sleep_timer", "device_state"],
           "legacy_enabled": false, "mdns_enabled": true, "boot_time": 1762352379, "ir_capture": false,
           "updating": false, "update_state": "idle", "auth_enabled": false, "uptime_sec": 34821},
   "activity_state": {"type": "activity_state", "activity": "-1", "state": 0, "stateName": "idle", "busy": false, "sending": false, "queued": null, "seq": 3, "ts": 1762387100},
@@ -3585,6 +3621,7 @@ above 65535 bytes uses the 64-bit length form of RFC 6455).
   "rf_status": {"type": "rf_status", "seq": 21, "ts": 1762387200, "...": "..."},
   "mqtt_status": {"type": "mqtt_status", "seq": 23, "ts": 1762387200, "enabled": true, "connected": true, "...": "..."},
   "config": {"files": {"devices": 1762387000, "activities": 1762387000, "settings": 1762380000, "remote_map": 1762387000}},
+  "device_state": [{"device": "5", "source": "bt_link", "available": true, "power": "on", "input": null, "since": 1762387000, "age": 200}],
   "seq": 42,
   "ts": 1762387200
 }
@@ -3831,7 +3868,7 @@ With authentication on, each request is checked before its route runs:
 
   | Method | Paths |
   | --- | --- |
-  | `GET`, `HEAD` | `/api/status`, `/api/auth/me`, `/api/activities`, `/api/activity`, `/api/current_activity`, `/api/devices`, `/api/inventory`, `/api/icons`, `/api/icons/...`, `/api/icons/archive`, `/api/custom-icons`, `/api/ui-remote-layout`, `/api/rf/layer` (`GET` only), `/assets/...` |
+  | `GET`, `HEAD` | `/api/status`, `/api/auth/me`, `/api/activities`, `/api/activity`, `/api/current_activity`, `/api/devices`, `/api/inventory`, `/api/device-state` (13.5), `/api/icons`, `/api/icons/...`, `/api/icons/archive`, `/api/custom-icons`, `/api/ui-remote-layout`, `/api/rf/layer` (`GET` only), `/assets/...` |
   | `POST` | `/api/auth/logout`, `/api/activity`, `/api/activity-start`, `/api/activity-stop`, `/api/poweroff`, `/api/activity-cancel`, `/api/ir-send`, `/ir/send`, `/api/ir-raw`, `/api/button-press`, `/api/mqtt-publish`, `/api/bt-key`, `/api/bt-text`, `/api/bt-mouse`, `/api/v1/bt/mouse`, `/api/rf/layer` |
 
   `/api/bt-key` and `/api/bt-text` are not REST routes: the two entries only decide whether a
@@ -4336,10 +4373,10 @@ in short: one report for all devices, changes coalesced over 2 s, a heartbeat at
 - When the bridge's connection closes, a command waiting for a result and every later send
   answer `503` at once, while the reported state follows the 90 s rule: a bridge that reconnects
   within that time keeps its devices' state.
-- `device_state` and `stateSource` do not exist on main yet (design section 13, step 2; formats
-  in section 13). Until a Hub announces the capability `device_state_reports`, `state` is stored
-  and `stateSource` shown, but no report is accepted and the UIs show no state. The integration
-  sends `state: false` for every device until it sends reports (12.2).
+- A Hub with the capability `device_state` keeps and publishes the state (section 13), but
+  reports (13.4) are not accepted yet: no Hub announces `device_state_reports`. Until one does,
+  `state` is stored and `stateSource` shown, a `ha` device stays `unknown`, and the UIs show no
+  state. The integration sends `state: false` for every device until it sends reports (12.2).
 
 ### 12.6 Bridge status and forgetting the instance
 
@@ -4386,15 +4423,14 @@ This section adds nothing to the others yet. The code that implements it also ch
 3.10, 5.1, 9.2 and 10.9 (the rules above), 10.3 (addressing by id), 4.6 and the key map format
 (the fixed `value` of a step or binding, the removals of 12.3 on save).
 
-## 13. Device state (proposed, roadmap 3.4 and 3.5)
+## 13. Device state (roadmap 3.4; reports 3.5 proposed)
 
-**Status: proposed, not implemented.** This section fixes the formats of the device state module
-before any code is written, the way section 12 did for the Home Assistant bridge. Nothing in it
-exists yet. Two capabilities (`GET /api/status`, the snapshot's `hub.capabilities`) say how much
-of it a Hub has: `device_state` when the state can be read (13.5) and the measured sources work
-(13.2, 13.3), `device_state_reports` when reports are accepted as well (13.4). They can come in
-two releases. `docs/ACTIVITY_FSM_DESIGN.md` section 5 holds the reasons;
-this section is the reference for the formats and the rules.
+**Status: implemented except reports (13.4), which are still proposed.** Two capabilities
+(`GET /api/status`, the snapshot's `hub.capabilities`) say how much of it a Hub has:
+`device_state` when the state can be read (13.5) and the measured sources work (13.2, 13.3),
+`device_state_reports` when reports are accepted as well (13.4). Hubs announce `device_state`
+now; no Hub announces `device_state_reports` yet. `docs/ACTIVITY_FSM_DESIGN.md` section 5 holds
+the reasons; this section is the reference for the formats and the rules.
 
 What it does: the Hub keeps, for each device that has a state source, whether the device is on,
 which input it is on and whether the source can see it at all. Two sources are measured by the
@@ -4444,6 +4480,14 @@ next activity opens its link: `bt_link` tells which devices came on, not which w
 For `bt_link`, `age` (13.5) counts from the last link event, so a host that has been on for hours
 shows a large `age`: here it is not a measure of freshness. The link itself is live.
 
+The link events come from `hub_btstack`'s status file: each host carries `link_end` (how its
+link last ended: `host`, `hub`, `timeout`, `failed`, or null while it is up or before any event)
+and `link_ms` (when, in `hub_btstack`'s monotonic milliseconds). A failed attempt that did not
+time out (`failed`) changes nothing; a `hub_btstack` that is not running makes every `bt_link`
+device `unknown`. `hub_daemon` reads both fields for the state and removes them from the object
+it passes on (`GET /api/bt-status`, the `bt_status` event, MQTT `<base>/bt`), so a failed
+reconnect every few seconds is not a `bt_status` change.
+
 ### 13.3 Network probe (`probe`)
 
 The device configuration carries the target:
@@ -4465,11 +4509,12 @@ with `probe` and no target is refused (`400`).
 - A target given as a host name (3.9 allows names) is resolved outside the round, at most every
   5 minutes, and the round uses the last address. A name that does not resolve leaves its
   device `unknown` and, while it is being resolved, delays one round by the resolver's timeout,
-  not every round.
+  not every round. A name that resolved before and then fails a lookup keeps its last address
+  until a lookup gives another one (it is logged once).
 - One success gives `power` `on`; two failures in a row give `power` `off`. `available` is true
   once a probe ended either way.
 - Every 10 s the worker thread starts every probe at once (non-blocking connections, one
-  `select`), each with a 2 s timeout, so a round takes at most 2 s however many devices are off
+  `poll`), each with a 2 s timeout, so a round takes at most 2 s however many devices are off
   (name lookups aside, above):
   a host that is off usually answers nothing, and each of its probes runs to the timeout. One
   thread for all probes; the key path and the steps never wait for it.
@@ -4483,6 +4528,10 @@ with `probe` and no target is refused (`400`).
   on (a TV's casting or remote-control port, a streamer's local API).
 
 ### 13.4 Reports (`ha`, `plugin`)
+
+**Status: proposed, not implemented.** No Hub accepts a report yet, and none announces
+`device_state_reports`. Until then a device with `ha` or `plugin` is listed as `unknown`, not
+`available`, with its display fields null.
 
 A reporter sends the state of every device it reports in one object:
 
@@ -4597,10 +4646,12 @@ platforms or service names.
 ]}
 ```
 
-- Only devices whose `stateSource` is not `assumed` are listed.
+- Only devices whose `stateSource` is not `assumed` are listed, and only while the device can have
+  it (13.1). `?device=` of a device that is not listed gives an empty `devices` list, not `404`.
 - `since`: when `available`, `power` or `input` last changed (Hub clock, seconds; null while the
-  clock is not set). `age`: seconds since the source last gave a value (a probe, a link event, an
-  accepted report).
+  clock is not set, that is before 2024-01-01). `age`: seconds since the source last gave a value
+  (a probe, a link event, an accepted report); null before the first one. The Hub measures both
+  on its monotonic clock, so setting the clock does not change them.
 - Display fields are present for `ha` and `plugin` sources only, always all five (null when the
   reporter did not send them).
 
@@ -4631,12 +4682,13 @@ It is published at most once per second (changes in between are merged), at ever
 `sync`, and after a Hub restart with every entry as it is then (`unknown` for reported devices),
 which replaces the old retained copy. A device that left the list is simply not in it.
 
-### 13.6 Sections to change when this is implemented
+### 13.6 Sections changed with it
 
-This section adds nothing to the others yet. The code that implements it also changes: 1.2 and
-10.14 (the capability, the snapshot field), 3.1 and 3.2 (`stateSource`, `stateProbe` and their
-checks), 3.10 (a combined device's source), 8.1 (the two topics), 9.2 (the loader's checks after
-an import), 10 (the `device_state` action and event), 11.5 (the two routes, and the WebSocket
-bullet: the `device_state` action is admin only), 12.5 (the 12.5 bullet that says the capability
-does not exist yet), and `docs/PLUGINS.md` (the reserved id `ha` now; the plugin state datagram
-once it exists).
+The measured part (13.1 to 13.3, 13.5) changed: 1.2 and 10.14 (the capability, the snapshot
+field), 3.1 and 3.2 (`stateSource`, `stateProbe` and their checks), 3.10 (a combined device's
+source), 8.1 (`<base>/device_state`), 9.2 (the loader's checks after an import), 10.13f (the
+`device_state` event), 11.5 (`GET /api/device-state` in the `user` role's `GET` row) and 12.5
+(the bullet on the capability). Reports (13.4) will change: 8.1 (`<base>/device_state/report`),
+10 (the `device_state` action), 11.5 (`POST /api/device-state` admin only, and the WebSocket bullet:
+the `device_state` action is admin only), 12.5, and `docs/PLUGINS.md` (the reserved id `ha`; the
+plugin state datagram once it exists).
