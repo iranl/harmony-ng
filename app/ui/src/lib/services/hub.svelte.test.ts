@@ -982,3 +982,118 @@ describe('Hub switch isolation', () => {
     expect(get).toHaveBeenCalledExactlyOnceWith('/api/auth/me', { timeoutMs: 3000 });
   });
 });
+
+describe('fifth review regressions', () => {
+  function client(baseUrl = ''): HubHttpClient {
+    const http = new HubHttpClient({ baseUrl });
+    vi.spyOn(http, 'checkHealth').mockResolvedValue(true);
+    return http;
+  }
+
+  it('adopts the first selected Hub on start without invalidating config, then resets on a later start', () => {
+    const http = client();
+    const { store } = createStore({ http, webSocketUrl: undefined });
+    http.setBaseUrl('http://hub-a:8089');
+    store.start();
+    const first = FakeWebSocket.instances[0];
+    expect(first.url).toBe('ws://hub-a:8089/ws');
+    expect(store.staleFiles).toEqual([]);
+    first.open();
+    first.message(snapshotFixture);
+    expect(store.staleFiles).toEqual([]);
+    expect(store.resyncCount).toBe(0);
+    store.start();
+    expect(FakeWebSocket.instances).toHaveLength(1);
+    http.setBaseUrl('http://hub-b:8089');
+    store.start();
+    expect(FakeWebSocket.instances[1].url).toBe('ws://hub-b:8089/ws');
+    expect(store.snapshot).toBeNull();
+    expect(store.staleFiles).toEqual(['devices', 'activities', 'settings', 'remote_map']);
+  });
+
+  it('keeps B snapshot, sequence and refreshed config on Retry after a switch', () => {
+    const http = client('http://hub-a:8089');
+    const { store } = createStore({ http, webSocketUrl: undefined });
+    store.start();
+    FakeWebSocket.instances[0].open();
+    FakeWebSocket.instances[0].message(snapshotFixture);
+    http.setBaseUrl('http://hub-b:8089');
+    store.retry();
+    const second = FakeWebSocket.instances[1];
+    second.open();
+    const snapshotB = { ...snapshotFixture, seq: 100 };
+    second.message(snapshotB);
+    store.markFresh(['devices', 'activities', 'settings', 'remote_map']);
+    store.retry();
+    expect(store.snapshot).toEqual(snapshotB);
+    expect(store.lastSeq).toBe(100);
+    expect(store.staleFiles).toEqual([]);
+  });
+
+  it('requests a snapshot for a gap on B while the snapshot request on A was pending at the switch', async () => {
+    vi.useFakeTimers();
+    const http = client('http://hub-a:8089');
+    const { store } = createStore({ http, webSocketUrl: undefined });
+    store.start();
+    const first = FakeWebSocket.instances[0];
+    first.open();
+    first.message(snapshotFixture);
+    first.message({ ...buttonFixture, seq: 45 });
+    expect(JSON.parse(first.sent[0])).toMatchObject({ action: 'get_snapshot' });
+    http.setBaseUrl('http://hub-b:8089');
+    store.retry();
+    const second = FakeWebSocket.instances[1];
+    second.open();
+    second.message({ ...snapshotFixture, seq: 100 });
+    // Deliver B's gap before A's rejected request finishes its microtasks.
+    second.message({ ...buttonFixture, seq: 103 });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(second.sent).toHaveLength(1);
+    expect(JSON.parse(second.sent[0])).toMatchObject({ action: 'get_snapshot' });
+    second.message({ ...buttonFixture, seq: 106 });
+    expect(second.sent).toHaveLength(1);
+    expect(FakeWebSocket.instances).toHaveLength(2);
+    expect(second.close).not.toHaveBeenCalled();
+  });
+
+  it('clears a nonzero resync count when switching from A to B', () => {
+    const http = client('http://hub-a:8089');
+    const { store } = createStore({ http, webSocketUrl: undefined });
+    store.start();
+    const first = FakeWebSocket.instances[0];
+    first.open();
+    first.message(snapshotFixture);
+    first.message({ ...snapshotFixture, seq: 50 });
+    expect(store.resyncCount).toBe(1);
+    http.setBaseUrl('http://hub-b:8089');
+    store.retry();
+    expect(store.resyncCount).toBe(0);
+    FakeWebSocket.instances[1].open();
+    FakeWebSocket.instances[1].message({ ...snapshotFixture, seq: 100 });
+    expect(store.resyncCount).toBe(0);
+  });
+
+  it.each(['changed', 'unchanged', 'null'] as const)(
+    'uses one socket and one health probe for the documented switch with a %s token',
+    async (kind) => {
+      vi.useFakeTimers();
+      const http = client('http://hub-a:8089');
+      http.setToken(kind === 'null' ? null : 'token-a');
+      const { store } = createStore({ http, webSocketUrl: undefined });
+      store.start();
+      FakeWebSocket.instances[0].open();
+      const previousToken = http.token;
+      http.setBaseUrl('http://hub-b:8089');
+      http.setToken(kind === 'changed' ? 'token-b' : kind === 'null' ? null : 'token-a');
+      if (http.token === previousToken) store.retry();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(FakeWebSocket.instances).toHaveLength(2);
+      const url = new URL(FakeWebSocket.instances[1].url);
+      expect(url.origin).toBe('ws://hub-b:8089');
+      expect(url.searchParams.get('token')).toBe(
+        kind === 'changed' ? 'token-b' : kind === 'null' ? null : 'token-a',
+      );
+      expect(http.checkHealth).toHaveBeenCalledTimes(1);
+    },
+  );
+});

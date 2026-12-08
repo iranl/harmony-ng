@@ -159,6 +159,7 @@ export class HubStore {
   /** Opens the socket and arms the 2 s "connecting" indicator. Call once from the app shell. */
   start(): void {
     if (this.disposed) return;
+    if (!this.started) this.hubBaseUrl = this.http.baseUrl;
     this.started = true;
     if (this.connection === 'unauthorized' || this.http.baseUrl !== this.hubBaseUrl) {
       this.retry();

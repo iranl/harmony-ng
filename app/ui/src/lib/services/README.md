@@ -60,21 +60,32 @@ getHub({ http, socketFactory: nativeSocketFactory });
 
 The native adapters in this example are supplied by the future Tauri integration. Supplying
 options after the singleton exists throws instead of silently ignoring them; dispose it first
-when replacing adapters. To switch Hubs, perform these calls in this order, without awaiting
-between them (including when the new token is `null` or unchanged):
+when replacing adapters. The first `start()` adopts the currently selected Hub without marking
+config files stale. For an already-started store using `HubHttpClient`, switch Hubs in this order,
+without awaiting between calls (including when the new token is `null` or unchanged):
 
 ```ts
+const previousToken = http.token;
 http.setBaseUrl(nextHub.baseUrl);
 http.setToken(nextHub.token ?? null);
-getHub().retry();
+if (http.token === previousToken) getHub().retry();
 ```
 
 Set the base URL before the token because token changes reconnect immediately. Do not retry
 between those two setters: that would send the previous Hub's token to the new Hub. Any custom
 `webSocketUrl` getter must already point to the selected Hub before setting its token.
+A changed token already triggers the reconnect, so the explicit Retry is needed only when the
+normalized token is unchanged. Custom HTTP adapters without `onTokenChange` must always call
+`retry()` after updating both the base URL and token.
 The store detects a changed base URL, replaces its WebSocket client, clears all per-Hub state
 and marks every config file stale. Sequence history and activity-transition polling start fresh;
-late responses from the previous Hub are ignored. Retrying the same Hub preserves its last state.
+the store ignores late responses to its own requests from the previous Hub. Retrying the same
+Hub preserves its last state.
+
+Screens must separately discard results of their own HTTP requests started before a Hub switch.
+Those promises still resolve or reject for their original caller; only a stale 401's auth hook is
+suppressed by the HTTP client. Use a screen-level Hub-selection generation or cancel requests on
+switch, and check that a response still belongs to the active selection before applying it.
 
 Native HTTP requests and WebSocket upgrades must omit `Origin`: forwarding the Tauri webview
 origin is still rejected by the Hub. Validate this on the wire when integrating the adapters;
