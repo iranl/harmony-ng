@@ -563,6 +563,22 @@ class ApplyCrossing(unittest.TestCase):
         (self.root / "fakebin/cp").unlink()
         self.assertNotEqual(a.returncode, 0)
         self.assertTrue((self.stage / "superseded").exists(), a.stdout)
+        # hub_daemon is already new here: the version is marked for a retry before install_bundle
+        self.assertIn("a file could not be written to flash", a.stdout)
+        self.assertEqual((self.u.data / "kernel_retry").read_text().strip(), "2.9.10", a.stdout)
+
+    def test_failed_install_without_system_image_writes_no_retry_mark(self):
+        """An update without a system image (K6=0) that stops in install_bundle: no kernel_retry
+        (it has no kernel to offer again)"""
+        self.serve_platform("v4", kernel6=False, version="2.9.10")
+        self.u.write(self.root / "fakebin/cp", (
+            '#!/bin/sh\nfor last; do :; done\n'
+            'case "$last" in */bin/hub_rf*) exit 1 ;; esac\nexec /bin/cp "$@"\n'), 0o755)
+        a = self.apply()
+        (self.root / "fakebin/cp").unlink()
+        self.assertNotEqual(a.returncode, 0)
+        self.assertIn("a file could not be written to flash", a.stdout)
+        self.assertFalse((self.u.data / "kernel_retry").exists(), a.stdout)
 
     def test_package_platform_mark_is_not_installed_in_place(self):
         """scripts/platform is for the update.sh of 4.0.x; this one writes the mark itself (the
@@ -624,6 +640,22 @@ class ApplyCrossing(unittest.TestCase):
         self.assertFalse((self.u.data / "kernel_retry").exists())
         boot_rc(self.root)
         self.assertEqual(self.record(), (tua.OLD_VER, tua.OLD_VER, self.MARK))
+
+    def test_fallback_refused_for_room_keeps_the_pending_crossing(self):
+        """The modular fallback refused by its room check: nothing installed, the pending
+        crossing's stage not marked and no retry mark"""
+        self.pending_crossing()
+        self.serve_fallback()
+        self.u.stock_layout()
+        before = self.u.installed()
+        (self.root / "tmp/restarted").unlink(missing_ok=True)
+        a = self.u.run_apply(data_budget=self.u.data_used() + 1024, cache_budget=64 * 1024 * 1024)
+        self.assertNotEqual(a.returncode, 0)
+        self.assertIn("Falling back to modular", a.stdout)
+        self.assertRegex(a.stdout, r"The update needs about [0-9]+ KB on .* Nothing was changed")
+        self.assertEqual(self.u.installed(), before)
+        self.assertFalse((self.stage / "superseded").exists())
+        self.assertFalse((self.u.data / "kernel_retry").exists())
 
     def test_fallback_marks_the_stage_and_the_retry_before_installing(self):
         """The modular fallback that stops in its installs (after some programs): the pending
