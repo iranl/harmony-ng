@@ -80,7 +80,12 @@ export function pseudoLocalize(text: string): string {
         : [...part].map((character) => ACCENTS[character] ?? character).join(''),
     )
     .join('');
-  const targetLength = text.length + Math.ceil(text.length * 0.3);
+  // 30% longer is the rule for sentences, but short labels grow far more in translation
+  // ("Retry" is 3.2 times longer in Dutch): short texts are padded up to three times.
+  const targetLength = Math.max(
+    text.length + Math.ceil(text.length * 0.3),
+    Math.min(text.length * 3, 20),
+  );
   const padding = Math.max(0, targetLength - body.length);
   return `[${body}${PADDING.repeat(padding)}]`;
 }

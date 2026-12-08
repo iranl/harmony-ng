@@ -1,15 +1,19 @@
 # Translating the web UIs
 
-Both web UIs show their texts in English, German, French, Dutch, Spanish and Italian. This page is for
+The web UIs show their texts in English, German, French, Dutch, Spanish and Italian. This page is for
 translators and for contributors who add or change a text.
 
 | UI | Language files | Look-up functions |
 |---|---|---|
 | Legacy UI (the one the Hub serves, also the Android app) | `android-app/src/i18n/<lang>.js` | `t()`, `tf()`, `tfHtml()` in `android-app/src/i18n.js` |
 | New UI | `frontend/src/i18n/<lang>.js` | `t()` in `frontend/src/i18n/index.js` |
+| Unified app (roadmap phase 5) | `app/ui/src/lib/i18n/locales/<lang>.ts` | `t()` in `app/ui/src/lib/i18n/index.svelte.ts` |
 
-`<lang>` is `en`, `de`, `fr`, `nl`, `es` or `it`. Each file is a flat object of `"key": "text"`.
-English (`en.js`) is the reference: every key in it must exist in the five other files.
+`<lang>` is `en`, `de`, `fr`, `nl`, `es` or `it`. In the legacy and new UIs each file is a flat
+object of `"key": "text"`; in the unified app each catalogue is a TypeScript module with nested
+keys (`nav.settings`) and plural forms (`{ one, other }`), typed by the English one, and
+[`app/ui/src/lib/i18n/README.md`](../app/ui/src/lib/i18n/README.md) describes it. English is the
+reference: every key in it must exist in the five other files.
 
 ## How keys work
 
@@ -80,7 +84,8 @@ where it reaches the screen. When a text must stay as it is:
 ## Machine translations still to check
 
 Many texts were first translated by machine. Each UI keeps the list of these keys in
-`src/i18n/machine-translated.json`, one list per language:
+`src/i18n/machine-translated.json` (`app/ui/src/lib/i18n/machine-translated.json` for the
+unified app), one list per language:
 
 ```json
 {
@@ -100,7 +105,12 @@ without being a fluent speaker, add its key to the lists of the languages you di
 ```bash
 node frontend/scripts/i18n-check.js frontend      # new UI
 node frontend/scripts/i18n-check.js android-app   # legacy UI
+(cd app/ui && npm run i18n:check)                 # unified app
 ```
+
+The unified app's checker compares every catalogue with English (keys, placeholders, plural
+forms) and checks its `machine-translated.json`; the App UI workflow runs it. `npm run check`
+also fails on a missing or extra key, through the catalogue types.
 
 The checker fails (exit code 1) when a key is missing in one of the language files, when a key
 the code uses (`t()`, `tf()`, `tfHtml()`, `ui.t()` for a translate function passed in an options
@@ -123,3 +133,6 @@ together with the tests named above.
 4. Add the language code to `LANGS` in `frontend/scripts/i18n-check.js`.
 5. If the texts were translated by machine, add a list for the language to both
    `machine-translated.json` files.
+6. Unified app: add `locales/<code>.ts` typed as `Catalog`, add the code to `Locale`, `LOCALES`
+   and the loaders in `app/ui/src/lib/i18n/index.svelte.ts` and to `LOCALES` in
+   `app/ui/scripts/i18n-check.mjs`, and a list in its `machine-translated.json` (see its README).

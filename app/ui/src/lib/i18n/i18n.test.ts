@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   formatDate,
   formatNumber,
@@ -17,46 +17,14 @@ const STORED_LOCALE = `${APP_STORAGE_PREFIX}${LOCALE_STORAGE_KEY}`;
 
 const loads = vi.hoisted(() => ({ de: 0, es: 0, fr: 0, it: 0, nl: 0 }));
 
-/**
- * Latency gates for the mocked catalogues. Without a held gate an import resolves immediately;
- * a race test holds one to decide when that import finishes.
- */
-const localeMock = vi.hoisted(() => {
-  type Gate = { promise: Promise<void>; resolve: () => void; reject: (error: unknown) => void };
-  const gates = new Map<string, Gate>();
-
-  return {
-    gate(code: string): Promise<void> {
-      return gates.get(code)?.promise ?? Promise.resolve();
-    },
-    hold(code: string): Gate {
-      let resolve!: () => void;
-      let reject!: (error: unknown) => void;
-      const promise = new Promise<void>((done, fail) => {
-        resolve = done;
-        reject = fail;
-      });
-      const entry = { promise, resolve, reject };
-      gates.set(code, entry);
-      return entry;
-    },
-    clear(): void {
-      for (const entry of gates.values()) entry.resolve();
-      gates.clear();
-    },
-  };
-});
-
 vi.mock('./locales/de', async () => {
   loads.de += 1;
-  await localeMock.gate('de');
   const { default: en } = await import('./locales/en');
   return { default: { ...en, actions: { ...en.actions, save: 'Speichern (Test)' } } };
 });
 
 vi.mock('./locales/es', async () => {
   loads.es += 1;
-  await localeMock.gate('es');
   const { default: en } = await import('./locales/en');
   return {
     default: {
@@ -73,7 +41,6 @@ vi.mock('./locales/es', async () => {
 
 vi.mock('./locales/fr', async () => {
   loads.fr += 1;
-  await localeMock.gate('fr');
   const { default: en } = await import('./locales/en');
   return {
     default: {
@@ -85,20 +52,14 @@ vi.mock('./locales/fr', async () => {
 
 vi.mock('./locales/it', async () => {
   loads.it += 1;
-  await localeMock.gate('it');
   const { default: en } = await import('./locales/en');
   return { default: { ...en } };
 });
 
 vi.mock('./locales/nl', async () => {
   loads.nl += 1;
-  await localeMock.gate('nl');
   const { default: en } = await import('./locales/en');
   return { default: { ...en, actions: { ...en.actions, save: 'Opslaan (Test)' } } };
-});
-
-afterEach(() => {
-  localeMock.clear();
 });
 
 beforeEach(async () => {
@@ -174,6 +135,19 @@ describe('plurals', () => {
     expect(t('counts.activities')).toBe('{count} activities');
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('without a numeric "count"'));
   });
+
+  it('still fills the placeholders when the count is not a number', () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    expect(t('counts.activities', { count: '3' })).toBe('3 activities');
+  });
+
+  it('writes the count in the language number format', async () => {
+    expect(t('counts.activities', { count: 1234 })).toBe('1,234 activities');
+
+    await setLocale('de');
+
+    expect(t('counts.activities', { count: 1234 })).toBe('1.234 activities');
+  });
 });
 
 describe('locale', () => {
@@ -232,55 +206,5 @@ describe('formatting', () => {
       }),
     ).toBe('31. Dezember 2024');
     expect(formatRelativeTime(-2, 'hour')).toBe('vor 2 Stunden');
-  });
-});
-
-describe('concurrent language changes', () => {
-  it('applies the last request when catalogue imports finish out of order', async () => {
-    vi.resetModules();
-    const frGate = localeMock.hold('fr');
-    const deGate = localeMock.hold('de');
-
-    const i18n = await import('./index.svelte');
-    localStorage.clear();
-    document.documentElement.lang = '';
-
-    const fr = i18n.setLocale('fr');
-    const de = i18n.setLocale('de');
-
-    // The first request finishes last: it must not overwrite the second one.
-    deGate.resolve();
-    await de;
-    expect(i18n.getLocale()).toBe('de');
-    expect(i18n.t('actions.save')).toBe('Speichern (Test)');
-    expect(localStorage.getItem(STORED_LOCALE)).toBe('de');
-    expect(document.documentElement.lang).toBe('de');
-
-    frGate.resolve();
-    await fr;
-
-    expect(i18n.getLocale()).toBe('de');
-    expect(i18n.t('actions.save')).toBe('Speichern (Test)');
-    expect(localStorage.getItem(STORED_LOCALE)).toBe('de');
-    expect(document.documentElement.lang).toBe('de');
-  });
-
-  it('keeps the current language and stores nothing when a catalogue fails', async () => {
-    vi.resetModules();
-    const gate = localeMock.hold('it');
-
-    const i18n = await import('./index.svelte');
-    localStorage.clear();
-    document.documentElement.lang = 'en';
-
-    const pending = i18n.setLocale('it');
-    const failure = expect(pending).rejects.toThrow();
-    gate.reject(new Error('network down'));
-    await failure;
-
-    expect(i18n.getLocale()).toBe('en');
-    expect(i18n.t('actions.save')).toBe('Save');
-    expect(localStorage.getItem(STORED_LOCALE)).toBeNull();
-    expect(document.documentElement.lang).toBe('en');
   });
 });

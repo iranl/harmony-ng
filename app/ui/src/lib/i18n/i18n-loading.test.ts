@@ -1,0 +1,148 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { APP_STORAGE_PREFIX } from '../services/storage';
+
+/**
+ * Catalogue loading: races between imports, and catalogues shaped for one test. Each test registers its catalogue mocks with vi.doMock()
+ * after vi.resetModules(), so the factory, and with it the latency gate, runs inside that test.
+ * A vi.mock() factory that already ran in an earlier test would resolve at once and turn the
+ * gate into a no-op. Each test also checks that its factories ran, so a skipped factory fails.
+ */
+
+const STORED_LOCALE = `${APP_STORAGE_PREFIX}locale`;
+
+interface Gate {
+  promise: Promise<void>;
+  resolve: () => void;
+  reject: (error: unknown) => void;
+}
+
+function gate(): Gate {
+  let resolve!: () => void;
+  let reject!: (error: unknown) => void;
+  const promise = new Promise<void>((done, fail) => {
+    resolve = done;
+    reject = fail;
+  });
+  return { promise, resolve, reject };
+}
+
+const loads: Record<string, number> = {};
+
+function mockCatalogue(code: 'de' | 'fr' | 'it', held: Gate, save: string): void {
+  vi.doMock(`./locales/${code}`, async () => {
+    loads[code] = (loads[code] ?? 0) + 1;
+    await held.promise;
+    const { default: en } = await import('./locales/en');
+    return { default: { ...en, actions: { ...en.actions, save } } };
+  });
+}
+
+async function freshModule() {
+  const i18n = await import('./index.svelte');
+  localStorage.clear();
+  document.documentElement.lang = 'en';
+  return i18n;
+}
+
+beforeEach(() => {
+  vi.resetModules();
+  for (const key of Object.keys(loads)) delete loads[key];
+  localStorage.clear();
+});
+
+afterEach(() => {
+  vi.doUnmock('./locales/de');
+  vi.doUnmock('./locales/fr');
+  vi.doUnmock('./locales/it');
+});
+
+describe('concurrent language changes', () => {
+  it('applies the last request when catalogue imports finish out of order', async () => {
+    const frGate = gate();
+    const deGate = gate();
+    mockCatalogue('fr', frGate, 'Enregistrer (Test)');
+    mockCatalogue('de', deGate, 'Speichern (Test)');
+    const i18n = await freshModule();
+
+    const fr = i18n.setLocale('fr');
+    const de = i18n.setLocale('de');
+    await vi.waitFor(() => expect(loads).toEqual({ fr: 1, de: 1 }));
+
+    // The first request finishes last: it must not overwrite the second one.
+    deGate.resolve();
+    await de;
+    expect(i18n.getLocale()).toBe('de');
+    expect(i18n.t('actions.save')).toBe('Speichern (Test)');
+
+    frGate.resolve();
+    await fr;
+
+    expect(i18n.getLocale()).toBe('de');
+    expect(i18n.t('actions.save')).toBe('Speichern (Test)');
+    expect(localStorage.getItem(STORED_LOCALE)).toBe('de');
+    expect(document.documentElement.lang).toBe('de');
+  });
+
+  it('keeps the current language and stores nothing when a catalogue fails', async () => {
+    const itGate = gate();
+    mockCatalogue('it', itGate, 'Salva (Test)');
+    const i18n = await freshModule();
+
+    const pending = i18n.setLocale('it');
+    const failure = expect(pending).rejects.toThrow();
+    await vi.waitFor(() => expect(loads).toEqual({ it: 1 }));
+    itGate.reject(new Error('network down'));
+    await failure;
+
+    expect(i18n.getLocale()).toBe('en');
+    expect(i18n.t('actions.save')).toBe('Save');
+    expect(localStorage.getItem(STORED_LOCALE)).toBeNull();
+    expect(document.documentElement.lang).toBe('en');
+  });
+
+  it('still applies an earlier language when a later request fails', async () => {
+    const deGate = gate();
+    const itGate = gate();
+    mockCatalogue('de', deGate, 'Speichern (Test)');
+    mockCatalogue('it', itGate, 'Salva (Test)');
+    const i18n = await freshModule();
+    localStorage.setItem(STORED_LOCALE, 'de');
+
+    const init = i18n.initLocale();
+    const later = i18n.setLocale('it');
+    const failure = expect(later).rejects.toThrow();
+    await vi.waitFor(() => expect(loads).toEqual({ de: 1, it: 1 }));
+
+    itGate.reject(new Error('network down'));
+    await failure;
+    deGate.resolve();
+
+    await expect(init).resolves.toBe('de');
+    expect(i18n.getLocale()).toBe('de');
+    expect(i18n.t('actions.save')).toBe('Speichern (Test)');
+  });
+});
+
+describe('English fallback', () => {
+  it('picks the plural form of a fallback text with the English rules', async () => {
+    vi.doMock('./locales/fr', async () => {
+      loads.fr = (loads.fr ?? 0) + 1;
+      const { default: en } = await import('./locales/en');
+      const rest: Partial<typeof en> = { ...en };
+      delete rest.counts;
+      return { default: rest };
+    });
+    const i18n = await freshModule();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    await i18n.setLocale('fr');
+
+    expect(loads.fr).toBe(1);
+    // French would take the singular for 0 and 1.5; the English text needs the English rules.
+    expect(i18n.t('counts.activities', { count: 0 })).toBe('0 activities');
+    expect(i18n.t('counts.activities', { count: 1.5 })).toBe('1,5 activities');
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('Missing key "counts.activities"'));
+    warn.mockRestore();
+    vi.doUnmock('./locales/fr');
+  });
+});

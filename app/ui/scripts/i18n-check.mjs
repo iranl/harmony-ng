@@ -134,6 +134,8 @@ async function checkMachineTranslations(root, locales, problems) {
       continue;
     }
     const catalog = locales.get(code);
+    // A missing catalogue is already reported; its list cannot be checked against it.
+    if (!catalog) continue;
     for (const key of keys) {
       if (!catalog.has(key)) {
         problems.push(`machine-translated.json: "${key}" does not exist in ${code}.`);

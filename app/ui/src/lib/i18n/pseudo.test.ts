@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isLocale } from './index.svelte';
+import { isLocale, t, useCatalogForTests } from './index.svelte';
 import { pseudoCatalog, pseudoLocalize } from './pseudo';
 
 describe('pseudo-localisation', () => {
@@ -28,5 +28,21 @@ describe('pseudo-localisation', () => {
 
   it('is not a selectable locale', () => {
     expect(isLocale('pseudo')).toBe(false);
+  });
+
+  it('pads short labels far more than sentences', () => {
+    expect(pseudoLocalize('Retry').slice(1, -1).length).toBe(15);
+    const sentence = 'Something went wrong while saving the activity';
+    expect(pseudoLocalize(sentence).slice(1, -1).length).toBe(
+      sentence.length + Math.ceil(sentence.length * 0.3),
+    );
+  });
+
+  it('can be put on screen through the test catalogue hook', () => {
+    useCatalogForTests(pseudoCatalog);
+    expect(t('actions.save')).toBe(pseudoLocalize('Save'));
+
+    useCatalogForTests(null);
+    expect(t('actions.save')).toBe('Save');
   });
 });

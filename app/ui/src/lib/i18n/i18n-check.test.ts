@@ -102,4 +102,43 @@ export default catalog;`,
     expect(result.status).toBe(0);
     expect(result.stdout).toContain('i18n: OK');
   });
+
+  function writeMachineList(root: string, lists: Record<string, string[]>) {
+    writeFileSync(
+      join(root, 'src/lib/i18n/machine-translated.json'),
+      JSON.stringify({ about: 'test', ...lists }),
+    );
+  }
+
+  it('counts the machine translations still to check', () => {
+    const root = makeFixture();
+    writeMachineList(root, { de: ['nav.remote', 'counts.items'], fr: ['nav.settings'] });
+
+    const result = runChecker(root);
+
+    expect(result.status).toBe(0);
+    expect(result.stdout).toMatch(/de 2.*fr 1/);
+  });
+
+  it('fails on a listed machine translation that is not a key', () => {
+    const root = makeFixture();
+    writeMachineList(root, { de: ['nav.nowhere'] });
+
+    const result = runChecker(root);
+
+    expect(result.status).toBe(1);
+    expect(result.stdout + result.stderr).toContain('"nav.nowhere" does not exist in de');
+  });
+
+  it('reports a missing catalogue even when the machine list names it', () => {
+    const root = makeFixture();
+    rmSync(join(root, 'src/lib/i18n/locales/nl.ts'));
+    writeMachineList(root, { nl: ['nav.remote'] });
+
+    const result = runChecker(root);
+
+    expect(result.status).toBe(1);
+    expect(result.stdout + result.stderr).toMatch(/missing catalogue.*nl\.ts/i);
+    expect(result.stdout + result.stderr).not.toContain('Cannot read properties');
+  });
 });

@@ -1,6 +1,9 @@
 {
   "about": "Texts in these lists were translated by machine and not yet checked by a person. When you have checked or corrected a text in a language, remove its key from that language's list. scripts/i18n-check.mjs reports what is left.",
   "de": [
+    "terms.activity",
+    "terms.device",
+    "terms.turn_off",
     "terms.fix_it",
     "actions.retry",
     "actions.show_password",
@@ -9,6 +12,9 @@
     "errors.generic"
   ],
   "es": [
+    "terms.activity",
+    "terms.device",
+    "terms.turn_off",
     "terms.fix_it",
     "actions.retry",
     "actions.show_password",
@@ -17,6 +23,9 @@
     "errors.generic"
   ],
   "fr": [
+    "terms.activity",
+    "terms.device",
+    "terms.turn_off",
     "terms.fix_it",
     "actions.retry",
     "actions.show_password",
@@ -25,6 +34,9 @@
     "errors.generic"
   ],
   "it": [
+    "terms.activity",
+    "terms.device",
+    "terms.turn_off",
     "terms.fix_it",
     "actions.retry",
     "actions.show_password",
@@ -33,6 +45,9 @@
     "errors.generic"
   ],
   "nl": [
+    "terms.activity",
+    "terms.device",
+    "terms.turn_off",
     "terms.fix_it",
     "actions.retry",
     "actions.show_password",

@@ -31,8 +31,12 @@ The public API:
   the last request wins. A catalogue that fails to load keeps the current language and the stored
   choice unchanged, and rejects.
 - `initLocale(): Promise<Locale>`: saved choice, else browser language (`fr-CA` → `fr`), else
-  English. The browser language is not persisted until the user picks one.
-- `t(key, params?)`: translation with `{name}` interpolation. In development a key missing from
+  English. The browser language is not persisted until the user picks one. It rejects when that
+  language's catalogue cannot be loaded (the UI then stays in English); catch it at start-up.
+  A later request that fails does not cancel an earlier one still loading.
+- `t(key, params?)`: translation with `{name}` interpolation. Numbers are written in the
+  language's format (`{count}` of 1234 is `1.234` in German); plural forms follow the rules of
+  the language the text is written in, so an English fallback uses the English rules. In development a key missing from
   the selected catalogue falls back to English with a `console.warn`; an unknown key returns
   itself and warns. In production the English fallback still applies, without the warning.
 - `formatNumber(value, options?)`, `formatDate(value, options?)`,
@@ -83,11 +87,21 @@ tree-shakes the whole module out of the skeleton build).
 
 `pseudo.ts` generates a pseudo language from English: ASCII letters get accents, the text is
 padded to 30% more than its English length and wrapped in brackets, and `{placeholders}` are
-kept. `pseudoCatalog` applies it to the whole catalogue. Render screens with it to catch
-hard-coded text and labels that clip when a translation is longer.
+kept; short labels are padded up to three times their length, since they grow the most in
+translation. `pseudoCatalog` applies it to the whole catalogue. Render screens with it to catch
+hard-coded text and labels that clip when a translation is longer:
 
-The module is imported only by tests, so it is not in the production bundle. `pseudo` is not a
-selectable locale.
+```ts
+import { useCatalogForTests } from '../lib/i18n/index.svelte'; // path from your test
+import { pseudoCatalog } from '../lib/i18n/pseudo';
+
+useCatalogForTests(pseudoCatalog); // t() now returns the pseudo texts
+// ... render and assert ...
+useCatalogForTests(null); // back to the selected language
+```
+
+`useCatalogForTests()` throws outside Vitest, and the module is imported only by tests, so neither
+is in the production bundle. `pseudo` is not a selectable locale.
 
 ## Checking
 
@@ -107,7 +121,7 @@ exist. It prints how many machine translations each language still has.
 2. Translate it in the five other catalogues; keep the placeholders and plural categories.
 3. If you translated it without a fluent speaker checking it, add the key to the language's list
    in `machine-translated.json`, then run the checker.
-4. For a new language: add the code to `Locale`, `LOCALES` and the loaders in `i18n.ts`, create
+4. For a new language: add the code to `Locale`, `LOCALES` and the loaders in `index.svelte.ts`, create
    `locales/<code>.ts` typed as `Catalog`, and add the code to `LOCALES` in
    `scripts/i18n-check.mjs`.
 
