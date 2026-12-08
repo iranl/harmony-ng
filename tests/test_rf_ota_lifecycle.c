@@ -118,7 +118,7 @@ int main(void) {
     CHECK(access("/data/harmony/remote_ui.ota.gz", F_OK) != 0, "legacy remote_ui.ota.gz purged from /data/harmony");
     CHECK(access("/cache/remote_ui.ota.gz", F_OK) != 0, "legacy remote_ui.ota.gz purged from /cache");
 
-    /* 2. Set up paired remote in slot 1 with software version 2.0.0 */
+    /* 2. Set up paired remote in slot 1 with software version 4.0.0 */
     g_paired_remotes[0].active = true;
     g_paired_remotes[0].model = REMOTE_MODEL_JUNIPER;
     strncpy(g_remote_versions[0].sw_version, "4.0.0", sizeof(g_remote_versions[0].sw_version)); /* 2.4.0 or newer: older remotes are refused (USB once) */

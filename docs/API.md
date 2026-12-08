@@ -2328,6 +2328,9 @@ Returns CC2544 radio state, paired remote slots, model identification, screen ca
   the last RF update sent while the remote's three-field report matches its first three fields (a
   development build has a fourth, 2.4), else `null`. `ota_available`: the Hub's remote image is
   offered to this remote (newer; or another version when either side is a development build).
+  `needs_usb`: the remote reports a version older than 2.4.0, which cannot install an RF update
+  (its installer looks for `elite_ui`): it is not offered one and is updated once over USB
+  (`remote/deploy_remote.py`); `false` while its version is unknown.
   `gestures`: the remote has the gesture screen (it reported `RF_CAP_GESTURES`,
   `docs/HARMONY_RF_PROTOCOL.md`), so the keys `SwipeUp`, `SwipeDown`, `SwipeLeft`, `SwipeRight`
   and `Tap` of an activity's key map reach the Hub from it; `false` for a remote with older

@@ -116,6 +116,20 @@ int main(void) {
     st = api("POST /api/rf/layer HTTP/1.1\r\nHost: x\r\nContent-Length: 17\r\n\r\n{\"slot\":1,\"on\":5}");
     CHECK(st == 400, "layer with on 5 in a JSON body answered %d", st);
 
+    /* an RF update for a remote older than 2.4.0 (its installer wants elite_ui): 409 needs_usb,
+       no worker started; 2.4.0 is not refused by that check */
+    {
+        char body[1024];
+        snprintf(g_remote_versions[0].sw_version, sizeof(g_remote_versions[0].sw_version), "%s", "2.3.0");
+        g_remote_versions[0].ota_sent[0] = '\0';
+        int code_before = g_rf_ota.status_code;
+        st = api_body("POST /api/rf/ota-start?slot=1 HTTP/1.1\r\nHost: x\r\n\r\n", body, sizeof(body));
+        CHECK(st == 409 && strstr(body, "\"needs_usb\"") && strstr(body, "deploy_remote.py") &&
+              g_rf_ota.status_code == code_before && !g_rf_ota.in_progress,
+              "ota-start for a 2.3.0 remote answered %d with %s (update status %d)", st, body, g_rf_ota.status_code);
+        snprintf(g_remote_versions[0].sw_version, sizeof(g_remote_versions[0].sw_version), "%s", "unknown");
+    }
+
     /* restart after a restored slot table: asked for, then only once nothing runs */
     CHECK(!rf_restart_due(), "a restart was due before one was asked for");
     st = api("POST /api/rf/restart HTTP/1.1\r\nHost: x\r\nContent-Length: 2\r\n\r\n{}");

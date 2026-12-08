@@ -97,7 +97,7 @@ Other options:
 Builds before the elite -> remote rename used `elite_*` names. Nothing has to be done by hand:
 
 - On the remote, `remote_ui` renames them at start (`init.sh start` and `init.sh migrate` do the same): `/data/elite_ui`, `elite_sync`, `elite_watchdog.sh`, `elite_settings.conf`, `elite_ui.conf`, `elite_rf_config.json`, `elite_activity_usage.conf`, `elite_ui.bak` and `elite_conf_p/` become `remote_*`. A settings or data file that already exists under the new name is kept; a regular file `/data/elite_ui` or `/data/elite_sync` (put there by an older installer) replaces the new binary. The old file names stay as symlinks to the new ones, so an older supervisor or a rollback still finds them.
-- An RF update from a remote on an older build works: the package also carries the binary as `elite_ui`, the name older installers look for.
+- A remote older than 2.4.0 cannot take an RF update: its installer looks for `elite_ui`, which the package no longer carries. The Hub does not offer it the update (`POST /api/rf/ota-start` answers `409` `needs_usb`, and `/api/rf/status` shows `needs_usb` for its slot): update it once over USB with `remote/deploy_remote.py`, after which RF updates work again.
 - `deploy_remote.py` renames the files before it uploads.
 - On the Hub, `hub_rf` renames `elite_slot<N>_version.json`, `elite_slot<N>_config.json` and `elite_ui.version`, and deletes an update image left on flash under either name (`elite_ui.ota.gz`, `remote_ui.ota.gz` in `/data/harmony` and `/cache`): images are staged in `/tmp` only. The per-remote MQTT keys (`eliteRemoteTopic` / `eliteRemoteEvents`, and `remoteTopic` / `remoteEvents`) are ignored and removed at the next MQTT save: button events always go to `<base>/remote/<slot>/button` (API.md 8.1). Button events of an RF remote carry the source `remote_rf`; the Hub no longer sends or checks the older `elite_rf`.
 - The tools still accept `--target elite` and `compile_all.sh elite` as aliases of `remote`.
@@ -156,7 +156,7 @@ and from then on 300 s before the next one.
   the Most Used order), `debug_logging.conf` (exists while Debug Logging is on), `themes/<name>/`
   and `assets/custom/` (icons the Hub sent).
 - **Update package** (`remote_ui.ota.gz`, built by `build/compile_all.sh remote`): a gzipped tar
-  with `remote_ui` (also as `elite_ui` for installers of older builds), `remote_sync`, `rcS.local`,
+  with `remote_ui`, `remote_sync`, `rcS.local`,
   `init.sh`, `remote_watchdog.sh`, `factory_reset.sh`, `safe_reboot.sh` and `themes/`. After an RF
   transfer the remote checks the SHA-256 digest, unpacks to `/tmp/remote_ota_pkg`, checks that
   `remote_ui` is an ELF file, writes every file as `<target>.new` next to its target, replaces

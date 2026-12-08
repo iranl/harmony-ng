@@ -1237,6 +1237,7 @@ export default {
     "update_lead": "Check GitHub release files, verify checksums, and update hub binaries.",
     "update_mirror_url": "Update Mirror URL",
     "update_remote_ota": "Update Remote (RF OTA)",
+    "remote_needs_usb_update": "This remote runs a version older than 2.4.0, which cannot install an update over RF. Update it once over USB (remote/deploy_remote.py); after that RF updates work.",
     "update_remote_rf_ota_btn": "⚡ Update Remote (RF OTA)",
     "updated_icon_for": "Updated icon for \"{name}\"",
     "upload": "Upload",

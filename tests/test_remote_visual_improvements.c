@@ -20,6 +20,7 @@
 #include "remote/remote_input.h"
 #include "remote/remote_rf.h"
 #include "remote/remote_rf_sync.h"
+#include "remote/remote_transition.h"
 #include "remote/remote_config.h"
 #include "remote/remote_fb.h"
 #include "remote/remote_theme.h"
@@ -305,6 +306,44 @@ int main(void) {
     handle_hub_frame_remote(&ff);
     CHECK(g_confirm_key_count == 1 && rf_key_requires_confirm(0x10) && !rf_key_requires_confirm(0x11),
           "RF_MSG_CONFIRM_KEY registers context-scoped key confirm requirement");
+
+    /* 8. The favourites grid during a config sync: kept for a report of its own activity, left
+     * for a report of another (its taps would act there); and its place among the home pages,
+     * after the number pad (the transition between them slides) */
+    snprintf(g_active_activity_id, sizeof(g_active_activity_id), "%s", "1001");
+    g_rf_activities[0].ui_flags = RF_ACT_FLAG_FAVORITES_ENABLED;
+    CHECK(favorites_open() && g_current_view == VIEW_FAVORITES, "favourites grid open before the sync");
+    screen_place_t fav_place = screen_place();
+    g_current_view = VIEW_NUMPAD;
+    screen_place_t pad_place = screen_place();
+    g_current_view = VIEW_ACTIVITIES;
+    screen_place_t home_place = screen_place();
+    g_current_view = VIEW_FAVORITES;
+    fav_place.overlay = pad_place.overlay = false; /* the places alone, not this test's other state */
+    CHECK(fav_place.section == home_place.section && fav_place.depth == pad_place.depth + 1 &&
+          transition_between(pad_place, fav_place) == TRANSITION_PUSH &&
+          transition_between(fav_place, pad_place) == TRANSITION_POP,
+          "VIEW_FAVORITES: a home page after the number pad (slides in, slides back)");
+    g_initial_sync_received = true;
+    g_is_syncing_config = true;
+    rf_frame_t sf;
+    uint8_t sp[25] = {0};
+    memcpy(sp, "1001", 4);
+    memcpy(&sp[12], "Watch TV", 8);
+    sp[24] = RF_ACT_SYNC_COMPLETE;
+    rf_build_frame(&sf, 1, RF_MSG_ACTIVITY_SYNC, 0x31, 0, sp, 25);
+    handle_hub_frame_remote(&sf);
+    CHECK(g_current_view == VIEW_FAVORITES, "during a sync a report of the same activity keeps the favourites grid");
+    memset(sp, 0, sizeof(sp));
+    memcpy(sp, "2002", 4);
+    memcpy(&sp[12], "Radio", 5);
+    sp[24] = RF_ACT_SYNC_COMPLETE;
+    rf_build_frame(&sf, 1, RF_MSG_ACTIVITY_SYNC, 0x32, 0, sp, 25);
+    handle_hub_frame_remote(&sf);
+    CHECK(g_current_view != VIEW_FAVORITES && strcmp(g_active_activity_id, "2002") == 0,
+          "during a sync a report of another activity leaves the favourites grid");
+    g_is_syncing_config = false;
+    drain_rf(NULL, 0, bp, 8);
 
     printf("%s: %d failure(s)\n", s_failures ? "FAIL" : "PASS", s_failures);
     return s_failures ? 1 : 0;

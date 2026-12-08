@@ -150,6 +150,34 @@ int main(void) {
     CHECK(t && t->valueint == 20, "control: the backup's own values are stored (timeout %d)", t ? t->valueint : -1);
     cJSON_Delete(o);
 
+    /* 3. Backup byte 23 (font size, number pad off): read only from a remote that reports
+     * RF_CAP_ACT_UI_OPTS; an older remote sends 0 there, and the stored values stay */
+    {
+        uint8_t b23[25];
+        memcpy(b23, backup, sizeof(b23));
+        b23[23] = RF_FONT_XLARGE | RF_SET_NUMPAD_DISABLED;
+        cf = fopen("/data/harmony/remote_slot1_config.json", "w");
+        if (cf) { fputs("{\"slot\":1,\"fontSize\":\"large\",\"font_size\":1,\"numpadEnabled\":true}", cf); fclose(cf); }
+        for (int with_bit = 0; with_bit < 2; with_bit++) {
+            g_remote_versions[0].caps = with_bit ? RF_CAP_ACT_UI_OPTS : 0;
+            frame(1, RF_MSG_REMOTE_CONFIG_BACKUP, b23, sizeof(b23));
+            memset(txt, 0, sizeof(txt));
+            cf = fopen("/data/harmony/remote_slot1_config.json", "r");
+            if (cf) { size_t r = fread(txt, 1, sizeof(txt) - 1, cf); txt[r] = '\0'; fclose(cf); }
+            o = cJSON_Parse(txt);
+            cJSON *fs = o ? cJSON_GetObjectItem(o, "fontSize") : NULL;
+            cJSON *ne = o ? cJSON_GetObjectItem(o, "numpadEnabled") : NULL;
+            if (with_bit)
+                CHECK(cJSON_IsString(fs) && strcmp(fs->valuestring, "xlarge") == 0 && cJSON_IsFalse(ne),
+                      "byte 23 from a remote with RF_CAP_ACT_UI_OPTS not read: %s", txt);
+            else
+                CHECK(cJSON_IsString(fs) && strcmp(fs->valuestring, "large") == 0 && cJSON_IsTrue(ne),
+                      "byte 23 from an older remote replaced the stored values: %s", txt);
+            cJSON_Delete(o);
+        }
+        g_remote_versions[0].caps = 0;
+    }
+
     if (s_failures) {
         printf("[-] test_rf_unpair_backup: %d failure(s)\n", s_failures);
         return 1;

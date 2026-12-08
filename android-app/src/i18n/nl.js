@@ -1237,6 +1237,7 @@ export default {
     "update_lead": "Controleer GitHub-releasebestanden, controleer checksums en werk hub-binaire bestanden bij.",
     "update_mirror_url": "Update mirror-URL",
     "update_remote_ota": "Afstandsbediening updaten (RF OTA)",
+    "remote_needs_usb_update": "Deze afstandsbediening heeft een versie ouder dan 2.4.0, die geen update via RF kan installeren. Werk hem één keer bij via USB (remote/deploy_remote.py); daarna werken RF-updates.",
     "update_remote_rf_ota_btn": "⚡ Afstandsbediening bijwerken (RF OTA)",
     "updated_icon_for": "Pictogram voor \"{name}\" bijgewerkt",
     "upload": "Uploaden",

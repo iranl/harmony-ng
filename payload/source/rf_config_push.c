@@ -638,7 +638,7 @@ static void *config_push_once(void *arg) {
                     cJSON *fb = cJSON_GetObjectItemCaseSensitive(map_acts, "-1");
                     if (!fb || !cJSON_IsObject(fb)) fb = cJSON_GetObjectItemCaseSensitive(map_acts, "default");
                     uint8_t ckp[25] = {0};
-                    int ck_in_pkt = 0;
+                    int ck_in_pkt = 0, ck_total = 0, ck_dropped = 0;
                     for (int ci = 0; ci < nctx; ci++) {
                         cJSON *aobj = cJSON_GetObjectItemCaseSensitive(map_acts, ctxs[ci]);
                         /* Check keys defined on aobj plus fallback keys not overridden on aobj */
@@ -656,6 +656,8 @@ static void *config_push_once(void *arg) {
                                 uint16_t codes[3];
                                 int ncodes = rf_button_name_codes(kitem->string, codes);
                                 for (int c = 0; c < ncodes; c++) {
+                                    if (ck_total >= RF_CONFIRM_KEYS_MAX) { ck_dropped++; continue; }
+                                    ck_total++;
                                     int off = 1 + ck_in_pkt * 12;
                                     strncpy((char *)&ckp[off], ctxs[ci], 9);
                                     ckp[off + 10] = (uint8_t)(codes[c] & 0xFF);
@@ -673,6 +675,9 @@ static void *config_push_once(void *arg) {
                             }
                         }
                     }
+                    if (ck_dropped)
+                        printf("[-] Slot %d: %d confirm key entries left out (the remote keeps %d; one per "
+                               "activity and key code)\n", target_slot, ck_dropped, RF_CONFIRM_KEYS_MAX);
                     if (ck_in_pkt > 0) {
                         ckp[0] = (uint8_t)ck_in_pkt;
                         rf_build_frame(&f, target_slot, RF_MSG_CONFIRM_KEY, ++g_tx_seq,
@@ -976,11 +981,16 @@ static void *config_push_once(void *arg) {
                        (g_remote_versions[target_slot - 1].caps & RF_CAP_SWITCH_START);
         struct rf_step_send out[64];
         int out_count = 0, warm_room = 64 - total_step_count;
+        int dev_lim = push_device_limit(target_slot, dev_count);
         uint8_t add = 0;
         for (int i = 0; i < total_step_count; i++) {
             const struct rf_step_send *s = &act_steps[i];
             if (s->step_idx == 0) { /* the first start step of an activity */
                 add = (warm_ok && s->warm_count > 0 && s->warm_count <= warm_room) ? s->warm_count : 0;
+                /* all or none: a remote with the first 16 devices only cannot tell whether a
+                   device past them is on already, so it would count a warm-up the Hub skips */
+                for (int w = 0; w < add; w++)
+                    if (warm_steps[s->warm_first + w].warm_dev > dev_lim) { add = 0; break; }
                 warm_room -= add;
                 for (int w = 0; w < add; w++) {
                     out[out_count] = warm_steps[s->warm_first + w];
@@ -1145,7 +1155,8 @@ static void *config_push_once(void *arg) {
                 }
             }
         }
-        for (int i = 0; i < dev_count; i++) {
+        int icon_dev_lim = push_device_limit(target_slot, dev_count); /* devices the remote has */
+        for (int i = 0; i < icon_dev_lim; i++) {
             if ((devs[i].icon_id & 0x8000) && devs[i].icon_name[0]) {
                 bool already = false;
                 for (int p = 0; p < synced_count; p++) {

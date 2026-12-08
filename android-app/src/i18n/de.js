@@ -1237,6 +1237,7 @@ export default {
     "update_lead": "GitHub-Release-Dateien prüfen, Prüfsummen verifizieren und Hub-Binärdateien aktualisieren.",
     "update_mirror_url": "Update-Mirror-URL",
     "update_remote_ota": "Fernbedienung aktualisieren (RF OTA)",
+    "remote_needs_usb_update": "Diese Fernbedienung hat eine Version vor 2.4.0, die kein Update über Funk installieren kann. Aktualisieren Sie sie einmal über USB (remote/deploy_remote.py); danach funktionieren Funk-Updates.",
     "update_remote_rf_ota_btn": "⚡ Fernbedienung aktualisieren (Funk OTA)",
     "updated_icon_for": "Symbol für \"{name}\" aktualisiert",
     "upload": "Hochladen",

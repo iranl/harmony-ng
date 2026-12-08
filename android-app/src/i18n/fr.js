@@ -1237,6 +1237,7 @@ export default {
     "update_lead": "Vérifiez les fichiers de version GitHub, vérifiez les sommes de contrôle et mettez à jour les binaires du hub.",
     "update_mirror_url": "URL du miroir de mise à jour",
     "update_remote_ota": "Mettre à jour la télécommande (OTA RF)",
+    "remote_needs_usb_update": "Cette télécommande a une version antérieure à 2.4.0, qui ne peut pas installer de mise à jour par RF. Mettez-la à jour une fois par USB (remote/deploy_remote.py) ; ensuite les mises à jour par RF fonctionnent.",
     "update_remote_rf_ota_btn": "⚡ Mettre à jour la télécommande (RF OTA)",
     "updated_icon_for": "Icône mise à jour pour « {name} »",
     "upload": "Téléverser",

@@ -6,6 +6,9 @@
  * - RF_MSG_ACT_FLAGS, RF_MSG_CONFIRM_KEY (a confirm on "Back" covers its three codes), the
  *   favourites (RF_CTYPE_FAVORITE) and the layout byte of RF_MSG_BUTTON_ICON: new remote only.
  * - SETTINGS_PUSH payload[24] carries RF_SET_UI_OPTS_VALID and the font size.
+ * - Devices 1 and 21 have a command and a power-on delay (21 the longest): the new remote gets
+ *   both command lists and both Warmup steps; the older one only device 1's commands and no
+ *   Warmup step for the activity (all or none: it cannot know whether device 21 is on).
  * Same harness as test_rf_push_button_icons.c: the real hub_rf sources, /dev/rfspi a socket pair,
  * a radio thread that ACKs every frame. */
 #undef main
@@ -109,7 +112,8 @@ int main(void) {
     char ids[1024] = "";
     for (int d = 0; d < 26; d++) {
         char one[128];
-        snprintf(one, sizeof(one), "%s{\"id\": \"%d\", \"name\": \"Dev%d\", \"commands\": []}", d ? "," : "", 100 + d, d);
+        snprintf(one, sizeof(one), "%s{\"id\": \"%d\", \"name\": \"Dev%d\", \"powerOnDelay\": %d, \"commands\": [%s]}",
+                 d ? "," : "", 100 + d, d, d == 20 ? 9000 : d == 0 ? 3000 : 0, (d == 0 || d == 20) ? "\"Play\"" : "");
         strcat(devs, one);
         snprintf(one, sizeof(one), "%s\"%d\"", d ? "," : "", 100 + d);
         strcat(ids, one);
@@ -138,7 +142,7 @@ int main(void) {
         g_paired_remotes[i].model = REMOTE_MODEL_JUNIPER;
         g_paired_remotes[i].equad_id = RF_EQUAD_JUNIPER;
     }
-    uint16_t base = RF_CAP_ACT_DEVICES | RF_CAP_LONG_NAMES | RF_CAP_DEVICE_CMDS | RF_CAP_BUTTON_ICONS;
+    uint16_t base = RF_CAP_ACT_DEVICES | RF_CAP_LONG_NAMES | RF_CAP_DEVICE_CMDS | RF_CAP_BUTTON_ICONS | RF_CAP_SWITCH_START;
     g_remote_versions[0].caps = base | RF_CAP_ACT_UI_OPTS | RF_CAP_BUTTON_LAYOUT; /* slot 1: this PR */
     g_remote_versions[1].caps = base;                                             /* slot 2: older */
     g_has_paired_device = true;
@@ -161,6 +165,24 @@ int main(void) {
     for (int k = 0; a0 && k < a0->p[2]; k++) below &= a0->p[3 + k] < RF_LEGACY_MAX_DEVICES;
     CHECK(count_type(2, RF_MSG_ACT_DEVICES_CHUNK) == 1 && a0 && a0->p[2] == 16 && below,
           "older remote: one frame, 16 indexes, all below 16, no append bit");
+
+    /* device commands and Warmup steps of devices past the 16th */
+    int cmd_dev[2][32] = {{0}};
+    int warm_dev[2][33] = {{0}};
+    for (int sl = 1; sl <= 2; sl++) {
+        for (int i = 0; i < s_frame_count[sl]; i++) {
+            const frame_t *fr = &s_frames[sl][i];
+            if (fr->type == RF_MSG_DEVICE_CMD_CHUNK && fr->p[0] < 32) cmd_dev[sl - 1][fr->p[0]]++;
+            if (fr->type == RF_MSG_STEP_LIST_CHUNK && strncmp((const char *)&fr->p[14], "Warmup", 7) == 0 && fr->p[21] <= 32)
+                warm_dev[sl - 1][fr->p[21]]++;
+        }
+    }
+    CHECK(cmd_dev[0][0] == 1 && cmd_dev[0][20] == 1, "new remote: the commands of devices 1 and 21");
+    CHECK(cmd_dev[1][0] == 1 && cmd_dev[1][20] == 0, "older remote: device 1's commands, none for device 21");
+    CHECK(warm_dev[0][1] == 1 && warm_dev[0][21] == 1, "new remote: Warmup steps for devices 1 and 21");
+    int warm2 = 0;
+    for (int k = 0; k <= 32; k++) warm2 += warm_dev[1][k];
+    CHECK(warm2 == 0, "older remote: no Warmup step for an activity with device 21 among them");
 
     /* activity flags, confirm keys, favourites, layout byte */
     const frame_t *af = nth_type(1, RF_MSG_ACT_FLAGS, 0);

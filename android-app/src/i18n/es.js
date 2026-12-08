@@ -1237,6 +1237,7 @@ export default {
     "update_lead": "Verifique los archivos de versión de GitHub, compruebe las sumas de verificación y actualice los binarios del Hub.",
     "update_mirror_url": "URL del espejo de actualización",
     "update_remote_ota": "Actualizar mando (OTA RF)",
+    "remote_needs_usb_update": "Este control tiene una versión anterior a 2.4.0, que no puede instalar una actualización por RF. Actualízalo una vez por USB (remote/deploy_remote.py); después las actualizaciones por RF funcionan.",
     "update_remote_rf_ota_btn": "⚡ Actualizar control (RF OTA)",
     "updated_icon_for": "Icono actualizado para \"{name}\"",
     "upload": "Subir",

@@ -1237,6 +1237,7 @@ export default {
     "update_lead": "Controlla i file delle versioni di GitHub, verifica i checksum e aggiorna i file binari dell'hub.",
     "update_mirror_url": "URL del mirror di aggiornamento",
     "update_remote_ota": "Aggiorna telecomando (OTA RF)",
+    "remote_needs_usb_update": "Questo telecomando ha una versione precedente alla 2.4.0, che non può installare un aggiornamento via RF. Aggiornalo una volta via USB (remote/deploy_remote.py); dopo gli aggiornamenti via RF funzionano.",
     "update_remote_rf_ota_btn": "⚡ Aggiorna telecomando (RF OTA)",
     "updated_icon_for": "Icona aggiornata per \"{name}\"",
     "upload": "Carica",

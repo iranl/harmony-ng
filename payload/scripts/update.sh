@@ -1714,6 +1714,10 @@ do_remote_ota() {
     done
   else
     echo "[-] Could not initiate RF OTA on slot ${slot}."
+    # BusyBox wget prints no body for an error status: the 409 needs_usb shows in the status
+    if $WGET -qO- "http://127.0.0.1:8092/api/rf/status" 2>/dev/null | tr '{' '\n' | grep "\"slot\":${slot}," | grep -q '"needs_usb":true'; then
+      echo "[-] The remote on slot ${slot} runs a version older than 2.4.0, which cannot install an RF update: update it once over USB (remote/deploy_remote.py)."
+    fi
     return 1
   fi
 }

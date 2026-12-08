@@ -234,7 +234,21 @@ export class HarmonyAppRemotesRf extends HarmonyAppRemotesScreen {
         const latestRemote = this.latestRemoteVersion || '1.3.0';
         const needsOta = !isNonLinux && active && s.sw_version && s.sw_version !== 'unknown' &&
           (typeof s.ota_available === 'boolean' ? s.ota_available : this.isVersionOlder(s.sw_version, latestRemote));
-        otaWrap.style.display = needsOta ? 'block' : 'none';
+        // a remote older than 2.4.0: no RF update (its installer wants elite_ui), USB once
+        const needsUsb = !isNonLinux && active && s.needs_usb === true;
+        otaWrap.style.display = (needsOta || needsUsb) ? 'block' : 'none';
+        const updBtn = document.getElementById(`rfSlot${n}UpdateBtn`);
+        if (updBtn) updBtn.style.display = needsUsb ? 'none' : '';
+        const otaNote = document.getElementById(`rfSlot${n}OtaStatus`);
+        if (otaNote && needsUsb) {
+          otaNote.textContent = t('remote_needs_usb_update');
+          otaNote.style.display = 'block';
+          otaNote.dataset.needsUsb = '1';
+        } else if (otaNote && otaNote.dataset.needsUsb) {
+          otaNote.textContent = '';
+          otaNote.style.display = 'none';
+          delete otaNote.dataset.needsUsb;
+        }
       }
   }
 
