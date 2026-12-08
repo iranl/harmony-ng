@@ -606,6 +606,15 @@ static void resolve_due(long long resolve_ms) {
 
 enum { PH_CONNECT = 0, PH_SEND, PH_READ, PH_DONE };
 
+/* A finished probe's socket is closed at once: it stays ready (connected, refused, answered),
+ * and left in the poll set it would wake poll() at once on every pass while others wait */
+static void probe_done(struct pollfd *pfd, int *phase) {
+    if (pfd->fd >= 0) close(pfd->fd);
+    pfd->fd = -1;
+    pfd->events = 0;
+    *phase = PH_DONE;
+}
+
 /* One round: every probe at once, non-blocking, one poll() for all, DS_PROBE_TIMEOUT_MS for the
  * connection, the request and the status line together */
 static void probe_round(void) {
@@ -680,12 +689,12 @@ static void probe_round(void) {
                 int soerr = 0;
                 socklen_t sl = sizeof(soerr);
                 if (getsockopt(s, SOL_SOCKET, SO_ERROR, &soerr, &sl) != 0 || soerr != 0) {
-                    phase[i] = PH_DONE;
+                    probe_done(&pfd[i], &phase[i]);
                     continue;
                 }
                 if (!s_jobs[i].http) {
                     ok[i] = 1; /* TCP: the connection opened; nothing is sent */
-                    phase[i] = PH_DONE;
+                    probe_done(&pfd[i], &phase[i]);
                     continue;
                 }
                 phase[i] = PH_SEND;
@@ -694,7 +703,7 @@ static void probe_round(void) {
                 size_t len = strlen(req[i]);
                 ssize_t w = send(s, req[i] + sent[i], len - sent[i], MSG_NOSIGNAL | MSG_DONTWAIT);
                 if (w < 0 && errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR) {
-                    phase[i] = PH_DONE;
+                    probe_done(&pfd[i], &phase[i]);
                     continue;
                 }
                 if (w > 0) sent[i] += (size_t)w;
@@ -714,7 +723,7 @@ static void probe_round(void) {
                     ok[i] = rlen[i] >= 12 && strncmp(rbuf[i], "HTTP/1.", 7) == 0 && rbuf[i][8] == ' ' &&
                             rbuf[i][9] == '2' && rbuf[i][10] >= '0' && rbuf[i][10] <= '9' &&
                             rbuf[i][11] >= '0' && rbuf[i][11] <= '9';
-                    phase[i] = PH_DONE;
+                    probe_done(&pfd[i], &phase[i]);
                 }
             }
         }

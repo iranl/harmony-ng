@@ -114,6 +114,13 @@ def closed_port():
     return p
 
 
+def proc_cpu_s(pid):
+    """user + system CPU seconds of a process, from /proc/<pid>/stat"""
+    with open("/proc/%d/stat" % pid) as f:
+        fields = f.read().rsplit(")", 1)[1].split()
+    return (int(fields[11]) + int(fields[12])) / os.sysconf("SC_CLK_TCK")
+
+
 def write_bt(hosts):
     data = {"backend": "btstack", "pid": os.getpid(), "state": "standby", "hosts": hosts}
     tmp = BT_STATUS_FILE + ".tmp"
@@ -212,6 +219,12 @@ def test_main():
             check(off5 is not None and off5["power"] == "off", "TCP device, its own closed port: off", str(off5))
             off4 = wait_state(hub, "4", lambda e: e["power"] == "off", 12)
             check(off4 is not None and off4["power"] == "off", "a server that never answers: off after two 2 s timeouts", str(off4))
+            # a probe that finished (the open port) must not wake poll() again while the server that
+            # never answers runs to its timeout: the probe thread sleeps, it does not spin
+            cpu0 = proc_cpu_s(hub.proc.pid)
+            time.sleep(4.0)
+            used = proc_cpu_s(hub.proc.pid) - cpu0
+            check(used < 0.8, "the probe rounds sleep while a probe waits for its timeout (%.2f s CPU in 4 s)" % used)
             e6 = entries(hub)[1].get("6", {})
             check(e6.get("power") == "unknown" and e6.get("available") is False,
                   "a host that resolves to the Hub (2130706433): not probed, unknown", str(e6))
