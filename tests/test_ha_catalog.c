@@ -411,7 +411,7 @@ static void test_import_merge(void) {
     /* the file's HomeAssistant device is ignored, the stored ones are appended */
     cJSON *imp = J("{\"devices\":[{\"id\":\"1\",\"name\":\"TV\",\"type\":\"IR\"},"
                    "{\"id\":\"30\",\"name\":\"Old HA\",\"type\":\"HomeAssistant\"}]}");
-    CHECK(ha_import_merge(imp, stored, NULL, err, sizeof(err)) == 0);
+    CHECK(ha_import_merge(imp, stored, NULL, 1, NULL, err, sizeof(err)) == 0);
     cJSON *devs = cJSON_GetObjectItem(imp, "devices");
     CHECK(cJSON_GetArraySize(devs) == 3);
     CHECK(!ha_find_device(imp, "30"));
@@ -420,10 +420,10 @@ static void test_import_merge(void) {
 
     /* a file device named like a stored HA device, or with its id */
     imp = J("{\"devices\":[{\"id\":\"1\",\"name\":\"living lights\",\"type\":\"IR\"}]}");
-    CHECK(ha_import_merge(imp, stored, NULL, err, sizeof(err)) == 400);
+    CHECK(ha_import_merge(imp, stored, NULL, 1, NULL, err, sizeof(err)) == 400);
     cJSON_Delete(imp);
     imp = J("{\"devices\":[{\"id\":\"9\",\"name\":\"Fan\",\"type\":\"IR\"}]}");
-    CHECK(ha_import_merge(imp, stored, NULL, err, sizeof(err)) == 400);
+    CHECK(ha_import_merge(imp, stored, NULL, 1, NULL, err, sizeof(err)) == 400);
     cJSON_Delete(imp);
     cJSON_Delete(ids.retired);
     cJSON_Delete(stored);
@@ -484,12 +484,18 @@ static void test_map_refs(void) {
     /* an import may not give a retired id to a device; the message says what to do */
     char err[256] = "";
     cJSON *imp = J("{\"devices\":[{\"id\":\"8\",\"name\":\"Old box\",\"type\":\"IR\"}]}");
-    CHECK(ha_import_merge(imp, root, ids.retired, err, sizeof(err)) == 400);
-    CHECK(strstr(err, "another id") != NULL);
+    CHECK(ha_import_merge(imp, root, ids.retired, 1, NULL, err, sizeof(err)) == 400);
+    CHECK(strstr(err, "other ids") != NULL && strstr(err, "named Home Assistant devices: 8") != NULL);
     cJSON_Delete(imp);
     imp = J("{\"devices\":[{\"id\":\"9\",\"name\":\"Old box\",\"type\":\"IR\"}]}");
-    CHECK(ha_import_merge(imp, root, ids.retired, err, sizeof(err)) == 400);
-    CHECK(strstr(err, "another id") != NULL && strstr(err, "Scenes Living room") != NULL);
+    CHECK(ha_import_merge(imp, root, ids.retired, 1, NULL, err, sizeof(err)) == 400);
+    CHECK(strstr(err, "with ids of Home Assistant devices: 9") != NULL);
+    cJSON_Delete(imp);
+    /* every offending id is named at once (12.3 "Import") */
+    imp = J("{\"devices\":[{\"id\":\"8\",\"name\":\"A\",\"type\":\"IR\"},{\"id\":\"9\",\"name\":\"B\",\"type\":\"IR\"},"
+            "{\"id\":\"12\",\"name\":\"scenes living room\",\"type\":\"IR\"}]}");
+    CHECK(ha_import_merge(imp, root, ids.retired, 1, NULL, err, sizeof(err)) == 400);
+    CHECK(strstr(err, ": 9") && strstr(err, ": 8") && strstr(err, "names of Home Assistant devices: 12"));
     cJSON_Delete(imp);
 
     /* a catalog that drops the scenes, named by nothing: the merge's removal reports its id too
@@ -532,6 +538,230 @@ static void test_unexport_all(void) {
     cJSON_Delete(root);
 }
 
+/* A downgrade and upgrade (review of #423): firmware without the bridge keeps a HomeAssistant
+ * device's type and drops source, ha and the command fields at its next save. Without ha.key the
+ * device is a plain one (12.3): not counted, not touched by a forget, its name still clashes. */
+static const char *k_main_written =
+    "{\"devices\":[{\"id\":\"1\",\"name\":\"TV\",\"type\":\"IR\",\"commands\":[{\"id\":\"c1\",\"name\":\"PowerOn\"}]},"
+    "             {\"id\":\"8\",\"name\":\"Living lights\",\"type\":\"HomeAssistant\",\"powerOnDelay\":0,"
+    "              \"commands\":[{\"id\":\"c_0001\",\"name\":\"PowerToggle\"},{\"id\":\"c_0002\",\"name\":\"PowerOn\"}]}]}";
+
+static void test_plain_after_downgrade(void) {
+    cJSON *root = J(k_main_written);
+    cJSON *d8 = cJSON_GetArrayItem(cJSON_GetObjectItem(root, "devices"), 1);
+    CHECK(ha_is_typed(d8) && !ha_is_device(d8));
+    CHECK(!ha_find_device(root, "8"));
+    int n = -1, ne = -1;
+    ha_counts(root, &n, &ne);
+    CHECK(n == 0 && ne == 0);
+    CHECK(!ha_any_unexported(root));
+    CHECK(ha_name_clash(root, "Living lights", NULL) == NULL); /* a plain device: 3.x rules */
+
+    /* its name still clashes with an entry */
+    ha_ids_t ids = {0, cJSON_CreateArray(), cJSON_CreateArray()};
+    ha_merge_result_t res;
+    CHECK(merge(root, k_catalog, NULL, &ids, &res) == 400);
+    CHECK(res.clashes && cJSON_GetArraySize(res.clashes) == 1);
+    const cJSON *c0 = cJSON_GetArrayItem(res.clashes, 0);
+    CHECK(strcmp(cJSON_GetObjectItem(c0, "key")->valuestring, "lights") == 0);
+    CHECK(strcmp(cJSON_GetObjectItem(c0, "device")->valuestring, "8") == 0);
+    ha_merge_result_free(&res);
+    cJSON_Delete(root);
+
+    /* renamed by hand: the catalog makes new devices with new ids and leaves the old one alone */
+    root = J(k_main_written);
+    d8 = cJSON_GetArrayItem(cJSON_GetObjectItem(root, "devices"), 1);
+    cJSON_ReplaceItemInObject(d8, "name", cJSON_CreateString("Old lights"));
+    CHECK(merge(root, k_catalog, NULL, &ids, &res) == 0);
+    CHECK(strcmp(dev_id_for(res.devices, "lights"), "9") == 0);
+    CHECK(strcmp(dev_id_for(res.devices, "area:living_room:run"), "10") == 0);
+    ha_merge_result_free(&res);
+    cJSON *devs = cJSON_GetObjectItem(root, "devices");
+    CHECK(cJSON_GetArraySize(devs) == 4);
+    d8 = cJSON_GetArrayItem(devs, 1);
+    CHECK(strcmp(cJSON_GetObjectItem(d8, "id")->valuestring, "8") == 0 && !ha_is_device(d8));
+    CHECK(cJSON_GetObjectItem(d8, "ha") == NULL);
+    ha_counts(root, &n, NULL);
+    CHECK(n == 2);
+
+    /* a forget counts and removes only the Home Assistant devices */
+    cJSON *refs = ha_refs_new();
+    int removed = -1, kept = -1;
+    CHECK(ha_unexport_all(root, refs, &ids, &removed, &kept) == 1);
+    CHECK(removed == 2 && kept == 0);
+    CHECK(cJSON_GetArraySize(devs) == 2);
+    CHECK(cJSON_GetArrayItem(devs, 1) == d8 && cJSON_GetObjectItem(d8, "ha") == NULL);
+    CHECK(!ha_id_retired(ids.retired, "8"));
+    cJSON_Delete(refs);
+
+    /* a prune does not touch it either */
+    refs = ha_refs_new();
+    CHECK(ha_prune(root, refs, &ids) == 0);
+    CHECK(cJSON_GetArraySize(devs) == 2);
+    cJSON_Delete(refs);
+    cJSON_Delete(ids.retired);
+    cJSON_Delete(ids.removed);
+    cJSON_Delete(root);
+}
+
+/* An import of a devices.json as main writes it: the file's HomeAssistant devices are dropped,
+ * with or without ha.key, on a Hub with them and on one without them */
+static void test_import_main_written_file(void) {
+    char err[HA_ERR_MAX];
+    long taken = -1;
+    /* a Hub with Home Assistant devices */
+    cJSON *stored = J(k_plain);
+    ha_ids_t ids = {0, cJSON_CreateArray(), NULL};
+    ha_merge_result_t res;
+    CHECK(merge(stored, k_catalog, NULL, &ids, &res) == 0); /* 8, 9 */
+    ha_merge_result_free(&res);
+    cJSON *imp = J("{\"devices\":[{\"id\":\"1\",\"name\":\"TV\",\"type\":\"IR\"},"
+                   "{\"id\":\"30\",\"name\":\"Old lights\",\"type\":\"HomeAssistant\",\"commands\":[{\"name\":\"PowerOn\"}]}]}");
+    CHECK(ha_import_merge(imp, stored, NULL, 1, &taken, err, sizeof(err)) == 0);
+    CHECK(taken == 0);
+    cJSON *devs = cJSON_GetObjectItem(imp, "devices");
+    CHECK(cJSON_GetArraySize(devs) == 3); /* TV, then the stored 8 and 9 */
+    const cJSON *d;
+    cJSON_ArrayForEach(d, devs) CHECK(strcmp(cJSON_GetObjectItem(d, "id")->valuestring, "30") != 0);
+    cJSON_Delete(imp);
+    cJSON_Delete(stored);
+    cJSON_Delete(ids.retired);
+
+    /* a Hub without them: those without ha.key are dropped there too, nothing is taken */
+    stored = J(k_plain);
+    imp = J(k_main_written);
+    CHECK(ha_import_merge(imp, stored, NULL, 0, &taken, err, sizeof(err)) == 0);
+    CHECK(taken == 0);
+    devs = cJSON_GetObjectItem(imp, "devices");
+    CHECK(cJSON_GetArraySize(devs) == 1);
+    CHECK(strcmp(cJSON_GetObjectItem(cJSON_GetArrayItem(devs, 0), "id")->valuestring, "1") == 0);
+    cJSON_Delete(imp);
+    cJSON_Delete(stored);
+}
+
+/* "Import on a Hub without them" (12.3): a backup restored on a reset Hub keeps its Home
+ * Assistant devices and their ids; the first catalog finds them by key */
+static void test_import_take(void) {
+    char err[HA_ERR_MAX];
+    /* the backup: two exported devices, 21 and 22 */
+    cJSON *backup = J(k_plain);
+    ha_ids_t ids = {21, cJSON_CreateArray(), NULL};
+    ha_merge_result_t res;
+    CHECK(merge(backup, k_catalog, NULL, &ids, &res) == 0);
+    CHECK(strcmp(dev_id_for(res.devices, "lights"), "21") == 0);
+    ha_merge_result_free(&res);
+    cJSON_Delete(ids.retired);
+    /* a plain device of that type in the file (no ha.key) is dropped */
+    cJSON_AddItemToArray(cJSON_GetObjectItem(backup, "devices"),
+                         J("{\"id\":\"40\",\"name\":\"Gone\",\"type\":\"HomeAssistant\",\"commands\":[]}"));
+
+    cJSON *stored = J("{\"devices\":[]}");
+    cJSON *imp = cJSON_Duplicate(backup, 1);
+    long taken = 0;
+    CHECK(ha_import_merge(imp, stored, NULL, 1, &taken, err, sizeof(err)) == 0); /* an instance stored: dropped */
+    CHECK(taken == 0 && cJSON_GetArraySize(cJSON_GetObjectItem(imp, "devices")) == 2);
+    cJSON_Delete(imp);
+
+    imp = cJSON_Duplicate(backup, 1);
+    CHECK(ha_import_merge(imp, stored, NULL, 0, &taken, err, sizeof(err)) == 0);
+    CHECK(taken == 22);
+    cJSON *devs = cJSON_GetObjectItem(imp, "devices");
+    CHECK(cJSON_GetArraySize(devs) == 4);
+    /* stored last, every device and command out of the export */
+    CHECK(!ha_is_device(cJSON_GetArrayItem(devs, 0)) && !ha_is_device(cJSON_GetArrayItem(devs, 1)));
+    cJSON *d21 = ha_find_device(imp, "21");
+    CHECK(d21 && cJSON_GetArrayItem(devs, 2) == d21 && !ha_is_exported(d21));
+    const cJSON *c;
+    cJSON_ArrayForEach(c, cJSON_GetObjectItem(d21, "commands")) CHECK(!ha_is_exported(c));
+    CHECK(ha_find_device(imp, "22") && !ha_find_device(imp, "40"));
+    int n = 0, ne = 0;
+    ha_counts(imp, &n, &ne);
+    CHECK(n == 2 && ne == 2);
+
+    /* the first catalog: same keys, same ids, exported again (haNextId raised above 22) */
+    ha_ids_t ids2 = {taken + 1, cJSON_CreateArray(), NULL};
+    CHECK(merge(imp, k_catalog, NULL, &ids2, &res) == 0);
+    CHECK(strcmp(dev_id_for(res.devices, "lights"), "21") == 0);
+    CHECK(strcmp(dev_id_for(res.devices, "area:living_room:run"), "22") == 0);
+    CHECK(ha_is_exported(ha_find_device(imp, "21")));
+    ha_merge_result_free(&res);
+    cJSON_Delete(ids2.retired);
+    cJSON_Delete(imp);
+
+    /* the rules of 12.2: a name of another device, two with one key, more than 64 */
+    imp = cJSON_Duplicate(backup, 1);
+    cJSON_ReplaceItemInObject(cJSON_GetArrayItem(cJSON_GetObjectItem(imp, "devices"), 0), "name",
+                              cJSON_CreateString("living LIGHTS"));
+    CHECK(ha_import_merge(imp, stored, NULL, 0, &taken, err, sizeof(err)) == 400);
+    CHECK(strstr(err, "21") != NULL);
+    cJSON_Delete(imp);
+    imp = cJSON_Duplicate(backup, 1);
+    cJSON *d22 = ha_find_device(imp, "22");
+    cJSON_ReplaceItemInObject(cJSON_GetObjectItem(d22, "ha"), "key", cJSON_CreateString("lights"));
+    CHECK(ha_import_merge(imp, stored, NULL, 0, &taken, err, sizeof(err)) == 400);
+    cJSON_Delete(imp);
+    imp = J("{\"devices\":[]}");
+    for (int i = 0; i < HA_MAX_DEVICES + 1; i++) {
+        char t[200];
+        snprintf(t, sizeof(t), "{\"id\":\"%d\",\"name\":\"D%d\",\"type\":\"HomeAssistant\",\"ha\":{\"key\":\"k%d\"},\"commands\":[]}",
+                 100 + i, i, i);
+        cJSON_AddItemToArray(cJSON_GetObjectItem(imp, "devices"), J(t));
+    }
+    CHECK(ha_import_merge(imp, stored, NULL, 0, &taken, err, sizeof(err)) == 400);
+    cJSON_Delete(imp);
+
+    cJSON_Delete(stored);
+    cJSON_Delete(backup);
+}
+
+/* An entry may not be named like the id another new entry of the same catalog gets (review of
+ * #423: ids were compared with names only for stored devices) */
+static void test_new_id_clash(void) {
+    cJSON *root = J(k_plain); /* the new entries get 8 and 9 */
+    ha_ids_t ids = {0, cJSON_CreateArray(), NULL};
+    ha_merge_result_t res;
+    const char *cat = "{\"action\":\"ha_catalog\",\"instance\":\"" INST "\",\"name\":\"Home\",\"devices\":["
+                      "{\"key\":\"a\",\"name\":\"9\",\"group\":\"g\",\"area\":null,\"state\":false,\"commands\":[" ONE_CMD "]},"
+                      "{\"key\":\"b\",\"name\":\"Bee\",\"group\":\"g\",\"area\":null,\"state\":false,\"commands\":[" ONE_CMD "]}]}";
+    CHECK(merge(root, cat, NULL, &ids, &res) == 400);
+    CHECK(res.clashes && cJSON_GetArraySize(res.clashes) == 1);
+    const cJSON *c0 = cJSON_GetArrayItem(res.clashes, 0);
+    CHECK(strcmp(cJSON_GetObjectItem(c0, "key")->valuestring, "a") == 0);
+    CHECK(cJSON_IsNull(cJSON_GetObjectItem(c0, "device")));
+    ha_merge_result_free(&res);
+    cJSON_Delete(root);
+    /* its own new id is no clash */
+    root = J(k_plain);
+    cat = "{\"action\":\"ha_catalog\",\"instance\":\"" INST "\",\"name\":\"Home\",\"devices\":["
+          "{\"key\":\"a\",\"name\":\"8\",\"group\":\"g\",\"area\":null,\"state\":false,\"commands\":[" ONE_CMD "]}]}";
+    CHECK(merge(root, cat, NULL, &ids, &res) == 0);
+    CHECK(strcmp(dev_id_for(res.devices, "a"), "8") == 0);
+    ha_merge_result_free(&res);
+    cJSON_Delete(root);
+    cJSON_Delete(ids.retired);
+}
+
+/* Ids past HA_ID_MAX are not counted: max + 1 stays in a 32-bit long (MIPS) */
+static void test_max_id(void) {
+    cJSON *root = J("{\"devices\":[{\"id\":\"5\"},{\"id\":\"99999999999\"},{\"id\":\"2000000001\"},{\"id\":\"x7\"},"
+                    "{\"id\":\"-3\"}]}");
+    CHECK(ha_max_device_id(root) == 5);
+    cJSON_AddItemToArray(cJSON_GetObjectItem(root, "devices"), J("{\"id\":\"2000000000\"}"));
+    CHECK(ha_max_device_id(root) == 2000000000L);
+    cJSON_Delete(root);
+}
+
+/* The instance id in either case (12.2) */
+static void test_instance_case(void) {
+    char cat[400];
+    snprintf(cat, sizeof(cat), "{\"action\":\"ha_catalog\",\"instance\":\"%s\",\"name\":\"Home\",\"devices\":[]}",
+             "8A0C5BD3E2C14B8F9D7E6A5B4C3D2E1F");
+    CHECK(check_rc(cat) == 0);
+    snprintf(cat, sizeof(cat), "{\"action\":\"ha_catalog\",\"instance\":\"%s\",\"name\":\"Home\",\"devices\":[]}",
+             "8G0C5BD3E2C14B8F9D7E6A5B4C3D2E1F");
+    CHECK(check_rc(cat) == 400);
+}
+
 int main(void) {
     test_format_rules();
     test_merge_new_and_unchanged();
@@ -545,6 +775,12 @@ int main(void) {
     test_import_merge();
     test_map_refs();
     test_unexport_all();
+    test_plain_after_downgrade();
+    test_import_main_written_file();
+    test_import_take();
+    test_new_id_clash();
+    test_max_id();
+    test_instance_case();
     if (g_fail) {
         fprintf(stderr, "test_ha_catalog: FAILED\n");
         return 1;

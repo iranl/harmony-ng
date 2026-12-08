@@ -430,49 +430,6 @@ static cJSON *cmd_holdaction(const char *cmd, const cJSON *id, const cJSON *para
     return NULL; /* no reply on success */
 }
 
-/* The running activity's channel device: the first of its devices with a digit command */
-static int channel_device_in(const cJSON *aroot, const cJSON *droot, const char *cur, char *out, size_t cap) {
-    const cJSON *acts = aroot ? (cJSON_IsArray(aroot) ? aroot : cJSON_GetObjectItemCaseSensitive(aroot, "activities")) : NULL;
-    const cJSON *devs = droot ? (cJSON_IsArray(droot) ? droot : cJSON_GetObjectItemCaseSensitive(droot, "devices")) : NULL;
-    cJSON *a = NULL;
-    cJSON_ArrayForEach(a, acts) {
-        const cJSON *j = cJSON_GetObjectItemCaseSensitive(a, "id");
-        char aid[32] = "";
-        if (j && cJSON_IsString(j) && j->valuestring) snprintf(aid, sizeof(aid), "%s", j->valuestring);
-        else if (j && cJSON_IsNumber(j)) json_number_text(j, aid, sizeof(aid));
-        if (strcmp(aid, cur) != 0) continue;
-        /* the same device list as the configuration object: sequence steps plus deviceIds */
-        char ids[16][32];
-        int nids = hbus_activity_devices(a, ids);
-        for (int s = 0; s < nids; s++) {
-            const char *did = ids[s];
-            cJSON *d = NULL;
-            cJSON_ArrayForEach(d, devs) {
-                const cJSON *ij = cJSON_GetObjectItemCaseSensitive(d, "id");
-                char xid[32] = "";
-                if (ij && cJSON_IsString(ij) && ij->valuestring) snprintf(xid, sizeof(xid), "%s", ij->valuestring);
-                else if (ij && cJSON_IsNumber(ij)) json_number_text(ij, xid, sizeof(xid));
-                if (strcmp(xid, did) != 0) continue;
-                const cJSON *tj = cJSON_GetObjectItemCaseSensitive(d, "type");
-                if (cJSON_IsString(tj) && strcasecmp(tj->valuestring, "HomeAssistant") == 0) continue; /* not on 8088 (12.1) */
-                const cJSON *c = NULL;
-                cJSON_ArrayForEach(c, cJSON_GetObjectItemCaseSensitive(d, "commands")) {
-                    const char *nm = cJSON_IsString(c) ? c->valuestring : NULL;
-                    if (!nm) {
-                        const cJSON *nj = cJSON_GetObjectItemCaseSensitive(c, "name");
-                        nm = (nj && cJSON_IsString(nj)) ? nj->valuestring : NULL;
-                    }
-                    if (nm && strlen(nm) == 1 && nm[0] >= '0' && nm[0] <= '9') {
-                        snprintf(out, cap, "%s", did);
-                        return 1;
-                    }
-                }
-            }
-        }
-        return 0;
-    }
-    return 0;
-}
 
 static int channel_device(char *out, size_t cap) {
     const char *cur = orch_get_current_activity();
@@ -480,7 +437,7 @@ static int channel_device(char *out, size_t cap) {
     cfg_snap_t *asnap = NULL, *dsnap = NULL;
     const cJSON *aroot = config_store_activities_acquire(&asnap);
     const cJSON *droot = config_store_devices_acquire(&dsnap);
-    int found = channel_device_in(aroot, droot, cur, out, cap);
+    int found = hbus_channel_device_in(aroot, droot, cur, out, cap);
     config_store_release(&asnap);
     config_store_release(&dsnap);
     return found;

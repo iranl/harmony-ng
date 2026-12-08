@@ -11,7 +11,12 @@ only for the admin-token connection, the 10 s ping, the rules for the other writ
 command-save, device-delete, a new device's id), leaving the export and the removal by the save
 that drops the last reference (an activity, a key map; a device's own map page and a key layer
 do not count), a retired id asked for by device-save, GET /api/ha-bridge, the ha_bridge event and
-snapshot field, and forget. One catalog at a time (409 "applying"), the gate for the other writers
+snapshot field, and forget. Review of #423: the exact frame limits (4095/4096 for a user token,
+65535/65536 for an admin token, past 4095 only ha_catalog), no remote sync from a catalog, the
+send answers that name Home Assistant, the real write gate probed with command-save during
+catalogs, and on a second Hub the plain devices a downgrade leaves (counted nowhere, retyped,
+deleted with their id retired, still clashing) and an import on a Hub without Home Assistant
+devices, whose first catalog gives the entries their old ids. One catalog at a time (409 "applying"), the gate for the other writers
 and the store's lock left free while a catalog is written are timing cases: tests/test_ha_bridge.c
 covers them.
 """
@@ -19,10 +24,11 @@ covers them.
 import json
 import os
 import sys
+import threading
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from hub_harness import HubHarness, WsClient, WsHandshakeError, _http  # noqa: E402
+from hub_harness import SAMPLE_CONFIG, HubHarness, WsClient, WsHandshakeError, _http  # noqa: E402
 
 PORT = 8961
 HOST = "127.0.0.2"  # not trusted as loopback
@@ -168,7 +174,104 @@ def devices_file(hub):
 
 
 def ha_devices(hub):
-    return [d for d in devices_file(hub) if d.get("type") == "HomeAssistant"]
+    """The Home Assistant devices: type HomeAssistant with ha.key (12.3)"""
+    return [d for d in devices_file(hub) if d.get("type") == "HomeAssistant" and (d.get("ha") or {}).get("key")]
+
+
+def sync_flag(hub):
+    return os.path.join(hub.data_dir, "rf_sync_pending.flag")
+
+
+def frame_of(obj, size):
+    """obj as a JSON text of exactly size bytes (padded in "pad")"""
+    base = json.dumps(dict(obj, pad=""), separators=(",", ":")).encode("utf-8")
+    data = json.dumps(dict(obj, pad="x" * (size - len(base))), separators=(",", ":")).encode("utf-8")
+    assert len(data) == size, (len(data), size)
+    return data
+
+
+def send_sized(b, obj, size, timeout=3.0):
+    """Sends obj as one text frame of size bytes; the first answer that is not an event, "closed",
+    or None when nothing came"""
+    try:
+        b.ws.send_frame(0x1, frame_of(obj, size))
+    except OSError:
+        return "closed"
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        msg = b.read(deadline - time.time())
+        if msg is None or msg == "closed":
+            return msg
+        if isinstance(msg, dict) and msg.get("type") not in ("ha_bridge", "snapshot") and "seq" not in msg:
+            return msg
+    return None
+
+
+def state_file(hub):
+    with open(os.path.join(hub.data_dir, "config", "ha_bridge.json")) as f:
+        return json.load(f)
+
+
+def downgrade_and_restore(backup_ha):
+    """A Hub after a downgrade and upgrade (12.3 "Downgrade": type kept, source, ha and the command
+    fields dropped by main): such devices are plain. Then a restore on a Hub without Home Assistant
+    devices or instance (12.3 "Import on a Hub without them") and the first catalog."""
+    print("[-] Home Assistant bridge: plain devices left by a downgrade, import on a Hub without them")
+    with open(os.path.join(SAMPLE_CONFIG, "devices.json")) as f:
+        sample = json.load(f)
+    plain_ha = [{"id": "30", "name": "Old lights", "type": "HomeAssistant", "powerOnDelay": 0,
+                 "commands": [{"id": "c_0001", "name": "PowerToggle"}]},
+                {"id": "31", "name": "Old scenes", "type": "HomeAssistant",
+                 "commands": [{"id": "c_0002", "name": "Movie"}]}]
+    devices = {"devices": list(sample["devices"]) + plain_ha}
+    with HubHarness(port=PORT, host=HOST, extra_config_files={"users.json": USERS, "devices.json": devices}) as hub:
+        session = login("admin", "secret123")
+        admin_tok = make_pat(session, "ha-bridge", "admin")
+        st, r = call("GET", "/api/ha-bridge", tok=session)
+        check(st == 200 and r.get("devices") == 0, "plain devices of type HomeAssistant are not counted", str(r))
+        # 3.x applies: retyped, deleted (its id retired)
+        st, r = call("POST", "/api/device-save", {"deviceId": "31", "name": "Old scenes", "type": "IR"}, session)
+        d31 = next((d for d in devices_file(hub) if d["id"] == "31"), {})
+        check(st == 200 and d31.get("type") == "IR", "a plain device of that type may be retyped", "%s %s %s" % (st, r, d31))
+        st, r = call("POST", "/api/device-save", {"deviceId": "30", "name": "Old lights", "type": "HomeAssistant"}, session)
+        check(st == 200, "... and saved keeping its type", "%s %s" % (st, r))
+        # a catalog naming an entry like it: the clash names it
+        b = Bridge(admin_tok)
+        r = b.catalog(catalog([dict(LIGHTS, name="old lights")]))
+        check(isinstance(r, dict) and r.get("code") == 400 and [c.get("device") for c in r.get("clashes", [])] == ["30"],
+              "its name still clashes with a catalog entry", str(r))
+        st, r = call("POST", "/api/device-delete", {"deviceId": "30"}, session)
+        check(st == 200 and "30" not in [d["id"] for d in devices_file(hub)], "a plain device of that type may be deleted", "%s %s" % (st, r))
+        check("30" in state_file(hub).get("haRetiredIds", []), "deleting it retires its id", str(state_file(hub)))
+        st, r = call("POST", "/api/device-save", {"deviceId": "30", "name": "Reuse", "type": "IR"}, session)
+        check(st == 400, "the retired id is not given again", "%s %s" % (st, r))
+
+        # the restore: the file's Home Assistant devices with ha.key are taken, with their ids
+        others = [d for d in devices_file(hub) if d.get("type") != "HomeAssistant"]
+        taken_ids = [d["id"] for d in backup_ha]
+        file_devs = others + backup_ha + [{"id": "62", "name": "No key", "type": "HomeAssistant", "commands": []}]
+        st, r = call("POST", "/import", {"target": "devices", "payload": {"devices": file_devs}}, session)
+        has = ha_devices(hub)
+        ids_now = [d["id"] for d in devices_file(hub)]
+        check(st == 200 and [d["id"] for d in has] == taken_ids and ids_now[-len(taken_ids):] == taken_ids
+              and "62" not in ids_now, "import on a Hub without them: taken with their ids, stored last", "%s %s %s" % (st, r, ids_now))
+        check(all(d.get("ha", {}).get("exported") is False and all(c.get("ha", {}).get("exported") is False
+                                                                   for c in d.get("commands", [])) for d in has),
+              "taken out of the export: every device and command exported false", json.dumps(has)[:300])
+        check(state_file(hub).get("haNextId", 0) > max(int(i) for i in taken_ids), "haNextId raised above their ids", str(state_file(hub)))
+        st, r = call("GET", "/api/ha-bridge", tok=session)
+        check(r.get("devices") == len(taken_ids) and r.get("notExported") == len(taken_ids), "status counts them", str(r))
+        st, r = call("POST", "/api/ir-send", {"deviceId": taken_ids[0], "command": "PowerOn"}, session)
+        check(st == 409 and (r or {}).get("error") == "not exported by Home Assistant",
+              "their commands: 409 not exported until a catalog", "%s %s" % (st, r))
+        # the first catalog finds them by key: the same ids
+        r = b.catalog(catalog([LIGHTS, SCENES]))
+        got = {d["key"]: d["deviceId"] for d in (r.get("devices") or [])} if isinstance(r, dict) else {}
+        want = {d["ha"]["key"]: d["id"] for d in backup_ha}
+        check(isinstance(r, dict) and r.get("ok") is True and got == want, "the first catalog gives the entries their old ids",
+              "%s vs %s" % (str(r)[:200], want))
+        check(all(d.get("ha", {}).get("exported") is not False for d in ha_devices(hub)), "exported again")
+        b.close()
 
 
 def main():
@@ -201,6 +304,29 @@ def main():
         check(r in ("closed", None) or (isinstance(r, dict) and r.get("code") != 200),
               "a 6 KB frame from a user-token connection is not taken", str(r)[:120])
         b_user.close()
+        # the exact limits (review of #423): 4095 bytes taken from a user token, 4096 close it;
+        # 65535 taken from an admin token for ha_catalog, 65536 close it. A bad instance makes the
+        # admin's catalog a 400 refusal: taken, nothing applied.
+        b_user = Bridge(user_tok)
+        r = send_sized(b_user, {"action": "ha_catalog", "msgId": 1}, 4095)
+        check(isinstance(r, dict) and r.get("code") == 403, "user token: a 4095-byte frame is taken (403 ack)", str(r)[:120])
+        r = send_sized(b_user, {"action": "ha_catalog", "msgId": 2}, 4096)
+        check(r == "closed", "user token: a 4096-byte frame closes the connection", str(r)[:120])
+        b_user.close()
+        bad_cat = {"action": "ha_catalog", "msgId": 3, "instance": "not-hex", "name": "X", "devices": []}
+        b_adm = Bridge(admin_tok)
+        r = send_sized(b_adm, bad_cat, 65535, timeout=5.0)
+        check(isinstance(r, dict) and r.get("code") == 400 and "instance" in r.get("error", ""),
+              "admin token: a 65535-byte ha_catalog is taken (400 ack)", str(r)[:160])
+        r = send_sized(b_adm, {"action": "cancel_commands", "msgId": 4}, 4095)
+        check(r not in ("closed", None), "admin token: a 4095-byte frame of another action is taken", str(r)[:120])
+        r = send_sized(b_adm, {"action": "cancel_commands", "msgId": 5}, 5000)
+        check(r == "closed", "admin token: past 4095 bytes only ha_catalog: another action closes it", str(r)[:120])
+        b_adm.close()
+        b_adm = Bridge(admin_tok)
+        r = send_sized(b_adm, dict(bad_cat, msgId=6), 65536, timeout=5.0)
+        check(r == "closed", "admin token: a 65536-byte frame closes the connection", str(r)[:120])
+        b_adm.close()
         try:
             Bridge()  # no token at all from another host: the upgrade itself is refused
             check(False, "upgrade without a token refused while authentication is on")
@@ -214,6 +340,8 @@ def main():
               str((bridge.snapshot or {}).get("ha_bridge")))
         cat_full = catalog([LIGHTS, SCENES])
         cat_full["pad"] = "y" * 8000  # a 65535-byte frame limit for this connection: 8 KB is taken
+        if os.path.exists(sync_flag(hub)):
+            os.unlink(sync_flag(hub))
         r = bridge.catalog(cat_full)
         ok = isinstance(r, dict) and r.get("ok") is True and r.get("changed") is True
         check(ok, "catalog accepted (8 KB frame from the admin-token connection)", str(r)[:300])
@@ -228,6 +356,12 @@ def main():
               and lights.get("area") == "Living room" and lights.get("stateSource") == "ha"
               and lights.get("ha", {}).get("key") == LIGHTS["key"] and lights.get("powerOnDelay") == 0,
               "12.3 fields of an exported device", json.dumps(lights)[:300])
+        time.sleep(0.5)
+        check(not os.path.exists(sync_flag(hub)), "a catalog starts no remote sync (CFG_CHANGED_DEVICES_HA)")
+        backup_ha = [dict(d) for d in ha_devices(hub)]  # for the import on a Hub without them, below
+        st, r = call("POST", "/api/ir-send", {"deviceId": lights_id, "command": "PowerOn"}, session)
+        check(st == 409 and "Home Assistant commands are not sent yet" in (r or {}).get("error", ""),
+              "a send to a Home Assistant device names Home Assistant (12.4 not in this firmware)", "%s %s" % (st, r))
         bc = next((c for c in lights.get("commands", []) if c.get("ha", {}).get("key") == "brightness"), {})
         check(bc.get("transport") == "ha" and bc.get("kind") == "slider" and bc.get("stateField") == "level"
               and bc.get("id") and "keyCode" not in bc, "12.3 fields of a command", json.dumps(bc))
@@ -312,9 +446,13 @@ def main():
               json.dumps(sc)[:300])
         st, r = call("GET", "/api/ha-bridge", tok=guest)
         check(r.get("devices") == 1 and r.get("notExported") == 1, "status counts notExported", str(r))
+        st, r = call("POST", "/api/ir-send", {"deviceId": scenes_id, "command": "Movie"}, session)
+        check(st == 409 and (r or {}).get("error") == "not exported by Home Assistant",
+              "a send to a device that left the export: 409 not exported", "%s %s" % (st, r))
         # a new device: the lowest free id, but not the retired one; before the HA devices
         st, r = call("POST", "/api/device-save", {"name": "Projector", "type": "IR"}, session)
         new_id = (r or {}).get("deviceId")
+        check(os.path.exists(sync_flag(hub)), "a save of a plain device does mark a remote sync (the check above sees it)")
         check(st == 200 and new_id and new_id != lights_id, "a new device skips the retired id", "%s %s (retired %s)" % (st, r, lights_id))
         order = [d["id"] for d in devices_file(hub)]
         check(order.index(new_id) < order.index(scenes_id), "a new device is stored before the HA devices", str(order))
@@ -456,6 +594,54 @@ def main():
               "%s %s" % (st, [d["id"] for d in ha_devices(hub)]))
         call("POST", "/api/device-delete", {"deviceId": combo_id}, session)
 
+        # ---- the real gate (config_store_lock_for_write), as in the review of #423: command-save in a
+        # loop while catalogs are applied. A save is refused (409) or kept: every accepted command
+        # is in devices.json afterwards.
+        accepted, refused, errors = [], [], []
+        stop = threading.Event()
+
+        def saver():
+            i = 0
+            while not stop.is_set():
+                name = "Probe%d" % i
+                i += 1
+                st2, r2 = call("POST", "/api/command-save", {"deviceId": "1", "name": name, "raw": "0000 006D 0000 0002 0010 0010 0010 0010"}, session)
+                if st2 == 200:
+                    accepted.append(name)
+                elif st2 == 409:
+                    refused.append(name)
+                else:
+                    errors.append((st2, r2))
+
+        th = threading.Thread(target=saver)
+        th.start()
+        applied = 0
+        t_end = time.time() + 11.0
+        flip = False
+        last_change = 0.0
+        try:
+            while time.time() < t_end:
+                if time.time() - last_change > 5.2:
+                    flip = not flip
+                    r = other.catalog(catalog([lamp] if flip else [], instance=INST_B, name="Other"))
+                    if isinstance(r, dict) and r.get("ok") is True and r.get("changed") is True:
+                        applied += 1
+                        last_change = time.time()
+                else:
+                    other.catalog(catalog([lamp] if flip else [], instance=INST_B, name="Other"))  # unchanged: the gate still goes up
+        finally:
+            stop.set()
+            th.join(10)
+        stored_names = {c.get("name") for d in devices_file(hub) if d.get("id") == "1" for c in d.get("commands", [])}
+        lost = [n for n in accepted if n not in stored_names]
+        check(applied >= 2 and accepted and not lost and not errors,
+              "gate probe: every command-save accepted during catalogs is in devices.json",
+              "applied %d, accepted %d, refused %d, lost %s, errors %s" % (applied, len(accepted), len(refused), lost[:5], errors[:3]))
+        print("  gate probe: %d catalogs changed, %d saves accepted, %d refused (409)" % (applied, len(accepted), len(refused)))
+        if flip:
+            time.sleep(5.2)
+            other.catalog(catalog([], instance=INST_B, name="Other"))
+
         # ---- authentication turned off: the Hub closes the bridge, and a catalog is refused
         st, r = call("POST", "/api/users", {"username": "admin", "role": "admin", "auth_enabled": False}, session)
         check(st == 200, "authentication turned off", "%s %s" % (st, r))
@@ -468,6 +654,8 @@ def main():
         check(st == 200 and r.get("connected") is False and r.get("instance") == INST_B
               and isinstance(r.get("since"), (int, float)), "status after the bridge left: since is when it left", str(r))
 
+
+    downgrade_and_restore(backup_ha)
 
     if failed:
         print("[-] Home Assistant bridge: %d check(s) failed" % failed)

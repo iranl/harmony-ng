@@ -533,6 +533,8 @@ cJSON *hub_cmd_execute_from(const cJSON *req, int role, int origin) {
             if (rc == HW_ERR_TRANSPORT_OFF) return ack(req, action, 0, 409, "the command's transport is not on the device's list");
             if (rc == HW_ERR_AMBIGUOUS_CMD) return ack(req, action, 0, 409, "Multiple commands match that name; specify commandId or transport");
             if (rc == HW_ERR_HA_BY_NAME) return ack(req, action, 0, 400, "address Home Assistant devices by id");
+            if (rc == HW_ERR_HA_NOT_EXPORTED) return ack(req, action, 0, 409, HW_ERR_HA_NOT_EXPORTED_TEXT);
+            if (rc == HW_ERR_HA_NOT_SENT) return ack(req, action, 0, 409, HW_ERR_HA_NOT_SENT_TEXT);
             return (rc == 0) ? ack(req, action, 1, 200, NULL) : ack(req, action, 0, 500, "IR transmit failed");
         }
         /* queued commands carry no value: a ranged plugin command among them is refused now,

@@ -97,7 +97,8 @@ cJSON *ha_bridge_catalog(const cJSON *req, int fd, unsigned int gen, int may_bri
  * their place, notices that the bridge left (its connection closed, authentication turned off,
  * its account demoted) */
 void ha_bridge_tick(void);
-/* Tests: wait (up to ms) until no catalog is being applied; 0 when none is */
+/* Tests: wait (up to ms) until no catalog is being applied and the state written when the bridge
+ * left (off the main loop) is on the flash; 0 when nothing is pending */
 int ha_bridge_wait_idle(int ms);
 
 /* 1 while a catalog is being applied (the config store's write gate) */
@@ -122,8 +123,19 @@ void ha_bridge_drop_pages(void);
 int ha_bridge_id_retired(const char *id);
 /* A copy of haRetiredIds (an import refuses them, 12.2); the caller frees it */
 cJSON *ha_bridge_retired_copy(void);
-/* device-delete removed a HomeAssistant device (exported false): its id joins haRetiredIds */
-void ha_bridge_retire_id(const char *id);
+/* device-delete is about to remove a device of type HomeAssistant (exported false, or a plain
+ * one a downgrade left, 12.3): its id joins haRetiredIds. Called before devices.json is
+ * written; -1 when ha_bridge.json could not be written (nothing changed then). */
+int ha_bridge_retire_id(const char *id);
+/* An import took Home Assistant devices with ids up to above (12.3 "Import on a Hub without
+ * them"): haNextId becomes above + 1 when lower. Before devices.json is written; -1 when
+ * ha_bridge.json could not be written (nothing changed then). */
+int ha_bridge_raise_next_id(long above);
+/* 1 while an instance is stored */
+int ha_bridge_have_instance(void);
+/* Home Assistant devices were removed or added outside a catalog (device-delete, an import):
+ * emits the ha_bridge event (12.6) */
+void ha_bridge_changed(void);
 
 /* ha_bridge_daemon.c: installs the daemon's hooks, reads the stored instance and makes the
  * catalog the config store's write gate (hub_daemon, after config_store_init) */

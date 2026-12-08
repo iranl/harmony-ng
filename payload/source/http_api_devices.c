@@ -1164,9 +1164,12 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                                                           rc == HW_ERR_TRANSPORT_OFF ? "The command's transport is not on the device's list" :
                                                           rc == HW_ERR_AMBIGUOUS_CMD ? "Multiple commands match that name; specify commandId or transport" :
                                                           rc == HW_ERR_HA_BY_NAME ? "address Home Assistant devices by id" :
+                                                          rc == HW_ERR_HA_NOT_EXPORTED ? HW_ERR_HA_NOT_EXPORTED_TEXT :
+                                                          rc == HW_ERR_HA_NOT_SENT ? HW_ERR_HA_NOT_SENT_TEXT :
                                                           "IR transmit failed");
         send_cjson_resp(client_fd, rc == 0 ? 200 : rc == HW_ERR_QUEUE_FULL ? 503 : rc == HW_ERR_HA_BY_NAME ? 400 :
-                        (rc == HW_ERR_TRANSPORT_OFF || rc == HW_ERR_AMBIGUOUS_CMD) ? 409 : 500, resp);
+                        (rc == HW_ERR_TRANSPORT_OFF || rc == HW_ERR_AMBIGUOUS_CMD || rc == HW_ERR_HA_NOT_EXPORTED ||
+                         rc == HW_ERR_HA_NOT_SENT) ? 409 : 500, resp);
         cJSON_Delete(resp);
         close(client_fd);
         return 1;
@@ -1591,7 +1594,9 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                     }
                     goto device_save_done;
                 }
-                if (cJSON_IsString(j_type) && strcasecmp(j_type->valuestring, HA_DEVICE_TYPE) == 0) {
+                /* a plain device of that type (a downgrade left it, 12.3) may keep it */
+                if (cJSON_IsString(j_type) && strcasecmp(j_type->valuestring, HA_DEVICE_TYPE) == 0 &&
+                    !(found_dev && device_is_ha_typed(found_dev))) {
                     snprintf(bad_msg, sizeof(bad_msg), "HomeAssistant devices are made by the Home Assistant catalog only");
                     goto device_save_done;
                 }
@@ -2179,6 +2184,7 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
         }
         int success = 0;
         int save_rc = 0; /* devices.json could not be written (config_store_save_devices) */
+        int ha_changed = 0; /* a Home Assistant device went: the ha_bridge event (12.6) */
         if (p) {
             cJSON *j_dev = cJSON_GetObjectItemCaseSensitive(p, "deviceId");
             if (!j_dev) j_dev = cJSON_GetObjectItemCaseSensitive(p, "id");
@@ -2249,12 +2255,19 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                             else if (jid && cJSON_IsString(jid)) strncpy(d_id_str, jid->valuestring, sizeof(d_id_str) - 1);
                             if (strcmp(d_id_str, dev_id) == 0) {
                                 int was_ha = device_is_home_assistant(dev_item);
+                                /* a plain device of that type (a downgrade left it, 12.3) had its
+                                 * id named a Home Assistant device too: retired as well. Retired
+                                 * first: ha_bridge.json is written before devices.json. */
+                                if (device_is_ha_typed(dev_item) && ha_bridge_retire_id(dev_id) != 0) {
+                                    save_rc = -1;
+                                    break;
+                                }
                                 cJSON_DeleteItemFromArray(devs, di);
                                 save_rc = was_ha ? config_store_save_devices_ha(root) : config_store_save_devices(root);
                                 if (save_rc == 0) {
                                     root = NULL;
                                     success = 1;
-                                    if (was_ha) ha_bridge_retire_id(dev_id);
+                                    ha_changed = was_ha;
                                 }
                                 break;
                             }
@@ -2268,10 +2281,11 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                 /* a Home Assistant device or command only this device (or its map page) named goes
                  * with it (12.3); while a catalog is applied, that catalog removes it */
                 if (success && config_store_lock_for_write() == 0) {
-                    ha_bridge_prune_after_save();
+                    if (ha_bridge_prune_after_save() > 0) ha_changed = 0; /* the prune sent the event */
                     config_store_unlock();
                     ha_bridge_drop_pages();
                 }
+                if (ha_changed) ha_bridge_changed(); /* devices and notExported (12.6) */
             }
             cJSON_Delete(p);
         }

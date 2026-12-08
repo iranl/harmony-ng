@@ -50,11 +50,20 @@ static inline int device_is_combined(const cJSON *dev)
     return cJSON_IsString(jt) && jt->valuestring && strcasecmp(jt->valuestring, "Combined") == 0;
 }
 
-/* A device the Home Assistant catalog made (12.3; ha_catalog.c has the rest of its rules) */
-static inline int device_is_home_assistant(const cJSON *dev)
+/* type "HomeAssistant" (any case), with or without ha.key */
+static inline int device_is_ha_typed(const cJSON *dev)
 {
     const cJSON *jt = dev ? cJSON_GetObjectItemCaseSensitive(dev, "type") : NULL;
     return cJSON_IsString(jt) && jt->valuestring && strcasecmp(jt->valuestring, "HomeAssistant") == 0;
+}
+
+/* A device the Home Assistant catalog made: type "HomeAssistant" with a string ha.key (12.3;
+ * ha_catalog.c ha_is_device has the same rule). Without ha.key (a downgrade dropped it) the
+ * device is a plain one: 3.x applies to it, the remotes and port 8088 list it. */
+static inline int device_is_home_assistant(const cJSON *dev)
+{
+    const cJSON *ha = dev ? cJSON_GetObjectItemCaseSensitive(dev, "ha") : NULL;
+    return device_is_ha_typed(dev) && cJSON_IsString(cJSON_GetObjectItemCaseSensitive(ha, "key"));
 }
 
 /* DEV_TR_* of a name ("ir", "bt", "http", "tcp", "mqtt", "plugin", "ha"), 0 for anything else */

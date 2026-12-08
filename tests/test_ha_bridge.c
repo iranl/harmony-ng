@@ -2,7 +2,10 @@
  * hooks: who may be the bridge (403), one catalog at a time (409 "applying") and the gate for
  * the other writers, the stored instance (409 "instance", kept across a restart), the 5 s rule
  * (429), an unchanged catalog, the place taken by a new connection of the same instance and freed
- * when it closes or loses admin, forget, and the removal after a save. The WebSocket, the config
+ * when it closes or loses admin, forget, and the removal after a save. Review of #423:
+ * ha_bridge.json written before devices.json (a failed state write changes nothing), the tick's
+ * race with a take-over, a forget that keeps nothing clearing haRetiredIds, the instance in either
+ * case. The WebSocket, the config
  * store and the event bus are fakes. Links with ha_catalog.c and cJSON. */
 #include <pthread.h>
 #include <stdio.h>
@@ -47,13 +50,32 @@ static int g_ping[MAX_FD];
 static int g_events;
 static cJSON *g_last_event;
 static double g_now = 1000.0;
+static int g_write_locks;         /* f_lock_for_write calls */
+static char g_state_path[256];
+static long g_next_at_save = -1;  /* haNextId in the state file when devices.json was "written" */
+static int g_race_fd = -1;        /* f_alive: a catalog from fd 6 takes the place first */
 
 static int f_send(int fd, unsigned int gen, const char *text) {
     if (!g_alive[fd] || g_gen[fd] != gen) return -1;
     snprintf(g_last[fd], sizeof(g_last[fd]), "%s", text);
     return 0;
 }
-static int f_alive(int fd, unsigned int gen) { return g_alive[fd] && g_gen[fd] == gen; }
+static cJSON *J(const char *txt);
+static char *catalog_text(const char *inst, const char *name, const char *dev_name, int with_scenes);
+static int f_alive(int fd, unsigned int gen) {
+    if (fd == g_race_fd) {
+        /* the tick read the bridge (g_race_fd) and is asking whether it is still there: a catalog
+         * from fd 6 takes the place meanwhile, then the old connection is found closed */
+        g_race_fd = -1;
+        cJSON *req = J(catalog_text(INST_B, "Other", "Lamp three", 0));
+        cJSON *r = ha_bridge_catalog(req, 6, g_gen[6], 1);
+        cJSON_Delete(req);
+        cJSON_Delete(r);
+        ha_bridge_wait_idle(5000);
+        return 0;
+    }
+    return g_alive[fd] && g_gen[fd] == gen;
+}
 static void f_close(int fd, unsigned int gen) {
     if (g_gen[fd] != gen) return;
     g_closed[fd]++;
@@ -63,7 +85,22 @@ static int f_role(int fd, unsigned int gen) { (void)fd; (void)gen; return g_role
 static void f_ping(int fd, unsigned int gen, int secs) { (void)gen; g_ping[fd] = secs; }
 static int f_auth(void) { return g_auth; }
 static void f_lock(void) { pthread_mutex_lock(&g_store_lock); }
+
+static long state_next_id(void) {
+    FILE *f = fopen(g_state_path, "rb");
+    if (!f) return -1;
+    char buf[8192];
+    size_t n = fread(buf, 1, sizeof(buf) - 1, f);
+    fclose(f);
+    buf[n] = '\0';
+    cJSON *o = cJSON_Parse(buf);
+    long v = cJSON_IsNumber(cJSON_GetObjectItem(o, "haNextId")) ? (long)cJSON_GetObjectItem(o, "haNextId")->valuedouble : -1;
+    cJSON_Delete(o);
+    return v;
+}
+
 static int f_lock_for_write(void) {
+    __atomic_add_fetch(&g_write_locks, 1, __ATOMIC_SEQ_CST);
     for (;;) {
         if (ha_bridge_applying()) return -1;
         if (pthread_mutex_trylock(&g_store_lock) == 0) return 0;
@@ -79,6 +116,7 @@ static cJSON *f_copy(void) {
     return c;
 }
 static int f_save(cJSON *root) {
+    g_next_at_save = state_next_id();
     f_lock();
     cJSON_Delete(g_devices);
     g_devices = root;
@@ -88,6 +126,7 @@ static int f_save(cJSON *root) {
 }
 /* the catalog thread's save: "writes" without the store's lock, takes it only to publish */
 static int f_save_gated(cJSON *root) {
+    g_next_at_save = state_next_id();
     __atomic_store_n(&g_in_save, 1, __ATOMIC_SEQ_CST);
     usleep((useconds_t)g_slow_ms * 1000);
     f_lock();
@@ -352,7 +391,9 @@ static void test_new_connection_and_leaving(void) {
 }
 
 static void test_restart_keeps_instance(const char *state_path) {
-    /* the instance is stored: after a restart another instance is still refused */
+    /* the instance is stored: after a restart another instance is still refused. The time the
+     * bridge left is written off the main loop: on the flash once the helper is done. */
+    CHECK(ha_bridge_wait_idle(5000) == 0);
     setup(state_path);
     cJSON *st = ha_bridge_status(NULL);
     CHECK(strcmp(str(st, "instance"), INST_A) == 0);
@@ -383,22 +424,27 @@ static void test_removal_and_forget(void) {
 
     /* forget: the lights go at once, the scenes stay with exported false */
     int ev = g_events;
+    int locks = g_write_locks;
     cJSON *reply = NULL;
     CHECK(ha_bridge_forget(&reply) == 200);
+    CHECK(g_write_locks == locks + 1); /* through the gate (lock_for_write), not the plain lock */
     CHECK(cJSON_IsTrue(cJSON_GetObjectItem(reply, "ok")));
     CHECK(num(reply, "removed") == 1 && num(reply, "kept") == 1);
     cJSON_Delete(reply);
     CHECK(g_events == ev + 1);
     CHECK(cJSON_IsNull(cJSON_GetObjectItem(g_last_event, "instance")));
     CHECK(num(g_last_event, "notExported") == 1);
-    CHECK(ha_bridge_id_retired(lights_id));
+    CHECK(ha_bridge_id_retired(lights_id)); /* one device kept: the retired ids stay */
 
     /* the activity drops its step: the save that dropped it removes the scenes */
     cJSON_Delete(g_acts);
     g_acts = J("{\"activities\":[]}");
+    ev = g_events;
     f_lock();
     CHECK(ha_bridge_prune_after_save() == 1);
     f_unlock();
+    CHECK(g_events == ev + 1); /* devices and notExported changed (12.6) */
+    CHECK(num(g_last_event, "devices") == 0 && num(g_last_event, "notExported") == 0);
     int n = 0, ne = 0;
     ha_counts(g_devices, &n, &ne);
     CHECK(n == 0);
@@ -507,6 +553,121 @@ static void test_store_free_while_applying(void) {
     ha_bridge_set_hooks(&h);
 }
 
+/* Review of #423: ha_bridge.json is written before devices.json, and a failed state write
+ * changes nothing (500) */
+static void test_write_order(const char *state_path) {
+    /* a new entry: when devices.json is written, the state file already has haNextId past it */
+    open_conn(6); /* the forget before closed it */
+    g_now += 6;
+    g_next_at_save = -1;
+    cJSON *r = send_catalog(6, catalog_text(INST_B, "Other", "Lamp four", 1), 1);
+    CHECK(r && cJSON_IsTrue(cJSON_GetObjectItem(r, "ok")));
+    long top = 0;
+    const cJSON *d;
+    cJSON_ArrayForEach(d, cJSON_GetObjectItem(r, "devices")) {
+        long v = atol(str(d, "deviceId"));
+        if (v > top) top = v;
+    }
+    cJSON_Delete(r);
+    CHECK(top > 0 && g_next_at_save > top);
+
+    /* the state cannot be written: 500, devices.json untouched, the instance and ids as before */
+    char bad[300];
+    snprintf(bad, sizeof(bad), "%s.missing/ha_bridge.json", state_path);
+    ha_bridge_set_state_path(bad);
+    snprintf(g_state_path, sizeof(g_state_path), "%s", bad);
+    g_now += 6;
+    int saves = g_saves;
+    r = send_catalog(6, catalog_text(INST_B, "Renamed", "Lamp five", 0), 1);
+    CHECK(r && num(r, "code") == 500 && strstr(str(r, "error"), "ha_bridge.json") != NULL);
+    cJSON_Delete(r);
+    CHECK(g_saves == saves);
+    cJSON *st = ha_bridge_status(NULL);
+    CHECK(strcmp(str(st, "name"), "Other") == 0);
+    cJSON_Delete(st);
+    cJSON *reply = NULL;
+    CHECK(ha_bridge_forget(&reply) == 500);
+    cJSON_Delete(reply);
+    CHECK(g_saves == saves);
+    st = ha_bridge_status(NULL);
+    CHECK(strcmp(str(st, "instance"), INST_B) == 0);
+    cJSON_Delete(st);
+    CHECK(ha_bridge_raise_next_id(500) == -1);
+    ha_bridge_set_state_path(state_path);
+    snprintf(g_state_path, sizeof(g_state_path), "%s", state_path);
+    CHECK(ha_bridge_raise_next_id(500) == 0);
+    CHECK(state_next_id() == 501);
+}
+
+/* Review of #423: the tick reads the bridge, then finds its connection closed; a catalog from
+ * another connection took the place in between. The new bridge keeps the place. */
+static void test_left_race(void) {
+    open_conn(7);
+    g_now += 6;
+    cJSON *r = send_catalog(7, catalog_text(INST_B, "Other", "Lamp four", 1), 1);
+    CHECK(r && cJSON_IsTrue(cJSON_GetObjectItem(r, "ok")));
+    cJSON_Delete(r);
+    CHECK(ha_bridge_is_bridge(7, g_gen[7]));
+    open_conn(6);
+    g_race_fd = 7;
+    ha_bridge_tick(); /* f_alive(7) lets fd 6 take the place, then says 7 is gone */
+    CHECK(g_race_fd == -1);
+    CHECK(ha_bridge_is_bridge(6, g_gen[6]));
+    cJSON *st = ha_bridge_status(NULL);
+    CHECK(cJSON_IsTrue(cJSON_GetObjectItem(st, "connected")));
+    cJSON_Delete(st);
+    ha_bridge_tick(); /* the ack to 6, the close of 7 */
+}
+
+/* 12.2: a forget that keeps no Home Assistant device clears haRetiredIds (haNextId stays), so a
+ * backup whose plain devices use those ids can be restored */
+static void test_forget_clears_retired(void) {
+    char some_id[32] = "";
+    const cJSON *e;
+    cJSON_ArrayForEach(e, cJSON_GetObjectItem(g_devices, "devices")) {
+        if (ha_is_device(e)) ha_id_text(e, some_id, sizeof(some_id));
+    }
+    CHECK(some_id[0]);
+    cJSON_Delete(g_acts);
+    g_acts = J("{\"activities\":[]}");
+    long next_before = state_next_id();
+    cJSON *reply = NULL;
+    CHECK(ha_bridge_forget(&reply) == 200);
+    CHECK(num(reply, "kept") == 0);
+    cJSON_Delete(reply);
+    cJSON *ret = ha_bridge_retired_copy();
+    CHECK(cJSON_GetArraySize(ret) == 0);
+    CHECK(!ha_bridge_id_retired(some_id));
+    CHECK(state_next_id() == next_before);
+    /* an import on that id now succeeds */
+    char imp_txt[200];
+    snprintf(imp_txt, sizeof(imp_txt), "{\"devices\":[{\"id\":\"%s\",\"name\":\"Old box\",\"type\":\"IR\"}]}", some_id);
+    cJSON *imp = J(imp_txt);
+    char err[HA_ERR_MAX] = "";
+    CHECK(ha_import_merge(imp, g_devices, ret, ha_bridge_have_instance(), NULL, err, sizeof(err)) == 0);
+    cJSON_Delete(imp);
+    cJSON_Delete(ret);
+}
+
+/* The instance id in either case: the same instance, stored in lower case */
+static void test_instance_upper_case(void) {
+    char up[40];
+    snprintf(up, sizeof(up), "%s", INST_A);
+    for (char *p = up; *p; p++) if (*p >= 'a' && *p <= 'f') *p = (char)(*p - 'a' + 'A');
+    g_now += 6;
+    open_conn(2);
+    cJSON *r = send_catalog(2, catalog_text(up, "Home", "Lights", 0), 1);
+    CHECK(r && cJSON_IsTrue(cJSON_GetObjectItem(r, "ok")));
+    cJSON_Delete(r);
+    cJSON *st = ha_bridge_status(NULL);
+    CHECK(strcmp(str(st, "instance"), INST_A) == 0);
+    cJSON_Delete(st);
+    g_now += 6;
+    r = send_catalog(2, catalog_text(INST_A, "Home", "Lights", 0), 1); /* the same one */
+    CHECK(r && cJSON_IsTrue(cJSON_GetObjectItem(r, "ok")) && cJSON_IsFalse(cJSON_GetObjectItem(r, "changed")));
+    cJSON_Delete(r);
+}
+
 int main(void) {
     pthread_mutexattr_t a;
     pthread_mutexattr_init(&a);
@@ -519,6 +680,7 @@ int main(void) {
     if (!mkdtemp(dir)) return 2;
     char state_path[256];
     snprintf(state_path, sizeof(state_path), "%s/ha_bridge.json", dir);
+    snprintf(g_state_path, sizeof(g_state_path), "%s", state_path);
     setup(state_path);
 
     test_refusals_403();
@@ -530,6 +692,11 @@ int main(void) {
     test_restart_keeps_instance(state_path);
     test_removal_and_forget();
     test_store_free_while_applying();
+    test_write_order(state_path);
+    test_left_race();
+    test_forget_clears_retired();
+    test_instance_upper_case();
+    CHECK(ha_bridge_wait_idle(5000) == 0);
 
     unlink(state_path);
     rmdir(dir);

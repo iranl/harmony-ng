@@ -342,7 +342,11 @@ static void *config_push_once(void *arg) {
                              * place in activities' device lists goes with them (3a matches
                              * this list). */
                             const cJSON *j_t = cJSON_GetObjectItemCaseSensitive(d_obj, "type");
-                            if (cJSON_IsString(j_t) && strcasecmp(j_t->valuestring, "HomeAssistant") == 0) continue;
+                            /* without ha.key a plain device (12.3): sent as any other */
+                            if (cJSON_IsString(j_t) && strcasecmp(j_t->valuestring, "HomeAssistant") == 0 &&
+                                cJSON_IsString(cJSON_GetObjectItemCaseSensitive(
+                                    cJSON_GetObjectItemCaseSensitive(d_obj, "ha"), "key")))
+                                continue;
 
                             cJSON *jid = cJSON_GetObjectItemCaseSensitive(d_obj, "id");
                             cJSON *jname = cJSON_GetObjectItem(d_obj, "name");

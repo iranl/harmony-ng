@@ -191,7 +191,10 @@ int config_store_lock_for_write(void) {
             return 0;
         }
         /* another writer (or the catalog thread, which sets the gate before it takes the lock):
-         * look again shortly. No condition variable: the Hub's 3.x kernel has no futex. */
+         * look again shortly. Not a blocking lock: the gate can go up while this writer waits,
+         * and the writer must then be refused at once, not wait out the whole catalog. A
+         * condition variable would need every unlock and the gate to signal it, for a wait that
+         * lasts one save; a 2 ms look costs nothing next to that save. */
         struct timespec ts = {0, 2 * 1000 * 1000};
         nanosleep(&ts, NULL);
     }

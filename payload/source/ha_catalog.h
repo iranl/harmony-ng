@@ -35,9 +35,13 @@ extern "C" {
 #define HA_OPTION_MAX 31
 #define HA_RETIRED_MAX 256       /* haRetiredIds keeps the last 256 */
 #define HA_ERR_MAX 256
+#define HA_ID_MAX 2000000000L    /* higher device ids are not counted: max + 1 stays in a 32-bit long */
 
-/* type "HomeAssistant" (any case) */
+/* A Home Assistant device: type "HomeAssistant" (any case) with a string ha.key (12.3). A device
+ * of that type without ha.key (left by a downgrade) is a plain device. */
 int ha_is_device(const cJSON *dev);
+/* type "HomeAssistant" (any case), with or without ha.key: what an import drops from its file */
+int ha_is_typed(const cJSON *dev);
 /* its ha.exported (a HomeAssistant device without the flag counts as exported) */
 int ha_is_exported(const cJSON *item);
 /* ha.key of a device or a command, NULL without one */
@@ -147,11 +151,18 @@ int ha_combined_check(const cJSON *devices_root, const cJSON *dev, const cJSON *
  * transport "ha" and ha {device, key} from req's "ha" (else the stored one) */
 void ha_command_shape(cJSON *cmd, const cJSON *req);
 
-/* An import of devices (9.2, 12.3): drops the file's HomeAssistant devices, refuses (400, err) a
- * device whose name or id is the name or id of a stored one, or whose id is in retired
- * (haRetiredIds, may be NULL), and appends the stored ones */
-int ha_import_merge(cJSON *imported_root, const cJSON *stored_root, const cJSON *retired, char *err,
-                    size_t err_len);
+/* An import of devices (9.2, 12.3 "Import").
+ * - The Hub has a HomeAssistant device or a stored instance (have_instance): drops every device
+ *   of type HomeAssistant from the file, refuses (400, err naming the ids) the file's devices
+ *   whose name or id is the name or id of a stored one or whose id is in retired (haRetiredIds,
+ *   may be NULL), and appends the stored ones.
+ * - Otherwise ("Import on a Hub without them"): takes the file's devices of type HomeAssistant
+ *   that have ha.key, with their ids, every device and command exported false, after every other
+ *   device; the rules of 12.2 apply (at most 64, names and ids distinct, keys once): 400 when one
+ *   is broken. *taken_max (may be NULL): the highest numeric id taken, 0 when none (the caller
+ *   raises haNextId above it). The others of that type are dropped. */
+int ha_import_merge(cJSON *imported_root, const cJSON *stored_root, const cJSON *retired, int have_instance,
+                    long *taken_max, char *err, size_t err_len);
 
 #ifdef __cplusplus
 }

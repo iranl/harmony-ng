@@ -896,6 +896,46 @@ static cJSON *find_device_command(const cJSON *dev, const char *command_id, cons
     return alt_match;
 }
 
+/* exported false on the Home Assistant device or command a send lands on (12.3): the device
+ * itself, or for a Combined device's "ha" command the one its ha {device, key} names */
+static int ha_unexported(const cJSON *item) {
+    return cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(item, "ha"), "exported"));
+}
+
+static int ha_target_unexported(const cJSON *devs, const cJSON *dev, const cJSON *cmd) {
+    if (!device_is_home_assistant(dev)) {
+        const cJSON *ref = cJSON_GetObjectItemCaseSensitive(cmd, "ha");
+        const cJSON *rd = cJSON_GetObjectItemCaseSensitive(ref, "device");
+        const char *rkey = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(ref, "key"));
+        char rid[32] = "";
+        if (cJSON_IsString(rd) && rd->valuestring) snprintf(rid, sizeof(rid), "%s", rd->valuestring);
+        else if (cJSON_IsNumber(rd)) snprintf(rid, sizeof(rid), "%ld", (long)rd->valuedouble);
+        dev = NULL;
+        cmd = NULL;
+        const cJSON *d;
+        cJSON_ArrayForEach(d, devs) {
+            const cJSON *jid = cJSON_GetObjectItemCaseSensitive(d, "id");
+            char did[32] = "";
+            if (cJSON_IsString(jid) && jid->valuestring) snprintf(did, sizeof(did), "%s", jid->valuestring);
+            else if (cJSON_IsNumber(jid)) snprintf(did, sizeof(did), "%ld", (long)jid->valuedouble);
+            if (rid[0] && strcmp(did, rid) == 0 && device_is_home_assistant(d)) {
+                dev = d;
+                break;
+            }
+        }
+        if (!dev) return 0;
+        const cJSON *c;
+        cJSON_ArrayForEach(c, cJSON_GetObjectItemCaseSensitive(dev, "commands")) {
+            const char *k = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(c, "ha"), "key"));
+            if (rkey && k && strcmp(k, rkey) == 0) {
+                cmd = c;
+                break;
+            }
+        }
+    }
+    return ha_unexported(dev) || (cmd && ha_unexported(cmd));
+}
+
 static int send_match_in(const cJSON *root, const char *target, int match_mode,
                          const char *command_id, const char *command,
                          const char *transport, const char *plugin_id_filter,
@@ -997,9 +1037,14 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
     /* Home Assistant devices, and a Combined device's "ha" commands, go to the bridge (12.4,
      * not implemented yet): never out as infrared or over another transport */
     if (device_is_home_assistant(target_dev) || (combined && device_command_transport(target_dev, target_cmd) == DEV_TR_HA)) {
+        if (ha_target_unexported(devs, target_dev, target_cmd)) {
+            printf("[!] Command '%s' of device '%s' not sent: not exported by Home Assistant\n",
+                   command, dev_name[0] ? dev_name : target);
+            return HW_ERR_HA_NOT_EXPORTED;
+        }
         printf("[!] Command '%s' of device '%s' not sent: Home Assistant commands are not sent yet\n",
                command, dev_name[0] ? dev_name : target);
-        return HW_ERR_TRANSPORT_OFF;
+        return HW_ERR_HA_NOT_SENT;
     }
     if (combined && !plugin_id[0]) {
         device_command_plugin_id(target_dev, target_cmd, plugin_id, sizeof(plugin_id));

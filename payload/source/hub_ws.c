@@ -198,8 +198,9 @@ void on_orch_progress(const char *activity_id, orch_state_t state,
 
 void handle_ws_client_message(int cfd) {
     /* 4095 bytes for every client; 65535 for one that upgraded with an admin token while
-     * authentication was on, as the Home Assistant bridge does (API.md 12.1). Main loop only:
-     * the large buffer is static, not on its stack. */
+     * authentication was on, as the Home Assistant bridge does (API.md 12.1), and then only for
+     * an ha_catalog (below: the action is known once the frame is read). Main loop only: the
+     * large buffer is static, not on its stack. */
     static char big[HA_BRIDGE_FRAME_MAX + 1];
     char small[4096];
     int large = (ws_client_flags(cfd) & WS_FLAG_ADMIN_TOKEN) != 0;
@@ -237,6 +238,17 @@ void handle_ws_client_message(int cfd) {
 
     cJSON *root = cJSON_Parse(buf);
     if (!root) return;
+    /* past 4095 bytes only a catalog (ha_catalog): the large frame is for the bridge's catalog
+     * alone; any other action that long is treated as the too large frame it is for every other
+     * client (the connection closes) */
+    if (len >= (int)sizeof(small)) {
+        const cJSON *act = cJSON_GetObjectItemCaseSensitive(root, "action");
+        if (!cJSON_IsString(act) || strcmp(act->valuestring, "ha_catalog") != 0) {
+            cJSON_Delete(root);
+            ws_remove_client(cfd);
+            return;
+        }
+    }
 
     /* Every action runs through the shared executor (same actions and codes as the MQTT
      * command channel); get_snapshot is answered here so the frame goes to this client only */

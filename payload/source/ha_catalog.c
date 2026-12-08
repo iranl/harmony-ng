@@ -3,6 +3,7 @@
 #include "ha_catalog.h"
 
 #include <ctype.h>
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -69,9 +70,14 @@ static void lower_copy(const char *in, char *out, size_t out_sz) {
 /* ------------------------------------------------------------------------------------------ */
 /* Devices */
 
-int ha_is_device(const cJSON *dev) {
+int ha_is_typed(const cJSON *dev) {
     const char *t = str_of(dev, "type");
     return t && strcasecmp(t, HA_DEVICE_TYPE) == 0;
+}
+
+int ha_is_device(const cJSON *dev) {
+    /* without ha.key (a downgrade dropped it, 12.3 "Downgrade") the device is a plain one */
+    return ha_is_typed(dev) && ha_key_of(dev) != NULL;
 }
 
 int ha_is_exported(const cJSON *item) {
@@ -134,14 +140,19 @@ void ha_counts(const cJSON *devices_root, int *devices, int *not_exported) {
 /* Ids */
 
 long ha_max_device_id(const cJSON *devices_root) {
+    /* read as long long and capped: long is 32 bits on the Hub (MIPS), and an id past
+     * HA_ID_MAX would make max + 1 overflow. Such an id is never reached by counting up. */
     long max = 0;
     const cJSON *d;
     cJSON_ArrayForEach(d, devices_of(devices_root)) {
         char did[32];
         ha_id_text(d, did, sizeof(did));
+        if (!did[0] || !isdigit((unsigned char)did[0])) continue;
         char *end = NULL;
-        long v = strtol(did, &end, 10);
-        if (did[0] && end && !*end && v > max) max = v;
+        errno = 0;
+        long long v = strtoll(did, &end, 10);
+        if (errno || !end || *end || v > HA_ID_MAX) continue;
+        if (v > max) max = (long)v;
     }
     return max;
 }
@@ -460,7 +471,7 @@ int ha_catalog_check(const cJSON *cat, char *err, size_t err_len) {
     const char *inst = str_of(cat, "instance");
     size_t il = inst ? strlen(inst) : 0;
     int hex = il == 32;
-    for (size_t i = 0; hex && i < il; i++) hex = isdigit((unsigned char)inst[i]) || (inst[i] >= 'a' && inst[i] <= 'f');
+    for (size_t i = 0; hex && i < il; i++) hex = isxdigit((unsigned char)inst[i]) != 0; /* either case (12.2) */
     if (!hex) FAIL("instance: 32 hex digits");
     if (!text_ok(cJSON_GetObjectItemCaseSensitive(cat, "name"), HA_TEXT_MAX))
         FAIL("name: 1 to %d bytes without <, > or control characters", HA_TEXT_MAX);
@@ -650,6 +661,22 @@ int ha_catalog_merge(cJSON *root, const cJSON *cat, const cJSON *refs, ha_ids_t 
         if (ha_is_device(d)) cJSON_AddItemToArray(old_ha, cJSON_Duplicate(d, 1));
     }
 
+    /* The ids the new entries get, in catalog order (as the build below gives them) */
+    long first_new = ids->next_id;
+    long max_id = ha_max_device_id(root);
+    if (max_id + 1 > first_new) first_new = max_id + 1;
+    cJSON *new_ids = cJSON_CreateObject(); /* entry key -> the id it gets */
+    {
+        long n = first_new;
+        const cJSON *x;
+        cJSON_ArrayForEach(x, entries) {
+            if (stored_by_key(old_ha, str_of(x, "key"))) continue;
+            char nid[32];
+            snprintf(nid, sizeof(nid), "%ld", n++);
+            cJSON_AddStringToObject(new_ids, str_of(x, "key"), nid);
+        }
+    }
+
     /* Names: an entry may not take the name or the id of another device on the Hub (12.2) */
     cJSON *clashes = cJSON_CreateArray();
     const cJSON *e;
@@ -686,6 +713,13 @@ int ha_catalog_merge(cJSON *root, const cJSON *cat, const cJSON *refs, ha_ids_t 
             cJSON_ArrayForEach(o, entries) {
                 if (o == e) continue;
                 const char *on = str_of(o, "name");
+                /* the id another new entry of this catalog gets */
+                const char *oid = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(new_ids, str_of(o, "key")));
+                if (oid && strcasecmp(en, oid) == 0) {
+                    wid[0] = '\0'; /* no device has it yet */
+                    with = "";
+                    break;
+                }
                 if (on && strcasecmp(en, on) == 0) {
                     const cJSON *os = stored_by_key(old_ha, str_of(o, "key"));
                     if (os) ha_id_text(os, wid, sizeof(wid));
@@ -702,9 +736,11 @@ int ha_catalog_merge(cJSON *root, const cJSON *cat, const cJSON *refs, ha_ids_t 
         snprintf(res->error, sizeof(res->error), "device names already in use");
         res->clashes = clashes;
         cJSON_Delete(old_ha);
+        cJSON_Delete(new_ids);
         return res->code;
     }
     cJSON_Delete(clashes);
+    cJSON_Delete(new_ids);
 
     /* Command names: unique without case among the commands the device keeps (12.2) */
     cJSON_ArrayForEach(e, entries) {
@@ -778,9 +814,7 @@ int ha_catalog_merge(cJSON *root, const cJSON *cat, const cJSON *refs, ha_ids_t 
 
     /* Build: the other devices first, then the entries in catalog order, then the stored devices
      * that left the export */
-    long next = ids->next_id;
-    long max = ha_max_device_id(root);
-    if (max + 1 > next) next = max + 1;
+    long next = first_new;
     cJSON *plain = cJSON_CreateArray();
     while (cJSON_GetArraySize(devs) > 0) {
         cJSON *x = cJSON_DetachItemFromArray(devs, 0);
@@ -1006,48 +1040,141 @@ void ha_command_shape(cJSON *cmd, const cJSON *req) {
     cJSON_Delete(ha);
 }
 
-int ha_import_merge(cJSON *imported_root, const cJSON *stored_root, const cJSON *retired, char *err,
-                    size_t err_len) {
+/* appends ", <id>" (or the first "<id>") to a list of ids in err, once */
+static void ids_add(char *list, size_t len, const char *id) {
+    char probe[40];
+    snprintf(probe, sizeof(probe), " %s,", id);
+    char have[HA_ERR_MAX + 4];
+    snprintf(have, sizeof(have), " %s,", list);
+    if (list[0] && strstr(have, probe)) return;
+    size_t n = strlen(list);
+    if (n + strlen(id) + 3 < len) snprintf(list + n, len - n, "%s%s", n ? ", " : "", id);
+}
+
+/* "Import on a Hub without them" (12.3): takes the file's devices in ha_in (each with ha.key) */
+static int import_take(cJSON *devs, cJSON *ha_in, long *taken_max, char *err, size_t err_len) {
+    int n = cJSON_GetArraySize(ha_in);
+    if (n > HA_MAX_DEVICES) {
+        if (err && err_len)
+            snprintf(err, err_len, "the file has %d Home Assistant devices, at most %d are kept", n, HA_MAX_DEVICES);
+        return 400;
+    }
+    long max = 0;
+    const cJSON *h;
+    cJSON_ArrayForEach(h, ha_in) {
+        char id[32];
+        ha_id_text(h, id, sizeof(id));
+        const char *name = str_of(h, "name");
+        const char *key = ha_key_of(h);
+        if (!id[0] || !name || !name[0]) {
+            if (err && err_len) snprintf(err, err_len, "Home Assistant device %s of the file has no id or no name", key);
+            return 400;
+        }
+        /* against the file's other devices, and the earlier ones of these */
+        const cJSON *o;
+        cJSON_ArrayForEach(o, devs) {
+            char oid[32];
+            ha_id_text(o, oid, sizeof(oid));
+            const char *on = str_of(o, "name");
+            if (strcmp(oid, id) == 0 || strcasecmp(oid, name) == 0 || (on && strcasecmp(on, name) == 0) ||
+                (on && strcasecmp(on, id) == 0)) {
+                if (err && err_len)
+                    snprintf(err, err_len, "Home Assistant device %s (\"%s\") of the file has the name or id of device "
+                             "%s (\"%s\"): ids %s and %s", id, name, oid, on ? on : "", id, oid);
+                return 400;
+            }
+        }
+        cJSON_ArrayForEach(o, ha_in) {
+            if (o == h) break;
+            char oid[32];
+            ha_id_text(o, oid, sizeof(oid));
+            const char *on = str_of(o, "name");
+            const char *ok = ha_key_of(o);
+            if (strcmp(oid, id) == 0 || strcasecmp(oid, name) == 0 || (on && strcasecmp(on, name) == 0) ||
+                (ok && strcmp(ok, key) == 0)) {
+                if (err && err_len)
+                    snprintf(err, err_len, "Home Assistant devices %s and %s of the file share a name, an id or a key",
+                             oid, id);
+                return 400;
+            }
+        }
+        char *end = NULL;
+        errno = 0;
+        long long v = strtoll(id, &end, 10);
+        if (!errno && end && !*end && v > max && v <= HA_ID_MAX) max = (long)v;
+    }
+    /* stored after every other device, out of the export until a catalog lists them */
+    while (cJSON_GetArraySize(ha_in) > 0) {
+        cJSON *x = cJSON_DetachItemFromArray(ha_in, 0);
+        set_exported(x, 0);
+        cJSON *c;
+        cJSON_ArrayForEach(c, cJSON_GetObjectItemCaseSensitive(x, "commands")) {
+            set_exported(c, 0); /* a command without "ha" stays as it is */
+        }
+        cJSON_AddItemToArray(devs, x);
+    }
+    if (taken_max) *taken_max = max;
+    return 0;
+}
+
+int ha_import_merge(cJSON *imported_root, const cJSON *stored_root, const cJSON *retired, int have_instance,
+                    long *taken_max, char *err, size_t err_len) {
+    if (taken_max) *taken_max = 0;
     cJSON *devs = cJSON_GetObjectItemCaseSensitive(imported_root, "devices");
     if (!cJSON_IsArray(devs)) return 0;
-    /* the imported file's HomeAssistant devices are ignored */
+    int stored_ha = 0;
+    ha_counts(stored_root, &stored_ha, NULL);
+    int take = !have_instance && stored_ha == 0;
+    /* the file's devices of type HomeAssistant, with or without ha.key, leave the list; on a Hub
+     * without them those with ha.key are taken (import_take) */
+    cJSON *ha_in = cJSON_CreateArray();
     cJSON *d = devs->child;
     while (d) {
         cJSON *next = d->next;
-        if (ha_is_device(d)) cJSON_Delete(cJSON_DetachItemViaPointer(devs, d));
+        if (ha_is_typed(d)) {
+            cJSON *x = cJSON_DetachItemViaPointer(devs, d);
+            if (take && ha_is_device(x)) cJSON_AddItemToArray(ha_in, x);
+            else cJSON_Delete(x);
+        }
         d = next;
     }
     /* a device of the file may not take the name or the id of a stored one (12.2), nor an id
      * that once named one (haRetiredIds). The file's device is not renumbered: its activities,
-     * key maps and the automations outside the Hub name it by that id. */
+     * key maps and the automations outside the Hub name it by that id. Every such id is named. */
+    char by_id[HA_ERR_MAX] = "", by_retired[HA_ERR_MAX] = "", by_name[HA_ERR_MAX] = "";
     cJSON_ArrayForEach(d, devs) {
         char id[32];
         id_of_value(cJSON_GetObjectItemCaseSensitive(d, "id"), id, sizeof(id));
         const char *name = str_of(d, "name");
         const cJSON *with = name ? ha_name_clash(stored_root, name, NULL) : NULL;
-        int by_id = 0;
-        if (!with && id[0] && (with = ha_find_device((cJSON *)stored_root, id)) != NULL) by_id = 1;
         if (with) {
-            char wid[32];
-            id_of_value(cJSON_GetObjectItemCaseSensitive(with, "id"), wid, sizeof(wid));
-            if (err && err_len) {
-                if (by_id)
-                    snprintf(err, err_len, "device \"%s\" of the file has id %s, the id of Home Assistant device "
-                             "\"%s\": give it another id in the file, or remove that device from the export in Home "
-                             "Assistant first", name ? name : "", id, str_of(with, "name") ? str_of(with, "name") : "");
-                else
-                    snprintf(err, err_len, "device \"%s\" of the file has the name of Home Assistant device %s: "
-                             "rename it in the file, or rename that device first", name ? name : "", wid);
-            }
-            return 400;
-        }
-        if (id[0] && ha_id_retired(retired, id)) {
-            if (err && err_len)
-                snprintf(err, err_len, "device \"%s\" of the file has id %s, which named a Home Assistant device: "
-                         "give it another id in the file", name ? name : "", id);
-            return 400;
+            ids_add(by_name, sizeof(by_name), id[0] ? id : "?");
+        } else if (id[0] && ha_find_device((cJSON *)stored_root, id)) {
+            ids_add(by_id, sizeof(by_id), id);
+        } else if (id[0] && ha_id_retired(retired, id)) {
+            ids_add(by_retired, sizeof(by_retired), id);
         }
     }
+    if (by_id[0] || by_retired[0] || by_name[0]) {
+        if (err && err_len) {
+            snprintf(err, err_len, "devices of the file %s%s%s%s%s%s%s%s: give them other ids or names in the file%s",
+                     by_id[0] ? "with ids of Home Assistant devices: " : "", by_id,
+                     by_id[0] && (by_retired[0] || by_name[0]) ? "; " : "",
+                     by_retired[0] ? "with ids that named Home Assistant devices: " : "", by_retired,
+                     by_retired[0] && by_name[0] ? "; " : "",
+                     by_name[0] ? "with names of Home Assistant devices: " : "", by_name,
+                     by_retired[0] && stored_ha == 0 ? " (a forget that keeps no Home Assistant device frees "
+                                                         "those ids)" : "");
+        }
+        cJSON_Delete(ha_in);
+        return 400;
+    }
+    if (take) {
+        int rc = import_take(devs, ha_in, taken_max, err, err_len);
+        cJSON_Delete(ha_in);
+        return rc;
+    }
+    cJSON_Delete(ha_in);
     /* the stored ones stay, after every other device */
     const cJSON *s;
     cJSON_ArrayForEach(s, cJSON_GetObjectItemCaseSensitive(stored_root, "devices")) {
