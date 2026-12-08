@@ -51,6 +51,43 @@ static bool g_remote_btn_repeats = false; /* the remote repeats the key down: it
  * reconnection with the stored bond the listener is the only one. */
 static bool g_remote_hids_connected = false;
 
+/* A keyboard report's key (HID Keyboard/Keypad page) by the hub's button name */
+static const char *keyboard_key_name(uint8_t k) {
+    switch (k) {
+        case 0x52: return "up";
+        case 0x51: return "down";
+        case 0x50: return "left";
+        case 0x4F: return "right";
+        case 0x28: return "select";
+        case 0x29: return "back";
+        case 0x4A: return "home";
+        case 0x80: return "vol_up";
+        case 0x81: return "vol_down";
+        case 0x1E: return "1"; case 0x1F: return "2"; case 0x20: return "3";
+        case 0x21: return "4"; case 0x22: return "5"; case 0x23: return "6";
+        case 0x24: return "7"; case 0x25: return "8"; case 0x26: return "9";
+        case 0x27: return "0";
+        /* the BuzzTV BT-350's keys, F1 to F14 by its labels, and its PG keys */
+        case 0x3A: return "faves";    /* F1 */
+        case 0x3B: return "category"; /* F2 */
+        case 0x3C: return "server";   /* F3 */
+        case 0x3D: return "vod";      /* F4 */
+        case 0x3E: return "series";   /* F5, TV SERIES */
+        case 0x3F: return "pvr";      /* F6 */
+        case 0x40: return "info";     /* F7 */
+        case 0x41: return "recall";   /* F8, the circled arrow between VOL and CH */
+        case 0x42: return "tv";       /* F9, LIVE TV: the Homatics BIG's LIVE TV key is "tv" too */
+        case 0x43: return "guide";    /* F10 */
+        case 0x44: return "red";      /* F11 */
+        case 0x45: return "green";    /* F12 */
+        case 0x68: return "yellow";   /* F13 */
+        case 0x69: return "blue";     /* F14 */
+        case 0x4B: return "page_up";
+        case 0x4E: return "page_down";
+        default: return NULL;
+    }
+}
+
 const char *parse_button(const uint8_t *data, uint16_t len) {
     if (len < 1) return NULL;
 
@@ -58,44 +95,15 @@ const char *parse_button(const uint8_t *data, uint16_t len) {
     if (data[0] == 0x01 && len >= 3) {
         uint8_t k = (len >= 4 && data[1] == 0) ? data[3] : data[2];
         if (k == 0x00) return NULL; // Release
-        switch (k) {
-            case 0x52: return "up";
-            case 0x51: return "down";
-            case 0x50: return "left";
-            case 0x4F: return "right";
-            case 0x28: return "select";
-            case 0x29: return "back";
-            case 0x4A: return "home";
-            case 0x80: return "vol_up";
-            case 0x81: return "vol_down";
-            case 0x1E: return "1"; case 0x1F: return "2"; case 0x20: return "3";
-            case 0x21: return "4"; case 0x22: return "5"; case 0x23: return "6";
-            case 0x24: return "7"; case 0x25: return "8"; case 0x26: return "9";
-            case 0x27: return "0";
-            default: return NULL;
-        }
+        return keyboard_key_name(k);
     }
 
     /* Raw keyboard report without Report ID [mod, res, k1, ...] (len == 8) */
     if (len == 8) {
         uint8_t k = (data[1] == 0 && data[3] != 0) ? data[3] : data[2];
         if (k != 0x00) {
-            switch (k) {
-                case 0x52: return "up";
-                case 0x51: return "down";
-                case 0x50: return "left";
-                case 0x4F: return "right";
-                case 0x28: return "select";
-                case 0x29: return "back";
-                case 0x4A: return "home";
-                case 0x80: return "vol_up";
-                case 0x81: return "vol_down";
-                case 0x1E: return "1"; case 0x1F: return "2"; case 0x20: return "3";
-                case 0x21: return "4"; case 0x22: return "5"; case 0x23: return "6";
-                case 0x24: return "7"; case 0x25: return "8"; case 0x26: return "9";
-                case 0x27: return "0";
-                default: break;
-            }
+            const char *name = keyboard_key_name(k);
+            if (name) return name;
         }
     }
 
@@ -141,6 +149,15 @@ const char *parse_button(const uint8_t *data, uint16_t len) {
         case 0x009F: return "settings"; /* the Homatics BIG's gear key */
         case 0x0187: return "tv";       /* the Homatics BIG's TV key */
         case 0x019C: return "profile";  /* the Homatics BIG's profile key */
+        /* the BuzzTV BT-350's: ≡ (Consumer Menu) is the House menu key, as the BIG's gear; the
+         * magnifier, and its media keys */
+        case 0x0040: return "settings";
+        case 0x021F: return "search";   /* AC Find (the mic is AC Search, "assistant") */
+        case 0x00B4: return "rewind";
+        case 0x00CD: return "play_pause";
+        case 0x00B3: return "fast_forward";
+        case 0x00B2: return "record";
+        case 0x00B7: return "stop";
         default: return NULL;
     }
 }

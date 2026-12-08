@@ -234,6 +234,43 @@ int main(void) {
         CHECK(got && strcmp(got, keys[i].name) == 0, "%02X%02X without the report ID is %s", keys[i].r[2], keys[i].r[1], keys[i].name);
     }
 
+    printf("-- the BuzzTV BT-350's keys, as it sent them (9-byte keyboard, 6-byte Consumer reports)\n");
+    static const struct { uint8_t kb; const char *name; } kb_keys[] = {
+        {0x3A, "faves"}, {0x3B, "category"}, {0x3C, "server"}, {0x3D, "vod"}, {0x3E, "series"},
+        {0x3F, "pvr"}, {0x40, "info"}, {0x41, "recall"}, {0x42, "tv"}, {0x43, "guide"},
+        {0x44, "red"}, {0x45, "green"}, {0x68, "yellow"}, {0x69, "blue"},
+        {0x4B, "page_up"}, {0x4E, "page_down"}, {0x1E, "1"},
+    };
+    for (size_t i = 0; i < sizeof(kb_keys) / sizeof(kb_keys[0]); i++) {
+        uint8_t r[9] = {0x01, 0x00, 0x00, kb_keys[i].kb, 0, 0, 0, 0, 0};
+        const char *got = parse_button(r, sizeof(r));
+        CHECK(got && strcmp(got, kb_keys[i].name) == 0, "keyboard %02X is %s (%s)", kb_keys[i].kb, kb_keys[i].name,
+              got ? got : "nothing");
+        /* the same key in a keyboard report without its ID */
+        got = parse_button(r + 1, 8);
+        CHECK(got && strcmp(got, kb_keys[i].name) == 0, "keyboard %02X without the report ID is %s", kb_keys[i].kb,
+              kb_keys[i].name);
+    }
+    static const struct { uint16_t cc; const char *name; } cc_keys[] = {
+        {0x0040, "settings"}, {0x021F, "search"}, {0x0221, "assistant"}, {0x00B4, "rewind"}, {0x00CD, "play_pause"},
+        {0x00B3, "fast_forward"}, {0x00B2, "record"}, {0x00B7, "stop"}, {0x00E2, "mute"},
+    };
+    for (size_t i = 0; i < sizeof(cc_keys) / sizeof(cc_keys[0]); i++) {
+        uint8_t r[6] = {0x02, (uint8_t)(cc_keys[i].cc & 0xFF), (uint8_t)(cc_keys[i].cc >> 8), 0, 0, 0};
+        const char *got = parse_button(r, sizeof(r));
+        CHECK(got && strcmp(got, cc_keys[i].name) == 0, "Consumer %04X is %s (%s)", cc_keys[i].cc, cc_keys[i].name,
+              got ? got : "nothing");
+    }
+    {
+        /* its air mouse (report 3: buttons, dx, dy, wheel) is neither a key nor a release */
+        const uint8_t mouse[5] = {0x03, 0x00, 0xFB, 0x07, 0x00};
+        CHECK(parse_button(mouse, sizeof(mouse)) == NULL && !is_remote_release_packet(mouse, sizeof(mouse)),
+              "an air mouse report is no key");
+        const uint8_t kb_rel[9] = {0x01, 0, 0, 0, 0, 0, 0, 0, 0}, cc_rel[6] = {0x02, 0, 0, 0, 0, 0};
+        CHECK(is_remote_release_packet(kb_rel, sizeof(kb_rel)) && is_remote_release_packet(cc_rel, sizeof(cc_rel)),
+              "its empty keyboard and Consumer reports are releases");
+    }
+
     CHECK(s_timer_double_adds == 0, "no timer was added while already in BTstack's list (%d)", s_timer_double_adds);
 
     shutdown(s_listen_fd, SHUT_RDWR);
