@@ -1,6 +1,6 @@
 # Harmony-NG roadmap
 
-Version 0.21 (2026-12-08). Status: proposal for review. It collects the
+Version 0.22 (2026-12-08). Status: proposal for review. It collects the
 work in progress on branches and the open design questions into phases with tasks, priorities
 and a status for each task.
 
@@ -107,7 +107,7 @@ the marketplace and run in an activity with power on, input and navigation.
 
 | Id | Task | Pri | Size | Status |
 |---|---|---|---|---|
-| 1.1 | Plugin manager, marketplace, plugin devices in the device editor, documentation | P0 | L | done (#243, #253); extended by #292, #293; on-demand plugins #411 open |
+| 1.1 | Plugin manager, marketplace, plugin devices in the device editor, documentation | P0 | L | done (#243, #253); extended by #292, #293; on-demand plugins #411 open; optional commands in the manifest #422 open |
 | 1.2 | Reference plugins: Roku (ECP), PlayStation wake, Android TV | P0 | M | done (#243; plugins in `iranl/harmony-ng-plugins`) |
 | 1.3 | Plugin packages verified before install (checksum from the repository index; signature for the official repository) and installed with a flash-space check | P0 | M | in progress (#243, #253: SHA-256 required for every install except dev, free-space check, swap only when complete; signed `repository.json` open) |
 | 1.4 | Optional reply datagram: a plugin can confirm or refuse a command (request id, ok, reason) | P1 | S | open |
@@ -158,8 +158,8 @@ Design: `docs/ACTIVITY_FSM_DESIGN.md` (proposal, open to revision).
 | 3.1 | Agree the design: step contract, device state model, configuration fields, capability flag (a design proposal can be submitted as a separate PR) | P1 | S | in progress (proposal `docs/ACTIVITY_FSM_DESIGN.md`) |
 | 3.2 | The machine in the orchestrator, one step at a time, old configurations unchanged | P1 | L | open |
 | 3.3 | Bluetooth acknowledgements: request ids, replies and pushed link events from `hub_btstack` | P1 | M | open |
-| 3.4 | Device state module with the sources Bluetooth link and network probe | P1 | M | open (formats proposed in `docs/API.md` section 13, #420 open) |
-| 3.5 | Reported state: one report format for outside reporters, with its rules (never invented, stale after silence, RAM only, rate limited) | P1 | M | open (report format and rules proposed in `docs/API.md` section 13, #420 open) |
+| 3.4 | Device state module with the sources Bluetooth link and network probe | P1 | M | in progress (formats in `docs/API.md` section 13, #420; the module open) |
+| 3.5 | Reported state: one report format for outside reporters, with its rules (never invented, stale after silence, RAM only, rate limited) | P1 | M | in progress (report format and rules in `docs/API.md` section 13, #420; the code open) |
 | 3.6 | Verified steps and skipping: wait for a state instead of a delay; leave out a power or input command that is already satisfied | P1 | M | open |
 | 3.7 | `device_command` and `device_state` events on WebSocket and MQTT: `device_command` covers every command the Hub sends, whatever started it (remote key, web UI, `/api/ir-send`, MQTT, activity step), and names that source; the `button` event stays for physical keys | P1 | S | open |
 | 3.8 | Repair: list of single fixes for the running activity with state hints, "resend what is needed" | P1 | M | open (today's Help resends the whole start sequence, #30; single fixes with state hints open) |
@@ -186,7 +186,7 @@ plan and the split of the work are in discussion #351. Step 1 is 4.4 and 4.5, st
 | 4.1 | The integration reports chosen entities as device state (needs 3.5) | P1 | M | open (step 3 of #351, after 3.5) |
 | 4.2 | The integration exposes `device_command` as events, so any key or step can start an automation (needs 3.7) | P1 | S | open |
 | 4.3 | Design: Home Assistant devices as Hub devices. Commands travel as events on the connection the integration already holds, with a reply; no token on the Hub | P1 | S | done (#380: `API.md` section 12; discussion #351) |
-| 4.4 | Hub device type for Home Assistant devices: commands, power and inputs supplied by the integration, command sets that only grow | P1 | L | in progress (aurelmarius, step 1 of #351: bridge and catalog, the `ha` transport, legacy web UI; device limit 32 to 96) |
+| 4.4 | Hub device type for Home Assistant devices: commands, power and inputs supplied by the integration, command sets that only grow | P1 | L | in progress (aurelmarius, step 1 of #351: bridge and catalog, Home Assistant devices on the Hub and device limit 32 to 96 #423 open; the `ha` transport and legacy web UI open) |
 | 4.5 | Integration side: pick devices or single entities, command profiles per kind of entity (lights, switches, covers, fans, scenes, scripts, media players), state back | P1 | L | in progress (alexdelprete, in the integration's repository: export options, catalog builder and `ha_command` handler merged, ha-harmony-ng #84; state back open) |
 | 4.6 | Home control keys of the Elite (the four keys and the rocker) mapped to Home Assistant devices, with their state on the remote's screen | P1 | M | open (#17); step 2 of #351 (aurelmarius): RF protocol docs first, remote device limit 16 to 32 (#421 open), a capability bit |
 | 4.7 | Integration: Hub devices mirrored into Home Assistant per device. Child device with a `remote` entity and command buttons, opt-in; power switch and input select per device with state (needs 3.5) | P2 | M | in progress (child device with a `remote` entity, ha-harmony-ng #8; command buttons, disabled by default, ha-harmony-ng #16; power switch and input select open, they need the device state of 3.5) |
@@ -315,3 +315,4 @@ state.
 | 0.19 | 2026-12-07 | Open pull request recorded: 6.15 development builds over the air for the 64-bit time platform, the build pipeline part of #367 (#417); no status changed |
 | 0.20 | 2026-12-08 | 5.2 records the Hub WebSocket client and live store merged (#374); 5.2 stays in progress |
 | 0.21 | 2026-12-08 | Open pull requests recorded: 2.11 in progress (Favorites page per activity, #421); #421 also recorded in 4.6 (remote device limit 16 to 32) and 6.15 (stock assets and boot support on the screen remotes' Linux 6.18); 3.4 and 3.5 record the proposed device state formats (#420) and stay open |
+| 0.22 | 2026-12-08 | 3.4 and 3.5 in progress: the device state formats merged (#420), the code open; open pull requests recorded: 4.4 the bridge, catalog and Home Assistant devices on the Hub (#423), 1.1 optional commands in plugin manifests (#422) |
