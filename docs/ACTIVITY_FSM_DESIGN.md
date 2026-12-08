@@ -10,7 +10,8 @@ discussion #351) use the step contract of section 4 and the rules of 7.
 
 Changes in 0.5: the formats of 5.1 and 5.2 are fixed in `docs/API.md` section 13 (MQTT topics
 `<base>/device_state/report` and `<base>/device_state`; a device's `stateSource` names its only
-reporter; a report with another `session` is a restart of the reporter).
+reporter; `session` is a number that grows at each start of the reporter, and a lower one is
+refused).
 
 Changes in 0.4: state reports always name a Hub device (5.1): a Home Assistant entity exported
 to the Hub becomes a Hub device of its own (discussion #351), so the catalog key case is gone;
@@ -147,7 +148,7 @@ A Home Assistant entity exported to the Hub is a Hub device of its own (roadmap 
 every entry names a Hub device:
 
 ```json
-{"reporter": "ha", "session": "5f1c", "seq": 17,
+{"reporter": "ha", "session": 1764769912000, "seq": 17,
  "states": [
    {"device": "3", "available": true, "power": "on", "input": "HDMI 2",
     "volume": 0.35, "muted": false, "playing": "playing", "app": "Netflix"},
@@ -192,8 +193,8 @@ from, and the integration reports state by Hub device.
    The Hub accepts at most one report per second per reporter, a bounded number of devices and
    a bounded body, and answers the rest with a retry hint.
 6. **Ordered.** Within a `session`, a report with a `seq` not higher than the last accepted one
-   is dropped. A report with another `session` is a restart of the reporter and starts a new
-   count.
+   is dropped. A higher `session` is a restart of the reporter and starts a new count; a lower
+   one (a late report from an earlier run) is dropped.
 7. **One reporter per device.** The device's `stateSource` names the only reporter it takes;
    reports from any other reporter are refused.
 8. **Display fields do not drive the machine.** Volume, mute, playing and app are for the UIs.

@@ -4409,6 +4409,9 @@ The Hub closes a host's link after its power-off step and does not connect to ho
 activity runs. So after "everything off" a `bt_link` device is `unknown`, not `off`, until the
 next activity opens its link: `bt_link` tells which devices came on, not which went off.
 
+For `bt_link`, `age` (13.5) counts from the last link event, so a host that has been on for hours
+shows a large `age`: here it is not a measure of freshness. The link itself is live.
+
 ### 13.3 Network probe (`probe`)
 
 The device configuration carries the target:
@@ -4428,8 +4431,12 @@ with `probe` and no target is refused (`400`).
   taken: for a device that answers on HTTPS only, probe its port with TCP.
 - One success gives `power` `on`; two failures in a row give `power` `off`. `available` is true
   once a probe ended either way.
-- Every 10 s, each probe with a 2 s timeout, all from one worker thread: a slow device delays the
-  next probe, never a key or a step. At most 32 devices can have a probe.
+- Every 10 s the worker thread starts every probe at once (non-blocking connections, one
+  `select`), each with a 2 s timeout, so a round takes at most 2 s however many devices are off:
+  a host that is off usually answers nothing, and each of its probes runs to the timeout. One
+  thread for all probes; the key path and the steps never wait for it.
+- At most 32 devices can have a probe. A save that would make a 33rd is refused (`400`, `"error":
+  "at most 32 devices can have a probe"`).
 - The target is checked at save as `netHost` is (3.9): an address on the Hub itself is refused.
 - A probe cannot tell a device that is off from one that left the network, and a device that
   answers in network standby reads as `on`. Choose a port that only answers while the device is
@@ -4440,7 +4447,7 @@ with `probe` and no target is refused (`400`).
 A reporter sends the state of every device it reports in one object:
 
 ```json
-{"reporter": "ha", "session": "5f1c", "seq": 17,
+{"reporter": "ha", "session": 1764769912000, "seq": 17,
  "states": [
    {"device": "3", "available": true, "power": "on", "input": "HDMI 2",
     "volume": 0.35, "muted": false, "playing": "playing", "app": "Netflix"},
@@ -4451,13 +4458,13 @@ A reporter sends the state of every device it reports in one object:
 | Field | Values |
 |---|---|
 | `reporter` | `ha`, or the plugin id for a plugin |
-| `session` | any string up to 32 characters, new each time the reporter starts |
-| `seq` | integer, higher in each report of a session |
+| `session` | integer from 0 to 2^53 - 1, higher each time the reporter starts (its start time in milliseconds since 1970 does) |
+| `seq` | integer from 0 to 2^53 - 1, higher in each report of a session |
 | `states[].device` | Hub device id |
 | `available` | bool: the reporter can see the device |
 | `power` | `on`, `off` or `unknown` |
 | `input` | up to 63 bytes, or null: an input name of the device as configured on the Hub; for a `HomeAssistant` device, one of the `options` of its `select` command whose `stateField` is `input` (12.2) |
-| `volume`, `muted`, `playing`, `app` | 0 to 1, bool, `playing` / `paused` / `idle`, string up to 32 characters; each may be null or left out |
+| `volume`, `muted`, `playing`, `app` | 0 to 1, bool, `playing` / `paused` / `idle`, string up to 32 bytes; each may be null or left out |
 | `level` | 0 to 1 (brightness, position or speed); may be null or left out |
 
 Ways in, all with the same object:
@@ -4477,8 +4484,12 @@ an MQTT packet; a reporter with more uses `POST /api/device-state`.
 
 `"reporter": "ha"` has one sender. While a Home Assistant instance is stored (12.1), reports with
 it are taken from the bridge's connection only; from any other client the whole report is
-refused (`409`, `"error": "reporter ha is the Home Assistant bridge"`). Without a stored instance
-any admin client may report as `ha`. A plugin reports only through the plugin protocol.
+refused (`403`, `"error": "reporter ha is the Home Assistant bridge"`): the sender is an admin,
+but not this reporter. Without a stored instance any admin client may report as `ha`.
+
+A plugin reports only through the plugin protocol: on the three ways in above, `reporter` must be
+`ha`, and any other value refuses the whole report (`400`, `"error": "plugins report through the
+plugin protocol"`). `ha` is reserved: no plugin can have it as its id.
 
 `"states": []` is a valid report: every device that reporter reported before goes to `unknown`,
 and the report counts for `seq` and the 90 s rule like any other.
@@ -4490,11 +4501,17 @@ is out of range; the other entries are applied.
 
 The whole report is refused when:
 
-- `400`: it is not valid JSON, `reporter`, `session` or `seq` is missing, or `states` has more
-  entries than the Hub's device limit (32 today; 96 with section 12);
-- `409` `{"ok": false, "error": "seq not newer", "last_seq": 17}`: the same `session` with a `seq`
-  not higher than the last one accepted. The Hub keeps the last session per reporter: a report
-  with another `session` is taken as a restart of the reporter and starts a new count;
+- `400`: it is not valid JSON, `reporter`, `session` or `seq` is missing or out of range,
+  `reporter` is not `ha` (above), `states` names a device twice, or `states` has more entries
+  than the Hub's device limit (32 today; 96 with section 12);
+- `403`: `reporter` is `ha` and the sender is not the bridge (above);
+- `409`: a report out of order. `{"ok": false, "error": "seq not newer", "last_seq": 17}`: the
+  same `session` with a `seq` not higher than the last one accepted.
+  `{"ok": false, "error": "session older", "last_session": 1764769912000}`: a lower `session`
+  than the last one accepted, such as a late report from the reporter's previous run. A higher
+  `session` is a restart of the reporter and starts a new count of `seq`. When the reporter's
+  devices go to `unknown` after 90 s of silence (rule 3), the Hub forgets its session too, so a
+  reporter whose clock went back can start again;
 - `429` `{"ok": false, "error": "too many reports", "retry_after": 1}`: more than one report per
   second from that reporter.
 
@@ -4558,16 +4575,26 @@ null means not known.
 ```
 
 It is sent when any field of an entry other than `age` changes, at most once per second per
-device (changes in between are merged into the next event). The snapshot (10.14) has
-`device_state` with every entry, and MQTT publishes the full list, retained, on
-`<base>/device_state` after every change, and with the other retained topics at every connect
-and `sync`. A Hub that restarts publishes every entry as it is then (`unknown` for reported
-devices), which replaces the old retained copy.
+device (changes in between are merged into the next event). A device that leaves the list (it is
+deleted, or its `stateSource` becomes `assumed`) is sent once as `{"device": "3", "removed": true}`,
+so a client that builds its view from events drops it.
+
+The snapshot (10.14) has `device_state` with every entry. MQTT publishes the full list, retained,
+on `<base>/device_state`, rebuilt from the Hub's list each time (never the last partial event):
+
+```json
+{"type": "device_state_list", "ts": 1764770004, "devices": [ ...every entry, as in GET... ]}
+```
+
+It is published at most once per second (changes in between are merged), at every connect and
+`sync`, and after a Hub restart with every entry as it is then (`unknown` for reported devices),
+which replaces the old retained copy. A device that left the list is simply not in it.
 
 ### 13.6 Sections to change when this is implemented
 
 This section adds nothing to the others yet. The code that implements it also changes: 1.2 and
 10.14 (the capability, the snapshot field), 3.1 and 3.2 (`stateSource`, `stateProbe` and their
 checks), 3.10 (a combined device's source), 8.1 (the two topics), 10 (the `device_state` action
-and event), 11.5 (the two routes), 12.5 (the 12.5 bullet that says the capability does not exist
-yet), and `docs/PLUGINS.md` once the plugin state datagram exists.
+and event), 11.5 (the two routes, and the WebSocket bullet: the `device_state` action is admin
+only), 12.5 (the 12.5 bullet that says the capability does not exist yet), and `docs/PLUGINS.md`
+(the reserved id `ha` now; the plugin state datagram once it exists).
