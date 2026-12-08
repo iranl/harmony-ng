@@ -1,6 +1,6 @@
 # Harmony-NG roadmap
 
-Version 0.22 (2026-12-08). Status: proposal for review. It collects the
+Version 0.23 (2026-12-09). Status: proposal for review. It collects the
 work in progress on branches and the open design questions into phases with tasks, priorities
 and a status for each task.
 
@@ -250,7 +250,7 @@ version.
 | 6.12 | Free flash on the Hub: one copy of the SSH server, stock resources that can be emptied | P1 | S | done (#239, #246, #254, #255, #258, #264) |
 | 6.13 | RF protocol version exchanged between Hub and remote, so mixed versions are detected | P2 | M | open (deferred in #220) |
 | 6.14 | Allow OTA using dev/beta builds, OTA from PRs: an update channel besides the releases, so a Hub and its remotes can take a development or beta build, or the build of a pull request, for testing | P2 | M | done (beta channel #305, development builds #329, keys and Environment #405; nightly builds published on `ota-dev`); not yet installed on a Hub |
-| 6.15 | Linux 6.18 system for the Hub and the screen remotes: kernel, root file system, install and roll back tools | P1 | L | in progress (Hub: base of v4.0.0, #308, #309, #310, #332, #335, #344, #345, #363, #390, #393, #396; screen remotes: experimental, installed by hand, #365; toolchain upgrade #367 open, its transition release #416 open, its development builds over the air #417 open; stock assets and boot support on the screen remotes' 6.18 #421 open; RF startup fix #410 merged; #365, #390, #393, #396, #410 not yet tested on hardware) |
+| 6.15 | Linux 6.18 system for the Hub and the screen remotes: kernel, root file system, install and roll back tools | P1 | L | in progress (Hub: base of v4.0.0, #308, #309, #310, #332, #335, #344, #345, #363, #390, #393, #396; screen remotes: experimental, installed by hand, #365; toolchain upgrade #367 open, its transition release #416 open, its development builds over the air #417 merged; stock assets and boot support on the screen remotes' 6.18 #421 open; RF startup fix #410 merged; #365, #390, #393, #396, #410 not yet tested on hardware) |
 | 6.16 | Harmony Pro 2400 support: LAN rooting, Linux 6.18, install guide | P2 | M | done (LAN rooting, Linux 6.18 and install guide #397; Ethernet bridge in BusyBox #357); #397 not yet tested on hardware |
 
 ## Dependencies
@@ -316,3 +316,4 @@ state.
 | 0.20 | 2026-12-08 | 5.2 records the Hub WebSocket client and live store merged (#374); 5.2 stays in progress |
 | 0.21 | 2026-12-08 | Open pull requests recorded: 2.11 in progress (Favorites page per activity, #421); #421 also recorded in 4.6 (remote device limit 16 to 32) and 6.15 (stock assets and boot support on the screen remotes' Linux 6.18); 3.4 and 3.5 record the proposed device state formats (#420) and stay open |
 | 0.22 | 2026-12-08 | 3.4 and 3.5 in progress: the device state formats merged (#420), the code open; open pull requests recorded: 4.4 the bridge, catalog and Home Assistant devices on the Hub (#423), 1.1 optional commands in plugin manifests (#422) |
+| 0.23 | 2026-12-09 | 6.15 records the development builds over the air for the 64-bit time platform merged (#417); 6.15 stays in progress |
