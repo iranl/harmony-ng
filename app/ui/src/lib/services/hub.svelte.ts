@@ -98,6 +98,7 @@ export class HubStore {
   private disposed = false;
   private resyncPending = false;
   private started = false;
+  private hubAdopted = false;
   private rejectedFor: { baseUrl: string; token: string | null } | null = null;
   private readonly unsubscribeToken: (() => void) | undefined;
   private graceTimer: ReturnType<typeof setTimeout> | null = null;
@@ -156,15 +157,28 @@ export class HubStore {
     return ws;
   }
 
+  /**
+   * The first of start() or retry() adopts the selected Hub as is: the first connection is not a
+   * switch and keeps config fresh. A later base URL change is a switch.
+   */
+  private adoptHubOnce(): void {
+    if (this.hubAdopted) return;
+    this.hubAdopted = true;
+    this.hubBaseUrl = this.http.baseUrl;
+  }
+
   /** Opens the socket and arms the 2 s "connecting" indicator. Call once from the app shell. */
   start(): void {
     if (this.disposed) return;
-    if (!this.started) this.hubBaseUrl = this.http.baseUrl;
+    this.adoptHubOnce();
     this.started = true;
     if (this.connection === 'unauthorized' || this.http.baseUrl !== this.hubBaseUrl) {
       this.retry();
       return;
     }
+    // Already open on this Hub (a second start(), or start() after retry()): nothing to reopen,
+    // and re-arming the indicator would show the amber dot over a live socket.
+    if (this.socketState === 'open') return;
     this.beginConnecting();
     this.ws.connect();
   }
@@ -181,7 +195,8 @@ export class HubStore {
   /** The Retry action of the unreachable banner. */
   retry(): void {
     if (this.disposed) return;
-    if (this.http.baseUrl !== this.hubBaseUrl) this.resetHub();
+    if (!this.hubAdopted) this.adoptHubOnce();
+    else if (this.http.baseUrl !== this.hubBaseUrl) this.resetHub();
     if (
       this.connection === 'unauthorized' &&
       this.http.baseUrl === this.rejectedFor?.baseUrl &&

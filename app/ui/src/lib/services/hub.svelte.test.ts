@@ -1004,6 +1004,7 @@ describe('fifth review regressions', () => {
     expect(store.resyncCount).toBe(0);
     store.start();
     expect(FakeWebSocket.instances).toHaveLength(1);
+    expect(store.connection).toBe('connected');
     http.setBaseUrl('http://hub-b:8089');
     store.start();
     expect(FakeWebSocket.instances[1].url).toBe('ws://hub-b:8089/ws');
@@ -1094,6 +1095,70 @@ describe('fifth review regressions', () => {
         kind === 'changed' ? 'token-b' : kind === 'null' ? null : 'token-a',
       );
       expect(http.checkHealth).toHaveBeenCalledTimes(1);
+    },
+  );
+});
+
+describe('sixth review regressions', () => {
+  function client(baseUrl = ''): HubHttpClient {
+    const http = new HubHttpClient({ baseUrl });
+    vi.spyOn(http, 'checkHealth').mockResolvedValue(true);
+    return http;
+  }
+
+  it('treats a Hub change after a retry() before start() as a switch', () => {
+    const http = client('http://hub-a:8089');
+    const { store } = createStore({ http, webSocketUrl: undefined });
+    store.retry();
+    const first = FakeWebSocket.instances[0];
+    expect(first.url).toBe('ws://hub-a:8089/ws');
+    first.open();
+    first.message(snapshotFixture);
+    expect(store.staleFiles).toEqual([]);
+
+    http.setBaseUrl('http://hub-b:8089');
+    store.start();
+
+    expect(FakeWebSocket.instances).toHaveLength(2);
+    expect(FakeWebSocket.instances[1].url).toBe('ws://hub-b:8089/ws');
+    expect(store.snapshot).toBeNull();
+    expect(store.lastSeq).toBeNull();
+    expect(store.staleFiles).toEqual(['devices', 'activities', 'settings', 'remote_map']);
+    first.message({ ...snapshotFixture, seq: 99 });
+    expect(store.lastSeq).toBeNull();
+    FakeWebSocket.instances[1].open();
+    FakeWebSocket.instances[1].message({ ...snapshotFixture, seq: 100 });
+    expect(store.resyncCount).toBe(0);
+  });
+
+  it('adopts the Hub on a retry() before start() without invalidating config', () => {
+    const http = client();
+    const { store } = createStore({ http, webSocketUrl: undefined });
+    http.setBaseUrl('http://hub-a:8089');
+    store.retry();
+    store.start();
+    expect(FakeWebSocket.instances).toHaveLength(1);
+    FakeWebSocket.instances[0].open();
+    FakeWebSocket.instances[0].message(snapshotFixture);
+    expect(store.staleFiles).toEqual([]);
+  });
+
+  it.each(['start', 'retry'] as const)(
+    'stays connected without the amber dot when start() follows %s() on an open socket',
+    async (first) => {
+      vi.useFakeTimers();
+      const { store } = createStore();
+      store[first]();
+      FakeWebSocket.instances[0].open();
+      FakeWebSocket.instances[0].message(snapshotFixture);
+      expect(store.connection).toBe('connected');
+
+      store.start();
+      await vi.advanceTimersByTimeAsync(5000);
+
+      expect(FakeWebSocket.instances).toHaveLength(1);
+      expect(store.connection).toBe('connected');
+      expect(store.connectingVisible).toBe(false);
     },
   );
 });

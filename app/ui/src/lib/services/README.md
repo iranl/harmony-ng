@@ -60,8 +60,9 @@ getHub({ http, socketFactory: nativeSocketFactory });
 
 The native adapters in this example are supplied by the future Tauri integration. Supplying
 options after the singleton exists throws instead of silently ignoring them; dispose it first
-when replacing adapters. The first `start()` adopts the currently selected Hub without marking
-config files stale. For an already-started store using `HubHttpClient`, switch Hubs in this order,
+when replacing adapters. The first of `start()` or `retry()` adopts the currently selected Hub
+without marking config files stale; a later base URL change is a switch. Calling `start()` again
+on an open socket keeps it as it is. For an already-started store using `HubHttpClient`, switch Hubs in this order,
 without awaiting between calls (including when the new token is `null` or unchanged):
 
 ```ts
