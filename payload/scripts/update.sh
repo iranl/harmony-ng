@@ -1296,6 +1296,33 @@ stage_recover() {
   fi
 }
 
+# stage_drop: removes every stage (stage, stage.new, stage.old). A crossing's stage records the
+# version of the programs that run and their development build mark (platform_guard): a failed
+# update that drops a pending crossing with it (its root file system goes too) leaves those
+# programs, so their record is put back first, as rc.sh does for a refused root file system.
+# From stage.old or stage (a committed stage carries the pending one's record). Not from
+# stage.new alone: no install of this apply wrote the versions yet. Not from a stage an update of
+# the running platform superseded (the programs in place are then that update's).
+stage_drop() {
+  for _sd in "$STAGE_DIR.old" "$STAGE_DIR"; do
+    [ -f "$_sd/prev_version" ] && [ ! -e "$_sd/superseded" ] || continue
+    _sv=$(cat "$_sd/prev_version" 2>/dev/null)
+    [ -n "$_sv" ] || continue
+    for _sf in VERSION remote_ui.version; do
+      { echo "$_sv" > /data/harmony/$_sf.new && mv -f /data/harmony/$_sf.new /data/harmony/$_sf; } 2>/dev/null
+    done
+    [ -f /etc/harmony_version ] && { echo "$_sv" > /etc/harmony_version; } 2>/dev/null
+    if [ -f "$_sd/prev_installed_build" ]; then
+      cp "$_sd/prev_installed_build" /data/harmony/installed_build.new 2>/dev/null &&
+        mv -f /data/harmony/installed_build.new /data/harmony/installed_build
+    else
+      rm -f /data/harmony/installed_build 2>/dev/null
+    fi
+    break
+  done
+  rm -rf "$STAGE_DIR" "$STAGE_DIR.new" "$STAGE_DIR.old" 2>/dev/null
+}
+
 # The rule a crossing relies on: install_bundle installs the scripts (init.sh, update.sh,
 # network_manager.sh, safe_reboot.sh, rcS.local), the CA bundle, the web UI and the icons in place
 # also for a crossing, and only the programs and libraries are staged. A crossing that fails (the
@@ -1359,7 +1386,7 @@ kernel6_killed() {
   done
   { echo > /tmp/harmony_kernel_incomplete; } 2>/dev/null
   rm -f /tmp/harmony_kernel_step /cache/kernel6/rootfs.sqfs 2>/dev/null
-  rm -rf "$STAGE_DIR" "$STAGE_DIR.new" "$STAGE_DIR.old" 2>/dev/null
+  stage_drop
   echo "[-] The update was stopped during the kernel write: the kernel partition may be incomplete. Do not restart the Hub; run the update again, or the install tool from a PC (tools/install_kernel6.py)."
   rm -f /tmp/harmony_stop 2>/dev/null
   [ -x /data/harmony/init.sh ] && /data/harmony/init.sh restart >/dev/null 2>&1 </dev/null &
@@ -1371,16 +1398,29 @@ apply_kernel6() {
   # an earlier run left the kernel partition incomplete (before this run sets the mark itself)
   K6_WAS_INCOMPLETE=0
   [ -e /tmp/harmony_kernel_incomplete ] && K6_WAS_INCOMPLETE=1
+  # A crossing: the retry mark of its version before its stage moves. A kill or power cut after
+  # stage_commit leaves its programs on the pending root, or none of it: the next check offers
+  # this version again (a written kernel or the version record removes the mark).
+  if [ -n "$STAGE" ]; then
+    [ "$(cat /data/harmony/kernel_retry 2>/dev/null)" = "$NEW_VER" ] ||
+      { echo "$NEW_VER" > /data/harmony/kernel_retry; } 2>/dev/null
+  fi
+  # An update of the running platform over a pending crossing: that crossing's record no longer
+  # names the programs in place (installed by this update), so neither stage_drop nor rc.sh puts
+  # it back when the stage is dropped
+  if [ -z "$STAGE" ] && [ -d "$STAGE_DIR" ]; then
+    { echo > "$STAGE_DIR/superseded"; } 2>/dev/null
+  fi
   # a crossing: its stage first, then its root (stage_commit above)
   if [ -n "$STAGE" ] && ! stage_commit; then
     rm -f /cache/kernel6/rootfs.sqfs.new /cache/kernel6/rootfs.sqfs
-    rm -rf "$STAGE_DIR" "$STAGE_DIR.new" "$STAGE_DIR.old" 2>/dev/null
+    stage_drop
     kernel6_not_written "[-] The staged programs could not be put beside the root file system in /cache: the kernel was not written and the old system stays (the Hub can be restarted). Run the update again."
     return $?
   fi
   if ! mv -f /cache/kernel6/rootfs.sqfs.new /cache/kernel6/rootfs.sqfs; then
     rm -f /cache/kernel6/rootfs.sqfs.new /cache/kernel6/rootfs.sqfs
-    rm -rf "$STAGE_DIR" "$STAGE_DIR.new" "$STAGE_DIR.old" 2>/dev/null
+    stage_drop
     kernel6_not_written "[-] The root file system could not be staged in /cache: the kernel was not written and the old system stays (the Hub can be restarted). Run the update again."
     return $?
   fi
@@ -2056,6 +2096,10 @@ apply_locked() {
   # subshell, so that its EXIT trap and the kill -9 branch below record the same id
   if valid_update_run "$HARMONY_UPDATE_RUN"; then UPDATE_RUN=$HARMONY_UPDATE_RUN; else UPDATE_RUN=$(new_update_run); fi
   unset HARMONY_UPDATE_RUN
+  # A whole update.sh stopped inside stage_commit (killall update.sh: the parent has no trap, so
+  # the branch below never ran) left stage.old without a stage: it is the pending root's again,
+  # before platform_guard reads its record
+  stage_recover
   ( do_apply )
   _rc=$?
   # A kill -9 of the subshell skips its EXIT trap: the flag must not stay behind (a running update
@@ -2077,9 +2121,12 @@ apply_locked() {
     # programs staged for a crossing that did not reach stage_commit; a committed stage without
     # its root file system (apply_kernel6 removed it): nothing would ever move them. A pending
     # root keeps its own stage.
-    rm -rf "$STAGE_DIR.new" 2>/dev/null
     stage_recover
-    [ -e /cache/kernel6/rootfs.sqfs ] || rm -rf "$STAGE_DIR" 2>/dev/null
+    if [ -e /cache/kernel6/rootfs.sqfs ]; then
+      rm -rf "$STAGE_DIR.new" 2>/dev/null
+    else
+      stage_drop
+    fi
   fi
   rm -rf "$APPLY_LOCK" 2>/dev/null
   return $_rc

@@ -914,8 +914,15 @@ system. So programs, root file system and remote image change together, once, by
   and web UI must work with the transition release's programs). A root file system that does not
   boot (`rootfs.sqfs.failed`) leaves the old one: its `rc.sh` drops the stage and puts back the
   old version (`VERSION`, `remote_ui.version`, `/etc/harmony_version`, `installed_build`), so the
-  update is offered again. A rescue boot (data on a missing USB stick) leaves the stage for the
-  boot with the stick.
+  update is offered again. A failed update that drops a pending crossing (a newer crossing whose
+  stage, root rename or kernel write fails, or that is killed in the kernel write) puts back the
+  same record, from that crossing's stage. An update of the running platform over a pending
+  crossing marks that stage `superseded`: its programs replace the old ones in place, so neither
+  `update.sh` nor `rc.sh` puts the old record back when the stage goes. A crossing writes the
+  retry mark (`kernel_retry`) of its version before its stage moves, so a cut before the kernel is
+  written leaves that version offered again. A `stage.old` left by an `update.sh` stopped as a
+  whole is put back at the start of the next apply. A rescue boot (data on a missing USB stick)
+  leaves the stage for the boot with the stick.
 - **Remotes**: a `v4-time64` remote image needs the remote's Linux 6.18 system. The remote reports
   it in its version report (`RF_CAP_TIME64_KERNEL`, from the running kernel, docs/HARMONY_RF_PROTOCOL.md).
   The transition release's `hub_rf` never sends a `v4-time64` image.

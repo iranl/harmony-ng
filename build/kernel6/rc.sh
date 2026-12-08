@@ -118,6 +118,9 @@ if [ $ROOTFS = 1 ]; then
             fi
         else
             v=$(cat $S/prev_version 2>/dev/null)
+            # superseded: an update of the running platform replaced this pending crossing and
+            # installed its own programs in place (update.sh apply_kernel6): its record is stale
+            [ -e $S/superseded ] && v=""
             if [ -n "$v" ]; then
                 for f in VERSION remote_ui.version; do
                     echo "$v" > /data/harmony/$f.new && mv -f /data/harmony/$f.new /data/harmony/$f

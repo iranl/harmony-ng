@@ -103,8 +103,13 @@ class DeployHubKernelFreshnessCheck(unittest.TestCase):
             if cmd.startswith("cat /rom/etc/harmony/platform"):
                 if self.rom_ssh_fails:
                     return subprocess.CompletedProcess(cmd, 255, "", "ssh: connect to host hub.invalid: timed out")
-                # "|| echo v4": a root without the mark answers v4 with status 0
-                return subprocess.CompletedProcess(cmd, 0, (self.rom_platform or "v4") + "\n", "")
+                # as the Hub's shell answers: a root without the mark fails the cat (status 1),
+                # and only "|| echo v4" turns that into v4 with status 0
+                if self.rom_platform:
+                    return subprocess.CompletedProcess(cmd, 0, self.rom_platform + "\n", "")
+                if "|| echo v4" in cmd:
+                    return subprocess.CompletedProcess(cmd, 0, "v4\n", "")
+                return subprocess.CompletedProcess(cmd, 1, "", "")
             if cmd.startswith("pidof"):
                 return subprocess.CompletedProcess(cmd, 0, "101 102\n", "")
             return subprocess.CompletedProcess(cmd, 0, "", "")
@@ -254,6 +259,35 @@ class DeployHubKernelFreshnessCheck(unittest.TestCase):
         self.assertFalse(ok)
         self.assertIn("platform could not be read", out)
         self.assertFalse(any("init.sh" in c for c in self.ssh_cmds), self.ssh_cmds)
+
+    def test_root_without_a_mark_is_v4(self):
+        """Every v4 Hub: no /rom mark (cat fails), so the read must fall back to v4 in the shell"""
+        d = self.make_deployer(release="6.18.65-harmony")
+        ok, out = self.run_deploy(d)
+        self.assertEqual(ok, deploy_hub.DEPLOY_PLATFORM == "v4", out)
+        if deploy_hub.DEPLOY_PLATFORM == "v4":
+            self.assertNotIn("could not be read", out)
+
+    def test_root_platform_unreadable_dry_run_reports(self):
+        d = self.make_deployer(release="6.18.65-harmony", dry_run=True)
+        self.rom_ssh_fails = True
+        ok, out = self.run_deploy(d)
+        self.assertTrue(ok, out)
+        self.assertIn("[dry-run] The Hub's root file system platform could not be read", out)
+
+    def test_refusal_without_images_names_the_layouts_folder(self):
+        for bundle in (True, False):
+            with self.subTest(bundle=bundle):
+                d = self.make_deployer(release="6.18.65-harmony")
+                d.find_kernel_images = lambda: (None, None)
+                d.bundle_layout = bundle
+                d.script_dir = self.tmp_path / "bundle"
+                d.repo_root = self.tmp_path / "checkout"
+                self.rom_platform = "v4-time64"
+                ok, out = self.run_deploy(d)
+                self.assertFalse(ok)
+                want = (self.tmp_path / "bundle" / "kernel6") if bundle else (self.tmp_path / "checkout" / "build" / "output" / "kernel6")
+                self.assertIn(f"--files {want})", out)
 
     def test_refusal_names_the_images_found(self):
         d = self.make_deployer(release="6.18.65-harmony")

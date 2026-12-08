@@ -364,6 +364,130 @@ class ApplyCrossing(unittest.TestCase):
                     self.assertFalse(ib.exists(), "the refused crossing's development build mark stayed")
                 (self.root / "cache/kernel6/rootfs.sqfs").unlink(missing_ok=True)
 
+    MARK = "version=2.4.2.7\nchannel=pr:416\nsha=" + "a" * 40 + "\n"
+
+    def record(self) -> tuple:
+        ib = self.u.data / "installed_build"
+        rv = self.u.data / "remote_ui.version"
+        return (self.u.version(), rv.read_text().strip() if rv.exists() else None,
+                ib.read_text() if ib.exists() else None)
+
+    def pending_crossing(self) -> None:
+        """2.9.9 crossed from 2.4.2 (a development build mark), the Hub not restarted; 2.9.10 served"""
+        (self.u.data / "installed_build").write_text(self.MARK)
+        (self.u.data / "remote_ui.version").write_text(tua.OLD_VER + "\n")
+        self.assertEqual(self.apply().returncode, 0)
+        self.assertEqual(self.u.version(), tua.NEW_VER)
+        self.serve_platform("v4-time64", version="2.9.10")
+
+    def kill_in_kernel_write(self) -> None:
+        r = self.root
+        self.u.write(self.u.data / "bin/hub_util", (
+            "#!/bin/sh\n"
+            "case \"$1\" in\n"
+            "  ota-verify) [ $# -eq 3 ] && sed -n 's/.*\"version\": *\"\\([^\"]*\\)\".*/\\1/p' \"$2\"; exit 0 ;;\n"
+            f"  flash-image) while [ ! -s '{r}/tmp/harmony_kernel_step' ]; do /bin/sleep 0.01; done\n"
+            "    kill -9 $PPID; /bin/sleep 0.2; exit 1 ;;\n"
+            "esac\nexit 1\n"), 0o755)
+        self.u.write(r / "fakebin/sleep", "#!/bin/sh\nexec /bin/sleep 0.05\n", 0o755)
+
+    def test_failed_replacing_crossing_puts_the_record_back(self):
+        """A crossing pending, a newer one fails and drops it with its root file system: the
+        programs that run are 2.4.2 again, and so are VERSION, remote_ui.version and the mark"""
+        def mv_fails(target):
+            def spoil():
+                self.u.write(self.root / "fakebin/mv", (
+                    f'#!/bin/sh\ncase "$3" in */{target}) case "$2" in *.new) exit 1 ;; esac ;; esac\nexec /bin/mv "$@"\n'), 0o755)
+            return spoil
+        cases = (("stage_commit fails", mv_fails("stage")),
+                 ("root rename fails", mv_fails("rootfs.sqfs")),
+                 ("flash-image refuses twice", lambda: (self.root / "flash_rc3").write_text("")),
+                 ("killed in the kernel write", self.kill_in_kernel_write))
+        for name, spoil in cases:
+            with self.subTest(name):
+                self.tearDown()
+                self.setUp()
+                self.pending_crossing()
+                spoil()
+                a = self.apply()
+                self.assertNotEqual(a.returncode, 0, a.stdout)
+                self.assertFalse((self.root / "cache/kernel6/rootfs.sqfs").exists())
+                self.assertFalse(self.stage.exists())
+                self.assertEqual(self.record(), (tua.OLD_VER, tua.OLD_VER, self.MARK))
+                for f in ("fakebin/mv", "flash_rc3"):
+                    (self.root / f).unlink(missing_ok=True)
+                boot_rc(self.root)
+                self.assertEqual(self.record(), (tua.OLD_VER, tua.OLD_VER, self.MARK), "after the boot")
+
+    def test_failed_first_crossing_keeps_the_record(self):
+        """The same failure without a pending crossing: nothing was recorded, nothing changes"""
+        (self.u.data / "installed_build").write_text(self.MARK)
+        (self.u.data / "remote_ui.version").write_text(tua.OLD_VER + "\n")
+        (self.root / "flash_rc3").write_text("")
+        a = self.apply()
+        self.assertNotEqual(a.returncode, 0)
+        self.assertEqual(self.record(), (tua.OLD_VER, tua.OLD_VER, self.MARK))
+
+    def test_update_stopped_inside_stage_commit(self):
+        """update.sh stopped as a whole between its stage_commit renames (stage.old and stage.new,
+        no stage; the parent has no trap): the next apply finds the pending stage again and records
+        2.4.2 and the mark, not the pending crossing's version"""
+        self.pending_crossing()
+        self.stage.rename(f"{self.stage}.old")
+        pathlib.Path(f"{self.stage}.new/bin").mkdir(parents=True)
+        self.serve_platform("v4-time64", version="2.9.11")
+        a = self.apply()
+        self.assertEqual(a.returncode, 0, a.stdout + a.stderr)
+        self.assertEqual((self.stage / "prev_version").read_text().strip(), tua.OLD_VER)
+        self.assertEqual((self.stage / "prev_installed_build").read_text(), self.MARK)
+        self.assertFalse(pathlib.Path(f"{self.stage}.old").exists())
+        body = function_text(SCRIPT, "apply_locked")
+        self.assertLess(body.index("stage_recover"), body.index("( do_apply )"))
+
+    def test_superseded_pending_stage_keeps_the_new_record(self):
+        """A crossing pending, then an update of the running platform killed right after its root
+        rename: the time64 stage beside the new v4 root is marked superseded, and rc.sh drops it
+        without putting back 2.4.2 (the programs in place are the v4 update's)"""
+        self.pending_crossing()
+        self.serve_platform("v4", version="2.9.10")
+        self.u.write(self.root / "fakebin/mv", (
+            '#!/bin/sh\n/bin/mv "$@"; rc=$?\n'
+            'case "$2" in *rootfs.sqfs.new) case "$3" in *rootfs.sqfs) kill -9 $PPID; /bin/sleep 1 ;; esac ;; esac\n'
+            'exit $rc\n'), 0o755)
+        a = self.apply()
+        (self.root / "fakebin/mv").unlink()
+        self.assertNotEqual(a.returncode, 0)
+        self.assertTrue((self.root / "cache/kernel6/rootfs.sqfs").exists())
+        self.assertTrue((self.stage / "superseded").exists())
+        self.assertEqual(self.old("hub_daemon"), self.u.new_files["bin/hub_daemon"], "the v4 update's programs")
+        before = self.record()
+        out = boot_rc(self.root)
+        self.assertIn("not installed", out)
+        self.assertFalse(self.stage.exists())
+        self.assertEqual(self.record(), before, "a superseded record is not put back")
+        self.assertNotEqual(self.u.version(), tua.OLD_VER)
+
+    def test_failed_update_of_the_running_platform_does_not_put_back_a_superseded_record(self):
+        """A crossing pending, then a v4 update whose root rename fails: the pending crossing goes,
+        but its record is not put back (the programs in place are the v4 update's)"""
+        self.pending_crossing()
+        self.serve_platform("v4", version="2.9.10")
+        before = self.record()
+        self.u.write(self.root / "fakebin/mv", (
+            '#!/bin/sh\ncase "$3" in */rootfs.sqfs) case "$2" in *.new) exit 1 ;; esac ;; esac\nexec /bin/mv "$@"\n'), 0o755)
+        a = self.apply()
+        self.assertNotEqual(a.returncode, 0)
+        self.assertFalse(self.stage.exists())
+        self.assertEqual(self.record(), before)
+
+    def test_crossing_marks_its_version_for_a_retry(self):
+        """A crossing cut after its stage moved: kernel_retry names its version (offered again);
+        a full apply leaves no mark"""
+        a, _ = self.cut_at("root")
+        self.assertEqual((self.u.data / "kernel_retry").read_text().strip(), tua.NEW_VER)
+        self.assertEqual(self.apply().returncode, 0)
+        self.assertFalse((self.u.data / "kernel_retry").exists())
+
     def test_same_platform_records_the_platform(self):
         self.serve_platform("v4")
         a = self.apply()
