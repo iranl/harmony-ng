@@ -1,6 +1,6 @@
 # Harmony-NG roadmap
 
-Version 0.19 (2026-12-07). Status: proposal for review. It collects the
+Version 0.20 (2026-12-08). Status: proposal for review. It collects the
 work in progress on branches and the open design questions into phases with tasks, priorities
 and a status for each task.
 
@@ -208,7 +208,7 @@ removed.
 | Id | Task | Pri | Size | Status |
 |---|---|---|---|---|
 | 5.1 | Decide the base: continue the new interface (`frontend/`) or start a new unified one, and agree a design document | P1 | S | done (#314: new app, Svelte 5, Tauri 2, Rust library; design draft `docs/UI_DESIGN.md`) |
-| 5.2 | The new app (Svelte 5), built by CI from the start and served by the Hub on request; tokens, type, shapes and base components; icons instead of emoji | P1 | M | in progress (skeleton #372 and REST client #373 merged; WebSocket #374, components #375, overlays #376 open; served by the Hub open) |
+| 5.2 | The new app (Svelte 5), built by CI from the start and served by the Hub on request; tokens, type, shapes and base components; icons instead of emoji | P1 | M | in progress (skeleton #372, REST client #373 and WebSocket client #374 merged; components #375, overlays #376 open; served by the Hub open) |
 | 5.3 | Navigation: four tabs, routes for every screen, sub-page top bar; today's sections moved without changing what they do | P1 | M | in progress (#378 open: router, navigation, app shell; parity list in `docs/UI_INVENTORY.md`, #352) |
 | 5.4 | Remote tab: activity picker, running remote, more keys, keyboard, switch activity | P1 | L | open |
 | 5.5 | Activities tab and the activity editor; buttons editor (on-screen, hard keys, gestures) | P1 | L | open |
@@ -313,3 +313,4 @@ state.
 | 0.17 | 2026-12-07 | 6.15 records the RF startup fix on Linux 6.18 merged (#410), not yet tested on hardware; 6.15 stays in progress |
 | 0.18 | 2026-12-07 | Open pull request recorded: 6.15 the transition release to the 64-bit time platform, the step before the toolchain upgrade #367 (#416); no status changed |
 | 0.19 | 2026-12-07 | Open pull request recorded: 6.15 development builds over the air for the 64-bit time platform, the build pipeline part of #367 (#417); no status changed |
+| 0.20 | 2026-12-08 | 5.2 records the Hub WebSocket client and live store merged (#374); 5.2 stays in progress |
