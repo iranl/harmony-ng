@@ -809,7 +809,7 @@ int ha_catalog_merge(cJSON *root, const cJSON *cat, const cJSON *refs, ha_ids_t 
     /* what left the export and nothing names goes */
     cJSON *retired = cJSON_Duplicate(ids->retired, 1);
     if (!retired) retired = cJSON_CreateArray();
-    ha_ids_t tmp = {next, retired, NULL};
+    ha_ids_t tmp = {next, retired, ids->removed}; /* the caller drops the removed devices' map pages */
     res->removed = ha_prune(root, refs, &tmp);
 
     /* changed: the stored HomeAssistant devices compared by key (their order does not count) */

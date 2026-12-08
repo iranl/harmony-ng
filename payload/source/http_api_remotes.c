@@ -631,11 +631,12 @@ int http_api_remotes_handle(int client_fd, const char *method, const char *clean
             }
             hub_send_btstack_cmd("reload_map");
         }
+        /* the removals of 12.3 before the answer: a client that reads the devices next sees them */
+        map_save_end(1);
         cJSON *resp = cJSON_CreateObject();
         cJSON_AddBoolToObject(resp, "ok", 1);
         send_cjson_resp(client_fd, 200, resp);
         cJSON_Delete(resp);
-        map_save_end(1);
         close(client_fd);
         return 1;
     }
@@ -664,11 +665,12 @@ int http_api_remotes_handle(int client_fd, const char *method, const char *clean
             snprintf(diff, sizeof(diff), "Remote Slot %d button mappings updated. Push settings to sync.", slot);
             mark_rf_sync_pending(slot, diff);
         }
+        /* the removals of 12.3 before the answer: a client that reads the devices next sees them */
+        map_save_end(1);
         cJSON *resp = cJSON_CreateObject();
         cJSON_AddBoolToObject(resp, "ok", 1);
         send_cjson_resp(client_fd, 200, resp);
         cJSON_Delete(resp);
-        map_save_end(1);
         close(client_fd);
         return 1;
     }
@@ -715,6 +717,7 @@ int http_api_remotes_handle(int client_fd, const char *method, const char *clean
             char diff[128];
             snprintf(diff, sizeof(diff), "Remote Slot %d button mappings copied from Slot %d. Push settings to sync.", to_slot, from_slot);
             mark_rf_sync_pending(to_slot, diff);
+            map_save_end(1); /* the removals of 12.3 before the answer */
             cJSON *resp = cJSON_CreateObject();
             cJSON_AddBoolToObject(resp, "ok", 1);
             cJSON_AddNumberToObject(resp, "from", from_slot);
@@ -722,9 +725,9 @@ int http_api_remotes_handle(int client_fd, const char *method, const char *clean
             send_cjson_resp(client_fd, 200, resp);
             cJSON_Delete(resp);
         } else {
+            map_save_end(0);
             send_json_error(client_fd, 500, "Failed to copy slot mapping");
         }
-        map_save_end(1);
         close(client_fd);
         return 1;
     }

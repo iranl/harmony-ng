@@ -471,6 +471,18 @@ static void test_map_refs(void) {
     CHECK(strstr(err, "another id") != NULL && strstr(err, "Scenes Living room") != NULL);
     cJSON_Delete(imp);
 
+    /* a catalog that drops the scenes, named by nothing: the merge's removal reports its id too
+     * (the bridge drops its map page) */
+    cJSON_Delete(ids.removed);
+    ids.removed = cJSON_CreateArray();
+    refs = ha_refs_new();
+    CHECK(merge(root, "{\"action\":\"ha_catalog\",\"instance\":\"" INST "\",\"name\":\"Home\",\"devices\":[]}",
+                refs, &ids, &res) == 0);
+    ha_merge_result_free(&res);
+    cJSON_Delete(refs);
+    CHECK(!ha_find_device(root, "9"));
+    CHECK(cJSON_GetArraySize(ids.removed) == 1 && strcmp(cJSON_GetArrayItem(ids.removed, 0)->valuestring, "9") == 0);
+
     cJSON_Delete(acts);
     cJSON_Delete(ids.retired);
     cJSON_Delete(ids.removed);
