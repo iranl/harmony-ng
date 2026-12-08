@@ -6,7 +6,8 @@ name: Development OTA builds
 #
 # Security model (decisions in docs/DEV_BUILDS.md):
 #   plan     trusted: main's scripts only; resolves and pins the commit, takes the version base
-#            and the platform from main, refuses what must not be built
+#            from main, refuses what must not be built (the platform is the build's, checked
+#            by the publisher)
 #   build    untrusted code: no secret, read-only token, cache-mode read (it can restore the
 #            toolchain caches, never save one that a release would restore); its only product
 #            is an artifact
@@ -77,7 +78,6 @@ jobs:
       branch: ${{ steps.plan.outputs.branch }}
       ref: ${{ steps.plan.outputs.ref }}
       sha: ${{ steps.plan.outputs.sha }}
-      platform: ${{ steps.plan.outputs.platform }}
       title: ${{ steps.plan.outputs.title }}
     steps:
       - name: Check out main (the workflow's own commit)
@@ -151,32 +151,77 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y gcc-mips-linux-gnu flex bison bc xz-utils u-boot-tools squashfs-tools pkg-config
-      - name: Restore the Bootlin MIPS toolchain
-        id: mips-tc
+      # Two toolchain generations: 2017.05 (uClibc-ng 1.0.24, platform v4: main and every build
+      # of it) and 2026.08-1 (uClibc-ng 1.0.59, 64-bit time_t, platform v4-time64: #367 and its
+      # branches; that build also needs 2017.05 for the static rescue hub_util). The build's own
+      # compile_all.sh picks one. Each is restored from a cache that ci.yml saves on main when
+      # there is one, and downloaded (checked by SHA-256) otherwise. Restores add to one folder.
+      - name: Restore the Bootlin MIPS toolchain (2017.05)
         uses: actions/cache/restore@v5
         with:
           path: build/toolchains
           key: bootlin-mips32-uclibc-2017.05-a75aeb0f82ea
-      - name: Install the Bootlin MIPS toolchain
-        if: steps.mips-tc.outputs.cache-hit != 'true'
-        run: |
-          mkdir -p build/toolchains
-          curl -fsSL -o "$RUNNER_TEMP/mips.tar.bz2" "https://toolchains.bootlin.com/downloads/releases/toolchains/mips32/tarballs/mips32--uclibc--stable-2017.05-toolchains-1-1.tar.bz2"
-          echo "a75aeb0f82eaeaf1989a7dfdf80219486b5ed1470c29c6f253fbcf824922c29f  $RUNNER_TEMP/mips.tar.bz2" | sha256sum -c -
-          tar -xjf "$RUNNER_TEMP/mips.tar.bz2" -C build/toolchains/
-      - name: Restore the Bootlin ARM toolchain
-        id: arm-tc
+      - name: Restore the Bootlin MIPS toolchain (2026.08-1)
+        uses: actions/cache/restore@v5
+        with:
+          path: build/toolchains
+          key: bootlin-mips32-uclibc-2026.08-1-bc4529aec622
+      - name: Restore the Bootlin ARM toolchain (2017.05)
         uses: actions/cache/restore@v5
         with:
           path: build/toolchains
           key: bootlin-armv5-uclibc-2017.05-9afe6d92b2fd
-      - name: Install the Bootlin ARM toolchain
-        if: steps.arm-tc.outputs.cache-hit != 'true'
+      - name: Restore the Bootlin ARM toolchain (2026.08-1)
+        uses: actions/cache/restore@v5
+        with:
+          path: build/toolchains
+          key: bootlin-armv5-uclibc-2026.08-1-2e78440c4b37
+      - name: Install the Bootlin toolchains a cache did not hold
         run: |
           mkdir -p build/toolchains
-          curl -fsSL -o "$RUNNER_TEMP/arm.tar.bz2" "https://toolchains.bootlin.com/downloads/releases/toolchains/armv5-eabi/tarballs/armv5-eabi--uclibc--stable-2017.05-toolchains-1-1.tar.bz2"
-          echo "9afe6d92b2fdb5eee75c90f776374d19aa1203d5679651b289a4030dc9982036  $RUNNER_TEMP/arm.tar.bz2" | sha256sum -c -
-          tar -xjf "$RUNNER_TEMP/arm.tar.bz2" -C build/toolchains/
+          # fetch URL SHA256 FOLDER [optional|skip]: download, check, unpack (skipped when FOLDER is
+          # there). A v4 tree (main before #367) builds with 2017.05 only: both are needed, a
+          # failure stops the job. A v4-time64 tree (#367, its compile_all.sh names 2026.08-1)
+          # builds with 2026.08-1, and with MIPS 2017.05 for the rescue hub_util only: MIPS
+          # 2017.05 is needed, ARM 2017.05 is not downloaded, and a failed 2026.08-1 install is a
+          # warning that leaves no folder (that build's compile_all.sh then stops with "No ARM
+          # uClibc toolchain for TOOLCHAIN_VER=..." or "No MIPS uClibc toolchain ...").
+          fetch() {
+            [ -d "build/toolchains/$3" ] && return 0
+            [ "$4" = skip ] && return 0
+            if curl -fsSL --retry 3 -o "$RUNNER_TEMP/tc.tar" "$1" \
+                && echo "$2  $RUNNER_TEMP/tc.tar" | sha256sum -c - \
+                && tar -xf "$RUNNER_TEMP/tc.tar" -C build/toolchains/ \
+                && [ -d "build/toolchains/$3" ]; then
+              rm -f "$RUNNER_TEMP/tc.tar"
+              return 0
+            fi
+            rm -f "$RUNNER_TEMP/tc.tar"
+            if [ "$4" = optional ]; then
+              rm -rf "build/toolchains/$3"
+              echo "::warning::$1 could not be installed: a build that needs it stops in compile_all.sh"
+              return 0
+            fi
+            echo "::error::$1 could not be installed (download, SHA-256 or unpack to $3)"
+            exit 1
+          }
+          B=https://toolchains.bootlin.com/downloads/releases/toolchains
+          # which toolchains the commit's tree uses (this job runs the commit's code anyway): a
+          # build downloads none it does not use
+          if grep -q '2026\.08-1' build/compile_all.sh 2>/dev/null; then
+            new=optional; arm_old=skip
+          else
+            new=skip; arm_old=
+          fi
+          fetch "$B/mips32/tarballs/mips32--uclibc--stable-2017.05-toolchains-1-1.tar.bz2" \
+            a75aeb0f82eaeaf1989a7dfdf80219486b5ed1470c29c6f253fbcf824922c29f mips32--uclibc--stable
+          fetch "$B/mips32/tarballs/mips32--uclibc--stable-2026.08-1.tar.xz" \
+            bc4529aec62251d2dc59215944354b571dd8a66c4cfb17a552663f50a6d9e290 mips32--uclibc--stable-2026.08-1 "$new"
+          fetch "$B/armv5-eabi/tarballs/armv5-eabi--uclibc--stable-2017.05-toolchains-1-1.tar.bz2" \
+            9afe6d92b2fdb5eee75c90f776374d19aa1203d5679651b289a4030dc9982036 armv5-eabi--uclibc--stable "$arm_old"
+          fetch "$B/armv5-eabi/tarballs/armv5-eabi--uclibc--stable-2026.08-1.tar.xz" \
+            2e78440c4b37a9c84d6165f12fd2525e72bf88c32445e1c3400d1e01384c92ce armv5-eabi--uclibc--stable-2026.08-1 "$new"
+          ls build/toolchains
       - name: Kernel source
         id: ksrc
         uses: actions/cache/restore@v5
@@ -210,6 +255,9 @@ jobs:
     runs-on: ubuntu-latest
     environment: ota-dev
     cache-mode: none
+    # the platform the publisher checked and published (a value from its PLATFORMS only)
+    outputs:
+      platform: ${{ steps.publish.outputs.platform }}
     permissions:
       contents: write
       actions: read
@@ -262,6 +310,7 @@ jobs:
           gh api --paginate "repos/$REPO/pulls?state=open&per_page=100" --jq '[.[].number]' | python3 -c 'import json,sys; print(json.dumps(sorted({n for line in sys.stdin for n in json.loads(line)})))' > "$RUNNER_TEMP/open_prs.json"
           git ls-remote --heads "https://github.com/$REPO.git" | sed 's|.*refs/heads/||' | python3 -c 'import json,sys; print(json.dumps([l.strip() for l in sys.stdin if l.strip()]))' > "$RUNNER_TEMP/branches.json"
       - name: Sign and push to ota-dev
+        id: publish
         env:
           OTA_DEV_SIGNING_KEY: ${{ secrets.OTA_DEV_SIGNING_KEY }}
           GH_TOKEN: ${{ github.token }}
@@ -273,13 +322,12 @@ jobs:
           DEV_PR: ${{ needs.plan.outputs.pr }}
           DEV_BRANCH: ${{ needs.plan.outputs.branch }}
           DEV_SHA: ${{ needs.plan.outputs.sha }}
-          DEV_PLATFORM: ${{ needs.plan.outputs.platform }}
           DEV_TITLE: ${{ needs.plan.outputs.title }}
           RUN: ${{ github.run_number }}
         run: |
           python3 scripts/publish_dev_ota.py --artifact "$RUNNER_TEMP/artifact" --version "$DEV_VERSION" --kind "$DEV_KIND" \
             --channel "$DEV_CHANNEL" --folder "$DEV_FOLDER" --pr "$DEV_PR" --branch "$DEV_BRANCH" --sha "$DEV_SHA" \
-            --run "$RUN" --platform "$DEV_PLATFORM" --open-prs "$RUNNER_TEMP/open_prs.json" \
+            --run "$RUN" --open-prs "$RUNNER_TEMP/open_prs.json" \
             --branches "$RUNNER_TEMP/branches.json" --remote "https://x-access-token:${GH_TOKEN}@github.com/${REPO}.git"
 
   sweep:
@@ -342,16 +390,28 @@ jobs:
           DEV_PR: ${{ needs.plan.outputs.pr }}
           DEV_VERSION: ${{ needs.plan.outputs.version }}
           DEV_SHA: ${{ needs.plan.outputs.sha }}
+          DEV_PLATFORM: ${{ needs.publish.outputs.platform }}
           ACTOR: ${{ github.triggering_actor }}
         run: |
           case "$DEV_PR" in *[!0-9]*|"") exit 1 ;; esac
           case "$DEV_VERSION" in *[!0-9.]*|"") exit 1 ;; esac
           case "$DEV_SHA" in *[!0-9a-f]*|"") exit 1 ;; esac
+          case "$DEV_PLATFORM" in v4|v4-time64) ;; *) exit 1 ;; esac
           {
-            echo "Development build **v$DEV_VERSION** of this pull request at \`$DEV_SHA\` is published (dispatched by $ACTOR)."
+            echo "Development build **v$DEV_VERSION** ($DEV_PLATFORM) of this pull request at \`$DEV_SHA\` is published (dispatched by $ACTOR)."
             echo
-            echo "To test it on a v4 Hub (authentication on): web UI, System, Software Update, update channel \"Development build\", pick #$DEV_PR, then Install. Remotes are updated from the Remotes page afterwards."
-            echo
-            echo "It is untested code that runs as root on the Hub and writes the flash and the kernel partition. Go back with the update channel \"Stable releases\" and Install (the release the build is based on, or a newer one); while that base is only a pre-release, the channel \"Beta (pre-releases)\" has it instead, and when neither has it, install a release with the release bundle (build/deploy_hub.py). A build published before a newer release cannot be installed by a Hub that took that release: ask for a new build. Builds of closed pull requests are removed."
+            if [ "$DEV_PLATFORM" = v4 ]; then
+              echo "To test it on a v4 Hub (authentication on): web UI, System, Software Update, update channel \"Development build\", pick #$DEV_PR, then Install. Remotes are updated from the Remotes page afterwards."
+              echo
+              echo "It is untested code that runs as root on the Hub and writes the flash and the kernel partition. Go back with the update channel \"Stable releases\" and Install (the release the build is based on, or a newer one); while that base is only a pre-release, the channel \"Beta (pre-releases)\" has it instead, and when neither has it, install a release with the release bundle (build/deploy_hub.py). A build published before a newer release cannot be installed by a Hub that took that release: ask for a new build. Builds of closed pull requests are removed."
+            else
+              echo "This build is for the v4-time64 platform (uClibc-ng 1.0.59, 64-bit time_t). A plain v4 Hub refuses it and its web UI does not list it. To test it (authentication on):"
+              echo
+              echo "- A Hub already on v4-time64 (it installed an earlier v4-time64 build): web UI, System, Software Update, update channel \"Development build\", pick #$DEV_PR, then Install."
+              echo "- A v4 Hub that runs the transition release (#416: its development build, or a release that has it): first update each remote (see Remotes below), then set the channel through the API, \`POST /api/update-channel\` with \`{\"channel\": \"pr:$DEV_PR\"}\`, then Install Update. This install is the crossing to v4-time64."
+              echo "- Remotes: a v4-time64 Hub updates over RF only a remote whose remote_ui reports the Linux 6.18 system; the transition release's remote_ui does, once the remote runs Linux 6.18. So while the Hub still runs the transition release, update each remote from the Remotes page; a remote on the stock kernel (2.6.37) also gets Linux 6.18 over USB (tools/install_remote_kernel6.py). After the crossing the Remotes page updates them. Only a remote the Hub could not update before the crossing needs USB: build this tree's remote_ui (bash build/compile_all.sh remote), then python remote/deploy_remote.py."
+              echo
+              echo "It is untested code that runs as root on the Hub and writes the flash and the kernel partition. No update channel leads back to v4: a v4-time64 Hub follows v4-time64 builds and releases only. The way back is a v4 release bundle (the transition release's or a newer one; a 4.0.x one works too) with build/deploy_hub.py: answer yes when it offers to write the bundle's kernel and root file system (never --skip-kernel-check, which would put v4 programs on the v4-time64 C library). Then update the remotes from the Remotes page (a v4 Hub sends its image to any remote). A build published before a newer release cannot be installed by a Hub that took that release: ask for a new build. Builds of closed pull requests are removed. See docs/DEV_BUILDS.md, section 1."
+            fi
           } > "$RUNNER_TEMP/comment.md"
           gh pr comment "$DEV_PR" --repo "$REPO" --body-file "$RUNNER_TEMP/comment.md"
