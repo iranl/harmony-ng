@@ -36,4 +36,13 @@ describe('GalleryScreen', () => {
     expect(root.dataset['theme']).toBe(before.theme);
     expect(root.style.colorScheme).toBe(before.scheme);
   });
+
+  it('does not save the theme it shows', async () => {
+    const saved = { ...localStorage };
+    render(GalleryScreen);
+
+    await userEvent.click(screen.getByRole('button', { name: /Use (light|dark) theme/ }));
+
+    expect({ ...localStorage }).toEqual(saved);
+  });
 });

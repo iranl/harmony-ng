@@ -46,10 +46,11 @@
     position: sticky;
     top: 0;
     display: flex;
-    flex: 0 0 var(--nav-rail-width);
+    /* Grows with the text size (5.5rem is 88 px at 100%), so the labels keep their room at 200%. */
+    flex: 0 0 max(var(--nav-rail-width), 5.5rem);
     flex-direction: column;
     align-items: center;
-    width: var(--nav-rail-width);
+    width: max(var(--nav-rail-width), 5.5rem);
     height: 100dvh;
     padding: calc(var(--space-4) + env(safe-area-inset-top, 0px)) var(--space-2)
       calc(var(--space-4) + env(safe-area-inset-bottom, 0px));
@@ -117,15 +118,12 @@
     height: 100%;
   }
 
-  /* Labels wrap instead of being cut ("Fernbedienung", "Afstandsbediening"): two lines, broken
-     with the page language's hyphenation, and clamped only as a last resort. */
+  /* Labels wrap instead of being cut ("Fernbedienung", "Afstandsbediening"), broken with the
+     page language's hyphenation. No line clamp: at 200% text they need more lines, and the item
+     grows with them (design section 4: nothing is clipped). */
   .nav-rail__label {
-    display: -webkit-box;
+    display: block;
     max-width: 100%;
-    overflow: hidden;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-    line-clamp: 2;
     hyphens: auto;
     overflow-wrap: anywhere;
     text-align: center;

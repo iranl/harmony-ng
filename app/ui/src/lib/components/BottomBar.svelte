@@ -56,8 +56,9 @@
     gap: 2px;
     min-width: 0;
     min-height: var(--touch-min);
-    margin: 0 var(--space-1);
-    padding: var(--space-1) var(--space-2);
+    /* Thin side margin and padding: the label gets 76 of the 88 px column at 360 px. */
+    margin: 0 2px;
+    padding: var(--space-1);
     border-radius: var(--radius-full);
     color: var(--text-variant);
     font-family: var(--font-sans);
@@ -87,15 +88,12 @@
     height: 100%;
   }
 
-  /* Labels wrap instead of being cut ("Fernbedienung", "Afstandsbediening"): two lines, broken
-     with the page language's hyphenation, and clamped only as a last resort. */
+  /* Labels wrap instead of being cut ("Fernbedienung", "Afstandsbediening"), broken with the
+     page language's hyphenation. No line clamp: at 200% text they need more lines, and the item
+     grows with them (design section 4: nothing is clipped). */
   .bottom-bar__label {
-    display: -webkit-box;
+    display: block;
     max-width: 100%;
-    overflow: hidden;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-    line-clamp: 2;
     hyphens: auto;
     overflow-wrap: anywhere;
     text-align: center;

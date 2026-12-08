@@ -41,6 +41,27 @@ describe('Router', () => {
     expect(app.component).toBeTruthy();
   });
 
+  it('rewrites a legacy address to the canonical form in place', async () => {
+    window.history.replaceState(null, '', '#activities');
+    const length = window.history.length;
+    const app = create();
+    app.start();
+
+    await vi.waitFor(() => expect(app.status).toBe('ready'));
+    expect(app.route?.name).toBe('activities');
+    expect(window.location.hash).toBe('#/activities');
+    expect(window.history.length).toBe(length);
+  });
+
+  it('keeps the query string when it rewrites the address', async () => {
+    window.history.replaceState(null, '', '#/devices/tv-1/?tab=commands');
+    const app = create();
+    app.start();
+
+    await vi.waitFor(() => expect(app.status).toBe('ready'));
+    expect(window.location.hash).toBe('#/devices/tv-1?tab=commands');
+  });
+
   it('navigates to a route and exposes its parameters', async () => {
     const app = create();
     await app.navigate('/activities/sunset/edit');

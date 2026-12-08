@@ -9,9 +9,14 @@ export interface ScreenProps {
   readonly params: RouteParams;
 }
 
+/**
+ * A screen. One whose route has `:params` declares `let { params }: ScreenProps = $props()`; one
+ * that needs none declares no props. The shell passes `params` to both.
+ */
+export type ScreenComponent = Component<ScreenProps> | Component;
+
 export interface RouteModule {
-  /** A screen; one whose route has `:params` declares `let { params }: ScreenProps = $props()`. */
-  default: Component;
+  default: ScreenComponent;
 }
 
 export type RouteLoader = () => Promise<RouteModule>;

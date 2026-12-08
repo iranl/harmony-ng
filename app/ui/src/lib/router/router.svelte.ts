@@ -196,13 +196,17 @@ export class Router {
   /**
    * A legacy address that already names a route (`#activities`) keeps working, but the address
    * bar is rewritten to the canonical form (`#/activities`) so bookmarks stay uniform. Replaces
-   * the entry: no extra history step.
+   * the entry: no extra history step. Only the path is rewritten; a query string is kept.
    */
   private canonicalizeAddress(path: string): void {
-    if (!this.started || window.location.hash === `#${path}`) return;
+    if (!this.started) return;
+    const hash = window.location.hash;
+    const queryStart = hash.indexOf('?');
+    const target = `#${path}${queryStart === -1 ? '' : hash.slice(queryStart)}`;
+    if (hash === target) return;
     const state = historyStateBase();
     state['harmonyRouterIndex'] = this.currentIndex;
-    window.history.replaceState(state, '', `#${path}`);
+    window.history.replaceState(state, '', target);
   }
 
   private async loadRoute(
@@ -225,8 +229,11 @@ export class Router {
       if (token !== this.loadToken) {
         return;
       }
-      this.cache[route.name] = module.default;
-      this.component = module.default;
+      // A screen that declares no props ignores `params`, so both kinds render as a screen that
+      // takes them.
+      const screen = module.default as RouteComponent;
+      this.cache[route.name] = screen;
+      this.component = screen;
       this.status = readyStatus;
     } catch (error) {
       if (token !== this.loadToken) {

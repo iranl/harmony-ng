@@ -12,6 +12,29 @@ vi.mock(
   () => import('../../test/harness/ParamsScreen.svelte'),
 );
 
+// The Remote screen's first load fails when a test asks for it, to reach the Retry state.
+const remoteLoad = vi.hoisted(() => ({ failures: 0 }));
+vi.mock('../../lib/router/routes', async (importOriginal) => {
+  const original = await importOriginal<typeof import('../../lib/router/routes')>();
+  return {
+    ...original,
+    routes: original.routes.map((route) =>
+      route.name === 'remote'
+        ? {
+            ...route,
+            load: () => {
+              if (remoteLoad.failures > 0) {
+                remoteLoad.failures -= 1;
+                return Promise.reject(new Error('chunk failed'));
+              }
+              return route.load();
+            },
+          }
+        : route,
+    ),
+  };
+});
+
 interface FakeViewport {
   setWidth(width: number): void;
 }
@@ -117,5 +140,17 @@ describe('AppShell route parameters', () => {
 
     await waitFor(() => expect(window.location.hash).toBe('#/devices/tv-1/commands'));
     expect(screen.getByTestId('params')).toHaveTextContent(JSON.stringify({ id: 'tv-1' }));
+  });
+
+  it('moves the focus to the heading and the scroll to the top once Retry loads the first route', async () => {
+    remoteLoad.failures = 1;
+    setScroll(300);
+    renderShell();
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Retry' }));
+
+    const heading = await screen.findByRole('heading', { name: 'Remote' });
+    await waitFor(() => expect(document.activeElement).toBe(heading));
+    expect(window.scrollTo).toHaveBeenLastCalledWith(0, 0);
   });
 });

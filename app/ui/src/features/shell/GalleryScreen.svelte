@@ -23,6 +23,7 @@
   let loadError = $state<string | null>(null);
   // The gallery switches the theme through the app's theme store, so it shows the real theme
   // handling (data-theme and color-scheme together), and puts the user's preference back on exit.
+  // It never saves: a reload or a closed tab, where the exit does not run, keeps the user's choice.
   const themeStore = initTheme();
   const previousPreference = themeStore.preference;
   const theme = $derived(themeStore.resolved);
@@ -60,7 +61,7 @@
   });
 
   $effect(() => {
-    return () => themeStore.setPreference(previousPreference);
+    return () => themeStore.setPreference(previousPreference, { persist: false });
   });
 </script>
 
@@ -70,7 +71,8 @@
       <Button
         variant="outlined"
         aria-pressed={theme === 'light'}
-        onclick={() => themeStore.setPreference(theme === 'dark' ? 'light' : 'dark')}
+        onclick={() =>
+          themeStore.setPreference(theme === 'dark' ? 'light' : 'dark', { persist: false })}
       >
         {theme === 'dark' ? 'Use light theme' : 'Use dark theme'}
       </Button>
