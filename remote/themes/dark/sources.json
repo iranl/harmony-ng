@@ -1,7 +1,11 @@
 {
   "fonts": {
     "main": { "source": "inter-medium", "px": 12, "height": 15, "baseline": 12 },
-    "title": { "source": "inter-semibold", "px": 14, "height": 19, "baseline": 15 }
+    "main_large": { "source": "inter-medium", "px": 15, "height": 19, "baseline": 15 },
+    "main_xlarge": { "source": "inter-medium", "px": 18, "height": 22, "baseline": 17 },
+    "title": { "source": "inter-semibold", "px": 14, "height": 19, "baseline": 15 },
+    "title_large": { "source": "inter-semibold", "px": 17, "height": 22, "baseline": 18 },
+    "title_xlarge": { "source": "inter-semibold", "px": 20, "height": 26, "baseline": 21 }
   },
   "keywords": {
     "set": "phosphor-regular", "map": "phosphor", "color": "#F2F4F8",

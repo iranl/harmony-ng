@@ -1042,6 +1042,9 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
         const cName = cmds[i]?.name || '';
         return b && typeof b === 'object'
           && !b.action && !b.icon
+          && (!b.width || b.width === '100%')
+          && !b.iconOnly && !b.icon_only && !b.confirm
+          && !b.commandId && !b.transport && !b.plugin
           && (!b.deviceId || String(b.deviceId) === String(devId))
           && b.command === cName && (b.label || '') === cName;
       });
@@ -1405,6 +1408,22 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
     });
   }
 
+  _renderFavGridPreview(actObj, favs) {
+    const gridPrev = document.getElementById('remoteFavGridPreview');
+    if (!gridPrev) return;
+    gridPrev.style.opacity = actObj.favoritesEnabled ? '1' : '0.45';
+    if (favs.length === 0) {
+      gridPrev.innerHTML = `<div style="grid-column:1 / -1;text-align:center;font-size:11px;color:#64748b;padding:10px;">${escapeHtml(t('favorites_empty'))}</div>`;
+    } else {
+      gridPrev.innerHTML = favs.slice(0, 12).map((b, i) => {
+        const lbl = b.label || b.command || `#${i + 1}`;
+        const hideTxt = (actObj.favoritesIconOnly || b.iconOnly) && b.icon;
+        const ic = getScreenBtnIconSvg(b.icon, b.label, hideTxt ? 22 : 16);
+        return `<div class="remote-fav-cell${b.confirm ? ' is-confirm' : ''}" title="${escapeHtml(lbl)}">${ic}${hideTxt ? '' : `<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%;">${escapeHtml(lbl)}</span>`}</div>`;
+      }).join('') + (favs.length > 12 ? `<div style="grid-column:1 / -1;text-align:center;font-size:10px;color:var(--accent);">+${favs.length - 12} (${escapeHtml(t('favorites_scrollable'))})</div>` : '');
+    }
+  }
+
   renderRemoteFavorites() {
     const actId = this.remoteSelectedActivityId || document.getElementById('remoteActivitySelect')?.value || '-1';
     if (String(actId) === '-1' || this.remoteContextMode === 'device') return;
@@ -1417,20 +1436,7 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
     if (ioChk) ioChk.checked = Boolean(actObj.favoritesIconOnly);
 
     const devs = this.inventory.devices || [];
-    const gridPrev = document.getElementById('remoteFavGridPreview');
-    if (gridPrev) {
-      gridPrev.style.opacity = actObj.favoritesEnabled ? '1' : '0.45';
-      if (favs.length === 0) {
-        gridPrev.innerHTML = `<div style="grid-column:1 / -1;text-align:center;font-size:11px;color:#64748b;padding:10px;">${escapeHtml(t('favorites_empty'))}</div>`;
-      } else {
-        gridPrev.innerHTML = favs.slice(0, 12).map((b, i) => {
-          const lbl = b.label || b.command || `#${i + 1}`;
-          const hideTxt = (actObj.favoritesIconOnly || b.iconOnly) && b.icon;
-          const ic = getScreenBtnIconSvg(b.icon, b.label, hideTxt ? 22 : 16);
-          return `<div class="remote-fav-cell${b.confirm ? ' is-confirm' : ''}" title="${escapeHtml(lbl)}">${ic}${hideTxt ? '' : `<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%;">${escapeHtml(lbl)}</span>`}</div>`;
-        }).join('') + (favs.length > 12 ? `<div style="grid-column:1 / -1;text-align:center;font-size:10px;color:var(--accent);">+${favs.length - 12} (${escapeHtml(t('favorites_scrollable'))})</div>` : '');
-      }
-    }
+    this._renderFavGridPreview(actObj, favs);
 
     this._renderBtnEditorList({
       containerEl: document.getElementById('remoteFavoritesList'),
@@ -1440,7 +1446,7 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
       curDev: null,
       devs,
       onChange: () => this.renderRemoteFavorites(),
-      onLabelInput: () => this.renderRemoteFavorites(),
+      onLabelInput: () => this._renderFavGridPreview(actObj, favs),
       emptyMsg: t('favorites_empty'),
       placeholder: t('favorite_label_ph')
     });

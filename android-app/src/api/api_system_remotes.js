@@ -477,7 +477,10 @@ export class HarmonyClientSystemRemotes extends HarmonyClientActivitiesDevices {
   }
 
   async deleteCustomIcon(id, type = 'activity') {
-    return this.request(`/api/custom-icons?id=${encodeURIComponent(id)}&type=${encodeURIComponent(type)}`, {
+    const qs = String(id).toLowerCase().endsWith('.png')
+      ? `filename=${encodeURIComponent(id)}`
+      : `id=${encodeURIComponent(id)}&type=${encodeURIComponent(type)}`;
+    return this.request(`/api/custom-icons?${qs}`, {
       method: 'DELETE'
     });
   }

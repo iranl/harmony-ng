@@ -41,6 +41,7 @@ static void slot_table_now(uint8_t *table);
    image that shares the name (juniperDevice/ps.png, notification/switch.png) would replace it. */
 static bool send_as_custom_icon(const char *name) {
     if (custom_icon_registry_has_uploaded_file(name)) return true;
+    if (lookup_stock_icon_id(name) != 0) return false;
     return !rf_activity_icon_match(name) && custom_icon_registry_has_file(name);
 }
 

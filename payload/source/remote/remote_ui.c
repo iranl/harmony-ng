@@ -172,11 +172,13 @@ void render_header(void) {
 }
 
 int ui_screen_btn_row_h(void) {
-    return g_font_size == RF_FONT_XLARGE ? 48 : (g_font_size == RF_FONT_LARGE ? 44 : 40);
+    int h = g_font_main.height + 25;
+    return h < 40 ? 40 : h;
 }
 
 int ui_list_row_h(void) {
-    return g_font_size == RF_FONT_XLARGE ? 42 : (g_font_size == RF_FONT_LARGE ? 38 : LIST_ROW_H);
+    int h = g_font_main.height + 19;
+    return h < LIST_ROW_H ? LIST_ROW_H : h;
 }
 
 int ui_list_row_pitch(void) {

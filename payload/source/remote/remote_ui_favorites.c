@@ -123,7 +123,8 @@ void render_favorites_screen(void) {
         bool hide_text = !confirming && (page_icon_only || icon_only) && has_icon;
 
         if (hide_text) {
-            int sz = 36;
+            int sz = (ch < cw ? ch : cw) - 6;
+            if (sz < 36) sz = 36;
             if (blit_png_file(cx + (cw - sz) / 2, y + (ch - sz) / 2, sz, sz, icon_path)) {
                 continue;
             }

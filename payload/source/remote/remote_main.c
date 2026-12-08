@@ -29,6 +29,9 @@
 #include <sys/file.h>
 #include <sys/mman.h>
 #include <sys/ioctl.h>
+#include <sys/mount.h>
+#include <sys/stat.h>
+#include <dirent.h>
 #include <linux/fb.h>
 #include <linux/input.h>
 
@@ -253,6 +256,81 @@ static void touch_released(void) {
     handle_screen_touch_tap(g_touch_cur_x, g_touch_cur_y);
 }
 
+/* On Linux 6.18 the rootfs image omits /opt/luadraws/appscommon/asset; mount the untouched
+ * stock root UBI volume read-only (ubifs or squashfs via UBI_IOCVOLCRBLK) and bind-mount
+ * its asset tree so stock button/activity/device icons resolve without extra RF transfers. */
+static void mkdir_p_simple(const char *path) {
+    char tmp[128];
+    snprintf(tmp, sizeof(tmp), "%s", path);
+    for (char *p = tmp + 1; *p; p++) {
+        if (*p == '/') {
+            *p = '\0';
+            mkdir(tmp, 0755);
+            *p = '/';
+        }
+    }
+    mkdir(tmp, 0755);
+}
+
+static void mount_stock_assets_if_needed(void) {
+    if (getenv("HARMONY_MOCK_DIR")) return;
+    if (access("/opt/luadraws/appscommon/asset", F_OK) == 0) return;
+
+    DIR *d = opendir("/sys/class/ubi");
+    if (!d) return;
+    struct dirent *ent;
+    while ((ent = readdir(d)) != NULL) {
+        if (strncmp(ent->d_name, "ubi0_", 5) != 0) continue;
+        char npath[96], vname[32] = {0};
+        snprintf(npath, sizeof(npath), "/sys/class/ubi/%s/name", ent->d_name);
+        FILE *f = fopen(npath, "r");
+        if (!f) continue;
+        if (fgets(vname, sizeof(vname), f)) {
+            vname[strcspn(vname, "\r\n")] = '\0';
+        }
+        fclose(f);
+        if (strcmp(vname, "root") != 0 && strcmp(vname, "rootfs") != 0 && strcmp(vname, "rom") != 0) continue;
+
+        mkdir_p_simple("/mnt/stock_root");
+        char src[64];
+        snprintf(src, sizeof(src), "ubi0:%s", vname);
+        bool mounted = (mount(src, "/mnt/stock_root", "ubifs", MS_RDONLY, NULL) == 0);
+        if (!mounted) {
+            const char *vol_idx = ent->d_name + 5;
+            char blk_dev[64], ubi_dev[64];
+            snprintf(blk_dev, sizeof(blk_dev), "/dev/ubiblock0_%s", vol_idx);
+            snprintf(ubi_dev, sizeof(ubi_dev), "/dev/%s", ent->d_name);
+            if (access(blk_dev, F_OK) != 0) {
+                int ufd = open(ubi_dev, O_RDONLY | O_CLOEXEC);
+                if (ufd >= 0) {
+                    struct { int8_t padding[128]; } __attribute__((packed)) req;
+                    memset(&req, 0, sizeof(req));
+                    unsigned long crblk = _IOW('O', 7, req);
+                    (void)ioctl(ufd, crblk, &req);
+                    close(ufd);
+                    for (int t = 0; t < 50 && access(blk_dev, F_OK) != 0; t++) usleep(10000);
+                }
+            }
+            if (access(blk_dev, F_OK) == 0) {
+                mounted = (mount(blk_dev, "/mnt/stock_root", "squashfs", MS_RDONLY, NULL) == 0);
+            }
+        }
+        if (mounted) {
+            if (access("/mnt/stock_root/opt/luadraws/appscommon/asset", F_OK) == 0) {
+                mkdir_p_simple("/opt/luadraws/appscommon/asset");
+                if (mount("/mnt/stock_root/opt/luadraws/appscommon/asset",
+                          "/opt/luadraws/appscommon/asset", NULL, MS_BIND, NULL) == 0) {
+                    printf("[+] Mounted stock assets from %s (%s)\n", ent->d_name, vname);
+                }
+            } else {
+                umount("/mnt/stock_root");
+            }
+        }
+        break;
+    }
+    closedir(d);
+}
+
 int main(int argc, char **argv) {
     setvbuf(stdout, NULL, _IOLBF, 0);
     setvbuf(stderr, NULL, _IONBF, 0);
@@ -306,6 +384,7 @@ int main(int argc, char **argv) {
         printf("[!] No skin id in the mfg partition: the Hub will show the model as unknown\n");
     }
 
+    mount_stock_assets_if_needed();
     load_settings_conf();
     load_activity_usage();
 

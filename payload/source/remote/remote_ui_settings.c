@@ -29,21 +29,45 @@ int get_settings_sub_count(void) {
 
 /* Row geometry of the Settings pages, used by the drawing and by settings_item_at() */
 #define SETTINGS_CAT_Y        UI_CONTENT_Y
-#define SETTINGS_CAT_H        35
-#define SETTINGS_CAT_GAP      4
 #define SETTINGS_CONFIRM_Y    (38 + 130 + 10) /* below the 130 px text card at 38 */
-#define SETTINGS_CONFIRM_H    38
 #define SETTINGS_CONFIRM_GAP  8
 #define SETTINGS_UPDATE_INFO_Y (SETTINGS_LIST_Y - 4)
 #define SETTINGS_UPDATE_INFO_H 76
 #define SETTINGS_UPDATE_Y     (SETTINGS_UPDATE_INFO_Y + SETTINGS_UPDATE_INFO_H + 6)
-#define SETTINGS_UPDATE_H     34
 #define SETTINGS_UPDATE_GAP   5
 
+static int settings_cat_h(void) {
+    return g_font_main.height > 15 ? 38 : 35;
+}
+
+static int settings_cat_gap(void) {
+    return g_font_main.height > 15 ? 3 : 4;
+}
+
+static int settings_confirm_h(void) {
+    int h = g_font_main.height + 22;
+    return h < 38 ? 38 : h;
+}
+
+static int settings_update_h(void) {
+    int h = g_font_main.height + 18;
+    return h < 34 ? 34 : h;
+}
+
+#define SETTINGS_CAT_H        settings_cat_h()
+#define SETTINGS_CAT_GAP      settings_cat_gap()
+#define SETTINGS_CONFIRM_H    settings_confirm_h()
+#define SETTINGS_UPDATE_H     settings_update_h()
+
 static void settings_list_rows(int count, int *card_h, int *spacing) {
-    /* 9 rows of 25 + 3 px = 252 px still fit below SETTINGS_LIST_Y (66) on the 320 px screen */
-    *card_h = (count >= 9) ? 25 : ((count >= 8) ? 28 : ((count >= 7) ? 30 : ((count >= 6) ? 34 : 36)));
-    *spacing = (count >= 6) ? ((count >= 7) ? 3 : 4) : 5;
+    int gap = (count >= 6) ? ((count >= 7) ? (count >= 9 ? 2 : 3) : 4) : 5;
+    int max_h = (count > 0) ? ((318 - SETTINGS_LIST_Y - (count - 1) * gap) / count) : 36;
+    int target_h = g_font_main.height + 14;
+    int base_h = (count >= 9) ? 25 : ((count >= 8) ? 28 : ((count >= 7) ? 30 : ((count >= 6) ? 34 : 36)));
+    if (target_h < base_h) target_h = base_h;
+    if (target_h > max_h) target_h = max_h;
+    *card_h = target_h;
+    *spacing = gap;
 }
 
 int settings_item_at(int y) {
@@ -128,11 +152,16 @@ static void render_settings_categories(void) {
             badge_x = FB_WIDTH - 20;
             fb_draw_text_aa(badge_x, y + 9, ">", is_sel ? RGB_TEAL : RGB_TEXT_MUTED, &g_font_title);
         }
+        const font_aa_t *cat_font = (g_font_title.height + g_theme.font_main_base->height + 4 <= card_h) ? &g_font_title : &g_font_main;
+        const font_aa_t *desc_font = (cat_font->height + g_font_main.height + 4 <= card_h) ? &g_font_main : g_theme.font_main_base;
+        int desc_y = y + card_h - desc_font->height - 2;
+        int title_y = y + 2;
+        if (title_y + cat_font->height > desc_y) title_y = y + 1;
         char fit[64];
-        fb_draw_text_aa(text_x, y + 3, fb_fit_text_aa(fit, sizeof(fit), cat_names[i], &g_font_title, badge_x - 4 - text_x),
-                        is_sel ? RGB_WHITE : RGB_CYAN, &g_font_title);
-        fb_draw_text_aa(text_x, y + 19, fb_fit_text_aa(fit, sizeof(fit), cat_descs[i], &g_font_main, badge_x - 4 - text_x),
-                        RGB_TEXT_MUTED, &g_font_main);
+        fb_draw_text_aa(text_x, title_y, fb_fit_text_aa(fit, sizeof(fit), cat_names[i], cat_font, badge_x - 4 - text_x),
+                        is_sel ? RGB_WHITE : RGB_CYAN, cat_font);
+        fb_draw_text_aa(text_x, desc_y, fb_fit_text_aa(fit, sizeof(fit), cat_descs[i], desc_font, badge_x - 4 - text_x),
+                        RGB_TEXT_MUTED, desc_font);
     }
 }
 

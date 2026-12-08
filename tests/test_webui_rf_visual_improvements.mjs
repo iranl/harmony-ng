@@ -146,5 +146,36 @@ await t.check('screen buttons render float-left 100/50/33 widths and confirm fla
   assert.ok(favPrev.includes('is-confirm'), 'marks confirm-flagged favorite in grid preview');
 });
 
+await t.check('pruneDefaultDeviceScreenButtons preserves width/iconOnly/confirm edits', async () => {
+  const app = Object.create(HarmonyAppRemotesScreen.prototype);
+  app.inventory = {
+    devices: [
+      { id: '1', name: 'TV', commands: [{ name: 'PowerOn' }, { name: 'Mute' }] },
+      { id: '2', name: 'AVR', commands: [{ name: 'VolumeUp' }] }
+    ]
+  };
+  app.remoteMapData = {
+    activities: {},
+    devices: {
+      '1': {
+        screen_buttons: [
+          { label: 'PowerOn', command: 'PowerOn', deviceId: '1', width: '50%', iconOnly: true },
+          { label: 'Mute', command: 'Mute', deviceId: '1' }
+        ]
+      },
+      '2': {
+        screen_buttons: [
+          { label: 'VolumeUp', command: 'VolumeUp', deviceId: '2' }
+        ]
+      }
+    }
+  };
+  app.pruneDefaultDeviceScreenButtons();
+  assert.ok(Array.isArray(app.remoteMapData.devices['1']?.screen_buttons),
+    'keeps device screen_buttons when width or iconOnly is customized');
+  assert.equal(app.remoteMapData.devices['2'], undefined,
+    'prunes unmodified default device screen_buttons');
+});
+
 globalThis.alert = quietAlert;
 t.finish();

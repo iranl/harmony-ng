@@ -731,27 +731,25 @@ export class HarmonyAppEventsActions extends HarmonyAppEventsNav {
       }
     };
 
-    const redrawCustomCanvas = () => {
-      const canvas = document.getElementById('customIconCanvas');
-      const invertCheck = document.getElementById('customIconInvertCheck');
-      const previewSz = document.getElementById('customIconPreviewSize');
-      if (!canvas || !rawIconImage) return;
-
+    const renderCanvasAtSize = (canvas, img, sz, invert) => {
+      canvas.width = sz;
+      canvas.height = sz;
       const ctx = canvas.getContext('2d');
-      ctx.clearRect(0, 0, 40, 40);
+      ctx.clearRect(0, 0, sz, sz);
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
 
-      const nw = rawIconImage.naturalWidth || rawIconImage.width || 40;
-      const nh = rawIconImage.naturalHeight || rawIconImage.height || 40;
-      const scale = Math.min(40 / nw, 40 / nh);
+      const nw = img.naturalWidth || img.width || sz;
+      const nh = img.naturalHeight || img.height || sz;
+      const scale = Math.min(sz / nw, sz / nh);
       const w = Math.max(1, Math.round(nw * scale));
       const h = Math.max(1, Math.round(nh * scale));
-      const x = Math.round((40 - w) / 2);
-      const y = Math.round((40 - h) / 2);
+      const x = Math.round((sz - w) / 2);
+      const y = Math.round((sz - h) / 2);
+      ctx.drawImage(img, x, y, w, h);
 
-      ctx.drawImage(rawIconImage, x, y, w, h);
-
-      if (invertCheck && invertCheck.checked) {
-        const imgData = ctx.getImageData(0, 0, 40, 40);
+      if (invert) {
+        const imgData = ctx.getImageData(0, 0, sz, sz);
         const d = imgData.data;
         for (let i = 0; i < d.length; i += 4) {
           if (d[i + 3] > 15) {
@@ -765,9 +763,27 @@ export class HarmonyAppEventsActions extends HarmonyAppEventsNav {
 
       const dataUrl = canvas.toDataURL('image/png');
       const approxBytes = Math.round((dataUrl.length * 3) / 4);
+      return { w, h, approxBytes };
+    };
+
+    const redrawCustomCanvas = () => {
+      const canvas = document.getElementById('customIconCanvas');
+      const invertCheck = document.getElementById('customIconInvertCheck');
+      const previewSz = document.getElementById('customIconPreviewSize');
+      if (!canvas || !rawIconImage) return;
+
+      const invert = Boolean(invertCheck && invertCheck.checked);
+      let res = renderCanvasAtSize(canvas, rawIconImage, 64, invert);
+      if (res.approxBytes > 12288) {
+        res = renderCanvasAtSize(canvas, rawIconImage, 48, invert);
+      }
+      if (res.approxBytes > 14336) {
+        res = renderCanvasAtSize(canvas, rawIconImage, 40, invert);
+      }
+
       if (previewSz) {
-        const mode = invertCheck && invertCheck.checked ? t('icon_mode_white_silhouette') : t('icon_mode_original_colors');
-        previewSz.textContent = tf('icon_preview_size', { width: w, height: h, bytes: approxBytes, mode: mode });
+        const mode = invert ? t('icon_mode_white_silhouette') : t('icon_mode_original_colors');
+        previewSz.textContent = tf('icon_preview_size', { width: res.w, height: res.h, bytes: res.approxBytes, mode: mode });
       }
     };
 
@@ -779,22 +795,11 @@ export class HarmonyAppEventsActions extends HarmonyAppEventsNav {
       const invertCheck = document.getElementById('customIconInvertCheck');
       const nameInput = document.getElementById('customIconNameInput');
       if (!canvas) return;
-      canvas.width = 40;
-      canvas.height = 40;
+      renderCanvasAtSize(canvas, img, 64, false);
       const ctx = canvas.getContext('2d');
-      ctx.clearRect(0, 0, 40, 40);
-
-      const nw = img.naturalWidth || img.width || 40;
-      const nh = img.naturalHeight || img.height || 40;
-      const scale = Math.min(40 / nw, 40 / nh);
-      const w = Math.max(1, Math.round(nw * scale));
-      const h = Math.max(1, Math.round(nh * scale));
-      const x = Math.round((40 - w) / 2);
-      const y = Math.round((40 - h) / 2);
-      ctx.drawImage(img, x, y, w, h);
 
       // Auto-detect if image is dark monochrome silhouette
-      const isDarkSil = analyzeIsDarkSilhouette(ctx, 40, 40);
+      const isDarkSil = analyzeIsDarkSilhouette(ctx, 64, 64);
       if (invertCheck) {
         invertCheck.checked = isDarkSil;
       }

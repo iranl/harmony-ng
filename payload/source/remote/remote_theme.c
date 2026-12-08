@@ -95,15 +95,23 @@ void theme_apply_font_size(int font_size) {
     if (!g_theme.font_title_base) g_theme.font_title_base = &g_font_title_classic;
     free(s_scaled_main); s_scaled_main = NULL;
     free(s_scaled_title); s_scaled_title = NULL;
+
+    const font_aa_t *main_f = g_theme.font_main_base;
+    const font_aa_t *title_f = g_theme.font_title_base;
+
     if (font_size == RF_FONT_LARGE) {
-        s_scaled_main = scale_font_aa(g_theme.font_main_base, 5, 4);
-        s_scaled_title = scale_font_aa(g_theme.font_title_base, 5, 4);
+        if (g_theme.font_main_large) main_f = g_theme.font_main_large;
+        else { s_scaled_main = scale_font_aa(g_theme.font_main_base, 5, 4); if (s_scaled_main) main_f = s_scaled_main; }
+        if (g_theme.font_title_large) title_f = g_theme.font_title_large;
+        else { s_scaled_title = scale_font_aa(g_theme.font_title_base, 5, 4); if (s_scaled_title) title_f = s_scaled_title; }
     } else if (font_size == RF_FONT_XLARGE) {
-        s_scaled_main = scale_font_aa(g_theme.font_main_base, 7, 5);
-        s_scaled_title = scale_font_aa(g_theme.font_title_base, 7, 5);
+        if (g_theme.font_main_xlarge) main_f = g_theme.font_main_xlarge;
+        else { s_scaled_main = scale_font_aa(g_theme.font_main_base, 7, 5); if (s_scaled_main) main_f = s_scaled_main; }
+        if (g_theme.font_title_xlarge) title_f = g_theme.font_title_xlarge;
+        else { s_scaled_title = scale_font_aa(g_theme.font_title_base, 7, 5); if (s_scaled_title) title_f = s_scaled_title; }
     }
-    g_theme.font_main = s_scaled_main ? s_scaled_main : g_theme.font_main_base;
-    g_theme.font_title = s_scaled_title ? s_scaled_title : g_theme.font_title_base;
+    g_theme.font_main = main_f;
+    g_theme.font_title = title_f;
 }
 
 static const struct { const char *name; size_t offset; } PALETTE_ROLES[] = {
@@ -243,6 +251,10 @@ void theme_load(const char *name) {
     const cJSON *fonts = cJSON_GetObjectItem(root, "fonts");
     set_font(&g_theme.font_main_base, &g_font_main_classic, fonts, "main");
     set_font(&g_theme.font_title_base, &g_font_title_classic, fonts, "title");
+    set_font(&g_theme.font_main_large, NULL, fonts, "main_large");
+    set_font(&g_theme.font_main_xlarge, NULL, fonts, "main_xlarge");
+    set_font(&g_theme.font_title_large, NULL, fonts, "title_large");
+    set_font(&g_theme.font_title_xlarge, NULL, fonts, "title_xlarge");
     g_theme.font_main = g_theme.font_main_base;
     g_theme.font_title = g_theme.font_title_base;
     const cJSON *layout = cJSON_GetObjectItem(root, "layout");

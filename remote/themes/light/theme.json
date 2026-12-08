@@ -25,7 +25,14 @@
     "icon_outline": "#A0A7B3"
   },
   "line_art": "#2B2F36",
-  "fonts": { "main": "fonts/main.faa", "title": "fonts/title.faa" },
+  "fonts": {
+    "main": "fonts/main.faa",
+    "main_large": "fonts/main_large.faa",
+    "main_xlarge": "fonts/main_xlarge.faa",
+    "title": "fonts/title.faa",
+    "title_large": "fonts/title_large.faa",
+    "title_xlarge": "fonts/title_xlarge.faa"
+  },
   "layout": "list",
   "wallpaper": "none"
 }
