@@ -161,6 +161,67 @@ await t.check('legacy UI: pluginSelectableCommands merges default_commands and o
     legacy.pluginSelectableCommands({ device_definition: { default_commands: plug.device_definition.default_commands } }).map(c => c.name),
     ['PowerOff', 'Standby']
   );
+  const bad = {
+    id: 'bad',
+    device_definition: {
+      default_commands: [{ name: 5, keyCode: 'X' }, { name: '   ' }, { name: 'Power', keyCode: 'P' }],
+      optional_commands: [{ name: null }, { name: 42 }, { name: 'Opt', keyCode: 'O' }],
+    },
+  };
+  assert.deepEqual(legacy.pluginSelectableCommands(bad).map(c => c.name), ['Power', 'Opt']);
+});
+
+await t.check('legacy UI: renderPluginPresetsList shows optional_commands and single Add posts range/irKeyCode/irWhen', async () => {
+  const { HarmonyAppDevicesStudio } = await import('../android-app/src/app/app_devices_studio.js');
+  const cont = body.appendChild(document.createElement('div'));
+  cont.id = 'plugPresetsContainer';
+  const fakeBtn = document.createElement('button');
+  fakeBtn.setAttribute('data-name', 'Astro Bot');
+  fakeBtn.setAttribute('data-code', 'PLUGIN:ps5-ava:launch:PPSA21564');
+  cont.querySelectorAll = sel => (sel === '.btn-plug-preset-add' ? [fakeBtn] : []);
+  const posted = [];
+  const dev = {
+    id: '42',
+    plugin: 'ps5-ava',
+    commands: [{ name: 'PowerOff', keyCode: 'PLUGIN:ps5-ava:PowerOff' }],
+    config: {},
+  };
+  const plug = {
+    id: 'ps5-ava',
+    device_definition: {
+      default_commands: [
+        { name: 'PowerOff', keyCode: 'PLUGIN:ps5-ava:PowerOff' },
+        { name: 5, keyCode: 'PLUGIN:ps5-ava:Bad' },
+      ],
+      optional_commands: [
+        { name: 'Astro Bot', keyCode: 'PLUGIN:ps5-ava:launch:PPSA21564', range: [1, 5], irKeyCode: IR, irWhen: 'hdmi_via_ir' },
+      ],
+    },
+  };
+  const ctx = {
+    installedPlugins: [plug],
+    inventory: { devices: [dev] },
+    client: {
+      postJson: async (path, payload) => { posted.push({ path, payload }); return { ok: true }; },
+    },
+    refreshData: async () => {},
+    updateStudioDeviceView: () => {},
+  };
+  await HarmonyAppDevicesStudio.prototype.renderPluginPresetsList.call(ctx, dev);
+  assert.match(cont.innerHTML, /btn-plug-preset-add[^>]*data-name="Astro Bot"/);
+  assert.doesNotMatch(cont.innerHTML, /PLUGIN:ps5-ava:Bad/);
+  await fakeBtn.fire('click');
+  assert.equal(posted.length, 1);
+  assert.equal(posted[0].path, '/api/command-save');
+  assert.deepEqual(posted[0].payload, {
+    deviceId: '42',
+    name: 'Astro Bot',
+    raw: 'PLUGIN:ps5-ava:launch:PPSA21564',
+    mode: 'plugin',
+    range: [1, 5],
+    irKeyCode: IR,
+    irWhen: 'hdmi_via_ir',
+  });
 });
 
 t.finish();

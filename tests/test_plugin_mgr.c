@@ -235,6 +235,21 @@ int main(void) {
     unlink("/tmp/test_iralt.tar.gz");
     printf("[+] default_commands with irKeyCode and irWhen: installed.\n");
 
+    /* Valid optional_commands with range, irKeyCode and irWhen are accepted */
+    make_src("optcmd", "1", "exec sleep 300");
+    write_file(SRC "/manifest.json",
+               "{\"id\": \"optcmd\", \"version\": \"1\", \"entrypoint\": \"bin/drv\", \"device_definition\": {"
+               "\"config_fields\": [{\"key\": \"hdmi_via_ir\", \"type\": \"boolean\"}], \"optional_commands\": ["
+               "{\"name\": \"Optical\", \"keyCode\": \"PLUGIN:optcmd:KEY_OPTICAL\", \"range\": [0, 10],"
+               " \"irKeyCode\": \"G:GoVideoO1 32 Bit:()(0xE0E07D82)():3\", \"irWhen\": \"hdmi_via_ir\"}]}}", 0);
+    pack("/tmp/test_optcmd.tar.gz");
+    rc = plugin_mgr_install_archive("/tmp/test_optcmd.tar.gz", NULL, err, sizeof(err));
+    if (rc != 0) fprintf(stderr, "optcmd install: rc=%d err=%s\n", rc, err);
+    assert(rc == 0);
+    plugin_mgr_uninstall("optcmd");
+    unlink("/tmp/test_optcmd.tar.gz");
+    printf("[+] optional_commands with range, irKeyCode and irWhen: installed.\n");
+
     /* A library the Hub has (HARMONY_PLUGIN_LIB_DIR) is accepted */
     sh("mkdir -p " ROOT "/lib && : > " ROOT "/lib/libok.so.0");
     make_src("libuser", "1", "exec sleep 300");

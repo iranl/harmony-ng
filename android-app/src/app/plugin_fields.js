@@ -70,14 +70,14 @@ export function pluginDefaultCommand(c, pluginId) {
 // (deduped by lowercased name; optional_commands are not added to a newly created device).
 export function pluginSelectableCommands(plug) {
   const dd = plug?.device_definition || plug?.manifest?.device_definition;
-  const def = Array.isArray(dd?.default_commands) ? dd.default_commands : [];
-  const opt = Array.isArray(dd?.optional_commands) ? dd.optional_commands : [];
-  if (opt.length === 0) return def;
-  const seen = new Set(def.map(c => String(c?.name || '').toLowerCase()));
-  const out = [...def];
-  for (const c of opt) {
-    const n = String(c?.name || '').toLowerCase();
-    if (!n || seen.has(n)) continue;
+  const defRaw = Array.isArray(dd?.default_commands) ? dd.default_commands : [];
+  const optRaw = Array.isArray(dd?.optional_commands) ? dd.optional_commands : [];
+  const seen = new Set();
+  const out = [];
+  for (const c of [...defRaw, ...optRaw]) {
+    if (typeof c?.name !== 'string' || !c.name.trim()) continue;
+    const n = c.name.toLowerCase();
+    if (seen.has(n)) continue;
     seen.add(n);
     out.push(c);
   }

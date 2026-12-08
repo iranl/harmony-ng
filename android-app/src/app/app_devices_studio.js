@@ -1082,11 +1082,15 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
         btn.textContent = '...';
         btn.disabled = true;
         try {
-          await this.client.saveLearnedCommand({
-            deviceId: dev.id,
+          const cmdObj = defCmds.find(x => x.name === name);
+          await this.client.postJson('/api/command-save', {
+            deviceId: String(dev.id),
             name,
             raw: keyCode,
-            mode: 'plugin'
+            mode: 'plugin',
+            ...(Array.isArray(cmdObj?.range) ? { range: cmdObj.range } : {}),
+            ...(cmdObj?.irKeyCode ? { irKeyCode: cmdObj.irKeyCode } : {}),
+            ...(cmdObj?.irWhen ? { irWhen: cmdObj.irWhen } : {})
           });
           await this.refreshData();
           const updatedDev = (this.inventory.devices || []).find(d => String(d.id) === String(dev.id));
