@@ -63,7 +63,11 @@
     color: var(--text);
   }
 
-  /* The filter chip keeps its 32 px look; this transparent layer makes the hit area 48 px. */
+  /*
+   * The filter chip keeps its 32 px look; this transparent layer makes the hit area at least
+   * 48 x 48 px. It reaches 8 px above and below the chip, so wrapped chip rows need a row gap
+   * of 16 px or the lower chip takes clicks meant for the upper one.
+   */
   .filter {
     position: relative;
   }
@@ -71,7 +75,8 @@
   .filter::before {
     content: '';
     position: absolute;
-    inset: calc((32px - var(--touch-min)) / 2) 0;
+    /* From the padding box (the border is not part of 100%), so the layer is 48 px on both axes. */
+    inset: min(0px, calc((100% - var(--touch-min)) / 2));
   }
 
   .filter {
@@ -97,5 +102,15 @@
   .filter:disabled {
     opacity: 0.38;
     cursor: not-allowed;
+  }
+
+  @media (forced-colors: active) {
+    /* Forced colours reset the fill and border that mark the selected chip. */
+    .filter.selected {
+      forced-color-adjust: none;
+      background: Highlight;
+      border-color: Highlight;
+      color: HighlightText;
+    }
   }
 </style>

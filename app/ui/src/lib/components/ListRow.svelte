@@ -9,6 +9,10 @@
     leading?: Snippet;
     /** A control of its own (a switch, a button): it stays outside the row's action. */
     trailing?: Snippet;
+    /**
+     * A navigation chevron, inside the row's action. With a `trailing` control it follows that
+     * control instead and is decoration only: a click on it does nothing.
+     */
     chevron?: boolean;
     href?: string;
     disabled?: boolean;
@@ -143,6 +147,15 @@
     font-size: var(--size-body);
     text-align: left;
     text-decoration: none;
+  }
+
+  /* With a trailing control the action, not the row, lights up: give it the card's corners. */
+  .list-row.has-trailing:first-child .row-action {
+    border-top-left-radius: var(--radius-card);
+  }
+
+  .list-row.has-trailing:last-child .row-action {
+    border-bottom-left-radius: var(--radius-card);
   }
 
   .list-row:has(> .trailing) .row-action {

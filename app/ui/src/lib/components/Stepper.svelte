@@ -60,8 +60,14 @@
     }
   }
 
+  /** Applies what was typed. Leaving the field untouched never rewrites a value it was given. */
   function commit(): void {
-    apply(currentNumber());
+    const typed = draftNumber();
+    if (typed === null) {
+      draft = null;
+      return;
+    }
+    apply(normalize(typed));
   }
 
   function stepBy(direction: -1 | 1): void {
@@ -200,6 +206,20 @@
 
   .plus::before {
     transform: translate(-50%, -50%) rotate(90deg);
+  }
+
+  @media (forced-colors: active) {
+    /* Forced colours replace backgrounds with Canvas, which would erase the drawn signs. */
+    .sign::before,
+    .sign::after {
+      forced-color-adjust: none;
+      background: ButtonText;
+    }
+
+    .step-button:disabled .sign::before,
+    .step-button:disabled .sign::after {
+      background: GrayText;
+    }
   }
 
   .number {

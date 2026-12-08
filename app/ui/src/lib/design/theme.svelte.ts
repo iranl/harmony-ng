@@ -72,12 +72,15 @@ export function createThemeStore(environment: Partial<ThemeEnvironment> = {}): T
   let preference = $state<ThemePreference>(readPreference(storage));
   let systemPrefersDark = $state<boolean | null>(media ? media.matches : null);
 
-  const resolved = $derived(resolveTheme(preference, systemPrefersDark));
+  // A plain function, not $derived: the app-wide store can be created inside a component (the
+  // gallery), and a derived owned by that component would go stale once it unmounts.
+  const resolved = (): ResolvedTheme => resolveTheme(preference, systemPrefersDark);
 
   function apply(): void {
     if (!root) return;
-    root.dataset.theme = resolved;
-    root.style.colorScheme = resolved;
+    const theme = resolved();
+    root.dataset.theme = theme;
+    root.style.colorScheme = theme;
   }
 
   function onSystemChange(event: MediaQueryListEvent): void {
@@ -93,7 +96,7 @@ export function createThemeStore(environment: Partial<ThemeEnvironment> = {}): T
       return preference;
     },
     get resolved() {
-      return resolved;
+      return resolved();
     },
     setPreference(next: ThemePreference): void {
       preference = next;

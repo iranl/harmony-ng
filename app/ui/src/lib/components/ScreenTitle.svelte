@@ -58,6 +58,9 @@
     font-size: var(--size-screen-title);
     font-weight: 500;
     line-height: 1.2;
+    /* A long single word ("Fernbedienung" at 200% text) breaks instead of running off screen. */
+    hyphens: auto;
+    overflow-wrap: anywhere;
   }
 
   .subtitle {

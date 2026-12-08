@@ -136,4 +136,22 @@ describe('Stepper', () => {
 
     expect(onchange).toHaveBeenCalledExactlyOnceWith(4);
   });
+
+  it.each([
+    ['off the step', { value: 1234, step: 100 }, 1234],
+    ['above max', { value: 500, max: 120 }, 500],
+  ])(
+    'leaves a stored value %s untouched when the field is only focused and left',
+    async (_case, props, shown) => {
+      const user = userEvent.setup();
+      const onchange = vi.fn();
+      render(Stepper, { props: { ...labels, ...props, onchange } });
+
+      await user.click(screen.getByRole('spinbutton', { name: 'Delay' }));
+      await user.tab();
+
+      expect(screen.getByRole('spinbutton', { name: 'Delay' })).toHaveValue(shown);
+      expect(onchange).not.toHaveBeenCalled();
+    },
+  );
 });

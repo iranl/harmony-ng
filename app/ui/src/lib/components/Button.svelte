@@ -95,7 +95,8 @@
   .button[data-size='small']::before {
     content: '';
     position: absolute;
-    inset: calc((40px - var(--touch-min)) / 2) 0;
+    /* From the padding box (the border is not part of 100%), so the layer is 48 px high. */
+    inset: min(0px, calc((100% - var(--touch-min)) / 2));
   }
 
   .button[data-size='large'] {
