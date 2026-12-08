@@ -103,6 +103,12 @@ typedef struct {
      * both is sent; a key of another page is translated or dropped (host_pages_effective). */
     uint8_t pages;
     uint8_t paired_pages;
+    /* The device state's bt_link source (hub_daemon, docs/API.md 13.2): the Hub asked for the
+     * close now running (disconnect_host, pairing mode), why the last link ended (BT_LINK_END_*,
+     * bt_status_json.h) and when (CLOCK_MONOTONIC ms of the last link up or end) */
+    bool hub_close;
+    uint8_t link_end;
+    uint64_t link_ms;
 } host_conn_t;
 
 #define MAX_HOST_RECONNECT_ATTEMPTS 25

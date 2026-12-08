@@ -29,6 +29,34 @@ static void put_pages(FILE *f, uint8_t pg) {
     fputc(']', f);
 }
 
+const char *bt_link_end_name(uint8_t end) {
+    switch (end) {
+        case BT_LINK_END_HOST: return "host";
+        case BT_LINK_END_HUB: return "hub";
+        case BT_LINK_END_TIMEOUT: return "timeout";
+        case BT_LINK_END_FAILED: return "failed";
+        default: return NULL;
+    }
+}
+
+uint8_t bt_link_end_open_failed(uint8_t status, bool hub_close) {
+    if (hub_close || status == 0x16) return BT_LINK_END_HUB; /* cancelled: connection terminated by local host */
+    switch (status) {
+        case 0x04: /* page timeout: nobody answered the page */
+        case 0x08: /* connection timeout */
+        case 0x10: /* connection accept timeout exceeded */
+        case 0x22: /* LMP response timeout */
+        case 0x69: /* L2CAP: no answer to the connection request (RTX timeout) */
+            return BT_LINK_END_TIMEOUT;
+        default:
+            return BT_LINK_END_FAILED;
+    }
+}
+
+uint8_t bt_link_end_acl(uint8_t reason, bool hub_close) {
+    return (hub_close || reason == 0x16) ? BT_LINK_END_HUB : BT_LINK_END_HOST;
+}
+
 void bt_status_write(FILE *f, const bt_status_view_t *v) {
     fprintf(f, "{\n");
     fprintf(f, "  \"backend\": \"btstack\",\n");
@@ -68,6 +96,11 @@ void bt_status_write(FILE *f, const bt_status_view_t *v) {
         put_pages(f, ps3 ? 0 : (h->pages ? h->pages : BT_PAGES_ALL));
         fprintf(f, ", \"paired_pages\": ");
         put_pages(f, ps3 ? 0 : (h->paired_pages ? h->paired_pages : BT_PAGES_ALL));
+        fprintf(f, ", \"link_end\": ");
+        const char *end = bt_link_end_name(h->link_end);
+        if (end) put_str(f, end);
+        else fprintf(f, "null");
+        fprintf(f, ", \"link_ms\": %llu", h->link_ms);
         fputc('}', f);
     }
     fprintf(f, "\n  ]\n");

@@ -649,7 +649,7 @@ void execute_btstack_cmd(const char *cmd_in) {
          * accepts. */
         for (int i = 0; i < MAX_HOST_CONNS; i++) {
             if (g_hosts[i].connected && g_hosts[i].hid_cid) {
-                hid_device_disconnect(g_hosts[i].hid_cid);
+                host_close_by_hub(&g_hosts[i]);
             }
         }
         if (g_host_connected && g_host_hid_cid) {
@@ -832,7 +832,7 @@ void execute_btstack_cmd(const char *cmd_in) {
             }
             for (int i = 0; i < MAX_HOST_CONNS; i++) {
                 if (memcmp(g_hosts[i].addr, tgt, 6) == 0 && g_hosts[i].hid_cid) {
-                    hid_device_disconnect(g_hosts[i].hid_cid);
+                    host_close_by_hub(&g_hosts[i]);
                     char dmsg[64];
                     snprintf(dmsg, sizeof(dmsg), "Host %s disconnect requested", addr_str);
                     log_msg(dmsg);
@@ -846,7 +846,7 @@ void execute_btstack_cmd(const char *cmd_in) {
             rq_clear();
             for (int i = 0; i < MAX_HOST_CONNS; i++) {
                 if (g_hosts[i].connected && g_hosts[i].hid_cid) {
-                    hid_device_disconnect(g_hosts[i].hid_cid);
+                    host_close_by_hub(&g_hosts[i]);
                 }
             }
             if (g_host_connected && g_host_hid_cid) {

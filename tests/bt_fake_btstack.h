@@ -111,6 +111,9 @@ typedef struct {
     uint8_t profile;
     uint8_t pages;
     uint8_t paired_pages;
+    bool hub_close;
+    uint8_t link_end;
+    uint64_t link_ms;
 } host_conn_t;
 #include "bt_pages.h"
 #define MAX_HOST_RECONNECT_ATTEMPTS 25

@@ -199,6 +199,25 @@ bool is_host_connected(const bd_addr_t addr) {
     return false;
 }
 
+static uint64_t link_now_ms(void) {
+    struct timespec ts;
+    if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0) return 0;
+    return (uint64_t)ts.tv_sec * 1000u + (uint64_t)(ts.tv_nsec / 1000000);
+}
+
+void host_note_link(host_conn_t *h, uint8_t end) {
+    if (!h) return;
+    h->link_end = end;
+    h->link_ms = link_now_ms();
+    h->hub_close = false;
+}
+
+void host_close_by_hub(host_conn_t *h) {
+    if (!h || !h->hid_cid) return;
+    h->hub_close = true;
+    hid_device_disconnect(h->hid_cid);
+}
+
 bool host_manual_disconnect(const bd_addr_t addr) {
     for (int i = 0; i < MAX_HOST_CONNS; i++) {
         if (!is_null_bd_addr(g_hosts[i].addr) && memcmp(g_hosts[i].addr, addr, 6) == 0) {
@@ -372,6 +391,8 @@ void update_status(const char *state_str) {
         h->profile = bt_profile_name(g_hosts[i].profile);
         h->pages = g_hosts[i].profile == BT_PROFILE_PS3 ? 0 : host_pages_effective(&g_hosts[i]);
         h->paired_pages = g_hosts[i].paired_pages ? g_hosts[i].paired_pages : BT_PAGES_ALL;
+        h->link_end = g_hosts[i].connected ? BT_LINK_END_NONE : g_hosts[i].link_end;
+        h->link_ms = (unsigned long long)g_hosts[i].link_ms;
     }
     /* Written whole, then renamed over the old one: a reader (GET /api/bt-status) that came
      * between the truncation and the write saw an empty file and answered "no hosts" */
@@ -806,7 +827,11 @@ void host_open_failed(const bd_addr_t conn_addr_in, uint16_t cid, uint8_t status
     bool known = false;
     for (int i = 0; i < MAX_HOST_CONNS; i++) {
         bool same = memcmp(g_hosts[i].addr, conn_addr, 6) == 0;
-        if (same && !is_null_bd_addr(conn_addr)) known = true;
+        if (same && !is_null_bd_addr(conn_addr)) {
+            known = true;
+            /* the device state: no answer = off; cancelled by the Hub = not known */
+            host_note_link(&g_hosts[i], bt_link_end_open_failed(status, g_hosts[i].hub_close));
+        }
         if (same || g_hosts[i].hid_cid == cid) {
             g_hosts[i].connected = false;
             g_hosts[i].hid_cid = 0;

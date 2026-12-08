@@ -15,7 +15,11 @@
  *   - host table: no gap_disconnect(0) for a host that never had a link, a host that cannot be
  *     tried now waits for its turn, the pinned BLE remote is found in bt_remote_map.json, the
  *     default-host scan stays inside its buffer, the status file is replaced whole
- *   - BLE: forget cancels a connection being set up; the key store gets a record only on change */
+ *   - BLE: forget cancels a connection being set up; the key store gets a record only on change
+ *   - link ends for hub_daemon's device state (docs/API.md 13.2): a connection attempt that gets
+ *     no answer is "timeout", one the Hub cancelled or a link it closed itself (disconnect_host,
+ *     pairing mode) is "hub", another failure "failed", each with the time; a connected host
+ *     shows none */
 #include "bt_fake_btstack.h"
 
 /* ---- the code ---- */
@@ -350,6 +354,94 @@ static void test_hosts(void) {
     CHECK(count_calls("gap_connect_cancel") == 0, "and does nothing of the kind otherwise");
 }
 
+/* The status file as text (at most 4 KB) */
+static void read_status(char *st, size_t cap) {
+    FILE *f = fopen(STATUS_FILE, "r");
+    size_t n = f ? fread(st, 1, cap - 1, f) : 0;
+    if (f) fclose(f);
+    st[n] = '\0';
+}
+
+/* The host entry of addr in the status file (from its "addr" up to the closing brace) */
+static void host_json(const char *st, const char *addr, char *out, size_t cap) {
+    out[0] = '\0';
+    char key[40];
+    snprintf(key, sizeof(key), "{\"addr\": \"%s\"", addr);
+    const char *p = strstr(st, key);
+    if (!p) return;
+    const char *e = strchr(p, '}');
+    size_t n = e ? (size_t)(e - p + 1) : strlen(p);
+    if (n >= cap) n = cap - 1;
+    memcpy(out, p, n);
+    out[n] = '\0';
+}
+
+static void test_link_ends(void) {
+    printf("[-] link ends for the device state\n");
+    char st[4096], hj[512];
+
+    CHECK(bt_link_end_open_failed(0x04, false) == BT_LINK_END_TIMEOUT, "page timeout (0x04) is a timeout");
+    CHECK(bt_link_end_open_failed(0x08, false) == BT_LINK_END_TIMEOUT &&
+          bt_link_end_open_failed(0x10, false) == BT_LINK_END_TIMEOUT &&
+          bt_link_end_open_failed(0x22, false) == BT_LINK_END_TIMEOUT &&
+          bt_link_end_open_failed(0x69, false) == BT_LINK_END_TIMEOUT, "connection, accept, LMP and L2CAP timeouts too");
+    CHECK(bt_link_end_open_failed(0x16, false) == BT_LINK_END_HUB, "an attempt the Hub cancelled (0x16) is the Hub's");
+    CHECK(bt_link_end_open_failed(0x04, true) == BT_LINK_END_HUB, "a timeout after the Hub asked for the close is the Hub's");
+    CHECK(bt_link_end_open_failed(0x05, false) == BT_LINK_END_FAILED, "another failure (authentication) is only failed");
+    CHECK(bt_link_end_acl(0x13, false) == BT_LINK_END_HOST && bt_link_end_acl(0x08, false) == BT_LINK_END_HOST,
+          "an ACL drop by the host or out of range is the host's");
+    CHECK(bt_link_end_acl(0x16, false) == BT_LINK_END_HUB && bt_link_end_acl(0x13, true) == BT_LINK_END_HUB,
+          "an ACL drop by the local host, or after the Hub asked, is the Hub's");
+
+    setup_hosts();
+    snprintf(s_activity, sizeof(s_activity), "-1"); /* no reconnect loops in this test */
+    update_status("ready");
+    read_status(st, sizeof(st));
+    host_json(st, "00:11:22:33:44:01", hj, sizeof(hj));
+    CHECK(strstr(hj, "\"link_end\": null") != NULL && strstr(hj, "\"link_ms\": 0") != NULL,
+          "a host with no link event since the start: link_end null, link_ms 0 (%s)", hj);
+
+    host_open_failed(ADDR_B, 0, 0x04);
+    read_status(st, sizeof(st));
+    host_json(st, "00:11:22:33:44:02", hj, sizeof(hj));
+    CHECK(strstr(hj, "\"link_end\": \"timeout\"") != NULL && strstr(hj, "\"link_ms\": 0") == NULL,
+          "an attempt with no answer is written as timeout, with its time (%s)", hj);
+
+    host_open_failed(ADDR_B, 0, 0x05);
+    read_status(st, sizeof(st));
+    host_json(st, "00:11:22:33:44:02", hj, sizeof(hj));
+    CHECK(strstr(hj, "\"link_end\": \"failed\"") != NULL, "a refused attempt is written as failed (%s)", hj);
+
+    reset_calls();
+    execute_btstack_cmd("disconnect_host 00:11:22:33:44:01");
+    CHECK(g_hosts[0].hub_close && count_calls("hid_device_disconnect") == 1,
+          "disconnect_host marks the close as the Hub's before it closes the channel");
+    host_note_link(&g_hosts[0], g_hosts[0].hub_close ? BT_LINK_END_HUB : BT_LINK_END_HOST); /* what the close event does */
+    CHECK(g_hosts[0].link_end == BT_LINK_END_HUB && !g_hosts[0].hub_close && g_hosts[0].link_ms > 0,
+          "so its close event records the Hub's close and clears the mark");
+
+    setup_hosts();
+    snprintf(s_activity, sizeof(s_activity), "-1");
+    g_hosts[0].hub_close = true;
+    host_open_failed(ADDR_A, 0, 0x04);
+    CHECK(g_hosts[0].link_end == BT_LINK_END_HUB, "an attempt cancelled by the Hub's close is the Hub's, not a timeout");
+
+    setup_hosts();
+    execute_btstack_cmd("pair_host_on Harmony Keyboard");
+    CHECK(g_hosts[0].hub_close, "pairing mode closes the connected hosts as the Hub's own closes");
+    execute_btstack_cmd("pair_host_off");
+
+    setup_hosts();
+    host_note_link(&g_hosts[0], BT_LINK_END_HOST);
+    g_hosts[0].connected = true;
+    host_note_link(&g_hosts[0], BT_LINK_END_NONE); /* the link came up again */
+    update_status("ready");
+    read_status(st, sizeof(st));
+    host_json(st, "00:11:22:33:44:01", hj, sizeof(hj));
+    CHECK(strstr(hj, "\"connected\": true") != NULL && strstr(hj, "\"link_end\": null") != NULL &&
+          strstr(hj, "\"link_ms\": 0") == NULL, "a connected host shows no end, and the time its link came up (%s)", hj);
+}
+
 int main(void) {
     if (system("rm -rf " TEST_DIR " && mkdir -p " TEST_DIR) != 0) return 1;
     if (mkfifo(BTHID_FIFO, 0600) != 0) {
@@ -363,6 +455,7 @@ int main(void) {
     test_text();
     test_files();
     test_hosts();
+    test_link_ends();
     if (g_bthid_fifo_fd >= 0) close(g_bthid_fifo_fd);
     if (system("rm -rf " TEST_DIR) != 0) return 1;
     if (s_fail) return 1;
