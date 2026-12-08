@@ -19,7 +19,7 @@ import {
   safeImportName
 } from '../irdb.js';
 import { t, setLanguage, getInitialLanguage, tf, tfHtml } from '../i18n.js';
-import { pluginInputValue } from './plugin_fields.js';
+import { pluginInputValue, pluginDefaultCommands } from './plugin_fields.js';
 import iconMetadata from '../icon-metadata.json';
 import {
   initIconCache,
@@ -393,7 +393,8 @@ export class HarmonyAppEventsNav extends HarmonyAppIconPicker {
       if (!dev) return;
       const pluginId = dev.plugin || (dev.type && dev.type.startsWith('plugin:') ? dev.type.substring(7) : '');
       const plug = (this.installedPlugins || []).find(p => p.id === pluginId);
-      const defCmds = plug?.device_definition?.default_commands || [];
+      const defCmds = pluginDefaultCommands(plug);
+      if (defCmds.length === 0) return alert(t('plg_no_default_cmds'));
       const existingNames = new Set((dev.commands || []).map(c => (typeof c === 'string' ? c : c.name || '').toLowerCase()));
       const toAdd = defCmds.filter(c => !existingNames.has(c.name.toLowerCase()));
       if (toAdd.length === 0) return alert(t('plg_all_cmds_added'));
@@ -402,7 +403,8 @@ export class HarmonyAppEventsNav extends HarmonyAppIconPicker {
       try {
         for (const c of toAdd) {
           // JSON, not the form saveLearnedCommand sends: a form cannot carry the range array
-          await this.client.postJson('/api/command-save', {
+          // withCommandTransport: on a combined device, the plugin transport the studio shows
+          await this.client.postJson('/api/command-save', this.client.withCommandTransport({
             deviceId: String(dev.id),
             name: c.name,
             raw: c.keyCode,
@@ -410,7 +412,7 @@ export class HarmonyAppEventsNav extends HarmonyAppIconPicker {
             ...(Array.isArray(c.range) ? { range: c.range } : {}),
             ...(c.irKeyCode ? { irKeyCode: c.irKeyCode } : {}),
             ...(c.irWhen ? { irWhen: c.irWhen } : {})
-          });
+          }));
         }
         await this.refreshData();
         const updatedDev = (this.inventory.devices || []).find(d => String(d.id) === String(dev.id));

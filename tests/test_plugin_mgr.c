@@ -216,6 +216,16 @@ int main(void) {
             assert(0);
         }
     }
+    /* a manifest over the 32 KB cap is named as such, not as a missing one */
+    make_src("ok", "1", "exec sleep 300");
+    sh("{ printf '{\"id\": \"ok\", \"version\": \"1\", \"entrypoint\": \"bin/drv\", \"pad\": \"'; "
+       "i=0; while [ $i -lt 33 ]; do printf '%01024d' 0; i=$((i+1)); done; printf '\"}'; } > " SRC "/manifest.json");
+    pack("/tmp/test_bad.tar.gz");
+    rc = plugin_mgr_install_archive("/tmp/test_bad.tar.gz", NULL, err, sizeof(err));
+    if (rc != -1 || !strstr(err, "larger than 32 KB")) {
+        fprintf(stderr, "large manifest: rc=%d err=%s\n", rc, err);
+        assert(0);
+    }
     assert(access(ROOT "/plugins/ok", F_OK) != 0);
     unlink("/tmp/test_bad.tar.gz");
     printf("[+] Bad manifests refused (id, version, entrypoint, config_fields, command range, irKeyCode, irWhen, requires_libs).\n");

@@ -281,6 +281,10 @@ def main():
             opt = command(device(hub), "Optical")
             check(st == 200 and opt.get("range") == [1, 10] and opt.get("irKeyCode") == IR_SOURCE and opt.get("irWhen") == "hdmi_via_ir",
                   "an optional command added via command-save takes range, irKeyCode and irWhen", str(opt))
+            # remove Optical first: a name the device already has keeps its stored fields, so only
+            # a name new to the device shows the fill from optional_commands
+            hub.http_post("/api/device-save", {"deviceId": DEV, "commands": [{"name": "Home", "keyCode": "PLUGIN:%s:KEY_HOME" % PID}]})
+            check(command(device(hub), "Optical") == {}, "Optical removed before the device-save check")
             st, _ = hub.http_post("/api/device-save", {"deviceId": DEV, "commands": [
                 {"name": "Home", "keyCode": "PLUGIN:%s:KEY_HOME" % PID},
                 {"name": "Optical", "keyCode": "PLUGIN:%s:KEY_OPTICAL" % PID}]})

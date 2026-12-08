@@ -169,10 +169,16 @@ await t.check('legacy UI: pluginSelectableCommands merges default_commands and o
     },
   };
   assert.deepEqual(legacy.pluginSelectableCommands(bad).map(c => c.name), ['Power', 'Opt']);
+  // "+ Add defaults": default_commands only, entries without a usable name dropped, the manifest's
+  // device_definition as fallback; a plugin with only optional_commands has none
+  assert.deepEqual(legacy.pluginDefaultCommands(bad).map(c => c.name), ['Power']);
+  assert.deepEqual(legacy.pluginDefaultCommands({ manifest: bad }).map(c => c.name), ['Power']);
+  assert.deepEqual(legacy.pluginDefaultCommands({ device_definition: { optional_commands: [{ name: 'Opt' }] } }), []);
 });
 
 await t.check('legacy UI: renderPluginPresetsList shows optional_commands and single Add posts range/irKeyCode/irWhen', async () => {
   const { HarmonyAppDevicesStudio } = await import('../android-app/src/app/app_devices_studio.js');
+  const { HarmonyClientSystemRemotes } = await import('../android-app/src/api/api_system_remotes.js');
   const cont = body.appendChild(document.createElement('div'));
   cont.id = 'plugPresetsContainer';
   const fakeBtn = document.createElement('button');
@@ -203,6 +209,9 @@ await t.check('legacy UI: renderPluginPresetsList shows optional_commands and si
     inventory: { devices: [dev] },
     client: {
       postJson: async (path, payload) => { posted.push({ path, payload }); return { ok: true }; },
+      // the client's own method: a combined device's studio transport (none set here)
+      withCommandTransport: HarmonyClientSystemRemotes.prototype.withCommandTransport,
+      commandTransport: null,
     },
     refreshData: async () => {},
     updateStudioDeviceView: () => {},
@@ -222,6 +231,14 @@ await t.check('legacy UI: renderPluginPresetsList shows optional_commands and si
     irKeyCode: IR,
     irWhen: 'hdmi_via_ir',
   });
+  // on a combined device the studio shows as its plugin view, the Add carries that transport
+  posted.length = 0;
+  ctx.client.commandTransport = { deviceId: '42', transport: 'plugin', plugin: 'ps5-ava' };
+  await fakeBtn.fire('click');
+  assert.equal(posted.length, 1);
+  assert.equal(posted[0].payload.transport, 'plugin');
+  assert.equal(posted[0].payload.plugin, 'ps5-ava');
+  assert.deepEqual(posted[0].payload.range, [1, 5]);
 });
 
 t.finish();

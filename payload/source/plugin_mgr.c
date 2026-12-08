@@ -1478,6 +1478,12 @@ static int install_archive_unlocked(const char *archive_path, const char *sha256
         }
     }
 
+    struct stat mst;
+    if (stat(mpath, &mst) == 0 && mst.st_size > 32768) {
+        delete_dir_recursive(tmp_unpack);
+        if (err_msg) snprintf(err_msg, err_msg_sz, "manifest.json is larger than 32 KB");
+        return -1;
+    }
     size_t flen = 0;
     char *mtxt = read_file_text_alloc(mpath, 32768, &flen);
     cJSON *manifest = mtxt ? cJSON_Parse(mtxt) : NULL;

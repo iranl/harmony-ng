@@ -66,6 +66,13 @@ export function pluginDefaultCommand(c, pluginId) {
   };
 }
 
+// The manifest's default_commands with a usable name (what "+ Add defaults" adds)
+export function pluginDefaultCommands(plug) {
+  const dd = plug?.device_definition || plug?.manifest?.device_definition;
+  const raw = Array.isArray(dd?.default_commands) ? dd.default_commands : [];
+  return raw.filter(c => typeof c?.name === 'string' && c.name.trim());
+}
+
 // Commands selectable in the device editor: default_commands followed by optional_commands
 // (deduped by lowercased name; optional_commands are not added to a newly created device).
 export function pluginSelectableCommands(plug) {

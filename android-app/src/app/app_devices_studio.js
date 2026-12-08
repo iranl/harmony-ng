@@ -1083,7 +1083,8 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
         btn.disabled = true;
         try {
           const cmdObj = defCmds.find(x => x.name === name);
-          await this.client.postJson('/api/command-save', {
+          // withCommandTransport: on a combined device, the plugin transport the studio shows
+          await this.client.postJson('/api/command-save', this.client.withCommandTransport({
             deviceId: String(dev.id),
             name,
             raw: keyCode,
@@ -1091,7 +1092,7 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
             ...(Array.isArray(cmdObj?.range) ? { range: cmdObj.range } : {}),
             ...(cmdObj?.irKeyCode ? { irKeyCode: cmdObj.irKeyCode } : {}),
             ...(cmdObj?.irWhen ? { irWhen: cmdObj.irWhen } : {})
-          });
+          }));
           await this.refreshData();
           const updatedDev = (this.inventory.devices || []).find(d => String(d.id) === String(dev.id));
           if (updatedDev) this.updateStudioDeviceView(updatedDev);
