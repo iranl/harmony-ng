@@ -4297,7 +4297,7 @@ on the main loop blocks at all:
 ### 12.5 State: `device_state`
 
 The bridge reports the state of the devices it marked `"state": true`, keyed by the Hub device ids
-of 12.2, with the object, the routes and the rules of design section 5.1 and 5.2
+of 12.2, with the object, the routes and the rules of section 13 (design section 5.1 and 5.2)
 (`"reporter": "ha"`; `level` for brightness, position or speed). That section is the reference;
 in short: one report for all devices, changes coalesced over 2 s, a heartbeat at least every
 30 s, a device is `unknown` after 90 s without a report, never written to flash.
@@ -4308,10 +4308,10 @@ in short: one report for all devices, changes coalesced over 2 s, a heartbeat at
 - When the bridge's connection closes, a command waiting for a result and every later send
   answer `503` at once, while the reported state follows the 90 s rule: a bridge that reconnects
   within that time keeps its devices' state.
-- `device_state` and `stateSource` do not exist on main yet (design section 13, step 2). Until a
-  Hub announces the capability `device_state`, `state` is stored and `stateSource` shown, but no
-  report is accepted and the UIs show no state. The integration sends `state: false` for every
-  device until it sends reports (12.2).
+- `device_state` and `stateSource` do not exist on main yet (design section 13, step 2; formats
+  in section 13). Until a Hub announces the capability `device_state_reports`, `state` is stored
+  and `stateSource` shown, but no report is accepted and the UIs show no state. The integration
+  sends `state: false` for every device until it sends reports (12.2).
 
 ### 12.6 Bridge status and forgetting the instance
 
@@ -4356,3 +4356,205 @@ This section adds nothing to the others yet. The code that implements it also ch
 1.12 (port 8088), 3.2 (names, ids and the `409` while a catalog is applied), 3.3, 3.5 to 3.7,
 3.10, 5.1, 9.2 and 10.9 (the rules above), 10.3 (addressing by id), 4.6 and the key map format
 (the fixed `value` of a step or binding, the removals of 12.3 on save).
+
+## 13. Device state (proposed, roadmap 3.4 and 3.5)
+
+**Status: proposed, not implemented.** This section fixes the formats of the device state module
+before any code is written, the way section 12 did for the Home Assistant bridge. Nothing in it
+exists yet. Two capabilities (`GET /api/status`, the snapshot's `hub.capabilities`) say how much
+of it a Hub has: `device_state` when the state can be read (13.5) and the measured sources work
+(13.2, 13.3), `device_state_reports` when reports are accepted as well (13.4). They can come in
+two releases. `docs/ACTIVITY_FSM_DESIGN.md` section 5 holds the reasons;
+this section is the reference for the formats and the rules.
+
+What it does: the Hub keeps, for each device that has a state source, whether the device is on,
+which input it is on and whether the source can see it at all. Two sources are measured by the
+Hub itself (a Bluetooth link, a network probe); two are reported by another party (Home
+Assistant, a plugin). This step only keeps and publishes the state: the activity engine does not
+use it yet (skipping a step whose state already matches and waiting for a state are roadmap 3.6).
+
+### 13.1 State sources
+
+Each device has a `stateSource` in its configuration (3.2). Without one it is `assumed`.
+
+| `stateSource` | How the state is known | Allowed on |
+|---|---|---|
+| `bt_link` | the device's Bluetooth link to the Hub (13.2) | a device with a `bdaddr` |
+| `probe` | a TCP connection or an HTTP request the Hub makes (13.3) | any device |
+| `ha` | reports from the Home Assistant integration (13.4) | any device; a `HomeAssistant` device gets it from its catalog entry (12.2) |
+| `plugin` | reports from the device's plugin (13.4) | a device with a `plugin` (3.2, 3.10) |
+| `assumed` | nothing: the activity engine keeps the state it assumes today | any device |
+
+A save with a source the device cannot have (`bt_link` without a `bdaddr`, `plugin` without a
+`plugin`) is refused (`400`, naming the field). Changing a device's source drops its state: the device
+is `unknown` until the new source gives a value.
+
+### 13.2 Bluetooth link (`bt_link`)
+
+The state follows the link between the Hub and the device's Bluetooth host (6.1):
+
+- link up: `power` `on`, `available` true;
+- link closed by the host and still down 10 s later, or a connection attempt by the Hub that
+  times out: `power` `off`, `available` true. A host that drops its link and opens it again
+  while it is on (Android TV boxes do now and then) stays `on`;
+- no attempt since the Hub started, or the link closed by the Hub itself (a power-off step,
+  6.4): `unknown`, `available` false. The Hub does not try to connect only to learn the state.
+
+A host that drops its link when it powers off (most TVs and Android TV boxes) gives a real on and
+off, late by as long as the host keeps the link after it goes to sleep (about 20 s for an Android
+TV box after `Sleep`). A host that keeps its Bluetooth radio up in standby stays `on`: use `probe`
+or `ha` for it.
+
+The Hub closes a host's link after its power-off step and does not connect to hosts while no
+activity runs. So after "everything off" a `bt_link` device is `unknown`, not `off`, until the
+next activity opens its link: `bt_link` tells which devices came on, not which went off.
+
+### 13.3 Network probe (`probe`)
+
+The device configuration carries the target:
+
+```json
+"stateSource": "probe",
+"stateProbe": {"host": "192.168.1.40", "port": 8009}
+```
+
+or `"stateProbe": {"url": "http://192.168.1.40:8080/status"}`. An HTTP or TCP device (3.9) that
+has no `stateProbe` uses a TCP connection to its `netHost:netPort`.
+
+- A TCP probe is a connection opened and closed again; nothing is sent. An HTTP probe is one
+  `GET` with `Connection: close`; any answer from 200 to 299 counts. Only `http://` URLs are
+  taken: for a device that answers on HTTPS only, probe its port with TCP.
+- One success gives `power` `on`; two failures in a row give `power` `off`. `available` is true
+  once a probe ended either way.
+- Every 10 s, each probe with a 2 s timeout, all from one worker thread: a slow device delays the
+  next probe, never a key or a step. At most 32 devices can have a probe.
+- The target is checked at save as `netHost` is (3.9): an address on the Hub itself is refused.
+- A probe cannot tell a device that is off from one that left the network, and a device that
+  answers in network standby reads as `on`. Choose a port that only answers while the device is
+  on (a TV's casting or remote-control port, a streamer's local API).
+
+### 13.4 Reports (`ha`, `plugin`)
+
+A reporter sends the state of every device it reports in one object:
+
+```json
+{"reporter": "ha", "session": "5f1c", "seq": 17,
+ "states": [
+   {"device": "3", "available": true, "power": "on", "input": "HDMI 2",
+    "volume": 0.35, "muted": false, "playing": "playing", "app": "Netflix"},
+   {"device": "12", "available": true, "power": "on", "level": 0.5}
+ ]}
+```
+
+| Field | Values |
+|---|---|
+| `reporter` | `ha`, or the plugin id for a plugin |
+| `session` | any string up to 32 characters, new each time the reporter starts |
+| `seq` | integer, higher in each report of a session |
+| `states[].device` | Hub device id |
+| `available` | bool: the reporter can see the device |
+| `power` | `on`, `off` or `unknown` |
+| `input` | an input name of the device as configured on the Hub, or null |
+| `volume`, `muted`, `playing`, `app` | 0 to 1, bool, `playing` / `paused` / `idle`, string up to 32 characters; each may be null or left out |
+| `level` | 0 to 1 (brightness, position or speed); may be null or left out |
+
+Ways in, all with the same object:
+
+- WebSocket action `device_state` (admin), with `msgId`; the reply is an `ack` with the fields
+  of the REST answer;
+- `POST /api/device-state` (admin);
+- MQTT `<base>/device_state/report` (the broker is trusted as admin, 8.1; no reply);
+- for `plugin`, the plugin's state datagram once the plugin protocol has one (roadmap 1.5); until
+  then a `plugin` source stays `unknown`.
+
+A report must fit the way it travels: a WebSocket frame of at most 4095 bytes (a longer one
+closes the connection, section 10; 65535 for the bridge once 12.1 exists), an MQTT packet of at
+most 8 KiB (a longer one is dropped, 8.1), a REST body of at most 64 KiB. A full report with
+display fields is about 200 bytes per device, so about 15 devices fit a WebSocket frame and 35
+an MQTT packet; a reporter with more uses `POST /api/device-state`.
+
+Answer: `{"ok": true, "accepted": 2, "rejected": [{"device": "9", "error": "state source is probe"}]}`.
+An entry is rejected when the device does not exist, its `stateSource` does not match the
+reporter (`ha` takes reports from `ha` only, `plugin` from that device's plugin only), or a value
+is out of range; the other entries are applied. A `HomeAssistant` device takes reports only from
+the bridge's connection (12.5).
+
+The whole report is refused when:
+
+- `400`: it is not valid JSON, `reporter`, `session` or `seq` is missing, or `states` has more
+  entries than the Hub's device limit (32 today; 96 with section 12);
+- `409` `{"ok": false, "error": "seq not newer", "last_seq": 17}`: the same `session` with a `seq`
+  not higher than the last one accepted. The Hub keeps the last session per reporter: a report
+  with another `session` is taken as a restart of the reporter and starts a new count;
+- `429` `{"ok": false, "error": "too many reports", "retry_after": 1}`: more than one report per
+  second from that reporter.
+
+Rules (design section 5.2):
+
+1. **One report, all devices.** An accepted report replaces everything that reporter said
+   before: a device it reported earlier and leaves out now goes to `unknown`.
+2. **Never invent state.** A field the reporter cannot read is `unknown` or null, never `off`. An
+   entry with `available` false has `power` `unknown`; the Hub stores it that way whatever the
+   entry says.
+3. **Freshness on the Hub's clock.** A reporter sends a report at least every 30 s even when
+   nothing changed. When the Hub has accepted nothing from a reporter for 90 s (measured on its
+   own monotonic clock), every device of that reporter goes to `unknown`. The reporter's own
+   time is never used.
+4. **A reporter that stops says nothing.** There is no last "off" when a reporter shuts down; the
+   90 s rule handles it.
+5. **RAM only.** Reports are never written to flash and are not part of a backup. After a Hub
+   restart every reported device is `unknown` until its next report.
+6. **Changes are coalesced by the reporter** over 2 s; the Hub's 429 is the backstop.
+7. **One reporter per device.** The device's `stateSource` names the only reporter it takes
+   (13.1). Two Home Assistant instances reporting the same device are not supported; the bridge
+   already takes one instance (12.1).
+8. **Display fields do not drive anything.** `volume`, `muted`, `playing`, `app` and `level` are
+   for the interfaces; only `available`, `power` and `input` will be used by the activity engine.
+
+The reporter maps its own vocabulary to these fields (for a Home Assistant media player,
+`standby` is `off`; `idle`, `playing` and `paused` are `on`). The Hub does not read entity ids,
+platforms or service names.
+
+### 13.5 Reading the state
+
+`GET /api/device-state` (every role: added to the `user` role's `GET` row of 11.5), optionally
+`?device=<id>`:
+
+```json
+{"ok": true, "devices": [
+  {"device": "3", "source": "ha", "available": true, "power": "on", "input": "HDMI 2",
+   "volume": 0.35, "muted": false, "playing": "playing", "app": "Netflix", "level": null,
+   "since": 1764770000, "age": 4},
+  {"device": "5", "source": "bt_link", "available": true, "power": "off", "input": null,
+   "since": 1764768800, "age": 1210}
+]}
+```
+
+- Only devices whose `stateSource` is not `assumed` are listed.
+- `since`: when `available`, `power` or `input` last changed (Hub clock, seconds; null while the
+  clock is not set). `age`: seconds since the source last gave a value (a probe, a link event, an
+  accepted report).
+- Display fields are present for `ha` and `plugin` sources only.
+
+The event `device_state` on the bus carries the entries that changed:
+
+```json
+{"type": "device_state", "seq": 91, "ts": 1764770004,
+ "devices": [{"device": "3", "source": "ha", "available": true, "power": "off", "input": null,
+              "since": 1764770004, "age": 0}]}
+```
+
+It is sent when any field of an entry other than `age` changes, at most once per second per
+device (changes in between are merged into the next event). The snapshot (10.14) has
+`device_state` with every entry, and MQTT publishes the full list, retained, on
+`<base>/device_state` after every change, and with the other retained topics at every connect
+and `sync`. A Hub that restarts publishes every entry as it is then (`unknown` for reported
+devices), which replaces the old retained copy.
+
+### 13.6 Sections to change when this is implemented
+
+This section adds nothing to the others yet. The code that implements it also changes: 1.2 and
+10.14 (the capability, the snapshot field), 3.1 and 3.2 (`stateSource`, `stateProbe` and their
+checks), 3.10 (a combined device's source), 8.1 (the two topics), 10 (the `device_state` action
+and event), 11.5 (the two routes), 12.5 (the 12.5 bullet that says the capability does not exist
+yet), and `docs/PLUGINS.md` once the plugin state datagram exists.
