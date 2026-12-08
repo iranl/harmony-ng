@@ -1,0 +1,206 @@
+/* config_push_worker() and the protocol of RF_CAP_ACT_UI_OPTS / RF_CAP_BUTTON_LAYOUT: what a new
+ * remote (slot 1, both bits) and an older one (slot 2, neither) get from the same maps.
+ * - 26 devices in one activity: the new remote gets all 26 and the activity's list in two
+ *   RF_MSG_ACT_DEVICES_CHUNK frames (22, then the append bit and 4); the older one gets the first
+ *   16 devices and one frame of at most 16 indexes, all below 16 (it reads no append bit).
+ * - RF_MSG_ACT_FLAGS, RF_MSG_CONFIRM_KEY (a confirm on "Back" covers its three codes), the
+ *   favourites (RF_CTYPE_FAVORITE) and the layout byte of RF_MSG_BUTTON_ICON: new remote only.
+ * - SETTINGS_PUSH payload[24] carries RF_SET_UI_OPTS_VALID and the font size.
+ * Same harness as test_rf_push_button_icons.c: the real hub_rf sources, /dev/rfspi a socket pair,
+ * a radio thread that ACKs every frame. */
+#undef main
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+#include <pthread.h>
+#include <sys/socket.h>
+
+#include "rf_state.h"
+#include "rf_spi.h"
+#include "rf_config_push.h"
+
+#define MAX_FRAMES 512
+
+typedef struct {
+    uint8_t type;
+    uint8_t p[25];
+} frame_t;
+
+static int s_radio_fd = -1;
+static volatile int s_stop;
+static frame_t s_frames[3][MAX_FRAMES];
+static int s_frame_count[3];
+
+static void *radio_worker(void *arg) {
+    (void)arg;
+    uint8_t buf[64];
+    while (!s_stop) {
+        ssize_t n = recv(s_radio_fd, buf, sizeof(buf), 0);
+        if (n <= 0) break;
+        if (n >= 30 && buf[0] == 0x12) {
+            int slot = buf[1] & 0x0F;
+            if (slot >= 1 && slot <= 2 && s_frame_count[slot] < MAX_FRAMES) {
+                frame_t *fr = &s_frames[slot][s_frame_count[slot]++];
+                fr->type = buf[3];
+                memcpy(fr->p, &buf[5], 25);
+            }
+            rf_signal_ack(buf[2] & 0x0F, 0, NULL);
+        }
+    }
+    return NULL;
+}
+
+static void write_file(const char *path, const char *text) {
+    FILE *f = fopen(path, "w");
+    if (!f) { perror(path); exit(1); }
+    fputs(text, f);
+    fclose(f);
+}
+
+static void run_push(void) {
+    memset(s_frame_count, 0, sizeof(s_frame_count));
+    s_stop = 0;
+    int sv[2];
+    if (socketpair(AF_UNIX, SOCK_SEQPACKET, 0, sv) != 0) { perror("socketpair"); exit(1); }
+    g_rf_fd = sv[0];
+    s_radio_fd = sv[1];
+    pthread_t th;
+    pthread_create(&th, NULL, radio_worker, NULL);
+    config_push_worker(NULL);
+    s_stop = 1;
+    shutdown(sv[0], SHUT_RDWR);
+    pthread_join(th, NULL);
+    close(sv[0]);
+    close(sv[1]);
+}
+
+static int count_type(int slot, uint8_t type) {
+    int n = 0;
+    for (int i = 0; i < s_frame_count[slot]; i++) n += s_frames[slot][i].type == type;
+    return n;
+}
+
+static const frame_t *nth_type(int slot, uint8_t type, int nth) {
+    for (int i = 0; i < s_frame_count[slot]; i++) {
+        if (s_frames[slot][i].type == type && nth-- == 0) return &s_frames[slot][i];
+    }
+    return NULL;
+}
+
+/* whether a CONFIRM_KEY frame to slot names code in context ctx */
+static int confirm_key_sent(int slot, const char *ctx, uint16_t code) {
+    for (int i = 0; i < s_frame_count[slot]; i++) {
+        const frame_t *fr = &s_frames[slot][i];
+        if (fr->type != RF_MSG_CONFIRM_KEY) continue;
+        for (int k = 0; k < fr->p[0] && k < 2; k++) {
+            const uint8_t *e = &fr->p[1 + k * 12];
+            if (strncmp((const char *)e, ctx, 10) == 0 && (uint16_t)(e[10] | (e[11] << 8)) == code) return 1;
+        }
+    }
+    return 0;
+}
+
+static int s_fail;
+#define CHECK(cond, msg) do { if (!(cond)) { printf("[-] %s\n", msg); s_fail = 1; } else printf("[+] %s\n", msg); } while (0)
+
+int main(void) {
+    char devs[8192] = "{\"devices\": [";
+    char ids[1024] = "";
+    for (int d = 0; d < 26; d++) {
+        char one[128];
+        snprintf(one, sizeof(one), "%s{\"id\": \"%d\", \"name\": \"Dev%d\", \"commands\": []}", d ? "," : "", 100 + d, d);
+        strcat(devs, one);
+        snprintf(one, sizeof(one), "%s\"%d\"", d ? "," : "", 100 + d);
+        strcat(ids, one);
+    }
+    strcat(devs, "]}");
+    write_file("/data/harmony/config/devices.json", devs);
+    char acts[2048];
+    snprintf(acts, sizeof(acts), "{\"activities\": [{\"id\": \"1\", \"name\": \"Watch\", \"deviceIds\": [%s]}]}", ids);
+    write_file("/data/harmony/config/activities.json", acts);
+    const char *map =
+        "{\"activities\": {\"1\": {"
+        "\"Back\": {\"deviceId\": \"100\", \"command\": \"Back\", \"confirm\": true},"
+        "\"numpadDisabled\": true, \"favoritesEnabled\": true,"
+        "\"screen_buttons\": [{\"label\": \"Careful\", \"deviceId\": \"100\", \"command\": \"PowerToggle\", \"confirm\": true}],"
+        "\"favorites\": [{\"label\": \"Fav\", \"deviceId\": \"100\", \"command\": \"PowerToggle\"}]"
+        "}}}";
+    write_file("/data/harmony/remote_slot1_map.json", map);
+    write_file("/data/harmony/remote_slot2_map.json", map);
+    write_file("/data/harmony/remote_slot1_config.json", "{\"fontSize\": \"large\", \"numpadEnabled\": false}");
+    write_file("/data/harmony/remote_slot2_config.json", "{\"fontSize\": \"large\", \"numpadEnabled\": false}");
+
+    for (int i = 0; i < 2; i++) {
+        g_paired_remotes[i].slot = (uint8_t)(i + 1);
+        g_paired_remotes[i].active = true;
+        g_paired_remotes[i].heard = true;
+        g_paired_remotes[i].model = REMOTE_MODEL_JUNIPER;
+        g_paired_remotes[i].equad_id = RF_EQUAD_JUNIPER;
+    }
+    uint16_t base = RF_CAP_ACT_DEVICES | RF_CAP_LONG_NAMES | RF_CAP_DEVICE_CMDS | RF_CAP_BUTTON_ICONS;
+    g_remote_versions[0].caps = base | RF_CAP_ACT_UI_OPTS | RF_CAP_BUTTON_LAYOUT; /* slot 1: this PR */
+    g_remote_versions[1].caps = base;                                             /* slot 2: older */
+    g_has_paired_device = true;
+    g_remote_slot = 1;
+    g_config_version = 7;
+
+    run_push();
+
+    /* devices */
+    const frame_t *dl = nth_type(1, RF_MSG_DEVICE_LIST_CHUNK, 0);
+    CHECK(count_type(1, RF_MSG_DEVICE_LIST_CHUNK) == 26 && dl && dl->p[1] == 26, "new remote: all 26 devices");
+    dl = nth_type(2, RF_MSG_DEVICE_LIST_CHUNK, 0);
+    CHECK(count_type(2, RF_MSG_DEVICE_LIST_CHUNK) == RF_LEGACY_MAX_DEVICES && dl && dl->p[1] == RF_LEGACY_MAX_DEVICES,
+          "older remote: the first 16 devices, a count of 16");
+    const frame_t *a0 = nth_type(1, RF_MSG_ACT_DEVICES_CHUNK, 0), *a1 = nth_type(1, RF_MSG_ACT_DEVICES_CHUNK, 1);
+    CHECK(count_type(1, RF_MSG_ACT_DEVICES_CHUNK) == 2 && a0 && a0->p[2] == 22 && a1 && a1->p[2] == (0x80 | 4) &&
+          a1->p[3] == 22 && a1->p[6] == 25, "new remote: the activity's 26 devices as 22, then the append bit and 4");
+    a0 = nth_type(2, RF_MSG_ACT_DEVICES_CHUNK, 0);
+    int below = 1;
+    for (int k = 0; a0 && k < a0->p[2]; k++) below &= a0->p[3 + k] < RF_LEGACY_MAX_DEVICES;
+    CHECK(count_type(2, RF_MSG_ACT_DEVICES_CHUNK) == 1 && a0 && a0->p[2] == 16 && below,
+          "older remote: one frame, 16 indexes, all below 16, no append bit");
+
+    /* activity flags, confirm keys, favourites, layout byte */
+    const frame_t *af = nth_type(1, RF_MSG_ACT_FLAGS, 0);
+    CHECK(af && strcmp((const char *)af->p, "1") == 0 &&
+          af->p[12] == (RF_ACT_FLAG_NUMPAD_DISABLED | RF_ACT_FLAG_FAVORITES_ENABLED),
+          "new remote: RF_MSG_ACT_FLAGS with number pad off and favourites on");
+    CHECK(confirm_key_sent(1, "1", 0x0225) && confirm_key_sent(1, "1", 0x0224) && confirm_key_sent(1, "1", 0x0046),
+          "new remote: a confirm on Back covers 0x0225, 0x0224 (PrevChannel key) and 0x0046");
+    int fav = 0, screen_idx = -1;
+    for (int i = 0; i < s_frame_count[1]; i++) {
+        const frame_t *fr = &s_frames[1][i];
+        if (fr->type != RF_MSG_BUTTON_LIST_CHUNK) continue;
+        if (fr->p[2] == RF_CTYPE_FAVORITE) fav++;
+        if (fr->p[2] == RF_CTYPE_SCREEN_BTN) screen_idx = fr->p[0];
+    }
+    CHECK(fav == 1, "new remote: the favourite in the button list");
+    int layout_ok = 0;
+    for (int i = 0; i < s_frame_count[1]; i++) {
+        const frame_t *fr = &s_frames[1][i];
+        if (fr->type == RF_MSG_BUTTON_ICON && fr->p[0] == screen_idx && (fr->p[3] & RF_BTN_FLAG_CONFIRM)) layout_ok = 1;
+    }
+    CHECK(screen_idx >= 0 && layout_ok, "new remote: BUTTON_ICON byte 3 carries the button's confirm");
+    int fav2 = 0, flags2 = 0;
+    for (int i = 0; i < s_frame_count[2]; i++) {
+        const frame_t *fr = &s_frames[2][i];
+        if (fr->type == RF_MSG_BUTTON_LIST_CHUNK && fr->p[2] == RF_CTYPE_FAVORITE) fav2++;
+        if (fr->type == RF_MSG_BUTTON_ICON && fr->p[3]) flags2++;
+    }
+    CHECK(count_type(2, RF_MSG_ACT_FLAGS) == 0 && count_type(2, RF_MSG_CONFIRM_KEY) == 0 && fav2 == 0 && flags2 == 0,
+          "older remote: no ACT_FLAGS, CONFIRM_KEY, favourite or layout byte");
+
+    /* settings byte 24 */
+    const frame_t *sp = nth_type(1, RF_MSG_SETTINGS_PUSH, 0);
+    CHECK(sp && (sp->p[24] & RF_SET_UI_OPTS_VALID) && (sp->p[24] & RF_SET_FONT_MASK) == RF_FONT_LARGE &&
+          (sp->p[24] & RF_SET_NUMPAD_DISABLED), "SETTINGS_PUSH byte 24: the valid bit, Large, number pad off");
+
+    if (s_fail) {
+        printf("[-] test_rf_push_ui_opts: FAILED\n");
+        return 1;
+    }
+    printf("[+] test_rf_push_ui_opts: all checks passed\n");
+    return 0;
+}

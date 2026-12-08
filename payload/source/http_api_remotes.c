@@ -702,6 +702,12 @@ int http_api_remotes_handle(int client_fd, const char *method, const char *clean
             close(client_fd);
             return 1;
         }
+        /* the settings are those of a screen remote: a slot without a screen takes none */
+        if (!copy_mappings && !target_has_screen) {
+            send_json_error(client_fd, 400, "A remote without a screen has no settings to copy");
+            close(client_fd);
+            return 1;
+        }
         system("mkdir -p /data/harmony 2>/dev/null");
         int sanitized_screenless = 0;
         int copied_mappings = 0;

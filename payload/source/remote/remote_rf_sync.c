@@ -140,10 +140,11 @@ static void handle_hub_frame_body(const rf_frame_t *f) {
                 if (f->payload[24] == RF_ACT_SYNC_STARTING || f->payload[24] == RF_ACT_SYNC_QUERY_SWITCHING) break; /* not running yet */
                 strncpy(g_active_activity_id, act_id, sizeof(g_active_activity_id) - 1);
                 strncpy(g_active_activity_name, act_name, sizeof(g_active_activity_name) - 1);
-                /* The pad or the gesture screen of another activity (or of none) is not left up under
-                   the sync screen: its keys would act in the reported activity, and later reports of
-                   it return early */
+                /* The pad, the favourites grid or the gesture screen of another activity (or of none)
+                   is not left up under the sync screen: its keys would act in the reported activity,
+                   and later reports of it return early */
                 if ((g_current_view == VIEW_NUMPAD && !numpad_is_for(act_id)) ||
+                    (g_current_view == VIEW_FAVORITES && !favorites_is_for(act_id)) ||
                     (g_current_view == VIEW_GESTURES && !gestures_is_for(act_id))) remote_follow_hub_activity(act_id);
                 break;
             }
@@ -620,12 +621,16 @@ static void handle_hub_frame_body(const rf_frame_t *f) {
                 g_selected_activity = 0;
                 home_select_running();
             }
+            /* an older Hub sends 0 here: the remote's own Font Size and Number Pad stay */
+            bool ui_opts = (f->payload[24] & RF_SET_UI_OPTS_VALID) != 0;
             int new_font = f->payload[24] & RF_SET_FONT_MASK;
-            if (new_font <= RF_FONT_XLARGE && new_font != g_font_size) {
+            if (ui_opts && new_font <= RF_FONT_XLARGE && new_font != g_font_size) {
                 g_font_size = new_font;
+                pthread_mutex_lock(&g_render_mutex); /* frees the scaled fonts the renderer may draw with */
                 theme_apply_font_size(g_font_size);
+                pthread_mutex_unlock(&g_render_mutex);
             }
-            g_numpad_enabled = (f->payload[24] & RF_SET_NUMPAD_DISABLED) == 0;
+            if (ui_opts) g_numpad_enabled = (f->payload[24] & RF_SET_NUMPAD_DISABLED) == 0;
 
             if (g_no_screen_mode) {
                 set_backlight_level(0);

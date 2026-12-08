@@ -272,9 +272,25 @@ static void mkdir_p_simple(const char *path) {
     mkdir(tmp, 0755);
 }
 
+/* Whether a directory has any entry: the asset tree is there (the stock system's, or mounted).
+ * An empty one is the mount point an earlier boot left on the overlay of the data volume. */
+static bool dir_has_entries(const char *path) {
+    DIR *d = opendir(path);
+    if (!d) return false;
+    struct dirent *e;
+    bool any = false;
+    while ((e = readdir(d)) != NULL) {
+        if (strcmp(e->d_name, ".") != 0 && strcmp(e->d_name, "..") != 0) { any = true; break; }
+    }
+    closedir(d);
+    return any;
+}
+
+/* rcS of the Linux 6.18 system mounts the tree at each boot; this covers a 6.18 system from
+ * before that rcS (it is only updated over USB, remote_ui also over RF) */
 static void mount_stock_assets_if_needed(void) {
     if (getenv("HARMONY_MOCK_DIR")) return;
-    if (access("/opt/luadraws/appscommon/asset", F_OK) == 0) return;
+    if (dir_has_entries("/opt/luadraws/appscommon/asset")) return;
 
     DIR *d = opendir("/sys/class/ubi");
     if (!d) return;
@@ -321,10 +337,15 @@ static void mount_stock_assets_if_needed(void) {
                 if (mount("/mnt/stock_root/opt/luadraws/appscommon/asset",
                           "/opt/luadraws/appscommon/asset", NULL, MS_BIND, NULL) == 0) {
                     printf("[+] Mounted stock assets from %s (%s)\n", ent->d_name, vname);
+                } else {
+                    printf("[-] Stock assets: bind mount failed (%s): stock icons will be missing\n", strerror(errno));
                 }
             } else {
+                printf("[-] Stock assets: no asset tree on the %s volume\n", vname);
                 umount("/mnt/stock_root");
             }
+        } else {
+            printf("[-] Stock assets: the %s volume could not be mounted: stock icons will be missing\n", vname);
         }
         break;
     }

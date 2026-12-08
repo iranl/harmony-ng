@@ -975,6 +975,12 @@ void *api_server_worker(void *arg) {
                     int rlen = snprintf(res, sizeof(res),
                         "HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{\"status\":\"unsupported\",\"slot\":%d,\"error\":\"Companion remotes do not support OTA\",\"ok\":false}", slot);
                     write(cli, res, rlen);
+                } else if (rf_remote_needs_usb_update((uint8_t)slot)) {
+                    char res[384];
+                    int rlen = snprintf(res, sizeof(res),
+                        "HTTP/1.1 409 Conflict\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{\"status\":\"needs_usb\",\"slot\":%d,\"error\":\"This remote runs a version older than %s, which cannot install an update over RF: update it once over USB (remote/deploy_remote.py), then RF updates work\",\"ok\":false}",
+                        slot, RF_REMOTE_OTA_MIN_VERSION);
+                    write(cli, res, rlen);
                 } else {
                     int started = 0;
                     int busy_slot = 0;

@@ -35,10 +35,19 @@ static volatile bool s_skipped_for_update;
 static uint8_t s_push_table[2 * MAX_PAIRED_REMOTES];
 static void slot_table_now(uint8_t *table);
 
+/* The devices a push gives this remote: up to RF_MAX_DEVICES for a remote that reports
+   RF_CAP_ACT_UI_OPTS, else the first RF_LEGACY_MAX_DEVICES (older remotes keep 16 and read
+   RF_MSG_ACT_DEVICES_CHUNK without the append bit) */
+static int push_device_limit(uint8_t slot, int dev_count) {
+    uint32_t caps = (slot >= 1 && slot <= MAX_PAIRED_REMOTES) ? g_remote_versions[slot - 1].caps : 0;
+    if (!(caps & RF_CAP_ACT_UI_OPTS) && dev_count > RF_LEGACY_MAX_DEVICES) return RF_LEGACY_MAX_DEVICES;
+    return dev_count;
+}
+
 /* Whether to send an icon name's image as a custom icon. An icon uploaded to the Hub always is.
-   A stock image found under the name is sent only when the remote has no icon of its own for
-   it: for keywords such as "ps" and "switch" the remote draws its theme's icon, and the stock
-   image that shares the name (juniperDevice/ps.png, notification/switch.png) would replace it. */
+   A name with a stock image is never sent: every remote has the stock asset tree (the stock
+   system's own, or on Linux 6.18 the stock root volume mounted by rcS and remote_ui) and draws
+   it from there, or its theme's icon for keywords such as "ps" and "switch". */
 static bool send_as_custom_icon(const char *name) {
     if (custom_icon_registry_has_uploaded_file(name)) return true;
     if (lookup_stock_icon_id(name) != 0) return false;
@@ -419,10 +428,11 @@ static void *config_push_once(void *arg) {
 
     for (int t = 0; t < num_targets; t++) {
         uint8_t target_slot = target_slots[t];
-        for (int i = 0; i < dev_count; i++) {
+        int dev_lim = push_device_limit(target_slot, dev_count);
+        for (int i = 0; i < dev_lim; i++) {
             uint8_t payload[26] = {0};
             payload[0] = (uint8_t)i;
-            payload[1] = (uint8_t)dev_count;
+            payload[1] = (uint8_t)dev_lim;
             payload[2] = devs[i].icon_type;
             memcpy(&payload[3], devs[i].id, 4);
             memcpy(&payload[7], devs[i].name, 16);
@@ -439,11 +449,14 @@ static void *config_push_once(void *arg) {
     for (int t = 0; t < num_targets; t++) {
         uint8_t target_slot = target_slots[t];
         if (target_slot < 1 || target_slot > MAX_PAIRED_REMOTES || !(g_remote_versions[target_slot - 1].caps & RF_CAP_ACT_DEVICES)) continue;
+        /* a remote without RF_CAP_ACT_UI_OPTS has the first RF_LEGACY_MAX_DEVICES devices and
+           does not know the append bit: at most 16 indexes, all in one frame */
+        int dev_lim = push_device_limit(target_slot, dev_count);
         for (int i = 0; i < act_count; i++) {
             uint8_t dev_idxs[RF_MAX_DEVICES];
             int total_n = 0;
             for (int k = 0; k < acts[i].dev_id_count && total_n < RF_MAX_DEVICES; k++) {
-                for (int d = 0; d < dev_count; d++) {
+                for (int d = 0; d < dev_lim; d++) {
                     if (strcmp(acts[i].dev_ids[k], devs[d].id) == 0) {
                         dev_idxs[total_n++] = (uint8_t)d;
                         break;
@@ -477,7 +490,8 @@ static void *config_push_once(void *arg) {
         uint8_t target_slot = target_slots[t];
         pthread_mutex_lock(&g_map_lock);
         cJSON *map = get_remote_map_unlocked(target_slot);
-        for (int i = 0; i < dev_count; i++) {
+        int dev_lim = push_device_limit(target_slot, dev_count);
+        for (int i = 0; i < dev_lim; i++) {
             int from_sbtns = 0;
             const cJSON *cmd_list = rf_resolve_device_cmd_list(map, dev_full_ids[i], dev_cmds[i], &from_sbtns);
             if (!cJSON_IsArray(cmd_list)) continue;
@@ -639,20 +653,22 @@ static void *config_push_once(void *arg) {
                                 if (pass == 1 && aobj && cJSON_GetObjectItemCaseSensitive(aobj, kitem->string)) continue;
                                 cJSON *jcfm = cJSON_GetObjectItemCaseSensitive(kitem, "confirm");
                                 if (!jcfm || !cJSON_IsTrue(jcfm)) continue;
-                                uint16_t code = rf_button_name_to_code(kitem->string);
-                                if (!code) continue;
-                                int off = 1 + ck_in_pkt * 12;
-                                strncpy((char *)&ckp[off], ctxs[ci], 9);
-                                ckp[off + 10] = (uint8_t)(code & 0xFF);
-                                ckp[off + 11] = (uint8_t)((code >> 8) & 0xFF);
-                                ck_in_pkt++;
-                                if (ck_in_pkt == 2) {
-                                    ckp[0] = 2;
-                                    rf_build_frame(&f, target_slot, RF_MSG_CONFIRM_KEY, ++g_tx_seq,
-                                                   RF_FLAG_ACK_REQ, ckp, 25);
-                                    push_queue_add(&queue[t], &f);
-                                    memset(ckp, 0, sizeof(ckp));
-                                    ck_in_pkt = 0;
+                                uint16_t codes[3];
+                                int ncodes = rf_button_name_codes(kitem->string, codes);
+                                for (int c = 0; c < ncodes; c++) {
+                                    int off = 1 + ck_in_pkt * 12;
+                                    strncpy((char *)&ckp[off], ctxs[ci], 9);
+                                    ckp[off + 10] = (uint8_t)(codes[c] & 0xFF);
+                                    ckp[off + 11] = (uint8_t)((codes[c] >> 8) & 0xFF);
+                                    ck_in_pkt++;
+                                    if (ck_in_pkt == 2) {
+                                        ckp[0] = 2;
+                                        rf_build_frame(&f, target_slot, RF_MSG_CONFIRM_KEY, ++g_tx_seq,
+                                                       RF_FLAG_ACK_REQ, ckp, 25);
+                                        push_queue_add(&queue[t], &f);
+                                        memset(ckp, 0, sizeof(ckp));
+                                        ck_in_pkt = 0;
+                                    }
                                 }
                             }
                         }

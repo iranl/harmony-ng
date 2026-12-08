@@ -266,6 +266,20 @@ int main(void) {
     touch(x, y, x, y);
     n = drain(kf, 16);
     CHECK(n == 2 && kf[0].key == 0x1F && kf[1].key == 0x1F, "a key the Hub maps still goes to the Hub");
+    /* A flagged key the Hub maps: the first press sends nothing, not even its key-up (the Hub never
+     * saw the key-down); the second sends down and up */
+    g_confirm_key_count = 1;
+    g_confirm_keys[0].code = 0x1F;
+    snprintf(g_confirm_keys[0].ctx, sizeof(g_confirm_keys[0].ctx), "%s", "40001");
+    g_confirm_pending_rf_code = 0;
+    remote_key_down(0x1F);
+    remote_key_up(0x1F);
+    CHECK(drain(kf, 16) == 0 && g_confirm_pending_rf_code == 0x1F, "a flagged key's first press and its key-up send nothing");
+    remote_key_down(0x1F);
+    remote_key_up(0x1F);
+    n = drain(kf, 16);
+    CHECK(n == 2 && kf[0].key == 0x1F && kf[1].key == 0x1F, "the second press goes to the Hub, down and up");
+    g_confirm_key_count = 0;
     init_act_triggers();
 
     /* The page dots in the status bar: shown on all primary pages (commands, number pad,

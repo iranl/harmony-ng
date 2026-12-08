@@ -190,7 +190,9 @@ void execute_settings_action(int idx) {
                 break;
             case 8:
                 g_font_size = (g_font_size + 1) % 3;
+                pthread_mutex_lock(&g_render_mutex); /* frees the scaled fonts the renderer may draw with */
                 theme_apply_font_size(g_font_size);
+                pthread_mutex_unlock(&g_render_mutex);
                 save_settings_conf();
                 break;
             default: break;

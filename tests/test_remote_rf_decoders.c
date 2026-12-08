@@ -251,6 +251,14 @@ int main(void) {
     CHECK(last_ack(NULL) >= 0, "a button icon frame got no ACK");
     CHECK(g_rf_button_count > 2 && g_rf_buttons[2].icon_id == 464, "the button's icon id is %d, not 464",
           g_rf_button_count > 2 ? g_rf_buttons[2].icon_id : -1);
+    /* byte 3: width and flags (RF_CAP_BUTTON_LAYOUT); 0 from an older Hub clears them */
+    bi[3] = (uint8_t)(RF_BTN_FLAG_CONFIRM | RF_BTN_FLAG_ICON_ONLY);
+    hub(RF_MSG_BUTTON_ICON, RF_FLAG_ACK_REQ, bi, sizeof(bi));
+    CHECK(g_rf_buttons[2].confirm && g_rf_buttons[2].icon_only, "BUTTON_ICON byte 3 sets confirm and icon-only");
+    bi[3] = 0;
+    hub(RF_MSG_BUTTON_ICON, RF_FLAG_ACK_REQ, bi, sizeof(bi));
+    CHECK(!g_rf_buttons[2].confirm && !g_rf_buttons[2].icon_only, "BUTTON_ICON byte 3 of 0 clears them");
+    last_ack(NULL);
     save_rf_config();
     g_rf_buttons[2].icon_id = 0;
     load_rf_config();
@@ -363,6 +371,19 @@ int main(void) {
     g_fb_mem = NULL;
     hub(RF_MSG_SETTINGS_PUSH, RF_FLAG_ACK_REQ, sp, sizeof(sp));
     CHECK(g_timeout_seconds >= 5, "screen timeout 0 from the Hub stored as %d s", g_timeout_seconds);
+    /* payload[24], Font Size and Number Pad: only with RF_SET_UI_OPTS_VALID (an older Hub sends 0,
+       and the remote's own values stay) */
+    g_font_size = RF_FONT_LARGE;
+    g_numpad_enabled = false;
+    hub(RF_MSG_SETTINGS_PUSH, RF_FLAG_ACK_REQ, sp, sizeof(sp));
+    CHECK(g_font_size == RF_FONT_LARGE && !g_numpad_enabled, "byte 24 of 0 (an older Hub) keeps Font Size and Number Pad");
+    sp[24] = (uint8_t)(RF_SET_UI_OPTS_VALID | RF_FONT_XLARGE);
+    hub(RF_MSG_SETTINGS_PUSH, RF_FLAG_ACK_REQ, sp, sizeof(sp));
+    CHECK(g_font_size == RF_FONT_XLARGE && g_numpad_enabled, "byte 24 from this Hub sets Extra Large and the number pad on");
+    sp[24] = (uint8_t)(RF_SET_UI_OPTS_VALID | RF_SET_NUMPAD_DISABLED);
+    hub(RF_MSG_SETTINGS_PUSH, RF_FLAG_ACK_REQ, sp, sizeof(sp));
+    CHECK(g_font_size == RF_FONT_NORMAL && !g_numpad_enabled, "and Normal with the number pad off");
+    sp[24] = 0;
 
     /* 5. The version report announces device browsing */
     last_ack(NULL);

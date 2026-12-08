@@ -238,7 +238,11 @@ int rf_build_button_list_opts(const cJSON *map, rf_button_entry_t *out, int max,
 
     /* On-screen buttons of every activity, in the room the start/stop keys leave. Only a map
      * with an "activities" object: the Hub's screen-button lookups read only that object
-     * (rf_keymap.c), so the buttons of an older flat map would reach the remote and do nothing */
+     * (rf_keymap.c), so the buttons of an older flat map would reach the remote and do nothing.
+     * Favourites (RF_CTYPE_FAVORITE, each entry names its activity and index) come after the
+     * on-screen buttons of every activity, so they cannot push another activity's buttons out. */
+    int left_btns = 0, left_favs = 0;
+    const char *first_left = NULL;
     if (screen_acts) {
         cJSON_ArrayForEach(act, screen_acts) {
             if (!cJSON_IsObject(act)) continue;
@@ -249,7 +253,11 @@ int rf_build_button_list_opts(const cJSON *map, rf_button_entry_t *out, int max,
                 const cJSON *b = NULL;
                 cJSON_ArrayForEach(b, sbtns) {
                     if (!cJSON_IsObject(b)) continue;
-                    if (n >= max) break;
+                    if (n >= max) {
+                        if (!first_left) first_left = ctx;
+                        left_btns++;
+                        continue;
+                    }
                     const cJSON *jl = cJSON_GetObjectItemCaseSensitive(b, "label");
                     put(&out[n], ctx, cJSON_IsString(jl) ? jl->valuestring : "Button", RF_CTYPE_SCREEN_BTN,
                         sleep_menu && is_sleep_menu(b) ? RF_ATYPE_SLEEP_MENU : 0x01, sidx++);
@@ -261,29 +269,38 @@ int rf_build_button_list_opts(const cJSON *map, rf_button_entry_t *out, int max,
                     n++;
                 }
             }
-            if (favorites_cap && is_bool_true(act, "favoritesEnabled", "favorites_enabled")) {
-                int fav_io = is_bool_true(act, "favoritesIconOnly", "favorites_icon_only");
-                const cJSON *favs = cJSON_GetObjectItemCaseSensitive(act, "favorites");
-                if (cJSON_IsArray(favs)) {
-                    int fidx = 0;
-                    const cJSON *b = NULL;
-                    cJSON_ArrayForEach(b, favs) {
-                        if (!cJSON_IsObject(b)) continue;
-                        if (n >= max) break;
-                        const cJSON *jl = cJSON_GetObjectItemCaseSensitive(b, "label");
-                        put(&out[n], ctx, cJSON_IsString(jl) ? jl->valuestring : "Favorite", RF_CTYPE_FAVORITE,
-                            sleep_menu && is_sleep_menu(b) ? RF_ATYPE_SLEEP_MENU : 0x01, fidx++);
-                        out[n].width = RF_BTN_WIDTH_THIRD;
-                        out[n].icon_only = (uint8_t)(fav_io || is_bool_true(b, "iconOnly", "icon_only"));
-                        out[n].confirm = is_bool_true(b, "confirm", NULL);
-                        const cJSON *ji = cJSON_GetObjectItemCaseSensitive(b, "icon");
-                        if (cJSON_IsString(ji)) snprintf(out[n].icon, sizeof(out[n].icon), "%s", ji->valuestring);
-                        n++;
-                    }
+        }
+        cJSON_ArrayForEach(act, screen_acts) {
+            if (!cJSON_IsObject(act)) continue;
+            if (!favorites_cap || !is_bool_true(act, "favoritesEnabled", "favorites_enabled")) continue;
+            const char *ctx = act->string ? act->string : "-1";
+            int fav_io = is_bool_true(act, "favoritesIconOnly", "favorites_icon_only");
+            const cJSON *favs = cJSON_GetObjectItemCaseSensitive(act, "favorites");
+            if (!cJSON_IsArray(favs)) continue;
+            int fidx = 0;
+            const cJSON *b = NULL;
+            cJSON_ArrayForEach(b, favs) {
+                if (!cJSON_IsObject(b)) continue;
+                if (n >= max) {
+                    if (!first_left) first_left = ctx;
+                    left_favs++;
+                    continue;
                 }
+                const cJSON *jl = cJSON_GetObjectItemCaseSensitive(b, "label");
+                put(&out[n], ctx, cJSON_IsString(jl) ? jl->valuestring : "Favorite", RF_CTYPE_FAVORITE,
+                    sleep_menu && is_sleep_menu(b) ? RF_ATYPE_SLEEP_MENU : 0x01, fidx++);
+                out[n].width = RF_BTN_WIDTH_THIRD;
+                out[n].icon_only = (uint8_t)(fav_io || is_bool_true(b, "iconOnly", "icon_only"));
+                out[n].confirm = is_bool_true(b, "confirm", NULL);
+                const cJSON *ji = cJSON_GetObjectItemCaseSensitive(b, "icon");
+                if (cJSON_IsString(ji)) snprintf(out[n].icon, sizeof(out[n].icon), "%s", ji->valuestring);
+                n++;
             }
         }
     }
+    if (left_btns || left_favs)
+        printf("[-] RF button list full (%d entries): %d on-screen buttons and %d favourites left out, "
+               "from activity %s on\n", max, left_btns, left_favs, first_left ? first_left : "?");
     return n;
 }
 

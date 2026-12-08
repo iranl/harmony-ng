@@ -415,6 +415,12 @@ void *rf_ota_sender_worker(void *arg) {
         ota_set_status(-1, false, "Remote model does not support OTA");
         return NULL;
     }
+    if (rf_remote_needs_usb_update(target_slot)) {
+        printf("[-] Hub RF OTA rejected: the remote in slot %d runs v%s, older than %s: update it once over USB "
+               "(remote/deploy_remote.py)\n", target_slot, rf_state_remote_version_full(target_slot), RF_REMOTE_OTA_MIN_VERSION);
+        ota_set_status(-1, false, "Remote too old for RF update: update it once over USB (remote/deploy_remote.py)");
+        return NULL;
+    }
 
     pthread_mutex_lock(&g_ota_lock);
     g_rf_ota.in_progress = false;

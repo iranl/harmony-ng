@@ -2469,6 +2469,10 @@ every setting each time.
     `fr`, `nl`, `es`, `it`, or the number 0 to 5), `theme` (`classic`, `dark`, `light`,
     `colourful`), `layout` (`theme`, `list`, `grid`, `carousel`) and `physicalNavEnabled` (true
     forces `layout` `list`). All false, `en` and not set when left out.
+  - `fontSize` (`normal`, `large`, `xlarge`, or the number 0 to 2; also `font_size`) and
+    `numpadEnabled` (the number pad of every activity): `normal` and true when left out. Only a
+    remote whose software reports them (`RF_CAP_ACT_UI_OPTS`) uses them; the remote sends its own
+    back with its settings backup, and the Hub keeps them here.
   - `remoteMode` is ignored: `0` is always stored and sent.
   - Each setting is also read under its snake_case name (`touch`, `gyro`, `nav_key`, `nav_mode`,
     `confirm_act`, `touch_sensitivity`, `btn_backlight`, `night_start`, `night_end`,
@@ -2531,6 +2535,7 @@ Starts background remote firmware update (touchscreen remotes only).
 - **Responses**:
   - `200 OK`: `{"status":"started","slot":1,"ok":true}` — OTA worker thread started.
   - `400 Bad Request`: `{"status":"unsupported","slot":1,"error":"Companion remotes do not support OTA","ok":false}` — slot holds a Companion remote (no screen/firmware OTA).
+  - `409 Conflict`: `{"status":"needs_usb","slot":1,"error":"This remote runs a version older than 2.4.0, ...","ok":false}` — the remote reports a `remote_ui` older than 2.4.0, whose RF installer looks only for `elite_ui` in the package (no longer in it): update it once over USB (`remote/deploy_remote.py`), then RF updates work. The Hub does not offer it the update either; an update the remote asks for itself stops before any transfer.
   - `409 Conflict`: `{"status":"already_in_progress","slot":1,"error":"RF OTA already in progress on slot 1","ok":false}` — an update or download is already running.
   - `409 Conflict`: `{"status":"config_push_running","error":"A config push is running: start the update when it ends","ok":false}` — a config push is running. An update the remote asks for itself, or one started during a push, waits up to 60 s for the push before its transfer starts.
 - **Status reporting (`GET /api/rf/ota-status`)**:
@@ -2558,6 +2563,15 @@ Returns physical button and screen mappings for the remote in the slot (1 to 6).
 - **Remote Model Awareness**: Mappings apply to any paired remote in that slot: a Harmony touchscreen remote (Elite, Ultimate), Harmony Companion, or Harmony Smart Control.
 - **Which mapping a key uses**: the running activity's entry under `activities`. A key that activity does not map, or any key while nothing runs, uses the `"-1"` entry, then `"default"`, then the map's only activity when the map has exactly one. With several activities and neither `"-1"` nor `"default"`, the key is not sent. The "only activity" counts the non-empty entries in the map. A `"-1"` or `"default"` entry, or a key binding, that is not an object (`null` in a hand-edited map) binds nothing and ends the search. This also covers `activity_start` bindings: a Companion or Smart Control activity key bound in one activity's entry starts nothing from Off or from the other activities; put keys meant for every activity and for Off under `"-1"`. `PowerOffActivity` is handled before the map and always works. A key pressed while the remote browses a device uses that device's entry under `devices`, then the device command with the button's name.
 - **Sleep timer binding**: a key, or an entry of an activity's `screen_buttons`, bound as `{"action": "sleep_timer"}` opens the remote's Sleep Timer screen, where the user picks a duration or Cancel (4.4a); on a remote without that screen the press does nothing. `{"action": "sleep_timer", "minutes": 30}` starts the timer for the running activity directly on the press, `"minutes": 0` cancels it. A screen button bound this way has a `label` and an `icon` like the others, and no `deviceId` or `command`.
+- **Screen remote options of an activity** (sent only to remotes whose software reports them):
+  `numpadDisabled` (true: no number pad in this activity), `favoritesEnabled`, `favorites` (an
+  array of up to 48 `{label, deviceId, command, icon}` objects, the activity's favourites grid),
+  `favoritesIconOnly` (the grid without labels). An entry of `screen_buttons` or `favorites` may
+  carry `width` (`half` or `third`, or a percentage, `50` or `33`; anything else is the full
+  width; favourites are always a third),
+  `iconOnly` (no label when it has an icon) and `confirm` (true: the remote asks for a second
+  press within 4 s); a key binding may carry `confirm` as well. The remote's Confirm Switch
+  setting covers only taps on its activity list: a key asks only with its own `confirm`.
 - **Per-device screen buttons (`devices.<id>.screen_buttons`)**: an optional array of `{label, deviceId, command, icon}` objects that customizes the device's page on touchscreen remotes for that slot. When absent, the Hub pushes all commands from `devices.json` and dispatches presses against `devices.json`. When present, the Hub pushes those entries and dispatches presses only against them (no fallback to `devices.json` if a press matches no entry); an empty array `[]` produces an empty device page.
 
 #### `POST /api/rf-mapping-save?slot={1..6}`
@@ -2636,17 +2650,31 @@ Reads every slot's key layer, or sets one without sending any key. Open to the `
   with `"ok": false`.
 
 #### `POST /api/rf-mapping-copy?from={1..6}&to={1..6}`
-Copies entire button mapping configuration from one remote slot to another.
+Copies a remote slot's button mappings, its remote settings, or both, to another slot.
 - **Query Parameters**: `from` (source slot, 1 to 6, default 1), `to` (destination slot, 1 to 6, default 2). Both may also be given in a JSON body (`{"from": 1, "to": 2}`), which wins over the query.
+- **Body fields** (optional): `copyMappings` (default true), `copySettings` (default false; the
+  settings of `POST /api/rf/remote-config`, `remote_slot<N>_config.json`, stored with the
+  destination's slot number; a source without settings gives the defaults), and
+  `targetHasScreen` (true or false; left out, the destination's version file decides: a
+  Companion or Smart Control, or `has_screen` false, has none).
+- To a destination without a screen, the mappings lose what only a screen remote uses (each
+  activity's `screen_buttons`, `favorites`, `favoritesEnabled`, `favoritesIconOnly`, the gesture
+  keys `SwipeUp`..`Tap` and `icon`, and the `devices` pages), and no settings are copied.
 - A source slot without a mapping file is copied as the empty mapping `{"activities":{},"devices":{}}`. The destination slot is marked as waiting for a push (`sync_pending`, 7.1).
 - **Response `200 OK`**:
   ```json
   {
     "ok": true,
     "from": 1,
-    "to": 2
+    "to": 2,
+    "copiedMappings": true,
+    "copiedSettings": false,
+    "sanitizedForScreenless": false
   }
   ```
+  `sanitizedForScreenless`: the screen-only parts were removed from the copied mappings.
+- **Response `400`**: nothing selected (`copyMappings` and `copySettings` both false), or only the
+  settings to a destination without a screen. Nothing is written.
 - **Response `500`**: the destination file could not be written.
 
 #### `POST /api/ui-remote-layout`

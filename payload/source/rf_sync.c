@@ -232,7 +232,8 @@ void rf_build_settings_push_ex(rf_frame_t *f, uint8_t slot, int bright, int time
     payload[22] = (uint8_t)(rf_layout_name((uint8_t)layout) ? layout : 0);
     payload[23] = (uint8_t)(physical_nav ? 1 : 0);
     int fsz = (font_size >= RF_FONT_NORMAL && font_size <= RF_FONT_XLARGE) ? font_size : RF_FONT_NORMAL;
-    payload[24] = (uint8_t)((fsz & RF_SET_FONT_MASK) | (numpad_enabled ? 0 : RF_SET_NUMPAD_DISABLED));
+    payload[24] = (uint8_t)((fsz & RF_SET_FONT_MASK) | (numpad_enabled ? 0 : RF_SET_NUMPAD_DISABLED) |
+                            RF_SET_UI_OPTS_VALID);
     rf_build_frame(f, slot, RF_MSG_SETTINGS_PUSH, ++g_tx_seq, RF_FLAG_ACK_REQ, payload, 25);
 }
 
@@ -445,6 +446,7 @@ uint8_t rf_check_update_flags(uint8_t slot) {
 bool rf_remote_ota_available(uint8_t slot) {
     ota_version_cache_refresh();
     if (slot < 1 || slot > MAX_PAIRED_REMOTES || !s_cached_ota_avail || !s_cached_ota_ver[0]) return false;
+    if (rf_remote_needs_usb_update(slot)) return false; /* not offered: it cannot install it over RF */
     const char *rv = rf_state_remote_version_full(slot);
     int cmp = harmony_version_compare(s_cached_ota_ver, rv);
     if (ota_version_is_dev(s_cached_ota_ver) || ota_version_is_dev(rv)) return cmp != 0;

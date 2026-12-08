@@ -21,7 +21,8 @@
 #define RF_MSG_DEVICE_LIST_CHUNK   0x0C  /* One device entry (ACK'd) */
 #define RF_MSG_BUTTON_LIST_CHUNK   0x0D  /* One button entry (ACK'd) */
 #define RF_BUTTON_LIST_MAX         255   /* button entries per push: the entry index is one byte */
-#define RF_MAX_DEVICES             32    /* max devices synced to RF remotes */
+#define RF_MAX_DEVICES             32    /* max devices synced to RF remotes (RF_CAP_ACT_UI_OPTS) */
+#define RF_LEGACY_MAX_DEVICES      16    /* to a remote without RF_CAP_ACT_UI_OPTS */
 #define RF_MSG_SETTINGS_PUSH       0x0E  /* Remote display settings (ACK'd) */
 #define RF_MSG_CONFIG_END          0x0F  /* Start/end config push (ACK'd) */
 #define RF_MSG_TIME_SYNC           0x10  /* Time & Timezone sync (epoch + tz) */
@@ -160,8 +161,10 @@
 #define RF_FONT_XLARGE             2
 #define RF_SET_FONT_MASK           0x03
 #define RF_SET_NUMPAD_DISABLED     0x04  /* bit 2: 0 = enabled (default), 1 = disabled */
+#define RF_SET_UI_OPTS_VALID       0x80  /* SETTINGS_PUSH payload[24] only: a Hub that knows the byte sets
+                                            it; from an older Hub (0) the remote keeps its own values */
 
-/* RF_MSG_DEVICE_CMD_REQUEST payload[24] option flags */
+/* RF_MSG_DEVICE_CMD_REQUEST payload[23] option flags (0 from older remotes) */
 #define RF_CMD_FLAG_REPEAT         0x01
 #define RF_CMD_FLAG_FAVORITE       0x02
 #define RF_SLEEP_QUERY             0xFFFF
@@ -203,7 +206,7 @@
 #define RF_CAP_SLEEP_TIMER         0x0100  /* the Sleep Timer screen: button list atype RF_ATYPE_SLEEP_MENU, RF_MSG_SLEEP_* */
 #define RF_CAP_GESTURES            0x0200  /* has the gesture screen: sends the RF_KEY_SWIPE_* / RF_KEY_TAP keys */
 #define RF_CAP_BUTTON_LAYOUT       0x0400  /* supports width/icon-only/confirm in BUTTON_ICON + RF_MSG_CONFIRM_KEY */
-#define RF_CAP_ACT_UI_OPTS         0x0800  /* supports RF_MSG_ACT_FLAGS + RF_CTYPE_FAVORITE + SETTINGS_PUSH payload[24] */
+#define RF_CAP_ACT_UI_OPTS         0x0800  /* supports RF_MSG_ACT_FLAGS + RF_CTYPE_FAVORITE + SETTINGS_PUSH payload[24], 32 devices and the ACT_DEVICES append bit */
 
 /* The keys of the touch remotes' gesture screen (RF_MSG_BUTTON_PRESS), named by the Hub as the stock
  * remote named them (rf_keymap.c map_button_code()): a key map binds them like any other key */
@@ -568,6 +571,17 @@ static inline uint16_t rf_button_name_to_code(const char *name) {
         if (strcasecmp(name, tbl[i].name) == 0) return tbl[i].code;
     }
     return 0;
+}
+
+/* Every code whose key the Hub names name (rf_short_button_name()): "Back" is three keys (Back,
+ * the Elite's PrevChannel key KEY_PREVIOUS, and 0x0046), the others one. Returns the count. */
+static inline int rf_button_name_codes(const char *name, uint16_t out[3]) {
+    if (name && strcmp(name, "Back") == 0) {
+        out[0] = 0x0225; out[1] = 0x0224; out[2] = 0x0046;
+        return 3;
+    }
+    out[0] = rf_button_name_to_code(name);
+    return out[0] ? 1 : 0;
 }
 
 #endif /* HARMONY_RF_PROTO_H */

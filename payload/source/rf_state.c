@@ -4,6 +4,7 @@
 #include "cJSON.h"
 #include "atomic_file.h"
 #include "rf_slot_table.h"
+#include "harmony_version.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -911,6 +912,13 @@ const char *rf_state_remote_version_full(int slot) {
 
 /* rf_sync.c has the real one (it reads the Hub's remote image version). This one is for tests
  * that build the RF status without rf_sync.c: nothing is offered there. */
+bool rf_remote_needs_usb_update(uint8_t slot) {
+    if (slot < 1 || slot > MAX_PAIRED_REMOTES) return false;
+    const char *rv = rf_state_remote_version_full(slot);
+    if (!rv || rv[0] < '0' || rv[0] > '9') return false; /* "unknown" */
+    return harmony_version_compare(rv, RF_REMOTE_OTA_MIN_VERSION) < 0;
+}
+
 __attribute__((weak)) bool rf_remote_ota_available(uint8_t slot) {
     (void)slot;
     return false;
