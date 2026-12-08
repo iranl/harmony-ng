@@ -1162,3 +1162,29 @@ describe('sixth review regressions', () => {
     },
   );
 });
+
+describe('seventh review regressions', () => {
+  it.each([
+    ['an account switch', 'tok2'],
+    ['a sign-out', null],
+  ] as const)('replaces the socket on %s after a retry() before start()', (_case, next) => {
+    const http = new HubHttpClient({ baseUrl: 'http://hub-a:8089' });
+    vi.spyOn(http, 'checkHealth').mockResolvedValue(true);
+    http.setToken('tok1');
+    const { store } = createStore({ http, webSocketUrl: undefined });
+    store.retry();
+    const old = FakeWebSocket.instances[0];
+    expect(old.url).toContain('?token=tok1');
+    old.open();
+    old.message(snapshotFixture);
+
+    http.setToken(next);
+
+    expect(old.close).toHaveBeenCalledTimes(1);
+    expect(FakeWebSocket.instances).toHaveLength(2);
+    const replacement = FakeWebSocket.instances[1].url;
+    if (next) expect(replacement).toContain(`?token=${next}`);
+    else expect(replacement).not.toContain('token=');
+    expect(store.connection).toBe('connecting');
+  });
+});

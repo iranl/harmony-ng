@@ -97,7 +97,6 @@ export class HubStore {
   private socketState: HubWsState = 'idle';
   private disposed = false;
   private resyncPending = false;
-  private started = false;
   private hubAdopted = false;
   private rejectedFor: { baseUrl: string; token: string | null } | null = null;
   private readonly unsubscribeToken: (() => void) | undefined;
@@ -112,7 +111,7 @@ export class HubStore {
     this.ws = this.createWs();
 
     this.unsubscribeToken = this.http.onTokenChange?.(() => {
-      if (this.started && !this.disposed) {
+      if (this.hubAdopted && !this.disposed) {
         this.retry();
       }
     });
@@ -171,7 +170,6 @@ export class HubStore {
   start(): void {
     if (this.disposed) return;
     this.adoptHubOnce();
-    this.started = true;
     if (this.connection === 'unauthorized' || this.http.baseUrl !== this.hubBaseUrl) {
       this.retry();
       return;
