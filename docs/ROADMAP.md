@@ -1,6 +1,6 @@
 # Harmony-NG roadmap
 
-Version 0.20 (2026-12-08). Status: proposal for review. It collects the
+Version 0.21 (2026-12-08). Status: proposal for review. It collects the
 work in progress on branches and the open design questions into phases with tasks, priorities
 and a status for each task.
 
@@ -139,7 +139,7 @@ toggle fires once from every input.
 | 2.8 | Device screens on the touch remotes: per-device page with chosen on-screen buttons and the hard keys mapped to that device, built automatically and editable | P1 | M | done (pages built from the device commands, on-screen buttons per device edited in the web UI and used by the Hub and the remote since #392); not yet tested on hardware |
 | 2.9 | Stock migration keeps long-press, gesture and number-pad entries of the stock maps | P1 | M | in progress (number pad #330; gestures, without their holds and double taps, #355; long presses open) |
 | 2.10 | Double press as a third action per key | P2 | M | open |
-| 2.11 | Favourite channels on the touch remotes | P2 | M | open |
+| 2.11 | Favourite channels on the touch remotes | P2 | M | in progress (Favorites page per activity with its editor, #421 open) |
 | 2.12 | Screenless remotes (Companion, Smart Control): long press on the activity keys, same editor as the touch remotes | P2 | M | open (unpair of screenless remotes, #263; long press open) |
 | 2.13 | Acknowledged key delivery over RF, if the loss counter of #209 shows losses in real use | P2 | M | open |
 | 2.14 | Key layers: a set of key bindings per remote slot that comes before the running activity's own while it is on, turned on and off by a key or over the API (map format, RF key handling, API; the editors are open) | P2 | M | done (#285); the editors are open |
@@ -158,8 +158,8 @@ Design: `docs/ACTIVITY_FSM_DESIGN.md` (proposal, open to revision).
 | 3.1 | Agree the design: step contract, device state model, configuration fields, capability flag (a design proposal can be submitted as a separate PR) | P1 | S | in progress (proposal `docs/ACTIVITY_FSM_DESIGN.md`) |
 | 3.2 | The machine in the orchestrator, one step at a time, old configurations unchanged | P1 | L | open |
 | 3.3 | Bluetooth acknowledgements: request ids, replies and pushed link events from `hub_btstack` | P1 | M | open |
-| 3.4 | Device state module with the sources Bluetooth link and network probe | P1 | M | open |
-| 3.5 | Reported state: one report format for outside reporters, with its rules (never invented, stale after silence, RAM only, rate limited) | P1 | M | open |
+| 3.4 | Device state module with the sources Bluetooth link and network probe | P1 | M | open (formats proposed in `docs/API.md` section 13, #420 open) |
+| 3.5 | Reported state: one report format for outside reporters, with its rules (never invented, stale after silence, RAM only, rate limited) | P1 | M | open (report format and rules proposed in `docs/API.md` section 13, #420 open) |
 | 3.6 | Verified steps and skipping: wait for a state instead of a delay; leave out a power or input command that is already satisfied | P1 | M | open |
 | 3.7 | `device_command` and `device_state` events on WebSocket and MQTT: `device_command` covers every command the Hub sends, whatever started it (remote key, web UI, `/api/ir-send`, MQTT, activity step), and names that source; the `button` event stays for physical keys | P1 | S | open |
 | 3.8 | Repair: list of single fixes for the running activity with state hints, "resend what is needed" | P1 | M | open (today's Help resends the whole start sequence, #30; single fixes with state hints open) |
@@ -188,7 +188,7 @@ plan and the split of the work are in discussion #351. Step 1 is 4.4 and 4.5, st
 | 4.3 | Design: Home Assistant devices as Hub devices. Commands travel as events on the connection the integration already holds, with a reply; no token on the Hub | P1 | S | done (#380: `API.md` section 12; discussion #351) |
 | 4.4 | Hub device type for Home Assistant devices: commands, power and inputs supplied by the integration, command sets that only grow | P1 | L | in progress (aurelmarius, step 1 of #351: bridge and catalog, the `ha` transport, legacy web UI; device limit 32 to 96) |
 | 4.5 | Integration side: pick devices or single entities, command profiles per kind of entity (lights, switches, covers, fans, scenes, scripts, media players), state back | P1 | L | in progress (alexdelprete, in the integration's repository: export options, catalog builder and `ha_command` handler merged, ha-harmony-ng #84; state back open) |
-| 4.6 | Home control keys of the Elite (the four keys and the rocker) mapped to Home Assistant devices, with their state on the remote's screen | P1 | M | open (#17); step 2 of #351 (aurelmarius): RF protocol docs first, remote device limit 16 to 32, a capability bit |
+| 4.6 | Home control keys of the Elite (the four keys and the rocker) mapped to Home Assistant devices, with their state on the remote's screen | P1 | M | open (#17); step 2 of #351 (aurelmarius): RF protocol docs first, remote device limit 16 to 32 (#421 open), a capability bit |
 | 4.7 | Integration: Hub devices mirrored into Home Assistant per device. Child device with a `remote` entity and command buttons, opt-in; power switch and input select per device with state (needs 3.5) | P2 | M | in progress (child device with a `remote` entity, ha-harmony-ng #8; command buttons, disabled by default, ha-harmony-ng #16; power switch and input select open, they need the device state of 3.5) |
 | 4.8 | Integration follows the Hub without reloads: new and removed remotes, hosts and devices | P1 | M | done (in the integration's repository: ha-harmony-ng #43, #46, #86; release 0.1.17, not released yet) |
 | 4.9 | MQTT command roles (which account may send which command) and MQTT over TLS | P2 | M | open (deferred in #220) |
@@ -250,7 +250,7 @@ version.
 | 6.12 | Free flash on the Hub: one copy of the SSH server, stock resources that can be emptied | P1 | S | done (#239, #246, #254, #255, #258, #264) |
 | 6.13 | RF protocol version exchanged between Hub and remote, so mixed versions are detected | P2 | M | open (deferred in #220) |
 | 6.14 | Allow OTA using dev/beta builds, OTA from PRs: an update channel besides the releases, so a Hub and its remotes can take a development or beta build, or the build of a pull request, for testing | P2 | M | done (beta channel #305, development builds #329, keys and Environment #405; nightly builds published on `ota-dev`); not yet installed on a Hub |
-| 6.15 | Linux 6.18 system for the Hub and the screen remotes: kernel, root file system, install and roll back tools | P1 | L | in progress (Hub: base of v4.0.0, #308, #309, #310, #332, #335, #344, #345, #363, #390, #393, #396; screen remotes: experimental, installed by hand, #365; toolchain upgrade #367 open, its transition release #416 open, its development builds over the air #417 open; RF startup fix #410 merged; #365, #390, #393, #396, #410 not yet tested on hardware) |
+| 6.15 | Linux 6.18 system for the Hub and the screen remotes: kernel, root file system, install and roll back tools | P1 | L | in progress (Hub: base of v4.0.0, #308, #309, #310, #332, #335, #344, #345, #363, #390, #393, #396; screen remotes: experimental, installed by hand, #365; toolchain upgrade #367 open, its transition release #416 open, its development builds over the air #417 open; stock assets and boot support on the screen remotes' 6.18 #421 open; RF startup fix #410 merged; #365, #390, #393, #396, #410 not yet tested on hardware) |
 | 6.16 | Harmony Pro 2400 support: LAN rooting, Linux 6.18, install guide | P2 | M | done (LAN rooting, Linux 6.18 and install guide #397; Ethernet bridge in BusyBox #357); #397 not yet tested on hardware |
 
 ## Dependencies
@@ -314,3 +314,4 @@ state.
 | 0.18 | 2026-12-07 | Open pull request recorded: 6.15 the transition release to the 64-bit time platform, the step before the toolchain upgrade #367 (#416); no status changed |
 | 0.19 | 2026-12-07 | Open pull request recorded: 6.15 development builds over the air for the 64-bit time platform, the build pipeline part of #367 (#417); no status changed |
 | 0.20 | 2026-12-08 | 5.2 records the Hub WebSocket client and live store merged (#374); 5.2 stays in progress |
+| 0.21 | 2026-12-08 | Open pull requests recorded: 2.11 in progress (Favorites page per activity, #421); #421 also recorded in 4.6 (remote device limit 16 to 32) and 6.15 (stock assets and boot support on the screen remotes' Linux 6.18); 3.4 and 3.5 record the proposed device state formats (#420) and stay open |
