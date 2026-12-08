@@ -385,6 +385,14 @@ static cJSON *sanitize_ha_device(const cJSON *src, const char *id, int *changed)
     ha_keep(src, d, dev_keys);
     if (!cJSON_IsString(cJSON_GetObjectItemCaseSensitive(d, "name")))
         cJSON_AddStringToObject(d, "name", id);
+    cJSON *jpod = cJSON_GetObjectItemCaseSensitive(d, "powerOnDelay");
+    if (jpod) {
+        int pod = cJSON_IsNumber(jpod) ? json_number_int(jpod, -1, POWER_ON_DELAY_MAX_MS, 0)
+                                       : (cJSON_IsString(jpod) ? atoi(jpod->valuestring) : 0);
+        if (pod < 0) pod = 0;
+        if (pod > POWER_ON_DELAY_MAX_MS) pod = POWER_ON_DELAY_MAX_MS;
+        cJSON_ReplaceItemInObjectCaseSensitive(d, "powerOnDelay", cJSON_CreateNumber(pod));
+    }
     cJSON *seqs[2] = { cJSON_GetObjectItemCaseSensitive(d, "powerOnSequence"),
                        cJSON_GetObjectItemCaseSensitive(d, "powerOffSequence") };
     for (int i = 0; i < 2; i++) {

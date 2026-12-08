@@ -674,6 +674,29 @@ static int device_config_users(const char *dev_id, cJSON *users) {
             cJSON_AddStringToObject(u, "field", "btTriggerDeviceId");
             cJSON_AddItemToArray(users, u);
         }
+        /* a Combined device's "ha" commands keep a HomeAssistant device that left the export (12.3) */
+        if (!device_is_home_assistant(d)) {
+            int ha_used = 0;
+            const cJSON *cmd;
+            cJSON_ArrayForEach(cmd, cJSON_GetObjectItemCaseSensitive(d, "commands")) {
+                const cJSON *tr = cJSON_GetObjectItemCaseSensitive(cmd, "transport");
+                if (!cJSON_IsString(tr) || strcasecmp(tr->valuestring, "ha") != 0) continue;
+                const cJSON *ha = cJSON_GetObjectItemCaseSensitive(cmd, "ha");
+                if (names_device(cJSON_GetObjectItemCaseSensitive(ha, "device"), dev_id)) {
+                    ha_used = 1;
+                    break;
+                }
+            }
+            if (ha_used) {
+                const cJSON *jn = cJSON_GetObjectItemCaseSensitive(d, "name");
+                cJSON *u = cJSON_CreateObject();
+                cJSON_AddStringToObject(u, "type", "device");
+                cJSON_AddStringToObject(u, "id", did);
+                cJSON_AddStringToObject(u, "name", cJSON_IsString(jn) && jn->valuestring ? jn->valuestring : "");
+                cJSON_AddStringToObject(u, "field", "commands");
+                cJSON_AddItemToArray(users, u);
+            }
+        }
     }
     cJSON_Delete(devs_root);
     if (!exists) return 0;
@@ -1558,10 +1581,11 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                 }
                 int dev_existed = found_dev != NULL;
                 /* Home Assistant devices (API.md 12.3): only the catalog makes them and changes
-                 * their catalog fields; a save takes the few fields of the Hub's own */
+                 * their catalog fields; a save takes the few fields of the Hub's own. A change
+                 * of HomeAssistant devices alone starts no remote sync. */
                 if (found_dev && device_is_home_assistant(found_dev)) {
                     if (ha_device_save_apply(found_dev, p, bad_msg, sizeof(bad_msg)) == 0 &&
-                        (save_failed = config_store_save_devices(root)) == 0) {
+                        (save_failed = config_store_save_devices_ha(root)) == 0) {
                         root = NULL;
                         success = 1;
                     }
@@ -2226,7 +2250,8 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                             if (strcmp(d_id_str, dev_id) == 0) {
                                 int was_ha = device_is_home_assistant(dev_item);
                                 cJSON_DeleteItemFromArray(devs, di);
-                                if ((save_rc = config_store_save_devices(root)) == 0) {
+                                save_rc = was_ha ? config_store_save_devices_ha(root) : config_store_save_devices(root);
+                                if (save_rc == 0) {
                                     root = NULL;
                                     success = 1;
                                     if (was_ha) ha_bridge_retire_id(dev_id);

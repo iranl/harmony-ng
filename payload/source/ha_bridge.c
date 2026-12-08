@@ -39,6 +39,7 @@ static long g_since;        /* when the bridge connected (wall clock) */
 static int g_applying;      /* set and cleared under g_lock, read atomically (the write gate) */
 static int g_have_last_change;
 static double g_last_change; /* monotonic seconds of the last catalog that changed something */
+static double g_next_auth_check; /* monotonic seconds of the next 1 s auth/role recheck */
 static double (*g_clock)(void);
 
 /* frames and closes for the main loop (ha_bridge_tick) */
@@ -213,6 +214,7 @@ void ha_bridge_reset(void) {
     g_since = 0;
     __atomic_store_n(&g_applying, 0, __ATOMIC_RELEASE);
     g_have_last_change = 0;
+    g_next_auth_check = 0;
     cJSON_Delete(g_drop_ids);
     g_drop_ids = NULL;
     while (g_out_head) {
@@ -361,6 +363,32 @@ typedef struct {
     unsigned int gen;
 } job_t;
 
+/* When the references cannot be read, every HomeAssistant device and command counts as used so
+ * nothing is removed by mistake */
+static cJSON *refs_all_ha(const cJSON *root) {
+    cJSON *refs = ha_refs_new();
+    const cJSON *d;
+    cJSON_ArrayForEach(d, cJSON_GetObjectItemCaseSensitive(root, "devices")) {
+        char id[32];
+        ha_id_text(d, id, sizeof(id));
+        if (!ha_is_device(d) || !id[0]) continue;
+        cJSON *one = cJSON_CreateObject();
+        cJSON_AddItemToObject(one, "deviceId", cJSON_CreateString(id));
+        ha_refs_add_tree(refs, one);
+        cJSON_Delete(one);
+        const cJSON *c;
+        cJSON_ArrayForEach(c, cJSON_GetObjectItemCaseSensitive(d, "commands")) {
+            cJSON *step = cJSON_CreateObject();
+            cJSON_AddStringToObject(step, "deviceId", id);
+            const cJSON *cn = cJSON_GetObjectItemCaseSensitive(c, "name");
+            if (cJSON_IsString(cn)) cJSON_AddStringToObject(step, "command", cn->valuestring);
+            ha_refs_add_tree(refs, step);
+            cJSON_Delete(step);
+        }
+    }
+    return refs;
+}
+
 /* The catalog, applied; returns the ack. Runs on the catalog thread with g_applying set. */
 static cJSON *apply_catalog(const cJSON *req, int fd, unsigned int gen) {
     char err[HA_ERR_MAX];
@@ -393,29 +421,7 @@ static cJSON *apply_catalog(const cJSON *req, int fd, unsigned int gen) {
     pthread_mutex_unlock(&g_lock);
 
     cJSON *refs = g_h.refs ? g_h.refs(root) : NULL;
-    if (!refs) {
-        /* without the references nothing may be removed: everything counts as used */
-        refs = ha_refs_new();
-        const cJSON *d;
-        cJSON_ArrayForEach(d, cJSON_GetObjectItemCaseSensitive(root, "devices")) {
-            char id[32];
-            ha_id_text(d, id, sizeof(id));
-            if (!ha_is_device(d) || !id[0]) continue;
-            cJSON *one = cJSON_CreateObject();
-            cJSON_AddItemToObject(one, "deviceId", cJSON_CreateString(id));
-            ha_refs_add_tree(refs, one);
-            cJSON *c;
-            cJSON_ArrayForEach(c, cJSON_GetObjectItemCaseSensitive(d, "commands")) {
-                cJSON *step = cJSON_CreateObject();
-                cJSON_AddStringToObject(step, "deviceId", id);
-                const cJSON *cn = cJSON_GetObjectItemCaseSensitive(c, "name");
-                if (cJSON_IsString(cn)) cJSON_AddStringToObject(step, "command", cn->valuestring);
-                ha_refs_add_tree(refs, step);
-                cJSON_Delete(step);
-            }
-            cJSON_Delete(one);
-        }
-    }
+    if (!refs) refs = refs_all_ha(root);
     ha_merge_result_t res;
     rc = ha_catalog_merge(root, req, refs, &ids, &res);
     cJSON_Delete(refs);
@@ -627,10 +633,9 @@ void ha_bridge_tick(void) {
     /* authentication turned off, or the account demoted: the Hub closes it (12.1). Checked
      * once a second (the account file is read). A token revoked or an account deleted closes
      * the socket itself (hub_ws.c, ws_recheck_clients). */
-    static double s_next_check;
     double now = mono_now();
-    if (now < s_next_check) return;
-    s_next_check = now + 1.0;
+    if (now < g_next_auth_check) return;
+    g_next_auth_check = now + 1.0;
     const char *why = NULL;
     if (g_h.auth_enabled && !g_h.auth_enabled()) why = "authentication turned off";
     else if (g_h.role && g_h.role(fd, gen) < ROLE_ADMIN_VALUE) why = "its account is no longer an admin";
@@ -666,17 +671,7 @@ int ha_bridge_forget(cJSON **reply) {
         changed = ha_unexport_all(root, refs, &ids, &removed, &kept);
     } else {
         /* the references could not be read: nothing is removed, everything leaves the export */
-        cJSON *all = ha_refs_new();
-        const cJSON *d;
-        cJSON_ArrayForEach(d, cJSON_GetObjectItemCaseSensitive(root, "devices")) {
-            if (!ha_is_device(d)) continue;
-            cJSON *one = cJSON_CreateObject();
-            char id[32];
-            ha_id_text(d, id, sizeof(id));
-            cJSON_AddStringToObject(one, "deviceId", id);
-            ha_refs_add_tree(all, one);
-            cJSON_Delete(one);
-        }
+        cJSON *all = refs_all_ha(root);
         changed = ha_unexport_all(root, all, &ids, &removed, &kept);
         cJSON_Delete(all);
     }
@@ -763,14 +758,15 @@ int ha_bridge_prune_after_save(void) {
         return -1;
     }
     pthread_mutex_lock(&g_lock);
+    int retired_changed = !cJSON_Compare(ids.retired, g_retired, 1);
     cJSON_Delete(g_retired);
     g_retired = ids.retired;
     unsigned long seq = 0;
-    char *st = state_text(&seq);
+    char *st = retired_changed ? state_text(&seq) : NULL;
     queue_drops(ids.removed); /* their map pages: ha_bridge_drop_pages, once the caller unlocks */
     pthread_mutex_unlock(&g_lock);
     cJSON_Delete(ids.removed);
-    state_write(st, seq);
+    if (st) state_write(st, seq);
     printf("[*] HA bridge: %d Home Assistant devices or commands no longer used, removed\n", removed);
     return removed;
 }

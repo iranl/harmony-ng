@@ -432,6 +432,30 @@ def main():
         check(st == 200 and lamp3 in ids_now and "61" not in ids_now and ids_now[-1] == lamp3,
               "an import keeps the stored Home Assistant device (last) and ignores the file's", "%s %s %s" % (st, r, ids_now))
 
+        # ---- Combined "ha" command keeps an unexported HA device against device-delete (409),
+        # and command-delete drops the HA device once it is the last reference
+        st, r = call("POST", "/api/device-save", {"name": "Living combo", "type": "Combined",
+                                                  "transports": ["ir", "ha"]}, session)
+        combo_id = (r or {}).get("deviceId")
+        check(st == 200 and combo_id, "Combined device with ha transport created", "%s %s" % (st, r))
+        st, r = call("POST", "/api/command-save", {"deviceId": combo_id, "name": "LampOn",
+                                                   "transport": "ha", "ha": {"device": lamp3, "key": "on"}}, session)
+        check(st == 200 and (r or {}).get("ok") is True, "Combined ha command saved", "%s %s" % (st, r))
+        time.sleep(5.2)
+        r = other.catalog(catalog([], instance=INST_B, name="Other"))
+        kept_lamp = next((d for d in ha_devices(hub) if d["id"] == lamp3), {})
+        check(isinstance(r, dict) and r.get("ok") is True and kept_lamp.get("ha", {}).get("exported") is False,
+              "Combined ha command keeps the unexported HA device", json.dumps(kept_lamp)[:200])
+        st, r = call("POST", "/api/device-delete", {"deviceId": lamp3}, session)
+        users = (r or {}).get("users") or []
+        check(st == 409 and any(u.get("type") == "device" and u.get("id") == combo_id for u in users),
+              "device-delete of an unexported HA device used by a Combined ha command: 409", "%s %s" % (st, r))
+        st, r = call("POST", "/api/command-delete", {"deviceId": combo_id, "command": "LampOn"}, session)
+        check(st == 200 and lamp3 not in [d["id"] for d in ha_devices(hub)],
+              "command-delete of the Combined ha command removes the unexported HA device",
+              "%s %s" % (st, [d["id"] for d in ha_devices(hub)]))
+        call("POST", "/api/device-delete", {"deviceId": combo_id}, session)
+
         # ---- authentication turned off: the Hub closes the bridge, and a catalog is refused
         st, r = call("POST", "/api/users", {"username": "admin", "role": "admin", "auth_enabled": False}, session)
         check(st == 200, "authentication turned off", "%s %s" % (st, r))

@@ -268,6 +268,7 @@ int http_api_commands_handle(int client_fd, const char *method, const char *clea
                     cJSON *devs = cJSON_GetObjectItemCaseSensitive(root, "devices");
                     if (devs && cJSON_IsArray(devs)) {
                         cJSON *dev_item = NULL;
+                        cJSON *ha_old = NULL;
                         cJSON_ArrayForEach(dev_item, devs) {
                             cJSON *jid = cJSON_GetObjectItemCaseSensitive(dev_item, "id");
                             char d_id_str[32] = {0};
@@ -278,7 +279,6 @@ int http_api_commands_handle(int client_fd, const char *method, const char *clea
                                     snprintf(ha_err, sizeof(ha_err), "the commands of a Home Assistant device come from its catalog");
                                     break;
                                 }
-                                cJSON *ha_old = cJSON_Duplicate(dev_item, 1);
                                 cJSON *cmds = cJSON_GetObjectItemCaseSensitive(dev_item, "commands");
                                 if (!cmds) {
                                     cmds = cJSON_CreateArray();
@@ -288,6 +288,7 @@ int http_api_commands_handle(int client_fd, const char *method, const char *clea
                                  * ignored, names as stored): "hdmi 2" saved next to "HDMI 2" is
                                  * that command, not a second one only the first of could be sent */
                                 int combined_dev = device_is_combined(dev_item);
+                                if (combined_dev) ha_old = cJSON_Duplicate(dev_item, 1);
                                 cJSON *cmd_match = NULL;
                                 cJSON *ci = NULL;
                                 int cmd_tr = 0;
@@ -478,10 +479,10 @@ int http_api_commands_handle(int client_fd, const char *method, const char *clea
                                     root = NULL;
                                     success = 1;
                                 }
-                                cJSON_Delete(ha_old);
                                 break;
                             }
                         }
+                        cJSON_Delete(ha_old);
                     }
                     cJSON_Delete(root); /* NULL once the store took it */
                 }
@@ -563,7 +564,7 @@ int http_api_commands_handle(int client_fd, const char *method, const char *clea
                                     snprintf(ha_err, sizeof(ha_err), "the commands of a Home Assistant device come from its catalog");
                                     break;
                                 }
-                                cJSON *ha_old = cJSON_Duplicate(dev_item, 1);
+                                cJSON *ha_old = device_is_combined(dev_item) ? cJSON_Duplicate(dev_item, 1) : NULL;
                                 cJSON *cmds = cJSON_GetObjectItemCaseSensitive(dev_item, "commands");
                                 if (!cmds) {
                                     cmds = cJSON_CreateArray();

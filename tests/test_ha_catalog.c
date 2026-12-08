@@ -315,6 +315,20 @@ static void test_device_save_rules(void) {
     p = J("{\"deviceId\":\"8\",\"powerOffSequence\":[{\"type\":\"Command\",\"deviceId\":\"1\",\"command\":\"PowerOn\"}]}");
     CHECK(ha_device_save_apply(d8, p, err, sizeof(err)) == 400);
     cJSON_Delete(p);
+    /* a power sequence step without deviceId still validates the command and keeps it referenced */
+    p = J("{\"deviceId\":\"8\",\"powerOffSequence\":[{\"type\":\"Command\",\"command\":\"NoSuchCmd\"}]}");
+    CHECK(ha_device_save_apply(d8, p, err, sizeof(err)) == 400);
+    cJSON_Delete(p);
+    p = J("{\"deviceId\":\"8\",\"powerOffSequence\":[{\"type\":\"Delay\",\"delay\":250},"
+          "{\"type\":\"Command\",\"command\":\"PowerOn\"}],\"powerOnDelay\":999999}");
+    CHECK(ha_device_save_apply(d8, p, err, sizeof(err)) == 0);
+    CHECK(cJSON_GetObjectItem(d8, "powerOnDelay")->valueint == 120000);
+    cJSON_Delete(p);
+    cJSON *drefs = ha_refs_new();
+    ha_refs_add_devices(drefs, root);
+    CHECK(!ha_refs_device(drefs, "8")); /* own power sequence keeps the command, not the device */
+    CHECK(ha_refs_command(drefs, "8", "PowerOn", NULL));
+    cJSON_Delete(drefs);
 
     /* a plain device's name may not be an HA device's name or id (case ignored) */
     CHECK(ha_name_clash(root, "living LIGHTS", "1") == d8);
@@ -352,6 +366,13 @@ static void test_combined_rules(void) {
     CHECK(ha_combined_check(root, comb, comb, err, sizeof(err)) == 0);
     CHECK(ha_combined_check(root, comb, NULL, err, sizeof(err)) == 400);
     CHECK(strstr(err, "not exported by Home Assistant") != NULL);
+    /* a second new command pointing at the same unexported command on the same Combined device is refused */
+    cJSON *comb2 = cJSON_Duplicate(comb, 1);
+    cJSON_AddItemToArray(cJSON_GetObjectItem(comb2, "commands"),
+                         J("{\"id\":\"x2\",\"name\":\"Lights2\",\"transport\":\"ha\",\"ha\":{\"device\":\"8\",\"key\":\"toggle\"}}"));
+    CHECK(ha_combined_check(root, comb2, comb, err, sizeof(err)) == 400);
+    CHECK(strstr(err, "not exported by Home Assistant") != NULL);
+    cJSON_Delete(comb2);
 
     /* its "ha" command is a reference */
     cJSON *withc = cJSON_Duplicate(root, 1);

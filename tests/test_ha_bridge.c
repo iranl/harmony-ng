@@ -483,6 +483,28 @@ static void test_store_free_while_applying(void) {
     CHECK(num(reply, "removed") == 1);
     cJSON_Delete(reply);
     CHECK(strcmp(g_dropped, lamp) == 0);
+
+    /* forget when references cannot be read: devices AND their commands stay (exported false) */
+    g_now += 6;
+    req = J(catalog_text(INST_B, "Other", "Lamp three", 0));
+    CHECK(ha_bridge_catalog(req, 6, g_gen[6], 1) == NULL);
+    cJSON_Delete(req);
+    CHECK(ha_bridge_wait_idle(5000) == 0);
+    ha_bridge_tick();
+    h.refs = NULL;
+    ha_bridge_set_hooks(&h);
+    reply = NULL;
+    CHECK(ha_bridge_forget(&reply) == 200);
+    CHECK(num(reply, "removed") == 0 && num(reply, "kept") == 1);
+    cJSON_Delete(reply);
+    const cJSON *kept_dev = NULL;
+    cJSON_ArrayForEach(e, cJSON_GetObjectItem(g_devices, "devices")) {
+        if (ha_is_device(e)) kept_dev = e;
+    }
+    CHECK(kept_dev && !ha_is_exported(kept_dev));
+    CHECK(cJSON_GetArraySize(cJSON_GetObjectItem(kept_dev, "commands")) == 2);
+    h.refs = f_refs;
+    ha_bridge_set_hooks(&h);
 }
 
 int main(void) {

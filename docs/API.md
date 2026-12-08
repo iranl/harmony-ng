@@ -3948,8 +3948,9 @@ devices with the rules for the other writers and the removals (12.3), the bridge
 forget (12.6). `HomeAssistant` devices are kept off port 8088 (1.12) and off every remote (none
 announces the capability yet), and a change of them alone starts no remote sync. Not yet: the
 commands (12.4; a command of a `HomeAssistant` device, or an `ha` command of a Combined device,
-is not sent: `409`), so neither the `403` for sends while authentication is off nor the MQTT
-refusal of 12.1; the remote capability filter (12.3 "Remotes"); the fixed `value` of 4.6 and
+is not sent: `409`), so neither the `403` for sends while authentication is off, nor the port 8088
+`holdAction` `403`, nor the MQTT refusal of 12.1; the remote capability filter (12.3 "Remotes");
+the fixed `value` of 4.6 and
 the key maps; state (12.5). The capability is not announced yet. A Hub that implements all of it announces the
 capability `ha_bridge` (`GET /api/status`, the snapshot's `hub.capabilities`); only firmware 4.x
 (Linux 6.18) will have it. The rules are stated here in full; #351 holds the reasons, and

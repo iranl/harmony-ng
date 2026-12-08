@@ -274,11 +274,16 @@ void ha_refs_add_devices(cJSON *refs, const cJSON *devices_root) {
         for (int s = 0; s < 2; s++) {
             const cJSON *st;
             cJSON_ArrayForEach(st, cJSON_GetObjectItemCaseSensitive(d, seqs[s])) {
+                const char *cmd = str_of(st, "command");
                 char sid[32];
                 id_of_value(cJSON_GetObjectItemCaseSensitive(st, "deviceId"), sid, sizeof(sid));
-                if (!sid[0]) continue;
+                if (!sid[0]) {
+                    /* a power sequence step without deviceId targets its own device (parse_steps) */
+                    if (!cmd || !cmd[0]) continue;
+                    snprintf(sid, sizeof(sid), "%s", own);
+                }
                 /* a device's own sequence keeps its commands, not the device */
-                refs_mark(refs, sid, strcmp(sid, own) != 0, str_of(st, "command"), NULL);
+                refs_mark(refs, sid, strcmp(sid, own) != 0, cmd, NULL);
             }
         }
         char tid[32];
@@ -880,12 +885,15 @@ int ha_device_save_apply(cJSON *dev, const cJSON *p, char *err, size_t err_len) 
         if (!cJSON_IsArray(seq)) FAIL("%s: a list of steps", seqs[s]);
         const cJSON *st;
         cJSON_ArrayForEach(st, seq) {
+            if (!cJSON_IsObject(st)) FAIL("%s: each step must be an object", seqs[s]);
             const cJSON *sd = cJSON_GetObjectItemCaseSensitive(st, "deviceId");
-            if (!sd) continue; /* a delay */
-            char sid[32];
-            id_of_value(sd, sid, sizeof(sid));
-            if (strcmp(sid, own) != 0) FAIL("%s: a Home Assistant device's sequence names its own commands only", seqs[s]);
             const char *cn = str_of(st, "command");
+            if (!sd && (!cn || !cn[0])) continue; /* a delay */
+            if (sd) {
+                char sid[32];
+                id_of_value(sd, sid, sizeof(sid));
+                if (strcmp(sid, own) != 0) FAIL("%s: a Home Assistant device's sequence names its own commands only", seqs[s]);
+            }
             int found = 0;
             const cJSON *c;
             cJSON_ArrayForEach(c, cJSON_GetObjectItemCaseSensitive(dev, "commands")) {
@@ -912,6 +920,10 @@ int ha_device_save_apply(cJSON *dev, const cJSON *p, char *err, size_t err_len) 
     for (int i = 0; ints[i]; i++) {
         if (!(j = cJSON_GetObjectItemCaseSensitive(p, ints[i]))) continue;
         int v = cJSON_IsNumber(j) ? j->valueint : (cJSON_IsString(j) ? atoi(j->valuestring) : 0);
+        if (i == 0) { /* powerOnDelay: 0..120000 ms (3.2) */
+            if (v < 0) v = 0;
+            if (v > 120000) v = 120000;
+        }
         set_item(dev, ints[i], cJSON_CreateNumber(v));
     }
     for (int s = 0; s < 2; s++) {
@@ -927,6 +939,8 @@ static const cJSON *same_ha_command(const cJSON *dev, const cJSON *cmd) {
     char hid[32];
     id_of_value(cJSON_GetObjectItemCaseSensitive(ha, "device"), hid, sizeof(hid));
     const char *hk = str_of(ha, "key");
+    const char *cmd_id = str_of(cmd, "id");
+    const char *cmd_name = str_of(cmd, "name");
     const cJSON *c;
     cJSON_ArrayForEach(c, cJSON_GetObjectItemCaseSensitive(dev, "commands")) {
         const char *tr = str_of(c, "transport");
@@ -935,7 +949,11 @@ static const cJSON *same_ha_command(const cJSON *dev, const cJSON *cmd) {
         char cid[32];
         id_of_value(cJSON_GetObjectItemCaseSensitive(cha, "device"), cid, sizeof(cid));
         const char *ck = str_of(cha, "key");
-        if (strcmp(cid, hid) == 0 && ck && hk && strcmp(ck, hk) == 0) return c;
+        if (strcmp(cid, hid) != 0 || !ck || !hk || strcmp(ck, hk) != 0) continue;
+        const char *old_id = str_of(c, "id");
+        const char *old_name = str_of(c, "name");
+        if (cmd_id && old_id && strcmp(cmd_id, old_id) == 0) return c;
+        if ((!cmd_id || !old_id) && cmd_name && old_name && strcasecmp(cmd_name, old_name) == 0) return c;
     }
     return NULL;
 }
