@@ -106,6 +106,14 @@ exec /bin/cp "$@"
 
 NOOP = "#!/bin/sh\nexit 0\n"
 
+# The fake flash (the byte budgets of FAKE_CP and FAKE_DF) stores raw bytes: update.sh's
+# flash_bytes, which counts a compressed size for JFFS2, gets its fallback (gzip failed: the raw
+# size). Any other gzip call (tar -z) runs the real one.
+NO_GZIP_C = """#!/bin/sh
+[ "$1" = -c ] && [ $# -eq 2 ] && exit 1
+exec /bin/gzip "$@"
+"""
+
 # df for the two stock partitions: <root>/data and <root>/cache, each with the byte budget of the
 # fake cp ($UPD_DATA_BUDGET, $UPD_CACHE_BUDGET); no budget: no answer (as the stock BusyBox,
 # which has no df). $UPD_DF_DEV names both devices; as BusyBox (coreutils/df.c), a name longer
@@ -151,7 +159,8 @@ class UpdateApply(unittest.TestCase):
         self.script.write_text(text)
 
         fb = self.root / "fakebin"
-        for name, body in (("cp", FAKE_CP), ("sleep", NOOP), ("killall", NOOP), ("reboot", NOOP), ("mount", NOOP), ("sync", NOOP)):
+        for name, body in (("cp", FAKE_CP), ("sleep", NOOP), ("killall", NOOP), ("reboot", NOOP), ("mount", NOOP), ("sync", NOOP),
+                           ("gzip", NO_GZIP_C)):
             (fb / name).write_text(body)
             (fb / name).chmod(0o755)
 
