@@ -710,6 +710,33 @@ static void test_import_take(void) {
     CHECK(ha_import_merge(imp, stored, NULL, 0, &taken, err, sizeof(err)) == 400);
     cJSON_Delete(imp);
 
+    /* second review of #423: an earlier device named like a later one's id (both orders) */
+    imp = J("{\"devices\":[{\"id\":\"21\",\"name\":\"22\",\"type\":\"HomeAssistant\",\"ha\":{\"key\":\"a\"},\"commands\":[]},"
+            "{\"id\":\"22\",\"name\":\"B\",\"type\":\"HomeAssistant\",\"ha\":{\"key\":\"b\"},\"commands\":[]}]}");
+    CHECK(ha_import_merge(imp, stored, NULL, 0, &taken, err, sizeof(err)) == 400);
+    cJSON_Delete(imp);
+    imp = J("{\"devices\":[{\"id\":\"21\",\"name\":\"A\",\"type\":\"HomeAssistant\",\"ha\":{\"key\":\"a\"},\"commands\":[]},"
+            "{\"id\":\"22\",\"name\":\"21\",\"type\":\"HomeAssistant\",\"ha\":{\"key\":\"b\"},\"commands\":[]}]}");
+    CHECK(ha_import_merge(imp, stored, NULL, 0, &taken, err, sizeof(err)) == 400);
+    cJSON_Delete(imp);
+
+    /* ids that are not numbers are taken too (taken_max stays 0); a command without ha.key is
+     * dropped, one with it is kept out of the export */
+    imp = J("{\"devices\":[{\"id\":\"ha_a\",\"name\":\"A\",\"type\":\"HomeAssistant\",\"ha\":{\"key\":\"a\"},"
+            "\"commands\":[{\"name\":\"On\",\"ha\":{\"key\":\"on\"}},{\"name\":\"Loose\"}]},"
+            "{\"id\":\"ha_b\",\"name\":\"B\",\"type\":\"HomeAssistant\",\"ha\":{\"key\":\"b\"},\"commands\":[]}]}");
+    taken = -1;
+    CHECK(ha_import_merge(imp, stored, NULL, 0, &taken, err, sizeof(err)) == 0);
+    CHECK(taken == 0);
+    CHECK(ha_find_device(imp, "ha_a") && ha_find_device(imp, "ha_b"));
+    cJSON *cmds = cJSON_GetObjectItem(ha_find_device(imp, "ha_a"), "commands");
+    CHECK(cJSON_GetArraySize(cmds) == 1);
+    CHECK(!ha_is_exported(cJSON_GetArrayItem(cmds, 0)));
+    n = ne = 0;
+    ha_counts(imp, &n, &ne);
+    CHECK(n == 2 && ne == 2);
+    cJSON_Delete(imp);
+
     cJSON_Delete(stored);
     cJSON_Delete(backup);
 }

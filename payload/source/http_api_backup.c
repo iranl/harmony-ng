@@ -180,14 +180,19 @@ static int import_finish_devices(struct import_file *f, int *took) {
     const cJSON *stored = config_store_devices_acquire(&snap);
     cJSON *retired = ha_bridge_retired_copy();
     long taken_max = 0;
-    int hrc = ha_import_merge(f->devices_tree, stored, retired, ha_bridge_have_instance(), &taken_max,
+    int have_instance = ha_bridge_have_instance();
+    int stored_ha = 0;
+    ha_counts(stored, &stored_ha, NULL);
+    int hrc = ha_import_merge(f->devices_tree, stored, retired, have_instance, &taken_max,
                               g_import_refusal, sizeof(g_import_refusal));
     cJSON_Delete(retired);
     config_store_release(&snap);
     if (hrc != 0) return -1;
+    /* taken: the Hub had none and no instance, and the merged tree has some. Not from taken_max,
+     * which only counts numeric ids: a file's "ha_a" is taken too. */
     int n_ha = 0;
     ha_counts(f->devices_tree, &n_ha, NULL);
-    *took = n_ha > 0 && taken_max > 0;
+    *took = n_ha > 0 && stored_ha == 0 && !have_instance;
     f->text = cJSON_Print(f->devices_tree);
     cJSON_Delete(f->devices_tree);
     f->devices_tree = NULL;
@@ -198,6 +203,9 @@ static int import_finish_devices(struct import_file *f, int *took) {
         return -2;
     }
     f->len = strlen(f->text);
+    /* written before the commit; when the commit then fails, haImportPending and the raised
+     * haNextId stay: harmless, the next catalog or a forget ends the wait, and an id skipped by
+     * haNextId is only an unused number */
     if (*took && ha_bridge_import_took(taken_max) != 0) {
         snprintf(g_import_refusal, sizeof(g_import_refusal), "ha_bridge.json could not be written");
         return -3;
@@ -630,6 +638,7 @@ static int backup_handle(int client_fd, const char *method, const char *clean_pa
                     }
                     if (locked && !refused && !write_failed) {
                         if (import_commit(files, nfiles) != 0) {
+                            /* haImportPending, when set above, stays: harmless (import_finish_devices) */
                             write_failed = 1;
                         } else {
                             sync();

@@ -36,6 +36,7 @@ static int g_saves;
 static int g_copies;              /* f_copy calls */
 static int g_in_save;             /* the gated save is writing (atomic) */
 static int g_slow_ms;             /* how long the gated save "writes" */
+static int g_save_fails;          /* the gated save fails (devices.json not written) */
 static char g_dropped[256];       /* drop_page ids, comma separated */
 static int g_unexported_asked;
 static int g_auth = 1;
@@ -138,6 +139,7 @@ static int f_save(cJSON *root) {
 /* the catalog thread's save: "writes" without the store's lock, takes it only to publish */
 static int f_save_gated(cJSON *root) {
     g_next_at_save = state_next_id();
+    if (g_save_fails) return -1; /* root stays the caller's */
     __atomic_store_n(&g_in_save, 1, __ATOMIC_SEQ_CST);
     usleep((useconds_t)g_slow_ms * 1000);
     f_lock();
@@ -621,6 +623,30 @@ static void test_write_order(const char *state_path) {
     CHECK(r && cJSON_IsTrue(cJSON_GetObjectItem(r, "ok")));
     cJSON_Delete(r);
     CHECK(!state_import_pending());
+    ha_bridge_wait_idle(2000);
+
+    /* second review of #423: the state file is written, then devices.json fails: the state file
+     * is put back (state_undo), not left with the catalog's name and haNextId */
+    cJSON *before = state_read();
+    char *before_text = cJSON_PrintUnformatted(before);
+    g_now += 6;
+    g_save_fails = 1;
+    saves = g_saves;
+    r = send_catalog(6, catalog_text(INST_B, "Failing", "Lamp six", 1), 1);
+    g_save_fails = 0;
+    CHECK(r && num(r, "code") == 500 && strstr(str(r, "error"), "devices.json") != NULL);
+    cJSON_Delete(r);
+    CHECK(g_saves == saves && g_next_at_save > state_next_id()); /* the state was written, then undone */
+    cJSON *after = state_read();
+    char *after_text = cJSON_PrintUnformatted(after);
+    CHECK(before_text && after_text && strcmp(before_text, after_text) == 0);
+    st = ha_bridge_status(NULL);
+    CHECK(strcmp(str(st, "name"), "Other") == 0);
+    cJSON_Delete(st);
+    free(before_text);
+    free(after_text);
+    cJSON_Delete(before);
+    cJSON_Delete(after);
     ha_bridge_wait_idle(2000);
 }
 

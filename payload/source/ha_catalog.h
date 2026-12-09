@@ -157,10 +157,11 @@ void ha_command_shape(cJSON *cmd, const cJSON *req);
  *   whose name or id is the name or id of a stored one or whose id is in retired (haRetiredIds,
  *   may be NULL), and appends the stored ones.
  * - Otherwise ("Import on a Hub without them"): takes the file's devices of type HomeAssistant
- *   that have ha.key, with their ids, every device and command exported false, after every other
- *   device; the rules of 12.2 apply (at most 64, names and ids distinct, keys once): 400 when one
- *   is broken. *taken_max (may be NULL): the highest numeric id taken, 0 when none (the caller
- *   raises haNextId above it). The others of that type are dropped. */
+ *   that have ha.key, with their ids, every device and command exported false (commands without
+ *   ha.key dropped), after every other device; the rules of 12.2 apply (at most 64, names and ids
+ *   distinct, keys once): 400 when one is broken. *taken_max (may be NULL): the highest numeric
+ *   id taken, 0 when none (the caller raises haNextId above it; whether any was taken is not told
+ *   by it: ids need not be numbers). The others of that type are dropped. */
 int ha_import_merge(cJSON *imported_root, const cJSON *stored_root, const cJSON *retired, int have_instance,
                     long *taken_max, char *err, size_t err_len);
 

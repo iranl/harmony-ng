@@ -207,9 +207,30 @@ def send_sized(b, obj, size, timeout=3.0):
     return None
 
 
+def send_raw(b, data, timeout=3.0):
+    """Sends data (bytes) as one text frame; the first answer that is not an event, "closed", or
+    None when nothing came"""
+    try:
+        b.ws.send_frame(0x1, data)
+    except OSError:
+        return "closed"
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        msg = b.read(deadline - time.time())
+        if msg is None or msg == "closed":
+            return msg
+        if isinstance(msg, dict) and msg.get("type") not in ("ha_bridge", "snapshot") and "seq" not in msg:
+            return msg
+    return None
+
+
 def state_file(hub):
-    with open(os.path.join(hub.data_dir, "config", "ha_bridge.json")) as f:
-        return json.load(f)
+    """ha_bridge.json, or {} while there is none (a check then FAILs instead of raising)"""
+    try:
+        with open(os.path.join(hub.data_dir, "config", "ha_bridge.json")) as f:
+            return json.load(f)
+    except FileNotFoundError:
+        return {}
 
 
 def downgrade_and_restore(backup_ha):
@@ -281,6 +302,42 @@ def downgrade_and_restore(backup_ha):
         b.close()
 
 
+def import_odd_ids():
+    """Second review of #423: an import that takes Home Assistant devices whose ids are not numbers
+    keeps them (haImportPending), drops their commands without ha.key, and both the import and a
+    device-delete send the ha_bridge event (12.6)."""
+    print("[-] Home Assistant bridge: import of devices with ids that are not numbers, events")
+    with HubHarness(port=PORT, host=HOST, extra_config_files={"users.json": USERS}) as hub:
+        session = login("admin", "secret123")
+        user_tok = make_pat(session, "watch", "user")
+        watcher = Bridge(user_tok)
+        others = [d for d in devices_file(hub) if d.get("type") != "HomeAssistant"]
+        odd = [{"id": "ha_a", "name": "Odd A", "type": "HomeAssistant", "ha": {"key": "odd_a"},
+                "commands": [{"id": "c_1", "name": "On", "ha": {"key": "on"}}, {"id": "c_2", "name": "Loose"}]},
+               {"id": "ha_b", "name": "Odd B", "type": "HomeAssistant", "ha": {"key": "odd_b"}, "commands": []}]
+        st, r = call("POST", "/import", {"target": "devices", "payload": {"devices": others + odd}}, session)
+        ids = [d["id"] for d in ha_devices(hub)]
+        check(st == 200 and ids == ["ha_a", "ha_b"], "import: devices with ids that are not numbers are taken",
+              "%s %s %s" % (st, r, ids))
+        check(state_file(hub).get("haImportPending") is True and state_file(hub).get("haRetiredIds", []) == [],
+              "... the wait is stored and nothing is retired", str(state_file(hub)))
+        a = next((d for d in ha_devices(hub) if d["id"] == "ha_a"), {})
+        check([c["name"] for c in a.get("commands", [])] == ["On"], "a taken command without ha.key is dropped",
+              json.dumps(a)[:300])
+        watcher.wait(1.0)
+        check(len(watcher.events) >= 1, "ha_bridge event after the import", str(watcher.events))
+        st, r = call("POST", "/api/device-save", {"name": "Spare", "type": "IR"}, session)
+        check(st == 200 and [d["id"] for d in ha_devices(hub)] == ["ha_a", "ha_b"], "a later save keeps them",
+              "%s %s" % (st, [d["id"] for d in ha_devices(hub)]))
+        n = len(watcher.events)
+        st, r = call("POST", "/api/device-delete", {"deviceId": "ha_b"}, session)
+        watcher.wait(1.0)
+        check(st == 200 and [d["id"] for d in ha_devices(hub)] == ["ha_a"], "device-delete of a taken device", "%s %s" % (st, r))
+        check(len(watcher.events) > n and watcher.events[-1].get("devices") == 1, "ha_bridge event after the device-delete",
+              str(watcher.events[n:]))
+        watcher.close()
+
+
 def main():
     print("[-] Home Assistant bridge: catalog, refusals, rules for the other writers, forget")
     with HubHarness(port=PORT, host=HOST, extra_config_files={"users.json": USERS}) as hub:
@@ -329,6 +386,17 @@ def main():
         check(r not in ("closed", None), "admin token: a 4095-byte frame of another action is taken", str(r)[:120])
         r = send_sized(b_adm, {"action": "cancel_commands", "msgId": 5}, 5000)
         check(r == "closed", "admin token: past 4095 bytes only ha_catalog: another action closes it", str(r)[:120])
+        b_adm.close()
+        # second review of #423: 5000 bytes that are not JSON close it too; 4096 bytes of ha_catalog
+        # are still taken
+        b_adm = Bridge(admin_tok)
+        r = send_raw(b_adm, b"x" * 5000)
+        check(r == "closed", "admin token: 5000 bytes that are not JSON close the connection", str(r)[:120])
+        b_adm.close()
+        b_adm = Bridge(admin_tok)
+        r = send_sized(b_adm, dict(bad_cat, msgId=7), 4096, timeout=5.0)
+        check(isinstance(r, dict) and r.get("code") == 400 and "instance" in r.get("error", ""),
+              "admin token: a 4096-byte ha_catalog is taken (400 ack)", str(r)[:160])
         b_adm.close()
         b_adm = Bridge(admin_tok)
         r = send_sized(b_adm, dict(bad_cat, msgId=6), 65536, timeout=5.0)
@@ -667,6 +735,7 @@ def main():
 
 
     downgrade_and_restore(backup_ha)
+    import_odd_ids()
 
     if failed:
         print("[-] Home Assistant bridge: %d check(s) failed" % failed)

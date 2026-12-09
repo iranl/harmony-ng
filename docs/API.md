@@ -3062,10 +3062,13 @@ Exports complete hub configuration bundle or individual configuration elements.
 #### `POST /import`
 Imports and atomically applies configuration files or full bundle (`target` `bundle`, or `all`
 as the new web UI calls it). The stored `HomeAssistant` devices (12.3) stay, after the imported
-devices; those in the imported file are ignored. An imported device whose name equals, without
-case, the name or id of a stored `HomeAssistant` device, whose id is the id of one, or whose id
-is one of `haRetiredIds` (12.2), refuses the import (`400`, nothing changed); the `error` names
-the device and says what to change. The imported device is not given another id: the file's
+devices; those in the imported file are ignored. On a Hub with no `HomeAssistant` device and no
+stored instance, the file's `HomeAssistant` devices that have `ha.key` are taken instead, with
+their ids and out of the export until the first catalog (12.3 "Import on a Hub without them").
+An imported device whose name equals, without case, the name or id of a stored `HomeAssistant`
+device, whose id is the id of one, or whose id is one of `haRetiredIds` (12.2), refuses the
+import (`400`, nothing changed); the `error` names every such id at once, in up to three groups
+(ids of Home Assistant devices, ids that named one, names of one), and says what to change. The imported device is not given another id: the file's
 activities and key maps, and automations outside the Hub, name it by that id. To restore such a
 file, give the device another id in the file (and in the sections that name it), or remove the
 `HomeAssistant` device from the export in Home Assistant and forget the instance (12.6) first. `409` "catalog being applied" while a Home Assistant catalog is applied. An import of the accounts that turns authentication on also answers
@@ -4085,8 +4088,9 @@ always the whole catalog: what it does not list is no longer exported.
   never show two devices with one name. A catalog that breaks this rule is answered `400` with
   every clash at once in `clashes`, so one round of renames fixes them all:
   `"clashes": [{"key": "<entry key>", "name": "TV", "device": "4"}]` (`device`: the device it
-  clashes with; `null` for another entry of the same catalog, whose name or new id it has: the
-  ids the new entries will get count as theirs). The other way round is blocked too: `device-save` and an import (9.2) refuse a
+  clashes with. For another entry of the same catalog whose name or new id it has, it is that
+  entry's device id when that entry already has a device, and `null` when that entry is new:
+  the ids the new entries will get count as theirs). The other way round is blocked too: `device-save` and an import (9.2) refuse a
   name that equals, without case, the name or id of a `HomeAssistant` device (`400`). Plain
   devices left with such a name by a downgrade and upgrade (12.3) show up in `clashes` at the
   first catalog. Because the name can change at any time, it is
@@ -4256,7 +4260,8 @@ it. Only its name still matters to a catalog, through `clashes` (12.2). In
 - **Import on a Hub without them** (no `HomeAssistant` device and no stored instance, as on a
   replaced or reset Hub): the import takes the file's devices of type `HomeAssistant` that have
   `ha.key` as `HomeAssistant` devices, with their ids, every device and command with
-  `"exported": false`, stored after every other device. The rules of 12.2 apply to them as to a
+  `"exported": false`, stored after every other device; their commands without `ha.key` are
+  dropped (no catalog could find them). The rules of 12.2 apply to them as to a
   catalog (at most 64, names and ids distinct from the other devices: a file that breaks one is
   refused with `400` and nothing is changed), and `haNextId` is raised above their ids. Until a
   catalog comes, sending one of their commands answers `409` "not exported by Home Assistant",

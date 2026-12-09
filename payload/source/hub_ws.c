@@ -237,18 +237,18 @@ void handle_ws_client_message(int cfd) {
     }
 
     cJSON *root = cJSON_Parse(buf);
-    if (!root) return;
     /* past 4095 bytes only a catalog (ha_catalog): the large frame is for the bridge's catalog
-     * alone; any other action that long is treated as the too large frame it is for every other
-     * client (the connection closes) */
+     * alone; any other action that long, and a frame that long that is not JSON, is treated as
+     * the too large frame it is for every other client (the connection closes) */
     if (len >= (int)sizeof(small)) {
-        const cJSON *act = cJSON_GetObjectItemCaseSensitive(root, "action");
-        if (!cJSON_IsString(act) || strcmp(act->valuestring, "ha_catalog") != 0) {
+        const cJSON *act = root ? cJSON_GetObjectItemCaseSensitive(root, "action") : NULL;
+        if (!root || !cJSON_IsString(act) || strcmp(act->valuestring, "ha_catalog") != 0) {
             cJSON_Delete(root);
             ws_remove_client(cfd);
             return;
         }
     }
+    if (!root) return;
 
     /* Every action runs through the shared executor (same actions and codes as the MQTT
      * command channel); get_snapshot is answered here so the frame goes to this client only */

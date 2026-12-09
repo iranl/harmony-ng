@@ -2257,7 +2257,9 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                                 int was_ha = device_is_home_assistant(dev_item);
                                 /* a plain device of that type (a downgrade left it, 12.3) had its
                                  * id named a Home Assistant device too: retired as well. Retired
-                                 * first: ha_bridge.json is written before devices.json. */
+                                 * first: ha_bridge.json is written before devices.json. When the
+                                 * save below then fails, the id stays retired while the device
+                                 * stays: harmless, the id is only retired early (no undo here). */
                                 if (device_is_ha_typed(dev_item) && ha_bridge_retire_id(dev_id) != 0) {
                                     save_rc = -1;
                                     break;

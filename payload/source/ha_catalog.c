@@ -1091,7 +1091,7 @@ static int import_take(cJSON *devs, cJSON *ha_in, long *taken_max, char *err, si
             const char *on = str_of(o, "name");
             const char *ok = ha_key_of(o);
             if (strcmp(oid, id) == 0 || strcasecmp(oid, name) == 0 || (on && strcasecmp(on, name) == 0) ||
-                (ok && strcmp(ok, key) == 0)) {
+                (on && strcasecmp(on, id) == 0) || (ok && strcmp(ok, key) == 0)) {
                 if (err && err_len)
                     snprintf(err, err_len, "Home Assistant devices %s and %s of the file share a name, an id or a key",
                              oid, id);
@@ -1107,9 +1107,15 @@ static int import_take(cJSON *devs, cJSON *ha_in, long *taken_max, char *err, si
     while (cJSON_GetArraySize(ha_in) > 0) {
         cJSON *x = cJSON_DetachItemFromArray(ha_in, 0);
         set_exported(x, 0);
-        cJSON *c;
-        cJSON_ArrayForEach(c, cJSON_GetObjectItemCaseSensitive(x, "commands")) {
-            set_exported(c, 0); /* a command without "ha" stays as it is */
+        /* a command without ha.key is dropped: no catalog could find it, and it would stay
+         * counted as exported for as long as the device lives */
+        cJSON *cmds = cJSON_GetObjectItemCaseSensitive(x, "commands");
+        cJSON *c = cJSON_IsArray(cmds) ? cmds->child : NULL;
+        while (c) {
+            cJSON *cn = c->next;
+            if (ha_key_of(c)) set_exported(c, 0);
+            else cJSON_Delete(cJSON_DetachItemViaPointer(cmds, c));
+            c = cn;
         }
         cJSON_AddItemToArray(devs, x);
     }
