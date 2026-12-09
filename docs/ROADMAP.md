@@ -1,6 +1,6 @@
 # Harmony-NG roadmap
 
-Version 0.25 (2026-12-09). Status: proposal for review. It collects the
+Version 0.26 (2026-12-10). Status: proposal for review. It collects the
 work in progress on branches and the open design questions into phases with tasks, priorities
 and a status for each task.
 
@@ -107,7 +107,7 @@ the marketplace and run in an activity with power on, input and navigation.
 
 | Id | Task | Pri | Size | Status |
 |---|---|---|---|---|
-| 1.1 | Plugin manager, marketplace, plugin devices in the device editor, documentation | P0 | L | done (#243, #253); extended by #292, #293; on-demand plugins #411 open; optional commands in the manifest #422 open |
+| 1.1 | Plugin manager, marketplace, plugin devices in the device editor, documentation | P0 | L | done (#243, #253); extended by #292, #293; on-demand plugins #411 open; optional commands in the manifest #422 merged |
 | 1.2 | Reference plugins: Roku (ECP), PlayStation wake, Android TV | P0 | M | done (#243; plugins in `iranl/harmony-ng-plugins`) |
 | 1.3 | Plugin packages verified before install (checksum from the repository index; signature for the official repository) and installed with a flash-space check | P0 | M | in progress (#243, #253: SHA-256 required for every install except dev, free-space check, swap only when complete; signed `repository.json` open) |
 | 1.4 | Optional reply datagram: a plugin can confirm or refuse a command (request id, ok, reason) | P1 | S | open |
@@ -208,7 +208,7 @@ removed.
 | Id | Task | Pri | Size | Status |
 |---|---|---|---|---|
 | 5.1 | Decide the base: continue the new interface (`frontend/`) or start a new unified one, and agree a design document | P1 | S | done (#314: new app, Svelte 5, Tauri 2, Rust library; design draft `docs/UI_DESIGN.md`) |
-| 5.2 | The new app (Svelte 5), built by CI from the start and served by the Hub on request; tokens, type, shapes and base components; icons instead of emoji | P1 | M | in progress (skeleton #372, REST client #373 and WebSocket client #374 merged; components #375, overlays #376 open; served by the Hub open) |
+| 5.2 | The new app (Svelte 5), built by CI from the start and served by the Hub on request; tokens, type, shapes and base components; icons instead of emoji | P1 | M | in progress (skeleton #372, REST client #373, WebSocket client #374, tokens, theme and base components #375 merged; overlays #376 open; served by the Hub open) |
 | 5.3 | Navigation: four tabs, routes for every screen, sub-page top bar; today's sections moved without changing what they do | P1 | M | in progress (#378 open: router, navigation, app shell; parity list in `docs/UI_INVENTORY.md`, #352) |
 | 5.4 | Remote tab: activity picker, running remote, more keys, keyboard, switch activity | P1 | L | open |
 | 5.5 | Activities tab and the activity editor; buttons editor (on-screen, hard keys, gestures) | P1 | L | open |
@@ -319,3 +319,4 @@ state.
 | 0.23 | 2026-12-09 | 6.15 records the development builds over the air for the 64-bit time platform merged (#417); 6.15 stays in progress |
 | 0.24 | 2026-12-09 | Open pull request recorded: device state, part 1 (#424): 3.4 records the module with the Bluetooth link and network probe sources and stays in progress; 3.7 in progress (the `device_state` event, `device_command` open) |
 | 0.25 | 2026-12-09 | 6.15 records the transition release to the 64-bit time platform merged (#416), not yet tested on hardware; 6.15 stays in progress (toolchain upgrade #367 open) |
+| 0.26 | 2026-12-10 | 1.1 records the optional commands in plugin manifests merged (#422); 1.1 stays done. 5.2 records the design tokens, theme and base components merged (#375); 5.2 stays in progress |
