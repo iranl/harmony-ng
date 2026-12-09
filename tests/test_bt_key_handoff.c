@@ -34,6 +34,8 @@ const char *orch_get_current_activity(void) { return "1"; }
 void hub_events_emit(hub_event_type_t type, cJSON *payload) { (void)type; cJSON_Delete(payload); }
 /* HTTP/TCP devices (net_action.c): none in these tests */
 int net_action_send(const cJSON *dev, const cJSON *cmd, const char *dev_id, const char *dev_name, const char *command, int live_key) { (void)dev; (void)cmd; (void)dev_id; (void)dev_name; (void)command; (void)live_key; return 0; }
+int plugin_mgr_is_on_demand(const char *plugin_id) { (void)plugin_id; return 0; }
+int plugin_mgr_send_on_demand(const char *plugin_id, const char *json_payload) { (void)plugin_id; (void)json_payload; return -1; }
 /* The device list: hw_action.c takes a copy today; with the shared-snapshot change it takes a
  * reference instead. Both forms are here so this test builds either way. */
 static cJSON *device_list_new(void) {

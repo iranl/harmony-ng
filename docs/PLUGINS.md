@@ -162,13 +162,14 @@ The `manifest.json` file defines the plugin identity and how it appears in the W
 | `description` | `string` | Short summary of plugin capabilities. |
 | `homepage` | `string` | URL to source repository or documentation. |
 | `entrypoint` | `string` | **Required.** Relative path of the binary or script the Hub runs (it must be in the archive). |
+| `on_demand` | `boolean` | *(Optional)* When `true`, the plugin is not started at boot or restarted by the watchdog; it is started on demand when a command or pairing request arrives and exits when done. |
 | `files` | `array` | *(Dev installs)* Relative paths the dev install downloads next to `manifest.json`. |
 | `pairing` | `object` | *(Optional)* Pairing: `supported`, `type` (`pin_display`, the default, `confirm` or `listen`), `requires_host` (default true; false for `listen`), `timeout_s` (default 15, at most 60) and the dialog texts (`title`, `button_label`, `description`, `instructions`, `host_label`, `prompt`, `pin_length`). See [Pairing Protocol](#pairing-protocol). |
 | `device_definition` | `object` | *(Optional)* Schema for devices created using this plugin. `config_fields`, when present, is an array of objects, each with a string `key`. A `default_commands` entry may have `"range": [min, max]`: the integer values the command takes (see `value` below), and an infrared alternative, `irKeyCode` and `irWhen` (see [Infrared alternative of a command](#infrared-alternative-of-a-command-irkeycode-irwhen)). |
 | `requires_libs` | `array` | *(Optional)* File names of the Hub's shared libraries the binary links, e.g. `["libbearssl.so.0"]` (see "Using TLS: the shared BearSSL" below). |
 | `min_harmony_version` | `string` | *(Optional)* The oldest Harmony-NG the plugin runs on, e.g. `"4.0.0"` (a build for the Linux 6.18 system). An older Hub refuses to install or update it, and the marketplace shows "Needs Harmony-NG ..." instead of the install button (the entry gets `compatible: false`). Digits and dots only: any other value (`4`, `"four"`) is refused. Put it in the repository entry too, so the marketplace shows it before a download (the Hub decides on the manifest of the downloaded archive). |
 
-The Hub refuses an install whose manifest has no safe `id`, no `version`, no valid `entrypoint` (or one not in the archive), a malformed `config_fields`, a `default_commands` range that is not two integers with min <= max, a `default_commands` `irKeyCode` that is not a non-empty string or `irWhen` that is not a config key (letters, digits, `_` or `-`, at most 63), or a `requires_libs` entry that is not in `/data/harmony/lib` (a Hub on older firmware: update it first).
+The Hub refuses an install whose manifest has no safe `id`, no `version`, no valid `entrypoint` (or one not in the archive), a non-boolean `on_demand`, a malformed `config_fields`, a `default_commands` range that is not two integers with min <= max, a `default_commands` `irKeyCode` that is not a non-empty string or `irWhen` that is not a config key (letters, digits, `_` or `-`, at most 63), or a `requires_libs` entry that is not in `/data/harmony/lib` (a Hub on older firmware: update it first).
 
 #### Config Field Types
 
@@ -213,7 +214,15 @@ The plugin directory (`/data/harmony/plugins/<id>`) is replaced on every install
 - `HARMONY_PLUGIN_ID`: The unique plugin ID (e.g. `roku-ecp`).
 - `HARMONY_SOCKET`: The absolute path for the UNIX domain datagram socket (`/tmp/plugins/<id>.sock`).
 - `HARMONY_PLUGIN_DATA`: A directory for state that must survive updates (`/data/harmony/plugin-data/<id>`, created before the start). An install keeps a plugin's disabled state.
+- `HARMONY_ON_DEMAND`: Set to `"1"` when starting a plugin with `"on_demand": true`; unset for persistent plugins and on older Hubs. A plugin may check this to exit after handling a single command or pairing session while staying a persistent daemon when unset.
 - `PATH`: Extended with `/cache/bin:/data/harmony/bin:$PATH` to access modern BusyBox applets.
+
+#### On-Demand Lifecycle (`"on_demand": true`)
+Plugins that only handle occasional one-shot actions (e.g. Wake-on-LAN or console wake) can set `"on_demand": true` in `manifest.json` so they do not occupy RAM while idle:
+- `hub_daemon` does not start them on boot, enable, or install/update, and the watchdog never restarts them when they exit.
+- When a command (`tap` or `press`) arrives for an enabled on-demand plugin, `hub_daemon` queues it to a non-blocking worker that starts the plugin, waits for `/tmp/plugins/<id>.sock` (up to 3 s), delivers the datagram, and waits for the process to exit before starting the next queued command for the same plugin.
+- Physical-button `repeat` and `release` events are skipped for on-demand plugins so holding a button does not spawn repeated processes.
+- If an on-demand plugin stays running longer than 120 s (beyond the 60 s maximum pairing timeout), the watchdog stops it as a safety guard.
 
 ---
 

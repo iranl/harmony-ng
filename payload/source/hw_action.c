@@ -1796,13 +1796,10 @@ int hw_plugin_command_send(const char *plugin_id, const char *dev_id, const char
         return 0;
     }
 
-    int s = socket(AF_UNIX, SOCK_DGRAM, 0);
-    if (s < 0) return -1;
-
-    struct sockaddr_un sun;
-    memset(&sun, 0, sizeof(sun));
-    sun.sun_family = AF_UNIX;
-    strncpy(sun.sun_path, sock_path, sizeof(sun.sun_path) - 1);
+    int on_demand = plugin_mgr_is_on_demand(plugin_id);
+    if (on_demand && (action == HW_BTN_ACTION_RELEASE || action == HW_BTN_ACTION_REPEAT)) {
+        return 0;
+    }
 
     cJSON *msg = cJSON_CreateObject();
     if (msg) {
@@ -1832,17 +1829,29 @@ int hw_plugin_command_send(const char *plugin_id, const char *dev_id, const char
     }
 
     char *json = msg ? cJSON_PrintUnformatted(msg) : NULL;
-    ssize_t sent = -1;
+    int ok = 0;
     if (json) {
-        /* Never waits: this runs under the lock of every device send, and a plugin busy with
-         * a slow device (its queue full) stalled IR and Bluetooth keys behind it */
-        sent = sendto(s, json, strlen(json), MSG_DONTWAIT, (struct sockaddr *)&sun, sizeof(sun));
-        if (sent < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
-            printf("[!] Plugin '%s' busy (queue full): '%s' %s dropped\n", plugin_id, command, action_str);
+        if (on_demand) {
+            ok = plugin_mgr_send_on_demand(plugin_id, json) == 0;
+        } else {
+            int s = socket(AF_UNIX, SOCK_DGRAM, 0);
+            if (s >= 0) {
+                struct sockaddr_un sun;
+                memset(&sun, 0, sizeof(sun));
+                sun.sun_family = AF_UNIX;
+                strncpy(sun.sun_path, sock_path, sizeof(sun.sun_path) - 1);
+                /* Never waits: this runs under the lock of every device send, and a plugin busy with
+                 * a slow device (its queue full) stalled IR and Bluetooth keys behind it */
+                ssize_t sent = sendto(s, json, strlen(json), MSG_DONTWAIT, (struct sockaddr *)&sun, sizeof(sun));
+                if (sent < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
+                    printf("[!] Plugin '%s' busy (queue full): '%s' %s dropped\n", plugin_id, command, action_str);
+                }
+                ok = sent > 0;
+                close(s);
+            }
         }
         free(json);
     }
     if (msg) cJSON_Delete(msg);
-    close(s);
-    return (sent > 0) ? 0 : -1;
+    return ok ? 0 : -1;
 }

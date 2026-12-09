@@ -174,9 +174,10 @@ export class HarmonyAppPlugins extends HarmonyAppHubsNetwork {
     container.innerHTML = this.installedPlugins.map(p => {
       const isRunning = !!p.running;
       const isEnabled = p.enabled !== false;
-      const badgeColor = isRunning ? 'var(--success)' : (isEnabled ? 'var(--warning)' : 'var(--text-muted)');
+      const isOnDemand = !!p.on_demand;
+      const badgeColor = isRunning ? 'var(--success)' : (!isEnabled ? 'var(--text-muted)' : (isOnDemand ? 'var(--accent)' : 'var(--warning)'));
       const badgeStyle = `font-size: 11px; border: 1px solid ${badgeColor}; color: ${badgeColor}; background: transparent;`;  // i18n-ok: CSS
-      const badgeText = isRunning ? tf('plg_status_running', { pid: p.pid || '?' }) : (isEnabled ? t('plg_status_stopped') : t('plg_status_disabled'));
+      const badgeText = isRunning ? tf('plg_status_running', { pid: p.pid || '?' }) : (!isEnabled ? t('plg_status_disabled') : (isOnDemand ? t('plg_status_on_demand') : t('plg_status_stopped')));
 
       return `
         <div class="card" style="margin-bottom: 12px; padding: 14px;">
@@ -205,7 +206,7 @@ export class HarmonyAppPlugins extends HarmonyAppHubsNetwork {
 
           <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 10px; border-top: 1px solid var(--border); padding-top: 8px;">
             <div style="display: flex; gap: 6px;">
-              <button type="button" class="btn btn-xs btn-outline btn-plugin-restart" data-plugin-id="${escapeHtml(p.id)}" ${!isEnabled ? 'disabled' : ''}>${t('plg_restart')}</button>
+              ${(!isOnDemand || isRunning) ? `<button type="button" class="btn btn-xs btn-outline btn-plugin-restart" data-plugin-id="${escapeHtml(p.id)}" ${!isEnabled ? 'disabled' : ''}>${t('plg_restart')}</button>` : ''}
               ${isRunning
                 ? `<button type="button" class="btn btn-xs btn-outline btn-plugin-stop" data-plugin-id="${escapeHtml(p.id)}">${t('plg_stop')}</button>`
                 : `<button type="button" class="btn btn-xs btn-outline btn-plugin-start" data-plugin-id="${escapeHtml(p.id)}" ${!isEnabled ? 'disabled' : ''}>${t('plg_start')}</button>`

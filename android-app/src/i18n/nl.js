@@ -2106,6 +2106,7 @@ export default {
     "plg_start_failed": "Starten mislukt: {error}",
     "plg_start_pairing": "Koppelen starten",
     "plg_status_disabled": "Uitgeschakeld",
+    "plg_status_on_demand": "Op aanvraag (Inactief)",
     "plg_status_running": "Actief (PID {pid})",
     "plg_status_stopped": "Gestopt",
     "plg_stop": "Stoppen",
