@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { APP_STORAGE_PREFIX } from '../services/storage';
 
 /**
@@ -180,6 +180,44 @@ describe('concurrent language changes', () => {
     expect(localStorage.getItem(STORED_LOCALE)).toBeNull();
     expect(document.documentElement.lang).toBe('en');
   });
+
+  it.each([
+    ['the start-up catalogue loads last', ['fr', 'de', 'it']],
+    ['the start-up catalogue loads first', ['it', 'fr', 'de']],
+    ['the replaced request loads last', ['it', 'de', 'fr']],
+  ] as const)(
+    'shows the start-up language, unsaved, when no later request is applied (%s)',
+    async (_case, order) => {
+      const languages = vi.spyOn(navigator, 'languages', 'get').mockReturnValue(['it-IT']);
+      onTestFinished(() => languages.mockRestore());
+      const gates = { it: gate(), fr: gate(), de: gate() };
+      mockCatalogue('it', gates.it, 'Salva (Test)');
+      mockCatalogue('fr', gates.fr, 'Enregistrer (Test)');
+      mockCatalogue('de', gates.de, 'Speichern (Test)');
+      const i18n = await freshModule();
+
+      const init = i18n.initLocale();
+      const replaced = i18n.setLocale('fr');
+      const failed = expect(i18n.setLocale('de')).rejects.toThrow();
+      await vi.waitFor(() => expect(loads).toEqual({ it: 1, fr: 1, de: 1 }));
+
+      // fr loads but de replaced it; de fails: neither is applied.
+      for (const code of order) {
+        if (code === 'de') {
+          gates.de.reject(new Error('network down'));
+          await failed;
+        } else {
+          gates[code].resolve();
+          await (code === 'fr' ? replaced : init);
+        }
+      }
+
+      expect(i18n.getLocale()).toBe('it');
+      expect(i18n.t('actions.save')).toBe('Salva (Test)');
+      expect(document.documentElement.lang).toBe('it');
+      expect(localStorage.getItem(STORED_LOCALE)).toBeNull();
+    },
+  );
 });
 
 describe('English fallback', () => {

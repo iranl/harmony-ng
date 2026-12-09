@@ -33,8 +33,9 @@ The public API:
 - `initLocale(): Promise<Locale>`: saved choice, else browser language (`fr-CA` → `fr`), else
   English. The browser language is not persisted until the user picks one. It rejects when that
   language's catalogue cannot be loaded (the UI then stays in English); catch it at start-up.
-  When every request made after it fails, its language is still shown (not stored), so a failed
-  `setLocale()` during start-up does not leave the UI in English.
+  When no request made after it is applied (each failed, or loaded and was replaced by a newer
+  one), its language is still shown (not stored), so failed `setLocale()` calls during start-up
+  do not leave the UI in English.
 - `t(key, params?)`: translation with `{name}` interpolation. A numeric `count` is written in the
   language's format (1234 is `1.234` in German); every other value is inserted as given, so pass
   a quantity through `formatNumber()` first, and ports, years, ids or codes as they are. Plural
@@ -93,8 +94,8 @@ padded to 30% more than its English length and wrapped in brackets, and `{placeh
 kept; short labels are padded up to three times their length, since they grow the most in
 translation. `pseudoCatalog` applies it to the whole catalogue. Render screens with it in Vitest
 to catch hard-coded text: it shows without the brackets. Vitest runs in jsdom, which has no
-layout, so it cannot show labels that clip; the e2e tests check that with the longest real
-languages instead:
+layout, so it cannot show labels that clip; the e2e tests (from the app shell part, #378) check
+that with the longest real languages instead:
 
 ```ts
 import { useCatalogForTests } from '../lib/i18n/index.svelte'; // path from your test

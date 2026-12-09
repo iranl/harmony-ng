@@ -63,12 +63,12 @@ let localeRequest = 0;
 /**
  * The start-up request (`initLocale()`) still waiting for its turn, 0 when there is none. Only
  * the latest request is applied, with one exception: when every request made after the start-up
- * one failed, the start-up language is applied after all, so a failed `setLocale()` does not
- * leave the UI in English.
+ * one ended unapplied (it failed, or it loaded but a newer one replaced it), the start-up language
+ * is applied after all, so failed `setLocale()` calls do not leave the UI in English.
  */
 let startupRequest = 0;
-/** How many requests made after the start-up one have failed. */
-let failedAfterStartup = 0;
+/** How many requests made after the start-up one have ended unapplied. */
+let unappliedAfterStartup = 0;
 /** The start-up catalogue when it loaded while a newer request was still loading. */
 let parkedStartup: { next: Locale; catalog: Catalog } | null = null;
 
@@ -168,9 +168,22 @@ function show(next: Locale, nextCatalog: Catalog, persist: boolean): void {
   if (persist) storeLocale(next);
 }
 
-/** True when every request made after the start-up one has failed. */
-function onlyFailuresSinceStartup(): boolean {
-  return localeRequest - startupRequest === failedAfterStartup;
+/** True when every request made after the start-up one has ended unapplied. */
+function onlyUnappliedSinceStartup(): boolean {
+  return localeRequest - startupRequest === unappliedAfterStartup;
+}
+
+/**
+ * Counts a request made after the start-up one that ended unapplied, and shows the parked
+ * start-up language when no later request is left that could still be applied.
+ */
+function settleAfterStartup(request: number): void {
+  if (startupRequest === 0 || request <= startupRequest) return;
+  unappliedAfterStartup += 1;
+  if (!parkedStartup || !onlyUnappliedSinceStartup()) return;
+  show(parkedStartup.next, parkedStartup.catalog, false);
+  startupRequest = 0;
+  parkedStartup = null;
 }
 
 /**
@@ -184,24 +197,18 @@ async function applyLocale(next: Locale, request: number, persist: boolean): Pro
   try {
     nextCatalog = await loadCatalog(next);
   } catch (error) {
-    if (startupRequest !== 0 && request > startupRequest) {
-      failedAfterStartup += 1;
-      if (parkedStartup && onlyFailuresSinceStartup()) {
-        show(parkedStartup.next, parkedStartup.catalog, false);
-        startupRequest = 0;
-        parkedStartup = null;
-      }
-    }
+    settleAfterStartup(request);
     throw error;
   }
 
-  if (request === localeRequest || (request === startupRequest && onlyFailuresSinceStartup())) {
+  if (request === localeRequest || (request === startupRequest && onlyUnappliedSinceStartup())) {
     show(next, nextCatalog, persist);
     startupRequest = 0;
     parkedStartup = null;
     return true;
   }
   if (request === startupRequest) parkedStartup = { next, catalog: nextCatalog };
+  else settleAfterStartup(request);
   return false;
 }
 
@@ -230,7 +237,7 @@ function detectBrowserLocale(): Locale {
  * When calls overlap, the last one wins: an earlier catalogue that finishes later is ignored,
  * even when the last one fails. A catalogue that fails to load leaves the current language and
  * the stored choice untouched, and the error is rethrown. The language `initLocale()` is still
- * loading is the one exception: it is applied (not stored) when every later request failed.
+ * loading is the one exception: it is applied (not stored) when no later request was applied.
  *
  * @throws when `next` is not one of the six supported language codes, or when its catalogue
  * cannot be loaded.
@@ -244,8 +251,8 @@ export async function setLocale(next: Locale): Promise<void> {
 /**
  * Start the UI in the saved language, else the browser language, else English.
  * The browser's choice is not persisted until the user picks a language. A concurrent
- * `setLocale` (or another `initLocale`) started later wins; when every later request fails, this
- * language is shown after all (and the promise may then already have resolved with the language
+ * `setLocale` (or another `initLocale`) started later wins; when every later request ends
+ * unapplied (failed, or replaced by a newer one), this language is shown after all (and the promise may then already have resolved with the language
  * shown before).
  *
  * @throws when the chosen language's catalogue cannot be loaded; the UI then stays in English.
@@ -255,7 +262,7 @@ export async function initLocale(): Promise<Locale> {
   const next = readStoredLocale() ?? detectBrowserLocale();
   const request = ++localeRequest;
   startupRequest = request;
-  failedAfterStartup = 0;
+  unappliedAfterStartup = 0;
   parkedStartup = null;
   const applied = await applyLocale(next, request, false);
   return applied ? next : getLocale();
