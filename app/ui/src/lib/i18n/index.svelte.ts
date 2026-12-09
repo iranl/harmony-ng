@@ -4,8 +4,8 @@
  * English is bundled so there is always a fallback. The five other catalogues are separate
  * dynamic imports: only the selected language is fetched, and Vite emits one chunk per language.
  *
- * This is a rune module (`.svelte.ts`): `locale` is `$state` and `catalog` is `$state.raw`, so `t()`,
- * `getLocale()` and the formatters stay reactive when read from a component.
+ * This is a rune module (`.svelte.ts`): `locale` is `$state` and `catalog` is `$state.raw`, so
+ * `t()`, `getLocale()` and the formatters stay reactive when read from a component.
  */
 import { appStorage } from '../services/storage';
 import { isRecord } from '../util/guards';
@@ -252,8 +252,8 @@ export async function setLocale(next: Locale): Promise<void> {
  * Start the UI in the saved language, else the browser language, else English.
  * The browser's choice is not persisted until the user picks a language. A concurrent
  * `setLocale` (or another `initLocale`) started later wins; when every later request ends
- * unapplied (failed, or replaced by a newer one), this language is shown after all (and the promise may then already have resolved with the language
- * shown before).
+ * unapplied (failed, or replaced by a newer one), this language is shown after all (and the
+ * promise may then already have resolved with the language shown before).
  *
  * @throws when the chosen language's catalogue cannot be loaded; the UI then stays in English.
  * Callers at start-up should catch it and go on.

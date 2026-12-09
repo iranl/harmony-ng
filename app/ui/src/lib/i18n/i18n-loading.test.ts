@@ -2,8 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 
 import { APP_STORAGE_PREFIX } from '../services/storage';
 
 /**
- * Catalogue loading: races between imports, and catalogues shaped for one test. Each test registers its catalogue mocks with vi.doMock()
- * after vi.resetModules(), so the factory, and with it the latency gate, runs inside that test.
+ * Catalogue loading: races between imports, and catalogues shaped for one test. Each test
+ * registers its catalogue mocks with vi.doMock() after vi.resetModules(), so the factory, and
+ * with it the latency gate, runs inside that test.
  * A vi.mock() factory that already ran in an earlier test would resolve at once and turn the
  * gate into a no-op. Each test also checks that its factories ran, so a skipped factory fails.
  */
@@ -202,7 +203,9 @@ describe('concurrent language changes', () => {
       await vi.waitFor(() => expect(loads).toEqual({ it: 1, fr: 1, de: 1 }));
 
       // fr loads but de replaced it; de fails: neither is applied.
-      for (const code of order) {
+      for (const [index, code] of order.entries()) {
+        // Until the last request has ended, a newer language may still come: nothing changes.
+        if (index === order.length - 1) expect(i18n.getLocale()).toBe('en');
         if (code === 'de') {
           gates.de.reject(new Error('network down'));
           await failed;
