@@ -1547,6 +1547,13 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                     }
                 }
                 int dev_existed = found_dev != NULL;
+                /* Device state (13.1): whether the stored device's state settings were usable before
+                 * this save; a save is refused only when it names them or makes them unusable */
+                int ds_ok_before = 1;
+                if (found_dev) {
+                    char ds_err[160];
+                    ds_ok_before = device_state_check_save(found_dev, devs, ds_err, sizeof(ds_err)) == 0;
+                }
                 if (!found_dev) {
                     found_dev = cJSON_CreateObject();
                     cJSON_AddStringToObject(found_dev, "id", dev_id);
@@ -2065,10 +2072,12 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                     cJSON_DeleteItemFromObjectCaseSensitive(found_dev, "stateProbe");
                     if (!cJSON_IsNull(j_sp)) cJSON_AddItemToObject(found_dev, "stateProbe", cJSON_Duplicate(j_sp, 1));
                 }
-                /* checked on the device as it will be saved (after the merge), at every save: a save
-                 * that leaves the device with a source it cannot have is refused (13.1), also one
-                 * that only removes what the source needs (its bdaddr, its own netHost) */
-                if (!bad_msg[0]) {
+                /* checked on the device as it will be saved (after the merge) when this save names
+                 * stateSource or stateProbe, or when the stored settings were usable and this save
+                 * makes them unusable (it removes the bdaddr or the netHost the source needs) (13.1).
+                 * A device whose settings stopped being usable outside a save (a bt-forget-host
+                 * removed its bdaddr) can still be saved: the loader runs it as assumed. */
+                if (!bad_msg[0] && (j_ss || j_sp || ds_ok_before)) {
                     char st_err[160];
                     if (device_state_check_save(found_dev, devs, st_err, sizeof(st_err)) != 0)
                         snprintf(bad_msg, sizeof(bad_msg), "%s", st_err);

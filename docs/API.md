@@ -1023,11 +1023,14 @@ it). The command fields are saved with `POST /api/command-save` (3.5) or a `comm
 - `stateSource` (`bt_link`, `probe`, `ha`, `plugin` or `assumed`) and `stateProbe` (an object
   `{"host", "port"}` or `{"url"}`) choose how the Hub knows the device's state (section 13, 13.1
   and 13.3). `null`, `""` or `"assumed"` removes `stateSource`, `null` removes `stateProbe`; left
-  out, the stored value is kept. Every save checks them against the device as it is after the
-  save: `bt_link` needs a `bdaddr`, `plugin` a `plugin`, `probe` a target (`stateProbe`, or the
+  out, the stored value is kept. They are checked against the device as it is after the save:
+  `bt_link` needs a `bdaddr`, `plugin` a `plugin`, `probe` a target (`stateProbe`, or the
   device's own `netHost` and `netPort`, 13.3), and at most 32 devices can have a probe (counted as
-  the loader counts: probes it can run). So a save that only removes what the source needs (the
-  `bdaddr` of a `bt_link` device) is refused too: send `"stateSource": null` with it. A
+  the loader counts: probes it can run). They are checked when the save names `stateSource` or
+  `stateProbe`, or when the stored settings were usable and the save makes them unusable: a save
+  that only removes what the source needs (the `bdaddr` of a `bt_link` device) is refused too, send
+  `"stateSource": null` with it. A device whose settings stopped being usable outside a save (a
+  `bt-forget-host` removed its `bdaddr`) can still be saved without naming them. A
   `stateProbe` that cannot be used is refused whatever the source. The loader checks them again
   (13.1): a stored value the device cannot have runs as `assumed`, logged.
 - **Response `200 OK`**: `{"ok": true, "deviceId": "70321456", "id": "70321456"}` (both carry the device's id, the new one for a device the Hub just created)
@@ -4453,7 +4456,10 @@ Each device has a `stateSource` in its configuration (3.2). Without one it is `a
 | `assumed` | nothing: the activity engine keeps the state it assumes today | any device |
 
 A save with a source the device cannot have (`bt_link` without a `bdaddr`, `plugin` without a
-`plugin`) is refused (`400`, naming the field). An import (9.2) does not run these checks, so the
+`plugin`) is refused (`400`, naming the field) when it names `stateSource` or `stateProbe`, or
+when it makes usable settings unusable (it removes the `bdaddr` a `bt_link` device needs). A
+device whose settings stopped being usable outside a save (`bt-forget-host` removed its
+`bdaddr`) can still be saved without them; it runs as `assumed` until they are fixed. An import (9.2) does not run these checks, so the
 loader does: a device whose source it cannot have, or a `probe` without a target, runs as
 `assumed` and is logged, and so does every `probe` device past the 32nd (in the order of
 `devices.json`): its probe is not started. Changing a device's source drops its state: the

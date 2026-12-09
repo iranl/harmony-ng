@@ -373,6 +373,17 @@ def test_main():
             st, r = hub.http_post("/api/device-save", {"deviceId": "7", "bdaddr": ""})
             check(st == 400 and str(r.get("error", "")).startswith("stateSource:"),
                   "removing the bdaddr of a bt_link device: 400 naming stateSource", str(r))
+            # a device whose settings stopped being usable outside a save (8: bt_link without a
+            # bdaddr, as after a bt-forget-host) can be saved without naming them; naming them is checked
+            st, r = hub.http_post("/api/device-save", {"deviceId": "8", "name": "No address renamed"})
+            check(st == 200, "a save of other fields on a device whose source is unusable: 200", str(r))
+            st, inv = hub.http_get("/api/inventory")
+            d8 = [d for d in inv.get("devices", []) if d.get("id") == "8"]
+            check(d8 and d8[0].get("name") == "No address renamed" and d8[0].get("stateSource") == "bt_link",
+                  "saved, the stored stateSource kept", str(d8))
+            st, r = hub.http_post("/api/device-save", {"deviceId": "8", "stateSource": "bt_link"})
+            check(st == 400 and str(r.get("error", "")).startswith("stateSource:"),
+                  "naming the unusable source again: 400 naming stateSource", str(r))
             st, r = hub.http_post("/api/device-save", {"deviceId": "9", "stateProbe": {"url": "https://127.0.0.1/"}})
             check(st == 400 and str(r.get("error", "")).startswith("stateProbe:"),
                   "a stateProbe that cannot be used on a ha device: 400 naming stateProbe", str(r))
