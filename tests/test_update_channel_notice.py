@@ -548,6 +548,33 @@ class PublishOta(unittest.TestCase):
                 os.environ.clear()
                 os.environ.update(old)
 
+    def test_v4_push_keeps_the_time64_pointer(self):
+        # a v4-time64 release writes VERSION_TIME64 onto ota4 (update.sh follow_time64 reads it):
+        # the force push of a later v4 release must keep it, or v4 Hubs stop crossing
+        with tempfile.TemporaryDirectory() as tmp:
+            t = pathlib.Path(tmp)
+            (t / "gitconfig").write_text("[user]\n\tname = t\n\temail = t@t\n")
+            env = {"GIT_CONFIG_GLOBAL": str(t / "gitconfig"), "GIT_CONFIG_NOSYSTEM": "1"}
+            old = dict(os.environ)
+            os.environ.update(env)
+            try:
+                bare = t / "remote.git"
+                subprocess.run(["git", "init", "-q", "--bare", str(bare)], check=True)
+                for version, extra in (("4.0.1", {"VERSION_TIME64": "4.1.0\n"}), ("4.0.2", {})):
+                    st = t / f"st-{version}"
+                    st.mkdir()
+                    (st / "VERSION").write_text(version + "\n")
+                    for name, text in extra.items():
+                        (st / name).write_text(text)
+                    publish_ota.push_to_ota_branch(st, version, remote_url=str(bare), branch="ota4")
+                show = subprocess.run(["git", "--git-dir", str(bare), "show", "ota4:VERSION_TIME64"],
+                                      capture_output=True, text=True).stdout.strip()
+                self.assertEqual(publish_ota.branch_version(str(bare), "ota4"), "4.0.2")
+                self.assertEqual(show, "4.1.0")
+            finally:
+                os.environ.clear()
+                os.environ.update(old)
+
     def test_release_version_input_with_a_v(self):
         # the dispatch form's version "v4.0.0" must give tag v4.0.0 and VERSION 4.0.0, not vv4.0.0
         text = (REPO_DIR / ".github" / "workflows" / "release.yml").read_text()
