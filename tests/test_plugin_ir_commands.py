@@ -56,6 +56,10 @@ MANIFEST = {
             {"name": "HDMI 2", "keyCode": "PLUGIN:%s:KEY_HDMI2" % PID, "irKeyCode": IR_HDMI2, "irWhen": "hdmi_via_ir"},
             {"name": "Home", "keyCode": "PLUGIN:%s:KEY_HOME" % PID},
         ],
+        "optional_commands": [
+            {"name": "Optical", "keyCode": "PLUGIN:%s:KEY_OPTICAL" % PID, "range": [1, 10],
+             "irKeyCode": IR_SOURCE, "irWhen": "hdmi_via_ir"},
+        ],
     },
 }
 
@@ -272,6 +276,24 @@ def main():
             hd = command(device(hub), "HDMI 2")
             check(hd.get("irKeyCode") == IR_HDMI2 and hd.get("irWhen") == "hdmi_via_ir",
                   "a preset added by name takes the manifest's irKeyCode and irWhen", str(hd))
+            st, _ = hub.http_post("/api/command-save", {"deviceId": DEV, "name": "Optical", "raw": "PLUGIN:%s:KEY_OPTICAL" % PID,
+                                                         "mode": "plugin"})
+            opt = command(device(hub), "Optical")
+            check(st == 200 and opt.get("range") == [1, 10] and opt.get("irKeyCode") == IR_SOURCE and opt.get("irWhen") == "hdmi_via_ir",
+                  "an optional command added via command-save takes range, irKeyCode and irWhen", str(opt))
+            # remove Optical first: a name the device already has keeps its stored fields, so only
+            # a name new to the device shows the fill from optional_commands
+            hub.http_post("/api/device-save", {"deviceId": DEV, "commands": [{"name": "Home", "keyCode": "PLUGIN:%s:KEY_HOME" % PID}]})
+            check(command(device(hub), "Optical") == {}, "Optical removed before the device-save check")
+            st, _ = hub.http_post("/api/device-save", {"deviceId": DEV, "commands": [
+                {"name": "Home", "keyCode": "PLUGIN:%s:KEY_HOME" % PID},
+                {"name": "Optical", "keyCode": "PLUGIN:%s:KEY_OPTICAL" % PID}]})
+            opt2 = command(device(hub), "Optical")
+            check(st == 200 and opt2.get("range") == [1, 10] and opt2.get("irKeyCode") == IR_SOURCE and opt2.get("irWhen") == "hdmi_via_ir",
+                  "an optional command added via device-save takes range, irKeyCode and irWhen", str(opt2))
+            # restore HDMI 2 for reload check below
+            hub.http_post("/api/command-save", {"deviceId": DEV, "name": "HDMI 2", "raw": "PLUGIN:%s:KEY_HDMI2" % PID,
+                                                "mode": "plugin"})
 
             # 6. a new device with the manifest's default_commands (the new web UI sends them)
             st, res = hub.http_post("/ir/new-device", {"name": "Bedroom TV", "type": "plugin:%s" % PID, "plugin": PID,
@@ -288,6 +310,8 @@ def main():
             hd = command(kdev, "HDMI 2")
             check(hd.get("irKeyCode") == IR_HDMI2 and hd.get("irWhen") == "hdmi_via_ir",
                   "new device filled from the manifest keeps the fields", str(hd))
+            check(not command(kdev, "Optical"),
+                  "new device filled from the manifest excludes optional_commands", str(kdev.get("commands")))
             check(kdev.get("config", {}).get("hdmi_via_ir") is False,
                   "a boolean config field defaults to false", str(kdev.get("config")))
             st, log = send(hub, log_path, "HDMI 2", dev=kid)

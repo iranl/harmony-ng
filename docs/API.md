@@ -1040,7 +1040,7 @@ an IR device (its `port` 1 to 7, else all blasters; `repeats`, 3 when missing), 
 the plugin (docs/PLUGINS.md). An invalid `irKeyCode` or `irWhen` is left out. In a `commands` list,
 each of the two keys a command leaves out keeps the value the device's command of that name had
 (so a save that changes only `irKeyCode` keeps `irWhen`), `null` or `""` removes it, and a command the device did not have gets those of the plugin manifest's
-`default_commands` entry of the same name. A command with an `irKeyCode` keeps `port` and
+`default_commands` or `optional_commands` entry of the same name. A command with an `irKeyCode` keeps `port` and
 `repeats`; other plugin commands store neither.
 
 `type` `HTTP` or `TCP` makes the device an HTTP or TCP device (3.9). Its fields: `netHost` (host
@@ -1204,7 +1204,7 @@ Adds or updates a single command for a device.
     the same way.
   - `irKeyCode` and `irWhen` (plugin devices only, 3.4): the infrared alternative of the command.
     A string sets one (an invalid one is left out), `null` or `""` removes it, left out the stored
-    one is kept; a new command without them gets those of the plugin manifest's `default_commands`
+    one is kept; a new command without them gets those of the plugin manifest's `default_commands` or `optional_commands`
     entry of the same name. A plugin command with an `irKeyCode` stores `port` and `repeats` like
     an IR command; other plugin commands store neither. 3.6 treats both fields the same way.
 - **Response `200 OK`**: `{"ok": true, "commandId": "c_..."}`; `{"ok": false}` (also `200`) when the device does not
@@ -1772,7 +1772,7 @@ command of an HTTP or TCP device that finds their send queue full `503` `"send q
   `400` for any other range. In `POST /api/device-save`, a command without a `range` key keeps
   the range the device's command of that name had, `null` or `[]` removes it (a removed range
   stays removed), and a command the device did not have gets the one of the plugin manifest's
-  `default_commands` entry of the same name.
+  `default_commands` or `optional_commands` entry of the same name.
 - **Lists, repeats, delays and holds are not taken by this route.** `num_repeats`, `delay_secs`
   and `hold_secs` are ignored here. They work with the `send_command` action of the WebSocket
   (10.3) and MQTT (8.1), which takes this form:
