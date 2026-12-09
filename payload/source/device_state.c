@@ -513,9 +513,8 @@ void device_state_tick(void) {
 }
 
 void device_state_feed_bt_status(const cJSON *bt) {
-    if (!bt) return;
-    const cJSON *jpid = cJSON_GetObjectItemCaseSensitive(bt, "pid");
-    int alive = 1;
+    const cJSON *jpid = bt ? cJSON_GetObjectItemCaseSensitive(bt, "pid") : NULL;
+    int alive = bt != NULL; /* NULL: no status file, hub_btstack is not seen running */
     if (cJSON_IsNumber(jpid) && jpid->valueint > 0) {
         alive = kill((pid_t)jpid->valueint, 0) == 0 || errno == EPERM;
     }

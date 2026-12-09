@@ -381,10 +381,11 @@ static void test_link_ends(void) {
     char st[4096], hj[512];
 
     CHECK(bt_link_end_open_failed(0x04, false) == BT_LINK_END_TIMEOUT, "page timeout (0x04) is a timeout");
-    CHECK(bt_link_end_open_failed(0x08, false) == BT_LINK_END_TIMEOUT &&
-          bt_link_end_open_failed(0x10, false) == BT_LINK_END_TIMEOUT &&
-          bt_link_end_open_failed(0x22, false) == BT_LINK_END_TIMEOUT &&
-          bt_link_end_open_failed(0x69, false) == BT_LINK_END_TIMEOUT, "connection, accept, LMP and L2CAP timeouts too");
+    CHECK(bt_link_end_open_failed(0x08, false) == BT_LINK_END_TIMEOUT, "a connection timeout too");
+    CHECK(bt_link_end_open_failed(0x10, false) == BT_LINK_END_FAILED &&
+          bt_link_end_open_failed(0x22, false) == BT_LINK_END_FAILED &&
+          bt_link_end_open_failed(0x69, false) == BT_LINK_END_FAILED,
+          "accept, LMP and L2CAP timeouts come after the host's radio answered: only failed");
     CHECK(bt_link_end_open_failed(0x16, false) == BT_LINK_END_HUB, "an attempt the Hub cancelled (0x16) is the Hub's");
     CHECK(bt_link_end_open_failed(0x04, true) == BT_LINK_END_HUB, "a timeout after the Hub asked for the close is the Hub's");
     CHECK(bt_link_end_open_failed(0x05, false) == BT_LINK_END_FAILED, "another failure (authentication) is only failed");
@@ -416,7 +417,7 @@ static void test_link_ends(void) {
     execute_btstack_cmd("disconnect_host 00:11:22:33:44:01");
     CHECK(g_hosts[0].hub_close && count_calls("hid_device_disconnect") == 1,
           "disconnect_host marks the close as the Hub's before it closes the channel");
-    host_note_link(&g_hosts[0], g_hosts[0].hub_close ? BT_LINK_END_HUB : BT_LINK_END_HOST); /* what the close event does */
+    host_link_hid_closed(&g_hosts[0]); /* bt_main.c's HID close event */
     CHECK(g_hosts[0].link_end == BT_LINK_END_HUB && !g_hosts[0].hub_close && g_hosts[0].link_ms > 0,
           "so its close event records the Hub's close and clears the mark");
 
@@ -431,10 +432,44 @@ static void test_link_ends(void) {
     CHECK(g_hosts[0].hub_close, "pairing mode closes the connected hosts as the Hub's own closes");
     execute_btstack_cmd("pair_host_off");
 
+    /* bt_main.c's link events through the functions it calls */
     setup_hosts();
-    host_note_link(&g_hosts[0], BT_LINK_END_HOST);
     g_hosts[0].connected = true;
-    host_note_link(&g_hosts[0], BT_LINK_END_NONE); /* the link came up again */
+    host_link_hid_closed(&g_hosts[0]);
+    CHECK(g_hosts[0].link_end == BT_LINK_END_HOST, "a HID close the Hub did not ask for is the host's");
+    host_link_open_failed(&g_hosts[0], 0x05);
+    CHECK(g_hosts[0].link_end == BT_LINK_END_HOST,
+          "a refused attempt after it does not replace the host's close (its hold must run on)");
+    host_link_open_failed(&g_hosts[0], 0x04);
+    CHECK(g_hosts[0].link_end == BT_LINK_END_TIMEOUT, "a timed-out attempt does");
+    g_hosts[1].link_end = BT_LINK_END_HUB;
+    host_link_open_failed(&g_hosts[1], 0x0c);
+    CHECK(g_hosts[1].link_end == BT_LINK_END_HUB, "nor does a refused attempt replace the Hub's own close");
+    g_hosts[0].connected = true;
+    host_link_acl_dropped(&g_hosts[0], 0x08);
+    CHECK(g_hosts[0].link_end == BT_LINK_END_HOST, "an ACL drop of a connected host (out of range) is the host's");
+    g_hosts[1].connected = false;
+    g_hosts[1].link_end = BT_LINK_END_TIMEOUT;
+    host_link_acl_dropped(&g_hosts[1], 0x13);
+    CHECK(g_hosts[1].link_end == BT_LINK_END_TIMEOUT, "an ACL drop of a host that was not connected is no link event");
+
+    setup_hosts();
+    g_hosts[0].connected = g_hosts[1].connected = true;
+    g_hosts[1].hid_cid = 0x42;
+    execute_btstack_cmd("disconnect_host");
+    CHECK(g_hosts[0].hub_close && g_hosts[1].hub_close, "disconnect_host for all hosts marks each close as the Hub's");
+
+    setup_hosts();
+    snprintf(s_activity, sizeof(s_activity), "-1");
+    g_hosts[0].hub_close = true; /* a close that gave no event */
+    g_hosts[0].connected = false;
+    g_hosts[0].hid_cid = 0;
+    try_connect_host_addr(ADDR_A);
+    CHECK(!g_hosts[0].hub_close, "a new connection attempt forgets an old close request");
+
+    setup_hosts();
+    g_hosts[0].connected = true;
+    host_link_up(&g_hosts[0]); /* the link came up again */
     update_status("ready");
     read_status(st, sizeof(st));
     host_json(st, "00:11:22:33:44:01", hj, sizeof(hj));

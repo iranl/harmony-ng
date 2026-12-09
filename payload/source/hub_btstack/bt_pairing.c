@@ -212,6 +212,30 @@ void host_note_link(host_conn_t *h, uint8_t end) {
     h->hub_close = false;
 }
 
+/* The link events of bt_main.c's packet handler, here so they are tested (test_bt_hub_btstack.c) */
+void host_link_up(host_conn_t *h) {
+    host_note_link(h, BT_LINK_END_NONE); /* the device state's "on" */
+}
+
+void host_link_hid_closed(host_conn_t *h) {
+    if (h) host_note_link(h, h->hub_close ? BT_LINK_END_HUB : BT_LINK_END_HOST);
+}
+
+void host_link_acl_dropped(host_conn_t *h, uint8_t reason) {
+    /* the link went without its HID close first (out of range, supervision timeout) */
+    if (h && h->connected) host_note_link(h, bt_link_end_acl(reason, h->hub_close));
+}
+
+void host_link_open_failed(host_conn_t *h, uint8_t status) {
+    if (!h) return;
+    uint8_t end = bt_link_end_open_failed(status, h->hub_close);
+    /* the device state: no answer = off; cancelled by the Hub = not known. A refused attempt says
+     * nothing about power: it must not hide how the link ended before (a host close, whose hold
+     * runs on, or the Hub's own close) from a reader that did not see that write */
+    if (end == BT_LINK_END_FAILED && (h->link_end == BT_LINK_END_HOST || h->link_end == BT_LINK_END_HUB)) return;
+    host_note_link(h, end);
+}
+
 void host_close_by_hub(host_conn_t *h) {
     if (!h || !h->hid_cid) return;
     h->hub_close = true;
@@ -391,7 +415,7 @@ void update_status(const char *state_str) {
         h->profile = bt_profile_name(g_hosts[i].profile);
         h->pages = g_hosts[i].profile == BT_PROFILE_PS3 ? 0 : host_pages_effective(&g_hosts[i]);
         h->paired_pages = g_hosts[i].paired_pages ? g_hosts[i].paired_pages : BT_PAGES_ALL;
-        h->link_end = g_hosts[i].connected ? BT_LINK_END_NONE : g_hosts[i].link_end;
+        h->link_end = g_hosts[i].link_end; /* NONE since the link came up */
         h->link_ms = (unsigned long long)g_hosts[i].link_ms;
     }
     /* Written whole, then renamed over the old one: a reader (GET /api/bt-status) that came
@@ -829,8 +853,7 @@ void host_open_failed(const bd_addr_t conn_addr_in, uint16_t cid, uint8_t status
         bool same = memcmp(g_hosts[i].addr, conn_addr, 6) == 0;
         if (same && !is_null_bd_addr(conn_addr)) {
             known = true;
-            /* the device state: no answer = off; cancelled by the Hub = not known */
-            host_note_link(&g_hosts[i], bt_link_end_open_failed(status, g_hosts[i].hub_close));
+            host_link_open_failed(&g_hosts[i], status);
         }
         if (same || g_hosts[i].hid_cid == cid) {
             g_hosts[i].connected = false;
@@ -1109,6 +1132,11 @@ void try_connect_host_addr(const bd_addr_t addr) {
     char msg[128];
     snprintf(msg, sizeof(msg), "Initiating connection to Classic HID Host: %s", bd_addr_to_str(addr));
     log_msg(msg);
+    /* a new attempt: a close the Hub asked for earlier (that may have given no event) no longer
+     * explains how this one ends */
+    for (int i = 0; i < MAX_HOST_CONNS; i++) {
+        if (memcmp(g_hosts[i].addr, addr, 6) == 0) g_hosts[i].hub_close = false;
+    }
     g_host_connecting = true;
     g_host_connecting_start = time(NULL);
 

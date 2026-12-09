@@ -358,6 +358,9 @@ static void *state_watch_thread(void *arg) {
             bt_due = 0;
             bt_last = now_ms();
             char *raw = read_small_file(BT_STATUS_FILE, 16384);
+            /* no file at all: hub_btstack has not written one, or it is gone; the bt_link
+             * devices are then not seen (13.2) */
+            if (!raw) device_state_feed_bt_status(NULL);
             cJSON *bt = raw ? cJSON_Parse(raw) : NULL;
             free(raw);
             if (bt) {

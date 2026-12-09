@@ -4484,9 +4484,11 @@ shows a large `age`: here it is not a measure of freshness. The link itself is l
 
 The link events come from `hub_btstack`'s status file: each host carries `link_end` (how its
 link last ended: `host`, `hub`, `timeout`, `failed`, or null while it is up or before any event)
-and `link_ms` (when, in `hub_btstack`'s monotonic milliseconds). A failed attempt that did not
-time out (`failed`) changes nothing; a `hub_btstack` that is not running makes every `bt_link`
-device `unknown`. `hub_daemon` reads both fields for the state and removes them from the object
+and `link_ms` (when, in `hub_btstack`'s monotonic milliseconds). `timeout` is a page or
+connection timeout (nobody answered); any other failed attempt is `failed` and changes nothing,
+and it does not replace an earlier `host` or `hub` end. A `hub_btstack` that is not running (its
+status file names a process that is gone, or there is no file) makes every `bt_link` device
+`unknown`. `hub_daemon` reads both fields for the state and removes them from the object
 it passes on (`GET /api/bt-status`, the `bt_status` event, MQTT `<base>/bt`), so a failed
 reconnect every few seconds is not a `bt_status` change.
 

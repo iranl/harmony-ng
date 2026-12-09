@@ -27,6 +27,7 @@ The probe round is shortened to 1 s (HARMONY_TEST_PROBE_INTERVAL_MS) and the Blu
 import json
 import os
 import socket
+import subprocess
 import sys
 import tempfile
 import threading
@@ -134,8 +135,8 @@ def proc_cpu_s(pid):
     return (int(fields[11]) + int(fields[12])) / os.sysconf("SC_CLK_TCK")
 
 
-def write_bt(hosts):
-    data = {"backend": "btstack", "pid": os.getpid(), "state": "standby", "hosts": hosts}
+def write_bt(hosts, pid=None):
+    data = {"backend": "btstack", "pid": os.getpid() if pid is None else pid, "state": "standby", "hosts": hosts}
     tmp = BT_STATUS_FILE + ".tmp"
     with open(tmp, "w") as f:
         json.dump(data, f)
@@ -272,6 +273,21 @@ def test_main():
             write_bt([bt_host(False, "hub")])
             e7 = wait_state(hub, "7", lambda e: e["power"] == "unknown", 7)
             check(e7 is not None and e7["power"] == "unknown" and e7["available"] is False, "closed by the Hub: unknown", str(e7))
+            # hub_btstack not running: a status file whose pid is gone, or no file at all
+            write_bt([bt_host(True)])
+            wait_state(hub, "7", lambda e: e["power"] == "on", 7)
+            gone = subprocess.Popen(["true"])
+            gone.wait()
+            write_bt([bt_host(True)], pid=gone.pid)
+            e7 = wait_state(hub, "7", lambda e: e["power"] == "unknown", 7)
+            check(e7 is not None and e7["power"] == "unknown" and e7["available"] is False,
+                  "a status file of a hub_btstack that is gone: unknown", str(e7))
+            write_bt([bt_host(True)])
+            wait_state(hub, "7", lambda e: e["power"] == "on", 7)
+            os.unlink(BT_STATUS_FILE)
+            e7 = wait_state(hub, "7", lambda e: e["power"] == "unknown", 8)
+            check(e7 is not None and e7["power"] == "unknown" and e7["available"] is False,
+                  "no status file at all: unknown", str(e7))
 
             print("[-] device_state events")
             ws.drain(0.5)

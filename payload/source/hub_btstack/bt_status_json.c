@@ -44,10 +44,10 @@ uint8_t bt_link_end_open_failed(uint8_t status, bool hub_close) {
     switch (status) {
         case 0x04: /* page timeout: nobody answered the page */
         case 0x08: /* connection timeout */
-        case 0x10: /* connection accept timeout exceeded */
-        case 0x22: /* LMP response timeout */
-        case 0x69: /* L2CAP: no answer to the connection request (RTX timeout) */
             return BT_LINK_END_TIMEOUT;
+        /* 0x10 (accept timeout), 0x22 (LMP response timeout) and 0x69 (L2CAP request not
+         * answered) come after the host's radio answered the page: a host that keeps its radio up
+         * in standby stays on (13.2), so they are only "failed" */
         default:
             return BT_LINK_END_FAILED;
     }

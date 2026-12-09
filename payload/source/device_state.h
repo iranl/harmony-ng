@@ -32,7 +32,7 @@ int device_state_init(void);
 void device_state_tick(void);
 
 /* hub_btstack's status file as parsed (before bt_status_normalize takes link_end and link_ms
- * out). Any thread. */
+ * out); NULL when there is no file (hub_btstack not running). Any thread. */
 void device_state_feed_bt_status(const cJSON *bt);
 
 /* Every entry as GET /api/device-state lists it (a new array; device: only that device's entry,

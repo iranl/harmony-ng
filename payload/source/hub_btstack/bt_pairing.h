@@ -62,6 +62,14 @@ void host_note_link(host_conn_t *h, uint8_t end);
 /* The Hub closes this host's HID channel itself (disconnect_host, pairing mode): its close event
  * then counts as closed by the Hub, not by the host */
 void host_close_by_hub(host_conn_t *h);
+/* The link events bt_main.c's packet handler gives the device state: the HID channel opened, the
+ * HID channel closed (by the host, or by the Hub when it asked), the ACL link dropped without a
+ * HID close first (only for a connected host), an outgoing HID open failed (a refused attempt
+ * does not replace a host or Hub close) */
+void host_link_up(host_conn_t *h);
+void host_link_hid_closed(host_conn_t *h);
+void host_link_acl_dropped(host_conn_t *h, uint8_t reason);
+void host_link_open_failed(host_conn_t *h, uint8_t status);
 /* An outgoing HID connection failed or was cancelled; reconnects only a host still in the table */
 void host_open_failed(const bd_addr_t conn_addr, uint16_t cid, uint8_t status);
 void init_known_hosts(void);
