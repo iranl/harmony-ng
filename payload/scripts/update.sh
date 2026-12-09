@@ -503,6 +503,17 @@ www_room_bytes() {
   } | awk '{ s += $1 } END { print s + 0 }'
 }
 
+# flash_bytes FILE: what FILE takes on JFFS2, which compresses each 4 KB block with zlib: its
+# gzip size and a half (the 4 KB blocks compress worse than the whole file: up to 1.46 times as
+# large for the package's programs and scripts), plus 128 bytes of node headers, at most its size
+# (a file that does not compress, such as the icon archive). Its size when gzip fails.
+flash_bytes() {
+  _fb_raw=$(wc -c < "$1")
+  _fb_gz=$(gzip -c "$1" 2>/dev/null | wc -c)
+  _fb_est=$((_fb_gz + _fb_gz / 2 + 128))
+  if [ "${_fb_gz:-0}" -gt 0 ] && [ "$_fb_est" -lt "$_fb_raw" ]; then echo "$_fb_est"; else echo "$_fb_raw"; fi
+}
+
 # install_room_kb PKG: the KB the package install needs on flash beyond what is there, walking
 # the files in the order install_bundle writes them, with install_file's own rules: a file that is
 # already installed (same MD5, not a link) is skipped and needs nothing, and so is a link that
@@ -510,8 +521,10 @@ www_room_bytes() {
 # a full copy (the Linux 6.18 root file system's dropbearmulti, a different build from the
 # package's); any other file needs its new copy beside the old one.
 # The result is the highest point reached (what the files before it added, plus the new copy),
-# plus what the web UI adds, plus 64 KB (0 when nothing is written). An estimate in raw bytes: JFFS2 compresses, so the real
-# need is lower; a file that shrinks is not counted back. PART (data or cache) counts only the
+# plus what the web UI adds, plus 64 KB (0 when nothing is written). Each file counts with its
+# compressed size on flash (flash_bytes): a crossing stages every program a second time beside the
+# root file system copy, and raw sizes (about twice as much) refused it on a Hub with a normal set
+# of icons. A file that shrinks is not counted back. PART (data or cache) counts only the
 # files that go to that partition (/cache: BusyBox, the icon archive, the web UI; /data: the
 # rest); without it, all of them (one partition: the Linux 6.18 layout). MODE "over": the web UI
 # is unpacked over the old one (www_room_bytes). install_room_check uses it.
@@ -523,12 +536,12 @@ install_room_kb() {
     [ -f "$1" ] || return 0
     case "$2" in /cache/*) _p=cache ;; *) _p=data ;; esac
     [ -z "$_irk_part" ] || [ "$_irk_part" = "$_p" ] || return 0
-    _n=$(wc -c < "$1")
     _o=0
     if [ -f "$2" ] && [ ! -L "$2" ]; then
       [ "$(file_md5 "$2")" = "$(file_md5 "$1")" ] && return 0
-      _o=$(wc -c < "$2")
+      _o=$(flash_bytes "$2")
     fi
+    _n=$(flash_bytes "$1")
     [ $((_grow + _n)) -gt "$_peak" ] && _peak=$((_grow + _n))
     [ "$_n" -gt "$_o" ] && _grow=$((_grow + _n - _o))
     return 0

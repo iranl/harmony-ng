@@ -17,6 +17,7 @@ daemon recorded it, runs and writes the kernel; an older release is still refuse
 from __future__ import annotations
 
 import pathlib
+import random
 import re
 import subprocess
 import sys
@@ -675,7 +676,8 @@ class InstallRoomKb(unittest.TestCase):
         text = SCRIPT.read_text()
         bins = re.search(r"^BUNDLE_BINS=.*$", text, re.M).group(0)
         funcs = "".join(function_text(n) for n in ("file_md5", "pkg_dropbear", "has_ed25519_user_key",
-                                                  "icons_dest", "www_room_bytes", "link_kept", "install_room_kb"))
+                                                  "icons_dest", "www_room_bytes", "link_kept", "flash_bytes",
+                                                  "install_room_kb"))
         body = re.sub(r"(?<![\w/.-])/(data|cache|etc)/", lambda m: f"{r}{m.group(0)}", bins + "\n" + funcs)
         (r / "f.sh").write_text(body + '\ninstall_room_kb "$1"\n')
         self.pkg = r / "pkg"
@@ -684,9 +686,11 @@ class InstallRoomKb(unittest.TestCase):
         self.tmp.cleanup()
 
     def put(self, rel: str, kb: int, fill: str):
+        """kb KB of bytes that do not compress (flash_bytes counts them whole), the same for the
+        same fill"""
         p = self.root / rel
         p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(fill * (kb * 1024))
+        p.write_bytes(random.Random(fill).randbytes(kb * 1024))
 
     def scenario(self, icons_changed: bool, www_new_kb: int) -> int:
         P = "pkg/"
@@ -721,6 +725,16 @@ class InstallRoomKb(unittest.TestCase):
         (self.root / "etc").mkdir(exist_ok=True)
         (self.root / "etc/passwd").write_text(f"root:x:0:0:root:{home}:/bin/sh\n")
         self.assertEqual(self.run_fn(), 114)
+
+    def test_f_compressible_file_counts_its_size_on_flash(self):
+        """JFFS2 compresses: a program that gzip shrinks counts gzip size and a half plus 128
+        bytes (flash_bytes), not its raw size. 400 KB of one byte: under 1 KB, so 0 + 64."""
+        p = self.root / "pkg/bin/hub_daemon"
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(b"D" * 400 * 1024)
+        self.assertEqual(self.run_fn(), 64)
+        self.put("pkg/bin/hub_rf", 300, "R")
+        self.assertEqual(self.run_fn(), 364, "a file that does not compress counts whole")
 
     def test_a_icons_unchanged(self):
         self.assertEqual(self.scenario(False, 310), 596)
