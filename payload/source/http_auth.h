@@ -107,9 +107,37 @@ enum http_role http_auth_check_request(const char *req, const char *client_ip,
 int http_auth_is_user_role_permitted(const char *method, const char *clean_path);
 /* Role for a WebSocket upgrade request: like http_auth_check_request, plus a "?token=<pat_ or
  * hht_ token>" in the request line when there is no Authorization header (browsers cannot set
- * headers on a WebSocket). */
+ * headers on a WebSocket). out_cred (HTTP_AUTH_CRED_MAX bytes, may be NULL) gets the credential
+ * the role was given for, for http_auth_credential_role() to check again while the WebSocket
+ * stays open. */
+#define HTTP_AUTH_CRED_MAX 128
 enum http_role http_auth_check_ws_upgrade(const char *req, const char *client_ip,
-                                          char *out_user, size_t out_user_len);
+                                          char *out_user, size_t out_user_len,
+                                          char *out_cred, size_t out_cred_len);
+/* Role a credential from http_auth_check_ws_upgrade() has now: ROLE_NONE once it ended
+ * (logout, session expired or replaced, token deleted, account deleted or given a new password,
+ * authentication turned on for a client that had none). Loopback stays admin, and while
+ * authentication is off every credential is admin, as for a request. No side effects: the
+ * session is not touched and the failed-login limiter not used. */
+enum http_role http_auth_credential_role(const char *cred);
+/* The same for n credentials at once (roles[k] for creds[k], as int): the account file and the
+ * token file are read once for all of them */
+void http_auth_credential_roles(const char *const *creds, int n, int *roles);
+/* Overwrites n bytes at p with zeros in a way the compiler keeps (for copies of credentials) */
+void http_auth_wipe(void *p, size_t n);
+/* Moves on whenever a credential may have ended (see http_auth.c); read it before a check, so
+ * a change during the check is seen at the next comparison */
+unsigned int http_auth_generation(void);
+/* Looks whether users.json, webui_auth.conf or tokens.json changed outside the daemon since it
+ * last read or wrote them (a few stat() calls); when they did, the generation moves, and a change
+ * of the authentication switch ends every session. Called before each request check and on each
+ * main-loop tick (hub_ws.c). */
+void http_auth_watch_files(void);
+/* A text frame on a WebSocket opened with cred (from http_auth_check_ws_upgrade): for a session,
+ * counts as use of it (it is not the first one replaced when the session slots fill up), and a
+ * session that ran out ends here, as a REST request would end it (the generation moves, so the
+ * check of the clients that follows closes the socket). No file access. */
+void http_auth_session_use(const char *cred);
 void http_auth_send_challenge(int client_fd, const char *client_ip);
 
 /* Handles /api/auth/me, /api/auth/token, /api/auth/logout, /api/auth/tokens, /api/users */

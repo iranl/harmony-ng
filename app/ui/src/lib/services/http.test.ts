@@ -315,3 +315,51 @@ describe('HubHttpClient', () => {
     await expect(client.checkHealth()).resolves.toBe(false);
   });
 });
+
+describe('late authentication responses', () => {
+  it.each(['hub', 'token', 'round-trip'] as const)(
+    'does not invoke the auth hook after a %s change',
+    async (change) => {
+      let answer: (response: Response) => void = () => {};
+      const onUnauthorized = vi.fn();
+      const http = new HubHttpClient({
+        baseUrl: 'http://hub-a',
+        token: 'token-a',
+        onUnauthorized,
+        fetch: () =>
+          new Promise<Response>((resolve) => {
+            answer = resolve;
+          }),
+      });
+      const reply = http.get('/api/auth/me');
+      if (change === 'token') http.setToken('token-b');
+      else {
+        http.setBaseUrl('http://hub-b');
+        if (change === 'round-trip') http.setBaseUrl('http://hub-a');
+      }
+      answer(hubResponse('{}', 401));
+      await expect(reply).rejects.toMatchObject({ kind: 'unauthorized' });
+      expect(onUnauthorized).not.toHaveBeenCalled();
+    },
+  );
+
+  it('still invokes the auth hook when setters keep the same context', async () => {
+    let answer: (response: Response) => void = () => {};
+    const onUnauthorized = vi.fn();
+    const http = new HubHttpClient({
+      baseUrl: 'http://hub-a',
+      token: 'token-a',
+      onUnauthorized,
+      fetch: () =>
+        new Promise<Response>((resolve) => {
+          answer = resolve;
+        }),
+    });
+    const reply = http.get('/api/auth/me');
+    http.setBaseUrl('http://hub-a/');
+    http.setToken('Bearer token-a');
+    answer(hubResponse('{}', 401));
+    await expect(reply).rejects.toMatchObject({ kind: 'unauthorized' });
+    expect(onUnauthorized).toHaveBeenCalledTimes(1);
+  });
+});

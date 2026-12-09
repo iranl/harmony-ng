@@ -11,6 +11,7 @@
 #include "orchestrator.h"
 #include "hw_action.h"
 #include "cJSON.h"
+#include "hub_log.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -114,9 +115,48 @@ static void send_snapshot(int cfd, int msg_id) {
     free(txt);
 }
 
+/* Every client is checked again at least this often (a session runs out after 24 h without any
+ * change that moves the generation; the account files may be changed outside the daemon). The
+ * test build takes another period from HARMONY_TEST_WS_RECHECK_S (test_ws_session_end.py). */
+#define WS_AUTH_RECHECK_S 60
+
+static int recheck_period(void) {
+#ifdef TEST_HARNESS
+    const char *e = getenv("HARMONY_TEST_WS_RECHECK_S");
+    if (e && atoi(e) > 0) return atoi(e);
+#endif
+    return WS_AUTH_RECHECK_S;
+}
+
+
+/* A WebSocket is authenticated once, at the upgrade: close the ones whose credential ended
+ * since (logout, token deleted, account deleted, demoted or given a new password, authentication
+ * turned on). Cheap when nothing changed: one look at each client's generation. */
+static void ws_auth_recheck(void) {
+    static time_t next_full;
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    int force = ts.tv_sec >= next_full;
+    if (force) next_full = ts.tv_sec + recheck_period();
+    http_auth_watch_files(); /* account or token files changed outside the daemon */
+    unsigned int gen = http_auth_generation();
+    int closed = ws_recheck_clients(gen, force, http_auth_credential_roles);
+    if (closed > 0) HUB_LOG_INFO("WS: closed %d client(s) whose credential ended", closed);
+}
+
+void hub_ws_auth_check(void) {
+    ws_auth_recheck();
+}
+
 void hub_ws_tick(void) {
+    /* before the snapshot: a client whose credential ended during its upgrade gets none. One that
+     * upgrades after this check (its credential checked against an older generation) waits for
+     * the next one. The generation is read again here, not taken from the check: a credential
+     * that ends between the two (on another thread) leaves a client that upgraded with it
+     * pending until the next check, instead of sending it the snapshot. */
+    ws_auth_recheck();
     int fds[WS_MAX_CLIENTS];
-    int n = ws_take_pending_clients(fds, WS_MAX_CLIENTS);
+    int n = ws_take_pending_clients(fds, WS_MAX_CLIENTS, http_auth_generation());
     for (int i = 0; i < n; i++) send_snapshot(fds[i], 0);
 }
 
@@ -168,12 +208,27 @@ void handle_ws_client_message(int cfd) {
 
     if (opcode != WS_OP_TEXT || len == 0) return; /* pongs and other control frames: traffic only */
 
+    /* A command sent right after the REST call that ended its credential: the main loop may read
+     * it before its next tick, so check here first */
+    unsigned int gen = ws_client_gen(cfd);
+    /* a frame on a session's socket is a use of that session, as a REST request; a session that
+     * ran out ends here (the check below then closes the socket) */
+    ws_client_use_cred(cfd, http_auth_session_use);
+    ws_auth_recheck();
+    /* closed by the check (the fd number may already belong to a new client) */
+    if (ws_client_gen(cfd) != gen) return;
+    int role = ws_get_client_role(cfd);
+    if (role <= 0) { /* a client without a role: nothing runs without one */
+        ws_remove_client(cfd);
+        return;
+    }
+
     cJSON *root = cJSON_Parse(buf);
     if (!root) return;
 
     /* Every action runs through the shared executor (same actions and codes as the MQTT
      * command channel); get_snapshot is answered here so the frame goes to this client only */
-    cJSON *resp = hub_cmd_execute_from(root, ws_get_client_role(cfd), cfd); /* NULL: replied later */
+    cJSON *resp = hub_cmd_execute_from(root, role, cfd); /* NULL: replied later */
     cJSON_Delete(root);
     if (!resp) return;
     char *str = cJSON_PrintUnformatted(resp);

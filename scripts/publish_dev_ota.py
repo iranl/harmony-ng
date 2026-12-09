@@ -7,7 +7,8 @@ data: it is read from a directory outside the checkout and nothing in it is run 
 
   1. The key: its public half must be in main's OTA_DEV_PUBKEYS and not a release key.
   2. Only the allow-listed files are taken (regular files, size capped): hub_ota.tar.gz,
-     bin/arm/remote_ui.ota.gz and the two Linux 6.18 images. Everything else in the artifact is
+     bin/arm/remote_ui.ota.gz, the two Linux 6.18 images and platform (the platform the binaries
+     were built for: a name from PLATFORMS, exactly, or the build is refused). Everything else in the artifact is
      ignored; the manifest is built new here from hashes computed here, never edited from one the
      build wrote.
   3. The version must be inside the binaries (hub_daemon in hub_ota.tar.gz, remote_ui in the
@@ -24,6 +25,9 @@ data: it is read from a directory outside the checkout and nothing in it is run 
      (the oldest pull request and branch builds go first; a build that cannot fit is refused).
   7. index.json (unsigned: the build list of GET /api/update-dev-builds, which checks every field),
      then one squashed commit force-pushed to ota-dev (only that branch).
+
+In the workflow, the published platform is also written to $GITHUB_OUTPUT (platform=<name>, a
+value from PLATFORMS only): the comment job tells testers which Hubs can install the build.
 
 --output DIR writes the tree to DIR instead of pushing (tests, a dry run); --current DIR reads the
 published tree from DIR instead of fetching ota-dev.
@@ -53,12 +57,17 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT / "scripts"))
 import dev_ota_plan  # noqa: E402  (main's copy: the folder rule and the key parser)
 
-PLATFORM = "v4"   # the index's platform (and the plan's): the platform the channel started on
-PLATFORMS = ("v4", "v4-time64")   # payload/source/ota_source.h
+PLATFORM = "v4"   # a build without a platform file (main's build/ci_build_all.sh before #367)
+# the platforms a build may name (payload/source/ota_source.h HARMONY_OTA_PLATFORM): v4 is
+# uClibc-ng 1.0.24, v4-time64 uClibc-ng 1.0.59 with 64-bit time_t (#367). A Hub takes a build only
+# for its own platform (ota_verify.c) and lists only those (http_api_ota.c dev_build_entry).
+PLATFORMS = ("v4", "v4-time64")
 BRANCH = "ota-dev"
 # name in the artifact and in the folder -> required
 ALLOWED = {
-    "platform": True,   # build/compile_all.sh: what the binaries were built for
+    # what the binaries were built for (build/output/platform, written by build/compile_all.sh
+    # from #367 on); a build without it is v4
+    "platform": False,
     "hub_ota.tar.gz": True,
     "bin/arm/remote_ui.ota.gz": True,
     "kernel6/harmony-hub-flash.uImage": True,
@@ -262,7 +271,8 @@ def remove_folders(out: Path, gone: list[str]) -> None:
 
 def write_index(out: Path, entries: list[dict]) -> None:
     entries = sorted(entries, key=lambda b: (b.get("kind") != "nightly", -int(b.get("run") or 0)))
-    (out / "index.json").write_text(json.dumps({"platform": PLATFORM, "builds": entries}, indent=2) + "\n",
+    # no top-level platform: builds of both platforms are listed, each entry names its own
+    (out / "index.json").write_text(json.dumps({"builds": entries}, indent=2) + "\n",
                                     encoding="utf-8")
 
 
@@ -315,8 +325,6 @@ def publish(args, current: Path, out: Path) -> dict:
         raise PublishError(f"not a development build version: {version!r}")
     if not re.fullmatch(r"[0-9a-f]{40}", sha):
         raise PublishError("not a commit id")
-    if args.platform not in PLATFORMS:
-        raise PublishError(f"platform must be one of {', '.join(PLATFORMS)}")
     folder = safe_folder(args.folder)
     expect = {"nightly": "nightly", "pr": f"pr:{args.pr}", "branch": f"branch:{folder.split('/', 1)[-1]}"}.get(kind)
     if args.channel != expect or (kind == "pr" and folder != f"pr/{args.pr}") or (kind == "nightly" and folder != "nightly") \
@@ -329,9 +337,12 @@ def publish(args, current: Path, out: Path) -> dict:
         check_key(signer, keys_text)
         files = take_files(Path(args.artifact))
         # the platform the build's binaries are for (data from the build, checked against the list)
-        platform = files.pop("platform").read_bytes()[:32].decode("ascii", "replace").strip()
+        # (the whole file, already under the size cap: a name from the list and nothing else)
+        platform = PLATFORM
+        if "platform" in files:
+            platform = files.pop("platform").read_bytes().decode("ascii", "replace").strip()
         if platform not in PLATFORMS:
-            raise PublishError(f"the build names an unknown platform: {platform!r}")
+            raise PublishError(f"the build names an unknown platform: {platform[:40]!r} ({len(platform)} characters)")
         check_versions(files, version)
         index = read_index(current)
         rerun = check_monotonic(index, version, sha)
@@ -442,7 +453,6 @@ def main() -> int:
     ap.add_argument("--branch", default="")
     ap.add_argument("--sha")
     ap.add_argument("--run", type=int)
-    ap.add_argument("--platform", default=PLATFORM)
     ap.add_argument("--title", default=os.environ.get("DEV_TITLE", ""))
     ap.add_argument("--repository", default=os.environ.get("GITHUB_REPOSITORY", "iranl/harmony-ng"))
     ap.add_argument("--open-prs", help="JSON list of the open pull request numbers (builds of others go)")
@@ -479,6 +489,9 @@ def main() -> int:
         entry = publish(args, current, out)
         if args.remote:
             push_tree(out, args.remote, args.version, args.channel)
+        if os.environ.get("GITHUB_OUTPUT"):
+            with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:
+                f.write(f"platform={entry['platform']}\n")
         print(f"[+] {entry['channel']}: v{entry['version']} published ({entry['size']} bytes)"
               f"{' again (re-run)' if entry['rerun'] else ''}; removed: {', '.join(entry['removed']) or 'none'}")
         return 0
