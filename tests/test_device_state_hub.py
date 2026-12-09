@@ -69,6 +69,8 @@ class Listener:
         self.port = self.sock.getsockname()[1]
         self.held = []
         self.requests = []
+        self.accepts = []    # time of each accepted connection
+        self.received = []   # bytes a "tcp" connection sent before it closed
         self.stop = False
         threading.Thread(target=self.run, daemon=True).start()
 
@@ -79,8 +81,23 @@ class Listener:
                 c, _ = self.sock.accept()
             except OSError:
                 continue
+            self.accepts.append(time.time())
             if self.mode == "hang":
                 self.held.append(c)
+                continue
+            if self.mode == "tcp":
+                c.settimeout(0.5)
+                data = b""
+                try:
+                    while True:
+                        chunk = c.recv(1024)
+                        if not chunk:
+                            break
+                        data += chunk
+                except OSError:
+                    pass
+                self.received.append(data)
+                c.close()
                 continue
             if self.mode.startswith("http"):
                 c.settimeout(1.0)
@@ -176,6 +193,8 @@ def devices_config(ports):
          "stateProbe": {"url": "http://127.0.0.1:%d/" % ports["bad"]}},
         {"id": "4", "name": "Hangs", "type": "IR", "stateSource": "probe",
          "stateProbe": {"url": "http://127.0.0.1:%d/" % ports["hang"]}},
+        {"id": "13", "name": "Hangs too", "type": "IR", "stateSource": "probe",
+         "stateProbe": {"host": "127.0.0.1", "port": ports["hang2"]}},
         {"id": "5", "name": "Closed port", "type": "TCP", "netHost": "127.0.0.1", "netPort": ports["closed"],
          "stateSource": "probe"},
         {"id": "6", "name": "Points at the Hub", "type": "IR", "stateSource": "probe",
@@ -192,7 +211,8 @@ def devices_config(ports):
 
 def test_main():
     print("[-] probes, bt_link, readers, events, saves")
-    ls = {"tcp": Listener("tcp"), "ok": Listener("http204"), "bad": Listener("http500"), "hang": Listener("hang")}
+    ls = {"tcp": Listener("tcp"), "ok": Listener("http204"), "bad": Listener("http500"), "hang": Listener("hang"),
+          "hang2": Listener("hang")}
     ports = {k: v.port for k, v in ls.items()}
     ports["closed"] = closed_port()
     env = {"HARMONY_TEST_PROBE_INTERVAL_MS": "1000", "HARMONY_TEST_BT_HOLD_MS": "1500",
@@ -210,7 +230,7 @@ def test_main():
                   "snapshot: capability and a device_state list", str(snap.get("device_state"))[:200])
 
             st, es = entries(hub)
-            check(st == 200 and sorted(es) == sorted(["1", "2", "3", "4", "5", "6", "7", "9"] + (["11"] if NO_ROUTE else [])),
+            check(st == 200 and sorted(es) == sorted(["1", "2", "3", "4", "5", "6", "7", "9", "13"] + (["11"] if NO_ROUTE else [])),
                   "only devices with a usable source are listed (8: bt_link without bdaddr, 10: assumed)", str(sorted(es)))
             e9 = es.get("9", {})
             check(all(k in e9 and e9[k] is None for k in ("volume", "muted", "playing", "app", "level", "input")) and
@@ -236,6 +256,12 @@ def test_main():
             check(off5 is not None and off5["power"] == "off", "TCP device, its own closed port: off", str(off5))
             off4 = wait_state(hub, "4", lambda e: e["power"] == "off", 12)
             check(off4 is not None and off4["power"] == "off", "a server that never answers: off after two 2 s timeouts", str(off4))
+            check(len(ls["tcp"].received) >= 1 and all(d == b"" for d in ls["tcp"].received),
+                  "a TCP probe sends nothing", str(ls["tcp"].received[:3]))
+            a1, a2 = ls["hang"].accepts, ls["hang2"].accepts
+            check(a1 and a2 and abs(a1[0] - a2[0]) < 0.5,
+                  "every probe of a round starts at once (two servers that never answer: %s)" %
+                  ("%.2f s apart" % abs(a1[0] - a2[0]) if a1 and a2 else "no connection"))
             # a probe that finished (the open port) must not wake poll() again while the server that
             # never answers runs to its timeout: the probe thread sleeps, it does not spin
             cpu0 = proc_cpu_s(hub.proc.pid)
@@ -371,6 +397,17 @@ def test_main():
             check(removed == {"9", "3"}, "both are sent once as {device, removed: true}", str(removed))
             st, es = entries(hub)
             check("9" not in es and "3" not in es, "and are no longer listed", str(sorted(es)))
+
+            # 13.1 / 9.2: an import is not checked as a save is; the loader rebuilds the list from it
+            imported = {"devices": [
+                {"id": "12", "name": "Imported probe", "type": "IR", "stateSource": "probe",
+                 "stateProbe": {"host": "127.0.0.1", "port": ports["ok"]}},
+                {"id": "14", "name": "Imported broken", "type": "IR", "stateSource": "bt_link"}]}
+            st, r = hub.http_post("/import", {"target": "devices", "payload": imported}, timeout=10)
+            check(st == 200, "devices imported", str(r))
+            e12 = wait_state(hub, "12", lambda e: True, 3)
+            st, es = entries(hub)
+            check(e12 is not None and sorted(es) == ["12"], "the list follows the import at once", str(sorted(es)))
             ws.close()
 
         with open(log, "rb") as f:
@@ -378,6 +415,8 @@ def test_main():
         check("device 8 runs as assumed: stateSource: bt_link needs the device's bdaddr" in text,
               "the loader logs a stored source the device cannot have")
         check("probe host 2130706433 is the Hub itself" in text, "the lookup that points at the Hub is logged")
+        check("device 14 runs as assumed: stateSource: bt_link needs the device's bdaddr" in text,
+              "the loader logs an imported source the device cannot have")
     finally:
         for v in ls.values():
             v.close()

@@ -165,6 +165,13 @@ static void test_table(void) {
     CHECK(has_log("device p33 runs as assumed: at most 32 devices can have a probe"), "and is logged");
 }
 
+static void test_constants(void) {
+    printf("[-] the times of section 13\n");
+    CHECK(DS_PROBE_INTERVAL_MS == 10000 && DS_PROBE_TIMEOUT_MS == 2000 && DS_RESOLVE_MS == 300000 &&
+          DS_BT_HOLD_MS == 10000 && DS_EVENT_GAP_MS == 1000 && DEVICE_STATE_MAX_PROBES == 32,
+          "a round every 10 s, 2 s per probe, lookups every 5 min, 10 s hold, one event a second, 32 probes");
+}
+
 static void test_source_change_and_removed(void) {
     printf("[-] 13.1 / 13.5 a changed source drops the state; removed form\n");
     load("{\"devices\": [{\"id\": \"3\", \"stateSource\": \"probe\", \"stateProbe\": {\"host\": \"192.0.2.10\", \"port\": 8009}},"
@@ -194,6 +201,11 @@ static void test_source_change_and_removed(void) {
     load("{\"devices\": [{\"id\": \"5\", \"stateSource\": \"ha\"}]}", 17200);
     ev = take(17300, WALL);
     CHECK(!strstr(ev, "removed") && strstr(ev, "\"device\":\"5\""), "removed then back before the event: only its entry (%s)", ev);
+    /* a source change within a second of the device's last event waits like any change (13.5) */
+    load("{\"devices\": [{\"id\": \"5\", \"stateSource\": \"probe\", \"stateProbe\": {\"host\": \"192.0.2.5\", \"port\": 80}}]}", 17500);
+    CHECK(take(17600, WALL)[0] == '\0', "a source change 0.3 s after the last event: no event yet");
+    ev = take(18300, WALL);
+    CHECK(strstr(ev, "\"source\":\"probe\"") != NULL, "it goes out a second after the last one (%s)", ev);
 }
 
 static void test_bt_link(void) {
@@ -464,6 +476,7 @@ static void test_save_checks(void) {
 }
 
 int main(void) {
+    test_constants();
     test_table();
     test_source_change_and_removed();
     test_bt_link();
