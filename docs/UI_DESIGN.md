@@ -122,7 +122,7 @@ Dutch run 30% longer than English: no fixed-width labels.
 - **Radius:** 8 (chips, fields), 14 (keys, small cards), 20 (cards, list groups), 28 (sheets,
   dialogs), full (pills, round buttons, D-pad, OK, power).
 - **Spacing:** 4 px grid, steps 4 8 12 16 24 32 48. Page gutter 16 px on phones, 24 px from
-  600 px.
+  600 px wide and 480 px high.
 - **Touch targets:** 48 px minimum; remote keys 56 px or more; list rows 64 px or more.
 - **Depth:** surfaces are told apart by tone, not shadow. One shadow level only, for sheets,
   menus and snackbars. No glows, no gradients.
@@ -131,15 +131,15 @@ Dutch run 30% longer than English: no fixed-width labels.
 
 ### 6.1 Window sizes
 
-| Class | Width | Navigation | Content |
+| Class | Window | Navigation | Content |
 |---|---|---|---|
-| Compact | under 600 px | bottom bar, 80 px, four items with a pill on the selected one | one column |
-| Medium | 600 to 839 px | bottom bar | one column, max 720 px, centred |
-| Expanded | 840 px and up | rail on the left, 88 px, mark on top | list and detail side by side where it helps; from 1100 px the remote shows "More keys" in a panel beside it |
+| Compact | under 600 px, or under 480 px high | bottom bar, 80 px, four items with a pill on the selected one | one column |
+| Medium | 600 to 839 px, and at least 480 px high | bottom bar | one column, max 720 px, centred |
+| Expanded | 840 px and up, and at least 480 px high | rail on the left, 88 px, mark on top | list and detail side by side where it helps; from 1100 px the remote shows "More keys" in a panel beside it |
 
 Lists and forms are never wider than 720 px. The remote keypad is never wider than 440 px.
-Safe-area insets are respected on every edge. Landscape phones use the compact layout with the
-remote scaled to the height.
+Safe-area insets are respected on every edge. Landscape phones (under 480 px high) use the compact
+layout with the remote scaled to the height.
 
 ### 6.2 Tabs
 
