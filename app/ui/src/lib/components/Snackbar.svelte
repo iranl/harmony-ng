@@ -18,7 +18,8 @@
   const currentMessage = $derived(current?.message ?? '');
 
   // The live region's text. A next snackbar with the same message would change nothing in the
-  // region, so nothing would be announced: clear it for a frame first.
+  // region, so nothing would be announced: clear it first. A frame callback runs before that
+  // frame's layout, so wait two frames, as the Banner does: the empty region is then rendered.
   let liveText = $state('');
 
   $effect(() => {
@@ -33,7 +34,9 @@
       return;
     }
     liveText = '';
-    const frame = requestAnimationFrame(() => (liveText = message));
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => (liveText = message));
+    });
     return () => cancelAnimationFrame(frame);
   });
   let surface = $state<HTMLDivElement>();

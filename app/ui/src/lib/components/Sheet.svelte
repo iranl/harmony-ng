@@ -140,7 +140,8 @@
     line-height: 1.5;
   }
 
-  @media (min-width: 840px) {
+  /* Window classes of docs/UI_DESIGN.md section 6.1: a phone in landscape keeps the bottom sheet. */
+  @media (min-width: 840px) and (min-height: 480px) {
     .sheet-layer {
       align-items: center;
       padding: var(--space-6) var(--gutter);

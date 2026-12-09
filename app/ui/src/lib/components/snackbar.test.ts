@@ -34,12 +34,16 @@ describe('Snackbar', () => {
     expect(screen.getByRole('status')).toHaveTextContent('Second');
   });
 
-  it('announces a repeated message again by clearing the region for a frame', async () => {
+  it('announces a repeated message again by clearing the region for a rendered frame', async () => {
     await act(() => service.show('Saved.'));
     await act(() => service.show('Saved.'));
     const region = screen.getByRole('status');
 
     await act(() => service.dismiss());
+    expect(region.textContent?.trim()).toBe('');
+
+    // One frame callback runs before that frame is laid out, so the region is still empty after it.
+    await act(() => vi.advanceTimersByTime(20));
     expect(region.textContent?.trim()).toBe('');
 
     await act(() => vi.advanceTimersByTime(20));

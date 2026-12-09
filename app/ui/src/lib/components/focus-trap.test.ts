@@ -36,6 +36,16 @@ describe('getFocusableElements', () => {
 
     expect(labels).toEqual(['button', 'a', 'textarea']);
   });
+
+  it('skips controls in a disabled fieldset and any negative tabindex', () => {
+    const container = createContainer(`
+      <button type="button">Kept</button>
+      <fieldset disabled><button type="button">In fieldset</button></fieldset>
+      <button type="button" tabindex="-2">Negative</button>
+    `);
+
+    expect(getFocusableElements(container).map((element) => element.textContent)).toEqual(['Kept']);
+  });
 });
 
 describe('trapFocus', () => {
@@ -266,6 +276,114 @@ describe('trapFocus', () => {
 
     expect(document.activeElement).toBe(save);
     trap.release();
+  });
+
+  it.each([
+    ['a disabled fieldset', '<fieldset disabled><button type="button">Off</button></fieldset>'],
+    ['a negative tabindex', '<button type="button" tabindex="-2">Off</button>'],
+  ])('wraps past a control in %s', (_, markup) => {
+    const container = createContainer(
+      `<button type="button">Close</button><button type="button">Before</button>${markup}`,
+    );
+    const trap = trapFocus(container);
+    const [close, before] = container.querySelectorAll('button');
+
+    press('Tab', { shiftKey: true });
+    expect(document.activeElement).toBe(before);
+    press('Tab');
+    expect(document.activeElement).toBe(close);
+    trap.release();
+  });
+
+  it('lets Shift+Tab reach a focusable ancestor of the focus, as the browser does', () => {
+    const container = createContainer(`
+      <div tabindex="0" role="listbox" aria-label="Devices"><button type="button">Inner</button></div>
+      <button type="button">Close</button>
+    `);
+    const trap = trapFocus(container);
+    container.querySelector<HTMLButtonElement>('[role="listbox"] button')!.focus();
+
+    const event = new KeyboardEvent('keydown', {
+      key: 'Tab',
+      shiftKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    document.dispatchEvent(event);
+
+    // The trap leaves the move to the browser, which focuses the listbox.
+    expect(event.defaultPrevented).toBe(false);
+    trap.release();
+  });
+
+  it('brings the focus from outside to the checked radio of a group at either end', () => {
+    const container = createContainer(`
+      <input type="radio" name="first" aria-label="A" />
+      <input type="radio" name="first" aria-label="B" checked />
+      <button type="button">Middle</button>
+      <input type="radio" name="last" aria-label="C" checked />
+      <input type="radio" name="last" aria-label="D" />
+    `);
+    const trap = trapFocus(container);
+    const [, b, c] = container.querySelectorAll('input');
+
+    (document.activeElement as HTMLElement).blur();
+    press('Tab');
+    expect(document.activeElement).toBe(b);
+
+    (document.activeElement as HTMLElement).blur();
+    press('Tab', { shiftKey: true });
+    expect(document.activeElement).toBe(c);
+    trap.release();
+  });
+
+  it.each([
+    ['sheet first', true],
+    ['dialog first', false],
+  ])(
+    'returns to the opener when one action closes both overlays (%s released)',
+    (_, sheetFirst) => {
+      const opener = createContainer('<button type="button">Edit device</button>').querySelector(
+        'button',
+      )!;
+      opener.focus();
+      const sheet = createContainer('<button type="button">Delete device</button>');
+      const sheetTrap = trapFocus(sheet);
+      const dialog = createContainer('<button type="button">Delete</button>');
+      const dialogTrap = trapFocus(dialog);
+
+      // Both leave the document before either trap is released.
+      sheet.remove();
+      dialog.remove();
+      const traps = sheetFirst ? [sheetTrap, dialogTrap] : [dialogTrap, sheetTrap];
+      traps.forEach((trap) => trap.release());
+
+      expect(document.activeElement).toBe(opener);
+    },
+  );
+
+  it('prefers a return target inside the trap below over one outside it', () => {
+    const base = createContainer('<button type="button">Open sheet</button>');
+    const baseTrap = trapFocus(base);
+    const openSheet = base.querySelector('button')!;
+    const companion = createContainer('<button type="button">Undo</button>');
+    companion.setAttribute(FOCUS_TRAP_COMPANION, '');
+    const undo = companion.querySelector('button')!;
+
+    const sheet = createContainer('<button type="button">Close</button>');
+    const sheetTrap = trapFocus(sheet, { returnFocus: openSheet });
+    undo.focus();
+    const dialog = createContainer('<button type="button">OK</button>');
+    const dialogTrap = trapFocus(dialog);
+
+    // The sheet closes under the dialog and hands its target on: the dialog now holds Undo
+    // (outside the base trap) first, then Open sheet.
+    sheet.remove();
+    sheetTrap.release();
+    dialogTrap.release();
+
+    expect(document.activeElement).toBe(openSheet);
+    baseTrap.release();
   });
 
   it('returns the focus to the opener of a lower trap that closes under the upper one', () => {

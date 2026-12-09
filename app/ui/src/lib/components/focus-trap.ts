@@ -83,7 +83,7 @@ const FOCUSABLE_SELECTOR = [
   'textarea:not([disabled])',
   'video[controls]',
   '[contenteditable]:not([contenteditable="false"])',
-  '[tabindex]:not([tabindex="-1"])',
+  '[tabindex]',
 ].join(', ');
 
 export interface FocusTrapOptions {
@@ -113,7 +113,10 @@ function isRendered(element: HTMLElement): boolean {
 }
 
 function isFocusable(element: HTMLElement): boolean {
-  if (element.getAttribute('tabindex') === '-1') return false;
+  // Any negative tabindex takes an element out of the tab order.
+  if (Number.parseInt(element.getAttribute('tabindex') ?? '', 10) < 0) return false;
+  // Covers a control inside a disabled fieldset, which its own `disabled` does not show.
+  if (element.matches(':disabled')) return false;
   if (element.getAttribute('aria-hidden') === 'true') return false;
   if (element.closest('[hidden], [inert]')) return false;
   return isRendered(element);
@@ -202,10 +205,12 @@ export function trapFocus(container: HTMLElement, options: FocusTrapOptions = {}
     const ahead = own.some((item) => {
       if (item === active || inSameRadioGroup(active, item)) return false;
       const position = active!.compareDocumentPosition(item);
-      return backward
-        ? (position & Node.DOCUMENT_POSITION_PRECEDING) !== 0 &&
-            (position & Node.DOCUMENT_POSITION_CONTAINS) === 0
-        : (position & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+      // A focusable ancestor of the focus precedes it: Shift+Tab goes there, as in the browser.
+      return (
+        (position &
+          (backward ? Node.DOCUMENT_POSITION_PRECEDING : Node.DOCUMENT_POSITION_FOLLOWING)) !==
+        0
+      );
     });
     if (ahead) return;
 
