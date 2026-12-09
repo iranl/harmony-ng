@@ -290,13 +290,34 @@ static const rf_activity_t *active_rf_act(void) {
     return NULL;
 }
 
-bool rf_key_requires_confirm(uint16_t rf_code) {
+bool rf_activity_key_requires_confirm(uint16_t rf_code) {
     if (!rf_code) return false;
     const char *ctx = (g_active_activity_id[0]) ? g_active_activity_id : "-1";
+    /* the activity's own entry for the code, else the fallback's ("-1"): the Hub sends the
+     * fallback's keys once, not in every activity */
+    int fallback = 0;
     for (int i = 0; i < g_confirm_key_count; i++) {
-        if (g_confirm_keys[i].code == rf_code && strcmp(g_confirm_keys[i].ctx, ctx) == 0) return true;
+        if (g_confirm_keys[i].code != rf_code) continue;
+        if (strcmp(g_confirm_keys[i].ctx, ctx) == 0) return !g_confirm_keys[i].off;
+        if (strcmp(g_confirm_keys[i].ctx, "-1") == 0 && !g_confirm_keys[i].off) fallback = 1;
     }
-    return false;
+    return fallback;
+}
+
+bool rf_key_requires_confirm(uint16_t rf_code) {
+    if (!rf_code) return false;
+    /* While the remote browses a device its keys send that device's commands (rf_send_button_event()
+     * names the device): only that device's entries ("d:<id>") count, no activity's */
+    if (g_current_view == VIEW_DEVICE_BROWSER && g_browse_dev >= 0 && g_browse_dev < g_rf_device_count) {
+        char ctx[10];
+        snprintf(ctx, sizeof(ctx), "d:%s", g_rf_devices[g_browse_dev].id);
+        for (int i = 0; i < g_confirm_key_count; i++) {
+            if (g_confirm_keys[i].code == rf_code && strcmp(g_confirm_keys[i].ctx, ctx) == 0)
+                return !g_confirm_keys[i].off;
+        }
+        return false;
+    }
+    return rf_activity_key_requires_confirm(rf_code);
 }
 
 bool activity_numpad_enabled(void) {

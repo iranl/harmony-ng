@@ -104,8 +104,9 @@ const activity_trigger_btn_t *remote_key_trigger(uint16_t rf_code) {
 
 static uint16_t s_suppressed_up_code = 0;
 
-static bool confirm_rf_key_if_needed(uint16_t rf_code) {
-    if (!rf_key_requires_confirm(rf_code)) return true;
+/* activity: the key acts on activities (a trigger), so the browsed device's confirm keys do not count */
+static bool confirm_rf_key_if_needed(uint16_t rf_code, bool activity) {
+    if (!(activity ? rf_activity_key_requires_confirm(rf_code) : rf_key_requires_confirm(rf_code))) return true;
     uint64_t now = get_monotonic_ms();
     if (g_confirm_pending_rf_code == (int)rf_code && now < g_confirm_pending_rf_deadline_ms) {
         g_confirm_pending_rf_code = 0;
@@ -139,7 +140,7 @@ void remote_key_trigger_press(const activity_trigger_btn_t *trig, uint16_t rf_co
         return;
     }
 
-    if (!confirm_rf_key_if_needed(rf_code)) return;
+    if (!confirm_rf_key_if_needed(rf_code, true)) return;
 
     const char *target_name = "PowerOff";
     if (strcmp(target_id, "-1") != 0) {
@@ -159,7 +160,7 @@ bool remote_key_down(uint16_t rf_code) {
         remote_key_trigger_press(trig, rf_code);
         return false;
     }
-    if (!confirm_rf_key_if_needed(rf_code)) return false;
+    if (!confirm_rf_key_if_needed(rf_code, false)) return false;
     s_suppressed_up_code = 0;
     rf_send_button_event(rf_code, 1);
     pthread_mutex_lock(&g_repeat_mutex);
@@ -186,7 +187,7 @@ void remote_key_tap(uint16_t rf_code) {
         remote_key_trigger_press(trig, rf_code);
         return;
     }
-    if (!confirm_rf_key_if_needed(rf_code)) return;
+    if (!confirm_rf_key_if_needed(rf_code, false)) return;
     /* The key goes down and up at once: the Hub sends the command once and repeats nothing */
     rf_send_button_event(rf_code, 1);
     rf_send_button_event(rf_code, 0);
@@ -850,13 +851,13 @@ void handle_navigation_key(int code, int value) {
                     render_screen();
                     break;
                 }
-                if (g_current_view == VIEW_NUMPAD && numpad_key_code(g_numpad_sel) == (uint16_t)pending_rf) {
-                    s_suppressed_up_code = 0;
-                    rf_send_button_event((uint16_t)pending_rf, 1);
-                    rf_send_button_event((uint16_t)pending_rf, 0);
-                    render_screen();
-                    break;
-                }
+                /* OK confirms any other pending key too (number pad, hard key, gesture): it
+                 * sends that key, never OK's own action on the selection */
+                s_suppressed_up_code = 0;
+                rf_send_button_event((uint16_t)pending_rf, 1);
+                rf_send_button_event((uint16_t)pending_rf, 0);
+                render_screen();
+                break;
             }
             if (g_confirm_pending_idx >= 0 && g_confirm_pending_idx < g_activity_count &&
                 get_monotonic_ms() < g_confirm_pending_deadline_ms) {

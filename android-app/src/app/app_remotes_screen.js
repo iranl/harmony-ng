@@ -324,8 +324,6 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
     const modal = document.getElementById('rfCopySlotModal');
     const srcSel = document.getElementById('rfCopySourceSelect');
     const mapChk = document.getElementById('rfCopyMappingsChk');
-    const setWrap = document.getElementById('rfCopySettingsWrap');
-    const setChk = document.getElementById('rfCopySettingsChk');
     if (!modal || !srcSel) return;
 
     const slotsMeta = this.rfCopySlotsMeta || Array.from({ length: RF_SLOT_COUNT }, (_, i) => ({
@@ -339,8 +337,6 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
     const def = candidates.find(m => m.active)?.slot || candidates[0]?.slot || (curSlot === 1 ? 2 : 1);
     srcSel.value = String(def);
     if (mapChk) mapChk.checked = true;
-    if (setWrap) setWrap.style.display = this.remoteIsScreenless ? 'none' : 'flex';
-    if (setChk) setChk.checked = !this.remoteIsScreenless;
     this.updateCopySlotNote();
     modal.style.display = 'flex';
   }
@@ -348,9 +344,15 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
   updateCopySlotNote() {
     const srcSel = document.getElementById('rfCopySourceSelect');
     const noteEl = document.getElementById('rfCopyNonComparableNote');
-    if (!noteEl) return;
     const srcSlot = parseInt(srcSel?.value || '1', 10);
     const srcMeta = (this.rfCopySlotsMeta || []).find(m => m.slot === srcSlot);
+    // Settings come only from a screen remote that is paired: an empty slot or a Companion has none
+    const srcSettings = !this.remoteIsScreenless && (!srcMeta || (srcMeta.active && srcMeta.hasScreen));
+    const setWrap = document.getElementById('rfCopySettingsWrap');
+    const setChk = document.getElementById('rfCopySettingsChk');
+    if (setWrap) setWrap.style.display = srcSettings ? 'flex' : 'none';
+    if (setChk) setChk.checked = srcSettings;
+    if (!noteEl) return;
     const showNote = Boolean(this.remoteIsScreenless && (!srcMeta || srcMeta.hasScreen));
     noteEl.style.display = showNote ? 'block' : 'none';
   }
@@ -364,7 +366,8 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
     const curSlot = this.selectedRemoteSlot || 1;
     const fromSlot = parseInt(document.getElementById('rfCopySourceSelect')?.value || '1', 10);
     const copyMappings = Boolean(document.getElementById('rfCopyMappingsChk')?.checked);
-    const copySettings = !this.remoteIsScreenless && Boolean(document.getElementById('rfCopySettingsChk')?.checked);
+    const copySettings = document.getElementById('rfCopySettingsWrap')?.style.display !== 'none' &&
+      Boolean(document.getElementById('rfCopySettingsChk')?.checked);
     if (!copyMappings && !copySettings) {
       showToast(t('select_copy_option_err', 'Select at least one option to copy.'), 'warning');
       return;

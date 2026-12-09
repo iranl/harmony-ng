@@ -108,6 +108,40 @@ await t.check('copySlotMappings lists comparable & non-comparable slots and send
   });
 });
 
+await t.check('copy to a screen remote offers settings only from a paired screen remote', async () => {
+  const copyCalls = [];
+  const app = Object.create(HarmonyAppRemotesScreen.prototype);
+  app.selectedRemoteSlot = 1;
+  app.remoteIsScreenless = false;
+  app.rfCopySlotsMeta = [
+    { slot: 1, active: true, name: 'Harmony Elite', hasScreen: true },
+    { slot: 2, active: true, name: 'Harmony Companion', hasScreen: false },
+    { slot: 3, active: false, name: 'Slot 3', hasScreen: true },
+    { slot: 4, active: true, name: 'Harmony Ultimate', hasScreen: true }
+  ];
+  app.client = {
+    async copyRFMapping(from, to, opts) { copyCalls.push({ from, to, opts }); return { ok: true }; }
+  };
+  app.loadRemoteView = async () => {};
+  app.copySlotMappings();
+  const sel = document.getElementById('rfCopySourceSelect');
+  const wrap = document.getElementById('rfCopySettingsWrap');
+  const chk = document.getElementById('rfCopySettingsChk');
+  for (const [slot, offered] of [['2', false], ['3', false], ['4', true]]) {
+    sel.value = slot;
+    app.updateCopySlotNote();
+    assert.equal(wrap.style.display, offered ? 'flex' : 'none', `settings row for source slot ${slot}`);
+    assert.equal(chk.checked, offered, `settings ticked for source slot ${slot}`);
+  }
+  sel.value = '2';
+  app.updateCopySlotNote();
+  chk.checked = true; // hidden: not sent even when ticked
+  document.getElementById('rfCopyMappingsChk').checked = true;
+  await app.confirmCopySlotModal();
+  assert.equal(copyCalls.length, 1);
+  assert.equal(copyCalls[0].opts.copySettings, false, 'a Companion source copies no settings');
+});
+
 await t.check('screen buttons render float-left 100/50/33 widths and confirm flags', async () => {
   const app = Object.create(HarmonyAppRemotesScreen.prototype);
   app.selectedRemoteSlot = 1;

@@ -296,7 +296,6 @@ bool rf_ota_verify_manifest(const uint8_t *digest, char *err_buf, size_t err_sz)
         cJSON *files = cJSON_GetObjectItemCaseSensitive(mroot, "files");
         if (files && cJSON_IsObject(files)) {
             cJSON *file_obj = cJSON_GetObjectItemCaseSensitive(files, "bin/arm/remote_ui.ota.gz");
-            if (!file_obj) file_obj = cJSON_GetObjectItemCaseSensitive(files, "bin/arm/elite_ui.ota.gz");
             if (file_obj && cJSON_IsObject(file_obj)) {
                 cJSON *j_sha = cJSON_GetObjectItemCaseSensitive(file_obj, "sha256");
                 if (j_sha && cJSON_IsString(j_sha) && j_sha->valuestring) {
@@ -477,9 +476,8 @@ void *rf_ota_sender_worker(void *arg) {
             snprintf(wget_cmd, sizeof(wget_cmd),
                      "LD_LIBRARY_PATH=/data/harmony/lib /data/harmony/bin/hub_fetch -T 10 -o /tmp/remote_manifest.json '%s/manifest.json' 2>/dev/null; "
                      "LD_LIBRARY_PATH=/data/harmony/lib /data/harmony/bin/hub_fetch -T 10 -o /tmp/remote_manifest.json.sig '%s/manifest.json.sig' 2>/dev/null; "
-                     "LD_LIBRARY_PATH=/data/harmony/lib /data/harmony/bin/hub_fetch -T 20 -o /tmp/remote_ui.ota.gz '%s/bin/arm/remote_ui.ota.gz' 2>/dev/null || "
-                     "LD_LIBRARY_PATH=/data/harmony/lib /data/harmony/bin/hub_fetch -T 20 -o /tmp/remote_ui.ota.gz '%s/bin/arm/elite_ui.ota.gz' 2>/dev/null",
-                     repo, repo, repo, repo);
+                     "LD_LIBRARY_PATH=/data/harmony/lib /data/harmony/bin/hub_fetch -T 20 -o /tmp/remote_ui.ota.gz '%s/bin/arm/remote_ui.ota.gz' 2>/dev/null",
+                     repo, repo, repo);
             system(wget_cmd);
         }
         f = fopen(ota_path, "rb");

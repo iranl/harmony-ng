@@ -178,6 +178,7 @@ typedef struct {
 typedef struct {
     char ctx[13];
     uint16_t code;
+    bool off;             /* RF_CONFIRM_KEY_OFF: ctx overrides a confirm of the "-1" fallback */
 } rf_confirm_key_t;
 
 typedef struct {
@@ -435,7 +436,10 @@ void show_notice(const char *msg, int duration_ms);
 void log_remote_debug(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 #define log_power_debug log_remote_debug
 bool has_configured_activities(void);
+/* whether a key asks for a second press: in the device the remote browses, else in the activity */
 bool rf_key_requires_confirm(uint16_t rf_code);
+/* the same in the activity (or its "-1" fallback) only: for keys that act on activities */
+bool rf_activity_key_requires_confirm(uint16_t rf_code);
 bool activity_numpad_enabled(void);
 bool activity_favorites_enabled(void);
 bool activity_favorites_icon_only(void);

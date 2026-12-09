@@ -137,6 +137,8 @@
 #define RF_MSG_SLEEP_STATUS        0x34  /* Hub -> Remote: the sleep timer's state (ACK'd) */
 #define RF_MSG_ACT_FLAGS           0x35  /* Hub -> Remote: per-activity UI flags (numpad_disabled, favorites, ACK'd) */
 #define RF_MSG_CONFIRM_KEY         0x36  /* Hub -> Remote: hard/numpad/gesture key confirm rule (ACK'd) */
+#define RF_CONFIRM_KEY_OFF         0x01  /* RF_MSG_CONFIRM_KEY entry flag: the activity asks no confirm for
+                                            the code, though the fallback ("-1") does */
 
 /* On-screen / button entry context types and layout/behavior flags */
 #define RF_CTYPE_HARD_KEY          0x00

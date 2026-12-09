@@ -3860,7 +3860,7 @@ paths:
       tags:
         - RF & Remote
       summary: Copy a remote slot's button mappings and/or settings to another slot
-      description: from and to may also be given as numbers in a JSON body. The destination slot is marked as waiting for a push. A source slot without a stored map gives the destination an empty map. To a destination without a screen (targetHasScreen false, or a Companion or Smart Control by its version file) the screen-only parts of the map are removed and no settings are copied.
+      description: from and to may also be given as numbers in a JSON body. The destination slot is marked as waiting for a push. A source slot without a stored map gives the destination an empty map. To a destination without a screen (targetHasScreen false, or a Companion or Smart Control as hub_rf reports it) the screen-only parts of the map are removed and no settings are copied. A source without stored settings (an empty slot, a Companion) copies none (copiedSettings false; settings alone answer 400).
       parameters:
         - name: from
           in: query
@@ -3889,7 +3889,7 @@ paths:
                 to: {type: integer, enum: [1, 2, 3, 4, 5, 6]}
                 copyMappings: {type: boolean, default: true}
                 copySettings: {type: boolean, default: false}
-                targetHasScreen: {type: boolean, description: "Left out, the destination's version file decides"}
+                targetHasScreen: {type: boolean, description: "Left out, hub_rf decides (GET /api/rf/status slots[].has_screen)"}
       responses:
         '200':
           description: Copied

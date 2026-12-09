@@ -196,6 +196,20 @@ int main(void) {
     check("numpadDevice auto-routes unmapped NumberEnter to \"Enter\"", np_map, "10\n", "NumberEnter", "42", "Enter");
     check("explicit per-key Number1 mapping overrides numpadDevice", np_map, "10\n", "Number1", "9", "Override1");
 
+    /* The device page's binding of a number key keeps its commandId, transport and plugin */
+    const char *np_ref_map = "{\"activities\":{\"10\":{\"numpadDevice\":\"42\"}},\"devices\":{\"42\":{\"Number5\":"
+                             "{\"command\":\"Five\",\"commandId\":\"c5\",\"transport\":\"ip\",\"plugin\":\"p1\"}}}}";
+    check("numpadDevice: the device page's Number5 binding", np_ref_map, "10\n", "Number5", "42", "Five");
+    int ref_ok = strstr(s_last_send, "\"commandId\":\"c5\"") && strstr(s_last_send, "\"transport\":\"ip\"") &&
+                 strstr(s_last_send, "\"plugin\":\"p1\"");
+    printf("[%s] numpadDevice: commandId, transport and plugin of the binding sent\n", ref_ok ? "+" : "-");
+    if (!ref_ok) failures++;
+
+    /* A numpadDevice that is no longer a device: the fallback's Number keys apply */
+    const char *np_gone_map = "{\"activities\":{\"-1\":{\"Number5\":" BTN("9", "Five9") "},"
+                              "\"10\":{\"numpadDevice\":\"77\"}}}";
+    check("numpadDevice of a deleted device: the fallback's Number5", np_gone_map, "10\n", "Number5", "9", "Five9");
+
     unlink(s_devs_path);
     unlink(s_map_path);
     unlink(s_act_path);

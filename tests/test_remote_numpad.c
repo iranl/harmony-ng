@@ -279,6 +279,17 @@ int main(void) {
     remote_key_up(0x1F);
     n = drain(kf, 16);
     CHECK(n == 2 && kf[0].key == 0x1F && kf[1].key == 0x1F, "the second press goes to the Hub, down and up");
+    /* OK (KEY_PROG1) while that key's confirm is pending sends the key, not OK's own action */
+    g_current_view = VIEW_DEVICES;
+    remote_key_down(0x1F);
+    remote_key_up(0x1F);
+    CHECK(drain(kf, 16) == 0 && g_confirm_pending_rf_code == 0x1F, "a flagged hard key waits for its confirm");
+    g_physical_nav_enabled = true; /* OK is a navigation key only with physical navigation on */
+    handle_navigation_key(148, 1);
+    g_physical_nav_enabled = false;
+    n = drain(kf, 16);
+    CHECK(n == 2 && kf[0].key == 0x1F && kf[1].key == 0x1F && g_confirm_pending_rf_code == 0,
+          "OK confirms the pending key: it goes to the Hub, down and up");
     g_confirm_key_count = 0;
     init_act_triggers();
 

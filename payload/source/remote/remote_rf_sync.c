@@ -530,8 +530,9 @@ static void handle_hub_frame_body(const rf_frame_t *f) {
             for (int k = 0; k < cnt; k++) {
                 int off = 1 + k * 12;
                 char ctx[13] = {0};
-                memcpy(ctx, &f->payload[off], 10);
+                memcpy(ctx, &f->payload[off], 9);
                 sanitize_ascii(ctx, sizeof(ctx));
+                bool ck_off = (f->payload[off + 9] & RF_CONFIRM_KEY_OFF) != 0;
                 uint16_t code = (uint16_t)(f->payload[off + 10] | (f->payload[off + 11] << 8));
                 if (!code || !ctx[0]) continue;
                 bool dup = false;
@@ -544,6 +545,7 @@ static void handle_hub_frame_body(const rf_frame_t *f) {
                 if (!dup && g_confirm_key_count < MAX_CONFIRM_KEYS) {
                     copy_str(g_confirm_keys[g_confirm_key_count].ctx, sizeof(g_confirm_keys[0].ctx), ctx);
                     g_confirm_keys[g_confirm_key_count].code = code;
+                    g_confirm_keys[g_confirm_key_count].off = ck_off;
                     g_confirm_key_count++;
                 }
             }

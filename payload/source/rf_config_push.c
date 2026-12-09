@@ -641,20 +641,49 @@ static void *config_push_once(void *arg) {
                     int ck_in_pkt = 0, ck_total = 0, ck_dropped = 0;
                     /* the entries sent, as the remote keeps them: one per activity and code */
                     struct { int ci; uint16_t code; } ck_sent[RF_CONFIRM_KEYS_MAX];
-                    for (int ci = 0; ci < nctx; ci++) {
-                        cJSON *aobj = cJSON_GetObjectItemCaseSensitive(map_acts, ctxs[ci]);
-                        /* Check keys defined on aobj plus fallback keys not overridden on aobj */
-                        for (int pass = 0; pass < 2; pass++) {
-                            cJSON *src = (pass == 0) ? aobj : fb;
-                            if (!src || !cJSON_IsObject(src) || (pass == 1 && src == aobj)) continue;
+                    /* The fallback's ("-1") confirm keys go once, in context "-1": the remote applies
+                     * them in any activity with no entry of its own for the code. An activity sends
+                     * only the keys it defines whose confirm differs from the fallback's: a confirm
+                     * the fallback lacks, or RF_CONFIRM_KEY_OFF where it overrides a confirmed key.
+                     * Then each device page ("devices" -> id) as context "d:<id>": the keys the
+                     * remote sends while it browses that device, which no activity entry covers. */
+                    cJSON *map_devs = cJSON_GetObjectItemCaseSensitive(map, "devices");
+                    int ndev_ctx = (map_devs && cJSON_IsObject(map_devs)) ? cJSON_GetArraySize(map_devs) : 0;
+                    cJSON *dev_page = (ndev_ctx > 0) ? map_devs->child : NULL;
+                    for (int ci = 0; ci < nctx + ndev_ctx; ci++) {
+                        char ctx[12];
+                        int fb_ctx; /* sends its confirmed keys only: there is no fallback below it */
+                        cJSON *src;
+                        if (ci < nctx) {
+                            snprintf(ctx, sizeof(ctx), "%s", ctxs[ci]);
+                            fb_ctx = strcmp(ctx, "-1") == 0;
+                            src = fb_ctx ? fb : cJSON_GetObjectItemCaseSensitive(map_acts, ctx);
+                        } else {
+                            src = dev_page;
+                            dev_page = dev_page ? dev_page->next : NULL;
+                            if (!src || !src->string) continue;
+                            snprintf(ctx, sizeof(ctx), "d:%s", src->string);
+                            fb_ctx = 1;
+                        }
+                        if (!src || !cJSON_IsObject(src)) continue;
+                        {
                             cJSON *kitem = NULL;
                             cJSON_ArrayForEach(kitem, src) {
                                 if (!kitem->string || !cJSON_IsObject(kitem)) continue;
                                 if (strcmp(kitem->string, "screen_buttons") == 0 ||
                                     strcmp(kitem->string, "favorites") == 0) continue;
-                                if (pass == 1 && aobj && cJSON_GetObjectItemCaseSensitive(aobj, kitem->string)) continue;
-                                cJSON *jcfm = cJSON_GetObjectItemCaseSensitive(kitem, "confirm");
-                                if (!jcfm || !cJSON_IsTrue(jcfm)) continue;
+                                int want = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(kitem, "confirm"));
+                                uint8_t ck_flags = 0;
+                                if (!fb_ctx) {
+                                    cJSON *fk = (fb && cJSON_IsObject(fb)) ?
+                                        cJSON_GetObjectItemCaseSensitive(fb, kitem->string) : NULL;
+                                    int fb_want = fk && cJSON_IsObject(fk) &&
+                                                  cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(fk, "confirm"));
+                                    if (want == fb_want) continue;
+                                    if (!want) ck_flags = RF_CONFIRM_KEY_OFF;
+                                } else if (!want) {
+                                    continue;
+                                }
                                 uint16_t codes[3];
                                 int ncodes = rf_button_name_codes(kitem->string, codes);
                                 /* a code this activity already has (Back and PrevChannel share 0x0224)
@@ -674,7 +703,8 @@ static void *config_push_once(void *arg) {
                                     ck_sent[ck_total].code = codes[c];
                                     ck_total++;
                                     int off = 1 + ck_in_pkt * 12;
-                                    strncpy((char *)&ckp[off], ctxs[ci], 9);
+                                    strncpy((char *)&ckp[off], ctx, 9);
+                                    ckp[off + 9] = ck_flags;
                                     ckp[off + 10] = (uint8_t)(codes[c] & 0xFF);
                                     ckp[off + 11] = (uint8_t)((codes[c] >> 8) & 0xFF);
                                     ck_in_pkt++;
@@ -692,7 +722,7 @@ static void *config_push_once(void *arg) {
                     }
                     if (ck_dropped)
                         printf("[-] Slot %d: %d confirm key entries left out (the remote keeps %d; one per "
-                               "activity and key code)\n", target_slot, ck_dropped, RF_CONFIRM_KEYS_MAX);
+                               "activity or device and key code)\n", target_slot, ck_dropped, RF_CONFIRM_KEYS_MAX);
                     if (ck_in_pkt > 0) {
                         ckp[0] = (uint8_t)ck_in_pkt;
                         rf_build_frame(&f, target_slot, RF_MSG_CONFIRM_KEY, ++g_tx_seq,

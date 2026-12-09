@@ -341,20 +341,30 @@ the button list; only to remotes that report `RF_CAP_ACT_UI_OPTS`:
 
 #### `RF_MSG_CONFIRM_KEY` (`0x36`)
 Hub -> remote, in the config push after `RF_MSG_ACT_FLAGS`; only to remotes that report
-`RF_CAP_BUTTON_LAYOUT`. One entry per key with `"confirm": true` in the remote map (the
-activity's own keys, and the keys of the fallback entry it does not override), two per frame:
+`RF_CAP_BUTTON_LAYOUT`. Entries for the keys with `"confirm"` in the remote map, two per frame:
+- context `-1`: each key of the fallback entry (`-1`, or `default`) with `"confirm": true`, once.
+  The remote applies these in every activity that has no entry of its own for the code.
+- an activity id: each key the activity defines whose confirm differs from the fallback's: a
+  confirm the fallback lacks, or `RF_CONFIRM_KEY_OFF` for a key it binds without confirm where the
+  fallback asks.
+- `d:<device id>`: each key of the device page (`devices` -> id) with `"confirm": true`. While the
+  remote browses that device (its key presses name the device) only these entries count; keys that
+  switch or stop activities keep the activity's entries.
+
 - `payload[0]`: Entries in this frame (1 or 2)
-- `payload[1 + 12 k .. 10 + 12 k]`: Activity id of entry `k`, NUL-padded
+- `payload[1 + 12 k .. 9 + 12 k]`: Context of entry `k` (above), NUL-padded, at most 9 characters
+- `payload[10 + 12 k]`: Flags: `0x01` `RF_CONFIRM_KEY_OFF` (no confirm in this context)
 - `payload[11 + 12 k .. 12 + 12 k]`: Key code (`RF_MSG_BUTTON_PRESS` code), little endian. A key
   name the Hub gives several codes gets one entry per code: `Back` is `0x0225`, `0x0224` (the
   PrevChannel key) and `0x0046`.
 
 A remote keeps 64 entries (`RF_CONFIRM_KEYS_MAX`); the Hub sends no more and logs how many it
-left out. It sends a code once per activity (`Back` and `PrevChannel` share `0x0224`), and a key's
-codes all or none: past the limit no activity gets only some of `Back`'s three.
+left out. It sends a code once per context (`Back` and `PrevChannel` share `0x0224`), and a key's
+codes all or none: past the limit no context gets only some of `Back`'s three.
 
 The remote asks for a second press within 4 s ("Press again to confirm") before it sends such a
-key, and drops the key-up of the first press. Confirm Switch (`payload[8]` of
+key, and drops the key-up of the first press. `OK` within those 4 s confirms it too: the remote
+sends the pending key, not `OK`'s own action. Confirm Switch (`payload[8]` of
 `RF_MSG_SETTINGS_PUSH`) covers only taps on the activity list.
 
 #### `RF_MSG_NAME_TAIL_CHUNK` (`0x2C`)

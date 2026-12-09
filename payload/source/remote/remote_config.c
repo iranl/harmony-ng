@@ -630,6 +630,7 @@ void save_rf_config(void) {
             cJSON *ck = cJSON_CreateObject();
             cJSON_AddStringToObject(ck, "ctx", g_confirm_keys[i].ctx);
             cJSON_AddNumberToObject(ck, "code", g_confirm_keys[i].code);
+            if (g_confirm_keys[i].off) cJSON_AddBoolToObject(ck, "off", 1);
             cJSON_AddItemToArray(cks, ck);
         }
     }
@@ -844,6 +845,7 @@ void load_rf_config(void) {
             if (jctx && cJSON_IsString(jctx) && jcd && cJSON_IsNumber(jcd) && jcd->valueint > 0) {
                 copy_str(g_confirm_keys[g_confirm_key_count].ctx, sizeof(g_confirm_keys[0].ctx), jctx->valuestring);
                 g_confirm_keys[g_confirm_key_count].code = (uint16_t)jcd->valueint;
+                g_confirm_keys[g_confirm_key_count].off = cJSON_IsTrue(cJSON_GetObjectItem(ck, "off"));
                 g_confirm_key_count++;
             }
         }

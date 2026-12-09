@@ -752,9 +752,23 @@ static bool lookup_device_fallback_cmd_ref(cJSON *map, const char *dev_id, const
     return false;
 }
 
-static bool lookup_device_fallback_cmd(cJSON *map, const char *dev_id, const char *button_name,
-                                       char *out_cmd, size_t out_cmd_len) {
-    return lookup_device_fallback_cmd_ref(map, dev_id, button_name, out_cmd, out_cmd_len, NULL, 0, NULL, 0, NULL, 0);
+/* Whether devices.json has a device with this id. Takes g_rf_devices_lock: callers may hold
+ * g_map_lock (that order only, never the other). */
+static bool device_known(const char *dev_id) {
+    bool found = false;
+    pthread_mutex_lock(&g_rf_devices_lock);
+    cJSON *root = rf_get_devices_cache();
+    cJSON *devs_arr = !root ? NULL : cJSON_IsArray(root) ? root : cJSON_GetObjectItem(root, "devices");
+    cJSON *d = NULL;
+    cJSON_ArrayForEach(d, devs_arr) {
+        cJSON *jid = cJSON_GetObjectItem(d, "id");
+        if (jid && cJSON_IsString(jid) && strcmp(jid->valuestring, dev_id) == 0) {
+            found = true;
+            break;
+        }
+    }
+    pthread_mutex_unlock(&g_rf_devices_lock);
+    return found;
 }
 
 static const char *rf_alias_command(cJSON *cmds, const char *button_name) {
@@ -972,9 +986,13 @@ static void run_remote_button(uint8_t slot, const char *button_name, const char 
         cJSON *nd_src = act_obj ? act_obj : fallback_activity_obj(acts, map);
         cJSON *jnd_dis = nd_src ? cJSON_GetObjectItemCaseSensitive(nd_src, "numpadDisabled") : NULL;
         cJSON *jnd_dev = nd_src ? cJSON_GetObjectItemCaseSensitive(nd_src, "numpadDevice") : NULL;
-        if (!(jnd_dis && cJSON_IsTrue(jnd_dis)) && jnd_dev && cJSON_IsString(jnd_dev) && jnd_dev->valuestring[0]) {
+        /* a number pad device that is gone counts as none: the fallback's Number keys apply */
+        if (!(jnd_dis && cJSON_IsTrue(jnd_dis)) && jnd_dev && cJSON_IsString(jnd_dev) && jnd_dev->valuestring[0] &&
+            device_known(jnd_dev->valuestring)) {
             snprintf(numpad_dev, sizeof(numpad_dev), "%s", jnd_dev->valuestring);
-            lookup_device_fallback_cmd(map, numpad_dev, button_name, cmd_buf, sizeof(cmd_buf));
+            lookup_device_fallback_cmd_ref(map, numpad_dev, button_name, cmd_buf, sizeof(cmd_buf),
+                                           cmd_id_buf, sizeof(cmd_id_buf), tr_buf, sizeof(tr_buf),
+                                           plug_buf, sizeof(plug_buf));
         }
     }
 

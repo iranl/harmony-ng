@@ -3,17 +3,20 @@
  * - 26 devices in one activity: the new remote gets all 26 and the activity's list in two
  *   RF_MSG_ACT_DEVICES_CHUNK frames (22, then the append bit and 4); the older one gets the first
  *   16 devices and one frame of at most 16 indexes, all below 16 (it reads no append bit).
- * - RF_MSG_ACT_FLAGS, RF_MSG_CONFIRM_KEY (a confirm on "Back" covers its three codes), the
- *   favourites (RF_CTYPE_FAVORITE) and the layout byte of RF_MSG_BUTTON_ICON: new remote only.
+ * - RF_MSG_ACT_FLAGS, RF_MSG_CONFIRM_KEY (a confirm on "Back" covers its three codes; a device
+ *   page's confirm as context "d:<id>"), the favourites (RF_CTYPE_FAVORITE) and the layout byte of
+ *   RF_MSG_BUTTON_ICON: new remote only.
  * - SETTINGS_PUSH payload[24] carries RF_SET_UI_OPTS_VALID and the font size.
  * - Devices 1 and 21 have a command and a power-on delay (21 the longest): the new remote gets
  *   both command lists and both Warmup steps; the older one only device 1's commands and no
  *   Warmup step for the activity (all or none: it cannot know whether device 21 is on).
- * A second push: 16 activities, a confirm on Back and VolumeUp in "-1" and on Mute in activities
- *   2 and 3 (70 entries in 17 contexts): the new remote gets 64, each code once per activity
- *   (PrevChannel shares 0x0224 with Back), a key's codes all or none (the cut falls inside the
- *   Back of activity 15: none of its three go, its VolumeUp does). Device 16 (the last an older remote has) as the
- *   only warm-up device of activity 1: the older remote gets that Warmup step.
+ * A second push: 16 activities, a confirm on Back and VolumeUp in "-1" (sent once, in "-1", not
+ *   copied into every activity); activity 1 adds PrevChannel (0x0224, which Back also has) and Mute
+ *   and binds VolumeUp without confirm (RF_CONFIRM_KEY_OFF); activities 2..16 add Mute, Play and
+ *   Pause and bind Back without confirm (three OFF entries). 97 entries wanted: the new remote gets
+ *   64, each code once per context, a key's codes all or none (the cut falls on the Back of
+ *   activity 11: none of its three go). Device 16 (the last an older remote has) as the only
+ *   warm-up device of activity 1: the older remote gets that Warmup step.
  * Same harness as test_rf_push_button_icons.c: the real hub_rf sources, /dev/rfspi a socket pair,
  * a radio thread that ACKs every frame. */
 #undef main
@@ -96,17 +99,22 @@ static const frame_t *nth_type(int slot, uint8_t type, int nth) {
     return NULL;
 }
 
-/* whether a CONFIRM_KEY frame to slot names code in context ctx */
-static int confirm_key_sent(int slot, const char *ctx, uint16_t code) {
+/* the flags byte of the CONFIRM_KEY entry to slot for code in context ctx, -1 when none */
+static int confirm_key_flags(int slot, const char *ctx, uint16_t code) {
     for (int i = 0; i < s_frame_count[slot]; i++) {
         const frame_t *fr = &s_frames[slot][i];
         if (fr->type != RF_MSG_CONFIRM_KEY) continue;
         for (int k = 0; k < fr->p[0] && k < 2; k++) {
             const uint8_t *e = &fr->p[1 + k * 12];
-            if (strncmp((const char *)e, ctx, 10) == 0 && (uint16_t)(e[10] | (e[11] << 8)) == code) return 1;
+            if (strncmp((const char *)e, ctx, 9) == 0 && (uint16_t)(e[10] | (e[11] << 8)) == code) return e[9];
         }
     }
-    return 0;
+    return -1;
+}
+
+/* whether a CONFIRM_KEY frame to slot asks a confirm for code in context ctx */
+static int confirm_key_sent(int slot, const char *ctx, uint16_t code) {
+    return confirm_key_flags(slot, ctx, code) == 0;
 }
 
 static int s_fail;
@@ -134,7 +142,7 @@ int main(void) {
         "\"numpadDisabled\": true, \"favoritesEnabled\": true,"
         "\"screen_buttons\": [{\"label\": \"Careful\", \"deviceId\": \"100\", \"command\": \"PowerToggle\", \"confirm\": true}],"
         "\"favorites\": [{\"label\": \"Fav\", \"deviceId\": \"100\", \"command\": \"PowerToggle\"}]"
-        "}}}";
+        "}}, \"devices\": {\"100\": {\"Play\": {\"deviceId\": \"100\", \"command\": \"Play\", \"confirm\": true}}}}";
     write_file("/data/harmony/remote_slot1_map.json", map);
     write_file("/data/harmony/remote_slot2_map.json", map);
     write_file("/data/harmony/remote_slot1_config.json", "{\"fontSize\": \"large\", \"numpadEnabled\": false}");
@@ -196,6 +204,7 @@ int main(void) {
           "new remote: RF_MSG_ACT_FLAGS with number pad off and favourites on");
     CHECK(confirm_key_sent(1, "1", 0x0225) && confirm_key_sent(1, "1", 0x0224) && confirm_key_sent(1, "1", 0x0046),
           "new remote: a confirm on Back covers 0x0225, 0x0224 (PrevChannel key) and 0x0046");
+    CHECK(confirm_key_sent(1, "d:100", 0x00B0), "new remote: a device page's confirm in context d:100");
     int fav = 0, screen_idx = -1;
     for (int i = 0; i < s_frame_count[1]; i++) {
         const frame_t *fr = &s_frames[1][i];
@@ -244,13 +253,23 @@ int main(void) {
         }
         strcat(acts2, "]}");
         write_file("/data/harmony/config/activities.json", acts2);
-        const char *map2 =
+        char map2[8192] =
             "{\"activities\": {\"-1\": {"
             "\"Back\": {\"deviceId\": \"300\", \"command\": \"Back\", \"confirm\": true},"
             "\"VolumeUp\": {\"deviceId\": \"300\", \"command\": \"VolumeUp\", \"confirm\": true}},"
-            "\"1\": {\"PrevChannel\": {\"deviceId\": \"300\", \"command\": \"PrevChannel\", \"confirm\": true}},"
-            "\"2\": {\"Mute\": {\"deviceId\": \"300\", \"command\": \"Mute\", \"confirm\": true}},"
-            "\"3\": {\"Mute\": {\"deviceId\": \"300\", \"command\": \"Mute\", \"confirm\": true}}}}";
+            "\"1\": {\"PrevChannel\": {\"deviceId\": \"300\", \"command\": \"PrevChannel\", \"confirm\": true},"
+            "\"Mute\": {\"deviceId\": \"300\", \"command\": \"Mute\", \"confirm\": true},"
+            "\"VolumeUp\": {\"deviceId\": \"300\", \"command\": \"VolumeUp\"}}";
+        for (int a = 2; a <= 16; a++) {
+            char one[400];
+            snprintf(one, sizeof(one), ",\"%d\": {"
+                     "\"Mute\": {\"deviceId\": \"300\", \"command\": \"Mute\", \"confirm\": true},"
+                     "\"Play\": {\"deviceId\": \"300\", \"command\": \"Play\", \"confirm\": true},"
+                     "\"Pause\": {\"deviceId\": \"300\", \"command\": \"Pause\", \"confirm\": true},"
+                     "\"Back\": {\"deviceId\": \"300\", \"command\": \"Back\"}}", a);
+            strcat(map2, one);
+        }
+        strcat(map2, "}}");
         write_file("/data/harmony/remote_slot1_map.json", map2);
         write_file("/data/harmony/remote_slot2_map.json", map2);
         g_config_version = 8;
@@ -282,12 +301,21 @@ int main(void) {
         }
         int split = 0;
         for (int a = 0; a <= 17; a++) {
+            if (a == 1) continue; /* its PrevChannel (0x0224 alone) is a key of its own */
             int n = back[a][0] + back[a][1] + back[a][2];
             if (n != 0 && n != 3) split++;
         }
-        CHECK(total == RF_CONFIRM_KEYS_MAX, "confirm keys: 70 wanted, the remote's 64 sent");
-        CHECK(dup == 0, "confirm keys: each code once per activity (PrevChannel and Back share 0x0224)");
-        CHECK(split == 0 && back[1][0] && back[1][1] && back[1][2], "confirm keys: Back's three codes all or none per activity");
+        uint16_t vup = rf_button_name_to_code("VolumeUp");
+        CHECK(total == RF_CONFIRM_KEYS_MAX, "confirm keys: 97 wanted, the remote's 64 sent");
+        CHECK(dup == 0, "confirm keys: each code once per context (PrevChannel and Back share 0x0224)");
+        CHECK(split == 0 && back[0][0] && back[0][1] && back[0][2] && back[10][0] && !back[11][0],
+              "confirm keys: Back's three codes all or none per context, the cut at activity 11");
+        CHECK(confirm_key_sent(1, "-1", vup) && confirm_key_flags(1, "2", vup) < 0 &&
+              confirm_key_flags(1, "3", 0x0225) == RF_CONFIRM_KEY_OFF,
+              "confirm keys: the fallback's once in -1; an activity's override of it as RF_CONFIRM_KEY_OFF");
+        CHECK(confirm_key_sent(1, "1", 0x0224) && confirm_key_flags(1, "1", 0x0225) < 0 &&
+              confirm_key_flags(1, "1", vup) == RF_CONFIRM_KEY_OFF,
+              "confirm keys: activity 1 adds PrevChannel and turns VolumeUp off, Back stays the fallback's");
 
         int warm16 = 0;
         for (int i = 0; i < s_frame_count[2]; i++) {

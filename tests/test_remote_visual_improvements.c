@@ -307,6 +307,42 @@ int main(void) {
     CHECK(g_confirm_key_count == 1 && rf_key_requires_confirm(0x10) && !rf_key_requires_confirm(0x11),
           "RF_MSG_CONFIRM_KEY registers context-scoped key confirm requirement");
 
+    /* The fallback ("-1") covers every activity without an entry of its own for the code;
+     * RF_CONFIRM_KEY_OFF overrides it; a device page ("d:<id>") counts only while the remote
+     * browses that device, and there no activity entry does (except for activity keys) */
+    memset(&ff, 0, sizeof(ff));
+    ff.msg_type = RF_MSG_CONFIRM_KEY;
+    ff.payload[0] = 2;
+    snprintf((char *)&ff.payload[1], 10, "-1");
+    ff.payload[11] = 0x11;
+    snprintf((char *)&ff.payload[13], 10, "1001");
+    ff.payload[22] = RF_CONFIRM_KEY_OFF;
+    ff.payload[23] = 0x12;
+    handle_hub_frame_remote(&ff);
+    memset(&ff, 0, sizeof(ff));
+    ff.msg_type = RF_MSG_CONFIRM_KEY;
+    ff.payload[0] = 2;
+    snprintf((char *)&ff.payload[1], 10, "-1");
+    ff.payload[11] = 0x12;
+    snprintf((char *)&ff.payload[13], 10, "d:7");
+    ff.payload[23] = 0x13;
+    handle_hub_frame_remote(&ff);
+    CHECK(g_confirm_key_count == 5 && rf_key_requires_confirm(0x11) && !rf_key_requires_confirm(0x12),
+          "the fallback's confirm applies in an activity, its RF_CONFIRM_KEY_OFF entry overrides it");
+    snprintf(g_active_activity_id, sizeof(g_active_activity_id), "%s", "2002");
+    CHECK(rf_key_requires_confirm(0x12) && !rf_key_requires_confirm(0x10) && !rf_key_requires_confirm(0x13),
+          "another activity: the fallback's confirm, not 1001's own");
+    snprintf(g_active_activity_id, sizeof(g_active_activity_id), "%s", "1001");
+    ui_view_t saved_view = g_current_view;
+    snprintf(g_rf_devices[0].id, sizeof(g_rf_devices[0].id), "%s", "7");
+    g_browse_dev = 0;
+    g_current_view = VIEW_DEVICE_BROWSER;
+    CHECK(rf_key_requires_confirm(0x13) && !rf_key_requires_confirm(0x10) && !rf_key_requires_confirm(0x11) &&
+          rf_activity_key_requires_confirm(0x10),
+          "browsing device 7: its page's confirm only; activity keys keep the activity's");
+    g_current_view = saved_view;
+    g_browse_dev = -1;
+
     /* 8. The favourites grid during a config sync: kept for a report of its own activity, left
      * for a report of another (its taps would act there); and its place among the home pages,
      * after the number pad (the transition between them slides) */

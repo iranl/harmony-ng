@@ -2,24 +2,46 @@
 """
 POST /api/rf-mapping-copy (docs/API.md): copy one slot's button mappings, its remote settings, or
 both, to another slot.
-- copyMappings (default on) copies the map; to a slot without a screen (targetHasScreen false, or a
-  version file that names a screenless model) the screen-only parts go: screen_buttons, favourites
-  and their switches, the gesture keys, the activity icons and the device pages
+- copyMappings (default on) copies the map; to a slot without a screen (targetHasScreen false, or
+  left out and hub_rf's status gives the slot has_screen false) the screen-only parts go:
+  screen_buttons, favourites and their switches, the gesture keys, the activity icons and the
+  device pages
 - copySettings copies remote_slot<from>_config.json with the target's slot number; a screenless
   target takes no settings: settings alone to it are refused (400), nothing written, no pending push
+- a source without stored settings (an empty slot, a Companion) copies none: copiedSettings false
+  and the target's own settings kept; settings alone from it are a 400
 - nothing selected is a 400
-The daemon runs with --dry-run on a private mock root (port 9248).
+The daemon runs with --dry-run on a private mock root (port 9248); a fake hub_rf status on 9249.
 """
 
+import http.server
 import json
 import os
 import sys
+import threading
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from hub_harness import HubHarness  # noqa: E402
 
 PORT = 9248
+RF_PORT = 9249
 failures = []
+
+
+class FakeRf(http.server.BaseHTTPRequestHandler):
+    """GET /api/rf/status: slot 2 holds a Companion (no screen)"""
+
+    def do_GET(self):
+        body = json.dumps({"ok": True, "slots": [{"slot": 1, "active": True, "has_screen": True},
+                                                 {"slot": 2, "active": True, "has_screen": False}]}).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *args):
+        pass
 
 
 def check(cond, name, detail=""):
@@ -98,6 +120,37 @@ def main():
         check(read(hub, "remote_slot2_config.json") is None and read(hub, "remote_slot2_map.json") is None
               and not os.path.exists(os.path.join(hub.data_dir, "rf_sync_pending.flag")),
               "nothing written, no pending push")
+
+        reset(hub)
+        own = {"brightness": 1, "fontSize": "normal", "slot": 2}
+        with open(os.path.join(hub.data_dir, "remote_slot2_config.json"), "w") as f:
+            json.dump(own, f)
+        st, r = hub.http_post("/api/rf-mapping-copy", {"from": 3, "to": 2, "copyMappings": True,
+                                                       "copySettings": True, "targetHasScreen": True})
+        body = json.loads(r) if isinstance(r, (str, bytes)) else r
+        check(st == 200 and body.get("copiedMappings") and not body.get("copiedSettings"),
+              "from a slot without settings: the map only", str(body))
+        check(read(hub, "remote_slot2_config.json") == own, "the target keeps its own settings, no defaults",
+              str(read(hub, "remote_slot2_config.json")))
+        st, r = hub.http_post("/api/rf-mapping-copy", {"from": 3, "to": 2, "copyMappings": False,
+                                                       "copySettings": True, "targetHasScreen": True})
+        check(st == 400 and read(hub, "remote_slot2_config.json") == own,
+              "settings alone from a slot without any: 400, nothing written", str((st, r)))
+
+    rf = http.server.ThreadingHTTPServer(("127.0.0.1", RF_PORT), FakeRf)
+    rf.daemon_threads = True
+    threading.Thread(target=rf.serve_forever, daemon=True).start()
+    with HubHarness(port=PORT, extra_data_files=files, env={"HARMONY_TEST_RF_PORT": str(RF_PORT)}) as hub:
+        reset(hub)
+        st, r = hub.http_post("/api/rf-mapping-copy", {"from": 1, "to": 2, "copyMappings": True,
+                                                       "copySettings": True})
+        body = json.loads(r) if isinstance(r, (str, bytes)) else r
+        m2 = read(hub, "remote_slot2_map.json")
+        check(st == 200 and body.get("copiedMappings") and not body.get("copiedSettings")
+              and body.get("sanitizedForScreenless") and "devices" not in (m2 or {}),
+              "no targetHasScreen: hub_rf's has_screen false makes slot 2 screenless", str(body))
+        check(read(hub, "remote_slot2_config.json") is None, "no settings written for it")
+    rf.shutdown()
 
     if failures:
         print("[-] test_rf_mapping_copy: %d FAILED" % len(failures))

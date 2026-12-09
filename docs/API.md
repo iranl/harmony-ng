@@ -2663,9 +2663,10 @@ Copies a remote slot's button mappings, its remote settings, or both, to another
 - **Query Parameters**: `from` (source slot, 1 to 6, default 1), `to` (destination slot, 1 to 6, default 2). Both may also be given in a JSON body (`{"from": 1, "to": 2}`), which wins over the query.
 - **Body fields** (optional): `copyMappings` (default true), `copySettings` (default false; the
   settings of `POST /api/rf/remote-config`, `remote_slot<N>_config.json`, stored with the
-  destination's slot number; a source without settings gives the defaults), and
-  `targetHasScreen` (true or false; left out, the destination's version file decides: a
-  Companion or Smart Control, or `has_screen` false, has none).
+  destination's slot number; a source without stored settings, such as an empty slot or a
+  Companion, has none: nothing is copied and `copiedSettings` is false), and
+  `targetHasScreen` (true or false; left out, `hub_rf` decides: a slot whose `GET /api/rf/status`
+  entry has `has_screen` false, a Companion or Smart Control, has none).
 - To a destination without a screen, the mappings lose what only a screen remote uses (each
   activity's `screen_buttons`, `favorites`, `favoritesEnabled`, `favoritesIconOnly`, the gesture
   keys `SwipeUp`..`Tap` and `icon`, and the `devices` pages), and no settings are copied.
@@ -2683,7 +2684,8 @@ Copies a remote slot's button mappings, its remote settings, or both, to another
   ```
   `sanitizedForScreenless`: the screen-only parts were removed from the copied mappings.
 - **Response `400`**: nothing selected (`copyMappings` and `copySettings` both false), or only the
-  settings to a destination without a screen. Nothing is written.
+  settings to a destination without a screen or from a source without stored settings. Nothing is
+  written.
 - **Response `500`**: the destination file could not be written.
 
 #### `POST /api/ui-remote-layout`
