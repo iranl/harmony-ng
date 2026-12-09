@@ -457,6 +457,118 @@ class RollbackOnStock(unittest.TestCase):
         self.assertFalse(rrk.is_stock_kernel(uimage("Linux-2.6.37-ge384483")[:100]))
 
 
+def remote_bundle(platform: str | None = None, skip: str = "") -> bytes:
+    """A remote release bundle (.tar.gz bytes) with bin/ as release.yml packs it."""
+    import io
+    import tarfile
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w:gz") as tar:
+        files = {f"./bin/{n}": b"\x7fELF" + n.encode() for n in rrk.RUNTIME_FILES + ("dropbear",) if n != skip}
+        files["./init.sh"] = b"#!/bin/sh\n"
+        if platform:
+            files["./bin/platform"] = platform.encode() + b"\n"
+        for name, data in files.items():
+            info = tarfile.TarInfo(name)
+            info.size = len(data)
+            tar.addfile(info, io.BytesIO(data))
+    return buf.getvalue()
+
+
+class RollbackRemote(FakeRemote):
+    """A remote on 6.18 that comes back on the stock kernel after the restart."""
+
+    def run(self, cmd: str, check: bool = True, timeout: int = 600) -> str:
+        if cmd == "printf 'v4\\n' > /data/platform":
+            self.log.append(cmd)
+            self.files["/data/platform"] = b"v4\n"
+            return ""
+        if "reboot" in cmd:
+            self.release = "2.6.37-ge384483"
+        return super().run(cmd, check, timeout)
+
+
+class RollbackRuntime(unittest.TestCase):
+    """A remote on v4-time64 programs gets the v4 ones back before its kernel is written."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.d = pathlib.Path(self.tmp.name)
+        (self.d / "bk").mkdir()
+        (self.d / "bk" / "ubi0_0-kernel.img").write_bytes(uimage("Linux-2.6.37-ge384483", pad=10))
+
+    def rollback(self, platform: bytes | None, *args: str) -> RollbackRemote:
+        files = {"/data/remote_ui": b"t64-ui", "/data/busybox": b"t64-bb"}
+        if platform is not None:
+            files["/data/platform"] = platform
+        r = RollbackRemote(files, release="6.18.65-harmony")
+        argv = ["rollback_remote_kernel6.py", "--backup", str(self.d / "bk"), "--yes", *args]
+        with mock.patch.object(sys, "argv", argv), mock.patch.object(rrk, "Remote", return_value=r), \
+                mock.patch.object(rrk, "find_key", return_value=None), \
+                mock.patch.object(rrk.ssh_hostkeys, "require_known_hosts"), \
+                mock.patch.object(rrk.time, "sleep"):
+            try:
+                rrk.main()
+            finally:
+                self.log = r.log
+        return r
+
+    def test_time64_remote_gets_the_bundles_v4_programs_first(self):
+        (self.d / "b.tar.gz").write_bytes(remote_bundle())   # a 4.0.x bundle: no bin/platform
+        r = self.rollback(b"v4-time64\n", "--runtime", str(self.d / "b.tar.gz"))
+        for n in rrk.RUNTIME_FILES:
+            self.assertEqual(r.files[f"/data/{n}"], b"\x7fELF" + n.encode())
+        self.assertEqual(r.files["/data/platform"], b"v4\n")
+        self.assertNotIn("/data/dropbear", r.files)
+        first_write = next(i for i, c in enumerate(self.log) if "ubiupdatevol" in c)
+        self.assertGreater(first_write, self.log.index("printf 'v4\\n' > /data/platform"))
+
+    def test_folder_bundle_with_v4_platform(self):
+        (self.d / "f" / "bin").mkdir(parents=True)
+        for n in rrk.RUNTIME_FILES:
+            (self.d / "f" / "bin" / n).write_bytes(b"\x7fELF" + n.encode())
+        (self.d / "f" / "bin" / "platform").write_text("v4\n")
+        self.assertEqual(set(rrk.runtime_files(self.d / "f", "f")), set(rrk.RUNTIME_FILES))
+
+    def test_unusable_bundles_change_nothing(self):
+        for bundle, why in ((remote_bundle("v4-time64"), "v4-time64 build"),
+                            (remote_bundle(skip="remote_sync"), "no bin/remote_sync"),
+                            (b"not a tar", "no remote release bundle")):
+            (self.d / "b.tar.gz").write_bytes(bundle)
+            with self.assertRaises(SystemExit) as cm:
+                self.rollback(b"v4-time64\n", "--runtime", str(self.d / "b.tar.gz"))
+            self.assertIn(why, str(cm.exception.code))
+            self.assertIn("Nothing was changed", str(cm.exception.code))
+            self.assertFalse([c for c in self.log if "ubiupdatevol" in c or "mv -f" in c])
+
+    def test_v4_remote_downloads_nothing(self):
+        for platform in (b"v4\n", None):
+            with mock.patch.object(rrk, "download", side_effect=AssertionError("downloaded")):
+                r = self.rollback(platform)
+            self.assertEqual(r.files["/data/remote_ui"], b"t64-ui")
+
+    def test_default_is_the_newest_v4_release_checked_by_its_sums(self):
+        import hashlib as h
+        data = remote_bundle()
+        good = f"{h.sha256(data).hexdigest()}  harmony-remote-v4.0.1.tar.gz\n"
+        for sums, ok in ((good, True), ("0" * 64 + "  harmony-remote-v4.0.1.tar.gz\n", False)):
+            pages = {rrk.V4_VERSION_URL: b"4.0.1\n",
+                     f"{rrk.RELEASES}/v4.0.1/harmony-remote-v4.0.1.tar.gz": data,
+                     f"{rrk.RELEASES}/v4.0.1/sha256sums.txt": sums.encode()}
+            with mock.patch.object(rrk, "download", side_effect=pages.__getitem__):
+                if ok:
+                    r = self.rollback(b"v4-time64\n")
+                    self.assertEqual(r.files["/data/platform"], b"v4\n")
+                else:
+                    with self.assertRaises(SystemExit) as cm:
+                        self.rollback(b"v4-time64\n")
+                    self.assertIn("sha256sums.txt", str(cm.exception.code))
+        with mock.patch.object(rrk, "download", return_value=b"1.14.0\n"):
+            with self.assertRaises(SystemExit) as cm:
+                self.rollback(b"v4-time64\n")
+            self.assertIn("--runtime", str(cm.exception.code))
+
+
 INIT = pathlib.Path(__file__).resolve().parent.parent / "build" / "kernel6_remote" / "init"
 SH = shutil.which("sh")
 

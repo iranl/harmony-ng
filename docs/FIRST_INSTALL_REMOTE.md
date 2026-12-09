@@ -288,6 +288,12 @@ python tools/rollback_remote_kernel6.py --kernel2
 
 Add `--remove-files` to delete `kernel6/` from the data volume once the stock system is back.
 
+A remote on the `v4-time64` Harmony-NG programs (64-bit time, which the stock kernel cannot run)
+first gets the v4 programs back (`remote_ui`, `remote_sync`, `busybox`), so it keeps Harmony-NG and
+SSH on the stock kernel. The tool downloads the remote bundle of the newest v4 release and checks
+it against the release's `sha256sums.txt`. Without internet, pass a v4 remote bundle:
+`--runtime harmony-remote-v4.x.y.tar.gz` (or its unpacked folder).
+
 ---
 
 
