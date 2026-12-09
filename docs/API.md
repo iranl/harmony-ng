@@ -781,7 +781,9 @@ restart after one. The same as the command-channel action `update_channel` (10.6
 unchanged (`.github/workflows/release-promote.yml`: branch `ota4` with the `VERSION_V4` pointer on
 `ota` for a v4 release, `ota` for a v3 one), unless the stable branch holds the same or
 a newer release. Back on stable after installing a newer pre-release, the Hub stays on it (nothing older
-is offered) until a full release passes it.
+is offered) until a full release passes it. The 64-bit time platform has branches of its own
+(`ota4-time64`, `ota-beta-time64`): a Hub on that platform reads `ota4` and `ota-beta` as those, and
+a v4 Hub moves to them once, by the crossing (2.5).
 
 ### 2.3 Apply Update
 #### `POST /api/update-apply`
@@ -792,6 +794,10 @@ Executes `/data/harmony/update.sh` in the background and restarts services.
   `update-check`. `repo` chooses the server the new firmware is downloaded from, so like every
   route that changes the Hub this one is for admins once authentication is on (11.5). With
   authentication off (the default after install) any client on the LAN may call it.
+- **Platform**: the signed manifest's `"platform"` (none: `v4`) must be the one of the Hub's root
+  file system (`/rom/etc/harmony/platform`, none: `v4`). The one exception is the crossing from `v4`
+  to `v4-time64` (2.5): a Hub package that also carries the Linux 6.18 kernel and root file system.
+  Anything else is refused with nothing changed.
 - **Signed releases only**: the update source (the official `ota4` branch, or `repo`) must publish `manifest.json` and `manifest.json.sig`, the Ed25519 signature of the manifest by a release key built into the Hub firmware (`payload/source/ota_keys.h`). `update.sh` checks the signature with `hub_util ota-verify`, takes the version from the signed manifest, and installs a file only when its SHA-256 matches the manifest. Without a valid signature nothing is changed, whatever server `repo` names. Downloads use `hub_fetch`, which checks the server certificate against the CA bundle (`/data/harmony/cacert.pem`); a Hub without `hub_fetch` (the first update from an older release) or without the bundle falls back to BusyBox `wget`, which checks no certificate. The signature check does not depend on TLS either way. When the certificate check fails, a file the signature covers (the manifest, its signature, the package and the files checked against the manifest) is fetched again without it and without the token of a private source, and the signature decides; the version check (`VERSION` files, the GitHub release list) is not fetched that way, since nothing signs it, and fails instead.
 - **Services restart, no reboot**: once every file is installed, `update.sh` restarts the Hub services with `init.sh restart`, as `build/deploy_hub.py` does by default. An update has no kernel modules. The restart starts the network monitor again from the new `network_monitor.sh`, and leaves Wi-Fi, DHCP and the USB port as they are. Waiting for the next boot: a new `rcS.local`, the running SSH server (it keeps its old binary), the network boot itself (`network_manager.sh boot`: the USB port probe, the USB port mode chosen at boot, the start of Ethernet over USB). `update.sh` removes what a reboot used to clear and the new daemon would reuse: the icons extracted from the old `icons.tar.gz` (`/tmp/www/assets/icons`) and a remote image kept for a resume (`/tmp/remote_ui.ota.gz`, `/tmp/remote_manifest.json*`). Without an executable `init.sh` it reboots the Hub (`safe_reboot.sh`) instead.
 - **Not during an activity switch**: the update ends with a services restart, which must not cut an activity switch in the middle. While a switch runs, a request is queued behind it, or the steps after the switch point are still being sent, the request is refused with **`409 Conflict`** and starts nothing:
@@ -829,7 +835,8 @@ Untested builds a maintainer publishes for testing (`docs/DEV_BUILDS.md`): the n
 - **Signature**: a development build is signed with a development key (`OTA_DEV_PUBKEYS` in
   `payload/source/ota_keys.h`, never a release key). The Hub accepts it only on the channel its
   signed manifest names (`"dev": {"channel": "pr:317", ...}`, compared byte for byte) and only for
-  its own system (`"platform": "v4"`). A release-signed manifest installs on every channel. A
+  its own system (`"platform": "v4"`), or for the crossing to `v4-time64` with its system images
+  (2.5). A release-signed manifest installs on every channel. A
   firmware with no development key refuses every development build, and the routes refuse the
   development channels (`400`). The same decision covers the remote image (`hub_rf`).
 - **Versions**: `x.y.z.N`: `x.y.z` is the release `main` was at when the build was made, `N` the
@@ -869,6 +876,69 @@ The published development builds for this Hub's system (admin; `403` while authe
   64 entries. `502` when the list cannot be fetched or is not valid.
 
 ---
+
+### 2.5 The 64-bit time platform (v4-time64) and the crossing
+From 4.1.0 Harmony-NG is built with uClibc-ng 1.0.59 and a 64-bit `time_t` (platform
+`v4-time64`), the 4.0 releases with uClibc-ng 1.0.24 (platform `v4`). The two are not compatible
+(an ABI break): a program of one does not run on the other's C library, which is in the root file
+system. So programs, root file system and remote image change together, once, by the crossing.
+- **Platform marks**: `/rom/etc/harmony/platform`, in the root file system image (none: `v4`), is
+  the platform of the running system; `/data/harmony/platform` the one of the programs in
+  `/data/harmony` (written by every update and by `deploy_hub.py`; none: `v4`). When they differ,
+  `init.sh` starts no Harmony-NG service: its log (`/tmp/harmony-init.log`) and the kernel log
+  (`dmesg`) say "no Hub service started" with both platforms, and the network and SSH stay up. Way out: run the update again over SSH
+  (`sh /data/harmony/update.sh apply`; the `hub_util` of the transition release checks signatures
+  on both C libraries), or deploy a build of the root file system's platform (`deploy_hub.py`
+  refuses a build of another platform and says so).
+- **Branches**: the `v4-time64` releases are on `ota4-time64` and `ota-beta-time64`. The v4
+  branches `ota4` and `ota-beta` name the newest release there in `VERSION_TIME64`. A 4.0.0 Hub
+  never reads it (its `hub_util` would refuse such a release anyway).
+- **Who crosses**: a Hub with the transition release (a 4.0 release, still `v4`) on the stable or
+  beta channel, on the Linux 6.18 system with one data partition, that runs the newest release of
+  its v4 branch. Its update check follows `VERSION_TIME64` when that is newer (on beta the newer of
+  both branches' pointers). A Hub on an older v4 release installs the newest v4 release first, so
+  a fix of the crossing code reaches every Hub before it crosses. Development channels and other
+  sources never cross by themselves.
+- **The crossing** (`update.sh apply`): the signed manifest must be `"platform": "v4-time64"` and
+  list `hub_ota.tar.gz`, `kernel6/harmony-hub-flash.uImage` and `kernel6/harmony-hub-rootfs.sqfs`
+  (`hub_util ota-verify`). The scripts, the CA bundle, the web UI and the icons are installed as
+  usual; the programs and libraries go to `/cache/kernel6/stage` instead, its `platform` mark
+  written last. The stage takes its place before the root file system image (a pending crossing's
+  stage is set aside as `stage.old` until the new one is in place), so a cut never leaves a
+  `v4-time64` root without its programs; a stage replacing a pending one keeps that one's record of
+  the version that runs. The
+  old `hub_util` writes the kernel; at the next boot the kernel writes the new root file system,
+  and its `rc.sh` moves the staged programs into `/data/harmony` and writes
+  `/data/harmony/platform`. The flash holds the programs twice until then: about 0.75 MB more room
+  than an update of the same platform.
+- **When it fails**: a failed kernel write, a kill or a package that cannot be installed drops the
+  stage (a stage beside a still pending root stays with it); the old programs stay, with the new scripts and web UI (so every later release's scripts
+  and web UI must work with the transition release's programs). A root file system that does not
+  boot (`rootfs.sqfs.failed`) leaves the old one: its `rc.sh` drops the stage and puts back the
+  old version (`VERSION`, `remote_ui.version`, `/etc/harmony_version`, `installed_build`), so the
+  update is offered again. A failed update that drops a pending crossing (a newer crossing whose
+  stage, root rename or kernel write fails, or that is killed in the kernel write) puts back the
+  same record, from that crossing's stage. An update of the running platform over a pending
+  crossing must carry the system image (otherwise it is refused: restart the Hub first), and marks
+  that stage `superseded` right before it installs its programs in place: neither `update.sh`
+  (`stage_drop`, and `platform_guard` for the next crossing) nor `rc.sh` uses the old record
+  then. A failed apply leaves a stage of the running root's own platform alone (one its first
+  boot could not install whole: `rc.sh` finishes it). Every update with a system image writes the
+  retry mark (`kernel_retry`) of its version right before its first program is installed (the
+  package and the modular fallback alike), unless an earlier run left the kernel partition
+  incomplete, so a cut or a failed install before the kernel is written leaves that version
+  offered again. An update that ends "nothing was changed" writes neither the mark nor
+  `superseded`. A `stage.old` left by an `update.sh` stopped as a whole is put back at the start of the
+  next apply. A rescue boot (data on a missing USB stick) leaves the stage for the boot with the
+  stick.
+- **The platform mark in the package**: `hub_ota.tar.gz` carries `scripts/platform` (the
+  manifest's platform). The `update.sh` of 4.0.x installs every file of `scripts/` into
+  `/data/harmony`, so it replaces a `v4-time64` mark that a Hub kept after it went back from
+  `v4-time64` with a 4.0.x bundle (the transition release's `init.sh` would start no service
+  otherwise). The transition release's `update.sh` skips that file and writes the mark itself.
+- **Remotes**: a `v4-time64` remote image needs the remote's Linux 6.18 system. The remote reports
+  it in its version report (`RF_CAP_TIME64_KERNEL`, from the running kernel, docs/HARMONY_RF_PROTOCOL.md).
+  The transition release's `hub_rf` never sends a `v4-time64` image.
 
 ## 3. Inventory & Device Management
 
@@ -973,7 +1043,7 @@ an IR device (its `port` 1 to 7, else all blasters; `repeats`, 3 when missing), 
 the plugin (docs/PLUGINS.md). An invalid `irKeyCode` or `irWhen` is left out. In a `commands` list,
 each of the two keys a command leaves out keeps the value the device's command of that name had
 (so a save that changes only `irKeyCode` keeps `irWhen`), `null` or `""` removes it, and a command the device did not have gets those of the plugin manifest's
-`default_commands` entry of the same name. A command with an `irKeyCode` keeps `port` and
+`default_commands` or `optional_commands` entry of the same name. A command with an `irKeyCode` keeps `port` and
 `repeats`; other plugin commands store neither.
 
 `type` `HTTP` or `TCP` makes the device an HTTP or TCP device (3.9). Its fields: `netHost` (host
@@ -1153,7 +1223,7 @@ Adds or updates a single command for a device.
     the same way.
   - `irKeyCode` and `irWhen` (plugin devices only, 3.4): the infrared alternative of the command.
     A string sets one (an invalid one is left out), `null` or `""` removes it, left out the stored
-    one is kept; a new command without them gets those of the plugin manifest's `default_commands`
+    one is kept; a new command without them gets those of the plugin manifest's `default_commands` or `optional_commands`
     entry of the same name. A plugin command with an `irKeyCode` stores `port` and `repeats` like
     an IR command; other plugin commands store neither. 3.6 treats both fields the same way.
 - **Response `200 OK`**: `{"ok": true, "commandId": "c_..."}`; `{"ok": false}` (also `200`) when the device does not
@@ -1724,7 +1794,7 @@ command of an HTTP or TCP device that finds their send queue full `503` `"send q
   `400` for any other range. In `POST /api/device-save`, a command without a `range` key keeps
   the range the device's command of that name had, `null` or `[]` removes it (a removed range
   stays removed), and a command the device did not have gets the one of the plugin manifest's
-  `default_commands` entry of the same name.
+  `default_commands` or `optional_commands` entry of the same name.
 - **Lists, repeats, delays and holds are not taken by this route.** `num_repeats`, `delay_secs`
   and `hold_secs` are ignored here. They work with the `send_command` action of the WebSocket
   (10.3) and MQTT (8.1), which takes this form:

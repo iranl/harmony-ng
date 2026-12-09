@@ -284,9 +284,25 @@ if [ -n "$_sshd_bin" ] && [ -x "$_sshd_bin" ]; then
   fi
 fi
 
+# 4b. Platform check: the programs in /data/harmony (/data/harmony/platform, written by the
+# update, the deploy and the crossing's first boot) must be built for the running root file
+# system's C library (/rom/etc/harmony/platform, in the squashfs). "v4-time64" (uClibc-ng 1.0.59,
+# 64-bit time_t) and "v4" (1.0.24) are an ABI break both ways: a program of one on the other's
+# libc.so.0 reads garbage times and oversized structs. None: v4 (from before the markers). On a
+# mismatch no daemon starts; the network (network_manager.sh falls back to the root file system's
+# hub_util) and SSH (the root file system's server) stay, for a deploy or an update.
+PLATFORM_MISMATCH=""
+_pf_rom=$(tr -d '\r\n ' 2>/dev/null < /rom/etc/harmony/platform)
+_pf_data=$(tr -d '\r\n ' 2>/dev/null < /data/harmony/platform)
+[ "${_pf_rom:-v4}" = "${_pf_data:-v4}" ] || PLATFORM_MISMATCH="${_pf_data:-v4} on ${_pf_rom:-v4}"
+if [ -n "$PLATFORM_MISMATCH" ]; then
+  echo "$(date) The programs in /data/harmony are for platform ${_pf_data:-v4} but the root file system is ${_pf_rom:-v4}: no Hub service is started. Deploy the matching release (build/deploy_hub.py) or run the update again." >> "$LOG"
+  echo "init.sh: Hub programs for ${_pf_data:-v4} on a ${_pf_rom:-v4} root file system: no Hub service started" > /dev/kmsg 2>/dev/null || true
+fi
+
 # 5. Network Time Sync (SNTP)
 _sntp_bin=""
-[ -x /data/harmony/bin/hub_sntp ] && _sntp_bin=/data/harmony/bin/hub_sntp
+[ -z "$PLATFORM_MISMATCH" ] && [ -x /data/harmony/bin/hub_sntp ] && _sntp_bin=/data/harmony/bin/hub_sntp
 if [ -n "$_sntp_bin" ]; then
   (
     # no attempt before the network has a default route (each one would log a failure)
@@ -345,6 +361,9 @@ if [ -n "$_net_mgr" ]; then
     fi
   fi
 fi
+
+# Programs of another platform (4b): none of them is started
+[ -n "$PLATFORM_MISMATCH" ] && exit 0
 
 # 6. Unified Hub Daemon and Services Supervisor (hub_usbwifi, hub_daemon, hub_btstack, hub_rf, cap_log)
 # Consolidates all daemons into 1 supervisor loop saving ~1.2 MB RAM compared to 5 subshells.

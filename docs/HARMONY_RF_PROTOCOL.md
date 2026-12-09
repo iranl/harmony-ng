@@ -289,6 +289,11 @@ The remote sets no ACK request flag on `RF_MSG_BATTERY_STATUS`, `RF_MSG_REMOTE_C
     `RF_ATYPE_SLEEP_MENU` in `RF_MSG_BUTTON_LIST_CHUNK` (`payload[24]` `0x05`) and
     `RF_MSG_SLEEP_STATUS`
   - `0x02` (`RF_CAP_GESTURES`, `0x0200`): has the gesture screen and sends its keys (`RF_MSG_BUTTON_PRESS`, `0x0FF6`..`0x0FFA`). No push depends on it, though as any change of `caps` it raises the config version once when a remote first reports it (one push): the Hub keeps it (in `caps` of the version file) and shows it as `gestures` in `GET /api/rf/status`, where the web UI reads it to offer the gesture keys of a slot.
+  - `0x10` (`RF_CAP_TIME64_KERNEL`, `0x1000`; `0x0400` and `0x0800` are taken by #421's `RF_CAP_BUTTON_LAYOUT` and `RF_CAP_ACT_UI_OPTS`): the remote's running kernel has the 64-bit time
+    system calls (release 5 or newer: the remote's Linux 6.18 system), so it can run a
+    `v4-time64` `remote_ui` (docs/API.md 2.5). Taken from `uname` at each report, not from the
+    build: a remote back on the stock 2.6.37 kernel never claims it. A Hub of platform
+    `v4-time64` sends its remote image over RF only to a remote that reports it.
 
   The Hub stores both bytes as one 16-bit `caps`.
 

@@ -11,6 +11,8 @@ and promotes a pre-release's staging to the stable channel with the signed manif
 
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import os
 import pathlib
@@ -301,6 +303,17 @@ pick_official_branch
 
 
 class PublishOta(unittest.TestCase):
+    def test_package_carries_the_platform_mark(self):
+        """hub_ota.tar.gz has scripts/platform, the manifest's platform: every update.sh installs
+        scripts/ into /data/harmony, so the 4.0.x one replaces a mark a Hub kept from v4-time64"""
+        with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()):
+            out = pathlib.Path(tmp)
+            publish_ota.package_ota(out, "4.0.1")
+            with tarfile.open(out / "hub_ota.tar.gz") as tar:
+                mark = tar.extractfile("scripts/platform").read().decode()
+            self.assertEqual(mark, publish_ota.PKG_PLATFORM + "\n")
+            self.assertEqual(json.loads((out / "manifest.json").read_text())["platform"], publish_ota.PKG_PLATFORM)
+
     def test_release_info_and_promotion(self):
         with tempfile.TemporaryDirectory() as tmp:
             t = pathlib.Path(tmp)
@@ -531,6 +544,33 @@ class PublishOta(unittest.TestCase):
                 self.assertEqual(show("ota:VERSION_V4"), "4.1.0")
                 promote(t / "ota-staging-v4.2.0.tar.gz")
                 self.assertEqual(show("ota:VERSION_V4"), "4.2.0", "re-run: pointer written")
+            finally:
+                os.environ.clear()
+                os.environ.update(old)
+
+    def test_v4_push_keeps_the_time64_pointer(self):
+        # a v4-time64 release writes VERSION_TIME64 onto ota4 (update.sh follow_time64 reads it):
+        # the force push of a later v4 release must keep it, or v4 Hubs stop crossing
+        with tempfile.TemporaryDirectory() as tmp:
+            t = pathlib.Path(tmp)
+            (t / "gitconfig").write_text("[user]\n\tname = t\n\temail = t@t\n")
+            env = {"GIT_CONFIG_GLOBAL": str(t / "gitconfig"), "GIT_CONFIG_NOSYSTEM": "1"}
+            old = dict(os.environ)
+            os.environ.update(env)
+            try:
+                bare = t / "remote.git"
+                subprocess.run(["git", "init", "-q", "--bare", str(bare)], check=True)
+                for version, extra in (("4.0.1", {"VERSION_TIME64": "4.1.0\n"}), ("4.0.2", {})):
+                    st = t / f"st-{version}"
+                    st.mkdir()
+                    (st / "VERSION").write_text(version + "\n")
+                    for name, text in extra.items():
+                        (st / name).write_text(text)
+                    publish_ota.push_to_ota_branch(st, version, remote_url=str(bare), branch="ota4")
+                show = subprocess.run(["git", "--git-dir", str(bare), "show", "ota4:VERSION_TIME64"],
+                                      capture_output=True, text=True).stdout.strip()
+                self.assertEqual(publish_ota.branch_version(str(bare), "ota4"), "4.0.2")
+                self.assertEqual(show, "4.1.0")
             finally:
                 os.environ.clear()
                 os.environ.update(old)
