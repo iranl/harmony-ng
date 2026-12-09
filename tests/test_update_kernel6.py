@@ -727,7 +727,7 @@ class InstallRoomKb(unittest.TestCase):
         self.assertEqual(self.run_fn(), 114)
 
     def test_f_compressible_file_counts_its_size_on_flash(self):
-        """JFFS2 compresses: a program that gzip shrinks counts gzip size and a half plus 128
+        """JFFS2 compresses: a program that gzip shrinks counts gzip size and a quarter plus 128
         bytes (flash_bytes), not its raw size. 400 KB of one byte: under 1 KB, so 0 + 64."""
         p = self.root / "pkg/bin/hub_daemon"
         p.parent.mkdir(parents=True, exist_ok=True)

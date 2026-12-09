@@ -504,13 +504,13 @@ www_room_bytes() {
 }
 
 # flash_bytes FILE: what FILE takes on JFFS2, which compresses each 4 KB block with zlib: its
-# gzip size and a half (the 4 KB blocks compress worse than the whole file: up to 1.46 times as
-# large for the package's programs and scripts), plus 128 bytes of node headers, at most its size
-# (a file that does not compress, such as the icon archive). Its size when gzip fails.
+# gzip size and a quarter (the 4 KB blocks compress worse than the whole file: measured on a Hub,
+# the programs took 1.0 to 1.21 times their gzip size), plus 128 bytes of node headers, at most
+# its size (a file that does not compress, such as the icon archive). Its size when gzip fails.
 flash_bytes() {
   _fb_raw=$(wc -c < "$1")
   _fb_gz=$(gzip -c "$1" 2>/dev/null | wc -c)
-  _fb_est=$((_fb_gz + _fb_gz / 2 + 128))
+  _fb_est=$((_fb_gz + _fb_gz / 4 + 128))
   if [ "${_fb_gz:-0}" -gt 0 ] && [ "$_fb_est" -lt "$_fb_raw" ]; then echo "$_fb_est"; else echo "$_fb_raw"; fi
 }
 
