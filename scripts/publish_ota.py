@@ -465,8 +465,10 @@ def sign_manifest(output_dir: Path, require: bool) -> bool:
     return True
 
 # Files that other steps keep on a branch and that the single commit pushed below would drop: the
-# v4 pointer that the v4 release writes onto the v3 branch (VERSION_V4, v4/VERSION).
-CARRIED_FILES = ("VERSION_V4", "v4")
+# v4 pointer that the v4 release writes onto the v3 branch (VERSION_V4, v4/VERSION), and the
+# time64 pointer that a v4-time64 release writes onto its v4 branch (VERSION_TIME64, read by
+# update.sh follow_time64): a later v4 release keeps the crossing offered.
+CARRIED_FILES = ("VERSION_V4", "v4", "VERSION_TIME64")
 
 
 def carry_branch_files(work: Path, remote_url: str, branch: str, staging_dir: Path) -> list:
