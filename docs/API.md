@@ -4658,7 +4658,9 @@ platforms or service names.
 - `since`: when `available`, `power` or `input` last changed (Hub clock, seconds; null while the
   clock is not set, that is before 2024-01-01). `age`: seconds since the source last gave a value
   (a probe, a link event, an accepted report); null before the first one. The Hub measures both
-  on its monotonic clock, so setting the clock does not change them.
+  on its monotonic clock: `since` is the same at every read until the entry changes, and moves
+  only when the Hub clock steps by more than a second. It goes from null to a number when the
+  clock is set; that alone sends no event.
 - Display fields are present for `ha` and `plugin` sources only, always all five (null when the
   reporter did not send them).
 

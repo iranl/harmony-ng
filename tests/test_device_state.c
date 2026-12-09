@@ -76,7 +76,7 @@ static ds_entry_t *ent(const char *id) { return find_entry(id); }
 /* The next event's payload as text ("" when none is due), and the entry of id in it */
 static char s_ev[8192];
 static const char *take(long long now, time_t wall) {
-    cJSON *p = ds_take_event_locked(now, wall);
+    cJSON *p = ds_take_event_locked(now, (long long)wall * 1000);
     s_ev[0] = '\0';
     if (p) {
         char *t = cJSON_PrintUnformatted(p);
@@ -88,7 +88,7 @@ static const char *take(long long now, time_t wall) {
 }
 
 static cJSON *one(const char *id, long long now, time_t wall) {
-    cJSON *arr = ds_entries_locked(id, now, wall);
+    cJSON *arr = ds_entries_locked(id, now, (long long)wall * 1000);
     cJSON *o = cJSON_DetachItemFromArray(arr, 0);
     cJSON_Delete(arr);
     return o;
@@ -364,9 +364,26 @@ static void test_entries_and_events(void) {
           cJSON_GetNumberValue(cJSON_GetObjectItem(o, "since")) == WALL - 9,
           "age counts from the last probe, since from the last change");
     cJSON_Delete(o);
-    cJSON *arr = ds_entries_locked("nope", 310000, WALL);
+    cJSON *arr = ds_entries_locked("nope", 310000, WALL * 1000LL);
     CHECK(cJSON_GetArraySize(arr) == 0, "a device without an entry: an empty list");
     cJSON_Delete(arr);
+    /* the same since at every read of an unchanged entry, whatever part of a second each clock is in
+     * (review finding 2); a clock step of more than a second moves it */
+    long long since0 = 0;
+    int same = 1;
+    for (int k = 0; k < 12; k++) {
+        long long mono = 310000 + k * 250 + (k % 3) * 37;
+        cJSON *a2 = ds_entries_locked("3", mono, WALL * 1000LL + 123 + (mono - 310000));
+        long long sv = (long long)cJSON_GetNumberValue(cJSON_GetObjectItem(cJSON_GetArrayItem(a2, 0), "since"));
+        if (!since0) since0 = sv;
+        same &= sv == since0;
+        cJSON_Delete(a2);
+    }
+    CHECK(same, "since is the same at 12 reads of an unchanged entry (%lld)", since0);
+    cJSON *a3 = ds_entries_locked("3", 313000, (WALL + 3600) * 1000LL);
+    CHECK((long long)cJSON_GetNumberValue(cJSON_GetObjectItem(cJSON_GetArrayItem(a3, 0), "since")) > since0 + 3000,
+          "a clock step moves it");
+    cJSON_Delete(a3);
 }
 
 static void test_save_checks(void) {

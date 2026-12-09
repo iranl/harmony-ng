@@ -56,6 +56,7 @@ typedef struct {
     int available;
     int power;                /* DS_P_* */
     long long since_ms;       /* monotonic time of the last change of available, power or input */
+    long long since_wall;     /* since in Hub clock seconds as last given; 0: not yet (13.5) */
     long long value_ms;       /* monotonic time the source last gave a value; 0: never (age null) */
     long long last_emit_ms;   /* last device_state event with this entry; 0: never */
     int dirty;                /* changed since that event */
@@ -101,6 +102,13 @@ static long long mono_ms(void) {
     return (long long)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
 }
 
+/* The Hub clock in milliseconds (64-bit: no cut at 2038 with a 32-bit long) */
+static long long wall_now_ms(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_REALTIME, &ts);
+    return (long long)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+}
+
 static void log_later(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 static void log_later(const char *fmt, ...) {
     if (g_loglen >= sizeof(g_logbuf) - 2) return;
@@ -141,6 +149,7 @@ static void ds_set(ds_entry_t *e, int available, int power, long long now) {
     e->available = available;
     e->power = power;
     e->since_ms = now;
+    e->since_wall = 0;
     e->dirty = 1;
 }
 
@@ -394,7 +403,7 @@ static void ds_resolve_result_locked(unsigned gen, int rc, uint32_t addr, long l
 }
 
 /* One entry as GET /api/device-state lists it */
-static cJSON *entry_json(const ds_entry_t *e, long long now, time_t wall) {
+static cJSON *entry_json(ds_entry_t *e, long long now, long long wall_ms) {
     cJSON *o = cJSON_CreateObject();
     if (!o) return NULL;
     cJSON_AddStringToObject(o, "device", e->id);
@@ -407,10 +416,15 @@ static cJSON *entry_json(const ds_entry_t *e, long long now, time_t wall) {
         static const char *const disp[] = { "volume", "muted", "playing", "app", "level" };
         for (size_t i = 0; i < sizeof(disp) / sizeof(disp[0]); i++) cJSON_AddNullToObject(o, disp[i]);
     }
-    if ((long)wall >= DS_CLOCK_VALID) {
-        long long ago = (now - e->since_ms) / 1000;
-        cJSON_AddNumberToObject(o, "since", (double)((long long)wall - (ago > 0 ? ago : 0)));
+    if (wall_ms / 1000 >= DS_CLOCK_VALID) {
+        /* worked out in milliseconds and rounded once, then kept: two reads of an unchanged entry
+         * give the same since; a clock step of more than a second moves it */
+        long long ago = now - e->since_ms;
+        long long calc = (wall_ms - (ago > 0 ? ago : 0) + 500) / 1000;
+        if (!e->since_wall || calc - e->since_wall > 1 || e->since_wall - calc > 1) e->since_wall = calc;
+        cJSON_AddNumberToObject(o, "since", (double)e->since_wall);
     } else {
+        e->since_wall = 0;
         cJSON_AddNullToObject(o, "since");
     }
     if (e->value_ms > 0) {
@@ -422,12 +436,12 @@ static cJSON *entry_json(const ds_entry_t *e, long long now, time_t wall) {
     return o;
 }
 
-static cJSON *ds_entries_locked(const char *device, long long now, time_t wall) {
+static cJSON *ds_entries_locked(const char *device, long long now, long long wall_ms) {
     cJSON *arr = cJSON_CreateArray();
     if (!arr) return NULL;
     for (int i = 0; i < g_n; i++) {
         if (device && strcmp(device, g_ent[i].id) != 0) continue;
-        cJSON *o = entry_json(&g_ent[i], now, wall);
+        cJSON *o = entry_json(&g_ent[i], now, wall_ms);
         if (o) cJSON_AddItemToArray(arr, o);
     }
     return arr;
@@ -435,7 +449,7 @@ static cJSON *ds_entries_locked(const char *device, long long now, time_t wall) 
 
 /* The payload of the next device_state event ({"devices": [...]}), or NULL when nothing is due:
  * the removed forms, and each changed entry whose last event is at least a second old */
-static cJSON *ds_take_event_locked(long long now, time_t wall) {
+static cJSON *ds_take_event_locked(long long now, long long wall_ms) {
     cJSON *arr = NULL;
     for (int i = 0; i < g_n_removed; i++) {
         if (find_entry(g_removed[i])) continue; /* back in the list: its entry says it all */
@@ -454,7 +468,7 @@ static cJSON *ds_take_event_locked(long long now, time_t wall) {
         ds_entry_t *e = &g_ent[i];
         if (!e->dirty || (e->last_emit_ms && now - e->last_emit_ms < DS_EVENT_GAP_MS)) continue;
         if (!arr) arr = cJSON_CreateArray();
-        cJSON *o = arr ? entry_json(e, now, wall) : NULL;
+        cJSON *o = arr ? entry_json(e, now, wall_ms) : NULL;
         if (!o) break;
         cJSON_AddItemToArray(arr, o);
         e->dirty = 0;
@@ -488,10 +502,10 @@ void device_state_config_changed(void) {
 void device_state_tick(void) {
     if (__atomic_exchange_n(&g_config_changed, 0, __ATOMIC_SEQ_CST)) reload_now();
     long long now = mono_ms();
-    time_t wall = time(NULL);
+    long long wall_ms = wall_now_ms();
     pthread_mutex_lock(&g_lock);
     ds_tick_locked(now);
-    cJSON *payload = ds_take_event_locked(now, wall);
+    cJSON *payload = ds_take_event_locked(now, wall_ms);
     int logs = g_loglen > 0;
     pthread_mutex_unlock(&g_lock);
     if (payload) hub_events_emit(HUB_EV_DEVICE_STATE, payload);
@@ -512,9 +526,9 @@ void device_state_feed_bt_status(const cJSON *bt) {
 
 cJSON *device_state_entries(const char *device) {
     long long now = mono_ms();
-    time_t wall = time(NULL);
+    long long wall_ms = wall_now_ms();
     pthread_mutex_lock(&g_lock);
-    cJSON *arr = ds_entries_locked(device, now, wall);
+    cJSON *arr = ds_entries_locked(device, now, wall_ms);
     pthread_mutex_unlock(&g_lock);
     return arr;
 }
