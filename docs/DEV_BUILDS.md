@@ -106,7 +106,8 @@ Nothing is built while `VERSION` on `main` is 3.x or `main` has no development k
 then ends with a notice.
 
 Do not rename `.github/workflows/dev-ota.yml`: its run number is the fourth version field, and a
-renamed workflow counts from 1 again (the publisher then refuses every build as not newer).
+renamed workflow counts from 1 again (the publisher then refuses every build of a channel that has
+one as not newer).
 
 ### 2.2 How it is built and published
 
@@ -123,8 +124,9 @@ The publish job reads the artifact as data, outside the checkout: it takes only
 files, 32 MB per build), checks that `hub_daemon` and `remote_ui` carry the version, and writes a new
 `manifest.json` (`version`, `ota_installable`, `platform`, `dev: {channel, kind, pr, branch,
 sha, run, built_at}`, `files`) signed with `OTA_DEV_SIGNING_KEY`. It refuses a key that is not in
-`OTA_DEV_PUBKEYS` or that is a release key, and a version that is not newer than every published
-one (a re-run of the same commit is allowed). Before it signs anything it checks that the build
+`OTA_DEV_PUBKEYS` or that is a release key, and a version that is not newer than the build its
+folder holds (a re-run of the same commit is allowed). Other folders do not count: two runs started
+together may publish in either order. Before it signs anything it checks that the build
 job could not save a cache (a canary entry the build job tries to save before it runs any build
 code): if the entry exists, `cache-mode` was not enforced and nothing is signed (then build pull
 requests in a container that cannot reach the runner, and delete the entry). `platform` is what the
