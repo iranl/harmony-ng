@@ -10,8 +10,10 @@ Features:
      Hubs), ota for v3, ota-beta for pre-releases. This tree builds v4 only: it pushes no 3.x release.
 """
 
+import io
 import os
 import sys
+import time
 import json
 import hashlib
 import shutil
@@ -270,6 +272,17 @@ def package_ota(output_dir: Path, version: str, ota_installable: bool = True, ch
             for f in scripts_dir.iterdir():
                 if f.is_file():
                     tar.add(f, arcname=f"scripts/{f.name}")
+        # The platform mark as a script file: every update.sh installs scripts/ into /data/harmony,
+        # so also the 4.0.x one replaces a mark a Hub kept from v4-time64 after it went back with a
+        # 4.0.x bundle (init.sh starts no service when it differs from the root file system's).
+        # The update.sh of the transition release on skips it (it writes the mark itself).
+        if major >= 4:
+            data = (build_platform() + "\n").encode("ascii")
+            info = tarfile.TarInfo("scripts/platform")
+            info.size = len(data)
+            info.mode = 0o644
+            info.mtime = int(time.time())
+            tar.addfile(info, io.BytesIO(data))
         # Config (CA bundle etc.)
         config_dir = REPO_ROOT / "payload" / "config"
         if config_dir.is_dir():

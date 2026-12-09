@@ -276,6 +276,20 @@ bool rf_ota_verify_manifest(const uint8_t *digest, char *err_buf, size_t err_sz)
         return false;
     }
 
+    /* ota_manifest_accept also takes a Hub package of the platform this firmware crosses to
+     * (HARMONY_OTA_CROSS_PLATFORM, with its system images): its remote image is built for that
+     * platform too, and the remotes of this Hub run this one's. Absent: a release before the field. */
+    const cJSON *j_pf = cJSON_GetObjectItemCaseSensitive(mroot, "platform");
+    if (j_pf && !(cJSON_IsString(j_pf) && strcmp(j_pf->valuestring, HARMONY_OTA_PLATFORM) == 0)) {
+        printf("[-] Remote OTA manifest refused: its remote image is for another platform than %s\n", HARMONY_OTA_PLATFORM);
+        if (err_buf && err_sz > 0) {
+            snprintf(err_buf, err_sz, "Remote OTA image is for another platform than this Hub");
+        }
+        cJSON_Delete(mroot);
+        unlink(manifest_path);
+        return false;
+    }
+
     bool ok = false;
     cJSON *j_ver = cJSON_GetObjectItemCaseSensitive(mroot, "version");
     if (j_ver && cJSON_IsString(j_ver) && j_ver->valuestring) {

@@ -26,6 +26,12 @@
 #define HARMONY_OTA_PLATFORM "v4-time64"
 #else
 #define HARMONY_OTA_PLATFORM "v4"
+/* The platform a "v4" build crosses to by an update: "v4-time64". Its signed Hub package is
+ * accepted only when it also carries the Linux 6.18 kernel and root file system it needs
+ * (ota_verify.c ota_manifest_accept): update.sh stages its binaries, and the new root file
+ * system's rc.sh puts them in place at its first boot (build/kernel6/rc.sh). Any other manifest
+ * of it is refused, a remote image included. A v4-time64 build crosses nowhere (not defined). */
+#define HARMONY_OTA_CROSS_PLATFORM "v4-time64"
 #endif
 
 /* An update source the shell commands can take: http(s):// and a host, under 256 bytes, URL

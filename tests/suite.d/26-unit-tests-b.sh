@@ -132,6 +132,7 @@ python3 "$SCRIPT_DIR/test_safe_reboot.py"
 python3 "$SCRIPT_DIR/test_update_apply.py"
 python3 "$SCRIPT_DIR/test_update_kernel6.py"
 python3 "$SCRIPT_DIR/test_update_platform_guard.py"
+python3 "$SCRIPT_DIR/test_update_time64_crossing.py"
 
 # 5. Run Hub & Remote Full Co-Simulation
 python3 "$SCRIPT_DIR/test_bt_connect_commands.py"

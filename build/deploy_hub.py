@@ -766,33 +766,40 @@ class HubDeployer:
                               "system as it is: --skip-kernel-check.", file=sys.stderr)
                         return False
 
-        # Platform guard: never leave Hub binaries of another platform than the Hub's running root
-        # file system (v4-time64, uClibc-ng 1.0.59's 64-bit time_t, is an ABI break against v4).
-        # By here any matching Linux 6.18 system images offered above have been written and the
-        # Hub is back on them. No flag skips this (--skip-kernel-check does not): a deploy of the
-        # other platform leaves the Hub with programs its C library cannot run.
-        # A dry run checks it too (it only reads): it reports what the real run would refuse.
+        # The programs' platform against the Hub's root file system (/rom: the 6.18 root's own
+        # mark, none before the time64 platform: v4). On another one init.sh would start nothing.
+        # Runs after the system image step above: a Hub whose root is another platform is first
+        # offered this tree's images, the way out this refusal names. Only exit status 0 is an
+        # answer (no mark prints v4): a failed SSH call is not read as v4.
         if not self.webui_only:
             local_pf = self.local_platform()
             if not local_pf:
                 print("[-] The binaries here name no platform (bin/platform, or build/output/platform from "
                       "build/compile_all.sh): rebuild them. Nothing was changed.", file=sys.stderr)
                 return False
-            # no file: a root file system from before the marker, v4
-            res = self.run_ssh("if [ -f /rom/etc/harmony/platform ]; then cat /rom/etc/harmony/platform; "
-                               "else echo v4; fi")
-            if res.returncode != 0:
-                print(f"[-] The Hub's platform could not be read over SSH ({(res.stderr or '').strip() or 'no answer'})."
-                      " Nothing was changed.", file=sys.stderr)
-                return False
-            hub_pf = (res.stdout or "").strip() or "v4"
-            if local_pf != hub_pf:
-                files = "kernel6" if self.bundle_layout else "build/output/kernel6"
-                print(f"[-] The Hub runs platform {hub_pf} but the binaries here are for {local_pf}. Deploying "
-                      "them would leave the Hub with programs its C library cannot run. Write the matching "
-                      f"Linux 6.18 system first (tools/install_kernel6.py --files {files}), then "
-                      "deploy again. Nothing was changed.", file=sys.stderr)
-                return False
+            rom = self.run_ssh("cat /rom/etc/harmony/platform 2>/dev/null || echo v4")
+            if getattr(rom, "returncode", 1) != 0:
+                msg = "The Hub's root file system platform could not be read (SSH failed)."
+                if self.dry_run:
+                    print(f"    [dry-run] {msg}")
+                else:
+                    print(f"[-] {msg} Nothing was changed. Run the deploy again.", file=sys.stderr)
+                    return False
+            rom_platform = (getattr(rom, "stdout", "") or "").strip() or "v4"
+            if getattr(rom, "returncode", 1) == 0 and rom_platform != local_pf:
+                msg = (f"The Hub's root file system is for platform {rom_platform}, these programs are for "
+                       f"{local_pf}: their C library differs and the Hub would start no Harmony-NG "
+                       "service (init.sh).")
+                if self.dry_run:
+                    print(f"    [dry-run] {msg}")
+                else:
+                    # the images this deploy found, or where they would be (bundle or checkout)
+                    folder = flash_img.parent if flash_img else (
+                        self.script_dir / "kernel6" if self.bundle_layout else self.repo_root / "build" / "output" / "kernel6")
+                    print(f"[-] {msg} Nothing was changed. Deploy a build for {rom_platform}, or write this "
+                          f"build's system images first (tools/install_kernel6.py {self.hub_host} --files {folder}).",
+                          file=sys.stderr)
+                    return False
 
         # If stock BusyBox lacks df, stage local BusyBox in RAM (/tmp)
         # so free space checks and tools work before /cache/bin/busybox is deployed.
@@ -1056,6 +1063,13 @@ class HubDeployer:
             if ver_file.is_file():
                 print("[*] Syncing VERSION file to /data/harmony/VERSION...")
                 self.deploy_file_if_changed(ver_file, "/data/harmony/VERSION", "644")
+
+            # The platform of the programs deployed (payload/source/ota_source.h): init.sh starts
+            # none on a root file system of another platform (/rom/etc/harmony/platform)
+            deploy_pf = self.local_platform()
+            if deploy_pf and not self.dry_skip(f"record platform {deploy_pf} in /data/harmony/platform"):
+                self.run_ssh(f'[ "$(cat /data/harmony/platform 2>/dev/null)" = {deploy_pf} ] || '
+                             f'echo {deploy_pf} > /data/harmony/platform')
 
             # Persist factory skin ID to /data/harmony/skin (only when missing or changed) and offer Wi-Fi fallback on Pro 2400 (115)
             if not self.dry_run:

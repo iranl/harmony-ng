@@ -11,6 +11,8 @@ and promotes a pre-release's staging to the stable channel with the signed manif
 
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import os
 import pathlib
@@ -301,6 +303,17 @@ pick_official_branch
 
 
 class PublishOta(unittest.TestCase):
+    def test_package_carries_the_platform_mark(self):
+        """hub_ota.tar.gz has scripts/platform, the manifest's platform: every update.sh installs
+        scripts/ into /data/harmony, so the 4.0.x one replaces a mark a Hub kept from v4-time64"""
+        with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()):
+            out = pathlib.Path(tmp)
+            publish_ota.package_ota(out, "4.0.1")
+            with tarfile.open(out / "hub_ota.tar.gz") as tar:
+                mark = tar.extractfile("scripts/platform").read().decode()
+            self.assertEqual(mark, publish_ota.PKG_PLATFORM + "\n")
+            self.assertEqual(json.loads((out / "manifest.json").read_text())["platform"], publish_ota.PKG_PLATFORM)
+
     def test_release_info_and_promotion(self):
         with tempfile.TemporaryDirectory() as tmp:
             t = pathlib.Path(tmp)
