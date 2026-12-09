@@ -204,13 +204,23 @@ static void ds_reload_locked(const cJSON *root, long long now) {
     int n_seen = 0;
     const cJSON *dev = NULL;
     const cJSON *list = root ? cJSON_GetObjectItemCaseSensitive(root, "devices") : NULL;
+    /* every id met in this pass, assumed devices included: the sender takes the first device of
+     * an id, so a later device with the same id gets no entry even when the first one has none */
+    int n_list = cJSON_IsArray(list) ? cJSON_GetArraySize(list) : 0;
+    char (*ids)[32] = n_list > 0 ? calloc((size_t)n_list, sizeof(*ids)) : NULL;
+    if (n_list > 0 && !ids) {
+        free(next);
+        return; /* out of memory: keep the old table, the next change tries again */
+    }
+    int n_ids = 0;
     cJSON_ArrayForEach(dev, list) {
         char id[32];
         device_id(dev, id, sizeof(id));
         if (!id[0]) continue;
         int dup = 0;
-        for (int i = 0; i < n; i++) dup |= strcmp(next[i].id, id) == 0;
-        if (dup) continue; /* the sender takes the first device of an id */
+        for (int i = 0; i < n_ids && !dup; i++) dup = strcmp(ids[i], id) == 0;
+        if (dup) continue;
+        if (n_ids < n_list) snprintf(ids[n_ids++], sizeof(ids[0]), "%s", id);
         state_probe_t target;
         char why[160];
         int src = device_state_source(dev, &target, why, sizeof(why));
@@ -264,6 +274,7 @@ static void ds_reload_locked(const cJSON *root, long long now) {
     memcpy(g_ent, next, sizeof(ds_entry_t) * DS_MAX);
     g_n = n;
     free(next);
+    free(ids);
     /* a device no longer falling back (fixed, deleted) is logged again if it falls back later */
     for (int i = 0; i < g_n_fallback; ) {
         int still = 0;

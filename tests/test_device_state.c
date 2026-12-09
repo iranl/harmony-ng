@@ -5,7 +5,8 @@
  * bus and the send path's Hub-address check are stubs. No thread runs.
  *
  * Checks, each a rule of section 13:
- *   13.1  only devices with a source other than assumed are listed; a source the device cannot
+ *   13.1  only devices with a source other than assumed are listed, the first device of an id
+ *         only (a later one with that id is skipped, also when the first has no source); a source the device cannot
  *         have, a probe without a target and every probe past the 32nd run as assumed, logged
  *         once; a changed source drops the state; a device that leaves the list is sent once
  *         in the removed form
@@ -120,7 +121,7 @@ static void test_table(void) {
     clear_log();
     load("{\"devices\": ["
          "{\"id\": \"1\", \"type\": \"Television\"},"
-         "{\"id\": \"2\", \"type\": \"BT\", \"bdaddr\": \"48:B0:2D:04:6F:6E\", \"stateSource\": \"bt_link\"},"
+         "{\"id\": \"2\", \"type\": \"BT\", \"bdaddr\": \"00:1A:2B:3C:4D:5E\", \"stateSource\": \"bt_link\"},"
          "{\"id\": \"3\", \"type\": \"IR\", \"stateSource\": \"probe\", \"stateProbe\": {\"host\": \"192.0.2.10\", \"port\": 8009}},"
          "{\"id\": \"4\", \"type\": \"HTTP\", \"netHost\": \"tv.lan\", \"netPort\": 8080, \"stateSource\": \"probe\"},"
          "{\"id\": \"5\", \"type\": \"IR\", \"stateSource\": \"ha\"},"
@@ -135,7 +136,7 @@ static void test_table(void) {
          "]}", 1000);
     CHECK(g_n == 6, "six devices have a usable source (%d)", g_n);
     CHECK(!ent("1") && !ent("6") && !ent("7") && !ent("8") && !ent("11"), "no source, or one the device cannot have: not listed");
-    CHECK(ent("2") && ent("2")->source == STATE_SRC_BT_LINK && strcmp(ent("2")->bdaddr, "48:B0:2D:04:6F:6E") == 0, "bt_link with its bdaddr");
+    CHECK(ent("2") && ent("2")->source == STATE_SRC_BT_LINK && strcmp(ent("2")->bdaddr, "00:1A:2B:3C:4D:5E") == 0, "bt_link with its bdaddr");
     CHECK(ent("4") && ent("4")->probe.port == 8080 && strcmp(ent("4")->probe.host, "tv.lan") == 0 && !ent("4")->probe.http,
           "an HTTP device without stateProbe probes netHost:netPort with TCP");
     CHECK(ent("10") && ent("10")->probe.port == 23 && strcmp(ent("10")->probe.host, "192.0.2.20") == 0,
@@ -150,6 +151,16 @@ static void test_table(void) {
     load(again, 1200); /* the same list again */
     free(again);
     CHECK(g_loglen == 0, "the same fallbacks are not logged again at the next rebuild");
+
+    printf("[-] 13.1 the first device of an id\n");
+    load("{\"devices\": ["
+         "{\"id\": \"20\", \"type\": \"IR\"},"
+         "{\"id\": \"20\", \"type\": \"IR\", \"stateSource\": \"probe\", \"stateProbe\": {\"host\": \"192.0.2.30\", \"port\": 80}},"
+         "{\"id\": \"21\", \"type\": \"IR\", \"stateSource\": \"probe\", \"stateProbe\": {\"host\": \"192.0.2.31\", \"port\": 80}},"
+         "{\"id\": \"21\", \"type\": \"IR\", \"stateSource\": \"probe\", \"stateProbe\": {\"host\": \"192.0.2.32\", \"port\": 81}}"
+         "]}", 1500);
+    CHECK(g_n == 1 && !ent("20"), "a later device with the id of a device without a source gets no entry (%d)", g_n);
+    CHECK(ent("21") && ent("21")->probe.port == 80, "a later device with the id of a listed one is skipped");
 
     printf("[-] 13.1 at most 32 probes\n");
     char big[16384];
@@ -210,8 +221,8 @@ static void test_source_change_and_removed(void) {
 
 static void test_bt_link(void) {
     printf("[-] 13.2 bt_link\n");
-    const char *A = "48:B0:2D:04:6F:6E";
-    load("{\"devices\": [{\"id\": \"2\", \"type\": \"BT\", \"bdaddr\": \"48:b0:2d:04:6f:6e\", \"stateSource\": \"bt_link\"}]}", 100000);
+    const char *A = "00:1A:2B:3C:4D:5E";
+    load("{\"devices\": [{\"id\": \"2\", \"type\": \"BT\", \"bdaddr\": \"00:1a:2b:3c:4d:5e\", \"stateSource\": \"bt_link\"}]}", 100000);
     bt(A, 0, NULL, 0, 1, 100000);
     CHECK(ent("2")->power == DS_P_UNKNOWN && !ent("2")->available && ent("2")->value_ms == 0, "no attempt since the start: unknown, not available");
     bt(A, 1, NULL, 100500, 1, 101000);

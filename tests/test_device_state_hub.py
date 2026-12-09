@@ -43,7 +43,7 @@ PORT_MQTT = 9422
 PORT_LIMIT = 9423
 BASE = "harmony/hub"
 BT_STATUS_FILE = "/tmp/hub_btstack_status.json"
-SHIELD = "48:B0:2D:04:6F:6E"
+SHIELD = "00:1A:2B:3C:4D:5E"
 failed = 0
 
 
@@ -289,6 +289,11 @@ def test_main():
             st, bts = hub.http_get("/api/bt-status")
             check(st == 200 and all("link_end" not in h and "link_ms" not in h for h in bts.get("hosts", [])),
                   "GET /api/bt-status: link_end and link_ms are not passed on", str(bts)[:300])
+            for route in ("/api/remote-status", "/api/remote-pair-status"):
+                st, rs = hub.http_get(route)
+                check(st == 200 and rs.get("hosts") and
+                      all("link_end" not in h and "link_ms" not in h for h in rs.get("hosts", [])),
+                      "GET %s: link_end and link_ms are not passed on" % route, str(rs)[:300])
             write_bt([bt_host(False, "host")])
             time.sleep(0.8)
             check(entries(hub)[1]["7"]["power"] == "on", "closed by the host: still on before the hold ends")
@@ -482,7 +487,7 @@ def test_mqtt():
            "HARMONY_TEST_NET_LOOPBACK_PORTS": str(lsn.port)}
     mqtt_cfg = {"enabled": True, "host": "127.0.0.1", "port": broker.port, "baseTopic": BASE,
                 "clientId": "harmony-test", "haDiscovery": False}
-    addrs = ["48:B0:2D:04:6F:%02X" % (0x70 + i) for i in range(3)]
+    addrs = ["00:1A:2B:3C:4D:%02X" % (0x70 + i) for i in range(3)]
     cfg = {"devices": [
         {"id": "1", "name": "TCP up", "type": "IR", "stateSource": "probe", "stateProbe": {"host": "127.0.0.1", "port": lsn.port}},
         {"id": "9", "name": "HA lamp", "type": "IR", "stateSource": "ha"}] +

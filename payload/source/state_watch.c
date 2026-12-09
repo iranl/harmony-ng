@@ -225,8 +225,7 @@ int state_watch_offer_rf_status(cJSON *obj) {
     return emitted;
 }
 
-void bt_status_normalize(cJSON *bt) {
-    if (!bt || !cJSON_IsObject(bt)) return;
+void bt_status_strip_link(cJSON *bt) {
     /* each host's link_end and link_ms feed the device state (device_state_feed_bt_status), not
      * the API: a failed reconnect every few seconds would otherwise be a bt_status event each */
     cJSON *hh = NULL;
@@ -234,6 +233,11 @@ void bt_status_normalize(cJSON *bt) {
         cJSON_DeleteItemFromObjectCaseSensitive(hh, "link_end");
         cJSON_DeleteItemFromObjectCaseSensitive(hh, "link_ms");
     }
+}
+
+void bt_status_normalize(cJSON *bt) {
+    if (!bt || !cJSON_IsObject(bt)) return;
+    bt_status_strip_link(bt);
     if (!cJSON_GetObjectItem(bt, "ok")) cJSON_AddBoolToObject(bt, "ok", 1);
     if (!cJSON_GetObjectItem(bt, "running")) {
         int running = 1;
