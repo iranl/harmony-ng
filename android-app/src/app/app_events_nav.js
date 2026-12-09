@@ -383,11 +383,7 @@ export class HarmonyAppEventsNav extends HarmonyAppIconPicker {
         if (pCustom) pCustom.style.display = (mode === 'custom') ? 'block' : 'none';
       });
     });
-    document.getElementById('plugPresetsFilter')?.addEventListener('input', () => {
-      const dev = (this.inventory.devices || []).find(d => String(d.id) === String(document.getElementById('manageDeviceSelect')?.value));
-      // the plugin the studio shows (a combined device with two plugins), as when it opened
-      if (dev) this.renderPluginPresetsList(this.studioView ? this.studioView(dev) : dev);
-    });
+    document.getElementById('plugPresetsFilter')?.addEventListener('input', () => this.filterPluginPresets());
     document.getElementById('btnPlugAddAllPresets')?.addEventListener('click', () => this.addPluginDefaultPresets());
     document.getElementById('btnTestPlugCustom')?.addEventListener('click', async () => {
       const devId = this.selectedIrDeviceId || document.getElementById('manageDeviceSelect')?.value;
@@ -1063,5 +1059,12 @@ export class HarmonyAppEventsNav extends HarmonyAppIconPicker {
     } finally {
       if (btn) btn.textContent = t('plg_add_all');
     }
+  }
+
+  /* The presets filter box: the list again, for the plugin the studio shows (a combined device
+     with two plugins), as when the device opened */
+  filterPluginPresets() {
+    const dev = (this.inventory.devices || []).find(d => String(d.id) === String(document.getElementById('manageDeviceSelect')?.value));
+    if (dev) this.renderPluginPresetsList(this.studioView ? this.studioView(dev) : dev);
   }
 }

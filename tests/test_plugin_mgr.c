@@ -825,7 +825,7 @@ int main(void) {
     printf("[+] Uninstall removes plugin, data and log; unknown id refused.\n");
 
     /* 19. Dev install from raw files over HTTP; pull installs it again from the same URL */
-    sh("rm -rf /tmp/test_dev_src && mkdir -p /tmp/test_dev_src/bin /tmp/test_dev_src/sub");
+    sh("rm -rf /tmp/test_dev_src && mkdir -p /tmp/test_dev_src/bin /tmp/test_dev_src/sub /tmp/test_dev_src/big");
     write_file("/tmp/test_dev_src/manifest.json",
                "{\"id\": \"test-dev-plug\", \"name\": \"Dev Test Plugin\", \"version\": \"2.0.0\","
                " \"entrypoint\": \"bin/drv\", \"files\": [\"manifest.json\", \"bin/drv\", \"sub/helper.sh\"]}\n", 0);
@@ -835,8 +835,8 @@ int main(void) {
     assert(wait_port(9988));
     /* a manifest over 32 KB (the download allows more) is named as such */
     sh("{ printf '{\"id\": \"big\", \"version\": \"1\", \"entrypoint\": \"bin/drv\", \"pad\": \"'; "
-       "i=0; while [ $i -lt 33 ]; do printf '%01024d' 0; i=$((i+1)); done; printf '\"}'; } > /tmp/test_dev_src/big.json");
-    rc = plugin_mgr_install_dev_raw("http://127.0.0.1:9988/big.json", err, sizeof(err));
+       "i=0; while [ $i -lt 33 ]; do printf '%01024d' 0; i=$((i+1)); done; printf '\"}'; } > /tmp/test_dev_src/big/manifest.json");
+    rc = plugin_mgr_install_dev_raw("http://127.0.0.1:9988/big/manifest.json", err, sizeof(err));
     if (rc != -1 || !strstr(err, "larger than 32 KB")) fprintf(stderr, "dev large manifest: rc=%d err=%s\n", rc, err);
     assert(rc == -1 && strstr(err, "larger than 32 KB"));
     rc = plugin_mgr_install_dev_raw("http://127.0.0.1:9988/manifest.json", err, sizeof(err));

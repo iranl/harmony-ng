@@ -256,7 +256,7 @@ await t.check('legacy UI: "+ Add defaults" adds the defaults of the plugin the s
   const plugins = [
     { id: 'opt', device_definition: { default_commands: [{ name: 'Home', keyCode: 'PLUGIN:opt:Home' }] } },
     { id: 'opt2', device_definition: { default_commands: [{ name: 7, keyCode: 'PLUGIN:opt2:Bad' },
-      { name: 'Menu', keyCode: 'PLUGIN:opt2:Menu', range: [1, 3] }] } },
+      { name: 'Menu', keyCode: 'PLUGIN:opt2:Menu', range: [1, 3], irKeyCode: IR, irWhen: 'hdmi_via_ir' }] } },
     { id: 'optonly', device_definition: { optional_commands: [{ name: 'Extra', keyCode: 'PLUGIN:optonly:Extra' }] } },
   ];
   const S = HarmonyAppDevicesStudio.prototype;
@@ -282,6 +282,25 @@ await t.check('legacy UI: "+ Add defaults" adds the defaults of the plugin the s
   assert.equal(posted[0].payload.plugin, 'opt2');
   assert.equal(posted[0].payload.transport, 'plugin');
   assert.deepEqual(posted[0].payload.range, [1, 3]);
+  assert.equal(posted[0].payload.irKeyCode, IR);
+  assert.equal(posted[0].payload.irWhen, 'hdmi_via_ir');
+  // again once the device has Menu: nothing posted, "all added"
+  const { t: tr0 } = await import('../android-app/src/i18n.js');
+  dev.commands.push({ name: 'Menu', keyCode: 'PLUGIN:opt2:Menu', plugin: 'opt2' });
+  posted.length = 0;
+  await HarmonyAppEventsNav.prototype.addPluginDefaultPresets.call(ctx);
+  assert.equal(posted.length, 0);
+  assert.deepEqual(alerts, [tr0('plg_all_cmds_added')]);
+  alerts.length = 0;
+  // the presets filter box redraws the list for the plugin in view
+  const sel = body.appendChild(document.createElement('select'));
+  sel.id = 'manageDeviceSelect';
+  sel.value = '77';
+  let drawn = null;
+  ctx.renderPluginPresetsList = d => { drawn = d; };
+  HarmonyAppEventsNav.prototype.filterPluginPresets.call(ctx);
+  assert.equal(drawn?.plugin, 'opt2');
+  sel.remove();
   // a plugin with only optional_commands: says it has no defaults, adds nothing
   posted.length = 0;
   const single = { id: '78', plugin: 'optonly', type: 'plugin:optonly', commands: [] };
