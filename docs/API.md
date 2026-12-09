@@ -4504,7 +4504,8 @@ The device configuration carries the target:
 or `"stateProbe": {"url": "http://192.168.1.40:8080/status"}`. A device without `stateProbe` uses
 a TCP connection to `netHost:netPort`: an HTTP or TCP device (3.9) its own, a Combined device
 (3.10) that of its first `http` or `tcp` transport. Any other device needs `stateProbe`: a save
-with `probe` and no target is refused (`400`).
+with `probe` and no target is refused (`400`). The target, its URL included, is shown to every
+role (`GET /api/inventory`, exports) like `netHost`: a URL is no place for a key or a password.
 
 - A TCP probe is a connection opened and closed again; nothing is sent. An HTTP probe is one
   `GET` with `Connection: close`; any answer from 200 to 299 counts, and its 2 s cover the
