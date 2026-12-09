@@ -198,18 +198,16 @@
     min-width: 0;
   }
 
-  /* Rows grow with their text: long names and longer languages wrap instead of being cut. */
+  /* Rows grow with their text: long names and longer languages wrap (body's overflow-wrap). */
   .title {
     font-size: var(--size-row);
     line-height: 1.3;
-    overflow-wrap: anywhere;
   }
 
   .subtitle {
     color: var(--text-variant);
     font-size: var(--size-subtitle);
     line-height: 1.4;
-    overflow-wrap: anywhere;
   }
 
   .value {
@@ -218,7 +216,6 @@
     color: var(--text-variant);
     font-size: var(--size-label);
     text-align: right;
-    overflow-wrap: anywhere;
   }
 
   .trailing {

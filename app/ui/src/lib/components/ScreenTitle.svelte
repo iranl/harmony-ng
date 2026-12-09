@@ -58,9 +58,8 @@
     font-size: var(--size-screen-title);
     font-weight: 500;
     line-height: 1.2;
-    /* A long single word ("Fernbedienung" at 200% text) breaks instead of running off screen. */
+    /* A long single word breaks (body's overflow-wrap) with a hyphen where the language allows. */
     hyphens: auto;
-    overflow-wrap: anywhere;
   }
 
   .subtitle {

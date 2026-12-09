@@ -166,6 +166,17 @@ describe('createThemeStore', () => {
     expect(root.dataset.theme).toBe('dark');
   });
 
+  it('applies a preference without saving it when asked', () => {
+    const root = document.createElement('div');
+    const storage = createStorage();
+    const store = createThemeStore({ root, storage, matchMedia: null });
+
+    store.setPreference('light', { persist: false });
+
+    expect(root.dataset.theme).toBe('light');
+    expect(storage.set).not.toHaveBeenCalled();
+  });
+
   it('does not follow the system once a manual theme is chosen', () => {
     const root = document.createElement('div');
     const media = createMediaQuery(true);

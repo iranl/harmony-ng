@@ -1,9 +1,10 @@
+// @vitest-environment node
 /// <reference types="node" />
 import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
-const tokens = readFileSync(resolve(process.cwd(), 'src/lib/design/tokens.css'), 'utf8');
+// Next to this file, whatever the working folder (Vitest leaves a `?raw` CSS import empty).
+const tokens = readFileSync(new URL('./tokens.css', import.meta.url), 'utf8');
 
 /** The declarations of the first block that opens with `selector {`, as sorted lines. */
 function declarations(selector: string): string[] {

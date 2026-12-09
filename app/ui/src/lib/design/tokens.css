@@ -58,7 +58,7 @@
   --radius-sheet: 28px;
   --radius-full: 9999px;
 
-  /* Spacing, on the 4 px grid. --gutter changes with the window width. */
+  /* Spacing, on the 4 px grid. --gutter changes with the window size class. */
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;
@@ -153,7 +153,8 @@
   }
 }
 
-@media (min-width: 600px) {
+/* Window classes of docs/UI_DESIGN.md section 6.1: a phone in landscape stays compact (16 px). */
+@media (min-width: 600px) and (min-height: 480px) {
   :root {
     --gutter: 24px;
   }
@@ -185,6 +186,8 @@ body {
   line-height: 1.45;
   color: var(--text);
   background: var(--canvas);
+  /* A word longer than its line ("Netzwerkeinstellungen" at 200% text) breaks instead of running out. */
+  overflow-wrap: anywhere;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }

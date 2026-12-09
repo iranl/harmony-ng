@@ -20,7 +20,8 @@ export interface ThemeEnvironment {
 export interface ThemeStore {
   readonly preference: ThemePreference;
   readonly resolved: ResolvedTheme;
-  setPreference(preference: ThemePreference): void;
+  /** Applies a preference and saves it, unless `persist` is false (a preview, as in the gallery). */
+  setPreference(preference: ThemePreference, options?: { persist?: boolean }): void;
   destroy(): void;
 }
 
@@ -98,9 +99,9 @@ export function createThemeStore(environment: Partial<ThemeEnvironment> = {}): T
     get resolved() {
       return resolved();
     },
-    setPreference(next: ThemePreference): void {
+    setPreference(next: ThemePreference, { persist = true }: { persist?: boolean } = {}): void {
       preference = next;
-      storage?.set(THEME_STORAGE_KEY, next);
+      if (persist) storage?.set(THEME_STORAGE_KEY, next);
       apply();
     },
     destroy(): void {

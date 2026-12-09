@@ -66,7 +66,8 @@
   /*
    * The filter chip keeps its 32 px look; this transparent layer makes the hit area at least
    * 48 x 48 px. It reaches 8 px above and below the chip, so wrapped chip rows need a row gap
-   * of 16 px or the lower chip takes clicks meant for the upper one.
+   * of 16 px or the lower chip takes clicks meant for the upper one. A chip narrower than 48 px
+   * reaches sideways too, so such chips need a column gap of 8 px.
    */
   .filter {
     position: relative;
@@ -111,6 +112,17 @@
       background: Highlight;
       border-color: Highlight;
       color: HighlightText;
+    }
+
+    /* With forced-color-adjust off, the theme's hover fill and focus ring would win here. */
+    .filter.selected:not(:disabled):hover {
+      background: Highlight;
+      color: HighlightText;
+    }
+
+    .filter.selected:focus-visible {
+      outline-color: Highlight;
+      box-shadow: none;
     }
   }
 </style>
