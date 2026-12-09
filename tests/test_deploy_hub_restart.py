@@ -437,5 +437,33 @@ class DeployHubRestart(unittest.TestCase):
         self.assertIn("ServerAliveInterval=5", joined)
         self.assertIn("ServerAliveCountMax=2", joined)
 
+
+class RestartChmodSkipsLinks(unittest.TestCase):
+    """The restart's chmod makes the programs executable without following a link: busybox and
+    dropbearmulti in /data/harmony/bin link into the 6.18 root file system, and a chmod through
+    them copied each program into the overlay's upper layer (1 MB of flash)."""
+
+    def test_links_left_alone(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = pathlib.Path(d)
+            (root / "data/harmony/bin").mkdir(parents=True)
+            (root / "rom").mkdir()
+            rom = root / "rom/busybox"
+            rom.write_text("x")
+            rom.chmod(0o644)
+            (root / "data/harmony/bin/busybox").symlink_to(rom)
+            prog = root / "data/harmony/bin/hub_daemon"
+            prog.write_text("x")
+            prog.chmod(0o644)
+            script = root / "data/harmony/init.sh"
+            script.write_text("x")
+            script.chmod(0o644)
+            chmod = deploy_hub.HubDeployer.RESTART_CMD.split("; mkdir ")[0].replace("/data/", f"{root}/data/")
+            subprocess.run(["sh", "-c", chmod], check=True)
+            self.assertEqual(rom.stat().st_mode & 0o777, 0o644)
+            self.assertTrue(prog.stat().st_mode & 0o100)
+            self.assertTrue(script.stat().st_mode & 0o100)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
