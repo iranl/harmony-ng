@@ -61,8 +61,9 @@ fi
 grep -q '^curl ' "$WORK/log" || { echo "FAIL: the bad cached file was not fetched again"; exit 1; }
 [ ! -e "$TAR" ] || { echo "FAIL: the bad cached file is still there"; exit 1; }
 
-# 3. Every Bootlin download in the workflows is checked
-for wf in "$REPO_ROOT/.github/workflows/ci.yml" "$REPO_ROOT/.github/workflows/release.yml" "$REPO_ROOT/.github/workflows/dev-ota.yml"; do
+# 3. Every Bootlin download in the workflows is checked (dev-ota.yml checks its hash inside its
+#    fetch() function; tests/test_dev_ota_workflow.py pins its four hashes and cache keys)
+for wf in "$REPO_ROOT/.github/workflows/ci.yml" "$REPO_ROOT/.github/workflows/release.yml"; do
     n_dl=$(grep -c 'toolchains.bootlin.com' "$wf")
     n_ck=$(grep -c '\.tar\.\(bz2\|xz\)" | sha256sum -c -' "$wf")
     [ "$n_dl" -gt 0 ] && [ "$n_dl" = "$n_ck" ] || { echo "FAIL: $wf: $n_dl toolchain downloads, $n_ck checked"; exit 1; }

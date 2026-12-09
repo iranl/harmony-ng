@@ -20,6 +20,7 @@ import re
 import subprocess
 import sys
 import tarfile
+import unittest.mock
 import tempfile
 import unittest
 
@@ -306,13 +307,16 @@ class PublishOta(unittest.TestCase):
     def test_package_carries_the_platform_mark(self):
         """hub_ota.tar.gz has scripts/platform, the manifest's platform: every update.sh installs
         scripts/ into /data/harmony, so the 4.0.x one replaces a mark a Hub kept from v4-time64"""
-        with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()):
-            out = pathlib.Path(tmp)
-            publish_ota.package_ota(out, "4.0.1")
-            with tarfile.open(out / "hub_ota.tar.gz") as tar:
-                mark = tar.extractfile("scripts/platform").read().decode()
-            self.assertEqual(mark, publish_ota.PKG_PLATFORM + "\n")
-            self.assertEqual(json.loads((out / "manifest.json").read_text())["platform"], publish_ota.PKG_PLATFORM)
+        # the build's own platform (build_platform(): build/output/platform), both values
+        for pf in ("v4", "v4-time64"):
+            with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()), \
+                 unittest.mock.patch.object(publish_ota, "build_platform", return_value=pf):
+                out = pathlib.Path(tmp)
+                publish_ota.package_ota(out, "4.0.1")
+                with tarfile.open(out / "hub_ota.tar.gz") as tar:
+                    mark = tar.extractfile("scripts/platform").read().decode()
+                self.assertEqual(mark, pf + "\n")
+                self.assertEqual(json.loads((out / "manifest.json").read_text())["platform"], pf)
 
     def test_release_info_and_promotion(self):
         with tempfile.TemporaryDirectory() as tmp:

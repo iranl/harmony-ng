@@ -36,7 +36,11 @@ class PlatformGuard(unittest.TestCase):
         # relative paths + cwd=root: avoids backslash issues with a Windows temp path under sh
         func = guard_text().replace("/rom/etc/", "rom/etc/")
         self.harness = self.root / "harness.sh"
-        self.harness.write_text(f"TMPDIR='tmpdir'\n{func}\nplatform_guard\necho \"rc=$?\"\n")
+        # as update.sh sets them before platform_guard (ROM_PLATFORM: the running root's mark, none: v4)
+        head = ("TMPDIR='tmpdir'\nSTAGE_DIR='stage'\nLOCAL_VER=4.0.0\n"
+                "ROM_PLATFORM=$(tr -d '\\r\\n ' 2>/dev/null < rom/etc/harmony/platform)\n"
+                '[ -n "$ROM_PLATFORM" ] || ROM_PLATFORM=v4\n')
+        self.harness.write_text(f"{head}{func}\nplatform_guard\necho \"rc=$?\"\n")
 
     def run_guard(self, *, manifest: str, running: str | None, k6: str) -> str:
         (self.root / "tmpdir" / "manifest.json").write_text(manifest)
