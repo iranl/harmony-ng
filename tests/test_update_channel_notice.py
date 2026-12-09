@@ -314,6 +314,27 @@ class PublishOta(unittest.TestCase):
             self.assertEqual(mark, publish_ota.PKG_PLATFORM + "\n")
             self.assertEqual(json.loads((out / "manifest.json").read_text())["platform"], publish_ota.PKG_PLATFORM)
 
+    def test_remote_package_has_no_elite_ui(self):
+        """A remote older than 2.4.0 is updated over USB (needs_usb): the remote package has no
+        "elite_ui" member, and no bin/arm/elite_ui.ota.gz is published, even when one lies around"""
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()):
+            arm = pathlib.Path(tmp) / "arm"
+            arm.mkdir()
+            for name in ("remote_ui", "elite_ui", "elite_ui.ota.gz"):
+                (arm / name).write_bytes(b"stand-in " + name.encode())
+            out = pathlib.Path(tmp) / "out"
+            with mock.patch.object(publish_ota, "ARM_SEARCH_PATHS", [arm]):
+                publish_ota.package_ota(out, "4.0.1")
+            with tarfile.open(out / "bin" / "arm" / "remote_ui.ota.gz") as tar:
+                names = tar.getnames()
+            self.assertIn("remote_ui", names)
+            self.assertNotIn("elite_ui", names)
+            files = json.loads((out / "manifest.json").read_text())["files"]
+            self.assertIn("bin/arm/remote_ui.ota.gz", files)
+            self.assertFalse([k for k in files if "elite_ui" in k])
+            self.assertFalse((out / "bin" / "arm" / "elite_ui.ota.gz").exists())
+
     def test_release_info_and_promotion(self):
         with tempfile.TemporaryDirectory() as tmp:
             t = pathlib.Path(tmp)

@@ -658,6 +658,7 @@ export default {
     "manufacturer": "Hersteller",
     "manufacturer_lbl": "Hersteller",
     "mappings_copied_slots": "Tastenbelegungen von Slot {other} nach Slot {cur} kopiert!",
+    "copy_settings_none": "Tastenbelegungen von Slot {other} nach Slot {cur} kopiert. Für Slot {other} sind keine Einstellungen auf dem Hub gespeichert, daher wurden keine kopiert.",
     "max_screen_buttons": "Maximum von 240 Bildschirmtasten erreicht.",
     "menu": "Menü",
     "mfr_model_required": "Bitte sowohl Hersteller als auch Modell angeben.",

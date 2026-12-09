@@ -3,8 +3,9 @@
  * - 26 devices in one activity: the new remote gets all 26 and the activity's list in two
  *   RF_MSG_ACT_DEVICES_CHUNK frames (22, then the append bit and 4); the older one gets the first
  *   16 devices and one frame of at most 16 indexes, all below 16 (it reads no append bit).
- * - RF_MSG_ACT_FLAGS, RF_MSG_CONFIRM_KEY (a confirm on "Back" covers its three codes; a device
- *   page's confirm as context "d:<id>"), the favourites (RF_CTYPE_FAVORITE) and the layout byte of
+ * - RF_MSG_ACT_FLAGS, RF_MSG_CONFIRM_KEY (a confirm on "Back" covers its three codes, sent as the
+ *   fallback "-1" since the map's only activity is the Hub's key fallback; a device page's confirm
+ *   as context "d:<id>", Back and PrevChannel there share 0x0224 and send it once), the favourites (RF_CTYPE_FAVORITE) and the layout byte of
  *   RF_MSG_BUTTON_ICON: new remote only.
  * - SETTINGS_PUSH payload[24] carries RF_SET_UI_OPTS_VALID and the font size.
  * - Devices 1 and 21 have a command and a power-on delay (21 the longest): the new remote gets
@@ -142,7 +143,9 @@ int main(void) {
         "\"numpadDisabled\": true, \"favoritesEnabled\": true,"
         "\"screen_buttons\": [{\"label\": \"Careful\", \"deviceId\": \"100\", \"command\": \"PowerToggle\", \"confirm\": true}],"
         "\"favorites\": [{\"label\": \"Fav\", \"deviceId\": \"100\", \"command\": \"PowerToggle\"}]"
-        "}}, \"devices\": {\"100\": {\"Play\": {\"deviceId\": \"100\", \"command\": \"Play\", \"confirm\": true}}}}";
+        "}}, \"devices\": {\"100\": {\"Play\": {\"deviceId\": \"100\", \"command\": \"Play\", \"confirm\": true},"
+        "\"Back\": {\"deviceId\": \"100\", \"command\": \"Back\", \"confirm\": true},"
+        "\"PrevChannel\": {\"deviceId\": \"100\", \"command\": \"PrevChannel\", \"confirm\": true}}}}";
     write_file("/data/harmony/remote_slot1_map.json", map);
     write_file("/data/harmony/remote_slot2_map.json", map);
     write_file("/data/harmony/remote_slot1_config.json", "{\"fontSize\": \"large\", \"numpadEnabled\": false}");
@@ -202,9 +205,23 @@ int main(void) {
     CHECK(af && strcmp((const char *)af->p, "1") == 0 &&
           af->p[12] == (RF_ACT_FLAG_NUMPAD_DISABLED | RF_ACT_FLAG_FAVORITES_ENABLED),
           "new remote: RF_MSG_ACT_FLAGS with number pad off and favourites on");
-    CHECK(confirm_key_sent(1, "1", 0x0225) && confirm_key_sent(1, "1", 0x0224) && confirm_key_sent(1, "1", 0x0046),
-          "new remote: a confirm on Back covers 0x0225, 0x0224 (PrevChannel key) and 0x0046");
+    /* the map has one activity and neither "-1" nor "default": the Hub's key lookup falls back to
+       that activity (rf_keymap.c fallback_activity_obj()), so its confirm keys go as the fallback */
+    CHECK(confirm_key_sent(1, "-1", 0x0225) && confirm_key_sent(1, "-1", 0x0224) && confirm_key_sent(1, "-1", 0x0046) &&
+          confirm_key_flags(1, "1", 0x0225) < 0,
+          "new remote: a confirm on Back covers 0x0225, 0x0224 (PrevChannel key) and 0x0046, as the fallback of a one-activity map");
     CHECK(confirm_key_sent(1, "d:100", 0x00B0), "new remote: a device page's confirm in context d:100");
+    int d224 = 0;
+    for (int i = 0; i < s_frame_count[1]; i++) {
+        const frame_t *fr = &s_frames[1][i];
+        if (fr->type != RF_MSG_CONFIRM_KEY) continue;
+        for (int k = 0; k < fr->p[0] && k < 2; k++) {
+            const uint8_t *e = &fr->p[1 + k * 12];
+            if (strncmp((const char *)e, "d:100", 9) == 0 && (uint16_t)(e[10] | (e[11] << 8)) == 0x0224) d224++;
+        }
+    }
+    CHECK(d224 == 1 && confirm_key_sent(1, "d:100", 0x0225),
+          "new remote: Back and PrevChannel on one device page send their shared 0x0224 once");
     int fav = 0, screen_idx = -1;
     for (int i = 0; i < s_frame_count[1]; i++) {
         const frame_t *fr = &s_frames[1][i];

@@ -290,6 +290,40 @@ int main(void) {
     n = drain(kf, 16);
     CHECK(n == 2 && kf[0].key == 0x1F && kf[1].key == 0x1F && g_confirm_pending_rf_code == 0,
           "OK confirms the pending key: it goes to the Hub, down and up");
+    /* A start key while the remote browses a device keeps the activity's confirm (here the
+     * fallback's), whatever the device page says: the page turns Number5 off, the switch still waits */
+    g_confirm_key_count = 2;
+    g_confirm_keys[0].code = 0x22;
+    g_confirm_keys[0].off = false;
+    snprintf(g_confirm_keys[0].ctx, sizeof(g_confirm_keys[0].ctx), "%s", "-1");
+    g_confirm_keys[1].code = 0x22;
+    g_confirm_keys[1].off = true;
+    snprintf(g_confirm_keys[1].ctx, sizeof(g_confirm_keys[1].ctx), "%s", "d:7");
+    int saved_dev_count = g_rf_device_count;
+    char saved_dev_id[sizeof(g_rf_devices[0].id)];
+    snprintf(saved_dev_id, sizeof(saved_dev_id), "%s", g_rf_devices[0].id);
+    if (g_rf_device_count < 1) g_rf_device_count = 1;
+    snprintf(g_rf_devices[0].id, sizeof(g_rf_devices[0].id), "%s", "7");
+    g_browse_dev = 0;
+    g_current_view = VIEW_DEVICE_BROWSER;
+    g_confirm_pending_rf_code = 0;
+    g_is_switching_activity = false;
+    remote_key_down(0x22);
+    remote_key_up(0x22);
+    CHECK(drain(kf, 16) == 0 && !g_is_switching_activity && g_confirm_pending_rf_code == 0x22,
+          "browsing a device: a start key the page turns off still waits for its confirm");
+    g_current_view = VIEW_DEVICE_BROWSER; /* the notice may redraw, the view stays */
+    remote_key_down(0x22);
+    remote_key_up(0x22);
+    CHECK(g_is_switching_activity && strcmp(g_switching_target_id, "40002") == 0,
+          "browsing a device: the second press starts the switch");
+    g_is_switching_activity = false;
+    g_rf_device_count = saved_dev_count;
+    snprintf(g_rf_devices[0].id, sizeof(g_rf_devices[0].id), "%s", saved_dev_id);
+    g_browse_dev = -1;
+    g_current_view = VIEW_DEVICES;
+    g_confirm_pending_rf_code = 0;
+    g_confirm_keys[1].off = false;
     g_confirm_key_count = 0;
     init_act_triggers();
 

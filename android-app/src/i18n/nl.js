@@ -658,6 +658,7 @@ export default {
     "manufacturer": "Fabrikant",
     "manufacturer_lbl": "Fabrikant",
     "mappings_copied_slots": "Koppelingen gekopieerd van Slot {other} naar Slot {cur}!",
+    "copy_settings_none": "Koppelingen gekopieerd van Slot {other} naar Slot {cur}. Slot {other} heeft geen instellingen op de Hub, dus die zijn niet gekopieerd.",
     "max_screen_buttons": "Maximum van 240 schermknoppen bereikt.",
     "menu": "Menu",
     "mfr_model_required": "Geef zowel fabrikant als model op.",

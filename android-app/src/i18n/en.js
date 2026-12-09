@@ -658,6 +658,7 @@ export default {
     "manufacturer": "Manufacturer",
     "manufacturer_lbl": "Manufacturer",
     "mappings_copied_slots": "Mappings copied from Slot {other} to Slot {cur}!",
+    "copy_settings_none": "Mappings copied from Slot {other} to Slot {cur}. Slot {other} has no settings stored on the Hub, so none were copied.",
     "max_screen_buttons": "Maximum of 240 screen buttons reached.",
     "menu": "Menu",
     "mfr_model_required": "Please specify both Manufacturer and Model.",

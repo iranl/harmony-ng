@@ -142,6 +142,39 @@ await t.check('copy to a screen remote offers settings only from a paired screen
   assert.equal(copyCalls[0].opts.copySettings, false, 'a Companion source copies no settings');
 });
 
+await t.check('copy with settings: a warning when the Hub had no settings to copy', async () => {
+  const app = Object.create(HarmonyAppRemotesScreen.prototype);
+  app.selectedRemoteSlot = 1;
+  app.remoteIsScreenless = false;
+  app.rfCopySlotsMeta = [
+    { slot: 1, active: true, name: 'Harmony Elite', hasScreen: true },
+    { slot: 4, active: true, name: 'Harmony Ultimate', hasScreen: true }
+  ];
+  let copied = false;
+  app.client = { async copyRFMapping() { return { ok: true, copiedMappings: true, copiedSettings: copied }; } };
+  app.loadRemoteView = async () => {};
+  const toasts = () => (document.getElementById('toastContainer')?.children || [])
+    .map(c => `${c.className} ${c.innerHTML} ${c.textContent}`).join('\n');
+  for (const settingsCopied of [false, true]) {
+    copied = settingsCopied;
+    const container = document.getElementById('toastContainer');
+    if (container) container.textContent = '';
+    app.copySlotMappings();
+    document.getElementById('rfCopySourceSelect').value = '4';
+    app.updateCopySlotNote();
+    document.getElementById('rfCopySettingsChk').checked = true;
+    document.getElementById('rfCopyMappingsChk').checked = true;
+    await app.confirmCopySlotModal();
+    const html = toasts();
+    if (settingsCopied) {
+      assert.ok(html.includes('toast-success') && !html.includes('toast-warning'), 'settings copied: the success toast');
+    } else {
+      assert.ok(html.includes('toast-warning') && html.includes('no settings stored'),
+        'copiedSettings false: a warning that no settings were copied');
+    }
+  }
+});
+
 await t.check('screen buttons render float-left 100/50/33 widths and confirm flags', async () => {
   const app = Object.create(HarmonyAppRemotesScreen.prototype);
   app.selectedRemoteSlot = 1;

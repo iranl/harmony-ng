@@ -1101,7 +1101,8 @@ Deletes a device that nothing uses any more. References are not removed: while a
 `startSequence`, `stopSequence`, `deviceIds` or any other step), another device's
 `btTriggerDeviceId`, or a key binding of a remote map (`remote_slot1_map.json` to
 `remote_slot6_map.json`, `bt_remote_map.json`) names the device, the delete is refused and nothing
-changes. Not counted, so a device never becomes impossible to delete: the map's own page for the
+changes. An activity's `numpadDevice` (7.6), the device its number keys go to, counts as such a
+binding. Not counted, so a device never becomes impossible to delete: the map's own page for the
 device (`devices/<id>`, removed from the maps together with the device, so a new device given the
 same id starts without it), map sections of activities and pages of devices that no longer exist, key layers (`layers/<name>`:
 no editor shows them yet, so a device a layer binds can still be deleted; the binding then sends nothing),
@@ -1129,7 +1130,9 @@ scanned: the web remote drops buttons of a device that no longer exists by itsel
   remote map the key bindings (`keys`: paths, at most 32, `count`: the total) and `groups`: the
   bindings counted per section, with its name (`type` `activity`, `device_page` for another device's
   page, `no_activity` for the default page `-1`/`default`, `other`). A screen button counts as a key
-  of its activity. Both web UIs show this as text, e.g. "Activities: Shield TV, Xbox (device list,
+  of its activity. So does an activity's `numpadDevice`: one key of that activity, listed as the
+  path `activities/<id>` with no key name (the UIs then say "1 key in Watch TV": it is the
+  activity's number pad device). Both web UIs show this as text, e.g. "Activities: Shield TV, Xbox (device list,
   start steps)", "Remote slot 1: 46 keys in TV (DTT)":
   ```json
   {
@@ -2645,7 +2648,16 @@ Returns physical button and screen mappings for the remote in the slot (1 to 6).
 - **Screen remote options of an activity** (sent only to remotes whose software reports them):
   `numpadDisabled` (true: no number pad in this activity), `favoritesEnabled`, `favorites` (an
   array of up to 48 `{label, deviceId, command, icon}` objects, the activity's favourites grid),
-  `favoritesIconOnly` (the grid without labels). An entry of `screen_buttons` or `favorites` may
+  `favoritesIconOnly` (the grid without labels), `numpadDevice` (a device id: the device the
+  number keys, `Number0` to `Number9`, `NumberPlus` and `NumberEnter`, go to in this activity).
+  A number key looks in this order: the activity's own binding of the key; then, when the
+  activity (or, for an activity without an entry of its own, the fallback entry `"-1"`,
+  `"default"` or the only activity) has a `numpadDevice` and no `numpadDisabled`, that device's
+  page in the map (`devices.<id>.<key>`), then the device's command of the key's name in
+  `devices.json` (nothing is sent when it has neither); without a `numpadDevice`, or when the
+  device no longer exists, the fallback entry's binding of the key, as for any other key. A
+  `numpadDevice` counts as a use of the device: the device cannot be deleted while it is set
+  (3.3). An entry of `screen_buttons` or `favorites` may
   carry `width` (`half` or `third`, or a percentage, `50` or `33`; anything else is the full
   width; favourites are always a third),
   `iconOnly` (no label when it has an icon) and `confirm` (true: the remote asks for a second

@@ -658,6 +658,7 @@ export default {
     "manufacturer": "Fabricante",
     "manufacturer_lbl": "Fabricante",
     "mappings_copied_slots": "¡Mapeos copiados de la ranura {other} a la ranura {cur}!",
+    "copy_settings_none": "Mapeos copiados de la ranura {other} a la ranura {cur}. La ranura {other} no tiene ajustes guardados en el Hub, así que no se copió ninguno.",
     "max_screen_buttons": "Se alcanzó el máximo de 240 botones de pantalla.",
     "menu": "Menú",
     "mfr_model_required": "Por favor especifique tanto el fabricante como el modelo.",

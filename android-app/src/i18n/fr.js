@@ -658,6 +658,7 @@ export default {
     "manufacturer": "Fabricant",
     "manufacturer_lbl": "Fabricant",
     "mappings_copied_slots": "Mappages copiés de l'emplacement {other} vers l'emplacement {cur} !",
+    "copy_settings_none": "Mappages copiés de l'emplacement {other} vers l'emplacement {cur}. L'emplacement {other} n'a aucun réglage enregistré sur le Hub, aucun n'a donc été copié.",
     "max_screen_buttons": "Maximum de 240 boutons à l'écran atteint.",
     "menu": "Menu",
     "mfr_model_required": "Veuillez spécifier le fabricant et le modèle.",

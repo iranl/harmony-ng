@@ -635,8 +635,9 @@ static void *config_push_once(void *arg) {
                 }
 
                 if (btn_layout && map_acts && cJSON_IsObject(map_acts)) {
-                    cJSON *fb = cJSON_GetObjectItemCaseSensitive(map_acts, "-1");
-                    if (!fb || !cJSON_IsObject(fb)) fb = cJSON_GetObjectItemCaseSensitive(map_acts, "default");
+                    /* the entry the Hub's key lookup falls back to: "-1", "default", or the map's
+                       only activity (rf_keymap.c fallback_activity_obj()) */
+                    cJSON *fb = (cJSON *)rf_map_fallback_entry(map);
                     uint8_t ckp[25] = {0};
                     int ck_in_pkt = 0, ck_total = 0, ck_dropped = 0;
                     /* the entries sent, as the remote keeps them: one per activity and code */

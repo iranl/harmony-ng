@@ -373,13 +373,18 @@ export class HarmonyAppRemotesScreen extends HarmonyAppRemotesB25 {
       return;
     }
     try {
-      await this.client.copyRFMapping(fromSlot, curSlot, {
+      const res = await this.client.copyRFMapping(fromSlot, curSlot, {
         copyMappings,
         copySettings,
         targetHasScreen: !this.remoteIsScreenless
       });
       this.closeCopySlotModal();
-      showToast(tf('mappings_copied_slots', { other: fromSlot, cur: curSlot }), 'success');
+      // The Hub copies no settings from a slot it has none stored for (copiedSettings: false)
+      if (copySettings && res && res.copiedSettings === false) {
+        showToast(tf('copy_settings_none', { other: fromSlot, cur: curSlot }), 'warning');
+      } else {
+        showToast(tf('mappings_copied_slots', { other: fromSlot, cur: curSlot }), 'success');
+      }
       await this.loadRemoteView();
     } catch (err) {
       showToast(t('push_failed') + (err.message || err), 'danger');

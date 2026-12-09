@@ -1066,7 +1066,8 @@
     "gesture_swipe_left",
     "gesture_swipe_right",
     "gesture_tap",
-    "remote_needs_usb_update"
+    "remote_needs_usb_update",
+    "copy_settings_none"
   ],
   "fr": [
     "map_action_help",
@@ -2131,7 +2132,8 @@
     "gesture_swipe_left",
     "gesture_swipe_right",
     "gesture_tap",
-    "remote_needs_usb_update"
+    "remote_needs_usb_update",
+    "copy_settings_none"
   ],
   "nl": [
     "map_action_help",
@@ -3199,7 +3201,8 @@
     "gesture_swipe_left",
     "gesture_swipe_right",
     "gesture_tap",
-    "remote_needs_usb_update"
+    "remote_needs_usb_update",
+    "copy_settings_none"
   ],
   "es": [
     "map_action_help",
@@ -4267,7 +4270,8 @@
     "gesture_swipe_left",
     "gesture_swipe_right",
     "gesture_tap",
-    "remote_needs_usb_update"
+    "remote_needs_usb_update",
+    "copy_settings_none"
   ],
   "it": [
     "map_action_help",
@@ -5335,6 +5339,7 @@
     "gesture_swipe_left",
     "gesture_swipe_right",
     "gesture_tap",
-    "remote_needs_usb_update"
+    "remote_needs_usb_update",
+    "copy_settings_none"
   ]
 }

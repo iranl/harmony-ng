@@ -132,17 +132,22 @@ static const cJSON *fallback_entry(const cJSON *map, const cJSON *acts) {
     return n == 1 ? only : NULL;
 }
 
-/* The remote's own stop key (remote_config.c init_act_triggers()) and the Hub's Off
- * (rf_keymap.c): both stop the activity in every activity, whatever the map says */
-static int is_off_key(const char *name) {
-    return strcasecmp(name, "PwrOff") == 0 || strcasecmp(name, "PowerOffActivity") == 0;
-}
-
 /* The activities of a slot's map: its "activities" object, or the top-level entries of an older
  * map (rf_keymap.c fallback_activity_obj()) */
 static const cJSON *map_activities(const cJSON *map) {
     const cJSON *acts = cJSON_GetObjectItemCaseSensitive(map, "activities");
     return acts && cJSON_IsObject(acts) ? acts : map;
+}
+
+const cJSON *rf_map_fallback_entry(const cJSON *map) {
+    if (!map || !cJSON_IsObject(map)) return NULL;
+    return fallback_entry(map, map_activities(map));
+}
+
+/* The remote's own stop key (remote_config.c init_act_triggers()) and the Hub's Off
+ * (rf_keymap.c): both stop the activity in every activity, whatever the map says */
+static int is_off_key(const char *name) {
+    return strcasecmp(name, "PwrOff") == 0 || strcasecmp(name, "PowerOffActivity") == 0;
 }
 
 int rf_build_button_list(const cJSON *map, rf_button_entry_t *out, int max, int help_keys, int sleep_menu) {

@@ -343,6 +343,18 @@ int main(void) {
     g_current_view = saved_view;
     g_browse_dev = -1;
 
+    /* The RF_CONFIRM_KEY_OFF entry survives the remote's saved file: after a save and a load,
+     * 0x12 still asks in 2002 (the fallback's) and not in 1001 (its "off" entry) */
+    save_rf_config();
+    memset(g_confirm_keys, 0, sizeof(g_confirm_keys));
+    g_confirm_key_count = 0;
+    load_rf_config();
+    snprintf(g_active_activity_id, sizeof(g_active_activity_id), "%s", "2002");
+    int asks_2002 = rf_key_requires_confirm(0x12);
+    snprintf(g_active_activity_id, sizeof(g_active_activity_id), "%s", "1001");
+    CHECK(g_confirm_key_count == 5 && asks_2002 && !rf_key_requires_confirm(0x12) && rf_key_requires_confirm(0x11),
+          "after save and load: RF_CONFIRM_KEY_OFF still overrides the fallback's confirm in 1001");
+
     /* 8. The favourites grid during a config sync: kept for a report of its own activity, left
      * for a report of another (its taps would act there); and its place among the home pages,
      * after the number pad (the transition between them slides) */

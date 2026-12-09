@@ -658,6 +658,7 @@ export default {
     "manufacturer": "Produttore",
     "manufacturer_lbl": "Produttore",
     "mappings_copied_slots": "Mappature copiate dallo Slot {other} allo Slot {cur}!",
+    "copy_settings_none": "Mappature copiate dallo Slot {other} allo Slot {cur}. Lo Slot {other} non ha impostazioni salvate sull'Hub, quindi non ne è stata copiata nessuna.",
     "max_screen_buttons": "Raggiunto il numero massimo di 240 pulsanti sullo schermo.",
     "menu": "Menu",
     "mfr_model_required": "Specifica sia il produttore che il modello.",
