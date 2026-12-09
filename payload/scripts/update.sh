@@ -127,9 +127,10 @@ REPO="${REPO%/}"
 [ -z "$REPO" ] && REPO="$DEFAULT_OTA"
 # the v3 releases' official source (a setting kept from before the migration): v4 is on ota4
 [ "$REPO" = "https://raw.githubusercontent.com/iranl/harmony-ng/ota" ] && REPO="$OTA_STABLE"
-# The other platform's official branches mean this platform's: the web UI and hub_rf pass the v4
-# stable URL (HARMONY_OTA_DEFAULT_URL), and update_state.conf may hold a time64 branch that a
-# check followed (follow_time64) while the remote commands want this Hub's own release
+# The other platform's official branches mean this platform's: the web UI passes the v4 stable
+# URL (frontend update_source.js), the programs of a v4 Hub too (HARMONY_OTA_DEFAULT_URL), and
+# update_state.conf may hold a time64 branch that a check followed (follow_time64) while the
+# remote commands want this Hub's own release
 case "$REPO" in
   "$OTA_V4_STABLE"|"$OTA_T64_STABLE") REPO="$OTA_STABLE" ;;
   "$OTA_V4_BETA"|"$OTA_T64_BETA") REPO="$OTA_BETA" ;;

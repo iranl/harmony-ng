@@ -600,18 +600,18 @@ jobs:
           mkdir -p build/output/kernel6
           cp -f artifacts/kernel6-images/harmony-hub-flash.uImage artifacts/kernel6-images/harmony-hub-rootfs.sqfs build/output/kernel6/
           # v4 (Linux 6.18) releases go to ota4 and point v3 Hubs at them (VERSION_V4 on ota); v4
-          # pre-releases and drafts go to ota-beta, without the pointer. Never ota itself from this
-          # tree (prepare-version refuses a 3.x version already)
+          # pre-releases and drafts go to ota-beta, without the pointer. A v4-time64 build goes to
+          # ota4-time64 or ota-beta-time64 and writes VERSION_TIME64 onto ota4 or ota-beta (v4 Hubs
+          # cross from there): publish_ota.py picks the branch by the build's platform. Never ota
+          # itself from this tree (prepare-version refuses a 3.x version already)
           case "${VERSION#v}" in
             [4-9].*|[1-9][0-9]*.*) ;;
             *) echo "::error::v${VERSION#v} is not a v4 release: not published"; exit 1 ;;
           esac
           VERSION="${VERSION#v}"
-          BRANCH=ota4
           CHANNEL=stable
           POINTER="--v4-pointer-branch ota"
           if [ "${{ github.event.inputs.prerelease }}" = "true" ] || [ "${{ github.event.inputs.draft }}" = "true" ]; then
-            BRANCH=ota-beta
             CHANNEL=beta
             POINTER=""
           fi
@@ -619,6 +619,6 @@ jobs:
           [ "${{ github.event.inputs.install_tool_only }}" = "true" ] && EXTRA="--install-tool-only"
           python scripts/publish_ota.py --version "$VERSION" --require-signature --channel "$CHANNEL" $EXTRA \
             --staging-tarball "release_assets/ota-staging-v${VERSION}.tar.gz" \
-            --push --remote "https://x-access-token:${GITHUB_TOKEN}@github.com/${{ github.repository }}.git" --branch "$BRANCH" $POINTER
+            --push --remote "https://x-access-token:${GITHUB_TOKEN}@github.com/${{ github.repository }}.git" $POINTER
           (cd release_assets && sha256sum "ota-staging-v${VERSION}.tar.gz" >> sha256sums.txt)
           gh release upload "v${VERSION}" "release_assets/ota-staging-v${VERSION}.tar.gz" release_assets/sha256sums.txt --clobber

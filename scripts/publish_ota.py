@@ -8,6 +8,8 @@ Features:
   3. Prepares or pushes to a dedicated orphan branch (or remote repository) with a single squashed commit:
      ota4 for v4 and later (the Linux 6.18 system; --v4-pointer-branch ota also writes VERSION_V4 for v3
      Hubs), ota for v3, ota-beta for pre-releases. This tree builds v4 only: it pushes no 3.x release.
+     A v4-time64 build goes to ota4-time64 or ota-beta-time64, and writes VERSION_TIME64 onto ota4 or
+     ota-beta, where v4 Hubs find it (update.sh follow_time64).
 """
 
 import io
@@ -528,22 +530,38 @@ def push_to_ota_branch(staging_dir: Path, version: str, remote_url: str = None, 
 def publish_v4_pointer(version: str, remote_url: str, branch: str = "ota"):
     """Write VERSION_V4 and v4/VERSION onto the v3 branch, keeping everything else on it: v3 Hubs
     install only the v3 release there and show the v4 banner from these files."""
+    publish_pointer(version, remote_url, branch, ("VERSION_V4", "v4/VERSION"))
+
+
+def publish_pointer(version: str, remote_url: str, branch: str, names: tuple):
+    """Write version into the files `names` on the remote's branch, keeping everything else on it."""
     import tempfile
     with tempfile.TemporaryDirectory() as tmp_git:
         tmp_path = Path(tmp_git)
         subprocess.run(["git", "clone", "--depth", "1", "--branch", branch, remote_url, str(tmp_path)], check=True)
-        (tmp_path / "VERSION_V4").write_text(version + "\n", encoding="utf-8")
-        (tmp_path / "v4").mkdir(exist_ok=True)
-        (tmp_path / "v4" / "VERSION").write_text(version + "\n", encoding="utf-8")
-        subprocess.run(["git", "add", "VERSION_V4", "v4/VERSION"], cwd=tmp_path, check=True)
+        for name in names:
+            (tmp_path / name).parent.mkdir(exist_ok=True)
+            (tmp_path / name).write_text(version + "\n", encoding="utf-8")
+        subprocess.run(["git", "add", *names], cwd=tmp_path, check=True)
         if subprocess.run(["git", "diff", "--cached", "--quiet"], cwd=tmp_path).returncode == 0:
             print(f"[+] {branch} already points to v{version}.")
             return
         subprocess.run(["git", "-c", "user.name=github-actions[bot]",
                         "-c", "user.email=github-actions[bot]@users.noreply.github.com",
-                        "commit", "-m", f"VERSION_V4: v{version}"], cwd=tmp_path, check=True)
+                        "commit", "-m", f"{names[0]}: v{version}"], cwd=tmp_path, check=True)
         subprocess.run(["git", "push", "origin", branch], cwd=tmp_path, check=True)
-        print(f"[+] {branch}: VERSION_V4 and v4/VERSION point to v{version}.")
+        print(f"[+] {branch}: {' and '.join(names)} point to v{version}.")
+
+
+# The v4-time64 branches and the v4 branch each one's VERSION_TIME64 is on: update.sh
+# follow_time64 on a v4 Hub reads it there, and crosses when it names a newer release.
+TIME64_POINTER = {"ota4-time64": "ota4", "ota-beta-time64": "ota-beta"}
+
+
+def publish_time64_pointer(version: str, remote_url: str, branch: str):
+    """After a v4-time64 release reached `branch`: VERSION_TIME64 onto its v4 branch."""
+    if branch in TIME64_POINTER:
+        publish_pointer(version, remote_url, TIME64_POINTER[branch], ("VERSION_TIME64",))
 
 
 def major_of(version: str) -> int:
@@ -553,16 +571,21 @@ def major_of(version: str) -> int:
         return 0
 
 
-def ota_branch(version: str, channel: str = "stable") -> str:
+def ota_branch(version: str, channel: str = "stable", platform: str = "v4") -> str:
     """The branch a release goes to: pre-releases and drafts to ota-beta; full releases of v4 and
-    later (the Linux 6.18 system) to ota4, of v2 and v3 to ota."""
-    if channel == "beta":
-        return "ota-beta"
-    return "ota4" if major_of(version) >= 4 else "ota"
+    later (the Linux 6.18 system) to ota4, of v2 and v3 to ota. A v4-time64 build to the same
+    name with -time64: a Hub reads its own platform's branches (update.sh)."""
+    branch = "ota-beta" if channel == "beta" else "ota4" if major_of(version) >= 4 else "ota"
+    return branch + "-time64" if platform == "v4-time64" else branch
 
 
-def check_ota_branch(version: str, branch: str) -> None:
-    """ota holds the v3 releases (v3 Hubs install from it), ota4 the v4 ones: never the other."""
+def check_ota_branch(version: str, branch: str, platform: str = "v4") -> None:
+    """ota holds the v3 releases (v3 Hubs install from it), ota4 the v4 ones: never the other. A
+    v4-time64 build goes to a -time64 branch only, and a v4 build never: each Hub refuses the other
+    platform's manifest, so on its branch a build would stop the updates of every Hub that reads it."""
+    if (platform == "v4-time64") != (branch in TIME64_POINTER):
+        raise SystemExit(f"[-] A {platform} build does not go to {branch}: its branch is "
+                         f"{ota_branch(version, 'beta' if 'beta' in branch else 'stable', platform)}.")
     if major_of(version) >= 4 and branch == "ota":
         raise SystemExit(f"[-] v{version} is another major version than the v3 releases on ota (it runs on the "
                          "Linux 6.18 system only): not published there. Its branch is ota4 "
@@ -577,7 +600,8 @@ def main():
     parser.add_argument("--push", "-p", action="store_true", help="Push to git remote OTA branch")
     parser.add_argument("--remote", "-r", default="", help="Remote git URL (e.g. git@github.com:iranl/harmony-ng.git)")
     parser.add_argument("--branch", "-b", default="",
-                        help="Target branch (default: ota4 for v4 and later, ota for v3; ota-beta with --channel beta)")
+                        help="Target branch (default: ota4 for v4 and later, ota for v3; ota-beta with --channel beta; "
+                             "a v4-time64 build: ota4-time64, ota-beta-time64)")
     parser.add_argument("--v4-pointer-branch", default="",
                         help="v4 release: also write VERSION_V4 and v4/VERSION onto this v3 branch (e.g. ota); "
                              "ignored for an older release")
@@ -597,8 +621,9 @@ def main():
 
     if args.promote:
         ver = promote_staging(args.promote, STAGING_DIR)
-        args.branch = args.branch or ota_branch(ver)
-        check_ota_branch(ver, args.branch)
+        platform = json.loads((STAGING_DIR / "manifest.json").read_text(encoding="utf-8")).get("platform", "v4")
+        args.branch = args.branch or ota_branch(ver, platform=platform)
+        check_ota_branch(ver, args.branch, platform)
         # an older draft or pre-release published later must not replace a newer stable release
         current = branch_version(args.remote, args.branch) if args.remote else ""
         if current and version_tuple(ver)[:1] != version_tuple(current)[:1]:
@@ -608,14 +633,16 @@ def main():
         if current and version_tuple(ver) <= version_tuple(current):
             print(f"[*] {args.branch} holds v{current}: v{ver} is not newer, not promoted.")
             # a re-run after the pointer push failed: the release is there, the pointer may not be
-            if version_tuple(ver) == version_tuple(current) and args.v4_pointer_branch and \
-                    major_of(ver) >= 4 and args.branch == "ota4":
-                publish_v4_pointer(ver, args.remote, args.v4_pointer_branch)
+            if version_tuple(ver) == version_tuple(current):
+                if args.v4_pointer_branch and major_of(ver) >= 4 and args.branch == "ota4":
+                    publish_v4_pointer(ver, args.remote, args.v4_pointer_branch)
+                publish_time64_pointer(ver, args.remote, args.branch)
             return
     else:
         ver = (args.version or (VERSION_FILE.read_text().strip() if VERSION_FILE.exists() else "1.3.0")).lstrip("v")
-        args.branch = args.branch or ota_branch(ver, args.channel)
-        check_ota_branch(ver, args.branch)
+        platform = build_platform() if major_of(ver) >= 4 else "v4"
+        args.branch = args.branch or ota_branch(ver, args.channel, platform)
+        check_ota_branch(ver, args.branch, platform)
         if (args.push or args.remote) and major_of(ver) < 4:
             # this tree's binaries link the 6.18 root file system's C library: a v3 Hub installing
             # them loses hub_daemon (v3 releases come from a v3 tree)
@@ -635,6 +662,8 @@ def main():
         push_to_ota_branch(STAGING_DIR, ver, remote_url=args.remote or None, branch=args.branch)
         if args.v4_pointer_branch and args.remote and major_of(ver) >= 4 and args.branch == "ota4":
             publish_v4_pointer(ver, args.remote, args.v4_pointer_branch)
+        if args.remote:
+            publish_time64_pointer(ver, args.remote, args.branch)
 
 if __name__ == "__main__":
     main()

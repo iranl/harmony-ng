@@ -1,10 +1,6 @@
 #ifndef OTA_SOURCE_H
 #define OTA_SOURCE_H
 
-/* The update source: where update.sh, the RF OTA and the Ethernet driver download come from.
- * The update_repo setting (settings.json) overrides it; update.sh keeps its own copy of the same
- * default (DEFAULT_OTA) because it runs without these binaries. */
-#define HARMONY_OTA_DEFAULT_URL "https://raw.githubusercontent.com/iranl/harmony-ng/ota4"
 /* The v3 (stock kernel) releases' source: its update_repo setting, carried over by a migration,
  * means the official source, and here that is the v4 one */
 #define HARMONY_OTA_V3_URL "https://raw.githubusercontent.com/iranl/harmony-ng/ota"
@@ -22,10 +18,17 @@
  * every Hub already in the field refuses a build of the other platform on every channel; a
  * missing field means "v4". Taken from the C library's own configuration, not set by hand: a
  * build cannot claim the wrong value, and hub_util, hub_rf and plugin_mgr cannot disagree. */
+/* The update source: where update.sh, the RF OTA and the Ethernet driver download come from:
+ * the stable branch of this platform (each Hub refuses the other platform's manifests). The
+ * update_repo setting (settings.json) overrides it; update.sh keeps its own copy of the same
+ * default (DEFAULT_OTA) because it runs without these binaries, and takes either platform's
+ * stable URL for its own. */
 #ifdef __UCLIBC_USE_TIME64__
 #define HARMONY_OTA_PLATFORM "v4-time64"
+#define HARMONY_OTA_DEFAULT_URL "https://raw.githubusercontent.com/iranl/harmony-ng/ota4-time64"
 #else
 #define HARMONY_OTA_PLATFORM "v4"
+#define HARMONY_OTA_DEFAULT_URL "https://raw.githubusercontent.com/iranl/harmony-ng/ota4"
 /* The platform a "v4" build crosses to by an update: "v4-time64". Its signed Hub package is
  * accepted only when it also carries the Linux 6.18 kernel and root file system it needs
  * (ota_verify.c ota_manifest_accept): update.sh stages its binaries, and the new root file
