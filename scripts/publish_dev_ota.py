@@ -202,16 +202,20 @@ def vtuple(v: str) -> tuple[int, ...]:
     return tuple(int(x) for x in str(v).split("."))
 
 
-def check_monotonic(index: list[dict], version: str, sha: str) -> bool:
-    """True for a re-run (same version, same commit); raises when the version does not grow"""
+def check_monotonic(index: list[dict], version: str, sha: str, folder: str) -> bool:
+    """True for a re-run (same version, same commit); raises when the version is published for
+    another commit or does not grow in its folder: a Hub on that channel installs only a newer
+    build. Other folders do not count: two runs started together publish in either order, and a
+    Hub that changes channel may install an older build (docs/DEV_BUILDS.md)."""
     for b in index:
         if b.get("version") == version:
             if b.get("sha") == sha:
                 return True
             raise PublishError(f"v{version} is published already for another commit ({str(b.get('sha'))[:12]})")
-    published = [vtuple(b["version"]) for b in index if re.fullmatch(r"\d+(\.\d+)+", str(b.get("version", "")))]
+    published = [vtuple(b["version"]) for b in index
+                 if b.get("folder") == folder and re.fullmatch(r"\d+(\.\d+)+", str(b.get("version", "")))]
     if published and vtuple(version) <= max(published):
-        raise PublishError(f"v{version} is not newer than the newest published build "
+        raise PublishError(f"v{version} is not newer than the newest published build of {folder} "
                            f"(v{'.'.join(map(str, max(published)))}): was the workflow file renamed or the run number reset?")
     return False
 
@@ -345,7 +349,7 @@ def publish(args, current: Path, out: Path) -> dict:
             raise PublishError(f"the build names an unknown platform: {platform[:40]!r} ({len(platform)} characters)")
         check_versions(files, version)
         index = read_index(current)
-        rerun = check_monotonic(index, version, sha)
+        rerun = check_monotonic(index, version, sha, folder)
         for b in index:
             if b.get("folder") == folder and kind == "branch" and b.get("branch") != args.branch:
                 raise PublishError(f"{folder} holds the build of branch {b.get('branch')!r}: "
