@@ -350,7 +350,8 @@ activity's own keys, and the keys of the fallback entry it does not override), t
   PrevChannel key) and `0x0046`.
 
 A remote keeps 64 entries (`RF_CONFIRM_KEYS_MAX`); the Hub sends no more and logs how many it
-left out.
+left out. It sends a code once per activity (`Back` and `PrevChannel` share `0x0224`), and a key's
+codes all or none: past the limit no activity gets only some of `Back`'s three.
 
 The remote asks for a second press within 4 s ("Press again to confirm") before it sends such a
 key, and drops the key-up of the first press. Confirm Switch (`payload[8]` of

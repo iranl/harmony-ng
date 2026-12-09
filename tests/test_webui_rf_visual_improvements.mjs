@@ -178,4 +178,31 @@ await t.check('pruneDefaultDeviceScreenButtons preserves width/iconOnly/confirm 
 });
 
 globalThis.alert = quietAlert;
+await t.check('a remote older than 2.4.0 (needs_usb): the update block names USB, without the RF button', async () => {
+  const { t: tr } = await import('../android-app/src/i18n.js');
+  const wrap = el('div', 'rfSlot3UpdateWrap');
+  const btn = el('button', 'rfSlot3UpdateBtn');
+  const note = el('div', 'rfSlot3OtaStatus');
+  wrap.style.display = 'none';
+  note.style.display = 'none';
+  const app = Object.create(HarmonyAppRemotesRf.prototype);
+  app.latestRemoteVersion = '4.1.0';
+  const slot = extra => ({ slots: [{ slot: 3, active: true, has_screen: true, model: 'elite', name: 'Elite',
+    address: 'AA', sw_version: '2.3.0', ota_available: false, needs_usb: true, ...extra }] });
+  app.renderRfSlotCard(slot({}), 3);
+  assert.equal(wrap.style.display, 'block');
+  assert.equal(btn.style.display, 'none');
+  assert.equal(note.style.display, 'block');
+  assert.equal(note.textContent, tr('remote_needs_usb_update'));
+  // after the USB update: an update offered shows the button again, and the notice goes
+  app.renderRfSlotCard(slot({ sw_version: '4.0.0', ota_available: true, needs_usb: false }), 3);
+  assert.equal(wrap.style.display, 'block');
+  assert.notEqual(btn.style.display, 'none');
+  assert.equal(note.style.display, 'none');
+  assert.equal(note.textContent, '');
+  // nothing offered and no USB needed: no block
+  app.renderRfSlotCard(slot({ sw_version: '4.1.0', ota_available: false, needs_usb: false }), 3);
+  assert.equal(wrap.style.display, 'none');
+});
+
 t.finish();

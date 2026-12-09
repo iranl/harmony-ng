@@ -132,7 +132,7 @@ typedef struct {
 #define MAX_RF_BUTTONS    RF_BUTTON_LIST_MAX   /* rf_proto.h: the most a push can carry */
 #define MAX_RF_STEPS      64
 #define MAX_ACT_TRIGGERS  16
-#define MAX_CONFIRM_KEYS  64 /* = RF_CONFIRM_KEYS_MAX (rf_proto.h): the Hub sends no more */
+#define MAX_CONFIRM_KEYS  RF_CONFIRM_KEYS_MAX /* rf_proto.h: the Hub sends no more */
 
 typedef struct {
     char id[13];

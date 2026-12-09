@@ -639,6 +639,8 @@ static void *config_push_once(void *arg) {
                     if (!fb || !cJSON_IsObject(fb)) fb = cJSON_GetObjectItemCaseSensitive(map_acts, "default");
                     uint8_t ckp[25] = {0};
                     int ck_in_pkt = 0, ck_total = 0, ck_dropped = 0;
+                    /* the entries sent, as the remote keeps them: one per activity and code */
+                    struct { int ci; uint16_t code; } ck_sent[RF_CONFIRM_KEYS_MAX];
                     for (int ci = 0; ci < nctx; ci++) {
                         cJSON *aobj = cJSON_GetObjectItemCaseSensitive(map_acts, ctxs[ci]);
                         /* Check keys defined on aobj plus fallback keys not overridden on aobj */
@@ -655,8 +657,21 @@ static void *config_push_once(void *arg) {
                                 if (!jcfm || !cJSON_IsTrue(jcfm)) continue;
                                 uint16_t codes[3];
                                 int ncodes = rf_button_name_codes(kitem->string, codes);
+                                /* a code this activity already has (Back and PrevChannel share 0x0224)
+                                   is not sent twice: the remote would not keep it either */
+                                int nnew = 0;
                                 for (int c = 0; c < ncodes; c++) {
-                                    if (ck_total >= RF_CONFIRM_KEYS_MAX) { ck_dropped++; continue; }
+                                    int dup = 0;
+                                    for (int k = 0; k < ck_total && !dup; k++)
+                                        dup = ck_sent[k].ci == ci && ck_sent[k].code == codes[c];
+                                    for (int k = 0; k < nnew && !dup; k++) dup = codes[k] == codes[c];
+                                    if (!dup) codes[nnew++] = codes[c];
+                                }
+                                /* a key whole or not at all: never one of Back's three codes alone */
+                                if (ck_total + nnew > RF_CONFIRM_KEYS_MAX) { ck_dropped += nnew; continue; }
+                                for (int c = 0; c < nnew; c++) {
+                                    ck_sent[ck_total].ci = ci;
+                                    ck_sent[ck_total].code = codes[c];
                                     ck_total++;
                                     int off = 1 + ck_in_pkt * 12;
                                     strncpy((char *)&ckp[off], ctxs[ci], 9);

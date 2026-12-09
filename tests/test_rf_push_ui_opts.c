@@ -9,6 +9,11 @@
  * - Devices 1 and 21 have a command and a power-on delay (21 the longest): the new remote gets
  *   both command lists and both Warmup steps; the older one only device 1's commands and no
  *   Warmup step for the activity (all or none: it cannot know whether device 21 is on).
+ * A second push: 16 activities, a confirm on Back and VolumeUp in "-1" and on Mute in activities
+ *   2 and 3 (70 entries in 17 contexts): the new remote gets 64, each code once per activity
+ *   (PrevChannel shares 0x0224 with Back), a key's codes all or none (the cut falls inside the
+ *   Back of activity 15: none of its three go, its VolumeUp does). Device 16 (the last an older remote has) as the
+ *   only warm-up device of activity 1: the older remote gets that Warmup step.
  * Same harness as test_rf_push_button_icons.c: the real hub_rf sources, /dev/rfspi a socket pair,
  * a radio thread that ACKs every frame. */
 #undef main
@@ -23,7 +28,7 @@
 #include "rf_spi.h"
 #include "rf_config_push.h"
 
-#define MAX_FRAMES 512
+#define MAX_FRAMES 2048
 
 typedef struct {
     uint8_t type;
@@ -218,6 +223,80 @@ int main(void) {
     const frame_t *sp = nth_type(1, RF_MSG_SETTINGS_PUSH, 0);
     CHECK(sp && (sp->p[24] & RF_SET_UI_OPTS_VALID) && (sp->p[24] & RF_SET_FONT_MASK) == RF_FONT_LARGE &&
           (sp->p[24] & RF_SET_NUMPAD_DISABLED), "SETTINGS_PUSH byte 24: the valid bit, Large, number pad off");
+
+    /* second push: the confirm key cap, and the 16th device's warm-up on an older remote */
+    {
+        char devs2[4096] = "{\"devices\": [";
+        for (int d = 0; d < 16; d++) {
+            char one[160];
+            snprintf(one, sizeof(one), "%s{\"id\": \"%d\", \"name\": \"Dev%d\", \"powerOnDelay\": %d, \"commands\": []}",
+                     d ? "," : "", 300 + d, d, d == 15 ? 4000 : 0);
+            strcat(devs2, one);
+        }
+        strcat(devs2, "]}");
+        write_file("/data/harmony/config/devices.json", devs2);
+        char acts2[4096] = "{\"activities\": [";
+        for (int a = 0; a < 16; a++) {
+            char one[160];
+            snprintf(one, sizeof(one), "%s{\"id\": \"%d\", \"name\": \"Act%d\", \"deviceIds\": [%s]}",
+                     a ? "," : "", 1 + a, 1 + a, a == 0 ? "\"315\"" : "");
+            strcat(acts2, one);
+        }
+        strcat(acts2, "]}");
+        write_file("/data/harmony/config/activities.json", acts2);
+        const char *map2 =
+            "{\"activities\": {\"-1\": {"
+            "\"Back\": {\"deviceId\": \"300\", \"command\": \"Back\", \"confirm\": true},"
+            "\"VolumeUp\": {\"deviceId\": \"300\", \"command\": \"VolumeUp\", \"confirm\": true}},"
+            "\"1\": {\"PrevChannel\": {\"deviceId\": \"300\", \"command\": \"PrevChannel\", \"confirm\": true}},"
+            "\"2\": {\"Mute\": {\"deviceId\": \"300\", \"command\": \"Mute\", \"confirm\": true}},"
+            "\"3\": {\"Mute\": {\"deviceId\": \"300\", \"command\": \"Mute\", \"confirm\": true}}}}";
+        write_file("/data/harmony/remote_slot1_map.json", map2);
+        write_file("/data/harmony/remote_slot2_map.json", map2);
+        g_config_version = 8;
+        run_push();
+
+        int total = 0, dup = 0;
+        int back[18][3] = {{0}};
+        char seen_ctx[80][12];
+        uint16_t seen_code[80];
+        for (int i = 0; i < s_frame_count[1]; i++) {
+            const frame_t *fr = &s_frames[1][i];
+            if (fr->type != RF_MSG_CONFIRM_KEY) continue;
+            for (int k = 0; k < fr->p[0] && k < 2; k++) {
+                const uint8_t *e = &fr->p[1 + k * 12];
+                uint16_t code = (uint16_t)(e[10] | (e[11] << 8));
+                char ctx[12] = {0};
+                memcpy(ctx, e, 10);
+                for (int j = 0; j < total && j < 80; j++)
+                    if (seen_code[j] == code && strcmp(seen_ctx[j], ctx) == 0) dup++;
+                if (total < 80) { snprintf(seen_ctx[total], 12, "%s", ctx); seen_code[total] = code; }
+                total++;
+                int ai = strcmp(ctx, "-1") == 0 ? 0 : atoi(ctx);
+                if (ai >= 0 && ai <= 17) {
+                    if (code == 0x0225) back[ai][0] = 1;
+                    if (code == 0x0224) back[ai][1] = 1;
+                    if (code == 0x0046) back[ai][2] = 1;
+                }
+            }
+        }
+        int split = 0;
+        for (int a = 0; a <= 17; a++) {
+            int n = back[a][0] + back[a][1] + back[a][2];
+            if (n != 0 && n != 3) split++;
+        }
+        CHECK(total == RF_CONFIRM_KEYS_MAX, "confirm keys: 70 wanted, the remote's 64 sent");
+        CHECK(dup == 0, "confirm keys: each code once per activity (PrevChannel and Back share 0x0224)");
+        CHECK(split == 0 && back[1][0] && back[1][1] && back[1][2], "confirm keys: Back's three codes all or none per activity");
+
+        int warm16 = 0;
+        for (int i = 0; i < s_frame_count[2]; i++) {
+            const frame_t *fr = &s_frames[2][i];
+            if (fr->type == RF_MSG_STEP_LIST_CHUNK && strncmp((const char *)&fr->p[14], "Warmup", 7) == 0 && fr->p[21] == 16)
+                warm16++;
+        }
+        CHECK(warm16 == 1, "older remote: the Warmup step of device 16, the last device it has");
+    }
 
     if (s_fail) {
         printf("[-] test_rf_push_ui_opts: FAILED\n");
