@@ -50,6 +50,20 @@ describe('Snackbar', () => {
     expect(region).toHaveTextContent('Saved.');
   });
 
+  it('leaves the region empty when the repeated message goes during the clear', async () => {
+    await act(() => service.show('Saved.'));
+    await act(() => service.show('Saved.'));
+    const region = screen.getByRole('status');
+
+    await act(() => service.dismiss());
+    // The first frame has run; the second, which would put the text back, is still waiting.
+    await act(() => vi.advanceTimersByTime(20));
+    await act(() => service.dismiss());
+    await act(() => vi.advanceTimersByTime(40));
+
+    expect(region.textContent?.trim()).toBe('');
+  });
+
   it('keeps an action snackbar for eight seconds', async () => {
     await act(() =>
       service.show('Could not reach the Hub', { action: { label: 'Retry', onclick: vi.fn() } }),

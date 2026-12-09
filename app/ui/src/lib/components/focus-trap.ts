@@ -113,8 +113,10 @@ function isRendered(element: HTMLElement): boolean {
 }
 
 function isFocusable(element: HTMLElement): boolean {
-  // Any negative tabindex takes an element out of the tab order.
-  if (Number.parseInt(element.getAttribute('tabindex') ?? '', 10) < 0) return false;
+  // A negative tabindex takes an element out of the tab order, and the browser reads one it cannot
+  // parse as -1 on an element that is not focusable by itself. Only with the attribute: a
+  // contenteditable element reads -1 without one and is still a stop.
+  if (element.hasAttribute('tabindex') && element.tabIndex < 0) return false;
   // Covers a control inside a disabled fieldset, which its own `disabled` does not show.
   if (element.matches(':disabled')) return false;
   if (element.getAttribute('aria-hidden') === 'true') return false;

@@ -37,14 +37,20 @@ describe('getFocusableElements', () => {
     expect(labels).toEqual(['button', 'a', 'textarea']);
   });
 
-  it('skips controls in a disabled fieldset and any negative tabindex', () => {
+  it('skips controls in a disabled fieldset, any negative tabindex and one the browser ignores', () => {
     const container = createContainer(`
       <button type="button">Kept</button>
       <fieldset disabled><button type="button">In fieldset</button></fieldset>
       <button type="button" tabindex="-2">Negative</button>
+      <div tabindex="x">Unparsable</div>
+      <div tabindex="">Empty</div>
+      <div contenteditable="true">Editable</div>
     `);
 
-    expect(getFocusableElements(container).map((element) => element.textContent)).toEqual(['Kept']);
+    expect(getFocusableElements(container).map((element) => element.textContent)).toEqual([
+      'Kept',
+      'Editable',
+    ]);
   });
 });
 
@@ -312,6 +318,22 @@ describe('trapFocus', () => {
     document.dispatchEvent(event);
 
     // The trap leaves the move to the browser, which focuses the listbox.
+    expect(event.defaultPrevented).toBe(false);
+    trap.release();
+  });
+
+  it('lets Tab reach a descendant of the focus, as the browser does', () => {
+    const container = createContainer(`
+      <button type="button">Close</button>
+      <div tabindex="0" role="listbox" aria-label="Devices"><button type="button">Inner</button></div>
+    `);
+    const trap = trapFocus(container);
+    container.querySelector<HTMLElement>('[role="listbox"]')!.focus();
+
+    const event = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true });
+    document.dispatchEvent(event);
+
+    // The listbox's own button is the next stop: the browser moves there.
     expect(event.defaultPrevented).toBe(false);
     trap.release();
   });
