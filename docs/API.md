@@ -1023,11 +1023,13 @@ it). The command fields are saved with `POST /api/command-save` (3.5) or a `comm
 - `stateSource` (`bt_link`, `probe`, `ha`, `plugin` or `assumed`) and `stateProbe` (an object
   `{"host", "port"}` or `{"url"}`) choose how the Hub knows the device's state (section 13, 13.1
   and 13.3). `null`, `""` or `"assumed"` removes `stateSource`, `null` removes `stateProbe`; left
-  out, the stored value is kept. They are checked only when the save carries one of them, against
-  the device as it is after the save: `bt_link` needs a `bdaddr`, `plugin` a `plugin`, `probe` a
-  target (`stateProbe`, or the device's own `netHost` and `netPort`, 13.3) and at most 32 devices
-  can have a probe. A save that changes other fields only is never refused for them. The loader
-  checks them again (13.1): a stored value the device cannot have runs as `assumed`, logged.
+  out, the stored value is kept. Every save checks them against the device as it is after the
+  save: `bt_link` needs a `bdaddr`, `plugin` a `plugin`, `probe` a target (`stateProbe`, or the
+  device's own `netHost` and `netPort`, 13.3), and at most 32 devices can have a probe (counted as
+  the loader counts: probes it can run). So a save that only removes what the source needs (the
+  `bdaddr` of a `bt_link` device) is refused too: send `"stateSource": null` with it. A
+  `stateProbe` that cannot be used is refused whatever the source. The loader checks them again
+  (13.1): a stored value the device cannot have runs as `assumed`, logged.
 - **Response `200 OK`**: `{"ok": true, "deviceId": "70321456", "id": "70321456"}` (both carry the device's id, the new one for a device the Hub just created)
 - **Response `400`**: `{"ok": false, "error": "stateSource: ..."}` or `"stateProbe: ..."` (the
   error starts with the field's name) when the device cannot have the source or the probe target

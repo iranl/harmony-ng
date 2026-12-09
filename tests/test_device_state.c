@@ -320,12 +320,20 @@ static void test_save_checks(void) {
     printf("[-] save checks\n");
     char err[160];
     cJSON *devs = cJSON_Parse("[{\"id\": \"1\", \"type\": \"IR\", \"stateSource\": \"bt_link\"}]");
-    CHECK(device_state_check_save(cJSON_GetArrayItem(devs, 0), devs, "", err, sizeof(err)) == -1 &&
+    CHECK(device_state_check_save(cJSON_GetArrayItem(devs, 0), devs, err, sizeof(err)) == -1 &&
           strncmp(err, "stateSource:", 12) == 0, "bt_link without bdaddr: refused, naming stateSource (%s)", err);
     cJSON_Delete(devs);
     devs = cJSON_Parse("[{\"id\": \"1\", \"type\": \"IR\", \"stateSource\": \"probe\", \"stateProbe\": {\"url\": \"https://tv/\"}}]");
-    CHECK(device_state_check_save(cJSON_GetArrayItem(devs, 0), devs, "", err, sizeof(err)) == -1 &&
+    CHECK(device_state_check_save(cJSON_GetArrayItem(devs, 0), devs, err, sizeof(err)) == -1 &&
           strncmp(err, "stateProbe:", 11) == 0, "an https url: refused, naming stateProbe (%s)", err);
+    cJSON_Delete(devs);
+    /* a stateProbe that cannot be used is refused whatever the source, not dropped quietly */
+    devs = cJSON_Parse("[{\"id\": \"1\", \"type\": \"IR\", \"stateSource\": \"ha\", \"stateProbe\": {\"url\": \"https://tv/\"}},"
+                       " {\"id\": \"2\", \"type\": \"IR\", \"stateProbe\": {\"host\": \"tv\", \"port\": 0}}]");
+    CHECK(device_state_check_save(cJSON_GetArrayItem(devs, 0), devs, err, sizeof(err)) == -1 &&
+          strncmp(err, "stateProbe:", 11) == 0, "ha with a stateProbe that cannot be used: refused (%s)", err);
+    CHECK(device_state_check_save(cJSON_GetArrayItem(devs, 1), devs, err, sizeof(err)) == -1 &&
+          strncmp(err, "stateProbe:", 11) == 0, "a stateProbe alone that cannot be used: refused (%s)", err);
     cJSON_Delete(devs);
     static const char *const bad[] = {
         "{\"host\": \"localhost\", \"port\": 80}", "{\"host\": \"127.0.0.5\", \"port\": 80}",
@@ -337,7 +345,7 @@ static void test_save_checks(void) {
         char js[256];
         snprintf(js, sizeof(js), "[{\"id\": \"1\", \"stateSource\": \"probe\", \"stateProbe\": %s}]", bad[i]);
         devs = cJSON_Parse(js);
-        int rc = device_state_check_save(cJSON_GetArrayItem(devs, 0), devs, "", err, sizeof(err));
+        int rc = device_state_check_save(cJSON_GetArrayItem(devs, 0), devs, err, sizeof(err));
         CHECK(rc == -1 && strncmp(err, "stateProbe:", 11) == 0, "stateProbe %s refused (%s)", bad[i], err);
         cJSON_Delete(devs);
     }
@@ -349,15 +357,23 @@ static void test_save_checks(void) {
     }
     snprintf(big + len, sizeof(big) - len, "]");
     devs = cJSON_Parse(big);
-    CHECK(device_state_check_save(cJSON_GetArrayItem(devs, 32), devs, NULL, err, sizeof(err)) == -1 &&
+    CHECK(device_state_check_save(cJSON_GetArrayItem(devs, 32), devs, err, sizeof(err)) == -1 &&
           strcmp(err, "at most 32 devices can have a probe") == 0, "the 33rd probe is refused (%s)", err);
-    CHECK(device_state_check_save(cJSON_GetArrayItem(devs, 32), devs, "probe", err, sizeof(err)) == 0,
-          "a device that already had its probe is not refused for the count");
+    snprintf(err, sizeof(err), "-");
+    CHECK(device_state_check_save(cJSON_GetArrayItem(devs, 32), devs, err, sizeof(err)) == -1,
+          "the 33rd is refused at every save of it, as the loader runs it as assumed");
     cJSON_Delete(cJSON_DetachItemFromArray(devs, 32));
-    CHECK(device_state_check_save(cJSON_GetArrayItem(devs, 31), devs, NULL, err, sizeof(err)) == 0, "the 32nd is fine");
+    CHECK(device_state_check_save(cJSON_GetArrayItem(devs, 31), devs, err, sizeof(err)) == 0, "the 32nd is fine");
+    /* a stored probe the loader cannot run (no target) does not count: 30 working, 1 broken, a new one */
+    cJSON_Delete(cJSON_DetachItemFromArray(devs, 31));
+    cJSON_ReplaceItemInArray(devs, 30, cJSON_Parse("{\"id\": \"31\", \"type\": \"IR\", \"stateSource\": \"probe\"}"));
+    cJSON_AddItemToArray(devs, cJSON_Parse("{\"id\": \"40\", \"stateSource\": \"probe\", \"stateProbe\": {\"host\": \"tv\", \"port\": 9}}"));
+    cJSON_AddItemToArray(devs, cJSON_Parse("{\"id\": \"41\", \"stateSource\": \"probe\", \"stateProbe\": {\"host\": \"tv\", \"port\": 9}}"));
+    CHECK(device_state_check_save(cJSON_GetArrayItem(devs, 32), devs, err, sizeof(err)) == 0,
+          "probes counted as the loader counts: one it cannot run does not count (%s)", err);
     cJSON_Delete(devs);
     devs = cJSON_Parse("[{\"id\": \"1\", \"type\": \"TCP\", \"netHost\": \"192.0.2.9\", \"netPort\": 23, \"stateSource\": \"probe\"}]");
-    CHECK(device_state_check_save(cJSON_GetArrayItem(devs, 0), devs, NULL, err, sizeof(err)) == 0, "a TCP device probes its own address");
+    CHECK(device_state_check_save(cJSON_GetArrayItem(devs, 0), devs, err, sizeof(err)) == 0, "a TCP device probes its own address");
     cJSON_Delete(devs);
     {
         /* the default target of a Combined device: its first http or tcp transport; HTTP without

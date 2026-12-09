@@ -43,11 +43,11 @@ cJSON *device_state_entries(const char *device);
  * table. Any thread; the config store calls it. */
 void device_state_config_changed(void);
 
-/* POST /api/device-save: dev is the device as it will be saved, devs the whole list it is in,
- * stored_source the stateSource it had (NULL: a new device; "" none). 0 when its stateSource and
- * stateProbe can be used; -1 with the reason, naming the field, in err (13.1, 13.3; a 33rd
- * probe: a device that already had a probe is not refused for the count). */
-int device_state_check_save(const cJSON *dev, const cJSON *devs, const char *stored_source, char *err, size_t err_sz);
+/* POST /api/device-save: dev is the device as it will be saved, devs the whole list it is in.
+ * 0 when its stateSource and stateProbe can be used; -1 with the reason, naming the field, in err
+ * (13.1, 13.3): a source the device cannot have, a stateProbe that cannot be used (whatever the
+ * source), or a 33rd probe counted as the loader counts. Run on every save of a device. */
+int device_state_check_save(const cJSON *dev, const cJSON *devs, char *err, size_t err_sz);
 
 #ifdef __cplusplus
 }

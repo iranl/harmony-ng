@@ -39,6 +39,7 @@ from mock_mqtt import MockBroker, MockClient  # noqa: E402
 PORT = 9420
 PORT_AUTH = 9421
 PORT_MQTT = 9422
+PORT_LIMIT = 9423
 BASE = "harmony/hub"
 BT_STATUS_FILE = "/tmp/hub_btstack_status.json"
 SHIELD = "48:B0:2D:04:6F:6E"
@@ -304,6 +305,19 @@ def test_main():
             st, inv = hub.http_get("/api/inventory")
             d10 = [d for d in inv.get("devices", []) if d.get("id") == "10"]
             check(d10 and d10[0].get("stateSource") == "probe", "still stored after it", str(d10))
+            # 13.1: a save that leaves the device with a source it cannot have is refused, also one that
+            # does not name stateSource; a stateProbe that cannot be used is refused whatever the source
+            st, r = hub.http_post("/api/device-save", {"deviceId": "7", "bdaddr": ""})
+            check(st == 400 and str(r.get("error", "")).startswith("stateSource:"),
+                  "removing the bdaddr of a bt_link device: 400 naming stateSource", str(r))
+            st, r = hub.http_post("/api/device-save", {"deviceId": "9", "stateProbe": {"url": "https://127.0.0.1/"}})
+            check(st == 400 and str(r.get("error", "")).startswith("stateProbe:"),
+                  "a stateProbe that cannot be used on a ha device: 400 naming stateProbe", str(r))
+            st, inv = hub.http_get("/api/inventory")
+            d7 = [d for d in inv.get("devices", []) if d.get("id") == "7"]
+            d9 = [d for d in inv.get("devices", []) if d.get("id") == "9"]
+            check(d7 and d7[0].get("bdaddr") == SHIELD and d9 and "stateProbe" not in d9[0],
+                  "both refused saves changed nothing", str(d7) + str(d9))
 
             ws.drain(1.2)
             st, r = hub.http_post("/api/device-save", {"deviceId": "9", "stateSource": "assumed"})
@@ -338,6 +352,23 @@ def test_main():
             os.unlink(log)
         except OSError:
             pass
+
+
+def test_probe_limit():
+    print("[-] the 32-probe limit through POST /api/device-save")
+    ports = [closed_port() for _ in range(34)]
+    env = {"HARMONY_TEST_NET_LOOPBACK_PORTS": ",".join(str(p) for p in ports)}
+    devs = [{"id": str(i + 1), "name": "P%d" % (i + 1), "type": "IR", "stateSource": "probe",
+             "stateProbe": {"host": "127.0.0.1", "port": ports[i]}} for i in range(32)]
+    devs.append({"id": "33", "name": "P33", "type": "IR"})
+    with HubHarness(port=PORT_LIMIT, env=env, extra_config_files={"devices.json": {"devices": devs}}) as hub:
+        st, r = hub.http_post("/api/device-save", {"deviceId": "33", "stateSource": "probe",
+                                                    "stateProbe": {"host": "127.0.0.1", "port": ports[32]}})
+        check(st == 400 and r.get("error") == "at most 32 devices can have a probe", "a 33rd probe: 400", str(r))
+        st, r = hub.http_post("/api/device-save", {"deviceId": "32", "stateProbe": {"host": "127.0.0.1", "port": ports[33]}})
+        check(st == 200, "the 32nd changes its own target: 200", str(r))
+        st, es = entries(hub)
+        check(len(es) == 32 and "33" not in es, "32 entries listed", str(sorted(es)))
 
 
 def test_user_role():
@@ -458,6 +489,7 @@ def test_mqtt():
 
 def main():
     test_main()
+    test_probe_limit()
     test_user_role()
     test_mqtt()
     if failed:

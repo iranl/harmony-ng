@@ -502,7 +502,11 @@ cJSON *device_state_entries(const char *device) {
     return arr;
 }
 
-int device_state_check_save(const cJSON *dev, const cJSON *devs, const char *stored_source, char *err, size_t err_sz) {
+int device_state_check_save(const cJSON *dev, const cJSON *devs, char *err, size_t err_sz) {
+    /* a stateProbe is checked whatever the source: one that cannot be used is refused, not
+     * dropped by the sanitizer without a word (13.3) */
+    const cJSON *jp = cJSON_GetObjectItemCaseSensitive(dev, "stateProbe");
+    if (jp && !cJSON_IsNull(jp) && state_probe_parse(jp, NULL, err, err_sz) != 0) return -1;
     char why[160];
     int src = device_state_source(dev, NULL, why, sizeof(why));
     if (why[0]) {
@@ -510,12 +514,16 @@ int device_state_check_save(const cJSON *dev, const cJSON *devs, const char *sto
         return -1;
     }
     if (src != STATE_SRC_PROBE) return 0;
-    if (stored_source && strcmp(stored_source, "probe") == 0) return 0; /* not a new probe: the limit is the loader's */
-    int count = 0;
+    /* counted as the loader counts (13.1): the other devices whose probe it would run, and this one */
+    char id[32];
+    device_id(dev, id, sizeof(id));
+    int count = 1;
     const cJSON *d = NULL;
     cJSON_ArrayForEach(d, devs) {
-        const char *s = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(d, "stateSource"));
-        if (s && strcmp(s, "probe") == 0) count++;
+        char other[32];
+        device_id(d, other, sizeof(other));
+        if (d == dev || strcmp(other, id) == 0) continue;
+        if (device_state_source(d, NULL, NULL, 0) == STATE_SRC_PROBE) count++;
     }
     if (count > DEVICE_STATE_MAX_PROBES) {
         snprintf(err, err_sz, "at most %d devices can have a probe", DEVICE_STATE_MAX_PROBES);

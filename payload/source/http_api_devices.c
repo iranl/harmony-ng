@@ -1547,12 +1547,6 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                     }
                 }
                 int dev_existed = found_dev != NULL;
-                /* the stored source, for the device state's 33rd-probe check (13.3) */
-                char stored_src[16] = "";
-                if (found_dev) {
-                    const cJSON *js = cJSON_GetObjectItemCaseSensitive(found_dev, "stateSource");
-                    if (cJSON_IsString(js)) snprintf(stored_src, sizeof(stored_src), "%s", js->valuestring);
-                }
                 if (!found_dev) {
                     found_dev = cJSON_CreateObject();
                     cJSON_AddStringToObject(found_dev, "id", dev_id);
@@ -2071,13 +2065,12 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                     cJSON_DeleteItemFromObjectCaseSensitive(found_dev, "stateProbe");
                     if (!cJSON_IsNull(j_sp)) cJSON_AddItemToObject(found_dev, "stateProbe", cJSON_Duplicate(j_sp, 1));
                 }
-                /* checked on the device as it will be saved (after the merge), when the save sets
-                 * one of the two: a save of other fields is never refused for them (a source that
-                 * broke later, a bdaddr dropped by forgetting the host, runs as assumed and is
-                 * logged by the device state, and the device stays editable) */
-                if (!bad_msg[0] && (j_ss || j_sp)) {
+                /* checked on the device as it will be saved (after the merge), at every save: a save
+                 * that leaves the device with a source it cannot have is refused (13.1), also one
+                 * that only removes what the source needs (its bdaddr, its own netHost) */
+                if (!bad_msg[0]) {
                     char st_err[160];
-                    if (device_state_check_save(found_dev, devs, dev_existed ? stored_src : NULL, st_err, sizeof(st_err)) != 0)
+                    if (device_state_check_save(found_dev, devs, st_err, sizeof(st_err)) != 0)
                         snprintf(bad_msg, sizeof(bad_msg), "%s", st_err);
                 }
                 /* "http": null or "tcp": null removes a combined device's kept connection (with its
