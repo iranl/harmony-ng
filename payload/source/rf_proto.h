@@ -170,6 +170,8 @@
 /* VERSION_REPORT payload[5]: the second byte of the capabilities (older remotes send 0) */
 #define RF_CAP_SLEEP_TIMER         0x0100  /* the Sleep Timer screen: button list atype RF_ATYPE_SLEEP_MENU, RF_MSG_SLEEP_* */
 #define RF_CAP_GESTURES            0x0200  /* has the gesture screen: sends the RF_KEY_SWIPE_* / RF_KEY_TAP keys */
+#define RF_CAP_TIME64_KERNEL       0x1000  /* the remote's kernel has the 64-bit time system calls (release 5
+                                              or newer): it can run a "v4-time64" remote_ui (ota_source.h) */
 
 /* The keys of the touch remotes' gesture screen (RF_MSG_BUTTON_PRESS), named by the Hub as the stock
  * remote named them (rf_keymap.c map_button_code()): a key map binds them like any other key */

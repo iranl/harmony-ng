@@ -16,6 +16,12 @@
  * manifest that names another platform is refused (ota_verify.c); a development build must name
  * this one. A constant of the build, not a runtime probe: hub_util and hub_rf cannot disagree. */
 #define HARMONY_OTA_PLATFORM "v4"
+/* The platform this one crosses to by an update: "v4-time64" (uClibc-ng 1.0.59, 64-bit time_t,
+ * an ABI break against "v4"). Its signed Hub package is accepted only when it also carries the
+ * Linux 6.18 kernel and root file system it needs (ota_verify.c ota_manifest_accept): update.sh
+ * stages its binaries, and the new root file system's rc.sh puts them in place at its first boot
+ * (build/kernel6/rc.sh). Any other manifest of it is refused, a remote image included. */
+#define HARMONY_OTA_CROSS_PLATFORM "v4-time64"
 
 #include <ctype.h>
 #include <string.h>

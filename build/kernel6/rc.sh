@@ -79,6 +79,64 @@ if [ $ROOTFS = 1 ]; then
     # a copy of the next root file system that an update staged and never used (power cut or
     # kill -9 during the update, update.sh kernel6_fetch): up to 4 MB of flash
     rm -f /cache/kernel6/rootfs.sqfs.new
+    # Hub programs an update staged for a crossing to another platform (update.sh platform_guard,
+    # v4 -> v4-time64): they take their place here, before anything runs them, when they are
+    # for this root file system's platform (/rom: no file in the overlay can hide it). Each is
+    # copied beside its place and renamed over it, then dropped from the stage: a power cut
+    # leaves whole files, and the next boot goes on. For another platform (the new root file
+    # system was refused, init.c: rootfs.sqfs.failed) they never run: the old programs stay, and
+    # the version they are is recorded again (also as the remote image's version, hub_rf offers
+    # that one; and their development build mark), so the update is offered again. Not on a rescue
+    # boot: /data is then the flash's old data, not the USB stick's the stage was made for (it
+    # waits for the boot with the stick). stage.new: one an update did not finish. stage.old: the
+    # stage of this root, set aside by an update cut before it put its own in place (update.sh
+    # stage_commit): it is this root's again.
+    S=/cache/kernel6/stage
+    if [ $RESCUE = 0 ]; then
+        rm -rf $S.new
+        if [ -d $S.old ]; then
+            if [ -d $S ]; then rm -rf $S.old; else mv -f $S.old $S; fi
+        fi
+    fi
+    if [ $RESCUE = 0 ] && [ -d $S ]; then
+        pf=$(cat /rom/etc/harmony/platform 2>/dev/null)
+        [ -n "$pf" ] || pf=v4
+        spf=$(cat $S/platform 2>/dev/null)
+        if [ -n "$spf" ] && [ "$spf" = "$pf" ]; then
+            ok=1
+            for f in $S/bin/* $S/lib/*; do
+                [ -f "$f" ] || continue
+                d=/data/harmony/${f#$S/}
+                mkdir -p "${d%/*}" && cp "$f" "$d.new" && chmod 755 "$d.new" && mv -f "$d.new" "$d" && rm -f "$f" ||
+                    { ok=0; rm -f "$d.new"; }
+            done
+            if [ $ok = 1 ] && { echo "$pf" > /data/harmony/platform.new && mv -f /data/harmony/platform.new /data/harmony/platform; }; then
+                rm -rf $S
+                up "staged Hub programs for $pf installed"
+            else
+                up "staged Hub programs for $pf: not all installed (flash full?), again at the next boot"
+            fi
+        else
+            v=$(cat $S/prev_version 2>/dev/null)
+            # superseded: an update of the running platform replaced this pending crossing and
+            # installed its own programs in place (update.sh apply_kernel6): its record is stale
+            [ -e $S/superseded ] && v=""
+            if [ -n "$v" ]; then
+                for f in VERSION remote_ui.version; do
+                    echo "$v" > /data/harmony/$f.new && mv -f /data/harmony/$f.new /data/harmony/$f
+                done
+                [ -f /etc/harmony_version ] && echo "$v" > /etc/harmony_version
+                if [ -f $S/prev_installed_build ]; then
+                    cp $S/prev_installed_build /data/harmony/installed_build.new &&
+                        mv -f /data/harmony/installed_build.new /data/harmony/installed_build
+                else
+                    rm -f /data/harmony/installed_build
+                fi
+            fi
+            rm -rf $S
+            up "staged Hub programs for ${spf:-an unfinished update} not installed: this root file system is $pf${v:+ (version $v kept)}"
+        fi
+    fi
     if [ "$(readlink /cache/bin/busybox)" != /bin/busybox ]; then
         if [ -f /cache/bin/busybox ] && [ ! -L /cache/bin/busybox ] && [ ! -e /cache/kernel6/busybox ]; then
             mv /cache/bin/busybox /cache/kernel6/busybox

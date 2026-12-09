@@ -10,8 +10,10 @@ Features:
      Hubs), ota for v3, ota-beta for pre-releases. This tree builds v4 only: it pushes no 3.x release.
 """
 
+import io
 import os
 import sys
+import time
 import json
 import hashlib
 import shutil
@@ -40,6 +42,8 @@ WWW_SEARCH_PATHS = [
     REPO_ROOT / "android-app" / "dist",
 ]
 VERSION_FILE = REPO_ROOT / "VERSION"
+# The platform of this tree's Hub binaries: the manifest's "platform" and the package's mark
+PKG_PLATFORM = "v4"
 STAGING_DIR = REPO_ROOT / "build" / "ota_staging"
 
 HUB_BINARIES = [
@@ -248,6 +252,17 @@ def package_ota(output_dir: Path, version: str, ota_installable: bool = True, ch
             for f in scripts_dir.iterdir():
                 if f.is_file():
                     tar.add(f, arcname=f"scripts/{f.name}")
+        # The platform mark as a script file: every update.sh installs scripts/ into /data/harmony,
+        # so also the 4.0.x one replaces a mark a Hub kept from v4-time64 after it went back with a
+        # 4.0.x bundle (init.sh starts no service when it differs from the root file system's).
+        # The update.sh of the transition release on skips it (it writes the mark itself).
+        if PKG_PLATFORM and major >= 4:
+            data = (PKG_PLATFORM + "\n").encode("ascii")
+            info = tarfile.TarInfo("scripts/platform")
+            info.size = len(data)
+            info.mode = 0o644
+            info.mtime = int(time.time())
+            tar.addfile(info, io.BytesIO(data))
         # Config (CA bundle etc.)
         config_dir = REPO_ROOT / "payload" / "config"
         if config_dir.is_dir():
@@ -321,7 +336,7 @@ def package_ota(output_dir: Path, version: str, ota_installable: bool = True, ch
     # Signed with the rest: a v4 Hub refuses a manifest that names another platform
     # (payload/source/ota_verify.c), whatever its version number says.
     if major >= 4:
-        manifest["platform"] = "v4"
+        manifest["platform"] = PKG_PLATFORM
     (output_dir / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
     write_release_info(output_dir, version, ota_installable, channel)
     print(f"[+] Packaged {len(manifest_files)} artifacts into {output_dir}")
@@ -429,8 +444,10 @@ def sign_manifest(output_dir: Path, require: bool) -> bool:
     return True
 
 # Files that other steps keep on a branch and that the single commit pushed below would drop: the
-# v4 pointer that the v4 release writes onto the v3 branch (VERSION_V4, v4/VERSION).
-CARRIED_FILES = ("VERSION_V4", "v4")
+# v4 pointer that the v4 release writes onto the v3 branch (VERSION_V4, v4/VERSION), and the
+# time64 pointer that a v4-time64 release writes onto its v4 branch (VERSION_TIME64, read by
+# update.sh follow_time64): a later v4 release keeps the crossing offered.
+CARRIED_FILES = ("VERSION_V4", "v4", "VERSION_TIME64")
 
 
 def carry_branch_files(work: Path, remote_url: str, branch: str, staging_dir: Path) -> list:
