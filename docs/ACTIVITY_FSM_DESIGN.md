@@ -1,12 +1,17 @@
 # Activity transitions as a state machine
 
-Design document, version 0.4 (2026-12-02). Status: proposal for roadmap phase 3 (task 3.1),
+Design document, version 0.5 (2026-12-08). Status: proposal for roadmap phase 3 (task 3.1),
 not implemented. Device names used as examples (a TV, a streamer, a soundbar) stand for any
 device of that transport.
 
 Roadmap tasks covered: 3.2 (sections 3, 4), 3.3 (8), 3.4 to 3.6 (5), 3.7 (9), 3.8 and 3.9 (10),
 3.10 and 3.11 (11, 13), 3.12 (11); 4.1 and 4.2 use 5.1 and 9; Home Assistant commands (4.3 to 4.6,
 discussion #351) use the step contract of section 4 and the rules of 7.
+
+Changes in 0.5: the formats of 5.1 and 5.2 are fixed in `docs/API.md` section 13 (MQTT topics
+`<base>/device_state/report` and `<base>/device_state`; a device's `stateSource` names its only
+reporter; `session` is a number that grows at each start of the reporter, and a lower one is
+refused).
 
 Changes in 0.4: state reports always name a Hub device (5.1): a Home Assistant entity exported
 to the Hub becomes a Hub device of its own (discussion #351), so the catalog key case is gone;
@@ -143,7 +148,7 @@ A Home Assistant entity exported to the Hub is a Hub device of its own (roadmap 
 every entry names a Hub device:
 
 ```json
-{"reporter": "ha", "session": "5f1c", "seq": 17,
+{"reporter": "ha", "session": 1764769912000, "seq": 17,
  "states": [
    {"device": "3", "available": true, "power": "on", "input": "HDMI 2",
     "volume": 0.35, "muted": false, "playing": "playing", "app": "Netflix"},
@@ -162,9 +167,10 @@ every entry names a Hub device:
 | `session`, `seq` | reporter start id, counter per report | ordering |
 
 Ways in, all carrying the same object: WebSocket action `device_state`, `POST /api/device-state`,
-MQTT `<base>/device/state` (not retained). Way out: a `device_state` event on the bus (WebSocket
-and MQTT), the same data in the snapshot, `GET /api/device-state`. A capability `device_state`
-tells reporters the Hub accepts reports.
+MQTT `<base>/device_state/report` (not retained). Way out: a `device_state` event on the bus
+(WebSocket, and MQTT retained on `<base>/device_state`), the same data in the snapshot,
+`GET /api/device-state`. The exact formats are in `docs/API.md` section 13. The capability
+`device_state_reports` tells reporters the Hub accepts reports.
 
 The mapping from an entity's own vocabulary to these fields is the reporter's job (for a media
 player, `standby` is `off`, `idle`, `playing` and `paused` are `on`). The Hub does not interpret
@@ -186,10 +192,11 @@ from, and the integration reports state by Hub device.
 5. **Bounded.** The reporter coalesces changes (2 s) and sends all its devices in one report.
    The Hub accepts at most one report per second per reporter, a bounded number of devices and
    a bounded body, and answers the rest with a retry hint.
-6. **Ordered.** Within a `session`, a report with a lower `seq` than the last accepted one is
-   dropped. A new `session` starts a new count.
-7. **One reporter per device.** A second reporter for the same device is refused with an error
-   that names the first.
+6. **Ordered.** Within a `session`, a report with a `seq` not higher than the last accepted one
+   is dropped. A higher `session` is a restart of the reporter and starts a new count; a lower
+   one (a late report from an earlier run) is dropped.
+7. **One reporter per device.** The device's `stateSource` names the only reporter it takes;
+   reports from any other reporter are refused.
 8. **Display fields do not drive the machine.** Volume, mute, playing and app are for the UIs.
    Steps use `available`, `power` and `input` only.
 

@@ -18,7 +18,8 @@ it is numbered; nothing it reads from the tree to build is executed (git show on
      build without them could never leave the development channel), the Linux 6.18 system
      (build/build_kernel6.sh), and main's payload/source/ota_keys.h byte for byte.
   5. version = <base>.<run number> (github.run_number: monotonic for this workflow file; do not
-     rename it), channel = nightly | pr:<N> | branch:<folder>, platform = v4.
+     rename it), channel = nightly | pr:<N> | branch:<folder>. The platform is not
+     decided here: the build names it (build/output/platform) and the publisher checks it.
 
 Writes key=value lines to $GITHUB_OUTPUT (or stdout). The pull request title is attacker text:
 it is passed on only as an output that later steps read through env, never in a shell line.
@@ -35,7 +36,6 @@ import sys
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-PLATFORM = "v4"
 # The folder of a branch build: the branch name with "/" as "-". The same rule is in
 # payload/source/ota_channel.h (ota_branch_folder_ok): 1-64 of A-Z a-z 0-9 . _ -, starting with a
 # letter or a digit, no "..".
@@ -132,7 +132,7 @@ def plan(kind: str, *, main_version: str, tags: list[str], main_keys_text: str, 
         raise PlanError(msg)
     if not SHA_RE.match(sha or ""):
         raise PlanError("a 40-character commit id (lowercase hex) is required")
-    out = {"kind": kind, "sha": sha, "platform": PLATFORM, "base": base, "title": "", "pr": "", "branch": "",
+    out = {"kind": kind, "sha": sha, "base": base, "title": "", "pr": "", "branch": "",
            "folder": "", "ref": ""}
     if kind == "nightly":
         # the nightly is main's head, nothing else: an older commit of main would be a downgrade

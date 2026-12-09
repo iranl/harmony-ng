@@ -76,7 +76,7 @@ class Plan(unittest.TestCase):
         self.assertEqual(out["version"], "4.0.0.58")
         self.assertEqual(out["channel"], "pr:317")
         self.assertEqual(out["folder"], "pr/317")
-        self.assertEqual(out["platform"], "v4")
+        self.assertNotIn("platform", out)  # the build names it, the publisher checks it
         self.assertEqual(out["title"], "fix: thing <b>")
 
     def test_base_from_main_and_tags_not_the_tree(self):
@@ -262,7 +262,11 @@ class Publish(unittest.TestCase):
         if branches is not None:
             (self.d / "branches.json").write_text(json.dumps(branches))
             cmd += ["--branches", str(self.d / "branches.json")]
-        r = subprocess.run(cmd, capture_output=True, text=True, env=dict(os.environ, OTA_DEV_SIGNING_KEY=key), cwd=self.d)
+        gh_out = self.d / "github_output"
+        gh_out.write_text("")
+        r = subprocess.run(cmd, capture_output=True, text=True, cwd=self.d,
+                           env=dict(os.environ, OTA_DEV_SIGNING_KEY=key, GITHUB_OUTPUT=str(gh_out)))
+        self.outputs = gh_out.read_text()
         if check:
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         return r
@@ -299,6 +303,51 @@ class Publish(unittest.TestCase):
         self.assertEqual([b["channel"] for b in idx["builds"]], ["pr:317"])
         self.assertEqual(idx["builds"][0]["title"], "t")
 
+    def test_platform_from_the_build(self):
+        # a uClibc-ng 1.0.59 build names v4-time64: every 32-bit time Hub refuses its manifest
+        self.publish(art=self.artifact("4.0.0.58", extra={"platform": b"v4-time64\n"}))
+        m = json.loads((self.d / "out" / "pr" / "317" / "manifest.json").read_text())
+        self.assertEqual(m["platform"], "v4-time64")
+        self.assertNotIn("platform", m["files"])
+        self.assertFalse((self.d / "out" / "pr" / "317" / "platform").exists())
+        # the index entry and build.json name it too: a Hub lists only the builds of its platform
+        idx = json.loads((self.d / "out" / "index.json").read_text())
+        self.assertEqual([b["platform"] for b in idx["builds"]], ["v4-time64"])
+        self.assertEqual(set(idx), {"builds"})  # no top-level platform: each entry names its own
+        b = json.loads((self.d / "out" / "pr" / "317" / "build.json").read_text())
+        self.assertEqual(b["platform"], "v4-time64")
+        # the comment job gets it (a value from the list only) for the tester steps
+        self.assertEqual(self.outputs, "platform=v4-time64\n")
+
+    def test_build_without_a_platform_file_is_v4(self):
+        self.publish(art=self.artifact("4.0.0.58"))
+        m = json.loads((self.d / "out" / "pr" / "317" / "manifest.json").read_text())
+        self.assertEqual(m["platform"], "v4")
+        self.assertEqual(self.outputs, "platform=v4\n")
+
+    def test_platform_line_endings_accepted(self):
+        for i, raw in enumerate((b"v4-time64", b"v4-time64\r\n", b"  v4\n\n")):
+            with self.subTest(raw=raw):
+                out = self.d / f"out{i}"
+                self.publish(art=self.artifact("4.0.0.58", name=f"art{i}", extra={"platform": raw}), out=out)
+                m = json.loads((out / "pr" / "317" / "manifest.json").read_text())
+                self.assertEqual(m["platform"], raw.strip().decode())
+
+    def test_unknown_platform_refused(self):
+        # the whole file must be a name from the list: nothing padded past a cut, nothing empty
+        bad = (b"v5\n", b"", b"  \n", b"v4" + b" " * 30 + b"x", b"v4-time64" + b" " * 23 + b"junk",
+               b"V4", b"v4\x00", b"\xef\xbb\xbfv4", b"v4\nv4-time64\n", b"v4" * 600000)
+        for i, raw in enumerate(bad):
+            with self.subTest(raw=raw[:40]):
+                r = self.publish(art=self.artifact("4.0.0.58", name=f"art{i}", extra={"platform": raw}),
+                                 out=self.d / f"out{i}", check=False)
+                self.assertNotEqual(r.returncode, 0)
+                self.assertIn("unknown platform", r.stdout)
+                self.assertEqual(self.outputs, "")
+                # the refusal quotes the start of the file and its length, never all of it
+                self.assertLess(len(r.stdout) + len(r.stderr), 2000)
+                self.assertIn(f"({len(raw.decode('ascii', 'replace').strip())} characters)", r.stdout)
+
     def test_version_must_reach_the_binaries(self):
         r = self.publish(art=self.artifact("4.0.0.58", daemon_version="4.0.0"), check=False)
         self.assertNotEqual(r.returncode, 0)
@@ -309,12 +358,21 @@ class Publish(unittest.TestCase):
     def test_versions_only_grow(self):
         self.publish(version="4.0.0.58")
         self.advance()
-        r = self.publish(version="4.0.0.57", pr="318", check=False)
+        r = self.publish(version="4.0.0.57", check=False)
         self.assertIn("not newer", r.stdout)
         r = self.publish(version="4.0.0.58", sha=SHA2, check=False)
         self.assertIn("another commit", r.stdout)
         r = self.publish(version="4.0.0.58")
         self.assertIn("re-run", r.stdout)
+
+    def test_runs_of_two_channels_publish_in_either_order(self):
+        # runs 57 (pr 317) and 58 (pr 318) dispatched together: 58 published first
+        self.publish(version="4.0.0.58", pr="318")
+        self.advance()
+        self.publish(version="4.0.0.57", pr="317")
+        self.advance()
+        self.assertEqual(sorted(b["version"] for b in json.loads((self.current / "index.json").read_text())["builds"]),
+                         ["4.0.0.57", "4.0.0.58"])
 
     def test_keys(self):
         r = self.publish(key=REL_SEED, check=False)

@@ -62,6 +62,8 @@ ELF_MACHINE_MIPS = 8
 
 # The core binaries a deploy needs (a deploy without hub_rf left the Hub without its RF daemon)
 REQUIRED_HUB_BINARIES = ("hub_daemon", "hub_rf", "hub_btstack", "hub_util")
+# The platform these binaries are built for (payload/source/ota_source.h HARMONY_OTA_PLATFORM)
+DEPLOY_PLATFORM = "v4"
 
 
 def elf_machine(path: pathlib.Path) -> int | None:
@@ -564,8 +566,11 @@ class HubDeployer:
 
     FLUSH_CMD = "(/cache/bin/sync || /cache/bin/busybox sync || sync) 2>/dev/null || true"
 
+    # chmod skips links: busybox and dropbearmulti in bin/ link into the 6.18 root file system,
+    # and a chmod through them copies the whole program into the overlay's upper layer (1 MB of
+    # flash until init.c removes it at the next boot)
     RESTART_CMD = (
-        "chmod +x /data/harmony/bin/* /data/harmony/*.sh /data/harmony/init.sh 2>/dev/null || true; "
+        "for f in /data/harmony/bin/* /data/harmony/*.sh; do [ -L \"$f\" ] || chmod +x \"$f\" 2>/dev/null; done; "
         "mkdir -p /data/harmony/scripts 2>/dev/null || true; "
         "ln -sf /data/harmony/init.sh /data/harmony/scripts/init.sh 2>/dev/null || true; "
         "rm -f /data/harmony/bin/hub_sync /data/harmony/bin/sync /cache/bin/sync /data/harmony/bin/mknod /data/harmony/bin/register_ehci /data/harmony/bin/eth_fix 2>/dev/null || true; "
@@ -755,6 +760,36 @@ class HubDeployer:
                               "system as it is: --skip-kernel-check.", file=sys.stderr)
                         return False
 
+        # The programs' platform against the Hub's root file system (/rom: the 6.18 root's own
+        # mark, none before the time64 platform: v4). On another one init.sh would start nothing.
+        # Runs after the system image step above: a Hub whose root is another platform is first
+        # offered this tree's images, the way out this refusal names. Only exit status 0 is an
+        # answer (no mark prints v4): a failed SSH call is not read as v4.
+        if not self.webui_only:
+            rom = self.run_ssh("cat /rom/etc/harmony/platform 2>/dev/null || echo v4")
+            if getattr(rom, "returncode", 1) != 0:
+                msg = "The Hub's root file system platform could not be read (SSH failed)."
+                if self.dry_run:
+                    print(f"    [dry-run] {msg}")
+                else:
+                    print(f"[-] {msg} Nothing was changed. Run the deploy again.", file=sys.stderr)
+                    return False
+            rom_platform = (getattr(rom, "stdout", "") or "").strip() or "v4"
+            if getattr(rom, "returncode", 1) == 0 and rom_platform != DEPLOY_PLATFORM:
+                msg = (f"The Hub's root file system is for platform {rom_platform}, these programs are for "
+                       f"{DEPLOY_PLATFORM}: their C library differs and the Hub would start no Harmony-NG "
+                       "service (init.sh).")
+                if self.dry_run:
+                    print(f"    [dry-run] {msg}")
+                else:
+                    # the images this deploy found, or where they would be (bundle or checkout)
+                    folder = flash_img.parent if flash_img else (
+                        self.script_dir / "kernel6" if self.bundle_layout else self.repo_root / "build" / "output" / "kernel6")
+                    print(f"[-] {msg} Nothing was changed. Deploy a build for {rom_platform}, or write this "
+                          f"build's system images first (tools/install_kernel6.py {self.hub_host} --files {folder}).",
+                          file=sys.stderr)
+                    return False
+
         # If stock BusyBox lacks df, stage local BusyBox in RAM (/tmp)
         # so free space checks and tools work before /cache/bin/busybox is deployed.
         has_df = self.run_ssh("test -x /cache/bin/busybox && /cache/bin/busybox df -k / >/dev/null 2>&1 || type df >/dev/null 2>&1")
@@ -762,12 +797,12 @@ class HubDeployer:
             local_bb = self.bin_dir / "busybox"
             if local_bb.is_file():
                 try:
-                    with open(local_bb, "rb") as f_in:
-                        stage_res = subprocess.run(
-                            self.get_ssh_cmd("cat > /tmp/busybox && chmod 755 /tmp/busybox"),
-                            stdin=f_in,
-                            capture_output=True,
-                        )
+                    stage_res = ssh_hostkeys.stage_busybox(
+                        self.get_ssh_cmd("")[:-1],
+                        local_bb,
+                        "/tmp/busybox",
+                        timeout=120,
+                    )
                     if stage_res.returncode == 0:
                         self.staged_ram_bb = True
                 except Exception as e:
@@ -1017,6 +1052,12 @@ class HubDeployer:
             if ver_file.is_file():
                 print("[*] Syncing VERSION file to /data/harmony/VERSION...")
                 self.deploy_file_if_changed(ver_file, "/data/harmony/VERSION", "644")
+
+            # The platform of the programs deployed (payload/source/ota_source.h): init.sh starts
+            # none on a root file system of another platform (/rom/etc/harmony/platform)
+            if not self.dry_skip(f"record platform {DEPLOY_PLATFORM} in /data/harmony/platform"):
+                self.run_ssh(f'[ "$(cat /data/harmony/platform 2>/dev/null)" = {DEPLOY_PLATFORM} ] || '
+                             f'echo {DEPLOY_PLATFORM} > /data/harmony/platform')
 
             # Persist factory skin ID to /data/harmony/skin (only when missing or changed) and offer Wi-Fi fallback on Pro 2400 (115)
             if not self.dry_run:

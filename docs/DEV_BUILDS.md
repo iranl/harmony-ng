@@ -25,7 +25,8 @@ Roadmap task 6.14. The HTTP side is in [API.md, section 2.4](API.md#24-developme
    itself).
 6. Remotes: after the Hub, update each remote from the **Remotes** page (the remote's own update
    mark does not show development builds). The remote image must be the Hub's version: when the
-   nightly moved on after the Hub update, update the Hub first.
+   nightly moved on after the Hub update, update the Hub first. For a `v4-time64` build, see
+   below for remotes (a transition Hub updates them before step 5).
 7. Going back: **Update channel** **Stable releases**, then **Install Update**. The Hub offers the
    release the build was based on, or a newer one, although its version is lower than the build's
    (`4.0.0` after `4.0.0.57`). Then update the remotes the same way. While that base is only a
@@ -33,7 +34,40 @@ Roadmap task 6.14. The HTTP side is in [API.md, section 2.4](API.md#24-developme
    after a version bump before its release), Stable releases has no such release: choose **Beta
    (pre-releases)** instead, which has it once the pre-release is out; when neither channel has
    it, install a release with the release bundle (`build/deploy_hub.py`). The check says so
-   instead of "up to date".
+   instead of "up to date". This is for `v4` builds; a Hub that took a `v4-time64` build goes
+   back as described below.
+
+**`v4-time64` builds** (the pull request comment names the platform). From #367 on, builds are
+for the platform `v4-time64` (uClibc-ng 1.0.59, 64-bit `time_t`), not `v4`. A plain v4 Hub
+refuses such a build (the check may offer it, the install then ends with "Update refused") and
+its build list does not show it.
+
+- A Hub already on `v4-time64` (it installed an earlier `v4-time64` build) takes the next one
+  with steps 4 and 5.
+- A v4 Hub that runs the transition release (#416: its development build, or a release that has
+  it) first updates each remote (see Remotes below: before the crossing, not after it), then sets
+  the channel through the API instead of step 4: `POST /api/update-channel` with
+  `{"channel": "pr:367"}`, then step 5. That install is the crossing: it replaces the system.
+  (Over MQTT the `update_channel` action refuses a development channel unless the Hub logs in to
+  the broker.)
+- Remotes (on a transition Hub before step 5, otherwise step 6): a `v4-time64` Hub sends its remote image only to a remote whose `remote_ui`
+  reports the Linux 6.18 system (`RF_CAP_TIME64_KERNEL`). The transition release's `remote_ui`
+  reports it, from the running kernel. So, while the Hub still runs the transition release,
+  update each remote from the **Remotes** page; a remote on the stock kernel (2.6.37) also gets
+  Linux 6.18 over USB with `tools/install_remote_kernel6.py` (it keeps `/data/remote_ui`). After
+  the crossing the **Remotes** page updates them. Only a remote the Hub could not update before
+  the crossing (it still runs an older `remote_ui`) needs USB: build the pull request's
+  `remote_ui`, at the build's commit (`bash build/compile_all.sh remote`, with the ARM 2026.08-1 toolchain in `build/toolchains`),
+  then install it with `python remote/deploy_remote.py`.
+- Going back (instead of step 7): no update channel leads back to `v4`, a `v4-time64` Hub follows
+  the `v4-time64` builds and releases only. Install a `v4` release with its release bundle
+  (`build/deploy_hub.py`; the transition release's or a newer one, a 4.0.x one works too) and
+  answer yes when it offers to write the bundle's kernel and root file system. Never use
+  `--skip-kernel-check` there: it would put `v4` programs on the `v4-time64` C library. A 4.0.x
+  bundle leaves the Hub's platform mark (`/data/harmony/platform`) at `v4-time64`, which 4.0.x
+  ignores; the transition release's package carries the `v4` mark, so its update replaces it
+  (#416).
+  Then update the remotes from the **Remotes** page (a `v4` Hub sends its image to any remote).
 
 What to expect:
 
@@ -72,31 +106,39 @@ Nothing is built while `VERSION` on `main` is 3.x or `main` has no development k
 then ends with a notice.
 
 Do not rename `.github/workflows/dev-ota.yml`: its run number is the fourth version field, and a
-renamed workflow counts from 1 again (the publisher then refuses every build as not newer).
+renamed workflow counts from 1 again (the publisher then refuses every build of a channel that has
+one as not newer).
 
 ### 2.2 How it is built and published
 
 | Job | Runs | Can |
 |---|---|---|
-| plan | `main`'s `scripts/dev_ota_plan.py` | read the repository; decides the commit, the version (base from `main` and the newest release tag, never the build's own `VERSION`), the channel, the platform |
-| build | the commit's `build/ci_build_all.sh` (untrusted code) | read the repository; restore the toolchain caches (`cache-mode: read`: it cannot save one); upload an artifact |
+| plan | `main`'s `scripts/dev_ota_plan.py` | read the repository; decides the commit, the version (base from `main` and the newest release tag, never the build's own `VERSION`), the channel (the platform is the build's, see below) |
+| build | the commit's `build/ci_build_all.sh` (untrusted code) | read the repository; restore the toolchain caches (`cache-mode: read`: it cannot save one), download (SHA-256 checked) the toolchains no cache holds and the commit's tree uses: Bootlin 2017.05 for MIPS and ARM when its `compile_all.sh` does not name 2026.08-1; when it does, 2026.08-1 for MIPS and ARM plus MIPS 2017.05 (the rescue `hub_util`), no ARM 2017.05 (a failed 2026.08-1 download is a warning: that build then stops in `compile_all.sh`); upload an artifact |
 | publish | `main`'s `scripts/publish_dev_ota.py`, Environment `ota-dev` | sign with the development key and push the branch `ota-dev` |
-| comment | shell | comment on the pull request (version and commit only) |
+| comment | shell | comment on the pull request (version, commit and the published platform, with the steps for that platform) |
 | sweep | `main`'s `scripts/publish_dev_ota.py --sweep-only`, Environment `ota-dev` | only when the nightly is skipped because `main` did not move: remove the builds of closed pull requests and deleted branches (no signing key; pushes only when a folder goes) |
 
 The publish job reads the artifact as data, outside the checkout: it takes only
-`hub_ota.tar.gz`, `bin/arm/remote_ui.ota.gz` and the two `kernel6/` images (regular files, 32 MB
-per build), checks that `hub_daemon` and `remote_ui` carry the version, and writes a new
-`manifest.json` (`version`, `ota_installable`, `platform: "v4"`, `dev: {channel, kind, pr, branch,
+`hub_ota.tar.gz`, `bin/arm/remote_ui.ota.gz`, the two `kernel6/` images and `platform` (regular
+files, 32 MB per build), checks that `hub_daemon` and `remote_ui` carry the version, and writes a new
+`manifest.json` (`version`, `ota_installable`, `platform`, `dev: {channel, kind, pr, branch,
 sha, run, built_at}`, `files`) signed with `OTA_DEV_SIGNING_KEY`. It refuses a key that is not in
-`OTA_DEV_PUBKEYS` or that is a release key, and a version that is not newer than every published
-one (a re-run of the same commit is allowed). Before it signs anything it checks that the build
+`OTA_DEV_PUBKEYS` or that is a release key, and a version that is not newer than the build its
+folder holds (a re-run of the same commit is allowed). Other folders do not count: two runs started
+together may publish in either order. Before it signs anything it checks that the build
 job could not save a cache (a canary entry the build job tries to save before it runs any build
 code): if the entry exists, `cache-mode` was not enforced and nothing is signed (then build pull
-requests in a container that cannot reach the runner, and delete the entry).
+requests in a container that cannot reach the runner, and delete the entry). `platform` is what the
+build's binaries are for (`build/output/platform`, written by `build/compile_all.sh` from #367
+on): exactly `v4` (uClibc-ng 1.0.24) or `v4-time64` (uClibc-ng 1.0.59, 64-bit `time_t`) after
+leading and trailing white space, anything else (empty included) is refused; a build without the
+file (a tree before #367) is `v4`. The manifest, `build.json` and the build's entry in
+`index.json` name it, and the publish job hands it to the comment job.
 
 Branch `ota-dev` holds one squashed commit, replaced at every publish: `index.json` (the build
-list the Hub's `GET /api/update-dev-builds` reads and checks), `nightly/`, `pr/<N>/`,
+list the Hub's `GET /api/update-dev-builds` reads and checks: `{"builds": [...]}`, each entry
+with its own `platform`; a Hub lists only the builds of its platform), `nightly/`, `pr/<N>/`,
 `branch/<folder>/`, each with `VERSION`, `release.json`, `build.json`, `manifest.json`,
 `manifest.json.sig` and the files. Retention: the nightly and the 10 newest pull request and
 branch builds; closed pull requests and deleted branches go; 250 MB in all. Retention runs at
@@ -147,8 +189,9 @@ not when the nightly is skipped for another reason (no development key yet, `VER
 - Two keys, decided in C in one place (`payload/source/ota_verify.c`, `ota_manifest_accept`, used
   by `update.sh` through `hub_util ota-verify` and by `hub_rf` for the remote image): a release key
   on every channel; the development key only on the development channel the signed manifest names
-  (byte for byte) and only for `platform: "v4"`. A manifest naming another platform is refused on
-  every channel. Firmware without a development key, and every release before this feature,
+  (byte for byte) and only for the Hub's own platform (`platform: "v4"` on a v4 Hub). A manifest
+  naming another platform is refused on every channel; with #416, the transition release also
+  takes the crossing to `v4-time64` with its Linux 6.18 system images. Firmware without a development key, and every release before this feature,
   refuses all development builds.
 - The channel is read by C from `/data/harmony/update_channel` (`hub_util ota-channel` for
   `update.sh`): never passed in by a script.

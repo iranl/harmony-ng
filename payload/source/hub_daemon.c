@@ -389,6 +389,8 @@ int main(int argc, char **argv) {
         orch_tick();
         /* Sleep timer: its warning, and the power off when it runs out */
         sleep_timer_tick();
+        /* WebSocket clients whose credential ended are closed before this pass's events go out */
+        hub_ws_auth_check();
         /* Deliver queued events to the sinks (WebSocket, later MQTT) on this thread */
         hub_events_dispatch();
         /* Snapshot for clients that upgraded since the last iteration */
