@@ -292,15 +292,21 @@ await t.check('legacy UI: "+ Add defaults" adds the defaults of the plugin the s
   assert.equal(posted.length, 0);
   assert.deepEqual(alerts, [tr0('plg_all_cmds_added')]);
   alerts.length = 0;
-  // the presets filter box redraws the list for the plugin in view
+  // typing in the presets filter box redraws the list for the plugin in view
   const sel = body.appendChild(document.createElement('select'));
   sel.id = 'manageDeviceSelect';
   sel.value = '77';
+  const filterBox = body.appendChild(document.createElement('input'));
+  filterBox.id = 'plugPresetsFilter';
   let drawn = null;
   ctx.renderPluginPresetsList = d => { drawn = d; };
-  HarmonyAppEventsNav.prototype.filterPluginPresets.call(ctx);
+  ctx.filterPluginPresets = HarmonyAppEventsNav.prototype.filterPluginPresets;
+  const navApp = new Proxy(ctx, { get: (o, k) => (k in o ? o[k] : () => {}) });
+  HarmonyAppEventsNav.prototype.bindNavigationAndDeviceEvents.call(navApp);
+  await filterBox.fire('input');
   assert.equal(drawn?.plugin, 'opt2');
   sel.remove();
+  filterBox.remove();
   // a plugin with only optional_commands: says it has no defaults, adds nothing
   posted.length = 0;
   const single = { id: '78', plugin: 'optonly', type: 'plugin:optonly', commands: [] };
