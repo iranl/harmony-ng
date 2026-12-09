@@ -33,3 +33,8 @@ context:
 
 A legacy address that already names a route (`#activities`) is rewritten to its canonical form
 (`#/activities`) in place, without a new history entry.
+
+Routes match the path only, and no screen reads a query string yet. The canonical rewrite keeps
+one (`#/devices/tv-1/?tab=x` becomes `#/devices/tv-1?tab=x`), but a redirect, the root (`#/`)
+and `navigate()` drop it: they go to a path. The screen that first needs a query adds it to
+these paths.

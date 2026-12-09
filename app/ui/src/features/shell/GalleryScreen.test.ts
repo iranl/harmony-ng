@@ -1,9 +1,11 @@
 import { render, screen } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import GalleryScreen from './GalleryScreen.svelte';
 
 describe('GalleryScreen', () => {
+  beforeEach(() => localStorage.clear());
+
   it('mounts the gallery files it finds', async () => {
     render(GalleryScreen);
 
@@ -37,12 +39,13 @@ describe('GalleryScreen', () => {
     expect(root.style.colorScheme).toBe(before.scheme);
   });
 
-  it('does not save the theme it shows', async () => {
-    const saved = { ...localStorage };
-    render(GalleryScreen);
+  it('does not save the theme it shows or the one it puts back on exit', async () => {
+    const { unmount } = render(GalleryScreen);
 
     await userEvent.click(screen.getByRole('button', { name: /Use (light|dark) theme/ }));
+    expect(localStorage.length).toBe(0);
 
-    expect({ ...localStorage }).toEqual(saved);
+    unmount();
+    expect(localStorage.length).toBe(0);
   });
 });
