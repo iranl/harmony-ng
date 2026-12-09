@@ -115,6 +115,18 @@ def closed_port():
     return p
 
 
+def has_default_route():
+    """True when this network namespace has a default route (/proc/net/route, destination 0)"""
+    try:
+        with open("/proc/net/route") as f:
+            return any(line.split()[1] == "00000000" for line in f.readlines()[1:] if len(line.split()) > 1)
+    except OSError:
+        return True
+
+
+NO_ROUTE = not has_default_route()
+
+
 def proc_cpu_s(pid):
     """user + system CPU seconds of a process, from /proc/<pid>/stat"""
     with open("/proc/%d/stat" % pid) as f:
@@ -171,7 +183,10 @@ def devices_config(ports):
         {"id": "8", "name": "No address", "type": "IR", "stateSource": "bt_link"},
         {"id": "9", "name": "HA lamp", "type": "IR", "stateSource": "ha"},
         {"id": "10", "name": "Plain IR", "type": "IR"},
-    ]}
+    ] + ([
+        # only where nothing routes it (the suite's own network namespace): connect() fails at once
+        {"id": "11", "name": "No route", "type": "IR", "stateSource": "probe", "stateProbe": {"host": "192.0.2.10", "port": 80}},
+    ] if NO_ROUTE else [])}
 
 
 def test_main():
@@ -194,7 +209,7 @@ def test_main():
                   "snapshot: capability and a device_state list", str(snap.get("device_state"))[:200])
 
             st, es = entries(hub)
-            check(st == 200 and sorted(es) == ["1", "2", "3", "4", "5", "6", "7", "9"],
+            check(st == 200 and sorted(es) == sorted(["1", "2", "3", "4", "5", "6", "7", "9"] + (["11"] if NO_ROUTE else [])),
                   "only devices with a usable source are listed (8: bt_link without bdaddr, 10: assumed)", str(sorted(es)))
             e9 = es.get("9", {})
             check(all(k in e9 and e9[k] is None for k in ("volume", "muted", "playing", "app", "level", "input")) and
@@ -226,6 +241,12 @@ def test_main():
             time.sleep(4.0)
             used = proc_cpu_s(hub.proc.pid) - cpu0
             check(used < 0.8, "the probe rounds sleep while a probe waits for its timeout (%.2f s CPU in 4 s)" % used)
+            if NO_ROUTE:
+                e11 = entries(hub)[1].get("11", {})
+                check(e11.get("power") == "unknown" and e11.get("available") is False,
+                      "a probe the Hub cannot start (no route) is not a failure: unknown, not off", str(e11))
+            else:
+                print("  SKIP the no-route probe: this network has a default route")
             e6 = entries(hub)[1].get("6", {})
             check(e6.get("power") == "unknown" and e6.get("available") is False,
                   "a host that resolves to the Hub (2130706433): not probed, unknown", str(e6))

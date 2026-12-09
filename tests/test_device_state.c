@@ -272,6 +272,59 @@ static void test_probe(void) {
     ds_resolve_result_locked(g, -2, 0, 290000, 590000);
     CHECK(!e->addr_ok && e->power == DS_P_UNKNOWN && !e->available && has_log("is the Hub itself"),
           "a name that now points at the Hub: not probed, unknown, logged");
+
+    /* a probe the Hub could not start (no route, no socket) is no failure: two such rounds make
+     * the device unknown, not off (review finding 1) */
+    load("{\"devices\": [{\"id\": \"4\", \"stateSource\": \"probe\", \"stateProbe\": {\"host\": \"192.0.2.4\", \"port\": 80}}]}", 400000);
+    e = ent("4");
+    g = e->gen;
+    ds_resolve_result_locked(g, 0, htonl(0xC0000204), 400000, 700000);
+    ds_probe_result_locked(g, DS_RES_OK, 401000);
+    ds_probe_result_locked(g, DS_RES_NONE, 411000);
+    CHECK(e->power == DS_P_ON && e->available, "one round that could not start: the state is kept");
+    ds_probe_result_locked(g, DS_RES_NONE, 421000);
+    CHECK(e->power == DS_P_UNKNOWN && !e->available, "two in a row: unknown, not available (not off)");
+    ds_probe_result_locked(g, DS_RES_FAIL, 431000);
+    ds_probe_result_locked(g, DS_RES_NONE, 441000);
+    ds_probe_result_locked(g, DS_RES_FAIL, 451000);
+    CHECK(e->power == DS_P_OFF && e->available, "real failures still count across a round that could not start");
+    CHECK(probe_start_failed_here(ENETUNREACH) && probe_start_failed_here(ENETDOWN) && probe_start_failed_here(EMFILE) &&
+          !probe_start_failed_here(ECONNREFUSED) && !probe_start_failed_here(ETIMEDOUT),
+          "no route or no socket is the Hub's side; a refusal is the device's answer");
+
+    /* a name that never resolved is tried again after 30 s, not 5 min (review finding 14) */
+    load("{\"devices\": [{\"id\": \"6\", \"stateSource\": \"probe\", \"stateProbe\": {\"host\": \"tv.lan\", \"port\": 80}}]}", 500000);
+    e = ent("6");
+    ds_resolve_result_locked(e->gen, -1, 0, 500000, 800000);
+    CHECK(e->resolve_due_ms == 530000, "a failed first lookup is due again in 30 s (%lld)", e->resolve_due_ms);
+    ds_resolve_result_locked(e->gen, 0, htonl(0xC0000206), 530000, 830000);
+    ds_resolve_result_locked(e->gen, -1, 0, 830000, 1130000);
+    CHECK(e->resolve_due_ms == 1130000 && e->addr_ok, "a failed lookup with an address kept waits the 5 min");
+}
+
+static int s_lookups_done;
+static int slow_lookup(const char *host, int port, uint32_t *addr) {
+    (void)host; (void)port;
+    s_lookups_done++;
+    poll(NULL, 0, 600); /* a resolver that takes 0.6 s */
+    *addr = htonl(0xC0000209);
+    return 0;
+}
+
+static void test_lookup_budget(void) {
+    printf("[-] 13.3 lookups: about one resolver timeout per round\n");
+    /* resolve_due() runs on the real clock: the entries are due now */
+    load("{\"devices\": [{\"id\": \"1\", \"stateSource\": \"probe\", \"stateProbe\": {\"host\": \"a.lan\", \"port\": 80}},"
+         "{\"id\": \"2\", \"stateSource\": \"probe\", \"stateProbe\": {\"host\": \"b.lan\", \"port\": 80}},"
+         "{\"id\": \"3\", \"stateSource\": \"probe\", \"stateProbe\": {\"host\": \"c.lan\", \"port\": 80}}]}", 1);
+    s_lookup_hook = slow_lookup;
+    s_lookups_done = 0;
+    resolve_due(300000);
+    CHECK(s_lookups_done == 2 && ent("1")->addr_ok && ent("2")->addr_ok && !ent("3")->addr_ok,
+          "no new lookup once a round's lookups took a second: 2 of 3 (%d)", s_lookups_done);
+    resolve_due(300000);
+    CHECK(s_lookups_done == 3 && ent("3")->addr_ok, "the third in the next round, the others not again (%d)", s_lookups_done);
+    s_lookup_hook = NULL;
 }
 
 static void test_entries_and_events(void) {
@@ -398,6 +451,7 @@ int main(void) {
     test_source_change_and_removed();
     test_bt_link();
     test_probe();
+    test_lookup_budget();
     test_entries_and_events();
     test_save_checks();
     cJSON_Delete(s_root);

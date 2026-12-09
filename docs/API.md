@@ -4511,15 +4511,20 @@ with `probe` and no target is refused (`400`).
 - A target given as a host name (3.9 allows names) is resolved outside the round, at most every
   5 minutes, and the round uses the last address. A name that does not resolve leaves its
   device `unknown` and, while it is being resolved, delays one round by the resolver's timeout,
-  not every round. A name that resolved before and then fails a lookup keeps its last address
-  until a lookup gives another one (it is logged once).
+  not every round: once the lookups of a round took a second, the names still due wait for the
+  next round. A name that resolved before and then fails a lookup keeps its last address until a
+  lookup gives another one (it is logged once); a name that never resolved is tried again after
+  30 s, then every 5 minutes once it has an address.
 - One success gives `power` `on`; two failures in a row give `power` `off`. `available` is true
-  once a probe ended either way.
+  once a probe ended either way. A probe the Hub cannot start (no route, network down, no socket)
+  did not ask the device, so it is no failure: two such rounds in a row make the device `unknown`
+  and not `available`, never `off`. A refused connection is the device's answer: a failure.
 - Every 10 s the worker thread starts every probe at once (non-blocking connections, one
   `poll`), each with a 2 s timeout, so a round takes at most 2 s however many devices are off
   (name lookups aside, above):
   a host that is off usually answers nothing, and each of its probes runs to the timeout. One
-  thread for all probes; the key path and the steps never wait for it.
+  thread for all probes; the key path and the steps never wait for it. The next round starts
+  10 s after this one started, so a round made late by lookups is not followed by another at once.
 - At most 32 devices can have a probe. A save that would make a 33rd is refused (`400`, `"error":
   "at most 32 devices can have a probe"`).
 - The target is checked at save as `netHost` is (3.9): an address on the Hub itself is refused.

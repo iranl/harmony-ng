@@ -41,6 +41,8 @@
 #define DS_PROBE_INTERVAL_MS 10000     /* a probe round every 10 s (13.3) */
 #define DS_PROBE_TIMEOUT_MS 2000       /* connection, request and status line together */
 #define DS_RESOLVE_MS 300000           /* a probe host name is looked up at most every 5 min */
+#define DS_RESOLVE_RETRY_MS 30000      /* a name that never resolved is tried again sooner */
+#define DS_LOOKUP_BUDGET_MS 1000       /* no new lookup starts in a round once they took this long */
 #define DS_BT_HOLD_MS 10000            /* a host that closed its link is off after 10 s down (13.2) */
 #define DS_EVENT_GAP_MS 1000           /* at most one device_state event per device per second */
 #define DS_CLOCK_VALID 1704067200L     /* before 2024-01-01 the Hub clock is not set: since null */
@@ -67,6 +69,7 @@ typedef struct {
     int addr_ok;
     long long resolve_due_ms; /* next lookup; 0: at the next round */
     int fails;                /* probes failed in a row */
+    int no_start;             /* rounds in a row whose probe could not be started on the Hub */
     int resolve_logged;       /* a failed lookup was logged for this gen */
 } ds_entry_t;
 
@@ -332,12 +335,24 @@ static void ds_tick_locked(long long now) {
 }
 
 /* A probe ended (13.3): one success is on, two failures in a row are off; available once any
- * probe ended. Dropped when the entry was set up again meanwhile. */
-static void ds_probe_result_locked(unsigned gen, int ok, long long now) {
+ * probe ended. res: DS_RES_OK, DS_RES_FAIL, or DS_RES_NONE when the Hub could not start it (no
+ * route, no address, no socket): the device was not asked, so it is no failure; two such rounds
+ * in a row make it unknown, not off. Dropped when the entry was set up again meanwhile. */
+enum { DS_RES_NONE = -1, DS_RES_FAIL = 0, DS_RES_OK = 1 };
+static void ds_probe_result_locked(unsigned gen, int res, long long now) {
     ds_entry_t *e = find_gen(gen);
     if (!e || e->source != STATE_SRC_PROBE) return;
+    if (res == DS_RES_NONE) {
+        if (e->no_start < 1000) e->no_start++;
+        if (e->no_start >= 2) {
+            e->fails = 0;
+            ds_set(e, 0, DS_P_UNKNOWN, now);
+        }
+        return;
+    }
+    e->no_start = 0;
     e->value_ms = now;
-    if (ok) {
+    if (res == DS_RES_OK) {
         e->fails = 0;
         ds_set(e, 1, DS_P_ON, now);
     } else {
@@ -369,6 +384,8 @@ static void ds_resolve_result_locked(unsigned gen, int rc, uint32_t addr, long l
         ds_set(e, 0, DS_P_UNKNOWN, now);
         return;
     }
+    /* no address yet: try again sooner (the first lookups run while the network may still be coming up) */
+    if (!e->addr_ok && now + DS_RESOLVE_RETRY_MS < e->resolve_due_ms) e->resolve_due_ms = now + DS_RESOLVE_RETRY_MS;
     if (!e->resolve_logged) {
         log_later("device %s: probe host %s does not resolve%s", e->id, e->probe.host,
                   e->addr_ok ? " (the last address is kept)" : "");
@@ -563,8 +580,15 @@ static long long env_ms(const char *name, long long dflt) {
     return dflt;
 }
 
+#ifdef TEST_HARNESS
+static int (*s_lookup_hook)(const char *host, int port, uint32_t *addr); /* unit tests */
+#endif
+
 /* 0 with the address, -1 not resolved, -2 the Hub itself (13.3: checked at each lookup) */
 static int lookup(const char *host, int port, uint32_t *addr) {
+#ifdef TEST_HARNESS
+    if (s_lookup_hook) return s_lookup_hook(host, port, addr);
+#endif
     struct addrinfo hints, *res = NULL;
     memset(&hints, 0, sizeof(hints));
     hints.ai_family = AF_INET; /* no IPv6 in the Hub kernel */
@@ -602,7 +626,12 @@ static void resolve_due(long long resolve_ms) {
         n++;
     }
     pthread_mutex_unlock(&g_lock);
+    long long started = mono_ms();
     for (int i = 0; i < n; i++) {
+        /* names set up together are due together: once the lookups of this round took a second,
+         * the rest wait for the next round, so a resolver that does not answer delays one round
+         * by about its timeout, not by one timeout per name (13.3) */
+        if (i > 0 && mono_ms() - started >= DS_LOOKUP_BUDGET_MS) break;
         uint32_t a = 0;
         int rc = lookup(s_lookups[i].host, s_lookups[i].port, &a);
         long long t = mono_ms();
@@ -613,6 +642,15 @@ static void resolve_due(long long resolve_ms) {
 }
 
 enum { PH_CONNECT = 0, PH_SEND, PH_READ, PH_DONE };
+
+/* connect() failed at once for a reason on the Hub's side (no route, network down, no local
+ * address or buffers): the device was not asked, so the round gives it no result. A refusal
+ * (ECONNREFUSED) is the device's answer: a failure. */
+static int probe_start_failed_here(int e) {
+    return e == ENETUNREACH || e == ENETDOWN || e == EHOSTUNREACH || e == EADDRNOTAVAIL ||
+           e == ENOBUFS || e == ENOMEM || e == EMFILE || e == ENFILE || e == EACCES || e == EPERM ||
+           e == EAGAIN;
+}
 
 /* A finished probe's socket is closed at once: it stays ready (connected, refused, answered),
  * and left in the poll set it would wake poll() at once on every pass while others wait */
@@ -643,22 +681,24 @@ static void probe_round(void) {
     if (n == 0) return;
 
     struct pollfd pfd[DS_MAX];
-    int phase[DS_MAX], ok[DS_MAX];
+    int phase[DS_MAX], res[DS_MAX];
     size_t sent[DS_MAX], rlen[DS_MAX];
     char rbuf[DS_MAX][16];
     static char req[DS_MAX][STATE_PROBE_HOST_MAX + STATE_PROBE_PATH_MAX + 96];
     long long start = mono_ms();
     for (int i = 0; i < n; i++) {
-        ok[i] = 0;
+        res[i] = DS_RES_FAIL;
         sent[i] = rlen[i] = 0;
         phase[i] = PH_DONE;
         pfd[i].fd = -1;
         pfd[i].events = 0;
         pfd[i].revents = 0;
-        int s = socket(AF_INET, SOCK_STREAM, 0);
-        if (s < 0) continue;
-        fcntl(s, F_SETFD, FD_CLOEXEC);
-        fcntl(s, F_SETFL, fcntl(s, F_GETFL) | O_NONBLOCK);
+        /* close-on-exec from the start: a plugin forked by another thread must not keep it */
+        int s = socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
+        if (s < 0) {
+            res[i] = DS_RES_NONE; /* no socket on the Hub: the device was not asked */
+            continue;
+        }
         struct sockaddr_in sin;
         memset(&sin, 0, sizeof(sin));
         sin.sin_family = AF_INET;
@@ -666,6 +706,7 @@ static void probe_round(void) {
         sin.sin_addr.s_addr = s_jobs[i].addr;
         int rc = connect(s, (struct sockaddr *)&sin, sizeof(sin));
         if (rc != 0 && errno != EINPROGRESS) {
+            res[i] = probe_start_failed_here(errno) ? DS_RES_NONE : DS_RES_FAIL;
             close(s);
             continue;
         }
@@ -701,7 +742,7 @@ static void probe_round(void) {
                     continue;
                 }
                 if (!s_jobs[i].http) {
-                    ok[i] = 1; /* TCP: the connection opened; nothing is sent */
+                    res[i] = DS_RES_OK; /* TCP: the connection opened; nothing is sent */
                     probe_done(&pfd[i], &phase[i]);
                     continue;
                 }
@@ -728,9 +769,10 @@ static void probe_round(void) {
                 rbuf[i][rlen[i]] = '\0';
                 /* "HTTP/1.x NNN": any 2xx counts (13.3) */
                 if (rlen[i] >= 12 || r <= 0) {
-                    ok[i] = rlen[i] >= 12 && strncmp(rbuf[i], "HTTP/1.", 7) == 0 && rbuf[i][8] == ' ' &&
-                            rbuf[i][9] == '2' && rbuf[i][10] >= '0' && rbuf[i][10] <= '9' &&
-                            rbuf[i][11] >= '0' && rbuf[i][11] <= '9';
+                    int ok = rlen[i] >= 12 && strncmp(rbuf[i], "HTTP/1.", 7) == 0 && rbuf[i][8] == ' ' &&
+                             rbuf[i][9] == '2' && rbuf[i][10] >= '0' && rbuf[i][10] <= '9' &&
+                             rbuf[i][11] >= '0' && rbuf[i][11] <= '9';
+                    res[i] = ok ? DS_RES_OK : DS_RES_FAIL;
                     probe_done(&pfd[i], &phase[i]);
                 }
             }
@@ -740,7 +782,7 @@ static void probe_round(void) {
     pthread_mutex_lock(&g_lock);
     for (int i = 0; i < n; i++) {
         if (pfd[i].fd >= 0) close(pfd[i].fd);
-        ds_probe_result_locked(s_jobs[i].gen, ok[i], end);
+        ds_probe_result_locked(s_jobs[i].gen, res[i], end);
     }
     pthread_mutex_unlock(&g_lock);
 }
@@ -754,9 +796,10 @@ static void *probe_thread(void *arg) {
         long long wait = next - mono_ms();
         if (wait > 0) poll(NULL, 0, (int)(wait > 60000 ? 60000 : wait));
         if (mono_ms() < next) continue;
-        next += interval;
-        if (next < mono_ms()) next = mono_ms() + interval;
         resolve_due(resolve_ms);
+        /* the next round 10 s after this one starts, however long the lookups took: a late round
+         * is never followed by a second one at once, so two failures are two rounds apart */
+        next = mono_ms() + interval;
         probe_round();
         int logs;
         pthread_mutex_lock(&g_lock);
