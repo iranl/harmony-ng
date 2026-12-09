@@ -45,11 +45,14 @@ describe('getFocusableElements', () => {
       <div tabindex="x">Unparsable</div>
       <div tabindex="">Empty</div>
       <div contenteditable="true">Editable</div>
+      <button type="button" tabindex="x">Odd</button>
     `);
 
+    // A button is focusable by itself: the browser ignores the value and keeps it a stop.
     expect(getFocusableElements(container).map((element) => element.textContent)).toEqual([
       'Kept',
       'Editable',
+      'Odd',
     ]);
   });
 });
