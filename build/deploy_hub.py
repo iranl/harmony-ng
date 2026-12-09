@@ -566,8 +566,11 @@ class HubDeployer:
 
     FLUSH_CMD = "(/cache/bin/sync || /cache/bin/busybox sync || sync) 2>/dev/null || true"
 
+    # chmod skips links: busybox and dropbearmulti in bin/ link into the 6.18 root file system,
+    # and a chmod through them copies the whole program into the overlay's upper layer (1 MB of
+    # flash until init.c removes it at the next boot)
     RESTART_CMD = (
-        "chmod +x /data/harmony/bin/* /data/harmony/*.sh /data/harmony/init.sh 2>/dev/null || true; "
+        "for f in /data/harmony/bin/* /data/harmony/*.sh; do [ -L \"$f\" ] || chmod +x \"$f\" 2>/dev/null; done; "
         "mkdir -p /data/harmony/scripts 2>/dev/null || true; "
         "ln -sf /data/harmony/init.sh /data/harmony/scripts/init.sh 2>/dev/null || true; "
         "rm -f /data/harmony/bin/hub_sync /data/harmony/bin/sync /cache/bin/sync /data/harmony/bin/mknod /data/harmony/bin/register_ehci /data/harmony/bin/eth_fix 2>/dev/null || true; "
