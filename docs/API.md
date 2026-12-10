@@ -1095,8 +1095,8 @@ it). The command fields are saved with `POST /api/command-save` (3.5) or a `comm
   and 13.3). `null`, `""` or `"assumed"` removes `stateSource`, `null` removes `stateProbe`; left
   out, the stored value is kept. They are checked against the device as it is after the save:
   `bt_link` needs a `bdaddr`, `plugin` a `plugin`, `probe` a target (`stateProbe`, or the
-  device's own `netHost` and `netPort`, 13.3), and at most 32 devices can have a probe (counted as
-  the loader counts: probes it can run). They are checked when the save names `stateSource` or
+  device's own `netHost` and `netPort`, 13.3), at most 32 devices can have a probe and at most 32
+  a source other than `assumed` (counted as the loader counts, 13.1). They are checked when the save names `stateSource` or
   `stateProbe`, or when the stored settings were usable and the save makes them unusable: a save
   that only removes what the source needs (the `bdaddr` of a `bt_link` device) is refused too, send
   `"stateSource": null` with it. A device whose settings stopped being usable outside a save (a
@@ -1106,7 +1106,8 @@ it). The command fields are saved with `POST /api/command-save` (3.5) or a `comm
 - **Response `200 OK`**: `{"ok": true, "deviceId": "70321456", "id": "70321456"}` (both carry the device's id, the new one for a device the Hub just created)
 - **Response `400`**: `{"ok": false, "error": "stateSource: ..."}` or `"stateProbe: ..."` (the
   error starts with the field's name) when the device cannot have the source or the probe target
-  cannot be used; `{"ok": false, "error": "at most 32 devices can have a probe"}` for a 33rd.
+  cannot be used; `{"ok": false, "error": "at most 32 devices can have a probe"}` for a 33rd
+  probe, `"at most 32 devices can have a state source"` for a 33rd device with a source (13.1).
 - **Response `400`**: `{"ok": false}` when a timing field (the three delays, `powerOnDelay`, `btReconnectDurationSec`, `btReconnectDelaySec`) is not a number (or numeric string) or a
   delay is out of range, or `pressMinRepeats` is text that is not a number.
 - **Response `500`**: `{"ok": false, "error": "..."}` when `devices.json` could not be written (flash
@@ -4532,7 +4533,15 @@ device whose settings stopped being usable outside a save (`bt-forget-host` remo
 `bdaddr`) can still be saved without them; it runs as `assumed` until they are fixed. An import (9.2) does not run these checks, so the
 loader does: a device whose source it cannot have, or a `probe` without a target, runs as
 `assumed` and is logged, and so does every `probe` device past the 32nd (in the order of
-`devices.json`): its probe is not started. Changing a device's source drops its state: the
+`devices.json`): its probe is not started.
+
+At most 32 devices can have a state source other than `assumed`, all sources together (`bt_link`,
+`probe`, `ha` and `plugin`; it is the Hub's device state table). A save that would make a 33rd is
+refused (`400`, `"error": "at most 32 devices can have a state source"`). Both limits are counted
+as the loader counts: in the order of `devices.json`, the first device of each id only (the Hub
+sends to the first device of an id, so a later one with the same id gets no state), a device whose
+source the loader runs as `assumed` not counted. Past the limit (an import) the loader runs every
+further device with a source as `assumed`, logged. Changing a device's source drops its state: the
 device is `unknown` until the new source gives a value.
 
 ### 13.2 Bluetooth link (`bt_link`)
@@ -4605,7 +4614,10 @@ role (`GET /api/inventory`, exports) like `netHost`: a URL is no place for a key
   thread for all probes; the key path and the steps never wait for it. The next round starts
   10 s after this one started, so a round made late by lookups is not followed by another at once.
 - At most 32 devices can have a probe. A save that would make a 33rd is refused (`400`, `"error":
-  "at most 32 devices can have a probe"`).
+  "at most 32 devices can have a probe"`); the 32 devices with a source of any kind (13.1) count
+  too.
+- A round in which `poll` itself fails ends at once: its probes still open got no answer, so they
+  count as probes the Hub could not run (above), not as failures.
 - The target is checked at save as `netHost` is (3.9): an address on the Hub itself is refused.
   A name is checked again at each lookup, as the send path checks at each send: a name that now
   resolves to an address on the Hub counts as not resolved.

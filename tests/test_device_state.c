@@ -18,7 +18,10 @@
  *         that points at the Hub is not probed; a failed lookup keeps the last address
  *   13.5  entries whole (display fields only for ha and plugin), since null before the clock is
  *         set, age from the last value, at most one event per device per second (merged)
- *   save  400 reasons name the field; a 33rd probe is refused, an existing one is not
+ *   save  400 reasons name the field; a 33rd probe and a 33rd device with any source are refused,
+ *         counted as the loader counts (first device of an id only)
+ *   13.3  a round whose poll() fails gives no failure; 13.5 a removed form that could not be made
+ *         for lack of memory goes out with the next event; any number of fallbacks logged once
  *
  * Build: see tests/suite.d/18-device-state.sh
  */
@@ -174,6 +177,20 @@ static void test_table(void) {
     load(big, 2000);
     CHECK(g_n == 32 && ent("p32") && !ent("p33"), "the 33rd probe device (in file order) runs as assumed");
     CHECK(has_log("device p33 runs as assumed: at most 32 devices can have a probe"), "and is logged");
+
+    printf("[-] 13.1 many fallbacks are logged once each\n");
+    len = (size_t)snprintf(big, sizeof(big), "{\"devices\": [");
+    for (int i = 1; i <= 60; i++) /* bt_link without a bdaddr: each runs as assumed, logged */
+        len += (size_t)snprintf(big + len, sizeof(big) - len, "%s{\"id\": \"f%d\", \"stateSource\": \"bt_link\"}",
+                                i > 1 ? "," : "", i);
+    snprintf(big + len, sizeof(big) - len, "]}");
+    load(big, 2500);
+    CHECK(g_n_fallback == 60, "all 60 fallbacks are kept (%d)", g_n_fallback);
+    clear_log();
+    load(big, 2600);
+    CHECK(g_loglen == 0, "past the 48th too, the same fallbacks are not logged again (%s)", g_logbuf);
+    load("{\"devices\": []}", 2700);
+    CHECK(g_n_fallback == 0, "and forgotten once they left the list");
 }
 
 static void test_constants(void) {
@@ -217,6 +234,79 @@ static void test_source_change_and_removed(void) {
     CHECK(take(17600, WALL)[0] == '\0', "a source change 0.3 s after the last event: no event yet");
     ev = take(18300, WALL);
     CHECK(strstr(ev, "\"source\":\"probe\"") != NULL, "it goes out a second after the last one (%s)", ev);
+}
+
+/* cJSON allocations that fail after s_allow more */
+static int s_allow = -1;
+static void *fail_malloc(size_t n) {
+    if (s_allow == 0) return NULL;
+    if (s_allow > 0) s_allow--;
+    return malloc(n);
+}
+
+static void test_removed_out_of_memory(void) {
+    printf("[-] 13.5 removed forms not sent for lack of memory are sent with the next event\n");
+    int lost = 0, tries = 0;
+    for (int k = 1; k <= 12; k++) {
+        load("{\"devices\": [{\"id\": \"r1\", \"stateSource\": \"ha\"}, {\"id\": \"r2\", \"stateSource\": \"ha\"},"
+             "{\"id\": \"r3\", \"stateSource\": \"ha\"}]}", 50000);
+        take(50000, WALL);
+        load("{\"devices\": []}", 51000);
+        cJSON_Hooks h = {fail_malloc, free};
+        cJSON_InitHooks(&h);
+        s_allow = k;
+        cJSON *p = ds_take_event_locked(51000, (long long)WALL * 1000);
+        s_allow = -1;
+        cJSON_InitHooks(NULL);
+        char first[8192] = "";
+        char *pt = p ? cJSON_PrintUnformatted(p) : NULL;
+        snprintf(first, sizeof(first), "%s", pt ? pt : "");
+        free(pt);
+        cJSON_Delete(p);
+        const char *second = take(52000, WALL);
+        for (int i = 1; i <= 3; i++) {
+            char needle[48];
+            snprintf(needle, sizeof(needle), "{\"device\":\"r%d\",\"removed\":true}", i);
+            if (!strstr(first, needle) && !strstr(second, needle)) lost++;
+        }
+        tries++;
+        take(53000, WALL); /* nothing left */
+    }
+    CHECK(lost == 0, "no removed form lost when an allocation fails at any of %d points (%d lost)", tries, lost);
+}
+
+static int fail_poll(struct pollfd *fds, nfds_t n, int timeout) {
+    (void)fds; (void)n; (void)timeout;
+    errno = ENOMEM;
+    return -1;
+}
+
+static void test_poll_error(void) {
+    printf("[-] 13.3 a failed poll() is no failure of the device\n");
+    int ls = socket(AF_INET, SOCK_STREAM, 0);
+    struct sockaddr_in sin;
+    memset(&sin, 0, sizeof(sin));
+    sin.sin_family = AF_INET;
+    sin.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    socklen_t sl = sizeof(sin);
+    if (ls < 0 || bind(ls, (struct sockaddr *)&sin, sizeof(sin)) != 0 || listen(ls, 4) != 0 ||
+        getsockname(ls, (struct sockaddr *)&sin, &sl) != 0) {
+        CHECK(0, "a listening socket on the loopback");
+        return;
+    }
+    char js[256];
+    snprintf(js, sizeof(js), "{\"devices\": [{\"id\": \"q1\", \"stateSource\": \"probe\","
+             " \"stateProbe\": {\"host\": \"192.0.2.77\", \"port\": %d}}]}", ntohs(sin.sin_port));
+    load(js, 60000);
+    ds_entry_t *e = ent("q1");
+    e->addr = htonl(INADDR_LOOPBACK); /* the test's own listener; the stub calls 127/8 the Hub */
+    e->addr_ok = 1;
+    s_poll_hook = fail_poll;
+    probe_round();
+    probe_round();
+    s_poll_hook = NULL;
+    CHECK(e->power == DS_P_UNKNOWN && !e->available, "two rounds whose poll() failed: unknown, not off (power %d)", e->power);
+    close(ls);
 }
 
 static void test_bt_link(void) {
@@ -465,6 +555,39 @@ static void test_save_checks(void) {
     CHECK(device_state_check_save(cJSON_GetArrayItem(devs, 32), devs, err, sizeof(err)) == 0,
           "probes counted as the loader counts: one it cannot run does not count (%s)", err);
     cJSON_Delete(devs);
+    /* a later device with the id of a probe device is skipped by the loader: not counted (review) */
+    len = (size_t)snprintf(big, sizeof(big), "[");
+    for (int i = 1; i <= 31; i++)
+        len += (size_t)snprintf(big + len, sizeof(big) - len, "{\"id\": \"%d\", \"stateSource\": \"probe\", "
+                                "\"stateProbe\": {\"host\": \"192.0.2.%d\", \"port\": 80}},", i, i);
+    snprintf(big + len, sizeof(big) - len, "{\"id\": \"1\", \"stateSource\": \"probe\", \"stateProbe\": {\"host\": \"192.0.2.99\", \"port\": 80}},"
+             "{\"id\": \"50\", \"stateSource\": \"probe\", \"stateProbe\": {\"host\": \"192.0.2.50\", \"port\": 80}}]");
+    devs = cJSON_Parse(big);
+    CHECK(device_state_check_save(cJSON_GetArrayItem(devs, 32), devs, err, sizeof(err)) == 0,
+          "31 probes, a later device with one of their ids, a new one: the loader runs 32, the save is fine (%s)", err);
+    cJSON_Delete(devs);
+    /* the table holds 32 devices of any source: 20 bt_link and 12 probe, then a 33rd (review) */
+    len = (size_t)snprintf(big, sizeof(big), "[");
+    for (int i = 1; i <= 20; i++)
+        len += (size_t)snprintf(big + len, sizeof(big) - len, "{\"id\": \"b%d\", \"type\": \"BT\", "
+                                "\"bdaddr\": \"00:1A:2B:3C:4D:%02X\", \"stateSource\": \"bt_link\"},", i, i);
+    for (int i = 1; i <= 13; i++)
+        len += (size_t)snprintf(big + len, sizeof(big) - len, "%s{\"id\": \"p%d\", \"stateSource\": \"probe\", "
+                                "\"stateProbe\": {\"host\": \"192.0.2.%d\", \"port\": 80}}", i > 1 ? "," : "", i, i);
+    snprintf(big + len, sizeof(big) - len, "]");
+    devs = cJSON_Parse(big);
+    CHECK(device_state_check_save(cJSON_GetArrayItem(devs, 32), devs, err, sizeof(err)) == -1 &&
+          strcmp(err, "at most 32 devices can have a state source") == 0, "a 33rd device with a source is refused (%s)", err);
+    CHECK(device_state_check_save(cJSON_GetArrayItem(devs, 31), devs, err, sizeof(err)) == -1,
+          "whichever of the 33 is saved");
+    cJSON_ReplaceItemInArray(devs, 0, cJSON_Parse("{\"id\": \"b1\", \"type\": \"BT\", \"stateSource\": \"bt_link\"}"));
+    CHECK(device_state_check_save(cJSON_GetArrayItem(devs, 32), devs, err, sizeof(err)) == 0,
+          "one of them the loader runs as assumed (no bdaddr): 32 left, fine (%s)", err);
+    cJSON_ReplaceItemInArray(devs, 0, cJSON_Parse("{\"id\": \"b1\", \"type\": \"BT\", \"bdaddr\": \"00:1A:2B:3C:4D:01\", \"stateSource\": \"bt_link\"}"));
+    cJSON_AddItemToArray(devs, cJSON_Parse("{\"id\": \"x\", \"type\": \"IR\"}"));
+    CHECK(device_state_check_save(cJSON_GetArrayItem(devs, 33), devs, err, sizeof(err)) == 0,
+          "a device without a source is never refused for the limit");
+    cJSON_Delete(devs);
     devs = cJSON_Parse("[{\"id\": \"1\", \"type\": \"TCP\", \"netHost\": \"192.0.2.9\", \"netPort\": 23, \"stateSource\": \"probe\"}]");
     CHECK(device_state_check_save(cJSON_GetArrayItem(devs, 0), devs, err, sizeof(err)) == 0, "a TCP device probes its own address");
     cJSON_Delete(devs);
@@ -490,9 +613,11 @@ int main(void) {
     test_constants();
     test_table();
     test_source_change_and_removed();
+    test_removed_out_of_memory();
     test_bt_link();
     test_probe();
     test_lookup_budget();
+    test_poll_error();
     test_entries_and_events();
     test_save_checks();
     cJSON_Delete(s_root);

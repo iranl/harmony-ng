@@ -85,13 +85,14 @@ static int g_config_changed = 1;           /* __atomic: the next tick rebuilds t
 static long long g_bt_hold_ms = DS_BT_HOLD_MS;
 
 /* Devices whose source runs as assumed, with the reason last logged: a rebuild logs only what
- * is new, not the same line at every save */
-#define DS_FALLBACK_MAX 48
-static struct {
+ * is new, not the same line at every save. Grows with the device list: a fixed size would forget
+ * the devices past it and log them again at every rebuild. */
+typedef struct {
     char id[32];
     char why[160];
-} g_fallback[DS_FALLBACK_MAX];
-static int g_n_fallback;
+} ds_fallback_t;
+static ds_fallback_t *g_fallback;
+static int g_n_fallback, g_cap_fallback;
 /* Log lines made under the lock, printed after it */
 static char g_logbuf[2048];
 static size_t g_loglen;
@@ -175,8 +176,8 @@ static void device_id(const cJSON *dev, char *out, size_t cap) {
 }
 
 /* Logs a device that runs as assumed, once per reason; forget: the devices not in this rebuild */
-static void note_fallback(const char *id, const char *why, char seen[][32], int *n_seen) {
-    if (*n_seen < DS_FALLBACK_MAX) snprintf(seen[(*n_seen)++], 32, "%s", id);
+static void note_fallback(const char *id, const char *why, char seen[][32], int *n_seen, int cap_seen) {
+    if (*n_seen < cap_seen) snprintf(seen[(*n_seen)++], 32, "%s", id);
     for (int i = 0; i < g_n_fallback; i++) {
         if (strcmp(g_fallback[i].id, id) == 0) {
             if (strncmp(g_fallback[i].why, why, sizeof(g_fallback[i].why) - 1) == 0) return;
@@ -185,7 +186,15 @@ static void note_fallback(const char *id, const char *why, char seen[][32], int 
             return;
         }
     }
-    if (g_n_fallback < DS_FALLBACK_MAX) {
+    if (g_n_fallback == g_cap_fallback) {
+        int cap = g_cap_fallback ? 2 * g_cap_fallback : 16;
+        ds_fallback_t *grown = (ds_fallback_t *)realloc(g_fallback, (size_t)cap * sizeof(*grown));
+        if (grown) {
+            g_fallback = grown;
+            g_cap_fallback = cap;
+        }
+    }
+    if (g_n_fallback < g_cap_fallback) { /* out of memory: logged again at the next rebuild */
         snprintf(g_fallback[g_n_fallback].id, sizeof(g_fallback[0].id), "%s", id);
         snprintf(g_fallback[g_n_fallback].why, sizeof(g_fallback[0].why), "%s", why);
         g_n_fallback++;
@@ -200,7 +209,6 @@ static void ds_reload_locked(const cJSON *root, long long now) {
     ds_entry_t *next = (ds_entry_t *)calloc(DS_MAX, sizeof(ds_entry_t));
     if (!next) return; /* out of memory: keep the old table, the next change tries again */
     int n = 0, probes = 0;
-    char seen[DS_FALLBACK_MAX][32];
     int n_seen = 0;
     const cJSON *dev = NULL;
     const cJSON *list = root ? cJSON_GetObjectItemCaseSensitive(root, "devices") : NULL;
@@ -208,7 +216,11 @@ static void ds_reload_locked(const cJSON *root, long long now) {
      * an id, so a later device with the same id gets no entry even when the first one has none */
     int n_list = cJSON_IsArray(list) ? cJSON_GetArraySize(list) : 0;
     char (*ids)[32] = n_list > 0 ? calloc((size_t)n_list, sizeof(*ids)) : NULL;
-    if (n_list > 0 && !ids) {
+    /* the devices that run as assumed in this pass, as many as the list can hold */
+    char (*seen)[32] = n_list > 0 ? calloc((size_t)n_list, sizeof(*seen)) : NULL;
+    if (n_list > 0 && (!ids || !seen)) {
+        free(ids);
+        free(seen);
         free(next);
         return; /* out of memory: keep the old table, the next change tries again */
     }
@@ -234,7 +246,7 @@ static void ds_reload_locked(const cJSON *root, long long now) {
             snprintf(why, sizeof(why), "more than %d devices have a state source", DS_MAX);
         }
         if (src == STATE_SRC_ASSUMED) {
-            if (why[0]) note_fallback(id, why, seen, &n_seen);
+            if (why[0]) note_fallback(id, why, seen, &n_seen, n_list);
             continue;
         }
         ds_entry_t *e = &next[n++];
@@ -285,6 +297,7 @@ static void ds_reload_locked(const cJSON *root, long long now) {
             g_fallback[i] = g_fallback[--g_n_fallback];
         }
     }
+    free(seen);
 }
 
 /* hub_btstack's status (13.2). alive: its process runs. Applied whole each time: a value that
@@ -460,38 +473,51 @@ static cJSON *ds_entries_locked(const char *device, long long now, long long wal
 
 /* The payload of the next device_state event ({"devices": [...]}), or NULL when nothing is due:
  * the removed forms, and each changed entry whose last event is at least a second old */
+static int ds_entry_due(const ds_entry_t *e, long long now) {
+    return e->dirty && (!e->last_emit_ms || now - e->last_emit_ms >= DS_EVENT_GAP_MS);
+}
+
 static cJSON *ds_take_event_locked(long long now, long long wall_ms) {
-    cJSON *arr = NULL;
-    for (int i = 0; i < g_n_removed; i++) {
-        if (find_entry(g_removed[i])) continue; /* back in the list: its entry says it all */
-        if (!arr) arr = cJSON_CreateArray();
+    int due = 0;
+    for (int i = 0; i < g_n_removed && !due; i++) due = !find_entry(g_removed[i]);
+    for (int i = 0; i < g_n && !due; i++) due = ds_entry_due(&g_ent[i], now);
+    if (!due) {
+        g_n_removed = 0; /* only devices back in the list: their entries say it all */
+        return NULL;
+    }
+    /* the payload and its array first: once they exist, what an item could not be made for for
+     * lack of memory stays due for the next event, nothing that was taken is lost */
+    cJSON *payload = cJSON_CreateObject();
+    cJSON *arr = payload ? cJSON_AddArrayToObject(payload, "devices") : NULL;
+    if (!arr) {
+        cJSON_Delete(payload);
+        return NULL;
+    }
+    int done = 0;
+    for (; done < g_n_removed; done++) {
+        if (find_entry(g_removed[done])) continue; /* back in the list: its entry says it all */
         cJSON *o = cJSON_CreateObject();
-        if (!arr || !o) {
+        if (!o || !cJSON_AddStringToObject(o, "device", g_removed[done]) || !cJSON_AddTrueToObject(o, "removed")) {
             cJSON_Delete(o);
             break;
         }
-        cJSON_AddStringToObject(o, "device", g_removed[i]);
-        cJSON_AddTrueToObject(o, "removed");
         cJSON_AddItemToArray(arr, o);
     }
-    g_n_removed = 0;
+    memmove(g_removed, g_removed[done], (size_t)(g_n_removed - done) * sizeof(g_removed[0]));
+    g_n_removed -= done;
     for (int i = 0; i < g_n; i++) {
         ds_entry_t *e = &g_ent[i];
-        if (!e->dirty || (e->last_emit_ms && now - e->last_emit_ms < DS_EVENT_GAP_MS)) continue;
-        if (!arr) arr = cJSON_CreateArray();
-        cJSON *o = arr ? entry_json(e, now, wall_ms) : NULL;
+        if (!ds_entry_due(e, now)) continue;
+        cJSON *o = entry_json(e, now, wall_ms);
         if (!o) break;
         cJSON_AddItemToArray(arr, o);
         e->dirty = 0;
         e->last_emit_ms = now;
     }
-    if (!arr) return NULL;
-    cJSON *payload = cJSON_CreateObject();
-    if (!payload) {
-        cJSON_Delete(arr);
+    if (cJSON_GetArraySize(arr) == 0) {
+        cJSON_Delete(payload);
         return NULL;
     }
-    cJSON_AddItemToObject(payload, "devices", arr);
     return payload;
 }
 
@@ -554,20 +580,39 @@ int device_state_check_save(const cJSON *dev, const cJSON *devs, char *err, size
         snprintf(err, err_sz, "%s", why);
         return -1;
     }
-    if (src != STATE_SRC_PROBE) return 0;
-    /* counted as the loader counts (13.1): the other devices whose probe it would run, and this one */
+    if (src == STATE_SRC_ASSUMED) return 0;
+    /* counted as the loader counts (13.1): the first device of each id only, a probe past the
+     * 32nd runs as assumed and takes no place in the table; this device is counted last */
     char id[32];
     device_id(dev, id, sizeof(id));
-    int count = 1;
+    int n_list = cJSON_IsArray(devs) ? cJSON_GetArraySize(devs) : 0;
+    char (*ids)[32] = n_list > 0 ? calloc((size_t)n_list, sizeof(*ids)) : NULL;
+    if (n_list > 0 && !ids) {
+        snprintf(err, err_sz, "out of memory");
+        return -1;
+    }
+    int n_ids = 0, probes = 0, sources = 0;
     const cJSON *d = NULL;
     cJSON_ArrayForEach(d, devs) {
         char other[32];
         device_id(d, other, sizeof(other));
+        if (!other[0]) continue;
+        int dup = 0;
+        for (int i = 0; i < n_ids && !dup; i++) dup = strcmp(ids[i], other) == 0;
+        if (dup) continue; /* the loader skips a later device of an id it has seen */
+        if (n_ids < n_list) snprintf(ids[n_ids++], sizeof(ids[0]), "%s", other);
         if (d == dev || strcmp(other, id) == 0) continue;
-        if (device_state_source(d, NULL, NULL, 0) == STATE_SRC_PROBE) count++;
+        int s = device_state_source(d, NULL, NULL, 0);
+        if (s == STATE_SRC_PROBE && ++probes > DEVICE_STATE_MAX_PROBES) s = STATE_SRC_ASSUMED;
+        if (s != STATE_SRC_ASSUMED) sources++;
     }
-    if (count > DEVICE_STATE_MAX_PROBES) {
+    free(ids);
+    if (src == STATE_SRC_PROBE && probes + 1 > DEVICE_STATE_MAX_PROBES) {
         snprintf(err, err_sz, "at most %d devices can have a probe", DEVICE_STATE_MAX_PROBES);
+        return -1;
+    }
+    if (sources + 1 > DS_MAX) {
+        snprintf(err, err_sz, "at most %d devices can have a state source", DS_MAX);
         return -1;
     }
     return 0;
@@ -606,6 +651,7 @@ static long long env_ms(const char *name, long long dflt) {
 
 #ifdef TEST_HARNESS
 static int (*s_lookup_hook)(const char *host, int port, uint32_t *addr); /* unit tests */
+static int (*s_poll_hook)(struct pollfd *fds, nfds_t n, int timeout);   /* unit tests */
 #endif
 
 /* 0 with the address, -1 not resolved, -2 the Hub itself (13.3: checked at each lookup) */
@@ -752,8 +798,18 @@ static void probe_round(void) {
         for (int i = 0; i < n; i++) pending += phase[i] != PH_DONE;
         long long left = start + DS_PROBE_TIMEOUT_MS - mono_ms();
         if (!pending || left <= 0) break;
+#ifdef TEST_HARNESS
+        int pr = s_poll_hook ? s_poll_hook(pfd, (nfds_t)n, (int)left) : poll(pfd, (nfds_t)n, (int)left);
+#else
         int pr = poll(pfd, (nfds_t)n, (int)left);
-        if (pr < 0 && errno != EINTR) break;
+#endif
+        if (pr < 0 && errno != EINTR) {
+            /* poll() itself failed: the probes still open never got an answer, so they are no
+             * failure of the device (13.3: unknown after two such rounds, never off) */
+            for (int i = 0; i < n; i++)
+                if (phase[i] != PH_DONE) res[i] = DS_RES_NONE;
+            break;
+        }
         if (pr <= 0) continue;
         for (int i = 0; i < n; i++) {
             if (phase[i] == PH_DONE || !pfd[i].revents) continue;
