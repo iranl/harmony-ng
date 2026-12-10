@@ -842,6 +842,16 @@ static void test_report_rules(void) {
     CHECK(ent("1")->rep.set == 0 && ent("1")->power == DS_P_UNKNOWN, "a device that leaves the ha source drops what was reported");
 }
 
+static void test_report_stale_before_tick(void) {
+    printf("[-] 13.4 rule 3 also holds for a report that comes before the next tick\n");
+    reset_reporter();
+    load(DEVS4, 6000000);
+    CHECK(rep(500, 3, "[]", 6000000) == 200, "session 500 accepted");
+    int c = rep(400, 1, "[]", 6000000 + 95000);
+    CHECK(c == 200 && g_rep_ha.session == 400,
+          "95 s later, no tick in between: a lower session is accepted, the old one is forgotten (%d %s)", c, s_ans);
+}
+
 static void test_report_reload_race(void) {
     printf("[-] 13.1 a report rebuilding the table never undoes a newer rebuild of the main loop\n");
     reset_reporter();
@@ -993,6 +1003,7 @@ int main(void) {
     test_report_rules();
     test_report_rejections();
     test_report_reload_race();
+    test_report_stale_before_tick();
     cJSON_Delete(s_root);
     if (s_fail) return 1;
     printf("[+] test_device_state: table, bt_link, probe, events, save checks and reports\n");

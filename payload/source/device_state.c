@@ -611,6 +611,9 @@ static void add_u53(cJSON *o, const char *key, long long v) {
  * whose devices were looked up (13.4). Returns the HTTP code; *out the answer. */
 static int ds_report_locked(ds_report_t *r, long long now, cJSON **out) {
     ds_reporter_t *rep = &g_rep_ha;
+    /* the 90 s rule first: a report after 90 s of silence finds the session forgotten even when
+     * no tick ran since (a busy main loop), not a 409 for a session the Hub should not know */
+    ds_report_expire_locked(now);
     if (rep->accepted && now - rep->last_ms < g_report_gap_ms) {
         /* only accepted reports count: a reporter told 409 goes on at once (13.4) */
         *out = answer_error("too many reports");
