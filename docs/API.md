@@ -4746,7 +4746,7 @@ Ways in, all with the same object:
   of the REST answer;
 - `POST /api/device-state` (admin);
 - MQTT `<base>/device_state/report` (the broker is trusted as admin, 8.1; no reply). A report
-  that comes with the retain flag is ignored: the broker replays it at every subscribe, and after a
+  that comes with the retain flag is ignored, here and as the `device_state` action on `<base>/cmd`: the broker replays it at every subscribe, and after a
   Hub restart it would show an old state as fresh (rules 3 and 5);
 - for `plugin`, the plugin's state datagram once the plugin protocol has one (roadmap 1.5); until
   then a `plugin` source stays `unknown`.

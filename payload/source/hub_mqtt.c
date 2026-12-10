@@ -445,6 +445,13 @@ static void on_cmd(const char *topic, const char *payload, size_t len, void *ud)
         cJSON_DeleteItemFromObjectCaseSensitive(req, "action");
         cJSON_AddStringToObject(req, "action", "ir_raw");
     }
+    const char *act = obj_str(req, "action");
+    if (act && strcmp(act, "device_state") == 0 && mqtt_message_retained()) {
+        /* as on <base>/device_state/report: a replayed report would show an old state as fresh */
+        HUB_LOG_WARN("MQTT cmd device_state: a retained report is ignored (publish reports without retain)");
+        cJSON_Delete(req);
+        return;
+    }
     /* NULL: the reply comes later (update_check), through hub_mqtt_deliver_reply */
     cJSON *reply = hub_cmd_execute_from(req, 2 /* ROLE_ADMIN: the broker is trusted */, HUB_CMD_ORIGIN_MQTT);
     if (reply) hub_mqtt_deliver_reply(req, reply);
@@ -944,8 +951,11 @@ static void on_device_state_report(const char *topic, const char *payload, size_
     (void)topic;
     (void)len;
     (void)ud;
-    static int warned_code;         /* the code of the last warning */
-    static uint64_t warned_ms;      /* and its time; 0: none yet */
+    /* the time of the last warning for each refusal code (400, 403, 409, 429, 500) */
+    static struct {
+        int code;
+        uint64_t ms;
+    } warned[8];
     if (mqtt_message_retained()) {
         /* a retained report is replayed by the broker at every subscribe: after a Hub restart it
          * would show an old state as fresh with no reporter there (13.4 rules 3 and 5) */
@@ -960,10 +970,18 @@ static void on_device_state_report(const char *topic, const char *payload, size_
         const cJSON *je = ans ? cJSON_GetObjectItemCaseSensitive(ans, "error") : NULL;
         const char *why = cJSON_IsString(je) ? je->valuestring : "refused";
         uint64_t now = mono_ms();
-        if (code != warned_code || !warned_ms || now - warned_ms >= 60000) {
+        int k = 0;
+        for (int i = 0; i < 8; i++) {
+            if (warned[i].code == code) {
+                k = i;
+                break;
+            }
+            if (warned[i].ms < warned[k].ms) k = i; /* else the free or the oldest slot */
+        }
+        if (warned[k].code != code || !warned[k].ms || now - warned[k].ms >= 60000) {
             HUB_LOG_WARN("MQTT device_state/report refused (%d): %s", code, why);
-            warned_code = code;
-            warned_ms = now ? now : 1;
+            warned[k].code = code;
+            warned[k].ms = now ? now : 1;
         } else {
             HUB_LOG_DEV("MQTT device_state/report refused (%d): %s", code, why);
         }

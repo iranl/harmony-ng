@@ -307,6 +307,9 @@ def test_mqtt():
     # a report left retained on the broker (from an earlier run): the broker replays it at the
     # Hub's subscribe, with the retain flag, and the Hub must not take it as fresh (rules 3 and 5)
     broker.retained[topic] = json.dumps(report(1, [tv(app="Retained")])).encode()
+    cmd_retained = report(1, [tv(app="RetainedCmd")])
+    cmd_retained.update({"action": "device_state", "id": "r1"})
+    broker.retained[BASE + "/cmd"] = json.dumps(cmd_retained).encode()
     try:
         with HubHarness(port=PORT_MQTT, env=env, log_path=log, extra_data_files={"mqtt.json": mqtt_cfg},
                         extra_config_files={"devices.json": DEVICES}) as hub:
@@ -317,8 +320,9 @@ def test_mqtt():
             time.sleep(1.0)
             e0 = entries(hub).get("1", {})
             check(e0.get("power") == "unknown" and e0.get("app") is None,
-                  "a retained report replayed at the subscribe is ignored", str(e0))
+                  "a retained report replayed at the subscribe is ignored, on both topics", str(e0))
             broker.retained.pop(topic, None)
+            broker.retained.pop(BASE + "/cmd", None)
             cli = MockClient("127.0.0.1", broker.port, "reporter")
             cli.publish(topic, json.dumps(report(1, [tv(input="HDMI 1", app="YouTube")])), qos=1)
             e1 = wait_entry(hub, "1", lambda e: e.get("power") == "on", 4)
@@ -348,13 +352,15 @@ def test_mqtt():
             time.sleep(GAP_S + 0.05)
             cli.publish(topic, json.dumps(report(3, [tv()])), qos=1)
             time.sleep(1.0)
-            # accepted and refused in turns (two reporters on one broker, say): one warning a minute
+            # accepted and refused in turns (two reporters on one broker, say): 429 and 409 come in
+            # turns, and each code warns at most once a minute
             for seq in (4, 5):
                 time.sleep(GAP_S + 0.05)
-                cli.publish(topic, json.dumps(report(seq, [tv()])), qos=1)
-                wait_entry(hub, "1", lambda e: e.get("power") == "on", 4)
+                cli.publish(topic, json.dumps(report(seq, [tv(app="W%d" % seq)])), qos=1)
+                cli.publish(topic, json.dumps(report(seq, [tv(app="W%d" % seq)])), qos=1)  # within a second: 429
+                wait_entry(hub, "1", lambda e, a="W%d" % seq: e.get("app") == a, 4)
                 time.sleep(GAP_S + 0.05)  # past the one-a-second limit: the repeat gets the 409
-                cli.publish(topic, json.dumps(report(seq, [tv()])), qos=1)
+                cli.publish(topic, json.dumps(report(seq, [tv(app="W%d" % seq)])), qos=1)
                 time.sleep(0.5)
             # the device_state action on <base>/cmd answers on <base>/cmd/response (8.1, 13.6)
             cli.subscribe(BASE + "/cmd/response")
@@ -379,10 +385,14 @@ def test_mqtt():
             text = f.read().decode("utf-8", "replace")
         check("MQTT device_state/report refused (409): seq not newer" in text, "a refusal over MQTT is logged")
         warns = text.count("[!] MQTT device_state/report refused (409)")
+        warns429 = text.count("[!] MQTT device_state/report refused (429)")
+        check(warns429 == 1, "two 429s in turn with 409s within a minute: one warning", str(warns429))
         check(warns == 1,
               "three 409s between accepted reports within a minute: one warning", str(warns))
         check("dropped a" in text, "the client logged the dropped packet")
-        check("a retained report is ignored" in text, "the ignored retained report is logged")
+        check("MQTT device_state/report: a retained report is ignored" in text and
+              "MQTT cmd device_state: a retained report is ignored" in text,
+              "the ignored retained reports are logged, both topics")
     finally:
         broker.close()
         try:
