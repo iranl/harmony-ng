@@ -914,6 +914,19 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
         return 1;
     }
 
+    /* Route: POST /api/device-state (docs/API.md 13.4): a device state report, admin only (not in
+     * the user role's list, http_auth.c) */
+    if (strcmp(clean_path, "/api/device-state") == 0 && strcmp(method, "POST") == 0) {
+        cJSON *req_j = body ? cJSON_Parse(body) : NULL;
+        cJSON *ans = NULL;
+        int code = device_state_report(req_j, DEVICE_STATE_SENDER_REST, &ans);
+        cJSON_Delete(req_j);
+        send_cjson_resp(client_fd, code, ans);
+        cJSON_Delete(ans);
+        close(client_fd);
+        return 1;
+    }
+
     /* Route: GET /api/devices */
     if (strcmp(clean_path, "/api/devices") == 0 && strcmp(method, "GET") == 0) {
         cfg_snap_t *snap = NULL;

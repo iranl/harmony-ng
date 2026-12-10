@@ -1,6 +1,6 @@
 /*
- * Device state, part 1: the table, the bt_link and probe sources, the readers (device_state.h,
- * docs/API.md section 13).
+ * Device state: the table, the bt_link and probe sources, the reports of the ha source, the
+ * readers (device_state.h, docs/API.md section 13).
  *
  * One mutex guards the table. It is held for memory work only: never across a connection, a
  * name lookup, a config store call or hub_events_emit (the main loop runs the orchestrator).
@@ -49,6 +49,26 @@
 
 enum { DS_P_UNKNOWN = 0, DS_P_ON, DS_P_OFF };
 
+/* Reports (13.4) */
+#define DS_REPORT_GAP_MS 1000          /* at most one accepted report a second per reporter (429) */
+#define DS_REPORT_STALE_MS 90000       /* nothing accepted for 90 s: its devices go unknown (rule 3) */
+#define DS_INPUT_MAX 63                /* bytes of input */
+#define DS_APP_MAX 32                  /* bytes of app */
+#define DS_U53_MAX 9007199254740991.0  /* 2^53 - 1: the highest session and seq */
+
+/* The fields a report sets besides available and power: each bit says the field is not null */
+enum { DS_F_INPUT = 1, DS_F_VOLUME = 2, DS_F_MUTED = 4, DS_F_PLAYING = 8, DS_F_APP = 16, DS_F_LEVEL = 32 };
+enum { DS_PLAY_PLAYING = 1, DS_PLAY_PAUSED, DS_PLAY_IDLE };
+
+typedef struct {
+    unsigned set;                /* DS_F_*; a field whose bit is clear is null and its value zero */
+    char input[DS_INPUT_MAX + 1];
+    char app[DS_APP_MAX + 1];
+    double volume, level;
+    int muted;
+    int playing;                 /* DS_PLAY_* */
+} ds_fields_t;
+
 typedef struct {
     char id[32];
     int source;               /* STATE_SRC_* (never assumed in the table) */
@@ -72,7 +92,18 @@ typedef struct {
     int fails;                /* probes failed in a row */
     int no_start;             /* rounds in a row whose probe could not be started on the Hub */
     int resolve_logged;       /* a failed lookup was logged for this gen */
+    /* ha and plugin: input and the display fields of the last accepted report (13.4) */
+    ds_fields_t rep;
 } ds_entry_t;
+
+/* What the Hub keeps of a reporter (13.4). Only "ha" reports today: plugins report through the
+ * plugin protocol once it has a state datagram (roadmap 1.5), so one record is enough. RAM only. */
+typedef struct {
+    int known;                /* a session is stored (forgotten after 90 s without a report) */
+    long long session, seq;   /* of the last accepted report: 64-bit, never a 32-bit long */
+    int accepted;             /* a report was accepted since the Hub started */
+    long long last_ms;        /* monotonic time of that report: the 429 gap and the 90 s */
+} ds_reporter_t;
 
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
 static ds_entry_t g_ent[DS_MAX];
@@ -83,6 +114,9 @@ static char g_removed[DS_REMOVED_MAX][32]; /* left the list since the last event
 static int g_n_removed;
 static int g_config_changed = 1;           /* __atomic: the next tick rebuilds the table */
 static long long g_bt_hold_ms = DS_BT_HOLD_MS;
+static ds_reporter_t g_rep_ha;
+static long long g_report_gap_ms = DS_REPORT_GAP_MS;
+static long long g_report_stale_ms = DS_REPORT_STALE_MS;
 
 /* Devices whose source runs as assumed, with the reason last logged: a rebuild logs only what
  * is new, not the same line at every save. Grows with the device list: a fixed size would forget
@@ -369,7 +403,277 @@ static void ds_bt_locked(const cJSON *bt, int alive, long long now) {
     }
 }
 
-/* The 10 s hold of a host that closed its link */
+/* ---- reports (13.4) ---- */
+
+static int fields_equal(const ds_fields_t *a, const ds_fields_t *b) {
+    if (a->set != b->set) return 0;
+    if ((a->set & DS_F_INPUT) && strcmp(a->input, b->input) != 0) return 0;
+    if ((a->set & DS_F_APP) && strcmp(a->app, b->app) != 0) return 0;
+    if ((a->set & DS_F_VOLUME) && a->volume != b->volume) return 0;
+    if ((a->set & DS_F_LEVEL) && a->level != b->level) return 0;
+    if ((a->set & DS_F_MUTED) && a->muted != b->muted) return 0;
+    if ((a->set & DS_F_PLAYING) && a->playing != b->playing) return 0;
+    return 1;
+}
+
+/* A reported value (NULL fields: all null). available false stores power unknown (rule 2, in
+ * ds_set). A change of input moves since like available and power; a display field only marks
+ * the entry for the next event (13.5). */
+static void ds_set_reported(ds_entry_t *e, int available, int power, const ds_fields_t *f, long long now) {
+    static const ds_fields_t none;
+    if (!f) f = &none;
+    int in_old = (e->rep.set & DS_F_INPUT) != 0, in_new = (f->set & DS_F_INPUT) != 0;
+    int input_changed = in_old != in_new || (in_new && strcmp(e->rep.input, f->input) != 0);
+    ds_set(e, available, power, now);
+    if (input_changed) {
+        e->since_ms = now;
+        e->since_wall = 0;
+        e->dirty = 1;
+    }
+    if (!fields_equal(&e->rep, f)) e->dirty = 1;
+    e->rep = *f;
+}
+
+/* Rule 3: nothing accepted from the reporter for 90 s on the Hub's monotonic clock: every device
+ * of it goes to unknown and its session is forgotten (a lower session is taken again) */
+static void ds_report_expire_locked(long long now) {
+    if (!g_rep_ha.known || now - g_rep_ha.last_ms < g_report_stale_ms) return;
+    g_rep_ha.known = 0;
+    for (int i = 0; i < g_n; i++) {
+        if (g_ent[i].source == STATE_SRC_HA) ds_set_reported(&g_ent[i], 0, DS_P_UNKNOWN, NULL, now);
+    }
+    log_later("reporter ha sent nothing for %lld s: its devices are unknown, its session is forgotten",
+              g_report_stale_ms / 1000);
+}
+
+/* One entry of a report as read: the device and its values, or the reason it is rejected */
+typedef struct {
+    char device[64];
+    const char *error;        /* a value out of range or a device that does not exist; NULL: none */
+    int available, power;
+    ds_fields_t f;
+} ds_rep_entry_t;
+
+typedef struct {
+    long long session, seq;
+    int n;
+    ds_rep_entry_t ent[DS_MAX];
+} ds_report_t;
+
+/* An integer from 0 to 2^53 - 1 (13.4). cJSON keeps numbers as doubles, which hold every integer
+ * of that range exactly; it is turned into 64 bits only once known to be in range (valueint
+ * and a 32-bit long would cut it on the Hub). */
+static int json_u53(const cJSON *j, long long *out) {
+    if (!cJSON_IsNumber(j)) return 0;
+    double v = j->valuedouble;
+    if (!(v >= 0.0 && v <= DS_U53_MAX)) return 0; /* also NaN */
+    long long n = (long long)v;
+    if ((double)n != v) return 0;                 /* not a whole number */
+    *out = n;
+    return 1;
+}
+
+/* A display number: null or left out (0), from 0 to 1 (1), anything else (-1) */
+static int json_unit(const cJSON *j, double *out) {
+    if (!j || cJSON_IsNull(j)) return 0;
+    if (!cJSON_IsNumber(j) || !(j->valuedouble >= 0.0 && j->valuedouble <= 1.0)) return -1;
+    *out = j->valuedouble;
+    return 1;
+}
+
+/* The values of one entry (13.4 table); the first one out of range rejects the entry */
+static const char *parse_entry_values(const cJSON *it, ds_rep_entry_t *re) {
+    const cJSON *j = cJSON_GetObjectItemCaseSensitive(it, "available");
+    if (!cJSON_IsBool(j)) return "available must be true or false";
+    re->available = cJSON_IsTrue(j);
+    const char *p = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(it, "power"));
+    if (!p) return "power must be on, off or unknown";
+    if (strcmp(p, "on") == 0) re->power = DS_P_ON;
+    else if (strcmp(p, "off") == 0) re->power = DS_P_OFF;
+    else if (strcmp(p, "unknown") == 0) re->power = DS_P_UNKNOWN;
+    else return "power must be on, off or unknown";
+    ds_fields_t *f = &re->f;
+    j = cJSON_GetObjectItemCaseSensitive(it, "input");
+    if (j && !cJSON_IsNull(j)) {
+        size_t l = cJSON_IsString(j) && j->valuestring ? strlen(j->valuestring) : 0;
+        if (l == 0 || l > DS_INPUT_MAX) return "input must be a name of 1 to 63 bytes, or null";
+        memcpy(f->input, j->valuestring, l + 1);
+        f->set |= DS_F_INPUT;
+    }
+    int r = json_unit(cJSON_GetObjectItemCaseSensitive(it, "volume"), &f->volume);
+    if (r < 0) return "volume must be from 0 to 1, or null";
+    if (r > 0) f->set |= DS_F_VOLUME;
+    r = json_unit(cJSON_GetObjectItemCaseSensitive(it, "level"), &f->level);
+    if (r < 0) return "level must be from 0 to 1, or null";
+    if (r > 0) f->set |= DS_F_LEVEL;
+    j = cJSON_GetObjectItemCaseSensitive(it, "muted");
+    if (j && !cJSON_IsNull(j)) {
+        if (!cJSON_IsBool(j)) return "muted must be true, false or null";
+        f->muted = cJSON_IsTrue(j);
+        f->set |= DS_F_MUTED;
+    }
+    j = cJSON_GetObjectItemCaseSensitive(it, "playing");
+    if (j && !cJSON_IsNull(j)) {
+        const char *s = cJSON_GetStringValue(j);
+        if (s && strcmp(s, "playing") == 0) f->playing = DS_PLAY_PLAYING;
+        else if (s && strcmp(s, "paused") == 0) f->playing = DS_PLAY_PAUSED;
+        else if (s && strcmp(s, "idle") == 0) f->playing = DS_PLAY_IDLE;
+        else return "playing must be playing, paused, idle or null";
+        f->set |= DS_F_PLAYING;
+    }
+    j = cJSON_GetObjectItemCaseSensitive(it, "app");
+    if (j && !cJSON_IsNull(j)) {
+        size_t l = cJSON_IsString(j) && j->valuestring ? strlen(j->valuestring) : DS_APP_MAX + 1;
+        if (l > DS_APP_MAX) return "app must be a string of at most 32 bytes, or null";
+        memcpy(f->app, j->valuestring, l + 1);
+        f->set |= DS_F_APP;
+    }
+    return NULL;
+}
+
+/* The whole-report checks that need nothing but the object (13.4): 0, or 400 with the reason */
+static int ds_parse_report(const cJSON *obj, ds_report_t *r, char *err, size_t err_sz) {
+    if (!cJSON_IsObject(obj)) {
+        snprintf(err, err_sz, "the report is not valid JSON (an object)");
+        return 400;
+    }
+    const char *reporter = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(obj, "reporter"));
+    if (!reporter) {
+        snprintf(err, err_sz, "reporter required");
+        return 400;
+    }
+    if (strcmp(reporter, "ha") != 0) {
+        snprintf(err, err_sz, "plugins report through the plugin protocol");
+        return 400;
+    }
+    if (!json_u53(cJSON_GetObjectItemCaseSensitive(obj, "session"), &r->session)) {
+        snprintf(err, err_sz, "session must be an integer from 0 to 2^53 - 1");
+        return 400;
+    }
+    if (!json_u53(cJSON_GetObjectItemCaseSensitive(obj, "seq"), &r->seq)) {
+        snprintf(err, err_sz, "seq must be an integer from 0 to 2^53 - 1");
+        return 400;
+    }
+    const cJSON *states = cJSON_GetObjectItemCaseSensitive(obj, "states");
+    if (!cJSON_IsArray(states)) {
+        snprintf(err, err_sz, "states must be an array");
+        return 400;
+    }
+    if (cJSON_GetArraySize(states) > DS_MAX) {
+        snprintf(err, err_sz, "states has more entries than the Hub's device limit (%d)", DS_MAX);
+        return 400;
+    }
+    const cJSON *it = NULL;
+    r->n = 0;
+    cJSON_ArrayForEach(it, states) {
+        int i = r->n;
+        const char *dev = cJSON_IsObject(it) ? cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(it, "device")) : NULL;
+        if (!dev || !dev[0] || strlen(dev) >= sizeof(r->ent[0].device)) {
+            snprintf(err, err_sz, "states[%d] needs a device id (a string of 1 to 63 bytes)", i);
+            return 400;
+        }
+        for (int k = 0; k < i; k++) {
+            if (strcmp(r->ent[k].device, dev) == 0) {
+                snprintf(err, err_sz, "device %s is named twice", dev);
+                return 400;
+            }
+        }
+        ds_rep_entry_t *re = &r->ent[r->n++];
+        memset(re, 0, sizeof(*re));
+        snprintf(re->device, sizeof(re->device), "%s", dev);
+        re->error = parse_entry_values(it, re);
+    }
+    return 0;
+}
+
+static cJSON *answer_error(const char *msg) {
+    cJSON *o = cJSON_CreateObject();
+    if (!o) return NULL;
+    cJSON_AddBoolToObject(o, "ok", 0);
+    cJSON_AddStringToObject(o, "error", msg);
+    return o;
+}
+
+/* A 64-bit count printed as it is: a double printed by cJSON could come out with an exponent */
+static void add_u53(cJSON *o, const char *key, long long v) {
+    char buf[24];
+    snprintf(buf, sizeof(buf), "%lld", v);
+    cJSON_AddRawToObject(o, key, buf);
+}
+
+/* The order, rate and apply rules of a report whose whole-report 400 and 403 checks passed and
+ * whose devices were looked up (13.4). Returns the HTTP code; *out the answer. */
+static int ds_report_locked(ds_report_t *r, long long now, cJSON **out) {
+    ds_reporter_t *rep = &g_rep_ha;
+    if (rep->accepted && now - rep->last_ms < g_report_gap_ms) {
+        /* only accepted reports count: a reporter told 409 goes on at once (13.4) */
+        *out = answer_error("too many reports");
+        if (*out) cJSON_AddNumberToObject(*out, "retry_after", 1);
+        return 429;
+    }
+    if (rep->known && r->session < rep->session) {
+        *out = answer_error("session older");
+        if (*out) add_u53(*out, "last_session", rep->session);
+        return 409;
+    }
+    if (rep->known && r->session == rep->session && r->seq <= rep->seq) {
+        *out = answer_error("seq not newer");
+        if (*out) add_u53(*out, "last_seq", rep->seq);
+        return 409;
+    }
+    cJSON *ans = cJSON_CreateObject();
+    cJSON *rej = ans ? cJSON_CreateArray() : NULL;
+    if (!rej) {
+        cJSON_Delete(ans);
+        *out = NULL;
+        return 500; /* nothing applied: the reporter sends it again */
+    }
+    char seen[DS_MAX];
+    memset(seen, 0, sizeof(seen));
+    int accepted = 0;
+    for (int k = 0; k < r->n; k++) {
+        ds_rep_entry_t *re = &r->ent[k];
+        char why[48];
+        const char *err = re->error;
+        ds_entry_t *e = err ? NULL : find_entry(re->device);
+        if (!err && !e) {
+            err = "state source is assumed"; /* none set, or it runs as assumed (13.1) */
+        } else if (!err && e->source != STATE_SRC_HA) {
+            snprintf(why, sizeof(why), "state source is %s", state_source_name(e->source));
+            err = why;
+        }
+        if (err) {
+            cJSON *o = cJSON_CreateObject();
+            if (o) {
+                cJSON_AddStringToObject(o, "device", re->device);
+                cJSON_AddStringToObject(o, "error", err);
+                cJSON_AddItemToArray(rej, o);
+            }
+            continue;
+        }
+        ds_set_reported(e, re->available, re->power, &re->f, now);
+        e->value_ms = now;
+        seen[e - g_ent] = 1;
+        accepted++;
+    }
+    /* rule 1: one report replaces everything the reporter said; a device it leaves out, or whose
+     * entry was rejected, goes to unknown */
+    for (int i = 0; i < g_n; i++) {
+        if (g_ent[i].source == STATE_SRC_HA && !seen[i]) ds_set_reported(&g_ent[i], 0, DS_P_UNKNOWN, NULL, now);
+    }
+    rep->known = 1;
+    rep->session = r->session;
+    rep->seq = r->seq;
+    rep->accepted = 1;
+    rep->last_ms = now;
+    cJSON_AddBoolToObject(ans, "ok", 1);
+    cJSON_AddNumberToObject(ans, "accepted", accepted);
+    cJSON_AddItemToObject(ans, "rejected", rej);
+    *out = ans;
+    return 200;
+}
+
+/* The 10 s hold of a host that closed its link; the 90 s of a silent reporter */
 static void ds_tick_locked(long long now) {
     for (int i = 0; i < g_n; i++) {
         ds_entry_t *e = &g_ent[i];
@@ -378,6 +682,7 @@ static void ds_tick_locked(long long now) {
             ds_set(e, 1, DS_P_OFF, now);
         }
     }
+    ds_report_expire_locked(now);
 }
 
 /* A probe ended (13.3): one success is on, two failures in a row are off; available once any
@@ -447,11 +752,27 @@ static cJSON *entry_json(ds_entry_t *e, long long now, long long wall_ms) {
     cJSON_AddStringToObject(o, "source", state_source_name(e->source));
     cJSON_AddBoolToObject(o, "available", e->available);
     cJSON_AddStringToObject(o, "power", power_name(e->power));
-    cJSON_AddNullToObject(o, "input"); /* neither measured source knows the input */
-    if (e->source == STATE_SRC_HA || e->source == STATE_SRC_PLUGIN) {
-        /* the display fields: always all five for a reported source, null until reports exist */
-        static const char *const disp[] = { "volume", "muted", "playing", "app", "level" };
-        for (size_t i = 0; i < sizeof(disp) / sizeof(disp[0]); i++) cJSON_AddNullToObject(o, disp[i]);
+    int reported = e->source == STATE_SRC_HA || e->source == STATE_SRC_PLUGIN;
+    /* neither measured source knows the input; a reporter may (13.4) */
+    if (reported && (e->rep.set & DS_F_INPUT)) cJSON_AddStringToObject(o, "input", e->rep.input);
+    else cJSON_AddNullToObject(o, "input");
+    if (reported) {
+        /* the display fields: always all five for a reported source, null when not reported */
+        const ds_fields_t *f = &e->rep;
+        if (f->set & DS_F_VOLUME) cJSON_AddNumberToObject(o, "volume", f->volume);
+        else cJSON_AddNullToObject(o, "volume");
+        if (f->set & DS_F_MUTED) cJSON_AddBoolToObject(o, "muted", f->muted);
+        else cJSON_AddNullToObject(o, "muted");
+        if (f->set & DS_F_PLAYING) {
+            cJSON_AddStringToObject(o, "playing", f->playing == DS_PLAY_PLAYING ? "playing" :
+                                                  f->playing == DS_PLAY_PAUSED ? "paused" : "idle");
+        } else {
+            cJSON_AddNullToObject(o, "playing");
+        }
+        if (f->set & DS_F_APP) cJSON_AddStringToObject(o, "app", f->app);
+        else cJSON_AddNullToObject(o, "app");
+        if (f->set & DS_F_LEVEL) cJSON_AddNumberToObject(o, "level", f->level);
+        else cJSON_AddNullToObject(o, "level");
     }
     if (wall_ms / 1000 >= DS_CLOCK_VALID) {
         /* worked out in milliseconds and rounded once, then kept: two reads of an unchanged entry
@@ -580,6 +901,83 @@ cJSON *device_state_entries(const char *device) {
     cJSON *arr = ds_entries_locked(device, now, wall_ms);
     pthread_mutex_unlock(&g_lock);
     return arr;
+}
+
+#ifdef TEST_HARNESS
+static int (*s_bridge_hook)(int sender); /* unit tests: a stored instance and its bridge */
+#endif
+
+/* 13.4: while a Home Assistant instance is stored (12.1), reports as "ha" are taken from the
+ * bridge's connection only; any other sender gets 403. The bridge is not on main yet (PR #423):
+ * no instance is ever stored, so every admin sender may report as "ha", as 13.4 says for that
+ * case. The bridge adds one line here: true when no instance is stored, or when sender is the
+ * bridge's WebSocket client. */
+static int ha_bridge_report_sender_ok(int sender) {
+#ifdef TEST_HARNESS
+    if (s_bridge_hook) return s_bridge_hook(sender);
+#endif
+    (void)sender;
+    return 1;
+}
+
+/* The whole report path; now: the Hub's monotonic time, read under the lock when 0 (the unit tests
+ * give a fake one) */
+static int ds_report(const cJSON *obj, int sender, long long now, cJSON **answer) {
+    *answer = NULL;
+    ds_report_t *r = (ds_report_t *)calloc(1, sizeof(*r));
+    if (!r) {
+        *answer = answer_error("out of memory");
+        return 500;
+    }
+    char err[96];
+    int code = ds_parse_report(obj, r, err, sizeof(err));
+    if (code) {
+        *answer = answer_error(err);
+        free(r);
+        return code;
+    }
+    if (!ha_bridge_report_sender_ok(sender)) {
+        *answer = answer_error("reporter ha is the Home Assistant bridge");
+        free(r);
+        return 403;
+    }
+    /* the table follows the configuration first: a device just given the ha source takes its
+     * report at once, not after the next tick */
+    if (__atomic_exchange_n(&g_config_changed, 0, __ATOMIC_SEQ_CST)) reload_now();
+    /* "device does not exist" needs the configuration, which is never read under the lock */
+    cfg_snap_t *snap = NULL;
+    const cJSON *root = config_store_devices_acquire(&snap);
+    const cJSON *list = root ? cJSON_GetObjectItemCaseSensitive(root, "devices") : NULL;
+    for (int k = 0; k < r->n; k++) {
+        if (r->ent[k].error) continue;
+        int found = 0;
+        const cJSON *dev = NULL;
+        cJSON_ArrayForEach(dev, list) {
+            char id[32];
+            device_id(dev, id, sizeof(id));
+            if (strcmp(id, r->ent[k].device) == 0) {
+                found = 1;
+                break;
+            }
+        }
+        if (!found) r->ent[k].error = "device does not exist";
+    }
+    config_store_release(&snap);
+    pthread_mutex_lock(&g_lock);
+    code = ds_report_locked(r, now > 0 ? now : mono_ms(), answer);
+    int logs = g_loglen > 0;
+    pthread_mutex_unlock(&g_lock);
+    free(r);
+    if (logs) flush_logs();
+    if (!*answer) {
+        *answer = answer_error("out of memory");
+        code = 500;
+    }
+    return code;
+}
+
+int device_state_report(const cJSON *obj, int sender, cJSON **answer) {
+    return ds_report(obj, sender, 0, answer);
 }
 
 int device_state_check_save(const cJSON *dev, const cJSON *devs, char *err, size_t err_sz) {
@@ -905,6 +1303,8 @@ static void *probe_thread(void *arg) {
 
 int device_state_init(void) {
     g_bt_hold_ms = env_ms("HARMONY_TEST_BT_HOLD_MS", DS_BT_HOLD_MS);
+    g_report_gap_ms = env_ms("HARMONY_TEST_REPORT_GAP_MS", DS_REPORT_GAP_MS);
+    g_report_stale_ms = env_ms("HARMONY_TEST_REPORT_STALE_MS", DS_REPORT_STALE_MS);
     config_store_set_devices_listener(device_state_config_changed);
     __atomic_store_n(&g_config_changed, 0, __ATOMIC_SEQ_CST);
     reload_now();

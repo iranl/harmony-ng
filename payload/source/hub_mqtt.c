@@ -936,10 +936,34 @@ static void on_alias(const char *topic, const char *payload, size_t len, void *u
     }
 }
 
+/* <base>/device_state/report (docs/API.md 13.4): a device state report. The broker is trusted as
+ * admin (8.1). No reply: a refusal is logged, as a warning the first time in a row a code comes
+ * (a reporter stuck on a 409 every few seconds must not fill the log in RAM) */
+static void on_device_state_report(const char *topic, const char *payload, size_t len, void *ud) {
+    (void)topic;
+    (void)len;
+    (void)ud;
+    static int last_code = 200;
+    cJSON *req = (payload && payload[0]) ? cJSON_Parse(payload) : NULL;
+    cJSON *ans = NULL;
+    int code = device_state_report(req, DEVICE_STATE_SENDER_MQTT, &ans);
+    cJSON_Delete(req);
+    if (code != 200) {
+        const cJSON *je = ans ? cJSON_GetObjectItemCaseSensitive(ans, "error") : NULL;
+        const char *why = cJSON_IsString(je) ? je->valuestring : "refused";
+        if (code != last_code) HUB_LOG_WARN("MQTT device_state/report refused (%d): %s", code, why);
+        else HUB_LOG_DEV("MQTT device_state/report refused (%d): %s", code, why);
+    }
+    last_code = code;
+    cJSON_Delete(ans);
+}
+
 static void subscribe_cmd_topics(void) {
     char t[256];
     snprintf(t, sizeof(t), "%s/cmd", g_mqtt_base_topic);
     mqtt_subscribe(t, on_cmd, NULL);
+    snprintf(t, sizeof(t), "%s/device_state/report", g_mqtt_base_topic);
+    mqtt_subscribe(t, on_device_state_report, NULL);
     snprintf(t, sizeof(t), "%s/ir/raw", g_mqtt_base_topic);
     mqtt_subscribe(t, on_cmd, NULL);
     static const char *const aliases[] = { "activity/set", "send_command", "command/#", "sync", "remote/+/sleep", "remote/sleep", "sleep_timer/set", NULL };
