@@ -334,10 +334,21 @@ def test_mqtt():
             time.sleep(GAP_S + 0.05)
             cli.publish(topic, json.dumps(report(3, [tv()])), qos=1)
             time.sleep(1.0)
+            # accepted and refused in turns (two reporters on one broker, say): one warning a minute
+            for seq in (4, 5):
+                time.sleep(GAP_S + 0.05)
+                cli.publish(topic, json.dumps(report(seq, [tv()])), qos=1)
+                wait_entry(hub, "1", lambda e: e.get("power") == "on", 4)
+                time.sleep(GAP_S + 0.05)  # past the one-a-second limit: the repeat gets the 409
+                cli.publish(topic, json.dumps(report(seq, [tv()])), qos=1)
+                time.sleep(0.5)
             cli.close()
         with open(log, "rb") as f:
             text = f.read().decode("utf-8", "replace")
         check("MQTT device_state/report refused (409): seq not newer" in text, "a refusal over MQTT is logged")
+        warns = text.count("[!] MQTT device_state/report refused (409)")
+        check(warns == 1,
+              "three 409s between accepted reports within a minute: one warning", str(warns))
         check("dropped a" in text, "the client logged the dropped packet")
         check("a retained report is ignored" in text, "the ignored retained report is logged")
     finally:

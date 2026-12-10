@@ -937,13 +937,15 @@ static void on_alias(const char *topic, const char *payload, size_t len, void *u
 }
 
 /* <base>/device_state/report (docs/API.md 13.4): a device state report. The broker is trusted as
- * admin (8.1). No reply: a refusal is logged, as a warning the first time in a row a code comes
- * (a reporter stuck on a 409 every few seconds must not fill the log in RAM) */
+ * admin (8.1). No reply: a refusal is logged, as a warning at most once a minute per code, at the
+ * developer level otherwise (a reporter stuck on a 409, or two reporters on one broker taking turns,
+ * must not fill the log in RAM) */
 static void on_device_state_report(const char *topic, const char *payload, size_t len, void *ud) {
     (void)topic;
     (void)len;
     (void)ud;
-    static int last_code = 200;
+    static int warned_code;         /* the code of the last warning */
+    static uint64_t warned_ms;      /* and its time; 0: none yet */
     if (mqtt_message_retained()) {
         /* a retained report is replayed by the broker at every subscribe: after a Hub restart it
          * would show an old state as fresh with no reporter there (13.4 rules 3 and 5) */
@@ -957,10 +959,15 @@ static void on_device_state_report(const char *topic, const char *payload, size_
     if (code != 200) {
         const cJSON *je = ans ? cJSON_GetObjectItemCaseSensitive(ans, "error") : NULL;
         const char *why = cJSON_IsString(je) ? je->valuestring : "refused";
-        if (code != last_code) HUB_LOG_WARN("MQTT device_state/report refused (%d): %s", code, why);
-        else HUB_LOG_DEV("MQTT device_state/report refused (%d): %s", code, why);
+        uint64_t now = mono_ms();
+        if (code != warned_code || !warned_ms || now - warned_ms >= 60000) {
+            HUB_LOG_WARN("MQTT device_state/report refused (%d): %s", code, why);
+            warned_code = code;
+            warned_ms = now ? now : 1;
+        } else {
+            HUB_LOG_DEV("MQTT device_state/report refused (%d): %s", code, why);
+        }
     }
-    last_code = code;
     cJSON_Delete(ans);
 }
 
