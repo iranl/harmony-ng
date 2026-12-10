@@ -18,7 +18,7 @@ import {
   safeImportName
 } from '../irdb.js';
 import { t, setLanguage, getInitialLanguage, tf } from '../i18n.js';
-import { pluginFieldIsBoolean, configFlagOn, pluginDefaultCommand, irAltBadgeHtml } from './plugin_fields.js';
+import { pluginFieldIsBoolean, configFlagOn, pluginDefaultCommand, pluginSelectableCommands, irAltBadgeHtml } from './plugin_fields.js';
 import iconMetadata from '../icon-metadata.json';
 import {
   initIconCache,
@@ -1048,7 +1048,7 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
     }
 
     const plug = (this.installedPlugins || []).find(p => p.id === pluginId);
-    const defCmds = plug?.device_definition?.default_commands || plug?.manifest?.device_definition?.default_commands || [];
+    const defCmds = pluginSelectableCommands(plug);
 
     const existingCmds = dev.commands || [];
     const existingNames = new Set(existingCmds.map(c => (typeof c === 'string' ? c : (c.name || '')).toLowerCase()));
@@ -1082,12 +1082,17 @@ export class HarmonyAppDevicesStudio extends HarmonyAppActivitiesSim {
         btn.textContent = '...';
         btn.disabled = true;
         try {
-          await this.client.saveLearnedCommand({
-            deviceId: dev.id,
+          const cmdObj = defCmds.find(x => x.name === name);
+          // withCommandTransport: on a combined device, the plugin transport the studio shows
+          await this.client.postJson('/api/command-save', this.client.withCommandTransport({
+            deviceId: String(dev.id),
             name,
             raw: keyCode,
-            mode: 'plugin'
-          });
+            mode: 'plugin',
+            ...(Array.isArray(cmdObj?.range) ? { range: cmdObj.range } : {}),
+            ...(cmdObj?.irKeyCode ? { irKeyCode: cmdObj.irKeyCode } : {}),
+            ...(cmdObj?.irWhen ? { irWhen: cmdObj.irWhen } : {})
+          }));
           await this.refreshData();
           const updatedDev = (this.inventory.devices || []).find(d => String(d.id) === String(dev.id));
           if (updatedDev) this.updateStudioDeviceView(updatedDev);

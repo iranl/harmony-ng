@@ -15,6 +15,7 @@
 #include "cmd_ir_alt.h"
 #include "plugin_mgr.h"
 #include "net_device.h"
+#include "device_state.h"
 #include "net_action.h"
 #include "cJSON.h"
 #include "bt_common.h"
@@ -198,7 +199,7 @@ static int device_key_reserved(const char *key) {
         "bdaddr", "btHost", "btAutoReconnect", "btReconnectDurationSec", "btReconnectDelaySec",
         "btTriggerDeviceId", "btTriggerCommandName", "powerOnSequence", "powerOffSequence",
         "netHost", "netPort", "netTls", "netTlsVerify", "netTimeoutMs", "httpHeaders",
-        "httpAuthType", "httpUser", "httpPassword", "httpToken", NULL
+        "httpAuthType", "httpUser", "httpPassword", "httpToken", "stateSource", "stateProbe", NULL
     };
     for (int k = 0; reserved_dev_keys[k]; k++) {
         if (strcasecmp(key, reserved_dev_keys[k]) == 0) return 1;
@@ -428,11 +429,17 @@ static int names_device(const cJSON *j, const char *dev_id) {
     return 0;
 }
 
-/* Some "deviceId" (or "targetDevice") below j names the device, or a "deviceIds" list holds it */
+/* A key whose value is a device id: a binding's "deviceId" / "targetDevice", or an activity's
+ * "numpadDevice" (the device its number pad sends to) */
+static int device_ref_key(const char *key) {
+    return strcmp(key, "deviceId") == 0 || strcmp(key, "targetDevice") == 0 || strcmp(key, "numpadDevice") == 0;
+}
+
+/* Some device_ref_key() below j names the device, or a "deviceIds" list holds it */
 static int tree_uses_device(const cJSON *j, const char *dev_id) {
     const cJSON *c;
     cJSON_ArrayForEach(c, j) {
-        if (c->string && (strcmp(c->string, "deviceId") == 0 || strcmp(c->string, "targetDevice") == 0) &&
+        if (c->string && device_ref_key(c->string) &&
             names_device(c, dev_id)) return 1;
         if (c->string && strcmp(c->string, "deviceIds") == 0 && cJSON_IsArray(c)) {
             const cJSON *e;
@@ -492,7 +499,7 @@ static void map_keys_using(const cJSON *j, const char *dev_id, const char *path,
         idx++;
         if (depth == 1 && strcmp(path, "devices") == 0 && c->string && strcmp(c->string, dev_id) == 0) continue;
         if (depth == 1 && stale_section(sub, act_ids, dev_ids)) continue;
-        if (c->string && (strcmp(c->string, "deviceId") == 0 || strcmp(c->string, "targetDevice") == 0) &&
+        if (c->string && device_ref_key(c->string) &&
             names_device(c, dev_id)) {
             if (*count < DEVICE_USER_KEYS_MAX) cJSON_AddItemToArray(keys, cJSON_CreateString(path));
             (*count)++;
@@ -925,6 +932,26 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
             config_store_release(&snap);
         } else {
             send_json_error(client_fd, 404, "DeviceList not found");
+        }
+        close(client_fd);
+        return 1;
+    }
+
+    /* Route: GET /api/device-state[?device=<id>] (docs/API.md 13.5): every role */
+    if (strcmp(clean_path, "/api/device-state") == 0 && strcmp(method, "GET") == 0) {
+        char want[64] = "";
+        if (query) http_query_param(query, "device", want, sizeof(want));
+        cJSON *resp = cJSON_CreateObject();
+        cJSON *arr = device_state_entries(want[0] ? want : NULL);
+        if (!resp || !arr) {
+            cJSON_Delete(resp);
+            cJSON_Delete(arr);
+            send_json_error(client_fd, 500, "Out of memory");
+        } else {
+            cJSON_AddBoolToObject(resp, "ok", 1);
+            cJSON_AddItemToObject(resp, "devices", arr);
+            send_cjson_resp(client_fd, 200, resp);
+            cJSON_Delete(resp);
         }
         close(client_fd);
         return 1;
@@ -1612,6 +1639,13 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                     goto device_save_done;
                 }
                 ha_old_dev = found_dev ? cJSON_Duplicate(found_dev, 1) : NULL;
+                /* Device state (13.1): whether the stored device's state settings were usable before
+                 * this save; a save is refused only when it names them or makes them unusable */
+                int ds_ok_before = 1;
+                if (found_dev) {
+                    char ds_err[160];
+                    ds_ok_before = device_state_check_save(found_dev, devs, ds_err, sizeof(ds_err)) == 0;
+                }
                 if (!found_dev) {
                     found_dev = cJSON_CreateObject();
                     cJSON_AddStringToObject(found_dev, "id", dev_id);
@@ -2118,6 +2152,32 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                 }
 
                 cJSON_Delete(stored_cmds);
+                /* Device state (13.1, 13.3): left out keeps the stored value; null, "" or
+                 * "assumed" removes the source (assumed is the default), null removes the probe */
+                const cJSON *j_ss = cJSON_GetObjectItemCaseSensitive(p, "stateSource");
+                if (j_ss && !bad_msg[0]) {
+                    cJSON_DeleteItemFromObjectCaseSensitive(found_dev, "stateSource");
+                    if (cJSON_IsString(j_ss) && j_ss->valuestring[0] && strcmp(j_ss->valuestring, "assumed") != 0) {
+                        cJSON_AddStringToObject(found_dev, "stateSource", j_ss->valuestring);
+                    } else if (!cJSON_IsNull(j_ss) && !cJSON_IsString(j_ss)) {
+                        snprintf(bad_msg, sizeof(bad_msg), "stateSource: must be text");
+                    }
+                }
+                const cJSON *j_sp = cJSON_GetObjectItemCaseSensitive(p, "stateProbe");
+                if (j_sp && !bad_msg[0]) {
+                    cJSON_DeleteItemFromObjectCaseSensitive(found_dev, "stateProbe");
+                    if (!cJSON_IsNull(j_sp)) cJSON_AddItemToObject(found_dev, "stateProbe", cJSON_Duplicate(j_sp, 1));
+                }
+                /* checked on the device as it will be saved (after the merge) when this save names
+                 * stateSource or stateProbe, or when the stored settings were usable and this save
+                 * makes them unusable (it removes the bdaddr or the netHost the source needs) (13.1).
+                 * A device whose settings stopped being usable outside a save (a bt-forget-host
+                 * removed its bdaddr) can still be saved: the loader runs it as assumed. */
+                if (!bad_msg[0] && (j_ss || j_sp || ds_ok_before)) {
+                    char st_err[160];
+                    if (device_state_check_save(found_dev, devs, st_err, sizeof(st_err)) != 0)
+                        snprintf(bad_msg, sizeof(bad_msg), "%s", st_err);
+                }
                 /* "http": null or "tcp": null removes a combined device's kept connection (with its
                  * user and password) once no transport lists it and no command names it; while one
                  * still does, the save is refused (the commands would have nowhere to go) */

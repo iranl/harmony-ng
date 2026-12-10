@@ -626,6 +626,12 @@ static int test_loopback_port_allowed(int port)
 #define test_loopback_port_allowed(port) ((void)(port), 0)
 #endif
 
+int net_ipv4_on_hub(uint32_t addr_be, int port)
+{
+    uint32_t a = ntohl(addr_be);
+    return ((a >> 24) == 127 || a == 0) && !test_loopback_port_allowed(port);
+}
+
 /* Resolves the device's host once per send. The check and the connection use the same
  * addresses: a second lookup took another resolver timeout (the device timeout does not cover
  * it) and could answer differently. 0 with the addresses, numeric and comma separated, in out;

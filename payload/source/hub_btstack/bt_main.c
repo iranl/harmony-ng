@@ -20,6 +20,7 @@
 #include "bt_state.h"
 #include "../atomic_file.h"
 #include "bt_pairing.h"
+#include "bt_status_json.h"
 #include "bt_hid.h"
 #include "bt_pin.h"
 #include "bt_ps3.h"
@@ -474,6 +475,7 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
                 for (int i = 0; i < MAX_HOST_CONNS; i++) {
                     if (disconn_handle != HCI_CON_HANDLE_INVALID && g_hosts[i].acl_handle == disconn_handle) {
                         bt_pin_link_dropped(g_hosts[i].addr, disconn_reason);
+                        host_link_acl_dropped(&g_hosts[i], disconn_reason);
                         g_hosts[i].connected = false;
                         g_hosts[i].hid_cid = 0;
                         g_hosts[i].acl_handle = HCI_CON_HANDLE_INVALID;
@@ -641,6 +643,7 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
                         h->connected = true;
                         h->hid_cid = cid;
                         h->manual_disconnect = false;
+                        host_link_up(h);
                         h->acl_handle = hid_subevent_connection_opened_get_con_handle(packet);
                     }
                     /* Keep the active link on the chosen target, as everywhere else: a second host
@@ -720,6 +723,7 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
                     bool matched = false;
                     for (int i = 0; i < MAX_HOST_CONNS; i++) {
                         if (cid != 0 && g_hosts[i].hid_cid == cid) {
+                            host_link_hid_closed(&g_hosts[i]);
                             g_hosts[i].connected = false;
                             g_hosts[i].hid_cid = 0;
                             g_hosts[i].acl_handle = HCI_CON_HANDLE_INVALID;
@@ -729,6 +733,7 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
                     }
                     if (!matched && cid == 0) {
                         for (int i = 0; i < MAX_HOST_CONNS; i++) {
+                            if (g_hosts[i].connected) host_link_hid_closed(&g_hosts[i]);
                             g_hosts[i].connected = false;
                             g_hosts[i].hid_cid = 0;
                             g_hosts[i].acl_handle = HCI_CON_HANDLE_INVALID;

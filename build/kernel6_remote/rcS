@@ -22,6 +22,34 @@ mount -t tmpfs var /var/volatile
 mkdir -p /var/volatile/run /var/volatile/log /var/volatile/lock /var/volatile/tmp
 mount --bind $D/data /data
 up "start ($(uname -r))"
+
+# Expose stock Logitech assets (/opt/luadraws/appscommon/asset) read-only from the untouched
+# stock root UBI volume when the 6.18 overlay does not already have them. The test is for the
+# tree's content, not the directory: / is an overlay on the data volume, so the mount point made
+# here stays (empty) after a restart, and the mount is needed again at every boot.
+if [ -z "$(ls -A /opt/luadraws/appscommon/asset 2>/dev/null)" ]; then
+    for v in /sys/class/ubi/ubi0_*; do
+        [ -r "$v/name" ] || continue
+        vname=$(cat "$v/name" 2>/dev/null)
+        case "$vname" in
+            rootfs|root|rom)
+                mkdir -p /mnt/stock_root
+                if mount -t ubifs -o ro "ubi0:$vname" /mnt/stock_root 2>/dev/null ||
+                   { command -v ubiblock >/dev/null 2>&1 && ubiblock --create "/dev/${v##*/}" 2>/dev/null &&
+                     mount -t squashfs -o ro "/dev/ubiblock0_${v##*ubi0_}" /mnt/stock_root 2>/dev/null; }; then
+                    if [ -d /mnt/stock_root/opt/luadraws/appscommon/asset ]; then
+                        mkdir -p /opt/luadraws/appscommon/asset
+                        mount --bind /mnt/stock_root/opt/luadraws/appscommon/asset /opt/luadraws/appscommon/asset &&
+                            up "stock assets mounted ($vname)"
+                    else
+                        umount /mnt/stock_root 2>/dev/null
+                    fi
+                fi
+                break
+                ;;
+        esac
+    done
+fi
 hostname -F /etc/hostname
 [ -f $D/etc/TZ ] && export TZ="$(cat $D/etc/TZ)"
 

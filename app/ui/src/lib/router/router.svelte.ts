@@ -1,0 +1,328 @@
+import { getContext, setContext, type Component } from 'svelte';
+import { normalizePath, type RouteParams } from './match';
+import {
+  notFoundRoute,
+  redirects,
+  resolvePath,
+  routes,
+  type AppRoute,
+  type Redirect,
+  type ScreenProps,
+} from './routes';
+
+export type RouterStatus = 'idle' | 'loading' | 'ready' | 'not-found' | 'error';
+
+export type { ScreenProps } from './routes';
+
+export type RouteComponent = Component<ScreenProps>;
+
+/** Why the router is showing a screen; the shell uses it to manage focus and scroll. */
+export type NavigationKind = 'initial' | 'push' | 'replace' | 'pop';
+
+export interface NavigationEvent {
+  readonly id: number;
+  readonly kind: NavigationKind;
+  /** Window scroll to restore; `null` means leave the scroll position alone (first load). */
+  readonly scroll: number | null;
+}
+
+export interface RouterOptions {
+  readonly routes?: readonly AppRoute[];
+  readonly redirects?: readonly Redirect[];
+  readonly notFound?: AppRoute;
+}
+
+interface HarmonyHistoryState {
+  harmonyRouterIndex?: number;
+}
+
+function readHistoryIndex(): number {
+  const state: unknown = window.history.state;
+  if (typeof state === 'object' && state !== null && 'harmonyRouterIndex' in state) {
+    const value = (state as HarmonyHistoryState).harmonyRouterIndex;
+    if (typeof value === 'number' && Number.isInteger(value) && value >= 0) {
+      return value;
+    }
+  }
+  return -1;
+}
+
+function historyStateBase(): Record<string, unknown> {
+  const state: unknown = window.history.state;
+  return typeof state === 'object' && state !== null
+    ? { ...(state as Record<string, unknown>) }
+    : {};
+}
+
+/**
+ * A small hash router. The URL is the source of truth (`#/devices/tv-1`), so a deep route
+ * survives a reload and the browser's own Back button works. Route components load on demand
+ * and are cached once imported.
+ *
+ * The history entry carries an index, which tells the in-app back button whether it can go
+ * back to the previous page or must fall back to the route's parent (a deep link opened in a
+ * fresh tab has nothing to return to).
+ */
+export class Router {
+  path = $state('/');
+  status = $state<RouterStatus>('idle');
+  route = $state.raw<AppRoute | null>(null);
+  params = $state<RouteParams>({});
+  component = $state.raw<RouteComponent | null>(null);
+  error = $state.raw<unknown>(null);
+  navigation = $state.raw<NavigationEvent>({ id: 0, kind: 'initial', scroll: null });
+
+  private readonly routeTable: readonly AppRoute[];
+  private readonly redirectTable: readonly Redirect[];
+  private readonly notFound: AppRoute;
+  private readonly cache: Record<string, RouteComponent> = {};
+  private readonly scrollByIndex: Record<number, number> = {};
+  private loadToken = 0;
+  private targetPath: string | null = null;
+  private currentIndex = 0;
+  private started = false;
+
+  constructor(options: RouterOptions = {}) {
+    this.routeTable = options.routes ?? routes;
+    this.redirectTable = options.redirects ?? redirects;
+    this.notFound = options.notFound ?? notFoundRoute;
+  }
+
+  start(): void {
+    if (this.started) {
+      return;
+    }
+    this.started = true;
+
+    if ('scrollRestoration' in window.history) {
+      window.history.scrollRestoration = 'manual';
+    }
+
+    const storedIndex = readHistoryIndex();
+    if (storedIndex >= 0) {
+      this.currentIndex = storedIndex;
+    } else {
+      this.currentIndex = 0;
+      this.writeHistoryState(0);
+    }
+
+    window.addEventListener('hashchange', this.handleHashChange);
+    window.addEventListener('popstate', this.handlePopState);
+    void this.open(this.currentLocation(), 'initial');
+  }
+
+  stop(): void {
+    if (!this.started) {
+      return;
+    }
+    this.started = false;
+    window.removeEventListener('hashchange', this.handleHashChange);
+    window.removeEventListener('popstate', this.handlePopState);
+  }
+
+  /** Navigates to a path, pushing a history entry unless `replace` is set. */
+  async navigate(to: string, options: { readonly replace?: boolean } = {}): Promise<void> {
+    const path = normalizePath(to);
+    const replace = options.replace ?? false;
+    if (!replace) {
+      this.saveScroll();
+    }
+    this.pushHistory(path, replace ? this.currentIndex : this.currentIndex + 1, replace);
+    await this.open(path, replace ? 'replace' : 'push');
+  }
+
+  /**
+   * Goes back to where the user came from. With no in-app history (a deep link opened in a
+   * fresh tab or after a reload) it replaces the current entry with `fallback`.
+   */
+  back(fallback?: string): void {
+    if (this.currentIndex > 0) {
+      window.history.back();
+      return;
+    }
+    if (fallback !== undefined) {
+      void this.navigate(fallback, { replace: true });
+    }
+  }
+
+  /** Re-runs the current route without its cached component, for the error retry button. */
+  async retry(): Promise<void> {
+    if (this.route !== null) {
+      delete this.cache[this.route.name];
+    }
+    this.component = null;
+    await this.open(this.path, 'replace');
+  }
+
+  /** Loads a path. Public so tests and the shell can restore a route without a click. */
+  async open(rawPath: string, kind: NavigationKind = 'push'): Promise<void> {
+    const path = normalizePath(rawPath);
+    this.targetPath = path;
+    const token = (this.loadToken += 1);
+    this.error = null;
+
+    const resolution = resolvePath(path, this.routeTable, this.redirectTable);
+
+    if (resolution.kind === 'redirect') {
+      await this.navigate(resolution.to, { replace: true });
+      return;
+    }
+
+    this.path = path;
+    this.navigation = {
+      id: this.navigation.id + 1,
+      kind,
+      scroll:
+        kind === 'pop'
+          ? (this.scrollByIndex[this.currentIndex] ?? 0)
+          : kind === 'initial'
+            ? null
+            : 0,
+    };
+
+    if (resolution.kind === 'not-found') {
+      this.route = this.notFound;
+      this.params = {};
+      await this.loadRoute(this.notFound, token, 'not-found');
+      return;
+    }
+
+    this.route = resolution.route;
+    this.params = resolution.params;
+    this.canonicalizeAddress(path);
+    await this.loadRoute(resolution.route, token, 'ready');
+  }
+
+  /**
+   * A legacy address that already names a route (`#activities`) keeps working, but the address
+   * bar is rewritten to the canonical form (`#/activities`) so bookmarks stay uniform. Replaces
+   * the entry: no extra history step. Only the path is rewritten; a query string is kept.
+   */
+  private canonicalizeAddress(path: string): void {
+    if (!this.started) return;
+    const hash = window.location.hash;
+    const queryStart = hash.indexOf('?');
+    const target = `#${path}${queryStart === -1 ? '' : hash.slice(queryStart)}`;
+    if (hash === target) return;
+    const state = historyStateBase();
+    state['harmonyRouterIndex'] = this.currentIndex;
+    window.history.replaceState(state, '', target);
+  }
+
+  private async loadRoute(
+    route: AppRoute,
+    token: number,
+    readyStatus: 'ready' | 'not-found',
+  ): Promise<void> {
+    const cached = this.cache[route.name];
+    if (cached !== undefined) {
+      this.component = cached;
+      this.status = readyStatus;
+      return;
+    }
+
+    this.component = null;
+    this.status = 'loading';
+
+    try {
+      const module = await route.load();
+      if (token !== this.loadToken) {
+        return;
+      }
+      // A screen that declares no props ignores `params`, so both kinds render as a screen that
+      // takes them.
+      const screen = module.default as RouteComponent;
+      this.cache[route.name] = screen;
+      this.component = screen;
+      this.status = readyStatus;
+    } catch (error) {
+      if (token !== this.loadToken) {
+        return;
+      }
+      this.error = error;
+      this.status = 'error';
+    }
+  }
+
+  private readonly handleHashChange = (): void => {
+    this.syncLocation('push');
+  };
+
+  private readonly handlePopState = (): void => {
+    // A click on a hash link also fires popstate in some browsers (jsdom included), because it
+    // creates a history entry. Only a different stored index means the user went back or forward.
+    const storedIndex = readHistoryIndex();
+    const traversed = storedIndex >= 0 && storedIndex !== this.currentIndex;
+    this.syncLocation(traversed ? 'pop' : 'push');
+  };
+
+  private syncLocation(kind: 'push' | 'pop'): void {
+    const path = normalizePath(this.currentLocation());
+    const storedIndex = readHistoryIndex();
+
+    if (path !== this.targetPath) {
+      // Remember where the page we are leaving was scrolled, for the next Back.
+      this.saveScroll();
+    }
+
+    if (storedIndex >= 0) {
+      this.currentIndex = storedIndex;
+    } else if (kind === 'push') {
+      // A plain hash link (or an outside script) changed the URL: give the new entry an index.
+      this.currentIndex += 1;
+      this.writeHistoryState(this.currentIndex);
+    }
+
+    if (path === this.targetPath) {
+      return;
+    }
+    void this.open(path, kind);
+  }
+
+  private saveScroll(): void {
+    this.scrollByIndex[this.currentIndex] = window.scrollY;
+  }
+
+  private currentLocation(): string {
+    return window.location.hash;
+  }
+
+  private pushHistory(path: string, index: number, replace: boolean): void {
+    const state = historyStateBase();
+    state['harmonyRouterIndex'] = index;
+    const url = `#${path}`;
+    if (replace) {
+      window.history.replaceState(state, '', url);
+    } else {
+      window.history.pushState(state, '', url);
+    }
+    this.currentIndex = index;
+  }
+
+  private writeHistoryState(index: number): void {
+    const state = historyStateBase();
+    state['harmonyRouterIndex'] = index;
+    window.history.replaceState(state, '');
+  }
+}
+
+export function createRouter(options: RouterOptions = {}): Router {
+  return new Router(options);
+}
+
+const ROUTER_CONTEXT = Symbol('router');
+
+/** Makes the router available to the screens below the calling component (the app shell). */
+export function setRouterContext(router: Router): void {
+  setContext(ROUTER_CONTEXT, router);
+}
+
+/**
+ * The app router, from a screen or any component under the shell: read `params` or call
+ * `navigate()` and `back()`. Throws when no shell provided one.
+ */
+export function getRouter(): Router {
+  const router = getContext<Router | undefined>(ROUTER_CONTEXT);
+  if (router === undefined) throw new Error('getRouter() needs the app shell above it.');
+  return router;
+}

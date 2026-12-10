@@ -212,16 +212,20 @@ paths:
           update_state:
             description: A firmware update started, failed, the services restart after it, or the state is idle again (as in GET /api/update-status). update_run (the id of the apply, one per apply) is present while the Hub has a record of the last apply, so the same failure twice is two events; update_target is present only while restarting, update_error only when failed. The hub object of the snapshot carries the same fields.
             example: {type: update_state, seq: 59, ts: 1762387270, updating: false, update_state: failed, update_run: 6f1c2b7e-0d4a-4c3e-9b52-1a8e7d3f0c61, update_error: "[-] Update refused: no valid release signature. Nothing was changed."}
+          device_state:
+            description: The device state of docs/API.md section 13 changed. devices holds the entries that changed, each whole (as GET /api/device-state), at most one event per device per second, and {device, removed true} once for a device that left the list.
+            example: {type: device_state, seq: 91, ts: 1764770004, devices: [{device: "5", source: bt_link, available: true, power: "off", input: null, since: 1764770004, age: 0}, {device: "7", removed: true}]}
           snapshot:
             description: First frame after the upgrade and the reply to get_snapshot
             example:
               type: snapshot
-              hub: {hub_id: "20140101120000-000001", hub_name: Living Room Hub, version: 2.2.0, api_version: 2, capabilities: [events, snapshot, ws_auth, ws_keepalive, ir_raw, ir_capture, mdns, legacy, mqtt_v2, rf_wake, update_state, sleep_timer], auth_enabled: false, uptime_sec: 34821, boot_time: 1762352379, legacy_enabled: false, mdns_enabled: false, ir_capture: false, updating: false, update_state: idle}
+              hub: {hub_id: "20140101120000-000001", hub_name: Living Room Hub, version: 2.2.0, api_version: 2, capabilities: [events, snapshot, ws_auth, ws_keepalive, ir_raw, ir_capture, mdns, legacy, mqtt_v2, rf_wake, update_state, sleep_timer, device_state], auth_enabled: false, uptime_sec: 34821, boot_time: 1762352379, legacy_enabled: false, mdns_enabled: false, ir_capture: false, updating: false, update_state: idle}
               activity_state: {type: activity_state, activity: "-1", state: 0, stateName: idle, busy: false, sending: false, queued: null, seq: 3, ts: 1762387100}
               bt_status: null
               rf_status: null
               mqtt_status: {type: mqtt_status, seq: 2, ts: 1762387100, enabled: false, connected: false, broker: "", port: 1883, baseTopic: harmony/hub, haDiscovery: true}
               config: {files: {devices: 1762387000, activities: 1762387000, settings: 1762380000, remote_map: 1762387000}}
+              device_state: [{device: "5", source: bt_link, available: true, power: "on", input: null, since: 1762387000, age: 200}]
               seq: 42
               ts: 1762387200
 
@@ -252,7 +256,7 @@ paths:
                 version: 2.2.0
                 commit: abc1234
                 api_version: 2
-                capabilities: [events, snapshot, ws_auth, ws_keepalive, ir_raw, ir_capture, mdns, legacy, mqtt_v2, rf_wake, update_state, sleep_timer]
+                capabilities: [events, snapshot, ws_auth, ws_keepalive, ir_raw, ir_capture, mdns, legacy, mqtt_v2, rf_wake, update_state, sleep_timer, device_state]
                 legacy_enabled: false
                 mdns_enabled: true
                 ir_capture: false
@@ -1317,7 +1321,9 @@ paths:
                   description: "Combined devices (type Combined, API.md 3.10): the transports in use, in order; the first is the one of a command that names none. An unknown name answers 400"
                 http: {oneOf: [{type: object}, {type: "null"}], description: "Combined devices: the HTTP connection, with the fields of an HTTP device (netHost, netPort, netTls, httpHeaders, httpAuthType, ...). null removes it once no transport lists http and no command names it (else 400)"}
                 tcp: {oneOf: [{type: object}, {type: "null"}], description: "Combined devices: the TCP connection, as http"}
-                commands: {oneOf: [{type: array, items: {type: object}}, {type: string}], description: "Replaces the device's commands (a non-empty array, or that array as a JSON string). A command without a range key keeps the range of the device's command of that name; range null or [] removes it; a command new to a plugin device gets the range of the manifest's default_commands entry of that name. A plugin device's command may carry irKeyCode (an infrared code, as an IR device's keyCode) and irWhen (the key of a boolean config field): while config[irWhen] is on (true, a number other than 0, \"true\" or \"1\") the command is sent as infrared instead of going to the plugin. They are kept (each one left out keeps the stored value), removed and filled from the manifest like range; an invalid one is left out."}
+                stateSource: {oneOf: [{type: string, enum: [bt_link, probe, ha, plugin, assumed, ""]}, {type: "null"}], description: "How the Hub knows the device's state (docs/API.md section 13). null, an empty string or assumed removes it; left out, the stored value is kept. bt_link needs a bdaddr, plugin a plugin, probe a target (stateProbe, or the device's own netHost and netPort). Checked against the device after the save when the save names stateSource or stateProbe, or when it makes usable settings unusable (a save that removes what the source needs is refused); a device whose settings stopped being usable outside a save can still be saved without naming them; 400 naming the field"}
+                stateProbe: {oneOf: [{type: object, properties: {host: {type: string}, port: {type: integer, minimum: 1, maximum: 65535}}, required: [host, port]}, {type: object, properties: {url: {type: string, description: "http:// only, at most 255 bytes"}}, required: [url]}, {type: "null"}], description: "Target of the probe source (docs/API.md 13.3), checked whatever the source: a TCP connection to host and port, or one HTTP GET of url (200 to 299 counts as on). An address on the Hub is refused, and a host with a ':' (an IPv6 address or a port in the host: the probe resolves IPv4 only); a device's own netHost with a ':' is no default target. At most 32 devices can have a probe, and at most 32 a source other than assumed. null removes it"}
+                commands: {oneOf: [{type: array, items: {type: object}}, {type: string}], description: "Replaces the device's commands (a non-empty array, or that array as a JSON string). A command without a range key keeps the range of the device's command of that name; range null or [] removes it; a command new to a plugin device gets the range of the manifest's default_commands or optional_commands entry of that name. A plugin device's command may carry irKeyCode (an infrared code, as an IR device's keyCode) and irWhen (the key of a boolean config field): while config[irWhen] is on (true, a number other than 0, \"true\" or \"1\") the command is sent as infrared instead of going to the plugin. They are kept (each one left out keeps the stored value), removed and filled from the manifest like range; an invalid one is left out."}
             example:
               deviceId: "70321456"
               name: LG OLED TV
@@ -1336,7 +1342,7 @@ paths:
                 deviceId: "70321456"
                 id: "70321456"
         '400':
-          description: 'No usable body, a timing field that is not a number, or a send delay outside 0..10000 ms; the body is {"ok": false} and nothing is saved. A combined device also: two commands of one name in the same (transport, plugin) slot (case ignored), another type than Combined or plugin:<its plugin>, http or tcp null while still in use (with error)'
+          description: 'No usable body, a timing field that is not a number, or a send delay outside 0..10000 ms; the body is {"ok": false} and nothing is saved. A stateSource the device cannot have or a stateProbe that cannot be used: {"ok": false, "error": "stateSource: ..."} or "stateProbe: ...", "at most 32 devices can have a probe" for a 33rd probe, and "at most 32 devices can have a state source" for a 33rd device with a source other than assumed (docs/API.md 13.1). A combined device also: two commands of one name in the same (transport, plugin) slot (case ignored), another type than Combined or plugin:<its plugin>, http or tcp null while still in use (with error)'
         '500':
           description: devices.json could not be written (ok false, with error)
 
@@ -1805,6 +1811,30 @@ paths:
           description: devices.json would reach 1000000 bytes
         '500':
           description: devices.json could not be read or written
+
+  /api/device-state:
+    get:
+      tags:
+        - Devices & Commands
+      summary: Device state
+      description: |
+        The state the Hub keeps for each device that has a state source (docs/API.md section 13): whether it is on (power on, off or unknown), whether the source can see it (available), when that last changed (since, Hub clock seconds, null before the clock is set) and how old the last value is (age, seconds, null before the first one). Only devices whose stateSource is not assumed are listed. Display fields (volume, muted, playing, app, level) are present for the ha and plugin sources only, always all five. Open to the user role. Also pushed as the device_state WebSocket event and the retained MQTT <base>/device_state. Reports (13.4) are not accepted yet: ha and plugin devices are listed as unknown.
+      parameters:
+        - name: device
+          in: query
+          required: false
+          schema: {type: string}
+          description: Only this device's entry; an empty list when it has none
+      responses:
+        '200':
+          description: The entries
+          content:
+            application/json:
+              example:
+                ok: true
+                devices:
+                  - {device: "5", source: bt_link, available: true, power: "off", input: null, since: 1764768800, age: 1210}
+                  - {device: "9", source: ha, available: false, power: unknown, input: null, volume: null, muted: null, playing: null, app: null, level: null, since: 1764768000, age: null}
   /api/sleep-timer:
     get:
       tags:
@@ -2850,7 +2880,9 @@ paths:
         Per slot, ota_sent is the full version the last RF update sent while the remote's
         three-field report matches its first three fields (a development build has a fourth),
         else null; ota_available is true when the Hub's remote image is offered to the remote
-        (newer, or another version when either side is a development build). docs/API.md 2.4, 7.1.
+        (newer, or another version when either side is a development build). needs_usb is true for
+        a remote older than 2.4.0, which is updated once over USB (remote/deploy_remote.py) before
+        RF updates work. docs/API.md 2.4, 7.1.
         An address that is not known is the string "None". sync_pending_diff is a text for the
         user; it has a value also while sync_pending is false.
         When hub_rf does not run, hub_daemon answers this route, and every other /api/rf/*
@@ -2902,6 +2934,7 @@ paths:
                     sw_version: "N/A"
                     ota_sent: null
                     ota_available: false
+                    needs_usb: false
                     config_version: 0
                     battery:
                       percent: 95
@@ -2934,9 +2967,10 @@ paths:
                     has_screen: true
                     gestures: true
                     supports_ota: true
-                    sw_version: "v2.0.2"
+                    sw_version: "4.0.2"
                     ota_sent: null
                     ota_available: true
+                    needs_usb: false
                     remote_id: "20141001120000-000002"
                     config_version: 3
                     battery:
@@ -3588,6 +3622,8 @@ paths:
                 language: {type: string, default: en, description: "en, de, fr, nl, es or it (or 0..5)"}
                 theme: {type: string, description: "classic, dark, light or colourful; left out keeps the remote's own choice"}
                 layout: {type: string, description: "theme, list, grid or carousel; left out keeps the remote's own choice"}
+                fontSize: {type: string, enum: [normal, large, xlarge], default: normal, description: "Also font_size, or 0..2; used by remotes that report RF_CAP_ACT_UI_OPTS"}
+                numpadEnabled: {type: boolean, default: true, description: "The number pad of every activity; remotes that report RF_CAP_ACT_UI_OPTS"}
             example:
               brightness: 2
               timeout: 10
@@ -3785,7 +3821,7 @@ paths:
                 error: Companion remotes do not support OTA
                 ok: false
         '409':
-          description: Update or download already in progress, or a config push is running (status config_push_running)
+          description: Update or download already in progress, a config push is running (status config_push_running), or the remote runs a version older than 2.4.0 and needs one USB update first (status needs_usb)
           content:
             application/json:
               example:
@@ -3902,8 +3938,8 @@ paths:
     post:
       tags:
         - RF & Remote
-      summary: Copy physical remote button mapping from one slot to another
-      description: from and to may also be given as numbers in a JSON body. The destination slot is marked as waiting for a push. A source slot without a stored map gives the destination an empty map.
+      summary: Copy a remote slot's button mappings and/or settings to another slot
+      description: from and to may also be given as numbers in a JSON body. The destination slot is marked as waiting for a push. A source slot without a stored map gives the destination an empty map. To a destination without a screen (targetHasScreen false, or a Companion or Smart Control as hub_rf reports it) the screen-only parts of the map are removed and no settings are copied. A source without stored settings (an empty slot, a Companion) copies none (copiedSettings false; settings alone answer 400).
       parameters:
         - name: from
           in: query
@@ -3921,15 +3957,32 @@ paths:
             enum: [1, 2, 3, 4, 5, 6]
             default: 2
           description: Destination remote slot
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                from: {type: integer, enum: [1, 2, 3, 4, 5, 6]}
+                to: {type: integer, enum: [1, 2, 3, 4, 5, 6]}
+                copyMappings: {type: boolean, default: true}
+                copySettings: {type: boolean, default: false}
+                targetHasScreen: {type: boolean, description: "Left out, hub_rf decides (GET /api/rf/status slots[].has_screen)"}
       responses:
         '200':
-          description: Mapping copied
+          description: Copied
           content:
             application/json:
               example:
                 ok: true
                 from: 1
                 to: 2
+                copiedMappings: true
+                copiedSettings: false
+                sanitizedForScreenless: false
+        '400':
+          description: Nothing selected, or only the settings to a destination without a screen; nothing written
         '500':
           description: The copy could not be written
 

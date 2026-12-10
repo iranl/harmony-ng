@@ -16,15 +16,17 @@ bool remote_view_follows_hub(void) {
     /* "Not paired" is left too, as before: an activity from the Hub means the remote is paired
        and that page is out of date (shown when the chip's pairing reply was missed at start) */
     return g_current_view == VIEW_ACTIVITIES || g_current_view == VIEW_DEVICES ||
-           g_current_view == VIEW_NUMPAD || g_current_view == VIEW_GESTURES || g_current_view == VIEW_NOT_PAIRED;
+           g_current_view == VIEW_NUMPAD || g_current_view == VIEW_FAVORITES ||
+           g_current_view == VIEW_GESTURES || g_current_view == VIEW_NOT_PAIRED;
 }
 
-/* The number pad and the gesture screen stay up while their activity runs: a wake or a query reply
- * that reports the same activity must not close them. A switch to another activity ends on that
- * activity's screen, as a switch from any other view does. */
+/* The number pad, favorites grid and gesture screen stay up while their activity runs: a wake or
+ * a query reply that reports the same activity must not close them. A switch to another activity
+ * ends on that activity's screen, as a switch from any other view does. */
 static void show_activity_screen(const char *act_id) {
     bool running = act_id && act_id[0] && strcmp(act_id, "-1") != 0;
-    if (running && g_current_view == VIEW_NUMPAD && numpad_is_for(act_id)) return;
+    if (running && g_current_view == VIEW_NUMPAD && numpad_is_for(act_id) && activity_numpad_enabled()) return;
+    if (running && g_current_view == VIEW_FAVORITES && favorites_is_for(act_id) && activity_favorites_enabled()) return;
     if (running && g_current_view == VIEW_GESTURES && gestures_is_for(act_id)) return;
     g_current_view = running ? VIEW_DEVICES : VIEW_ACTIVITIES;
 }
@@ -242,25 +244,50 @@ static void render_activity_page(int page_start, int y_off) {
         if (grid) {
             /* Tile: the state as a bar along the top, the icon, the name, then the state */
             if (mark) fb_fill_rect(x, y, w, 4, mark);
-            draw_activity_icon(idx, x + (w - 40) / 2, y + 10, is_sel, true);
-            draw_centered_text(x, w, y + 54, g_activities[idx].name, text_color);
-            if (is_confirm_pending) draw_centered_text(x, w, y + 68, tr(STR_CONFIRM_PRESS_OK), RGB_YELLOW);
-            else if (is_active) draw_centered_text(x, w, y + 68, tr(STR_ACTIVE), RGB_GREEN);
+            int two_line_h = g_font_main.height * 2 + 2;
+            int text_top = y + card_h - two_line_h - 2;
+            int icon_avail = text_top - (y + 6);
+            int isz = icon_avail >= 40 ? 40 : (icon_avail >= 32 ? 32 : 28);
+            int icon_y = y + 6 + (icon_avail - isz) / 2;
+            if (isz == 40) {
+                draw_activity_icon(idx, x + (w - 40) / 2, icon_y, is_sel, true);
+            } else {
+                fb_fill_rect(x + (w - isz) / 2 - 2, icon_y - 2, isz + 4, isz + 4, is_sel ? g_theme.pal.icon_well_sel : g_theme.pal.icon_well);
+                fb_draw_rect(x + (w - isz) / 2 - 2, icon_y - 2, isz + 4, isz + 4, g_theme.pal.icon_well_border);
+                if (!g_activities[idx].icon_path[0] || !blit_png_file(x + (w - isz) / 2, icon_y, isz, isz, g_activities[idx].icon_path)) {
+                    fb_draw_rect(x + (w - isz) / 2, icon_y, isz, isz, is_sel ? RGB_TEAL : g_theme.pal.icon_outline);
+                }
+            }
+            int name_y = (is_confirm_pending || is_active) ? text_top : (text_top + g_font_main.height / 2);
+            draw_centered_text(x, w, name_y, g_activities[idx].name, text_color);
+            if (is_confirm_pending) draw_centered_text(x, w, text_top + g_font_main.height + 2, tr(STR_CONFIRM_PRESS_OK), RGB_YELLOW);
+            else if (is_active) draw_centered_text(x, w, text_top + g_font_main.height + 2, tr(STR_ACTIVE), RGB_GREEN);
             continue;
         }
 
         if (mark) fb_fill_rect(x, y, 4, card_h, mark);
-        draw_activity_icon(idx, 14, y + 5, is_sel, false);
+        draw_activity_icon(idx, 14, y + (card_h - 40) / 2, is_sel, false);
 
         char name[sizeof(g_activities[0].name)];
-        fb_draw_text_aa(64, y + 10, fb_fit_text_aa(name, sizeof(name), g_activities[idx].name, &g_font_main, FB_WIDTH - 30 - 64), text_color, &g_font_main);
+        bool has_sub = is_confirm_pending || is_active;
+        int name_y, sub_y;
+        if (has_sub) {
+            int pad = (card_h - 2 * g_font_main.height - 2) / 2;
+            if (pad < 2) pad = 2;
+            name_y = y + pad;
+            sub_y = name_y + g_font_main.height + 2;
+        } else {
+            name_y = y + (card_h - g_font_main.height) / 2;
+            sub_y = name_y;
+        }
+        fb_draw_text_aa(64, name_y, fb_fit_text_aa(name, sizeof(name), g_activities[idx].name, &g_font_main, FB_WIDTH - 30 - 64), text_color, &g_font_main);
 
         /* Fitted like the name: left of the selection chevron */
         if (is_confirm_pending) {
-            fb_draw_text_aa(64, y + 28, fb_fit_text_aa(name, sizeof(name), tr(STR_CONFIRM_PRESS_OK), &g_font_main, FB_WIDTH - 30 - 64),
+            fb_draw_text_aa(64, sub_y, fb_fit_text_aa(name, sizeof(name), tr(STR_CONFIRM_PRESS_OK), &g_font_main, FB_WIDTH - 30 - 64),
                             RGB_YELLOW, &g_font_main);
         } else if (is_active) {
-            fb_draw_text_aa(64, y + 28, fb_fit_text_aa(name, sizeof(name), tr(STR_ACTIVE), &g_font_main, FB_WIDTH - 30 - 64),
+            fb_draw_text_aa(64, sub_y, fb_fit_text_aa(name, sizeof(name), tr(STR_ACTIVE), &g_font_main, FB_WIDTH - 30 - 64),
                             RGB_GREEN, &g_font_main);
         }
 

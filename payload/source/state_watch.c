@@ -5,6 +5,7 @@
  * Whether or not a client is connected (MQTT and other sinks need the events too), it checks:
  *   - Bluetooth: hub_btstack's status file (same JSON as GET /api/bt-status), when inotify
  *     reports it written, and every 5 s (hub_btstack may die with the file unchanged)
+ *       -> the device state's bt_link source (device_state_feed_bt_status), then
  *       -> HUB_EV_BT_STATUS, payload = the /api/bt-status object
  *   - RF remotes: pushed by hub_rf to POST /api/rf/status-changed (state_watch_offer_rf_status),
  *     fetched once from GET /api/rf/status on 127.0.0.1:8092 at start as the baseline
@@ -27,6 +28,7 @@
 #include "hub_events.h"
 #include "config_store.h"
 #include "http_api_ota.h"
+#include "device_state.h"
 #include "cJSON.h"
 
 #include <errno.h>
@@ -53,9 +55,14 @@
 #define BT_RECHECK_MS 5000          /* with inotify: the status file again at least this often */
 #define UPDATE_RECHECK_MS 1000      /* the update state at least this often */
 
-static char *read_small_file(const char *path, size_t max_len) {
+/* NULL when the file cannot be read; *missing then says whether it does not exist (ENOENT) */
+static char *read_small_file(const char *path, size_t max_len, int *missing) {
+    *missing = 0;
     FILE *f = fopen(path, "r");
-    if (!f) return NULL;
+    if (!f) {
+        *missing = errno == ENOENT;
+        return NULL;
+    }
     char *buf = (char *)malloc(max_len + 1);
     if (!buf) {
         fclose(f);
@@ -223,8 +230,19 @@ int state_watch_offer_rf_status(cJSON *obj) {
     return emitted;
 }
 
+void bt_status_strip_link(cJSON *bt) {
+    /* each host's link_end and link_ms feed the device state (device_state_feed_bt_status), not
+     * the API: a failed reconnect every few seconds would otherwise be a bt_status event each */
+    cJSON *hh = NULL;
+    cJSON_ArrayForEach(hh, cJSON_GetObjectItemCaseSensitive(bt, "hosts")) {
+        cJSON_DeleteItemFromObjectCaseSensitive(hh, "link_end");
+        cJSON_DeleteItemFromObjectCaseSensitive(hh, "link_ms");
+    }
+}
+
 void bt_status_normalize(cJSON *bt) {
     if (!bt || !cJSON_IsObject(bt)) return;
+    bt_status_strip_link(bt);
     if (!cJSON_GetObjectItem(bt, "ok")) cJSON_AddBoolToObject(bt, "ok", 1);
     if (!cJSON_GetObjectItem(bt, "running")) {
         int running = 1;
@@ -348,10 +366,17 @@ static void *state_watch_thread(void *arg) {
         if (bt_due) {
             bt_due = 0;
             bt_last = now_ms();
-            char *raw = read_small_file(BT_STATUS_FILE, 16384);
+            int missing = 0;
+            char *raw = read_small_file(BT_STATUS_FILE, 16384, &missing);
+            /* no file at all: hub_btstack has not written one, or it is gone; the bt_link
+             * devices are then not seen (13.2). A file that is there but could not be read
+             * (open error, no memory) feeds nothing, as a file that does not parse */
+            if (!raw && missing) device_state_feed_bt_status(NULL);
             cJSON *bt = raw ? cJSON_Parse(raw) : NULL;
             free(raw);
             if (bt) {
+                /* the bt_link device state, also without a WebSocket or MQTT client (13.2) */
+                device_state_feed_bt_status(bt);
                 bt_status_normalize(bt); /* also catches hub_btstack dying with the file unchanged */
                 emit_if_changed(bt, HUB_EV_BT_STATUS, &last_bt, bt_drop, NULL);
             }

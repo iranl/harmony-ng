@@ -30,6 +30,7 @@ static pthread_mutex_t g_cfg_lock = PTHREAD_RECURSIVE_MUTEX_INITIALIZER_NP;
 static int g_cfg_depth = 0;        /* nesting of config_store_lock() by the thread holding it */
 static unsigned g_cfg_changed = 0; /* change notices to send at the outermost unlock */
 static size_t g_devices_bytes = 0; /* devices.json as last read or written (config_store_devices_bytes) */
+static void (*g_devices_listener)(void); /* config_store_set_devices_listener */
 #define CFG_CHANGED_DEVICES 1u
 #define CFG_CHANGED_ACTIVITIES 2u
 #define CFG_CHANGED_DEVICES_HA 4u /* only Home Assistant devices: config_changed, no remote sync */
@@ -209,7 +210,11 @@ void config_store_unlock(void) {
     pthread_mutex_unlock(&g_cfg_lock);
     /* sent with the lock released: the event sinks may read the configuration themselves */
     if (changed & (CFG_CHANGED_DEVICES | CFG_CHANGED_ACTIVITIES)) notify_rf_push_config();
-    if (changed & (CFG_CHANGED_DEVICES | CFG_CHANGED_DEVICES_HA)) state_watch_notify_config_changed("devices");
+    if (changed & (CFG_CHANGED_DEVICES | CFG_CHANGED_DEVICES_HA)) {
+        state_watch_notify_config_changed("devices");
+        void (*listener)(void) = __atomic_load_n(&g_devices_listener, __ATOMIC_ACQUIRE);
+        if (listener) listener();
+    }
     if (changed & CFG_CHANGED_ACTIVITIES) state_watch_notify_config_changed("activities");
 }
 
@@ -400,6 +405,13 @@ void config_store_invalidate_cache(void) {
     cfg_snap_unpublish(&g_devices_snap);
     cfg_snap_unpublish(&g_activities_snap);
     pthread_mutex_unlock(&g_cfg_lock);
+    /* an import wrote the files: the next reader loads them */
+    void (*listener)(void) = __atomic_load_n(&g_devices_listener, __ATOMIC_ACQUIRE);
+    if (listener) listener();
+}
+
+void config_store_set_devices_listener(void (*fn)(void)) {
+    __atomic_store_n(&g_devices_listener, fn, __ATOMIC_RELEASE);
 }
 
 static void parse_steps(const cJSON *arr, const char *dev_id, struct activity_step **steps_out, int *count_out) {
@@ -722,8 +734,8 @@ int load_activity_inventory(struct activity_inventory *inv) {
             if (devs && cJSON_IsArray(devs)) {
                 const cJSON *d = NULL;
                 cJSON_ArrayForEach(d, devs) {
-                    if (act->device_count >= 16) {
-                        fprintf(stderr, "[!] Config: activity %s lists more than 16 devices, the rest are not powered\n", id_str);
+                    if (act->device_count >= MAX_IR_DEVICES) {
+                        fprintf(stderr, "[!] Config: activity %s lists more than %d devices, the rest are not powered\n", id_str, MAX_IR_DEVICES);
                         break;
                     }
                     if (cJSON_IsString(d) && d->valuestring) {
@@ -741,7 +753,7 @@ int load_activity_inventory(struct activity_inventory *inv) {
             parse_activity_steps_array(stop_arr, act->stop_steps, MAX_ACTIVITY_STEPS, &act->stop_count);
 
             /* Extract any devices present in actions if not yet recorded */
-            for (int s = 0; s < act->start_count && act->device_count < 16; s++) {
+            for (int s = 0; s < act->start_count && act->device_count < MAX_IR_DEVICES; s++) {
                 if (act->start_steps[s].device_id[0] && strcmp(act->start_steps[s].device_id, "0") != 0) {
                     int dup = 0;
                     for (int di = 0; di < act->device_count; di++) {

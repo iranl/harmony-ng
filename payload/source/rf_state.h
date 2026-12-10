@@ -257,6 +257,11 @@ const char *rf_state_remote_version_full(int slot);
 /* Whether the Hub's remote image is offered to the remote in slot (1..): rf_sync.c (newer, or
  * different when either side is a development build); a weak default answers no */
 bool rf_remote_ota_available(uint8_t slot);
+/* The remote in slot runs a remote_ui older than 2.4.0 (RF_REMOTE_OTA_MIN_VERSION): its RF
+ * installer looks only for "elite_ui" in the package, which no longer has it, so it is updated
+ * once over USB (remote/deploy_remote.py). False while its version is unknown. */
+#define RF_REMOTE_OTA_MIN_VERSION "2.4.0"
+bool rf_remote_needs_usb_update(uint8_t slot);
 void rf_state_load_version_file(int slot);
 /* Records a delivered config push in the version file (keeps remote_id and skin) */
 void rf_state_note_config_pushed(int slot, int config_ver);

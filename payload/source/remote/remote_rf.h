@@ -15,6 +15,7 @@ void rf_wake_for_key(void);
 int rf_send_frame(rf_frame_t *frame);
 extern bool g_rf_mute_acks;
 void rf_send_button_event(uint16_t key_code, int value);
+bool rf_kernel_has_time64(const char *release);
 void rf_send_sync_query(void);
 void rf_send_full_sync_request(void);
 void rf_start_pairing(void);
@@ -36,6 +37,7 @@ void rf_send_help_answer(const char *dev_id, bool on);
 /* Sleep Timer: minutes 1..240 start it, 0 cancels it, RF_SLEEP_QUERY asks for the state */
 void rf_send_sleep_request(const char *act_id, uint16_t minutes);
 void rf_send_screen_button_press(const char *act_id, uint8_t btn_idx, const char *label);
+void rf_send_favorite_button_press(const char *act_id, uint8_t btn_idx, const char *label);
 int build_combined_activity_sequence(const char *from_id, const char *to_id, rf_act_step_t *out_steps, int max_steps, uint32_t *out_total_ms);
 
 #ifdef __cplusplus

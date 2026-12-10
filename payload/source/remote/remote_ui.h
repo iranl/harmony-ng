@@ -46,6 +46,11 @@ void header_layout(header_layout_t *l);
 /* How many such pages there are (0 on any other screen, over Help or the Sleep Timer, or with no
  * activity running) and, in *current, the one shown (0 the commands, 1 the number pad) */
 int activity_pages(int *current);
+int ui_top_nav_pages(ui_view_t *out, int max, int *cur_idx);
+int ui_screen_btn_row_h(void);
+int ui_list_row_h(void);
+int ui_list_row_pitch(void);
+int ui_list_page_size(void);
 /* Where the first dot goes, -1 when the status bar has no room left for them */
 int page_dots_x(const header_layout_t *l, int pages);
 void render_activity_page_dots(const header_layout_t *l);
@@ -76,6 +81,15 @@ void render_switching_view(void);
 
 void render_activities_screen(void);
 void render_devices_screen(void);
+int screen_btns_hit(int x, int y, int scroll);
+void screen_btns_item_y(int idx, int *top_rel, int *bot_rel, int *total_h);
+bool execute_confirmable_btn(uint8_t ctype, int filtered_idx);
+void render_favorites_screen(void);
+bool favorites_open(void);
+bool favorites_is_for(const char *act_id);
+int favorites_item_at(int x, int y, int scroll);
+void favorites_item_y(int idx, int *top_rel, int *bot_rel, int *total_h);
+void favorites_press(int n);
 bool render_activity_hero(void);
 const rf_activity_t *rf_activity_by_id(const char *id);
 /* An activity's large icon, name, state line and devices, x pixels from the left, with its

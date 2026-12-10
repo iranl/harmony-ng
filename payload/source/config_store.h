@@ -87,7 +87,7 @@ struct activity_item {
     char name[128];
     char type[64];
     int order;
-    char device_ids[16][32];
+    char device_ids[MAX_IR_DEVICES][32];
     int device_count;
     struct activity_step start_steps[MAX_ACTIVITY_STEPS];
     int start_count;
@@ -202,6 +202,9 @@ int config_store_save_settings(const struct hub_settings *settings);
 cJSON *config_store_get_mqtt_json(void);
 int config_store_save_mqtt_json(cJSON *mqtt_json);
 void config_store_invalidate_cache(void);
+/* Called (any thread, without the lock) whenever the devices list changed: a save, or the cache
+ * dropped after an import (the device state rebuilds its table, device_state.c). One listener. */
+void config_store_set_devices_listener(void (*fn)(void));
 void notify_rf_push_config(void);
 
 #ifdef __cplusplus

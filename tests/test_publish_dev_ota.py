@@ -358,12 +358,21 @@ class Publish(unittest.TestCase):
     def test_versions_only_grow(self):
         self.publish(version="4.0.0.58")
         self.advance()
-        r = self.publish(version="4.0.0.57", pr="318", check=False)
+        r = self.publish(version="4.0.0.57", check=False)
         self.assertIn("not newer", r.stdout)
         r = self.publish(version="4.0.0.58", sha=SHA2, check=False)
         self.assertIn("another commit", r.stdout)
         r = self.publish(version="4.0.0.58")
         self.assertIn("re-run", r.stdout)
+
+    def test_runs_of_two_channels_publish_in_either_order(self):
+        # runs 57 (pr 317) and 58 (pr 318) dispatched together: 58 published first
+        self.publish(version="4.0.0.58", pr="318")
+        self.advance()
+        self.publish(version="4.0.0.57", pr="317")
+        self.advance()
+        self.assertEqual(sorted(b["version"] for b in json.loads((self.current / "index.json").read_text())["builds"]),
+                         ["4.0.0.57", "4.0.0.58"])
 
     def test_keys(self):
         r = self.publish(key=REL_SEED, check=False)

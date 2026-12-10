@@ -131,6 +131,25 @@ static char *read_small_file(const char *path, size_t max, size_t *out_len) {
     return buf;
 }
 
+/* A Hub package of the platform this firmware crosses to (HARMONY_OTA_CROSS_PLATFORM) that also
+ * carries the Linux 6.18 kernel and root file system: the only way its binaries come onto this
+ * Hub, staged until the new root file system boots (update.sh). A remote image or a package
+ * without both images is still another system's. */
+static int manifest_crosses(const cJSON *root, const cJSON *platform) {
+#ifdef HARMONY_OTA_CROSS_PLATFORM
+    const cJSON *files = cJSON_GetObjectItemCaseSensitive(root, "files");
+    return cJSON_IsString(platform) && strcmp(platform->valuestring, HARMONY_OTA_CROSS_PLATFORM) == 0 &&
+           cJSON_IsObject(files) &&
+           cJSON_GetObjectItemCaseSensitive(files, "hub_ota.tar.gz") &&
+           cJSON_GetObjectItemCaseSensitive(files, "kernel6/harmony-hub-flash.uImage") &&
+           cJSON_GetObjectItemCaseSensitive(files, "kernel6/harmony-hub-rootfs.sqfs");
+#else
+    (void)root;
+    (void)platform;
+    return 0;
+#endif
+}
+
 int ota_manifest_accept(const char *manifest_text, int klass, const ota_channel_t *ch, char *err, size_t err_sz) {
     if (err && err_sz) err[0] = '\0';
     cJSON *root = cJSON_Parse(manifest_text);
@@ -144,8 +163,10 @@ int ota_manifest_accept(const char *manifest_text, int klass, const ota_channel_
     const cJSON *dev = cJSON_GetObjectItemCaseSensitive(root, "dev");
     const cJSON *dch = cJSON_IsObject(dev) ? cJSON_GetObjectItemCaseSensitive(dev, "channel") : NULL;
     /* A manifest made for another system (a release of the stock-kernel tree names "v3"): its
-     * binaries cannot run here. Absent is a release published before manifests named one. */
-    if (platform && !(cJSON_IsString(platform) && strcmp(platform->valuestring, HARMONY_OTA_PLATFORM) == 0)) {
+     * binaries cannot run here. Absent is a release published before manifests named one. The
+     * platform this one crosses to (ota_source.h) only with its system images (manifest_crosses). */
+    if (platform && !(cJSON_IsString(platform) && strcmp(platform->valuestring, HARMONY_OTA_PLATFORM) == 0) &&
+        !manifest_crosses(root, platform)) {
         if (err && err_sz) snprintf(err, err_sz, "manifest is for another system (platform is not %s)", HARMONY_OTA_PLATFORM);
     } else if (klass == OTA_CLASS_RELEASE) {
         /* the release pipeline never writes one: a release-signed "dev" object is not ours */

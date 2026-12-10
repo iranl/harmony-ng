@@ -10,3 +10,5 @@ python3 "$SCRIPT_DIR/test_hub_user_switch_check.py"
 if command -v node >/dev/null 2>&1; then node "$SCRIPT_DIR/test_switch_check_ui.mjs"; else echo "    (node not found, test_switch_check_ui.mjs skipped)"; fi
 echo "[-] Hub guards: a device still in use is not deleted..."
 python3 "$SCRIPT_DIR/test_device_delete_in_use.py"
+echo "[-] Hub guards: copying a slot's mappings and settings (screenless targets)..."
+python3 "$SCRIPT_DIR/test_rf_mapping_copy.py"

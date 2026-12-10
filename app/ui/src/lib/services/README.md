@@ -49,7 +49,9 @@ The build size reported by this standalone PR excludes services not yet imported
 Measure again when the shell integrates them.
 
 Configure the singleton before mounting the app shell, retaining the HTTP client for login,
-logout, the unauthorized hook and Hub selection:
+logout, the unauthorized hook and Hub selection. In the web app, `main.ts` does it with
+`configureAppHub()` from `app-hub.ts`, whose `appHubHttp` is that retained client. The general
+form:
 
 ```ts
 const http = new HubHttpClient({ baseUrl, fetch: nativeFetch, onUnauthorized });

@@ -3,7 +3,7 @@
 Records the fixtures the Home Assistant integration tests against (spec section 7), from the
 host build with the sample configuration, so they can be refreshed after a change:
 
-  tests/fixtures/ha/status.json, inventory.json, activities.json, rf_status.json, bt_status.json,
+  tests/fixtures/ha/status.json, inventory.json, activities.json, rf_status.json, bt_status.json, device_state.json,
   snapshot.json, ws_activity_switch.ndjson (every frame a client received during a dry-run
   activity start and power off), ws_button.ndjson, ws_config_changed.ndjson, ir_raw_request.json;
   spec 3.14: ir_capture_response.json, ws_ir_capture.ndjson (on and off), ws_ir_received.ndjson (the real Hub recording
@@ -38,6 +38,16 @@ import bt_status_seed  # noqa: E402
 
 TESTS_DIR = os.path.dirname(os.path.abspath(__file__))
 OUT_DIR = os.path.join(TESTS_DIR, "fixtures", "ha")
+
+
+def ds_devices():
+    """The sample devices with a device state source on the first (docs/API.md section 13): its
+    entry is in device_state.json, the snapshot and the retained MQTT list. "ha" stays unknown
+    until reports exist, so the fixtures do not depend on timing."""
+    with open(os.path.join(SAMPLE_CONFIG, "devices.json")) as f:
+        d = json.load(f)
+    d["devices"][0]["stateSource"] = "ha"
+    return d
 PORT = 8991
 UNIT_ID = "20140101120000-000001"
 BT_STATUS_FILE = "/tmp/hub_btstack_status.json"
@@ -154,14 +164,16 @@ def main():
                    "HARMONY_TEST_UPDATE_LOG": upd["log"], "HARMONY_TEST_UPTIME_FILE": upd["uptime"]}
         with open(upd["uptime"], "w") as f:
             f.write("1000.50 0.0\n")
-        with HubHarness(port=PORT, args=["--mfg-file", mfg_path], env=upd_env) as hub:
+        with HubHarness(port=PORT, args=["--mfg-file", mfg_path], env=upd_env,
+                        extra_config_files={"devices.json": ds_devices()}) as hub:
             time.sleep(1.5)  # watcher baseline (bt_status emitted from the file)
             st, r = hub.http_post("/api/rf/status-changed", RF_STATUS)
             assert st == 200, (st, r)
             time.sleep(0.3)
 
             for name, path in (("status.json", "/api/status"), ("inventory.json", "/api/inventory"),
-                               ("activities.json", "/api/activities"), ("bt_status.json", "/api/bt-status")):
+                               ("activities.json", "/api/activities"), ("bt_status.json", "/api/bt-status"),
+                               ("device_state.json", "/api/device-state")):
                 st, body = hub.http_get(path)
                 assert st == 200, (path, st, body)
                 write_json(args.out, name, body)
@@ -273,7 +285,8 @@ def main():
                     "clientId": "harmony_hub"}
         try:
             with HubHarness(port=PORT + 1, args=["--mfg-file", mfg_path], env={"HARMONY_MQTT_LIVE": "1"},
-                            extra_data_files={"mqtt.json": mqtt_cfg}) as hub:
+                            extra_data_files={"mqtt.json": mqtt_cfg},
+                            extra_config_files={"devices.json": ds_devices()}) as hub:
                 obs = MockClient("127.0.0.1", broker.port, "observer")
                 obs.subscribe("harmony/hub/#")
                 time.sleep(1.5)

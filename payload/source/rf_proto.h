@@ -21,6 +21,9 @@
 #define RF_MSG_DEVICE_LIST_CHUNK   0x0C  /* One device entry (ACK'd) */
 #define RF_MSG_BUTTON_LIST_CHUNK   0x0D  /* One button entry (ACK'd) */
 #define RF_BUTTON_LIST_MAX         255   /* button entries per push: the entry index is one byte */
+#define RF_MAX_DEVICES             32    /* max devices synced to RF remotes (RF_CAP_ACT_UI_OPTS) */
+#define RF_LEGACY_MAX_DEVICES      16    /* to a remote without RF_CAP_ACT_UI_OPTS */
+#define RF_CONFIRM_KEYS_MAX        64    /* RF_MSG_CONFIRM_KEY entries a remote keeps (MAX_CONFIRM_KEYS): the Hub sends no more */
 #define RF_MSG_SETTINGS_PUSH       0x0E  /* Remote display settings (ACK'd) */
 #define RF_MSG_CONFIG_END          0x0F  /* Start/end config push (ACK'd) */
 #define RF_MSG_TIME_SYNC           0x10  /* Time & Timezone sync (epoch + tz) */
@@ -132,6 +135,41 @@
  * payload[4..5], 0 when the Hub sends the state unasked (the timer changed elsewhere). */
 #define RF_MSG_SLEEP_REQUEST       0x33  /* Remote -> Hub: start, cancel or ask about the sleep timer */
 #define RF_MSG_SLEEP_STATUS        0x34  /* Hub -> Remote: the sleep timer's state (ACK'd) */
+#define RF_MSG_ACT_FLAGS           0x35  /* Hub -> Remote: per-activity UI flags (numpad_disabled, favorites, ACK'd) */
+#define RF_MSG_CONFIRM_KEY         0x36  /* Hub -> Remote: hard/numpad/gesture key confirm rule (ACK'd) */
+#define RF_CONFIRM_KEY_OFF         0x01  /* RF_MSG_CONFIRM_KEY entry flag: the activity asks no confirm for
+                                            the code, though the fallback ("-1") does */
+
+/* On-screen / button entry context types and layout/behavior flags */
+#define RF_CTYPE_HARD_KEY          0x00
+#define RF_CTYPE_SCREEN_BTN        0x01
+#define RF_CTYPE_FAVORITE          0x02
+
+/* RF_MSG_BUTTON_ICON payload[3]: packed button display/confirm flags */
+#define RF_BTN_WIDTH_MASK          0x03
+#define RF_BTN_WIDTH_FULL          0x00  /* 100% width */
+#define RF_BTN_WIDTH_HALF          0x01  /* 50% width */
+#define RF_BTN_WIDTH_THIRD         0x02  /* 33% width */
+#define RF_BTN_FLAG_ICON_ONLY      0x04  /* hide text label when icon is present */
+#define RF_BTN_FLAG_CONFIRM        0x08  /* require second tap/press within 4s to execute */
+
+/* RF_MSG_ACT_FLAGS payload[0..11=ctx], payload[12]=flags */
+#define RF_ACT_FLAG_NUMPAD_DISABLED    0x01
+#define RF_ACT_FLAG_FAVORITES_ENABLED  0x02
+#define RF_ACT_FLAG_FAVORITES_ICON_ONLY 0x04
+
+/* Remote global font size (SETTINGS_PUSH payload[24] bits 0..1) and global numpad enable (bit 2 inverted) */
+#define RF_FONT_NORMAL             0
+#define RF_FONT_LARGE              1
+#define RF_FONT_XLARGE             2
+#define RF_SET_FONT_MASK           0x03
+#define RF_SET_NUMPAD_DISABLED     0x04  /* bit 2: 0 = enabled (default), 1 = disabled */
+#define RF_SET_UI_OPTS_VALID       0x80  /* SETTINGS_PUSH payload[24] only: a Hub that knows the byte sets
+                                            it; from an older Hub (0) the remote keeps its own values */
+
+/* RF_MSG_DEVICE_CMD_REQUEST payload[23] option flags (0 from older remotes) */
+#define RF_CMD_FLAG_REPEAT         0x01
+#define RF_CMD_FLAG_FAVORITE       0x02
 #define RF_SLEEP_QUERY             0xFFFF
 #define RF_SLEEP_OFF               0x00  /* no timer runs */
 #define RF_SLEEP_ON                0x01  /* a timer runs: [1..2] minutes left */
@@ -170,6 +208,10 @@
 /* VERSION_REPORT payload[5]: the second byte of the capabilities (older remotes send 0) */
 #define RF_CAP_SLEEP_TIMER         0x0100  /* the Sleep Timer screen: button list atype RF_ATYPE_SLEEP_MENU, RF_MSG_SLEEP_* */
 #define RF_CAP_GESTURES            0x0200  /* has the gesture screen: sends the RF_KEY_SWIPE_* / RF_KEY_TAP keys */
+#define RF_CAP_BUTTON_LAYOUT       0x0400  /* supports width/icon-only/confirm in BUTTON_ICON + RF_MSG_CONFIRM_KEY */
+#define RF_CAP_ACT_UI_OPTS         0x0800  /* supports RF_MSG_ACT_FLAGS + RF_CTYPE_FAVORITE + SETTINGS_PUSH payload[24], 32 devices and the ACT_DEVICES append bit */
+#define RF_CAP_TIME64_KERNEL       0x1000  /* the remote's kernel has the 64-bit time system calls (release 5
+                                              or newer): it can run a "v4-time64" remote_ui (ota_source.h) */
 
 /* The keys of the touch remotes' gesture screen (RF_MSG_BUTTON_PRESS), named by the Hub as the stock
  * remote named them (rf_keymap.c map_button_code()): a key map binds them like any other key */
@@ -231,14 +273,14 @@ static inline uint8_t rf_key_counter_next(uint8_t c) {
 }
 
 /* Helper: validate received frame. A new message type must be added here (the last one is
-   RF_MSG_SLEEP_STATUS), or the remote drops it before any handler sees it. */
+   RF_MSG_CONFIRM_KEY), or the remote drops it before any handler sees it. */
 static inline int rf_is_valid_frame(const uint8_t *raw, size_t len) {
     if (len >= 32 && raw[0] == RF_REPORT_ID && raw[2] == 0x12) {
         if ((raw[4] & 0xE0) == 0x40 || (raw[4] & 0xE0) == 0x60) {
             uint8_t t = raw[5];
             return (t >= RF_MSG_ACTIVITY_SYNC && t <= RF_MSG_DEVICE_CMD_INDEX) ||
                    (t >= RF_MSG_BUTTON_PRESS && t <= RF_MSG_SLEEP_REQ) ||
-                   (t >= RF_MSG_OTA_START && t <= RF_MSG_SLEEP_STATUS) ||
+                   (t >= RF_MSG_OTA_START && t <= RF_MSG_CONFIRM_KEY) ||
                    (t == RF_MSG_ACK || t == RF_MSG_PING);
         }
         return 0;
@@ -248,7 +290,7 @@ static inline int rf_is_valid_frame(const uint8_t *raw, size_t len) {
             uint8_t t = raw[3];
             return (t >= RF_MSG_ACTIVITY_SYNC && t <= RF_MSG_DEVICE_CMD_INDEX) ||
                    (t >= RF_MSG_BUTTON_PRESS && t <= RF_MSG_SLEEP_REQ) ||
-                   (t >= RF_MSG_OTA_START && t <= RF_MSG_SLEEP_STATUS) ||
+                   (t >= RF_MSG_OTA_START && t <= RF_MSG_CONFIRM_KEY) ||
                    (t == RF_MSG_ACK || t == RF_MSG_PING);
         }
         return 0;
@@ -490,6 +532,61 @@ static inline const char *rf_short_button_name(uint16_t key_code) {
         case RF_KEY_TAP:         return "Tap";
         default:     return "Unknown";
     }
+}
+
+/* Reverse of map_button_code() / rf_short_button_name() for config key names -> 16-bit code */
+static inline uint16_t rf_button_name_to_code(const char *name) {
+    if (!name || !name[0]) return 0;
+    static const struct { const char *name; uint16_t code; } tbl[] = {
+        { "PowerOffActivity", 0x01EC }, { "PwrOff", 0x01EC },
+        { "WatchTVActivity",  0x01ED }, { "MusicActivity", 0x01E8 }, { "MovieActivity", 0x01E9 },
+        { "UpArrow",          0x004B }, { "DownArrow", 0x004E },
+        { "DirectionUp",      0x0052 }, { "Up", 0x0052 },
+        { "DirectionDown",    0x0051 }, { "Down", 0x0051 },
+        { "DirectionLeft",    0x0050 }, { "Left", 0x0050 },
+        { "DirectionRight",   0x004F }, { "Right", 0x004F },
+        { "Select",           0x0058 }, { "Ok", 0x0058 },
+        { "NumberEnter",      0x0028 }, { "Enter", 0x0028 },
+        { "Back",             0x0225 }, { "PrevChannel", 0x0224 },
+        { "Menu",             0x0065 }, { "Exit", 0x0094 },
+        { "Info",             0x01FF }, { "Guide", 0x008D },
+        { "Live",             0x0089 }, { "Dvr", 0x009A },
+        { "VolumeUp",         0x00E9 }, { "VolUp", 0x00E9 },
+        { "VolumeDown",       0x00EA }, { "VolDown", 0x00EA },
+        { "VolumeMute",       0x00E2 }, { "Mute", 0x00E2 },
+        { "ChannelUp",        0x009C }, { "ChUp", 0x009C },
+        { "ChannelDown",      0x009D }, { "ChDown", 0x009D },
+        { "Play",             0x00B0 }, { "Pause", 0x00B1 },
+        { "Record",           0x00B2 }, { "FastForward", 0x00B3 }, { "FFwd", 0x00B3 },
+        { "Rewind",           0x00B4 }, { "Rew", 0x00B4 }, { "Stop", 0x00B7 },
+        { "Red",              0x01F7 }, { "Green", 0x01F6 },
+        { "Yellow",           0x01F5 }, { "Blue", 0x01F4 },
+        { "Number1",          0x001E }, { "Number2", 0x001F }, { "Number3", 0x0020 },
+        { "Number4",          0x0021 }, { "Number5", 0x0022 }, { "Number6", 0x0023 },
+        { "Number7",          0x0024 }, { "Number8", 0x0025 }, { "Number9", 0x0026 },
+        { "Number0",          0x0027 }, { "NumberPlus", 0x0056 },
+        { "Ha1",              0x0FF2 }, { "Ha2", 0x0FF3 }, { "Ha3", 0x0FF4 }, { "Ha4", 0x0FF5 },
+        { "RockerUp",         0x0FF0 }, { "RockUp", 0x0FF0 },
+        { "RockerDown",       0x0FF1 }, { "RockDn", 0x0FF1 },
+        { "SwipeUp",          RF_KEY_SWIPE_UP }, { "SwipeDown", RF_KEY_SWIPE_DOWN },
+        { "SwipeLeft",        RF_KEY_SWIPE_LEFT }, { "SwipeRight", RF_KEY_SWIPE_RIGHT },
+        { "Tap",              RF_KEY_TAP },
+    };
+    for (size_t i = 0; i < sizeof(tbl) / sizeof(tbl[0]); i++) {
+        if (strcasecmp(name, tbl[i].name) == 0) return tbl[i].code;
+    }
+    return 0;
+}
+
+/* Every code whose key the Hub names name (rf_short_button_name()): "Back" is three keys (Back,
+ * the Elite's PrevChannel key KEY_PREVIOUS, and 0x0046), the others one. Returns the count. */
+static inline int rf_button_name_codes(const char *name, uint16_t out[3]) {
+    if (name && strcmp(name, "Back") == 0) {
+        out[0] = 0x0225; out[1] = 0x0224; out[2] = 0x0046;
+        return 3;
+    }
+    out[0] = rf_button_name_to_code(name);
+    return out[0] ? 1 : 0;
 }
 
 #endif /* HARMONY_RF_PROTO_H */

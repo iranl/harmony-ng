@@ -13,6 +13,20 @@
 #include <string.h>
 #include <unistd.h>
 #include <fcntl.h>
+#include <sys/utsname.h>
+
+/* uname, wrapped (-Wl,--wrap=uname): the version report's RF_CAP_TIME64_KERNEL is checked against
+ * a release the test sets, not the host's kernel. NULL: the real uname */
+static const char *s_fake_release;
+int __real_uname(struct utsname *u);
+int __wrap_uname(struct utsname *u) {
+    int rc = __real_uname(u);
+    if (rc == 0 && s_fake_release) {
+        strncpy(u->release, s_fake_release, sizeof(u->release) - 1);
+        u->release[sizeof(u->release) - 1] = '\0';
+    }
+    return rc;
+}
 
 #include "remote/remote_state.h"
 #include "remote/remote_ui.h"
@@ -292,11 +306,20 @@ int main(void) {
     gestures_open();
     drain(kf, 16);
     touch(PAD_X, PAD_Y, PAD_X, PAD_Y - 90);
+    CHECK(drain(kf, 16) == 0 && g_is_switching_activity && strcmp(g_switching_target_id, "40002") == 0,
+          "touch-only confirm_activity does not block unflagged gesture trigger");
+    g_is_switching_activity = false;
+    g_confirm_key_count = 1;
+    g_confirm_keys[0].code = 0x0FF6;
+    snprintf(g_confirm_keys[0].ctx, sizeof(g_confirm_keys[0].ctx), "%s", "40001");
+    gestures_open();
+    touch(PAD_X, PAD_Y, PAD_X, PAD_Y - 90);
     CHECK(drain(kf, 16) == 0 && g_confirm_pending_rf_code == 0x0FF6 && !g_is_switching_activity && g_held_rf_code == 0,
-          "a swipe bound to an activity asks to confirm and sends no key");
+          "a flagged swipe bound to an activity asks to confirm and sends no key");
     touch(PAD_X, PAD_Y, PAD_X, PAD_Y - 90);
     CHECK(drain(kf, 16) == 0 && g_is_switching_activity && strcmp(g_switching_target_id, "40002") == 0,
           "a second swipe starts the switch");
+    g_confirm_key_count = 0;
     g_is_switching_activity = false;
     g_confirm_activity = false;
     gestures_open();
@@ -314,6 +337,29 @@ int main(void) {
         if (f[5] == RF_MSG_VERSION_REPORT) caps_hi = f[7 + 5];
     CHECK(caps_hi >= 0 && ((caps_hi << 8) & RF_CAP_GESTURES), "the version report has RF_CAP_GESTURES in payload[5]");
     CHECK(caps_hi >= 0 && ((caps_hi << 8) & RF_CAP_SLEEP_TIMER), "beside RF_CAP_SLEEP_TIMER, the other bit of that byte (#346)");
+    CHECK(caps_hi >= 0 && ((caps_hi << 8) & RF_CAP_BUTTON_LAYOUT) && ((caps_hi << 8) & RF_CAP_ACT_UI_OPTS),
+          "and RF_CAP_BUTTON_LAYOUT and RF_CAP_ACT_UI_OPTS (layout byte, confirm keys, favourites, 32 devices)");
+    /* RF_CAP_TIME64_KERNEL from the running kernel (release 5 or newer), not from the build: the
+     * report sent on the stock 2.6.37 kernel, then on the Linux 6.18 system (uname wrapped) */
+    static const char *const releases[] = {"2.6.37-ge384483", "6.18.65-harmony"};
+    for (int k = 0; k < 2; k++) {
+        s_fake_release = releases[k];
+        while (read(s_rx_fd, f, sizeof(f)) == (ssize_t)sizeof(f)) {}
+        send_version_report_rf();
+        int hi = -1;
+        while (read(s_rx_fd, f, sizeof(f)) == (ssize_t)sizeof(f))
+            if (f[5] == RF_MSG_VERSION_REPORT) hi = f[7 + 5];
+        CHECK(hi >= 0 && (((hi << 8) & RF_CAP_TIME64_KERNEL) != 0) == (k == 1),
+              k ? "RF_CAP_TIME64_KERNEL set on the Linux 6.18 kernel" : "RF_CAP_TIME64_KERNEL not set on the stock 2.6.37 kernel");
+        CHECK(hi >= 0 && ((hi << 8) & RF_CAP_GESTURES), "the other bits stay");
+    }
+    s_fake_release = NULL;
+    /* the release rule itself, on both sides of it */
+    CHECK(!rf_kernel_has_time64("2.6.37"), "stock 2.6.37: no 64-bit time calls");
+    CHECK(!rf_kernel_has_time64("4.19.0"), "release 4: none");
+    CHECK(rf_kernel_has_time64("5.1.0"), "release 5 has them");
+    CHECK(rf_kernel_has_time64("6.18.65-harmony"), "the Linux 6.18 system has them");
+    CHECK(!rf_kernel_has_time64("") && !rf_kernel_has_time64(NULL), "no release: not claimed");
 
     printf("%s: %d failure(s)\n", s_failures ? "FAIL" : "PASS", s_failures);
     return s_failures ? 1 : 0;

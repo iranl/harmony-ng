@@ -20,6 +20,7 @@ Run every command from `app/ui`.
 | `npm run build`        | Production build into `dist/`.                                       |
 | `npm run preview`      | Serves `dist/` locally (build first).                                |
 | `npm run check`        | Type checks Svelte and TypeScript sources (`svelte-check` + `tsc`).  |
+| `npm run i18n:check`   | Checks the six catalogues against English (keys, placeholders).      |
 | `npm run lint`         | ESLint, flat config with typescript-eslint and eslint-plugin-svelte. |
 | `npm run format`       | Formats the tree with Prettier.                                      |
 | `npm run format:check` | Fails when a file is not formatted.                                  |
@@ -27,6 +28,7 @@ Run every command from `app/ui`.
 | `npm run test:watch`   | Component tests in watch mode.                                       |
 | `npm run test:e2e`     | Playwright smoke test against `vite preview` (build first).          |
 | `npm run size`         | Size budget check on `dist/` (build first).                          |
+| `npm run i18n:check`   | Checks the six catalogues against English; lists machine texts.      |
 
 Playwright needs its Chromium once on a development machine:
 
@@ -74,19 +76,24 @@ src/
     design/      design tokens and the primitives that consume them
     i18n/        translation catalogue and helpers
     router/      lazy router and routes
-    services/    Hub API, real-time state, auth, storage
+    services/    Hub API, real-time state, storage
     components/  reusable presentation components
+    util/        small shared helpers
   features/
     remote/      Remote destination
     activities/  Activities destination and editor
     devices/     Devices destination
     settings/    Settings destination
+    shell/       app shell: navigation, top bar, not found, dev gallery
   App.svelte
   main.ts
 ```
 
+`src/lib/<area>/README.md` says what belongs in each shared folder. `main.ts` applies the theme
+and loads the language before mounting; the shell starts the Hub connection.
+
 ## Continuous integration
 
 `.github/workflows/app-ui.yml` runs only when `app/ui/**` or the workflow itself changes:
-`npm ci`, format check, lint, type check, component tests, build, size budget, then the
-Playwright smoke test.
+`npm ci`, format check, lint, translation check, type check, component tests, build, size
+budget, then the Playwright smoke test.

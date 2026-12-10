@@ -5,7 +5,7 @@
  * command channel <base>/cmd mirrors the WebSocket actions through hub_cmd_execute.
  *
  * Topics (<base> = baseTopic, default harmony/hub):
- *   status (LWT online/offline), hub, activity_state, progress, bt, rf, config, ha_bridge,
+ *   status (LWT online/offline), hub, activity_state, progress, bt, rf, config, ha_bridge, device_state,
  *   inventory/index, inventory/<deviceId>, remote/<slot>/button (button, no slot: <base>/button),
  *   cmd (in), cmd/response (out), ir/raw (in), ir/received (out, while the IR capture mode is on).
  *
@@ -25,6 +25,7 @@
 #include "sha256.h"
 #include "hub_mqtt_ha.h"
 #include "hub_info.h"
+#include "device_state.h"
 #include "hw_action.h"
 #include "cJSON.h"
 #include "remote_slots.h"
@@ -497,6 +498,7 @@ static void publish_hub_object(void);
 static long g_published_boot_time = 0; /* boot_time in the last hub object published, 0 = null */
 static void publish_last(hub_event_type_t type, const char *suffix);
 static void publish_sleep_timer_state(void);
+static void publish_device_state(void);
 
 static void publish_discovery(void) {
     if (g_mqtt_ha_discovery) {
@@ -925,6 +927,7 @@ static void on_alias(const char *topic, const char *payload, size_t len, void *u
         publish_last(HUB_EV_RF_STATUS, "rf");
         publish_sleep_timer_state();
         publish_ha_bridge_state();
+        publish_device_state();
         publish_inventory(1);
         publish_discovery();
     } else if (strcmp(sub, "remote/sleep") == 0) {
@@ -1153,6 +1156,54 @@ static void publish_ha_bridge_state(void) {
     cJSON_Delete(st);
 }
 
+/* <base>/device_state (docs/API.md 13.5): the whole list, retained, rebuilt from the table each
+ * time (never the last partial event); at most once a second, at every connect and sync */
+static int g_ds_dirty;
+static long long g_ds_last_pub_ms;
+static long g_ds_published_boot_time; /* hub_info_boot_time() at the last publish; 0: clock not set */
+
+static long long mqtt_mono_ms(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (long long)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+}
+
+static void publish_device_state(void) {
+    cJSON *o = cJSON_CreateObject();
+    if (!o) return;
+    /* read before the entries: a clock set in between gives one publish too many, never none */
+    g_ds_published_boot_time = hub_info_boot_time();
+    cJSON_AddStringToObject(o, "type", "device_state_list");
+    cJSON_AddNumberToObject(o, "ts", (double)time(NULL));
+    cJSON *arr = device_state_entries(NULL);
+    if (arr) cJSON_AddItemToObject(o, "devices", arr);
+    else cJSON_AddArrayToObject(o, "devices");
+    pub_json("device_state", o, 1, 1);
+    cJSON_Delete(o);
+    g_ds_dirty = 0;
+    g_ds_last_pub_ms = mqtt_mono_ms();
+}
+
+/* "since" is null in every entry while the Hub clock is not set (13.5), and it goes from null to a
+ * time (or moves with a clock step) without a device_state event. So the retained list is marked
+ * for a new publish once the clock is set or steps after it went out, else it could keep null for
+ * hours. Its own record, not the hub object's: another publish of that object must not hide it. */
+static void ds_republish_on_clock_change(void) {
+    static time_t last_check = 0;
+    time_t now = time(NULL);
+    if (now - last_check < 5 && now >= last_check) return;
+    last_check = now;
+    long boot = hub_info_boot_time();
+    int was_set = g_ds_published_boot_time > 0, is_set = boot > 0;
+    long diff = boot - g_ds_published_boot_time;
+    if (diff < 0) diff = -diff;
+    if (was_set != is_set || (is_set && diff > 30)) {
+        if (!g_ds_dirty)
+            HUB_LOG_DEV("MQTT: clock %s, republishing <base>/device_state", was_set ? "changed" : "set");
+        g_ds_dirty = 1;
+    }
+}
+
 static void on_connected(void) {
     /* The command topics were registered before connecting (subscribe_cmd_topics) and are
      * subscribed by mqtt_connect() before it publishes "online" */
@@ -1163,6 +1214,7 @@ static void on_connected(void) {
     publish_last(HUB_EV_RF_STATUS, "rf");
     publish_sleep_timer_state();
     publish_ha_bridge_state();
+    publish_device_state();
     publish_inventory(1);
     publish_discovery();
 }
@@ -1178,6 +1230,7 @@ static void mqtt_event_sink(const hub_event_t *ev, void *user) {
         case HUB_EV_RF_STATUS: pub_json("rf", ev->payload, 1, 1); break;
         case HUB_EV_SLEEP_TIMER: pub_json("sleep_timer", ev->payload, 1, 1); break;
         case HUB_EV_HA_BRIDGE: pub_json("ha_bridge", ev->payload, 1, 1); break;
+        case HUB_EV_DEVICE_STATE: g_ds_dirty = 1; break; /* the list goes out from hub_mqtt_tick */
         case HUB_EV_IR_RECEIVED: pub_json("ir/received", ev->payload, 0, 0); break;
         case HUB_EV_IR_CAPTURE: publish_hub_object(); break;   /* the hub object carries ir_capture */
         case HUB_EV_UPDATE_STATE: publish_hub_object(); break; /* and the update state */
@@ -1277,6 +1330,8 @@ void hub_mqtt_tick(void) {
         mqtt_tick();
         pulse_tick();
         republish_hub_on_clock_change();
+        ds_republish_on_clock_change();
+        if (g_ds_dirty && mqtt_mono_ms() - g_ds_last_pub_ms >= 1000) publish_device_state();
     } else {
         if (g_last_mqtt_connected) {
             g_last_mqtt_connected = 0;

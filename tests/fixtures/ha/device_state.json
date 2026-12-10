@@ -1,0 +1,19 @@
+{
+  "ok": true,
+  "devices": [
+    {
+      "device": "1",
+      "source": "ha",
+      "available": false,
+      "power": "unknown",
+      "input": null,
+      "volume": null,
+      "muted": null,
+      "playing": null,
+      "app": null,
+      "level": null,
+      "since": 1796770791,
+      "age": null
+    }
+  ]
+}

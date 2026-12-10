@@ -3,6 +3,7 @@
 #include "remote_power.h"
 #include "remote_config.h"
 #include "remote_battery.h"
+#include <sys/utsname.h>
 
 /* Each start of pairing gets a generation; a worker ends as soon as a newer start exists, so a
  * stop and a new start within its 1 s sleep no longer leave two workers sending requests */
@@ -335,16 +336,26 @@ void rf_send_sleep_request(const char *act_id, uint16_t minutes) {
     else printf("[*] RF TX SLEEP_REQUEST: %u min (%s)\n", (unsigned)minutes, act_id);
 }
 
-void rf_send_screen_button_press(const char *act_id, uint8_t btn_idx, const char *label) {
+static void send_act_btn_press(const char *act_id, uint8_t btn_idx, const char *label, uint8_t cmd_flags) {
     if (g_rf_fd < 0) return;
     rf_frame_t f;
     uint8_t payload[25] = {0};
     strncpy((char *)&payload[0], act_id, 10);
     payload[10] = btn_idx;
     strncpy((char *)&payload[11], label, 12);
+    payload[23] = cmd_flags;
     rf_build_frame(&f, g_remote_slot, RF_MSG_DEVICE_CMD_REQUEST, ++g_tx_seq, 0x01, payload, sizeof(payload));
     rf_send_frame(&f);
-    printf("[*] RF TX SCREEN_BTN: act=%s idx=%d label=%s\n", act_id, btn_idx, label);
+    printf("[*] RF TX %s: act=%s idx=%d label=%s\n",
+           (cmd_flags & RF_CMD_FLAG_FAVORITE) ? "FAV_BTN" : "SCREEN_BTN", act_id, btn_idx, label);
+}
+
+void rf_send_screen_button_press(const char *act_id, uint8_t btn_idx, const char *label) {
+    send_act_btn_press(act_id, btn_idx, label, 0);
+}
+
+void rf_send_favorite_button_press(const char *act_id, uint8_t btn_idx, const char *label) {
+    send_act_btn_press(act_id, btn_idx, label, RF_CMD_FLAG_FAVORITE);
 }
 
 /* The Hub waits only for devices it powers on: a device the leaving activity uses is on already */
@@ -492,7 +503,8 @@ void send_remote_config_backup_rf(void) {
     payload[20] = rf_theme_id(g_theme.name); /* 0 for a theme the Hub has no id for */
     payload[21] = (uint8_t)(g_home_layout + 1); /* rf_layout_name() order */
     payload[22] = (uint8_t)(g_physical_nav_enabled ? 1 : 0);
-    rf_build_frame(&f, g_remote_slot, RF_MSG_REMOTE_CONFIG_BACKUP, ++g_tx_seq, 0, payload, 23);
+    payload[23] = (uint8_t)((g_font_size & RF_SET_FONT_MASK) | (g_numpad_enabled ? 0 : RF_SET_NUMPAD_DISABLED));
+    rf_build_frame(&f, g_remote_slot, RF_MSG_REMOTE_CONFIG_BACKUP, ++g_tx_seq, 0, payload, 24);
     rf_send_frame(&f);
     printf("[*] Sent remote config backup over RF to Hub (slot %d): bright=%d touch=%d cap=%d gyro=%d timeout=%d lang=%d\n",
            g_remote_slot, g_brightness_val, g_touch_enabled, g_cap_buttons_enabled, g_gyro_enabled, g_timeout_seconds, (int)g_language);
@@ -516,6 +528,12 @@ void send_unit_id_rf(void) {
     printf("[*] Sent unit id over RF: %.*s (skin 0x%02X)\n", (int)n, g_remote_unit_id, g_remote_skin_id);
 }
 
+/* A kernel release (uname -r) with the 64-bit time system calls: 5 or newer (the stock remote runs
+ * 2.6.37, the Linux 6.18 system 6.18) */
+bool rf_kernel_has_time64(const char *release) {
+    return release && atoi(release) >= 5;
+}
+
 void send_version_report_rf(void) {
     if (g_rf_fd < 0) return;
     rf_frame_t f;
@@ -528,7 +546,13 @@ void send_version_report_rf(void) {
     payload[3] = (uint8_t)g_config_version;
     payload[4] = RF_CAP_ACT_DEVICES | RF_CAP_LONG_NAMES | RF_CAP_UNIT_ID | RF_CAP_DEVICE_CMDS | RF_CAP_SWITCH_START |
                  RF_CAP_HELP_KEY | RF_CAP_STREAM_PUSH | RF_CAP_BUTTON_ICONS;
-    payload[5] = (uint8_t)((RF_CAP_SLEEP_TIMER | RF_CAP_GESTURES) >> 8); /* the second byte of the capabilities */
+    payload[5] = (uint8_t)((RF_CAP_SLEEP_TIMER | RF_CAP_GESTURES | RF_CAP_BUTTON_LAYOUT | RF_CAP_ACT_UI_OPTS) >> 8); /* the second byte of the capabilities */
+    /* RF_CAP_TIME64_KERNEL tells the Hub this remote's kernel has the 64-bit time system calls
+     * (release 5 or newer), so it may send a "v4-time64" remote_ui over RF (the stock 2.6.37
+     * kernel cannot run one). From the running kernel, not the build: a remote back on stock
+     * never claims it. */
+    struct utsname un;
+    if (uname(&un) == 0 && rf_kernel_has_time64(un.release)) payload[5] |= (uint8_t)(RF_CAP_TIME64_KERNEL >> 8);
     rf_build_frame(&f, g_remote_slot, RF_MSG_VERSION_REPORT, ++g_tx_seq, 0, payload, 6);
     rf_send_frame(&f);
     printf("[*] Sent 24h version report over RF: v%u.%u.%u (cfg=%u)\n", maj, min, pat, g_config_version);
