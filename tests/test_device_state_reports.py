@@ -1,0 +1,331 @@
+#!/usr/bin/env python3
+"""
+Device state reports (docs/API.md 13.4, capability device_state_reports) in hub_daemon_test: the
+three ways in and their answers. tests/test_device_state.c checks the rules themselves on a fake
+clock; this file checks that every way in reaches them and what each answer looks like.
+
+  - the capability in GET /api/status and the snapshot's hub.capabilities
+  - POST /api/device-state: 200 with accepted and rejected, the fields in GET /api/device-state,
+    the device_state event and the retained MQTT list; the 409s with last_seq and last_session
+    as exact integers in the raw body (no exponent); 429 with retry_after and Retry-After
+  - WebSocket action device_state: an ack with msgId and the fields of the REST answer, refusals
+    too (last_seq, retry_after)
+  - MQTT <base>/device_state/report: applied, no reply; a refusal is logged; a packet over 8 KiB
+    is dropped and the next report still goes in
+  - rule 3 with a short silence (HARMONY_TEST_REPORT_STALE_MS): the devices go unknown and the
+    session is forgotten (a lower one is then taken)
+  - rule 5: nothing reported is written under /data
+  - admin only: a user token gets 403 on POST /api/device-state and on the WebSocket action;
+    GET /api/device-state stays open to it
+  - a WebSocket frame over 4095 bytes closes the connection (section 10, unchanged)
+
+The one-a-second limit is shortened to 0.3 s (HARMONY_TEST_REPORT_GAP_MS) and the 90 s silence to
+1.5 s, so no check waits a real second or 90. Everything is local: no LAN, no device.
+"""
+
+import http.client
+import json
+import os
+import sys
+import tempfile
+import time
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from hub_harness import HubHarness  # noqa: E402
+from mock_mqtt import MockBroker, MockClient  # noqa: E402
+
+PORT = 9430
+PORT_AUTH = 9431
+PORT_MQTT = 9432
+BASE = "harmony/hub"
+GAP_S = 0.3
+ENV = {"HARMONY_TEST_REPORT_GAP_MS": "300", "HARMONY_TEST_REPORT_STALE_MS": "1500"}
+DEVICES = {"devices": [
+    {"id": "1", "name": "HA TV", "type": "IR", "stateSource": "ha"},
+    {"id": "2", "name": "HA lamp", "type": "IR", "stateSource": "ha"},
+    {"id": "3", "name": "Plain IR", "type": "IR"},
+]}
+SESSION = 1764769912000
+U53 = 9007199254740991
+failed = 0
+
+
+def check(cond, name, detail=""):
+    global failed
+    if cond:
+        print("  PASS %s" % name)
+    else:
+        failed += 1
+        print("  FAIL %s %s" % (name, detail))
+
+
+def report(seq, states, session=SESSION, reporter="ha"):
+    return {"reporter": reporter, "session": session, "seq": seq, "states": states}
+
+
+def tv(**kw):
+    e = {"device": "1", "available": True, "power": "on"}
+    e.update(kw)
+    return e
+
+
+def raw_post(hub, path, body, headers=None):
+    """(status, headers, raw body text): the numbers as the Hub printed them"""
+    conn = http.client.HTTPConnection(hub.host, hub.port, timeout=3)
+    hdrs = {"Content-Type": "application/json"}
+    hdrs.update(headers or {})
+    conn.request("POST", path, body=json.dumps(body) if not isinstance(body, (bytes, str)) else body, headers=hdrs)
+    r = conn.getresponse()
+    text = r.read().decode("utf-8", "replace")
+    out = (r.status, dict(r.getheaders()), text)
+    conn.close()
+    return out
+
+
+def entries(hub):
+    st, r = hub.http_get("/api/device-state")
+    return {e["device"]: e for e in r.get("devices", [])} if st == 200 and isinstance(r, dict) else {}
+
+
+def wait_entry(hub, dev, pred, timeout):
+    deadline = time.time() + timeout
+    last = None
+    while time.time() < deadline:
+        last = entries(hub).get(dev)
+        if last is not None and pred(last):
+            return last
+        time.sleep(0.05)
+    return last
+
+
+def test_rest_and_ws():
+    print("[-] POST /api/device-state and the WebSocket action")
+    with HubHarness(port=PORT, env=ENV, extra_config_files={"devices.json": DEVICES}) as hub:
+        st, s = hub.http_get("/api/status")
+        check("device_state_reports" in (s or {}).get("capabilities", []), "capability device_state_reports in GET /api/status")
+        ws = hub.ws()
+        snap = ws.recv_json(timeout=5) or {}
+        check("device_state_reports" in snap.get("hub", {}).get("capabilities", []), "and in the snapshot's hub.capabilities")
+        ws.drain(0.3)
+
+        st, r = hub.http_post("/api/device-state", report(1, [
+            tv(input="HDMI 2", volume=0.35, muted=False, playing="playing", app="Netflix"),
+            {"device": "2", "available": True, "power": "on", "level": 0.5},
+            {"device": "3", "available": True, "power": "on"},
+            {"device": "9", "available": True, "power": "on"}]))
+        check(st == 200 and r == {"ok": True, "accepted": 2, "rejected": [
+            {"device": "3", "error": "state source is assumed"}, {"device": "9", "error": "device does not exist"}]},
+            "REST: 200, two applied, the device without the ha source and the unknown one rejected", str(r))
+        es = entries(hub)
+        e1 = es.get("1", {})
+        check(e1.get("power") == "on" and e1.get("available") is True and e1.get("input") == "HDMI 2" and
+              e1.get("volume") == 0.35 and e1.get("muted") is False and e1.get("playing") == "playing" and
+              e1.get("app") == "Netflix" and e1.get("level") is None and e1.get("age") == 0,
+              "GET /api/device-state lists the reported fields", str(e1))
+        check(es.get("2", {}).get("level") == 0.5, "and device 2's level", str(es.get("2")))
+        ev, _ = ws.wait_for("device_state", timeout=3,
+                            where=lambda m: any(d.get("device") == "1" and d.get("input") == "HDMI 2" for d in m.get("devices", [])))
+        check(ev is not None, "the device_state event carries the reported fields")
+
+        time.sleep(GAP_S + 0.05)
+        st, r = hub.http_post("/api/device-state", report(U53, [tv()]))
+        check(st == 200, "seq 2^53 - 1 accepted", str(r))
+        time.sleep(GAP_S + 0.05)
+        st, hdr, text = raw_post(hub, "/api/device-state", report(U53, [tv()]))
+        check(st == 409 and text == '{"ok":false,"error":"seq not newer","last_seq":9007199254740991}',
+              "the same seq: 409, last_seq printed as the exact integer", text)
+        st, hdr, text = raw_post(hub, "/api/device-state", report(5, [tv()], session=SESSION - 1))
+        check(st == 409 and text == '{"ok":false,"error":"session older","last_session":1764769912000}',
+              "a lower session: 409, last_session printed as the exact integer", text)
+        st, hdr, text = raw_post(hub, "/api/device-state",
+                                 '{"reporter": "ha", "session": %d, "seq": 9007199254740992, "states": []}' % SESSION)
+        check(st == 400 and "seq must be an integer" in text, "seq 2^53: 400", text)
+        st, r = hub.http_post("/api/device-state", report(0, [tv(input="TV")], session=SESSION + 1))
+        check(st == 200 and wait_entry(hub, "1", lambda e: e.get("input") == "TV", 1), "a higher session: a restart, accepted", str(r))
+        st, hdr, text = raw_post(hub, "/api/device-state", report(1, [tv()], session=SESSION + 1))
+        check(st == 429 and json.loads(text) == {"ok": False, "error": "too many reports", "retry_after": 1} and
+              hdr.get("Retry-After") == "1", "a second report within the limit: 429, retry_after 1, Retry-After: 1",
+              "%s %s %s" % (st, text, hdr))
+        st, r = hub.http_post("/api/device-state", report(1, [], reporter="roku"))
+        check(st == 400 and r.get("error") == "plugins report through the plugin protocol", "reporter roku: 400", str(r))
+        st, r = hub.http_post("/api/device-state", None, raw=b"{not json")
+        check(st == 400 and r.get("ok") is False, "not JSON: 400", str(r))
+        st, r = hub.http_post("/api/device-state", report(2, [tv(), tv()], session=SESSION + 1))
+        check(st == 400 and r.get("error") == "device 1 is named twice", "a device named twice: 400", str(r))
+        st, r = hub.http_post("/api/device-state", report(2, [{"device": "d%d" % i, "available": True, "power": "on"}
+                                                              for i in range(33)], session=SESSION + 1))
+        check(st == 400 and "device limit (32)" in str(r.get("error")), "33 entries: 400", str(r))
+
+        print("[-] the WebSocket action")
+        time.sleep(GAP_S + 0.05)
+        ws.drain(0.1)
+        msg = report(1, [tv(power="off")], session=SESSION + 1)
+        msg.update({"action": "device_state", "msgId": 41})
+        ws.send_json(msg)
+        ack, _ = ws.wait_for("ack", timeout=3, where=lambda m: m.get("msgId") == 41)
+        check(ack is not None and ack.get("action") == "device_state" and ack.get("ok") is True and
+              ack.get("accepted") == 1 and ack.get("rejected") == [], "WS: ack with msgId, accepted and rejected", str(ack))
+        check(wait_entry(hub, "1", lambda e: e.get("power") == "off", 1) is not None, "WS: applied")
+        msg.update({"msgId": 42})
+        ws.send_json(msg)
+        ack, _ = ws.wait_for("ack", timeout=3, where=lambda m: m.get("msgId") == 42)
+        check(ack is not None and ack.get("ok") is False and ack.get("code") == 429 and ack.get("retry_after") == 1,
+              "WS: 429 ack with code and retry_after", str(ack))
+        time.sleep(GAP_S + 0.05)
+        msg.update({"msgId": 43})
+        ws.send_json(msg)
+        ack, _ = ws.wait_for("ack", timeout=3, where=lambda m: m.get("msgId") == 43)
+        check(ack is not None and ack.get("ok") is False and ack.get("code") == 409 and ack.get("error") == "seq not newer" and
+              ack.get("last_seq") == 1, "WS: 409 ack with code, error and last_seq", str(ack))
+
+        print("[-] rule 3 (silence shortened to 1.5 s) and rule 5")
+        time.sleep(GAP_S + 0.05)
+        st, r = hub.http_post("/api/device-state", report(10, [tv(app="Netflix")], session=SESSION + 1))
+        check(st == 200, "on", str(r))
+        gone = wait_entry(hub, "1", lambda e: e.get("power") == "unknown", 4)
+        check(gone is not None and gone.get("power") == "unknown" and gone.get("available") is False and gone.get("app") is None,
+              "no report for the silence: unknown, not available, fields null", str(gone))
+        st, r = hub.http_post("/api/device-state", report(0, [tv()], session=SESSION - 100))
+        check(st == 200, "the session is forgotten: a lower one is taken", str(r))
+        hits = []
+        for root, _, files in os.walk(os.path.join(hub.mock_dir, "data")):
+            for f in files:
+                try:
+                    with open(os.path.join(root, f), "rb") as fh:
+                        if b"Netflix" in fh.read():
+                            hits.append(f)
+                except OSError:
+                    pass
+        check(hits == [], "rule 5: nothing reported was written under /data", str(hits))
+
+        print("[-] size limits")
+        big = report(11, [tv(app="x" * 32, input="i" * 63) for _ in range(1)] +
+                     [{"device": "z%02d" % i, "available": True, "power": "on", "input": "i" * 63, "app": "a" * 32}
+                      for i in range(30)], session=SESSION - 100)
+        big.update({"action": "device_state", "msgId": 50})
+        text = json.dumps(big)
+        check(len(text.encode()) > 4095, "a report of %d bytes" % len(text.encode()))
+        ws2 = hub.ws()
+        ws2.recv_json(timeout=5)
+        ws2.send_text(text)
+        closed = False
+        try:
+            deadline = time.time() + 3
+            while time.time() < deadline:
+                fr = ws2.recv_frame(0.5)
+                if fr is not None and fr[0] == 0x8:
+                    closed = True
+                    break
+                if fr is None:
+                    continue
+        except (OSError, ConnectionError):
+            closed = True
+        except Exception:
+            closed = True
+        check(closed, "a WebSocket frame over 4095 bytes closes the connection")
+        ws2.close()
+        del big["action"], big["msgId"]
+        time.sleep(GAP_S + 0.05)
+        st, r = hub.http_post("/api/device-state", big)
+        check(st == 200 and r.get("accepted") == 1 and len(r.get("rejected", [])) == 30,
+              "the same report over REST (64 KiB): taken", str(r)[:200])
+        ws.close()
+
+
+def test_user_role():
+    print("[-] admin only: a user token")
+    users = {"auth_enabled": True, "users": [
+        {"username": "admin", "password": "secret123", "role": "admin"},
+        {"username": "guest", "password": "guestpass", "role": "user"}]}
+    with HubHarness(port=PORT_AUTH, host="127.0.0.2", env=ENV,
+                    extra_config_files={"users.json": users, "devices.json": DEVICES}) as hub:
+        tokens = {}
+        for u, p in (("guest", "guestpass"), ("admin", "secret123")):
+            st, r = hub.http_post("/api/auth/token", {"username": u, "password": p})
+            tokens[u] = r.get("access_token") if isinstance(r, dict) else None
+        check(tokens["guest"] and tokens["admin"], "tokens", str(tokens))
+        user = {"Authorization": "Bearer %s" % tokens["guest"]}
+        admin = {"Authorization": "Bearer %s" % tokens["admin"]}
+        st, r = hub.http_post("/api/device-state", report(1, [tv()]), headers=user)
+        check(st == 403, "POST /api/device-state as user: 403", "%s %s" % (st, r))
+        st, r = hub.http_get("/api/device-state", headers=user)
+        check(st == 200 and r["devices"][0]["power"] == "unknown", "GET stays open to the user, nothing applied", str(r))
+        ws = hub.ws(headers=user)
+        ws.recv_json(timeout=5)
+        msg = report(1, [tv()])
+        msg.update({"action": "device_state", "msgId": 7})
+        ws.send_json(msg)
+        ack, _ = ws.wait_for("ack", timeout=3, where=lambda m: m.get("msgId") == 7)
+        check(ack is not None and ack.get("ok") is False and ack.get("code") == 403, "WS action as user: 403", str(ack))
+        ws.close()
+        st, r = hub.http_post("/api/device-state", report(1, [tv()]), headers=admin)
+        check(st == 200 and r.get("accepted") == 1, "POST as admin: 200", str(r))
+
+
+def test_mqtt():
+    print("[-] MQTT <base>/device_state/report")
+    broker = MockBroker()
+    env = dict(ENV)
+    env["HARMONY_MQTT_LIVE"] = "1"
+    env["HARMONY_TEST_REPORT_STALE_MS"] = "30000"  # the device must stay on across the waits below
+    mqtt_cfg = {"enabled": True, "host": "127.0.0.1", "port": broker.port, "baseTopic": BASE,
+                "clientId": "harmony-test", "haDiscovery": False}
+    log = tempfile.NamedTemporaryFile(prefix="ds_reports_", suffix=".log", delete=False).name
+    topic = BASE + "/device_state/report"
+    try:
+        with HubHarness(port=PORT_MQTT, env=env, log_path=log, extra_data_files={"mqtt.json": mqtt_cfg},
+                        extra_config_files={"devices.json": DEVICES}) as hub:
+            # the command topics are subscribed before the Hub says online; the retained list follows
+            deadline = time.time() + 10
+            while time.time() < deadline and BASE + "/device_state" not in broker.retained:
+                time.sleep(0.1)
+            cli = MockClient("127.0.0.1", broker.port, "reporter")
+            cli.publish(topic, json.dumps(report(1, [tv(input="HDMI 1", app="YouTube")])), qos=1)
+            e1 = wait_entry(hub, "1", lambda e: e.get("power") == "on", 4)
+            check(e1 is not None and e1.get("input") == "HDMI 1" and e1.get("app") == "YouTube", "MQTT: applied", str(e1))
+            deadline = time.time() + 4
+            ret = {}
+            while time.time() < deadline:
+                p = broker.retained.get(BASE + "/device_state")
+                ret = json.loads(p) if p else {}
+                if any(d.get("device") == "1" and d.get("app") == "YouTube" for d in ret.get("devices", [])):
+                    break
+                time.sleep(0.1)
+            check(any(d.get("device") == "1" and d.get("app") == "YouTube" for d in ret.get("devices", [])),
+                  "the retained <base>/device_state carries the reported fields", str(ret)[:300])
+            check(not [m for m in list(broker.log) if m[0].startswith(BASE + "/device_state/report") and m[0] != topic],
+                  "no reply topic")
+            time.sleep(GAP_S + 0.05)
+            # a packet over 8 KiB is dropped by the client; the connection stays and the next report goes in
+            big = report(2, [tv(power="off", app="z" * 32)])
+            big["pad"] = "p" * 9000
+            cli.publish(topic, json.dumps(big), qos=1)
+            time.sleep(1.0)
+            check(entries(hub).get("1", {}).get("power") == "on", "a packet over 8 KiB is dropped")
+            cli.publish(topic, json.dumps(report(3, [tv(power="off")])), qos=1)
+            e1 = wait_entry(hub, "1", lambda e: e.get("power") == "off", 4)
+            check(e1 is not None and e1.get("power") == "off", "and the next report still goes in", str(e1))
+            time.sleep(GAP_S + 0.05)
+            cli.publish(topic, json.dumps(report(3, [tv()])), qos=1)
+            time.sleep(1.0)
+            cli.close()
+        with open(log, "rb") as f:
+            text = f.read().decode("utf-8", "replace")
+        check("MQTT device_state/report refused (409): seq not newer" in text, "a refusal over MQTT is logged")
+        check("dropped a" in text, "the client logged the dropped packet")
+    finally:
+        broker.close()
+        try:
+            os.unlink(log)
+        except OSError:
+            pass
+
+
+if __name__ == "__main__":
+    test_rest_and_ws()
+    test_user_role()
+    test_mqtt()
+    if failed:
+        print("[-] test_device_state_reports: %d failed" % failed)
+        sys.exit(1)
+    print("[+] test_device_state_reports: all passed")

@@ -13,6 +13,9 @@ host build with the sample configuration, so they can be refreshed after a chang
   update state: ws_update_state.ndjson (running, failed, restarting, idle from the files update.sh
   writes), update_status_response.json (the update_status action on the WebSocket while failed, and
   on MQTT)
+  device state reports (docs/API.md 13.4): device_state_report.json (a report on POST
+  /api/device-state, its answer and the entry after it; one on the WebSocket action, its ack and
+  the 409 of the same seq again), ws_device_state.ndjson (the event of the REST report)
 
 Usage: python3 tests/record_fixtures.py [--out DIR]
 No private data: the daemon runs on a temporary mock root with tests/fixtures/ha/sample_config
@@ -275,6 +278,38 @@ def main():
             write_ndjson(args.out, "ws_update_state.ndjson", frames)
             update_status_ws = ({"action": "update_status", "msgId": 43}, ack)
             ws.close()
+
+            # device state reports (docs/API.md 13.4): one report on the REST route, the device_state
+            # event it causes, then one on the WebSocket action and its ack (recorded last, so the
+            # fixtures above keep the ha device unknown)
+            st, es = hub.http_get("/api/device-state")
+            ha_id = [e["device"] for e in es["devices"] if e["source"] == "ha"][0]
+            ws = hub.ws()
+            ws.recv_json(5)  # snapshot
+            ws.drain(0.3)
+            report = {"reporter": "ha", "session": 1764769912000, "seq": 17, "states": [
+                {"device": ha_id, "available": True, "power": "on", "input": "HDMI 2", "volume": 0.35,
+                 "muted": False, "playing": "playing", "app": "Netflix"},
+                {"device": "99", "available": True, "power": "on"}]}
+            st, resp = hub.http_post("/api/device-state", report)
+            assert st == 200, (st, resp)
+            ev, _ = ws.wait_for("device_state", 5)
+            assert ev is not None
+            st, after = hub.http_get("/api/device-state?device=%s" % ha_id)
+            time.sleep(1.1)  # one report a second
+            ws_req = dict(report, seq=18, states=[dict(report["states"][0], power="off", playing="idle")],
+                          action="device_state", msgId=44)
+            ws.send_json(ws_req)
+            ws_ack, _ = ws.wait_for("ack", 5, lambda x: x.get("msgId") == 44)
+            assert ws_ack is not None and ws_ack.get("ok") is True, ws_ack
+            time.sleep(1.1)
+            ws.send_json(dict(ws_req, msgId=45))
+            ws_409, _ = ws.wait_for("ack", 5, lambda x: x.get("msgId") == 45)
+            ws.close()
+            write_json(args.out, "device_state_report.json", {
+                "request": report, "response": resp, "device_state_after": after,
+                "ws_request": ws_req, "ws_response": ws_ack, "ws_refused": ws_409})
+            write_ndjson(args.out, "ws_device_state.ndjson", [ev])
 
         shutil.rmtree(upd_dir, ignore_errors=True)
 

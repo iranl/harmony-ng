@@ -1,0 +1,1 @@
+{"type": "device_state", "seq": 32, "ts": 1796934325, "devices": [{"device": "1", "source": "ha", "available": true, "power": "on", "input": "HDMI 2", "volume": 0.35, "muted": false, "playing": "playing", "app": "Netflix", "level": null, "since": 1796934325, "age": 0}]}

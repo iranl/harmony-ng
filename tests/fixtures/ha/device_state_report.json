@@ -1,0 +1,89 @@
+{
+  "request": {
+    "reporter": "ha",
+    "session": 1764769912000,
+    "seq": 17,
+    "states": [
+      {
+        "device": "1",
+        "available": true,
+        "power": "on",
+        "input": "HDMI 2",
+        "volume": 0.35,
+        "muted": false,
+        "playing": "playing",
+        "app": "Netflix"
+      },
+      {
+        "device": "99",
+        "available": true,
+        "power": "on"
+      }
+    ]
+  },
+  "response": {
+    "ok": true,
+    "accepted": 1,
+    "rejected": [
+      {
+        "device": "99",
+        "error": "device does not exist"
+      }
+    ]
+  },
+  "device_state_after": {
+    "ok": true,
+    "devices": [
+      {
+        "device": "1",
+        "source": "ha",
+        "available": true,
+        "power": "on",
+        "input": "HDMI 2",
+        "volume": 0.35,
+        "muted": false,
+        "playing": "playing",
+        "app": "Netflix",
+        "level": null,
+        "since": 1796934325,
+        "age": 0
+      }
+    ]
+  },
+  "ws_request": {
+    "reporter": "ha",
+    "session": 1764769912000,
+    "seq": 18,
+    "states": [
+      {
+        "device": "1",
+        "available": true,
+        "power": "off",
+        "input": "HDMI 2",
+        "volume": 0.35,
+        "muted": false,
+        "playing": "idle",
+        "app": "Netflix"
+      }
+    ],
+    "action": "device_state",
+    "msgId": 44
+  },
+  "ws_response": {
+    "type": "ack",
+    "action": "device_state",
+    "msgId": 44,
+    "ok": true,
+    "accepted": 1,
+    "rejected": []
+  },
+  "ws_refused": {
+    "type": "ack",
+    "action": "device_state",
+    "msgId": 45,
+    "ok": false,
+    "code": 409,
+    "error": "seq not newer",
+    "last_seq": 18
+  }
+}
