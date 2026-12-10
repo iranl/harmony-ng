@@ -915,10 +915,13 @@ system. So programs, root file system and remote image change together, once, by
   on the stock firmware or on 3.x does (docs/FIRST_INSTALL_HUB.md). The crossing by update below
   is for the later `v4-time64` releases, on a Hub still on the transition release.
 - **Limits of beta3** (the transition release, published before two fixes of this crossing): the
-  crossing runs the `update.sh` the Hub has installed, beta3's. Its room check keeps no reserve for
-  JFFS2 and removes neither unused web UI files nor the icon archive, so a crossing it lets through
-  can still stop when the programs are staged (`failed`, the old programs stay, the update is
-  offered again): it needs about 256 KB more free flash than the check asks. Its legacy web UI
+  crossing runs the `update.sh` the Hub has installed, beta3's. It copies the root file system
+  image (about 3.8 MB) to flash before it checks the package, and removes neither unused web UI
+  files nor the icon archive (about 2 MB). So a Hub that keeps the archive needs about 5.5 MB free:
+  a test Hub with 4.4 MB free was refused ("Nothing was changed", nothing left behind) and crossed
+  once the archive was removed by hand (`build/deploy_hub.py` puts it back). Its check also keeps no
+  reserve for JFFS2, so a crossing it lets through at the margin can still stop when the programs
+  are staged (`failed`, the old programs stay, the update is offered again). Its legacy web UI
   sends its own version with Check and reads only the v4 branch, so it never shows the
   crossing, and a Check there clears an `update_available` the Hub found itself; the new web UI
   and Home Assistant show it. Moving to the final 4.0.0 with the release bundle avoids both.
