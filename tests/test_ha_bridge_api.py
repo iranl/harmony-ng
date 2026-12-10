@@ -323,6 +323,24 @@ def import_odd_ids():
               "%s %s" % (st, r))
         check(devices_file(hub) == before and state_file(hub).get("haImportPending") is None,
               "... and nothing changes", str(state_file(hub)))
+        # fourth review of #423: command names equal without case and invalid name text are refused
+        dup_name = [{"id": "21", "name": "Twice", "type": "HomeAssistant", "ha": {"key": "ka"},
+                     "commands": [{"id": "c_1", "name": "Power", "ha": {"key": "on"}},
+                                  {"id": "c_2", "name": "power", "ha": {"key": "off"}}]}]
+        st, r = call("POST", "/import", {"target": "devices", "payload": {"devices": others + dup_name}}, session)
+        err = (r or {}).get("error", "") if isinstance(r, dict) else ""
+        check(st == 400 and "21" in err and "power" in err.lower(),
+              "import: a device with two commands sharing a name (case-insensitive) is refused", "%s %s" % (st, r))
+        check(devices_file(hub) == before and state_file(hub).get("haImportPending") is None,
+              "... and nothing changes (duplicate command name)", str(state_file(hub)))
+        bad_text = [{"id": "21", "name": "Twice", "type": "HomeAssistant", "ha": {"key": "ka"},
+                     "commands": [{"id": "c_1", "name": "<b>On</b>", "ha": {"key": "on"}}]}]
+        st, r = call("POST", "/import", {"target": "devices", "payload": {"devices": others + bad_text}}, session)
+        err = (r or {}).get("error", "") if isinstance(r, dict) else ""
+        check(st == 400 and "21" in err, "import: a taken command with markup in its name is refused",
+              "%s %s" % (st, r))
+        check(devices_file(hub) == before and state_file(hub).get("haImportPending") is None,
+              "... and nothing changes (invalid command name)", str(state_file(hub)))
         odd = [{"id": "ha_a", "name": "Odd A", "type": "HomeAssistant", "ha": {"key": "odd_a"},
                 "commands": [{"id": "c_1", "name": "On", "ha": {"key": "on"}}, {"id": "c_2", "name": "Loose"}]},
                {"id": "ha_b", "name": "Odd B", "type": "HomeAssistant", "ha": {"key": "odd_b"}, "commands": []}]
@@ -417,6 +435,10 @@ def main():
         check(r is None and r2 not in ("closed", None), "admin token: a small binary frame is ignored", "%s %s" % (r, str(r2)[:120]))
         r = send_raw(b_adm, b"\x00" * 5000, op=0x2)
         check(r == "closed", "admin token: a 5000-byte binary frame closes the connection", str(r)[:120])
+        b_adm.close()
+        b_adm = Bridge(admin_tok)
+        r = send_raw(b_adm, b"\x00" * 4096, op=0x2)
+        check(r == "closed", "admin token: a 4096-byte binary frame closes the connection", str(r)[:120])
         b_adm.close()
         b_adm = Bridge(admin_tok)
         r = send_raw(b_adm, b"p" * 5000, op=0x9)

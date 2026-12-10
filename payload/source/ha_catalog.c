@@ -1064,10 +1064,18 @@ static int import_take(cJSON *devs, cJSON *ha_in, long *taken_max, char *err, si
     cJSON_ArrayForEach(h, ha_in) {
         char id[32];
         ha_id_text(h, id, sizeof(id));
+        const cJSON *name_j = cJSON_GetObjectItemCaseSensitive(h, "name");
         const char *name = str_of(h, "name");
         const char *key = ha_key_of(h);
         if (!id[0] || !name || !name[0]) {
             if (err && err_len) snprintf(err, err_len, "Home Assistant device %s of the file has no id or no name", key);
+            return 400;
+        }
+        if (!text_ok(name_j, HA_TEXT_MAX)) {
+            if (err && err_len)
+                snprintf(err, err_len,
+                         "Home Assistant device %s of the file: name: 1 to %d bytes without <, > or control characters",
+                         id, HA_TEXT_MAX);
             return 400;
         }
         /* against the file's other devices, and the earlier ones of these */
@@ -1098,20 +1106,41 @@ static int import_take(cJSON *devs, cJSON *ha_in, long *taken_max, char *err, si
                 return 400;
             }
         }
-        /* its commands' keys, as 12.2 holds a catalog's: merged_device() would keep one of two */
+        /* its commands' keys and names, as 12.2 holds a catalog's: a repeated key makes
+         * merged_device() drop one, equal names without case block later catalogs, and
+         * sanitize_ha_device() leaves HA names untouched */
         const cJSON *c1;
         cJSON_ArrayForEach(c1, cJSON_GetObjectItemCaseSensitive(h, "commands")) {
             const char *k1 = ha_key_of(c1);
             if (!k1) continue;
+            const cJSON *n1_j = cJSON_GetObjectItemCaseSensitive(c1, "name");
+            if (!text_ok(n1_j, HA_TEXT_MAX)) {
+                if (err && err_len)
+                    snprintf(err, err_len,
+                             "Home Assistant device %s (\"%s\") of the file: command \"%s\" name: "
+                             "1 to %d bytes without <, > or control characters",
+                             id, name, k1, HA_TEXT_MAX);
+                return 400;
+            }
+            const char *n1 = n1_j->valuestring;
             const cJSON *c2;
             cJSON_ArrayForEach(c2, cJSON_GetObjectItemCaseSensitive(h, "commands")) {
                 if (c2 == c1) break;
                 const char *k2 = ha_key_of(c2);
-                if (k2 && strcmp(k1, k2) == 0) {
+                if (!k2) continue;
+                if (strcmp(k1, k2) == 0) {
                     if (err && err_len)
                         snprintf(err, err_len,
                                  "Home Assistant device %s (\"%s\") of the file has command key \"%s\" twice", id,
                                  name, k1);
+                    return 400;
+                }
+                const char *n2 = str_of(c2, "name");
+                if (n2 && strcasecmp(n1, n2) == 0) {
+                    if (err && err_len)
+                        snprintf(err, err_len,
+                                 "Home Assistant device %s (\"%s\") of the file has command name \"%s\" twice", id,
+                                 name, n1);
                     return 400;
                 }
             }

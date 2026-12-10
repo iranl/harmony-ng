@@ -3994,9 +3994,9 @@ any device.
   10 s instead of 30 s to keep that short.
 - **Frame size.** Frames of up to 65535 bytes are taken only from a connection that upgraded with
   an admin token while authentication is on, and only for `ha_catalog`: a longer frame with any
-  other action, one that is not JSON, and a binary frame or a ping that long close the
-  connection, as a frame over 4095 bytes does for every other client (section 10). The Hub learns the action only once the frame is read, so the admin token is
-  what decides how much it reads.
+  other action, one that is not JSON, or a frame that is not text closes the connection, as a
+  frame over 4095 bytes does for every other client (section 10). The Hub learns the action only
+  once the frame is read, so the admin token is what decides how much it reads.
 - **Applying a catalog** runs on a thread of its own, one catalog at a time, never on the main
   loop. A second catalog while one is being applied is answered `409` with
   `"reason": "applying"` and the `error` "catalog being applied". The `ack` comes when the
@@ -4261,10 +4261,11 @@ it. Only its name still matters to a catalog, through `clashes` (12.2). In
   replaced or reset Hub): the import takes the file's devices of type `HomeAssistant` that have
   `ha.key` as `HomeAssistant` devices, with their ids, every device and command with
   `"exported": false`, stored after every other device; their commands without `ha.key` are
-  dropped (no catalog could find them). The rules of 12.2 apply to them as to a
-  catalog (at most 64, names and ids distinct from the other devices, one device's commands
-  with distinct `ha.key`: a file that breaks one is refused with `400`, naming the device, and
-  nothing is changed), and `haNextId` is raised above their ids. Until a
+  dropped (no catalog could find them). The rules of 12.2 apply to them as to a catalog (at most
+  64, valid names and ids distinct from the other devices, one device's commands with distinct
+  `ha.key` and distinct valid names: a file that breaks one is refused with `400`, naming the
+  device or the count for the limit of 64, and nothing is changed), and `haNextId` is raised above
+  their ids. Until a
   catalog comes, sending one of their commands answers `409` "not exported by Home Assistant",
   and no save removes them, referred to or not (`ha_bridge.json` keeps `"haImportPending": true`
   until that catalog or a forget). The first catalog finds them by `key`: an entry whose key matches one gets that device back,

@@ -736,6 +736,67 @@ static void test_import_take(void) {
     CHECK(ha_import_merge(imp, stored, NULL, 0, &taken, err, sizeof(err)) == 0); /* one key on two devices: fine */
     cJSON_Delete(imp);
 
+    /* fourth review of #423: keys compare with case (On and on are taken); command names compare
+     * without case, and both device and keyed command names must pass text_ok (1..63 bytes without
+     * <, > or control characters); keyless commands are dropped and do not refuse the file */
+    imp = J("{\"devices\":[{\"id\":\"21\",\"name\":\"Lights\",\"type\":\"HomeAssistant\",\"ha\":{\"key\":\"ka\"},"
+            "\"commands\":[{\"name\":\"Upper\",\"ha\":{\"key\":\"On\"}},{\"name\":\"Lower\",\"ha\":{\"key\":\"on\"}},"
+            "{\"name\":\"<b>Loose</b>\"},{\"name\":\"upper\"}]}]}");
+    CHECK(ha_import_merge(imp, stored, NULL, 0, &taken, err, sizeof(err)) == 0);
+    cJSON_Delete(imp);
+    imp = J("{\"devices\":[{\"id\":\"21\",\"name\":\"Lights\",\"type\":\"HomeAssistant\",\"ha\":{\"key\":\"ka\"},"
+            "\"commands\":[{\"name\":\"Power\",\"ha\":{\"key\":\"on\"}},{\"name\":\"power\",\"ha\":{\"key\":\"off\"}}]}]}");
+    err[0] = '\0';
+    CHECK(ha_import_merge(imp, stored, NULL, 0, &taken, err, sizeof(err)) == 400);
+    CHECK(strstr(err, "21") != NULL && strstr(err, "Lights") != NULL && strstr(err, "power") != NULL);
+    cJSON_Delete(imp);
+    imp = J("{\"devices\":[{\"id\":\"21\",\"name\":\"<b>Lights</b>\",\"type\":\"HomeAssistant\",\"ha\":{\"key\":\"ka\"},"
+            "\"commands\":[{\"name\":\"On\",\"ha\":{\"key\":\"on\"}}]}]}");
+    err[0] = '\0';
+    CHECK(ha_import_merge(imp, stored, NULL, 0, &taken, err, sizeof(err)) == 400);
+    CHECK(strstr(err, "21") != NULL);
+    cJSON_Delete(imp);
+    imp = J("{\"devices\":[{\"id\":\"21\",\"name\":\"Lights\\t1\",\"type\":\"HomeAssistant\",\"ha\":{\"key\":\"ka\"},"
+            "\"commands\":[{\"name\":\"On\",\"ha\":{\"key\":\"on\"}}]}]}");
+    err[0] = '\0';
+    CHECK(ha_import_merge(imp, stored, NULL, 0, &taken, err, sizeof(err)) == 400);
+    CHECK(strstr(err, "21") != NULL);
+    cJSON_Delete(imp);
+    {
+        char long_name[HA_TEXT_MAX + 2];
+        memset(long_name, 'a', HA_TEXT_MAX + 1);
+        long_name[HA_TEXT_MAX + 1] = '\0';
+        char buf[256];
+        snprintf(buf, sizeof(buf),
+                 "{\"devices\":[{\"id\":\"21\",\"name\":\"%s\",\"type\":\"HomeAssistant\",\"ha\":{\"key\":\"ka\"},"
+                 "\"commands\":[{\"name\":\"On\",\"ha\":{\"key\":\"on\"}}]}]}", long_name);
+        imp = J(buf);
+        err[0] = '\0';
+        CHECK(ha_import_merge(imp, stored, NULL, 0, &taken, err, sizeof(err)) == 400);
+        CHECK(strstr(err, "21") != NULL);
+        cJSON_Delete(imp);
+        snprintf(buf, sizeof(buf),
+                 "{\"devices\":[{\"id\":\"21\",\"name\":\"Lights\",\"type\":\"HomeAssistant\",\"ha\":{\"key\":\"ka\"},"
+                 "\"commands\":[{\"name\":\"%s\",\"ha\":{\"key\":\"on\"}}]}]}", long_name);
+        imp = J(buf);
+        err[0] = '\0';
+        CHECK(ha_import_merge(imp, stored, NULL, 0, &taken, err, sizeof(err)) == 400);
+        CHECK(strstr(err, "21") != NULL && strstr(err, "Lights") != NULL);
+        cJSON_Delete(imp);
+    }
+    imp = J("{\"devices\":[{\"id\":\"21\",\"name\":\"Lights\",\"type\":\"HomeAssistant\",\"ha\":{\"key\":\"ka\"},"
+            "\"commands\":[{\"name\":\"<b>On</b>\",\"ha\":{\"key\":\"on\"}}]}]}");
+    err[0] = '\0';
+    CHECK(ha_import_merge(imp, stored, NULL, 0, &taken, err, sizeof(err)) == 400);
+    CHECK(strstr(err, "21") != NULL && strstr(err, "Lights") != NULL);
+    cJSON_Delete(imp);
+    imp = J("{\"devices\":[{\"id\":\"21\",\"name\":\"Lights\",\"type\":\"HomeAssistant\",\"ha\":{\"key\":\"ka\"},"
+            "\"commands\":[{\"name\":\"\",\"ha\":{\"key\":\"on\"}}]}]}");
+    err[0] = '\0';
+    CHECK(ha_import_merge(imp, stored, NULL, 0, &taken, err, sizeof(err)) == 400);
+    CHECK(strstr(err, "21") != NULL && strstr(err, "Lights") != NULL);
+    cJSON_Delete(imp);
+
     /* ids that are not numbers are taken too (taken_max stays 0); a command without ha.key is
      * dropped, one with it is kept out of the export */
     imp = J("{\"devices\":[{\"id\":\"ha_a\",\"name\":\"A\",\"type\":\"HomeAssistant\",\"ha\":{\"key\":\"a\"},"
