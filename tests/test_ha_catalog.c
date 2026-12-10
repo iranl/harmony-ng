@@ -95,6 +95,13 @@ static void test_format_rules(void) {
     CHECK(check_rc("{\"instance\":\"" INST "\",\"name\":\"Home\",\"devices\":["
                    "{\"key\":\"a\",\"name\":\"A\",\"group\":\"light\",\"area\":null,\"state\":false,\"commands\":["
                    "{\"key\":\"m\",\"name\":\"M\",\"label\":\"M\",\"kind\":\"dial\",\"class\":\"action\"}]}]}") == 400);
+    /* sixth review of #423: catalog commands must carry label and kind */
+    CHECK(check_rc("{\"instance\":\"" INST "\",\"name\":\"Home\",\"devices\":["
+                   "{\"key\":\"a\",\"name\":\"A\",\"group\":\"light\",\"area\":null,\"state\":false,\"commands\":["
+                   "{\"key\":\"m\",\"name\":\"M\",\"kind\":\"button\"}]}]}") == 400);
+    CHECK(check_rc("{\"instance\":\"" INST "\",\"name\":\"Home\",\"devices\":["
+                   "{\"key\":\"a\",\"name\":\"A\",\"group\":\"light\",\"area\":null,\"state\":false,\"commands\":["
+                   "{\"key\":\"m\",\"name\":\"M\",\"label\":\"M\"}]}]}") == 400);
 }
 
 static void test_merge_new_and_unchanged(void) {
@@ -702,8 +709,8 @@ static void test_import_take(void) {
     cJSON_Delete(imp);
     imp = J("{\"devices\":[]}");
     for (int i = 0; i < HA_MAX_DEVICES + 1; i++) {
-        char t[200];
-        snprintf(t, sizeof(t), "{\"id\":\"%d\",\"name\":\"D%d\",\"type\":\"HomeAssistant\",\"ha\":{\"key\":\"k%d\"},\"commands\":[]}",
+        char t[220];
+        snprintf(t, sizeof(t), "{\"id\":\"%d\",\"name\":\"D%d\",\"type\":\"HomeAssistant\",\"group\":\"light\",\"ha\":{\"key\":\"k%d\"},\"commands\":[]}",
                  100 + i, i, i);
         cJSON_AddItemToArray(cJSON_GetObjectItem(imp, "devices"), J(t));
     }
@@ -711,53 +718,57 @@ static void test_import_take(void) {
     cJSON_Delete(imp);
 
     /* second review of #423: an earlier device named like a later one's id (both orders) */
-    imp = J("{\"devices\":[{\"id\":\"21\",\"name\":\"22\",\"type\":\"HomeAssistant\",\"ha\":{\"key\":\"a\"},\"commands\":[]},"
-            "{\"id\":\"22\",\"name\":\"B\",\"type\":\"HomeAssistant\",\"ha\":{\"key\":\"b\"},\"commands\":[]}]}");
+    imp = J("{\"devices\":[{\"id\":\"21\",\"name\":\"22\",\"type\":\"HomeAssistant\",\"group\":\"light\",\"ha\":{\"key\":\"a\"},\"commands\":[]},"
+            "{\"id\":\"22\",\"name\":\"B\",\"type\":\"HomeAssistant\",\"group\":\"light\",\"ha\":{\"key\":\"b\"},\"commands\":[]}]}");
     CHECK(ha_import_merge(imp, stored, NULL, 0, &taken, err, sizeof(err)) == 400);
     cJSON_Delete(imp);
-    imp = J("{\"devices\":[{\"id\":\"21\",\"name\":\"A\",\"type\":\"HomeAssistant\",\"ha\":{\"key\":\"a\"},\"commands\":[]},"
-            "{\"id\":\"22\",\"name\":\"21\",\"type\":\"HomeAssistant\",\"ha\":{\"key\":\"b\"},\"commands\":[]}]}");
+    imp = J("{\"devices\":[{\"id\":\"21\",\"name\":\"A\",\"type\":\"HomeAssistant\",\"group\":\"light\",\"ha\":{\"key\":\"a\"},\"commands\":[]},"
+            "{\"id\":\"22\",\"name\":\"21\",\"type\":\"HomeAssistant\",\"group\":\"light\",\"ha\":{\"key\":\"b\"},\"commands\":[]}]}");
     CHECK(ha_import_merge(imp, stored, NULL, 0, &taken, err, sizeof(err)) == 400);
     cJSON_Delete(imp);
 
     /* third review of #423: one device's commands with one ha.key (the first catalog would keep
      * one of them) are refused, naming the device; a keyless command does not count */
-    imp = J("{\"devices\":[{\"id\":\"21\",\"name\":\"Lights\",\"type\":\"HomeAssistant\",\"ha\":{\"key\":\"ka\"},"
-            "\"commands\":[{\"name\":\"PowerOn\",\"ha\":{\"key\":\"on\"}},{\"name\":\"Loose\"},{\"name\":\"Off\",\"ha\":{\"key\":\"off\"}},"
-            "{\"name\":\"Light On\",\"ha\":{\"key\":\"on\"}}]}]}");
+    imp = J("{\"devices\":[{\"id\":\"21\",\"name\":\"Lights\",\"type\":\"HomeAssistant\",\"group\":\"light\",\"ha\":{\"key\":\"ka\"},"
+            "\"commands\":[{\"name\":\"PowerOn\",\"label\":\"On\",\"kind\":\"button\",\"ha\":{\"key\":\"on\"}},"
+            "{\"name\":\"Loose\"},"
+            "{\"name\":\"Off\",\"label\":\"Off\",\"kind\":\"button\",\"ha\":{\"key\":\"off\"}},"
+            "{\"name\":\"Light On\",\"label\":\"Light On\",\"kind\":\"button\",\"ha\":{\"key\":\"on\"}}]}]}");
     err[0] = '\0';
     CHECK(ha_import_merge(imp, stored, NULL, 0, &taken, err, sizeof(err)) == 400);
     CHECK(strstr(err, "21") != NULL && strstr(err, "Lights") != NULL && strstr(err, "\"on\" twice") != NULL);
     cJSON_Delete(imp);
-    imp = J("{\"devices\":[{\"id\":\"21\",\"name\":\"Lights\",\"type\":\"HomeAssistant\",\"ha\":{\"key\":\"ka\"},"
-            "\"commands\":[{\"name\":\"PowerOn\",\"ha\":{\"key\":\"on\"}},{\"name\":\"Loose\"},{\"name\":\"Other\"}]},"
-            "{\"id\":\"22\",\"name\":\"Fan\",\"type\":\"HomeAssistant\",\"ha\":{\"key\":\"kb\"},"
-            "\"commands\":[{\"name\":\"On\",\"ha\":{\"key\":\"on\"}}]}]}");
+    imp = J("{\"devices\":[{\"id\":\"21\",\"name\":\"Lights\",\"type\":\"HomeAssistant\",\"group\":\"light\",\"ha\":{\"key\":\"ka\"},"
+            "\"commands\":[{\"name\":\"PowerOn\",\"label\":\"On\",\"kind\":\"button\",\"ha\":{\"key\":\"on\"}},{\"name\":\"Loose\"},{\"name\":\"Other\"}]},"
+            "{\"id\":\"22\",\"name\":\"Fan\",\"type\":\"HomeAssistant\",\"group\":\"fan\",\"ha\":{\"key\":\"kb\"},"
+            "\"commands\":[{\"name\":\"On\",\"label\":\"On\",\"kind\":\"button\",\"ha\":{\"key\":\"on\"}}]}]}");
     CHECK(ha_import_merge(imp, stored, NULL, 0, &taken, err, sizeof(err)) == 0); /* one key on two devices: fine */
     cJSON_Delete(imp);
 
     /* fourth review of #423: keys compare with case (On and on are taken); command names compare
      * without case, and both device and keyed command names must pass text_ok (1..63 bytes without
      * <, > or control characters); keyless commands are dropped and do not refuse the file */
-    imp = J("{\"devices\":[{\"id\":\"21\",\"name\":\"Lights\",\"type\":\"HomeAssistant\",\"ha\":{\"key\":\"ka\"},"
-            "\"commands\":[{\"name\":\"Upper\",\"ha\":{\"key\":\"On\"}},{\"name\":\"Lower\",\"ha\":{\"key\":\"on\"}},"
+    imp = J("{\"devices\":[{\"id\":\"21\",\"name\":\"Lights\",\"type\":\"HomeAssistant\",\"group\":\"light\",\"ha\":{\"key\":\"ka\"},"
+            "\"commands\":[{\"name\":\"Upper\",\"label\":\"Up\",\"kind\":\"button\",\"ha\":{\"key\":\"On\"}},"
+            "{\"name\":\"Lower\",\"label\":\"Low\",\"kind\":\"button\",\"ha\":{\"key\":\"on\"}},"
             "{\"name\":\"<b>Loose</b>\"},{\"name\":\"upper\"}]}]}");
     CHECK(ha_import_merge(imp, stored, NULL, 0, &taken, err, sizeof(err)) == 0);
     cJSON_Delete(imp);
-    imp = J("{\"devices\":[{\"id\":\"21\",\"name\":\"Lights\",\"type\":\"HomeAssistant\",\"ha\":{\"key\":\"ka\"},"
-            "\"commands\":[{\"name\":\"Power\",\"ha\":{\"key\":\"on\"}},{\"name\":\"power\",\"ha\":{\"key\":\"off\"}}]}]}");
+    imp = J("{\"devices\":[{\"id\":\"21\",\"name\":\"Lights\",\"type\":\"HomeAssistant\",\"group\":\"light\",\"ha\":{\"key\":\"ka\"},"
+            "\"commands\":[{\"name\":\"Power\",\"label\":\"Power\",\"kind\":\"button\",\"ha\":{\"key\":\"on\"}},"
+            "{\"name\":\"power\",\"label\":\"Power 2\",\"kind\":\"button\",\"ha\":{\"key\":\"off\"}}]}]}");
     err[0] = '\0';
     CHECK(ha_import_merge(imp, stored, NULL, 0, &taken, err, sizeof(err)) == 400);
     CHECK(strstr(err, "21") != NULL && strstr(err, "Lights") != NULL && strstr(err, "power") != NULL);
     cJSON_Delete(imp);
-    imp = J("{\"devices\":[{\"id\":\"21\",\"name\":\"<b>Lights</b>\",\"type\":\"HomeAssistant\",\"ha\":{\"key\":\"ka\"},"
-            "\"commands\":[{\"name\":\"On\",\"ha\":{\"key\":\"on\"}}]}]}");
+    imp = J("{\"devices\":[{\"id\":\"21\",\"name\":\"<b>Lights</b>\",\"type\":\"HomeAssistant\",\"group\":\"light\",\"ha\":{\"key\":\"ka\"},"
+            "\"commands\":[{\"name\":\"On\",\"label\":\"On\",\"kind\":\"button\",\"ha\":{\"key\":\"on\"}}]}]}");
     err[0] = '\0';
     CHECK(ha_import_merge(imp, stored, NULL, 0, &taken, err, sizeof(err)) == 400);
     CHECK(strstr(err, "21") != NULL);
     cJSON_Delete(imp);
-    imp = J("{\"devices\":[{\"id\":\"21\",\"name\":\"Lights\\t1\",\"type\":\"HomeAssistant\",\"ha\":{\"key\":\"ka\"},"
-            "\"commands\":[{\"name\":\"On\",\"ha\":{\"key\":\"on\"}}]}]}");
+    imp = J("{\"devices\":[{\"id\":\"21\",\"name\":\"Lights\\t1\",\"type\":\"HomeAssistant\",\"group\":\"light\",\"ha\":{\"key\":\"ka\"},"
+            "\"commands\":[{\"name\":\"On\",\"label\":\"On\",\"kind\":\"button\",\"ha\":{\"key\":\"on\"}}]}]}");
     err[0] = '\0';
     CHECK(ha_import_merge(imp, stored, NULL, 0, &taken, err, sizeof(err)) == 400);
     CHECK(strstr(err, "21") != NULL);
@@ -766,32 +777,32 @@ static void test_import_take(void) {
         char long_name[HA_TEXT_MAX + 2];
         memset(long_name, 'a', HA_TEXT_MAX + 1);
         long_name[HA_TEXT_MAX + 1] = '\0';
-        char buf[256];
+        char buf[320];
         snprintf(buf, sizeof(buf),
-                 "{\"devices\":[{\"id\":\"21\",\"name\":\"%s\",\"type\":\"HomeAssistant\",\"ha\":{\"key\":\"ka\"},"
-                 "\"commands\":[{\"name\":\"On\",\"ha\":{\"key\":\"on\"}}]}]}", long_name);
+                 "{\"devices\":[{\"id\":\"21\",\"name\":\"%s\",\"type\":\"HomeAssistant\",\"group\":\"light\",\"ha\":{\"key\":\"ka\"},"
+                 "\"commands\":[{\"name\":\"On\",\"label\":\"On\",\"kind\":\"button\",\"ha\":{\"key\":\"on\"}}]}]}", long_name);
         imp = J(buf);
         err[0] = '\0';
         CHECK(ha_import_merge(imp, stored, NULL, 0, &taken, err, sizeof(err)) == 400);
         CHECK(strstr(err, "21") != NULL);
         cJSON_Delete(imp);
         snprintf(buf, sizeof(buf),
-                 "{\"devices\":[{\"id\":\"21\",\"name\":\"Lights\",\"type\":\"HomeAssistant\",\"ha\":{\"key\":\"ka\"},"
-                 "\"commands\":[{\"name\":\"%s\",\"ha\":{\"key\":\"on\"}}]}]}", long_name);
+                 "{\"devices\":[{\"id\":\"21\",\"name\":\"Lights\",\"type\":\"HomeAssistant\",\"group\":\"light\",\"ha\":{\"key\":\"ka\"},"
+                 "\"commands\":[{\"name\":\"%s\",\"label\":\"On\",\"kind\":\"button\",\"ha\":{\"key\":\"on\"}}]}]}", long_name);
         imp = J(buf);
         err[0] = '\0';
         CHECK(ha_import_merge(imp, stored, NULL, 0, &taken, err, sizeof(err)) == 400);
         CHECK(strstr(err, "21") != NULL && strstr(err, "Lights") != NULL);
         cJSON_Delete(imp);
     }
-    imp = J("{\"devices\":[{\"id\":\"21\",\"name\":\"Lights\",\"type\":\"HomeAssistant\",\"ha\":{\"key\":\"ka\"},"
-            "\"commands\":[{\"name\":\"<b>On</b>\",\"ha\":{\"key\":\"on\"}}]}]}");
+    imp = J("{\"devices\":[{\"id\":\"21\",\"name\":\"Lights\",\"type\":\"HomeAssistant\",\"group\":\"light\",\"ha\":{\"key\":\"ka\"},"
+            "\"commands\":[{\"name\":\"<b>On</b>\",\"label\":\"On\",\"kind\":\"button\",\"ha\":{\"key\":\"on\"}}]}]}");
     err[0] = '\0';
     CHECK(ha_import_merge(imp, stored, NULL, 0, &taken, err, sizeof(err)) == 400);
     CHECK(strstr(err, "21") != NULL && strstr(err, "Lights") != NULL);
     cJSON_Delete(imp);
-    imp = J("{\"devices\":[{\"id\":\"21\",\"name\":\"Lights\",\"type\":\"HomeAssistant\",\"ha\":{\"key\":\"ka\"},"
-            "\"commands\":[{\"name\":\"\",\"ha\":{\"key\":\"on\"}}]}]}");
+    imp = J("{\"devices\":[{\"id\":\"21\",\"name\":\"Lights\",\"type\":\"HomeAssistant\",\"group\":\"light\",\"ha\":{\"key\":\"ka\"},"
+            "\"commands\":[{\"name\":\"\",\"label\":\"On\",\"kind\":\"button\",\"ha\":{\"key\":\"on\"}}]}]}");
     err[0] = '\0';
     CHECK(ha_import_merge(imp, stored, NULL, 0, &taken, err, sizeof(err)) == 400);
     CHECK(strstr(err, "21") != NULL && strstr(err, "Lights") != NULL);
@@ -799,8 +810,8 @@ static void test_import_take(void) {
 
     /* fifth review of #423 (finding 3): a keyless command BEFORE a keyed one of the same name
      * does not refuse the file (dropped; kills the mutant that compares earlier keyless names) */
-    imp = J("{\"devices\":[{\"id\":\"21\",\"name\":\"Lights\",\"type\":\"HomeAssistant\",\"ha\":{\"key\":\"ka\"},"
-            "\"commands\":[{\"name\":\"power\"},{\"name\":\"Power\",\"ha\":{\"key\":\"on\"}}]}]}");
+    imp = J("{\"devices\":[{\"id\":\"21\",\"name\":\"Lights\",\"type\":\"HomeAssistant\",\"group\":\"light\",\"ha\":{\"key\":\"ka\"},"
+            "\"commands\":[{\"name\":\"power\"},{\"name\":\"Power\",\"label\":\"Power\",\"kind\":\"button\",\"ha\":{\"key\":\"on\"}}]}]}");
     CHECK(ha_import_merge(imp, stored, NULL, 0, &taken, err, sizeof(err)) == 0);
     CHECK(cJSON_GetArraySize(cJSON_GetObjectItem(ha_find_device(imp, "21"), "commands")) == 1);
     cJSON_Delete(imp);
@@ -808,12 +819,12 @@ static void test_import_take(void) {
     /* fifth review of #423 (finding 2): missing or non-string device or keyed command names are refused */
     {
         const char *bad_names[] = {
-            "{\"devices\":[{\"id\":\"21\",\"type\":\"HomeAssistant\",\"ha\":{\"key\":\"ka\"},\"commands\":[]}]}",
-            "{\"devices\":[{\"id\":\"21\",\"name\":5,\"type\":\"HomeAssistant\",\"ha\":{\"key\":\"ka\"},\"commands\":[]}]}",
-            "{\"devices\":[{\"id\":\"21\",\"name\":\"Lights\",\"type\":\"HomeAssistant\",\"ha\":{\"key\":\"ka\"},"
-            "\"commands\":[{\"ha\":{\"key\":\"on\"}}]}]}",
-            "{\"devices\":[{\"id\":\"21\",\"name\":\"Lights\",\"type\":\"HomeAssistant\",\"ha\":{\"key\":\"ka\"},"
-            "\"commands\":[{\"name\":5,\"ha\":{\"key\":\"on\"}}]}]}",
+            "{\"devices\":[{\"id\":\"21\",\"type\":\"HomeAssistant\",\"group\":\"light\",\"ha\":{\"key\":\"ka\"},\"commands\":[]}]}",
+            "{\"devices\":[{\"id\":\"21\",\"name\":5,\"type\":\"HomeAssistant\",\"group\":\"light\",\"ha\":{\"key\":\"ka\"},\"commands\":[]}]}",
+            "{\"devices\":[{\"id\":\"21\",\"name\":\"Lights\",\"type\":\"HomeAssistant\",\"group\":\"light\",\"ha\":{\"key\":\"ka\"},"
+            "\"commands\":[{\"label\":\"On\",\"kind\":\"button\",\"ha\":{\"key\":\"on\"}}]}]}",
+            "{\"devices\":[{\"id\":\"21\",\"name\":\"Lights\",\"type\":\"HomeAssistant\",\"group\":\"light\",\"ha\":{\"key\":\"ka\"},"
+            "\"commands\":[{\"name\":5,\"label\":\"On\",\"kind\":\"button\",\"ha\":{\"key\":\"on\"}}]}]}",
             NULL
         };
         for (int i = 0; bad_names[i]; i++) {
@@ -825,10 +836,13 @@ static void test_import_take(void) {
         }
     }
 
-    /* fifth review of #423 (finding 1): catalog field rules on taken devices and keyed commands */
-    imp = J("{\"devices\":[{\"id\":\"21\",\"name\":\"TV\",\"type\":\"homeassistant\",\"source\":\"ha\","
-            "\"group\":\"media_player\",\"area\":\"Living\",\"stateSource\":\"ha\","
+    /* fifth & sixth review of #423: catalog field rules, normalisation (including missing source
+     * and area), and power sequences on taken devices and keyed commands */
+    imp = J("{\"devices\":[{\"id\":\"21\",\"name\":\"TV\",\"type\":\"homeassistant\","
+            "\"group\":\"media_player\",\"stateSource\":\"ha\","
             "\"ha\":{\"key\":\"tv\",\"exported\":true,\"junk\":1},"
+            "\"powerOnSequence\":[{\"type\":\"Delay\",\"delayMs\":200},{\"type\":\"Command\",\"deviceId\":\"21\",\"command\":\"Power\"}],"
+            "\"powerOffSequence\":[{\"type\":\"Command\",\"command\":\"Power\"}],"
             "\"commands\":[{\"name\":\"Input\",\"label\":\"Source\",\"transport\":\"ha\",\"kind\":\"select\","
             "\"options\":[\"HDMI 1\",\"HDMI 2\"],\"class\":\"input\",\"stateField\":\"input\","
             "\"ha\":{\"key\":\"src\",\"exported\":true,\"junk\":2}},"
@@ -837,55 +851,73 @@ static void test_import_take(void) {
     CHECK(ha_import_merge(imp, stored, NULL, 0, &taken, err, sizeof(err)) == 0);
     {
         cJSON *d = ha_find_device(imp, "21");
-        CHECK(d && strcmp(cJSON_GetObjectItem(d, "type")->valuestring, "HomeAssistant") == 0);
-        CHECK(strcmp(cJSON_GetObjectItem(d, "source")->valuestring, "ha") == 0);
-        CHECK(cJSON_GetObjectItem(cJSON_GetObjectItem(d, "ha"), "junk") == NULL);
-        cJSON *c0 = cJSON_GetArrayItem(cJSON_GetObjectItem(d, "commands"), 0);
-        cJSON *c1 = cJSON_GetArrayItem(cJSON_GetObjectItem(d, "commands"), 1);
+        const char *dt = d ? cJSON_GetStringValue(cJSON_GetObjectItem(d, "type")) : NULL;
+        const char *ds = d ? cJSON_GetStringValue(cJSON_GetObjectItem(d, "source")) : NULL;
+        CHECK(dt && strcmp(dt, "HomeAssistant") == 0);
+        CHECK(ds && strcmp(ds, "ha") == 0); /* source absent in file: set to "ha" */
+        CHECK(d && cJSON_IsNull(cJSON_GetObjectItem(d, "area"))); /* area absent in file: defaults to null */
+        CHECK(d && cJSON_GetObjectItem(cJSON_GetObjectItem(d, "ha"), "junk") == NULL);
+        cJSON *c0 = d ? cJSON_GetArrayItem(cJSON_GetObjectItem(d, "commands"), 0) : NULL;
+        cJSON *c1 = d ? cJSON_GetArrayItem(cJSON_GetObjectItem(d, "commands"), 1) : NULL;
+        const char *c1t = c1 ? cJSON_GetStringValue(cJSON_GetObjectItem(c1, "transport")) : NULL;
         CHECK(c0 && cJSON_GetObjectItem(cJSON_GetObjectItem(c0, "ha"), "junk") == NULL);
-        CHECK(c1 && strcmp(cJSON_GetObjectItem(c1, "transport")->valuestring, "ha") == 0);
-        CHECK(cJSON_GetObjectItem(c1, "options") == NULL);
+        CHECK(c1t && strcmp(c1t, "ha") == 0);
+        CHECK(c1 && cJSON_GetObjectItem(c1, "options") == NULL);
     }
     cJSON_Delete(imp);
-    /* area: null is valid */
-    imp = J("{\"devices\":[{\"id\":\"21\",\"name\":\"TV\",\"type\":\"HomeAssistant\",\"area\":null,"
+    /* area: null and valid area string are both accepted */
+    imp = J("{\"devices\":[{\"id\":\"21\",\"name\":\"TV\",\"type\":\"HomeAssistant\",\"group\":\"media_player\",\"area\":null,"
             "\"ha\":{\"key\":\"tv\"},\"commands\":[]}]}");
     CHECK(ha_import_merge(imp, stored, NULL, 0, &taken, err, sizeof(err)) == 0);
     cJSON_Delete(imp);
-    /* invalid device and command catalog fields are each refused, naming device 21 */
+    /* invalid or missing required catalog fields and bad power sequences are refused, naming 21 */
     {
         const char *bad_fields[] = {
-            "{\"devices\":[{\"id\":\"21\",\"name\":\"TV\",\"type\":\"HomeAssistant\",\"ha\":{\"key\":\"\"},\"commands\":[]}]}",
-            "{\"devices\":[{\"id\":\"21\",\"name\":\"TV\",\"type\":\"HomeAssistant\",\"ha\":{\"key\":\"bad!key\"},\"commands\":[]}]}",
-            "{\"devices\":[{\"id\":\"21\",\"name\":\"TV\",\"type\":\"HomeAssistant\",\"source\":\"elsewhere\",\"ha\":{\"key\":\"tv\"},\"commands\":[]}]}",
+            "{\"devices\":[{\"id\":\"21\",\"name\":\"TV\",\"type\":\"HomeAssistant\",\"group\":\"media_player\",\"ha\":{\"key\":\"\"},\"commands\":[]}]}",
+            "{\"devices\":[{\"id\":\"21\",\"name\":\"TV\",\"type\":\"HomeAssistant\",\"group\":\"media_player\",\"ha\":{\"key\":\"bad!key\"},\"commands\":[]}]}",
+            "{\"devices\":[{\"id\":\"21\",\"name\":\"TV\",\"type\":\"HomeAssistant\",\"source\":\"elsewhere\",\"group\":\"media_player\",\"ha\":{\"key\":\"tv\"},\"commands\":[]}]}",
+            "{\"devices\":[{\"id\":\"21\",\"name\":\"TV\",\"type\":\"HomeAssistant\",\"ha\":{\"key\":\"tv\"},\"commands\":[]}]}", /* missing group */
             "{\"devices\":[{\"id\":\"21\",\"name\":\"TV\",\"type\":\"HomeAssistant\",\"group\":\"not a group!\",\"ha\":{\"key\":\"tv\"},\"commands\":[]}]}",
-            "{\"devices\":[{\"id\":\"21\",\"name\":\"TV\",\"type\":\"HomeAssistant\",\"area\":\"<b>Living</b>\",\"ha\":{\"key\":\"tv\"},\"commands\":[]}]}",
-            "{\"devices\":[{\"id\":\"21\",\"name\":\"TV\",\"type\":\"HomeAssistant\",\"area\":123,\"ha\":{\"key\":\"tv\"},\"commands\":[]}]}",
-            "{\"devices\":[{\"id\":\"21\",\"name\":\"TV\",\"type\":\"HomeAssistant\",\"stateSource\":\"nonsense\",\"ha\":{\"key\":\"tv\"},\"commands\":[]}]}",
-            "{\"devices\":[{\"id\":\"21\",\"name\":\"TV\",\"type\":\"HomeAssistant\",\"ha\":{\"key\":\"tv\"},"
-            "\"commands\":[{\"name\":\"On\",\"ha\":{\"key\":\"bad!\"}}]}]}",
-            "{\"devices\":[{\"id\":\"21\",\"name\":\"TV\",\"type\":\"HomeAssistant\",\"ha\":{\"key\":\"tv\"},"
-            "\"commands\":[{\"name\":\"On\",\"label\":\"<i>L</i>\",\"ha\":{\"key\":\"on\"}}]}]}",
-            "{\"devices\":[{\"id\":\"21\",\"name\":\"TV\",\"type\":\"HomeAssistant\",\"ha\":{\"key\":\"tv\"},"
-            "\"commands\":[{\"name\":\"On\",\"transport\":\"ir\",\"ha\":{\"key\":\"on\"}}]}]}",
-            "{\"devices\":[{\"id\":\"21\",\"name\":\"TV\",\"type\":\"HomeAssistant\",\"ha\":{\"key\":\"tv\"},"
-            "\"commands\":[{\"name\":\"On\",\"kind\":\"zzz\",\"ha\":{\"key\":\"on\"}}]}]}",
-            "{\"devices\":[{\"id\":\"21\",\"name\":\"TV\",\"type\":\"HomeAssistant\",\"ha\":{\"key\":\"tv\"},"
-            "\"commands\":[{\"name\":\"Sel\",\"kind\":\"select\",\"ha\":{\"key\":\"sel\"}}]}]}",
-            "{\"devices\":[{\"id\":\"21\",\"name\":\"TV\",\"type\":\"HomeAssistant\",\"ha\":{\"key\":\"tv\"},"
-            "\"commands\":[{\"name\":\"Sel\",\"kind\":\"select\",\"options\":[],\"ha\":{\"key\":\"sel\"}}]}]}",
-            "{\"devices\":[{\"id\":\"21\",\"name\":\"TV\",\"type\":\"HomeAssistant\",\"ha\":{\"key\":\"tv\"},"
-            "\"commands\":[{\"name\":\"Sel\",\"kind\":\"select\",\"options\":[\"<o>\"],\"ha\":{\"key\":\"sel\"}}]}]}",
-            "{\"devices\":[{\"id\":\"21\",\"name\":\"TV\",\"type\":\"HomeAssistant\",\"ha\":{\"key\":\"tv\"},"
-            "\"commands\":[{\"name\":\"Sel\",\"kind\":\"select\",\"options\":[\"A\",\"A\"],\"ha\":{\"key\":\"sel\"}}]}]}",
-            "{\"devices\":[{\"id\":\"21\",\"name\":\"TV\",\"type\":\"HomeAssistant\",\"ha\":{\"key\":\"tv\"},"
-            "\"commands\":[{\"name\":\"Btn\",\"kind\":\"button\",\"options\":[\"A\"],\"ha\":{\"key\":\"btn\"}}]}]}",
-            "{\"devices\":[{\"id\":\"21\",\"name\":\"TV\",\"type\":\"HomeAssistant\",\"ha\":{\"key\":\"tv\"},"
-            "\"commands\":[{\"name\":\"Btn\",\"options\":[\"A\"],\"ha\":{\"key\":\"btn\"}}]}]}",
-            "{\"devices\":[{\"id\":\"21\",\"name\":\"TV\",\"type\":\"HomeAssistant\",\"ha\":{\"key\":\"tv\"},"
-            "\"commands\":[{\"name\":\"On\",\"class\":\"bogus\",\"ha\":{\"key\":\"on\"}}]}]}",
-            "{\"devices\":[{\"id\":\"21\",\"name\":\"TV\",\"type\":\"HomeAssistant\",\"ha\":{\"key\":\"tv\"},"
-            "\"commands\":[{\"name\":\"On\",\"stateField\":\"nope\",\"ha\":{\"key\":\"on\"}}]}]}",
+            "{\"devices\":[{\"id\":\"21\",\"name\":\"TV\",\"type\":\"HomeAssistant\",\"group\":\"media_player\",\"area\":\"<b>Living</b>\",\"ha\":{\"key\":\"tv\"},\"commands\":[]}]}",
+            "{\"devices\":[{\"id\":\"21\",\"name\":\"TV\",\"type\":\"HomeAssistant\",\"group\":\"media_player\",\"area\":123,\"ha\":{\"key\":\"tv\"},\"commands\":[]}]}",
+            "{\"devices\":[{\"id\":\"21\",\"name\":\"TV\",\"type\":\"HomeAssistant\",\"group\":\"media_player\",\"stateSource\":\"nonsense\",\"ha\":{\"key\":\"tv\"},\"commands\":[]}]}",
+            "{\"devices\":[{\"id\":\"21\",\"name\":\"TV\",\"type\":\"HomeAssistant\",\"group\":\"media_player\",\"ha\":{\"key\":\"tv\"},"
+            "\"commands\":[{\"name\":\"On\",\"label\":\"On\",\"kind\":\"button\",\"ha\":{\"key\":\"bad!\"}}]}]}",
+            "{\"devices\":[{\"id\":\"21\",\"name\":\"TV\",\"type\":\"HomeAssistant\",\"group\":\"media_player\",\"ha\":{\"key\":\"tv\"},"
+            "\"commands\":[{\"name\":\"On\",\"kind\":\"button\",\"ha\":{\"key\":\"on\"}}]}]}", /* missing label */
+            "{\"devices\":[{\"id\":\"21\",\"name\":\"TV\",\"type\":\"HomeAssistant\",\"group\":\"media_player\",\"ha\":{\"key\":\"tv\"},"
+            "\"commands\":[{\"name\":\"On\",\"label\":\"<i>L</i>\",\"kind\":\"button\",\"ha\":{\"key\":\"on\"}}]}]}",
+            "{\"devices\":[{\"id\":\"21\",\"name\":\"TV\",\"type\":\"HomeAssistant\",\"group\":\"media_player\",\"ha\":{\"key\":\"tv\"},"
+            "\"commands\":[{\"name\":\"On\",\"label\":\"On\",\"transport\":\"ir\",\"kind\":\"button\",\"ha\":{\"key\":\"on\"}}]}]}",
+            "{\"devices\":[{\"id\":\"21\",\"name\":\"TV\",\"type\":\"HomeAssistant\",\"group\":\"media_player\",\"ha\":{\"key\":\"tv\"},"
+            "\"commands\":[{\"name\":\"On\",\"label\":\"On\",\"ha\":{\"key\":\"on\"}}]}]}", /* missing kind */
+            "{\"devices\":[{\"id\":\"21\",\"name\":\"TV\",\"type\":\"HomeAssistant\",\"group\":\"media_player\",\"ha\":{\"key\":\"tv\"},"
+            "\"commands\":[{\"name\":\"On\",\"label\":\"On\",\"kind\":\"zzz\",\"ha\":{\"key\":\"on\"}}]}]}",
+            "{\"devices\":[{\"id\":\"21\",\"name\":\"TV\",\"type\":\"HomeAssistant\",\"group\":\"media_player\",\"ha\":{\"key\":\"tv\"},"
+            "\"commands\":[{\"name\":\"Sel\",\"label\":\"Sel\",\"kind\":\"select\",\"ha\":{\"key\":\"sel\"}}]}]}",
+            "{\"devices\":[{\"id\":\"21\",\"name\":\"TV\",\"type\":\"HomeAssistant\",\"group\":\"media_player\",\"ha\":{\"key\":\"tv\"},"
+            "\"commands\":[{\"name\":\"Sel\",\"label\":\"Sel\",\"kind\":\"select\",\"options\":[],\"ha\":{\"key\":\"sel\"}}]}]}",
+            "{\"devices\":[{\"id\":\"21\",\"name\":\"TV\",\"type\":\"HomeAssistant\",\"group\":\"media_player\",\"ha\":{\"key\":\"tv\"},"
+            "\"commands\":[{\"name\":\"Sel\",\"label\":\"Sel\",\"kind\":\"select\",\"options\":[\"<o>\"],\"ha\":{\"key\":\"sel\"}}]}]}",
+            "{\"devices\":[{\"id\":\"21\",\"name\":\"TV\",\"type\":\"HomeAssistant\",\"group\":\"media_player\",\"ha\":{\"key\":\"tv\"},"
+            "\"commands\":[{\"name\":\"Sel\",\"label\":\"Sel\",\"kind\":\"select\",\"options\":[\"A\",\"A\"],\"ha\":{\"key\":\"sel\"}}]}]}",
+            "{\"devices\":[{\"id\":\"21\",\"name\":\"TV\",\"type\":\"HomeAssistant\",\"group\":\"media_player\",\"ha\":{\"key\":\"tv\"},"
+            "\"commands\":[{\"name\":\"Btn\",\"label\":\"Btn\",\"kind\":\"button\",\"options\":[\"A\"],\"ha\":{\"key\":\"btn\"}}]}]}",
+            "{\"devices\":[{\"id\":\"21\",\"name\":\"TV\",\"type\":\"HomeAssistant\",\"group\":\"media_player\",\"ha\":{\"key\":\"tv\"},"
+            "\"commands\":[{\"name\":\"On\",\"label\":\"On\",\"kind\":\"button\",\"class\":\"bogus\",\"ha\":{\"key\":\"on\"}}]}]}",
+            "{\"devices\":[{\"id\":\"21\",\"name\":\"TV\",\"type\":\"HomeAssistant\",\"group\":\"media_player\",\"ha\":{\"key\":\"tv\"},"
+            "\"commands\":[{\"name\":\"On\",\"label\":\"On\",\"kind\":\"button\",\"stateField\":\"nope\",\"ha\":{\"key\":\"on\"}}]}]}",
+            "{\"devices\":[{\"id\":\"21\",\"name\":\"TV\",\"type\":\"HomeAssistant\",\"group\":\"media_player\",\"ha\":{\"key\":\"tv\"},"
+            "\"powerOnSequence\":[{\"type\":\"Command\",\"deviceId\":\"1\",\"command\":\"On\"}],"
+            "\"commands\":[{\"name\":\"On\",\"label\":\"On\",\"kind\":\"button\",\"ha\":{\"key\":\"on\"}}]}]}",
+            "{\"devices\":[{\"id\":\"21\",\"name\":\"TV\",\"type\":\"HomeAssistant\",\"group\":\"media_player\",\"ha\":{\"key\":\"tv\"},"
+            "\"powerOffSequence\":[{\"type\":\"Command\",\"command\":\"NoSuch\"}],"
+            "\"commands\":[{\"name\":\"On\",\"label\":\"On\",\"kind\":\"button\",\"ha\":{\"key\":\"on\"}}]}]}",
+            "{\"devices\":[{\"id\":\"21\",\"name\":\"TV\",\"type\":\"HomeAssistant\",\"group\":\"media_player\",\"ha\":{\"key\":\"tv\"},"
+            "\"powerOnSequence\":[{\"type\":\"Command\",\"command\":\"Loose\"}],"
+            "\"commands\":[{\"name\":\"Loose\"},{\"name\":\"On\",\"label\":\"On\",\"kind\":\"button\",\"ha\":{\"key\":\"on\"}}]}]}",
+            "{\"devices\":[{\"id\":\"21\",\"name\":\"TV\",\"type\":\"HomeAssistant\",\"group\":\"media_player\",\"ha\":{\"key\":\"tv\"},"
+            "\"powerOnSequence\":\"bad\",\"commands\":[]}]}",
             NULL
         };
         for (int i = 0; bad_fields[i]; i++) {
@@ -899,9 +931,9 @@ static void test_import_take(void) {
 
     /* ids that are not numbers are taken too (taken_max stays 0); a command without ha.key is
      * dropped, one with it is kept out of the export */
-    imp = J("{\"devices\":[{\"id\":\"ha_a\",\"name\":\"A\",\"type\":\"HomeAssistant\",\"ha\":{\"key\":\"a\"},"
-            "\"commands\":[{\"name\":\"On\",\"ha\":{\"key\":\"on\"}},{\"name\":\"Loose\"}]},"
-            "{\"id\":\"ha_b\",\"name\":\"B\",\"type\":\"HomeAssistant\",\"ha\":{\"key\":\"b\"},\"commands\":[]}]}");
+    imp = J("{\"devices\":[{\"id\":\"ha_a\",\"name\":\"A\",\"type\":\"HomeAssistant\",\"group\":\"light\",\"ha\":{\"key\":\"a\"},"
+            "\"commands\":[{\"name\":\"On\",\"label\":\"On\",\"kind\":\"button\",\"ha\":{\"key\":\"on\"}},{\"name\":\"Loose\"}]},"
+            "{\"id\":\"ha_b\",\"name\":\"B\",\"type\":\"HomeAssistant\",\"group\":\"light\",\"ha\":{\"key\":\"b\"},\"commands\":[]}]}");
     taken = -1;
     CHECK(ha_import_merge(imp, stored, NULL, 0, &taken, err, sizeof(err)) == 0);
     CHECK(taken == 0);

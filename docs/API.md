@@ -4262,10 +4262,14 @@ it. Only its name still matters to a catalog, through `clashes` (12.2). In
   `ha.key` as `HomeAssistant` devices, with their ids, every device and command with
   `"exported": false`, stored after every other device; their commands without `ha.key` are
   dropped (no catalog could find them). The rules of 12.2 apply to them as to a catalog (at most
-  64, valid names and ids distinct from the other devices, one device's commands with distinct
-  `ha.key` and distinct valid names: a file that breaks one is refused with `400`, naming the
-  device or the count for the limit of 64, and nothing is changed), and `haNextId` is raised above
-  their ids. Until a
+  64, required `group`, valid `source`, `area` and `stateSource`, names and ids distinct from the
+  other devices, `powerOnSequence` and `powerOffSequence` naming only the device's own keyed
+  commands, and each keyed command with distinct valid `ha.key`, distinct valid `name`, required
+  `label` and `kind`, valid `transport`, `options`, `class` and `stateField`, without the 1–24
+  command cap: a file that breaks one is refused with `400`, naming the device or the count for
+  the limit of 64, and nothing is changed); `type`, `source`, `transport` and `ha` are normalised
+  (`"HomeAssistant"`, `"ha"`, `"ha"`, `{"key", "exported": false}`), `area` defaults to `null`,
+  `options: null` is dropped, and `haNextId` is raised above their ids. Until a
   catalog comes, sending one of their commands answers `409` "not exported by Home Assistant",
   and no save removes them, referred to or not (`ha_bridge.json` keeps `"haImportPending": true`
   until that catalog or a forget). The first catalog finds them by `key`: an entry whose key matches one gets that device back,

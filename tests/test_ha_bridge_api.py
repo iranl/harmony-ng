@@ -314,9 +314,9 @@ def import_odd_ids():
         others = [d for d in devices_file(hub) if d.get("type") != "HomeAssistant"]
         # third review of #423: a taken device whose commands repeat an ha.key is refused, by name
         before = devices_file(hub)
-        twice = [{"id": "21", "name": "Twice", "type": "HomeAssistant", "ha": {"key": "ka"},
-                  "commands": [{"id": "c_1", "name": "PowerOn", "ha": {"key": "on"}},
-                               {"id": "c_2", "name": "Light On", "ha": {"key": "on"}}]}]
+        twice = [{"id": "21", "name": "Twice", "type": "HomeAssistant", "group": "light", "ha": {"key": "ka"},
+                  "commands": [{"id": "c_1", "name": "PowerOn", "label": "On", "kind": "button", "ha": {"key": "on"}},
+                               {"id": "c_2", "name": "Light On", "label": "Light On", "kind": "button", "ha": {"key": "on"}}]}]
         st, r = call("POST", "/import", {"target": "devices", "payload": {"devices": others + twice}}, session)
         err = (r or {}).get("error", "") if isinstance(r, dict) else ""
         check(st == 400 and "21" in err and "on" in err, "import: a device with one ha.key on two commands is refused",
@@ -324,52 +324,66 @@ def import_odd_ids():
         check(devices_file(hub) == before and state_file(hub).get("haImportPending") is None,
               "... and nothing changes", str(state_file(hub)))
         # fourth review of #423: command names equal without case and invalid name text are refused
-        dup_name = [{"id": "21", "name": "Twice", "type": "HomeAssistant", "ha": {"key": "ka"},
-                     "commands": [{"id": "c_1", "name": "Power", "ha": {"key": "on"}},
-                                  {"id": "c_2", "name": "power", "ha": {"key": "off"}}]}]
+        dup_name = [{"id": "21", "name": "Twice", "type": "HomeAssistant", "group": "light", "ha": {"key": "ka"},
+                     "commands": [{"id": "c_1", "name": "Power", "label": "Power", "kind": "button", "ha": {"key": "on"}},
+                                  {"id": "c_2", "name": "power", "label": "Power 2", "kind": "button", "ha": {"key": "off"}}]}]
         st, r = call("POST", "/import", {"target": "devices", "payload": {"devices": others + dup_name}}, session)
         err = (r or {}).get("error", "") if isinstance(r, dict) else ""
         check(st == 400 and "21" in err and "power" in err.lower(),
               "import: a device with two commands sharing a name (case-insensitive) is refused", "%s %s" % (st, r))
         check(devices_file(hub) == before and state_file(hub).get("haImportPending") is None,
               "... and nothing changes (duplicate command name)", str(state_file(hub)))
-        bad_text = [{"id": "21", "name": "Twice", "type": "HomeAssistant", "ha": {"key": "ka"},
-                     "commands": [{"id": "c_1", "name": "<b>On</b>", "ha": {"key": "on"}}]}]
+        bad_text = [{"id": "21", "name": "Twice", "type": "HomeAssistant", "group": "light", "ha": {"key": "ka"},
+                     "commands": [{"id": "c_1", "name": "<b>On</b>", "label": "On", "kind": "button", "ha": {"key": "on"}}]}]
         st, r = call("POST", "/import", {"target": "devices", "payload": {"devices": others + bad_text}}, session)
         err = (r or {}).get("error", "") if isinstance(r, dict) else ""
         check(st == 400 and "21" in err, "import: a taken command with markup in its name is refused",
               "%s %s" % (st, r))
         check(devices_file(hub) == before and state_file(hub).get("haImportPending") is None,
               "... and nothing changes (invalid command name)", str(state_file(hub)))
-        # fifth review of #423: sanitize_ha_device() keeps missing/non-string names for import_take()
-        # to refuse, and invalid catalog fields on taken devices/commands are refused with 400
+        # fifth & sixth review of #423: sanitize_devices_json_for_import() keeps missing/non-string
+        # names for import_take() to refuse; required/invalid catalog fields and bad power sequences
+        # on taken devices/commands are refused with 400
         for label, bad_dev in (
             ("taken device without name",
-             {"id": "21", "type": "HomeAssistant", "ha": {"key": "ka"}, "commands": []}),
+             {"id": "21", "type": "HomeAssistant", "group": "light", "ha": {"key": "ka"}, "commands": []}),
             ("taken keyed command without name",
-             {"id": "21", "name": "Twice", "type": "HomeAssistant", "ha": {"key": "ka"},
-              "commands": [{"id": "c_1", "ha": {"key": "on"}}]}),
+             {"id": "21", "name": "Twice", "type": "HomeAssistant", "group": "light", "ha": {"key": "ka"},
+              "commands": [{"id": "c_1", "label": "On", "kind": "button", "ha": {"key": "on"}}]}),
             ("taken keyed command with numeric name",
-             {"id": "21", "name": "Twice", "type": "HomeAssistant", "ha": {"key": "ka"},
-              "commands": [{"id": "c_1", "name": 5, "ha": {"key": "on"}}]}),
+             {"id": "21", "name": "Twice", "type": "HomeAssistant", "group": "light", "ha": {"key": "ka"},
+              "commands": [{"id": "c_1", "name": 5, "label": "On", "kind": "button", "ha": {"key": "on"}}]}),
+            ("taken device without group",
+             {"id": "21", "name": "Twice", "type": "HomeAssistant", "ha": {"key": "ka"}, "commands": []}),
             ("taken device with markup in area",
-             {"id": "21", "name": "Twice", "type": "HomeAssistant", "area": "<b>Living</b>",
+             {"id": "21", "name": "Twice", "type": "HomeAssistant", "group": "light", "area": "<b>Living</b>",
               "ha": {"key": "ka"}, "commands": []}),
+            ("taken command without label",
+             {"id": "21", "name": "Twice", "type": "HomeAssistant", "group": "light", "ha": {"key": "ka"},
+              "commands": [{"id": "c_1", "name": "On", "kind": "button", "ha": {"key": "on"}}]}),
+            ("taken command without kind",
+             {"id": "21", "name": "Twice", "type": "HomeAssistant", "group": "light", "ha": {"key": "ka"},
+              "commands": [{"id": "c_1", "name": "On", "label": "On", "ha": {"key": "on"}}]}),
             ("taken command with invalid kind",
-             {"id": "21", "name": "Twice", "type": "HomeAssistant", "ha": {"key": "ka"},
-              "commands": [{"id": "c_1", "name": "On", "kind": "zzz", "ha": {"key": "on"}}]}),
+             {"id": "21", "name": "Twice", "type": "HomeAssistant", "group": "light", "ha": {"key": "ka"},
+              "commands": [{"id": "c_1", "name": "On", "label": "On", "kind": "zzz", "ha": {"key": "on"}}]}),
             ("taken command with non-ha transport",
-             {"id": "21", "name": "Twice", "type": "HomeAssistant", "ha": {"key": "ka"},
-              "commands": [{"id": "c_1", "name": "On", "transport": "ir", "ha": {"key": "on"}}]}),
+             {"id": "21", "name": "Twice", "type": "HomeAssistant", "group": "light", "ha": {"key": "ka"},
+              "commands": [{"id": "c_1", "name": "On", "label": "On", "kind": "button", "transport": "ir", "ha": {"key": "on"}}]}),
+            ("taken device with powerOnSequence naming another device",
+             {"id": "21", "name": "Twice", "type": "HomeAssistant", "group": "light", "ha": {"key": "ka"},
+              "powerOnSequence": [{"type": "Command", "deviceId": "1", "command": "On"}],
+              "commands": [{"id": "c_1", "name": "On", "label": "On", "kind": "button", "ha": {"key": "on"}}]}),
         ):
             st, r = call("POST", "/import", {"target": "devices", "payload": {"devices": others + [bad_dev]}}, session)
             err = (r or {}).get("error", "") if isinstance(r, dict) else ""
             check(st == 400 and "21" in err and devices_file(hub) == before
                   and state_file(hub).get("haImportPending") is None,
                   "import: %s is refused and nothing changes" % label, "%s %s" % (st, r))
-        odd = [{"id": "ha_a", "name": "Odd A", "type": "HomeAssistant", "ha": {"key": "odd_a"},
-                "commands": [{"id": "c_1", "name": "On", "ha": {"key": "on"}}, {"id": "c_2", "name": "Loose"}]},
-               {"id": "ha_b", "name": "Odd B", "type": "HomeAssistant", "ha": {"key": "odd_b"}, "commands": []}]
+        odd = [{"id": "ha_a", "name": "Odd A", "type": "HomeAssistant", "group": "light", "ha": {"key": "odd_a"},
+                "commands": [{"id": "c_1", "name": "On", "label": "On", "kind": "button", "ha": {"key": "on"}},
+                             {"id": "c_2", "name": "Loose"}]},
+               {"id": "ha_b", "name": "Odd B", "type": "HomeAssistant", "group": "light", "ha": {"key": "odd_b"}, "commands": []}]
         st, r = call("POST", "/import", {"target": "devices", "payload": {"devices": others + odd}}, session)
         ids = [d["id"] for d in ha_devices(hub)]
         check(st == 200 and ids == ["ha_a", "ha_b"], "import: devices with ids that are not numbers are taken",
@@ -391,6 +405,48 @@ def import_odd_ids():
         check(len(watcher.events) > n and watcher.events[-1].get("devices") == 1, "ha_bridge event after the device-delete",
               str(watcher.events[n:]))
         watcher.close()
+
+
+def loader_repairs_nameless_ha():
+    """Sixth review of #423 (finding 2): on load, sanitize_ha_device() still repairs a damaged
+    devices.json (device without string name gets its id, nameless keyed command is dropped) so a
+    subsequent catalog restores the command with its catalog name."""
+    print("[-] Home Assistant bridge: loader repairs damaged devices.json (nameless HA device/command)")
+    damaged = {"devices": [
+        {"id": "21", "type": "HomeAssistant", "source": "ha", "group": "light", "area": None,
+         "ha": {"key": LIGHTS["key"], "exported": True},
+         "commands": [
+             {"id": "c_1", "label": "On", "transport": "ha", "kind": "button", "ha": {"key": "on", "exported": True}},
+             {"id": "c_2", "name": "Off", "label": "Off", "transport": "ha", "kind": "button",
+              "ha": {"key": "off", "exported": True}},
+         ]},
+        {"id": "22", "name": 5, "type": "HomeAssistant", "source": "ha", "group": "scene", "area": None,
+         "ha": {"key": SCENES["key"], "exported": True},
+         "commands": [
+             {"id": "c_3", "name": 5, "label": "Movie", "transport": "ha", "kind": "button",
+              "ha": {"key": SCENES["commands"][0]["key"], "exported": True}},
+         ]},
+    ]}
+    with HubHarness(port=PORT, host=HOST, extra_config_files={"users.json": USERS, "devices.json": damaged}) as hub:
+        session = login("admin", "secret123")
+        admin_tok = make_pat(session, "ha-bridge", "admin")
+        st, r = call("GET", "/api/devices", tok=session)
+        devs = {d["id"]: d for d in (r or {}).get("devices", [])}
+        d21, d22 = devs.get("21", {}), devs.get("22", {})
+        check(st == 200 and d21.get("name") == "21" and [c.get("name") for c in d21.get("commands", [])] == ["Off"],
+              "loader gives nameless HA device its id and drops nameless keyed command", str(d21)[:240])
+        check(d22.get("name") == "22" and d22.get("commands") == [],
+              "loader repairs numeric HA device name to id and drops numeric-name command", str(d22)[:240])
+        b = Bridge(admin_tok)
+        r = b.catalog(catalog([LIGHTS, SCENES]))
+        check(isinstance(r, dict) and r.get("ok") is True, "catalog restores repaired devices and commands", str(r)[:200])
+        st, r = call("GET", "/api/devices", tok=session)
+        devs = {d["id"]: d for d in (r or {}).get("devices", [])}
+        d21_cmds = {c.get("ha", {}).get("key"): c.get("name") for c in devs.get("21", {}).get("commands", [])}
+        d22_cmds = {c.get("ha", {}).get("key"): c.get("name") for c in devs.get("22", {}).get("commands", [])}
+        check(d21_cmds.get("on") == "PowerOn" and d22_cmds.get(SCENES["commands"][0]["key"]) == "Movie",
+              "restored commands get their catalog names", "%s %s" % (d21_cmds, d22_cmds))
+        b.close()
 
 
 def main():
@@ -812,6 +868,7 @@ def main():
 
     downgrade_and_restore(backup_ha)
     import_odd_ids()
+    loader_repairs_nameless_ha()
 
     if failed:
         print("[-] Home Assistant bridge: %d check(s) failed" % failed)

@@ -371,7 +371,7 @@ static void ha_keep(const cJSON *src, cJSON *dst, const char *const *keys) {
     }
 }
 
-static cJSON *sanitize_ha_device(const cJSON *src, const char *id, int *changed) {
+static cJSON *sanitize_ha_device(const cJSON *src, const char *id, int *changed, int for_import) {
     static const char *const dev_keys[] = {
         "name", "type", "source", "group", "area", "stateSource", "ha", "icon", "hideOnRemote",
         "hideInDevicesTab", "isPowerAlwaysOn", "powerOnDelay", "interDeviceDelay", "interKeyDelay",
@@ -383,8 +383,12 @@ static cJSON *sanitize_ha_device(const cJSON *src, const char *id, int *changed)
     cJSON *d = cJSON_CreateObject();
     cJSON_AddStringToObject(d, "id", id);
     ha_keep(src, d, dev_keys);
-    /* leave a missing or non-string name as sent, so import_take() refuses it (12.3) instead
-     * of turning it into the device's id */
+    /* On load/save repair a missing or non-string name to id; on /import leave it as sent so
+     * import_take() refuses it with 400 (12.3). */
+    if (!for_import && !cJSON_IsString(cJSON_GetObjectItemCaseSensitive(d, "name"))) {
+        cJSON_DeleteItemFromObjectCaseSensitive(d, "name");
+        cJSON_AddStringToObject(d, "name", id);
+    }
     cJSON *jpod = cJSON_GetObjectItemCaseSensitive(d, "powerOnDelay");
     if (jpod) {
         int pod = cJSON_IsNumber(jpod) ? json_number_int(jpod, -1, POWER_ON_DELAY_MAX_MS, 0)
@@ -405,12 +409,15 @@ static cJSON *sanitize_ha_device(const cJSON *src, const char *id, int *changed)
             *changed = 1;
             continue;
         }
-        /* keep a keyed command whose name is missing or not a string so import_take() refuses it
-         * with 400 (12.3), instead of silently dropping it before ha_import_merge() runs */
-        const cJSON *cha = cJSON_GetObjectItemCaseSensitive(c, "ha");
-        const cJSON *ckey = cJSON_GetObjectItemCaseSensitive(cha, "key");
-        int has_ha_key = cJSON_IsString(ckey) && ckey->valuestring != NULL;
-        if (!cJSON_IsString(cJSON_GetObjectItemCaseSensitive(c, "name")) && !has_ha_key) {
+        /* On /import keep a keyed command whose name is missing or not a string so import_take()
+         * refuses it with 400 (12.3); on load/save drop nameless commands as before. */
+        int keep_nameless = 0;
+        if (for_import) {
+            const cJSON *cha = cJSON_GetObjectItemCaseSensitive(c, "ha");
+            const cJSON *ckey = cJSON_GetObjectItemCaseSensitive(cha, "key");
+            keep_nameless = cJSON_IsString(ckey) && ckey->valuestring != NULL;
+        }
+        if (!cJSON_IsString(cJSON_GetObjectItemCaseSensitive(c, "name")) && !keep_nameless) {
             *changed = 1;
             continue;
         }
@@ -452,11 +459,21 @@ static void sanitize_ha_command(const cJSON *src, cJSON *ccmd) {
     cJSON_AddStringToObject(cha, "key", key ? key : "");
 }
 
+static int sanitize_devices_json_impl(cJSON *root, int for_import);
+
 void sanitize_devices_json(cJSON *root) {
-    (void)sanitize_devices_json_changed(root);
+    (void)sanitize_devices_json_impl(root, 0);
+}
+
+void sanitize_devices_json_for_import(cJSON *root) {
+    (void)sanitize_devices_json_impl(root, 1);
 }
 
 int sanitize_devices_json_changed(cJSON *root) {
+    return sanitize_devices_json_impl(root, 0);
+}
+
+static int sanitize_devices_json_impl(cJSON *root, int for_import) {
     if (!root) return 0;
 
     cJSON *devs = cJSON_GetObjectItemCaseSensitive(root, "devices");
@@ -504,7 +521,7 @@ int sanitize_devices_json_changed(cJSON *root) {
 
         if (device_is_home_assistant(src_d)) {
             /* made by the Home Assistant catalog: its own fields (docs/API.md 12.3) */
-            cJSON_AddItemToArray(clean_devs, sanitize_ha_device(src_d, id_str, &changed));
+            cJSON_AddItemToArray(clean_devs, sanitize_ha_device(src_d, id_str, &changed, for_import));
             continue;
         }
 

@@ -412,21 +412,14 @@ int ha_unexport_all(cJSON *devices_root, const cJSON *refs, ha_ids_t *ids, int *
 
 #define FAIL(...) do { if (err && err_len) snprintf(err, err_len, __VA_ARGS__); return 400; } while (0)
 
-/* Catalog command metadata rules (12.2): shared between ha_catalog_check() (require_all=1) and
- * import_take() (require_all=0, where present fields must still obey 12.2) */
-static int check_cmd_fields(const char *who, const cJSON *c, int require_all, char *err, size_t err_len) {
-    const cJSON *lbl = cJSON_GetObjectItemCaseSensitive(c, "label");
-    if ((require_all || lbl) && !text_ok(lbl, HA_TEXT_MAX))
+/* Catalog command metadata rules (12.2): shared between ha_catalog_check() and import_take() */
+static int check_cmd_fields(const char *who, const cJSON *c, char *err, size_t err_len) {
+    if (!text_ok(cJSON_GetObjectItemCaseSensitive(c, "label"), HA_TEXT_MAX))
         FAIL("%s: label: 1 to %d bytes without <, > or control characters", who, HA_TEXT_MAX);
-    const cJSON *kind_j = cJSON_GetObjectItemCaseSensitive(c, "kind");
-    const char *kind = NULL;
-    if (require_all || kind_j) {
-        if (!cJSON_IsString(kind_j) || !in_set(kind_j->valuestring, k_kinds))
-            FAIL("%s: kind: button, switch, slider or select", who);
-        kind = kind_j->valuestring;
-    }
+    const char *kind = str_of(c, "kind");
+    if (!in_set(kind, k_kinds)) FAIL("%s: kind: button, switch, slider or select", who);
     const cJSON *opts = cJSON_GetObjectItemCaseSensitive(c, "options");
-    if (kind && strcmp(kind, "select") == 0) {
+    if (strcmp(kind, "select") == 0) {
         int no = cJSON_IsArray(opts) ? cJSON_GetArraySize(opts) : -1;
         if (no < 1 || no > HA_MAX_OPTIONS) FAIL("%s: options: 1 to %d distinct strings", who, HA_MAX_OPTIONS);
         const cJSON *a;
@@ -476,7 +469,7 @@ static int check_commands(const char *dkey, const cJSON *cmds, char *err, size_t
             FAIL("%s/%s: name: 1 to %d bytes without <, > or control characters", dkey, ck, HA_TEXT_MAX);
         char who[160];
         snprintf(who, sizeof(who), "%s/%s", dkey, ck);
-        int rc = check_cmd_fields(who, c, 1, err, err_len);
+        int rc = check_cmd_fields(who, c, err, err_len);
         if (rc) return rc;
     }
     return 0;
@@ -580,7 +573,8 @@ static const char *effective_name(const cJSON *stored_dev, const cJSON *cmd) {
 /* The command of the merged device for catalog command c (sc: the stored one or NULL) */
 static cJSON *merged_command(const cJSON *c, const cJSON *sc) {
     cJSON *m = sc ? cJSON_Duplicate(sc, 1) : cJSON_CreateObject();
-    if (!sc) cJSON_AddStringToObject(m, "name", str_of(c, "name"));
+    if (!sc || !cJSON_IsString(cJSON_GetObjectItemCaseSensitive(sc, "name")))
+        set_str(m, "name", str_of(c, "name"));
     set_str(m, "label", str_of(c, "label"));
     set_str(m, "transport", "ha");
     set_str(m, "kind", str_of(c, "kind"));
@@ -916,6 +910,41 @@ static int same_field(const char *k, const cJSON *pv, const cJSON *sv) {
     return cJSON_Compare(pv, sv, 1);
 }
 
+/* Power sequences of a Home Assistant device name its own commands only (12.3).
+ * Shared by ha_device_save_apply() (keyed_only=0) and import_take() (keyed_only=1, since keyless
+ * commands are dropped at the take). */
+static int check_power_sequences(const char *who, const char *own_id, const cJSON *cmds,
+                                 const cJSON *obj, int keyed_only, char *err, size_t err_len) {
+    static const char *const seqs[] = {"powerOnSequence", "powerOffSequence"};
+    for (int s = 0; s < 2; s++) {
+        const cJSON *seq = cJSON_GetObjectItemCaseSensitive(obj, seqs[s]);
+        if (!seq) continue;
+        if (!cJSON_IsArray(seq)) FAIL("%s%s: a list of steps", who, seqs[s]);
+        const cJSON *st;
+        cJSON_ArrayForEach(st, seq) {
+            if (!cJSON_IsObject(st)) FAIL("%s%s: each step must be an object", who, seqs[s]);
+            const cJSON *sd = cJSON_GetObjectItemCaseSensitive(st, "deviceId");
+            const char *cn = str_of(st, "command");
+            if (!sd && (!cn || !cn[0])) continue; /* a delay */
+            if (sd) {
+                char sid[32];
+                id_of_value(sd, sid, sizeof(sid));
+                if (strcmp(sid, own_id) != 0)
+                    FAIL("%s%s: a Home Assistant device's sequence names its own commands only", who, seqs[s]);
+            }
+            int found = 0;
+            const cJSON *c;
+            cJSON_ArrayForEach(c, cmds) {
+                if (keyed_only && !ha_key_of(c)) continue;
+                const char *n = str_of(c, "name");
+                if (cn && n && strcasecmp(cn, n) == 0) found = 1;
+            }
+            if (!found) FAIL("%s%s: no command \"%s\" on this device", who, seqs[s], cn ? cn : "");
+        }
+    }
+    return 0;
+}
+
 int ha_device_save_apply(cJSON *dev, const cJSON *p, char *err, size_t err_len) {
     static const char *const catalog_fields[] = {"name", "type", "source", "group", "area", "stateSource", "ha",
                                                  "commands", NULL};
@@ -929,30 +958,8 @@ int ha_device_save_apply(cJSON *dev, const cJSON *p, char *err, size_t err_len) 
     }
     /* power sequences name the device's own commands only */
     static const char *const seqs[] = {"powerOnSequence", "powerOffSequence"};
-    for (int s = 0; s < 2; s++) {
-        const cJSON *seq = cJSON_GetObjectItemCaseSensitive(p, seqs[s]);
-        if (!seq) continue;
-        if (!cJSON_IsArray(seq)) FAIL("%s: a list of steps", seqs[s]);
-        const cJSON *st;
-        cJSON_ArrayForEach(st, seq) {
-            if (!cJSON_IsObject(st)) FAIL("%s: each step must be an object", seqs[s]);
-            const cJSON *sd = cJSON_GetObjectItemCaseSensitive(st, "deviceId");
-            const char *cn = str_of(st, "command");
-            if (!sd && (!cn || !cn[0])) continue; /* a delay */
-            if (sd) {
-                char sid[32];
-                id_of_value(sd, sid, sizeof(sid));
-                if (strcmp(sid, own) != 0) FAIL("%s: a Home Assistant device's sequence names its own commands only", seqs[s]);
-            }
-            int found = 0;
-            const cJSON *c;
-            cJSON_ArrayForEach(c, cJSON_GetObjectItemCaseSensitive(dev, "commands")) {
-                const char *n = str_of(c, "name");
-                if (cn && n && strcasecmp(cn, n) == 0) found = 1;
-            }
-            if (!found) FAIL("%s: no command \"%s\" on this device", seqs[s], cn ? cn : "");
-        }
-    }
+    int src = check_power_sequences("", own, cJSON_GetObjectItemCaseSensitive(dev, "commands"), p, 0, err, err_len);
+    if (src) return src;
     const cJSON *j;
     if ((j = cJSON_GetObjectItemCaseSensitive(p, "icon"))) {
         if (cJSON_IsString(j)) set_str(dev, "icon", j->valuestring);
@@ -1102,15 +1109,15 @@ static int import_take(cJSON *devs, cJSON *ha_in, long *taken_max, char *err, si
             return 400;
         }
         const char *name = name_j->valuestring;
-        /* device catalog fields (12.2 / 12.3): present fields must obey the catalog's own rules */
+        /* device catalog fields (12.2 / 12.3): group is required as in a catalog; optional fields
+         * must obey the catalog's own rules */
         const cJSON *src_j = cJSON_GetObjectItemCaseSensitive(h, "source");
         if (src_j && !(cJSON_IsString(src_j) && strcmp(src_j->valuestring, "ha") == 0)) {
             if (err && err_len)
                 snprintf(err, err_len, "Home Assistant device %s (\"%s\") of the file: source must be \"ha\"", id, name);
             return 400;
         }
-        const cJSON *grp_j = cJSON_GetObjectItemCaseSensitive(h, "group");
-        if (grp_j && !key_ok(grp_j, HA_GROUP_MAX)) {
+        if (!key_ok(cJSON_GetObjectItemCaseSensitive(h, "group"), HA_GROUP_MAX)) {
             if (err && err_len)
                 snprintf(err, err_len,
                          "Home Assistant device %s (\"%s\") of the file: group: "
@@ -1195,7 +1202,7 @@ static int import_take(cJSON *devs, cJSON *ha_in, long *taken_max, char *err, si
                 if (err && err_len) snprintf(err, err_len, "%s: transport must be \"ha\"", who);
                 return 400;
             }
-            int frc = check_cmd_fields(who, c1, 0, err, err_len);
+            int frc = check_cmd_fields(who, c1, err, err_len);
             if (frc) return frc;
             const cJSON *c2;
             cJSON_ArrayForEach(c2, cJSON_GetObjectItemCaseSensitive(h, "commands")) {
@@ -1219,6 +1226,12 @@ static int import_take(cJSON *devs, cJSON *ha_in, long *taken_max, char *err, si
                 }
             }
         }
+        {
+            char dwho[160];
+            snprintf(dwho, sizeof(dwho), "Home Assistant device %s (\"%s\") of the file: ", id, name);
+            int prc = check_power_sequences(dwho, id, cJSON_GetObjectItemCaseSensitive(h, "commands"), h, 1, err, err_len);
+            if (prc) return prc;
+        }
         char *end = NULL;
         errno = 0;
         long long v = strtoll(id, &end, 10);
@@ -1229,6 +1242,7 @@ static int import_take(cJSON *devs, cJSON *ha_in, long *taken_max, char *err, si
         cJSON *x = cJSON_DetachItemFromArray(ha_in, 0);
         set_str(x, "type", HA_DEVICE_TYPE);
         set_str(x, "source", "ha");
+        if (!cJSON_GetObjectItemCaseSensitive(x, "area")) cJSON_AddNullToObject(x, "area");
         {
             cJSON *ha = cJSON_CreateObject();
             cJSON_AddStringToObject(ha, "key", ha_key_of(x));

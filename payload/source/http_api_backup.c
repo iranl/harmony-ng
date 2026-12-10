@@ -97,7 +97,7 @@ static int import_prepare(const char *key, const char *path, const cJSON *sec, s
         if (tree && strcmp(key, "devices") == 0) {
             /* sanitized here, without the lock; the Home Assistant devices (API.md 12.3) and the
              * text come under it (import_finish_devices) */
-            sanitize_devices_json(tree);
+            sanitize_devices_json_for_import(tree);
             out->devices_tree = tree;
             if (tree == parsed) parsed = NULL;
             return 1;
