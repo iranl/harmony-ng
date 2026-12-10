@@ -247,6 +247,20 @@ def test_rest_and_ws():
         except UnicodeDecodeError:
             valid = False
         check(valid, "GET /api/device-state stays valid UTF-8")
+
+        print("[-] the WebSocket ack prints last_seq 2^53 - 1 exactly")
+        time.sleep(GAP_S + 0.05)
+        msg = report(U53, [tv()], session=SESSION - 100)
+        msg.update({"action": "device_state", "msgId": 60})
+        ws.send_json(msg)
+        ack, _ = ws.wait_for("ack", timeout=3, where=lambda m: m.get("msgId") == 60)
+        check(ack is not None and ack.get("ok") is True, "WS: seq 2^53 - 1 accepted", str(ack))
+        time.sleep(GAP_S + 0.05)
+        msg.update({"msgId": 61})
+        ws.send_json(msg)
+        ack, _ = ws.wait_for("ack", timeout=3, where=lambda m: m.get("msgId") == 61)
+        check(ack is not None and ack.get("code") == 409 and ack.get("last_seq") == U53,
+              "WS: the 409 ack carries last_seq 9007199254740991 whole", str(ack))
         ws.close()
 
 
@@ -342,6 +356,24 @@ def test_mqtt():
                 time.sleep(GAP_S + 0.05)  # past the one-a-second limit: the repeat gets the 409
                 cli.publish(topic, json.dumps(report(seq, [tv()])), qos=1)
                 time.sleep(0.5)
+            # the device_state action on <base>/cmd answers on <base>/cmd/response (8.1, 13.6)
+            cli.subscribe(BASE + "/cmd/response")
+            time.sleep(GAP_S + 0.05)
+            msg = report(6, [tv(app="Cmd")])
+            msg.update({"id": "ds1", "action": "device_state"})
+            cli.publish(BASE + "/cmd", json.dumps(msg), qos=1)
+            m = cli.wait_for(BASE + "/cmd/response", 5, lambda p: json.loads(p).get("id") == "ds1")
+            r = json.loads(m[1]) if m else {}
+            check(r.get("ok") is True and r.get("accepted") == 1 and r.get("rejected") == [],
+                  "<base>/cmd device_state: accepted, with the answer fields", str(r))
+            check(wait_entry(hub, "1", lambda e: e.get("app") == "Cmd", 4) is not None, "and applied")
+            time.sleep(GAP_S + 0.05)
+            msg.update({"id": "ds2"})
+            cli.publish(BASE + "/cmd", json.dumps(msg), qos=1)
+            m = cli.wait_for(BASE + "/cmd/response", 5, lambda p: json.loads(p).get("id") == "ds2")
+            r = json.loads(m[1]) if m else {}
+            check(r.get("ok") is False and r.get("last_seq") == 6 and r.get("error") == "seq not newer",
+                  "<base>/cmd device_state: a 409 carries last_seq", str(r))
             cli.close()
         with open(log, "rb") as f:
             text = f.read().decode("utf-8", "replace")

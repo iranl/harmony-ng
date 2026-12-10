@@ -917,6 +917,53 @@ static void test_report_text(void) {
     }
 }
 
+static void test_report_order_and_bounds(void) {
+    printf("[-] 13.4 order of the checks, device id bounds, reload before a report, age\n");
+    reset_reporter();
+    load(DEVS4, 9000000);
+    CHECK(rep(9, 5, "[]", 9000000) == 200, "a first report");
+    int c = rep(9, 5, "[]", 9000500);
+    CHECK(c == 429, "the same seq within a second: the 429 comes before the 409 (%d %s)", c, s_ans);
+    c = rep(8, 6, "[]", 9000600);
+    CHECK(c == 429, "a lower session within a second: 429 too (%d)", c);
+
+    s_bridge_hook = bridge_hook;
+    s_bridge_ok = 0;
+    c = rep_at("{\"reporter\": \"ha\", \"session\": 9, \"seq\": 7}", 9002000);
+    CHECK(c == 400 && strstr(s_ans, "states must be an array"),
+          "an invalid report from a sender that is not the bridge: the 400 comes before the 403 (%d %s)", c, s_ans);
+    s_bridge_ok = 1;
+    s_bridge_hook = NULL;
+
+    char dev64[80], st[256];
+    memset(dev64, 'x', 64);
+    dev64[64] = '\0';
+    snprintf(st, sizeof(st), "[{\"device\": \"%s\", \"available\": true, \"power\": \"on\"}]", dev64);
+    c = rep(9, 8, st, 9003000);
+    CHECK(c == 400 && strstr(s_ans, "needs a device id (a string of 1 to 63 bytes)"), "a 64-byte device id: 400 (%s)", s_ans);
+    c = rep(9, 8, "[{\"device\": \"\", \"available\": true, \"power\": \"on\"}]", 9003000);
+    CHECK(c == 400 && strstr(s_ans, "needs a device id"), "an empty device id: 400 (%s)", s_ans);
+
+    /* a device given the ha source by a save takes a report at once, before the next tick */
+    cJSON_Delete(s_root);
+    s_root = cJSON_Parse("{\"devices\": [{\"id\": \"1\", \"stateSource\": \"ha\"}, {\"id\": \"4\", \"stateSource\": \"ha\"}]}");
+    device_state_config_changed();
+    c = rep(9, 9, "[{\"device\": \"4\", \"available\": true, \"power\": \"on\"}]", 9004000);
+    CHECK(c == 200 && strstr(s_ans, "\"accepted\":1,\"rejected\":[]"),
+          "a device just given the ha source takes the report before any tick (%s)", s_ans);
+
+    /* age counts from the last report that applied an entry of the device, not any report */
+    c = rep(9, 10, "[{\"device\": \"1\", \"available\": true, \"power\": \"on\"}]", 9005000);
+    CHECK(c == 200, "device 1 reported");
+    c = rep(9, 11, "[{\"device\": \"1\", \"available\": true, \"power\": \"on\", \"volume\": 7}]", 9010000);
+    CHECK(c == 200 && strstr(s_ans, "volume must be"), "5 s later its entry is rejected");
+    cJSON *o = one("1", 9015000, WALL);
+    const cJSON *ja = cJSON_GetObjectItem(o, "age");
+    CHECK(cJSON_IsNumber(ja) && ja->valuedouble == 10, "10 s after the last applied entry its age is 10, not 5 (%g)",
+          cJSON_IsNumber(ja) ? ja->valuedouble : -1.0);
+    cJSON_Delete(o);
+}
+
 static void test_report_reload_race(void) {
     printf("[-] 13.1 a report rebuilding the table never undoes a newer rebuild of the main loop\n");
     reset_reporter();
@@ -1071,6 +1118,7 @@ int main(void) {
     test_report_stale_before_tick();
     test_report_long_ids();
     test_report_text();
+    test_report_order_and_bounds();
     cJSON_Delete(s_root);
     if (s_fail) return 1;
     printf("[+] test_device_state: table, bt_link, probe, events, save checks and reports\n");
