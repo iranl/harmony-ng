@@ -15,9 +15,9 @@ own mock root (port 9100, clients bound to 127.0.0.2).
  7  a changed index.html drops the cached files of the web UI before it (a deploy of a new UI
     without a restart: the old hashed bundles are never asked for again and would keep their
     cache slots); app/index.html, the new app's page, too
- 8  the new app is served at /app/: /app is sent there (its files are relative), an address under
-    /app/ with no file name opens its page, / keeps the legacy web UI, and a Hub without the app
-    does not answer /app/ with the legacy page
+ 8  the new app is served at /app/: /app and an address with a folder below /app/ are sent there
+    (its files are relative), an address under /app/ with no file name opens its page, / keeps the
+    legacy web UI, and a Hub without the app does not answer /app/ with the legacy page
 """
 
 import json
@@ -239,9 +239,10 @@ def test_app_route():
             f.write("<html>legacy</html>")
         with open(os.path.join(www, "app", "assets", "index-app.js"), "w") as f:
             f.write("console.log('app bundle');")
-        status, hdrs, _ = request("GET", "/app")
-        check(status.startswith("HTTP/1.1 301") and hdrs.get("location") == "/app/",
-              "/app is sent to /app/", repr((status, hdrs.get("location"))))
+        for path in ("/app", "/app/a/b/", "/app//"):
+            status, hdrs, _ = request("GET", path)
+            check(status.startswith("HTTP/1.1 301") and hdrs.get("location") == "/app/",
+                  "%s is sent to /app/" % path, repr((status, hdrs.get("location"))))
         status, _, body = request("GET", "/app/")
         check(b"legacy" not in body, "a Hub without the app does not answer /app/ with the legacy page",
               repr((status, body[:40])))

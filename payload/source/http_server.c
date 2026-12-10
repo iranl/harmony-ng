@@ -38,7 +38,8 @@
 _Static_assert(WS_CRED_MAX >= HTTP_AUTH_CRED_MAX, "WS_CRED_MAX must hold a credential of HTTP_AUTH_CRED_MAX bytes");
 
 #define HTTP_REQ_BUF_SIZE 8192
-#define STATIC_CACHE_MAX_ENTRIES 32
+/* 64 slots: the new app alone has about 25 files, next to the legacy web UI, icons and plugin pages */
+#define STATIC_CACHE_MAX_ENTRIES 64
 #define STATIC_CACHE_MAX_SIZE (384 * 1024)
 
 /* The new app (app/ui, roadmap 5.2) is served under /app/, next to the legacy web UI at /, until
@@ -253,8 +254,10 @@ static int serve_packed_icon(int client_fd, const char *req, const char *name, i
     return 1;
 }
 
-/* /app without its slash: the app's files are relative ("./assets/..."), and from /app they would
- * resolve to /assets/, the legacy web UI's folder. The browser keeps the #route over a redirect. */
+/* /app without its slash, or an address with a folder below /app/ (/app/a/b/): the app's files
+ * are relative ("./assets/..."), and from there they would resolve to /assets/, the legacy web
+ * UI's folder, or to /app/a/b/assets/, which does not exist. The app routes by #hash only, so its
+ * page is always at /app/. The browser keeps the #route over a redirect. */
 static int send_app_redirect(int client_fd, int keep_alive) {
     char header[256];
     int hlen = snprintf(header, sizeof(header),
@@ -270,12 +273,14 @@ static int send_app_redirect(int client_fd, int keep_alive) {
 
 static int serve_static_file(int client_fd, const char *req, const char *path, int keep_alive) {
     if (strstr(path, "..")) return 0;
-    if (strcmp(path, "/app") == 0) return send_app_redirect(client_fd, keep_alive);
-
-    char rel_path[256];
     /* An address with no file name opens a page: the new app's under /app/, else the legacy one.
      * The app's page is not replaced by the legacy one when it is missing (a Hub without it). */
-    if (strncmp(path, APP_PREFIX, strlen(APP_PREFIX)) == 0 && !strchr(path, '.')) {
+    int app_page = strncmp(path, APP_PREFIX, strlen(APP_PREFIX)) == 0 && !strchr(path, '.');
+    if (strcmp(path, "/app") == 0 || (app_page && strchr(path + strlen(APP_PREFIX), '/')))
+        return send_app_redirect(client_fd, keep_alive);
+
+    char rel_path[256];
+    if (app_page) {
         strncpy(rel_path, APP_PAGE, sizeof(rel_path) - 1);
         rel_path[sizeof(rel_path) - 1] = '\0';
     } else if (strcmp(path, "/") == 0 || path[0] == '\0' || !strchr(path, '.')) {

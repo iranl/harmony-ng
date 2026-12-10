@@ -5,7 +5,8 @@
   and the other UI's files do not stay next to the new build;
 - a failed gzip, WebAssembly or theme step is a failure, not "built successfully";
 - building the APK leaves payload/www (the Hub's web UI) alone;
-- the new app (app/ui) is built into payload/www/app after the web UI, which empties payload/www.
+- the new app (app/ui) is built into payload/www/app after the web UI, which empties payload/www,
+  by build_webui.py and, with the same command, by the release and development builds.
 No npm, no emcc: the tools' subprocess calls are replaced where needed.
 """
 
@@ -87,7 +88,7 @@ class WebuiSync(unittest.TestCase):
              mock.patch.object(build_webui, "ensure_node_modules", return_value=True), \
              mock.patch.object(build_webui, "run_vite_build", return_value=True) as vite, \
              contextlib.redirect_stdout(io.StringIO()):
-            self.assertTrue(build_webui.build_ui(legacy, self.www, self.root))
+            self.assertTrue(build_webui.build_webui("legacy", repo_root=self.root))
         self.assertEqual([c.args[0] for c in vite.call_args_list], [legacy, app])
         self.assertEqual(self.files(), ["app/assets/index-app.js.gz", "app/index.html.gz",
                                         "assets/index-new.js.gz", "index.html.gz"])
@@ -100,7 +101,16 @@ class WebuiSync(unittest.TestCase):
              mock.patch.object(build_webui, "ensure_node_modules", return_value=True), \
              mock.patch.object(build_webui, "run_vite_build", side_effect=[True, False]), \
              contextlib.redirect_stdout(io.StringIO()):
-            self.assertFalse(build_webui.build_ui(legacy, self.www, self.root))
+            self.assertFalse(build_webui.build_webui("legacy", repo_root=self.root))
+
+    def test_release_and_development_builds_build_the_new_app(self):
+        # ci_build_all.sh builds every nightly, pull request and branch build: a package
+        # without www/app would leave a Hub without /app/, or with an older one
+        for script in (".github/workflows/release.yml", "build/ci_build_all.sh"):
+            with self.subTest(script=script):
+                text = (REPO_DIR / script).read_text(encoding="utf-8")
+                legacy = text.index("build/gzip_assets.py payload/www\n")
+                self.assertGreater(text.find("build/build_webui.py --app-only\n"), legacy)
 
     def test_apk_build_leaves_payload_www(self):
         app = self.root / "android-app"

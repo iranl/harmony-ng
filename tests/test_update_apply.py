@@ -664,6 +664,22 @@ done
         self.assertEqual((self.root / "cache/www/index.html.gz").read_text(), "new index\n")
         self.assertEqual(self.version(), NEW_VER)
 
+    def test_web_ui_without_the_new_app_removes_it(self):
+        """A web UI without the app (an older version) leaves no app newer than itself at /app/,
+        and the app's files count as freed in the room check"""
+        self.stock_layout()
+        self.write(self.root / "cache/www/app/index.html.gz", "old app\n")
+        self.write(self.root / "cache/www/app/assets/index-old-app.js.gz", "o" * 300 * 1024)
+        self.new_files["www/assets/index-big.js.gz"] = "n" * 300 * 1024
+        del self.new_files["bin/busybox"]
+        self.serve_bundle()
+        used = sum(f.stat().st_size for f in (self.root / "cache").rglob("*") if f.is_file())
+        r = self.run_apply(cache_budget=used + 100 * 1024, data_budget=self.data_used() + 4 * 1024 * 1024)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertFalse((self.root / "cache/www/app").exists())
+        self.assertEqual((self.root / "cache/www/index.html.gz").read_text(), "new index\n")
+        self.assertEqual(self.version(), NEW_VER)
+
     def test_room_check_follows_the_peak(self):
         """The check asks for the highest point of the one-at-a-time install (plus 64 KB), not
         for every new file at once: /data with room for the largest new file beside the others

@@ -139,18 +139,13 @@ jobs:
         run: |
           npm ci
           npm run build
-      - name: Build the new app (served at /app/)
-        working-directory: app/ui
-        run: |
-          npm ci
-          npm run build
       - name: Sync to payload/www & Gzip
         run: |
-          mkdir -p payload/www/app
+          mkdir -p payload/www
           cp -rf android-app/dist/* payload/www/
           python build/gzip_assets.py payload/www
-          cp -rf app/ui/dist/* payload/www/app/
-          python build/gzip_assets.py payload/www/app
+      - name: Build the new app (served at /app/)
+        run: python build/build_webui.py --app-only
       - name: Archive WebUI artifact
         uses: actions/upload-artifact@v7
         with:

@@ -3,7 +3,8 @@
 
 The deployer runs in-process with its ssh commands recorded (no network), uploads
 reported as done, and npm replaced: a failed web UI build and a missing npm both end
-the deployment after the services were stopped. The services must then be started again.
+the deployment before the services are stopped; a failed build of the new app only warns.
+Whatever else ends it after the stop, the services must be started again.
 When pidof finds no service at the end, the run must not report success. After the stop,
 the files of the removed recovery access point are deleted and no hub_portal or hub_dhcpd
 link is made. With --reboot and the Hub's incomplete-kernel mark the services restart instead.
@@ -13,7 +14,8 @@ mark it says the services keep running. After a restart only a new hub_daemon (a
 before it) counts as the services being back; the wait ends on time (simulated clock), also when
 each poll takes the SSH connect timeout, and a Hub that no longer answers over SSH is reported as
 such. The web UI's index.html is uploaded after the other files and the old assets are purged
-after the upload.
+after the upload; the Hub's hashes are read, and its folders made readable, for every web UI folder,
+the new app's included. A web UI without the new app removes the Hub's.
 """
 
 from __future__ import annotations
@@ -109,13 +111,11 @@ class DeployHubRestart(unittest.TestCase):
                 result = e
         return result, out.getvalue()
 
-    def test_webui_build_fails(self):
+    def test_webui_build_fails_before_the_services_stop(self):
         d = self.make()
         result, out = self.run_deploy(d, lambda cmd: subprocess.CompletedProcess(cmd, 1, "", ""))
         self.assertFalse(result is True, out)
-        stopped, started = self.stopped_then_started()
-        self.assertTrue(stopped, "precondition: the services were stopped")
-        self.assertTrue(started, "services left stopped after a failed web UI build")
+        self.assertEqual(self.stopped_then_started(), (False, False), "the Hub was touched before the build")
 
     def test_npm_missing(self):
         d = self.make()
@@ -125,9 +125,38 @@ class DeployHubRestart(unittest.TestCase):
 
         result, out = self.run_deploy(d, no_npm)
         self.assertFalse(result is True, out)
-        stopped, started = self.stopped_then_started()
-        self.assertTrue(stopped)
-        self.assertTrue(started, "services left stopped when npm is missing")
+        self.assertEqual(self.stopped_then_started(), (False, False), "the Hub was touched before the build")
+
+    def test_failed_new_app_build_only_warns(self):
+        import build_webui
+        d = self.make(ui="legacy")
+        err = io.StringIO()
+        with mock.patch.object(build_webui, "build_ui", return_value=True), \
+             mock.patch.object(build_webui, "build_app", return_value=False), \
+             contextlib.redirect_stderr(err):
+            self.assertTrue(d.build_web())
+        self.assertIn("/app/ is removed", err.getvalue())
+
+    def test_web_ui_folders_hashed_and_made_readable(self):
+        """Without the new app's folders in the hash query every deploy uploads all its files
+        again; the chmod covers the same folders"""
+        www = tempfile.TemporaryDirectory()
+        self.addCleanup(www.cleanup)
+        w = pathlib.Path(www.name)
+        for sub in ("assets/themes", "app/assets"):
+            (w / sub).mkdir(parents=True)
+        dirs = {"/cache/www"} | {f"/cache/www/{p.relative_to(w).as_posix()}" for p in w.rglob("*") if p.is_dir()}
+        for webui_only in (False, True):
+            with self.subTest(webui_only=webui_only):
+                d = self.make(ui="legacy")
+                d.webui_only = webui_only
+                d.www_dir = w
+                self.run_deploy(d, lambda cmd: subprocess.CompletedProcess(cmd, 0, "", ""))
+                md5 = next(c for c in self.ssh if c.startswith("md5sum ")).split()
+                chmod = next(c for c in self.ssh if c.startswith("chmod 755 /cache/www")).split()
+                for folder in dirs:
+                    self.assertIn(f"{folder}/*", md5)
+                    self.assertIn(folder, chmod)
 
     def test_no_service_running_is_not_success(self):
         d = self.make(pidof="", ui="legacy")
@@ -385,6 +414,29 @@ class DeployHubRestart(unittest.TestCase):
         self.assertEqual(order[:2], ["/cache/www/app/assets/index-app2.js.gz", "/cache/www/assets/index-new.js.gz"])
         self.assertEqual(set(order[2:4]), {"/cache/www/app/index.html.gz", "/cache/www/index.html.gz"}, order)
         self.assertEqual(order[4:], ["/cache/www/app/assets/index-app1.js.gz"], order)
+
+    def test_web_ui_without_the_new_app_removes_the_hubs(self):
+        """An older build, or one whose app failed, must not leave an app of another version at
+        /app/; it goes before the upload, which then has its room"""
+        for has_app in (True, False):
+            with self.subTest(has_app=has_app):
+                www = tempfile.TemporaryDirectory()
+                self.addCleanup(www.cleanup)
+                w = pathlib.Path(www.name)
+                (w / "assets").mkdir()
+                (w / "index.html.gz").write_bytes(b"x")
+                if has_app:
+                    (w / "app").mkdir()
+                    (w / "app" / "index.html.gz").write_bytes(b"x")
+                d = self.make(ui="legacy")
+                d.www_dir = w
+                order: list[str] = []
+                d.deploy_file_if_changed = lambda src, dst, *a, **k: order.append(dst) or True
+                d.run_ssh = lambda cmd: order.append(cmd) or subprocess.CompletedProcess(cmd, 0, "", "")
+                with contextlib.redirect_stdout(io.StringIO()):
+                    self.assertTrue(d.deploy_webui_files())
+                removed = [i for i, o in enumerate(order) if o.startswith("rm -rf /cache/www/app ")]
+                self.assertEqual(removed, [] if has_app else [0], order)
 
     def run_webui_upload(self, refuse):
         """The web UI step with the upload of each file answered by refuse(dst): None for a

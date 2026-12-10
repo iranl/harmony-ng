@@ -500,7 +500,7 @@ www_room_bytes() {
         _wf=${_wf#./}
         [ -e "$1/assets/icons/$_wf" ] || echo $(( 0 - $(wc -c < "/cache/www/assets/icons/$_wf") ))
       done
-      [ -d "$1/app" ] && [ -d /cache/www/app ] && (cd /cache/www/app && find . -type f) | while read -r _wf; do
+      [ -d /cache/www/app ] && (cd /cache/www/app && find . -type f) | while read -r _wf; do
         _wf=${_wf#./}
         [ -e "$1/app/$_wf" ] || echo $(( 0 - $(wc -c < "/cache/www/app/$_wf") ))
       done
@@ -1723,12 +1723,12 @@ do_apply() {
         ln -sfn /cache/www /data/harmony/www 2>/dev/null || true
         rm -f /cache/www/assets/index-*.js* /cache/www/assets/web-*.js* 2>/dev/null || true
         rm -rf /cache/www/assets/icons 2>/dev/null || true
-        # the new app (/app/) comes whole: its old hashed bundles go with the folder
-        [ -d "$TMPDIR/pkg/www/app" ] && rm -rf /cache/www/app 2>/dev/null || true
+        # the new app (/app/) comes whole with the web UI: its old hashed bundles go with the folder,
+        # and a web UI without it (an older version) leaves no app newer than itself
+        rm -rf /cache/www/app 2>/dev/null || true
         if cp -rf "$TMPDIR/pkg/www/"* /cache/www/ 2>/dev/null; then
           # Prune raw uncompressed assets where .gz exists to save flash
-          for f in /cache/www/assets/*.js /cache/www/assets/*.css /cache/www/index.html \
-                   /cache/www/app/assets/*.js /cache/www/app/assets/*.css /cache/www/app/index.html; do
+          for f in /cache/www/assets/*.js /cache/www/assets/*.css /cache/www/index.html; do
             [ -f "${f}.gz" ] && rm -f "$f" 2>/dev/null || true
           done
           rm -f /cache/www/assets/*.png.gz /cache/www/*.png.gz 2>/dev/null || true

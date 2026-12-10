@@ -35,6 +35,14 @@ import ssh_hostkeys  # noqa: E402
 # The new app's folder under the web root, served at /app/ (build_webui.APP_WWW; a release bundle
 # has no build_webui.py)
 APP_WWW = "app"
+# The web UI's folders on the Hub, under /cache/www: their files' hashes are read before the upload
+# and the folders are made readable after it
+WWW_DIRS = ("", "assets", "assets/themes", APP_WWW, f"{APP_WWW}/assets")
+
+
+def www_dir_paths(suffix: str = "") -> str:
+    """The Hub's web UI folders (WWW_DIRS) as shell words, each followed by suffix"""
+    return " ".join(f"/cache/www/{d}".rstrip("/") + suffix for d in WWW_DIRS)
 
 
 def find_default_ssh_key() -> str | None:
@@ -366,6 +374,29 @@ class HubDeployer:
                         print(f"    [-] Purging obsolete asset: {assets}/{r_file}")
                         self.run_ssh(f"rm -f '/cache/www/{assets}/{r_file}' 2>/dev/null || true")
 
+    def build_web(self) -> bool:
+        """In the source repository, build the web UI into payload/www before anything on the Hub
+        changes: a failed build stops the deploy with the Hub as it was, its services running. The
+        new app (www/app) only warns when it fails: the legacy web UI is the default, and a web UI
+        deployed without the app removes the Hub's (deploy_webui_files). False when the web UI
+        build failed."""
+        if self.www_dir != self.repo_root / "payload" / "www" or not (self.repo_root / "frontend").is_dir():
+            return True
+        if self.dry_run:
+            print(f"    [dry-run] would build web UI ({self.ui_choice}) first; comparison below uses files currently in payload/www")
+            return True
+        ui_src_dir = self.repo_root / ("android-app" if self.ui_choice == "legacy" else "frontend")
+        # One copy of the build steps for build_webui.py and this tool (same folder)
+        sys.path.insert(0, str(self.script_dir))
+        import build_webui
+        if not build_webui.build_ui(ui_src_dir, self.www_dir, self.repo_root):
+            print("[-] WebUI build failed. Nothing was changed on the Hub.", file=sys.stderr)
+            return False
+        if not build_webui.build_app(self.www_dir, self.repo_root):
+            print("[!] The new app (app/ui) was not built (see above): the web UI is deployed without it, "
+                  "and the Hub's /app/ is removed.", file=sys.stderr)
+        return True
+
     def deploy_webui_files(self) -> bool:
         """Upload the web UI: the assets, then the page itself (index.html*), then the purge of the
         old assets. With --webui-only the services keep running, and a page loaded during the
@@ -376,6 +407,14 @@ class HubDeployer:
         room on /cache purges the old assets first and is tried once more (the room the old bundle
         held, as before this order); after that the old page has no bundle until a deploy gets
         through, and the output says so."""
+        if not (self.www_dir / APP_WWW).is_dir():
+            # the app comes whole with the web UI (update.sh's step E too): a web UI without it, an
+            # older build or a failed app build, leaves no app older or newer than it at /app/
+            if self.dry_run:
+                print(f"    -> Would remove the new app (/cache/www/{APP_WWW}): this web UI has none")
+            else:
+                print(f"    [-] Removing the new app (/cache/www/{APP_WWW}): this web UI has none")
+                self.run_ssh(f"rm -rf /cache/www/{APP_WWW} 2>/dev/null || true")
         files = sorted(
             (pathlib.Path(root) / f for root, _, names in os.walk(self.www_dir) for f in names),
             key=lambda w: w.relative_to(self.www_dir).as_posix())
@@ -722,6 +761,9 @@ class HubDeployer:
                   file=sys.stderr)
             return False
 
+        if not self.build_web():
+            return False
+
         # The Hub's 6.18 system against the local images (same build or not; neither is called newer)
         flash_img, rootfs_img = (None, None) if self.skip_kernel_check or self.webui_only else self.find_kernel_images()
         if flash_img and rootfs_img:
@@ -946,9 +988,8 @@ class HubDeployer:
 
             # Query remote hashes for core binaries and configs
             self.query_remote_hashes(
-                "/data/harmony/bin/* /data/harmony/lib/* /data/harmony/* /data/harmony/config/* /cache/www/* "
-                "/cache/www/assets/* /cache/www/assets/themes/* /cache/www/app/* /cache/www/app/assets/* "
-                "/cache/modules/* /cache/kernel6/busybox "
+                "/data/harmony/bin/* /data/harmony/lib/* /data/harmony/* /data/harmony/config/* "
+                f"{www_dir_paths('/*')} /cache/modules/* /cache/kernel6/busybox "
                 "/cache/icons.tar.gz /etc/init.d/rcS.local"
             )
 
@@ -1181,24 +1222,10 @@ class HubDeployer:
                 self.deploy_file_if_changed(rcs_local, "/etc/init.d/rcS.local", "755")
         else:
             print("[*] WebUI-only deployment mode active (--webui-only).")
-            self.query_remote_hashes("/cache/www/* /cache/www/assets/* /cache/www/assets/themes/* "
-                                    "/cache/www/app/* /cache/www/app/assets/* /cache/icons.tar.gz")
+            self.query_remote_hashes(f"{www_dir_paths('/*')} /cache/icons.tar.gz")
 
-        # 4. Deploy WebUI to /cache/www/
-        print(f"[4/5] Building & syncing WebUI ({self.ui_choice}) to /cache/www/ (MD5 check)...")
-        # Build WebUI if in source repo
-        if self.www_dir == (self.repo_root / "payload" / "www") and (self.repo_root / "frontend").is_dir():
-            if self.dry_run:
-                print(f"    [dry-run] would build web UI ({self.ui_choice}) first; comparison below uses files currently in payload/www")
-            else:
-                ui_src_dir = self.repo_root / ("android-app" if self.ui_choice == "legacy" else "frontend")
-                # One copy of the build steps for build_webui.py and this tool (same folder)
-                sys.path.insert(0, str(self.script_dir))
-                import build_webui
-                if not build_webui.build_ui(ui_src_dir, self.www_dir, self.repo_root):
-                    print("[-] WebUI build failed. Nothing deployed from this step.", file=sys.stderr)
-                    return False
-
+        # 4. Deploy WebUI to /cache/www/ (built before the Hub was touched: build_web)
+        print(f"[4/5] Syncing WebUI ({self.ui_choice}) to /cache/www/ (MD5 check)...")
         if not self.dry_run:
             self.run_ssh(
                 "mkdir -p /cache/www/assets 2>/dev/null; rm -rf /cache/www/assets/icons 2>/dev/null; "
@@ -1267,7 +1294,7 @@ class HubDeployer:
                 )
 
         if not self.dry_run:
-            self.run_ssh("chmod 755 /cache/www /cache/www/assets /cache/www/app /cache/www/app/assets 2>/dev/null || true")
+            self.run_ssh(f"chmod 755 {www_dir_paths()} 2>/dev/null || true")
 
         # 5. Reboot, hot restart, or nothing to restart (web UI only)
         if not self.finish_services():
