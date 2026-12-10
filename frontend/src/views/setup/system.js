@@ -4,7 +4,7 @@ import { api } from '../../api/index.js';
 import { t } from '../../i18n/index.js';
 import { toast } from '../../components/toast.js';
 import { confirm } from '../../components/confirm.js';
-import { DEFAULT_OTA_URL, setOtaSource } from '../../utils/update_source.js';
+import { setOtaSource, officialSource, isOfficialSource } from '../../utils/update_source.js';
 
 export function createView() {
   const container = h('div', { className: 'setup-subview-system', style: { display: 'flex', flexDirection: 'column', gap: '16px' } });
@@ -56,7 +56,7 @@ export function createView() {
   ]);
 
   // Update Source Card: the Hub's update_repo setting (empty = official source)
-  const repoInput = h('input', { className: 'form-control', type: 'url', placeholder: DEFAULT_OTA_URL });
+  const repoInput = h('input', { className: 'form-control', type: 'url', placeholder: officialSource() });
   const repoCard = h('div', { className: 'card' }, [
     h('div', { className: 'card-header' }, [
       h('h3', { className: 'card-title', text: t('update_source', 'Update Source') }),
@@ -69,7 +69,7 @@ export function createView() {
         text: t('save', 'Save'),
         onclick: async () => {
           const clean = repoInput.value.trim().replace(/\/+$/, '');
-          const stored = clean === DEFAULT_OTA_URL ? '' : clean;
+          const stored = isOfficialSource(clean) ? '' : clean;
           try {
             await api.saveSettings({ update_repo: stored });
             setOtaSource(stored);
@@ -349,7 +349,8 @@ export function createView() {
       const raw = String(st?.led_mode || 'green').toLowerCase();
       const mode = LEGACY_LED_MODES[raw] || raw;
       ledSelect.value = LED_MODES.includes(mode) ? mode : 'green';
-      setOtaSource(st?.update_repo);
+      setOtaSource(st?.update_repo, st?.update_repo_default);
+      repoInput.placeholder = officialSource();
       repoInput.value = st?.update_repo || '';
     } catch (e) {
       ledSelect.value = 'green';

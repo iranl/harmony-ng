@@ -399,6 +399,10 @@ Returns global hub settings from `/data/harmony/config/settings.json`.
     "update_repo_default": "https://raw.githubusercontent.com/iranl/harmony-ng/ota4"
   }
   ```
+  - `update_repo_default`: the official stable branch of the Hub's platform: `ota4` on a v4 Hub,
+    `ota4-time64` on a v4-time64 Hub (uClibc-ng 1.0.59, which refuses the `ota4` manifests). A
+    client that reads the update source itself reads this branch (and `ota-beta` or
+    `ota-beta-time64` on the beta channel), never a fixed URL.
   - `update_repo` (default empty, meaning `update_repo_default`): the update source. `update.sh`
     (update check, update apply, remote OTA, Ethernet driver download) and the remote OTA in
     `hub_rf` use it when a request names no `repo`. It must be an `http://` or `https://` URL of
@@ -733,14 +737,17 @@ Checks for newer release bundles (also answered as `/api/update-check-state`).
   {"repo": "https://raw.githubusercontent.com/iranl/harmony-ng/ota4", "token": "ghp_example", "remote_version": "2.4.2"}
   ```
   - `repo`: the update source, the base URL under which `VERSION`, `manifest.json` and the bundle
-    files are published. Default: the official `ota4` branch (the Linux 6.18 releases; a v3
-    source `.../ota` is read as `ota4`). Only the characters `A-Z a-z 0-9 / . :
+    files are published. Default: the official branch of the Hub's platform
+    (`update_repo_default`: `ota4`, or `ota4-time64` on a v4-time64 Hub; a v3 source `.../ota`
+    is read as that branch). Only the characters `A-Z a-z 0-9 / . :
     - _ @ ~` are taken; any other value is ignored (the default is used).
   - `token`: sent as `Authorization: token <token>` with every download (a private repository).
     Letters, digits, `-` and `_` only, else ignored.
   - `remote_version` (or `version`): a version the client already knows; the Hub then stores it
     as the latest version and downloads nothing. Ignored on a development channel and while a
     development build runs (2.4): the Hub runs its own check (a client's version is a release).
+    A client sends it only for a mirror: for the official source `update.sh` picks the branch and
+    follows a v4 Hub across to v4-time64 (`VERSION_TIME64`), which no branch the client reads says.
 - **Response `200 OK`**:
   ```json
   {

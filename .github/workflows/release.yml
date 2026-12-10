@@ -20,7 +20,7 @@ on:
           - minor
           - major
       prerelease:
-        description: 'Pre-release: published to the beta update channel (branch ota-beta), not offered to Hubs on the stable channel'
+        description: 'Pre-release: published to the beta update channel (branch ota-beta, ota-beta-time64 for a v4-time64 build), not offered to Hubs on the stable channel'
         required: false
         default: false
         type: boolean

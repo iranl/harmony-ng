@@ -153,6 +153,13 @@ class Time64Branches(unittest.TestCase):
         self.assertEqual(self.show("ota4:VERSION_TIME64"), "4.1.0")
         self.promote(self.t / "ota-staging-v4.2.0.tar.gz")
         self.assertEqual(self.show("ota4:VERSION_TIME64"), "4.2.0")
+        # the release push fails: no pointer to a release ota4-time64 does not hold (v4 Hubs would
+        # try to cross to it), so the pointer goes after the release
+        with mock.patch.object(publish_ota, "push_to_ota_branch", side_effect=SystemExit("push failed")):
+            with self.assertRaises(SystemExit):
+                self.promote(self.tarball("4.3.0", "v4-time64"))
+        self.assertEqual(self.show("ota4:VERSION_TIME64"), "4.2.0", "pointer unchanged")
+        self.assertEqual(publish_ota.branch_version(str(self.bare), "ota4-time64"), "4.2.0")
 
     def test_beta_of_a_time64_build(self):
         self.seed("ota-beta", "4.0.1")

@@ -137,11 +137,16 @@ def newest_v4_bundle() -> tuple[bytes, str]:
 
 
 def install_runtime(r: Remote, files: dict[str, bytes]) -> None:
-    """The v4 programs into /data (each through a .tmp copy that push checked, then renamed), then
-    /data/platform: init.sh starts them on the stock kernel. They run on 6.18 too."""
+    """The v4 programs into /data (each through a .tmp copy that push checked, made executable,
+    then renamed: push writes with cat, and init.sh starts no remote_ui that is not executable),
+    then /data/platform: init.sh starts them on the stock kernel. They run on 6.18 too. The
+    previous remote_ui (remote_ui.bak, kept by an RF update) goes: on a v4-time64 remote it is a
+    v4-time64 build, which init.sh and remote_watchdog.sh would start after three failed starts on
+    the stock kernel, where it cannot run."""
     for name, data in files.items():
         r.push(data, f"/data/{name}.tmp")
         r.run(f"chmod 755 '/data/{name}.tmp' && mv -f '/data/{name}.tmp' '/data/{name}'")
+    r.run("rm -f '/data/remote_ui.bak'; true")
     r.run("printf 'v4\\n' > /data/platform")
     print("  v4 programs installed (" + ", ".join(files) + ")")
 
@@ -217,6 +222,11 @@ def main() -> None:
         if runtime:
             # first: on stock (a cut write) {bb} is /data/busybox, which a v4-time64 build of it fails
             install_runtime(r, runtime)
+            if stock:
+                # the nodes again with the v4 BusyBox: MKNODS_CMD ran /data/busybox mknod before,
+                # the v4-time64 build, which may not run on 2.6.37 (it makes only nodes still
+                # missing and lists them for UNMKNODS_CMD)
+                r.run(MKNODS_CMD, check=False)
         dev = vols["kernel"][0]
         r.push(img, "/tmp/stock.uImage")
         out = r.run(f"{bb}ubiupdatevol {dev} /tmp/stock.uImage 2>&1; echo \"rc=$?\"", check=False)

@@ -892,7 +892,7 @@ export class HarmonyAppSettingsSystem extends HarmonyAppRemotesRf {
             tzEl.value = st.timezone;
           }
         }
-        setOtaSource(st.update_repo);
+        setOtaSource(st.update_repo, st.update_repo_default);
         const repoInp = document.getElementById('updateRepo');
         if (repoInp) repoInp.value = otaSource();
         const mdnsCb = document.getElementById('hubMdnsEnabled');

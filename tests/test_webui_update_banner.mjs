@@ -231,4 +231,95 @@ await check.check('a failed kernel step: banner for the same version, and the ca
   assert.equal(banner.style.display, 'none', 'up to date: no banner');
 });
 
+await check.check('the official source is the Hub platform branch, and update.sh decides the version', async () => {
+  const { setOtaSource, otaSource } = await import('../android-app/src/update_source.js');
+  const app = Object.create(HarmonyAppHubsNetwork.prototype);
+  const files = {};
+  const reads = [];
+  const prevFetch = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    const path = new URL(String(url)).pathname.replace('/iranl/harmony-ng/', '');
+    reads.push(path);
+    return path in files ? new Response(files[path], { status: 200 }) : new Response('', { status: 404 });
+  };
+  try {
+    // a v4-time64 Hub (update_repo_default ota4-time64): the v4 branch keeps an older release
+    files['ota4/VERSION'] = '4.0.2\n';
+    files['ota-beta/VERSION'] = '4.0.3\n';
+    files['ota4-time64/VERSION'] = '4.2.0\n';
+    files['ota-beta-time64/VERSION'] = '4.3.0\n';
+    setOtaSource('', 'https://raw.githubusercontent.com/iranl/harmony-ng/ota4-time64/');
+    assert.equal(otaSource(), 'https://raw.githubusercontent.com/iranl/harmony-ng/ota4-time64');
+    app.updateChannel = 'stable';
+    assert.equal(await app.fetchOnlineHubVersion(), '4.2.0', 'time64 stable branch');
+    app.updateChannel = 'beta';
+    assert.equal(await app.fetchOnlineHubVersion(), '4.3.0', 'time64 beta branch');
+    assert.ok(!reads.some((r) => r === 'ota4/VERSION' || r === 'ota-beta/VERSION'), `never a v4 branch: ${reads}`);
+    assert.equal(app.explicitRepo('https://raw.githubusercontent.com/iranl/harmony-ng/ota4-time64'), '', 'official: no repo');
+    assert.equal(app.explicitRepo('https://raw.githubusercontent.com/iranl/harmony-ng/ota4'), '', 'either platform: no repo');
+
+    // a v4 Hub: ota4 again (the default is the Hub's, not kept from the last Hub)
+    setOtaSource('', 'https://raw.githubusercontent.com/iranl/harmony-ng/ota4');
+    app.updateChannel = 'stable';
+    assert.equal(await app.fetchOnlineHubVersion(), '4.0.2');
+
+    // Check: the official source sends no version (update.sh picks the branch and follows
+    // VERSION_TIME64), and the Hub's answer, the crossing, is shown
+    for (const n of [...body.walk()]) if (n.id && n.parentNode) n.parentNode.removeChild(n);
+    for (const id of ['updateLog', 'updateRepo', 'updateToken']) {
+      const el = document.createElement(id === 'updateLog' ? 'div' : 'input');
+      el.id = id;
+      el.value = '';
+      body.appendChild(el);
+    }
+    const sent = [];
+    const status = { current_version: '4.0.2', remote_version: '4.2.0', update_available: true };
+    const own = Object.create(HarmonyAppHubsNetwork.prototype);
+    own.updateChannel = 'stable';
+    own.devInvolved = false;
+    own.client = {
+      checkUpdate: async (force, repo, token, ver) => { sent.push({ repo, ver }); return { remote_version: '4.2.0' }; },
+      getUpdateStatus: async () => status, saveSettings: async () => ({}), getSettings: async () => ({}),
+    };
+    const papp = new Proxy(own, { get: (t, k) => (k in t ? t[k] : () => {}) });
+    document.getElementById('updateRepo').value = 'https://raw.githubusercontent.com/iranl/harmony-ng/ota4';
+    await own.checkSoftwareUpdate.call(papp);
+    assert.deepEqual(sent.pop(), { repo: '', ver: '' }, 'official: no repo, no version');
+    assert.match(document.getElementById('updateLog').textContent, /4\.2\.0/, 'the crossing is offered');
+    assert.doesNotMatch(document.getElementById('updateLog').textContent, /up to date/i);
+    // a mirror: the browser's version goes along (the Hub stores it)
+    files['mirror/VERSION'] = '4.1.0\n';
+    document.getElementById('updateRepo').value = 'https://raw.githubusercontent.com/iranl/harmony-ng/mirror';
+    await own.checkSoftwareUpdate.call(papp);
+    assert.deepEqual(sent.pop(), { repo: 'https://raw.githubusercontent.com/iranl/harmony-ng/mirror', ver: '4.1.0' });
+    setOtaSource('', 'https://raw.githubusercontent.com/iranl/harmony-ng/ota4');
+
+    // the banner: an update the Hub found itself (the crossing) beats the older branch version
+    for (const n of [...body.walk()]) if (n.id && n.parentNode) n.parentNode.removeChild(n);
+    for (const id of ['hubUpdateBanner', 'hubUpdateTitle', 'hubUpdateDesc', 'btnHubUpdateBanner', 'btnHubUpdateDismiss']) {
+      const el = document.createElement(id.startsWith('btn') ? 'button' : 'div');
+      el.id = id;
+      el.style.display = 'none';
+      body.appendChild(el);
+    }
+    const b = Object.create(HarmonyAppHubsNetwork.prototype);
+    Object.assign(b, { onlineVersion: '4.0.2', onlineNextMajor: '', isUpdating: false, pollTimerActive: false, updateChannel: 'stable' });
+    b.client = { getUpdateStatus: async () => status, getRfStatus: async () => null };
+    const bapp = new Proxy(b, { get: (t, k) => (k in t ? t[k] : () => {}) });
+    await b.checkBanners.call(bapp);
+    assert.equal(document.getElementById('hubUpdateBanner').style.display, 'flex', 'crossing shown');
+    assert.match(document.getElementById('hubUpdateDesc').textContent + document.getElementById('hubUpdateTitle').textContent, /4\.2\.0/);
+    // a mirror: the browser's read stays the answer (the banner is worked out for the official branch)
+    setOtaSource('https://mirror.example/hng');
+    document.getElementById('hubUpdateBanner').style.display = 'none';
+    status.remote_version = '4.0.2';
+    status.update_available = false;
+    await b.checkBanners.call(bapp);
+    assert.equal(document.getElementById('hubUpdateBanner').style.display, 'none', 'nothing newer: no banner');
+    setOtaSource('');
+  } finally {
+    globalThis.fetch = prevFetch;
+  }
+});
+
 check.finish();

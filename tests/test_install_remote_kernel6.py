@@ -35,6 +35,9 @@ class FakeRemote:
                  release: str = "2.6.37-ge384483", mounts: str = "", df_kb: int = 100000,
                  unreadable: tuple[str, ...] = ()):
         self.files = dict(files or {})
+        # the executable bit: push writes with cat > (not executable), chmod 755 sets it
+        self.executable: set[str] = set()
+        self.pushed: list[str] = []
         self.ubi_fails = ubi_fails
         self.release, self.mounts, self.df_kb, self.unreadable = release, mounts, df_kb, unreadable
         self.log: list[str] = []
@@ -62,8 +65,13 @@ class FakeRemote:
         if m := re.fullmatch(r"(?:\S+ )?wc -c < (\S+)( 2>/dev/null; true)?", cmd):
             f = self.files.get(m.group(1))
             return f"{len(f)}\n" if f is not None else "\n"
-        if m := re.fullmatch(r"chmod \d+ '([^']+)\.tmp' && mv -f '\1\.tmp' '\1'", cmd):
-            self.files[m.group(1)] = self.files.pop(m.group(1) + ".tmp")
+        if m := re.fullmatch(r"chmod (\d+) '([^']+)\.tmp' && mv -f '\2\.tmp' '\2'", cmd):
+            self.files[m.group(2)] = self.files.pop(m.group(2) + ".tmp")
+            self.executable.discard(m.group(2) + ".tmp")
+            if int(m.group(1), 8) & 0o100:
+                self.executable.add(m.group(2))
+            else:
+                self.executable.discard(m.group(2))
             return ""
         if m := re.match(r"(?:\S+ )?ubiupdatevol (\S+) (\S+) 2>&1", cmd):
             if self.ubi_fails:
@@ -89,6 +97,8 @@ class FakeRemote:
 
     def push(self, local, remote: str) -> None:
         self.files[remote] = local if isinstance(local, bytes) else local.read_bytes()
+        self.executable.discard(remote)
+        self.pushed.append(remote)
 
     def pull(self, remote: str, local: pathlib.Path) -> None:
         local.write_bytes(self.files[remote])   # as Hub.pull: copied, then compared
@@ -497,11 +507,12 @@ class RollbackRuntime(unittest.TestCase):
         (self.d / "bk").mkdir()
         (self.d / "bk" / "ubi0_0-kernel.img").write_bytes(uimage("Linux-2.6.37-ge384483", pad=10))
 
-    def rollback(self, platform: bytes | None, *args: str) -> RollbackRemote:
-        files = {"/data/remote_ui": b"t64-ui", "/data/busybox": b"t64-bb"}
+    def rollback(self, platform: bytes | None, *args: str, release: str = "6.18.65-harmony") -> RollbackRemote:
+        files = {"/data/remote_ui": b"t64-ui", "/data/remote_ui.bak": b"t64-ui-old", "/data/busybox": b"t64-bb",
+                 "/dev/ubi0_0": b"\xff" * 200}   # the kernel volume: cut
         if platform is not None:
             files["/data/platform"] = platform
-        r = RollbackRemote(files, release="6.18.65-harmony")
+        r = RollbackRemote(files, release=release)
         argv = ["rollback_remote_kernel6.py", "--backup", str(self.d / "bk"), "--yes", *args]
         with mock.patch.object(sys, "argv", argv), mock.patch.object(rrk, "Remote", return_value=r), \
                 mock.patch.object(rrk, "find_key", return_value=None), \
@@ -518,10 +529,25 @@ class RollbackRuntime(unittest.TestCase):
         r = self.rollback(b"v4-time64\n", "--runtime", str(self.d / "b.tar.gz"))
         for n in rrk.RUNTIME_FILES:
             self.assertEqual(r.files[f"/data/{n}"], b"\x7fELF" + n.encode())
+            # init.sh starts no remote_ui that is not executable: chmod, then the rename
+            self.assertIn(f"/data/{n}", r.executable, f"{n} is executable")
+            self.assertNotIn(f"/data/{n}", r.pushed, f"{n} is written only by the rename")
         self.assertEqual(r.files["/data/platform"], b"v4\n")
+        self.assertNotIn("/data/remote_ui.bak", r.files, "no time64 fallback left for the stock kernel")
         self.assertNotIn("/data/dropbear", r.files)
         first_write = next(i for i, c in enumerate(self.log) if "ubiupdatevol" in c)
         self.assertGreater(first_write, self.log.index("printf 'v4\\n' > /data/platform"))
+
+    def test_on_stock_the_nodes_are_made_again_with_the_v4_busybox(self):
+        # stock from kernel2 after a cut write: MKNODS_CMD ran the v4-time64 /data/busybox first
+        (self.d / "b.tar.gz").write_bytes(remote_bundle())
+        r = self.rollback(b"v4-time64\n", "--runtime", str(self.d / "b.tar.gz"), release="2.6.37-ge384483")
+        busybox_in = self.log.index("chmod 755 '/data/busybox.tmp' && mv -f '/data/busybox.tmp' '/data/busybox'")
+        write = next(i for i, c in enumerate(self.log) if "ubiupdatevol" in c)
+        again = [i for i, c in enumerate(self.log) if c == rrk.MKNODS_CMD and busybox_in < i < write]
+        self.assertTrue(again, "MKNODS_CMD after the v4 BusyBox, before the kernel write")
+        self.assertEqual(r.files["/dev/ubi0_0"][:4], uimage("Linux-2.6.37-ge384483")[:4])
+        self.assertIn("/data/busybox", r.executable)
 
     def test_folder_bundle_with_v4_platform(self):
         (self.d / "f" / "bin").mkdir(parents=True)
@@ -546,6 +572,7 @@ class RollbackRuntime(unittest.TestCase):
             with mock.patch.object(rrk, "download", side_effect=AssertionError("downloaded")):
                 r = self.rollback(platform)
             self.assertEqual(r.files["/data/remote_ui"], b"t64-ui")
+            self.assertEqual(r.files["/data/remote_ui.bak"], b"t64-ui-old", "a v4 remote keeps its fallback")
 
     def test_default_is_the_newest_v4_release_checked_by_its_sums(self):
         import hashlib as h
