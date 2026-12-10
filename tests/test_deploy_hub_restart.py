@@ -357,6 +357,35 @@ class DeployHubRestart(unittest.TestCase):
         self.assertFalse(any("index-new" in o and o.startswith("rm") for o in order), order)
 
 
+    def test_app_page_uploaded_after_its_assets_and_old_app_assets_purged_after(self):
+        """The new app (www/app, served at /app/) is deployed as the legacy web UI is: its page
+        after its bundle, its old bundles purged after its page"""
+        www = tempfile.TemporaryDirectory()
+        self.addCleanup(www.cleanup)
+        w = pathlib.Path(www.name)
+        (w / "assets").mkdir()
+        (w / "app" / "assets").mkdir(parents=True)
+        for name in ("index.html.gz", "assets/index-new.js.gz", "app/index.html.gz", "app/assets/index-app2.js.gz"):
+            (w / name).write_bytes(b"x")
+        d = self.make(ui="legacy")
+        d.www_dir = w
+        order: list[str] = []
+        d.deploy_file_if_changed = lambda src, dst, *a, **k: order.append(dst) or True
+
+        def ssh(cmd):
+            if cmd.startswith("for f in /cache/www/app/assets/*"):
+                return subprocess.CompletedProcess(cmd, 0, "index-app1.js.gz\nindex-app2.js.gz\n", "")
+            if cmd.startswith("rm -f '/cache/www/"):
+                order.append(cmd.split("'")[1])
+            return subprocess.CompletedProcess(cmd, 0, "", "")
+
+        d.run_ssh = ssh
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertTrue(d.deploy_webui_files())
+        self.assertEqual(order[:2], ["/cache/www/app/assets/index-app2.js.gz", "/cache/www/assets/index-new.js.gz"])
+        self.assertEqual(set(order[2:4]), {"/cache/www/app/index.html.gz", "/cache/www/index.html.gz"}, order)
+        self.assertEqual(order[4:], ["/cache/www/app/assets/index-app1.js.gz"], order)
+
     def run_webui_upload(self, refuse):
         """The web UI step with the upload of each file answered by refuse(dst): None for a
         success, else the reason deploy_file_if_changed() records ("no space", "upload failed").

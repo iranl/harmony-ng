@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """Build Web UI static assets and gzip compress for embedded HTTP delivery.
 
+The web UI chosen with --ui goes to payload/www (served at /), and the new app (app/ui) to
+payload/www/app (served at /app/ until it becomes the default).
+
 Usage:
     python build/build_webui.py [--ui legacy|new]
 """
@@ -19,6 +22,9 @@ import sys
 def npm_command() -> str:
     return "npm.cmd" if sys.platform == "win32" else "npm"
 
+
+# The new app's folder under the web root: the Hub serves it at /app/ (payload/source/http_server.c)
+APP_WWW = "app"
 
 LOCK_STAMP = ".harmony-lock.sha256"  # sha256 of the package-lock.json node_modules was installed from
 
@@ -128,6 +134,36 @@ def sync_dist_to_www(dist_dir: pathlib.Path, www_dir: pathlib.Path, repo_root: p
     return True
 
 
+def run_vite_build(app_dir: pathlib.Path) -> bool:
+    """`npm run build` in app_dir; False when it failed or wrote no dist/index.html."""
+    print(f"[*] Compiling frontend bundle with Vite in {app_dir.name}...")
+    res = subprocess.run([npm_command(), "run", "build"], cwd=app_dir)
+    if res.returncode != 0 or not (app_dir / "dist" / "index.html").is_file():
+        print(f"[-] Vite build failed in {app_dir.name} (exit code {res.returncode})", file=sys.stderr)
+        return False
+    return True
+
+
+def build_app(www_dir: pathlib.Path, repo_root: pathlib.Path) -> bool:
+    """Build the new app (app/ui) into www_dir/app, gzipped. Run it after the web UI of www_dir
+    is synced: that sync empties the whole folder."""
+    app_dir = repo_root / "app" / "ui"
+    if not app_dir.is_dir():
+        print(f"[-] Error: new app directory {app_dir} not found.", file=sys.stderr)
+        return False
+    return (ensure_node_modules(app_dir) and run_vite_build(app_dir)
+            and sync_dist_to_www(app_dir / "dist", www_dir / APP_WWW, repo_root))
+
+
+def build_ui(app_dir: pathlib.Path, www_dir: pathlib.Path, repo_root: pathlib.Path,
+             favicon: pathlib.Path | None = None) -> bool:
+    """Build the web UI of app_dir into www_dir (served at /), then the new app into www_dir/app.
+    False at the first step that failed (it says why)."""
+    return (build_extras(app_dir, repo_root) and ensure_node_modules(app_dir) and run_vite_build(app_dir)
+            and sync_dist_to_www(app_dir / "dist", www_dir, repo_root, favicon=favicon)
+            and build_app(www_dir, repo_root))
+
+
 def build_webui(ui: str = "legacy", repo_root: pathlib.Path | None = None) -> bool:
     if repo_root is None:
         repo_root = pathlib.Path(__file__).resolve().parent.parent
@@ -136,7 +172,6 @@ def build_webui(ui: str = "legacy", repo_root: pathlib.Path | None = None) -> bo
     app_dir = repo_root / ("android-app" if is_legacy else "frontend")
     ui_label = "Legacy WebUI (android-app)" if is_legacy else "New Modular WebUI v3 (frontend)"
     www_dir = repo_root / "payload" / "www"
-    dist_dir = app_dir / "dist"
 
     print("============================================================")
     print("  Building Web UI Static Assets (Vite & Gzip Compression)   ")
@@ -147,24 +182,10 @@ def build_webui(ui: str = "legacy", repo_root: pathlib.Path | None = None) -> bo
         print(f"[-] Error: WebUI directory {app_dir} not found.", file=sys.stderr)
         return False
 
-    if not build_extras(app_dir, repo_root):
+    if not build_ui(app_dir, www_dir, repo_root, favicon=app_dir / "favicon.png"):
         return False
 
-    if not ensure_node_modules(app_dir):
-        return False
-
-    # 1. Run Vite build
-    print(f"[*] Compiling frontend bundle with Vite in {app_dir.name}...")
-    res = subprocess.run([npm_command(), "run", "build"], cwd=app_dir)
-    if res.returncode != 0:
-        print(f"[-] Vite build failed with exit code {res.returncode}", file=sys.stderr)
-        return False
-
-    # 2. Sync to payload/www and gzip
-    if not sync_dist_to_www(dist_dir, www_dir, repo_root, favicon=app_dir / "favicon.png"):
-        return False
-
-    print(f"[+] {ui_label} assets built and compressed successfully in payload/www!")
+    print(f"[+] {ui_label} and the new app (/app/) built and compressed successfully in payload/www!")
     return True
 
 

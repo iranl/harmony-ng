@@ -92,6 +92,14 @@ src/
 `src/lib/<area>/README.md` says what belongs in each shared folder. `main.ts` applies the theme
 and loads the language before mounting; the shell starts the Hub connection.
 
+## On the Hub
+
+The Hub serves this app at `/app/`, next to the legacy web UI at `/`, until it becomes the
+default. `build/build_webui.py`, `build/deploy_hub.py` and the release build it into
+`payload/www/app` (gzipped), and the Hub installs it in `/cache/www/app`. `/app` is redirected
+to `/app/` because every asset URL is relative (`base: './'`), and an address under `/app/` with
+no file name opens the app's page. The app calls the API of the Hub it is served from.
+
 ## Continuous integration
 
 `.github/workflows/app-ui.yml` runs only when `app/ui/**` or the workflow itself changes:

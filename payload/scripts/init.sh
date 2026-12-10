@@ -171,7 +171,8 @@ esac
 # 1. Clean up legacy flash artifacts to minimize flash wear and reclaim space
 rm -rf /cache/*.log /cache/crashlog-*.json /tmp/harmony_bthid_remote.pid 2>/dev/null || true
 rm -rf /cache/www/assets/icons 2>/dev/null || true
-for _f in /cache/www/assets/*.js /cache/www/assets/*.css /cache/www/index.html; do
+for _f in /cache/www/assets/*.js /cache/www/assets/*.css /cache/www/index.html \
+          /cache/www/app/assets/*.js /cache/www/app/assets/*.css /cache/www/app/index.html; do
   [ -f "${_f}.gz" ] && rm -f "$_f" 2>/dev/null || true
 done
 rm -f /cache/www/assets/*.png.gz /cache/www/*.png.gz 2>/dev/null || true

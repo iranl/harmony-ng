@@ -32,6 +32,10 @@ for _hk_dir in (pathlib.Path(__file__).resolve().parent, pathlib.Path(__file__).
         break
 import ssh_hostkeys  # noqa: E402
 
+# The new app's folder under the web root, served at /app/ (build_webui.APP_WWW; a release bundle
+# has no build_webui.py)
+APP_WWW = "app"
+
 
 def find_default_ssh_key() -> str | None:
     """Find newest harmony_owner key or standard SSH key."""
@@ -348,16 +352,19 @@ class HubDeployer:
         return next((p for p in (self.bin_dir / "busybox", base / "tools" / "bin" / "busybox") if p.is_file()), None)
 
     def purge_obsolete_assets(self) -> None:
-        """Remove the Hub's web UI assets that the build being deployed no longer has."""
-        remote_assets_res = self.run_ssh("for f in /cache/www/assets/*; do [ -f \"$f\" ] && echo \"${f##*/}\"; done; true")
-        for r_file in remote_assets_res.stdout.splitlines():
-            r_file = r_file.strip()
-            if r_file and not (self.www_dir / "assets" / r_file).is_file():
-                if self.dry_run:
-                    print(f"    -> Would purge obsolete asset: {r_file}")
-                else:
-                    print(f"    [-] Purging obsolete asset: {r_file}")
-                    self.run_ssh(f"rm -f '/cache/www/assets/{r_file}' 2>/dev/null || true")
+        """Remove the Hub's web UI assets, the legacy UI's and the new app's, that the build being
+        deployed no longer has."""
+        for assets in ("assets", f"{APP_WWW}/assets"):
+            remote_assets_res = self.run_ssh(
+                f"for f in /cache/www/{assets}/*; do [ -f \"$f\" ] && echo \"${{f##*/}}\"; done; true")
+            for r_file in remote_assets_res.stdout.splitlines():
+                r_file = r_file.strip()
+                if r_file and not (self.www_dir / assets / r_file).is_file():
+                    if self.dry_run:
+                        print(f"    -> Would purge obsolete asset: {assets}/{r_file}")
+                    else:
+                        print(f"    [-] Purging obsolete asset: {assets}/{r_file}")
+                        self.run_ssh(f"rm -f '/cache/www/{assets}/{r_file}' 2>/dev/null || true")
 
     def deploy_webui_files(self) -> bool:
         """Upload the web UI: the assets, then the page itself (index.html*), then the purge of the
@@ -372,10 +379,12 @@ class HubDeployer:
         files = sorted(
             (pathlib.Path(root) / f for root, _, names in os.walk(self.www_dir) for f in names),
             key=lambda w: w.relative_to(self.www_dir).as_posix())
-        is_page = lambda w: w.parent == self.www_dir and w.name.startswith("index.html")
+        # the legacy UI's page and the new app's (www/app): each names the bundle uploaded first
+        is_page = lambda w: w.parent in (self.www_dir, self.www_dir / APP_WWW) and w.name.startswith("index.html")
+        remote = lambda w: f"/cache/www/{w.relative_to(self.www_dir).as_posix()}"
         purged = False
         for wfile in [w for w in files if not is_page(w)]:
-            dst = f"/cache/www/{wfile.relative_to(self.www_dir).as_posix()}"
+            dst = remote(wfile)
             failures = len(self.deploy_failures)
             if self.deploy_file_if_changed(wfile, dst, "644"):
                 continue
@@ -399,7 +408,7 @@ class HubDeployer:
             return False
 
         for wfile in [w for w in files if is_page(w)]:
-            self.deploy_file_if_changed(wfile, f"/cache/www/{wfile.name}", "644")
+            self.deploy_file_if_changed(wfile, remote(wfile), "644")
         if any(f.startswith("/cache/www/") for f in self.deploy_failures):
             print("    [-] Web UI: the page was not deployed"
                   + (" after the old assets were purged for room: the web UI does not load until a deploy "
@@ -938,7 +947,8 @@ class HubDeployer:
             # Query remote hashes for core binaries and configs
             self.query_remote_hashes(
                 "/data/harmony/bin/* /data/harmony/lib/* /data/harmony/* /data/harmony/config/* /cache/www/* "
-                "/cache/www/assets/* /cache/www/assets/themes/* /cache/modules/* /cache/kernel6/busybox "
+                "/cache/www/assets/* /cache/www/assets/themes/* /cache/www/app/* /cache/www/app/assets/* "
+                "/cache/modules/* /cache/kernel6/busybox "
                 "/cache/icons.tar.gz /etc/init.d/rcS.local"
             )
 
@@ -1171,7 +1181,8 @@ class HubDeployer:
                 self.deploy_file_if_changed(rcs_local, "/etc/init.d/rcS.local", "755")
         else:
             print("[*] WebUI-only deployment mode active (--webui-only).")
-            self.query_remote_hashes("/cache/www/* /cache/www/assets/* /cache/www/assets/themes/* /cache/icons.tar.gz")
+            self.query_remote_hashes("/cache/www/* /cache/www/assets/* /cache/www/assets/themes/* "
+                                    "/cache/www/app/* /cache/www/app/assets/* /cache/icons.tar.gz")
 
         # 4. Deploy WebUI to /cache/www/
         print(f"[4/5] Building & syncing WebUI ({self.ui_choice}) to /cache/www/ (MD5 check)...")
@@ -1184,22 +1195,8 @@ class HubDeployer:
                 # One copy of the build steps for build_webui.py and this tool (same folder)
                 sys.path.insert(0, str(self.script_dir))
                 import build_webui
-                if not build_webui.build_extras(ui_src_dir, self.repo_root):
+                if not build_webui.build_ui(ui_src_dir, self.www_dir, self.repo_root):
                     print("[-] WebUI build failed. Nothing deployed from this step.", file=sys.stderr)
-                    return False
-
-                if not build_webui.ensure_node_modules(ui_src_dir):
-                    print("[-] WebUI build failed. Nothing deployed from this step.", file=sys.stderr)
-                    return False
-
-                print(f"[*] Compiling frontend bundle with Vite ({ui_src_dir.name})...")
-                build_res = subprocess.run([build_webui.npm_command(), "run", "build"], cwd=ui_src_dir)
-                if build_res.returncode != 0 or not (ui_src_dir / "dist" / "index.html").is_file():
-                    print(f"[-] WebUI build failed in {ui_src_dir.name}. Nothing deployed from this step.", file=sys.stderr)
-                    return False
-
-                if not build_webui.sync_dist_to_www(ui_src_dir / "dist", self.www_dir, self.repo_root):
-                    print("[-] WebUI packaging failed. Nothing deployed from this step.", file=sys.stderr)
                     return False
 
         if not self.dry_run:
@@ -1270,7 +1267,7 @@ class HubDeployer:
                 )
 
         if not self.dry_run:
-            self.run_ssh("chmod 755 /cache/www /cache/www/assets 2>/dev/null || true")
+            self.run_ssh("chmod 755 /cache/www /cache/www/assets /cache/www/app /cache/www/app/assets 2>/dev/null || true")
 
         # 5. Reboot, hot restart, or nothing to restart (web UI only)
         if not self.finish_services():

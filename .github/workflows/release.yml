@@ -125,7 +125,9 @@ jobs:
         with:
           node-version: '26'
           cache: 'npm'
-          cache-dependency-path: 'android-app/package-lock.json'
+          cache-dependency-path: |
+            android-app/package-lock.json
+            app/ui/package-lock.json
       - name: Set up Emscripten
         uses: mymindstorm/setup-emsdk@v15
         with:
@@ -137,11 +139,18 @@ jobs:
         run: |
           npm ci
           npm run build
+      - name: Build the new app (served at /app/)
+        working-directory: app/ui
+        run: |
+          npm ci
+          npm run build
       - name: Sync to payload/www & Gzip
         run: |
-          mkdir -p payload/www
+          mkdir -p payload/www/app
           cp -rf android-app/dist/* payload/www/
           python build/gzip_assets.py payload/www
+          cp -rf app/ui/dist/* payload/www/app/
+          python build/gzip_assets.py payload/www/app
       - name: Archive WebUI artifact
         uses: actions/upload-artifact@v7
         with:

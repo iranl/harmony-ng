@@ -4,7 +4,8 @@
 - payload/www is replaced as a whole: old hashed bundles, a theme removed from the project
   and the other UI's files do not stay next to the new build;
 - a failed gzip, WebAssembly or theme step is a failure, not "built successfully";
-- building the APK leaves payload/www (the Hub's web UI) alone.
+- building the APK leaves payload/www (the Hub's web UI) alone;
+- the new app (app/ui) is built into payload/www/app after the web UI, which empties payload/www.
 No npm, no emcc: the tools' subprocess calls are replaced where needed.
 """
 
@@ -72,6 +73,34 @@ class WebuiSync(unittest.TestCase):
              mock.patch.object(build_webui.subprocess, "run", side_effect=fake_run), \
              contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
             self.assertFalse(build_webui.build_extras(self.root / "app", self.root))
+
+    def test_new_app_built_into_www_app_after_the_web_ui(self):
+        legacy = self.root / "android-app"
+        shutil.copytree(self.dist, legacy / "dist")
+        app = self.root / "app" / "ui"
+        (app / "dist" / "assets").mkdir(parents=True)
+        (app / "dist" / "index.html").write_text("<html>app</html>")
+        (app / "dist" / "assets" / "index-app.js").write_text("console.log('app')")
+        (self.www / "app" / "assets").mkdir(parents=True)
+        (self.www / "app" / "assets" / "index-old-app.js.gz").write_bytes(b"old app")
+        with mock.patch.object(build_webui, "build_extras", return_value=True), \
+             mock.patch.object(build_webui, "ensure_node_modules", return_value=True), \
+             mock.patch.object(build_webui, "run_vite_build", return_value=True) as vite, \
+             contextlib.redirect_stdout(io.StringIO()):
+            self.assertTrue(build_webui.build_ui(legacy, self.www, self.root))
+        self.assertEqual([c.args[0] for c in vite.call_args_list], [legacy, app])
+        self.assertEqual(self.files(), ["app/assets/index-app.js.gz", "app/index.html.gz",
+                                        "assets/index-new.js.gz", "index.html.gz"])
+
+    def test_new_app_failure_is_a_failure(self):
+        legacy = self.root / "android-app"
+        shutil.copytree(self.dist, legacy / "dist")
+        (self.root / "app" / "ui").mkdir(parents=True)
+        with mock.patch.object(build_webui, "build_extras", return_value=True), \
+             mock.patch.object(build_webui, "ensure_node_modules", return_value=True), \
+             mock.patch.object(build_webui, "run_vite_build", side_effect=[True, False]), \
+             contextlib.redirect_stdout(io.StringIO()):
+            self.assertFalse(build_webui.build_ui(legacy, self.www, self.root))
 
     def test_apk_build_leaves_payload_www(self):
         app = self.root / "android-app"
