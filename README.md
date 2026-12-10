@@ -161,7 +161,7 @@ Harmony-NG 4.0.0 completely replaces the 15-year-old vendor Linux 2.6.31 kernel 
   - `harmony_cc2544.c`: Dedicated SPI driver for the Texas Instruments CC2544 2.4 GHz RF transceiver, implementing Report `0x12` and Report `0x20` protocol framing with hardware interrupt handling.
   - `harmony_i2s.c`: DMA-driven I2S infrared transmitter and receiver replacing the proprietary vendor `ath_i2s`.
   - `harmony_pimento.c`: Front-panel multi-color LED and pairing button handler.
-- **Kernel Patches**: the kernel carries four own patches (`build/kernel6/patches/`).
+- **Kernel Patches**: the kernel carries five own patches (`build/kernel6/patches/`).
 - **Flash Repartitioning & SquashFS Overlay**: Merges the legacy split 5MB `/data` and 5MB `/cache` partitions into a unified **~10 MB JFFS2 writable partition**, mounted as an overlay on top of an XZ-compressed SquashFS root filesystem.
 - **Kernel Futex Support**: True kernel-level fast userspace mutexes (`futex`), enabling zero-CPU condition waits (`cond_timedwait`) and thread synchronization without busy-polling.
 
