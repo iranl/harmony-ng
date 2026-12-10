@@ -61,11 +61,11 @@ its build list does not show it.
   then install it with `python remote/deploy_remote.py`.
 - Going back (instead of step 7): no update channel leads back to `v4`, a `v4-time64` Hub follows
   the `v4-time64` builds and releases only. Install a `v4` release with its release bundle
-  (`build/deploy_hub.py`; the transition release's or a newer one, a 4.0.x one works too) and
+  (`build/deploy_hub.py`; the transition release's, 4.0.0 beta3, the last `v4` release; an older 4.0.0 beta's works too) and
   answer yes when it offers to write the bundle's kernel and root file system. Never use
-  `--skip-kernel-check` there: it would put `v4` programs on the `v4-time64` C library. A 4.0.x
-  bundle leaves the Hub's platform mark (`/data/harmony/platform`) at `v4-time64`, which 4.0.x
-  ignores; the transition release's package carries the `v4` mark, so its update replaces it
+  `--skip-kernel-check` there: it would put `v4` programs on the `v4-time64` C library. The bundle
+  of beta-2 or older leaves the Hub's platform mark (`/data/harmony/platform`) at `v4-time64`, which
+  that beta ignores; the transition release's package carries the `v4` mark, so its update replaces it
   (#416).
   Then update the remotes from the **Remotes** page (a `v4` Hub sends its image to any remote).
 

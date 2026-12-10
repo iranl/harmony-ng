@@ -61,10 +61,11 @@ fi
 grep -q '^curl ' "$WORK/log" || { echo "FAIL: the bad cached file was not fetched again"; exit 1; }
 [ ! -e "$TAR" ] || { echo "FAIL: the bad cached file is still there"; exit 1; }
 
-# 3. Every Bootlin download in the workflows is checked
+# 3. Every Bootlin download in the workflows is checked (dev-ota.yml checks its hash inside its
+#    fetch() function; tests/test_dev_ota_workflow.py pins its four hashes and cache keys)
 for wf in "$REPO_ROOT/.github/workflows/ci.yml" "$REPO_ROOT/.github/workflows/release.yml"; do
     n_dl=$(grep -c 'toolchains.bootlin.com' "$wf")
-    n_ck=$(grep -c 'toolchain.tar.bz2" | sha256sum -c -' "$wf")
+    n_ck=$(grep -c '\.tar\.\(bz2\|xz\)" | sha256sum -c -' "$wf")
     [ "$n_dl" -gt 0 ] && [ "$n_dl" = "$n_ck" ] || { echo "FAIL: $wf: $n_dl toolchain downloads, $n_ck checked"; exit 1; }
     if grep -q 'curl -sSL "https://toolchains.bootlin.com[^"]*" | tar' "$wf"; then
         echo "FAIL: $wf still pipes an unchecked toolchain download into tar"; exit 1
@@ -99,7 +100,10 @@ grep -q 'BEARSSL_FETCH=1' "$WORK/out" || { echo "FAIL: no word about BEARSSL_FET
 # 5. build/vendor/bearssl is the upstream tree of the pinned commit, byte for byte
 BEARSSL_TREE=$(sed -n 's/^BEARSSL_TREE="\([0-9a-f]*\)"$/\1/p' "$REPO_ROOT/build/fetch_bearssl.sh")
 if git -C "$REPO_ROOT" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-    tree=$(cd "$REPO_ROOT" && GIT_INDEX_FILE="$WORK/vendor.index" git add -f build/vendor/bearssl \
+    # the index starts from HEAD: with core.fileMode=false (the Windows default) git add keeps the
+    # committed mode of a tracked file instead of recording 100644 for the three 100755 ones
+    tree=$(cd "$REPO_ROOT" && GIT_INDEX_FILE="$WORK/vendor.index" git read-tree HEAD \
+        && GIT_INDEX_FILE="$WORK/vendor.index" git add -f build/vendor/bearssl \
         && GIT_INDEX_FILE="$WORK/vendor.index" git write-tree --prefix=build/vendor/bearssl/)
     [ "$tree" = "$BEARSSL_TREE" ] || { echo "FAIL: build/vendor/bearssl has tree $tree, not $BEARSSL_TREE (BearSSL $BEARSSL_COMMIT)"; exit 1; }
 else
@@ -112,5 +116,42 @@ named=$(cd "$REPO_ROOT" && grep -rlI -e 'bearssl\.org' -e 'busybox\.net' .github
     --exclude-dir=node_modules --exclude=test_build_downloads.sh 2>/dev/null | sort | tr '\n' ' ')
 [ "$named" = "build/build_busybox.sh build/fetch_bearssl.sh build/vendor/README.md " ] \
     || { echo "FAIL: bearssl.org or busybox.net named in: $named"; exit 1; }
+
+# 7. The output name follows TOOLCHAIN_VER, so the toolchain of that version is required: with
+# only another compiler on PATH (a 2026.08-1 build would land as busybox_stock, which the stock-Hub
+# tools stage) the build stops and writes nothing
+mkdir -p "$WORK/tc/repo/build/vendor" "$WORK/tc/repo/build/toolchains/mips32--uclibc--stable-2026.08-1/bin" \
+    "$WORK/tc/repo/build/toolchains/armv5-eabi--uclibc--stable-2026.08-1/bin" "$WORK/tc/bin"
+cp "$REPO_ROOT/build/build_busybox.sh" "$WORK/tc/repo/build/"
+cp "$REPO_ROOT/build/vendor/busybox-1.36.1.tar.bz2" "$WORK/tc/repo/build/vendor/"
+for cc in mips-buildroot-linux-uclibc-gcc arm-buildroot-linux-uclibcgnueabi-gcc; do
+    printf '#!/bin/sh\necho "%s ran" >> "$FAKE_LOG"\nexit 1\n' "$cc" > "$WORK/tc/bin/$cc"
+    chmod +x "$WORK/tc/bin/$cc"
+done
+# the 2026.08-1 compilers are there too: a 2017.05 build must never take them
+for t in mips32:mips-buildroot-linux-uclibc-gcc armv5-eabi:arm-buildroot-linux-uclibcgnueabi-gcc; do
+    f="$WORK/tc/repo/build/toolchains/${t%%:*}--uclibc--stable-2026.08-1/bin/${t#*:}"
+    printf '#!/bin/sh\necho "2026.08-1 %s ran" >> "$FAKE_LOG"\nexit 1\n' "${t#*:}" > "$f"
+    chmod +x "$f"
+done
+for arch in mips arm; do
+    : > "$WORK/log"
+    if PATH="$WORK/tc/bin:$PATH" FAKE_LOG="$WORK/log" TOOLCHAIN_VER=2017.05 LINK=static \
+            bash "$WORK/tc/repo/build/build_busybox.sh" "$arch" >"$WORK/out" 2>&1; then
+        echo "FAIL: $arch BusyBox with TOOLCHAIN_VER=2017.05 built without the 2017.05 toolchain"; exit 1
+    fi
+    grep -q 'toolchain for TOOLCHAIN_VER=2017.05' "$WORK/out" || { echo "FAIL: $arch: no word about the missing toolchain"; cat "$WORK/out"; exit 1; }
+    [ ! -s "$WORK/log" ] || { echo "FAIL: $arch: another toolchain's compiler ran:"; cat "$WORK/log"; exit 1; }
+    ! grep -q 'Toolchain:' "$WORK/out" || { echo "FAIL: $arch: the build went on without its toolchain"; cat "$WORK/out"; exit 1; }
+done
+[ ! -e "$WORK/tc/repo/payload/bin/busybox_stock" ] && [ ! -e "$WORK/tc/repo/remote/bin/busybox_stock" ] \
+    || { echo "FAIL: a busybox_stock was written"; exit 1; }
+# any other TOOLCHAIN_VER takes that version's folder, never the 2026.08-1 one
+: > "$WORK/log"
+if PATH="$WORK/tc/bin:$PATH" FAKE_LOG="$WORK/log" TOOLCHAIN_VER=2025.08-1 \
+        bash "$WORK/tc/repo/build/build_busybox.sh" mips >"$WORK/out" 2>&1; then
+    echo "FAIL: TOOLCHAIN_VER=2025.08-1 built with another version's toolchain"; exit 1
+fi
+grep -q 'mips32--uclibc--stable-2025.08-1/bin' "$WORK/out" || { echo "FAIL: TOOLCHAIN_VER=2025.08-1: not its own folder"; cat "$WORK/out"; exit 1; }
 
 echo "PASS: build downloads are checked against their SHA-256, BearSSL and BusyBox build without network"

@@ -210,7 +210,7 @@ int rf_build_status_json(char *body, size_t len, unsigned flags) {
     uint32_t ota_tot_b = g_rf_ota.total_bytes;
     uint16_t ota_sent_c = g_rf_ota.sent_chunks;
     uint16_t ota_tot_c = g_rf_ota.total_chunks;
-    char ota_err[64];
+    char ota_err[sizeof(g_rf_ota.error_msg)];
     snprintf(ota_err, sizeof(ota_err), "%s", g_rf_ota.error_msg);
     pthread_mutex_unlock(&g_ota_lock);
 
@@ -976,6 +976,16 @@ void *api_server_worker(void *arg) {
                     char res[256];
                     int rlen = snprintf(res, sizeof(res),
                         "HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{\"status\":\"unsupported\",\"slot\":%d,\"error\":\"Companion remotes do not support OTA\",\"ok\":false}", slot);
+                    write(cli, res, rlen);
+                } else if (slot >= 1 && slot <= MAX_PAIRED_REMOTES && !rf_remote_can_run_image((uint8_t)slot)) {
+                    /* A "v4-time64" remote_ui (uClibc-ng 1.0.59, 64-bit time_t) on a remote still on
+                     * the stock 2.6.37 kernel is a binary its kernel cannot run: the remote would be
+                     * left without its UI. Refused until the remote reports RF_CAP_TIME64_KERNEL
+                     * (migrate it over USB first with tools/install_remote_kernel6.py). A remote
+                     * switched before its remote_ui reported the bit needs one deploy over USB. */
+                    char res[448];
+                    int rlen = snprintf(res, sizeof(res),
+                        "HTTP/1.1 409 Conflict\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{\"status\":\"needs_kernel6\",\"slot\":%d,\"error\":\"This remote does not report the Linux 6.18 system: switch it over USB first (tools/install_remote_kernel6.py). A remote already on 6.18 needs one install over USB (remote/deploy_remote.py), then it can be updated over RF\",\"ok\":false}", slot);
                     write(cli, res, rlen);
                 } else if (rf_remote_needs_usb_update((uint8_t)slot)) {
                     char res[384];

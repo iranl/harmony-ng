@@ -163,10 +163,11 @@ int ota_manifest_accept(const char *manifest_text, int klass, const ota_channel_
     const cJSON *dev = cJSON_GetObjectItemCaseSensitive(root, "dev");
     const cJSON *dch = cJSON_IsObject(dev) ? cJSON_GetObjectItemCaseSensitive(dev, "channel") : NULL;
     /* A manifest made for another system (a release of the stock-kernel tree names "v3"): its
-     * binaries cannot run here. Absent is a release published before manifests named one. The
-     * platform this one crosses to (ota_source.h) only with its system images (manifest_crosses). */
-    if (platform && !(cJSON_IsString(platform) && strcmp(platform->valuestring, HARMONY_OTA_PLATFORM) == 0) &&
-        !manifest_crosses(root, platform)) {
+     * binaries cannot run here. Absent is a release published before manifests named one, so
+     * "v4": a v4-time64 build refuses it (every manifest since names its platform). The platform
+     * this one crosses to (ota_source.h) only with its system images (manifest_crosses). */
+    const char *pf = !platform ? "v4" : cJSON_IsString(platform) ? platform->valuestring : "";
+    if (strcmp(pf, HARMONY_OTA_PLATFORM) != 0 && !manifest_crosses(root, platform)) {
         if (err && err_sz) snprintf(err, err_sz, "manifest is for another system (platform is not %s)", HARMONY_OTA_PLATFORM);
     } else if (klass == OTA_CLASS_RELEASE) {
         /* the release pipeline never writes one: a release-signed "dev" object is not ours */

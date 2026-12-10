@@ -41,8 +41,8 @@ FAKE_SSH = """#!/bin/sh
 for last; do :; done
 printf '%s\\n' "$last" >> "$FAKE_DIR/log"
 case "$last" in
+  *"-cf - /etc/passwd >/dev/null"*) exit "${FAKE_TAR_PROBE_RC:-0}" ;;  # the tar probe
   *"-cf -"*) cat "$FAKE_TAR"; exit 0 ;;
-  *"--help"*) exit "${FAKE_TAR_HELP_RC:-0}" ;;
   "uname -m") echo "$FAKE_MACHINE" ;;
   *ath0/address*) echo "$FAKE_MAC" ;;
   *"walk()"*) echo "2 99914b932bd37a50b983c5e7c90ae93b /data/resources/DeviceList.json" ;;  # stock files on the Hub
@@ -94,8 +94,31 @@ class BackupHubTarget(unittest.TestCase):
         self.assertEqual(list(self.backups.glob("*.tar")), [])
 
     def test_no_tar_is_a_failure(self):
-        os.environ["FAKE_TAR_HELP_RC"] = "1"  # no tar applet, and no local busybox to stage
+        os.environ["FAKE_TAR_PROBE_RC"] = "1"  # no working tar, and no local busybox to stage
         self.assertFalse(self.run_backup(), "a skipped backup was reported as done")
+
+    def test_staged_busybox_that_fails_is_removed(self):
+        # a local copy that does not run on this Hub must not stay in /tmp: the root tools would
+        # find it there and use it until the Hub reboots
+        bb = self.base / "payload" / "bin" / "busybox_stock"
+        bb.parent.mkdir(parents=True)
+        bb.write_bytes(b"not for this kernel")
+        os.environ["FAKE_TAR_PROBE_RC"] = "1"
+        self.assertFalse(self.run_backup())
+        cmds = self.commands()
+        self.assertIn("cat > /tmp/busybox && chmod 755 /tmp/busybox", cmds)
+        self.assertEqual(cmds[-1], "rm -f /tmp/busybox 2>/dev/null || true")
+
+    def test_checkout_stages_the_stock_build(self):
+        bb = self.base / "payload" / "bin"
+        bb.mkdir(parents=True)
+        (bb / "busybox").write_bytes(b"6.18 rescue copy")
+        self.assertIsNone(backup_hub.find_stock_busybox(self.base), "the Linux 6.18 build is never staged")
+        (bb / "busybox_stock").write_bytes(b"2017.05 build")
+        self.assertEqual(backup_hub.find_stock_busybox(self.base), bb / "busybox_stock")
+        (self.base / "tools" / "bin").mkdir(parents=True)
+        (self.base / "tools" / "bin" / "busybox").write_bytes(b"bundle")
+        self.assertEqual(backup_hub.find_stock_busybox(self.base), bb / "busybox_stock")
 
     def test_saves_wifi_host_keys_and_stock_boot_script(self):
         self.assertTrue(self.run_backup())

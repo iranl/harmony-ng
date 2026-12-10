@@ -41,7 +41,8 @@ def load_setup_tool():
 
 
 class FakeRemote:
-    def __init__(self, scp_fails=(), mv_fails=()):
+    def __init__(self, scp_fails=(), mv_fails=(), release="6.18.65-harmony"):
+        self.release = release
         self.files: dict[str, bytes] = {}
         self.scp_fails = set(scp_fails)
         self.mv_fails = set(mv_fails)
@@ -59,6 +60,8 @@ class FakeRemote:
         self.commands.append(line)
         if line == "uname -a":
             return subprocess.CompletedProcess(cmd, 0, "Linux juniper armv5tejl\n", "")
+        if line == "uname -r":
+            return subprocess.CompletedProcess(cmd, 0, self.release + "\n", "")
         m = re.match(r"chmod \S+ (\S+)\.new.*mv -f \S+ (\S+)", line)
         if m:
             final = m.group(2)
@@ -133,6 +136,56 @@ class DeployRemoteFailures(unittest.TestCase):
         self.assertIn("Deployment complete", out)
         self.assertTrue(remote.restarted)
         self.assertEqual(remote.files["/data/remote_ui"], b"content of remote_ui\n")
+
+
+    def stock_kernel_files(self, platform: str) -> pathlib.Path:
+        """A bin/ with this platform and a busybox_stock"""
+        base = pathlib.Path(self.tmp.name)
+        (base / "platform").write_text(platform + "\n")
+        stock = base / "busybox_stock"
+        stock.write_bytes(b"stock busybox\n")
+        self.mod.BIN_DIR, self.mod.STOCK_BUSYBOX = base, stock
+        return stock
+
+    def test_stock_kernel_gets_no_time64_runtime(self):
+        # v4-time64 binaries cannot run on 2.6.37: only the scripts and busybox_stock go there
+        self.stock_kernel_files("v4-time64")
+        remote = FakeRemote(release="2.6.37-ge384483")
+        code, out = self.deploy(remote)
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("/data/remote_ui", remote.files)
+        self.assertNotIn("/data/remote_sync", remote.files)
+        self.assertEqual(remote.files["/data/busybox"], b"stock busybox\n")
+        self.assertIn("/data/init.sh", remote.files)
+        self.assertIn("install_remote_kernel6.py", out)
+        self.assertFalse(remote.restarted)
+        # a remote in use today keeps its older remote_ui: making the stock UI executable would
+        # start it beside remote_ui at the next boot; rcS.local makes it executable when needed
+        sent = "\n".join(remote.commands)
+        self.assertNotIn("/opt/luadraws/luadraws", sent)
+        self.assertNotIn("/data/platform", sent)
+
+    def test_6_18_kernel_gets_the_runtime(self):
+        self.stock_kernel_files("v4-time64")
+        remote = FakeRemote(release="6.18.65-harmony")
+        code, out = self.deploy(remote)
+        self.assertEqual(code, 0, out)
+        self.assertIn("/data/remote_ui", remote.files)
+
+    def test_v4_build_on_stock_kernel_gets_the_runtime(self):
+        self.stock_kernel_files("v4")
+        remote = FakeRemote(release="2.6.37-ge384483")
+        code, out = self.deploy(remote)
+        self.assertEqual(code, 0, out)
+        self.assertIn("/data/remote_ui", remote.files)
+
+    def test_kernel_too_old(self):
+        self.assertTrue(self.mod.kernel_too_old("2.6.37-ge384483", "v4-time64"))
+        self.assertTrue(self.mod.kernel_too_old("2.6.37-ge384483", ""))
+        self.assertFalse(self.mod.kernel_too_old("2.6.37-ge384483", "v4"))
+        self.assertFalse(self.mod.kernel_too_old("6.18.65-harmony", "v4-time64"))
+        self.assertTrue(self.mod.kernel_too_old("", "v4-time64"))
+        self.assertFalse(self.mod.kernel_too_old("", "v4"))
 
 
 class ReadyToGoTests(unittest.TestCase):
@@ -357,7 +410,7 @@ class HubBusyboxStagingTests(unittest.TestCase):
         mod = self._load("tools/backup_hub.py", "backup_hub_stage_test")
         fake_repo = self.base / "repo"
         (fake_repo / "payload" / "bin").mkdir(parents=True)
-        (fake_repo / "payload" / "bin" / "busybox").write_bytes(self.bb.read_bytes())
+        (fake_repo / "payload" / "bin" / "busybox_stock").write_bytes(self.bb.read_bytes())
         run_calls = []
 
         def fake_run(cmd, **kwargs):
@@ -366,7 +419,7 @@ class HubBusyboxStagingTests(unittest.TestCase):
                 return subprocess.CompletedProcess(cmd, 0, "mips\n", "")
             if "test -x /cache/bin/busybox" in cmd[-1] or "test -x /data/harmony/bin/busybox" in cmd[-1]:
                 return subprocess.CompletedProcess(cmd, 1, "", "")
-            if "tar --help" in cmd[-1]:
+            if "tar -cf - /etc/passwd" in cmd[-1]:   # the check that tar reads a file
                 return subprocess.CompletedProcess(cmd, 1, "", "")
             return subprocess.CompletedProcess(cmd, 0, "", "")
 
@@ -394,17 +447,20 @@ class HubBusyboxStagingTests(unittest.TestCase):
                 return subprocess.CompletedProcess(cmd, 0, "2.6.31-stock\n", "")
             return subprocess.CompletedProcess(cmd, 0, "", "")
 
+        out = io.StringIO()
+        # restore_stock stages through root_hub_usb.stage_stock_busybox, which looks up the local copy
         with mock.patch.object(mod, "run_ssh_cmd", side_effect=fake_ssh), \
              mock.patch.object(mod, "stock_resources_to_add", return_value=None), \
-             mock.patch.object(mod, "find_busybox_binary", return_value=self.bb), \
+             mock.patch.object(sys.modules["tools.root_hub_usb"], "find_busybox_binary", return_value=self.bb), \
              mock.patch.object(mod.ssh_hostkeys, "run_with_input", return_value=subprocess.CompletedProcess(["ssh"], 1, b"", b"No space left on device")), \
              mock.patch.object(mod.subprocess, "run", side_effect=fake_run), \
              mock.patch.object(mod.time, "sleep"), \
-             contextlib.redirect_stdout(io.StringIO()), \
+             contextlib.redirect_stdout(out), \
              self.assertRaises(RuntimeError) as ctx:
             mod.restore_stock_configuration("hub.invalid", None, self.base / "bk.tar", False, ["cache/x"])
 
-        self.assertIn("No space left on device", str(ctx.exception))
+        self.assertIn("nothing was restored", str(ctx.exception))
+        self.assertIn("No space left on device", out.getvalue())
         self.assertTrue(any(c[-1] == "rm -f /tmp/busybox" for c in run_calls))
 
     def test_root_hub_usb_staging_failure_cleans_and_reports_stderr(self):
@@ -476,6 +532,9 @@ class HubBusyboxStagingTests(unittest.TestCase):
         mod.DEPLOY_FILES = []
         mod.RCS_LOCAL_FILE = self.base / "no_rcS"
         mod.ready_to_go = lambda *a, **k: True
+        # a v4 runtime: a v4-time64 one is refused on this stock-kernel remote (kernel_too_old)
+        (self.base / "platform").write_text("v4\n")
+        mod.BIN_DIR = self.base
         calls = []
 
         def fake_run_cmd(cmd):
@@ -511,6 +570,9 @@ class HubBusyboxStagingTests(unittest.TestCase):
         mod.DEPLOY_FILES = []
         mod.RCS_LOCAL_FILE = self.base / "no_rcS"
         mod.ready_to_go = lambda *a, **k: True
+        # a v4 runtime: a v4-time64 one is refused on this stock-kernel remote (kernel_too_old)
+        (self.base / "platform").write_text("v4\n")
+        mod.BIN_DIR = self.base
         commands = []
 
         def fake_run_cmd(cmd):

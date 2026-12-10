@@ -232,7 +232,7 @@ class DevOtaWorkflow(unittest.TestCase):
         # the bundle that leads back, and the platform mark an older one leaves
         back = t64.split("No update channel leads back")[1]
         self.assertIn("a v4 release bundle", back)
-        self.assertIn("a 4.0.x one works too", back)
+        self.assertIn("4.0.0 beta3, the last v4 release; an older 4.0.0 beta's works too", back)
         self.assertIn("answer yes when it offers to write the bundle's kernel and root file system", back)
         self.assertIn("Then update the remotes from the Remotes page", t64)
         for bad in ("", "v5", "v4;id"):
