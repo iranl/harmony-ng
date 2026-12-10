@@ -42,7 +42,7 @@ Returns high-level hub status, firmware, identity, active activity, flash space,
     "version": "2.2.0",
     "commit": "abc1234",
     "api_version": 2,
-    "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake", "update_state", "sleep_timer", "device_state"],
+    "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake", "update_state", "sleep_timer", "device_state", "device_state_reports"],
     "legacy_enabled": false,
     "mdns_enabled": true,
     "boot_time": 1762352379,
@@ -113,9 +113,10 @@ Returns high-level hub status, firmware, identity, active activity, flash space,
     (1.12), `mqtt_v2` (8.1), `rf_wake` (`POST /api/rf/wake`), `update_state` (the update fields of
     the hub object, their push 10.13d and the `update_status` action 10.6a), `sleep_timer`
     (`/api/sleep-timer` 4.4a, the snapshot's `sleep_timer` 10.14, its push 10.13e, MQTT
-    `<base>/sleep_timer`), `device_state` (the device state of section 13 without reports:
-    `GET /api/device-state`, the `device_state` event, the snapshot's `device_state`, MQTT
-    `<base>/device_state`; `device_state_reports` is not announced yet, 13.4).
+    `<base>/sleep_timer`), `device_state` (the device state of section 13: `GET
+    /api/device-state`, the `device_state` event, the snapshot's `device_state`, MQTT
+    `<base>/device_state`), `device_state_reports` (reports of the `ha` source accepted, 13.4: the
+    `device_state` action, `POST /api/device-state`, MQTT `<base>/device_state/report`).
   - `legacy_enabled`, `mdns_enabled`: mirror the settings of the Logitech protocol shim (default
     off) and the mDNS responder (default on), see 1.9.
   - `ir_capture`: whether the IR capture mode (5.5) is on; `false` at every start, never stored.
@@ -2873,6 +2874,7 @@ and `ts` as on the WebSocket (10.8 to 10.13); `hub` and `config` carry `ts` only
 | `<base>/rf` | yes | 1 | `rf_status` (10.12) |
 | `<base>/sleep_timer` | yes | 1 | `sleep_timer` (10.13e): the sleep timer's state (4.4a), `active` false when none runs; published with the current state at every connect and `sync`, so a restart replaces an old `active: true` |
 | `<base>/device_state` | yes | 1 | `{"type":"device_state_list","ts","devices":[...]}`: every device state entry (13.5), rebuilt from the Hub's list each time; published at most once a second after a change, at every connect and `sync`, and once the Hub clock is set or steps (`since` was `null` before) |
+| `<base>/device_state/report` | in | 0 or 1 | a device state report (13.4), the object of `POST /api/device-state`; the broker is trusted as admin, there is no reply: a refusal is logged on the Hub. A packet over 8 KiB is dropped |
 | `<base>/config` | yes | 1 | `{"type":"config","files":{mtimes},"inventory_version":"<8 hex>","ts"}` |
 | `<base>/inventory/index` | yes | 1 | `{"type":"inventory_index","inventory_version","devices":[{"id","name","deviceType","manufacturer","model"}],"activities":[{"id","name","activityType","order"}]}` |
 | `<base>/inventory/<deviceId>` | yes | 1 | `{"type":"inventory_device","id","name","deviceType","manufacturer","model","controlPort","commands":["PowerToggle", ...]}` (names only); split into `<deviceId>/<n>` with `part`/`parts` when a device does not fit one packet |
@@ -2973,7 +2975,8 @@ it and answers `400` "value required" without; a list or `num_repeats` with such
 same way), `bt_key` (`key`, `keyAction`, `target`), `bt_text`,
 `bt_mouse`, `rf_wake` (`slot`), `rf_sleep` (`slot`), `sync`, `ir_raw` (fields of 5.4),
 `ir_capture` (`enabled`, 5.5; the reply carries `enabled`),
-`update_check`, `update_status`, `update_apply`, `activity_help`, `activity_help_answer` (10.6a, 10.6b).
+`update_check`, `update_status`, `update_apply`, `activity_help`, `activity_help_answer` (10.6a, 10.6b),
+`device_state` (the report of 13.4 in the request itself; the reply carries the fields of its answer).
 
 Reply on `<base>/cmd/response`:
 ```json
@@ -3545,6 +3548,22 @@ takes the fields of `POST /api/ir-raw` (5.4). The ack carries `count` and `durat
 carries the code and `error` of the REST reply (`400` naming the field, `409` busy). A client frame
 can be at most 4095 bytes, so send a long timing list with `POST /api/ir-raw` instead.
 
+#### 10.7e Device State Report
+```json
+{"action": "device_state", "msgId": 85, "reporter": "ha", "session": 1764769912000, "seq": 17,
+ "states": [{"device": "3", "available": true, "power": "on", "input": "HDMI 2"}]}
+```
+A device state report (13.4): the request is the report object with `action` and `msgId` added.
+Admin only. The ack carries every field of the answer of `POST /api/device-state`, a refusal's
+too:
+```json
+{"type": "ack", "action": "device_state", "msgId": 85, "ok": true, "accepted": 1, "rejected": []}
+{"type": "ack", "action": "device_state", "msgId": 86, "ok": false, "code": 409, "error": "seq not newer", "last_seq": 17}
+{"type": "ack", "action": "device_state", "msgId": 87, "ok": false, "code": 429, "error": "too many reports", "retry_after": 1}
+```
+A frame can be at most 4095 bytes (about 15 devices with display fields); a longer report goes
+to `POST /api/device-state`.
+
 ### Server-to-Client Messages (pushed events)
 
 Every state change the Hub knows about goes through its event bus and is pushed to every
@@ -3743,7 +3762,7 @@ above 65535 bytes uses the 64-bit length form of RFC 6455).
   "type": "snapshot",
   "msgId": 8,
   "hub": {"hub_name": "Living Room Hub", "hub_id": "20140101120000-000001", "version": "2.2.0",
-          "api_version": 2, "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake", "update_state", "sleep_timer", "device_state"],
+          "api_version": 2, "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake", "update_state", "sleep_timer", "device_state", "device_state_reports"],
           "legacy_enabled": false, "mdns_enabled": true, "boot_time": 1762352379, "ir_capture": false,
           "updating": false, "update_state": "idle", "auth_enabled": false, "uptime_sec": 34821},
   "activity_state": {"type": "activity_state", "activity": "-1", "state": 0, "stateName": "idle", "busy": false, "sending": false, "queued": null, "seq": 3, "ts": 1762387100},
@@ -4010,8 +4029,9 @@ With authentication on, each request is checked before its route runs:
   (`/api/activity`), `stop_activity`/`power_off` (`/api/poweroff`),
   `cancel_activity`/`reset_interlock` (`/api/activity-cancel`), `bt_key`, `bt_text`, `bt_mouse`,
   `ir_raw`. `ir_capture`, `rf_wake`, `rf_sleep`, `sync`, `update_check`, `update_apply`,
-  `activity_help` and `activity_help_answer` are admin only, and so is `update_status`, whose twin
-  `GET /api/update-status` is not in the `GET` row.
+  `activity_help`, `activity_help_answer` and `device_state` (13.4, twin `POST /api/device-state`,
+  which is admin only like every route not in the `POST` row) are admin only, and so is
+  `update_status`, whose twin `GET /api/update-status` is not in the `GET` row.
 - A personal access token never has more rights than the account that created it (11.3).
 
 ### 11.6 Account and token routes
@@ -4503,10 +4523,11 @@ in short: one report for all devices, changes coalesced over 2 s, a heartbeat at
 - When the bridge's connection closes, a command waiting for a result and every later send
   answer `503` at once, while the reported state follows the 90 s rule: a bridge that reconnects
   within that time keeps its devices' state.
-- A Hub with the capability `device_state` keeps and publishes the state (section 13), but
-  reports (13.4) are not accepted yet: no Hub announces `device_state_reports`. Until one does,
-  `state` is stored and `stateSource` shown, a `ha` device stays `unknown`, and the UIs show no
-  state. The integration sends `state: false` for every device until it sends reports (12.2).
+- A Hub with the capability `device_state` keeps and publishes the state (section 13); one with
+  `device_state_reports` accepts reports as well (13.4). On a Hub without it, `state` is stored
+  and `stateSource` shown, a `ha` device stays `unknown`, and the UIs show no state; the
+  integration sends `state: false` for every device there (12.2). Until the bridge exists, any
+  admin client may report as `ha` (13.4).
 
 ### 12.6 Bridge status and forgetting the instance
 
@@ -4553,14 +4574,15 @@ This section adds nothing to the others yet. The code that implements it also ch
 3.10, 5.1, 9.2 and 10.9 (the rules above), 10.3 (addressing by id), 4.6 and the key map format
 (the fixed `value` of a step or binding, the removals of 12.3 on save).
 
-## 13. Device state (roadmap 3.4; reports 3.5 proposed)
+## 13. Device state (roadmap 3.4 and 3.5)
 
-**Status: implemented except reports (13.4), which are still proposed.** Two capabilities
-(`GET /api/status`, the snapshot's `hub.capabilities`) say how much of it a Hub has:
-`device_state` when the state can be read (13.5) and the measured sources work (13.2, 13.3),
-`device_state_reports` when reports are accepted as well (13.4). Hubs announce `device_state`
-now; no Hub announces `device_state_reports` yet. `docs/ACTIVITY_FSM_DESIGN.md` section 5 holds
-the reasons; this section is the reference for the formats and the rules.
+**Status: implemented.** Two capabilities (`GET /api/status`, the snapshot's
+`hub.capabilities`) say how much of it a Hub has: `device_state` when the state can be read
+(13.5) and the measured sources work (13.2, 13.3), `device_state_reports` when reports of the
+`ha` source are accepted as well (13.4). Two parts still wait: reports of the `plugin` source wait
+for the plugin protocol's state datagram (roadmap 1.5), and the `403` for a sender that is not the
+Home Assistant bridge waits for the bridge (section 12). `docs/ACTIVITY_FSM_DESIGN.md` section 5
+holds the reasons; this section is the reference for the formats and the rules.
 
 What it does: the Hub keeps, for each device that has a state source, whether the device is on,
 which input it is on and whether the source can see it at all. Two sources are measured by the
@@ -4685,9 +4707,10 @@ role (`GET /api/inventory`, exports) like `netHost`: a URL is no place for a key
 
 ### 13.4 Reports (`ha`, `plugin`)
 
-**Status: proposed, not implemented.** No Hub accepts a report yet, and none announces
-`device_state_reports`. Until then a device with `ha` or `plugin` is listed as `unknown`, not
-`available`, with its display fields null.
+A Hub that accepts reports announces `device_state_reports`. Until a device's reporter sends a
+report, a device with `ha` or `plugin` is listed as `unknown`, not `available`, with its display
+fields null; a `plugin` device stays so until the plugin protocol has a state datagram (roadmap
+1.5).
 
 A reporter sends the state of every device it reports in one object:
 
@@ -4706,9 +4729,9 @@ A reporter sends the state of every device it reports in one object:
 | `session` | integer from 0 to 2^53 - 1, higher each time the reporter starts (its start time in milliseconds since 1970 does) |
 | `seq` | integer from 0 to 2^53 - 1, higher in each report of a session |
 | `states[].device` | Hub device id |
-| `available` | bool: the reporter can see the device |
-| `power` | `on`, `off` or `unknown` |
-| `input` | up to 63 bytes, or null: an input name of the device as configured on the Hub; for a `HomeAssistant` device, one of the `options` of its `select` command whose `stateField` is `input` (12.2) |
+| `available` | bool: the reporter can see the device; required |
+| `power` | `on`, `off` or `unknown`; required |
+| `input` | 1 to 63 bytes, or null: an input name of the device as configured on the Hub; for a `HomeAssistant` device, one of the `options` of its `select` command whose `stateField` is `input` (12.2). Devices have no list of input names yet (the `select` options come with section 12), so today the Hub checks the length only |
 | `volume`, `muted`, `playing`, `app` | 0 to 1, bool, `playing` / `paused` / `idle`, string up to 32 bytes; each may be null or left out |
 | `level` | 0 to 1 (brightness, position or speed); may be null or left out |
 
@@ -4730,7 +4753,9 @@ an MQTT packet; a reporter with more uses `POST /api/device-state`.
 `"reporter": "ha"` has one sender. While a Home Assistant instance is stored (12.1), reports with
 it are taken from the bridge's connection only; from any other client the whole report is
 refused (`403`, `"error": "reporter ha is the Home Assistant bridge"`): the sender is an admin,
-but not this reporter. Without a stored instance any admin client may report as `ha`.
+but not this reporter. Without a stored instance any admin client may report as `ha`. Until
+the bridge exists (section 12 is not implemented yet) no instance is ever stored, so this `403`
+does not occur yet.
 
 A plugin reports only through the plugin protocol: on the three ways in above, `reporter` must be
 `ha`, and any other value refuses the whole report (`400`, `"error": "plugins report through the
@@ -4741,8 +4766,14 @@ and the report counts for `seq` and the 90 s rule like any other.
 
 Answer: `{"ok": true, "accepted": 2, "rejected": [{"device": "9", "error": "state source is probe"}]}`.
 An entry is rejected when the device does not exist, its `stateSource` does not match the
-reporter (`ha` takes reports from `ha` only, `plugin` from that device's plugin only), or a value
-is out of range; the other entries are applied.
+reporter (`ha` takes reports from `ha` only, `plugin` from that device's plugin only; a device
+the loader runs as `assumed`, 13.1, gives `"state source is assumed"`), or a value is out of range
+or missing (`available` and `power`); the other entries are applied. The first reason found is
+given. A device of the reporter whose entry is rejected is not applied: like a device left out it
+goes to `unknown` (rule 1). `age` (13.5) counts from the last report that applied an entry of
+that device. Each entry needs `device` as a string of 1 to 63 bytes: an entry that is not an
+object, or has no such `device`, refuses the whole report (`400`), as it cannot be named in
+`rejected`.
 
 The whole report is refused when:
 
@@ -4759,7 +4790,12 @@ The whole report is refused when:
   reporter whose clock went back does not need to wait for that: it can go on at once with
   `last_session + 1` from this answer (on MQTT there is no answer: it waits the 90 s);
 - `429` `{"ok": false, "error": "too many reports", "retry_after": 1}`: more than one report per
-  second from that reporter.
+  second from that reporter. Only accepted reports count (a `409` does not use up the second, so a
+  reporter can go on at once with `last_session + 1`); the REST answer also has `Retry-After: 1`.
+
+The checks run in this order: the `400`s, the `403`, the `429`, the `409`s, then the entries.
+`last_seq` and `last_session` are printed as whole numbers (no exponent, no rounding) up to
+2^53 - 1.
 
 Rules (design section 5.2):
 
@@ -4847,7 +4883,8 @@ The measured part (13.1 to 13.3, 13.5) changed: 1.2 and 10.14 (the capability, t
 field), 3.1 and 3.2 (`stateSource`, `stateProbe` and their checks), 3.10 (a combined device's
 source), 8.1 (`<base>/device_state`), 9.2 (the loader's checks after an import), 10.13f (the
 `device_state` event), 11.5 (`GET /api/device-state` in the `user` role's `GET` row) and 12.5
-(the bullet on the capability). Reports (13.4) will change: 8.1 (`<base>/device_state/report`),
-10 (the `device_state` action), 11.5 (`POST /api/device-state` admin only, and the WebSocket bullet:
-the `device_state` action is admin only), 12.5, and `docs/PLUGINS.md` (the reserved id `ha`; the
-plugin state datagram once it exists).
+(the bullet on the capability). Reports (13.4) changed: 1.2 and 10.14 (the capability
+`device_state_reports`), 8.1 (`<base>/device_state/report`, and `device_state` on `<base>/cmd`),
+10.7e (the `device_state` action), 11.5 (`POST /api/device-state` admin only, and the WebSocket
+bullet: the `device_state` action is admin only), 12.5, and `docs/PLUGINS.md` (the reserved id
+`ha`). The plugin state datagram will change `docs/PLUGINS.md` again once it exists.

@@ -237,7 +237,7 @@ def test_main():
             e9 = es.get("9", {})
             check(all(k in e9 and e9[k] is None for k in ("volume", "muted", "playing", "app", "level", "input")) and
                   e9.get("power") == "unknown" and e9.get("available") is False and e9.get("source") == "ha",
-                  "ha entry: unknown until reports exist, the five display fields as null", str(e9))
+                  "ha entry: unknown until a report comes, the five display fields as null", str(e9))
             check("volume" not in es.get("1", {}) and set(es.get("1", {})) == {"device", "source", "available", "power", "input", "since", "age"},
                   "probe entry: the fields of 13.5, no display fields", str(es.get("1")))
             st, one = entries(hub, "?device=7")

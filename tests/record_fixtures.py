@@ -46,7 +46,7 @@ OUT_DIR = os.path.join(TESTS_DIR, "fixtures", "ha")
 def ds_devices():
     """The sample devices with a device state source on the first (docs/API.md section 13): its
     entry is in device_state.json, the snapshot and the retained MQTT list. "ha" stays unknown
-    until reports exist, so the fixtures do not depend on timing."""
+    until a report comes (the report fixtures are recorded last), so these do not depend on timing."""
     with open(os.path.join(SAMPLE_CONFIG, "devices.json")) as f:
         d = json.load(f)
     d["devices"][0]["stateSource"] = "ha"
