@@ -79,6 +79,11 @@ static void client_unlock(void) {
 static mqtt_sub_entry_t g_subs[MQTT_MAX_SUBS];
 static size_t g_sub_count = 0;
 
+/* the retain flag of the message being handed to the callbacks (mqtt_message_retained()) */
+static int g_msg_retained;
+
+int mqtt_message_retained(void) { return g_msg_retained; }
+
 /* Received bytes not processed yet (a packet split over several reads). Belongs to one
  * connection: emptied whenever the connection ends. */
 static uint8_t g_rxbuf[MQTT_BUF_SIZE * 2];
@@ -715,11 +720,13 @@ static int mqtt_tick_locked(void) {
                     if (payload) {
                         memcpy(payload, p, plen);
                         payload[plen] = '\0';
+                        g_msg_retained = pkt[0] & 0x01;
                         for (size_t i = 0; i < g_sub_count; i++) {
                             if (mqtt_topic_matches(g_subs[i].topic, topic) && g_subs[i].cb) {
                                 g_subs[i].cb(topic, payload, plen, g_subs[i].user_data);
                             }
                         }
+                        g_msg_retained = 0;
                         free(payload);
                     }
                     /* A callback that ended the connection (settings saved over MQTT) also

@@ -944,6 +944,12 @@ static void on_device_state_report(const char *topic, const char *payload, size_
     (void)len;
     (void)ud;
     static int last_code = 200;
+    if (mqtt_message_retained()) {
+        /* a retained report is replayed by the broker at every subscribe: after a Hub restart it
+         * would show an old state as fresh with no reporter there (13.4 rules 3 and 5) */
+        HUB_LOG_WARN("MQTT device_state/report: a retained report is ignored (publish reports without retain)");
+        return;
+    }
     cJSON *req = (payload && payload[0]) ? cJSON_Parse(payload) : NULL;
     cJSON *ans = NULL;
     int code = device_state_report(req, DEVICE_STATE_SENDER_MQTT, &ans);

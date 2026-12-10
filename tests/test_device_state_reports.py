@@ -290,6 +290,9 @@ def test_mqtt():
                 "clientId": "harmony-test", "haDiscovery": False}
     log = tempfile.NamedTemporaryFile(prefix="ds_reports_", suffix=".log", delete=False).name
     topic = BASE + "/device_state/report"
+    # a report left retained on the broker (from an earlier run): the broker replays it at the
+    # Hub's subscribe, with the retain flag, and the Hub must not take it as fresh (rules 3 and 5)
+    broker.retained[topic] = json.dumps(report(1, [tv(app="Retained")])).encode()
     try:
         with HubHarness(port=PORT_MQTT, env=env, log_path=log, extra_data_files={"mqtt.json": mqtt_cfg},
                         extra_config_files={"devices.json": DEVICES}) as hub:
@@ -297,6 +300,11 @@ def test_mqtt():
             deadline = time.time() + 10
             while time.time() < deadline and BASE + "/device_state" not in broker.retained:
                 time.sleep(0.1)
+            time.sleep(1.0)
+            e0 = entries(hub).get("1", {})
+            check(e0.get("power") == "unknown" and e0.get("app") is None,
+                  "a retained report replayed at the subscribe is ignored", str(e0))
+            broker.retained.pop(topic, None)
             cli = MockClient("127.0.0.1", broker.port, "reporter")
             cli.publish(topic, json.dumps(report(1, [tv(input="HDMI 1", app="YouTube")])), qos=1)
             e1 = wait_entry(hub, "1", lambda e: e.get("power") == "on", 4)
@@ -331,6 +339,7 @@ def test_mqtt():
             text = f.read().decode("utf-8", "replace")
         check("MQTT device_state/report refused (409): seq not newer" in text, "a refusal over MQTT is logged")
         check("dropped a" in text, "the client logged the dropped packet")
+        check("a retained report is ignored" in text, "the ignored retained report is logged")
     finally:
         broker.close()
         try:
