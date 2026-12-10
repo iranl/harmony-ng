@@ -844,7 +844,8 @@ export class HarmonyAppRemotesRf extends HarmonyAppRemotesScreen {
 
   async checkOnlineVersions() {
     const st = await this.client.getSettings().catch(() => null);
-    if (st) setOtaSource(st.update_repo, st.update_repo_default);
+    // '': a Hub without update_repo_default (v3) resets the branch kept from another Hub
+    if (st) setOtaSource(st.update_repo, st.update_repo_default || '');
     // the channel decides the branch: at page load checkBanners has not read it yet
     if (!this.updateChannel) {
       const us = await this.client.getUpdateStatus().catch(() => null);

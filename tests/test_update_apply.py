@@ -233,7 +233,7 @@ class UpdateApply(unittest.TestCase):
         buf = io.BytesIO()
         with tarfile.open(fileobj=buf, mode="w:gz") as tar:
             for name, body in self.new_files.items():
-                data = body.encode()
+                data = body if isinstance(body, bytes) else body.encode()   # bytes: as is (random data)
                 info = tarfile.TarInfo(server_name if name == "bin/dropbearmulti" else name)
                 info.size = len(data)
                 info.mode = 0o755
@@ -603,6 +603,21 @@ class UpdateApply(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertEqual(self.version(), NEW_VER)
         self.assertEqual(self.leftovers(), [])
+
+    def test_old_bundles_and_styles_are_replaced(self):
+        """Step E removes the installed hashed bundles (index-*.js, web-*.js) and style sheets
+        (index-*.css: before, old ones stayed) before it copies the package's web UI"""
+        old = ("index-old.js.gz", "web-old.js.gz", "index-old.css.gz")
+        for name in old:
+            self.write(self.root / "cache/www/assets" / name, "old\n")
+        self.new_files["www/assets/index-new.css.gz"] = "new css\n"
+        self.serve_bundle()
+        r = self.run_apply()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        for name in old:
+            self.assertFalse((self.root / "cache/www/assets" / name).exists(), name)
+        for name in ("index-new.js.gz", "index-new.css.gz"):
+            self.assertTrue((self.root / "cache/www/assets" / name).exists(), name)
 
     def test_full_cache_package_without_busybox(self):
         """A package without bin/busybox (the v4 package, scripts/publish_ota.py): the room check

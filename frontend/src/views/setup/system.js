@@ -349,7 +349,8 @@ export function createView() {
       const raw = String(st?.led_mode || 'green').toLowerCase();
       const mode = LEGACY_LED_MODES[raw] || raw;
       ledSelect.value = LED_MODES.includes(mode) ? mode : 'green';
-      setOtaSource(st?.update_repo, st?.update_repo_default);
+      // '': a Hub without update_repo_default (v3) resets the branch kept from another Hub
+      setOtaSource(st?.update_repo, st?.update_repo_default || '');
       repoInput.placeholder = officialSource();
       repoInput.value = st?.update_repo || '';
     } catch (e) {

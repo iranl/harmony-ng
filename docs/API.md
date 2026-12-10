@@ -732,6 +732,9 @@ Returns running version, commit hash, build date, architecture, and whether an u
   `df` still shows free space. Before measuring, the update removes the web UI files no page loads
   (bundles left by earlier installs). When the update still does not fit and removing the icon
   archive (`/cache/icons.tar.gz`, about 2 MB) makes it fit, that archive goes, and the log says so.
+  It is decided once, with the system image and the package both counted: a system image that fits
+  only without the archive waits in RAM until the package's room check, and is copied to flash
+  only after it.
   No update source publishes it (it holds Logitech's icons): `build/deploy_hub.py` builds it
   again on the PC from the official remote firmware and copies it to a Hub that lacks it, once
   there is room (for example with the data on a USB stick). An update that would not fit anyway
@@ -911,6 +914,14 @@ system. So programs, root file system and remote image change together, once, by
   so no update check offers it: such a Hub installs it over USB with the release bundle, as a Hub
   on the stock firmware or on 3.x does (docs/FIRST_INSTALL_HUB.md). The crossing by update below
   is for the later `v4-time64` releases, on a Hub still on the transition release.
+- **Limits of beta3** (the transition release, published before two fixes of this crossing): the
+  crossing runs the `update.sh` the Hub has installed, beta3's. Its room check keeps no reserve for
+  JFFS2 and removes neither unused web UI files nor the icon archive, so a crossing it lets through
+  can still stop when the programs are staged (`failed`, the old programs stay, the update is
+  offered again): it needs about 256 KB more free flash than the check asks. Its legacy web UI
+  sends its own version with Check and reads only the v4 branch, so it never shows the
+  crossing, and a Check there clears an `update_available` the Hub found itself; the new web UI
+  and Home Assistant show it. Moving to the final 4.0.0 with the release bundle avoids both.
 - **Who crosses**: a Hub with the transition release (4.0.0 beta3, the last `v4` release) on the stable or
   beta channel, on the Linux 6.18 system with one data partition, that runs the newest release of
   its v4 branch. Its update check follows `VERSION_TIME64` when that is newer (on beta the newer of
