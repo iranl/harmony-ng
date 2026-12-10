@@ -1,0 +1,56 @@
+--- a/drivers/net/wireless/ath/ath9k/init.c
++++ b/drivers/net/wireless/ath/ath9k/init.c
+@@ -26,6 +26,8 @@
+ #include <linux/dmi.h>
+ #include <net/ieee80211_radiotap.h>
+ 
++#include <linux/delay.h>
++
+ #include "ath9k.h"
+ 
+ #ifdef CONFIG_ATH79
+@@ -217,6 +219,28 @@
+  * as the FIFO on these devices can only accept sanely 2 requests.
+  */
+ 
++/*
++ * Harmony Hub (AR9330): on some Hubs, register reads go wrong while the radio registers
++ * 0x16380-0x163ac (the iniRadio core rows written on every full reset) are being reprogrammed:
++ * bits 24-30 of the values the CPU reads come back set. A register offset read wrong that way
++ * makes the next write fault (Harmony-NG issue #426: an Oops in ar9003_hw_prog_ini, then a
++ * panic). After each write to those registers, read it back (the write has reached the chip)
++ * and wait 100 us before the next access: with that the affected Hub runs stably; without it,
++ * it crashes within minutes. Twelve registers, so about 1.2 ms per full reset.
++ */
++#define AR9330_RADIO_SETTLE_FIRST	0x16380
++#define AR9330_RADIO_SETTLE_LAST	0x163ac
++#define AR9330_RADIO_SETTLE_US		100
++
++static inline void ar9330_radio_settle(struct ath_hw *ah, void __iomem *mem, u32 reg_offset)
++{
++	if (reg_offset >= AR9330_RADIO_SETTLE_FIRST && reg_offset <= AR9330_RADIO_SETTLE_LAST &&
++	    AR_SREV_9330(ah)) {
++		(void)ioread32(mem + reg_offset);
++		udelay(AR9330_RADIO_SETTLE_US);
++	}
++}
++
+ static void ath9k_iowrite32(void *hw_priv, u32 val, u32 reg_offset)
+ {
+ 	struct ath_hw *ah = hw_priv;
+@@ -230,6 +254,7 @@
+ 		spin_unlock_irqrestore(&sc->sc_serial_rw, flags);
+ 	} else
+ 		iowrite32(val, sc->mem + reg_offset);
++	ar9330_radio_settle(ah, sc->mem, reg_offset);
+ }
+ 
+ static unsigned int ath9k_ioread32(void *hw_priv, u32 reg_offset)
+@@ -268,6 +293,7 @@
+ 	val &= ~clr;
+ 	val |= set;
+ 	iowrite32(val, sc->mem + reg_offset);
++	ar9330_radio_settle(sc->sc_ah, sc->mem, reg_offset);
+ 
+ 	return val;
+ }
