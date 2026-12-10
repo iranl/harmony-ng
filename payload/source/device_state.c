@@ -477,7 +477,7 @@ static int json_u53(const cJSON *j, long long *out) {
 static int json_unit(const cJSON *j, double *out) {
     if (!j || cJSON_IsNull(j)) return 0;
     if (!cJSON_IsNumber(j) || !(j->valuedouble >= 0.0 && j->valuedouble <= 1.0)) return -1;
-    *out = j->valuedouble;
+    *out = j->valuedouble + 0.0; /* -0 is stored as 0 */
     return 1;
 }
 

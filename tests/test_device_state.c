@@ -34,6 +34,7 @@
  */
 #define TEST_DEVICE_STATE 1
 #include "../payload/source/device_state.c"
+#include <math.h>
 
 int g_log_level = LOG_LVL_DEFAULT;
 
@@ -884,6 +885,8 @@ static void test_report_rejections(void) {
     CHECK(rep(1, 100, "[{\"device\": \"1\", \"available\": true, \"power\": \"on\", \"volume\": null, \"muted\": null,"
                       " \"playing\": null, \"app\": null, \"input\": null, \"level\": null}]", 4100000) == 200 &&
           strstr(s_ans, "\"accepted\":1") && ent("1")->rep.set == 0, "every display field and input may be null");
+    CHECK(rep(1, 101, "[{\"device\": \"1\", \"available\": true, \"power\": \"on\", \"volume\": -0.0}]", 4102000) == 200 &&
+          !signbit(ent("1")->rep.volume) && strcmp(field_str("1", "volume"), "0") == 0, "a volume of -0 is stored and listed as 0");
 
     printf("[-] whole report refusals\n");
     long long t = 4200000;
