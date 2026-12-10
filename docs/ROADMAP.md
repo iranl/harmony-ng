@@ -1,6 +1,6 @@
 # Harmony-NG roadmap
 
-Version 0.28 (2026-12-10). Status: proposal for review. It collects the
+Version 0.29 (2026-12-10). Status: proposal for review. It collects the
 work in progress on branches and the open design questions into phases with tasks, priorities
 and a status for each task.
 
@@ -250,7 +250,7 @@ version.
 | 6.12 | Free flash on the Hub: one copy of the SSH server, stock resources that can be emptied | P1 | S | done (#239, #246, #254, #255, #258, #264) |
 | 6.13 | RF protocol version exchanged between Hub and remote, so mixed versions are detected | P2 | M | open (deferred in #220) |
 | 6.14 | Allow OTA using dev/beta builds, OTA from PRs: an update channel besides the releases, so a Hub and its remotes can take a development or beta build, or the build of a pull request, for testing | P2 | M | done (beta channel #305, development builds #329, keys and Environment #405; nightly builds published on `ota-dev`); not yet installed on a Hub |
-| 6.15 | Linux 6.18 system for the Hub and the screen remotes: kernel, root file system, install and roll back tools | P1 | L | in progress (Hub: base of v4.0.0, #308, #309, #310, #332, #335, #344, #345, #363, #390, #393, #396; screen remotes: experimental, installed by hand, #365; toolchain upgrade #367 open, its transition release #416 merged, its development builds over the air #417 merged; stock assets and boot support on the screen remotes' 6.18 #421 open; RF startup fix #410 merged; #365, #390, #393, #396, #410, #416 not yet tested on hardware) |
+| 6.15 | Linux 6.18 system for the Hub and the screen remotes: kernel, root file system, install and roll back tools | P1 | L | in progress (Hub: base of v4.0.0, #308, #309, #310, #332, #335, #344, #345, #363, #390, #393, #396; screen remotes: experimental, installed by hand, #365; toolchain upgrade #367 open, its transition release #416 merged, its development builds over the air #417 merged; stock assets and boot support on the screen remotes' 6.18 #421 open; RF startup fix #410 merged; fix for the Hub panics during AR9330 radio resets #435 open; #365, #390, #393, #396, #410, #416 not yet tested on hardware) |
 | 6.16 | Harmony Pro 2400 support: LAN rooting, Linux 6.18, install guide | P2 | M | done (LAN rooting, Linux 6.18 and install guide #397; Ethernet bridge in BusyBox #357); #397 not yet tested on hardware |
 
 ## Dependencies
@@ -322,3 +322,4 @@ state.
 | 0.26 | 2026-12-10 | 1.1 records the optional commands in plugin manifests merged (#422); 1.1 stays done. 5.2 records the design tokens, theme and base components merged (#375); 5.2 stays in progress |
 | 0.27 | 2026-12-10 | 5.2 records the overlay and feedback components merged (#376), 5.3 the router, navigation and app shell merged (#378); both stay in progress. 5.9 in progress: the six-language support of the new app merged (#377) |
 | 0.28 | 2026-12-10 | Open pull request recorded: 5.2 the new app served by the Hub at `/app/`, next to the legacy web UI (#430); 5.2 stays in progress |
+| 0.29 | 2026-12-10 | Open pull request recorded: 6.15 the fix for the Hub panics during AR9330 radio resets on Linux 6.18 (#435, issue #426); 6.15 stays in progress |
