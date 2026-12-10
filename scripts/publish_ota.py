@@ -269,8 +269,8 @@ def package_ota(output_dir: Path, version: str, ota_installable: bool = True, ch
                 if f.is_file():
                     tar.add(f, arcname=f"scripts/{f.name}")
         # The platform mark as a script file: every update.sh installs scripts/ into /data/harmony,
-        # so also the 4.0.x one replaces a mark a Hub kept from v4-time64 after it went back with a
-        # 4.0.x bundle (init.sh starts no service when it differs from the root file system's).
+        # so also the one of 4.0.0 beta-2 and older replaces a mark a Hub kept from v4-time64 after it
+        # went back with such a beta's bundle (init.sh starts no service when it differs from the root file system's).
         # The update.sh of the transition release on skips it (it writes the mark itself).
         if major >= 4:
             data = (build_platform() + "\n").encode("ascii")

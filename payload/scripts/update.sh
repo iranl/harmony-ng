@@ -411,8 +411,8 @@ install_bundle() {
   if [ -d "$_pkg/scripts" ]; then
     for _f in "$_pkg/scripts/"*; do
       [ -f "$_f" ] || continue
-      # scripts/platform is the mark for the update.sh of 4.0.x, which installs every file of
-      # scripts/ (a Hub that went back from v4-time64 with a 4.0.x bundle kept the old mark).
+      # scripts/platform is the mark for the update.sh of 4.0.0 beta-2 and older, which installs
+      # every file of scripts/ (a Hub that went back from v4-time64 with such a bundle kept the old mark).
       # Here the version record writes it, or rc.sh after a crossing.
       [ "${_f##*/}" = platform ] && continue
       install_file "$_f" "/data/harmony/${_f##*/}" 755 || return 1

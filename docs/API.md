@@ -892,8 +892,8 @@ The published development builds for this Hub's system (admin; `403` while authe
 ---
 
 ### 2.5 The 64-bit time platform (v4-time64) and the crossing
-From 4.1.0 Harmony-NG is built with uClibc-ng 1.0.59 and a 64-bit `time_t` (platform
-`v4-time64`), the 4.0 releases with uClibc-ng 1.0.24 (platform `v4`). The two are not compatible
+From the final 4.0.0 Harmony-NG is built with uClibc-ng 1.0.59 and a 64-bit `time_t` (platform
+`v4-time64`), the 4.0.0 betas with uClibc-ng 1.0.24 (platform `v4`). The two are not compatible
 (an ABI break): a program of one does not run on the other's C library, which is in the root file
 system. So programs, root file system and remote image change together, once, by the crossing.
 - **Platform marks**: `/rom/etc/harmony/platform`, in the root file system image (none: `v4`), is
@@ -905,9 +905,13 @@ system. So programs, root file system and remote image change together, once, by
   on both C libraries), or deploy a build of the root file system's platform (`deploy_hub.py`
   refuses a build of another platform and says so).
 - **Branches**: the `v4-time64` releases are on `ota4-time64` and `ota-beta-time64`. The v4
-  branches `ota4` and `ota-beta` name the newest release there in `VERSION_TIME64`. A 4.0.0 Hub
-  never reads it (its `hub_util` would refuse such a release anyway).
-- **Who crosses**: a Hub with the transition release (a 4.0 release, still `v4`) on the stable or
+  branches `ota4` and `ota-beta` name the newest release there in `VERSION_TIME64`. A Hub on
+  4.0.0 beta-2 or older never reads it (its `hub_util` would refuse such a release anyway).
+- **The final 4.0.0**: the first `v4-time64` release. A Hub on a 4.0.0 beta has the same version,
+  so no update check offers it: such a Hub installs it over USB with the release bundle, as a Hub
+  on the stock firmware or on 3.x does (docs/FIRST_INSTALL_HUB.md). The crossing by update below
+  is for the later `v4-time64` releases, on a Hub still on the transition release.
+- **Who crosses**: a Hub with the transition release (4.0.0 beta3, the last `v4` release) on the stable or
   beta channel, on the Linux 6.18 system with one data partition, that runs the newest release of
   its v4 branch. Its update check follows `VERSION_TIME64` when that is newer (on beta the newer of
   both branches' pointers). A Hub on an older v4 release installs the newest v4 release first, so
@@ -946,9 +950,9 @@ system. So programs, root file system and remote image change together, once, by
   next apply. A rescue boot (data on a missing USB stick) leaves the stage for the boot with the
   stick.
 - **The platform mark in the package**: `hub_ota.tar.gz` carries `scripts/platform` (the
-  manifest's platform). The `update.sh` of 4.0.x installs every file of `scripts/` into
+  manifest's platform). The `update.sh` of 4.0.0 beta-2 and older installs every file of `scripts/` into
   `/data/harmony`, so it replaces a `v4-time64` mark that a Hub kept after it went back from
-  `v4-time64` with a 4.0.x bundle (the transition release's `init.sh` would start no service
+  `v4-time64` with such a beta's bundle (the transition release's `init.sh` would start no service
   otherwise). The transition release's `update.sh` skips that file and writes the mark itself.
 - **Remotes**: a `v4-time64` remote image needs the remote's Linux 6.18 system. The remote reports
   it in its version report (`RF_CAP_TIME64_KERNEL`, from the running kernel, docs/HARMONY_RF_PROTOCOL.md).
