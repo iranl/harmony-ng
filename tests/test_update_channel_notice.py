@@ -306,7 +306,7 @@ pick_official_branch
 class PublishOta(unittest.TestCase):
     def test_package_carries_the_platform_mark(self):
         """hub_ota.tar.gz has scripts/platform, the manifest's platform: every update.sh installs
-        scripts/ into /data/harmony, so the 4.0.x one replaces a mark a Hub kept from v4-time64"""
+        scripts/ into /data/harmony, so the one of 4.0.0 beta-2 and older replaces a mark a Hub kept from v4-time64"""
         # the build's own platform (build_platform(): build/output/platform), both values
         for pf in ("v4", "v4-time64"):
             with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()), \
@@ -328,7 +328,10 @@ class PublishOta(unittest.TestCase):
             for name in ("remote_ui", "elite_ui", "elite_ui.ota.gz"):
                 (arm / name).write_bytes(b"stand-in " + name.encode())
             out = pathlib.Path(tmp) / "out"
-            with mock.patch.object(publish_ota, "ARM_SEARCH_PATHS", [arm]):
+            # the build's platform (build/output/platform, which compile_all.sh writes) as in
+            # test_package_carries_the_platform_mark: the stand-in folder has none
+            with mock.patch.object(publish_ota, "ARM_SEARCH_PATHS", [arm]), \
+                 mock.patch.object(publish_ota, "build_platform", return_value="v4-time64"):
                 publish_ota.package_ota(out, "4.0.1")
             with tarfile.open(out / "bin" / "arm" / "remote_ui.ota.gz") as tar:
                 names = tar.getnames()
