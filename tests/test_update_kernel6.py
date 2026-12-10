@@ -83,7 +83,8 @@ class ApplyKernel6(unittest.TestCase):
             f": > '{r}/first_done'\n"
             "exit ${FLASH_RC:-0}\n")
         hub_util.chmod(0o755)
-        func = "".join(function_text(n) for n in ("kernel6_fetch", "kernel6_incomplete", "kernel6_not_written",
+        func = "".join(function_text(n) for n in ("flash_reserve_kb", "flash_free_kb", "flash_bytes", "icons_dest", "drop_icons",
+                                                  "kernel6_fetch", "kernel6_incomplete", "kernel6_not_written",
                                                   "kernel_retry_early", "kernel6_flash", "stage_commit",
                                                   "apply_kernel6"))
         func = re.sub(r"(?<![\w/.-])/(proc|cache|tmp|data)/", lambda m: f"{r}{m.group(0)}", func)
@@ -197,7 +198,9 @@ echo "rc=$?"
         # a power cut or kill -9 during the install leaves rootfs.sqfs.new (no EXIT trap): the
         # next update removes it before it measures the room
         (self.root / "cache/kernel6/rootfs.sqfs.new").write_bytes(b"S" * 200 * 1024)
-        out = self.run_it(CACHE_FREE="100")
+        # 400 KB free less the 200 KB copy: 200 KB, under the 322 KB the 2 KB image needs with the
+        # flash reserve (flash_reserve_kb, 256 KB); once the copy is removed 400 KB is enough
+        out = self.run_it(CACHE_FREE="400")
         self.assertIn("rc=0", out)
         self.assertEqual(self.staged().read_bytes(), b"R" * 2048)
 
@@ -459,7 +462,7 @@ class DoApplyKernel6(unittest.TestCase):
     def test_package_that_does_not_fit_beside_the_staged_root_changes_nothing(self):
         """Room for the root image but not for the package beside it: stop before the install
         (before, the install stopped half way on every try)"""
-        self.budget(1150)
+        self.budget(1150 + 256)   # 256: the flash reserve (flash_reserve_kb)
         before = self.u.installed()
         a = self.apply()
         self.assertNotEqual(a.returncode, 0)
@@ -473,7 +476,7 @@ class DoApplyKernel6(unittest.TestCase):
         """The retry is the only way out while the kernel partition is incomplete: its files are
         installed already (same MD5), so the room check must not ask for them again. 1700 KB:
         run 1 passes the check and fails the kernel write; before, the retry was refused here"""
-        self.budget(1700)
+        self.budget(1700 + 256)
         (self.root / "flash_fail").write_text("")
         a = self.apply()
         (self.root / "flash_fail").unlink()
@@ -652,6 +655,53 @@ class DoApplyKernel6(unittest.TestCase):
         self.assertNotEqual(c.returncode, 0)
         self.assertIn("not newer", c.stdout)
         self.assertEqual(self.u.version(), newer)
+
+
+class PruneWww(unittest.TestCase):
+    """prune_www() alone: the web UI files no page loads go before the room is measured (bundles
+    of earlier installs: a Hub had four 435 KB ones beside the one in use); what index.html names,
+    and what that bundle names (its lazy chunks), stay. Nothing goes without a readable page."""
+
+    def setUp(self):
+        import gzip
+        self.gzip = gzip
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = r = pathlib.Path(self.tmp.name)
+        self.assets = r / "cache/www/assets"
+        self.assets.mkdir(parents=True)
+        body = re.sub(r"(?<![\w/.-])/(cache|tmp)/", lambda m: f"{r}{m.group(0)}", function_text("prune_www"))
+        (r / "tmp").mkdir()
+        (r / "f.sh").write_text(body + "\nprune_www\n")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def gz(self, rel: str, text: str):
+        (self.root / "cache/www" / rel).write_bytes(self.gzip.compress(text.encode()))
+
+    def run_it(self) -> str:
+        return subprocess.run(["sh", str(self.root / "f.sh")], capture_output=True, text=True, timeout=30).stdout
+
+    def test_unused_bundles_go_used_ones_stay(self):
+        self.gz("index.html.gz", '<script src="./assets/index-CURRENT1.js"></script>'
+                                 '<link href="./assets/index-CSSNOW12.css">')
+        self.gz("assets/index-CURRENT1.js.gz", 'import("./web-LAZYNOW1.js"); fetch("remote_render.wasm")')
+        for keep in ("index-CSSNOW12.css.gz", "web-LAZYNOW1.js.gz", "remote_render.wasm.gz", "favicon-X.png"):
+            (self.assets / keep).write_bytes(b"k" * 100)
+        for old in ("index-OLDONE11.js.gz", "index-OLDTWO22.js.gz", "web-OLDLAZY1.js.gz", "index-OLDCSS11.css.gz"):
+            (self.assets / old).write_bytes(b"o" * 2048)
+        out = self.run_it()
+        self.assertEqual(sorted(p.name for p in self.assets.iterdir()),
+                         ["favicon-X.png", "index-CSSNOW12.css.gz", "index-CURRENT1.js.gz", "remote_render.wasm.gz",
+                          "web-LAZYNOW1.js.gz"])
+        self.assertIn("Removed web UI files no page loads (8 KB)", out)
+        self.assertFalse(list((self.root / "tmp").iterdir()), "its temporary file is removed")
+
+    def test_no_page_removes_nothing(self):
+        for name in ("index-OLDONE11.js.gz", "web-OLDLAZY1.js.gz"):
+            (self.assets / name).write_bytes(b"o" * 2048)
+        self.assertEqual(self.run_it(), "")
+        self.assertEqual(len(list(self.assets.iterdir())), 2)
 
 
 class InstallRoomKb(unittest.TestCase):

@@ -727,6 +727,15 @@ Returns running version, commit hash, build date, architecture, and whether an u
   kernel from a PC removes both marks; when its write fails after the erase it sets
   `/tmp/harmony_kernel_incomplete`. A failed download, signature check or lack of room for
   the system image stops the update before anything is installed (`failed`, version unchanged).
+  **Room**: every room check keeps four erase blocks of the flash free beyond its estimate (256 KB
+  on the Hub): JFFS2 needs them for its garbage collection, and a write into them fails although
+  `df` still shows free space. Before measuring, the update removes the web UI files no page loads
+  (bundles left by earlier installs). When the update still does not fit and removing the icon
+  archive (`/cache/icons.tar.gz`, about 2 MB) makes it fit, that archive goes, and the log says so.
+  No update source publishes it (it holds Logitech's icons): `build/deploy_hub.py` builds it
+  again on the PC from the official remote firmware and copies it to a Hub that lacks it, once
+  there is room (for example with the data on a USB stick). An update that would not fit anyway
+  removes nothing.
   `fw_version` and `firmware` are the Logitech base firmware read from `/etc/version`.
 
 ### 2.2 Check for Updates

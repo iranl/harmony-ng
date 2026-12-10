@@ -97,12 +97,15 @@ await t.check('new UI: a command with an infrared alternative shows an IR badge,
   assert.equal(fresh.irAltBadge({ name: 'X', irKeyCode: IR }, { hdmi_via_ir: true }), null, 'no irWhen: no badge');
 });
 
-// installed version, catalog version: whether the marketplace offers an update
-const UPDATE_CASES = [['1.3.0', '1.2.0', false], ['1.2.0', '1.2.0', false], ['1.2.0', '1.3.0', true], ['1.10.0', '1.9.0', false]];
+// installed version, catalog version, whether the marketplace offers an update, and whether the
+// installed plugin runs on this Hub (compatible false: built for the other platform, such as a v4
+// plugin on a v4-time64 Hub: the catalog's build for this Hub is offered also at the same version)
+const UPDATE_CASES = [['1.3.0', '1.2.0', false, true], ['1.2.0', '1.2.0', false, true], ['1.2.0', '1.3.0', true, true],
+  ['1.10.0', '1.9.0', false, true], ['1.2.0', '1.2.0', true, false], ['1.3.0', '1.2.0', true, false]];
 const catalogEntry = (version) => ({ id: 'ps5-wake', name: 'PS5', version, download_url: 'https://example.org/a.tar.gz',
   sha256: 'a'.repeat(64), compatible: true });
 
-await t.check('legacy UI: the marketplace offers only a newer release as an update', async () => {
+await t.check('legacy UI: the marketplace offers a newer release, or the build for this Hub of a plugin it does not start', async () => {
   const { HarmonyAppPlugins } = await import('../android-app/src/app/app_plugins.js');
   const el = document.createElement('div');
   el.id = 'marketplaceCatalogList';
@@ -110,22 +113,22 @@ await t.check('legacy UI: the marketplace offers only a newer release as an upda
   const own = Object.create(HarmonyAppPlugins.prototype);
   const app = new Proxy(own, { get: (o, k) => (k in o ? o[k] : () => {}) });
   try {
-    for (const [inst, cat, update] of UPDATE_CASES) {
-      own.installedPlugins = [{ id: 'ps5-wake', version: inst }];
+    for (const [inst, cat, update, compatible] of UPDATE_CASES) {
+      own.installedPlugins = [{ id: 'ps5-wake', version: inst, compatible }];
       own.marketplaceCatalog = [catalogEntry(cat)];
       try { own.renderMarketplaceCatalog.call(app); } catch (_) { /* button binding on the stand-in DOM */ }
-      assert.equal(/btn-update-plugin|Update to v/.test(el.innerHTML), update, `installed ${inst}, catalog ${cat}`);
+      assert.equal(/btn-update-plugin|Update to v/.test(el.innerHTML), update, `installed ${inst} (${compatible}), catalog ${cat}`);
     }
   } finally {
     el.remove();
   }
 });
 
-await t.check('new UI: the marketplace offers only a newer release as an update', async () => {
+await t.check('new UI: the marketplace offers a newer release, or the build for this Hub of a plugin it does not start', async () => {
   const { api } = await import('../frontend/src/api/index.js');
   const { createView } = await import('../frontend/src/views/setup/plugins.js');
-  for (const [inst, cat, update] of UPDATE_CASES) {
-    api.getPlugins = async () => ({ plugins: [{ id: 'ps5-wake', version: inst }] });
+  for (const [inst, cat, update, compatible] of UPDATE_CASES) {
+    api.getPlugins = async () => ({ plugins: [{ id: 'ps5-wake', version: inst, compatible }] });
     api.getPluginMarketplace = async () => ({ marketplace: [catalogEntry(cat)] });
     api.getPluginRepositories = async () => ({ repositories: [] });
     const view = createView();
@@ -135,7 +138,7 @@ await t.check('new UI: the marketplace offers only a newer release as an update'
     await tab.fire('click');
     for (let i = 0; i < 5; i++) await tick();
     const btns = [...view.walk()].filter(n => n.tagName === 'button').map(n => n.textContent);
-    assert.equal(btns.some(b => /^Update/.test(b)), update, `installed ${inst}, catalog ${cat}: ${btns.join(' | ')}`);
+    assert.equal(btns.some(b => /^Update/.test(b)), update, `installed ${inst} (${compatible}), catalog ${cat}: ${btns.join(' | ')}`);
   }
 });
 

@@ -478,6 +478,78 @@ install_bundle() {
   return 0
 }
 
+# JFFS2 cannot fill its last erase blocks: its garbage collection needs free blocks to rewrite
+# the ones holding deleted data, and a write that leaves fewer fails with ENOSPC although df still
+# shows free space (measured on a Hub during a crossing: 1112 KB free, about 1091 KB needed by the
+# estimate, the stage write failed). Every room check keeps this much free beyond its estimate:
+# four erase blocks of the partition (/proc/mtd, 64 KB blocks on the Hub: 256 KB).
+flash_reserve_kb() {
+  _fr=$(sed -n 's/^mtd[0-9]*: [0-9a-fA-F]* \([0-9a-fA-F]*\) "data"$/\1/p' /proc/mtd 2>/dev/null)
+  _fr=$(printf '%d' "0x${_fr:-0}" 2>/dev/null)
+  if [ "${_fr:-0}" -gt 0 ] 2>/dev/null; then echo $((_fr * 4 / 1024)); else echo 256; fi
+}
+
+# flash_free_kb PATH: the free KB of PATH's file system (df -P: one line per file system), or
+# nothing when df cannot tell
+flash_free_kb() {
+  df -Pk "$1" 2>/dev/null | awk 'NR == 2 { print $4 }'
+}
+
+# prune_www: the web UI files no page loads (bundles of earlier versions: each install brings new
+# hashed names, and build/deploy_hub.py and earlier releases left the old ones). Kept: what
+# index.html names, and what the bundles it names name (their lazy chunks, the wasm). Not when
+# index.html cannot be read (nothing is known to be unused then).
+prune_www() {
+  _pw=/cache/www/assets
+  [ -d "$_pw" ] || return 0
+  _pw_t=/tmp/prune_www.$$
+  if [ -f /cache/www/index.html.gz ]; then
+    gzip -dc /cache/www/index.html.gz > "$_pw_t" 2>/dev/null
+  elif [ -f /cache/www/index.html ]; then
+    cat /cache/www/index.html > "$_pw_t"
+  fi
+  # nothing is known to be unused without the page that loads them
+  if ! grep -q 'assets/' "$_pw_t" 2>/dev/null; then
+    rm -f "$_pw_t"
+    return 0
+  fi
+  # the bundles the page names, and what they name (index-*.js loads web-*.js lazily)
+  for _pw_n in $(grep -o 'assets/[A-Za-z0-9_.-]*' "$_pw_t" | sed 's|^assets/||' | sort -u); do
+    case "$_pw_n" in index-*.js|index-*.css) ;; *) continue ;; esac
+    if [ -f "$_pw/$_pw_n.gz" ]; then gzip -dc "$_pw/$_pw_n.gz" >> "$_pw_t" 2>/dev/null
+    elif [ -f "$_pw/$_pw_n" ]; then cat "$_pw/$_pw_n" >> "$_pw_t"
+    fi
+  done
+  _pw_freed=0
+  for _pw_c in "$_pw"/index-*.js* "$_pw"/web-*.js* "$_pw"/index-*.css*; do
+    [ -f "$_pw_c" ] || continue
+    _pw_n=${_pw_c##*/}
+    grep -qF "${_pw_n%.gz}" "$_pw_t" && continue
+    _pw_freed=$((_pw_freed + $(wc -c < "$_pw_c")))
+    rm -f "$_pw_c"
+  done
+  rm -f "$_pw_t"
+  [ "$_pw_freed" -gt 0 ] && echo "[*] Removed web UI files no page loads ($((_pw_freed / 1024)) KB)."
+  return 0
+}
+
+# drop_icons FREE NEED: removes the icon archive when that is what makes an update fit (FREE KB
+# free plus what the archive takes reach NEED KB); 0 when removed. Never for an update that would
+# not fit anyway: its refusal changes nothing.
+# The archive holds Logitech's icons, so no update source publishes it: build/deploy_hub.py
+# builds it on the PC from the official remote firmware and copies it to a Hub that lacks it.
+# Meanwhile the web UIs show the devices and activities without their stock icons.
+drop_icons() {
+  _di=$(icons_dest)
+  [ -n "$_di" ] && [ -f "$_di" ] && [ ! -L "$_di" ] || return 1
+  case "$1$2" in ''|*[!0-9]*) return 1 ;; esac
+  [ $(( $1 + $(flash_bytes "$_di") / 1024 )) -ge "$2" ] || return 1
+  rm -f "$_di" 2>/dev/null || return 1
+  [ -L /data/harmony/icons.tar.gz ] && rm -f /data/harmony/icons.tar.gz 2>/dev/null
+  echo "[!] Not enough room on flash: the icon archive ($_di) was removed for this update. To put it back, run build/deploy_hub.py from a PC once there is room (it builds the archive from the official remote firmware), for example after moving the data to a USB stick."
+  return 0
+}
+
 # www_room_bytes PKGWWW [over]: the bytes the web UI install (do_apply step E) adds to /cache/www,
 # from file sizes: each package file adds its size less that of the installed file it replaces, and
 # the old hashed bundles and assets/icons that step E removes first count as freed when the
@@ -493,7 +565,7 @@ www_room_bytes() {
       echo $(( $(wc -c < "$1/$_wf") - _wo ))
     done
     if [ "$2" != over ]; then
-      for _wf in /cache/www/assets/index-*.js* /cache/www/assets/web-*.js*; do
+      for _wf in /cache/www/assets/index-*.js* /cache/www/assets/web-*.js* /cache/www/assets/index-*.css*; do
         [ -f "$_wf" ] && [ ! -e "$1/assets/${_wf##*/}" ] && echo $(( 0 - $(wc -c < "$_wf") ))
       done
       [ -d /cache/www/assets/icons ] && (cd /cache/www/assets/icons && find . -type f) | while read -r _wf; do
@@ -613,7 +685,17 @@ install_room_check() {
     shift 3
     case "$_rc_free" in ''|*[!0-9]*) echo "[!] Free space on $_rc_name unknown: not checked."; continue ;; esac
     _rc_need=$(install_room_kb "$_rc_pkg" "$_rc_part" "$_rc_mode")
+    [ "$_rc_need" -gt 0 ] && _rc_need=$((_rc_need + $(flash_reserve_kb)))
     [ "$_rc_free" -ge "$_rc_need" ] && continue
+    # the icon archive is the last thing that goes (on /cache: the one partition, or cache);
+    # it counts as freed in the next estimate (the package's archive then needs its full size)
+    if [ "$_rc_part" != data ] && drop_icons "$_rc_free" "$_rc_need"; then
+      _rc_free=$(flash_free_kb "$([ "$_rc_part" = cache ] && echo /cache/bin || echo /data/harmony)")
+      _rc_need=$(install_room_kb "$_rc_pkg" "$_rc_part" "$_rc_mode")
+      [ "$_rc_need" -gt 0 ] && _rc_need=$((_rc_need + $(flash_reserve_kb)))
+      case "$_rc_free" in ''|*[!0-9]*) continue ;; esac
+      [ "$_rc_free" -ge "$_rc_need" ] && continue
+    fi
     _rc_big=$(room_hint "$_rc_part")
     echo "[-] The update needs about ${_rc_need} KB on ${_rc_name} and ${_rc_free} KB are free. Nothing was changed: free at least $((_rc_need - _rc_free)) KB on ${_rc_name}${_rc_big:+ (largest you can remove: $_rc_big)} and run the update again."
     return 1
@@ -1217,11 +1299,16 @@ kernel6_fetch() {
   done
   # a root file system boot does not need the fallback boot's modules any more
   grep -q '^overlay / overlay' /proc/mounts && rm -rf /cache/kernel6/modules 2>/dev/null
-  _need=$(( $(wc -c < "$TMPDIR/harmony-hub-rootfs.sqfs") / 1024 + 64 ))
+  _need=$(( $(wc -c < "$TMPDIR/harmony-hub-rootfs.sqfs") / 1024 + 64 + $(flash_reserve_kb) ))
   mkdir -p /cache/kernel6
   # /cache/kernel6 is on flash also when /cache is on a USB stick (usb_storage.sh); -P: one line
   # per file system also with a long device name (install_room_check)
-  _free=$(df -Pk /cache/kernel6 2>/dev/null | awk 'NR == 2 { print $4 }')
+  _free=$(flash_free_kb /cache/kernel6)
+  # the icon archive goes when it is on the same flash (not on a USB stick)
+  if [ "${_free:-0}" -lt "$_need" ] && [ "$(df -Pk "$(icons_dest)" 2>/dev/null | awk 'NR == 2 { print $1 }')" = \
+       "$(df -Pk /cache/kernel6 2>/dev/null | awk 'NR == 2 { print $1 }')" ] && drop_icons "${_free:-0}" "$_need"; then
+    _free=$(flash_free_kb /cache/kernel6)
+  fi
   if [ "${_free:-0}" -lt "$_need" ]; then
     echo "[-] /cache has ${_free} KB free, the root file system needs ${_need} KB. Nothing was changed: free space and run the update again."
     return 1
@@ -1623,6 +1710,8 @@ do_apply() {
   echo "[*] Updating Hub from v${LOCAL_VER} to v${NEW_VER}..."
 
   # The Linux 6.18 system image first: its download, check and room before anything is installed
+  # files no page loads take room the checks below would miss (kernel6_fetch, install_room_check)
+  prune_www
   if ! kernel6_fetch; then
     rm -rf "$TMPDIR" 2>/dev/null
     return 1
@@ -1717,7 +1806,7 @@ do_apply() {
           rm -rf /data/harmony/www 2>/dev/null || true
         fi
         ln -sfn /cache/www /data/harmony/www 2>/dev/null || true
-        rm -f /cache/www/assets/index-*.js* /cache/www/assets/web-*.js* 2>/dev/null || true
+        rm -f /cache/www/assets/index-*.js* /cache/www/assets/web-*.js* /cache/www/assets/index-*.css* 2>/dev/null || true
         rm -rf /cache/www/assets/icons 2>/dev/null || true
         if cp -rf "$TMPDIR/pkg/www/"* /cache/www/ 2>/dev/null; then
           # Prune raw uncompressed assets where .gz exists to save flash

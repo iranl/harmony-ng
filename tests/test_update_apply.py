@@ -457,6 +457,9 @@ class UpdateApply(unittest.TestCase):
                    "www/assets/index-old.js.gz": 413696, "www/assets/remote_render.wasm.gz": 98304,
                    "www/index.html.gz": 57344, "www/assets/rest.gz": 36864}
     CACHE_FREE = 828 * 1024
+    # what update.sh keeps free on flash beyond its estimate (flash_reserve_kb: four 64 KB erase
+    # blocks of the fake /proc/mtd, or its default)
+    RESERVE = 256 * 1024
 
     def stock_layout(self) -> None:
         """/data and /cache as two partitions (the stock flash has a "cache" partition in
@@ -466,10 +469,13 @@ class UpdateApply(unittest.TestCase):
                                             'mtd5: 00500000 00010000 "cache"\n')
         self.script.write_text(self.script.read_text().replace("/proc/mtd", f"{self.root}/proc/mtd"))
 
-    def full_cache(self) -> int:
+    def full_cache(self, icons: bool = True) -> int:
         """The measured /cache: returns the byte budget that leaves CACHE_FREE free. BusyBox is
-        the harness's own stand-in, padded to the real size (update.sh runs it)."""
+        the harness's own stand-in, padded to the real size (update.sh runs it). icons=False: no
+        icon archive (nothing update.sh may remove for room)."""
         for rel, size in self.CACHE_SIZES.items():
+            if rel == "icons.tar.gz" and not icons:
+                continue
             path = self.root / "cache" / rel
             if rel == "bin/busybox":
                 self.write(path, FAKE_BUSYBOX + "#" * (size - len(FAKE_BUSYBOX) - 1) + "\n", 0o755)
@@ -489,8 +495,9 @@ class UpdateApply(unittest.TestCase):
         """v3.1.0 to v3.1.1: a bin/busybox that differs (only in its banner date) needs a whole
         busybox.new beside the old one, which the full /cache does not have. Before, the
         binaries on /data were installed and the update stopped at busybox.new; now the room
-        check refuses it first, names /cache, and nothing changes"""
-        budget = self.full_cache()
+        check refuses it first, names /cache, and nothing changes. No icon archive here: with one,
+        the update removes it (test_full_cache_gives_up_the_icon_archive)"""
+        budget = self.full_cache(icons=False)
         self.stock_layout()
         self.new_files["bin/busybox"] = FAKE_BUSYBOX + "#" * (self.CACHE_SIZES["bin/busybox"] - len(FAKE_BUSYBOX) - 2) + "x\n"
         self.serve_bundle()
@@ -513,7 +520,7 @@ class UpdateApply(unittest.TestCase):
         unless -P is given. Before, line 2 held no numbers, the check said "not checked" and the
         install stopped at busybox.new; with df -P the full /cache is refused before anything is
         written"""
-        budget = self.full_cache()
+        budget = self.full_cache(icons=False)
         self.stock_layout()
         self.df_dev = "/dev/mapper/harmony-cache-volume"
         self.new_files["bin/busybox"] = FAKE_BUSYBOX + "#" * (self.CACHE_SIZES["bin/busybox"] - len(FAKE_BUSYBOX) - 2) + "x\n"
@@ -526,6 +533,22 @@ class UpdateApply(unittest.TestCase):
         self.assertIn("KB on /cache and 828 KB are free", r.stdout)
         self.assertEqual(self.installed(), before)
         self.assertEqual(self.version(), OLD_VER)
+
+    def test_full_cache_gives_up_the_icon_archive(self):
+        """The same full /cache with the icon archive: the archive is the last thing that goes
+        for room. It is removed only because that makes the update fit, the update installs, and
+        the output says how to get it back (build/deploy_hub.py: no update source publishes it)"""
+        budget = self.full_cache()
+        self.stock_layout()
+        self.new_files["bin/busybox"] = FAKE_BUSYBOX + "#" * (self.CACHE_SIZES["bin/busybox"] - len(FAKE_BUSYBOX) - 2) + "x\n"
+        self.serve_bundle()
+        r = self.run_apply(cache_budget=budget, data_budget=self.data_used() + 4 * 1024 * 1024)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("the icon archive", r.stdout)
+        self.assertIn("build/deploy_hub.py", r.stdout)
+        self.assertFalse((self.root / "cache/icons.tar.gz").exists())
+        self.assertEqual(self.version(), NEW_VER)
+        self.assertNotIn("Could not write", r.stdout)
 
     def test_refusal_names_what_a_user_can_remove(self):
         """The refusal lists the largest entries a user may remove (stock leftovers in /data,
@@ -656,9 +679,9 @@ done
         targets["config/cacert.pem"] = self.data / "cacert.pem"
         growth = sum(len(self.new_files[k]) - (p.stat().st_size if p.exists() else 0) for k, p in targets.items())
         largest = max(len(self.new_files[k]) for k in targets)
-        fits = self.data_used() + growth + largest + 68 * 1024
+        fits = self.data_used() + growth + largest + 68 * 1024 + self.RESERVE
         all_at_once = self.data_used() + sum(len(self.new_files[k]) for k in targets)
-        self.assertGreater(all_at_once, fits)
+        self.assertGreater(all_at_once, fits - self.RESERVE)
         before = self.installed()
         r = self.run_apply(data_budget=fits - 60 * 1024, cache_budget=64 * 1024 * 1024)
         self.assertNotEqual(r.returncode, 0, r.stdout)
@@ -695,7 +718,7 @@ done
         targets["config/cacert.pem"] = self.data / "cacert.pem"
         growth = sum(len(self.new_files[k]) - (p.stat().st_size if p.exists() else 0) for k, p in targets.items())
         largest = max(len(self.new_files[k]) for k in targets)
-        fits = self.data_used() + growth + largest + 68 * 1024
+        fits = self.data_used() + growth + largest + 68 * 1024 + self.RESERVE
         self.assertGreater(3 * len(self.new_files["bin/hub_util"]), 68 * 1024 * 4)
         r = self.run_apply(data_budget=fits, cache_budget=64 * 1024 * 1024)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
@@ -820,7 +843,7 @@ done
         self.assertIn("KB on /cache", r.stdout)
         self.assertEqual(self.installed(), before)
         # with room: installed, and the old bundle stays (the fallback removes nothing)
-        r = self.run_apply(data_budget=self.data_used() + 4 * 1024 * 1024, cache_budget=used + 400 * 1024)
+        r = self.run_apply(data_budget=self.data_used() + 4 * 1024 * 1024, cache_budget=used + 400 * 1024 + self.RESERVE)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertTrue((self.root / "cache/www/assets/index-new.js.gz").exists())
         self.assertEqual(self.version(), NEW_VER)
