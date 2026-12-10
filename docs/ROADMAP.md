@@ -1,6 +1,6 @@
 # Harmony-NG roadmap
 
-Version 0.26 (2026-12-10). Status: proposal for review. It collects the
+Version 0.27 (2026-12-10). Status: proposal for review. It collects the
 work in progress on branches and the open design questions into phases with tasks, priorities
 and a status for each task.
 
@@ -208,14 +208,14 @@ removed.
 | Id | Task | Pri | Size | Status |
 |---|---|---|---|---|
 | 5.1 | Decide the base: continue the new interface (`frontend/`) or start a new unified one, and agree a design document | P1 | S | done (#314: new app, Svelte 5, Tauri 2, Rust library; design draft `docs/UI_DESIGN.md`) |
-| 5.2 | The new app (Svelte 5), built by CI from the start and served by the Hub on request; tokens, type, shapes and base components; icons instead of emoji | P1 | M | in progress (skeleton #372, REST client #373, WebSocket client #374, tokens, theme and base components #375 merged; overlays #376 open; served by the Hub open) |
-| 5.3 | Navigation: four tabs, routes for every screen, sub-page top bar; today's sections moved without changing what they do | P1 | M | in progress (#378 open: router, navigation, app shell; parity list in `docs/UI_INVENTORY.md`, #352) |
+| 5.2 | The new app (Svelte 5), built by CI from the start and served by the Hub on request; tokens, type, shapes and base components; icons instead of emoji | P1 | M | in progress (skeleton #372, REST client #373, WebSocket client #374, tokens, theme and base components #375, overlays #376 merged; served by the Hub open) |
+| 5.3 | Navigation: four tabs, routes for every screen, sub-page top bar; today's sections moved without changing what they do | P1 | M | in progress (router, navigation, app shell #378 merged; parity list in `docs/UI_INVENTORY.md`, #352; today's sections moved open) |
 | 5.4 | Remote tab: activity picker, running remote, more keys, keyboard, switch activity | P1 | L | open |
 | 5.5 | Activities tab and the activity editor; buttons editor (on-screen, hard keys, gestures) | P1 | L | open |
 | 5.6 | Devices tab: list with badges, device page, add device (infrared, Bluetooth, plugin), settings, tools | P1 | L | open |
 | 5.7 | Settings pages in the list and save-bar pattern, Remotes first | P1 | L | open |
 | 5.8 | State strip and repair sheet (needs 3.7, 3.8) | P1 | M | open |
-| 5.9 | Light theme, accessibility pass, language pass | P1 | M | open (language support of the new app in #377, open) |
+| 5.9 | Light theme, accessibility pass, language pass | P1 | M | in progress (six-language support of the new app #377 merged; light theme, accessibility and language passes over the screens open) |
 | 5.10 | Legacy interface and `frontend/` retired | P1 | S | open |
 | 5.11 | Android app in Tauri, replacing the Capacitor app (same app id and signing key, so it updates in place): Hub discovery and connect screen, haptics, volume keys | P1 | M | open |
 | 5.12 | Android extras, each a small native plugin: Quick Settings tile, home-screen widget, notification and lock-screen remote, deep links | P2 | L | open |
@@ -320,3 +320,4 @@ state.
 | 0.24 | 2026-12-09 | Open pull request recorded: device state, part 1 (#424): 3.4 records the module with the Bluetooth link and network probe sources and stays in progress; 3.7 in progress (the `device_state` event, `device_command` open) |
 | 0.25 | 2026-12-09 | 6.15 records the transition release to the 64-bit time platform merged (#416), not yet tested on hardware; 6.15 stays in progress (toolchain upgrade #367 open) |
 | 0.26 | 2026-12-10 | 1.1 records the optional commands in plugin manifests merged (#422); 1.1 stays done. 5.2 records the design tokens, theme and base components merged (#375); 5.2 stays in progress |
+| 0.27 | 2026-12-10 | 5.2 records the overlay and feedback components merged (#376), 5.3 the router, navigation and app shell merged (#378); both stay in progress. 5.9 in progress: the six-language support of the new app merged (#377) |
