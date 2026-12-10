@@ -205,6 +205,8 @@ int main(void) {
         { "{\"id\": \"ok\", \"version\": \"1\", \"entrypoint\": \"bin/drv\", \"requires_libs\": \"libbearssl.so.0\"}", "must be an array" },
         { "{\"id\": \"ok\", \"version\": \"1\", \"entrypoint\": \"bin/drv\", \"requires_libs\": [\"../lib/x.so\"]}", "bad library name" },
         { "{\"id\": \"ok\", \"version\": \"1\", \"entrypoint\": \"bin/drv\", \"requires_libs\": [\"libnope.so.0\"]}", "does not have" },
+        /* the reporter name of Home Assistant state reports (docs/API.md 13.4) */
+        { "{\"id\": \"ha\", \"version\": \"1\", \"entrypoint\": \"bin/drv\"}", "reserved" },
     };
     for (size_t i = 0; i < sizeof(bad_manifests) / sizeof(bad_manifests[0]); i++) {
         make_src("ok", "1", "exec sleep 300");
@@ -839,6 +841,13 @@ int main(void) {
     rc = plugin_mgr_install_dev_raw("http://127.0.0.1:9988/big/manifest.json", err, sizeof(err));
     if (rc != -1 || !strstr(err, "larger than 32 KB")) fprintf(stderr, "dev large manifest: rc=%d err=%s\n", rc, err);
     assert(rc == -1 && strstr(err, "larger than 32 KB"));
+    /* the id ha is reserved on the dev install path too */
+    sh("mkdir -p /tmp/test_dev_src/ha/bin && printf '#!/bin/sh\\nexec sleep 300\\n' > /tmp/test_dev_src/ha/bin/drv && "
+       "printf '{\"id\": \"ha\", \"version\": \"1\", \"entrypoint\": \"bin/drv\", \"files\": [\"manifest.json\", \"bin/drv\"]}' "
+       "> /tmp/test_dev_src/ha/manifest.json");
+    rc = plugin_mgr_install_dev_raw("http://127.0.0.1:9988/ha/manifest.json", err, sizeof(err));
+    if (rc != -1 || !strstr(err, "reserved")) fprintf(stderr, "dev ha: rc=%d err=%s\n", rc, err);
+    assert(rc == -1 && strstr(err, "reserved") && access(ROOT "/plugins/ha", F_OK) != 0);
     rc = plugin_mgr_install_dev_raw("http://127.0.0.1:9988/manifest.json", err, sizeof(err));
     int rc_pull = plugin_mgr_pull("test-dev-plug", err, sizeof(err));
     sh("kill -9 $(cat /tmp/test_http_pid 2>/dev/null) 2>/dev/null; rm -f /tmp/test_http_pid");
@@ -931,6 +940,25 @@ int main(void) {
     assert(pid_gone((pid_t)last_pid));
     assert(plugin_mgr_uninstall("test-roku") == 0);
     printf("[+] URL install SHA-256 checked, download failure reported, shutdown stops plugins.\n");
+
+    /* 21. A plugin with the reserved id ha installed by an older firmware is never started: not
+     * by a start, a restart, the init nor the watchdog (docs/API.md 13.4) */
+    {
+        cJSON *l = plugin_mgr_get_installed_json();
+        assert(cJSON_GetArraySize(l) == 0); /* nothing else for the init and the watchdog to start */
+        cJSON_Delete(l);
+        make_src("ha", "1", "touch /tmp/test_ha_ran\nexec sleep 300");
+        sh("mkdir -p " ROOT "/plugins && cp -a " SRC " " ROOT "/plugins/ha");
+        unlink("/tmp/test_ha_ran");
+        assert(plugin_mgr_start("ha") == -1);
+        assert(plugin_mgr_restart("ha") != 0);
+        plugin_mgr_init();
+        plugin_mgr_watchdog_tick();
+        usleep(300000);
+        assert(!plugin_mgr_is_running("ha") && access("/tmp/test_ha_ran", F_OK) != 0);
+        assert(plugin_mgr_uninstall("ha") == 0 && access(ROOT "/plugins/ha", F_OK) != 0);
+    }
+    printf("[+] The reserved id ha: refused at install (archive, dev), never started when already there.\n");
 
     sh("rm -rf " SRC " /tmp/test_mock_plug.tar.gz /tmp/test_dev_src /tmp/test_plug_env /tmp/test_plug_child");
 

@@ -586,6 +586,16 @@ static int do_start(const char *plugin_id) {
     char plug_dir[256];
     snprintf(plug_dir, sizeof(plug_dir), "%s/%s", HARMONY_PLUGINS_DIR, plugin_id);
     if (access(plug_dir, F_OK) != 0) return PLUGIN_ERR_NOT_FOUND;
+    if (plugin_mgr_id_reserved(plugin_id)) {
+        /* installed by an older firmware: not started, logged once (13.4) */
+        static int logged;
+        if (!logged) {
+            logged = 1;
+            printf("[!] Plugin '%s' is not started: the id is reserved for Home Assistant state reports; uninstall it\n",
+                   plugin_id);
+        }
+        return -1;
+    }
     if (running_pid(plugin_id) > 0) return 0;
     /* what an earlier instance left: else each restart of a plugin that forks added a copy */
     sweep_leftovers(plugin_id, 0);
@@ -1158,6 +1168,7 @@ void plugin_mgr_watchdog_tick(void) {
         if (de->d_name[0] == '.') continue;
         if (!is_safe_plugin_id(de->d_name)) continue;
         if (!is_plugin_enabled(de->d_name) || is_stopped_by_request(de->d_name)) continue;
+        if (plugin_mgr_id_reserved(de->d_name)) continue; /* never started (do_start): no restart line */
         int slot = wd_slot(de->d_name);
         if (plugin_mgr_is_running(de->d_name)) {
             /* ran a whole watchdog period: no longer counted as crashing */
@@ -1310,6 +1321,10 @@ static int validate_manifest(const cJSON *m, const char *src_dir, char *err_msg,
     const cJSON *j_id = cJSON_GetObjectItemCaseSensitive(m, "id");
     if (!cJSON_IsObject(m) || !cJSON_IsString(j_id) || !is_safe_plugin_id(j_id->valuestring)) {
         if (err_msg) snprintf(err_msg, err_msg_sz, "Manifest missing valid alphanumeric plugin id");
+        return -1;
+    }
+    if (plugin_mgr_id_reserved(j_id->valuestring)) {
+        if (err_msg) snprintf(err_msg, err_msg_sz, "Plugin id '%s' is reserved for Home Assistant state reports", j_id->valuestring);
         return -1;
     }
     const cJSON *j_ver = cJSON_GetObjectItemCaseSensitive(m, "version");
