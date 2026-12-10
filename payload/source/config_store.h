@@ -85,7 +85,7 @@ struct activity_item {
     char name[128];
     char type[64];
     int order;
-    char device_ids[16][32];
+    char device_ids[MAX_IR_DEVICES][32];
     int device_count;
     struct activity_step start_steps[MAX_ACTIVITY_STEPS];
     int start_count;

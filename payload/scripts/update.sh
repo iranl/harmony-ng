@@ -1973,8 +1973,7 @@ do_fetch_remote_ota() {
   # it sends anything to the remote, and treats an image without a manifest as staged by hand.
   if download_retry "${REPO}/manifest.json?_=${TIMESTAMP}" "${manifest}" 10 1 signed &&
      download_retry "${REPO}/manifest.json.sig?_=${TIMESTAMP}" "${sig}" 10 1 signed; then
-    if download_retry "${REPO}/bin/arm/remote_ui.ota.gz?_=${TIMESTAMP}" "${target}" 20 1 signed ||
-       download_retry "${REPO}/bin/arm/elite_ui.ota.gz?_=${TIMESTAMP}" "${target}" 20 1 signed; then
+    if download_retry "${REPO}/bin/arm/remote_ui.ota.gz?_=${TIMESTAMP}" "${target}" 20 1 signed; then
       echo "[+] Remote OTA package downloaded to ${target}."
       return 0
     fi
@@ -2019,6 +2018,10 @@ do_remote_ota() {
     done
   else
     echo "[-] Could not initiate RF OTA on slot ${slot}."
+    # BusyBox wget prints no body for an error status: the 409 needs_usb shows in the status
+    if $WGET -qO- "http://127.0.0.1:8092/api/rf/status" 2>/dev/null | tr '{' '\n' | grep "\"slot\":${slot}," | grep -q '"needs_usb":true'; then
+      echo "[-] The remote on slot ${slot} runs a version older than 2.4.0, which cannot install an RF update: update it once over USB (remote/deploy_remote.py)."
+    fi
     return 1
   fi
 }

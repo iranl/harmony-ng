@@ -654,6 +654,9 @@ int http_api_remotes_handle(int client_fd, const char *method, const char *clean
     if (strcmp(clean_path, "/api/rf-mapping-copy") == 0 && strcmp(method, "POST") == 0) {
         int from_slot = 1;
         int to_slot = 2;
+        int copy_mappings = 1;
+        int copy_settings = 0;
+        int target_has_screen = -1; /* -1 = ask hub_rf (GET /api/rf/status "slots"[].has_screen) */
         from_slot = query_slot(query, "from", from_slot);
         to_slot = query_slot(query, "to", to_slot);
         if (body && body[0]) {
@@ -661,44 +664,151 @@ int http_api_remotes_handle(int client_fd, const char *method, const char *clean
             if (bj) {
                 cJSON *jf = cJSON_GetObjectItemCaseSensitive(bj, "from");
                 cJSON *jt = cJSON_GetObjectItemCaseSensitive(bj, "to");
+                cJSON *jcm = cJSON_GetObjectItemCaseSensitive(bj, "copyMappings");
+                cJSON *jcs = cJSON_GetObjectItemCaseSensitive(bj, "copySettings");
+                cJSON *jts = cJSON_GetObjectItemCaseSensitive(bj, "targetHasScreen");
                 if (jf && cJSON_IsNumber(jf) && jf->valueint >= 1 && jf->valueint <= REMOTE_SLOT_MAX) from_slot = jf->valueint;
                 if (jt && cJSON_IsNumber(jt) && jt->valueint >= 1 && jt->valueint <= REMOTE_SLOT_MAX) to_slot = jt->valueint;
+                if (jcm) copy_mappings = cJSON_IsTrue(jcm) || (cJSON_IsNumber(jcm) && jcm->valueint != 0);
+                if (jcs) copy_settings = cJSON_IsTrue(jcs) || (cJSON_IsNumber(jcs) && jcs->valueint != 0);
+                if (jts && cJSON_IsBool(jts)) target_has_screen = cJSON_IsTrue(jts) ? 1 : 0;
                 cJSON_Delete(bj);
             }
         }
-        char src_name[64], dst_name[64];
-        snprintf(src_name, sizeof(src_name), "remote_slot%d_map.json", from_slot);
-        snprintf(dst_name, sizeof(dst_name), "remote_slot%d_map.json", to_slot);
-        size_t flen = 0;
-        char *content = read_file_text_alloc(config_store_path(src_name), 500000, &flen);
-        if (!content && from_slot == 1) {
-            content = read_file_text_alloc(config_store_path("elite_remote_map.json"), 500000, &flen);
+        if (target_has_screen < 0) {
+            /* hub_rf knows the slot's remote: a Companion or Smart Control has no screen. A slot
+             * it does not list (or no answer) counts as a screen remote. */
+            target_has_screen = 1;
+            cJSON *st = state_watch_fetch_rf_status();
+            const cJSON *slots = st ? cJSON_GetObjectItemCaseSensitive(st, "slots") : NULL;
+            const cJSON *sl;
+            cJSON_ArrayForEach(sl, slots) {
+                const cJSON *jn = cJSON_GetObjectItemCaseSensitive(sl, "slot");
+                if (cJSON_IsNumber(jn) && jn->valueint == to_slot &&
+                    cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(sl, "has_screen"))) target_has_screen = 0;
+            }
+            cJSON_Delete(st);
         }
-        if (!content) {
-            /* If source mapping file is not on disk yet, use empty default structure */
-            content = strdup("{\"activities\":{},\"devices\":{}}");
+        if (!copy_mappings && !copy_settings) {
+            send_json_error(client_fd, 400, "Nothing selected to copy");
+            close(client_fd);
+            return 1;
         }
-        if (content) {
-            system("mkdir -p /data/harmony 2>/dev/null");
+        /* the settings are those of a screen remote: a slot without a screen takes none */
+        if (!copy_mappings && !target_has_screen) {
+            send_json_error(client_fd, 400, "A remote without a screen has no settings to copy");
+            close(client_fd);
+            return 1;
+        }
+        /* the source's settings: a slot without any (empty, or a remote without a screen) has
+         * none to copy, and defaults would overwrite the target's own */
+        cJSON *src_cfg = NULL;
+        if (copy_settings && target_has_screen) {
+            char csrc[64];
+            snprintf(csrc, sizeof(csrc), "remote_slot%d_config.json", from_slot);
+            size_t clen = 0;
+            char *ctext = read_file_text_alloc(config_store_path(csrc), 32768, &clen);
+            src_cfg = ctext ? cJSON_Parse(ctext) : NULL;
+            free(ctext);
+            if (!src_cfg && !copy_mappings) {
+                send_json_error(client_fd, 400, "The source slot has no remote settings to copy");
+                close(client_fd);
+                return 1;
+            }
+        }
+        system("mkdir -p /data/harmony 2>/dev/null");
+        int sanitized_screenless = 0;
+        int copied_mappings = 0;
+        int copied_settings = 0;
+        if (copy_mappings) {
+            char src_name[64], dst_name[64];
+            snprintf(src_name, sizeof(src_name), "remote_slot%d_map.json", from_slot);
+            snprintf(dst_name, sizeof(dst_name), "remote_slot%d_map.json", to_slot);
+            size_t flen = 0;
+            char *content = read_file_text_alloc(config_store_path(src_name), 500000, &flen);
+            if (!content && from_slot == 1) {
+                content = read_file_text_alloc(config_store_path("elite_remote_map.json"), 500000, &flen);
+            }
+            if (!content) {
+                content = strdup("{\"activities\":{},\"devices\":{}}");
+            }
+            if (!content) {
+                cJSON_Delete(src_cfg);
+                send_json_error(client_fd, 500, "Failed to copy slot mapping");
+                close(client_fd);
+                return 1;
+            }
+            if (!target_has_screen) {
+                cJSON *mj = cJSON_Parse(content);
+                if (mj) {
+                    static const char *const screen_only_act_keys[] = {
+                        "screen_buttons", "favorites", "favoritesEnabled", "favoritesIconOnly",
+                        "SwipeUp", "SwipeDown", "SwipeLeft", "SwipeRight", "Tap", "icon", NULL
+                    };
+                    cJSON *acts = cJSON_GetObjectItemCaseSensitive(mj, "activities");
+                    if (acts && cJSON_IsObject(acts)) {
+                        cJSON *a = NULL;
+                        cJSON_ArrayForEach(a, acts) {
+                            if (!cJSON_IsObject(a)) continue;
+                            for (int k = 0; screen_only_act_keys[k]; k++) {
+                                cJSON_DeleteItemFromObjectCaseSensitive(a, screen_only_act_keys[k]);
+                            }
+                        }
+                    }
+                    cJSON_DeleteItemFromObjectCaseSensitive(mj, "devices");
+                    char *clean = cJSON_Print(mj);
+                    cJSON_Delete(mj);
+                    if (clean) {
+                        free(content);
+                        content = clean;
+                        sanitized_screenless = 1;
+                    }
+                }
+            }
             int wrc = write_file_atomic(config_store_path(dst_name), content);
             free(content);
             if (wrc != 0) {
+                cJSON_Delete(src_cfg);
                 send_json_error(client_fd, 500, "Could not save the button mappings (flash full?)");
                 close(client_fd);
                 return 1;
             }
-            char diff[128];
-            snprintf(diff, sizeof(diff), "Remote Slot %d button mappings copied from Slot %d. Push settings to sync.", to_slot, from_slot);
-            mark_rf_sync_pending(to_slot, diff);
-            cJSON *resp = cJSON_CreateObject();
-            cJSON_AddBoolToObject(resp, "ok", 1);
-            cJSON_AddNumberToObject(resp, "from", from_slot);
-            cJSON_AddNumberToObject(resp, "to", to_slot);
-            send_cjson_resp(client_fd, 200, resp);
-            cJSON_Delete(resp);
-        } else {
-            send_json_error(client_fd, 500, "Failed to copy slot mapping");
+            copied_mappings = 1;
         }
+        if (src_cfg) {
+            char cdst[64];
+            snprintf(cdst, sizeof(cdst), "remote_slot%d_config.json", to_slot);
+            cJSON_DeleteItemFromObjectCaseSensitive(src_cfg, "slot");
+            cJSON_AddNumberToObject(src_cfg, "slot", to_slot);
+            char *out_cfg = cJSON_Print(src_cfg);
+            cJSON_Delete(src_cfg);
+            if (out_cfg) {
+                int wrc = write_file_atomic(config_store_path(cdst), out_cfg);
+                free(out_cfg);
+                if (wrc != 0) {
+                    send_json_error(client_fd, 500, "Could not save the remote settings (flash full?)");
+                    close(client_fd);
+                    return 1;
+                }
+                copied_settings = 1;
+            }
+        }
+        char diff[160];
+        snprintf(diff, sizeof(diff), "Remote Slot %d %s copied from Slot %d. Push settings to sync.",
+                 to_slot,
+                 (copied_mappings && copied_settings) ? "mappings and settings"
+                     : (copied_settings ? "settings" : "button mappings"),
+                 from_slot);
+        mark_rf_sync_pending(to_slot, diff);
+        cJSON *resp = cJSON_CreateObject();
+        cJSON_AddBoolToObject(resp, "ok", 1);
+        cJSON_AddNumberToObject(resp, "from", from_slot);
+        cJSON_AddNumberToObject(resp, "to", to_slot);
+        cJSON_AddBoolToObject(resp, "copiedMappings", copied_mappings);
+        cJSON_AddBoolToObject(resp, "copiedSettings", copied_settings);
+        cJSON_AddBoolToObject(resp, "sanitizedForScreenless", sanitized_screenless);
+        send_cjson_resp(client_fd, 200, resp);
+        cJSON_Delete(resp);
         close(client_fd);
         return 1;
     }

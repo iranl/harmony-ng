@@ -58,7 +58,14 @@ export class HarmonyClientSystemRemotes extends HarmonyClientActivitiesDevices {
     return this.postJson(`/api/rf-mapping-save?slot=${slot}`, data);
   }
 
-  async copyRFMapping(fromSlot, toSlot) {
+  async copyRFMapping(fromSlot, toSlot, opts = null) {
+    if (opts && typeof opts === 'object') {
+      return this.postJson(`/api/rf-mapping-copy?from=${fromSlot}&to=${toSlot}`, {
+        from: fromSlot,
+        to: toSlot,
+        ...opts,
+      });
+    }
     return this.request(`/api/rf-mapping-copy?from=${fromSlot}&to=${toSlot}`, { method: 'POST' });
   }
 
@@ -470,7 +477,10 @@ export class HarmonyClientSystemRemotes extends HarmonyClientActivitiesDevices {
   }
 
   async deleteCustomIcon(id, type = 'activity') {
-    return this.request(`/api/custom-icons?id=${encodeURIComponent(id)}&type=${encodeURIComponent(type)}`, {
+    const qs = String(id).toLowerCase().endsWith('.png')
+      ? `filename=${encodeURIComponent(id)}`
+      : `id=${encodeURIComponent(id)}&type=${encodeURIComponent(type)}`;
+    return this.request(`/api/custom-icons?${qs}`, {
       method: 'DELETE'
     });
   }

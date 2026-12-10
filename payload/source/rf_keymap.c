@@ -373,11 +373,11 @@ cJSON *get_remote_map_unlocked(uint8_t slot) {
     return g_remote_map_cache[idx];
 }
 
-bool get_remote_screen_button_ref(uint8_t slot, const char *act_or_dev, int btn_idx,
-                                  char *out_dev, size_t dev_sz, char *out_cmd, size_t cmd_sz,
-                                  char *out_cmd_id, size_t cmd_id_sz,
-                                  char *out_tr, size_t tr_sz, char *out_plug, size_t plug_sz) {
-    if (!act_or_dev || !out_dev || !out_cmd || dev_sz == 0 || cmd_sz == 0) return false;
+static bool get_remote_list_button_ref(uint8_t slot, const char *act_or_dev, const char *list_key, int btn_idx,
+                                       char *out_dev, size_t dev_sz, char *out_cmd, size_t cmd_sz,
+                                       char *out_cmd_id, size_t cmd_id_sz,
+                                       char *out_tr, size_t tr_sz, char *out_plug, size_t plug_sz) {
+    if (!act_or_dev || !list_key || !out_dev || !out_cmd || dev_sz == 0 || cmd_sz == 0) return false;
     out_dev[0] = '\0';
     out_cmd[0] = '\0';
     if (out_cmd_id && cmd_id_sz) out_cmd_id[0] = '\0';
@@ -395,7 +395,7 @@ bool get_remote_screen_button_ref(uint8_t slot, const char *act_or_dev, int btn_
                 act_obj = cJSON_GetObjectItemCaseSensitive(acts, "-1");
             }
             if (act_obj && cJSON_IsObject(act_obj)) {
-                cJSON *sbtns = cJSON_GetObjectItemCaseSensitive(act_obj, "screen_buttons");
+                cJSON *sbtns = cJSON_GetObjectItemCaseSensitive(act_obj, list_key);
                 if (sbtns && cJSON_IsArray(sbtns)) {
                     cJSON *item = cJSON_GetArrayItem(sbtns, btn_idx);
                     if (item && cJSON_IsObject(item)) {
@@ -425,6 +425,24 @@ bool get_remote_screen_button_ref(uint8_t slot, const char *act_or_dev, int btn_
     }
     pthread_mutex_unlock(&g_map_lock);
     return handled;
+}
+
+bool get_remote_screen_button_ref(uint8_t slot, const char *act_or_dev, int btn_idx,
+                                  char *out_dev, size_t dev_sz, char *out_cmd, size_t cmd_sz,
+                                  char *out_cmd_id, size_t cmd_id_sz,
+                                  char *out_tr, size_t tr_sz, char *out_plug, size_t plug_sz) {
+    return get_remote_list_button_ref(slot, act_or_dev, "screen_buttons", btn_idx,
+                                      out_dev, dev_sz, out_cmd, cmd_sz,
+                                      out_cmd_id, cmd_id_sz, out_tr, tr_sz, out_plug, plug_sz);
+}
+
+bool get_remote_favorite_button_ref(uint8_t slot, const char *act_or_dev, int btn_idx,
+                                    char *out_dev, size_t dev_sz, char *out_cmd, size_t cmd_sz,
+                                    char *out_cmd_id, size_t cmd_id_sz,
+                                    char *out_tr, size_t tr_sz, char *out_plug, size_t plug_sz) {
+    return get_remote_list_button_ref(slot, act_or_dev, "favorites", btn_idx,
+                                      out_dev, dev_sz, out_cmd, cmd_sz,
+                                      out_cmd_id, cmd_id_sz, out_tr, tr_sz, out_plug, plug_sz);
 }
 
 bool get_remote_screen_button(uint8_t slot, const char *act_or_dev, int btn_idx, char *out_dev, size_t dev_sz, char *out_cmd, size_t cmd_sz) {
@@ -520,20 +538,19 @@ int get_remote_device_screen_button(uint8_t slot, const char *dev_id, int btn_id
     return get_remote_device_screen_button_ref(slot, dev_id, btn_idx, prefix, out_dev, dev_sz, out_cmd, cmd_sz, NULL, 0, NULL, 0, NULL, 0);
 }
 
+bool get_remote_favorite_button(uint8_t slot, const char *act_or_dev, int btn_idx, char *out_dev, size_t dev_sz, char *out_cmd, size_t cmd_sz) {
+    return get_remote_favorite_button_ref(slot, act_or_dev, btn_idx, out_dev, dev_sz, out_cmd, cmd_sz, NULL, 0, NULL, 0, NULL, 0);
+}
 
-/* A screen button whose "action" the Hub runs itself instead of a device command: today
- * "sleep_timer" with "minutes" (0 cancels). Without minutes a remote with the Sleep Timer screen
- * opens it and never sends the press; an older one sends it, and nothing happens. Returns true
- * when the button had an action. */
-bool rf_keymap_screen_button_action(uint8_t slot, const char *act_or_dev, int btn_idx) {
-    if (!act_or_dev) return false;
+static bool rf_keymap_list_button_action(uint8_t slot, const char *act_or_dev, const char *list_key, int btn_idx) {
+    if (!act_or_dev || !list_key) return false;
     char action[32] = {0};
     int minutes = -1;
     pthread_mutex_lock(&g_map_lock);
     cJSON *map = get_remote_map_unlocked(slot);
     cJSON *acts = map ? cJSON_GetObjectItemCaseSensitive(map, "activities") : NULL;
     cJSON *act_obj = (acts && cJSON_IsObject(acts)) ? cJSON_GetObjectItemCaseSensitive(acts, act_or_dev) : NULL;
-    cJSON *sbtns = (act_obj && cJSON_IsObject(act_obj)) ? cJSON_GetObjectItemCaseSensitive(act_obj, "screen_buttons") : NULL;
+    cJSON *sbtns = (act_obj && cJSON_IsObject(act_obj)) ? cJSON_GetObjectItemCaseSensitive(act_obj, list_key) : NULL;
     cJSON *item = (sbtns && cJSON_IsArray(sbtns)) ? cJSON_GetArrayItem(sbtns, btn_idx) : NULL;
     if (item && cJSON_IsObject(item)) {
         cJSON *ja = cJSON_GetObjectItemCaseSensitive(item, "action");
@@ -545,6 +562,14 @@ bool rf_keymap_screen_button_action(uint8_t slot, const char *act_or_dev, int bt
     if (minutes >= 0) post_sleep_timer_async(minutes);
     else printf("[*] Sleep Timer screen button from a remote without that screen: nothing to do\n");
     return true;
+}
+
+bool rf_keymap_screen_button_action(uint8_t slot, const char *act_or_dev, int btn_idx) {
+    return rf_keymap_list_button_action(slot, act_or_dev, "screen_buttons", btn_idx);
+}
+
+bool rf_keymap_favorite_button_action(uint8_t slot, const char *act_or_dev, int btn_idx) {
+    return rf_keymap_list_button_action(slot, act_or_dev, "favorites", btn_idx);
 }
 
 int is_slot_direct_mode(uint8_t slot) {
@@ -673,15 +698,83 @@ static cJSON *fallback_activity_obj(cJSON *acts, cJSON *map) {
 
 /* Remote button names that stock Logitech device configs call differently. Used only when
  * the device has no command with the button's own name. */
-static const char *const k_button_aliases[][3] = {
-    { "VolumeMute", "Mute", NULL },
-    { "Back", "Return", NULL },
+static const char *const k_button_aliases[][5] = {
+    { "VolumeMute", "Mute", NULL, NULL, NULL },
+    { "Back", "Return", NULL, NULL, NULL },
+    { "Number0", "0", NULL, NULL, NULL },
+    { "Number1", "1", NULL, NULL, NULL },
+    { "Number2", "2", NULL, NULL, NULL },
+    { "Number3", "3", NULL, NULL, NULL },
+    { "Number4", "4", NULL, NULL, NULL },
+    { "Number5", "5", NULL, NULL, NULL },
+    { "Number6", "6", NULL, NULL, NULL },
+    { "Number7", "7", NULL, NULL, NULL },
+    { "Number8", "8", NULL, NULL, NULL },
+    { "Number9", "9", NULL, NULL, NULL },
+    { "NumberPlus", "-", ".", "Dash", NULL },
+    { "NumberEnter", "Enter", "Ent", "#", NULL },
 };
+
+static bool is_numpad_key_name(const char *name) {
+    if (!name || strncmp(name, "Number", 6) != 0) return false;
+    const char *s = name + 6;
+    return (s[0] >= '0' && s[0] <= '9' && s[1] == '\0') ||
+           strcmp(s, "Plus") == 0 || strcmp(s, "Enter") == 0;
+}
+
+/* Looks up a device command by explicit devices-map override or cached device commands. */
+static bool lookup_device_fallback_cmd_ref(cJSON *map, const char *dev_id, const char *button_name,
+                                           char *out_cmd, size_t out_cmd_len,
+                                           char *out_cid, size_t out_cid_len,
+                                           char *out_tr, size_t out_tr_len,
+                                           char *out_plug, size_t out_plug_len) {
+    if (!dev_id || !dev_id[0] || !button_name) return false;
+    out_cmd[0] = '\0';
+    if (out_cid && out_cid_len) out_cid[0] = '\0';
+    if (out_tr && out_tr_len) out_tr[0] = '\0';
+    if (out_plug && out_plug_len) out_plug[0] = '\0';
+    if (map) {
+        cJSON *devs_map = cJSON_GetObjectItemCaseSensitive(map, "devices");
+        cJSON *d_obj = (devs_map && cJSON_IsObject(devs_map)) ? cJSON_GetObjectItemCaseSensitive(devs_map, dev_id) : NULL;
+        cJSON *b_cfg = (d_obj && cJSON_IsObject(d_obj)) ? cJSON_GetObjectItemCaseSensitive(d_obj, button_name) : NULL;
+        cJSON *j_cmd = (b_cfg && cJSON_IsObject(b_cfg)) ? cJSON_GetObjectItemCaseSensitive(b_cfg, "command") : NULL;
+        if (j_cmd && cJSON_IsString(j_cmd) && j_cmd->valuestring[0]) {
+            snprintf(out_cmd, out_cmd_len, "%s", j_cmd->valuestring);
+            cJSON *j_cid = cJSON_GetObjectItemCaseSensitive(b_cfg, "commandId");
+            cJSON *j_tr = cJSON_GetObjectItemCaseSensitive(b_cfg, "transport");
+            cJSON *j_plug = cJSON_GetObjectItemCaseSensitive(b_cfg, "plugin");
+            if (out_cid && out_cid_len && j_cid && cJSON_IsString(j_cid)) snprintf(out_cid, out_cid_len, "%s", j_cid->valuestring);
+            if (out_tr && out_tr_len && j_tr && cJSON_IsString(j_tr)) snprintf(out_tr, out_tr_len, "%s", j_tr->valuestring);
+            if (out_plug && out_plug_len && j_plug && cJSON_IsString(j_plug)) snprintf(out_plug, out_plug_len, "%s", j_plug->valuestring);
+            return true;
+        }
+    }
+    return false;
+}
+
+/* Whether devices.json has a device with this id. Takes g_rf_devices_lock: callers may hold
+ * g_map_lock (that order only, never the other). */
+static bool device_known(const char *dev_id) {
+    bool found = false;
+    pthread_mutex_lock(&g_rf_devices_lock);
+    cJSON *root = rf_get_devices_cache();
+    cJSON *devs_arr = !root ? NULL : cJSON_IsArray(root) ? root : cJSON_GetObjectItem(root, "devices");
+    cJSON *d = NULL;
+    cJSON_ArrayForEach(d, devs_arr) {
+        cJSON *jid = cJSON_GetObjectItem(d, "id");
+        if (jid && cJSON_IsString(jid) && strcmp(jid->valuestring, dev_id) == 0) {
+            found = true;
+            break;
+        }
+    }
+    pthread_mutex_unlock(&g_rf_devices_lock);
+    return found;
+}
 
 static const char *rf_alias_command(cJSON *cmds, const char *button_name) {
     for (size_t a = 0; a < sizeof(k_button_aliases) / sizeof(k_button_aliases[0]); a++) {
         if (strcasecmp(k_button_aliases[a][0], button_name) != 0) continue;
-        for (int i = 1; i < 3 && k_button_aliases[a][i]; i++) {
+        for (int i = 1; i < 5 && k_button_aliases[a][i]; i++) {
             cJSON *c = NULL;
             cJSON_ArrayForEach(c, cmds) {
                 cJSON *jn = cJSON_IsString(c) ? c : cJSON_GetObjectItem(c, "name");
@@ -692,6 +785,38 @@ static const char *rf_alias_command(cJSON *cmds, const char *button_name) {
         }
     }
     return NULL;
+}
+
+static bool lookup_device_cache_cmd(const char *dev_id, const char *button_name,
+                                    char *out_cmd, size_t out_cmd_len) {
+    if (!dev_id || !dev_id[0] || !button_name) return false;
+    out_cmd[0] = '\0';
+    pthread_mutex_lock(&g_rf_devices_lock);
+    cJSON *root = rf_get_devices_cache();
+    if (root) {
+        cJSON *devs_arr = cJSON_IsArray(root) ? root : cJSON_GetObjectItem(root, "devices");
+        cJSON *d = NULL;
+        const char *matched_cmd = NULL;
+        cJSON_ArrayForEach(d, devs_arr) {
+            cJSON *jid = cJSON_GetObjectItem(d, "id");
+            if (jid && cJSON_IsString(jid) && strcmp(jid->valuestring, dev_id) == 0) {
+                cJSON *cmds = cJSON_GetObjectItem(d, "commands");
+                cJSON *c = NULL;
+                cJSON_ArrayForEach(c, cmds) {
+                    cJSON *jn = cJSON_IsString(c) ? c : cJSON_GetObjectItem(c, "name");
+                    if (jn && cJSON_IsString(jn) && strcasecmp(jn->valuestring, button_name) == 0) {
+                        matched_cmd = jn->valuestring;
+                        break;
+                    }
+                }
+                if (!matched_cmd) matched_cmd = rf_alias_command(cmds, button_name);
+                break;
+            }
+        }
+        if (matched_cmd) snprintf(out_cmd, out_cmd_len, "%s", matched_cmd);
+    }
+    pthread_mutex_unlock(&g_rf_devices_lock);
+    return out_cmd[0] != '\0';
 }
 
 /* Runs the button through the maps: starts or stops an activity, or, when the key is mapped to a
@@ -752,7 +877,6 @@ static void run_remote_button(uint8_t slot, const char *button_name, const char 
 
     /* If button pressed while browsing a specific device, dispatch to that device */
     if (dev_id && dev_id[0]) {
-        char matched_dev[64] = {0};
         char matched_cmd_buf[64] = {0};
         char matched_cid_buf[32] = {0};
         char matched_tr_buf[16] = {0};
@@ -760,34 +884,16 @@ static void run_remote_button(uint8_t slot, const char *button_name, const char 
 
         pthread_mutex_lock(&g_map_lock);
         cJSON *map = get_remote_map_unlocked(slot);
-        if (map) {
-            cJSON *devs_map = cJSON_GetObjectItemCaseSensitive(map, "devices");
-            if (devs_map && cJSON_IsObject(devs_map)) {
-                cJSON *d_obj = cJSON_GetObjectItemCaseSensitive(devs_map, dev_id);
-                if (d_obj && cJSON_IsObject(d_obj)) {
-                    cJSON *b_cfg = cJSON_GetObjectItemCaseSensitive(d_obj, button_name);
-                    if (b_cfg && cJSON_IsObject(b_cfg)) {
-                        cJSON *j_cmd = cJSON_GetObjectItemCaseSensitive(b_cfg, "command");
-                        cJSON *j_cid = cJSON_GetObjectItemCaseSensitive(b_cfg, "commandId");
-                        cJSON *j_tr = cJSON_GetObjectItemCaseSensitive(b_cfg, "transport");
-                        cJSON *j_plug = cJSON_GetObjectItemCaseSensitive(b_cfg, "plugin");
-                        if (j_cmd && cJSON_IsString(j_cmd) && j_cmd->valuestring[0]) {
-                            snprintf(matched_dev, sizeof(matched_dev), "%s", dev_id);
-                            snprintf(matched_cmd_buf, sizeof(matched_cmd_buf), "%s", j_cmd->valuestring);
-                            if (j_cid && cJSON_IsString(j_cid)) snprintf(matched_cid_buf, sizeof(matched_cid_buf), "%s", j_cid->valuestring);
-                            if (j_tr && cJSON_IsString(j_tr)) snprintf(matched_tr_buf, sizeof(matched_tr_buf), "%s", j_tr->valuestring);
-                            if (j_plug && cJSON_IsString(j_plug)) snprintf(matched_plug_buf, sizeof(matched_plug_buf), "%s", j_plug->valuestring);
-                        }
-                    }
-                }
-            }
-        }
+        bool found_map = lookup_device_fallback_cmd_ref(map, dev_id, button_name, matched_cmd_buf, sizeof(matched_cmd_buf),
+                                                        matched_cid_buf, sizeof(matched_cid_buf),
+                                                        matched_tr_buf, sizeof(matched_tr_buf),
+                                                        matched_plug_buf, sizeof(matched_plug_buf));
         pthread_mutex_unlock(&g_map_lock);
 
-        if (matched_cmd_buf[0]) {
+        if (found_map) {
             RF_LOG(LOG_LEVEL_DEV, "[*] RF Dispatch Device Button Map: %s -> dev=%s cmd=%s action=%s\n",
-                   button_name, matched_dev, matched_cmd_buf, action_state ? action_state : "press");
-            snprintf(out_dev, out_dev_len, "%s", matched_dev);
+                   button_name, dev_id, matched_cmd_buf, action_state ? action_state : "press");
+            snprintf(out_dev, out_dev_len, "%s", dev_id);
             snprintf(out_cmd, out_cmd_len, "%s", matched_cmd_buf);
             if (out_cmd_id && out_cmd_id_len) snprintf(out_cmd_id, out_cmd_id_len, "%s", matched_cid_buf);
             if (out_tr && out_tr_len) snprintf(out_tr, out_tr_len, "%s", matched_tr_buf);
@@ -795,43 +901,12 @@ static void run_remote_button(uint8_t slot, const char *button_name, const char 
             return;
         }
 
-        /* Default fallback: auto-match button_name against device commands in cached devices.json */
-        pthread_mutex_lock(&g_rf_devices_lock);
-        cJSON *root = rf_get_devices_cache();
-        if (root) {
-            cJSON *devs_arr = cJSON_IsArray(root) ? root : cJSON_GetObjectItem(root, "devices");
-            cJSON *d = NULL;
-            const char *matched_cmd = NULL;
-            cJSON_ArrayForEach(d, devs_arr) {
-                cJSON *jid = cJSON_GetObjectItem(d, "id");
-                if (jid && cJSON_IsString(jid) && strcmp(jid->valuestring, dev_id) == 0) {
-                    cJSON *cmds = cJSON_GetObjectItem(d, "commands");
-                    cJSON *c = NULL;
-                    cJSON_ArrayForEach(c, cmds) {
-                        cJSON *jn = cJSON_IsString(c) ? c : cJSON_GetObjectItem(c, "name");
-                        if (jn && cJSON_IsString(jn) && strcasecmp(jn->valuestring, button_name) == 0) {
-                            matched_cmd = jn->valuestring;
-                            break;
-                        }
-                    }
-                    if (!matched_cmd) matched_cmd = rf_alias_command(cmds, button_name);
-                    break;
-                }
-            }
-            char cmd_copy[64] = {0};
-            if (matched_cmd) {
-                strncpy(cmd_copy, matched_cmd, sizeof(cmd_copy) - 1);
-            }
-            pthread_mutex_unlock(&g_rf_devices_lock);
-            if (cmd_copy[0]) {
-                RF_LOG(LOG_LEVEL_DEV, "[*] RF Dispatch Device Button Match: %s -> dev=%s cmd=%s action=%s\n",
-                       button_name, dev_id, cmd_copy, action_state ? action_state : "press");
-                snprintf(out_dev, out_dev_len, "%s", dev_id);
-                snprintf(out_cmd, out_cmd_len, "%s", cmd_copy);
-            }
-            return;
+        if (lookup_device_cache_cmd(dev_id, button_name, matched_cmd_buf, sizeof(matched_cmd_buf))) {
+            RF_LOG(LOG_LEVEL_DEV, "[*] RF Dispatch Device Button Match: %s -> dev=%s cmd=%s action=%s\n",
+                   button_name, dev_id, matched_cmd_buf, action_state ? action_state : "press");
+            snprintf(out_dev, out_dev_len, "%s", dev_id);
+            snprintf(out_cmd, out_cmd_len, "%s", matched_cmd_buf);
         }
-        pthread_mutex_unlock(&g_rf_devices_lock);
         return;
     }
 
@@ -898,13 +973,30 @@ static void run_remote_button(uint8_t slot, const char *button_name, const char 
     cJSON *acts = cJSON_GetObjectItemCaseSensitive(map, "activities");
     if (!acts || !cJSON_IsObject(acts)) acts = map;
 
-    if (!btn_cfg && act_id[0] && strcmp(act_id, "-1") != 0) {
-        cJSON *act_obj = cJSON_GetObjectItemCaseSensitive(acts, act_id);
-        if (act_obj && cJSON_IsObject(act_obj)) {
-            btn_cfg = cJSON_GetObjectItemCaseSensitive(act_obj, button_name);
+    cJSON *act_obj = (act_id[0] && strcmp(act_id, "-1") != 0)
+                     ? cJSON_GetObjectItemCaseSensitive(acts, act_id) : NULL;
+    if (!act_obj || !cJSON_IsObject(act_obj)) act_obj = NULL;
+
+    if (!btn_cfg && act_obj) {
+        btn_cfg = cJSON_GetObjectItemCaseSensitive(act_obj, button_name);
+    }
+
+    char numpad_dev[64] = {0};
+    if (!btn_cfg && is_numpad_key_name(button_name)) {
+        cJSON *nd_src = act_obj ? act_obj : fallback_activity_obj(acts, map);
+        cJSON *jnd_dis = nd_src ? cJSON_GetObjectItemCaseSensitive(nd_src, "numpadDisabled") : NULL;
+        cJSON *jnd_dev = nd_src ? cJSON_GetObjectItemCaseSensitive(nd_src, "numpadDevice") : NULL;
+        /* a number pad device that is gone counts as none: the fallback's Number keys apply */
+        if (!(jnd_dis && cJSON_IsTrue(jnd_dis)) && jnd_dev && cJSON_IsString(jnd_dev) && jnd_dev->valuestring[0] &&
+            device_known(jnd_dev->valuestring)) {
+            snprintf(numpad_dev, sizeof(numpad_dev), "%s", jnd_dev->valuestring);
+            lookup_device_fallback_cmd_ref(map, numpad_dev, button_name, cmd_buf, sizeof(cmd_buf),
+                                           cmd_id_buf, sizeof(cmd_id_buf), tr_buf, sizeof(tr_buf),
+                                           plug_buf, sizeof(plug_buf));
         }
     }
-    if (!btn_cfg) {
+
+    if (!btn_cfg && !numpad_dev[0]) {
         cJSON *def_obj = fallback_activity_obj(acts, map);
         if (def_obj && cJSON_IsObject(def_obj)) {
             btn_cfg = cJSON_GetObjectItemCaseSensitive(def_obj, button_name);
@@ -966,13 +1058,33 @@ static void run_remote_button(uint8_t slot, const char *button_name, const char 
          * its Sleep Timer screen (RF_ATYPE_SLEEP_MENU) and the Hub has nothing to do */
         sleep_minutes = rf_sleep_binding_minutes(btn_cfg);
     }
+    if (numpad_dev[0] && cmd_buf[0]) {
+        snprintf(dev_id_buf, sizeof(dev_id_buf), "%s", numpad_dev);
+        snprintf(act_type_buf, sizeof(act_type_buf), "device_cmd");
+    }
+
     int is_cmd = (strcmp(act_type_buf, "device_cmd") == 0 || strcmp(act_type_buf, "command") == 0 ||
                   (act_type_buf[0] == '\0' && dev_id_buf[0] && cmd_buf[0]));
     int sends = is_cmd && dev_id_buf[0] && cmd_buf[0];
     /* the press's command, for its holds and its release ("" when it sends none) */
-    if (pressed) held_keep_unlocked(slot, button_name, sends ? dev_id_buf : "", sends ? cmd_buf : "",
-                                    sends ? cmd_id_buf : "", sends ? tr_buf : "", sends ? plug_buf : "", ts_ms);
+    if (pressed && (!numpad_dev[0] || sends)) {
+        held_keep_unlocked(slot, button_name, sends ? dev_id_buf : "", sends ? cmd_buf : "",
+                           sends ? cmd_id_buf : "", sends ? tr_buf : "", sends ? plug_buf : "", ts_ms);
+    }
     pthread_mutex_unlock(&g_map_lock);
+
+    if (numpad_dev[0] && !sends) {
+        if (lookup_device_cache_cmd(numpad_dev, button_name, cmd_buf, sizeof(cmd_buf))) {
+            snprintf(dev_id_buf, sizeof(dev_id_buf), "%s", numpad_dev);
+            sends = 1;
+        }
+        if (pressed) {
+            pthread_mutex_lock(&g_map_lock);
+            held_keep_unlocked(slot, button_name, sends ? dev_id_buf : "", sends ? cmd_buf : "",
+                               "", "", "", ts_ms);
+            pthread_mutex_unlock(&g_map_lock);
+        }
+    }
 
     if (sends) {
         HUB_LOG_DEV("RF Dispatch: IR/BT send -> dev=%s cmd=%s action=%s", dev_id_buf, cmd_buf, action_state ? action_state : "press");

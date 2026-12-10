@@ -14,8 +14,8 @@
 int get_settings_sub_count(void) {
     switch (g_settings_subview) {
         case SETTINGS_VIEW_CATEGORIES: return 6;
-        case SETTINGS_VIEW_ACTIVITIES: return 4;
-        case SETTINGS_VIEW_DISPLAY:    return 8;
+        case SETTINGS_VIEW_ACTIVITIES: return 5;
+        case SETTINGS_VIEW_DISPLAY:    return 9;
         case SETTINGS_VIEW_TOUCH:      return 5;
         case SETTINGS_VIEW_POWER:      return 5;
         case SETTINGS_VIEW_SYSTEM:     return 3;
@@ -29,21 +29,45 @@ int get_settings_sub_count(void) {
 
 /* Row geometry of the Settings pages, used by the drawing and by settings_item_at() */
 #define SETTINGS_CAT_Y        UI_CONTENT_Y
-#define SETTINGS_CAT_H        35
-#define SETTINGS_CAT_GAP      4
 #define SETTINGS_CONFIRM_Y    (38 + 130 + 10) /* below the 130 px text card at 38 */
-#define SETTINGS_CONFIRM_H    38
 #define SETTINGS_CONFIRM_GAP  8
 #define SETTINGS_UPDATE_INFO_Y (SETTINGS_LIST_Y - 4)
 #define SETTINGS_UPDATE_INFO_H 76
 #define SETTINGS_UPDATE_Y     (SETTINGS_UPDATE_INFO_Y + SETTINGS_UPDATE_INFO_H + 6)
-#define SETTINGS_UPDATE_H     34
 #define SETTINGS_UPDATE_GAP   5
 
+static int settings_cat_h(void) {
+    return g_font_main.height > 15 ? 38 : 35;
+}
+
+static int settings_cat_gap(void) {
+    return g_font_main.height > 15 ? 3 : 4;
+}
+
+static int settings_confirm_h(void) {
+    int h = g_font_main.height + 22;
+    return h < 38 ? 38 : h;
+}
+
+static int settings_update_h(void) {
+    int h = g_font_main.height + 18;
+    return h < 34 ? 34 : h;
+}
+
+#define SETTINGS_CAT_H        settings_cat_h()
+#define SETTINGS_CAT_GAP      settings_cat_gap()
+#define SETTINGS_CONFIRM_H    settings_confirm_h()
+#define SETTINGS_UPDATE_H     settings_update_h()
+
 static void settings_list_rows(int count, int *card_h, int *spacing) {
-    /* 8 rows of 28 + 3 px still fit below SETTINGS_LIST_Y on the 320 px screen */
-    *card_h = (count >= 8) ? 28 : ((count >= 7) ? 30 : ((count >= 6) ? 34 : 36));
-    *spacing = (count >= 6) ? ((count >= 7) ? 3 : 4) : 5;
+    int gap = (count >= 6) ? ((count >= 7) ? (count >= 9 ? 2 : 3) : 4) : 5;
+    int max_h = (count > 0) ? ((318 - SETTINGS_LIST_Y - (count - 1) * gap) / count) : 36;
+    int target_h = g_font_main.height + 14;
+    int base_h = (count >= 9) ? 25 : ((count >= 8) ? 28 : ((count >= 7) ? 30 : ((count >= 6) ? 34 : 36)));
+    if (target_h < base_h) target_h = base_h;
+    if (target_h > max_h) target_h = max_h;
+    *card_h = target_h;
+    *spacing = gap;
 }
 
 int settings_item_at(int y) {
@@ -128,11 +152,16 @@ static void render_settings_categories(void) {
             badge_x = FB_WIDTH - 20;
             fb_draw_text_aa(badge_x, y + 9, ">", is_sel ? RGB_TEAL : RGB_TEXT_MUTED, &g_font_title);
         }
+        const font_aa_t *cat_font = (g_font_title.height + g_theme.font_main_base->height + 4 <= card_h) ? &g_font_title : &g_font_main;
+        const font_aa_t *desc_font = (cat_font->height + g_font_main.height + 4 <= card_h) ? &g_font_main : g_theme.font_main_base;
+        int desc_y = y + card_h - desc_font->height - 2;
+        int title_y = y + 2;
+        if (title_y + cat_font->height > desc_y) title_y = y + 1;
         char fit[64];
-        fb_draw_text_aa(text_x, y + 3, fb_fit_text_aa(fit, sizeof(fit), cat_names[i], &g_font_title, badge_x - 4 - text_x),
-                        is_sel ? RGB_WHITE : RGB_CYAN, &g_font_title);
-        fb_draw_text_aa(text_x, y + 19, fb_fit_text_aa(fit, sizeof(fit), cat_descs[i], &g_font_main, badge_x - 4 - text_x),
-                        RGB_TEXT_MUTED, &g_font_main);
+        fb_draw_text_aa(text_x, title_y, fb_fit_text_aa(fit, sizeof(fit), cat_names[i], cat_font, badge_x - 4 - text_x),
+                        is_sel ? RGB_WHITE : RGB_CYAN, cat_font);
+        fb_draw_text_aa(text_x, desc_y, fb_fit_text_aa(fit, sizeof(fit), cat_descs[i], desc_font, badge_x - 4 - text_x),
+                        RGB_TEXT_MUTED, desc_font);
     }
 }
 
@@ -154,10 +183,11 @@ static void render_settings_items(const char *title, int count, const char **lab
 
         bool has_icon = false;
         if (icons && icons[i]) {
-            has_icon = blit_png_file(14, y + (card_h <= 30 ? 5 : (card_h == 34 ? 7 : 8)), 20, 20, icons[i]);
+            int isz = card_h <= 26 ? 18 : 20;
+            has_icon = blit_png_file(14, y + (card_h - isz) / 2, isz, isz, icons[i]);
         }
         int text_x = has_icon ? 38 : 14;
-        int text_y = y + (card_h <= 30 ? 6 : (card_h == 34 ? 8 : 9));
+        int text_y = y + (card_h - g_font_main.height) / 2;
         uint16_t text_col = is_sel ? RGB_WHITE : RGB_TEXT_MUTED;
 
         /* The value first, right-aligned: the label is fitted to the space left of it */
@@ -381,31 +411,36 @@ void render_settings_screen(void) {
             render_settings_categories();
             break;
         case SETTINGS_VIEW_ACTIVITIES: {
-            const char *labels[4] = { tr(STR_CONFIRM_SWITCH), tr(STR_LANGUAGE), tr(STR_SYNC_CONFIG_HUB), tr(STR_ACTIVITY_ORDER) };
-            char values[4][32];
+            const char *labels[5] = { tr(STR_CONFIRM_SWITCH), tr(STR_LANGUAGE), tr(STR_SYNC_CONFIG_HUB), tr(STR_ACTIVITY_ORDER), tr(STR_NUMPAD_ENABLE) };
+            char values[5][32];
             snprintf(values[0], sizeof(values[0]), "[ %s ]", g_confirm_activity ? tr(STR_CONFIRM_PROMPT) : tr(STR_CONFIRM_INSTANT));
             snprintf(values[1], sizeof(values[1]), "[ %s ]", remote_lang_name(g_language));
             snprintf(values[2], sizeof(values[2]), "v%d %s", g_config_version, g_update_config_available ? "[NEW]" : "[OK]");
             snprintf(values[3], sizeof(values[3]), "[ %s ]", g_activity_order == ACTIVITY_ORDER_MOST_USED ? "MOST USED" : "YOURS");
-            uint16_t cols[4] = {
+            snprintf(values[4], sizeof(values[4]), "[ %s ]", g_numpad_enabled ? "ON" : "OFF");
+            uint16_t cols[5] = {
                 g_confirm_activity ? RGB_GREEN : RGB_TEXT_MUTED,
                 RGB_TEAL,
                 g_update_config_available ? RGB_YELLOW : RGB_TEAL,
-                RGB_TEAL
+                RGB_TEAL,
+                g_numpad_enabled ? RGB_GREEN : RGB_RED
             };
-            const char *icons[4] = {
+            const char *icons[5] = {
                 "/opt/luadraws/appscommon/asset/settings/checkmark.png",
                 "/opt/luadraws/appscommon/asset/footer/settings.png",
                 "/opt/luadraws/appscommon/asset/footer/devices.png",
+                "/opt/luadraws/appscommon/asset/footer/menu.png",
                 "/opt/luadraws/appscommon/asset/footer/menu.png"
             };
-            render_settings_items(tr(STR_CAT_CONFIG), 4, labels, values, cols, icons, g_selected_sub_item);
+            render_settings_items(tr(STR_CAT_CONFIG), 5, labels, values, cols, icons, g_selected_sub_item);
             break;
         }
         case SETTINGS_VIEW_DISPLAY: {
-            const char *labels[8] = { tr(STR_DISPLAY_BRIGHTNESS), tr(STR_DISPLAY_TIMEOUT), tr(STR_BTN_BACKLIGHT), tr(STR_NIGHT_START), tr(STR_NIGHT_END), tr(STR_DISPLAY_THEME), tr(STR_HOME_LAYOUT), tr(STR_CLEAN_WAKE) };
+            const char *labels[9] = { tr(STR_DISPLAY_BRIGHTNESS), tr(STR_DISPLAY_TIMEOUT), tr(STR_BTN_BACKLIGHT), tr(STR_NIGHT_START), tr(STR_NIGHT_END), tr(STR_DISPLAY_THEME), tr(STR_HOME_LAYOUT), tr(STR_CLEAN_WAKE), tr(STR_FONT_SIZE) };
             static const char *const layouts[HOME_LAYOUT_COUNT] = { "THEME", "LIST", "GRID", "CAROUSEL" };
-            char values[8][32];
+            const char *font_val = (g_font_size == RF_FONT_LARGE) ? tr(STR_FONT_LARGE)
+                                 : (g_font_size == RF_FONT_XLARGE ? tr(STR_FONT_XLARGE) : tr(STR_FONT_NORMAL));
+            char values[9][32];
             snprintf(values[0], sizeof(values[0]), "[ LVL %d ]", g_brightness_val);
             snprintf(values[1], sizeof(values[1]), "[ %ds ]", g_timeout_seconds);
             snprintf(values[2], sizeof(values[2]), "[ %s ]", g_btn_backlight_mode == 0 ? "OFF" : (g_btn_backlight_mode == 1 ? "ON" : "NIGHT"));
@@ -414,7 +449,8 @@ void render_settings_screen(void) {
             snprintf(values[5], sizeof(values[5]), "[ %s ]", g_theme.label);
             snprintf(values[6], sizeof(values[6]), "[ %s ]", g_physical_nav_enabled ? "LIST" : layouts[g_home_layout]);
             snprintf(values[7], sizeof(values[7]), "[ %s ]", g_clean_wake ? "ON" : "OFF");
-            uint16_t cols[8] = {
+            snprintf(values[8], sizeof(values[8]), "[ %s ]", font_val);
+            uint16_t cols[9] = {
                 RGB_TEAL,
                 RGB_TEAL,
                 g_btn_backlight_mode == 0 ? RGB_RED : (g_btn_backlight_mode == 1 ? RGB_GREEN : RGB_YELLOW),
@@ -422,9 +458,10 @@ void render_settings_screen(void) {
                 RGB_TEAL,
                 RGB_TEAL,
                 RGB_TEAL,
-                g_clean_wake ? RGB_GREEN : RGB_TEAL
+                g_clean_wake ? RGB_GREEN : RGB_TEAL,
+                RGB_TEAL
             };
-            const char *icons[8] = {
+            const char *icons[9] = {
                 "/opt/luadraws/appscommon/asset/hue/brightness.png",
                 "/opt/luadraws/appscommon/asset/commands/145.png",
                 "/opt/luadraws/appscommon/asset/juniperHomeAutomation/lamp_on.png",
@@ -432,9 +469,10 @@ void render_settings_screen(void) {
                 "/opt/luadraws/appscommon/asset/clock_small.png",
                 "/opt/luadraws/appscommon/asset/hue/color.png",
                 "/opt/luadraws/appscommon/asset/footer/menu.png",
-                "/opt/luadraws/appscommon/asset/battery/level100.png"
+                "/opt/luadraws/appscommon/asset/battery/level100.png",
+                "/opt/luadraws/appscommon/asset/footer/settings.png"
             };
-            render_settings_items(tr(STR_CAT_DISPLAY), 8, labels, values, cols, icons, g_selected_sub_item);
+            render_settings_items(tr(STR_CAT_DISPLAY), 9, labels, values, cols, icons, g_selected_sub_item);
             break;
         }
         case SETTINGS_VIEW_TOUCH: {

@@ -4,7 +4,8 @@ Deleting a device that is still used is refused (as agreed in #220): POST /api/d
 (and /ir/delete-device) answers 409 with the list of users and changes nothing.
 - users are activities (start/stop sequences, deviceIds; with id, name and the fields), other
   devices whose Bluetooth trigger names it, and key bindings of the touchscreen remote maps
-  (slot) and of the Bluetooth remote map ("activities/10/VolumeUp")
+  (slot) and of the Bluetooth remote map ("activities/10/VolumeUp"), and an activity's
+  numpadDevice ("activities/10")
 - the map's own page for the device ("devices/<id>") does not count
 - a device nothing uses is deleted as before (200, ok true); an unknown device is not a 409
 - a device never becomes undeletable: key layers (no editor shows them yet) and bindings in a map section whose activity no longer exists
@@ -62,6 +63,7 @@ def config_dir():
     # device 7's page binds a key to device 4
     m["devices"]["7"] = {"Z": {"type": "command", "action": "device_cmd", "deviceId": "4", "command": "Menu"}}
     m["activities"]["11"]["screen_buttons"] = [{"label": "Old", "deviceId": "4", "command": "Menu"}]
+    m["activities"]["10"]["numpadDevice"] = "7"  # the device its number pad sends to
     m["activities"]["12"] = {"A": {"type": "command", "action": "device_cmd", "deviceId": "3", "command": "Play"}}
     m["activities"]["99"] = {"X": {"type": "command", "action": "device_cmd", "deviceId": "4", "command": "Menu"}}
     # the page of a device deleted before pages went with their device
@@ -183,6 +185,9 @@ def main():
             ble = users_of(r, "bt_remote_map")
             check(st == 409 and len(ble) == 1 and ble[0].get("keys") == ["activities/10/OK"] and "slot" not in ble[0],
                   "Bluetooth remote map listed", "%s %s" % (st, r))
+            maps = users_of(r, "remote_map")
+            check(len(maps) == 1 and maps[0].get("keys") == ["activities/10"],
+                  "an activity's numpadDevice counts as a use", str(maps))
 
             print("[-] devices nothing uses")
             st, r = hub.http_post("/api/device-delete", {"deviceId": "6"})

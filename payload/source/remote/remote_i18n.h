@@ -113,6 +113,11 @@ typedef enum {
     STR_DISPLAY_THEME,
     STR_HOME_LAYOUT,
     STR_CLEAN_WAKE,
+    STR_FONT_SIZE,
+    STR_FONT_NORMAL,
+    STR_FONT_LARGE,
+    STR_FONT_XLARGE,
+    STR_NUMPAD_ENABLE,
     STR_ACTIVITY_ORDER,
 
     /* Settings TOUCH subview */
@@ -191,6 +196,9 @@ typedef enum {
     STR_CHARGING,
     STR_NUMPAD,
     STR_NUMPAD_ENTER,
+    STR_FAVORITES,
+    STR_CONFIRM_QUESTION,
+    STR_PRESS_AGAIN_TO_CONFIRM,
     STR_GESTURES_HINT,
 
     /* Sleep Timer (issue #338) */

@@ -24,7 +24,14 @@
     "icon_well_border": "#262C35",
     "icon_outline": "#3A424E"
   },
-  "fonts": { "main": "fonts/main.faa", "title": "fonts/title.faa" },
+  "fonts": {
+    "main": "fonts/main.faa",
+    "main_large": "fonts/main_large.faa",
+    "main_xlarge": "fonts/main_xlarge.faa",
+    "title": "fonts/title.faa",
+    "title_large": "fonts/title_large.faa",
+    "title_xlarge": "fonts/title_xlarge.faa"
+  },
   "layout": "list",
   "wallpaper": "none"
 }

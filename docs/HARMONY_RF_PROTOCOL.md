@@ -265,6 +265,8 @@ All application messages are encapsulated in the payload section of Report `0x12
 | `0x32` | `RF_MSG_BUTTON_ICON` | Hub -> Remote | The icon of an on-screen button, right after its `RF_MSG_BUTTON_LIST_CHUNK` (ACK'd); only for remotes that report `RF_CAP_BUTTON_ICONS` |
 | `0x33` | `RF_MSG_SLEEP_REQUEST` | Remote -> Hub | Sleep Timer: start, cancel or ask about the Hub's sleep timer (issue #338) |
 | `0x34` | `RF_MSG_SLEEP_STATUS` | Hub -> Remote | Sleep Timer: the timer's state (ACK'd); the reply to `RF_MSG_SLEEP_REQUEST`, and sent unasked when the timer changes (the status bar icon) |
+| `0x35` | `RF_MSG_ACT_FLAGS` | Hub -> Remote | An activity's screen options: number pad off, favourites on, favourites as icons (ACK'd); only to remotes that report `RF_CAP_ACT_UI_OPTS` |
+| `0x36` | `RF_MSG_CONFIRM_KEY` | Hub -> Remote | Keys that ask to be pressed again before they act (ACK'd); only to remotes that report `RF_CAP_BUTTON_LAYOUT` |
 
 The remote sets no ACK request flag on `RF_MSG_BATTERY_STATUS`, `RF_MSG_REMOTE_CONFIG_BACKUP`, `RF_MSG_VERSION_REPORT`, `RF_MSG_UNIT_ID` and `RF_MSG_OTA_REQUEST`; the Hub answers each of them with `RF_MSG_ACK` all the same (not the first two while an RF OTA runs).
 
@@ -289,7 +291,15 @@ The remote sets no ACK request flag on `RF_MSG_BATTERY_STATUS`, `RF_MSG_REMOTE_C
     `RF_ATYPE_SLEEP_MENU` in `RF_MSG_BUTTON_LIST_CHUNK` (`payload[24]` `0x05`) and
     `RF_MSG_SLEEP_STATUS`
   - `0x02` (`RF_CAP_GESTURES`, `0x0200`): has the gesture screen and sends its keys (`RF_MSG_BUTTON_PRESS`, `0x0FF6`..`0x0FFA`). No push depends on it, though as any change of `caps` it raises the config version once when a remote first reports it (one push): the Hub keeps it (in `caps` of the version file) and shows it as `gestures` in `GET /api/rf/status`, where the web UI reads it to offer the gesture keys of a slot.
-  - `0x10` (`RF_CAP_TIME64_KERNEL`, `0x1000`; `0x0400` and `0x0800` are taken by #421's `RF_CAP_BUTTON_LAYOUT` and `RF_CAP_ACT_UI_OPTS`): the remote's running kernel has the 64-bit time
+  - `0x04` (`RF_CAP_BUTTON_LAYOUT`, `0x0400`): reads the layout byte of `RF_MSG_BUTTON_ICON`
+    (`payload[3]`: width, icon only, confirm) and `RF_MSG_CONFIRM_KEY`. The Hub then also sends
+    `RF_MSG_BUTTON_ICON` for a button with layout flags and no icon.
+  - `0x08` (`RF_CAP_ACT_UI_OPTS`, `0x0800`): understands `RF_MSG_ACT_FLAGS`, favourites
+    (`RF_MSG_BUTTON_LIST_CHUNK` with `payload[2]` = `0x02`, `RF_CTYPE_FAVORITE`) and
+    `RF_MSG_SETTINGS_PUSH` `payload[24]`; keeps up to 32 devices (`RF_MAX_DEVICES`) and reads the
+    append bit of `RF_MSG_ACT_DEVICES_CHUNK`. A remote without it gets the first 16 devices
+    (`RF_LEGACY_MAX_DEVICES`) and at most 16 indexes per activity, in one frame.
+  - `0x10` (`RF_CAP_TIME64_KERNEL`, `0x1000`): the remote's running kernel has the 64-bit time
     system calls (release 5 or newer: the remote's Linux 6.18 system), so it can run a
     `v4-time64` `remote_ui` (docs/API.md 2.5). Taken from `uname` at each report, not from the
     build: a remote back on the stock 2.6.37 kernel never claims it. A Hub of platform
@@ -319,8 +329,49 @@ unpaired.
 One frame per activity, after the device list in a config push:
 - `payload[0]`: Activity index, as in `RF_MSG_ACTIVITY_LIST_CHUNK`
 - `payload[1]`: Activity count
-- `payload[2]`: Device count `n` (at most 22)
+- `payload[2]`: Device count `n` (at most 22); bit 7 (`0x80`) set: this frame appends to the list
+  of the frame before (an activity with more than 22 devices gets a second frame with `0x80 | n`).
+  Only remotes that report `RF_CAP_ACT_UI_OPTS` get the second frame; the others get at most 16
+  indexes, all below 16, in one frame.
 - `payload[3..3+n-1]`: Indexes into the device list of this push, from the activity's `deviceIds`
+
+#### `RF_MSG_ACT_FLAGS` (`0x35`)
+Hub -> remote, one frame per activity (and `-1`) that has an option set, in the config push after
+the button list; only to remotes that report `RF_CAP_ACT_UI_OPTS`:
+- `payload[0..11]`: Activity id, NUL-padded
+- `payload[12]`: `0x01` number pad off (`numpadDisabled` of the activity in the remote map),
+  `0x02` favourites on (`favoritesEnabled`), `0x04` favourites drawn as icons only
+  (`favoritesIconOnly`)
+
+#### `RF_MSG_CONFIRM_KEY` (`0x36`)
+Hub -> remote, in the config push after `RF_MSG_ACT_FLAGS`; only to remotes that report
+`RF_CAP_BUTTON_LAYOUT`. Entries for the keys with `"confirm"` in the remote map, two per frame:
+- context `-1`: each key of the fallback entry with `"confirm": true`, once. The fallback entry is
+  the one the Hub's key lookup falls back to: `-1`, else `default`, else the map's only activity
+  (docs/API.md 7.6). The remote applies these in every activity that has no entry of its own for
+  the code, and with no activity running.
+- an activity id: each key the activity defines whose confirm differs from the fallback's: a
+  confirm the fallback lacks, or `RF_CONFIRM_KEY_OFF` for a key it binds without confirm where the
+  fallback asks.
+- `d:<device id>`: each key of the device page (`devices` -> id) with `"confirm": true`. While the
+  remote browses that device (its key presses name the device) only these entries count; keys that
+  switch or stop activities keep the activity's entries.
+
+- `payload[0]`: Entries in this frame (1 or 2)
+- `payload[1 + 12 k .. 9 + 12 k]`: Context of entry `k` (above), NUL-padded, at most 9 characters
+- `payload[10 + 12 k]`: Flags: `0x01` `RF_CONFIRM_KEY_OFF` (no confirm in this context)
+- `payload[11 + 12 k .. 12 + 12 k]`: Key code (`RF_MSG_BUTTON_PRESS` code), little endian. A key
+  name the Hub gives several codes gets one entry per code: `Back` is `0x0225`, `0x0224` (the
+  PrevChannel key) and `0x0046`.
+
+A remote keeps 64 entries (`RF_CONFIRM_KEYS_MAX`); the Hub sends no more and logs how many it
+left out. It sends a code once per context (`Back` and `PrevChannel` share `0x0224`), and a key's
+codes all or none: past the limit no context gets only some of `Back`'s three.
+
+The remote asks for a second press within 4 s ("Press again to confirm") before it sends such a
+key, and drops the key-up of the first press. `OK` within those 4 s confirms it too: the remote
+sends the pending key, not `OK`'s own action. Confirm Switch (`payload[8]` of
+`RF_MSG_SETTINGS_PUSH`) covers only taps on the activity list.
 
 #### `RF_MSG_NAME_TAIL_CHUNK` (`0x2C`)
 Follows an `RF_MSG_ACTIVITY_LIST_CHUNK` or `RF_MSG_DEVICE_LIST_CHUNK` whose name didn't fit, one frame per 22 bytes of the rest of the name. Names are up to 39 bytes (`RF_NAME_SIZE`); older remotes keep the part in the list chunk.
@@ -403,7 +454,7 @@ keeps the end in wall-clock time and drops the icon itself when it is reached.
   request); `0` when unasked
 
 #### `RF_MSG_SETTINGS_PUSH` (`0x0E`)
-Hub -> remote, 24 bytes, ACK'd; built by `rf_build_settings_push()` (`rf_sync.c`) and read by
+Hub -> remote, 25 bytes, ACK'd; built by `rf_build_settings_push()` (`rf_sync.c`) and read by
 `remote_rf_sync.c`:
 - `payload[0]`: Display Brightness (1–5)
 - `payload[1]`: Touchscreen Enabled (`1` on, `0` off)
@@ -427,9 +478,13 @@ Hub -> remote, 24 bytes, ACK'd; built by `rf_build_settings_push()` (`rf_sync.c`
 - `payload[21]`: Theme (`1` classic, `2` dark, `3` light, `4` colourful; `0` keeps the remote's choice)
 - `payload[22]`: Home layout (`1` the theme's, `2` list, `3` grid, `4` carousel; `0` keeps the remote's choice)
 - `payload[23]`: Physical Button Nav (`1` on, `0` off)
+- `payload[24]`: Font Size (bits 0..1: `0` Normal, `1` Large, `2` Extra Large), Number Pad off
+  (bit 2, `0x04`), and `0x80` (`RF_SET_UI_OPTS_VALID`), which a Hub that sends the byte always
+  sets. From an older Hub the byte is `0`, and the remote keeps its own Font Size and Number Pad.
+  Remotes without `RF_CAP_ACT_UI_OPTS` ignore it.
 
 #### `RF_MSG_REMOTE_CONFIG_BACKUP` (`0x19`)
-Remote -> Hub, 23 bytes, sent without the ACK request flag (the Hub ACKs it all the same, except
+Remote -> Hub, 24 bytes (23 from older remotes), sent without the ACK request flag (the Hub ACKs it all the same, except
 during an RF OTA); built by `send_remote_config_backup_rf()` (`remote_rf.c`) and read by
 `save_remote_config_backup()` (`rf_sync.c`). The remote sends it after every saved settings change
 while the link is up, also one applied from a settings push, and when the Hub asks with
@@ -454,6 +509,9 @@ while the link is up, also one applied from a settings push, and when the Hub as
 - `payload[20]`: Theme id (as in the push; `0` for a theme with no id)
 - `payload[21]`: Home layout (as in the push)
 - `payload[22]`: Physical Button Nav (`1`/`0`)
+- `payload[23]`: Font Size and Number Pad off, as bits 0..2 of `payload[24]` of the push (no
+  `0x80`); the frame is 24 bytes from remotes that report `RF_CAP_ACT_UI_OPTS`, and the Hub
+  reads the byte only from those
 
 #### `RF_MSG_SYNC_REQUEST` (`0x17`)
 - Remote sends every 800ms while screen is active:
@@ -571,7 +629,8 @@ while the link is up, also one applied from a settings push, and when the Hub as
 #### `RF_MSG_BUTTON_ICON` (`0x32`)
 - Hub sends one right after the `RF_MSG_BUTTON_LIST_CHUNK` of an on-screen button that has an icon (`"icon"` of the button in the remote map), only to a remote that reports `RF_CAP_BUTTON_ICONS` (ACK'd):
   - `payload[0]`: The button's entry index (`payload[0]` of its `RF_MSG_BUTTON_LIST_CHUNK`).
-  - `payload[1..2]`: Icon ID, little endian: a stock icon ID (`remote_stock_icons.c`, the same numbers as the activity and device icons), or a custom icon ID (`0x8000` set). A custom icon is sent after the push with `RF_MSG_ICON_START`, as the activity and device icons are.
+  - `payload[1..2]`: Icon ID, little endian: a stock icon ID (`remote_stock_icons.c`, the same numbers as the activity and device icons), or a custom icon ID (`0x8000` set). A custom icon is sent after the push with `RF_MSG_ICON_START`, as the activity and device icons are. `0` for a frame that carries only layout flags.
+  - `payload[3]`: Layout, only to remotes that report `RF_CAP_BUTTON_LAYOUT` (else `0`): bits 0..1 the width (`0` full, `1` half, `2` a third; favourites are always a third), `0x04` icon only (no label), `0x08` confirm (a second tap within 4 s). A remote with the bit then also gets a frame for a button with flags and no icon.
 - A button whose icon name is neither an uploaded icon nor a stock image gets no frame. The remote draws the icon in front of the button's label in the activity's on-screen list; without one it keeps guessing an icon from the label.
 - Each `RF_MSG_BUTTON_LIST_CHUNK` clears the icon of its entry, so a button that lost its icon on the Hub loses it on the remote too.
 
@@ -602,6 +661,8 @@ while the link is up, also one applied from a settings push, and when the Hub as
   - `payload[0..9]`: Activity (or device) id of the screen.
   - `payload[10]`: Button index.
   - `payload[11..22]`: Button label (first 12 chars).
+  - `payload[23]`: Flags: `0x02` (`RF_CMD_FLAG_FAVORITE`) the index is one of the activity's
+    favourites, not its on-screen buttons. `0` from older remotes.
   - The Hub sends the button's command from the remote's key map; a button that is not in the map sends nothing.
 - Direct device command execution (flags bit 0 clear). The Hub still accepts it; today's `remote_ui` does not send it:
   - `payload[0..3]`: Shortened Device ID (4 bytes, null-terminated).

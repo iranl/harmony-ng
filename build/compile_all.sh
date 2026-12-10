@@ -268,12 +268,9 @@ build_remote() {
     echo "[-] Building remote_sync (ARM)..."
     "$ARM_CC" -static -Os -s -Wall payload/source/remote_sync.c -o "$REPO_ROOT/remote/bin/remote_sync"
     echo "[-] Packaging remote_ui.ota.gz (binary + scripts)..."
+    rm -rf "$REPO_ROOT/build/tmp/remote_ota_pkg"
     mkdir -p "$REPO_ROOT/build/tmp/remote_ota_pkg"
     cp -f "$REPO_ROOT/remote/bin/remote_ui" "$REPO_ROOT/remote/bin/remote_sync" "$REPO_ROOT/build/tmp/remote_ota_pkg/"
-    # Transition: a remote still on a build from before the elite -> remote rename looks for
-    # "elite_ui" in the package and installs it as /data/elite_ui; init.sh migrate (run by that
-    # binary at start) then moves it to /data/remote_ui. Drop this copy once no such remote is left.
-    cp -f "$REPO_ROOT/remote/bin/remote_ui" "$REPO_ROOT/build/tmp/remote_ota_pkg/elite_ui"
     # The scripts are part of the package: a missing one stops the build (the remote's installer
     # would otherwise keep its old copy next to the new remote_ui, with no error anywhere)
     cp -f "$REPO_ROOT/remote/rcS.local" "$REPO_ROOT/remote/init.sh" "$REPO_ROOT/remote/remote_watchdog.sh" "$REPO_ROOT/remote/factory_reset.sh" "$REPO_ROOT/remote/safe_reboot.sh" "$REPO_ROOT/build/tmp/remote_ota_pkg/"

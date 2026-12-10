@@ -697,10 +697,8 @@ bool handle_ota_frame(const rf_frame_t *f) {
             char bin_path[128] = {0};
 
             if (tar_rc == 0) {
-                /* remote_ui; elite_ui in packages built before the elite -> remote rename */
                 static const char *const k_pkg_bins[] = {
-                    "/tmp/remote_ota_pkg/remote_ui", "/tmp/remote_ota_pkg/bin/remote_ui",
-                    "/tmp/remote_ota_pkg/elite_ui", "/tmp/remote_ota_pkg/bin/elite_ui", NULL };
+                    "/tmp/remote_ota_pkg/remote_ui", "/tmp/remote_ota_pkg/bin/remote_ui", NULL };
                 for (int bi = 0; k_pkg_bins[bi]; bi++) {
                     if (access(k_pkg_bins[bi], F_OK) == 0) {
                         snprintf(bin_path, sizeof(bin_path), "%s", k_pkg_bins[bi]);
@@ -770,8 +768,6 @@ bool handle_ota_frame(const rf_frame_t *f) {
                 }
 
                 system("rm -rf /tmp/remote_ota_pkg /tmp/remote_ui.ota.gz /data/remote_ui.new 2>/dev/null || true");
-                /* /data/elite_ui stays a link to the new binary for supervisors of older builds */
-                system("[ -L /data/elite_ui ] || rm -f /data/elite_ui; ln -sf remote_ui /data/elite_ui 2>/dev/null || true");
 
                 rf_build_ack(&ack, g_remote_slot, f->seq, 0x00);
                 rf_send_frame(&ack);

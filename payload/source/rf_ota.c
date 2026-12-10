@@ -310,7 +310,6 @@ bool rf_ota_verify_manifest(const uint8_t *digest, char *err_buf, size_t err_sz)
         cJSON *files = cJSON_GetObjectItemCaseSensitive(mroot, "files");
         if (files && cJSON_IsObject(files)) {
             cJSON *file_obj = cJSON_GetObjectItemCaseSensitive(files, "bin/arm/remote_ui.ota.gz");
-            if (!file_obj) file_obj = cJSON_GetObjectItemCaseSensitive(files, "bin/arm/elite_ui.ota.gz");
             if (file_obj && cJSON_IsObject(file_obj)) {
                 cJSON *j_sha = cJSON_GetObjectItemCaseSensitive(file_obj, "sha256");
                 if (j_sha && cJSON_IsString(j_sha) && j_sha->valuestring) {
@@ -429,6 +428,12 @@ void *rf_ota_sender_worker(void *arg) {
         ota_set_status(-1, false, "Remote model does not support OTA");
         return NULL;
     }
+    if (rf_remote_needs_usb_update(target_slot)) {
+        printf("[-] Hub RF OTA rejected: the remote in slot %d runs v%s, older than %s: update it once over USB "
+               "(remote/deploy_remote.py)\n", target_slot, rf_state_remote_version_full(target_slot), RF_REMOTE_OTA_MIN_VERSION);
+        ota_set_status(-1, false, "Remote too old for RF update: update it once over USB (remote/deploy_remote.py)");
+        return NULL;
+    }
 
     pthread_mutex_lock(&g_ota_lock);
     g_rf_ota.in_progress = false;
@@ -485,9 +490,8 @@ void *rf_ota_sender_worker(void *arg) {
             snprintf(wget_cmd, sizeof(wget_cmd),
                      "LD_LIBRARY_PATH=/data/harmony/lib /data/harmony/bin/hub_fetch -T 10 -o /tmp/remote_manifest.json '%s/manifest.json' 2>/dev/null; "
                      "LD_LIBRARY_PATH=/data/harmony/lib /data/harmony/bin/hub_fetch -T 10 -o /tmp/remote_manifest.json.sig '%s/manifest.json.sig' 2>/dev/null; "
-                     "LD_LIBRARY_PATH=/data/harmony/lib /data/harmony/bin/hub_fetch -T 20 -o /tmp/remote_ui.ota.gz '%s/bin/arm/remote_ui.ota.gz' 2>/dev/null || "
-                     "LD_LIBRARY_PATH=/data/harmony/lib /data/harmony/bin/hub_fetch -T 20 -o /tmp/remote_ui.ota.gz '%s/bin/arm/elite_ui.ota.gz' 2>/dev/null",
-                     repo, repo, repo, repo);
+                     "LD_LIBRARY_PATH=/data/harmony/lib /data/harmony/bin/hub_fetch -T 20 -o /tmp/remote_ui.ota.gz '%s/bin/arm/remote_ui.ota.gz' 2>/dev/null",
+                     repo, repo, repo);
             system(wget_cmd);
         }
         f = fopen(ota_path, "rb");

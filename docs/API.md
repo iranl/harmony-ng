@@ -1101,7 +1101,8 @@ Deletes a device that nothing uses any more. References are not removed: while a
 `startSequence`, `stopSequence`, `deviceIds` or any other step), another device's
 `btTriggerDeviceId`, or a key binding of a remote map (`remote_slot1_map.json` to
 `remote_slot6_map.json`, `bt_remote_map.json`) names the device, the delete is refused and nothing
-changes. Not counted, so a device never becomes impossible to delete: the map's own page for the
+changes. An activity's `numpadDevice` (7.6), the device its number keys go to, counts as such a
+binding. Not counted, so a device never becomes impossible to delete: the map's own page for the
 device (`devices/<id>`, removed from the maps together with the device, so a new device given the
 same id starts without it), map sections of activities and pages of devices that no longer exist, key layers (`layers/<name>`:
 no editor shows them yet, so a device a layer binds can still be deleted; the binding then sends nothing),
@@ -1129,7 +1130,9 @@ scanned: the web remote drops buttons of a device that no longer exists by itsel
   remote map the key bindings (`keys`: paths, at most 32, `count`: the total) and `groups`: the
   bindings counted per section, with its name (`type` `activity`, `device_page` for another device's
   page, `no_activity` for the default page `-1`/`default`, `other`). A screen button counts as a key
-  of its activity. Both web UIs show this as text, e.g. "Activities: Shield TV, Xbox (device list,
+  of its activity. So does an activity's `numpadDevice`: one key of that activity, listed as the
+  path `activities/<id>` with no key name (the UIs then say "1 key in Watch TV": it is the
+  activity's number pad device). Both web UIs show this as text, e.g. "Activities: Shield TV, Xbox (device list,
   start steps)", "Remote slot 1: 46 keys in TV (DTT)":
   ```json
   {
@@ -2351,6 +2354,9 @@ Returns CC2544 radio state, paired remote slots, model identification, screen ca
         "rf_address": "12345678",
         "sw_version": "2.4.2",
         "remote_id": "20140101120000-000002",
+        "ota_sent": null,
+        "ota_available": false,
+        "needs_usb": false,
         "config_version": 34,
         "battery": { "percent": 87, "charging": false, "voltage_mv": 3980, "reported_at": 1762387200, "restored": false },
         "link": { "frames_rx": 1520, "acked_sent": 412, "acked_ok": 398, "retries": 14, "naks": 9,
@@ -2372,6 +2378,9 @@ Returns CC2544 radio state, paired remote slots, model identification, screen ca
         "address": "87654321",
         "rf_address": "87654321",
         "sw_version": "N/A",
+        "ota_sent": null,
+        "ota_available": false,
+        "needs_usb": false,
         "config_version": 0,
         "battery": { "percent": 0, "charging": false, "voltage_mv": 0, "reported_at": null, "restored": false },
         "link": { "frames_rx": 310, "acked_sent": 0, "acked_ok": 0, "retries": 0, "naks": 0,
@@ -2398,6 +2407,9 @@ Returns CC2544 radio state, paired remote slots, model identification, screen ca
   the last RF update sent while the remote's three-field report matches its first three fields (a
   development build has a fourth, 2.4), else `null`. `ota_available`: the Hub's remote image is
   offered to this remote (newer; or another version when either side is a development build).
+  `needs_usb`: the remote reports a version older than 2.4.0, which cannot install an RF update
+  (its installer looks for `elite_ui`): it is not offered one and is updated once over USB
+  (`remote/deploy_remote.py`); `false` while its version is unknown.
   `gestures`: the remote has the gesture screen (it reported `RF_CAP_GESTURES`,
   `docs/HARMONY_RF_PROTOCOL.md`), so the keys `SwipeUp`, `SwipeDown`, `SwipeLeft`, `SwipeRight`
   and `Tap` of an activity's key map reach the Hub from it; `false` for a remote with older
@@ -2539,6 +2551,10 @@ every setting each time.
     `fr`, `nl`, `es`, `it`, or the number 0 to 5), `theme` (`classic`, `dark`, `light`,
     `colourful`), `layout` (`theme`, `list`, `grid`, `carousel`) and `physicalNavEnabled` (true
     forces `layout` `list`). All false, `en` and not set when left out.
+  - `fontSize` (`normal`, `large`, `xlarge`, or the number 0 to 2; also `font_size`) and
+    `numpadEnabled` (the number pad of every activity): `normal` and true when left out. Only a
+    remote whose software reports them (`RF_CAP_ACT_UI_OPTS`) uses them; the remote sends its own
+    back with its settings backup, and the Hub keeps them here.
   - `remoteMode` is ignored: `0` is always stored and sent.
   - Each setting is also read under its snake_case name (`touch`, `gyro`, `nav_key`, `nav_mode`,
     `confirm_act`, `touch_sensitivity`, `btn_backlight`, `night_start`, `night_end`,
@@ -2601,6 +2617,7 @@ Starts background remote firmware update (touchscreen remotes only).
 - **Responses**:
   - `200 OK`: `{"status":"started","slot":1,"ok":true}` — OTA worker thread started.
   - `400 Bad Request`: `{"status":"unsupported","slot":1,"error":"Companion remotes do not support OTA","ok":false}` — slot holds a Companion remote (no screen/firmware OTA).
+  - `409 Conflict`: `{"status":"needs_usb","slot":1,"error":"This remote runs a version older than 2.4.0, ...","ok":false}` — the remote reports a `remote_ui` older than 2.4.0, whose RF installer looks only for `elite_ui` in the package (no longer in it): update it once over USB (`remote/deploy_remote.py`), then RF updates work. The Hub does not offer it the update either; an update the remote asks for itself stops before any transfer.
   - `409 Conflict`: `{"status":"already_in_progress","slot":1,"error":"RF OTA already in progress on slot 1","ok":false}` — an update or download is already running.
   - `409 Conflict`: `{"status":"config_push_running","error":"A config push is running: start the update when it ends","ok":false}` — a config push is running. An update the remote asks for itself, or one started during a push, waits up to 60 s for the push before its transfer starts.
 - **Status reporting (`GET /api/rf/ota-status`)**:
@@ -2628,6 +2645,27 @@ Returns physical button and screen mappings for the remote in the slot (1 to 6).
 - **Remote Model Awareness**: Mappings apply to any paired remote in that slot: a Harmony touchscreen remote (Elite, Ultimate), Harmony Companion, or Harmony Smart Control.
 - **Which mapping a key uses**: the running activity's entry under `activities`. A key that activity does not map, or any key while nothing runs, uses the `"-1"` entry, then `"default"`, then the map's only activity when the map has exactly one. With several activities and neither `"-1"` nor `"default"`, the key is not sent. The "only activity" counts the non-empty entries in the map. A `"-1"` or `"default"` entry, or a key binding, that is not an object (`null` in a hand-edited map) binds nothing and ends the search. This also covers `activity_start` bindings: a Companion or Smart Control activity key bound in one activity's entry starts nothing from Off or from the other activities; put keys meant for every activity and for Off under `"-1"`. `PowerOffActivity` is handled before the map and always works. A key pressed while the remote browses a device uses that device's entry under `devices`, then the device command with the button's name.
 - **Sleep timer binding**: a key, or an entry of an activity's `screen_buttons`, bound as `{"action": "sleep_timer"}` opens the remote's Sleep Timer screen, where the user picks a duration or Cancel (4.4a); on a remote without that screen the press does nothing. `{"action": "sleep_timer", "minutes": 30}` starts the timer for the running activity directly on the press, `"minutes": 0` cancels it. A screen button bound this way has a `label` and an `icon` like the others, and no `deviceId` or `command`.
+- **Screen remote options of an activity** (sent only to remotes whose software reports them):
+  `numpadDisabled` (true: no number pad in this activity), `favoritesEnabled`, `favorites` (an
+  array of up to 48 `{label, deviceId, command, icon}` objects, the activity's favourites grid),
+  `favoritesIconOnly` (the grid without labels), `numpadDevice` (a device id: the device the
+  number keys, `Number0` to `Number9`, `NumberPlus` and `NumberEnter`, go to in this activity).
+  A number key looks in this order: the activity's own binding of the key; then, when the
+  activity (or, for an activity without an entry of its own or with no activity running, the
+  fallback entry `"-1"`, `"default"` or the only activity) has a `numpadDevice` and no
+  `numpadDisabled`, that device's page in the map (`devices.<id>.<key>`), then the device's
+  command of the key's name in `devices.json` (case not significant) or of an alias of it
+  (`0` to `9` for `Number0` to `Number9`; `-`, `.` or `Dash` for `NumberPlus`; `Enter`, `Ent`
+  or `#` for `NumberEnter`); nothing is sent when the device has none of these. Without a
+  `numpadDevice`, with `numpadDisabled`, or when the device no longer exists, the key uses the
+  fallback entry's binding of the key, as any other key does. A
+  `numpadDevice` counts as a use of the device: the device cannot be deleted while it is set
+  (3.3). An entry of `screen_buttons` or `favorites` may
+  carry `width` (`half` or `third`, or a percentage, `50` or `33`; anything else is the full
+  width; favourites are always a third),
+  `iconOnly` (no label when it has an icon) and `confirm` (true: the remote asks for a second
+  press within 4 s); a key binding may carry `confirm` as well. The remote's Confirm Switch
+  setting covers only taps on its activity list: a key asks only with its own `confirm`.
 - **Per-device screen buttons (`devices.<id>.screen_buttons`)**: an optional array of `{label, deviceId, command, icon}` objects that customizes the device's page on touchscreen remotes for that slot. When absent, the Hub pushes all commands from `devices.json` and dispatches presses against `devices.json`. When present, the Hub pushes those entries and dispatches presses only against them (no fallback to `devices.json` if a press matches no entry); an empty array `[]` produces an empty device page.
 
 #### `POST /api/rf-mapping-save?slot={1..6}`
@@ -2706,17 +2744,33 @@ Reads every slot's key layer, or sets one without sending any key. Open to the `
   with `"ok": false`.
 
 #### `POST /api/rf-mapping-copy?from={1..6}&to={1..6}`
-Copies entire button mapping configuration from one remote slot to another.
+Copies a remote slot's button mappings, its remote settings, or both, to another slot.
 - **Query Parameters**: `from` (source slot, 1 to 6, default 1), `to` (destination slot, 1 to 6, default 2). Both may also be given in a JSON body (`{"from": 1, "to": 2}`), which wins over the query.
+- **Body fields** (optional): `copyMappings` (default true), `copySettings` (default false; the
+  settings of `POST /api/rf/remote-config`, `remote_slot<N>_config.json`, stored with the
+  destination's slot number; a source without stored settings, such as an empty slot or a
+  Companion, has none: nothing is copied and `copiedSettings` is false), and
+  `targetHasScreen` (true or false; left out, `hub_rf` decides: a slot whose `GET /api/rf/status`
+  entry has `has_screen` false, a Companion or Smart Control, has none).
+- To a destination without a screen, the mappings lose what only a screen remote uses (each
+  activity's `screen_buttons`, `favorites`, `favoritesEnabled`, `favoritesIconOnly`, the gesture
+  keys `SwipeUp`..`Tap` and `icon`, and the `devices` pages), and no settings are copied.
 - A source slot without a mapping file is copied as the empty mapping `{"activities":{},"devices":{}}`. The destination slot is marked as waiting for a push (`sync_pending`, 7.1).
 - **Response `200 OK`**:
   ```json
   {
     "ok": true,
     "from": 1,
-    "to": 2
+    "to": 2,
+    "copiedMappings": true,
+    "copiedSettings": false,
+    "sanitizedForScreenless": false
   }
   ```
+  `sanitizedForScreenless`: the screen-only parts were removed from the copied mappings.
+- **Response `400`**: nothing selected (`copyMappings` and `copySettings` both false), or only the
+  settings to a destination without a screen or from a source without stored settings. Nothing is
+  written.
 - **Response `500`**: the destination file could not be written.
 
 #### `POST /api/ui-remote-layout`

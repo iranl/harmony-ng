@@ -63,6 +63,9 @@ static void set_view(const render_options_t *o) {
     } else if (strcmp(v, "numpad") == 0) {
         g_current_view = VIEW_NUMPAD;
         g_numpad_sel = o->select;
+    } else if (strcmp(v, "favorites") == 0) {
+        g_current_view = VIEW_FAVORITES;
+        g_fav_sel = o->select;
     } else if (strcmp(v, "gestures") == 0) {
         g_current_view = VIEW_GESTURES;
     } else if (strcmp(v, "devices") == 0) {
@@ -127,6 +130,8 @@ void render_load(const render_options_t *o) {
        (the browser build follows the browser's zone, whatever TZ says) */
     struct tm clock = { .tm_year = 126, .tm_mday = 1, .tm_hour = o->minutes / 60, .tm_min = o->minutes % 60, .tm_isdst = -1 };
     g_host_wall_time = mktime(&clock);
+    g_font_size = (o->font_size && strcmp(o->font_size, "large") == 0) ? RF_FONT_LARGE
+                : (o->font_size && strcmp(o->font_size, "xlarge") == 0) ? RF_FONT_XLARGE : RF_FONT_NORMAL;
     theme_load(o->theme);
     g_home_layout = o->layout && strcmp(o->layout, "grid") == 0 ? HOME_LAYOUT_GRID
                   : o->layout && strcmp(o->layout, "list") == 0 ? HOME_LAYOUT_LIST

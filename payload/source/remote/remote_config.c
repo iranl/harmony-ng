@@ -564,6 +564,9 @@ void save_rf_config(void) {
                 cJSON_AddItemToArray(jd, cJSON_CreateNumber(g_rf_activities[i].devs[d]));
             }
         }
+        if (g_rf_activities[i].ui_flags) {
+            cJSON_AddNumberToObject(a, "ui_flags", g_rf_activities[i].ui_flags);
+        }
         cJSON_AddItemToArray(acts, a);
     }
 
@@ -609,7 +612,27 @@ void save_rf_config(void) {
         if (g_rf_buttons[i].icon_id) {
             cJSON_AddNumberToObject(b, "icon_id", g_rf_buttons[i].icon_id);
         }
+        if (g_rf_buttons[i].width) {
+            cJSON_AddNumberToObject(b, "width", g_rf_buttons[i].width);
+        }
+        if (g_rf_buttons[i].icon_only) {
+            cJSON_AddNumberToObject(b, "icon_only", g_rf_buttons[i].icon_only);
+        }
+        if (g_rf_buttons[i].confirm) {
+            cJSON_AddNumberToObject(b, "confirm", g_rf_buttons[i].confirm);
+        }
         cJSON_AddItemToArray(btns, b);
+    }
+
+    if (g_confirm_key_count > 0) {
+        cJSON *cks = cJSON_AddArrayToObject(root, "confirm_keys");
+        for (int i = 0; i < g_confirm_key_count; i++) {
+            cJSON *ck = cJSON_CreateObject();
+            cJSON_AddStringToObject(ck, "ctx", g_confirm_keys[i].ctx);
+            cJSON_AddNumberToObject(ck, "code", g_confirm_keys[i].code);
+            if (g_confirm_keys[i].off) cJSON_AddBoolToObject(ck, "off", 1);
+            cJSON_AddItemToArray(cks, ck);
+        }
     }
 
     cJSON *steps = cJSON_AddArrayToObject(root, "steps");
@@ -709,6 +732,8 @@ void load_rf_config(void) {
                 cJSON_ArrayForEach(jd, cJSON_GetObjectItem(a, "devs")) {
                     if (ra->dev_count < MAX_RF_DEVICES && cJSON_IsNumber(jd)) ra->devs[ra->dev_count++] = (uint8_t)jd->valueint;
                 }
+                cJSON *juif = cJSON_GetObjectItem(a, "ui_flags");
+                ra->ui_flags = (juif && cJSON_IsNumber(juif)) ? (uint8_t)juif->valueint : 0;
                 g_rf_activity_count++;
             }
         }
@@ -797,8 +822,31 @@ void load_rf_config(void) {
                 g_rf_buttons[g_rf_button_count].icon_id =
                     (jicid && cJSON_IsNumber(jicid) && jicid->valueint > 0 && jicid->valueint <= 0xFFFF)
                         ? (uint16_t)jicid->valueint : 0;
+                cJSON *jw = cJSON_GetObjectItem(b, "width");
+                cJSON *jio = cJSON_GetObjectItem(b, "icon_only");
+                cJSON *jcf = cJSON_GetObjectItem(b, "confirm");
+                g_rf_buttons[g_rf_button_count].width = (jw && cJSON_IsNumber(jw)) ? (uint8_t)(jw->valueint & RF_BTN_WIDTH_MASK) : 0;
+                g_rf_buttons[g_rf_button_count].icon_only = (jio && (cJSON_IsTrue(jio) || (cJSON_IsNumber(jio) && jio->valueint != 0))) ? 1 : 0;
+                g_rf_buttons[g_rf_button_count].confirm = (jcf && (cJSON_IsTrue(jcf) || (cJSON_IsNumber(jcf) && jcf->valueint != 0))) ? 1 : 0;
                 add_act_trigger(&g_rf_buttons[g_rf_button_count]);
                 g_rf_button_count++;
+            }
+        }
+    }
+
+    cJSON *cks = cJSON_GetObjectItem(root, "confirm_keys");
+    g_confirm_key_count = 0;
+    if (cks && cJSON_IsArray(cks)) {
+        cJSON *ck = NULL;
+        cJSON_ArrayForEach(ck, cks) {
+            if (g_confirm_key_count >= MAX_CONFIRM_KEYS) break;
+            cJSON *jctx = cJSON_GetObjectItem(ck, "ctx");
+            cJSON *jcd = cJSON_GetObjectItem(ck, "code");
+            if (jctx && cJSON_IsString(jctx) && jcd && cJSON_IsNumber(jcd) && jcd->valueint > 0) {
+                copy_str(g_confirm_keys[g_confirm_key_count].ctx, sizeof(g_confirm_keys[0].ctx), jctx->valuestring);
+                g_confirm_keys[g_confirm_key_count].code = (uint16_t)jcd->valueint;
+                g_confirm_keys[g_confirm_key_count].off = cJSON_IsTrue(cJSON_GetObjectItem(ck, "off"));
+                g_confirm_key_count++;
             }
         }
     }
@@ -1041,6 +1089,14 @@ void load_settings_conf(void) {
             else if (strcmp(key, "order") == 0) {
                 g_activity_order = strcmp(sval, "used") == 0 ? ACTIVITY_ORDER_MOST_USED : ACTIVITY_ORDER_YOURS;
             }
+            else if (strcmp(key, "font_size") == 0) {
+                if (strcmp(sval, "large") == 0 || val == RF_FONT_LARGE) g_font_size = RF_FONT_LARGE;
+                else if (strcmp(sval, "xlarge") == 0 || val == RF_FONT_XLARGE) g_font_size = RF_FONT_XLARGE;
+                else g_font_size = RF_FONT_NORMAL;
+            }
+            else if (strcmp(key, "numpad_enabled") == 0) {
+                g_numpad_enabled = (val != 0);
+            }
             else if (strcmp(key, "debug_logging") == 0 || strcmp(key, "power_debug") == 0) {
                 g_debug_logging = (val != 0);
             }
@@ -1054,6 +1110,7 @@ void load_settings_conf(void) {
     }
     fclose(f);
     if (!theme_set) theme_load(DEFAULT_THEME);
+    theme_apply_font_size(g_font_size);
     /* 0 kept the screen on, and the remote awake, until the battery was empty */
     g_timeout_seconds = rf_clamp_screen_timeout(g_timeout_seconds);
     if (access("/data/debug_logging.conf", F_OK) == 0) {
@@ -1095,6 +1152,8 @@ void save_settings_conf(void) {
         "theme=%s\n"
         "layout=%s\n"
         "order=%s\n"
+        "font_size=%d\n"
+        "numpad_enabled=%d\n"
         "tz=%s\n",
         g_touch_enabled ? 1 : 0,
         g_physical_nav_enabled ? 1 : 0,
@@ -1121,6 +1180,8 @@ void save_settings_conf(void) {
         g_home_layout == HOME_LAYOUT_GRID ? "grid" : g_home_layout == HOME_LAYOUT_LIST ? "list"
                                  : g_home_layout == HOME_LAYOUT_CAROUSEL ? "carousel" : "theme",
         g_activity_order == ACTIVITY_ORDER_MOST_USED ? "used" : "yours",
+        g_font_size,
+        g_numpad_enabled ? 1 : 0,
         g_timezone_str);
 
     if (n > 0 && n < (int)sizeof(buf)) {
