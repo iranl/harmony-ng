@@ -11,11 +11,29 @@ const nl: Catalog = {
     turn_off: 'Uitschakelen',
     fix_it: 'Oplossen',
   },
+  app: {
+    name: 'Harmony-NG',
+    loading: 'Laden…',
+  },
   nav: {
     remote: 'Afstandsbediening',
     activities: 'Activiteiten',
     devices: 'Apparaten',
     settings: 'Instellingen',
+    primary: 'Hoofdnavigatie',
+    not_found: 'Pagina niet gevonden',
+    not_found_body: 'Het adres hoort bij geen enkel scherm.',
+    open_remote: 'Afstandsbediening openen',
+    route_error: 'Dit scherm kon niet worden geladen.',
+  },
+  screen: {
+    activity_editor: 'Activiteit bewerken',
+    device: 'Apparaat',
+    device_commands: 'Commando’s',
+    settings_section: 'Instellingen',
+    remote_settings: 'Afstandsbediening',
+    gallery: 'Componentengalerij',
+    placeholder: 'Dit scherm is nog niet beschikbaar.',
   },
   actions: {
     save: 'Opslaan',
@@ -35,6 +53,8 @@ const nl: Catalog = {
   },
   errors: {
     generic: 'Er is iets misgegaan: {error}',
+    hub_unreachable: 'Hub onbereikbaar',
+    hub_sign_in: 'Aanmelden vereist op deze Hub',
   },
 };
 

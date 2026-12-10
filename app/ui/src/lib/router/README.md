@@ -1,0 +1,40 @@
+# router/
+
+The hash router, route definitions and redirects shared by the four destinations. Views are
+loaded on demand so the Remote tab is usable before the rest of the code arrives.
+
+| File               | Role                                                                           |
+| ------------------ | ------------------------------------------------------------------------------ |
+| `match.ts`         | Pure path normalization, pattern matching and `:param` filling.                |
+| `routes.ts`        | Route table (patterns, tab, title key, parent, lazy loader), legacy redirects. |
+| `router.svelte.ts` | Reactive router: URL is the source of truth, history-aware back, lazy loading. |
+
+Routes live in the URL (`#/devices/tv-1/commands`), so a deep route survives a reload and the
+browser Back button works. The in-app back button returns to the previous page when there is
+one, and falls back to the route's parent for a deep link opened in a fresh tab.
+
+Old addresses redirect from the table in `routes.ts`; add an entry there with the reason
+instead of keeping a stale view alive. The component gallery at `#/dev/gallery` is only part of
+development and test builds.
+
+## Screens
+
+The shell renders the route's screen with its `:params` as a prop, and puts the router in
+context:
+
+```svelte
+<script lang="ts">
+  import { getRouter, type ScreenProps } from '../../lib/router/router.svelte';
+
+  let { params }: ScreenProps = $props(); // { id: 'tv-1' } at #/devices/tv-1
+  const router = getRouter(); // router.navigate('/devices/tv-1/commands'), router.back()
+</script>
+```
+
+A legacy address that already names a route (`#activities`) is rewritten to its canonical form
+(`#/activities`) in place, without a new history entry.
+
+Routes match the path only, and no screen reads a query string yet. The canonical rewrite keeps
+one (`#/devices/tv-1/?tab=x` becomes `#/devices/tv-1?tab=x`), but a redirect, the root (`#/`)
+and `navigate()` drop it: they go to a path. The screen that first needs a query adds it to
+these paths.

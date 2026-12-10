@@ -11,11 +11,29 @@ const de: Catalog = {
     turn_off: 'Ausschalten',
     fix_it: 'Beheben',
   },
+  app: {
+    name: 'Harmony-NG',
+    loading: 'Wird geladen…',
+  },
   nav: {
     remote: 'Fernbedienung',
     activities: 'Aktionen',
     devices: 'Geräte',
     settings: 'Einstellungen',
+    primary: 'Hauptnavigation',
+    not_found: 'Seite nicht gefunden',
+    not_found_body: 'Die Adresse gehört zu keinem Bildschirm.',
+    open_remote: 'Fernbedienung öffnen',
+    route_error: 'Dieser Bildschirm konnte nicht geladen werden.',
+  },
+  screen: {
+    activity_editor: 'Aktion bearbeiten',
+    device: 'Gerät',
+    device_commands: 'Befehle',
+    settings_section: 'Einstellungen',
+    remote_settings: 'Fernbedienung',
+    gallery: 'Komponentengalerie',
+    placeholder: 'Dieser Bildschirm ist noch nicht verfügbar.',
   },
   actions: {
     save: 'Speichern',
@@ -35,6 +53,8 @@ const de: Catalog = {
   },
   errors: {
     generic: 'Etwas ist schiefgelaufen: {error}',
+    hub_unreachable: 'Hub nicht erreichbar',
+    hub_sign_in: 'Anmeldung an diesem Hub erforderlich',
   },
 };
 

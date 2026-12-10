@@ -1,0 +1,344 @@
+import type { Component } from 'svelte';
+import type { MessageKey } from '../i18n/index.svelte';
+import { fillPattern, matchPath, normalizePath, type RouteParams } from './match';
+
+export type TabId = 'remote' | 'activities' | 'devices' | 'settings';
+
+/** What the shell passes to every screen: the `:params` its route captured. */
+export interface ScreenProps {
+  readonly params: RouteParams;
+}
+
+/**
+ * A screen. One whose route has `:params` declares `let { params }: ScreenProps = $props()`; one
+ * that needs none declares no props. The shell passes `params` to both.
+ */
+export type ScreenComponent = Component<ScreenProps> | Component;
+
+export interface RouteModule {
+  default: ScreenComponent;
+}
+
+export type RouteLoader = () => Promise<RouteModule>;
+
+/** One screen reachable by URL. `pattern` holds `:param` segments. */
+export interface AppRoute {
+  readonly name: string;
+  readonly pattern: string;
+  readonly tab?: TabId;
+  readonly titleKey: MessageKey;
+  /** A sub-page gets the top bar, and hides the bottom bar on compact screens. */
+  readonly subPage?: boolean;
+  /** Where the back button goes when there is no in-app history to return to. */
+  readonly parent?: string;
+  readonly load: RouteLoader;
+}
+
+/** An old URL that still has to work. `reason` documents where the address comes from. */
+export interface Redirect {
+  readonly from: string;
+  readonly to: string;
+  readonly reason: string;
+}
+
+// The component gallery is a development and test tool. Vite replaces these flags at build
+// time, so the production bundle contains neither the route nor the gallery chunk.
+export const galleryEnabled = import.meta.env.DEV || import.meta.env.MODE === 'test';
+
+const tabRoutes: readonly AppRoute[] = [
+  {
+    name: 'remote',
+    pattern: '/remote',
+    tab: 'remote',
+    titleKey: 'nav.remote',
+    load: () => import('../../features/remote/RemoteScreen.svelte'),
+  },
+  {
+    name: 'activities',
+    pattern: '/activities',
+    tab: 'activities',
+    titleKey: 'nav.activities',
+    load: () => import('../../features/activities/ActivitiesScreen.svelte'),
+  },
+  {
+    name: 'devices',
+    pattern: '/devices',
+    tab: 'devices',
+    titleKey: 'nav.devices',
+    load: () => import('../../features/devices/DevicesScreen.svelte'),
+  },
+  {
+    name: 'settings',
+    pattern: '/settings',
+    tab: 'settings',
+    titleKey: 'nav.settings',
+    load: () => import('../../features/settings/SettingsScreen.svelte'),
+  },
+];
+
+const subPageRoutes: readonly AppRoute[] = [
+  {
+    name: 'activity-editor',
+    pattern: '/activities/:id/edit',
+    tab: 'activities',
+    titleKey: 'screen.activity_editor',
+    subPage: true,
+    parent: '/activities',
+    load: () => import('../../features/activities/ActivityEditorScreen.svelte'),
+  },
+  {
+    name: 'device',
+    pattern: '/devices/:id',
+    tab: 'devices',
+    titleKey: 'screen.device',
+    subPage: true,
+    parent: '/devices',
+    load: () => import('../../features/devices/DeviceScreen.svelte'),
+  },
+  {
+    name: 'device-commands',
+    pattern: '/devices/:id/commands',
+    tab: 'devices',
+    titleKey: 'screen.device_commands',
+    subPage: true,
+    parent: '/devices/:id',
+    load: () => import('../../features/devices/DeviceCommandsScreen.svelte'),
+  },
+  {
+    name: 'settings-section',
+    pattern: '/settings/:section',
+    tab: 'settings',
+    titleKey: 'screen.settings_section',
+    subPage: true,
+    parent: '/settings',
+    load: () => import('../../features/settings/SettingsSectionScreen.svelte'),
+  },
+  {
+    name: 'remote-settings',
+    pattern: '/settings/remotes/:slot',
+    tab: 'settings',
+    titleKey: 'screen.remote_settings',
+    subPage: true,
+    parent: '/settings',
+    load: () => import('../../features/settings/RemoteSettingsScreen.svelte'),
+  },
+];
+
+const galleryRoute: AppRoute = {
+  name: 'gallery',
+  pattern: '/dev/gallery',
+  titleKey: 'screen.gallery',
+  load: () => import('../../features/shell/GalleryScreen.svelte'),
+};
+
+export const routes: readonly AppRoute[] = [
+  ...tabRoutes,
+  ...subPageRoutes,
+  ...(galleryEnabled ? [galleryRoute] : []),
+];
+
+/**
+ * Old addresses. The new web UI used `#/setup`, but the legacy interface people bookmarked
+ * (android-app/) uses a bare view id with no slash (`#control`), so both are covered here.
+ */
+export const redirects: readonly Redirect[] = [
+  { from: '/', to: '/remote', reason: 'The app opens on the Remote tab.' },
+
+  // Bare view ids of android-app/src/app/app_activities_state.js.
+  {
+    from: '/activities',
+    to: '/activities',
+    reason: 'The legacy activities view already uses the new Activities route.',
+  },
+  {
+    from: '/activity-remote',
+    to: '/remote',
+    reason: 'The legacy activity remote view is the new Remote tab.',
+  },
+  {
+    from: '/backup',
+    to: '/settings/backup',
+    reason: 'Backup and restore live under Settings, Backup.',
+  },
+  {
+    from: '/bluetooth',
+    to: '/settings/bluetooth',
+    reason: 'Bluetooth hosts live under Settings, Bluetooth.',
+  },
+  {
+    from: '/bt-keyboard',
+    to: '/remote',
+    reason: 'The Bluetooth keyboard is a mode of the Remote tab.',
+  },
+  {
+    from: '/control',
+    to: '/devices',
+    reason: 'The legacy control view (device list) is the Devices tab.',
+  },
+  {
+    from: '/hubs',
+    to: '/settings/hubs',
+    reason: 'Hub management lives under Settings, Hubs.',
+  },
+  {
+    from: '/ir',
+    to: '/devices',
+    reason: 'IR tools live in the Devices tab.',
+  },
+  {
+    from: '/lab',
+    to: '/devices',
+    reason: 'The IR lab lives in the Devices tab, Tools.',
+  },
+  {
+    from: '/mqtt',
+    to: '/settings/integrations',
+    reason: 'MQTT and Home Assistant live under Settings, Integrations.',
+  },
+  {
+    from: '/network',
+    to: '/settings/network',
+    reason: 'Network settings live under Settings, Network.',
+  },
+  {
+    from: '/overview',
+    to: '/settings/system',
+    reason: 'The legacy system dashboard is Settings, System.',
+  },
+  {
+    from: '/plugins',
+    to: '/settings/plugins',
+    reason: 'Plugins and Marketplace live under Settings, Plugins.',
+  },
+  {
+    from: '/remotes',
+    to: '/settings/remotes',
+    reason: 'Physical remote settings live under Settings, Remotes.',
+  },
+  {
+    from: '/rf-remote',
+    to: '/settings/remotes',
+    reason: 'RF remote configuration lives under Settings, Remotes.',
+  },
+  {
+    from: '/system',
+    to: '/settings/system',
+    reason: 'System administration lives under Settings, System.',
+  },
+
+  // Old setup addresses of the previous web UI (frontend/src/router.js).
+  { from: '/setup', to: '/settings', reason: 'The old Setup tab is now Settings.' },
+  {
+    from: '/setup/activities',
+    to: '/activities',
+    reason: 'Activity setup moved to the Activities tab.',
+  },
+  {
+    from: '/setup/devices-studio',
+    to: '/devices',
+    reason: 'Devices Studio moved to the Devices tab.',
+  },
+  {
+    from: '/setup/mqtt',
+    to: '/settings/integrations',
+    reason: 'MQTT and Home Assistant live under Settings, Integrations.',
+  },
+  // Every other Setup section of the previous web UI (SETUP_ITEMS in
+  // frontend/src/views/setup/index.js, plus its mobile menu), following docs/UI_DESIGN.md 6.3.
+  { from: '/setup/menu', to: '/settings', reason: 'The old Setup menu is the Settings tab.' },
+  {
+    from: '/setup/harmony-search',
+    to: '/devices',
+    reason: 'The Harmony database search lives in the Devices tab.',
+  },
+  { from: '/setup/ir-lab', to: '/devices', reason: 'The IR lab lives in the Devices tab, Tools.' },
+  {
+    from: '/setup/rf-remote',
+    to: '/settings/remotes',
+    reason: 'RF remote configuration lives under Settings, Remotes.',
+  },
+  {
+    from: '/setup/b25-remote',
+    to: '/settings/remotes',
+    reason: 'The Bluetooth remote lives under Settings, Remotes.',
+  },
+  {
+    from: '/setup/bt-hosts',
+    to: '/settings/bluetooth',
+    reason: 'Bluetooth hosts live under Settings, Bluetooth.',
+  },
+  {
+    from: '/setup/network',
+    to: '/settings/network',
+    reason: 'Network settings live under Settings, Network.',
+  },
+  {
+    from: '/setup/backup',
+    to: '/settings/backup',
+    reason: 'Backup and restore live under Settings, Backup.',
+  },
+  {
+    from: '/setup/system',
+    to: '/settings/system',
+    reason: 'System administration lives under Settings, System.',
+  },
+  {
+    from: '/setup/plugins',
+    to: '/settings/plugins',
+    reason: 'Plugins and Marketplace live under Settings, Plugins.',
+  },
+  {
+    from: '/setup/users',
+    to: '/settings/users',
+    reason: 'Users, passwords and tokens live under Settings, Users and access.',
+  },
+  {
+    from: '/setup/hubs',
+    to: '/settings/hubs',
+    reason: 'Hub management lives under Settings, Hubs.',
+  },
+];
+
+export const notFoundRoute: AppRoute = {
+  name: 'not-found',
+  pattern: '*',
+  titleKey: 'nav.not_found',
+  load: () => import('../../features/shell/NotFoundScreen.svelte'),
+};
+
+export type Resolution =
+  | { readonly kind: 'route'; readonly route: AppRoute; readonly params: RouteParams }
+  | { readonly kind: 'redirect'; readonly to: string }
+  | { readonly kind: 'not-found'; readonly path: string };
+
+/**
+ * Resolves a path to a route, a redirect or the not-found screen. Routes are tried in table
+ * order, so a specific pattern must be listed before a broader one.
+ */
+export function resolvePath(
+  rawPath: string,
+  routeTable: readonly AppRoute[] = routes,
+  redirectTable: readonly Redirect[] = redirects,
+): Resolution {
+  const path = normalizePath(rawPath);
+
+  for (const redirect of redirectTable) {
+    const params = matchPath(redirect.from, path);
+    if (params !== null) {
+      const target = fillPattern(redirect.to, params);
+      // A legacy view whose address is already the new route (activities) is not a redirect.
+      if (normalizePath(target) !== path) {
+        return { kind: 'redirect', to: target };
+      }
+    }
+  }
+
+  for (const route of routeTable) {
+    const params = matchPath(route.pattern, path);
+    if (params !== null) {
+      return { kind: 'route', route, params };
+    }
+  }
+
+  return { kind: 'not-found', path };
+}
