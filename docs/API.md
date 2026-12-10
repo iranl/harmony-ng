@@ -2651,11 +2651,14 @@ Returns physical button and screen mappings for the remote in the slot (1 to 6).
   `favoritesIconOnly` (the grid without labels), `numpadDevice` (a device id: the device the
   number keys, `Number0` to `Number9`, `NumberPlus` and `NumberEnter`, go to in this activity).
   A number key looks in this order: the activity's own binding of the key; then, when the
-  activity (or, for an activity without an entry of its own, the fallback entry `"-1"`,
-  `"default"` or the only activity) has a `numpadDevice` and no `numpadDisabled`, that device's
-  page in the map (`devices.<id>.<key>`), then the device's command of the key's name in
-  `devices.json` (nothing is sent when it has neither); without a `numpadDevice`, or when the
-  device no longer exists, the fallback entry's binding of the key, as for any other key. A
+  activity (or, for an activity without an entry of its own or with no activity running, the
+  fallback entry `"-1"`, `"default"` or the only activity) has a `numpadDevice` and no
+  `numpadDisabled`, that device's page in the map (`devices.<id>.<key>`), then the device's
+  command of the key's name in `devices.json` (case not significant) or of an alias of it
+  (`0` to `9` for `Number0` to `Number9`; `-`, `.` or `Dash` for `NumberPlus`; `Enter`, `Ent`
+  or `#` for `NumberEnter`); nothing is sent when the device has none of these. Without a
+  `numpadDevice`, with `numpadDisabled`, or when the device no longer exists, the key uses the
+  fallback entry's binding of the key, as any other key does. A
   `numpadDevice` counts as a use of the device: the device cannot be deleted while it is set
   (3.3). An entry of `screen_buttons` or `favorites` may
   carry `width` (`half` or `third`, or a percentage, `50` or `33`; anything else is the full
