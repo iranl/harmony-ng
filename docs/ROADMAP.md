@@ -1,6 +1,6 @@
 # Harmony-NG roadmap
 
-Version 0.31 (2026-12-10). Status: proposal for review. It collects the
+Version 0.32 (2026-12-10). Status: proposal for review. It collects the
 work in progress on branches and the open design questions into phases with tasks, priorities
 and a status for each task.
 
@@ -243,14 +243,14 @@ version.
 | 6.5 | Code import from more formats (Pronto, Flipper, LIRC, pasted lists) with a preview that explains what was skipped | P1 | M | in progress (learning from the Hub's IR receiver #98, #291, capture mode #104; Pronto, Flipper, LIRC and SmartIR import in the IR wizard; SmartIR AC and Broadlink Base64 #347; a preview of what was skipped open) |
 | 6.6 | Backup and restore: one bundle, checked before restore, secrets left out unless asked | P1 | M | in progress (`backup_hub.py`, complete archives only #131; remote backup #72; import checked before it is applied #195; slot table restore #277; import/export slot #400) |
 | 6.7 | Hub tests on the real MIPS binaries under emulation in CI | P2 | L | open |
-| 6.8 | Reproducible builds with pinned toolchains and published checksums | P2 | M | in progress (BTstack pinned #69, web UI archives without time stamps #141, BearSSL and BusyBox in the repository #312, reproducible BusyBox #323; toolchain upgrade #367 open; published checksums open) |
+| 6.8 | Reproducible builds with pinned toolchains and published checksums | P2 | M | in progress (BTstack pinned #69, web UI archives without time stamps #141, BearSSL and BusyBox in the repository #312, reproducible BusyBox #323; toolchain upgrade to Bootlin 2026.08-1 #367 merged; published checksums open) |
 | 6.9 | Return to stock: one documented, tested command for Hub and remote | P2 | M | in progress (`restore_stock.py`, `factory_reset.py`, `rollback_kernel6.py` for 6.18 Hubs #309, #396; no end-to-end test) |
 | 6.10 | Container image that installs and updates a Hub for users without a development machine | P2 | M | open |
 | 6.11 | Recovery when the Hub is on no network: Wi-Fi set over USB from a computer, as the stock firmware did | P1 | M | done (#234, #236); emergency boot path and an Ethernet adapter on the port not yet tested on hardware; on 6.18 also after a factory reset (#396, not yet tested on hardware) |
 | 6.12 | Free flash on the Hub: one copy of the SSH server, stock resources that can be emptied | P1 | S | done (#239, #246, #254, #255, #258, #264) |
 | 6.13 | RF protocol version exchanged between Hub and remote, so mixed versions are detected | P2 | M | open (deferred in #220) |
 | 6.14 | Allow OTA using dev/beta builds, OTA from PRs: an update channel besides the releases, so a Hub and its remotes can take a development or beta build, or the build of a pull request, for testing | P2 | M | done (beta channel #305, development builds #329, keys and Environment #405; nightly builds published on `ota-dev`); not yet installed on a Hub |
-| 6.15 | Linux 6.18 system for the Hub and the screen remotes: kernel, root file system, install and roll back tools | P1 | L | in progress (Hub: base of v4.0.0, #308, #309, #310, #332, #335, #344, #345, #363, #390, #393, #396; screen remotes: experimental, installed by hand, #365; toolchain upgrade #367 open, its transition release #416 merged, its development builds over the air #417 merged; stock assets and boot support on the screen remotes' 6.18 #421 merged; RF startup fix #410 merged; fix for the Hub panics during AR9330 radio resets #435 merged; #365, #390, #393, #396, #410, #416 not yet tested on hardware) |
+| 6.15 | Linux 6.18 system for the Hub and the screen remotes: kernel, root file system, install and roll back tools | P1 | L | in progress (Hub: base of v4.0.0, #308, #309, #310, #332, #335, #344, #345, #363, #390, #393, #396; screen remotes: experimental, installed by hand, #365; toolchain upgrade to the 64-bit time platform #367 merged (the final 4.0.0 is its first release, not yet released), its transition release #416 merged, its development builds over the air #417 merged; stock assets and boot support on the screen remotes' 6.18 #421 merged; RF startup fix #410 merged; fix for the Hub panics during AR9330 radio resets #435 merged; #365, #390, #393, #396, #410, #416 not yet tested on hardware) |
 | 6.16 | Harmony Pro 2400 support: LAN rooting, Linux 6.18, install guide | P2 | M | done (LAN rooting, Linux 6.18 and install guide #397; Ethernet bridge in BusyBox #357); #397 not yet tested on hardware |
 
 ## Dependencies
@@ -325,3 +325,4 @@ state.
 | 0.29 | 2026-12-10 | Open pull request recorded: 6.15 the fix for the Hub panics during AR9330 radio resets on Linux 6.18 (#435, issue #426); 6.15 stays in progress |
 | 0.30 | 2026-12-10 | #421 merged: 2.11 done (Favorites page per activity with its editor); 4.6 in progress (remote device limit 16 to 32; the Home Assistant keys open); 6.15 records the stock assets and boot support on the screen remotes' Linux 6.18 and stays in progress |
 | 0.31 | 2026-12-10 | #424 merged (device state, part 1): 3.4 done (the module with the Bluetooth link and network probe sources, `GET /api/device-state`), not yet tested on hardware; 3.7 records the `device_state` event merged and stays in progress (`device_command` open). 6.15 records the fix for the Hub panics during AR9330 radio resets merged (#435, issue #426) and stays in progress |
+| 0.32 | 2026-12-10 | #367 merged (toolchain upgrade to Bootlin 2026.08-1, the 64-bit time platform): 6.8 records it and stays in progress (published checksums open); 6.15 records it and stays in progress (the final 4.0.0, its first release, not yet released) |
