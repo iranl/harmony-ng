@@ -40,8 +40,20 @@ int g_log_level = LOG_LVL_DEFAULT;
 
 /* ---- stubs of the rest of the Hub ---- */
 static cJSON *s_root;
+/* test_report_reload_race(): at the next acquire, play a save and a tick of the main loop before
+ * the caller gets its (now older) snapshot */
+static cJSON *s_race_next, *s_race_old;
+static int s_race_armed;
 const cJSON *config_store_devices_acquire(cfg_snap_t **snap) {
     (void)snap;
+    if (s_race_armed) {
+        s_race_armed = 0;
+        s_race_old = s_root;
+        s_root = s_race_next;          /* a save publishes a newer list... */
+        device_state_config_changed(); /* ...and tells the table */
+        device_state_tick();           /* the main loop rebuilds from it */
+        return s_race_old;             /* the caller still holds the list it read before */
+    }
     return s_root;
 }
 void config_store_release(cfg_snap_t **snap) { (void)snap; }
@@ -830,6 +842,25 @@ static void test_report_rules(void) {
     CHECK(ent("1")->rep.set == 0 && ent("1")->power == DS_P_UNKNOWN, "a device that leaves the ha source drops what was reported");
 }
 
+static void test_report_reload_race(void) {
+    printf("[-] 13.1 a report rebuilding the table never undoes a newer rebuild of the main loop\n");
+    reset_reporter();
+    load("{\"devices\": [{\"id\": \"1\", \"stateSource\": \"ha\"}]}", 5000000);
+    g_built_count = __atomic_load_n(&g_config_count, __ATOMIC_SEQ_CST);
+    device_state_config_changed(); /* the list above was saved: the report rebuilds first */
+    s_race_next = cJSON_Parse("{\"devices\": [{\"id\": \"1\", \"stateSource\": \"ha\"},"
+                              " {\"id\": \"8\", \"stateSource\": \"ha\"}]}");
+    s_race_armed = 1;
+    int c = rep(1, 1, "[{\"device\": \"8\", \"available\": true, \"power\": \"on\"}]", 5000000);
+    CHECK(s_race_armed == 0, "the save and the tick ran between the snapshot of the report and its lock");
+    CHECK(c == 200 && strstr(s_ans, "\"accepted\":1,\"rejected\":[]"),
+          "a device added by the newer save takes the report (%d %s)", c, s_ans);
+    device_state_tick();
+    CHECK(ent("8") != NULL, "and the table keeps the newer list after the next tick");
+    cJSON_Delete(s_race_old);
+    s_race_old = NULL;
+}
+
 static void test_report_rejections(void) {
     printf("[-] 13.4 entry rejections and whole-report refusals\n");
     reset_reporter();
@@ -961,6 +992,7 @@ int main(void) {
     test_report_order_and_rate();
     test_report_rules();
     test_report_rejections();
+    test_report_reload_race();
     cJSON_Delete(s_root);
     if (s_fail) return 1;
     printf("[+] test_device_state: table, bt_link, probe, events, save checks and reports\n");

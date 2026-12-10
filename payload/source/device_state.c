@@ -113,6 +113,12 @@ static unsigned g_gen;
 static char g_removed[DS_REMOVED_MAX][32]; /* left the list since the last event */
 static int g_n_removed;
 static int g_config_changed = 1;           /* __atomic: the next tick rebuilds the table */
+/* Changes of devices.json counted, and the count the table was last built from. Two threads may
+ * rebuild (the tick, and a report on an HTTP worker): one that took its snapshot before a later
+ * change must not overwrite a table built from that change, or the table stays one save behind
+ * until the next save (the flag that would rebuild it is already used). */
+static unsigned g_config_count;            /* __atomic */
+static unsigned g_built_count;             /* under g_lock */
 static long long g_bt_hold_ms = DS_BT_HOLD_MS;
 static ds_reporter_t g_rep_ha;
 static long long g_report_gap_ms = DS_REPORT_GAP_MS;
@@ -858,15 +864,22 @@ static cJSON *ds_take_event_locked(long long now, long long wall_ms) {
 /* ---- wiring ---- */
 
 static void reload_now(void) {
+    /* read before the snapshot: the snapshot is at least as new as this count (the store calls
+     * device_state_config_changed() after it published the new list) */
+    unsigned count = __atomic_load_n(&g_config_count, __ATOMIC_SEQ_CST);
     cfg_snap_t *snap = NULL;
     const cJSON *root = config_store_devices_acquire(&snap);
     pthread_mutex_lock(&g_lock);
-    ds_reload_locked(root, mono_ms());
+    if ((int)(count - g_built_count) >= 0) { /* else a newer list was built meanwhile: keep it */
+        ds_reload_locked(root, mono_ms());
+        g_built_count = count;
+    }
     pthread_mutex_unlock(&g_lock);
     config_store_release(&snap);
 }
 
 void device_state_config_changed(void) {
+    __atomic_add_fetch(&g_config_count, 1, __ATOMIC_SEQ_CST);
     __atomic_store_n(&g_config_changed, 1, __ATOMIC_SEQ_CST);
 }
 
