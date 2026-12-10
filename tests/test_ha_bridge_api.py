@@ -207,11 +207,11 @@ def send_sized(b, obj, size, timeout=3.0):
     return None
 
 
-def send_raw(b, data, timeout=3.0):
-    """Sends data (bytes) as one text frame; the first answer that is not an event, "closed", or
-    None when nothing came"""
+def send_raw(b, data, timeout=3.0, op=0x1):
+    """Sends data (bytes) as one frame (text unless op says otherwise); the first answer that is not
+    an event, "closed", or None when nothing came"""
     try:
-        b.ws.send_frame(0x1, data)
+        b.ws.send_frame(op, data)
     except OSError:
         return "closed"
     deadline = time.time() + timeout
@@ -312,6 +312,17 @@ def import_odd_ids():
         user_tok = make_pat(session, "watch", "user")
         watcher = Bridge(user_tok)
         others = [d for d in devices_file(hub) if d.get("type") != "HomeAssistant"]
+        # third review of #423: a taken device whose commands repeat an ha.key is refused, by name
+        before = devices_file(hub)
+        twice = [{"id": "21", "name": "Twice", "type": "HomeAssistant", "ha": {"key": "ka"},
+                  "commands": [{"id": "c_1", "name": "PowerOn", "ha": {"key": "on"}},
+                               {"id": "c_2", "name": "Light On", "ha": {"key": "on"}}]}]
+        st, r = call("POST", "/import", {"target": "devices", "payload": {"devices": others + twice}}, session)
+        err = (r or {}).get("error", "") if isinstance(r, dict) else ""
+        check(st == 400 and "21" in err and "on" in err, "import: a device with one ha.key on two commands is refused",
+              "%s %s" % (st, r))
+        check(devices_file(hub) == before and state_file(hub).get("haImportPending") is None,
+              "... and nothing changes", str(state_file(hub)))
         odd = [{"id": "ha_a", "name": "Odd A", "type": "HomeAssistant", "ha": {"key": "odd_a"},
                 "commands": [{"id": "c_1", "name": "On", "ha": {"key": "on"}}, {"id": "c_2", "name": "Loose"}]},
                {"id": "ha_b", "name": "Odd B", "type": "HomeAssistant", "ha": {"key": "odd_b"}, "commands": []}]
@@ -398,6 +409,23 @@ def main():
         check(isinstance(r, dict) and r.get("code") == 400 and "instance" in r.get("error", ""),
               "admin token: a 4096-byte ha_catalog is taken (400 ack)", str(r)[:160])
         b_adm.close()
+        # third review of #423: past 4095 bytes a frame that is not text closes it too (binary,
+        # ping), for an admin token as for a user token; a small binary frame is still ignored
+        b_adm = Bridge(admin_tok)
+        r = send_raw(b_adm, b"\x00" * 100, timeout=1.0, op=0x2)
+        r2 = send_sized(b_adm, {"action": "cancel_commands", "msgId": 8}, 200)
+        check(r is None and r2 not in ("closed", None), "admin token: a small binary frame is ignored", "%s %s" % (r, str(r2)[:120]))
+        r = send_raw(b_adm, b"\x00" * 5000, op=0x2)
+        check(r == "closed", "admin token: a 5000-byte binary frame closes the connection", str(r)[:120])
+        b_adm.close()
+        b_adm = Bridge(admin_tok)
+        r = send_raw(b_adm, b"p" * 5000, op=0x9)
+        check(r == "closed", "admin token: a 5000-byte ping closes the connection", str(r)[:120])
+        b_adm.close()
+        b_user = Bridge(user_tok)
+        r = send_raw(b_user, b"\x00" * 5000, op=0x2)
+        check(r == "closed", "user token: a 5000-byte binary frame closes the connection", str(r)[:120])
+        b_user.close()
         b_adm = Bridge(admin_tok)
         r = send_sized(b_adm, dict(bad_cat, msgId=6), 65536, timeout=5.0)
         check(r == "closed", "admin token: a 65536-byte frame closes the connection", str(r)[:120])

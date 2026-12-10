@@ -1098,6 +1098,24 @@ static int import_take(cJSON *devs, cJSON *ha_in, long *taken_max, char *err, si
                 return 400;
             }
         }
+        /* its commands' keys, as 12.2 holds a catalog's: merged_device() would keep one of two */
+        const cJSON *c1;
+        cJSON_ArrayForEach(c1, cJSON_GetObjectItemCaseSensitive(h, "commands")) {
+            const char *k1 = ha_key_of(c1);
+            if (!k1) continue;
+            const cJSON *c2;
+            cJSON_ArrayForEach(c2, cJSON_GetObjectItemCaseSensitive(h, "commands")) {
+                if (c2 == c1) break;
+                const char *k2 = ha_key_of(c2);
+                if (k2 && strcmp(k1, k2) == 0) {
+                    if (err && err_len)
+                        snprintf(err, err_len,
+                                 "Home Assistant device %s (\"%s\") of the file has command key \"%s\" twice", id,
+                                 name, k1);
+                    return 400;
+                }
+            }
+        }
         char *end = NULL;
         errno = 0;
         long long v = strtoll(id, &end, 10);

@@ -213,6 +213,12 @@ void handle_ws_client_message(int cfd) {
         ws_remove_client(cfd);  /* closes the socket (it used to be closed twice here) */
         return;
     }
+    /* past 4095 bytes only a text frame (an ha_catalog, checked below): a binary frame, a ping
+     * or any other frame that long closes the connection, as it does for every other client */
+    if (len >= (int)sizeof(small) && opcode != WS_OP_TEXT) {
+        ws_remove_client(cfd);
+        return;
+    }
 
     if (opcode == WS_OP_PING) {
         ws_send_pong(cfd);

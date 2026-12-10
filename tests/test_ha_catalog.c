@@ -720,6 +720,22 @@ static void test_import_take(void) {
     CHECK(ha_import_merge(imp, stored, NULL, 0, &taken, err, sizeof(err)) == 400);
     cJSON_Delete(imp);
 
+    /* third review of #423: one device's commands with one ha.key (the first catalog would keep
+     * one of them) are refused, naming the device; a keyless command does not count */
+    imp = J("{\"devices\":[{\"id\":\"21\",\"name\":\"Lights\",\"type\":\"HomeAssistant\",\"ha\":{\"key\":\"ka\"},"
+            "\"commands\":[{\"name\":\"PowerOn\",\"ha\":{\"key\":\"on\"}},{\"name\":\"Loose\"},{\"name\":\"Off\",\"ha\":{\"key\":\"off\"}},"
+            "{\"name\":\"Light On\",\"ha\":{\"key\":\"on\"}}]}]}");
+    err[0] = '\0';
+    CHECK(ha_import_merge(imp, stored, NULL, 0, &taken, err, sizeof(err)) == 400);
+    CHECK(strstr(err, "21") != NULL && strstr(err, "Lights") != NULL && strstr(err, "\"on\" twice") != NULL);
+    cJSON_Delete(imp);
+    imp = J("{\"devices\":[{\"id\":\"21\",\"name\":\"Lights\",\"type\":\"HomeAssistant\",\"ha\":{\"key\":\"ka\"},"
+            "\"commands\":[{\"name\":\"PowerOn\",\"ha\":{\"key\":\"on\"}},{\"name\":\"Loose\"},{\"name\":\"Other\"}]},"
+            "{\"id\":\"22\",\"name\":\"Fan\",\"type\":\"HomeAssistant\",\"ha\":{\"key\":\"kb\"},"
+            "\"commands\":[{\"name\":\"On\",\"ha\":{\"key\":\"on\"}}]}]}");
+    CHECK(ha_import_merge(imp, stored, NULL, 0, &taken, err, sizeof(err)) == 0); /* one key on two devices: fine */
+    cJSON_Delete(imp);
+
     /* ids that are not numbers are taken too (taken_max stays 0); a command without ha.key is
      * dropped, one with it is kept out of the export */
     imp = J("{\"devices\":[{\"id\":\"ha_a\",\"name\":\"A\",\"type\":\"HomeAssistant\",\"ha\":{\"key\":\"a\"},"

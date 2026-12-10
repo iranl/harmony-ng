@@ -4717,7 +4717,7 @@ paths:
                 ok: true
                 message: Restored successfully
         '400':
-          description: 'No or unknown target ({"ok": false, "message": "Import failed"}), a section that is not valid ("Import refused, nothing was changed: ''<section>'' is not valid"), or devices of the file that take the name or id of a Home Assistant device or an id in haRetiredIds ("Import refused, nothing was changed: devices of the file with ids of Home Assistant devices: <ids>; ...: give them other ids or names in the file"; every such id is named, docs/API.md 9.2 and 12.3)'
+          description: 'No or unknown target ({"ok": false, "message": "Import failed"}), a section that is not valid ("Import refused, nothing was changed: ''<section>'' is not valid"), or devices of the file that take the name or id of a Home Assistant device or an id in haRetiredIds ("Import refused, nothing was changed: devices of the file with ids of Home Assistant devices: <ids>; ...: give them other ids or names in the file"; every such id is named, docs/API.md 9.2 and 12.3), or, on a Hub without Home Assistant devices, a Home Assistant device of the file that breaks a rule of 12.2 (named)'
         '409':
           description: 'Another import or export is still running after a wait of 1 s, or "catalog being applied" while a Home Assistant catalog is applied (docs/API.md 12.1)'
         '413':
