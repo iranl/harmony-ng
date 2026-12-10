@@ -4804,6 +4804,9 @@ The whole report is refused when:
 The checks run in this order: the `400`s, the `403`, the `429`, the `409`s, then the entries.
 `last_seq` and `last_session` are printed as whole numbers (no exponent, no rounding) up to
 2^53 - 1.
+Send `session` and `seq` as plain digits: a number with a fraction or an exponent that
+rounds to an integer is read through a double, and past 16 digits the C library of the Hub
+may round it differently from the reporter's.
 
 Rules (design section 5.2):
 
@@ -4850,7 +4853,8 @@ platforms or service names.
   it (13.1). `?device=` of a device that is not listed gives an empty `devices` list, not `404`.
 - `since`: when `available`, `power` or `input` last changed (Hub clock, seconds; null while the
   clock is not set, that is before 2024-01-01). `age`: seconds since the source last gave a value
-  (a probe, a link event, an accepted report); null before the first one. The Hub measures both
+  (a probe, a link event, a report that applied an entry of the device, 13.4); null before the
+  first one. The Hub measures both
   on its monotonic clock: `since` is the same at every read until the entry changes, and moves
   only when the Hub clock steps by more than a second. It goes from null to a number when the
   clock is set; that alone sends no event.
