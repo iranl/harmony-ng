@@ -574,14 +574,14 @@ class RollbackRuntime(unittest.TestCase):
             self.assertEqual(r.files["/data/remote_ui"], b"t64-ui")
             self.assertEqual(r.files["/data/remote_ui.bak"], b"t64-ui-old", "a v4 remote keeps its fallback")
 
-    def test_default_is_the_newest_v4_release_checked_by_its_sums(self):
+    def test_default_is_the_kept_v4_bundle_checked_by_its_sums(self):
         import hashlib as h
         data = remote_bundle()
-        good = f"{h.sha256(data).hexdigest()}  harmony-remote-v4.0.1.tar.gz\n"
-        for sums, ok in ((good, True), ("0" * 64 + "  harmony-remote-v4.0.1.tar.gz\n", False)):
-            pages = {rrk.V4_VERSION_URL: b"4.0.1\n",
-                     f"{rrk.RELEASES}/v4.0.1/harmony-remote-v4.0.1.tar.gz": data,
-                     f"{rrk.RELEASES}/v4.0.1/sha256sums.txt": sums.encode()}
+        base = f"{rrk.RELEASES}/{rrk.STOCK_REMOTE_TAG}"
+        good = f"{h.sha256(data).hexdigest()}  harmony-remote-v4.0.0.tar.gz\n"
+        other = "1" * 64 + "  harmony-hub-v4.0.0.tar.gz\n"   # other files of the release are skipped
+        for sums, ok in ((other + good, True), ("0" * 64 + "  harmony-remote-v4.0.0.tar.gz\n", False)):
+            pages = {f"{base}/harmony-remote-v4.0.0.tar.gz": data, f"{base}/sha256sums.txt": sums.encode()}
             with mock.patch.object(rrk, "download", side_effect=pages.__getitem__):
                 if ok:
                     r = self.rollback(b"v4-time64\n")
@@ -590,10 +590,20 @@ class RollbackRuntime(unittest.TestCase):
                     with self.assertRaises(SystemExit) as cm:
                         self.rollback(b"v4-time64\n")
                     self.assertIn("sha256sums.txt", str(cm.exception.code))
-        with mock.patch.object(rrk, "download", return_value=b"1.14.0\n"):
+        # no bundle listed, or two: which one is meant is unknown
+        for sums in (other, good + good.replace("v4.0.0", "v4.0.1")):
+            with mock.patch.object(rrk, "download", return_value=sums.encode()):
+                with self.assertRaises(SystemExit) as cm:
+                    self.rollback(b"v4-time64\n")
+                self.assertIn("--runtime", str(cm.exception.code))
+        # a v4-time64 bundle put there by mistake is refused by its bin/platform
+        t64 = remote_bundle(platform="v4-time64")
+        pages = {f"{base}/harmony-remote-v4.0.0.tar.gz": t64,
+                 f"{base}/sha256sums.txt": f"{h.sha256(t64).hexdigest()}  harmony-remote-v4.0.0.tar.gz\n".encode()}
+        with mock.patch.object(rrk, "download", side_effect=pages.__getitem__):
             with self.assertRaises(SystemExit) as cm:
                 self.rollback(b"v4-time64\n")
-            self.assertIn("--runtime", str(cm.exception.code))
+            self.assertIn("stock kernel cannot run", str(cm.exception.code))
 
 
 INIT = pathlib.Path(__file__).resolve().parent.parent / "build" / "kernel6_remote" / "init"

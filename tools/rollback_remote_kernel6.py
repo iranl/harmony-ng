@@ -20,8 +20,9 @@ it keeps Harmony-NG and SSH on the stock kernel.
                    on 4.15.330 kernel2 is an older build, which would start with no modules, so
                    no USB network and no SSH
   --runtime BUNDLE the v4 programs from this v4 remote release bundle (harmony-remote-v4.x.y.tar.gz,
-                   or its unpacked folder); default: the bundle of the newest v4 release (branch
-                   ota4 names it), downloaded from GitHub and checked against its sha256sums.txt
+                   or its unpacked folder); default: the v4 bundle kept in the GitHub release
+                   "stock-remote" (the last v4 release's, 4.0.0 beta3: from the final 4.0.0 the
+                   releases are v4-time64), checked against that release's sha256sums.txt
   --remove-files   once the stock system is back: /kernel6 removed from the data volume
 
 A remote that already runs stock, from "kernel2" after a 6.18 write to "kernel" was cut, is accepted
@@ -85,7 +86,11 @@ def backup_kernel(bk: pathlib.Path) -> bytes:
 # system calls the stock kernel lacks: init.sh then keeps the stock UI, and /data/busybox fails.
 RUNTIME_FILES = ("remote_ui", "remote_sync", "busybox")
 RELEASES = "https://github.com/iranl/harmony-ng/releases/download"
-V4_VERSION_URL = "https://raw.githubusercontent.com/iranl/harmony-ng/ota4/VERSION"
+# The release that keeps the remote bundle of the last v4 release (4.0.0 beta3): the releases from
+# the final 4.0.0 on are v4-time64, and a final under the same tag replaces the beta's files. Its
+# sha256sums.txt lists the one bundle (harmony-remote-v4.x.y.tar.gz), so a newer v4 bundle needs
+# no change here.
+STOCK_REMOTE_TAG = "stock-remote"
 
 
 def runtime_files(bundle: pathlib.Path | bytes, where: str) -> dict[str, bytes]:
@@ -121,17 +126,19 @@ def download(url: str) -> bytes:
 
 
 def newest_v4_bundle() -> tuple[bytes, str]:
-    """The remote release bundle of the newest v4 release (ota4/VERSION), checked against the
-    release's sha256sums.txt."""
-    ver = download(V4_VERSION_URL).decode(errors="replace").strip().lstrip("v")
-    if not re.fullmatch(r"4\.\d+\.\d+", ver):
-        raise SystemExit(f"Error: the v4 update branch names no v4 release ({ver[:20]!r}): use --runtime BUNDLE "
-                         "(harmony-remote-v4.x.y.tar.gz of a v4 release). Nothing was changed.")
-    name = f"harmony-remote-v{ver}.tar.gz"
+    """The v4 remote bundle kept in the release STOCK_REMOTE_TAG: the one its sha256sums.txt lists,
+    checked against it (runtime_files then refuses a bundle of another platform)."""
+    base = f"{RELEASES}/{STOCK_REMOTE_TAG}"
+    sums = download(f"{base}/sha256sums.txt").decode(errors="replace").split("\n")
+    found = [m for m in (re.fullmatch(r"([0-9a-f]{64})  (harmony-remote-v4\.\d+\.\d+\.tar\.gz)", ln.strip())
+                         for ln in sums) if m]
+    if len(found) != 1:
+        raise SystemExit(f"Error: the release {STOCK_REMOTE_TAG} lists {len(found)} v4 remote bundles, not one: use "
+                         "--runtime BUNDLE (harmony-remote-v4.x.y.tar.gz of a v4 release). Nothing was changed.")
+    digest, name = found[0].groups()
     print(f"  downloading {name} (v4 programs for the stock kernel)")
-    data = download(f"{RELEASES}/v{ver}/{name}")
-    sums = download(f"{RELEASES}/v{ver}/sha256sums.txt").decode(errors="replace").split("\n")
-    if f"{hashlib.sha256(data).hexdigest()}  {name}" not in [ln.strip() for ln in sums]:
+    data = download(f"{base}/{name}")
+    if hashlib.sha256(data).hexdigest() != digest:
         raise SystemExit(f"Error: {name} does not match the release's sha256sums.txt. Nothing was changed.")
     return data, name
 

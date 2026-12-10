@@ -292,8 +292,9 @@ A remote on the `v4-time64` Harmony-NG programs (64-bit time, which the stock ke
 first gets the v4 programs back (`remote_ui`, `remote_sync`, `busybox`), so it keeps Harmony-NG and
 SSH on the stock kernel. The previous `remote_ui` an RF update kept (`/data/remote_ui.bak`, a
 `v4-time64` build there) is removed, so `init.sh` never falls back to a program the stock kernel
-cannot run. The tool downloads the remote bundle of the newest v4 release and checks
-it against the release's `sha256sums.txt`. Without internet, pass a v4 remote bundle:
+cannot run. The tool downloads the v4 remote bundle kept in the GitHub release `stock-remote`
+(the one of 4.0.0 beta3, the last v4 release: from the final 4.0.0 the releases are `v4-time64`)
+and checks it against that release's `sha256sums.txt`. Without internet, pass a v4 remote bundle:
 `--runtime harmony-remote-v4.x.y.tar.gz` (or its unpacked folder).
 
 ---
