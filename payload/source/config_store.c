@@ -30,6 +30,7 @@ static pthread_mutex_t g_cfg_lock = PTHREAD_RECURSIVE_MUTEX_INITIALIZER_NP;
 static int g_cfg_depth = 0;        /* nesting of config_store_lock() by the thread holding it */
 static unsigned g_cfg_changed = 0; /* change notices to send at the outermost unlock */
 static size_t g_devices_bytes = 0; /* devices.json as last read or written (config_store_devices_bytes) */
+static void (*g_devices_listener)(void); /* config_store_set_devices_listener */
 #define CFG_CHANGED_DEVICES 1u
 #define CFG_CHANGED_ACTIVITIES 2u
 
@@ -172,6 +173,8 @@ void config_store_unlock(void) {
     /* sent with the lock released: the event sinks may read the configuration themselves */
     if (changed) notify_rf_push_config();
     if (changed & CFG_CHANGED_DEVICES) state_watch_notify_config_changed("devices");
+    void (*listener)(void) = __atomic_load_n(&g_devices_listener, __ATOMIC_ACQUIRE);
+    if ((changed & CFG_CHANGED_DEVICES) && listener) listener();
     if (changed & CFG_CHANGED_ACTIVITIES) state_watch_notify_config_changed("activities");
 }
 
@@ -316,6 +319,13 @@ void config_store_invalidate_cache(void) {
     cfg_snap_unpublish(&g_devices_snap);
     cfg_snap_unpublish(&g_activities_snap);
     pthread_mutex_unlock(&g_cfg_lock);
+    /* an import wrote the files: the next reader loads them */
+    void (*listener)(void) = __atomic_load_n(&g_devices_listener, __ATOMIC_ACQUIRE);
+    if (listener) listener();
+}
+
+void config_store_set_devices_listener(void (*fn)(void)) {
+    __atomic_store_n(&g_devices_listener, fn, __ATOMIC_RELEASE);
 }
 
 static void parse_steps(const cJSON *arr, const char *dev_id, struct activity_step **steps_out, int *count_out) {

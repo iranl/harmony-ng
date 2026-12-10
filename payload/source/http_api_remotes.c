@@ -221,6 +221,7 @@ int http_api_remotes_handle(int client_fd, const char *method, const char *clean
             st = cJSON_CreateObject();
             cJSON_AddStringToObject(st, "state", "idle");
         }
+        bt_status_strip_link(st);
         cJSON_AddBoolToObject(st, "ok", 1);
 
         int running = is_proc_running("hub_btstack"); /* the pid file stays after a kill -9 */

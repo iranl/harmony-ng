@@ -362,6 +362,157 @@ int press_min_repeats_value(const cJSON *j, int *out) {
     return 1;
 }
 
+/* ---- Device state: stateSource and stateProbe (docs/API.md 13.1, 13.3) ---- */
+
+static const char *const k_state_sources[] = { "assumed", "bt_link", "probe", "ha", "plugin" };
+
+int state_source_from_name(const char *name) {
+    for (int i = 0; name && i < (int)(sizeof(k_state_sources) / sizeof(k_state_sources[0])); i++) {
+        if (strcmp(name, k_state_sources[i]) == 0) return i;
+    }
+    return -1;
+}
+
+const char *state_source_name(int src) {
+    if (src < 0 || src >= (int)(sizeof(k_state_sources) / sizeof(k_state_sources[0]))) return "assumed";
+    return k_state_sources[src];
+}
+
+static int probe_set_err(char *err, size_t err_sz, const char *msg) {
+    if (err && err_sz) snprintf(err, err_sz, "%s", msg);
+    return -1;
+}
+
+/* A port number: 1..65535, a whole number */
+static int probe_port_ok(double v) {
+    return v >= 1 && v <= 65535 && v == (double)(int)v;
+}
+
+int state_probe_parse(const cJSON *probe, state_probe_t *out, char *err, size_t err_sz) {
+    state_probe_t t;
+    memset(&t, 0, sizeof(t));
+    if (!cJSON_IsObject(probe)) return probe_set_err(err, err_sz, "stateProbe: an object with host and port, or url");
+    const cJSON *ju = cJSON_GetObjectItemCaseSensitive(probe, "url");
+    if (ju) {
+        if (!cJSON_IsString(ju) || !ju->valuestring) return probe_set_err(err, err_sz, "stateProbe: url must be text");
+        const char *u = ju->valuestring;
+        size_t ul = strlen(u);
+        if (ul > STATE_PROBE_URL_MAX) return probe_set_err(err, err_sz, "stateProbe: url is longer than 255 bytes");
+        if (strncasecmp(u, "http://", 7) != 0)
+            return probe_set_err(err, err_sz, "stateProbe: only http:// URLs (for HTTPS, probe the port with host and port)");
+        /* every byte goes into the request line: no spaces, control characters or DEL */
+        for (const unsigned char *c = (const unsigned char *)u; *c; c++) {
+            if (*c <= 0x20 || *c >= 0x7f) return probe_set_err(err, err_sz, "stateProbe: url has a space or a control character");
+        }
+        const char *a = u + 7;
+        size_t alen = strcspn(a, "/?#");
+        if (alen == 0 || alen > STATE_PROBE_HOST_MAX + 6) return probe_set_err(err, err_sz, "stateProbe: url has no host");
+        char auth[STATE_PROBE_HOST_MAX + 8];
+        memcpy(auth, a, alen);
+        auth[alen] = '\0';
+        if (strchr(auth, '@') || auth[0] == '[') return probe_set_err(err, err_sz, "stateProbe: url host must be a name or an IPv4 address");
+        t.port = 80;
+        char *colon = strrchr(auth, ':');
+        if (colon) {
+            *colon = '\0';
+            const char *ps = colon + 1;
+            if (!*ps || strspn(ps, "0123456789") != strlen(ps) || strlen(ps) > 5 || !probe_port_ok(atof(ps)))
+                return probe_set_err(err, err_sz, "stateProbe: url port must be 1 to 65535");
+            t.port = atoi(ps);
+        }
+        if (strchr(auth, ':') || !net_host_valid(auth))
+            return probe_set_err(err, err_sz, "stateProbe: url host cannot be used (the Hub itself, or a character a host name cannot have)");
+        snprintf(t.host, sizeof(t.host), "%.253s", auth); /* net_host_valid: at most 253 */
+        const char *path = a + alen;
+        if (*path == '#') path = "";
+        if (*path == '?') snprintf(t.path, sizeof(t.path), "/%.*s", (int)strcspn(path, "#"), path);
+        else snprintf(t.path, sizeof(t.path), "%.*s", (int)strcspn(path, "#"), *path ? path : "/");
+        t.http = 1;
+    } else {
+        const cJSON *jh = cJSON_GetObjectItemCaseSensitive(probe, "host");
+        const cJSON *jp = cJSON_GetObjectItemCaseSensitive(probe, "port");
+        if (!cJSON_IsString(jh) || !jh->valuestring || !jh->valuestring[0])
+            return probe_set_err(err, err_sz, "stateProbe: host is missing (or give url)");
+        /* no ':': the probe resolves IPv4 only (no IPv6 in the Hub kernel), and a port goes in port */
+        if (strchr(jh->valuestring, ':') || !net_host_valid(jh->valuestring) || strlen(jh->valuestring) > STATE_PROBE_HOST_MAX)
+            return probe_set_err(err, err_sz, "stateProbe: host cannot be used (the Hub itself, an IPv6 address, a port in the host, or a character a host name cannot have)");
+        if (!cJSON_IsNumber(jp) || !probe_port_ok(jp->valuedouble))
+            return probe_set_err(err, err_sz, "stateProbe: port must be 1 to 65535");
+        snprintf(t.host, sizeof(t.host), "%.253s", jh->valuestring);
+        t.port = (int)jp->valuedouble;
+    }
+    if (out) *out = t;
+    return 0;
+}
+
+/* The default probe target: netHost:netPort of an HTTP or TCP device, or of a combined device's
+ * first http or tcp transport. 0 when there is one. */
+static int default_probe_target(const cJSON *dev, state_probe_t *t) {
+    const cJSON *conn = NULL;
+    int http = 0; /* an HTTP connection without netPort uses 80, or 443 with TLS (3.9) */
+    if (net_device_kind(dev)) {
+        conn = dev;
+        http = net_device_kind(dev) == NET_KIND_HTTP;
+    } else if (device_is_combined(dev)) {
+        const cJSON *tr = NULL;
+        cJSON_ArrayForEach(tr, cJSON_GetObjectItemCaseSensitive(dev, "transports")) {
+            int b = cJSON_IsString(tr) ? device_transport_bit(tr->valuestring) : 0;
+            if (b == DEV_TR_HTTP || b == DEV_TR_TCP) {
+                conn = cJSON_GetObjectItemCaseSensitive(dev, b == DEV_TR_HTTP ? "http" : "tcp");
+                http = b == DEV_TR_HTTP;
+                break;
+            }
+        }
+    }
+    if (!cJSON_IsObject(conn)) return -1;
+    const char *h = net_str(conn, "netHost");
+    const cJSON *jp = cJSON_GetObjectItemCaseSensitive(conn, "netPort");
+    int port = cJSON_IsNumber(jp) ? (int)jp->valuedouble : 0;
+    if (port <= 0 && http) {
+        port = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(conn, "netTls")) ? 443 : 80;
+    }
+    /* an IPv6 netHost (or one with a ':') cannot be probed: the probe resolves IPv4 only */
+    if (!h || strchr(h, ':') || !net_host_valid(h) || strlen(h) > STATE_PROBE_HOST_MAX || port < 1 || port > 65535) return -1;
+    memset(t, 0, sizeof(*t));
+    snprintf(t->host, sizeof(t->host), "%.253s", h);
+    t->port = port;
+    return 0;
+}
+
+static int state_fallback(char *why, size_t why_sz, const char *msg) {
+    if (why && why_sz) snprintf(why, why_sz, "%s", msg);
+    return STATE_SRC_ASSUMED;
+}
+
+int device_state_source(const cJSON *dev, state_probe_t *target, char *why, size_t why_sz) {
+    if (why && why_sz) why[0] = '\0';
+    const cJSON *js = cJSON_GetObjectItemCaseSensitive(dev, "stateSource");
+    if (!js || cJSON_IsNull(js)) return STATE_SRC_ASSUMED;
+    if (!cJSON_IsString(js) || !js->valuestring) return state_fallback(why, why_sz, "stateSource: must be text");
+    if (!js->valuestring[0]) return STATE_SRC_ASSUMED;
+    int src = state_source_from_name(js->valuestring);
+    if (src < 0) return state_fallback(why, why_sz, "stateSource: not bt_link, probe, ha, plugin or assumed");
+    if (src == STATE_SRC_BT_LINK) {
+        const char *a = net_str(dev, "bdaddr");
+        if (!a || !a[0]) a = net_str(dev, "btHost");
+        if (!a || !hub_valid_bdaddr(a)) return state_fallback(why, why_sz, "stateSource: bt_link needs the device's bdaddr");
+    } else if (src == STATE_SRC_PLUGIN) {
+        const char *pl = net_str(dev, "plugin");
+        if (!pl || !pl[0]) return state_fallback(why, why_sz, "stateSource: plugin needs the device's plugin");
+    } else if (src == STATE_SRC_PROBE) {
+        state_probe_t t;
+        const cJSON *jp = cJSON_GetObjectItemCaseSensitive(dev, "stateProbe");
+        if (jp && !cJSON_IsNull(jp)) {
+            char err[160];
+            if (state_probe_parse(jp, &t, err, sizeof(err)) != 0) return state_fallback(why, why_sz, err);
+        } else if (default_probe_target(dev, &t) != 0) {
+            return state_fallback(why, why_sz, "stateProbe: a probe needs a target (stateProbe, or the device's netHost, a name or an IPv4 address, and netPort)");
+        }
+        if (target) *target = t;
+    }
+    return src;
+}
+
 void sanitize_devices_json(cJSON *root) {
     (void)sanitize_devices_json_changed(root);
 }
@@ -586,6 +737,32 @@ int sanitize_devices_json_changed(cJSON *root) {
         cJSON *jhtab = cJSON_GetObjectItemCaseSensitive(src_d, "hideInDevicesTab");
         if (cJSON_IsTrue(jhtab) || (cJSON_IsNumber(jhtab) && jhtab->valuedouble > 0))
             cJSON_AddTrueToObject(cdev, "hideInDevicesTab");
+
+        /* Device state (13.1, 13.3): a known source name is kept as stored, also one the device
+         * cannot have (the device state then runs it as assumed and logs why); "assumed" is the
+         * default and not written. A stateProbe is kept in its checked form. */
+        const cJSON *jss = cJSON_GetObjectItemCaseSensitive(src_d, "stateSource");
+        if (cJSON_IsString(jss) && jss->valuestring && jss->valuestring[0]) {
+            int ss = state_source_from_name(jss->valuestring);
+            if (ss > STATE_SRC_ASSUMED) cJSON_AddStringToObject(cdev, "stateSource", jss->valuestring);
+            else if (ss < 0) fprintf(stderr, "[!] Config: device %s: stateSource \"%.32s\" is not a source, left out\n", id_str, jss->valuestring);
+        }
+        const cJSON *jsp = cJSON_GetObjectItemCaseSensitive(src_d, "stateProbe");
+        if (jsp && !cJSON_IsNull(jsp)) {
+            state_probe_t sp;
+            char sperr[160];
+            if (state_probe_parse(jsp, &sp, sperr, sizeof(sperr)) == 0) {
+                cJSON *cp = cJSON_AddObjectToObject(cdev, "stateProbe");
+                if (cJSON_GetObjectItemCaseSensitive(jsp, "url")) {
+                    cJSON_AddStringToObject(cp, "url", cJSON_GetObjectItemCaseSensitive(jsp, "url")->valuestring);
+                } else {
+                    cJSON_AddStringToObject(cp, "host", sp.host);
+                    cJSON_AddNumberToObject(cp, "port", sp.port);
+                }
+            } else {
+                fprintf(stderr, "[!] Config: device %s: %s, left out\n", id_str, sperr);
+            }
+        }
 
         /* The device's Bluetooth host: bdaddr, else the older btHost key. The rebuilt object
          * keeps only bdaddr, so a btHost-only device would otherwise lose its host on save. */

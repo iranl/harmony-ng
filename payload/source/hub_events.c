@@ -20,6 +20,7 @@ static const char *const k_type_names[HUB_EV_COUNT] = {
     "ir_capture",
     "update_state",
     "sleep_timer",
+    "device_state",
 };
 
 typedef struct {
