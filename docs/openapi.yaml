@@ -1823,11 +1823,11 @@ paths:
                       device: {type: string, minLength: 1, maxLength: 63}
                       available: {type: boolean}
                       power: {type: string, enum: ["on", "off", unknown]}
-                      input: {type: [string, "null"], minLength: 1, maxLength: 63}
+                      input: {type: [string, "null"], minLength: 1, maxLength: 63, description: "UTF-8 text without control characters; maxLength in bytes"}
                       volume: {type: [number, "null"], minimum: 0, maximum: 1}
                       muted: {type: [boolean, "null"]}
                       playing: {type: [string, "null"], enum: [playing, paused, idle, null]}
-                      app: {type: [string, "null"], maxLength: 32}
+                      app: {type: [string, "null"], maxLength: 32, description: "UTF-8 text without control characters; maxLength in bytes"}
                       level: {type: [number, "null"], minimum: 0, maximum: 1}
             example:
               reporter: ha

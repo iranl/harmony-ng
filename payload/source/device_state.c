@@ -488,6 +488,44 @@ static int json_unit(const cJSON *j, double *out) {
     return 1;
 }
 
+/* Reported text goes out unchanged in the JSON of every reader (GET, the event, the snapshot of
+ * each new WebSocket client, the retained MQTT list): it must be valid UTF-8 (a browser closes a
+ * WebSocket on a text frame that is not) and hold no control character (13.4) */
+static int ds_text_ok(const char *t) {
+    const unsigned char *p = (const unsigned char *)t;
+    while (*p) {
+        unsigned c = *p;
+        if (c < 0x20 || c == 0x7f) return 0;
+        if (c < 0x80) {
+            p++;
+            continue;
+        }
+        int n;
+        unsigned cp;
+        if (c >= 0xc2 && c <= 0xdf) {
+            n = 1;
+            cp = c & 0x1f;
+        } else if (c >= 0xe0 && c <= 0xef) {
+            n = 2;
+            cp = c & 0x0f;
+        } else if (c >= 0xf0 && c <= 0xf4) {
+            n = 3;
+            cp = c & 0x07;
+        } else {
+            return 0; /* a continuation byte first, an overlong start or past U+10FFFF */
+        }
+        for (int i = 1; i <= n; i++) {
+            if ((p[i] & 0xc0) != 0x80) return 0; /* cut, or the end of the text */
+            cp = (cp << 6) | (p[i] & 0x3f);
+        }
+        if ((n == 2 && cp < 0x800) || (n == 3 && (cp < 0x10000 || cp > 0x10ffff)) ||
+            (cp >= 0xd800 && cp <= 0xdfff) || cp < 0xa0)
+            return 0; /* overlong, past U+10FFFF, a surrogate, a C1 control character */
+        p += n + 1;
+    }
+    return 1;
+}
+
 /* The values of one entry (13.4 table); the first one out of range rejects the entry */
 static const char *parse_entry_values(const cJSON *it, ds_rep_entry_t *re) {
     const cJSON *j = cJSON_GetObjectItemCaseSensitive(it, "available");
@@ -504,6 +542,7 @@ static const char *parse_entry_values(const cJSON *it, ds_rep_entry_t *re) {
     if (j && !cJSON_IsNull(j)) {
         size_t l = cJSON_IsString(j) && j->valuestring ? strlen(j->valuestring) : 0;
         if (l == 0 || l > DS_INPUT_MAX) return "input must be a name of 1 to 63 bytes, or null";
+        if (!ds_text_ok(j->valuestring)) return "input must be UTF-8 text without control characters";
         memcpy(f->input, j->valuestring, l + 1);
         f->set |= DS_F_INPUT;
     }
@@ -532,6 +571,7 @@ static const char *parse_entry_values(const cJSON *it, ds_rep_entry_t *re) {
     if (j && !cJSON_IsNull(j)) {
         size_t l = cJSON_IsString(j) && j->valuestring ? strlen(j->valuestring) : DS_APP_MAX + 1;
         if (l > DS_APP_MAX) return "app must be a string of at most 32 bytes, or null";
+        if (!ds_text_ok(j->valuestring)) return "app must be UTF-8 text without control characters";
         memcpy(f->app, j->valuestring, l + 1);
         f->set |= DS_F_APP;
     }

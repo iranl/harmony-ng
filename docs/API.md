@@ -4733,6 +4733,11 @@ A reporter sends the state of every device it reports in one object:
 | `power` | `on`, `off` or `unknown`; required |
 | `input` | 1 to 63 bytes, or null: an input name of the device as configured on the Hub; for a `HomeAssistant` device, one of the `options` of its `select` command whose `stateField` is `input` (12.2). Devices have no list of input names yet (the `select` options come with section 12), so today the Hub checks the length only |
 | `volume`, `muted`, `playing`, `app` | 0 to 1, bool, `playing` / `paused` / `idle`, string up to 32 bytes; each may be null or left out |
+
+`input` and `app` are UTF-8 text without control characters (U+0000 to U+001F, U+007F to
+U+009F): they go out unchanged in every reader's JSON, and a WebSocket text frame that is not
+valid UTF-8 makes a browser close the connection. Markup such as `<` is text; the reader escapes
+it.
 | `level` | 0 to 1 (brightness, position or speed); may be null or left out |
 
 Ways in, all with the same object:
@@ -4768,7 +4773,8 @@ Answer: `{"ok": true, "accepted": 2, "rejected": [{"device": "9", "error": "stat
 An entry is rejected when the device does not exist, its `stateSource` does not match the
 reporter (`ha` takes reports from `ha` only, `plugin` from that device's plugin only; a device
 the loader runs as `assumed`, 13.1, gives `"state source is assumed"`), or a value is out of range
-or missing (`available` and `power`); the other entries are applied. The first reason found is
+or missing (`available` and `power`), or `input` or `app` is not UTF-8 text without control
+characters; the other entries are applied. The first reason found is
 given. A device of the reporter whose entry is rejected is not applied: like a device left out it
 goes to `unknown` (rule 1). `age` (13.5) counts from the last report that applied an entry of
 that device. Each entry needs `device` as a string of 1 to 63 bytes: an entry that is not an

@@ -875,6 +875,48 @@ static void test_report_long_ids(void) {
     CHECK(c == 200 && strstr(s_ans, "device does not exist"), "the 31-byte prefix is not a device (%s)", s_ans);
 }
 
+static void test_report_text(void) {
+    printf("[-] 13.4 input and app: UTF-8 text without control characters\n");
+    static const struct {
+        const char *field, *text;
+        int ok;
+    } cases[] = {
+        {"input", "HDMI 1", 1},
+        {"app", "Caf\xc3\xa9", 1},              /* e with an acute accent */
+        {"app", "\xe2\x96\xb6 TV", 1},          /* U+25B6 */
+        {"input", "Game \xf0\x9f\x8e\xae", 1},  /* U+1F3AE */
+        {"app", "<b>x</b>", 1},                 /* markup is text: the reader escapes it */
+        {"app", "Caf\xc3", 0},                  /* a UTF-8 sequence cut at the end */
+        {"input", "a\xc3" "b", 0},              /* cut in the middle */
+        {"input", "\xa9" "x", 0},               /* a continuation byte first */
+        {"app", "\xc0\xaf", 0},                 /* overlong */
+        {"app", "\xe0\x80\xaf", 0},             /* overlong, three bytes */
+        {"input", "\xed\xa0\x80", 0},           /* a surrogate */
+        {"input", "\xf4\x90\x80\x80", 0},       /* past U+10FFFF */
+        {"app", "\xc2\x85", 0},                 /* a C1 control character */
+        {"input", "a\\u0001b", 0},              /* a control character, escaped in the JSON */
+        {"app", "a\\tb", 0},
+        {"input", "a\\u007fb", 0},
+    };
+    long long seq = 1;
+    long long now = 8000000;
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        reset_reporter();
+        load(DEVS4, now);
+        char st[256];
+        snprintf(st, sizeof(st), "[{\"device\": \"1\", \"available\": true, \"power\": \"on\", \"%s\": \"%s\"}]",
+                 cases[i].field, cases[i].text);
+        int c = rep(1, seq++, st, now);
+        int taken = c == 200 && strstr(s_ans, "\"accepted\":1,") != NULL;
+        CHECK(taken == cases[i].ok, "%s case %u: %s (%s)", cases[i].field, (unsigned)i,
+              cases[i].ok ? "taken" : "the entry is rejected", s_ans);
+        if (!cases[i].ok)
+            CHECK(strstr(s_ans, "must be UTF-8 text without control characters") != NULL,
+                  "  with the reason");
+        now += 1000;
+    }
+}
+
 static void test_report_reload_race(void) {
     printf("[-] 13.1 a report rebuilding the table never undoes a newer rebuild of the main loop\n");
     reset_reporter();
@@ -1028,6 +1070,7 @@ int main(void) {
     test_report_reload_race();
     test_report_stale_before_tick();
     test_report_long_ids();
+    test_report_text();
     cJSON_Delete(s_root);
     if (s_fail) return 1;
     printf("[+] test_device_state: table, bt_link, probe, events, save checks and reports\n");

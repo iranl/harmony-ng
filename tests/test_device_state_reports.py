@@ -229,6 +229,24 @@ def test_rest_and_ws():
         st, r = hub.http_post("/api/device-state", big)
         check(st == 200 and r.get("accepted") == 1 and len(r.get("rejected", [])) == 30,
               "the same report over REST (64 KiB): taken", str(r)[:200])
+
+        print("[-] reported text: UTF-8 without control characters")
+        time.sleep(GAP_S + 0.05)
+        body = (b'{"reporter": "ha", "session": %d, "seq": 12, "states": '
+                b'[{"device": "1", "available": true, "power": "on", "app": "Caf\xc3"}]}' % (SESSION - 100))
+        st, _, text = raw_post(hub, "/api/device-state", body)
+        check(st == 200 and "app must be UTF-8 text without control characters" in text,
+              "an app cut inside a UTF-8 sequence: the entry is rejected", text)
+        conn = http.client.HTTPConnection(hub.host, hub.port, timeout=3)
+        conn.request("GET", "/api/device-state")
+        raw = conn.getresponse().read()
+        conn.close()
+        try:
+            raw.decode("utf-8")
+            valid = True
+        except UnicodeDecodeError:
+            valid = False
+        check(valid, "GET /api/device-state stays valid UTF-8")
         ws.close()
 
 
