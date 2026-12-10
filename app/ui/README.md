@@ -27,6 +27,7 @@ Run every command from `app/ui`.
 | `npm run test:watch`   | Component tests in watch mode.                                       |
 | `npm run test:e2e`     | Playwright smoke test against `vite preview` (build first).          |
 | `npm run size`         | Size budget check on `dist/` (build first).                          |
+| `npm run i18n:check`   | Checks the six catalogues against English; lists machine texts.      |
 
 Playwright needs its Chromium once on a development machine:
 
