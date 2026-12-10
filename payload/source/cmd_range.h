@@ -43,18 +43,21 @@ static inline void cmd_range_copy(cJSON *dst, const cJSON *src) {
     cJSON_AddItemToObject(dst, "range", n);
 }
 
-/* A command without "range" takes the one of the manifest's default_commands entry of the same
- * name (dev_def: the plugin's device_definition); nothing when the command has one */
+/* A command without "range" takes the one of the manifest's default_commands or optional_commands
+ * entry of the same name (dev_def: the plugin's device_definition); nothing when the command has one */
 static inline void cmd_range_fill_from_manifest(cJSON *cmd, const cJSON *dev_def) {
+    static const char *const keys[2] = { "default_commands", "optional_commands" };
     const cJSON *cn = cJSON_GetObjectItemCaseSensitive(cmd, "name");
     if (!cJSON_IsString(cn) || cJSON_GetObjectItemCaseSensitive(cmd, "range") || !dev_def) return;
-    const cJSON *dc = cJSON_GetObjectItemCaseSensitive(dev_def, "default_commands");
-    const cJSON *d = NULL;
-    cJSON_ArrayForEach(d, (cJSON_IsArray(dc) ? dc : NULL)) {
-        const cJSON *dn = cJSON_GetObjectItemCaseSensitive(d, "name");
-        if (cJSON_IsString(dn) && strcmp(dn->valuestring, cn->valuestring) == 0) {
-            cmd_range_copy(cmd, d);
-            return;
+    for (int i = 0; i < 2; i++) {
+        const cJSON *dc = cJSON_GetObjectItemCaseSensitive(dev_def, keys[i]);
+        const cJSON *d = NULL;
+        cJSON_ArrayForEach(d, (cJSON_IsArray(dc) ? dc : NULL)) {
+            const cJSON *dn = cJSON_GetObjectItemCaseSensitive(d, "name");
+            if (cJSON_IsString(dn) && strcmp(dn->valuestring, cn->valuestring) == 0) {
+                cmd_range_copy(cmd, d);
+                return;
+            }
         }
     }
 }

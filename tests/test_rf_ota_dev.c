@@ -141,6 +141,17 @@ int main(void) {
     CHECK(!rf_remote_ota_available(1), "releases: the same image is not offered");
     set_versions("4.0.0\n", "4.0.1", "");
     CHECK(!rf_remote_ota_available(1), "releases: an older image is not offered");
+    /* a remote_ui older than 2.4.0 installs only "elite_ui" from the package: not offered, and
+       an update started anyway stops before any transfer with the USB way */
+    set_versions("4.0.1\n", "2.3.0", "");
+    CHECK(!rf_remote_ota_available(1) && rf_remote_needs_usb_update(1), "a 2.3.0 remote: not offered, USB once");
+    rf_ota_sender_worker((void *)(uintptr_t)1);
+    CHECK(g_rf_ota.status_code == -1 && strstr(g_rf_ota.error_msg, "over USB") != NULL,
+          "a 2.3.0 remote: an RF update ends at once naming USB");
+    set_versions("4.0.1\n", "2.4.0", "");
+    CHECK(rf_remote_ota_available(1) && !rf_remote_needs_usb_update(1), "a 2.4.0 remote: offered over RF");
+    set_versions("4.0.1\n", "unknown", "");
+    CHECK(!rf_remote_needs_usb_update(1), "an unknown version is not refused for it");
 
     printf("[-] The source of the remote image\n");
     char repo[256];

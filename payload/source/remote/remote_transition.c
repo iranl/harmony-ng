@@ -28,6 +28,7 @@ screen_place_t screen_place(void) {
         case VIEW_DEVICES:    p.section = SECTION_HOME; p.depth = 1; break;
         case VIEW_NUMPAD:     p.section = SECTION_HOME; p.depth = 2; break;
         case VIEW_GESTURES:   p.section = SECTION_HOME; p.depth = 2; break;
+        case VIEW_FAVORITES:  p.section = SECTION_HOME; p.depth = 3; break; /* after the number pad */
         case VIEW_DEVICE_BROWSER:
             p.section = SECTION_DEVICES;
             p.depth = g_browse_dev >= 0 ? 1 : 0;

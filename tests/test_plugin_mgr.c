@@ -199,6 +199,9 @@ int main(void) {
         { "{\"id\": \"ok\", \"version\": \"1\", \"entrypoint\": \"bin/drv\", \"device_definition\": {\"default_commands\": [{\"name\": \"H\", \"irKeyCode\": \"\"}]}}", "irKeyCode" },
         { "{\"id\": \"ok\", \"version\": \"1\", \"entrypoint\": \"bin/drv\", \"device_definition\": {\"default_commands\": [{\"name\": \"H\", \"irWhen\": \"a b\"}]}}", "irWhen" },
         { "{\"id\": \"ok\", \"version\": \"1\", \"entrypoint\": \"bin/drv\", \"device_definition\": {\"default_commands\": [{\"name\": \"H\", \"irWhen\": true}]}}", "irWhen" },
+        { "{\"id\": \"ok\", \"version\": \"1\", \"entrypoint\": \"bin/drv\", \"device_definition\": {\"optional_commands\": [{\"name\": \"L\", \"range\": [100, 1]}]}}", "range" },
+        { "{\"id\": \"ok\", \"version\": \"1\", \"entrypoint\": \"bin/drv\", \"device_definition\": {\"optional_commands\": [{\"name\": \"H\", \"irKeyCode\": \"\"}]}}", "irKeyCode" },
+        { "{\"id\": \"ok\", \"version\": \"1\", \"entrypoint\": \"bin/drv\", \"device_definition\": {\"optional_commands\": [{\"name\": \"H\", \"irWhen\": \"a b\"}]}}", "irWhen" },
         { "{\"id\": \"ok\", \"version\": \"1\", \"entrypoint\": \"bin/drv\", \"requires_libs\": \"libbearssl.so.0\"}", "must be an array" },
         { "{\"id\": \"ok\", \"version\": \"1\", \"entrypoint\": \"bin/drv\", \"requires_libs\": [\"../lib/x.so\"]}", "bad library name" },
         { "{\"id\": \"ok\", \"version\": \"1\", \"entrypoint\": \"bin/drv\", \"requires_libs\": [\"libnope.so.0\"]}", "does not have" },
@@ -212,6 +215,16 @@ int main(void) {
             fprintf(stderr, "manifest %zu: rc=%d err=%s\n", i, rc, err);
             assert(0);
         }
+    }
+    /* a manifest over the 32 KB cap is named as such, not as a missing one */
+    make_src("ok", "1", "exec sleep 300");
+    sh("{ printf '{\"id\": \"ok\", \"version\": \"1\", \"entrypoint\": \"bin/drv\", \"pad\": \"'; "
+       "i=0; while [ $i -lt 33 ]; do printf '%01024d' 0; i=$((i+1)); done; printf '\"}'; } > " SRC "/manifest.json");
+    pack("/tmp/test_bad.tar.gz");
+    rc = plugin_mgr_install_archive("/tmp/test_bad.tar.gz", NULL, err, sizeof(err));
+    if (rc != -1 || !strstr(err, "larger than 32 KB")) {
+        fprintf(stderr, "large manifest: rc=%d err=%s\n", rc, err);
+        assert(0);
     }
     assert(access(ROOT "/plugins/ok", F_OK) != 0);
     unlink("/tmp/test_bad.tar.gz");
@@ -231,6 +244,21 @@ int main(void) {
     plugin_mgr_uninstall("iralt");
     unlink("/tmp/test_iralt.tar.gz");
     printf("[+] default_commands with irKeyCode and irWhen: installed.\n");
+
+    /* Valid optional_commands with range, irKeyCode and irWhen are accepted */
+    make_src("optcmd", "1", "exec sleep 300");
+    write_file(SRC "/manifest.json",
+               "{\"id\": \"optcmd\", \"version\": \"1\", \"entrypoint\": \"bin/drv\", \"device_definition\": {"
+               "\"config_fields\": [{\"key\": \"hdmi_via_ir\", \"type\": \"boolean\"}], \"optional_commands\": ["
+               "{\"name\": \"Optical\", \"keyCode\": \"PLUGIN:optcmd:KEY_OPTICAL\", \"range\": [0, 10],"
+               " \"irKeyCode\": \"G:GoVideoO1 32 Bit:()(0xE0E07D82)():3\", \"irWhen\": \"hdmi_via_ir\"}]}}", 0);
+    pack("/tmp/test_optcmd.tar.gz");
+    rc = plugin_mgr_install_archive("/tmp/test_optcmd.tar.gz", NULL, err, sizeof(err));
+    if (rc != 0) fprintf(stderr, "optcmd install: rc=%d err=%s\n", rc, err);
+    assert(rc == 0);
+    plugin_mgr_uninstall("optcmd");
+    unlink("/tmp/test_optcmd.tar.gz");
+    printf("[+] optional_commands with range, irKeyCode and irWhen: installed.\n");
 
     /* A library the Hub has (HARMONY_PLUGIN_LIB_DIR) is accepted */
     sh("mkdir -p " ROOT "/lib && : > " ROOT "/lib/libok.so.0");
@@ -828,7 +856,7 @@ int main(void) {
     printf("[+] Uninstall removes plugin, data and log; unknown id refused.\n");
 
     /* 19. Dev install from raw files over HTTP; pull installs it again from the same URL */
-    sh("rm -rf /tmp/test_dev_src && mkdir -p /tmp/test_dev_src/bin /tmp/test_dev_src/sub");
+    sh("rm -rf /tmp/test_dev_src && mkdir -p /tmp/test_dev_src/bin /tmp/test_dev_src/sub /tmp/test_dev_src/big");
     write_file("/tmp/test_dev_src/manifest.json",
                "{\"id\": \"test-dev-plug\", \"name\": \"Dev Test Plugin\", \"version\": \"2.0.0\","
                " \"entrypoint\": \"bin/drv\", \"files\": [\"manifest.json\", \"bin/drv\", \"sub/helper.sh\"]}\n", 0);
@@ -836,6 +864,12 @@ int main(void) {
     write_file("/tmp/test_dev_src/sub/helper.sh", "#!/bin/sh\necho helper\n", 1);
     sh("python3 -m http.server 9988 --directory /tmp/test_dev_src >/dev/null 2>&1 & echo $! > /tmp/test_http_pid");
     assert(wait_port(9988));
+    /* a manifest over 32 KB (the download allows more) is named as such */
+    sh("{ printf '{\"id\": \"big\", \"version\": \"1\", \"entrypoint\": \"bin/drv\", \"pad\": \"'; "
+       "i=0; while [ $i -lt 33 ]; do printf '%01024d' 0; i=$((i+1)); done; printf '\"}'; } > /tmp/test_dev_src/big/manifest.json");
+    rc = plugin_mgr_install_dev_raw("http://127.0.0.1:9988/big/manifest.json", err, sizeof(err));
+    if (rc != -1 || !strstr(err, "larger than 32 KB")) fprintf(stderr, "dev large manifest: rc=%d err=%s\n", rc, err);
+    assert(rc == -1 && strstr(err, "larger than 32 KB"));
     rc = plugin_mgr_install_dev_raw("http://127.0.0.1:9988/manifest.json", err, sizeof(err));
     int rc_pull = plugin_mgr_pull("test-dev-plug", err, sizeof(err));
     sh("kill -9 $(cat /tmp/test_http_pid 2>/dev/null) 2>/dev/null; rm -f /tmp/test_http_pid");

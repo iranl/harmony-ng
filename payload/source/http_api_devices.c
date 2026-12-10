@@ -426,11 +426,17 @@ static int names_device(const cJSON *j, const char *dev_id) {
     return 0;
 }
 
-/* Some "deviceId" (or "targetDevice") below j names the device, or a "deviceIds" list holds it */
+/* A key whose value is a device id: a binding's "deviceId" / "targetDevice", or an activity's
+ * "numpadDevice" (the device its number pad sends to) */
+static int device_ref_key(const char *key) {
+    return strcmp(key, "deviceId") == 0 || strcmp(key, "targetDevice") == 0 || strcmp(key, "numpadDevice") == 0;
+}
+
+/* Some device_ref_key() below j names the device, or a "deviceIds" list holds it */
 static int tree_uses_device(const cJSON *j, const char *dev_id) {
     const cJSON *c;
     cJSON_ArrayForEach(c, j) {
-        if (c->string && (strcmp(c->string, "deviceId") == 0 || strcmp(c->string, "targetDevice") == 0) &&
+        if (c->string && device_ref_key(c->string) &&
             names_device(c, dev_id)) return 1;
         if (c->string && strcmp(c->string, "deviceIds") == 0 && cJSON_IsArray(c)) {
             const cJSON *e;
@@ -490,7 +496,7 @@ static void map_keys_using(const cJSON *j, const char *dev_id, const char *path,
         idx++;
         if (depth == 1 && strcmp(path, "devices") == 0 && c->string && strcmp(c->string, dev_id) == 0) continue;
         if (depth == 1 && stale_section(sub, act_ids, dev_ids)) continue;
-        if (c->string && (strcmp(c->string, "deviceId") == 0 || strcmp(c->string, "targetDevice") == 0) &&
+        if (c->string && device_ref_key(c->string) &&
             names_device(c, dev_id)) {
             if (*count < DEVICE_USER_KEYS_MAX) cJSON_AddItemToArray(keys, cJSON_CreateString(path));
             (*count)++;

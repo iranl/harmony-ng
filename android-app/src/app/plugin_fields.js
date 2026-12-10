@@ -66,6 +66,31 @@ export function pluginDefaultCommand(c, pluginId) {
   };
 }
 
+// The manifest's default_commands with a usable name (what "+ Add defaults" adds)
+export function pluginDefaultCommands(plug) {
+  const dd = plug?.device_definition || plug?.manifest?.device_definition;
+  const raw = Array.isArray(dd?.default_commands) ? dd.default_commands : [];
+  return raw.filter(c => typeof c?.name === 'string' && c.name.trim());
+}
+
+// Commands selectable in the device editor: default_commands followed by optional_commands
+// (deduped by lowercased name; optional_commands are not added to a newly created device).
+export function pluginSelectableCommands(plug) {
+  const dd = plug?.device_definition || plug?.manifest?.device_definition;
+  const defRaw = Array.isArray(dd?.default_commands) ? dd.default_commands : [];
+  const optRaw = Array.isArray(dd?.optional_commands) ? dd.optional_commands : [];
+  const seen = new Set();
+  const out = [];
+  for (const c of [...defRaw, ...optRaw]) {
+    if (typeof c?.name !== 'string' || !c.name.trim()) continue;
+    const n = c.name.toLowerCase();
+    if (seen.has(n)) continue;
+    seen.add(n);
+    out.push(c);
+  }
+  return out;
+}
+
 // An "IR" badge for a command with an infrared alternative (irKeyCode, irWhen): lit while the
 // device's config field irWhen is on (the command then goes out as infrared), dimmed while off.
 // cfg: the device's config (null: dimmed)

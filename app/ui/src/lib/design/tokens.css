@@ -1,0 +1,219 @@
+/*
+ * Harmony-NG design tokens.
+ *
+ * Dark is the default theme: every token lives on :root. The light theme
+ * overrides the colour tokens on [data-theme='light'] on <html>.
+ * Components read these custom properties only; no raw colour, radius or type
+ * size belongs in a component.
+ */
+
+:root {
+  /* Colours, section 3.1 of docs/UI_DESIGN.md. */
+  --canvas: #0a0e17;
+  --nav: #0f1522;
+  --card: #161f2e;
+  --key: #1c2739;
+  --key-raised: #26344d;
+  --divider: #243045;
+  --outline: #64748b;
+  --text: #f1f5f9;
+  --text-variant: #9ca3af;
+  --primary: #38bdf8;
+  --on-primary: #04263a;
+  --primary-container: #0c4a6e;
+  --on-primary-container: #cfeafc;
+  --running: #10283d;
+  --live: #34d399;
+  --warning: #fbbf24;
+  --error: #fda4af;
+  --power-container: #4c1420;
+  --on-power-container: #fda4af;
+  --inverse: #e2e8f0;
+  --on-inverse: #0f172a;
+  --key-red: #ef4444;
+  --key-green: #22c55e;
+  --key-yellow: #eab308;
+  --key-blue: #3b82f6;
+
+  /* Fonts, section 4. No web font is loaded. */
+  --font-sans: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace;
+
+  /* Type sizes, in rem so they follow the browser text size (16px root by default). */
+  --size-overline: 0.6875rem; /* 11px */
+  --size-caption: 0.75rem; /* 12px */
+  --size-subtitle: 0.8125rem; /* 13px */
+  --size-label: 0.875rem; /* 14px */
+  --size-body: 0.9375rem; /* 15px */
+  --size-row: 1rem; /* 16px */
+  --size-sheet-title: 1.25rem; /* 20px */
+  --size-card-title: 1.375rem; /* 22px */
+  --size-remote-title: 1.5rem; /* 24px */
+  --size-screen-title: 1.75rem; /* 28px */
+
+  /* Radii, section 5. */
+  --radius-chip: 8px;
+  --radius-key: 14px;
+  --radius-card: 20px;
+  --radius-sheet: 28px;
+  --radius-full: 9999px;
+
+  /* Spacing, on the 4 px grid. --gutter changes with the window size class. */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --space-7: 48px;
+  --gutter: 16px;
+
+  /* Sizes. */
+  --touch-min: 48px;
+  --key-min: 56px;
+  --row-min: 64px;
+  --nav-bar-height: 80px;
+  --nav-rail-width: 88px;
+
+  /* Depth: one shadow level, for sheets, menus and snackbars. */
+  --shadow-overlay: 0 16px 40px rgb(0 0 0 / 48%);
+
+  /* Motion, section 11. */
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --ease-emphasized: cubic-bezier(0.05, 0.7, 0.1, 1);
+  --dur-short: 150ms;
+  --dur-medium: 250ms;
+  --dur-long: 400ms;
+
+  /* Focus: two layers, canvas then primary. */
+  --focus-ring: 0 0 0 2px var(--canvas), 0 0 0 4px var(--primary);
+
+  color-scheme: dark;
+}
+
+[data-theme='light'] {
+  --canvas: #f6f8fb;
+  --nav: #eef2f7;
+  --card: #ffffff;
+  --key: #e9eef5;
+  --key-raised: #dbe3ee;
+  --divider: #dde4ec;
+  --outline: #64748b;
+  --text: #0f172a;
+  --text-variant: #475569;
+  --primary: #0369a1;
+  --on-primary: #ffffff;
+  --primary-container: #d6efff;
+  --on-primary-container: #0c4a6e;
+  --running: #e0f2fe;
+  --live: #047857;
+  --warning: #b45309;
+  --error: #be123c;
+  --power-container: #ffe4e6;
+  --on-power-container: #9f1239;
+  --inverse: #1e293b;
+  --on-inverse: #f1f5f9;
+
+  --shadow-overlay: 0 16px 40px rgb(15 23 42 / 18%);
+
+  color-scheme: light;
+}
+
+/*
+ * First paint on a light system: initTheme() sets data-theme from a module script (the CSP rules
+ * out an inline one), so until it runs the light tokens come from the media query.
+ */
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme]) {
+    --canvas: #f6f8fb;
+    --nav: #eef2f7;
+    --card: #ffffff;
+    --key: #e9eef5;
+    --key-raised: #dbe3ee;
+    --divider: #dde4ec;
+    --outline: #64748b;
+    --text: #0f172a;
+    --text-variant: #475569;
+    --primary: #0369a1;
+    --on-primary: #ffffff;
+    --primary-container: #d6efff;
+    --on-primary-container: #0c4a6e;
+    --running: #e0f2fe;
+    --live: #047857;
+    --warning: #b45309;
+    --error: #be123c;
+    --power-container: #ffe4e6;
+    --on-power-container: #9f1239;
+    --inverse: #1e293b;
+    --on-inverse: #f1f5f9;
+
+    --shadow-overlay: 0 16px 40px rgb(15 23 42 / 18%);
+
+    color-scheme: light;
+  }
+}
+
+/* Window classes of docs/UI_DESIGN.md section 6.1: a phone in landscape stays compact (16 px). */
+@media (min-width: 600px) and (min-height: 480px) {
+  :root {
+    --gutter: 24px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --dur-short: 0ms;
+    --dur-medium: 0ms;
+    --dur-long: 0ms;
+  }
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  font-family: var(--font-sans);
+  font-size: var(--size-body);
+  line-height: 1.45;
+  color: var(--text);
+  background: var(--canvas);
+  /* A word longer than its line ("Netzwerkeinstellungen" at 200% text) breaks instead of running out. */
+  overflow-wrap: anywhere;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+:focus-visible {
+  /* The ring is a box-shadow; forced colours drop shadows but draw this transparent outline. */
+  outline: 2px solid transparent;
+  outline-offset: 2px;
+  box-shadow: var(--focus-ring);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+  }
+}

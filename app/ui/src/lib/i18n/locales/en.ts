@@ -1,0 +1,92 @@
+/**
+ * English is the reference catalogue: its shape is the type every other catalogue must match.
+ *
+ * Keys are lower case with underscores and are looked up with a dotted path (`terms.turn_off`).
+ * A message is either a string or a plural object keyed by `Intl.PluralRules` categories; see
+ * `src/lib/i18n/README.md` for the syntax.
+ */
+
+/** A plural message: at least `other`, optionally the categories the language uses. */
+export type PluralMessage = Partial<Record<Intl.LDMLPluralRule, string>> & { other: string };
+
+export type Message = string | PluralMessage;
+
+const en = {
+  terms: {
+    activity: 'Activity',
+    device: 'Device',
+    command: 'Command',
+    input: 'Input',
+    remote: 'Remote',
+    hub: 'Hub',
+    turn_off: 'Turn off',
+    fix_it: 'Fix it',
+  },
+  app: {
+    name: 'Harmony-NG',
+    loading: 'Loading…',
+  },
+  nav: {
+    remote: 'Remote',
+    activities: 'Activities',
+    devices: 'Devices',
+    settings: 'Settings',
+    primary: 'Primary',
+    not_found: 'Page not found',
+    not_found_body: 'The address does not match a screen.',
+    open_remote: 'Open Remote',
+    route_error: 'This screen could not be loaded.',
+  },
+  screen: {
+    activity_editor: 'Edit activity',
+    device: 'Device',
+    device_commands: 'Commands',
+    settings_section: 'Settings',
+    remote_settings: 'Remote',
+    gallery: 'Component gallery',
+    placeholder: 'This screen is not available yet.',
+  },
+  actions: {
+    save: 'Save',
+    cancel: 'Cancel',
+    close: 'Close',
+    retry: 'Retry',
+    delete: 'Delete',
+    back: 'Back',
+    show_password: 'Show password',
+    hide_password: 'Hide password',
+  },
+  counts: {
+    activities: {
+      one: '{count} activity',
+      other: '{count} activities',
+    },
+  },
+  errors: {
+    generic: 'Something went wrong: {error}',
+    hub_unreachable: 'Hub unreachable',
+    hub_sign_in: 'Sign-in required on this Hub',
+  },
+};
+
+type Widen<T> = T extends string
+  ? string
+  : T extends { other: string }
+    ? PluralMessage
+    : { [K in keyof T]: Widen<T[K]> };
+
+/** The shape every catalogue must match; derived from English, the source of truth. */
+export type Catalog = Widen<typeof en>;
+
+type Leaves<T> = {
+  [K in keyof T & string]: T[K] extends string
+    ? K
+    : T[K] extends { other: string }
+      ? K
+      : `${K}.${Leaves<T[K]>}`;
+}[keyof T & string];
+
+/** Every dotted key the catalogue defines, e.g. `terms.activity`. */
+export type MessageKey = Leaves<typeof en>;
+
+export default en;

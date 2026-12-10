@@ -231,9 +231,25 @@ static struct {
 
 bool list_geometry(list_geom_t *g) {
     if (g_current_view == VIEW_DEVICES) {
-        *g = (list_geom_t){ 1, UI_CONTENT_Y, LIST_PAGE_SIZE, get_active_dev_cmd_count(), g_selected_device_cmd };
+        int total_h = 0;
+        screen_btns_item_y(g_selected_device_cmd, NULL, NULL, &total_h);
+        int pitch = ui_screen_btn_row_h() + 6;
+        int vh = activity_screen_bottom() - UI_CONTENT_Y;
+        *g = (list_geom_t){ 1, UI_CONTENT_Y, LIST_PAGE_SIZE, get_active_dev_cmd_count(), g_selected_device_cmd,
+                            vh, pitch, total_h };
     } else if (g_current_view == VIEW_DEVICE_BROWSER) {
-        *g = (list_geom_t){ 2 + g_browse_dev, browser_list_y(), browser_page_size(), browser_item_count(), g_browse_sel };
+        int rows = browser_page_size();
+        int pitch = ui_list_row_pitch();
+        int cnt = browser_item_count();
+        *g = (list_geom_t){ 10 + g_browse_dev, browser_list_y(), rows, cnt, g_browse_sel,
+                            rows * pitch - LIST_ROW_GAP, pitch, cnt > 0 ? cnt * pitch - LIST_ROW_GAP : 0 };
+    } else if (g_current_view == VIEW_FAVORITES) {
+        int total_h = 0;
+        favorites_item_y(g_fav_sel, NULL, NULL, &total_h);
+        int pitch = 57 + 6;
+        int vh = 4 * pitch - 6;
+        *g = (list_geom_t){ 100, 66, 4, get_active_btn_count(RF_CTYPE_FAVORITE), g_fav_sel,
+                            vh, pitch, total_h };
     } else {
         return false;
     }
@@ -241,7 +257,7 @@ bool list_geometry(list_geom_t *g) {
 }
 
 static int list_max(const list_geom_t *g) {
-    return g->count > g->rows ? (g->count - g->rows) * LIST_ROW_PITCH : 0;
+    return g->total_h > g->view_h ? (g->total_h - g->view_h) : 0;
 }
 
 static int clamp_scroll(const list_geom_t *g, int px) {
@@ -255,7 +271,11 @@ static bool list_sync(list_geom_t *g) {
     if (g->key != l.key) {
         l.key = g->key;
         l.tracking = l.dragging = l.caught = l.settling = false;
-        l.scroll = clamp_scroll(g, g->sel / g->rows * g->rows * LIST_ROW_PITCH);
+        int top = 0, bot = 0;
+        if (g->key == 1) screen_btns_item_y(g->sel, &top, &bot, NULL);
+        else if (g->key == 100) favorites_item_y(g->sel, &top, &bot, NULL);
+        else top = g->sel * g->row_pitch;
+        l.scroll = clamp_scroll(g, (top / (g->view_h > 0 ? g->view_h : 1)) * g->view_h);
     } else if (!l.dragging && !l.settling) {
         l.scroll = clamp_scroll(g, l.scroll);
     }
@@ -265,7 +285,7 @@ static bool list_sync(list_geom_t *g) {
 static bool list_can_scroll(list_geom_t *g) {
     return list_sync(g) && g_touch_enabled && !g_menu_open && !ui_help_active() && !ui_sleep_active() && !g_link_panel_open &&
            !g_key_hint_pending && !ui_charging_page_active() && !g_is_switching_activity && !g_is_syncing_config && !g_is_ota_updating &&
-           g->count > g->rows;
+           list_max(g) > 0;
 }
 
 static void list_settle_to(int target, uint32_t ms_dur, uint64_t ms) {
@@ -279,7 +299,7 @@ static void list_settle_to(int target, uint32_t ms_dur, uint64_t ms) {
 void list_scroll_touch_down(int x, int y, uint64_t ms) {
     list_geom_t g;
     l.tracking = l.dragging = l.caught = false;
-    if (!list_can_scroll(&g) || y < g.y || y >= g.y + g.rows * LIST_ROW_PITCH) return;
+    if (!list_can_scroll(&g) || y < g.y || y >= g.y + g.view_h + 6) return;
     l.tracking = true;
     l.caught = l.settling;
     l.settling = false;
@@ -322,7 +342,8 @@ bool list_scroll_touch_up(int x, int y, uint64_t ms) {
     if (!l.dragging) {
         if (!l.caught) return false;
         l.caught = false;
-        int row = (l.scroll + LIST_ROW_PITCH / 2) / LIST_ROW_PITCH * LIST_ROW_PITCH;
+        int pitch = g.row_pitch > 0 ? g.row_pitch : LIST_ROW_PITCH;
+        int row = (l.scroll + pitch / 2) / pitch * pitch;
         list_settle_to(clamp_scroll(&g, row), LIST_SETTLE_MS, ms);
         return true;
     }
@@ -334,9 +355,10 @@ bool list_scroll_touch_up(int x, int y, uint64_t ms) {
         list_settle_to(clamp_scroll(&g, l.scroll), LIST_BOUNCE_MS, ms);
         return true;
     }
+    int pitch = g.row_pitch > 0 ? g.row_pitch : LIST_ROW_PITCH;
     float v = release_velocity(&l.finger);
     float rest = (float)l.scroll - v * LIST_FLING_TAU;
-    int target = clamp_scroll(&g, (int)(rest / LIST_ROW_PITCH + (rest < 0 ? -0.5f : 0.5f)) * LIST_ROW_PITCH);
+    int target = clamp_scroll(&g, (int)(rest / pitch + (rest < 0 ? -0.5f : 0.5f)) * pitch);
     /* Ease-out cubic starts at 3 * distance / duration: the list leaves at the finger's speed */
     float speed = fabsf(v);
     float dur = speed > 0.05f ? 3.0f * (float)abs(target - l.scroll) / speed : LIST_SETTLE_MS;
@@ -367,14 +389,18 @@ bool list_scroll_tick(uint64_t ms) {
 void list_scroll_reveal(uint64_t ms) {
     list_geom_t g;
     if (!list_sync(&g) || g.count <= 0) return;
-    int top = g.sel * LIST_ROW_PITCH, target = l.scroll;
+    int top = 0, bot = 0;
+    if (g.key == 1) screen_btns_item_y(g.sel, &top, &bot, NULL);
+    else if (g.key == 100) favorites_item_y(g.sel, &top, &bot, NULL);
+    else { top = g.sel * g.row_pitch; bot = top + g.row_pitch - LIST_ROW_GAP; }
+    int target = l.scroll;
     if (top < l.scroll) target = top;
-    else if (top + LIST_ROW_PITCH > l.scroll + g.rows * LIST_ROW_PITCH) target = top - (g.rows - 1) * LIST_ROW_PITCH;
+    else if (bot > l.scroll + g.view_h) target = bot - g.view_h;
     target = clamp_scroll(&g, target);
     l.tracking = l.dragging = l.caught = false;
     if (target == l.scroll) return;
     /* A step to the next row slides; a wrap from the last row to the first jumps */
-    if (abs(target - l.scroll) <= g.rows * LIST_ROW_PITCH) {
+    if (abs(target - l.scroll) <= g.view_h) {
         list_settle_to(target, LIST_REVEAL_MS, ms);
     } else {
         l.settling = false;
@@ -402,11 +428,18 @@ void list_scroll_to(int px) {
     if (list_sync(&g)) l.scroll = clamp_scroll(&g, px);
 }
 
-int list_row_at(int y) {
+int list_item_at(int x, int y) {
     list_geom_t g;
-    if (!list_sync(&g) || y < g.y || y >= g.y + g.rows * LIST_ROW_PITCH) return -1;
-    int idx = (y - g.y + l.scroll) / LIST_ROW_PITCH;
+    if (!list_sync(&g)) return -1;
+    if (g.key == 1) return screen_btns_hit(x, y, l.scroll);
+    if (g.key == 100) return favorites_item_at(x, y, l.scroll);
+    if (y < g.y || y >= g.y + g.rows * g.row_pitch) return -1;
+    int idx = (y - g.y + l.scroll) / g.row_pitch;
     return idx >= 0 && idx < g.count ? idx : -1;
+}
+
+int list_row_at(int y) {
+    return list_item_at(FB_WIDTH / 2, y);
 }
 
 bool list_scroll_active(void) {

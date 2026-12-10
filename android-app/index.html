@@ -1966,7 +1966,7 @@
             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; gap: 8px;">
               <input type="text" id="plugPresetsFilter" class="form-control form-control-sm"
                 placeholder="Filter commands..." data-i18n-placeholder="plg_filter_cmds" style="flex: 1; font-size: 11px;">
-              <button type="button" id="btnPlugAddAllPresets" class="btn btn-xs btn-secondary" style="font-size: 11px; white-space: nowrap;" data-i18n="plg_add_all">+ Add All</button>
+              <button type="button" id="btnPlugAddAllPresets" class="btn btn-xs btn-secondary" style="font-size: 11px; white-space: nowrap;" data-i18n="plg_add_all">+ Add defaults</button>
             </div>
 
             <div id="plugPresetsContainer"
@@ -2992,10 +2992,17 @@
                 </select>
               </div>
               <div>
-                <label for="rfCfgConfirmAct" data-i18n="confirm_activity_switch">Confirm Activity Switch</label>
+                <label for="rfCfgConfirmAct" data-i18n="confirm_activity_switch">Confirm Activity Switch (Touchscreen)</label>
                 <select id="rfCfgConfirmAct" class="form-control">
                   <option value="0" data-i18n="opt_off_immediate">Off (Immediate switch on click)</option>
                   <option value="1" selected data-i18n="opt_prompt_confirm">Prompt (Requires second tap or OK button to confirm) (Default)</option>
+                </select>
+              </div>
+              <div>
+                <label for="rfCfgNumpadEnabled" data-i18n="numpad_remote_enable_lbl">On-Screen Number Pad</label>
+                <select id="rfCfgNumpadEnabled" class="form-control">
+                  <option value="1" selected data-i18n="opt_enabled_default">Enabled (Default)</option>
+                  <option value="0" data-i18n="disabled">Disabled</option>
                 </select>
               </div>
               <div>
@@ -3057,6 +3064,14 @@
                   <option value="list" data-i18n="opt_layout_list">List</option>
                   <option value="grid" data-i18n="opt_layout_grid">Grid</option>
                   <option value="carousel" data-i18n="opt_layout_carousel">Carousel</option>
+                </select>
+              </div>
+              <div>
+                <label for="rfCfgFontSize" data-i18n="remote_font_size_lbl">Remote Font Size</label>
+                <select id="rfCfgFontSize" class="form-control">
+                  <option value="normal" selected data-i18n="font_size_normal">Normal (Default)</option>
+                  <option value="large" data-i18n="font_size_large">Large</option>
+                  <option value="xlarge" data-i18n="font_size_xlarge">Extra-Large</option>
                 </select>
               </div>
             </div>
@@ -3353,7 +3368,18 @@
                  left). Its keys are the hard keys Number0..9, NumberPlus and NumberEnter of the
                  activity's key map, as on the Companion. -->
             <div class="remote-numpad-panel" id="remoteNumpadPanel">
-              <div class="remote-numpad-title" data-i18n="numpad_title">Number pad</div>
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
+                <div class="remote-numpad-title" style="margin:0;" data-i18n="numpad_title">Number pad</div>
+                <label style="display:inline-flex;align-items:center;gap:5px;font-size:11px;cursor:pointer;margin:0;">
+                  <input type="checkbox" id="remoteActNumpadEnabled" checked>
+                  <span data-i18n="enabled_lbl">Enabled</span>
+                </label>
+              </div>
+              <div id="remoteActNumpadCtrlRow" style="margin-bottom:8px;">
+                <label for="remoteActNumpadDevice" style="font-size:11px;display:block;margin-bottom:3px;" data-i18n="numpad_controls_device_lbl">Controls Device:</label>
+                <select id="remoteActNumpadDevice" class="form-control" style="font-size:12px;padding:4px 6px;"></select>
+              </div>
+              <div class="remote-numpad-hint" id="remoteNumpadDisabledHint" style="display:none;color:var(--warning);" data-i18n="numpad_disabled_hint">Number pad is disabled for this activity or remote.</div>
               <div class="remote-numpad-hint" data-i18n="numpad_hint">On the remote, swipe left on the activity screen to open it.</div>
               <div class="remote-numpad-grid" translate="no">
                 <button type="button" class="remote-hotspot rect" data-btn="Number1" title="1">1</button>
@@ -3614,6 +3640,29 @@
               </div>
             </div>
 
+            <!-- 3b. Activity Favorites Grid (3x4) -->
+            <div id="remoteSectionFavorites" class="card" style="margin-bottom: 14px; display: none;">
+              <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-bottom: 6px;">
+                <div>
+                  <h3 style="font-size: 15px; margin: 0;" data-i18n="favorites_section_title">Favorites Grid (3×4)</h3>
+                  <div class="help" style="margin-top: 2px;" data-i18n="favorites_section_help">Customizable 3×4 favorites grid for this activity (scrolls if more than 12 buttons).</div>
+                </div>
+                <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+                  <label style="display:inline-flex;align-items:center;gap:4px;font-size:12px;cursor:pointer;margin:0;">
+                    <input type="checkbox" id="remoteFavEnabledChk">
+                    <span data-i18n="enabled_lbl">Enabled</span>
+                  </label>
+                  <label style="display:inline-flex;align-items:center;gap:4px;font-size:12px;cursor:pointer;margin:0;">
+                    <input type="checkbox" id="remoteFavIconOnlyChk">
+                    <span data-i18n="icon_only_all_lbl">Icon only</span>
+                  </label>
+                  <button id="btnRemoteAddFavorite" type="button" class="btn btn-xs btn-primary" data-i18n="add_favorite_btn">+ Add Favorite</button>
+                </div>
+              </div>
+              <div id="remoteFavGridPreview" class="remote-fav-grid-preview" style="margin-bottom: 10px;"></div>
+              <div id="remoteFavoritesList" style="display: flex; flex-direction: column; gap: 8px;"></div>
+            </div>
+
             <!-- 4. Presets & Automap -->
             <div id="remoteSectionPresets" class="card">
               <h3 style="font-size: 15px; margin-bottom: 6px;" data-i18n="presets_auto_mapping_title">Presets & Auto-Mapping</h3>
@@ -3711,6 +3760,13 @@
               <textarea id="remoteTargetScript" class="form-control" rows="2"
                 placeholder="e.g. KEY PowerToggle" data-i18n-placeholder="ph_script_key_example"></textarea>
             </div>
+
+            <div id="remoteBtnConfirmWrap" style="margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--border);">
+              <label style="display: inline-flex; align-items: center; gap: 8px; cursor: pointer; font-size: 13px; margin: 0;">
+                <input type="checkbox" id="remoteBtnConfirmChk">
+                <span data-i18n="require_confirm_press_lbl">Require second press to confirm</span>
+              </label>
+            </div>
           </div>
 
           <div class="modal-sheet-footer">
@@ -3718,6 +3774,38 @@
               style="margin-right: auto; color: var(--danger);" data-i18n="clear">Clear</button>
             <button id="remoteCancelBtn" type="button" class="btn btn-sm btn-ghost" data-i18n="cancel">Cancel</button>
             <button id="remoteApplyBtn" type="button" class="btn btn-sm btn-primary" data-i18n="apply_mapping">Apply to Button</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Copy From Remote Slot Modal -->
+      <div id="rfCopySlotModal" class="modal-sheet-backdrop" style="display: none;">
+        <div class="modal-sheet-dialog">
+          <div class="sheet-drag-handle"></div>
+          <div class="modal-sheet-header">
+            <h3 style="font-size: 16px; margin: 0;" data-i18n="copy_from_slot_title">Copy From Remote Slot</h3>
+            <button type="button" id="rfCopySlotCloseBtn" class="btn btn-xs btn-ghost">✕</button>
+          </div>
+          <div class="modal-sheet-body" style="display:flex;flex-direction:column;gap:12px;">
+            <div>
+              <label for="rfCopySourceSelect" data-i18n="copy_source_slot_lbl">Source Remote Slot:</label>
+              <select id="rfCopySourceSelect" class="form-control"></select>
+            </div>
+            <label style="display:flex;align-items:center;gap:8px;cursor:pointer;margin:0;">
+              <input type="checkbox" id="rfCopyMappingsChk" checked>
+              <span data-i18n="copy_option_mappings">Button mappings &amp; layout</span>
+            </label>
+            <label id="rfCopySettingsWrap" style="display:flex;align-items:center;gap:8px;cursor:pointer;margin:0;">
+              <input type="checkbox" id="rfCopySettingsChk">
+              <span data-i18n="copy_option_settings">Remote display &amp; system settings</span>
+            </label>
+            <div id="rfCopyNonComparableNote" class="callout" style="display:none;font-size:12px;margin:0;" data-i18n="copy_non_comparable_note">
+              Target remote has no screen: touchscreen buttons, favorites, gestures, and display settings will be omitted automatically.
+            </div>
+          </div>
+          <div class="modal-sheet-footer">
+            <button type="button" id="rfCopySlotCancelBtn" class="btn btn-sm btn-ghost" data-i18n="cancel">Cancel</button>
+            <button type="button" id="rfCopySlotConfirmBtn" class="btn btn-sm btn-primary" data-i18n="copy_now_btn">Copy</button>
           </div>
         </div>
       </div>
@@ -5054,7 +5142,7 @@ harmony_send_command:
             <div style="display: flex; align-items: center; gap: 8px;">
               <div
                 style="width: 36px; height: 36px; background: #000; border: 1px solid #333; border-radius: 6px; display: flex; align-items: center; justify-content: center; flex-shrink: 0;">
-                <canvas id="customIconCanvas" width="40" height="40" style="width: 32px; height: 32px;"></canvas>
+                <canvas id="customIconCanvas" width="64" height="64" style="width: 40px; height: 40px;"></canvas>
               </div>
               <div style="flex: 1; min-width: 0;">
                 <div

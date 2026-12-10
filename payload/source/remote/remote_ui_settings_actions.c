@@ -129,6 +129,10 @@ void execute_settings_action(int idx) {
                 pthread_mutex_unlock(&g_render_mutex);
                 save_settings_conf();
                 break;
+            case 4:
+                g_numpad_enabled = !g_numpad_enabled;
+                save_settings_conf();
+                break;
             default: break;
         }
         return;
@@ -182,6 +186,13 @@ void execute_settings_action(int idx) {
                 break;
             case 7:   /* takes effect at the next blank (the screen is on while it is changed) */
                 g_clean_wake = !g_clean_wake;
+                save_settings_conf();
+                break;
+            case 8:
+                g_font_size = (g_font_size + 1) % 3;
+                pthread_mutex_lock(&g_render_mutex); /* frees the scaled fonts the renderer may draw with */
+                theme_apply_font_size(g_font_size);
+                pthread_mutex_unlock(&g_render_mutex);
                 save_settings_conf();
                 break;
             default: break;

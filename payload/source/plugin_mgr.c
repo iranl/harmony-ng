@@ -1438,24 +1438,27 @@ static int validate_manifest(const cJSON *m, const char *src_dir, char *err_msg,
             }
         }
     }
-    const cJSON *dc = dd ? cJSON_GetObjectItemCaseSensitive(dd, "default_commands") : NULL;
-    const cJSON *c = NULL;
-    cJSON_ArrayForEach(c, (cJSON_IsArray(dc) ? dc : NULL)) {
-        const cJSON *r = cJSON_GetObjectItemCaseSensitive(c, "range");
-        if (r && !cmd_range_valid(r)) {
-            if (err_msg) snprintf(err_msg, err_msg_sz, "A default_commands range must be [min, max] (integers, min <= max)");
-            return -1;
-        }
-        /* the infrared alternative of a command (cmd_ir_alt.h) */
-        const cJSON *ikc = cJSON_GetObjectItemCaseSensitive(c, "irKeyCode");
-        if (ikc && !cmd_ir_keycode_ok(ikc)) {
-            if (err_msg) snprintf(err_msg, err_msg_sz, "A default_commands irKeyCode must be a non-empty string");
-            return -1;
-        }
-        const cJSON *iw = cJSON_GetObjectItemCaseSensitive(c, "irWhen");
-        if (iw && !cmd_ir_when_ok(iw)) {
-            if (err_msg) snprintf(err_msg, err_msg_sz, "A default_commands irWhen must be a config key (letters, digits, _ or -, at most 63)");
-            return -1;
+    static const char *const cmd_keys[2] = { "default_commands", "optional_commands" };
+    for (int i = 0; i < 2; i++) {
+        const cJSON *dc = dd ? cJSON_GetObjectItemCaseSensitive(dd, cmd_keys[i]) : NULL;
+        const cJSON *c = NULL;
+        cJSON_ArrayForEach(c, (cJSON_IsArray(dc) ? dc : NULL)) {
+            const cJSON *r = cJSON_GetObjectItemCaseSensitive(c, "range");
+            if (r && !cmd_range_valid(r)) {
+                if (err_msg) snprintf(err_msg, err_msg_sz, "An entry in %s has a range that must be [min, max] (integers, min <= max)", cmd_keys[i]);
+                return -1;
+            }
+            /* the infrared alternative of a command (cmd_ir_alt.h) */
+            const cJSON *ikc = cJSON_GetObjectItemCaseSensitive(c, "irKeyCode");
+            if (ikc && !cmd_ir_keycode_ok(ikc)) {
+                if (err_msg) snprintf(err_msg, err_msg_sz, "An entry in %s has an irKeyCode that must be a non-empty string", cmd_keys[i]);
+                return -1;
+            }
+            const cJSON *iw = cJSON_GetObjectItemCaseSensitive(c, "irWhen");
+            if (iw && !cmd_ir_when_ok(iw)) {
+                if (err_msg) snprintf(err_msg, err_msg_sz, "An entry in %s has an irWhen that must be a config key (letters, digits, _ or -, at most 63)", cmd_keys[i]);
+                return -1;
+            }
         }
     }
     return 0;
@@ -1538,6 +1541,12 @@ static int install_archive_unlocked(const char *archive_path, const char *sha256
         }
     }
 
+    struct stat mst;
+    if (stat(mpath, &mst) == 0 && mst.st_size > 32768) {
+        delete_dir_recursive(tmp_unpack);
+        if (err_msg) snprintf(err_msg, err_msg_sz, "manifest.json is larger than 32 KB");
+        return -1;
+    }
     size_t flen = 0;
     char *mtxt = read_file_text_alloc(mpath, 32768, &flen);
     cJSON *manifest = mtxt ? cJSON_Parse(mtxt) : NULL;
@@ -1692,6 +1701,12 @@ static int install_dev_raw_unlocked(const char *url, char *err_msg, size_t err_m
     if (rc != 0 || access(mpath, R_OK) != 0) {
         delete_dir_recursive(tmp_dev);
         if (err_msg) snprintf(err_msg, err_msg_sz, "Failed to download manifest.json from URL");
+        return -1;
+    }
+    struct stat dmst;
+    if (stat(mpath, &dmst) == 0 && dmst.st_size > 32768) {
+        delete_dir_recursive(tmp_dev);
+        if (err_msg) snprintf(err_msg, err_msg_sz, "manifest.json is larger than 32 KB");
         return -1;
     }
 

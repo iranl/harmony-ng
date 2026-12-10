@@ -166,7 +166,11 @@ int main(void) {
     CHECK(rf_is_valid_frame(raw, 30), "RF_MSG_SLEEP_REQUEST passes the frame check");
     raw[3] = RF_MSG_SLEEP_STATUS;
     CHECK(rf_is_valid_frame(raw, 30), "RF_MSG_SLEEP_STATUS passes the frame check");
-    raw[3] = RF_MSG_SLEEP_STATUS + 1;
+    raw[3] = RF_MSG_ACT_FLAGS;
+    CHECK(rf_is_valid_frame(raw, 30), "RF_MSG_ACT_FLAGS passes the frame check");
+    raw[3] = RF_MSG_CONFIRM_KEY;
+    CHECK(rf_is_valid_frame(raw, 30), "RF_MSG_CONFIRM_KEY passes the frame check");
+    raw[3] = RF_MSG_CONFIRM_KEY + 1;
     CHECK(!rf_is_valid_frame(raw, 30), "the next message type does not");
 
     reset(200, "{\"active\":false,\"activity\":null}");

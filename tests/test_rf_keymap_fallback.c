@@ -28,12 +28,14 @@ static char s_dir[64];
 static char s_map_path[128];
 static char s_act_path[128];
 static char s_sock_path[128];
+static char s_devs_path[128];
 
 FILE *__real_fopen(const char *path, const char *mode);
 FILE *__wrap_fopen(const char *path, const char *mode) {
     if (path && strcmp(path, "/data/harmony/remote_slot1_map.json") == 0) return __real_fopen(s_map_path, mode);
     if (path && (strcmp(path, "/tmp/current_activity") == 0 ||
                  strcmp(path, "/data/harmony/current_activity") == 0)) return __real_fopen(s_act_path, mode);
+    if (path && strcmp(path, "/data/harmony/config/devices.json") == 0) return __real_fopen(s_devs_path, mode);
     if (path && strncmp(path, "/data/", 6) == 0) return NULL; /* nothing else from the device */
     return __real_fopen(path, mode);
 }
@@ -91,6 +93,7 @@ int main(void) {
     snprintf(s_map_path, sizeof(s_map_path), "%s/map.json", s_dir);
     snprintf(s_act_path, sizeof(s_act_path), "%s/current_activity", s_dir);
     snprintf(s_sock_path, sizeof(s_sock_path), "%s/no_key_channel.sock", s_dir);
+    snprintf(s_devs_path, sizeof(s_devs_path), "%s/devices.json", s_dir);
     g_rf_key_sock_path = s_sock_path;
 
     /* Two activities, no "-1" or "default": a key only the first one maps */
@@ -184,6 +187,30 @@ int main(void) {
     printf("[%s] key mapped to Help: Help runs for the activity (sends=%d)\n", s_sends == 1 ? "+" : "-", s_sends);
     if (s_sends != 1) failures++;
 
+    /* Per-activity numpadDevice fallback routes unmapped Number5/NumberPlus/NumberEnter to that device */
+    write_file(s_devs_path, "{\"devices\":[{\"id\":\"42\",\"commands\":[{\"name\":\"5\"},{\"name\":\"Dash\"},{\"name\":\"Enter\"}]}]}");
+    rf_keymap_invalidate_devices_cache();
+    const char *np_map = "{\"activities\":{\"10\":{\"numpadDevice\":\"42\",\"Number1\":" BTN("9", "Override1") "},\"20\":{}}}";
+    check("numpadDevice auto-routes unmapped Number5 to alias \"5\"", np_map, "10\n", "Number5", "42", "5");
+    check("numpadDevice auto-routes unmapped NumberPlus to \"Dash\"", np_map, "10\n", "NumberPlus", "42", "Dash");
+    check("numpadDevice auto-routes unmapped NumberEnter to \"Enter\"", np_map, "10\n", "NumberEnter", "42", "Enter");
+    check("explicit per-key Number1 mapping overrides numpadDevice", np_map, "10\n", "Number1", "9", "Override1");
+
+    /* The device page's binding of a number key keeps its commandId, transport and plugin */
+    const char *np_ref_map = "{\"activities\":{\"10\":{\"numpadDevice\":\"42\"}},\"devices\":{\"42\":{\"Number5\":"
+                             "{\"command\":\"Five\",\"commandId\":\"c5\",\"transport\":\"ip\",\"plugin\":\"p1\"}}}}";
+    check("numpadDevice: the device page's Number5 binding", np_ref_map, "10\n", "Number5", "42", "Five");
+    int ref_ok = strstr(s_last_send, "\"commandId\":\"c5\"") && strstr(s_last_send, "\"transport\":\"ip\"") &&
+                 strstr(s_last_send, "\"plugin\":\"p1\"");
+    printf("[%s] numpadDevice: commandId, transport and plugin of the binding sent\n", ref_ok ? "+" : "-");
+    if (!ref_ok) failures++;
+
+    /* A numpadDevice that is no longer a device: the fallback's Number keys apply */
+    const char *np_gone_map = "{\"activities\":{\"-1\":{\"Number5\":" BTN("9", "Five9") "},"
+                              "\"10\":{\"numpadDevice\":\"77\"}}}";
+    check("numpadDevice of a deleted device: the fallback's Number5", np_gone_map, "10\n", "Number5", "9", "Five9");
+
+    unlink(s_devs_path);
     unlink(s_map_path);
     unlink(s_act_path);
     rmdir(s_dir);

@@ -234,7 +234,21 @@ export class HarmonyAppRemotesRf extends HarmonyAppRemotesScreen {
         const latestRemote = this.latestRemoteVersion || '1.3.0';
         const needsOta = !isNonLinux && active && s.sw_version && s.sw_version !== 'unknown' &&
           (typeof s.ota_available === 'boolean' ? s.ota_available : this.isVersionOlder(s.sw_version, latestRemote));
-        otaWrap.style.display = needsOta ? 'block' : 'none';
+        // a remote older than 2.4.0: no RF update (its installer wants elite_ui), USB once
+        const needsUsb = !isNonLinux && active && s.needs_usb === true;
+        otaWrap.style.display = (needsOta || needsUsb) ? 'block' : 'none';
+        const updBtn = document.getElementById(`rfSlot${n}UpdateBtn`);
+        if (updBtn) updBtn.style.display = needsUsb ? 'none' : '';
+        const otaNote = document.getElementById(`rfSlot${n}OtaStatus`);
+        if (otaNote && needsUsb) {
+          otaNote.textContent = t('remote_needs_usb_update');
+          otaNote.style.display = 'block';
+          otaNote.dataset.needsUsb = '1';
+        } else if (otaNote && otaNote.dataset.needsUsb) {
+          otaNote.textContent = '';
+          otaNote.style.display = 'none';
+          delete otaNote.dataset.needsUsb;
+        }
       }
   }
 
@@ -348,6 +362,13 @@ export class HarmonyAppRemotesRf extends HarmonyAppRemotesScreen {
 
       const powerDebug = typeof cfg.power_debug !== 'undefined' ? cfg.power_debug : (typeof cfg.powerDebug !== 'undefined' ? (cfg.powerDebug ? 1 : 0) : 0);
       if (document.getElementById('rfCfgPowerDebug')) document.getElementById('rfCfgPowerDebug').value = String(powerDebug ? 1 : 0);
+
+      const fontSize = ['normal', 'large', 'xlarge'].includes(cfg.fontSize) ? cfg.fontSize
+        : (cfg.font_size === 1 ? 'large' : (cfg.font_size === 2 ? 'xlarge' : 'normal'));
+      if (document.getElementById('rfCfgFontSize')) document.getElementById('rfCfgFontSize').value = fontSize;
+
+      const numpadEnabled = (cfg.numpadEnabled === false || cfg.numpad_enabled === 0) ? '0' : '1';
+      if (document.getElementById('rfCfgNumpadEnabled')) document.getElementById('rfCfgNumpadEnabled').value = numpadEnabled;
     } catch (e) {
       console.warn('Could not fetch existing remote config:', e);
       alert(t('rf_config_load_failed', 'Could not load the remote settings from the Hub (nothing was changed): ') + e.message);
@@ -381,6 +402,9 @@ export class HarmonyAppRemotesRf extends HarmonyAppRemotesScreen {
     const language = document.getElementById('rfCfgLanguage')?.value || 'en';
     const langMap = ['en', 'de', 'fr', 'nl', 'es', 'it'];
     const language_id = langMap.indexOf(language) >= 0 ? langMap.indexOf(language) : 0;
+    const fontSize = document.getElementById('rfCfgFontSize')?.value || 'normal';
+    const font_size = fontSize === 'large' ? 1 : (fontSize === 'xlarge' ? 2 : 0);
+    const numpad_enabled = document.getElementById('rfCfgNumpadEnabled')?.value === '0' ? 0 : 1;
 
     let no_screen = parseInt(document.getElementById('rfCfgNoScreen')?.value || '0', 10);
     if (no_screen === 1) {
@@ -433,7 +457,10 @@ export class HarmonyAppRemotesRf extends HarmonyAppRemotesScreen {
       no_screen: no_screen,
       noScreen: no_screen === 1,
       language: language,
-      language_id: language_id
+      language_id: language_id,
+      fontSize: fontSize,
+      font_size: font_size,
+      numpadEnabled: numpad_enabled === 1
     };
 
     const saveBtn = document.getElementById('rfConfigSaveBtn');

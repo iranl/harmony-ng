@@ -48,7 +48,7 @@ static bool activity_running(void) {
 }
 
 bool numpad_open(void) {
-    if (!activity_running()) return false;
+    if (!activity_running() || !activity_numpad_enabled()) return false;
     snprintf(s_numpad_activity, sizeof(s_numpad_activity), "%s", g_active_activity_id);
     g_current_view = VIEW_NUMPAD;
     if (g_numpad_sel < 0 || g_numpad_sel >= NUMPAD_KEYS) g_numpad_sel = 0;
@@ -81,16 +81,21 @@ void numpad_press(int n) {
 
 void render_numpad_screen(void) {
     fb_draw_text_aa(14, SETTINGS_HEADING_Y, tr(STR_NUMPAD), RGB_CYAN, &g_font_title);
+    uint64_t now = get_monotonic_ms();
     for (int n = 0; n < NUMPAD_KEYS; n++) {
         int x, y;
         cell_rect(n, &x, &y);
+        uint16_t code = k_codes[n];
+        bool confirming = (g_confirm_pending_rf_code == (int)code && now < g_confirm_pending_rf_deadline_ms);
         /* The selection shows only where the rocker drives the screen */
         bool sel = n == g_numpad_sel && (g_physical_nav_enabled || !g_touch_enabled);
-        fb_fill_rect(x, y, NUMPAD_CELL_W, NUMPAD_CELL_H, sel ? RGB_CARD_SEL : RGB_CARD);
-        fb_draw_rect(x, y, NUMPAD_CELL_W, NUMPAD_CELL_H, sel ? RGB_TEAL : g_theme.pal.outline);
-        const char *label = k_labels[n] ? k_labels[n] : tr(STR_NUMPAD_ENTER);
-        const font_aa_t *font = k_labels[n] ? &g_font_title : &g_font_main;
-        int w = fb_text_width_aa(label, font);
-        fb_draw_text_aa(x + (NUMPAD_CELL_W - w) / 2, y + (NUMPAD_CELL_H - font->height) / 2, label, RGB_WHITE, font);
+        fb_fill_rect(x, y, NUMPAD_CELL_W, NUMPAD_CELL_H, confirming ? g_theme.pal.warning_bg : (sel ? RGB_CARD_SEL : RGB_CARD));
+        fb_draw_rect(x, y, NUMPAD_CELL_W, NUMPAD_CELL_H, confirming ? RGB_YELLOW : (sel ? RGB_TEAL : g_theme.pal.outline));
+        const char *label = confirming ? tr(STR_CONFIRM_QUESTION) : (k_labels[n] ? k_labels[n] : tr(STR_NUMPAD_ENTER));
+        const font_aa_t *font = confirming ? &g_font_main : (k_labels[n] ? &g_font_title : &g_font_main);
+        char fit[24];
+        fb_fit_text_aa(fit, sizeof(fit), label, font, NUMPAD_CELL_W - 6);
+        int w = fb_text_width_aa(fit, font);
+        fb_draw_text_aa(x + (NUMPAD_CELL_W - w) / 2, y + (NUMPAD_CELL_H - font->height) / 2, fit, confirming ? RGB_YELLOW : RGB_WHITE, font);
     }
 }

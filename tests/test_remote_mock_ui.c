@@ -122,7 +122,7 @@ int main(void) {
     assert(g_selected_activity == 0);
     g_touch_enabled = false;
     header_layout(&hl);
-    assert(hl.nav_x > 34);
+    assert(hl.nav_x == -1); /* Persistent NAV indicator dropped to keep top bar compact */
     handle_navigation_key(74, 1);
     assert(g_selected_activity == 1);
     g_touch_enabled = true;
@@ -669,8 +669,8 @@ int main(void) {
         /* Back goes up one level; Settings pages have no Back rows */
         g_pairing_state = 2; /* paired: the categories go back to home, not the pairing prompt */
         g_current_view = VIEW_SETTINGS; g_settings_subview = SETTINGS_VIEW_DISPLAY;
-        assert(get_settings_sub_count() == 8);
-        /* Clean Wake is the last row: off by default, one tap turns it on, one more off */
+        assert(get_settings_sub_count() == 9);
+        /* Clean Wake is row 7: off by default, one tap turns it on, one more off */
         assert(!g_clean_wake);
         execute_settings_action(7);
         assert(g_clean_wake);
@@ -733,10 +733,10 @@ int main(void) {
 
         /* A fling carries on past several pages and stops at the last row */
         list_scroll_touch_down(120, 250, ms);
-        ms += 10; list_scroll_touch_move(120, 225, ms);
-        ms += 10; list_scroll_touch_move(120, 200, ms);
+        ms += 10; list_scroll_touch_move(120, 205, ms);
+        ms += 10; list_scroll_touch_move(120, 160, ms);
         ms += 10;
-        assert(list_scroll_touch_up(120, 200, ms));
+        assert(list_scroll_touch_up(120, 160, ms));
         SETTLE();
         assert(list_scroll_offset() == max);
 

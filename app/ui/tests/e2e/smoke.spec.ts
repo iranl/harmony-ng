@@ -1,13 +1,31 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 
 type CspViolation = { directive: string; blockedURI: string };
 
-test('shows the application name without a content security policy violation', async ({ page }) => {
+const layouts = [
+  { name: 'compact', width: 360, height: 800 },
+  { name: 'expanded', width: 1024, height: 800 },
+] as const;
+
+/**
+ * Records CSP violations and console errors from the first navigation on. `vite preview` has no
+ * Hub, so the browser's own error for the failed `/ws` handshake is expected and left out. About
+ * a second after that failure the Hub store probes `/health` (and, after two failed upgrades,
+ * `/api/auth/me`) on its own timer; `vite preview` would answer 404, which the browser logs as an
+ * error, so those routes answer like a Hub that is up.
+ */
+async function watchPageErrors(page: Page): Promise<() => Promise<void>> {
+  await page.route('**/health', (route) =>
+    route.fulfill({ json: { service: 'hub_daemon', status: 'ok' } }),
+  );
+  await page.route('**/api/auth/me', (route) => route.fulfill({ json: {} }));
   const consoleErrors: string[] = [];
   page.on('console', (message) => {
-    if (message.type() === 'error') consoleErrors.push(message.text());
+    const text = message.text();
+    if (message.type() === 'error' && !/WebSocket connection to '[^']*\/ws'/.test(text)) {
+      consoleErrors.push(text);
+    }
   });
-
   await page.addInitScript(() => {
     const violations: { directive: string; blockedURI: string }[] = [];
     Object.assign(window, { cspViolations: violations });
@@ -16,16 +34,68 @@ test('shows the application name without a content security policy violation', a
     });
   });
 
-  await page.goto('/');
-  await expect(page.getByRole('heading', { name: 'Harmony-NG' })).toBeVisible();
+  return async () => {
+    const violations = await page.evaluate(
+      () => (window as unknown as { cspViolations: CspViolation[] }).cspViolations,
+    );
+    expect(violations).toEqual([]);
+    expect(consoleErrors).toEqual([]);
+  };
+}
 
-  const violations = await page.evaluate(
-    () => (window as unknown as { cspViolations: CspViolation[] }).cspViolations,
-  );
+for (const layout of layouts) {
+  test.describe(`${layout.name} layout`, () => {
+    test.use({ viewport: { width: layout.width, height: layout.height } });
 
-  expect(violations).toEqual([]);
-  expect(consoleErrors).toEqual([]);
-});
+    test('switches tabs, opens a deep route, reloads and goes back', async ({ page }) => {
+      const expectNoPageErrors = await watchPageErrors(page);
+      await page.goto('/');
+
+      await expect(page).toHaveURL(/#\/remote$/);
+      await expect(page.getByRole('heading', { name: 'Remote' })).toBeVisible();
+
+      const navigation = page.getByRole('navigation', { name: 'Primary' });
+      if (layout.name === 'compact') {
+        await expect(page.locator('.bottom-bar')).toBeVisible();
+        await expect(page.locator('.nav-rail')).toHaveCount(0);
+      } else {
+        await expect(page.locator('.nav-rail')).toBeVisible();
+        await expect(page.locator('.bottom-bar')).toHaveCount(0);
+      }
+
+      for (const tab of ['Activities', 'Devices', 'Settings', 'Remote']) {
+        await navigation.getByRole('link', { name: tab }).click();
+        const heading = page.getByRole('heading', { name: tab });
+        await expect(heading).toBeVisible();
+        await expect(heading).toBeFocused();
+        await expect(page).toHaveTitle(`${tab} – Harmony-NG`);
+        await expect(navigation.getByRole('link', { name: tab })).toHaveAttribute(
+          'aria-current',
+          'page',
+        );
+      }
+
+      await navigation.getByRole('link', { name: 'Devices' }).click();
+      await expect(page.getByRole('heading', { name: 'Devices' })).toBeVisible();
+
+      await page.goto('/#/devices/tv-1');
+      await expect(page.getByRole('heading', { name: 'Device' })).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Back' })).toBeVisible();
+      if (layout.name === 'compact') {
+        await expect(page.locator('.bottom-bar')).toHaveCount(0);
+      }
+
+      await page.reload();
+      await expect(page.getByRole('heading', { name: 'Device' })).toBeVisible();
+
+      await page.getByRole('button', { name: 'Back' }).click();
+      await expect(page).toHaveURL(/#\/devices$/);
+      await expect(page.getByRole('heading', { name: 'Devices' })).toBeVisible();
+
+      await expectNoPageErrors();
+    });
+  });
+}
 
 for (const protocol of ['http', 'https']) {
   test(`allows a configured ${protocol} Hub origin through CSP`, async ({ page }) => {
@@ -47,3 +117,69 @@ for (const protocol of ['http', 'https']) {
     expect(health).toEqual({ service: 'hub_daemon', status: 'ok' });
   });
 }
+
+// Long tab labels (section 4: no fixed-width labels, text must survive 200%; section 13: 30%
+// longer strings) wrap instead of being cut, and the navigation item grows with them.
+for (const locale of ['de-DE', 'nl-NL', 'fr-FR', 'it-IT', 'es-ES']) {
+  for (const layout of layouts) {
+    for (const textSize of ['100%', '200%']) {
+      test.describe(`${locale} ${layout.name} navigation at ${textSize} text`, () => {
+        test.use({ locale, viewport: { width: layout.width, height: layout.height } });
+
+        test('shows every tab label in full', async ({ page }) => {
+          await page.goto('/');
+          const navigation = page.getByRole('navigation').first();
+          await expect(navigation.getByRole('link')).toHaveCount(4);
+          // A browser text size setting reaches the rem-based tokens through the root size.
+          await page.addStyleTag({ content: `html { font-size: ${textSize}; }` });
+
+          for (const link of await navigation.getByRole('link').all()) {
+            const label = link.locator('[class*="__label"]');
+            const name = (await label.textContent()) ?? '';
+            const fits = await label.evaluate((element) => {
+              const item = element.parentElement!.getBoundingClientRect();
+              const box = element.getBoundingClientRect();
+              // 2 px of slack: line heights in fractional pixels round up in scrollHeight.
+              return (
+                element.scrollWidth <= element.clientWidth + 1 &&
+                element.scrollHeight <= element.clientHeight + 2 &&
+                box.left >= item.left - 1 &&
+                box.right <= item.right + 1 &&
+                box.top >= item.top - 1 &&
+                box.bottom <= item.bottom + 1
+              );
+            });
+            expect(fits, name).toBe(true);
+          }
+
+          // The screen title (the tab's name too) wraps instead of running off the screen.
+          const title = page.getByRole('heading', { level: 1 });
+          const titleFits = await title.evaluate(
+            (element) =>
+              element.scrollWidth <= element.clientWidth + 1 &&
+              element.getBoundingClientRect().right <= window.innerWidth,
+          );
+          expect(titleFits, 'screen title').toBe(true);
+        });
+      });
+    }
+  }
+}
+
+test('redirects the old Setup sections of the previous web UI', async ({ page }) => {
+  for (const [from, to] of [
+    ['/setup/menu', '/settings'],
+    ['/setup/ir-lab', '/devices'],
+    ['/setup/users', '/settings/users'],
+  ]) {
+    await page.goto(`/#${from}`);
+    await expect(page).toHaveURL(new RegExp(`#${to}$`));
+    await expect(page.getByRole('heading', { name: 'Page not found' })).toHaveCount(0);
+  }
+});
+
+test('rewrites a legacy view address to its canonical form', async ({ page }) => {
+  await page.goto('/#activities');
+  await expect(page).toHaveURL(/#\/activities$/);
+  await expect(page.getByRole('heading', { name: 'Activities' })).toBeVisible();
+});
