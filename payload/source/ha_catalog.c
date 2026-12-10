@@ -410,7 +410,49 @@ int ha_unexport_all(cJSON *devices_root, const cJSON *refs, ha_ids_t *ids, int *
 /* ------------------------------------------------------------------------------------------ */
 /* The catalog's format */
 
-#define FAIL(...) do { snprintf(err, err_len, __VA_ARGS__); return 400; } while (0)
+#define FAIL(...) do { if (err && err_len) snprintf(err, err_len, __VA_ARGS__); return 400; } while (0)
+
+/* Catalog command metadata rules (12.2): shared between ha_catalog_check() (require_all=1) and
+ * import_take() (require_all=0, where present fields must still obey 12.2) */
+static int check_cmd_fields(const char *who, const cJSON *c, int require_all, char *err, size_t err_len) {
+    const cJSON *lbl = cJSON_GetObjectItemCaseSensitive(c, "label");
+    if ((require_all || lbl) && !text_ok(lbl, HA_TEXT_MAX))
+        FAIL("%s: label: 1 to %d bytes without <, > or control characters", who, HA_TEXT_MAX);
+    const cJSON *kind_j = cJSON_GetObjectItemCaseSensitive(c, "kind");
+    const char *kind = NULL;
+    if (require_all || kind_j) {
+        if (!cJSON_IsString(kind_j) || !in_set(kind_j->valuestring, k_kinds))
+            FAIL("%s: kind: button, switch, slider or select", who);
+        kind = kind_j->valuestring;
+    }
+    const cJSON *opts = cJSON_GetObjectItemCaseSensitive(c, "options");
+    if (kind && strcmp(kind, "select") == 0) {
+        int no = cJSON_IsArray(opts) ? cJSON_GetArraySize(opts) : -1;
+        if (no < 1 || no > HA_MAX_OPTIONS) FAIL("%s: options: 1 to %d distinct strings", who, HA_MAX_OPTIONS);
+        const cJSON *a;
+        int ai = 0;
+        cJSON_ArrayForEach(a, opts) {
+            if (!text_ok(a, HA_OPTION_MAX))
+                FAIL("%s: options: 1 to %d bytes without <, > or control characters", who, HA_OPTION_MAX);
+            const cJSON *b;
+            int bi = 0;
+            cJSON_ArrayForEach(b, opts) {
+                if (bi++ >= ai) break;
+                if (strcmp(a->valuestring, b->valuestring) == 0) FAIL("%s: options: \"%s\" twice", who, a->valuestring);
+            }
+            ai++;
+        }
+    } else if (opts && !cJSON_IsNull(opts)) {
+        FAIL("%s: options: only for kind select", who);
+    }
+    const cJSON *cls = cJSON_GetObjectItemCaseSensitive(c, "class");
+    if (cls && !(cJSON_IsString(cls) && in_set(cls->valuestring, k_classes)))
+        FAIL("%s: class: one of power_on, power_off, power_toggle, input, wake, toggle, step, action", who);
+    const cJSON *sf = cJSON_GetObjectItemCaseSensitive(c, "stateField");
+    if (sf && !(cJSON_IsString(sf) && in_set(sf->valuestring, k_state_fields)))
+        FAIL("%s: stateField: one of power, muted, level, volume, input", who);
+    return 0;
+}
 
 static int check_commands(const char *dkey, const cJSON *cmds, char *err, size_t err_len) {
     int n = cJSON_IsArray(cmds) ? cJSON_GetArraySize(cmds) : -1;
@@ -432,36 +474,10 @@ static int check_commands(const char *dkey, const cJSON *cmds, char *err, size_t
         i++;
         if (!text_ok(cJSON_GetObjectItemCaseSensitive(c, "name"), HA_TEXT_MAX))
             FAIL("%s/%s: name: 1 to %d bytes without <, > or control characters", dkey, ck, HA_TEXT_MAX);
-        if (!text_ok(cJSON_GetObjectItemCaseSensitive(c, "label"), HA_TEXT_MAX))
-            FAIL("%s/%s: label: 1 to %d bytes without <, > or control characters", dkey, ck, HA_TEXT_MAX);
-        const char *kind = str_of(c, "kind");
-        if (!in_set(kind, k_kinds)) FAIL("%s/%s: kind: button, switch, slider or select", dkey, ck);
-        const cJSON *opts = cJSON_GetObjectItemCaseSensitive(c, "options");
-        if (strcmp(kind, "select") == 0) {
-            int no = cJSON_IsArray(opts) ? cJSON_GetArraySize(opts) : -1;
-            if (no < 1 || no > HA_MAX_OPTIONS) FAIL("%s/%s: options: 1 to %d distinct strings", dkey, ck, HA_MAX_OPTIONS);
-            const cJSON *a;
-            int ai = 0;
-            cJSON_ArrayForEach(a, opts) {
-                if (!text_ok(a, HA_OPTION_MAX))
-                    FAIL("%s/%s: options: 1 to %d bytes without <, > or control characters", dkey, ck, HA_OPTION_MAX);
-                const cJSON *b;
-                int bi = 0;
-                cJSON_ArrayForEach(b, opts) {
-                    if (bi++ >= ai) break;
-                    if (strcmp(a->valuestring, b->valuestring) == 0) FAIL("%s/%s: options: \"%s\" twice", dkey, ck, a->valuestring);
-                }
-                ai++;
-            }
-        } else if (opts && !cJSON_IsNull(opts)) {
-            FAIL("%s/%s: options: only for kind select", dkey, ck);
-        }
-        const cJSON *cls = cJSON_GetObjectItemCaseSensitive(c, "class");
-        if (cls && !(cJSON_IsString(cls) && in_set(cls->valuestring, k_classes)))
-            FAIL("%s/%s: class: one of power_on, power_off, power_toggle, input, wake, toggle, step, action", dkey, ck);
-        const cJSON *sf = cJSON_GetObjectItemCaseSensitive(c, "stateField");
-        if (sf && !(cJSON_IsString(sf) && in_set(sf->valuestring, k_state_fields)))
-            FAIL("%s/%s: stateField: one of power, muted, level, volume, input", dkey, ck);
+        char who[160];
+        snprintf(who, sizeof(who), "%s/%s", dkey, ck);
+        int rc = check_cmd_fields(who, c, 1, err, err_len);
+        if (rc) return rc;
     }
     return 0;
 }
@@ -1064,18 +1080,58 @@ static int import_take(cJSON *devs, cJSON *ha_in, long *taken_max, char *err, si
     cJSON_ArrayForEach(h, ha_in) {
         char id[32];
         ha_id_text(h, id, sizeof(id));
-        const cJSON *name_j = cJSON_GetObjectItemCaseSensitive(h, "name");
-        const char *name = str_of(h, "name");
+        const cJSON *hkey_j = cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(h, "ha"), "key");
         const char *key = ha_key_of(h);
-        if (!id[0] || !name || !name[0]) {
-            if (err && err_len) snprintf(err, err_len, "Home Assistant device %s of the file has no id or no name", key);
+        if (!id[0]) {
+            if (err && err_len) snprintf(err, err_len, "Home Assistant device %s of the file has no id", key);
             return 400;
         }
+        if (!key_ok(hkey_j, HA_KEY_MAX)) {
+            if (err && err_len)
+                snprintf(err, err_len,
+                         "Home Assistant device %s of the file: key: 1 to %d of letters, digits, '.', '_', '-', ':'",
+                         id, HA_KEY_MAX);
+            return 400;
+        }
+        const cJSON *name_j = cJSON_GetObjectItemCaseSensitive(h, "name");
         if (!text_ok(name_j, HA_TEXT_MAX)) {
             if (err && err_len)
                 snprintf(err, err_len,
                          "Home Assistant device %s of the file: name: 1 to %d bytes without <, > or control characters",
                          id, HA_TEXT_MAX);
+            return 400;
+        }
+        const char *name = name_j->valuestring;
+        /* device catalog fields (12.2 / 12.3): present fields must obey the catalog's own rules */
+        const cJSON *src_j = cJSON_GetObjectItemCaseSensitive(h, "source");
+        if (src_j && !(cJSON_IsString(src_j) && strcmp(src_j->valuestring, "ha") == 0)) {
+            if (err && err_len)
+                snprintf(err, err_len, "Home Assistant device %s (\"%s\") of the file: source must be \"ha\"", id, name);
+            return 400;
+        }
+        const cJSON *grp_j = cJSON_GetObjectItemCaseSensitive(h, "group");
+        if (grp_j && !key_ok(grp_j, HA_GROUP_MAX)) {
+            if (err && err_len)
+                snprintf(err, err_len,
+                         "Home Assistant device %s (\"%s\") of the file: group: "
+                         "1 to %d of letters, digits, '.', '_', '-', ':'",
+                         id, name, HA_GROUP_MAX);
+            return 400;
+        }
+        const cJSON *area_j = cJSON_GetObjectItemCaseSensitive(h, "area");
+        if (area_j && !cJSON_IsNull(area_j) && !text_ok(area_j, HA_TEXT_MAX)) {
+            if (err && err_len)
+                snprintf(err, err_len,
+                         "Home Assistant device %s (\"%s\") of the file: area: "
+                         "null or 1 to %d bytes without <, > or control characters",
+                         id, name, HA_TEXT_MAX);
+            return 400;
+        }
+        const cJSON *ss_j = cJSON_GetObjectItemCaseSensitive(h, "stateSource");
+        if (ss_j && !(cJSON_IsString(ss_j) && strcmp(ss_j->valuestring, "ha") == 0)) {
+            if (err && err_len)
+                snprintf(err, err_len, "Home Assistant device %s (\"%s\") of the file: stateSource must be \"ha\"",
+                         id, name);
             return 400;
         }
         /* against the file's other devices, and the earlier ones of these */
@@ -1106,13 +1162,22 @@ static int import_take(cJSON *devs, cJSON *ha_in, long *taken_max, char *err, si
                 return 400;
             }
         }
-        /* its commands' keys and names, as 12.2 holds a catalog's: a repeated key makes
-         * merged_device() drop one, equal names without case block later catalogs, and
-         * sanitize_ha_device() leaves HA names untouched */
+        /* its commands' keys, names and catalog fields (12.2): a repeated key makes merged_device()
+         * drop one, equal names without case block later catalogs, and sanitize_ha_device() leaves
+         * HA fields untouched */
         const cJSON *c1;
         cJSON_ArrayForEach(c1, cJSON_GetObjectItemCaseSensitive(h, "commands")) {
             const char *k1 = ha_key_of(c1);
             if (!k1) continue;
+            const cJSON *ck1_j = cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(c1, "ha"), "key");
+            if (!key_ok(ck1_j, HA_KEY_MAX)) {
+                if (err && err_len)
+                    snprintf(err, err_len,
+                             "Home Assistant device %s (\"%s\") of the file: command key: "
+                             "1 to %d of letters, digits, '.', '_', '-', ':'",
+                             id, name, HA_KEY_MAX);
+                return 400;
+            }
             const cJSON *n1_j = cJSON_GetObjectItemCaseSensitive(c1, "name");
             if (!text_ok(n1_j, HA_TEXT_MAX)) {
                 if (err && err_len)
@@ -1123,6 +1188,15 @@ static int import_take(cJSON *devs, cJSON *ha_in, long *taken_max, char *err, si
                 return 400;
             }
             const char *n1 = n1_j->valuestring;
+            char who[256];
+            snprintf(who, sizeof(who), "Home Assistant device %s (\"%s\") of the file, command \"%s\"", id, name, k1);
+            const cJSON *tr_j = cJSON_GetObjectItemCaseSensitive(c1, "transport");
+            if (tr_j && !(cJSON_IsString(tr_j) && strcmp(tr_j->valuestring, "ha") == 0)) {
+                if (err && err_len) snprintf(err, err_len, "%s: transport must be \"ha\"", who);
+                return 400;
+            }
+            int frc = check_cmd_fields(who, c1, 0, err, err_len);
+            if (frc) return frc;
             const cJSON *c2;
             cJSON_ArrayForEach(c2, cJSON_GetObjectItemCaseSensitive(h, "commands")) {
                 if (c2 == c1) break;
@@ -1153,15 +1227,32 @@ static int import_take(cJSON *devs, cJSON *ha_in, long *taken_max, char *err, si
     /* stored after every other device, out of the export until a catalog lists them */
     while (cJSON_GetArraySize(ha_in) > 0) {
         cJSON *x = cJSON_DetachItemFromArray(ha_in, 0);
-        set_exported(x, 0);
+        set_str(x, "type", HA_DEVICE_TYPE);
+        set_str(x, "source", "ha");
+        {
+            cJSON *ha = cJSON_CreateObject();
+            cJSON_AddStringToObject(ha, "key", ha_key_of(x));
+            cJSON_AddFalseToObject(ha, "exported");
+            set_item(x, "ha", ha);
+        }
         /* a command without ha.key is dropped: no catalog could find it, and it would stay
          * counted as exported for as long as the device lives */
         cJSON *cmds = cJSON_GetObjectItemCaseSensitive(x, "commands");
         cJSON *c = cJSON_IsArray(cmds) ? cmds->child : NULL;
         while (c) {
             cJSON *cn = c->next;
-            if (ha_key_of(c)) set_exported(c, 0);
-            else cJSON_Delete(cJSON_DetachItemViaPointer(cmds, c));
+            const char *ck = ha_key_of(c);
+            if (ck) {
+                set_str(c, "transport", "ha");
+                if (cJSON_IsNull(cJSON_GetObjectItemCaseSensitive(c, "options")))
+                    cJSON_DeleteItemFromObjectCaseSensitive(c, "options");
+                cJSON *cha = cJSON_CreateObject();
+                cJSON_AddStringToObject(cha, "key", ck);
+                cJSON_AddFalseToObject(cha, "exported");
+                set_item(c, "ha", cha);
+            } else {
+                cJSON_Delete(cJSON_DetachItemViaPointer(cmds, c));
+            }
             c = cn;
         }
         cJSON_AddItemToArray(devs, x);

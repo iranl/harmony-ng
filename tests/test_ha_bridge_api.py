@@ -341,6 +341,32 @@ def import_odd_ids():
               "%s %s" % (st, r))
         check(devices_file(hub) == before and state_file(hub).get("haImportPending") is None,
               "... and nothing changes (invalid command name)", str(state_file(hub)))
+        # fifth review of #423: sanitize_ha_device() keeps missing/non-string names for import_take()
+        # to refuse, and invalid catalog fields on taken devices/commands are refused with 400
+        for label, bad_dev in (
+            ("taken device without name",
+             {"id": "21", "type": "HomeAssistant", "ha": {"key": "ka"}, "commands": []}),
+            ("taken keyed command without name",
+             {"id": "21", "name": "Twice", "type": "HomeAssistant", "ha": {"key": "ka"},
+              "commands": [{"id": "c_1", "ha": {"key": "on"}}]}),
+            ("taken keyed command with numeric name",
+             {"id": "21", "name": "Twice", "type": "HomeAssistant", "ha": {"key": "ka"},
+              "commands": [{"id": "c_1", "name": 5, "ha": {"key": "on"}}]}),
+            ("taken device with markup in area",
+             {"id": "21", "name": "Twice", "type": "HomeAssistant", "area": "<b>Living</b>",
+              "ha": {"key": "ka"}, "commands": []}),
+            ("taken command with invalid kind",
+             {"id": "21", "name": "Twice", "type": "HomeAssistant", "ha": {"key": "ka"},
+              "commands": [{"id": "c_1", "name": "On", "kind": "zzz", "ha": {"key": "on"}}]}),
+            ("taken command with non-ha transport",
+             {"id": "21", "name": "Twice", "type": "HomeAssistant", "ha": {"key": "ka"},
+              "commands": [{"id": "c_1", "name": "On", "transport": "ir", "ha": {"key": "on"}}]}),
+        ):
+            st, r = call("POST", "/import", {"target": "devices", "payload": {"devices": others + [bad_dev]}}, session)
+            err = (r or {}).get("error", "") if isinstance(r, dict) else ""
+            check(st == 400 and "21" in err and devices_file(hub) == before
+                  and state_file(hub).get("haImportPending") is None,
+                  "import: %s is refused and nothing changes" % label, "%s %s" % (st, r))
         odd = [{"id": "ha_a", "name": "Odd A", "type": "HomeAssistant", "ha": {"key": "odd_a"},
                 "commands": [{"id": "c_1", "name": "On", "ha": {"key": "on"}}, {"id": "c_2", "name": "Loose"}]},
                {"id": "ha_b", "name": "Odd B", "type": "HomeAssistant", "ha": {"key": "odd_b"}, "commands": []}]

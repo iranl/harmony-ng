@@ -383,8 +383,8 @@ static cJSON *sanitize_ha_device(const cJSON *src, const char *id, int *changed)
     cJSON *d = cJSON_CreateObject();
     cJSON_AddStringToObject(d, "id", id);
     ha_keep(src, d, dev_keys);
-    if (!cJSON_IsString(cJSON_GetObjectItemCaseSensitive(d, "name")))
-        cJSON_AddStringToObject(d, "name", id);
+    /* leave a missing or non-string name as sent, so import_take() refuses it (12.3) instead
+     * of turning it into the device's id */
     cJSON *jpod = cJSON_GetObjectItemCaseSensitive(d, "powerOnDelay");
     if (jpod) {
         int pod = cJSON_IsNumber(jpod) ? json_number_int(jpod, -1, POWER_ON_DELAY_MAX_MS, 0)
@@ -401,7 +401,16 @@ static cJSON *sanitize_ha_device(const cJSON *src, const char *id, int *changed)
     cJSON *ccmds = cJSON_AddArrayToObject(d, "commands");
     const cJSON *c = NULL;
     cJSON_ArrayForEach(c, cJSON_GetObjectItemCaseSensitive(src, "commands")) {
-        if (!cJSON_IsObject(c) || !cJSON_IsString(cJSON_GetObjectItemCaseSensitive(c, "name"))) {
+        if (!cJSON_IsObject(c)) {
+            *changed = 1;
+            continue;
+        }
+        /* keep a keyed command whose name is missing or not a string so import_take() refuses it
+         * with 400 (12.3), instead of silently dropping it before ha_import_merge() runs */
+        const cJSON *cha = cJSON_GetObjectItemCaseSensitive(c, "ha");
+        const cJSON *ckey = cJSON_GetObjectItemCaseSensitive(cha, "key");
+        int has_ha_key = cJSON_IsString(ckey) && ckey->valuestring != NULL;
+        if (!cJSON_IsString(cJSON_GetObjectItemCaseSensitive(c, "name")) && !has_ha_key) {
             *changed = 1;
             continue;
         }
