@@ -38,6 +38,7 @@
 #include <sys/socket.h>
 
 #define DS_MAX MAX_IR_DEVICES          /* entries: devices whose source is not assumed */
+#define DS_ID_LEN 64                   /* a device id: up to 63 bytes, as the sanitizer keeps it */
 #define DS_PROBE_INTERVAL_MS 10000     /* a probe round every 10 s (13.3) */
 #define DS_PROBE_TIMEOUT_MS 2000       /* connection, request and status line together */
 #define DS_RESOLVE_MS 300000           /* a probe host name is looked up at most every 5 min */
@@ -70,7 +71,7 @@ typedef struct {
 } ds_fields_t;
 
 typedef struct {
-    char id[32];
+    char id[DS_ID_LEN];
     int source;               /* STATE_SRC_* (never assumed in the table) */
     unsigned gen;             /* new for each setup of this entry: stale probe results are dropped */
     int available;
@@ -110,7 +111,7 @@ static ds_entry_t g_ent[DS_MAX];
 static int g_n;
 static unsigned g_gen;
 #define DS_REMOVED_MAX (2 * DS_MAX)
-static char g_removed[DS_REMOVED_MAX][32]; /* left the list since the last event */
+static char g_removed[DS_REMOVED_MAX][DS_ID_LEN]; /* left the list since the last event */
 static int g_n_removed;
 static int g_config_changed = 1;           /* __atomic: the next tick rebuilds the table */
 /* Changes of devices.json counted, and the count the table was last built from. Two threads may
@@ -128,7 +129,7 @@ static long long g_report_stale_ms = DS_REPORT_STALE_MS;
  * is new, not the same line at every save. Grows with the device list: a fixed size would forget
  * the devices past it and log them again at every rebuild. */
 typedef struct {
-    char id[32];
+    char id[DS_ID_LEN];
     char why[160];
 } ds_fallback_t;
 static ds_fallback_t *g_fallback;
@@ -222,8 +223,8 @@ static void device_id(const cJSON *dev, char *out, size_t cap) {
 }
 
 /* Logs a device that runs as assumed, once per reason; forget: the devices not in this rebuild */
-static void note_fallback(const char *id, const char *why, char seen[][32], int *n_seen, int cap_seen) {
-    if (*n_seen < cap_seen) snprintf(seen[(*n_seen)++], 32, "%s", id);
+static void note_fallback(const char *id, const char *why, char seen[][DS_ID_LEN], int *n_seen, int cap_seen) {
+    if (*n_seen < cap_seen) snprintf(seen[(*n_seen)++], DS_ID_LEN, "%s", id);
     for (int i = 0; i < g_n_fallback; i++) {
         if (strcmp(g_fallback[i].id, id) == 0) {
             if (strncmp(g_fallback[i].why, why, sizeof(g_fallback[i].why) - 1) == 0) return;
@@ -261,9 +262,9 @@ static void ds_reload_locked(const cJSON *root, long long now) {
     /* every id met in this pass, assumed devices included: the sender takes the first device of
      * an id, so a later device with the same id gets no entry even when the first one has none */
     int n_list = cJSON_IsArray(list) ? cJSON_GetArraySize(list) : 0;
-    char (*ids)[32] = n_list > 0 ? calloc((size_t)n_list, sizeof(*ids)) : NULL;
+    char (*ids)[DS_ID_LEN] = n_list > 0 ? calloc((size_t)n_list, sizeof(*ids)) : NULL;
     /* the devices that run as assumed in this pass, as many as the list can hold */
-    char (*seen)[32] = n_list > 0 ? calloc((size_t)n_list, sizeof(*seen)) : NULL;
+    char (*seen)[DS_ID_LEN] = n_list > 0 ? calloc((size_t)n_list, sizeof(*seen)) : NULL;
     if (n_list > 0 && (!ids || !seen)) {
         free(ids);
         free(seen);
@@ -272,7 +273,7 @@ static void ds_reload_locked(const cJSON *root, long long now) {
     }
     int n_ids = 0;
     cJSON_ArrayForEach(dev, list) {
-        char id[32];
+        char id[DS_ID_LEN];
         device_id(dev, id, sizeof(id));
         if (!id[0]) continue;
         int dup = 0;
@@ -327,7 +328,7 @@ static void ds_reload_locked(const cJSON *root, long long now) {
     for (int i = 0; i < g_n; i++) {
         int kept = 0;
         for (int j = 0; j < n && !kept; j++) kept = strcmp(next[j].id, g_ent[i].id) == 0;
-        if (!kept && g_n_removed < DS_REMOVED_MAX) snprintf(g_removed[g_n_removed++], 32, "%.31s", g_ent[i].id);
+        if (!kept && g_n_removed < DS_REMOVED_MAX) snprintf(g_removed[g_n_removed++], DS_ID_LEN, "%.63s", g_ent[i].id);
     }
     memcpy(g_ent, next, sizeof(ds_entry_t) * DS_MAX);
     g_n = n;
@@ -454,7 +455,7 @@ static void ds_report_expire_locked(long long now) {
 
 /* One entry of a report as read: the device and its values, or the reason it is rejected */
 typedef struct {
-    char device[64];
+    char device[DS_ID_LEN];
     const char *error;        /* a value out of range or a device that does not exist; NULL: none */
     int available, power;
     ds_fields_t f;
@@ -969,7 +970,7 @@ static int ds_report(const cJSON *obj, int sender, long long now, cJSON **answer
         int found = 0;
         const cJSON *dev = NULL;
         cJSON_ArrayForEach(dev, list) {
-            char id[32];
+            char id[DS_ID_LEN];
             device_id(dev, id, sizeof(id));
             if (strcmp(id, r->ent[k].device) == 0) {
                 found = 1;
@@ -1010,10 +1011,10 @@ int device_state_check_save(const cJSON *dev, const cJSON *devs, char *err, size
     if (src == STATE_SRC_ASSUMED) return 0;
     /* counted as the loader counts (13.1): the first device of each id only, a probe past the
      * 32nd runs as assumed and takes no place in the table; this device is counted last */
-    char id[32];
+    char id[DS_ID_LEN];
     device_id(dev, id, sizeof(id));
     int n_list = cJSON_IsArray(devs) ? cJSON_GetArraySize(devs) : 0;
-    char (*ids)[32] = n_list > 0 ? calloc((size_t)n_list, sizeof(*ids)) : NULL;
+    char (*ids)[DS_ID_LEN] = n_list > 0 ? calloc((size_t)n_list, sizeof(*ids)) : NULL;
     if (n_list > 0 && !ids) {
         snprintf(err, err_sz, "out of memory");
         return -1;
@@ -1021,7 +1022,7 @@ int device_state_check_save(const cJSON *dev, const cJSON *devs, char *err, size
     int n_ids = 0, probes = 0, sources = 0;
     const cJSON *d = NULL;
     cJSON_ArrayForEach(d, devs) {
-        char other[32];
+        char other[DS_ID_LEN];
         device_id(d, other, sizeof(other));
         if (!other[0]) continue;
         int dup = 0;

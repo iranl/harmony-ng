@@ -852,6 +852,29 @@ static void test_report_stale_before_tick(void) {
           "95 s later, no tick in between: a lower session is accepted, the old one is forgotten (%d %s)", c, s_ans);
 }
 
+static void test_report_long_ids(void) {
+    printf("[-] 13.4 device ids up to 63 bytes, compared whole\n");
+    reset_reporter();
+    char a[64], b[64], pre[32], cfg[512], st[512];
+    memset(a, 'd', 63);
+    a[63] = '\0'; /* the longest id the sanitizer keeps */
+    snprintf(b, sizeof(b), "%s", a);
+    b[40] = '\0'; /* shares its first 31 bytes with a */
+    snprintf(pre, sizeof(pre), "%.31s", a);         /* the 31-byte prefix of both */
+    snprintf(cfg, sizeof(cfg), "{\"devices\": [{\"id\": \"%s\", \"stateSource\": \"ha\"},"
+             " {\"id\": \"%s\", \"stateSource\": \"ha\"}]}", a, b);
+    load(cfg, 7000000);
+    CHECK(g_n == 2 && ent(a) && ent(b), "two ids alike in their first 31 bytes get two entries");
+    snprintf(st, sizeof(st), "[{\"device\": \"%s\", \"available\": true, \"power\": \"on\"},"
+             " {\"device\": \"%s\", \"available\": true, \"power\": \"off\"}]", a, b);
+    int c = rep(1, 1, st, 7000000);
+    CHECK(c == 200 && strstr(s_ans, "\"accepted\":2,\"rejected\":[]"), "both take their report (%d %s)", c, s_ans);
+    CHECK(ent(a) && ent(a)->power == DS_P_ON && ent(b) && ent(b)->power == DS_P_OFF, "each its own state");
+    snprintf(st, sizeof(st), "[{\"device\": \"%s\", \"available\": true, \"power\": \"on\"}]", pre);
+    c = rep(1, 2, st, 7001000);
+    CHECK(c == 200 && strstr(s_ans, "device does not exist"), "the 31-byte prefix is not a device (%s)", s_ans);
+}
+
 static void test_report_reload_race(void) {
     printf("[-] 13.1 a report rebuilding the table never undoes a newer rebuild of the main loop\n");
     reset_reporter();
@@ -1004,6 +1027,7 @@ int main(void) {
     test_report_rejections();
     test_report_reload_race();
     test_report_stale_before_tick();
+    test_report_long_ids();
     cJSON_Delete(s_root);
     if (s_fail) return 1;
     printf("[+] test_device_state: table, bt_link, probe, events, save checks and reports\n");
