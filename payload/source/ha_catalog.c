@@ -288,8 +288,9 @@ void ha_refs_add_devices(cJSON *refs, const cJSON *devices_root) {
                 const char *cmd = str_of(st, "command");
                 char sid[32];
                 id_of_value(cJSON_GetObjectItemCaseSensitive(st, "deviceId"), sid, sizeof(sid));
-                if (!sid[0]) {
-                    /* a power sequence step without deviceId targets its own device (parse_steps) */
+                if (!sid[0] || strcmp(sid, "0") == 0) {
+                    /* a power sequence step without deviceId (stored as "0" by sanitize_activity_steps)
+                     * targets its own device (parse_steps); delays have no command */
                     if (!cmd || !cmd[0]) continue;
                     snprintf(sid, sizeof(sid), "%s", own);
                 }
@@ -573,8 +574,7 @@ static const char *effective_name(const cJSON *stored_dev, const cJSON *cmd) {
 /* The command of the merged device for catalog command c (sc: the stored one or NULL) */
 static cJSON *merged_command(const cJSON *c, const cJSON *sc) {
     cJSON *m = sc ? cJSON_Duplicate(sc, 1) : cJSON_CreateObject();
-    if (!sc || !cJSON_IsString(cJSON_GetObjectItemCaseSensitive(sc, "name")))
-        set_str(m, "name", str_of(c, "name"));
+    if (!sc) cJSON_AddStringToObject(m, "name", str_of(c, "name"));
     set_str(m, "label", str_of(c, "label"));
     set_str(m, "transport", "ha");
     set_str(m, "kind", str_of(c, "kind"));
@@ -925,13 +925,14 @@ static int check_power_sequences(const char *who, const char *own_id, const cJSO
             if (!cJSON_IsObject(st)) FAIL("%s%s: each step must be an object", who, seqs[s]);
             const cJSON *sd = cJSON_GetObjectItemCaseSensitive(st, "deviceId");
             const char *cn = str_of(st, "command");
-            if (!sd && (!cn || !cn[0])) continue; /* a delay */
-            if (sd) {
-                char sid[32];
-                id_of_value(sd, sid, sizeof(sid));
-                if (strcmp(sid, own_id) != 0)
-                    FAIL("%s%s: a Home Assistant device's sequence names its own commands only", who, seqs[s]);
-            }
+            char sid[32];
+            id_of_value(sd, sid, sizeof(sid));
+            /* sanitize_activity_steps() and the web UI write "0" for delays and for steps without
+             * a deviceId; parse_steps() treats missing, empty and "0" as the device itself */
+            int self_id = !sid[0] || strcmp(sid, "0") == 0;
+            if (self_id && (!cn || !cn[0])) continue; /* a delay */
+            if (!self_id && strcmp(sid, own_id) != 0)
+                FAIL("%s%s: a Home Assistant device's sequence names its own commands only", who, seqs[s]);
             int found = 0;
             const cJSON *c;
             cJSON_ArrayForEach(c, cmds) {

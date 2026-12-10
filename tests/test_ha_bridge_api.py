@@ -449,6 +449,73 @@ def loader_repairs_nameless_ha():
         b.close()
 
 
+def power_seq_roundtrip_and_rf_copy():
+    """Seventh review of #423:
+    1) A Hub's own backup of an HA device whose powerOnSequence has a delay and a step without
+       deviceId (both stored with deviceId "0") saves, re-saves, and restores on a fresh Hub.
+    2) A command referenced by that stored "deviceId": "0" power sequence stays with exported false
+       when a catalog stops listing it.
+    3) /api/rf-mapping-copy early refusals (400) and success (200) leave the config store lock free."""
+    print("[-] Home Assistant bridge: power sequence deviceId \"0\" round trip, keep rule, rf-mapping-copy lock")
+    exported_devs = None
+    with HubHarness(port=PORT, host=HOST, extra_config_files={"users.json": USERS}) as hub:
+        session = login("admin", "secret123")
+        admin_tok = make_pat(session, "ha-bridge", "admin")
+        b = Bridge(admin_tok)
+        r = b.catalog(catalog([LIGHTS]))
+        lid = next((d["deviceId"] for d in (r.get("devices") or []) if d.get("key") == LIGHTS["key"]), None) if isinstance(r, dict) else None
+        check(isinstance(r, dict) and r.get("ok") is True and lid, "roundtrip: catalog applied", str(r)[:200])
+        # save a powerOnSequence with a delay (Web UI form: deviceId "0") and an own command without deviceId
+        seq = [{"type": "Delay", "command": "", "deviceId": "0", "delay": 500},
+               {"type": "Command", "command": "PowerOn"}]
+        st, r = call("POST", "/api/device-save", {"deviceId": lid, "powerOnSequence": seq}, session)
+        check(st == 200, "roundtrip: device-save with delay (deviceId \"0\") and own command accepted", "%s %s" % (st, r))
+        stored_dev = next((d for d in devices_file(hub) if d.get("id") == lid), {})
+        stored_seq = stored_dev.get("powerOnSequence") or []
+        check(len(stored_seq) == 2 and stored_seq[0].get("deviceId") == "0" and stored_seq[1].get("deviceId") == "0",
+              "roundtrip: sanitizer stored both steps with deviceId \"0\"", str(stored_seq))
+        # re-sending the exact stored sequence to device-save must also succeed
+        st, r = call("POST", "/api/device-save", {"deviceId": lid, "powerOnSequence": stored_seq}, session)
+        check(st == 200, "roundtrip: re-saving the stored deviceId \"0\" sequence succeeds", "%s %s" % (st, r))
+        exported_devs = devices_file(hub)
+        # catalog that stops listing PowerOn: must keep PowerOn (exported: false) via "deviceId": "0"
+        time.sleep(5.2)
+        lights_no_on = entry(LIGHTS["key"], LIGHTS["name"],
+                             [c for c in LIGHTS["commands"] if c["key"] != "on"],
+                             area=LIGHTS["area"], state=LIGHTS["state"])
+        r = b.catalog(catalog([lights_no_on]))
+        kept = next((c for d in ha_devices(hub) if d.get("id") == lid
+                     for c in d.get("commands", []) if (c.get("ha") or {}).get("key") == "on"), None)
+        check(isinstance(r, dict) and r.get("ok") is True and kept is not None
+              and (kept.get("ha") or {}).get("exported") is False,
+              "keep rule: command named by powerOnSequence with deviceId \"0\" stays unexported", str(kept))
+        # rf-mapping-copy early refusals (after #421 merge) must not hold the config store write lock
+        for label, body in (
+            ("nothing selected", {"from": 1, "to": 2, "copyMappings": False, "copySettings": False}),
+            ("screenless target settings only", {"from": 1, "to": 2, "copyMappings": False, "copySettings": True, "targetHasScreen": False}),
+            ("empty source settings", {"from": 5, "to": 6, "copyMappings": False, "copySettings": True, "targetHasScreen": True}),
+        ):
+            st, r = call("POST", "/api/rf-mapping-copy", body, session)
+            check(st == 400, "rf-mapping-copy refused early (%s): 400" % label, "%s %s" % (st, r))
+        st, r = call("POST", "/api/device-save", {"name": "AfterCopyRefusal", "type": "IR"}, session)
+        check(st == 200, "device-save succeeds right after early rf-mapping-copy refusals", "%s %s" % (st, r))
+        st, r = call("POST", "/api/rf-mapping-copy",
+                     {"from": 1, "to": 2, "copyMappings": True, "copySettings": False, "targetHasScreen": True}, session)
+        check(st == 200 and (r or {}).get("ok") is True, "rf-mapping-copy mappings succeeds", "%s %s" % (st, r))
+        st, r = call("POST", "/api/device-save", {"name": "AfterCopyOk", "type": "IR"}, session)
+        check(st == 200, "device-save succeeds right after rf-mapping-copy", "%s %s" % (st, r))
+        b.close()
+
+    # restore Hub 1's devices.json (with stored deviceId "0" powerOnSequence) onto a fresh Hub
+    with HubHarness(port=PORT, host=HOST, extra_config_files={"users.json": USERS}) as hub:
+        session = login("admin", "secret123")
+        st, r = call("POST", "/import", {"target": "devices", "payload": {"devices": exported_devs}}, session)
+        taken = ha_devices(hub)
+        check(st == 200 and len(taken) == 1 and len(taken[0].get("powerOnSequence") or []) == 2,
+              "roundtrip: Hub backup with deviceId \"0\" powerOnSequence imports on a fresh Hub",
+              "%s %s %s" % (st, r, str(taken)[:240]))
+
+
 def main():
     print("[-] Home Assistant bridge: catalog, refusals, rules for the other writers, forget")
     with HubHarness(port=PORT, host=HOST, extra_config_files={"users.json": USERS}) as hub:
@@ -869,6 +936,7 @@ def main():
     downgrade_and_restore(backup_ha)
     import_odd_ids()
     loader_repairs_nameless_ha()
+    power_seq_roundtrip_and_rf_copy()
 
     if failed:
         print("[-] Home Assistant bridge: %d check(s) failed" % failed)

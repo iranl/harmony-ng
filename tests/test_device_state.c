@@ -581,9 +581,13 @@ static void test_save_checks(void) {
     CHECK(device_state_check_save(cJSON_GetArrayItem(devs, 32), devs, err, sizeof(err)) == 0,
           "31 probes, a later device with one of their ids, a new one: the loader runs 32, the save is fine (%s)", err);
     cJSON_Delete(devs);
-    /* the table holds 32 devices of any source: 20 bt_link and 12 probe, then a 33rd (review) */
+    /* the table holds DS_MAX (MAX_IR_DEVICES) devices of any source: DS_MAX - 12 bt_link and 12
+     * probe, then one more (review) */
+    int bt_n = DS_MAX - 12;
+    char want_src[96];
+    snprintf(want_src, sizeof(want_src), "at most %d devices can have a state source", DS_MAX);
     len = (size_t)snprintf(big, sizeof(big), "[");
-    for (int i = 1; i <= 20; i++)
+    for (int i = 1; i <= bt_n; i++)
         len += (size_t)snprintf(big + len, sizeof(big) - len, "{\"id\": \"b%d\", \"type\": \"BT\", "
                                 "\"bdaddr\": \"00:1A:2B:3C:4D:%02X\", \"stateSource\": \"bt_link\"},", i, i);
     for (int i = 1; i <= 13; i++)
@@ -591,16 +595,16 @@ static void test_save_checks(void) {
                                 "\"stateProbe\": {\"host\": \"192.0.2.%d\", \"port\": 80}}", i > 1 ? "," : "", i, i);
     snprintf(big + len, sizeof(big) - len, "]");
     devs = cJSON_Parse(big);
-    CHECK(device_state_check_save(cJSON_GetArrayItem(devs, 32), devs, err, sizeof(err)) == -1 &&
-          strcmp(err, "at most 32 devices can have a state source") == 0, "a 33rd device with a source is refused (%s)", err);
-    CHECK(device_state_check_save(cJSON_GetArrayItem(devs, 31), devs, err, sizeof(err)) == -1,
-          "whichever of the 33 is saved");
+    CHECK(device_state_check_save(cJSON_GetArrayItem(devs, DS_MAX), devs, err, sizeof(err)) == -1 &&
+          strcmp(err, want_src) == 0, "a %dth device with a source is refused (%s)", DS_MAX + 1, err);
+    CHECK(device_state_check_save(cJSON_GetArrayItem(devs, DS_MAX - 1), devs, err, sizeof(err)) == -1,
+          "whichever of the %d is saved", DS_MAX + 1);
     cJSON_ReplaceItemInArray(devs, 0, cJSON_Parse("{\"id\": \"b1\", \"type\": \"BT\", \"stateSource\": \"bt_link\"}"));
-    CHECK(device_state_check_save(cJSON_GetArrayItem(devs, 32), devs, err, sizeof(err)) == 0,
-          "one of them the loader runs as assumed (no bdaddr): 32 left, fine (%s)", err);
+    CHECK(device_state_check_save(cJSON_GetArrayItem(devs, DS_MAX), devs, err, sizeof(err)) == 0,
+          "one of them the loader runs as assumed (no bdaddr): %d left, fine (%s)", DS_MAX, err);
     cJSON_ReplaceItemInArray(devs, 0, cJSON_Parse("{\"id\": \"b1\", \"type\": \"BT\", \"bdaddr\": \"00:1A:2B:3C:4D:01\", \"stateSource\": \"bt_link\"}"));
     cJSON_AddItemToArray(devs, cJSON_Parse("{\"id\": \"x\", \"type\": \"IR\"}"));
-    CHECK(device_state_check_save(cJSON_GetArrayItem(devs, 33), devs, err, sizeof(err)) == 0,
+    CHECK(device_state_check_save(cJSON_GetArrayItem(devs, DS_MAX + 1), devs, err, sizeof(err)) == 0,
           "a device without a source is never refused for the limit");
     cJSON_Delete(devs);
     devs = cJSON_Parse("[{\"id\": \"1\", \"type\": \"TCP\", \"netHost\": \"192.0.2.9\", \"netPort\": 23, \"stateSource\": \"probe\"}]");

@@ -337,6 +337,33 @@ static void test_device_save_rules(void) {
     CHECK(ha_refs_command(drefs, "8", "PowerOn", NULL));
     cJSON_Delete(drefs);
 
+    /* seventh review of #423: stored form ("deviceId": "0" on delays and steps without deviceId)
+     * and case-insensitive command matching; a command referenced via "0" is kept when unexported */
+    p = J("{\"deviceId\":\"8\","
+          "\"powerOnSequence\":[{\"type\":\"Delay\",\"command\":\"\",\"deviceId\":\"0\",\"delay\":500},"
+          "{\"type\":\"Command\",\"deviceId\":\"0\",\"command\":\"poweron\"}],"
+          "\"powerOffSequence\":[]}");
+    CHECK(ha_device_save_apply(d8, p, err, sizeof(err)) == 0);
+    cJSON_Delete(p);
+    drefs = ha_refs_new();
+    ha_refs_add_devices(drefs, root);
+    CHECK(!ha_refs_device(drefs, "8"));
+    CHECK(ha_refs_command(drefs, "8", "PowerOn", NULL));
+    /* a catalog that stops listing PowerOn keeps it (exported: false) because powerOnSequence names it */
+    {
+        cJSON *copy = cJSON_Duplicate(root, 1);
+        const char *cat_drop_on =
+            "{\"action\":\"ha_catalog\",\"instance\":\"" INST "\",\"name\":\"Home\",\"devices\":["
+            "{\"key\":\"lights\",\"name\":\"Living lights\",\"group\":\"light\",\"area\":\"Living room\",\"state\":true,"
+            "\"commands\":[{\"key\":\"toggle\",\"name\":\"PowerToggle\",\"label\":\"Toggle\",\"kind\":\"switch\",\"class\":\"power_toggle\"}]}]}";
+        CHECK(merge(copy, cat_drop_on, drefs, &ids, &res) == 0);
+        cJSON *kept_on = ha_find_command(ha_find_device(copy, "8"), "on");
+        CHECK(kept_on && !ha_is_exported(kept_on));
+        ha_merge_result_free(&res);
+        cJSON_Delete(copy);
+    }
+    cJSON_Delete(drefs);
+
     /* a plain device's name may not be an HA device's name or id (case ignored) */
     CHECK(ha_name_clash(root, "living LIGHTS", "1") == d8);
     CHECK(ha_name_clash(root, "8", "1") == d8);
@@ -841,8 +868,9 @@ static void test_import_take(void) {
     imp = J("{\"devices\":[{\"id\":\"21\",\"name\":\"TV\",\"type\":\"homeassistant\","
             "\"group\":\"media_player\",\"stateSource\":\"ha\","
             "\"ha\":{\"key\":\"tv\",\"exported\":true,\"junk\":1},"
-            "\"powerOnSequence\":[{\"type\":\"Delay\",\"delayMs\":200},{\"type\":\"Command\",\"deviceId\":\"21\",\"command\":\"Power\"}],"
-            "\"powerOffSequence\":[{\"type\":\"Command\",\"command\":\"Power\"}],"
+            "\"powerOnSequence\":[{\"type\":\"Delay\",\"command\":\"\",\"deviceId\":\"0\",\"delay\":300},"
+            "{\"type\":\"Command\",\"deviceId\":\"21\",\"command\":\"Power\"}],"
+            "\"powerOffSequence\":[{\"type\":\"Command\",\"deviceId\":\"0\",\"command\":\"power\"}],"
             "\"commands\":[{\"name\":\"Input\",\"label\":\"Source\",\"transport\":\"ha\",\"kind\":\"select\","
             "\"options\":[\"HDMI 1\",\"HDMI 2\"],\"class\":\"input\",\"stateField\":\"input\","
             "\"ha\":{\"key\":\"src\",\"exported\":true,\"junk\":2}},"
@@ -909,6 +937,9 @@ static void test_import_take(void) {
             "\"commands\":[{\"name\":\"On\",\"label\":\"On\",\"kind\":\"button\",\"stateField\":\"nope\",\"ha\":{\"key\":\"on\"}}]}]}",
             "{\"devices\":[{\"id\":\"21\",\"name\":\"TV\",\"type\":\"HomeAssistant\",\"group\":\"media_player\",\"ha\":{\"key\":\"tv\"},"
             "\"powerOnSequence\":[{\"type\":\"Command\",\"deviceId\":\"1\",\"command\":\"On\"}],"
+            "\"commands\":[{\"name\":\"On\",\"label\":\"On\",\"kind\":\"button\",\"ha\":{\"key\":\"on\"}}]}]}",
+            "{\"devices\":[{\"id\":\"21\",\"name\":\"TV\",\"type\":\"HomeAssistant\",\"group\":\"media_player\",\"ha\":{\"key\":\"tv\"},"
+            "\"powerOffSequence\":[{\"type\":\"Command\",\"deviceId\":\"0\",\"command\":\"NoSuch\"}],"
             "\"commands\":[{\"name\":\"On\",\"label\":\"On\",\"kind\":\"button\",\"ha\":{\"key\":\"on\"}}]}]}",
             "{\"devices\":[{\"id\":\"21\",\"name\":\"TV\",\"type\":\"HomeAssistant\",\"group\":\"media_player\",\"ha\":{\"key\":\"tv\"},"
             "\"powerOffSequence\":[{\"type\":\"Command\",\"command\":\"NoSuch\"}],"
