@@ -10,7 +10,8 @@ around the rules that tests/test_device_state.c checks on a fake clock.
     not listed) -> unknown, not available
   - bt_link (13.2) from hub_btstack's status file (/tmp/hub_btstack_status.json, with link_end
     and link_ms): up -> on; closed by the host -> still on, off after the hold; closed by the
-    Hub -> unknown; the file's link fields stay out of GET /api/bt-status
+    Hub -> unknown; no file -> unknown; a file that is there but cannot be read -> no change;
+    the file's link fields stay out of GET /api/bt-status
   - GET /api/device-state (13.5): only devices with a source, ?device=, every role (a "user"
     token from 127.0.0.2); entries whole, display fields only for ha
   - the device_state event: whole entries, at most one per device per second while the link
@@ -18,7 +19,7 @@ around the rules that tests/test_device_state.c checks on a fake clock.
   - POST /api/device-save: 400 naming stateSource / stateProbe; a good probe is listed at once
   - the loader: a stored source the device cannot have runs as assumed, logged
   - MQTT <base>/device_state retained (type device_state_list) at connect and after changes, at
-    most about once a second
+    most about once a second; published again once the Hub clock is set (since null before)
 
 The probe round is shortened to 1 s (HARMONY_TEST_PROBE_INTERVAL_MS) and the Bluetooth hold to
 1.5 s (HARMONY_TEST_BT_HOLD_MS); both are 10 s on the Hub. Everything is local: no LAN, no device.
@@ -41,6 +42,7 @@ PORT = 9420
 PORT_AUTH = 9421
 PORT_MQTT = 9422
 PORT_LIMIT = 9423
+PORT_CLOCK = 9424
 BASE = "harmony/hub"
 BT_STATUS_FILE = "/tmp/hub_btstack_status.json"
 SHIELD = "00:1A:2B:3C:4D:5E"
@@ -319,6 +321,22 @@ def test_main():
             e7 = wait_state(hub, "7", lambda e: e["power"] == "unknown", 8)
             check(e7 is not None and e7["power"] == "unknown" and e7["available"] is False,
                   "no status file at all: unknown", str(e7))
+            # a status file that is there but cannot be read (here a symlink to itself: ELOOP, the
+            # same for root) is no missing file: nothing is fed, the device keeps its state (third
+            # review). Renamed over the file, so the file is never missing in between.
+            write_bt([bt_host(True)])
+            wait_state(hub, "7", lambda e: e["power"] == "on", 7)
+            loop_tmp = BT_STATUS_FILE + ".loop"
+            os.symlink(os.path.basename(BT_STATUS_FILE), loop_tmp)
+            os.rename(loop_tmp, BT_STATUS_FILE)
+            powers = set()
+            t_end = time.time() + 6.5  # the rename, then the 5 s recheck
+            while time.time() < t_end:
+                powers.add(entries(hub)[1].get("7", {}).get("power"))
+                time.sleep(0.2)
+            check(powers == {"on"}, "a status file that cannot be read (not missing): the device keeps its state",
+                  str(sorted(str(p) for p in powers)))
+            write_bt([bt_host(True)])
 
             print("[-] device_state events")
             ws.drain(0.5)
@@ -579,11 +597,69 @@ def test_mqtt():
             pass
 
 
+def test_mqtt_clock():
+    """The retained list published before SNTP has since null in every entry; once the clock is set
+    it goes out again with the times, though no entry changed (third review). The test build takes
+    the clock as unset while HARMONY_TEST_CLOCK_UNSET_FILE exists (as test_boot_time.py does)."""
+    print("[-] MQTT <base>/device_state once the Hub clock is set")
+    broker = MockBroker()
+    marker = tempfile.NamedTemporaryFile(prefix="ds_clock_unset_", delete=False)
+    marker.close()
+    env = {"HARMONY_MQTT_LIVE": "1", "HARMONY_TEST_CLOCK_UNSET_FILE": marker.name}
+    mqtt_cfg = {"enabled": True, "host": "127.0.0.1", "port": broker.port, "baseTopic": BASE,
+                "clientId": "harmony-test", "haDiscovery": False}
+    cfg = {"devices": [{"id": "9", "name": "HA lamp", "type": "IR", "stateSource": "ha"}]}
+    topic = BASE + "/device_state"
+
+    def lists(start):
+        out = []
+        for _, p in broker.messages(topic)[start:]:
+            try:
+                out.append(json.loads(p.decode("utf-8")))
+            except ValueError:
+                pass
+        return out
+
+    try:
+        with HubHarness(port=PORT_CLOCK, env=env, extra_data_files={"mqtt.json": mqtt_cfg},
+                        extra_config_files={"devices.json": cfg}):
+            deadline = time.time() + 10
+            while time.time() < deadline and topic not in broker.retained:
+                time.sleep(0.1)
+            time.sleep(1.5)  # the list after the start's event went out too; nothing changes from here
+            first = json.loads(broker.retained[topic]) if topic in broker.retained else {}
+            devs = first.get("devices", [])
+            check(len(devs) == 1 and devs[0].get("since", 0) is None,
+                  "retained list before the clock is set: since null", str(first))
+            start = len(broker.messages(topic))
+            os.remove(marker.name)  # SNTP has set the clock
+            got = None
+            deadline = time.time() + 12
+            while time.time() < deadline and got is None:
+                for lst in lists(start):
+                    d = lst.get("devices", [])
+                    if len(d) == 1 and isinstance(d[0].get("since"), (int, float)):
+                        got = lst
+                time.sleep(0.2)
+            check(got is not None, "published again with since once the clock is set, though no entry changed",
+                  str(lists(start))[:300])
+            if got:
+                since = got["devices"][0]["since"]
+                check(abs(since - time.time()) < 60, "and since is a Hub clock time (%s)" % since)
+    finally:
+        broker.close()
+        try:
+            os.unlink(marker.name)
+        except OSError:
+            pass
+
+
 def main():
     test_main()
     test_probe_limit()
     test_user_role()
     test_mqtt()
+    test_mqtt_clock()
     if failed:
         print("[-] test_device_state_hub: %d failed" % failed)
         sys.exit(1)

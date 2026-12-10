@@ -55,9 +55,14 @@
 #define BT_RECHECK_MS 5000          /* with inotify: the status file again at least this often */
 #define UPDATE_RECHECK_MS 1000      /* the update state at least this often */
 
-static char *read_small_file(const char *path, size_t max_len) {
+/* NULL when the file cannot be read; *missing then says whether it does not exist (ENOENT) */
+static char *read_small_file(const char *path, size_t max_len, int *missing) {
+    *missing = 0;
     FILE *f = fopen(path, "r");
-    if (!f) return NULL;
+    if (!f) {
+        *missing = errno == ENOENT;
+        return NULL;
+    }
     char *buf = (char *)malloc(max_len + 1);
     if (!buf) {
         fclose(f);
@@ -361,10 +366,12 @@ static void *state_watch_thread(void *arg) {
         if (bt_due) {
             bt_due = 0;
             bt_last = now_ms();
-            char *raw = read_small_file(BT_STATUS_FILE, 16384);
+            int missing = 0;
+            char *raw = read_small_file(BT_STATUS_FILE, 16384, &missing);
             /* no file at all: hub_btstack has not written one, or it is gone; the bt_link
-             * devices are then not seen (13.2) */
-            if (!raw) device_state_feed_bt_status(NULL);
+             * devices are then not seen (13.2). A file that is there but could not be read
+             * (open error, no memory) feeds nothing, as a file that does not parse */
+            if (!raw && missing) device_state_feed_bt_status(NULL);
             cJSON *bt = raw ? cJSON_Parse(raw) : NULL;
             free(raw);
             if (bt) {

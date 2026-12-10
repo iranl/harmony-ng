@@ -105,6 +105,12 @@ static long long mono_ms(void) {
 
 /* The Hub clock in milliseconds (64-bit: no cut at 2038 with a 32-bit long) */
 static long long wall_now_ms(void) {
+#ifdef TEST_HARNESS
+    /* the harness runs on a host whose clock is set; this file simulates a Hub before SNTP, as
+     * hub_info_boot_time() takes it */
+    const char *unset = getenv("HARMONY_TEST_CLOCK_UNSET_FILE");
+    if (unset && unset[0] && access(unset, F_OK) == 0) return 0;
+#endif
     struct timespec ts;
     clock_gettime(CLOCK_REALTIME, &ts);
     return (long long)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
@@ -336,9 +342,16 @@ static void ds_bt_locked(const cJSON *bt, int alive, long long now) {
             if (link_ms && link_ms + g_bt_hold_ms <= now) {
                 e->bt_hold = 0;
                 ds_set(e, 1, DS_P_OFF, now);
-            } else if (!e->bt_hold || e->bt_end_ms != (link_ms ? link_ms : now)) {
+            } else if (link_ms) {
+                if (!e->bt_hold || e->bt_end_ms != link_ms) {
+                    e->bt_hold = 1;
+                    e->bt_end_ms = link_ms;
+                }
+            } else if (!e->bt_hold) {
+                /* no time of the close: the hold starts at the first feed that sees it, and a
+                 * later feed of the same close keeps it running (else it would never end) */
                 e->bt_hold = 1;
-                e->bt_end_ms = link_ms ? link_ms : now;
+                e->bt_end_ms = now;
             }
         } else if (end && strcmp(end, "timeout") == 0) {
             /* the Hub tried and nobody answered */

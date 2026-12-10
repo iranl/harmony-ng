@@ -433,8 +433,9 @@ int state_probe_parse(const cJSON *probe, state_probe_t *out, char *err, size_t 
         const cJSON *jp = cJSON_GetObjectItemCaseSensitive(probe, "port");
         if (!cJSON_IsString(jh) || !jh->valuestring || !jh->valuestring[0])
             return probe_set_err(err, err_sz, "stateProbe: host is missing (or give url)");
-        if (!net_host_valid(jh->valuestring) || strlen(jh->valuestring) > STATE_PROBE_HOST_MAX)
-            return probe_set_err(err, err_sz, "stateProbe: host cannot be used (the Hub itself, or a character a host name cannot have)");
+        /* no ':': the probe resolves IPv4 only (no IPv6 in the Hub kernel), and a port goes in port */
+        if (strchr(jh->valuestring, ':') || !net_host_valid(jh->valuestring) || strlen(jh->valuestring) > STATE_PROBE_HOST_MAX)
+            return probe_set_err(err, err_sz, "stateProbe: host cannot be used (the Hub itself, an IPv6 address, a port in the host, or a character a host name cannot have)");
         if (!cJSON_IsNumber(jp) || !probe_port_ok(jp->valuedouble))
             return probe_set_err(err, err_sz, "stateProbe: port must be 1 to 65535");
         snprintf(t.host, sizeof(t.host), "%.253s", jh->valuestring);
@@ -470,7 +471,8 @@ static int default_probe_target(const cJSON *dev, state_probe_t *t) {
     if (port <= 0 && http) {
         port = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(conn, "netTls")) ? 443 : 80;
     }
-    if (!h || !net_host_valid(h) || strlen(h) > STATE_PROBE_HOST_MAX || port < 1 || port > 65535) return -1;
+    /* an IPv6 netHost (or one with a ':') cannot be probed: the probe resolves IPv4 only */
+    if (!h || strchr(h, ':') || !net_host_valid(h) || strlen(h) > STATE_PROBE_HOST_MAX || port < 1 || port > 65535) return -1;
     memset(t, 0, sizeof(*t));
     snprintf(t->host, sizeof(t->host), "%.253s", h);
     t->port = port;
@@ -504,7 +506,7 @@ int device_state_source(const cJSON *dev, state_probe_t *target, char *why, size
             char err[160];
             if (state_probe_parse(jp, &t, err, sizeof(err)) != 0) return state_fallback(why, why_sz, err);
         } else if (default_probe_target(dev, &t) != 0) {
-            return state_fallback(why, why_sz, "stateProbe: a probe needs a target (stateProbe, or the device's netHost and netPort)");
+            return state_fallback(why, why_sz, "stateProbe: a probe needs a target (stateProbe, or the device's netHost, a name or an IPv4 address, and netPort)");
         }
         if (target) *target = t;
     }

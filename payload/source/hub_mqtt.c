@@ -1147,6 +1147,7 @@ static void publish_sleep_timer_state(void) {
  * time (never the last partial event); at most once a second, at every connect and sync */
 static int g_ds_dirty;
 static long long g_ds_last_pub_ms;
+static long g_ds_published_boot_time; /* hub_info_boot_time() at the last publish; 0: clock not set */
 
 static long long mqtt_mono_ms(void) {
     struct timespec ts;
@@ -1157,6 +1158,8 @@ static long long mqtt_mono_ms(void) {
 static void publish_device_state(void) {
     cJSON *o = cJSON_CreateObject();
     if (!o) return;
+    /* read before the entries: a clock set in between gives one publish too many, never none */
+    g_ds_published_boot_time = hub_info_boot_time();
     cJSON_AddStringToObject(o, "type", "device_state_list");
     cJSON_AddNumberToObject(o, "ts", (double)time(NULL));
     cJSON *arr = device_state_entries(NULL);
@@ -1166,6 +1169,26 @@ static void publish_device_state(void) {
     cJSON_Delete(o);
     g_ds_dirty = 0;
     g_ds_last_pub_ms = mqtt_mono_ms();
+}
+
+/* "since" is null in every entry while the Hub clock is not set (13.5), and it goes from null to a
+ * time (or moves with a clock step) without a device_state event. So the retained list is marked
+ * for a new publish once the clock is set or steps after it went out, else it could keep null for
+ * hours. Its own record, not the hub object's: another publish of that object must not hide it. */
+static void ds_republish_on_clock_change(void) {
+    static time_t last_check = 0;
+    time_t now = time(NULL);
+    if (now - last_check < 5 && now >= last_check) return;
+    last_check = now;
+    long boot = hub_info_boot_time();
+    int was_set = g_ds_published_boot_time > 0, is_set = boot > 0;
+    long diff = boot - g_ds_published_boot_time;
+    if (diff < 0) diff = -diff;
+    if (was_set != is_set || (is_set && diff > 30)) {
+        if (!g_ds_dirty)
+            HUB_LOG_DEV("MQTT: clock %s, republishing <base>/device_state", was_set ? "changed" : "set");
+        g_ds_dirty = 1;
+    }
 }
 
 static void on_connected(void) {
@@ -1292,6 +1315,7 @@ void hub_mqtt_tick(void) {
         mqtt_tick();
         pulse_tick();
         republish_hub_on_clock_change();
+        ds_republish_on_clock_change();
         if (g_ds_dirty && mqtt_mono_ms() - g_ds_last_pub_ms >= 1000) publish_device_state();
     } else {
         if (g_last_mqtt_connected) {

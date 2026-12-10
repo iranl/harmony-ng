@@ -354,6 +354,19 @@ static void test_bt_link(void) {
     CHECK(ent("2")->power == DS_P_UNKNOWN && !ent("2")->available, "hub_btstack not running: unknown");
     bt("00:11:22:33:44:55", 1, NULL, 177000, 1, 177000);
     CHECK(ent("2")->power == DS_P_UNKNOWN, "a host hub_btstack does not know: unknown");
+    /* a host close without a time (link_ms 0): the hold starts at the first feed and a later feed
+     * of the same close keeps it, so it still ends 10 s after that first feed (third review) */
+    bt(A, 1, NULL, 190000, 1, 190000);
+    bt(A, 0, "host", 0, 1, 191000);
+    bt(A, 0, "host", 0, 1, 196000);
+    pthread_mutex_lock(&g_lock);
+    ds_tick_locked(200900);
+    pthread_mutex_unlock(&g_lock);
+    CHECK(ent("2")->power == DS_P_ON, "a host close without a time: still on 9.9 s after the first feed saw it");
+    pthread_mutex_lock(&g_lock);
+    ds_tick_locked(201000);
+    pthread_mutex_unlock(&g_lock);
+    CHECK(ent("2")->power == DS_P_OFF, "and off 10 s after the first feed, though a feed 5 s later saw it again");
 }
 
 static void test_probe(void) {
@@ -522,7 +535,9 @@ static void test_save_checks(void) {
         "{\"host\": \"localhost\", \"port\": 80}", "{\"host\": \"127.0.0.5\", \"port\": 80}",
         "{\"host\": \"tv\", \"port\": 0}", "{\"host\": \"tv\", \"port\": 65536}", "{\"url\": \"http://tv/a b\"}",
         "{\"url\": \"http://user@tv/\"}", "{\"url\": \"http://tv:99999/\"}", "{\"url\": \"http://[::1]/\"}",
-        "{\"host\": \"-tv\", \"port\": 80}", "\"tv\"", NULL
+        "{\"host\": \"-tv\", \"port\": 80}", "\"tv\"",
+        /* a ':' in host: an IPv6 address (the probe resolves IPv4 only) or a port in the host */
+        "{\"host\": \"fe80::1\", \"port\": 80}", "{\"host\": \"tv:8080\", \"port\": 80}", NULL
     };
     for (int i = 0; bad[i]; i++) {
         char js[256];
@@ -590,6 +605,15 @@ static void test_save_checks(void) {
     cJSON_Delete(devs);
     devs = cJSON_Parse("[{\"id\": \"1\", \"type\": \"TCP\", \"netHost\": \"192.0.2.9\", \"netPort\": 23, \"stateSource\": \"probe\"}]");
     CHECK(device_state_check_save(cJSON_GetArrayItem(devs, 0), devs, err, sizeof(err)) == 0, "a TCP device probes its own address");
+    cJSON_Delete(devs);
+    /* a netHost the probe cannot reach (IPv6, or a port in it) is no default target (third review) */
+    devs = cJSON_Parse("[{\"id\": \"1\", \"type\": \"TCP\", \"netHost\": \"fe80::1\", \"netPort\": 23, \"stateSource\": \"probe\"},"
+                       " {\"id\": \"2\", \"type\": \"TCP\", \"netHost\": \"tv:23\", \"netPort\": 23, \"stateSource\": \"probe\"}]");
+    for (int i = 0; i < 2; i++) {
+        CHECK(device_state_check_save(cJSON_GetArrayItem(devs, i), devs, err, sizeof(err)) == -1 &&
+              strncmp(err, "stateProbe:", 11) == 0, "a TCP device with netHost %s and no stateProbe: refused (%s)",
+              cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(cJSON_GetArrayItem(devs, i), "netHost")), err);
+    }
     cJSON_Delete(devs);
     {
         /* the default target of a Combined device: its first http or tcp transport; HTTP without

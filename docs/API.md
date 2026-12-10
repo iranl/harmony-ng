@@ -1095,7 +1095,7 @@ it). The command fields are saved with `POST /api/command-save` (3.5) or a `comm
   and 13.3). `null`, `""` or `"assumed"` removes `stateSource`, `null` removes `stateProbe`; left
   out, the stored value is kept. They are checked against the device as it is after the save:
   `bt_link` needs a `bdaddr`, `plugin` a `plugin`, `probe` a target (`stateProbe`, or the
-  device's own `netHost` and `netPort`, 13.3), at most 32 devices can have a probe and at most 32
+  device's own `netHost` and `netPort`; a host name or an IPv4 address, no `:`, 13.3), at most 32 devices can have a probe and at most 32
   a source other than `assumed` (counted as the loader counts, 13.1). They are checked when the save names `stateSource` or
   `stateProbe`, or when the stored settings were usable and the save makes them unusable: a save
   that only removes what the source needs (the `bdaddr` of a `bt_link` device) is refused too, send
@@ -2818,7 +2818,7 @@ and `ts` as on the WebSocket (10.8 to 10.13); `hub` and `config` carry `ts` only
 | `<base>/bt` | yes | 1 | `bt_status` (10.11) |
 | `<base>/rf` | yes | 1 | `rf_status` (10.12) |
 | `<base>/sleep_timer` | yes | 1 | `sleep_timer` (10.13e): the sleep timer's state (4.4a), `active` false when none runs; published with the current state at every connect and `sync`, so a restart replaces an old `active: true` |
-| `<base>/device_state` | yes | 1 | `{"type":"device_state_list","ts","devices":[...]}`: every device state entry (13.5), rebuilt from the Hub's list each time; published at most once a second after a change, at every connect and `sync` |
+| `<base>/device_state` | yes | 1 | `{"type":"device_state_list","ts","devices":[...]}`: every device state entry (13.5), rebuilt from the Hub's list each time; published at most once a second after a change, at every connect and `sync`, and once the Hub clock is set or steps (`since` was `null` before) |
 | `<base>/config` | yes | 1 | `{"type":"config","files":{mtimes},"inventory_version":"<8 hex>","ts"}` |
 | `<base>/inventory/index` | yes | 1 | `{"type":"inventory_index","inventory_version","devices":[{"id","name","deviceType","manufacturer","model"}],"activities":[{"id","name","activityType","order"}]}` |
 | `<base>/inventory/<deviceId>` | yes | 1 | `{"type":"inventory_device","id","name","deviceType","manufacturer","model","controlPort","commands":["PowerToggle", ...]}` (names only); split into `<deviceId>/<n>` with `part`/`parts` when a device does not fit one packet |
@@ -4619,6 +4619,10 @@ role (`GET /api/inventory`, exports) like `netHost`: a URL is no place for a key
 - A round in which `poll` itself fails ends at once: its probes still open got no answer, so they
   count as probes the Hub could not run (above), not as failures.
 - The target is checked at save as `netHost` is (3.9): an address on the Hub itself is refused.
+  A host with a `:` is refused too, in `{"host", "port"}` as in the URL's host: the probe
+  resolves IPv4 only, so an IPv6 address could never be reached, and a port goes in `port`. A
+  device's own `netHost` with a `:` (3.9 allows IPv6 there) is no default target: `probe` then
+  needs `stateProbe`.
   A name is checked again at each lookup, as the send path checks at each send: a name that now
   resolves to an address on the Hub counts as not resolved.
 - A probe cannot tell a device that is off from one that left the network, and a device that
@@ -4779,7 +4783,8 @@ on `<base>/device_state`, rebuilt from the Hub's list each time (never the last 
 ```
 
 It is published at most once per second (changes in between are merged), at every connect and
-`sync`, and after a Hub restart with every entry as it is then (`unknown` for reported devices),
+`sync`, once the Hub clock is set or steps after a publish (`since` goes from `null` to a time,
+or moves, without a `device_state` event; checked every 5 s), and after a Hub restart with every entry as it is then (`unknown` for reported devices),
 which replaces the old retained copy. A device that left the list is simply not in it.
 
 ### 13.6 Sections changed with it
