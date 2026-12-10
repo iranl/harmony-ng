@@ -1,6 +1,6 @@
 # Harmony-NG roadmap
 
-Version 0.27 (2026-12-10). Status: proposal for review. It collects the
+Version 0.28 (2026-12-10). Status: proposal for review. It collects the
 work in progress on branches and the open design questions into phases with tasks, priorities
 and a status for each task.
 
@@ -208,7 +208,7 @@ removed.
 | Id | Task | Pri | Size | Status |
 |---|---|---|---|---|
 | 5.1 | Decide the base: continue the new interface (`frontend/`) or start a new unified one, and agree a design document | P1 | S | done (#314: new app, Svelte 5, Tauri 2, Rust library; design draft `docs/UI_DESIGN.md`) |
-| 5.2 | The new app (Svelte 5), built by CI from the start and served by the Hub on request; tokens, type, shapes and base components; icons instead of emoji | P1 | M | in progress (skeleton #372, REST client #373, WebSocket client #374, tokens, theme and base components #375, overlays #376 merged; served by the Hub open) |
+| 5.2 | The new app (Svelte 5), built by CI from the start and served by the Hub on request; tokens, type, shapes and base components; icons instead of emoji | P1 | M | in progress (skeleton #372, REST client #373, WebSocket client #374, tokens, theme and base components #375, overlays #376 merged; served by the Hub at `/app/` #430 open) |
 | 5.3 | Navigation: four tabs, routes for every screen, sub-page top bar; today's sections moved without changing what they do | P1 | M | in progress (router, navigation, app shell #378 merged; parity list in `docs/UI_INVENTORY.md`, #352; today's sections moved open) |
 | 5.4 | Remote tab: activity picker, running remote, more keys, keyboard, switch activity | P1 | L | open |
 | 5.5 | Activities tab and the activity editor; buttons editor (on-screen, hard keys, gestures) | P1 | L | open |
@@ -321,3 +321,4 @@ state.
 | 0.25 | 2026-12-09 | 6.15 records the transition release to the 64-bit time platform merged (#416), not yet tested on hardware; 6.15 stays in progress (toolchain upgrade #367 open) |
 | 0.26 | 2026-12-10 | 1.1 records the optional commands in plugin manifests merged (#422); 1.1 stays done. 5.2 records the design tokens, theme and base components merged (#375); 5.2 stays in progress |
 | 0.27 | 2026-12-10 | 5.2 records the overlay and feedback components merged (#376), 5.3 the router, navigation and app shell merged (#378); both stay in progress. 5.9 in progress: the six-language support of the new app merged (#377) |
+| 0.28 | 2026-12-10 | Open pull request recorded: 5.2 the new app served by the Hub at `/app/`, next to the legacy web UI (#430); 5.2 stays in progress |
