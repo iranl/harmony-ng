@@ -27,6 +27,8 @@
 #include "hub_info.h"
 #include "device_state.h"
 #include "hw_action.h"
+#include "ha_command.h"
+#include "ha_value.h"
 #include "cJSON.h"
 #include "remote_slots.h"
 #include "hub_log.h"
@@ -574,6 +576,7 @@ typedef struct {
     uint32_t delay_ms;
     uint64_t next_exec_ms;
     hw_hold_t hold; /* the held command (hold_ms > 0) until its release */
+    int ha_origin;  /* who asked, for a Home Assistant command (12.4): mqtt, or api for WebSocket */
 } mqtt_cmd_seq_t;
 
 static mqtt_cmd_seq_t g_mqtt_queue[MQTT_SEQ_QUEUE_MAX];
@@ -600,11 +603,24 @@ static void seq_send(const mqtt_cmd_seq_t *q, const char *cmd, int action) {
                                action, HW_VALUE_NONE);
 }
 
+static void seq_tick_job(mqtt_cmd_seq_t *q, uint64_t now);
+
 static void seq_tick(void) {
     if (g_mqtt_q_count <= 0) return;
     mqtt_cmd_seq_t *q = &g_mqtt_queue[g_mqtt_q_head];
     uint64_t now = mono_ms();
     if (now < q->next_exec_ms) return;
+    /* the job's sender for a Home Assistant command: handed over, nobody waits (12.4) */
+    hw_send_ctx_t ctx;
+    memset(&ctx, 0, sizeof(ctx));
+    ctx.origin = q->ha_origin;
+    hw_send_ctx_t *prev = g_hw_send_ctx;
+    g_hw_send_ctx = &ctx;
+    seq_tick_job(q, now);
+    g_hw_send_ctx = prev;
+}
+
+static void seq_tick_job(mqtt_cmd_seq_t *q, uint64_t now) {
 
     const char *cmd = q->cmd_list[q->cur_cmd];
 
@@ -670,7 +686,13 @@ int hub_mqtt_queue_clear(void) {
     if (dropped > 0) {
         mqtt_cmd_seq_t *q = &g_mqtt_queue[g_mqtt_q_head];
         /* a held command is released, so no key stays down */
+        hw_send_ctx_t ctx;
+        memset(&ctx, 0, sizeof(ctx));
+        ctx.origin = q->ha_origin;
+        hw_send_ctx_t *prev = g_hw_send_ctx;
+        g_hw_send_ctx = &ctx;
         hw_hold_release(&q->hold);
+        g_hw_send_ctx = prev;
         HUB_LOG_DEV("MQTT send_command: %d queued job(s) cancelled", dropped);
     }
     g_mqtt_q_head = 0;
@@ -688,7 +710,7 @@ static double num_of(const cJSON *root, const char *k1, const char *k2, const ch
 int hub_mqtt_queue_commands_ref(const char *dev, int is_id, const char cmd_list[32][64], int cmd_count,
                                 const char *cmd_id, const char *transport, const char *plugin_id,
                                 int num_repeats, int btn_action, double delay_secs, double hold_secs,
-                                int allow_ambiguous) {
+                                int allow_ambiguous, int ha_origin) {
     if (!dev || !dev[0] || cmd_count <= 0) return -1;
     if (!hw_device_exists(dev, is_id ? 1 : 0)) {
         HUB_LOG_ERROR("MQTT send_command: device '%s' not found", dev);
@@ -756,6 +778,7 @@ int hub_mqtt_queue_commands_ref(const char *dev, int is_id, const char cmd_list[
     q->hold_ms = (uint32_t)(hold_secs * 1000.0);
     q->delay_ms = (uint32_t)(delay_secs * 1000.0);
     q->next_exec_ms = 0;
+    q->ha_origin = ha_origin;
 
     HUB_LOG_DEV("MQTT send_command (job %d/%d): dev='%s' (%s) cmds=%d repeats=%d action=%d delay=%.2fs hold=%.2fs",
            g_mqtt_q_count + 1, MQTT_SEQ_QUEUE_MAX, dev, is_id ? "by ID" : "by Name", cmd_count, num_repeats, btn_action, delay_secs, hold_secs);
@@ -770,7 +793,7 @@ int hub_mqtt_queue_commands_ref(const char *dev, int is_id, const char cmd_list[
 int hub_mqtt_queue_commands(const char *dev, int is_id, const char cmd_list[32][64], int cmd_count,
                             int num_repeats, int btn_action, double delay_secs, double hold_secs) {
     return hub_mqtt_queue_commands_ref(dev, is_id, cmd_list, cmd_count, NULL, NULL, NULL,
-                                       num_repeats, btn_action, delay_secs, hold_secs, 0);
+                                       num_repeats, btn_action, delay_secs, hold_secs, 0, HA_ORIGIN_MQTT);
 }
 
 static void handle_send_command(const char *payload) {
@@ -861,13 +884,41 @@ static void handle_command_topic(const char *topic, const char *payload) {
     const char *cmd = slash + 1;
     if (!dev[0] || !cmd[0]) return;
     HUB_LOG_INFO("MQTT command/%s/%s (payload %s)", dev, cmd, payload ? payload : "");
+    /* For a Home Assistant command the payload is its value: a number (a slider, 0 to 1), else the
+     * text of an option (a select); handed over, a refusal is logged (12.1, 12.4) */
+    char ha_value[HA_VALUE_TEXT_MAX + 8] = "";
+    if (payload && payload[0]) {
+        cJSON *pv = cJSON_Parse(payload);
+        if (pv && cJSON_IsNumber(pv)) {
+            snprintf(ha_value, sizeof(ha_value), "%.6g", pv->valuedouble);
+        } else if (strlen(payload) < HA_VALUE_TEXT_MAX - 2) {
+            cJSON *sv = cJSON_CreateString(pv && cJSON_IsString(pv) ? pv->valuestring : payload);
+            char *t = sv ? cJSON_PrintUnformatted(sv) : NULL;
+            if (t) snprintf(ha_value, sizeof(ha_value), "%s", t);
+            free(t);
+            cJSON_Delete(sv);
+        }
+        cJSON_Delete(pv);
+    }
+    hw_send_ctx_t ctx;
+    memset(&ctx, 0, sizeof(ctx));
+    ctx.origin = HA_ORIGIN_MQTT;
+    ctx.value = ha_value[0] ? ha_value : NULL;
+    g_hw_send_ctx = &ctx;
     /* A payload that is a plain integer is the command's value (a plugin slider, a level) */
     char *end = NULL;
     long v = (payload && payload[0]) ? strtol(payload, &end, 10) : 0;
+    int rc;
     if (end && end != payload && *end == '\0')
-        hw_device_command_send_value(dev, 0, cmd, HW_BTN_ACTION_TAP, (int)v);
+        rc = hw_device_command_send_value(dev, 0, cmd, HW_BTN_ACTION_TAP, (int)v);
     else
-        hw_device_command_send(dev, cmd);
+        rc = hw_device_command_send(dev, cmd);
+    g_hw_send_ctx = NULL;
+    if (rc != 0 && rc <= HW_ERR_HA_AUTH && rc >= HW_ERR_HA_PENDING) {
+        const char *why = NULL;
+        int code = hw_send_result_http(rc, &ctx, &why);
+        HUB_LOG_ERROR("MQTT command/%s/%s: %d %s", dev, cmd, code, why ? why : "");
+    }
 }
 
 /* <base>/sleep_timer/set: minutes 1..240 start the sleep timer for the running activity (or

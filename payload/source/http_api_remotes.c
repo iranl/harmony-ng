@@ -33,6 +33,38 @@ static int query_slot(const char *query, const char *name, int def) {
     return def;
 }
 
+#include "hw_action.h"
+
+/* A key, screen button or favorite (any object with deviceId and command, at any depth) that
+ * sends a Home Assistant slider or select needs its fixed value, one the command takes (12.4
+ * "Values"): 0, or the refusal (HW_ERR_HA_VALUE_MISSING, HW_ERR_VALUE_RANGE) */
+static int map_value_problem(const cJSON *j) {
+    if (!j) return 0;
+    if (cJSON_IsObject(j)) {
+        const cJSON *jd = cJSON_GetObjectItemCaseSensitive(j, "deviceId");
+        const char *cmd = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(j, "command"));
+        const char *cid = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(j, "commandId"));
+        char dev[32] = "";
+        if (cJSON_IsString(jd) && jd->valuestring) snprintf(dev, sizeof(dev), "%s", jd->valuestring);
+        else if (cJSON_IsNumber(jd)) snprintf(dev, sizeof(dev), "%ld", (long)jd->valuedouble);
+        if (dev[0] && strcmp(dev, "0") != 0 && ((cmd && cmd[0]) || (cid && cid[0]))) {
+            int rc = hw_device_command_value_check_ref(
+                dev, 0, cid, cmd, cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(j, "transport")),
+                cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(j, "plugin")),
+                cJSON_GetObjectItemCaseSensitive(j, "value"));
+            if (rc != 0) return rc;
+        }
+    }
+    const cJSON *c = NULL;
+    if (cJSON_IsObject(j) || cJSON_IsArray(j)) {
+        cJSON_ArrayForEach(c, j) {
+            int rc = map_value_problem(c);
+            if (rc != 0) return rc;
+        }
+    }
+    return 0;
+}
+
 /* The key map and layout saves store the body itself as the file. Their readers load at most
  * REMOTE_MAP_FILE_MAX bytes of valid JSON and fall back to an empty default otherwise, so a
  * body they would not load is refused: NULL when the body is fine, else the error (*code). */
@@ -46,11 +78,15 @@ static const char *map_body_problem(const char *body, int *code) {
     }
     cJSON *j = cJSON_ParseWithOpts(body, NULL, 1);
     int ok = cJSON_IsObject(j);
+    const char *problem = ok ? NULL : "Body must be a JSON object";
+    int vrc = ok ? map_value_problem(j) : 0;
+    if (vrc != 0) *code = hw_send_result_http(vrc, NULL, &problem);
     cJSON_Delete(j);
-    return ok ? NULL : "Body must be a JSON object";
+    return problem;
 }
 #include <sys/un.h>
-#include "hw_action.h"
+#include "ha_command.h"
+#include "ha_value.h"
 #include "hub_key_channel.h"
 
 /* Tell hub_rf and the UIs that a slot's saved mappings differ from what the remote has */
@@ -1582,6 +1618,14 @@ static void key_channel_handle(const char *msg) {
     uint64_t ts = (j && cJSON_IsNumber(j) && j->valuedouble > 0) ? (uint64_t)j->valuedouble : 0;
     j = cJSON_GetObjectItemCaseSensitive(o, "slot");
     int slot = (j && cJSON_IsNumber(j) && j->valueint >= 1 && j->valueint <= REMOTE_SLOT_MAX) ? j->valueint : 1;
+    /* the binding's fixed value of a Home Assistant slider or select command (12.4), as JSON */
+    char value[HA_VALUE_TEXT_MAX + 8] = "";
+    j = cJSON_GetObjectItemCaseSensitive(o, "value");
+    if (j && (cJSON_IsNumber(j) || cJSON_IsString(j))) {
+        char *t = cJSON_PrintUnformatted(j);
+        if (t && strlen(t) < sizeof(value)) snprintf(value, sizeof(value), "%s", t);
+        free(t);
+    }
     cJSON_Delete(o);
     if (!button[0] || !action[0]) return;
 
@@ -1605,6 +1649,13 @@ static void key_channel_handle(const char *msg) {
         else if (strcmp(action, "hold") == 0) btn_action = HW_BTN_ACTION_REPEAT;
         else if (is_release) btn_action = HW_BTN_ACTION_RELEASE;
         g_live_remote_key = 1; /* no interKeyDelay / interDeviceDelay before a key from a remote */
+        /* a Home Assistant command: origin remote with the slot, handed over (12.4) */
+        hw_send_ctx_t ctx;
+        memset(&ctx, 0, sizeof(ctx));
+        ctx.origin = HA_ORIGIN_REMOTE;
+        ctx.slot = slot;
+        ctx.value = value[0] ? value : NULL;
+        g_hw_send_ctx = &ctx;
         g_key_trace_rx_ms = ts; /* key trace: used only with debug logging on */
         g_key_trace_daemon_ms = now;
         int rc = hw_device_command_send_ref(dev, 0,
@@ -1615,6 +1666,7 @@ static void key_channel_handle(const char *msg) {
         g_key_trace_rx_ms = 0;
         g_key_trace_daemon_ms = 0;
         g_live_remote_key = 0;
+        g_hw_send_ctx = NULL;
         /* No command of the device matches (a map naming a plugin the device no longer has, or
          * a deleted command): one line per key, not per hold or release, so the key that does
          * nothing shows up in the log */

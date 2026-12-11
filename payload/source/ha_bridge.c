@@ -14,6 +14,8 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "ha_command.h"
+
 #define ROLE_ADMIN_VALUE 2 /* enum http_role ROLE_ADMIN (http_auth.h), not included: tests link this file alone */
 
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -267,6 +269,7 @@ void ha_bridge_reset(void) {
     pthread_mutex_lock(&g_lock);
     g_bridge_fd = -1;
     g_bridge_gen = 0;
+    ha_cmd_set_bridge(-1, 0);
     g_since = 0;
     __atomic_store_n(&g_applying, 0, __ATOMIC_RELEASE);
     g_have_last_change = 0;
@@ -614,6 +617,8 @@ static cJSON *apply_catalog(const cJSON *req, int fd, unsigned int gen) {
         g_bridge_fd = fd;
         g_bridge_gen = gen;
         g_since = (long)time(NULL);
+        /* commands still waiting for the old connection's result: 503 (12.1) */
+        ha_cmd_set_bridge(fd, gen);
         became = 1;
     }
     pthread_mutex_unlock(&g_lock);
@@ -754,6 +759,7 @@ static void bridge_left(int fd, unsigned int gen, const char *why) {
     g_bridge_fd = -1;
     g_bridge_gen = 0;
     g_since = 0;
+    ha_cmd_set_bridge(-1, 0); /* commands waiting for a result: 503 now (12.5) */
     char *st = NULL;
     unsigned long seq = 0;
     if (g_have_instance) {
@@ -767,6 +773,7 @@ static void bridge_left(int fd, unsigned int gen, const char *why) {
 }
 
 void ha_bridge_tick(void) {
+    ha_cmd_expire(); /* commands without a result after 2 s: 504 (12.4) */
     pthread_mutex_lock(&g_lock);
     out_t *list = g_out_head;
     g_out_head = g_out_tail = NULL;
@@ -897,6 +904,7 @@ int ha_bridge_forget(cJSON **reply) {
     g_bridge_fd = -1;
     g_bridge_gen = 0;
     g_since = 0;
+    ha_cmd_set_bridge(-1, 0);
     if (bfd >= 0) queue_out(bfd, bgen, NULL); /* closed by the main loop */
     pthread_mutex_unlock(&g_lock);
     cJSON_Delete(root);

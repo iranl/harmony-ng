@@ -52,6 +52,7 @@ typedef struct {
     char cmd_id[32];
     char tr[16];
     char plug[64];
+    char value[RF_VALUE_MAX]; /* the binding's fixed value (JSON), "" for none */
     uint64_t seen_ms; /* the key's last press or hold */
 } held_key_t;
 static held_key_t s_held[MAX_PAIRED_REMOTES + 1][HELD_KEYS_PER_SLOT];
@@ -79,8 +80,21 @@ static held_key_t *held_for_frame_unlocked(uint8_t slot, const char *button, uin
     return h;
 }
 
+/* the JSON text of a binding's fixed value (a Home Assistant slider or select command, docs/API.md
+ * 12.4): a number or a string, "" when there is none */
+static void binding_value(const cJSON *b, char *out, size_t len) {
+    if (!out || !len) return;
+    out[0] = '\0';
+    const cJSON *v = b ? cJSON_GetObjectItemCaseSensitive(b, "value") : NULL;
+    if (!v || !(cJSON_IsNumber(v) || cJSON_IsString(v))) return;
+    char *t = cJSON_PrintUnformatted(v);
+    if (t && strlen(t) < len) snprintf(out, len, "%s", t);
+    free(t);
+}
+
 static void held_keep_unlocked(uint8_t slot, const char *button, const char *dev, const char *cmd,
-                               const char *cmd_id, const char *tr, const char *plug, uint64_t now_ms) {
+                               const char *cmd_id, const char *tr, const char *plug, const char *value,
+                               uint64_t now_ms) {
     if (!layer_slot_ok(slot) || !button || !button[0]) return;
     held_key_t *h = held_find_unlocked(slot, button);
     if (!h) {
@@ -102,13 +116,14 @@ static void held_keep_unlocked(uint8_t slot, const char *button, const char *dev
     snprintf(h->cmd_id, sizeof(h->cmd_id), "%s", cmd_id ? cmd_id : "");
     snprintf(h->tr, sizeof(h->tr), "%s", tr ? tr : "");
     snprintf(h->plug, sizeof(h->plug), "%s", plug ? plug : "");
+    snprintf(h->value, sizeof(h->value), "%s", value ? value : "");
     h->seen_ms = now_ms;
 }
 
 /* A press that sends no command: its holds and its release send nothing */
 static void held_keep_nothing(uint8_t slot, const char *button, uint64_t now_ms) {
     pthread_mutex_lock(&g_map_lock);
-    held_keep_unlocked(slot, button, "", "", "", "", "", now_ms);
+    held_keep_unlocked(slot, button, "", "", "", "", "", "", now_ms);
     pthread_mutex_unlock(&g_map_lock);
 }
 
@@ -376,13 +391,15 @@ cJSON *get_remote_map_unlocked(uint8_t slot) {
 static bool get_remote_list_button_ref(uint8_t slot, const char *act_or_dev, const char *list_key, int btn_idx,
                                        char *out_dev, size_t dev_sz, char *out_cmd, size_t cmd_sz,
                                        char *out_cmd_id, size_t cmd_id_sz,
-                                       char *out_tr, size_t tr_sz, char *out_plug, size_t plug_sz) {
+                                       char *out_tr, size_t tr_sz, char *out_plug, size_t plug_sz,
+                                       char *out_value, size_t value_sz) {
     if (!act_or_dev || !list_key || !out_dev || !out_cmd || dev_sz == 0 || cmd_sz == 0) return false;
     out_dev[0] = '\0';
     out_cmd[0] = '\0';
     if (out_cmd_id && cmd_id_sz) out_cmd_id[0] = '\0';
     if (out_tr && tr_sz) out_tr[0] = '\0';
     if (out_plug && plug_sz) out_plug[0] = '\0';
+    if (out_value && value_sz) out_value[0] = '\0';
     bool handled = false;
 
     pthread_mutex_lock(&g_map_lock);
@@ -416,6 +433,7 @@ static bool get_remote_list_button_ref(uint8_t slot, const char *act_or_dev, con
                             if (out_plug && plug_sz && jplug && cJSON_IsString(jplug) && jplug->valuestring) {
                                 snprintf(out_plug, plug_sz, "%s", jplug->valuestring);
                             }
+                            binding_value(item, out_value, value_sz);
                             handled = true;
                         }
                     }
@@ -430,23 +448,27 @@ static bool get_remote_list_button_ref(uint8_t slot, const char *act_or_dev, con
 bool get_remote_screen_button_ref(uint8_t slot, const char *act_or_dev, int btn_idx,
                                   char *out_dev, size_t dev_sz, char *out_cmd, size_t cmd_sz,
                                   char *out_cmd_id, size_t cmd_id_sz,
-                                  char *out_tr, size_t tr_sz, char *out_plug, size_t plug_sz) {
+                                  char *out_tr, size_t tr_sz, char *out_plug, size_t plug_sz,
+                                  char *out_value, size_t value_sz) {
     return get_remote_list_button_ref(slot, act_or_dev, "screen_buttons", btn_idx,
                                       out_dev, dev_sz, out_cmd, cmd_sz,
-                                      out_cmd_id, cmd_id_sz, out_tr, tr_sz, out_plug, plug_sz);
+                                      out_cmd_id, cmd_id_sz, out_tr, tr_sz, out_plug, plug_sz,
+                                      out_value, value_sz);
 }
 
 bool get_remote_favorite_button_ref(uint8_t slot, const char *act_or_dev, int btn_idx,
                                     char *out_dev, size_t dev_sz, char *out_cmd, size_t cmd_sz,
                                     char *out_cmd_id, size_t cmd_id_sz,
-                                    char *out_tr, size_t tr_sz, char *out_plug, size_t plug_sz) {
+                                    char *out_tr, size_t tr_sz, char *out_plug, size_t plug_sz,
+                                    char *out_value, size_t value_sz) {
     return get_remote_list_button_ref(slot, act_or_dev, "favorites", btn_idx,
                                       out_dev, dev_sz, out_cmd, cmd_sz,
-                                      out_cmd_id, cmd_id_sz, out_tr, tr_sz, out_plug, plug_sz);
+                                      out_cmd_id, cmd_id_sz, out_tr, tr_sz, out_plug, plug_sz,
+                                      out_value, value_sz);
 }
 
 bool get_remote_screen_button(uint8_t slot, const char *act_or_dev, int btn_idx, char *out_dev, size_t dev_sz, char *out_cmd, size_t cmd_sz) {
-    return get_remote_screen_button_ref(slot, act_or_dev, btn_idx, out_dev, dev_sz, out_cmd, cmd_sz, NULL, 0, NULL, 0, NULL, 0);
+    return get_remote_screen_button_ref(slot, act_or_dev, btn_idx, out_dev, dev_sz, out_cmd, cmd_sz, NULL, 0, NULL, 0, NULL, 0, NULL, 0);
 }
 
 bool rf_label_matches_prefix(const char *label, const char *prefix) {
@@ -539,7 +561,7 @@ int get_remote_device_screen_button(uint8_t slot, const char *dev_id, int btn_id
 }
 
 bool get_remote_favorite_button(uint8_t slot, const char *act_or_dev, int btn_idx, char *out_dev, size_t dev_sz, char *out_cmd, size_t cmd_sz) {
-    return get_remote_favorite_button_ref(slot, act_or_dev, btn_idx, out_dev, dev_sz, out_cmd, cmd_sz, NULL, 0, NULL, 0, NULL, 0);
+    return get_remote_favorite_button_ref(slot, act_or_dev, btn_idx, out_dev, dev_sz, out_cmd, cmd_sz, NULL, 0, NULL, 0, NULL, 0, NULL, 0);
 }
 
 static bool rf_keymap_list_button_action(uint8_t slot, const char *act_or_dev, const char *list_key, int btn_idx) {
@@ -846,7 +868,8 @@ static const char *json_esc(char *out, size_t n, const char *in) {
 static void run_remote_button(uint8_t slot, const char *button_name, const char *action_state, const char *dev_id,
                               uint64_t ts_ms, char *out_dev, size_t out_dev_len, char *out_cmd, size_t out_cmd_len,
                               char *out_cmd_id, size_t out_cmd_id_len,
-                              char *out_tr, size_t out_tr_len, char *out_plug, size_t out_plug_len) {
+                              char *out_tr, size_t out_tr_len, char *out_plug, size_t out_plug_len,
+                              char *out_value, size_t out_value_len) {
     int is_press = (strcmp(action_state, "release") != 0);
 
     int first_press = (strcmp(action_state, "press") == 0);
@@ -922,6 +945,7 @@ static void run_remote_button(uint8_t slot, const char *button_name, const char 
                 if (out_cmd_id && out_cmd_id_len) snprintf(out_cmd_id, out_cmd_id_len, "%s", h->cmd_id);
                 if (out_tr && out_tr_len) snprintf(out_tr, out_tr_len, "%s", h->tr);
                 if (out_plug && out_plug_len) snprintf(out_plug, out_plug_len, "%s", h->plug);
+                if (out_value && out_value_len) snprintf(out_value, out_value_len, "%s", h->value);
             }
             if (!is_press) h->button[0] = '\0';
             pthread_mutex_unlock(&g_map_lock);
@@ -944,6 +968,7 @@ static void run_remote_button(uint8_t slot, const char *button_name, const char 
     char cmd_id_buf[32] = {0};
     char tr_buf[16] = {0};
     char plug_buf[64] = {0};
+    char value_buf[RF_VALUE_MAX] = {0};
     char target_act_id_buf[64] = {0};
     int sleep_minutes = -1; /* -1: no "minutes", the remote's Sleep Timer screen */
 
@@ -1021,6 +1046,7 @@ static void run_remote_button(uint8_t slot, const char *button_name, const char 
             cJSON *j_scmd = (send && cJSON_IsObject(send)) ? cJSON_GetObjectItemCaseSensitive(send, "command") : NULL;
             if (j_sdev && cJSON_IsString(j_sdev)) snprintf(dev_id_buf, sizeof(dev_id_buf), "%s", j_sdev->valuestring);
             if (j_scmd && cJSON_IsString(j_scmd)) snprintf(cmd_buf, sizeof(cmd_buf), "%s", j_scmd->valuestring);
+            if (send && cJSON_IsObject(send)) binding_value(send, value_buf, sizeof(value_buf));
             if (!dev_id_buf[0] || !cmd_buf[0]) dev_id_buf[0] = cmd_buf[0] = '\0';
             /* Any layer on goes off (a named one too); off, the activity's own goes on */
             s_layer_name[slot][0] = '\0';
@@ -1046,6 +1072,7 @@ static void run_remote_button(uint8_t slot, const char *button_name, const char 
         if (j_tr && cJSON_IsString(j_tr)) strncpy(tr_buf, j_tr->valuestring, sizeof(tr_buf) - 1);
         cJSON *j_plug = cJSON_GetObjectItemCaseSensitive(btn_cfg, "plugin");
         if (j_plug && cJSON_IsString(j_plug)) strncpy(plug_buf, j_plug->valuestring, sizeof(plug_buf) - 1);
+        binding_value(btn_cfg, value_buf, sizeof(value_buf));
 
         cJSON *j_target_act = cJSON_GetObjectItemCaseSensitive(btn_cfg, "activityId");
         if (!j_target_act) j_target_act = cJSON_GetObjectItemCaseSensitive(btn_cfg, "targetActivity");
@@ -1069,7 +1096,8 @@ static void run_remote_button(uint8_t slot, const char *button_name, const char 
     /* the press's command, for its holds and its release ("" when it sends none) */
     if (pressed && (!numpad_dev[0] || sends)) {
         held_keep_unlocked(slot, button_name, sends ? dev_id_buf : "", sends ? cmd_buf : "",
-                           sends ? cmd_id_buf : "", sends ? tr_buf : "", sends ? plug_buf : "", ts_ms);
+                           sends ? cmd_id_buf : "", sends ? tr_buf : "", sends ? plug_buf : "",
+                           sends ? value_buf : "", ts_ms);
     }
     pthread_mutex_unlock(&g_map_lock);
 
@@ -1081,7 +1109,7 @@ static void run_remote_button(uint8_t slot, const char *button_name, const char 
         if (pressed) {
             pthread_mutex_lock(&g_map_lock);
             held_keep_unlocked(slot, button_name, sends ? dev_id_buf : "", sends ? cmd_buf : "",
-                               "", "", "", ts_ms);
+                               "", "", "", "", ts_ms);
             pthread_mutex_unlock(&g_map_lock);
         }
     }
@@ -1093,6 +1121,7 @@ static void run_remote_button(uint8_t slot, const char *button_name, const char 
         if (out_cmd_id && out_cmd_id_len) snprintf(out_cmd_id, out_cmd_id_len, "%s", cmd_id_buf);
         if (out_tr && out_tr_len) snprintf(out_tr, out_tr_len, "%s", tr_buf);
         if (out_plug && out_plug_len) snprintf(out_plug, out_plug_len, "%s", plug_buf);
+        if (out_value && out_value_len) snprintf(out_value, out_value_len, "%s", value_buf);
     } else if (is_press && (strcmp(act_type_buf, "activity_start") == 0 || strcmp(act_type_buf, "change_activity") == 0) && target_act_id_buf[0]) {
         char body[160], e_act[128];
         snprintf(body, sizeof(body), "{\"activity\":\"%s\"}", json_esc(e_act, sizeof(e_act), target_act_id_buf));
@@ -1140,7 +1169,7 @@ static int key_channel_send(const char *msg, size_t len) {
  * within 2 s). A press or hold that does not fit is dropped: hub_daemon would skip it as stale. */
 static int send_key_event(uint8_t slot, const char *button, const char *action,
                           const char *dev, const char *cmd, const char *cmd_id,
-                          const char *tr, const char *plug, uint64_t ts_ms) {
+                          const char *tr, const char *plug, const char *value, uint64_t ts_ms) {
     pthread_mutex_lock(&s_key_seq_lock);
     uint32_t seq = ++s_key_seq;
     pthread_mutex_unlock(&s_key_seq_lock);
@@ -1158,6 +1187,8 @@ static int send_key_event(uint8_t slot, const char *button, const char *action,
         if (cmd_id && cmd_id[0]) cJSON_AddStringToObject(o, "commandId", cmd_id);
         if (tr && tr[0]) cJSON_AddStringToObject(o, "transport", tr);
         if (plug && plug[0]) cJSON_AddStringToObject(o, "plugin", plug);
+        cJSON *v = (value && value[0]) ? cJSON_Parse(value) : NULL;
+        if (v) cJSON_AddItemToObject(o, "value", v);
     }
     char *msg = cJSON_PrintUnformatted(o);
     cJSON_Delete(o);
@@ -1187,16 +1218,20 @@ static void dispatch_remote_button_at(uint8_t slot, const char *button_name, con
     char mapped_cid[32] = {0};
     char mapped_tr[16] = {0};
     char mapped_plug[64] = {0};
+    char mapped_value[RF_VALUE_MAX] = {0};
     const char *action = action_state ? action_state : "press";
     run_remote_button(slot, button_name, action, dev_id, ts_ms, mapped_dev, sizeof(mapped_dev),
                       mapped_cmd, sizeof(mapped_cmd), mapped_cid, sizeof(mapped_cid),
-                      mapped_tr, sizeof(mapped_tr), mapped_plug, sizeof(mapped_plug));
+                      mapped_tr, sizeof(mapped_tr), mapped_plug, sizeof(mapped_plug),
+                      mapped_value, sizeof(mapped_value));
 
     if (send_key_event(slot, button_name, action, mapped_dev, mapped_cmd, mapped_cid,
-                       mapped_tr, mapped_plug, ts_ms) == 0) return;
+                       mapped_tr, mapped_plug, mapped_value, ts_ms) == 0) return;
 
-    /* No key channel (an older hub_daemon): the HTTP routes, the device command first */
-    char body[768];
+    /* No key channel (an older hub_daemon): the HTTP routes, the device command first. The
+     * origin (and slot) tell hub_daemon a remote sent it (docs/API.md 12.4: the origin follows
+     * the sender, not the route); hub_daemon takes them only from the Hub itself. */
+    char body[896];
     char e_dev[128], e_cmd[128], e_act[32], e_btn[96], e_cid[64], e_tr[32], e_plug[96];
     json_esc(e_dev, sizeof(e_dev), mapped_dev);
     json_esc(e_cmd, sizeof(e_cmd), mapped_cmd);
@@ -1207,12 +1242,14 @@ static void dispatch_remote_button_at(uint8_t slot, const char *button_name, con
     json_esc(e_plug, sizeof(e_plug), mapped_plug);
     if (mapped_dev[0] && (mapped_cmd[0] || mapped_cid[0])) {
         snprintf(body, sizeof(body),
-                 "{\"deviceId\":\"%s\",\"command\":\"%s\"%s%s%s%s%s%s%s%s%s,\"action\":\"%s\"}",
+                 "{\"deviceId\":\"%s\",\"command\":\"%s\"%s%s%s%s%s%s%s%s%s%s%s,\"action\":\"%s\","
+                 "\"origin\":\"remote\",\"slot\":%d}",
                  e_dev, e_cmd,
                  mapped_cid[0] ? ",\"commandId\":\"" : "", mapped_cid[0] ? e_cid : "", mapped_cid[0] ? "\"" : "",
                  mapped_tr[0] ? ",\"transport\":\"" : "", mapped_tr[0] ? e_tr : "", mapped_tr[0] ? "\"" : "",
                  mapped_plug[0] ? ",\"plugin\":\"" : "", mapped_plug[0] ? e_plug : "", mapped_plug[0] ? "\"" : "",
-                 e_act);
+                 mapped_value[0] ? ",\"value\":" : "", mapped_value,
+                 e_act, slot);
         http_post_local(WEBUI_PORT, "/api/ir-send", body);
     }
 
@@ -1249,6 +1286,7 @@ typedef struct {
     char param3[32];
     char tr[16];
     char plug[64];
+    char value[RF_VALUE_MAX]; /* a screen button's fixed value (RF_EV_DEVICE_CMD), "" for none */
     uint64_t ts_ms; /* when the key or the screen button came in (RF_EV_BUTTON, RF_EV_DEVICE_CMD) */
 } rf_event_t;
 
@@ -1325,12 +1363,18 @@ void enqueue_remote_button(uint8_t slot, const char *name, const char *action, c
 
 void enqueue_remote_device_cmd_ref(const char *dev_id, const char *cmd, const char *cmd_id,
                                    const char *tr, const char *plug) {
+    enqueue_remote_device_cmd_slot(1, dev_id, cmd, cmd_id, tr, plug, NULL);
+}
+
+void enqueue_remote_device_cmd_slot(uint8_t slot, const char *dev_id, const char *cmd, const char *cmd_id,
+                                    const char *tr, const char *plug, const char *value) {
     if (!dev_id || !cmd) return;
     pthread_mutex_lock(&g_rf_q_mutex);
     int next = (g_rf_q_head + 1) % RF_QUEUE_SIZE;
     if (next != g_rf_q_tail) {
         g_rf_queue[g_rf_q_head].kind = RF_EV_DEVICE_CMD;
-        g_rf_queue[g_rf_q_head].slot = 1;
+        g_rf_queue[g_rf_q_head].slot = slot;
+        snprintf(g_rf_queue[g_rf_q_head].value, sizeof(g_rf_queue[0].value), "%s", value ? value : "");
         strncpy(g_rf_queue[g_rf_q_head].param1, dev_id, sizeof(g_rf_queue[0].param1) - 1);
         g_rf_queue[g_rf_q_head].param1[sizeof(g_rf_queue[0].param1) - 1] = '\0';
         strncpy(g_rf_queue[g_rf_q_head].param2, cmd, sizeof(g_rf_queue[0].param2) - 1);
@@ -1527,15 +1571,17 @@ void *dispatch_worker(void *arg) {
              * it is late instead of sending it late. Without a key channel, the same as a live
              * POST /api/ir-send. */
             if (send_key_event(ev.slot, ev.param2, "tap", ev.param1, ev.param2, ev.param3,
-                               ev.tr, ev.plug, ev.ts_ms) == 0) continue;
-            char body[768], e_dev[192], e_cmd[192], e_cid[64], e_tr[32], e_plug[96];
+                               ev.tr, ev.plug, ev.value, ev.ts_ms) == 0) continue;
+            char body[896], e_dev[192], e_cmd[192], e_cid[64], e_tr[32], e_plug[96];
             snprintf(body, sizeof(body),
-                     "{\"deviceId\":\"%s\",\"command\":\"%s\"%s%s%s%s%s%s%s%s%s,\"live\":true}",
+                     "{\"deviceId\":\"%s\",\"command\":\"%s\"%s%s%s%s%s%s%s%s%s%s%s,\"live\":true,"
+                     "\"origin\":\"remote\",\"slot\":%d}",
                      json_esc(e_dev, sizeof(e_dev), ev.param1),
                      json_esc(e_cmd, sizeof(e_cmd), ev.param2),
                      ev.param3[0] ? ",\"commandId\":\"" : "", ev.param3[0] ? json_esc(e_cid, sizeof(e_cid), ev.param3) : "", ev.param3[0] ? "\"" : "",
                      ev.tr[0] ? ",\"transport\":\"" : "", ev.tr[0] ? json_esc(e_tr, sizeof(e_tr), ev.tr) : "", ev.tr[0] ? "\"" : "",
-                     ev.plug[0] ? ",\"plugin\":\"" : "", ev.plug[0] ? json_esc(e_plug, sizeof(e_plug), ev.plug) : "", ev.plug[0] ? "\"" : "");
+                     ev.plug[0] ? ",\"plugin\":\"" : "", ev.plug[0] ? json_esc(e_plug, sizeof(e_plug), ev.plug) : "", ev.plug[0] ? "\"" : "",
+                     ev.value[0] ? ",\"value\":" : "", ev.value, ev.slot);
             http_post_local(WEBUI_PORT, "/api/ir-send", body);
         } else if (ev.kind == RF_EV_ACTIVITY) {
             dispatch_activity_to_daemon(ev.param1);

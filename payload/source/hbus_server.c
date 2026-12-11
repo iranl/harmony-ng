@@ -418,6 +418,12 @@ static cJSON *cmd_holdaction(const char *cmd, const cJSON *id, const cJSON *para
     }
     char dev[32];
     hbus_resolve_id(dev_num, dev, sizeof(dev));
+    /* this port has no authentication: it sends to no Home Assistant device (API.md 12.4) */
+    if (hw_device_command_is_ha_ref(dev, 0, NULL, command, NULL, NULL)) {
+        cJSON_Delete(a);
+        HUB_LOG_INFO("HBUS: holdAction '%s' of device %s refused: a Home Assistant command", command, dev);
+        return reply(cmd, id, 403, HW_ERR_HA_AUTH_TEXT, NULL);
+    }
     /* press, then "hold" every ~200 ms while the key is down, then release: a hold is the held
      * key's heartbeat (it was another press, so a device at Press Repeats 0 got a frame per
      * message instead of repeats from the first hold) */
@@ -453,6 +459,12 @@ static cJSON *cmd_changechannel(const char *cmd, const cJSON *id, const cJSON *p
     if (g_chan_digits[g_chan_idx]) return reply(cmd, id, 500, "Busy", NULL);
     char dev[32];
     if (!channel_device(dev, sizeof(dev))) return reply(cmd, id, 500, "No channel device", NULL);
+    /* this port has no authentication: no digit goes to Home Assistant (12.1), as a Combined
+     * channel device's "ha" command would (a HomeAssistant device is never the channel device) */
+    for (const char *p = channel; *p; p++) {
+        char digit[2] = { *p, '\0' };
+        if (hw_device_command_is_ha_ref(dev, 0, NULL, digit, NULL, NULL)) return reply(cmd, id, 403, HW_ERR_HA_AUTH_TEXT, NULL);
+    }
     snprintf(g_chan_device, sizeof(g_chan_device), "%s", dev);
     snprintf(g_chan_digits, sizeof(g_chan_digits), "%s", channel);
     g_chan_idx = 0;

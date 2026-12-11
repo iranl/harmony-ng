@@ -488,12 +488,28 @@ void dispatch_button_event(const char *btn, int is_press) {
                 return;
             }
         }
-        /* Non-BT device (IR / MQTT) */
-        char body[256];
+        /* Non-BT device (IR / MQTT / Home Assistant) */
         const char *act_name = (is_press == 2) ? "hold" : (is_press == 0 ? "release" : "press");
-        /* live: a person's press, dropped by hub_daemon when it is late, as a key from the RF remote */
-        snprintf(body, sizeof(body), "{\"deviceId\":\"%s\",\"command\":\"%s\",\"action\":\"%s\",\"live\":true}", target, cmd, act_name);
-        trigger_http_post("/api/ir-send", body);
+        /* live: a person's press, dropped by hub_daemon when it is late, as a key from the RF
+         * remote. origin: the Bluetooth remote sent it, not a REST client (docs/API.md 12.4);
+         * value: the binding's fixed value of a Home Assistant slider or select command. Built
+         * with cJSON: the names are escaped. */
+        cJSON *jb = cJSON_CreateObject();
+        if (jb) {
+            cJSON_AddStringToObject(jb, "deviceId", target);
+            cJSON_AddStringToObject(jb, "command", cmd);
+            cJSON_AddStringToObject(jb, "action", act_name);
+            cJSON_AddTrueToObject(jb, "live");
+            cJSON_AddStringToObject(jb, "origin", "bt_remote");
+            cJSON *jv = cJSON_GetObjectItemCaseSensitive(btn_obj, "value");
+            if (jv && (cJSON_IsNumber(jv) || cJSON_IsString(jv))) cJSON_AddItemToObject(jb, "value", cJSON_Duplicate(jv, 1));
+            char *body = cJSON_PrintUnformatted(jb);
+            cJSON_Delete(jb);
+            if (body) {
+                trigger_http_post("/api/ir-send", body);
+                free(body);
+            }
+        }
         snprintf(msg, sizeof(msg), "Dispatched device_cmd %s: dev=%s cmd=%s", act_name, target, cmd);
         hub_bt_log_debug(msg);
     } else if (is_press == 1) {

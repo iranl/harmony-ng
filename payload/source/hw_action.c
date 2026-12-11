@@ -16,6 +16,7 @@
 #include "net_action.h"
 #include "cJSON.h"
 #include "mono_cond.h"
+#include "ha_value.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -117,6 +118,85 @@ static __thread uint32_t s_send_wait_ms;
 
 uint32_t hw_last_send_wait_ms(void) {
     return s_send_wait_ms;
+}
+
+/* The sender's context for a Home Assistant command (hw_action.h) */
+__thread hw_send_ctx_t *g_hw_send_ctx;
+static hw_ha_sender_t s_ha_sender;
+static pthread_mutex_t s_ha_sender_lock = PTHREAD_MUTEX_INITIALIZER;
+
+void hw_set_ha_sender(const hw_ha_sender_t *sender) {
+    pthread_mutex_lock(&s_ha_sender_lock);
+    if (sender) s_ha_sender = *sender;
+    else memset(&s_ha_sender, 0, sizeof(s_ha_sender));
+    pthread_mutex_unlock(&s_ha_sender_lock);
+}
+
+static hw_ha_sender_t ha_sender(void) {
+    pthread_mutex_lock(&s_ha_sender_lock);
+    hw_ha_sender_t s = s_ha_sender;
+    pthread_mutex_unlock(&s_ha_sender_lock);
+    return s;
+}
+
+int hw_ha_connected(void) {
+    hw_ha_sender_t s = ha_sender();
+    return s.connected ? s.connected() : 0;
+}
+
+int hw_send_result_http(int rc, const hw_send_ctx_t *ctx, const char **text) {
+    const char *t = NULL;
+    int code = 500;
+    switch (rc) {
+    case 0: code = 200; break;
+    case -5: code = 404; t = "Device not found"; break;
+    case -6: code = 404; t = "Command not found"; break;
+    case HW_ERR_VALUE_RANGE: code = 400; t = "value out of range"; break;
+    case HW_ERR_VALUE_MISSING: code = 400; t = "value required (the command has a range)"; break;
+    case HW_ERR_HA_VALUE_MISSING: code = 400; t = "value required"; break;
+    case HW_ERR_QUEUE_FULL: code = 503; t = "send queue full"; break;
+    case HW_ERR_TRANSPORT_OFF: code = 409; t = "the command's transport is not on the device's list"; break;
+    case HW_ERR_AMBIGUOUS_CMD: code = 409; t = "Multiple commands match that name; specify commandId or transport"; break;
+    case HW_ERR_HA_BY_NAME: code = 400; t = "address Home Assistant devices by id"; break;
+    case HW_ERR_HA_NOT_EXPORTED: code = 409; t = HW_ERR_HA_NOT_EXPORTED_TEXT; break;
+    case HW_ERR_HA_AUTH: code = 403; t = HW_ERR_HA_AUTH_TEXT; break;
+    case HW_ERR_HA_MQTT: code = 403; t = HW_ERR_HA_MQTT_TEXT; break;
+    case HW_ERR_HA_NO_BRIDGE: code = 503; t = HW_ERR_HA_NO_BRIDGE_TEXT; break;
+    case HW_ERR_HA_WAITERS: code = 503; t = HW_ERR_HA_WAITERS_TEXT; break;
+    case HW_ERR_HA_TIMEOUT: code = 504; t = HW_ERR_HA_TIMEOUT_TEXT; break;
+    case HW_ERR_HA_FAILED: code = 502; t = (ctx && ctx->error[0]) ? ctx->error : "Home Assistant refused the command"; break;
+    default: t = "IR transmit failed"; break;
+    }
+    if (text) *text = t;
+    return code;
+}
+
+/* The duplicate filter (90 ms) of every command, Home Assistant's too (12.4): the last accepted
+ * press or tap */
+static pthread_mutex_t s_press_lock = PTHREAD_MUTEX_INITIALIZER;
+static uint64_t s_last_press_ms = 0;
+static char s_last_press_dev[64] = {0};
+static char s_last_press_cmd[64] = {0};
+
+/* 1 when a press or tap of dev/cmd that arrived at arrival_ms repeats the last accepted one
+ * within 90 ms (it is dropped); else it becomes the last one. Other actions: 0. The window runs
+ * from the arrival of the previous accepted press or tap: it used to run from the end of the
+ * last send or release, which dropped a real quick second press. */
+static int press_is_duplicate(const char *dev, const char *cmd, int action, uint64_t arrival_ms) {
+    if (action != HW_BTN_ACTION_TAP && action != HW_BTN_ACTION_PRESS) return 0;
+    pthread_mutex_lock(&s_press_lock);
+    if (s_last_press_ms > 0 && strcmp(s_last_press_dev, dev) == 0 && strcmp(s_last_press_cmd, cmd) == 0) {
+        uint64_t elapsed = (arrival_ms > s_last_press_ms) ? (arrival_ms - s_last_press_ms) : 0;
+        if (elapsed < 90) {
+            pthread_mutex_unlock(&s_press_lock);
+            return 1;
+        }
+    }
+    s_last_press_ms = arrival_ms;
+    snprintf(s_last_press_dev, sizeof(s_last_press_dev), "%s", dev);
+    snprintf(s_last_press_cmd, sizeof(s_last_press_cmd), "%s", cmd);
+    pthread_mutex_unlock(&s_press_lock);
+    return 0;
 }
 
 /* s_ir_hold.lock held on entry and on return; returns when a key is handed over */
@@ -902,7 +982,10 @@ static int ha_unexported(const cJSON *item) {
     return cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(item, "ha"), "exported"));
 }
 
-static int ha_target_unexported(const cJSON *devs, const cJSON *dev, const cJSON *cmd) {
+/* The HomeAssistant device and command a send lands on (12.3): the device itself, or for a
+ * Combined device's "ha" command the one its ha {device, key} names (NULL when that is gone) */
+static void ha_resolve(const cJSON *devs, const cJSON *dev, const cJSON *cmd,
+                       const cJSON **ha_dev, const cJSON **ha_cmd) {
     if (!device_is_home_assistant(dev)) {
         const cJSON *ref = cJSON_GetObjectItemCaseSensitive(cmd, "ha");
         const cJSON *rd = cJSON_GetObjectItemCaseSensitive(ref, "device");
@@ -923,9 +1006,9 @@ static int ha_target_unexported(const cJSON *devs, const cJSON *dev, const cJSON
                 break;
             }
         }
-        if (!dev) return 0;
         const cJSON *c;
-        cJSON_ArrayForEach(c, cJSON_GetObjectItemCaseSensitive(dev, "commands")) {
+        const cJSON *cmds = dev ? cJSON_GetObjectItemCaseSensitive(dev, "commands") : NULL;
+        cJSON_ArrayForEach(c, cmds) {
             const char *k = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(c, "ha"), "key"));
             if (rkey && k && strcmp(k, rkey) == 0) {
                 cmd = c;
@@ -933,7 +1016,76 @@ static int ha_target_unexported(const cJSON *devs, const cJSON *dev, const cJSON
             }
         }
     }
-    return ha_unexported(dev) || (cmd && ha_unexported(cmd));
+    *ha_dev = dev;
+    *ha_cmd = dev ? cmd : NULL;
+}
+
+static const char *ha_key_of(const cJSON *item) {
+    return cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(item, "ha"), "key"));
+}
+
+static const char *id_text(const cJSON *item, char *buf, size_t len) {
+    const cJSON *j = cJSON_GetObjectItemCaseSensitive(item, "id");
+    if (cJSON_IsString(j) && j->valuestring) snprintf(buf, len, "%s", j->valuestring);
+    else if (cJSON_IsNumber(j)) snprintf(buf, len, "%ld", (long)j->valuedouble);
+    else buf[0] = '\0';
+    return buf;
+}
+
+/* A Home Assistant command (12.1 "Who may send", 12.4): the refusals, the value, the duplicate
+ * filter, then the daemon's sender. Never infrared or another transport. */
+static int ha_send(const cJSON *devs, const cJSON *target_dev, const cJSON *target_cmd,
+                   const char *dev_label, const char *command, int action, uint64_t arrival_ms) {
+    hw_send_ctx_t none;
+    memset(&none, 0, sizeof(none));
+    hw_send_ctx_t *ctx = g_hw_send_ctx ? g_hw_send_ctx : &none;
+    ctx->error[0] = '\0';
+    hw_ha_sender_t sender = ha_sender();
+    int refused = sender.allowed ? sender.allowed(ctx->origin) : 0;
+    if (refused) {
+        printf("[!] Command '%s' of device '%s' not sent: %s\n", command, dev_label,
+               refused == HW_ERR_HA_MQTT ? "over MQTT without a broker login" : "authentication is off");
+        return refused;
+    }
+    const cJSON *hdev = NULL, *hcmd = NULL;
+    ha_resolve(devs, target_dev, target_cmd, &hdev, &hcmd);
+    if (!hdev || !hcmd || ha_unexported(hdev) || ha_unexported(hcmd)) {
+        printf("[!] Command '%s' of device '%s' not sent: not exported by Home Assistant\n", command, dev_label);
+        return HW_ERR_HA_NOT_EXPORTED;
+    }
+    const char *cls = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(hcmd, "class"));
+    int step = cls && strcmp(cls, "step") == 0;
+    /* the value goes with what sends: a tap, a press, a step's hold (12.4 "Values") */
+    char value[HA_VALUE_TEXT_MAX];
+    value[0] = '\0';
+    if (action == HW_BTN_ACTION_TAP || action == HW_BTN_ACTION_PRESS || (action == HW_BTN_ACTION_REPEAT && step)) {
+        int vr = ha_value_check_text(hcmd, ctx->value, value, sizeof(value));
+        if (vr != HA_VALUE_OK) {
+            /* a fixed value that left the options in a later catalog lands here too (12.4) */
+            printf("[!] Command '%s' of device '%s' not sent: %s\n", command, dev_label,
+                   vr == HA_VALUE_MISSING ? "value required" : "value out of range");
+            return vr == HA_VALUE_MISSING ? HW_ERR_HA_VALUE_MISSING : HW_ERR_VALUE_RANGE;
+        }
+    }
+    char did[32];
+    id_text(hdev, did, sizeof(did));
+    if (press_is_duplicate(did, ha_key_of(hcmd) ? ha_key_of(hcmd) : command, action, arrival_ms)) return 0;
+    if (!sender.send) {
+        if (action == HW_BTN_ACTION_RELEASE) return 0;
+        return HW_ERR_HA_NO_BRIDGE;
+    }
+    hw_ha_send_t req;
+    memset(&req, 0, sizeof(req));
+    req.device = did;
+    req.device_key = ha_key_of(hdev);
+    req.command = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(hcmd, "name"));
+    if (!req.command) req.command = command;
+    req.command_key = ha_key_of(hcmd);
+    req.value = value[0] ? value : NULL;
+    req.step = step;
+    req.action = action;
+    req.ctx = ctx;
+    return sender.send(&req);
 }
 
 static int send_match_in(const cJSON *root, const char *target, int match_mode,
@@ -1034,17 +1186,13 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
     if (!target_cmd && (combined || (!is_mqtt && !is_plugin))) {
         return -6;
     }
-    /* Home Assistant devices, and a Combined device's "ha" commands, go to the bridge (12.4,
-     * not implemented yet): never out as infrared or over another transport */
+    /* Home Assistant devices, and a Combined device's "ha" commands, go to the bridge (12.4):
+     * never out as infrared or over another transport */
     if (device_is_home_assistant(target_dev) || (combined && device_command_transport(target_dev, target_cmd) == DEV_TR_HA)) {
-        if (ha_target_unexported(devs, target_dev, target_cmd)) {
-            printf("[!] Command '%s' of device '%s' not sent: not exported by Home Assistant\n",
-                   command, dev_name[0] ? dev_name : target);
-            return HW_ERR_HA_NOT_EXPORTED;
-        }
-        printf("[!] Command '%s' of device '%s' not sent: Home Assistant commands are not sent yet\n",
-               command, dev_name[0] ? dev_name : target);
-        return HW_ERR_HA_NOT_SENT;
+        struct timespec ats;
+        clock_gettime(CLOCK_MONOTONIC, &ats);
+        return ha_send(devs, target_dev, target_cmd, dev_name[0] ? dev_name : target, command, action,
+                       (uint64_t)ats.tv_sec * 1000ULL + (uint64_t)ats.tv_nsec / 1000000ULL);
     }
     if (combined && !plugin_id[0]) {
         device_command_plugin_id(target_dev, target_cmd, plugin_id, sizeof(plugin_id));
@@ -1170,10 +1318,6 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
     static uint64_t s_last_cmd_time_ms = 0;
     static char s_last_device_id[64] = {0};
     static char s_last_cmd_name[64] = {0};
-    /* the last accepted press or tap, for the duplicate filter below */
-    static uint64_t s_last_press_ms = 0;
-    static char s_last_press_dev[64] = {0};
-    static char s_last_press_cmd[64] = {0};
 
     struct timespec ts;
     /* when the request came in, before it waits for a send in progress */
@@ -1186,22 +1330,10 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
     const char *cmd_id_key = cJSON_GetStringValue(target_cmd ? cJSON_GetObjectItemCaseSensitive(target_cmd, "id") : NULL);
     const char *debounce_cmd = (cmd_id_key && cmd_id_key[0]) ? cmd_id_key : command;
 
-    /* 90ms debounce rejection: drop rapid duplicate press/tap pulses on the same button. The
-     * window runs from the arrival of the previous accepted press or tap: it used to run from
-     * the end of the last send or release, which dropped a real quick second press. */
-    if (action == HW_BTN_ACTION_TAP || action == HW_BTN_ACTION_PRESS) {
-        if (s_last_press_ms > 0 &&
-            strcmp(s_last_press_dev, actual_dev_id) == 0 &&
-            strcmp(s_last_press_cmd, debounce_cmd) == 0) {
-            uint64_t elapsed = (arrival_ms > s_last_press_ms) ? (arrival_ms - s_last_press_ms) : 0;
-            if (elapsed < 90) {
-                pthread_mutex_unlock(&s_hw_cmd_lock);
-                return 0;
-            }
-        }
-        s_last_press_ms = arrival_ms;
-        snprintf(s_last_press_dev, sizeof(s_last_press_dev), "%s", actual_dev_id);
-        snprintf(s_last_press_cmd, sizeof(s_last_press_cmd), "%s", debounce_cmd);
+    /* 90ms debounce rejection: drop rapid duplicate press/tap pulses on the same button */
+    if (press_is_duplicate(actual_dev_id, debounce_cmd, action, arrival_ms)) {
+        pthread_mutex_unlock(&s_hw_cmd_lock);
+        return 0;
     }
 
     /* The gaps between two commands are for sequences (activity steps, command lists, API
@@ -1470,6 +1602,8 @@ int hw_command_value_in_range(const cJSON *cmd, int value) {
     return value >= cJSON_GetArrayItem(r, 0)->valueint && value <= cJSON_GetArrayItem(r, 1)->valueint;
 }
 
+static const cJSON *ha_command_in(const cJSON *devs, const cJSON *dev, const cJSON *c);
+
 int hw_device_command_needs_value_ref(const char *target, int match_mode,
                                       const char *command_id, const char *command,
                                       const char *transport, const char *plugin_id_filter) {
@@ -1482,7 +1616,10 @@ int hw_device_command_needs_value_ref(const char *target, int match_mode,
     const cJSON *dev = cJSON_IsArray(devs) ? find_device(devs, target, match_mode, NULL, 0) : NULL;
     int ambiguous = 0;
     const cJSON *c = dev ? find_device_command(dev, command_id, command, transport, plugin_id_filter, 0, &ambiguous) : NULL;
-    if (c) {
+    const cJSON *hc = ha_command_in(devs, dev, c);
+    if (hc) {
+        needs = ha_command_takes_value(hc) ? 2 : 0;
+    } else if (c) {
         const cJSON *kc = cJSON_GetObjectItemCaseSensitive(c, "keyCode");
         if (!cJSON_IsString(kc)) kc = cJSON_GetObjectItemCaseSensitive(c, "raw");
         int plugin = device_is_combined(dev) ? device_command_transport(dev, c) == DEV_TR_PLUGIN
@@ -1639,6 +1776,91 @@ int hw_device_command_transport_off_ref(const char *target, int match_mode,
     }
     release_device_list(&snap);
     return off;
+}
+
+/* The Home Assistant command a device's command lands on (12.3), or NULL when it is not one */
+static const cJSON *ha_command_in(const cJSON *devs, const cJSON *dev, const cJSON *c) {
+    if (!dev || !c) return NULL;
+    if (!device_is_home_assistant(dev) && !(device_is_combined(dev) && device_command_transport(dev, c) == DEV_TR_HA))
+        return NULL;
+    const cJSON *hdev = NULL, *hcmd = NULL;
+    ha_resolve(devs, dev, c, &hdev, &hcmd);
+    return hcmd ? hcmd : c;
+}
+
+int hw_device_command_is_ha_ref(const char *target, int match_mode,
+                                const char *command_id, const char *command,
+                                const char *transport, const char *plugin_id) {
+    if (!target || !target[0] || ((!command_id || !command_id[0]) && (!command || !command[0]))) return 0;
+    struct cfg_snap *snap = NULL;
+    const cJSON *root = get_device_list_acquire(&snap);
+    if (!root) return 0;
+    const cJSON *devs = cJSON_GetObjectItemCaseSensitive(root, "devices");
+    const cJSON *dev = cJSON_IsArray(devs) ? find_device(devs, target, match_mode, NULL, 0) : NULL;
+    int ambig = 0;
+    const cJSON *c = dev ? find_device_command(dev, command_id, command, transport, plugin_id, 0, &ambig) : NULL;
+    int is_ha = ha_command_in(devs, dev, c) != NULL;
+    release_device_list(&snap);
+    return is_ha;
+}
+
+int hw_device_command_value_check_ref(const char *target, int match_mode,
+                                      const char *command_id, const char *command,
+                                      const char *transport, const char *plugin_id,
+                                      const cJSON *value) {
+    if (!target || !target[0] || ((!command_id || !command_id[0]) && (!command || !command[0]))) return 0;
+    struct cfg_snap *snap = NULL;
+    const cJSON *root = get_device_list_acquire(&snap);
+    if (!root) return 0;
+    const cJSON *devs = cJSON_GetObjectItemCaseSensitive(root, "devices");
+    const cJSON *dev = cJSON_IsArray(devs) ? find_device(devs, target, match_mode, NULL, 0) : NULL;
+    int ambig = 0;
+    const cJSON *c = dev ? find_device_command(dev, command_id, command, transport, plugin_id, 0, &ambig) : NULL;
+    const cJSON *hc = ha_command_in(devs, dev, c);
+    int rc = 0;
+    if (hc) {
+        char text[HA_VALUE_TEXT_MAX];
+        int v = ha_value_check(hc, value, text, sizeof(text));
+        rc = v == HA_VALUE_MISSING ? HW_ERR_HA_VALUE_MISSING : v == HA_VALUE_RANGE ? HW_ERR_VALUE_RANGE : 0;
+    }
+    release_device_list(&snap);
+    return rc;
+}
+
+int hw_steps_value_check(const cJSON *steps, const char *device_id) {
+    const cJSON *st = NULL;
+    if (!cJSON_IsArray(steps)) return 0;
+    cJSON_ArrayForEach(st, steps) {
+        const char *type = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(st, "type"));
+        if (type && (strcasecmp(type, "Delay") == 0 || strcasecmp(type, "Switched") == 0 ||
+                     strcasecmp(type, "ActivitySwitched") == 0 || strcasecmp(type, "BTCommand") == 0))
+            continue;
+        char dev[32] = "";
+        const cJSON *jd = cJSON_GetObjectItemCaseSensitive(st, "deviceId");
+        if (cJSON_IsString(jd) && jd->valuestring) snprintf(dev, sizeof(dev), "%s", jd->valuestring);
+        else if (cJSON_IsNumber(jd)) snprintf(dev, sizeof(dev), "%ld", (long)jd->valuedouble);
+        if ((!dev[0] || strcmp(dev, "0") == 0) && device_id) snprintf(dev, sizeof(dev), "%s", device_id);
+        int rc = hw_device_command_value_check_ref(
+            dev, 0, cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(st, "commandId")),
+            cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(st, "command")),
+            cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(st, "transport")),
+            cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(st, "plugin")),
+            cJSON_GetObjectItemCaseSensitive(st, "value"));
+        if (rc != 0) return rc;
+    }
+    return 0;
+}
+
+int hw_device_is_ha(const char *target) {
+    if (!target || !target[0]) return 0;
+    struct cfg_snap *snap = NULL;
+    const cJSON *root = get_device_list_acquire(&snap);
+    if (!root) return 0;
+    const cJSON *devs = cJSON_GetObjectItemCaseSensitive(root, "devices");
+    const cJSON *dev = cJSON_IsArray(devs) ? find_device(devs, target, 1, NULL, 0) : NULL;
+    int r = dev && device_is_home_assistant(dev);
+    release_device_list(&snap);
+    return r;
 }
 
 int hw_device_command_transport_off(const char *target, int match_mode, const char *command) {

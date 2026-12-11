@@ -43,7 +43,7 @@ int hub_mqtt_queue_commands(const char *dev, int is_id, const char cmd_list[32][
 int hub_mqtt_queue_commands_ref(const char *dev, int is_id, const char cmd_list[32][64], int cmd_count,
                                 const char *cmd_id, const char *transport, const char *plugin_id,
                                 int num_repeats, int btn_action, double delay_secs, double hold_secs,
-                                int allow_ambiguous);
+                                int allow_ambiguous, int ha_origin);
 int hub_mqtt_queue_busy(void);
 /* Drops every queued command job (a held command is released first); returns how many */
 int hub_mqtt_queue_clear(void);

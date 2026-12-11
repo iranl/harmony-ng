@@ -1264,6 +1264,11 @@ void sanitize_activity_steps(cJSON *steps) {
             if (hold_val > 0 && !is_bt) {
                 cJSON_AddNumberToObject(clean_step, "hold", hold_val); /* a raw BTCommand is always a tap */
             }
+            /* the fixed value of a Home Assistant slider or select (12.4): a number or a string,
+             * checked against the command by the save (hw_steps_value_check) */
+            const cJSON *step_val = cJSON_GetObjectItemCaseSensitive(s, "value");
+            if (!is_bt && (cJSON_IsNumber(step_val) || (cJSON_IsString(step_val) && step_val->valuestring)))
+                cJSON_AddItemToObject(clean_step, "value", cJSON_Duplicate(step_val, 0));
             cJSON_AddItemToArray(new_arr, clean_step);
         }
     }

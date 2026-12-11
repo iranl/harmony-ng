@@ -224,15 +224,24 @@ void handle_rf_frame(const rf_frame_t *f) {
                             cJSON *jcid = cJSON_GetObjectItem(item, "commandId");
                             cJSON *jtr = cJSON_GetObjectItem(item, "transport");
                             cJSON *jplug = cJSON_GetObjectItem(item, "plugin");
+                            /* the button's fixed value (docs/API.md 12.4), as JSON text */
+                            cJSON *jval = cJSON_GetObjectItem(item, "value");
+                            char *val_txt = (jval && (cJSON_IsNumber(jval) || cJSON_IsString(jval))) ? cJSON_PrintUnformatted(jval) : NULL;
+                            if (val_txt && strlen(val_txt) >= RF_VALUE_MAX) {
+                                free(val_txt);
+                                val_txt = NULL;
+                            }
                             if (jdev && jcmd && jdev->valuestring && jcmd->valuestring) {
                                 RF_LOG(LOG_LEVEL_DEV, "[*] Direct Screen button dispatch: slot=%d page=%s idx=%d -> dev=%s cmd=%s\n",
                                        slot, page_key, btn_idx, jdev->valuestring, jcmd->valuestring);
-                                enqueue_remote_device_cmd_ref(jdev->valuestring, jcmd->valuestring,
-                                                              (jcid && cJSON_IsString(jcid)) ? jcid->valuestring : NULL,
-                                                              (jtr && cJSON_IsString(jtr)) ? jtr->valuestring : NULL,
-                                                              (jplug && cJSON_IsString(jplug)) ? jplug->valuestring : NULL);
+                                enqueue_remote_device_cmd_slot(slot, jdev->valuestring, jcmd->valuestring,
+                                                               (jcid && cJSON_IsString(jcid)) ? jcid->valuestring : NULL,
+                                                               (jtr && cJSON_IsString(jtr)) ? jtr->valuestring : NULL,
+                                                               (jplug && cJSON_IsString(jplug)) ? jplug->valuestring : NULL,
+                                                               val_txt);
                                 handled = true;
                             }
+                            free(val_txt);
                         }
                     }
                     cJSON_Delete(dmap);
@@ -243,15 +252,16 @@ void handle_rf_frame(const rf_frame_t *f) {
                 char cmd_id_str[32] = {0};
                 char tr_str[16] = {0};
                 char plug_str[64] = {0};
+                char value_str[RF_VALUE_MAX] = {0};
                 bool is_fav = (f->flags & 0x01) && (f->payload[23] & RF_CMD_FLAG_FAVORITE);
                 if (is_fav ? rf_keymap_favorite_button_action(slot, act_or_dev, btn_idx)
                            : rf_keymap_screen_button_action(slot, act_or_dev, btn_idx)) {
                     handled = true;
-                } else if (is_fav ? get_remote_favorite_button_ref(slot, act_or_dev, btn_idx, dev_str, sizeof(dev_str), cmd_str, sizeof(cmd_str), cmd_id_str, sizeof(cmd_id_str), tr_str, sizeof(tr_str), plug_str, sizeof(plug_str))
-                                  : get_remote_screen_button_ref(slot, act_or_dev, btn_idx, dev_str, sizeof(dev_str), cmd_str, sizeof(cmd_str), cmd_id_str, sizeof(cmd_id_str), tr_str, sizeof(tr_str), plug_str, sizeof(plug_str))) {
+                } else if (is_fav ? get_remote_favorite_button_ref(slot, act_or_dev, btn_idx, dev_str, sizeof(dev_str), cmd_str, sizeof(cmd_str), cmd_id_str, sizeof(cmd_id_str), tr_str, sizeof(tr_str), plug_str, sizeof(plug_str), value_str, sizeof(value_str))
+                                  : get_remote_screen_button_ref(slot, act_or_dev, btn_idx, dev_str, sizeof(dev_str), cmd_str, sizeof(cmd_str), cmd_id_str, sizeof(cmd_id_str), tr_str, sizeof(tr_str), plug_str, sizeof(plug_str), value_str, sizeof(value_str))) {
                     RF_LOG(LOG_LEVEL_DEV, "[*] %s dispatch: act=%s idx=%d -> dev=%s cmd=%s\n",
                            is_fav ? "Favorite" : "Screen button", act_or_dev, btn_idx, dev_str, cmd_str);
-                    enqueue_remote_device_cmd_ref(dev_str, cmd_str, cmd_id_str, tr_str, plug_str);
+                    enqueue_remote_device_cmd_slot(slot, dev_str, cmd_str, cmd_id_str, tr_str, plug_str, value_str);
                     handled = true;
                 }
             }
