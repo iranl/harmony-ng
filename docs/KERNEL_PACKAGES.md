@@ -1,6 +1,6 @@
 # Kernel module packages (Linux 6.18 system)
 
-Version 0.1, 2026-12-11. Design of the drivers a Hub downloads only when it needs them.
+Version 0.2, 2026-12-11. Design of the drivers a Hub downloads only when it needs them.
 
 The 4 MB root partition of the Linux 6.18 system holds the root file system (`build/build_rootfs6.sh`).
 Most Hubs never use a USB device in host mode, but every Hub carried the drivers for USB sticks and
@@ -75,15 +75,32 @@ two names, optional). The release workflow puts them in `kernel6/kpkg/` of the r
 1. one at a time with an update (`/tmp/ota_update.lock`);
 2. the update source's manifest, verified (`hub_util ota-verify`), and its platform;
 3. the package downloaded (`download_retry`), its SHA-256 checked against the manifest;
-4. its `PACKAGE`: name, build and platform must be the Hub's, else *"the update source holds
-   another release: update the Hub first"* (packages are fetched only from the release the Hub
-   runs, never mixed);
-5. room: the tarball's size × 1.25 + 32 KB, plus the 4 erase blocks the data partition keeps free
+4. its `PACKAGE`: platform and build must be the Hub's. Another build: the update source holds a
+   newer system; exit 4 (`update_required`), the package stays wanted and the next update
+   installs it with the new system (the web UI offers that update as one click);
+5. RAM: the download stays in `/tmp` (tmpfs) until it is unpacked, so it must fit there with
+   1 MB to spare (the size from the signed manifest);
+6. room: the tarball's size × 1.25 + 32 KB, plus the 4 erase blocks the data partition keeps free
    (`install_room_check`);
-6. unpacked to `.<name>.new`, then renamed over the installed one.
+7. unpacked to `.<name>.new`, then renamed over the installed one.
 
-`kpkg-remove <name>` refuses `usb-storage` while the data are on a stick and a package whose module
-is loaded. `kpkg-status` lists them.
+The name goes to `/cache/kernel6/kpkg-wanted`: a package once asked for stays wanted until
+`kpkg-remove`. `kpkg-remove <name>` refuses `usb-storage` while the data are on a stick, `usb-wifi`
+while the adapter switch is on, and a package whose module is loaded. `kpkg-status` lists them.
+
+### 5.1 Automatic installs
+
+The user never has to install a package by hand:
+
+- **USB Wi-Fi switch turned on** (`POST /api/ethernet-save`): the daemon starts `kpkg-install
+  usb-wifi` in the background (the job `kernel_pkg`, state in `GET /api/kernel-packages`).
+- **An adapter found at boot without the package** (the switch on, the install had failed, for
+  example without a network): `rc.sh` starts one `kpkg-install usb-wifi` once a default route is
+  up (at most 3 minutes), as the same job. The adapter is taken at the next restart.
+- **USB storage set-up**: `usb_storage.sh scan` and `setup` install the package first.
+- **Rescue boot of a stick Hub without the package**: `rc.sh` installs it and restarts onto the
+  stick; when the update source holds a newer system, it runs the update instead, which brings the
+  package and restarts.
 
 ## 6. Load
 
@@ -97,28 +114,30 @@ is loaded. `kpkg-status` lists them.
 
 ## 7. When a package is missing
 
-- **USB Wi-Fi**: an adapter at boot without the package: `rc.sh` keeps the built-in Wi-Fi and notes
-  the driver (`/tmp/harmony_usb_wifi_pkg_missing`); `GET /api/kernel-packages` reports it
-  `needed` with `reason: adapter`. After the install, a restart takes the adapter.
+- **USB Wi-Fi**: an adapter at boot without the package: `rc.sh` keeps the built-in Wi-Fi, notes
+  the driver (`/tmp/harmony_usb_wifi_pkg_missing`) and installs the package (5.1);
+  `GET /api/kernel-packages` reports it `needed` (`reason: adapter`), then `restart_needed`.
 - **USB storage, set up**: `usb_storage.sh boot` cannot mount the stick: the Hub starts in rescue mode
-  (Wi-Fi, SSH) with `/cache/kernel6/usb-pkg-missing`. `rc.sh` then waits for a route, runs the flash
-  copy's `update.sh kpkg-install usb-storage` and, when it worked, restarts onto the stick. If not:
-  the hint names the command and `tools/install_kernel6.py`.
-- **USB storage, not set up**: `scan` and `setup` stop with the command to install it.
+  (Wi-Fi, SSH) with `/cache/kernel6/usb-pkg-missing`, and installs it (5.1). If that fails: the hint
+  names the command and `tools/install_kernel6.py`.
+- **USB storage, not set up**: `scan` and `setup` install it first; without a network they stop
+  with the command to install it.
 
 ## 8. Kernel updates
 
 An update replaces the root file system (and the kernel) with another build. `update.sh` fetches the
 new build's packages **before** it writes the kernel (`kernel6_fetch`):
 
-- which: the packages installed now, `usb-storage` when the data are on a stick, and `usb-wifi`
-  with the adapter switch on when the running image has every driver (the first update to a
-  system with packages);
+- which: the packages installed now, those in `kpkg-wanted`, `usb-storage` when the data are on a
+  stick, and `usb-wifi` while the adapter switch is on (also the first update from an image that
+  has every driver);
 - they count in the room check (one partition: the root file system and the packages);
 - stored in `/cache/kernel6/pkg/<new build>/` after the root file system is staged
   (`apply_kernel6`); `rootfs.sqfs.kpkg` records the staged root file system they belong to;
-- `usb-storage` is required on a stick Hub: missing from the source or not stored, the update
-  writes nothing and says why. Other packages only warn: install them again after the restart.
+- every one is required: one that cannot be fetched or stored, and the system is not updated
+  (no kernel written, the staged root file system removed), with the reason. So no update leaves
+  a Hub without a feature it had. A package the new release does not publish at all is skipped:
+  its root file system has those drivers.
 
 **Transition**: the first update to a release with packages is applied by the installed `update.sh`
 of the older release, which does not know packages. The new `safe_reboot.sh` (taken from the new
@@ -127,8 +146,9 @@ staged root file system, checks it against the manifest and stores the packages.
 fails on a stick Hub, the rescue boot of 7. fetches the package.
 
 `tools/install_kernel6.py` does the same for an update over SSH: it pushes the wanted packages of the
-bundle's `kernel6/kpkg/` before it writes the kernel (a failed `usb-storage` on a stick Hub removes
-the staged root file system and writes nothing).
+bundle's `kernel6/kpkg/` before it writes the kernel. Any failure removes the staged root file
+system and writes nothing; images copied without their `kpkg/` are refused when the Hub uses
+packages.
 
 ## 9. Flash room
 
@@ -137,18 +157,37 @@ about 790 KB (estimate as above; the tarballs are 741 and 608 KB). During an upd
 both builds exist until the first boot of the new system removes the old ones. `install_room_check`
 refuses an install or update that would leave fewer than 4 free erase blocks.
 
-## 10. Web UI and API
+## 10. RAM
+
+The project rule: no change adds more than 100 KB of RAM per 100 KB of flash it saves (here about
+1 MB of flash saved). The package path keeps nothing resident:
+
+- no daemon: an install is one `update.sh` run (the API's background job, or `rc.sh`'s one-shot
+  job that waits at most 3 minutes for a route), which ends with it;
+- the download sits in `/tmp` (tmpfs) only until it is unpacked to flash (at most about 760 KB for
+  `usb-storage`), checked against the free RAM first; during an update the packages join the
+  root file system image in `/tmp` (2.7 MB now, 3.8 MB before the split), so the peak stays below
+  what the image alone took before;
+- `/var/volatile/firmware` holds only symbolic links (a few KB of tmpfs), and only with the
+  `usb-wifi` package;
+- module code in RAM is the same as before: a driver takes RAM only when it is loaded.
+
+## 11. Web UI and API
 
 - `GET /api/kernel-packages`: `build`, `packages` (`name`, `installed`, `needed`, `reason`,
-  `driver`), `busy`, `failed`, `message`.
+  `driver`, `restart_needed`), `busy`, `failed`, `update_required`, `message`.
 - `POST /api/kernel-packages` `{"action": "install"|"remove", "name": ...}`: 202, follow `busy`.
-- `GET /api/usb-storage`: `package` (`installed`, `missing`, `builtin`).
+- `POST /api/ethernet-save`: `package_install` when the adapter switch started the install.
+- `GET /api/usb-storage`: `package` (`installed`, `missing`, `builtin`), `update_required`.
 
-See [API.md](API.md#get-apikernel-packages). The web UI pages (an install button on the USB storage
-card, a note on the Network page when an adapter needs its package) are follow-up work.
+See [API.md](API.md#get-apikernel-packages). Web UIs: the legacy UI (`android-app/`) shows the
+state under the USB Wi-Fi adapter switch (Network) and on the USB storage card (System), with
+Install (a failed automatic install) and Update the Hub (`update_required`). The new UI
+(`app/ui`) has a Drivers list on its Network and System settings pages.
 
-## 11. Open points
+## 12. Open points
 
-- Packages for the release a Hub runs must stay reachable on its update source: a Hub on an older
-  stable can install packages only after updating to the release the branch holds.
+- A Hub on an older release than its update source installs packages through an update (5.).
 - USB Ethernet as a package: possible with the same mechanism (`packages.list` only), not done (1.).
+- Adapters are looked for at boot only (as before): a hot-plugged adapter is taken, and its
+  package installed, at the next restart.
