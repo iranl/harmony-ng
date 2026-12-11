@@ -320,14 +320,28 @@ static void mount_stock_assets_if_needed(void) {
         if (strcmp(vname, "root") != 0 && strcmp(vname, "rootfs") != 0 && strcmp(vname, "rom") != 0) continue;
 
         mkdir_p_simple("/mnt/stock_root");
-        char src[64];
-        snprintf(src, sizeof(src), "ubi0:%s", vname);
-        bool mounted = (mount(src, "/mnt/stock_root", "ubifs", MS_RDONLY, NULL) == 0);
+        const char *vol_idx = ent->d_name + 5;
+        char blk_dev[64], ubi_dev[64];
+        snprintf(blk_dev, sizeof(blk_dev), "/dev/ubiblock0_%s", vol_idx);
+        snprintf(ubi_dev, sizeof(ubi_dev), "/dev/%s", ent->d_name);
+        /* The stock root is a squashfs image ("hsqs" at the start of the volume): mounted through
+         * a UBI block device. A mount attempt as UBIFS first failed with a UBIFS error and a stack
+         * dump in the kernel log at every boot; UBIFS only for a volume without that magic. */
+        bool squashfs = false;
+        int vfd = open(ubi_dev, O_RDONLY | O_CLOEXEC);
+        if (vfd >= 0) {
+            char magic[4];
+            squashfs = (read(vfd, magic, sizeof(magic)) == (ssize_t)sizeof(magic) &&
+                        memcmp(magic, "hsqs", sizeof(magic)) == 0);
+            close(vfd);
+        }
+        bool mounted = false;
+        if (!squashfs) {
+            char src[64];
+            snprintf(src, sizeof(src), "ubi0:%s", vname);
+            mounted = (mount(src, "/mnt/stock_root", "ubifs", MS_RDONLY, NULL) == 0);
+        }
         if (!mounted) {
-            const char *vol_idx = ent->d_name + 5;
-            char blk_dev[64], ubi_dev[64];
-            snprintf(blk_dev, sizeof(blk_dev), "/dev/ubiblock0_%s", vol_idx);
-            snprintf(ubi_dev, sizeof(ubi_dev), "/dev/%s", ent->d_name);
             if (access(blk_dev, F_OK) != 0) {
                 int ufd = open(ubi_dev, O_RDONLY | O_CLOEXEC);
                 if (ufd >= 0) {
