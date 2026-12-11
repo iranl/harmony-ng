@@ -542,6 +542,7 @@ static int is_plugin_enabled(const char *plugin_id) {
 
 static int do_start(const char *plugin_id);
 static int do_stop(const char *plugin_id);
+static void ipv6_marker_refresh(void);
 
 int plugin_mgr_set_enabled(const char *plugin_id, int enabled) {
     if (!is_safe_plugin_id(plugin_id)) return -1;
@@ -560,6 +561,7 @@ int plugin_mgr_set_enabled(const char *plugin_id, int enabled) {
         int fd = open(dis_path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
         if (fd >= 0) close(fd);
         rc = do_stop(plugin_id);
+        ipv6_marker_refresh();
     }
     busy_drop(plugin_id);
     return rc;
@@ -618,6 +620,87 @@ static int read_entrypoint(const char *plug_dir, char *out, size_t out_sz) {
     return ok ? 0 : -1;
 }
 
+/* What a manifest's "needs" may name: parts of the system that stay off until a plugin needs
+ * them. Anything else is refused at install (validate_manifest): the plugin would not work. */
+static const char *const s_known_needs[] = { "ipv6", NULL };
+
+static int is_known_need(const char *what) {
+    for (int i = 0; s_known_needs[i]; i++)
+        if (strcmp(s_known_needs[i], what) == 0) return 1;
+    return 0;
+}
+
+/* Whether the manifest in a plugin directory "needs" `what` */
+static int dir_needs(const char *plug_dir, const char *what) {
+    char mpath[300];
+    snprintf(mpath, sizeof(mpath), "%s/manifest.json", plug_dir);
+    size_t flen = 0;
+    char *mtxt = read_file_text_alloc(mpath, 32768, &flen);
+    if (!mtxt) return 0;
+    cJSON *root = cJSON_Parse(mtxt);
+    free(mtxt);
+    if (!root) return 0;
+    int found = 0;
+    const cJSON *needs = cJSON_GetObjectItemCaseSensitive(root, "needs"), *n = NULL;
+    if (cJSON_IsArray(needs)) {
+        cJSON_ArrayForEach(n, needs) {
+            if (cJSON_IsString(n) && strcmp(n->valuestring, what) == 0) found = 1;
+        }
+    }
+    cJSON_Delete(root);
+    return found;
+}
+
+/* The text plugin_mgr writes in HARMONY_IPV6_MARKER. A marker with other text (or none: written by
+ * hand) is someone else's, and stays when the last plugin that needed IPv6 goes. */
+#define IPV6_MARKER_TEXT "a plugin needs IPv6 (plugin_mgr)\n"
+
+/* A plugin that needs IPv6 starts: the marker, so that modprobe.sh loads the module at every boot
+ * (at the first socket(AF_INET6): wpa_supplicant's at the Wi-Fi connect), and the module now. SLAAC
+ * then configures itself at the next router advertisement. A Hub Pro 2400 that loaded it disabled
+ * for its bridge (modprobe.sh) gets IPv6 at the next boot. */
+static void ipv6_enable(const char *plugin_id) {
+    if (access(HARMONY_IPV6_MARKER, F_OK) != 0) {
+        int fd = open(HARMONY_IPV6_MARKER, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+        if (fd >= 0) {
+            ssize_t w = write(fd, IPV6_MARKER_TEXT, strlen(IPV6_MARKER_TEXT));
+            (void)w;
+            close(fd);
+        }
+        printf("[i] IPv6 on: plugin %s needs it\n", plugin_id);
+    }
+    int rc = system(HARMONY_MODPROBE " -q ipv6");
+    if (rc != 0) printf("[!] IPv6 did not load for plugin %s (modprobe: %d)\n", plugin_id, rc);
+    fflush(stdout);
+}
+
+/* After a plugin is disabled or uninstalled: the marker plugin_mgr wrote goes once no enabled
+ * plugin needs IPv6. The module stays loaded until the next boot (it cannot be removed). */
+static void ipv6_marker_refresh(void) {
+    size_t len = 0;
+    char *txt = read_file_text_alloc(HARMONY_IPV6_MARKER, 256, &len);
+    if (!txt) return;
+    int ours = strcmp(txt, IPV6_MARKER_TEXT) == 0;
+    free(txt);
+    if (!ours) return;
+    DIR *d = opendir(HARMONY_PLUGINS_DIR);
+    if (!d) return;
+    int needed = 0;
+    struct dirent *e;
+    while (!needed && (e = readdir(d)) != NULL) {
+        if (!is_safe_plugin_id(e->d_name) || !is_plugin_enabled(e->d_name)) continue;
+        char dir[300];
+        snprintf(dir, sizeof(dir), "%s/%s", HARMONY_PLUGINS_DIR, e->d_name);
+        needed = dir_needs(dir, "ipv6");
+    }
+    closedir(d);
+    if (!needed) {
+        unlink(HARMONY_IPV6_MARKER);
+        printf("[i] IPv6 off from the next boot: no plugin needs it\n");
+        fflush(stdout);
+    }
+}
+
 /* Start and stop with the plugin's busy flag held by the caller */
 static int do_start(const char *plugin_id) {
     char plug_dir[256];
@@ -653,6 +736,8 @@ static int do_start(const char *plugin_id) {
         fflush(stdout);
         return -1;
     }
+    /* before the fork: the plugin finds IPv6 there when it starts */
+    if (dir_needs(plug_dir, "ipv6")) ipv6_enable(plugin_id);
 
     /* Everything the child needs is built here: between fork() and exec() of a threaded
      * process only async-signal-safe calls are allowed (no malloc, no printf, no setenv) */
@@ -950,6 +1035,7 @@ int plugin_mgr_uninstall(const char *plugin_id) {
     do_stop(plugin_id);
     delete_dir_recursive(plug_dir);
     busy_drop(plugin_id);
+    ipv6_marker_refresh();
 
     /* Its state (pairing keys) and its log go too */
     char path[256];
@@ -1414,6 +1500,26 @@ static int validate_manifest(const cJSON *m, const char *src_dir, char *err_msg,
             if (access(lib_path, R_OK) != 0) {
                 if (err_msg) snprintf(err_msg, err_msg_sz, "The plugin needs %.60s, which this Hub does not have (update the Hub software)",
                                       l->valuestring);
+                return -1;
+            }
+        }
+    }
+    /* Parts of the system the plugin needs that are off until a plugin does (s_known_needs) */
+    const cJSON *needs = cJSON_GetObjectItemCaseSensitive(m, "needs");
+    if (needs) {
+        const cJSON *n = NULL;
+        if (!cJSON_IsArray(needs)) {
+            if (err_msg) snprintf(err_msg, err_msg_sz, "Manifest needs must be an array");
+            return -1;
+        }
+        cJSON_ArrayForEach(n, needs) {
+            if (!cJSON_IsString(n)) {
+                if (err_msg) snprintf(err_msg, err_msg_sz, "Manifest needs holds a bad entry");
+                return -1;
+            }
+            if (!is_known_need(n->valuestring)) {
+                if (err_msg) snprintf(err_msg, err_msg_sz, "The plugin needs %.40s, which this Hub does not provide (update the Hub software)",
+                                      n->valuestring);
                 return -1;
             }
         }

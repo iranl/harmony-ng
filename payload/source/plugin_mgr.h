@@ -18,6 +18,12 @@
 /* Per-plugin state kept across updates (passed as HARMONY_PLUGIN_DATA) */
 #define HARMONY_PLUGINS_DATA_DIR    HARMONY_PLUGIN_ROOT "/plugin-data"
 #define HARMONY_REPOSITORIES_FILE   HARMONY_PLUGIN_ROOT "/config/repositories.json"
+/* IPv6 is off until a plugin's manifest "needs" it: this marker lets build/kernel6/modprobe.sh load it */
+#define HARMONY_IPV6_MARKER         HARMONY_PLUGIN_ROOT "/ipv6"
+/* the modprobe that loads it; a host test sets a stub (-DHARMONY_MODPROBE) */
+#ifndef HARMONY_MODPROBE
+#define HARMONY_MODPROBE            "/sbin/modprobe"
+#endif
 /* Shared libraries for plugins (libbearssl.so.0), passed as LD_LIBRARY_PATH (no rpath on uClibc 0.9.30) */
 #define HARMONY_PLUGIN_LIB_DIR      HARMONY_PLUGIN_ROOT "/lib"
 #define HARMONY_DEFAULT_REPO_URL    "https://raw.githubusercontent.com/iranl/harmony-ng-plugins/main/repository.json"
