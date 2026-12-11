@@ -104,6 +104,8 @@ echo "dtb-\$(CONFIG_ATH79) += $DTS.dtb" >> arch/mips/boot/dts/qca/Makefile
 
 echo "=== Configuring (ath79_defconfig + harmony_hub.config) ==="
 tr -d '\r' < "$SRC/harmony_hub.config" > harmony_hub.config
+# CONFIG_UNUSED_KSYMS_WHITELIST of the fragment, relative to the kernel source
+tr -d '\r' < "$SRC/ksyms_whitelist" > harmony_ksyms_whitelist
 "${MAKE[@]}" ath79_defconfig > /dev/null
 scripts/kconfig/merge_config.sh -m .config harmony_hub.config > merge.log
 "${MAKE[@]}" olddefconfig > /dev/null
@@ -143,7 +145,12 @@ cp System.map "$OUT_DIR/System.map"
 rm -rf modroot
 rm -rf harmony_drivers && mkdir harmony_drivers
 for f in "$SRC"/drivers/*.c "$SRC"/drivers/Makefile; do tr -d '\r' < "$f" > "harmony_drivers/${f##*/}"; done
-"${MAKE[@]}" M="$WORK/harmony_drivers" modules > build-drivers.log 2>&1 || { grep -n -m 20 -i "error\|warning" build-drivers.log >&2; exit 1; }
+"${MAKE[@]}" M="$WORK/harmony_drivers" modules > build-drivers.log 2>&1 || {
+    grep -n -m 20 -i "error\|warning" build-drivers.log >&2
+    ! grep -q 'undefined!' build-drivers.log ||
+        echo "A driver uses a kernel symbol not in build/kernel6/ksyms_whitelist: add it there" >&2
+    exit 1
+}
 "${MAKE[@]}" INSTALL_MOD_PATH="$WORK/modroot" INSTALL_MOD_STRIP=1 DEPMOD=true modules_install > /dev/null
 "${MAKE[@]}" M="$WORK/harmony_drivers" INSTALL_MOD_PATH="$WORK/modroot" INSTALL_MOD_STRIP=1 DEPMOD=true modules_install > /dev/null
 "${HOST_DEPMOD:-/sbin/depmod}" -b "$WORK/modroot" "$(cat include/config/kernel.release)"
