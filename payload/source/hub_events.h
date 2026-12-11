@@ -30,6 +30,7 @@ typedef enum {
     HUB_EV_IR_CAPTURE,    /* the capture mode turned on or off, or its receiver problem changed */
     HUB_EV_UPDATE_STATE,  /* a firmware update started, failed, or the services restart after it */
     HUB_EV_SLEEP_TIMER,   /* the activity sleep timer started, was cancelled, warns or ran out */
+    HUB_EV_HA_BRIDGE,     /* the Home Assistant bridge connected or left, a catalog changed something, a forget */
     HUB_EV_DEVICE_STATE,  /* device state entries changed or left the list (docs/API.md 13.5) */
     HUB_EV_COUNT
 } hub_event_type_t;

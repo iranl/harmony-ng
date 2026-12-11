@@ -27,6 +27,10 @@ extern "C" {
 int press_min_repeats_value(const cJSON *j, int *out);
 
 void sanitize_devices_json(cJSON *root);
+/* Like sanitize_devices_json(), but leaves a Home Assistant device's missing or non-string name
+ * and its keyed commands' missing or non-string names intact so ha_import_merge() refuses them
+ * with 400 (docs/API.md 12.3) instead of repairing or dropping them before the take. */
+void sanitize_devices_json_for_import(cJSON *root);
 int sanitize_devices_json_changed(cJSON *root);
 int command_id_ok(const char *id);
 void command_id_generate(const cJSON *cmds, char *out, size_t out_sz);

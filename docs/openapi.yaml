@@ -1322,7 +1322,7 @@ paths:
                 http: {oneOf: [{type: object}, {type: "null"}], description: "Combined devices: the HTTP connection, with the fields of an HTTP device (netHost, netPort, netTls, httpHeaders, httpAuthType, ...). null removes it once no transport lists http and no command names it (else 400)"}
                 tcp: {oneOf: [{type: object}, {type: "null"}], description: "Combined devices: the TCP connection, as http"}
                 stateSource: {oneOf: [{type: string, enum: [bt_link, probe, ha, plugin, assumed, ""]}, {type: "null"}], description: "How the Hub knows the device's state (docs/API.md section 13). null, an empty string or assumed removes it; left out, the stored value is kept. bt_link needs a bdaddr, plugin a plugin, probe a target (stateProbe, or the device's own netHost and netPort). Checked against the device after the save when the save names stateSource or stateProbe, or when it makes usable settings unusable (a save that removes what the source needs is refused); a device whose settings stopped being usable outside a save can still be saved without naming them; 400 naming the field"}
-                stateProbe: {oneOf: [{type: object, properties: {host: {type: string}, port: {type: integer, minimum: 1, maximum: 65535}}, required: [host, port]}, {type: object, properties: {url: {type: string, description: "http:// only, at most 255 bytes"}}, required: [url]}, {type: "null"}], description: "Target of the probe source (docs/API.md 13.3), checked whatever the source: a TCP connection to host and port, or one HTTP GET of url (200 to 299 counts as on). An address on the Hub is refused, and a host with a ':' (an IPv6 address or a port in the host: the probe resolves IPv4 only); a device's own netHost with a ':' is no default target. At most 32 devices can have a probe, and at most 32 a source other than assumed. null removes it"}
+                stateProbe: {oneOf: [{type: object, properties: {host: {type: string}, port: {type: integer, minimum: 1, maximum: 65535}}, required: [host, port]}, {type: object, properties: {url: {type: string, description: "http:// only, at most 255 bytes"}}, required: [url]}, {type: "null"}], description: "Target of the probe source (docs/API.md 13.3), checked whatever the source: a TCP connection to host and port, or one HTTP GET of url (200 to 299 counts as on). An address on the Hub is refused, and a host with a ':' (an IPv6 address or a port in the host: the probe resolves IPv4 only); a device's own netHost with a ':' is no default target. At most 32 devices can have a probe, and at most 32 non-HomeAssistant devices a source other than assumed (64 places in the 96-entry table are reserved for HomeAssistant devices). null removes it"}
                 commands: {oneOf: [{type: array, items: {type: object}}, {type: string}], description: "Replaces the device's commands (a non-empty array, or that array as a JSON string). A command without a range key keeps the range of the device's command of that name; range null or [] removes it; a command new to a plugin device gets the range of the manifest's default_commands or optional_commands entry of that name. A plugin device's command may carry irKeyCode (an infrared code, as an IR device's keyCode) and irWhen (the key of a boolean config field): while config[irWhen] is on (true, a number other than 0, \"true\" or \"1\") the command is sent as infrared instead of going to the plugin. They are kept (each one left out keeps the stored value), removed and filled from the manifest like range; an invalid one is left out."}
             example:
               deviceId: "70321456"
@@ -1342,7 +1342,7 @@ paths:
                 deviceId: "70321456"
                 id: "70321456"
         '400':
-          description: 'No usable body, a timing field that is not a number, or a send delay outside 0..10000 ms; the body is {"ok": false} and nothing is saved. A stateSource the device cannot have or a stateProbe that cannot be used: {"ok": false, "error": "stateSource: ..."} or "stateProbe: ...", "at most 32 devices can have a probe" for a 33rd probe, and "at most 32 devices can have a state source" for a 33rd device with a source other than assumed (docs/API.md 13.1). A combined device also: two commands of one name in the same (transport, plugin) slot (case ignored), another type than Combined or plugin:<its plugin>, http or tcp null while still in use (with error)'
+          description: 'No usable body, a timing field that is not a number, or a send delay outside 0..10000 ms; the body is {"ok": false} and nothing is saved. A stateSource the device cannot have or a stateProbe that cannot be used: {"ok": false, "error": "stateSource: ..."} or "stateProbe: ...", "at most 32 devices can have a probe" for a 33rd probe, and "at most 32 devices other than Home Assistant devices can have a state source" for a 33rd non-HomeAssistant device with a source other than assumed (docs/API.md 13.1). A combined device also: two commands of one name in the same (transport, plugin) slot (case ignored), another type than Combined or plugin:<its plugin>, http or tcp null while still in use (with error)'
         '500':
           description: devices.json could not be written (ok false, with error)
 
@@ -1772,6 +1772,46 @@ paths:
         '500':
           description: The transition could not be built
 
+  /api/ha-bridge:
+    get:
+      tags:
+        - Devices & Commands
+      summary: Home Assistant bridge status
+      description: |
+        The Home Assistant bridge's status (docs/API.md 12.6), open to every role: whether the bridge is connected, the stored instance id and name (null while none is stored), `since` (when the bridge connected or, while it is not connected, when it last left; null while no instance is stored or it never connected since it was stored), and the `HomeAssistant` devices the Hub keeps (`devices`) and those of them with `exported: false` (`notExported`). Also the `ha_bridge` WebSocket event, the snapshot's `ha_bridge` and the retained MQTT `<base>/ha_bridge`.
+      responses:
+        '200':
+          description: The bridge's status
+          content:
+            application/json:
+              examples:
+                connected:
+                  value: {ok: true, connected: true, instance: "8a0c5bd3e2c14b8f9d7e6a5b4c3d2e1f", name: "Home", since: 1764769000, devices: 12, notExported: 1}
+                none:
+                  value: {ok: true, connected: false, instance: null, name: null, since: null, devices: 0, notExported: 0}
+  /api/ha-bridge/forget:
+    post:
+      tags:
+        - Devices & Commands
+      summary: Forget the Home Assistant instance
+      description: |
+        Admin only (docs/API.md 12.6). Forgets the stored instance, closes the bridge's connection if there is one, and treats every `HomeAssistant` device as an entry that left the export (12.3): those nothing refers to are removed at once, the others stay with `exported: false` until their references are gone. Sends an `ha_bridge` event with `instance` null. Does not reset the 5 s rule of 12.1.
+      responses:
+        '200':
+          description: Forgotten
+          content:
+            application/json:
+              example: {ok: true, removed: 9, kept: 3}
+        '409':
+          description: A catalog is being applied
+          content:
+            application/json:
+              example: {ok: false, error: "catalog being applied"}
+        '413':
+          description: devices.json would reach 1000000 bytes
+        '500':
+          description: devices.json could not be read or written
+
   /api/device-state:
     get:
       tags:
@@ -2180,11 +2220,12 @@ paths:
         '400':
           description: |
             Neither deviceId with one command name nor a Pronto code; "value must be an integer"; "value out of
-            range" (a plugin command with a range); "value required (the command has a range)"
+            range" (a plugin command with a range); "value required (the command has a range)"; "address Home
+            Assistant devices by id" (device is the name of a HomeAssistant device, API.md 12.3)
         '500':
           description: The send failed, or the device or the command is not known ("error":"IR transmit failed")
         '409':
-          description: The command of a combined device names a transport or plugin the device no longer lists, or command matches multiple (transport, plugin) slots without commandId/transport (with live true the first match is sent instead)
+          description: The command of a combined device names a transport or plugin the device no longer lists, or command matches multiple (transport, plugin) slots without commandId/transport (with live true the first match is sent instead); a command of a HomeAssistant device or an ha command (not sent until API.md 12.4)
         '503':
           description: The command of an HTTP or TCP device found their send queue (16 sends) full ("error":"send queue full")
 
@@ -4820,9 +4861,9 @@ paths:
                 ok: true
                 message: Restored successfully
         '400':
-          description: 'No or unknown target ({"ok": false, "message": "Import failed"}), or a section that is not valid ("Import refused, nothing was changed: ''<section>'' is not valid")'
+          description: 'No or unknown target ({"ok": false, "message": "Import failed"}), a section that is not valid ("Import refused, nothing was changed: ''<section>'' is not valid"), or devices of the file that take the name or id of a Home Assistant device or an id in haRetiredIds ("Import refused, nothing was changed: devices of the file with ids of Home Assistant devices: <ids>; ...: give them other ids or names in the file"; every such id is named, docs/API.md 9.2 and 12.3), or, on a Hub without Home Assistant devices and without a stored instance, a Home Assistant device of the file that breaks a rule of 12.2 (naming the device, or the count for the limit of 64)'
         '409':
-          description: Another import or export is still running after a wait of 1 s
+          description: 'Another import or export is still running after a wait of 1 s, or "catalog being applied" while a Home Assistant catalog is applied (docs/API.md 12.1)'
         '413':
           description: Body over 2 MB
         '500':
