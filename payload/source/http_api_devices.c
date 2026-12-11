@@ -23,6 +23,8 @@
 #include "remote_slots.h"
 #include "ha_bridge.h"
 #include "ha_catalog.h"
+#include "ha_command.h"
+#include "ha_value.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -1062,6 +1064,10 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
         int btn_action = HW_BTN_ACTION_TAP;
         int value = 0, has_value = 0, bad_value = 0; /* a plugin command's numeric argument */
         int live = 0; /* "live": true, a person's press: sent like a key from a remote */
+        char ha_error[160] = ""; /* the integration's error (502) */
+        /* a Home Assistant command's value as JSON text, and who sent it (12.4) */
+        char ha_value[HA_VALUE_TEXT_MAX + 8] = "";
+        int ha_origin = HA_ORIGIN_API, ha_slot = 0;
         cJSON *req_j = body ? parse_request_params(body) : NULL;
         if (req_j) {
             cJSON *jid = cJSON_GetObjectItemCaseSensitive(req_j, "deviceId");
@@ -1130,6 +1136,31 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
             } else if (jval && !cJSON_IsNull(jval)) {
                 bad_value = 1;
             }
+            /* a Home Assistant command takes a number from 0 to 1 or an option, checked when sent */
+            if (jval && dev_id[0] && hw_device_command_is_ha_ref(dev_id, 0, cmd_id[0] ? cmd_id : NULL,
+                                                                 cmd_name[0] ? cmd_name : NULL,
+                                                                 cmd_tr[0] ? cmd_tr : NULL, cmd_plug[0] ? cmd_plug : NULL)) {
+                char *t = cJSON_PrintUnformatted(jval);
+                if (t && strlen(t) < sizeof(ha_value)) snprintf(ha_value, sizeof(ha_value), "%s", t);
+                else snprintf(ha_value, sizeof(ha_value), "[]"); /* too long for any option: out of range, not missing */
+                free(t);
+                bad_value = 0;
+            }
+            /* "origin" (and "slot"): who sent it, when hub_rf or hub_btstack sends a remote's key
+             * over this route (no key channel). Taken only from the Hub itself: another client
+             * is "api" whatever it says (12.4 "origin follows the sender, not the route"). */
+            const char *jorig = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(req_j, "origin"));
+            char cip[48] = "";
+            if (jorig && get_client_ip(client_fd, cip, sizeof(cip)) == 0 &&
+                (strcmp(cip, "127.0.0.1") == 0 || strcmp(cip, "::1") == 0)) {
+                int o = ha_origin_from_name(jorig);
+                if (o == HA_ORIGIN_REMOTE || o == HA_ORIGIN_BT_REMOTE) {
+                    ha_origin = o;
+                    cJSON *jslot = cJSON_GetObjectItemCaseSensitive(req_j, "slot");
+                    if (o == HA_ORIGIN_REMOTE && cJSON_IsNumber(jslot) && jslot->valueint >= 1 && jslot->valueint <= 8)
+                        ha_slot = jslot->valueint;
+                }
+            }
 
             cJSON_Delete(req_j);
         }
@@ -1153,7 +1184,16 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
         } else if (dev_id[0] && (cmd_id[0] || cmd_name[0])) {
             /* live: no gaps before it, and for an HTTP or TCP device dropped when it waited too
              * long in the send queue (net_action.c), as a key from a remote. Not live (scripts,
-             * Home Assistant, MQTT): it waits its turn and goes out. */
+             * Home Assistant, MQTT): it waits its turn and goes out. A Home Assistant command sent
+             * as a tap waits here for its result (12.4); a remote's key does not. */
+            hw_send_ctx_t ctx;
+            memset(&ctx, 0, sizeof(ctx));
+            ctx.origin = ha_origin;
+            ctx.slot = ha_slot;
+            ctx.value = ha_value[0] ? ha_value : NULL;
+            ctx.wait = (!live && ha_origin == HA_ORIGIN_API && btn_action == HW_BTN_ACTION_TAP) ? HW_HA_WAIT_SYNC
+                                                                                                 : HW_HA_WAIT_NONE;
+            g_hw_send_ctx = &ctx;
             g_live_remote_key = live;
             rc = live
                 ? hw_device_command_send_ref(dev_id, 0,
@@ -1169,9 +1209,12 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                                                  cmd_plug[0] ? cmd_plug : NULL,
                                                  btn_action, has_value ? value : HW_VALUE_NONE);
             g_live_remote_key = 0;
-            if (rc == HW_ERR_VALUE_RANGE || rc == HW_ERR_VALUE_MISSING) {
-                send_json_error(client_fd, 400, rc == HW_ERR_VALUE_RANGE ? "value out of range"
-                                                                         : "value required (the command has a range)");
+            g_hw_send_ctx = NULL;
+            snprintf(ha_error, sizeof(ha_error), "%s", ctx.error);
+            if (rc == HW_ERR_VALUE_RANGE || rc == HW_ERR_VALUE_MISSING || rc == HW_ERR_HA_VALUE_MISSING) {
+                const char *t = NULL;
+                hw_send_result_http(rc, NULL, &t);
+                send_json_error(client_fd, 400, t);
                 close(client_fd);
                 return 1;
             }
@@ -1186,17 +1229,23 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
         if (dev_id[0]) cJSON_AddStringToObject(resp, "deviceId", dev_id);
         if (cmd_id[0]) cJSON_AddStringToObject(resp, "commandId", cmd_id);
         if (cmd_name[0]) cJSON_AddStringToObject(resp, "command", cmd_name);
-        if (rc != 0) cJSON_AddStringToObject(resp, "error", rc == HW_ERR_QUEUE_FULL ? "send queue full" :
-                                                          rc == -6 ? "The device has no command of that name" :
-                                                          rc == HW_ERR_TRANSPORT_OFF ? "The command's transport is not on the device's list" :
-                                                          rc == HW_ERR_AMBIGUOUS_CMD ? "Multiple commands match that name; specify commandId or transport" :
-                                                          rc == HW_ERR_HA_BY_NAME ? "address Home Assistant devices by id" :
-                                                          rc == HW_ERR_HA_NOT_EXPORTED ? HW_ERR_HA_NOT_EXPORTED_TEXT :
-                                                          rc == HW_ERR_HA_NOT_SENT ? HW_ERR_HA_NOT_SENT_TEXT :
-                                                          "IR transmit failed");
-        send_cjson_resp(client_fd, rc == 0 ? 200 : rc == HW_ERR_QUEUE_FULL ? 503 : rc == HW_ERR_HA_BY_NAME ? 400 :
-                        (rc == HW_ERR_TRANSPORT_OFF || rc == HW_ERR_AMBIGUOUS_CMD || rc == HW_ERR_HA_NOT_EXPORTED ||
-                         rc == HW_ERR_HA_NOT_SENT) ? 409 : 500, resp);
+        int status = 500;
+        if (rc == -6) {
+            cJSON_AddStringToObject(resp, "error", "The device has no command of that name");
+        } else if (rc == HW_ERR_TRANSPORT_OFF) {
+            status = 409;
+            cJSON_AddStringToObject(resp, "error", "The command's transport is not on the device's list");
+        } else if (rc == -5) {
+            cJSON_AddStringToObject(resp, "error", "IR transmit failed");
+        } else {
+            hw_send_ctx_t ectx;
+            memset(&ectx, 0, sizeof(ectx));
+            snprintf(ectx.error, sizeof(ectx.error), "%s", ha_error);
+            const char *t = NULL;
+            status = hw_send_result_http(rc, &ectx, &t);
+            if (rc != 0) cJSON_AddStringToObject(resp, "error", t ? t : "IR transmit failed");
+        }
+        send_cjson_resp(client_fd, status, resp);
         cJSON_Delete(resp);
         close(client_fd);
         return 1;
@@ -1553,6 +1602,19 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                 if (cJSON_IsTrue(j_en)) en_val = 1;
                 else if (cJSON_IsNumber(j_en)) en_val = (j_en->valuedouble > 0) ? 1 : 0;
                 else if (cJSON_IsString(j_en)) en_val = (strcmp(j_en->valuestring, "1") == 0 || strcasecmp(j_en->valuestring, "true") == 0) ? 1 : 0;
+            }
+
+            /* power steps of a Home Assistant slider or select need their fixed value (12.4
+             * "Values"); a step without deviceId is the device's own */
+            int vrc = hw_steps_value_check(cJSON_GetObjectItemCaseSensitive(p, "powerOnSequence"), dev_id[0] ? dev_id : NULL);
+            if (vrc == 0) vrc = hw_steps_value_check(cJSON_GetObjectItemCaseSensitive(p, "powerOffSequence"), dev_id[0] ? dev_id : NULL);
+            if (vrc != 0) {
+                const char *vt = NULL;
+                int vcode = hw_send_result_http(vrc, NULL, &vt);
+                cJSON_Delete(p);
+                send_json_error(client_fd, vcode, vt);
+                close(client_fd);
+                return 1;
             }
 
             /* held until the new list is saved: another save cannot slip in between. Refused at

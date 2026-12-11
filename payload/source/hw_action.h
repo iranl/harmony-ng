@@ -198,15 +198,99 @@ int hw_device_command_send_api_ref(const char *target, int match_mode,
 /* a Home Assistant device or command with exported false (an import took it, or it left the
  * export): not sent until a catalog lists it (12.3) */
 #define HW_ERR_HA_NOT_EXPORTED (-1013)
-/* a Home Assistant command: the bridge's commands (12.4) are not sent by this firmware yet */
-#define HW_ERR_HA_NOT_SENT (-1014)
 #define HW_ERR_HA_NOT_EXPORTED_TEXT "not exported by Home Assistant"
-#define HW_ERR_HA_NOT_SENT_TEXT "Home Assistant commands are not sent yet (the bridge's command channel, 12.4, is not in this firmware)"
+/* -1014 was HW_ERR_HA_NOT_SENT (the bridge's commands before 12.4): not reused */
+/* the sends of a Home Assistant command (docs/API.md 12.1 "Who may send", 12.4) */
+#define HW_ERR_HA_AUTH (-1015)        /* 403: authentication is off */
+#define HW_ERR_HA_MQTT (-1016)        /* 403: over MQTT without a broker login */
+#define HW_ERR_HA_NO_BRIDGE (-1017)   /* 503: no bridge, nothing sent */
+#define HW_ERR_HA_TIMEOUT (-1018)     /* 504: no result within 2 s (it may still have been carried out) */
+#define HW_ERR_HA_FAILED (-1019)      /* 502: the integration's error (hw_send_ctx_t error) */
+#define HW_ERR_HA_WAITERS (-1020)     /* 503: HA_CMD_REST_WAITERS REST requests wait already */
+#define HW_ERR_HA_VALUE_MISSING (-1021) /* 400: a slider or select command without a value */
+#define HW_ERR_HA_PENDING (-1022)     /* sent; the result comes to the caller's waiter (WebSocket, MQTT) */
+#define HW_ERR_HA_AUTH_TEXT "Home Assistant devices need authentication"
+#define HW_ERR_HA_MQTT_TEXT "Home Assistant devices are sent to over MQTT only when the Hub logs in to the broker with a user name and password"
+#define HW_ERR_HA_NO_BRIDGE_TEXT "Home Assistant not connected"
+#define HW_ERR_HA_TIMEOUT_TEXT "Home Assistant did not answer"
+#define HW_ERR_HA_WAITERS_TEXT "too many waiting Home Assistant commands"
+
+/*
+ * Who sends, and how the sender waits for a Home Assistant command (12.4). A caller that is not a
+ * REST or WebSocket client of its own (a remote key, an activity step, MQTT, Help) or that waits
+ * for the result points g_hw_send_ctx at its context for the send and back at NULL after it;
+ * NULL is the default: origin "api", no value, nothing waits. Read only for Home Assistant
+ * commands; every other transport ignores it.
+ */
+#define HW_HA_WAIT_NONE 0  /* handed to the bridge, answered at once */
+#define HW_HA_WAIT_SYNC 1  /* a REST worker: blocks until the result, at most 2 s */
+#define HW_HA_WAIT_ASYNC 2 /* WebSocket and MQTT: the result comes to waiter (HW_ERR_HA_PENDING) */
+typedef struct {
+    int origin;            /* HA_ORIGIN_* of ha_command.h (0: api) */
+    int slot;              /* a remote's slot, with origin remote */
+    const char *value;     /* JSON text of the value (a number or a string); NULL: none */
+    int wait;              /* HW_HA_WAIT_* */
+    void *waiter;          /* ha_waiter_t, for HW_HA_WAIT_ASYNC: the caller owns it */
+    char error[160];       /* out: the integration's error (HW_ERR_HA_FAILED) */
+} hw_send_ctx_t;
+extern __thread hw_send_ctx_t *g_hw_send_ctx;
+
+/* A Home Assistant command as hw_action.c found it, for the sender the daemon installs */
+typedef struct {
+    const char *device, *device_key, *command, *command_key;
+    const char *value;     /* checked against the command's kind and options (ha_value.h) */
+    int step;              /* class step */
+    int action;            /* HW_BTN_ACTION_* */
+    hw_send_ctx_t *ctx;    /* the caller's context (never NULL here) */
+} hw_ha_send_t;
+typedef struct {
+    /* 0 when origin may send to Home Assistant devices; HW_ERR_HA_AUTH or HW_ERR_HA_MQTT */
+    int (*allowed)(int origin);
+    /* sends; 0, or an HW_ERR_HA_* code */
+    int (*send)(const hw_ha_send_t *cmd);
+    /* 1 while the bridge is connected */
+    int (*connected)(void);
+} hw_ha_sender_t;
+/* Installed by the daemon (ha_command_daemon.c). Without one every send answers HW_ERR_HA_NO_BRIDGE. */
+void hw_set_ha_sender(const hw_ha_sender_t *sender);
+/* The HTTP status and text of a send's result (0 is 200, NULL text); the error of a 502 is in
+ * ctx (may be NULL). Only for the codes of hw_device_command_send_*; others are 500 "IR transmit
+ * failed". */
+int hw_send_result_http(int rc, const hw_send_ctx_t *ctx, const char **text);
+/* 1 when the device's command (looked up as the send does) is a Home Assistant command: of a
+ * HomeAssistant device, or a Combined device's "ha" command */
+/* What a send of the device's command would be refused with before it reaches the bridge
+ * (12.1, 12.3, 12.4), for the senders that queue it (send_command lists, repeats, holds):
+ * HW_ERR_HA_BY_NAME, HW_ERR_HA_AUTH / HW_ERR_HA_MQTT for origin (HA_ORIGIN_*),
+ * HW_ERR_HA_NOT_EXPORTED or HW_ERR_HA_NO_BRIDGE; 0 for any other command */
+int hw_device_command_ha_refusal_ref(const char *target, int match_mode,
+                                     const char *command_id, const char *command,
+                                     const char *transport, const char *plugin_id, int origin);
+int hw_device_command_is_ha_ref(const char *target, int match_mode,
+                                const char *command_id, const char *command,
+                                const char *transport, const char *plugin_id);
+/* For a save (12.4 "Values"): the fixed value of a step or key (a cJSON number or string; NULL:
+ * none) against the command it names, looked up as the send does. 0 when it fits, or when the
+ * command is no Home Assistant command or is not found; HW_ERR_HA_VALUE_MISSING ("value
+ * required") or HW_ERR_VALUE_RANGE ("value out of range"). */
+int hw_device_command_value_check_ref(const char *target, int match_mode,
+                                      const char *command_id, const char *command,
+                                      const char *transport, const char *plugin_id,
+                                      const cJSON *value);
+/* The same for every Command step of a sequence (activity or power steps: deviceId, command,
+ * commandId, transport, plugin, value; device_id fills a step without deviceId, NULL: none).
+ * The first refusal, or 0. */
+int hw_steps_value_check(const cJSON *steps, const char *device_id);
+/* 1 while the Home Assistant bridge is connected (0 without a sender) */
+int hw_ha_connected(void);
+/* 1 when target names a HomeAssistant device (by id) */
+int hw_device_is_ha(const char *target);
 /* 1 when value fits the command's "range" (or the command has none) */
 int hw_command_value_in_range(const cJSON *cmd, int value);
 /* 1 when the device's command (exact name, any case) is a plugin command with a range, so a
  * send without a value would be refused. 0 while the command's infrared alternative is on: the
- * infrared send takes no value */
+ * infrared send takes no value. 2 for a Home Assistant slider or select command ("value
+ * required", 12.4). */
 int hw_device_command_needs_value(const char *target, int match_mode, const char *command);
 int hw_device_command_needs_value_ref(const char *target, int match_mode,
                                       const char *command_id, const char *command,

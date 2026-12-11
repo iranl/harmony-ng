@@ -15,6 +15,7 @@
 #include "hub_ssdp.h"
 #include "hub_ws.h"
 #include "ha_bridge.h"
+#include "ha_command.h"
 #include "sleep_timer.h"
 #include "hub_mqtt.h"
 #include "hub_cmd.h"
@@ -236,6 +237,7 @@ int main(int argc, char **argv) {
     config_store_init();
     /* Home Assistant bridge: its stored instance, and the write gate of the config store */
     ha_bridge_daemon_init();
+    ha_command_daemon_init(); /* the bridge's commands (API.md 12.4): hw_action.c's sender */
     ota_update_state_init();
     ota_channel_drop_dev_if_auth_off();
     /* a Wi-Fi test (web UI or USB setup) cut short by a kill or a power cut: previous files back */

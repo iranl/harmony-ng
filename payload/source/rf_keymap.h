@@ -17,6 +17,9 @@ void dispatch_remote_button(uint8_t slot, const char *button_name, const char *a
 void enqueue_remote_button(uint8_t slot, const char *name, const char *action, const char *dev_id);
 void enqueue_remote_device_cmd(const char *dev_id, const char *cmd);
 void enqueue_remote_device_cmd_id(const char *dev_id, const char *cmd, const char *cmd_id);
+/* A screen button or favorite of slot with its binding's fixed value (JSON text, NULL: none) */
+void enqueue_remote_device_cmd_slot(uint8_t slot, const char *dev_id, const char *cmd, const char *cmd_id,
+                                    const char *tr, const char *plug, const char *value);
 void enqueue_remote_device_cmd_ref(const char *dev_id, const char *cmd, const char *cmd_id,
                                    const char *tr, const char *plug);
 void enqueue_remote_activity(const char *act_id);
@@ -26,15 +29,18 @@ void check_companion_timeouts(void);
 
 cJSON *get_remote_map_unlocked(uint8_t slot);
 bool get_remote_screen_button(uint8_t slot, const char *act_or_dev, int btn_idx, char *out_dev, size_t dev_sz, char *out_cmd, size_t cmd_sz);
-bool get_remote_screen_button_ref(uint8_t slot, const char *act_or_dev, int btn_idx, char *out_dev, size_t dev_sz, char *out_cmd, size_t cmd_sz, char *out_cmd_id, size_t cmd_id_sz, char *out_tr, size_t tr_sz, char *out_plug, size_t plug_sz);
-bool get_remote_favorite_button_ref(uint8_t slot, const char *act_or_dev, int btn_idx, char *out_dev, size_t dev_sz, char *out_cmd, size_t cmd_sz, char *out_cmd_id, size_t cmd_id_sz, char *out_tr, size_t tr_sz, char *out_plug, size_t plug_sz);
+/* RF_VALUE_MAX: the JSON text of a binding's fixed value (docs/API.md 12.4), out_value gets it ("" for none) */
+#define RF_VALUE_MAX 72
+bool get_remote_screen_button_ref(uint8_t slot, const char *act_or_dev, int btn_idx, char *out_dev, size_t dev_sz, char *out_cmd, size_t cmd_sz, char *out_cmd_id, size_t cmd_id_sz, char *out_tr, size_t tr_sz, char *out_plug, size_t plug_sz, char *out_value, size_t value_sz);
+bool get_remote_favorite_button_ref(uint8_t slot, const char *act_or_dev, int btn_idx, char *out_dev, size_t dev_sz, char *out_cmd, size_t cmd_sz, char *out_cmd_id, size_t cmd_id_sz, char *out_tr, size_t tr_sz, char *out_plug, size_t plug_sz, char *out_value, size_t value_sz);
 bool get_remote_favorite_button(uint8_t slot, const char *act_or_dev, int btn_idx, char *out_dev, size_t dev_sz, char *out_cmd, size_t cmd_sz);
 int get_remote_device_screen_button(uint8_t slot, const char *dev_id, int btn_idx, const char *prefix,
                                     char *out_dev, size_t dev_sz, char *out_cmd, size_t cmd_sz);
 int get_remote_device_screen_button_ref(uint8_t slot, const char *dev_id, int btn_idx, const char *prefix,
                                         char *out_dev, size_t dev_sz, char *out_cmd, size_t cmd_sz,
                                         char *out_cmd_id, size_t cmd_id_sz,
-                                        char *out_tr, size_t tr_sz, char *out_plug, size_t plug_sz);
+                                        char *out_tr, size_t tr_sz, char *out_plug, size_t plug_sz,
+                                        char *out_value, size_t value_sz);
 bool rf_label_matches_prefix(const char *label, const char *prefix);
 /* A screen button with an action the Hub runs itself ("sleep_timer" with "minutes"); true when it
  * had an action (one without minutes opens the remote's Sleep Timer screen: nothing to send) */

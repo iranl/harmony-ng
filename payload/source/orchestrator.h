@@ -31,12 +31,14 @@ typedef struct {
     char command_id[32];
     char transport[16];
     char plugin[64];
+    char value[72]; /* HA_VALUE_TEXT_MAX; a Home Assistant slider or select: the step's fixed value as JSON text, or "" */
     char pronto_hex[512];
     uint8_t ir_ports;
     uint8_t ir_repeats;
     uint32_t delay_ms;
     uint32_t hold_ms; /* STEP_ACT_DEVICE_CMD: the key is held this long (0 = a tap), then the delay */
     char description[128];
+    uint8_t repair; /* queued by Help (repair): a Home Assistant command says origin "repair" */
 } orch_step_t;
 
 typedef struct {

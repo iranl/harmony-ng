@@ -99,6 +99,30 @@ int main(void) {
     assert(dev0 && cJSON_IsString(dev0) && strcmp(dev0->valuestring, "3") == 0);
     cJSON_Delete(steps7);
 
+    /* 7a. The fixed value of a step (12.4) is kept as given, so the save's check can answer a value
+     * of the wrong type "value out of range"; null is no value; a Bluetooth step keeps none */
+    cJSON *steps7a = cJSON_Parse("[{\"type\":\"Command\",\"command\":\"Level\",\"deviceId\":\"9\",\"value\":0.5},"
+                                 "{\"type\":\"Command\",\"command\":\"Input\",\"deviceId\":\"9\",\"value\":\"HDMI 2\"},"
+                                 "{\"type\":\"Command\",\"command\":\"Input\",\"deviceId\":\"9\",\"value\":true},"
+                                 "{\"type\":\"Command\",\"command\":\"Input\",\"deviceId\":\"9\",\"value\":[1]},"
+                                 "{\"type\":\"Command\",\"command\":\"Input\",\"deviceId\":\"9\",\"value\":null},"
+                                 "{\"type\":\"BTCommand\",\"command\":\"HID:0x07:0x28\",\"deviceId\":\"9\",\"value\":1}]");
+    assert(steps7a != NULL);
+    sanitize_activity_steps(steps7a);
+    assert(cJSON_GetArraySize(steps7a) == 6);
+    cJSON *v;
+    v = cJSON_GetObjectItemCaseSensitive(cJSON_GetArrayItem(steps7a, 0), "value");
+    assert(cJSON_IsNumber(v) && v->valuedouble == 0.5);
+    v = cJSON_GetObjectItemCaseSensitive(cJSON_GetArrayItem(steps7a, 1), "value");
+    assert(cJSON_IsString(v) && strcmp(v->valuestring, "HDMI 2") == 0);
+    v = cJSON_GetObjectItemCaseSensitive(cJSON_GetArrayItem(steps7a, 2), "value");
+    assert(cJSON_IsTrue(v));
+    v = cJSON_GetObjectItemCaseSensitive(cJSON_GetArrayItem(steps7a, 3), "value");
+    assert(cJSON_IsArray(v) && cJSON_GetArraySize(v) == 1);
+    assert(!cJSON_GetObjectItemCaseSensitive(cJSON_GetArrayItem(steps7a, 4), "value"));
+    assert(!cJSON_GetObjectItemCaseSensitive(cJSON_GetArrayItem(steps7a, 5), "value"));
+    cJSON_Delete(steps7a);
+
     /* 8. Activities are sorted by Display Order (stable; no order goes last) */
     cJSON *acts = cJSON_Parse("{\"activities\":[{\"id\":\"a\",\"name\":\"A\",\"order\":3},{\"id\":\"b\",\"name\":\"B\"},"
                               "{\"id\":\"c\",\"name\":\"C\",\"order\":1},{\"id\":\"d\",\"name\":\"D\",\"order\":3}]}");

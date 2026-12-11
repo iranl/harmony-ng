@@ -1,6 +1,11 @@
 #define _GNU_SOURCE
 #include "orchestrator_queue.h"
 #include "config_store.h"
+#include "ha_value.h"
+
+/* a step's fixed value is copied whole from the stored step (12.4) */
+_Static_assert(sizeof(((struct activity_step *)0)->value) == HA_VALUE_TEXT_MAX, "activity_step value size");
+_Static_assert(sizeof(((orch_step_t *)0)->value) == HA_VALUE_TEXT_MAX, "orch_step_t value size");
 #include "cJSON.h"
 #include "hw_action.h"
 
@@ -42,6 +47,7 @@ void append_orch_step(orch_step_t *steps, size_t *count, const struct activity_s
         strncpy(steps[*count].command_id, st->command_id, sizeof(steps[*count].command_id) - 1);
         strncpy(steps[*count].transport, st->transport, sizeof(steps[*count].transport) - 1);
         strncpy(steps[*count].plugin, st->plugin, sizeof(steps[*count].plugin) - 1);
+        memcpy(steps[*count].value, st->value, sizeof(steps[*count].value));
         steps[*count].delay_ms = st->delay_ms > 0 ? (uint32_t)st->delay_ms : 250;
         steps[*count].hold_ms = step_hold_ms(st);
         snprintf(steps[*count].description, sizeof(steps[*count].description), "%s: %s", prefix,
@@ -260,6 +266,7 @@ int orch_build_steps(const char *current_id, const char *target_id,
                             strncpy(main_steps[main_count].command_id, st->command_id, sizeof(main_steps[main_count].command_id) - 1);
                             strncpy(main_steps[main_count].transport, st->transport, sizeof(main_steps[main_count].transport) - 1);
                             strncpy(main_steps[main_count].plugin, st->plugin, sizeof(main_steps[main_count].plugin) - 1);
+                            memcpy(main_steps[main_count].value, st->value, sizeof(main_steps[main_count].value));
                             main_steps[main_count].delay_ms = st->delay_ms > 0 ? (uint32_t)st->delay_ms : 250;
                             main_steps[main_count].hold_ms = step_hold_ms(st);
                             snprintf(main_steps[main_count].description, sizeof(main_steps[main_count].description),
@@ -360,6 +367,7 @@ int orch_build_steps(const char *current_id, const char *target_id,
                             strncpy(main_steps[main_count].command_id, st->command_id, sizeof(main_steps[main_count].command_id) - 1);
                             strncpy(main_steps[main_count].transport, st->transport, sizeof(main_steps[main_count].transport) - 1);
                             strncpy(main_steps[main_count].plugin, st->plugin, sizeof(main_steps[main_count].plugin) - 1);
+                            memcpy(main_steps[main_count].value, st->value, sizeof(main_steps[main_count].value));
                             main_steps[main_count].delay_ms = st->delay_ms > 0 ? (uint32_t)st->delay_ms : 250;
                             main_steps[main_count].hold_ms = step_hold_ms(st);
                             snprintf(main_steps[main_count].description, sizeof(main_steps[main_count].description),

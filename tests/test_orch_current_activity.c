@@ -36,6 +36,9 @@ int hw_device_command_send_ref(const char *target, int match_mode,
     return 0;
 }
 int hw_ir_cancel(uint8_t ports) { (void)ports; return 0; }
+__thread hw_send_ctx_t *g_hw_send_ctx;
+int hw_device_command_is_ha_ref(const char *target, int match_mode, const char *command_id, const char *command, const char *transport, const char *plugin_id) { (void)target; (void)match_mode; (void)command_id; (void)command; (void)transport; (void)plugin_id; return 0; }
+int hw_ha_connected(void) { return 0; }
 void hw_ir_hold_next_press_for(uint32_t hold_ms) { (void)hold_ms; }
 uint32_t hw_last_send_wait_ms(void) { return 0; }
 int hw_ir_send_harmony_keycode(const char *keycode, uint8_t ports, int repeats) { (void)keycode; (void)ports; (void)repeats; return 0; }

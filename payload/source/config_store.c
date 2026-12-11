@@ -64,6 +64,20 @@ const char *config_store_path(const char *rel_path) {
     return s_buf;
 }
 
+/* A step's "value" for a Home Assistant slider or select, kept as JSON text: a number or a
+ * string; anything else (or a text too long) leaves it empty, and the save checks refuse it */
+static void step_value_text(const cJSON *item, char *out, size_t len) {
+    out[0] = '\0';
+    const cJSON *v = cJSON_GetObjectItemCaseSensitive(item, "value");
+    if (cJSON_IsNumber(v)) {
+        snprintf(out, len, "%.6g", v->valuedouble);
+    } else if (cJSON_IsString(v) && v->valuestring) {
+        char *t = cJSON_PrintUnformatted(v);
+        if (t && strlen(t) < len) snprintf(out, len, "%s", t);
+        free(t);
+    }
+}
+
 static void config_store_migrate_log(const char *msg) {
     printf("[*] %s\n", msg);
 }
@@ -440,6 +454,7 @@ static void parse_steps(const cJSON *arr, const char *dev_id, struct activity_st
         if (tr && tr[0]) strncpy(steps[cnt].transport, tr, sizeof(steps[cnt].transport) - 1);
         const char *plug = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(item, "plugin"));
         if (plug && plug[0]) strncpy(steps[cnt].plugin, plug, sizeof(steps[cnt].plugin) - 1);
+        step_value_text(item, steps[cnt].value, sizeof(steps[cnt].value));
         const cJSON *type = cJSON_GetObjectItemCaseSensitive(item, "type");
         if (type && cJSON_IsString(type) && type->valuestring) {
             strncpy(steps[cnt].type, type->valuestring, sizeof(steps[cnt].type) - 1);
@@ -648,6 +663,7 @@ static void parse_activity_steps_array(const cJSON *arr, struct activity_step *s
         if (tr && tr[0]) strncpy(st->transport, tr, sizeof(st->transport) - 1);
         const char *plug = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(item, "plugin"));
         if (plug && plug[0]) strncpy(st->plugin, plug, sizeof(st->plugin) - 1);
+        step_value_text(item, st->value, sizeof(st->value));
 
         const cJSON *type = cJSON_GetObjectItemCaseSensitive(item, "type");
         if (type && cJSON_IsString(type) && type->valuestring) {

@@ -19,6 +19,8 @@
 #include "bt_common.h"
 #include "remote_slots.h"
 #include "ha_bridge.h"
+#include "ha_command.h"
+#include "ha_value.h"
 #include <pthread.h>
 
 #include <stdio.h>
@@ -362,7 +364,53 @@ static void *update_check_thread(void *arg) {
     return NULL;
 }
 
+/* Single-command taps of Home Assistant commands from WebSocket and MQTT waiting for their result
+ * (12.4): main loop only (hub_cmd_execute_from and hub_cmd_poll), polled, never waited for */
+typedef struct ha_reply {
+    int origin;
+    unsigned int origin_gen;
+    cJSON *req;
+    ha_waiter_t w;
+    struct ha_reply *next;
+} ha_reply_t;
+static ha_reply_t *g_ha_replies;
+
+static void deliver(int origin, unsigned int origin_gen, const cJSON *req, const cJSON *reply) {
+    if (origin == HUB_CMD_ORIGIN_MQTT) {
+        hub_mqtt_deliver_reply(req, reply);
+    } else if (origin >= 0 && origin_gen != 0 && ws_client_gen(origin) == origin_gen) {
+        char *txt = cJSON_PrintUnformatted(reply);
+        if (txt) {
+            if (ws_send_text(origin, txt) != 0) ws_remove_client(origin);
+            free(txt);
+        }
+    }
+}
+
+static void ha_replies_poll(void) {
+    ha_reply_t **pp = &g_ha_replies;
+    while (*pp) {
+        ha_reply_t *h = *pp;
+        int code = ha_waiter_check(&h->w);
+        if (!code) {
+            pp = &h->next;
+            continue;
+        }
+        *pp = h->next;
+        ha_waiter_drop(&h->w);
+        const char *action = json_str(h->req, "action", NULL, NULL);
+        const char *text = code == 502 ? (h->w.error[0] ? h->w.error : "Home Assistant refused the command")
+                         : code == 504 ? HW_ERR_HA_TIMEOUT_TEXT : HW_ERR_HA_NO_BRIDGE_TEXT;
+        cJSON *r = ack(h->req, action ? action : "send_command", code == 200, code, text);
+        if (r) deliver(h->origin, h->origin_gen, h->req, r);
+        cJSON_Delete(r);
+        cJSON_Delete(h->req);
+        free(h);
+    }
+}
+
 void hub_cmd_poll(void) {
+    ha_replies_poll();
     pthread_mutex_lock(&g_deferred_lock);
     deferred_t *list = g_deferred_head;
     g_deferred_head = NULL;
@@ -370,17 +418,7 @@ void hub_cmd_poll(void) {
     while (list) {
         deferred_t *d = list;
         list = list->next;
-        if (d->reply) {
-            if (d->origin == HUB_CMD_ORIGIN_MQTT) {
-                hub_mqtt_deliver_reply(d->req, d->reply);
-            } else if (d->origin >= 0 && d->origin_gen != 0 && ws_client_gen(d->origin) == d->origin_gen) {
-                char *txt = cJSON_PrintUnformatted(d->reply);
-                if (txt) {
-                    if (ws_send_text(d->origin, txt) != 0) ws_remove_client(d->origin);
-                    free(txt);
-                }
-            }
-        }
+        if (d->reply) deliver(d->origin, d->origin_gen, d->req, d->reply);
         cJSON_Delete(d->reply);
         cJSON_Delete(d->req);
         free(d);
@@ -503,16 +541,42 @@ cJSON *hub_cmd_execute_from(const cJSON *req, int role, int origin) {
         if (!j_hold) j_hold = cJSON_GetObjectItemCaseSensitive(req, "hold");
         double hold_secs = (j_hold && cJSON_IsNumber(j_hold)) ? j_hold->valuedouble : 0.0;
 
-        /* "value": the number for a plugin command (one with a range needs it); one command only */
+        /* "value": the number for a plugin command (one with a range needs it); for a Home
+         * Assistant command a number from 0 to 1 or an option (12.4, checked when sent); one
+         * command only */
         const cJSON *j_val = cJSON_GetObjectItemCaseSensitive(req, "value");
-        if (j_val && (!cJSON_IsNumber(j_val) || j_val->valuedouble != (double)(int)j_val->valuedouble ||
-                      j_val->valueint == HW_VALUE_NONE))
+        int is_ha = cmd_count == 1 && hw_device_command_is_ha_ref(dev_buf, 0, req_cmd_id, cmd_list[0][0] ? cmd_list[0] : NULL,
+                                                                  req_tr, req_plug);
+        if (j_val && !is_ha && (!cJSON_IsNumber(j_val) || j_val->valuedouble != (double)(int)j_val->valuedouble ||
+                                j_val->valueint == HW_VALUE_NONE))
             return ack(req, action, 0, 400, "value must be an integer");
         if (j_val && (cmd_count != 1 || num_repeats > 1 || hold_secs > 0.0))
             return ack(req, action, 0, 400, "value takes a single command");
 
         int is_live = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(req, "live"));
-        if (cmd_count == 1 && num_repeats <= 1 && hold_secs <= 0.0 && (j_val || !hub_mqtt_queue_busy())) {
+        /* a single Home Assistant command goes out now, behind no queued job: a tap is answered
+         * with its result (12.4) */
+        if (cmd_count == 1 && num_repeats <= 1 && hold_secs <= 0.0 && (j_val || is_ha || !hub_mqtt_queue_busy())) {
+            char ha_value[HA_VALUE_TEXT_MAX + 8] = "";
+            if (is_ha && j_val) {
+                char *t = cJSON_PrintUnformatted(j_val);
+                if (t && strlen(t) < sizeof(ha_value)) snprintf(ha_value, sizeof(ha_value), "%s", t);
+                else snprintf(ha_value, sizeof(ha_value), "[]"); /* too long for any option: out of range, not missing */
+                free(t);
+            }
+            ha_reply_t *pending = NULL;
+            hw_send_ctx_t ctx;
+            memset(&ctx, 0, sizeof(ctx));
+            ctx.origin = origin == HUB_CMD_ORIGIN_MQTT ? HA_ORIGIN_MQTT : HA_ORIGIN_API;
+            ctx.value = ha_value[0] ? ha_value : NULL;
+            if (is_ha && !is_live && btn_action == HW_BTN_ACTION_TAP && origin != HUB_CMD_ORIGIN_NONE) {
+                pending = (ha_reply_t *)calloc(1, sizeof(*pending));
+                if (pending) {
+                    ctx.wait = HW_HA_WAIT_ASYNC;
+                    ctx.waiter = &pending->w;
+                }
+            }
+            g_hw_send_ctx = &ctx;
             /* "live": true, a person's press (a remote view): sent like POST /api/ir-send with live */
             g_live_remote_key = is_live;
             int rc = is_live
@@ -525,28 +589,47 @@ cJSON *hub_cmd_execute_from(const cJSON *req, int role, int origin) {
                                                  req_tr, req_plug,
                                                  btn_action, j_val ? j_val->valueint : HW_VALUE_NONE);
             g_live_remote_key = 0;
-            if (rc == -5) return ack(req, action, 0, 404, "Device not found");
-            if (rc == -6) return ack(req, action, 0, 404, "Command not found");
-            if (rc == HW_ERR_VALUE_RANGE) return ack(req, action, 0, 400, "value out of range");
-            if (rc == HW_ERR_VALUE_MISSING) return ack(req, action, 0, 400, "value required (the command has a range)");
-            if (rc == HW_ERR_QUEUE_FULL) return ack(req, action, 0, 503, "send queue full");
-            if (rc == HW_ERR_TRANSPORT_OFF) return ack(req, action, 0, 409, "the command's transport is not on the device's list");
-            if (rc == HW_ERR_AMBIGUOUS_CMD) return ack(req, action, 0, 409, "Multiple commands match that name; specify commandId or transport");
-            if (rc == HW_ERR_HA_BY_NAME) return ack(req, action, 0, 400, "address Home Assistant devices by id");
-            if (rc == HW_ERR_HA_NOT_EXPORTED) return ack(req, action, 0, 409, HW_ERR_HA_NOT_EXPORTED_TEXT);
-            if (rc == HW_ERR_HA_NOT_SENT) return ack(req, action, 0, 409, HW_ERR_HA_NOT_SENT_TEXT);
-            return (rc == 0) ? ack(req, action, 1, 200, NULL) : ack(req, action, 0, 500, "IR transmit failed");
+            g_hw_send_ctx = NULL;
+            if (rc == HW_ERR_HA_PENDING && pending) {
+                /* answered by hub_cmd_poll() once the result is in (at most 2 s) */
+                pending->origin = origin;
+                pending->origin_gen = origin >= 0 ? ws_client_gen(origin) : 0;
+                pending->req = cJSON_Duplicate(req, 1);
+                pending->next = g_ha_replies;
+                g_ha_replies = pending;
+                return NULL;
+            }
+            if (pending) {
+                ha_waiter_drop(&pending->w);
+                free(pending);
+            }
+            const char *text = NULL;
+            int code = hw_send_result_http(rc, &ctx, &text);
+            return code == 200 ? ack(req, action, 1, 200, NULL) : ack(req, action, 0, code, text);
+        }
+        /* a Home Assistant command among them is refused now, as a single one would be (12.1,
+         * 12.4): by name, who may send, not exported, no bridge; not acked and dropped later */
+        int q_origin = origin == HUB_CMD_ORIGIN_MQTT ? HA_ORIGIN_MQTT : HA_ORIGIN_API;
+        for (int ci = 0; ci < cmd_count; ci++) {
+            int hr = hw_device_command_ha_refusal_ref(dev_buf, 0, req_cmd_id, cmd_list[ci][0] ? cmd_list[ci] : NULL,
+                                                      req_tr, req_plug, q_origin);
+            if (hr) {
+                const char *text = NULL;
+                int code = hw_send_result_http(hr, NULL, &text);
+                return ack(req, action, 0, code, text);
+            }
         }
         /* queued commands carry no value: a ranged plugin command among them is refused now,
          * not acked and dropped later with a log line */
         for (int ci = 0; ci < cmd_count; ci++) {
-            if (hw_device_command_needs_value_ref(dev_buf, 0, req_cmd_id, cmd_list[ci], req_tr, req_plug))
-                return ack(req, action, 0, 400, "value required (the command has a range)");
+            int needs = hw_device_command_needs_value_ref(dev_buf, 0, req_cmd_id, cmd_list[ci], req_tr, req_plug);
+            if (needs) return ack(req, action, 0, 400, needs == 2 ? "value required" : "value required (the command has a range)");
         }
         int waiting = hub_mqtt_queue_busy();
         int live_single = is_live && cmd_count == 1 && num_repeats <= 1 && hold_secs <= 0.0;
         int rc = hub_mqtt_queue_commands_ref(dev_buf, 0, cmd_list, cmd_count, req_cmd_id, req_tr, req_plug,
-                                             num_repeats, btn_action, delay_secs, hold_secs, live_single);
+                                             num_repeats, btn_action, delay_secs, hold_secs, live_single,
+                                             q_origin);
         if (rc == -5) return ack(req, action, 0, 404, "Device not found");
         if (rc == -6) return ack(req, action, 0, 404, "Command not found");
         if (rc == -7) return ack(req, action, 0, 409, "the command's transport is not on the device's list");
@@ -792,6 +875,12 @@ cJSON *hub_cmd_execute_from(const cJSON *req, int role, int origin) {
     if (strcmp(action, "ha_catalog") == 0 && origin >= 0) {
         int may = role == (int)ROLE_ADMIN && (ws_client_flags(origin) & WS_FLAG_ADMIN_TOKEN);
         return ha_bridge_catalog(req, origin, ws_client_gen(origin), may);
+    }
+    /* The integration's answer to an ha_command (12.4): taken only from the bridge's connection,
+     * never answered (the one action of section 10 without a reply) */
+    if (strcmp(action, "ha_command_result") == 0 && origin >= 0) {
+        ha_cmd_result(req, origin, ws_client_gen(origin));
+        return NULL;
     }
     return ack(req, action[0] ? action : "unknown", 0, 400, "unknown action");
 }
