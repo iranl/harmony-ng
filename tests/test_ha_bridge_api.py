@@ -486,16 +486,17 @@ def power_seq_roundtrip_and_rf_copy():
         # eighth review (Y07/Y07a): catalog with state: true puts lid in GET /api/device-state
         ds_ids = device_state_ids(session, wait_for=lid, expect_present=True)
         check(lid in ds_ids, "device-state feed: catalog with state: true lists HA device", str(ds_ids))
-        # save a powerOnSequence with a delay (Web UI form: deviceId "0"), an own-id delay, and an own command without deviceId
+        # save a powerOnSequence with delays ("0", own id, and another device's id) and an own command without deviceId
         seq = [{"type": "Delay", "command": "", "deviceId": "0", "delay": 500},
                {"type": "Delay", "deviceId": lid, "delay": 200},
+               {"type": "Delay", "deviceId": cid, "delay": 100},
                {"type": "Command", "command": "PowerOn"}]
         st, r = call("POST", "/api/device-save", {"deviceId": lid, "powerOnSequence": seq}, session)
-        check(st == 200, "roundtrip: device-save with delay (deviceId \"0\" / own) and own command accepted", "%s %s" % (st, r))
+        check(st == 200, "roundtrip: device-save with delays (deviceId \"0\" / own / other) and own command accepted", "%s %s" % (st, r))
         stored_dev = next((d for d in devices_file(hub) if d.get("id") == lid), {})
         stored_seq = stored_dev.get("powerOnSequence") or []
-        check(len(stored_seq) == 3 and all(s.get("deviceId") == "0" for s in stored_seq),
-              "roundtrip: sanitizer stored all three steps with deviceId \"0\"", str(stored_seq))
+        check(len(stored_seq) == 4 and all(s.get("deviceId") == "0" for s in stored_seq),
+              "roundtrip: sanitizer stored all four steps with deviceId \"0\"", str(stored_seq))
         # re-sending the exact stored sequence to device-save must also succeed
         st, r = call("POST", "/api/device-save", {"deviceId": lid, "powerOnSequence": stored_seq}, session)
         check(st == 200, "roundtrip: re-saving the stored deviceId \"0\" sequence succeeds", "%s %s" % (st, r))
@@ -566,7 +567,7 @@ def power_seq_roundtrip_and_rf_copy():
         session = login("admin", "secret123")
         st, r = call("POST", "/import", {"target": "devices", "payload": {"devices": exported_devs}}, session)
         taken = ha_devices(hub)
-        check(st == 200 and len(taken) == 1 and len(taken[0].get("powerOnSequence") or []) == 3,
+        check(st == 200 and len(taken) == 1 and len(taken[0].get("powerOnSequence") or []) == 4,
               "roundtrip: Hub backup with deviceId \"0\" powerOnSequence imports on a fresh Hub",
               "%s %s %s" % (st, r, str(taken)[:240]))
 
@@ -588,7 +589,7 @@ def device_state_ha_budget():
         check(ok_plain == 32, "32 plain devices with stateSource saved", str(ok_plain))
         st, r = call("POST", "/api/device-save",
                      {"name": "PlainState33", "type": "IR", "stateSource": "ha"}, session)
-        check(st == 400 and (r or {}).get("error") == "at most 32 devices can have a state source",
+        check(st == 400 and (r or {}).get("error") == "at most 32 devices other than Home Assistant devices can have a state source",
               "33rd plain device with stateSource refused (400)", "%s %s" % (st, r))
         b = Bridge(admin_tok)
         entries = [entry("ha_s_%d" % i, "HA State %d" % i, [cmd("on", "On")], state=True) for i in range(1, 65)]

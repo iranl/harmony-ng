@@ -595,7 +595,7 @@ static void test_save_checks(void) {
     snprintf(big + len, sizeof(big) - len, "]");
     devs = cJSON_Parse(big);
     CHECK(device_state_check_save(cJSON_GetArrayItem(devs, 32), devs, err, sizeof(err)) == -1 &&
-          strcmp(err, "at most 32 devices can have a state source") == 0, "a 33rd plain device with a source is refused (%s)", err);
+          strcmp(err, "at most 32 devices other than Home Assistant devices can have a state source") == 0, "a 33rd plain device with a source is refused (%s)", err);
     CHECK(device_state_check_save(cJSON_GetArrayItem(devs, 31), devs, err, sizeof(err)) == -1,
           "whichever of the 33 is saved");
     cJSON_ReplaceItemInArray(devs, 0, cJSON_Parse("{\"id\": \"b1\", \"type\": \"BT\", \"stateSource\": \"bt_link\"}"));
@@ -627,7 +627,7 @@ static void test_save_checks(void) {
               "loader keeps all 32 plain and all 64 HA state sources (%d)", g_n);
         cJSON_AddItemToArray(arr, cJSON_Parse("{\"id\": \"b33\", \"type\": \"BT\", \"bdaddr\": \"00:1A:2B:3C:4D:99\", \"stateSource\": \"bt_link\"}"));
         CHECK(device_state_check_save(cJSON_GetArrayItem(arr, 96), arr, err, sizeof(err)) == -1 &&
-              strcmp(err, "at most 32 devices can have a state source") == 0,
+              strcmp(err, "at most 32 devices other than Home Assistant devices can have a state source") == 0,
               "33rd plain device refused even with reserved HA budget (%s)", err);
         cJSON_Delete(root);
         /* 40 imported plain devices with stateSource + 60 HA devices: plain 33..40 fall back, all 60 HA fit */

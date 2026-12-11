@@ -612,6 +612,9 @@ int device_state_check_save(const cJSON *dev, const cJSON *devs, char *err, size
         snprintf(err, err_sz, "out of memory");
         return -1;
     }
+    /* Defensive guard: current /api/device-save callers reject Home Assistant devices earlier
+     * and DS_PLAIN_MAX + HA_MAX_DEVICES == DS_MAX, so is_ha and the DS_MAX check below are not
+     * reachable through device-save today; kept in case a future caller checks an HA device. */
     int is_ha = device_is_home_assistant(dev);
     int n_ids = 0, probes = 0, plain_sources = 0, total_sources = 0;
     const cJSON *d = NULL;
@@ -636,7 +639,7 @@ int device_state_check_save(const cJSON *dev, const cJSON *devs, char *err, size
         return -1;
     }
     if (!is_ha && plain_sources + 1 > DS_PLAIN_MAX) {
-        snprintf(err, err_sz, "at most %d devices can have a state source", DS_PLAIN_MAX);
+        snprintf(err, err_sz, "at most %d devices other than Home Assistant devices can have a state source", DS_PLAIN_MAX);
         return -1;
     }
     if (total_sources + 1 > DS_MAX) {
