@@ -656,8 +656,10 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
                                        memcmp(g_pairing_new_key_addr, conn_addr, 6) == 0;
                     /* A PlayStation 3 registers the BD Remote without a link key: during BD Remote
                      * pairing, a host that opens the HID channels and has no link key with the
-                     * Hub (a known keyboard host has one) is the new pairing */
-                    if (!new_pairing && g_host_pairing && g_pairing_profile == BT_PROFILE_PS3) {
+                     * Hub (a known keyboard host has one) is the new pairing. A PS3 registered
+                     * before has no link key either, so one that reconnects meanwhile is not. */
+                    if (!new_pairing && g_host_pairing && g_pairing_profile == BT_PROFILE_PS3 &&
+                        host_profile_load(conn_addr) != BT_PROFILE_PS3) {
                         link_key_t ps3_lk;
                         link_key_type_t ps3_lkt;
                         new_pairing = !gap_get_link_key_for_bd_addr(conn_addr, ps3_lk, &ps3_lkt);
