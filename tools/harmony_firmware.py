@@ -100,6 +100,31 @@ DEFAULT_ELITE_SKIN = 111
 REMOTE_SKINS = (99, 100, 102, 105, 108, 111, 112, 116)
 REMOTE_FALLBACK_SKINS = [111, 112, 102, 105, 99]
 
+# The newest firmware Logitech's update service offered per skin (the bundles in firmware/, checked
+# 2026-12). The service stopped answering in December 2026: a device that already runs one of these
+# versions needs no query, and the tools do not wait for the service to time out.
+_REMOTE_LATEST = "4.15.330"
+KNOWN_LATEST_FIRMWARE = {
+    97: "4.15.600",     # Harmony Hub
+    115: "10.0.230",    # Harmony Pro Hub (2400)
+    116: "10.0.215",    # Harmony Pro Remote (2400)
+    99: _REMOTE_LATEST,
+    100: _REMOTE_LATEST,
+    102: _REMOTE_LATEST,
+    105: _REMOTE_LATEST,
+    111: _REMOTE_LATEST,
+    112: _REMOTE_LATEST,
+}
+
+
+def known_latest_firmware(skin_id: Optional[int], version: Optional[str]) -> Optional[str]:
+    """The newest firmware known for skin_id when version is that firmware, else None (the update
+    service has to be asked)."""
+    latest = KNOWN_LATEST_FIRMWARE.get(skin_id) if skin_id is not None else None
+    if latest and version and version.strip() == latest:
+        return latest
+    return None
+
 
 # ==============================================================================
 # Logitech SUS Client
@@ -330,9 +355,50 @@ def urlopen_verified(req: urllib.request.Request, timeout: float) -> tuple[Any, 
     raise first_error
 
 
+# The error of the first query that could not reach the update service (a timeout, no route, a
+# refused connection): later queries of this run fail at once with it instead of waiting again.
+_service_unreachable: Optional[BaseException] = None
+
+
+def is_unreachable_error(err: object) -> bool:
+    """Whether err means the update service could not be reached at all (not an HTTP answer and not
+    a certificate problem of this machine)."""
+    if isinstance(err, urllib.error.HTTPError) or is_cert_error(err):
+        return False
+    return isinstance(err, (urllib.error.URLError, OSError))
+
+
+def service_unreachable() -> Optional[BaseException]:
+    """The error of an earlier query of this run that could not reach the update service."""
+    return _service_unreachable
+
+
+def confirm_continue_without_check(err: BaseException, what: str, skip_option: str = "--skip-fw-check") -> bool:
+    """Ask whether to go on without the firmware check after the update service could not be
+    reached. True to go on; an answer of "n" is False. Without a terminal to ask on, the check is
+    skipped (as before, a failed check never stopped the tools)."""
+    print(f"[!] Logitech's update service did not answer ({err}).", file=sys.stderr)
+    print(f"    The check for newer official {what} firmware is not possible now; Logitech's servers may "
+          f"be down for good.", file=sys.stderr)
+    print(f"    ({skip_option} skips this check.)", file=sys.stderr)
+    if not sys.stdin or not sys.stdin.isatty():
+        print("[*] Continuing without the firmware check.")
+        return True
+    try:
+        ans = input("[?] Continue without the firmware check? (Y/n): ")
+    except EOFError:
+        return True
+    return ans.strip().lower() not in ("n", "no")
+
+
 def query_latest_firmware(skin_id: int, silent_on_empty: bool = False,
                            record_error: Optional[list] = None) -> Optional[dict[str, Any]]:
     """Query Logitech SUS for the latest image update result for a given skin ID."""
+    global _service_unreachable
+    if _service_unreachable is not None:
+        if record_error is not None:
+            record_error.append(_service_unreachable)
+        return None
     url = f"{SUS_BASE_URL}product/{skin_id}/unit/0/image/latest?trigger=usb&channel=production"
     headers = {
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; WOW64)",
@@ -361,6 +427,8 @@ def query_latest_firmware(skin_id: int, silent_on_empty: bool = False,
             if not silent_on_empty:
                 print(f"[-] HTTP Error {e.code} querying skin {skin_id}: {e.reason}", file=sys.stderr)
     except Exception as e:
+        if is_unreachable_error(e):
+            _service_unreachable = e
         if record_error is not None:
             record_error.append(e)
         if not silent_on_empty:

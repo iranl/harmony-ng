@@ -14,6 +14,7 @@ import io
 import pathlib
 import sys
 import unittest
+from unittest.mock import patch
 
 REPO_DIR = pathlib.Path(__file__).resolve().parent.parent
 if str(REPO_DIR) not in sys.path:
@@ -73,6 +74,13 @@ class LatestFirmwareTest(unittest.TestCase):
         service = FakeService()
         skin, res = self.run_quiet(97, 97, service)
         self.assertEqual((skin, res, service.calls), (97, None, [97]))
+
+    def test_no_default_skin_query_when_the_service_does_not_answer(self):
+        from tools import harmony_firmware
+        service = FakeService(97)
+        with patch.object(harmony_firmware, "_service_unreachable", TimeoutError("timed out")):
+            skin, res = self.run_quiet(106, 97, service)
+        self.assertEqual((skin, res, service.calls), (106, None, [106]))
 
 
 if __name__ == "__main__":
