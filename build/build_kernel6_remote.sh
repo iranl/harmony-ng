@@ -79,6 +79,8 @@ echo "dtb-\$(CONFIG_ARCH_DAVINCI) += $DTS.dtb" >> "$DTS_DIR/Makefile"
 
 echo "=== Configuring (davinci_all_defconfig + harmony_remote.config) ==="
 tr -d '\r' < "$SRC/harmony_remote.config" > harmony_remote.config
+# CONFIG_UNUSED_KSYMS_WHITELIST of the fragment, relative to the kernel source
+tr -d '\r' < "$SRC/ksyms_whitelist" > harmony_ksyms_whitelist
 "${MAKE[@]}" davinci_all_defconfig > /dev/null
 scripts/kconfig/merge_config.sh -m .config harmony_remote.config > merge.log
 "${MAKE[@]}" olddefconfig > /dev/null
@@ -109,7 +111,12 @@ rm -rf harmony_drivers && mkdir harmony_drivers
 for f in "$SRC"/drivers/*.c "$SRC"/drivers/Makefile "$REPO_ROOT/build/kernel6/drivers/harmony_cc2544.c"; do
     tr -d '\r' < "$f" > "harmony_drivers/${f##*/}"
 done
-"${MAKE[@]}" M="$WORK/harmony_drivers" modules > build-drivers.log 2>&1 || { grep -n -m 20 -i "error\|warning" build-drivers.log >&2; exit 1; }
+"${MAKE[@]}" M="$WORK/harmony_drivers" modules > build-drivers.log 2>&1 || {
+    grep -n -m 20 -i "error\|warning" build-drivers.log >&2
+    ! grep -q 'undefined!' build-drivers.log ||
+        echo "A driver uses a kernel symbol not in build/kernel6_remote/ksyms_whitelist: add it there" >&2
+    exit 1
+}
 ! grep -n -i "warning" build-drivers.log >&2 || { echo "Error: driver warnings" >&2; exit 1; }
 "${MAKE[@]}" INSTALL_MOD_PATH="$WORK/modroot" INSTALL_MOD_STRIP=1 DEPMOD=true modules_install > /dev/null
 "${MAKE[@]}" M="$WORK/harmony_drivers" INSTALL_MOD_PATH="$WORK/modroot" INSTALL_MOD_STRIP=1 DEPMOD=true modules_install > /dev/null
