@@ -1,0 +1,18 @@
+{
+  "builds": [
+    {
+      "kind": "nightly",
+      "channel": "nightly",
+      "pr": null,
+      "branch": null,
+      "folder": "nightly",
+      "title": "main",
+      "version": "4.0.0.23",
+      "sha": "c556d25472420cd7975e49714ec8808fcc0fac6f",
+      "run": 23,
+      "built_at": "2026-12-11T18:40:37Z",
+      "platform": "v4-time64",
+      "size": 7432724
+    }
+  ]
+}
