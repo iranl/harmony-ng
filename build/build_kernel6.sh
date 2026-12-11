@@ -120,11 +120,13 @@ while IFS= read -r line; do
 done < harmony_hub.config
 [ "$missing" = 0 ] || exit 1
 
-# vmlinux.bin + DTB, LZMA with the stock image's header (props 0x5d, 8 MB dictionary, known
-# size: the Atheros U-Boot 1.1.4 decoder reads the size from the header), then a uImage
+# vmlinux.bin + DTB, LZMA with the stock image's header layout (8 MB dictionary, known size: the
+# Atheros U-Boot 1.1.4 decoder reads the size from the header), then a uImage. lc=1,lp=2,pb=2
+# (props 0x6d; stock and xz's default 0x5d is lc=3,lp=0) fit MIPS code, 4-byte instructions:
+# about 19 KB smaller, the same decoder memory (lc + lp = 3), as OpenWrt's ath79 images.
 make_uimage() {  # $1 output, $2 name
     cat arch/mips/boot/vmlinux.bin "arch/mips/boot/dts/qca/$DTS.dtb" > kernel-dtb.bin
-    xz --format=lzma --lzma1=preset=9e,dict=8MiB -c kernel-dtb.bin > kernel-dtb.lzma
+    xz --format=lzma --lzma1=preset=9e,dict=8MiB,lc=1,lp=2,pb=2 -c kernel-dtb.bin > kernel-dtb.lzma
     python3 - kernel-dtb.bin kernel-dtb.lzma <<'EOF'
 import os, struct, sys
 size = os.path.getsize(sys.argv[1])
@@ -173,9 +175,11 @@ mkdir -p modset-root/lib/modules && rm -rf modset-root/lib/modules/* && cp -a "m
 tar -czf "$OUT_DIR/kernel6-modules.tgz" -C modset-root/lib/modules "$KREL_SET"
 echo "kernel6-modules.tgz: $(find modset-root -name '*.ko' | wc -l) modules, $(du -sk modset-root | cut -f1) KB"
 
-# $1 initramfs list, $2 output, $3 image name
+# $1 initramfs list, $2 output, $3 image name, $4 initramfs compression (default XZ; NONE for
+# the flash image, which make_uimage compresses as a whole: XZ inside LZMA is about 5 KB more)
 build_with_initramfs() {
-    ./scripts/config --set-str INITRAMFS_SOURCE "$1" -e INITRAMFS_COMPRESSION_XZ
+    ./scripts/config --set-str INITRAMFS_SOURCE "$1" -d INITRAMFS_COMPRESSION_XZ \
+        -d INITRAMFS_COMPRESSION_NONE -e "INITRAMFS_COMPRESSION_${4:-XZ}"
     "${MAKE[@]}" olddefconfig > /dev/null
     "${MAKE[@]}" vmlinux.bin > build-initramfs.log 2>&1 || { grep -n -m 20 -i "error" build-initramfs.log >&2; exit 1; }
     make_uimage "$2" "$3"
@@ -190,7 +194,7 @@ echo "=== Building the flash image ==="
     echo "nod /dev/console 600 0 0 c 5 1"
     echo "file /init $WORK/flash-init 755 0 0"
 } > flash.list
-build_with_initramfs "$WORK/flash.list" "$OUT_DIR/harmony-hub-flash.uImage" "Linux-$KVER-harmony"
+build_with_initramfs "$WORK/flash.list" "$OUT_DIR/harmony-hub-flash.uImage" "Linux-$KVER-harmony" NONE
 size=$(stat -c %s "$OUT_DIR/harmony-hub-flash.uImage")
 if [ "$size" -gt "$SLOT_SIZE" ]; then
     echo "Error: harmony-hub-flash.uImage is $size bytes, the slot holds $SLOT_SIZE" >&2
