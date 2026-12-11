@@ -1,6 +1,6 @@
 # Harmony-NG roadmap
 
-Version 0.37 (2026-12-11). Status: proposal for review. It collects the
+Version 0.38 (2026-12-11). Status: proposal for review. It collects the
 work in progress on branches and the open design questions into phases with tasks, priorities
 and a status for each task.
 
@@ -186,7 +186,7 @@ plan and the split of the work are in discussion #351. Step 1 is 4.4 and 4.5, st
 | 4.1 | The integration reports chosen entities as device state (needs 3.5) | P1 | M | open (step 3 of #351, after 3.5) |
 | 4.2 | The integration exposes `device_command` as events, so any key or step can start an automation (needs 3.7) | P1 | S | open |
 | 4.3 | Design: Home Assistant devices as Hub devices. Commands travel as events on the connection the integration already holds, with a reply; no token on the Hub | P1 | S | done (#380: `API.md` section 12; discussion #351) |
-| 4.4 | Hub device type for Home Assistant devices: commands, power and inputs supplied by the integration, command sets that only grow | P1 | L | in progress (aurelmarius, step 1 of #351: bridge and catalog, Home Assistant devices on the Hub and device limit 32 to 96 #423 open; the `ha` transport and legacy web UI open) |
+| 4.4 | Hub device type for Home Assistant devices: commands, power and inputs supplied by the integration, command sets that only grow | P1 | L | in progress (aurelmarius, step 1 of #351: bridge and catalog, Home Assistant devices on the Hub and device limit 32 to 96 #423 merged, not yet tested on hardware; the `ha` transport and legacy web UI open) |
 | 4.5 | Integration side: pick devices or single entities, command profiles per kind of entity (lights, switches, covers, fans, scenes, scripts, media players), state back | P1 | L | in progress (alexdelprete, in the integration's repository: export options, catalog builder and `ha_command` handler merged, ha-harmony-ng #84; state back open) |
 | 4.6 | Home control keys of the Elite (the four keys and the rocker) mapped to Home Assistant devices, with their state on the remote's screen | P1 | M | in progress (#17); step 2 of #351 (aurelmarius): RF protocol docs first, remote device limit 16 to 32 (#421 merged), a capability bit; the keys mapped to Home Assistant devices with their state on the screen open |
 | 4.7 | Integration: Hub devices mirrored into Home Assistant per device. Child device with a `remote` entity and command buttons, opt-in; power switch and input select per device with state (needs 3.5) | P2 | M | in progress (child device with a `remote` entity, ha-harmony-ng #8; command buttons, disabled by default, ha-harmony-ng #16; power switch and input select open, they need the device state of 3.5) |
@@ -331,3 +331,4 @@ state.
 | 0.35 | 2026-12-11 | Open pull request recorded: 6.15 IPv6 built as a kernel module on Linux 6.18, for a Matter bridge plugin (#438); 6.15 stays in progress |
 | 0.36 | 2026-12-11 | Open pull requests recorded in 6.15: smaller Hub and Elite kernels (#442), smaller root file systems (#443), USB storage and USB Wi-Fi as kernel module packages (#444), the screen remotes' stock root squashfs mounted without a UBIFS attempt (#445); 6.15 stays in progress |
 | 0.37 | 2026-12-11 | Open pull request recorded in 6.15: the shared C library in the screen remotes' Linux 6.18 root file system and a smaller `remote_ui` sent to them over RF (#446); 6.15 stays in progress |
+| 0.38 | 2026-12-11 | #423 merged: 4.4 records the bridge and catalog, Home Assistant devices on the Hub and the device limit 32 to 96, not yet tested on hardware; 4.4 stays in progress (the `ha` transport and legacy web UI open) |
