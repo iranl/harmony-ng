@@ -90,7 +90,7 @@ The tool automatically:
    [!] Hub firmware is 4.15.250, but latest official firmware is 4.15.600.
    [?] Download and install latest official firmware (4.15.600) first? (y/N):
    ```
-   If confirmed, it downloads the official firmware, flashes it cleanly via USB HID, waits for the reboot, and resumes rooting automatically. A Hub that already runs the newest version is not checked with Logitech at all. If Logitech's update service does not answer (its servers stopped answering in December 2026), the tool asks `Continue without the firmware check? (Y/n)`. *(Pass `--skip-fw-check` to bypass).*
+   If confirmed, it downloads the official firmware, flashes it cleanly via USB HID, waits for the reboot, and resumes rooting automatically. A Hub that already runs the newest version (4.15.600, on skin 97 and on the Creemore Hub, skin 106) is not checked with Logitech at all. If Logitech's update service cannot be reached (no network, or its servers, which stopped answering in December 2026), the tool names the newest version and asks `Continue without the firmware check? (Y/n)`; `n` stops before any change to the Hub. *(Pass `--skip-fw-check` to bypass).*
 3. Configures Wi-Fi credentials over USB HID if `--wifi-ssid` is supplied.
 4. Stages the self-extracting MIPS Dropbear payload to `/sys/dropbear`.
 5. Arms the persistent boot trigger `/tde/enable` -> `/etc/tdeenable`.

@@ -551,9 +551,10 @@ def step1_enable_usb_debug(pubkey_str: str, skip_fw_check: bool = False) -> bool
                 else:
                     print(f"[+] Remote is running the latest official firmware ({latest_fw}).")
             elif unreachable:
-                if not confirm_continue_without_check(query_errors[-1], "remote"):
+                if not confirm_continue_without_check(query_errors[-1], "remote", current=current_fw,
+                                                      skin_id=target_skin):
                     print("[-] Stopped before any change to the remote.")
-                    return False
+                    sys.exit(1)
             elif query_errors and fallback_skin is None:
                 # The query above is silent (the fallback query prints its own error)
                 report_query_error(query_errors[-1])
@@ -1062,7 +1063,7 @@ def main():
     args = parser.parse_args()
 
     # Pre-execution USB & Network State Detection
-    pre_state = detect_remote_usb_state(check_firmware=not args.skip_fw_check)
+    pre_state = detect_remote_usb_state(check_firmware=True, query_service=not args.skip_fw_check)
     print_usb_state_banner(pre_state, label="CURRENT USB DEVICE & NETWORK STATE")
 
     if args.check_usb:

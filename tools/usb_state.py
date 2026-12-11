@@ -269,10 +269,12 @@ def _query_macos_network() -> tuple[Optional[str], Optional[str], bool]:
     return None, None, False
 
 
-def detect_remote_usb_state(check_firmware: bool = True) -> UsbState:
+def detect_remote_usb_state(check_firmware: bool = True, query_service: bool = True) -> UsbState:
     """Detect remote connection state across Windows, Linux, and macOS.
 
     Returns a UsbState object describing USB mode, network, drivers, and firmware.
+    check_firmware: read the skin and firmware version in USB HID mode. query_service: also ask
+    Logitech's update service for the newest firmware (--skip-fw-check turns only this off).
     """
     state = UsbState(mode=UsbMode.DISCONNECTED)
 
@@ -348,7 +350,7 @@ def detect_remote_usb_state(check_firmware: bool = True) -> UsbState:
                     # already the newest firmware Logitech published: no need to ask its service
                     state.fw_latest = known
                     state.fw_up_to_date = True
-                elif state.fw_version:
+                elif state.fw_version and query_service:
                     query_errors: list = []
                     latest_res = query_latest_firmware(skin_id, silent_on_empty=True, record_error=query_errors)
                     if not latest_res or not latest_res.get("Id"):
@@ -357,7 +359,7 @@ def detect_remote_usb_state(check_firmware: bool = True) -> UsbState:
                         state.fw_latest = latest_res["Id"]
                         state.fw_up_to_date = (state.fw_version == state.fw_latest)
                     elif query_errors and is_unreachable_error(query_errors[-1]):
-                        state.error_details = (f"Logitech's update service did not answer ({query_errors[-1]}); "
+                        state.error_details = (f"Logitech's update service could not be reached ({query_errors[-1]}); "
                                                f"newest firmware unknown")
                     elif query_errors:
                         state.error_details = f"Firmware query error: {query_errors[-1]}"

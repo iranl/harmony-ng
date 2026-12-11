@@ -450,7 +450,10 @@ class FirmwareCertificates(unittest.TestCase):
         return mod
 
     def run_step1(self, mod, firmware, opener, answer=None):
-        """step1_enable_usb_debug up to the payload build; returns (result, output, built, asked)."""
+        """step1_enable_usb_debug up to the payload build; returns (result, output, built, asked).
+
+        answer None: no terminal; EOFError: the terminal closes at the prompt. result is "exit"
+        when the step stopped the tool."""
         out = io.StringIO()
         built = []
         asked = []
@@ -461,6 +464,8 @@ class FirmwareCertificates(unittest.TestCase):
 
         def ask(prompt=""):
             asked.append(prompt)
+            if answer is EOFError:
+                raise EOFError
             return answer
 
         with patch("tools.harmony_hid.HarmonyHid.open", return_value=True), \
@@ -472,18 +477,24 @@ class FirmwareCertificates(unittest.TestCase):
                 patch("sys.stdin", types.SimpleNamespace(isatty=lambda: answer is not None)), \
                 patch("builtins.input", side_effect=ask), \
                 contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
-            result = mod.step1_enable_usb_debug("ssh-ed25519 AAAAtest test")
+            try:
+                result = mod.step1_enable_usb_debug("ssh-ed25519 AAAAtest test")
+            except SystemExit as e:
+                self.assertEqual(e.code, 1)
+                result = "exit"
         return result, out.getvalue(), bool(built), asked
 
     def test_known_latest_firmware(self):
         self.assertEqual(fw.known_latest_firmware(97, "4.15.600"), "4.15.600")
+        self.assertEqual(fw.known_latest_firmware(106, "4.15.600"), "4.15.600")
         self.assertEqual(fw.known_latest_firmware(115, "10.0.230"), "10.0.230")
         self.assertEqual(fw.known_latest_firmware(116, "10.0.215"), "10.0.215")
-        for skin in (99, 100, 102, 105, 111, 112):
+        # every skin the 4.15.330 remote bundle lists as an intended device
+        for skin in (99, 100, 102, 105, 108, 111, 112):
             self.assertEqual(fw.known_latest_firmware(skin, "4.15.330 "), "4.15.330")
         self.assertIsNone(fw.known_latest_firmware(97, "4.15.330"))
         self.assertIsNone(fw.known_latest_firmware(111, "4.15.260"))
-        self.assertIsNone(fw.known_latest_firmware(108, "4.15.330"))
+        self.assertIsNone(fw.known_latest_firmware(98, "4.15.330"))
         self.assertIsNone(fw.known_latest_firmware(None, "4.15.330"))
         self.assertIsNone(fw.known_latest_firmware(111, None))
 
@@ -536,7 +547,7 @@ class FirmwareCertificates(unittest.TestCase):
             state, err = self.call_quiet(usb_state.detect_remote_usb_state, check_firmware=True)
         self.assertEqual(len(opener.contexts), 1)
         self.assertIsNone(state.fw_latest)
-        self.assertIn("did not answer", state.error_details or "")
+        self.assertIn("could not be reached", state.error_details or "")
 
     def test_setup_remote_skips_the_query_for_the_latest_firmware(self):
         mod = self.load_setup_remote()
@@ -548,18 +559,83 @@ class FirmwareCertificates(unittest.TestCase):
 
     def test_setup_remote_asks_to_go_on_when_the_service_does_not_answer(self):
         timeout = lambda: urllib.error.URLError(TimeoutError("timed out"))
-        for answer, goes_on in (("", True), ("y", True), ("n", False), (None, True)):
+        for answer, goes_on in (("", True), ("y", True), ("n", False), (None, True), (EOFError, True)):
             with self.subTest(answer=answer):
                 fw._service_unreachable = None
                 mod = self.load_setup_remote()
                 opener = Urlopen(fail_first=99, error=timeout)
                 result, text, built, asked = self.run_step1(mod, ("4.15.260", 100), opener, answer)
-                self.assertFalse(result)
+                self.assertEqual(result, False if goes_on else "exit")
                 self.assertEqual(built, goes_on)
                 self.assertEqual(len(asked), 0 if answer is None else 1)
                 self.assertEqual(len(opener.contexts), 1, "no fallback query after a timeout")
-                self.assertIn("did not answer", text)
+                self.assertIn("could not be reached (<urlopen error timed out>)", text)
+                # the version check still works without the service
+                self.assertIn("This remote runs 4.15.260; the newest official firmware is 4.15.330", text)
                 self.assertNotIn("No firmware listed", text)
+                if not goes_on:
+                    self.assertIn("Stopped before any change to the remote", text)
+
+    def test_unknown_newest_firmware_says_the_check_is_not_possible(self):
+        err = urllib.error.URLError(TimeoutError("timed out"))
+        with patch("sys.stdin", None):
+            ok, text = self.call_quiet(fw.confirm_continue_without_check, err, "remote",
+                                       current="4.15.260", skin_id=98)
+        self.assertTrue(ok)
+        self.assertIn("not possible now", text)
+        self.assertNotIn("newest official firmware is", text)
+
+    def test_remembered_error_is_printed_unless_silent(self):
+        """harmony_firmware.py check: a later skin must not read as "Logitech has no firmware"."""
+        opener = Urlopen(fail_first=99, error=lambda: urllib.error.URLError(TimeoutError("timed out")))
+        with patch("urllib.request.urlopen", side_effect=opener):
+            _, first = self.call_quiet(fw.query_latest_firmware, 97)
+            _, second = self.call_quiet(fw.query_latest_firmware, 111)
+            _, silent = self.call_quiet(fw.query_latest_firmware, 112, silent_on_empty=True)
+        self.assertEqual(len(opener.contexts), 1)
+        self.assertIn("Error querying skin 97: <urlopen error timed out>", first)
+        self.assertIn("Error querying skin 111: <urlopen error timed out>", second)
+        self.assertEqual(silent, "")
+
+    def test_usb_state_reads_the_version_without_the_query(self):
+        """--skip-fw-check skips only the service query: the banner still shows skin and version."""
+        from tools import usb_state
+        for version, latest in (("4.15.330", "4.15.330"), ("4.15.260", None)):
+            with self.subTest(version=version), \
+                    patch.object(usb_state, "probe_tcp", return_value=False), \
+                    patch("tools.harmony_hid.HarmonyHid.open", return_value=True), \
+                    patch("tools.harmony_hid.HarmonyHid.close"), \
+                    patch("tools.harmony_hid.HarmonyHid.get_sysinfo",
+                          return_value={"fw_ver": version, "skin": "100"}), \
+                    patch("urllib.request.urlopen", side_effect=AssertionError("asked the update service")):
+                state, err = self.call_quiet(usb_state.detect_remote_usb_state, check_firmware=True,
+                                             query_service=False)
+                self.assertEqual(err, "")
+                self.assertEqual((state.fw_version, state.fw_skin, state.fw_latest), (version, 100, latest))
+                self.assertIsNone(state.error_details)
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out):
+                    usb_state.print_usb_state_banner(state)
+                self.assertIn("Harmony Ultimate Remote (2013) (ID: 100)", out.getvalue())
+                self.assertIn(f"Firmware Version: {version}", out.getvalue())
+                self.assertNotIn("NOT RETRIEVED", out.getvalue())
+
+    def test_setup_remote_skip_fw_check_keeps_the_banner_version(self):
+        mod = self.load_setup_remote()
+        calls = []
+
+        def detect(**kwargs):
+            calls.append(kwargs)
+            raise RuntimeError("stop after the banner state")
+
+        for args, query in (([], True), (["--skip-fw-check"], False)):
+            calls.clear()
+            with self.subTest(args=args), \
+                    patch.object(sys, "argv", ["setup_remote.py", "--check-usb", *args]), \
+                    patch.object(mod, "detect_remote_usb_state", detect), \
+                    self.assertRaises(RuntimeError):
+                mod.main()
+            self.assertEqual(calls, [{"check_firmware": True, "query_service": query}])
 
     def test_remote_query_reports_connection_error(self):
         opener = Urlopen(fail_first=99, error=lambda: urllib.error.URLError("Connection refused"))

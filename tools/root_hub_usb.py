@@ -720,7 +720,10 @@ def main() -> None:
                     if known:
                         pass
                     elif not (res and res.get("Id")) and service_unreachable():
-                        if not confirm_continue_without_check(service_unreachable(), "Hub"):
+                        # The query for the default skin prints its error; one for another skin is silent
+                        if not confirm_continue_without_check(service_unreachable(), "Hub", current=current_fw,
+                                                              skin_id=target_skin,
+                                                              error_shown=target_skin == default_skin):
                             print("[-] Stopped before any change to the Hub.")
                             sys.exit(1)
                     elif res and res.get("Id"):

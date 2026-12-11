@@ -100,18 +100,24 @@ DEFAULT_ELITE_SKIN = 111
 REMOTE_SKINS = (99, 100, 102, 105, 108, 111, 112, 116)
 REMOTE_FALLBACK_SKINS = [111, 112, 102, 105, 99]
 
-# The newest firmware Logitech's update service offered per skin (the bundles in firmware/, checked
-# 2026-12). The service stopped answering in December 2026: a device that already runs one of these
-# versions needs no query, and the tools do not wait for the service to time out.
+# The newest firmware Logitech's update service offered per skin, as its "Id" (the version the
+# device reports in fw_ver), checked 2026-12: Hub skin 97 4.15.600.440906 and skin 106
+# 4.15.600.2987731 (#271), Pro Hub 10.0.230, Pro Remote 10.0.215, and the remote bundle 4.15.330,
+# whose Description.xml lists skins 99, 100, 102, 105, 108, 111 and 112 as intended devices.
+# The bundles themselves are downloaded to firmware/, which is not in the repository.
+# The service stopped answering in December 2026: a device that already runs one of these versions
+# needs no query, and the tools do not wait for the service to time out.
 _REMOTE_LATEST = "4.15.330"
 KNOWN_LATEST_FIRMWARE = {
     97: "4.15.600",     # Harmony Hub
+    106: "4.15.600",    # Harmony Hub (Creemore): its own image of the same version
     115: "10.0.230",    # Harmony Pro Hub (2400)
     116: "10.0.215",    # Harmony Pro Remote (2400)
     99: _REMOTE_LATEST,
     100: _REMOTE_LATEST,
     102: _REMOTE_LATEST,
     105: _REMOTE_LATEST,
+    108: _REMOTE_LATEST,
     111: _REMOTE_LATEST,
     112: _REMOTE_LATEST,
 }
@@ -124,6 +130,11 @@ def known_latest_firmware(skin_id: Optional[int], version: Optional[str]) -> Opt
     if latest and version and version.strip() == latest:
         return latest
     return None
+
+
+def known_newest_firmware(skin_id: Optional[int]) -> Optional[str]:
+    """The newest firmware Logitech published for skin_id, when known (whatever the device runs)."""
+    return KNOWN_LATEST_FIRMWARE.get(skin_id) if skin_id is not None else None
 
 
 # ==============================================================================
@@ -373,13 +384,24 @@ def service_unreachable() -> Optional[BaseException]:
     return _service_unreachable
 
 
-def confirm_continue_without_check(err: BaseException, what: str, skip_option: str = "--skip-fw-check") -> bool:
+def confirm_continue_without_check(err: BaseException, what: str, skip_option: str = "--skip-fw-check",
+                                   current: Optional[str] = None, skin_id: Optional[int] = None,
+                                   error_shown: bool = False) -> bool:
     """Ask whether to go on without the firmware check after the update service could not be
     reached. True to go on; an answer of "n" is False. Without a terminal to ask on, the check is
-    skipped (as before, a failed check never stopped the tools)."""
-    print(f"[!] Logitech's update service did not answer ({err}).", file=sys.stderr)
-    print(f"    The check for newer official {what} firmware is not possible now; Logitech's servers may "
-          f"be down for good.", file=sys.stderr)
+    skipped (as before, a failed check never stopped the tools).
+
+    current and skin_id: the device's firmware and skin, to name the newest firmware when it is
+    known. error_shown: the query already printed err."""
+    detail = "" if error_shown else f" ({err})"
+    print(f"[!] Logitech's update service could not be reached{detail}: no network, or Logitech's "
+          f"service is down.", file=sys.stderr)
+    newest = known_newest_firmware(skin_id)
+    if current and newest:
+        print(f"    This {what} runs {current}; the newest official firmware is {newest}. Updating needs "
+              f"Logitech's download, which could not be reached.", file=sys.stderr)
+    else:
+        print(f"    The check for newer official {what} firmware is not possible now.", file=sys.stderr)
     print(f"    ({skip_option} skips this check.)", file=sys.stderr)
     if not sys.stdin or not sys.stdin.isatty():
         print("[*] Continuing without the firmware check.")
@@ -398,6 +420,8 @@ def query_latest_firmware(skin_id: int, silent_on_empty: bool = False,
     if _service_unreachable is not None:
         if record_error is not None:
             record_error.append(_service_unreachable)
+        if not silent_on_empty:
+            print(f"[-] Error querying skin {skin_id}: {_service_unreachable}", file=sys.stderr)
         return None
     url = f"{SUS_BASE_URL}product/{skin_id}/unit/0/image/latest?trigger=usb&channel=production"
     headers = {
