@@ -4,7 +4,8 @@ out (USB storage, USB Wi-Fi), downloaded on demand and checked against the signe
 
 payload/scripts/update.sh kpkg-install, kpkg-remove, kpkg-sync and kpkg-status, their functions
 alone in a harness: /cache, /tmp, /data, /proc and /usr/lib/kernel6 move into a temporary root;
-the signed manifest, the download and the signature check are stubs, df reports CACHE_FREE KB.
+the signed manifest, the download and the signature check are stubs, df reports CACHE_FREE KB
+(TMP_FREE for /tmp, RAM).
 - install: the package of the running kernel build lands in /cache/kernel6/pkg/<build>/<name>
   with the manifest's SHA-256 of its tarball; a package of another build ("update first"), a bad
   signature, too little room, a name the root file system does not list or a running update
@@ -43,7 +44,8 @@ SCRIPT = REPO_DIR / "payload" / "scripts" / "update.sh"
 PORT = 8937
 BUILD = "0123456789abcdef"
 NEW_BUILD = "fedcba9876543210"
-FUNCS = ("kpkg_name_ok", "kpkg_field", "kpkg_manifest_sha", "kpkg_flash_kb", "kpkg_wanted", "kpkg_required",
+FUNCS = ("kpkg_name_ok", "kpkg_field", "kpkg_manifest_sha", "kpkg_flash_kb", "kpkg_wanted", "kpkg_adapter_on",
+         "kpkg_want", "kpkg_unwant", "kpkg_manifest_kb", "kpkg_tmp_ok", "kpkg_required",
          "kpkg_fetch", "kpkg_unpack", "kpkg_refresh_fetch", "kpkg_refresh_store", "kpkg_mark_synced", "kpkg_lock",
          "kpkg_end", "do_kpkg_install", "do_kpkg_remove", "do_kpkg_sync", "do_kpkg_status", "flash_reserve_kb",
          "flash_free_kb", "room_hint", "file_md5")
@@ -85,7 +87,8 @@ class KpkgCommands(unittest.TestCase):
             "usb-wifi kernel/drivers/net/wireless/mediatek/mt76/mt76x0/mt76x0u.ko\n")
         self.serve(BUILD)
         stubs = {
-            "df": 'echo "Filesystem 1K-blocks Used Available"; echo "mtd:data 9999 0 ${CACHE_FREE:-4000}"',
+            "df": 'case "$*" in */cache*) f=${CACHE_FREE:-4000} ;; *) f=${TMP_FREE:-20000} ;; esac\n'
+                  'echo "Filesystem 1K-blocks Used Available"; echo "mtd:data 9999 0 $f"',
             "sync": "exit 0",
             "sleep": "exit 0",
         }
@@ -108,6 +111,7 @@ APPLY_LOCK='{r}/tmp/ota_update.lock'
 KPKG_DIR='{r}/cache/kernel6/pkg'
 KPKG_INDEX='{r}/usr/lib/kernel6/kpkg.index'
 KPKG_BUILD=$(tr -d '\\r\\n ' 2>/dev/null < '{r}/usr/lib/kernel6/kpkg.build')
+KPKG_WANTED_FILE='{r}/cache/kernel6/kpkg-wanted'
 KPKG_KB=0
 KPKG_NEW=""
 KPKG_NEW_BUILD=""
@@ -179,13 +183,36 @@ verify_files() {{
         self.assertEqual(self.run_it("do_kpkg_install", "usb-storage").returncode, 0)
         self.assertFalse((self.root / "cache/kernel6/usb-pkg-missing").exists())
 
-    def test_package_of_another_build_is_refused(self):
-        # the update source holds a newer release than the Hub runs
+    def test_package_of_another_build_needs_an_update(self):
+        # the update source holds a newer release than the Hub runs: exit 4 (update_required), and
+        # the package stays wanted, so the update installs it with the new system
         self.serve(NEW_BUILD)
         res = self.run_it("do_kpkg_install", "usb-wifi")
-        self.assertEqual(res.returncode, 1)
-        self.assertIn("update the Hub first", res.stdout)
+        self.assertEqual(res.returncode, 4)
+        self.assertIn("update_required", res.stdout)
         self.assertFalse((self.root / "cache/kernel6/pkg").exists())
+        self.assertEqual(self.run_it("kpkg_wanted").stdout.split(), ["usb-wifi"])
+
+    def test_too_little_ram_changes_nothing(self):
+        res = self.run_it("do_kpkg_install", "usb-wifi", TMP_FREE="1000")
+        self.assertEqual(res.returncode, 1)
+        self.assertIn("Not enough free RAM", res.stdout)
+        self.assertFalse(self.downloads.exists())
+
+    def test_installed_stays_wanted_until_removed(self):
+        self.assertEqual(self.run_it("do_kpkg_install", "usb-wifi").returncode, 0)
+        self.assertEqual((self.root / "cache/kernel6/kpkg-wanted").read_text(), "usb-wifi\n")
+        self.assertEqual(self.run_it("do_kpkg_remove", "usb-wifi").returncode, 0)
+        self.assertFalse((self.root / "cache/kernel6/kpkg-wanted").exists())
+        self.assertEqual(self.run_it("kpkg_wanted").stdout, "")
+
+    def test_remove_refused_with_the_adapter_switch_on(self):
+        self.installed("usb-wifi")
+        (self.root / "data/harmony/ethernet.conf").write_text("USB_WIFI_ADAPTER=1\n")
+        res = self.run_it("do_kpkg_remove", "usb-wifi")
+        self.assertEqual(res.returncode, 1)
+        self.assertIn("switch is on", res.stdout)
+        self.assertTrue(self.pkg("usb-wifi").exists())
 
     def test_package_of_another_platform_is_refused(self):
         self.serve(BUILD, platform="v4-time64")
@@ -278,6 +305,10 @@ verify_files() {{
         (self.root / "usr/lib/kernel6/kpkg.build").unlink()
         (self.root / "data/harmony/ethernet.conf").write_text('USB_WIFI_ADAPTER="1"\r\n')
         self.assertEqual(self.run_it("kpkg_wanted").stdout.split(), ["usb-wifi"])
+        # also on a system with packages: the switch on wants the adapter's drivers
+        (self.root / "usr/lib/kernel6/kpkg.build").write_text(BUILD + "\n")
+        self.assertEqual(self.run_it("kpkg_wanted").stdout.split(), ["usb-wifi"])
+        (self.root / "usr/lib/kernel6/kpkg.build").unlink()
         (self.root / "cache/kernel6/usb-storage").write_text("1234-abcd\n")
         self.assertEqual(self.run_it("kpkg_wanted").stdout.split(), ["usb-storage", "usb-wifi"])
 
@@ -455,6 +486,36 @@ class RcPackages(unittest.TestCase):
         trigger = self.rescue(BUILD, "#!/bin/sh\n# kpkg-install\nexit 1\n")
         self.assertFalse(trigger.exists())
 
+    def test_rescue_updates_when_the_package_comes_with_a_newer_system(self):
+        log = self.root / "update_calls"
+        trigger = self.rescue(BUILD, f"#!/bin/sh\n# kpkg-install\necho \"$*\" >> '{log}'\n"
+                                     "[ \"$1\" = kpkg-install ] && exit 4\nexit 0\n")
+        self.assertEqual(log.read_text().split("\n")[:2], ["kpkg-install usb-storage", "apply"])
+        self.assertFalse(trigger.exists(), "the update restarts the Hub itself")
+
+    def test_background_install_as_the_api_job(self):
+        # an adapter found at boot without its package: one run of kpkg-install once a route is up
+        m = re.search(r"^kpkg_bg_install\(\) \{\n.*?^\}\n", RC.read_text(), re.S | re.M)
+        func = self.sandbox(m.group(0))
+        u = self.root / "data/harmony/update.sh"
+        u.write_text(f"#!/bin/sh\n# kpkg-install\necho \"$*\" > '{self.root}/update_calls'\necho '[+] Installed'\n")
+        (self.root / "proc").mkdir(exist_ok=True)
+        (self.root / "proc/uptime").write_text("123.45 100.00\n")
+        ip = self.root / "stub/ip"
+        ip.write_text("#!/bin/sh\necho 'default via 10.0.0.1 dev ath0'\n")
+        ip.chmod(0o755)
+        res = self.run_sh(func + "kpkg_bg_install usb-wifi\nwait\n")
+        self.assertEqual(res.returncode, 0, res.stderr)
+        import time
+        for _ in range(50):
+            if (self.root / "tmp/kernel_pkg.rc").exists():
+                break
+            time.sleep(0.1)
+        self.assertEqual((self.root / "update_calls").read_text(), "kpkg-install usb-wifi\n")
+        self.assertEqual((self.root / "tmp/kernel_pkg.rc").read_text().strip(), "0")
+        self.assertEqual((self.root / "tmp/kernel_pkg.log").read_text(), "[+] Installed\n")
+        self.assertFalse((self.root / "tmp/kernel_pkg_running").exists())
+
     def test_rescue_for_another_cause_fetches_nothing(self):
         # the note of another build (a root file system written since), or no update.sh that knows packages
         pkg = self.root / "cache/kernel6/pkg" / BUILD / "usb-storage"
@@ -518,6 +579,32 @@ class KpkgApi(unittest.TestCase):
                 self.assertFalse(r["busy"])
                 self.assertTrue(r.get("failed"))
                 self.assertEqual(r["message"], "[-] The usb-wifi package on x is for another system")
+                self.assertNotIn("update_required", r)
+                # exit 4: the package comes with the newer system the update source holds
+                (t / "kernel_pkg.rc").write_text("4\n")
+                st, r = hub.http_get("/api/kernel-packages")
+                self.assertTrue(r.get("update_required"))
+
+                # installed after the boot found the adapter: taken at the next restart
+                (pkg / BUILD / "usb-wifi").mkdir(parents=True)
+                (pkg / BUILD / "usb-wifi" / "PACKAGE").write_text("name=usb-wifi\n")
+                st, r = hub.http_get("/api/kernel-packages")
+                self.assertEqual(r["packages"][1], {"name": "usb-wifi", "installed": True, "needed": False,
+                                                    "restart_needed": True})
+
+                # the adapter switch turned on installs the package in the background
+                import shutil
+                shutil.rmtree(pkg / BUILD / "usb-wifi")
+                st, r = hub.http_post("/api/ethernet-save", {"eth_enabled": True, "eth_mode": "dhcp",
+                                                             "usb_wifi_adapter": True})
+                self.assertEqual(st, 200, r)
+                self.assertTrue(r.get("package_install"), r)
+                self.assertTrue((t / "kernel_pkg_running").exists())
+                os.unlink(t / "kernel_pkg_running")
+                st, r = hub.http_post("/api/ethernet-save", {"eth_enabled": True, "eth_mode": "dhcp",
+                                                             "usb_wifi_adapter": False})
+                self.assertNotIn("package_install", r)
+                self.assertFalse((t / "kernel_pkg_running").exists())
 
                 # a system without packages
                 (lib / "kpkg.build").unlink()

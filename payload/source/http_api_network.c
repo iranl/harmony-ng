@@ -193,6 +193,8 @@ static cJSON *usb_storage_json(void) {
         fclose(f);
     }
     cJSON_AddStringToObject(o, "message", last);
+    /* the package came with a newer system (usb_storage.sh, update.sh kpkg-install exit 4) */
+    if (!busy && rc > 0 && strstr(last, "update_required")) cJSON_AddBoolToObject(o, "update_required", 1);
     return o;
 }
 
@@ -308,12 +310,16 @@ static cJSON *kpkg_json(void) {
         cJSON_AddBoolToObject(p, "needed", why != NULL);
         if (why) cJSON_AddStringToObject(p, "reason", why);
         if (why && strcmp(why, "adapter") == 0) cJSON_AddStringToObject(p, "driver", adapter);
+        /* installed after the boot found the adapter without it: taken at the next restart */
+        if (inst && strcmp(names[i], "usb-wifi") == 0 && adapter[0]) cJSON_AddBoolToObject(p, "restart_needed", 1);
         cJSON_AddItemToArray(arr, p);
     }
     cJSON_AddItemToObject(o, "packages", arr);
     int rc, busy = bg_job_state("kernel_pkg", &rc);
     cJSON_AddBoolToObject(o, "busy", busy);
     if (!busy && rc > 0) cJSON_AddBoolToObject(o, "failed", 1);
+    /* exit 4: the update source holds a newer system; an update installs the package with it */
+    if (!busy && rc == 4) cJSON_AddBoolToObject(o, "update_required", 1);
     char last[256] = "";
     f = fopen(job_path(path, sizeof(path), "kernel_pkg.log"), "r");
     if (f) {
@@ -325,6 +331,22 @@ static cJSON *kpkg_json(void) {
     }
     cJSON_AddStringToObject(o, "message", last);
     return o;
+}
+
+/* Installs a package of this system in the background (the job kernel_pkg) when it is not
+ * installed and no package job runs: the USB Wi-Fi adapter switch turned on. 1 when started. */
+static int kpkg_auto_install(const char *name) {
+    char build[64], names[KPKG_MAX][KPKG_NAME_MAX + 1], args[400];
+    kpkg_build(build, sizeof(build));
+    if (!build[0] || kpkg_installed(build, name)) return 0;
+    int n = kpkg_names(names), known = 0, rc;
+    for (int i = 0; i < n; i++)
+        if (strcmp(names[i], name) == 0) known = 1;
+    if (!known || bg_job_state("kernel_pkg", &rc)) return 0;
+    /* name: a fixed package name of the callers */
+    snprintf(args, sizeof(args), "%s kpkg-install %s", update_script(), name);
+    start_bg_job("kernel_pkg", args);
+    return 1;
 }
 
 int http_api_network_handle(int client_fd, const char *method, const char *clean_path,
@@ -908,9 +930,12 @@ int http_api_network_handle(int client_fd, const char *method, const char *clean
             }
             cJSON_Delete(params);
 
+            /* the switch on: its drivers come as the usb-wifi package (GET /api/kernel-packages) */
+            int pkg_started = usb_adapter ? kpkg_auto_install("usb-wifi") : 0;
             cJSON *resp = cJSON_CreateObject();
             cJSON_AddBoolToObject(resp, "ok", 1);
             cJSON_AddStringToObject(resp, "message", "Ethernet configuration saved");
+            if (pkg_started) cJSON_AddBoolToObject(resp, "package_install", 1);
             send_cjson_resp(client_fd, 200, resp);
             cJSON_Delete(resp);
             close(client_fd);

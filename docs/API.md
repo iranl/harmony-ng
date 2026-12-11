@@ -248,8 +248,10 @@ no Harmony-NG). While the stick is used the port stays in host mode (no USB devi
   - `mode`: `flash`, `usb` (`device`, `total_kb`, `free_kb` describe the stick) or `usb-missing`
     (set up, but the stick was not there at boot: rescue mode).
   - `package`: the USB storage drivers, `installed` (the `usb-storage` kernel module package, see
-    `GET /api/kernel-packages`), `missing` (install it before `scan` or `setup`: both fail
-    without it) or `builtin` (the root file system has them). An older Hub does not report it.
+    `GET /api/kernel-packages`), `missing` (`scan` and `setup` install it first) or `builtin`
+    (the root file system has them). An older Hub does not report it. `update_required` (only
+    when `true`): the last action could not install it because the update source holds a newer
+    system: a software update installs it.
   - `disks`: the USB disks the Hub sees (`{"device": "/dev/sda", "size_kb": 7800000}`), in USB host
     mode only (`scan`).
   - `busy`: an action is running; `failed` (only when `true`) and `message` (the last output
@@ -289,18 +291,26 @@ update first), and an update replaces the installed packages with its own.
     USB stick: the Hub restarts into rescue mode without it) or `adapter` (a USB Wi-Fi adapter
     was plugged in at boot, `driver` its driver: the built-in Wi-Fi stays until the package is
     installed and the Hub restarted).
+  - `restart_needed` (only when `true`): `usb-wifi` was installed after the boot found the
+    adapter; a restart takes the adapter.
   - `busy`: an install or remove is running; `failed` (only when `true`) and `message` (the last
-    output line) describe the last one.
+    output line) describe the last one. `update_required` (only when `true`): the install found a
+    newer system on the update source; the package stays wanted and the next software update
+    (`POST /api/update-apply`) installs it with that system.
+  - The Hub installs packages by itself: `usb-wifi` when the adapter switch is turned on
+    (`POST /api/ethernet-save` answers `package_install: true` then) and when the boot finds an
+    adapter without it; `usb-storage` with `POST /api/usb-storage` `scan` or `setup`. An update
+    brings every package the Hub uses, or does not update the system.
 
 #### `POST /api/kernel-packages`
 - **Body**: `{"action": "install" | "remove", "name": "usb-wifi"}` (`name`: one of `packages`).
   - `install` downloads the package of the running system from the update source
     (`update.sh kpkg-install`), checks it against the signed release manifest and unpacks it to
-    `/cache/kernel6/pkg` on flash (refused when the flash lacks room, or the source holds another
-    release: update first). A USB Wi-Fi adapter is taken at the next restart; the USB stick
+    `/cache/kernel6/pkg` on flash (refused when RAM or the flash lacks room; a newer release on
+    the source: `update_required`). A USB Wi-Fi adapter is taken at the next restart; the USB stick
     drivers work at once.
-  - `remove`: refused for `usb-storage` while the data are on a stick, and for a package whose
-    driver is loaded.
+  - `remove`: refused for `usb-storage` while the data are on a stick, for `usb-wifi` while the
+    adapter switch is on, and for a package whose driver is loaded.
 - **Response `202 Accepted`**: `{"ok": true, "status": "running", "action": "install", "name": "usb-wifi"}`;
   follow `busy` in `GET /api/kernel-packages`. **`400`**: unknown action, or a name that is not a
   package of this system. **`409`**: an install or remove is running.
