@@ -62,7 +62,9 @@ class ApplyKernel6(unittest.TestCase):
         stubs = {
             "uname": "echo 6.18.65-harmony",
             # CACHE_FREE KB free, less what a rootfs.sqfs.new in /cache takes
-            "df": f'free=${{CACHE_FREE:-4000}}; n="{r}/cache/kernel6/rootfs.sqfs.new"; '
+            # (/tmp, RAM: TMP_FREE KB)
+            "df": f'case "$*" in */cache*) ;; *) echo "Filesystem 1K-blocks Used Available"; echo "tmpfs 9 0 ${{TMP_FREE:-20000}}"; exit 0 ;; esac; '
+                  f'free=${{CACHE_FREE:-4000}}; n="{r}/cache/kernel6/rootfs.sqfs.new"; '
                   '[ -f "$n" ] && free=$((free - $(wc -c < "$n") / 1024)); '
                   'echo "Filesystem 1K-blocks Used Available"; echo "mtd:cache 5120 0 $free"',
             "killall": "exit 0",
@@ -93,7 +95,7 @@ class ApplyKernel6(unittest.TestCase):
                                                   "kernel_retry_early", "kernel6_flash", "stage_commit",
                                                   "apply_kernel6", "stage_drop", "file_md5", "kpkg_name_ok",
                                                   "kpkg_field", "kpkg_manifest_sha", "kpkg_flash_kb", "kpkg_wanted",
-                                                  "kpkg_required", "kpkg_fetch", "kpkg_unpack", "kpkg_refresh_fetch",
+                                                  "kpkg_adapter_on", "kpkg_manifest_kb", "kpkg_tmp_ok", "kpkg_required", "kpkg_fetch", "kpkg_unpack", "kpkg_refresh_fetch",
                                                   "kpkg_refresh_store", "kpkg_mark_synced"))
         func = re.sub(r"(?<![\w/.-])/(proc|cache|tmp|data|usr/lib/kernel6)/", lambda m: f"{r}{m.group(0)}", func)
         harness = f"""
@@ -102,6 +104,7 @@ STAGE_DIR='{r}/cache/kernel6/stage'
 TAR=tar
 KPKG_DIR='{r}/cache/kernel6/pkg'
 KPKG_INDEX='{r}/usr/lib/kernel6/kpkg.index'
+KPKG_WANTED_FILE='{r}/cache/kernel6/kpkg-wanted'
 KPKG_BUILD=$(tr -d '\r\n ' 2>/dev/null < '{r}/usr/lib/kernel6/kpkg.build')
 NEW_VER=9.9.9
 REPO=http://pkg.invalid
@@ -356,13 +359,50 @@ class ApplyKernel6Packages(ApplyKernel6):
         self.assertFalse(self.staged().exists())
         self.assertEqual(self.calls(), [])
 
-    def test_optional_package_missing_does_not_stop_the_update(self):
-        self.uses("usb-wifi")
-        (self.root / "serve/usb-wifi.tar.gz").unlink()
+    def test_any_used_package_missing_stops_the_system_update(self):
+        # an installed package, one asked for (kpkg-wanted), the adapter switch on: the new system
+        # without it would lose a feature the Hub has now
+        for setup in ("installed", "wanted", "switch"):
+            if setup == "installed":
+                self.uses("usb-wifi")
+            elif setup == "wanted":
+                import shutil
+                shutil.rmtree(self.root / "cache/kernel6/pkg")
+                (self.root / "cache/kernel6/kpkg-wanted").write_text("usb-wifi\n")
+            else:
+                (self.root / "cache/kernel6/kpkg-wanted").unlink()
+                (self.root / "data/harmony").mkdir(parents=True, exist_ok=True)
+                (self.root / "data/harmony/ethernet.conf").write_text("USB_WIFI_ADAPTER=1\n")
+            (self.root / "serve/usb-wifi.tar.gz").rename(self.root / "usb-wifi.tar.gz")
+            out = self.run_it()
+            (self.root / "usb-wifi.tar.gz").rename(self.root / "serve/usb-wifi.tar.gz")
+            self.assertIn("fetch=1", out, setup)
+            self.assertIn("Hub uses the usb-wifi package", out, setup)
+            self.assertFalse(self.staged().exists(), setup)
+            self.assertEqual(self.calls(), [], setup)
+
+    def test_wanted_package_comes_along(self):
+        # a package that waited for this update (kpkg-install answered update_required)
+        (self.root / "cache/kernel6/kpkg-wanted").write_text("usb-wifi\n")
         out = self.run_it()
         self.assertIn("rc=0", out)
-        self.assertIn("install it again after the restart", out)
-        self.assertFalse(self.new_pkg("usb-wifi").exists())
+        self.assertIn(f"build={self.NEW_BUILD}", (self.new_pkg("usb-wifi") / "PACKAGE").read_text())
+
+    def test_no_ram_for_a_package_stops_before_anything(self):
+        self.uses("usb-wifi")
+        out = self.run_it(TMP_FREE="500")
+        self.assertIn("fetch=1", out)
+        self.assertIn("Not enough free RAM", out)
+        self.assertEqual(self.calls(), [])
+
+    def test_optional_package_not_stored_writes_no_kernel(self):
+        self.uses("usb-wifi")
+        (self.root / "cache/kernel6/pkg" / self.NEW_BUILD).parent.mkdir(parents=True, exist_ok=True)
+        (self.root / "cache/kernel6/pkg" / self.NEW_BUILD).write_text("")
+        out = self.run_it()
+        self.assertIn("rc=3", out)
+        self.assertIn("usb-wifi package of the new system could not be stored", out)
+        self.assertEqual(self.calls(), [])
 
     def test_required_package_not_stored_writes_no_kernel(self):
         self.uses("usb-storage")
