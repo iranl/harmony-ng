@@ -471,11 +471,25 @@ static const char *sbtn_display_label(const cJSON *item) {
     return "Button";
 }
 
+/* the JSON text of a binding's fixed value (a Home Assistant slider or select command, docs/API.md
+ * 12.4): a number or a string, "" when there is none */
+static void binding_value(const cJSON *b, char *out, size_t len) {
+    if (!out || !len) return;
+    out[0] = '\0';
+    const cJSON *v = b ? cJSON_GetObjectItemCaseSensitive(b, "value") : NULL;
+    if (!v || !(cJSON_IsNumber(v) || cJSON_IsString(v))) return;
+    char *t = cJSON_PrintUnformatted(v);
+    if (t && strlen(t) < len) snprintf(out, len, "%s", t);
+    free(t);
+}
+
 int get_remote_device_screen_button_ref(uint8_t slot, const char *dev_id, int btn_idx, const char *prefix,
                                         char *out_dev, size_t dev_sz, char *out_cmd, size_t cmd_sz,
                                         char *out_cmd_id, size_t cmd_id_sz,
-                                        char *out_tr, size_t tr_sz, char *out_plug, size_t plug_sz) {
+                                        char *out_tr, size_t tr_sz, char *out_plug, size_t plug_sz,
+                                        char *out_value, size_t value_sz) {
     if (!dev_id || !dev_id[0] || !out_dev || !out_cmd || dev_sz == 0 || cmd_sz == 0) return -1;
+    if (out_value && value_sz) out_value[0] = '\0';
     out_dev[0] = '\0';
     out_cmd[0] = '\0';
     if (out_cmd_id && cmd_id_sz) out_cmd_id[0] = '\0';
@@ -525,6 +539,7 @@ int get_remote_device_screen_button_ref(uint8_t slot, const char *dev_id, int bt
                     if (out_plug && plug_sz && jplug && cJSON_IsString(jplug) && jplug->valuestring) {
                         snprintf(out_plug, plug_sz, "%s", jplug->valuestring);
                     }
+                    binding_value(matched, out_value, value_sz);
                     res = 1;
                 }
             }
@@ -536,7 +551,7 @@ int get_remote_device_screen_button_ref(uint8_t slot, const char *dev_id, int bt
 
 int get_remote_device_screen_button(uint8_t slot, const char *dev_id, int btn_idx, const char *prefix,
                                     char *out_dev, size_t dev_sz, char *out_cmd, size_t cmd_sz) {
-    return get_remote_device_screen_button_ref(slot, dev_id, btn_idx, prefix, out_dev, dev_sz, out_cmd, cmd_sz, NULL, 0, NULL, 0, NULL, 0);
+    return get_remote_device_screen_button_ref(slot, dev_id, btn_idx, prefix, out_dev, dev_sz, out_cmd, cmd_sz, NULL, 0, NULL, 0, NULL, 0, NULL, 0);
 }
 
 bool get_remote_favorite_button(uint8_t slot, const char *act_or_dev, int btn_idx, char *out_dev, size_t dev_sz, char *out_cmd, size_t cmd_sz) {
@@ -1575,6 +1590,7 @@ typedef struct {
     char param3[32];
     char tr[16];
     char plug[64];
+    char value[RF_VALUE_MAX]; /* a screen button's fixed value (RF_EV_DEVICE_CMD), "" for none */
     int btn_idx;
     int is_fav;
     uint64_t ts_ms; /* when the key or the screen button came in (RF_EV_BUTTON, RF_EV_DEVICE_CMD) */
@@ -1686,12 +1702,18 @@ void enqueue_remote_screen_button(uint8_t slot, const char *act_or_dev, int btn_
 
 void enqueue_remote_device_cmd_ref(const char *dev_id, const char *cmd, const char *cmd_id,
                                    const char *tr, const char *plug) {
+    enqueue_remote_device_cmd_slot(1, dev_id, cmd, cmd_id, tr, plug, NULL);
+}
+
+void enqueue_remote_device_cmd_slot(uint8_t slot, const char *dev_id, const char *cmd, const char *cmd_id,
+                                    const char *tr, const char *plug, const char *value) {
     if (!dev_id || !cmd) return;
     pthread_mutex_lock(&g_rf_q_mutex);
     int next = (g_rf_q_head + 1) % RF_QUEUE_SIZE;
     if (next != g_rf_q_tail) {
         g_rf_queue[g_rf_q_head].kind = RF_EV_DEVICE_CMD;
-        g_rf_queue[g_rf_q_head].slot = 1;
+        g_rf_queue[g_rf_q_head].slot = slot;
+        snprintf(g_rf_queue[g_rf_q_head].value, sizeof(g_rf_queue[0].value), "%s", value ? value : "");
         strncpy(g_rf_queue[g_rf_q_head].param1, dev_id, sizeof(g_rf_queue[0].param1) - 1);
         g_rf_queue[g_rf_q_head].param1[sizeof(g_rf_queue[0].param1) - 1] = '\0';
         strncpy(g_rf_queue[g_rf_q_head].param2, cmd, sizeof(g_rf_queue[0].param2) - 1);
