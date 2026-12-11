@@ -28,6 +28,8 @@ kernel/drivers/net/wireless/realtek/rtw88/rtw88_8821cu.ko
 kernel/drivers/net/wireless/realtek/rtw88/rtw88_8821au.ko
 kernel/drivers/net/wireless/realtek/rtw88/rtw88_8812au.ko
 kernel/drivers/net/wireless/realtek/rtw88/rtw88_8822bu.ko
+# IPv6 (harmony_hub.config: for Matter)
+kernel/net/ipv6/ipv6.ko
 # Bluetooth (CSR8811 over BCSP)
 kernel/drivers/bluetooth/hci_uart.ko
 # Hub Pro 2400 Ethernet
