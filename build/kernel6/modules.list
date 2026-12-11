@@ -15,10 +15,7 @@ kernel/drivers/net/usb/dm9601.ko
 kernel/drivers/net/usb/rtl8150.ko
 kernel/drivers/usb/storage/usb-storage.ko
 kernel/drivers/scsi/sd_mod.ko
-kernel/fs/fat/vfat.ko
 kernel/fs/ext4/ext4.ko
-kernel/fs/nls/nls_cp437.ko
-kernel/fs/nls/nls_iso8859-1.ko
 # Wi-Fi
 kernel/drivers/net/wireless/ath/ath9k/ath9k.ko
 # USB Wi-Fi 5 adapters (host mode, rc.sh)
