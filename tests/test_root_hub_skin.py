@@ -162,6 +162,13 @@ class MainFirmwareStepTest(unittest.TestCase):
                     if not goes_on:
                         self.assertIn("Stopped before any change to the Hub", text)
 
+    def test_unlisted_skin_is_not_told_another_skins_newest_firmware(self):
+        text, attempts, asked, went_on = self.run_main("0x62", "4.15.250", "")
+        self.assertEqual((attempts, len(asked), went_on), (1, 1, True))
+        self.assertIn("The check for newer official Hub firmware is not possible now", text)
+        self.assertNotIn("newest official firmware is", text)
+        self.assertEqual(text.count("timed out"), 1, text)
+
     def test_skip_fw_check_reads_nothing(self):
         text, attempts, asked, went_on = self.run_main("0x61", "4.15.250", "n", "--skip-fw-check")
         self.assertEqual((attempts, asked, went_on), (0, [], True))

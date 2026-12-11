@@ -440,7 +440,7 @@ class FirmwareCertificates(unittest.TestCase):
                 patch("urllib.request.urlopen", side_effect=Urlopen(fail_first=99)):
             state, err = self.call_quiet(usb_state.detect_remote_usb_state, check_firmware=True)
         self.assertEqual(err, "")
-        self.assertIsNone(state.fw_latest)
+        self.assertEqual((state.fw_latest, state.fw_up_to_date), ("4.15.330", False))  # from the table
         self.assertIn("certificate verify failed", state.error_details or "")
 
     def load_setup_remote(self):
@@ -546,8 +546,10 @@ class FirmwareCertificates(unittest.TestCase):
                 patch("urllib.request.urlopen", side_effect=opener):
             state, err = self.call_quiet(usb_state.detect_remote_usb_state, check_firmware=True)
         self.assertEqual(len(opener.contexts), 1)
-        self.assertIsNone(state.fw_latest)
+        # the newest firmware is known without the service
+        self.assertEqual((state.fw_latest, state.fw_up_to_date), ("4.15.330", False))
         self.assertIn("could not be reached", state.error_details or "")
+        self.assertIn("newest official firmware 4.15.330", state.error_details or "")
 
     def test_setup_remote_skips_the_query_for_the_latest_firmware(self):
         mod = self.load_setup_remote()
@@ -600,7 +602,7 @@ class FirmwareCertificates(unittest.TestCase):
     def test_usb_state_reads_the_version_without_the_query(self):
         """--skip-fw-check skips only the service query: the banner still shows skin and version."""
         from tools import usb_state
-        for version, latest in (("4.15.330", "4.15.330"), ("4.15.260", None)):
+        for version, status in (("4.15.330", "[+] Up to date"), ("4.15.260", "[!] OUTDATED (Latest: 4.15.330)")):
             with self.subTest(version=version), \
                     patch.object(usb_state, "probe_tcp", return_value=False), \
                     patch("tools.harmony_hid.HarmonyHid.open", return_value=True), \
@@ -611,7 +613,7 @@ class FirmwareCertificates(unittest.TestCase):
                 state, err = self.call_quiet(usb_state.detect_remote_usb_state, check_firmware=True,
                                              query_service=False)
                 self.assertEqual(err, "")
-                self.assertEqual((state.fw_version, state.fw_skin, state.fw_latest), (version, 100, latest))
+                self.assertEqual((state.fw_version, state.fw_skin, state.fw_latest), (version, 100, "4.15.330"))
                 self.assertIsNone(state.error_details)
                 out = io.StringIO()
                 with contextlib.redirect_stdout(out):
@@ -619,6 +621,35 @@ class FirmwareCertificates(unittest.TestCase):
                 self.assertIn("Harmony Ultimate Remote (2013) (ID: 100)", out.getvalue())
                 self.assertIn(f"Firmware Version: {version}", out.getvalue())
                 self.assertNotIn("NOT RETRIEVED", out.getvalue())
+                self.assertIn(f"Firmware Status:  {status}", out.getvalue())
+
+    def test_usb_state_unlisted_skin_has_no_status_without_the_query(self):
+        from tools import usb_state
+        with patch.object(usb_state, "probe_tcp", return_value=False), \
+                patch("tools.harmony_hid.HarmonyHid.open", return_value=True), \
+                patch("tools.harmony_hid.HarmonyHid.close"), \
+                patch("tools.harmony_hid.HarmonyHid.get_sysinfo", return_value={"fw_ver": "4.15.260", "skin": "98"}), \
+                patch("urllib.request.urlopen", side_effect=AssertionError("asked the update service")):
+            state, _ = self.call_quiet(usb_state.detect_remote_usb_state, check_firmware=True, query_service=False)
+        self.assertEqual((state.fw_version, state.fw_latest), ("4.15.260", None))
+
+    def test_setup_remote_fallback_timeout_prints_the_error_once(self):
+        """Own skin answers empty, the skin 111 fallback then times out: it prints the error itself."""
+        class EmptyThenTimeout(Urlopen):
+            def __call__(self, req, timeout=None, context=None):
+                self.contexts.append(context)
+                if len(self.contexts) == 1:
+                    return FakeResponse(b"")
+                raise urllib.error.URLError(TimeoutError("timed out"))
+
+        mod = self.load_setup_remote()
+        opener = EmptyThenTimeout()
+        result, text, built, asked = self.run_step1(mod, ("4.15.260", 100), opener, "")
+        self.assertTrue(built)
+        self.assertEqual(len(opener.contexts), 2)
+        self.assertIn("checking skin 111", text)
+        self.assertEqual(text.count("timed out"), 1, text)
+        self.assertIn("This remote runs 4.15.260; the newest official firmware is 4.15.330", text)
 
     def test_setup_remote_skip_fw_check_keeps_the_banner_version(self):
         mod = self.load_setup_remote()

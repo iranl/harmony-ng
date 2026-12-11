@@ -100,10 +100,13 @@ DEFAULT_ELITE_SKIN = 111
 REMOTE_SKINS = (99, 100, 102, 105, 108, 111, 112, 116)
 REMOTE_FALLBACK_SKINS = [111, 112, 102, 105, 99]
 
-# The newest firmware Logitech's update service offered per skin, as its "Id" (the version the
-# device reports in fw_ver), checked 2026-12: Hub skin 97 4.15.600.440906 and skin 106
-# 4.15.600.2987731 (#271), Pro Hub 10.0.230, Pro Remote 10.0.215, and the remote bundle 4.15.330,
-# whose Description.xml lists skins 99, 100, 102, 105, 108, 111 and 112 as intended devices.
+# The newest firmware Logitech's update service offered per skin, as its "Id" (the short version the
+# device reports in fw_ver, also the version in the downloaded file names, e.g.
+# hub_97_4.15.600.hfw2), checked 2026-12. Skins 97 and 106 have separate images of the same version:
+# image 4.15.600.440906 (skin 97) and image 4.15.600.2987731 (skin 106, #271), both Id 4.15.600;
+# these long image builds are not the Id. Pro Hub 10.0.230, Pro Remote 10.0.215, and the remote
+# bundle 4.15.330, whose Description.xml lists skins 99, 100, 102, 105, 108, 111 and 112 as
+# intended devices.
 # The bundles themselves are downloaded to firmware/, which is not in the repository.
 # The service stopped answering in December 2026: a device that already runs one of these versions
 # needs no query, and the tools do not wait for the service to time out.

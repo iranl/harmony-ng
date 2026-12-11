@@ -551,8 +551,10 @@ def step1_enable_usb_debug(pubkey_str: str, skip_fw_check: bool = False) -> bool
                 else:
                     print(f"[+] Remote is running the latest official firmware ({latest_fw}).")
             elif unreachable:
+                # Only the fallback query of this step prints its error
                 if not confirm_continue_without_check(query_errors[-1], "remote", current=current_fw,
-                                                      skin_id=target_skin):
+                                                      skin_id=target_skin,
+                                                      error_shown=fallback_skin is not None):
                     print("[-] Stopped before any change to the remote.")
                     sys.exit(1)
             elif query_errors and fallback_skin is None:

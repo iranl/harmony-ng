@@ -342,9 +342,11 @@ def detect_remote_usb_state(check_firmware: bool = True, query_service: bool = T
                 from tools.harmony_firmware import (
                     is_unreachable_error,
                     known_latest_firmware,
+                    known_newest_firmware,
                     query_latest_firmware,
                     query_latest_remote_firmware,
                 )
+                newest = known_newest_firmware(skin_id)
                 known = known_latest_firmware(skin_id, state.fw_version)
                 if known:
                     # already the newest firmware Logitech published: no need to ask its service
@@ -360,9 +362,15 @@ def detect_remote_usb_state(check_firmware: bool = True, query_service: bool = T
                         state.fw_up_to_date = (state.fw_version == state.fw_latest)
                     elif query_errors and is_unreachable_error(query_errors[-1]):
                         state.error_details = (f"Logitech's update service could not be reached ({query_errors[-1]}); "
-                                               f"newest firmware unknown")
+                                               + (f"newest official firmware {newest}" if newest
+                                                  else "newest firmware unknown"))
                     elif query_errors:
                         state.error_details = f"Firmware query error: {query_errors[-1]}"
+                if state.fw_version and not state.fw_latest and newest:
+                    # Not asked (--skip-fw-check) or no answer: the newest firmware Logitech published
+                    # for this skin is known, and this remote does not run it
+                    state.fw_latest = newest
+                    state.fw_up_to_date = False
             except Exception as e:
                 state.error_details = f"Firmware query error: {e}"
         hid_instance.close()
