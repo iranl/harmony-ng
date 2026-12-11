@@ -410,7 +410,8 @@ void update_status(const char *state_str) {
         snprintf(h->addr, sizeof(h->addr), "%s", bd_addr_to_str(g_hosts[i].addr));
         h->name = g_hosts[i].name;
         h->connected = g_hosts[i].connected;
-        h->paired = gap_get_link_key_for_bd_addr(ha, lk, &lkt);
+        /* a PS3 host never has one: it is paired once it registered the BD Remote */
+        h->paired = gap_get_link_key_for_bd_addr(ha, lk, &lkt) || g_hosts[i].profile == BT_PROFILE_PS3;
         h->cid = g_hosts[i].hid_cid;
         h->profile = bt_profile_name(g_hosts[i].profile);
         h->pages = g_hosts[i].profile == BT_PROFILE_PS3 ? 0 : host_pages_effective(&g_hosts[i]);
