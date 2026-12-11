@@ -104,8 +104,9 @@ bad=$(find . -type f ! -name '*.ko' ! -perm -u+x -exec sh -c 'head -c 4 "$1" | g
 [ -z "$bad" ] || { echo "Error: not executable: $bad" >&2; exit 1; }
 
 # XZ with the ARM branch filter (-Xbcj arm: the kernel's XZ decoder has it, CONFIG_XZ_DEC_ARM in
-# harmony_remote.config) and 256 KB blocks, as the Hub's image: about 70 KB smaller than the
-# defaults (128 KB blocks, no filter). Not for the Hub: the kernel's XZ decoder has no MIPS filter.
-mksquashfs "$STAGE" "$OUT/harmony-remote-rootfs.sqfs" -noappend -comp xz -Xbcj arm -b 256K \
+# harmony_remote.config): about 37 KB smaller, no RAM cost. The block size stays 128 KB: 256 KB
+# would save 33 KB more but double squashfs's read caches and the XZ dictionary in RAM.
+# Not for the Hub: the kernel's XZ decoder has no MIPS filter.
+mksquashfs "$STAGE" "$OUT/harmony-remote-rootfs.sqfs" -noappend -comp xz -Xbcj arm \
     -all-root -no-xattrs -quiet
 echo "harmony-remote-rootfs.sqfs: $(stat -c %s "$OUT/harmony-remote-rootfs.sqfs") bytes"
