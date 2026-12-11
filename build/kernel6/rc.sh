@@ -466,7 +466,9 @@ if [ -f /etc/init.d/rcS.local ] && [ $RESCUE = 0 ]; then
     load_modules() { :; }   # the stock rcS function: the drivers are loaded above
     ( . /etc/init.d/rcS.local )
     _ssh_flags=$(_dropbear_auth_flags)
-    [ -x /usr/sbin/dropbear ] && /usr/sbin/dropbear $_ssh_flags -K 300 -R
+    # 0.0.0.0:22: Dropbear's default listens on [::] too once IPv6 is loaded (a plugin needs it),
+    # and the password login of a Hub without a key would then be on its global address
+    [ -x /usr/sbin/dropbear ] && /usr/sbin/dropbear -p 0.0.0.0:22 $_ssh_flags -K 300 -R
 else
     # no Harmony-NG: Wi-Fi with the stock configuration, USB Wi-Fi/SSH setup, and SSH
     if [ $ROOTFS = 1 ] && [ $USBDATA = 0 ] && [ -z "$WIFI_DRV" ] && [ "$skin" != 115 ] && [ -x "$T/hub_util" ]; then
@@ -477,7 +479,7 @@ else
     udhcpc -b -i ath0 -p /var/run/udhcpc.ath0.pid -x hostname:HarmonyHub
     _ssh_flags=$(_dropbear_auth_flags)
     for d in /usr/sbin/dropbearmulti /data/harmony/bin/dropbearmulti; do
-        [ -x $d ] && { $d dropbear $_ssh_flags -K 300 -R; break; }
+        [ -x $d ] && { $d dropbear -p 0.0.0.0:22 $_ssh_flags -K 300 -R; break; }
     done
 fi
 
