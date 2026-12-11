@@ -1067,7 +1067,16 @@
     "gesture_swipe_right",
     "gesture_tap",
     "remote_needs_usb_update",
-    "copy_settings_none"
+    "copy_settings_none",
+    "kpkg_wifi_installing",
+    "kpkg_wifi_installed",
+    "kpkg_wifi_restart",
+    "kpkg_wifi_needed",
+    "kpkg_wifi_missing",
+    "kpkg_storage_missing",
+    "kpkg_update_required",
+    "kpkg_update_btn",
+    "kpkg_install_btn"
   ],
   "fr": [
     "map_action_help",
@@ -2133,7 +2142,16 @@
     "gesture_swipe_right",
     "gesture_tap",
     "remote_needs_usb_update",
-    "copy_settings_none"
+    "copy_settings_none",
+    "kpkg_wifi_installing",
+    "kpkg_wifi_installed",
+    "kpkg_wifi_restart",
+    "kpkg_wifi_needed",
+    "kpkg_wifi_missing",
+    "kpkg_storage_missing",
+    "kpkg_update_required",
+    "kpkg_update_btn",
+    "kpkg_install_btn"
   ],
   "nl": [
     "map_action_help",
@@ -3202,7 +3220,16 @@
     "gesture_swipe_right",
     "gesture_tap",
     "remote_needs_usb_update",
-    "copy_settings_none"
+    "copy_settings_none",
+    "kpkg_wifi_installing",
+    "kpkg_wifi_installed",
+    "kpkg_wifi_restart",
+    "kpkg_wifi_needed",
+    "kpkg_wifi_missing",
+    "kpkg_storage_missing",
+    "kpkg_update_required",
+    "kpkg_update_btn",
+    "kpkg_install_btn"
   ],
   "es": [
     "map_action_help",
@@ -4271,7 +4298,16 @@
     "gesture_swipe_right",
     "gesture_tap",
     "remote_needs_usb_update",
-    "copy_settings_none"
+    "copy_settings_none",
+    "kpkg_wifi_installing",
+    "kpkg_wifi_installed",
+    "kpkg_wifi_restart",
+    "kpkg_wifi_needed",
+    "kpkg_wifi_missing",
+    "kpkg_storage_missing",
+    "kpkg_update_required",
+    "kpkg_update_btn",
+    "kpkg_install_btn"
   ],
   "it": [
     "map_action_help",
@@ -5340,6 +5376,15 @@
     "gesture_swipe_right",
     "gesture_tap",
     "remote_needs_usb_update",
-    "copy_settings_none"
+    "copy_settings_none",
+    "kpkg_wifi_installing",
+    "kpkg_wifi_installed",
+    "kpkg_wifi_restart",
+    "kpkg_wifi_needed",
+    "kpkg_wifi_missing",
+    "kpkg_storage_missing",
+    "kpkg_update_required",
+    "kpkg_update_btn",
+    "kpkg_install_btn"
   ]
 }

@@ -520,6 +520,7 @@ export class HarmonyAppSettingsSystem extends HarmonyAppRemotesRf {
         if (adpBlock) adpBlock.style.display = 'none';
         if (adpState) adpState.textContent = '';
       }
+      this.refreshUsbWifiPackage();
 
       // Ensure IP assignment mode select toggles static fields
       const modeSel = document.getElementById('ethModeSelect');
@@ -599,8 +600,10 @@ export class HarmonyAppSettingsSystem extends HarmonyAppRemotesRf {
     if (adpToggle && adpToggle.dataset.loaded === '1') data.usb_wifi_adapter = adpToggle.checked ? 1 : 0;
     try {
       if (status) status.textContent = t('saving_ip_settings');
-      await this.client.saveEthernet(data);
+      const res = await this.client.saveEthernet(data);
       if (status) status.innerHTML = `<span style="color:var(--success)">${t('saved_status')}</span>`;
+      // the adapter switch on: the Hub installs the usb-wifi package in the background
+      if (res && res.package_install) this.refreshUsbWifiPackage();
     } catch (err) {
       if (status) status.innerHTML = `<span style="color:var(--danger)">${escapeHtml(tf('error_msg', { error: err.message }))}</span>`;
     }
@@ -926,6 +929,65 @@ export class HarmonyAppSettingsSystem extends HarmonyAppRemotesRf {
     this.updateIconCacheUI();
   }
 
+  /* A button in an action row; after its action the row is refreshed */
+  kpkgButton(actions, label, run, refresh) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'btn btn-sm btn-secondary';
+    btn.textContent = label;
+    btn.addEventListener('click', async () => {
+      btn.disabled = true;
+      try {
+        await run();
+      } catch (err) {
+        showToast(tf('error_msg', { error: err.message }), 'error');
+      }
+      refresh();
+    });
+    actions.appendChild(btn);
+  }
+
+  /* The USB Wi-Fi adapter's drivers: the usb-wifi kernel module package (GET /api/kernel-packages).
+   * The Hub installs it by itself (switch turned on, adapter found at boot); shown while it does,
+   * when it failed (retry), when the update source holds a newer system (update installs it) and
+   * when a restart takes the adapter. Nothing for a Hub without packages. */
+  async refreshUsbWifiPackage() {
+    const box = document.getElementById('usbWifiPackage');
+    const state = document.getElementById('usbWifiPackageState');
+    const actions = document.getElementById('usbWifiPackageActions');
+    if (!box || !state || !actions) return;
+    clearTimeout(this._usbWifiPkgPoll);
+    let st;
+    try {
+      st = await this.client.getKernelPackages();
+    } catch {
+      box.style.display = 'none';   // an older Hub: no packages
+      return;
+    }
+    const pkg = (st.packages || []).find((p) => p.name === 'usb-wifi');
+    const adapterOn = document.getElementById('usbWifiAdapterToggle')?.checked;
+    actions.innerHTML = '';
+    if (!pkg || (!adapterOn && !pkg.needed && !st.busy)) {
+      box.style.display = 'none';
+      return;
+    }
+    box.style.display = '';
+    const refresh = () => this.refreshUsbWifiPackage();
+    if (st.busy) {
+      state.textContent = t('kpkg_wifi_installing');
+      this._usbWifiPkgPoll = setTimeout(refresh, 3000);
+    } else if (pkg.installed) {
+      state.textContent = pkg.restart_needed ? t('kpkg_wifi_restart') : t('kpkg_wifi_installed');
+    } else if (st.update_required) {
+      state.textContent = t('kpkg_update_required');
+      this.kpkgButton(actions, t('kpkg_update_btn'), () => this.installSoftwareUpdate(), refresh);
+    } else {
+      state.textContent = pkg.needed ? tf('kpkg_wifi_needed', { driver: pkg.driver || '' }) : t('kpkg_wifi_missing');
+      if (st.failed && st.message) state.textContent += ' ' + tf('usb_storage_failed', { message: st.message });
+      this.kpkgButton(actions, t('kpkg_install_btn'), () => this.client.kernelPackageAction('install', 'usb-wifi'), refresh);
+    }
+  }
+
   /* Data and cache on a USB stick (GET /api/usb-storage); actions run on the Hub in the background */
   async refreshUsbStorage() {
     const status = document.getElementById('usbStorageStatus');
@@ -987,7 +1049,14 @@ export class HarmonyAppSettingsSystem extends HarmonyAppRemotesRf {
       if (!(st.disks || []).length) text += ' ' + t('usb_storage_scan_note');
       button(t('usb_storage_scan_btn'), () => this.client.usbStorageAction('scan'));
     }
-    if (st.failed && st.message) text += ' ' + tf('usb_storage_failed', { message: st.message });
+    // its drivers: the usb-storage package, which scan and setup install first
+    if (st.mode === 'flash' && st.package === 'missing') text += ' ' + t('kpkg_storage_missing');
+    if (st.update_required) {
+      text += ' ' + t('kpkg_update_required');
+      this.kpkgButton(actions, t('kpkg_update_btn'), () => this.installSoftwareUpdate(), () => this.refreshUsbStorage());
+    } else if (st.failed && st.message) {
+      text += ' ' + tf('usb_storage_failed', { message: st.message });
+    }
     status.textContent = text;
   }
 
