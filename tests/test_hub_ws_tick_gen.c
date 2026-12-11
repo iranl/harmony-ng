@@ -86,6 +86,7 @@ int orch_is_busy(void) { return 0; }
 int orch_is_sending(void) { return 0; }
 cJSON *sleep_timer_status(void) { return NULL; }
 cJSON *state_watch_config_mtimes(void) { return NULL; }
+cJSON *ha_bridge_status(const cJSON *devices_root) { (void)devices_root; return NULL; }
 cJSON *device_state_entries(const char *device) {
     (void)device;
     return cJSON_CreateArray();
