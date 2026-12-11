@@ -480,8 +480,13 @@ def restore_stock_configuration(
 
     # Step 5: Clean reboot
     print("\n[*] [Step 5/5] Rebooting Harmony Hub into stock Logitech firmware...")
-    run_ssh_cmd(target, "reboot -f 2>/dev/null &", ssh_opts, timeout=5)
-    print("[+] Reboot signal delivered successfully!")
+    try:
+        run_ssh_cmd(target, "reboot -f 2>/dev/null &", ssh_opts, timeout=5)
+    except subprocess.TimeoutExpired:
+        # reboot -f stops the Hub before ssh sees the session end: the restore has already
+        # succeeded (the data is written and flushed), so this is no failure
+        pass
+    print("[+] The Hub is restarting on the stock Logitech firmware (back in about a minute).")
 
 
 def confirm_prompt(backup_file: pathlib.Path, pure_stock: bool) -> bool:

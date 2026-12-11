@@ -158,6 +158,23 @@ class RestoreStock(unittest.TestCase):
         self.assertTrue((self.root / "data" / "stock_data_file").is_file())
         self.assertTrue(self.rebooted())
 
+    def test_a_reboot_that_cuts_the_session_is_no_failure(self):
+        """reboot -f stops the Hub before ssh returns, so the 5 s timeout fires: on a real Hub
+        that printed "Restoration failed" after a restore that had worked."""
+        self.install_busybox("cache/bin/busybox")
+        run = self.hub.run
+
+        def cut_at_reboot(argv, *args, **kwargs):
+            if argv and argv[0] == "ssh" and argv[-1].startswith("reboot"):
+                self.hub.commands.append(argv[-1])
+                raise subprocess.TimeoutExpired(argv, kwargs.get("timeout", 5))
+            return run(argv, *args, **kwargs)
+
+        self.hub.run = cut_at_reboot
+        self.restore(pure_stock=True)
+        self.assertTrue((self.root / "data" / "stock_data_file").is_file())
+        self.assertTrue(self.rebooted())
+
     def test_failed_extraction_stops_before_reboot(self):
         self.install_busybox("cache/bin/busybox")
         # Cut archive: tar fails
