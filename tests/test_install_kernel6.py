@@ -760,6 +760,17 @@ class KernelPackages(unittest.TestCase):
         self.assertEqual(hub.pushed, [])
         self.assertNotIn(ik.KPKG_WANTED_CMD, hub.cmds)
 
+    def test_images_copied_without_their_packages_refused(self):
+        # no kpkg/ beside the images, and the Hub runs a system with packages and uses one
+        import shutil
+        shutil.rmtree(self.root / "kpkg")
+        hub = self.hub("usb-wifi\n")
+        hub.run = lambda remote, check=True, timeout=600, _r=hub.run: (
+            "usb-wifi\n" if remote.startswith("[ -s /usr/lib/kernel6/kpkg.build ]") else _r(remote, check, timeout))
+        with self.assertRaises(SystemExit) as cm:
+            self.installer(hub).plan_packages()
+        self.assertIn("Nothing was changed", str(cm.exception.code))
+
     def test_installed_copy_kept(self):
         sha = ik.sha256_file(self.root / "kpkg" / "usb-wifi.tar.gz")
         hub = self.hub("usb-wifi\n", installed_sha=sha + "\n")
@@ -784,12 +795,15 @@ class KernelPackages(unittest.TestCase):
         self.assertIn("rm -f /cache/kernel6/rootfs.sqfs; true", hub.cmds)
         self.assertIn("start", hub.cmds)
 
-    def test_optional_package_failure_goes_on(self):
+    def test_any_package_failure_writes_nothing(self):
+        # the adapter's package too: the new system would lose the USB Wi-Fi the Hub has now
         hub = self.hub("usb-wifi\n", fail_push=True)
         inst = self.installer(hub)
         inst.plan_packages()
-        inst.push_packages()
-        self.assertNotIn("rm -f /cache/kernel6/rootfs.sqfs; true", hub.cmds)
+        with self.assertRaises(SystemExit) as cm:
+            inst.push_packages()
+        self.assertIn("kernel not written", str(cm.exception.code))
+        self.assertIn("rm -f /cache/kernel6/rootfs.sqfs; true", hub.cmds)
 
     def test_wanted_command_on_the_hub_shell(self):
         import subprocess
@@ -803,14 +817,17 @@ class KernelPackages(unittest.TestCase):
         (sandbox / "cache/kernel6/usb-storage").write_text("/dev/sda1\n")
         (sandbox / "data/harmony").mkdir(parents=True)
         (sandbox / "data/harmony/ethernet.conf").write_text('USB_WIFI_ADAPTER="1"\r\n')
+        (sandbox / "cache/kernel6/kpkg-wanted").write_text("usb-storage\n")
         cmd = ik.KPKG_WANTED_CMD
         for prefix in ("/usr/", "/cache/", "/data/"):
             cmd = cmd.replace(prefix, f"{sandbox}{prefix}")
         out = subprocess.run(["sh", "-c", cmd], capture_output=True, text=True, check=True).stdout.split()
-        self.assertEqual(out, ["usb-wifi", "usb-storage"])
+        self.assertEqual(sorted(set(out)), ["usb-storage", "usb-wifi"])
         (build / "kpkg.build").unlink()   # a system with every driver: the adapter switch counts
+        (sandbox / "cache/kernel6/kpkg-wanted").unlink()
+        (sandbox / "cache/kernel6/usb-storage").unlink()
         out = subprocess.run(["sh", "-c", cmd], capture_output=True, text=True, check=True).stdout.split()
-        self.assertEqual(out, ["usb-storage", "usb-wifi"])
+        self.assertEqual(out, ["usb-wifi"])
 
 
 class UpdateDuringOta(unittest.TestCase):

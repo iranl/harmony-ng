@@ -95,15 +95,16 @@ KERNEL_MARKS = "/tmp/harmony_kernel_incomplete /data/harmony/kernel_retry"
 BACKUP_PARTS = ("kernel", "kernel2", "root", "mfg", "data", "cache")
 BACKUP_MARK = "/tmp/k6_backup_done"
 # Kernel module packages (docs/KERNEL_PACKAGES.md): /cache/kernel6/pkg/<build>/<name>. The ones a
-# Hub uses, as update.sh kpkg_wanted: installed for the running system, usb-storage when the data
-# are on a stick (init needs it at the next boot), usb-wifi when USB Wi-Fi adapters are on and the
-# running root file system has every driver (the first install of a system with packages)
+# Hub uses, as update.sh kpkg_wanted: installed for the running system, asked for
+# (/cache/kernel6/kpkg-wanted), usb-storage when the data are on a stick (init needs it at the next
+# boot), usb-wifi while the USB Wi-Fi adapter switch is on
 KPKG = "/cache/kernel6/pkg"
 KPKG_WANTED_CMD = ("b=$(cat /usr/lib/kernel6/kpkg.build 2>/dev/null); "
                    "if [ -n \"$b\" ]; then for f in /cache/kernel6/pkg/$b/*/PACKAGE; do "
                    "[ -f \"$f\" ] && sed -n 's/^name=//p' \"$f\"; done; fi; "
+                   "cat /cache/kernel6/kpkg-wanted 2>/dev/null; "
                    "[ -s /cache/kernel6/usb-storage ] && echo usb-storage; "
-                   "[ -z \"$b\" ] && tr -d '\\r\"' < /data/harmony/ethernet.conf 2>/dev/null | "
+                   "tr -d '\\r\"' < /data/harmony/ethernet.conf 2>/dev/null | "
                    "grep -qx 'USB_WIFI_ADAPTER=1' && echo usb-wifi; true")
 
 
@@ -443,13 +444,17 @@ class Installer:
 
     def plan_packages(self) -> int:
         """The kernel module packages of this build that the Hub uses (KPKG_WANTED_CMD), to put
-        beside the root file system (push_packages); returns the KB they need on flash. A Hub
-        with its data on a USB stick needs the usb-storage package at the next boot: without it in
-        the build's kpkg/ (and with other packages there, so the root file system leaves the
-        drivers out) nothing is changed."""
+        beside the root file system (push_packages); returns the KB they need on flash. A package
+        the build does not have: its root file system has those drivers. No kpkg/ at all while the
+        Hub runs a system with packages and uses some: nothing is changed (files copied without
+        it), the new system would lose those features."""
         local = {p.name[:-len(".tar.gz")]: p for p in sorted(self.kpkg.glob("*.tar.gz"))} if self.kpkg.is_dir() else {}
         self.kpkg_plan = []
         if not local:
+            if not self.kpkg.is_dir() and self.hub.run(
+                    f"[ -s /usr/lib/kernel6/kpkg.build ] && {{ {KPKG_WANTED_CMD}; }}", check=False).split():
+                raise SystemExit(f"Error: {self.kpkg} is missing (the kernel module packages of this build), and "
+                                 "the Hub uses some. Nothing was changed: copy kpkg/ with the images.")
             return 0
         wanted = set(self.hub.run(KPKG_WANTED_CMD, check=False).split())
         for name in sorted(wanted & set(local)):
@@ -463,8 +468,8 @@ class Installer:
         """The planned packages to KPKG/<build>/<name> (unpacked beside an installed one, then
         renamed over it), with the SHA-256 of their tarball as update.sh writes it, and the mark
         that the staged root file system has its packages (update.sh kpkg-sync then has nothing
-        to do). A failure: the staged root file system goes when the next boot needs the package
-        (the data on a USB stick), and nothing is written."""
+        to do). A failure: the staged root file system goes and nothing is written (the new
+        system would lack a driver the Hub uses)."""
         for name, path, build in self.kpkg_plan:
             d, tmp, sha = f"{KPKG}/{build}", f"/tmp/kpkg-{name}.tar.gz", sha256_file(path)
             if self.hub.run(f"cat '{d}/{name}/.sha256' 2>/dev/null; true", check=False).strip() == sha:
@@ -476,14 +481,11 @@ class Installer:
                              f"tar -xzf '{tmp}' -C '{d}/.{name}.new' && echo {sha} > '{d}/.{name}.new/.sha256' && "
                              f"rm -rf '{d}/{name}' && mv '{d}/.{name}.new' '{d}/{name}'; r=$?; rm -f '{tmp}'; exit $r")
             except SystemExit as e:
-                if name == "usb-storage" and "usb-storage" in self.hub.run(KPKG_WANTED_CMD, check=False).split():
-                    self.hub.run("rm -f /cache/kernel6/rootfs.sqfs; true", check=False)
-                    self.start_services()
-                    raise SystemExit(f"{e}\nError: the Hub's data are on a USB stick, which the new system reaches "
-                                     "only with its usb-storage package: the staged root file system was removed and "
-                                     "the kernel not written. Nothing else was changed.") from None
-                print(f"[!] The {name} package could not be installed ({e}): install it again after the restart "
-                      f"(web UI, or /data/harmony/update.sh kpkg-install {name}).")
+                self.hub.run("rm -f /cache/kernel6/rootfs.sqfs; true", check=False)
+                self.start_services()
+                raise SystemExit(f"{e}\nError: the Hub uses the {name} package, and the new system's could not be "
+                                 "stored: the staged root file system was removed and the kernel not written. "
+                                 "Nothing else was changed: free space and run this again.") from None
         if self.kpkg_plan and not self.rootfs_staged:
             self.hub.run(f"echo {md5_file(self.rootfs)} > /cache/kernel6/rootfs.sqfs.kpkg; true", check=False)
 
