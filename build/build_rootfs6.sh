@@ -63,7 +63,8 @@ if [ -n "${HOST_TOOLS:-}" ]; then
     export PATH="$HOST_TOOLS/usr/bin:$PATH"
 fi
 command -v mksquashfs >/dev/null || { echo "Error: mksquashfs not found (squashfs-tools)" >&2; exit 1; }
-for f in "$DYN/busybox" "$DYN/dropbearmulti" "$DYN/wpa_supplicant" "$DYN/wpa_cli" "$DYN/bccmd"          "$DYN/hciattach" "$DYN/hciconfig" "$DYN/mke2fs" "$HNG/hub_util"; do
+for f in "$DYN/busybox" "$DYN/dropbearmulti" "$DYN/wpa_supplicant" "$DYN/wpa_cli" "$DYN/bluez" \
+        "$DYN/mke2fs" "$HNG/hub_util"; do
     [ -f "$f" ] || { echo "Error: $f not built (see the header)" >&2; exit 1; }
 done
 [ -f "$OUT/kernel6-modules.tgz" ] || { echo "Error: $OUT/kernel6-modules.tgz missing (build_kernel6.sh)" >&2; exit 1; }
@@ -102,7 +103,10 @@ for a in dropbear dropbearkey scp; do ln -s dropbearmulti usr/sbin/$a; done
 # tools of the system, under the stock names where the stock scripts call them. An applet link
 # of the same name goes first: writing through it would overwrite bin/busybox.
 rm -f usr/sbin/wpa_supplicant usr/sbin/wpa_cli sbin/wlanconfig sbin/modprobe
-for t in wpa_supplicant wpa_cli bccmd hciattach hciconfig mke2fs; do cp "$DYN/$t" usr/lib/kernel6/bin/; done
+for t in wpa_supplicant wpa_cli bluez mke2fs; do cp "$DYN/$t" usr/lib/kernel6/bin/; done
+# bccmd, hciattach and hciconfig are one multi-call binary (build/build_bluez_tools.sh): links
+# under the tool names, which rc.sh links from /usr/sbin (pidof and killall see the link's name)
+for t in bccmd hciattach hciconfig; do ln -s bluez usr/lib/kernel6/bin/$t; done
 ln -s ../lib/kernel6/bin/mke2fs usr/sbin/mkfs.ext4   # ext4 with a journal (BusyBox: ext2)
 cp "$HNG/hub_util" usr/lib/kernel6/bin/
 printf '#!/bin/sh\nexec /usr/lib/kernel6/bin/wpa_supplicant -D nl80211 "$@"\n' > usr/sbin/wpa_supplicant
@@ -188,6 +192,7 @@ printf 'ctrl_interface=/var/run/wpa_supplicant\nupdate_config=1\n' > etc/wpa_sup
 
 echo "=== Checking the binaries' libraries ==="
 for f in bin/busybox usr/sbin/dropbearmulti usr/lib/kernel6/bin/*; do
+    [ ! -L "$f" ] || continue   # the BlueZ tool links: their binary is checked
     [ "$(head -c 4 "$f" | od -An -c | tr -d ' ')" = '177ELF' ] || { echo "Error: $f is not an ELF binary" >&2; exit 1; }
     for lib in $("${CROSS}readelf" -d "$f" | sed -n 's/.*NEEDED.*\[\(.*\)\]/\1/p'); do
         [ -e "lib/$lib" ] || { echo "Error: $f needs $lib, not in the image" >&2; exit 1; }
