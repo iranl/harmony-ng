@@ -685,6 +685,134 @@ class RunAgain(unittest.TestCase):
         self.assertIn("removed already", str(ctx.exception))
 
 
+class KernelPackages(unittest.TestCase):
+    """An update puts the kernel module packages of the new build that the Hub uses beside the
+    root file system (docs/KERNEL_PACKAGES.md): a Hub with its data on a USB stick needs the
+    usb-storage package at the next boot."""
+    BUILD = "5d939b7ffad8d448"
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = pathlib.Path(self.tmp.name)
+        (self.root / "harmony-hub-rootfs.sqfs").write_bytes(b"R" * 4096)
+        (self.root / "kpkg").mkdir()
+        for name in ("usb-storage", "usb-wifi"):
+            self.package(name, f"name={name}\nbuild={self.BUILD}\nkernel=6.18\nplatform=v4\n")
+
+    def package(self, name: str, info: str) -> pathlib.Path:
+        import io
+        import tarfile
+        p = self.root / "kpkg" / f"{name}.tar.gz"
+        with tarfile.open(p, "w:gz") as tar:
+            for member, data in (("PACKAGE", info.encode()), ("modules/x.ko", b"k" * 20000)):
+                ti = tarfile.TarInfo(member)
+                ti.size = len(data)
+                tar.addfile(ti, io.BytesIO(data))
+        return p
+
+    def hub(self, wanted: str, installed_sha: str = "", fail_push: bool = False):
+        class Pkg(FakeHub):
+            def __init__(self):
+                super().__init__()
+                self.cmds, self.pushed = [], []
+
+            def run(self, remote, check=True, timeout=600):
+                self.cmds.append(remote)
+                if remote == ik.KPKG_WANTED_CMD:
+                    return wanted
+                if remote.startswith("cat '/cache/kernel6/pkg/"):
+                    return installed_sha
+                return ""
+
+            def push(self, local, remote):
+                if fail_push:
+                    raise SystemExit(f"Error: copying to {remote}: no space")
+                self.pushed.append(remote)
+        return Pkg()
+
+    def installer(self, hub):
+        inst = ik.Installer(hub, self.root, self.root, None, self.root / "bk")
+        inst.start_services = lambda: hub.cmds.append("start")
+        return inst
+
+    def test_only_the_packages_the_hub_uses(self):
+        hub = self.hub("usb-storage\n")
+        inst = self.installer(hub)
+        kb = inst.plan_packages()
+        self.assertEqual([n for n, _, _ in inst.kpkg_plan], ["usb-storage"])
+        size = (self.root / "kpkg" / "usb-storage.tar.gz").stat().st_size
+        self.assertEqual(kb, size * 5 // 4 // 1024 + 32)
+        inst.push_packages()
+        self.assertEqual(hub.pushed, ["/tmp/kpkg-usb-storage.tar.gz"])
+        unpack = next(c for c in hub.cmds if "tar -xzf" in c)
+        self.assertIn(f"'/cache/kernel6/pkg/{self.BUILD}/.usb-storage.new'", unpack)
+        self.assertIn(f"mv '/cache/kernel6/pkg/{self.BUILD}/.usb-storage.new' '/cache/kernel6/pkg/{self.BUILD}/usb-storage'", unpack)
+        self.assertTrue(any(c.startswith("echo ") and "rootfs.sqfs.kpkg" in c for c in hub.cmds), hub.cmds)
+
+    def test_nothing_without_packages_in_the_build(self):
+        for p in (self.root / "kpkg").iterdir():
+            p.unlink()
+        hub = self.hub("usb-storage\n")
+        inst = self.installer(hub)
+        self.assertEqual(inst.plan_packages(), 0)
+        inst.push_packages()
+        self.assertEqual(hub.pushed, [])
+        self.assertNotIn(ik.KPKG_WANTED_CMD, hub.cmds)
+
+    def test_installed_copy_kept(self):
+        sha = ik.sha256_file(self.root / "kpkg" / "usb-wifi.tar.gz")
+        hub = self.hub("usb-wifi\n", installed_sha=sha + "\n")
+        inst = self.installer(hub)
+        inst.plan_packages()
+        inst.push_packages()
+        self.assertEqual(hub.pushed, [])
+
+    def test_a_package_of_another_name_refused(self):
+        self.package("usb-wifi", f"name=usb-storage\nbuild={self.BUILD}\n")
+        with self.assertRaises(SystemExit) as cm:
+            self.installer(self.hub("usb-wifi\n")).plan_packages()
+        self.assertIn("Nothing was changed", str(cm.exception.code))
+
+    def test_usb_storage_failure_on_a_stick_hub_removes_the_staged_root(self):
+        hub = self.hub("usb-storage\n", fail_push=True)
+        inst = self.installer(hub)
+        inst.plan_packages()
+        with self.assertRaises(SystemExit) as cm:
+            inst.push_packages()
+        self.assertIn("kernel not written", str(cm.exception.code))
+        self.assertIn("rm -f /cache/kernel6/rootfs.sqfs; true", hub.cmds)
+        self.assertIn("start", hub.cmds)
+
+    def test_optional_package_failure_goes_on(self):
+        hub = self.hub("usb-wifi\n", fail_push=True)
+        inst = self.installer(hub)
+        inst.plan_packages()
+        inst.push_packages()
+        self.assertNotIn("rm -f /cache/kernel6/rootfs.sqfs; true", hub.cmds)
+
+    def test_wanted_command_on_the_hub_shell(self):
+        import subprocess
+        sandbox = self.root / "hub"
+        build = sandbox / "usr/lib/kernel6"
+        build.mkdir(parents=True)
+        (build / "kpkg.build").write_text(self.BUILD + "\n")
+        d = sandbox / "cache/kernel6/pkg" / self.BUILD / "usb-wifi"
+        d.mkdir(parents=True)
+        (d / "PACKAGE").write_text("name=usb-wifi\nbuild=x\n")
+        (sandbox / "cache/kernel6/usb-storage").write_text("/dev/sda1\n")
+        (sandbox / "data/harmony").mkdir(parents=True)
+        (sandbox / "data/harmony/ethernet.conf").write_text('USB_WIFI_ADAPTER="1"\r\n')
+        cmd = ik.KPKG_WANTED_CMD
+        for prefix in ("/usr/", "/cache/", "/data/"):
+            cmd = cmd.replace(prefix, f"{sandbox}{prefix}")
+        out = subprocess.run(["sh", "-c", cmd], capture_output=True, text=True, check=True).stdout.split()
+        self.assertEqual(out, ["usb-wifi", "usb-storage"])
+        (build / "kpkg.build").unlink()   # a system with every driver: the adapter switch counts
+        out = subprocess.run(["sh", "-c", cmd], capture_output=True, text=True, check=True).stdout.split()
+        self.assertEqual(out, ["usb-storage", "usb-wifi"])
+
+
 class UpdateDuringOta(unittest.TestCase):
     def test_refused_while_an_update_runs(self):
         class Busy(FakeHub):

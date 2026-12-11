@@ -32,7 +32,9 @@ build/deploy_hub.py (Harmony-NG for 6.18) unless --no-deploy. Only this tool swi
 
 Files, from the build (build/output/kernel6) or a release bundle (kernel6/ next to
 deploy_hub.py): harmony-hub-flash.uImage (build/build_kernel6.sh), harmony-hub-rootfs.sqfs
-(build/build_rootfs6.sh), static/hub_util (LINK=static TOOLCHAIN_VER=2017.05 sh build/compile_all.sh
+(build/build_rootfs6.sh), kpkg/<name>.tar.gz (the kernel module packages of that build, which
+an update puts beside the root file system for the drivers the Hub uses: docs/KERNEL_PACKAGES.md),
+static/hub_util (LINK=static TOOLCHAIN_VER=2017.05 sh build/compile_all.sh
 util: it runs on the stock kernel too), and the
 rescue boot's scripts (build/kernel6/*.sh). The CSR8811 PSKEY files come from the Hub's own
 stock root (on a stock Hub) or from --stock-root.
@@ -92,6 +94,31 @@ KERNEL_MARKS = "/tmp/harmony_kernel_incomplete /data/harmony/kernel_retry"
 # the switch's backup: the partitions, and the mark (RAM) that names it for a run after it
 BACKUP_PARTS = ("kernel", "kernel2", "root", "mfg", "data", "cache")
 BACKUP_MARK = "/tmp/k6_backup_done"
+# Kernel module packages (docs/KERNEL_PACKAGES.md): /cache/kernel6/pkg/<build>/<name>. The ones a
+# Hub uses, as update.sh kpkg_wanted: installed for the running system, usb-storage when the data
+# are on a stick (init needs it at the next boot), usb-wifi when USB Wi-Fi adapters are on and the
+# running root file system has every driver (the first install of a system with packages)
+KPKG = "/cache/kernel6/pkg"
+KPKG_WANTED_CMD = ("b=$(cat /usr/lib/kernel6/kpkg.build 2>/dev/null); "
+                   "if [ -n \"$b\" ]; then for f in /cache/kernel6/pkg/$b/*/PACKAGE; do "
+                   "[ -f \"$f\" ] && sed -n 's/^name=//p' \"$f\"; done; fi; "
+                   "[ -s /cache/kernel6/usb-storage ] && echo usb-storage; "
+                   "[ -z \"$b\" ] && tr -d '\\r\"' < /data/harmony/ethernet.conf 2>/dev/null | "
+                   "grep -qx 'USB_WIFI_ADAPTER=1' && echo usb-wifi; true")
+
+
+def package_info(path: pathlib.Path) -> dict[str, str]:
+    """The PACKAGE file of a kernel module package (build/build_rootfs6.sh): name, build, ..."""
+    import tarfile
+    with tarfile.open(path, "r:gz") as tar:
+        f = tar.extractfile("PACKAGE")
+        text = f.read().decode("ascii", "replace") if f else ""
+    return dict(line.split("=", 1) for line in text.splitlines() if "=" in line)
+
+
+def package_ok(info: dict[str, str], name: str) -> bool:
+    import re
+    return info.get("name") == name and re.fullmatch(r"[0-9a-f]{1,64}", info.get("build", "")) is not None
 
 
 def complete_backup(d: pathlib.Path) -> bool:
@@ -246,6 +273,8 @@ class Installer:
         self.force = force
         self.flash = files / "harmony-hub-flash.uImage"
         self.rootfs = files / "harmony-hub-rootfs.sqfs"
+        self.kpkg = files / "kpkg"
+        self.kpkg_plan: list[tuple[str, pathlib.Path, str]] = []   # (name, tarball, build): plan_packages
         self.hub_util = files / "static" / "hub_util"
         # the static BusyBox the fallback boot runs (build/kernel6/init.c): bundle tools/bin, or a
         # checkout's LINK=static build
@@ -411,6 +440,52 @@ class Installer:
             self.hub.run(f"rm -f '{kernel6_dir}/busybox.new'; true", check=False)
             self.busybox_later = True
             print(f"[!] The rescue BusyBox could not be staged ({e}): it goes to /cache/kernel6 after the first boot.")
+
+    def plan_packages(self) -> int:
+        """The kernel module packages of this build that the Hub uses (KPKG_WANTED_CMD), to put
+        beside the root file system (push_packages); returns the KB they need on flash. A Hub
+        with its data on a USB stick needs the usb-storage package at the next boot: without it in
+        the build's kpkg/ (and with other packages there, so the root file system leaves the
+        drivers out) nothing is changed."""
+        local = {p.name[:-len(".tar.gz")]: p for p in sorted(self.kpkg.glob("*.tar.gz"))} if self.kpkg.is_dir() else {}
+        self.kpkg_plan = []
+        if not local:
+            return 0
+        wanted = set(self.hub.run(KPKG_WANTED_CMD, check=False).split())
+        for name in sorted(wanted & set(local)):
+            info = package_info(local[name])
+            if not package_ok(info, name):
+                raise SystemExit(f"Error: {local[name]} is not the {name} package. Nothing was changed.")
+            self.kpkg_plan.append((name, local[name], info["build"]))
+        return sum(p.stat().st_size * 5 // 4 // 1024 + 32 for _, p, _ in self.kpkg_plan)
+
+    def push_packages(self) -> None:
+        """The planned packages to KPKG/<build>/<name> (unpacked beside an installed one, then
+        renamed over it), with the SHA-256 of their tarball as update.sh writes it, and the mark
+        that the staged root file system has its packages (update.sh kpkg-sync then has nothing
+        to do). A failure: the staged root file system goes when the next boot needs the package
+        (the data on a USB stick), and nothing is written."""
+        for name, path, build in self.kpkg_plan:
+            d, tmp, sha = f"{KPKG}/{build}", f"/tmp/kpkg-{name}.tar.gz", sha256_file(path)
+            if self.hub.run(f"cat '{d}/{name}/.sha256' 2>/dev/null; true", check=False).strip() == sha:
+                continue
+            print(f"  kernel module package {name} (build {build})")
+            try:
+                self.hub.push(path, tmp)
+                self.hub.run(f"mkdir -p '{d}' && rm -rf '{d}/.{name}.new' && mkdir '{d}/.{name}.new' && "
+                             f"tar -xzf '{tmp}' -C '{d}/.{name}.new' && echo {sha} > '{d}/.{name}.new/.sha256' && "
+                             f"rm -rf '{d}/{name}' && mv '{d}/.{name}.new' '{d}/{name}'; r=$?; rm -f '{tmp}'; exit $r")
+            except SystemExit as e:
+                if name == "usb-storage" and "usb-storage" in self.hub.run(KPKG_WANTED_CMD, check=False).split():
+                    self.hub.run("rm -f /cache/kernel6/rootfs.sqfs; true", check=False)
+                    self.start_services()
+                    raise SystemExit(f"{e}\nError: the Hub's data are on a USB stick, which the new system reaches "
+                                     "only with its usb-storage package: the staged root file system was removed and "
+                                     "the kernel not written. Nothing else was changed.") from None
+                print(f"[!] The {name} package could not be installed ({e}): install it again after the restart "
+                      f"(web UI, or /data/harmony/update.sh kpkg-install {name}).")
+        if self.kpkg_plan and not self.rootfs_staged:
+            self.hub.run(f"echo {md5_file(self.rootfs)} > /cache/kernel6/rootfs.sqfs.kpkg; true", check=False)
 
     def push_busybox(self, kernel6_dir: str) -> None:
         """The rescue BusyBox as busybox.new, then renamed: a cut copy never replaces a good one."""
@@ -649,7 +724,7 @@ class Installer:
             # the root partition holds this image: only the rescue scripts are staged (a different
             # image staged earlier is removed by stage(), prepare_staged counted it as stale)
             self.rootfs_staged = True
-        need = 32 if self.rootfs_staged else self.rootfs.stat().st_size // 1024 + 128
+        need = (32 if self.rootfs_staged else self.rootfs.stat().st_size // 1024 + 128) + self.plan_packages()
         free = self.room_kb("/cache/kernel6")
         if free < need:
             raise SystemExit((f"Error: /cache has {free} KB free, the root file system image needs {need} KB"
@@ -659,6 +734,7 @@ class Installer:
         self.stop_services()
         print("=== Staging the root file system and the rescue scripts ===")
         self.stage("/cache/kernel6", "/cache/kernel6")
+        self.push_packages()
         self.firmware_from_stock_root("/kernel6/firmware")
         if kernel_same:
             print("  The Hub's kernel partitions hold this kernel: not written again (--force writes it)")
