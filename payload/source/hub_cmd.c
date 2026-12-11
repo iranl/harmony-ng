@@ -561,7 +561,7 @@ cJSON *hub_cmd_execute_from(const cJSON *req, int role, int origin) {
             if (is_ha && j_val) {
                 char *t = cJSON_PrintUnformatted(j_val);
                 if (t && strlen(t) < sizeof(ha_value)) snprintf(ha_value, sizeof(ha_value), "%s", t);
-                else snprintf(ha_value, sizeof(ha_value), "null"); /* too long for any option: out of range */
+                else snprintf(ha_value, sizeof(ha_value), "[]"); /* too long for any option: out of range, not missing */
                 free(t);
             }
             ha_reply_t *pending = NULL;
@@ -607,6 +607,18 @@ cJSON *hub_cmd_execute_from(const cJSON *req, int role, int origin) {
             int code = hw_send_result_http(rc, &ctx, &text);
             return code == 200 ? ack(req, action, 1, 200, NULL) : ack(req, action, 0, code, text);
         }
+        /* a Home Assistant command among them is refused now, as a single one would be (12.1,
+         * 12.4): by name, who may send, not exported, no bridge; not acked and dropped later */
+        int q_origin = origin == HUB_CMD_ORIGIN_MQTT ? HA_ORIGIN_MQTT : HA_ORIGIN_API;
+        for (int ci = 0; ci < cmd_count; ci++) {
+            int hr = hw_device_command_ha_refusal_ref(dev_buf, 0, req_cmd_id, cmd_list[ci][0] ? cmd_list[ci] : NULL,
+                                                      req_tr, req_plug, q_origin);
+            if (hr) {
+                const char *text = NULL;
+                int code = hw_send_result_http(hr, NULL, &text);
+                return ack(req, action, 0, code, text);
+            }
+        }
         /* queued commands carry no value: a ranged plugin command among them is refused now,
          * not acked and dropped later with a log line */
         for (int ci = 0; ci < cmd_count; ci++) {
@@ -617,7 +629,7 @@ cJSON *hub_cmd_execute_from(const cJSON *req, int role, int origin) {
         int live_single = is_live && cmd_count == 1 && num_repeats <= 1 && hold_secs <= 0.0;
         int rc = hub_mqtt_queue_commands_ref(dev_buf, 0, cmd_list, cmd_count, req_cmd_id, req_tr, req_plug,
                                              num_repeats, btn_action, delay_secs, hold_secs, live_single,
-                                             origin == HUB_CMD_ORIGIN_MQTT ? HA_ORIGIN_MQTT : HA_ORIGIN_API);
+                                             q_origin);
         if (rc == -5) return ack(req, action, 0, 404, "Device not found");
         if (rc == -6) return ack(req, action, 0, 404, "Command not found");
         if (rc == -7) return ack(req, action, 0, 409, "the command's transport is not on the device's list");

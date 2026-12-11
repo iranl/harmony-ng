@@ -419,9 +419,9 @@ static cJSON *cmd_holdaction(const char *cmd, const cJSON *id, const cJSON *para
     char dev[32];
     hbus_resolve_id(dev_num, dev, sizeof(dev));
     /* this port has no authentication: it sends to no Home Assistant device (API.md 12.4) */
-    if (hw_device_command_is_ha_ref(dev, 0, NULL, command, NULL, NULL)) {
+    if (hw_device_is_ha(dev) || hw_device_command_is_ha_ref(dev, 0, NULL, command, NULL, NULL)) {
         cJSON_Delete(a);
-        HUB_LOG_INFO("HBUS: holdAction '%s' of device %s refused: a Home Assistant command", command, dev);
+        HUB_LOG_INFO("HBUS: holdAction '%s' of device %s refused: a Home Assistant device or command", command, dev);
         return reply(cmd, id, 403, HW_ERR_HA_AUTH_TEXT, NULL);
     }
     /* press, then "hold" every ~200 ms while the key is down, then release: a hold is the held

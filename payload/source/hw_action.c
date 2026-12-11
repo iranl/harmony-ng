@@ -199,6 +199,16 @@ static int press_is_duplicate(const char *dev, const char *cmd, int action, uint
     return 0;
 }
 
+/* A press that press_is_duplicate() accepted but that was not sent after all (a Home Assistant
+ * command without a bridge or with every waiter busy: 503) is not the last press: a second one
+ * within 90 ms gets its own answer, not a silent 200 */
+static void press_forget(const char *dev, const char *cmd, uint64_t arrival_ms) {
+    pthread_mutex_lock(&s_press_lock);
+    if (s_last_press_ms == arrival_ms && strcmp(s_last_press_dev, dev) == 0 && strcmp(s_last_press_cmd, cmd) == 0)
+        s_last_press_ms = 0;
+    pthread_mutex_unlock(&s_press_lock);
+}
+
 /* s_ir_hold.lock held on entry and on return; returns when a key is handed over */
 static void ir_hold_wait_for_key(void) {
     while (!s_ir_hold.active) pthread_cond_wait(&s_ir_hold.changed, &s_ir_hold.lock);
@@ -1069,9 +1079,11 @@ static int ha_send(const cJSON *devs, const cJSON *target_dev, const cJSON *targ
     }
     char did[32];
     id_text(hdev, did, sizeof(did));
-    if (press_is_duplicate(did, ha_key_of(hcmd) ? ha_key_of(hcmd) : command, action, arrival_ms)) return 0;
+    const char *dup_key = ha_key_of(hcmd) ? ha_key_of(hcmd) : command;
+    if (press_is_duplicate(did, dup_key, action, arrival_ms)) return 0;
     if (!sender.send) {
         if (action == HW_BTN_ACTION_RELEASE) return 0;
+        press_forget(did, dup_key, arrival_ms);
         return HW_ERR_HA_NO_BRIDGE;
     }
     hw_ha_send_t req;
@@ -1085,7 +1097,9 @@ static int ha_send(const cJSON *devs, const cJSON *target_dev, const cJSON *targ
     req.step = step;
     req.action = action;
     req.ctx = ctx;
-    return sender.send(&req);
+    int rc = sender.send(&req);
+    if (rc == HW_ERR_HA_NO_BRIDGE || rc == HW_ERR_HA_WAITERS) press_forget(did, dup_key, arrival_ms);
+    return rc;
 }
 
 static int send_match_in(const cJSON *root, const char *target, int match_mode,
@@ -1802,6 +1816,35 @@ int hw_device_command_is_ha_ref(const char *target, int match_mode,
     int is_ha = ha_command_in(devs, dev, c) != NULL;
     release_device_list(&snap);
     return is_ha;
+}
+
+int hw_device_command_ha_refusal_ref(const char *target, int match_mode,
+                                     const char *command_id, const char *command,
+                                     const char *transport, const char *plugin_id, int origin) {
+    if (!target || !target[0] || ((!command_id || !command_id[0]) && (!command || !command[0]))) return 0;
+    struct cfg_snap *snap = NULL;
+    const cJSON *root = get_device_list_acquire(&snap);
+    if (!root) return 0;
+    const cJSON *devs = cJSON_GetObjectItemCaseSensitive(root, "devices");
+    char id[64] = "";
+    const cJSON *dev = cJSON_IsArray(devs) ? find_device(devs, target, match_mode, id, sizeof(id)) : NULL;
+    int rc = 0;
+    if (dev && device_is_home_assistant(dev) && strcmp(id, target) != 0) {
+        rc = HW_ERR_HA_BY_NAME;
+    } else if (dev) {
+        int ambig = 0;
+        const cJSON *c = find_device_command(dev, command_id, command, transport, plugin_id, 0, &ambig);
+        if (ha_command_in(devs, dev, c)) {
+            hw_ha_sender_t sender = ha_sender();
+            const cJSON *hdev = NULL, *hcmd = NULL;
+            ha_resolve(devs, dev, c, &hdev, &hcmd);
+            rc = sender.allowed ? sender.allowed(origin) : 0;
+            if (!rc && (!hdev || !hcmd || ha_unexported(hdev) || ha_unexported(hcmd))) rc = HW_ERR_HA_NOT_EXPORTED;
+            if (!rc && !(sender.connected && sender.connected())) rc = HW_ERR_HA_NO_BRIDGE;
+        }
+    }
+    release_device_list(&snap);
+    return rc;
 }
 
 int hw_device_command_value_check_ref(const char *target, int match_mode,

@@ -31,7 +31,7 @@ typedef struct {
     char command_id[32];
     char transport[16];
     char plugin[64];
-    char value[48]; /* a Home Assistant slider or select: the step's fixed value as JSON text, or "" */
+    char value[72]; /* HA_VALUE_TEXT_MAX; a Home Assistant slider or select: the step's fixed value as JSON text, or "" */
     char pronto_hex[512];
     uint8_t ir_ports;
     uint8_t ir_repeats;

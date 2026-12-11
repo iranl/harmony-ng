@@ -24,3 +24,4 @@ else
     echo "[*] SKIP: test_ha_command under TSan (setarch not found)"
 fi
 python3 "$SCRIPT_DIR/test_ha_bridge_api.py"
+python3 "$SCRIPT_DIR/test_ha_command_api.py"

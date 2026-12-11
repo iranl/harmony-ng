@@ -139,6 +139,8 @@ void ha_command_daemon_init(void);
 /* tests: entries waiting, held keys tracked */
 int ha_cmd_pending(void);
 int ha_cmd_holds(void);
+/* log lines written for ignored ha_command_result frames: one per connection (for the tests) */
+unsigned int ha_cmd_ignored_lines(void);
 
 #ifdef __cplusplus
 }

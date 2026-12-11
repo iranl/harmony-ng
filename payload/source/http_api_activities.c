@@ -7,6 +7,7 @@
 #include "orchestrator.h"
 #include "hw_action.h"
 #include "ha_command.h"
+#include "ha_value.h"
 #include "ws_server.h"
 #include "hub_ws.h"
 #include "sleep_timer.h"
@@ -868,7 +869,7 @@ int http_api_activities_handle(int client_fd, const char *method, const char *cl
                     else if (cJSON_IsString(jhold) && jhold->valuestring) hold_ms = hw_hold_clamp_ms(atol(jhold->valuestring));
 
                     /* a Home Assistant command goes with origin api and the step's value */
-                    char vtext[48] = "";
+                    char vtext[HA_VALUE_TEXT_MAX + 8] = "";
                     const cJSON *jval = cJSON_GetObjectItemCaseSensitive(st, "value");
                     if (cJSON_IsNumber(jval)) {
                         snprintf(vtext, sizeof(vtext), "%.6g", jval->valuedouble);

@@ -16,7 +16,7 @@
 #define HA_VALUE_RANGE 1   /* "value out of range": wrong type, outside 0 to 1, not an option */
 #define HA_VALUE_MISSING 2 /* "value required": a slider or select command without one */
 
-#define HA_VALUE_TEXT_MAX 48 /* the JSON text of a value: a number, or an option (31 bytes) quoted */
+#define HA_VALUE_TEXT_MAX 72 /* the JSON text of a value: a number, or an option (31 bytes, every one escaped: 64) quoted */
 
 /* 1 when the command (an entry of a HomeAssistant device's commands) takes a value */
 static inline int ha_command_takes_value(const cJSON *cmd) {

@@ -1,6 +1,11 @@
 #define _GNU_SOURCE
 #include "orchestrator_queue.h"
 #include "config_store.h"
+#include "ha_value.h"
+
+/* a step's fixed value is copied whole from the stored step (12.4) */
+_Static_assert(sizeof(((struct activity_step *)0)->value) == HA_VALUE_TEXT_MAX, "activity_step value size");
+_Static_assert(sizeof(((orch_step_t *)0)->value) == HA_VALUE_TEXT_MAX, "orch_step_t value size");
 #include "cJSON.h"
 #include "hw_action.h"
 

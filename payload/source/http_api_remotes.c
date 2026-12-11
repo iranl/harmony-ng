@@ -42,6 +42,7 @@ static int map_value_problem(const cJSON *j) {
     if (!j) return 0;
     if (cJSON_IsObject(j)) {
         const cJSON *jd = cJSON_GetObjectItemCaseSensitive(j, "deviceId");
+        if (!jd) jd = cJSON_GetObjectItemCaseSensitive(j, "targetDevice"); /* the older name, as the remotes read it */
         const char *cmd = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(j, "command"));
         const char *cid = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(j, "commandId"));
         char dev[32] = "";

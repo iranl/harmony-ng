@@ -1142,7 +1142,7 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                                                                  cmd_tr[0] ? cmd_tr : NULL, cmd_plug[0] ? cmd_plug : NULL)) {
                 char *t = cJSON_PrintUnformatted(jval);
                 if (t && strlen(t) < sizeof(ha_value)) snprintf(ha_value, sizeof(ha_value), "%s", t);
-                else snprintf(ha_value, sizeof(ha_value), "null"); /* too long for any option: out of range */
+                else snprintf(ha_value, sizeof(ha_value), "[]"); /* too long for any option: out of range, not missing */
                 free(t);
                 bad_value = 0;
             }

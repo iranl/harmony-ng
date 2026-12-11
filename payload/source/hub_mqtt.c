@@ -891,10 +891,12 @@ static void handle_command_topic(const char *topic, const char *payload) {
         cJSON *pv = cJSON_Parse(payload);
         if (pv && cJSON_IsNumber(pv)) {
             snprintf(ha_value, sizeof(ha_value), "%.6g", pv->valuedouble);
-        } else if (strlen(payload) < HA_VALUE_TEXT_MAX - 2) {
+        } else {
             cJSON *sv = cJSON_CreateString(pv && cJSON_IsString(pv) ? pv->valuestring : payload);
             char *t = sv ? cJSON_PrintUnformatted(sv) : NULL;
-            if (t) snprintf(ha_value, sizeof(ha_value), "%s", t);
+            /* too long for any option: out of range, not missing */
+            if (t && strlen(t) < HA_VALUE_TEXT_MAX) snprintf(ha_value, sizeof(ha_value), "%s", t);
+            else snprintf(ha_value, sizeof(ha_value), "[]");
             free(t);
             cJSON_Delete(sv);
         }

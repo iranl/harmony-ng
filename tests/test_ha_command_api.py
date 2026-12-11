@@ -66,8 +66,8 @@ def login(user, password, port=PORT):
     return tok
 
 
-def make_pat(session, name, role):
-    st, r = call("POST", "/api/auth/tokens", {"name": name, "role": role}, session)
+def make_pat(session, name, role, port=PORT):
+    st, r = call("POST", "/api/auth/tokens", {"name": name, "role": role}, session, port=port)
     return r.get("token") if isinstance(r, dict) else None
 
 
@@ -281,6 +281,9 @@ def part_sends(hub, session, bridge, tv, log_path):
         st, r, _ = ir_send(body, session)
         check(st == 400 and r.get("error") == (text or "value out of range"),
               "value %r: 400 %s" % (value, text or "value out of range"), "%s %s" % (st, r))
+    # an option longer than any option can be (31 bytes): out of range, not missing
+    st, r, _ = ir_send({"deviceId": tv, "command": "Source", "value": "H" * 200}, session)
+    check(st == 400 and r.get("error") == "value out of range", "a 200-byte value: 400 value out of range", "%s %s" % (st, r))
     time.sleep(0.2)
     check(bridge.since(mark) == [], "a refused value sends nothing", str(bridge.since(mark)))
     mark = bridge.mark()
@@ -378,6 +381,24 @@ def part_limits(hub, session, bridge, tv, admin_tok, log_path):
     a = ws_acks(ws, {2001}, 2.0).get(2001)
     check(a and a[1].get("code") == 400 and a[1].get("error") == "value required", "WebSocket send_command: value required",
           str(a and a[1]))
+    ws.send_json({"action": "send_command", "msgId": 2002, "deviceId": tv, "command": "Source", "value": "\\\"" * 40})
+    a = ws_acks(ws, {2002}, 2.0).get(2002)
+    check(a and a[1].get("code") == 400 and a[1].get("error") == "value out of range",
+          "WebSocket send_command: a value too long for any option, value out of range", str(a and a[1]))
+    # a list is queued as a job: handed over, its commands go out with origin api
+    time.sleep(0.15)
+    mark = bridge.mark()
+    ws.send_json({"action": "send_command", "msgId": 2003, "deviceId": tv, "command": ["PowerOn", "Mute"], "delay_secs": 0.2})
+    a = ws_acks(ws, {2003}, 2.0).get(2003)
+    got = wait_cmds(bridge, mark, 2)
+    check(a and a[1].get("ok") is True and [f.get("commandKey") for f in got] == ["power_on", "mute"]
+          and all(f.get("origin") == "api" for f in got), "WebSocket send_command list: queued, both sent, origin api",
+          "%s %s" % (a and a[1], got))
+    ws.send_json({"action": "send_command", "msgId": 2004, "device": "Living TV", "command": ["PowerOn", "Mute"]})
+    a = ws_acks(ws, {2004}, 2.0).get(2004)
+    check(a and a[1].get("code") == 400 and a[1].get("error") == "address Home Assistant devices by id",
+          "WebSocket send_command list by the device's name: 400", str(a and a[1]))
+    time.sleep(0.5)
 
     # ---- results from another connection, or an unknown id, are ignored (one log line per connection)
     bridge.set_mode("silence")
@@ -483,6 +504,10 @@ def part_saves(hub, session, tv):
                         ([dict(good[2], value="HDMI 9")], "value out of range")):
         st, r = call("POST", "/api/activity-save", dict(base, startSequence=steps), session)
         check(st == 400 and (r or {}).get("error") == text, "activity-save: %s (400)" % text, "%s %s" % (st, r))
+    for wrong in (True, [], {}):
+        st, r = call("POST", "/api/activity-save", dict(base, startSequence=[dict(good[2], value=wrong)]), session)
+        check(st == 400 and (r or {}).get("error") == "value out of range",
+              "activity-save: a value of the wrong type (%r) is out of range, not missing" % (wrong,), "%s %s" % (st, r))
     st, r = call("POST", "/api/activity-save", dict(base, stopSequence=[dict(good[1], value=-1)], startSequence=good), session)
     check(st == 400 and (r or {}).get("error") == "value out of range", "activity-save: the stop sequence is checked too", "%s %s" % (st, r))
     st, r = call("POST", "/api/activity-save", dict(base, startSequence="Command|%s|Level|100" % tv), session)
@@ -518,6 +543,10 @@ def part_saves(hub, session, tv):
     key_map["activities"]["77"]["screen_buttons"][0]["value"] = "HDMI 2"
     st, r = call("POST", "/api/rf-mapping-save?slot=2", key_map, session)
     check(st == 200, "rf-mapping-save with fixed values", "%s %s" % (st, r))
+    st, r = call("POST", "/api/rf-mapping-save?slot=2",
+                 {"activities": {"77": {"buttons": {"Mute": {"type": "device_cmd", "targetDevice": tv, "command": "Level"}}}}}, session)
+    check(st == 400 and (r or {}).get("error") == "value required", "rf-mapping-save: a key bound with targetDevice is checked too",
+          "%s %s" % (st, r))
     st, r = call("POST", "/api/remote-mapping-save", {"activities": {"77": {"OK": {"deviceId": tv, "command": "Level"}}}}, session)
     check(st == 400 and (r or {}).get("error") == "value required", "remote-mapping-save (Bluetooth remote): value required",
           "%s %s" % (st, r))
@@ -617,6 +646,20 @@ def part_hbus(tv):
             break
     check(reply and reply.get("code") == 403 and reply.get("msg") == "Home Assistant devices need authentication",
           "holdAction to a Home Assistant device: code 403", str(reply))
+    # a command the device does not have: 403 too, not 500
+    rid = str(uuid.uuid4())
+    action = json.dumps({"command": "NoSuchCommand", "type": "IRCommand", "deviceId": tv}).replace(":", "::")
+    ws.send_json({"hubId": str(REMOTE_ID), "timeout": 5,
+                  "hbus": {"cmd": "vnd.logitech.harmony/vnd.logitech.harmony.engine?holdAction", "id": rid,
+                           "params": {"status": "press", "timestamp": 0, "verb": "render", "action": action}}})
+    reply = None
+    end = time.time() + 3
+    while time.time() < end:
+        m = ws.recv_json(0.5)
+        if isinstance(m, dict) and m.get("id") == rid:
+            reply = m
+            break
+    check(reply and reply.get("code") == 403, "holdAction of an unknown command of a Home Assistant device: code 403", str(reply))
     ws.close()
 
 
@@ -687,6 +730,14 @@ def main():
                 st, r, _ = ir_send({"deviceId": tv, "command": "PowerOn"}, host=host)
                 check(st == 403 and r.get("error") == "Home Assistant devices need authentication",
                       "authentication off: 403 (from %s)" % host, "%s %s" % (st, r))
+            ws = WsClient(HOST, PORT, "/ws", timeout=5.0)
+            for mid, extra in ((3001, {"command": ["PowerOn", "Mute"]}), (3002, {"command": "Mute", "num_repeats": 2}),
+                               (3003, {"command": "Mute", "hold_secs": 0.5})):
+                ws.send_json(dict({"action": "send_command", "msgId": mid, "deviceId": tv}, **extra))
+                a = ws_acks(ws, {mid}, 2.0).get(mid)
+                check(a and a[1].get("code") == 403 and a[1].get("error") == "Home Assistant devices need authentication",
+                      "authentication off: a queued send_command (%s) is refused with 403, not queued" % sorted(extra), str(a and a[1]))
+            ws.close()
             bridge.close()
     finally:
         broker.close()
@@ -720,6 +771,25 @@ def main():
             st, r = call("POST", "/api/ir-send", {"deviceId": tv, "command": "PowerOn"}, session, port=PORT2)
             check(st == 503 and (r or {}).get("error") == "Home Assistant not connected",
                   "REST on the same Hub, no bridge: 503 (only MQTT needs the login)", "%s %s" % (st, r))
+            # a second tap within 90 ms after a 503 is not taken for a duplicate (a silent 200)
+            time.sleep(0.2)
+            codes = []
+            for _ in range(2):
+                st, r = call("POST", "/api/ir-send", {"deviceId": tv, "command": "Mute"}, session, port=PORT2)
+                codes.append(st)
+            check(codes == [503, 503], "two quick taps without a bridge: 503 both", str(codes))
+            c.publish(BASE + "/cmd", json.dumps({"id": "m2", "action": "send_command", "deviceId": tv,
+                                                 "command": ["PowerOn", "Mute"]}), qos=1)
+            resp = c.wait_for(BASE + "/cmd/response", 4.0, where=lambda p: json.loads(p).get("id") == "m2")
+            r = json.loads(resp[1]) if resp else {}
+            check(r.get("ok") is False and r.get("code") == 403, "MQTT send_command list without a broker login: 403, not queued", str(r))
+            tok = make_pat(session, "ws2", "admin", port=PORT2)
+            ws = WsClient(HOST, PORT2, "/ws?token=%s" % tok, timeout=5.0)
+            ws.send_json({"action": "send_command", "msgId": 4001, "deviceId": tv, "command": ["PowerOn", "Mute"]})
+            a = ws_acks(ws, {4001}, 2.0).get(4001)
+            check(a and a[1].get("code") == 503 and a[1].get("error") == "Home Assistant not connected",
+                  "WebSocket send_command list without a bridge: 503, not queued", str(a and a[1]))
+            ws.close()
             c.close()
     finally:
         broker.close()

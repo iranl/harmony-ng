@@ -259,6 +259,13 @@ void hw_set_ha_sender(const hw_ha_sender_t *sender);
 int hw_send_result_http(int rc, const hw_send_ctx_t *ctx, const char **text);
 /* 1 when the device's command (looked up as the send does) is a Home Assistant command: of a
  * HomeAssistant device, or a Combined device's "ha" command */
+/* What a send of the device's command would be refused with before it reaches the bridge
+ * (12.1, 12.3, 12.4), for the senders that queue it (send_command lists, repeats, holds):
+ * HW_ERR_HA_BY_NAME, HW_ERR_HA_AUTH / HW_ERR_HA_MQTT for origin (HA_ORIGIN_*),
+ * HW_ERR_HA_NOT_EXPORTED or HW_ERR_HA_NO_BRIDGE; 0 for any other command */
+int hw_device_command_ha_refusal_ref(const char *target, int match_mode,
+                                     const char *command_id, const char *command,
+                                     const char *transport, const char *plugin_id, int origin);
 int hw_device_command_is_ha_ref(const char *target, int match_mode,
                                 const char *command_id, const char *command,
                                 const char *transport, const char *plugin_id);

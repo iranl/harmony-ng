@@ -2812,7 +2812,8 @@ Saves button assignments for the specified slot. The body must be one JSON objec
 - **Fixed values**: a binding that names a Home Assistant `slider` or `select` command (12.4)
   carries the value it sends next to the command, `"value"`: a number from 0 to 1, or one of the
   command's `options`. `{"action": "device_cmd", "deviceId": "23", "command": "Input", "value":
-  "HDMI 2"}`. Every object of the body with a `deviceId` and a `command` (or `commandId`) counts:
+  "HDMI 2"}`. Every object of the body with a `deviceId` (or the older `targetDevice`) and a
+  `command` (or `commandId`) counts:
   key bindings, `screen_buttons`, `favorites`, per-device screen buttons, a `layer_toggle`'s `on`
   and `off`, layers. A save with such a binding without a value answers `400` "value required",
   with a value of the wrong type, outside 0 to 1 or not among the options `400` "value out of
@@ -3454,11 +3455,14 @@ Multiple commands or repeats can be queued as an array:
 - `live` (optional): `true` sends such a single command as a person's press, as `live` of
   `POST /api/ir-send` (5.1). A list, repeats, holds and a command queued behind a job are never
   live.
-- A Home Assistant command (12.4) goes out at once, behind no job. Sent alone as a tap (not
-  `live`), its ack comes once the result is in, at most 2 s later and delivered by the main loop:
-  `ok: true`, code `502` with the integration's `error`, `504` "Home Assistant did not answer",
-  or `503` "Home Assistant not connected" without a bridge. Any other send of one is answered at
-  once (`503` without a bridge). `value` (one command only) is a number from 0 to 1 for a
+- A single Home Assistant command (12.4), with no repeat or hold, goes out at once, behind no
+  job. Sent as a tap (not `live`), its ack comes once the result is in, at most 2 s later and
+  delivered by the main loop: `ok: true`, code `502` with the integration's `error`, `504` "Home
+  Assistant did not answer", or `503` "Home Assistant not connected" without a bridge. Any other
+  send of one is answered at once (`503` without a bridge). A list, repeats or a hold with a Home
+  Assistant command is queued as a job like any other, after the same checks: `403` (12.1),
+  `409` "not exported by Home Assistant", `503` without a bridge and `400` for a device name are
+  answered at once and nothing is queued; the job's commands are then handed over one by one. `value` (one command only) is a number from 0 to 1 for a
   `slider` or one of the `options` for a `select`: `400` "value out of range" otherwise, `400`
   "value required" without one, also for such a command in a list. Its `origin` is `api` here,
   `mqtt` on `<base>/cmd` (8.1).
@@ -4671,7 +4675,8 @@ on the main loop blocks at all:
   tick while one is pending is skipped. So a held key has at most one command in flight, a slow
   device steps as fast as it answers, and nothing is queued that could keep stepping after the
   release. `release` sends nothing. The 90 ms duplicate filter of `hw_action.c` applies as to
-  any other command.
+  any other command; a press that is answered `503` (no bridge, or every REST waiter busy) does
+  not count, so a second press within 90 ms gets its own answer.
 - **Remote keys and screen buttons** are sent and the remote moves on. A failure is logged by
   `hub_daemon` (one line: device, command, origin, the integration's error) and, until the
   command event of design section 9 exists (roadmap 3.7), shows nowhere else.

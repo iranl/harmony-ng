@@ -82,7 +82,7 @@ static void fake_sleep(int ms) {
         char id[32];
         sent_id(sent_count() - 1, id, sizeof(id));
         cJSON *r = cJSON_CreateObject();
-        cJSON_AddStringToObject(r, "type", "ha_command_result");
+        cJSON_AddStringToObject(r, "action", "ha_command_result");
         cJSON_AddStringToObject(r, "requestId", id);
         cJSON_AddBoolToObject(r, "ok", s_answer_ok);
         if (!s_answer_ok) cJSON_AddStringToObject(r, "error", "Entity unavailable");
@@ -141,7 +141,7 @@ static ha_cmd_t cmd_of(const char *command_key, int action, int step) {
 
 static int result(const char *id, int ok, const char *error, int fd, unsigned gen) {
     cJSON *r = cJSON_CreateObject();
-    cJSON_AddStringToObject(r, "type", "ha_command_result");
+    cJSON_AddStringToObject(r, "action", "ha_command_result");
     if (id) cJSON_AddStringToObject(r, "requestId", id);
     cJSON_AddBoolToObject(r, "ok", ok);
     if (error) cJSON_AddStringToObject(r, "error", error);
@@ -277,7 +277,19 @@ static void test_results(void) {
     CHECK(ha_waiter_check(&w) == 0 && ha_cmd_pending() == 1);
     CHECK(result(id, 1, NULL, 7, 3) == 1);
     CHECK(ha_waiter_check(&w) == 200);
-    printf("  PASS results: 200, 502 with error, ignored when not from the bridge or unknown\n");
+
+    /* one log line per connection, also when two connections send in turn: (7,3) logged its
+     * ignored second result above, then (8,3), (7,4), (-1,0) once each */
+    unsigned int lines = ha_cmd_ignored_lines();
+    CHECK(lines == 4);
+    for (int i = 0; i < 3; i++) {
+        CHECK(result("zzzzzzzzzzzz", 1, NULL, 8, 3) == 0);
+        CHECK(result("zzzzzzzzzzzz", 1, NULL, 7, 3) == 0);
+    }
+    CHECK(ha_cmd_ignored_lines() == lines);
+    CHECK(result("zzzzzzzzzzzz", 1, NULL, 9, 1) == 0);
+    CHECK(ha_cmd_ignored_lines() == lines + 1);
+    printf("  PASS results: 200, 502 with error, ignored when not from the bridge or unknown, logged once per connection\n");
 }
 
 static void test_timeout(void) {

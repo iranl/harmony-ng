@@ -35,9 +35,23 @@ static entry_t g_tab[HA_CMD_TABLE];
 static hold_t g_holds[HA_HOLDS_MAX];
 static uint64_t g_serial;
 static int g_rest_waiting;
-/* the connection whose ignored results were logged last: one line per connection (12.4) */
-static int g_ign_fd = -1;
-static unsigned int g_ign_gen;
+/* the connections whose ignored results were logged: one line per connection (12.4), also when
+ * the results of two connections arrive in turn. A connection is (fd, generation); the oldest of
+ * HA_IGN_LOGGED_MAX is forgotten past that. */
+#define HA_IGN_LOGGED_MAX 16
+static struct { int fd; unsigned int gen; } g_ign[HA_IGN_LOGGED_MAX];
+static int g_ign_count, g_ign_next;
+static unsigned int g_ign_lines;
+
+static int ign_seen_locked(int fd, unsigned int gen) {
+    for (int i = 0; i < g_ign_count; i++)
+        if (g_ign[i].fd == fd && g_ign[i].gen == gen) return 1;
+    g_ign[g_ign_next].fd = fd;
+    g_ign[g_ign_next].gen = gen;
+    g_ign_next = (g_ign_next + 1) % HA_IGN_LOGGED_MAX;
+    if (g_ign_count < HA_IGN_LOGGED_MAX) g_ign_count++;
+    return 0;
+}
 
 static const char *const g_origin_names[HA_ORIGIN_COUNT] = {
     "api", "remote", "bt_remote", "activity", "repair", "mqtt",
@@ -110,8 +124,9 @@ void ha_cmd_reset(void) {
     g_fd = -1;
     g_gen = 0;
     g_rest_waiting = 0;
-    g_ign_fd = -1;
-    g_ign_gen = 0;
+    g_ign_count = 0;
+    g_ign_next = 0;
+    g_ign_lines = 0;
     pthread_mutex_unlock(&g_lock);
 }
 
@@ -297,10 +312,11 @@ int ha_cmd_send(const ha_cmd_t *c, ha_waiter_t *w) {
     if (c->origin == HA_ORIGIN_REMOTE && c->slot > 0) cJSON_AddNumberToObject(o, "slot", c->slot);
     char *text = cJSON_PrintUnformatted(o);
     cJSON_Delete(o);
+    int (*send_fn)(int, unsigned int, const char *) = g_h.send; /* read under the lock */
     pthread_mutex_unlock(&g_lock);
 
     /* outside the lock: the WebSocket server has its own */
-    int sent = text && g_h.send && g_h.send(fd, gen, text) == 0;
+    int sent = text && send_fn && send_fn(fd, gen, text) == 0;
     free(text);
     if (!sent) {
         pthread_mutex_lock(&g_lock);
@@ -323,9 +339,8 @@ int ha_cmd_result(const cJSON *msg, int fd, unsigned int gen) {
     if (fd < 0 || fd != g_fd || gen != g_gen) why = "not from the bridge's connection";
     else if (!id || !(e = find_id_locked(id))) why = "unknown requestId, or its 2 s are over";
     if (why) {
-        if (fd != g_ign_fd || gen != g_ign_gen) {
-            g_ign_fd = fd;
-            g_ign_gen = gen;
+        if (!ign_seen_locked(fd, gen)) {
+            g_ign_lines++;
             printf("[!] HA command: ha_command_result for %s ignored: %s (once per connection)\n", id ? id : "(none)", why);
         }
         pthread_mutex_unlock(&g_lock);
@@ -381,7 +396,10 @@ void ha_waiter_drop(ha_waiter_t *w) {
 int ha_cmd_wait(ha_waiter_t *w) {
     int code;
     while ((code = ha_waiter_check(w)) == 0) {
-        if (g_h.sleep_ms) g_h.sleep_ms(10);
+        pthread_mutex_lock(&g_lock);
+        void (*sleep_fn)(int) = g_h.sleep_ms;
+        pthread_mutex_unlock(&g_lock);
+        if (sleep_fn) sleep_fn(10);
         else usleep(10000);
     }
     return code;
@@ -413,6 +431,13 @@ int ha_cmd_holds(void) {
     pthread_mutex_lock(&g_lock);
     int n = 0;
     for (int i = 0; i < HA_HOLDS_MAX; i++) n += g_holds[i].used;
+    pthread_mutex_unlock(&g_lock);
+    return n;
+}
+
+unsigned int ha_cmd_ignored_lines(void) {
+    pthread_mutex_lock(&g_lock);
+    unsigned int n = g_ign_lines;
     pthread_mutex_unlock(&g_lock);
     return n;
 }
