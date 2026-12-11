@@ -925,12 +925,12 @@ static int check_power_sequences(const char *who, const char *own_id, const cJSO
             if (!cJSON_IsObject(st)) FAIL("%s%s: each step must be an object", who, seqs[s]);
             const cJSON *sd = cJSON_GetObjectItemCaseSensitive(st, "deviceId");
             const char *cn = str_of(st, "command");
+            if (!cn || !cn[0]) continue; /* a delay (parse_steps ignores a power step's deviceId) */
             char sid[32];
             id_of_value(sd, sid, sizeof(sid));
-            /* sanitize_activity_steps() and the web UI write "0" for delays and for steps without
-             * a deviceId; parse_steps() treats missing, empty and "0" as the device itself */
+            /* sanitize_activity_steps() and the web UI write "0" for steps without a deviceId;
+             * parse_steps() treats missing, empty and "0" as the device itself */
             int self_id = !sid[0] || strcmp(sid, "0") == 0;
-            if (self_id && (!cn || !cn[0])) continue; /* a delay */
             if (!self_id && strcmp(sid, own_id) != 0)
                 FAIL("%s%s: a Home Assistant device's sequence names its own commands only", who, seqs[s]);
             int found = 0;

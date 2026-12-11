@@ -341,6 +341,7 @@ static void test_device_save_rules(void) {
      * and case-insensitive command matching; a command referenced via "0" is kept when unexported */
     p = J("{\"deviceId\":\"8\","
           "\"powerOnSequence\":[{\"type\":\"Delay\",\"command\":\"\",\"deviceId\":\"0\",\"delay\":500},"
+          "{\"type\":\"Delay\",\"deviceId\":\"8\",\"delay\":300},"
           "{\"type\":\"Command\",\"deviceId\":\"0\",\"command\":\"poweron\"}],"
           "\"powerOffSequence\":[]}");
     CHECK(ha_device_save_apply(d8, p, err, sizeof(err)) == 0);
@@ -869,6 +870,7 @@ static void test_import_take(void) {
             "\"group\":\"media_player\",\"stateSource\":\"ha\","
             "\"ha\":{\"key\":\"tv\",\"exported\":true,\"junk\":1},"
             "\"powerOnSequence\":[{\"type\":\"Delay\",\"command\":\"\",\"deviceId\":\"0\",\"delay\":300},"
+            "{\"type\":\"Delay\",\"deviceId\":\"21\",\"delay\":200},"
             "{\"type\":\"Command\",\"deviceId\":\"21\",\"command\":\"Power\"}],"
             "\"powerOffSequence\":[{\"type\":\"Command\",\"deviceId\":\"0\",\"command\":\"power\"}],"
             "\"commands\":[{\"name\":\"Input\",\"label\":\"Source\",\"transport\":\"ha\",\"kind\":\"select\","

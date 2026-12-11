@@ -449,46 +449,78 @@ def loader_repairs_nameless_ha():
         b.close()
 
 
+def device_state_ids(session, wait_for=None, expect_present=True, timeout=2.0):
+    """GET /api/device-state device ids, polling briefly when waiting for device_state_tick."""
+    deadline = time.time() + (timeout if wait_for is not None else 0.0)
+    ids = set()
+    while True:
+        st, r = call("GET", "/api/device-state", tok=session)
+        ids = {d.get("device") for d in ((r or {}).get("devices") or [])} if st == 200 and isinstance(r, dict) else set()
+        if wait_for is None or ((wait_for in ids) == expect_present) or time.time() >= deadline:
+            return ids
+        time.sleep(0.1)
+
+
 def power_seq_roundtrip_and_rf_copy():
-    """Seventh review of #423:
+    """Seventh & eighth review of #423:
     1) A Hub's own backup of an HA device whose powerOnSequence has a delay and a step without
        deviceId (both stored with deviceId "0") saves, re-saves, and restores on a fresh Hub.
     2) A command referenced by that stored "deviceId": "0" power sequence stays with exported false
        when a catalog stops listing it.
-    3) /api/rf-mapping-copy early refusals (400) and success (200) leave the config store lock free."""
-    print("[-] Home Assistant bridge: power sequence deviceId \"0\" round trip, keep rule, rf-mapping-copy lock")
+    3) Catalog state: true/false feeds GET /api/device-state (config_store g_devices_listener).
+    4) /api/rf-mapping-copy early refusals (400), write failures (500), and success (200) leave
+       the config store write lock free, and overwriting the last reference to an unexported HA
+       device prunes it."""
+    print("[-] Home Assistant bridge: power sequence deviceId \"0\" round trip, keep rule, device-state feed, rf-mapping-copy")
     exported_devs = None
+    lamp_copy = entry("lamp_copy_prune", "Copy Lamp", [cmd("on", "On")])
     with HubHarness(port=PORT, host=HOST, extra_config_files={"users.json": USERS}) as hub:
         session = login("admin", "secret123")
         admin_tok = make_pat(session, "ha-bridge", "admin")
         b = Bridge(admin_tok)
-        r = b.catalog(catalog([LIGHTS]))
-        lid = next((d["deviceId"] for d in (r.get("devices") or []) if d.get("key") == LIGHTS["key"]), None) if isinstance(r, dict) else None
-        check(isinstance(r, dict) and r.get("ok") is True and lid, "roundtrip: catalog applied", str(r)[:200])
-        # save a powerOnSequence with a delay (Web UI form: deviceId "0") and an own command without deviceId
+        r = b.catalog(catalog([LIGHTS, lamp_copy]))
+        devs_ack = {d["key"]: d["deviceId"] for d in (r.get("devices") or [])} if isinstance(r, dict) else {}
+        lid = devs_ack.get(LIGHTS["key"])
+        cid = devs_ack.get(lamp_copy["key"])
+        check(isinstance(r, dict) and r.get("ok") is True and lid and cid, "roundtrip: catalog applied", str(r)[:200])
+        # eighth review (Y07/Y07a): catalog with state: true puts lid in GET /api/device-state
+        ds_ids = device_state_ids(session, wait_for=lid, expect_present=True)
+        check(lid in ds_ids, "device-state feed: catalog with state: true lists HA device", str(ds_ids))
+        # save a powerOnSequence with a delay (Web UI form: deviceId "0"), an own-id delay, and an own command without deviceId
         seq = [{"type": "Delay", "command": "", "deviceId": "0", "delay": 500},
+               {"type": "Delay", "deviceId": lid, "delay": 200},
                {"type": "Command", "command": "PowerOn"}]
         st, r = call("POST", "/api/device-save", {"deviceId": lid, "powerOnSequence": seq}, session)
-        check(st == 200, "roundtrip: device-save with delay (deviceId \"0\") and own command accepted", "%s %s" % (st, r))
+        check(st == 200, "roundtrip: device-save with delay (deviceId \"0\" / own) and own command accepted", "%s %s" % (st, r))
         stored_dev = next((d for d in devices_file(hub) if d.get("id") == lid), {})
         stored_seq = stored_dev.get("powerOnSequence") or []
-        check(len(stored_seq) == 2 and stored_seq[0].get("deviceId") == "0" and stored_seq[1].get("deviceId") == "0",
-              "roundtrip: sanitizer stored both steps with deviceId \"0\"", str(stored_seq))
+        check(len(stored_seq) == 3 and all(s.get("deviceId") == "0" for s in stored_seq),
+              "roundtrip: sanitizer stored all three steps with deviceId \"0\"", str(stored_seq))
         # re-sending the exact stored sequence to device-save must also succeed
         st, r = call("POST", "/api/device-save", {"deviceId": lid, "powerOnSequence": stored_seq}, session)
         check(st == 200, "roundtrip: re-saving the stored deviceId \"0\" sequence succeeds", "%s %s" % (st, r))
-        exported_devs = devices_file(hub)
-        # catalog that stops listing PowerOn: must keep PowerOn (exported: false) via "deviceId": "0"
+        exported_devs = [d for d in devices_file(hub) if d.get("id") != cid]
+        # bind lamp_copy ONLY in slot 2's map; keep slot 1's map empty
+        st, r = call("POST", "/api/rf-mapping-save?slot=1", {"activities": {}, "devices": {}}, session)
+        check(st == 200, "slot 1 map cleared", "%s %s" % (st, r))
+        st, r = call("POST", "/api/rf-mapping-save?slot=2",
+                     {"activities": {"10": {"Power": {"deviceId": cid, "command": "On"}}}, "devices": {}}, session)
+        check(st == 200, "slot 2 map binds lamp_copy", "%s %s" % (st, r))
+        # catalog that stops listing PowerOn and lamp_copy, and turns state off on LIGHTS
         time.sleep(5.2)
         lights_no_on = entry(LIGHTS["key"], LIGHTS["name"],
                              [c for c in LIGHTS["commands"] if c["key"] != "on"],
-                             area=LIGHTS["area"], state=LIGHTS["state"])
+                             area=LIGHTS["area"], state=False)
         r = b.catalog(catalog([lights_no_on]))
         kept = next((c for d in ha_devices(hub) if d.get("id") == lid
                      for c in d.get("commands", []) if (c.get("ha") or {}).get("key") == "on"), None)
         check(isinstance(r, dict) and r.get("ok") is True and kept is not None
               and (kept.get("ha") or {}).get("exported") is False,
               "keep rule: command named by powerOnSequence with deviceId \"0\" stays unexported", str(kept))
+        ds_ids = device_state_ids(session, wait_for=lid, expect_present=False)
+        check(lid not in ds_ids, "device-state feed: catalog with state: false removes HA device", str(ds_ids))
+        check(cid in [d["id"] for d in ha_devices(hub)],
+              "unexported lamp_copy stays while slot 2 map names it", str([d["id"] for d in ha_devices(hub)]))
         # rf-mapping-copy early refusals (after #421 merge) must not hold the config store write lock
         for label, body in (
             ("nothing selected", {"from": 1, "to": 2, "copyMappings": False, "copySettings": False}),
@@ -499,9 +531,32 @@ def power_seq_roundtrip_and_rf_copy():
             check(st == 400, "rf-mapping-copy refused early (%s): 400" % label, "%s %s" % (st, r))
         st, r = call("POST", "/api/device-save", {"name": "AfterCopyRefusal", "type": "IR"}, session)
         check(st == 200, "device-save succeeds right after early rf-mapping-copy refusals", "%s %s" % (st, r))
+        # eighth review (Y04, Y05): write failures in rf-mapping-copy (target file is a directory) release the lock
+        bad_map = os.path.join(hub.data_dir, "remote_slot4_map.json")
+        os.makedirs(bad_map, exist_ok=True)
+        st, r = call("POST", "/api/rf-mapping-copy",
+                     {"from": 1, "to": 4, "copyMappings": True, "copySettings": False, "targetHasScreen": True}, session)
+        os.rmdir(bad_map)
+        check(st == 500, "rf-mapping-copy map write failure returns 500", "%s %s" % (st, r))
+        st, r = call("POST", "/api/device-save", {"name": "AfterCopyMapFail", "type": "IR"}, session)
+        check(st == 200, "device-save succeeds right after rf-mapping-copy map write failure", "%s %s" % (st, r))
+        with open(os.path.join(hub.data_dir, "remote_slot1_config.json"), "w") as f:
+            json.dump({"slot": 1, "brightness": 80}, f)
+        bad_cfg = os.path.join(hub.data_dir, "remote_slot4_config.json")
+        os.makedirs(bad_cfg, exist_ok=True)
+        st, r = call("POST", "/api/rf-mapping-copy",
+                     {"from": 1, "to": 4, "copyMappings": False, "copySettings": True, "targetHasScreen": True}, session)
+        os.rmdir(bad_cfg)
+        check(st == 500, "rf-mapping-copy settings write failure returns 500", "%s %s" % (st, r))
+        st, r = call("POST", "/api/device-save", {"name": "AfterCopyCfgFail", "type": "IR"}, session)
+        check(st == 200, "device-save succeeds right after rf-mapping-copy settings write failure", "%s %s" % (st, r))
+        # eighth review (Y06): copying empty slot 1 over slot 2 drops lamp_copy's last reference and prunes it
         st, r = call("POST", "/api/rf-mapping-copy",
                      {"from": 1, "to": 2, "copyMappings": True, "copySettings": False, "targetHasScreen": True}, session)
         check(st == 200 and (r or {}).get("ok") is True, "rf-mapping-copy mappings succeeds", "%s %s" % (st, r))
+        check(cid not in [d["id"] for d in ha_devices(hub)],
+              "rf-mapping-copy prunes unexported HA device whose last reference was overwritten",
+              str([d["id"] for d in ha_devices(hub)]))
         st, r = call("POST", "/api/device-save", {"name": "AfterCopyOk", "type": "IR"}, session)
         check(st == 200, "device-save succeeds right after rf-mapping-copy", "%s %s" % (st, r))
         b.close()
@@ -511,9 +566,41 @@ def power_seq_roundtrip_and_rf_copy():
         session = login("admin", "secret123")
         st, r = call("POST", "/import", {"target": "devices", "payload": {"devices": exported_devs}}, session)
         taken = ha_devices(hub)
-        check(st == 200 and len(taken) == 1 and len(taken[0].get("powerOnSequence") or []) == 2,
+        check(st == 200 and len(taken) == 1 and len(taken[0].get("powerOnSequence") or []) == 3,
               "roundtrip: Hub backup with deviceId \"0\" powerOnSequence imports on a fresh Hub",
               "%s %s %s" % (st, r, str(taken)[:240]))
+
+
+def device_state_ha_budget():
+    """Eighth review of #423 (finding 1): 64 places in the 96-entry device state table are reserved
+    for Home Assistant devices; plain devices take at most 32, so 32 plain + 64 HA with state: true
+    all appear in GET /api/device-state."""
+    print("[-] Home Assistant bridge: device state table budget (32 plain + 64 HA = 96)")
+    with HubHarness(port=PORT, host=HOST, extra_config_files={"users.json": USERS}) as hub:
+        session = login("admin", "secret123")
+        admin_tok = make_pat(session, "ha-bridge", "admin")
+        ok_plain = 0
+        for i in range(1, 33):
+            st, r = call("POST", "/api/device-save",
+                         {"name": "PlainState%d" % i, "type": "IR", "stateSource": "ha"}, session)
+            if st == 200:
+                ok_plain += 1
+        check(ok_plain == 32, "32 plain devices with stateSource saved", str(ok_plain))
+        st, r = call("POST", "/api/device-save",
+                     {"name": "PlainState33", "type": "IR", "stateSource": "ha"}, session)
+        check(st == 400 and (r or {}).get("error") == "at most 32 devices can have a state source",
+              "33rd plain device with stateSource refused (400)", "%s %s" % (st, r))
+        b = Bridge(admin_tok)
+        entries = [entry("ha_s_%d" % i, "HA State %d" % i, [cmd("on", "On")], state=True) for i in range(1, 65)]
+        r = b.catalog(catalog(entries))
+        ack_ids = [d["deviceId"] for d in (r.get("devices") or [])] if isinstance(r, dict) else []
+        check(isinstance(r, dict) and r.get("ok") is True and len(ack_ids) == 64,
+              "catalog of 64 HA devices with state: true accepted", str(r)[:200])
+        ds_ids = device_state_ids(session, wait_for=ack_ids[-1] if ack_ids else None, expect_present=True)
+        check(len(ds_ids) == 96 and all(i in ds_ids for i in ack_ids),
+              "GET /api/device-state lists all 32 plain + all 64 HA devices (96)",
+              "count=%d missing=%s" % (len(ds_ids), [i for i in ack_ids if i not in ds_ids][:5]))
+        b.close()
 
 
 def main():
@@ -937,6 +1024,7 @@ def main():
     import_odd_ids()
     loader_repairs_nameless_ha()
     power_seq_roundtrip_and_rf_copy()
+    device_state_ha_budget()
 
     if failed:
         print("[-] Home Assistant bridge: %d check(s) failed" % failed)

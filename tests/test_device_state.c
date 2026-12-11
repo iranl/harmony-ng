@@ -581,13 +581,12 @@ static void test_save_checks(void) {
     CHECK(device_state_check_save(cJSON_GetArrayItem(devs, 32), devs, err, sizeof(err)) == 0,
           "31 probes, a later device with one of their ids, a new one: the loader runs 32, the save is fine (%s)", err);
     cJSON_Delete(devs);
-    /* the table holds DS_MAX (MAX_IR_DEVICES) devices of any source: DS_MAX - 12 bt_link and 12
-     * probe, then one more (review) */
-    int bt_n = DS_MAX - 12;
-    char want_src[96];
-    snprintf(want_src, sizeof(want_src), "at most %d devices can have a state source", DS_MAX);
+    /* eighth review of #423: 96 total entries (32 plain + 64 reserved for Home Assistant devices) */
+    _Static_assert(DS_MAX == 96 && DS_PLAIN_MAX == 32 && DEVICE_STATE_MAX_PROBES == 32,
+                   "device state table: 96 total (32 plain + 64 HA), 32 probes");
+    /* plain devices take at most 32 sources: 20 bt_link and 12 probe, then a 33rd (review) */
     len = (size_t)snprintf(big, sizeof(big), "[");
-    for (int i = 1; i <= bt_n; i++)
+    for (int i = 1; i <= 20; i++)
         len += (size_t)snprintf(big + len, sizeof(big) - len, "{\"id\": \"b%d\", \"type\": \"BT\", "
                                 "\"bdaddr\": \"00:1A:2B:3C:4D:%02X\", \"stateSource\": \"bt_link\"},", i, i);
     for (int i = 1; i <= 13; i++)
@@ -595,18 +594,60 @@ static void test_save_checks(void) {
                                 "\"stateProbe\": {\"host\": \"192.0.2.%d\", \"port\": 80}}", i > 1 ? "," : "", i, i);
     snprintf(big + len, sizeof(big) - len, "]");
     devs = cJSON_Parse(big);
-    CHECK(device_state_check_save(cJSON_GetArrayItem(devs, DS_MAX), devs, err, sizeof(err)) == -1 &&
-          strcmp(err, want_src) == 0, "a %dth device with a source is refused (%s)", DS_MAX + 1, err);
-    CHECK(device_state_check_save(cJSON_GetArrayItem(devs, DS_MAX - 1), devs, err, sizeof(err)) == -1,
-          "whichever of the %d is saved", DS_MAX + 1);
+    CHECK(device_state_check_save(cJSON_GetArrayItem(devs, 32), devs, err, sizeof(err)) == -1 &&
+          strcmp(err, "at most 32 devices can have a state source") == 0, "a 33rd plain device with a source is refused (%s)", err);
+    CHECK(device_state_check_save(cJSON_GetArrayItem(devs, 31), devs, err, sizeof(err)) == -1,
+          "whichever of the 33 is saved");
     cJSON_ReplaceItemInArray(devs, 0, cJSON_Parse("{\"id\": \"b1\", \"type\": \"BT\", \"stateSource\": \"bt_link\"}"));
-    CHECK(device_state_check_save(cJSON_GetArrayItem(devs, DS_MAX), devs, err, sizeof(err)) == 0,
-          "one of them the loader runs as assumed (no bdaddr): %d left, fine (%s)", DS_MAX, err);
+    CHECK(device_state_check_save(cJSON_GetArrayItem(devs, 32), devs, err, sizeof(err)) == 0,
+          "one of them the loader runs as assumed (no bdaddr): 32 left, fine (%s)", err);
     cJSON_ReplaceItemInArray(devs, 0, cJSON_Parse("{\"id\": \"b1\", \"type\": \"BT\", \"bdaddr\": \"00:1A:2B:3C:4D:01\", \"stateSource\": \"bt_link\"}"));
     cJSON_AddItemToArray(devs, cJSON_Parse("{\"id\": \"x\", \"type\": \"IR\"}"));
-    CHECK(device_state_check_save(cJSON_GetArrayItem(devs, DS_MAX + 1), devs, err, sizeof(err)) == 0,
+    CHECK(device_state_check_save(cJSON_GetArrayItem(devs, 33), devs, err, sizeof(err)) == 0,
           "a device without a source is never refused for the limit");
     cJSON_Delete(devs);
+    /* 64 HA devices with stateSource "ha" have their own reserved places next to 32 plain devices */
+    {
+        cJSON *root = cJSON_CreateObject();
+        cJSON *arr = cJSON_AddArrayToObject(root, "devices");
+        for (int i = 1; i <= 32; i++) {
+            char one[128];
+            snprintf(one, sizeof(one), "{\"id\": \"b%d\", \"type\": \"BT\", \"bdaddr\": \"00:1A:2B:3C:4D:%02X\", \"stateSource\": \"bt_link\"}", i, i);
+            cJSON_AddItemToArray(arr, cJSON_Parse(one));
+        }
+        for (int i = 1; i <= 64; i++) {
+            char one[128];
+            snprintf(one, sizeof(one), "{\"id\": \"h%d\", \"type\": \"HomeAssistant\", \"stateSource\": \"ha\", \"ha\": {\"key\": \"k%d\"}}", i, i);
+            cJSON_AddItemToArray(arr, cJSON_Parse(one));
+        }
+        CHECK(device_state_check_save(cJSON_GetArrayItem(arr, 31), arr, err, sizeof(err)) == 0,
+              "32nd plain device with a source fits next to 64 HA devices (%s)", err);
+        ds_reload_locked(root, 10000);
+        CHECK(g_n == 96 && ent("b32") && ent("h64"),
+              "loader keeps all 32 plain and all 64 HA state sources (%d)", g_n);
+        cJSON_AddItemToArray(arr, cJSON_Parse("{\"id\": \"b33\", \"type\": \"BT\", \"bdaddr\": \"00:1A:2B:3C:4D:99\", \"stateSource\": \"bt_link\"}"));
+        CHECK(device_state_check_save(cJSON_GetArrayItem(arr, 96), arr, err, sizeof(err)) == -1 &&
+              strcmp(err, "at most 32 devices can have a state source") == 0,
+              "33rd plain device refused even with reserved HA budget (%s)", err);
+        cJSON_Delete(root);
+        /* 40 imported plain devices with stateSource + 60 HA devices: plain 33..40 fall back, all 60 HA fit */
+        root = cJSON_CreateObject();
+        arr = cJSON_AddArrayToObject(root, "devices");
+        for (int i = 1; i <= 40; i++) {
+            char one[96];
+            snprintf(one, sizeof(one), "{\"id\": \"p%d\", \"type\": \"IR\", \"stateSource\": \"ha\"}", i);
+            cJSON_AddItemToArray(arr, cJSON_Parse(one));
+        }
+        for (int i = 1; i <= 60; i++) {
+            char one[128];
+            snprintf(one, sizeof(one), "{\"id\": \"h%d\", \"type\": \"HomeAssistant\", \"stateSource\": \"ha\", \"ha\": {\"key\": \"k%d\"}}", i, i);
+            cJSON_AddItemToArray(arr, cJSON_Parse(one));
+        }
+        ds_reload_locked(root, 11000);
+        CHECK(g_n == 92 && ent("p32") && !ent("p33") && ent("h1") && ent("h60"),
+              "40 plain + 60 HA: plain past 32 fall back, all 60 HA stay in table (%d)", g_n);
+        cJSON_Delete(root);
+    }
     devs = cJSON_Parse("[{\"id\": \"1\", \"type\": \"TCP\", \"netHost\": \"192.0.2.9\", \"netPort\": 23, \"stateSource\": \"probe\"}]");
     CHECK(device_state_check_save(cJSON_GetArrayItem(devs, 0), devs, err, sizeof(err)) == 0, "a TCP device probes its own address");
     cJSON_Delete(devs);
