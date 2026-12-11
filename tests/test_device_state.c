@@ -702,10 +702,17 @@ static void test_save_checks(void) {
 
 static char s_ans[8192];
 static int s_bridge_sender = -100;
-static int s_bridge_ok = 1;
-static int bridge_hook(int sender) {
-    s_bridge_sender = sender;
-    return s_bridge_ok;
+static int s_bridge_ok = 1;        /* the sender asked about is the bridge's socket */
+static int s_have_instance;        /* an instance is stored (12.1) */
+static unsigned int s_bridge_gen = 5, s_client_gen = 5;
+int ha_bridge_have_instance(void) { return s_have_instance; }
+int ha_bridge_is_bridge(int fd, unsigned int gen) {
+    s_bridge_sender = fd;
+    return s_bridge_ok && gen == s_bridge_gen;
+}
+unsigned int ws_client_gen(int fd) {
+    (void)fd;
+    return s_client_gen;
 }
 
 /* One report on the fake clock: the HTTP code, the answer as text in s_ans */
@@ -972,13 +979,13 @@ static void test_report_order_and_bounds(void) {
     c = rep(8, 6, "[]", 9000600);
     CHECK(c == 429, "a lower session within a second: 429 too (%d)", c);
 
-    s_bridge_hook = bridge_hook;
+    s_have_instance = 1;
     s_bridge_ok = 0;
     c = rep_at("{\"reporter\": \"ha\", \"session\": 9, \"seq\": 7}", 9002000);
     CHECK(c == 400 && strstr(s_ans, "states must be an array"),
           "an invalid report from a sender that is not the bridge: the 400 comes before the 403 (%d %s)", c, s_ans);
     s_bridge_ok = 1;
-    s_bridge_hook = NULL;
+    s_have_instance = 0;
 
     char dev64[80], st[256];
     memset(dev64, 'x', 64);
@@ -1114,7 +1121,7 @@ static void test_report_rejections(void) {
                                 i ? "," : "", i);
     snprintf(many + len, sizeof(many) - len, "]");
     c = rep(1, 1000, many, t);
-    CHECK(c == 400 && strstr(s_ans, "more entries than the Hub's device limit (32)"),
+    CHECK(c == 400 && strstr(s_ans, "more entries than the Hub's device limit (96)"),
           "%d entries, one more than the device limit (MAX_IR_DEVICES): 400 (%s)", DS_MAX + 1, s_ans);
     {
         /* exactly the limit is no whole-report refusal (each entry is then a device that does not exist) */
@@ -1130,7 +1137,7 @@ static void test_report_rejections(void) {
     CHECK(g_rep_ha.seq == 1000, "the refused reports changed nothing (seq %lld)", g_rep_ha.seq);
 
     printf("[-] 403: reporter ha from a sender that is not the bridge\n");
-    s_bridge_hook = bridge_hook;
+    s_have_instance = 1;
     s_bridge_ok = 0;
     c = rep(1, 1001, "[]", t + 5000);
     CHECK(c == 403 && strcmp(s_ans, "{\"ok\":false,\"error\":\"reporter ha is the Home Assistant bridge\"}") == 0 &&
@@ -1139,9 +1146,18 @@ static void test_report_rejections(void) {
     s_bridge_ok = 1;
     c = rep(1, 1001, "[]", t + 6000);
     CHECK(c == 200, "the bridge: accepted");
-    s_bridge_hook = NULL;
+    s_have_instance = 0;
     CHECK(ha_bridge_report_sender_ok(DEVICE_STATE_SENDER_REST) && ha_bridge_report_sender_ok(DEVICE_STATE_SENDER_MQTT) &&
-          ha_bridge_report_sender_ok(3), "with no instance stored (no bridge on main yet) every sender may report as ha");
+          ha_bridge_report_sender_ok(3), "with no instance stored every sender may report as ha");
+    s_have_instance = 1;
+    s_bridge_ok = 1;
+    CHECK(!ha_bridge_report_sender_ok(DEVICE_STATE_SENDER_REST) && !ha_bridge_report_sender_ok(DEVICE_STATE_SENDER_MQTT),
+          "with an instance stored REST and MQTT may not report as ha");
+    CHECK(ha_bridge_report_sender_ok(7), "the bridge's own connection may");
+    s_client_gen = 6;
+    CHECK(!ha_bridge_report_sender_ok(7), "the bridge's socket number with another generation (closed and reused) may not");
+    s_client_gen = 5;
+    s_have_instance = 0;
 }
 
 int main(void) {

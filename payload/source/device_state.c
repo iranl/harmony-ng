@@ -15,10 +15,12 @@
 #include "config_sanitize.h"
 #include "config_store.h"
 #include "ha_catalog.h"
+#include "ha_bridge.h"
 #include "net_device.h"
 #include "hub_events.h"
 #include "net_action.h"
 #include "hub_log.h"
+#include "ws_server.h"
 #include "cJSON.h"
 
 #include <errno.h>
@@ -968,21 +970,13 @@ cJSON *device_state_entries(const char *device) {
     return arr;
 }
 
-#ifdef TEST_HARNESS
-static int (*s_bridge_hook)(int sender); /* unit tests: a stored instance and its bridge */
-#endif
-
 /* 13.4: while a Home Assistant instance is stored (12.1), reports as "ha" are taken from the
- * bridge's connection only; any other sender gets 403. The bridge is not on main yet (PR #423):
- * no instance is ever stored, so every admin sender may report as "ha", as 13.4 says for that
- * case. The bridge adds one line here: true when no instance is stored, or when sender is the
- * bridge's WebSocket client. */
+ * bridge's own WebSocket connection only (its socket and the generation it had when it became the
+ * bridge, so a closed and reused socket is not the bridge); REST, MQTT and every other client get
+ * 403. With no instance stored every admin sender may report as "ha". */
 static int ha_bridge_report_sender_ok(int sender) {
-#ifdef TEST_HARNESS
-    if (s_bridge_hook) return s_bridge_hook(sender);
-#endif
-    (void)sender;
-    return 1;
+    if (!ha_bridge_have_instance()) return 1;
+    return sender >= 0 && ha_bridge_is_bridge(sender, ws_client_gen(sender));
 }
 
 /* The whole report path; now: the Hub's monotonic time, read under the lock when 0 (the unit tests

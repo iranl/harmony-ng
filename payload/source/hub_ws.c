@@ -248,12 +248,15 @@ void handle_ws_client_message(int cfd) {
     }
 
     cJSON *root = cJSON_Parse(buf);
-    /* past 4095 bytes only a catalog (ha_catalog): the large frame is for the bridge's catalog
-     * alone; any other action that long, and a frame that long that is not JSON, is treated as
-     * the too large frame it is for every other client (the connection closes) */
+    /* past 4095 bytes only the bridge's two large messages: a catalog (ha_catalog, 12.2) and a
+     * device state report (device_state, 13.4: while an instance is stored only the bridge's
+     * connection reports as ha, and a report names all its devices); any other action that long,
+     * and a frame that long that is not JSON, is treated as the too large frame it is for every
+     * other client (the connection closes) */
     if (len >= (int)sizeof(small)) {
         const cJSON *act = root ? cJSON_GetObjectItemCaseSensitive(root, "action") : NULL;
-        if (!root || !cJSON_IsString(act) || strcmp(act->valuestring, "ha_catalog") != 0) {
+        if (!root || !cJSON_IsString(act) ||
+            (strcmp(act->valuestring, "ha_catalog") != 0 && strcmp(act->valuestring, "device_state") != 0)) {
             cJSON_Delete(root);
             ws_remove_client(cfd);
             return;

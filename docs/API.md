@@ -3313,7 +3313,7 @@ file, give the device another id in the file (and in the sections that name it),
 
 Connect via WebSocket to `ws://<hub_ip>:8089/ws`. In normal operation nothing listens on port 80. The upgrade is recognised by its `Upgrade: websocket` header, on any path. The Hub serves at most 16 WebSocket clients, ports 8089 and 8088 together: a further upgrade is answered `503`.
 
-A client frame may arrive in several pieces; the Hub acts on it once it is complete. A frame longer than 4095 bytes (65535 on port 8088, and for an `ha_catalog` on a connection that upgraded with an admin token while authentication is on, as the Home Assistant bridge does, 12.1) closes the connection, and only complete frames count as traffic for the keepalive (10.15).
+A client frame may arrive in several pieces; the Hub acts on it once it is complete. A frame longer than 4095 bytes (65535 on port 8088, and for an `ha_catalog` or a `device_state` report on a connection that upgraded with an admin token while authentication is on, as the Home Assistant bridge does, 12.1) closes the connection, and only complete frames count as traffic for the keepalive (10.15).
 
 **Replies.** A reply carries the request's `msgId` when it is a number other than 0, and the request's `id` when it is a text (cut to 64 characters), so `id` works as a request id as on MQTT (8.1). An `ack` always has `ok`; a failed one also has `code` (the status the REST route would give) and `error`:
 ```json
@@ -3642,7 +3642,7 @@ configuration as waiting for a push, as `POST /api/sync` (4.10). The ack carries
 `{"action": "ir_raw", "frequency": 38000, "timings": [9000, -4500, 560, -560], "port": 1, "repeats": 1, "msgId": 84}`
 takes the fields of `POST /api/ir-raw` (5.4). The ack carries `count` and `duration_ms`; an error
 carries the code and `error` of the REST reply (`400` naming the field, `409` busy). A client frame
-can be at most 4095 bytes (the 65535 of 12.1 are for `ha_catalog` only), so send a long timing list with `POST /api/ir-raw` instead.
+can be at most 4095 bytes (the 65535 of 12.1 are for `ha_catalog` and `device_state` only), so send a long timing list with `POST /api/ir-raw` instead.
 
 #### 10.7e Device State Report
 ```json
@@ -4217,8 +4217,8 @@ any device.
   closes it (up to 40 s); meanwhile its commands answer `504`. The Hub pings the bridge every
   10 s instead of 30 s to keep that short.
 - **Frame size.** Frames of up to 65535 bytes are taken only from a connection that upgraded with
-  an admin token while authentication is on, and only for `ha_catalog`: a longer frame with any
-  other action, one that is not JSON, or a frame that is not text closes the connection, as a
+  an admin token while authentication is on, and only for `ha_catalog` and `device_state` (the
+  bridge's reports, 13.4): a longer frame with any other action, one that is not JSON, or a frame that is not text closes the connection, as a
   frame over 4095 bytes does for every other client (section 10). The Hub learns the action only
   once the frame is read, so the admin token is what decides how much it reads.
 - **Applying a catalog** runs on a thread of its own, one catalog at a time, never on the main
@@ -4891,17 +4891,18 @@ Ways in, all with the same object:
   then a `plugin` source stays `unknown`.
 
 A report must fit the way it travels: a WebSocket frame of at most 4095 bytes (a longer one
-closes the connection, section 10; 65535 for the bridge once 12.1 exists), an MQTT packet of at
-most 8 KiB (a longer one is dropped, 8.1), a REST body of at most 64 KiB. A full report with
-display fields is about 200 bytes per device, so about 15 devices fit a WebSocket frame and 35
-an MQTT packet; a reporter with more uses `POST /api/device-state`.
+closes the connection, section 10), or 65535 bytes on a connection that upgraded with an admin
+token while authentication is on (the bridge's, 12.1), an MQTT packet of at most 8 KiB (a longer
+one is dropped, 8.1), a REST body of at most 64 KiB. A full report with display fields is about
+200 bytes per device, so about 15 devices fit a 4095-byte frame, 35 an MQTT packet, and all 96 a
+65535-byte frame; another reporter with more uses `POST /api/device-state`.
 
 `"reporter": "ha"` has one sender. While a Home Assistant instance is stored (12.1), reports with
 it are taken from the bridge's connection only; from any other client the whole report is
 refused (`403`, `"error": "reporter ha is the Home Assistant bridge"`): the sender is an admin,
-but not this reporter. Without a stored instance any admin client may report as `ha`. Until
-the bridge exists (section 12 is not implemented yet) no instance is ever stored, so this `403`
-does not occur yet.
+but not this reporter. REST and MQTT are other clients too. The bridge's connection is its socket
+as it was when it became the bridge: a later client on a reused socket is not the bridge. Without
+a stored instance any admin client may report as `ha`.
 
 A plugin reports only through the plugin protocol: on the three ways in above, `reporter` must be
 `ha`, and any other value refuses the whole report (`400`, `"error": "plugins report through the
@@ -4926,7 +4927,7 @@ The whole report is refused when:
 
 - `400`: it is not valid JSON, `reporter`, `session` or `seq` is missing or out of range,
   `reporter` is not `ha` (above), `states` names a device twice, or `states` has more entries
-  than the Hub's device limit (32 today; 96 with section 12);
+  than the Hub's device limit (96);
 - `403`: `reporter` is `ha` and the sender is not the bridge (above);
 - `409`: a report out of order. `{"ok": false, "error": "seq not newer", "last_seq": 17}`: the
   same `session` with a `seq` not higher than the last one accepted.

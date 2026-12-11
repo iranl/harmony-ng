@@ -153,8 +153,8 @@ def test_rest_and_ws():
         st, r = hub.http_post("/api/device-state", report(2, [tv(), tv()], session=SESSION + 1))
         check(st == 400 and r.get("error") == "device 1 is named twice", "a device named twice: 400", str(r))
         st, r = hub.http_post("/api/device-state", report(2, [{"device": "d%d" % i, "available": True, "power": "on"}
-                                                              for i in range(33)], session=SESSION + 1))
-        check(st == 400 and "device limit (32)" in str(r.get("error")), "33 entries: 400", str(r))
+                                                              for i in range(97)], session=SESSION + 1))
+        check(st == 400 and "device limit (96)" in str(r.get("error")), "97 entries: 400", str(r))
 
         print("[-] the WebSocket action")
         time.sleep(GAP_S + 0.05)
