@@ -24,6 +24,7 @@
 #include "bt_hid.h"
 #include "bt_pin.h"
 #include "bt_ps3.h"
+#include "bt_bdr.h"
 
 /* A key for a host whose link is down is kept (g_pending_wake_btn) and used to be sent the instant
  * the HID channel opened. An Android TV box is not ready for input at that instant and drops it, so
@@ -199,10 +200,38 @@ void bt_serve_sdp(uint8_t profile, uint8_t pages) {
     else gap_identity(g_host_name, bt_pages_cod(s_sdp_pages));
 }
 
+/* build/patches/btstack.patch: the security level a registered L2CAP service requires */
+uint8_t l2cap_set_service_security_level(uint16_t psm, gap_security_level_t security_level);
+
+/* Sony's BD Remote has no pairing step: a PlayStation 3 registers it (Settings > Accessory
+ * Settings > Register BD Remote Control) by connecting its HID channels without authentication,
+ * and keeps no link key. While the Hub pairs as the BD Remote its HID services take such a
+ * connection; at every other time they require the stack's level (authenticated), as before. */
+static void hid_services_security(bool ps3_pairing) {
+    gap_security_level_t level = ps3_pairing ? LEVEL_0 : gap_get_security_level();
+    l2cap_set_service_security_level(PSM_HID_CONTROL, level);
+    l2cap_set_service_security_level(PSM_HID_INTERRUPT, level);
+}
+
 void bt_set_pairing_profile(uint8_t profile) {
     if (profile != BT_PROFILE_PS3) profile = BT_PROFILE_KEYBOARD;
     g_pairing_profile = profile;
     bt_serve_sdp(profile, g_pairing_pages);
+    hid_services_security(profile == BT_PROFILE_PS3 && g_host_pairing);
+}
+
+/* The inquiry access codes the Hub answers while discoverable: the limited one (LIAC) too, not
+ * only the general one (GIAC). A PlayStation 3 looks for a BD Remote with a limited inquiry: a
+ * device that answers only the general one is never listed. Set once the controller works. */
+#define IAC_LAP_LIAC 0x9E8B00
+#define IAC_LAP_GIAC 0x9E8B33
+static bool s_iac_pending = false;
+
+static void iac_send_if_pending(void) {
+    if (!s_iac_pending || !hci_can_send_command_packet_now()) return;
+    s_iac_pending = false;
+    hci_send_cmd(&hci_write_current_iac_lap_two_iacs, 2, IAC_LAP_LIAC, IAC_LAP_GIAC);
+    log_msg("Classic GAP: answering limited (LIAC) and general (GIAC) inquiries");
 }
 
 #include "bt_remote.h"
@@ -213,11 +242,15 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
     UNUSED(size);
     if (packet_type != HCI_EVENT_PACKET) return;
 
+    /* the IAC write waits for a free command slot; any event may bring one */
+    iac_send_if_pending();
+
     uint8_t event = hci_event_packet_get_type(packet);
     switch (event) {
         case BTSTACK_EVENT_STATE:
             if (btstack_event_state_get_state(packet) == HCI_STATE_WORKING) {
                 log_msg("BTstack HCI state: WORKING");
+                s_iac_pending = true;
 
                 // Classic GAP configuration: the served records' name and class (keyboard +
                 // pointing device with every page), set again on a controller that (re)started
@@ -508,10 +541,40 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
             break;
         }
 
+        case GAP_EVENT_INQUIRY_RESULT: {
+            bd_addr_t iq_addr;
+            gap_event_inquiry_result_get_bd_addr(packet, iq_addr);
+            char iq_name[40] = "";
+            if (gap_event_inquiry_result_get_name_available(packet)) {
+                int nl = gap_event_inquiry_result_get_name_len(packet);
+                if (nl > (int)sizeof(iq_name) - 1) nl = (int)sizeof(iq_name) - 1;
+                memcpy(iq_name, gap_event_inquiry_result_get_name(packet), (size_t)nl);
+                iq_name[nl] = '\0';
+            }
+            char msg[192];
+            snprintf(msg, sizeof(msg), "Inquiry diag: %s cod=0x%06x rssi=%d did=%s%04x:%04x name='%s'",
+                     bd_addr_to_str(iq_addr), (unsigned)gap_event_inquiry_result_get_class_of_device(packet),
+                     gap_event_inquiry_result_get_rssi_available(packet) ? (int8_t)gap_event_inquiry_result_get_rssi(packet) : 0,
+                     gap_event_inquiry_result_get_device_id_available(packet) ? "" : "(none)",
+                     (unsigned)gap_event_inquiry_result_get_device_id_vendor_id(packet),
+                     (unsigned)gap_event_inquiry_result_get_device_id_product_id(packet), iq_name);
+            log_msg(msg);
+            bt_bdr_inquiry_result(iq_addr, gap_event_inquiry_result_get_class_of_device(packet));
+            break;
+        }
+
+        case GAP_EVENT_INQUIRY_COMPLETE:
+            gap_inquiry_set_lap(0x9E8B33);
+            log_msg("Inquiry: complete");
+            bt_bdr_inquiry_complete();
+            break;
+
         case HCI_EVENT_PIN_CODE_REQUEST: {
             bd_addr_t pin_addr;
             hci_event_pin_code_request_get_bd_addr(packet, pin_addr);
-            if (g_host_pairing) {
+            if (bt_bdr_pin_request(pin_addr)) {
+                /* the BD Remote being registered to the bridge: its fixed legacy PIN */
+            } else if (g_host_pairing) {
                 bt_pin_request(pin_addr);
             } else {
                 log_msg("Classic BT: PIN code requested but pairing mode is disabled -> rejecting");
@@ -549,6 +612,13 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
         case HCI_EVENT_LINK_KEY_NOTIFICATION: {
             bd_addr_t lk_addr;
             reverse_bd_addr(&packet[2], lk_addr);
+            if (bt_bdr_is_ours(lk_addr)) {
+                /* the bridged BD Remote: BTstack keeps its key; it is not a host */
+                char bmsg[96];
+                snprintf(bmsg, sizeof(bmsg), "BD Remote bridge: link key saved for %s", bd_addr_to_str(lk_addr));
+                log_msg(bmsg);
+                break;
+            }
             memcpy(g_host_addr, lk_addr, sizeof(bd_addr_t));
             pin_on_link_key(lk_addr);
             if (g_host_pairing) {
@@ -590,6 +660,8 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
                     uint16_t cid = hid_subevent_connection_opened_get_hid_cid(packet);
                     bd_addr_t conn_addr;
                     hid_subevent_connection_opened_get_bd_addr(packet, conn_addr);
+                    /* the bridged BD Remote (bt_bdr.c) is a source of keys, not a host */
+                    if (bt_bdr_on_opened(status, cid, conn_addr)) break;
 
                     /* this host's attempt is over: outside pairing mode every host sees the
                      * keyboard with every page again, when this host's own were served for it */
@@ -618,6 +690,14 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
                      * used to end pairing mode and take the pending device link. */
                     bool new_pairing = g_host_pairing && g_pairing_new_key_valid &&
                                        memcmp(g_pairing_new_key_addr, conn_addr, 6) == 0;
+                    /* A PlayStation 3 registers the BD Remote without a link key: during BD Remote
+                     * pairing, a host that opens the HID channels and has no link key with the
+                     * Hub (a known keyboard host has one) is the new pairing */
+                    if (!new_pairing && g_host_pairing && g_pairing_profile == BT_PROFILE_PS3) {
+                        link_key_t ps3_lk;
+                        link_key_type_t ps3_lkt;
+                        new_pairing = !gap_get_link_key_for_bd_addr(conn_addr, ps3_lk, &ps3_lkt);
+                    }
                     uint8_t paired_profile = g_pairing_profile;
                     uint8_t paired_pages = g_pairing_pages;
                     if (new_pairing) {
@@ -709,8 +789,9 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
                     bt_hid_can_send_now(hid_subevent_can_send_now_get_hid_cid(packet));
                     break;
                 case HID_SUBEVENT_CONNECTION_CLOSED: {
-                    g_host_connecting = false;
                     uint16_t cid = hid_subevent_connection_closed_get_hid_cid(packet);
+                    if (bt_bdr_on_closed(cid)) break;
+                    g_host_connecting = false;
                     bt_hid_link_closed(cid);
                     if (cid != 0 && cid == s_wake_key_cid) {
                         /* the buffered wake key was meant for this channel: never send it on a later one */
@@ -1032,6 +1113,7 @@ int main(int argc, const char *argv[]) {
     hid_device_init(1, hid_descriptor_composite_len, hid_descriptor_composite);
     hid_device_register_packet_handler(&packet_handler);
     bt_hid_queue_init();
+    bt_bdr_init();
 
     // 9. BLE HID Service Host (for physical remote)
     hids_host_init(hid_descriptor_storage, sizeof(hid_descriptor_storage));

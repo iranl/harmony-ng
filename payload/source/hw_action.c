@@ -896,6 +896,155 @@ static cJSON *find_device_command(const cJSON *dev, const char *command_id, cons
     return alt_match;
 }
 
+/* ── Bluetooth pairing prompt ──
+ * A PlayStation 3 has no infrared receiver: the Hub reaches it only as its BD Remote over
+ * Bluetooth. When a PS3 device is controlled (an activity that starts it, or a key for it) while
+ * hub_btstack has no paired PS3 host, the Hub asks the remote in use to show the Bluetooth
+ * Pairing screen for that device (POST /api/rf/bt-pair-prompt, hub_rf, RF_BTP_PROMPT), at most
+ * every BT_PROMPT_EVERY_S. The device is known by its model or name, so it is found after a
+ * Forget too, when it has lost its Bluetooth address. */
+#define BT_PROMPT_EVERY_S 45
+#define BT_STATUS_FILE    "/tmp/hub_btstack_status.json"
+
+static int text_has(const cJSON *dev, const char *key, const char *what) {
+    const char *v = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(dev, key));
+    return v && strcasestr(v, what) != NULL;
+}
+
+int hw_device_is_ps3(const cJSON *dev) {
+    const char *keys[] = {"model", "name"};
+    for (size_t i = 0; i < sizeof(keys) / sizeof(keys[0]); i++) {
+        if (text_has(dev, keys[i], "playstation 3") || text_has(dev, keys[i], "playstation3") ||
+            text_has(dev, keys[i], "ps3")) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* -1: Bluetooth does not run (no status), 0: no PS3 host paired, 1: one is */
+static int ps3_host_paired(void) {
+    FILE *f = fopen(BT_STATUS_FILE, "r");
+    if (!f) return -1;
+    char *buf = NULL;
+    long sz = fseek(f, 0, SEEK_END) == 0 ? ftell(f) : -1;
+    if (sz > 0 && sz < 65536 && fseek(f, 0, SEEK_SET) == 0 && (buf = malloc((size_t)sz + 1)) != NULL) {
+        buf[fread(buf, 1, (size_t)sz, f)] = '\0';
+    }
+    fclose(f);
+    cJSON *j = buf ? cJSON_Parse(buf) : NULL;
+    free(buf);
+    if (!j) return -1;
+    int paired = 0;
+    const cJSON *h;
+    cJSON_ArrayForEach(h, cJSON_GetObjectItemCaseSensitive(j, "hosts")) {
+        const char *profile = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(h, "profile"));
+        const cJSON *jp = cJSON_GetObjectItemCaseSensitive(h, "paired");
+        if (profile && strcmp(profile, "ps3") == 0 && (!jp || cJSON_IsTrue(jp))) paired = 1;
+    }
+    cJSON_Delete(j);
+    return paired;
+}
+
+static void *bt_prompt_worker(void *arg) {
+    char *body = arg;
+    int fd = socket(AF_INET, SOCK_STREAM, 0);
+    if (fd >= 0) {
+        struct timeval tv = {2, 0};
+        setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
+        setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+        struct sockaddr_in a;
+        memset(&a, 0, sizeof(a));
+        a.sin_family = AF_INET;
+        a.sin_port = htons(8092); /* hub_rf, RF_API_PORT */
+        a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        if (connect(fd, (struct sockaddr *)&a, sizeof(a)) == 0) {
+            char req[512];
+            int n = snprintf(req, sizeof(req),
+                             "POST /api/rf/bt-pair-prompt HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\n"
+                             "Content-Length: %d\r\nConnection: close\r\n\r\n%s",
+                             (int)strlen(body), body);
+            if (n > 0 && n < (int)sizeof(req) && write(fd, req, (size_t)n) == n) {
+                char resp[256];
+                ssize_t r = read(fd, resp, sizeof(resp) - 1);
+                (void)r;
+            }
+        }
+        close(fd);
+    }
+    free(body);
+    return NULL;
+}
+
+void hw_bt_pair_prompt_check(const cJSON *dev, const char *dev_id) {
+    static time_t s_last;
+    if (!dev || !hw_device_is_ps3(dev)) return;
+    if (ps3_host_paired() != 0) return; /* paired, or Bluetooth off */
+    time_t now = time(NULL);
+    if (s_last && now >= s_last && now - s_last < BT_PROMPT_EVERY_S) return;
+    s_last = now;
+    cJSON *b = cJSON_CreateObject();
+    if (!b) return;
+    const char *name = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(dev, "name"));
+    cJSON_AddStringToObject(b, "deviceId", dev_id ? dev_id : "");
+    cJSON_AddStringToObject(b, "name", name ? name : "PlayStation 3");
+    cJSON_AddStringToObject(b, "profile", "ps3");
+    char *body = cJSON_PrintUnformatted(b);
+    cJSON_Delete(b);
+    if (!body) return;
+    HUB_LOG_INFO("BT pairing prompt: %s (device %s) has no paired PS3 host, asking the remote to show pairing",
+            name ? name : "PS3", dev_id ? dev_id : "?");
+    pthread_t th;
+    pthread_attr_t at;
+    pthread_attr_init(&at);
+    pthread_attr_setdetachstate(&at, PTHREAD_CREATE_DETACHED);
+    pthread_attr_setstacksize(&at, 64 * 1024);
+    if (pthread_create(&th, &at, bt_prompt_worker, body) != 0) free(body);
+    pthread_attr_destroy(&at);
+}
+
+static void id_of(const cJSON *j, char *out, size_t len) {
+    out[0] = '\0';
+    if (cJSON_IsString(j) && j->valuestring) snprintf(out, len, "%s", j->valuestring);
+    else if (cJSON_IsNumber(j)) snprintf(out, len, "%ld", (long)j->valuedouble);
+}
+
+void hw_bt_pair_prompt_activity(const char *activity_id) {
+    if (!activity_id || !activity_id[0] || strcmp(activity_id, "-1") == 0) return;
+    char ids[32][32];
+    int n = 0;
+    cfg_snap_t *snap = NULL;
+    const cJSON *root = config_store_activities_acquire(&snap);
+    const cJSON *list = root ? (cJSON_IsArray(root) ? root : cJSON_GetObjectItemCaseSensitive(root, "activities")) : NULL;
+    const cJSON *a;
+    cJSON_ArrayForEach(a, list) {
+        char aid[32];
+        id_of(cJSON_GetObjectItemCaseSensitive(a, "id"), aid, sizeof(aid));
+        if (strcmp(aid, activity_id) != 0) continue;
+        const cJSON *d;
+        cJSON_ArrayForEach(d, cJSON_GetObjectItemCaseSensitive(a, "deviceIds")) {
+            if (n < 32) id_of(d, ids[n++], sizeof(ids[0]));
+        }
+        break;
+    }
+    config_store_release(&snap);
+    if (n == 0) return;
+    root = config_store_devices_acquire(&snap);
+    const cJSON *devs = root ? (cJSON_IsArray(root) ? root : cJSON_GetObjectItemCaseSensitive(root, "devices")) : NULL;
+    const cJSON *dev;
+    cJSON_ArrayForEach(dev, devs) {
+        char did[32];
+        id_of(cJSON_GetObjectItemCaseSensitive(dev, "id"), did, sizeof(did));
+        for (int i = 0; i < n; i++) {
+            if (did[0] && strcmp(did, ids[i]) == 0) {
+                hw_bt_pair_prompt_check(dev, did);
+                break;
+            }
+        }
+    }
+    config_store_release(&snap);
+}
+
 static int send_match_in(const cJSON *root, const char *target, int match_mode,
                          const char *command_id, const char *command,
                          const char *transport, const char *plugin_id_filter,
@@ -912,6 +1061,7 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
     if (!target_dev) {
         return -5;
     }
+    hw_bt_pair_prompt_check(target_dev, target_id_str[0] ? target_id_str : target);
 
     int is_bt = 0;
     char bdaddr[32] = {0};
@@ -1090,8 +1240,9 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
         }
     }
 
+    /* "PS3:<hex>" is a BD Remote key for the paired PS3 host: Bluetooth only, whatever the device type */
     if (!combined && (strncmp(keycode_str, "HID:", 4) == 0 || strncmp(keycode_str, "hid:", 4) == 0 ||
-        strncasecmp(keycode_str, "G:HID", 5) == 0 ||
+        strncasecmp(keycode_str, "G:HID", 5) == 0 || strncasecmp(keycode_str, "PS3:", 4) == 0 ||
         strcasecmp(command, "Connect") == 0 || strcasecmp(command, "Disconnect") == 0 ||
         strcasecmp(command, "BT_CONNECT") == 0 || strcasecmp(command, "BT_DISCONNECT") == 0)) {
         is_bt = 1;
@@ -1621,6 +1772,7 @@ static int device_command_is_bt(const cJSON *dev, const char *command) {
     if (cJSON_IsString(type) && type->valuestring &&
         (strcasecmp(type->valuestring, "BT") == 0 || strcasestr(type->valuestring, "bluetooth"))) return 1;
     return strncasecmp(code, "HID:", 4) == 0 || strncasecmp(code, "G:HID", 5) == 0 ||
+           strncasecmp(code, "PS3:", 4) == 0 ||
            strcasecmp(command, "Connect") == 0 || strcasecmp(command, "Disconnect") == 0 ||
            strcasecmp(command, "BT_CONNECT") == 0 || strcasecmp(command, "BT_DISCONNECT") == 0;
 }

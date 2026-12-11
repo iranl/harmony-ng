@@ -337,6 +337,88 @@ static const char * const g_remote_strings[STR_COUNT][REMOTE_LANG_COUNT] = {
     { "%d h", "%d Std.", "%d h", "%d u", "%d h", "%d h" },
     /* STR_SLEEP_HOURS_MINUTES */
     { "%d h %d", "%d Std. %d", "%d h %d", "%d u %d", "%d h %d", "%d h %d" },
+    /* STR_BT_PAIRING */
+    { "Bluetooth Pairing", "Bluetooth Pairing", "Bluetooth Pairing", "Bluetooth Pairing", "Bluetooth Pairing", "Bluetooth Pairing" },
+    /* STR_BTP_PAIR_AS */
+    { "What to pair:", "What to pair:", "What to pair:", "What to pair:", "What to pair:", "What to pair:" },
+    /* STR_BTP_PS3 */
+    { "Hub as PS3 BD Remote", "Hub as PS3 BD Remote", "Hub as PS3 BD Remote", "Hub as PS3 BD Remote", "Hub as PS3 BD Remote", "Hub as PS3 BD Remote" },
+    /* STR_BTP_KEYBOARD */
+    { "Hub as keyboard", "Hub as keyboard", "Hub as keyboard", "Hub as keyboard", "Hub as keyboard", "Hub as keyboard" },
+    /* STR_BTP_FOR_DEVICE */
+    { "For which device?", "For which device?", "For which device?", "For which device?", "For which device?", "For which device?" },
+    /* STR_BTP_NO_DEVICES */
+    { "No devices synced to this remote", "No devices synced to this remote", "No devices synced to this remote", "No devices synced to this remote", "No devices synced to this remote", "No devices synced to this remote" },
+    /* STR_BTP_STARTING */
+    { "Asking the Hub...", "Asking the Hub...", "Asking the Hub...", "Asking the Hub...", "Asking the Hub...", "Asking the Hub..." },
+    /* STR_BTP_OPEN_LEFT */
+    { "Pairing open, %d:%02d left", "Pairing open, %d:%02d left", "Pairing open, %d:%02d left", "Pairing open, %d:%02d left", "Pairing open, %d:%02d left", "Pairing open, %d:%02d left" },
+    /* STR_BTP_PS3_HINT1 */
+    { "On the PS3: Settings >", "On the PS3: Settings >", "On the PS3: Settings >", "On the PS3: Settings >", "On the PS3: Settings >", "On the PS3: Settings >" },
+    /* STR_BTP_PS3_HINT2 */
+    { "Accessory Settings >", "Accessory Settings >", "Accessory Settings >", "Accessory Settings >", "Accessory Settings >", "Accessory Settings >" },
+    /* STR_BTP_PS3_HINT3 */
+    { "Register BD Remote Control", "Register BD Remote Control", "Register BD Remote Control", "Register BD Remote Control", "Register BD Remote Control", "Register BD Remote Control" },
+    /* STR_BTP_KBD_HINT1 */
+    { "On the host, add a", "On the host, add a", "On the host, add a", "On the host, add a", "On the host, add a", "On the host, add a" },
+    /* STR_BTP_KBD_HINT2 */
+    { "Bluetooth device and pick", "Bluetooth device and pick", "Bluetooth device and pick", "Bluetooth device and pick", "Bluetooth device and pick", "Bluetooth device and pick" },
+    /* STR_BTP_KBD_HINT3 */
+    { "the Harmony Hub", "the Harmony Hub", "the Harmony Hub", "the Harmony Hub", "the Harmony Hub", "the Harmony Hub" },
+    /* STR_BTP_STOP */
+    { "Stop pairing", "Stop pairing", "Stop pairing", "Stop pairing", "Stop pairing", "Stop pairing" },
+    /* STR_BTP_PIN_ASK */
+    { "%s asks for a code", "%s asks for a code", "%s asks for a code", "%s asks for a code", "%s asks for a code", "%s asks for a code" },
+    /* STR_BTP_PIN_TYPE */
+    { "Type the code it shows:", "Type the code it shows:", "Type the code it shows:", "Type the code it shows:", "Type the code it shows:", "Type the code it shows:" },
+    /* STR_BTP_SEND */
+    { "Send", "Send", "Send", "Send", "Send", "Send" },
+    /* STR_BTP_CLEAR */
+    { "Clear", "Clear", "Clear", "Clear", "Clear", "Clear" },
+    /* STR_BTP_PAIRED */
+    { "Paired with %s", "Paired with %s", "Paired with %s", "Paired with %s", "Paired with %s", "Paired with %s" },
+    /* STR_BTP_DONE */
+    { "Done", "Done", "Done", "Done", "Done", "Done" },
+    /* STR_BTP_ENDED */
+    { "Pairing ended", "Pairing ended", "Pairing ended", "Pairing ended", "Pairing ended", "Pairing ended" },
+    /* STR_BTP_NO_BT */
+    { "Bluetooth is off on the Hub", "Bluetooth is off on the Hub", "Bluetooth is off on the Hub", "Bluetooth is off on the Hub", "Bluetooth is off on the Hub", "Bluetooth is off on the Hub" },
+    /* STR_BTP_FAILED */
+    { "The Hub could not pair", "The Hub could not pair", "The Hub could not pair", "The Hub could not pair", "The Hub could not pair", "The Hub could not pair" },
+    /* STR_BTP_RETRY */
+    { "Try again", "Try again", "Try again", "Try again", "Try again", "Try again" },
+    /* STR_BTP_BDR */
+    { "Sony BD Remote to Hub", "Sony BD Remote to Hub", "Sony BD Remote to Hub", "Sony BD Remote to Hub", "Sony BD Remote to Hub", "Sony BD Remote to Hub" },
+    /* STR_BTP_BDR_HINT1 */
+    { "Hold START + ENTER on the", "Hold START + ENTER on the", "Hold START + ENTER on the", "Hold START + ENTER on the", "Hold START + ENTER on the", "Hold START + ENTER on the" },
+    /* STR_BTP_BDR_HINT2 */
+    { "Sony BD Remote and keep", "Sony BD Remote and keep", "Sony BD Remote and keep", "Sony BD Remote and keep", "Sony BD Remote and keep", "Sony BD Remote and keep" },
+    /* STR_BTP_BDR_HINT3 */
+    { "holding while the Hub looks", "holding while the Hub looks", "holding while the Hub looks", "holding while the Hub looks", "holding while the Hub looks", "holding while the Hub looks" },
+    /* STR_BTP_BDR_SEARCH */
+    { "Looking, %d s left", "Looking, %d s left", "Looking, %d s left", "Looking, %d s left", "Looking, %d s left", "Looking, %d s left" },
+    /* STR_BTP_BDR_PAIRED */
+    { "BD Remote registered", "BD Remote registered", "BD Remote registered", "BD Remote registered", "BD Remote registered", "BD Remote registered" },
+    /* STR_BTP_BDR_KEYS */
+    { "Its keys now go to the PS3", "Its keys now go to the PS3", "Its keys now go to the PS3", "Its keys now go to the PS3", "Its keys now go to the PS3", "Its keys now go to the PS3" },
+    /* STR_BTP_BDR_NONE */
+    { "No BD Remote found", "No BD Remote found", "No BD Remote found", "No BD Remote found", "No BD Remote found", "No BD Remote found" },
+    /* STR_BTP_PROMPT1 */
+    { "%s is not paired", "%s is not paired", "%s is not paired", "%s is not paired", "%s is not paired", "%s is not paired" },
+    /* STR_BTP_PROMPT2 */
+    { "The Hub controls it only", "The Hub controls it only", "The Hub controls it only", "The Hub controls it only", "The Hub controls it only", "The Hub controls it only" },
+    /* STR_BTP_PROMPT3 */
+    { "over Bluetooth. Pair now?", "over Bluetooth. Pair now?", "over Bluetooth. Pair now?", "over Bluetooth. Pair now?", "over Bluetooth. Pair now?", "over Bluetooth. Pair now?" },
+    /* STR_BTP_PAIR_NOW */
+    { "Pair now", "Pair now", "Pair now", "Pair now", "Pair now", "Pair now" },
+    /* STR_BTP_NOT_NOW */
+    { "Not now", "Not now", "Not now", "Not now", "Not now", "Not now" },
+    /* STR_BTP_PROMPT_USER */
+    { "Pair %s with the Hub", "Pair %s with the Hub", "Pair %s with the Hub", "Pair %s with the Hub", "Pair %s with the Hub", "Pair %s with the Hub" },
+    /* STR_BTP_DEV_BT */
+    { "Controlled over Bluetooth", "Controlled over Bluetooth", "Controlled over Bluetooth", "Controlled over Bluetooth", "Controlled over Bluetooth", "Controlled over Bluetooth" },
+    /* STR_BTP_DEV_PAIR */
+    { "Press OK to pair", "Press OK to pair", "Press OK to pair", "Press OK to pair", "Press OK to pair", "Press OK to pair" },
 };
 
 const char *tr_lang(remote_str_id_t id, remote_lang_t lang) {

@@ -82,6 +82,11 @@ void bt_status_write(FILE *f, const bt_status_view_t *v) {
     if (v->pin_reason) put_str(f, v->pin_reason);
     else fprintf(f, "null");
     fprintf(f, "},\n");
+    if (v->bdr_addr[0] || v->bdr_pairing) {
+        fprintf(f, "  \"bd_remote\": {\"addr\": "); put_str(f, v->bdr_addr);
+        fprintf(f, ", \"connected\": %s, \"pairing\": %s},\n", v->bdr_connected ? "true" : "false",
+                v->bdr_pairing ? "true" : "false");
+    }
     fprintf(f, "  \"hosts\": [\n");
     for (int i = 0; i < v->nhosts && i < BT_STATUS_MAX_HOSTS; i++) {
         const bt_status_host_t *h = &v->hosts[i];

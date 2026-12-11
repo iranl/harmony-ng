@@ -137,6 +137,44 @@
 #define RF_MSG_SLEEP_STATUS        0x34  /* Hub -> Remote: the sleep timer's state (ACK'd) */
 #define RF_MSG_ACT_FLAGS           0x35  /* Hub -> Remote: per-activity UI flags (numpad_disabled, favorites, ACK'd) */
 #define RF_MSG_CONFIRM_KEY         0x36  /* Hub -> Remote: hard/numpad/gesture key confirm rule (ACK'd) */
+/* Bluetooth pairing from the remote's screen (Settings > System > Bluetooth Pairing): the Hub
+ * pairs itself as a Bluetooth keyboard or as a PlayStation 3 BD Remote to a host (a PS3, a PC, a
+ * TV), for one of its devices. RF_MSG_BT_PAIR_REQUEST payload[0] = RF_BTP_OP_*; START:
+ * payload[1] = RF_BTP_PROFILE_*, payload[2..9] = the device id (NUL-padded); PIN: payload[2..17]
+ * = the code the host shows, ASCII digits (NUL-padded). The remote asks (QUERY) about every 1.5 s
+ * while its screen shows pairing.
+ * RF_MSG_BT_PAIR_STATUS (ACK'd) answers each request: payload[0] = RF_BTP_*, payload[1..2] = the
+ * seconds pairing stays open (RF_BTP_OPEN), little endian, payload[3] = the request's op + 1,
+ * payload[4..9] = the host's address (RF_BTP_PIN_WAIT, RF_BTP_PAIRED), payload[10..24] = its name
+ * (NUL-padded, cut). Only remotes that report RF_CAP_BT_PAIRING send the request. */
+#define RF_MSG_BT_PAIR_REQUEST     0x37  /* Remote -> Hub */
+#define RF_MSG_BT_PAIR_STATUS      0x38  /* Hub -> Remote (ACK'd) */
+#define RF_BTP_OP_QUERY            0x00
+#define RF_BTP_OP_START            0x01
+#define RF_BTP_OP_STOP             0x02
+#define RF_BTP_OP_PIN              0x03
+#define RF_BTP_OP_PIN_CANCEL       0x04
+#define RF_BTP_PROFILE_KEYBOARD    0x00
+#define RF_BTP_PROFILE_PS3         0x01
+/* Not a pairing of the Hub: registers a real Sony BD Remote to the Hub's BD Remote bridge
+ * (POST /api/bt-bd-remote), whose keys the Hub sends on to the PS3 host. START searches about
+ * 10 s for a remote held in pairing mode; QUERY reports OPEN while it searches, then PAIRED with
+ * the remote's address, or OFF when none was found; STOP only answers. No device id. */
+#define RF_BTP_PROFILE_BDR         0x02
+#define RF_BTP_OFF                 0x00  /* not pairing */
+#define RF_BTP_OPEN                0x01  /* discoverable, waiting for the host */
+#define RF_BTP_PIN_WAIT            0x02  /* the host asks for the code it shows */
+#define RF_BTP_PAIRED              0x03  /* a host paired in this pairing window */
+#define RF_BTP_NO_BT               0x04  /* Bluetooth (hub_btstack) does not run */
+#define RF_BTP_FAILED              0x05  /* the Hub refused or failed the request */
+/* Sent by the Hub on its own (payload[3] = 0, no request): a device was controlled that the Hub
+ * reaches only over Bluetooth, and no host for it is paired. The remote opens Bluetooth Pairing
+ * on that device: payload[1] = RF_BTP_PROFILE_*, payload[4..9] = the device id (NUL-padded),
+ * payload[10..24] = its name. */
+#define RF_BTP_PROMPT              0x06
+#define RF_BTP_NAME_OFF            10
+#define RF_BTP_NAME_LEN            15
+
 #define RF_CONFIRM_KEY_OFF         0x01  /* RF_MSG_CONFIRM_KEY entry flag: the activity asks no confirm for
                                             the code, though the fallback ("-1") does */
 
@@ -212,6 +250,7 @@
 #define RF_CAP_ACT_UI_OPTS         0x0800  /* supports RF_MSG_ACT_FLAGS + RF_CTYPE_FAVORITE + SETTINGS_PUSH payload[24], 32 devices and the ACT_DEVICES append bit */
 #define RF_CAP_TIME64_KERNEL       0x1000  /* the remote's kernel has the 64-bit time system calls (release 5
                                               or newer): it can run a "v4-time64" remote_ui (ota_source.h) */
+#define RF_CAP_BT_PAIRING          0x2000  /* the Bluetooth Pairing screen: RF_MSG_BT_PAIR_* */
 
 /* The keys of the touch remotes' gesture screen (RF_MSG_BUTTON_PRESS), named by the Hub as the stock
  * remote named them (rf_keymap.c map_button_code()): a key map binds them like any other key */
@@ -273,14 +312,14 @@ static inline uint8_t rf_key_counter_next(uint8_t c) {
 }
 
 /* Helper: validate received frame. A new message type must be added here (the last one is
-   RF_MSG_CONFIRM_KEY), or the remote drops it before any handler sees it. */
+   RF_MSG_BT_PAIR_STATUS), or the remote drops it before any handler sees it. */
 static inline int rf_is_valid_frame(const uint8_t *raw, size_t len) {
     if (len >= 32 && raw[0] == RF_REPORT_ID && raw[2] == 0x12) {
         if ((raw[4] & 0xE0) == 0x40 || (raw[4] & 0xE0) == 0x60) {
             uint8_t t = raw[5];
             return (t >= RF_MSG_ACTIVITY_SYNC && t <= RF_MSG_DEVICE_CMD_INDEX) ||
                    (t >= RF_MSG_BUTTON_PRESS && t <= RF_MSG_SLEEP_REQ) ||
-                   (t >= RF_MSG_OTA_START && t <= RF_MSG_CONFIRM_KEY) ||
+                   (t >= RF_MSG_OTA_START && t <= RF_MSG_BT_PAIR_STATUS) ||
                    (t == RF_MSG_ACK || t == RF_MSG_PING);
         }
         return 0;
@@ -290,7 +329,7 @@ static inline int rf_is_valid_frame(const uint8_t *raw, size_t len) {
             uint8_t t = raw[3];
             return (t >= RF_MSG_ACTIVITY_SYNC && t <= RF_MSG_DEVICE_CMD_INDEX) ||
                    (t >= RF_MSG_BUTTON_PRESS && t <= RF_MSG_SLEEP_REQ) ||
-                   (t >= RF_MSG_OTA_START && t <= RF_MSG_CONFIRM_KEY) ||
+                   (t >= RF_MSG_OTA_START && t <= RF_MSG_BT_PAIR_STATUS) ||
                    (t == RF_MSG_ACK || t == RF_MSG_PING);
         }
         return 0;

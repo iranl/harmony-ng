@@ -18,7 +18,7 @@ int get_settings_sub_count(void) {
         case SETTINGS_VIEW_DISPLAY:    return 9;
         case SETTINGS_VIEW_TOUCH:      return 5;
         case SETTINGS_VIEW_POWER:      return 5;
-        case SETTINGS_VIEW_SYSTEM:     return 3;
+        case SETTINGS_VIEW_SYSTEM:     return 4;
         case SETTINGS_VIEW_UPDATE:     return 2;
         case SETTINGS_VIEW_FACTORY_RESET: return 2;
         case SETTINGS_VIEW_REBOOT:        return 2;
@@ -537,9 +537,9 @@ void render_settings_screen(void) {
             break;
         }
         case SETTINGS_VIEW_SYSTEM: {
-            const char *labels[3] = { tr(STR_RF_PAIRING_LINK), tr(STR_REBOOT_REMOTE), tr(STR_FACTORY_RESET) };
-            char values[3][32];
-            uint16_t cols[3];
+            const char *labels[4] = { tr(STR_RF_PAIRING_LINK), tr(STR_REBOOT_REMOTE), tr(STR_FACTORY_RESET), tr(STR_BT_PAIRING) };
+            char values[4][32];
+            uint16_t cols[4];
 
             snprintf(values[0], sizeof(values[0]), "[ %s ]", g_rf_link_connected ? "LINKED" : "OPEN");
             cols[0] = g_rf_link_connected ? RGB_GREEN : RGB_YELLOW;
@@ -547,12 +547,15 @@ void render_settings_screen(void) {
             cols[1] = RGB_YELLOW;
             snprintf(values[2], sizeof(values[2]), "[ REVERT ]");
             cols[2] = RGB_RED;
-            const char *icons[3] = {
+            snprintf(values[3], sizeof(values[3]), "[ PAIR ]");
+            cols[3] = RGB_TEAL;
+            const char *icons[4] = {
                 "/opt/luadraws/appscommon/asset/pairing/connectHub.png",
                 "/opt/luadraws/appscommon/asset/home/power_icon.png",
-                "/opt/luadraws/appscommon/asset/footer/close.png"
+                "/opt/luadraws/appscommon/asset/footer/close.png",
+                "/opt/luadraws/appscommon/asset/footer/devices.png"
             };
-            render_settings_items(tr(STR_CAT_SYSTEM), 3, labels, values, cols, icons, g_selected_sub_item);
+            render_settings_items(tr(STR_CAT_SYSTEM), 4, labels, values, cols, icons, g_selected_sub_item);
             break;
         }
         case SETTINGS_VIEW_UPDATE:

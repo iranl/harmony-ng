@@ -1,3 +1,4 @@
+#include "bt_bdr.h"
 #include "bt_cmd.h"
 #include "bt_pairing.h"
 #include "bt_hid.h"
@@ -708,6 +709,20 @@ void execute_btstack_cmd(const char *cmd_in) {
         log_msg(msg);
         update_status(app_state == APP_READY ? "ready" : "standby");
         update_bthid_status();
+    } else if (strncasecmp(cmd, "bdr_pair", 8) == 0) {
+        /* BD Remote bridge (bt_bdr.c): register a real BD Remote held in pairing mode */
+        bt_bdr_pair_start();
+    } else if (strncasecmp(cmd, "bdr_forget", 10) == 0) {
+        bt_bdr_forget();
+    } else if (strncasecmp(cmd, "inquiry_diag", 12) == 0) {
+        /* "inquiry_diag [liac]": a 10 s Classic inquiry with the general (default) or the limited
+         * access code; bt_main.c logs each device found (address, class, Device ID, name) */
+        bool liac = strstr(cmd + 12, "liac") != NULL || strstr(cmd + 12, "LIAC") != NULL;
+        gap_inquiry_set_lap(liac ? 0x9E8B00 : 0x9E8B33);
+        int err = gap_inquiry_start(8);
+        char msg[96];
+        snprintf(msg, sizeof(msg), "Inquiry diag: %s inquiry started (err=%d)", liac ? "LIMITED (LIAC)" : "GENERAL (GIAC)", err);
+        log_msg(msg);
     } else if (strncasecmp(cmd, "pair_host_off", 13) == 0) {
         pairing_mode_off("requested");
     } else if (strncasecmp(cmd, "pin_reply", 9) == 0 || strncasecmp(cmd, "pin_cancel", 10) == 0) {

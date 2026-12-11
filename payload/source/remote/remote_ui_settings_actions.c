@@ -309,6 +309,9 @@ void execute_settings_action(int idx) {
                 g_factory_reset_stage = 0;
                 g_selected_sub_item = 0;
                 break;
+            case 3:
+                ui_btpair_open();
+                break;
             default: break;
         }
         return;

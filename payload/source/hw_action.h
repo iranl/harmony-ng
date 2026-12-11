@@ -261,4 +261,11 @@ int hw_plugin_command_send(const char *plugin_id, const char *dev_id, const char
 }
 #endif
 
+/* A PlayStation 3 device (by model or name): the Hub reaches it only over Bluetooth */
+int hw_device_is_ps3(const cJSON *dev);
+/* Controlling a PS3 device without a paired PS3 host: asks the remote to show pairing */
+void hw_bt_pair_prompt_check(const cJSON *dev, const char *dev_id);
+/* The same for every device of an activity that is starting */
+void hw_bt_pair_prompt_activity(const char *activity_id);
+
 #endif /* HARMONY_HW_ACTION_H */

@@ -24,7 +24,9 @@ extern "C" {
 #define BT_PROFILE_PS3      1
 
 #define PS3_REMOTE_NAME     "BD Remote Control"
-#define PS3_REMOTE_COD      0x00050C   /* Peripheral, remote control */
+/* Peripheral, remote control, with the limited discoverable bit (0x2000) of the real remote: it
+ * registers in limited discoverable mode (bt_main.c answers the LIAC too) */
+#define PS3_REMOTE_COD      0x00250C
 #define PS3_REMOTE_SUBCLASS 0x0C
 #define PS3_REMOTE_VID      0x054C     /* Sony */
 #define PS3_REMOTE_PID      0x0306

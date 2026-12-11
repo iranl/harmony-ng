@@ -6,6 +6,7 @@
 #include "bt_status_json.h"
 #include "bt_pin.h"
 #include "bt_ps3.h"
+#include "bt_bdr.h"
 #include "bt_cmd.h"
 #include "../atomic_file.h"
 #include "../net_device.h"
@@ -391,6 +392,9 @@ void update_status(const char *state_str) {
     v.pin_state = pin_state_name(pin_state());
     v.pin_name = "";
     v.pin_reason = pin_reason_name(pin_state_reason());
+    snprintf(v.bdr_addr, sizeof(v.bdr_addr), "%s", bt_bdr_addr_str());
+    v.bdr_connected = bt_bdr_connected();
+    v.bdr_pairing = bt_bdr_pairing();
     if (pin_state() != PIN_STATE_NONE) {
         const uint8_t *pa = pin_state_addr();
         snprintf(v.pin_addr, sizeof(v.pin_addr), "%s", bd_addr_to_str(pa));
@@ -410,7 +414,8 @@ void update_status(const char *state_str) {
         snprintf(h->addr, sizeof(h->addr), "%s", bd_addr_to_str(g_hosts[i].addr));
         h->name = g_hosts[i].name;
         h->connected = g_hosts[i].connected;
-        h->paired = gap_get_link_key_for_bd_addr(ha, lk, &lkt);
+        /* a PS3 host never has one: it is paired once it registered the BD Remote */
+        h->paired = gap_get_link_key_for_bd_addr(ha, lk, &lkt) || g_hosts[i].profile == BT_PROFILE_PS3;
         h->cid = g_hosts[i].hid_cid;
         h->profile = bt_profile_name(g_hosts[i].profile);
         h->pages = g_hosts[i].profile == BT_PROFILE_PS3 ? 0 : host_pages_effective(&g_hosts[i]);
@@ -1161,8 +1166,14 @@ void try_connect_host_addr(const bd_addr_t addr) {
         }
     }
 
+    /* A PlayStation 3 holds no link key for its BD Remote: its HID channels open without
+     * authentication (L2CAP takes the level when the channel is created) */
+    bool ps3_host = host_profile_load(addr) == BT_PROFILE_PS3;
+    gap_security_level_t prev_level = gap_get_security_level();
+    if (ps3_host) gap_set_security_level(LEVEL_0);
     uint16_t cid = 0;
     uint8_t status = hid_device_connect((uint8_t*)addr, &cid);
+    if (ps3_host) gap_set_security_level(prev_level);
     if (status != ERROR_CODE_SUCCESS || cid == 0) {
         g_host_connecting = false;
         if ((app_state == APP_SCANNING && !g_user_scan_active) || g_adv_listen_active) {

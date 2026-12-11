@@ -336,6 +336,19 @@ void rf_send_sleep_request(const char *act_id, uint16_t minutes) {
     else printf("[*] RF TX SLEEP_REQUEST: %u min (%s)\n", (unsigned)minutes, act_id);
 }
 
+void rf_send_bt_pair_request(uint8_t op, uint8_t profile, const char *dev_id, const char *pin) {
+    if (g_rf_fd < 0) return;
+    rf_frame_t f;
+    uint8_t payload[25] = {0};
+    payload[0] = op;
+    payload[1] = profile;
+    if (op == RF_BTP_OP_PIN && pin) strncpy((char *)&payload[2], pin, 16);
+    else if (dev_id) strncpy((char *)&payload[2], dev_id, 8);
+    rf_build_frame(&f, g_remote_slot, RF_MSG_BT_PAIR_REQUEST, ++g_tx_seq, 0, payload, 18);
+    rf_send_frame(&f);
+    if (op != RF_BTP_OP_QUERY) printf("[*] RF TX BT_PAIR_REQUEST: op %u profile %u dev %s\n", op, profile, dev_id ? dev_id : "-");
+}
+
 static void send_act_btn_press(const char *act_id, uint8_t btn_idx, const char *label, uint8_t cmd_flags) {
     if (g_rf_fd < 0) return;
     rf_frame_t f;
@@ -546,7 +559,7 @@ void send_version_report_rf(void) {
     payload[3] = (uint8_t)g_config_version;
     payload[4] = RF_CAP_ACT_DEVICES | RF_CAP_LONG_NAMES | RF_CAP_UNIT_ID | RF_CAP_DEVICE_CMDS | RF_CAP_SWITCH_START |
                  RF_CAP_HELP_KEY | RF_CAP_STREAM_PUSH | RF_CAP_BUTTON_ICONS;
-    payload[5] = (uint8_t)((RF_CAP_SLEEP_TIMER | RF_CAP_GESTURES | RF_CAP_BUTTON_LAYOUT | RF_CAP_ACT_UI_OPTS) >> 8); /* the second byte of the capabilities */
+    payload[5] = (uint8_t)((RF_CAP_SLEEP_TIMER | RF_CAP_GESTURES | RF_CAP_BUTTON_LAYOUT | RF_CAP_ACT_UI_OPTS | RF_CAP_BT_PAIRING) >> 8); /* the second byte of the capabilities */
     /* RF_CAP_TIME64_KERNEL tells the Hub this remote's kernel has the 64-bit time system calls
      * (release 5 or newer), so it may send a "v4-time64" remote_ui over RF (the stock 2.6.37
      * kernel cannot run one). From the running kernel, not the build: a remote back on stock

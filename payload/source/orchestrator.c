@@ -1113,6 +1113,10 @@ static int switch_activity_locked(const char *target_activity_id, int dry_run,
         hub_send_btstack_cmd("stop_reconnect\n");
     }
 
+    /* a device of the activity that the Hub reaches only over Bluetooth, with no host paired:
+     * the remote in use shows how to pair it (hw_action.c) */
+    hw_bt_pair_prompt_activity(target_activity_id);
+
     int rc = orch_compile_transition(target_activity_id);
     if (rc != 0) {
         clear_activity_target();

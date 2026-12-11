@@ -297,6 +297,11 @@ void device_browser_move(int delta) {
 
 /* Open a device from the list, or send the chosen command to the Hub */
 void device_browser_activate(int n) {
+    /* a Bluetooth device with no commands: OK pairs the Hub with it */
+    if (g_browse_dev >= 0 && browser_item_count() <= 0 && ui_btpair_device_is_bt(g_browse_dev)) {
+        ui_btpair_open_for(g_browse_dev);
+        return;
+    }
     if (n < 0 || n >= browser_item_count()) return;
     g_browse_sel = n;
     if (g_browse_dev < 0) {
@@ -329,6 +334,11 @@ void render_device_browser_view(void) {
         char fit[RF_NAME_SIZE];
         fb_draw_text_aa(14, SETTINGS_HEADING_Y, fb_fit_text_aa(fit, sizeof(fit), g_rf_devices[g_browse_dev].name, &g_font_title, FB_WIDTH - 28), RGB_CYAN, &g_font_title);
         if (total <= 0) {
+            if (ui_btpair_device_is_bt(g_browse_dev)) {
+                fb_draw_text_aa(14, start_y + 10, tr(STR_BTP_DEV_BT), RGB_TEXT_MUTED, &g_font_main);
+                fb_draw_text_aa(14, start_y + 34, tr(STR_BTP_DEV_PAIR), RGB_CYAN, &g_font_main);
+                return;
+            }
             fb_draw_text_aa(14, start_y + 10, tr(STR_CONFIGURE_IN_WEBUI), RGB_TEXT_MUTED, &g_font_main);
             return;
         }

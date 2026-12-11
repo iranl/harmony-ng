@@ -26,6 +26,7 @@ void hub_events_emit(hub_event_type_t type, cJSON *payload) {
 }
 int hub_events_subscribe(hub_event_sink_fn fn, void *user) { (void)fn; (void)user; return 0; }
 int hw_device_bt_disconnect(const char *device_id) { (void)device_id; return 0; }
+void hw_bt_pair_prompt_activity(const char *activity_id) { (void)activity_id; }
 /* devices whose id starts with "bt" or "tvlinked" name a Bluetooth host (tvlinked: an infrared TV
  * that carries the bdaddr of a host) */
 int hw_device_bt_host(const char *device_id, char *out, size_t outlen) {

@@ -114,7 +114,7 @@ int activity_screen_bottom(void) {
 /* Overlays and states in which the screen takes no touch: the other handlers deal with them */
 static bool touch_blocked(void) {
     return !g_screen_on || g_is_switching_activity || g_is_syncing_config || g_is_ota_updating ||
-           g_menu_open || ui_help_active() || ui_sleep_active() || g_link_panel_open || g_key_hint_pending ||
+           g_menu_open || ui_help_active() || ui_sleep_active() || ui_btpair_active() || g_link_panel_open || g_key_hint_pending ||
            ui_charging_page_active();
 }
 

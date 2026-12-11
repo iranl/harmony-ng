@@ -9,6 +9,7 @@
 #include "rf_config_push.h"
 #include "rf_help.h"
 #include "rf_sleep.h"
+#include "rf_btpair.h"
 #include "rf_push_queue.h"
 #include "atomic_file.h"
 #include "hub_log.h"
@@ -201,6 +202,10 @@ void handle_rf_frame(const rf_frame_t *f) {
 
         case RF_MSG_SLEEP_REQUEST:
             rf_sleep_request(f);
+            break;
+
+        case RF_MSG_BT_PAIR_REQUEST:
+            rf_btpair_request(f);
             break;
 
         case RF_MSG_DEVICE_CMD_REQUEST: {

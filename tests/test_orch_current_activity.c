@@ -22,6 +22,7 @@ void config_store_release(cfg_snap_t **snap) { *snap = NULL; }
 void hub_events_emit(hub_event_type_t type, cJSON *payload) { (void)type; cJSON_Delete(payload); }
 int hub_events_subscribe(hub_event_sink_fn fn, void *user) { (void)fn; (void)user; return 0; }
 int hw_device_bt_disconnect(const char *device_id) { (void)device_id; return 0; }
+void hw_bt_pair_prompt_activity(const char *activity_id) { (void)activity_id; }
 int hw_device_bt_host(const char *device_id, char *out, size_t outlen) { (void)device_id; (void)out; (void)outlen; return -1; }
 int hw_device_command_send(const char *device_id, const char *command) { (void)device_id; (void)command; return 0; }
 int hw_device_command_send_action(const char *target, int match_mode, const char *command, int action) {
