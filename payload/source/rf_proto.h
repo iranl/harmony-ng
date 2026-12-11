@@ -212,6 +212,9 @@
 #define RF_CAP_ACT_UI_OPTS         0x0800  /* supports RF_MSG_ACT_FLAGS + RF_CTYPE_FAVORITE + SETTINGS_PUSH payload[24], 32 devices and the ACT_DEVICES append bit */
 #define RF_CAP_TIME64_KERNEL       0x1000  /* the remote's kernel has the 64-bit time system calls (release 5
                                               or newer): it can run a "v4-time64" remote_ui (ota_source.h) */
+#define RF_CAP_SHARED_LIBC         0x2000  /* the remote's root file system has the shared uClibc-ng of its
+                                              platform (/lib, build/build_rootfs6_remote.sh): it can run
+                                              the shared-library remote image (RF_OTA_SHARED_IMAGE) */
 
 /* The keys of the touch remotes' gesture screen (RF_MSG_BUTTON_PRESS), named by the Hub as the stock
  * remote named them (rf_keymap.c map_button_code()): a key map binds them like any other key */

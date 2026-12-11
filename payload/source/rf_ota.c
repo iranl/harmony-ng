@@ -244,6 +244,10 @@ static void get_hub_version(char *out_ver, size_t sz) {
 }
 
 bool rf_ota_verify_manifest(const uint8_t *digest, char *err_buf, size_t err_sz) {
+    return rf_ota_verify_manifest_for(RF_OTA_STATIC_IMAGE, digest, err_buf, err_sz);
+}
+
+bool rf_ota_verify_manifest_for(const char *name, const uint8_t *digest, char *err_buf, size_t err_sz) {
     const char *manifest_path = "/tmp/remote_manifest.json";
     const char *sig_path = "/tmp/remote_manifest.json.sig";
     if (err_buf && err_sz > 0) {
@@ -309,7 +313,9 @@ bool rf_ota_verify_manifest(const uint8_t *digest, char *err_buf, size_t err_sz)
 
         cJSON *files = cJSON_GetObjectItemCaseSensitive(mroot, "files");
         if (files && cJSON_IsObject(files)) {
-            cJSON *file_obj = cJSON_GetObjectItemCaseSensitive(files, "bin/arm/remote_ui.ota.gz");
+            char key[96];
+            snprintf(key, sizeof(key), "bin/arm/%s", name);
+            cJSON *file_obj = cJSON_GetObjectItemCaseSensitive(files, key);
             if (file_obj && cJSON_IsObject(file_obj)) {
                 cJSON *j_sha = cJSON_GetObjectItemCaseSensitive(file_obj, "sha256");
                 if (j_sha && cJSON_IsString(j_sha) && j_sha->valuestring) {
@@ -419,6 +425,69 @@ bool rf_ota_retained_image_usable(const char *image_path, const char *record_pat
     return false;
 }
 
+/* A remote image: its name in bin/arm/ of a release, its copy in /tmp and the record of the
+ * channel that copy was checked for */
+typedef struct {
+    const char *name;
+    const char *path;
+    const char *record;
+} rf_ota_image_t;
+
+/* The image in /tmp, opened: the one retained there when still usable (was_staged), else
+ * downloaded with its signed manifest. NULL when there is none. */
+static FILE *rf_ota_open_image(const rf_ota_image_t *img, bool *was_staged) {
+    const char *manifest_path = "/tmp/remote_manifest.json";
+    /* Age limit: purge image if older than 2 hours to avoid stale RAM retention */
+    struct stat ota_st;
+    if (stat(img->path, &ota_st) == 0) {
+        if (time(NULL) - ota_st.st_mtime > 7200) {
+            printf("[*] Remote OTA image %s is older than 2 hours; purging stale cache\n", img->path);
+            unlink(img->path);
+            unlink(manifest_path);
+            unlink("/tmp/remote_manifest.json.sig");
+            unlink(img->record);
+        }
+    }
+
+    /* a retained image checked for another channel (or never checked, on a development channel)
+     * is not sent: it is fetched and checked again */
+    char why[200];
+    if (access(img->path, R_OK) == 0 && !rf_ota_retained_image_usable(img->path, img->record, why, sizeof(why))) {
+        printf("[*] Remote OTA image %s not used (%s): fetching it again\n", img->path, why);
+        unlink(img->path);
+        unlink(manifest_path);
+        unlink("/tmp/remote_manifest.json.sig");
+        unlink(img->record);
+    }
+
+    *was_staged = (access(img->path, R_OK) == 0);
+
+    FILE *f = fopen(img->path, "rb");
+    if (!f) {
+        printf("[*] Remote OTA image not found in /tmp. Downloading to %s...\n", img->path);
+        char repo[256] = {0};
+        get_ota_repo_source(repo, sizeof(repo));
+        char fetch_cmd[600];
+        snprintf(fetch_cmd, sizeof(fetch_cmd),
+                 "REMOTE_OTA_IMAGE='%s' /data/harmony/update.sh fetch-remote-ota '%s' >/tmp/ota_fetch.log 2>&1", img->name, repo);
+        int rc = -1;
+        if (access("/data/harmony/update.sh", X_OK) == 0) {
+            rc = system(fetch_cmd);
+        }
+        if (rc != 0 || access(img->path, R_OK) != 0) {
+            char wget_cmd[1500];
+            snprintf(wget_cmd, sizeof(wget_cmd),
+                     "LD_LIBRARY_PATH=/data/harmony/lib /data/harmony/bin/hub_fetch -T 10 -o /tmp/remote_manifest.json '%s/manifest.json' 2>/dev/null; "
+                     "LD_LIBRARY_PATH=/data/harmony/lib /data/harmony/bin/hub_fetch -T 10 -o /tmp/remote_manifest.json.sig '%s/manifest.json.sig' 2>/dev/null; "
+                     "LD_LIBRARY_PATH=/data/harmony/lib /data/harmony/bin/hub_fetch -T 20 -o '%s' '%s/bin/arm/%s' 2>/dev/null || rm -f '%s'",
+                     repo, repo, img->path, repo, img->name, img->path);
+            if (system(wget_cmd) != 0) { /* the result is the file */ }
+        }
+        f = fopen(img->path, "rb");
+    }
+    return f;
+}
+
 void *rf_ota_sender_worker(void *arg) {
     uint8_t target_slot = (uint8_t)(uintptr_t)arg;
     if (target_slot < 1 || target_slot > MAX_PAIRED_REMOTES) target_slot = g_remote_slot ? g_remote_slot : 1;
@@ -454,56 +523,24 @@ void *rf_ota_sender_worker(void *arg) {
     g_rf_ota.total_chunks = 0;
     pthread_mutex_unlock(&g_ota_lock);
 
-    const char *ota_path = "/tmp/remote_ui.ota.gz";
     const char *manifest_path = "/tmp/remote_manifest.json";
-
-    /* Age limit: purge image if older than 2 hours to avoid stale RAM retention */
-    struct stat ota_st;
-    if (stat(ota_path, &ota_st) == 0) {
-        if (time(NULL) - ota_st.st_mtime > 7200) {
-            printf("[*] Remote OTA image in /tmp is older than 2 hours; purging stale cache\n");
-            unlink(ota_path);
-            unlink(manifest_path);
-            unlink("/tmp/remote_manifest.json.sig");
-            unlink(RF_OTA_IMAGE_RECORD);
-        }
-    }
-
-    /* a retained image checked for another channel (or never checked, on a development channel)
-     * is not sent: it is fetched and checked again */
-    char why[200];
-    if (access(ota_path, R_OK) == 0 && !rf_ota_retained_image_usable(ota_path, RF_OTA_IMAGE_RECORD, why, sizeof(why))) {
-        printf("[*] Remote OTA image in /tmp not used (%s): fetching it again\n", why);
-        unlink(ota_path);
+    /* The shared-library image to a remote whose root file system has its C library
+     * (RF_CAP_SHARED_LIBC), else the static one. A release without the shared image (or a
+     * failed download of it) falls back to the static one, which every remote runs. */
+    static const rf_ota_image_t k_static = { RF_OTA_STATIC_IMAGE, "/tmp/" RF_OTA_STATIC_IMAGE, RF_OTA_IMAGE_RECORD };
+    static const rf_ota_image_t k_shared = { RF_OTA_SHARED_IMAGE, "/tmp/" RF_OTA_SHARED_IMAGE, RF_OTA_SHARED_IMAGE_RECORD };
+    const rf_ota_image_t *img = rf_remote_takes_shared_image(target_slot) ? &k_shared : &k_static;
+    bool was_staged = false;
+    FILE *f = rf_ota_open_image(img, &was_staged);
+    if (!f && img == &k_shared) {
+        printf("[*] No shared-library remote image: sending the static one\n");
+        /* a manifest left by the failed download is not the static image's check */
         unlink(manifest_path);
         unlink("/tmp/remote_manifest.json.sig");
-        unlink(RF_OTA_IMAGE_RECORD);
+        img = &k_static;
+        f = rf_ota_open_image(img, &was_staged);
     }
-
-    bool was_staged = (access(ota_path, R_OK) == 0);
-
-    FILE *f = fopen(ota_path, "rb");
-    if (!f) {
-        printf("[*] Remote OTA image not found in /tmp. Downloading to %s...\n", ota_path);
-        char repo[256] = {0};
-        get_ota_repo_source(repo, sizeof(repo));
-        char fetch_cmd[512];
-        snprintf(fetch_cmd, sizeof(fetch_cmd), "/data/harmony/update.sh fetch-remote-ota '%s' >/tmp/ota_fetch.log 2>&1", repo);
-        int rc = -1;
-        if (access("/data/harmony/update.sh", X_OK) == 0) {
-            rc = system(fetch_cmd);
-        }
-        if (rc != 0 || access(ota_path, R_OK) != 0) {
-            char wget_cmd[1400];
-            snprintf(wget_cmd, sizeof(wget_cmd),
-                     "LD_LIBRARY_PATH=/data/harmony/lib /data/harmony/bin/hub_fetch -T 10 -o /tmp/remote_manifest.json '%s/manifest.json' 2>/dev/null; "
-                     "LD_LIBRARY_PATH=/data/harmony/lib /data/harmony/bin/hub_fetch -T 10 -o /tmp/remote_manifest.json.sig '%s/manifest.json.sig' 2>/dev/null; "
-                     "LD_LIBRARY_PATH=/data/harmony/lib /data/harmony/bin/hub_fetch -T 20 -o /tmp/remote_ui.ota.gz '%s/bin/arm/remote_ui.ota.gz' 2>/dev/null",
-                     repo, repo, repo);
-            system(wget_cmd);
-        }
-        f = fopen(ota_path, "rb");
-    }
+    const char *ota_path = img->path;
     if (!f) {
         char err[128];
         snprintf(err, sizeof(err), "Failed to download OTA image to /tmp");
@@ -561,7 +598,7 @@ void *rf_ota_sender_worker(void *arg) {
     bool verified = !was_staged || has_manifest; /* then the image is the Hub's version */
     if (verified) {
         char manifest_err[128];
-        if (!rf_ota_verify_manifest(ota_digest, manifest_err, sizeof(manifest_err))) {
+        if (!rf_ota_verify_manifest_for(img->name, ota_digest, manifest_err, sizeof(manifest_err))) {
             fclose(f);
             unlink(ota_path);
             ota_set_status(-1, false, manifest_err);
@@ -569,7 +606,7 @@ void *rf_ota_sender_worker(void *arg) {
         }
         /* checked for this channel: a retry of a transfer that can be resumed may send it again
          * on this channel only (rf_ota_retained_image_usable) */
-        rf_ota_record_image_channel(RF_OTA_IMAGE_RECORD, ota_digest);
+        rf_ota_record_image_channel(img->record, ota_digest);
     }
 
     /* a config push that runs (or started while this downloaded) ends first: both use the radio

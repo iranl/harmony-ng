@@ -289,6 +289,60 @@ int main(void) {
     CHECK(access("/tmp/remote_ui.ota.gz", F_OK) != 0, "image older than 2 hours purged");
     CHECK(access(RF_OTA_IMAGE_RECORD, F_OK) != 0, "its channel record purged with it");
 
+    /* 7b. Which image goes to the remote: the shared-library one to a remote that reports
+     * RF_CAP_SHARED_LIBC, the static one otherwise, and the static one when there is no shared
+     * one (the download fails here: no update.sh, no hub_fetch). An empty image is refused and
+     * removed, which shows the one the worker took. */
+    {
+        const char *shared = "/tmp/" RF_OTA_SHARED_IMAGE;
+        uint16_t caps0 = g_remote_versions[0].caps;
+        s_mock_ack_res = -1; /* a non-empty image reaches OTA_START, the remote sleeps: kept */
+        g_ack_status = 0;
+        unlink(RF_OTA_IMAGE_RECORD);
+        unlink(RF_OTA_SHARED_IMAGE_RECORD);
+        unlink("/tmp/remote_manifest.json");
+
+        /* without the capability: the static image, the shared one left alone */
+        write_file(shared, "");
+        write_file("/tmp/remote_ui.ota.gz", "static image");
+        g_remote_versions[0].caps = caps0 & (uint16_t)~RF_CAP_SHARED_LIBC;
+        rf_ota_sender_worker((void *)(uintptr_t)1);
+        CHECK(access(shared, F_OK) == 0, "no RF_CAP_SHARED_LIBC: the shared-library image is not taken");
+        CHECK(access("/tmp/remote_ui.ota.gz", F_OK) == 0, "no RF_CAP_SHARED_LIBC: the static image is sent");
+
+        /* the rule: a v4-time64 Hub, a remote with the library (and the 6.18 kernel) */
+        CHECK(rf_shared_image_runs_on("v4-time64", RF_CAP_SHARED_LIBC | RF_CAP_TIME64_KERNEL),
+              "v4-time64 Hub, remote with the library: the shared-library image");
+        CHECK(!rf_shared_image_runs_on("v4", RF_CAP_SHARED_LIBC | RF_CAP_TIME64_KERNEL),
+              "a v4 Hub has no image for that library");
+        CHECK(!rf_shared_image_runs_on("v4-time64", RF_CAP_TIME64_KERNEL), "no library: the static image");
+        CHECK(!rf_shared_image_runs_on("v4-time64", RF_CAP_SHARED_LIBC), "no 6.18 kernel: the static image");
+        /* this test's build is "v4" (the host's C library): the cap alone changes nothing */
+        const char *platform0 = g_rf_image_platform;
+        g_rf_image_platform = "v4";
+        g_remote_versions[0].caps = caps0 | RF_CAP_SHARED_LIBC | RF_CAP_TIME64_KERNEL;
+        CHECK(!rf_remote_takes_shared_image(1), "a v4 Hub: no shared-library image even to a remote that has the library");
+
+        /* a v4-time64 Hub: the shared-library image (the empty one is refused), the static one left alone */
+        g_rf_image_platform = "v4-time64";
+        CHECK(rf_remote_takes_shared_image(1), "RF_CAP_SHARED_LIBC: the remote takes the shared-library image");
+        CHECK(!rf_remote_takes_shared_image(0) && !rf_remote_takes_shared_image(MAX_PAIRED_REMOTES + 1),
+              "no slot: no shared-library image");
+        rf_ota_sender_worker((void *)(uintptr_t)1);
+        CHECK(access(shared, F_OK) != 0, "RF_CAP_SHARED_LIBC: the shared-library image is taken");
+        CHECK(access("/tmp/remote_ui.ota.gz", F_OK) == 0, "RF_CAP_SHARED_LIBC: the static image left alone");
+
+        /* no shared-library image to be had: the static one (empty here, so refused) */
+        write_file("/tmp/remote_ui.ota.gz", "");
+        rf_ota_sender_worker((void *)(uintptr_t)1);
+        CHECK(access("/tmp/remote_ui.ota.gz", F_OK) != 0, "no shared-library image: the static one is sent instead");
+
+        g_remote_versions[0].caps = caps0;
+        g_rf_image_platform = platform0;
+        s_mock_ack_res = 0;
+        unlink(shared);
+    }
+
     /* 8. Clean up */
     unlink(RF_OTA_IMAGE_RECORD);
     unlink("/tmp/remote_ui.ota.gz");

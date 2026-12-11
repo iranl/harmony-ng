@@ -175,7 +175,17 @@ build_mips() {
 
 build_arm() {
     echo "=== Building BusyBox ${BB_VER} for the remote (ARM little-endian) ==="
+    # LINK=shared: the copy of the remote's Linux 6.18 root file system, which links the C library
+    # that system ships (build/build_rootfs6_remote.sh takes it and its applet list from this
+    # build folder). Otherwise static: the /data/busybox that remote/deploy_remote.py installs.
+    ARM_SHARED=0
+    [ "${LINK:-static}" = shared ] && ARM_SHARED=1
+    if [ "$ARM_SHARED" = 1 ] && [ "${TOOLCHAIN_VER:-}" = "2017.05" ]; then
+        echo "[!] LINK=shared is for the Linux 6.18 root file system: its C library comes from the default toolchain" >&2
+        exit 1
+    fi
     ARM_BUILD="$TMP_DIR/busybox-${BB_VER}-arm"
+    [ "$ARM_SHARED" = 1 ] && ARM_BUILD="$TMP_DIR/busybox-${BB_VER}-arm-shared"
     rm -rf "$ARM_BUILD"
     mkdir -p "$ARM_BUILD"
     tar -xjf "$BB_SRC" -C "$ARM_BUILD" --strip-components=1
@@ -185,9 +195,11 @@ build_arm() {
     use_toolchain armv5-eabi arm-buildroot-linux-uclibcgnueabi-
 
     make defconfig
-    # Enable static compilation and disable tc and seedrng
-    sed -i 's/.*CONFIG_STATIC.*/CONFIG_STATIC=y/' .config
-    sed -i 's/.*CONFIG_STATIC_LIBGCC.*/CONFIG_STATIC_LIBGCC=y/' .config
+    # Static unless LINK=shared; tc and seedrng disabled
+    if [ "$ARM_SHARED" = 0 ]; then
+        sed -i 's/.*CONFIG_STATIC.*/CONFIG_STATIC=y/' .config
+        sed -i 's/.*CONFIG_STATIC_LIBGCC.*/CONFIG_STATIC_LIBGCC=y/' .config
+    fi
     sed -i 's/CONFIG_TC=y/# CONFIG_TC is not set/' .config
     sed -i 's/CONFIG_FEATURE_TC_INGRESS=y/# CONFIG_FEATURE_TC_INGRESS is not set/' .config
     sed -i 's/CONFIG_SEEDRNG=y/# CONFIG_SEEDRNG is not set/' .config
@@ -203,6 +215,8 @@ build_arm() {
     # tools/install_remote_kernel6.py). The 2026.08-1 build (64-bit time) needs Linux 6.18.
     dest="$REPO_ROOT/remote/bin/busybox"
     [ "${TOOLCHAIN_VER:-}" = "2017.05" ] && dest="$REPO_ROOT/remote/bin/busybox_stock"
+    [ "$ARM_SHARED" = 1 ] && dest="$REPO_ROOT/build/output/kernel6_remote/bin/busybox"
+    mkdir -p "$(dirname "$dest")"
     cp busybox "$dest"
     echo "[+] ARM BusyBox built: $dest ($(ls -lh "$dest" | awk '{print $5}'))"
 }

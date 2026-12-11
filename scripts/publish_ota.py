@@ -63,7 +63,29 @@ HUB_LIBRARIES = [
 REMOTE_BINARIES = [
     "remote_ui",
     "remote_ui.ota.gz",
+    "remote_ui-shared.ota.gz",
 ]
+
+# The remote images hub_rf sends over RF (rf_ota.h) and the remote_ui each packs: the static one,
+# for every remote of the platform, and the one that links the C library of the remote's Linux
+# 6.18 root file system (build/compile_all.sh remote/bin/shared), for remotes that report it
+SHARED_REMOTE_PACKAGE = "remote_ui-shared.ota.gz"
+REMOTE_PACKAGES = {
+    "remote_ui.ota.gz": "remote_ui",
+    SHARED_REMOTE_PACKAGE: "shared/remote_ui",
+}
+REMOTE_PACKAGE_SCRIPTS = ["rcS.local", "init.sh", "remote_watchdog.sh", "safe_reboot.sh", "factory_reset.sh"]
+
+
+def package_remote(ota_tar: Path, remote_bin: Path) -> None:
+    """A remote image: remote_ui and the remote's scripts (no themes, no remote_sync)"""
+    with tarfile.open(ota_tar, "w:gz") as tar:
+        # no "elite_ui": a remote older than 2.4.0 is updated over USB (needs_usb)
+        tar.add(remote_bin, arcname="remote_ui")
+        for sf in REMOTE_PACKAGE_SCRIPTS:
+            sp = REPO_ROOT / "remote" / sf
+            if sp.is_file():
+                tar.add(sp, arcname=sf)
 
 PLATFORMS = ("v4", "v4-time64")
 
@@ -173,25 +195,28 @@ def package_ota(output_dir: Path, version: str, ota_installable: bool = True, ch
     arm_target = output_dir / "bin" / "arm"
     arm_target.mkdir(parents=True, exist_ok=True)
     for bname in REMOTE_BINARIES:
-        if bname == "remote_ui.ota.gz":
-            remote_bin = find_candidate_file("remote_ui", ARM_SEARCH_PATHS)
+        if bname in REMOTE_PACKAGES:
+            remote_bin = find_candidate_file(REMOTE_PACKAGES[bname], ARM_SEARCH_PATHS)
             if remote_bin and remote_bin.is_file():
                 ota_tar = arm_target / bname
                 print(f"[*] Packaging remote OTA bundle (binary + scripts) into {ota_tar.name}...")
-                with tarfile.open(ota_tar, "w:gz") as tar:
-                    # no "elite_ui": a remote older than 2.4.0 is updated over USB (needs_usb)
-                    tar.add(remote_bin, arcname="remote_ui")
-                    for sf in ["rcS.local", "init.sh", "remote_watchdog.sh", "safe_reboot.sh", "factory_reset.sh"]:
-                        sp = REPO_ROOT / "remote" / sf
-                        if sp.is_file():
-                            tar.add(sp, arcname=sf)
+                package_remote(ota_tar, remote_bin)
                 md5, sha = get_file_hashes(ota_tar)
                 manifest_files[f"bin/arm/{bname}"] = {
                     "size": ota_tar.stat().st_size,
                     "md5": md5,
                     "sha256": sha
                 }
-                continue
+            elif bname == SHARED_REMOTE_PACKAGE:
+                # only a v4-time64 build has one (build/compile_all.sh); a release of that
+                # platform without it sends every remote the larger static image
+                print(f"[-] Warning: no shared-library remote_ui ({REMOTE_PACKAGES[bname]}): "
+                      f"{bname} not published, remotes get the static image")
+                if "--require-signature" in sys.argv and build_platform() == "v4-time64":
+                    sys.exit(1)
+            else:
+                print(f"[-] Warning: remote binary {REMOTE_PACKAGES[bname]} not found in search paths")
+            continue
 
         src = find_candidate_file(bname, ARM_SEARCH_PATHS)
         if src and src.exists():

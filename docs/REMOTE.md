@@ -157,9 +157,16 @@ and from then on 300 s before the next one.
   and `assets/custom/` (icons the Hub sent).
 - **Update package** (`remote_ui.ota.gz`, built by `build/compile_all.sh remote`): a gzipped tar
   with `remote_ui`, `remote_sync`, `rcS.local`,
-  `init.sh`, `remote_watchdog.sh`, `factory_reset.sh`, `safe_reboot.sh` and `themes/`. After an RF
+  `init.sh`, `remote_watchdog.sh`, `factory_reset.sh`, `safe_reboot.sh` and `themes/`. The same
+  build makes `remote_ui-shared.ota.gz` with `remote_ui` and `remote_sync` linked to the shared
+  C library (`remote/bin/shared/`). The Linux 6.18 root file system ships that library in `/lib`
+  (`build/build_rootfs6_remote.sh`, which also links BusyBox and dropbear to it). The Hub sends
+  the shared package to a remote that reports the library (`RF_CAP_SHARED_LIBC`), and the static
+  one to the others. A remote on an older 6.18 root file system gets the shared package only
+  after `tools/install_remote_kernel6.py` installs the new one. After an RF
   transfer the remote checks the SHA-256 digest, unpacks to `/tmp/remote_ota_pkg`, checks that
-  `remote_ui` is an ELF file, writes every file as `<target>.new` next to its target, replaces
+  `remote_ui` is an ELF file whose loader (`PT_INTERP`, for a shared-library build) exists on
+  this system, writes every file as `<target>.new` next to its target, replaces
   the packaged themes, then renames each file into place and keeps the previous one as
   `<target>.bak`. It then reboots on the cradle or USB, and restarts `remote_ui` in place on
   battery.

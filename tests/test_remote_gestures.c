@@ -354,6 +354,49 @@ int main(void) {
         CHECK(hi >= 0 && ((hi << 8) & RF_CAP_GESTURES), "the other bits stay");
     }
     s_fake_release = NULL;
+    /* RF_CAP_SHARED_LIBC: the root file system's /lib holds the whole shared C library, and the
+     * kernel is the Linux 6.18 one (the stock system's /lib has another C library) */
+    {
+        char libdir[] = "/tmp/test_remote_libc_XXXXXX";
+        CHECK(mkdtemp(libdir) != NULL, "a directory for the fake /lib");
+        g_rf_libc_dir = libdir;
+        static const char *const libs[] = {"libc.so.0", "ld-uClibc.so.0", "ld-uClibc.so.1"};
+        /* n libraries present: 0, 2 (one missing), 3 (all) */
+        static const int present[] = {0, 2, 3};
+        for (int c = 0; c < 3; c++) {
+            for (int i = 0; i < 3; i++) {
+                char p[256];
+                snprintf(p, sizeof(p), "%s/%s", libdir, libs[i]);
+                if (i < present[c]) {
+                    FILE *lf = fopen(p, "w");
+                    if (lf) fclose(lf);
+                } else {
+                    unlink(p);
+                }
+            }
+            for (int k = 0; k < 2; k++) {
+                s_fake_release = releases[k];
+                while (read(s_rx_fd, f, sizeof(f)) == (ssize_t)sizeof(f)) {}
+                send_version_report_rf();
+                int hi = -1;
+                while (read(s_rx_fd, f, sizeof(f)) == (ssize_t)sizeof(f))
+                    if (f[5] == RF_MSG_VERSION_REPORT) hi = f[7 + 5];
+                bool want = k == 1 && present[c] == 3;
+                char msg[160];
+                snprintf(msg, sizeof(msg), "RF_CAP_SHARED_LIBC %s with %d of 3 libraries on the %s kernel",
+                         want ? "set" : "not set", present[c], k ? "Linux 6.18" : "stock");
+                CHECK(hi >= 0 && (((hi << 8) & RF_CAP_SHARED_LIBC) != 0) == want, msg);
+            }
+        }
+        for (int i = 0; i < 3; i++) {
+            char p[256];
+            snprintf(p, sizeof(p), "%s/%s", libdir, libs[i]);
+            unlink(p);
+        }
+        rmdir(libdir);
+        g_rf_libc_dir = "/lib";
+        s_fake_release = NULL;
+    }
     /* the release rule itself, on both sides of it */
     CHECK(!rf_kernel_has_time64("2.6.37"), "stock 2.6.37: no 64-bit time calls");
     CHECK(!rf_kernel_has_time64("4.19.0"), "release 4: none");

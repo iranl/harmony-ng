@@ -41,6 +41,12 @@ typedef struct {
 } ota_file_t;
 int ota_package_files(const char *pkg_dir, const char *data_dir, const char *initd_dir, ota_file_t *files, int max);
 int ota_stage_files(const ota_file_t *files, int n, uint64_t free_margin);
+/* The program at path can start here as far as its loader goes: a static program (no
+ * PT_INTERP), or one whose loader (PT_INTERP, below root: "" on the remote) exists. A shared-library
+ * remote_ui sent to a root file system without the C library (an older Linux 6.18 rootfs, a
+ * package staged by hand) is refused before it replaces the working one. False for a 32-bit ELF
+ * whose program headers cannot be read. */
+bool ota_elf_loader_present(const char *path, const char *root);
 int ota_commit_files(const ota_file_t *files, int n);
 
 #ifdef __cplusplus

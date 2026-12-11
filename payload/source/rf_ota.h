@@ -12,8 +12,17 @@ void ota_set_status(int status, bool in_prog, const char *err);
 void ota_note_chunk_ack(uint8_t slot, const uint8_t *payload); /* every RF_MSG_ACK; uses windowed OTA chunk ACKs of the remote being updated only */
 void *rf_ota_sender_worker(void *arg);
 bool rf_ota_verify_manifest(const uint8_t *digest, char *err_buf, size_t err_sz);
+/* The same for the image named name in the manifest's bin/arm/ (RF_OTA_STATIC_IMAGE or
+ * RF_OTA_SHARED_IMAGE) */
+bool rf_ota_verify_manifest_for(const char *name, const uint8_t *digest, char *err_buf, size_t err_sz);
+/* The two remote images of a release (scripts/publish_ota.py, bin/arm/): the static one runs on
+ * every remote of the platform; the shared-library one, smaller, needs the C library of the
+ * Linux 6.18 root file system and goes to remotes that report RF_CAP_SHARED_LIBC */
+#define RF_OTA_STATIC_IMAGE "remote_ui.ota.gz"
+#define RF_OTA_SHARED_IMAGE "remote_ui-shared.ota.gz"
 /* The channel a retained remote image (/tmp/remote_ui.ota.gz) was checked for, next to it */
 #define RF_OTA_IMAGE_RECORD "/tmp/remote_ui.ota.channel"
+#define RF_OTA_SHARED_IMAGE_RECORD "/tmp/remote_ui-shared.ota.channel"
 void rf_ota_record_image_channel(const char *record_path, const uint8_t digest[32]);
 bool rf_ota_retained_image_usable(const char *image_path, const char *record_path, char *why, size_t why_sz);
 /* The update source for a remote image download: source= of update_state.conf when it fits

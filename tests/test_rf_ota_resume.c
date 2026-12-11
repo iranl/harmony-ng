@@ -387,6 +387,77 @@ int main(void) {
         printf("[+] Step 9 passed: an update installed while the backup runs keeps the backup\n");
     }
 
+    /* 10. ota_elf_loader_present: a static remote_ui always; a shared-library one only when its
+     * loader (PT_INTERP) is in the root file system; anything unreadable never */
+    {
+        char root[] = "/tmp/test_ota_loader_XXXXXX";
+        assert(mkdtemp(root) != NULL);
+        char libdir[300], loader[320], prog[300];
+        snprintf(libdir, sizeof(libdir), "%s/lib", root);
+        snprintf(loader, sizeof(loader), "%s/ld-uClibc.so.0", libdir);
+        snprintf(prog, sizeof(prog), "%s/remote_ui", root);
+        assert(mkdir(libdir, 0755) == 0);
+
+        /* An ELF32 little-endian file: header, nph program headers at 52, the interpreter
+         * string at 200 when interp is given */
+        #define LE32(b, v) do { (b)[0] = (uint8_t)(v); (b)[1] = (uint8_t)((v) >> 8); \
+                                (b)[2] = (uint8_t)((v) >> 16); (b)[3] = (uint8_t)((v) >> 24); } while (0)
+        #define LE16(b, v) do { (b)[0] = (uint8_t)(v); (b)[1] = (uint8_t)((v) >> 8); } while (0)
+        uint8_t img[256];
+        const char *interp = "/lib/ld-uClibc.so.0";
+        for (int c = 0; c < 2; c++) {
+            memset(img, 0, sizeof(img));
+            memcpy(img, "\177ELF", 4);
+            img[4] = 1; img[5] = 1; img[6] = 1;
+            LE32(img + 28, 52);   /* e_phoff */
+            LE16(img + 42, 32);   /* e_phentsize */
+            LE16(img + 44, 2);    /* e_phnum */
+            LE32(img + 52, 1);    /* PT_LOAD */
+            if (c == 1) {
+                LE32(img + 84, 3);                              /* PT_INTERP */
+                LE32(img + 84 + 4, 200);                        /* p_offset */
+                LE32(img + 84 + 16, (uint32_t)strlen(interp) + 1); /* p_filesz */
+                memcpy(img + 200, interp, strlen(interp) + 1);
+            } else {
+                LE32(img + 84, 1);
+            }
+            FILE *pf = fopen(prog, "wb");
+            assert(pf && fwrite(img, 1, sizeof(img), pf) == sizeof(img));
+            fclose(pf);
+            if (c == 0) {
+                assert(ota_elf_loader_present(prog, root));
+            } else {
+                assert(!ota_elf_loader_present(prog, root)); /* no loader yet */
+                FILE *lf = fopen(loader, "w");
+                assert(lf);
+                fclose(lf);
+                assert(ota_elf_loader_present(prog, root));
+                unlink(loader);
+            }
+        }
+        /* an interpreter string without its end, or truncated program headers: refused */
+        img[200 + strlen(interp)] = 'x';
+        FILE *pf = fopen(prog, "wb");
+        assert(pf && fwrite(img, 1, sizeof(img), pf) == sizeof(img));
+        fclose(pf);
+        assert(!ota_elf_loader_present(prog, root));
+        pf = fopen(prog, "wb");
+        assert(pf && fwrite(img, 1, 60, pf) == 60);
+        fclose(pf);
+        assert(!ota_elf_loader_present(prog, root));
+        /* a 64-bit ELF, or no ELF at all: not the remote's program */
+        img[4] = 2;
+        pf = fopen(prog, "wb");
+        assert(pf && fwrite(img, 1, sizeof(img), pf) == sizeof(img));
+        fclose(pf);
+        assert(!ota_elf_loader_present(prog, root));
+        assert(!ota_elf_loader_present("/nonexistent/remote_ui", root));
+        #undef LE32
+        #undef LE16
+        unlink(prog); rmdir(libdir); rmdir(root);
+        printf("[+] Step 10 passed: a shared-library remote_ui is installed only where its loader is\n");
+    }
+
     /* Clean up */
     unlink("/tmp/remote_ui.ota.gz");
     unlink("/tmp/remote_ui.ota.meta");

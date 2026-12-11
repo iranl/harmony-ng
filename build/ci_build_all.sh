@@ -68,6 +68,8 @@ mkdir -p "$DEV_OUT/bin/arm" "$DEV_OUT/kernel6"
 cp -f build/ota_staging/hub_ota.tar.gz "$DEV_OUT/"
 cp -f build/output/platform "$DEV_OUT/platform"
 cp -f build/ota_staging/bin/arm/remote_ui.ota.gz "$DEV_OUT/bin/arm/"
+# the shared-library remote image (v4-time64 builds: build/compile_all.sh remote/bin/shared)
+[ ! -f build/ota_staging/bin/arm/remote_ui-shared.ota.gz ] || cp -f build/ota_staging/bin/arm/remote_ui-shared.ota.gz "$DEV_OUT/bin/arm/"
 cp -f build/ota_staging/kernel6/harmony-hub-flash.uImage build/ota_staging/kernel6/harmony-hub-rootfs.sqfs "$DEV_OUT/kernel6/"
 ls -lR "$DEV_OUT"
 echo "[+] Development build v$DEV_VERSION ready in $DEV_OUT (unsigned)"

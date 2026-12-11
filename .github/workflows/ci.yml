@@ -164,8 +164,9 @@ jobs:
         run: |
           chmod +x build/*.sh
           ./build/compile_all.sh remote
-          file remote/bin/remote_ui
-          ls -lh remote/bin/remote_ui remote/bin/remote_sync
+          file remote/bin/remote_ui remote/bin/shared/remote_ui
+          ls -lh remote/bin/remote_ui remote/bin/remote_sync remote/bin/shared/remote_ui remote/bin/shared/remote_sync \
+                 remote/bin/remote_ui.ota.gz remote/bin/remote_ui-shared.ota.gz
       - name: Build host screen renderer and render the empty home screen
         run: |
           tools/remote_render/build.sh

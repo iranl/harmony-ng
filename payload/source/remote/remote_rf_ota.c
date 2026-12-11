@@ -410,6 +410,54 @@ int ota_package_files(const char *pkg_dir, const char *data_dir, const char *ini
     return n;
 }
 
+/* ELF32 little-endian fields (the remote is ARM little-endian; read byte by byte, so the test
+ * host's own order does not matter) */
+static uint32_t ota_le32(const uint8_t *b) {
+    return (uint32_t)b[0] | ((uint32_t)b[1] << 8) | ((uint32_t)b[2] << 16) | ((uint32_t)b[3] << 24);
+}
+static uint16_t ota_le16(const uint8_t *b) { return (uint16_t)(b[0] | (b[1] << 8)); }
+
+bool ota_elf_loader_present(const char *path, const char *root) {
+    FILE *f = fopen(path, "rb");
+    if (!f) return false;
+    uint8_t eh[52];
+    bool ok = false;
+    if (fread(eh, 1, sizeof(eh), f) != sizeof(eh) || memcmp(eh, "\177ELF", 4) != 0 ||
+        eh[4] != 1 /* ELFCLASS32 */ || eh[5] != 1 /* ELFDATA2LSB */) {
+        fclose(f);
+        return false;
+    }
+    uint32_t phoff = ota_le32(eh + 28);
+    uint16_t phentsize = ota_le16(eh + 42), phnum = ota_le16(eh + 44);
+    if (phentsize < 32 || phnum == 0 || phnum > 64) {
+        fclose(f);
+        return false;
+    }
+    ok = true; /* no PT_INTERP: a static program */
+    for (uint16_t i = 0; i < phnum; i++) {
+        uint8_t ph[32];
+        if (fseek(f, (long)phoff + (long)i * phentsize, SEEK_SET) != 0 || fread(ph, 1, sizeof(ph), f) != sizeof(ph)) {
+            ok = false;
+            break;
+        }
+        if (ota_le32(ph) != 3 /* PT_INTERP */) continue;
+        uint32_t off = ota_le32(ph + 4), sz = ota_le32(ph + 16);
+        char interp[128];
+        if (sz < 2 || sz > sizeof(interp) || fseek(f, (long)off, SEEK_SET) != 0 || fread(interp, 1, sz, f) != sz ||
+            interp[sz - 1] != '\0' || interp[0] != '/') {
+            ok = false;
+            break;
+        }
+        char full[256];
+        snprintf(full, sizeof(full), "%s%s", root ? root : "", interp);
+        ok = access(full, R_OK) == 0;
+        if (!ok) printf("[-] OTA install: the new remote_ui needs %s, which this system does not have\n", interp);
+        break;
+    }
+    fclose(f);
+    return ok;
+}
+
 static void ota_drop_staged(const ota_file_t *files, int from, int to) {
     char neu[OTA_PATH_MAX + 8];
     for (int i = from; i < to; i++) {
@@ -724,6 +772,13 @@ bool handle_ota_frame(const rf_frame_t *f) {
                     }
                 }
                 fclose(felf);
+            }
+
+            /* a shared-library build needs its loader in this root file system: without it the
+             * new binary would not start, and the Hub is told the install failed */
+            if (valid_elf && !ota_elf_loader_present(bin_path, "")) {
+                ota_install_failed(f->seq);
+                return true;
             }
 
             rf_frame_t ack;

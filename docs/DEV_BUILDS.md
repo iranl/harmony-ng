@@ -120,7 +120,7 @@ one as not newer).
 | sweep | `main`'s `scripts/publish_dev_ota.py --sweep-only`, Environment `ota-dev` | only when the nightly is skipped because `main` did not move: remove the builds of closed pull requests and deleted branches (no signing key; pushes only when a folder goes) |
 
 The publish job reads the artifact as data, outside the checkout: it takes only
-`hub_ota.tar.gz`, `bin/arm/remote_ui.ota.gz`, the two `kernel6/` images and `platform` (regular
+`hub_ota.tar.gz`, `bin/arm/remote_ui.ota.gz` (and `bin/arm/remote_ui-shared.ota.gz` when the build has one), the two `kernel6/` images and `platform` (regular
 files, 32 MB per build), checks that `hub_daemon` and `remote_ui` carry the version, and writes a new
 `manifest.json` (`version`, `ota_installable`, `platform`, `dev: {channel, kind, pr, branch,
 sha, run, built_at}`, `files`) signed with `OTA_DEV_SIGNING_KEY`. It refuses a key that is not in

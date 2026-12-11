@@ -304,6 +304,11 @@ The remote sets no ACK request flag on `RF_MSG_BATTERY_STATUS`, `RF_MSG_REMOTE_C
     `v4-time64` `remote_ui` (docs/API.md 2.5). Taken from `uname` at each report, not from the
     build: a remote back on the stock 2.6.37 kernel never claims it. A Hub of platform
     `v4-time64` sends its remote image over RF only to a remote that reports it.
+  - `0x20` (`RF_CAP_SHARED_LIBC`, `0x2000`): the remote runs Linux 6.18 and its root file system
+    has the shared uClibc-ng in `/lib` (`libc.so.0`, `ld-uClibc.so.0`, `ld-uClibc.so.1`; root file
+    systems from `build/build_rootfs6_remote.sh` with that library). A `v4-time64` Hub then sends
+    the shared-library image `bin/arm/remote_ui-shared.ota.gz` (about 90 KB smaller) instead of
+    `bin/arm/remote_ui.ota.gz`, and the static one when its release has no shared image.
 
   The Hub stores both bytes as one 16-bit `caps`.
 

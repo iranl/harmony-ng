@@ -295,9 +295,22 @@ bool rf_image_runs_on(const char *platform, uint16_t caps) {
     return strcmp(platform, "v4-time64") != 0 || (caps & RF_CAP_TIME64_KERNEL);
 }
 
+const char *g_rf_image_platform = HARMONY_OTA_PLATFORM;
+
 bool rf_remote_can_run_image(uint8_t slot) {
     if (slot < 1 || slot > MAX_PAIRED_REMOTES) return false;
-    return rf_image_runs_on(HARMONY_OTA_PLATFORM, g_remote_versions[slot - 1].caps);
+    return rf_image_runs_on(g_rf_image_platform, g_remote_versions[slot - 1].caps);
+}
+
+bool rf_shared_image_runs_on(const char *platform, uint16_t caps) {
+    /* the remote's root file system has the C library of a v4-time64 build (uClibc-ng 1.0.59):
+     * a Hub of another platform has no shared-library image that links it */
+    return strcmp(platform, "v4-time64") == 0 && (caps & RF_CAP_SHARED_LIBC) && (caps & RF_CAP_TIME64_KERNEL);
+}
+
+bool rf_remote_takes_shared_image(uint8_t slot) {
+    if (slot < 1 || slot > MAX_PAIRED_REMOTES) return false;
+    return rf_shared_image_runs_on(g_rf_image_platform, g_remote_versions[slot - 1].caps);
 }
 
 /* A slot holds nothing worth a file: what rf_slot_forget() leaves */

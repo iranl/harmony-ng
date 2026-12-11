@@ -3,10 +3,13 @@
 # "Juniper"): an XZ squashfs that /kernel6/init on the UBIFS data volume loop-mounts as the lower
 # layer of an overlay (build/kernel6_remote/init). Run in WSL/Linux after:
 #
-#   bash build/build_busybox.sh arm          remote/bin/busybox (static)
-#   bash build/build_kernel6_remote.sh       build/output/kernel6_remote/kernel6-remote-modules.tgz
+#   LINK=shared bash build/build_busybox.sh arm   build/output/kernel6_remote/bin/busybox
+#   bash build/build_minimal_dropbear.sh arm      build/output/kernel6_remote/bin/dropbearmulti
+#   bash build/build_kernel6_remote.sh            build/output/kernel6_remote/kernel6-remote-modules.tgz
 #
-# Everything here is static (BusyBox, dropbear), as remote_ui is: no C library to ship. remote_ui
+# The image ships the shared uClibc-ng of the Bootlin 2026.08-1 ARM toolchain (/lib): BusyBox and
+# dropbear link it, and so does the shared-library remote_ui (build/compile_all.sh remote/bin/shared),
+# which the Hub sends over RF to a remote that reports the library (RF_CAP_SHARED_LIBC). remote_ui
 # and its scripts stay in the data volume's data/ (/data), where the stock system has them.
 #
 # Output: $OUT/harmony-remote-rootfs.sqfs. Installed by tools/install_remote_kernel6.py.
@@ -16,9 +19,13 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 SRC="$REPO_ROOT/build/kernel6_remote"
 OUT="${OUT:-$REPO_ROOT/build/output/kernel6_remote}"
-BUSYBOX="$REPO_ROOT/remote/bin/busybox"
-DROPBEAR="$REPO_ROOT/remote/bin/dropbearmulti_musl"
-BB_BUILD="$REPO_ROOT/build/tmp/busybox-1.36.1-arm"
+BUSYBOX="$OUT/bin/busybox"
+DROPBEAR="$OUT/bin/dropbearmulti"
+BB_BUILD="$REPO_ROOT/build/tmp/busybox-1.36.1-arm-shared"
+# the C library: the one remote_ui, BusyBox and dropbear were linked with (default toolchain)
+TC="$REPO_ROOT/build/toolchains/armv5-eabi--uclibc--stable-2026.08-1"
+SYSROOT="$TC/arm-buildroot-linux-uclibcgnueabi/sysroot"
+READELF="$TC/bin/arm-buildroot-linux-uclibcgnueabi-readelf"
 STAGE="${STAGE:-$HOME/kbuild6r/rootfs}"
 
 # Reproducible images, as build/build_kernel6.sh and build_rootfs6.sh: every time stamp is
@@ -41,7 +48,8 @@ if [ -n "${HOST_TOOLS:-}" ]; then
     export PATH="$HOST_TOOLS/usr/bin:$PATH"
 fi
 command -v mksquashfs >/dev/null || { echo "Error: mksquashfs not found (squashfs-tools)" >&2; exit 1; }
-for f in "$BUSYBOX" "$DROPBEAR" "$BB_BUILD/.config" "$OUT/kernel6-remote-modules.tgz"; do
+for f in "$BUSYBOX" "$DROPBEAR" "$BB_BUILD/.config" "$OUT/kernel6-remote-modules.tgz" "$READELF" \
+         "$SYSROOT/lib/libc.so.0" "$SYSROOT/lib/ld-uClibc.so.0"; do
     [ -f "$f" ] || { echo "Error: $f missing (see the header)" >&2; exit 1; }
 done
 
@@ -55,6 +63,15 @@ chmod 1777 tmp
 chmod 700 root
 for d in run log lock tmp; do ln -s volatile/$d var/$d; done
 
+# C library: the loader (ld-uClibc.so.0, which programs name; uClibc-ng 1.0.59 programs also
+# need it as ld-uClibc.so.1) and libc. remote_ui (payload/source/remote/remote_rf.c
+# rf_rootfs_has_shared_libc) reports RF_CAP_SHARED_LIBC when these three are in /lib.
+mkdir -p lib
+cp -a "$SYSROOT"/lib/ld-uClibc* "$SYSROOT"/lib/libuClibc-*.so "$SYSROOT"/lib/libc.so.0 "$SYSROOT"/lib/libc.so.1 lib/
+for l in libc.so.0 ld-uClibc.so.0 ld-uClibc.so.1; do
+    [ -e "lib/$l" ] || { echo "Error: the toolchain has no $l" >&2; exit 1; }
+done
+
 # BusyBox and its applets (paths from its build)
 install -m 755 "$BUSYBOX" bin/busybox
 (cd "$BB_BUILD" && make -s busybox.links > /dev/null 2>&1 || true)
@@ -66,7 +83,7 @@ done < "$BB_BUILD/busybox.links"
 [ -e bin/sh ] || ln -s busybox bin/sh
 [ -e sbin/init ] || { echo "Error: BusyBox has no init applet" >&2; exit 1; }
 
-# dropbear (static); host key and root's authorized_keys stay on the data volume, where the stock
+# dropbear (shared C library); host key and root's authorized_keys stay on the data volume, where the stock
 # system keeps them: the SSH fingerprint does not change with the kernel
 install -m 755 "$DROPBEAR" usr/sbin/dropbearmulti   # 644 in a git checkout
 for a in dropbear dropbearkey scp; do ln -s dropbearmulti usr/sbin/$a; done
@@ -97,6 +114,15 @@ done
 
 # kernel modules
 tar -xzf "$OUT/kernel6-remote-modules.tgz" -C lib/modules
+
+# every program finds the libraries it needs in the image (remote_ui and remote_sync in /data
+# too: build/compile_all.sh allows them only libc.so.0 and ld-uClibc.so.1)
+echo "=== Checking the binaries' libraries ==="
+for f in bin/busybox usr/sbin/dropbearmulti; do
+    for lib in $("$READELF" -d "$f" | sed -n 's/.*NEEDED.*\[\(.*\)\]/\1/p'); do
+        [ -e "lib/$lib" ] || { echo "Error: $f needs $lib, not in the image" >&2; exit 1; }
+    done
+done
 
 # every program must be executable (a Windows-mounted tree shows all files as executable and
 # hides a missing bit; a release builds from a checkout)

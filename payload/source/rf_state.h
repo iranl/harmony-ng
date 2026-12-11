@@ -162,6 +162,14 @@ bool rf_any_slot_active(void);
  * 2.6.37 kernel has no 64-bit time system calls: the image would not start there) */
 bool rf_image_runs_on(const char *platform, uint16_t caps);
 bool rf_remote_can_run_image(uint8_t slot);
+/* The platform of the Hub's remote images: HARMONY_OTA_PLATFORM (ota_source.h); tests set it */
+extern const char *g_rf_image_platform;
+/* A remote with these caps runs the shared-library remote image (RF_OTA_SHARED_IMAGE, rf_ota.h)
+ * of a Hub of this platform: a v4-time64 Hub, and a remote that reports RF_CAP_SHARED_LIBC (and
+ * RF_CAP_TIME64_KERNEL, which every remote that has the library reports) */
+bool rf_shared_image_runs_on(const char *platform, uint16_t caps);
+/* The remote in this slot takes the shared-library image, the smaller one to send */
+bool rf_remote_takes_shared_image(uint8_t slot);
 extern rf_ota_state_t g_rf_ota;
 extern pthread_mutex_t g_ota_lock;
 extern int g_debug_logging;

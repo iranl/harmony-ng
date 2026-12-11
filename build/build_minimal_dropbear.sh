@@ -5,7 +5,18 @@
 # (so no bignum code), no forwarding.
 # Static: the toolchain (uClibc-ng) and the stock uClibc 0.9.30 differ in ABI (sigset_t is 16 vs
 # 128 bytes), so a dynamic build against the Hub's /lib overruns every sigset_t and segfaults.
+#
+#   build_minimal_dropbear.sh        the Hub's (MIPS), for build/build_rootfs6.sh
+#   build_minimal_dropbear.sh arm    the screen remotes' (ARM), for build/build_rootfs6_remote.sh
+# Both link the shared uClibc-ng that the Linux 6.18 root file system ships.
 set -euo pipefail
+
+ARCH="${1:-mips}"
+case "$ARCH" in
+    mips|hub) ARCH=mips ;;
+    arm|remote) ARCH=arm ;;
+    *) echo "Usage: $0 [mips|arm]" >&2; exit 1 ;;
+esac
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
@@ -26,10 +37,23 @@ fi
 
 cd "$BUILD_DIR"
 
-if [ "${TOOLCHAIN_VER:-}" = "2017.05" ]; then
-    TC_CANDIDATES="$REPO_ROOT/build/toolchains/mips32--uclibc--stable"
+if [ "$ARCH" = arm ]; then
+    TC_ARCH=armv5-eabi
+    HOST=arm-buildroot-linux-uclibcgnueabi
+    OUT_BIN="$REPO_ROOT/build/output/kernel6_remote/bin"
+    if [ "${TOOLCHAIN_VER:-}" = "2017.05" ]; then
+        echo "[!] The remote's dropbear links the C library of its Linux 6.18 root file system: default toolchain only" >&2
+        exit 1
+    fi
 else
-    TC_CANDIDATES="$REPO_ROOT/build/toolchains/mips32--uclibc--stable-2026.08-1"
+    TC_ARCH=mips32
+    HOST=mips-buildroot-linux-uclibc
+    OUT_BIN="$REPO_ROOT/build/output/kernel6/bin"
+fi
+if [ "${TOOLCHAIN_VER:-}" = "2017.05" ]; then
+    TC_CANDIDATES="$REPO_ROOT/build/toolchains/$TC_ARCH--uclibc--stable"
+else
+    TC_CANDIDATES="$REPO_ROOT/build/toolchains/$TC_ARCH--uclibc--stable-2026.08-1"
 fi
 for t in $TC_CANDIDATES; do
     if [ -d "$t/bin" ]; then
@@ -78,10 +102,10 @@ cat << 'EOF' > localoptions.h
 #define DROPBEAR_SVR_PUBKEY_AUTH 1
 EOF
 
-CC="mips-buildroot-linux-uclibc-gcc"
-STRIP="mips-buildroot-linux-uclibc-strip"
+CC="$HOST-gcc"
+STRIP="$HOST-strip"
 # -flto objects need the plugin-aware archiver
-export AR="mips-buildroot-linux-uclibc-gcc-ar" RANLIB="mips-buildroot-linux-uclibc-gcc-ranlib"
+export AR="$HOST-gcc-ar" RANLIB="$HOST-gcc-ranlib"
 
 # --disable-harden below drops PIE and relro (size); its other flags are kept here.
 # No -mno-abicalls: mixed with the PIC static libc, scp -t segfaults on the Hub (-13 KB only).
@@ -91,7 +115,7 @@ LDFLAGS="-Os -flto -Wl,--gc-sections -Wl,-z,norelro -Wl,--build-id=none -Wl,--ha
 
 # syslog stays on (about 3 KB): the Hub runs syslogd, and a refused key or a missing host key
 # would otherwise leave no trace there
-./configure --host=mips-buildroot-linux-uclibc \
+./configure --host=$HOST \
     --prefix=/ \
     --disable-zlib \
     --disable-lastlog \
@@ -110,6 +134,6 @@ make -j"$(nproc)" PROGRAMS="dropbear dropbearkey scp" MULTI=1
 
 echo "=== RESULT DROPBEARMULTI ==="
 ls -l dropbearmulti
-mips-buildroot-linux-uclibc-size dropbearmulti
-mkdir -p "$REPO_ROOT/build/output/kernel6/bin"
-cp dropbearmulti "$REPO_ROOT/build/output/kernel6/bin/"
+"$HOST-size" dropbearmulti
+mkdir -p "$OUT_BIN"
+cp dropbearmulti "$OUT_BIN/"

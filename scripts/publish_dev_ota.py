@@ -7,7 +7,7 @@ data: it is read from a directory outside the checkout and nothing in it is run 
 
   1. The key: its public half must be in main's OTA_DEV_PUBKEYS and not a release key.
   2. Only the allow-listed files are taken (regular files, size capped): hub_ota.tar.gz,
-     bin/arm/remote_ui.ota.gz, the two Linux 6.18 images and platform (the platform the binaries
+     bin/arm/remote_ui.ota.gz (and bin/arm/remote_ui-shared.ota.gz when built), the two Linux 6.18 images and platform (the platform the binaries
      were built for: a name from PLATFORMS, exactly, or the build is refused). Everything else in the artifact is
      ignored; the manifest is built new here from hashes computed here, never edited from one the
      build wrote.
@@ -70,6 +70,8 @@ ALLOWED = {
     "platform": False,
     "hub_ota.tar.gz": True,
     "bin/arm/remote_ui.ota.gz": True,
+    # the shared-library remote image (rf_ota.h RF_OTA_SHARED_IMAGE): v4-time64 builds only
+    "bin/arm/remote_ui-shared.ota.gz": False,
     "kernel6/harmony-hub-flash.uImage": True,
     "kernel6/harmony-hub-rootfs.sqfs": True,
 }
@@ -186,8 +188,9 @@ def check_versions(files: dict[str, Path], version: str) -> None:
         raise PublishError(f"hub_ota.tar.gz: its VERSION is not {version}")
     if not has_version(read_member(pkg, "bin/hub_daemon"), version):
         raise PublishError(f"hub_daemon does not carry v{version}: the version edit did not reach the binaries")
-    if not has_version(read_member(files["bin/arm/remote_ui.ota.gz"], "remote_ui"), version):
-        raise PublishError(f"remote_ui does not carry v{version}: the version edit did not reach the binaries")
+    for image in ("bin/arm/remote_ui.ota.gz", "bin/arm/remote_ui-shared.ota.gz"):
+        if image in files and not has_version(read_member(files[image], "remote_ui"), version):
+            raise PublishError(f"remote_ui in {image} does not carry v{version}: the version edit did not reach the binaries")
 
 
 def read_index(tree: Path) -> list[dict]:

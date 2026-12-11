@@ -79,7 +79,8 @@ def main():
     rtmp = os.path.join(d, "rtmp")  # hub_rf's /tmp: the retained remote image
     os.mkdir(rtmp)
     remote_files = [os.path.join(rtmp, n) for n in ("remote_ui.ota.gz", "remote_manifest.json",
-                                                    "remote_manifest.json.sig", "remote_ui.ota.channel")]
+                                                    "remote_manifest.json.sig", "remote_ui.ota.channel",
+                                                    "remote_ui-shared.ota.gz", "remote_ui-shared.ota.channel")]
 
     def stage_remote():
         for p in remote_files:
@@ -135,7 +136,7 @@ def main():
                   remote_left())
             stage_remote()
             st, r = hub.http_post("/api/update-channel", {"channel": "pr", "pr": 317}, headers=ADMIN)
-            check(len(remote_left()) == 4, "the same channel again keeps it", remote_left())
+            check(len(remote_left()) == len(remote_files), "the same channel again keeps it", remote_left())
             check(st == 200 and r.get("ok") is True and r.get("channel") == "pr" and r.get("channel_pr") == 317
                   and r.get("channel_value") == "pr:317", "pr 317 set", (st, r))
             check(read(channel) == "pr:317\n" and read(switch) == "pr:317\n", "channel file and marker written",

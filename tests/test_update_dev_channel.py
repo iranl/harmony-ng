@@ -386,6 +386,36 @@ class DevChannel(unittest.TestCase):
         self.assertFalse(any("ota-dev" in u for u in self.fetched()), self.fetched())
         self.assertIn(GH + "ota4/manifest.json", self.fetched())
 
+    def test_fetch_remote_ota_image_names(self):
+        """hub_rf names the remote image (REMOTE_OTA_IMAGE, rf_ota.h): the static one by default,
+        the shared-library one when asked, and no other name"""
+        self.channel(None)
+        self.publish("gh/ota4", "2.9.9", key="rel")
+        arm = self.root / "serve" / "gh" / "ota4" / "bin" / "arm"
+        arm.mkdir(parents=True)
+        for name in ("remote_ui.ota.gz", "remote_ui-shared.ota.gz"):
+            (arm / name).write_bytes(name.encode())
+        for image in (None, "remote_ui-shared.ota.gz"):
+            with self.subTest(image=image):
+                self.log.unlink(missing_ok=True)
+                env = {"REMOTE_OTA_IMAGE": image} if image else {}
+                c = subprocess.run(["sh", str(self.u.script), "fetch-remote-ota"], capture_output=True, text=True, timeout=60,
+                                   env={"PATH": f"{self.root / 'fakebin'}:/usr/bin:/bin", "UPD_SERVE": str(self.root / "serve"),
+                                        **self.env(**env)})
+                name = image or "remote_ui.ota.gz"
+                self.assertTrue(any(u.split("?")[0] == GH + "ota4/bin/arm/" + name for u in self.fetched()),
+                                c.stdout + c.stderr + str(self.fetched()))
+                other = "remote_ui.ota.gz" if image else "remote_ui-shared.ota.gz"
+                self.assertFalse(any(u.split("?")[0].endswith("/" + other) for u in self.fetched()), self.fetched())
+        self.log.unlink(missing_ok=True)
+        c = subprocess.run(["sh", str(self.u.script), "fetch-remote-ota"], capture_output=True, text=True, timeout=60,
+                           env={"PATH": f"{self.root / 'fakebin'}:/usr/bin:/bin", "UPD_SERVE": str(self.root / "serve"),
+                                **self.env(REMOTE_OTA_IMAGE="../../etc/passwd")})
+        self.assertNotEqual(c.returncode, 0)
+        self.assertIn("Unknown remote image", c.stdout)
+        self.assertFalse([u for u in self.fetched() if "/bin/arm/" in u or "manifest.json" in u],
+                         "no remote image (nor its manifest) fetched for an unknown name")
+
     def test_hub_util_without_ota_channel_follows_stable(self):
         self.u.write(self.data / "bin" / "hub_util", tua.FAKE_HUB_UTIL, 0o755)
         self.channel("nightly")
