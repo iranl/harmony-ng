@@ -144,7 +144,7 @@ static int usb_disk_name_ok(const char *s) {
 }
 
 /* GET /api/usb-storage: usb_storage.sh status (mode flash, usb or usb-missing; the stick and its
- * space) and devices (the USB disks, in host mode), the job running, and the last line the last
+ * space; package: the usb-storage kernel module package installed, missing or builtin) and devices (the USB disks, in host mode), the job running, and the last line the last
  * job printed (its result or why it failed) */
 static cJSON *usb_storage_json(void) {
     char path[256], line[256], cmd[320];
@@ -160,7 +160,8 @@ static cJSON *usb_storage_json(void) {
         char *v = strchr(line, '=');
         if (v) {
             *v++ = '\0';
-            if ((strcmp(line, "mode") == 0 || strcmp(line, "device") == 0) && is_safe_param(v, "/")) {
+            if ((strcmp(line, "mode") == 0 || strcmp(line, "device") == 0 || strcmp(line, "package") == 0) &&
+                is_safe_param(v, "/")) {
                 cJSON_DeleteItemFromObjectCaseSensitive(o, line);
                 cJSON_AddStringToObject(o, line, v);
             } else if ((strcmp(line, "total_kb") == 0 || strcmp(line, "free_kb") == 0) && v[0]) {
@@ -184,6 +185,137 @@ static cJSON *usb_storage_json(void) {
     if (!busy && rc > 0) cJSON_AddBoolToObject(o, "failed", 1);
     char last[256] = "";
     f = fopen(job_path(path, sizeof(path), "usb_storage.log"), "r");
+    if (f) {
+        while (fgets(line, sizeof(line), f)) {
+            line[strcspn(line, "\r\n")] = '\0';
+            if (line[0]) snprintf(last, sizeof(last), "%s", line);
+        }
+        fclose(f);
+    }
+    cJSON_AddStringToObject(o, "message", last);
+    return o;
+}
+
+/* Kernel module packages (docs/KERNEL_PACKAGES.md): drivers the Linux 6.18 root file system leaves
+ * out, downloaded on demand by update.sh kpkg-install. The root file system names its kernel build
+ * (kpkg.build) and which package holds which module (kpkg.index, "<package> <module>"); an
+ * installed package is /cache/kernel6/pkg/<build>/<name>/PACKAGE. The test build moves both. */
+static const char *kpkg_lib(void) {
+#ifdef TEST_HARNESS
+    const char *t = getenv("HARMONY_KPKG_LIB");
+    if (t && t[0]) return t;
+#endif
+    return "/usr/lib/kernel6";
+}
+
+static const char *kpkg_dir(void) {
+#ifdef TEST_HARNESS
+    const char *t = getenv("HARMONY_KPKG_DIR");
+    if (t && t[0]) return t;
+#endif
+    return "/cache/kernel6/pkg";
+}
+
+static const char *update_script(void) {
+#ifdef TEST_HARNESS
+    const char *t = getenv("HARMONY_UPDATE_SH");
+    if (t && t[0]) return t;
+#endif
+    return "/data/harmony/update.sh";
+}
+
+#define KPKG_MAX 8
+#define KPKG_NAME_MAX 32
+
+/* 1 to 32 of a-z, 0-9 and '-', not starting with '-' (update.sh kpkg_name_ok) */
+static int kpkg_name_ok(const char *s) {
+    size_t n = s ? strlen(s) : 0;
+    if (n == 0 || n > KPKG_NAME_MAX || s[0] == '-') return 0;
+    for (size_t i = 0; i < n; i++)
+        if (!((s[i] >= 'a' && s[i] <= 'z') || (s[i] >= '0' && s[i] <= '9') || s[i] == '-')) return 0;
+    return 1;
+}
+
+/* the root file system's kernel build (hex digits), "" when it has no packages */
+static void kpkg_build(char *out, size_t sz) {
+    char path[256], line[64] = "";
+    out[0] = '\0';
+    snprintf(path, sizeof(path), "%s/kpkg.build", kpkg_lib());
+    FILE *f = fopen(path, "r");
+    if (!f) return;
+    if (!fgets(line, sizeof(line), f)) line[0] = '\0';
+    fclose(f);
+    line[strcspn(line, "\r\n ")] = '\0';
+    for (const char *c = line; *c; c++)
+        if (!((*c >= '0' && *c <= '9') || (*c >= 'a' && *c <= 'f'))) return;
+    snprintf(out, sz, "%s", line);
+}
+
+/* the package names of kpkg.index, each once, in their order there; returns how many */
+static int kpkg_names(char names[KPKG_MAX][KPKG_NAME_MAX + 1]) {
+    char path[256], line[256];
+    int n = 0;
+    snprintf(path, sizeof(path), "%s/kpkg.index", kpkg_lib());
+    FILE *f = fopen(path, "r");
+    if (!f) return 0;
+    while (n < KPKG_MAX && fgets(line, sizeof(line), f)) {
+        line[strcspn(line, " \t\r\n")] = '\0';
+        if (!kpkg_name_ok(line)) continue;
+        int seen = 0;
+        for (int i = 0; i < n; i++)
+            if (strcmp(names[i], line) == 0) seen = 1;
+        if (!seen) snprintf(names[n++], KPKG_NAME_MAX + 1, "%s", line);
+    }
+    fclose(f);
+    return n;
+}
+
+static int kpkg_installed(const char *build, const char *name) {
+    char path[384];
+    if (!build[0]) return 0;
+    snprintf(path, sizeof(path), "%s/%s/%s/PACKAGE", kpkg_dir(), build, name);
+    return access(path, F_OK) == 0;
+}
+
+/* GET /api/kernel-packages: the build, each package (installed; needed: the Hub uses it and it is
+ * missing, with why), the job running (install or remove) and the last line it printed */
+static cJSON *kpkg_json(void) {
+    char build[64], names[KPKG_MAX][KPKG_NAME_MAX + 1], path[384], line[256];
+    kpkg_build(build, sizeof(build));
+    int n = build[0] ? kpkg_names(names) : 0;
+    cJSON *o = cJSON_CreateObject();
+    cJSON_AddBoolToObject(o, "ok", 1);
+    cJSON_AddStringToObject(o, "build", build);
+    /* the adapter rc.sh found at boot without the usb-wifi package (its driver's name) */
+    char adapter[64] = "";
+    FILE *f = fopen(job_path(path, sizeof(path), "harmony_usb_wifi_pkg_missing"), "r");
+    if (f) {
+        if (fgets(adapter, sizeof(adapter), f)) adapter[strcspn(adapter, "\r\n")] = '\0';
+        fclose(f);
+        if (!is_safe_param(adapter, "_-")) adapter[0] = '\0';
+    }
+    snprintf(path, sizeof(path), "%s/../usb-storage", kpkg_dir());
+    int usb_data = access(path, F_OK) == 0;
+    cJSON *arr = cJSON_CreateArray();
+    for (int i = 0; i < n; i++) {
+        cJSON *p = cJSON_CreateObject();
+        int inst = kpkg_installed(build, names[i]);
+        cJSON_AddStringToObject(p, "name", names[i]);
+        cJSON_AddBoolToObject(p, "installed", inst);
+        const char *why = NULL;
+        if (!inst && strcmp(names[i], "usb-storage") == 0 && usb_data) why = "usb-data";
+        if (!inst && strcmp(names[i], "usb-wifi") == 0 && adapter[0]) why = "adapter";
+        cJSON_AddBoolToObject(p, "needed", why != NULL);
+        if (why) cJSON_AddStringToObject(p, "reason", why);
+        if (why && strcmp(why, "adapter") == 0) cJSON_AddStringToObject(p, "driver", adapter);
+        cJSON_AddItemToArray(arr, p);
+    }
+    cJSON_AddItemToObject(o, "packages", arr);
+    int rc, busy = bg_job_state("kernel_pkg", &rc);
+    cJSON_AddBoolToObject(o, "busy", busy);
+    if (!busy && rc > 0) cJSON_AddBoolToObject(o, "failed", 1);
+    char last[256] = "";
+    f = fopen(job_path(path, sizeof(path), "kernel_pkg.log"), "r");
     if (f) {
         while (fgets(line, sizeof(line), f)) {
             line[strcspn(line, "\r\n")] = '\0';
@@ -602,6 +734,66 @@ int http_api_network_handle(int client_fd, const char *method, const char *clean
         cJSON_AddBoolToObject(resp, "ok", 1);
         cJSON_AddStringToObject(resp, "status", "running");
         cJSON_AddStringToObject(resp, "action", action);
+        send_cjson_resp(client_fd, 202, resp);
+        cJSON_Delete(resp);
+        close(client_fd);
+        return 1;
+    }
+
+    /* Route: GET /api/kernel-packages: the drivers the Hub downloads on demand (USB storage, USB
+     * Wi-Fi), installed or not */
+    if (strcmp(clean_path, "/api/kernel-packages") == 0 && strcmp(method, "GET") == 0) {
+        cJSON *st = kpkg_json();
+        send_cjson_resp(client_fd, 200, st);
+        cJSON_Delete(st);
+        close(client_fd);
+        return 1;
+    }
+
+    /* Route: POST /api/kernel-packages {action: install|remove, name}: update.sh kpkg-install
+     * (download from the update source, checked against the signed release manifest) or
+     * kpkg-remove, in the background; GET shows busy until it ends and its last line */
+    if (strcmp(clean_path, "/api/kernel-packages") == 0 && strcmp(method, "POST") == 0) {
+        cJSON *params = parse_request_params(body);
+        cJSON *ja = params ? cJSON_GetObjectItemCaseSensitive(params, "action") : NULL;
+        cJSON *jn = params ? cJSON_GetObjectItemCaseSensitive(params, "name") : NULL;
+        char action[16] = "", name[KPKG_NAME_MAX + 1] = "", build[64];
+        if (cJSON_IsString(ja) && (strcmp(ja->valuestring, "install") == 0 || strcmp(ja->valuestring, "remove") == 0))
+            snprintf(action, sizeof(action), "%s", ja->valuestring);
+        if (cJSON_IsString(jn) && kpkg_name_ok(jn->valuestring))
+            snprintf(name, sizeof(name), "%s", jn->valuestring);
+        cJSON_Delete(params);
+        if (!action[0]) {
+            send_json_error(client_fd, 400, "action must be install or remove");
+            close(client_fd);
+            return 1;
+        }
+        /* only a package of this system (kpkg.index) */
+        char names[KPKG_MAX][KPKG_NAME_MAX + 1];
+        kpkg_build(build, sizeof(build));
+        int n = build[0] ? kpkg_names(names) : 0, known = 0;
+        for (int i = 0; i < n; i++)
+            if (name[0] && strcmp(names[i], name) == 0) known = 1;
+        if (!known) {
+            send_json_error(client_fd, 400, "name must be a package of this system (GET /api/kernel-packages)");
+            close(client_fd);
+            return 1;
+        }
+        int rc;
+        if (bg_job_state("kernel_pkg", &rc)) {
+            send_json_error(client_fd, 409, "A kernel package action is already running");
+            close(client_fd);
+            return 1;
+        }
+        char args[400];
+        /* action is a fixed word, name a listed package name (a-z, 0-9, -) */
+        snprintf(args, sizeof(args), "%s kpkg-%s %s", update_script(), action, name);
+        start_bg_job("kernel_pkg", args);
+        cJSON *resp = cJSON_CreateObject();
+        cJSON_AddBoolToObject(resp, "ok", 1);
+        cJSON_AddStringToObject(resp, "status", "running");
+        cJSON_AddStringToObject(resp, "action", action);
+        cJSON_AddStringToObject(resp, "name", name);
         send_cjson_resp(client_fd, 202, resp);
         cJSON_Delete(resp);
         close(client_fd);
