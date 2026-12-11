@@ -2089,7 +2089,8 @@ do_apply() {
 
 do_fetch_remote_ota() {
   # REMOTE_OTA_IMAGE (from hub_rf): the static image, or the shared-library one for a remote whose
-  # root file system has the C library (rf_ota.h). Only these two names.
+  # root file system has the C library (rf_ota.h). Only these two names. Exit 3: the release's
+  # manifest lists no shared-library image (none downloaded; hub_rf takes the static one at once).
   local image="${REMOTE_OTA_IMAGE:-remote_ui.ota.gz}"
   case "$image" in
     remote_ui.ota.gz|remote_ui-shared.ota.gz) ;;
@@ -2105,6 +2106,13 @@ do_fetch_remote_ota() {
   # it sends anything to the remote, and treats an image without a manifest as staged by hand.
   if download_retry "${REPO}/manifest.json?_=${TIMESTAMP}" "${manifest}" 10 1 signed &&
      download_retry "${REPO}/manifest.json.sig?_=${TIMESTAMP}" "${sig}" 10 1 signed; then
+    # a release without the shared-library image (or a source that answers a missing file with a
+    # page): not asked for, the static one is
+    if [ "$image" != remote_ui.ota.gz ] && ! grep -q "\"bin/arm/${image}\"" "${manifest}"; then
+      echo "[*] The release lists no ${image}."
+      rm -f "${target}" "${manifest}" "${sig}"
+      return 3
+    fi
     if download_retry "${REPO}/bin/arm/${image}?_=${TIMESTAMP}" "${target}" 20 1 signed; then
       echo "[+] Remote OTA package downloaded to ${target}."
       return 0

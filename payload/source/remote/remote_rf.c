@@ -537,17 +537,31 @@ bool rf_kernel_has_time64(const char *release) {
 /* The directory of the shared C library of the Linux 6.18 root file system (tests move it) */
 const char *g_rf_libc_dir = "/lib";
 
-/* The root file system has the shared uClibc-ng the shared-library remote image links
- * (build/build_rootfs6_remote.sh): its C library and the loader that uClibc-ng 1.0.59 programs
- * also name as a library (ld-uClibc.so.1) */
-bool rf_rootfs_has_shared_libc(void) {
-    static const char *const libs[] = { "libc.so.0", "ld-uClibc.so.0", "ld-uClibc.so.1" };
+/* The shared C library of the root file system (build/build_rootfs6_remote.sh) as RF_LIBC_ID:
+ * the loader under both names uClibc-ng 1.0.59 programs use (ld-uClibc.so.0, and
+ * ld-uClibc.so.1 as a library), and libc.so.0, whose link names the version
+ * (libuClibc-1.0.59.so). RF_LIBC_NONE when one is missing or the version is not a uClibc-ng 1.0
+ * one: the stock system's /lib (uClibc 0.9.30.1), a library copied without its link. */
+uint8_t rf_rootfs_libc_id(void) {
+    static const char *const loaders[] = { "ld-uClibc.so.0", "ld-uClibc.so.1" };
     char p[256];
-    for (size_t i = 0; i < sizeof(libs) / sizeof(libs[0]); i++) {
-        snprintf(p, sizeof(p), "%s/%s", g_rf_libc_dir, libs[i]);
-        if (access(p, R_OK) != 0) return false;
+    for (size_t i = 0; i < sizeof(loaders) / sizeof(loaders[0]); i++) {
+        snprintf(p, sizeof(p), "%s/%s", g_rf_libc_dir, loaders[i]);
+        if (access(p, R_OK) != 0) return RF_LIBC_NONE;
     }
-    return true;
+    snprintf(p, sizeof(p), "%s/libc.so.0", g_rf_libc_dir);
+    if (access(p, R_OK) != 0) return RF_LIBC_NONE;
+    char target[128];
+    ssize_t n = readlink(p, target, sizeof(target) - 1);
+    if (n <= 0) return RF_LIBC_NONE;
+    target[n] = '\0';
+    const char *base = strrchr(target, '/');
+    base = base ? base + 1 : target;
+    unsigned int maj, min, sub;
+    char tail[8];
+    if (sscanf(base, "libuClibc-%u.%u.%u%7s", &maj, &min, &sub, tail) != 4 || strcmp(tail, ".so") != 0)
+        return RF_LIBC_NONE;
+    return (uint8_t)RF_LIBC_ID(maj, min, sub);
 }
 
 void send_version_report_rf(void) {
@@ -570,14 +584,16 @@ void send_version_report_rf(void) {
     struct utsname un;
     if (uname(&un) == 0 && rf_kernel_has_time64(un.release)) {
         payload[5] |= (uint8_t)(RF_CAP_TIME64_KERNEL >> 8);
-        /* RF_CAP_SHARED_LIBC: the Hub may send the remote image that links the root file
-         * system's C library (smaller over RF). Only with the Linux 6.18 kernel: the stock
-         * system's /lib has another C library. */
-        if (rf_rootfs_has_shared_libc()) payload[5] |= (uint8_t)(RF_CAP_SHARED_LIBC >> 8);
+        /* payload[6]: the root file system's shared C library (RF_LIBC_ID), so the Hub may send
+         * the remote image that links it (smaller over RF) when it is the one that image was
+         * built with. Only with the Linux 6.18 kernel: the stock system's /lib has another C
+         * library. */
+        payload[6] = rf_rootfs_libc_id();
     }
-    rf_build_frame(&f, g_remote_slot, RF_MSG_VERSION_REPORT, ++g_tx_seq, 0, payload, 6);
+    rf_build_frame(&f, g_remote_slot, RF_MSG_VERSION_REPORT, ++g_tx_seq, 0, payload, 7);
     rf_send_frame(&f);
-    printf("[*] Sent 24h version report over RF: v%u.%u.%u (cfg=%u)\n", maj, min, pat, g_config_version);
+    printf("[*] Sent 24h version report over RF: v%u.%u.%u (cfg=%u, libc %u)\n", maj, min, pat, g_config_version,
+           payload[6]);
     /* A Hub without RF_MSG_UNIT_ID drops the frame like any unknown type: no cost */
     send_unit_id_rf();
     /* and the battery right after: a Hub that restarted asks for the version first */

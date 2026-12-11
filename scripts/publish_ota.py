@@ -90,6 +90,19 @@ def package_remote(ota_tar: Path, remote_bin: Path) -> None:
 PLATFORMS = ("v4", "v4-time64")
 
 
+def shared_package_missing(signed: bool, platform) -> None:
+    """No shared-library remote_ui in the build. Only a v4-time64 build has one
+    (build/compile_all.sh); a release of that platform without it would send every remote the
+    larger static image, so a signed v4-time64 release stops. platform: build_platform, asked
+    only for a signed release."""
+    if signed and platform() == "v4-time64":
+        sys.exit(f"[-] No shared-library remote_ui ({REMOTE_PACKAGES[SHARED_REMOTE_PACKAGE]}) in this v4-time64 "
+                 f"build: a signed release needs {SHARED_REMOTE_PACKAGE} (build/compile_all.sh remote builds it), "
+                 "else every remote would get the larger static image. Stopping.")
+    print(f"[-] Warning: no shared-library remote_ui ({REMOTE_PACKAGES[SHARED_REMOTE_PACKAGE]}): "
+          f"{SHARED_REMOTE_PACKAGE} not published, remotes get the static image")
+
+
 def build_platform() -> str:
     """The platform of the Hub binaries (build/output/platform) and of the remote image
     (build/output/remote/platform), as build/compile_all.sh wrote them: both there and equal. A
@@ -208,12 +221,7 @@ def package_ota(output_dir: Path, version: str, ota_installable: bool = True, ch
                     "sha256": sha
                 }
             elif bname == SHARED_REMOTE_PACKAGE:
-                # only a v4-time64 build has one (build/compile_all.sh); a release of that
-                # platform without it sends every remote the larger static image
-                print(f"[-] Warning: no shared-library remote_ui ({REMOTE_PACKAGES[bname]}): "
-                      f"{bname} not published, remotes get the static image")
-                if "--require-signature" in sys.argv and build_platform() == "v4-time64":
-                    sys.exit(1)
+                shared_package_missing("--require-signature" in sys.argv, build_platform)
             else:
                 print(f"[-] Warning: remote binary {REMOTE_PACKAGES[bname]} not found in search paths")
             continue

@@ -557,6 +557,12 @@ def main() -> None:
         print("    remote_ui was NOT restarted. Fix the cause (USB link, free space on /data) and run the deployment again.")
         sys.exit(1)
 
+    # The static remote_ui an RF update with a shared-library build keeps as /data/remote_ui.static
+    # (init.sh starts it where the C library is missing) is not needed next to a static
+    # remote_ui, and an older one there would be started in its place
+    if any(remote_name(f) == "remote_ui" for f in DEPLOY_FILES):
+        run_cmd(["ssh"] + ssh_opts + [target, "rm -f /data/remote_ui.static 2>/dev/null || true"])
+
     # 5. Set permissions and finalize
     print("[*] Verifying permissions and flushing NAND flash buffers...")
     # Stock-only: the stock programs' modes stay as they are. rcS.local makes them executable at a

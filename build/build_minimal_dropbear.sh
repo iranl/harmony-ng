@@ -53,7 +53,8 @@ fi
 if [ "${TOOLCHAIN_VER:-}" = "2017.05" ]; then
     TC_CANDIDATES="$REPO_ROOT/build/toolchains/$TC_ARCH--uclibc--stable"
 else
-    TC_CANDIDATES="$REPO_ROOT/build/toolchains/$TC_ARCH--uclibc--stable-2026.08-1"
+    # the same TOOLCHAIN_VER as the root file system's C library (build_rootfs6_remote.sh)
+    TC_CANDIDATES="$REPO_ROOT/build/toolchains/$TC_ARCH--uclibc--stable-${TOOLCHAIN_VER:-2026.08-1}"
 fi
 for t in $TC_CANDIDATES; do
     if [ -d "$t/bin" ]; then

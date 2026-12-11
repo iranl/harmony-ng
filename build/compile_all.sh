@@ -126,6 +126,12 @@ platform_of() {
         echo v4
     fi
 }
+# The uClibc-ng version a compiler links (1.0.59), from its features.h
+uclibc_version_of() {
+    printf '#include <features.h>\n' | "$1" -dM -E -x c - 2>/dev/null |
+        awk '$2 == "__UCLIBC_MAJOR__" { a = $3 } $2 == "__UCLIBC_MINOR__" { b = $3 } $2 == "__UCLIBC_SUBLEVEL__" { c = $3 }
+             END { if (a != "") print a "." b "." c }'
+}
 # The MIPS build's platform ($OUT/platform), for every toolchain: a 2017.05 build into
 # build/output must not leave a v4-time64 there (deploy_hub.py trusts it). The static rescue
 # hub_util has its own $OUT.
@@ -324,15 +330,29 @@ build_remote() {
     echo "[-] Building remote_sync (ARM)..."
     "$ARM_CC" -static $NOPIE -Os -s -Wall payload/source/remote_sync.c -o "$REPO_ROOT/remote/bin/remote_sync"
     # The shared-library builds (remote/bin/shared): they link the uClibc-ng that the remote's
-    # Linux 6.18 root file system ships (build/build_rootfs6_remote.sh), so the RF update is about
-    # 90 KB smaller. The Hub sends them to remotes that report RF_CAP_SHARED_LIBC only; the static
-    # builds above stay for every other remote and for remote/deploy_remote.py. Only with the
-    # default toolchain: the root file system has its C library, not the 2017.05 one.
+    # Linux 6.18 root file system ships (build/build_rootfs6_remote.sh, from the same
+    # TOOLCHAIN_VER), so the RF update is about 90 KB smaller. The Hub sends them only to remotes
+    # whose root file system reports that very library version (VERSION_REPORT payload[6],
+    # rf_proto.h RF_LIBC_ID; the Hub's own is HARMONY_REMOTE_LIBC_ID, from its toolchain of the
+    # same TOOLCHAIN_VER); the static builds above stay for every other remote and for
+    # remote/deploy_remote.py. Not with 2017.05: no root file system has its C library.
+    # -z now: every symbol is resolved at start, so the remote's installer proves with one start
+    # (remote_ui --check) that the library has all of them (it has no symbol versions).
+    # remote_sync is not checked by the installer: its callers fall back to sync when it does not
+    # start, so a missing library costs nothing there.
     rm -rf "$REPO_ROOT/remote/bin/shared"
     if [ "$ARM_TC_VER" != "2017.05" ]; then
         echo "[-] Building remote_ui and remote_sync (ARM, shared C library)..."
         mkdir -p "$REPO_ROOT/remote/bin/shared"
-        ARM_SHARED_FLAGS="$NOPIE -Os -s -Wall -ffunction-sections -fdata-sections -Wl,--gc-sections -Wl,--hash-style=sysv"
+        # the library version, which the Hub compares with the remote's (RF_LIBC_ID)
+        uclibc_version_of "$ARM_CC" > "$REPO_ROOT/remote/bin/shared/libc"
+        if [ -n "${CC:-}" ] && [ "$(uclibc_version_of "$CC")" != "$(cat "$REPO_ROOT/remote/bin/shared/libc")" ]; then
+            echo "[!] the MIPS toolchain has uClibc-ng $(uclibc_version_of "$CC"), the ARM one $(cat "$REPO_ROOT/remote/bin/shared/libc"):" \
+                 "the Hub would never send the shared-library remote image" >&2
+            exit 1
+        fi
+        echo "[-] Shared C library of the remote image: uClibc-ng $(cat "$REPO_ROOT/remote/bin/shared/libc")"
+        ARM_SHARED_FLAGS="$NOPIE -Os -s -Wall -ffunction-sections -fdata-sections -Wl,--gc-sections -Wl,--hash-style=sysv -Wl,-z,now"
         "$ARM_CC" $ARM_SHARED_FLAGS -Ipayload/source -Ipayload/source/remote payload/source/remote/*.c payload/source/remote_stock_icons.c payload/source/mfg_id.c payload/source/timezone_db.c payload/source/cJSON.c payload/source/sha256.c -o "$REPO_ROOT/remote/bin/shared/remote_ui" -lpthread -lm
         "$ARM_CC" $ARM_SHARED_FLAGS payload/source/remote_sync.c -o "$REPO_ROOT/remote/bin/shared/remote_sync"
         # nothing beyond what the root file system has (its NEEDED check covers the same list)

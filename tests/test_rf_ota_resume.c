@@ -9,6 +9,7 @@
 #include <pthread.h>
 #include <signal.h>
 #include <sys/resource.h>
+#include <sys/stat.h>
 
 #include "remote/remote_state.h"
 #include "remote/remote_rf_ota.h"
@@ -452,10 +453,123 @@ int main(void) {
         fclose(pf);
         assert(!ota_elf_loader_present(prog, root));
         assert(!ota_elf_loader_present("/nonexistent/remote_ui", root));
+        assert(ota_elf_interp("/nonexistent/remote_ui", NULL, 0) == -1);
+
+        /* ota_check_new_binary: what the installer decides. A static ELF: installed. A
+         * shared-library one: refused without its loader, and refused when it does not pass
+         * --check (this host cannot run an ARM program: exec fails). No ELF: a corrupt transfer. */
+        for (int c = 0; c < 2; c++) {
+            memset(img, 0, sizeof(img));
+            memcpy(img, "\177ELF", 4);
+            img[4] = 1; img[5] = 1; img[6] = 1;
+            LE32(img + 28, 52); LE16(img + 42, 32); LE16(img + 44, 2);
+            LE32(img + 52, 1);
+            if (c == 1) {
+                LE32(img + 84, 3); LE32(img + 84 + 4, 200); LE32(img + 84 + 16, (uint32_t)strlen(interp) + 1);
+                memcpy(img + 200, interp, strlen(interp) + 1);
+            } else {
+                LE32(img + 84, 1);
+            }
+            pf = fopen(prog, "wb");
+            assert(pf && fwrite(img, 1, sizeof(img), pf) == sizeof(img));
+            fclose(pf);
+            chmod(prog, 0755);
+            char got[128] = "";
+            assert(ota_elf_interp(prog, got, sizeof(got)) == c);
+            assert(c == 0 || strcmp(got, interp) == 0);
+            if (c == 0) {
+                assert(ota_check_new_binary(prog, root, 2000) == OTA_BIN_OK);
+            } else {
+                assert(ota_check_new_binary(prog, root, 2000) == OTA_BIN_WONT_RUN); /* no loader */
+                FILE *lf = fopen(loader, "w");
+                assert(lf);
+                fclose(lf);
+                assert(ota_check_new_binary(prog, root, 2000) == OTA_BIN_WONT_RUN); /* --check does not run */
+                unlink(loader);
+            }
+        }
+        pf = fopen(prog, "wb");
+        assert(pf && fwrite("garbage!", 1, 8, pf) == 8);
+        fclose(pf);
+        assert(ota_check_new_binary(prog, root, 2000) == OTA_BIN_NOT_ELF);
         #undef LE32
         #undef LE16
+
+        /* ota_program_check_runs: the program's own --check, with its exit code, and killed
+         * when it does not end */
+        static const struct { const char *body; bool want; } runs[] = {
+            { "#!/bin/sh\n[ \"$1\" = --check ] && [ $# = 1 ] && exit 0\nexit 9\n", true },
+            { "#!/bin/sh\nexit 1\n", false },
+            { "#!/bin/sh\nkill -SEGV $$\n", false },
+            { "#!/bin/sh\nexec sleep 30\n", false },
+        };
+        for (size_t r = 0; r < sizeof(runs) / sizeof(runs[0]); r++) {
+            pf = fopen(prog, "w");
+            assert(pf);
+            fputs(runs[r].body, pf);
+            fclose(pf);
+            chmod(prog, 0755);
+            uint64_t t0 = get_monotonic_ms();
+            assert(ota_program_check_runs(prog, 500) == runs[r].want);
+            assert(get_monotonic_ms() - t0 < 5000); /* the one that hangs is killed */
+        }
+        assert(!ota_program_check_runs("/nonexistent/remote_ui", 500));
         unlink(prog); rmdir(libdir); rmdir(root);
-        printf("[+] Step 10 passed: a shared-library remote_ui is installed only where its loader is\n");
+        printf("[+] Step 10 passed: a shared-library remote_ui is installed only where its loader is and it starts\n");
+    }
+
+    /* 11. ota_install_remote_ui: a shared-library build replacing a static one keeps that static
+     * one as remote_ui.static (a second name, no copy), which later shared-library updates leave
+     * alone; a static build installed removes it */
+    {
+        char dir[] = "/tmp/test_ota_static_XXXXXX";
+        assert(mkdtemp(dir) != NULL);
+        char cur[300], neu[300], bak[300], st[300];
+        snprintf(cur, sizeof(cur), "%s/remote_ui", dir);
+        snprintf(neu, sizeof(neu), "%s/remote_ui.new", dir);
+        snprintf(bak, sizeof(bak), "%s/remote_ui.bak", dir);
+        snprintf(st, sizeof(st), "%s/remote_ui.static", dir);
+        /* minimal ELF32 files: static (no PT_INTERP) or shared (PT_INTERP), tagged at byte 250 */
+        #define MKELF(path, shared, tag) do { \
+            uint8_t e[256] = {0}; memcpy(e, "\177ELF", 4); e[4] = 1; e[5] = 1; e[6] = 1; \
+            e[28] = 52; e[42] = 32; e[44] = 1; e[52] = (shared) ? 3 : 1; \
+            if (shared) { e[56] = 200; e[68] = 20; memcpy(e + 200, "/lib/ld-uClibc.so.0", 20); } \
+            e[250] = (tag); FILE *ef = fopen(path, "wb"); assert(ef && fwrite(e, 1, 256, ef) == 256); fclose(ef); \
+        } while (0)
+        #define TAG(path) ({ uint8_t t_[256] = {0}; FILE *tf = fopen(path, "rb"); \
+            size_t tn_ = tf ? fread(t_, 1, 256, tf) : 0; if (tf) fclose(tf); tn_ == 256 ? t_[250] : 0; })
+
+        MKELF(cur, false, 'S');
+        MKELF(neu, true, '1');
+        assert(ota_install_remote_ui(neu, cur, bak, st, "/proc/self/exe") == 0);
+        assert(TAG(cur) == '1' && TAG(bak) == 'S' && TAG(st) == 'S');
+        struct stat a, b;
+        assert(stat(bak, &a) == 0 && stat(st, &b) == 0 && a.st_ino == b.st_ino); /* one file, two names */
+
+        /* a second shared update: remote_ui.bak becomes the first shared one, remote_ui.static stays */
+        MKELF(neu, true, '2');
+        assert(ota_install_remote_ui(neu, cur, bak, st, "/proc/self/exe") == 0);
+        assert(TAG(cur) == '2' && TAG(bak) == '1' && TAG(st) == 'S');
+
+        /* a static build installed: it is the fallback itself, remote_ui.static goes */
+        MKELF(neu, false, 'T');
+        assert(ota_install_remote_ui(neu, cur, bak, st, "/proc/self/exe") == 0);
+        assert(TAG(cur) == 'T' && access(st, F_OK) != 0);
+
+        /* static to static: no remote_ui.static made */
+        MKELF(neu, false, 'U');
+        assert(ota_install_remote_ui(neu, cur, bak, st, "/proc/self/exe") == 0);
+        assert(TAG(cur) == 'U' && access(st, F_OK) != 0);
+
+        /* a failed install (no new file) keeps remote_ui.static */
+        MKELF(cur, true, '3');
+        MKELF(st, false, 'S');
+        assert(ota_install_remote_ui(neu, cur, bak, st, "/proc/self/exe") != 0);
+        assert(TAG(st) == 'S');
+        #undef MKELF
+        #undef TAG
+        unlink(cur); unlink(bak); unlink(st); unlink(neu); rmdir(dir);
+        printf("[+] Step 11 passed: the last static remote_ui is kept while shared-library builds are installed\n");
     }
 
     /* Clean up */

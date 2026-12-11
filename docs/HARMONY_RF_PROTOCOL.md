@@ -304,13 +304,21 @@ The remote sets no ACK request flag on `RF_MSG_BATTERY_STATUS`, `RF_MSG_REMOTE_C
     `v4-time64` `remote_ui` (docs/API.md 2.5). Taken from `uname` at each report, not from the
     build: a remote back on the stock 2.6.37 kernel never claims it. A Hub of platform
     `v4-time64` sends its remote image over RF only to a remote that reports it.
-  - `0x20` (`RF_CAP_SHARED_LIBC`, `0x2000`): the remote runs Linux 6.18 and its root file system
-    has the shared uClibc-ng in `/lib` (`libc.so.0`, `ld-uClibc.so.0`, `ld-uClibc.so.1`; root file
-    systems from `build/build_rootfs6_remote.sh` with that library). A `v4-time64` Hub then sends
-    the shared-library image `bin/arm/remote_ui-shared.ota.gz` (about 90 KB smaller) instead of
-    `bin/arm/remote_ui.ota.gz`, and the static one when its release has no shared image.
 
-  The Hub stores both bytes as one 16-bit `caps`.
+  The Hub stores both bytes as one 16-bit `caps`. Bits `0x2000`, `0x4000` and `0x8000` are not
+  defined here; a change that takes one names it in this list.
+- `payload[6]`: The shared C library of the remote's root file system (`RF_LIBC_ID`), sent only
+  with the Linux 6.18 kernel (with `RF_CAP_TIME64_KERNEL`): uClibc-ng `1.0.N` is `N` (1 to 254),
+  read from the link `/lib/libc.so.0` -> `libuClibc-<version>.so` when `/lib` also has
+  `ld-uClibc.so.0` and `ld-uClibc.so.1` (root file systems from `build/build_rootfs6_remote.sh`).
+  `0` (`RF_LIBC_NONE`): no such library, another one (the stock system's uClibc 0.9.30.1), or a
+  remote that predates the byte (the frame is zero-filled). A `v4-time64` Hub sends the
+  shared-library image `bin/arm/remote_ui-shared.ota.gz` (about 90 KB smaller) instead of
+  `bin/arm/remote_ui.ota.gz` only when this byte equals the library its own release was built
+  with (`HARMONY_REMOTE_LIBC_ID`, `ota_source.h`; both come from the same toolchain): the library
+  has no symbol versions, and a shared-library build linked against a newer one may need a
+  symbol an older one lacks. A version, not a capability bit, for that reason. The Hub keeps it
+  in memory only: until the first report after a `hub_rf` start, a remote gets the static image.
 
 The remote sends this report when its link first comes up, every 24 hours, and before each full config request, so a Hub that restarted learns the capabilities before it builds the push. The Hub keeps them in `/data/harmony/remote_slot<N>_version.json` (`caps`). A remote drops frame types it doesn't know without an ACK, so the Hub must not send newer frame types to a remote that doesn't report them. The config push depends on the capabilities (Warmup steps, Help keys): when a known remote reports other capabilities with the current config version (an update, or `init.sh` falling back to `remote_ui.bak`), the Hub raises its config version, so the remote asks for a new push.
 

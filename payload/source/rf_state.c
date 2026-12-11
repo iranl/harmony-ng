@@ -302,15 +302,17 @@ bool rf_remote_can_run_image(uint8_t slot) {
     return rf_image_runs_on(g_rf_image_platform, g_remote_versions[slot - 1].caps);
 }
 
-bool rf_shared_image_runs_on(const char *platform, uint16_t caps) {
-    /* the remote's root file system has the C library of a v4-time64 build (uClibc-ng 1.0.59):
-     * a Hub of another platform has no shared-library image that links it */
-    return strcmp(platform, "v4-time64") == 0 && (caps & RF_CAP_SHARED_LIBC) && (caps & RF_CAP_TIME64_KERNEL);
+uint8_t g_rf_image_libc = HARMONY_REMOTE_LIBC_ID;
+
+bool rf_shared_image_runs_on(const char *platform, uint8_t image_libc, uint16_t caps, uint8_t libc) {
+    return strcmp(platform, "v4-time64") == 0 && (caps & RF_CAP_TIME64_KERNEL) && image_libc != RF_LIBC_NONE &&
+           libc == image_libc;
 }
 
 bool rf_remote_takes_shared_image(uint8_t slot) {
     if (slot < 1 || slot > MAX_PAIRED_REMOTES) return false;
-    return rf_shared_image_runs_on(g_rf_image_platform, g_remote_versions[slot - 1].caps);
+    const remote_version_t *v = &g_remote_versions[slot - 1];
+    return rf_shared_image_runs_on(g_rf_image_platform, g_rf_image_libc, v->caps, v->libc);
 }
 
 /* A slot holds nothing worth a file: what rf_slot_forget() leaves */

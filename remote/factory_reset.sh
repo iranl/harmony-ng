@@ -116,7 +116,7 @@ echo "[*] Syncing filesystems before binary removal..."
 sleep 1
 
 echo "[*] Removing custom binaries and supervisor scripts..."
-rm -f /data/remote_ui /data/remote_ui.new /data/elite_ui /data/elite_ui.new /data/elite_watchdog.sh /data/init.sh /data/safe_reboot.sh /data/remote_watchdog.sh /data/factory_reset.sh /data/dropbear* /data/mknod /data/scp /data/busybox 2>/dev/null || true
+rm -f /data/remote_ui /data/remote_ui.new /data/remote_ui.static /data/elite_ui /data/elite_ui.new /data/elite_watchdog.sh /data/init.sh /data/safe_reboot.sh /data/remote_watchdog.sh /data/factory_reset.sh /data/dropbear* /data/mknod /data/scp /data/busybox 2>/dev/null || true
 rm -rf /data/stock_backup /data/assets /data/themes 2>/dev/null || true
 # the Linux 6.18 system's files (tools/install_remote_kernel6.py), at the top of the data volume
 rm -rf /kernel6 /data/factory_reset_pending 2>/dev/null || true

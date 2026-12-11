@@ -212,19 +212,21 @@ int rf_build_status_json(char *body, size_t len, unsigned flags) {
     uint16_t ota_tot_c = g_rf_ota.total_chunks;
     char ota_err[sizeof(g_rf_ota.error_msg)];
     snprintf(ota_err, sizeof(ota_err), "%s", g_rf_ota.error_msg);
+    char ota_img[sizeof(g_rf_ota.image)];
+    snprintf(ota_img, sizeof(ota_img), "%s", g_rf_ota.image);
     pthread_mutex_unlock(&g_ota_lock);
 
     int blen = snprintf(body, len,
         "{\"running\":true,\"ok\":true,\"fw_version\":\"v%d.00\",\"paired\":%s,\"rf_address\":\"%s\",\"hub_rf_address\":\"%s\",\"pairing_active\":%s,"
         "\"sync_pending\":%s,\"sync_pending_slot\":%d,\"sync_pending_diff\":\"%s\",\"hub_config_version\":%d,"
-        "\"ota\":{\"in_progress\":%s,\"slot\":%d,\"status\":%d,\"sent_bytes\":%u,\"total_bytes\":%u,\"sent_chunks\":%u,\"total_chunks\":%u,\"error\":\"%s\"},"
+        "\"ota\":{\"in_progress\":%s,\"slot\":%d,\"status\":%d,\"sent_bytes\":%u,\"total_bytes\":%u,\"sent_chunks\":%u,\"total_chunks\":%u,\"error\":\"%s\",\"image\":\"%s\"},"
         "\"slots\":[",
         g_fw_version, (g_has_paired_device || any_active) ? "true" : "false",
         hub_rf_str, hub_rf_str,
         g_pairing_mode ? "true" : "false",
         sync_pending ? "true" : "false",
         pending_slot, pending_diff, g_config_version,
-        ota_in_prog ? "true" : "false", ota_slot, ota_status, ota_sent_b, ota_tot_b, ota_sent_c, ota_tot_c, ota_err);
+        ota_in_prog ? "true" : "false", ota_slot, ota_status, ota_sent_b, ota_tot_b, ota_sent_c, ota_tot_c, ota_err, ota_img);
     if (blen < 0 || (size_t)blen >= len) return -1;
 
     uint64_t now_ms = get_monotonic_ms();
@@ -929,7 +931,7 @@ void *api_server_worker(void *arg) {
                 pthread_mutex_lock(&g_ota_lock);
                 char res_body[512];
                 snprintf(res_body, sizeof(res_body),
-                    "{\"in_progress\":%s,\"slot\":%d,\"status\":%d,\"sent_bytes\":%u,\"total_bytes\":%u,\"sent_chunks\":%u,\"total_chunks\":%u,\"error\":\"%s\"}",
+                    "{\"in_progress\":%s,\"slot\":%d,\"status\":%d,\"sent_bytes\":%u,\"total_bytes\":%u,\"sent_chunks\":%u,\"total_chunks\":%u,\"error\":\"%s\",\"image\":\"%s\"}",
                     g_rf_ota.in_progress ? "true" : "false",
                     g_rf_ota.target_slot,
                     g_rf_ota.status_code,
@@ -937,7 +939,8 @@ void *api_server_worker(void *arg) {
                     g_rf_ota.total_bytes,
                     g_rf_ota.sent_chunks,
                     g_rf_ota.total_chunks,
-                    g_rf_ota.error_msg);
+                    g_rf_ota.error_msg,
+                    g_rf_ota.image);
                 pthread_mutex_unlock(&g_ota_lock);
                 char header[256];
                 int hlen = snprintf(header, sizeof(header),

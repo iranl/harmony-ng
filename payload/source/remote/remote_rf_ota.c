@@ -16,6 +16,8 @@
 #include <time.h>
 #include <errno.h>
 #include <dirent.h>
+#include <signal.h>
+#include <sys/wait.h>
 
 #define OTA_MAX_CHUNKS 65536 /* every 16-bit chunk index; OTA_START rejects larger images */
 #define OTA_BITMAP_SIZE (OTA_MAX_CHUNKS / 8)
@@ -417,45 +419,128 @@ static uint32_t ota_le32(const uint8_t *b) {
 }
 static uint16_t ota_le16(const uint8_t *b) { return (uint16_t)(b[0] | (b[1] << 8)); }
 
-bool ota_elf_loader_present(const char *path, const char *root) {
+int ota_elf_interp(const char *path, char *interp, size_t interp_sz) {
     FILE *f = fopen(path, "rb");
-    if (!f) return false;
+    if (!f) return -1;
     uint8_t eh[52];
-    bool ok = false;
     if (fread(eh, 1, sizeof(eh), f) != sizeof(eh) || memcmp(eh, "\177ELF", 4) != 0 ||
         eh[4] != 1 /* ELFCLASS32 */ || eh[5] != 1 /* ELFDATA2LSB */) {
         fclose(f);
-        return false;
+        return -1;
     }
     uint32_t phoff = ota_le32(eh + 28);
     uint16_t phentsize = ota_le16(eh + 42), phnum = ota_le16(eh + 44);
     if (phentsize < 32 || phnum == 0 || phnum > 64) {
         fclose(f);
-        return false;
+        return -1;
     }
-    ok = true; /* no PT_INTERP: a static program */
+    int rc = 0; /* no PT_INTERP: a static program */
     for (uint16_t i = 0; i < phnum; i++) {
         uint8_t ph[32];
         if (fseek(f, (long)phoff + (long)i * phentsize, SEEK_SET) != 0 || fread(ph, 1, sizeof(ph), f) != sizeof(ph)) {
-            ok = false;
+            rc = -1;
             break;
         }
         if (ota_le32(ph) != 3 /* PT_INTERP */) continue;
         uint32_t off = ota_le32(ph + 4), sz = ota_le32(ph + 16);
-        char interp[128];
-        if (sz < 2 || sz > sizeof(interp) || fseek(f, (long)off, SEEK_SET) != 0 || fread(interp, 1, sz, f) != sz ||
-            interp[sz - 1] != '\0' || interp[0] != '/') {
-            ok = false;
+        char buf[128];
+        if (sz < 2 || sz > sizeof(buf) || fseek(f, (long)off, SEEK_SET) != 0 || fread(buf, 1, sz, f) != sz ||
+            buf[sz - 1] != '\0' || buf[0] != '/') {
+            rc = -1;
             break;
         }
-        char full[256];
-        snprintf(full, sizeof(full), "%s%s", root ? root : "", interp);
-        ok = access(full, R_OK) == 0;
-        if (!ok) printf("[-] OTA install: the new remote_ui needs %s, which this system does not have\n", interp);
+        if (interp && interp_sz) snprintf(interp, interp_sz, "%s", buf);
+        rc = 1;
         break;
     }
     fclose(f);
-    return ok;
+    return rc;
+}
+
+bool ota_elf_loader_present(const char *path, const char *root) {
+    char interp[128];
+    int rc = ota_elf_interp(path, interp, sizeof(interp));
+    if (rc <= 0) return rc == 0;
+    char full[256];
+    snprintf(full, sizeof(full), "%s%s", root ? root : "", interp);
+    if (access(full, R_OK) == 0) return true;
+    printf("[-] OTA install: the new remote_ui needs %s, which this system does not have\n", interp);
+    return false;
+}
+
+bool ota_program_check_runs(const char *path, int timeout_ms) {
+    pid_t pid = fork();
+    if (pid < 0) return false;
+    if (pid == 0) {
+        int nul = open("/dev/null", O_RDWR);
+        if (nul >= 0) {
+            dup2(nul, STDIN_FILENO);
+            dup2(nul, STDOUT_FILENO);
+        }
+        execl(path, path, "--check", (char *)NULL);
+        _exit(127);
+    }
+    int status = 0;
+    for (int waited = 0;; waited += 50) {
+        pid_t r = waitpid(pid, &status, WNOHANG);
+        if (r == pid) break;
+        if (r < 0 && errno != EINTR) return false;
+        if (waited >= timeout_ms) {
+            kill(pid, SIGKILL);
+            waitpid(pid, &status, 0);
+            printf("[-] OTA install: %s --check did not end within %d ms\n", path, timeout_ms);
+            return false;
+        }
+        usleep(50000);
+    }
+    if (WIFEXITED(status) && WEXITSTATUS(status) == 0) return true;
+    printf("[-] OTA install: %s --check failed (%s %d): it would not start here\n", path,
+           WIFEXITED(status) ? "exit" : "signal", WIFEXITED(status) ? WEXITSTATUS(status) : WTERMSIG(status));
+    return false;
+}
+
+int ota_check_new_binary(const char *path, const char *root, int timeout_ms) {
+    char interp[128];
+    int rc = ota_elf_interp(path, interp, sizeof(interp));
+    if (rc < 0) {
+        /* not a 32-bit little-endian ELF, or its program headers cannot be read: a corrupt transfer */
+        FILE *f = fopen(path, "rb");
+        uint8_t hdr[4] = {0};
+        bool elf = f && fread(hdr, 1, 4, f) == 4 && memcmp(hdr, "\177ELF", 4) == 0;
+        if (f) fclose(f);
+        return elf ? OTA_BIN_WONT_RUN : OTA_BIN_NOT_ELF;
+    }
+    if (rc == 0) return OTA_BIN_OK; /* static: starts on every system of its platform */
+    /* a shared-library build: its loader, then one start of it, which with -z now (build/compile_all.sh)
+     * loads every library and resolves every symbol before main() returns at --check */
+    if (!ota_elf_loader_present(path, root)) return OTA_BIN_WONT_RUN;
+    return ota_program_check_runs(path, timeout_ms) ? OTA_BIN_OK : OTA_BIN_WONT_RUN;
+}
+
+int ota_install_remote_ui(const char *new_path, const char *path, const char *bak_path, const char *static_path,
+                          const char *self_exe) {
+    int new_kind = ota_elf_interp(new_path, NULL, 0);
+    /* A shared-library build replaces a static one: the static one stays as static_path, which no
+     * later shared-library update replaces. /data outlives the root file system (an older image
+     * booted as rootfs.sqfs.old, one put back over USB), and without its C library no
+     * shared-library build starts: init.sh and remote_watchdog.sh start static_path then. A
+     * second name of the file: no copy, the space is the one remote_ui.bak would hold. */
+    if (new_kind == 1 && static_path && ota_elf_interp(path, NULL, 0) == 0) {
+        char tmp[OTA_PATH_MAX + 8];
+        snprintf(tmp, sizeof(tmp), "%s.tmp", static_path);
+        unlink(tmp);
+        if (link(path, tmp) == 0 && rename(tmp, static_path) == 0) {
+            printf("[*] OTA install: the static %s kept as %s\n", path, static_path);
+        } else {
+            unlink(tmp);
+            printf("[!] OTA install: could not keep the static %s as %s (%s)\n", path, static_path, strerror(errno));
+        }
+    }
+    if (ota_install_binary(new_path, path, bak_path, self_exe) != 0) return -1;
+    /* a static build installed: it is the fallback itself */
+    if (new_kind == 0 && static_path && unlink(static_path) == 0)
+        printf("[*] OTA install: a static remote_ui is installed, %s removed\n", static_path);
+    return 0;
 }
 
 static void ota_drop_staged(const ota_file_t *files, int from, int to) {
@@ -762,24 +847,15 @@ bool handle_ota_frame(const rf_frame_t *f) {
             }
             system("chmod +x /tmp/remote_ota_pkg/* /data/remote_ui.new 2>/dev/null || true");
 
-            bool valid_elf = false;
-            FILE *felf = fopen(bin_path, "rb");
-            if (felf) {
-                uint8_t hdr[4] = {0};
-                if (fread(hdr, 1, 4, felf) == 4) {
-                    if (hdr[0] == 0x7F && hdr[1] == 'E' && hdr[2] == 'L' && hdr[3] == 'F') {
-                        valid_elf = true;
-                    }
-                }
-                fclose(felf);
-            }
-
-            /* a shared-library build needs its loader in this root file system: without it the
-             * new binary would not start, and the Hub is told the install failed */
-            if (valid_elf && !ota_elf_loader_present(bin_path, "")) {
+            /* An ELF file, and one that starts on this system: a shared-library build needs its
+             * loader and the C library it was built with, else it would not start and the Hub is
+             * told the install failed (the working binary stays) */
+            int bin_check = ota_check_new_binary(bin_path, "", OTA_CHECK_TIMEOUT_MS);
+            if (bin_check == OTA_BIN_WONT_RUN) {
                 ota_install_failed(f->seq);
                 return true;
             }
+            bool valid_elf = bin_check == OTA_BIN_OK;
 
             rf_frame_t ack;
             if (valid_elf) {
@@ -817,7 +893,8 @@ bool handle_ota_frame(const rf_frame_t *f) {
                 /* One rename per file, the previous version kept as <target>.bak. A script that
                  * is running (init.sh) keeps reading its old copy. */
                 if (ota_commit_files(pkg_files, pkg_count) != 0 ||
-                    ota_install_binary("/data/remote_ui.new", "/data/remote_ui", "/data/remote_ui.bak", "/proc/self/exe") != 0) {
+                    ota_install_remote_ui("/data/remote_ui.new", "/data/remote_ui", "/data/remote_ui.bak",
+                                          "/data/remote_ui.static", "/proc/self/exe") != 0) {
                     ota_install_failed(f->seq);
                     return true;
                 }

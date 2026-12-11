@@ -7,9 +7,10 @@
 #   bash build/build_minimal_dropbear.sh arm      build/output/kernel6_remote/bin/dropbearmulti
 #   bash build/build_kernel6_remote.sh            build/output/kernel6_remote/kernel6-remote-modules.tgz
 #
-# The image ships the shared uClibc-ng of the Bootlin 2026.08-1 ARM toolchain (/lib): BusyBox and
-# dropbear link it, and so does the shared-library remote_ui (build/compile_all.sh remote/bin/shared),
-# which the Hub sends over RF to a remote that reports the library (RF_CAP_SHARED_LIBC). remote_ui
+# The image ships the shared uClibc-ng of the Bootlin ARM toolchain of TOOLCHAIN_VER (default
+# 2026.08-1) in /lib: BusyBox and dropbear link it, and so does the shared-library remote_ui
+# (build/compile_all.sh remote/bin/shared), which the Hub sends over RF to a remote that reports
+# that library version (VERSION_REPORT payload[6]). remote_ui
 # and its scripts stay in the data volume's data/ (/data), where the stock system has them.
 #
 # Output: $OUT/harmony-remote-rootfs.sqfs. Installed by tools/install_remote_kernel6.py.
@@ -22,8 +23,15 @@ OUT="${OUT:-$REPO_ROOT/build/output/kernel6_remote}"
 BUSYBOX="$OUT/bin/busybox"
 DROPBEAR="$OUT/bin/dropbearmulti"
 BB_BUILD="$REPO_ROOT/build/tmp/busybox-1.36.1-arm-shared"
-# the C library: the one remote_ui, BusyBox and dropbear were linked with (default toolchain)
-TC="$REPO_ROOT/build/toolchains/armv5-eabi--uclibc--stable-2026.08-1"
+# the C library: the one remote_ui, BusyBox and dropbear were linked with. TOOLCHAIN_VER, as
+# build/compile_all.sh (the shared-library remote_ui), build_busybox.sh and
+# build_minimal_dropbear.sh take it: one variable for all of them. 2017.05 has no 64-bit time.
+TC_VER="${TOOLCHAIN_VER:-2026.08-1}"
+if [ "$TC_VER" = "2017.05" ]; then
+    echo "Error: the Linux 6.18 root file system needs the 64-bit time C library (TOOLCHAIN_VER 2026.08-1 or newer)" >&2
+    exit 1
+fi
+TC="$REPO_ROOT/build/toolchains/armv5-eabi--uclibc--stable-$TC_VER"
 SYSROOT="$TC/arm-buildroot-linux-uclibcgnueabi/sysroot"
 READELF="$TC/bin/arm-buildroot-linux-uclibcgnueabi-readelf"
 STAGE="${STAGE:-$HOME/kbuild6r/rootfs}"
@@ -65,12 +73,18 @@ for d in run log lock tmp; do ln -s volatile/$d var/$d; done
 
 # C library: the loader (ld-uClibc.so.0, which programs name; uClibc-ng 1.0.59 programs also
 # need it as ld-uClibc.so.1) and libc. remote_ui (payload/source/remote/remote_rf.c
-# rf_rootfs_has_shared_libc) reports RF_CAP_SHARED_LIBC when these three are in /lib.
+# rf_rootfs_libc_id) reports the version named by the link libc.so.0 -> libuClibc-<version>.so
+# when the three are in /lib, and the Hub sends the shared-library remote_ui only when it equals
+# the one that build links: the link is kept as a link.
 mkdir -p lib
 cp -a "$SYSROOT"/lib/ld-uClibc* "$SYSROOT"/lib/libuClibc-*.so "$SYSROOT"/lib/libc.so.0 "$SYSROOT"/lib/libc.so.1 lib/
 for l in libc.so.0 ld-uClibc.so.0 ld-uClibc.so.1; do
     [ -e "lib/$l" ] || { echo "Error: the toolchain has no $l" >&2; exit 1; }
 done
+case "$(readlink lib/libc.so.0)" in
+    libuClibc-1.0.*.so) echo "C library: $(readlink lib/libc.so.0)" ;;
+    *) echo "Error: lib/libc.so.0 is not a link to libuClibc-1.0.<n>.so: remote_ui could not report its version" >&2; exit 1 ;;
+esac
 
 # BusyBox and its applets (paths from its build)
 install -m 755 "$BUSYBOX" bin/busybox

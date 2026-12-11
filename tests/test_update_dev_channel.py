@@ -127,7 +127,8 @@ class DevChannel(unittest.TestCase):
         (self.data / "VERSION").write_text(v + "\n")
 
     def publish(self, folder: str, version: str, key: str = "dev", dev_channel: str | None = None,
-                platform: str | None = "v4", dev_sha: str | None = None) -> None:
+                platform: str | None = "v4", dev_sha: str | None = None,
+                extra_files: tuple[str, ...] = ()) -> None:
         """A build at <serve>/<folder>: folder "gh/ota-dev/pr/317" or "" (the old layout)"""
         d = self.root / "serve" / folder if folder else self.root / "serve"
         d.mkdir(parents=True, exist_ok=True)
@@ -140,7 +141,8 @@ class DevChannel(unittest.TestCase):
             sha_part = f', "sha": "{dev_sha}"' if dev_sha else ""
             parts.append(f'"dev": {{"channel": "{dev_channel}", "kind": "x"{sha_part}}}')
         sha = hashlib.sha256(self.pkg).hexdigest()
-        parts.append(f'"files": {{"hub_ota.tar.gz": {{"size": {len(self.pkg)}, "sha256": "{sha}"}}}}')
+        extra = "".join(f', "{n}": {{"size": 1, "sha256": "{"0" * 64}"}}' for n in extra_files)
+        parts.append(f'"files": {{"hub_ota.tar.gz": {{"size": {len(self.pkg)}, "sha256": "{sha}"}}{extra}}}')
         text = "{" + ", ".join(parts) + "}\n"
         (d / "manifest.json").write_text(text)
         seed = DEV_SEED if key == "dev" else REL_SEED
@@ -390,7 +392,8 @@ class DevChannel(unittest.TestCase):
         """hub_rf names the remote image (REMOTE_OTA_IMAGE, rf_ota.h): the static one by default,
         the shared-library one when asked, and no other name"""
         self.channel(None)
-        self.publish("gh/ota4", "2.9.9", key="rel")
+        self.publish("gh/ota4", "2.9.9", key="rel",
+                     extra_files=("bin/arm/remote_ui.ota.gz", "bin/arm/remote_ui-shared.ota.gz"))
         arm = self.root / "serve" / "gh" / "ota4" / "bin" / "arm"
         arm.mkdir(parents=True)
         for name in ("remote_ui.ota.gz", "remote_ui-shared.ota.gz"):
@@ -407,6 +410,15 @@ class DevChannel(unittest.TestCase):
                                 c.stdout + c.stderr + str(self.fetched()))
                 other = "remote_ui.ota.gz" if image else "remote_ui-shared.ota.gz"
                 self.assertFalse(any(u.split("?")[0].endswith("/" + other) for u in self.fetched()), self.fetched())
+        # a release whose manifest lists no shared-library image: exit 3, nothing downloaded for it
+        self.publish("gh/ota4", "2.9.9", key="rel", extra_files=("bin/arm/remote_ui.ota.gz",))
+        self.log.unlink(missing_ok=True)
+        c = subprocess.run(["sh", str(self.u.script), "fetch-remote-ota"], capture_output=True, text=True, timeout=60,
+                           env={"PATH": f"{self.root / 'fakebin'}:/usr/bin:/bin", "UPD_SERVE": str(self.root / "serve"),
+                                **self.env(REMOTE_OTA_IMAGE="remote_ui-shared.ota.gz")})
+        self.assertEqual(c.returncode, 3, c.stdout + c.stderr)
+        self.assertIn("lists no remote_ui-shared.ota.gz", c.stdout)
+        self.assertFalse([u for u in self.fetched() if "/bin/arm/" in u], self.fetched())
         self.log.unlink(missing_ok=True)
         c = subprocess.run(["sh", str(self.u.script), "fetch-remote-ota"], capture_output=True, text=True, timeout=60,
                            env={"PATH": f"{self.root / 'fakebin'}:/usr/bin:/bin", "UPD_SERVE": str(self.root / "serve"),

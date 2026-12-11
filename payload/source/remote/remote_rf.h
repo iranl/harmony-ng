@@ -17,7 +17,7 @@ extern bool g_rf_mute_acks;
 void rf_send_button_event(uint16_t key_code, int value);
 bool rf_kernel_has_time64(const char *release);
 extern const char *g_rf_libc_dir;
-bool rf_rootfs_has_shared_libc(void);
+uint8_t rf_rootfs_libc_id(void);
 void rf_send_sync_query(void);
 void rf_send_full_sync_request(void);
 void rf_start_pairing(void);

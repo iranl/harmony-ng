@@ -31,6 +31,7 @@
 #include "hub_led.h"
 #include "cJSON.h"
 #include "tweetnacl.h"
+#include "sha256.h"
 
 static int g_failures;
 #define CHECK(cond, msg) do { if (!(cond)) { g_failures++; printf("  FAIL %s (line %d)\n", msg, __LINE__); } else { printf("  PASS %s\n", msg); } } while (0)
@@ -101,6 +102,50 @@ static const unsigned char k_test_pk[32] = { OTA_EXTRA_PUBKEY };
 static void write_signed_manifest(const char *content) {
     write_file("/tmp/remote_manifest.json", content);
     sign_manifest_with(k_test_seed, k_test_pk, content);
+}
+
+static void sha_hex_of(const char *data, char out[65]) {
+    uint8_t d[32];
+    sha256_ctx_t c;
+    sha256_init(&c);
+    sha256_update(&c, (const uint8_t *)data, strlen(data));
+    sha256_final(d, &c);
+    for (int i = 0; i < 32; i++) snprintf(out + i * 2, 3, "%02x", d[i]);
+}
+
+/* The download of 7b: the image's bytes and the signed manifest s_fetch_manifest, as update.sh
+ * leaves them. s_fetch_no_shared: what the shared image's fetch returns instead (3: not listed,
+ * 1: failed after the manifest came). */
+static char s_fetched[256];
+static const char *s_fetch_manifest;
+static int s_fetch_no_shared;
+static bool s_fetch_static_without_manifest;
+static int fake_fetch(const char *name, const char *path) {
+    strncat(s_fetched, name, sizeof(s_fetched) - strlen(s_fetched) - 2);
+    strcat(s_fetched, " ");
+    bool is_shared = strcmp(name, RF_OTA_SHARED_IMAGE) == 0;
+    if (is_shared && s_fetch_no_shared) {
+        if (s_fetch_no_shared != 3 && s_fetch_manifest) write_signed_manifest(s_fetch_manifest);
+        return s_fetch_no_shared;
+    }
+    if (s_fetch_manifest && !(!is_shared && s_fetch_static_without_manifest)) write_signed_manifest(s_fetch_manifest);
+    write_file(path, is_shared ? "shared-image-bytes" : "static-image-bytes");
+    return 0;
+}
+
+static void lc_reset(void) {
+    s_fetched[0] = '\0';
+    s_fetch_manifest = NULL;
+    s_fetch_no_shared = 0;
+    s_fetch_static_without_manifest = false;
+    unlink("/tmp/" RF_OTA_STATIC_IMAGE);
+    unlink("/tmp/" RF_OTA_SHARED_IMAGE);
+    unlink(RF_OTA_IMAGE_RECORD);
+    unlink(RF_OTA_SHARED_IMAGE_RECORD);
+    unlink("/tmp/remote_manifest.json");
+    unlink("/tmp/remote_manifest.json.sig");
+    g_rf_ota.image[0] = '\0';
+    g_rf_ota.status_code = 0;
 }
 
 int main(void) {
@@ -289,58 +334,136 @@ int main(void) {
     CHECK(access("/tmp/remote_ui.ota.gz", F_OK) != 0, "image older than 2 hours purged");
     CHECK(access(RF_OTA_IMAGE_RECORD, F_OK) != 0, "its channel record purged with it");
 
-    /* 7b. Which image goes to the remote: the shared-library one to a remote that reports
-     * RF_CAP_SHARED_LIBC, the static one otherwise, and the static one when there is no shared
-     * one (the download fails here: no update.sh, no hub_fetch). An empty image is refused and
-     * removed, which shows the one the worker took. */
+    /* 7b. Which image goes to the remote: the shared-library one to a remote whose root file system
+     * reports the C library the Hub's shared image links, the static one otherwise; an image staged
+     * in /tmp before a download; the shared image checked against its own manifest entry and
+     * recorded under its own channel record. The download is the fake below (s_fetched lists what
+     * was asked for). A remote that does not answer OTA_START keeps an image that passed (asleep). */
     {
-        const char *shared = "/tmp/" RF_OTA_SHARED_IMAGE;
+        const char *shared = "/tmp/" RF_OTA_SHARED_IMAGE, *stat_img = "/tmp/" RF_OTA_STATIC_IMAGE;
+        char sh_static[65], sh_shared[65];
+        sha_hex_of("static-image-bytes", sh_static);
+        sha_hex_of("shared-image-bytes", sh_shared);
+        char both[600], no_shared[400], swapped[600];
+        snprintf(both, sizeof(both), "{\"version\":\"4.1.0\",\"files\":{\"bin/arm/remote_ui.ota.gz\":{\"sha256\":\"%s\"},"
+                 "\"bin/arm/remote_ui-shared.ota.gz\":{\"sha256\":\"%s\"}}}", sh_static, sh_shared);
+        snprintf(no_shared, sizeof(no_shared), "{\"version\":\"4.1.0\",\"files\":{\"bin/arm/remote_ui.ota.gz\":{\"sha256\":\"%s\"}}}",
+                 sh_static);
+        /* the static entry holds the shared image's digest: only a check against the wrong entry passes */
+        snprintf(swapped, sizeof(swapped), "{\"version\":\"4.1.0\",\"files\":{\"bin/arm/remote_ui.ota.gz\":{\"sha256\":\"%s\"},"
+                 "\"bin/arm/remote_ui-shared.ota.gz\":{\"sha256\":\"%s\"}}}", sh_shared, sh_static);
+
         uint16_t caps0 = g_remote_versions[0].caps;
-        s_mock_ack_res = -1; /* a non-empty image reaches OTA_START, the remote sleeps: kept */
-        g_ack_status = 0;
-        unlink(RF_OTA_IMAGE_RECORD);
-        unlink(RF_OTA_SHARED_IMAGE_RECORD);
-        unlink("/tmp/remote_manifest.json");
-
-        /* without the capability: the static image, the shared one left alone */
-        write_file(shared, "");
-        write_file("/tmp/remote_ui.ota.gz", "static image");
-        g_remote_versions[0].caps = caps0 & (uint16_t)~RF_CAP_SHARED_LIBC;
-        rf_ota_sender_worker((void *)(uintptr_t)1);
-        CHECK(access(shared, F_OK) == 0, "no RF_CAP_SHARED_LIBC: the shared-library image is not taken");
-        CHECK(access("/tmp/remote_ui.ota.gz", F_OK) == 0, "no RF_CAP_SHARED_LIBC: the static image is sent");
-
-        /* the rule: a v4-time64 Hub, a remote with the library (and the 6.18 kernel) */
-        CHECK(rf_shared_image_runs_on("v4-time64", RF_CAP_SHARED_LIBC | RF_CAP_TIME64_KERNEL),
-              "v4-time64 Hub, remote with the library: the shared-library image");
-        CHECK(!rf_shared_image_runs_on("v4", RF_CAP_SHARED_LIBC | RF_CAP_TIME64_KERNEL),
-              "a v4 Hub has no image for that library");
-        CHECK(!rf_shared_image_runs_on("v4-time64", RF_CAP_TIME64_KERNEL), "no library: the static image");
-        CHECK(!rf_shared_image_runs_on("v4-time64", RF_CAP_SHARED_LIBC), "no 6.18 kernel: the static image");
-        /* this test's build is "v4" (the host's C library): the cap alone changes nothing */
+        uint8_t libc0 = g_remote_versions[0].libc;
         const char *platform0 = g_rf_image_platform;
-        g_rf_image_platform = "v4";
-        g_remote_versions[0].caps = caps0 | RF_CAP_SHARED_LIBC | RF_CAP_TIME64_KERNEL;
-        CHECK(!rf_remote_takes_shared_image(1), "a v4 Hub: no shared-library image even to a remote that has the library");
+        uint8_t image_libc0 = g_rf_image_libc;
+        int (*fetch0)(const char *, const char *) = g_rf_ota_fetch;
+        g_rf_ota_fetch = fake_fetch;
+        s_mock_ack_res = -1; /* the remote does not answer OTA_START: an image that passed is kept */
+        g_ack_status = 0;
 
-        /* a v4-time64 Hub: the shared-library image (the empty one is refused), the static one left alone */
+        /* the rule: a v4-time64 Hub, a remote on the 6.18 kernel whose library is the image's */
+        CHECK(rf_shared_image_runs_on("v4-time64", 59, RF_CAP_TIME64_KERNEL, 59), "same library: the shared image");
+        CHECK(!rf_shared_image_runs_on("v4-time64", 59, RF_CAP_TIME64_KERNEL, 60), "another uClibc-ng version: static");
+        CHECK(!rf_shared_image_runs_on("v4-time64", 59, RF_CAP_TIME64_KERNEL, RF_LIBC_NONE), "no library: static");
+        CHECK(!rf_shared_image_runs_on("v4-time64", RF_LIBC_NONE, RF_CAP_TIME64_KERNEL, RF_LIBC_NONE),
+              "a Hub without a library id has no shared image");
+        CHECK(!rf_shared_image_runs_on("v4", 59, RF_CAP_TIME64_KERNEL, 59), "a v4 Hub has no image for that library");
+        CHECK(!rf_shared_image_runs_on("v4-time64", 59, 0, 59), "no 6.18 kernel: static");
+        CHECK(RF_LIBC_ID(1, 0, 59) == 59 && RF_LIBC_ID(1, 1, 0) == RF_LIBC_NONE && RF_LIBC_ID(0, 9, 30) == RF_LIBC_NONE,
+              "RF_LIBC_ID: uClibc-ng 1.0.N only");
+
         g_rf_image_platform = "v4-time64";
-        CHECK(rf_remote_takes_shared_image(1), "RF_CAP_SHARED_LIBC: the remote takes the shared-library image");
-        CHECK(!rf_remote_takes_shared_image(0) && !rf_remote_takes_shared_image(MAX_PAIRED_REMOTES + 1),
-              "no slot: no shared-library image");
-        rf_ota_sender_worker((void *)(uintptr_t)1);
-        CHECK(access(shared, F_OK) != 0, "RF_CAP_SHARED_LIBC: the shared-library image is taken");
-        CHECK(access("/tmp/remote_ui.ota.gz", F_OK) == 0, "RF_CAP_SHARED_LIBC: the static image left alone");
+        g_rf_image_libc = 59;
+        g_remote_versions[0].caps = caps0 | RF_CAP_TIME64_KERNEL;
+        g_remote_versions[0].libc = 59;
+        CHECK(rf_remote_takes_shared_image(1), "slot 1 reports the library: the shared image");
+        CHECK(!rf_remote_takes_shared_image(0) && !rf_remote_takes_shared_image(MAX_PAIRED_REMOTES + 1), "no slot: none");
+        g_remote_versions[0].libc = 60;
+        CHECK(!rf_remote_takes_shared_image(1), "slot 1 reports another library version: the static image");
+        g_remote_versions[0].libc = 59;
 
-        /* no shared-library image to be had: the static one (empty here, so refused) */
-        write_file("/tmp/remote_ui.ota.gz", "");
+        /* a. nothing staged, the release has both: the shared image only is fetched, checked
+         *    against its own entry, recorded under its own record */
+        lc_reset();
+        s_fetch_manifest = both;
         rf_ota_sender_worker((void *)(uintptr_t)1);
-        CHECK(access("/tmp/remote_ui.ota.gz", F_OK) != 0, "no shared-library image: the static one is sent instead");
+        CHECK(strcmp(s_fetched, "remote_ui-shared.ota.gz ") == 0, "a: only the shared image is downloaded");
+        CHECK(access(shared, F_OK) == 0, "a: the shared image passed its manifest entry (kept: remote asleep)");
+        CHECK(access(RF_OTA_SHARED_IMAGE_RECORD, F_OK) == 0 && access(RF_OTA_IMAGE_RECORD, F_OK) != 0,
+              "a: the shared image's channel record, not the static one's");
+        CHECK(strcmp(g_rf_ota.image, "shared") == 0, "a: the status names the shared image");
 
+        /* b. the shared image is checked against bin/arm/remote_ui-shared.ota.gz, not the static entry */
+        lc_reset();
+        s_fetch_manifest = swapped;
+        rf_ota_sender_worker((void *)(uintptr_t)1);
+        CHECK(access(shared, F_OK) != 0 && g_rf_ota.status_code == -1, "b: a shared image that matches only the static entry is refused");
+
+        /* c. the release lists no shared image: the static one is fetched and sent */
+        lc_reset();
+        s_fetch_manifest = no_shared;
+        s_fetch_no_shared = 3;
+        rf_ota_sender_worker((void *)(uintptr_t)1);
+        CHECK(strcmp(s_fetched, "remote_ui-shared.ota.gz remote_ui.ota.gz ") == 0, "c: no shared image listed: the static one fetched");
+        CHECK(access(stat_img, F_OK) == 0 && access(RF_OTA_IMAGE_RECORD, F_OK) == 0, "c: the static image sent and recorded");
+        CHECK(strcmp(g_rf_ota.image, "static") == 0, "c: the status names the static image");
+
+        /* d. the shared download fails after its manifest came: that manifest is no check of the
+         *    static image (whose fetch here brings none) */
+        lc_reset();
+        s_fetch_manifest = both;
+        s_fetch_no_shared = 1;
+        s_fetch_static_without_manifest = true;
+        rf_ota_sender_worker((void *)(uintptr_t)1);
+        CHECK(access(stat_img, F_OK) != 0 && g_rf_ota.status_code == -1,
+              "d: a manifest left by the failed shared download does not pass the static image");
+
+        /* e. staged images win over a download: the staged static one before the shared download */
+        lc_reset();
+        s_fetch_manifest = both;
+        write_file(stat_img, "static-image-bytes");
+        rf_ota_sender_worker((void *)(uintptr_t)1);
+        CHECK(s_fetched[0] == '\0', "e: a staged static image is sent, nothing downloaded");
+        CHECK(access(stat_img, F_OK) == 0 && strcmp(g_rf_ota.image, "static") == 0, "e: the staged static image sent");
+        /* both staged: the shared one */
+        lc_reset();
+        write_file(stat_img, "static-image-bytes");
+        write_file(shared, "");
+        rf_ota_sender_worker((void *)(uintptr_t)1);
+        CHECK(s_fetched[0] == '\0' && access(shared, F_OK) != 0 && access(stat_img, F_OK) == 0,
+              "e: both staged: the shared one taken (empty: refused), the static one left");
+
+        /* f. a remote without the library: the staged shared image is left alone, the static one fetched */
+        lc_reset();
+        g_remote_versions[0].libc = RF_LIBC_NONE;
+        s_fetch_manifest = both;
+        write_file(shared, "shared-image-bytes");
+        rf_ota_sender_worker((void *)(uintptr_t)1);
+        CHECK(strcmp(s_fetched, "remote_ui.ota.gz ") == 0, "f: no library: only the static image is fetched");
+        CHECK(access(shared, F_OK) == 0, "f: the staged shared image is not taken");
+
+        /* g. a stale shared image (older than 2 hours) goes even when the static one is sent */
+        lc_reset();
+        write_file(shared, "shared-image-bytes");
+        write_file(stat_img, "static-image-bytes");
+        {
+            struct timeval old_tv[2];
+            gettimeofday(&old_tv[0], NULL);
+            old_tv[0].tv_sec -= 3 * 3600;
+            old_tv[1] = old_tv[0];
+            utimes(shared, old_tv);
+        }
+        rf_ota_sender_worker((void *)(uintptr_t)1);
+        CHECK(access(shared, F_OK) != 0, "g: a stale shared image is purged while the static one is sent");
+
+        lc_reset();
+        g_rf_ota_fetch = fetch0;
         g_remote_versions[0].caps = caps0;
+        g_remote_versions[0].libc = libc0;
         g_rf_image_platform = platform0;
+        g_rf_image_libc = image_libc0;
         s_mock_ack_res = 0;
-        unlink(shared);
     }
 
     /* 8. Clean up */

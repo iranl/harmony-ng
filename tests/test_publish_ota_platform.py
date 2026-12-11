@@ -52,6 +52,22 @@ class BuildPlatform(unittest.TestCase):
             self.assertIn(why, str(cm.exception.code))
 
 
+class SharedRemotePackage(unittest.TestCase):
+    """A signed v4-time64 release without the shared-library remote image stops (with the
+    reason); a v4 one, or an unsigned build, goes on with the static image."""
+
+    def test_signed_time64_stops(self):
+        with self.assertRaises(SystemExit) as cm:
+            publish_ota.shared_package_missing(True, lambda: "v4-time64")
+        self.assertIn("a signed release needs remote_ui-shared.ota.gz", str(cm.exception.code))
+
+    def test_v4_and_unsigned_go_on(self):
+        asked = []
+        publish_ota.shared_package_missing(True, lambda: asked.append(1) or "v4")
+        publish_ota.shared_package_missing(False, lambda: asked.append(2) or "v4-time64")
+        self.assertEqual(asked, [1], "the platform is read for a signed release only")
+
+
 class Time64Branches(unittest.TestCase):
     """A v4-time64 build goes to its own branches and points v4 Hubs at it (VERSION_TIME64 on the
     v4 branch, update.sh follow_time64); a v4 build never goes there."""
