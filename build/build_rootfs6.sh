@@ -80,10 +80,12 @@ chmod 1777 tmp
 chmod 700 home/root root
 for d in run log lock tmp; do ln -s volatile/$d var/$d; done
 
-# C library: the loader under the stock name (the plugins and hub_fetch ask for ld-uClibc.so.0)
+# C library: the loader under the stock name (the plugins and hub_fetch ask for ld-uClibc.so.0).
+# The toolchain's copies carry their symbol tables: stripped (the dynamic symbols stay), the
+# files themselves, not the links to them.
 cp -a "$SYSROOT"/lib/ld-uClibc* "$SYSROOT"/lib/libuClibc-*.so "$SYSROOT"/lib/libc.so.0 \
     "$SYSROOT"/lib/libc.so.1 lib/
-"${CROSS}strip" --strip-unneeded lib/libuClibc-*.so
+"${CROSS}strip" lib/libuClibc-*.so lib/ld-uClibc-*.so
 cp "$SYSROOT/lib/libgcc_s.so.1" lib/ && "${CROSS}strip" lib/libgcc_s.so.1
 
 # BusyBox and its applets (paths from its build)
