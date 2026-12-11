@@ -72,6 +72,10 @@ ALLOWED = {
     "bin/arm/remote_ui.ota.gz": True,
     "kernel6/harmony-hub-flash.uImage": True,
     "kernel6/harmony-hub-rootfs.sqfs": True,
+    # the kernel module packages of that system (docs/KERNEL_PACKAGES.md, build/kernel6/packages.list):
+    # optional, a build from before them has none
+    "kernel6/pkg/usb-storage.tar.gz": False,
+    "kernel6/pkg/usb-wifi.tar.gz": False,
 }
 MAX_BUILD_BYTES = 32 * 1024 * 1024
 MAX_TOTAL_BYTES = 250 * 1024 * 1024

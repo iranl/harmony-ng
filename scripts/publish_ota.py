@@ -248,6 +248,17 @@ def package_ota(output_dir: Path, version: str, ota_installable: bool = True, ch
         shutil.copy2(src, dst)
         md5, sha = get_file_hashes(dst)
         manifest_files[f"kernel6/{k6name}"] = {"size": dst.stat().st_size, "md5": md5, "sha256": sha}
+    # The kernel module packages of that system (build/build_rootfs6.sh kpkg/<name>.tar.gz: the
+    # drivers its root file system leaves out, docs/KERNEL_PACKAGES.md). Only with its root file
+    # system: a package fits only the kernel build it came from (its PACKAGE names it). update.sh
+    # kpkg-install fetches one on demand, and an update the ones a Hub uses.
+    if "kernel6/harmony-hub-rootfs.sqfs" in manifest_files:
+        for pkg in sorted((k6_src / "kpkg").glob("*.tar.gz")):
+            (k6_target / "pkg").mkdir(parents=True, exist_ok=True)
+            dst = k6_target / "pkg" / pkg.name
+            shutil.copy2(pkg, dst)
+            md5, sha = get_file_hashes(dst)
+            manifest_files[f"kernel6/pkg/{pkg.name}"] = {"size": dst.stat().st_size, "md5": md5, "sha256": sha}
 
     # 5. Unified Hub OTA bundle (hub_ota.tar.gz)
     hub_tar = output_dir / "hub_ota.tar.gz"
