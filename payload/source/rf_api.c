@@ -210,7 +210,7 @@ int rf_build_status_json(char *body, size_t len, unsigned flags) {
     uint32_t ota_tot_b = g_rf_ota.total_bytes;
     uint16_t ota_sent_c = g_rf_ota.sent_chunks;
     uint16_t ota_tot_c = g_rf_ota.total_chunks;
-    char ota_err[64];
+    char ota_err[sizeof(g_rf_ota.error_msg)];
     snprintf(ota_err, sizeof(ota_err), "%s", g_rf_ota.error_msg);
     pthread_mutex_unlock(&g_ota_lock);
 
@@ -293,20 +293,22 @@ int rf_build_status_json(char *body, size_t len, unsigned flags) {
          * different when either side is a development build); ota_sent: the full version the
          * last RF update sent while the remote's three-field report matches it, else null */
         bool ota_avail = !is_comp[i] && rf_remote_ota_available((uint8_t)slot);
+        /* needs_usb: older than RF_REMOTE_OTA_MIN_VERSION, updated once over USB */
+        bool needs_usb = !is_comp[i] && rf_remote_needs_usb_update((uint8_t)slot);
         char sent_json[48] = "null";
         if (!is_comp[i] && strcmp(rf_state_remote_version_full(slot), g_remote_versions[i].sw_version) != 0)
             snprintf(sent_json, sizeof(sent_json), "\"%s\"", rf_state_remote_version_full(slot));
         int n = snprintf(body + blen, len - (size_t)blen,
             "%s{\"slot\":%d,\"name\":\"%s\",\"model\":\"%s\",\"model_name\":%s,\"skin\":%s,\"equad_id\":%s,"
             "\"has_screen\":%s,\"gestures\":%s,\"supports_ota\":%s,\"active\":%s,\"in_sync\":%s,\"address\":\"%s\",\"rf_address\":\"%s\","
-            "\"sw_version\":\"%s\"%s,\"ota_sent\":%s,\"ota_available\":%s,\"config_version\":%d,"
+            "\"sw_version\":\"%s\"%s,\"ota_sent\":%s,\"ota_available\":%s,\"needs_usb\":%s,\"config_version\":%d,"
             "\"battery\":{\"percent\":%d,\"charging\":%s,\"voltage_mv\":%d,\"reported_at\":%s,\"restored\":%s},\"link\":%s}",
             listed ? "," : "", slot, name, model, mname_s, skin_s, equad_s,
             is_comp[i] ? "false" : "true",
             (!is_comp[i] && (g_remote_versions[i].caps & RF_CAP_GESTURES)) ? "true" : "false",
             is_comp[i] ? "false" : "true",
             r->active ? "true" : "false", in_sync ? "true" : "false", addr_str, addr_str,
-            ver_str, rid_json, sent_json, ota_avail ? "true" : "false", is_comp[i] ? 0 : g_remote_versions[i].config_version,
+            ver_str, rid_json, sent_json, ota_avail ? "true" : "false", needs_usb ? "true" : "false", is_comp[i] ? 0 : g_remote_versions[i].config_version,
             g_remote_batteries[i].percent, g_remote_batteries[i].charging ? "true" : "false",
             stable ? 0 : g_remote_batteries[i].voltage_mv,
             reported_json, g_remote_batteries[i].restored ? "true" : "false", link_json);
@@ -650,7 +652,7 @@ void *api_server_worker(void *arg) {
                         fclose(f);
                     } else {
                         snprintf(res_body, sizeof(res_body),
-                            "{\"slot\":%d,\"brightness\":2,\"timeout\":10,\"touchEnabled\":true,\"touch\":1,\"physicalNavEnabled\":false,\"physical_nav\":0,\"capButtonsEnabled\":true,\"cap_buttons\":1,\"gyroEnabled\":true,\"gyro\":1,\"btnBacklight\":2,\"btn_backlight\":2,\"nightStart\":22,\"night_start\":22,\"nightEnd\":7,\"night_end\":7,\"navToggleKey\":139,\"nav_key\":139,\"navToggleMode\":1,\"nav_mode\":1,\"usbEth\":false,\"usbeth\":0,\"confirmActivity\":true,\"confirm_act\":1,\"touchSensitivity\":2,\"touch_sensitivity\":2,\"remoteMode\":0,\"remote_mode\":0,\"noScreen\":false,\"no_screen\":0,\"debugLogging\":false,\"debug_logging\":0,\"powerDebug\":false,\"power_debug\":0,\"language\":\"en\",\"language_id\":0}",
+                            "{\"slot\":%d,\"brightness\":2,\"timeout\":10,\"touchEnabled\":true,\"touch\":1,\"physicalNavEnabled\":false,\"physical_nav\":0,\"capButtonsEnabled\":true,\"cap_buttons\":1,\"gyroEnabled\":true,\"gyro\":1,\"btnBacklight\":2,\"btn_backlight\":2,\"nightStart\":22,\"night_start\":22,\"nightEnd\":7,\"night_end\":7,\"navToggleKey\":139,\"nav_key\":139,\"navToggleMode\":1,\"nav_mode\":1,\"usbEth\":false,\"usbeth\":0,\"confirmActivity\":true,\"confirm_act\":1,\"touchSensitivity\":2,\"touch_sensitivity\":2,\"remoteMode\":0,\"remote_mode\":0,\"noScreen\":false,\"no_screen\":0,\"debugLogging\":false,\"debug_logging\":0,\"powerDebug\":false,\"power_debug\":0,\"language\":\"en\",\"language_id\":0,\"fontSize\":\"normal\",\"font_size\":0,\"numpadEnabled\":true}",
                             slot);
                     }
                 }
@@ -722,6 +724,21 @@ void *api_server_worker(void *arg) {
                             if (!jpn) jpn = cJSON_GetObjectItem(root, "screen_nav_mode");
                             int physical_nav = (jpn && (cJSON_IsTrue(jpn) || (cJSON_IsNumber(jpn) && jpn->valueint != 0))) ? 1 : 0;
                             if (physical_nav) layout = rf_layout_id("list");
+                            cJSON *jfs = cJSON_GetObjectItem(root, "fontSize");
+                            if (!jfs) jfs = cJSON_GetObjectItem(root, "font_size");
+                            int font_size = RF_FONT_NORMAL;
+                            if (jfs) {
+                                if (cJSON_IsNumber(jfs)) {
+                                    font_size = jfs->valueint;
+                                } else if (cJSON_IsString(jfs)) {
+                                    if (strcasecmp(jfs->valuestring, "large") == 0) font_size = RF_FONT_LARGE;
+                                    else if (strcasecmp(jfs->valuestring, "xlarge") == 0 || strcasecmp(jfs->valuestring, "extra-large") == 0) font_size = RF_FONT_XLARGE;
+                                }
+                            }
+                            if (font_size < RF_FONT_NORMAL || font_size > RF_FONT_XLARGE) font_size = RF_FONT_NORMAL;
+                            const char *font_str = (font_size == RF_FONT_LARGE) ? "large" : (font_size == RF_FONT_XLARGE ? "xlarge" : "normal");
+                            cJSON *jnp = cJSON_GetObjectItem(root, "numpadEnabled");
+                            int numpad_enabled = (jnp && (cJSON_IsFalse(jnp) || (cJSON_IsNumber(jnp) && jnp->valueint == 0))) ? 0 : 1;
 
                             int bright = jb ? jb->valueint : 2;
                             int timeout = jt ? rf_clamp_screen_timeout(jt->valueint) : 10;
@@ -801,6 +818,9 @@ void *api_server_worker(void *arg) {
                             if (layout) cJSON_AddStringToObject(norm, "layout", rf_layout_name((uint8_t)layout));
                             cJSON_AddBoolToObject(norm, "physicalNavEnabled", physical_nav != 0);
                             cJSON_AddNumberToObject(norm, "physical_nav", physical_nav);
+                            cJSON_AddStringToObject(norm, "fontSize", font_str);
+                            cJSON_AddNumberToObject(norm, "font_size", font_size);
+                            cJSON_AddBoolToObject(norm, "numpadEnabled", numpad_enabled != 0);
 
                             char path[64];
                             snprintf(path, sizeof(path), "/data/harmony/remote_slot%d_config.json", slot);
@@ -823,10 +843,11 @@ void *api_server_worker(void *arg) {
                                 free(norm_str);
                             }
 
-                            int push_res = rf_send_settings_push_slot((uint8_t)slot, bright, timeout, touch, gyro, nav_key, nav_mode,
+                            int push_res = rf_send_settings_push_slot_ex((uint8_t)slot, bright, timeout, touch, gyro, nav_key, nav_mode,
                                                        confirm_act, touch_sens, remote_mode,
                                                        btn_backlight, night_start, night_end, usbeth, no_screen,
-                                                       cap_buttons, power_debug, lang_id, theme, layout, physical_nav);
+                                                       cap_buttons, power_debug, lang_id, theme, layout, physical_nav,
+                                                       font_size, numpad_enabled);
                             if (push_res == 0) {
                                 /* Successfully pushed and ACKed by remote: clear pending flag if it was for this slot */
                                 int cur_pending_slot = -1;
@@ -955,6 +976,22 @@ void *api_server_worker(void *arg) {
                     char res[256];
                     int rlen = snprintf(res, sizeof(res),
                         "HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{\"status\":\"unsupported\",\"slot\":%d,\"error\":\"Companion remotes do not support OTA\",\"ok\":false}", slot);
+                    write(cli, res, rlen);
+                } else if (slot >= 1 && slot <= MAX_PAIRED_REMOTES && !rf_remote_can_run_image((uint8_t)slot)) {
+                    /* A "v4-time64" remote_ui (uClibc-ng 1.0.59, 64-bit time_t) on a remote still on
+                     * the stock 2.6.37 kernel is a binary its kernel cannot run: the remote would be
+                     * left without its UI. Refused until the remote reports RF_CAP_TIME64_KERNEL
+                     * (migrate it over USB first with tools/install_remote_kernel6.py). A remote
+                     * switched before its remote_ui reported the bit needs one deploy over USB. */
+                    char res[448];
+                    int rlen = snprintf(res, sizeof(res),
+                        "HTTP/1.1 409 Conflict\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{\"status\":\"needs_kernel6\",\"slot\":%d,\"error\":\"This remote does not report the Linux 6.18 system: switch it over USB first (tools/install_remote_kernel6.py). A remote already on 6.18 needs one install over USB (remote/deploy_remote.py), then it can be updated over RF\",\"ok\":false}", slot);
+                    write(cli, res, rlen);
+                } else if (rf_remote_needs_usb_update((uint8_t)slot)) {
+                    char res[384];
+                    int rlen = snprintf(res, sizeof(res),
+                        "HTTP/1.1 409 Conflict\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{\"status\":\"needs_usb\",\"slot\":%d,\"error\":\"This remote runs a version older than %s, which cannot install an update over RF: update it once over USB (remote/deploy_remote.py), then RF updates work\",\"ok\":false}",
+                        slot, RF_REMOTE_OTA_MIN_VERSION);
                     write(cli, res, rlen);
                 } else {
                     int started = 0;

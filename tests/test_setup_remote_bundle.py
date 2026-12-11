@@ -52,6 +52,8 @@ class SetupRemoteBundle(unittest.TestCase):
     def fake_run(self, cmd, *args, **kwargs):
         if cmd and cmd[0] == "scp":
             self.copied.append(pathlib.Path(cmd[-2]).name)
+        if cmd and cmd[0] == "ssh" and cmd[-1] == "uname -r":
+            return subprocess.CompletedProcess(cmd, 0, "6.18.65-harmony\n" if kwargs.get("text") else b"6.18.65-harmony\n", "")
         return subprocess.CompletedProcess(cmd, 0, "Linux juniper armv5tejl\n" if kwargs.get("text") else b"", "")
 
     def test_scripts_found_in_bundle_root(self):

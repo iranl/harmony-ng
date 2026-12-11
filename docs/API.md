@@ -43,7 +43,7 @@ Returns high-level hub status, firmware, identity, active activity, flash space,
     "version": "2.2.0",
     "commit": "abc1234",
     "api_version": 2,
-    "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake", "update_state", "sleep_timer"],
+    "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake", "update_state", "sleep_timer", "device_state"],
     "legacy_enabled": false,
     "mdns_enabled": true,
     "boot_time": 1762352379,
@@ -114,7 +114,9 @@ Returns high-level hub status, firmware, identity, active activity, flash space,
     (1.12), `mqtt_v2` (8.1), `rf_wake` (`POST /api/rf/wake`), `update_state` (the update fields of
     the hub object, their push 10.13d and the `update_status` action 10.6a), `sleep_timer`
     (`/api/sleep-timer` 4.4a, the snapshot's `sleep_timer` 10.14, its push 10.13e, MQTT
-    `<base>/sleep_timer`).
+    `<base>/sleep_timer`), `device_state` (the device state of section 13 without reports:
+    `GET /api/device-state`, the `device_state` event, the snapshot's `device_state`, MQTT
+    `<base>/device_state`; `device_state_reports` is not announced yet, 13.4).
   - `legacy_enabled`, `mdns_enabled`: mirror the settings of the Logitech protocol shim (default
     off) and the mDNS responder (default on), see 1.9.
   - `ir_capture`: whether the IR capture mode (5.5) is on; `false` at every start, never stored.
@@ -400,6 +402,10 @@ Returns global hub settings from `/data/harmony/config/settings.json`.
     "update_repo_default": "https://raw.githubusercontent.com/iranl/harmony-ng/ota4"
   }
   ```
+  - `update_repo_default`: the official stable branch of the Hub's platform: `ota4` on a v4 Hub,
+    `ota4-time64` on a v4-time64 Hub (uClibc-ng 1.0.59, which refuses the `ota4` manifests). A
+    client that reads the update source itself reads this branch (and `ota-beta` or
+    `ota-beta-time64` on the beta channel), never a fixed URL.
   - `update_repo` (default empty, meaning `update_repo_default`): the update source. `update.sh`
     (update check, update apply, remote OTA, Ethernet driver download) and the remote OTA in
     `hub_rf` use it when a request names no `repo`. It must be an `http://` or `https://` URL of
@@ -539,6 +545,9 @@ stock clients expect, and answers SSDP searches so the core integration discover
 default. Port 8088 is never authenticated: the stock protocol has no authentication, so enable it
 only on a trusted network. The daemon's own API on 8089 (sections 1 to 11) is unchanged; both
 integrations can be used at the same time.
+
+`HomeAssistant` devices (12.3) are not listed in the `config` object, nor among an activity's
+devices or controls, and the channel device is never one of them (12.1).
 
 **Authentication on 8089 does not cover 8088.** With the shim on, any client on the LAN can read the
 inventory, start and stop activities and send any device command through 8088 without credentials,
@@ -724,6 +733,18 @@ Returns running version, commit hash, build date, architecture, and whether an u
   kernel from a PC removes both marks; when its write fails after the erase it sets
   `/tmp/harmony_kernel_incomplete`. A failed download, signature check or lack of room for
   the system image stops the update before anything is installed (`failed`, version unchanged).
+  **Room**: every room check keeps four erase blocks of the flash free beyond its estimate (256 KB
+  on the Hub): JFFS2 needs them for its garbage collection, and a write into them fails although
+  `df` still shows free space. Before measuring, the update removes the web UI files no page loads
+  (bundles left by earlier installs). When the update still does not fit and removing the icon
+  archive (`/cache/icons.tar.gz`, about 2 MB) makes it fit, that archive goes, and the log says so.
+  It is decided once, with the system image and the package both counted: a system image that fits
+  only without the archive waits in RAM until the package's room check, and is copied to flash
+  only after it.
+  No update source publishes it (it holds Logitech's icons): `build/deploy_hub.py` builds it
+  again on the PC from the official remote firmware and copies it to a Hub that lacks it, once
+  there is room (for example with the data on a USB stick). An update that would not fit anyway
+  removes nothing.
   `fw_version` and `firmware` are the Logitech base firmware read from `/etc/version`.
 
 ### 2.2 Check for Updates
@@ -734,14 +755,17 @@ Checks for newer release bundles (also answered as `/api/update-check-state`).
   {"repo": "https://raw.githubusercontent.com/iranl/harmony-ng/ota4", "token": "ghp_example", "remote_version": "2.4.2"}
   ```
   - `repo`: the update source, the base URL under which `VERSION`, `manifest.json` and the bundle
-    files are published. Default: the official `ota4` branch (the Linux 6.18 releases; a v3
-    source `.../ota` is read as `ota4`). Only the characters `A-Z a-z 0-9 / . :
+    files are published. Default: the official branch of the Hub's platform
+    (`update_repo_default`: `ota4`, or `ota4-time64` on a v4-time64 Hub; a v3 source `.../ota`
+    is read as that branch). Only the characters `A-Z a-z 0-9 / . :
     - _ @ ~` are taken; any other value is ignored (the default is used).
   - `token`: sent as `Authorization: token <token>` with every download (a private repository).
     Letters, digits, `-` and `_` only, else ignored.
   - `remote_version` (or `version`): a version the client already knows; the Hub then stores it
     as the latest version and downloads nothing. Ignored on a development channel and while a
     development build runs (2.4): the Hub runs its own check (a client's version is a release).
+    A client sends it only for a mirror: for the official source `update.sh` picks the branch and
+    follows a v4 Hub across to v4-time64 (`VERSION_TIME64`), which no branch the client reads says.
 - **Response `200 OK`**:
   ```json
   {
@@ -877,8 +901,8 @@ The published development builds for this Hub's system (admin; `403` while authe
 ---
 
 ### 2.5 The 64-bit time platform (v4-time64) and the crossing
-From 4.1.0 Harmony-NG is built with uClibc-ng 1.0.59 and a 64-bit `time_t` (platform
-`v4-time64`), the 4.0 releases with uClibc-ng 1.0.24 (platform `v4`). The two are not compatible
+From the final 4.0.0 Harmony-NG is built with uClibc-ng 1.0.59 and a 64-bit `time_t` (platform
+`v4-time64`), the 4.0.0 betas with uClibc-ng 1.0.24 (platform `v4`). The two are not compatible
 (an ABI break): a program of one does not run on the other's C library, which is in the root file
 system. So programs, root file system and remote image change together, once, by the crossing.
 - **Platform marks**: `/rom/etc/harmony/platform`, in the root file system image (none: `v4`), is
@@ -890,9 +914,24 @@ system. So programs, root file system and remote image change together, once, by
   on both C libraries), or deploy a build of the root file system's platform (`deploy_hub.py`
   refuses a build of another platform and says so).
 - **Branches**: the `v4-time64` releases are on `ota4-time64` and `ota-beta-time64`. The v4
-  branches `ota4` and `ota-beta` name the newest release there in `VERSION_TIME64`. A 4.0.0 Hub
-  never reads it (its `hub_util` would refuse such a release anyway).
-- **Who crosses**: a Hub with the transition release (a 4.0 release, still `v4`) on the stable or
+  branches `ota4` and `ota-beta` name the newest release there in `VERSION_TIME64`. A Hub on
+  4.0.0 beta-2 or older never reads it (its `hub_util` would refuse such a release anyway).
+- **The final 4.0.0**: the first `v4-time64` release. A Hub on a 4.0.0 beta has the same version,
+  so no update check offers it: such a Hub installs it over USB with the release bundle, as a Hub
+  on the stock firmware or on 3.x does (docs/FIRST_INSTALL_HUB.md). The crossing by update below
+  is for the later `v4-time64` releases, on a Hub still on the transition release.
+- **Limits of beta3** (the transition release, published before two fixes of this crossing): the
+  crossing runs the `update.sh` the Hub has installed, beta3's. It copies the root file system
+  image (about 3.8 MB) to flash before it checks the package, and removes neither unused web UI
+  files nor the icon archive (about 2 MB). So a Hub that keeps the archive needs about 5.5 MB free:
+  a test Hub with 4.4 MB free was refused ("Nothing was changed", nothing left behind) and crossed
+  once the archive was removed by hand (`build/deploy_hub.py` puts it back). Its check also keeps no
+  reserve for JFFS2, so a crossing it lets through at the margin can still stop when the programs
+  are staged (`failed`, the old programs stay, the update is offered again). Its legacy web UI
+  sends its own version with Check and reads only the v4 branch, so it never shows the
+  crossing, and a Check there clears an `update_available` the Hub found itself; the new web UI
+  and Home Assistant show it. Moving to the final 4.0.0 with the release bundle avoids both.
+- **Who crosses**: a Hub with the transition release (4.0.0 beta3, the last `v4` release) on the stable or
   beta channel, on the Linux 6.18 system with one data partition, that runs the newest release of
   its v4 branch. Its update check follows `VERSION_TIME64` when that is newer (on beta the newer of
   both branches' pointers). A Hub on an older v4 release installs the newest v4 release first, so
@@ -931,9 +970,9 @@ system. So programs, root file system and remote image change together, once, by
   next apply. A rescue boot (data on a missing USB stick) leaves the stage for the boot with the
   stick.
 - **The platform mark in the package**: `hub_ota.tar.gz` carries `scripts/platform` (the
-  manifest's platform). The `update.sh` of 4.0.x installs every file of `scripts/` into
+  manifest's platform). The `update.sh` of 4.0.0 beta-2 and older installs every file of `scripts/` into
   `/data/harmony`, so it replaces a `v4-time64` mark that a Hub kept after it went back from
-  `v4-time64` with a 4.0.x bundle (the transition release's `init.sh` would start no service
+  `v4-time64` with such a beta's bundle (the transition release's `init.sh` would start no service
   otherwise). The transition release's `update.sh` skips that file and writes the mark itself.
 - **Remotes**: a `v4-time64` remote image needs the remote's Linux 6.18 system. The remote reports
   it in its version report (`RF_CAP_TIME64_KERNEL`, from the running kernel, docs/HARMONY_RF_PROTOCOL.md).
@@ -996,6 +1035,7 @@ Returns all registered devices and basic commands from `/data/harmony/config/dev
     `httpContentType`, or `TCP:<name>` with `tcpPayload` and `tcpFormat`.
 
   A command carries its code as `keyCode` and as `raw`, and `"isMacro": true` when it is a macro.
+  Any kind of device has `stateSource` and `stateProbe` when they are set (3.2, section 13).
 - **Response `404`**: `{"ok": false, "error": "DeviceList not found"}` when the list cannot be loaded.
 
 #### `GET /api/devices`
@@ -1017,7 +1057,9 @@ Other aliases of this route: `POST /api/new-device`, `/ir/new-device`, `/ir/devi
 `/ir/device-power`.
 
 Without `deviceId` (also accepted as `id`) the Hub creates a device and gives it the lowest free
-number as id; the answer carries it. A new device without `controlPort` gets `7`, without `type`
+number as id, skipping the ids of removed Home Assistant devices (`haRetiredIds`, 12.2); the
+answer carries it. A `deviceId` given for a new device that is one of `haRetiredIds` is refused
+(`400`): such an id names no other device (12.2). A new device is stored before the `HomeAssistant` devices (12.3). A new device without `controlPort` gets `7`, without `type`
 gets `"Generic"`, and without `name` is named after its id. `powerOnDelay` is 0 to 120000 ms
 (default 1500; a larger value is lowered to 120000).
 
@@ -1088,7 +1130,36 @@ it). The command fields are saved with `POST /api/command-save` (3.5) or a `comm
   Hub then uses 3, as a stock Hub does for an account without the value; left out, the stored
   value is kept. A device without it in `devices.json` gets none when the file is loaded (no
   default is written); a value that is not a count is dropped there.
+- **Home Assistant devices (12.3).** A save with `type` `HomeAssistant`, or with a `name` that
+  equals, without case, the name or id of a `HomeAssistant` device, is refused (`400`). A save of a
+  `HomeAssistant` device takes only `icon`, `hideOnRemote`, `hideInDevicesTab`, `powerOnDelay`,
+  `isPowerAlwaysOn`, `powerOnSequence` and `powerOffSequence` (naming its own commands),
+  `interDeviceDelay` and `interKeyDelay`; a catalog field (`name`, `type`, `source`, `group`,
+  `area`, `stateSource`, `ha`, `commands`) that differs from the stored one is refused (`400`).
+  A Combined device's `ha` commands follow 3.10.
+- `stateSource` (`bt_link`, `probe`, `ha`, `plugin` or `assumed`) and `stateProbe` (an object
+  `{"host", "port"}` or `{"url"}`) choose how the Hub knows the device's state (section 13, 13.1
+  and 13.3). `null`, `""` or `"assumed"` removes `stateSource`, `null` removes `stateProbe`; left
+  out, the stored value is kept. They are checked against the device as it is after the save:
+  `bt_link` needs a `bdaddr`, `plugin` a `plugin`, `probe` a target (`stateProbe`, or the
+  device's own `netHost` and `netPort`; a host name or an IPv4 address, no `:`, 13.3), at most 32 devices can have a probe and at most 32
+  non-`HomeAssistant` devices a source other than `assumed` (64 places in the 96-entry device state table are reserved for `HomeAssistant` devices, counted as the loader counts, 13.1). They are checked when the save names `stateSource` or
+  `stateProbe`, or when the stored settings were usable and the save makes them unusable: a save
+  that only removes what the source needs (the `bdaddr` of a `bt_link` device) is refused too, send
+  `"stateSource": null` with it. A device whose settings stopped being usable outside a save (a
+  `bt-forget-host` removed its `bdaddr`) can still be saved without naming them. A
+  `stateProbe` that cannot be used is refused whatever the source. The loader checks them again
+  (13.1): a stored value the device cannot have runs as `assumed`, logged.
+- **Response `409`**: `{"ok": false, "error": "catalog being applied"}` while a Home Assistant
+  catalog is applied (12.1); nothing is changed. The same answer comes from every route that
+  writes `devices.json` (the device and command routes, `bt-forget-host`, `bt-link-device`),
+  `activity-save`, `activity-delete`, the key map saves (`remote-mapping-save`,
+  `rf-mapping-save`, `rf-mapping-copy`) and `POST /import`.
 - **Response `200 OK`**: `{"ok": true, "deviceId": "70321456", "id": "70321456"}` (both carry the device's id, the new one for a device the Hub just created)
+- **Response `400`**: `{"ok": false, "error": "stateSource: ..."}` or `"stateProbe: ..."` (the
+  error starts with the field's name) when the device cannot have the source or the probe target
+  cannot be used; `{"ok": false, "error": "at most 32 devices can have a probe"}` for a 33rd
+  probe, `"at most 32 devices other than Home Assistant devices can have a state source"` for a 33rd non-`HomeAssistant` device with a source (13.1).
 - **Response `400`**: `{"ok": false}` when a timing field (the three delays, `powerOnDelay`, `btReconnectDurationSec`, `btReconnectDelaySec`) is not a number (or numeric string) or a
   delay is out of range, or `pressMinRepeats` is text that is not a number.
 - **Response `500`**: `{"ok": false, "error": "..."}` when `devices.json` could not be written (flash
@@ -1098,11 +1169,16 @@ it). The command fields are saved with `POST /api/command-save` (3.5) or a `comm
 
 ### 3.3 Delete Device
 #### `POST /api/device-delete` or `POST /ir/delete-device`
-Deletes a device that nothing uses any more. References are not removed: while an activity (its
+Deletes a device that nothing uses any more. A `HomeAssistant` device that is exported is refused
+with `409` ("exported by Home Assistant: remove it from the export there, or forget the instance,
+12.6"); one with `exported: false` follows the rules below, and its id is not given again (12.2).
+A `HomeAssistant` device or command that left the export and that only the deleted device (or its
+map page) named is removed with it (12.3). References are not removed: while an activity (its
 `startSequence`, `stopSequence`, `deviceIds` or any other step), another device's
 `btTriggerDeviceId`, or a key binding of a remote map (`remote_slot1_map.json` to
 `remote_slot6_map.json`, `bt_remote_map.json`) names the device, the delete is refused and nothing
-changes. Not counted, so a device never becomes impossible to delete: the map's own page for the
+changes. An activity's `numpadDevice` (7.6), the device its number keys go to, counts as such a
+binding. Not counted, so a device never becomes impossible to delete: the map's own page for the
 device (`devices/<id>`, removed from the maps together with the device, so a new device given the
 same id starts without it), map sections of activities and pages of devices that no longer exist, key layers (`layers/<name>`:
 no editor shows them yet, so a device a layer binds can still be deleted; the binding then sends nothing),
@@ -1130,7 +1206,9 @@ scanned: the web remote drops buttons of a device that no longer exists by itsel
   remote map the key bindings (`keys`: paths, at most 32, `count`: the total) and `groups`: the
   bindings counted per section, with its name (`type` `activity`, `device_page` for another device's
   page, `no_activity` for the default page `-1`/`default`, `other`). A screen button counts as a key
-  of its activity. Both web UIs show this as text, e.g. "Activities: Shield TV, Xbox (device list,
+  of its activity. So does an activity's `numpadDevice`: one key of that activity, listed as the
+  path `activities/<id>` with no key name (the UIs then say "1 key in Watch TV": it is the
+  activity's number pad device). Both web UIs show this as text, e.g. "Activities: Shield TV, Xbox (device list,
   start steps)", "Remote slot 1: 46 keys in TV (DTT)":
   ```json
   {
@@ -1208,10 +1286,15 @@ Adds or updates a single command for a device.
     one is kept; a new command without them gets those of the plugin manifest's `default_commands` or `optional_commands`
     entry of the same name. A plugin command with an `irKeyCode` stores `port` and `repeats` like
     an IR command; other plugin commands store neither. 3.6 treats both fields the same way.
+- **Home Assistant devices (12.3).** The commands of a `HomeAssistant` device come from its
+  catalog: a save to one answers `400` "the commands of a Home Assistant device come from its
+  catalog". On a Combined device, `transport` `ha` with `ha` `{"device", "key"}` stores a command
+  of a `HomeAssistant` device (3.10).
 - **Response `200 OK`**: `{"ok": true, "commandId": "c_..."}`; `{"ok": false}` (also `200`) when the device does not
   exist or `deviceId` or `name` is missing.
 - **Response `409 Conflict`**: `{"ok": false, "error": "..."}` when `oldName` matches multiple
-  commands on a Combined device without `commandId` or `transport`.
+  commands on a Combined device without `commandId` or `transport`, and `"catalog being
+  applied"` while a Home Assistant catalog is applied (12.1, as in 3.2).
 - **Response `500`**: `{"ok": false, "error": "..."}` when `devices.json` could not be written (flash
   full); the stored devices are kept.
 - **Response `413`**: `{"ok": false, "error": "..."}` when `devices.json` would grow to
@@ -1231,8 +1314,12 @@ Imports multiple commands into a device in one atomic write.
   }
   ```
 - **Response `200 OK`**: `{"ok": true, "count": 2}` (`count`: the commands stored; an entry
-  without `name` or without `raw` (or `code`) is skipped). `{"ok": false, "count": 0}` (also
+  without `name` or without `raw` (or `code`) is skipped; on a Combined device an entry with
+  `transport` `ha` needs no code, 3.10). `{"ok": false, "count": 0}` (also
   `200`) when the device does not exist or `commands` is not a list.
+- **Response `400`**: `{"ok": false, "count": 0, "error": "the commands of a Home Assistant device
+  come from its catalog"}` for a `HomeAssistant` device (12.3).
+- **Response `409`**: `"catalog being applied"` while a Home Assistant catalog is applied (12.1).
 - **Response `500`**: `{"ok": false, "count": 0, "error": "..."}` when `devices.json` could not be
   written (flash full); nothing was stored.
 - **Response `413`**: `{"ok": false, "count": 0, "error": "..."}` when `devices.json` would grow to
@@ -1262,8 +1349,11 @@ Deletes a command by `commandId` or name from a device.
   `plugin` disambiguate same-named commands on a Combined device.
 - **Response `200 OK`**: `{"ok": true}`; `{"ok": false}` (also `200`) when the device or the
   command does not exist.
+- **Response `400`**: `{"ok": false, "error": "the commands of a Home Assistant device come from
+  its catalog"}` for a `HomeAssistant` device (12.3): its commands leave with the catalog.
 - **Response `409 Conflict`**: `{"ok": false, "error": "..."}` when `command` matches multiple
-  commands on a Combined device without `commandId` or `transport`.
+  commands on a Combined device without `commandId` or `transport`, and `"catalog being
+  applied"` while a Home Assistant catalog is applied (12.1).
 - **Response `500`**: `{"ok": false, "error": "..."}` when `devices.json` could not be written (flash
   full); the stored devices are kept.
 - **Response `413`**: `{"ok": false, "error": "..."}` when `devices.json` would grow to
@@ -1344,7 +1434,13 @@ A device of type `Combined` sends each command over its own transport, so one de
 infrared, Bluetooth, HTTP, TCP, MQTT and plugin commands (a TV driven by its plugin, with IR for
 the inputs the plugin cannot select; a receiver on Telnet and HTTP).
 - `transports`: the ones the device uses, in order, from `ir`, `bt`, `http`, `tcp`, `mqtt`,
-  `plugin`. The first is the transport of a command that names none (or an unknown name).
+  `plugin`, `ha`. The first is the transport of a command that names none (or an unknown name);
+  `ha` may not be first (`400`).
+- An `ha` command points at a command of a `HomeAssistant` device (12.3) and stores nothing else:
+  `{"name": "Lights", "transport": "ha", "ha": {"device": "21", "key": "toggle"}}`. The
+  `commands` of `device-save`, `command-save` and `commands-batch` take it; the device must be a
+  `HomeAssistant` device with that command (`400`), and a new one must point at an exported
+  command (`400` "not exported by Home Assistant"). It is not sent yet (12.4 is not implemented).
 - The settings of each listed transport are the usual device fields: `controlPort` (IR),
   `bdaddr` and the `bt*` fields (BT), `mqttTopic` and `mqttPulseMs` (MQTT), `plugin` and `config`
   (single plugin) or `plugins` (object mapping `<plugin_id>` to its config object for multiple
@@ -1369,6 +1465,9 @@ the inputs the plugin cannot select; a receiver on Telnet and HTTP).
   request fields, or `TCP:<name>` with `tcpPayload` (3.9). Connect and Disconnect are added (BT)
   when `bt` is listed. A plugin command keeps its infrared alternative (`irKeyCode`, `irWhen`,
   evaluated against `plugins[<id>]`).
+- `stateSource` (section 13): `bt_link` follows the device's `bdaddr`, `plugin` the primary
+  `plugin`, and a `probe` without `stateProbe` connects to the `netHost` and `netPort` of the
+  first `http` or `tcp` transport in `transports` (13.3).
 - A command whose `transport` is taken off the list (or whose `plugin` is removed from `plugins`)
   keeps it and is not sent while it is off:
   `POST /api/ir-send` answers `409` with `"error": "The command's transport is not on the
@@ -1871,6 +1970,11 @@ command of an HTTP or TCP device that finds their send queue full `503` `"send q
 - **Error `503`**: `{"ok": false, "deviceId": "50", "command": "Power", "error": "send queue full"}`
   when the command of an HTTP or TCP device finds their send queue (16 sends) full (3.9).
 
+- **Home Assistant devices (12.3)**: found by `deviceId` only. A `device` name that matches a
+  `HomeAssistant` device answers `400` `"address Home Assistant devices by id"`. Until the bridge
+  sends commands (12.4) a command of a `HomeAssistant` device, or an `ha` command of a Combined
+  device, is not sent: `409`.
+
 ### 5.2 Raw Pronto Blast
 #### `POST /api/pronto-blast`
 Dedicated blaster endpoint for raw Pronto hex code streams.
@@ -2352,6 +2456,9 @@ Returns CC2544 radio state, paired remote slots, model identification, screen ca
         "rf_address": "12345678",
         "sw_version": "2.4.2",
         "remote_id": "20140101120000-000002",
+        "ota_sent": null,
+        "ota_available": false,
+        "needs_usb": false,
         "config_version": 34,
         "battery": { "percent": 87, "charging": false, "voltage_mv": 3980, "reported_at": 1762387200, "restored": false },
         "link": { "frames_rx": 1520, "acked_sent": 412, "acked_ok": 398, "retries": 14, "naks": 9,
@@ -2373,6 +2480,9 @@ Returns CC2544 radio state, paired remote slots, model identification, screen ca
         "address": "87654321",
         "rf_address": "87654321",
         "sw_version": "N/A",
+        "ota_sent": null,
+        "ota_available": false,
+        "needs_usb": false,
         "config_version": 0,
         "battery": { "percent": 0, "charging": false, "voltage_mv": 0, "reported_at": null, "restored": false },
         "link": { "frames_rx": 310, "acked_sent": 0, "acked_ok": 0, "retries": 0, "naks": 0,
@@ -2399,6 +2509,9 @@ Returns CC2544 radio state, paired remote slots, model identification, screen ca
   the last RF update sent while the remote's three-field report matches its first three fields (a
   development build has a fourth, 2.4), else `null`. `ota_available`: the Hub's remote image is
   offered to this remote (newer; or another version when either side is a development build).
+  `needs_usb`: the remote reports a version older than 2.4.0, which cannot install an RF update
+  (its installer looks for `elite_ui`): it is not offered one and is updated once over USB
+  (`remote/deploy_remote.py`); `false` while its version is unknown.
   `gestures`: the remote has the gesture screen (it reported `RF_CAP_GESTURES`,
   `docs/HARMONY_RF_PROTOCOL.md`), so the keys `SwipeUp`, `SwipeDown`, `SwipeLeft`, `SwipeRight`
   and `Tap` of an activity's key map reach the Hub from it; `false` for a remote with older
@@ -2540,6 +2653,10 @@ every setting each time.
     `fr`, `nl`, `es`, `it`, or the number 0 to 5), `theme` (`classic`, `dark`, `light`,
     `colourful`), `layout` (`theme`, `list`, `grid`, `carousel`) and `physicalNavEnabled` (true
     forces `layout` `list`). All false, `en` and not set when left out.
+  - `fontSize` (`normal`, `large`, `xlarge`, or the number 0 to 2; also `font_size`) and
+    `numpadEnabled` (the number pad of every activity): `normal` and true when left out. Only a
+    remote whose software reports them (`RF_CAP_ACT_UI_OPTS`) uses them; the remote sends its own
+    back with its settings backup, and the Hub keeps them here.
   - `remoteMode` is ignored: `0` is always stored and sent.
   - Each setting is also read under its snake_case name (`touch`, `gyro`, `nav_key`, `nav_mode`,
     `confirm_act`, `touch_sensitivity`, `btn_backlight`, `night_start`, `night_end`,
@@ -2602,8 +2719,11 @@ Starts background remote firmware update (touchscreen remotes only).
 - **Responses**:
   - `200 OK`: `{"status":"started","slot":1,"ok":true}` — OTA worker thread started.
   - `400 Bad Request`: `{"status":"unsupported","slot":1,"error":"Companion remotes do not support OTA","ok":false}` — slot holds a Companion remote (no screen/firmware OTA).
+  - `409 Conflict`: `{"status":"needs_usb","slot":1,"error":"This remote runs a version older than 2.4.0, ...","ok":false}` — the remote reports a `remote_ui` older than 2.4.0, whose RF installer looks only for `elite_ui` in the package (no longer in it): update it once over USB (`remote/deploy_remote.py`), then RF updates work. The Hub does not offer it the update either; an update the remote asks for itself stops before any transfer.
   - `409 Conflict`: `{"status":"already_in_progress","slot":1,"error":"RF OTA already in progress on slot 1","ok":false}` — an update or download is already running.
   - `409 Conflict`: `{"status":"config_push_running","error":"A config push is running: start the update when it ends","ok":false}` — a config push is running. An update the remote asks for itself, or one started during a push, waits up to 60 s for the push before its transfer starts.
+  - `409 Conflict`: `{"status":"needs_kernel6","slot":1,"error":"This remote does not report the Linux 6.18 system: switch it over USB first (tools/install_remote_kernel6.py). A remote already on 6.18 needs one install over USB (remote/deploy_remote.py), then it can be updated over RF","ok":false}` — the Hub's remote image is `v4-time64` (64-bit time) and the remote does not report `RF_CAP_TIME64_KERNEL` (its running kernel has the 64-bit time calls, docs/HARMONY_RF_PROTOCOL.md). Such an image would leave a remote on the stock 2.6.37 kernel without its UI. A remote switched to 6.18 whose `remote_ui` is older than the capability bit does not report it either: one `deploy_remote.py` over USB, then RF updates work.
+- **No update offer**: a remote that cannot run the Hub's remote image (the same rule) is never offered an update: no update mark on the remote, and its own update request is refused.
 - **Status reporting (`GET /api/rf/ota-status`)**:
   - `status: 0`: Idle.
   - `status: 3`: Downloading and verifying OTA image into `/tmp` (RF sync and ACKs remain unblocked).
@@ -2616,6 +2736,7 @@ Starts background remote firmware update (touchscreen remotes only).
     - `"Remote rejected OTA: Low battery (<40%)"`: remote battery is below 40%.
     - `"Chunk N ACK timeout (can resume)"` / `"Chunk N: no progress for 20 s (can resume)"`: RF communication stalled. The staged file in `/tmp` is preserved so the update can be resumed.
     - `"Remote failed to ACK OTA_START (timeout - wake remote)"`: the remote did not answer the start (asleep or out of range).
+    - `"This remote does not report the Linux 6.18 system: switch it over USB first (tools/install_remote_kernel6.py), or, already on 6.18, install once over USB (remote/deploy_remote.py)"`: the `needs_kernel6` case above, for an update the remote asked for itself or that started another way.
     - `"Remote OTA manifest missing or invalid"` / `"Remote OTA manifest not signed by a release key"`: the downloaded image has no usable signed manifest.
     - `"Invalid OTA file size: N"`, `"OTA_END ACK timeout"`, `"Remote rejected OTA: SHA-256 integrity check failed"`, `"Remote rejected OTA: Error code 0xNN"`.
   - While `status` is `3`, `error` holds the text `"Preparing OTA update..."`: it is not an error.
@@ -2629,6 +2750,27 @@ Returns physical button and screen mappings for the remote in the slot (1 to 6).
 - **Remote Model Awareness**: Mappings apply to any paired remote in that slot: a Harmony touchscreen remote (Elite, Ultimate), Harmony Companion, or Harmony Smart Control.
 - **Which mapping a key uses**: the running activity's entry under `activities`. A key that activity does not map, or any key while nothing runs, uses the `"-1"` entry, then `"default"`, then the map's only activity when the map has exactly one. With several activities and neither `"-1"` nor `"default"`, the key is not sent. The "only activity" counts the non-empty entries in the map. A `"-1"` or `"default"` entry, or a key binding, that is not an object (`null` in a hand-edited map) binds nothing and ends the search. This also covers `activity_start` bindings: a Companion or Smart Control activity key bound in one activity's entry starts nothing from Off or from the other activities; put keys meant for every activity and for Off under `"-1"`. `PowerOffActivity` is handled before the map and always works. A key pressed while the remote browses a device uses that device's entry under `devices`, then the device command with the button's name.
 - **Sleep timer binding**: a key, or an entry of an activity's `screen_buttons`, bound as `{"action": "sleep_timer"}` opens the remote's Sleep Timer screen, where the user picks a duration or Cancel (4.4a); on a remote without that screen the press does nothing. `{"action": "sleep_timer", "minutes": 30}` starts the timer for the running activity directly on the press, `"minutes": 0` cancels it. A screen button bound this way has a `label` and an `icon` like the others, and no `deviceId` or `command`.
+- **Screen remote options of an activity** (sent only to remotes whose software reports them):
+  `numpadDisabled` (true: no number pad in this activity), `favoritesEnabled`, `favorites` (an
+  array of up to 48 `{label, deviceId, command, icon}` objects, the activity's favourites grid),
+  `favoritesIconOnly` (the grid without labels), `numpadDevice` (a device id: the device the
+  number keys, `Number0` to `Number9`, `NumberPlus` and `NumberEnter`, go to in this activity).
+  A number key looks in this order: the activity's own binding of the key; then, when the
+  activity (or, for an activity without an entry of its own or with no activity running, the
+  fallback entry `"-1"`, `"default"` or the only activity) has a `numpadDevice` and no
+  `numpadDisabled`, that device's page in the map (`devices.<id>.<key>`), then the device's
+  command of the key's name in `devices.json` (case not significant) or of an alias of it
+  (`0` to `9` for `Number0` to `Number9`; `-`, `.` or `Dash` for `NumberPlus`; `Enter`, `Ent`
+  or `#` for `NumberEnter`); nothing is sent when the device has none of these. Without a
+  `numpadDevice`, with `numpadDisabled`, or when the device no longer exists, the key uses the
+  fallback entry's binding of the key, as any other key does. A
+  `numpadDevice` counts as a use of the device: the device cannot be deleted while it is set
+  (3.3). An entry of `screen_buttons` or `favorites` may
+  carry `width` (`half` or `third`, or a percentage, `50` or `33`; anything else is the full
+  width; favourites are always a third),
+  `iconOnly` (no label when it has an icon) and `confirm` (true: the remote asks for a second
+  press within 4 s); a key binding may carry `confirm` as well. The remote's Confirm Switch
+  setting covers only taps on its activity list: a key asks only with its own `confirm`.
 - **Per-device screen buttons (`devices.<id>.screen_buttons`)**: an optional array of `{label, deviceId, command, icon}` objects that customizes the device's page on touchscreen remotes for that slot. When absent, the Hub pushes all commands from `devices.json` and dispatches presses against `devices.json`. When present, the Hub pushes those entries and dispatches presses only against them (no fallback to `devices.json` if a press matches no entry); an empty array `[]` produces an empty device page.
 
 #### `POST /api/rf-mapping-save?slot={1..6}`
@@ -2707,17 +2849,33 @@ Reads every slot's key layer, or sets one without sending any key. Open to the `
   with `"ok": false`.
 
 #### `POST /api/rf-mapping-copy?from={1..6}&to={1..6}`
-Copies entire button mapping configuration from one remote slot to another.
+Copies a remote slot's button mappings, its remote settings, or both, to another slot.
 - **Query Parameters**: `from` (source slot, 1 to 6, default 1), `to` (destination slot, 1 to 6, default 2). Both may also be given in a JSON body (`{"from": 1, "to": 2}`), which wins over the query.
+- **Body fields** (optional): `copyMappings` (default true), `copySettings` (default false; the
+  settings of `POST /api/rf/remote-config`, `remote_slot<N>_config.json`, stored with the
+  destination's slot number; a source without stored settings, such as an empty slot or a
+  Companion, has none: nothing is copied and `copiedSettings` is false), and
+  `targetHasScreen` (true or false; left out, `hub_rf` decides: a slot whose `GET /api/rf/status`
+  entry has `has_screen` false, a Companion or Smart Control, has none).
+- To a destination without a screen, the mappings lose what only a screen remote uses (each
+  activity's `screen_buttons`, `favorites`, `favoritesEnabled`, `favoritesIconOnly`, the gesture
+  keys `SwipeUp`..`Tap` and `icon`, and the `devices` pages), and no settings are copied.
 - A source slot without a mapping file is copied as the empty mapping `{"activities":{},"devices":{}}`. The destination slot is marked as waiting for a push (`sync_pending`, 7.1).
 - **Response `200 OK`**:
   ```json
   {
     "ok": true,
     "from": 1,
-    "to": 2
+    "to": 2,
+    "copiedMappings": true,
+    "copiedSettings": false,
+    "sanitizedForScreenless": false
   }
   ```
+  `sanitizedForScreenless`: the screen-only parts were removed from the copied mappings.
+- **Response `400`**: nothing selected (`copyMappings` and `copySettings` both false), or only the
+  settings to a destination without a screen or from a source without stored settings. Nothing is
+  written.
 - **Response `500`**: the destination file could not be written.
 
 #### `POST /api/ui-remote-layout`
@@ -2796,7 +2954,9 @@ and `ts` as on the WebSocket (10.8 to 10.13); `hub` and `config` carry `ts` only
 | `<base>/bt` | yes | 1 | `bt_status` (10.11) |
 | `<base>/rf` | yes | 1 | `rf_status` (10.12) |
 | `<base>/sleep_timer` | yes | 1 | `sleep_timer` (10.13e): the sleep timer's state (4.4a), `active` false when none runs; published with the current state at every connect and `sync`, so a restart replaces an old `active: true` |
+| `<base>/device_state` | yes | 1 | `{"type":"device_state_list","ts","devices":[...]}`: every device state entry (13.5), rebuilt from the Hub's list each time; published at most once a second after a change, at every connect and `sync`, and once the Hub clock is set or steps (`since` was `null` before) |
 | `<base>/config` | yes | 1 | `{"type":"config","files":{mtimes},"inventory_version":"<8 hex>","ts"}` |
+| `<base>/ha_bridge` | yes | 1 | `ha_bridge` (12.6): the Home Assistant bridge's status; published on connect, on `<base>/sync` and with every `ha_bridge` event |
 | `<base>/inventory/index` | yes | 1 | `{"type":"inventory_index","inventory_version","devices":[{"id","name","deviceType","manufacturer","model"}],"activities":[{"id","name","activityType","order"}]}` |
 | `<base>/inventory/<deviceId>` | yes | 1 | `{"type":"inventory_device","id","name","deviceType","manufacturer","model","controlPort","commands":["PowerToggle", ...]}` (names only); split into `<deviceId>/<n>` with `part`/`parts` when a device does not fit one packet |
 | `<base>/remote/<slot>/button` | no | 1 | `button` (10.13); events without a slot go to `<base>/button` |
@@ -2840,7 +3000,9 @@ They answer nothing on `cmd/response`; use `<base>/cmd` for acknowledged command
 `command`, `num_repeats` or `numRepeats` for `repeats`, `delay_secs` or `delaySecs` for `delay`,
 `delayMs` for `delay_ms`, `hold_secs` or `holdSecs` for `hold`, and `holdMs` for `hold_ms`.
 `action` is `press`, `hold` or `release` (a tap otherwise); `hold` without a hold time holds the
-key for 0.5 s. The limits of 10.3 apply (32 commands, 50 repeats, 60 s delay, 10 s hold, 16 jobs,
+key for 0.5 s. A `HomeAssistant` device (12.3) is found by `deviceId` only: a `device` name that
+matches one is refused, `400` "address Home Assistant devices by id" on `<base>/cmd` (10.3);
+the topics without a reply send nothing. The limits of 10.3 apply (32 commands, 50 repeats, 60 s delay, 10 s hold, 16 jobs,
 300 s per job). `<base>/remote/<n>/sleep` takes slot 1 to 6 only: there is no "all remotes" topic. Home Assistant
 discovery announces the sleep button of every slot.
 
@@ -3085,7 +3247,17 @@ Exports complete hub configuration bundle or individual configuration elements.
 ### 9.2 Import Configuration
 #### `POST /import`
 Imports and atomically applies configuration files or full bundle (`target` `bundle`, or `all`
-as the new web UI calls it). An import of the accounts that turns authentication on also answers
+as the new web UI calls it). The stored `HomeAssistant` devices (12.3) stay, after the imported
+devices; those in the imported file are ignored. On a Hub with no `HomeAssistant` device and no
+stored instance, the file's `HomeAssistant` devices that have `ha.key` are taken instead, with
+their ids and out of the export until the first catalog (12.3 "Import on a Hub without them").
+An imported device whose name equals, without case, the name or id of a stored `HomeAssistant`
+device, whose id is the id of one, or whose id is one of `haRetiredIds` (12.2), refuses the
+import (`400`, nothing changed); the `error` names every such id at once, in up to three groups
+(ids of Home Assistant devices, ids that named one, names of one), and says what to change. The imported device is not given another id: the file's
+activities and key maps, and automations outside the Hub, name it by that id. To restore such a
+file, give the device another id in the file (and in the sections that name it), or remove the
+`HomeAssistant` device from the export in Home Assistant and forget the instance (12.6) first. `409` "catalog being applied" while a Home Assistant catalog is applied. An import of the accounts that turns authentication on also answers
 `auth_enabled` and `to_check`, the accounts and access tokens to check (11.1).
 - **Request Body**:
   ```json
@@ -3116,6 +3288,10 @@ as the new web UI calls it). An import of the accounts that turns authentication
   text files and are written as sent. An empty `devices` or `activities` list in a bundle (what an
   export holds when the file could not be read) is skipped.
 - The new files are written under temporary names first and then renamed into place.
+- `stateSource` and `stateProbe` of the imported devices are not checked as a save checks them
+  (3.2). The loader checks them when it reads the new `devices.json` (13.1): a device whose source
+  it cannot have, a `probe` without a usable target and every `probe` past the 32nd run as
+  `assumed`, and each is logged once.
 - **Response `200 OK`**: `{"ok": true, "message": "Restored successfully"}`
 - **Response `400`**: a section is not valid; nothing was written:
   `{"ok": false, "error": "Import refused, nothing was changed: 'devices' is not valid"}`.
@@ -3135,7 +3311,7 @@ as the new web UI calls it). An import of the accounts that turns authentication
 
 Connect via WebSocket to `ws://<hub_ip>:8089/ws`. In normal operation nothing listens on port 80. The upgrade is recognised by its `Upgrade: websocket` header, on any path. The Hub serves at most 16 WebSocket clients, ports 8089 and 8088 together: a further upgrade is answered `503`.
 
-A client frame may arrive in several pieces; the Hub acts on it once it is complete. A frame longer than 4095 bytes (65535 on port 8088) closes the connection, and only complete frames count as traffic for the keepalive (10.15).
+A client frame may arrive in several pieces; the Hub acts on it once it is complete. A frame longer than 4095 bytes (65535 on port 8088, and for an `ha_catalog` on a connection that upgraded with an admin token while authentication is on, as the Home Assistant bridge does, 12.1) closes the connection, and only complete frames count as traffic for the keepalive (10.15).
 
 **Replies.** A reply carries the request's `msgId` when it is a number other than 0, and the request's `id` when it is a text (cut to 64 characters), so `id` works as a request id as on MQTT (8.1). An `ack` always has `ok`; a failed one also has `code` (the status the REST route would give) and `error`:
 ```json
@@ -3242,8 +3418,10 @@ Multiple commands or repeats can be queued as an array:
 A list, repeats or a hold run as a job of the command sequencer, one job after the other (at most
 16 jobs, the running one included). The ack of a job carries `"state": "started"`, or `"queued"` when another job runs
 first. A job may last at most 300 s (commands x repeats x (gap + hold)); a longer one is refused
-with code 400. Errors: 400 without `deviceId` or `command`, 404 unknown device or command, 409
-queue full, 500 `IR transmit failed` for a single command that could not be sent.
+with code 400. Errors: 400 without `deviceId` or `command`, 400 `address Home Assistant devices
+by id` when `device` is the name of a `HomeAssistant` device (12.3), 404 unknown device or
+command, 409 queue full (and, until 12.4, a command of a `HomeAssistant` device), 500 `IR
+transmit failed` for a single command that could not be sent.
 
 #### 10.4 Start Activity
 ```json
@@ -3462,7 +3640,7 @@ configuration as waiting for a push, as `POST /api/sync` (4.10). The ack carries
 `{"action": "ir_raw", "frequency": 38000, "timings": [9000, -4500, 560, -560], "port": 1, "repeats": 1, "msgId": 84}`
 takes the fields of `POST /api/ir-raw` (5.4). The ack carries `count` and `duration_ms`; an error
 carries the code and `error` of the REST reply (`400` naming the field, `409` busy). A client frame
-can be at most 4095 bytes, so send a long timing list with `POST /api/ir-raw` instead.
+can be at most 4095 bytes (the 65535 of 12.1 are for `ha_catalog` only), so send a long timing list with `POST /api/ir-raw` instead.
 
 ### Server-to-Client Messages (pushed events)
 
@@ -3625,6 +3803,18 @@ minute) or `expired` (the power off follows). The snapshot (10.14) carries the c
  "minutes": null, "endsAt": null, "remainingS": null, "reason": "expired"}
 ```
 
+#### 10.13f Device State
+The device state of section 13 changed: `devices` holds the entries that changed, each whole (the
+fields of `GET /api/device-state`, 13.5), at most one event per device per second, and the form
+`{"device": "3", "removed": true}` once for a device that left the list. The snapshot (10.14)
+carries every entry as `device_state`.
+```json
+{"type": "device_state", "seq": 91, "ts": 1764770004,
+ "devices": [{"device": "5", "source": "bt_link", "available": true, "power": "off", "input": null,
+              "since": 1764770004, "age": 0},
+             {"device": "7", "removed": true}]}
+```
+
 #### 10.13a MQTT Status
 The broker connection state, pushed when hub_daemon starts, when the client connects or loses the
 broker, and after `POST /api/mqtt-save`. `broker` is empty while MQTT is disabled. Both web UIs
@@ -3638,6 +3828,10 @@ update the MQTT page's badge from it.
 The first frame a client receives after the upgrade, and the reply to `get_snapshot` (10.8a).
 `activity_state`, `bt_status`, `rf_status` and `mqtt_status` are the last payloads pushed for those types
 (`null` before the first one; `activity_state` is built from the orchestrator if needed).
+`ha_bridge` is the Home Assistant bridge's status as it is now (12.6: `connected`, `instance`,
+`name`, `since`, `devices`, `notExported`, without `type`, `seq` and `ts`).
+`device_state` holds every device state entry (13.5), read from the Hub's list (`[]` when no
+device has a state source).
 `config.files` holds the mtimes (Unix seconds) the watcher tracks, so a client can tell whether its
 cached inventory is stale. `seq` is the bus sequence at the time of the snapshot: a client that
 stored the last `seq` it processed can tell whether it missed events while disconnected and
@@ -3648,21 +3842,24 @@ above 65535 bytes uses the 64-bit length form of RFC 6455).
   "type": "snapshot",
   "msgId": 8,
   "hub": {"hub_name": "Living Room Hub", "hub_id": "20140101120000-000001", "version": "2.2.0",
-          "api_version": 2, "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake", "update_state", "sleep_timer"],
+          "api_version": 2, "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake", "update_state", "sleep_timer", "device_state"],
           "legacy_enabled": false, "mdns_enabled": true, "boot_time": 1762352379, "ir_capture": false,
           "updating": false, "update_state": "idle", "auth_enabled": false, "uptime_sec": 34821},
   "activity_state": {"type": "activity_state", "activity": "-1", "state": 0, "stateName": "idle", "busy": false, "sending": false, "queued": null, "seq": 3, "ts": 1762387100},
   "bt_status": {"type": "bt_status", "seq": 20, "ts": 1762387200, "...": "..."},
   "rf_status": {"type": "rf_status", "seq": 21, "ts": 1762387200, "...": "..."},
   "mqtt_status": {"type": "mqtt_status", "seq": 23, "ts": 1762387200, "enabled": true, "connected": true, "...": "..."},
+  "ha_bridge": {"connected": false, "instance": null, "name": null, "since": null, "devices": 0, "notExported": 0},
   "config": {"files": {"devices": 1762387000, "activities": 1762387000, "settings": 1762380000, "remote_map": 1762387000}},
+  "device_state": [{"device": "5", "source": "bt_link", "available": true, "power": "on", "input": null, "since": 1762387000, "age": 200}],
   "seq": 42,
   "ts": 1762387200
 }
 ```
 
 #### 10.15 Keepalive
-The server sends a WebSocket ping to a client that has sent nothing for 30 s; a client that
+The server sends a WebSocket ping to a client that has sent nothing for 30 s (10 s for the Home
+Assistant bridge, from its first accepted catalog on, 12.1); a client that
 answers nothing (pong or any other frame) within 10 s of the ping is closed. Client pings are
 still answered with pongs. Capability flag: `ws_keepalive`.
 
@@ -3902,7 +4099,7 @@ With authentication on, each request is checked before its route runs:
 
   | Method | Paths |
   | --- | --- |
-  | `GET`, `HEAD` | `/api/status`, `/api/auth/me`, `/api/activities`, `/api/activity`, `/api/current_activity`, `/api/devices`, `/api/inventory`, `/api/icons`, `/api/icons/...`, `/api/icons/archive`, `/api/custom-icons`, `/api/ui-remote-layout`, `/api/rf/layer` (`GET` only), `/assets/...` |
+  | `GET`, `HEAD` | `/api/status`, `/api/auth/me`, `/api/activities`, `/api/activity`, `/api/current_activity`, `/api/devices`, `/api/inventory`, `/api/ha-bridge`, `/api/device-state` (13.5), `/api/icons`, `/api/icons/...`, `/api/icons/archive`, `/api/custom-icons`, `/api/ui-remote-layout`, `/api/rf/layer` (`GET` only), `/assets/...` |
   | `POST` | `/api/auth/logout`, `/api/activity`, `/api/activity-start`, `/api/activity-stop`, `/api/poweroff`, `/api/activity-cancel`, `/api/ir-send`, `/ir/send`, `/api/ir-raw`, `/api/button-press`, `/api/mqtt-publish`, `/api/bt-key`, `/api/bt-text`, `/api/bt-mouse`, `/api/v1/bt/mouse`, `/api/rf/layer` |
 
   `/api/bt-key` and `/api/bt-text` are not REST routes: the two entries only decide whether a
@@ -3951,8 +4148,19 @@ With authentication on, each request is checked before its route runs:
 
 ## 12. Home Assistant bridge (proposed, roadmap 4.3)
 
-**Status: proposed, not implemented.** This section fixes the message formats agreed in discussion
-#351 before any code is written. Nothing in it exists yet. A Hub that implements it announces the
+**Status: partly implemented.** This section fixes the message formats agreed in discussion
+#351. Implemented: the bridge (12.1: who may be the bridge, one catalog at a time, the 5 s rule,
+the frame size, the ping, the gate for the other writers), the catalog (12.2), the exported
+devices with the rules for the other writers and the removals (12.3), the bridge status and
+forget (12.6). `HomeAssistant` devices are kept off port 8088 (1.12) and off every remote (none
+announces the capability yet), and a change of them alone starts no remote sync. Not yet: the
+commands (12.4; a command of a `HomeAssistant` device, or an `ha` command of a Combined device,
+is not sent: `409` "Home Assistant commands are not sent yet (the bridge's command channel, 12.4,
+is not in this firmware)", or `409` "not exported by Home Assistant" when the device or command
+has `exported: false`), so neither the `403` for sends while authentication is off, nor the port 8088
+`holdAction` `403`, nor the MQTT refusal of 12.1; the remote capability filter (12.3 "Remotes");
+the fixed `value` of 4.6 and
+the key maps; state (12.5). The capability is not announced yet. A Hub that implements all of it announces the
 capability `ha_bridge` (`GET /api/status`, the snapshot's `hub.capabilities`); only firmware 4.x
 (Linux 6.18) will have it. The rules are stated here in full; #351 holds the reasons, and
 `docs/ACTIVITY_FSM_DESIGN.md` the activity engine they plug into (classes 6, device state 5.1
@@ -3990,8 +4198,10 @@ any device.
   closes it (up to 40 s); meanwhile its commands answer `504`. The Hub pings the bridge every
   10 s instead of 30 s to keep that short.
 - **Frame size.** Frames of up to 65535 bytes are taken only from a connection that upgraded with
-  an admin token while authentication is on. Every other client keeps the 4095 bytes of
-  section 10.
+  an admin token while authentication is on, and only for `ha_catalog`: a longer frame with any
+  other action, one that is not JSON, or a frame that is not text closes the connection, as a
+  frame over 4095 bytes does for every other client (section 10). The Hub learns the action only
+  once the frame is read, so the admin token is what decides how much it reads.
 - **Applying a catalog** runs on a thread of its own, one catalog at a time, never on the main
   loop. A second catalog while one is being applied is answered `409` with
   `"reason": "applying"` and the `error` "catalog being applied". The `ack` comes when the
@@ -4004,14 +4214,19 @@ any device.
   less than 5 s after the last one that did is answered `429` with `retry_after` (seconds) and
   is not applied. A forget (12.6) does not reset this count. A catalog that changes nothing is
   answered as usual, whenever it comes.
-- **Other writers while a catalog is applied.** The catalog thread holds the config store's
-  device lock from reading `devices.json` to writing it. A route that would write `devices.json`
-  meanwhile does not wait for it: it answers `409` "catalog being applied" and changes nothing.
-  That covers `device-save`, `command-save`, `commands-batch`, `command-delete`, `device-delete`,
-  `POST /api/ha-bridge/forget`, the activity editor's device saves, an import or restore (9.2),
-  and every save that removes an unreferenced device or command (12.3), `activity-save` and
-  `activity-delete` included. A write that holds the lock first makes the catalog thread wait;
-  the main loop never waits for a catalog.
+- **Other writers while a catalog is applied.** A catalog raises a write gate before its
+  thread starts and lowers it once the catalog is written or refused. The thread takes the
+  config store's lock only to copy `devices.json` and again to publish the new one; it works on
+  its copy without the lock, so the main loop's readers never wait for a catalog. Every writer
+  asks for the lock through the gate: while the gate is up it answers `409` "catalog being
+  applied" at once and changes nothing, and a writer that got the lock just before the gate went
+  up finishes its save first (the catalog thread waits for it, then copies). The same as 3.2
+  lists: `device-save`, `command-save`, `commands-batch`, `command-delete`, `device-delete`,
+  `bt-forget-host`, `bt-link-device`, the key map saves (`remote-mapping-save`,
+  `rf-mapping-save`, `rf-mapping-copy`), `activity-save`, `activity-delete`,
+  `POST /api/ha-bridge/forget` and an import or restore (9.2); and every save that removes an
+  unreferenced device or command (12.3). An import parses and checks its file first and takes
+  the lock only for the check of the Home Assistant devices, the write and the reload.
 
 **Who may send to these devices.** The bridge being admin-only is not enough: once the devices
 exist, every path that sends device commands could reach Home Assistant. So:
@@ -4060,7 +4275,8 @@ always the whole catalog: what it does not list is no longer exported.
 }
 ```
 
-- `instance`: the Home Assistant instance id (32 hex digits). `name`: the instance's location
+- `instance`: the Home Assistant instance id (32 hex digits, either case; the Hub stores and
+  compares it in lower case). `name`: the instance's location
   name, shown by the web UI (1 to 63 bytes).
 - `devices`: 0 to 64 entries. An empty list takes every entry out of the export. One entry is one
   Hub device. The integration decides what a device is: one per entity, and for entities with a
@@ -4077,7 +4293,9 @@ always the whole catalog: what it does not list is no longer exported.
   never show two devices with one name. A catalog that breaks this rule is answered `400` with
   every clash at once in `clashes`, so one round of renames fixes them all:
   `"clashes": [{"key": "<entry key>", "name": "TV", "device": "4"}]` (`device`: the device it
-  clashes with). The other way round is blocked too: `device-save` and an import (9.2) refuse a
+  clashes with. For another entry of the same catalog whose name or new id it has, it is that
+  entry's device id when that entry already has a device, and `null` when that entry is new:
+  the ids the new entries will get count as theirs). The other way round is blocked too: `device-save` and an import (9.2) refuse a
   name that equals, without case, the name or id of a `HomeAssistant` device (`400`). Plain
   devices left with such a name by a downgrade and upgrade (12.3) show up in `clashes` at the
   first catalog. Because the name can change at any time, it is
@@ -4186,7 +4404,10 @@ always the whole catalog: what it does not list is no longer exported.
     clashes are all listed in `clashes`);
   - `413`: `devices.json` would reach 1,000,000 bytes or more (3.6);
   - `429`: too soon after the last changed catalog (`retry_after`);
-  - `500`: `devices.json` could not be written (flash full); the stored devices are kept.
+  - `500`: `ha_bridge.json` or `devices.json` could not be written (flash full); the stored
+    devices and ids are kept. The Hub writes `ha_bridge.json` (the instance, `haNextId`,
+    `haRetiredIds`) before `devices.json`, so `devices.json` never holds an id the state file
+    does not know.
 
 ```json
 {"type": "ack", "action": "ha_catalog", "msgId": 6, "ok": false, "code": 409,
@@ -4223,9 +4444,12 @@ it. Only its name still matters to a catalog, through `clashes` (12.2). In
   therefore reaches the real devices first. The Hub keeps at most 64 `HomeAssistant` devices,
   exported or not. A catalog whose new entries would bring that count above 64, because devices
   with `exported: false` are still referenced, is refused with `400` "at most 64 Home Assistant
-  devices", listing those devices; nothing is stored. The activity engine handles at most 96
-  devices (`MAX_IR_DEVICES`, raised from 32 in the same change, after a memory measurement on a
-  32 MB Hub).
+  devices", listing those devices; nothing is stored. The activity engine and the device state table
+  handle at most 96 devices (`MAX_IR_DEVICES`, raised from 32 in the same change), with 64 state
+  table places reserved for `HomeAssistant` devices (non-`HomeAssistant` devices take at most 32,
+  13.1), so every exported device with `"state": true` always fits. Only the static sizes of that
+  change were taken (the tables it enlarges); no measurement on a 32 MB Hub exists yet, and the
+  figure stands until one does.
 - **What may change them.** Only the catalog creates them and changes their catalog fields
   (`name`, `type`, `source`, `group`, `area`, `stateSource`, `ha`, `commands`). `device-save` on
   one also takes `icon`, `hideOnRemote`, `hideInDevicesTab`, `powerOnDelay`, `isPowerAlwaysOn`,
@@ -4243,11 +4467,19 @@ it. Only its name still matters to a catalog, through `clashes` (12.2). In
 - **Import on a Hub without them** (no `HomeAssistant` device and no stored instance, as on a
   replaced or reset Hub): the import takes the file's devices of type `HomeAssistant` that have
   `ha.key` as `HomeAssistant` devices, with their ids, every device and command with
-  `"exported": false`, stored after every other device. The rules of 12.2 apply to them as to a
-  catalog (at most 64, names and ids distinct from the other devices: a file that breaks one is
-  refused with `400` and nothing is changed), and `haNextId` is raised above their ids. Until a
-  catalog comes, sending one of their commands answers `409` "not exported by Home Assistant".
-  The first catalog finds them by `key`: an entry whose key matches one gets that device back,
+  `"exported": false`, stored after every other device; their commands without `ha.key` are
+  dropped (no catalog could find them). The rules of 12.2 apply to them as to a catalog (at most
+  64, required `group`, valid `source`, `area` and `stateSource`, names and ids distinct from the
+  other devices, `powerOnSequence` and `powerOffSequence` naming only the device's own keyed
+  commands, and each keyed command with distinct valid `ha.key`, distinct valid `name`, required
+  `label` and `kind`, valid `transport`, `options`, `class` and `stateField`, without the 1–24
+  command cap: a file that breaks one is refused with `400`, naming the device or the count for
+  the limit of 64, and nothing is changed); `type`, `source`, `transport` and `ha` are normalised
+  (`"HomeAssistant"`, `"ha"`, `"ha"`, `{"key", "exported": false}`), `area` defaults to `null`,
+  `options: null` is dropped, and `haNextId` is raised above their ids. Until a
+  catalog comes, sending one of their commands answers `409` "not exported by Home Assistant",
+  and no save removes them, referred to or not (`ha_bridge.json` keeps `"haImportPending": true`
+  until that catalog or a forget). The first catalog finds them by `key`: an entry whose key matches one gets that device back,
   with its id, so the key bindings, screen buttons and steps that name it keep working. Those the
   catalog does not list follow "Leaving the export" (below): kept while something refers to them,
   removed by that catalog otherwise. A file's devices of type `HomeAssistant` without `ha.key`
@@ -4407,16 +4639,17 @@ in short: one report for all devices, changes coalesced over 2 s, a heartbeat at
 - When the bridge's connection closes, a command waiting for a result and every later send
   answer `503` at once, while the reported state follows the 90 s rule: a bridge that reconnects
   within that time keeps its devices' state.
-- `device_state` and `stateSource` do not exist on main yet (design section 13, step 2; formats
-  in section 13). Until a Hub announces the capability `device_state_reports`, `state` is stored
-  and `stateSource` shown, but no report is accepted and the UIs show no state. The integration
-  sends `state: false` for every device until it sends reports (12.2).
+- A Hub with the capability `device_state` keeps and publishes the state (section 13), but
+  reports (13.4) are not accepted yet: no Hub announces `device_state_reports`. Until one does,
+  `state` is stored and `stateSource` shown, a `ha` device stays `unknown`, and the UIs show no
+  state. The integration sends `state: false` for every device until it sends reports (12.2).
 
 ### 12.6 Bridge status and forgetting the instance
 
 `GET /api/ha-bridge` (every role: it is added to the `user` role's `GET` row of 11.5), the event
 `ha_bridge` on the bus (sent when the bridge connects or leaves, when a catalog changes
-something, and after a forget), the same object as `ha_bridge` in the snapshot (10.14), and on
+something, after a forget, and when `devices` or `notExported` change otherwise: a removal by a
+save (12.3), a `device-delete` of a `HomeAssistant` device, an import), the same object as `ha_bridge` in the snapshot (10.14), and on
 MQTT the retained topic `<base>/ha_bridge`:
 
 ```json
@@ -4450,22 +4683,22 @@ catalog may still be answered `429`, and is sent again after `retry_after`.
 
 ### 12.7 Sections to change when this is implemented
 
-This section adds nothing to the others yet. The code that implements it also changes: section
-10's introduction and 10.7d (frame size), 10.14 (the snapshot field and the capability), 10.15
-(the bridge's ping), 11.5 (the new routes), 8.1 (the topic, the MQTT refusal, addressing by id),
-1.12 (port 8088), 3.2 (names, ids and the `409` while a catalog is applied), 3.3, 3.5 to 3.7,
-3.10, 5.1, 9.2 and 10.9 (the rules above), 10.3 (addressing by id), 4.6 and the key map format
-(the fixed `value` of a step or binding, the removals of 12.3 on save).
+Done with 12.1, 12.2, 12.3 and 12.6: section 10's introduction and 10.7d (frame size), 10.14
+(the snapshot field), 10.15 (the bridge's ping), 11.5 (the new routes), 8.1 (the topic,
+addressing by id), 1.12 (port 8088), 3.2 (names, ids and the `409` while a catalog is applied),
+3.3, 3.5 to 3.7, 3.10, 5.1 and 9.2 (the rules above), 10.3 (addressing by id).
 
-## 13. Device state (proposed, roadmap 3.4 and 3.5)
+Still to change with 12.4 and 12.5: 10.14 (the capability), 8.1 (the MQTT refusal), 10.9, 4.6
+and the key map format (the fixed `value` of a step or binding).
 
-**Status: proposed, not implemented.** This section fixes the formats of the device state module
-before any code is written, the way section 12 did for the Home Assistant bridge. Nothing in it
-exists yet. Two capabilities (`GET /api/status`, the snapshot's `hub.capabilities`) say how much
-of it a Hub has: `device_state` when the state can be read (13.5) and the measured sources work
-(13.2, 13.3), `device_state_reports` when reports are accepted as well (13.4). They can come in
-two releases. `docs/ACTIVITY_FSM_DESIGN.md` section 5 holds the reasons;
-this section is the reference for the formats and the rules.
+## 13. Device state (roadmap 3.4; reports 3.5 proposed)
+
+**Status: implemented except reports (13.4), which are still proposed.** Two capabilities
+(`GET /api/status`, the snapshot's `hub.capabilities`) say how much of it a Hub has:
+`device_state` when the state can be read (13.5) and the measured sources work (13.2, 13.3),
+`device_state_reports` when reports are accepted as well (13.4). Hubs announce `device_state`
+now; no Hub announces `device_state_reports` yet. `docs/ACTIVITY_FSM_DESIGN.md` section 5 holds
+the reasons; this section is the reference for the formats and the rules.
 
 What it does: the Hub keeps, for each device that has a state source, whether the device is on,
 which input it is on and whether the source can see it at all. Two sources are measured by the
@@ -4486,10 +4719,23 @@ Each device has a `stateSource` in its configuration (3.2). Without one it is `a
 | `assumed` | nothing: the activity engine keeps the state it assumes today | any device |
 
 A save with a source the device cannot have (`bt_link` without a `bdaddr`, `plugin` without a
-`plugin`) is refused (`400`, naming the field). An import (9.2) does not run these checks, so the
+`plugin`) is refused (`400`, naming the field) when it names `stateSource` or `stateProbe`, or
+when it makes usable settings unusable (it removes the `bdaddr` a `bt_link` device needs). A
+device whose settings stopped being usable outside a save (`bt-forget-host` removed its
+`bdaddr`) can still be saved without them; it runs as `assumed` until they are fixed. An import (9.2) does not run these checks, so the
 loader does: a device whose source it cannot have, or a `probe` without a target, runs as
 `assumed` and is logged, and so does every `probe` device past the 32nd (in the order of
-`devices.json`): its probe is not started. Changing a device's source drops its state: the
+`devices.json`): its probe is not started.
+
+The Hub's device state table holds at most 96 devices (`MAX_IR_DEVICES`): 64 places are reserved
+for `HomeAssistant` devices (12.2, at most 64) and at most 32 non-`HomeAssistant` devices can have
+a state source other than `assumed`, all sources together (`bt_link`, `probe`, `ha` and `plugin`).
+A save that would make a 33rd non-`HomeAssistant` device with a source is refused (`400`, `"error":
+"at most 32 devices other than Home Assistant devices can have a state source"`). Both limits are counted
+as the loader counts: in the order of `devices.json`, the first device of each id only (the Hub
+sends to the first device of an id, so a later one with the same id gets no state), a device whose
+source the loader runs as `assumed` not counted. Past the limit (an import) the loader runs every
+further plain device with a source as `assumed`, logged. Changing a device's source drops its state: the
 device is `unknown` until the new source gives a value.
 
 ### 13.2 Bluetooth link (`bt_link`)
@@ -4515,6 +4761,16 @@ next activity opens its link: `bt_link` tells which devices came on, not which w
 For `bt_link`, `age` (13.5) counts from the last link event, so a host that has been on for hours
 shows a large `age`: here it is not a measure of freshness. The link itself is live.
 
+The link events come from `hub_btstack`'s status file: each host carries `link_end` (how its
+link last ended: `host`, `hub`, `timeout`, `failed`, or null while it is up or before any event)
+and `link_ms` (when, in `hub_btstack`'s monotonic milliseconds). `timeout` is a page or
+connection timeout (nobody answered); any other failed attempt is `failed` and changes nothing,
+and it does not replace an earlier `host` or `hub` end. A `hub_btstack` that is not running (its
+status file names a process that is gone, or there is no file) makes every `bt_link` device
+`unknown`. `hub_daemon` reads both fields for the state and removes them from the object
+it passes on (`GET /api/bt-status`, the `bt_status` event, MQTT `<base>/bt`), so a failed
+reconnect every few seconds is not a `bt_status` change.
+
 ### 13.3 Network probe (`probe`)
 
 The device configuration carries the target:
@@ -4527,7 +4783,8 @@ The device configuration carries the target:
 or `"stateProbe": {"url": "http://192.168.1.40:8080/status"}`. A device without `stateProbe` uses
 a TCP connection to `netHost:netPort`: an HTTP or TCP device (3.9) its own, a Combined device
 (3.10) that of its first `http` or `tcp` transport. Any other device needs `stateProbe`: a save
-with `probe` and no target is refused (`400`).
+with `probe` and no target is refused (`400`). The target, its URL included, is shown to every
+role (`GET /api/inventory`, exports) like `netHost`: a URL is no place for a key or a password.
 
 - A TCP probe is a connection opened and closed again; nothing is sent. An HTTP probe is one
   `GET` with `Connection: close`; any answer from 200 to 299 counts, and its 2 s cover the
@@ -4536,17 +4793,30 @@ with `probe` and no target is refused (`400`).
 - A target given as a host name (3.9 allows names) is resolved outside the round, at most every
   5 minutes, and the round uses the last address. A name that does not resolve leaves its
   device `unknown` and, while it is being resolved, delays one round by the resolver's timeout,
-  not every round.
+  not every round: once the lookups of a round took a second, the names still due wait for the
+  next round. A name that resolved before and then fails a lookup keeps its last address until a
+  lookup gives another one (it is logged once); a name that never resolved is tried again after
+  30 s, then every 5 minutes once it has an address.
 - One success gives `power` `on`; two failures in a row give `power` `off`. `available` is true
-  once a probe ended either way.
+  once a probe ended either way. A probe the Hub cannot start (no route, network down, no socket)
+  did not ask the device, so it is no failure: two such rounds in a row make the device `unknown`
+  and not `available`, never `off`. A refused connection is the device's answer: a failure.
 - Every 10 s the worker thread starts every probe at once (non-blocking connections, one
-  `select`), each with a 2 s timeout, so a round takes at most 2 s however many devices are off
+  `poll`), each with a 2 s timeout, so a round takes at most 2 s however many devices are off
   (name lookups aside, above):
   a host that is off usually answers nothing, and each of its probes runs to the timeout. One
-  thread for all probes; the key path and the steps never wait for it.
+  thread for all probes; the key path and the steps never wait for it. The next round starts
+  10 s after this one started, so a round made late by lookups is not followed by another at once.
 - At most 32 devices can have a probe. A save that would make a 33rd is refused (`400`, `"error":
-  "at most 32 devices can have a probe"`).
+  "at most 32 devices can have a probe"`); the 32 non-`HomeAssistant` devices with a source of any
+  kind (13.1) count too.
+- A round in which `poll` itself fails ends at once: its probes still open got no answer, so they
+  count as probes the Hub could not run (above), not as failures.
 - The target is checked at save as `netHost` is (3.9): an address on the Hub itself is refused.
+  A host with a `:` is refused too, in `{"host", "port"}` as in the URL's host: the probe
+  resolves IPv4 only, so an IPv6 address could never be reached, and a port goes in `port`. A
+  device's own `netHost` with a `:` (3.9 allows IPv6 there) is no default target: `probe` then
+  needs `stateProbe`.
   A name is checked again at each lookup, as the send path checks at each send: a name that now
   resolves to an address on the Hub counts as not resolved.
 - A probe cannot tell a device that is off from one that left the network, and a device that
@@ -4554,6 +4824,10 @@ with `probe` and no target is refused (`400`).
   on (a TV's casting or remote-control port, a streamer's local API).
 
 ### 13.4 Reports (`ha`, `plugin`)
+
+**Status: proposed, not implemented.** No Hub accepts a report yet, and none announces
+`device_state_reports`. Until then a device with `ha` or `plugin` is listed as `unknown`, not
+`available`, with its display fields null.
 
 A reporter sends the state of every device it reports in one object:
 
@@ -4668,10 +4942,14 @@ platforms or service names.
 ]}
 ```
 
-- Only devices whose `stateSource` is not `assumed` are listed.
+- Only devices whose `stateSource` is not `assumed` are listed, and only while the device can have
+  it (13.1). `?device=` of a device that is not listed gives an empty `devices` list, not `404`.
 - `since`: when `available`, `power` or `input` last changed (Hub clock, seconds; null while the
-  clock is not set). `age`: seconds since the source last gave a value (a probe, a link event, an
-  accepted report).
+  clock is not set, that is before 2024-01-01). `age`: seconds since the source last gave a value
+  (a probe, a link event, an accepted report); null before the first one. The Hub measures both
+  on its monotonic clock: `since` is the same at every read until the entry changes, and moves
+  only when the Hub clock steps by more than a second. It goes from null to a number when the
+  clock is set; that alone sends no event.
 - Display fields are present for `ha` and `plugin` sources only, always all five (null when the
   reporter did not send them).
 
@@ -4699,15 +4977,17 @@ on `<base>/device_state`, rebuilt from the Hub's list each time (never the last 
 ```
 
 It is published at most once per second (changes in between are merged), at every connect and
-`sync`, and after a Hub restart with every entry as it is then (`unknown` for reported devices),
+`sync`, once the Hub clock is set or steps after a publish (`since` goes from `null` to a time,
+or moves, without a `device_state` event; checked every 5 s), and after a Hub restart with every entry as it is then (`unknown` for reported devices),
 which replaces the old retained copy. A device that left the list is simply not in it.
 
-### 13.6 Sections to change when this is implemented
+### 13.6 Sections changed with it
 
-This section adds nothing to the others yet. The code that implements it also changes: 1.2 and
-10.14 (the capability, the snapshot field), 3.1 and 3.2 (`stateSource`, `stateProbe` and their
-checks), 3.10 (a combined device's source), 8.1 (the two topics), 9.2 (the loader's checks after
-an import), 10 (the `device_state` action and event), 11.5 (the two routes, and the WebSocket
-bullet: the `device_state` action is admin only), 12.5 (the 12.5 bullet that says the capability
-does not exist yet), and `docs/PLUGINS.md` (the reserved id `ha` now; the plugin state datagram
-once it exists).
+The measured part (13.1 to 13.3, 13.5) changed: 1.2 and 10.14 (the capability, the snapshot
+field), 3.1 and 3.2 (`stateSource`, `stateProbe` and their checks), 3.10 (a combined device's
+source), 8.1 (`<base>/device_state`), 9.2 (the loader's checks after an import), 10.13f (the
+`device_state` event), 11.5 (`GET /api/device-state` in the `user` role's `GET` row) and 12.5
+(the bullet on the capability). Reports (13.4) will change: 8.1 (`<base>/device_state/report`),
+10 (the `device_state` action), 11.5 (`POST /api/device-state` admin only, and the WebSocket bullet:
+the `device_state` action is admin only), 12.5, and `docs/PLUGINS.md` (the reserved id `ha`; the
+plugin state datagram once it exists).

@@ -18,6 +18,9 @@ static bool go_back(void) {
             g_current_view = VIEW_ACTIVITIES;
             home_select_running();
             return true;
+        case VIEW_FAVORITES:
+            if (!numpad_open()) g_current_view = VIEW_DEVICES;
+            return true;
         case VIEW_NUMPAD:
         case VIEW_GESTURES:
             g_current_view = VIEW_DEVICES;

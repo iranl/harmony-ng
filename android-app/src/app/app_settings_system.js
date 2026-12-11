@@ -892,7 +892,8 @@ export class HarmonyAppSettingsSystem extends HarmonyAppRemotesRf {
             tzEl.value = st.timezone;
           }
         }
-        setOtaSource(st.update_repo);
+        // a Hub without update_repo_default (v3) has the v4 branch: '' resets one kept from another Hub
+        setOtaSource(st.update_repo, st.update_repo_default || '');
         const repoInp = document.getElementById('updateRepo');
         if (repoInp) repoInp.value = otaSource();
         const mdnsCb = document.getElementById('hubMdnsEnabled');

@@ -37,8 +37,8 @@ cd harmony-ng
 
 # Bootlin ARM toolchain (the one the release build uses), unpacked into build/toolchains/
 mkdir -p build/toolchains
-curl -fsSLO https://toolchains.bootlin.com/downloads/releases/toolchains/armv5-eabi/tarballs/armv5-eabi--uclibc--stable-2017.05-toolchains-1-1.tar.bz2
-tar -xjf armv5-eabi--uclibc--stable-2017.05-toolchains-1-1.tar.bz2 -C build/toolchains/
+curl -fsSLO https://toolchains.bootlin.com/downloads/releases/toolchains/armv5-eabi/tarballs/armv5-eabi--uclibc--stable-2026.08-1.tar.xz
+tar -xJf armv5-eabi--uclibc--stable-2026.08-1.tar.xz -C build/toolchains/
 
 # Compile ARM userspace binaries
 ./build/compile_all.sh remote
@@ -154,6 +154,25 @@ The script:
 4. Disables the stock `luadraws` runtime to free `/dev/fb0` and `/dev/rfspi`, and deletes the stock `/data/resources/ActivityList.json`.
 5. Starts `remote_ui` with immediate vector graphics rendering. It restarts `remote_ui` without a reboot; it reboots the remote only with `--reboot`, or when an old process still holds the hardware watchdog.
 
+**A remote on the stock kernel (2.6.37).** This runtime is built for the Linux 6.18 system (64-bit time,
+`bin/platform` is `v4-time64`): `remote_ui`, `remote_sync` and the build's BusyBox do not run on the stock
+kernel. On such a remote `deploy_remote.py` (and step 2 of `setup_remote.py`) installs only the SSH
+programs, the scripts and `busybox_stock` (static, for the stock kernel) as `/data/busybox`, and keeps
+the stock programs as they are (instead of starting `remote_ui`): the stock UI starts at the next boot,
+so restart the remote if it shows no UI. SSH over USB on such a remote starts only at a boot with the USB
+cable connected, so restart it with the cable in before the switch. Then switch the remote with
+`python tools/install_remote_kernel6.py` (section 8) and run `deploy_remote.py` again for `remote_ui`
+(RF pairing in section 5 requires `remote_ui`).
+
+**The platform mark `/data/platform`.** The platform of the installed `remote_ui` (`v4` or
+`v4-time64`, the build's `bin/platform`). `deploy_remote.py` and `setup_remote.py` write it with
+`remote_ui` (not when they install only the stock-kernel tools), and `remote_ui` writes it itself at
+each start when it runs from `/data` (an RF update installs no mark of its own). At boot,
+`init.sh` and `rcS.local` read it on the stock kernel: with `v4-time64`, or without an executable
+`/data/remote_ui`, they keep the stock UI (a `v4-time64` `remote_ui` cannot run there). No file and
+a `remote_ui` counts as a `remote_ui` that runs on the stock kernel (`v4`, from before the mark). A
+factory reset (`factory_reset.sh`) removes it with the rest of the runtime.
+
 Other options: `--key <file>` (the SSH private key; default: the file named by `$SSH_KEY`, else the newest `~/.ssh/harmony_owner_*` key), `--user`, `--no-sync` (does not ask for a full configuration sync from the Hub after the start) and `--no-screen` (no-screen mode, for a remote with a broken screen).
 
 ---
@@ -268,6 +287,15 @@ python tools/rollback_remote_kernel6.py --kernel2
 ```
 
 Add `--remove-files` to delete `kernel6/` from the data volume once the stock system is back.
+
+A remote on the `v4-time64` Harmony-NG programs (64-bit time, which the stock kernel cannot run)
+first gets the v4 programs back (`remote_ui`, `remote_sync`, `busybox`), so it keeps Harmony-NG and
+SSH on the stock kernel. The previous `remote_ui` an RF update kept (`/data/remote_ui.bak`, a
+`v4-time64` build there) is removed, so `init.sh` never falls back to a program the stock kernel
+cannot run. The tool downloads the v4 remote bundle kept in the GitHub release `stock-remote`
+(the one of 4.0.0 beta3, the last v4 release: from the final 4.0.0 the releases are `v4-time64`)
+and checks it against that release's `sha256sums.txt`. Without internet, pass a v4 remote bundle:
+`--runtime harmony-remote-v4.x.y.tar.gz` (or its unpacked folder).
 
 ---
 

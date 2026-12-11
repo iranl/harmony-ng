@@ -306,11 +306,20 @@ int main(void) {
     gestures_open();
     drain(kf, 16);
     touch(PAD_X, PAD_Y, PAD_X, PAD_Y - 90);
+    CHECK(drain(kf, 16) == 0 && g_is_switching_activity && strcmp(g_switching_target_id, "40002") == 0,
+          "touch-only confirm_activity does not block unflagged gesture trigger");
+    g_is_switching_activity = false;
+    g_confirm_key_count = 1;
+    g_confirm_keys[0].code = 0x0FF6;
+    snprintf(g_confirm_keys[0].ctx, sizeof(g_confirm_keys[0].ctx), "%s", "40001");
+    gestures_open();
+    touch(PAD_X, PAD_Y, PAD_X, PAD_Y - 90);
     CHECK(drain(kf, 16) == 0 && g_confirm_pending_rf_code == 0x0FF6 && !g_is_switching_activity && g_held_rf_code == 0,
-          "a swipe bound to an activity asks to confirm and sends no key");
+          "a flagged swipe bound to an activity asks to confirm and sends no key");
     touch(PAD_X, PAD_Y, PAD_X, PAD_Y - 90);
     CHECK(drain(kf, 16) == 0 && g_is_switching_activity && strcmp(g_switching_target_id, "40002") == 0,
           "a second swipe starts the switch");
+    g_confirm_key_count = 0;
     g_is_switching_activity = false;
     g_confirm_activity = false;
     gestures_open();
@@ -328,6 +337,8 @@ int main(void) {
         if (f[5] == RF_MSG_VERSION_REPORT) caps_hi = f[7 + 5];
     CHECK(caps_hi >= 0 && ((caps_hi << 8) & RF_CAP_GESTURES), "the version report has RF_CAP_GESTURES in payload[5]");
     CHECK(caps_hi >= 0 && ((caps_hi << 8) & RF_CAP_SLEEP_TIMER), "beside RF_CAP_SLEEP_TIMER, the other bit of that byte (#346)");
+    CHECK(caps_hi >= 0 && ((caps_hi << 8) & RF_CAP_BUTTON_LAYOUT) && ((caps_hi << 8) & RF_CAP_ACT_UI_OPTS),
+          "and RF_CAP_BUTTON_LAYOUT and RF_CAP_ACT_UI_OPTS (layout byte, confirm keys, favourites, 32 devices)");
     /* RF_CAP_TIME64_KERNEL from the running kernel (release 5 or newer), not from the build: the
      * report sent on the stock 2.6.37 kernel, then on the Linux 6.18 system (uname wrapped) */
     static const char *const releases[] = {"2.6.37-ge384483", "6.18.65-harmony"};

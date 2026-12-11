@@ -1,5 +1,5 @@
 import { HarmonyClient } from '../api.js';
-import { DEFAULT_OTA_URL, setOtaSource, otaSource } from '../update_source.js';
+import { setOtaSource, otaSource, officialSource, isOfficialSource } from '../update_source.js';
 import { devInvolved, noWayBackText } from '../dev_builds.js';
 import { getSavedHubs, saveHub, deleteHub, getActiveHub, setActiveHubId } from '../storage.js';
 import { createAppToken, revokeAppToken, hubBaseUrl, loginFields, withLoginCheck, finishReplace } from '../app_token.js';
@@ -113,20 +113,20 @@ export class HarmonyAppHubsNetwork extends HarmonyAppAuthUsers {
     }
   }
 
-  /* The repo argument of an update request: '' for the default source (the Hub picks its own
-     branch), the field's value for a mirror */
+  /* The repo argument of an update request: '' for an official source (the Hub picks its own
+     branch: ota4 or ota4-time64 by its platform), the field's value for a mirror */
   explicitRepo(value) {
     const clean = (value || '').trim().replace(/\/+$/, '').replace(/\/bin\/mips$/, '').replace(/\/+$/, '');
-    return clean === DEFAULT_OTA_URL ? '' : clean;
+    return isOfficialSource(clean) ? '' : clean;
   }
 
   /* The update source field is the Hub's update_repo setting: the default URL is stored as
      empty, so the Hub follows the official source if it moves. */
   async saveUpdateRepo(value) {
     const clean = (value || '').trim().replace(/\/+$/, '').replace(/\/bin\/mips$/, '').replace(/\/+$/, '');
-    const stored = clean === DEFAULT_OTA_URL ? '' : clean;
+    const stored = isOfficialSource(clean) ? '' : clean;
     // unchanged: no settings write (a flash write and the settings applied again) per click
-    if ((clean || DEFAULT_OTA_URL) === otaSource()) return;
+    if ((stored || officialSource()) === otaSource()) return;
     try {
       await this.client.saveSettings({ update_repo: stored });
       setOtaSource(stored);
@@ -147,13 +147,21 @@ export class HarmonyAppHubsNetwork extends HarmonyAppAuthUsers {
       const remoteVer = await this.fetchOnlineHubVersion(tokenInput);
 
       // the default source goes as none: the Hub's own (update.sh maps it per system: a v3 Hub
-      // keeps its v3 branch), never the v4 URL the field shows
-      const res = await this.client.checkUpdate(true, this.explicitRepo(repoInput), tokenInput, remoteVer);
+      // keeps its v3 branch, a v4-time64 Hub reads ota4-time64), never the URL the field shows.
+      // Its version goes as none too: update.sh picks the branch and follows a v4 Hub across to
+      // v4-time64 (VERSION_TIME64), which no branch the browser reads says. A mirror's version
+      // is the browser's (the Hub may not reach it).
+      const repoArg = this.explicitRepo(repoInput);
+      const res = await this.client.checkUpdate(true, repoArg, tokenInput, repoArg ? remoteVer : '');
       const stat = await this.client.getUpdateStatus().catch(() => ({}));
       if (log) {
-        const displayRemote = remoteVer ? `v${remoteVer}` : (stat.remote_version || res.remote_version || t('unknown_lc'));
+        const hubVer = String(stat.remote_version || res.remote_version || '').replace(/^v/, '');
+        // official: the newer of the two (the Hub's may be the crossing; a failed check there
+        // leaves the installed version, and the browser's read still counts)
+        const targetVer = repoArg ? (remoteVer || hubVer)
+          : (hubVer && (!remoteVer || this.isVersionOlder(remoteVer, hubVer)) ? hubVer : remoteVer);
+        const displayRemote = targetVer ? `v${targetVer}` : t('unknown_lc');
         const curVer = stat.current_version || APP_VERSION;
-        const targetVer = remoteVer || (stat.remote_version ? stat.remote_version.replace(/^v/, '') : (res.remote_version ? res.remote_version.replace(/^v/, '') : ''));
         const hasUpdate = devInvolved(stat) ? Boolean(stat.update_available)
           : Boolean(targetVer && curVer && this.isVersionOlder(curVer, targetVer));
         // up to date: the next major version (v4, VERSION_V4 on the v3 branch), release bundle only
@@ -185,7 +193,7 @@ export class HarmonyAppHubsNetwork extends HarmonyAppAuthUsers {
     // a release for the release bundle only: the page instead of an install the Hub would refuse.
     // Not for a mirror: the banner is worked out from the official branch, the mirror may hold a
     // release of this major version (the Hub refuses what it has to, update_error says why).
-    const official = !repo || /^https:\/\/raw\.githubusercontent\.com\/iranl\/harmony-ng\/ota(4|-beta)?(\/bin\/mips)?\/?$/.test(repo);
+    const official = !repo || /^https:\/\/raw\.githubusercontent\.com\/iranl\/harmony-ng\/ota(4|-beta)?(-time64)?(\/bin\/mips)?\/?$/.test(repo);
     if (this.bannerReleaseUrl && official) {
       if (log) log.textContent = `${t('update_open_release')}: ${this.bannerReleaseUrl}`;
       window.open(this.bannerReleaseUrl, '_blank', 'noopener');

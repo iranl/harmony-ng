@@ -1,0 +1,91 @@
+--- a/drivers/net/wireless/ath/ath9k/init.c
++++ b/drivers/net/wireless/ath/ath9k/init.c
+@@ -26,6 +26,8 @@
+ #include <linux/dmi.h>
+ #include <net/ieee80211_radiotap.h>
+ 
++#include <linux/delay.h>
++
+ #include "ath9k.h"
+ 
+ #ifdef CONFIG_ATH79
+@@ -217,19 +219,56 @@
+  * as the FIFO on these devices can only accept sanely 2 requests.
+  */
+ 
++/*
++ * Harmony Hub (AR9330): on some Hubs, loads from RAM return wrong words shortly after the radio
++ * registers 0x16380-0x163ac (rows 39-50 of the iniRadio core table, written on every full reset)
++ * are written. Seen in Harmony-NG issue #426: a wrong row value (0x07800700 for 0x00800700), a
++ * wrong register offset for row 46 (0x0001639c loaded as 0x630d639c, 0x638d639c, 0x6301639c,
++ * 0x638c639c, 0x239d639c: bits 16-30 hit, each wrong bit one of the right high half or of the
++ * word's own low half) and a wrong base pointer; RAM and cache held the right words a moment
++ * later. The wrong offset makes the next write fault (an Oops in ar9003_hw_prog_ini, then a
++ * panic). After each write to those registers, read it back (the write has reached the chip)
++ * and wait 100 us before the next access: with that the affected Hub runs stably; without it,
++ * it crashes within minutes. Twelve registers, so about 1.2 ms per full reset.
++ *
++ * The range is the one the reporter's debug driver tested, where the wrong loads were seen;
++ * the end is not measured (rows 51-60, 0x163b0-0x163d4, follow without a wait). The address
++ * and the test are computed before the write, so no word is loaded from RAM between the
++ * write and the read-back.
++ */
++#define AR9330_RADIO_SETTLE_FIRST	0x16380
++#define AR9330_RADIO_SETTLE_LAST	0x163ac
++#define AR9330_RADIO_SETTLE_US		100
++
++static inline bool ar9330_radio_settle_reg(struct ath_hw *ah, u32 reg_offset)
++{
++	return reg_offset >= AR9330_RADIO_SETTLE_FIRST &&
++	       reg_offset <= AR9330_RADIO_SETTLE_LAST && AR_SREV_9330(ah);
++}
++
++static inline void ar9330_radio_settle(void __iomem *addr)
++{
++	(void)ioread32(addr);
++	udelay(AR9330_RADIO_SETTLE_US);
++}
++
+ static void ath9k_iowrite32(void *hw_priv, u32 val, u32 reg_offset)
+ {
+ 	struct ath_hw *ah = hw_priv;
+ 	struct ath_common *common = ath9k_hw_common(ah);
+ 	struct ath_softc *sc = common->priv;
++	void __iomem *addr = sc->mem + reg_offset;
++	bool settle = ar9330_radio_settle_reg(ah, reg_offset);
+ 
+ 	if (NR_CPUS > 1 && ah->config.serialize_regmode == SER_REG_MODE_ON) {
+ 		unsigned long flags;
+ 		spin_lock_irqsave(&sc->sc_serial_rw, flags);
+-		iowrite32(val, sc->mem + reg_offset);
++		iowrite32(val, addr);
+ 		spin_unlock_irqrestore(&sc->sc_serial_rw, flags);
+ 	} else
+-		iowrite32(val, sc->mem + reg_offset);
++		iowrite32(val, addr);
++	if (settle)
++		ar9330_radio_settle(addr);
+ }
+ 
+ static unsigned int ath9k_ioread32(void *hw_priv, u32 reg_offset)
+@@ -262,12 +301,18 @@
+ static unsigned int __ath9k_reg_rmw(struct ath_softc *sc, u32 reg_offset,
+ 				    u32 set, u32 clr)
+ {
++	void __iomem *addr = sc->mem + reg_offset;
++	/* Guard only: ath9k writes the AR9330 radio range only from ar9003_hw_prog_ini, with plain
++	 * writes; no read-modify-write reaches it today. */
++	bool settle = ar9330_radio_settle_reg(sc->sc_ah, reg_offset);
+ 	u32 val;
+ 
+-	val = ioread32(sc->mem + reg_offset);
++	val = ioread32(addr);
+ 	val &= ~clr;
+ 	val |= set;
+-	iowrite32(val, sc->mem + reg_offset);
++	iowrite32(val, addr);
++	if (settle)
++		ar9330_radio_settle(addr);
+ 
+ 	return val;
+ }

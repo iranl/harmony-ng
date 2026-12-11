@@ -132,7 +132,7 @@ typedef struct {
     uint16_t total_chunks;
     uint16_t sent_chunks;
     int status_code; /* 0=idle, 1=running, 2=complete, -1=error */
-    char error_msg[64];
+    char error_msg[192];   /* the whole needs_kernel6 text fits */
 } rf_ota_state_t;
 
 /* Globals */
@@ -157,6 +157,11 @@ extern remote_link_stats_t g_remote_link[MAX_PAIRED_REMOTES];
 extern paired_remote_t g_paired_remotes[MAX_PAIRED_REMOTES];
 /* True while any slot holds a paired remote */
 bool rf_any_slot_active(void);
+/* The Hub's remote image (built for the Hub's own platform, ota_source.h) runs on the remote in
+ * this slot: a "v4-time64" image only on a remote that reports RF_CAP_TIME64_KERNEL (a stock
+ * 2.6.37 kernel has no 64-bit time system calls: the image would not start there) */
+bool rf_image_runs_on(const char *platform, uint16_t caps);
+bool rf_remote_can_run_image(uint8_t slot);
 extern rf_ota_state_t g_rf_ota;
 extern pthread_mutex_t g_ota_lock;
 extern int g_debug_logging;
@@ -257,6 +262,11 @@ const char *rf_state_remote_version_full(int slot);
 /* Whether the Hub's remote image is offered to the remote in slot (1..): rf_sync.c (newer, or
  * different when either side is a development build); a weak default answers no */
 bool rf_remote_ota_available(uint8_t slot);
+/* The remote in slot runs a remote_ui older than 2.4.0 (RF_REMOTE_OTA_MIN_VERSION): its RF
+ * installer looks only for "elite_ui" in the package, which no longer has it, so it is updated
+ * once over USB (remote/deploy_remote.py). False while its version is unknown. */
+#define RF_REMOTE_OTA_MIN_VERSION "2.4.0"
+bool rf_remote_needs_usb_update(uint8_t slot);
 void rf_state_load_version_file(int slot);
 /* Records a delivered config push in the version file (keeps remote_id and skin) */
 void rf_state_note_config_pushed(int slot, int config_ver);

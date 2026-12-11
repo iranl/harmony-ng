@@ -1,4 +1,4 @@
-/* Real locks for libc's internal mutexes in static uClibc-ng builds.
+/* Real locks for libc's internal mutexes in static uClibc-ng 1.0.24 builds.
  *
  * The Bootlin 2017.05 toolchains ship uClibc-ng 1.0.24 with libpthread merged into libc.a.
  * libc.a defines __pthread_mutex_lock and friends twice, both weak: as no-op stubs in
@@ -7,11 +7,11 @@
  * without locks and threads corrupt the heap (malloc then aborts or crashes). These
  * strong definitions take precedence over both and route libc to the real mutexes.
  *
- * Link this file into every threaded binary built with those toolchains. Other C
- * libraries resolve these names themselves, so the file is empty there. */
-#include <pthread.h> /* defines __UCLIBC__ through features.h */
+ * uClibc-ng 1.0.59 (Bootlin 2026.08-1) defines strong __pthread_mutex_* symbols in
+ * libc.a, so this workaround is restricted to uClibc-ng <= 1.0.24. */
+#include <pthread.h> /* defines __UCLIBC__ and __UCLIBC_SUBLEVEL__ through features.h */
 
-#ifdef __UCLIBC__
+#if defined(__UCLIBC__) && (__UCLIBC_MAJOR__ == 1 && __UCLIBC_MINOR__ == 0 && __UCLIBC_SUBLEVEL__ <= 24)
 int __pthread_mutex_lock(pthread_mutex_t *m) { return pthread_mutex_lock(m); }
 int __pthread_mutex_unlock(pthread_mutex_t *m) { return pthread_mutex_unlock(m); }
 int __pthread_mutex_trylock(pthread_mutex_t *m) { return pthread_mutex_trylock(m); }

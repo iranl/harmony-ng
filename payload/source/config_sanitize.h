@@ -27,6 +27,10 @@ extern "C" {
 int press_min_repeats_value(const cJSON *j, int *out);
 
 void sanitize_devices_json(cJSON *root);
+/* Like sanitize_devices_json(), but leaves a Home Assistant device's missing or non-string name
+ * and its keyed commands' missing or non-string names intact so ha_import_merge() refuses them
+ * with 400 (docs/API.md 12.3) instead of repairing or dropping them before the take. */
+void sanitize_devices_json_for_import(cJSON *root);
 int sanitize_devices_json_changed(cJSON *root);
 int command_id_ok(const char *id);
 void command_id_generate(const cJSON *cmds, char *out, size_t out_sz);
@@ -47,6 +51,30 @@ int net_header_name_ok(const char *name);
  * characters dropped, as stored), case ignored. A combined device (net_device.h) keeps each name
  * once: two commands of one name on two transports would leave the second unsendable. */
 int command_names_same(const char *a, const char *b);
+
+/* Device state (docs/API.md 13.1, 13.3): a device's "stateSource" and "stateProbe" */
+enum { STATE_SRC_ASSUMED = 0, STATE_SRC_BT_LINK, STATE_SRC_PROBE, STATE_SRC_HA, STATE_SRC_PLUGIN };
+#define STATE_PROBE_HOST_MAX 253
+#define STATE_PROBE_PATH_MAX 255
+#define STATE_PROBE_URL_MAX 255
+typedef struct {
+    int http;                            /* 1: one GET of path; 0: a TCP connection opened and closed */
+    char host[STATE_PROBE_HOST_MAX + 1]; /* name or IPv4 address, as net_host_valid() takes it */
+    int port;                            /* 1..65535 */
+    char path[STATE_PROBE_PATH_MAX + 1]; /* HTTP only: "/..." with its query */
+} state_probe_t;
+/* STATE_SRC_* of a name ("bt_link", "probe", "ha", "plugin", "assumed"), -1 for anything else */
+int state_source_from_name(const char *name);
+const char *state_source_name(int src);
+/* A "stateProbe" object: {"host", "port"} or {"url": "http://host[:port][/path]"}. 0 with the
+ * target in out (may be NULL); -1 with the reason, which names the field, in err. */
+int state_probe_parse(const cJSON *probe, state_probe_t *out, char *err, size_t err_sz);
+/* The state source a device runs with (13.1): its stateSource when the device can have it, else
+ * STATE_SRC_ASSUMED with the reason in why (naming the field; "" when the device has no source
+ * or "assumed"). A probe device's target goes to target (may be NULL): its stateProbe, else
+ * netHost:netPort of an HTTP or TCP device, or of a combined device's first http or tcp
+ * transport (13.3). The 32-probe limit is the caller's. */
+int device_state_source(const cJSON *dev, state_probe_t *target, char *why, size_t why_sz);
 int device_command_name_count(const cJSON *dev, const char *name);
 int device_commands_duplicate(const cJSON *dev, char *dup, size_t dup_sz);
 

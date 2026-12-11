@@ -120,6 +120,8 @@ rm -f /data/remote_ui /data/remote_ui.new /data/elite_ui /data/elite_ui.new /dat
 rm -rf /data/stock_backup /data/assets /data/themes 2>/dev/null || true
 # the Linux 6.18 system's files (tools/install_remote_kernel6.py), at the top of the data volume
 rm -rf /kernel6 /data/factory_reset_pending 2>/dev/null || true
+# remote_ui and the installers write it; a stock remote has none
+rm -f /data/platform 2>/dev/null || true
 
 echo "[*] Removing settings, logs and SSH keys..."
 # remote_sync and the elite_sync link stay until the flush below

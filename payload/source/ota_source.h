@@ -1,10 +1,6 @@
 #ifndef OTA_SOURCE_H
 #define OTA_SOURCE_H
 
-/* The update source: where update.sh, the RF OTA and the Ethernet driver download come from.
- * The update_repo setting (settings.json) overrides it; update.sh keeps its own copy of the same
- * default (DEFAULT_OTA) because it runs without these binaries. */
-#define HARMONY_OTA_DEFAULT_URL "https://raw.githubusercontent.com/iranl/harmony-ng/ota4"
 /* The v3 (stock kernel) releases' source: its update_repo setting, carried over by a migration,
  * means the official source, and here that is the v4 one */
 #define HARMONY_OTA_V3_URL "https://raw.githubusercontent.com/iranl/harmony-ng/ota"
@@ -12,19 +8,34 @@
  * pr/<N>, branch/<name>). Used only on a development channel (ota_channel.h), and then always:
  * no update_repo setting or request source replaces it. */
 #define HARMONY_OTA_DEV_URL "https://raw.githubusercontent.com/iranl/harmony-ng/ota-dev"
-/* The system this firmware runs on: its binaries need the Linux 6.18 root file system. A signed
- * manifest that names another platform is refused (ota_verify.c); a development build must name
- * this one. A constant of the build, not a runtime probe: hub_util and hub_rf cannot disagree. */
-#define HARMONY_OTA_PLATFORM "v4"
-/* The platform this one crosses to by an update: "v4-time64" (uClibc-ng 1.0.59, 64-bit time_t,
- * an ABI break against "v4"). Its signed Hub package is accepted only when it also carries the
- * Linux 6.18 kernel and root file system it needs (ota_verify.c ota_manifest_accept): update.sh
- * stages its binaries, and the new root file system's rc.sh puts them in place at its first boot
- * (build/kernel6/rc.sh). Any other manifest of it is refused, a remote image included. */
-#define HARMONY_OTA_CROSS_PLATFORM "v4-time64"
-
 #include <ctype.h>
-#include <string.h>
+#include <string.h>   /* (and features.h: on uClibc-ng, bits/uClibc_config.h) */
+
+/* The system this firmware runs on: its binaries need the Linux 6.18 root file system and its C
+ * library. "v4": uClibc-ng 1.0.24 (Bootlin 2017.05, 32-bit time_t). "v4-time64": uClibc-ng 1.0.59
+ * (Bootlin 2026.08-1), whose 64-bit time_t is an ABI break: binaries of one do not run on the
+ * other's libc.so.0. A signed manifest that names another platform is refused (ota_verify.c), so
+ * every Hub already in the field refuses a build of the other platform on every channel; a
+ * missing field means "v4". Taken from the C library's own configuration, not set by hand: a
+ * build cannot claim the wrong value, and hub_util, hub_rf and plugin_mgr cannot disagree. */
+/* The update source: where update.sh, the RF OTA and the Ethernet driver download come from:
+ * the stable branch of this platform (each Hub refuses the other platform's manifests). The
+ * update_repo setting (settings.json) overrides it; update.sh keeps its own copy of the same
+ * default (DEFAULT_OTA) because it runs without these binaries, and takes either platform's
+ * stable URL for its own. */
+#ifdef __UCLIBC_USE_TIME64__
+#define HARMONY_OTA_PLATFORM "v4-time64"
+#define HARMONY_OTA_DEFAULT_URL "https://raw.githubusercontent.com/iranl/harmony-ng/ota4-time64"
+#else
+#define HARMONY_OTA_PLATFORM "v4"
+#define HARMONY_OTA_DEFAULT_URL "https://raw.githubusercontent.com/iranl/harmony-ng/ota4"
+/* The platform a "v4" build crosses to by an update: "v4-time64". Its signed Hub package is
+ * accepted only when it also carries the Linux 6.18 kernel and root file system it needs
+ * (ota_verify.c ota_manifest_accept): update.sh stages its binaries, and the new root file
+ * system's rc.sh puts them in place at its first boot (build/kernel6/rc.sh). Any other manifest
+ * of it is refused, a remote image included. A v4-time64 build crosses nowhere (not defined). */
+#define HARMONY_OTA_CROSS_PLATFORM "v4-time64"
+#endif
 
 /* An update source the shell commands can take: http(s):// and a host, under 256 bytes, URL
  * characters only (no quote, space or shell character). Empty is not a source (the default is

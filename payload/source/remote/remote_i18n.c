@@ -169,6 +169,16 @@ static const char * const g_remote_strings[STR_COUNT][REMOTE_LANG_COUNT] = {
     { "Home Layout", "Startseite", "Accueil", "Startscherm", "Inicio", "Home" },
     /* STR_CLEAN_WAKE */
     { "Clean Wake", "Sauberes Aufwachen", "Reveil sans neige", "Schoon ontwaken", "Encendido limpio", "Risveglio pulito" },
+    /* STR_FONT_SIZE */
+    { "Font Size", "Schriftgroesse", "Taille police", "Lettergrootte", "Tamano fuente", "Dim. carattere" },
+    /* STR_FONT_NORMAL */
+    { "NORMAL", "NORMAL", "NORMAL", "NORMAAL", "NORMAL", "NORMALE" },
+    /* STR_FONT_LARGE */
+    { "LARGE", "GROSS", "GRAND", "GROOT", "GRANDE", "GRANDE" },
+    /* STR_FONT_XLARGE */
+    { "X-LARGE", "SEHR GROSS", "TRES GRAND", "EXTRA GROOT", "MUY GRANDE", "MOLTO GRANDE" },
+    /* STR_NUMPAD_ENABLE */
+    { "Number Pad", "Ziffernblock", "Pave numerique", "Numeriek blok", "Teclado num.", "Tastierino" },
     /* STR_ACTIVITY_ORDER */
     { "Activity Order", "Reihenfolge", "Ordre", "Volgorde", "Orden", "Ordine" },
 
@@ -295,6 +305,12 @@ static const char * const g_remote_strings[STR_COUNT][REMOTE_LANG_COUNT] = {
     { "NUMBER PAD", "ZIFFERNBLOCK", "PAVE NUMERIQUE", "CIJFERBLOK", "TECLADO NUMERICO", "TASTIERINO" },
     /* STR_NUMPAD_ENTER: the Enter key of the number pad, at most 6 letters */
     { "Enter", "Enter", "Entree", "Enter", "Intro", "Invio" },
+    /* STR_FAVORITES */
+    { "FAVORITES", "FAVORITEN", "FAVORIS", "FAVORIETEN", "FAVORITOS", "PREFERITI" },
+    /* STR_CONFIRM_QUESTION */
+    { "Confirm?", "Bestaetigen?", "Confirmer?", "Bevestigen?", "Confirmar?", "Conferma?" },
+    /* STR_PRESS_AGAIN_TO_CONFIRM */
+    { "Press again to confirm", "Erneut druecken", "Appuyer encore", "Druk nogmaals", "Pulsa de nuevo", "Premi ancora" },
     /* STR_GESTURES_HINT */
     { "Swipe or tap anywhere", "Ueberall wischen oder tippen", "Balayez ou touchez partout", "Veeg of tik waar je wilt", "Desliza o toca donde sea", "Scorri o tocca ovunque" },
     /* STR_SLEEP_TIMER */

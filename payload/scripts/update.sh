@@ -127,9 +127,10 @@ REPO="${REPO%/}"
 [ -z "$REPO" ] && REPO="$DEFAULT_OTA"
 # the v3 releases' official source (a setting kept from before the migration): v4 is on ota4
 [ "$REPO" = "https://raw.githubusercontent.com/iranl/harmony-ng/ota" ] && REPO="$OTA_STABLE"
-# The other platform's official branches mean this platform's: the web UI and hub_rf pass the v4
-# stable URL (HARMONY_OTA_DEFAULT_URL), and update_state.conf may hold a time64 branch that a
-# check followed (follow_time64) while the remote commands want this Hub's own release
+# The other platform's official branches mean this platform's: the web UI passes the v4 stable
+# URL (frontend update_source.js), the programs of a v4 Hub too (HARMONY_OTA_DEFAULT_URL), and
+# update_state.conf may hold a time64 branch that a check followed (follow_time64) while the
+# remote commands want this Hub's own release
 case "$REPO" in
   "$OTA_V4_STABLE"|"$OTA_T64_STABLE") REPO="$OTA_STABLE" ;;
   "$OTA_V4_BETA"|"$OTA_T64_BETA") REPO="$OTA_BETA" ;;
@@ -410,8 +411,8 @@ install_bundle() {
   if [ -d "$_pkg/scripts" ]; then
     for _f in "$_pkg/scripts/"*; do
       [ -f "$_f" ] || continue
-      # scripts/platform is the mark for the update.sh of 4.0.x, which installs every file of
-      # scripts/ (a Hub that went back from v4-time64 with a 4.0.x bundle kept the old mark).
+      # scripts/platform is the mark for the update.sh of 4.0.0 beta-2 and older, which installs
+      # every file of scripts/ (a Hub that went back from v4-time64 with such a bundle kept the old mark).
       # Here the version record writes it, or rc.sh after a crossing.
       [ "${_f##*/}" = platform ] && continue
       install_file "$_f" "/data/harmony/${_f##*/}" 755 || return 1
@@ -477,6 +478,78 @@ install_bundle() {
   return 0
 }
 
+# JFFS2 cannot fill its last erase blocks: its garbage collection needs free blocks to rewrite
+# the ones holding deleted data, and a write that leaves fewer fails with ENOSPC although df still
+# shows free space (measured on a Hub during a crossing: 1112 KB free, about 1091 KB needed by the
+# estimate, the stage write failed). Every room check keeps this much free beyond its estimate:
+# four erase blocks of the partition (/proc/mtd, 64 KB blocks on the Hub: 256 KB).
+flash_reserve_kb() {
+  _fr=$(sed -n 's/^mtd[0-9]*: [0-9a-fA-F]* \([0-9a-fA-F]*\) "data"$/\1/p' /proc/mtd 2>/dev/null)
+  _fr=$(printf '%d' "0x${_fr:-0}" 2>/dev/null)
+  if [ "${_fr:-0}" -gt 0 ] 2>/dev/null; then echo $((_fr * 4 / 1024)); else echo 256; fi
+}
+
+# flash_free_kb PATH: the free KB of PATH's file system (df -P: one line per file system), or
+# nothing when df cannot tell
+flash_free_kb() {
+  df -Pk "$1" 2>/dev/null | awk 'NR == 2 { print $4 }'
+}
+
+# prune_www: the web UI files no page loads (bundles of earlier versions: each install brings new
+# hashed names, and build/deploy_hub.py and earlier releases left the old ones). Kept: what
+# index.html names, and what the bundles it names name (their lazy chunks, the wasm). Not when
+# index.html cannot be read (nothing is known to be unused then).
+prune_www() {
+  _pw=/cache/www/assets
+  [ -d "$_pw" ] || return 0
+  _pw_t=/tmp/prune_www.$$
+  if [ -f /cache/www/index.html.gz ]; then
+    gzip -dc /cache/www/index.html.gz > "$_pw_t" 2>/dev/null
+  elif [ -f /cache/www/index.html ]; then
+    cat /cache/www/index.html > "$_pw_t"
+  fi
+  # nothing is known to be unused without the page that loads them
+  if ! grep -q 'assets/' "$_pw_t" 2>/dev/null; then
+    rm -f "$_pw_t"
+    return 0
+  fi
+  # the bundles the page names, and what they name (index-*.js loads web-*.js lazily)
+  for _pw_n in $(grep -o 'assets/[A-Za-z0-9_.-]*' "$_pw_t" | sed 's|^assets/||' | sort -u); do
+    case "$_pw_n" in index-*.js|index-*.css) ;; *) continue ;; esac
+    if [ -f "$_pw/$_pw_n.gz" ]; then gzip -dc "$_pw/$_pw_n.gz" >> "$_pw_t" 2>/dev/null
+    elif [ -f "$_pw/$_pw_n" ]; then cat "$_pw/$_pw_n" >> "$_pw_t"
+    fi
+  done
+  _pw_freed=0
+  for _pw_c in "$_pw"/index-*.js* "$_pw"/web-*.js* "$_pw"/index-*.css*; do
+    [ -f "$_pw_c" ] || continue
+    _pw_n=${_pw_c##*/}
+    grep -qF "${_pw_n%.gz}" "$_pw_t" && continue
+    _pw_freed=$((_pw_freed + $(wc -c < "$_pw_c")))
+    rm -f "$_pw_c"
+  done
+  rm -f "$_pw_t"
+  [ "$_pw_freed" -gt 0 ] && echo "[*] Removed web UI files no page loads ($((_pw_freed / 1024)) KB)."
+  return 0
+}
+
+# drop_icons FREE NEED: removes the icon archive when that is what makes an update fit (FREE KB
+# free plus what the archive takes reach NEED KB); 0 when removed. Never for an update that would
+# not fit anyway: its refusal changes nothing.
+# The archive holds Logitech's icons, so no update source publishes it: build/deploy_hub.py
+# builds it on the PC from the official remote firmware and copies it to a Hub that lacks it.
+# Meanwhile the web UIs show the devices and activities without their stock icons.
+drop_icons() {
+  _di=$(icons_dest)
+  [ -n "$_di" ] && [ -f "$_di" ] && [ ! -L "$_di" ] || return 1
+  case "$1$2" in ''|*[!0-9]*) return 1 ;; esac
+  [ $(( $1 + $(flash_bytes "$_di") / 1024 )) -ge "$2" ] || return 1
+  rm -f "$_di" 2>/dev/null || return 1
+  [ -L /data/harmony/icons.tar.gz ] && rm -f /data/harmony/icons.tar.gz 2>/dev/null
+  echo "[!] Not enough room on flash: the icon archive ($_di) was removed for this update. To put it back, run build/deploy_hub.py from a PC once there is room (it builds the archive from the official remote firmware), for example after moving the data to a USB stick."
+  return 0
+}
+
 # www_room_bytes PKGWWW [over]: the bytes the web UI install (do_apply step E) adds to /cache/www,
 # from file sizes: each package file adds its size less that of the installed file it replaces, and
 # the old hashed bundles, assets/icons and the new app's folder (app/) that step E removes first
@@ -493,7 +566,7 @@ www_room_bytes() {
       echo $(( $(wc -c < "$1/$_wf") - _wo ))
     done
     if [ "$2" != over ]; then
-      for _wf in /cache/www/assets/index-*.js* /cache/www/assets/web-*.js*; do
+      for _wf in /cache/www/assets/index-*.js* /cache/www/assets/web-*.js* /cache/www/assets/index-*.css*; do
         [ -f "$_wf" ] && [ ! -e "$1/assets/${_wf##*/}" ] && echo $(( 0 - $(wc -c < "$_wf") ))
       done
       [ -d /cache/www/assets/icons ] && (cd /cache/www/assets/icons && find . -type f) | while read -r _wf; do
@@ -542,7 +615,8 @@ install_room_kb() {
     case "$2" in /cache/*) _p=cache ;; *) _p=data ;; esac
     [ -z "$_irk_part" ] || [ "$_irk_part" = "$_p" ] || return 0
     _o=0
-    if [ -f "$2" ] && [ ! -L "$2" ]; then
+    # "gone": the installed file counts as removed (ICONS_GONE, the icon archive)
+    if [ "$3" != gone ] && [ -f "$2" ] && [ ! -L "$2" ]; then
       [ "$(file_md5 "$2")" = "$(file_md5 "$1")" ] && return 0
       _o=$(flash_bytes "$2")
     fi
@@ -579,7 +653,7 @@ install_room_kb() {
     for _f in "$_irk_pkg/lib/"*; do _irk "$_f" "/data/harmony/lib/${_f##*/}"; done
     _irk "$_irk_pkg/bin/busybox" /cache/bin/busybox
   fi
-  [ "$(icons_dest)" = /cache/icons.tar.gz ] && _irk "$_irk_pkg/icons.tar.gz" /cache/icons.tar.gz
+  [ "$(icons_dest)" = /cache/icons.tar.gz ] && _irk "$_irk_pkg/icons.tar.gz" /cache/icons.tar.gz ${ICONS_GONE:+gone}
   if [ -d "$_irk_pkg/www" ] && [ "$_irk_part" != data ]; then
     _w=$(www_room_bytes "$_irk_pkg/www" "$_irk_mode")
     if [ "${_w:-0}" -gt 0 ]; then
@@ -601,6 +675,16 @@ install_room_kb() {
 # device name longer than 20 characters on a line of its own, and line 2 holds no numbers. Files
 # already installed need nothing (install_room_kb), so a Hub that stopped part way through the
 # same version passes when the rest fits. "over": the modular fallback (www_room_bytes).
+# K6_DEFER_KB: the root file system image kernel6_fetch left in RAM (it fits only without the icon
+# archive), counted on the one partition and copied by kernel6_store after this check. The icon
+# archive goes only when the estimate made as if it were gone (ICONS_GONE: a package that brings
+# its own archive then needs all of it) fits, so an update that does not fit anyway removes nothing.
+room_need_kb() {
+  _rn=$(install_room_kb "$1" "$2" "$3")
+  [ -z "$2" ] && _rn=$((_rn + ${K6_DEFER_KB:-0}))
+  [ "$_rn" -gt 0 ] && _rn=$((_rn + $(flash_reserve_kb)))
+  echo "$_rn"
+}
 install_room_check() {
   _rc_pkg="$1"
   _rc_mode="$2"
@@ -616,8 +700,18 @@ install_room_check() {
     _rc_name="$1"; _rc_part="$2"; _rc_free="$3"
     shift 3
     case "$_rc_free" in ''|*[!0-9]*) echo "[!] Free space on $_rc_name unknown: not checked."; continue ;; esac
-    _rc_need=$(install_room_kb "$_rc_pkg" "$_rc_part" "$_rc_mode")
+    _rc_need=$(room_need_kb "$_rc_pkg" "$_rc_part" "$_rc_mode")
     [ "$_rc_free" -ge "$_rc_need" ] && continue
+    # the icon archive is the last thing that goes (on /cache: the one partition, or cache), and
+    # only when the update then fits (drop_icons: free plus the archive against the estimate
+    # without it)
+    if [ "$_rc_part" != data ] &&
+       drop_icons "$_rc_free" "$(ICONS_GONE=1 room_need_kb "$_rc_pkg" "$_rc_part" "$_rc_mode")"; then
+      _rc_free=$(flash_free_kb "$([ "$_rc_part" = cache ] && echo /cache/bin || echo /data/harmony)")
+      _rc_need=$(room_need_kb "$_rc_pkg" "$_rc_part" "$_rc_mode")
+      case "$_rc_free" in ''|*[!0-9]*) continue ;; esac
+      [ "$_rc_free" -ge "$_rc_need" ] && continue
+    fi
     _rc_big=$(room_hint "$_rc_part")
     echo "[-] The update needs about ${_rc_need} KB on ${_rc_name} and ${_rc_free} KB are free. Nothing was changed: free at least $((_rc_need - _rc_free)) KB on ${_rc_name}${_rc_big:+ (largest you can remove: $_rc_big)} and run the update again."
     return 1
@@ -1195,6 +1289,7 @@ cleanup_stale() {
 K6=0
 kernel6_fetch() {
   K6=0
+  K6_DEFER_KB=0
   # a copy left by an update that was cut (power, kill -9: no EXIT trap) would count against the
   # room below
   rm -f /cache/kernel6/rootfs.sqfs.new 2>/dev/null
@@ -1221,11 +1316,24 @@ kernel6_fetch() {
   done
   # a root file system boot does not need the fallback boot's modules any more
   grep -q '^overlay / overlay' /proc/mounts && rm -rf /cache/kernel6/modules 2>/dev/null
-  _need=$(( $(wc -c < "$TMPDIR/harmony-hub-rootfs.sqfs") / 1024 + 64 ))
+  _need=$(( $(wc -c < "$TMPDIR/harmony-hub-rootfs.sqfs") / 1024 + 64 + $(flash_reserve_kb) ))
   mkdir -p /cache/kernel6
   # /cache/kernel6 is on flash also when /cache is on a USB stick (usb_storage.sh); -P: one line
   # per file system also with a long device name (install_room_check)
-  _free=$(df -Pk /cache/kernel6 2>/dev/null | awk 'NR == 2 { print $4 }')
+  _free=$(flash_free_kb /cache/kernel6)
+  # Fits only without the icon archive (on the same flash, not on a USB stick): nothing removed
+  # here, as the package's needs are not known yet. The image stays in RAM (K6_DEFER_KB), and
+  # install_room_check decides with both, before kernel6_store copies it.
+  _di=$(icons_dest)
+  if [ "${_free:-0}" -lt "$_need" ] && [ -f "$_di" ] && [ ! -L "$_di" ] &&
+     [ "$(df -Pk "$_di" 2>/dev/null | awk 'NR == 2 { print $1 }')" = \
+       "$(df -Pk /cache/kernel6 2>/dev/null | awk 'NR == 2 { print $1 }')" ] &&
+     [ $(( ${_free:-0} + $(flash_bytes "$_di") / 1024 )) -ge "$_need" ]; then
+    K6_DEFER_KB=$((_need - $(flash_reserve_kb)))
+    K6=1
+    echo "[*] The root file system fits only if the icon archive goes: decided with the package's room check."
+    return 0
+  fi
   if [ "${_free:-0}" -lt "$_need" ]; then
     echo "[-] /cache has ${_free} KB free, the root file system needs ${_need} KB. Nothing was changed: free space and run the update again."
     return 1
@@ -1237,6 +1345,21 @@ kernel6_fetch() {
   fi
   rm -f "$TMPDIR/harmony-hub-rootfs.sqfs"
   K6=1
+  return 0
+}
+
+# kernel6_store: the root file system image kernel6_fetch left in RAM (K6_DEFER_KB), copied to
+# /cache/kernel6/rootfs.sqfs.new once install_room_check passed, before anything is installed
+K6_DEFER_KB=0
+kernel6_store() {
+  [ "${K6_DEFER_KB:-0}" -gt 0 ] || return 0
+  if ! cp "$TMPDIR/harmony-hub-rootfs.sqfs" /cache/kernel6/rootfs.sqfs.new; then
+    rm -f /cache/kernel6/rootfs.sqfs.new
+    echo "[-] The root file system could not be stored in /cache. Nothing was changed: free space and run the update again."
+    return 1
+  fi
+  rm -f "$TMPDIR/harmony-hub-rootfs.sqfs"
+  K6_DEFER_KB=0
   return 0
 }
 
@@ -1627,6 +1750,8 @@ do_apply() {
   echo "[*] Updating Hub from v${LOCAL_VER} to v${NEW_VER}..."
 
   # The Linux 6.18 system image first: its download, check and room before anything is installed
+  # files no page loads take room the checks below would miss (kernel6_fetch, install_room_check)
+  prune_www
   if ! kernel6_fetch; then
     rm -rf "$TMPDIR" 2>/dev/null
     return 1
@@ -1659,7 +1784,7 @@ do_apply() {
       # kernel6_fetch): otherwise the install would stop half way on every try (v3.1.0 to v3.1.1:
       # /cache/bin/busybox.new on a /cache full of the icon archive). Nothing installed yet;
       # apply_locked removes a staged copy.
-      if ! install_room_check "$TMPDIR/pkg"; then
+      if ! install_room_check "$TMPDIR/pkg" || ! kernel6_store; then
         rm -rf "$TMPDIR" 2>/dev/null
         return 1
       fi
@@ -1721,7 +1846,7 @@ do_apply() {
           rm -rf /data/harmony/www 2>/dev/null || true
         fi
         ln -sfn /cache/www /data/harmony/www 2>/dev/null || true
-        rm -f /cache/www/assets/index-*.js* /cache/www/assets/web-*.js* 2>/dev/null || true
+        rm -f /cache/www/assets/index-*.js* /cache/www/assets/web-*.js* /cache/www/assets/index-*.css* 2>/dev/null || true
         rm -rf /cache/www/assets/icons 2>/dev/null || true
         # the new app (/app/) comes whole with the web UI: its old hashed bundles go with the folder,
         # and a web UI without it (an older version) leaves no app newer than itself
@@ -1817,7 +1942,7 @@ do_apply() {
       mkdir -p "$FB_PKG/www" 2>/dev/null
       $TAR -xzf "$TMPDIR/www.tar.gz" -C "$FB_PKG/www" 2>/dev/null || rm -rf "$FB_PKG/www"
     fi
-    if ! install_room_check "$FB_PKG" over; then
+    if ! install_room_check "$FB_PKG" over || ! kernel6_store; then
       rm -rf "$TMPDIR" 2>/dev/null
       return 1
     fi
@@ -1983,8 +2108,7 @@ do_fetch_remote_ota() {
   # it sends anything to the remote, and treats an image without a manifest as staged by hand.
   if download_retry "${REPO}/manifest.json?_=${TIMESTAMP}" "${manifest}" 10 1 signed &&
      download_retry "${REPO}/manifest.json.sig?_=${TIMESTAMP}" "${sig}" 10 1 signed; then
-    if download_retry "${REPO}/bin/arm/remote_ui.ota.gz?_=${TIMESTAMP}" "${target}" 20 1 signed ||
-       download_retry "${REPO}/bin/arm/elite_ui.ota.gz?_=${TIMESTAMP}" "${target}" 20 1 signed; then
+    if download_retry "${REPO}/bin/arm/remote_ui.ota.gz?_=${TIMESTAMP}" "${target}" 20 1 signed; then
       echo "[+] Remote OTA package downloaded to ${target}."
       return 0
     fi
@@ -2029,6 +2153,10 @@ do_remote_ota() {
     done
   else
     echo "[-] Could not initiate RF OTA on slot ${slot}."
+    # BusyBox wget prints no body for an error status: the 409 needs_usb shows in the status
+    if $WGET -qO- "http://127.0.0.1:8092/api/rf/status" 2>/dev/null | tr '{' '\n' | grep "\"slot\":${slot}," | grep -q '"needs_usb":true'; then
+      echo "[-] The remote on slot ${slot} runs a version older than 2.4.0, which cannot install an RF update: update it once over USB (remote/deploy_remote.py)."
+    fi
     return 1
   fi
 }

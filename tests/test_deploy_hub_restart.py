@@ -72,6 +72,7 @@ class DeployHubRestart(unittest.TestCase):
             return subprocess.CompletedProcess(cmd, 0, "", "")
 
         d.run_ssh = fake_ssh
+        d.local_platform = lambda: "v4"   # as the Hub's missing /rom/etc/harmony/platform
         d.deploy_file_if_changed = lambda *a, **k: True
         # Repository layout with the web UI built from frontend/
         d.www_dir = d.repo_root / "payload" / "www"

@@ -20,6 +20,7 @@ import re
 import subprocess
 import sys
 import tarfile
+import unittest.mock
 import tempfile
 import unittest
 
@@ -305,14 +306,41 @@ pick_official_branch
 class PublishOta(unittest.TestCase):
     def test_package_carries_the_platform_mark(self):
         """hub_ota.tar.gz has scripts/platform, the manifest's platform: every update.sh installs
-        scripts/ into /data/harmony, so the 4.0.x one replaces a mark a Hub kept from v4-time64"""
+        scripts/ into /data/harmony, so the one of 4.0.0 beta-2 and older replaces a mark a Hub kept from v4-time64"""
+        # the build's own platform (build_platform(): build/output/platform), both values
+        for pf in ("v4", "v4-time64"):
+            with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()), \
+                 unittest.mock.patch.object(publish_ota, "build_platform", return_value=pf):
+                out = pathlib.Path(tmp)
+                publish_ota.package_ota(out, "4.0.1")
+                with tarfile.open(out / "hub_ota.tar.gz") as tar:
+                    mark = tar.extractfile("scripts/platform").read().decode()
+                self.assertEqual(mark, pf + "\n")
+                self.assertEqual(json.loads((out / "manifest.json").read_text())["platform"], pf)
+
+    def test_remote_package_has_no_elite_ui(self):
+        """A remote older than 2.4.0 is updated over USB (needs_usb): the remote package has no
+        "elite_ui" member, and no bin/arm/elite_ui.ota.gz is published, even when one lies around"""
+        from unittest import mock
         with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()):
-            out = pathlib.Path(tmp)
-            publish_ota.package_ota(out, "4.0.1")
-            with tarfile.open(out / "hub_ota.tar.gz") as tar:
-                mark = tar.extractfile("scripts/platform").read().decode()
-            self.assertEqual(mark, publish_ota.PKG_PLATFORM + "\n")
-            self.assertEqual(json.loads((out / "manifest.json").read_text())["platform"], publish_ota.PKG_PLATFORM)
+            arm = pathlib.Path(tmp) / "arm"
+            arm.mkdir()
+            for name in ("remote_ui", "elite_ui", "elite_ui.ota.gz"):
+                (arm / name).write_bytes(b"stand-in " + name.encode())
+            out = pathlib.Path(tmp) / "out"
+            # the build's platform (build/output/platform, which compile_all.sh writes) as in
+            # test_package_carries_the_platform_mark: the stand-in folder has none
+            with mock.patch.object(publish_ota, "ARM_SEARCH_PATHS", [arm]), \
+                 mock.patch.object(publish_ota, "build_platform", return_value="v4-time64"):
+                publish_ota.package_ota(out, "4.0.1")
+            with tarfile.open(out / "bin" / "arm" / "remote_ui.ota.gz") as tar:
+                names = tar.getnames()
+            self.assertIn("remote_ui", names)
+            self.assertNotIn("elite_ui", names)
+            files = json.loads((out / "manifest.json").read_text())["files"]
+            self.assertIn("bin/arm/remote_ui.ota.gz", files)
+            self.assertFalse([k for k in files if "elite_ui" in k])
+            self.assertFalse((out / "bin" / "arm" / "elite_ui.ota.gz").exists())
 
     def test_release_info_and_promotion(self):
         with tempfile.TemporaryDirectory() as tmp:

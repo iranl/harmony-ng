@@ -12,8 +12,10 @@
 #include "remote_ui_scroll.h"
 #include "harmony_version.h"
 #include "remote_migrate.h"
+#include "remote_platform.h"
 #include "remote_flightlog.h"
 #include "remote_battery.h"
+#include "ota_source.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -29,6 +31,9 @@
 #include <sys/file.h>
 #include <sys/mman.h>
 #include <sys/ioctl.h>
+#include <sys/mount.h>
+#include <sys/stat.h>
+#include <dirent.h>
 #include <linux/fb.h>
 #include <linux/input.h>
 
@@ -167,6 +172,16 @@ static int start_thread(pthread_t *th, void *(*fn)(void *), const char *what) {
     return rc;
 }
 
+/* /data/platform: the platform this remote_ui is built for (remote_platform.h) */
+static void record_platform(void) {
+    char exe[256];
+    ssize_t len = readlink("/proc/self/exe", exe, sizeof(exe) - 1);
+    if (len <= 0) return;
+    exe[len] = '\0';
+    if (remote_record_platform(exe, "/data", HARMONY_OTA_PLATFORM) > 0)
+        printf("[+] Recorded platform %s in /data/platform\n", HARMONY_OTA_PLATFORM);
+}
+
 static void sig_handler(int sig) {
     (void)sig;
     g_running = false;
@@ -253,6 +268,102 @@ static void touch_released(void) {
     handle_screen_touch_tap(g_touch_cur_x, g_touch_cur_y);
 }
 
+/* On Linux 6.18 the rootfs image omits /opt/luadraws/appscommon/asset; mount the untouched
+ * stock root UBI volume read-only (ubifs or squashfs via UBI_IOCVOLCRBLK) and bind-mount
+ * its asset tree so stock button/activity/device icons resolve without extra RF transfers. */
+static void mkdir_p_simple(const char *path) {
+    char tmp[128];
+    snprintf(tmp, sizeof(tmp), "%s", path);
+    for (char *p = tmp + 1; *p; p++) {
+        if (*p == '/') {
+            *p = '\0';
+            mkdir(tmp, 0755);
+            *p = '/';
+        }
+    }
+    mkdir(tmp, 0755);
+}
+
+/* Whether a directory has any entry: the asset tree is there (the stock system's, or mounted).
+ * An empty one is the mount point an earlier boot left on the overlay of the data volume. */
+static bool dir_has_entries(const char *path) {
+    DIR *d = opendir(path);
+    if (!d) return false;
+    struct dirent *e;
+    bool any = false;
+    while ((e = readdir(d)) != NULL) {
+        if (strcmp(e->d_name, ".") != 0 && strcmp(e->d_name, "..") != 0) { any = true; break; }
+    }
+    closedir(d);
+    return any;
+}
+
+/* rcS of the Linux 6.18 system mounts the tree at each boot; this covers a 6.18 system from
+ * before that rcS (it is only updated over USB, remote_ui also over RF) */
+static void mount_stock_assets_if_needed(void) {
+    if (getenv("HARMONY_MOCK_DIR")) return;
+    if (dir_has_entries("/opt/luadraws/appscommon/asset")) return;
+
+    DIR *d = opendir("/sys/class/ubi");
+    if (!d) return;
+    struct dirent *ent;
+    while ((ent = readdir(d)) != NULL) {
+        if (strncmp(ent->d_name, "ubi0_", 5) != 0) continue;
+        char npath[96], vname[32] = {0};
+        snprintf(npath, sizeof(npath), "/sys/class/ubi/%s/name", ent->d_name);
+        FILE *f = fopen(npath, "r");
+        if (!f) continue;
+        if (fgets(vname, sizeof(vname), f)) {
+            vname[strcspn(vname, "\r\n")] = '\0';
+        }
+        fclose(f);
+        if (strcmp(vname, "root") != 0 && strcmp(vname, "rootfs") != 0 && strcmp(vname, "rom") != 0) continue;
+
+        mkdir_p_simple("/mnt/stock_root");
+        char src[64];
+        snprintf(src, sizeof(src), "ubi0:%s", vname);
+        bool mounted = (mount(src, "/mnt/stock_root", "ubifs", MS_RDONLY, NULL) == 0);
+        if (!mounted) {
+            const char *vol_idx = ent->d_name + 5;
+            char blk_dev[64], ubi_dev[64];
+            snprintf(blk_dev, sizeof(blk_dev), "/dev/ubiblock0_%s", vol_idx);
+            snprintf(ubi_dev, sizeof(ubi_dev), "/dev/%s", ent->d_name);
+            if (access(blk_dev, F_OK) != 0) {
+                int ufd = open(ubi_dev, O_RDONLY | O_CLOEXEC);
+                if (ufd >= 0) {
+                    struct { int8_t padding[128]; } __attribute__((packed)) req;
+                    memset(&req, 0, sizeof(req));
+                    unsigned long crblk = _IOW('O', 7, req);
+                    (void)ioctl(ufd, crblk, &req);
+                    close(ufd);
+                    for (int t = 0; t < 50 && access(blk_dev, F_OK) != 0; t++) usleep(10000);
+                }
+            }
+            if (access(blk_dev, F_OK) == 0) {
+                mounted = (mount(blk_dev, "/mnt/stock_root", "squashfs", MS_RDONLY, NULL) == 0);
+            }
+        }
+        if (mounted) {
+            if (access("/mnt/stock_root/opt/luadraws/appscommon/asset", F_OK) == 0) {
+                mkdir_p_simple("/opt/luadraws/appscommon/asset");
+                if (mount("/mnt/stock_root/opt/luadraws/appscommon/asset",
+                          "/opt/luadraws/appscommon/asset", NULL, MS_BIND, NULL) == 0) {
+                    printf("[+] Mounted stock assets from %s (%s)\n", ent->d_name, vname);
+                } else {
+                    printf("[-] Stock assets: bind mount failed (%s): stock icons will be missing\n", strerror(errno));
+                }
+            } else {
+                printf("[-] Stock assets: no asset tree on the %s volume\n", vname);
+                umount("/mnt/stock_root");
+            }
+        } else {
+            printf("[-] Stock assets: the %s volume could not be mounted: stock icons will be missing\n", vname);
+        }
+        break;
+    }
+    closedir(d);
+}
+
 int main(int argc, char **argv) {
     setvbuf(stdout, NULL, _IOLBF, 0);
     setvbuf(stderr, NULL, _IONBF, 0);
@@ -260,6 +371,7 @@ int main(int argc, char **argv) {
     /* Builds before the elite -> remote rename kept /data/elite_* files, and an older installer
      * may have started this binary as /data/elite_ui: rename them before any config is read */
     remote_migrate_legacy("/data");
+    record_platform();
 
     /* Every long-lived fd is close-on-exec: dropbear and the other helpers started with system()
      * must not hold the lock (the execv restart would find it taken), /dev/rfspi (one user only),
@@ -306,6 +418,7 @@ int main(int argc, char **argv) {
         printf("[!] No skin id in the mfg partition: the Hub will show the model as unknown\n");
     }
 
+    mount_stock_assets_if_needed();
     load_settings_conf();
     load_activity_usage();
 
@@ -347,7 +460,7 @@ int main(int argc, char **argv) {
         int bfd = open("/sys/class/backlight/ap3156_backlight/brightness", O_WRONLY);
         if (bfd >= 0) { write(bfd, "0\n", 2); close(bfd); }
     } else if (!g_touch_enabled) {
-        show_notice("Screen nav moved to bottom buttons", 4000);
+        show_notice(tr(STR_NOTICE_NAV_MOVED), 3000);
     }
 
     init_act_triggers();
@@ -654,6 +767,12 @@ int main(int argc, char **argv) {
         if (g_confirm_pending_rf_code != 0 && now_ms >= g_confirm_pending_rf_deadline_ms) {
             g_confirm_pending_rf_code = 0;
             g_confirm_pending_rf_deadline_ms = 0;
+            g_screen_dirty = true;
+        }
+        if (g_confirm_pending_btn_idx >= 0 && now_ms >= g_confirm_pending_btn_deadline_ms) {
+            g_confirm_pending_btn_ctype = 0;
+            g_confirm_pending_btn_idx = -1;
+            g_confirm_pending_btn_deadline_ms = 0;
             g_screen_dirty = true;
         }
 

@@ -1,6 +1,7 @@
 #ifndef NET_ACTION_H
 #define NET_ACTION_H
 
+#include <stdint.h>
 #include "cJSON.h"
 
 /* Commands of HTTP and TCP devices (net_device.h). They run one at a time on a worker thread,
@@ -24,5 +25,10 @@ cJSON *net_action_test(const cJSON *dev, const cJSON *cmd, int want, const char 
 /* Removes the pinned key of the device's host:port (want as for net_action_test). 0 removed,
  * 1 none stored, -1 error. */
 int net_action_forget_pin(const cJSON *dev, int want);
+
+/* An IPv4 address (network order) on the Hub itself: loopback or unspecified, the check the send
+ * path makes for every device address (in the test build, a loopback port listed in
+ * HARMONY_TEST_NET_LOOPBACK_PORTS is allowed). The device state's probes use it too. */
+int net_ipv4_on_hub(uint32_t addr_be, int port);
 
 #endif

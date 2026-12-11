@@ -1,5 +1,6 @@
 #define _GNU_SOURCE
 #include "hub_ws.h"
+#include "device_state.h"
 #include "ws_server.h"
 #include "hub_events.h"
 #include "sleep_timer.h"
@@ -12,6 +13,7 @@
 #include "hw_action.h"
 #include "cJSON.h"
 #include "hub_log.h"
+#include "ha_bridge.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -91,9 +93,17 @@ cJSON *hub_ws_snapshot_object(int msg_id) {
     cJSON *sleep = sleep_timer_status();
     if (sleep) cJSON_AddItemToObject(root, "sleep_timer", sleep);
     else cJSON_AddNullToObject(root, "sleep_timer");
+    /* the Home Assistant bridge's status (API.md 12.6), as it is now */
+    cJSON *hab = ha_bridge_status(NULL);
+    if (hab) cJSON_AddItemToObject(root, "ha_bridge", hab);
+    else cJSON_AddNullToObject(root, "ha_bridge");
     const cJSON *mq = hub_events_last(HUB_EV_MQTT_STATUS);
     if (mq) cJSON_AddItemToObject(root, "mqtt_status", cJSON_Duplicate(mq, 1));
     else cJSON_AddNullToObject(root, "mqtt_status");
+    /* every device state entry, from the table (never the last partial event): 13.5 */
+    cJSON *ds = device_state_entries(NULL);
+    if (ds) cJSON_AddItemToObject(root, "device_state", ds);
+    else cJSON_AddArrayToObject(root, "device_state");
 
     cJSON *cfg = cJSON_CreateObject();
     cJSON *files = state_watch_config_mtimes();
@@ -192,12 +202,26 @@ void on_orch_progress(const char *activity_id, orch_state_t state,
 }
 
 void handle_ws_client_message(int cfd) {
-    char buf[4096];
+    /* 4095 bytes for every client; 65535 for one that upgraded with an admin token while
+     * authentication was on, as the Home Assistant bridge does (API.md 12.1), and then only for
+     * an ha_catalog (below: the action is known once the frame is read). Main loop only: the
+     * large buffer is static, not on its stack. */
+    static char big[HA_BRIDGE_FRAME_MAX + 1];
+    char small[4096];
+    int large = (ws_client_flags(cfd) & WS_FLAG_ADMIN_TOKEN) != 0;
+    char *buf = large ? big : small;
+    size_t cap = large ? sizeof(big) : sizeof(small);
     int opcode = 0;
-    int len = ws_read_frame(cfd, buf, sizeof(buf), &opcode);
+    int len = ws_read_frame(cfd, buf, cap, &opcode);
     if (len == WS_READ_AGAIN) return; /* nothing to read after all: keep the client */
     if (len < 0 || opcode == WS_OP_CLOSE) {
         ws_remove_client(cfd);  /* closes the socket (it used to be closed twice here) */
+        return;
+    }
+    /* past 4095 bytes only a text frame (an ha_catalog, checked below): a binary frame, a ping
+     * or any other frame that long closes the connection, as it does for every other client */
+    if (len >= (int)sizeof(small) && opcode != WS_OP_TEXT) {
+        ws_remove_client(cfd);
         return;
     }
 
@@ -224,6 +248,17 @@ void handle_ws_client_message(int cfd) {
     }
 
     cJSON *root = cJSON_Parse(buf);
+    /* past 4095 bytes only a catalog (ha_catalog): the large frame is for the bridge's catalog
+     * alone; any other action that long, and a frame that long that is not JSON, is treated as
+     * the too large frame it is for every other client (the connection closes) */
+    if (len >= (int)sizeof(small)) {
+        const cJSON *act = root ? cJSON_GetObjectItemCaseSensitive(root, "action") : NULL;
+        if (!root || !cJSON_IsString(act) || strcmp(act->valuestring, "ha_catalog") != 0) {
+            cJSON_Delete(root);
+            ws_remove_client(cfd);
+            return;
+        }
+    }
     if (!root) return;
 
     /* Every action runs through the shared executor (same actions and codes as the MQTT

@@ -83,7 +83,8 @@ class ApplyKernel6(unittest.TestCase):
             f": > '{r}/first_done'\n"
             "exit ${FLASH_RC:-0}\n")
         hub_util.chmod(0o755)
-        func = "".join(function_text(n) for n in ("kernel6_fetch", "kernel6_incomplete", "kernel6_not_written",
+        func = "".join(function_text(n) for n in ("flash_reserve_kb", "flash_free_kb", "flash_bytes", "icons_dest", "drop_icons",
+                                                  "kernel6_fetch", "kernel6_incomplete", "kernel6_not_written",
                                                   "kernel_retry_early", "kernel6_flash", "stage_commit",
                                                   "apply_kernel6"))
         func = re.sub(r"(?<![\w/.-])/(proc|cache|tmp|data)/", lambda m: f"{r}{m.group(0)}", func)
@@ -197,7 +198,9 @@ echo "rc=$?"
         # a power cut or kill -9 during the install leaves rootfs.sqfs.new (no EXIT trap): the
         # next update removes it before it measures the room
         (self.root / "cache/kernel6/rootfs.sqfs.new").write_bytes(b"S" * 200 * 1024)
-        out = self.run_it(CACHE_FREE="100")
+        # 400 KB free less the 200 KB copy: 200 KB, under the 322 KB the 2 KB image needs with the
+        # flash reserve (flash_reserve_kb, 256 KB); once the copy is removed 400 KB is enough
+        out = self.run_it(CACHE_FREE="400")
         self.assertIn("rc=0", out)
         self.assertEqual(self.staged().read_bytes(), b"R" * 2048)
 
@@ -440,16 +443,21 @@ class DoApplyKernel6(unittest.TestCase):
         self.assertFalse(retry.exists(), "a written kernel removes the retry mark")
         self.assertIn("safe_reboot.sh", self.u.restarted())
 
-    def budget(self, free_kb: int, root_kb: int = 1024, icons: str = "I" * 300 * 1024,
-               installed_icons: str | None = None):
+    def budget(self, free_kb: int, root_kb: int = 1024, icons: str | bytes | None = "I" * 300 * 1024,
+               installed_icons: str | bytes | None = None):
         """One flash budget; icons: the package's icon archive (by default a new one, the largest
-        file); installed_icons: what /cache/icons.tar.gz holds before (default: the test's small
-        old one)"""
+        file; None: the package has none, as the official ones); installed_icons: what
+        /cache/icons.tar.gz holds before (default: the test's small old one)"""
         r = self.root
         self.u.write(r / "fakebin/cp", BUDGET_CP.replace("@ROOT@", str(r)), 0o755)
         self.u.write(r / "fakebin/df", BUDGET_DF.replace("@ROOT@", str(r)), 0o755)
-        self.u.new_files["icons.tar.gz"] = icons
-        if installed_icons is not None:
+        if icons is None:
+            self.u.new_files.pop("icons.tar.gz", None)
+        else:
+            self.u.new_files["icons.tar.gz"] = icons
+        if isinstance(installed_icons, bytes):
+            (r / "cache/icons.tar.gz").write_bytes(installed_icons)
+        elif installed_icons is not None:
             self.u.write(r / "cache/icons.tar.gz", installed_icons)
         self.u.serve_bundle()
         self.u.write(r / "serve/kernel6/harmony-hub-rootfs.sqfs", "R" * root_kb * 1024)
@@ -459,7 +467,7 @@ class DoApplyKernel6(unittest.TestCase):
     def test_package_that_does_not_fit_beside_the_staged_root_changes_nothing(self):
         """Room for the root image but not for the package beside it: stop before the install
         (before, the install stopped half way on every try)"""
-        self.budget(1150)
+        self.budget(1150 + 256)   # 256: the flash reserve (flash_reserve_kb)
         before = self.u.installed()
         a = self.apply()
         self.assertNotEqual(a.returncode, 0)
@@ -473,7 +481,7 @@ class DoApplyKernel6(unittest.TestCase):
         """The retry is the only way out while the kernel partition is incomplete: its files are
         installed already (same MD5), so the room check must not ask for them again. 1700 KB:
         run 1 passes the check and fails the kernel write; before, the retry was refused here"""
-        self.budget(1700)
+        self.budget(1700 + 256)
         (self.root / "flash_fail").write_text("")
         a = self.apply()
         (self.root / "flash_fail").unlink()
@@ -493,6 +501,75 @@ class DoApplyKernel6(unittest.TestCase):
         self.budget(1700, icons=icons, installed_icons=icons)
         a = self.apply()
         self.assertEqual(a.returncode, 0, a.stdout + a.stderr)
+        self.assertEqual(self.u.version(), tua.NEW_VER)
+
+    def icon_budget(self, free_kb: int, same_in_package: bool = False):
+        """A 900 KB icon archive that does not compress (flash_bytes counts it in full), installed;
+        a 1 MB root image that fits only if it goes. same_in_package: the package carries the
+        same archive (otherwise none, as the official packages)"""
+        import os
+        self.old_icons = os.urandom(900 * 1024)
+        self.budget(free_kb, icons=self.old_icons if same_in_package else None, installed_icons=self.old_icons)
+        return self.root / "cache/icons.tar.gz"
+
+    def test_icon_archive_stays_when_the_update_does_not_fit_anyway(self):
+        """Review of 73c2f2d1, point 2: the root image fits only without the archive, the package
+        beside it does not fit even then. Before, kernel6_fetch removed the archive and the room
+        check of the package then refused: the archive was gone for an update that was refused.
+        Now nothing is removed and nothing is staged"""
+        icons = self.icon_budget(500)
+        before = self.u.installed()
+        a = self.apply()
+        self.assertNotEqual(a.returncode, 0, a.stdout)
+        self.assertIn("Nothing was changed", a.stdout)
+        self.assertNotIn("icon archive", a.stdout.replace("fits only if the icon archive goes", ""))
+        self.assertEqual(icons.read_bytes(), self.old_icons, "the archive stays")
+        self.assertEqual(self.u.installed(), before)
+        self.assertEqual(self.u.version(), tua.OLD_VER)
+        self.assertFalse((self.root / "cache/kernel6/rootfs.sqfs.new").exists())
+
+    def test_icon_archive_goes_when_root_and_package_then_fit(self):
+        """The root image and the package fit only without the archive: one decision, with both
+        counted (install_room_check), then the image is copied (kernel6_store) and installed"""
+        icons = self.icon_budget(1000)
+        a = self.apply()
+        self.assertEqual(a.returncode, 0, a.stdout + a.stderr)
+        self.assertIn("fits only if the icon archive goes", a.stdout)
+        self.assertIn("the icon archive (", a.stdout)
+        self.assertIn("build/deploy_hub.py", a.stdout)
+        self.assertFalse(icons.exists())
+        self.assertEqual(self.u.version(), tua.NEW_VER)
+        self.assertTrue((self.root / "cache/kernel6/rootfs.sqfs").exists())
+        self.assertIn("Linux 6.18 kernel written", a.stdout)
+
+    def test_icon_archive_stays_when_the_package_brings_it_again(self):
+        """A package that carries the same icon archive: with it installed the archive needs
+        nothing (same MD5), without it all of it. So the estimate made as if it were gone
+        (ICONS_GONE) decides: here the update would then not fit, and nothing is removed (an
+        estimate with the archive in place removed it, then refused)"""
+        icons = self.icon_budget(1000, same_in_package=True)
+        a = self.apply()
+        self.assertNotEqual(a.returncode, 0, a.stdout)
+        self.assertIn("Nothing was changed", a.stdout)
+        self.assertEqual(icons.read_bytes(), self.old_icons, "the archive stays")
+        self.assertEqual(self.u.version(), tua.OLD_VER)
+        self.assertFalse((self.root / "cache/kernel6/rootfs.sqfs.new").exists())
+
+    def test_unused_web_ui_bundle_is_removed_before_the_room_is_measured(self):
+        """An old bundle no page loads (the Hub had four of 435 KB): do_apply removes it
+        (prune_www) before kernel6_fetch measures, so the update fits only with it gone"""
+        import gzip
+        import os
+        r = self.root
+        www = r / "cache/www"
+        (www / "index.html.gz").write_bytes(gzip.compress(b'<script src="./assets/index-NOW12345.js">'))
+        (www / "assets/index-NOW12345.js.gz").write_bytes(gzip.compress(b"app"))
+        (www / "assets/index-OLD12345.js.gz").write_bytes(os.urandom(700 * 1024))
+        self.budget(1800 - 700 + 150)
+        a = self.apply()
+        self.assertEqual(a.returncode, 0, a.stdout + a.stderr)
+        self.assertIn("Removed web UI files no page loads", a.stdout)
+        self.assertFalse((www / "assets/index-OLD12345.js.gz").exists())
         self.assertEqual(self.u.version(), tua.NEW_VER)
 
     def test_package_and_root_that_fit_are_installed(self):
@@ -652,6 +729,53 @@ class DoApplyKernel6(unittest.TestCase):
         self.assertNotEqual(c.returncode, 0)
         self.assertIn("not newer", c.stdout)
         self.assertEqual(self.u.version(), newer)
+
+
+class PruneWww(unittest.TestCase):
+    """prune_www() alone: the web UI files no page loads go before the room is measured (bundles
+    of earlier installs: a Hub had four 435 KB ones beside the one in use); what index.html names,
+    and what that bundle names (its lazy chunks), stay. Nothing goes without a readable page."""
+
+    def setUp(self):
+        import gzip
+        self.gzip = gzip
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = r = pathlib.Path(self.tmp.name)
+        self.assets = r / "cache/www/assets"
+        self.assets.mkdir(parents=True)
+        body = re.sub(r"(?<![\w/.-])/(cache|tmp)/", lambda m: f"{r}{m.group(0)}", function_text("prune_www"))
+        (r / "tmp").mkdir()
+        (r / "f.sh").write_text(body + "\nprune_www\n")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def gz(self, rel: str, text: str):
+        (self.root / "cache/www" / rel).write_bytes(self.gzip.compress(text.encode()))
+
+    def run_it(self) -> str:
+        return subprocess.run(["sh", str(self.root / "f.sh")], capture_output=True, text=True, timeout=30).stdout
+
+    def test_unused_bundles_go_used_ones_stay(self):
+        self.gz("index.html.gz", '<script src="./assets/index-CURRENT1.js"></script>'
+                                 '<link href="./assets/index-CSSNOW12.css">')
+        self.gz("assets/index-CURRENT1.js.gz", 'import("./web-LAZYNOW1.js"); fetch("remote_render.wasm")')
+        for keep in ("index-CSSNOW12.css.gz", "web-LAZYNOW1.js.gz", "remote_render.wasm.gz", "favicon-X.png"):
+            (self.assets / keep).write_bytes(b"k" * 100)
+        for old in ("index-OLDONE11.js.gz", "index-OLDTWO22.js.gz", "web-OLDLAZY1.js.gz", "index-OLDCSS11.css.gz"):
+            (self.assets / old).write_bytes(b"o" * 2048)
+        out = self.run_it()
+        self.assertEqual(sorted(p.name for p in self.assets.iterdir()),
+                         ["favicon-X.png", "index-CSSNOW12.css.gz", "index-CURRENT1.js.gz", "remote_render.wasm.gz",
+                          "web-LAZYNOW1.js.gz"])
+        self.assertIn("Removed web UI files no page loads (8 KB)", out)
+        self.assertFalse(list((self.root / "tmp").iterdir()), "its temporary file is removed")
+
+    def test_no_page_removes_nothing(self):
+        for name in ("index-OLDONE11.js.gz", "web-OLDLAZY1.js.gz"):
+            (self.assets / name).write_bytes(b"o" * 2048)
+        self.assertEqual(self.run_it(), "")
+        self.assertEqual(len(list(self.assets.iterdir())), 2)
 
 
 class InstallRoomKb(unittest.TestCase):

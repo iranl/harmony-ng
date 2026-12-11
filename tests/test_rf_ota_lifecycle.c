@@ -118,13 +118,13 @@ int main(void) {
     CHECK(access("/data/harmony/remote_ui.ota.gz", F_OK) != 0, "legacy remote_ui.ota.gz purged from /data/harmony");
     CHECK(access("/cache/remote_ui.ota.gz", F_OK) != 0, "legacy remote_ui.ota.gz purged from /cache");
 
-    /* 2. Set up paired remote in slot 1 with software version 2.0.0 */
+    /* 2. Set up paired remote in slot 1 with software version 4.0.0 */
     g_paired_remotes[0].active = true;
     g_paired_remotes[0].model = REMOTE_MODEL_JUNIPER;
-    strncpy(g_remote_versions[0].sw_version, "2.0.0", sizeof(g_remote_versions[0].sw_version));
+    strncpy(g_remote_versions[0].sw_version, "4.0.0", sizeof(g_remote_versions[0].sw_version)); /* 2.4.0 or newer: older remotes are refused (USB once) */
 
-    /* Write remote_ui.version with 2.1.0 */
-    write_file("/data/harmony/remote_ui.version", "2.1.0\n");
+    /* Write remote_ui.version with 4.1.0 */
+    write_file("/data/harmony/remote_ui.version", "4.1.0\n");
 
     /* Verify rf_check_update_flags advertises flag 0x02 even without flash .ota.gz */
     uint8_t flags = rf_check_update_flags(1);
@@ -153,7 +153,7 @@ int main(void) {
     CHECK(strstr(err_buf, "missing or invalid") != NULL, "error message indicates missing or invalid manifest");
 
     /* Case 4B: Truncated / invalid JSON */
-    write_signed_manifest( "{\"version\": \"2.1.0\", \"files\": ");
+    write_signed_manifest( "{\"version\": \"4.1.0\", \"files\": ");
     m_res = rf_ota_verify_manifest(test_digest, err_buf, sizeof(err_buf));
     CHECK(!m_res, "rf_ota_verify_manifest fails on truncated JSON");
     CHECK(access("/tmp/remote_manifest.json", F_OK) != 0, "truncated manifest unlinked");
@@ -169,10 +169,10 @@ int main(void) {
     m_res = rf_ota_verify_manifest(test_digest, err_buf, sizeof(err_buf));
     CHECK(!m_res, "rf_ota_verify_manifest fails when version/files missing");
 
-    /* Case 4E: Version mismatch against Hub (manifest 2.5.0 vs Hub 2.1.0) */
+    /* Case 4E: Version mismatch against Hub (manifest 4.5.0 vs Hub 4.1.0) */
     char bad_ver_json[512];
     snprintf(bad_ver_json, sizeof(bad_ver_json),
-             "{\"version\":\"2.5.0\",\"files\":{\"bin/arm/remote_ui.ota.gz\":{\"sha256\":\"%s\"}}}",
+             "{\"version\":\"4.5.0\",\"files\":{\"bin/arm/remote_ui.ota.gz\":{\"sha256\":\"%s\"}}}",
              test_sha_hex);
     write_signed_manifest( bad_ver_json);
     m_res = rf_ota_verify_manifest(test_digest, err_buf, sizeof(err_buf));
@@ -180,14 +180,14 @@ int main(void) {
     CHECK(strstr(err_buf, "version mismatch") != NULL, "error message indicates version mismatch");
 
     /* Case 4F: File entry without sha256 */
-    write_signed_manifest( "{\"version\":\"2.1.0\",\"files\":{\"bin/arm/remote_ui.ota.gz\":{}}}");
+    write_signed_manifest( "{\"version\":\"4.1.0\",\"files\":{\"bin/arm/remote_ui.ota.gz\":{}}}");
     m_res = rf_ota_verify_manifest(test_digest, err_buf, sizeof(err_buf));
     CHECK(!m_res, "rf_ota_verify_manifest fails when sha256 missing in file entry");
 
     /* Case 4G: SHA-256 mismatch */
     char bad_sha_json[512];
     snprintf(bad_sha_json, sizeof(bad_sha_json),
-             "{\"version\":\"2.1.0\",\"files\":{\"bin/arm/remote_ui.ota.gz\":{\"sha256\":\"%s\"}}}",
+             "{\"version\":\"4.1.0\",\"files\":{\"bin/arm/remote_ui.ota.gz\":{\"sha256\":\"%s\"}}}",
              "0000000000000000000000000000000000000000000000000000000000000000");
     write_signed_manifest( bad_sha_json);
     m_res = rf_ota_verify_manifest(test_digest, err_buf, sizeof(err_buf));
@@ -198,7 +198,7 @@ int main(void) {
     {
         char good_unsigned[256];
         snprintf(good_unsigned, sizeof(good_unsigned),
-                 "{\"version\":\"2.1.0\",\"files\":{\"bin/arm/remote_ui.ota.gz\":{\"sha256\":\"%s\"}}}", test_sha_hex);
+                 "{\"version\":\"4.1.0\",\"files\":{\"bin/arm/remote_ui.ota.gz\":{\"sha256\":\"%s\"}}}", test_sha_hex);
         write_file("/tmp/remote_manifest.json", good_unsigned);
         unlink("/tmp/remote_manifest.json.sig");
         m_res = rf_ota_verify_manifest(test_digest, err_buf, sizeof(err_buf));
@@ -220,7 +220,7 @@ int main(void) {
     /* Case 4H: Valid manifest with matching version and matching SHA-256 */
     char good_json[512];
     snprintf(good_json, sizeof(good_json),
-             "{\"version\":\"2.1.0\",\"files\":{\"bin/arm/remote_ui.ota.gz\":{\"sha256\":\"%s\"}}}",
+             "{\"version\":\"4.1.0\",\"files\":{\"bin/arm/remote_ui.ota.gz\":{\"sha256\":\"%s\"}}}",
              test_sha_hex);
     write_signed_manifest( good_json);
     m_res = rf_ota_verify_manifest(test_digest, err_buf, sizeof(err_buf));
@@ -243,7 +243,7 @@ int main(void) {
 
     /* Case 5B: Image in /tmp + manifest with SHA mismatch */
     write_signed_manifest(
-               "{\"version\":\"2.1.0\",\"files\":{\"bin/arm/remote_ui.ota.gz\":{\"sha256\":\"0000000000000000000000000000000000000000000000000000000000000000\"}}}");
+               "{\"version\":\"4.1.0\",\"files\":{\"bin/arm/remote_ui.ota.gz\":{\"sha256\":\"0000000000000000000000000000000000000000000000000000000000000000\"}}}");
     FILE *f_shamismatch = fopen("/tmp/remote_ui.ota.gz", "wb");
     assert(f_shamismatch != NULL);
     fwrite(dummy_mismatch, 1, sizeof(dummy_mismatch), f_shamismatch);

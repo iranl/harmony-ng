@@ -378,7 +378,11 @@ export class HarmonyAppPlugins extends HarmonyAppHubsNetwork {
       const installed = installedMap.get(item.id);
       // only a newer catalog release is an update (a Hub may hold a newer one than the catalog
       // offers it, e.g. a release for a newer Harmony-NG installed before its minimum was known)
-      const isUpdateAvailable = Boolean(installed && item.version && this.isVersionOlder(installed.version || '0', item.version));
+      // or the same version built for this Hub's platform: an installed plugin the Hub does not
+      // start (compatible false, built for the other platform, such as v4 on a v4-time64 Hub)
+      // takes the catalog's build for this Hub without a version bump
+      const isUpdateAvailable = Boolean(installed && item.version && (this.isVersionOlder(installed.version || '0', item.version)
+        || (installed.compatible === false && item.compatible !== false)));
       const isUpToDate = installed && !isUpdateAvailable;
 
       return `

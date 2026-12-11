@@ -44,7 +44,10 @@ void home_scroll_set_offset(int px);
 #define LIST_ROW_PITCH (LIST_ROW_H + LIST_ROW_GAP)
 
 /* The list on screen: which list, its top, the rows that fit, its length and the selection */
-typedef struct { int key, y, rows, count, sel; } list_geom_t;
+typedef struct {
+    int key, y, rows, count, sel;
+    int view_h, row_pitch, total_h;
+} list_geom_t;
 
 /* Returns false when the screen shows no scrolling list */
 bool list_geometry(list_geom_t *g);
@@ -62,8 +65,9 @@ int list_scroll_offset(void);
 void list_scroll_set_drag(int px);
 /* Opens the list on screen afresh, scrolled px pixels down, within its ends */
 void list_scroll_to(int px);
-/* The row at screen y, or -1 */
+/* The row/item at screen (x, y) or y, or -1 */
 int list_row_at(int y);
+int list_item_at(int x, int y);
 bool list_scroll_active(void);
 bool list_scroll_settling(void);
 void list_scroll_cancel(void);

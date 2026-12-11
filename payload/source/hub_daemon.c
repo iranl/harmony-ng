@@ -7,12 +7,14 @@
 #include "plugin_mgr.h"
 #include "ws_server.h"
 #include "state_watch.h"
+#include "device_state.h"
 #include "hub_events.h"
 #include "hub_info.h"
 #include "hub_mdns.h"
 #include "hbus_server.h"
 #include "hub_ssdp.h"
 #include "hub_ws.h"
+#include "ha_bridge.h"
 #include "sleep_timer.h"
 #include "hub_mqtt.h"
 #include "hub_cmd.h"
@@ -232,6 +234,8 @@ int main(int argc, char **argv) {
 
     /* 1. Hardware, Config Store & Orchestrator Core */
     config_store_init();
+    /* Home Assistant bridge: its stored instance, and the write gate of the config store */
+    ha_bridge_daemon_init();
     ota_update_state_init();
     ota_channel_drop_dev_if_auth_off();
     /* a Wi-Fi test (web UI or USB setup) cut short by a kill or a power cut: previous files back */
@@ -279,6 +283,11 @@ int main(int argc, char **argv) {
     /* The sleep timer ends with its activity (a stop, or another activity started) */
     if (hub_events_subscribe(sleep_timer_event_sink, NULL) != 0) {
         fprintf(stderr, "[-] Could not subscribe the sleep timer to the event bus\n");
+    }
+    /* Device state (docs/API.md 13): its table, and the probe thread; before the state watcher,
+     * which feeds it the Bluetooth links */
+    if (device_state_init() != 0) {
+        fprintf(stderr, "[-] Could not start the device state probe thread\n");
     }
     if (state_watch_start() != 0) {
         fprintf(stderr, "[-] Could not start the state watcher: web UIs will not update live\n");
@@ -389,6 +398,8 @@ int main(int argc, char **argv) {
         orch_tick();
         /* Sleep timer: its warning, and the power off when it runs out */
         sleep_timer_tick();
+        /* Device state: a rebuild after a config change, Bluetooth holds, its events */
+        device_state_tick();
         /* WebSocket clients whose credential ended are closed before this pass's events go out */
         hub_ws_auth_check();
         /* Deliver queued events to the sinks (WebSocket, later MQTT) on this thread */
@@ -397,6 +408,8 @@ int main(int argc, char **argv) {
         hub_ws_tick();
         /* Keepalive pings and dead-client reaping */
         ws_server_tick();
+        /* Home Assistant bridge: acks of applied catalogs, connections that lost their place */
+        ha_bridge_tick();
         /* mDNS probing, announcements, IP and TXT changes */
         hub_mdns_tick();
         /* Logitech shim: digest for new clients, channel digits; SSDP periodic alive */

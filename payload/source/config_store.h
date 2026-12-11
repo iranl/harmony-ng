@@ -5,7 +5,9 @@
 #include <stdint.h>
 #include "cJSON.h"
 
-#define MAX_IR_DEVICES 32
+/* The activity engine's device table (struct ir_inventory). 96 since the Home Assistant bridge
+ * (docs/API.md 12.3: up to 64 HomeAssistant devices after the real ones) */
+#define MAX_IR_DEVICES 96
 #define MAX_IR_COMMANDS 512
 #define MAX_ACTIVITIES 24
 #define MAX_ACTIVITY_STEPS 64
@@ -85,7 +87,7 @@ struct activity_item {
     char name[128];
     char type[64];
     int order;
-    char device_ids[16][32];
+    char device_ids[MAX_IR_DEVICES][32];
     int device_count;
     struct activity_step start_steps[MAX_ACTIVITY_STEPS];
     int start_count;
@@ -152,6 +154,16 @@ int config_store_init(void);
  */
 void config_store_lock(void);
 void config_store_unlock(void);
+/* For a route that writes devices.json (or a save that may remove a Home Assistant device or
+ * command): takes the lock like config_store_lock() and returns 0, or returns -1 at once, without
+ * the lock, while a Home Assistant catalog is being applied (the route then answers 409 "catalog
+ * being applied" and changes nothing; docs/API.md 12.1). Never waits for the catalog. */
+int config_store_lock_for_write(void);
+/* 1 while such a writer would be refused (a catalog is being applied) */
+int config_store_write_refused(void);
+/* ha_bridge.c: busy() is 1 while a catalog is being applied */
+void config_store_set_write_gate(int (*busy)(void));
+#define CATALOG_APPLYING_MSG "catalog being applied"
 typedef struct cfg_snap cfg_snap_t;
 const cJSON *config_store_devices_acquire(cfg_snap_t **snap);
 const cJSON *config_store_activities_acquire(cfg_snap_t **snap);
@@ -169,6 +181,15 @@ cJSON *config_store_activities_copy(void);
  * caller still owns it) when the file would grow to CONFIG_FILE_MAX_BYTES or more: nothing is
  * written. A file already that large may still shrink. */
 int config_store_save_devices(cJSON *devices_json);
+/* A save that changed only Home Assistant devices (a catalog, a removal, a forget): the same as
+ * config_store_save_devices(), with the config_changed event, but no remote sync is started
+ * (docs/API.md 12.3 "Remotes") */
+int config_store_save_devices_ha(cJSON *devices_json);
+/* The same, for the Home Assistant catalog thread, which holds the write gate instead of the
+ * lock (every writer is refused while it applies): sanitizes, prints and writes the file without
+ * the lock, and takes the lock only to compare the size and publish the tree, so readers on the
+ * main loop never wait for the flash (docs/API.md 12.1). Do not call with the lock held. */
+int config_store_save_devices_ha_gated(cJSON *devices_json);
 int config_store_save_activities(cJSON *activities_json);
 /* The HTTP answer to a failed save (rc from config_store_save_devices/_activities, not 0):
  * 413 when the file would be too large, else 500. what: "devices" or "activities". */
@@ -181,6 +202,9 @@ int config_store_save_settings(const struct hub_settings *settings);
 cJSON *config_store_get_mqtt_json(void);
 int config_store_save_mqtt_json(cJSON *mqtt_json);
 void config_store_invalidate_cache(void);
+/* Called (any thread, without the lock) whenever the devices list changed: a save, or the cache
+ * dropped after an import (the device state rebuilds its table, device_state.c). One listener. */
+void config_store_set_devices_listener(void (*fn)(void));
 void notify_rf_push_config(void);
 
 #ifdef __cplusplus

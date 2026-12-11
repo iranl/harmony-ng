@@ -68,6 +68,24 @@ else
     fi
 fi
 
+# The toolchain folder for TOOLCHAIN_VER (2017.05, or the default 2026.08-1), required: the output
+# name (busybox_stock for 2017.05) follows TOOLCHAIN_VER, so a compiler found elsewhere on PATH
+# would put a 64-bit time build under the name the stock-Hub tools trust. Stops when the folder is
+# missing, as build/compile_all.sh does; CROSS is then that folder's compiler by full path.
+use_toolchain() {  # <bootlin arch prefix, e.g. mips32 or armv5-eabi> <compiler prefix>
+    local ver="${TOOLCHAIN_VER:-2026.08-1}"
+    local dir="$REPO_ROOT/build/toolchains/$1--uclibc--stable-$ver"
+    [ "$ver" = "2017.05" ] && dir="$REPO_ROOT/build/toolchains/$1--uclibc--stable"
+    if [ ! -x "$dir/bin/${2}gcc" ]; then
+        echo "[!] No $1 uClibc toolchain for TOOLCHAIN_VER=${TOOLCHAIN_VER:-2026.08-1}: $dir/bin/${2}gcc is missing." >&2
+        echo "    Extract the Bootlin $1 uClibc toolchain of that version into build/toolchains/." >&2
+        exit 1
+    fi
+    export PATH="$dir/bin:$PATH"
+    CROSS="$dir/bin/$2"
+    echo "[-] Toolchain: $(basename "$dir")"
+}
+
 build_mips() {
     echo "=== Building BusyBox ${BB_VER} for Hub (MIPS big-endian) ==="
     MIPS_BUILD="$TMP_DIR/busybox-${BB_VER}-mips"
@@ -77,16 +95,14 @@ build_mips() {
 
     cd "$MIPS_BUILD"
     pin_build_stamp
-    for t in "$REPO_ROOT/build/toolchains"/mips32--uclibc--stable*; do
-        if [ -d "$t/bin" ]; then
-            export PATH="$t/bin:$PATH"
-            break
-        fi
-    done
+    use_toolchain mips32 mips-buildroot-linux-uclibc-
 
     make defconfig
-    # LINK=static: the stock Hub's copy (tools/root_hub_usb.py, tools/backup_hub.py stage it on
-    # a stock Hub, whose C library is not the toolchain's)
+    # LINK=static: no C library from the system. With TOOLCHAIN_VER=2017.05 (32-bit time) the stock
+    # Hub's copy, busybox_stock: tools/root_hub_usb.py, root_hub_lan.py, backup_hub.py and
+    # restore_stock.py stage it on a stock Hub, whose 2.6.31 kernel has none of the 64-bit time
+    # calls (statx, clock_gettime64) a 2026.08-1 build makes. Otherwise the rescue BusyBox of the
+    # Linux 6.18 system (payload/bin/busybox: build_kernel6.sh, deploy_hub.py /cache/kernel6/busybox).
     if [ "${LINK:-dynamic}" = static ]; then
         sed -i 's/.*CONFIG_STATIC.*/CONFIG_STATIC=y/' .config
         sed -i 's/.*CONFIG_STATIC_LIBGCC.*/CONFIG_STATIC_LIBGCC=y/' .config
@@ -138,7 +154,6 @@ build_mips() {
         # unexpand, shuf) stay: about 20 KB together, and plugin shell scripts may use them.
         sed -i "s/^${opt}=y/# ${opt} is not set/" .config
     done
-    CROSS="mips-buildroot-linux-uclibc-"
     sed -i 's/.*CONFIG_SH_IS_ASH.*/CONFIG_SH_IS_ASH=y/' .config
     sed -i 's/.*CONFIG_BASH_IS_NONE.*/CONFIG_BASH_IS_NONE=y/' .config
     scripts/kconfig/conf -D .config Config.in < /dev/null
@@ -147,9 +162,12 @@ build_mips() {
     "${CROSS}strip" busybox
 
     # shared uClibc-ng, for the Linux 6.18 root file system (build/build_rootfs6.sh); static: the
-    # stock Hub's
+    # 6.18 rescue copy, or with 2017.05 the stock Hub's (above)
     dest="$REPO_ROOT/build/output/kernel6/bin/busybox"
-    [ "${LINK:-dynamic}" = static ] && dest="$REPO_ROOT/payload/bin/busybox"
+    if [ "${LINK:-dynamic}" = static ]; then
+        dest="$REPO_ROOT/payload/bin/busybox"
+        [ "${TOOLCHAIN_VER:-}" = "2017.05" ] && dest="$REPO_ROOT/payload/bin/busybox_stock"
+    fi
     mkdir -p "$(dirname "$dest")"
     cp busybox "$dest"
     echo "[+] MIPS BusyBox built: $dest ($(ls -lh "$dest" | awk '{print $5}'))"
@@ -164,12 +182,7 @@ build_arm() {
 
     cd "$ARM_BUILD"
     pin_build_stamp
-    for t in "$REPO_ROOT/build/toolchains"/armv5-eabi--uclibc--stable*; do
-        if [ -d "$t/bin" ]; then
-            export PATH="$t/bin:$PATH"
-            break
-        fi
-    done
+    use_toolchain armv5-eabi arm-buildroot-linux-uclibcgnueabi-
 
     make defconfig
     # Enable static compilation and disable tc and seedrng
@@ -181,17 +194,17 @@ build_arm() {
 
     # The remote runs Linux 2.6.37. A static glibc BusyBox breaks there (tar -c,
     # find and du fail), so only the uClibc toolchain is accepted.
-    CROSS="arm-buildroot-linux-uclibcgnueabi-"
-    if ! command -v "${CROSS}gcc" >/dev/null 2>&1; then
-        echo "[!] ${CROSS}gcc not found. Extract the Bootlin armv5-eabi--uclibc--stable toolchain into build/toolchains/." >&2
-        exit 1
-    fi
     scripts/kconfig/conf -D .config Config.in
     make -j"$(nproc)" CROSS_COMPILE="$CROSS" busybox
     "${CROSS}strip" busybox
 
-    cp busybox "$REPO_ROOT/remote/bin/busybox"
-    echo "[+] ARM BusyBox built: $REPO_ROOT/remote/bin/busybox ($(ls -lh "$REPO_ROOT/remote/bin/busybox" | awk '{print $5}'))"
+    # TOOLCHAIN_VER=2017.05 (32-bit time): busybox_stock, the one that runs on the stock 2.6.37
+    # kernel (deploy_remote.py and setup_remote.py install it as /data/busybox there, for
+    # tools/install_remote_kernel6.py). The 2026.08-1 build (64-bit time) needs Linux 6.18.
+    dest="$REPO_ROOT/remote/bin/busybox"
+    [ "${TOOLCHAIN_VER:-}" = "2017.05" ] && dest="$REPO_ROOT/remote/bin/busybox_stock"
+    cp busybox "$dest"
+    echo "[+] ARM BusyBox built: $dest ($(ls -lh "$dest" | awk '{print $5}'))"
 }
 
 case "$TARGET" in

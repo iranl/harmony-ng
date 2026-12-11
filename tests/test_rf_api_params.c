@@ -32,8 +32,9 @@ static int api_body(const char *req, char *body, size_t body_len) {
         s = socket(AF_INET, SOCK_STREAM, 0);
     }
     if (write(s, req, strlen(req)) < 0) { close(s); return -1; }
-    char resp[4096];
-    ssize_t n = read(s, resp, sizeof(resp) - 1);
+    static char resp[32768];
+    ssize_t n = 0, r;
+    while (n < (ssize_t)sizeof(resp) - 1 && (r = read(s, resp + n, sizeof(resp) - 1 - (size_t)n)) > 0) n += r;
     close(s);
     if (n < 12) return -1;
     resp[n] = '\0';
@@ -115,6 +116,33 @@ int main(void) {
     CHECK(st == 200, "layer with on false in a JSON body answered %d", st);
     st = api("POST /api/rf/layer HTTP/1.1\r\nHost: x\r\nContent-Length: 17\r\n\r\n{\"slot\":1,\"on\":5}");
     CHECK(st == 400, "layer with on 5 in a JSON body answered %d", st);
+
+    /* an RF update for a remote older than 2.4.0 (its installer wants elite_ui): 409 needs_usb,
+       no worker started; 2.4.0 is not refused by that check */
+    {
+        char body[1024];
+        snprintf(g_remote_versions[0].sw_version, sizeof(g_remote_versions[0].sw_version), "%s", "2.3.0");
+        g_remote_versions[0].ota_sent[0] = '\0';
+        int code_before = g_rf_ota.status_code;
+        st = api_body("POST /api/rf/ota-start?slot=1 HTTP/1.1\r\nHost: x\r\n\r\n", body, sizeof(body));
+        CHECK(st == 409 && strstr(body, "\"needs_usb\"") && strstr(body, "deploy_remote.py") &&
+              g_rf_ota.status_code == code_before && !g_rf_ota.in_progress,
+              "ota-start for a 2.3.0 remote answered %d with %s (update status %d)", st, body, g_rf_ota.status_code);
+        /* /api/rf/status names it per slot: true for 2.3.0, false for 2.4.0 and while unknown */
+        static const struct { const char *ver; const char *want; } st_cases[] = {
+            { "2.3.0", "\"needs_usb\":true" }, { "2.4.0", "\"needs_usb\":false" }, { "unknown", "\"needs_usb\":false" } };
+        for (size_t i = 0; i < sizeof(st_cases) / sizeof(st_cases[0]); i++) {
+            static char sbody[32768];
+            snprintf(g_remote_versions[0].sw_version, sizeof(g_remote_versions[0].sw_version), "%s", st_cases[i].ver);
+            st = api_body("GET /api/rf/status HTTP/1.1\r\nHost: x\r\n\r\n", sbody, sizeof(sbody));
+            const char *s1 = strstr(sbody, "{\"slot\":1,");
+            const char *s2 = s1 ? strstr(s1 + 1, "{\"slot\":") : NULL;
+            const char *f = s1 ? strstr(s1, st_cases[i].want) : NULL;
+            CHECK(st == 200 && f && (!s2 || f < s2), "status of a %s remote: %s missing in slot 1 (%d)",
+                  st_cases[i].ver, st_cases[i].want, st);
+        }
+        snprintf(g_remote_versions[0].sw_version, sizeof(g_remote_versions[0].sw_version), "%s", "unknown");
+    }
 
     /* restart after a restored slot table: asked for, then only once nothing runs */
     CHECK(!rf_restart_due(), "a restart was due before one was asked for");
