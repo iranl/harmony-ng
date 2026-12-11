@@ -15,6 +15,7 @@
 #   KERNEL_TARBALL  kernel.org linux-$KVER.tar.xz (default ~/kbuild6/linux-$KVER.tar.xz)
 #   BUSYBOX         static ARM BusyBox (build/build_busybox.sh arm: remote/bin/busybox)
 #   HOST_TOOLS      optional prefix with flex, bison, m4 and mkimage (usr/bin, usr/share/bison)
+#   HOST_DEPMOD     depmod of the build host (default /sbin/depmod, from kmod)
 #
 # Host needs: arm-linux-gnueabi-gcc (gcc-arm-linux-gnueabi), flex, bison, bc, xz, mkimage.
 set -euo pipefail
@@ -113,7 +114,7 @@ done
 "${MAKE[@]}" INSTALL_MOD_PATH="$WORK/modroot" INSTALL_MOD_STRIP=1 DEPMOD=true modules_install > /dev/null
 "${MAKE[@]}" M="$WORK/harmony_drivers" INSTALL_MOD_PATH="$WORK/modroot" INSTALL_MOD_STRIP=1 DEPMOD=true modules_install > /dev/null
 KREL="$(cat include/config/kernel.release)"
-/sbin/depmod -b "$WORK/modroot" "$KREL"
+"${HOST_DEPMOD:-/sbin/depmod}" -b "$WORK/modroot" "$KREL"
 tar -czf "$OUT_DIR/modules.tar.gz" -C modroot lib
 
 # the remote's subset (modules.list and what those need), own modules.dep
@@ -127,7 +128,7 @@ rm -rf modset && mkdir -p "modset/lib/modules/$KREL"
         mkdir -p "$WORK/modset/lib/modules/$KREL/$(dirname "$m")" && cp "$m" "$WORK/modset/lib/modules/$KREL/$m"
     done)
 cp "modroot/lib/modules/$KREL"/modules.builtin* "modset/lib/modules/$KREL/"
-/sbin/depmod -b "$WORK/modset" "$KREL"
+"${HOST_DEPMOD:-/sbin/depmod}" -b "$WORK/modset" "$KREL"
 tar -czf "$OUT_DIR/kernel6-remote-modules.tgz" -C modset/lib/modules "$KREL"
 echo "kernel6-remote-modules.tgz: $(find modset -name '*.ko' | wc -l) modules, $(du -sk modset | cut -f1) KB"
 

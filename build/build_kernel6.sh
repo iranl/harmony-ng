@@ -24,6 +24,7 @@
 #                   tools/bin/dropbearmulti_mips)
 #   HOST_TOOLS      optional prefix with flex, bison, m4 and mkimage (usr/bin, usr/share/bison)
 #                   for a build host without them installed (apt-get download + dpkg -x)
+#   HOST_DEPMOD     depmod of the build host (default /sbin/depmod, from kmod)
 #
 # Host needs: mips-linux-gnu-gcc (gcc-mips-linux-gnu), flex, bison, bc, xz, mkimage (u-boot-tools).
 set -euo pipefail
@@ -145,7 +146,7 @@ for f in "$SRC"/drivers/*.c "$SRC"/drivers/Makefile; do tr -d '\r' < "$f" > "har
 "${MAKE[@]}" M="$WORK/harmony_drivers" modules > build-drivers.log 2>&1 || { grep -n -m 20 -i "error\|warning" build-drivers.log >&2; exit 1; }
 "${MAKE[@]}" INSTALL_MOD_PATH="$WORK/modroot" INSTALL_MOD_STRIP=1 DEPMOD=true modules_install > /dev/null
 "${MAKE[@]}" M="$WORK/harmony_drivers" INSTALL_MOD_PATH="$WORK/modroot" INSTALL_MOD_STRIP=1 DEPMOD=true modules_install > /dev/null
-/sbin/depmod -b "$WORK/modroot" "$(cat include/config/kernel.release)"
+"${HOST_DEPMOD:-/sbin/depmod}" -b "$WORK/modroot" "$(cat include/config/kernel.release)"
 tar -czf "$OUT_DIR/modules.tar.gz" -C modroot lib
 
 # the Hub's subset (build/kernel6/modules.list and what those need), own modules.dep
@@ -161,7 +162,7 @@ rm -rf modset && mkdir -p "modset/$KREL_SET"
     done)
 cp "modroot/lib/modules/$KREL_SET"/modules.builtin* "modset/$KREL_SET/"
 mkdir -p modset-root/lib/modules && rm -rf modset-root/lib/modules/* && cp -a "modset/$KREL_SET" modset-root/lib/modules/
-/sbin/depmod -b "$WORK/modset-root" "$KREL_SET"
+"${HOST_DEPMOD:-/sbin/depmod}" -b "$WORK/modset-root" "$KREL_SET"
 tar -czf "$OUT_DIR/kernel6-modules.tgz" -C modset-root/lib/modules "$KREL_SET"
 echo "kernel6-modules.tgz: $(find modset-root -name '*.ko' | wc -l) modules, $(du -sk modset-root | cut -f1) KB"
 
