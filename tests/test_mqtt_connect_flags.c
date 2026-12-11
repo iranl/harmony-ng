@@ -1,6 +1,7 @@
 /*
  * CONNECT flags of mqtt_client.c (MQTT 3.1.1 3.1.2.8/3.1.2.9): a password goes out only with a
  * user name. A local listener reads the CONNECT, answers CONNACK 0 and records the flags byte.
+ * Also the client id of one Hub derived from hub_id (mqtt_client_id_for_hub).
  */
 #include "mqtt_client.h"
 
@@ -72,6 +73,23 @@ int main(void) {
     check("password without a user name: neither flag", f >= 0 && (f & 0xC0) == 0x00);
     f = connect_flags("", "");
     check("no credentials: neither flag", f >= 0 && (f & 0xC0) == 0x00);
+
+    /* client id of one Hub (two Hubs with one id take the broker connection from each other) */
+    char cid[64];
+    mqtt_client_id_for_hub("0123456789AB", cid, sizeof(cid));
+    check("client id: last 6 characters of hub_id, lower case", strcmp(cid, "harmony_hub_6789ab") == 0);
+    mqtt_client_id_for_hub("aa:bb:cc:dd:ee:ff", cid, sizeof(cid));
+    check("client id: separators skipped", strcmp(cid, "harmony_hub_ddeeff") == 0);
+    mqtt_client_id_for_hub("x1", cid, sizeof(cid));
+    check("client id: a short hub_id whole", strcmp(cid, "harmony_hub_x1") == 0);
+    mqtt_client_id_for_hub("unknown", cid, sizeof(cid));
+    check("client id: no hub_id", strcmp(cid, "harmony_hub") == 0);
+    mqtt_client_id_for_hub(NULL, cid, sizeof(cid));
+    check("client id: NULL hub_id", strcmp(cid, "harmony_hub") == 0);
+    mqtt_client_id_for_hub("", cid, sizeof(cid));
+    check("client id: empty hub_id", strcmp(cid, "harmony_hub") == 0);
+    mqtt_client_id_for_hub("0123456789AB", cid, 8);
+    check("client id: cut to the buffer", strcmp(cid, "harmony") == 0);
 
     close(g_listen);
     printf("%s\n", g_fail ? "MQTT CONNECT flags: FAILED" : "MQTT CONNECT flags: all passed");

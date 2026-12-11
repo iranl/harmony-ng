@@ -1,6 +1,7 @@
 #include "mqtt_client.h"
 
 #include <arpa/inet.h>
+#include <ctype.h>
 #include <errno.h>
 #include <stdarg.h>
 #include <fcntl.h>
@@ -210,6 +211,21 @@ void mqtt_disconnect(void) {
         close(fd);
     }
     client_unlock();
+}
+
+void mqtt_client_id_for_hub(const char *hub_id, char *out, size_t cap) {
+    if (!out || cap == 0) return;
+    char tail[7];
+    int n = 0;
+    if (hub_id && strcmp(hub_id, "unknown") != 0) {
+        /* walk back from the end: the last 6 letters or digits, separators skipped */
+        for (size_t i = strlen(hub_id); i > 0 && n < 6; i--) {
+            unsigned char c = (unsigned char)hub_id[i - 1];
+            if (isalnum(c)) tail[5 - n++] = (char)tolower(c);
+        }
+    }
+    if (n) snprintf(out, cap, "harmony_hub_%.*s", n, tail + 6 - n);
+    else snprintf(out, cap, "harmony_hub");
 }
 
 static volatile int s_connecting = 0;

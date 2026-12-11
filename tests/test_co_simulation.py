@@ -348,6 +348,33 @@ class CoSimulationRunner:
             pass
         self.record("MQTT save stores a typed password even with keep_password", st == 200 and saved.get("password") == "typed-secret",
                     f"HTTP {st}, password stored: {'password' in saved}")
+        # Client id: a first save without one stores this Hub's own (two Hubs sharing one take
+        # the broker connection from each other), the status shows it; a stored id is kept
+        st_s, mst = self.http_get("/api/mqtt-status")
+        def_cid = mst.get("defaultClientId", "") if isinstance(mst, dict) else ""
+        self.record("MQTT status offers a client id of this Hub's own",
+                    st_s == 200 and def_cid.startswith("harmony_hub") and def_cid != "harmony-local-mqtt", f"HTTP {st_s} {def_cid!r}")
+        self.record("MQTT first save without a client id stores the Hub's own",
+                    saved.get("clientId") == def_cid and def_cid != "", f"stored {saved.get('clientId')!r}")
+        with open(mqtt_path) as f:
+            legacy = json.load(f)
+        legacy.pop("clientId", None)
+        with open(mqtt_path, "w") as f:
+            json.dump(legacy, f)
+        st_s, mst = self.http_get("/api/mqtt-status")
+        self.record("MQTT status shows the id a stored configuration without one connects with",
+                    st_s == 200 and isinstance(mst, dict) and mst.get("config", {}).get("clientId") == "harmony-local-mqtt", f"HTTP {st_s}")
+        st, _ = self.http_post("/api/mqtt-save", {"enabled": False, "clientId": ""})
+        with open(mqtt_path) as f:
+            saved = json.load(f)
+        self.record("MQTT save of a stored configuration without a client id keeps the old default",
+                    st == 200 and saved.get("clientId") == "harmony-local-mqtt", f"HTTP {st} {saved.get('clientId')!r}")
+        st, _ = self.http_post("/api/mqtt-save", {"enabled": False, "clientId": "my_hub"})
+        st2, _ = self.http_post("/api/mqtt-save", {"enabled": False})
+        with open(mqtt_path) as f:
+            saved = json.load(f)
+        self.record("MQTT save keeps a typed client id when a later save sends none",
+                    st == 200 and st2 == 200 and saved.get("clientId") == "my_hub", f"HTTP {st}/{st2} {saved.get('clientId')!r}")
         st, _ = self.http_post("/api/mqtt-save", {"enabled": False, "password": ""})
         try:
             with open(mqtt_path) as f:

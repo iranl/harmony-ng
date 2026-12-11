@@ -12,6 +12,7 @@ import json
 import os
 import struct
 import sys
+import threading
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -470,6 +471,60 @@ def main():
             fast.close()
         finally:
             broker2.close()
+
+        # Two clients with one client id take the broker connection from each other (two Hubs
+        # with the same settings did that every 3-4 s). The Hub must not reconnect at once each
+        # time and must say why: connections shorter than 30 s keep the backoff growing, and the
+        # third one in a row logs a warning naming the client id.
+        print("[-] 5.4 a client with the same client id: backoff keeps growing, warning logged")
+        broker3 = MockBroker(takeover=True)
+        rival_stop = threading.Event()
+        log_path = os.path.join(tempfile.gettempdir(), "mqtt_takeover_hub.log")
+
+        def rival():
+            while not rival_stop.is_set():
+                try:
+                    c = MockClient("127.0.0.1", broker3.port, "harmony-test")
+                except (OSError, AssertionError):
+                    rival_stop.wait(0.2)
+                    continue
+                c.thread.join()  # until the broker closes it (the Hub connected again)
+                rival_stop.wait(1.0)
+
+        try:
+            cfg3 = dict(mqtt_cfg, port=broker3.port, haDiscovery=False)
+            with HubHarness(port=PORT, args=["--mfg-file", mfg_path], env={"HARMONY_MQTT_LIVE": "1"},
+                            extra_data_files={"mqtt.json": cfg3}, log_path=log_path):
+                deadline = time.time() + 10
+                while time.time() < deadline and not broker3.connects:
+                    time.sleep(0.05)
+                t0 = broker3.connects[0][0] if broker3.connects else time.time()
+                rt = threading.Thread(target=rival, daemon=True)
+                rt.start()
+                warned = False
+                deadline = time.time() + 20
+                while time.time() < deadline and not warned:
+                    time.sleep(0.2)
+                    with open(log_path, "rb") as f:
+                        warned = b'using client id "harmony-test"' in f.read()
+                connects = ["%.1f" % (t - t0) for (t, cid) in list(broker3.connects)]
+                rival_stop.set()
+            with open(log_path, "rb") as f:
+                log = f.read().decode("utf-8", "replace")
+            hub_n = log.count("Connected to MQTT broker")
+            check(warned, "same client id: warning about another client with the id after 3 short connections",
+                  "CONNECTs (Hub and rival) at %s s" % connects)
+            check(hub_n == 3, "same client id: the Hub reconnects with a growing backoff (3 connections in ~12 s, not one every 5 s)",
+                  "Hub connections %d" % hub_n)
+            check("MQTT connection lost after" in log, "the loss message says how long the connection lasted")
+        finally:
+            rival_stop.set()
+            broker3.close()
+            if not os.environ.get("KEEP_LOG"):
+                try:
+                    os.remove(log_path)
+                except OSError:
+                    pass
     finally:
         for p in (BT_STATUS_FILE, BT_STATUS_FILE + ".tmp", mfg_path):
             try:

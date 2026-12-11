@@ -210,6 +210,10 @@ int http_api_system_handle(int client_fd, const char *method, const char *clean_
         cJSON_AddNumberToObject(resp, "port", mport);
         cJSON_AddStringToObject(resp, "baseTopic", mbase);
         cJSON_AddBoolToObject(resp, "v2", 1);
+        /* what a first save stores when it sends no client id: the forms show it */
+        char def_cid[64];
+        hub_mqtt_default_client_id(def_cid, sizeof(def_cid));
+        cJSON_AddStringToObject(resp, "defaultClientId", def_cid);
 
         cJSON *cfg = config_store_get_mqtt_json();
         if (cfg) {
@@ -219,6 +223,12 @@ int http_api_system_handle(int client_fd, const char *method, const char *clean_
             int has_pw = cJSON_IsString(pw) && pw->valuestring && pw->valuestring[0];
             cJSON_DeleteItemFromObjectCaseSensitive(cfg, "password");
             cJSON_AddBoolToObject(cfg, "has_password", has_pw);
+            /* the id the Hub connects with when the file has none */
+            cJSON *cid = cJSON_GetObjectItemCaseSensitive(cfg, "clientId");
+            if (!cJSON_IsString(cid) || !cid->valuestring || !cid->valuestring[0]) {
+                cJSON_DeleteItemFromObject(cfg, "clientId");
+                cJSON_AddStringToObject(cfg, "clientId", HUB_MQTT_LEGACY_CLIENT_ID);
+            }
             cJSON_AddItemToObject(resp, "config", cfg);
         }
         send_cjson_resp(client_fd, 200, resp);
@@ -450,6 +460,7 @@ int http_api_system_handle(int client_fd, const char *method, const char *clean_
         cJSON *params = parse_request_params(body);
         if (params) {
             cJSON *cfg = config_store_get_mqtt_json();
+            int had_cfg = cfg != NULL;
             if (!cfg) cfg = cJSON_CreateObject();
 
             cJSON *p_en = cJSON_GetObjectItemCaseSensitive(params, "enabled");
@@ -506,6 +517,19 @@ int http_api_system_handle(int client_fd, const char *method, const char *clean_
             if (p_cid && cJSON_IsString(p_cid) && p_cid->valuestring[0]) {
                 cJSON_DeleteItemFromObject(cfg, "clientId");
                 cJSON_AddStringToObject(cfg, "clientId", p_cid->valuestring);
+            }
+            /* Still no client id: a new configuration gets one of this Hub's own (the broker drops
+             * a connection when another client connects with the same id, so two Hubs with one
+             * shared default take the connection from each other every few seconds). A stored
+             * configuration without one keeps the id it connects with, which the discovery ids
+             * are built from. */
+            cJSON *s_cid = cJSON_GetObjectItemCaseSensitive(cfg, "clientId");
+            if (!cJSON_IsString(s_cid) || !s_cid->valuestring || !s_cid->valuestring[0]) {
+                char cid[64];
+                if (had_cfg) snprintf(cid, sizeof(cid), "%s", HUB_MQTT_LEGACY_CLIENT_ID);
+                else hub_mqtt_default_client_id(cid, sizeof(cid));
+                cJSON_DeleteItemFromObject(cfg, "clientId");
+                cJSON_AddStringToObject(cfg, "clientId", cid);
             }
 
             cJSON *p_disc = cJSON_GetObjectItemCaseSensitive(params, "discoveryPrefix");

@@ -57,7 +57,7 @@
 static char g_mqtt_host[128] = "";
 static int  g_mqtt_port = 1883;
 char g_mqtt_base_topic[128] = "harmony/hub";
-static char g_mqtt_cid[64] = "harmony-local-mqtt";
+static char g_mqtt_cid[64] = HUB_MQTT_LEGACY_CLIENT_ID;
 static char g_mqtt_user[256] = "";
 static char g_mqtt_pass[256] = "";
 static char g_mqtt_discovery_prefix[64] = "homeassistant";
@@ -78,6 +78,13 @@ static time_t g_last_mqtt_retry = 0;
 static int g_last_mqtt_connected = 0;
 static int g_mqtt_retry_interval = 5;
 static int g_cleared_old = 0;
+/* A connection lost this soon after it was made does not reset the reconnect backoff: when the
+ * broker keeps dropping it (most often another client connecting with the same client id),
+ * reconnecting at once only takes the connection back from that client every few seconds. */
+#define MQTT_SHORT_SESSION_MS 30000
+#define MQTT_SHORT_SESSION_WARN 3
+static long long g_mqtt_connected_at_ms;
+static int g_mqtt_short_sessions;
 
 /* ------------------------------------------------------------------------------------------ */
 
@@ -97,6 +104,10 @@ void daemon_get_mqtt_info(char *host, size_t hlen, int *port, char *base, size_t
 static void set_str(char *dst, size_t cap, const cJSON *j, const char *dflt) {
     if (j && cJSON_IsString(j) && j->valuestring && j->valuestring[0]) snprintf(dst, cap, "%s", j->valuestring);
     else snprintf(dst, cap, "%s", dflt ? dflt : "");
+}
+
+void hub_mqtt_default_client_id(char *out, size_t cap) {
+    mqtt_client_id_for_hub(hub_info_id(), out, cap);
 }
 
 /* Whether the Hub logs in to the broker with a user name and a password. Read on the main loop,
@@ -122,7 +133,7 @@ static int load_mqtt_config(void) {
     set_str(g_mqtt_host, sizeof(g_mqtt_host), h, "");
     cJSON *p = cJSON_GetObjectItemCaseSensitive(root, "port");
     g_mqtt_port = (p && cJSON_IsNumber(p) && p->valueint > 0) ? p->valueint : 1883;
-    set_str(g_mqtt_cid, sizeof(g_mqtt_cid), cJSON_GetObjectItemCaseSensitive(root, "clientId"), "harmony-local-mqtt");
+    set_str(g_mqtt_cid, sizeof(g_mqtt_cid), cJSON_GetObjectItemCaseSensitive(root, "clientId"), HUB_MQTT_LEGACY_CLIENT_ID);
     set_str(g_mqtt_user, sizeof(g_mqtt_user), cJSON_GetObjectItemCaseSensitive(root, "username"), "");
     set_str(g_mqtt_pass, sizeof(g_mqtt_pass), cJSON_GetObjectItemCaseSensitive(root, "password"), "");
     set_str(g_mqtt_base_topic, sizeof(g_mqtt_base_topic), cJSON_GetObjectItemCaseSensitive(root, "baseTopic"), "harmony/hub");
@@ -1297,6 +1308,7 @@ static void sync_mqtt_now(void) {
     subscribe_cmd_topics(); /* mqtt_init cleared them; the base topic may have changed */
     g_mqtt_retry_interval = 5;
     g_last_mqtt_retry = 0;
+    g_mqtt_short_sessions = 0;
     mqtt_connect_async();
 }
 
@@ -1307,7 +1319,7 @@ void hub_mqtt_tick(void) {
     if (mqtt_is_connected()) {
         if (!g_last_mqtt_connected) {
             g_last_mqtt_connected = 1;
-            g_mqtt_retry_interval = 5;
+            g_mqtt_connected_at_ms = mqtt_mono_ms();
             HUB_LOG_NOTICE("Connected to MQTT broker %s:%d", g_mqtt_host, g_mqtt_port);
             on_connected();
             emit_mqtt_status();
@@ -1320,7 +1332,20 @@ void hub_mqtt_tick(void) {
     } else {
         if (g_last_mqtt_connected) {
             g_last_mqtt_connected = 0;
-            HUB_LOG_ERROR("MQTT connection lost, will reconnect with backoff...");
+            long long lasted_ms = mqtt_mono_ms() - g_mqtt_connected_at_ms;
+            if (lasted_ms >= MQTT_SHORT_SESSION_MS) {
+                g_mqtt_short_sessions = 0;
+                g_mqtt_retry_interval = 5;
+            } else {
+                g_mqtt_short_sessions++;
+            }
+            HUB_LOG_ERROR("MQTT connection lost after %llds, reconnecting in up to %ds",
+                          lasted_ms / 1000, g_mqtt_retry_interval);
+            if (g_mqtt_short_sessions == MQTT_SHORT_SESSION_WARN)
+                HUB_LOG_WARN("MQTT: the broker closed the connection %d times in a row within %ds of connecting. "
+                             "Is another client (another Hub?) using client id \"%s\"? Give every Hub its own "
+                             "client id in the MQTT settings.",
+                             MQTT_SHORT_SESSION_WARN, MQTT_SHORT_SESSION_MS / 1000, g_mqtt_cid);
             emit_mqtt_status();
         }
         time_t now = time(NULL);

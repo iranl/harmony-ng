@@ -85,7 +85,7 @@ export class HarmonyAppSettingsSystem extends HarmonyAppRemotesRf {
         document.getElementById('mqttPort').value = st.config.port || 1883;
         document.getElementById('mqttUsername').value = st.config.username || '';
         document.getElementById('mqttBaseTopic').value = st.config.baseTopic || 'harmony/hub';
-        document.getElementById('mqttClientId').value = st.config.clientId || 'harmony_hub';
+        document.getElementById('mqttClientId').value = st.config.clientId || '';
         const discEl = document.getElementById('mqttDiscoveryPrefix');
         if (discEl) discEl.value = st.config.discoveryPrefix || 'homeassistant';
         const haEl = document.getElementById('mqttHaDiscovery');
