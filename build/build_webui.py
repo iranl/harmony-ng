@@ -148,13 +148,16 @@ def run_vite_build(app_dir: pathlib.Path) -> bool:
 
 def build_app(www_dir: pathlib.Path, repo_root: pathlib.Path) -> bool:
     """Build the new app (app/ui) into www_dir/app, gzipped. Run it after the web UI of www_dir
-    is synced: that sync empties the whole folder."""
+    is synced: that sync empties the whole folder. A failed build leaves no www_dir/app (a failed
+    gzip would leave raw files there, which a deploy would upload)."""
     app_dir = repo_root / "app" / "ui"
     if not app_dir.is_dir():
         print(f"[-] Error: new app directory {app_dir} not found.", file=sys.stderr)
-        return False
-    return (ensure_node_modules(app_dir) and run_vite_build(app_dir)
-            and sync_dist_to_www(app_dir / "dist", www_dir / APP_WWW, repo_root))
+    elif (ensure_node_modules(app_dir) and run_vite_build(app_dir)
+            and sync_dist_to_www(app_dir / "dist", www_dir / APP_WWW, repo_root)):
+        return True
+    shutil.rmtree(www_dir / APP_WWW, ignore_errors=True)
+    return False
 
 
 def build_ui(app_dir: pathlib.Path, www_dir: pathlib.Path, repo_root: pathlib.Path,

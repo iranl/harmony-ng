@@ -834,13 +834,14 @@ done
         self.assertEqual(self.leftovers(), [])
 
     def test_modular_fallback_counts_the_web_ui_unpacked_over_the_old_one(self):
-        """www.tar.gz is unpacked over /cache/www with nothing removed first: a new hashed bundle
-        adds its whole size beside the old one. /cache without room for it is refused before
-        anything is written"""
+        """www.tar.gz is unpacked over /cache/www with nothing removed first but the new app,
+        which comes whole with the web UI: a new hashed bundle adds its whole size beside the old
+        one. /cache without room for it is refused before anything is written"""
         self.stock_layout()
         listed = ["hub_util", "hub_daemon"]
         self.serve_modular(listed, listed)
         self.write(self.root / "cache/www/assets/index-old.js.gz", "o" * 300 * 1024)
+        self.write(self.root / "cache/www/app/index.html.gz", "old app\n")
         buf = io.BytesIO()
         with tarfile.open(fileobj=buf, mode="w:gz") as tar:
             data = b"n" * (300 * 1024)
@@ -854,10 +855,13 @@ done
         self.assertNotEqual(r.returncode, 0, r.stdout)
         self.assertIn("KB on /cache", r.stdout)
         self.assertEqual(self.installed(), before)
-        # with room: installed, and the old bundle stays (the fallback removes nothing)
+        self.assertTrue((self.root / "cache/www/app/index.html.gz").exists())
+        # with room: installed, the old bundle stays, and the old app goes (this web UI has none)
         r = self.run_apply(data_budget=self.data_used() + 4 * 1024 * 1024, cache_budget=used + 400 * 1024)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertTrue((self.root / "cache/www/assets/index-new.js.gz").exists())
+        self.assertTrue((self.root / "cache/www/assets/index-old.js.gz").exists())
+        self.assertFalse((self.root / "cache/www/app").exists())
         self.assertEqual(self.version(), NEW_VER)
 
     def test_modular_fallback_keeps_the_applet_links(self):

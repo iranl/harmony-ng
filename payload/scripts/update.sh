@@ -1855,6 +1855,8 @@ do_apply() {
       mkdir -p /cache/www 2>/dev/null
       [ -d /data/harmony/www ] && [ ! -L /data/harmony/www ] && rm -rf /data/harmony/www 2>/dev/null || true
       ln -sfn /cache/www /data/harmony/www 2>/dev/null || true
+      # the new app (/app/) comes whole with the web UI, as in the package (step E)
+      rm -rf /cache/www/app 2>/dev/null || true
       if $TAR -xzf "$TMPDIR/www.tar.gz" -C /cache/www/ 2>/dev/null; then
         echo "[+] WebUI bundle updated in /cache/www."
       else

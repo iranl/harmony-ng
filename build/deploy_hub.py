@@ -397,6 +397,21 @@ class HubDeployer:
                   "and the Hub's /app/ is removed.", file=sys.stderr)
         return True
 
+    def switch_to_kernel6(self, install_tool: pathlib.Path) -> bool:
+        """Switch a stock-kernel Hub to the Linux 6.18 system (install_kernel6.py --no-deploy: this
+        deploy goes on after it). False when the tool failed or the Hub still runs the stock kernel."""
+        cmd = [sys.executable, str(install_tool), self.hub_host, "--no-deploy"]
+        if self.ssh_key:
+            cmd.extend(["--key", self.ssh_key])
+        print(f"[*] Running {install_tool.name}...")
+        if subprocess.call(cmd) != 0:
+            print("[-] install_kernel6.py failed.", file=sys.stderr)
+            return False
+        if "harmony" not in self.run_ssh("uname -r").stdout.strip():
+            print(f"[-] {self.hub_host} still runs stock kernel after install.", file=sys.stderr)
+            return False
+        return True
+
     def deploy_webui_files(self) -> bool:
         """Upload the web UI: the assets, then the page itself (index.html*), then the purge of the
         old assets. With --webui-only the services keep running, and a page loaded during the
@@ -555,7 +570,7 @@ class HubDeployer:
 
     def deploy(self) -> bool:
         """Run the deployment. Whatever ends it early after the services were stopped (a failed
-        web UI build, a missing npm, Ctrl+C, an exception), the services are started again."""
+        upload, Ctrl+C, an exception), the services are started again."""
         try:
             return self._deploy()
         finally:
@@ -718,31 +733,21 @@ class HubDeployer:
         # These binaries need the Linux 6.18 system (shared uClibc-ng): on the stock kernel they
         # cannot start. tools/install_kernel6.py switches a Hub (and deploys after it).
         rel = self.run_ssh("uname -r").stdout.strip()
+        # set when the user agrees to switch a stock-kernel Hub: the switch runs once the local
+        # checks and the web UI build passed, so a refusal there leaves the Hub as it was
+        kernel6_tool: pathlib.Path | None = None
         if "harmony" not in rel:
             # always refused (also with --skip-kernel-check): these binaries do not start on it
             install_tool = self.find_install_kernel_tool()
-            run_install = False
             if install_tool and not self.dry_run:
                 try:
                     reply = input(f"[?] {self.hub_host} runs the stock kernel ({rel or 'no answer'}). "
                                   "Run install_kernel6.py now? [y/N] ")
-                    run_install = reply.strip().lower() in ("y", "yes")
+                    if reply.strip().lower() in ("y", "yes"):
+                        kernel6_tool = install_tool
                 except (EOFError, OSError):
-                    run_install = False
-            if run_install and install_tool:
-                cmd = [sys.executable, str(install_tool), self.hub_host, "--no-deploy"]
-                if self.ssh_key:
-                    cmd.extend(["--key", self.ssh_key])
-                print(f"[*] Running {install_tool.name}...")
-                ret = subprocess.call(cmd)
-                if ret != 0:
-                    print("[-] install_kernel6.py failed.", file=sys.stderr)
-                    return False
-                rel = self.run_ssh("uname -r").stdout.strip()
-                if "harmony" not in rel:
-                    print(f"[-] {self.hub_host} still runs stock kernel after install.", file=sys.stderr)
-                    return False
-            else:
+                    pass
+            if not kernel6_tool:
                 print(f"[-] {self.hub_host} runs the stock kernel ({rel or 'no answer'}): this Harmony-NG needs the "
                       "Linux 6.18 system. Nothing was changed. Switch the Hub with: python tools/install_kernel6.py "
                       f"{self.hub_host}", file=sys.stderr)
@@ -762,6 +767,8 @@ class HubDeployer:
             return False
 
         if not self.build_web():
+            return False
+        if kernel6_tool and not self.switch_to_kernel6(kernel6_tool):
             return False
 
         # The Hub's 6.18 system against the local images (same build or not; neither is called newer)

@@ -6,7 +6,8 @@
 - a failed gzip, WebAssembly or theme step is a failure, not "built successfully";
 - building the APK leaves payload/www (the Hub's web UI) alone;
 - the new app (app/ui) is built into payload/www/app after the web UI, which empties payload/www,
-  by build_webui.py and, with the same command, by the release and development builds.
+  by build_webui.py and, with the same command, by the release and development builds; a failed
+  app build leaves no payload/www/app.
 No npm, no emcc: the tools' subprocess calls are replaced where needed.
 """
 
@@ -102,6 +103,30 @@ class WebuiSync(unittest.TestCase):
              mock.patch.object(build_webui, "run_vite_build", side_effect=[True, False]), \
              contextlib.redirect_stdout(io.StringIO()):
             self.assertFalse(build_webui.build_webui("legacy", repo_root=self.root))
+
+    def test_failed_new_app_build_leaves_no_app(self):
+        """A failed gzip leaves the app's raw files: a deploy would upload them"""
+        app = self.root / "app" / "ui"
+        (app / "dist").mkdir(parents=True)
+        (app / "dist" / "index.html").write_text("<html>app</html>")
+        (self.root / "build" / "gzip_assets.py").write_text("import sys\nsys.exit(3)\n")
+        with mock.patch.object(build_webui, "ensure_node_modules", return_value=True), \
+             mock.patch.object(build_webui, "run_vite_build", return_value=True), \
+             contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            self.assertFalse(build_webui.build_app(self.www, self.root))
+        self.assertFalse((self.www / "app").exists())
+        self.assertIn("other-ui.html.gz", self.files())
+
+    def test_app_only_builds_just_the_app_into_payload_www(self):
+        # the command both CI builds run after their legacy web UI
+        with mock.patch.object(sys, "argv", ["build_webui.py", "--app-only"]), \
+             mock.patch.object(build_webui, "build_app", return_value=True) as app, \
+             mock.patch.object(build_webui, "build_webui") as full, \
+             self.assertRaises(SystemExit) as end:
+            build_webui.main()
+        self.assertEqual(end.exception.code, 0)
+        app.assert_called_once_with(REPO_DIR / "payload" / "www", REPO_DIR)
+        full.assert_not_called()
 
     def test_release_and_development_builds_build_the_new_app(self):
         # ci_build_all.sh builds every nightly, pull request and branch build: a package

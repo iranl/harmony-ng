@@ -173,6 +173,13 @@ class BackupHubTarget(unittest.TestCase):
 class DeployHubTarget(unittest.TestCase):
     def make(self, machine: str = "mips", no_backup: bool = True, release: str = "6.18.65-harmony"):
         d = deploy_hub.HubDeployer(hub_host="hub.invalid", ssh_key="/nonexistent", no_backup=no_backup)
+        # the Hub binaries, so that a deploy goes past their check (a checkout has none before
+        # build/compile_all.sh)
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        d.bin_dir = pathlib.Path(tmp.name)
+        for b in deploy_hub.REQUIRED_HUB_BINARIES:
+            (d.bin_dir / b).write_bytes(elf_header(8))
         self.ssh: list[str] = []
 
         def fake_ssh(cmd: str) -> subprocess.CompletedProcess[str]:
@@ -191,6 +198,7 @@ class DeployHubTarget(unittest.TestCase):
         out = io.StringIO()
         with mock.patch.object(deploy_hub.subprocess, "run",
                                side_effect=lambda cmd, *a, **k: subprocess.CompletedProcess(cmd, 1, "", "")), \
+             mock.patch.object(d, "build_web", return_value=True), \
              mock.patch.object(deploy_hub.time, "sleep", lambda s: None), \
              mock.patch("builtins.input", return_value="n"), \
              contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):

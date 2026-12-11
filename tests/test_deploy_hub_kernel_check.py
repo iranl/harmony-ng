@@ -165,6 +165,21 @@ class DeployHubKernelFreshnessCheck(unittest.TestCase):
         self.assertEqual(len(install_called), 1)
         self.assertIn("--no-deploy", install_called[0])
 
+    def test_stock_kernel_switch_waits_for_the_local_checks_and_the_build(self):
+        """The switch to 6.18 takes minutes and changes the Hub: a missing binary or a failed web UI
+        build found after it would leave a Hub on 6.18 without Harmony-NG's programs"""
+        for case in ("missing binary", "failed build"):
+            with self.subTest(case=case):
+                d = self.make_deployer(release="2.6.31-g89d565c")
+                if case == "missing binary":
+                    d.bin_dir = self.tmp_path / "no-binaries"
+                else:
+                    d.build_web = lambda: False
+                with mock.patch.object(deploy_hub.subprocess, "call", return_value=0) as call:
+                    ok, _ = self.run_deploy(d, user_input="y")
+                self.assertFalse(ok)
+                call.assert_not_called()
+
     def test_kernel6_matching_sha_proceeds_silently(self):
         d = self.make_deployer(release="6.18.65-harmony")
         ok, out = self.run_deploy(d)
