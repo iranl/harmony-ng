@@ -168,7 +168,7 @@ Harmony-NG 4.0.0 completely replaces the 15-year-old vendor Linux 2.6.31 kernel 
 ### 2. Modern Wireless Stack, WPA3 & USB Wi-Fi 5
 - **Upstream mac80211 & wpa_supplicant 2.11**: Replaces ancient vendor wireless drivers with modern upstream mac80211 cipher acceleration and `nl80211` driver interfaces.
 - **WPA3-Personal (SAE) Support**: Connects securely to modern WPA3-Personal networks as well as mixed WPA2/WPA3 networks.
-- **USB Wi-Fi 5 Adapter (optional)**: with the switch on (web UI, **Network** page), a supported adapter (MT7610U, MT7612U, RTL8811AU/8812AU/8821AU/8811CU/8821CU/8812BU/8822BU) plugged in at boot becomes the Hub's Wi-Fi, with 5 GHz. The adapter is looked for only at boot. The USB port then stays in host mode: no Wi-Fi setup over USB and no USB network, and an Ethernet adapter or USB stick needs a USB hub.
+- **USB Wi-Fi 5 Adapter (optional)**: with the switch on (web UI, **Network** page), a supported adapter (MT7610U, MT7612U, RTL8811AU/8812AU/8821AU/8811CU/8821CU/8812BU/8822BU) plugged in at boot becomes the Hub's Wi-Fi, with 5 GHz. The adapter is looked for only at boot. Its drivers and firmware are a package the Hub downloads from its update source on request (`POST /api/kernel-packages`; the API reports an adapter found without it), and updates keep ([KERNEL_PACKAGES.md](docs/KERNEL_PACKAGES.md)). The USB port then stays in host mode: no Wi-Fi setup over USB and no USB network, and an Ethernet adapter or USB stick needs a USB hub.
 - **Fallback Networks**: the Hub keeps a prioritized list of stored networks. If the adapter is unplugged, the Hub goes back to its built-in 2.4 GHz radio within seconds (the Wi-Fi link is down while the drivers swap), on the networks it has stored. With the adapter in, the built-in radio is not loaded.
 - **Offline Wi-Fi Setup over USB**: If the Hub is moved to a new network and cannot connect, connect it to a computer over USB, start the Hub there, and set Wi-Fi with `python tools/set_wifi_usb.py --ssid "YourSSID"` (git checkout; from the release bundle: `python tools/root_hub_usb.py --skip-fw-check --wifi-only --no-reboot --wifi-ssid "YourSSID"`). Not available with the USB Wi-Fi adapter or USB storage on.
 
@@ -191,6 +191,7 @@ Harmony-NG 4.0.0 completely replaces the 15-year-old vendor Linux 2.6.31 kernel 
 
 ### 6. Data on a USB Stick (optional)
 - From the web UI the Hub can move its data and cache to a USB stick (OTG cable). **The stick is erased and formatted (ext4).** The flash then takes almost no writes.
+- The USB storage drivers (with `mke2fs`) are a package the Hub downloads from its update source on request before the set-up ([KERNEL_PACKAGES.md](docs/KERNEL_PACKAGES.md)); updates keep it.
 - The stick must stay plugged in: without it the Hub starts in rescue mode. While it is in use the USB port is a host: no Wi-Fi setup over USB, and a USB Ethernet adapter needs a USB hub.
 - Turning it off goes back to the flash as it was at the set-up: what changed on the stick since is not on it.
 
