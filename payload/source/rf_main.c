@@ -61,10 +61,12 @@ static void enqueue_browsed_device_cmd(uint8_t slot, const uint8_t *payload) {
         char sbtn_cid[32] = {0};
         char sbtn_tr[16] = {0};
         char sbtn_plug[64] = {0};
+        char sbtn_value[RF_VALUE_MAX] = {0};
         int sbtn_res = get_remote_device_screen_button_ref(slot, matched_full_id, cmd_idx, prefix,
                                                            sbtn_dev, sizeof(sbtn_dev), sbtn_cmd, sizeof(sbtn_cmd),
                                                            sbtn_cid, sizeof(sbtn_cid),
-                                                           sbtn_tr, sizeof(sbtn_tr), sbtn_plug, sizeof(sbtn_plug));
+                                                           sbtn_tr, sizeof(sbtn_tr), sbtn_plug, sizeof(sbtn_plug),
+                                                           sbtn_value, sizeof(sbtn_value));
         if (sbtn_res == 1) {
             strncpy(matched_full_id, sbtn_dev, sizeof(matched_full_id) - 1);
             strncpy(matched_cmd_name, sbtn_cmd, sizeof(matched_cmd_name) - 1);
@@ -106,8 +108,9 @@ static void enqueue_browsed_device_cmd(uint8_t slot, const uint8_t *payload) {
         }
         if (found) {
             RF_LOG(LOG_LEVEL_DEV, "[*] Device browser command: dev=%s idx=%d -> %s\n", matched_full_id, cmd_idx, matched_cmd_name);
-            enqueue_remote_device_cmd_ref(matched_full_id, matched_cmd_name, matched_cmd_id,
-                                          sbtn_res == 1 ? sbtn_tr : NULL, sbtn_res == 1 ? sbtn_plug : NULL);
+            enqueue_remote_device_cmd_slot(slot, matched_full_id, matched_cmd_name, matched_cmd_id,
+                                           sbtn_res == 1 ? sbtn_tr : NULL, sbtn_res == 1 ? sbtn_plug : NULL,
+                                           sbtn_res == 1 ? sbtn_value : NULL);
         }
     }
 
@@ -280,7 +283,7 @@ void handle_rf_frame(const rf_frame_t *f) {
                 memcpy(dev_id, f->payload, 4);
                 memcpy(cmd, &f->payload[4], sizeof(f->payload) - 4);
                 RF_LOG(LOG_LEVEL_DEV, "[*] DEVICE_CMD direct: dev=%s cmd=%s\n", dev_id, cmd);
-                enqueue_remote_device_cmd(dev_id, cmd);
+                enqueue_remote_device_cmd_slot(slot, dev_id, cmd, NULL, NULL, NULL, NULL);
             }
             break;
         }

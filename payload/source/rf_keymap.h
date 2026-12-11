@@ -39,7 +39,8 @@ int get_remote_device_screen_button(uint8_t slot, const char *dev_id, int btn_id
 int get_remote_device_screen_button_ref(uint8_t slot, const char *dev_id, int btn_idx, const char *prefix,
                                         char *out_dev, size_t dev_sz, char *out_cmd, size_t cmd_sz,
                                         char *out_cmd_id, size_t cmd_id_sz,
-                                        char *out_tr, size_t tr_sz, char *out_plug, size_t plug_sz);
+                                        char *out_tr, size_t tr_sz, char *out_plug, size_t plug_sz,
+                                        char *out_value, size_t value_sz);
 bool rf_label_matches_prefix(const char *label, const char *prefix);
 /* A screen button with an action the Hub runs itself ("sleep_timer" with "minutes"); true when it
  * had an action (one without minutes opens the remote's Sleep Timer screen: nothing to send) */

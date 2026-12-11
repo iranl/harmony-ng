@@ -495,8 +495,10 @@ static const char *sbtn_display_label(const cJSON *item) {
 int get_remote_device_screen_button_ref(uint8_t slot, const char *dev_id, int btn_idx, const char *prefix,
                                         char *out_dev, size_t dev_sz, char *out_cmd, size_t cmd_sz,
                                         char *out_cmd_id, size_t cmd_id_sz,
-                                        char *out_tr, size_t tr_sz, char *out_plug, size_t plug_sz) {
+                                        char *out_tr, size_t tr_sz, char *out_plug, size_t plug_sz,
+                                        char *out_value, size_t value_sz) {
     if (!dev_id || !dev_id[0] || !out_dev || !out_cmd || dev_sz == 0 || cmd_sz == 0) return -1;
+    if (out_value && value_sz) out_value[0] = '\0';
     out_dev[0] = '\0';
     out_cmd[0] = '\0';
     if (out_cmd_id && cmd_id_sz) out_cmd_id[0] = '\0';
@@ -546,6 +548,7 @@ int get_remote_device_screen_button_ref(uint8_t slot, const char *dev_id, int bt
                     if (out_plug && plug_sz && jplug && cJSON_IsString(jplug) && jplug->valuestring) {
                         snprintf(out_plug, plug_sz, "%s", jplug->valuestring);
                     }
+                    binding_value(matched, out_value, value_sz);
                     res = 1;
                 }
             }
@@ -557,7 +560,7 @@ int get_remote_device_screen_button_ref(uint8_t slot, const char *dev_id, int bt
 
 int get_remote_device_screen_button(uint8_t slot, const char *dev_id, int btn_idx, const char *prefix,
                                     char *out_dev, size_t dev_sz, char *out_cmd, size_t cmd_sz) {
-    return get_remote_device_screen_button_ref(slot, dev_id, btn_idx, prefix, out_dev, dev_sz, out_cmd, cmd_sz, NULL, 0, NULL, 0, NULL, 0);
+    return get_remote_device_screen_button_ref(slot, dev_id, btn_idx, prefix, out_dev, dev_sz, out_cmd, cmd_sz, NULL, 0, NULL, 0, NULL, 0, NULL, 0);
 }
 
 bool get_remote_favorite_button(uint8_t slot, const char *act_or_dev, int btn_idx, char *out_dev, size_t dev_sz, char *out_cmd, size_t cmd_sz) {

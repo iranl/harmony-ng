@@ -28,8 +28,12 @@ static int s_failures;
 
 static int s_cmds;
 static char s_cmd_dev[64], s_cmd_cmd[64];
-void __wrap_enqueue_remote_device_cmd(const char *dev, const char *cmd) {
+static uint8_t s_cmd_slot;
+void __wrap_enqueue_remote_device_cmd_slot(uint8_t slot, const char *dev, const char *cmd, const char *cmd_id,
+                                           const char *tr, const char *plug, const char *value) {
+    (void)cmd_id; (void)tr; (void)plug; (void)value;
     s_cmds++;
+    s_cmd_slot = slot;
     snprintf(s_cmd_dev, sizeof(s_cmd_dev), "%s", dev);
     snprintf(s_cmd_cmd, sizeof(s_cmd_cmd), "%s", cmd);
 }
@@ -105,6 +109,13 @@ int main(void) {
     frame(1, RF_MSG_DEVICE_CMD_REQUEST, 0x00, dc, sizeof(dc));
     CHECK(s_cmds == 1 && strcmp(s_cmd_dev, "7") == 0 && strcmp(s_cmd_cmd, "PowerOn") == 0,
           "a direct device command was read as device '%s' command '%s' (%d sent)", s_cmd_dev, s_cmd_cmd, s_cmds);
+    CHECK(s_cmd_slot == 1, "a direct device command of slot 1 was queued as slot %u", s_cmd_slot);
+
+    /* ... with the slot of the remote that sent it (the origin of a Home Assistant command, 12.4) */
+    s_cmds = 0;
+    frame(2, RF_MSG_DEVICE_CMD_REQUEST, 0x00, dc, sizeof(dc));
+    CHECK(s_cmds == 1 && s_cmd_slot == 2, "a direct device command of slot 2 was queued as slot %u (%d sent)",
+          s_cmd_slot, s_cmds);
 
     /* 2. Ids and names from frames are escaped in the bodies posted to hub_daemon */
     dispatch_activity_to_daemon("12\"34\\");
