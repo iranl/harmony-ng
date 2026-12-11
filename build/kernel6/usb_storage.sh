@@ -42,9 +42,18 @@ pkg_state() {
         echo missing
     fi
 }
+# scan, setup: a missing package is installed first (from the update source, update.sh)
+UPDATE_SH=${USB_STORAGE_UPDATE_SH:-/data/harmony/update.sh}
 need_pkg() {
-    [ "$(pkg_state)" != missing ] ||
-        die "the USB storage package is not installed: install it first (web UI, or /data/harmony/update.sh kpkg-install usb-storage)"
+    [ "$(pkg_state)" != missing ] && return 0
+    if [ -f "$UPDATE_SH" ] && grep -q kpkg-install "$UPDATE_SH" 2>/dev/null; then
+        echo "usb_storage: installing the USB storage package"
+        sh "$UPDATE_SH" kpkg-install usb-storage
+        rc=$?
+        [ "$(pkg_state)" != missing ] && return 0
+        [ $rc = 4 ] && die "update_required: the USB storage package comes with the system the update source holds: update the Hub, then set up the stick"
+    fi
+    die "the USB storage package is not installed: install it first (web UI, or /data/harmony/update.sh kpkg-install usb-storage)"
 }
 
 host_mode() {

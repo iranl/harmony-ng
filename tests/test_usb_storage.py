@@ -129,6 +129,28 @@ class UsbStorageScript(unittest.TestCase):
         self.assertIn("kpkg-install usb-storage", res.stderr)
         self.assertFalse(self.calls.exists())
 
+    def fake_update(self, body: str) -> None:
+        u = self.root / "update.sh"
+        u.write_text(f"#!/bin/sh\n# kpkg-install\necho \"$*\" >> '{self.root}/update_calls'\n{body}\n")
+
+    def test_scan_installs_the_package_first(self):
+        pkg = self.packaged_system()
+        self.fake_update(f"mkdir -p '{pkg}' && echo name=usb-storage > '{pkg}/PACKAGE'")
+        env = dict(os.environ, PATH=f"{self.root}/stub:/usr/bin:/bin", USB_STORAGE_UPDATE_SH=str(self.root / "update.sh"))
+        res = subprocess.run(["sh", str(self.script), "scan"], env=env, capture_output=True, text=True, timeout=30)
+        self.assertEqual((self.root / "update_calls").read_text(), "kpkg-install usb-storage\n")
+        self.assertIn("installing the USB storage package", res.stdout)
+        self.assertNotIn("package is not installed", res.stderr)
+
+    def test_scan_says_when_an_update_brings_the_package(self):
+        self.packaged_system()
+        self.fake_update("exit 4")
+        env = dict(os.environ, PATH=f"{self.root}/stub:/usr/bin:/bin", USB_STORAGE_UPDATE_SH=str(self.root / "update.sh"))
+        res = subprocess.run(["sh", str(self.script), "scan"], env=env, capture_output=True, text=True, timeout=30)
+        self.assertNotEqual(res.returncode, 0)
+        self.assertIn("update_required", res.stderr)
+        self.assertFalse(self.calls.exists())
+
     def test_disable_clears_the_package_note(self):
         self.packaged_system()
         (self.root / "cache/kernel6/usb-storage").write_text("1234-abcd\n")

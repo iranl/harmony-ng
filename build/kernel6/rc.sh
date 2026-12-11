@@ -182,6 +182,21 @@ if [ $ROOTFS = 1 ]; then
 fi
 # 0 when package $1 can load: installed, or its modules are in this root file system
 kpkg_ok() { ! grep -q "^$1 " $K/kpkg.index 2>/dev/null || { [ -n "$KP" ] && [ -f "$KP/$1/PACKAGE" ]; }; }
+# kpkg_bg_install NAME: one background run of update.sh kpkg-install once a default route is up
+# (at most 3 minutes), as the web API's job kernel_pkg (/tmp/kernel_pkg_running, .log, .rc: its
+# state in GET /api/kernel-packages). It ends with the install: nothing stays resident.
+kpkg_bg_install() {
+    U=/data/harmony/update.sh
+    [ -f $U ] && grep -q 'kpkg-install' $U || return 1
+    cut -d. -f1 /proc/uptime > /tmp/kernel_pkg_running
+    rm -f /tmp/kernel_pkg.rc
+    (n=0
+     while [ $n -lt 90 ] && ! ip route 2>/dev/null | grep -q '^default'; do sleep 2; n=$((n + 1)); done
+     sh $U kpkg-install "$1" > /tmp/kernel_pkg.log 2>&1
+     echo $? > /tmp/kernel_pkg.rc
+     rm -f /tmp/kernel_pkg_running) < /dev/null > /dev/null 2>&1 &
+    return 0
+}
 
 ln -sf ttyATH0 /dev/ttyS0      # the stock name of the UART (Bluetooth)
 mount -t devpts devpts /dev/pts 2>/dev/null || { mkdir -p /dev/pts && mount -t devpts devpts /dev/pts; }
@@ -296,7 +311,8 @@ if [ $ROOTFS = 1 ] && [ $RESCUE = 0 ] &&
     rm -f /tmp/harmony_usb_wifi_pkg_missing
     if [ -n "$WIFI_DRV" ] && ! kpkg_ok usb-wifi; then
         echo "$WIFI_DRV" > /tmp/harmony_usb_wifi_pkg_missing
-        up "USB Wi-Fi adapter ($WIFI_DRV): the usb-wifi package is not installed: built-in Wi-Fi"
+        up "USB Wi-Fi adapter ($WIFI_DRV): the usb-wifi package is not installed: built-in Wi-Fi, installing it (the adapter at the next restart)"
+        kpkg_bg_install usb-wifi
         WIFI_DRV=""
     fi
     if [ -n "$WIFI_DRV" ] && modprobe "$WIFI_DRV"; then
@@ -482,11 +498,18 @@ if [ $RESCUE = 1 ] && [ $ROOTFS = 1 ] && [ -n "$KB" ] && [ "$(cat $F/usb-pkg-mis
     if [ -x $U ] && grep -q 'kpkg-install' $U; then
         (n=0
          while [ $n -lt 90 ] && ! ip route 2>/dev/null | grep -q '^default'; do sleep 2; n=$((n + 1)); done
-         if $U kpkg-install usb-storage > /tmp/kpkg_rescue.log 2>&1 && [ -f "$KP/usb-storage/PACKAGE" ]; then
+         $U kpkg-install usb-storage > /tmp/kpkg_rescue.log 2>&1
+         rc=$?
+         if [ $rc = 0 ] && [ -f "$KP/usb-storage/PACKAGE" ]; then
              echo "rc.sh: usb-storage package installed: restarting onto the stick" > /dev/kmsg
              sync
              sleep 2
              echo b > /proc/sysrq-trigger
+         elif [ $rc = 4 ]; then
+             # the update source holds a newer system: the update brings its usb-storage package
+             # (required with the data on a stick) and restarts onto it
+             echo "rc.sh: the usb-storage package comes with a newer system: updating" > /dev/kmsg
+             $U apply >> /tmp/kpkg_rescue.log 2>&1
          fi) &
     else
         echo "rc.sh: the flash's update.sh cannot install packages: install it from a PC (tools/install_kernel6.py)"
