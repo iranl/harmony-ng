@@ -42,6 +42,10 @@ if [ "$CMD" = "remote" ] || [ "$CMD" = "elite" ]; then
     REPO_ARG="${2:-}"
     TOKEN_ARG="${3:-}"
   fi
+elif [ "$CMD" = "kpkg-install" ] || [ "$CMD" = "kpkg-remove" ]; then
+  KPKG_ARG="${2:-}"
+  REPO_ARG="${3:-}"
+  TOKEN_ARG="${4:-}"
 else
   REPO_ARG="${2:-}"
   TOKEN_ARG="${3:-}"
@@ -671,12 +675,14 @@ install_room_kb() {
 # already installed need nothing (install_room_kb), so a Hub that stopped part way through the
 # same version passes when the rest fits. "over": the modular fallback (www_room_bytes).
 # K6_DEFER_KB: the root file system image kernel6_fetch left in RAM (it fits only without the icon
-# archive), counted on the one partition and copied by kernel6_store after this check. The icon
+# archive), counted on the one partition and copied by kernel6_store after this check. KPKG_KB:
+# the kernel module packages kernel6_fetch fetched for that root file system (kpkg_refresh_fetch),
+# unpacked by apply_kernel6 after the install. The icon
 # archive goes only when the estimate made as if it were gone (ICONS_GONE: a package that brings
 # its own archive then needs all of it) fits, so an update that does not fit anyway removes nothing.
 room_need_kb() {
   _rn=$(install_room_kb "$1" "$2" "$3")
-  [ -z "$2" ] && _rn=$((_rn + ${K6_DEFER_KB:-0}))
+  [ -z "$2" ] && _rn=$((_rn + ${K6_DEFER_KB:-0} + ${KPKG_KB:-0}))
   [ "$_rn" -gt 0 ] && _rn=$((_rn + $(flash_reserve_kb)))
   echo "$_rn"
 }
@@ -1285,6 +1291,9 @@ K6=0
 kernel6_fetch() {
   K6=0
   K6_DEFER_KB=0
+  KPKG_KB=0
+  KPKG_NEW=""
+  KPKG_NEW_BUILD=
   # a copy left by an update that was cut (power, kill -9: no EXIT trap) would count against the
   # room below
   rm -f /cache/kernel6/rootfs.sqfs.new 2>/dev/null
@@ -1309,9 +1318,13 @@ kernel6_fetch() {
       return 1
     fi
   done
+  # the kernel module packages this Hub uses, of the new system's kernel build (kpkg_refresh_fetch):
+  # into RAM now, unpacked to flash by apply_kernel6
+  _k6pf=$(sed -n 's/.*"platform"[: ]*"\([^"]*\)".*/\1/p' "$TMPDIR/manifest.json" | awk 'NR == 1')
+  kpkg_refresh_fetch "${_k6pf:-v4}" || return 1
   # a root file system boot does not need the fallback boot's modules any more
   grep -q '^overlay / overlay' /proc/mounts && rm -rf /cache/kernel6/modules 2>/dev/null
-  _need=$(( $(wc -c < "$TMPDIR/harmony-hub-rootfs.sqfs") / 1024 + 64 + $(flash_reserve_kb) ))
+  _need=$(( $(wc -c < "$TMPDIR/harmony-hub-rootfs.sqfs") / 1024 + 64 + $(flash_reserve_kb) + KPKG_KB ))
   mkdir -p /cache/kernel6
   # /cache/kernel6 is on flash also when /cache is on a USB stick (usb_storage.sh); -P: one line
   # per file system also with a long device name (install_room_check)
@@ -1324,13 +1337,13 @@ kernel6_fetch() {
      [ "$(df -Pk "$_di" 2>/dev/null | awk 'NR == 2 { print $1 }')" = \
        "$(df -Pk /cache/kernel6 2>/dev/null | awk 'NR == 2 { print $1 }')" ] &&
      [ $(( ${_free:-0} + $(flash_bytes "$_di") / 1024 )) -ge "$_need" ]; then
-    K6_DEFER_KB=$((_need - $(flash_reserve_kb)))
+    K6_DEFER_KB=$((_need - $(flash_reserve_kb) - KPKG_KB))
     K6=1
     echo "[*] The root file system fits only if the icon archive goes: decided with the package's room check."
     return 0
   fi
   if [ "${_free:-0}" -lt "$_need" ]; then
-    echo "[-] /cache has ${_free} KB free, the root file system needs ${_need} KB. Nothing was changed: free space and run the update again."
+    echo "[-] /cache has ${_free} KB free, the root file system${KPKG_NEW:+ and its kernel module packages} need ${_need} KB. Nothing was changed: free space and run the update again."
     return 1
   fi
   if ! cp "$TMPDIR/harmony-hub-rootfs.sqfs" /cache/kernel6/rootfs.sqfs.new; then
@@ -1594,6 +1607,17 @@ apply_kernel6() {
   if [ -z "$STAGE" ]; then
     stage_commit
   fi
+  # the kernel module packages of the new system, beside the ones of this one (rc.sh removes those
+  # once the new root file system runs). One the next boot cannot do without (USB storage on a
+  # Hub whose data are on a stick) not stored: the kernel is not written either.
+  if ! kpkg_refresh_store; then
+    rm -f /cache/kernel6/rootfs.sqfs
+    [ -n "$KPKG_NEW_BUILD" ] && rm -rf "$KPKG_DIR/$KPKG_NEW_BUILD" 2>/dev/null
+    stage_drop
+    kernel6_not_written "[-] The usb-storage package of the new system could not be stored on flash: the Hub's data are on a USB stick, which the new system reaches only with it. The kernel was not written and the old system stays (the Hub can be restarted). Free space and run the update again."
+    return $?
+  fi
+  kpkg_mark_synced
   # the CC2544 shares the SPI bus with the flash (hub_util refuses while hub_rf runs); the stop
   # flag keeps init.sh's supervisor from starting them again during the write and its retry
   touch /tmp/harmony_stop
@@ -2312,6 +2336,350 @@ apply_locked() {
   return $_rc
 }
 
+# --- Kernel module packages (docs/KERNEL_PACKAGES.md) ---
+# Drivers the Linux 6.18 root file system leaves out (build/kernel6/packages.list: usb-storage with
+# mke2fs, usb-wifi with firmware), published with each release as kernel6/pkg/<name>.tar.gz and
+# covered by its signed manifest like every other file. A package fits only the kernel build it
+# came from (no MODVERSIONS; the kernel exports only the symbols its own build's modules use):
+# its PACKAGE file names that build, and the root file system names its own in
+# /usr/lib/kernel6/kpkg.build. Installed: /cache/kernel6/pkg/<build>/<name>/ (on flash also when
+# /cache is on a USB stick: init loads the usb-storage package before the stick is there), where
+# modprobe.sh, usb_storage.sh and rc.sh find it. .sha256 in it: the manifest's SHA-256 of the
+# tarball it came from.
+#   kpkg-install NAME   fetch and install the package of the running system (the update source
+#                       must hold the release the Hub runs: else "update first")
+#   kpkg-remove NAME    remove it (not usb-storage while the data are on a stick, nor one in use)
+#   kpkg-sync           the packages this Hub uses, for the root file system an update staged for
+#                       the next boot (safe_reboot.sh runs it: an update.sh that did not know
+#                       packages applied that update); nothing when apply_kernel6 did it already
+#   kpkg-status         build=, then "<name> installed|available" per package
+KPKG_DIR=/cache/kernel6/pkg
+KPKG_INDEX=/usr/lib/kernel6/kpkg.index
+KPKG_BUILD=$(tr -d '\r\n ' 2>/dev/null < /usr/lib/kernel6/kpkg.build)
+case "$KPKG_BUILD" in *[!0-9a-f]*) KPKG_BUILD="" ;; esac
+KPKG_KB=0
+KPKG_NEW=""
+KPKG_NEW_BUILD=""
+
+kpkg_name_ok() {
+  case "$1" in ''|-*|*[!a-z0-9-]*) return 1 ;; esac
+  return 0
+}
+
+# kpkg_field FILE KEY: KEY's value in a PACKAGE file
+kpkg_field() {
+  sed -n "s/^$2=//p" "$1" 2>/dev/null | sed -n 1p
+}
+
+# kpkg_manifest_sha FILE: the SHA-256 the signed manifest in $TMPDIR gives FILE (one key per line,
+# as scripts/publish_ota.py writes it). Only to skip a download: verify_files decides.
+kpkg_manifest_sha() {
+  awk -v k="\"$1\"" 'index($0, k) { f = 1 } f && /"sha256"/ { sub(/.*"sha256"[: ]*"/, ""); sub(/".*/, ""); print; exit }' \
+    "$TMPDIR/manifest.json" 2>/dev/null
+}
+
+# kpkg_flash_kb TARBALL: what the unpacked package takes on JFFS2 (zlib per 4 KB block: its gzip
+# size and a quarter, as flash_bytes), plus node headers
+kpkg_flash_kb() {
+  _kfk=$(wc -c < "$1" 2>/dev/null)
+  echo $(( ${_kfk:-0} * 5 / 4 / 1024 + 32 ))
+}
+
+# The packages this Hub uses: those installed for the running system, usb-storage when the data
+# are on a stick (init needs it), and usb-wifi when USB Wi-Fi adapters are on (USB_WIFI_ADAPTER=1)
+# and the running root file system has no packages (it has the drivers itself: the first update
+# to a system with packages)
+kpkg_wanted() {
+  {
+    if [ -n "$KPKG_BUILD" ]; then
+      for _kw in "$KPKG_DIR/$KPKG_BUILD"/*/PACKAGE; do
+        [ -f "$_kw" ] && kpkg_field "$_kw" name
+      done
+    fi
+    [ -s /cache/kernel6/usb-storage ] && echo usb-storage
+    [ -z "$KPKG_BUILD" ] && tr -d '\r"' < /data/harmony/ethernet.conf 2>/dev/null | grep -qx 'USB_WIFI_ADAPTER=1' &&
+      echo usb-wifi
+  } | sort -u
+}
+
+# kpkg_required NAME: 0 when the next boot cannot do without it (the data on a USB stick)
+kpkg_required() {
+  [ "$1" = usb-storage ] && [ -s /cache/kernel6/usb-storage ]
+}
+
+# kpkg_fetch NAME: kernel6/pkg/NAME.tar.gz of the signed manifest in $TMPDIR, downloaded to
+# $TMPDIR/kpkg-NAME.tar.gz and checked against the manifest; KF_BUILD, KF_PLATFORM from its PACKAGE
+kpkg_fetch() {
+  _kf="$TMPDIR/kpkg-$1.tar.gz"
+  KF_BUILD=""
+  KF_PLATFORM=""
+  if ! grep -q "\"kernel6/pkg/$1.tar.gz\"" "$TMPDIR/manifest.json" 2>/dev/null; then
+    echo "[-] The release on ${REPO} has no $1 package."
+    return 1
+  fi
+  if ! download_retry "${REPO}/kernel6/pkg/$1.tar.gz?_=${TIMESTAMP}" "$_kf" 35 3 signed; then
+    echo "[-] kernel6/pkg/$1.tar.gz could not be downloaded from ${REPO}."
+    return 1
+  fi
+  if ! verify_files "kernel6/pkg/$1.tar.gz=$_kf"; then
+    echo "[-] kernel6/pkg/$1.tar.gz does not match the signed manifest."
+    rm -f "$_kf"
+    return 1
+  fi
+  $TAR -xzOf "$_kf" PACKAGE > "$_kf.info" 2>/dev/null
+  KF_BUILD=$(kpkg_field "$_kf.info" build)
+  KF_PLATFORM=$(kpkg_field "$_kf.info" platform)
+  if [ "$(kpkg_field "$_kf.info" name)" != "$1" ] || [ -z "$KF_BUILD" ]; then
+    echo "[-] kernel6/pkg/$1.tar.gz is not the $1 package."
+    rm -f "$_kf" "$_kf.info"
+    return 1
+  fi
+  rm -f "$_kf.info"
+  return 0
+}
+
+# kpkg_unpack TARBALL NAME BUILD SHA: unpacked beside the installed one and renamed over it (a cut
+# leaves the old package or the new one, never half of one); its PACKAGE must name NAME and BUILD
+kpkg_unpack() {
+  kpkg_name_ok "$2" && [ -n "$3" ] || return 1
+  _ku="/cache/kernel6/pkg/$3"
+  mkdir -p "$_ku" 2>/dev/null || return 1
+  rm -rf "${_ku:?}/.${2:?}.new" "${_ku:?}/.${2:?}.old" 2>/dev/null
+  if ! mkdir "$_ku/.$2.new" 2>/dev/null || ! $TAR -xzf "$1" -C "$_ku/.$2.new" 2>/dev/null ||
+     [ "$(kpkg_field "$_ku/.$2.new/PACKAGE" name)" != "$2" ] ||
+     [ "$(kpkg_field "$_ku/.$2.new/PACKAGE" build)" != "$3" ] ||
+     ! { echo "$4" > "$_ku/.$2.new/.sha256"; } 2>/dev/null; then
+    rm -rf "${_ku:?}/.${2:?}.new" 2>/dev/null
+    return 1
+  fi
+  if [ -d "$_ku/$2" ] && ! mv -f "$_ku/$2" "$_ku/.$2.old" 2>/dev/null; then
+    rm -rf "${_ku:?}/.${2:?}.new" 2>/dev/null
+    return 1
+  fi
+  if ! mv -f "$_ku/.$2.new" "$_ku/$2" 2>/dev/null; then
+    [ -d "$_ku/.$2.old" ] && mv -f "$_ku/.$2.old" "$_ku/$2" 2>/dev/null
+    rm -rf "${_ku:?}/.${2:?}.new" 2>/dev/null
+    return 1
+  fi
+  rm -rf "${_ku:?}/.${2:?}.old" 2>/dev/null
+  return 0
+}
+
+# kpkg_refresh_fetch PLATFORM: the packages this Hub uses (kpkg_wanted) of the release in $TMPDIR
+# (its root file system is the one staged, or about to be), fetched into $TMPDIR. KPKG_NEW: the
+# names to unpack (kpkg_refresh_store), for KPKG_NEW_BUILD; KPKG_KB: their room on flash. Left
+# out: a package the release does not have (its root file system has the drivers), one already
+# installed from the same file or for the same kernel build. 1 when a package the next boot
+# cannot do without (kpkg_required) cannot be fetched: nothing was changed.
+kpkg_refresh_fetch() {
+  KPKG_NEW=""
+  KPKG_NEW_BUILD=""
+  KPKG_KB=0
+  for _n in $(kpkg_wanted); do
+    grep -q "\"kernel6/pkg/$_n.tar.gz\"" "$TMPDIR/manifest.json" 2>/dev/null || continue
+    if [ -n "$KPKG_BUILD" ] && [ -f "$KPKG_DIR/$KPKG_BUILD/$_n/PACKAGE" ] &&
+       [ "$(kpkg_manifest_sha "kernel6/pkg/$_n.tar.gz")" = "$(cat "$KPKG_DIR/$KPKG_BUILD/$_n/.sha256" 2>/dev/null)" ]; then
+      continue
+    fi
+    echo "[*] Kernel module package $_n of the new system..."
+    _kok=0
+    if kpkg_fetch "$_n"; then
+      _kok=1
+      if [ "$KF_PLATFORM" != "$1" ] || { [ -n "$KPKG_NEW_BUILD" ] && [ "$KF_BUILD" != "$KPKG_NEW_BUILD" ]; }; then
+        echo "[-] kernel6/pkg/$_n.tar.gz is for another system (build $KF_BUILD, platform $KF_PLATFORM)."
+        _kok=0
+      fi
+    fi
+    if [ $_kok = 0 ]; then
+      rm -f "$TMPDIR/kpkg-$_n.tar.gz"
+      if kpkg_required "$_n"; then
+        echo "[-] The Hub's data are on a USB stick, which the new system reaches only with its $_n package. Nothing was changed: run the update again."
+        return 1
+      fi
+      echo "[!] The new system's $_n package is not installed: install it again after the restart."
+      continue
+    fi
+    # the same kernel build as the running system: installed already
+    if [ "$KF_BUILD" = "$KPKG_BUILD" ] && [ -f "$KPKG_DIR/$KPKG_BUILD/$_n/PACKAGE" ]; then
+      rm -f "$TMPDIR/kpkg-$_n.tar.gz"
+      continue
+    fi
+    KPKG_NEW_BUILD="$KF_BUILD"
+    KPKG_NEW="$KPKG_NEW $_n"
+    KPKG_KB=$((KPKG_KB + $(kpkg_flash_kb "$TMPDIR/kpkg-$_n.tar.gz")))
+  done
+  return 0
+}
+
+# kpkg_refresh_store: unpacks what kpkg_refresh_fetch fetched; 1 when a package the next boot
+# cannot do without could not be stored
+kpkg_refresh_store() {
+  for _n in $KPKG_NEW; do
+    if ! kpkg_unpack "$TMPDIR/kpkg-$_n.tar.gz" "$_n" "$KPKG_NEW_BUILD" "$(kpkg_manifest_sha "kernel6/pkg/$_n.tar.gz")"; then
+      rm -f "$TMPDIR/kpkg-$_n.tar.gz"
+      kpkg_required "$_n" && return 1
+      echo "[!] The new system's $_n package could not be stored (flash full?): install it again after the restart."
+      continue
+    fi
+    rm -f "$TMPDIR/kpkg-$_n.tar.gz"
+    echo "[+] Kernel module package $_n of the new system stored (build $KPKG_NEW_BUILD)."
+  done
+  return 0
+}
+
+# The staged root file system has its packages (apply_kernel6, kpkg-sync): its MD5, which kpkg-sync
+# compares before it fetches anything
+kpkg_mark_synced() {
+  [ -f /cache/kernel6/rootfs.sqfs ] || return 0
+  { file_md5 /cache/kernel6/rootfs.sqfs > /cache/kernel6/rootfs.sqfs.kpkg; } 2>/dev/null
+  return 0
+}
+
+# kpkg_lock WAIT: the apply lock (one update.sh that changes the installation at a time); waits up
+# to WAIT seconds for a running owner (kpkg-sync: the apply that started safe_reboot.sh is ending)
+KPKG_LOCKED=0
+kpkg_lock() {
+  _kl=0
+  while ! mkdir "$APPLY_LOCK" 2>/dev/null; do
+    if ! apply_lock_owner_runs; then
+      rm -rf /tmp/ota_update.lock 2>/dev/null
+      mkdir "$APPLY_LOCK" 2>/dev/null && break
+    fi
+    if [ $_kl -ge "$1" ]; then
+      echo "[-] A software update is running: try again when it has ended."
+      return 1
+    fi
+    sleep 1
+    _kl=$((_kl + 1))
+  done
+  echo "$$" > "$APPLY_LOCK/pid"
+  proc_start $$ > "$APPLY_LOCK/start"
+  KPKG_LOCKED=1
+  return 0
+}
+kpkg_end() {
+  case "$TMPDIR" in /tmp/kpkg.*) rm -rf "$TMPDIR" 2>/dev/null ;; esac
+  [ "$KPKG_LOCKED" = 1 ] && rm -rf /tmp/ota_update.lock 2>/dev/null
+  KPKG_LOCKED=0
+  return "$1"
+}
+
+do_kpkg_install() {
+  _n="$1"
+  if ! kpkg_name_ok "$_n"; then
+    echo "[-] Bad package name: ${_n}"
+    return 1
+  fi
+  if [ -z "$KPKG_BUILD" ]; then
+    echo "[-] This system has no kernel module packages (its root file system has every driver)."
+    return 1
+  fi
+  if ! grep -q "^$_n " "$KPKG_INDEX" 2>/dev/null; then
+    echo "[-] There is no $_n package for this system."
+    return 1
+  fi
+  if [ -f "$KPKG_DIR/$KPKG_BUILD/$_n/PACKAGE" ]; then
+    echo "[+] The $_n package is installed."
+    return 0
+  fi
+  kpkg_lock 0 || return 1
+  TMPDIR="/tmp/kpkg.$$"
+  mkdir -p "$TMPDIR" || { kpkg_end 1; return 1; }
+  fetch_signed_manifest "$TMPDIR" > /dev/null || { kpkg_end 1; return 1; }
+  kpkg_fetch "$_n" || { kpkg_end 1; return 1; }
+  if [ "$KF_BUILD" != "$KPKG_BUILD" ] || [ "$KF_PLATFORM" != "$ROM_PLATFORM" ]; then
+    echo "[-] The $_n package on ${REPO} is for another system (build $KF_BUILD; this Hub runs build $KPKG_BUILD): update the Hub first, then install the package."
+    kpkg_end 1
+    return 1
+  fi
+  _need=$(( $(kpkg_flash_kb "$TMPDIR/kpkg-$_n.tar.gz") + $(flash_reserve_kb) ))
+  mkdir -p "$KPKG_DIR" 2>/dev/null
+  _free=$(flash_free_kb /cache/kernel6)
+  case "$_free" in
+    ''|*[!0-9]*) echo "[!] Free space on flash unknown: not checked." ;;
+    *)
+      if [ "$_free" -lt "$_need" ]; then
+        _big=$(room_hint "")
+        echo "[-] The $_n package needs about ${_need} KB on flash and ${_free} KB are free. Nothing was changed: free at least $((_need - _free)) KB${_big:+ (largest you can remove: $_big)} and try again."
+        kpkg_end 1
+        return 1
+      fi ;;
+  esac
+  if ! kpkg_unpack "$TMPDIR/kpkg-$_n.tar.gz" "$_n" "$KPKG_BUILD" "$(kpkg_manifest_sha "kernel6/pkg/$_n.tar.gz")"; then
+    echo "[-] The $_n package could not be stored in $KPKG_DIR (flash full?). Nothing was changed."
+    kpkg_end 1
+    return 1
+  fi
+  rm -f /cache/kernel6/usb-pkg-missing 2>/dev/null
+  /cache/bin/sync 2>/dev/null || sync 2>/dev/null
+  echo "[+] Installed the $_n package (build $KPKG_BUILD)."
+  [ "$_n" = usb-wifi ] && echo "[*] A USB Wi-Fi adapter is taken at the next restart."
+  kpkg_end 0
+}
+
+do_kpkg_remove() {
+  _n="$1"
+  if ! kpkg_name_ok "$_n"; then
+    echo "[-] Bad package name: ${_n}"
+    return 1
+  fi
+  if [ -z "$KPKG_BUILD" ] || [ ! -d "$KPKG_DIR/$KPKG_BUILD/$_n" ]; then
+    echo "[+] The $_n package is not installed."
+    return 0
+  fi
+  if kpkg_required "$_n"; then
+    echo "[-] The Hub's data are on a USB stick, which it reaches only with the $_n package: move them back to the flash first."
+    return 1
+  fi
+  # a driver of it in use (an adapter, a stick): its file stays open in the kernel until rmmod
+  for _m in $(awk -v n="$_n" '$1 == n { print $2 }' "$KPKG_INDEX" 2>/dev/null); do
+    _mn=$(basename "$_m" .ko | tr - _)
+    if grep -q "^$_mn " /proc/modules 2>/dev/null; then
+      echo "[-] The $_n package is in use ($_mn is loaded): restart the Hub without the device, then remove it."
+      return 1
+    fi
+  done
+  kpkg_lock 0 || return 1
+  rm -rf "/cache/kernel6/pkg/${KPKG_BUILD:?}/${_n:?}" "/cache/kernel6/pkg/${KPKG_BUILD:?}/.${_n:?}.new" \
+         "/cache/kernel6/pkg/${KPKG_BUILD:?}/.${_n:?}.old" 2>/dev/null
+  rmdir "$KPKG_DIR/$KPKG_BUILD" 2>/dev/null
+  echo "[+] Removed the $_n package."
+  kpkg_end 0
+}
+
+do_kpkg_sync() {
+  [ -f /cache/kernel6/rootfs.sqfs ] || return 0
+  _want=$(kpkg_wanted)
+  [ -n "$_want" ] || return 0
+  _md5=$(file_md5 /cache/kernel6/rootfs.sqfs)
+  [ -n "$_md5" ] && [ "$(cat /cache/kernel6/rootfs.sqfs.kpkg 2>/dev/null)" = "$_md5" ] && return 0
+  kpkg_lock 30 || return 1
+  TMPDIR="/tmp/kpkg.$$"
+  mkdir -p "$TMPDIR" || { kpkg_end 1; return 1; }
+  # shellcheck disable=SC2086
+  echo "[*] Kernel module packages for the system staged for the next boot:" $_want
+  fetch_signed_manifest "$TMPDIR" > /dev/null || { kpkg_end 1; return 1; }
+  if ! verify_files "kernel6/harmony-hub-rootfs.sqfs=/cache/kernel6/rootfs.sqfs"; then
+    echo "[-] The staged root file system is not the one of the release on ${REPO}: its packages are not known."
+    kpkg_end 1
+    return 1
+  fi
+  _pf=$(sed -n 's/.*"platform"[: ]*"\([^"]*\)".*/\1/p' "$TMPDIR/manifest.json" | awk 'NR == 1')
+  kpkg_refresh_fetch "${_pf:-v4}" || { kpkg_end 1; return 1; }
+  kpkg_refresh_store || { kpkg_end 1; return 1; }
+  kpkg_mark_synced
+  /cache/bin/sync 2>/dev/null || sync 2>/dev/null
+  kpkg_end 0
+}
+
+do_kpkg_status() {
+  echo "build=${KPKG_BUILD}"
+  [ -n "$KPKG_BUILD" ] || return 0
+  for _n in $(cut -d' ' -f1 "$KPKG_INDEX" 2>/dev/null | sort -u); do
+    if [ -f "$KPKG_DIR/$KPKG_BUILD/$_n/PACKAGE" ]; then echo "$_n installed"; else echo "$_n available"; fi
+  done
+}
+
 pick_official_branch
 case "$CMD" in check|apply) follow_time64 ;; esac
 
@@ -2354,6 +2722,18 @@ case "$CMD" in
     ;;
   dev-list)
     do_dev_list
+    ;;
+  kpkg-install)
+    do_kpkg_install "$KPKG_ARG"
+    ;;
+  kpkg-remove)
+    do_kpkg_remove "$KPKG_ARG"
+    ;;
+  kpkg-sync)
+    do_kpkg_sync
+    ;;
+  kpkg-status)
+    do_kpkg_status
     ;;
   status)
     if [ -f /data/harmony/update_state.conf ]; then

@@ -8,7 +8,8 @@ otherwise keep restarting the daemon) is started and its pid recorded in
 /tmp/harmony_supervisors.pid, as init.sh does. When reboot -f runs, the loop must be
 gone and the stop flag set; otherwise the loop starts hub_rf again inside the reboot
 window. With /tmp/harmony_kernel_incomplete (a failed kernel write) it refuses and stops nothing,
-unless --force.
+unless --force. With a root file system staged for the restart it runs update.sh kpkg-sync first
+(the kernel module packages of that system, docs/KERNEL_PACKAGES.md), before anything stops.
 """
 
 from __future__ import annotations
@@ -126,6 +127,31 @@ class SafeReboot(unittest.TestCase):
         self.assertTrue(alive(pid), "the services were stopped although nothing restarts")
         self.run_script("--force")
         self.assertTrue(self.at_reboot.exists(), "--force must restart")
+
+
+    def fake_update(self) -> pathlib.Path:
+        log = pathlib.Path(self.tmp.name) / "update_calls"
+        u = self.root / "data/harmony/update.sh"
+        u.parent.mkdir(parents=True)
+        # the stop flag must not be there yet: the sync runs while the services still run
+        u.write_text(f"#!/bin/sh\n# kpkg-sync\nstop=no; [ -e '{self.root}/tmp/harmony_stop' ] && stop=yes\n"
+                     f"echo \"$* stop=$stop\" >> '{log}'\nexit 1\n")
+        u.chmod(0o755)
+        return log
+
+    def test_packages_of_a_staged_system_first(self):
+        log = self.fake_update()
+        (self.root / "cache/kernel6").mkdir(parents=True)
+        (self.root / "cache/kernel6/rootfs.sqfs").write_text("R")
+        self.run_script()
+        self.assertEqual(log.read_text().split("\n")[:1], ["kpkg-sync stop=no"])
+        self.assertTrue(self.at_reboot.exists(), "a failed sync must not stop the restart")
+
+    def test_no_sync_without_a_staged_system(self):
+        log = self.fake_update()
+        self.run_script()
+        self.assertFalse(log.exists())
+        self.assertTrue(self.at_reboot.exists())
 
 
 if __name__ == "__main__":

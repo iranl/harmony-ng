@@ -10,6 +10,15 @@ if [ -e /tmp/harmony_kernel_incomplete ] && [ "$1" != "--force" ]; then
   exit 0
 fi
 
+# Kernel module packages for the system an update staged for this restart (docs/KERNEL_PACKAGES.md):
+# the root file system it brings may leave out drivers this Hub uses (USB storage, which the next
+# boot needs when the data are on a stick), and an update by an update.sh that did not know
+# packages did not fetch them. update.sh kpkg-sync returns at once when nothing is staged, nothing
+# is used, or the update fetched them (apply_kernel6). Before anything stops: it downloads.
+if [ -f /cache/kernel6/rootfs.sqfs ] && [ -x /data/harmony/update.sh ] && grep -q 'kpkg-sync' /data/harmony/update.sh 2>/dev/null; then
+  /data/harmony/update.sh kpkg-sync > /tmp/kpkg_sync.log 2>&1 < /dev/null || true
+fi
+
 # 0. Stop the init.sh supervisor loops first: they restart a killed daemon after 5 s, which would
 #    put hub_rf back on /dev/rfspi inside the reboot window below (same steps as "init.sh stop")
 touch /tmp/harmony_stop 2>/dev/null || true

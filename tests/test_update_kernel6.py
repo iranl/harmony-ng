@@ -12,6 +12,11 @@ DoApplyKernel6: the whole "update.sh apply" in the sandbox of tests/test_update_
 6.18 Hub, after a kernel write that failed twice: the update fails (state failed, version not
 recorded, the services restart, the mark is set); the same version again, once the restarted
 daemon recorded it, runs and writes the kernel; an older release is still refused.
+
+ApplyKernel6Packages: the kernel module packages this Hub uses (docs/KERNEL_PACKAGES.md), of the
+new system's kernel build, fetched with the images and stored beside the running system's before
+the kernel is written; a usb-storage package that a Hub with its data on a stick needs and that
+cannot be fetched or stored stops the update before the kernel is written.
 """
 
 from __future__ import annotations
@@ -86,16 +91,23 @@ class ApplyKernel6(unittest.TestCase):
         func = "".join(function_text(n) for n in ("flash_reserve_kb", "flash_free_kb", "flash_bytes", "icons_dest", "drop_icons",
                                                   "kernel6_fetch", "kernel6_incomplete", "kernel6_not_written",
                                                   "kernel_retry_early", "kernel6_flash", "stage_commit",
-                                                  "apply_kernel6"))
-        func = re.sub(r"(?<![\w/.-])/(proc|cache|tmp|data)/", lambda m: f"{r}{m.group(0)}", func)
+                                                  "apply_kernel6", "stage_drop", "file_md5", "kpkg_name_ok",
+                                                  "kpkg_field", "kpkg_manifest_sha", "kpkg_flash_kb", "kpkg_wanted",
+                                                  "kpkg_required", "kpkg_fetch", "kpkg_unpack", "kpkg_refresh_fetch",
+                                                  "kpkg_refresh_store", "kpkg_mark_synced"))
+        func = re.sub(r"(?<![\w/.-])/(proc|cache|tmp|data|usr/lib/kernel6)/", lambda m: f"{r}{m.group(0)}", func)
         harness = f"""
 TMPDIR='{r}/tmpdir'
 STAGE_DIR='{r}/cache/kernel6/stage'
+TAR=tar
+KPKG_DIR='{r}/cache/kernel6/pkg'
+KPKG_INDEX='{r}/usr/lib/kernel6/kpkg.index'
+KPKG_BUILD=$(tr -d '\r\n ' 2>/dev/null < '{r}/usr/lib/kernel6/kpkg.build')
 NEW_VER=9.9.9
 REPO=http://pkg.invalid
 TIMESTAMP=1
 HUB_UTIL='{r}/stub/hub_util'
-download_retry() {{ cp "{r}/serve/$(basename "${{1%%\\?*}}")" "$2"; }}
+download_retry() {{ cp "{r}/serve/$(basename "${{1%%\\?*}}")" "$2" 2>/dev/null; }}
 verify_files() {{ [ "${{BAD_SIG:-}}" != 1 ]; }}
 {func}
 kernel6_fetch
@@ -268,6 +280,110 @@ echo "rc=$?"
         err = [l for l in out.splitlines() if l.startswith("[-]")]
         self.assertEqual(len(err), 1)
         self.assertIn("can be restarted", err[0])
+
+
+class ApplyKernel6Packages(ApplyKernel6):
+    """the ApplyKernel6 harness, with packages in the release and a Hub that uses them"""
+    BUILD = "0123456789abcdef"
+    NEW_BUILD = "fedcba9876543210"
+
+    def setUp(self):
+        super().setUp()
+        import hashlib
+        import io
+        import json
+        import tarfile
+        r = self.root
+        (r / "usr/lib/kernel6").mkdir(parents=True)
+        (r / "usr/lib/kernel6/kpkg.build").write_text(self.BUILD + "\n")
+        files = {"kernel6/harmony-hub-flash.uImage": {}, "kernel6/harmony-hub-rootfs.sqfs": {}}
+        for name in ("usb-storage", "usb-wifi"):
+            buf = io.BytesIO()
+            with tarfile.open(fileobj=buf, mode="w:gz") as tar:
+                for path, data in ((("PACKAGE", f"name={name}\nbuild={self.NEW_BUILD}\nplatform=v4\n".encode()),
+                                    (f"modules/kernel/{name}.ko", b"m" * 30000))):
+                    info = tarfile.TarInfo(path)
+                    info.size = len(data)
+                    tar.addfile(info, io.BytesIO(data))
+            (r / "serve" / f"{name}.tar.gz").write_bytes(buf.getvalue())
+            files[f"kernel6/pkg/{name}.tar.gz"] = {"sha256": hashlib.sha256(buf.getvalue()).hexdigest()}
+        (r / "tmpdir/manifest.json").write_text(json.dumps({"files": files}, indent=2))
+
+    def uses(self, *names):
+        for name in names:
+            if name == "usb-storage":
+                (self.root / "cache/kernel6/usb-storage").write_text("1234-abcd\n")
+            else:
+                d = self.root / "cache/kernel6/pkg" / self.BUILD / name
+                d.mkdir(parents=True)
+                (d / "PACKAGE").write_text(f"name={name}\nbuild={self.BUILD}\n")
+
+    def new_pkg(self, name):
+        return self.root / "cache/kernel6/pkg" / self.NEW_BUILD / name
+
+    def test_packages_stored_before_the_kernel(self):
+        self.uses("usb-storage", "usb-wifi")
+        out = self.run_it()
+        self.assertIn("rc=0", out)
+        for name in ("usb-storage", "usb-wifi"):
+            self.assertIn(f"build={self.NEW_BUILD}", (self.new_pkg(name) / "PACKAGE").read_text(), out)
+        self.assertTrue((self.root / "cache/kernel6/pkg" / self.BUILD / "usb-wifi").exists(),
+                        "the running system's package stays until the new root file system runs (rc.sh)")
+        self.assertTrue((self.root / "cache/kernel6/rootfs.sqfs.kpkg").exists(), "kpkg-sync has nothing left to do")
+        self.assertEqual(len(self.calls()), 1)
+
+    def test_unused_packages_are_not_fetched(self):
+        out = self.run_it()
+        self.assertIn("rc=0", out)
+        self.assertFalse((self.root / "cache/kernel6/pkg").exists())
+
+    def test_packages_count_in_the_room_check(self):
+        # the 2 KB image needs 322 KB with the flash reserve (fits in 330), the two packages
+        # (32 KB of node headers each, their data compress to nearly nothing) do not
+        self.uses("usb-storage", "usb-wifi")
+        out = self.run_it(CACHE_FREE="330")
+        self.assertIn("fetch=1", out)
+        self.assertIn("kernel module packages", out)
+        self.assertEqual(self.calls(), [])
+        self.assertFalse(self.new_pkg("usb-storage").exists())
+
+    def test_required_package_missing_stops_before_anything(self):
+        self.uses("usb-storage")
+        (self.root / "serve/usb-storage.tar.gz").unlink()
+        out = self.run_it()
+        self.assertIn("fetch=1", out)
+        self.assertIn("USB stick", out)
+        self.assertFalse(self.staged().exists())
+        self.assertEqual(self.calls(), [])
+
+    def test_optional_package_missing_does_not_stop_the_update(self):
+        self.uses("usb-wifi")
+        (self.root / "serve/usb-wifi.tar.gz").unlink()
+        out = self.run_it()
+        self.assertIn("rc=0", out)
+        self.assertIn("install it again after the restart", out)
+        self.assertFalse(self.new_pkg("usb-wifi").exists())
+
+    def test_required_package_not_stored_writes_no_kernel(self):
+        self.uses("usb-storage")
+        # the package directory cannot be made (a file in its place)
+        (self.root / "cache/kernel6/pkg").write_text("")
+        out = self.run_it()
+        self.assertIn("rc=3", out)
+        self.assertEqual(self.calls(), [])
+        self.assertFalse(self.staged().exists(), "never a root whose stick the next boot cannot reach")
+        self.assertIn("can be restarted", out)
+
+    def test_same_kernel_build_fetches_nothing_new(self):
+        # the release's packages are the installed ones (the same file)
+        self.uses("usb-wifi")
+        import hashlib
+        sha = hashlib.sha256((self.root / "serve/usb-wifi.tar.gz").read_bytes()).hexdigest()
+        (self.root / "cache/kernel6/pkg" / self.BUILD / "usb-wifi/.sha256").write_text(sha + "\n")
+        (self.root / "serve/usb-wifi.tar.gz").unlink()
+        out = self.run_it()
+        self.assertIn("rc=0", out)
+        self.assertNotIn("usb-wifi", out)
 
 
 # the package's hub_util: ota-verify as in test_update_apply.py; flash-image fails while
