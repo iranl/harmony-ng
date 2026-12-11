@@ -215,16 +215,19 @@ void mqtt_disconnect(void) {
 
 void mqtt_client_id_for_hub(const char *hub_id, char *out, size_t cap) {
     if (!out || cap == 0) return;
-    char tail[7];
+    /* MQTT 3.1.1 brokers must accept ids of 23 characters: 12 for "harmony_hub_", 11 left */
+    enum { TAIL = 11 };
+    char tail[TAIL];
     int n = 0;
     if (hub_id && strcmp(hub_id, "unknown") != 0) {
-        /* walk back from the end: the last 6 letters or digits, separators skipped */
-        for (size_t i = strlen(hub_id); i > 0 && n < 6; i--) {
+        /* walk back from the end: the last 11 letters or digits, separators skipped (of a unit
+         * id, its serial counter and the end of its time: minutes and seconds) */
+        for (size_t i = strlen(hub_id); i > 0 && n < TAIL; i--) {
             unsigned char c = (unsigned char)hub_id[i - 1];
-            if (isalnum(c)) tail[5 - n++] = (char)tolower(c);
+            if (isalnum(c)) tail[TAIL - 1 - n++] = (char)tolower(c);
         }
     }
-    if (n) snprintf(out, cap, "harmony_hub_%.*s", n, tail + 6 - n);
+    if (n) snprintf(out, cap, "harmony_hub_%.*s", n, tail + TAIL - n);
     else snprintf(out, cap, "harmony_hub");
 }
 

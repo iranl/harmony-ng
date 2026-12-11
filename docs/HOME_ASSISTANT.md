@@ -108,6 +108,9 @@ admin rights, so whoever may publish to the broker controls the Hub. Protect the
    older firmware without an id uses `harmony-local-mqtt`): give every Hub its own client id, or the
    broker keeps dropping one Hub's connection for the other's and the two overwrite each other's
    entities. Expect new entities after a change of the client id. Save.
+   A Hub set up through the web UI before this version has `harmony_hub` stored and keeps it; with
+   two such Hubs, type another id on one (its entities are created again). The same goes for a
+   backup of one Hub restored on another: it brings the first Hub's client id.
 2. Home Assistant: nothing. The device appears under the MQTT integration within seconds; it is
    republished whenever Home Assistant restarts (birth message), when the Hub reconnects, when you
    rename an activity or the Hub, and when you press `Sync`. Unticking the box removes the entities.

@@ -77,9 +77,12 @@ int main(void) {
     /* client id of one Hub (two Hubs with one id take the broker connection from each other) */
     char cid[64];
     mqtt_client_id_for_hub("0123456789AB", cid, sizeof(cid));
-    check("client id: last 6 characters of hub_id, lower case", strcmp(cid, "harmony_hub_6789ab") == 0);
+    check("client id: last 11 characters of hub_id, lower case", strcmp(cid, "harmony_hub_123456789ab") == 0);
+    check("client id: at most 23 characters (MQTT 3.1.1)", strlen(cid) == 23);
     mqtt_client_id_for_hub("aa:bb:cc:dd:ee:ff", cid, sizeof(cid));
-    check("client id: separators skipped", strcmp(cid, "harmony_hub_ddeeff") == 0);
+    check("client id: separators skipped", strcmp(cid, "harmony_hub_abbccddeeff") == 0);
+    mqtt_client_id_for_hub("20140101120000-000001", cid, sizeof(cid));
+    check("client id: unit id, its counter and the end of its time", strcmp(cid, "harmony_hub_20000000001") == 0);
     mqtt_client_id_for_hub("x1", cid, sizeof(cid));
     check("client id: a short hub_id whole", strcmp(cid, "harmony_hub_x1") == 0);
     mqtt_client_id_for_hub("unknown", cid, sizeof(cid));

@@ -39,6 +39,24 @@ MOCK_BASE = "/tmp/harmony_mock"
 
 from ir_rx_signal import ir_rx_bitstream  # noqa: E402  (the receiver's data, shared with test_ws_events)
 
+# Unit id of the co-simulation Hub and the MQTT client id derived from it (mqtt_client_id_for_hub:
+# "harmony_hub_" and the last 11 letters or digits)
+COSIM_UNIT_ID = "20151231235959-123456"
+COSIM_CLIENT_ID = "harmony_hub_" + "".join(c for c in COSIM_UNIT_ID if c.isalnum())[-11:].lower()
+
+
+def mfg_image(unit_id):
+    """A mfg partition image with the unit id record where hub_info reads it (0x9000)"""
+    import struct
+
+    def rec(v):
+        b = v.encode("ascii")
+        return struct.pack("!I", len(b)) + b
+    recs = b"harmony!" + rec("unitid") + rec(unit_id) + rec("arch") + rec("0x11")
+    img = bytearray(b"\xff" * 0x10000)
+    img[0x9000:0x9000 + len(recs)] = recs
+    return bytes(img)
+
 
 def learned_durations(raw):
     """The P/S durations (us) of a learned raw string F<carrier hex>P<hex>S<hex>..."""
@@ -143,8 +161,14 @@ class CoSimulationRunner:
         if os.path.exists(libmock):
             env["LD_PRELOAD"] = libmock
 
+        # a unit id in a mfg partition image: the MQTT client id of this Hub is derived from it
+        self.mfg_path = os.path.join(MOCK_BASE, "mfg_cosim.bin")
+        os.makedirs(MOCK_BASE, exist_ok=True)
+        with open(self.mfg_path, "wb") as f:
+            f.write(mfg_image(COSIM_UNIT_ID))
+
         self.hub_proc = subprocess.Popen(
-            [hub_bin, "--dry-run", "--port", str(TEST_PORT)],
+            [hub_bin, "--dry-run", "--port", str(TEST_PORT), "--mfg-file", self.mfg_path],
             env=env, stdout=open(self.hub_log_path, "w"), stderr=subprocess.STDOUT
         )
 
@@ -352,10 +376,23 @@ class CoSimulationRunner:
         # the broker connection from each other), the status shows it; a stored id is kept
         st_s, mst = self.http_get("/api/mqtt-status")
         def_cid = mst.get("defaultClientId", "") if isinstance(mst, dict) else ""
-        self.record("MQTT status offers a client id of this Hub's own",
-                    st_s == 200 and def_cid.startswith("harmony_hub") and def_cid != "harmony-local-mqtt", f"HTTP {st_s} {def_cid!r}")
+        self.record("MQTT status offers the client id derived from this Hub's unit id",
+                    st_s == 200 and def_cid == COSIM_CLIENT_ID, f"HTTP {st_s} {def_cid!r}, expected {COSIM_CLIENT_ID!r}")
         self.record("MQTT first save without a client id stores the Hub's own",
-                    saved.get("clientId") == def_cid and def_cid != "", f"stored {saved.get('clientId')!r}")
+                    saved.get("clientId") == COSIM_CLIENT_ID, f"stored {saved.get('clientId')!r}")
+        # an older cached form fills in the id all Hubs once shared: a first save stores the Hub's own
+        os.remove(mqtt_path)
+        st, _ = self.http_post("/api/mqtt-save", {"enabled": False, "host": "127.0.0.1", "username": "u",
+                                                  "password": "typed-secret", "clientId": "harmony_hub"})
+        with open(mqtt_path) as f:
+            saved = json.load(f)
+        self.record("MQTT first save sending the once shared harmony_hub stores the Hub's own",
+                    st == 200 and saved.get("clientId") == COSIM_CLIENT_ID, f"HTTP {st} {saved.get('clientId')!r}")
+        st, _ = self.http_post("/api/mqtt-save", {"enabled": False, "clientId": "harmony_hub"})
+        with open(mqtt_path) as f:
+            saved = json.load(f)
+        self.record("MQTT later save of harmony_hub, typed on purpose, is stored",
+                    st == 200 and saved.get("clientId") == "harmony_hub", f"HTTP {st} {saved.get('clientId')!r}")
         with open(mqtt_path) as f:
             legacy = json.load(f)
         legacy.pop("clientId", None)

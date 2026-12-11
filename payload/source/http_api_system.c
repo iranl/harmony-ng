@@ -514,6 +514,10 @@ int http_api_system_handle(int client_fd, const char *method, const char *clean_
             }
 
             cJSON *p_cid = cJSON_GetObjectItemCaseSensitive(params, "clientId");
+            /* an older cached form fills in the id all Hubs once shared: on a first save that one
+             * counts as none, so the Hub gets its own below */
+            if (!had_cfg && p_cid && cJSON_IsString(p_cid) && strcmp(p_cid->valuestring, HUB_MQTT_SHARED_CLIENT_ID) == 0)
+                p_cid = NULL;
             if (p_cid && cJSON_IsString(p_cid) && p_cid->valuestring[0]) {
                 cJSON_DeleteItemFromObject(cfg, "clientId");
                 cJSON_AddStringToObject(cfg, "clientId", p_cid->valuestring);

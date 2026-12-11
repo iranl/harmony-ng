@@ -86,6 +86,15 @@ static int g_cleared_old = 0;
 static long long g_mqtt_connected_at_ms;
 static int g_mqtt_short_sessions;
 
+/* The short-session threshold; a test build takes another from HARMONY_TEST_MQTT_SHORT_SESSION_MS */
+static long long short_session_ms(void) {
+#ifdef TEST_HARNESS
+    const char *v = getenv("HARMONY_TEST_MQTT_SHORT_SESSION_MS");
+    if (v && atoll(v) > 0) return atoll(v);
+#endif
+    return MQTT_SHORT_SESSION_MS;
+}
+
 /* ------------------------------------------------------------------------------------------ */
 
 void daemon_get_mqtt_info(char *host, size_t hlen, int *port, char *base, size_t blen, int *connected) {
@@ -1333,19 +1342,22 @@ void hub_mqtt_tick(void) {
         if (g_last_mqtt_connected) {
             g_last_mqtt_connected = 0;
             long long lasted_ms = mqtt_mono_ms() - g_mqtt_connected_at_ms;
-            if (lasted_ms >= MQTT_SHORT_SESSION_MS) {
+            long long short_ms = short_session_ms();
+            if (lasted_ms >= short_ms) {
                 g_mqtt_short_sessions = 0;
                 g_mqtt_retry_interval = 5;
             } else {
                 g_mqtt_short_sessions++;
             }
-            HUB_LOG_ERROR("MQTT connection lost after %llds, reconnecting in up to %ds",
-                          lasted_ms / 1000, g_mqtt_retry_interval);
-            if (g_mqtt_short_sessions == MQTT_SHORT_SESSION_WARN)
-                HUB_LOG_WARN("MQTT: the broker closed the connection %d times in a row within %ds of connecting. "
+            HUB_LOG_ERROR("MQTT connection lost after %llds (%d short in a row), reconnecting in up to %ds",
+                          lasted_ms / 1000, g_mqtt_short_sessions, g_mqtt_retry_interval);
+            /* every third short loss of a streak, not only the first: a Hub that keeps losing
+             * the connection never ends its streak, and the log cap drops an early warning */
+            if (g_mqtt_short_sessions > 0 && g_mqtt_short_sessions % MQTT_SHORT_SESSION_WARN == 0)
+                HUB_LOG_WARN("MQTT: the broker closed the connection %d times in a row within %llds of connecting. "
                              "Is another client (another Hub?) using client id \"%s\"? Give every Hub its own "
                              "client id in the MQTT settings.",
-                             MQTT_SHORT_SESSION_WARN, MQTT_SHORT_SESSION_MS / 1000, g_mqtt_cid);
+                             g_mqtt_short_sessions, short_ms / 1000, g_mqtt_cid);
             emit_mqtt_status();
         }
         time_t now = time(NULL);

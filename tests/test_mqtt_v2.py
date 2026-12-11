@@ -24,6 +24,8 @@ from mock_mqtt import MockBroker, MockClient  # noqa: E402
 PORT = 8989
 BASE = "harmony/hub"
 UNIT_ID = "20140101120000-000001"
+# "harmony_hub_" and the last 11 letters or digits of the unit id (mqtt_client_id_for_hub)
+DEFAULT_CLIENT_ID = "harmony_hub_" + "".join(c for c in UNIT_ID if c.isalnum())[-11:].lower()
 BT_STATUS_FILE = "/tmp/hub_btstack_status.json"
 failed = 0
 
@@ -89,6 +91,11 @@ def main():
                 time.sleep(0.1)
             r = broker.retained
             check(r.get(BASE + "/status") == b"online", "status online retained", str(r.get(BASE + "/status")))
+            st, mst_http = hub.http_get("/api/mqtt-status")
+            def_cid = (mst_http or {}).get("defaultClientId") if isinstance(mst_http, dict) else None
+            check(st == 200 and def_cid == DEFAULT_CLIENT_ID,
+                  "mqtt-status offers the client id derived from this Hub's unit id (%s)" % DEFAULT_CLIENT_ID,
+                  "HTTP %s %r" % (st, def_cid))
             ws = WsClient("127.0.0.1", PORT)
             snap = ws.recv_json(timeout=5)
             mst = (snap or {}).get("mqtt_status") or {}
@@ -520,6 +527,78 @@ def main():
         finally:
             rival_stop.set()
             broker3.close()
+            if not os.environ.get("KEEP_LOG"):
+                try:
+                    os.remove(log_path)
+                except OSError:
+                    pass
+
+        # The streak and the backoff start again after a connection that lasted (here, with the
+        # threshold of the test build at 2 s: a real Hub uses 30 s) and after a settings save.
+        # Without the interval reset a Hub whose backoff once grew waits up to 60 s after every
+        # later loss. The loss message gives the streak and the interval.
+        print("[-] 5.5 the backoff and the streak reset after a lasting connection and a save")
+        broker4 = MockBroker(takeover=True)
+        log_path = os.path.join(tempfile.gettempdir(), "mqtt_reset_hub.log")
+
+        def log_text():
+            with open(log_path, "rb") as f:
+                return f.read().decode("utf-8", "replace")
+
+        def wait_log(needle, count, timeout):
+            deadline = time.time() + timeout
+            while time.time() < deadline:
+                if log_text().count(needle) >= count:
+                    return True
+                time.sleep(0.05)
+            return False
+
+        def kick():
+            # another client with the Hub's client id: the broker closes the Hub's connection
+            MockClient("127.0.0.1", broker4.port, "harmony-test").close()
+
+        def last_loss():
+            lines = [ln for ln in log_text().splitlines() if "MQTT connection lost after" in ln]
+            return lines[-1] if lines else ""
+
+        try:
+            cfg4 = dict(mqtt_cfg, port=broker4.port, haDiscovery=False)
+            with HubHarness(port=PORT, args=["--mfg-file", mfg_path],
+                            env={"HARMONY_MQTT_LIVE": "1", "HARMONY_TEST_MQTT_SHORT_SESSION_MS": "2000"},
+                            extra_data_files={"mqtt.json": cfg4}, log_path=log_path) as hub4:
+                up = "Connected to MQTT broker"
+                lost = "MQTT connection lost after"
+                check(wait_log(up, 1, 10), "reset: the Hub connects")
+                # two short connections: the first loss reconnects at once (the first connect
+                # did not go through the backoff), the second waits 10 s
+                kick()
+                wait_log(lost, 1, 5)
+                check(wait_log(up, 2, 8), "reset: the Hub reconnects after a short connection")
+                kick()
+                wait_log(lost, 2, 5)
+                check("(2 short in a row)" in last_loss() and "up to 10s" in last_loss(),
+                      "reset: a second short connection grows the streak and the backoff", last_loss())
+                # a save while the Hub waits: the streak starts again, the Hub connects at once
+                hub4.http_post("/api/mqtt-save", {"baseTopic": BASE, "haDiscovery": False})
+                check(wait_log(up, 3, 5), "reset: a save reconnects at once")
+                kick()
+                wait_log(lost, 3, 5)
+                check("(1 short in a row)" in last_loss(), "reset: a save starts the streak again (1 short, not 3)", last_loss())
+                # the next connection is held past the threshold
+                check(wait_log(up, 4, 10), "reset: the Hub reconnects after the backoff")
+                time.sleep(3)
+                kick()
+                t_kick = time.time()
+                wait_log(lost, 4, 5)
+                loss = last_loss()
+                check("(0 short in a row)" in loss and "up to 5s" in loss,
+                      "reset: a lasting connection resets the streak and the interval to 5 s", loss)
+                back = wait_log(up, 5, 10)
+                check(back and time.time() - t_kick < 4.5,
+                      "reset: after a lasting connection the Hub reconnects within 5 s of its last attempt",
+                      "%.1f s after the loss" % (time.time() - t_kick))
+        finally:
+            broker4.close()
             if not os.environ.get("KEEP_LOG"):
                 try:
                     os.remove(log_path)
