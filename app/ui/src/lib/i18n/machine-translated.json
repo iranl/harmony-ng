@@ -24,7 +24,20 @@
     "counts.activities",
     "errors.generic",
     "errors.hub_unreachable",
-    "errors.hub_sign_in"
+    "errors.hub_sign_in",
+    "kpkg.title",
+    "kpkg.usb_storage",
+    "kpkg.usb_wifi",
+    "kpkg.installing",
+    "kpkg.installed",
+    "kpkg.restart",
+    "kpkg.needed_adapter",
+    "kpkg.needed_usb_data",
+    "kpkg.missing",
+    "kpkg.failed",
+    "kpkg.update_required",
+    "kpkg.install",
+    "kpkg.update"
   ],
   "es": [
     "terms.activity",
@@ -50,7 +63,20 @@
     "counts.activities",
     "errors.generic",
     "errors.hub_unreachable",
-    "errors.hub_sign_in"
+    "errors.hub_sign_in",
+    "kpkg.title",
+    "kpkg.usb_storage",
+    "kpkg.usb_wifi",
+    "kpkg.installing",
+    "kpkg.installed",
+    "kpkg.restart",
+    "kpkg.needed_adapter",
+    "kpkg.needed_usb_data",
+    "kpkg.missing",
+    "kpkg.failed",
+    "kpkg.update_required",
+    "kpkg.install",
+    "kpkg.update"
   ],
   "fr": [
     "terms.activity",
@@ -76,7 +102,20 @@
     "counts.activities",
     "errors.generic",
     "errors.hub_unreachable",
-    "errors.hub_sign_in"
+    "errors.hub_sign_in",
+    "kpkg.title",
+    "kpkg.usb_storage",
+    "kpkg.usb_wifi",
+    "kpkg.installing",
+    "kpkg.installed",
+    "kpkg.restart",
+    "kpkg.needed_adapter",
+    "kpkg.needed_usb_data",
+    "kpkg.missing",
+    "kpkg.failed",
+    "kpkg.update_required",
+    "kpkg.install",
+    "kpkg.update"
   ],
   "it": [
     "terms.activity",
@@ -102,7 +141,20 @@
     "counts.activities",
     "errors.generic",
     "errors.hub_unreachable",
-    "errors.hub_sign_in"
+    "errors.hub_sign_in",
+    "kpkg.title",
+    "kpkg.usb_storage",
+    "kpkg.usb_wifi",
+    "kpkg.installing",
+    "kpkg.installed",
+    "kpkg.restart",
+    "kpkg.needed_adapter",
+    "kpkg.needed_usb_data",
+    "kpkg.missing",
+    "kpkg.failed",
+    "kpkg.update_required",
+    "kpkg.install",
+    "kpkg.update"
   ],
   "nl": [
     "terms.activity",
@@ -128,6 +180,19 @@
     "counts.activities",
     "errors.generic",
     "errors.hub_unreachable",
-    "errors.hub_sign_in"
+    "errors.hub_sign_in",
+    "kpkg.title",
+    "kpkg.usb_storage",
+    "kpkg.usb_wifi",
+    "kpkg.installing",
+    "kpkg.installed",
+    "kpkg.restart",
+    "kpkg.needed_adapter",
+    "kpkg.needed_usb_data",
+    "kpkg.missing",
+    "kpkg.failed",
+    "kpkg.update_required",
+    "kpkg.install",
+    "kpkg.update"
   ]
 }

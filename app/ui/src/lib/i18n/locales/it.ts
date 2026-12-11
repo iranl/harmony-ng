@@ -51,6 +51,22 @@ const it: Catalog = {
       other: '{count} attività',
     },
   },
+  kpkg: {
+    title: 'Driver',
+    usb_storage: 'Archiviazione USB',
+    usb_wifi: 'Adattatore Wi-Fi USB',
+    installing: 'Installazione dalla sorgente degli aggiornamenti…',
+    installed: 'Installato',
+    restart: "Installato: riavvia l'Hub per usare l'adattatore",
+    needed_adapter: 'Adattatore {driver} trovato: installa i suoi driver per usarlo',
+    needed_usb_data: 'I dati sono su una chiavetta USB: installa i suoi driver',
+    missing: "Non installato: l'Hub lo scarica quando serve",
+    failed: 'Ultimo tentativo non riuscito: {message}',
+    update_required:
+      "Arriva con il sistema più recente della sorgente degli aggiornamenti: aggiorna l'Hub",
+    install: 'Installa',
+    update: "Aggiorna l'Hub",
+  },
   errors: {
     generic: 'Qualcosa è andato storto: {error}',
     hub_unreachable: 'Hub irraggiungibile',

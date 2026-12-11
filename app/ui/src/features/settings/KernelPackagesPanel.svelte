@@ -1,0 +1,128 @@
+<script lang="ts">
+  import { onDestroy, onMount } from 'svelte';
+  import Button from '../../lib/components/Button.svelte';
+  import ListGroup from '../../lib/components/ListGroup.svelte';
+  import ListRow from '../../lib/components/ListRow.svelte';
+  import SectionLabel from '../../lib/components/SectionLabel.svelte';
+  import { t, type MessageKey } from '../../lib/i18n/index.svelte';
+  import { appHubHttp } from '../../lib/services/app-hub';
+  import type { HubHttpClient } from '../../lib/services/http';
+  import {
+    getKernelPackages,
+    kernelPackageAction,
+    kernelPackageState,
+    startHubUpdate,
+  } from '../../lib/services/kernelPackages';
+  import type { KernelPackage, KernelPackagesStatus } from '../../lib/services/types';
+
+  // The driver packages of docs/KERNEL_PACKAGES.md on the Settings pages that use them: their
+  // state, and the one action that resolves a stuck one. Nothing for a Hub without packages.
+  interface Props {
+    /** The packages this page shows, in this order. */
+    names: string[];
+    http?: HubHttpClient;
+    /** Polling interval while an install runs. */
+    pollMs?: number;
+  }
+
+  let { names, http = appHubHttp, pollMs = 3000 }: Props = $props();
+
+  let status = $state<KernelPackagesStatus | null>(null);
+  let acting = $state(false);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let destroyed = false;
+
+  const shown = $derived(
+    status && status.build
+      ? names
+          .map((n) => status!.packages.find((p) => p.name === n))
+          .filter((p): p is KernelPackage => Boolean(p))
+      : [],
+  );
+
+  async function load(): Promise<void> {
+    clearTimeout(timer);
+    try {
+      status = await getKernelPackages(http);
+    } catch {
+      status = null; // an older Hub: no packages
+      return;
+    }
+    if (status.busy && !destroyed) timer = setTimeout(() => void load(), pollMs);
+  }
+
+  async function act(run: () => Promise<unknown>): Promise<void> {
+    acting = true;
+    try {
+      await run();
+    } catch {
+      // the next state shows what happened
+    }
+    acting = false;
+    await load();
+  }
+
+  const titleKey = (name: string): MessageKey =>
+    name === 'usb-storage' ? 'kpkg.usb_storage' : 'kpkg.usb_wifi';
+
+  function subtitle(pkg: KernelPackage): string {
+    const st = status!;
+    switch (kernelPackageState(st, pkg)) {
+      case 'installing':
+        return t('kpkg.installing');
+      case 'installed':
+        return t('kpkg.installed');
+      case 'restart':
+        return t('kpkg.restart');
+      case 'update':
+        return t('kpkg.update_required');
+      default: {
+        let text = pkg.needed
+          ? pkg.reason === 'adapter'
+            ? t('kpkg.needed_adapter', { driver: pkg.driver ?? '' })
+            : t('kpkg.needed_usb_data')
+          : t('kpkg.missing');
+        if (st.failed && st.message) text += ' ' + t('kpkg.failed', { message: st.message });
+        return text;
+      }
+    }
+  }
+
+  onMount(() => void load());
+  onDestroy(() => {
+    destroyed = true;
+    clearTimeout(timer);
+  });
+</script>
+
+{#if shown.length}
+  <SectionLabel label={t('kpkg.title')} id="kpkg-label" />
+  <ListGroup labelledby="kpkg-label">
+    {#each shown as pkg (pkg.name)}
+      {@const state = kernelPackageState(status!, pkg)}
+      <ListRow title={t(titleKey(pkg.name))} subtitle={subtitle(pkg)}>
+        {#snippet trailing()}
+          {#if state === 'update'}
+            <Button
+              size="small"
+              variant="tonal"
+              disabled={acting}
+              onclick={() => act(() => startHubUpdate(http))}
+            >
+              {t('kpkg.update')}
+            </Button>
+          {:else if state === 'needed' || state === 'missing'}
+            <Button
+              size="small"
+              variant="tonal"
+              disabled={acting}
+              onclick={() => act(() => kernelPackageAction(http, 'install', pkg.name))}
+            >
+              {t('kpkg.install')}
+            </Button>
+          {/if}
+        {/snippet}
+      </ListRow>
+    {/each}
+  </ListGroup>
+{/if}

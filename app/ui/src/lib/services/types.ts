@@ -569,3 +569,29 @@ export interface HubPong {
   activity: string;
   state: ActivityStateCode;
 }
+
+/** docs/API.md 1.5 `GET /api/kernel-packages`: one driver package of the running system. */
+export interface KernelPackage {
+  name: string;
+  installed: boolean;
+  /** The Hub uses it and it is missing. */
+  needed: boolean;
+  reason?: 'usb-data' | 'adapter';
+  /** With `reason: 'adapter'`: the adapter's driver. */
+  driver?: string;
+  /** Installed after the boot found the adapter: taken at the next restart. */
+  restart_needed?: boolean;
+}
+
+/** docs/API.md 1.5 `GET /api/kernel-packages`. `build` is empty on a system without packages. */
+export interface KernelPackagesStatus {
+  ok: boolean;
+  build: string;
+  packages: KernelPackage[];
+  /** An install or remove runs. */
+  busy: boolean;
+  failed?: boolean;
+  /** The update source holds a newer system: an update installs the package with it. */
+  update_required?: boolean;
+  message: string;
+}
