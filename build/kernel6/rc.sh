@@ -327,7 +327,9 @@ fi
 
 # Hub Pro 2400 (skin 115) Ethernet: the AR9331 MACs and the internal switch (DSA). The stock
 # kernel showed the jack as eth1; here eth1 is a bridge of the switch ports and eth0, so it has
-# a link whichever port the jack is on, and network_manager.sh keeps using eth1.
+# a link whichever port the jack is on, and network_manager.sh keeps using eth1. bridge (and the
+# switch drivers) need ipv6's symbols: modprobe.sh loads it with disable=1 unless a plugin needs
+# IPv6 (/data/harmony/ipv6), so a Pro 2400 gets IPv6 for a plugin only from the next boot.
 if [ "$skin" = 115 ]; then
     if modprobe ag71xx && modprobe tag_ar9331 && modprobe ar9331 && modprobe bridge; then
         waitfor /sys/class/net/lan0 50

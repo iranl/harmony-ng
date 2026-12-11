@@ -6,8 +6,18 @@
 # aliases such as tty-ldisc-15 or net-pf-31).
 #
 #   modprobe [-q] [-r] [--] <module or alias> [param=value ...]
+#
+# IPv6 is opt-in: it loads only when the marker $F exists (plugin_mgr.c writes it for a plugin whose
+# manifest "needs" ipv6). Without it a request for ipv6 (net-pf-10: the kernel asks on every
+# socket(AF_INET6), wpa_supplicant makes one at each Wi-Fi key) fails at once, before modules.dep is
+# read, and a module that needs ipv6's symbols (bridge.ko on the Hub Pro 2400) gets it loaded with
+# disable=1: the symbols, nothing registered, no addresses. That holds until the next boot, since
+# bridge keeps it loaded. With the marker, ipv6_up below loads it.
 D=${MODPROBE_DIR:-/lib/modules/$(uname -r)}  # MODPROBE_DIR: tests
 P=${MODPROBE_LOADED:-/proc/modules}  # MODPROBE_LOADED: tests (the host has its own modules)
+F=${MODPROBE_IPV6_FLAG:-/data/harmony/ipv6}  # the IPv6 marker; tests name another
+S=${MODPROBE_SYS:-/sys/module}  # tests
+C=${MODPROBE_SYSCTL:-/proc/sys/net/ipv6}  # tests
 q=0
 r=0
 while [ $# -gt 0 ]; do
@@ -25,6 +35,31 @@ name=$1
 [ -n "$name" ] || exit 1
 shift
 say() { [ $q = 1 ] || echo "modprobe: $*" >&2; }
+
+if [ $r = 0 ]; then
+    case "$name" in
+        ipv6|net-pf-10|net-pf-10-*)
+            [ -e "$F" ] || { say "ipv6 is off: no plugin needs it ($F)"; exit 1; }
+            # loaded already, also with disable=1 (then IPv6 comes at the next boot)
+            [ -d "$S/ipv6" ] && exit 0
+            name=ipv6 ;;
+    esac
+fi
+
+# ipv6_up <ipv6.ko>: IPv6 with addresses that do not carry the MAC. Loaded with IPv6 off on every
+# interface; then each interface (and the default for later ones) gets random stable addresses
+# (addr_gen_mode 3, not the EUI-64 of the MAC); then IPv6 goes on. The sysctls exist only once the
+# module is loaded, so nothing can come up between the two with the MAC's address.
+ipv6_up() {
+    insmod "$1" disable_ipv6=1 || return 1
+    for c in "$C/conf/default" "$C"/conf/* "$C/conf/all"; do
+        [ -f "$c/addr_gen_mode" ] && echo 3 2>/dev/null > "$c/addr_gen_mode"
+    done
+    for c in "$C/conf/default" "$C"/conf/* "$C/conf/all"; do
+        [ -f "$c/disable_ipv6" ] && echo 0 2>/dev/null > "$c/disable_ipv6"
+    done
+    return 0
+}
 
 # module file for a name (dashes and underscores are the same). One awk pass: the loop with tr
 # and basename per line took 2.3 s for a name not there, and the kernel asks for those on
@@ -65,6 +100,15 @@ deps=$(echo ${line#*:} | tr ' ' '\n' | awk '{a[NR]=$0} END {for (i=NR; i>0; i--)
 for m in $deps "${line%%:*}"; do
     n=$(basename "$m" .ko | tr - _)
     grep -q "^$n " "$P" && continue
+    if [ "$n" = ipv6 ]; then
+        # the module asked for (the marker is there), or a need of another module
+        if [ -e "$F" ]; then
+            ipv6_up "$D/$m"
+        else
+            insmod "$D/$m" disable=1
+        fi || { say "insmod $m failed"; exit 1; }
+        continue
+    fi
     if [ "$m" = "${line%%:*}" ]; then
         insmod "$D/$m" "$@"
     else
