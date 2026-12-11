@@ -5,7 +5,8 @@
 # the rescue scripts) stays on flash, bound over the stick's cache/kernel6, and the flash data
 # partition keeps the data as they were at the set-up.
 #
-#   usb_storage.sh status               mode=flash|usb|usb-missing, the stick and its space
+#   usb_storage.sh status               mode=flash|usb|usb-missing, the stick and its space,
+#                                       package=installed|missing|builtin
 #   usb_storage.sh devices              the USB disks: device size_kb (host mode needed)
 #   usb_storage.sh scan                 USB host mode (the USB device side goes), then devices
 #   usb_storage.sh setup <dev> --yes    erase <dev>, copy data and cache to it, reboot onto it
@@ -17,11 +18,34 @@
 # Without the stick (or with a stick that does not mount) init boots the rescue: the flash data,
 # no Harmony-NG, SSH over USB and Wi-Fi (rc.sh, flag usb-missing). The stick must stay in while
 # the Hub runs: its data are the Hub's.
+#
+# The drivers (usb-storage, sd_mod, ext4) and mke2fs are the usb-storage kernel module package
+# (docs/KERNEL_PACKAGES.md), on flash in /cache/kernel6/pkg/<build>/usb-storage: init binds the
+# flash's /cache into the root file system for "boot". Without it the stick cannot mount: the
+# rescue as without the stick, and the flag usb-pkg-missing names the cause.
 FLAG=/cache/kernel6/usb-storage        # the stick's file system UUID (flash)
 MISSING=/cache/kernel6/usb-missing     # init: the stick did not come at the last boot
+PKG_MISSING=/cache/kernel6/usb-pkg-missing   # init: the package was not there at the last boot
 ROLE=/sys/bus/platform/devices/1b000000.usb/ci_hdrc.0/role
+KB=$(cat /usr/lib/kernel6/kpkg.build 2>/dev/null)
+PKG=/cache/kernel6/pkg/$KB/usb-storage
 
 die() { echo "usb_storage: $*" >&2; exit 1; }
+
+# builtin: the root file system has the drivers (no package of them); installed; missing
+pkg_state() {
+    if [ -z "$KB" ] || ! grep -q '^usb-storage ' /usr/lib/kernel6/kpkg.index 2>/dev/null; then
+        echo builtin
+    elif [ -f "$PKG/PACKAGE" ]; then
+        echo installed
+    else
+        echo missing
+    fi
+}
+need_pkg() {
+    [ "$(pkg_state)" != missing ] ||
+        die "the USB storage package is not installed: install it first (web UI, or /data/harmony/update.sh kpkg-install usb-storage)"
+}
 
 host_mode() {
     modprobe phy-ath79-usb
@@ -37,6 +61,11 @@ host_mode() {
 case "$1" in
 boot)
     [ -n "$2" ] || die "no UUID"
+    if [ "$(pkg_state)" = missing ]; then
+        echo "$KB" > $PKG_MISSING
+        die "the USB storage package is not installed for this system (build $KB)"
+    fi
+    rm -f $PKG_MISSING
     host_mode || die "no USB host mode"
     i=0
     until dev=$(findfs "UUID=$2" 2>/dev/null); do
@@ -52,6 +81,7 @@ boot)
     ;;
 
 scan)
+    need_pkg
     echo host > /tmp/harmony_usb_port_mode   # init.sh: no USB device side from now on
     kill "$(cat /var/run/udhcpd.gadget0.pid 2>/dev/null)" "$(cat /var/run/usbhid.pid 2>/dev/null)" 2>/dev/null
     sh /usr/lib/kernel6/usb_gadget.sh down 2>/dev/null
@@ -78,6 +108,7 @@ status)
     else
         echo mode=flash
     fi
+    echo "package=$(pkg_state)"
     ;;
 
 setup)
@@ -88,7 +119,9 @@ setup)
     grep -q '^overlay / overlay' /proc/mounts && [ -d /overlay/upper ] ||
         die "only on a root file system boot from the flash"
     [ -s $FLAG ] && die "already set up (disable first)"
-    command -v mkfs.ext4 >/dev/null || die "mkfs.ext4 missing"
+    need_pkg
+    MKFS=$PKG/bin/mke2fs
+    [ -x "$MKFS" ] || MKFS=$(command -v mkfs.ext4) || die "mkfs.ext4 missing"
     # the stick may be mounted (USB Storage card): it goes
     for m in $(grep "^${dev%[0-9]}" /proc/mounts | cut -d' ' -f2); do umount "$m" || die "$m busy"; done
     used=$(du -sk /overlay/upper /cache | awk '{ s += $1 } END { print s }')
@@ -109,7 +142,7 @@ setup)
     killall -9 hub_rf hub_btstack hub_daemon 2>/dev/null
 
     echo "usb_storage: formatting $dev (ext4)"
-    mkfs.ext4 -F -q -t ext4 -L harmonyhub -m 0 "$dev" || fail "mke2fs failed"
+    "$MKFS" -F -q -t ext4 -L harmonyhub -m 0 "$dev" || fail "mke2fs failed"
     uuid=$(blkid "$dev" | sed -n 's/.* UUID="\([^"]*\)".*/\1/p')
     [ -n "$uuid" ] || fail "no UUID on $dev"
     mkdir -p /tmp/usbsetup
@@ -135,13 +168,13 @@ setup)
 
 disable)
     [ -s $FLAG ] || die "not set up"
-    rm -f $FLAG $MISSING
+    rm -f $FLAG $MISSING $PKG_MISSING
     sync
     echo "usb_storage: the flash holds data and cache from the next boot (as at the set-up)"
     ;;
 
 *)
-    sed -n '8,15p' "$0" >&2
+    sed -n '8,16p' "$0" >&2
     exit 2
     ;;
 esac
