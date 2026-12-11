@@ -167,8 +167,9 @@ The `manifest.json` file defines the plugin identity and how it appears in the W
 | `device_definition` | `object` | *(Optional)* Schema for devices created using this plugin. `config_fields`, when present, is an array of objects, each with a string `key`. `default_commands` are added to newly created devices and shown in the legacy web UI's device editor picker; `optional_commands` are selectable in the legacy web UI's device editor picker without being added to new devices by default. Firmware older than this feature ignores `optional_commands`, so they do not appear there; also note `manifest.json` is capped at 32 KB (a larger one is refused with "manifest.json is larger than 32 KB"; a development install downloads at most 256 KB of it, and a larger download fails with "Failed to download manifest.json from URL"). Entries in either list may have `"range": [min, max]` (see `value` below) and an infrared alternative, `irKeyCode` and `irWhen` (see [Infrared alternative of a command](#infrared-alternative-of-a-command-irkeycode-irwhen)). |
 | `requires_libs` | `array` | *(Optional)* File names of the Hub's shared libraries the binary links, e.g. `["libbearssl.so.0"]` (see "Using TLS: the shared BearSSL" below). |
 | `min_harmony_version` | `string` | *(Optional)* The oldest Harmony-NG the plugin runs on, e.g. `"4.0.0"` (a build for the Linux 6.18 system). An older Hub refuses to install or update it, and the marketplace shows "Needs Harmony-NG ..." instead of the install button (the entry gets `compatible: false`). Digits and dots only: any other value (`4`, `"four"`) is refused. Put it in the repository entry too, so the marketplace shows it before a download (the Hub decides on the manifest of the downloaded archive). |
+| `platform` | `string` | *(Optional)* The platform the plugin's binaries were built for: `"v4"` (Bootlin 2017.05, uClibc-ng 1.0.24, 32-bit `time_t`) or `"v4-time64"` (Bootlin 2026.08-1, uClibc-ng 1.0.59, 64-bit `time_t`); no field means `"v4"`. The Hub installs and starts only a plugin of its own platform, so after an update to the other platform an installed plugin is not started until it is updated. The marketplace offers the build for the Hub's platform as that update also at the same version, so a rebuild for the other platform needs no version bump. The 64-bit `time_t` is an ABI break the loader cannot catch (the library names are unchanged). A plugin with no binary of its own (shell only) sets `"any"`. Put the field in the repository entry's release block too, with `min_harmony_version`: Hubs from before this field ignore it and check only the version. |
 
-The Hub refuses an install whose manifest has no safe `id` or the reserved id `ha`, no `version`, no valid `entrypoint` (or one not in the archive), a malformed `config_fields`, a `default_commands` or `optional_commands` range that is not two integers with min <= max, a `default_commands` or `optional_commands` `irKeyCode` that is not a non-empty string or `irWhen` that is not a config key (letters, digits, `_` or `-`, at most 63), or a `requires_libs` entry that is not in `/data/harmony/lib` (a Hub on older firmware: update it first).
+The Hub refuses an install whose manifest has no safe `id` or the reserved id `ha`, no `version`, no valid `entrypoint` (or one not in the archive), a malformed `config_fields`, a `default_commands` or `optional_commands` range that is not two integers with min <= max, a `default_commands` or `optional_commands` `irKeyCode` that is not a non-empty string or `irWhen` that is not a config key (letters, digits, `_` or `-`, at most 63), or a `requires_libs` entry that is not in `/data/harmony/lib` (a Hub on older firmware: update it first), or a `platform` that is not the Hub's own (or `any`).
 
 #### Config Field Types
 
@@ -355,21 +356,21 @@ For a device that asks the user to accept the Hub on its own screen (a Samsung o
 
 ### Target Architecture & Cross-Compilation
 
-The Harmony Hub CPU is an **Atheros AR9330 (MIPS 24Kc, big-endian)**. Harmony-NG runs on the **Linux 6.18** Hub system (`build/build_kernel6.sh`, `build/build_rootfs6.sh`), whose C library is the toolchain's shared **uClibc-ng 1.0.24**. The stock Linux 2.6.31 with uClibc 0.9.30 is no longer supported.
+The Harmony Hub CPU is an **Atheros AR9330 (MIPS 24Kc, big-endian)**. Harmony-NG runs on the **Linux 6.18** Hub system (`build/build_kernel6.sh`, `build/build_rootfs6.sh`), whose C library is the toolchain's shared **uClibc-ng 1.0.59** (64-bit `time_t`). The stock Linux 2.6.31 with uClibc 0.9.30 is no longer supported.
 
 #### Cross-Compiler Toolchain
-The MIPS Buildroot toolchain (`mips32--uclibc--stable`, uClibc-ng 1.0.24 / GCC 5.4.0) is found by `build/compile_all.sh` in `build/toolchains/`; it is not downloaded. Get it from the Buildroot toolchain archives (bootlin `mips32--uclibc--stable`).
+The MIPS Buildroot toolchain (`mips32--uclibc--stable-2026.08-1`, uClibc-ng 1.0.59 / GCC 15.3.0) is found by `build/compile_all.sh` in `build/toolchains/`; it is not downloaded. Get it from the Bootlin toolchain archives (`mips32--uclibc--stable-2026.08-1`).
 
 ```bash
 # Add MIPS toolchain to PATH
-export PATH="$(pwd)/build/toolchains/mips32--uclibc--stable/bin:$PATH"
+export PATH="$(pwd)/build/toolchains/mips32--uclibc--stable-2026.08-1/bin:$PATH"
 
 # Compile a dynamically linked executable against the Hub's uClibc-ng
 mips-buildroot-linux-uclibc-gcc -Wall -Os -s -o my_daemon main.c -lm
 ```
 
 #### Binary Guidelines
-1. **Link dynamically** against the Hub's `libc.so.0` (uClibc-ng merges libpthread and libm into it), as the Hub's own binaries do: a static binary is much larger, and `/data` has about 5 MB for everything. The headers and the library on the Hub are the same uClibc-ng 1.0.24, so whatever links runs (`<ctype.h>` included).
+1. **Link dynamically** against the Hub's `libc.so.0` (uClibc-ng merges libpthread and libm into it), as the Hub's own binaries do: a static binary is much larger, and `/data` has about 5 MB for everything. The headers and the library on the Hub are the same uClibc-ng 1.0.59, so whatever links runs (`<ctype.h>` included).
 2. **Threads**: the 6.18 kernel has futexes, so condition variables, semaphores and `pthread_join` block as they should. One thread with a `poll()` loop is still the smallest design.
 3. **Prefer POSIX shell scripts** using BusyBox applets (`sed`, `awk`, `wget`, `nc`) when network protocols allow (such as HTTP REST APIs). A script entrypoint must also stay in the foreground (`exec` the last command).
 4. **TLS: link the Hub's BearSSL**, do not bundle one (next section).

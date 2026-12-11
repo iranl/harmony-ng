@@ -46,7 +46,9 @@ from tools.harmony_hid import HarmonyHid, HUB_PID, usb_open_failure_message
 from tools.root_hub_usb import (
     build_payload,
     check_tcp_port,
-    find_busybox_binary,
+    STOCK_BUSYBOX_HINT,
+    HUB_BUSYBOX_LOOKUP,
+    stage_stock_busybox,
     find_hub_lan_ip,
     private_key_path,
     resolve_ssh_key,
@@ -392,18 +394,18 @@ def restore_stock_configuration(
 
     # Step 3: Ensure busybox with tar support is available on Hub
     print("\n[*] [Step 3/5] Transferring and extracting backed up /cache and /data partitions...")
-    chk_cmd = (
-        "if [ -x /cache/bin/busybox ]; then echo /cache/bin/busybox; "
-        "elif [ -x /data/harmony/bin/busybox ]; then echo /data/harmony/bin/busybox; "
-        "elif [ -x /tmp/busybox ]; then echo /tmp/busybox; "
-        "else echo ''; fi"
-    )
-    bb_res = run_ssh_cmd(target, chk_cmd, ssh_opts)
-    bb_bin = bb_res.stdout.strip()
+    bb_res = run_ssh_cmd(target, HUB_BUSYBOX_LOOKUP, ssh_opts)
+    # the Hub's copy when it passes the check, otherwise the local stock build staged and checked
+    # (a failing copy on the Hub never blocks a good local one)
+    picked = stage_stock_busybox(target, ssh_opts, bb_res.stdout.strip())
+    if picked is None:
+        raise RuntimeError(f"No BusyBox that runs on this Hub (see above; it is {STOCK_BUSYBOX_HINT}): "
+                           "nothing was restored.")
+    bb_bin = picked[0]
 
     # /cache is emptied before the extraction and the archive overwrites /data: run tar from a
     # copy in /tmp, not from /cache/bin or /data/harmony/bin
-    if bb_bin and bb_bin != "/tmp/busybox":
+    if bb_bin != "/tmp/busybox":
         cp_res = run_ssh_cmd(
             target, f"cp -f {bb_bin} /tmp/busybox && chmod 755 /tmp/busybox && echo copied", ssh_opts
         )
@@ -411,18 +413,11 @@ def restore_stock_configuration(
             print(f"    + Copied {bb_bin} to /tmp/busybox for the extraction.")
             bb_bin = "/tmp/busybox"
         else:
-            bb_bin = ""
-
-    if not bb_bin:
-        local_bb = find_busybox_binary()
-        if not local_bb:
-            raise FileNotFoundError(
-                "Local MIPS BusyBox binary with tar support not found "
-                "(tools/bin/busybox of the release bundle, or build it with LINK=static ./build/build_busybox.sh mips)."
-            )
-        print(f"    + Staging temporary BusyBox ({local_bb.stat().st_size:,} bytes) to /tmp/busybox...")
-        ssh_hostkeys.stage_busybox(["ssh", *ssh_opts, target], local_bb, "/tmp/busybox", timeout=120, check=True)
-        bb_bin = "/tmp/busybox"
+            picked = stage_stock_busybox(target, ssh_opts, "")
+            if picked is None:
+                raise RuntimeError(f"{bb_bin} could not be copied to /tmp and no local stock BusyBox runs on "
+                                   "this Hub: nothing was restored.")
+            bb_bin = picked[0]
 
     # Clean old transient files in /cache
     run_ssh_cmd(target, "rm -rf /cache/* 2>/dev/null || true", ssh_opts)

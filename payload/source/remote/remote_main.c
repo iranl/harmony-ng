@@ -12,8 +12,10 @@
 #include "remote_ui_scroll.h"
 #include "harmony_version.h"
 #include "remote_migrate.h"
+#include "remote_platform.h"
 #include "remote_flightlog.h"
 #include "remote_battery.h"
+#include "ota_source.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -168,6 +170,16 @@ static int start_thread(pthread_t *th, void *(*fn)(void *), const char *what) {
     pthread_attr_destroy(&attr);
     if (rc != 0) fprintf(stderr, "[-] The %s thread did not start: %s\n", what, strerror(rc));
     return rc;
+}
+
+/* /data/platform: the platform this remote_ui is built for (remote_platform.h) */
+static void record_platform(void) {
+    char exe[256];
+    ssize_t len = readlink("/proc/self/exe", exe, sizeof(exe) - 1);
+    if (len <= 0) return;
+    exe[len] = '\0';
+    if (remote_record_platform(exe, "/data", HARMONY_OTA_PLATFORM) > 0)
+        printf("[+] Recorded platform %s in /data/platform\n", HARMONY_OTA_PLATFORM);
 }
 
 static void sig_handler(int sig) {
@@ -359,6 +371,7 @@ int main(int argc, char **argv) {
     /* Builds before the elite -> remote rename kept /data/elite_* files, and an older installer
      * may have started this binary as /data/elite_ui: rename them before any config is read */
     remote_migrate_legacy("/data");
+    record_platform();
 
     /* Every long-lived fd is close-on-exec: dropbear and the other helpers started with system()
      * must not hold the lock (the execv restart would find it taken), /dev/rfspi (one user only),

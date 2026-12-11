@@ -32,7 +32,8 @@ build/deploy_hub.py (Harmony-NG for 6.18) unless --no-deploy. Only this tool swi
 
 Files, from the build (build/output/kernel6) or a release bundle (kernel6/ next to
 deploy_hub.py): harmony-hub-flash.uImage (build/build_kernel6.sh), harmony-hub-rootfs.sqfs
-(build/build_rootfs6.sh), static/hub_util (LINK=static sh build/compile_all.sh util), and the
+(build/build_rootfs6.sh), static/hub_util (LINK=static TOOLCHAIN_VER=2017.05 sh build/compile_all.sh
+util: it runs on the stock kernel too), and the
 rescue boot's scripts (build/kernel6/*.sh). The CSR8811 PSKEY files come from the Hub's own
 stock root (on a stock Hub) or from --stock-root.
 """

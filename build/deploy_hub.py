@@ -13,6 +13,7 @@ import argparse
 import base64
 import getpass
 import hashlib
+import json
 import os
 import pathlib
 import re
@@ -62,8 +63,6 @@ ELF_MACHINE_MIPS = 8
 
 # The core binaries a deploy needs (a deploy without hub_rf left the Hub without its RF daemon)
 REQUIRED_HUB_BINARIES = ("hub_daemon", "hub_rf", "hub_btstack", "hub_util")
-# The platform these binaries are built for (payload/source/ota_source.h HARMONY_OTA_PLATFORM)
-DEPLOY_PLATFORM = "v4"
 
 
 def elf_machine(path: pathlib.Path) -> int | None:
@@ -261,6 +260,16 @@ class HubDeployer:
         if hub_r != local_r:
             differs.append(f"root file system: local {local_r[:12]}, Hub {hub_r[:12]}")
         return differs
+
+    def local_platform(self) -> str:
+        """The platform (payload/source/ota_source.h) of the binaries being deployed: bin/platform
+        of a release bundle, build/output/platform of a checkout (build/compile_all.sh writes
+        both). Empty when there is none: not taken as v4, a v4-time64 build would pass."""
+        f = self.bin_dir / "platform" if self.bundle_layout else self.repo_root / "build" / "output" / "platform"
+        try:
+            return f.read_text(encoding="utf-8").strip()
+        except OSError:
+            return ""
 
     def get_ssh_cmd(self, cmd_str: str) -> list[str]:
         cmd = [
@@ -766,6 +775,11 @@ class HubDeployer:
         # offered this tree's images, the way out this refusal names. Only exit status 0 is an
         # answer (no mark prints v4): a failed SSH call is not read as v4.
         if not self.webui_only:
+            local_pf = self.local_platform()
+            if not local_pf:
+                print("[-] The binaries here name no platform (bin/platform, or build/output/platform from "
+                      "build/compile_all.sh): rebuild them. Nothing was changed.", file=sys.stderr)
+                return False
             rom = self.run_ssh("cat /rom/etc/harmony/platform 2>/dev/null || echo v4")
             if getattr(rom, "returncode", 1) != 0:
                 msg = "The Hub's root file system platform could not be read (SSH failed)."
@@ -775,9 +789,9 @@ class HubDeployer:
                     print(f"[-] {msg} Nothing was changed. Run the deploy again.", file=sys.stderr)
                     return False
             rom_platform = (getattr(rom, "stdout", "") or "").strip() or "v4"
-            if getattr(rom, "returncode", 1) == 0 and rom_platform != DEPLOY_PLATFORM:
+            if getattr(rom, "returncode", 1) == 0 and rom_platform != local_pf:
                 msg = (f"The Hub's root file system is for platform {rom_platform}, these programs are for "
-                       f"{DEPLOY_PLATFORM}: their C library differs and the Hub would start no Harmony-NG "
+                       f"{local_pf}: their C library differs and the Hub would start no Harmony-NG "
                        "service (init.sh).")
                 if self.dry_run:
                     print(f"    [dry-run] {msg}")
@@ -1055,9 +1069,10 @@ class HubDeployer:
 
             # The platform of the programs deployed (payload/source/ota_source.h): init.sh starts
             # none on a root file system of another platform (/rom/etc/harmony/platform)
-            if not self.dry_skip(f"record platform {DEPLOY_PLATFORM} in /data/harmony/platform"):
-                self.run_ssh(f'[ "$(cat /data/harmony/platform 2>/dev/null)" = {DEPLOY_PLATFORM} ] || '
-                             f'echo {DEPLOY_PLATFORM} > /data/harmony/platform')
+            deploy_pf = self.local_platform()
+            if deploy_pf and not self.dry_skip(f"record platform {deploy_pf} in /data/harmony/platform"):
+                self.run_ssh(f'[ "$(cat /data/harmony/platform 2>/dev/null)" = {deploy_pf} ] || '
+                             f'echo {deploy_pf} > /data/harmony/platform')
 
             # Persist factory skin ID to /data/harmony/skin (only when missing or changed) and offer Wi-Fi fallback on Pro 2400 (115)
             if not self.dry_run:

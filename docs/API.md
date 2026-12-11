@@ -402,6 +402,10 @@ Returns global hub settings from `/data/harmony/config/settings.json`.
     "update_repo_default": "https://raw.githubusercontent.com/iranl/harmony-ng/ota4"
   }
   ```
+  - `update_repo_default`: the official stable branch of the Hub's platform: `ota4` on a v4 Hub,
+    `ota4-time64` on a v4-time64 Hub (uClibc-ng 1.0.59, which refuses the `ota4` manifests). A
+    client that reads the update source itself reads this branch (and `ota-beta` or
+    `ota-beta-time64` on the beta channel), never a fixed URL.
   - `update_repo` (default empty, meaning `update_repo_default`): the update source. `update.sh`
     (update check, update apply, remote OTA, Ethernet driver download) and the remote OTA in
     `hub_rf` use it when a request names no `repo`. It must be an `http://` or `https://` URL of
@@ -726,6 +730,18 @@ Returns running version, commit hash, build date, architecture, and whether an u
   kernel from a PC removes both marks; when its write fails after the erase it sets
   `/tmp/harmony_kernel_incomplete`. A failed download, signature check or lack of room for
   the system image stops the update before anything is installed (`failed`, version unchanged).
+  **Room**: every room check keeps four erase blocks of the flash free beyond its estimate (256 KB
+  on the Hub): JFFS2 needs them for its garbage collection, and a write into them fails although
+  `df` still shows free space. Before measuring, the update removes the web UI files no page loads
+  (bundles left by earlier installs). When the update still does not fit and removing the icon
+  archive (`/cache/icons.tar.gz`, about 2 MB) makes it fit, that archive goes, and the log says so.
+  It is decided once, with the system image and the package both counted: a system image that fits
+  only without the archive waits in RAM until the package's room check, and is copied to flash
+  only after it.
+  No update source publishes it (it holds Logitech's icons): `build/deploy_hub.py` builds it
+  again on the PC from the official remote firmware and copies it to a Hub that lacks it, once
+  there is room (for example with the data on a USB stick). An update that would not fit anyway
+  removes nothing.
   `fw_version` and `firmware` are the Logitech base firmware read from `/etc/version`.
 
 ### 2.2 Check for Updates
@@ -736,14 +752,17 @@ Checks for newer release bundles (also answered as `/api/update-check-state`).
   {"repo": "https://raw.githubusercontent.com/iranl/harmony-ng/ota4", "token": "ghp_example", "remote_version": "2.4.2"}
   ```
   - `repo`: the update source, the base URL under which `VERSION`, `manifest.json` and the bundle
-    files are published. Default: the official `ota4` branch (the Linux 6.18 releases; a v3
-    source `.../ota` is read as `ota4`). Only the characters `A-Z a-z 0-9 / . :
+    files are published. Default: the official branch of the Hub's platform
+    (`update_repo_default`: `ota4`, or `ota4-time64` on a v4-time64 Hub; a v3 source `.../ota`
+    is read as that branch). Only the characters `A-Z a-z 0-9 / . :
     - _ @ ~` are taken; any other value is ignored (the default is used).
   - `token`: sent as `Authorization: token <token>` with every download (a private repository).
     Letters, digits, `-` and `_` only, else ignored.
   - `remote_version` (or `version`): a version the client already knows; the Hub then stores it
     as the latest version and downloads nothing. Ignored on a development channel and while a
     development build runs (2.4): the Hub runs its own check (a client's version is a release).
+    A client sends it only for a mirror: for the official source `update.sh` picks the branch and
+    follows a v4 Hub across to v4-time64 (`VERSION_TIME64`), which no branch the client reads says.
 - **Response `200 OK`**:
   ```json
   {
@@ -879,8 +898,8 @@ The published development builds for this Hub's system (admin; `403` while authe
 ---
 
 ### 2.5 The 64-bit time platform (v4-time64) and the crossing
-From 4.1.0 Harmony-NG is built with uClibc-ng 1.0.59 and a 64-bit `time_t` (platform
-`v4-time64`), the 4.0 releases with uClibc-ng 1.0.24 (platform `v4`). The two are not compatible
+From the final 4.0.0 Harmony-NG is built with uClibc-ng 1.0.59 and a 64-bit `time_t` (platform
+`v4-time64`), the 4.0.0 betas with uClibc-ng 1.0.24 (platform `v4`). The two are not compatible
 (an ABI break): a program of one does not run on the other's C library, which is in the root file
 system. So programs, root file system and remote image change together, once, by the crossing.
 - **Platform marks**: `/rom/etc/harmony/platform`, in the root file system image (none: `v4`), is
@@ -892,9 +911,24 @@ system. So programs, root file system and remote image change together, once, by
   on both C libraries), or deploy a build of the root file system's platform (`deploy_hub.py`
   refuses a build of another platform and says so).
 - **Branches**: the `v4-time64` releases are on `ota4-time64` and `ota-beta-time64`. The v4
-  branches `ota4` and `ota-beta` name the newest release there in `VERSION_TIME64`. A 4.0.0 Hub
-  never reads it (its `hub_util` would refuse such a release anyway).
-- **Who crosses**: a Hub with the transition release (a 4.0 release, still `v4`) on the stable or
+  branches `ota4` and `ota-beta` name the newest release there in `VERSION_TIME64`. A Hub on
+  4.0.0 beta-2 or older never reads it (its `hub_util` would refuse such a release anyway).
+- **The final 4.0.0**: the first `v4-time64` release. A Hub on a 4.0.0 beta has the same version,
+  so no update check offers it: such a Hub installs it over USB with the release bundle, as a Hub
+  on the stock firmware or on 3.x does (docs/FIRST_INSTALL_HUB.md). The crossing by update below
+  is for the later `v4-time64` releases, on a Hub still on the transition release.
+- **Limits of beta3** (the transition release, published before two fixes of this crossing): the
+  crossing runs the `update.sh` the Hub has installed, beta3's. It copies the root file system
+  image (about 3.8 MB) to flash before it checks the package, and removes neither unused web UI
+  files nor the icon archive (about 2 MB). So a Hub that keeps the archive needs about 5.5 MB free:
+  a test Hub with 4.4 MB free was refused ("Nothing was changed", nothing left behind) and crossed
+  once the archive was removed by hand (`build/deploy_hub.py` puts it back). Its check also keeps no
+  reserve for JFFS2, so a crossing it lets through at the margin can still stop when the programs
+  are staged (`failed`, the old programs stay, the update is offered again). Its legacy web UI
+  sends its own version with Check and reads only the v4 branch, so it never shows the
+  crossing, and a Check there clears an `update_available` the Hub found itself; the new web UI
+  and Home Assistant show it. Moving to the final 4.0.0 with the release bundle avoids both.
+- **Who crosses**: a Hub with the transition release (4.0.0 beta3, the last `v4` release) on the stable or
   beta channel, on the Linux 6.18 system with one data partition, that runs the newest release of
   its v4 branch. Its update check follows `VERSION_TIME64` when that is newer (on beta the newer of
   both branches' pointers). A Hub on an older v4 release installs the newest v4 release first, so
@@ -933,9 +967,9 @@ system. So programs, root file system and remote image change together, once, by
   next apply. A rescue boot (data on a missing USB stick) leaves the stage for the boot with the
   stick.
 - **The platform mark in the package**: `hub_ota.tar.gz` carries `scripts/platform` (the
-  manifest's platform). The `update.sh` of 4.0.x installs every file of `scripts/` into
+  manifest's platform). The `update.sh` of 4.0.0 beta-2 and older installs every file of `scripts/` into
   `/data/harmony`, so it replaces a `v4-time64` mark that a Hub kept after it went back from
-  `v4-time64` with a 4.0.x bundle (the transition release's `init.sh` would start no service
+  `v4-time64` with such a beta's bundle (the transition release's `init.sh` would start no service
   otherwise). The transition release's `update.sh` skips that file and writes the mark itself.
 - **Remotes**: a `v4-time64` remote image needs the remote's Linux 6.18 system. The remote reports
   it in its version report (`RF_CAP_TIME64_KERNEL`, from the running kernel, docs/HARMONY_RF_PROTOCOL.md).
@@ -2644,6 +2678,8 @@ Starts background remote firmware update (touchscreen remotes only).
   - `409 Conflict`: `{"status":"needs_usb","slot":1,"error":"This remote runs a version older than 2.4.0, ...","ok":false}` — the remote reports a `remote_ui` older than 2.4.0, whose RF installer looks only for `elite_ui` in the package (no longer in it): update it once over USB (`remote/deploy_remote.py`), then RF updates work. The Hub does not offer it the update either; an update the remote asks for itself stops before any transfer.
   - `409 Conflict`: `{"status":"already_in_progress","slot":1,"error":"RF OTA already in progress on slot 1","ok":false}` — an update or download is already running.
   - `409 Conflict`: `{"status":"config_push_running","error":"A config push is running: start the update when it ends","ok":false}` — a config push is running. An update the remote asks for itself, or one started during a push, waits up to 60 s for the push before its transfer starts.
+  - `409 Conflict`: `{"status":"needs_kernel6","slot":1,"error":"This remote does not report the Linux 6.18 system: switch it over USB first (tools/install_remote_kernel6.py). A remote already on 6.18 needs one install over USB (remote/deploy_remote.py), then it can be updated over RF","ok":false}` — the Hub's remote image is `v4-time64` (64-bit time) and the remote does not report `RF_CAP_TIME64_KERNEL` (its running kernel has the 64-bit time calls, docs/HARMONY_RF_PROTOCOL.md). Such an image would leave a remote on the stock 2.6.37 kernel without its UI. A remote switched to 6.18 whose `remote_ui` is older than the capability bit does not report it either: one `deploy_remote.py` over USB, then RF updates work.
+- **No update offer**: a remote that cannot run the Hub's remote image (the same rule) is never offered an update: no update mark on the remote, and its own update request is refused.
 - **Status reporting (`GET /api/rf/ota-status`)**:
   - `status: 0`: Idle.
   - `status: 3`: Downloading and verifying OTA image into `/tmp` (RF sync and ACKs remain unblocked).
@@ -2656,6 +2692,7 @@ Starts background remote firmware update (touchscreen remotes only).
     - `"Remote rejected OTA: Low battery (<40%)"`: remote battery is below 40%.
     - `"Chunk N ACK timeout (can resume)"` / `"Chunk N: no progress for 20 s (can resume)"`: RF communication stalled. The staged file in `/tmp` is preserved so the update can be resumed.
     - `"Remote failed to ACK OTA_START (timeout - wake remote)"`: the remote did not answer the start (asleep or out of range).
+    - `"This remote does not report the Linux 6.18 system: switch it over USB first (tools/install_remote_kernel6.py), or, already on 6.18, install once over USB (remote/deploy_remote.py)"`: the `needs_kernel6` case above, for an update the remote asked for itself or that started another way.
     - `"Remote OTA manifest missing or invalid"` / `"Remote OTA manifest not signed by a release key"`: the downloaded image has no usable signed manifest.
     - `"Invalid OTA file size: N"`, `"OTA_END ACK timeout"`, `"Remote rejected OTA: SHA-256 integrity check failed"`, `"Remote rejected OTA: Error code 0xNN"`.
   - While `status` is `3`, `error` holds the text `"Preparing OTA update..."`: it is not an error.

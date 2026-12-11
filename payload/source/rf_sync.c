@@ -446,6 +446,7 @@ uint8_t rf_check_update_flags(uint8_t slot) {
 bool rf_remote_ota_available(uint8_t slot) {
     ota_version_cache_refresh();
     if (slot < 1 || slot > MAX_PAIRED_REMOTES || !s_cached_ota_avail || !s_cached_ota_ver[0]) return false;
+    if (!rf_remote_can_run_image(slot)) return false;   /* no update mark it could never install */
     if (rf_remote_needs_usb_update(slot)) return false; /* not offered: it cannot install it over RF */
     const char *rv = rf_state_remote_version_full(slot);
     int cmp = harmony_version_compare(s_cached_ota_ver, rv);

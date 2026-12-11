@@ -127,10 +127,17 @@ if [ -f /tmp/remote_supervisors.pid ]; then
 fi
 rm -f /tmp/remote_supervisors.pid 2>/dev/null || true
 
-# 0. Early watchdog neuter and neuter stock binaries
+# 0. Early watchdog neuter and neuter stock binaries (unless stock kernel has no compatible remote_ui)
 touch /etc/nowatchdog 2>/dev/null || true
+_k_maj=$(uname -r 2>/dev/null | cut -d. -f1)
+_pf=$(cat /data/platform 2>/dev/null)
+if [ "${_k_maj:-0}" -lt 5 ] && { [ ! -x /data/remote_ui ] || [ "$_pf" = "v4-time64" ]; }; then
+    chmod +x /usr/bin/hal /opt/luaworks/luaworks /opt/luadraws/luadraws 2>/dev/null || true
+    echo "$(date) Stock kernel without compatible remote_ui (platform=${_pf:-none}); keeping stock UI" >> "$LOG"
+    exit 0
+fi
 chmod -x /usr/bin/watchdog /usr/bin/hal /opt/luaworks/luaworks /opt/luadraws/luadraws 2>/dev/null || true
-killall -9 watchdog hal luaworks luadraws lua luajit 2>/dev/null || true
+killall -9 watchdog hal luaworks luadraws lua luajit luajit-2.0.0-beta10 2>/dev/null || true
 
 # Kernel auto-reboot on panic, oops, or hung D-state task
 echo 3 > /proc/sys/kernel/panic 2>/dev/null || true

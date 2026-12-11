@@ -115,6 +115,8 @@ class DeployHubKernelFreshnessCheck(unittest.TestCase):
             return subprocess.CompletedProcess(cmd, 0, "", "")
 
         d.run_ssh = fake_ssh
+        # the binaries' platform (bin/platform): v4, as the Hub's missing /rom/etc/harmony/platform
+        d.local_platform = lambda: "v4"
         d.finish_services = lambda: True
         d.deploy_file_if_changed = lambda *a, **k: True
         return d
@@ -171,6 +173,40 @@ class DeployHubKernelFreshnessCheck(unittest.TestCase):
         self.assertTrue(ok)
         self.assertNotIn("differs", out)
         self.assertEqual(sum("sha256sum" in c for c in self.ssh_cmds), 1, "one SSH call reads both partitions")
+
+    def test_binaries_of_another_platform_refused(self):
+        # time64 binaries on a Hub whose root file system is v4 (no /rom/etc/harmony/platform),
+        # with the kernel check skipped: still refused, nothing deployed
+        d = self.make_deployer(release="6.18.65-harmony", skip_kernel_check=True)
+        d.local_platform = lambda: "v4-time64"
+        ok, out = self.run_deploy(d)
+        self.assertFalse(ok)
+        self.assertIn("root file system is for platform v4, these programs are for v4-time64", out)
+
+    def test_dry_run_reports_the_platform_refusal(self):
+        # a dry run only reads: it reports what the real run would refuse, and goes on
+        d = self.make_deployer(release="6.18.65-harmony", skip_kernel_check=True, dry_run=True)
+        d.local_platform = lambda: "v4-time64"
+        ok, out = self.run_deploy(d)
+        self.assertTrue(ok, out)
+        self.assertIn("[dry-run] The Hub's root file system is for platform v4, these programs are for v4-time64", out)
+
+    def test_unreadable_hub_platform_refused(self):
+        # an SSH failure is not taken as v4: the message says what happened
+        d = self.make_deployer(release="6.18.65-harmony", skip_kernel_check=True)
+        ssh = d.run_ssh
+        d.run_ssh = lambda cmd: (subprocess.CompletedProcess(cmd, 255, "", "timeout") if "harmony/platform" in cmd
+                                 else ssh(cmd))
+        ok, out = self.run_deploy(d)
+        self.assertFalse(ok)
+        self.assertIn("platform could not be read", out)
+
+    def test_binaries_without_a_platform_refused(self):
+        d = self.make_deployer(release="6.18.65-harmony")
+        d.local_platform = lambda: ""
+        ok, out = self.run_deploy(d)
+        self.assertFalse(ok)
+        self.assertIn("name no platform", out)
 
     def test_kernel6_mismatched_kernel_sha_aborts_on_no(self):
         d = self.make_deployer(release="6.18.65-harmony")
@@ -245,7 +281,7 @@ class DeployHubKernelFreshnessCheck(unittest.TestCase):
         self.rom_platform = "v4-time64"
         ok, out = self.run_deploy(d)
         self.assertFalse(ok)
-        self.assertIn(f"root file system is for platform v4-time64, these programs are for {deploy_hub.DEPLOY_PLATFORM}", out)
+        self.assertIn(f"root file system is for platform v4-time64, these programs are for v4", out)
         self.assertIn("Nothing was changed", out)
         writes = [c for c in self.ssh_cmds if not c.startswith("cat /rom/etc/harmony/platform")]
         self.assertFalse(any("init.sh" in c or "harmony/platform" in c and "echo" in c for c in writes), self.ssh_cmds)
@@ -264,9 +300,8 @@ class DeployHubKernelFreshnessCheck(unittest.TestCase):
         """Every v4 Hub: no /rom mark (cat fails), so the read must fall back to v4 in the shell"""
         d = self.make_deployer(release="6.18.65-harmony")
         ok, out = self.run_deploy(d)
-        self.assertEqual(ok, deploy_hub.DEPLOY_PLATFORM == "v4", out)
-        if deploy_hub.DEPLOY_PLATFORM == "v4":
-            self.assertNotIn("could not be read", out)
+        self.assertTrue(ok, out)  # the fixture's binaries are v4 (local_platform)
+        self.assertNotIn("could not be read", out)
 
     def test_root_platform_unreadable_dry_run_reports(self):
         d = self.make_deployer(release="6.18.65-harmony", dry_run=True)
@@ -306,7 +341,7 @@ class DeployHubKernelFreshnessCheck(unittest.TestCase):
 
         def fake_call(cmd: list[str]) -> int:
             install_called.append(cmd)
-            self.rom_platform = deploy_hub.DEPLOY_PLATFORM   # the tree's root file system now
+            self.rom_platform = d.local_platform()   # the tree's root file system now
             return 0
 
         with mock.patch.object(deploy_hub.subprocess, "call", side_effect=fake_call):
@@ -317,7 +352,7 @@ class DeployHubKernelFreshnessCheck(unittest.TestCase):
 
     def test_root_of_the_same_platform_deploys(self):
         d = self.make_deployer(release="6.18.65-harmony")
-        self.rom_platform = deploy_hub.DEPLOY_PLATFORM
+        self.rom_platform = d.local_platform()
         ok, out = self.run_deploy(d)
         self.assertTrue(ok, out)
         self.assertNotIn("for platform", out)

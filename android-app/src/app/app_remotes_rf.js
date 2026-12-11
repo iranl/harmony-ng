@@ -1,5 +1,5 @@
 import { HarmonyClient } from '../api.js';
-import { otaSource, setOtaSource, githubReleasesApi, DEFAULT_OTA_URL, BETA_OTA_URL, V3_OTA_URL } from '../update_source.js';
+import { otaSource, setOtaSource, githubReleasesApi, officialSource, officialBetaSource, V3_OTA_URL } from '../update_source.js';
 import { channelKind, channelSelectValue, devInvolved, channelRequest, fillDevBuildSelect, installedBuildText } from '../dev_builds.js';
 import { getSavedHubs, saveHub, deleteHub, getActiveHub, setActiveHubId } from '../storage.js';
 import { RemoteEngine } from '../remote-engine.js';
@@ -648,7 +648,9 @@ export class HarmonyAppRemotesRf extends HarmonyAppRemotesScreen {
         return res.ok ? plain((await res.text()).trim().replace(/^v/, '')) : '';
       } catch (_) { return ''; }
     };
-    // a v4 branch (ota4, ota-beta) has only the plain VERSION (scripts/publish_ota.py)
+    // a v4 branch (ota4, ota-beta, and their -time64 branches) has only the plain VERSION
+    // (scripts/publish_ota.py). The official branches are those of the Hub's platform
+    // (update_repo_default): a v4-time64 Hub reads ota4-time64 and ota-beta-time64.
     const base = otaSource();
     let src = base;
     let ver = await read(`${base}/VERSION`);
@@ -656,11 +658,11 @@ export class HarmonyAppRemotesRf extends HarmonyAppRemotesScreen {
     // (ota-beta may not exist; a full release goes to ota4 only), as update.sh does. A
     // pre-release of another major version is never followed: before the first v4 full release
     // only a v4 one (a v3 pre-release there says 1.14.0 in VERSION).
-    if (this.updateChannel === 'beta' && base === DEFAULT_OTA_URL) {
-      const betaVer = await read(`${BETA_OTA_URL}/VERSION`);
+    if (this.updateChannel === 'beta' && base === officialSource()) {
+      const betaVer = await read(`${officialBetaSource()}/VERSION`);
       const major = (v) => String(v).split('.')[0];
       if (betaVer && major(betaVer) === major(ver || '4') && (!ver || !this.isVersionOlder(betaVer, ver))) {
-        src = BETA_OTA_URL;
+        src = officialBetaSource();
         ver = betaVer;
       }
     }
@@ -842,7 +844,8 @@ export class HarmonyAppRemotesRf extends HarmonyAppRemotesScreen {
 
   async checkOnlineVersions() {
     const st = await this.client.getSettings().catch(() => null);
-    if (st) setOtaSource(st.update_repo);
+    // '': a Hub without update_repo_default (v3) resets the branch kept from another Hub
+    if (st) setOtaSource(st.update_repo, st.update_repo_default || '');
     // the channel decides the branch: at page load checkBanners has not read it yet
     if (!this.updateChannel) {
       const us = await this.client.getUpdateStatus().catch(() => null);
@@ -895,7 +898,12 @@ export class HarmonyAppRemotesRf extends HarmonyAppRemotesScreen {
       const hubBanner = document.getElementById('hubUpdateBanner');
       if (hubBanner) {
         const localVer = updateStat?.current_version || updateStat?.version || '';
-        const targetRemote = this.onlineVersion || updateStat?.remote_version || '';
+        // the official source: the browser reads the branch, but only update.sh follows a v4 Hub
+        // across to v4-time64 (VERSION_TIME64): an update the Hub found itself counts when newer
+        const hubFound = otaSource() === officialSource() && updateStat?.update_available
+          ? String(updateStat?.remote_version || '').replace(/^v/, '') : '';
+        const browserVer = this.onlineVersion || updateStat?.remote_version || '';
+        const targetRemote = hubFound && (!browserVer || this.isVersionOlder(browserVer, hubFound)) ? hubFound : browserVer;
         // a development channel or build: the Hub's answer (a way back is a lower version)
         const hasOnlineUpdate = Boolean(targetRemote && localVer && this.isVersionOlder(localVer, targetRemote));
         const isUpdateAvail = this.devInvolved ? Boolean(updateStat?.update_available)

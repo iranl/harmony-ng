@@ -1067,7 +1067,7 @@ paths:
                 mdns_enabled: true
                 legacy_enabled: false
                 update_repo: ""
-                update_repo_default: https://raw.githubusercontent.com/iranl/harmony-ng/ota4
+                update_repo_default: https://raw.githubusercontent.com/iranl/harmony-ng/ota4   # ota4-time64 on a v4-time64 Hub
     post:
       tags:
         - System & Status
@@ -1115,7 +1115,7 @@ paths:
                 mdns_enabled: true
                 legacy_enabled: false
                 update_repo: ""
-                update_repo_default: https://raw.githubusercontent.com/iranl/harmony-ng/ota4
+                update_repo_default: https://raw.githubusercontent.com/iranl/harmony-ng/ota4   # ota4-time64 on a v4-time64 Hub
         '400':
           description: "Unknown timezone (use a name from the list or a POSIX TZ string), or an update_repo that is not a usable URL (nothing is saved)"
         '500':
@@ -3857,14 +3857,28 @@ paths:
                 error: Companion remotes do not support OTA
                 ok: false
         '409':
-          description: Update or download already in progress, a config push is running (status config_push_running), or the remote runs a version older than 2.4.0 and needs one USB update first (status needs_usb)
+          description: >-
+            Update or download already in progress, a config push is running (status
+            config_push_running), the remote cannot run the Hub's remote image (status
+            needs_kernel6: a v4-time64 image and the remote does not report RF_CAP_TIME64_KERNEL;
+            switch it with tools/install_remote_kernel6.py, or, already on Linux 6.18, install once
+            with remote/deploy_remote.py), or the remote runs a version older than 2.4.0 and needs
+            one USB update first (status needs_usb). Such a remote is never offered an update.
           content:
             application/json:
-              example:
-                status: already_in_progress
-                slot: 1
-                error: RF OTA already in progress on slot 1
-                ok: false
+              examples:
+                already_in_progress:
+                  value:
+                    status: already_in_progress
+                    slot: 1
+                    error: RF OTA already in progress on slot 1
+                    ok: false
+                needs_kernel6:
+                  value:
+                    status: needs_kernel6
+                    slot: 1
+                    error: 'This remote does not report the Linux 6.18 system: switch it over USB first (tools/install_remote_kernel6.py). A remote already on 6.18 needs one install over USB (remote/deploy_remote.py), then it can be updated over RF'
+                    ok: false
 
   /api/ui-remote-layout:
     get:
@@ -4508,7 +4522,7 @@ paths:
         - Updates & Maintenance
       summary: Choose the update channel
       description: >-
-        stable (full releases, branch ota4), beta (also pre-releases and drafts, branch ota-beta),
+        stable (full releases, branch ota4; ota4-time64 on a v4-time64 Hub), beta (also pre-releases and drafts, branch ota-beta; ota-beta-time64),
         or a development channel: nightly, pr with a pull request number, branch with a branch
         folder name, or the value itself (pr:317). Development channels need a development key in
         the firmware (400 without) and authentication on (403 while it is off). 409 while an
@@ -4592,7 +4606,7 @@ paths:
       tags:
         - Updates & Maintenance
       summary: Check online for firmware updates
-      description: Downloads the published VERSION from the default update source (the official ota4 branch). Also available under /api/update-check-state. Admin only, also for GET. The check runs update.sh and can take several seconds.
+      description: Downloads the published VERSION from the default update source (update_repo_default, the official branch of the Hub's platform, ota4 or ota4-time64 on a v4-time64 Hub). Also available under /api/update-check-state. Admin only, also for GET. The check runs update.sh and can take several seconds.
       responses:
         '200':
           description: Check result (the same object for GET and POST)
@@ -4632,7 +4646,7 @@ paths:
               properties:
                 repo:
                   type: string
-                  description: "Base URL of the update source (where VERSION, manifest.json and the bundle files are published); default the official ota4 branch. Only A-Z a-z 0-9 / . : - _ @ ~ are taken, any other value is ignored."
+                  description: "Base URL of the update source (where VERSION, manifest.json and the bundle files are published); default the official branch of the Hub's platform (update_repo_default: ota4 or ota4-time64). Only A-Z a-z 0-9 / . : - _ @ ~ are taken, any other value is ignored."
                 token:
                   type: string
                   description: "Sent as 'Authorization: token <token>' with every download. Letters, digits, - and _ only, else ignored."

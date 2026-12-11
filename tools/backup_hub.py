@@ -239,6 +239,21 @@ def save_archive(ssh_base: list[str], remote_cmd: str, dest: pathlib.Path) -> bo
     return True
 
 
+
+def find_stock_busybox(repo_root: pathlib.Path) -> pathlib.Path | None:
+    """The MIPS BusyBox to stage on a stock Hub (2.6.31 kernel, 32-bit time): the release bundle's
+    tools/bin/busybox or a checkout's payload/bin/busybox_stock (TOOLCHAIN_VER=2017.05
+    LINK=static). Never payload/bin/busybox: the Linux 6.18 rescue copy cannot stat a file there."""
+    for cand in [
+        repo_root / "build" / "bin" / "busybox",
+        repo_root / "payload" / "bin" / "busybox_stock",
+        repo_root / "tools" / "bin" / "busybox",   # release bundle
+        repo_root / "bin" / "busybox",
+    ]:
+        if cand.is_file():
+            return cand
+    return None
+
 def backup_hub(
     hub_host: str,
     hub_user: str = "root",
@@ -288,40 +303,36 @@ def backup_hub(
         if res.returncode == 0:
             tar_cmd = "/data/harmony/bin/busybox tar"
 
-    # Test if tar works
-    res = subprocess.run(ssh_base + [f"{tar_cmd} --help"], capture_output=True)
+    # Test if tar works: it must read a file (a BusyBox built for the Linux 6.18 system answers
+    # --help on the stock kernel, but cannot stat a file there)
+    tar_probe = "-cf - /etc/passwd >/dev/null 2>&1"
+    res = subprocess.run(ssh_base + [f"{tar_cmd} {tar_probe}"], capture_output=True)
     staged_ram_bb = False
     if res.returncode != 0:
         # Stock BusyBox lacks tar: stage local MIPS BusyBox in RAM (/tmp)
-        local_bb = None
-        for cand in [
-            repo_root / "build" / "bin" / "busybox",
-            repo_root / "payload" / "bin" / "busybox",
-            repo_root / "tools" / "bin" / "busybox",   # release bundle
-            repo_root / "bin" / "busybox",
-        ]:
-            if cand.is_file():
-                local_bb = cand
-                break
+        local_bb = find_stock_busybox(repo_root)
 
         if local_bb and not dry_run:
             print(f"[*] Hub BusyBox has no tar: staging {local_bb.name} to /tmp/busybox (RAM)...")
             try:
                 stage_res = ssh_hostkeys.stage_busybox(ssh_base, local_bb, "/tmp/busybox", timeout=120)
                 if stage_res.returncode == 0:
-                    test_tar = subprocess.run(ssh_base + ["/tmp/busybox tar --help"], capture_output=True, timeout=30)
+                    test_tar = subprocess.run(ssh_base + [f"/tmp/busybox tar {tar_probe}"], capture_output=True, timeout=30)
                     if test_tar.returncode == 0:
                         tar_cmd = "/tmp/busybox tar"
                         staged_ram_bb = True
                     else:
+                        # a copy that does not run here must not stay in /tmp: the root tools
+                        # would find it there and use it until the Hub reboots
                         subprocess.run(ssh_base + ["rm -f /tmp/busybox 2>/dev/null || true"],
                                        capture_output=True, timeout=15, check=False)
             except Exception as e:
                 print(f"[!] Warning during RAM BusyBox staging: {e}")
 
         if not staged_ram_bb and not dry_run:
-            print("[-] No backup made: the Hub's BusyBox has no tar applet and no MIPS BusyBox could be staged")
-            print("    (build one with LINK=static build/build_busybox.sh mips, or put it in payload/bin/busybox).")
+            print("[-] No backup made: the Hub's BusyBox has no working tar and no MIPS BusyBox that runs here could be staged")
+            print("    (tools/bin/busybox of the release bundle; in a git checkout build payload/bin/busybox_stock with")
+            print("    TOOLCHAIN_VER=2017.05 LINK=static ./build/build_busybox.sh mips).")
             return False
 
     try:

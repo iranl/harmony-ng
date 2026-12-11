@@ -2,10 +2,14 @@
 """Put a Harmony screen remote on the Linux 6.18 system back on its stock kernel, over SSH (USB network;
 Windows, macOS, Linux: Python 3 and OpenSSH).
 
-    python tools/rollback_remote_kernel6.py [remote-ip] [--backup DIR | --kernel2] [--remove-files] [--yes]
+    python tools/rollback_remote_kernel6.py [remote-ip] [--backup DIR | --kernel2] [--runtime BUNDLE]
+                                            [--remove-files] [--yes]
 
 The 6.18 system changed only the "kernel" UBI volume and /kernel6 in the data volume, so this
-writes the stock kernel back to "kernel" and restarts: the stock system then starts as it was.
+writes the stock kernel back to "kernel" and restarts. A remote whose Harmony-NG programs are a
+`v4-time64` build (/data/platform; 64-bit time, which the stock 2.6.37 kernel cannot run) first gets
+the programs of a v4 release back (remote_ui, remote_sync, busybox: they run on both kernels), so
+it keeps Harmony-NG and SSH on the stock kernel.
 
   (default)        the stock kernel the installer kept on the remote (kernel6/stock.uImage, the
                    one that ran before the switch)
@@ -15,6 +19,10 @@ writes the stock kernel back to "kernel" and restarts: the stock system then sta
                    release the stock root file system has modules for (kernel6/stock.release):
                    on 4.15.330 kernel2 is an older build, which would start with no modules, so
                    no USB network and no SSH
+  --runtime BUNDLE the v4 programs from this v4 remote release bundle (harmony-remote-v4.x.y.tar.gz,
+                   or its unpacked folder); default: the v4 bundle kept in the GitHub release
+                   "stock-remote" (the last v4 release's, 4.0.0 beta3: from the final 4.0.0 the
+                   releases are v4-time64), checked against that release's sha256sums.txt
   --remove-files   once the stock system is back: /kernel6 removed from the data volume
 
 A remote that already runs stock, from "kernel2" after a 6.18 write to "kernel" was cut, is accepted
@@ -25,10 +33,14 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import io
 import pathlib
+import re
 import sys
+import tarfile
 import tempfile
 import time
+import urllib.request
 
 HERE = pathlib.Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
@@ -69,12 +81,91 @@ def backup_kernel(bk: pathlib.Path) -> bytes:
     return stock_image(found[0].read_bytes(), str(found[0]))
 
 
+# The remote programs built per platform (remote/deploy_remote.py DEPLOY_FILES; dropbear, scp and
+# /data/mknod are the same static builds on both). Those of a v4-time64 build need the 64-bit time
+# system calls the stock kernel lacks: init.sh then keeps the stock UI, and /data/busybox fails.
+RUNTIME_FILES = ("remote_ui", "remote_sync", "busybox")
+RELEASES = "https://github.com/iranl/harmony-ng/releases/download"
+# The release that keeps the remote bundle of the last v4 release (4.0.0 beta3): the releases from
+# the final 4.0.0 on are v4-time64, and a final under the same tag replaces the beta's files. Its
+# sha256sums.txt lists the one bundle (harmony-remote-v4.x.y.tar.gz), so a newer v4 bundle needs
+# no change here.
+STOCK_REMOTE_TAG = "stock-remote"
+
+
+def runtime_files(bundle: pathlib.Path | bytes, where: str) -> dict[str, bytes]:
+    """RUNTIME_FILES from bin/ of a v4 remote release bundle (a .tar.gz, its bytes, or its folder).
+    Refused when its bin/platform names another platform; bundles from before v4-time64 have none."""
+    if isinstance(bundle, pathlib.Path) and bundle.is_dir():
+        files = {p.name: p.read_bytes() for p in (bundle / "bin").glob("*") if p.is_file()}
+    else:
+        try:
+            with tarfile.open(fileobj=io.BytesIO(bundle)) if isinstance(bundle, bytes) else tarfile.open(bundle) as tar:
+                files = {m.name.split("/")[-1]: tar.extractfile(m).read() for m in tar.getmembers()
+                         if m.isfile() and re.fullmatch(r"(\./)?bin/[^/]+", m.name)}
+        except (OSError, tarfile.TarError) as e:
+            raise SystemExit(f"Error: {where} is no remote release bundle ({e}). Nothing was changed.")
+    platform = files.get("platform", b"v4").decode(errors="replace").strip()
+    if platform != "v4":
+        raise SystemExit(f"Error: {where} is a {platform} build, which the stock kernel cannot run: use a v4 "
+                         "remote release bundle. Nothing was changed.")
+    for name in RUNTIME_FILES:
+        if not files.get(name, b"").startswith(b"\x7fELF"):
+            raise SystemExit(f"Error: {where} has no bin/{name}. Nothing was changed.")
+    return {name: files[name] for name in RUNTIME_FILES}
+
+
+def download(url: str) -> bytes:
+    from harmony_firmware import urlopen_verified
+    try:
+        resp, _ = urlopen_verified(urllib.request.Request(url), 120)
+        with resp:
+            return resp.read()
+    except OSError as e:
+        raise SystemExit(f"Error: downloading {url}: {e}. Use --runtime BUNDLE. Nothing was changed.")
+
+
+def newest_v4_bundle() -> tuple[bytes, str]:
+    """The v4 remote bundle kept in the release STOCK_REMOTE_TAG: the one its sha256sums.txt lists,
+    checked against it (runtime_files then refuses a bundle of another platform)."""
+    base = f"{RELEASES}/{STOCK_REMOTE_TAG}"
+    sums = download(f"{base}/sha256sums.txt").decode(errors="replace").split("\n")
+    found = [m for m in (re.fullmatch(r"([0-9a-f]{64})  (harmony-remote-v4\.\d+\.\d+\.tar\.gz)", ln.strip())
+                         for ln in sums) if m]
+    if len(found) != 1:
+        raise SystemExit(f"Error: the release {STOCK_REMOTE_TAG} lists {len(found)} v4 remote bundles, not one: use "
+                         "--runtime BUNDLE (harmony-remote-v4.x.y.tar.gz of a v4 release). Nothing was changed.")
+    digest, name = found[0].groups()
+    print(f"  downloading {name} (v4 programs for the stock kernel)")
+    data = download(f"{base}/{name}")
+    if hashlib.sha256(data).hexdigest() != digest:
+        raise SystemExit(f"Error: {name} does not match the release's sha256sums.txt. Nothing was changed.")
+    return data, name
+
+
+def install_runtime(r: Remote, files: dict[str, bytes]) -> None:
+    """The v4 programs into /data (each through a .tmp copy that push checked, made executable,
+    then renamed: push writes with cat, and init.sh starts no remote_ui that is not executable),
+    then /data/platform: init.sh starts them on the stock kernel. They run on 6.18 too. The
+    previous remote_ui (remote_ui.bak, kept by an RF update) goes: on a v4-time64 remote it is a
+    v4-time64 build, which init.sh and remote_watchdog.sh would start after three failed starts on
+    the stock kernel, where it cannot run."""
+    for name, data in files.items():
+        r.push(data, f"/data/{name}.tmp")
+        r.run(f"chmod 755 '/data/{name}.tmp' && mv -f '/data/{name}.tmp' '/data/{name}'")
+    r.run("rm -f '/data/remote_ui.bak'; true")
+    r.run("printf 'v4\\n' > /data/platform")
+    print("  v4 programs installed (" + ", ".join(files) + ")")
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description="Put a Harmony screen remote on the 6.18 system back on its stock kernel")
     ap.add_argument("host", nargs="?", default=DEFAULT_HOST, help=f"remote IP (default {DEFAULT_HOST}, USB)")
     src = ap.add_mutually_exclusive_group()
     src.add_argument("--backup", type=pathlib.Path, help="backup folder of tools/install_remote_kernel6.py")
     src.add_argument("--kernel2", action="store_true", help="copy the remote's own stock kernel2 to kernel")
+    ap.add_argument("--runtime", type=pathlib.Path,
+                    help="v4 remote release bundle (.tar.gz or folder) for a remote on v4-time64 programs")
     ap.add_argument("--remove-files", action="store_true", help="remove /kernel6 once the stock system is back")
     ap.add_argument("--key", "-k", help="SSH private key for root (default: SSH_KEY, ~/.ssh/harmony_owner_*)")
     ap.add_argument("--yes", "-y", action="store_true", help="do not ask")
@@ -96,6 +187,9 @@ def main() -> None:
     if "kernel" not in vols or (a.kernel2 and "kernel2" not in vols):
         raise SystemExit("Error: the remote lacks the \"kernel\" or \"kernel2\" volume. Nothing was changed.")
     release = r.run(f"cat {K6}/stock.release 2>/dev/null; true").strip()
+    runtime = None
+    if r.run("cat /data/platform 2>/dev/null; true").strip() == "v4-time64":
+        runtime = runtime_files(a.runtime, str(a.runtime)) if a.runtime else runtime_files(*newest_v4_bundle())
     if stock:
         r.run(MKNODS_CMD, check=False)
     try:
@@ -132,6 +226,14 @@ def main() -> None:
         if not a.yes and input("The remote restarts on the stock system. Continue? [y/N] ").strip().lower() not in ("y", "yes"):
             raise SystemExit("Nothing changed.")
 
+        if runtime:
+            # first: on stock (a cut write) {bb} is /data/busybox, which a v4-time64 build of it fails
+            install_runtime(r, runtime)
+            if stock:
+                # the nodes again with the v4 BusyBox: MKNODS_CMD ran /data/busybox mknod before,
+                # the v4-time64 build, which may not run on 2.6.37 (it makes only nodes still
+                # missing and lists them for UNMKNODS_CMD)
+                r.run(MKNODS_CMD, check=False)
         dev = vols["kernel"][0]
         r.push(img, "/tmp/stock.uImage")
         out = r.run(f"{bb}ubiupdatevol {dev} /tmp/stock.uImage 2>&1; echo \"rc=$?\"", check=False)

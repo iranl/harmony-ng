@@ -26,8 +26,12 @@ SRC="$REPO_ROOT/build/kernel6"
 OUT="${OUT:-$REPO_ROOT/build/output/kernel6}"
 DYN="$REPO_ROOT/build/output/kernel6/bin"   # system tools (busybox, dropbear, wpa_supplicant, BlueZ)
 HNG="$REPO_ROOT/payload/bin"                # Harmony-NG binaries (hub_util)
-SYSROOT="$REPO_ROOT/build/toolchains/mips32--uclibc--stable/mips-buildroot-linux-uclibc/sysroot"
-CROSS="$REPO_ROOT/build/toolchains/mips32--uclibc--stable/bin/mips-buildroot-linux-uclibc-"
+TC_ROOT=""
+for t in "$REPO_ROOT/build/toolchains"/mips32--uclibc--stable-2026.08-1; do
+    [ -d "$t/bin" ] && { TC_ROOT="$t"; break; }
+done
+SYSROOT="${TC_ROOT}/mips-buildroot-linux-uclibc/sysroot"
+CROSS="${TC_ROOT}/bin/mips-buildroot-linux-uclibc-"
 BB_BUILD="$REPO_ROOT/build/tmp/busybox-1.36.1-mips"
 ROOT_SIZE=$((0x400000))
 STAGE="${STAGE:-$HOME/kbuild6/rootfs}"
@@ -76,8 +80,9 @@ chmod 700 home/root root
 for d in run log lock tmp; do ln -s volatile/$d var/$d; done
 
 # C library: the loader under the stock name (the plugins and hub_fetch ask for ld-uClibc.so.0)
-cp -a "$SYSROOT"/lib/ld-uClibc* "$SYSROOT"/lib/libuClibc-1.0.24.so "$SYSROOT"/lib/libc.so.0 \
+cp -a "$SYSROOT"/lib/ld-uClibc* "$SYSROOT"/lib/libuClibc-*.so "$SYSROOT"/lib/libc.so.0 \
     "$SYSROOT"/lib/libc.so.1 lib/
+"${CROSS}strip" --strip-unneeded lib/libuClibc-*.so
 cp "$SYSROOT/lib/libgcc_s.so.1" lib/ && "${CROSS}strip" lib/libgcc_s.so.1
 
 # BusyBox and its applets (paths from its build)
