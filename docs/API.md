@@ -3657,8 +3657,10 @@ too:
 {"type": "ack", "action": "device_state", "msgId": 86, "ok": false, "code": 409, "error": "seq not newer", "last_seq": 17}
 {"type": "ack", "action": "device_state", "msgId": 87, "ok": false, "code": 429, "error": "too many reports", "retry_after": 1}
 ```
-A frame can be at most 4095 bytes (about 15 devices with display fields); a longer report goes
-to `POST /api/device-state`.
+A frame can be at most 4095 bytes (about 15 devices with display fields), or 65535 bytes on a
+connection that upgraded with an admin token while authentication is on (the bridge's, 12.1).
+While a Home Assistant instance is stored, a report as `ha` is taken from the bridge's connection
+only: `POST /api/device-state` answers `403` then. 13.4 has the size and sender rules.
 
 ### Server-to-Client Messages (pushed events)
 
@@ -4661,8 +4663,8 @@ in short: one report for all devices, changes coalesced over 2 s, a heartbeat at
 - A Hub with the capability `device_state` keeps and publishes the state (section 13); one with
   `device_state_reports` accepts reports as well (13.4). On a Hub without it, `state` is stored
   and `stateSource` shown, a `ha` device stays `unknown`, and the UIs show no state; the
-  integration sends `state: false` for every device there (12.2). Until the bridge exists, any
-  admin client may report as `ha` (13.4).
+  integration sends `state: false` for every device there (12.2). Without a stored instance,
+  any admin client may report as `ha` (13.4).
 
 ### 12.6 Bridge status and forgetting the instance
 
@@ -4716,9 +4718,8 @@ and the key map format (the fixed `value` of a step or binding).
 **Status: implemented.** Two capabilities (`GET /api/status`, the snapshot's
 `hub.capabilities`) say how much of it a Hub has: `device_state` when the state can be read
 (13.5) and the measured sources work (13.2, 13.3), `device_state_reports` when reports of the
-`ha` source are accepted as well (13.4). Two parts still wait: reports of the `plugin` source wait
-for the plugin protocol's state datagram (roadmap 1.5), and the `403` for a sender that is not the
-Home Assistant bridge waits for the bridge (section 12). `docs/ACTIVITY_FSM_DESIGN.md` section 5
+`ha` source are accepted as well (13.4). One part still waits: reports of the `plugin` source wait
+for the plugin protocol's state datagram (roadmap 1.5). `docs/ACTIVITY_FSM_DESIGN.md` section 5
 holds the reasons; this section is the reference for the formats and the rules.
 
 What it does: the Hub keeps, for each device that has a state source, whether the device is on,
@@ -4872,12 +4873,12 @@ A reporter sends the state of every device it reports in one object:
 | `power` | `on`, `off` or `unknown`; required |
 | `input` | 1 to 63 bytes, or null: an input name of the device as configured on the Hub; for a `HomeAssistant` device, one of the `options` of its `select` command whose `stateField` is `input` (12.2). Devices have no list of input names yet (the `select` options come with section 12), so today the Hub checks the length only |
 | `volume`, `muted`, `playing`, `app` | 0 to 1, bool, `playing` / `paused` / `idle`, string up to 32 bytes; each may be null or left out |
+| `level` | 0 to 1 (brightness, position or speed); may be null or left out |
 
 `input` and `app` are UTF-8 text without control characters (U+0000 to U+001F, U+007F to
 U+009F): they go out unchanged in every reader's JSON, and a WebSocket text frame that is not
 valid UTF-8 makes a browser close the connection. Markup such as `<` is text; the reader escapes
 it.
-| `level` | 0 to 1 (brightness, position or speed); may be null or left out |
 
 Ways in, all with the same object:
 
