@@ -335,6 +335,8 @@ def main_checks():
                   "11" in r.get("error", ""), "during an activity switch: 409 naming it", r)
             st, r = power(hub, "1", "on", dry=True)
             check(st == 200 and r.get("state") == "dry_run", "a dry run still answers", r)
+            st, r = power(hub, "5", "on")
+            check(st == 200 and r.get("state") == "nothing_to_send", "a request that sends nothing still answers", r)
             check(wait_quiet(hub), "activity 11 started")
             mark = log_len(log_path)
             st, r = power(hub, "1", "on")

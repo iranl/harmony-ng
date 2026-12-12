@@ -1225,7 +1225,8 @@ int orch_power_device(const char *device_id, int on, int dry_run, orch_device_po
     size_t n = 0;
     int rc = orch_build_device_power(device_id, on, steps, ORCH_MAX_STEPS, &n, info);
     if (rc == 0) info->step_count = n;
-    if (rc == 0 && !dry_run) {
+    /* A request that sends nothing answers at any time, as a dry run does */
+    if (rc == 0 && !dry_run && n > 0) {
         /* Refused, not queued, while something else sends: the job would interleave with a
          * switch's or Help's commands, and a second job would drop the first one's steps */
         pthread_mutex_lock(&g_act_lock);
@@ -1239,7 +1240,7 @@ int orch_power_device(const char *device_id, int on, int dry_run, orch_device_po
             rc = -2;
         }
         pthread_mutex_unlock(&g_act_lock);
-        if (rc == 0 && n > 0) {
+        if (rc == 0) {
             g_failed_steps = 0;
             orch_enqueue_steps(steps, n);
             snprintf(g_device_job, sizeof(g_device_job), "%s", device_id);
