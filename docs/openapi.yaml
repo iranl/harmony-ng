@@ -219,7 +219,7 @@ paths:
             description: First frame after the upgrade and the reply to get_snapshot
             example:
               type: snapshot
-              hub: {hub_id: "20140101120000-000001", hub_name: Living Room Hub, version: 2.2.0, api_version: 2, capabilities: [events, snapshot, ws_auth, ws_keepalive, ir_raw, ir_capture, mdns, legacy, mqtt_v2, rf_wake, update_state, sleep_timer, device_state], auth_enabled: false, uptime_sec: 34821, boot_time: 1762352379, legacy_enabled: false, mdns_enabled: false, ir_capture: false, updating: false, update_state: idle}
+              hub: {hub_id: "20140101120000-000001", hub_name: Living Room Hub, version: 2.2.0, api_version: 2, capabilities: [events, snapshot, ws_auth, ws_keepalive, ir_raw, ir_capture, mdns, legacy, mqtt_v2, rf_wake, update_state, sleep_timer, device_state, device_state_reports], auth_enabled: false, uptime_sec: 34821, boot_time: 1762352379, legacy_enabled: false, mdns_enabled: false, ir_capture: false, updating: false, update_state: idle}
               activity_state: {type: activity_state, activity: "-1", state: 0, stateName: idle, busy: false, sending: false, queued: null, seq: 3, ts: 1762387100}
               bt_status: null
               rf_status: null
@@ -256,7 +256,7 @@ paths:
                 version: 2.2.0
                 commit: abc1234
                 api_version: 2
-                capabilities: [events, snapshot, ws_auth, ws_keepalive, ir_raw, ir_capture, mdns, legacy, mqtt_v2, rf_wake, update_state, sleep_timer, device_state]
+                capabilities: [events, snapshot, ws_auth, ws_keepalive, ir_raw, ir_capture, mdns, legacy, mqtt_v2, rf_wake, update_state, sleep_timer, device_state, device_state_reports]
                 legacy_enabled: false
                 mdns_enabled: true
                 ir_capture: false
@@ -1818,7 +1818,7 @@ paths:
         - Devices & Commands
       summary: Device state
       description: |
-        The state the Hub keeps for each device that has a state source (docs/API.md section 13): whether it is on (power on, off or unknown), whether the source can see it (available), when that last changed (since, Hub clock seconds, null before the clock is set) and how old the last value is (age, seconds, null before the first one). Only devices whose stateSource is not assumed are listed. Display fields (volume, muted, playing, app, level) are present for the ha and plugin sources only, always all five. Open to the user role. Also pushed as the device_state WebSocket event and the retained MQTT <base>/device_state. Reports (13.4) are not accepted yet: ha and plugin devices are listed as unknown.
+        The state the Hub keeps for each device that has a state source (docs/API.md section 13): whether it is on (power on, off or unknown), whether the source can see it (available), when that last changed (since, Hub clock seconds, null before the clock is set) and how old the last value is (age, seconds, null before the first one). Only devices whose stateSource is not assumed are listed. Display fields (volume, muted, playing, app, level) are present for the ha and plugin sources only, always all five. Open to the user role. Also pushed as the device_state WebSocket event and the retained MQTT <base>/device_state. A ha device is unknown until its reporter sends a report (POST below); a plugin device stays unknown until the plugin protocol has a state datagram.
       parameters:
         - name: device
           in: query
@@ -1835,6 +1835,83 @@ paths:
                 devices:
                   - {device: "5", source: bt_link, available: true, power: "off", input: null, since: 1764768800, age: 1210}
                   - {device: "9", source: ha, available: false, power: unknown, input: null, volume: null, muted: null, playing: null, app: null, level: null, since: 1764768000, age: null}
+    post:
+      tags:
+        - Devices & Commands
+      summary: Device state report
+      description: |
+        A device state report (docs/API.md 13.4, capability device_state_reports): the state of every device the reporter reports, in one object. Admin only. The same object goes over the WebSocket action device_state and MQTT <base>/device_state/report. Only the reporter ha is taken here (plugins report through the plugin protocol). One report replaces everything the reporter said before: a device it leaves out, or whose entry is rejected, goes to unknown. available false stores power unknown. Nothing accepted from the reporter for 90 s makes all its devices unknown and forgets its session. RAM only. At most one accepted report a second. The checks run in this order: the 400s, the 403, the 429, the 409s, then the entries. While a Home Assistant instance is stored (section 12) only the bridge's WebSocket connection may report as ha (403 for any other sender, REST and MQTT included); the bridge's admin connection may send a report of up to 65535 bytes.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reporter, session, seq, states]
+              properties:
+                reporter: {type: string, enum: [ha]}
+                session: {type: integer, minimum: 0, maximum: 9007199254740991, description: Higher each time the reporter starts (its start time in milliseconds)}
+                seq: {type: integer, minimum: 0, maximum: 9007199254740991, description: Higher in each report of a session}
+                states:
+                  type: array
+                  maxItems: 96
+                  description: At most the Hub's device limit (96); each device once
+                  items:
+                    type: object
+                    required: [device, available, power]
+                    properties:
+                      device: {type: string, minLength: 1, maxLength: 63}
+                      available: {type: boolean}
+                      power: {type: string, enum: ["on", "off", unknown]}
+                      input: {type: [string, "null"], minLength: 1, maxLength: 63, description: "UTF-8 text without control characters; maxLength in bytes"}
+                      volume: {type: [number, "null"], minimum: 0, maximum: 1}
+                      muted: {type: [boolean, "null"]}
+                      playing: {type: [string, "null"], enum: [playing, paused, idle, null]}
+                      app: {type: [string, "null"], maxLength: 32, description: "UTF-8 text without control characters; maxLength in bytes"}
+                      level: {type: [number, "null"], minimum: 0, maximum: 1}
+            example:
+              reporter: ha
+              session: 1764769912000
+              seq: 17
+              states:
+                - {device: "3", available: true, power: "on", input: HDMI 2, volume: 0.35, muted: false, playing: playing, app: Netflix}
+                - {device: "12", available: true, power: "on", level: 0.5}
+      responses:
+        '200':
+          description: Accepted; the entries that could not be applied are listed with the reason
+          content:
+            application/json:
+              example: {ok: true, accepted: 1, rejected: [{device: "12", error: state source is probe}]}
+        '400':
+          description: Not valid JSON, reporter, session or seq missing or out of range, a reporter other than ha ("plugins report through the plugin protocol"), states not an array, an entry without a device id, a device named twice, more entries than the device limit
+          content:
+            application/json:
+              example: {ok: false, error: plugins report through the plugin protocol}
+        '401':
+          description: Authentication on and no credential
+        '403':
+          description: A user-role credential (admin only), or reporter ha from a sender that is not the Home Assistant bridge while an instance is stored
+          content:
+            application/json:
+              example: {ok: false, error: reporter ha is the Home Assistant bridge}
+        '409':
+          description: Out of order. The same session with a seq not higher than the last accepted one (last_seq), or a lower session (last_session). Both numbers are printed as whole numbers.
+          content:
+            application/json:
+              examples:
+                seq:
+                  value: {ok: false, error: seq not newer, last_seq: 17}
+                session:
+                  value: {ok: false, error: session older, last_session: 1764769912000}
+        '429':
+          description: More than one accepted report a second from the reporter; also sends Retry-After 1
+          headers:
+            Retry-After:
+              schema: {type: integer}
+          content:
+            application/json:
+              example: {ok: false, error: too many reports, retry_after: 1}
+
   /api/sleep-timer:
     get:
       tags:

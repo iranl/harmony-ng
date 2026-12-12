@@ -3,7 +3,7 @@
   "hub": {
     "hub_name": "Test Hub",
     "hub_id": "20140101120000-000001",
-    "version": "3.1.1",
+    "version": "4.0.0",
     "api_version": 2,
     "capabilities": [
       "events",
@@ -17,21 +17,23 @@
       "mqtt_v2",
       "rf_wake",
       "update_state",
-      "sleep_timer"
+      "sleep_timer",
+      "device_state",
+      "device_state_reports"
     ],
     "legacy_enabled": false,
     "mdns_enabled": true,
-    "boot_time": 1795741276,
+    "boot_time": 1796900083,
     "ir_capture": false,
     "updating": false,
     "update_state": "idle",
     "auth_enabled": false,
-    "uptime_sec": 174729
+    "uptime_sec": 38180
   },
   "activity_state": {
     "type": "activity_state",
     "seq": 1,
-    "ts": 1795916003,
+    "ts": 1796938261,
     "activity": "-1",
     "state": 0,
     "stateName": "idle",
@@ -41,8 +43,8 @@
   },
   "bt_status": {
     "type": "bt_status",
-    "seq": 3,
-    "ts": 1795916004,
+    "seq": 4,
+    "ts": 1796938262,
     "backend": "btstack",
     "pid": 1,
     "state": "connecting",
@@ -110,8 +112,8 @@
   },
   "rf_status": {
     "type": "rf_status",
-    "seq": 4,
-    "ts": 1795916005,
+    "seq": 5,
+    "ts": 1796938262,
     "running": true,
     "ok": true,
     "fw_version": "v39.00",
@@ -148,8 +150,11 @@
         "in_sync": true,
         "address": "E5F60718",
         "rf_address": "E5F60718",
-        "sw_version": "3.1.1",
+        "sw_version": "4.0.0",
         "remote_id": "20141001120000-000002",
+        "ota_sent": null,
+        "ota_available": false,
+        "needs_usb": false,
         "config_version": 7,
         "battery": {
           "percent": 87,
@@ -187,6 +192,9 @@
         "address": "None",
         "rf_address": "None",
         "sw_version": "unknown",
+        "ota_sent": null,
+        "ota_available": false,
+        "needs_usb": false,
         "config_version": 0,
         "battery": {
           "percent": 0,
@@ -224,6 +232,9 @@
         "address": "None",
         "rf_address": "None",
         "sw_version": "unknown",
+        "ota_sent": null,
+        "ota_available": false,
+        "needs_usb": false,
         "config_version": 0,
         "battery": {
           "percent": 0,
@@ -261,6 +272,9 @@
         "address": "None",
         "rf_address": "None",
         "sw_version": "unknown",
+        "ota_sent": null,
+        "ota_available": false,
+        "needs_usb": false,
         "config_version": 0,
         "battery": {
           "percent": 0,
@@ -298,6 +312,9 @@
         "address": "None",
         "rf_address": "None",
         "sw_version": "unknown",
+        "ota_sent": null,
+        "ota_available": false,
+        "needs_usb": false,
         "config_version": 0,
         "battery": {
           "percent": 0,
@@ -335,6 +352,9 @@
         "address": "None",
         "rf_address": "None",
         "sw_version": "unknown",
+        "ota_sent": null,
+        "ota_available": false,
+        "needs_usb": false,
         "config_version": 0,
         "battery": {
           "percent": 0,
@@ -359,10 +379,17 @@
       }
     ]
   },
+  "sleep_timer": {
+    "active": false,
+    "activity": null,
+    "minutes": null,
+    "endsAt": null,
+    "remainingS": null
+  },
   "mqtt_status": {
     "type": "mqtt_status",
     "seq": 2,
-    "ts": 1795916003,
+    "ts": 1796938261,
     "enabled": false,
     "connected": false,
     "broker": "",
@@ -370,14 +397,30 @@
     "baseTopic": "harmony/hub",
     "haDiscovery": true
   },
+  "device_state": [
+    {
+      "device": "1",
+      "source": "ha",
+      "available": false,
+      "power": "unknown",
+      "input": null,
+      "volume": null,
+      "muted": null,
+      "playing": null,
+      "app": null,
+      "level": null,
+      "since": 1796938261,
+      "age": null
+    }
+  ],
   "config": {
     "files": {
-      "devices": 1795916003,
-      "activities": 1795916003,
-      "settings": 1795916003,
-      "remote_map": 1795916003
+      "devices": 1796938261,
+      "activities": 1796938261,
+      "settings": 1796938261,
+      "remote_map": 1796938261
     }
   },
-  "seq": 4,
-  "ts": 1795916005
+  "seq": 5,
+  "ts": 1796938263
 }

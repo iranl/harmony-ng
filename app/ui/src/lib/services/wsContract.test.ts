@@ -18,6 +18,12 @@ const fields = {
   ir_capture: 'irCapture',
   ir_received: 'irReceived',
 } as const satisfies Record<string, keyof HubStore>;
+/**
+ * Recorded events the app does not consume yet. Each is still replayed and must leave the store
+ * as it was; any other event without a field above fails the test.
+ * - `device_state`: docs/API.md 13.5 (entries that changed, or `{"device", "removed": true}`).
+ */
+const notConsumed: readonly string[] = ['device_state'];
 
 let store: HubStore | undefined;
 afterEach(() => {
@@ -43,6 +49,18 @@ describe('recorded hub_daemon contract', () => {
       expect(store.mqttStatus).not.toHaveProperty('v2');
       for (const line of raw.trim().split('\n')) {
         const frame: unknown = JSON.parse(line);
+        if (isRecord(frame) && typeof frame.type === 'string' && notConsumed.includes(frame.type)) {
+          const s = store;
+          const view = () => ({
+            snapshot: s.snapshot,
+            lastSeq: s.lastSeq,
+            ...Object.fromEntries(Object.values(fields).map((f) => [f, s[f]])),
+          });
+          const before: unknown = JSON.parse(JSON.stringify(view()));
+          socket.message(line);
+          expect(view()).toEqual(before);
+          continue;
+        }
         if (!isRecord(frame) || typeof frame.type !== 'string' || !(frame.type in fields)) {
           throw new Error('Unmapped recorded event');
         }

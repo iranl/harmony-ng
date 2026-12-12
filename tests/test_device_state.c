@@ -22,18 +22,38 @@
  *         counted as the loader counts (first device of an id only)
  *   13.3  a round whose poll() fails gives no failure; 13.5 a removed form that could not be made
  *         for lack of memory goes out with the next event; any number of fallbacks logged once
+ *   13.4  reports: session and seq up to 2^53 - 1 kept whole and printed back exactly in the 409s,
+ *         2^53 and non-integers refused; the two 409s, a higher session restarts the seq count;
+ *         429 at the second report within a second, a 409 takes no place of that limit; rules 1
+ *         (a device left out or rejected goes to unknown), 2 (available false stores unknown),
+ *         3 (90 s of silence: unknown, session forgotten), states []; input moves since, a
+ *         display field only sends an event; each entry rejection and whole-report 400; the 403
+ *         of a sender that is not the bridge (a test hook: no bridge on main yet)
  *
  * Build: see tests/suite.d/18-device-state.sh
  */
 #define TEST_DEVICE_STATE 1
 #include "../payload/source/device_state.c"
+#include <math.h>
 
 int g_log_level = LOG_LVL_DEFAULT;
 
 /* ---- stubs of the rest of the Hub ---- */
 static cJSON *s_root;
+/* test_report_reload_race(): at the next acquire, play a save and a tick of the main loop before
+ * the caller gets its (now older) snapshot */
+static cJSON *s_race_next, *s_race_old;
+static int s_race_armed;
 const cJSON *config_store_devices_acquire(cfg_snap_t **snap) {
     (void)snap;
+    if (s_race_armed) {
+        s_race_armed = 0;
+        s_race_old = s_root;
+        s_root = s_race_next;          /* a save publishes a newer list... */
+        device_state_config_changed(); /* ...and tells the table */
+        device_state_tick();           /* the main loop rebuilds from it */
+        return s_race_old;             /* the caller still holds the list it read before */
+    }
     return s_root;
 }
 void config_store_release(cfg_snap_t **snap) { (void)snap; }
@@ -678,6 +698,468 @@ static void test_save_checks(void) {
     }
 }
 
+/* ---- reports (13.4) ---- */
+
+static char s_ans[8192];
+static int s_bridge_sender = -100;
+static int s_bridge_ok = 1;        /* the sender asked about is the bridge's socket */
+static int s_have_instance;        /* an instance is stored (12.1) */
+static unsigned int s_bridge_gen = 5, s_client_gen = 5;
+int ha_bridge_have_instance(void) { return s_have_instance; }
+int ha_bridge_is_bridge(int fd, unsigned int gen) {
+    s_bridge_sender = fd;
+    return s_bridge_ok && gen == s_bridge_gen;
+}
+unsigned int ws_client_gen(int fd) {
+    (void)fd;
+    return s_client_gen;
+}
+
+/* One report on the fake clock: the HTTP code, the answer as text in s_ans */
+static int rep_at(const char *json, long long now) {
+    cJSON *obj = json ? cJSON_Parse(json) : NULL;
+    cJSON *ans = NULL;
+    int code = ds_report(obj, 7, now, &ans);
+    char *t = ans ? cJSON_PrintUnformatted(ans) : NULL;
+    snprintf(s_ans, sizeof(s_ans), "%s", t ? t : "");
+    free(t);
+    cJSON_Delete(ans);
+    cJSON_Delete(obj);
+    return code;
+}
+
+/* A report of reporter ha with the given session, seq and states array text */
+static int rep(long long session, long long seq, const char *states, long long now) {
+    char buf[6144];
+    snprintf(buf, sizeof(buf), "{\"reporter\": \"ha\", \"session\": %lld, \"seq\": %lld, \"states\": %s}",
+             session, seq, states);
+    return rep_at(buf, now);
+}
+
+static const char *field_str(const char *id, const char *k) {
+    static char out[96];
+    cJSON *o = one(id, 0, WALL);
+    const cJSON *j = cJSON_GetObjectItem(o, k);
+    if (cJSON_IsString(j)) snprintf(out, sizeof(out), "%s", j->valuestring);
+    else if (cJSON_IsNull(j)) snprintf(out, sizeof(out), "null");
+    else if (cJSON_IsBool(j)) snprintf(out, sizeof(out), "%s", cJSON_IsTrue(j) ? "true" : "false");
+    else if (cJSON_IsNumber(j)) snprintf(out, sizeof(out), "%g", j->valuedouble);
+    else snprintf(out, sizeof(out), "(none)");
+    cJSON_Delete(o);
+    return out;
+}
+
+static int is_unknown(const char *id) {
+    ds_entry_t *e = ent(id);
+    return e && !e->available && e->power == DS_P_UNKNOWN && e->rep.set == 0;
+}
+
+#define DEVS4 "{\"devices\": [{\"id\": \"1\", \"stateSource\": \"ha\"}, {\"id\": \"2\", \"stateSource\": \"ha\"}," \
+              "{\"id\": \"3\", \"stateSource\": \"probe\", \"stateProbe\": {\"host\": \"192.0.2.10\", \"port\": 8009}}," \
+              "{\"id\": \"4\", \"type\": \"IR\"}, {\"id\": \"6\", \"plugin\": \"roku\", \"stateSource\": \"plugin\"}," \
+              "{\"id\": 7, \"stateSource\": \"ha\"}]}"
+
+static void reset_reporter(void) {
+    memset(&g_rep_ha, 0, sizeof(g_rep_ha));
+    __atomic_store_n(&g_config_changed, 0, __ATOMIC_SEQ_CST);
+}
+
+static void test_report_numbers(void) {
+    printf("[-] 13.4 session and seq up to 2^53 - 1, printed back exactly\n");
+    reset_reporter();
+    load(DEVS4, 1000000);
+    CHECK(DS_REPORT_GAP_MS == 1000 && DS_REPORT_STALE_MS == 90000, "one report a second, 90 s of silence");
+    int c = rep(1764769912000LL, 17, "[]", 1000000);
+    CHECK(c == 200, "a session like 1764769912000 is accepted (%d %s)", c, s_ans);
+    c = rep(1764769912000LL, 9007199254740991LL, "[]", 1001000);
+    CHECK(c == 200 && g_rep_ha.seq == 9007199254740991LL, "seq 2^53 - 1 is accepted and kept whole (%d %lld)", c, g_rep_ha.seq);
+    c = rep(1764769912000LL, 9007199254740991LL, "[]", 1002000);
+    CHECK(c == 409 && strcmp(s_ans, "{\"ok\":false,\"error\":\"seq not newer\",\"last_seq\":9007199254740991}") == 0,
+          "the same seq: 409 with last_seq printed exactly (%s)", s_ans);
+    c = rep_at("{\"reporter\": \"ha\", \"session\": 1764769912000, \"seq\": 9007199254740992, \"states\": []}", 1003000);
+    CHECK(c == 400 && strstr(s_ans, "seq must be an integer from 0 to 2^53 - 1"), "seq 2^53: 400 (%s)", s_ans);
+    c = rep_at("{\"reporter\": \"ha\", \"session\": 9007199254740992, \"seq\": 1, \"states\": []}", 1003000);
+    CHECK(c == 400 && strstr(s_ans, "session must be"), "session 2^53: 400 (%s)", s_ans);
+    c = rep(9007199254740991LL, 0, "[]", 1003000);
+    CHECK(c == 200 && g_rep_ha.session == 9007199254740991LL, "session 2^53 - 1: a restart, accepted (%d)", c);
+    c = rep(1764769912000LL, 18, "[]", 1004000);
+    CHECK(c == 409 && strcmp(s_ans, "{\"ok\":false,\"error\":\"session older\",\"last_session\":9007199254740991}") == 0,
+          "a lower session: 409 with last_session printed exactly (%s)", s_ans);
+    static const char *const bad[] = {
+        "{\"reporter\": \"ha\", \"session\": 1.5, \"seq\": 1, \"states\": []}",
+        "{\"reporter\": \"ha\", \"session\": -1, \"seq\": 1, \"states\": []}",
+        "{\"reporter\": \"ha\", \"session\": \"5\", \"seq\": 1, \"states\": []}",
+        "{\"reporter\": \"ha\", \"seq\": 1, \"states\": []}",
+        "{\"reporter\": \"ha\", \"session\": 5, \"states\": []}",
+        "{\"reporter\": \"ha\", \"session\": 5, \"seq\": 1e300, \"states\": []}",
+        "{\"reporter\": \"ha\", \"session\": 5, \"seq\": 0.5, \"states\": []}",
+    };
+    for (size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
+        c = rep_at(bad[i], 1005000);
+        CHECK(c == 400, "session or seq out of range or missing: 400 (%s -> %s)", bad[i], s_ans);
+    }
+    CHECK(g_rep_ha.session == 9007199254740991LL && g_rep_ha.seq == 0, "refused reports change nothing");
+}
+
+static void test_report_order_and_rate(void) {
+    printf("[-] 13.4 409, restart, 429\n");
+    reset_reporter();
+    load(DEVS4, 2000000);
+    long long s = 1764769912000LL;
+    CHECK(rep(s, 5, "[]", 2000000) == 200, "first report");
+    int c = rep(s, 6, "[]", 2000500);
+    CHECK(c == 429 && strcmp(s_ans, "{\"ok\":false,\"error\":\"too many reports\",\"retry_after\":1}") == 0,
+          "a second report within a second: 429 with retry_after 1 (%s)", s_ans);
+    c = rep(s, 6, "[]", 2000999);
+    CHECK(c == 429, "still 429 at 999 ms");
+    CHECK(rep(s, 6, "[]", 2001000) == 200, "accepted a second after the last accepted one (a 429 does not move it)");
+    c = rep(s, 6, "[]", 2002000);
+    CHECK(c == 409 && strstr(s_ans, "\"last_seq\":6"), "the same seq again: 409 (%s)", s_ans);
+    c = rep(s, 4, "[]", 2002000);
+    CHECK(c == 409 && strstr(s_ans, "seq not newer"), "a lower seq: 409");
+    CHECK(rep(s, 7, "[]", 2002001) == 200, "a 409 takes no place of the one-a-second limit: the next report goes at once");
+    c = rep(s - 1, 100, "[]", 2003001);
+    CHECK(c == 409 && strstr(s_ans, "\"last_session\":1764769912000"), "an older session: 409 (%s)", s_ans);
+    CHECK(rep(s + 1, 0, "[]", 2003002) == 200 && g_rep_ha.session == s + 1 && g_rep_ha.seq == 0,
+          "last_session + 1 goes on at once, with a new count of seq from 0");
+    CHECK(rep(s + 1, 0, "[]", 2004002) == 409, "and seq counts in the new session");
+    CHECK(rep(s + 1, 1, "[]", 2004003) == 200, "the next seq of the new session");
+}
+
+static void test_report_rules(void) {
+    printf("[-] 13.4 the rules\n");
+    reset_reporter();
+    load(DEVS4, 2990000);
+    take(2990000, WALL); /* the new entries' own event */
+    long long s = 100;
+    int c = rep(s, 1, "[{\"device\": \"1\", \"available\": true, \"power\": \"on\", \"input\": \"HDMI 2\", \"volume\": 0.35,"
+                       " \"muted\": false, \"playing\": \"playing\", \"app\": \"Netflix\"},"
+                       " {\"device\": \"2\", \"available\": true, \"power\": \"on\", \"level\": 0.5}]", 3000000);
+    CHECK(c == 200 && strcmp(s_ans, "{\"ok\":true,\"accepted\":2,\"rejected\":[]}") == 0, "both entries applied (%s)", s_ans);
+    CHECK(strcmp(field_str("1", "power"), "on") == 0 && strcmp(field_str("1", "input"), "HDMI 2") == 0 &&
+          strcmp(field_str("1", "volume"), "0.35") == 0 && strcmp(field_str("1", "muted"), "false") == 0 &&
+          strcmp(field_str("1", "playing"), "playing") == 0 && strcmp(field_str("1", "app"), "Netflix") == 0 &&
+          strcmp(field_str("1", "level"), "null") == 0 && strcmp(field_str("1", "age"), "0") == 0,
+          "the fields are stored and listed, a field left out is null, age from the report");
+    CHECK(strcmp(field_str("2", "level"), "0.5") == 0 && strcmp(field_str("2", "input"), "null") == 0, "level of device 2");
+    const char *ev = take(3000000, WALL);
+    CHECK(strstr(ev, "\"device\":\"1\"") && strstr(ev, "\"input\":\"HDMI 2\"") && strstr(ev, "\"app\":\"Netflix\"") &&
+          strstr(ev, "\"device\":\"2\""), "the device_state event carries the reported fields (%s)", ev);
+    long long since1 = ent("1")->since_ms;
+    /* a display field changes: an event, since stays */
+    CHECK(rep(s, 2, "[{\"device\": \"1\", \"available\": true, \"power\": \"on\", \"input\": \"HDMI 2\", \"volume\": 0.5},"
+                    " {\"device\": \"2\", \"available\": true, \"power\": \"on\", \"level\": 0.5}]", 3002000) == 200, "volume changes");
+    CHECK(ent("1")->since_ms == since1 && ent("1")->dirty, "a display field marks an event, since stays");
+    CHECK(!ent("2")->dirty, "an unchanged entry sends nothing");
+    ev = take(3002000, WALL);
+    CHECK(strstr(ev, "\"volume\":0.5") && strstr(ev, "\"muted\":null") && !strstr(ev, "\"device\":\"2\""),
+          "the event: whole entry, dropped fields null, only the changed device (%s)", ev);
+    /* the input changes: since moves */
+    CHECK(rep(s, 3, "[{\"device\": \"1\", \"available\": true, \"power\": \"on\", \"input\": \"HDMI 3\", \"volume\": 0.5},"
+                    " {\"device\": \"2\", \"available\": true, \"power\": \"on\", \"level\": 0.5}]", 3004000) == 200, "input changes");
+    CHECK(ent("1")->since_ms == 3004000, "a change of input moves since");
+    /* rule 1: a device left out goes to unknown */
+    CHECK(rep(s, 4, "[{\"device\": \"1\", \"available\": true, \"power\": \"on\"}]", 3006000) == 200, "device 2 left out");
+    CHECK(is_unknown("2") && strcmp(field_str("2", "level"), "null") == 0, "rule 1: a device left out goes to unknown, its fields null");
+    CHECK(strcmp(field_str("1", "input"), "null") == 0 && ent("1")->since_ms == 3006000, "and a field left out is null (input: since moves)");
+    /* rule 2: available false stores power unknown */
+    CHECK(rep(s, 5, "[{\"device\": \"1\", \"available\": false, \"power\": \"on\", \"app\": \"X\"}]", 3008000) == 200, "available false");
+    CHECK(ent("1")->power == DS_P_UNKNOWN && !ent("1")->available, "rule 2: available false stores power unknown whatever the entry says");
+    /* states [] */
+    CHECK(rep(s, 6, "[{\"device\": \"1\", \"available\": true, \"power\": \"off\"}, "
+                    "{\"device\": \"2\", \"available\": true, \"power\": \"on\"}]", 3010000) == 200, "both on and off");
+    c = rep(s, 7, "[]", 3012000);
+    CHECK(c == 200 && strcmp(s_ans, "{\"ok\":true,\"accepted\":0,\"rejected\":[]}") == 0 && is_unknown("1") && is_unknown("2"),
+          "states []: valid, every device of the reporter goes to unknown (%s)", s_ans);
+    CHECK(rep(s, 7, "[]", 3014000) == 409, "and it counted for seq");
+    /* a numeric id in the configuration is the same device */
+    CHECK(rep(s, 8, "[{\"device\": \"7\", \"available\": true, \"power\": \"on\"}]", 3016000) == 200 &&
+          ent("7") && ent("7")->power == DS_P_ON, "a device whose id is a number in devices.json (%s)", s_ans);
+    /* rule 3: 90 s without an accepted report */
+    CHECK(rep(s, 9, "[{\"device\": \"1\", \"available\": true, \"power\": \"on\"}]", 3018000) == 200, "on again");
+    ds_tick_locked(3018000 + 89999);
+    CHECK(ent("1")->power == DS_P_ON && g_rep_ha.known, "89.999 s later: still on");
+    clear_log();
+    ds_tick_locked(3018000 + 90000);
+    CHECK(is_unknown("1") && !g_rep_ha.known, "rule 3: 90 s without a report: unknown, the session forgotten");
+    CHECK(has_log("reporter ha sent nothing for 90 s"), "logged");
+    CHECK(rep(s - 50, 0, "[{\"device\": \"1\", \"available\": true, \"power\": \"on\"}]", 3018000 + 90001) == 200 &&
+          ent("1")->power == DS_P_ON, "a lower session is then accepted (%s)", s_ans);
+    /* rule 1 for a rejected entry */
+    c = rep(s - 50, 1, "[{\"device\": \"1\", \"available\": true, \"power\": \"on\", \"volume\": 2}]", 3018000 + 92000);
+    CHECK(c == 200 && is_unknown("1"), "a device whose entry is rejected is not applied: unknown (%s)", s_ans);
+    /* a changed source drops the reported state */
+    CHECK(rep(s - 50, 2, "[{\"device\": \"1\", \"available\": true, \"power\": \"on\", \"input\": \"TV\"}]", 3018000 + 94000) == 200, "on");
+    load("{\"devices\": [{\"id\": \"1\", \"stateSource\": \"probe\", \"stateProbe\": {\"host\": \"192.0.2.10\", \"port\": 80}}]}", 3018000 + 95000);
+    CHECK(ent("1")->rep.set == 0 && ent("1")->power == DS_P_UNKNOWN, "a device that leaves the ha source drops what was reported");
+}
+
+static void test_report_stale_before_tick(void) {
+    printf("[-] 13.4 rule 3 also holds for a report that comes before the next tick\n");
+    reset_reporter();
+    load(DEVS4, 6000000);
+    CHECK(rep(500, 3, "[]", 6000000) == 200, "session 500 accepted");
+    int c = rep(400, 1, "[]", 6000000 + 95000);
+    CHECK(c == 200 && g_rep_ha.session == 400,
+          "95 s later, no tick in between: a lower session is accepted, the old one is forgotten (%d %s)", c, s_ans);
+}
+
+static void test_report_long_ids(void) {
+    printf("[-] 13.4 device ids up to 63 bytes, compared whole\n");
+    reset_reporter();
+    char a[64], b[64], pre[32], cfg[512], st[512];
+    memset(a, 'd', 63);
+    a[63] = '\0'; /* the longest id the sanitizer keeps */
+    snprintf(b, sizeof(b), "%s", a);
+    b[40] = '\0'; /* shares its first 31 bytes with a */
+    snprintf(pre, sizeof(pre), "%.31s", a);         /* the 31-byte prefix of both */
+    snprintf(cfg, sizeof(cfg), "{\"devices\": [{\"id\": \"%s\", \"stateSource\": \"ha\"},"
+             " {\"id\": \"%s\", \"stateSource\": \"ha\"}]}", a, b);
+    load(cfg, 7000000);
+    CHECK(g_n == 2 && ent(a) && ent(b), "two ids alike in their first 31 bytes get two entries");
+    snprintf(st, sizeof(st), "[{\"device\": \"%s\", \"available\": true, \"power\": \"on\"},"
+             " {\"device\": \"%s\", \"available\": true, \"power\": \"off\"}]", a, b);
+    int c = rep(1, 1, st, 7000000);
+    CHECK(c == 200 && strstr(s_ans, "\"accepted\":2,\"rejected\":[]"), "both take their report (%d %s)", c, s_ans);
+    CHECK(ent(a) && ent(a)->power == DS_P_ON && ent(b) && ent(b)->power == DS_P_OFF, "each its own state");
+    snprintf(st, sizeof(st), "[{\"device\": \"%s\", \"available\": true, \"power\": \"on\"}]", pre);
+    c = rep(1, 2, st, 7001000);
+    CHECK(c == 200 && strstr(s_ans, "device does not exist"), "the 31-byte prefix is not a device (%s)", s_ans);
+}
+
+static void test_report_text(void) {
+    printf("[-] 13.4 input and app: UTF-8 text without control characters\n");
+    static const struct {
+        const char *field, *text;
+        int ok;
+    } cases[] = {
+        {"input", "HDMI 1", 1},
+        {"app", "Caf\xc3\xa9", 1},              /* e with an acute accent */
+        {"app", "\xe2\x96\xb6 TV", 1},          /* U+25B6 */
+        {"input", "Game \xf0\x9f\x8e\xae", 1},  /* U+1F3AE */
+        {"app", "<b>x</b>", 1},                 /* markup is text: the reader escapes it */
+        {"app", "Caf\xc3", 0},                  /* a UTF-8 sequence cut at the end */
+        {"input", "a\xc3" "b", 0},              /* cut in the middle */
+        {"input", "\xa9" "x", 0},               /* a continuation byte first */
+        {"app", "\xc0\xaf", 0},                 /* overlong */
+        {"app", "\xe0\x80\xaf", 0},             /* overlong, three bytes */
+        {"input", "\xed\xa0\x80", 0},           /* a surrogate */
+        {"input", "\xf4\x90\x80\x80", 0},       /* past U+10FFFF */
+        {"app", "\xc2\x85", 0},                 /* a C1 control character */
+        {"input", "a\\u0001b", 0},              /* a control character, escaped in the JSON */
+        {"app", "a\\tb", 0},
+        {"input", "a\\u007fb", 0},
+    };
+    long long seq = 1;
+    long long now = 8000000;
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        reset_reporter();
+        load(DEVS4, now);
+        char st[256];
+        snprintf(st, sizeof(st), "[{\"device\": \"1\", \"available\": true, \"power\": \"on\", \"%s\": \"%s\"}]",
+                 cases[i].field, cases[i].text);
+        int c = rep(1, seq++, st, now);
+        int taken = c == 200 && strstr(s_ans, "\"accepted\":1,") != NULL;
+        CHECK(taken == cases[i].ok, "%s case %u: %s (%s)", cases[i].field, (unsigned)i,
+              cases[i].ok ? "taken" : "the entry is rejected", s_ans);
+        if (!cases[i].ok)
+            CHECK(strstr(s_ans, "must be UTF-8 text without control characters") != NULL,
+                  "  with the reason");
+        now += 1000;
+    }
+}
+
+static void test_report_order_and_bounds(void) {
+    printf("[-] 13.4 order of the checks, device id bounds, reload before a report, age\n");
+    reset_reporter();
+    load(DEVS4, 9000000);
+    CHECK(rep(9, 5, "[]", 9000000) == 200, "a first report");
+    int c = rep(9, 5, "[]", 9000500);
+    CHECK(c == 429, "the same seq within a second: the 429 comes before the 409 (%d %s)", c, s_ans);
+    c = rep(8, 6, "[]", 9000600);
+    CHECK(c == 429, "a lower session within a second: 429 too (%d)", c);
+
+    s_have_instance = 1;
+    s_bridge_ok = 0;
+    c = rep_at("{\"reporter\": \"ha\", \"session\": 9, \"seq\": 7}", 9002000);
+    CHECK(c == 400 && strstr(s_ans, "states must be an array"),
+          "an invalid report from a sender that is not the bridge: the 400 comes before the 403 (%d %s)", c, s_ans);
+    s_bridge_ok = 1;
+    s_have_instance = 0;
+
+    char dev64[80], st[256];
+    memset(dev64, 'x', 64);
+    dev64[64] = '\0';
+    snprintf(st, sizeof(st), "[{\"device\": \"%s\", \"available\": true, \"power\": \"on\"}]", dev64);
+    c = rep(9, 8, st, 9003000);
+    CHECK(c == 400 && strstr(s_ans, "needs a device id (a string of 1 to 63 bytes)"), "a 64-byte device id: 400 (%s)", s_ans);
+    c = rep(9, 8, "[{\"device\": \"\", \"available\": true, \"power\": \"on\"}]", 9003000);
+    CHECK(c == 400 && strstr(s_ans, "needs a device id"), "an empty device id: 400 (%s)", s_ans);
+
+    /* a device given the ha source by a save takes a report at once, before the next tick */
+    cJSON_Delete(s_root);
+    s_root = cJSON_Parse("{\"devices\": [{\"id\": \"1\", \"stateSource\": \"ha\"}, {\"id\": \"4\", \"stateSource\": \"ha\"}]}");
+    device_state_config_changed();
+    c = rep(9, 9, "[{\"device\": \"4\", \"available\": true, \"power\": \"on\"}]", 9004000);
+    CHECK(c == 200 && strstr(s_ans, "\"accepted\":1,\"rejected\":[]"),
+          "a device just given the ha source takes the report before any tick (%s)", s_ans);
+
+    /* age counts from the last report that applied an entry of the device, not any report */
+    c = rep(9, 10, "[{\"device\": \"1\", \"available\": true, \"power\": \"on\"}]", 9005000);
+    CHECK(c == 200, "device 1 reported");
+    c = rep(9, 11, "[{\"device\": \"1\", \"available\": true, \"power\": \"on\", \"volume\": 7}]", 9010000);
+    CHECK(c == 200 && strstr(s_ans, "volume must be"), "5 s later its entry is rejected");
+    cJSON *o = one("1", 9015000, WALL);
+    const cJSON *ja = cJSON_GetObjectItem(o, "age");
+    CHECK(cJSON_IsNumber(ja) && ja->valuedouble == 10, "10 s after the last applied entry its age is 10, not 5 (%g)",
+          cJSON_IsNumber(ja) ? ja->valuedouble : -1.0);
+    cJSON_Delete(o);
+}
+
+static void test_report_reload_race(void) {
+    printf("[-] 13.1 a report rebuilding the table never undoes a newer rebuild of the main loop\n");
+    reset_reporter();
+    load("{\"devices\": [{\"id\": \"1\", \"stateSource\": \"ha\"}]}", 5000000);
+    g_built_count = __atomic_load_n(&g_config_count, __ATOMIC_SEQ_CST);
+    device_state_config_changed(); /* the list above was saved: the report rebuilds first */
+    s_race_next = cJSON_Parse("{\"devices\": [{\"id\": \"1\", \"stateSource\": \"ha\"},"
+                              " {\"id\": \"8\", \"stateSource\": \"ha\"}]}");
+    s_race_armed = 1;
+    int c = rep(1, 1, "[{\"device\": \"8\", \"available\": true, \"power\": \"on\"}]", 5000000);
+    CHECK(s_race_armed == 0, "the save and the tick ran between the snapshot of the report and its lock");
+    CHECK(c == 200 && strstr(s_ans, "\"accepted\":1,\"rejected\":[]"),
+          "a device added by the newer save takes the report (%d %s)", c, s_ans);
+    device_state_tick();
+    CHECK(ent("8") != NULL, "and the table keeps the newer list after the next tick");
+    cJSON_Delete(s_race_old);
+    s_race_old = NULL;
+}
+
+static void test_report_rejections(void) {
+    printf("[-] 13.4 entry rejections and whole-report refusals\n");
+    reset_reporter();
+    load(DEVS4, 4000000);
+    char longin[80], longapp[48], okin[80], okapp[48];
+    memset(longin, 'i', 64); longin[64] = '\0';
+    memset(okin, 'i', 63); okin[63] = '\0';
+    memset(longapp, 'a', 33); longapp[33] = '\0';
+    memset(okapp, 'a', 32); okapp[32] = '\0';
+    char states[4096];
+    snprintf(states, sizeof(states),
+             "[{\"device\": \"99\", \"available\": true, \"power\": \"on\"},"
+             " {\"device\": \"3\", \"available\": true, \"power\": \"on\"},"
+             " {\"device\": \"4\", \"available\": true, \"power\": \"on\"},"
+             " {\"device\": \"6\", \"available\": true, \"power\": \"on\"},"
+             " {\"device\": \"1\", \"available\": true, \"power\": \"on\", \"input\": \"%s\", \"app\": \"%s\", \"volume\": 1, \"level\": 0},"
+             " {\"device\": \"2\", \"available\": true, \"power\": \"on\", \"input\": \"%s\"}]",
+             okin, okapp, longin);
+    int c = rep(1, 1, states, 4000000);
+    CHECK(c == 200 && strstr(s_ans, "\"accepted\":1") &&
+          strstr(s_ans, "{\"device\":\"99\",\"error\":\"device does not exist\"}") &&
+          strstr(s_ans, "{\"device\":\"3\",\"error\":\"state source is probe\"}") &&
+          strstr(s_ans, "{\"device\":\"4\",\"error\":\"state source is assumed\"}") &&
+          strstr(s_ans, "{\"device\":\"6\",\"error\":\"state source is plugin\"}") &&
+          strstr(s_ans, "{\"device\":\"2\",\"error\":\"input must be a name of 1 to 63 bytes, or null\"}"),
+          "unknown device, another source, a 64-byte input: rejected, the rest applied (%s)", s_ans);
+    CHECK(ent("1")->power == DS_P_ON && strlen(ent("1")->rep.input) == 63 && strlen(ent("1")->rep.app) == 32 &&
+          ent("1")->rep.volume == 1 && ent("1")->rep.level == 0, "63-byte input, 32-byte app, volume 1 and level 0 taken");
+    static const char *const bad[][2] = {
+        { "\"available\": true, \"power\": \"on\", \"volume\": 1.01", "volume must be from 0 to 1, or null" },
+        { "\"available\": true, \"power\": \"on\", \"volume\": -0.01", "volume must be from 0 to 1, or null" },
+        { "\"available\": true, \"power\": \"on\", \"volume\": \"0.5\"", "volume must be from 0 to 1, or null" },
+        { "\"available\": true, \"power\": \"on\", \"level\": 1.5", "level must be from 0 to 1, or null" },
+        { "\"available\": true, \"power\": \"on\", \"muted\": \"yes\"", "muted must be true, false or null" },
+        { "\"available\": true, \"power\": \"on\", \"playing\": \"stopped\"", "playing must be playing, paused, idle or null" },
+        { "\"available\": true, \"power\": \"on\", \"app\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"", "app must be a string of at most 32 bytes, or null" },
+        { "\"available\": true, \"power\": \"on\", \"app\": 5", "app must be a string of at most 32 bytes, or null" },
+        { "\"available\": true, \"power\": \"on\", \"input\": \"\"", "input must be a name of 1 to 63 bytes, or null" },
+        { "\"available\": true, \"power\": \"on\", \"input\": 2", "input must be a name of 1 to 63 bytes, or null" },
+        { "\"available\": true, \"power\": \"standby\"", "power must be on, off or unknown" },
+        { "\"available\": true", "power must be on, off or unknown" },
+        { "\"power\": \"on\"", "available must be true or false" },
+        { "\"available\": \"true\", \"power\": \"on\"", "available must be true or false" },
+    };
+    for (size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
+        char st[512];
+        snprintf(st, sizeof(st), "[{\"device\": \"1\", %s}]", bad[i][0]);
+        c = rep(1, 2 + (long long)i, st, 4001000 + 1000 * (long long)i);
+        char want[200];
+        snprintf(want, sizeof(want), "\"rejected\":[{\"device\":\"1\",\"error\":\"%s\"}]", bad[i][1]);
+        CHECK(c == 200 && strstr(s_ans, want) && strstr(s_ans, "\"accepted\":0"), "{%s}: rejected (%s)", bad[i][0], s_ans);
+    }
+    CHECK(rep(1, 100, "[{\"device\": \"1\", \"available\": true, \"power\": \"on\", \"volume\": null, \"muted\": null,"
+                      " \"playing\": null, \"app\": null, \"input\": null, \"level\": null}]", 4100000) == 200 &&
+          strstr(s_ans, "\"accepted\":1") && ent("1")->rep.set == 0, "every display field and input may be null");
+    CHECK(rep(1, 101, "[{\"device\": \"1\", \"available\": true, \"power\": \"on\", \"volume\": -0.0}]", 4102000) == 200 &&
+          !signbit(ent("1")->rep.volume) && strcmp(field_str("1", "volume"), "0") == 0, "a volume of -0 is stored and listed as 0");
+
+    printf("[-] whole report refusals\n");
+    long long t = 4200000;
+    c = rep_at(NULL, t);
+    CHECK(c == 400 && strstr(s_ans, "not valid JSON"), "not JSON: 400 (%s)", s_ans);
+    c = rep_at("[1, 2]", t);
+    CHECK(c == 400 && strstr(s_ans, "not valid JSON"), "not an object: 400 (%s)", s_ans);
+    c = rep_at("{\"session\": 1, \"seq\": 1, \"states\": []}", t);
+    CHECK(c == 400 && strstr(s_ans, "reporter required"), "no reporter: 400 (%s)", s_ans);
+    c = rep_at("{\"reporter\": \"roku\", \"session\": 1, \"seq\": 1, \"states\": []}", t);
+    CHECK(c == 400 && strcmp(s_ans, "{\"ok\":false,\"error\":\"plugins report through the plugin protocol\"}") == 0,
+          "a reporter other than ha: 400 naming the plugin protocol (%s)", s_ans);
+    c = rep_at("{\"reporter\": \"ha\", \"session\": 1, \"seq\": 1000}", t);
+    CHECK(c == 400 && strstr(s_ans, "states must be an array"), "no states: 400 (%s)", s_ans);
+    c = rep(1, 1000, "{}", t);
+    CHECK(c == 400 && strstr(s_ans, "states must be an array"), "states not an array: 400");
+    c = rep(1, 1000, "[5]", t);
+    CHECK(c == 400 && strstr(s_ans, "states[0] needs a device id"), "an entry that is not an object: 400 (%s)", s_ans);
+    c = rep(1, 1000, "[{\"device\": 1, \"available\": true, \"power\": \"on\"}]", t);
+    CHECK(c == 400 && strstr(s_ans, "states[0] needs a device id"), "a device that is not a string: 400 (%s)", s_ans);
+    c = rep(1, 1000, "[{\"device\": \"1\", \"available\": true, \"power\": \"on\"}, {\"device\": \"1\", \"available\": false, \"power\": \"off\"}]", t);
+    CHECK(c == 400 && strstr(s_ans, "device 1 is named twice"), "a device named twice: 400 (%s)", s_ans);
+    char many[8192];
+    size_t len = (size_t)snprintf(many, sizeof(many), "[");
+    for (int i = 0; i <= DS_MAX; i++)
+        len += (size_t)snprintf(many + len, sizeof(many) - len, "%s{\"device\": \"d%d\", \"available\": true, \"power\": \"on\"}",
+                                i ? "," : "", i);
+    snprintf(many + len, sizeof(many) - len, "]");
+    c = rep(1, 1000, many, t);
+    CHECK(c == 400 && strstr(s_ans, "more entries than the Hub's device limit (96)"),
+          "%d entries, one more than the device limit (MAX_IR_DEVICES): 400 (%s)", DS_MAX + 1, s_ans);
+    {
+        /* exactly the limit is no whole-report refusal (each entry is then a device that does not exist) */
+        char exact[8192];
+        size_t l2 = (size_t)snprintf(exact, sizeof(exact), "[");
+        for (int i = 0; i < DS_MAX; i++)
+            l2 += (size_t)snprintf(exact + l2, sizeof(exact) - l2, "%s{\"device\": \"d%d\", \"available\": true, \"power\": \"on\"}",
+                                   i ? "," : "", i);
+        snprintf(exact + l2, sizeof(exact) - l2, "]");
+        c = rep(1, 1000, exact, t);
+        CHECK(c == 200 && strstr(s_ans, "\"accepted\":0"), "%d entries: taken, each checked (%d)", DS_MAX, c);
+    }
+    CHECK(g_rep_ha.seq == 1000, "the refused reports changed nothing (seq %lld)", g_rep_ha.seq);
+
+    printf("[-] 403: reporter ha from a sender that is not the bridge\n");
+    s_have_instance = 1;
+    s_bridge_ok = 0;
+    c = rep(1, 1001, "[]", t + 5000);
+    CHECK(c == 403 && strcmp(s_ans, "{\"ok\":false,\"error\":\"reporter ha is the Home Assistant bridge\"}") == 0 &&
+          s_bridge_sender == 7, "the sender is asked about, not the bridge: 403 (%s)", s_ans);
+    CHECK(g_rep_ha.seq == 1000, "and nothing changed");
+    s_bridge_ok = 1;
+    c = rep(1, 1001, "[]", t + 6000);
+    CHECK(c == 200, "the bridge: accepted");
+    s_have_instance = 0;
+    CHECK(ha_bridge_report_sender_ok(DEVICE_STATE_SENDER_REST) && ha_bridge_report_sender_ok(DEVICE_STATE_SENDER_MQTT) &&
+          ha_bridge_report_sender_ok(3), "with no instance stored every sender may report as ha");
+    s_have_instance = 1;
+    s_bridge_ok = 1;
+    CHECK(!ha_bridge_report_sender_ok(DEVICE_STATE_SENDER_REST) && !ha_bridge_report_sender_ok(DEVICE_STATE_SENDER_MQTT),
+          "with an instance stored REST and MQTT may not report as ha");
+    CHECK(ha_bridge_report_sender_ok(7), "the bridge's own connection may");
+    s_client_gen = 6;
+    CHECK(!ha_bridge_report_sender_ok(7), "the bridge's socket number with another generation (closed and reused) may not");
+    s_client_gen = 5;
+    s_have_instance = 0;
+}
+
 int main(void) {
     test_constants();
     test_table();
@@ -689,8 +1171,17 @@ int main(void) {
     test_poll_error();
     test_entries_and_events();
     test_save_checks();
+    test_report_numbers();
+    test_report_order_and_rate();
+    test_report_rules();
+    test_report_rejections();
+    test_report_reload_race();
+    test_report_stale_before_tick();
+    test_report_long_ids();
+    test_report_text();
+    test_report_order_and_bounds();
     cJSON_Delete(s_root);
     if (s_fail) return 1;
-    printf("[+] test_device_state: table, bt_link, probe, events and save checks\n");
+    printf("[+] test_device_state: table, bt_link, probe, events, save checks and reports\n");
     return 0;
 }

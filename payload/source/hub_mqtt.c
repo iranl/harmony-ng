@@ -448,6 +448,13 @@ static void on_cmd(const char *topic, const char *payload, size_t len, void *ud)
         cJSON_DeleteItemFromObjectCaseSensitive(req, "action");
         cJSON_AddStringToObject(req, "action", "ir_raw");
     }
+    const char *act = obj_str(req, "action");
+    if (act && strcmp(act, "device_state") == 0 && mqtt_message_retained()) {
+        /* as on <base>/device_state/report: a replayed report would show an old state as fresh */
+        HUB_LOG_WARN("MQTT cmd device_state: a retained report is ignored (publish reports without retain)");
+        cJSON_Delete(req);
+        return;
+    }
     /* NULL: the reply comes later (update_check), through hub_mqtt_deliver_reply */
     cJSON *reply = hub_cmd_execute_from(req, 2 /* ROLE_ADMIN: the broker is trusted */, HUB_CMD_ORIGIN_MQTT);
     if (reply) hub_mqtt_deliver_reply(req, reply);
@@ -940,10 +947,58 @@ static void on_alias(const char *topic, const char *payload, size_t len, void *u
     }
 }
 
+/* <base>/device_state/report (docs/API.md 13.4): a device state report. The broker is trusted as
+ * admin (8.1). No reply: a refusal is logged, as a warning at most once a minute per code, at the
+ * developer level otherwise (a reporter stuck on a 409, or two reporters on one broker taking turns,
+ * must not fill the log in RAM) */
+static void on_device_state_report(const char *topic, const char *payload, size_t len, void *ud) {
+    (void)topic;
+    (void)len;
+    (void)ud;
+    /* the time of the last warning for each refusal code (400, 403, 409, 429, 500) */
+    static struct {
+        int code;
+        uint64_t ms;
+    } warned[8];
+    if (mqtt_message_retained()) {
+        /* a retained report is replayed by the broker at every subscribe: after a Hub restart it
+         * would show an old state as fresh with no reporter there (13.4 rules 3 and 5) */
+        HUB_LOG_WARN("MQTT device_state/report: a retained report is ignored (publish reports without retain)");
+        return;
+    }
+    cJSON *req = (payload && payload[0]) ? cJSON_Parse(payload) : NULL;
+    cJSON *ans = NULL;
+    int code = device_state_report(req, DEVICE_STATE_SENDER_MQTT, &ans);
+    cJSON_Delete(req);
+    if (code != 200) {
+        const cJSON *je = ans ? cJSON_GetObjectItemCaseSensitive(ans, "error") : NULL;
+        const char *why = cJSON_IsString(je) ? je->valuestring : "refused";
+        uint64_t now = mono_ms();
+        int k = 0;
+        for (int i = 0; i < 8; i++) {
+            if (warned[i].code == code) {
+                k = i;
+                break;
+            }
+            if (warned[i].ms < warned[k].ms) k = i; /* else the free or the oldest slot */
+        }
+        if (warned[k].code != code || !warned[k].ms || now - warned[k].ms >= 60000) {
+            HUB_LOG_WARN("MQTT device_state/report refused (%d): %s", code, why);
+            warned[k].code = code;
+            warned[k].ms = now ? now : 1;
+        } else {
+            HUB_LOG_DEV("MQTT device_state/report refused (%d): %s", code, why);
+        }
+    }
+    cJSON_Delete(ans);
+}
+
 static void subscribe_cmd_topics(void) {
     char t[256];
     snprintf(t, sizeof(t), "%s/cmd", g_mqtt_base_topic);
     mqtt_subscribe(t, on_cmd, NULL);
+    snprintf(t, sizeof(t), "%s/device_state/report", g_mqtt_base_topic);
+    mqtt_subscribe(t, on_device_state_report, NULL);
     snprintf(t, sizeof(t), "%s/ir/raw", g_mqtt_base_topic);
     mqtt_subscribe(t, on_cmd, NULL);
     static const char *const aliases[] = { "activity/set", "send_command", "command/#", "sync", "remote/+/sleep", "remote/sleep", "sleep_timer/set", NULL };
