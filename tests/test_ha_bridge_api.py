@@ -12,7 +12,7 @@ command-save, device-delete, a new device's id), leaving the export and the remo
 that drops the last reference (an activity, a key map; a device's own map page and a key layer
 do not count), a retired id asked for by device-save, GET /api/ha-bridge, the ha_bridge event and
 snapshot field, and forget. Review of #423: the exact frame limits (4095/4096 for a user token,
-65535/65536 for an admin token, past 4095 only ha_catalog), no remote sync from a catalog, the
+65535/65536 for an admin token, past 4095 only ha_catalog and device_state), no remote sync from a catalog, the
 send answers that name Home Assistant, the real write gate probed with command-save during
 catalogs, and on a second Hub the plain devices a downgrade leaves (counted nowhere, retyped,
 deleted with their id retired, still clashing) and an import on a Hub without Home Assistant
@@ -651,7 +651,14 @@ def main():
         r = send_sized(b_adm, {"action": "cancel_commands", "msgId": 4}, 4095)
         check(r not in ("closed", None), "admin token: a 4095-byte frame of another action is taken", str(r)[:120])
         r = send_sized(b_adm, {"action": "cancel_commands", "msgId": 5}, 5000)
-        check(r == "closed", "admin token: past 4095 bytes only ha_catalog: another action closes it", str(r)[:120])
+        check(r == "closed", "admin token: past 4095 bytes only ha_catalog and device_state: another action closes it",
+              str(r)[:120])
+        b_adm.close()
+        b_adm = Bridge(admin_tok)
+        r = send_sized(b_adm, {"action": "device_state", "msgId": 9, "reporter": "ha", "session": 1, "seq": 1,
+                               "states": "x"}, 5000)
+        check(isinstance(r, dict) and r.get("code") == 400, "admin token: a 5000-byte device_state is taken (400 ack)",
+              str(r)[:120])
         b_adm.close()
         # second review of #423: 5000 bytes that are not JSON close it too; 4096 bytes of ha_catalog
         # are still taken
@@ -733,6 +740,21 @@ def main():
         st, r = call("GET", "/api/ha-bridge", tok=guest)
         check(r.get("connected") is True and r.get("name") == "Home" and isinstance(r.get("since"), (int, float)),
               "GET /api/ha-bridge: connected", str(r))
+
+        # ---- device state reports (13.4) while an instance is stored: the bridge's connection only
+        rep = {"action": "device_state", "msgId": 50, "reporter": "ha", "session": 1, "seq": 1,
+               "states": [{"device": lights_id, "available": True, "power": "on"}]}
+        r = send_sized(bridge, rep, 6000)
+        check(isinstance(r, dict) and r.get("ok") is True and r.get("accepted") == 1,
+              "a 6000-byte report from the bridge's connection is taken and applied", str(r)[:200])
+        body = {k: v for k, v in rep.items() if k not in ("action", "msgId")}
+        st, r = call("POST", "/api/device-state", dict(body, seq=2), session)
+        check(st == 403 and (r or {}).get("error") == "reporter ha is the Home Assistant bridge",
+              "an admin REST report as ha while an instance is stored: 403", "%s %s" % (st, r))
+        other = Bridge(admin_tok)
+        r = send_sized(other, dict(rep, msgId=51, seq=2), 300)
+        check(isinstance(r, dict) and r.get("code") == 403, "another admin WebSocket client: 403", str(r)[:200])
+        other.close()
 
         # ---- unchanged: answered at once, nothing written
         mtime = os.stat(os.path.join(hub.data_dir, "config", "devices.json")).st_mtime_ns

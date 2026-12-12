@@ -29,3 +29,12 @@ int remote_record_platform(const char *exe_path, const char *data_dir, const cha
     unlink(tmp);
     return -1;
 }
+
+bool remote_volume_is_squashfs(const char *dev) {
+    char magic[4];
+    int fd = open(dev, O_RDONLY | O_CLOEXEC);
+    if (fd < 0) return false;
+    bool yes = read(fd, magic, sizeof(magic)) == (ssize_t)sizeof(magic) && memcmp(magic, "hsqs", sizeof(magic)) == 0;
+    close(fd);
+    return yes;
+}

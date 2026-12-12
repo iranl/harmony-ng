@@ -60,7 +60,7 @@ static void publish_ha_bridge_state(void);
 static char g_mqtt_host[128] = "";
 static int  g_mqtt_port = 1883;
 char g_mqtt_base_topic[128] = "harmony/hub";
-static char g_mqtt_cid[64] = "harmony-local-mqtt";
+static char g_mqtt_cid[64] = HUB_MQTT_LEGACY_CLIENT_ID;
 static char g_mqtt_user[256] = "";
 static char g_mqtt_pass[256] = "";
 static char g_mqtt_discovery_prefix[64] = "homeassistant";
@@ -81,6 +81,21 @@ static time_t g_last_mqtt_retry = 0;
 static int g_last_mqtt_connected = 0;
 static int g_mqtt_retry_interval = 5;
 static int g_cleared_old = 0;
+/* A connection lost this soon after it was made does not reset the reconnect backoff: when the
+ * broker keeps dropping it (most often another client connecting with the same client id),
+ * reconnecting at once only takes the connection back from that client every few seconds. */
+#define MQTT_SHORT_SESSION_MS 30000
+static long long g_mqtt_connected_at_ms;
+static int g_mqtt_short_sessions;
+
+/* The short-session threshold; a test build takes another from HARMONY_TEST_MQTT_SHORT_SESSION_MS */
+static long long short_session_ms(void) {
+#ifdef TEST_HARNESS
+    const char *v = getenv("HARMONY_TEST_MQTT_SHORT_SESSION_MS");
+    if (v && atoll(v) > 0) return atoll(v);
+#endif
+    return MQTT_SHORT_SESSION_MS;
+}
 
 /* ------------------------------------------------------------------------------------------ */
 
@@ -100,6 +115,10 @@ void daemon_get_mqtt_info(char *host, size_t hlen, int *port, char *base, size_t
 static void set_str(char *dst, size_t cap, const cJSON *j, const char *dflt) {
     if (j && cJSON_IsString(j) && j->valuestring && j->valuestring[0]) snprintf(dst, cap, "%s", j->valuestring);
     else snprintf(dst, cap, "%s", dflt ? dflt : "");
+}
+
+void hub_mqtt_default_client_id(char *out, size_t cap) {
+    mqtt_client_id_for_hub(hub_info_id(), out, cap);
 }
 
 /* Whether the Hub logs in to the broker with a user name and a password. Read on the main loop,
@@ -125,7 +144,7 @@ static int load_mqtt_config(void) {
     set_str(g_mqtt_host, sizeof(g_mqtt_host), h, "");
     cJSON *p = cJSON_GetObjectItemCaseSensitive(root, "port");
     g_mqtt_port = (p && cJSON_IsNumber(p) && p->valueint > 0) ? p->valueint : 1883;
-    set_str(g_mqtt_cid, sizeof(g_mqtt_cid), cJSON_GetObjectItemCaseSensitive(root, "clientId"), "harmony-local-mqtt");
+    set_str(g_mqtt_cid, sizeof(g_mqtt_cid), cJSON_GetObjectItemCaseSensitive(root, "clientId"), HUB_MQTT_LEGACY_CLIENT_ID);
     set_str(g_mqtt_user, sizeof(g_mqtt_user), cJSON_GetObjectItemCaseSensitive(root, "username"), "");
     set_str(g_mqtt_pass, sizeof(g_mqtt_pass), cJSON_GetObjectItemCaseSensitive(root, "password"), "");
     set_str(g_mqtt_base_topic, sizeof(g_mqtt_base_topic), cJSON_GetObjectItemCaseSensitive(root, "baseTopic"), "harmony/hub");
@@ -447,6 +466,13 @@ static void on_cmd(const char *topic, const char *payload, size_t len, void *ud)
     if (is_ir_raw) {
         cJSON_DeleteItemFromObjectCaseSensitive(req, "action");
         cJSON_AddStringToObject(req, "action", "ir_raw");
+    }
+    const char *act = obj_str(req, "action");
+    if (act && strcmp(act, "device_state") == 0 && mqtt_message_retained()) {
+        /* as on <base>/device_state/report: a replayed report would show an old state as fresh */
+        HUB_LOG_WARN("MQTT cmd device_state: a retained report is ignored (publish reports without retain)");
+        cJSON_Delete(req);
+        return;
     }
     /* NULL: the reply comes later (update_check), through hub_mqtt_deliver_reply */
     cJSON *reply = hub_cmd_execute_from(req, 2 /* ROLE_ADMIN: the broker is trusted */, HUB_CMD_ORIGIN_MQTT);
@@ -940,10 +966,58 @@ static void on_alias(const char *topic, const char *payload, size_t len, void *u
     }
 }
 
+/* <base>/device_state/report (docs/API.md 13.4): a device state report. The broker is trusted as
+ * admin (8.1). No reply: a refusal is logged, as a warning at most once a minute per code, at the
+ * developer level otherwise (a reporter stuck on a 409, or two reporters on one broker taking turns,
+ * must not fill the log in RAM) */
+static void on_device_state_report(const char *topic, const char *payload, size_t len, void *ud) {
+    (void)topic;
+    (void)len;
+    (void)ud;
+    /* the time of the last warning for each refusal code (400, 403, 409, 429, 500) */
+    static struct {
+        int code;
+        uint64_t ms;
+    } warned[8];
+    if (mqtt_message_retained()) {
+        /* a retained report is replayed by the broker at every subscribe: after a Hub restart it
+         * would show an old state as fresh with no reporter there (13.4 rules 3 and 5) */
+        HUB_LOG_WARN("MQTT device_state/report: a retained report is ignored (publish reports without retain)");
+        return;
+    }
+    cJSON *req = (payload && payload[0]) ? cJSON_Parse(payload) : NULL;
+    cJSON *ans = NULL;
+    int code = device_state_report(req, DEVICE_STATE_SENDER_MQTT, &ans);
+    cJSON_Delete(req);
+    if (code != 200) {
+        const cJSON *je = ans ? cJSON_GetObjectItemCaseSensitive(ans, "error") : NULL;
+        const char *why = cJSON_IsString(je) ? je->valuestring : "refused";
+        uint64_t now = mono_ms();
+        int k = 0;
+        for (int i = 0; i < 8; i++) {
+            if (warned[i].code == code) {
+                k = i;
+                break;
+            }
+            if (warned[i].ms < warned[k].ms) k = i; /* else the free or the oldest slot */
+        }
+        if (warned[k].code != code || !warned[k].ms || now - warned[k].ms >= 60000) {
+            HUB_LOG_WARN("MQTT device_state/report refused (%d): %s", code, why);
+            warned[k].code = code;
+            warned[k].ms = now ? now : 1;
+        } else {
+            HUB_LOG_DEV("MQTT device_state/report refused (%d): %s", code, why);
+        }
+    }
+    cJSON_Delete(ans);
+}
+
 static void subscribe_cmd_topics(void) {
     char t[256];
     snprintf(t, sizeof(t), "%s/cmd", g_mqtt_base_topic);
     mqtt_subscribe(t, on_cmd, NULL);
+    snprintf(t, sizeof(t), "%s/device_state/report", g_mqtt_base_topic);
+    mqtt_subscribe(t, on_device_state_report, NULL);
     snprintf(t, sizeof(t), "%s/ir/raw", g_mqtt_base_topic);
     mqtt_subscribe(t, on_cmd, NULL);
     static const char *const aliases[] = { "activity/set", "send_command", "command/#", "sync", "remote/+/sleep", "remote/sleep", "sleep_timer/set", NULL };
@@ -1312,6 +1386,7 @@ static void sync_mqtt_now(void) {
     subscribe_cmd_topics(); /* mqtt_init cleared them; the base topic may have changed */
     g_mqtt_retry_interval = 5;
     g_last_mqtt_retry = 0;
+    g_mqtt_short_sessions = 0;
     mqtt_connect_async();
 }
 
@@ -1322,7 +1397,7 @@ void hub_mqtt_tick(void) {
     if (mqtt_is_connected()) {
         if (!g_last_mqtt_connected) {
             g_last_mqtt_connected = 1;
-            g_mqtt_retry_interval = 5;
+            g_mqtt_connected_at_ms = mqtt_mono_ms();
             HUB_LOG_NOTICE("Connected to MQTT broker %s:%d", g_mqtt_host, g_mqtt_port);
             on_connected();
             emit_mqtt_status();
@@ -1335,7 +1410,21 @@ void hub_mqtt_tick(void) {
     } else {
         if (g_last_mqtt_connected) {
             g_last_mqtt_connected = 0;
-            HUB_LOG_ERROR("MQTT connection lost, will reconnect with backoff...");
+            long long lasted_ms = mqtt_mono_ms() - g_mqtt_connected_at_ms;
+            long long short_ms = short_session_ms();
+            if (lasted_ms >= short_ms) {
+                g_mqtt_short_sessions = 0;
+                g_mqtt_retry_interval = 5;
+            } else {
+                g_mqtt_short_sessions++;
+            }
+            HUB_LOG_ERROR("MQTT connection lost after %llds (%d short in a row), reconnecting in up to %ds",
+                          lasted_ms / 1000, g_mqtt_short_sessions, g_mqtt_retry_interval);
+            if (mqtt_short_session_warn(g_mqtt_short_sessions))
+                HUB_LOG_WARN("MQTT: the broker closed the connection %d times in a row within %llds of connecting. "
+                             "Is another client (another Hub?) using client id \"%s\"? Give every Hub its own "
+                             "client id in the MQTT settings.",
+                             g_mqtt_short_sessions, short_ms / 1000, g_mqtt_cid);
             emit_mqtt_status();
         }
         time_t now = time(NULL);
