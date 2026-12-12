@@ -19,7 +19,8 @@
       "update_state",
       "sleep_timer",
       "device_state",
-      "device_state_reports"
+      "device_state_reports",
+      "device_power"
     ],
     "legacy_enabled": false,
     "mdns_enabled": true,
