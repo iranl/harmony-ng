@@ -23,6 +23,9 @@
  *     bt_ack_result_t res;
  *     if (id) bt_ack_wait(id, 2000, &res);   BT_ACK_ACKED, BT_ACK_NACKED, or BT_ACK_PENDING
  *     bt_ack_release(id);                    the slot is free again
+ * One line per tracked call: the request returned is the one of the first Bluetooth line the call
+ * wrote (the one kept); a later line of the same call is not tracked. hw_action.c's senders write
+ * one line per call.
  * A request nobody keeps is answered in the log only (NACK of a key, with its reason).
  */
 

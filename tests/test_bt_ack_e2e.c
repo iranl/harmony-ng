@@ -164,6 +164,21 @@ int main(void) {
               bt_ack_reason_text(res.reason));
         bt_ack_release(id);
     }
+    printf("[-] two key lines in one tracked call: the first is the tracked one\n");
+    bt_ack_track_begin();
+    uint32_t first = bt_ack_begin("'Home' (Box)", 1);
+    uint32_t second = bt_ack_begin("'Down' (Box)", 1);
+    uint32_t tracked = bt_ack_track_end();
+    CHECK(first && second && tracked == first, "track_end returns the first line's request (%u, %u: %u)",
+          (unsigned)first, (unsigned)second, (unsigned)tracked);
+    for (uint32_t r = first; r; r = (r == first ? second : 0)) {
+        bt_req_take(r);
+        bt_req_begin();
+        bt_req_end_command();
+    }
+    CHECK(bt_ack_wait(tracked, 1000, &res) == BT_ACK_ACKED, "and its reply is kept for the waiter (state %d)", res.state);
+    bt_ack_release(tracked);
+
     printf("replies sent %u, lost %u\n", bt_reply_sent_count(), bt_reply_lost_count());
     if (failed) {
         printf("[-] test_bt_ack_e2e: %d check(s) FAILED\n", failed);

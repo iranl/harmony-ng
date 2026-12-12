@@ -116,7 +116,6 @@ uint32_t bt_ack_begin(const char *label, int log_nack) {
     pthread_mutex_lock(&s_lock);
     if (!s_pid) {
         pthread_mutex_unlock(&s_lock);
-        t_last_id = 0;
         return 0;
     }
     long long now = mono_ms();
@@ -135,7 +134,6 @@ uint32_t bt_ack_begin(const char *label, int log_nack) {
     if (!slot) {
         /* every request is kept by a waiter: this one goes untracked */
         pthread_mutex_unlock(&s_lock);
-        t_last_id = 0;
         return 0;
     }
     memset(slot, 0, sizeof(*slot));
@@ -149,7 +147,9 @@ uint32_t bt_ack_begin(const char *label, int log_nack) {
     snprintf(slot->label, sizeof(slot->label), "%s", label ? label : "");
     uint32_t id = slot->id;
     pthread_mutex_unlock(&s_lock);
-    t_last_id = id;
+    /* only the line that took the keep flag is the tracked call's request: a later line of the
+     * same call is not kept, and its slot goes with its reply */
+    if (keep) t_last_id = id;
     return id;
 }
 
