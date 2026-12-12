@@ -1067,7 +1067,19 @@
     "gesture_swipe_right",
     "gesture_tap",
     "remote_needs_usb_update",
-    "copy_settings_none"
+    "copy_settings_none",
+    "dev_inputs_title",
+    "dev_inputs_hint",
+    "dev_inputs_ha",
+    "dev_inputs_add",
+    "dev_inputs_name_ph",
+    "dev_inputs_cmd_choose",
+    "dev_inputs_remove",
+    "dev_inputs_none",
+    "dev_inputs_err_name",
+    "dev_inputs_err_dup",
+    "dev_inputs_err_cmd",
+    "dev_inputs_err_max"
   ],
   "fr": [
     "map_action_help",
@@ -2133,7 +2145,19 @@
     "gesture_swipe_right",
     "gesture_tap",
     "remote_needs_usb_update",
-    "copy_settings_none"
+    "copy_settings_none",
+    "dev_inputs_title",
+    "dev_inputs_hint",
+    "dev_inputs_ha",
+    "dev_inputs_add",
+    "dev_inputs_name_ph",
+    "dev_inputs_cmd_choose",
+    "dev_inputs_remove",
+    "dev_inputs_none",
+    "dev_inputs_err_name",
+    "dev_inputs_err_dup",
+    "dev_inputs_err_cmd",
+    "dev_inputs_err_max"
   ],
   "nl": [
     "map_action_help",
@@ -3202,7 +3226,19 @@
     "gesture_swipe_right",
     "gesture_tap",
     "remote_needs_usb_update",
-    "copy_settings_none"
+    "copy_settings_none",
+    "dev_inputs_title",
+    "dev_inputs_hint",
+    "dev_inputs_ha",
+    "dev_inputs_add",
+    "dev_inputs_name_ph",
+    "dev_inputs_cmd_choose",
+    "dev_inputs_remove",
+    "dev_inputs_none",
+    "dev_inputs_err_name",
+    "dev_inputs_err_dup",
+    "dev_inputs_err_cmd",
+    "dev_inputs_err_max"
   ],
   "es": [
     "map_action_help",
@@ -4271,7 +4307,19 @@
     "gesture_swipe_right",
     "gesture_tap",
     "remote_needs_usb_update",
-    "copy_settings_none"
+    "copy_settings_none",
+    "dev_inputs_title",
+    "dev_inputs_hint",
+    "dev_inputs_ha",
+    "dev_inputs_add",
+    "dev_inputs_name_ph",
+    "dev_inputs_cmd_choose",
+    "dev_inputs_remove",
+    "dev_inputs_none",
+    "dev_inputs_err_name",
+    "dev_inputs_err_dup",
+    "dev_inputs_err_cmd",
+    "dev_inputs_err_max"
   ],
   "it": [
     "map_action_help",
@@ -5340,6 +5388,18 @@
     "gesture_swipe_right",
     "gesture_tap",
     "remote_needs_usb_update",
-    "copy_settings_none"
+    "copy_settings_none",
+    "dev_inputs_title",
+    "dev_inputs_hint",
+    "dev_inputs_ha",
+    "dev_inputs_add",
+    "dev_inputs_name_ph",
+    "dev_inputs_cmd_choose",
+    "dev_inputs_remove",
+    "dev_inputs_none",
+    "dev_inputs_err_name",
+    "dev_inputs_err_dup",
+    "dev_inputs_err_cmd",
+    "dev_inputs_err_max"
   ]
 }

@@ -1,5 +1,6 @@
 import { HarmonyClientCore } from './api_core.js';
 import { t, tf } from '../i18n.js';
+import { deviceInputs } from '../app/device_inputs.js';
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
@@ -90,6 +91,10 @@ export class HarmonyClientActivitiesDevices extends HarmonyClientCore {
         btTriggerCommandName: dev.btTriggerCommandName || '',
         powerOnSequence: dev.powerOnSequence || [],
         powerOffSequence: dev.powerOffSequence || [],
+        // the device's inputs (a name and the command that selects it); a Home Assistant
+        // device's come from its input select and are not edited here
+        inputs: deviceInputs(dev),
+        homeAssistant: rawType === 'HomeAssistant' && Boolean(dev.ha && dev.ha.key),
         isBt: isBt,
         mqttEnabled: (isPluginDev || isBt) ? false : (isMqtt || !!dev.mqttEnabled),
         mqttTopic: dev.mqttTopic || '{base_topic}/button/{device}/{command}',
