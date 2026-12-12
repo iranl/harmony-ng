@@ -211,6 +211,18 @@ int main(void) {
     if (n > 0) buf[n] = 0;
     CHECK(strcmp(buf, "link_sync") == 0, "the gap's link_sync arrives once the socket is back ('%s')", buf);
 
+    printf("[-] a reply from a new hub_btstack for a request its HELLO marked gone\n");
+    id = request();
+    raw_line("HELLO 1 1 7 0"); /* another process (pid 1 runs) said HELLO: the open requests end */
+    settle();
+    CHECK(bt_ack_peek(id, &res) == BT_ACK_GONE, "the HELLO of another process: gone (state %d)", res.state);
+    bt_req_take(id); /* the new process got the key before its HELLO was read, and sent it */
+    bt_req_begin();
+    bt_req_end_command();
+    settle();
+    CHECK(bt_ack_peek(id, &res) == BT_ACK_ACKED, "its ACK still counts for the kept request (state %d)", res.state);
+    bt_ack_release(id);
+
     printf("[-] a full table (32 requests): the oldest is reused\n");
     uint32_t ids[40];
     int all = 1;

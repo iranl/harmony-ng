@@ -230,7 +230,9 @@ void bt_ack_release(uint32_t id) {
 static void resolve(uint32_t id, bt_ack_state_t st, const char *reason, const char *addr) {
     pthread_once(&s_cond_once, cond_init);
     req_t *r = find_req(id);
-    if (!r || r->state != BT_ACK_PENDING) return;
+    /* a kept request marked gone by a new hub_btstack's HELLO may still be answered by it: a key
+     * written to the new process just before its HELLO was read (a few ms after a restart) */
+    if (!r || (r->state != BT_ACK_PENDING && !(r->state == BT_ACK_GONE && r->kept))) return;
     r->state = st;
     snprintf(r->reason, sizeof(r->reason), "%s", reason ? reason : "");
     snprintf(r->addr, sizeof(r->addr), "%s", addr ? addr : "");
