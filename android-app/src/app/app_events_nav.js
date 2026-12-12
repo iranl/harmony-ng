@@ -555,6 +555,7 @@ export class HarmonyAppEventsNav extends HarmonyAppIconPicker {
       if (!list || this.devInputsReadOnly) return;
       const rows = readInputRows(list);
       rows.push({ name: '', command: '' });
+      this.devInputsDirty = true;
       list.innerHTML = renderInputRows(rows, this.devInputsCommands || []);
       list.querySelector('.dev-input-row:last-child .dev-input-name')?.focus();
     });
@@ -564,8 +565,13 @@ export class HarmonyAppEventsNav extends HarmonyAppIconPicker {
       if (!btn || !list || this.devInputsReadOnly) return;
       const rows = readInputRows(list);
       rows.splice(Number(btn.getAttribute('data-idx')), 1);
+      this.devInputsDirty = true;
       list.innerHTML = renderInputRows(rows, this.devInputsCommands || []);
     });
+    // a typed name or a picked command is an edit the next draw of the same device keeps
+    const markInputsDirty = () => { if (!this.devInputsReadOnly) this.devInputsDirty = true; };
+    document.getElementById('devInputsList')?.addEventListener('input', markInputsDirty);
+    document.getElementById('devInputsList')?.addEventListener('change', markInputsDirty);
     document.getElementById('btnSaveDevDetails')?.addEventListener('click', async () => {
       const sel = document.getElementById('manageDeviceSelect');
       const devId = this.selectedIrDeviceId || sel?.value;
@@ -705,6 +711,7 @@ export class HarmonyAppEventsNav extends HarmonyAppIconPicker {
           inputs: inputRows ? inputsPayload(inputRows) : undefined
         });
         if (stat) stat.innerHTML = `<span style="color:var(--success)">${t('saved_status')}</span>`;
+        this.devInputsDirty = false; // saved: the next draw shows the Hub's list
         await this.refreshData();
         const box = document.getElementById('devEditConfigBox');
         if (box) setTimeout(() => { box.style.display = 'none'; }, 1000);

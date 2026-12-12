@@ -133,4 +133,49 @@ await t.check('the editor has the table, drawn on open and sent on save', () => 
   assert.match(nav, /checkInputRows\(inputRows\)/, 'the save does not check the rows first');
 });
 
+await t.check('a draw of the same device keeps the rows being edited; another device or a saved one shows its list', async () => {
+  const quiet = console.warn;
+  console.warn = () => {};
+  const { HarmonyAppDevicesStudio } = await import('../android-app/src/app/app_devices_studio.js');
+  console.warn = quiet;
+  const draw = HarmonyAppDevicesStudio.prototype.renderDeviceInputs;
+  const list = document.createElement('div');
+  list.id = 'devInputsList';
+  document.body.appendChild(list);
+  const fill = (name, cmd) => {
+    list.innerHTML = '';
+    const r = document.createElement('div');
+    r.className = 'dev-input-row';
+    const n = document.createElement('input');
+    n.className = 'dev-input-name';
+    n.value = name;
+    const s = document.createElement('select');
+    s.className = 'dev-input-cmd';
+    s.value = cmd;
+    r.appendChild(n);
+    r.appendChild(s);
+    list.appendChild(r);
+  };
+  const tvDev = { id: '3', type: 'IR', commands: [{ name: 'InputTv' }, { name: 'InputHdmi1' }],
+    inputs: [{ name: 'TV', command: 'InputTv' }] };
+  const app = {};
+  draw.call(app, tvDev);
+  assert.match(list.innerHTML, /value="TV"/, 'first draw: the stored list');
+  fill('HDMI 1', 'InputHdmi1'); // the user edits the row
+  app.devInputsDirty = true;
+  draw.call(app, tvDev); // drawn again (command dialog, live refresh)
+  assert.match(list.innerHTML, /value="HDMI 1"/, 'the edited row is kept');
+  assert.doesNotMatch(list.innerHTML, /value="TV"/);
+  fill('HDMI 1', 'InputHdmi1');
+  app.devInputsDirty = false; // saved
+  draw.call(app, tvDev);
+  assert.match(list.innerHTML, /value="TV"/, 'after a save: the Hub\'s list');
+  fill('HDMI 1', 'InputHdmi1');
+  app.devInputsDirty = true;
+  draw.call(app, { id: '4', type: 'IR', commands: [{ name: 'X' }], inputs: [{ name: 'Box', command: 'X' }] });
+  assert.match(list.innerHTML, /value="Box"/, 'another device: its own list');
+  assert.equal(app.devInputsDirty, false);
+  list.remove?.();
+});
+
 t.finish();
