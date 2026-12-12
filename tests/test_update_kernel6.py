@@ -470,6 +470,18 @@ class ApplyKernel6Packages(ApplyKernel6):
                     self.assertFalse(self.new_pkg("usb-wifi").exists())
                     self.assertEqual(len(self.calls()), 1)
 
+    def test_a_failed_optional_package_keeps_the_required_one(self):
+        # the data on a stick: without usb-storage the new system would start in the rescue
+        self.stick()
+        self.asked_for("usb-wifi")
+        (self.root / "serve/usb-wifi.tar.gz").unlink()
+        out = self.run_it()
+        self.assertIn("rc=0", out)
+        self.assertIn("comes without the usb-wifi package", out)
+        self.assertFalse(self.new_pkg("usb-wifi").exists())
+        self.assertTrue((self.new_pkg("usb-storage") / "PACKAGE").exists(), out)
+        self.assertEqual(len(self.calls()), 1, "the kernel is written")
+
     def test_a_package_nothing_uses_comes_along(self):
         # also one that waited for this update (kpkg-install answered update_required)
         self.asked_for("usb-wifi")

@@ -2291,6 +2291,14 @@ apply_lock_owner_runs() {
   fi
 }
 apply_locked() {
+  # The rescue boot of a Hub with its data on a USB stick (the stick is not there): /data is the
+  # flash's old copy. Programs of this root file system that a crossing staged wait for the boot
+  # with the stick (rc.sh): an update here would put its own into that copy and drop the stage,
+  # and the stick's programs would stay the ones of the other platform, which do not run.
+  if [ -e /cache/kernel6/usb-missing ] && { [ -d "$STAGE_DIR" ] || [ -d "$STAGE_DIR.old" ]; }; then
+    echo "[-] The Hub's USB stick is missing, and programs of the last update wait for it ($STAGE_DIR): no update before the Hub has started with the stick. If the stick is in and its driver package is missing, install the release again from a PC (tools/install_kernel6.py). Nothing was changed."
+    return 1
+  fi
   if ! mkdir "$APPLY_LOCK" 2>/dev/null; then
     if apply_lock_owner_runs; then
       echo "[-] Another software update is running (pid $_owner); not starting a second one."

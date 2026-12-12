@@ -547,6 +547,10 @@ Executes system maintenance operations.
   ```json
   {"action": "reboot"}
   ```
+  The `200` says that the restart was asked for. `safe_reboot.sh` does not restart a Hub on an
+  installed update whose new system lacks a driver package the Hub needs (its data on a USB stick, a
+  USB Wi-Fi adapter in use) and that cannot be fetched now: the old system runs on, and the reason is
+  the update's error (`update_state` `failed` with `update_error` in `GET /api/update-status`). The next restart tries again.
 - **Factory Reset** (runs `factory_reset.sh` on the Hub, the same script `tools/factory_reset.py` uses): on stock-kernel Hubs, reverts to the stock Logitech firmware (stock `rcS.local` and `/etc/network/interfaces` back) and deletes `/data/harmony` (devices, activities, button maps, accounts and tokens, MQTT settings, Bluetooth keys), the Wi-Fi configuration and SSH access, then reboots. The stock firmware's own data stays. On Linux 6.18 Hubs, this action is blocked (`409`; use `tools/rollback_kernel6.py` over SSH). Save a backup first:
   ```json
   {"action": "factory_reset", "confirm": "RESET"}

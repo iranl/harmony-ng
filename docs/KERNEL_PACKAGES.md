@@ -114,7 +114,12 @@ The user never has to install a package by hand:
   stick; when the update source holds a newer system, it runs the update instead, which brings the
   package and restarts. It runs the root image's own `update.sh` and `hub_util`
   (`/usr/lib/kernel6`): in the rescue `/data` is the flash's copy from the day the data moved to the
-  stick, and its `update.sh` may not know packages.
+  stick, and its `update.sh` may not know packages. While programs of a crossing between platforms
+  still wait for the stick (`/cache/kernel6/stage`), no update runs in the rescue: it would install
+  into that copy and drop the waiting ones. `tools/install_kernel6.py` then installs a release with
+  its packages from a PC. The downloads use the flash copy's `hub_fetch`: after a crossing that is a
+  program of the old platform, whose clock reads wrong on the new C library, so its certificate check
+  fails and each file is fetched a second time without it. The release signature decides either way.
 
 ## 6. Load
 

@@ -509,7 +509,8 @@ if [ $RESCUE = 1 ] && [ $ROOTFS = 1 ] && [ -n "$KB" ] && [ "$(cat $F/usb-pkg-mis
          # the update source holds a newer system: the update brings its usb-storage package
          # (required with the data on a stick) and restarts onto it
          echo "rc.sh: the usb-storage package comes with a newer system: updating" > /dev/kmsg
-         HARMONY_HUB_UTIL=$T/hub_util sh $K/update.sh apply >> /tmp/kpkg_rescue.log 2>&1
+         HARMONY_HUB_UTIL=$T/hub_util sh $K/update.sh apply >> /tmp/kpkg_rescue.log 2>&1 ||
+             echo "rc.sh: that update was not installed (/tmp/kpkg_rescue.log): tools/install_kernel6.py installs a release from a PC" > /dev/kmsg
      else
          echo "rc.sh: the usb-storage package could not be installed (/tmp/kpkg_rescue.log): tools/install_kernel6.py does it from a PC" > /dev/kmsg
      fi) &

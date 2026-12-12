@@ -641,7 +641,7 @@ class RcPackages(unittest.TestCase):
 
     def rescue(self, missing: str, update_sh: str | None) -> pathlib.Path:
         block = rc_block("# The stick could not mount because the usb-storage package", "up \"USB device side\"")
-        block = self.sandbox(block).replace("/dev/kmsg", "/dev/null")
+        block = self.sandbox(block).replace("/dev/kmsg", f"'{self.root}/kmsg'")
         if update_sh is not None:
             (self.root / "usr/lib/kernel6/update.sh").write_text(update_sh)
         (self.root / "cache/kernel6/usb-pkg-missing").write_text(missing + "\n")
@@ -710,6 +710,24 @@ class RcPackages(unittest.TestCase):
                                      "[ \"$1\" = kpkg-install ] && exit 4\nexit 0\n")
         self.assertEqual(log.read_text().split("\n")[:2], ["kpkg-install usb-storage", "apply"])
         self.assertFalse(trigger.exists(), "the update restarts the Hub itself")
+
+    def test_rescue_says_when_the_newer_system_was_not_installed(self):
+        kmsg = self.root / "kmsg"
+        for rc, want in ((0, "with a newer system: updating"), (1, "was not installed")):
+            with self.subTest(rc=rc):
+                self.rescue(BUILD, f"#!/bin/sh\n# kpkg-install\n[ \"$1\" = kpkg-install ] && exit 4\nexit {rc}\n")
+                self.assertIn(want, kmsg.read_text(), "the last line")
+
+    def test_own_build_id_only_hex(self):
+        # the build names a folder below /cache/kernel6/pkg
+        lines = re.search(r"^KPKG_BUILD=.*\n^case \"\$KPKG_BUILD\" in .*\n",
+                          SCRIPT.read_text(), re.M).group(0)
+        f = self.root / "usr/lib/kernel6/kpkg.build"
+        for text, want in ((BUILD + "\r\n", BUILD), ("../../etc\n", ""), ("0123 xyz\n", ""), ("", "")):
+            with self.subTest(text=text):
+                f.write_text(text)
+                res = self.run_sh(lines.replace("/usr/lib/kernel6/kpkg.build", str(f)) + 'echo "[$KPKG_BUILD]"\n')
+                self.assertEqual(res.stdout, f"[{want}]\n")
 
     def test_background_install_as_the_api_job(self):
         # an adapter found at boot without its package: one run of kpkg-install once a route is up
