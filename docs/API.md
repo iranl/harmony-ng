@@ -42,7 +42,7 @@ Returns high-level hub status, firmware, identity, active activity, flash space,
     "version": "2.2.0",
     "commit": "abc1234",
     "api_version": 2,
-    "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake", "update_state", "sleep_timer", "device_state", "device_state_reports"],
+    "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake", "update_state", "sleep_timer", "device_state", "device_state_reports", "device_inputs"],
     "legacy_enabled": false,
     "mdns_enabled": true,
     "boot_time": 1762352379,
@@ -116,7 +116,8 @@ Returns high-level hub status, firmware, identity, active activity, flash space,
     `<base>/sleep_timer`), `device_state` (the device state of section 13: `GET
     /api/device-state`, the `device_state` event, the snapshot's `device_state`, MQTT
     `<base>/device_state`), `device_state_reports` (reports of the `ha` source accepted, 13.4: the
-    `device_state` action, `POST /api/device-state`, MQTT `<base>/device_state/report`).
+    `device_state` action, `POST /api/device-state`, MQTT `<base>/device_state/report`),
+    `device_inputs` (a device's `inputs`, checked on every save, import and load: 3.1, 3.2).
   - `legacy_enabled`, `mdns_enabled`: mirror the settings of the Logitech protocol shim (default
     off) and the mDNS responder (default on), see 1.9.
   - `ir_capture`: whether the IR capture mode (5.5) is on; `false` at every start, never stored.
@@ -1035,12 +1036,17 @@ Returns all registered devices and basic commands from `/data/harmony/config/dev
     `httpContentType`, or `TCP:<name>` with `tcpPayload` and `tcpFormat`.
 
   A command carries its code as `keyCode` and as `raw`, and `"isMacro": true` when it is a macro.
-  Any kind of device has `stateSource` and `stateProbe` when they are set (3.2, section 13).
+  Any kind of device has `stateSource` and `stateProbe` when they are set (3.2, section 13), and
+  `inputs` when it has a list (3.2, `[{"name": "HDMI 2", "command": "InputHdmi2"}, ...]`). A
+  `HomeAssistant` device stores no list: `GET /api/inventory` and `GET /api/devices` give it
+  `inputs` made from the `options` of its input `select` (12.2), in the same shape, so a client
+  reads one format for every device. A device without a list has no `inputs` field.
 - **Response `404`**: `{"ok": false, "error": "DeviceList not found"}` when the list cannot be loaded.
 
 #### `GET /api/devices`
 Returns `devices.json` as stored (`{"devices": [...]}`), `404` when it cannot be read. The
-credentials of HTTP devices are hidden as in `GET /api/inventory`.
+credentials of HTTP devices are hidden and the `inputs` of `HomeAssistant` devices added as in
+`GET /api/inventory`.
 
 ### 3.2 Save Device
 #### `POST /api/device-save` or `POST /ir/device`
@@ -1130,12 +1136,33 @@ it). The command fields are saved with `POST /api/command-save` (3.5) or a `comm
   Hub then uses 3, as a stock Hub does for an account without the value; left out, the stored
   value is kept. A device without it in `devices.json` gets none when the file is loaded (no
   default is written); a value that is not a count is dropped there.
+- `inputs` (every kind of device; design section 5 of `docs/ACTIVITY_FSM_DESIGN.md`): the
+  device's inputs, a name and the command that selects it, as
+  `[{"name": "HDMI 2", "command": "InputHdmi2"}, {"name": "TV", "command": "InputTv"}]`, or that
+  list as JSON text (a form post, as the legacy web UI sends it). At most 32 entries. A `name` is 1
+  to 63 bytes of UTF-8 text without control characters (U+0000 to U+001F, U+007F to U+009F; `<`
+  and `>` are text, a client escapes them), unique without case (ASCII letters, as command
+  names). A `command` names a command of the device as the Hub matches command names (without
+  case) and is stored as that command's saved name. The list is checked against the device as it
+  is after the save, so it may name a command the same save adds. A list that breaks a rule is
+  refused with `400` naming the entry (`"inputs[2] \"HDMI 9\": command \"InputHdmi9\" is not a
+  command of the device"`, `"inputs[1] \"tv\": the name is used twice (case ignored)"`, `"inputs:
+  at most 32 entries (this list has 33)"`), and nothing is changed. `null`, `""` or `[]` removes
+  the list; left out, the stored list is kept. A command renamed later (`command-save` with
+  `oldName` or `commandId`, or a `device-save` whose `commands` list keeps the command's `id`)
+  keeps its entries: they follow it to its new name. A command deleted later (`command-delete`, or
+  a `commands` list without it) takes its entries with it: the Hub leaves them out at that save
+  and logs one line each. The loader does the same with a stored list (a file edited by hand or
+  written by older firmware): an entry it cannot store is left out with one log line, the rest of
+  the file loads. A `HomeAssistant` device stores no list (below).
 - **Home Assistant devices (12.3).** A save with `type` `HomeAssistant`, or with a `name` that
   equals, without case, the name or id of a `HomeAssistant` device, is refused (`400`). A save of a
   `HomeAssistant` device takes only `icon`, `hideOnRemote`, `hideInDevicesTab`, `powerOnDelay`,
   `isPowerAlwaysOn`, `powerOnSequence` and `powerOffSequence` (naming its own commands),
   `interDeviceDelay` and `interKeyDelay`; a catalog field (`name`, `type`, `source`, `group`,
   `area`, `stateSource`, `ha`, `commands`) that differs from the stored one is refused (`400`).
+  Its `inputs` are the `options` of its input `select` (12.2): a save may send them back as
+  `GET /api/inventory` gives them, and is refused (`400`) when they differ.
   A Combined device's `ha` commands follow 3.10.
 - `stateSource` (`bt_link`, `probe`, `ha`, `plugin` or `assumed`) and `stateProbe` (an object
   `{"host", "port"}` or `{"url"}`) choose how the Hub knows the device's state (section 13, 13.1
@@ -1267,7 +1294,8 @@ Adds or updates a single command for a device.
     updates/renames that exact command while preserving its `id`.
   - `oldName`: the present name of a command to rename (to `name`). On a Combined device with
     multiple same-named commands, specify `commandId` or `transport` (and `plugin` if two
-    plugins share the name), else `409 Conflict` is returned.
+    plugins share the name), else `409 Conflict` is returned. A rename (by `oldName` or
+    `commandId`) keeps the device's `inputs` entries that named the command: they follow it (3.2).
   - `transport` / `plugin`: optional transport (and plugin ID for `plugin` commands) on a
     Combined device.
   - `script`: a Bluetooth macro; it is stored as `BT:SCRIPT:<script>` with `"isMacro": true` and
@@ -1348,7 +1376,7 @@ Deletes a command by `commandId` or name from a device.
   `name` is accepted for `command`, `id` for `deviceId`. Optional `commandId`, `transport`, and
   `plugin` disambiguate same-named commands on a Combined device.
 - **Response `200 OK`**: `{"ok": true}`; `{"ok": false}` (also `200`) when the device or the
-  command does not exist.
+  command does not exist. The device's `inputs` entries that named the command go with it (3.2).
 - **Response `400`**: `{"ok": false, "error": "the commands of a Home Assistant device come from
   its catalog"}` for a `HomeAssistant` device (12.3): its commands leave with the catalog.
 - **Response `409 Conflict`**: `{"ok": false, "error": "..."}` when `command` matches multiple
@@ -2972,7 +3000,7 @@ and `ts` as on the WebSocket (10.8 to 10.13); `hub` and `config` carry `ts` only
 | `<base>/config` | yes | 1 | `{"type":"config","files":{mtimes},"inventory_version":"<8 hex>","ts"}` |
 | `<base>/ha_bridge` | yes | 1 | `ha_bridge` (12.6): the Home Assistant bridge's status; published on connect, on `<base>/sync` and with every `ha_bridge` event |
 | `<base>/inventory/index` | yes | 1 | `{"type":"inventory_index","inventory_version","devices":[{"id","name","deviceType","manufacturer","model"}],"activities":[{"id","name","activityType","order"}]}` |
-| `<base>/inventory/<deviceId>` | yes | 1 | `{"type":"inventory_device","id","name","deviceType","manufacturer","model","controlPort","commands":["PowerToggle", ...]}` (names only); split into `<deviceId>/<n>` with `part`/`parts` when a device does not fit one packet |
+| `<base>/inventory/<deviceId>` | yes | 1 | `{"type":"inventory_device","id","name","deviceType","manufacturer","model","controlPort","commands":["PowerToggle", ...]}` (names only), and `inputs` (3.1) when the device has a list; split into `<deviceId>/<n>` with `part`/`parts` when a device does not fit one packet (each part carries `inputs`) |
 | `<base>/remote/<slot>/button` | no | 1 | `button` (10.13); events without a slot go to `<base>/button` |
 | `<base>/cmd` | in | 1 | command request (below) |
 | `<base>/cmd/response` | no | 1 | command reply (below) |
@@ -3296,7 +3324,10 @@ file, give the device another id in the file (and in the sections that name it),
   waiting for a push and tells `hub_btstack` to reload its map. An import of a bundle, of `auth`
   or of `users` ends every session.
 - Every section is checked before anything is written: `devices` must be an object with a `devices`
-  array, `activities` an object with an `activities` array, and `settings`, `mqtt`, `bluetooth`,
+  array, and a device's `inputs` must follow the rules of a save (3.2): one that a save would
+  refuse refuses the import (`400`, `"Import refused, nothing was changed: device 3: inputs[1]
+  \"X\": command \"Nope\" is not a command of the device"`); a valid list is stored in its checked
+  form; `activities` an object with an `activities` array, and `settings`, `mqtt`, `bluetooth`,
   `bt_remote_map`, `remote_slot1_map` to `remote_slot6_map`, `ui_remote_layout` and `users` JSON objects
   (sent as objects, or as strings that parse completely). `rf_slot_map` must be text with six
   different numbers from 1 to 6 (written as `a b c d e f`). `network`, `wifi`, `auth` and `hub_id` are
@@ -3875,7 +3906,7 @@ above 65535 bytes uses the 64-bit length form of RFC 6455).
   "type": "snapshot",
   "msgId": 8,
   "hub": {"hub_name": "Living Room Hub", "hub_id": "20140101120000-000001", "version": "2.2.0",
-          "api_version": 2, "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake", "update_state", "sleep_timer", "device_state", "device_state_reports"],
+          "api_version": 2, "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake", "update_state", "sleep_timer", "device_state", "device_state_reports", "device_inputs"],
           "legacy_enabled": false, "mdns_enabled": true, "boot_time": 1762352379, "ir_capture": false,
           "updating": false, "update_state": "idle", "auth_enabled": false, "uptime_sec": 34821},
   "activity_state": {"type": "activity_state", "activity": "-1", "state": 0, "stateName": "idle", "busy": false, "sending": false, "queued": null, "seq": 3, "ts": 1762387100},
@@ -4372,7 +4403,10 @@ always the whole catalog: what it does not list is no longer exported.
     1 to 16 distinct strings of 1 to 31 bytes. A media player's sources become the `options` of
     one `select` command with class `input` and `stateField` `input`: the sources of 1 to 31
     bytes without `<`, `>` or control characters, distinct, the first 16 in Home Assistant's
-    order. The others are left out; a media player with none left gets no such command.
+    order. The others are left out; a media player with none left gets no such command. The
+    `options` of a device's exported `select` of class `input` (or, without a class, with
+    `stateField` `input`) are its input names: `GET /api/inventory` shows them as the device's
+    `inputs` (3.1), each with that command, and the Hub stores no other list for it.
   - `class` (optional): the command class of design section 6, as one of `power_on`,
     `power_off`, `power_toggle`, `input`, `wake`, `toggle`, `step`, `action`. Without it the class
     follows the name (section 6). The Hub uses the class, never the name alone, to choose a
@@ -4884,7 +4918,7 @@ A reporter sends the state of every device it reports in one object:
 | `states[].device` | Hub device id |
 | `available` | bool: the reporter can see the device; required |
 | `power` | `on`, `off` or `unknown`; required. A device with no power state, such as a cover, reports `unknown` |
-| `input` | 1 to 63 bytes, or null: an input name of the device as configured on the Hub; for a `HomeAssistant` device, one of the `options` of its `select` command whose `stateField` is `input` (12.2). Devices have no list of input names yet (the `select` options come with section 12), so today the Hub checks the length only. A list per device is agreed (`inputs`, a name and the command that selects it; roadmap 3.14, `docs/ACTIVITY_FSM_DESIGN.md` section 5): once a Hub has it, `input` must be one of its names, and another name refuses that device's entry |
+| `input` | 1 to 63 bytes, or null: an input name of the device as configured on the Hub; for a `HomeAssistant` device, one of the `options` of its `select` command whose `stateField` is `input` (12.2). Devices now have this list (`inputs`, a name and the command that selects it, 3.2; capability `device_inputs`), but today the Hub still checks the length and the text only: a report is not compared with the list yet. That check follows (roadmap 3.14): `input` will then have to be one of the device's names, and another name will refuse that device's entry |
 | `volume`, `muted`, `playing`, `app` | 0 to 1, bool, `playing` / `paused` / `idle`, string up to 32 bytes; each may be null or left out |
 | `level` | 0 to 1 (brightness, position or speed); may be null or left out |
 
