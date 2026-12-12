@@ -36,10 +36,18 @@
 #endif
 #define BT_REPLY_PROTO 1
 
+/* The kept (wake) key, bt_wake_key.h: never sent once it is WAKE_KEY_MAX_AGE_S old, and it goes
+ * out WAKE_KEY_SETTLE_MS after its host's HID channel opened. Here so that the request limit below
+ * follows them. */
+#define WAKE_KEY_MAX_AGE_S 10
+#define WAKE_KEY_SETTLE_MS 1500
+
 /* A request still waiting for its reports after this long is answered NACK timeout (its reports
- * may still go out later); a key kept for a host whose link is down, after BT_REQ_WAKE_MAX_MS */
+ * may still go out later). A request whose key is kept for a host whose link is down is answered
+ * NACK no_link once that key can no longer go out: its age limit, its settle time, 1 s of margin
+ * (the age is counted in whole seconds). */
 #define BT_REQ_MAX_MS 5000
-#define BT_REQ_WAKE_MAX_MS 30000
+#define BT_REQ_WAKE_MAX_MS (WAKE_KEY_MAX_AGE_S * 1000 + WAKE_KEY_SETTLE_MS + 1000)
 #define BT_REQ_MAX 32
 
 /* The request of the command being handled (0: none): bt_hid.c tags its reports with it */

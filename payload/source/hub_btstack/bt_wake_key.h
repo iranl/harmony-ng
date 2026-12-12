@@ -26,14 +26,11 @@
  * any connected host is used. */
 #define BT_HOST_IDX_NONE (-2)
 
-/* A kept key older than this is not sent any more, and its slot is free */
-#define WAKE_KEY_MAX_AGE_S 10
-
-/* A key for a host whose link is down is kept (g_pending_wake_btn) and used to be sent the instant
- * the HID channel opened. An Android TV box is not ready for input at that instant and drops it, so
- * the wake only happened on the next key, seconds later. The key now goes out once the host has
- * settled; a second key 1.75 s after the open was measured to wake the box at once. */
-#define WAKE_KEY_SETTLE_MS 1500
+/* WAKE_KEY_MAX_AGE_S (a kept key older than this is not sent any more, and its slot is free) and
+ * WAKE_KEY_SETTLE_MS (how long after its host's channel opened it goes out) are in bt_reply.h,
+ * whose request limit follows them. An Android TV box is not ready for input the instant its
+ * channel opens and drops a key sent then; a second key 1.75 s after the open was measured to wake
+ * the box at once. */
 
 static inline bool wake_key_fresh(time_t now) {
     return g_pending_wake_btn[0] && now >= g_pending_wake_time && now - g_pending_wake_time < WAKE_KEY_MAX_AGE_S;

@@ -359,15 +359,18 @@ static void test_replies(void) {
     setup_hosts();
     g_active_host_idx = 1;
     fifo_lines("TARGET " B_STR " req=28\nKBD 52\n");
-    s_clock_ms += BT_REQ_WAKE_MAX_MS - 1;
+    /* dead once it is 10 s old and would have needed 1.5 s more: answered then, with 1 s of margin
+     * (it waited 30 s before) */
+    int dead_ms = 10 * 1000 + 1500 + 1000;
+    s_clock_ms += dead_ms - 1;
     bt_req_tick();
     rx_all(got, sizeof(got));
-    CHECK(got[0] == '\0', "a kept key: no answer before 30 s (got '%s')", got);
+    CHECK(got[0] == '\0', "a kept key: no answer before %d ms (got '%s')", dead_ms, got);
     s_clock_ms += 1;
     bt_req_tick();
     rx_all(got, sizeof(got));
     CHECK(strcmp(got, "NACK 28 no_link\n") == 0 && g_pending_wake_req == 0,
-          "and no_link at 30 s from the tick alone (got '%s')", got);
+          "and no_link at %d ms, once it can no longer go out, from the tick alone (got '%s')", dead_ms, got);
     setup_hosts();
     bt_req_take(29);
     bt_req_begin();

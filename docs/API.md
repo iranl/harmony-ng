@@ -2441,8 +2441,9 @@ A key that waits for a host's link to open (the wake key, sent 1.5 s after the l
 once it is 10 s old) is answered when it goes out, or `NACK` when it is dropped: `no_link` when a
 key for another host takes its place, or it goes stale, or the reconnect stops; `link_closed` when
 the link closes again in its 1.5 s. Every request gets an answer: `hub_btstack` checks its
-requests ten times a second, and answers one still waiting after 5 s `timeout` and a kept key
-after 30 s `no_link`.
+requests ten times a second, and answers one still waiting after 5 s `timeout`, and a kept key
+`no_link` 12.5 s after its command, once it can no longer go out (10 s old, plus its 1.5 s, plus
+1 s of margin).
 
 | Reason | When |
 |---|---|
