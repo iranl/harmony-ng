@@ -98,7 +98,10 @@ class CheckFallbackModules(unittest.TestCase):
                 rc, text = self.run_check(old, "0x0\tprintk\tvmlinux\tEXPORT_SYMBOL\t\n")
                 self.assertEqual(rc, 0)
                 self.assertIn("Not checked: 1 of 1 modules", text)
-                self.assertEqual("::warning::" in text, bool(actions))
+                warnings = [line for line in text.splitlines() if line.startswith("::warning::")]
+                self.assertEqual(len(warnings), 1 if actions else 0, text)
+                if warnings:
+                    self.assertRegex(warnings[0], r"No module of \S+/old loads", "the path names the release")
 
     def test_mixed_kernel_versions(self):
         # a module of another build is named, the others are still checked
@@ -114,6 +117,16 @@ class CheckFallbackModules(unittest.TestCase):
         self.assertEqual(rc, 0, text)
         self.assertIn("1 modules, all 1 kernel symbols", text)
         self.assertNotIn("::warning::", text)
+        # a module that does not load exports nothing to the others
+        helper = module(">", ["printk"], ["helper"], magic="6.18.60-harmony mod_unload ")
+        rc, text = self.run_check({"b.ko": module(">", ["helper"]), "other.ko": helper}, symvers)
+        self.assertEqual(rc, 1, text)
+        self.assertIn("helper is not exported, b.ko", text)
+        # the kernel refuses a module without a vermagic
+        rc, text = self.run_check({"a.ko": module(">", ["printk"]), "none.ko": module(">", ["gone"], magic="")}, symvers)
+        self.assertEqual(rc, 0, text)
+        self.assertIn("\"no vermagic\"", text)
+        self.assertIn("They do not load in it: none.ko", text)
 
     def test_nothing_to_check_is_an_error(self):
         with self.assertRaises(SystemExit):

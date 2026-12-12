@@ -116,7 +116,7 @@ def main(argv):
         mods = {name: m for name, m in mods.items() if name not in other}
     if not mods:
         if os.environ.get("GITHUB_ACTIONS"):
-            print(f"::warning::No module of {os.path.basename(old_root)} loads in the new kernel (\"{magic}\"): "
+            print(f"::warning::No module of {old_root} loads in the new kernel (\"{magic}\"): "
                   "after a failed update the previous root file system runs without modules")
         return 0
     own = set().union(*(m[1] for m in mods.values()))
