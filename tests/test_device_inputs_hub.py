@@ -173,6 +173,29 @@ def test_save():
         for c in cmds:
             c["name"] = {"Hdmi1": "Hdmi2", "Hdmi2": "Hdmi1"}.get(c["name"], c["name"])
         hub.http_post("/api/device-save", {"deviceId": "3", "commands": cmds})
+        # the same commands without ids, in another order: the Hub matches them by name, nothing moves
+        no_ids = [{k: v for k, v in c.items() if k != "id"} for c in reversed(device(hub, "3")["commands"])]
+        before_ins = (device(hub, "3") or {}).get("inputs")
+        st, r = hub.http_post("/api/device-save", {"deviceId": "3", "commands": no_ids})
+        check(st == 200 and (device(hub, "3") or {}).get("inputs") == before_ins,
+              "a device-save with the commands without ids, in another order: the inputs do not move",
+              "%s %s %s" % (st, before_ins, (device(hub, "3") or {}).get("inputs")))
+        # one renamed without an id, sent first: the Hub gives a command without an id only the id of a
+        # stored command of the same name (command_same_slot), so it gets a new one and the entries
+        # whose names are still commands stay on them
+        no_ids = [{k: v for k, v in c.items() if k != "id"} for c in device(hub, "3")["commands"]]
+        hdmi2 = next(c for c in no_ids if c["name"] == "Hdmi2")
+        hdmi2["name"] = "Hdmi2b"
+        no_ids.remove(hdmi2)
+        st, r = hub.http_post("/api/device-save", {"deviceId": "3", "commands": [hdmi2] + no_ids})
+        ins = {e["name"]: e["command"] for e in (device(hub, "3") or {}).get("inputs", [])}
+        check(st == 200 and ins.get("HDMI 1") == "Hdmi1",
+              "a command renamed without an id: an entry whose command name is still there stays on it", str(ins))
+        no_ids = [{k: v for k, v in c.items() if k != "id"} for c in device(hub, "3")["commands"]]
+        next(c for c in no_ids if c["name"] == "Hdmi2b")["name"] = "Hdmi2"
+        hub.http_post("/api/device-save", {"deviceId": "3", "commands": no_ids})
+        hub.http_post("/api/device-save", {"deviceId": "3", "inputs": [
+            {"name": "HDMI 1", "command": "Hdmi1"}, {"name": "HDMI 2", "command": "Hdmi2"}, {"name": "TV", "command": "Tuner"}]})
         st, r = hub.http_post("/api/command-delete", {"deviceId": "3", "command": "Tuner"})
         ins = {e["name"]: e["command"] for e in (device(hub, "3") or {}).get("inputs", [])}
         check(st == 200 and "TV" not in ins and ins.get("HDMI 1") == "Hdmi1",
