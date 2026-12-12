@@ -355,6 +355,16 @@ def main_checks():
             while time.time() < end and activity(hub).get("activity") != "10":
                 time.sleep(0.05)
             check(wait_quiet(hub) and activity(hub).get("activity") == "10", "then 10 starts and runs")
+            mark2 = log_len(log_path)
+            st, r = power(hub, "1", "on")
+            hub.http_post("/api/activity", {"activity": "11"})
+            hub.http_post("/api/activity", {"activity": "10"})
+            s = activity(hub)
+            check(s.get("activity") == "10" and s.get("queued") is None,
+                  "asking for the activity the Hub is in drops the queued switch", s)
+            check(wait_quiet(hub) and activity(hub).get("activity") == "10" and
+                  not [x for x in orch_steps(log_since(log_path, mark2)) if x.startswith("Starting:")],
+                  "11 never starts", orch_steps(log_since(log_path, mark2)))
             steps = orch_steps(log_since(log_path, mark))
             warm = steps.index("Warmup delay 1200ms") if "Warmup delay 1200ms" in steps else -1
             start = next((i for i, d in enumerate(steps) if d.startswith("Starting:")), -1)

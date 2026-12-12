@@ -1085,6 +1085,8 @@ static int switch_activity_locked(const char *target_activity_id, int dry_run,
      * tail of the sequence that had just run (the input selection after a start, the devices the
      * stop tail switches off), and a power off while off sent stop_reconnect again. */
     if (!dry_run && strcmp(target_activity_id, g_current_act) == 0) {
+        /* the latest request wins: a switch queued behind a device-power job is dropped */
+        g_queued_act[0] = '\0';
         /* The events stay those of an empty transition (starting or stopping, then running or
          * idle): the Logitech shim answers a runactivity on them. */
         int off = (strcmp(target_activity_id, ORCH_POWEROFF_ID) == 0);
