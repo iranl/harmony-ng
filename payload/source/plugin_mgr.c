@@ -25,6 +25,7 @@
 #include <ctype.h>
 #include <pthread.h>
 #include <sys/wait.h>
+#include <sys/utsname.h>
 
 extern char **environ;
 
@@ -654,51 +655,104 @@ static int dir_needs(const char *plug_dir, const char *what) {
 /* The text plugin_mgr writes in HARMONY_IPV6_MARKER. A marker with other text (or none: written by
  * hand) is someone else's, and stays when the last plugin that needed IPv6 goes. */
 #define IPV6_MARKER_TEXT "a plugin needs IPv6 (plugin_mgr)\n"
+#define IPV6_MARKER_TMP  HARMONY_IPV6_MARKER ".tmp"
+
+/* One marker decision at a time: a disable (no install lock) scanned the plugins and removed the
+ * marker while a start of a plugin that needs IPv6 saw it still there and wrote none, so IPv6 was
+ * gone after the next boot. ipv6_enable and ipv6_marker_refresh hold this over the check, the scan
+ * and the write or unlink. Taken last: nothing else is locked while it is held. */
+static pthread_mutex_t s_ipv6_lock = PTHREAD_MUTEX_INITIALIZER;
+
+/* Whether this Hub can load IPv6 (HARMONY_IPV6_PROC, HARMONY_MODULES_DEP in plugin_mgr.h): stock
+ * and older firmware has no ipv6.ko, and a plugin that needs it would start without it */
+static int ipv6_available(void) {
+    if (access(HARMONY_IPV6_PROC, F_OK) == 0) return 1;  /* built in, or loaded already */
+    if (access(HARMONY_MODPROBE, X_OK) != 0) return 0;
+    char dep[160];
+#ifdef HARMONY_MODULES_DEP
+    snprintf(dep, sizeof(dep), "%s", HARMONY_MODULES_DEP);
+#else
+    struct utsname u;
+    if (uname(&u) != 0) return 0;
+    snprintf(dep, sizeof(dep), "/lib/modules/%s/modules.dep", u.release);
+#endif
+    FILE *f = fopen(dep, "r");
+    if (!f) return 0;
+    char line[512];
+    int found = 0;
+    /* "kernel/net/ipv6/ipv6.ko: kernel/lib/crypto/libsha1.ko": the file before the colon */
+    while (!found && fgets(line, sizeof(line), f)) {
+        char *colon = strchr(line, ':');
+        if (!colon) continue;
+        *colon = '\0';
+        const char *base = strrchr(line, '/');
+        found = strcmp(base ? base + 1 : line, "ipv6.ko") == 0;
+    }
+    fclose(f);
+    return found;
+}
+
+/* The marker, complete or not at all: written to a temporary file and renamed over. A cut write
+ * (power, a full data partition) left an empty marker, which counts as written by hand and so was
+ * never removed. Caller holds s_ipv6_lock. */
+static int ipv6_marker_write(void) {
+    int fd = open(IPV6_MARKER_TMP, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    if (fd < 0) return -1;
+    size_t len = strlen(IPV6_MARKER_TEXT);
+    int ok = write(fd, IPV6_MARKER_TEXT, len) == (ssize_t)len && fsync(fd) == 0;
+    if (close(fd) != 0) ok = 0;
+    if (!ok || rename(IPV6_MARKER_TMP, HARMONY_IPV6_MARKER) != 0) {
+        unlink(IPV6_MARKER_TMP);
+        return -1;
+    }
+    return 0;
+}
 
 /* A plugin that needs IPv6 starts: the marker, so that modprobe.sh loads the module at every boot
  * (at the first socket(AF_INET6): wpa_supplicant's at the Wi-Fi connect), and the module now. SLAAC
  * then configures itself at the next router advertisement. A Hub Pro 2400 that loaded it disabled
  * for its bridge (modprobe.sh) gets IPv6 at the next boot. */
 static void ipv6_enable(const char *plugin_id) {
+    pthread_mutex_lock(&s_ipv6_lock);
     if (access(HARMONY_IPV6_MARKER, F_OK) != 0) {
-        int fd = open(HARMONY_IPV6_MARKER, O_WRONLY | O_CREAT | O_TRUNC, 0644);
-        if (fd >= 0) {
-            ssize_t w = write(fd, IPV6_MARKER_TEXT, strlen(IPV6_MARKER_TEXT));
-            (void)w;
-            close(fd);
-        }
-        printf("[i] IPv6 on: plugin %s needs it\n", plugin_id);
+        if (ipv6_marker_write() == 0)
+            printf("[i] IPv6 on: plugin %s needs it\n", plugin_id);
+        else
+            printf("[!] IPv6 marker not written for plugin %s (data partition full?): IPv6 will not load after a reboot\n",
+                   plugin_id);
     }
+    pthread_mutex_unlock(&s_ipv6_lock);
     int rc = system(HARMONY_MODPROBE " -q ipv6");
     if (rc != 0) printf("[!] IPv6 did not load for plugin %s (modprobe: %d)\n", plugin_id, rc);
     fflush(stdout);
 }
 
-/* After a plugin is disabled or uninstalled: the marker plugin_mgr wrote goes once no enabled
- * plugin needs IPv6. The module stays loaded until the next boot (it cannot be removed). */
+/* After a plugin is disabled, uninstalled or updated: the marker plugin_mgr wrote goes once no
+ * enabled plugin needs IPv6. The module stays loaded until the next boot (it cannot be removed). */
 static void ipv6_marker_refresh(void) {
+    pthread_mutex_lock(&s_ipv6_lock);
     size_t len = 0;
     char *txt = read_file_text_alloc(HARMONY_IPV6_MARKER, 256, &len);
-    if (!txt) return;
-    int ours = strcmp(txt, IPV6_MARKER_TEXT) == 0;
+    int ours = txt && strcmp(txt, IPV6_MARKER_TEXT) == 0;
     free(txt);
-    if (!ours) return;
-    DIR *d = opendir(HARMONY_PLUGINS_DIR);
-    if (!d) return;
-    int needed = 0;
-    struct dirent *e;
-    while (!needed && (e = readdir(d)) != NULL) {
-        if (!is_safe_plugin_id(e->d_name) || !is_plugin_enabled(e->d_name)) continue;
-        char dir[300];
-        snprintf(dir, sizeof(dir), "%s/%s", HARMONY_PLUGINS_DIR, e->d_name);
-        needed = dir_needs(dir, "ipv6");
+    DIR *d = ours ? opendir(HARMONY_PLUGINS_DIR) : NULL;
+    if (d) {
+        int needed = 0;
+        struct dirent *e;
+        while (!needed && (e = readdir(d)) != NULL) {
+            if (!is_safe_plugin_id(e->d_name) || !is_plugin_enabled(e->d_name)) continue;
+            char dir[300];
+            snprintf(dir, sizeof(dir), "%s/%s", HARMONY_PLUGINS_DIR, e->d_name);
+            needed = dir_needs(dir, "ipv6");
+        }
+        closedir(d);
+        if (!needed) {
+            unlink(HARMONY_IPV6_MARKER);
+            printf("[i] IPv6 off from the next boot: no plugin needs it\n");
+            fflush(stdout);
+        }
     }
-    closedir(d);
-    if (!needed) {
-        unlink(HARMONY_IPV6_MARKER);
-        printf("[i] IPv6 off from the next boot: no plugin needs it\n");
-        fflush(stdout);
-    }
+    pthread_mutex_unlock(&s_ipv6_lock);
 }
 
 /* Start and stop with the plugin's busy flag held by the caller */
@@ -1133,6 +1187,9 @@ static int replace_plugin_dir(const char *plug_id, const char *src_dir, const ch
     }
     if (!was_disabled) do_start(plug_id);
     busy_drop(plug_id);
+    /* a new version without "needs": ["ipv6"] (or one that stays disabled): the marker goes when
+     * no other enabled plugin needs it, as after a disable or an uninstall */
+    ipv6_marker_refresh();
     return rc;
 }
 
@@ -1517,7 +1574,9 @@ static int validate_manifest(const cJSON *m, const char *src_dir, char *err_msg,
                 if (err_msg) snprintf(err_msg, err_msg_sz, "Manifest needs holds a bad entry");
                 return -1;
             }
-            if (!is_known_need(n->valuestring)) {
+            /* a known need this Hub cannot meet is refused too: "ipv6" on stock or older firmware
+             * (no ipv6.ko), else the plugin would start without it */
+            if (!is_known_need(n->valuestring) || (strcmp(n->valuestring, "ipv6") == 0 && !ipv6_available())) {
                 if (err_msg) snprintf(err_msg, err_msg_sz, "The plugin needs %.40s, which this Hub does not provide (update the Hub software)",
                                       n->valuestring);
                 return -1;

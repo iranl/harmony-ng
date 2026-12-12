@@ -286,10 +286,29 @@ int main(void) {
     write_file(SRC "/manifest.json",
                "{\"id\": \"v6user\", \"version\": \"1\", \"entrypoint\": \"bin/drv\", \"needs\": [\"ipv6\"]}", 0);
     pack("/tmp/test_v6user.tar.gz");
+    /* a Hub that cannot load IPv6 (stock or older firmware: no ipv6.ko in modules.dep) refuses
+     * the plugin at install, as for an unknown need, instead of starting it without IPv6 */
+    write_file(HARMONY_MODULES_DEP, "kernel/net/bridge/bridge.ko: kernel/net/802/stp.ko\nkernel/net/802/stp.ko:\n", 0);
+    rc = plugin_mgr_install_archive("/tmp/test_v6user.tar.gz", NULL, err, sizeof(err));
+    assert(rc == -1 && strstr(err, "does not provide"));
+    assert(access(ROOT "/plugins/v6user", F_OK) != 0 && access(HARMONY_IPV6_MARKER, F_OK) != 0);
+    unlink(HARMONY_MODULES_DEP);
+    rc = plugin_mgr_install_archive("/tmp/test_v6user.tar.gz", NULL, err, sizeof(err));
+    assert(rc == -1 && strstr(err, "does not provide"));
+    write_file(HARMONY_MODULES_DEP, "kernel/net/ipv6/ipv6.ko: kernel/lib/crypto/libsha1.ko\nkernel/lib/crypto/libsha1.ko:\n", 0);
+    /* a temporary marker a cut write left counts for nothing and is written over */
+    write_file(HARMONY_IPV6_MARKER ".tmp", "", 0);
     rc = plugin_mgr_install_archive("/tmp/test_v6user.tar.gz", NULL, err, sizeof(err));
     if (rc != 0) fprintf(stderr, "needs ipv6 install: rc=%d err=%s\n", rc, err);
     assert(rc == 0);
-    assert(access(HARMONY_IPV6_MARKER, F_OK) == 0);
+    assert(access(HARMONY_IPV6_MARKER, F_OK) == 0 && access(HARMONY_IPV6_MARKER ".tmp", F_OK) != 0);
+    {
+        /* the marker is complete (renamed into place), never an empty file */
+        size_t n = 0;
+        char *txt = read_file_text_alloc(HARMONY_IPV6_MARKER, 256, &n);
+        assert(txt && strcmp(txt, "a plugin needs IPv6 (plugin_mgr)\n") == 0);
+        free(txt);
+    }
     {
         size_t n = 0;
         char *calls = read_file_text_alloc(ROOT "/modprobe_calls", 4096, &n);
@@ -301,8 +320,28 @@ int main(void) {
     assert(access(HARMONY_IPV6_MARKER, F_OK) != 0);
     assert(plugin_mgr_set_enabled("v6user", 1) == 0);
     assert(access(HARMONY_IPV6_MARKER, F_OK) == 0);
+    /* an update that drops the need: the marker goes (no other plugin needs it); an update that
+     * adds it back writes it again */
+    make_src("v6user", "2", "exec sleep 300");
+    pack("/tmp/test_v6user2.tar.gz");
+    assert(plugin_mgr_install_archive("/tmp/test_v6user2.tar.gz", NULL, err, sizeof(err)) == 0);
+    assert(access(HARMONY_IPV6_MARKER, F_OK) != 0);
+    unlink("/tmp/test_v6user2.tar.gz");
+    assert(plugin_mgr_install_archive("/tmp/test_v6user.tar.gz", NULL, err, sizeof(err)) == 0);
+    assert(access(HARMONY_IPV6_MARKER, F_OK) == 0);
+    /* an update of a plugin that needs IPv6 keeps the marker */
+    assert(plugin_mgr_install_archive("/tmp/test_v6user.tar.gz", NULL, err, sizeof(err)) == 0);
+    assert(access(HARMONY_IPV6_MARKER, F_OK) == 0);
     plugin_mgr_uninstall("v6user");
     assert(access(HARMONY_IPV6_MARKER, F_OK) != 0);
+    /* a marker that cannot be written (here its temporary file is a folder): no empty marker is
+     * left, and the plugin starts all the same */
+    mkdir(HARMONY_IPV6_MARKER ".tmp", 0755);
+    assert(plugin_mgr_install_archive("/tmp/test_v6user.tar.gz", NULL, err, sizeof(err)) == 0);
+    assert(access(HARMONY_IPV6_MARKER, F_OK) != 0);
+    assert(installed_field("v6user", "pid") > 0);
+    rmdir(HARMONY_IPV6_MARKER ".tmp");
+    plugin_mgr_uninstall("v6user");
     /* a plugin without the need does not touch IPv6 */
     unlink(ROOT "/modprobe_calls");
     make_src("v4user", "1", "exec sleep 300");
