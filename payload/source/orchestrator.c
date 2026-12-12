@@ -1261,11 +1261,6 @@ int orch_power_device(const char *device_id, int on, int dry_run, orch_device_po
     return rc;
 }
 
-static int is_power_toggle(const orch_step_t *s) {
-    return s->type == STEP_ACT_DEVICE_CMD &&
-           (strcasecmp(s->command_name, "PowerToggle") == 0 || strcasecmp(s->command_name, "Power") == 0);
-}
-
 static void note_toggle(const orch_step_t *s, orch_toggle_t *toggles, size_t max, size_t *n) {
     for (size_t i = 0; i < *n; i++) {
         if (strcmp(toggles[i].device_id, s->device_id) == 0) return;
@@ -1313,11 +1308,11 @@ static int repair_activity_locked(const char *act_id, int dry_run, orch_toggle_t
 
     size_t m = 0, b = 0;
     for (size_t i = 0; i < main_count; i++) {
-        if (is_power_toggle(&main_steps[i])) note_toggle(&main_steps[i], toggles, max_toggles, toggle_count);
+        if (orch_step_is_power_toggle(&main_steps[i])) note_toggle(&main_steps[i], toggles, max_toggles, toggle_count);
         else main_steps[m++] = main_steps[i];
     }
     for (size_t i = 0; i < bg_count; i++) {
-        if (is_power_toggle(&bg_steps[i].step)) note_toggle(&bg_steps[i].step, toggles, max_toggles, toggle_count);
+        if (orch_step_is_power_toggle(&bg_steps[i].step)) note_toggle(&bg_steps[i].step, toggles, max_toggles, toggle_count);
         else bg_steps[b++] = bg_steps[i];
     }
 

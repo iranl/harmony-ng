@@ -466,11 +466,6 @@ static void device_power_state(const char *device_id, char *out, size_t len) {
     cJSON_Delete(arr);
 }
 
-static int is_power_toggle_step(const orch_step_t *s) {
-    return s->type == STEP_ACT_DEVICE_CMD &&
-           (strcasecmp(s->command_name, "PowerToggle") == 0 || strcasecmp(s->command_name, "Power") == 0);
-}
-
 int orch_build_device_power(const char *device_id, int on, orch_step_t *steps, size_t max,
                             size_t *count_out, orch_device_power_info_t *info) {
     if (count_out) *count_out = 0;
@@ -512,7 +507,7 @@ int orch_build_device_power(const char *device_id, int on, orch_step_t *steps, s
         int matches = known && (strcmp(info->power_state, on ? "on" : "off") == 0);
         size_t w = 0, cmds = 0;
         for (size_t i = 0; i < count; i++) {
-            if (matches && is_power_toggle_step(&steps[i])) {
+            if (matches && orch_step_is_power_toggle(&steps[i])) {
                 snprintf(info->reason, sizeof(info->reason), on ? "already_on" : "already_off");
                 continue;
             }

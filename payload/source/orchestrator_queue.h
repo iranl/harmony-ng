@@ -5,10 +5,18 @@
 #include "config_store.h"
 #include <stddef.h>
 #include <stdint.h>
+#include <strings.h>
 
 #ifdef __cplusplus
 extern "C" {
 #endif
+
+/* A power toggle (PowerToggle or Power, any case): Help asks about it, and a device-power job
+ * leaves it out when the device state shows its result */
+static inline int orch_step_is_power_toggle(const orch_step_t *s) {
+    return s->type == STEP_ACT_DEVICE_CMD &&
+           (strcasecmp(s->command_name, "PowerToggle") == 0 || strcasecmp(s->command_name, "Power") == 0);
+}
 
 void append_orch_step(orch_step_t *steps, size_t *count, const struct activity_step *st, const char *prefix);
 
