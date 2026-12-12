@@ -5058,7 +5058,7 @@ both with one list.
 | `bt_remote` | the Bluetooth remote (6.6) | `button` |
 | `activity` | a step of an activity switch or power off, its tail (10.9), the power off of the sleep timer (4.4a) | `activity`: where the transition goes, as in `activity_progress` (10.9; `"-1"` for a power off); `step`: the step number of the step's `activity_progress` frame, absent for a step sent after the activity is running (the steps after its Switched marker), which has no frame |
 | `repair` | Help (4.11): the re-sent commands and the toggle sent for a "No" answer; later the single repairs of design section 10 (roadmap 3.8) | `activity`: the running activity; `step` for a re-sent step, as for `activity` |
-| `api` | REST and WebSocket clients: both web UIs, test sequences and Test Live (4.8), the integration, scripts | `requestId`, for a WebSocket request that had one: its `msgId` (a number) or `id` (a text, cut to 64 bytes), as its `ack` carries it |
+| `api` | REST and WebSocket clients: both web UIs, test sequences and Test Live (4.8), the integration, scripts | `requestId`: the `id` of a WebSocket request that had one (a text, cut to 64 bytes), as its `ack` carries it. Never its `msgId` (below) |
 | `mqtt` | the command channel `<base>/cmd` and the inbound topics of 8.1 | `requestId`: the `id` of a `<base>/cmd` request that had one |
 | `legacy` | the Logitech protocol on port 8088 (1.12): `holdAction`, the channel digits | none |
 
@@ -5068,6 +5068,14 @@ both with one list.
   they are ignored and the origin is `api`.
 - A command queued behind others (a list, repeats or a hold of `send_command`, 10.3 and 8.1)
   keeps the origin and `requestId` of its request: every command of the job carries them.
+- `requestId` lets a client tell its own commands from others': every client gets every event.
+  Only a text `id` is carried, and the client that sends it makes it unique among all clients,
+  for example with a random prefix chosen at its start. A `msgId` is a small counter of each
+  connection (both web UIs start it at 1), so two clients send the same numbers: it stays in the
+  `ack` and is never in the event.
+- The check of the caller's address keeps LAN clients from posing as a remote. A program that
+  runs on the Hub itself, such as a plugin, also calls from `127.0.0.1` and could send those
+  fields: plugins are installed by an admin and are trusted as the Hub's own programs.
 - The keys of the Bluetooth remote that `hub_btstack` sends to a Bluetooth host itself (6.6),
   without `hub_daemon`, give the event too, with `origin` `bt_remote`: `hub_btstack` tells
   `hub_daemon` what it sent and with which result.
@@ -5083,7 +5091,7 @@ Examples (`seq` and `ts` left out):
 {"type": "device_command", "device": "3", "deviceName": "TV", "command": "InputHdmi2", "commandId": "c_9a8b7c6d",
  "transport": "ir", "action": "tap", "origin": "repair", "activity": "123456", "result": "sent"}
 {"type": "device_command", "device": "7", "deviceName": "Receiver", "command": "Mute", "commandId": "c_44aa55bb",
- "transport": "http", "action": "tap", "origin": "api", "requestId": 12, "result": "acked"}
+ "transport": "http", "action": "tap", "origin": "api", "requestId": "ui-7f3a-12", "result": "acked"}
 {"type": "device_command", "device": "21", "deviceName": "Living Room Lights", "command": "Brightness",
  "commandId": "c_77cc88dd", "transport": "ha", "action": "tap", "value": 0.6, "origin": "mqtt",
  "requestId": "c7d1", "result": "failed", "reason": "Entity light.living is unavailable"}
@@ -5101,10 +5109,10 @@ changes after it: no second event for the same command.
 
 | `result` | Meaning | Given in 3.7 by |
 |---|---|---|
-| `sent` | the transport took the command; nothing confirmed that it arrived | `ir`, `bt`, `ble`, `plugin`, `mqtt`, `tcp`; `ha` when Home Assistant did not answer in 2 s (`reason` says so: the call may still have run, 12.4) |
+| `sent` | the transport took the command; nothing confirmed that it arrived | `ir`, `bt`, `ble`, `plugin`, `mqtt`, `tcp`; `ha` when Home Assistant did not answer in 2 s (`reason` says so: the call may still have run, 12.4); the `release` of a key whose transport sends nothing on release (below) |
 | `acked` | the device or the integration answered that it took the command | `http` (an answer from 200 to 299), `ha` (`ok: true`, 12.4). Later also `bt` (roadmap 3.3: `hub_btstack`'s reply) |
 | `verified` | the device's state (section 13) shows the command took effect | not yet: verified steps of the activity engine (roadmap 3.6) |
-| `skipped` | not sent, on purpose | a key that came too late, a Bluetooth device without a host, a release with nothing to send (below). Later (3.6) also a step whose state already matches |
+| `skipped` | not sent, on purpose: something the user asked for did not happen | a key that came too late, a Bluetooth device without a host (below). Later (3.6) also a step whose state already matches |
 | `failed` | the Hub tried and could not send it | the errors below |
 
 What `sent` and `acked` mean per transport, and when the event comes:
@@ -5137,16 +5145,20 @@ may change.
 
 `skipped`, reasons in 3.7:
 
-- "late": a press or hold of a remote's key channel more than 1 s old (`hub_daemon` drops it
-  before sending, 5.3), or a live key (3.9) for an HTTP or TCP device still queued after 2 s, or
-  over 1 s old when a newer live key took its place in a full queue;
+- "late": a press of a remote's key channel more than 1 s old (`hub_daemon` drops it before
+  sending, 5.3; a late hold is dropped too and, as every hold, gives no event, 14.4), or a live
+  key (3.9) for an HTTP or TCP device still queued after 2 s, or over 1 s old when a newer live
+  key took its place in a full queue;
 - "device timed out": a live key for an HTTP or TCP device that timed out in the last 10 s
   (3.9);
 - "no Bluetooth host paired": a Bluetooth command of a device without a host;
 - "host not connected": a key the Bluetooth remote sent through `hub_btstack` while the host's
-  link was down;
-- "nothing to send on release": the `release` of a key whose transport sends one command per
-  press and nothing on release (`http`, `tcp`, `ble`, `mqtt`, `ha`, `Connect`, `Disconnect`).
+  link was down.
+
+The `release` of a key whose transport sends one command per press and nothing on release
+(`http`, `tcp`, `ble`, `mqtt`, `ha`, `Connect`, `Disconnect`) gives `sent` with `reason`
+"nothing to send on release", and its `heldMs`. It is part of a normal key press, so it is not
+`skipped`.
 
 `failed`, reasons in 3.7 (most are the texts of the REST answer, 5.1): "value out of
 range", "value required (the command has a range)", "send queue full", "the command's transport
@@ -5216,9 +5228,11 @@ running", "plugin busy", "MQTT broker not connected", "HTTP <status>", "timed ou
   empties once per pass (every 40 ms when it is idle); when it is full, the oldest event is
   dropped and counted in the log. The main loop also sends the activity's steps, and does not
   empty the ring while it sends: an infrared step and its gap can take a second, while keys,
-  REST and MQTT threads go on emitting, and the background steps that are due together (the steps
-  after the Switched marker, up to 128) all go out in one pass. The command event adds one event
-  to each of those sends, so 3.7 doubles the ring to 64 events. A client that sees a gap in `seq`
+  REST and MQTT threads go on emitting. The background steps that are due together (the steps
+  after the Switched marker, up to 128) all go out in one pass today. The command event adds one
+  event to each send (two with the `button` of an MQTT-type device), so 3.7 sends at most 16
+  background steps per pass, leaving the rest for the next pass after the ring is emptied, and
+  doubles the ring to 64 events. A client that sees a gap in `seq`
   lost events: it reloads the state it keeps (the snapshot, 10.14).
 
 ### 14.7 Relation to the other events
@@ -5239,7 +5253,8 @@ running", "plugin busy", "MQTT broker not connected", "HTTP <status>", "timed ou
 Changed with this proposal: 8.1 (the topic, marked proposed), 10.13 (a pointer from `button`),
 10.13g (a pointer to this section), 12.4 (the `legacy` origin, a remote key's failure).
 
-Still to change with 3.7: 1.2 and 10.14 (the capability `device_command`), 5.1 (`origin`, `slot`
+Still to change with 3.7: 1.2 and 10.14 (the capability `device_command`), 10.9 (at most 16
+background steps per main-loop pass), 5.1 (`origin`, `slot`
 and `button` taken from callers on the Hub itself), 6.6 (the keys `hub_btstack` sends to a host
 itself are reported to `hub_daemon`), 8.1 (the topic's final row; a command of an MQTT-type
 device while the broker is down fails), 10.13g (the final text), and `docs/openapi.yaml` (the
