@@ -60,7 +60,7 @@ class MigrateInputShapes(unittest.TestCase):
         dev = {"id": "1", "name": "TV", "commands": [{"name": "InputHdmi1"}, {"name": "InputTv"}],
                "inputs": [{"name": "HDMI 1", "command": "inputhdmi1"}, {"name": "hdmi 1", "command": "InputTv"},
                           {"name": "X", "command": "Nope"}, {"name": "y" * 64, "command": "InputTv"},
-                          {"name": "Bad\u0085", "command": "InputTv"}, "junk", {"name": "TV", "command": "InputTv"}]}
+                          {"name": "Bad\u0085", "command": "InputTv"}, {"name": " Pad", "command": "InputTv"}, "junk", {"name": "TV", "command": "InputTv"}]}
         out = mig.sanitize_devices_json({"devices": [dev, {"id": "2", "name": "Box", "commands": []}]})
         self.assertEqual(out["devices"][0]["inputs"], [{"name": "HDMI 1", "command": "InputHdmi1"},
                                                        {"name": "TV", "command": "InputTv"}])

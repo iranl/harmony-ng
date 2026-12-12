@@ -1141,16 +1141,21 @@ it). The command fields are saved with `POST /api/command-save` (3.5) or a `comm
   `[{"name": "HDMI 2", "command": "InputHdmi2"}, {"name": "TV", "command": "InputTv"}]`, or that
   list as JSON text (a form post, as the legacy web UI sends it). At most 32 entries. A `name` is 1
   to 63 bytes of UTF-8 text without control characters (U+0000 to U+001F, U+007F to U+009F; `<`
-  and `>` are text, a client escapes them), unique without case (ASCII letters, as command
-  names). A `command` names a command of the device as the Hub matches command names (without
+  and `>` are text, a client escapes them), does not start or end with a space, and is unique
+  without case (ASCII letters, as command names). A `command` names a command of the device as the Hub matches command names (without
   case) and is stored as that command's saved name. The list is checked against the device as it
-  is after the save, so it may name a command the same save adds. A list that breaks a rule is
+  is after the save, so it may name a command the same save adds. The `Connect` and
+  `Disconnect` commands the Hub adds to a Bluetooth device after the save do not count: an entry
+  naming them is refused on the save that first makes the device a Bluetooth device, and taken on
+  a later save. A list that breaks a rule is
   refused with `400` naming the entry (`"inputs[2] \"HDMI 9\": command \"InputHdmi9\" is not a
   command of the device"`, `"inputs[1] \"tv\": the name is used twice (case ignored)"`, `"inputs:
   at most 32 entries (this list has 33)"`), and nothing is changed. `null`, `""` or `[]` removes
   the list; left out, the stored list is kept. A command renamed later (`command-save` with
   `oldName` or `commandId`, or a `device-save` whose `commands` list keeps the command's `id`)
-  keeps its entries: they follow it to its new name. A command deleted later (`command-delete`, or
+  keeps its entries: they follow it to its new name. They follow the command's `id`, not its old
+  name: a save that swaps two names, or gives the old name to another command, leaves each entry
+  on its own command; an entry whose command had no `id`, or whose `id` is gone, keeps its name. A command deleted later (`command-delete`, or
   a `commands` list without it) takes its entries with it: the Hub leaves them out at that save
   and logs one line each. The loader does the same with a stored list (a file edited by hand or
   written by older firmware): an entry it cannot store is left out with one log line, the rest of
@@ -4404,8 +4409,9 @@ always the whole catalog: what it does not list is no longer exported.
     one `select` command with class `input` and `stateField` `input`: the sources of 1 to 31
     bytes without `<`, `>` or control characters, distinct, the first 16 in Home Assistant's
     order. The others are left out; a media player with none left gets no such command. The
-    `options` of a device's exported `select` of class `input` (or, without a class, with
-    `stateField` `input`) are its input names: `GET /api/inventory` shows them as the device's
+    `options` of a device's input `select` are its input names: the first exported `select`
+    of class `input`, or, without a class, with `stateField` `input`. They are the names as
+    Home Assistant gives them (two may differ only in case; a lookup takes the exact one first): `GET /api/inventory` shows them as the device's
     `inputs` (3.1), each with that command, and the Hub stores no other list for it.
   - `class` (optional): the command class of design section 6, as one of `power_on`,
     `power_off`, `power_toggle`, `input`, `wake`, `toggle`, `step`, `action`. Without it the class
@@ -4918,7 +4924,7 @@ A reporter sends the state of every device it reports in one object:
 | `states[].device` | Hub device id |
 | `available` | bool: the reporter can see the device; required |
 | `power` | `on`, `off` or `unknown`; required. A device with no power state, such as a cover, reports `unknown` |
-| `input` | 1 to 63 bytes, or null: an input name of the device as configured on the Hub; for a `HomeAssistant` device, one of the `options` of its `select` command whose `stateField` is `input` (12.2). Devices now have this list (`inputs`, a name and the command that selects it, 3.2; capability `device_inputs`), but today the Hub still checks the length and the text only: a report is not compared with the list yet. That check follows (roadmap 3.14): `input` will then have to be one of the device's names, and another name will refuse that device's entry |
+| `input` | 1 to 63 bytes, or null: an input name of the device as configured on the Hub; for a `HomeAssistant` device, one of the `options` of its input `select` (12.2: the first exported `select` of class `input`, or without a class with `stateField` `input`). Devices now have this list (`inputs`, a name and the command that selects it, 3.2; capability `device_inputs`), but today the Hub still checks the length and the text only: a report is not compared with the list yet. That check follows (roadmap 3.14): `input` will then have to be one of the device's names, and another name will refuse that device's entry |
 | `volume`, `muted`, `playing`, `app` | 0 to 1, bool, `playing` / `paused` / `idle`, string up to 32 bytes; each may be null or left out |
 | `level` | 0 to 1 (brightness, position or speed); may be null or left out |
 

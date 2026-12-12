@@ -36,6 +36,7 @@ PORT = 9440
 PORT_LOAD = 9441
 PORT_HA = 9442
 PORT_MQTT = 9443
+PORT_MASK = 9444
 BASE = "harmony/hub"
 failed = 0
 
@@ -96,9 +97,11 @@ def test_save():
             ([{"name": "TV", "command": "InputTv"}, {"name": "tv", "command": "InputHdmi2"}],
              'inputs[1] "tv": the name is used twice (case ignored)'),
             ([{"name": "x" * 64, "command": "InputTv"}],
-             "inputs[0]: name must be 1 to 63 bytes of UTF-8 text without control characters"),
+             "inputs[0]: name must be 1 to 63 bytes of UTF-8 text without control characters, and not start or end with a space"),
             ([{"name": "A\u0007", "command": "InputTv"}],
-             "inputs[0]: name must be 1 to 63 bytes of UTF-8 text without control characters"),
+             "inputs[0]: name must be 1 to 63 bytes of UTF-8 text without control characters, and not start or end with a space"),
+            ([{"name": "TV ", "command": "InputTv"}],
+             'inputs[0] "TV ": name must be 1 to 63 bytes of UTF-8 text without control characters, and not start or end with a space'),
             ([{"name": "In %d" % i, "command": "InputTv"} for i in range(33)],
              "inputs: at most 32 entries (this list has 33)"),
             ({"name": "TV"}, 'inputs must be a list of {"name", "command"}, or null'),
@@ -129,6 +132,11 @@ def test_save():
         st, r = hub.http_post("/ir/device", None, raw=form.encode(),
                               headers={"Content-Type": "application/x-www-form-urlencoded"})
         check(st == 400, "a form post with text that is not a list: 400", "%s %s" % (st, r))
+        form = urllib.parse.urlencode({"deviceId": "3", "inputs": "null"})
+        st, r = hub.http_post("/ir/device", None, raw=form.encode(),
+                              headers={"Content-Type": "application/x-www-form-urlencoded"})
+        check(st == 200 and "inputs" not in (device(hub, "3") or {}), "a form post with the text null removes the list",
+              "%s %s" % (st, r))
 
         for empty in ([], None, ""):
             hub.http_post("/api/device-save", {"deviceId": "3", "inputs": [{"name": "TV", "command": "InputTv"}]})
@@ -155,6 +163,16 @@ def test_save():
         ins = {e["name"]: e["command"] for e in (device(hub, "3") or {}).get("inputs", [])}
         check(st == 200 and ins.get("TV") == "Tuner", "a device-save commands list renaming a command (same id): it follows",
               str(ins))
+        cmds = device(hub, "3")["commands"]
+        for c in cmds:
+            c["name"] = {"Hdmi1": "Hdmi2", "Hdmi2": "Hdmi1"}.get(c["name"], c["name"])
+        st, r = hub.http_post("/api/device-save", {"deviceId": "3", "commands": cmds})
+        ins = {e["name"]: e["command"] for e in (device(hub, "3") or {}).get("inputs", [])}
+        check(st == 200 and ins.get("HDMI 1") == "Hdmi2" and ins.get("HDMI 2") == "Hdmi1",
+              "a device-save swapping two command names: each entry stays on its command (by id)", str(ins))
+        for c in cmds:
+            c["name"] = {"Hdmi1": "Hdmi2", "Hdmi2": "Hdmi1"}.get(c["name"], c["name"])
+        hub.http_post("/api/device-save", {"deviceId": "3", "commands": cmds})
         st, r = hub.http_post("/api/command-delete", {"deviceId": "3", "command": "Tuner"})
         ins = {e["name"]: e["command"] for e in (device(hub, "3") or {}).get("inputs", [])}
         check(st == 200 and "TV" not in ins and ins.get("HDMI 1") == "Hdmi1",
@@ -212,7 +230,10 @@ def ha_device():
 
 def test_ha():
     print("[-] HomeAssistant devices")
-    cfg = {"devices": [tv(), ha_device()]}
+    bare = ha_device()
+    bare.update({"id": "22", "name": "Fan", "ha": {"key": "k2", "exported": True}})
+    bare["commands"] = bare["commands"][:1]
+    cfg = {"devices": [tv(), ha_device(), bare]}
     want = [{"name": "HDMI 1", "command": "Source"}, {"name": "Netflix", "command": "Source"}]
     with HubHarness(port=PORT_HA, extra_config_files={"devices.json": cfg}) as hub:
         check("inputs" not in json.loads(stored(hub))["devices"][1], "devices.json stores no list for it")
@@ -229,6 +250,34 @@ def test_ha():
         check(st == 400 and "options of its input select" in str(r.get("error")), "not change it (400)", "%s %s" % (st, r))
         st, r = hub.http_post("/api/device-save", {"deviceId": "21", "inputs": None})
         check(st == 400, "nor remove it (400)", "%s %s" % (st, r))
+        st, r = hub.http_post("/api/device-save", {"deviceId": "21", "inputs": []})
+        check(st == 400, "nor empty it with [] (400)", "%s %s" % (st, r))
+        st, r = hub.http_post("/api/device-save", {"deviceId": "21", "inputs": {"name": "HDMI 1"}})
+        check(st == 400, "a value that is not a list: 400", "%s %s" % (st, r))
+        st, r = hub.http_post("/api/device-save", {"deviceId": "22", "inputs": [], "powerOnDelay": 300})
+        st2, r2 = hub.http_post("/api/device-save", {"deviceId": "22", "inputs": None})
+        check(st == 200 and st2 == 200 and "inputs" not in (device(hub, "22") or {}),
+              "a HomeAssistant device without an input select: [] or null is what it has (200)",
+              "%s %s %s %s" % (st, r, st2, r2))
+        st, r = hub.http_post("/api/device-save", {"deviceId": "22", "inputs": [{"name": "HDMI 1", "command": "PowerOn"}]})
+        check(st == 400, "and a list for it is 400", "%s %s" % (st, r))
+
+
+
+def test_mask_and_views():
+    print("[-] credentials hidden and HomeAssistant views in one answer (a copy of the tree)")
+    http_dev = {"id": "50", "name": "Lamp", "type": "HTTP", "netHost": "192.0.2.10", "netPort": 80,
+                "httpAuthType": "basic", "httpUser": "u", "httpPassword": "p",
+                "commands": [{"name": "Power", "httpPath": "/p"}]}
+    want = [{"name": "HDMI 1", "command": "Source"}, {"name": "Netflix", "command": "Source"}]
+    with HubHarness(port=PORT_MASK, extra_config_files={"devices.json": {"devices": [tv(), ha_device(), http_dev]}}) as hub:
+        d50, d21 = device(hub, "50") or {}, device(hub, "21") or {}
+        check(d50.get("httpPassword") == "" and d50.get("hasHttpPassword") is True and d21.get("inputs") == want,
+              "credentials hidden and the view added in the same answer", "%s %s" % (d50, d21))
+        on_disk = json.loads(stored(hub))["devices"]
+        check(next(d for d in on_disk if d.get("id") == "50").get("httpPassword") == "p" and
+              all("inputs" not in d for d in on_disk if d.get("type") == "HomeAssistant"),
+              "the stored file keeps the password and no HomeAssistant list")
 
 
 def test_mqtt():
@@ -257,6 +306,7 @@ def main():
     test_save()
     test_loader()
     test_ha()
+    test_mask_and_views()
     test_mqtt()
     if failed:
         print("[-] test_device_inputs_hub: %d failed" % failed)

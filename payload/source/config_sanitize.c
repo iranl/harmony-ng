@@ -182,6 +182,17 @@ static const cJSON *device_command_matching(const cJSON *dev, const char *name) 
     return NULL;
 }
 
+/* src cut to at most max bytes at a character boundary, into dst (an error text stays UTF-8) */
+static const char *utf8_cut(char *dst, size_t dst_sz, const char *src, size_t max) {
+    size_t n = strlen(src);
+    if (n > max) n = max;
+    if (n >= dst_sz) n = dst_sz - 1;
+    while (n > 0 && ((unsigned char)src[n] & 0xC0) == 0x80) n--; /* src[n] continues a character */
+    memcpy(dst, src, n);
+    dst[n] = '\0';
+    return dst;
+}
+
 /* One entry of a list; prev: the entries kept before it (for the unique name rule). NULL when it
  * can be stored, with name and command (as the device stores it) in *name_out and *cmd_out; else
  * the reason, written into msg. */
@@ -190,8 +201,8 @@ static const char *input_entry_check(const cJSON *e, const cJSON *dev, const cJS
     if (!cJSON_IsObject(e)) return "must be an object with name and command";
     const char *name = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(e, "name"));
     size_t nl = name ? strlen(name) : 0;
-    if (nl == 0 || nl > DEVICE_INPUT_NAME_MAX || !utf8_text_ok(name))
-        return "name must be 1 to 63 bytes of UTF-8 text without control characters";
+    if (nl == 0 || nl > DEVICE_INPUT_NAME_MAX || !utf8_text_ok(name) || name[0] == ' ' || name[nl - 1] == ' ')
+        return "name must be 1 to 63 bytes of UTF-8 text without control characters, and not start or end with a space";
     const cJSON *o = NULL;
     cJSON_ArrayForEach(o, prev) {
         const char *on = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "name"));
@@ -201,7 +212,9 @@ static const char *input_entry_check(const cJSON *e, const cJSON *dev, const cJS
     if (!cmd || !cmd[0]) return "command must name a command of the device";
     const cJSON *c = device_command_matching(dev, cmd);
     if (!c) {
-        snprintf(msg, msg_sz, "command \"%.63s\" is not a command of the device", utf8_text_ok(cmd) ? cmd : "?");
+        char cut[64];
+        snprintf(msg, msg_sz, "command \"%s\" is not a command of the device",
+                 utf8_text_ok(cmd) ? utf8_cut(cut, sizeof(cut), cmd, 63) : "?");
         return msg;
     }
     *name_out = name;
@@ -312,7 +325,8 @@ int config_devices_check_inputs(cJSON *root, char *err, size_t err_sz) {
         cJSON *canon = NULL;
         char why[200];
         if (device_inputs_check(in, dev, &canon, why, sizeof(why)) != 0) {
-            snprintf(err, err_sz, "device %.32s: %s", id ? id : "?", why);
+            char cut[33];
+            snprintf(err, err_sz, "device %s: %s", id && utf8_text_ok(id) ? utf8_cut(cut, sizeof(cut), id, 32) : "?", why);
             return -1;
         }
         if (canon && cJSON_GetArraySize(canon) > 0) {
@@ -356,6 +370,10 @@ cJSON *device_inputs_view(const cJSON *dev) {
             if (!out) break;
             if (cJSON_IsString(o)) cJSON_AddItemToArray(out, input_entry(o->valuestring, cmd));
         }
+        if (out && cJSON_GetArraySize(out) == 0) {
+            cJSON_Delete(out);
+            return NULL;
+        }
         return out;
     }
     const cJSON *in = cJSON_GetObjectItemCaseSensitive(dev, "inputs");
@@ -365,18 +383,22 @@ cJSON *device_inputs_view(const cJSON *dev) {
 
 const char *device_inputs_find(const cJSON *dev, const char *name) {
     if (!dev || !name || !name[0]) return NULL;
-    if (device_is_home_assistant(dev)) {
-        const cJSON *sel = ha_input_select(dev);
-        const cJSON *o = NULL;
-        cJSON_ArrayForEach(o, (sel ? cJSON_GetObjectItemCaseSensitive(sel, "options") : NULL)) {
-            if (cJSON_IsString(o) && strcasecmp(o->valuestring, name) == 0) return o->valuestring;
+    /* the exact name first: Home Assistant options may differ only in case */
+    for (int exact = 1; exact >= 0; exact--) {
+        if (device_is_home_assistant(dev)) {
+            const cJSON *sel = ha_input_select(dev);
+            const cJSON *o = NULL;
+            cJSON_ArrayForEach(o, (sel ? cJSON_GetObjectItemCaseSensitive(sel, "options") : NULL)) {
+                if (cJSON_IsString(o) && (exact ? strcmp(o->valuestring, name) : strcasecmp(o->valuestring, name)) == 0)
+                    return o->valuestring;
+            }
+            continue;
         }
-        return NULL;
-    }
-    const cJSON *e = NULL;
-    cJSON_ArrayForEach(e, cJSON_GetObjectItemCaseSensitive(dev, "inputs")) {
-        const char *n = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(e, "name"));
-        if (n && strcasecmp(n, name) == 0) return n;
+        const cJSON *e = NULL;
+        cJSON_ArrayForEach(e, cJSON_GetObjectItemCaseSensitive(dev, "inputs")) {
+            const char *n = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(e, "name"));
+            if (n && (exact ? strcmp(n, name) : strcasecmp(n, name)) == 0) return n;
+        }
     }
     return NULL;
 }
@@ -390,8 +412,9 @@ int device_inputs_follow_renames(cJSON *dev, const cJSON *cmds_before) {
     cJSON *e = NULL;
     cJSON_ArrayForEach(e, cJSON_GetObjectItemCaseSensitive(dev, "inputs")) {
         const char *cmd = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(e, "command"));
-        if (!cmd || device_command_matching(dev, cmd)) continue;
-        /* the command the entry named before the save, by name, then the same id now */
+        if (!cmd) continue;
+        /* the command the entry named before the save, by name, then the command with the same id
+         * now (a swap of two names keeps the entry on its command); no id before or now: by name */
         const char *id = NULL;
         const cJSON *b = NULL;
         cJSON_ArrayForEach(b, cmds_before) {
@@ -407,8 +430,10 @@ int device_inputs_follow_renames(cJSON *dev, const cJSON *cmds_before) {
             const char *cid = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(c, "id"));
             const char *cn = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(c, "name"));
             if (cid && cn && cn[0] && strcmp(cid, id) == 0) {
-                cJSON_ReplaceItemInObjectCaseSensitive(e, "command", cJSON_CreateString(cn));
-                changed++;
+                if (strcmp(cn, cmd) != 0) {
+                    cJSON_ReplaceItemInObjectCaseSensitive(e, "command", cJSON_CreateString(cn));
+                    changed++;
+                }
                 break;
             }
         }
@@ -438,6 +463,51 @@ int config_devices_add_input_views(cJSON *root) {
         n++;
     }
     return n;
+}
+
+/* The device list as the read routes send it, without copying the shared tree: a new tree of
+ * cJSON references to root's items, where each HomeAssistant device with a view is a new object
+ * of references to its fields plus its "inputs" view. cJSON_Delete() of the result frees only the
+ * new nodes; root must stay alive (the caller holds its snapshot) while the result is used. */
+cJSON *config_devices_with_input_views(const cJSON *root) {
+    cJSON *out = cJSON_CreateObject();
+    if (!out) return NULL;
+    const cJSON *item = NULL;
+    cJSON_ArrayForEach(item, root) {
+        if (!item->string) continue;
+        if (strcmp(item->string, "devices") != 0 || !cJSON_IsArray(item)) {
+            if (!cJSON_AddItemReferenceToObject(out, item->string, (cJSON *)item)) goto fail;
+            continue;
+        }
+        cJSON *devs = cJSON_AddArrayToObject(out, "devices");
+        if (!devs) goto fail;
+        const cJSON *dev = NULL;
+        cJSON_ArrayForEach(dev, item) {
+            cJSON *view = device_is_home_assistant(dev) ? device_inputs_view(dev) : NULL;
+            if (!view) {
+                if (!cJSON_AddItemReferenceToArray(devs, (cJSON *)dev)) goto fail;
+                continue;
+            }
+            cJSON *d = cJSON_CreateObject();
+            if (!d) {
+                cJSON_Delete(view);
+                goto fail;
+            }
+            cJSON_AddItemToArray(devs, d);
+            const cJSON *f = NULL;
+            cJSON_ArrayForEach(f, dev) {
+                if (f->string && strcmp(f->string, "inputs") != 0 && !cJSON_AddItemReferenceToObject(d, f->string, (cJSON *)f)) {
+                    cJSON_Delete(view);
+                    goto fail;
+                }
+            }
+            cJSON_AddItemToObject(d, "inputs", view);
+        }
+    }
+    return out;
+fail:
+    cJSON_Delete(out);
+    return NULL;
 }
 
 /* ---- HTTP and TCP devices (net_device.h) ---- */

@@ -239,8 +239,9 @@ def _stock_action_steps(actions: Any) -> List[Dict[str, Any]]:
 
 def input_name_ok(name: Any) -> bool:
     """A device input name the Hub stores: 1 to 63 bytes of UTF-8, no control character
-    (U+0000 to U+001F, U+007F to U+009F), as config_sanitize.c utf8_text_ok()."""
-    if not isinstance(name, str) or not name:
+    (U+0000 to U+001F, U+007F to U+009F, as config_sanitize.c utf8_text_ok()), and no space at
+    either end."""
+    if not isinstance(name, str) or not name or name[0] == " " or name[-1] == " ":
         return False
     if len(name.encode("utf-8", "surrogatepass")) > DEVICE_INPUT_NAME_MAX:
         return False

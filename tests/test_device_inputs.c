@@ -116,6 +116,25 @@ int main(void) {
           "a name with a C1 control character (U+0085) is refused");
     CHECK(check_text(dev, "[{\"name\":\"Télé <1>\",\"command\":\"InputTv\"}]", canon, sizeof(canon), err, sizeof(err)) == 0,
           "UTF-8 text and markup characters are names (the reader escapes them)");
+    CHECK(check_text(dev, "[{\"name\":\" TV\",\"command\":\"InputTv\"}]", canon, sizeof(canon), err, sizeof(err)) != 0 &&
+          strstr(err, "not start or end with a space") != NULL &&
+          check_text(dev, "[{\"name\":\"TV \",\"command\":\"InputTv\"}]", canon, sizeof(canon), err, sizeof(err)) != 0 &&
+          check_text(dev, "[{\"name\":\"   \",\"command\":\"InputTv\"}]", canon, sizeof(canon), err, sizeof(err)) != 0 &&
+          check_text(dev, "[{\"name\":\"HDMI 1\",\"command\":\"InputHdmi1\"}]", canon, sizeof(canon), err, sizeof(err)) == 0,
+          "a name that starts or ends with a space (or is only spaces) is refused; inner spaces are fine");
+    {
+        /* the command named in the error is cut at a character boundary: the 400 text stays UTF-8 */
+        char list[512], cmd[80];
+        memset(cmd, 'a', 62);
+        memcpy(cmd + 62, "\xc3\xa9\xc3\xa9", 5); /* "é" across byte 63 */
+        snprintf(list, sizeof(list), "[{\"name\":\"X\",\"command\":\"%s\"}]", cmd);
+        CHECK(check_text(dev, list, canon, sizeof(canon), err, sizeof(err)) != 0 && utf8_text_ok(err) &&
+              strstr(err, "command \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\" is not") != NULL,
+              "a long command name in the error is cut before a cut character (the text stays UTF-8)");
+        CHECK(check_text(dev, "[{\"name\":\"X\",\"command\":\"No\\u0001pe\"}]", canon, sizeof(canon), err, sizeof(err)) != 0 &&
+              strcmp(err, "inputs[0] \"X\": command \"?\" is not a command of the device") == 0,
+              "a command text with a control character is shown as ?");
+    }
     CHECK(check_text(dev, "[{\"name\":\"TV\"}]", canon, sizeof(canon), err, sizeof(err)) != 0 &&
           strcmp(err, "inputs[0] \"TV\": command must name a command of the device") == 0, "an entry without a command");
     CHECK(check_text(dev, "[\"TV\"]", canon, sizeof(canon), err, sizeof(err)) != 0 &&
@@ -195,6 +214,10 @@ int main(void) {
         sanitize_logged(root);
         CHECK(!cJSON_GetObjectItemCaseSensitive(cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(root, "devices"), 0), "inputs") &&
               strstr(g_log, "inputs is not a list, left out") != NULL, "inputs that is not a list is left out, logged");
+        /* the file is written back: a pass over the clean file changes nothing, one with the bad field does */
+        CHECK(sanitize_logged(root) == 0, "a second pass over the clean file changes nothing");
+        cJSON_AddStringToObject(cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(root, "devices"), 0), "inputs", "TV");
+        CHECK(sanitize_logged(root) != 0, "the pass that leaves out inputs that is not a list counts as a change");
         cJSON_Delete(root);
     }
     {
@@ -256,6 +279,23 @@ int main(void) {
         cJSON_Delete(before);
         cJSON_Delete(d);
     }
+    {
+        /* two names swapped in one save: each entry stays on its command (by id, not by name) */
+        cJSON *d = tv();
+        cJSON_AddItemToObject(d, "inputs", cJSON_Parse("[{\"name\":\"HDMI 1\",\"command\":\"InputHdmi1\"},"
+                                                       "{\"name\":\"HDMI 2\",\"command\":\"InputHdmi2\"}]"));
+        cJSON *before = cJSON_Duplicate(cJSON_GetObjectItemCaseSensitive(d, "commands"), 1);
+        cJSON *cmds = cJSON_GetObjectItemCaseSensitive(d, "commands");
+        cJSON_ReplaceItemInObjectCaseSensitive(cJSON_GetArrayItem(cmds, 0), "name", cJSON_CreateString("InputHdmi2"));
+        cJSON_ReplaceItemInObjectCaseSensitive(cJSON_GetArrayItem(cmds, 1), "name", cJSON_CreateString("InputHdmi1"));
+        int n = device_inputs_follow_renames(d, before);
+        char *t = cJSON_PrintUnformatted(cJSON_GetObjectItemCaseSensitive(d, "inputs"));
+        CHECK(n == 2 && t && strcmp(t, "[{\"name\":\"HDMI 1\",\"command\":\"InputHdmi2\"},{\"name\":\"HDMI 2\",\"command\":\"InputHdmi1\"}]") == 0,
+              "a swap of two command names: each entry follows its command id");
+        free(t);
+        cJSON_Delete(before);
+        cJSON_Delete(d);
+    }
 
     printf("[-] HomeAssistant devices: the options of the input select\n");
     {
@@ -281,9 +321,36 @@ int main(void) {
         CHECK(config_devices_add_input_views(copy) == 1 &&
               cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(copy, "devices"), 0), "inputs")) == 2,
               "and add the list to the copy only");
+        {
+            /* the read routes send a tree of references instead of a copy: same text, root untouched */
+            char *before = cJSON_PrintUnformatted(root);
+            cJSON *refs = config_devices_with_input_views(root);
+            char *a = cJSON_PrintUnformatted(copy), *b = refs ? cJSON_PrintUnformatted(refs) : NULL;
+            cJSON_Delete(refs);
+            char *after = cJSON_PrintUnformatted(root);
+            CHECK(a && b && strcmp(a, b) == 0 && before && after && strcmp(before, after) == 0,
+                  "config_devices_with_input_views(): the same answer as copy + views, the shared tree unchanged");
+            free(before);
+            free(after);
+            free(a);
+            free(b);
+        }
         cJSON_Delete(copy);
         CHECK(device_inputs_has_name(d, "netflix") && !device_inputs_has_name(d, "HDMI 2"),
               "device_inputs_has_name() on its options (case ignored)");
+        {
+            /* options that differ only in case: the exact one is found first */
+            cJSON *s2 = cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(d, "commands"), 1);
+            cJSON_ReplaceItemInObjectCaseSensitive(s2, "options", cJSON_Parse("[\"hdmi\",\"HDMI\"]"));
+            const char *f = device_inputs_find(d, "HDMI");
+            const char *g = device_inputs_find(d, "Hdmi");
+            CHECK(f && strcmp(f, "HDMI") == 0 && g && strcmp(g, "hdmi") == 0,
+                  "options equal without case: the exact name first, else the first without case");
+            /* no option is a string: no list (not []) */
+            cJSON_ReplaceItemInObjectCaseSensitive(s2, "options", cJSON_Parse("[1, true]"));
+            CHECK(device_inputs_view(d) == NULL, "a select whose options are no strings gives no list");
+            cJSON_ReplaceItemInObjectCaseSensitive(s2, "options", cJSON_Parse("[\"HDMI 1\",\"Netflix\"]"));
+        }
         /* the select leaves the export: no list */
         cJSON *sel = cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(d, "commands"), 1);
         cJSON_ReplaceItemInObjectCaseSensitive(cJSON_GetObjectItemCaseSensitive(sel, "ha"), "exported", cJSON_CreateFalse());

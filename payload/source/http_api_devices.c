@@ -910,11 +910,22 @@ static pthread_mutex_t s_capture_lock = PTHREAD_MUTEX_INITIALIZER;
 
 /* The device list without the credentials of HTTP devices (net_device.h), with the input list of
  * each HomeAssistant device that has one (3.1, taken from its input select: it is not stored). The
- * shared tree is printed as it is when neither applies; else a copy is changed. */
+ * shared tree is printed as it is when neither applies; with views only, a tree of references to
+ * it (no copy); with credentials to hide, a copy is changed. */
 static void send_devices_masked(int client_fd, const cJSON *root) {
     int secrets = config_devices_have_secrets(root);
     if (!secrets && !config_devices_have_input_views(root)) {
         send_cjson_resp(client_fd, 200, (cJSON *)root); /* printed only */
+        return;
+    }
+    if (!secrets) { /* views only: references to the shared tree, no copy */
+        cJSON *view = config_devices_with_input_views(root);
+        if (!view) {
+            send_json_error(client_fd, 500, "Out of memory");
+            return;
+        }
+        send_cjson_resp(client_fd, 200, view);
+        cJSON_Delete(view);
         return;
     }
     cJSON *copy = cJSON_Duplicate(root, 1);
