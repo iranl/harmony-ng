@@ -4870,7 +4870,7 @@ A reporter sends the state of every device it reports in one object:
 | `seq` | integer from 0 to 2^53 - 1, higher in each report of a session |
 | `states[].device` | Hub device id |
 | `available` | bool: the reporter can see the device; required |
-| `power` | `on`, `off` or `unknown`; required |
+| `power` | `on`, `off` or `unknown`; required. A device with no power state, such as a cover, reports `unknown` |
 | `input` | 1 to 63 bytes, or null: an input name of the device as configured on the Hub; for a `HomeAssistant` device, one of the `options` of its `select` command whose `stateField` is `input` (12.2). Devices have no list of input names yet (the `select` options come with section 12), so today the Hub checks the length only |
 | `volume`, `muted`, `playing`, `app` | 0 to 1, bool, `playing` / `paused` / `idle`, string up to 32 bytes; each may be null or left out |
 | `level` | 0 to 1 (brightness, position or speed); may be null or left out |
