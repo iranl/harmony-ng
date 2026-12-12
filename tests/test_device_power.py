@@ -96,6 +96,13 @@ def devices(probe_port):
         {"id": "5", "name": "Lamp", "type": "Switch", "commands": [{"name": "Toggle", "raw": PRONTO, "port": 7}]},
         {"id": "6", "name": "Projector", "type": "Projector", "powerOnDelay": 0, "stateSource": "ha",
          "commands": [{"name": "Power", "raw": PRONTO, "port": 7}]},
+        {"id": "8", "name": "Box", "type": "MediaPlayer", "powerOnDelay": 0, "stateSource": "probe",
+         "stateProbe": {"host": "127.0.0.1", "port": probe_port},
+         "commands": [{"name": "PowerOn", "raw": PRONTO, "port": 7}, {"name": "PowerOff", "raw": PRONTO, "port": 7}]},
+        # its power sequence names a command it does not have: that step fails
+        {"id": "9", "name": "Broken", "type": "Switch", "powerOnDelay": 0,
+         "commands": [{"name": "Toggle", "raw": PRONTO, "port": 7}],
+         "powerOnSequence": [{"type": "Command", "deviceId": "9", "command": "Missing"}]},
         # a sequence with a toggle and an input: on while on keeps the input, without a warm-up
         {"id": "10", "name": "Amp", "type": "AudioReceiver", "powerOnDelay": 800, "stateSource": "probe",
          "stateProbe": {"host": "127.0.0.1", "port": probe_port},
@@ -299,6 +306,15 @@ def main_checks():
                 st, r = power(hub, "5", pw)
                 check(st == 200 and r.get("state") == "nothing_to_send" and r.get("reason") == "no_power_commands" and
                       r.get("steps") == [] and r.get("durationMs") == 0, "no power command, %s: nothing to send" % pw, r)
+            mark = log_len(log_path)
+            st, r = power(hub, "9", "on")
+            wait_quiet(hub)
+            st, r = power(hub, "1", "off")
+            wait_quiet(hub)
+            text = log_since(log_path, mark)
+            check("Orch: device 9 powered on, 1 step(s) not sent" in text and
+                  "Orch: device 1 powered off, 0 step(s) not sent" in text,
+                  "a step that fails is counted for its job only", [ln for ln in text.splitlines() if "not sent" in ln])
 
             print("[-] power toggles and the device state")
             st, r = power(hub, "7", "on")
@@ -309,11 +325,37 @@ def main_checks():
             check(st == 200 and descs(r) == ["Power off Projector"] and r["steps"][0].get("command") == "Power" and
                   r.get("powerState") == "unknown", "state unknown: the toggle (Power) is sent", r)
             wait_quiet(hub)
+            seq = [0]
+
+            def ha_report(avail, pw):
+                seq[0] += 1
+                return hub.http_post("/api/device-state", {"reporter": "ha", "session": 5, "seq": seq[0],
+                                                           "states": [{"device": "6", "available": avail, "power": pw}]})
+            st, r = ha_report(True, "on")
+            check(st == 200, "Home Assistant reports the projector on", r)
+            st, r = power(hub, "6", "on")
+            check(st == 200 and r.get("state") == "nothing_to_send" and r.get("reason") == "already_on" and
+                  r.get("powerState") == "on", "reported on and asked on: the toggle named Power is left out", r)
+            st, r = power(hub, "6", "off", dry=True)
+            check(descs(r) == ["Power off Projector"] and r.get("powerState") == "on" and r.get("reason") is None,
+                  "reported on and asked off: the toggle is sent", r)
+            time.sleep(1.1)  # one report a second (API.md 13.4)
+            st, r = ha_report(False, "unknown")
+            check(st == 200, "and then not available", r)
+            st, r = power(hub, "6", "on", dry=True)
+            check(descs(r) == ["Power on Projector"] and r.get("powerState") == "unknown",
+                  "reported not available: unknown, the toggle is sent", r)
             check(wait_power(hub, "2", "on"), "the player's probe says on")
+            check(wait_power(hub, "8", "on"), "the box's probe says on")
             check(wait_power(hub, "10", "on"), "the amp's probe says on")
             st, r = power(hub, "10", "on", dry=True)
             check(st == 200 and descs(r) == ["Power on Amp: InputCd"] and r.get("reason") == "already_on",
                   "on and asked on: the toggle is left out, the input stays, no warm-up", r)
+            st, r = power(hub, "8", "on")
+            check(st == 200 and r.get("state") == "started" and descs(r) == ["Power on Box"] and
+                  r.get("powerState") == "on" and r.get("reason") is None,
+                  "on and asked on: a discrete PowerOn is still sent", r)
+            wait_quiet(hub)
             mark = log_len(log_path)
             st, r = power(hub, "2", "on")
             check(st == 200 and r.get("state") == "nothing_to_send" and r.get("reason") == "already_on" and
@@ -388,13 +430,18 @@ def main_checks():
             while time.time() < end and activity(hub).get("activity") != "10":
                 time.sleep(0.05)
             check(wait_quiet(hub) and activity(hub).get("activity") == "10", "then 10 starts and runs")
+            ws.drain(0.2)
             mark2 = log_len(log_path)
             st, r = power(hub, "1", "on")
             hub.http_post("/api/activity", {"activity": "11"})
+            frames = ws.drain(0.3)
+            check(any(f.get("type") == "activity_state" and f.get("queued") == "11" for f in frames),
+                  "the activity_state event says 11 is queued", [f for f in frames if f.get("type") == "activity_state"])
             hub.http_post("/api/activity", {"activity": "10"})
             s = activity(hub)
-            check(s.get("activity") == "10" and s.get("queued") is None,
-                  "asking for the activity the Hub is in drops the queued switch", s)
+            frames = [f for f in ws.drain(0.3) if f.get("type") == "activity_state"]
+            check(s.get("activity") == "10" and s.get("queued") is None and frames and frames[-1].get("queued") is None,
+                  "asking for the activity the Hub is in drops the queued switch", [s, frames])
             check(wait_quiet(hub) and activity(hub).get("activity") == "10" and
                   not [x for x in orch_steps(log_since(log_path, mark2)) if x.startswith("Starting:")],
                   "11 never starts", orch_steps(log_since(log_path, mark2)))
@@ -422,6 +469,26 @@ def main_checks():
             st, r = power(hub, "3", "on")
             check(st == 200 and r.get("state") == "started", "and a new job is accepted at once", r)
             wait_quiet(hub)
+
+            print("[-] the running activity is removed during a job")
+            hub.http_post("/api/activity", {"activity": "10"})
+            check(wait_quiet(hub) and activity(hub).get("activity") == "10", "in activity 10")
+            mark = log_len(log_path)
+            st, r = power(hub, "1", "on")
+            st, r = hub.http_post("/import", {"target": "activities", "payload": json.dumps(
+                {"activities": [a for a in ACTS["activities"] if a["id"] != "10"]})}, timeout=15)
+            check(st == 200, "an import without activity 10 during the job", r)
+            check(wait_quiet(hub), "the job ends")
+            end = time.time() + 5
+            while time.time() < end and activity(hub).get("activity") != "-1":
+                time.sleep(0.1)
+            text = log_since(log_path, mark)
+            check(activity(hub).get("activity") == "-1" and "activity 10 is no longer configured" in text,
+                  "at its end the Hub sees 10 is gone: PowerOff",
+                  [activity(hub), [ln for ln in text.splitlines() if "Orch" in ln]])
+            st, r = hub.http_post("/import", {"target": "activities", "payload": json.dumps(ACTS)}, timeout=15)
+            check(st == 200, "the activities back", r)
+            time.sleep(1.2)
 
             print("[-] bad requests")
             st, r = power(hub, "99", "on")
@@ -468,6 +535,18 @@ def main_checks():
             check(r and r.get("ok") is True and r.get("action") == "device_power" and r.get("state") == "dry_run" and
                   [s.get("description") for s in r.get("steps", [])] == ["Power off TV"],
                   "MQTT <base>/cmd device_power: cmd_response with the steps", r)
+            replies = {}
+            for rid, dev in (("p2", "1"), ("p3", "3")):
+                cmd.publish(BASE + "/cmd", json.dumps({"id": rid, "action": "device_power", "device": dev, "power": "on"}),
+                            qos=1)
+                got = cmd.wait_for(BASE + "/cmd/response", 5, lambda p, rid=rid: json.loads(p).get("id") == rid)
+                replies[rid] = json.loads(got[1]) if got else None
+            check(replies["p2"] and replies["p2"].get("ok") is True and replies["p2"].get("state") == "started",
+                  "MQTT: a real run starts", replies["p2"])
+            check(replies["p3"] and replies["p3"].get("ok") is False and replies["p3"].get("code") == 409 and
+                  replies["p3"].get("busy") == "device_power", "MQTT: a second device job is refused with 409",
+                  replies["p3"])
+            wait_quiet(hub)
             cmd.close()
     finally:
         lsn.close()
