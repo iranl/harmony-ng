@@ -204,7 +204,8 @@ void on_orch_progress(const char *activity_id, orch_state_t state,
 void handle_ws_client_message(int cfd) {
     /* 4095 bytes for every client; 65535 for one that upgraded with an admin token while
      * authentication was on, as the Home Assistant bridge does (API.md 12.1), and then only for
-     * an ha_catalog (below: the action is known once the frame is read). Main loop only: the
+     * an ha_catalog or a device_state report (below: the action is known once the frame is
+     * read). Main loop only: the
      * large buffer is static, not on its stack. */
     static char big[HA_BRIDGE_FRAME_MAX + 1];
     char small[4096];
@@ -218,7 +219,7 @@ void handle_ws_client_message(int cfd) {
         ws_remove_client(cfd);  /* closes the socket (it used to be closed twice here) */
         return;
     }
-    /* past 4095 bytes only a text frame (an ha_catalog, checked below): a binary frame, a ping
+    /* past 4095 bytes only a text frame (an ha_catalog or a device_state, checked below): a binary frame, a ping
      * or any other frame that long closes the connection, as it does for every other client */
     if (len >= (int)sizeof(small) && opcode != WS_OP_TEXT) {
         ws_remove_client(cfd);
