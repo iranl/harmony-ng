@@ -322,6 +322,7 @@ def main():
         st, r, dt = send(hub, {"deviceId": "3", "command": "Home", "live": True, "wait": True})
         check(st == 200 and "bt" not in r and dt < 0.5, "a live press with wait: true does not wait", "%s %s %.2f" % (st, r, dt))
         ks = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+        time.sleep(0.15)  # the live Home above is not a duplicate of the remote's Home (90 ms filter)
         fake.take_lines()
         t0 = time.time()
         for i, (cmd, action) in enumerate((("Home", "press"), ("Home", "release"), ("Down", "press"), ("Down", "release"))):
