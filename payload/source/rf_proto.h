@@ -54,6 +54,9 @@
 #define RF_MSG_OTA_CHUNK           0x23  /* Hub -> Remote: 24-byte binary chunk */
 #define RF_MSG_OTA_BLOCK_ACK       0x24  /* Remote -> Hub: ACK per block */
 #define RF_MSG_OTA_END             0x25  /* Hub -> Remote: complete / verify checksum */
+/* Status of the remote's ACK of RF_MSG_OTA_END: the image is good but could not be installed, the
+ * current one is kept */
+#define RF_OTA_INSTALL_FAILED      0x07
 /* payload[4] of the OTA_START ACK and of every OTA data ACK from a remote that supports the
  * windowed transfer with RF_OTA_DATA frames (below); its ACKs then carry the number of contiguous
  * 26-byte chunks it has in payload[2..3], and the OTA_START ACK the chunk to resume from in

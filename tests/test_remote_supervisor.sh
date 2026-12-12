@@ -100,8 +100,9 @@ fallback 0 1 120 1 2 no-ui
 check '[ "$(starts)" = "bak:remote_ui bak:remote_ui " ]' "missing remote_ui: remote_ui.bak started (got: $(starts))"
 
 # The static fallback. mkprog with a 6th argument "shared": the program names the loader of a
-# shared-library build in its first bytes (as PT_INTERP does), which $ROOT/lib may not have.
-mkshared() { mkprog "$1" "$2" "$3" "$4" "$5"; sed -i '1a # /lib/ld-uClibc.so.0' "$1"; }
+# shared-library build in its first bytes (as PT_INTERP does), which $ROOT/lib may not have. NUL
+# bytes come before the name, as in the real ELF file (grep must still find it).
+mkshared() { mkprog "$1" "$2" "$3" "$4" "$5"; { sed -n 1p "$1"; printf '# \000\000\000/lib/ld-uClibc.so.0\000\n'; sed 1d "$1"; } > "$1.tmp"; cat "$1.tmp" > "$1"; rm -f "$1.tmp"; }
 fallback_static() {
     reset_root
     mkprog "$ROOT/data/remote_ui.static" static 120 1 "$5"

@@ -264,8 +264,6 @@ void handle_ota_data_frame(const uint8_t *pkt) {
 
 /* Free space kept on /data besides the new binary when it is staged */
 #define OTA_INSTALL_FREE_MARGIN (64 * 1024)
-/* ACK status of OTA_END when the image was good but could not be installed (old binary kept) */
-#define OTA_STATUS_INSTALL_FAILED 0x07
 
 int ota_sync_file(const char *path) {
     int fd = open(path, O_RDONLY);
@@ -362,14 +360,20 @@ int ota_replace_file(const char *new_path, const char *path, const char *bak_pat
     return 0;
 }
 
+/* self_exe (/proc/self/exe) is the backup file: the supervisor started it because the installed
+ * binary is missing or keeps failing. Decided from the running file itself (same inode), whatever
+ * name or link it was started through. */
+static bool ota_runs_backup(const char *bak_path, const char *self_exe) {
+    struct stat run_st, bak_st;
+    return bak_path && self_exe && stat(self_exe, &run_st) == 0 && stat(bak_path, &bak_st) == 0 &&
+           run_st.st_dev == bak_st.st_dev && run_st.st_ino == bak_st.st_ino;
+}
+
 int ota_install_binary(const char *new_path, const char *path, const char *bak_path, const char *self_exe) {
     /* The previous version is started by the supervisor when the installed one keeps failing.
      * If that previous version is what runs now, the installed binary is the failing one: keep
-     * the backup instead of replacing it with it. Decided from the running file itself (same
-     * inode), whatever name or link it was started through. */
-    struct stat run_st, bak_st;
-    if (bak_path && self_exe && stat(self_exe, &run_st) == 0 && stat(bak_path, &bak_st) == 0 &&
-        run_st.st_dev == bak_st.st_dev && run_st.st_ino == bak_st.st_ino) {
+     * the backup instead of replacing it with it. */
+    if (ota_runs_backup(bak_path, self_exe)) {
         printf("[*] OTA install: running the backup %s, it is kept (the replaced %s is not backed up)\n",
                bak_path, path);
         bak_path = NULL;
@@ -517,25 +521,40 @@ int ota_check_new_binary(const char *path, const char *root, int timeout_ms) {
     return ota_program_check_runs(path, timeout_ms) ? OTA_BIN_OK : OTA_BIN_WONT_RUN;
 }
 
-int ota_install_remote_ui(const char *new_path, const char *path, const char *bak_path, const char *static_path,
-                          const char *self_exe) {
-    int new_kind = ota_elf_interp(new_path, NULL, 0);
+int ota_keep_static(const char *new_path, const char *path, const char *bak_path, const char *static_path,
+                    const char *self_exe) {
     /* A shared-library build replaces a static one: the static one stays as static_path, which no
      * later shared-library update replaces. /data outlives the root file system (an older image
      * booted as rootfs.sqfs.old, one put back over USB), and without its C library no
-     * shared-library build starts: init.sh and remote_watchdog.sh start static_path then. A
-     * second name of the file: no copy, the space is the one remote_ui.bak would hold. */
-    if (new_kind == 1 && static_path && ota_elf_interp(path, NULL, 0) == 0) {
-        char tmp[OTA_PATH_MAX + 8];
-        snprintf(tmp, sizeof(tmp), "%s.tmp", static_path);
-        unlink(tmp);
-        if (link(path, tmp) == 0 && rename(tmp, static_path) == 0) {
-            printf("[*] OTA install: the static %s kept as %s\n", path, static_path);
-        } else {
-            unlink(tmp);
-            printf("[!] OTA install: could not keep the static %s as %s (%s)\n", path, static_path, strerror(errno));
-        }
+     * shared-library build starts: init.sh and remote_watchdog.sh start static_path then. When
+     * the backup runs, the installed build is the one that fails: the backup is the one to keep. */
+    if (ota_elf_interp(new_path, NULL, 0) != 1) return 0;
+    const char *src = NULL;
+    if (ota_runs_backup(bak_path, self_exe) && ota_elf_interp(bak_path, NULL, 0) == 0) src = bak_path;
+    else if (ota_elf_interp(path, NULL, 0) == 0) src = path;
+    if (!src) return 0; /* both are shared-library builds: static_path was made when the first came */
+    char tmp[OTA_PATH_MAX + 8];
+    snprintf(tmp, sizeof(tmp), "%s.tmp", static_path);
+    unlink(tmp);
+    /* a second name of the file: no copy, the space is the one remote_ui.bak would hold */
+    if (link(src, tmp) != 0) {
+        printf("[!] OTA install: hard link %s -> %s failed (%s), copying\n", src, tmp, strerror(errno));
+        if (ota_stage_file(src, tmp, OTA_INSTALL_FREE_MARGIN) != 0) tmp[0] = '\0';
     }
+    if (!tmp[0] || rename(tmp, static_path) != 0) {
+        if (tmp[0]) unlink(tmp);
+        printf("[-] OTA install: could not keep the static %s as %s: no shared-library build without it\n", src,
+               static_path);
+        return -1;
+    }
+    unlink(tmp); /* rename() leaves it when both names already were the same file */
+    printf("[*] OTA install: the static %s kept as %s\n", src, static_path);
+    return 0;
+}
+
+int ota_install_remote_ui(const char *new_path, const char *path, const char *bak_path, const char *static_path,
+                          const char *self_exe) {
+    int new_kind = ota_elf_interp(new_path, NULL, 0);
     if (ota_install_binary(new_path, path, bak_path, self_exe) != 0) return -1;
     /* a static build installed: it is the fallback itself */
     if (new_kind == 0 && static_path && unlink(static_path) == 0)
@@ -576,11 +595,46 @@ int ota_commit_files(const ota_file_t *files, int n) {
     return 0;
 }
 
+int ota_prepare_install(const char *bin_path, const char *pkg_dir, const char *data_dir, const char *initd_dir,
+                        const char *root, const char *self_exe, ota_file_t *files, int *count) {
+    char path[OTA_PATH_MAX], neu[OTA_PATH_MAX + 8], bak[OTA_PATH_MAX + 8], stat_path[OTA_PATH_MAX + 8];
+    *count = 0;
+    if (snprintf(path, sizeof(path), "%s/remote_ui", data_dir) >= (int)sizeof(path)) return OTA_BIN_NOT_STAGED;
+    snprintf(neu, sizeof(neu), "%s.new", path);
+    snprintf(bak, sizeof(bak), "%s.bak", path);
+    snprintf(stat_path, sizeof(stat_path), "%s.static", path);
+    /* An ELF file, and one that starts on this system: a shared-library build needs its loader and
+     * the C library it was built with */
+    int check = ota_check_new_binary(bin_path, root, OTA_CHECK_TIMEOUT_MS);
+    if (check != OTA_BIN_OK) return check;
+    /* The new binary is written to /data first, next to its target, and checked: the switch is
+     * then a single rename, so /data/remote_ui is always the old binary or the whole new one, and
+     * a copy that fails (no space left) keeps the old one in place */
+    if ((pkg_dir ? ota_stage_file(bin_path, neu, OTA_INSTALL_FREE_MARGIN) : ota_sync_file(neu)) != 0)
+        return OTA_BIN_NOT_STAGED;
+    /* The boot hook, the scripts and remote_sync of a package are staged the same way, each as
+     * <target>.new next to its target, before any of them replaces a file: a copy that fails
+     * leaves every installed file as it was */
+    int n = pkg_dir ? ota_package_files(pkg_dir, data_dir, initd_dir, files, OTA_MAX_PKG_FILES) : 0;
+    if (n < 0) printf("[-] OTA install: cannot list the files of the package\n");
+    if (n < 0 || ota_stage_files(files, n, OTA_INSTALL_FREE_MARGIN) != 0) {
+        unlink(neu);
+        return OTA_BIN_NOT_STAGED;
+    }
+    if (ota_keep_static(neu, path, bak, stat_path, self_exe) != 0) {
+        ota_drop_staged(files, 0, n);
+        unlink(neu);
+        return OTA_BIN_NOT_STAGED;
+    }
+    *count = n;
+    return OTA_BIN_OK;
+}
+
 static void ota_install_failed(uint8_t seq) {
     printf("[-] OTA install failed: the current binary is kept\n");
     system("rm -rf /tmp/remote_ota_pkg /data/remote_ui.new /tmp/remote_ui.ota.gz 2>/dev/null || true");
     rf_frame_t ack;
-    rf_build_ack(&ack, g_remote_slot, seq, OTA_STATUS_INSTALL_FAILED);
+    rf_build_ack(&ack, g_remote_slot, seq, RF_OTA_INSTALL_FAILED);
     rf_send_frame(&ack);
     ota_set_updating(false);
     g_screen_dirty = true;
@@ -847,40 +901,18 @@ bool handle_ota_frame(const rf_frame_t *f) {
             }
             system("chmod +x /tmp/remote_ota_pkg/* /data/remote_ui.new 2>/dev/null || true");
 
-            /* An ELF file, and one that starts on this system: a shared-library build needs its
-             * loader and the C library it was built with, else it would not start and the Hub is
-             * told the install failed (the working binary stays) */
-            int bin_check = ota_check_new_binary(bin_path, "", OTA_CHECK_TIMEOUT_MS);
-            if (bin_check == OTA_BIN_WONT_RUN) {
-                ota_install_failed(f->seq);
+            /* checked (it starts here) and staged next to its targets; nothing is replaced yet */
+            ota_file_t pkg_files[OTA_MAX_PKG_FILES];
+            int pkg_count = 0;
+            int prepared = ota_prepare_install(bin_path, is_pkg ? "/tmp/remote_ota_pkg" : NULL, "/data", "/etc/init.d",
+                                               "", "/proc/self/exe", pkg_files, &pkg_count);
+            if (prepared == OTA_BIN_WONT_RUN || prepared == OTA_BIN_NOT_STAGED) {
+                ota_install_failed(f->seq); /* the Hub is told, the working binary stays */
                 return true;
             }
-            bool valid_elf = bin_check == OTA_BIN_OK;
 
             rf_frame_t ack;
-            if (valid_elf) {
-                /* The new binary is written to /data first, next to its target, and checked: the
-                 * switch below is then a single rename, so /data/remote_ui is always the old
-                 * binary or the whole new one, and a copy that fails (no space left) keeps the old
-                 * one in place and tells the Hub */
-                int staged = is_pkg ? ota_stage_file(bin_path, "/data/remote_ui.new", OTA_INSTALL_FREE_MARGIN)
-                                    : ota_sync_file("/data/remote_ui.new");
-                /* The boot hook, the scripts and remote_sync of a package are staged the same way,
-                 * each as <target>.new next to its target, before any of them replaces a file: a
-                 * copy that fails leaves every installed file as it was */
-                ota_file_t pkg_files[OTA_MAX_PKG_FILES];
-                int pkg_count = is_pkg ? ota_package_files("/tmp/remote_ota_pkg", "/data", "/etc/init.d",
-                                                           pkg_files, OTA_MAX_PKG_FILES) : 0;
-                if (staged == 0 && pkg_count < 0) {
-                    printf("[-] OTA install: cannot list the files of the package\n");
-                    staged = -1;
-                }
-                if (staged == 0 && pkg_count > 0 && ota_stage_files(pkg_files, pkg_count, OTA_INSTALL_FREE_MARGIN) != 0)
-                    staged = -1;
-                if (staged != 0) {
-                    ota_install_failed(f->seq);
-                    return true;
-                }
+            if (prepared == OTA_BIN_OK) {
                 printf("[+] ELF header verified! Replacing binary and installing scripts...\n");
 
                 if (is_pkg) {

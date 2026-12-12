@@ -302,6 +302,8 @@ jobs:
           cp -f payload/lib/libbearssl.so.0 build/output/hub/
           # the platform of these binaries (build/compile_all.sh): publish_ota.py and deploy_hub.py
           cp -f build/output/platform build/output/hub/platform
+          # the C library they were built with: publish_ota.py compares it with the remote's
+          cp -f build/output/libc build/output/hub/libc
           (cd build/output/hub && gzip -c -9 hub_daemon > hub_daemon.gz)
           ls -lh build/output/hub
           # BTstack dev build (info logs) and the two .debug files: a release asset of their own,

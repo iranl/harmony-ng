@@ -52,6 +52,30 @@ class BuildPlatform(unittest.TestCase):
             self.assertIn(why, str(cm.exception.code))
 
 
+class SharedLibc(BuildPlatform):
+    """The shared-library remote image is published only when it links the C library version of
+    the Hub binaries: the Hub sends it to the remotes that report the Hub's own."""
+
+    def libc(self, hub, remote):
+        (self.remote / "shared").mkdir(exist_ok=True)
+        for f, value in ((self.hub / "libc", hub), (self.remote / "shared" / "libc", remote)):
+            f.unlink(missing_ok=True)
+            if value is not None:
+                f.write_text(value + "\n")
+
+    def test_same_version(self):
+        self.libc("1.0.59", "1.0.59")
+        publish_ota.check_shared_libc()
+
+    def test_refused(self):
+        for hub, remote, why in (("1.0.59", "1.0.60", "links 1.0.60"), (None, "1.0.59", "Hub binaries"),
+                                 ("1.0.59", None, "remote_ui"), ("", "", "Hub binaries")):
+            self.libc(hub, remote)
+            with self.assertRaises(SystemExit) as cm:
+                publish_ota.check_shared_libc()
+            self.assertIn(why, str(cm.exception.code))
+
+
 class SharedRemotePackage(unittest.TestCase):
     """A signed v4-time64 release without the shared-library remote image stops (with the
     reason); a v4 one, or an unsigned build, goes on with the static image."""

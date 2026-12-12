@@ -41,6 +41,7 @@ uint8_t g_tx_seq = 0;
 __thread int g_ack_status = 0;
 __thread uint8_t g_ack_payload[25] = {0};
 static int s_mock_ack_res = 0;
+static int s_end_status = -1;
 
 void hub_led_show(int mode) { (void)mode; }
 void hub_led_show_failure(void) {}
@@ -48,7 +49,13 @@ void hub_led_restore(void) {}
 int rf_set_power_mode(uint8_t mode) { (void)mode; return 0; }
 int rf_send_frame(rf_frame_t *f) { (void)f; return 0; }
 int rf_send_frame_acked(rf_frame_t *f, int timeout_ms) {
-    (void)f; (void)timeout_ms;
+    (void)timeout_ms;
+    /* s_end_status: the remote takes the whole transfer and answers OTA_END with it */
+    if (s_end_status >= 0) {
+        memset(g_ack_payload, 0, sizeof(g_ack_payload));
+        g_ack_status = f->msg_type == RF_MSG_OTA_END ? s_end_status : 0;
+        return 0;
+    }
     return s_mock_ack_res;
 }
 int rf_write_cmd(const uint8_t *cmd, size_t len) { (void)cmd; (void)len; return 0; }
@@ -456,6 +463,45 @@ int main(void) {
         }
         rf_ota_sender_worker((void *)(uintptr_t)1);
         CHECK(access(shared, F_OK) != 0, "g: a stale shared image is purged while the static one is sent");
+
+        /* h. the remote cannot install the shared image: the next update sends the static one, and
+         *    the one after an update that ended well the shared one again */
+        g_remote_versions[0].libc = 59;
+        lc_reset();
+        s_fetch_manifest = both;
+        s_end_status = RF_OTA_INSTALL_FAILED;
+        rf_ota_sender_worker((void *)(uintptr_t)1);
+        CHECK(strcmp(s_fetched, "remote_ui-shared.ota.gz ") == 0 && g_rf_ota.status_code == -1, "h: the shared image refused by the remote");
+        CHECK(strstr(g_rf_ota.error_msg, "static") != NULL, "h: the error says what the next update sends");
+        CHECK(access(shared, F_OK) != 0 && access(RF_OTA_SHARED_IMAGE_RECORD, F_OK) != 0, "h: the refused image goes");
+        CHECK(!rf_remote_takes_shared_image(1), "h: no shared image for this slot now");
+        lc_reset();
+        s_fetch_manifest = both;
+        s_end_status = 0;
+        rf_ota_sender_worker((void *)(uintptr_t)1);
+        CHECK(strcmp(s_fetched, "remote_ui.ota.gz ") == 0 && g_rf_ota.status_code == 2, "h: the next update sends the static image");
+        CHECK(rf_remote_takes_shared_image(1), "h: after it the shared image may be sent again");
+        /* the static image refused (no room): nothing to remember */
+        lc_reset();
+        s_fetch_manifest = no_shared;
+        s_fetch_no_shared = 3;
+        s_end_status = RF_OTA_INSTALL_FAILED;
+        rf_ota_sender_worker((void *)(uintptr_t)1);
+        CHECK(g_rf_ota.status_code == -1 && rf_remote_takes_shared_image(1), "h: a refused static image does not rule out the shared one");
+        s_end_status = -1;
+        rf_state_note_shared_refused(0, true);
+        rf_state_note_shared_refused(MAX_PAIRED_REMOTES + 1, true);
+
+        /* i. the list of a manifest (the download without update.sh asks for no image it does not name) */
+        {
+            const char *m = "/tmp/rf_ota_lists_test.json";
+            write_file(m, both);
+            CHECK(rf_ota_manifest_lists(m, RF_OTA_SHARED_IMAGE) && rf_ota_manifest_lists(m, RF_OTA_STATIC_IMAGE), "i: both listed");
+            write_file(m, no_shared);
+            CHECK(!rf_ota_manifest_lists(m, RF_OTA_SHARED_IMAGE) && rf_ota_manifest_lists(m, RF_OTA_STATIC_IMAGE), "i: the static one only");
+            unlink(m);
+            CHECK(!rf_ota_manifest_lists(m, RF_OTA_STATIC_IMAGE), "i: no manifest");
+        }
 
         lc_reset();
         g_rf_ota_fetch = fetch0;

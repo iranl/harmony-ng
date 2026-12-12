@@ -92,6 +92,13 @@ class DeployRemoteOptions(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertFalse([c for c in remote.commands if "no_screen" in c])
 
+    def test_removes_the_static_fallback(self):
+        """/data/remote_ui is a static build again: an older remote_ui.static would be started in its place"""
+        remote = FakeRemote()
+        code, out = self.deploy(remote)
+        self.assertEqual(code, 0, out)
+        self.assertTrue(any("rm -f /data/remote_ui.static" in c for c in remote.commands), remote.commands)
+
     def test_refuses_hub_binaries(self):
         self.mod.DEPLOY_FILES[0].write_bytes(elf_header(8))  # MIPS, a Hub build
         remote = FakeRemote()

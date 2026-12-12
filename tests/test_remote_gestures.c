@@ -383,6 +383,7 @@ int main(void) {
             { true, true, "libuClibc-0.9.30.1.so", 0, "the stock uClibc 0.9.30.1" },
             { true, true, "libuClibc-1.1.2.so", 0, "uClibc-ng 1.1: no RF_LIBC_ID" },
             { true, true, "libuClibc-1.0.59.so.bak", 0, "not a .so name" },
+            { true, true, "!libuClibc-1.0.59.so", 0, "a link whose library is missing" },
         };
         for (size_t c = 0; c < sizeof(cases) / sizeof(cases[0]); c++) {
             unlink(p0); unlink(p1); unlink(pc);
@@ -391,11 +392,14 @@ int main(void) {
             if (cases[c].libc && cases[c].libc[0]) {
                 char tgt[300];
                 const char *t = cases[c].libc;
+                bool dangling = t[0] == '!';
+                if (dangling) t++;
                 if (t[0] == '/') { snprintf(tgt, sizeof(tgt), "%s%s", libdir, t + 4); t = tgt; }
                 /* the link's target exists, as on the remote */
                 char real[400];
                 snprintf(real, sizeof(real), "%s/%s", libdir, strrchr(t, '/') ? strrchr(t, '/') + 1 : t);
-                FILE *lf = fopen(real, "w"); if (lf) fclose(lf);
+                if (dangling) unlink(real);
+                else { FILE *lf = fopen(real, "w"); if (lf) fclose(lf); }
                 CHECK(symlink(t, pc) == 0, "libc.so.0 link made");
             } else if (cases[c].libc) {
                 FILE *lf = fopen(pc, "w"); if (lf) fclose(lf);

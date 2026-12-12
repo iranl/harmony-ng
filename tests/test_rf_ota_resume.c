@@ -5,6 +5,7 @@
 #include <stdbool.h>
 #include <string.h>
 #include <assert.h>
+#include <errno.h>
 #include <unistd.h>
 #include <pthread.h>
 #include <signal.h>
@@ -16,6 +17,23 @@
 #include "remote/remote_theme.h"
 #include "rf_proto.h"
 #include "sha256.h"
+
+/* Linked with --wrap=link,--wrap=execl: a file system without hard links, and a new remote_ui whose
+ * --check passes (the test's ARM files cannot run on this host) */
+static bool s_link_fails, s_check_passes;
+int __real_link(const char *from, const char *to);
+int __wrap_link(const char *from, const char *to);
+int __wrap_link(const char *from, const char *to) {
+    if (s_link_fails) { errno = EPERM; return -1; }
+    return __real_link(from, to);
+}
+int __wrap_execl(const char *path, const char *arg, ...);
+int __wrap_execl(const char *path, const char *arg, ...) {
+    (void)arg;
+    if (s_check_passes) _exit(0);
+    char *const argv[] = { (char *)path, (char *)"--check", NULL };
+    return execv(path, argv);
+}
 
 /* Mock variables needed by remote_rf_ota.c */
 remote_battery_info_t g_battery_info = { 80, 1, 4100, "battery" };
@@ -539,26 +557,29 @@ int main(void) {
         #define TAG(path) ({ uint8_t t_[256] = {0}; FILE *tf = fopen(path, "rb"); \
             size_t tn_ = tf ? fread(t_, 1, 256, tf) : 0; if (tf) fclose(tf); tn_ == 256 ? t_[250] : 0; })
 
+        /* as the installer: the static build kept first, then the switch */
+        #define INSTALL(self) (ota_keep_static(neu, cur, bak, st, self) != 0 ? -1 : ota_install_remote_ui(neu, cur, bak, st, self))
+
         MKELF(cur, false, 'S');
         MKELF(neu, true, '1');
-        assert(ota_install_remote_ui(neu, cur, bak, st, "/proc/self/exe") == 0);
+        assert(INSTALL("/proc/self/exe") == 0);
         assert(TAG(cur) == '1' && TAG(bak) == 'S' && TAG(st) == 'S');
         struct stat a, b;
         assert(stat(bak, &a) == 0 && stat(st, &b) == 0 && a.st_ino == b.st_ino); /* one file, two names */
 
         /* a second shared update: remote_ui.bak becomes the first shared one, remote_ui.static stays */
         MKELF(neu, true, '2');
-        assert(ota_install_remote_ui(neu, cur, bak, st, "/proc/self/exe") == 0);
+        assert(INSTALL("/proc/self/exe") == 0);
         assert(TAG(cur) == '2' && TAG(bak) == '1' && TAG(st) == 'S');
 
         /* a static build installed: it is the fallback itself, remote_ui.static goes */
         MKELF(neu, false, 'T');
-        assert(ota_install_remote_ui(neu, cur, bak, st, "/proc/self/exe") == 0);
+        assert(INSTALL("/proc/self/exe") == 0);
         assert(TAG(cur) == 'T' && access(st, F_OK) != 0);
 
         /* static to static: no remote_ui.static made */
         MKELF(neu, false, 'U');
-        assert(ota_install_remote_ui(neu, cur, bak, st, "/proc/self/exe") == 0);
+        assert(INSTALL("/proc/self/exe") == 0);
         assert(TAG(cur) == 'U' && access(st, F_OK) != 0);
 
         /* a failed install (no new file) keeps remote_ui.static */
@@ -566,6 +587,71 @@ int main(void) {
         MKELF(st, false, 'S');
         assert(ota_install_remote_ui(neu, cur, bak, st, "/proc/self/exe") != 0);
         assert(TAG(st) == 'S');
+
+        /* the backup runs because the installed static build fails: the backup is the one kept */
+        unlink(st);
+        MKELF(cur, false, 'F'); MKELF(bak, false, 'G'); MKELF(neu, true, '4');
+        assert(INSTALL(bak) == 0);
+        assert(TAG(cur) == '4' && TAG(bak) == 'G' && TAG(st) == 'G');
+        /* again from that backup (already the same file): no temporary name left */
+        MKELF(neu, true, '5');
+        assert(INSTALL(bak) == 0);
+        char stmp[320];
+        snprintf(stmp, sizeof(stmp), "%s.tmp", st);
+        assert(TAG(st) == 'G' && access(stmp, F_OK) != 0);
+        /* a shared-library backup runs, the installed build is static: the only static one is kept */
+        unlink(st);
+        MKELF(cur, false, 'F'); unlink(bak); MKELF(bak, true, 'H'); MKELF(neu, true, '6');
+        assert(INSTALL(bak) == 0);
+        assert(TAG(st) == 'F' && TAG(bak) == 'H');
+        /* no hard link: a copy */
+        unlink(st); unlink(bak);
+        MKELF(cur, false, 'C'); MKELF(neu, true, '7');
+        s_link_fails = true;
+        assert(ota_keep_static(neu, cur, bak, st, "/proc/self/exe") == 0);
+        s_link_fails = false;
+        assert(TAG(st) == 'C' && stat(cur, &a) == 0 && stat(st, &b) == 0 && a.st_ino != b.st_ino);
+
+        /* 12. ota_prepare_install: the whole install up to the first file replaced. The remote_ui of
+         * a package that does not pass --check, or no static build that could be kept, replaces and
+         * leaves nothing */
+        char pkg[300], bin[320], scr[320], inst[300], instnew[320], lib[300], ld[320];
+        snprintf(pkg, sizeof(pkg), "%s/pkg", dir);
+        snprintf(bin, sizeof(bin), "%s/remote_ui", pkg);
+        snprintf(scr, sizeof(scr), "%s/init.sh", pkg);
+        snprintf(inst, sizeof(inst), "%s/init.sh", dir);
+        snprintf(instnew, sizeof(instnew), "%s/init.sh.new", dir);
+        snprintf(lib, sizeof(lib), "%s/lib", dir);
+        snprintf(ld, sizeof(ld), "%s/ld-uClibc.so.0", lib);
+        assert(mkdir(pkg, 0755) == 0 && mkdir(lib, 0755) == 0);
+        FILE *sf = fopen(scr, "w"); assert(sf); fputs("new init", sf); fclose(sf);
+        sf = fopen(ld, "w"); assert(sf); fclose(sf);
+        ota_file_t files[OTA_MAX_PKG_FILES];
+        int count = -1;
+        unlink(st); unlink(bak); unlink(neu);
+        MKELF(cur, false, 'P');
+        MKELF(bin, true, 'Q'); /* the loader is there, but this host cannot run it: --check fails */
+        assert(ota_prepare_install(bin, pkg, dir, dir, dir, "/proc/self/exe", files, &count) == OTA_BIN_WONT_RUN);
+        assert(count == 0 && TAG(cur) == 'P' && access(neu, F_OK) != 0 && access(st, F_OK) != 0 && access(instnew, F_OK) != 0);
+        sf = fopen(bin, "w"); assert(sf); fputs("garbage!", sf); fclose(sf);
+        assert(ota_prepare_install(bin, pkg, dir, dir, dir, "/proc/self/exe", files, &count) == OTA_BIN_NOT_ELF);
+        assert(access(neu, F_OK) != 0 && access(instnew, F_OK) != 0);
+        /* one that starts: staged, the installed files untouched until the commit */
+        s_check_passes = true;
+        MKELF(bin, true, 'Q');
+        assert(ota_prepare_install(bin, pkg, dir, dir, dir, "/proc/self/exe", files, &count) == OTA_BIN_OK);
+        assert(count == 1 && TAG(cur) == 'P' && TAG(neu) == 'Q' && TAG(st) == 'P');
+        assert(access(instnew, F_OK) == 0 && access(inst, F_OK) != 0);
+        assert(ota_commit_files(files, count) == 0 && access(inst, F_OK) == 0);
+        unlink(inst); unlink(st); unlink(neu);
+        /* neither a link nor a copy of the static build (a directory has its name): refused */
+        assert(mkdir(st, 0755) == 0);
+        assert(ota_prepare_install(bin, pkg, dir, dir, dir, "/proc/self/exe", files, &count) == OTA_BIN_NOT_STAGED);
+        assert(count == 0 && TAG(cur) == 'P' && access(neu, F_OK) != 0 && access(instnew, F_OK) != 0);
+        s_check_passes = false;
+        assert(rmdir(st) == 0);
+        unlink(bin); unlink(scr); unlink(ld); rmdir(pkg); rmdir(lib);
+        #undef INSTALL
         #undef MKELF
         #undef TAG
         unlink(cur); unlink(bak); unlink(st); unlink(neu); rmdir(dir);

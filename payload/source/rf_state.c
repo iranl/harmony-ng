@@ -197,6 +197,8 @@ void rf_slot_forget(uint8_t slot) {
     snprintf(v->sw_version, sizeof(v->sw_version), "%s", "unknown");
     v->config_version = 0;
     v->caps = 0;
+    v->libc = RF_LIBC_NONE;
+    v->shared_refused = 0;
     v->last_report_ms = 0;
     v->remote_id[0] = '\0';
     v->skin = 0;
@@ -312,7 +314,11 @@ bool rf_shared_image_runs_on(const char *platform, uint8_t image_libc, uint16_t 
 bool rf_remote_takes_shared_image(uint8_t slot) {
     if (slot < 1 || slot > MAX_PAIRED_REMOTES) return false;
     const remote_version_t *v = &g_remote_versions[slot - 1];
-    return rf_shared_image_runs_on(g_rf_image_platform, g_rf_image_libc, v->caps, v->libc);
+    return !v->shared_refused && rf_shared_image_runs_on(g_rf_image_platform, g_rf_image_libc, v->caps, v->libc);
+}
+
+void rf_state_note_shared_refused(uint8_t slot, bool refused) {
+    if (slot >= 1 && slot <= MAX_PAIRED_REMOTES) g_remote_versions[slot - 1].shared_refused = refused;
 }
 
 /* A slot holds nothing worth a file: what rf_slot_forget() leaves */

@@ -60,14 +60,25 @@ bool ota_program_check_runs(const char *path, int timeout_ms);
 #define OTA_BIN_OK 0
 #define OTA_BIN_NOT_ELF 1
 #define OTA_BIN_WONT_RUN 2
+#define OTA_BIN_NOT_STAGED 3 /* ota_prepare_install: no room, or a file could not be written */
 /* well below the hardware watchdog's 10 s heartbeat, which the installing remote_ui feeds; a
  * start takes well under a second */
 #define OTA_CHECK_TIMEOUT_MS 5000
 int ota_check_new_binary(const char *path, const char *root, int timeout_ms);
-/* ota_install_binary for remote_ui: a shared-library build that replaces a static one keeps that
- * static one as static_path (a hard link), which later shared-library updates leave alone; a
- * static build installed removes static_path. init.sh and remote_watchdog.sh start static_path
- * when the C library is missing or the others keep failing. */
+/* Before a shared-library build (new_path) replaces a static one: that static one becomes
+ * static_path (a hard link, or a copy), which later shared-library updates leave alone. While the
+ * backup runs (self_exe) and is a static build, it is the one kept: the installed one does not
+ * start. init.sh and remote_watchdog.sh start static_path when the C library is missing or the
+ * others keep failing. 0: done or not needed, -1: it could not be kept (nothing may be replaced). */
+int ota_keep_static(const char *new_path, const char *path, const char *bak_path, const char *static_path,
+                    const char *self_exe);
+/* Everything of an install before the first file is replaced: the check of bin_path
+ * (ota_check_new_binary below root), <data_dir>/remote_ui.new and the files of pkg_dir staged (pkg_dir
+ * NULL: no package, bin_path is <data_dir>/remote_ui.new), the static fallback kept. OTA_BIN_OK with
+ * files[OTA_MAX_PKG_FILES] and count for ota_commit_files, else another OTA_BIN_* and nothing staged. */
+int ota_prepare_install(const char *bin_path, const char *pkg_dir, const char *data_dir, const char *initd_dir,
+                        const char *root, const char *self_exe, ota_file_t *files, int *count);
+/* ota_install_binary for remote_ui; a static build installed removes static_path */
 int ota_install_remote_ui(const char *new_path, const char *path, const char *bak_path, const char *static_path,
                           const char *self_exe);
 int ota_commit_files(const ota_file_t *files, int n);

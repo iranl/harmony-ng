@@ -103,6 +103,24 @@ def shared_package_missing(signed: bool, platform) -> None:
           f"{SHARED_REMOTE_PACKAGE} not published, remotes get the static image")
 
 
+def check_shared_libc() -> None:
+    """The shared-library remote_ui links the C library version the Hub binaries were built with
+    (build/compile_all.sh: libc of the Hub, shared/libc of the remote). The Hub sends that image
+    to remotes that report its own version (ota_source.h HARMONY_REMOTE_LIBC_ID), so an image
+    linked to another one would go to remotes that may not run it."""
+    found = []
+    for name, paths, what in (("libc", MIPS_SEARCH_PATHS, "Hub binaries"),
+                              ("shared/libc", ARM_SEARCH_PATHS, "shared-library remote_ui")):
+        f = find_candidate_file(name, paths)
+        value = f.read_text(encoding="utf-8").strip() if f else ""
+        if not value:
+            sys.exit(f"[-] No C library version ({name}) for the {what}: build them with build/compile_all.sh")
+        found.append(value)
+    if found[0] != found[1]:
+        sys.exit(f"[-] The Hub binaries were built with uClibc-ng {found[0]}, the shared-library remote_ui links "
+                 f"{found[1]}: build both with the same toolchain version. Stopping.")
+
+
 def build_platform() -> str:
     """The platform of the Hub binaries (build/output/platform) and of the remote image
     (build/output/remote/platform), as build/compile_all.sh wrote them: both there and equal. A
@@ -211,6 +229,8 @@ def package_ota(output_dir: Path, version: str, ota_installable: bool = True, ch
         if bname in REMOTE_PACKAGES:
             remote_bin = find_candidate_file(REMOTE_PACKAGES[bname], ARM_SEARCH_PATHS)
             if remote_bin and remote_bin.is_file():
+                if bname == SHARED_REMOTE_PACKAGE:
+                    check_shared_libc()
                 ota_tar = arm_target / bname
                 print(f"[*] Packaging remote OTA bundle (binary + scripts) into {ota_tar.name}...")
                 package_remote(ota_tar, remote_bin)

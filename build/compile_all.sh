@@ -137,6 +137,9 @@ uclibc_version_of() {
 # hub_util has its own $OUT.
 if [ -n "${CC:-}" ]; then
     platform_of "$CC" > "$OUT/platform"
+    # the uClibc-ng version, HARMONY_REMOTE_LIBC_ID of these binaries (ota_source.h): the remote's
+    # shared-library image must link the same one (scripts/publish_ota.py shared_libc_differs)
+    uclibc_version_of "$CC" > "$OUT/libc"
     echo "[-] Platform: $(cat "$OUT/platform")"
 fi
 # Only the MIPS path sets CC and calls check_needed; the remote (ARM) path picks its own toolchain
@@ -344,13 +347,10 @@ build_remote() {
     if [ "$ARM_TC_VER" != "2017.05" ]; then
         echo "[-] Building remote_ui and remote_sync (ARM, shared C library)..."
         mkdir -p "$REPO_ROOT/remote/bin/shared"
-        # the library version, which the Hub compares with the remote's (RF_LIBC_ID)
+        # the library version, which the Hub compares with the remote's (RF_LIBC_ID). The Hub's
+        # own is in build/output/libc: scripts/publish_ota.py stops when the two differ (the
+        # release builds the Hub and the remote in separate jobs)
         uclibc_version_of "$ARM_CC" > "$REPO_ROOT/remote/bin/shared/libc"
-        if [ -n "${CC:-}" ] && [ "$(uclibc_version_of "$CC")" != "$(cat "$REPO_ROOT/remote/bin/shared/libc")" ]; then
-            echo "[!] the MIPS toolchain has uClibc-ng $(uclibc_version_of "$CC"), the ARM one $(cat "$REPO_ROOT/remote/bin/shared/libc"):" \
-                 "the Hub would never send the shared-library remote image" >&2
-            exit 1
-        fi
         echo "[-] Shared C library of the remote image: uClibc-ng $(cat "$REPO_ROOT/remote/bin/shared/libc")"
         ARM_SHARED_FLAGS="$NOPIE -Os -s -Wall -ffunction-sections -fdata-sections -Wl,--gc-sections -Wl,--hash-style=sysv -Wl,-z,now"
         "$ARM_CC" $ARM_SHARED_FLAGS -Ipayload/source -Ipayload/source/remote payload/source/remote/*.c payload/source/remote_stock_icons.c payload/source/mfg_id.c payload/source/timezone_db.c payload/source/cJSON.c payload/source/sha256.c -o "$REPO_ROOT/remote/bin/shared/remote_ui" -lpthread -lm

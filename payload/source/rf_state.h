@@ -101,6 +101,8 @@ typedef struct {
     uint16_t caps;            /* RF_CAP_* from the remote's VERSION_REPORT (payload[4], and payload[5] the high byte) */
     uint8_t libc;             /* RF_LIBC_ID of the remote's root file system (VERSION_REPORT payload[6]); not
                                * saved: until the first report after a hub_rf start, the static image */
+    uint8_t shared_refused;   /* it answered "install failed" to the shared-library image: the next
+                               * update sends the static one (not saved) */
     uint64_t last_report_ms;
     char remote_id[32];       /* factory unit id from RF_MSG_UNIT_ID; empty until reported */
     uint8_t skin;             /* skin id from RF_MSG_UNIT_ID; 0 until reported */
@@ -176,6 +178,9 @@ extern uint8_t g_rf_image_libc;
 bool rf_shared_image_runs_on(const char *platform, uint8_t image_libc, uint16_t caps, uint8_t libc);
 /* The remote in this slot takes the shared-library image, the smaller one to send */
 bool rf_remote_takes_shared_image(uint8_t slot);
+/* An update of the slot's remote ended: refused is true when it could not install the shared-library
+ * image, so rf_remote_takes_shared_image says no until the next update has ended */
+void rf_state_note_shared_refused(uint8_t slot, bool refused);
 extern rf_ota_state_t g_rf_ota;
 extern pthread_mutex_t g_ota_lock;
 extern int g_debug_logging;

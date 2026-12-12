@@ -27,8 +27,8 @@
 #define HARMONY_OTA_PLATFORM "v4-time64"
 /* The shared C library the release's shared-library remote image links (RF_LIBC_ID,
  * rf_proto.h): the uClibc-ng of this build's toolchain. build/compile_all.sh builds the Hub and
- * that image with the same TOOLCHAIN_VER, and build_remote checks the ARM library is the same
- * version (remote/bin/shared/libc). */
+ * that image with the same TOOLCHAIN_VER and records the version each links (build/output/libc,
+ * remote/bin/shared/libc); scripts/publish_ota.py publishes no image when they differ. */
 #if __UCLIBC_MAJOR__ == 1 && __UCLIBC_MINOR__ == 0 && __UCLIBC_SUBLEVEL__ >= 1 && __UCLIBC_SUBLEVEL__ <= 254
 #define HARMONY_REMOTE_LIBC_ID __UCLIBC_SUBLEVEL__
 #else

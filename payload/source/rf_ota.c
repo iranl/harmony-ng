@@ -463,8 +463,26 @@ static FILE *rf_ota_open_staged(const rf_ota_image_t *img) {
     return fopen(img->path, "rb");
 }
 
+bool rf_ota_manifest_lists(const char *manifest, const char *name) {
+    char *text = NULL, entry[96];
+    bool listed = false;
+    FILE *f = fopen(manifest, "rb");
+    if (!f) return false;
+    if (fseek(f, 0, SEEK_END) == 0) {
+        long sz = ftell(f);
+        if (sz > 0 && sz <= 256 * 1024 && fseek(f, 0, SEEK_SET) == 0 && (text = (char *)malloc((size_t)sz + 1))) {
+            text[fread(text, 1, (size_t)sz, f)] = '\0';
+            snprintf(entry, sizeof(entry), "\"bin/arm/%s\"", name);
+            listed = strstr(text, entry) != NULL;
+        }
+    }
+    free(text);
+    fclose(f);
+    return listed;
+}
+
 /* update.sh fetch-remote-ota, else hub_fetch: the image name of bin/arm/ to path, with the signed
- * manifest. 0: downloaded; 3: the release's manifest lists no such image (update.sh). */
+ * manifest. 0: downloaded; 3: the release's manifest lists no such image. */
 static int rf_ota_fetch_real(const char *name, const char *path) {
     char repo[256] = {0};
     get_ota_repo_source(repo, sizeof(repo));
@@ -480,9 +498,15 @@ static int rf_ota_fetch_real(const char *name, const char *path) {
         char wget_cmd[1500];
         snprintf(wget_cmd, sizeof(wget_cmd),
                  "LD_LIBRARY_PATH=/data/harmony/lib /data/harmony/bin/hub_fetch -T 10 -o /tmp/remote_manifest.json '%s/manifest.json' 2>/dev/null; "
-                 "LD_LIBRARY_PATH=/data/harmony/lib /data/harmony/bin/hub_fetch -T 10 -o /tmp/remote_manifest.json.sig '%s/manifest.json.sig' 2>/dev/null; "
+                 "LD_LIBRARY_PATH=/data/harmony/lib /data/harmony/bin/hub_fetch -T 10 -o /tmp/remote_manifest.json.sig '%s/manifest.json.sig' 2>/dev/null",
+                 repo, repo);
+        if (system(wget_cmd) != 0) { /* the result is the files */ }
+        /* the release's own list first, as update.sh does: an image it does not name is not asked for */
+        if (access("/tmp/remote_manifest.json", R_OK) == 0 && !rf_ota_manifest_lists("/tmp/remote_manifest.json", name))
+            return 3;
+        snprintf(wget_cmd, sizeof(wget_cmd),
                  "LD_LIBRARY_PATH=/data/harmony/lib /data/harmony/bin/hub_fetch -T 20 -o '%s' '%s/bin/arm/%s' 2>/dev/null || rm -f '%s'",
-                 repo, repo, path, repo, name, path);
+                 path, repo, name, path);
         if (system(wget_cmd) != 0) { /* the result is the file */ }
     }
     return access(path, R_OK) == 0 ? 0 : 1;
@@ -832,6 +856,14 @@ void *rf_ota_sender_worker(void *arg) {
         if (g_ack_status == 0x06) {
             unlink(ota_path);
             snprintf(err, sizeof(err), "Remote rejected OTA: SHA-256 integrity check failed");
+        } else if (g_ack_status == RF_OTA_INSTALL_FAILED) {
+            /* The shared-library image needs more of the remote than the static one (its C library,
+             * a static fallback kept on /data): the next update sends the static one */
+            bool shared = img == &k_shared;
+            rf_state_note_shared_refused(target_slot, shared);
+            if (shared) rf_ota_drop_image(img);
+            snprintf(err, sizeof(err), "The remote could not install the update%s",
+                     shared ? ": start it again, the other (static) image is sent then" : " (is its storage full?)");
         } else {
             snprintf(err, sizeof(err), "Remote verification failed (status 0x%02X)", g_ack_status);
         }
@@ -847,6 +879,7 @@ void *rf_ota_sender_worker(void *arg) {
         char sent[64] = "";
         if (verified) get_hub_version(sent, sizeof(sent));
         rf_state_note_ota_sent(target_slot, sent);
+        rf_state_note_shared_refused(target_slot, false);
     }
     ota_set_status(2, false, NULL);
     return NULL;

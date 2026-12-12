@@ -2877,6 +2877,7 @@ paths:
                   sent_chunks: 0
                   total_chunks: 0
                   error: ""
+                  image: ""
                 slots:
                   - slot: 1
                     name: "Harmony Companion (Slot 1)"
@@ -3747,6 +3748,7 @@ paths:
                 sent_chunks: 0
                 total_chunks: 0
                 error: ""
+                image: ""
 
   /api/rf/ota-start:
     post:
