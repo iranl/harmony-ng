@@ -44,6 +44,28 @@ static void sanitize_ascii(char *str, size_t max_len) {
     str[max_len - 1] = '\0';
 }
 
+/* Display strings travel as UTF-8 bytes. Keep high bytes intact, including
+ * a partial codepoint awaiting a NAME_TAIL_CHUNK. IDs remain ASCII-only. */
+static void sanitize_display(char *str, size_t size) {
+    if (!str || !size) return;
+    str[size - 1] = '\0';
+    for (size_t i = 0; str[i]; ++i)
+        if ((unsigned char)str[i] < 0x20 || (unsigned char)str[i] == 0x7f) str[i] = ' ';
+}
+
+/* Button labels have no tail packet: discard a truncated final codepoint. */
+static void finish_display_label(char *str, size_t size) {
+    sanitize_display(str, size);
+    size_t len = strlen(str), i = 0;
+    while (i < len) {
+        unsigned char c = (unsigned char)str[i];
+        size_t n = c < 0x80 ? 1 : (c >= 0xc2 && c <= 0xdf ? 2 :
+                   (c >= 0xe0 && c <= 0xef ? 3 : (c >= 0xf0 && c <= 0xf4 ? 4 : 1)));
+        if (i + n > len) { str[i] = '\0'; break; }
+        i += n;
+    }
+}
+
 /* Streamed config push (RF_CAP_STREAM_PUSH), set up by CONFIG_END clear: frames carry
  * RF_FLAG_STREAM and their index mod 16 in f->seq. One is handled only when it is the next in
  * order (go-back-N: the Hub resends from the first missing one); an ACK request is answered
@@ -341,7 +363,7 @@ static void handle_hub_frame_body(const rf_frame_t *f) {
                     g_rf_activities[idx].name[sizeof(g_rf_activities[0].name) - 1] = '\0';
                 }
                 sanitize_ascii(g_rf_activities[idx].id, sizeof(g_rf_activities[idx].id));
-                sanitize_ascii(g_rf_activities[idx].name, sizeof(g_rf_activities[idx].name));
+                sanitize_display(g_rf_activities[idx].name, sizeof(g_rf_activities[idx].name));
                 g_rf_activities[idx].icon_id = icon_id;
                 g_rf_activities[idx].dev_count = 0; /* RF_MSG_ACT_DEVICES_CHUNK follows on Hubs that send it */
                 g_rf_activities[idx].ui_flags = 0;
@@ -379,7 +401,7 @@ static void handle_hub_frame_body(const rf_frame_t *f) {
                     g_rf_devices[idx].name[sizeof(g_rf_devices[0].name) - 1] = '\0';
                 }
                 sanitize_ascii(g_rf_devices[idx].id, sizeof(g_rf_devices[idx].id));
-                sanitize_ascii(g_rf_devices[idx].name, sizeof(g_rf_devices[idx].name));
+                sanitize_display(g_rf_devices[idx].name, sizeof(g_rf_devices[idx].name));
                 g_rf_devices[idx].icon_id = icon_id;
                 map_icon_type_to_str(itype, g_rf_devices[idx].name, g_rf_devices[idx].icon, sizeof(g_rf_devices[idx].icon));
                 if (idx >= g_rf_device_count) g_rf_device_count = idx + 1;
@@ -443,6 +465,14 @@ static void handle_hub_frame_body(const rf_frame_t *f) {
                 name = g_rf_devices[f->payload[1]].name;
                 size = sizeof(g_rf_devices[0].name);
             }
+            if (f->payload[0] == 2 && f->payload[1] < g_rf_button_count &&
+                (g_rf_buttons[f->payload[1]].context_type == RF_CTYPE_SCREEN_BTN ||
+                 g_rf_buttons[f->payload[1]].context_type == RF_CTYPE_FAVORITE)) {
+                name = g_rf_buttons[f->payload[1]].label;
+                size = sizeof(g_rf_buttons[0].label);
+                /* Never concatenate out-of-order label fragments into corrupt text. */
+                if (f->payload[2] > strlen(name)) name = NULL;
+            }
             if (name) {
                 size_t off = f->payload[2];
                 size_t len = strlen(name);
@@ -452,7 +482,7 @@ static void handle_hub_frame_body(const rf_frame_t *f) {
                     if (n > 22) n = 22;
                     memcpy(name + off, &f->payload[3], n);
                     name[off + n] = '\0';
-                    sanitize_ascii(name, size);
+                    sanitize_display(name, size);
                 }
             }
             rf_frame_t ack;
@@ -487,7 +517,7 @@ static void handle_hub_frame_body(const rf_frame_t *f) {
                 memcpy(g_rf_buttons[idx].label, &f->payload[12], 12);
                 g_rf_buttons[idx].label[12] = '\0';
                 sanitize_ascii(g_rf_buttons[idx].context_id, sizeof(g_rf_buttons[idx].context_id));
-                sanitize_ascii(g_rf_buttons[idx].label, sizeof(g_rf_buttons[idx].label));
+                finish_display_label(g_rf_buttons[idx].label, sizeof(g_rf_buttons[idx].label));
                 g_rf_buttons[idx].btn_index = f->payload[1];
                 g_rf_buttons[idx].action_type = f->payload[24];
                 g_rf_buttons[idx].icon_id = 0; /* its RF_MSG_BUTTON_ICON, if any, comes next */
@@ -609,9 +639,7 @@ static void handle_hub_frame_body(const rf_frame_t *f) {
             else if (f->payload[18] == 2) g_cap_buttons_enabled = false;
             if (f->payload[19] == 1) g_power_debug = true;
             else if (f->payload[19] == 2) g_power_debug = false;
-            if (f->payload[20] < REMOTE_LANG_COUNT) {
-                g_language = (remote_lang_t)f->payload[20];
-            }
+            g_language = f->payload[20] < REMOTE_LANG_COUNT ? (remote_lang_t)f->payload[20] : REMOTE_LANG_EN;
             if (rf_theme_name(f->payload[21])) apply_theme(rf_theme_name(f->payload[21]));
             g_physical_nav_enabled = (f->payload[23] != 0);
             if (g_physical_nav_enabled) {

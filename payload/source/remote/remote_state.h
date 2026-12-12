@@ -26,6 +26,7 @@
 #endif
 
 #include "cJSON.h"
+#include "rf_label.h"
 #include "rf_proto.h"
 #include "font_aa.h"
 #include "remote_theme.h"
@@ -114,7 +115,8 @@ typedef enum {
     SETTINGS_VIEW_UPDATE,
     SETTINGS_VIEW_FACTORY_RESET,
     SETTINGS_VIEW_REBOOT,
-    SETTINGS_VIEW_SUSPEND
+    SETTINGS_VIEW_SUSPEND,
+    SETTINGS_VIEW_TEXT
 } settings_subview_t;
 
 
@@ -164,7 +166,7 @@ typedef struct {
 
 typedef struct {
     char context_id[13];  /* activity context ID, e.g. "53591842" or "-1" */
-    char label[16];       /* short button label */
+    char label[RF_BUTTON_LABEL_SIZE];       /* short button label */
     uint8_t context_type; /* RF_CTYPE_HARD_KEY / RF_CTYPE_SCREEN_BTN / RF_CTYPE_FAVORITE */
     uint8_t action_type;  /* 1=device_cmd, 2=activity_start, 3=activity_stop */
     uint8_t btn_index;    /* index in activity screen_buttons / favorites */
@@ -323,6 +325,8 @@ extern bool g_clean_wake;
 extern int g_night_start_hour;
 extern int g_night_end_hour;
 extern int g_timeout_seconds;
+extern int g_list_text_size; /* 0 theme, 1 small, 2 large, 3 extra large */
+extern int g_list_text_color; /* 0 theme, 1..8 explicit RGB565 */
 extern int g_brightness_val;
 extern bool g_confirm_activity;
 extern int g_home_layout;            /* HOME_LAYOUT_*: the theme's, or the user's choice */

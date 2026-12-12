@@ -41,9 +41,12 @@ int main(void) {
     remote_lang_cycle();
     assert(g_language == REMOTE_LANG_IT);
     remote_lang_cycle();
+    assert(g_language == REMOTE_LANG_HE);
+    assert(strcmp(tr(STR_ACTIVITIES), "פעילויות") == 0);
+    remote_lang_cycle();
     assert(g_language == REMOTE_LANG_EN);
 
-    /* 4. Verify all strings across all languages are non-empty and strictly ASCII printable (32..126) */
+    /* 4. Verify all strings across all languages are non-empty; existing languages remain ASCII printable */
     for (int l = 0; l < REMOTE_LANG_COUNT; l++) {
         remote_lang_t lang = (remote_lang_t)l;
         for (int s = 0; s < STR_COUNT; s++) {
@@ -54,7 +57,7 @@ int main(void) {
 
             for (size_t i = 0; i < strlen(str); i++) {
                 unsigned char c = (unsigned char)str[i];
-                if (c < 32 || c > 126) {
+                if (lang != REMOTE_LANG_HE && (c < 32 || c > 126)) {
                     fprintf(stderr, "[-] Non-ASCII character 0x%02X at pos %zu in lang %s (str_id %d): '%s'\n",
                             c, i, remote_lang_code(lang), s, str);
                     assert(false);

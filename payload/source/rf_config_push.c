@@ -70,6 +70,16 @@ static void queue_name_tail(push_queue_t *q, uint8_t slot, uint8_t kind, int idx
     }
 }
 
+/* New remotes advertise RF_CAP_BUTTON_LABELS. Old remotes get exactly
+ * the original 12-byte packet, no extra label frames. */
+static void queue_button_label(push_queue_t *q, uint8_t slot, int idx, const char *label) {
+    if (slot < 1 || slot > MAX_PAIRED_REMOTES ||
+        !(g_remote_versions[slot - 1].caps & RF_CAP_BUTTON_LABELS)) return;
+    char bounded[RF_BUTTON_LABEL_SIZE];
+    rf_label_copy(bounded, sizeof(bounded), label);
+    if (strlen(bounded) > 12) queue_name_tail(q, slot, 2, idx, bounded, 0);
+}
+
 /* A custom icon an on-screen button uses: sent after the push (8b), as the activity and device
    icons are */
 typedef struct {
@@ -558,6 +568,7 @@ static void *config_push_once(void *arg) {
 
                             rf_build_frame(&f, target_slot, RF_MSG_BUTTON_LIST_CHUNK, ++g_tx_seq, RF_FLAG_ACK_REQ, payload, 25);
                             push_queue_add(&queue[t], &f);
+                            queue_button_label(&queue[t], target_slot, btn_count, label);
                             cJSON *jicon = cJSON_GetObjectItem(sitem, "icon");
                             queue_button_icon(&queue[t], target_slot, btn_count,
                                               cJSON_IsString(jicon) ? jicon->valuestring : NULL, 0,
@@ -601,6 +612,7 @@ static void *config_push_once(void *arg) {
                 rf_build_frame(&f, target_slot, RF_MSG_BUTTON_LIST_CHUNK, ++g_tx_seq, RF_FLAG_ACK_REQ, payload, 25);
                 push_queue_add(&queue[t], &f);
                 if (entries[i].ctype == RF_CTYPE_SCREEN_BTN || entries[i].ctype == RF_CTYPE_FAVORITE) {
+                    queue_button_label(&queue[t], target_slot, btn_count, entries[i].label);
                     uint8_t btn_flags = (uint8_t)((entries[i].width & RF_BTN_WIDTH_MASK) |
                                                   (entries[i].icon_only ? RF_BTN_FLAG_ICON_ONLY : 0) |
                                                   (entries[i].confirm ? RF_BTN_FLAG_CONFIRM : 0));
@@ -1139,10 +1151,11 @@ static void *config_push_once(void *arg) {
                         else if (strcmp(jlang->valuestring, "nl") == 0) language = 3;
                         else if (strcmp(jlang->valuestring, "es") == 0) language = 4;
                         else if (strcmp(jlang->valuestring, "it") == 0) language = 5;
+                        else if (strcmp(jlang->valuestring, "he") == 0) language = 6;
                         else language = 0;
                     }
                 }
-                if (language < 0 || language > 5) language = 0;
+                if (language < 0 || language > 6) language = 0;
                 cJSON *jtheme = cJSON_GetObjectItem(sroot, "theme");
                 int theme = cJSON_IsString(jtheme) ? rf_theme_id(jtheme->valuestring) : 0;
                 cJSON *jlayout = cJSON_GetObjectItem(sroot, "layout");

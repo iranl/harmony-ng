@@ -767,15 +767,17 @@ void *api_server_worker(void *arg) {
                                     else if (strcmp(jlang->valuestring, "nl") == 0) lang_id = 3;
                                     else if (strcmp(jlang->valuestring, "es") == 0) lang_id = 4;
                                     else if (strcmp(jlang->valuestring, "it") == 0) lang_id = 5;
+                                    else if (strcmp(jlang->valuestring, "he") == 0) lang_id = 6;
                                     else lang_id = 0;
                                 }
                             }
-                            if (lang_id < 0 || lang_id > 5) lang_id = 0;
+                            if (lang_id < 0 || lang_id > 6) lang_id = 0;
                             if (lang_id == 1) lang_str = "de";
                             else if (lang_id == 2) lang_str = "fr";
                             else if (lang_id == 3) lang_str = "nl";
                             else if (lang_id == 4) lang_str = "es";
                             else if (lang_id == 5) lang_str = "it";
+                            else if (lang_id == 6) lang_str = "he";
 
                             /* Create normalized JSON root saving all fields */
                             cJSON *norm = cJSON_CreateObject();
