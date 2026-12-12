@@ -228,8 +228,8 @@ def main_checks():
             ws.drain(0.3)
             mark = log_len(log_path)
             st, r = power(hub, "1", "on")
-            check(st == 200 and r.get("state") == "queued" and r.get("durationMs") == 1500 and r.get("reason") is None and
-                  r.get("powerState") is None, "200 queued, 1500 ms, no reason, powerState null (no state source)", r)
+            check(st == 200 and r.get("state") == "started" and r.get("durationMs") == 1500 and r.get("reason") is None and
+                  r.get("powerState") is None, "200 started, 1500 ms, no reason, powerState null (no state source)", r)
             s = activity(hub)
             check(s.get("activity") == "-1" and s.get("state") == 0 and s.get("busy") is False and s.get("sending") is True,
                   "while it runs: still PowerOff, not busy, sending", s)
@@ -282,7 +282,7 @@ def main_checks():
             check(st == 200 and r.get("state") == "nothing_to_send" and r.get("reason") == "power_always_on" and
                   r.get("steps") == [], "always-on, on: nothing, reason power_always_on", r)
             st, r = power(hub, "4", "off")
-            check(st == 200 and r.get("state") == "queued" and r.get("reason") == "power_always_on" and
+            check(st == 200 and r.get("state") == "started" and r.get("reason") == "power_always_on" and
                   descs(r) == ["Power off Soundbar: close the Bluetooth link"],
                   "always-on, off: only the link close (as an activity's power off)", r)
             wait_quiet(hub)
@@ -338,7 +338,7 @@ def main_checks():
             check(wait_quiet(hub), "activity 11 started")
             mark = log_len(log_path)
             st, r = power(hub, "1", "on")
-            check(st == 200 and r.get("state") == "queued", "power the TV in activity 11", r)
+            check(st == 200 and r.get("state") == "started", "power the TV in activity 11", r)
             st2, r2 = power(hub, "3", "on")
             check(st2 == 409 and r2.get("busy") == "device_power" and r2.get("busyId") == "1",
                   "a second device job: 409 naming the first", r2)
@@ -375,7 +375,7 @@ def main_checks():
             s = activity(hub)
             check(s.get("sending") is False and s.get("activity") == "-1", "a cancel ends the job", s)
             st, r = power(hub, "3", "on")
-            check(st == 200 and r.get("state") == "queued", "and a new job is accepted at once", r)
+            check(st == 200 and r.get("state") == "started", "and a new job is accepted at once", r)
             wait_quiet(hub)
 
             print("[-] bad requests")
@@ -388,6 +388,11 @@ def main_checks():
                                ({"device": ["1"], "power": "on"}, "device a list")):
                 st, r = hub.http_post("/api/device-power", body)
                 check(st == 400 and r.get("ok") is False, "400: %s" % what, r)
+            st, r = hub.http_post("/api/device-power", {"device": "x" * 40, "power": "on"})
+            check(st == 400 and r.get("error") == "device is not a device id", "an id too long: 400, not an id", r)
+            for bad in (-1, 1e20, 1.5):
+                st, r = hub.http_post("/api/device-power", {"device": bad, "power": "on"})
+                check(st == 400, "the number %r: 400" % bad, r)
             st, r = hub.http_post("/api/device-power", None, raw=b"not json")
             check(st == 400, "a body that is not JSON: 400", r)
             st, r = power(hub, 1, "off")
@@ -397,7 +402,7 @@ def main_checks():
             print("[-] WebSocket and MQTT")
             ws.drain(0.2)
             m = ws_ask(ws, {"action": "device_power", "device": "1", "power": "on", "msgId": 71})
-            check(m and m.get("ok") is True and m.get("state") == "queued" and m.get("durationMs") == 1500 and
+            check(m and m.get("ok") is True and m.get("state") == "started" and m.get("durationMs") == 1500 and
                   len(m.get("steps", [])) == 2, "WebSocket device_power: ack with the reply's fields", m)
             m = ws_ask(ws, {"action": "device_power", "device": "3", "power": "on", "msgId": 72})
             check(m and m.get("ok") is False and m.get("code") == 409 and m.get("busy") == "device_power" and

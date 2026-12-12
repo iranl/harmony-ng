@@ -235,11 +235,12 @@ int device_power_request(const cJSON *req, cJSON **out) {
     const cJSON *jdev = cJSON_GetObjectItemCaseSensitive(req, "device");
     if (cJSON_IsString(jdev) && jdev->valuestring && strlen(jdev->valuestring) < sizeof(dev_id)) {
         snprintf(dev_id, sizeof(dev_id), "%s", jdev->valuestring);
-    } else if (cJSON_IsNumber(jdev) && jdev->valuedouble == (double)(long)jdev->valuedouble) {
+    } else if (cJSON_IsNumber(jdev) && jdev->valuedouble >= 0 && jdev->valuedouble <= 2147483647.0 &&
+               jdev->valuedouble == (double)(long)jdev->valuedouble) {
         snprintf(dev_id, sizeof(dev_id), "%ld", (long)jdev->valuedouble);
     }
     if (!dev_id[0]) {
-        *out = dp_error("device required (a device id)");
+        *out = dp_error(jdev ? "device is not a device id" : "device required (a device id)");
         return 400;
     }
     const cJSON *jp = cJSON_GetObjectItemCaseSensitive(req, "power");
@@ -279,11 +280,15 @@ int device_power_request(const cJSON *req, cJSON **out) {
         return 500;
     }
     cJSON *resp = cJSON_CreateObject();
+    if (!resp) {
+        cJSON_Delete(steps);
+        return 500; /* out of memory: the caller answers 500 when *out is NULL */
+    }
     cJSON_AddBoolToObject(resp, "ok", 1);
     cJSON_AddStringToObject(resp, "device", dev_id);
     cJSON_AddStringToObject(resp, "name", info.name);
     cJSON_AddStringToObject(resp, "power", on ? "on" : "off");
-    cJSON_AddStringToObject(resp, "state", dry_run ? "dry_run" : info.step_count > 0 ? "queued" : "nothing_to_send");
+    cJSON_AddStringToObject(resp, "state", dry_run ? "dry_run" : info.step_count > 0 ? "started" : "nothing_to_send");
     if (info.reason[0]) cJSON_AddStringToObject(resp, "reason", info.reason);
     else cJSON_AddNullToObject(resp, "reason");
     if (info.power_state[0]) cJSON_AddStringToObject(resp, "powerState", info.power_state);
