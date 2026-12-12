@@ -1,6 +1,6 @@
 # Harmony-NG roadmap
 
-Version 0.39 (2026-12-12). Status: proposal for review. It collects the
+Version 0.40 (2026-12-12). Status: proposal for review. It collects the
 work in progress on branches and the open design questions into phases with tasks, priorities
 and a status for each task.
 
@@ -167,6 +167,7 @@ Design: `docs/ACTIVITY_FSM_DESIGN.md` (proposal, open to revision).
 | 3.10 | Editors: completion rule and failure rule per step, state source per device, preview with criteria | P1 | M | open |
 | 3.11 | Migration helper: propose verified waits where a device has a state source | P2 | S | open |
 | 3.12 | Co-simulation devices that acknowledge and expose state, so the machine is tested end to end | P1 | M | open |
+| 3.13 | Power one device: a route such as `POST /api/device-power` (`device`, `power` on or off) that runs the Hub's own power steps for one device outside an activity (the power sequence or its fallback, the step's transport or plugin, the Bluetooth disconnect after power off, the waits), so clients such as the integration's power switch (4.7) need not replay them; shares the one-device step builder with 3.8 | P2 | M | open |
 
 ## Phase 4. Home Assistant, both ways
 
@@ -333,3 +334,4 @@ state.
 | 0.37 | 2026-12-11 | Open pull request recorded in 6.15: the shared C library in the screen remotes' Linux 6.18 root file system and a smaller `remote_ui` sent to them over RF (#446); 6.15 stays in progress |
 | 0.38 | 2026-12-11 | #423 merged: 4.4 records the bridge and catalog, Home Assistant devices on the Hub and the device limit 32 to 96, not yet tested on hardware; 4.4 stays in progress (the `ha` transport and legacy web UI open) |
 | 0.39 | 2026-12-12 | Open pull request recorded: 3.7 records the proposed `device_command` event formats (#453, `docs/API.md` section 14) and stays in progress (the `device_command` code open) |
+| 0.40 | 2026-12-12 | New task 3.13: a route that powers one device with the Hub's own steps, asked for by the integration's power switch (4.7) |
