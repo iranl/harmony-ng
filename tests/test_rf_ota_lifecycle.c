@@ -140,6 +140,8 @@ static int fake_fetch(const char *name, const char *path) {
     return 0;
 }
 
+static bool s_hub_fetch_cut; /* the image's download ends early: part of the file, and an error */
+
 /* hub_fetch: the manifest with s_fetch_manifest, the image's bytes; the names asked for */
 static int fake_hub_fetch(const char *url, const char *path, int timeout_s) {
     (void)timeout_s;
@@ -152,6 +154,7 @@ static int fake_hub_fetch(const char *url, const char *path, int timeout_s) {
     } else if (strcmp(name, "manifest.json.sig") != 0) {
         if (!strstr(url, "/bin/arm/")) return -1;
         write_file(path, "image-bytes");
+        if (s_hub_fetch_cut) return -1;
     }
     return 0;
 }
@@ -543,6 +546,13 @@ int main(void) {
             s_fetch_manifest = no_shared;
             CHECK(fetch0(RF_OTA_STATIC_IMAGE, stat_img) == 0 && access(stat_img, F_OK) == 0, "i: hub_fetch: a listed image");
             CHECK(strcmp(s_fetched, "manifest.json manifest.json.sig remote_ui.ota.gz ") == 0, "i: hub_fetch: the manifest first");
+            lc_reset();
+            s_fetch_manifest = both;
+            s_hub_fetch_cut = true;
+            CHECK(fetch0(RF_OTA_SHARED_IMAGE, shared) == 1 && access(shared, F_OK) != 0, "i: hub_fetch: a cut image goes");
+            s_hub_fetch_cut = false;
+            lc_reset(); /* no manifest came: that is not "the release has no such image" */
+            CHECK(fetch0(RF_OTA_SHARED_IMAGE, shared) == 0, "i: hub_fetch: no manifest is not an unlisted image");
             g_rf_ota_hub_fetch = hub_fetch0;
         }
 

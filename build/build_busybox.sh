@@ -25,9 +25,9 @@ mkdir -p "$TMP_DIR" "$REPO_ROOT/payload/bin" "$REPO_ROOT/remote/bin"
 BB_BUILD_STAMP="2026-12-12 08:00:00 UTC"
 [ "${TOOLCHAIN_VER:-}" != "2017.05" ] || BB_BUILD_STAMP="2026-11-30 08:00:00 UTC"
 
-# One source folder for each toolchain version: build_rootfs6.sh and build_rootfs6_remote.sh take
-# the applet links from the folder of the 2026.08-1 build, and a busybox_stock build (more applets)
-# after it must not replace them.
+# One source folder for each toolchain version: build_rootfs6.sh takes the applet links from the
+# folder of the 2026.08-1 build, and a busybox_stock build (more applets) after it must not replace
+# them. (build_rootfs6_remote.sh takes them from the LINK=shared folder, build_arm.)
 BB_DIR_SUFFIX=""
 [ "${TOOLCHAIN_VER:-2026.08-1}" = "2026.08-1" ] || BB_DIR_SUFFIX="-$TOOLCHAIN_VER"
 

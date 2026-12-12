@@ -572,6 +572,19 @@ int main(void) {
         assert(INSTALL("/proc/self/exe") == 0);
         assert(TAG(cur) == '2' && TAG(bak) == '1' && TAG(st) == 'S');
 
+        /* a third one, the usual state of a 6.18 remote: remote_ui and remote_ui.bak are both
+         * shared-library builds, and remote_ui.static stays */
+        MKELF(neu, true, '9');
+        assert(INSTALL("/proc/self/exe") == 0);
+        assert(TAG(cur) == '9' && TAG(bak) == '2' && TAG(st) == 'S');
+        /* a remote_ui.static that is a shared-library build is no fallback: refused, nothing changed */
+        unlink(st);
+        MKELF(st, true, 'Z'); MKELF(neu, true, 'Y');
+        assert(INSTALL("/proc/self/exe") != 0);
+        assert(TAG(cur) == '9' && TAG(bak) == '2' && TAG(neu) == 'Y' && TAG(st) == 'Z');
+        unlink(st); unlink(neu);
+        MKELF(st, false, 'S');
+
         /* a static build installed: it is the fallback itself, remote_ui.static goes */
         MKELF(neu, false, 'T');
         assert(INSTALL("/proc/self/exe") == 0);
