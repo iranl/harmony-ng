@@ -489,13 +489,26 @@ void dispatch_button_event(const char *btn, int is_press) {
             }
         }
         /* Non-BT device (IR / MQTT) */
-        char body[384];
         const char *act_name = (is_press == 2) ? "hold" : (is_press == 0 ? "release" : "press");
         /* live: a person's press, dropped by hub_daemon when it is late, as a key from the RF remote */
-        /* origin: a Home Assistant command says it came from the Bluetooth remote (12.4) */
-        snprintf(body, sizeof(body), "{\"deviceId\":\"%s\",\"command\":\"%s\",\"action\":\"%s\",\"live\":true,\"origin\":\"bt_remote\"}",
-                 target, cmd, act_name);
-        trigger_http_post("/api/ir-send", body);
+        /* origin: a Home Assistant command says it came from the Bluetooth remote (12.4).
+         * Built with cJSON: a command name may hold a quote or a backslash (12.2 refuses only <,
+         * > and control characters, and Home Assistant names follow labels) */
+        cJSON *jb = cJSON_CreateObject();
+        char *body = NULL;
+        if (jb) {
+            cJSON_AddStringToObject(jb, "deviceId", target);
+            cJSON_AddStringToObject(jb, "command", cmd);
+            cJSON_AddStringToObject(jb, "action", act_name);
+            cJSON_AddBoolToObject(jb, "live", 1);
+            cJSON_AddStringToObject(jb, "origin", "bt_remote");
+            body = cJSON_PrintUnformatted(jb);
+            cJSON_Delete(jb);
+        }
+        if (body) {
+            trigger_http_post("/api/ir-send", body);
+            cJSON_free(body);
+        }
         snprintf(msg, sizeof(msg), "Dispatched device_cmd %s: dev=%s cmd=%s", act_name, target, cmd);
         hub_bt_log_debug(msg);
     } else if (is_press == 1) {

@@ -32,6 +32,12 @@ extern "C" {
 /* 12.4: each requestId waits 2 s for its result, in a table of 32 entries */
 #define HA_CMD_TABLE_MAX 32
 #define HA_CMD_TIMEOUT_MS 2000
+/* Results are read by the main loop only, which can be busy for seconds (an activity step's
+ * device gap, a test sequence, an MQTT job). An answer that waits unread in the bridge's socket
+ * still counts as in time: the 2 s end only once the main loop saw the socket empty after them,
+ * and at the latest this much later (12.4: the 2 s can stretch by the time the main loop was
+ * busy) */
+#define HA_CMD_LATE_CAP_MS 2000
 /* at most 4 REST requests wait for a result at once; a fifth is answered 503 at once */
 #define HA_CMD_REST_WAITERS 4
 /* a held step command is sent again at most every 300 ms */
@@ -75,11 +81,15 @@ typedef void (*ha_done_fn)(void *arg, int code, const char *error);
  * at once. Only Home Assistant commands read it.
  */
 typedef struct ha_send_ctx {
-    int origin;
+    int origin;              /* shown to Home Assistant (12.4 "origin") */
+    /* The way the request came in, for the refusals of 12.1: HA_ORIGIN_MQTT (the broker),
+     * HA_ORIGIN_LEGACY (port 8088), else HA_ORIGIN_API. Kept apart from origin: Help's answer
+     * goes out with origin repair but keeps the route (and mqtt_login) of whoever asked. */
+    int route;
     int slot;                /* HA_ORIGIN_REMOTE: the remote's slot (1..), else 0 */
     const cJSON *value;      /* the caller's "value" as it was given (a slider number, a select option) */
     int value_not_int;       /* the caller's "value" is not an integer: only a Home Assistant command takes it */
-    int mqtt_login;          /* HA_ORIGIN_MQTT: the Hub logs in to the broker with a user name and a password */
+    int mqtt_login;          /* route HA_ORIGIN_MQTT: the Hub logs in to the broker with a user name and a password */
     int wait;                /* HA_WAIT_*: applies to a tap only (12.4) */
     ha_done_fn done;         /* HA_WAIT_CALLBACK */
     void *done_arg;
@@ -93,6 +103,7 @@ extern __thread ha_send_ctx_t *g_ha_ctx;
 
 static inline void ha_ctx_init(ha_send_ctx_t *c, int origin) {
     c->origin = origin;
+    c->route = (origin == HA_ORIGIN_MQTT || origin == HA_ORIGIN_LEGACY) ? origin : HA_ORIGIN_API;
     c->slot = 0;
     c->value = NULL;
     c->value_not_int = 0;
@@ -104,6 +115,10 @@ static inline void ha_ctx_init(ha_send_ctx_t *c, int origin) {
     c->waiter = -1;
 }
 
+/* A context for a send the caller chose on another route (Help's answer): origin as given, the
+ * route and the broker login of the thread's current context (none: the API) */
+static inline void ha_ctx_init_inner(ha_send_ctx_t *c, int origin);
+
 /* Sets the calling thread's context; returns the one it replaces (give it back afterwards) */
 static inline ha_send_ctx_t *ha_ctx_push(ha_send_ctx_t *c) {
     ha_send_ctx_t *prev = g_ha_ctx;
@@ -112,6 +127,14 @@ static inline ha_send_ctx_t *ha_ctx_push(ha_send_ctx_t *c) {
 }
 static inline void ha_ctx_pop(ha_send_ctx_t *prev) {
     g_ha_ctx = prev;
+}
+
+static inline void ha_ctx_init_inner(ha_send_ctx_t *c, int origin) {
+    ha_ctx_init(c, origin);
+    if (g_ha_ctx) {
+        c->route = g_ha_ctx->route;
+        c->mqtt_login = g_ha_ctx->mqtt_login;
+    }
 }
 
 /* A command class of design section 6 (12.2 "class"): the explicit class when it is one of
@@ -169,6 +192,9 @@ typedef struct {
     long (*wall)(void);
     /* random bytes for the requestId (NULL: a fallback mix of the clock) */
     void (*random)(uint8_t *buf, size_t n);
+    /* bytes waiting unread on fd (the bridge's socket): > 0 while results may still be in it.
+     * NULL (tests without a main loop): the 2 s end at the clock, as a REST waiter sees it */
+    int (*pending)(int fd);
     /* 1: simulate (the Hub's dry run): log, send nothing, answer at once */
     int (*simulate)(void);
     /* The result of a command is known (roadmap 3.7, the device_command event of design section

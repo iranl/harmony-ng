@@ -244,6 +244,12 @@ int hw_device_command_ha_class_ref(const char *target, int match_mode,
                                    const char *command_id, const char *command,
                                    const char *transport, const char *plugin_id,
                                    char *cls, size_t cls_len);
+/* 1 when a command of this device must never go out as an infrared code: the device is a
+ * HomeAssistant device (whatever the command), or the command is a Combined device's "ha" one
+ * (12.4). The activity steps' fallback for a command name that is itself a code asks this. */
+int hw_device_command_never_ir(const char *target, int match_mode,
+                               const char *command_id, const char *command,
+                               const char *transport, const char *plugin_id);
 /* 1 when value fits the command's "range" (or the command has none) */
 int hw_command_value_in_range(const cJSON *cmd, int value);
 /* 1 when the device's command (exact name, any case) is a plugin command with a range, so a

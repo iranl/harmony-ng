@@ -89,19 +89,25 @@ static int cmd_is_power(const struct ir_inventory *inv, const char *dev_id, cons
 }
 
 /* The command the engine sends to power the device on (1) or off (0) without a power sequence:
- * the discrete command, else the toggle; for a HomeAssistant device chosen by class (12.2) */
+ * the discrete command, else the toggle; for a HomeAssistant device chosen by class (12.2), and
+ * never one Home Assistant no longer exports (it would only answer 409) while another one is */
 static const struct ir_command *power_cmd(const struct ir_device *dev, int on) {
-    for (int k = 0; k < dev->command_count; k++) {
-        const struct ir_command *c = &dev->commands[k];
-        if (dev->is_ha ? strcmp(c->cls, on ? "power_on" : "power_off") == 0
-                       : strcasecmp(c->name, on ? "PowerOn" : "PowerOff") == 0)
-            return c;
-    }
-    for (int k = 0; k < dev->command_count; k++) {
-        const struct ir_command *c = &dev->commands[k];
-        if (dev->is_ha ? strcmp(c->cls, "power_toggle") == 0
-                       : (strcasecmp(c->name, "PowerToggle") == 0 || strcasecmp(c->name, "Power") == 0))
-            return c;
+    for (int pass = 0; pass < (dev->is_ha ? 2 : 1); pass++) {
+        int skip_unexported = dev->is_ha && pass == 0;
+        for (int k = 0; k < dev->command_count; k++) {
+            const struct ir_command *c = &dev->commands[k];
+            if (skip_unexported && c->unexported) continue;
+            if (dev->is_ha ? strcmp(c->cls, on ? "power_on" : "power_off") == 0
+                           : strcasecmp(c->name, on ? "PowerOn" : "PowerOff") == 0)
+                return c;
+        }
+        for (int k = 0; k < dev->command_count; k++) {
+            const struct ir_command *c = &dev->commands[k];
+            if (skip_unexported && c->unexported) continue;
+            if (dev->is_ha ? strcmp(c->cls, "power_toggle") == 0
+                           : (strcasecmp(c->name, "PowerToggle") == 0 || strcasecmp(c->name, "Power") == 0))
+                return c;
+        }
     }
     return NULL;
 }

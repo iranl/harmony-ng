@@ -999,10 +999,11 @@ static int ha_resolve(const cJSON *devs, const cJSON *dev, const cJSON *cmd, ha_
  * port 8088, authentication off, MQTT without a login (403), the value (400), no bridge (503). */
 static int ha_gates(const cJSON *devs, const cJSON *dev, const cJSON *cmd, ha_cmd_t *hc, int action) {
     ha_send_ctx_t *ctx = g_ha_ctx;
-    int origin = ctx ? ctx->origin : HA_ORIGIN_API;
-    if (origin == HA_ORIGIN_LEGACY) return HW_ERR_HA_LEGACY;
+    /* the route, not the origin: Help's answer shows origin repair but came over this route */
+    int route = ctx ? ctx->route : HA_ORIGIN_API;
+    if (route == HA_ORIGIN_LEGACY) return HW_ERR_HA_LEGACY;
     if (s_ha_hooks.auth_enabled && !s_ha_hooks.auth_enabled()) return HW_ERR_HA_AUTH_OFF;
-    if (origin == HA_ORIGIN_MQTT && !(ctx && ctx->mqtt_login)) return HW_ERR_HA_MQTT_LOGIN;
+    if (route == HA_ORIGIN_MQTT && !(ctx && ctx->mqtt_login)) return HW_ERR_HA_MQTT_LOGIN;
     if (action == HW_BTN_ACTION_RELEASE) return 0;
     int slider = strcmp(hc->kind, "slider") == 0, select = strcmp(hc->kind, "select") == 0;
     if (slider || select) {
@@ -1071,7 +1072,7 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
     }
     /* port 8088 never reaches a Home Assistant device, whatever else is wrong with the request
      * (12.1: holdAction answers 403) */
-    if (device_is_home_assistant(target_dev) && g_ha_ctx && g_ha_ctx->origin == HA_ORIGIN_LEGACY)
+    if (device_is_home_assistant(target_dev) && g_ha_ctx && g_ha_ctx->route == HA_ORIGIN_LEGACY)
         return HW_ERR_HA_LEGACY;
     if (device_is_home_assistant(target_dev) && strcmp(target_id_str, target) != 0) {
         printf("[!] Device '%s' not found by id: Home Assistant devices are addressed by id\n", target);
@@ -1161,12 +1162,14 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
     int is_ha = routes_to_ha(target_dev, target_cmd);
     ha_cmd_t ha_cmd;
     if (is_ha) {
-        int hrc = (g_ha_ctx && g_ha_ctx->origin == HA_ORIGIN_LEGACY) ? HW_ERR_HA_LEGACY
+        int hrc = (g_ha_ctx && g_ha_ctx->route == HA_ORIGIN_LEGACY) ? HW_ERR_HA_LEGACY
                                                                      : ha_resolve(devs, target_dev, target_cmd, &ha_cmd);
         if (hrc == 0) hrc = ha_gates(devs, target_dev, target_cmd, &ha_cmd, action);
         if (hrc != 0) {
-            printf("[!] Command '%s' of device '%s' not sent: %s\n", command, dev_name[0] ? dev_name : target,
-                   ha_refusal_why(hrc));
+            /* one line per key press: not again for each beat of the held key, or its release */
+            if (action == HW_BTN_ACTION_TAP || action == HW_BTN_ACTION_PRESS)
+                printf("[!] Command '%s' of device '%s' not sent: %s\n", command, dev_name[0] ? dev_name : target,
+                       ha_refusal_why(hrc));
             return hrc;
         }
     } else if (g_ha_ctx && g_ha_ctx->value_not_int) {
@@ -1177,7 +1180,9 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
         device_command_plugin_id(target_dev, target_cmd, plugin_id, sizeof(plugin_id));
     }
 
-    if (!is_ha) check_and_trigger_bt_reconnect_for_command(devs, target_id_str[0] ? target_id_str : target, dev_name, command);
+    /* also for a Home Assistant command once its gates passed: 12.3 counts a btTriggerDeviceId
+     * that names a HomeAssistant device among its references, so the trigger has to fire */
+    check_and_trigger_bt_reconnect_for_command(devs, target_id_str[0] ? target_id_str : target, dev_name, command);
 
     /* The code as saved (the device list stays held until the send is done): a copy of 4095
      * characters cut longer raw and Pronto codes and the cut code was sent as if complete */
@@ -1701,6 +1706,27 @@ int hw_device_command_ha_class_ref(const char *target, int match_mode,
     }
     release_device_list(&snap);
     return is_ha;
+}
+
+int hw_device_command_never_ir(const char *target, int match_mode,
+                               const char *command_id, const char *command,
+                               const char *transport, const char *plugin_id_filter) {
+    if (!target) return 0;
+    struct cfg_snap *snap = NULL;
+    const cJSON *root = get_device_list_acquire(&snap);
+    if (!root) return 0;
+    int never = 0;
+    const cJSON *devs = cJSON_GetObjectItemCaseSensitive(root, "devices");
+    const cJSON *dev = cJSON_IsArray(devs) ? find_device(devs, target, match_mode, NULL, 0) : NULL;
+    if (dev && device_is_home_assistant(dev)) {
+        never = 1;
+    } else if (dev && ((command_id && command_id[0]) || (command && command[0]))) {
+        int ambiguous = 0;
+        const cJSON *c = find_device_command(dev, command_id, command, transport, plugin_id_filter, 0, &ambiguous);
+        never = c && routes_to_ha(dev, c);
+    }
+    release_device_list(&snap);
+    return never;
 }
 
 static int hw_device_command_send_match(const char *target, int match_mode,

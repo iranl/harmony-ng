@@ -209,9 +209,40 @@ static void test_frame(void) {
     CHECK(ha_origin_from_name("activity") == HA_ORIGIN_API); /* only the two Hub processes name one */
 }
 
+static uint64_t g_xs = 88172645463325252ULL;
+static void f_random_xs(uint8_t *b, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        g_xs ^= g_xs << 13;
+        g_xs ^= g_xs >> 7;
+        g_xs ^= g_xs << 17;
+        b[i] = (uint8_t)g_xs;
+    }
+}
+
 static void test_unique_ids(void) {
     setup();
     ha_cmd_t c = mk("button", "action");
+    /* a source that always gives the same bytes: the waiting ids still all differ */
+    char waiting[HA_CMD_TABLE_MAX][17];
+    int wdup = 0;
+    for (int i = 0; i < HA_CMD_TABLE_MAX; i++) {
+        CHECK(ha_command_send(&c, HW_BTN_ACTION_TAP) == 0);
+        cJSON *f = last_frame();
+        snprintf(waiting[i], sizeof(waiting[i]), "%s", cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(f, "requestId")));
+        cJSON_Delete(f);
+        for (int j = 0; j < i; j++)
+            if (strcmp(waiting[i], waiting[j]) == 0) wdup = 1;
+    }
+    CHECK(!wdup);
+    setup();
+    ha_command_hooks_t h;
+    memset(&h, 0, sizeof(h));
+    h.bridge = f_bridge;
+    h.send = f_send;
+    h.now_ms = f_now;
+    h.wall = f_wall;
+    h.random = f_random_xs;
+    ha_command_set_hooks(&h);
     char seen[200][17];
     int dup = 0;
     for (int i = 0; i < 200; i++) {
@@ -584,6 +615,185 @@ static void test_error_text(void) {
     CHECK(r.calls == 1 && strcmp(r.err, "line one line two") == 0);
 }
 
+/* ---- no memory for the frame: nothing sent, the bridge's connection stays (smaller point 8) */
+static int g_fail_alloc;
+static void *f_malloc(size_t n) { return g_fail_alloc ? NULL : malloc(n); }
+static void test_frame_no_memory(void) {
+    setup();
+    ha_cmd_t c = mk("button", "action");
+    cJSON_Hooks hooks = {f_malloc, free};
+    cJSON_InitHooks(&hooks);
+    g_fail_alloc = 1;
+    int f0 = g_frames;
+    int rc = ha_command_send(&c, HW_BTN_ACTION_TAP);
+    g_fail_alloc = 0;
+    cJSON_InitHooks(NULL);
+    ha_command_tick();
+    CHECK(rc == HA_CMD_NO_BRIDGE && g_frames == f0 && ha_command_waiting() == 0);
+    CHECK(g_closed == 0);
+}
+
+/* ---- the main loop busy (1.2 of the independent review): results wait in the bridge's socket */
+static int g_pending;
+static int f_pending(int fd) {
+    (void)fd;
+    return g_pending;
+}
+static void setup_main_loop(void) {
+    setup();
+    ha_command_hooks_t h;
+    memset(&h, 0, sizeof(h));
+    h.bridge = f_bridge;
+    h.send = f_send;
+    h.close = f_close;
+    h.now_ms = f_now;
+    h.wall = f_wall;
+    h.random = f_random;
+    h.simulate = f_simulate;
+    h.result = f_result;
+    h.pending = f_pending;
+    ha_command_set_hooks(&h);
+    g_pending = 0;
+}
+
+static void test_busy_main_loop(void) {
+    setup_main_loop();
+    ha_cmd_t c = mk("button", "action");
+    ha_send_ctx_t ctx;
+    ha_ctx_init(&ctx, HA_ORIGIN_API);
+    ctx.wait = HA_WAIT_REST;
+    /* the answer came in time but the main loop was busy past the 2 s: still unread in the
+     * socket, so neither the waiter nor the tick ends it; read, it counts (200) */
+    CHECK(send_with(&c, HW_BTN_ACTION_TAP, &ctx) == 0 && ctx.waiting == 1);
+    wait_arg_t w = {ctx.waiter, 0, ""};
+    pthread_t th;
+    pthread_create(&th, NULL, wait_thread, &w);
+    usleep(20000);
+    g_pending = 1;
+    advance(3000);
+    usleep(30000);
+    ha_command_tick();
+    usleep(30000);
+    CHECK(w.code == 0 && ha_command_waiting() == 1);
+    answer_last(1, NULL, g_bridge_fd, g_bridge_gen);
+    g_pending = 0;
+    pthread_join(th, NULL);
+    CHECK(w.code == 200);
+
+    /* nothing unread after the 2 s: the tick ends it (504) */
+    reply_t r = {0};
+    ha_send_ctx_t cb;
+    ha_ctx_init(&cb, HA_ORIGIN_API);
+    cb.wait = HA_WAIT_CALLBACK;
+    cb.done = f_done;
+    cb.done_arg = &r;
+    CHECK(send_with(&c, HW_BTN_ACTION_TAP, &cb) == 0);
+    advance(1999);
+    ha_command_tick();
+    CHECK(r.calls == 0);
+    advance(1);
+    ha_command_tick();
+    CHECK(r.calls == 1 && r.code == 504);
+
+    /* bytes unread for ever (a bridge that floods): at the latest the cap ends it */
+    memset(&r, 0, sizeof(r));
+    CHECK(send_with(&c, HW_BTN_ACTION_TAP, &cb) == 0);
+    g_pending = 1;
+    advance(HA_CMD_TIMEOUT_MS + HA_CMD_LATE_CAP_MS - 1);
+    ha_command_tick();
+    CHECK(r.calls == 0);
+    advance(1);
+    ha_command_tick();
+    CHECK(r.calls == 1 && r.code == 504);
+
+    /* a REST waiter whose main loop never comes back ends at the cap by itself */
+    CHECK(send_with(&c, HW_BTN_ACTION_TAP, &ctx) == 0 && ctx.waiting == 1);
+    w.waiter = ctx.waiter;
+    w.code = 0;
+    pthread_create(&th, NULL, wait_thread, &w);
+    usleep(20000);
+    advance(HA_CMD_TIMEOUT_MS + 10);
+    usleep(30000);
+    CHECK(w.code == 0);
+    advance(HA_CMD_LATE_CAP_MS);
+    pthread_join(th, NULL);
+    CHECK(w.code == 504);
+    g_pending = 0;
+}
+
+/* ---- requestIds: random bytes, never one that waits already (1.7) */
+static uint8_t g_rand_next;
+static void f_random_seq(uint8_t *b, size_t n) {
+    for (size_t i = 0; i < n; i++) b[i] = (uint8_t)(g_rand_next + i);
+    g_rand_next = (uint8_t)(g_rand_next + 0x10);
+}
+static void test_random_ids(void) {
+    setup();
+    ha_command_hooks_t h;
+    memset(&h, 0, sizeof(h));
+    h.bridge = f_bridge;
+    h.send = f_send;
+    h.now_ms = f_now;
+    h.wall = f_wall;
+    h.random = f_random_seq;
+    ha_command_set_hooks(&h);
+    g_rand_next = 0x20;
+    ha_cmd_t c = mk("button", "action");
+    CHECK(ha_command_send(&c, HW_BTN_ACTION_TAP) == 0);
+    cJSON *f = last_frame();
+    const char *id = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(f, "requestId"));
+    CHECK(id && strcmp(id, "2021222324252627") == 0);
+    cJSON_Delete(f);
+    /* the source gives the same bytes again (0x20 after 16 steps of 0x10): a new id, not the one
+     * still waiting */
+    char first[17];
+    snprintf(first, sizeof(first), "%s", "2021222324252627");
+    g_rand_next = 0x20;
+    CHECK(ha_command_send(&c, HW_BTN_ACTION_TAP) == 0);
+    f = last_frame();
+    id = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(f, "requestId"));
+    CHECK(id && strlen(id) == 16 && strcmp(id, first) != 0);
+    cJSON_Delete(f);
+}
+
+/* ---- a full table drops the oldest command, wherever it sits (1.8) */
+static void test_table_full_oldest(void) {
+    setup();
+    ha_cmd_t c = mk("button", "action");
+    static reply_t rep[HA_CMD_TABLE_MAX + 2];
+    memset(rep, 0, sizeof(rep));
+    ha_send_ctx_t ctx;
+    ha_ctx_init(&ctx, HA_ORIGIN_API);
+    ctx.wait = HA_WAIT_CALLBACK;
+    ctx.done = f_done;
+    /* A takes the first place, B the second; A is answered after B went, and C takes A's place:
+     * the first place now holds the newest command and B is the oldest */
+    char frame_a[sizeof(g_last)];
+    ctx.done_arg = &rep[0];
+    CHECK(send_with(&c, HW_BTN_ACTION_TAP, &ctx) == 0);
+    snprintf(frame_a, sizeof(frame_a), "%s", g_last);
+    advance(10);
+    ctx.done_arg = &rep[1];
+    CHECK(send_with(&c, HW_BTN_ACTION_TAP, &ctx) == 0);
+    snprintf(g_last, sizeof(g_last), "%s", frame_a);
+    answer_last(1, NULL, g_bridge_fd, g_bridge_gen);
+    CHECK(rep[0].calls == 1 && rep[0].code == 200);
+    for (int i = 2; i <= HA_CMD_TABLE_MAX; i++) {
+        advance(10);
+        ctx.done_arg = &rep[i];
+        CHECK(send_with(&c, HW_BTN_ACTION_TAP, &ctx) == 0);
+    }
+    CHECK(ha_command_waiting() == HA_CMD_TABLE_MAX);
+    advance(10);
+    ctx.done_arg = &rep[HA_CMD_TABLE_MAX + 1];
+    CHECK(send_with(&c, HW_BTN_ACTION_TAP, &ctx) == 0);
+    ha_command_tick();
+    CHECK(rep[1].calls == 1 && rep[1].code == 504);
+    int others = 0;
+    for (int i = 2; i <= HA_CMD_TABLE_MAX + 1; i++) others += rep[i].calls;
+    CHECK(others == 0);
+}
+
 static void test_classes(void) {
     char c[16];
     ha_command_class("step", "Movie", c, sizeof(c));
@@ -621,6 +831,10 @@ int main(void) {
     test_left_during_send();
     test_error_text();
     test_classes();
+    test_busy_main_loop();
+    test_random_ids();
+    test_table_full_oldest();
+    test_frame_no_memory();
     printf(g_fail ? "test_ha_command: FAILED\n" : "test_ha_command: all checks passed\n");
     return g_fail;
 }

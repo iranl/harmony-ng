@@ -7,6 +7,7 @@
 #include "hw_action.h"
 
 #include <fcntl.h>
+#include <sys/ioctl.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -42,6 +43,14 @@ static void hac_random(uint8_t *buf, size_t n) {
     close(fd);
 }
 
+/* unread bytes on the bridge's socket: the main loop reads one frame per pass, so after a busy
+ * stretch results can wait there; the 2 s are not over while they do (ha_command.h) */
+static int hac_pending(int fd) {
+    int n = 0;
+    if (ioctl(fd, FIONREAD, &n) != 0) return 0;
+    return n;
+}
+
 /* The Hub's dry run simulates every device command (hardware, plugins, HTTP devices): a Home
  * Assistant command too. The test build sends it, so its tests see the frames a bridge gets. */
 static int hac_simulate(void) {
@@ -61,6 +70,7 @@ void ha_command_daemon_init(void) {
     h.wall = hac_wall;
     h.random = hac_random;
     h.simulate = hac_simulate;
+    h.pending = hac_pending;
     /* h.result: the device_command event (roadmap 3.7) hooks in here */
     ha_command_set_hooks(&h);
 #ifdef TEST_HARNESS

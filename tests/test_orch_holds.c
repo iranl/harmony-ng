@@ -51,6 +51,11 @@ int hw_device_command_ha_class_ref(const char *target, int match_mode, const cha
     return 0;
 }
 int ha_command_bridge_connected(void) { return 0; }
+int hw_device_command_never_ir(const char *target, int match_mode, const char *command_id, const char *command,
+                               const char *transport, const char *plugin_id) {
+    (void)target; (void)match_mode; (void)command_id; (void)command; (void)transport; (void)plugin_id;
+    return 0;
+}
 int hw_send_result_http(int rc, const char **text) { if (text) *text = NULL; return rc == 0 ? 200 : 0; }
 /* records what the holds send: "<device>/<command> <action>" */
 static char s_sent[64][96];

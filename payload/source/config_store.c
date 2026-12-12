@@ -599,6 +599,8 @@ int load_ir_inventory(struct ir_inventory *inv) {
                             const cJSON *ccls = cJSON_GetObjectItemCaseSensitive(c, "class");
                             ha_command_class(cJSON_IsString(ccls) ? ccls->valuestring : NULL, cmd->name, cmd->cls,
                                              sizeof(cmd->cls));
+                            cmd->unexported = cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(
+                                cJSON_GetObjectItemCaseSensitive(c, "ha"), "exported"));
                             dev->command_count++;
                         }
                     }

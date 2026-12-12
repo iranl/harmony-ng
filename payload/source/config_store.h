@@ -43,6 +43,7 @@ struct ir_command {
     int learned;
     int has_raw;
     char cls[16];   /* its class (ha_command_class): a HomeAssistant device's power commands go by it */
+    int unexported; /* a Home Assistant command with ha.exported false: never the one to power by */
 };
 
 struct ir_device {

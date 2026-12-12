@@ -673,10 +673,17 @@ static int execute_step(const orch_step_t *step) {
                                             step->plugin[0] ? step->plugin : NULL,
                                             HW_BTN_ACTION_TAP, HW_VALUE_NONE);
             /* a command name that is itself a code goes out as infrared; never a refused Home
-             * Assistant command (12.4: those never go out as infrared) */
+             * Assistant command, nor any command of a HomeAssistant device (an unknown one too)
+             * or a Combined device's "ha" command whose target is gone (12.4: those never go
+             * out as infrared) */
             if (rc != 0 && hw_send_result_http(rc, NULL) == 0 &&
                 (strncmp(step->command_name, "0000 ", 5) == 0 ||
-                 step->command_name[0] == 'F' || step->command_name[0] == 'f')) {
+                 step->command_name[0] == 'F' || step->command_name[0] == 'f') &&
+                !hw_device_command_never_ir(step->device_id, 0,
+                                            step->command_id[0] ? step->command_id : NULL,
+                                            step->command_name[0] ? step->command_name : NULL,
+                                            step->transport[0] ? step->transport : NULL,
+                                            step->plugin[0] ? step->plugin : NULL)) {
                 rc = hw_ir_send_harmony_keycode(step->command_name, IR_PORT_ALL, 3);
             }
         }

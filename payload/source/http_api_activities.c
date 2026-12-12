@@ -185,6 +185,8 @@ int activity_help_answer(const cJSON *req, cJSON **out) {
     if (cJSON_IsFalse(jon) || (cJSON_IsNumber(jon) && jon->valuedouble == 0)) on = 0;
 
     char cmd[64] = {0};
+    orch_toggle_t taken;
+    memset(&taken, 0, sizeof(taken));
     char current[32];
     snprintf(current, sizeof(current), "%s", orch_get_current_activity());
     pthread_mutex_lock(&s_help_lock);
@@ -202,6 +204,7 @@ int activity_help_answer(const cJSON *req, cJSON **out) {
         if (strcmp(s_help_toggles[i].device_id, dev_id) != 0) continue;
         /* One answer per device, so a repeated "No" cannot toggle it back off */
         snprintf(cmd, sizeof(cmd), "%s", s_help_toggles[i].command);
+        taken = s_help_toggles[i];
         s_help_toggles[i] = s_help_toggles[--s_help_toggle_count];
         break;
     }
@@ -211,12 +214,26 @@ int activity_help_answer(const cJSON *req, cJSON **out) {
         return 404;
     }
     if (!on) {
-        /* a Home Assistant power toggle goes out with origin repair (12.4) */
+        /* A Home Assistant power toggle goes out with origin repair (12.4), but on the route the
+         * answer came in by: one device command the caller chose, so 12.1's refusals apply (over
+         * MQTT without a broker login it is refused). A refused toggle stays waiting for an
+         * answer by another way. */
         ha_send_ctx_t hctx;
-        ha_ctx_init(&hctx, HA_ORIGIN_REPAIR);
+        ha_ctx_init_inner(&hctx, HA_ORIGIN_REPAIR);
         ha_send_ctx_t *hprev = ha_ctx_push(&hctx);
-        hw_device_command_send(dev_id, cmd);
+        int rc = hw_device_command_send(dev_id, cmd);
         ha_ctx_pop(hprev);
+        const char *text = NULL;
+        int code = hw_send_result_http(rc, &text);
+        if (code != 0 && code != 200) {
+            pthread_mutex_lock(&s_help_lock);
+            if (strcmp(s_help_activity, current) == 0 &&
+                s_help_toggle_count < sizeof(s_help_toggles) / sizeof(s_help_toggles[0]))
+                s_help_toggles[s_help_toggle_count++] = taken;
+            pthread_mutex_unlock(&s_help_lock);
+            *out = help_error(text ? text : "not sent");
+            return code;
+        }
     }
     cJSON *resp = cJSON_CreateObject();
     cJSON_AddBoolToObject(resp, "success", 1);

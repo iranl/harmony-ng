@@ -66,8 +66,10 @@ typedef struct done_rec {
 } done_rec_t;
 static done_rec_t *g_done_head, *g_done_tail;
 
-/* the requestId: a counter through a bijective mix with a random key, so every id of this run is
- * different (unique on every connection) and none can be guessed from the last one */
+/* the requestId: 8 random bytes per id, checked against the table so no two waiting ids are
+ * the same (12.4: unique on the connection). Without random bytes (no hook, or a source that
+ * repeats) a counter through a bijective mix keeps them different; those can be predicted, which
+ * does not matter: only the bridge sees the ids, and only its results count */
 static uint64_t g_id_key;
 static int g_id_key_set;
 static uint64_t g_id_counter;
@@ -159,8 +161,31 @@ static uint64_t mix64(uint64_t z) {
     return z ^ (z >> 31);
 }
 
-/* call with g_lock held */
+/* call with g_lock held: 1 when id is the id of a waiting entry */
+static int id_in_table(const char *id) {
+    for (int i = 0; i < HA_CMD_TABLE_MAX; i++)
+        if (g_tab[i].used && strcmp(g_tab[i].id, id) == 0) return 1;
+    return 0;
+}
+
+/* call with g_lock held; out is the new entry's id, empty until this returns (so the entry
+ * itself never counts as a duplicate) */
 static void new_request_id(char *out) {
+    char id[HA_CMD_ID_LEN + 1];
+    out[0] = '\0';
+    if (g_h.random) {
+        for (int tries = 0; tries < 4; tries++) {
+            uint8_t b[8] = {0};
+            g_h.random(b, sizeof(b));
+            uint64_t v = 0;
+            for (int i = 0; i < 8; i++) v = (v << 8) | b[i];
+            snprintf(id, sizeof(id), "%016llx", (unsigned long long)v);
+            if (v != 0 && !id_in_table(id)) {
+                memcpy(out, id, sizeof(id));
+                return;
+            }
+        }
+    }
     if (!g_id_key_set) {
         uint8_t b[8] = {0};
         if (g_h.random) g_h.random(b, sizeof(b));
@@ -173,8 +198,29 @@ static void new_request_id(char *out) {
         g_id_key_set = 1;
     }
     /* mix64 is a bijection of 64-bit values: distinct counters give distinct ids */
-    uint64_t v = mix64(++g_id_counter ^ g_id_key);
-    snprintf(out, HA_CMD_ID_LEN + 1, "%016llx", (unsigned long long)v);
+    do {
+        uint64_t v = mix64(++g_id_counter ^ g_id_key);
+        snprintf(id, sizeof(id), "%016llx", (unsigned long long)v);
+    } while (id_in_table(id));
+    memcpy(out, id, sizeof(id));
+}
+
+/* call with g_lock held: the 2 s of an entry (or a REST waiter) with this deadline are over.
+ * Without the pending hook, at the clock. With it (the daemon), only once the bridge's socket
+ * holds nothing unread: an answer that came while the main loop was busy is read first. At the
+ * latest HA_CMD_LATE_CAP_MS after the deadline. */
+static int expired_locked(uint64_t deadline, uint64_t now, int backlog) {
+    if (now < deadline) return 0;
+    if (!g_h.pending) return 1;
+    return !backlog || now >= deadline + HA_CMD_LATE_CAP_MS;
+}
+
+/* 1 while the bridge's socket holds bytes the main loop has not read (results may be there) */
+static int bridge_backlog(void) {
+    int fd;
+    unsigned int gen;
+    if (!g_h.pending || !bridge_now(&fd, &gen)) return 0;
+    return g_h.pending(fd) > 0;
 }
 
 /* call with g_lock held: the command is over with code; the waiter, the held key and the
@@ -267,20 +313,21 @@ static int seq_waiting(uint32_t seq) {
 static char *frame_text(const entry_t *e, int slot, long ts) {
     cJSON *o = cJSON_CreateObject();
     if (!o) return NULL;
-    cJSON_AddStringToObject(o, "type", "ha_command");
-    cJSON_AddStringToObject(o, "requestId", e->id);
-    cJSON_AddNumberToObject(o, "ts", (double)ts);
-    cJSON_AddStringToObject(o, "device", e->cmd.device);
-    cJSON_AddStringToObject(o, "deviceKey", e->cmd.device_key);
-    cJSON_AddStringToObject(o, "command", e->cmd.command);
-    cJSON_AddStringToObject(o, "commandKey", e->cmd.command_key);
-    if (e->cmd.has_value) {
-        if (strcmp(e->cmd.kind, "select") == 0) cJSON_AddStringToObject(o, "value", e->cmd.str);
-        else cJSON_AddNumberToObject(o, "value", e->cmd.num);
+    /* a field that could not be added (no memory) leaves no frame at all, never one without it */
+    int ok = cJSON_AddStringToObject(o, "type", "ha_command") &&
+             cJSON_AddStringToObject(o, "requestId", e->id) &&
+             cJSON_AddNumberToObject(o, "ts", (double)ts) &&
+             cJSON_AddStringToObject(o, "device", e->cmd.device) &&
+             cJSON_AddStringToObject(o, "deviceKey", e->cmd.device_key) &&
+             cJSON_AddStringToObject(o, "command", e->cmd.command) &&
+             cJSON_AddStringToObject(o, "commandKey", e->cmd.command_key);
+    if (ok && e->cmd.has_value) {
+        if (strcmp(e->cmd.kind, "select") == 0) ok = cJSON_AddStringToObject(o, "value", e->cmd.str) != NULL;
+        else ok = cJSON_AddNumberToObject(o, "value", e->cmd.num) != NULL;
     }
-    cJSON_AddStringToObject(o, "origin", ha_origin_name(e->origin));
-    if (e->origin == HA_ORIGIN_REMOTE && slot > 0) cJSON_AddNumberToObject(o, "slot", slot);
-    char *txt = cJSON_PrintUnformatted(o);
+    if (ok) ok = cJSON_AddStringToObject(o, "origin", ha_origin_name(e->origin)) != NULL;
+    if (ok && e->origin == HA_ORIGIN_REMOTE && slot > 0) ok = cJSON_AddNumberToObject(o, "slot", slot) != NULL;
+    char *txt = ok ? cJSON_PrintUnformatted(o) : NULL;
     cJSON_Delete(o);
     return txt;
 }
@@ -386,6 +433,7 @@ int ha_command_send(const ha_cmd_t *cmd, int action) {
     char *txt = frame_text(e, slot, ts);
     pthread_mutex_unlock(&g_lock);
 
+    int oom = !txt;
     int sent = txt && g_h.send && g_h.send(fd, gen, txt) == 0;
     free(txt);
     if (!sent) {
@@ -404,12 +452,16 @@ int ha_command_send(const ha_cmd_t *cmd, int action) {
             }
         }
         if (found && w >= 0) memset(&g_wait[w], 0, sizeof(g_wait[w]));
-        /* the close is the main loop's (ha_command_tick), as every other close of a client */
-        g_close_fd = fd;
-        g_close_gen = gen;
+        /* the close is the main loop's (ha_command_tick), as every other close of a client; no
+         * memory for the frame is not the connection's fault: it stays */
+        if (!oom) {
+            g_close_fd = fd;
+            g_close_gen = gen;
+        }
         pthread_mutex_unlock(&g_lock);
-        printf("[!] HA command '%s' of '%s' not sent: the bridge's connection did not take it\n", cmd->command,
-               cmd->device_name[0] ? cmd->device_name : cmd->device);
+        printf("[!] HA command '%s' of '%s' not sent: %s\n", cmd->command,
+               cmd->device_name[0] ? cmd->device_name : cmd->device,
+               oom ? "out of memory" : "the bridge's connection did not take it");
         fflush(stdout);
         if (!found && ctx && wait != HA_WAIT_NONE) {
             /* another thread ended the command meanwhile (the bridge left): its answer is already
@@ -438,8 +490,10 @@ int ha_command_wait(int waiter, char *err, size_t errlen) {
             pthread_mutex_unlock(&g_lock);
             return 504;
         }
-        if (!w->done && now_ms() >= w->deadline_ms) {
-            /* its 2 s are over and the tick has not seen it yet */
+        uint64_t wnow = now_ms();
+        if (!w->done && (g_h.pending ? wnow >= w->deadline_ms + HA_CMD_LATE_CAP_MS : wnow >= w->deadline_ms)) {
+            /* its 2 s are over and the tick has not seen it (no main loop, or a main loop busy
+             * past the cap: the answer could still be unread, but the caller waited enough) */
             for (int i = 0; i < HA_CMD_TABLE_MAX; i++) {
                 if (g_tab[i].used && g_tab[i].waiter == waiter) {
                     complete_locked(&g_tab[i], 504, TEXT_NO_ANSWER);
@@ -517,7 +571,10 @@ void ha_command_result(const cJSON *req, int fd, unsigned int gen) {
         if (g_tab[i].used && g_tab[i].fd == fd && g_tab[i].gen == gen && strcmp(g_tab[i].id, id) == 0) e = &g_tab[i];
     if (!e) {
         log_ignored("unknown requestId (or answered already, or after the 2 s limit)", id);
-    } else if (now_ms() >= e->deadline_ms) {
+    } else if (g_h.pending ? now_ms() >= e->deadline_ms + HA_CMD_LATE_CAP_MS : now_ms() >= e->deadline_ms) {
+        /* With a main loop, an entry still in the table was not ended by the tick: the main loop
+         * has not seen the socket empty since its 2 s ran out, so the answer may have come in
+         * time and waited to be read; only past the cap it is late */
         complete_locked(e, 504, TEXT_NO_ANSWER);
         log_ignored("after the 2 s limit", id);
     } else if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(req, "ok"))) {
@@ -562,12 +619,13 @@ void ha_command_tick(void) {
     pthread_mutex_unlock(&g_lock);
     if (cfd >= 0 && g_h.close) g_h.close(cfd, cgen);
     int connected = bridge_now(&fd, &gen);
+    int backlog = bridge_backlog();
     pthread_mutex_lock(&g_lock);
     fail_orphans_locked(connected, fd, gen);
     uint64_t now = now_ms();
     for (int i = 0; i < HA_CMD_TABLE_MAX; i++) {
         entry_t *e = &g_tab[i];
-        if (e->used && now >= e->deadline_ms) complete_locked(e, 504, TEXT_NO_ANSWER);
+        if (e->used && expired_locked(e->deadline_ms, now, backlog)) complete_locked(e, 504, TEXT_NO_ANSWER);
     }
     pthread_mutex_unlock(&g_lock);
     drain_done();

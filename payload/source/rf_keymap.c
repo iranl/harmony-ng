@@ -1569,7 +1569,7 @@ void dispatch_device_command_to_webui(const char *payload) {
     const char *dev = buf;
     const char *cmd = colon + 1;
     char body[512], e_dev[192], e_cmd[192];
-    snprintf(body, sizeof(body), "{\"deviceId\":\"%s\",\"command\":\"%s\",\"origin\":\"remote\"}",
+    snprintf(body, sizeof(body), "{\"deviceId\":\"%s\",\"command\":\"%s\"}",
              json_esc(e_dev, sizeof(e_dev), dev), json_esc(e_cmd, sizeof(e_cmd), cmd));
     RF_LOG(LOG_LEVEL_DEV, "[*] RF Dispatch Device Cmd: dev=%s cmd=%s\n", dev, cmd);
     http_post_local(WEBUI_PORT, "/api/ir-send", body);

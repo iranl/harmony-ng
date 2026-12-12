@@ -755,6 +755,9 @@ int hub_mqtt_queue_commands_ref(const char *dev, int is_id, const char cmd_list[
         }
         /* a Home Assistant command the gates refuse (12.1, 12.4), with the caller's context */
         int hrc = hw_device_command_ha_check_ref(dev, is_id ? 1 : 0, use_cid, cmd_list[i], use_tr, use_plug);
+        /* a release skips the value and the bridge check (12.4): it sends nothing */
+        if (btn_action == HW_BTN_ACTION_RELEASE && (hrc == HW_ERR_HA_VALUE_REQUIRED || hrc == HW_ERR_HA_NO_BRIDGE))
+            hrc = 0;
         if (hrc != 0) {
             const char *t = NULL;
             hw_send_result_http(hrc, &t);

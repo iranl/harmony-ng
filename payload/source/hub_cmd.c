@@ -624,8 +624,9 @@ cJSON *hub_cmd_execute_from(const cJSON *req, int role, int origin) {
             return (rc == 0) ? ack(req, action, 1, 200, NULL) : ack(req, action, 0, 500, "IR transmit failed");
         }
         /* queued commands carry no value: a ranged plugin command among them is refused now,
-         * not acked and dropped later with a log line */
-        for (int ci = 0; ci < cmd_count; ci++) {
+         * not acked and dropped later with a log line. A release sends no value (12.4): it is
+         * never refused for one, queued or not */
+        for (int ci = 0; ci < cmd_count && btn_action != HW_BTN_ACTION_RELEASE; ci++) {
             int nv = hw_device_command_needs_value_ref(dev_buf, 0, req_cmd_id, cmd_list[ci], req_tr, req_plug);
             if (nv) return ack(req, action, 0, 400, nv == 2 ? "value required" : "value required (the command has a range)");
         }
@@ -634,6 +635,9 @@ cJSON *hub_cmd_execute_from(const cJSON *req, int role, int origin) {
         ha_send_ctx_t *hprev = ha_ctx_push(&hctx);
         for (int ci = 0; ci < cmd_count; ci++) {
             int hrc = hw_device_command_ha_check_ref(dev_buf, 0, req_cmd_id, cmd_list[ci], req_tr, req_plug);
+            /* a release skips the value and the bridge check (12.4): it sends nothing */
+            if (btn_action == HW_BTN_ACTION_RELEASE && (hrc == HW_ERR_HA_VALUE_REQUIRED || hrc == HW_ERR_HA_NO_BRIDGE))
+                hrc = 0;
             const char *ha_text = NULL;
             int ha_code = hw_send_result_http(hrc, &ha_text);
             if (hrc != 0) {
@@ -884,7 +888,14 @@ cJSON *hub_cmd_execute_from(const cJSON *req, int role, int origin) {
     }
     if (strcmp(action, "activity_help") == 0 || strcmp(action, "activity_help_answer") == 0) {
         cJSON *rest = NULL;
+        /* Help's answer sends a power toggle with origin repair but on this route: over MQTT it
+         * needs the broker login like any device command (12.1) */
+        ha_send_ctx_t hctx;
+        ha_ctx_init(&hctx, origin == HUB_CMD_ORIGIN_MQTT ? HA_ORIGIN_MQTT : HA_ORIGIN_API);
+        hctx.mqtt_login = origin == HUB_CMD_ORIGIN_MQTT && hub_mqtt_broker_has_login();
+        ha_send_ctx_t *hprev = ha_ctx_push(&hctx);
         int code = strcmp(action, "activity_help") == 0 ? activity_help_start(req, &rest) : activity_help_answer(req, &rest);
+        ha_ctx_pop(hprev);
         cJSON *r = ack_with(req, action, code, rest);
         cJSON_Delete(rest);
         return r;

@@ -1219,6 +1219,13 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                 close(client_fd);
                 return 1;
             }
+            /* a value that is not an integer, sent to no Home Assistant command (an unknown device
+             * or command too): 400 as before 12.4, nothing went out */
+            if (bad_value && rc != 0 && hw_send_result_http(rc, NULL) == 0) {
+                send_json_error(client_fd, 400, "value must be an integer");
+                close(client_fd);
+                return 1;
+            }
             const char *ha_text = NULL;
             int ha_code = hw_send_result_http(rc, &ha_text);
             if (rc == 0 && hctx.waiting) {
