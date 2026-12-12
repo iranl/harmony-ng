@@ -113,7 +113,21 @@ static cJSON *bt_file(const char *addr, int connected, const char *end, long lon
     return cJSON_Parse(buf);
 }
 
+/* 1: bt() feeds the host as a link event of hub_btstack (bt_ack.c, roadmap 3.3), not the file */
+static int g_bt_via_events;
+
 static void bt(const char *addr, int connected, const char *end, long long link_ms, int alive, long long now) {
+    if (g_bt_via_events) {
+        bt_ack_link_t l;
+        memset(&l, 0, sizeof(l));
+        snprintf(l.addr, sizeof(l.addr), "%s", addr);
+        l.connected = connected;
+        l.end = !end ? BT_ACK_END_NONE : strcmp(end, "host") == 0 ? BT_ACK_END_HOST : strcmp(end, "hub") == 0 ? BT_ACK_END_HUB :
+                strcmp(end, "timeout") == 0 ? BT_ACK_END_TIMEOUT : BT_ACK_END_FAILED;
+        l.ms = link_ms;
+        ds_bt_links_locked(&l, 1, alive, now);
+        return;
+    }
     cJSON *b = bt_file(addr, connected, end, link_ms);
     ds_bt_locked(b, alive, now);
     cJSON_Delete(b);
@@ -310,8 +324,9 @@ static void test_poll_error(void) {
 }
 
 static void test_bt_link(void) {
-    printf("[-] 13.2 bt_link\n");
+    printf("[-] 13.2 bt_link (%s)\n", g_bt_via_events ? "from hub_btstack's link events" : "from its status file");
     const char *A = "00:1A:2B:3C:4D:5E";
+    load("{\"devices\": []}", 99000); /* a fresh entry (this runs twice) */
     load("{\"devices\": [{\"id\": \"2\", \"type\": \"BT\", \"bdaddr\": \"00:1a:2b:3c:4d:5e\", \"stateSource\": \"bt_link\"}]}", 100000);
     bt(A, 0, NULL, 0, 1, 100000);
     CHECK(ent("2")->power == DS_P_UNKNOWN && !ent("2")->available && ent("2")->value_ms == 0, "no attempt since the start: unknown, not available");
@@ -684,6 +699,10 @@ int main(void) {
     test_source_change_and_removed();
     test_removed_out_of_memory();
     test_bt_link();
+    /* the same rules when the links come as events (roadmap 3.3): the 10 s hold and the rest */
+    g_bt_via_events = 1;
+    test_bt_link();
+    g_bt_via_events = 0;
     test_probe();
     test_lookup_budget();
     test_poll_error();

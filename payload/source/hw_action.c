@@ -8,6 +8,7 @@
 #include "ir_i2s.h"
 #include "config_store.h"
 #include "bt_common.h"
+#include "bt_ack.h"
 #include "orchestrator.h"
 #include "hub_events.h"
 #include "ble_adv_payload.h"
@@ -1385,19 +1386,30 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
                  * With debug logging on, a key from a remote also carries its times (key trace). */
                 char msg[320];
                 int mlen;
+                /* A request id when hub_btstack answers them (bt_ack.h): it replies ACK when the
+                 * report went to the host, NACK with the reason when not. Never waited for here: a
+                 * NACK of a press or tap is logged by the reader thread; a caller that wants the
+                 * answer (bt_ack_track_begin) waits outside s_hw_cmd_lock. Without a HELLO from
+                 * hub_btstack (an older one) the line is the same as before. */
+                char label[64];
+                snprintf(label, sizeof(label), "'%.24s' (%.30s)", command, dev_name[0] ? dev_name : actual_dev_id);
+                uint32_t req = bt_ack_begin(label, action != HW_BTN_ACTION_RELEASE);
+                char req_txt[24] = "";
+                if (req) snprintf(req_txt, sizeof(req_txt), " req=%u", (unsigned)req);
                 if (g_key_trace_rx_ms && is_debug_log_enabled()) {
                     struct timespec tts;
                     clock_gettime(CLOCK_MONOTONIC, &tts);
                     unsigned long long write_ms = (unsigned long long)tts.tv_sec * 1000ULL + (unsigned long long)tts.tv_nsec / 1000000ULL;
-                    mlen = snprintf(msg, sizeof(msg), "TARGET %s\nTS %llu %llu %llu\n%s", bdaddr,
+                    mlen = snprintf(msg, sizeof(msg), "TARGET %s%s\nTS %llu %llu %llu\n%s", bdaddr, req_txt,
                                     g_key_trace_rx_ms, g_key_trace_daemon_ms, write_ms, pipe_cmd);
                 } else {
-                    mlen = snprintf(msg, sizeof(msg), "TARGET %s\n%s", bdaddr, pipe_cmd);
+                    mlen = snprintf(msg, sizeof(msg), "TARGET %s%s\n%s", bdaddr, req_txt, pipe_cmd);
                 }
                 ssize_t w = (mlen > 0 && mlen < (int)sizeof(msg)) ? write(bfd, msg, (size_t)mlen) : -1;
                 int werr = errno;
                 close(bfd);
                 ret = (w == mlen) ? 0 : -1;
+                if (ret != 0) bt_ack_cancel(req);
                 if (ret != 0) {
                     printf("[!] Bluetooth key not handed to hub_btstack (%s): %.*s\n", w < 0 ? strerror(werr) : "short write",
                            (int)strcspn(pipe_cmd, "\n"), pipe_cmd);

@@ -19,6 +19,7 @@
 #include "hub_events.h"
 #include "net_action.h"
 #include "hub_log.h"
+#include "bt_ack.h"
 #include "cJSON.h"
 
 #include <errno.h>
@@ -314,21 +315,15 @@ static void ds_reload_locked(const cJSON *root, long long now) {
     free(seen);
 }
 
-/* hub_btstack's status (13.2). alive: its process runs. Applied whole each time: a value that
- * did not change marks nothing. */
-static void ds_bt_locked(const cJSON *bt, int alive, long long now) {
-    const cJSON *hosts = cJSON_GetObjectItemCaseSensitive(bt, "hosts");
+/* Every host's link (13.2), from hub_btstack's link events (bt_ack.c) or its status file.
+ * alive: its process runs. Applied whole each time: a value that did not change marks nothing. */
+static void ds_bt_links_locked(const bt_ack_link_t *links, int n, int alive, long long now) {
     for (int i = 0; i < g_n; i++) {
         ds_entry_t *e = &g_ent[i];
         if (e->source != STATE_SRC_BT_LINK) continue;
-        const cJSON *host = NULL, *h = NULL;
-        const cJSON *seen_hosts = alive ? hosts : NULL;
-        cJSON_ArrayForEach(h, seen_hosts) {
-            const char *a = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(h, "addr"));
-            if (a && strcasecmp(a, e->bdaddr) == 0) {
-                host = h;
-                break;
-            }
+        const bt_ack_link_t *host = NULL;
+        for (int k = 0; alive && k < n && !host; k++) {
+            if (strcasecmp(links[k].addr, e->bdaddr) == 0) host = &links[k];
         }
         if (!host) {
             /* hub_btstack is not running, or does not know the host: no link, no attempt */
@@ -336,15 +331,13 @@ static void ds_bt_locked(const cJSON *bt, int alive, long long now) {
             ds_set(e, 0, DS_P_UNKNOWN, now);
             continue;
         }
-        const cJSON *jms = cJSON_GetObjectItemCaseSensitive(host, "link_ms");
-        long long link_ms = cJSON_IsNumber(jms) && jms->valuedouble > 0 ? (long long)jms->valuedouble : 0;
+        long long link_ms = host->ms > 0 ? host->ms : 0;
         if (link_ms > now) link_ms = now;
-        const char *end = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(host, "link_end"));
-        if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(host, "connected"))) {
+        if (host->connected) {
             e->bt_hold = 0;
             e->value_ms = link_ms ? link_ms : now;
             ds_set(e, 1, DS_P_ON, now);
-        } else if (end && strcmp(end, "host") == 0) {
+        } else if (host->end == BT_ACK_END_HOST) {
             /* closed by the host: off once it stayed down 10 s (a quick drop and reopen stays on) */
             e->value_ms = link_ms ? link_ms : now;
             if (link_ms && link_ms + g_bt_hold_ms <= now) {
@@ -361,20 +354,43 @@ static void ds_bt_locked(const cJSON *bt, int alive, long long now) {
                 e->bt_hold = 1;
                 e->bt_end_ms = now;
             }
-        } else if (end && strcmp(end, "timeout") == 0) {
+        } else if (host->end == BT_ACK_END_TIMEOUT) {
             /* the Hub tried and nobody answered */
             e->bt_hold = 0;
             e->value_ms = link_ms ? link_ms : now;
             ds_set(e, 1, DS_P_OFF, now);
-        } else if (end && strcmp(end, "failed") == 0) {
+        } else if (host->end == BT_ACK_END_FAILED) {
             /* refused or another failure: says nothing about power; a running hold goes on */
         } else {
             /* closed by the Hub itself (a power-off step), or nothing since hub_btstack started */
             e->bt_hold = 0;
-            if (end) e->value_ms = link_ms ? link_ms : now;
+            if (host->end != BT_ACK_END_NONE) e->value_ms = link_ms ? link_ms : now;
             ds_set(e, 0, DS_P_UNKNOWN, now);
         }
     }
+}
+
+/* hub_btstack's status file (13.2): its hosts as links */
+static void ds_bt_locked(const cJSON *bt, int alive, long long now) {
+    bt_ack_link_t links[BT_ACK_LINKS_MAX];
+    int n = 0;
+    const cJSON *h = NULL;
+    const cJSON *hosts = alive ? cJSON_GetObjectItemCaseSensitive(bt, "hosts") : NULL;
+    cJSON_ArrayForEach(h, hosts) {
+        if (n >= BT_ACK_LINKS_MAX) break;
+        const char *a = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(h, "addr"));
+        if (!a) continue;
+        bt_ack_link_t *l = &links[n++];
+        snprintf(l->addr, sizeof(l->addr), "%.17s", a);
+        l->connected = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(h, "connected"));
+        const cJSON *jms = cJSON_GetObjectItemCaseSensitive(h, "link_ms");
+        l->ms = cJSON_IsNumber(jms) && jms->valuedouble > 0 ? (long long)jms->valuedouble : 0;
+        const char *end = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(h, "link_end"));
+        l->end = !end ? BT_ACK_END_NONE : strcmp(end, "host") == 0 ? BT_ACK_END_HOST :
+                 strcmp(end, "hub") == 0 ? BT_ACK_END_HUB : strcmp(end, "timeout") == 0 ? BT_ACK_END_TIMEOUT :
+                 strcmp(end, "failed") == 0 ? BT_ACK_END_FAILED : BT_ACK_END_NONE;
+    }
+    ds_bt_links_locked(links, n, alive, now);
 }
 
 /* The 10 s hold of a host that closed its link */
@@ -578,6 +594,12 @@ void device_state_feed_bt_status(const cJSON *bt) {
     }
     pthread_mutex_lock(&g_lock);
     ds_bt_locked(bt, alive, mono_ms());
+    pthread_mutex_unlock(&g_lock);
+}
+
+void device_state_feed_bt_links(const bt_ack_link_t *links, int n, int alive) {
+    pthread_mutex_lock(&g_lock);
+    ds_bt_links_locked(links, n, alive, mono_ms());
     pthread_mutex_unlock(&g_lock);
 }
 
