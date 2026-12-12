@@ -5,6 +5,7 @@
  * when the activity has no start sequence, and a Delay before the first command is a step of its
  * own. The Warmup steps fill only the room the other steps leave of the remote's 64: an older
  * remote gets every other step, a newer one the Warmup steps of the first activities that fit.
+ * Home Assistant devices are not sent to the remotes (12.3), a plain device of that type is.
  * Same harness as test_rf_push_targets.c: the real hub_rf sources, /dev/rfspi a socket pair,
  * a radio thread that ACKs every frame. */
 #undef main
@@ -203,6 +204,25 @@ int main(void) {
           "Warmup steps take no room from an older remote: every activity keeps its steps");
     CHECK(all_new && warm_acts == 5 && s_step_count[1] == 61 && chunks_contiguous(1) && numbered,
           "a newer remote gets every other step, and the Warmup steps (all of an activity) while they fit");
+
+    /* Home Assistant devices (type HomeAssistant with ha.key) are not in a remote's device list
+     * (rf_config_push.c, docs/API.md 12.3), so they get no Warmup step and take no index; the
+     * same type without ha.key (a downgrade dropped it) is a plain device and listed */
+    write_file("/data/harmony/config/devices.json",
+               "{\"devices\": ["
+               "{\"id\": \"1\", \"name\": \"TV\", \"powerOnDelay\": 4000, \"commands\": []},"
+               "{\"id\": \"21\", \"name\": \"Lamp\", \"type\": \"HomeAssistant\", \"source\": \"ha\","
+               " \"ha\": {\"key\": \"lamp\"}, \"powerOnDelay\": 9000, \"commands\": []},"
+               "{\"id\": \"22\", \"name\": \"Old lamp\", \"type\": \"HomeAssistant\", \"powerOnDelay\": 3000, \"commands\": []}"
+               "]}");
+    write_file("/data/harmony/config/activities.json",
+               "{\"activities\": [{\"id\": \"30\", \"name\": \"Evening\", \"deviceIds\": [\"1\", \"21\", \"22\"],"
+               " \"startSequence\": [{\"command\": \"A\"}]}]}");
+    run_push();
+    n = start_steps(1, "30", st, 20);
+    CHECK(n == 3 && strcmp(st[0]->name, "Warmup") == 0 && st[0]->delay == 4000 && st[0]->warm_dev == 1 &&
+          strcmp(st[1]->name, "Warmup") == 0 && st[1]->delay == 3000 && st[1]->warm_dev == 2,
+          "a Home Assistant device is not on the remote (no Warmup, no index); one without ha.key is");
 
     if (s_fail) {
         printf("[-] test_rf_push_steps: FAILED\n");

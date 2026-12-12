@@ -179,12 +179,14 @@ static void test_generation_hooks(void) {
     expect_moved("a login that replaces a session", g);
     http_auth_drop_all_sessions();
 
-    /* sessions of 1 s (test build) that ran out */
+    /* sessions of 1 s (test build) that ran out. 3 s, not 2: time() reads the coarse clock,
+     * which may still show the old second a few ms after sleep() returns, and a session made at
+     * the start of a second then still has expires_at == now (not ran out) after 2 s */
     setenv("HARMONY_TEST_SESSION_TTL_S", "1", 1);
     char cred[HTTP_AUTH_CRED_MAX];
     create_auth_session("admin", ROLE_ADMIN, "127.0.0.2", tok, sizeof(tok));
     snprintf(cred, sizeof(cred), "S%s", tok);
-    sleep(2);
+    sleep(3);
     g = http_auth_generation();
     const char *creds[1] = {cred};
     int role = -1;
@@ -194,7 +196,7 @@ static void test_generation_hooks(void) {
 
     create_auth_session("admin", ROLE_ADMIN, "127.0.0.2", tok, sizeof(tok));
     snprintf(cred, sizeof(cred), "S%s", tok);
-    sleep(2);
+    sleep(3);
     g = http_auth_generation();
     http_auth_session_use(cred);
     expect_moved("a frame on the socket of a session that ran out", g);

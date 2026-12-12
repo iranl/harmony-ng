@@ -192,6 +192,16 @@ int hw_device_command_send_api_ref(const char *target, int match_mode,
 #define HW_ERR_TRANSPORT_OFF (-1010)
 /* multiple commands on a combined device match the given name without commandId/transport */
 #define HW_ERR_AMBIGUOUS_CMD (-1011)
+/* a Home Assistant device named by its name, not its id (docs/API.md 12.2): refused from the
+ * first use, so a caller never works until a rename and then breaks */
+#define HW_ERR_HA_BY_NAME (-1012)
+/* a Home Assistant device or command with exported false (an import took it, or it left the
+ * export): not sent until a catalog lists it (12.3) */
+#define HW_ERR_HA_NOT_EXPORTED (-1013)
+/* a Home Assistant command: the bridge's commands (12.4) are not sent by this firmware yet */
+#define HW_ERR_HA_NOT_SENT (-1014)
+#define HW_ERR_HA_NOT_EXPORTED_TEXT "not exported by Home Assistant"
+#define HW_ERR_HA_NOT_SENT_TEXT "Home Assistant commands are not sent yet (the bridge's command channel, 12.4, is not in this firmware)"
 /* 1 when value fits the command's "range" (or the command has none) */
 int hw_command_value_in_range(const cJSON *cmd, int value);
 /* 1 when the device's command (exact name, any case) is a plugin command with a range, so a

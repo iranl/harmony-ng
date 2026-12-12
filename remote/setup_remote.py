@@ -488,27 +488,37 @@ def step1_enable_usb_debug(pubkey_str: str, skip_fw_check: bool = False) -> bool
             skin_name = SKIN_NAMES.get(target_skin, f"Harmony Remote (Skin {target_skin})")
             print(f"[*] Detected Remote Hardware: {skin_name}")
             print(f"[*] Current Firmware Version: {current_fw}")
-            print("[*] Checking official Logitech SUS update servers...")
             from tools.harmony_firmware import (
                 DEFAULT_ELITE_SKIN,
+                confirm_continue_without_check,
+                is_unreachable_error,
+                known_latest_firmware,
                 query_latest_firmware,
                 download_file,
                 parse_hfw2_bundle,
                 flash_firmware,
                 report_query_error,
             )
-            query_errors: list = []
-            res = query_latest_firmware(target_skin, silent_on_empty=True, record_error=query_errors)
+            res = None
             fallback_skin = None
-            if (not res or not res.get("Id")) and target_skin != DEFAULT_ELITE_SKIN:
-                # Some skins (e.g. 100, Harmony Ultimate 2013) have no entry of their own;
-                # the remote bundle published for skin 111 lists them as intended devices
-                print(f"[*] No firmware listed for skin {target_skin}, checking skin {DEFAULT_ELITE_SKIN} "
-                      f"(same remote firmware bundle)")
-                res = query_latest_firmware(DEFAULT_ELITE_SKIN)
-                fallback_skin = DEFAULT_ELITE_SKIN
+            query_errors: list = []
+            known = known_latest_firmware(target_skin, current_fw)
+            if known:
+                # The newest firmware Logitech published: no need to wait for its update service
+                print(f"[+] Remote is running the latest official firmware ({known}).")
+            else:
+                print("[*] Checking official Logitech SUS update servers...")
+                res = query_latest_firmware(target_skin, silent_on_empty=True, record_error=query_errors)
+                if ((not res or not res.get("Id")) and target_skin != DEFAULT_ELITE_SKIN
+                        and not (query_errors and is_unreachable_error(query_errors[-1]))):
+                    # Some skins (e.g. 100, Harmony Ultimate 2013) have no entry of their own;
+                    # the remote bundle published for skin 111 lists them as intended devices
+                    print(f"[*] No firmware listed for skin {target_skin}, checking skin {DEFAULT_ELITE_SKIN} "
+                          f"(same remote firmware bundle)")
+                    res = query_latest_firmware(DEFAULT_ELITE_SKIN, record_error=query_errors)
+                    fallback_skin = DEFAULT_ELITE_SKIN
+            unreachable = bool(query_errors) and is_unreachable_error(query_errors[-1])
             if res and res.get("Id"):
-
                 latest_fw = res["Id"]
                 if current_fw != latest_fw:
                     print(f"\n[!] Remote firmware is {current_fw}, but latest official firmware is {latest_fw}.")
@@ -540,6 +550,13 @@ def step1_enable_usb_debug(pubkey_str: str, skip_fw_check: bool = False) -> bool
                                     sys.exit(1)
                 else:
                     print(f"[+] Remote is running the latest official firmware ({latest_fw}).")
+            elif unreachable:
+                # Only the fallback query of this step prints its error
+                if not confirm_continue_without_check(query_errors[-1], "remote", current=current_fw,
+                                                      skin_id=target_skin,
+                                                      error_shown=fallback_skin is not None):
+                    print("[-] Stopped before any change to the remote.")
+                    sys.exit(1)
             elif query_errors and fallback_skin is None:
                 # The query above is silent (the fallback query prints its own error)
                 report_query_error(query_errors[-1])
@@ -1048,7 +1065,7 @@ def main():
     args = parser.parse_args()
 
     # Pre-execution USB & Network State Detection
-    pre_state = detect_remote_usb_state(check_firmware=True)
+    pre_state = detect_remote_usb_state(check_firmware=True, query_service=not args.skip_fw_check)
     print_usb_state_banner(pre_state, label="CURRENT USB DEVICE & NETWORK STATE")
 
     if args.check_usb:
