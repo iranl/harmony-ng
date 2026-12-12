@@ -19,8 +19,17 @@ mkdir -p "$TMP_DIR" "$REPO_ROOT/payload/bin" "$REPO_ROOT/remote/bin"
 # from one release build to the next, so every release shipped a "new" busybox. It is fixed here
 # (SOURCE_DATE_EPOCH would not do: BusyBox's kconfig then prints the zone as GMT, not UTC). This
 # date is for the applet pruning of the Linux 6.18 builds (BB_PRUNE_K6, the remote's pruning).
-# Change it only together with BB_VER or the configuration.
-BB_BUILD_STAMP="2026-12-11 08:00:00 UTC"
+# Change it only together with BB_VER or the configuration of those builds; the busybox_stock ones
+# (TOOLCHAIN_VER=2017.05) have their own: deploy_remote.py rewrites /data/busybox on a stock remote
+# when the MD5 differs.
+BB_BUILD_STAMP="2026-12-12 08:00:00 UTC"
+[ "${TOOLCHAIN_VER:-}" != "2017.05" ] || BB_BUILD_STAMP="2026-11-30 08:00:00 UTC"
+
+# One source folder for each toolchain version: build_rootfs6.sh and build_rootfs6_remote.sh take
+# the applet links from the folder of the 2026.08-1 build, and a busybox_stock build (more applets)
+# after it must not replace them.
+BB_DIR_SUFFIX=""
+[ "${TOOLCHAIN_VER:-2026.08-1}" = "2026.08-1" ] || BB_DIR_SUFFIX="-$TOOLCHAIN_VER"
 
 # pin_build_stamp: in an unpacked source tree (current directory), stop the build if it fails
 pin_build_stamp() {
@@ -81,11 +90,11 @@ BB_PRUNE_K6=(
     CONFIG_UUDECODE CONFIG_UUENCODE CONFIG_WHOIS CONFIG_SHA3SUM CONFIG_RUNLEVEL CONFIG_EJECT
     CONFIG_CRC32 CONFIG_LSPCI CONFIG_DNSDOMAINNAME CONFIG_FEATURE_VERBOSE_USAGE
 )
-# Of these the remote uses (build/kernel6_remote/init, initramfs_init, remote/rcS.local,
-# remote/factory_reset.sh, tools/install_remote_kernel6.py): its BusyBox keeps them
+# The remote's BusyBox keeps these: cttyhack and pivot_root (build/kernel6_remote/init), ubiupdatevol
+# (init, remote/factory_reset.sh, tools/install_remote_kernel6.py), and the other UBI and NAND
+# tools, which no script calls, to look at and repair the remote's UBI flash by hand
 BB_KEEP_REMOTE=(
-    CONFIG_CTTYHACK CONFIG_PASSWD CONFIG_PIVOT_ROOT CONFIG_BUNZIP2 CONFIG_BZCAT CONFIG_XZ
-    CONFIG_UNLZMA CONFIG_LZMA CONFIG_DIFF CONFIG_PATCH CONFIG_SCRIPT
+    CONFIG_CTTYHACK CONFIG_PIVOT_ROOT
     CONFIG_UBIATTACH CONFIG_UBIDETACH CONFIG_UBIMKVOL CONFIG_UBIRMVOL CONFIG_UBIRSVOL
     CONFIG_UBIRENAME CONFIG_UBIUPDATEVOL CONFIG_NANDDUMP CONFIG_NANDWRITE
 )
@@ -158,7 +167,7 @@ use_toolchain() {  # <bootlin arch prefix, e.g. mips32 or armv5-eabi> <compiler 
 
 build_mips() {
     echo "=== Building BusyBox ${BB_VER} for Hub (MIPS big-endian) ==="
-    MIPS_BUILD="$TMP_DIR/busybox-${BB_VER}-mips"
+    MIPS_BUILD="$TMP_DIR/busybox-${BB_VER}-mips$BB_DIR_SUFFIX"
     rm -rf "$MIPS_BUILD"
     mkdir -p "$MIPS_BUILD"
     tar -xjf "$BB_SRC" -C "$MIPS_BUILD" --strip-components=1
@@ -219,7 +228,7 @@ build_mips() {
 
 build_arm() {
     echo "=== Building BusyBox ${BB_VER} for the remote (ARM little-endian) ==="
-    ARM_BUILD="$TMP_DIR/busybox-${BB_VER}-arm"
+    ARM_BUILD="$TMP_DIR/busybox-${BB_VER}-arm$BB_DIR_SUFFIX"
     rm -rf "$ARM_BUILD"
     mkdir -p "$ARM_BUILD"
     tar -xjf "$BB_SRC" -C "$ARM_BUILD" --strip-components=1
