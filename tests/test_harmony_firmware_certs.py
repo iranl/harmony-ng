@@ -550,6 +550,13 @@ class FirmwareCertificates(unittest.TestCase):
         self.assertEqual((state.fw_latest, state.fw_up_to_date), ("4.15.330", False))
         self.assertIn("could not be reached", state.error_details or "")
         self.assertIn("newest official firmware 4.15.330", state.error_details or "")
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            usb_state.print_usb_state_banner(state)
+        details = [line for line in out.getvalue().splitlines() if line.startswith(" Details:")]
+        self.assertEqual(len(details), 1, out.getvalue())
+        self.assertIn("could not be reached", details[0])
+        self.assertIn("newest official firmware 4.15.330", details[0])
 
     def test_setup_remote_skips_the_query_for_the_latest_firmware(self):
         mod = self.load_setup_remote()
@@ -622,6 +629,7 @@ class FirmwareCertificates(unittest.TestCase):
                 self.assertIn(f"Firmware Version: {version}", out.getvalue())
                 self.assertNotIn("NOT RETRIEVED", out.getvalue())
                 self.assertIn(f"Firmware Status:  {status}", out.getvalue())
+                self.assertNotIn("Details:", out.getvalue())
 
     def test_usb_state_unlisted_skin_has_no_status_without_the_query(self):
         from tools import usb_state

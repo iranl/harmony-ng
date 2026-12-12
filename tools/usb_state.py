@@ -539,6 +539,9 @@ def print_usb_state_banner(state: UsbState, label: str = "USB DEVICE & NETWORK S
                 print(f" Firmware Status:  {status_str}")
         else:
             print(" Firmware Version: [-] NOT RETRIEVED (Device did not return sysinfo)")
+        if state.error_details:
+            # e.g. Logitech's update service could not be reached
+            print(f" Details:          {state.error_details}")
 
     elif state.mode == UsbMode.USB_ETHERNET:
         print(" Connection Mode:  [+] USB Ethernet (RNDIS Gadget)")
