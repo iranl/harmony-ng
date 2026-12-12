@@ -409,8 +409,20 @@ int http_api_commands_handle(int client_fd, const char *method, const char *clea
                                     } else {
                                         snprintf(saved_cmd_id, sizeof(saved_cmd_id), "%s", existing_id);
                                     }
+                                    /* the command as it was, for the device's inputs (3.2): an
+                                     * entry follows the command it names to its new name */
+                                    cJSON *renamed_from = cJSON_CreateArray();
+                                    cJSON *rf_item = renamed_from ? cJSON_CreateObject() : NULL;
+                                    if (rf_item) {
+                                        const char *on = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(cmd_match, "name"));
+                                        cJSON_AddStringToObject(rf_item, "id", saved_cmd_id);
+                                        cJSON_AddStringToObject(rf_item, "name", on ? on : "");
+                                        cJSON_AddItemToArray(renamed_from, rf_item);
+                                    }
                                     cJSON_DeleteItemFromObjectCaseSensitive(cmd_match, "name");
                                     cJSON_AddStringToObject(cmd_match, "name", name);
+                                    device_inputs_follow_renames(dev_item, renamed_from);
+                                    cJSON_Delete(renamed_from);
 
                                     if (raw_data[0]) {
                                         cJSON_DeleteItemFromObjectCaseSensitive(cmd_match, "keyCode");

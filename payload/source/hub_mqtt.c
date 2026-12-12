@@ -15,6 +15,7 @@
  */
 #define _GNU_SOURCE
 #include "hub_mqtt.h"
+#include "config_sanitize.h"
 #include "hub_events.h"
 #include "hub_cmd.h"
 #include "hub_ws.h"
@@ -326,6 +327,9 @@ static void publish_inventory(int force) {
             const char *nm = cJSON_IsString(c) ? c->valuestring : obj_str(c, "name");
             if (nm && nm[0]) cJSON_AddItemToArray(cmds, cJSON_CreateString(nm));
         }
+        /* the device's inputs (docs/API.md 3.1): stored, or a HomeAssistant device's input select */
+        cJSON *inputs = device_inputs_view(d);
+        if (inputs) cJSON_AddItemToObject(chunk, "inputs", inputs);
         char *txt = cJSON_PrintUnformatted(chunk);
         char h[17] = "";
         if (txt) short_hash(txt, strlen(txt), h, 16);

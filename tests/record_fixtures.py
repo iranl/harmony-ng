@@ -44,12 +44,16 @@ OUT_DIR = os.path.join(TESTS_DIR, "fixtures", "ha")
 
 
 def ds_devices():
-    """The sample devices with a device state source on the first (docs/API.md section 13): its
-    entry is in device_state.json, the snapshot and the retained MQTT list. "ha" stays unknown
-    until a report comes (the report fixtures are recorded last), so these do not depend on timing."""
+    """The sample devices with a device state source and an input list on the first (docs/API.md
+    section 13 and 3.2): its state entry is in device_state.json, the snapshot and the retained
+    MQTT list. "ha" stays unknown until a report comes (the report fixtures are recorded last), so
+    these do not depend on timing."""
     with open(os.path.join(SAMPLE_CONFIG, "devices.json")) as f:
         d = json.load(f)
     d["devices"][0]["stateSource"] = "ha"
+    # its inputs (docs/API.md 3.2, capability device_inputs): in inventory.json and the MQTT
+    # inventory/<id> the integration reads
+    d["devices"][0]["inputs"] = [{"name": "HDMI 1", "command": "InputHdmi1"}]
     return d
 PORT = 8991
 UNIT_ID = "20140101120000-000001"

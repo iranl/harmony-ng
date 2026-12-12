@@ -1,0 +1,268 @@
+#!/usr/bin/env python3
+"""
+Device inputs (docs/API.md 3.1, 3.2, design section 5; capability device_inputs) in
+hub_daemon_test: the routes around the rules that tests/test_device_inputs.c checks.
+
+  - the capability in GET /api/status and the snapshot's hub.capabilities
+  - POST /api/device-save: a list is stored in its checked form (the command's saved name); each
+    rule refuses the save with 400 naming the entry, and nothing is changed; null, "" and []
+    remove the list; left out, it is kept; the legacy UI's form post (the list as JSON text);
+    a list and new commands in one save are checked together
+  - a command renamed by POST /api/command-save (by oldName, by commandId) or by a device-save
+    with a commands list keeps its inputs; a deleted command's entries go (POST /api/command-delete)
+  - the loader: a hand-edited file loads, the bad entries left out with one log line each, the
+    rest of the file kept; a file without the field loads unchanged
+  - a HomeAssistant device: no stored list; GET /api/inventory and GET /api/devices show the
+    options of its input select as "inputs"; a save may send them back unchanged, not change them
+  - POST /import refuses a file with a list a save would refuse, naming the device and the entry,
+    and changes nothing; a valid one is restored
+  - MQTT inventory/<id> carries the list
+
+Everything is local: no LAN, no device.
+"""
+
+import json
+import os
+import sys
+import tempfile
+import time
+import urllib.parse
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from hub_harness import HubHarness  # noqa: E402
+from mock_mqtt import MockBroker  # noqa: E402
+
+PORT = 9440
+PORT_LOAD = 9441
+PORT_HA = 9442
+PORT_MQTT = 9443
+BASE = "harmony/hub"
+failed = 0
+
+
+def check(cond, name, detail=""):
+    global failed
+    if cond:
+        print("  PASS %s" % name)
+    else:
+        failed += 1
+        print("  FAIL %s %s" % (name, detail))
+
+
+def tv(**extra):
+    d = {"id": "3", "name": "TV", "type": "IR", "controlPort": 7, "commands": [
+        {"id": "c1", "name": "InputHdmi1", "keyCode": "x", "raw": "x"},
+        {"id": "c2", "name": "InputHdmi2", "keyCode": "x", "raw": "x"},
+        {"id": "c3", "name": "InputTv", "keyCode": "x", "raw": "x"},
+        {"id": "c4", "name": "PowerOn", "keyCode": "x", "raw": "x"}]}
+    d.update(extra)
+    return d
+
+
+def device(hub, dev_id):
+    st, inv = hub.http_get("/api/inventory")
+    for d in (inv or {}).get("devices", []) if isinstance(inv, dict) else []:
+        if str(d.get("id")) == dev_id:
+            return d
+    return None
+
+
+def stored(hub):
+    with open(os.path.join(hub.data_dir, "config", "devices.json")) as f:
+        return f.read()
+
+
+def test_save():
+    print("[-] POST /api/device-save")
+    with HubHarness(port=PORT, extra_config_files={"devices.json": {"devices": [tv()]}}) as hub:
+        st, s = hub.http_get("/api/status")
+        check("device_inputs" in (s or {}).get("capabilities", []), "capability device_inputs in GET /api/status")
+        ws = hub.ws()
+        snap = ws.recv_json(5)
+        ws.close()
+        check("device_inputs" in (snap or {}).get("hub", {}).get("capabilities", []), "and in the snapshot's hub.capabilities")
+
+        st, r = hub.http_post("/api/device-save", {"deviceId": "3", "inputs": [
+            {"name": "HDMI 1", "command": "inputhdmi1"}, {"name": "TV", "command": "InputTv"}]})
+        check(st == 200 and r.get("ok"), "a valid list is saved", str(r))
+        check((device(hub, "3") or {}).get("inputs") == [{"name": "HDMI 1", "command": "InputHdmi1"},
+                                                          {"name": "TV", "command": "InputTv"}],
+              "stored with the command's saved name", str(device(hub, "3")))
+
+        before = stored(hub)
+        refusals = [
+            ([{"name": "HDMI 9", "command": "InputHdmi9"}],
+             'inputs[0] "HDMI 9": command "InputHdmi9" is not a command of the device'),
+            ([{"name": "TV", "command": "InputTv"}, {"name": "tv", "command": "InputHdmi2"}],
+             'inputs[1] "tv": the name is used twice (case ignored)'),
+            ([{"name": "x" * 64, "command": "InputTv"}],
+             "inputs[0]: name must be 1 to 63 bytes of UTF-8 text without control characters"),
+            ([{"name": "A\u0007", "command": "InputTv"}],
+             "inputs[0]: name must be 1 to 63 bytes of UTF-8 text without control characters"),
+            ([{"name": "In %d" % i, "command": "InputTv"} for i in range(33)],
+             "inputs: at most 32 entries (this list has 33)"),
+            ({"name": "TV"}, 'inputs must be a list of {"name", "command"}, or null'),
+            ([{"name": "TV"}], 'inputs[0] "TV": command must name a command of the device'),
+        ]
+        for lst, msg in refusals:
+            st, r = hub.http_post("/api/device-save", {"deviceId": "3", "name": "Renamed", "inputs": lst})
+            check(st == 400 and r.get("error") == msg, "400: %s" % msg, "%s %s" % (st, r))
+        check(stored(hub) == before, "a refused save changes nothing (the name either)")
+
+        st, r = hub.http_post("/api/device-save", {"deviceId": "3", "name": "TV 2"})
+        check(st == 200 and len((device(hub, "3") or {}).get("inputs", [])) == 2, "left out, the list is kept")
+
+        # the list and the commands of one save are checked together
+        st, r = hub.http_post("/api/device-save", {"deviceId": "3", "commands": tv()["commands"] + [
+            {"name": "InputHdmi3", "keyCode": "y", "raw": "y"}], "inputs": [
+            {"name": "HDMI 1", "command": "InputHdmi1"}, {"name": "HDMI 3", "command": "InputHdmi3"}]})
+        check(st == 200 and [e["command"] for e in (device(hub, "3") or {}).get("inputs", [])] == ["InputHdmi1", "InputHdmi3"],
+              "a list naming a command added by the same save", "%s %s" % (st, r))
+
+        # the legacy UI posts a form, the list as JSON text
+        form = urllib.parse.urlencode({"deviceId": "3", "inputs": json.dumps([{"name": "TV", "command": "InputTv"}])})
+        st, r = hub.http_post("/ir/device", None, raw=form.encode(),
+                              headers={"Content-Type": "application/x-www-form-urlencoded"})
+        check(st == 200 and (device(hub, "3") or {}).get("inputs") == [{"name": "TV", "command": "InputTv"}],
+              "a form post with the list as JSON text", "%s %s" % (st, r))
+        form = urllib.parse.urlencode({"deviceId": "3", "inputs": "not json"})
+        st, r = hub.http_post("/ir/device", None, raw=form.encode(),
+                              headers={"Content-Type": "application/x-www-form-urlencoded"})
+        check(st == 400, "a form post with text that is not a list: 400", "%s %s" % (st, r))
+
+        for empty in ([], None, ""):
+            hub.http_post("/api/device-save", {"deviceId": "3", "inputs": [{"name": "TV", "command": "InputTv"}]})
+            st, r = hub.http_post("/api/device-save", {"deviceId": "3", "inputs": empty})
+            check(st == 200 and "inputs" not in (device(hub, "3") or {}), "%r removes the list" % (empty,), str(r))
+
+        print("[-] renamed and deleted commands")
+        hub.http_post("/api/device-save", {"deviceId": "3", "inputs": [
+            {"name": "HDMI 1", "command": "InputHdmi1"}, {"name": "HDMI 2", "command": "InputHdmi2"},
+            {"name": "TV", "command": "InputTv"}]})
+        st, r = hub.http_post("/api/command-save", {"deviceId": "3", "oldName": "InputHdmi1", "name": "Hdmi1", "raw": "x"})
+        ins = {e["name"]: e["command"] for e in (device(hub, "3") or {}).get("inputs", [])}
+        check(st == 200 and ins.get("HDMI 1") == "Hdmi1", "command-save with oldName: the entry follows the rename",
+              "%s %s %s" % (st, r, ins))
+        cid = next(c["id"] for c in device(hub, "3")["commands"] if c["name"] == "InputHdmi2")
+        st, r = hub.http_post("/api/command-save", {"deviceId": "3", "commandId": cid, "name": "Hdmi2", "raw": "x"})
+        ins = {e["name"]: e["command"] for e in (device(hub, "3") or {}).get("inputs", [])}
+        check(st == 200 and ins.get("HDMI 2") == "Hdmi2", "command-save by commandId: the entry follows", str(ins))
+        cmds = device(hub, "3")["commands"]
+        for c in cmds:
+            if c["name"] == "InputTv":
+                c["name"] = "Tuner"
+        st, r = hub.http_post("/api/device-save", {"deviceId": "3", "commands": cmds})
+        ins = {e["name"]: e["command"] for e in (device(hub, "3") or {}).get("inputs", [])}
+        check(st == 200 and ins.get("TV") == "Tuner", "a device-save commands list renaming a command (same id): it follows",
+              str(ins))
+        st, r = hub.http_post("/api/command-delete", {"deviceId": "3", "command": "Tuner"})
+        ins = {e["name"]: e["command"] for e in (device(hub, "3") or {}).get("inputs", [])}
+        check(st == 200 and "TV" not in ins and ins.get("HDMI 1") == "Hdmi1",
+              "command-delete: the entries of the deleted command go, the others stay", "%s %s" % (r, ins))
+
+        print("[-] POST /import")
+        good = json.loads(stored(hub))
+        bad = json.loads(stored(hub))
+        bad["devices"][0]["inputs"] = [{"name": "HDMI 1", "command": "Hdmi1"}, {"name": "X", "command": "Nope"}]
+        bad["devices"][0]["name"] = "Imported"
+        before = stored(hub)
+        st, r = hub.http_post("/import", {"target": "devices", "payload": bad}, timeout=10)
+        check(st == 400 and 'device 3: inputs[1] "X": command "Nope" is not a command of the device' in str(r.get("error")),
+              "an import with a list a save would refuse: 400 naming the device and the entry", "%s %s" % (st, r))
+        check(stored(hub) == before, "and nothing is changed")
+        good["devices"][0]["inputs"] = [{"name": "HDMI 1", "command": "hdmi1"}]
+        st, r = hub.http_post("/import", {"target": "devices", "payload": good}, timeout=10)
+        check(st == 200 and (device(hub, "3") or {}).get("inputs") == [{"name": "HDMI 1", "command": "Hdmi1"}],
+              "a valid import is restored in the checked form", "%s %s" % (st, r))
+
+
+def test_loader():
+    print("[-] the loader")
+    log = tempfile.NamedTemporaryFile(prefix="hub_inputs_", suffix=".log", delete=False)
+    log.close()
+    hand = {"commandPorts": 1, "devices": [tv(inputs=[
+        {"name": "HDMI 1", "command": "InputHdmi1"}, {"name": "Five", "command": "InputHdmi5"},
+        {"name": "hdmi 1", "command": "InputTv"}, {"name": "TV", "command": "inputtv"}]),
+        {"id": "4", "name": "Box", "type": "IR", "controlPort": 7, "commands": [{"id": "b1", "name": "PowerToggle", "keyCode": "z", "raw": "z"}]}]}
+    try:
+        with HubHarness(port=PORT_LOAD, log_path=log.name, extra_config_files={"devices.json": hand}) as hub:
+            d = device(hub, "3")
+            check(d and d.get("inputs") == [{"name": "HDMI 1", "command": "InputHdmi1"}, {"name": "TV", "command": "InputTv"}],
+                  "a hand-edited file loads: the valid entries kept, in the stored form", str(d))
+            check(d and len(d.get("commands", [])) == 4 and device(hub, "4") is not None, "the rest of the file is kept")
+            check("inputs" not in (device(hub, "4") or {}), "a device without the field gets none")
+            time.sleep(0.3)
+        with open(log.name, errors="replace") as f:
+            text = f.read()
+        check(text.count("left out") >= 2 and 'device 3: inputs[1] "Five": command "InputHdmi5" is not a command of the device, left out' in text,
+              "one log line per dropped entry, naming it", text[-600:])
+    finally:
+        os.unlink(log.name)
+
+
+def ha_device():
+    return {"id": "21", "name": "Living TV", "type": "HomeAssistant", "source": "ha", "group": "media_player",
+            "area": None, "ha": {"key": "k1", "exported": True}, "powerOnDelay": 0, "interDeviceDelay": 0,
+            "commands": [
+                {"id": "h1", "name": "PowerOn", "label": "On", "transport": "ha", "kind": "button", "class": "power_on",
+                 "ha": {"key": "on", "exported": True}},
+                {"id": "h2", "name": "Source", "label": "Source", "transport": "ha", "kind": "select", "class": "input",
+                 "stateField": "input", "options": ["HDMI 1", "Netflix"], "ha": {"key": "src", "exported": True}}]}
+
+
+def test_ha():
+    print("[-] HomeAssistant devices")
+    cfg = {"devices": [tv(), ha_device()]}
+    want = [{"name": "HDMI 1", "command": "Source"}, {"name": "Netflix", "command": "Source"}]
+    with HubHarness(port=PORT_HA, extra_config_files={"devices.json": cfg}) as hub:
+        check("inputs" not in json.loads(stored(hub))["devices"][1], "devices.json stores no list for it")
+        check((device(hub, "21") or {}).get("inputs") == want, "GET /api/inventory: the options of its input select",
+              str(device(hub, "21")))
+        st, all_devs = hub.http_get("/api/devices")
+        d21 = next((d for d in all_devs.get("devices", []) if d.get("id") == "21"), {})
+        check(d21.get("inputs") == want, "GET /api/devices too", str(d21))
+        check("inputs" not in (device(hub, "3") or {}), "a plain device without a list still has none")
+        st, r = hub.http_post("/api/device-save", {"deviceId": "21", "inputs": want, "powerOnDelay": 500})
+        check(st == 200 and (device(hub, "21") or {}).get("powerOnDelay") == 500,
+              "a save may send the list back unchanged", "%s %s" % (st, r))
+        st, r = hub.http_post("/api/device-save", {"deviceId": "21", "inputs": [{"name": "HDMI 1", "command": "Source"}]})
+        check(st == 400 and "options of its input select" in str(r.get("error")), "not change it (400)", "%s %s" % (st, r))
+        st, r = hub.http_post("/api/device-save", {"deviceId": "21", "inputs": None})
+        check(st == 400, "nor remove it (400)", "%s %s" % (st, r))
+
+
+def test_mqtt():
+    print("[-] MQTT inventory/<id>")
+    broker = MockBroker()
+    mqtt_cfg = {"enabled": True, "host": "127.0.0.1", "port": broker.port, "baseTopic": BASE,
+                "clientId": "harmony-test", "haDiscovery": False}
+    cfg = {"devices": [tv(inputs=[{"name": "TV", "command": "InputTv"}]), ha_device()]}
+    try:
+        with HubHarness(port=PORT_MQTT, env={"HARMONY_MQTT_LIVE": "1"}, extra_data_files={"mqtt.json": mqtt_cfg},
+                        extra_config_files={"devices.json": cfg}):
+            deadline = time.time() + 10
+            topics = (BASE + "/inventory/3", BASE + "/inventory/21")
+            while time.time() < deadline and not all(t in broker.retained for t in topics):
+                time.sleep(0.1)
+            d3 = json.loads(broker.retained.get(topics[0]) or "{}")
+            d21 = json.loads(broker.retained.get(topics[1]) or "{}")
+            check(d3.get("inputs") == [{"name": "TV", "command": "InputTv"}], "a plain device's list", str(d3))
+            check(d21.get("inputs") == [{"name": "HDMI 1", "command": "Source"}, {"name": "Netflix", "command": "Source"}],
+                  "a HomeAssistant device's select options", str(d21))
+    finally:
+        broker.close()
+
+
+def main():
+    test_save()
+    test_loader()
+    test_ha()
+    test_mqtt()
+    if failed:
+        print("[-] test_device_inputs_hub: %d failed" % failed)
+        sys.exit(1)
+    print("[+] test_device_inputs_hub: all passed")
+
+
+if __name__ == "__main__":
+    main()
