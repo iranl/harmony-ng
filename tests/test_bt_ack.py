@@ -218,7 +218,19 @@ def send(hub, body, timeout=5.0):
     return st, r, time.time() - t0
 
 
+def check_init_sh_qlen():
+    """init.sh raises the queue of local datagram sockets before it starts hub_btstack and hub_daemon:
+    with the default (11 unread lines) a burst of replies is lost (API.md 6.9)"""
+    text = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "payload", "scripts", "init.sh")).read()
+    import re
+    m = re.search(r"^echo (\d+) > /proc/sys/net/unix/max_dgram_qlen", text, re.M)
+    start = text.find("# 6. Unified Hub Daemon and Services Supervisor")
+    check(m and int(m.group(1)) >= 40 and 0 <= m.start() < start,
+          "init.sh raises net.unix.max_dgram_qlen before the daemons start", m.group(0) if m else "none")
+
+
 def main():
+    check_init_sh_qlen()
     work = tempfile.mkdtemp(prefix="bt_ack_", dir="/tmp")
     reply_sock = os.path.join(work, "reply.sock")
     cmd_sock = os.path.join(work, "btstack.sock")

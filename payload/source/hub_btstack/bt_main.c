@@ -982,6 +982,7 @@ int main(int argc, const char *argv[]) {
     // hub_daemon forget the links of the hub_btstack before and ask for replies from now on; the
     // hosts are loaded once the controller is up, and the status written then sends their links.
     init_cmd_socket();
+    bt_reply_log = log_msg;
     bt_reply_init();
     poll_bthid_fifo();
     update_status("initializing");

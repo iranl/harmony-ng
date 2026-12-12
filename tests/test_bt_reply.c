@@ -476,8 +476,17 @@ static void test_links(void) {
     CHECK(strcmp(got, expect) == 0, "after a start every host's link is sent again (got '%s')", got);
 }
 
+static int s_log_lines;
+static char s_log_last[160];
+static void capture_log(const char *msg) {
+    s_log_lines++;
+    snprintf(s_log_last, sizeof(s_log_last), "%s", msg);
+}
+
 static void test_no_daemon(void) {
     char got[256];
+    bt_reply_log = capture_log;
+    bt_reply_clock = fake_clock;
     printf("[-] no hub_daemon socket, a socket nobody reads\n");
     rx_close();
     setup_hosts();
@@ -485,6 +494,7 @@ static void test_no_daemon(void) {
     fifo_lines("TARGET " A_STR " req=40\nKBD 52\n");
     CHECK(s_reports[0] == 1, "the key still goes out");
     CHECK(bt_reply_lost_count() == lost + 1, "its reply is lost, not waited for");
+    CHECK(s_log_lines == 0, "no hub_daemon socket (an older hub_daemon) is not logged (%d lines)", s_log_lines);
 
     rx_open();
     setup_hosts();
@@ -502,7 +512,18 @@ static void test_no_daemon(void) {
     CHECK(s_reports[0] == 2 * 3000 - 1, "all 3000 keys went out with nobody reading the replies (%d reports)", s_reports[0]);
     CHECK(bt_reply_lost_count() > lost, "the replies the full socket did not take are lost (%u)", bt_reply_lost_count() - lost);
     CHECK(ms < 5000, "and hub_btstack never waited for the socket (%ld ms for 3000 keys)", ms);
+    unsigned lost_full = bt_reply_lost_count() - lost;
+    CHECK(s_log_lines == 1 && strstr(s_log_last, "Replies to hub_daemon lost: its socket is full (1 since") != NULL,
+          "a full socket is logged once, not per line (%d lines: '%s')", s_log_lines, s_log_last);
+    s_clock_ms += 10000;
+    fifo_lines("TARGET " A_STR " req=5000\nKBD 52\n");
+    char expect[96];
+    snprintf(expect, sizeof(expect), "(%u since the last such line)", lost_full);
+    CHECK(s_log_lines == 2 && strstr(s_log_last, expect) != NULL,
+          "10 s later the next line counts the lost ones (%d lines: '%s', want '%s')", s_log_lines, s_log_last, expect);
     rx_all(got, sizeof(got));
+    bt_reply_log = NULL;
+    bt_reply_clock = bt_reply_mono_ms;
 }
 
 int main(void) {

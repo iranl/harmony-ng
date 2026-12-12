@@ -2482,7 +2482,13 @@ comes again, so a reply meant for the `hub_daemon` before never answers a new re
 
 Neither program waits for the other: `hub_btstack` sends without blocking and drops a datagram
 that the socket cannot take at once (no `hub_daemon`, or an older one with no socket: keys go out
-as before), and `hub_daemon` never waits for a reply on a key path.
+as before), and `hub_daemon` never waits for a reply on a key path. A full socket (a burst while
+`hub_daemon`'s reader has not run) is logged by `hub_btstack` as `Replies to hub_daemon lost: its
+socket is full (N since the last such line)`, at most every 10 s; `init.sh` raises
+`net.unix.max_dgram_qlen` from 10 to 64 before the daemons start, so the socket holds about 43
+short lines instead of 11. A lost link event is repaired by the sequence number (`link_sync`). A
+lost `ACK` or `NACK` is not: the request stays pending, so a missing reply means "unknown", never
+"not sent" (`"wait"` answers `202`; a caller that retries must allow for a key that did go out).
 
 **What uses the replies today:**
 

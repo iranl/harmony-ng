@@ -57,6 +57,8 @@ extern uint32_t g_pending_wake_req;
 /* The request of the kept key that wake_key_take() just handed out */
 extern uint32_t g_wake_key_taken_req;
 
+/* Where a full hub_daemon socket is logged (bt_main.c sets log_msg; NULL: not logged) */
+extern void (*bt_reply_log)(const char *msg);
 /* Startup: HELLO with no hosts (hub_daemon forgets the links of the hub_btstack before) */
 void bt_reply_init(void);
 /* link_sync from hub_daemon: HELLO with every host's link as last sent */

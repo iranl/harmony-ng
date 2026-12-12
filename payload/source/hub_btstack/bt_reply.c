@@ -24,6 +24,27 @@ uint32_t (*bt_reply_clock)(void) = bt_reply_mono_ms;
 /* ---- the socket ---- */
 static int s_brq_fd = -1;
 static unsigned s_brq_sent, s_brq_lost;
+void (*bt_reply_log)(const char *msg);
+/* replies lost to a full hub_daemon socket: logged at once, then at most every BRQ_FULL_LOG_MS */
+#define BRQ_FULL_LOG_MS 10000
+static unsigned s_brq_full_quiet;
+static uint32_t s_brq_full_log_ms;
+static bool s_brq_full_logged;
+
+static void brq_note_full(void) {
+    s_brq_full_quiet++;
+    uint32_t now = bt_reply_clock();
+    if (s_brq_full_logged && (uint32_t)(now - s_brq_full_log_ms) < BRQ_FULL_LOG_MS) return;
+    if (bt_reply_log) {
+        char msg[128];
+        snprintf(msg, sizeof(msg), "Replies to hub_daemon lost: its socket is full (%u since the last such line)",
+                 s_brq_full_quiet);
+        bt_reply_log(msg);
+    }
+    s_brq_full_quiet = 0;
+    s_brq_full_log_ms = now;
+    s_brq_full_logged = true;
+}
 
 static void brq_reply_send(const char *line) {
     if (s_brq_fd < 0) {
@@ -39,9 +60,11 @@ static void brq_reply_send(const char *line) {
     memset(&sun, 0, sizeof(sun));
     sun.sun_family = AF_UNIX;
     strncpy(sun.sun_path, BT_REPLY_SOCK, sizeof(sun.sun_path) - 1);
-    /* never waits: no hub_daemon (an older one binds no socket) or a full socket loses the line */
+    /* never waits: no hub_daemon (an older one binds no socket) or a full socket loses the line.
+     * A full socket is logged: hub_daemon then waits for a reply that never comes. */
     if (sendto(s_brq_fd, line, strlen(line), MSG_DONTWAIT | MSG_NOSIGNAL, (struct sockaddr *)&sun, sizeof(sun)) < 0) {
         s_brq_lost++;
+        if (errno == EAGAIN || errno == EWOULDBLOCK || errno == ENOBUFS) brq_note_full();
     } else {
         s_brq_sent++;
     }
