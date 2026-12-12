@@ -327,6 +327,29 @@ def main_checks():
                   "off and asked on: the sequence with its toggle is sent", r)
             wait_quiet(hub)
 
+            print("[-] a second device during the first one's warm-up")
+            mark = log_len(log_path)
+            t0 = time.time()
+            st, r = power(hub, "1", "on")
+            st2, r2 = power(hub, "7", "on")
+            check(st == 200 and st2 == 409 and r2.get("busy") == "device_power" and r2.get("busyId") == "1",
+                  "while the TV's commands go out: 409", r2)
+            time.sleep(0.7)
+            st, r = power(hub, "7", "on")
+            d = descs(r) or []
+            ms = int(d[1][len("Warmup delay "):-2]) if len(d) == 2 and d[1].startswith("Warmup delay ") else -1
+            # the fan's command waits 500 ms (default interDeviceDelay), its warm-up the rest of the TV's
+            check(st == 200 and r.get("state") == "started" and d[:1] == ["Power on Fan"] and 0 < ms <= 400 and
+                  650 <= r.get("durationMs", 0) <= 900,
+                  "during its warm-up: 200, the fan's command, then the rest of the TV's warm-up", [r, ms])
+            check(wait_quiet(hub) and time.time() - t0 >= 1.45, "the job ends with the TV's warm-up, not before",
+                  time.time() - t0)
+            text = log_since(log_path, mark)
+            check("Orch: device 1 powered on, 0 step(s) not sent; device 7 takes over its warm-up" in text and
+                  "Orch: device 7 powered on, 0 step(s) not sent" in text and
+                  "Power on Fan" in orch_steps(text), "both devices' commands went out",
+                  [ln for ln in text.splitlines() if "Orch" in ln])
+
             print("[-] busy")
             st, _ = hub.http_post("/api/activity", {"activity": "11"})
             time.sleep(0.3)

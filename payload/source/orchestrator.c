@@ -1215,6 +1215,21 @@ int orch_power_off_if_in(const char *act_id) {
     return rc;
 }
 
+/* The running device-power job has sent its commands and only waits its warm-up: the step that
+ * runs and every step after it are delays. *left_ms: the time still to wait. Queue lock held. */
+static int job_in_warmup(uint32_t *left_ms) {
+    if (!g_device_job[0] || g_current_step == 0 || g_current_step > g_queue_len) return 0;
+    uint64_t left = 0;
+    for (size_t i = g_current_step - 1; i < g_queue_len; i++) {
+        if (g_queue[i].type != STEP_ACT_DELAY) return 0;
+        if (i >= g_current_step) left += g_queue[i].delay_ms ? g_queue[i].delay_ms : 50;
+    }
+    uint64_t now = get_now_ms();
+    if (g_next_deadline_ms > now) left += g_next_deadline_ms - now;
+    *left_ms = left > UINT32_MAX ? UINT32_MAX : (uint32_t)left;
+    return 1;
+}
+
 int orch_power_device(const char *device_id, int on, int dry_run, orch_device_power_info_t *info,
                       cJSON **steps_out) {
     if (steps_out) *steps_out = NULL;
@@ -1227,12 +1242,19 @@ int orch_power_device(const char *device_id, int on, int dry_run, orch_device_po
     size_t n = 0;
     int rc = orch_build_device_power(device_id, on, steps, ORCH_MAX_STEPS, &n, info);
     if (rc == 0) info->step_count = n;
+    uint32_t takeover_ms = 0;
+    char prev_job[sizeof(g_device_job)] = "";
     /* A request that sends nothing answers at any time, as a dry run does */
     if (rc == 0 && !dry_run && n > 0) {
         /* Refused, not queued, while something else sends: the job would interleave with a
-         * switch's or Help's commands, and a second job would drop the first one's steps */
+         * switch's or Help's commands, and a second job would drop the first one's steps. A job
+         * with only its warm-up left gives way: the new job's commands go out at once and its
+         * warm-up lasts until the first one's ends as well, as an activity sends every device's
+         * power commands and then waits for the longest warm-up. */
         pthread_mutex_lock(&g_act_lock);
-        if (g_device_job[0]) {
+        if (g_device_job[0] && job_in_warmup(&takeover_ms)) {
+            snprintf(prev_job, sizeof(prev_job), "%s", g_device_job);
+        } else if (g_device_job[0]) {
             snprintf(info->busy, sizeof(info->busy), "device_power");
             snprintf(info->busy_id, sizeof(info->busy_id), "%s", g_device_job);
             rc = -2;
@@ -1242,6 +1264,28 @@ int orch_power_device(const char *device_id, int on, int dry_run, orch_device_po
             rc = -2;
         }
         pthread_mutex_unlock(&g_act_lock);
+        if (rc == 0 && prev_job[0]) {
+            ORCH_LOG("Orch: device %s powered %s, %d step(s) not sent; device %s takes over its warm-up (%u ms left)",
+                     prev_job, g_device_job_on ? "on" : "off", g_failed_steps, device_id, takeover_ms);
+            /* the new job's warm-up ends no earlier than the old one's would have */
+            orch_step_t *last = &steps[n - 1];
+            int has_warmup = last->type == STEP_ACT_DELAY && strncmp(last->description, "Warmup delay", 12) == 0;
+            uint32_t before = info->duration_ms - (has_warmup ? last->delay_ms : 0);
+            uint32_t need = takeover_ms > before ? takeover_ms - before : 0;
+            if (has_warmup && need > last->delay_ms) {
+                info->duration_ms += need - last->delay_ms;
+                last->delay_ms = need;
+                snprintf(last->description, sizeof(last->description), "Warmup delay %ums", need);
+            } else if (!has_warmup && need > 0 && n < ORCH_MAX_STEPS) {
+                memset(&steps[n], 0, sizeof(steps[n]));
+                steps[n].type = STEP_ACT_DELAY;
+                steps[n].delay_ms = need;
+                snprintf(steps[n].description, sizeof(steps[n].description), "Warmup delay %ums", need);
+                info->duration_ms += need;
+                n++;
+                info->step_count = n;
+            }
+        }
         if (rc == 0) {
             g_failed_steps = 0;
             orch_enqueue_steps(steps, n);
