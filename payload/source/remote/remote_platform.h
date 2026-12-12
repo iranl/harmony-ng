@@ -1,6 +1,8 @@
 #ifndef HARMONY_REMOTE_PLATFORM_H
 #define HARMONY_REMOTE_PLATFORM_H
 
+#include <stdbool.h>
+
 /*
  * <data_dir>/platform tells init.sh and rcS.local whether the remote_ui in <data_dir> runs on the
  * stock kernel ("v4") or needs the Linux 6.18 system ("v4-time64", ota_source.h). The installers
@@ -16,5 +18,11 @@
  * under data_dir, -1 when it could not be written.
  */
 int remote_record_platform(const char *exe_path, const char *data_dir, const char *platform);
+
+/*
+ * Whether dev (the stock root's UBI volume, /dev/ubi0_N) holds a squashfs image: "hsqs", the magic
+ * of squashfs 4.0 (always little-endian), at its start. False when it cannot be read.
+ */
+bool remote_volume_is_squashfs(const char *dev);
 
 #endif

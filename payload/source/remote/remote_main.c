@@ -298,8 +298,10 @@ static bool dir_has_entries(const char *path) {
     return any;
 }
 
-/* rcS of the Linux 6.18 system mounts the tree at each boot; this covers a 6.18 system from
- * before that rcS (it is only updated over USB, remote_ui also over RF) */
+/* Mounts the stock system's asset tree on Linux 6.18, at every boot when the stock root is
+ * squashfs: that needs a UBI block device, which only this program creates (the 6.18 root file
+ * system has no ubiblock tool). rcS mounts a UBIFS stock root itself; this covers that too on a
+ * 6.18 system from before that rcS (it is only updated over USB, remote_ui also over RF). */
 static void mount_stock_assets_if_needed(void) {
     if (getenv("HARMONY_MOCK_DIR")) return;
     if (dir_has_entries("/opt/luadraws/appscommon/asset")) return;
@@ -327,16 +329,8 @@ static void mount_stock_assets_if_needed(void) {
         /* The stock root is a squashfs image ("hsqs" at the start of the volume): mounted through
          * a UBI block device. A mount attempt as UBIFS first failed with a UBIFS error and a stack
          * dump in the kernel log at every boot; UBIFS only for a volume without that magic. */
-        bool squashfs = false;
-        int vfd = open(ubi_dev, O_RDONLY | O_CLOEXEC);
-        if (vfd >= 0) {
-            char magic[4];
-            squashfs = (read(vfd, magic, sizeof(magic)) == (ssize_t)sizeof(magic) &&
-                        memcmp(magic, "hsqs", sizeof(magic)) == 0);
-            close(vfd);
-        }
         bool mounted = false;
-        if (!squashfs) {
+        if (!remote_volume_is_squashfs(ubi_dev)) {
             char src[64];
             snprintf(src, sizeof(src), "ubi0:%s", vname);
             mounted = (mount(src, "/mnt/stock_root", "ubifs", MS_RDONLY, NULL) == 0);
