@@ -441,7 +441,30 @@ class FirmwareCertificates(unittest.TestCase):
             state, err = self.call_quiet(usb_state.detect_remote_usb_state, check_firmware=True)
         self.assertEqual(err, "")
         self.assertEqual((state.fw_latest, state.fw_up_to_date), ("4.15.330", False))  # from the table
-        self.assertIn("certificate verify failed", state.error_details or "")
+        self.assertIn("certificate verify failed", self.banner_details(state))
+
+    def test_usb_state_banner_shows_the_failed_check_of_an_unlisted_skin(self):
+        """No newest version is known, so there is no status line: the reason is all the user gets."""
+        from tools import usb_state
+        opener = Urlopen(fail_first=99, error=lambda: urllib.error.URLError(TimeoutError("timed out")))
+        with patch.object(usb_state, "probe_tcp", return_value=False), \
+                patch("tools.harmony_hid.HarmonyHid.open", return_value=True), \
+                patch("tools.harmony_hid.HarmonyHid.close"), \
+                patch("tools.harmony_hid.HarmonyHid.get_sysinfo", return_value={"fw_ver": "4.15.260", "skin": "98"}), \
+                patch("urllib.request.urlopen", side_effect=opener):
+            state, _err = self.call_quiet(usb_state.detect_remote_usb_state, check_firmware=True)
+        self.assertFalse(state.fw_latest)
+        self.assertIn("could not be reached", self.banner_details(state))
+
+    def banner_details(self, state):
+        """The text of the one Details line of the start banner."""
+        from tools import usb_state
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            usb_state.print_usb_state_banner(state)
+        details = [line for line in out.getvalue().splitlines() if line.startswith(" Details:")]
+        self.assertEqual(len(details), 1, out.getvalue())
+        return details[0]
 
     def load_setup_remote(self):
         spec = importlib.util.spec_from_file_location("setup_remote_cert_test", REPO_DIR / "remote" / "setup_remote.py")
@@ -550,13 +573,9 @@ class FirmwareCertificates(unittest.TestCase):
         self.assertEqual((state.fw_latest, state.fw_up_to_date), ("4.15.330", False))
         self.assertIn("could not be reached", state.error_details or "")
         self.assertIn("newest official firmware 4.15.330", state.error_details or "")
-        out = io.StringIO()
-        with contextlib.redirect_stdout(out):
-            usb_state.print_usb_state_banner(state)
-        details = [line for line in out.getvalue().splitlines() if line.startswith(" Details:")]
-        self.assertEqual(len(details), 1, out.getvalue())
-        self.assertIn("could not be reached", details[0])
-        self.assertIn("newest official firmware 4.15.330", details[0])
+        details = self.banner_details(state)
+        self.assertIn("could not be reached", details)
+        self.assertIn("newest official firmware 4.15.330", details)
 
     def test_setup_remote_skips_the_query_for_the_latest_firmware(self):
         mod = self.load_setup_remote()
