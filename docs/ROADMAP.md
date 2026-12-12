@@ -1,6 +1,6 @@
 # Harmony-NG roadmap
 
-Version 0.40 (2026-12-12). Status: proposal for review. It collects the
+Version 0.41 (2026-12-12). Status: proposal for review. It collects the
 work in progress on branches and the open design questions into phases with tasks, priorities
 and a status for each task.
 
@@ -155,7 +155,7 @@ Design: `docs/ACTIVITY_FSM_DESIGN.md` (proposal, open to revision).
 
 | Id | Task | Pri | Size | Status |
 |---|---|---|---|---|
-| 3.1 | Agree the design: step contract, device state model, configuration fields, capability flag (a design proposal can be submitted as a separate PR) | P1 | S | in progress (proposal `docs/ACTIVITY_FSM_DESIGN.md`) |
+| 3.1 | Agree the design: step contract, device state model, configuration fields, capability flag (a design proposal can be submitted as a separate PR) | P1 | S | done (agreed in discussion #452; `docs/ACTIVITY_FSM_DESIGN.md` 0.7 with the agreed changes in #453) |
 | 3.2 | The machine in the orchestrator, one step at a time, old configurations unchanged | P1 | L | open |
 | 3.3 | Bluetooth acknowledgements: request ids, replies and pushed link events from `hub_btstack` | P1 | M | open |
 | 3.4 | Device state module with the sources Bluetooth link and network probe | P1 | M | done (formats in `docs/API.md` section 13, #420; the module with both sources, `GET /api/device-state`, #424); not yet tested on hardware |
@@ -168,6 +168,7 @@ Design: `docs/ACTIVITY_FSM_DESIGN.md` (proposal, open to revision).
 | 3.11 | Migration helper: propose verified waits where a device has a state source | P2 | S | open |
 | 3.12 | Co-simulation devices that acknowledge and expose state, so the machine is tested end to end | P1 | M | open |
 | 3.13 | Power one device: a route such as `POST /api/device-power` (`device`, `power` on or off) that runs the Hub's own power steps for one device outside an activity (the power sequence or its fallback, the step's transport or plugin, the Bluetooth disconnect after power off, the waits), so clients such as the integration's power switch (4.7) need not replay them; shares the one-device step builder with 3.8 | P2 | M | open |
+| 3.14 | Device inputs: a list per device of input names and the command that selects each, filled by the stock migration (`InputFeature.Inputs[]`) and edited in the device editors; a reported `input` must be one of the names (another name refuses that device's entry); used by verified input steps, the skip rule and the integration's input select (4.7) (design 5, agreed in #452) | P1 | M | open |
 
 ## Phase 4. Home Assistant, both ways
 
@@ -335,3 +336,4 @@ state.
 | 0.38 | 2026-12-11 | #423 merged: 4.4 records the bridge and catalog, Home Assistant devices on the Hub and the device limit 32 to 96, not yet tested on hardware; 4.4 stays in progress (the `ha` transport and legacy web UI open) |
 | 0.39 | 2026-12-12 | Open pull request recorded: 3.7 records the proposed `device_command` event formats (#453, `docs/API.md` section 14) and stays in progress (the `device_command` code open) |
 | 0.40 | 2026-12-12 | New task 3.13: a route that powers one device with the Hub's own steps, asked for by the integration's power switch (4.7) |
+| 0.41 | 2026-12-12 | 3.1 done: the design is agreed in discussion #452 (design 0.7 in #453). New task 3.14: a list of input names per device, which state reports, verified input steps and the integration's input select need |
