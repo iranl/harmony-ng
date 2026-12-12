@@ -1058,9 +1058,11 @@ int main(int argc, const char *argv[]) {
     sm_event_callback_registration.callback = &sm_packet_handler;
     sm_add_event_handler(&sm_event_callback_registration);
 
-    // 11. Command & FIFO polling timer (100ms) and IPC socket. First the HELLO to hub_daemon
-    // (bt_reply.h): it forgets the links of the hub_btstack before, and from now on asks for
-    // replies; the first status below sends every known host's link.
+    // 11. IPC socket, command & FIFO polling timer (100ms). The socket first: a hub_daemon that
+    // gets the HELLO below may answer it with link_sync at once. The HELLO (bt_reply.h) makes
+    // hub_daemon forget the links of the hub_btstack before and ask for replies from now on; the
+    // hosts are loaded once the controller is up, and the status written then sends their links.
+    init_cmd_socket();
     bt_reply_init();
     poll_bthid_fifo();
     update_status("initializing");
@@ -1069,7 +1071,6 @@ int main(int argc, const char *argv[]) {
     btstack_run_loop_set_timer_handler(&cmd_poll_timer, &cmd_poll_timeout);
     btstack_run_loop_add_timer(&cmd_poll_timer);
 
-    init_cmd_socket();
     signal(SIGTERM, sig_handler);
     signal(SIGINT, sig_handler);
 

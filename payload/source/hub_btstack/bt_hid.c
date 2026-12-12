@@ -775,14 +775,18 @@ void send_host_text(const char *text) {
         s_text_pos = 0;
     }
     size_t n = strlen(text), added = 0;
+    bool typable = false;
     while (added < n && s_text_len < HOST_TEXT_MAX) {
+        uint8_t mod, keycode;
+        if (text_char_key((unsigned char)text[added], &mod, &keycode)) typable = true;
         s_text_chars[s_text_len] = text[added++];
         s_text_host[s_text_len++] = (int8_t)g_active_host_idx;
     }
     if (added < n) hub_bt_log_debug("Host text: too much text waiting to be typed, the rest is dropped");
     /* the command's request: answered when its first character goes out, or now when it waits
-     * behind earlier text (it is typed from the timer) */
-    if (added > 0) bt_req_note_taken();
+     * behind earlier text (it is typed from the timer). A text with no character that has a key
+     * types nothing: not taken, so it is answered not_sent. */
+    if (typable) bt_req_note_taken();
     if (busy) return; /* the timer types it after the text before */
     text_timer_handler(&s_text_timer);
 }

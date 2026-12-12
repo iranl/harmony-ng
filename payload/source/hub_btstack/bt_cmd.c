@@ -999,6 +999,7 @@ void cmd_poll_timeout(btstack_timer_source_t *ts) {
         return;
     }
     check_command_file();
+    bt_req_tick(); /* the 5 s and 30 s limits of the requests (bt_reply.h) */
     btstack_run_loop_remove_timer(ts);
     btstack_run_loop_set_timer(ts, 100);
     btstack_run_loop_add_timer(ts);

@@ -10,7 +10,7 @@
  *   ACK <id> <addr>                  the command's reports went to the controller on that host's
  *                                    open HID channel (<addr> "-" for a command that sends none)
  *   NACK <id> <reason>               it did not: no_host, no_link, link_closed, queue_full,
- *                                    refused, not_sent, timeout
+ *                                    refused, not_sent, timeout, too_many
  *   HELLO <pid> <proto> <seq> <n> [<addr> <up|down> <end> <ms>]...
  *                                    hub_btstack started, or answers link_sync: every host's link
  *   LINK_UP <addr> <ms> <seq>        a host's HID link opened
@@ -54,6 +54,8 @@ void bt_reply_init(void);
 /* link_sync from hub_daemon: HELLO with every host's link as last sent */
 void bt_reply_hello(void);
 
+/* The limits of BT_REQ_MAX_MS and BT_REQ_WAKE_MAX_MS: run from the 100 ms command poll timer */
+void bt_req_tick(void);
 /* "req=<id>" on a TARGET line: the id of the next command line */
 void bt_req_take(uint32_t id);
 /* A command line starts: the id taken (if any) becomes the current request */

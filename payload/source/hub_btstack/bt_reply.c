@@ -93,16 +93,25 @@ static void brq_req_nack(brq_bt_req_t *r, const char *why) {
     brq_req_free(r);
 }
 
-/* Requests waiting past their limit are answered timeout (a kept key: no_link) */
+/* Requests waiting past their limit are answered timeout (a kept key: no_link; it is stale after
+ * 10 s anyway, bt_wake_key.h, so it never goes out after that). An entry is OPEN only while its
+ * line is handled: one still OPEN later was left behind and is answered not_sent. */
 static void brq_req_sweep(uint32_t now) {
     for (int i = 0; i < BT_REQ_MAX; i++) {
         brq_bt_req_t *r = &s_brq_req[i];
-        if (r->state == BRQ_REQ_WAITING && (uint32_t)(now - r->since_ms) >= BT_REQ_MAX_MS) {
+        uint32_t age = (uint32_t)(now - r->since_ms);
+        if (r->state == BRQ_REQ_WAITING && age >= BT_REQ_MAX_MS) {
             brq_req_nack(r, "timeout");
-        } else if (r->state == BRQ_REQ_WAKE && (uint32_t)(now - r->since_ms) >= BT_REQ_WAKE_MAX_MS) {
+        } else if (r->state == BRQ_REQ_WAKE && age >= BT_REQ_WAKE_MAX_MS) {
             brq_req_nack(r, "no_link");
+        } else if (r->state == BRQ_REQ_OPEN && r->id != g_bt_req_cur && age >= BT_REQ_MAX_MS) {
+            brq_req_nack(r, "not_sent");
         }
     }
+}
+
+void bt_req_tick(void) {
+    brq_req_sweep(bt_reply_clock());
 }
 
 static brq_bt_req_t *brq_req_slot(uint32_t now) {
@@ -114,7 +123,7 @@ static brq_bt_req_t *brq_req_slot(uint32_t now) {
     }
     /* full: the request that waits longest is given up */
     if (!oldest) return NULL;
-    brq_req_nack(oldest, "timeout");
+    brq_req_nack(oldest, "too_many");
     return oldest;
 }
 
@@ -134,10 +143,13 @@ void bt_req_begin(void) {
     s_brq_next_id = 0;
     if (!id) return;
     uint32_t now = bt_reply_clock();
+    /* the same id still in the table belongs to a hub_daemon that ran before (it restarted): its
+     * reply would answer the new request, so it is dropped without one */
+    for (brq_bt_req_t *old; (old = brq_req_find(id)) != NULL; ) brq_req_free(old);
     brq_bt_req_t *r = brq_req_slot(now);
     if (!r) {
         char line[48];
-        snprintf(line, sizeof(line), "NACK %u timeout", (unsigned)id);
+        snprintf(line, sizeof(line), "NACK %u too_many", (unsigned)id);
         brq_reply_send(line);
         return;
     }

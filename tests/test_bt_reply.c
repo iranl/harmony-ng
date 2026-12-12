@@ -85,6 +85,9 @@ static void setup_hosts(void) {
     g_host_connecting = false;
     g_pending_wake_btn[0] = '\0';
     g_pending_wake_req = 0;
+    for (int i = 0; i < BT_REQ_MAX; i++) {
+        if (s_brq_req[i].state != BRQ_REQ_FREE) brq_req_free(&s_brq_req[i]); /* no request of a check before */
+    }
     g_host_pending_release_type = 0;
     g_host_pending_cid = 0;
     btstack_run_loop_remove_timer(&g_host_key_release_timer);
@@ -257,6 +260,99 @@ static void test_replies(void) {
     fifo_lines("TARGET " A_STR " req=35\nRELEASE\n");
     rx_all(got, sizeof(got));
     CHECK(strcmp(got, "NACK 35 no_link\n") == 0, "a release with the link down: no_link (got '%s')", got);
+
+    setup_hosts();
+    fifo_lines("TARGET " A_STR " req=36\nTEXT ~~~\n");
+    rx_all(got, sizeof(got));
+    CHECK(strcmp(got, "NACK 36 not_sent\n") == 0, "a text with no character that has a key: not_sent (got '%s')", got);
+
+    printf("[-] a kept key replaced by a key for another host\n");
+    setup_hosts();
+    g_hosts[0].connected = false;
+    g_hosts[0].hid_cid = 0;
+    fifo_lines("TARGET " A_STR " req=24\nKBD 52\n");
+    g_active_host_idx = 1;
+    fifo_lines("TARGET " B_STR " req=25\nKBD 51\n");
+    rx_all(got, sizeof(got));
+    CHECK(strcmp(got, "NACK 24 no_link\n") == 0 && g_pending_wake_req == 25,
+          "the key kept for A is replaced by B's: NACK 24 no_link, 25 kept (got '%s')", got);
+
+    printf("[-] a report on another host does not answer the request\n");
+    setup_hosts();
+    g_hosts[1].connected = true;
+    g_hosts[1].hid_cid = 0x42;
+    bt_req_take(26);
+    bt_req_begin();
+    static const uint8_t rep_b[] = {0xa1, 0x01, 0x00, 0x00, 0x52, 0, 0, 0, 0, 0};
+    bt_hid_send_report(0x42, rep_b, sizeof(rep_b)); /* host B's channel; the target is A */
+    bt_req_end(true, true);
+    rx_all(got, sizeof(got));
+    CHECK(s_reports[1] == 1 && strcmp(got, "NACK 26 not_sent\n") == 0,
+          "a report that went to B counts nothing for a request for A (got '%s')", got);
+
+    printf("[-] the limits run from the poll timer, with no request after them\n");
+    setup_hosts();
+    s_fake_refuse_reports = true;
+    fifo_lines("TARGET " A_STR " req=27\nKBD 52\n");
+    s_clock_ms += BT_REQ_MAX_MS;
+    btstack_timer_source_t poll_timer;
+    memset(&poll_timer, 0, sizeof(poll_timer));
+    g_running = 1;
+    cmd_poll_timeout(&poll_timer); /* the 100 ms command poll timer of bt_main.c */
+    btstack_run_loop_remove_timer(&poll_timer);
+    rx_all(got, sizeof(got));
+    CHECK(strcmp(got, "NACK 27 timeout\n") == 0, "a report still waiting 5 s later: timeout from the poll timer alone (got '%s')", got);
+    setup_hosts();
+    g_active_host_idx = 1;
+    fifo_lines("TARGET " B_STR " req=28\nKBD 52\n");
+    s_clock_ms += BT_REQ_WAKE_MAX_MS - 1;
+    bt_req_tick();
+    rx_all(got, sizeof(got));
+    CHECK(got[0] == '\0', "a kept key: no answer before 30 s (got '%s')", got);
+    s_clock_ms += 1;
+    bt_req_tick();
+    rx_all(got, sizeof(got));
+    CHECK(strcmp(got, "NACK 28 no_link\n") == 0 && g_pending_wake_req == 0,
+          "and no_link at 30 s from the tick alone (got '%s')", got);
+    setup_hosts();
+    bt_req_take(29);
+    bt_req_begin();
+    g_bt_req_cur = 0; /* a line whose handler never ended its request */
+    s_clock_ms += BT_REQ_MAX_MS;
+    bt_req_tick();
+    rx_all(got, sizeof(got));
+    CHECK(strcmp(got, "NACK 29 not_sent\n") == 0, "a request left open is answered not_sent, its slot freed (got '%s')", got);
+
+    printf("[-] a full table, and the same id twice (hub_daemon restarted)\n");
+    setup_hosts();
+    for (int i = 0; i < BT_REQ_MAX; i++) {
+        bt_req_take(200 + i);
+        bt_req_begin();
+        bt_req_note_report(true, A_STR);
+        bt_req_end(true, true); /* waits for its report */
+        s_clock_ms += 1;
+    }
+    rx_all(got, sizeof(got));
+    CHECK(got[0] == '\0', "%d requests waiting: no answer (got '%s')", BT_REQ_MAX, got);
+    fifo_lines("TARGET " A_STR " req=300\nKBD 52\n");
+    rx_all(got, sizeof(got));
+    CHECK(strcmp(got, "NACK 200 too_many\nACK 300 " A_STR "\n") == 0,
+          "one more: the oldest is given up (too_many) and the new one answered (got '%s')", got);
+    fifo_lines("TARGET " A_STR " req=201\nKBD 51\n");
+    rx_all(got, sizeof(got));
+    CHECK(strcmp(got, "ACK 201 " A_STR "\n") == 0, "the same id again: the new request is answered (got '%s')", got);
+    bt_req_report_done(201, 1, NULL);
+    rx_all(got, sizeof(got));
+    CHECK(got[0] == '\0', "the old request of that id was dropped: its report answers nothing (got '%s')", got);
+    int open_left = 0, used = 0;
+    for (int i = 0; i < BT_REQ_MAX; i++) {
+        if (s_brq_req[i].state == BRQ_REQ_OPEN) open_left++;
+        if (s_brq_req[i].state != BRQ_REQ_FREE && s_brq_req[i].id == 201) used++;
+    }
+    CHECK(open_left == 0 && used == 0, "no slot left open, none with that id (%d open, %d)", open_left, used);
+    for (int i = 0; i < BT_REQ_MAX; i++) {
+        if (s_brq_req[i].state != BRQ_REQ_FREE) brq_req_free(&s_brq_req[i]);
+    }
     bt_reply_clock = bt_reply_mono_ms;
 }
 
@@ -289,6 +385,12 @@ static void test_links(void) {
     rx_all(got, sizeof(got));
     snprintf(expect, sizeof(expect), "LINK_DOWN " A_STR " host 6000 %u\n", seq0 + 3);
     CHECK(strcmp(got, expect) == 0, "the host closed its link: LINK_DOWN host (got '%s')", got);
+    g_hosts[0].link_ms = 6500; /* closed again since: only the time changed */
+    update_status("ready");
+    rx_all(got, sizeof(got));
+    snprintf(expect, sizeof(expect), "LINK_DOWN " A_STR " host 6500 %u\n", seq0 + 4);
+    CHECK(strcmp(got, expect) == 0, "a new time alone is an event (got '%s')", got);
+    seq0++;
 
     host_link_open_failed(&g_hosts[1], 0x04); /* page timeout */
     g_hosts[1].link_ms = 7000;
@@ -299,7 +401,7 @@ static void test_links(void) {
 
     execute_btstack_cmd("link_sync");
     rx_all(got, sizeof(got));
-    snprintf(expect, sizeof(expect), "HELLO %ld 1 %u 2 " A_STR " down host 6000 " B_STR " down timeout 7000\n", (long)getpid(), seq0 + 5);
+    snprintf(expect, sizeof(expect), "HELLO %ld 1 %u 2 " A_STR " down host 6500 " B_STR " down timeout 7000\n", (long)getpid(), seq0 + 5);
     CHECK(strcmp(got, expect) == 0, "link_sync: HELLO with every host's link (got '%s')", got);
 
     memset(&g_hosts[1], 0, sizeof(g_hosts[1]));
@@ -308,6 +410,13 @@ static void test_links(void) {
     rx_all(got, sizeof(got));
     snprintf(expect, sizeof(expect), "LINK_GONE " B_STR " %u\n", seq0 + 6);
     CHECK(strcmp(got, expect) == 0, "a host that left the table: LINK_GONE (got '%s')", got);
+
+    bt_reply_init(); /* hub_btstack started again: hub_daemon forgets the links it had */
+    rx_all(got, sizeof(got));
+    update_status("ready");
+    rx_all(got, sizeof(got));
+    snprintf(expect, sizeof(expect), "LINK_DOWN " A_STR " host 6500 %u\n", seq0 + 8);
+    CHECK(strcmp(got, expect) == 0, "after a start every host's link is sent again (got '%s')", got);
 }
 
 static void test_no_daemon(void) {
