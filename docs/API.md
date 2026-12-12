@@ -4295,6 +4295,15 @@ exist, every path that sends device commands could reach Home Assistant. So:
   reply, logged for the topics without a reply) unless the Hub logs in to the broker with a user
   name and a password, as for development update channels (10.6a).
 - REST and WebSocket follow the roles of 11.5, as for every device.
+- Activities are not device commands chosen by the caller (decided): an activity sends its Home
+  Assistant steps whoever started it, as a normal user action. An activity started from port
+  8088 (`runactivity`), or over MQTT without a broker login, runs its Home Assistant steps, and so
+  does Help's repair of the running activity (4.11, `activity_help`: the activity's own steps
+  again). The refusal while authentication is off still holds for them.
+- Help's answer (`activity_help_answer` with `on: false`) sends one device's power toggle chosen
+  by the caller: it is a device command and gets the refusals above (over MQTT without a broker
+  login `403`; port 8088 has no Help). A refused answer is not used up: the question stays open
+  for an answer by another way.
 
 ### 12.2 Catalog: `ha_catalog` (integration to Hub)
 
@@ -4683,13 +4692,19 @@ on the main loop blocks at all:
 
 **As implemented.** Where the text above leaves a choice open:
 
-- `requestId` is 16 lowercase hexadecimal characters, unique for as long as `hub_daemon` runs.
-- Checks before anything is sent, in this order: a `device` name (`400`), an unknown command
-  (`404`, REST `500` as for any device), `exported: false` (`409`), port 8088 (`403`),
-  authentication off (`403`), MQTT without a broker login (`403`), the value (`400`), no bridge
-  (`503`). A `release` meets only the three `403` checks: with no bridge, or for a slider without
-  a value, it is answered `200` and sends nothing (the key it ends was never sent, or is dropped
-  with the bridge).
+- `requestId` is 16 lowercase hexadecimal characters: 8 random bytes for each command, never the
+  id of a command still waiting for its result.
+- Checks before anything is sent, in this order: port 8088 for a `HomeAssistant` device (`403`,
+  before anything else, so that port learns nothing about the device), a `device` name (`400`),
+  an unknown command (`404`, REST `500` as for any device), port 8088 for a Combined device's
+  `ha` command (`403`), `exported: false` (`409`), authentication off (`403`), MQTT without a
+  broker login (`403`), the value (`400`), no bridge (`503`). A `release` skips the value and the
+  bridge check: with no bridge, or for a slider without a value, it is answered `200` and sends
+  nothing (the key it ends was never sent, or is dropped with the bridge).
+- The checks of 12.1 follow the way the request came in, not the `origin` shown to Home
+  Assistant: Help's answer goes out with origin `repair` but is refused over MQTT without a broker
+  login (12.1).
+- A refused command is logged once per key press, not again for each beat of a held key.
 - The same order and gaps as any other command: the 90 ms duplicate filter, `interKeyDelay` and
   `interDeviceDelay` for senders that are not live, and one send at a time, so the commands of a
   device reach the bridge in the order they were sent.
@@ -4700,16 +4715,25 @@ on the main loop blocks at all:
   (600 ms).
 - The 90 ms duplicate filter does not apply to a `slider` or `select` command with a value: two
   values in a row are two requests.
-- An activity step that names a refused `HomeAssistant` command never goes out as an infrared
-  code (the fallback that sends a step's command name as a code when it starts with `F` or
-  `0000`).
+- An activity step never sends a command of a `HomeAssistant` device, or a Combined device's
+  `ha` command, as an infrared code: not when it is refused, and not when the device has no such
+  command (the fallback that sends a step's command name as a code when it starts with `F` or
+  `0000` is for the other devices).
+- A device's `btTriggerDeviceId` that names a `HomeAssistant` device (12.3 counts it as a
+  reference) fires on that device's commands, once their checks passed, as for any device.
+- Powering a `HomeAssistant` device by class, the engine takes a command Home Assistant still
+  exports: a `power_on` with `exported: false` is passed over for an exported `power_toggle`.
+- Results are read by the main loop, which can be busy for seconds (an activity step's device
+  gap, a test sequence, an MQTT job). A command's 2 s end only once the main loop has read the
+  bridge's socket empty after them, and at the latest 2 s later: an answer that came in time and
+  waited unread counts. So a sender can wait up to 4 s when the main loop was busy.
 - The table of 32 entries holds every sent command, waited for or not; a full table drops the
   oldest (`504` to its sender if one waits).
 - A dry run of the Hub (`hub_daemon --dry-run`) logs a Home Assistant command and sends nothing,
   as for every other device; without a bridge it answers `503` as a real send does.
-- An activity's Home Assistant steps go out with origin `activity` whoever started it: port 8088
-  (`runactivity`) and MQTT `<base>/activity/set` without a broker login start activities, as a
-  remote key does (12.1 refuses device commands from them, not activities).
+- An activity's Home Assistant steps go out with origin `activity` whoever started it (decided,
+  12.1): port 8088 (`runactivity`) and MQTT `<base>/activity/set` without a broker login start
+  activities, as a remote key does. Help's answer is a device command and is refused there.
 - A failed command (`502`, `504`, `503` while it waited) is logged in one line: command, device,
   `requestId`, origin, code and the integration's error. Ignored results are logged at most once
   a second, with the number ignored since.
