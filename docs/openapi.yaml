@@ -219,7 +219,7 @@ paths:
             description: First frame after the upgrade and the reply to get_snapshot
             example:
               type: snapshot
-              hub: {hub_id: "20140101120000-000001", hub_name: Living Room Hub, version: 2.2.0, api_version: 2, capabilities: [events, snapshot, ws_auth, ws_keepalive, ir_raw, ir_capture, mdns, legacy, mqtt_v2, rf_wake, update_state, sleep_timer, device_state, device_state_reports], auth_enabled: false, uptime_sec: 34821, boot_time: 1762352379, legacy_enabled: false, mdns_enabled: false, ir_capture: false, updating: false, update_state: idle}
+              hub: {hub_id: "20140101120000-000001", hub_name: Living Room Hub, version: 2.2.0, api_version: 2, capabilities: [events, snapshot, ws_auth, ws_keepalive, ir_raw, ir_capture, mdns, legacy, mqtt_v2, rf_wake, update_state, sleep_timer, device_state, device_state_reports, bt_ack], auth_enabled: false, uptime_sec: 34821, boot_time: 1762352379, legacy_enabled: false, mdns_enabled: false, ir_capture: false, updating: false, update_state: idle}
               activity_state: {type: activity_state, activity: "-1", state: 0, stateName: idle, busy: false, sending: false, queued: null, seq: 3, ts: 1762387100}
               bt_status: null
               rf_status: null
@@ -256,7 +256,7 @@ paths:
                 version: 2.2.0
                 commit: abc1234
                 api_version: 2
-                capabilities: [events, snapshot, ws_auth, ws_keepalive, ir_raw, ir_capture, mdns, legacy, mqtt_v2, rf_wake, update_state, sleep_timer, device_state, device_state_reports]
+                capabilities: [events, snapshot, ws_auth, ws_keepalive, ir_raw, ir_capture, mdns, legacy, mqtt_v2, rf_wake, update_state, sleep_timer, device_state, device_state_reports, bt_ack]
                 legacy_enabled: false
                 mdns_enabled: true
                 ir_capture: false
@@ -2197,7 +2197,7 @@ paths:
                   description: >-
                     Bluetooth commands only: wait up to 2 s for hub_btstack's reply (API.md 5.1, 6.9) and give it
                     in a bt object (200 acked, 503 nacked, 202 pending or unknown, 200 untracked). Ignored for
-                    other commands and with live true.
+                    other commands and with live true. A Hub that has it announces the capability bt_ack.
                 pronto: {type: string, description: "Pronto hex, or a Harmony code (also accepted as code or raw), sent as one press as a tap of a saved command (API.md 5.1, Frames of a press); a learned code once"}
                 port: {type: integer, default: 7}
                 repeats: {type: integer, minimum: 0, maximum: 20, default: 3, description: "N of the press of a pronto code: frames after the first (higher is 20; 0 the start part alone); left out, 3 as for a device without pressMinRepeats"}

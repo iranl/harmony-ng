@@ -42,7 +42,7 @@ Returns high-level hub status, firmware, identity, active activity, flash space,
     "version": "2.2.0",
     "commit": "abc1234",
     "api_version": 2,
-    "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake", "update_state", "sleep_timer", "device_state", "device_state_reports"],
+    "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake", "update_state", "sleep_timer", "device_state", "device_state_reports", "bt_ack"],
     "legacy_enabled": false,
     "mdns_enabled": true,
     "boot_time": 1762352379,
@@ -116,7 +116,9 @@ Returns high-level hub status, firmware, identity, active activity, flash space,
     `<base>/sleep_timer`), `device_state` (the device state of section 13: `GET
     /api/device-state`, the `device_state` event, the snapshot's `device_state`, MQTT
     `<base>/device_state`), `device_state_reports` (reports of the `ha` source accepted, 13.4: the
-    `device_state` action, `POST /api/device-state`, MQTT `<base>/device_state/report`).
+    `device_state` action, `POST /api/device-state`, MQTT `<base>/device_state/report`), `bt_ack`
+    (replies for Bluetooth commands, 6.9: the `"wait"` option of `POST /api/ir-send` 5.1, and the
+    Bluetooth link of the device state 13.2 taken from `hub_btstack`'s link events).
   - `legacy_enabled`, `mdns_enabled`: mirror the settings of the Logitech protocol shim (default
     off) and the mDNS responder (default on), see 1.9.
   - `ir_capture`: whether the IR capture mode (5.5) is on; `false` at every start, never stored.
@@ -1956,7 +1958,8 @@ command of an HTTP or TCP device that finds their send queue full `503` `"send q
   (`interKeyDelay`, `interDeviceDelay`), and for an HTTP or TCP device it is dropped when it
   waited too long in the send queue, and may take the place of a live key over 1 s old when the
   queue is full (3.9). Leave it out for automations: their commands wait their turn and go out.
-- **`wait`** (optional, default `false`, Bluetooth commands only): `true` makes the request wait
+- **`wait`** (optional, default `false`, Bluetooth commands only; a Hub that has it announces
+  the capability `bt_ack`, 1.2): `true` makes the request wait
   up to 2 s for `hub_btstack`'s reply (6.9) and gives it in a `bt` object:
   - `200` `"bt": {"result": "acked", "host": "<addr>"}`: the key went out to that host (for a
     tap, its press: 6.9);
@@ -2421,7 +2424,9 @@ Sends one mouse report to a Bluetooth host. Open to the `user` role (11.5).
 a `TARGET <addr>` line, then the command line (`KBD_DOWN 51`, `CONSUMER 223`, `RELEASE`, ...).
 `hub_btstack` now says whether the command really went out, and tells `hub_daemon` when a host's
 link opens or closes. This is an internal protocol between the two programs; clients see it only
-through `"wait"` (5.1), the log and the device state (13.2).
+through `"wait"` (5.1), the log and the device state (13.2). A Hub with all of this announces
+the capability `bt_ack` (1.2); a client that sends `"wait"` checks it first, since an older Hub
+ignores the field and answers as without it.
 
 **Request ids.** `hub_daemon` adds `req=<id>` to the `TARGET` line (`TARGET <addr> req=17`), an
 integer from 1 that wraps. It does so only after it got a `HELLO` from the running `hub_btstack`
@@ -3999,7 +4004,7 @@ above 65535 bytes uses the 64-bit length form of RFC 6455).
   "type": "snapshot",
   "msgId": 8,
   "hub": {"hub_name": "Living Room Hub", "hub_id": "20140101120000-000001", "version": "2.2.0",
-          "api_version": 2, "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake", "update_state", "sleep_timer", "device_state", "device_state_reports"],
+          "api_version": 2, "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake", "update_state", "sleep_timer", "device_state", "device_state_reports", "bt_ack"],
           "legacy_enabled": false, "mdns_enabled": true, "boot_time": 1762352379, "ir_capture": false,
           "updating": false, "update_state": "idle", "auth_enabled": false, "uptime_sec": 34821},
   "activity_state": {"type": "activity_state", "activity": "-1", "state": 0, "stateName": "idle", "busy": false, "sending": false, "queued": null, "seq": 3, "ts": 1762387100},

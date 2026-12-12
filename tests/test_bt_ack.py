@@ -271,6 +271,14 @@ def main():
         hub.start()
         fake.attach_pipe(os.path.join(hub.mock_dir, "bthid_input"))
 
+        print("[-] capability bt_ack")
+        st, s = hub.http_get("/api/status")
+        check("bt_ack" in (s or {}).get("capabilities", []), "capability bt_ack in GET /api/status")
+        ws = hub.ws()
+        snap = ws.recv_json(timeout=5) or {}
+        check("bt_ack" in snap.get("hub", {}).get("capabilities", []), "and in the snapshot's hub.capabilities")
+        ws.close()
+
         print("[-] an older hub_btstack (no HELLO)")
         time.sleep(0.3)
         check("link_sync" in fake.take_cmds(), "hub_daemon asks a running hub_btstack for its links at start")
