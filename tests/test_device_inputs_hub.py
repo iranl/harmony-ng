@@ -37,6 +37,7 @@ PORT_LOAD = 9441
 PORT_HA = 9442
 PORT_MQTT = 9443
 PORT_MASK = 9444
+PORT_REPORT = 9445
 BASE = "harmony/hub"
 failed = 0
 
@@ -303,6 +304,55 @@ def test_mask_and_views():
               "the stored file keeps the password and no HomeAssistant list")
 
 
+def test_report_input():
+    print("[-] a reported input (docs/API.md 13.4) is one of the device's inputs")
+    tv_dev = tv(inputs=[{"name": "HDMI 1", "command": "InputHdmi1"}, {"name": "TV", "command": "InputTv"}],
+                stateSource="ha")
+    box = {"id": "4", "name": "Box", "type": "IR", "stateSource": "ha",
+           "commands": [{"id": "b1", "name": "PowerOn", "keyCode": "x", "raw": "x"}]}
+    ha = ha_device()
+    ha["stateSource"] = "ha"
+    seq = [0]
+
+    def send(states):
+        seq[0] += 1
+        return hub.http_post("/api/device-state", {"reporter": "ha", "session": 1, "seq": seq[0], "states": states})
+
+    def entry(dev_id):
+        st, r = hub.http_get("/api/device-state")
+        return next((e for e in (r or {}).get("devices", []) if e.get("device") == dev_id), {})
+
+    def state(dev, inp):
+        return {"device": dev, "available": True, "power": "on", "input": inp}
+
+    with HubHarness(port=PORT_REPORT, env={"HARMONY_TEST_REPORT_GAP_MS": "50"},
+                    extra_config_files={"devices.json": {"devices": [tv_dev, box, ha]}}) as hub:
+        st, r = send([state("3", "HDMI 1"), state("4", "Anything at all"), state("21", "Netflix")])
+        check(st == 200 and r.get("accepted") == 3 and r.get("rejected") == [],
+              "names from the lists, and any text for a device without a list: all taken", "%s %s" % (st, r))
+        check(entry("3").get("input") == "HDMI 1" and entry("4").get("input") == "Anything at all"
+              and entry("21").get("input") == "Netflix", "stored as reported", str([entry("3"), entry("4"), entry("21")]))
+        time.sleep(0.1)
+        st, r = send([state("3", "hdmi 1"), state("21", "NETFLIX")])
+        check(st == 200 and r.get("accepted") == 2 and entry("3").get("input") == "HDMI 1"
+              and entry("21").get("input") == "Netflix",
+              "a name equal without case is taken and stored as the list spells it", "%s %s %s" % (st, r, entry("3")))
+        time.sleep(0.1)
+        st, r = send([state("3", "HDMI 9"), state("4", "HDMI 9"), state("21", "HDMI 2")])
+        rej = {e.get("device"): e.get("error") for e in (r or {}).get("rejected", [])}
+        check(st == 200 and r.get("accepted") == 1
+              and rej.get("3") == "input is not one of the device's inputs"
+              and rej.get("21") == "input is not one of the device's inputs" and "4" not in rej,
+              "a name not in the list refuses that device's entry (200, in rejected); no list: taken",
+              "%s %s" % (st, r))
+        e3 = entry("3")
+        check(e3.get("available") is False and e3.get("power") == "unknown" and e3.get("input") is None,
+              "the refused device goes to unknown, as one left out of the report (rule 1)", str(e3))
+        time.sleep(0.1)
+        st, r = send([{"device": "3", "available": True, "power": "on", "input": None}])
+        check(st == 200 and r.get("accepted") == 1, "an input of null is not checked", "%s %s" % (st, r))
+
+
 def test_mqtt():
     print("[-] MQTT inventory/<id>")
     broker = MockBroker()
@@ -330,6 +380,7 @@ def main():
     test_loader()
     test_ha()
     test_mask_and_views()
+    test_report_input()
     test_mqtt()
     if failed:
         print("[-] test_device_inputs_hub: %d failed" % failed)

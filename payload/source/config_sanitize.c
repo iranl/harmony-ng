@@ -403,6 +403,20 @@ const char *device_inputs_find(const cJSON *dev, const char *name) {
     return NULL;
 }
 
+int device_inputs_present(const cJSON *dev) {
+    if (!dev) return 0;
+    if (device_is_home_assistant(dev)) {
+        const cJSON *sel = ha_input_select(dev);
+        const cJSON *o = NULL;
+        cJSON_ArrayForEach(o, (sel ? cJSON_GetObjectItemCaseSensitive(sel, "options") : NULL)) {
+            if (cJSON_IsString(o)) return 1;
+        }
+        return 0;
+    }
+    const cJSON *in = cJSON_GetObjectItemCaseSensitive(dev, "inputs");
+    return cJSON_IsArray(in) && cJSON_GetArraySize(in) > 0;
+}
+
 int device_inputs_has_name(const cJSON *dev, const char *name) {
     return device_inputs_find(dev, name) != NULL;
 }

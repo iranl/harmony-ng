@@ -988,7 +988,18 @@ static int ds_report(const cJSON *obj, int sender, long long now, cJSON **answer
                 break;
             }
         }
-        if (!found) r->ent[k].error = "device does not exist";
+        if (!found) {
+            r->ent[k].error = "device does not exist";
+            continue;
+        }
+        /* a device with an input list takes only one of its names (13.4, design 5.1), stored as
+         * the list spells it; a device without a list keeps the text rule alone */
+        ds_fields_t *f = &r->ent[k].f;
+        if ((f->set & DS_F_INPUT) && device_inputs_present(dev)) {
+            const char *name = device_inputs_find(dev, f->input);
+            if (!name) r->ent[k].error = "input is not one of the device's inputs";
+            else snprintf(f->input, sizeof(f->input), "%s", name);
+        }
     }
     config_store_release(&snap);
     pthread_mutex_lock(&g_lock);

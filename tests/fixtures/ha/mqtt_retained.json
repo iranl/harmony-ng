@@ -2,7 +2,7 @@
   "harmony/hub/activity_state": {
     "type": "activity_state",
     "seq": 1,
-    "ts": 1797099573,
+    "ts": 1797103378,
     "activity": "-1",
     "state": 0,
     "stateName": "idle",
@@ -13,7 +13,7 @@
   "harmony/hub/bt": {
     "type": "bt_status",
     "seq": 3,
-    "ts": 1797099573,
+    "ts": 1797103378,
     "backend": "btstack",
     "pid": 1,
     "state": "connecting",
@@ -82,17 +82,17 @@
   "harmony/hub/config": {
     "type": "config",
     "files": {
-      "devices": 1797099573,
-      "activities": 1797099573,
-      "settings": 1797099573,
-      "remote_map": 1797099573
+      "devices": 1797103378,
+      "activities": 1797103378,
+      "settings": 1797103378,
+      "remote_map": 1797103378
     },
-    "inventory_version": "f4ca48d9",
-    "ts": 1797099573
+    "inventory_version": "45914a11",
+    "ts": 1797103378
   },
   "harmony/hub/device_state": {
     "type": "device_state_list",
-    "ts": 1797099573,
+    "ts": 1797103378,
     "devices": [
       {
         "device": "1",
@@ -105,7 +105,7 @@
         "playing": null,
         "app": null,
         "level": null,
-        "since": 1797099573,
+        "since": 1797103379,
         "age": null
       }
     ]
@@ -149,13 +149,13 @@
     "updating": false,
     "update_state": "idle",
     "auth_enabled": false,
-    "uptime_sec": 199460,
+    "uptime_sec": 203265,
     "ip": "192.0.2.10",
     "device_count": 2,
     "command_count": 8,
     "ha_discovery": true,
     "discovery_prefix": "homeassistant",
-    "ts": 1797099573
+    "ts": 1797103378
   },
   "harmony/hub/inventory/1": {
     "type": "inventory_device",
@@ -195,7 +195,7 @@
   },
   "harmony/hub/inventory/index": {
     "type": "inventory_index",
-    "inventory_version": "f4ca48d9",
+    "inventory_version": "45914a11",
     "devices": [
       {
         "id": "1",
@@ -230,7 +230,7 @@
   "harmony/hub/rf": {
     "type": "rf_status",
     "seq": 6,
-    "ts": 1797099574,
+    "ts": 1797103380,
     "running": true,
     "ok": true,
     "fw_version": "v39.00",

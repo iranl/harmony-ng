@@ -108,6 +108,9 @@ cJSON *device_inputs_view(const cJSON *dev);
  * a reported "input" (13.4) uses it. */
 const char *device_inputs_find(const cJSON *dev, const char *name);
 int device_inputs_has_name(const cJSON *dev, const char *name);
+/* The device has an input list (its own, or a HomeAssistant device's view with at least one name):
+ * a reported "input" must then be one of its names (13.4) */
+int device_inputs_present(const cJSON *dev);
 /* A command renamed by a save keeps its inputs: each entry follows the id its command had in
  * cmds_before (the commands before the save, only "id" and "name" are read) to the name the
  * command with that id has now, so a swap of two names keeps each entry on its command. An entry

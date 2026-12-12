@@ -284,7 +284,8 @@ def main():
             ws.close()
 
             # device state reports (docs/API.md 13.4): one report on the REST route, the device_state
-            # event it causes, then one on the WebSocket action and its ack (recorded last, so the
+            # event it causes, then one on the WebSocket action and its ack; the input is one of the
+            # device's inputs (ds_devices), as a device with a list takes no other (recorded last, so the
             # fixtures above keep the ha device unknown)
             st, es = hub.http_get("/api/device-state")
             ha_id = [e["device"] for e in es["devices"] if e["source"] == "ha"][0]
@@ -292,7 +293,7 @@ def main():
             ws.recv_json(5)  # snapshot
             ws.drain(0.3)
             report = {"reporter": "ha", "session": 1764769912000, "seq": 17, "states": [
-                {"device": ha_id, "available": True, "power": "on", "input": "HDMI 2", "volume": 0.35,
+                {"device": ha_id, "available": True, "power": "on", "input": "HDMI 1", "volume": 0.35,
                  "muted": False, "playing": "playing", "app": "Netflix"},
                 {"device": "99", "available": True, "power": "on"}]}
             st, resp = hub.http_post("/api/device-state", report)

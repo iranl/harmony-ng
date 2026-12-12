@@ -117,7 +117,8 @@ Returns high-level hub status, firmware, identity, active activity, flash space,
     /api/device-state`, the `device_state` event, the snapshot's `device_state`, MQTT
     `<base>/device_state`), `device_state_reports` (reports of the `ha` source accepted, 13.4: the
     `device_state` action, `POST /api/device-state`, MQTT `<base>/device_state/report`),
-    `device_inputs` (a device's `inputs`, checked on every save, import and load: 3.1, 3.2).
+    `device_inputs` (a device's `inputs`, checked on every save, import and load: 3.1, 3.2; a
+    reported `input` must be one of them: 13.4).
   - `legacy_enabled`, `mdns_enabled`: mirror the settings of the Logitech protocol shim (default
     off) and the mDNS responder (default on), see 1.9.
   - `ir_capture`: whether the IR capture mode (5.5) is on; `false` at every start, never stored.
@@ -4924,7 +4925,7 @@ A reporter sends the state of every device it reports in one object:
 | `states[].device` | Hub device id |
 | `available` | bool: the reporter can see the device; required |
 | `power` | `on`, `off` or `unknown`; required. A device with no power state, such as a cover, reports `unknown` |
-| `input` | 1 to 63 bytes, or null: an input name of the device as configured on the Hub; for a `HomeAssistant` device, one of the `options` of its input `select` (12.2: the first exported `select` of class `input`, or without a class with `stateField` `input`). Devices now have this list (`inputs`, a name and the command that selects it, 3.2; capability `device_inputs`), but today the Hub still checks the length and the text only: a report is not compared with the list yet. That check follows (roadmap 3.14): `input` will then have to be one of the device's names, and another name will refuse that device's entry |
+| `input` | 1 to 63 bytes, or null: an input name of the device as configured on the Hub; for a `HomeAssistant` device, one of the `options` of its input `select` (12.2: the first exported `select` of class `input`, or without a class with `stateField` `input`). When the device has an input list (its own `inputs`, 3.2, or a `HomeAssistant` device's view, capability `device_inputs`), `input` must be one of its names, compared without case for ASCII letters (the exact name first). Another name rejects that device's entry: `200`, the entry in `rejected` with `"error": "input is not one of the device's inputs"`, as for a device that does not exist (below). A name equal to one of the list only without case is stored, and given out, as the list spells it (a report of `"hdmi 1"` is read back as `"HDMI 1"`). A device without a list takes any text that keeps the rule above: there is nothing to compare it with |
 | `volume`, `muted`, `playing`, `app` | 0 to 1, bool, `playing` / `paused` / `idle`, string up to 32 bytes; each may be null or left out |
 | `level` | 0 to 1 (brightness, position or speed); may be null or left out |
 
@@ -4970,7 +4971,9 @@ An entry is rejected when the device does not exist, its `stateSource` does not 
 reporter (`ha` takes reports from `ha` only, `plugin` from that device's plugin only; a device
 the loader runs as `assumed`, 13.1, gives `"state source is assumed"`), or a value is out of range
 or missing (`available` and `power`), or `input` or `app` is not UTF-8 text without control
-characters; the other entries are applied. The first reason found is
+characters, or `input` is not one of the names of a device that has an input list
+(`"input is not one of the device's inputs"`, see the `input` row above); the other entries are
+applied. The first reason found is
 given. A device of the reporter whose entry is rejected is not applied: like a device left out it
 goes to `unknown` (rule 1). `age` (13.5) counts from the last report that applied an entry of
 that device. Each entry needs `device` as a string of 1 to 63 bytes: an entry that is not an
