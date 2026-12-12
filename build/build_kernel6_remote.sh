@@ -8,13 +8,14 @@
 #   harmony-remote-initramfs.uImage  same kernel with a BusyBox shell in RAM, for a serial test
 #                                    boot from U-Boot (tools/uboot_loady_boot.py: loady to
 #                                    0xc0700000, bootm). Built only when BUSYBOX is set.
-#   modules.tar.gz, config, System.map
+#   modules.tar.gz, config, System.map, Module.symvers
 #   kernel6-remote-modules.tgz      the modules the remote gets (build/kernel6_remote/modules.list
 #                                    and what those need), own modules.dep
 #
 #   KERNEL_TARBALL  kernel.org linux-$KVER.tar.xz (default ~/kbuild6/linux-$KVER.tar.xz)
 #   BUSYBOX         static ARM BusyBox (build/build_busybox.sh arm: remote/bin/busybox)
 #   HOST_TOOLS      optional prefix with flex, bison, m4 and mkimage (usr/bin, usr/share/bison)
+#   HOST_DEPMOD     depmod of the build host (default /sbin/depmod, from kmod)
 #
 # Host needs: arm-linux-gnueabi-gcc (gcc-arm-linux-gnueabi), flex, bison, bc, xz, mkimage.
 set -euo pipefail
@@ -78,6 +79,8 @@ echo "dtb-\$(CONFIG_ARCH_DAVINCI) += $DTS.dtb" >> "$DTS_DIR/Makefile"
 
 echo "=== Configuring (davinci_all_defconfig + harmony_remote.config) ==="
 tr -d '\r' < "$SRC/harmony_remote.config" > harmony_remote.config
+# CONFIG_UNUSED_KSYMS_WHITELIST of the fragment, relative to the kernel source
+tr -d '\r' < "$SRC/ksyms_whitelist" > harmony_ksyms_whitelist
 "${MAKE[@]}" davinci_all_defconfig > /dev/null
 scripts/kconfig/merge_config.sh -m .config harmony_remote.config > merge.log
 "${MAKE[@]}" olddefconfig > /dev/null
@@ -103,17 +106,23 @@ echo "=== Building kernel, modules, DTB ==="
 "${MAKE[@]}" zImage modules dtbs > build.log 2>&1 || { grep -n -m 20 -i "error" build.log >&2; exit 1; }
 cp .config "$OUT_DIR/config"
 cp System.map "$OUT_DIR/System.map"
+cp Module.symvers "$OUT_DIR/Module.symvers"  # the exports, for build/check_fallback_modules.py
 rm -rf modroot
 rm -rf harmony_drivers && mkdir harmony_drivers
 for f in "$SRC"/drivers/*.c "$SRC"/drivers/Makefile "$REPO_ROOT/build/kernel6/drivers/harmony_cc2544.c"; do
     tr -d '\r' < "$f" > "harmony_drivers/${f##*/}"
 done
-"${MAKE[@]}" M="$WORK/harmony_drivers" modules > build-drivers.log 2>&1 || { grep -n -m 20 -i "error\|warning" build-drivers.log >&2; exit 1; }
+"${MAKE[@]}" M="$WORK/harmony_drivers" modules > build-drivers.log 2>&1 || {
+    grep -n -m 20 -i "error\|warning" build-drivers.log >&2
+    ! grep -q 'undefined!' build-drivers.log ||
+        echo "A driver uses a kernel symbol not in build/kernel6_remote/ksyms_whitelist: add it there" >&2
+    exit 1
+}
 ! grep -n -i "warning" build-drivers.log >&2 || { echo "Error: driver warnings" >&2; exit 1; }
 "${MAKE[@]}" INSTALL_MOD_PATH="$WORK/modroot" INSTALL_MOD_STRIP=1 DEPMOD=true modules_install > /dev/null
 "${MAKE[@]}" M="$WORK/harmony_drivers" INSTALL_MOD_PATH="$WORK/modroot" INSTALL_MOD_STRIP=1 DEPMOD=true modules_install > /dev/null
 KREL="$(cat include/config/kernel.release)"
-/sbin/depmod -b "$WORK/modroot" "$KREL"
+"${HOST_DEPMOD:-/sbin/depmod}" -b "$WORK/modroot" "$KREL"
 tar -czf "$OUT_DIR/modules.tar.gz" -C modroot lib
 
 # the remote's subset (modules.list and what those need), own modules.dep
@@ -127,7 +136,7 @@ rm -rf modset && mkdir -p "modset/lib/modules/$KREL"
         mkdir -p "$WORK/modset/lib/modules/$KREL/$(dirname "$m")" && cp "$m" "$WORK/modset/lib/modules/$KREL/$m"
     done)
 cp "modroot/lib/modules/$KREL"/modules.builtin* "modset/lib/modules/$KREL/"
-/sbin/depmod -b "$WORK/modset" "$KREL"
+"${HOST_DEPMOD:-/sbin/depmod}" -b "$WORK/modset" "$KREL"
 tar -czf "$OUT_DIR/kernel6-remote-modules.tgz" -C modset/lib/modules "$KREL"
 echo "kernel6-remote-modules.tgz: $(find modset -name '*.ko' | wc -l) modules, $(du -sk modset | cut -f1) KB"
 
