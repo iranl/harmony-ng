@@ -47,8 +47,9 @@ if [ $r = 0 ]; then
 fi
 
 # ipv6_up <ipv6.ko>: IPv6 with addresses that do not carry the MAC. Loaded with IPv6 off on every
-# interface; then each interface (and the default for later ones) gets random stable addresses
-# (addr_gen_mode 3, not the EUI-64 of the MAC); then IPv6 goes on. The sysctls exist only once the
+# interface; then each interface (and the default for later ones) gets random addresses
+# (addr_gen_mode 3, not the EUI-64 of the MAC; the kernel draws a new secret per interface, so they
+# change at each boot and when a USB adapter comes back); then IPv6 goes on. The sysctls exist only once the
 # module is loaded, so nothing can come up between the two with the MAC's address.
 ipv6_up() {
     insmod "$1" disable_ipv6=1 || return 1

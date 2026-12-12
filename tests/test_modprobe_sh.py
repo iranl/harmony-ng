@@ -134,6 +134,30 @@ class ModprobeScript(unittest.TestCase):
         self.assertEqual(set(self.sysctls("addr_gen_mode").values()), {"3"})
         self.assertEqual(set(self.sysctls("disable_ipv6").values()), {"0"})
 
+    def test_ipv6_addresses_mode_set_before_ipv6_goes_on(self):
+        # The final values alone do not show the order: with IPv6 turned on before addr_gen_mode
+        # is 3, the interfaces get the MAC's address first and the end state is the same. The
+        # trace (sh -x) shows the order of the writes: every addr_gen_mode before any
+        # disable_ipv6, and both after the module is in with IPv6 off.
+        self.flag.write_text("")
+        res = subprocess.run(["sh", "-x", str(SCRIPT), "-q", "net-pf-10"], env=self.env, capture_output=True,
+                             text=True, timeout=30)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        trace = res.stderr.splitlines()
+        load = [i for i, ln in enumerate(trace) if ln.startswith("+ insmod") and ln.endswith("ipv6.ko disable_ipv6=1")]
+        self.assertEqual(len(load), 1, res.stderr)
+        mode = [i for i, ln in enumerate(trace) if ln.startswith("+ echo 3")]
+        on = [i for i, ln in enumerate(trace) if ln.startswith("+ echo 0")]
+        # default, each interface (all, default, lo, ath0 under conf/), then all
+        self.assertEqual((len(mode), len(on)), (6, 6), res.stderr)
+        self.assertLess(load[0], min(mode))
+        self.assertLess(max(mode), min(on))
+        # the same order by the files the loop looked at
+        mode_f = [i for i, ln in enumerate(trace) if ln.startswith("+ [ -f ") and ln.endswith("/addr_gen_mode ]")]
+        on_f = [i for i, ln in enumerate(trace) if ln.startswith("+ [ -f ") and ln.endswith("/disable_ipv6 ]")]
+        self.assertTrue(mode_f and on_f, res.stderr)
+        self.assertLess(max(mode_f), min(on_f))
+
     def test_ipv6_loaded_already(self):
         # loaded (on a Pro 2400 possibly with disable=1 by bridge): nothing more to do
         self.flag.write_text("")
