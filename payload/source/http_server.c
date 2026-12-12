@@ -38,14 +38,21 @@
 _Static_assert(WS_CRED_MAX >= HTTP_AUTH_CRED_MAX, "WS_CRED_MAX must hold a credential of HTTP_AUTH_CRED_MAX bytes");
 
 #define HTTP_REQ_BUF_SIZE 8192
-#define STATIC_CACHE_MAX_ENTRIES 32
+/* 64 slots: the new app alone has about 25 files, next to the legacy web UI, icons and plugin pages */
+#define STATIC_CACHE_MAX_ENTRIES 64
 #define STATIC_CACHE_MAX_SIZE (384 * 1024)
+
+/* The new app (app/ui, roadmap 5.2) is served under /app/, next to the legacy web UI at /, until
+ * it becomes the default */
+#define APP_PREFIX "/app/"
+#define APP_PAGE "/app/index.html"
 
 /* Files served from flash, kept in memory. An entry remembers the file it was read from and
  * is dropped when that file changes, so a Web UI deploy is served without a restart: the file
  * is looked at (stat, no data read) at most once every STATIC_CACHE_CHECK_SEC per entry. A
- * changed /index.html drops every entry: a new web UI names new hashed bundles, and the entries
- * of the old ones, never asked for again, would keep their slots and memory until a restart.
+ * changed page (/index.html, or /app/index.html of the new app) drops every entry: a new web UI
+ * names new hashed bundles, and the entries of the old ones, never asked for again, would keep
+ * their slots and memory until a restart.
  * A request holds an entry while it sends it; a dropped entry is freed by its last user. */
 #define STATIC_CACHE_CHECK_SEC 2
 struct static_cache_entry {
@@ -105,7 +112,7 @@ static struct static_cache_entry *static_cache_find(const char *rel_path, int is
         if (now - e->checked >= STATIC_CACHE_CHECK_SEC) {
             struct stat st;
             if (stat(e->src_path, &st) != 0 || st.st_mtime != e->src_mtime || st.st_size != e->src_size) {
-                if (strcmp(rel_path, "/index.html") == 0) {
+                if (strcmp(rel_path, "/index.html") == 0 || strcmp(rel_path, APP_PAGE) == 0) {
                     for (int j = 0; j < g_static_cache_count; j++) {
                         if (g_static_cache[j].data) static_cache_drop(&g_static_cache[j]);
                     }
@@ -247,11 +254,36 @@ static int serve_packed_icon(int client_fd, const char *req, const char *name, i
     return 1;
 }
 
+/* /app without its slash, or an address with a folder below /app/ (/app/a/b/): the app's files
+ * are relative ("./assets/..."), and from there they would resolve to /assets/, the legacy web
+ * UI's folder, or to /app/a/b/assets/, which does not exist. The app routes by #hash only, so its
+ * page is always at /app/. The browser keeps the #route over a redirect. */
+static int send_app_redirect(int client_fd, int keep_alive) {
+    char header[256];
+    int hlen = snprintf(header, sizeof(header),
+        "HTTP/1.1 301 Moved Permanently\r\n"
+        "Location: " APP_PREFIX "\r\n"
+        "Content-Length: 0\r\n"
+        "Connection: %s\r\n"
+        "%s\r\n",
+        keep_alive ? "keep-alive" : "close", keep_alive ? "Keep-Alive: timeout=2, max=64\r\n" : "");
+    http_send_all(client_fd, header, (size_t)hlen);
+    return 1;
+}
+
 static int serve_static_file(int client_fd, const char *req, const char *path, int keep_alive) {
     if (strstr(path, "..")) return 0;
+    /* An address with no file name opens a page: the new app's under /app/, else the legacy one.
+     * The app's page is not replaced by the legacy one when it is missing (a Hub without it). */
+    int app_page = strncmp(path, APP_PREFIX, strlen(APP_PREFIX)) == 0 && !strchr(path, '.');
+    if (strcmp(path, "/app") == 0 || (app_page && strchr(path + strlen(APP_PREFIX), '/')))
+        return send_app_redirect(client_fd, keep_alive);
 
     char rel_path[256];
-    if (strcmp(path, "/") == 0 || path[0] == '\0' || !strchr(path, '.')) {
+    if (app_page) {
+        strncpy(rel_path, APP_PAGE, sizeof(rel_path) - 1);
+        rel_path[sizeof(rel_path) - 1] = '\0';
+    } else if (strcmp(path, "/") == 0 || path[0] == '\0' || !strchr(path, '.')) {
         strncpy(rel_path, "/index.html", sizeof(rel_path) - 1);
         rel_path[sizeof(rel_path) - 1] = '\0';
     } else {

@@ -552,10 +552,11 @@ drop_icons() {
 
 # www_room_bytes PKGWWW [over]: the bytes the web UI install (do_apply step E) adds to /cache/www,
 # from file sizes: each package file adds its size less that of the installed file it replaces, and
-# the old hashed bundles and assets/icons that step E removes first count as freed when the
-# package does not bring them back. So an unchanged web UI adds 0 (du compared 4 KB pages in /tmp
-# with 512-byte blocks on JFFS2: 24 KB of growth for the same files). "over": unpacked over the
-# installed files with nothing removed first (the modular fallback's www.tar.gz).
+# the old hashed bundles, assets/icons and the new app's folder (app/) that step E removes first
+# count as freed when the package does not bring them back. So an unchanged web UI adds 0 (du
+# compared 4 KB pages in /tmp with 512-byte blocks on JFFS2: 24 KB of growth for the same files).
+# "over": unpacked over the installed files with nothing removed first (the modular fallback's
+# www.tar.gz).
 www_room_bytes() {
   {
     (cd "$1" && find . -type f) | while read -r _wf; do
@@ -571,6 +572,10 @@ www_room_bytes() {
       [ -d /cache/www/assets/icons ] && (cd /cache/www/assets/icons && find . -type f) | while read -r _wf; do
         _wf=${_wf#./}
         [ -e "$1/assets/icons/$_wf" ] || echo $(( 0 - $(wc -c < "/cache/www/assets/icons/$_wf") ))
+      done
+      [ -d /cache/www/app ] && (cd /cache/www/app && find . -type f) | while read -r _wf; do
+        _wf=${_wf#./}
+        [ -e "$1/app/$_wf" ] || echo $(( 0 - $(wc -c < "/cache/www/app/$_wf") ))
       done
     fi
   } | awk '{ s += $1 } END { print s + 0 }'
@@ -1843,6 +1848,9 @@ do_apply() {
         ln -sfn /cache/www /data/harmony/www 2>/dev/null || true
         rm -f /cache/www/assets/index-*.js* /cache/www/assets/web-*.js* /cache/www/assets/index-*.css* 2>/dev/null || true
         rm -rf /cache/www/assets/icons 2>/dev/null || true
+        # the new app (/app/) comes whole with the web UI: its old hashed bundles go with the folder,
+        # and a web UI without it (an older version) leaves no app newer than itself
+        rm -rf /cache/www/app 2>/dev/null || true
         if cp -rf "$TMPDIR/pkg/www/"* /cache/www/ 2>/dev/null; then
           # Prune raw uncompressed assets where .gz exists to save flash
           for f in /cache/www/assets/*.js /cache/www/assets/*.css /cache/www/index.html; do
@@ -1972,6 +1980,8 @@ do_apply() {
       mkdir -p /cache/www 2>/dev/null
       [ -d /data/harmony/www ] && [ ! -L /data/harmony/www ] && rm -rf /data/harmony/www 2>/dev/null || true
       ln -sfn /cache/www /data/harmony/www 2>/dev/null || true
+      # the new app (/app/) comes whole with the web UI, as in the package (step E)
+      rm -rf /cache/www/app 2>/dev/null || true
       if $TAR -xzf "$TMPDIR/www.tar.gz" -C /cache/www/ 2>/dev/null; then
         echo "[+] WebUI bundle updated in /cache/www."
       else

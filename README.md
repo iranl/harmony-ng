@@ -383,8 +383,9 @@ LINK=static TOOLCHAIN_VER=2017.05 ./build/compile_all.sh util
 bash build/build_bluez_tools.sh && bash build/build_e2fsprogs.sh
 bash build/build_kernel6.sh && bash build/build_rootfs6.sh
 
-# 5. The web UI into payload/www, gzipped as the Hub serves it
-#    (legacy = android-app/, the default; new = frontend/; run "npm install" in that folder first)
+# 5. The web UI into payload/www and the new app (app/ui, served at /app/) into payload/www/app,
+#    gzipped as the Hub serves them (legacy = android-app/, the default; new = frontend/). The
+#    packages are installed when missing (npm ci; the new app needs Node ^22.22.2, ^24.15.0 or >=26)
 python3 build/build_webui.py --ui legacy
 ```
 
