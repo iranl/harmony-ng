@@ -56,6 +56,11 @@ void mqtt_disconnect(void);
  * or "harmony_hub" alone when hub_id is empty, NULL or "unknown" */
 void mqtt_client_id_for_hub(const char *hub_id, char *out, size_t cap);
 
+/* Whether to warn about the client id after `streak` short connections in a row: at every third
+ * one (3, 6, 9, ...), not only at the first three. A Hub that keeps losing the connection never
+ * ends its streak, and the log cap drops an early warning. */
+int mqtt_short_session_warn(int streak);
+
 #ifdef __cplusplus
 }
 #endif

@@ -82,7 +82,6 @@ static int g_cleared_old = 0;
  * broker keeps dropping it (most often another client connecting with the same client id),
  * reconnecting at once only takes the connection back from that client every few seconds. */
 #define MQTT_SHORT_SESSION_MS 30000
-#define MQTT_SHORT_SESSION_WARN 3
 static long long g_mqtt_connected_at_ms;
 static int g_mqtt_short_sessions;
 
@@ -1351,9 +1350,7 @@ void hub_mqtt_tick(void) {
             }
             HUB_LOG_ERROR("MQTT connection lost after %llds (%d short in a row), reconnecting in up to %ds",
                           lasted_ms / 1000, g_mqtt_short_sessions, g_mqtt_retry_interval);
-            /* every third short loss of a streak, not only the first: a Hub that keeps losing
-             * the connection never ends its streak, and the log cap drops an early warning */
-            if (g_mqtt_short_sessions > 0 && g_mqtt_short_sessions % MQTT_SHORT_SESSION_WARN == 0)
+            if (mqtt_short_session_warn(g_mqtt_short_sessions))
                 HUB_LOG_WARN("MQTT: the broker closed the connection %d times in a row within %llds of connecting. "
                              "Is another client (another Hub?) using client id \"%s\"? Give every Hub its own "
                              "client id in the MQTT settings.",

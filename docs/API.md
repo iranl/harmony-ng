@@ -2850,7 +2850,7 @@ account and ACLs that only the Hub and trusted clients have, on a trusted networ
     warning after every third connection in a row that lasted under 30 s, and stops resetting its
     reconnect backoff). When the save leaves no client id, a first configuration stores
     `harmony_hub_` and the last 11 letters or digits of `hub_id` (`defaultClientId` of
-    `GET /api/mqtt-status`; 23 characters, the most every MQTT 3.1.1 broker accepts). A first save
+    `GET /api/mqtt-status`; 23 characters, the length every MQTT 3.1.1 broker must accept). A first save
     that sends exactly `harmony_hub`, which older web forms filled in, counts as none. A stored
     configuration without one keeps `harmony-local-mqtt`, the id it already connects with.
     A Hub configured through the web UI before this version has `harmony_hub` stored and keeps it
