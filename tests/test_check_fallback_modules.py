@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import contextlib
 import io
+import os
 import pathlib
 import struct
 import sys
 import tarfile
 import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "build"))
 import check_fallback_modules as cfm  # noqa: E402
@@ -20,7 +22,8 @@ MAGIC = "6.18.65-harmony mod_unload MIPS32_R2 32BIT "
 def module(end: str, imports=(), exports=(), weak=(), magic=MAGIC) -> bytes:
     """A 32-bit ELF file with .modinfo, .symtab and .strtab, as far as the check reads it."""
     strtab, syms = b"\0", struct.pack(end + "IIIBBH", 0, 0, 0, 0, 0, 0)
-    for names, info, shndx in ((imports, 0x10, 0), (weak, 0x20, 0), (["__ksymtab_" + e for e in exports], 0, 1)):
+    for names, info, shndx in ((imports, 0x10, 0), (weak, 0x20, 0), (["__ksymtab_" + e for e in exports], 0, 1),
+                               (["init_module"], 0x12, 1)):
         for name in names:
             syms += struct.pack(end + "IIIBBH", len(strtab), 0, 0, info, 0, shndx)
             strtab += name.encode() + b"\0"
@@ -39,14 +42,15 @@ def module(end: str, imports=(), exports=(), weak=(), magic=MAGIC) -> bytes:
 
 
 class CheckFallbackModules(unittest.TestCase):
-    def run_check(self, old: dict[str, bytes], symvers: str, end: str = ">") -> tuple[int, str]:
+    def run_check(self, old: dict[str, bytes], symvers: str, end: str = ">",
+                  archive: str = "kernel6-modules.tgz") -> tuple[int, str]:
         with tempfile.TemporaryDirectory() as tmp:
             out, root = pathlib.Path(tmp, "out"), pathlib.Path(tmp, "old", "lib", "modules", "x")
             out.mkdir()
             root.mkdir(parents=True)
             (out / "Module.symvers").write_text(symvers)
             new = module(end, ["printk"])
-            with tarfile.open(out / "kernel6-modules.tgz", "w:gz") as tar:
+            with tarfile.open(out / archive, "w:gz") as tar:
                 info = tarfile.TarInfo("6.18.65-harmony/new.ko")
                 info.size = len(new)
                 tar.addfile(info, io.BytesIO(new))
@@ -81,11 +85,35 @@ class CheckFallbackModules(unittest.TestCase):
         rc, text = self.run_check({"user.ko": user}, symvers)
         self.assertEqual(rc, 1, text)
 
+    def test_remote_archive(self):
+        rc, text = self.run_check({"a.ko": module("<", ["printk"])}, "0x0\tprintk\tvmlinux\tEXPORT_SYMBOL\t\n",
+                                  "<", "kernel6-remote-modules.tgz")
+        self.assertEqual(rc, 0, text)
+        self.assertIn("1 modules, all 1 kernel symbols", text)
+
     def test_other_kernel_version(self):
-        rc, text = self.run_check({"a.ko": module(">", ["gone"], magic="6.18.60-harmony mod_unload ")},
-                                  "0x0\tprintk\tvmlinux\tEXPORT_SYMBOL\t\n")
-        self.assertEqual(rc, 0)
-        self.assertIn("Not checked", text)
+        old = {"a.ko": module(">", ["gone"], magic="6.18.60-harmony mod_unload ")}
+        for actions in ("", "true"):
+            with self.subTest(actions=actions), mock.patch.dict(os.environ, GITHUB_ACTIONS=actions):
+                rc, text = self.run_check(old, "0x0\tprintk\tvmlinux\tEXPORT_SYMBOL\t\n")
+                self.assertEqual(rc, 0)
+                self.assertIn("Not checked: 1 of 1 modules", text)
+                self.assertEqual("::warning::" in text, bool(actions))
+
+    def test_mixed_kernel_versions(self):
+        # a module of another build is named, the others are still checked
+        extra = module(">", ["gone"], magic="6.18.60-harmony mod_unload ")
+        symvers = "0x0\tprintk\tvmlinux\tEXPORT_SYMBOL\t\n"
+        rc, text = self.run_check({"a.ko": module(">", ["spi_sync_locked"]), "extra.ko": extra}, symvers)
+        self.assertEqual(rc, 1, text)
+        self.assertIn("Not checked: 1 of 2 modules", text)
+        self.assertIn("They do not load in it: extra.ko", text)
+        self.assertIn("spi_sync_locked is not exported, a.ko", text)
+        self.assertNotIn("gone", text)
+        rc, text = self.run_check({"a.ko": module(">", ["printk"]), "extra.ko": extra}, symvers)
+        self.assertEqual(rc, 0, text)
+        self.assertIn("1 modules, all 1 kernel symbols", text)
+        self.assertNotIn("::warning::", text)
 
     def test_nothing_to_check_is_an_error(self):
         with self.assertRaises(SystemExit):

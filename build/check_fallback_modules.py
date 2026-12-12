@@ -15,7 +15,7 @@ image. On the remote that is the screen, the keys and the RF link.
 
 Exit code 1 when an import is missing: add the name to ksyms_whitelist of that kernel, or keep the
 option that provides it. Modules of another kernel version never load (as before the trimming), so
-for those the check only says so and exits 0.
+the check names those and checks the rest; with none left it exits 0 (and warns in GitHub Actions).
 """
 import os
 import struct
@@ -108,10 +108,16 @@ def main(argv):
     mods = old_modules(old_root)
     if not exports or not mods:
         raise SystemExit(f"Error: {len(exports)} kernel exports, {len(mods)} modules in {old_root}: nothing to check")
-    other = sorted({m[2] or "no vermagic" for m in mods.values()} - {magic})
+    other = {name: m for name, m in mods.items() if m[2] != magic}
     if other:
-        print(f"Not checked: the modules of {old_root} are for \"{', '.join(other)}\", the new kernel is "
-              f"\"{magic}\". They do not load in it.")
+        magics = ", ".join(sorted({m[2] or "no vermagic" for m in other.values()}))
+        print(f"Not checked: {len(other)} of {len(mods)} modules of {old_root} are for \"{magics}\", the new "
+              f"kernel is \"{magic}\". They do not load in it: {', '.join(sorted(other))}")
+        mods = {name: m for name, m in mods.items() if name not in other}
+    if not mods:
+        if os.environ.get("GITHUB_ACTIONS"):
+            print(f"::warning::No module of {os.path.basename(old_root)} loads in the new kernel (\"{magic}\"): "
+                  "after a failed update the previous root file system runs without modules")
         return 0
     own = set().union(*(m[1] for m in mods.values()))
     missing = {}
