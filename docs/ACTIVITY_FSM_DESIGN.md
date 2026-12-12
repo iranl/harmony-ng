@@ -1,12 +1,17 @@
 # Activity transitions as a state machine
 
-Design document, version 0.5 (2026-12-08). Status: proposal for roadmap phase 3 (task 3.1),
+Design document, version 0.6 (2026-12-12). Status: proposal for roadmap phase 3 (task 3.1),
 not implemented. Device names used as examples (a TV, a streamer, a soundbar) stand for any
 device of that transport.
 
 Roadmap tasks covered: 3.2 (sections 3, 4), 3.3 (8), 3.4 to 3.6 (5), 3.7 (9), 3.8 and 3.9 (10),
 3.10 and 3.11 (11, 13), 3.12 (11); 4.1 and 4.2 use 5.1 and 9; Home Assistant commands (4.3 to 4.6,
 discussion #351) use the step contract of section 4 and the rules of 7.
+
+Changes in 0.6: the format of the command event of section 9 is fixed in `docs/API.md` section 14
+(`device_command`): one event per command when its result is known, never a second one; the
+origins are those of `ha_command` (12.4), with `legacy` (the Logitech protocol) added to both; a
+press and its release give events, the holds in between do not.
 
 Changes in 0.5: the formats of 5.1 and 5.2 are fixed in `docs/API.md` section 13 (MQTT topics
 `<base>/device_state/report` and `<base>/device_state`; a device's `stateSource` names its only
@@ -306,21 +311,30 @@ The two rules, as the machine keeps them:
 
 ## 9. Events: commands, progress, failures
 
-**Command event.** Every command the Hub handles for a device emits one event on the bus
-(WebSocket and MQTT), whatever asked for it:
+**Command event.** Every command the Hub sends to a device emits one event on the bus
+(WebSocket and MQTT), whatever asked for it. `docs/API.md` section 14 is the reference for the
+format; in short:
 
 ```json
-{"type": "device_command", "device": "3", "command": "PowerOn",
- "origin": "activity", "activity": "1",
+{"type": "device_command", "device": "3", "deviceName": "TV", "command": "PowerOn",
+ "transport": "ir", "action": "tap", "origin": "activity", "activity": "1", "step": 1,
  "result": "skipped", "reason": "already on"}
 ```
 
-`origin`: `activity` (a step), `remote` (a key or on-screen button, with the slot), `api`
-(REST and WebSocket, so also the web UIs), `mqtt`, `repair`. `result`: `sent`, `acked`, `verified`, `skipped`, `failed`. The existing `button`
-event stays as it is; this one is about the device command that resulted. It means "the Hub
-handled this command", not "the device obeyed", unless the result is `verified`. Home Assistant
-turns it into an event entity or an event on its own bus, so any Harmony key or activity step
-can start an automation, also when the command was skipped.
+`origin`: `activity` (a step, with the activity and the step), `remote` (a key or screen button
+of an RF remote, with the slot and the key), `bt_remote`, `repair` (Help now, the repairs of
+section 10 later), `api` (REST and WebSocket, so also the web UIs), `mqtt`, `legacy` (the
+Logitech protocol); the same values as `ha_command`. `result`: `sent`, `acked`, `verified`,
+`skipped`, `failed`. There is one event per command, sent when its result is known: a step that
+waits for its acknowledgement (section 8) or its verification (section 4) gives its event when
+that wait ends, never a `sent` first and an `acked` later. A client that wants to know whether a
+command went out tests that the result is neither `skipped` nor `failed`, so the results that
+phases 1 and 2 add do not break it. A press and its release give one event each; the holds in
+between give none. The existing `button` event stays as it is; this one is about the device
+command that resulted. It means "the Hub handled this command", not "the device obeyed", unless
+the result is `verified`. Home Assistant turns it into an event entity or an event on its own
+bus, so any Harmony key or activity step can start an automation, also when the command was
+skipped (the skip above is the skip table of 5.3, phase 2).
 
 **Progress.** `activity_progress` carries, per step: `state` (`sent`, `acked`, `verified`,
 `skipped`, `waiting`, `failed`), the criterion, the elapsed time and, on failure, the reason.

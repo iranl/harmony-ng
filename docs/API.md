@@ -2959,6 +2959,7 @@ and `ts` as on the WebSocket (10.8 to 10.13); `hub` and `config` carry `ts` only
 | `<base>/inventory/index` | yes | 1 | `{"type":"inventory_index","inventory_version","devices":[{"id","name","deviceType","manufacturer","model"}],"activities":[{"id","name","activityType","order"}]}` |
 | `<base>/inventory/<deviceId>` | yes | 1 | `{"type":"inventory_device","id","name","deviceType","manufacturer","model","controlPort","commands":["PowerToggle", ...]}` (names only); split into `<deviceId>/<n>` with `part`/`parts` when a device does not fit one packet |
 | `<base>/remote/<slot>/button` | no | 1 | `button` (10.13); events without a slot go to `<base>/button` |
+| `<base>/device_command` | no | 1 | proposed, not published yet: `device_command` (section 14), one per command the Hub sends to a device |
 | `<base>/cmd` | in | 1 | command request (below) |
 | `<base>/cmd/response` | no | 1 | command reply (below) |
 | `<base>/ir/raw` | in | 1 | the body of `POST /api/ir-raw` (5.4), optional `id` for a reply |
@@ -3728,7 +3729,8 @@ keymap knows it; `deviceId` and `command` are the device command the key was map
 current activity, absent when the key was not mapped to a device command. Calls of
 `POST /api/button-press` from other sources give the same event with `source` `"api"` (the
 Bluetooth remote's keys with `"bt_remote"`), and so does every command sent to an MQTT-type device
-(8.1). `slot` is present only for a key of an RF remote.
+(8.1). `slot` is present only for a key of an RF remote. The device command a key results in
+will also give a `device_command` event (10.13g, proposed).
 ```json
 {
   "type": "button",
@@ -3813,6 +3815,10 @@ carries every entry as `device_state`.
               "since": 1764770004, "age": 0},
              {"device": "7", "removed": true}]}
 ```
+
+#### 10.13g Device Command (proposed)
+Not sent yet. One event per command the Hub sends to a device, whatever started it, with its
+origin and result: section 14.
 
 #### 10.13a MQTT Status
 The broker connection state, pushed when hub_daemon starts, when the client connects or loses the
@@ -4542,8 +4548,9 @@ the bridge's connection only. It is not a bus event: it has no `seq`, and no oth
   `options`. Absent for `button` and `switch` (the integration toggles a switch).
 - `origin`: `remote` (an RF remote's key or screen button, with `slot`), `bt_remote` (the
   Bluetooth remote), `activity` (a step), `repair` (Help, 4.11), `api` (REST and WebSocket: the
-  web UIs, test sequences 4.8, other clients), `mqtt`. It follows the sender, not the route: a
-  remote key that `hub_rf` sends over REST is `remote`.
+  web UIs, test sequences 4.8, other clients), `mqtt`, `legacy` (the Logitech protocol on port
+  8088, 1.12). It follows the sender, not the route: a remote key that `hub_rf` sends over REST
+  is `remote`. The `device_command` event (14.2) uses the same values.
 
 The integration answers each one, once, on the same connection:
 
@@ -4616,8 +4623,8 @@ on the main loop blocks at all:
   release. `release` sends nothing. The 90 ms duplicate filter of `hw_action.c` applies as to
   any other command.
 - **Remote keys and screen buttons** are sent and the remote moves on. A failure is logged by
-  `hub_daemon` (one line: device, command, origin, the integration's error) and, until the
-  command event of design section 9 exists (roadmap 3.7), shows nowhere else.
+  `hub_daemon` (one line: device, command, origin, the integration's error) and, once the
+  `device_command` event exists (section 14, roadmap 3.7), shows in its `result`.
 - **Activity steps** are sent and the sequence goes on, as for any other device. A step for a
   `HomeAssistant` device while no bridge is connected is not sent: its `activity_progress` frame
   carries `"error": 503` and counts in `failedSteps` (10.9), and a dry run marks it
@@ -4990,3 +4997,250 @@ source), 8.1 (`<base>/device_state`), 9.2 (the loader's checks after an import),
 10 (the `device_state` action), 11.5 (`POST /api/device-state` admin only, and the WebSocket bullet:
 the `device_state` action is admin only), 12.5, and `docs/PLUGINS.md` (the reserved id `ha`; the
 plugin state datagram once it exists).
+
+## 14. Device commands (proposed, roadmap 3.7)
+
+**Status: proposed, not implemented.** No Hub sends the `device_command` event yet. Once one
+does, it announces the capability `device_command` (`GET /api/status`, the snapshot's
+`hub.capabilities`). `docs/ACTIVITY_FSM_DESIGN.md` section 9 holds the reasons; this section is
+the reference for the format and the rules.
+
+What it does: every command the Hub sends to one of its devices gives one event on the bus
+(WebSocket and MQTT), whatever started it: a key or screen button of a remote, a step of an
+activity, Help, a web UI, a REST, WebSocket or MQTT client, the Logitech protocol. The event
+names the device, the command, the transport it went over, where it came from (`origin`) and
+what came of it (`result`). It says what the Hub did, not what the device did: a device that
+ignored an infrared code still gives `sent`. The `button` event (10.13) stays as it is.
+
+The Home Assistant integration turns the event into an event of its own (roadmap 4.2), so any
+key, screen button or activity step can start an automation, also when the command was skipped
+or failed.
+
+### 14.1 The event
+
+```json
+{"type": "device_command", "seq": 120, "ts": 1764770100,
+ "device": "3", "deviceName": "TV", "command": "VolumeUp", "commandId": "c_1a2b3c4d",
+ "transport": "ir", "action": "press",
+ "origin": "remote", "slot": 1, "button": "VolumeUp",
+ "result": "sent"}
+```
+
+| Field | Values |
+|---|---|
+| `type`, `seq`, `ts` | as every pushed message (section 10): `seq` from the bus, `ts` in Unix seconds when the event was queued |
+| `device` | the Hub device id, also when the sender named the device by its name |
+| `deviceName` | the device's name, up to 63 bytes |
+| `command` | the name of the saved command that was sent (not the name the sender gave, which may differ in case), up to 63 bytes. A plugin or MQTT-type device also sends a name it has not saved (its plugin or its topic takes any name): then the name given, cut to 63 bytes |
+| `commandId` | the saved command's `id` (3.10); absent when it has none or when the command is not a saved one |
+| `transport` | `ir`, `bt`, `http`, `tcp`, `mqtt`, `plugin`, `ha` (the names of 3.10, for every device, not only Combined ones), or `ble` for a Bluetooth broadcast command (`BLEADV:`). A plugin command sent as its infrared alternative (3.2, `irWhen`) is `ir`; `Connect` and `Disconnect` are `bt` |
+| `plugin` | the plugin id, with `transport` `plugin` only |
+| `action` | `tap`, `press` or `release`, as the sender asked (5.1, 10.3). Never `hold` (14.4) |
+| `value` | the value sent: an integer for a plugin command with a range (5.1), a number from 0 to 1 or an option for a `HomeAssistant` command (12.4); absent when none was sent |
+| `origin` | where the command came from (14.2), with the fields of that origin |
+| `result` | `sent`, `acked`, `verified`, `skipped` or `failed` (14.3) |
+| `reason` | a text for people, up to 127 bytes: why it was skipped or failed, or what is known beyond the result; absent when there is nothing to add |
+| `heldMs` | on a `release` only: milliseconds from the arrival of the press of that device and command to the arrival of the release, when the Hub had the press; absent otherwise |
+
+The event names a command by its name, never by the code itself (an infrared code, an HTTP URL
+or body, a TCP payload, a Bluetooth address, a plugin's settings), nor the account or token that
+sent it: every client receives every event (14.6).
+
+### 14.2 Origins
+
+`origin` follows the sender, not the route: a remote key that `hub_rf` sends over REST, when its
+key channel is down, is `remote`. The values are those of `ha_command` (12.4), so a client reads
+both with one list.
+
+| `origin` | Sender | Fields with it |
+|---|---|---|
+| `remote` | a key, screen button or device page of an RF remote (section 7) | `slot` (1 to 6); `button`: the key name as the remote's key map knows it (10.13), or the screen button's command |
+| `bt_remote` | the Bluetooth remote (6.6) | `button` |
+| `activity` | a step of an activity switch or power off, its tail (10.9), the power off of the sleep timer (4.4a) | `activity`: where the transition goes, as in `activity_progress` (10.9; `"-1"` for a power off); `step`: the step number of the step's `activity_progress` frame, absent for a step sent after the activity is running (the steps after its Switched marker), which has no frame |
+| `repair` | Help (4.11): the re-sent commands and the toggle sent for a "No" answer; later the single repairs of design section 10 (roadmap 3.8) | `activity`: the running activity; `step` for a re-sent step, as for `activity` |
+| `api` | REST and WebSocket clients: both web UIs, test sequences and Test Live (4.8), the integration, scripts | `requestId`, for a WebSocket request that had one: its `msgId` (a number) or `id` (a text, cut to 64 bytes), as its `ack` carries it |
+| `mqtt` | the command channel `<base>/cmd` and the inbound topics of 8.1 | `requestId`: the `id` of a `<base>/cmd` request that had one |
+| `legacy` | the Logitech protocol on port 8088 (1.12): `holdAction`, the channel digits | none |
+
+- The Hub's own programs (`hub_rf`, `hub_btstack`) that fall back to `POST /api/ir-send` send
+  `origin` (`remote` or `bt_remote`), `slot` and `button` in the body. The route takes these
+  three fields only from a caller on the Hub itself (`127.0.0.1`, `::1`); from any other client
+  they are ignored and the origin is `api`.
+- A command queued behind others (a list, repeats or a hold of `send_command`, 10.3 and 8.1)
+  keeps the origin and `requestId` of its request: every command of the job carries them.
+- The keys of the Bluetooth remote that `hub_btstack` sends to a Bluetooth host itself (6.6),
+  without `hub_daemon`, give the event too, with `origin` `bt_remote`: `hub_btstack` tells
+  `hub_daemon` what it sent and with which result.
+
+Examples (`seq` and `ts` left out):
+
+```json
+{"type": "device_command", "device": "3", "deviceName": "TV", "command": "PowerOn", "commandId": "c_5e6f7a8b",
+ "transport": "ir", "action": "tap", "origin": "activity", "activity": "123456", "step": 1, "result": "sent"}
+{"type": "device_command", "device": "5", "deviceName": "Media Player", "command": "Home", "commandId": "c_0f1e2d3c",
+ "transport": "bt", "action": "tap", "origin": "bt_remote", "button": "Home", "result": "skipped",
+ "reason": "no Bluetooth host paired"}
+{"type": "device_command", "device": "3", "deviceName": "TV", "command": "InputHdmi2", "commandId": "c_9a8b7c6d",
+ "transport": "ir", "action": "tap", "origin": "repair", "activity": "123456", "result": "sent"}
+{"type": "device_command", "device": "7", "deviceName": "Receiver", "command": "Mute", "commandId": "c_44aa55bb",
+ "transport": "http", "action": "tap", "origin": "api", "requestId": 12, "result": "acked"}
+{"type": "device_command", "device": "21", "deviceName": "Living Room Lights", "command": "Brightness",
+ "commandId": "c_77cc88dd", "transport": "ha", "action": "tap", "value": 0.6, "origin": "mqtt",
+ "requestId": "c7d1", "result": "failed", "reason": "Entity light.living is unavailable"}
+{"type": "device_command", "device": "3", "deviceName": "TV", "command": "2", "commandId": "c_31b2c3d4",
+ "transport": "ir", "action": "tap", "origin": "legacy", "result": "sent"}
+{"type": "device_command", "device": "3", "deviceName": "TV", "command": "VolumeUp", "commandId": "c_1a2b3c4d",
+ "transport": "ir", "action": "release", "origin": "remote", "slot": 1, "button": "VolumeUp",
+ "result": "sent", "heldMs": 1840}
+```
+
+### 14.3 Results
+
+There is one event per command, sent when the command's result is known. The result never
+changes after it: no second event for the same command.
+
+| `result` | Meaning | Given in 3.7 by |
+|---|---|---|
+| `sent` | the transport took the command; nothing confirmed that it arrived | `ir`, `bt`, `ble`, `plugin`, `mqtt`, `tcp`; `ha` when Home Assistant did not answer in 2 s (`reason` says so: the call may still have run, 12.4) |
+| `acked` | the device or the integration answered that it took the command | `http` (an answer from 200 to 299), `ha` (`ok: true`, 12.4). Later also `bt` (roadmap 3.3: `hub_btstack`'s reply) |
+| `verified` | the device's state (section 13) shows the command took effect | not yet: verified steps of the activity engine (roadmap 3.6) |
+| `skipped` | not sent, on purpose | a key that came too late, a Bluetooth device without a host, a release with nothing to send (below). Later (3.6) also a step whose state already matches |
+| `failed` | the Hub tried and could not send it | the errors below |
+
+What `sent` and `acked` mean per transport, and when the event comes:
+
+| `transport` | Result | Event |
+|---|---|---|
+| `ir` | `sent`: the frames went to the infrared driver. A `press` starts the held key (5.1), a `release` ends it after the frame on air | when the send returns |
+| `bt` | `sent`: `hub_btstack`'s key pipe took the key or the `Connect` / `Disconnect` command | when the send returns |
+| `ble` | `sent`: `hub_btstack` took the broadcast | when the send returns |
+| `plugin` | `sent`: the plugin's socket took the datagram (plugins send no reply yet, roadmap 1.4) | when the send returns |
+| `mqtt` | `sent`: the pulse went to the broker; `failed` "MQTT broker not connected" while it is down (today the send counts as done even then) | when the send returns |
+| `tcp` | `sent`: the payload was written | when the send worker is done: at most 2 s in the queue plus `netTimeoutMs` (3.9, at most 15 s) |
+| `http` | `acked` for a status from 200 to 299; `failed` "HTTP <status>" for any other, or the error (timed out, refused) | as `tcp` |
+| `ha` | as 12.4: `acked`, `failed` with the integration's error or "Home Assistant not connected", `sent` when no answer came in 2 s | when the result comes, at most 2 s after the send |
+
+So events follow the order in which results are known: a command to an HTTP device can come
+after a later command to an infrared device. `ts` is when the result was known. Later results
+(`acked` for `bt`, `verified`) can only make an event come later, within the time the step or
+the transport allows; the event stays one per command.
+
+**The daemon's `dry_run` setting (1.9).** While it is on, nothing goes out, and every send gives
+its event as a real one would, with the result the simulated send gives and `reason` "dry run,
+not sent". The test daemon of `tests/` runs this way, and an automation can be tried on it.
+
+**Reading `result`.** To tell whether a command went out, test that `result` is neither
+`skipped` nor `failed`. Do not test `result == "sent"`: a later firmware gives `acked` or
+`verified` for the same command where this one gives `sent`. A client takes a `result` value it
+does not know like `sent`. `reason` is for people: the Hub matches none of its texts and they
+may change.
+
+`skipped`, reasons in 3.7:
+
+- "late": a press or hold of a remote's key channel more than 1 s old (`hub_daemon` drops it
+  before sending, 5.3), or a live key (3.9) for an HTTP or TCP device still queued after 2 s, or
+  over 1 s old when a newer live key took its place in a full queue;
+- "device timed out": a live key for an HTTP or TCP device that timed out in the last 10 s
+  (3.9);
+- "no Bluetooth host paired": a Bluetooth command of a device without a host;
+- "host not connected": a key the Bluetooth remote sent through `hub_btstack` while the host's
+  link was down;
+- "nothing to send on release": the `release` of a key whose transport sends one command per
+  press and nothing on release (`http`, `tcp`, `ble`, `mqtt`, `ha`, `Connect`, `Disconnect`).
+
+`failed`, reasons in 3.7 (most are the texts of the REST answer, 5.1): "value out of
+range", "value required (the command has a range)", "send queue full", "the command's transport
+is not on the device's list", "Multiple commands match that name; specify commandId or
+transport" (then `command` is the name given and `commandId` is absent), "address Home Assistant
+devices by id", "not exported by Home Assistant", "Home Assistant not connected", the
+integration's error, "IR transmit failed", "Bluetooth key not handed to hub_btstack", "plugin not
+running", "plugin busy", "MQTT broker not connected", "HTTP <status>", "timed out".
+
+### 14.4 Taps, presses, releases and held keys
+
+- A `tap` gives one event. A `press` gives one event, and its `release` one more.
+- A held key gives no event while it is held: not for the remote's holds (one every 300 ms;
+  the web UI's repeating buttons send one every 180 ms, 5.1), not for the frames the infrared
+  repeat player sends (about 9 per second for an NEC code, 5.1), not for the hold ticks of a
+  timed hold (one every 300 ms, `HW_HOLD_BEAT_MS`), not for the ticks a held `HomeAssistant`
+  `step` command sends (12.4). They would add 3 to 9 events per second for each held key, to
+  every WebSocket client and to MQTT, with nothing new in them. The `heldMs` of the release
+  tells a long press from a short one.
+- A timed hold (an activity step with `hold`, `send_command` with `hold_secs`, Test Live) gives
+  a `press` when the key goes down and a `release` when its time is up, both with the same origin.
+- A client must not wait for a release. A release that was lost on the radio gives none: an
+  infrared key then stops by itself 600 ms after its last hold (900 ms for a code without a
+  repeat sequence, 5.1), with no event. A release can also come without a press event: its
+  press was dropped as late (14.3) or by the duplicate filter (14.5), while a release is never
+  dropped. And it can come before its press event: for `http`, `tcp` and `ha` the press's event
+  waits for the answer (14.3), while the release, which sends nothing, gives its event at once.
+  `heldMs` does not depend on that order (14.1).
+- Presses and taps are not merged: each one is a command, and an automation may count them.
+  Their rate is a person's pace for keys, and for sequences the gaps between commands
+  (`interKeyDelay` 100 ms, `interDeviceDelay` 500 ms by default, 3.2): about 10 events per second
+  at most from one sequence.
+
+### 14.5 What gives no event
+
+- A request that names no device the Hub has, or a command its device does not have
+  (`404` "Device not found" or "Command not found"; only plugin and MQTT-type devices that are
+  not Combined take any name, 14.1): nothing was sent and the strings are the sender's. The key
+  channel logs a remote key mapped to a missing command once per press.
+- A second press or tap of the same device and command within 90 ms of the first (the duplicate
+  filter of `hw_action.c`): the same press seen twice.
+- The dry run of a request (`dry_run` in 4.3, 4.4 and 4.11): it sends nothing and answers with
+  the plan.
+- Codes sent without a device: `POST /api/ir-raw` (5.4), `POST /api/pronto-blast` (5.2), a
+  Pronto or raw code in `POST /api/ir-send`, MQTT `harmony/ir/pronto` and `<base>/ir/raw`, a
+  Pronto step of an activity, and a step whose command name is itself a code. They are not a
+  command of a device; their sender gets the result.
+- Keys, text and mouse moves sent straight to a Bluetooth host (`bt_key`, `bt_text`, `bt_mouse`,
+  10.7, 10.7a, 6.8): they address a host, not a device command, and typed text must never reach
+  an event.
+- The activity engine's own Bluetooth link steps (connecting a host, closing its link after its
+  device's power off, 6.4): link management, seen in `bt_status` (10.11). Also the release of
+  every held Bluetooth key that `hub_daemon` asks for when it starts.
+- `BTCommand` steps of older configurations, which run a keyboard script for a host.
+
+### 14.6 Delivery
+
+- **WebSocket:** pushed to every client on port 8089, of every role, like every other event
+  (section 10). Clients on port 8088 do not get it.
+- **MQTT:** `<base>/device_command`, not retained, QoS 1 (as `<base>/remote/<slot>/button`).
+  Dropped while the broker is down, as every event (8.1).
+- **Not in the snapshot.** It is an event, not a state: a command that went out before a client
+  connected has nothing left to say. What a device is doing is its device state (section 13). A
+  client that missed events (a gap in `seq`, a reconnect) cannot get them back.
+- **Size.** Names, texts and request ids are cut as in 14.1, so an event stays under 1 KB.
+- **The bus.** Events wait in a ring of 32 that every event type shares and that the main loop
+  empties once per pass (every 40 ms when it is idle); when it is full, the oldest event is
+  dropped and counted in the log. The main loop also sends the activity's steps, and does not
+  empty the ring while it sends: an infrared step and its gap can take a second, while keys,
+  REST and MQTT threads go on emitting, and the background steps that are due together (the steps
+  after the Switched marker, up to 128) all go out in one pass. The command event adds one event
+  to each of those sends, so 3.7 doubles the ring to 64 events. A client that sees a gap in `seq`
+  lost events: it reloads the state it keeps (the snapshot, 10.14).
+
+### 14.7 Relation to the other events
+
+- **`button` (10.13)** stays as it is: the first press and the release of a physical key, every
+  `POST /api/button-press`, and every command of an MQTT-type device (8.1). A remote key mapped to
+  a device command gives both events, in no fixed order; a key mapped to an activity gives
+  `button` only, and the activity's steps give `device_command` with `origin` `activity`.
+- **`ha_command` (12.4)** goes to the Home Assistant bridge only and carries no result. The
+  `device_command` of the same command (`transport` `ha`) is what every client sees, with the
+  result of 12.4: a remote key's failure, which 12.4 only logs, shows here.
+- **`activity_progress` (10.9)** reports a transition step by step; `device_command` reports
+  each command, and its `step` names the frame of the same step.
+- **`device_state` (13.5)** says what a device is; `device_command` says what the Hub sent it.
+
+### 14.8 Sections to change when this is implemented
+
+Changed with this proposal: 8.1 (the topic, marked proposed), 10.13 (a pointer from `button`),
+10.13g (a pointer to this section), 12.4 (the `legacy` origin, a remote key's failure).
+
+Still to change with 3.7: 1.2 and 10.14 (the capability `device_command`), 5.1 (`origin`, `slot`
+and `button` taken from callers on the Hub itself), 6.6 (the keys `hub_btstack` sends to a host
+itself are reported to `hub_daemon`), 8.1 (the topic's final row; a command of an MQTT-type
+device while the broker is down fails), 10.13g (the final text), and `docs/openapi.yaml` (the
+event and the capability).
