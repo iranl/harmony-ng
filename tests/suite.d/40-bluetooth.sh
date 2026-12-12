@@ -29,3 +29,6 @@ python3 "$SCRIPT_DIR/test_bt_api_checks.py"
 python3 "$SCRIPT_DIR/test_bt_pairing_pin_api.py"
 # the HA fixtures carry every field of hub_btstack's status file (pin, hosts[].profile)
 python3 "$SCRIPT_DIR/test_ha_fixtures_bt.py"
+# roadmap 3.3: request ids, ACK/NACK replies, link events and HELLO resync in hub_daemon,
+# the REST "wait" answer, and an older hub_btstack (no HELLO) beside a new hub_daemon
+python3 "$SCRIPT_DIR/test_bt_ack.py"

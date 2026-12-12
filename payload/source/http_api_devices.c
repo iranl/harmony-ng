@@ -19,6 +19,7 @@
 #include "net_action.h"
 #include "cJSON.h"
 #include "bt_common.h"
+#include "bt_ack.h"
 #include "state_watch.h"
 #include "remote_slots.h"
 #include "ha_bridge.h"
@@ -39,6 +40,15 @@
 
 /* A press's "repeats" given as text: its whole number, or -1 (not given) for anything else, so
  * "abc" or "" is not taken as 0, which is an N of its own */
+/* POST /api/ir-send "wait": how long the answer waits for hub_btstack's reply (6.9) */
+static int bt_rest_wait_ms(void) {
+#ifdef TEST_HARNESS
+    const char *e = getenv("HARMONY_TEST_BT_WAIT_MS");
+    if (e && atoi(e) > 0) return atoi(e);
+#endif
+    return BT_ACK_REST_WAIT_MS;
+}
+
 static int repeats_from_text(const char *s) {
     if (!s || !s[0]) return -1;
     char *end = NULL;
@@ -1062,6 +1072,7 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
         int btn_action = HW_BTN_ACTION_TAP;
         int value = 0, has_value = 0, bad_value = 0; /* a plugin command's numeric argument */
         int live = 0; /* "live": true, a person's press: sent like a key from a remote */
+        int wait_bt = 0; /* "wait": true, the answer waits for hub_btstack's reply (6.9) */
         cJSON *req_j = body ? parse_request_params(body) : NULL;
         if (req_j) {
             cJSON *jid = cJSON_GetObjectItemCaseSensitive(req_j, "deviceId");
@@ -1101,6 +1112,7 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
             }
 
             live = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(req_j, "live"));
+            wait_bt = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(req_j, "wait"));
 
             cJSON *jport = cJSON_GetObjectItemCaseSensitive(req_j, "port");
             if (jport && cJSON_IsNumber(jport) && jport->valueint > 0) port = jport->valueint;
@@ -1142,6 +1154,9 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
         }
 
         int rc = -1;
+        const char *bt_result = NULL; /* "wait": acked, nacked, pending, unknown, untracked */
+        bt_ack_result_t bt_res;
+        memset(&bt_res, 0, sizeof(bt_res));
         if (pronto_buf) {
             rc = hw_ir_send_pronto(pronto_buf, (uint8_t)port, repeats);
             /* Harmony codes (G:<protocol>:... and the raw timing form F<carrier>P..S..) are not
@@ -1155,6 +1170,9 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
              * long in the send queue (net_action.c), as a key from a remote. Not live (scripts,
              * Home Assistant, MQTT): it waits its turn and goes out. */
             g_live_remote_key = live;
+            /* "wait": the Bluetooth line of this command is kept for its reply (bt_ack.h). Not for
+             * a live press: a person's key is sent like a remote's and never waits. */
+            if (wait_bt && !live) bt_ack_track_begin();
             rc = live
                 ? hw_device_command_send_ref(dev_id, 0,
                                              cmd_id[0] ? cmd_id : NULL,
@@ -1169,6 +1187,18 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                                                  cmd_plug[0] ? cmd_plug : NULL,
                                                  btn_action, has_value ? value : HW_VALUE_NONE);
             g_live_remote_key = 0;
+            uint32_t bt_req = bt_ack_track_end();
+            if (wait_bt && !live && rc == 0) {
+                if (bt_req) {
+                    bt_ack_state_t st = bt_ack_wait(bt_req, bt_rest_wait_ms(), &bt_res);
+                    bt_ack_release(bt_req);
+                    bt_result = st == BT_ACK_ACKED ? "acked" : st == BT_ACK_NACKED ? "nacked" : st == BT_ACK_PENDING ? "pending" : "unknown";
+                } else if (hw_device_command_is_bt(dev_id, 0, cmd_name)) {
+                    bt_result = "untracked"; /* an older hub_btstack, or none running: no reply comes */
+                }
+            } else if (bt_req) {
+                bt_ack_release(bt_req);
+            }
             if (rc == HW_ERR_VALUE_RANGE || rc == HW_ERR_VALUE_MISSING) {
                 send_json_error(client_fd, 400, rc == HW_ERR_VALUE_RANGE ? "value out of range"
                                                                          : "value required (the command has a range)");
@@ -1181,9 +1211,24 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
             return 1;
         }
 
+        int bt_nacked = bt_result && strcmp(bt_result, "nacked") == 0;
         cJSON *resp = cJSON_CreateObject();
-        cJSON_AddBoolToObject(resp, "ok", rc == 0);
+        cJSON_AddBoolToObject(resp, "ok", rc == 0 && !bt_nacked);
         if (dev_id[0]) cJSON_AddStringToObject(resp, "deviceId", dev_id);
+        if (bt_result) {
+            /* 6.9: the reply of hub_btstack, when "wait" asked for it */
+            cJSON *jb = cJSON_AddObjectToObject(resp, "bt");
+            if (jb) {
+                cJSON_AddStringToObject(jb, "result", bt_result);
+                if (bt_res.state == BT_ACK_ACKED && bt_res.addr[0]) cJSON_AddStringToObject(jb, "host", bt_res.addr);
+                if (bt_nacked) cJSON_AddStringToObject(jb, "reason", bt_res.reason);
+            }
+            if (bt_nacked) {
+                char et[96];
+                snprintf(et, sizeof(et), "Bluetooth command not sent: %s", bt_ack_reason_text(bt_res.reason));
+                cJSON_AddStringToObject(resp, "error", et);
+            }
+        }
         if (cmd_id[0]) cJSON_AddStringToObject(resp, "commandId", cmd_id);
         if (cmd_name[0]) cJSON_AddStringToObject(resp, "command", cmd_name);
         if (rc != 0) cJSON_AddStringToObject(resp, "error", rc == HW_ERR_QUEUE_FULL ? "send queue full" :
@@ -1194,7 +1239,9 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                                                           rc == HW_ERR_HA_NOT_EXPORTED ? HW_ERR_HA_NOT_EXPORTED_TEXT :
                                                           rc == HW_ERR_HA_NOT_SENT ? HW_ERR_HA_NOT_SENT_TEXT :
                                                           "IR transmit failed");
-        send_cjson_resp(client_fd, rc == 0 ? 200 : rc == HW_ERR_QUEUE_FULL ? 503 : rc == HW_ERR_HA_BY_NAME ? 400 :
+        int bt_pending = bt_result && (strcmp(bt_result, "pending") == 0 || strcmp(bt_result, "unknown") == 0);
+        send_cjson_resp(client_fd, bt_nacked ? 503 : bt_pending ? 202 :
+                        rc == 0 ? 200 : rc == HW_ERR_QUEUE_FULL ? 503 : rc == HW_ERR_HA_BY_NAME ? 400 :
                         (rc == HW_ERR_TRANSPORT_OFF || rc == HW_ERR_AMBIGUOUS_CMD || rc == HW_ERR_HA_NOT_EXPORTED ||
                          rc == HW_ERR_HA_NOT_SENT) ? 409 : 500, resp);
         cJSON_Delete(resp);
