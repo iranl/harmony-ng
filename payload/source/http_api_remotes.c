@@ -52,6 +52,7 @@ static const char *map_body_problem(const char *body, int *code) {
 #include <sys/un.h>
 #include "hw_action.h"
 #include "hub_key_channel.h"
+#include "ha_command.h"
 
 /* Tell hub_rf and the UIs that a slot's saved mappings differ from what the remote has */
 static void mark_rf_sync_pending(int slot, const char *diff) {
@@ -1607,11 +1608,17 @@ static void key_channel_handle(const char *msg) {
         g_live_remote_key = 1; /* no interKeyDelay / interDeviceDelay before a key from a remote */
         g_key_trace_rx_ms = ts; /* key trace: used only with debug logging on */
         g_key_trace_daemon_ms = now;
+        /* a Home Assistant command: origin remote with its slot; the key never waits (12.4) */
+        ha_send_ctx_t hctx;
+        ha_ctx_init(&hctx, HA_ORIGIN_REMOTE);
+        hctx.slot = slot;
+        ha_send_ctx_t *hprev = ha_ctx_push(&hctx);
         int rc = hw_device_command_send_ref(dev, 0,
                                             cmd_id[0] ? cmd_id : NULL,
                                             cmd[0] ? cmd : NULL,
                                             tr[0] ? tr : NULL,
                                             plug[0] ? plug : NULL, btn_action, HW_VALUE_NONE);
+        ha_ctx_pop(hprev);
         g_key_trace_rx_ms = 0;
         g_key_trace_daemon_ms = 0;
         g_live_remote_key = 0;

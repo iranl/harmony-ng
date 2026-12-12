@@ -65,14 +65,54 @@ static void append_bt_disconnect(orch_step_t *steps, size_t *count, size_t max, 
     (*count)++;
 }
 
+static const struct ir_device *inv_device(const struct ir_inventory *inv, const char *id) {
+    for (int j = 0; inv && j < inv->device_count; j++)
+        if (strcmp(inv->devices[j].id, id) == 0) return &inv->devices[j];
+    return NULL;
+}
+
+/* 1 when command is a power command of the device, on (1) or off (0), the toggle counting for
+ * both: by name, and for a HomeAssistant device by its class only (docs/API.md 12.2: a scene named
+ * "Power" is never a power command) */
+static int cmd_is_power(const struct ir_inventory *inv, const char *dev_id, const char *command, int on) {
+    const struct ir_device *dev = inv_device(inv, dev_id);
+    if (dev && dev->is_ha) {
+        for (int k = 0; k < dev->command_count; k++) {
+            if (strcasecmp(dev->commands[k].name, command) != 0) continue;
+            const char *cls = dev->commands[k].cls;
+            return strcmp(cls, on ? "power_on" : "power_off") == 0 || strcmp(cls, "power_toggle") == 0;
+        }
+        return 0;
+    }
+    return strcasecmp(command, on ? "PowerOn" : "PowerOff") == 0 || strcasecmp(command, "PowerToggle") == 0 ||
+           strcasecmp(command, "Power") == 0;
+}
+
+/* The command the engine sends to power the device on (1) or off (0) without a power sequence:
+ * the discrete command, else the toggle; for a HomeAssistant device chosen by class (12.2) */
+static const struct ir_command *power_cmd(const struct ir_device *dev, int on) {
+    for (int k = 0; k < dev->command_count; k++) {
+        const struct ir_command *c = &dev->commands[k];
+        if (dev->is_ha ? strcmp(c->cls, on ? "power_on" : "power_off") == 0
+                       : strcasecmp(c->name, on ? "PowerOn" : "PowerOff") == 0)
+            return c;
+    }
+    for (int k = 0; k < dev->command_count; k++) {
+        const struct ir_command *c = &dev->commands[k];
+        if (dev->is_ha ? strcmp(c->cls, "power_toggle") == 0
+                       : (strcasecmp(c->name, "PowerToggle") == 0 || strcasecmp(c->name, "Power") == 0))
+            return c;
+    }
+    return NULL;
+}
+
 /* A power command in a copied stop (on = 0) or start (on = 1) sequence for a device that both
  * activities use. Sections 2 and 3 below leave such a device alone, but the copied sequences
  * still switched it off and on again on every switch between the two (or toggled it off). */
-static int shared_device_power_step(const struct activity_step *st, const struct activity_item *a,
-                                    const struct activity_item *b, int on) {
+static int shared_device_power_step(const struct ir_inventory *inv, const struct activity_step *st,
+                                    const struct activity_item *a, const struct activity_item *b, int on) {
     if (!a || !b || !st->device_id[0]) return 0;
-    if (strcasecmp(st->command, on ? "PowerOn" : "PowerOff") != 0 &&
-        strcasecmp(st->command, "PowerToggle") != 0 && strcasecmp(st->command, "Power") != 0) return 0;
+    if (!cmd_is_power(inv, st->device_id, st->command, on)) return 0;
     int in_a = 0, in_b = 0;
     for (int i = 0; i < a->device_count && !in_a; i++) in_a = (strcmp(a->device_ids[i], st->device_id) == 0);
     for (int i = 0; i < b->device_count && !in_b; i++) in_b = (strcmp(b->device_ids[i], st->device_id) == 0);
@@ -156,7 +196,7 @@ int orch_build_steps(const char *current_id, const char *target_id,
 
         int stop_limit = (sw1_idx >= 0) ? sw1_idx : leaving_act->stop_count;
         for (int k = 0; k < stop_limit && main_count < max_main; k++) {
-            if (shared_device_power_step(&leaving_act->stop_steps[k], leaving_devs, entering_devs, 0)) continue;
+            if (shared_device_power_step(has_ir ? ir_inv : NULL, &leaving_act->stop_steps[k], leaving_devs, entering_devs, 0)) continue;
             append_orch_step(main_steps, &main_count, &leaving_act->stop_steps[k], "Stop");
             t_sim += main_steps[main_count - 1].delay_ms + main_steps[main_count - 1].hold_ms;
         }
@@ -177,7 +217,7 @@ int orch_build_steps(const char *current_id, const char *target_id,
                 uint32_t dl = st->delay_ms ? (uint32_t)st->delay_ms : (is_dl ? 50 : 250);
                 if (is_dl) {
                     cur_offset += dl;
-                } else if (shared_device_power_step(st, leaving_devs, entering_devs, 0)) {
+                } else if (shared_device_power_step(has_ir ? ir_inv : NULL, st, leaving_devs, entering_devs, 0)) {
                     continue;
                 } else if (bg_steps && bg_count < max_bg) {
                     orch_bg_step_t *b = &bg_steps[bg_count++];
@@ -226,9 +266,7 @@ int orch_build_steps(const char *current_id, const char *target_id,
                 int in_stop_seq = 0;
                 for (int s = 0; s < leaving_act->stop_count; s++) {
                     if (strcmp(leaving_act->stop_steps[s].device_id, dev_id) == 0 &&
-                        (strcasecmp(leaving_act->stop_steps[s].command, "PowerOff") == 0 ||
-                         strcasecmp(leaving_act->stop_steps[s].command, "PowerToggle") == 0 ||
-                         strcasecmp(leaving_act->stop_steps[s].command, "Power") == 0)) {
+                        cmd_is_power(ir_inv, dev_id, leaving_act->stop_steps[s].command, 0)) {
                         in_stop_seq = 1;
                         break;
                     }
@@ -269,25 +307,9 @@ int orch_build_steps(const char *current_id, const char *target_id,
                         main_count++;
                     }
                 } else {
-                    const char *cmd_name = NULL;
-                    const char *cmd_id = NULL;
-                    for (int k = 0; k < dev->command_count; k++) {
-                        if (strcasecmp(dev->commands[k].name, "PowerOff") == 0) {
-                            cmd_name = dev->commands[k].name;
-                            cmd_id = dev->commands[k].id;
-                            break;
-                        }
-                    }
-                    if (!cmd_name) {
-                        for (int k = 0; k < dev->command_count; k++) {
-                            if (strcasecmp(dev->commands[k].name, "PowerToggle") == 0 ||
-                                strcasecmp(dev->commands[k].name, "Power") == 0) {
-                                cmd_name = dev->commands[k].name;
-                                cmd_id = dev->commands[k].id;
-                                break;
-                            }
-                        }
-                    }
+                    const struct ir_command *pc = power_cmd(dev, 0);
+                    const char *cmd_name = pc ? pc->name : NULL;
+                    const char *cmd_id = pc ? pc->id : NULL;
                     if (cmd_name && main_count < max_main) {
                         memset(&main_steps[main_count], 0, sizeof(orch_step_t));
                         main_steps[main_count].type = STEP_ACT_DEVICE_CMD;
@@ -329,9 +351,7 @@ int orch_build_steps(const char *current_id, const char *target_id,
                 int in_start_seq = 0;
                 for (int s = 0; s < entering_act->start_count; s++) {
                     if (strcmp(entering_act->start_steps[s].device_id, dev_id) == 0 &&
-                        (strcasecmp(entering_act->start_steps[s].command, "PowerOn") == 0 ||
-                         strcasecmp(entering_act->start_steps[s].command, "PowerToggle") == 0 ||
-                         strcasecmp(entering_act->start_steps[s].command, "Power") == 0)) {
+                        cmd_is_power(ir_inv, dev_id, entering_act->start_steps[s].command, 1)) {
                         in_start_seq = 1;
                         break;
                     }
@@ -369,25 +389,9 @@ int orch_build_steps(const char *current_id, const char *target_id,
                         main_count++;
                     }
                 } else {
-                    const char *cmd_name = NULL;
-                    const char *cmd_id = NULL;
-                    for (int k = 0; k < dev->command_count; k++) {
-                        if (strcasecmp(dev->commands[k].name, "PowerOn") == 0) {
-                            cmd_name = dev->commands[k].name;
-                            cmd_id = dev->commands[k].id;
-                            break;
-                        }
-                    }
-                    if (!cmd_name) {
-                        for (int k = 0; k < dev->command_count; k++) {
-                            if (strcasecmp(dev->commands[k].name, "PowerToggle") == 0 ||
-                                strcasecmp(dev->commands[k].name, "Power") == 0) {
-                                cmd_name = dev->commands[k].name;
-                                cmd_id = dev->commands[k].id;
-                                break;
-                            }
-                        }
-                    }
+                    const struct ir_command *pc = power_cmd(dev, 1);
+                    const char *cmd_name = pc ? pc->name : NULL;
+                    const char *cmd_id = pc ? pc->id : NULL;
                     if (cmd_name && main_count < max_main) {
                         memset(&main_steps[main_count], 0, sizeof(orch_step_t));
                         main_steps[main_count].type = STEP_ACT_DEVICE_CMD;
@@ -430,7 +434,7 @@ int orch_build_steps(const char *current_id, const char *target_id,
         int start_limit = (sw4_idx >= 0) ? sw4_idx : entering_act->start_count;
         const char *pfx = (strcmp(entering_id, ORCH_POWEROFF_ID) == 0) ? "PowerOff" : "Starting";
         for (int k = 0; k < start_limit && main_count < max_main; k++) {
-            if (shared_device_power_step(&entering_act->start_steps[k], leaving_devs, entering_devs, 1)) continue;
+            if (shared_device_power_step(has_ir ? ir_inv : NULL, &entering_act->start_steps[k], leaving_devs, entering_devs, 1)) continue;
             append_orch_step(main_steps, &main_count, &entering_act->start_steps[k], pfx);
             t_sim += main_steps[main_count - 1].delay_ms + main_steps[main_count - 1].hold_ms;
         }
@@ -452,7 +456,7 @@ int orch_build_steps(const char *current_id, const char *target_id,
                 uint32_t dl = st->delay_ms ? (uint32_t)st->delay_ms : (is_dl ? 50 : 250);
                 if (is_dl) {
                     cur_offset += dl;
-                } else if (shared_device_power_step(st, leaving_devs, entering_devs, 1)) {
+                } else if (shared_device_power_step(has_ir ? ir_inv : NULL, st, leaving_devs, entering_devs, 1)) {
                     continue;
                 } else if (bg_steps && bg_count < max_bg) {
                     orch_bg_step_t *b = &bg_steps[bg_count++];

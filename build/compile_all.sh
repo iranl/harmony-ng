@@ -264,6 +264,8 @@ build_daemon() {
         payload/source/ha_catalog.c \
         payload/source/ha_bridge.c \
         payload/source/ha_bridge_daemon.c \
+        payload/source/ha_command.c \
+        payload/source/ha_command_daemon.c \
         $COMPAT_SRC -lpthread -lm
 }
 

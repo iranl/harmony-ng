@@ -2,6 +2,7 @@
 #include "hub_events.h"
 #include "orchestrator_queue.h"
 #include "hw_action.h"
+#include "ha_command.h"
 #include "cJSON.h"
 #include "config_store.h"
 #include "atomic_file.h"
@@ -640,9 +641,13 @@ static int hold_service(uint64_t now) {
     return holding;
 }
 
-/* Sends one step; returns 0, or the negative result of the send (the command did not go out) */
+/* Sends one step; returns 0, or the negative result of the send (the command did not go out).
+ * A Home Assistant step without a bridge is 503 (12.4: the frame's "error": 503). */
 static int execute_step(const orch_step_t *step) {
     int rc = 0;
+    ha_send_ctx_t hctx;
+    ha_ctx_init(&hctx, step->repair ? HA_ORIGIN_REPAIR : HA_ORIGIN_ACTIVITY);
+    ha_send_ctx_t *hprev = ha_ctx_push(&hctx);
     switch (step->type) {
     case STEP_ACT_IR_PRONTO:
         if (step->pronto_hex[0]) {
@@ -715,16 +720,23 @@ static int execute_step(const orch_step_t *step) {
         HUB_LOG_WARN("Orch: step '%s' not sent (device '%s', command '%s', result %d)", step->description,
                  step->device_id, step->command_name, rc);
         if (rc > 0) rc = -rc;
+        if (rc == HW_ERR_HA_NO_BRIDGE) rc = 503;
     }
+    ha_ctx_pop(hprev);
     return rc;
 }
 
 static int orch_tick_locked(void);
 
 int orch_tick(void) {
+    /* the holds of held steps (hold_service) are activity sends too (12.4 origin) */
+    ha_send_ctx_t hctx;
+    ha_ctx_init(&hctx, HA_ORIGIN_ACTIVITY);
+    ha_send_ctx_t *hprev = ha_ctx_push(&hctx);
     queue_lock();
     int r = orch_tick_locked();
     queue_unlock();
+    ha_ctx_pop(hprev);
     return r;
 }
 
@@ -950,6 +962,19 @@ static int step_transport_off(const orch_step_t *step) {
                                                step->plugin[0] ? step->plugin : NULL);
 }
 
+/* 1 when the step is a Home Assistant command and no bridge is connected: the run does not send
+ * it (12.4: a dry run marks it "notSent") */
+static int step_ha_unconnected(const orch_step_t *step) {
+    if (step->type != STEP_ACT_DEVICE_CMD || !step->device_id[0] || (!step->command_id[0] && !step->command_name[0]))
+        return 0;
+    if (!hw_device_command_ha_class_ref(step->device_id, 0, step->command_id[0] ? step->command_id : NULL,
+                                        step->command_name[0] ? step->command_name : NULL,
+                                        step->transport[0] ? step->transport : NULL,
+                                        step->plugin[0] ? step->plugin : NULL, NULL, 0))
+        return 0;
+    return !ha_command_bridge_connected();
+}
+
 static void orch_format_preview_json(const char *target_id,
                                      const orch_step_t *steps, size_t count,
                                      const orch_bg_step_t *bg_steps, size_t bg_count,
@@ -974,6 +999,8 @@ static void orch_format_preview_json(const char *target_id,
         /* a combined device's command whose transport is off its list: the run skips it */
         if (step_transport_off(&steps[i]))
             cJSON_AddStringToObject(st, "notSent", "transport off");
+        else if (step_ha_unconnected(&steps[i]))
+            cJSON_AddStringToObject(st, "notSent", HW_ERR_HA_NO_BRIDGE_TEXT);
         cJSON_AddNumberToObject(st, "delayMs", steps[i].delay_ms);
         /* the key held before the delay runs; trueEndMs counts it */
         if (steps[i].hold_ms > 0) cJSON_AddNumberToObject(st, "holdMs", hw_hold_clamp_ms((long)steps[i].hold_ms));
@@ -990,6 +1017,8 @@ static void orch_format_preview_json(const char *target_id,
         if (bg_steps[i].step.command_name[0]) cJSON_AddStringToObject(st, "command", bg_steps[i].step.command_name);
         if (step_transport_off(&bg_steps[i].step))
             cJSON_AddStringToObject(st, "notSent", "transport off");
+        else if (step_ha_unconnected(&bg_steps[i].step))
+            cJSON_AddStringToObject(st, "notSent", HW_ERR_HA_NO_BRIDGE_TEXT);
         cJSON_AddNumberToObject(st, "delayMs", bg_steps[i].step.delay_ms);
         if (bg_steps[i].step.hold_ms > 0)
             cJSON_AddNumberToObject(st, "holdMs", hw_hold_clamp_ms((long)bg_steps[i].step.hold_ms));
@@ -1169,8 +1198,15 @@ int orch_power_off_if_in(const char *act_id) {
 }
 
 static int is_power_toggle(const orch_step_t *s) {
-    return s->type == STEP_ACT_DEVICE_CMD &&
-           (strcasecmp(s->command_name, "PowerToggle") == 0 || strcasecmp(s->command_name, "Power") == 0);
+    if (s->type != STEP_ACT_DEVICE_CMD) return 0;
+    /* a Home Assistant command by its class, never by its name alone (12.2) */
+    char cls[16];
+    if (hw_device_command_ha_class_ref(s->device_id, 0, s->command_id[0] ? s->command_id : NULL,
+                                       s->command_name[0] ? s->command_name : NULL,
+                                       s->transport[0] ? s->transport : NULL, s->plugin[0] ? s->plugin : NULL,
+                                       cls, sizeof(cls)))
+        return strcmp(cls, "power_toggle") == 0;
+    return strcasecmp(s->command_name, "PowerToggle") == 0 || strcasecmp(s->command_name, "Power") == 0;
 }
 
 static void note_toggle(const orch_step_t *s, orch_toggle_t *toggles, size_t max, size_t *n) {
@@ -1219,6 +1255,9 @@ static int repair_activity_locked(const char *act_id, int dry_run, orch_toggle_t
     }
 
     size_t m = 0, b = 0;
+    /* Help's steps: a Home Assistant command goes out with origin repair (12.4) */
+    for (size_t i = 0; i < main_count; i++) main_steps[i].repair = 1;
+    for (size_t i = 0; i < bg_count; i++) bg_steps[i].step.repair = 1;
     for (size_t i = 0; i < main_count; i++) {
         if (is_power_toggle(&main_steps[i])) note_toggle(&main_steps[i], toggles, max_toggles, toggle_count);
         else main_steps[m++] = main_steps[i];

@@ -6,6 +6,7 @@
 #include "config_sanitize.h"
 #include "orchestrator.h"
 #include "hw_action.h"
+#include "ha_command.h"
 #include "ws_server.h"
 #include "hub_ws.h"
 #include "sleep_timer.h"
@@ -209,7 +210,14 @@ int activity_help_answer(const cJSON *req, cJSON **out) {
         *out = help_error("Device is not waiting for a Help answer");
         return 404;
     }
-    if (!on) hw_device_command_send(dev_id, cmd);
+    if (!on) {
+        /* a Home Assistant power toggle goes out with origin repair (12.4) */
+        ha_send_ctx_t hctx;
+        ha_ctx_init(&hctx, HA_ORIGIN_REPAIR);
+        ha_send_ctx_t *hprev = ha_ctx_push(&hctx);
+        hw_device_command_send(dev_id, cmd);
+        ha_ctx_pop(hprev);
+    }
     cJSON *resp = cJSON_CreateObject();
     cJSON_AddBoolToObject(resp, "success", 1);
     cJSON_AddBoolToObject(resp, "sent", !on);

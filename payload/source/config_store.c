@@ -10,6 +10,8 @@
 #include "state_watch.h"
 #include "cJSON.h"
 #include "json_number.h"
+#include "net_device.h"
+#include "ha_command.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -569,6 +571,7 @@ int load_ir_inventory(struct ir_inventory *inv) {
                 dev->mqtt_pulse_ms = (mqp && cJSON_IsNumber(mqp) && mqp->valueint > 0) ? mqp->valueint : 1000;
             }
 
+            dev->is_ha = device_is_home_assistant(d);
             const cJSON *cmds = cJSON_GetObjectItemCaseSensitive(d, "commands");
             if (cmds && cJSON_IsArray(cmds)) {
                 int csz = cJSON_GetArraySize(cmds);
@@ -593,6 +596,9 @@ int load_ir_inventory(struct ir_inventory *inv) {
                                 strncpy(cmd->raw, craw->valuestring, sizeof(cmd->raw) - 1);
                                 cmd->has_raw = 1;
                             }
+                            const cJSON *ccls = cJSON_GetObjectItemCaseSensitive(c, "class");
+                            ha_command_class(cJSON_IsString(ccls) ? ccls->valuestring : NULL, cmd->name, cmd->cls,
+                                             sizeof(cmd->cls));
                             dev->command_count++;
                         }
                     }

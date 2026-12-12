@@ -1206,13 +1206,14 @@ static void dispatch_remote_button_at(uint8_t slot, const char *button_name, con
     json_esc(e_tr, sizeof(e_tr), mapped_tr);
     json_esc(e_plug, sizeof(e_plug), mapped_plug);
     if (mapped_dev[0] && (mapped_cmd[0] || mapped_cid[0])) {
+        /* origin and slot: a Home Assistant command says it came from this remote (12.4) */
         snprintf(body, sizeof(body),
-                 "{\"deviceId\":\"%s\",\"command\":\"%s\"%s%s%s%s%s%s%s%s%s,\"action\":\"%s\"}",
+                 "{\"deviceId\":\"%s\",\"command\":\"%s\"%s%s%s%s%s%s%s%s%s,\"action\":\"%s\",\"origin\":\"remote\",\"slot\":%d}",
                  e_dev, e_cmd,
                  mapped_cid[0] ? ",\"commandId\":\"" : "", mapped_cid[0] ? e_cid : "", mapped_cid[0] ? "\"" : "",
                  mapped_tr[0] ? ",\"transport\":\"" : "", mapped_tr[0] ? e_tr : "", mapped_tr[0] ? "\"" : "",
                  mapped_plug[0] ? ",\"plugin\":\"" : "", mapped_plug[0] ? e_plug : "", mapped_plug[0] ? "\"" : "",
-                 e_act);
+                 e_act, slot);
         http_post_local(WEBUI_PORT, "/api/ir-send", body);
     }
 
@@ -1530,12 +1531,13 @@ void *dispatch_worker(void *arg) {
                                ev.tr, ev.plug, ev.ts_ms) == 0) continue;
             char body[768], e_dev[192], e_cmd[192], e_cid[64], e_tr[32], e_plug[96];
             snprintf(body, sizeof(body),
-                     "{\"deviceId\":\"%s\",\"command\":\"%s\"%s%s%s%s%s%s%s%s%s,\"live\":true}",
+                     "{\"deviceId\":\"%s\",\"command\":\"%s\"%s%s%s%s%s%s%s%s%s,\"live\":true,\"origin\":\"remote\",\"slot\":%d}",
                      json_esc(e_dev, sizeof(e_dev), ev.param1),
                      json_esc(e_cmd, sizeof(e_cmd), ev.param2),
                      ev.param3[0] ? ",\"commandId\":\"" : "", ev.param3[0] ? json_esc(e_cid, sizeof(e_cid), ev.param3) : "", ev.param3[0] ? "\"" : "",
                      ev.tr[0] ? ",\"transport\":\"" : "", ev.tr[0] ? json_esc(e_tr, sizeof(e_tr), ev.tr) : "", ev.tr[0] ? "\"" : "",
-                     ev.plug[0] ? ",\"plugin\":\"" : "", ev.plug[0] ? json_esc(e_plug, sizeof(e_plug), ev.plug) : "", ev.plug[0] ? "\"" : "");
+                     ev.plug[0] ? ",\"plugin\":\"" : "", ev.plug[0] ? json_esc(e_plug, sizeof(e_plug), ev.plug) : "", ev.plug[0] ? "\"" : "",
+                     ev.slot);
             http_post_local(WEBUI_PORT, "/api/ir-send", body);
         } else if (ev.kind == RF_EV_ACTIVITY) {
             dispatch_activity_to_daemon(ev.param1);
@@ -1567,7 +1569,7 @@ void dispatch_device_command_to_webui(const char *payload) {
     const char *dev = buf;
     const char *cmd = colon + 1;
     char body[512], e_dev[192], e_cmd[192];
-    snprintf(body, sizeof(body), "{\"deviceId\":\"%s\",\"command\":\"%s\"}",
+    snprintf(body, sizeof(body), "{\"deviceId\":\"%s\",\"command\":\"%s\",\"origin\":\"remote\"}",
              json_esc(e_dev, sizeof(e_dev), dev), json_esc(e_cmd, sizeof(e_cmd), cmd));
     RF_LOG(LOG_LEVEL_DEV, "[*] RF Dispatch Device Cmd: dev=%s cmd=%s\n", dev, cmd);
     http_post_local(WEBUI_PORT, "/api/ir-send", body);

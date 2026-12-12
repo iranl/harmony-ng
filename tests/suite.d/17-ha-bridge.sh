@@ -12,3 +12,5 @@ build_test -Wall -Wextra -O2 -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_h
 build_test -Wall -Wextra -O2 -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_ha_command" "$SCRIPT_DIR/test_ha_command.c" \
     "$REPO_ROOT"/payload/source/{ha_command,cJSON}.c -lpthread -lm && "$BUILD_DIR/test_ha_command"
 python3 "$SCRIPT_DIR/test_ha_bridge_api.py"
+# every sender and gate of 12.4 against a fake bridge
+python3 "$SCRIPT_DIR/test_ha_transport.py"

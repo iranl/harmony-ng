@@ -27,6 +27,7 @@
 #include "hub_info.h"
 #include "device_state.h"
 #include "hw_action.h"
+#include "ha_command.h"
 #include "cJSON.h"
 #include "remote_slots.h"
 #include "hub_log.h"
@@ -574,6 +575,7 @@ typedef struct {
     uint32_t delay_ms;
     uint64_t next_exec_ms;
     hw_hold_t hold; /* the held command (hold_ms > 0) until its release */
+    int ha_origin;  /* who queued it (HA_ORIGIN_API for the WebSocket, HA_ORIGIN_MQTT): 12.4 */
 } mqtt_cmd_seq_t;
 
 static mqtt_cmd_seq_t g_mqtt_queue[MQTT_SEQ_QUEUE_MAX];
@@ -600,11 +602,23 @@ static void seq_send(const mqtt_cmd_seq_t *q, const char *cmd, int action) {
                                action, HW_VALUE_NONE);
 }
 
+static void seq_tick_job(mqtt_cmd_seq_t *q, uint64_t now);
+
 static void seq_tick(void) {
     if (g_mqtt_q_count <= 0) return;
     mqtt_cmd_seq_t *q = &g_mqtt_queue[g_mqtt_q_head];
     uint64_t now = mono_ms();
     if (now < q->next_exec_ms) return;
+    /* the job's sends carry its origin; over MQTT the broker login counts now, not when queued */
+    ha_send_ctx_t hctx;
+    ha_ctx_init(&hctx, q->ha_origin);
+    hctx.mqtt_login = q->ha_origin == HA_ORIGIN_MQTT && hub_mqtt_broker_has_login();
+    ha_send_ctx_t *hprev = ha_ctx_push(&hctx);
+    seq_tick_job(q, now);
+    ha_ctx_pop(hprev);
+}
+
+static void seq_tick_job(mqtt_cmd_seq_t *q, uint64_t now) {
 
     const char *cmd = q->cmd_list[q->cur_cmd];
 
@@ -713,6 +727,15 @@ int hub_mqtt_queue_commands_ref(const char *dev, int is_id, const char cmd_list[
             HUB_LOG_ERROR("MQTT send_command: command '%s' of device '%s' is ambiguous", cmd_list[i], dev);
             return -8;
         }
+        /* a Home Assistant command the gates refuse (12.1, 12.4), with the caller's context */
+        int hrc = hw_device_command_ha_check_ref(dev, is_id ? 1 : 0, use_cid, cmd_list[i], use_tr, use_plug);
+        if (hrc != 0) {
+            const char *t = NULL;
+            hw_send_result_http(hrc, &t);
+            HUB_LOG_ERROR("MQTT send_command: command '%s' of device '%s' not sent: %s", cmd_list[i], dev,
+                          t ? t : hrc == HW_ERR_VALUE_RANGE ? "value out of range" : "refused");
+            return -9;
+        }
     }
     if (g_mqtt_q_count >= MQTT_SEQ_QUEUE_MAX) {
         HUB_LOG_ERROR("MQTT send_command: sequence queue full (%d jobs), rejecting", g_mqtt_q_count);
@@ -756,6 +779,7 @@ int hub_mqtt_queue_commands_ref(const char *dev, int is_id, const char cmd_list[
     q->hold_ms = (uint32_t)(hold_secs * 1000.0);
     q->delay_ms = (uint32_t)(delay_secs * 1000.0);
     q->next_exec_ms = 0;
+    q->ha_origin = g_ha_ctx ? g_ha_ctx->origin : HA_ORIGIN_API;
 
     HUB_LOG_DEV("MQTT send_command (job %d/%d): dev='%s' (%s) cmds=%d repeats=%d action=%d delay=%.2fs hold=%.2fs",
            g_mqtt_q_count + 1, MQTT_SEQ_QUEUE_MAX, dev, is_id ? "by ID" : "by Name", cmd_count, num_repeats, btn_action, delay_secs, hold_secs);
@@ -838,6 +862,10 @@ static void handle_send_command(const char *payload) {
     if (strcasecmp(action_str, "hold") == 0 && hold_secs <= 0.001) hold_secs = 0.5;
     int num_repeats = (int)num_of(root, "num_repeats", "numRepeats", "repeats", 1);
     cJSON_Delete(root);
+    ha_send_ctx_t hctx;
+    ha_ctx_init(&hctx, HA_ORIGIN_MQTT);
+    hctx.mqtt_login = hub_mqtt_broker_has_login();
+    ha_send_ctx_t *hprev = ha_ctx_push(&hctx);
 
     int btn_action = HW_BTN_ACTION_TAP;
     if (strcasecmp(action_str, "press") == 0 || strcasecmp(action_str, "down") == 0) btn_action = HW_BTN_ACTION_PRESS;
@@ -845,6 +873,7 @@ static void handle_send_command(const char *payload) {
     else if (strcasecmp(action_str, "release") == 0 || strcasecmp(action_str, "up") == 0) btn_action = HW_BTN_ACTION_RELEASE;
 
     hub_mqtt_queue_commands(dev, is_id, (const char (*)[64])cmd_list, cmd_count, num_repeats, btn_action, delay_secs, hold_secs);
+    ha_ctx_pop(hprev);
 }
 
 /* <base>/command/<device>/<command> */
@@ -864,10 +893,16 @@ static void handle_command_topic(const char *topic, const char *payload) {
     /* A payload that is a plain integer is the command's value (a plugin slider, a level) */
     char *end = NULL;
     long v = (payload && payload[0]) ? strtol(payload, &end, 10) : 0;
+    /* a Home Assistant command: origin mqtt, refused without a broker login (12.1), logged */
+    ha_send_ctx_t hctx;
+    ha_ctx_init(&hctx, HA_ORIGIN_MQTT);
+    hctx.mqtt_login = hub_mqtt_broker_has_login();
+    ha_send_ctx_t *hprev = ha_ctx_push(&hctx);
     if (end && end != payload && *end == '\0')
         hw_device_command_send_value(dev, 0, cmd, HW_BTN_ACTION_TAP, (int)v);
     else
         hw_device_command_send(dev, cmd);
+    ha_ctx_pop(hprev);
 }
 
 /* <base>/sleep_timer/set: minutes 1..240 start the sleep timer for the running activity (or

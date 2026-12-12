@@ -15,6 +15,8 @@
 #include "hub_ssdp.h"
 #include "hub_ws.h"
 #include "ha_bridge.h"
+#include "ha_command.h"
+#include "http_auth.h"
 #include "sleep_timer.h"
 #include "hub_mqtt.h"
 #include "hub_cmd.h"
@@ -236,6 +238,16 @@ int main(int argc, char **argv) {
     config_store_init();
     /* Home Assistant bridge: its stored instance, and the write gate of the config store */
     ha_bridge_daemon_init();
+    /* its commands (12.4): the table of results, and the senders' way to it (hw_action.c) */
+    ha_command_daemon_init();
+    {
+        hw_ha_hooks_t hh;
+        memset(&hh, 0, sizeof(hh));
+        hh.send = ha_command_send;
+        hh.connected = ha_command_bridge_connected;
+        hh.auth_enabled = http_auth_is_enabled;
+        hw_set_ha_hooks(&hh);
+    }
     ota_update_state_init();
     ota_channel_drop_dev_if_auth_off();
     /* a Wi-Fi test (web UI or USB setup) cut short by a kill or a power cut: previous files back */
@@ -410,6 +422,8 @@ int main(int argc, char **argv) {
         ws_server_tick();
         /* Home Assistant bridge: acks of applied catalogs, connections that lost their place */
         ha_bridge_tick();
+        /* Home Assistant commands: the 2 s limit, the replies of the WebSocket and MQTT senders */
+        ha_command_tick();
         /* mDNS probing, announcements, IP and TXT changes */
         hub_mdns_tick();
         /* Logitech shim: digest for new clients, channel digits; SSDP periodic alive */

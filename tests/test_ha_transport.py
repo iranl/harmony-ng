@@ -1,0 +1,754 @@
+#!/usr/bin/env python3
+"""
+The ha transport (docs/API.md 12.4) against hub_daemon_test, with this test as the integration: a
+fake bridge on port 8089's WebSocket that sends a catalog, then answers every ha_command it gets
+as each command key asks (ok, an error, no answer, a late answer, two answers).
+
+Covers: the ha_command frame and its fields, ha_command_result (ok, error, none in the time
+limit, late, unknown requestId, a second answer, an answer from another connection), what each
+sender gets (REST waits; WebSocket and MQTT single taps get a later ack; presses, lists, remote
+keys and steps are answered at once), the 4 REST waiters, values (slider, select, wrong ones,
+missing), held keys (a step command's ticks only after its result, one in flight), order per
+device, a remote key that never blocks the key channel, origin and slot per sender (REST, the
+loopback origin field of hub_rf and hub_btstack, WebSocket, MQTT, remote keys, activity steps,
+Help), power and toggle steps by class in an activity (dry run and real), the gates (not
+exported, authentication off, port 8088, MQTT without a broker login), Combined ha commands,
+and the bridge leaving with commands waiting. The table of 32 entries, the eviction and the
+time limits without a daemon are covered by tests/test_ha_command.c.
+"""
+
+import json
+import os
+import queue
+import shutil
+import socket
+import sys
+import tempfile
+import threading
+import time
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from hub_harness import SAMPLE_CONFIG, HubHarness, WsClient, _http  # noqa: E402
+from mock_mqtt import MockBroker, MockClient  # noqa: E402
+
+PORT = 8962
+LEGACY_PORT = 18087
+HOST = "127.0.0.2"  # not trusted as loopback
+BASE = "harmony/hatest"
+TIMEOUT_MS = 1000   # the 2 s limit of 12.4, shortened in the test build (HARMONY_TEST_HA_TIMEOUT_MS)
+REMOTE_ID = 7654321
+USERS = {
+    "auth_enabled": True,
+    "users": [{"username": "admin", "password": "secret123", "role": "admin"}],
+}
+INST = "8a0c5bd3e2c14b8f9d7e6a5b4c3d2e1f"
+failed = 0
+
+
+def check(cond, name, detail=""):
+    global failed
+    if cond:
+        print("  PASS %s" % name)
+    else:
+        failed += 1
+        print("  FAIL %s %s" % (name, detail))
+
+
+def call(method, path, body=None, tok=None, host=HOST, timeout=6.0):
+    hdrs = {"Content-Type": "application/json"}
+    if tok:
+        hdrs["Authorization"] = "Bearer %s" % tok
+    data = json.dumps(body).encode("utf-8") if body is not None else None
+    return _http(host, PORT, method, path, data, hdrs, timeout)
+
+
+def cmd(key, name, kind="button", cls="action", **extra):
+    c = {"key": key, "name": name, "label": name, "kind": kind, "class": cls}
+    c.update(extra)
+    return c
+
+
+LIGHTS = {"key": "3f2a9c41d0b84e6f8a1b2c3d4e5f6071", "name": "Living lights", "group": "light",
+          "area": "Living room", "state": True, "commands": [
+              cmd("toggle", "PowerToggle", "switch", "power_toggle"),
+              cmd("on", "PowerOn", cls="power_on"),
+              cmd("off", "PowerOff", cls="power_off"),
+              cmd("up", "BrightUp", cls="step"),
+              cmd("down", "BrightDown", cls="step"),
+              cmd("slowup", "SlowUp", cls="step"),
+              cmd("brightness", "Brightness", "slider", stateField="level"),
+              cmd("fail", "Fail"),
+              cmd("slow1", "Slow1"), cmd("slow2", "Slow2"), cmd("slow3", "Slow3"),
+              cmd("slow4", "Slow4"), cmd("slow5", "Slow5"),
+              cmd("late", "Late"),
+              cmd("twice", "Twice"),
+              cmd("a", "StepA"), cmd("b", "StepB"), cmd("c", "StepC")]}
+MEDIA = {"key": "media_player.living_tv", "name": "Living TV", "group": "media_player", "area": "Living room", "state": False,
+         "commands": [cmd("source", "Source", "select", "input", options=["HDMI 1", "HDMI 2"])]}
+# a toggle named Flip and an action named PowerOn: power by class picks Flip, never the name
+SWITCH = {"key": "switch.fan", "name": "Fan", "group": "switch", "state": False, "commands": [
+    cmd("x", "PowerOn"), cmd("t", "Flip", "switch", "power_toggle")]}
+
+
+class FakeBridge:
+    """The integration's side: one WebSocket with an admin token; a catalog, then a reader thread
+    that answers each ha_command by its commandKey: "fail" ok false, slow* and "slowup" never,
+    "late" after the time limit, "twice" twice, anything else ok true at once."""
+
+    def __init__(self, tok):
+        self.ws = WsClient(HOST, PORT, "/ws?token=%s" % tok, timeout=5.0)
+        self.cmds = []          # (monotonic time, frame) of every ha_command
+        self.lock = threading.Lock()
+        self.out = queue.Queue()
+        self.later = []         # (due, obj)
+        self.running = False
+        self.thread = None
+        self.closed = False
+        self.silent = False     # answer nothing at all
+        self.msg_id = 0
+        first = self.ws.recv_json(3.0)
+        self.snapshot = first if isinstance(first, dict) and first.get("type") == "snapshot" else None
+
+    def catalog(self, devices):
+        """Sends a catalog while the reader is stopped; the ack"""
+        self.msg_id += 1
+        self.ws.send_json({"action": "ha_catalog", "msgId": self.msg_id, "instance": INST, "name": "Home",
+                           "devices": devices})
+        deadline = time.time() + 10
+        while time.time() < deadline:
+            fr = self.ws.recv_frame(deadline - time.time())
+            if fr is None:
+                return None
+            op, data = fr
+            if op == 0x9:
+                self.ws.send_frame(0xA, data)
+                continue
+            if op != 0x1:
+                continue
+            m = json.loads(data.decode())
+            if m.get("type") == "ack" and m.get("msgId") == self.msg_id:
+                return m
+        return None
+
+    def start(self):
+        self.running = True
+        self.thread = threading.Thread(target=self._run, daemon=True)
+        self.thread.start()
+
+    def stop(self):
+        self.running = False
+        if self.thread:
+            self.thread.join(3)
+
+    def _answer(self, m):
+        key = m.get("commandKey", "")
+        rid = m.get("requestId")
+        res = {"action": "ha_command_result", "requestId": rid, "ok": True}
+        if self.silent or key.startswith("slow"):
+            return
+        if key == "fail":
+            self.out.put({"action": "ha_command_result", "requestId": rid, "ok": False,
+                          "error": "Entity light.living is unavailable"})
+        elif key == "late":
+            self.later.append((time.monotonic() + TIMEOUT_MS / 1000.0 + 0.4, res))
+        elif key == "twice":
+            self.out.put(res)
+            self.out.put(dict(res, ok=False, error="second"))
+        else:
+            self.out.put(res)
+
+    def _run(self):
+        while self.running:
+            try:
+                fr = self.ws.recv_frame(0.02)
+            except (ConnectionError, OSError):
+                self.closed = True
+                return
+            if fr is not None:
+                op, data = fr
+                if op == 0x9:
+                    self.ws.send_frame(0xA, data)
+                elif op == 0x8:
+                    self.closed = True
+                    return
+                elif op == 0x1:
+                    m = json.loads(data.decode("utf-8", "replace"))
+                    if m.get("type") == "ha_command":
+                        with self.lock:
+                            self.cmds.append((time.monotonic(), m))
+                        self._answer(m)
+            now = time.monotonic()
+            for item in [x for x in self.later if x[0] <= now]:
+                self.later.remove(item)
+                self.out.put(item[1])
+            while not self.out.empty():
+                try:
+                    self.ws.send_json(self.out.get_nowait())
+                except OSError:
+                    self.closed = True
+                    return
+
+    def mark(self):
+        with self.lock:
+            return len(self.cmds)
+
+    def since(self, mark):
+        with self.lock:
+            return [m for _, m in self.cmds[mark:]]
+
+    def timed_since(self, mark):
+        with self.lock:
+            return list(self.cmds[mark:])
+
+    def wait_cmds(self, mark, n, timeout=2.0):
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            got = self.since(mark)
+            if len(got) >= n:
+                return got
+            time.sleep(0.02)
+        return self.since(mark)
+
+    def send_now(self, obj):
+        self.out.put(obj)
+
+    def close(self):
+        self.stop()
+        self.ws.close()
+
+
+def send(dev, command, tok, host=HOST, **extra):
+    body = {"deviceId": dev, "command": command}
+    body.update(extra)
+    return call("POST", "/api/ir-send", body, tok, host=host)
+
+
+def in_thread(fn, *args, **kw):
+    box = {}
+
+    def run():
+        box["r"] = fn(*args, **kw)
+    t = threading.Thread(target=run, daemon=True)
+    t.start()
+    return t, box
+
+
+class WsCaller:
+    """A WebSocket client (admin token) that sends actions and reads their acks"""
+
+    def __init__(self, tok):
+        self.ws = WsClient(HOST, PORT, "/ws?token=%s" % tok, timeout=5.0)
+        self.ws.recv_json(3.0)  # snapshot
+        self.mid = 1000
+        self.events = []
+
+    def ask(self, body, timeout=4.0):
+        self.mid += 1
+        mid = self.mid
+        self.ws.send_json(dict(body, msgId=mid))
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            try:
+                fr = self.ws.recv_frame(deadline - time.time())
+            except OSError:
+                return None, 0
+            if fr is None:
+                break
+            op, data = fr
+            if op == 0x9:
+                self.ws.send_frame(0xA, data)
+                continue
+            if op != 0x1:
+                continue
+            m = json.loads(data.decode("utf-8", "replace"))
+            if m.get("type") == "ack" and m.get("msgId") == mid:
+                return m, time.time() - (deadline - timeout)
+            self.events.append(m)
+        return None, timeout
+
+    def collect(self, seconds, pred=None):
+        deadline = time.time() + seconds
+        out = []
+        while time.time() < deadline:
+            try:
+                fr = self.ws.recv_frame(deadline - time.time())
+            except OSError:
+                break
+            if fr is None:
+                break
+            op, data = fr
+            if op == 0x9:
+                self.ws.send_frame(0xA, data)
+                continue
+            if op == 0x1:
+                m = json.loads(data.decode("utf-8", "replace"))
+                if pred is None or pred(m):
+                    out.append(m)
+        return out
+
+    def close(self):
+        self.ws.close()
+
+
+def log_text(path):
+    with open(path, errors="replace") as f:
+        return f.read()
+
+
+def settings_legacy():
+    with open(os.path.join(SAMPLE_CONFIG, "settings.json")) as f:
+        s = json.load(f)
+    s["legacy_enabled"] = True
+    return s
+
+
+def legacy_hold(dev, command, status="press"):
+    """holdAction on port 8088; the reply (or None)"""
+    ws = WsClient("127.0.0.1", LEGACY_PORT, path="/?domain=svcs.myharmony.com&hubId=%s" % REMOTE_ID, timeout=5.0)
+    act = '{"command":: "%s","type":: "IRCommand","deviceId":: "%s"}' % (command, dev)
+    rid = "hold-%d" % int(time.time() * 1000)
+    ws.send_json({"hubId": str(REMOTE_ID), "timeout": 5,
+                  "hbus": {"cmd": "vnd.logitech.harmony/vnd.logitech.harmony.engine?holdAction", "id": rid,
+                           "params": {"status": status, "timestamp": "0", "verb": "render", "action": act}}})
+    deadline = time.time() + 2.0
+    reply = None
+    while time.time() < deadline:
+        try:
+            m = ws.recv_json(timeout=max(0.05, deadline - time.time()))
+        except Exception:
+            break
+        if m is None:
+            break
+        if m.get("id") == rid:
+            reply = m
+            break
+    ws.close()
+    return reply
+
+
+def main():
+    tmp = tempfile.mkdtemp(prefix="ha_transport_")
+    sock = os.path.join(tmp, "keys.sock")
+    log = os.path.join(tmp, "hub.log")
+    broker = MockBroker()
+    mqtt_cfg = {"enabled": True, "host": "127.0.0.1", "port": broker.port, "baseTopic": BASE,
+                "clientId": "hatest", "haDiscovery": False}
+    seq = [0]
+
+    def key(slot, action, dev, command, button="VolumeUp"):
+        seq[0] += 1
+        d = {"seq": seq[0], "ts": int(time.monotonic() * 1000), "slot": slot, "button": button,
+             "action": action, "deviceId": dev, "command": command}
+        k = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+        k.sendto(json.dumps(d).encode(), sock)
+        k.close()
+
+    print("[-] ha transport: frames, results, senders, gates")
+    with HubHarness(port=PORT, host=HOST, log_path=log,
+                    env={"HARMONY_MQTT_LIVE": "1", "HARMONY_TEST_HA_TIMEOUT_MS": str(TIMEOUT_MS)},
+                    args=["--key-socket", sock, "--legacy-port", str(LEGACY_PORT), "--ssdp-port", "0"],
+                    extra_config_files={"users.json": USERS, "settings.json": settings_legacy()},
+                    extra_data_files={"mqtt.json": mqtt_cfg},
+                    extra_root_files={"luaworks/provision/preferences": {"remoteId": REMOTE_ID, "accountId": 42}}) as hub:
+        st, r = call("POST", "/api/auth/token", {"username": "admin", "password": "secret123"})
+        session = r.get("access_token") if isinstance(r, dict) else None
+        st, r = call("POST", "/api/auth/tokens", {"name": "ha-bridge", "role": "admin"}, session)
+        admin_tok = r.get("token") if isinstance(r, dict) else None
+        check(session and admin_tok, "session and admin token", str(r))
+
+        # ---- before any bridge: nothing stored, a send to device 1 still works as before
+        st, r = send("1", "VolumeUp", session, value=1.5)
+        check(st == 400 and (r or {}).get("error") == "value must be an integer",
+              "a non-integer value to another device: 400 as before", "%s %s" % (st, r))
+
+        br = FakeBridge(admin_tok)
+        ack = br.catalog([LIGHTS, MEDIA, SWITCH])
+        ids = {d["key"]: d["deviceId"] for d in (ack or {}).get("devices") or []}
+        lights, media, fan = ids.get(LIGHTS["key"]), ids.get(MEDIA["key"]), ids.get(SWITCH["key"])
+        check(ack and ack.get("ok") is True and lights and media and fan, "catalog accepted", str(ack)[:300])
+        br.start()
+
+        # ---- REST tap: ok, frame fields
+        m0 = br.mark()
+        t0 = time.time()
+        st, r = send(lights, "PowerOn", session)
+        got = br.wait_cmds(m0, 1)
+        f = got[0] if got else {}
+        check(st == 200 and (r or {}).get("ok") is True, "REST tap answered 200 after the result", "%s %s" % (st, r))
+        rid = f.get("requestId", "")
+        check(f.get("type") == "ha_command" and 8 <= len(rid) <= 16 and isinstance(f.get("ts"), int)
+              and f.get("device") == lights and f.get("deviceKey") == LIGHTS["key"] and f.get("command") == "PowerOn"
+              and f.get("commandKey") == "on" and f.get("origin") == "api" and "slot" not in f and "value" not in f
+              and "seq" not in f, "ha_command fields (12.4)", json.dumps(f))
+        check(time.time() - t0 < 0.8, "the answer came with the result, not at the time limit", str(time.time() - t0))
+
+        # a WebSocket client that is not the bridge never sees an ha_command
+        wsc = WsCaller(admin_tok)
+        time.sleep(0.15)
+        send(lights, "PowerOff", session)
+        evs = wsc.collect(0.4)
+        check(not any(e.get("type") == "ha_command" for e in evs), "no other client sees an ha_command",
+              str([e.get("type") for e in evs]))
+
+        # ---- results: error, none, late, second answer, unknown id, other connection
+        st, r = send(lights, "Fail", session)
+        check(st == 502 and (r or {}).get("error") == "Entity light.living is unavailable" and (r or {}).get("ok") is False,
+              "ok false: 502 with the integration's error", "%s %s" % (st, r))
+        t0 = time.time()
+        st, r = send(lights, "Slow1", session)
+        el = time.time() - t0
+        check(st == 504 and (r or {}).get("error") == "Home Assistant did not answer"
+              and TIMEOUT_MS / 1000.0 - 0.1 <= el < TIMEOUT_MS / 1000.0 + 0.8,
+              "no answer: 504 at the time limit", "%s %s %.2f" % (st, r, el))
+        lt0 = len(log_text(log))
+        st, r = send(lights, "Late", session)
+        check(st == 504, "an answer after the time limit: 504", "%s %s" % (st, r))
+        time.sleep(0.8)
+        st2, r2 = send(lights, "Twice", session)
+        check(st2 == 200, "two answers: the first counts (200)", "%s %s" % (st2, r2))
+        time.sleep(0.3)
+        m1 = br.mark()
+        br.send_now({"action": "ha_command_result", "requestId": "0000000000000000", "ok": True})
+        time.sleep(0.3)
+        st3, r3 = send(lights, "PowerOn", session)
+        check(st3 == 200, "after a late, a second and an unknown answer the next send still works", "%s %s" % (st3, r3))
+        delta = log_text(log)[lt0:]
+        check("ignored" in delta, "the ignored answers are logged", delta[-400:])
+        check(len(br.since(m1)) == 1, "an ignored answer sends nothing", str(br.since(m1)))
+
+        # an answer from another connection is ignored: the sender still gets 504
+        m2 = br.mark()
+        th, box = in_thread(send, lights, "Slow2", session)
+        got = br.wait_cmds(m2, 1)
+        rid2 = got[0].get("requestId") if got else None
+        wsc.ws.send_json({"action": "ha_command_result", "requestId": rid2, "ok": True})
+        th.join(4)
+        st, r = box.get("r", (0, None))
+        check(rid2 and st == 504, "a result from a connection that is not the bridge's is ignored (504)", "%s %s" % (st, r))
+        ackx, _ = wsc.ask({"action": "ping"}, 1.0)
+        check(not any(e.get("action") == "ha_command_result" for e in wsc.events),
+              "ha_command_result gets no ack", str(wsc.events[-3:]))
+
+        # ---- the button event of a send still comes (a remote key's event)
+        # ---- values
+        m3 = br.mark()
+        st, r = send(lights, "Brightness", session, value=0.6)
+        f = (br.wait_cmds(m3, 1) or [{}])[0]
+        check(st == 200 and f.get("value") == 0.6 and f.get("commandKey") == "brightness", "slider value 0.6 sent",
+              "%s %s %s" % (st, r, f))
+        m3 = br.mark()
+        for v, why in ((1.5, "above 1"), (-0.1, "below 0"), ("0.5", "text"), (True, "true")):
+            st, r = send(lights, "Brightness", session, value=v)
+            check(st == 400 and (r or {}).get("error") == "value out of range", "slider value %s: 400 out of range" % why,
+                  "%s %s" % (st, r))
+        st, r = send(lights, "Brightness", session)
+        check(st == 400 and (r or {}).get("error") == "value required", "slider without a value: 400 value required",
+              "%s %s" % (st, r))
+        st, r = send(media, "Source", session, value="HDMI 9")
+        check(st == 400 and (r or {}).get("error") == "value out of range", "select value not among the options: 400",
+              "%s %s" % (st, r))
+        st, r = send(media, "Source", session)
+        check(st == 400 and (r or {}).get("error") == "value required", "select without a value: 400", "%s %s" % (st, r))
+        time.sleep(0.2)
+        check(br.since(m3) == [], "a refused value sends nothing", str(br.since(m3)))
+        st, r = send(media, "Source", session, value="HDMI 2")
+        f = (br.wait_cmds(m3, 1) or [{}])[0]
+        check(st == 200 and f.get("value") == "HDMI 2" and f.get("device") == media, "select value sent",
+              "%s %s %s" % (st, r, f))
+        m3 = br.mark()
+        st, r = send(lights, "PowerOn", session, value=3)
+        f = (br.wait_cmds(m3, 1) or [{}])[0]
+        check(st == 200 and "value" not in f, "a value for a button is ignored", "%s %s %s" % (st, r, f))
+
+        # ---- press answered at once, release sends nothing, live tap answered at once
+        time.sleep(0.15)
+        m4 = br.mark()
+        t0 = time.time()
+        st, r = send(lights, "Slow3", session, action="press")
+        el = time.time() - t0
+        check(st == 200 and el < 0.5, "a press is answered at once (no result needed)", "%s %s %.2f" % (st, r, el))
+        st, r = send(lights, "Slow3", session, action="release")
+        time.sleep(0.3)
+        check(st == 200 and len(br.since(m4)) == 1, "release sends nothing", "%s %s" % (st, br.since(m4)))
+        t0 = time.time()
+        st, r = send(lights, "Slow4", session, live=True)
+        check(st == 200 and time.time() - t0 < 0.5, "a live tap is answered at once", "%s %.2f" % (st, time.time() - t0))
+
+        # ---- origin from hub_rf and hub_btstack over REST: loopback only
+        time.sleep(1.1)  # the slow entries above expire
+        m5 = br.mark()
+        st, r = send(lights, "BrightUp", None, host="127.0.0.1", origin="remote", slot=2)
+        time.sleep(0.15)
+        st2, r2 = send(lights, "BrightDown", None, host="127.0.0.1", origin="bt_remote")
+        time.sleep(0.15)
+        st3, r3 = send(lights, "StepA", session, origin="remote", slot=2)
+        got = br.wait_cmds(m5, 3)
+        o = [(x.get("command"), x.get("origin"), x.get("slot")) for x in got]
+        check(st == 200 and st2 == 200 and st3 == 200
+              and o == [("BrightUp", "remote", 2), ("BrightDown", "bt_remote", None), ("StepA", "api", None)],
+              "origin and slot from loopback (hub_rf, hub_btstack); other clients are api", str(o))
+
+        # ---- 4 REST waiters, a fifth answered 503 at once
+        time.sleep(0.2)
+        m6 = br.mark()
+        threads = []
+        for i, c in enumerate(("Slow1", "Slow2", "Slow3", "Slow4")):
+            threads.append(in_thread(send, lights, c, session))
+            time.sleep(0.03)
+        time.sleep(0.15)
+        t0 = time.time()
+        st, r = send(lights, "Slow5", session)
+        el = time.time() - t0
+        check(st == 503 and (r or {}).get("error") == "too many waiting Home Assistant commands" and el < 0.5,
+              "a fifth waiting REST request: 503 at once", "%s %s %.2f" % (st, r, el))
+        for t, box in threads:
+            t.join(4)
+        sts = [box.get("r", (0,))[0] for _, box in threads]
+        check(sts == [504] * 4 and len(br.since(m6)) == 4, "the four waiters get 504; the fifth sent nothing",
+              "%s %d" % (sts, len(br.since(m6))))
+
+        # ---- WebSocket send_command: single tap acked with the result; lists answered at once
+        time.sleep(0.2)
+        a, el = wsc.ask({"action": "send_command", "deviceId": lights, "command": "PowerOn"})
+        check(a and a.get("ok") is True and a.get("code", 200) == 200, "WS single tap: ack after the result", str(a))
+        a, el = wsc.ask({"action": "send_command", "deviceId": lights, "command": "Fail"})
+        check(a and a.get("ok") is False and a.get("code") == 502 and a.get("error") == "Entity light.living is unavailable",
+              "WS single tap: 502 with the error", str(a))
+        a, el = wsc.ask({"action": "send_command", "deviceId": lights, "command": "Slow1"})
+        check(a and a.get("code") == 504 and a.get("error") == "Home Assistant did not answer"
+              and el >= TIMEOUT_MS / 1000.0 - 0.1, "WS single tap: 504 at the time limit", "%s %.2f" % (a, el))
+        a, el = wsc.ask({"action": "send_command", "deviceId": lights, "command": "Brightness", "value": 0.25})
+        check(a and a.get("ok") is True, "WS single slider value", str(a))
+        a, el = wsc.ask({"action": "send_command", "deviceId": lights, "command": "Brightness"})
+        check(a and a.get("code") == 400 and a.get("error") == "value required", "WS slider without a value: 400", str(a))
+        m7 = br.mark()
+        a, el = wsc.ask({"action": "send_command", "deviceId": lights, "command": ["StepA", "StepB"], "delay_secs": 0.15})
+        got = br.wait_cmds(m7, 2)
+        check(a and a.get("ok") is True and a.get("state") == "started" and el < 0.5
+              and [x.get("command") for x in got] == ["StepA", "StepB"],
+              "WS list: answered at once, both sent in order", "%s %.2f %s" % (a, el, [x.get("command") for x in got]))
+        a, el = wsc.ask({"action": "send_command", "deviceId": lights, "command": ["Brightness", "StepA"]})
+        check(a and a.get("code") == 400 and a.get("error") == "value required", "WS list naming a slider: 400", str(a))
+        a, el = wsc.ask({"action": "send_command", "deviceId": lights, "command": ["StepA", "Nope"]})
+        check(a and a.get("code") == 404, "WS list with an unknown command: 404", str(a))
+
+        # ---- MQTT: refused without a broker login, then sent with one
+        cmdc = MockClient("127.0.0.1", broker.port, "commander")
+        cmdc.subscribe(BASE + "/cmd/response")
+        time.sleep(0.3)
+        cmdc.publish(BASE + "/cmd", json.dumps({"action": "send_command", "deviceId": lights, "command": "PowerOn",
+                                                "id": "m1"}), qos=1)
+        mm = cmdc.wait_for(BASE + "/cmd/response", 5, lambda p: b'"m1"' in p)
+        resp = json.loads(mm[1]) if mm else {}
+        check(resp.get("ok") is False and resp.get("code") == 403 and "user name and a password" in resp.get("error", ""),
+              "MQTT without a broker login: 403", str(resp))
+        st, r = call("POST", "/api/mqtt-save", dict(mqtt_cfg, username="hub", password="pw"), session)
+        check(st == 200, "MQTT login saved", "%s %s" % (st, r))
+        time.sleep(1.5)
+        cmdc.close()
+        cmdc = MockClient("127.0.0.1", broker.port, "commander2")
+        cmdc.subscribe(BASE + "/cmd/response")
+        time.sleep(0.3)
+        m8 = br.mark()
+        cmdc.publish(BASE + "/cmd", json.dumps({"action": "send_command", "deviceId": lights, "command": "PowerOn",
+                                                "id": "m2"}), qos=1)
+        mm = cmdc.wait_for(BASE + "/cmd/response", 5, lambda p: b'"m2"' in p)
+        resp = json.loads(mm[1]) if mm else {}
+        got = br.wait_cmds(m8, 1)
+        check(resp.get("ok") is True and got and got[0].get("origin") == "mqtt",
+              "MQTT with a broker login: sent (origin mqtt), reply after the result", "%s %s" % (resp, got))
+        cmdc.close()
+
+        # ---- remote keys: origin remote + slot, never block the key channel, order per device
+        time.sleep(0.3)
+        m9 = br.mark()
+        key(1, "tap", lights, "Slow1")
+        key(1, "tap", lights, "Slow2")
+        key(1, "tap", lights, "StepA")
+        key(1, "tap", lights, "StepB")
+        key(1, "tap", lights, "StepC")
+        got = br.timed_since(m9)
+        deadline = time.time() + 2
+        while len(got) < 5 and time.time() < deadline:
+            time.sleep(0.02)
+            got = br.timed_since(m9)
+        names = [x[1].get("command") for x in got]
+        span = got[-1][0] - got[0][0] if len(got) == 5 else 99
+        check(names == ["Slow1", "Slow2", "StepA", "StepB", "StepC"] and span < 0.6,
+              "remote keys: sent in order, none waits for a result", "%s %.2f" % (names, span))
+        check(all(x[1].get("origin") == "remote" and x[1].get("slot") == 1 for x in got), "remote keys: origin remote, slot",
+              str([(x[1].get("origin"), x[1].get("slot")) for x in got]))
+
+        # ---- a held step key: one tick per result, at most every 300 ms; none in flight twice
+        time.sleep(1.2)
+        m10 = br.mark()
+        key(1, "press", lights, "BrightUp")
+        for _ in range(4):
+            time.sleep(0.3)
+            key(1, "hold", lights, "BrightUp")
+        time.sleep(0.1)
+        key(1, "release", lights, "BrightUp")
+        time.sleep(0.4)
+        got = br.timed_since(m10)
+        gaps = [round(got[i + 1][0] - got[i][0], 2) for i in range(len(got) - 1)]
+        check(3 <= len(got) <= 5 and all(g >= 0.25 for g in gaps) and all(x[1].get("command") == "BrightUp" for x in got),
+              "held step key: press, then ticks no closer than 300 ms", "%d %s" % (len(got), gaps))
+        m11 = br.mark()
+        key(1, "press", lights, "SlowUp")
+        for _ in range(3):
+            time.sleep(0.3)
+            key(1, "hold", lights, "SlowUp")
+        key(1, "release", lights, "SlowUp")
+        time.sleep(0.3)
+        check(len(br.since(m11)) == 1, "a held key whose command is unanswered sends no tick", str(len(br.since(m11))))
+        time.sleep(1.2)
+        m12 = br.mark()
+        key(1, "press", lights, "PowerOn")
+        for _ in range(3):
+            time.sleep(0.3)
+            key(1, "hold", lights, "PowerOn")
+        key(1, "release", lights, "PowerOn")
+        time.sleep(0.3)
+        check(len(br.since(m12)) == 1, "a held key that is not a step command sends no tick", str(len(br.since(m12))))
+
+        # ---- activity: power by class, a held step, dry run and real
+        act = {"id": "30", "name": "Fan time", "deviceIds": [fan, lights],
+               "startSequence": [{"type": "Command", "deviceId": lights, "command": "BrightUp", "hold": 1000}],
+               "stopSequence": []}
+        st, r = call("POST", "/api/activity-save", act, session)
+        check(st == 200, "activity with Home Assistant devices saved", "%s %s" % (st, r))
+        st, r = call("POST", "/api/activity", {"activity": "30", "dry_run": True}, session)
+        steps = (r or {}).get("steps") or []
+        sent = [(s.get("deviceId"), s.get("command")) for s in steps]
+        check(st == 200 and (fan, "Flip") in sent and (fan, "PowerOn") not in sent and (lights, "PowerOn") in sent
+              and not any(s.get("notSent") for s in steps),
+              "dry run: power on by class (the toggle Flip, not an action named PowerOn)", "%s %s" % (st, sent))
+        time.sleep(1.2)
+        m13 = br.mark()
+        st, r = call("POST", "/api/activity", {"activity": "30"}, session)
+        deadline = time.time() + 8
+        while time.time() < deadline:
+            st2, r2 = call("GET", "/api/activity", None, session)
+            if (r2 or {}).get("activity") == "30" and not (r2 or {}).get("busy"):
+                break
+            time.sleep(0.2)
+        time.sleep(0.4)
+        got = br.since(m13)
+        keys = [(x.get("device"), x.get("commandKey")) for x in got]
+        check(st == 200 and (fan, "t") in keys and (fan, "x") not in keys and (lights, "on") in keys
+              and all(x.get("origin") == "activity" for x in got), "real run: power by class, origin activity", str(keys))
+        ups = [x for x in got if x.get("commandKey") == "up"]
+        check(2 <= len(ups) <= 5, "a held step's ticks reach the bridge (1 s hold)", str(len(ups)))
+
+        # ---- Help: origin repair; the toggle question answered off sends the toggle
+        time.sleep(0.3)
+        m14 = br.mark()
+        st, r = call("POST", "/api/activity/help", {}, session)
+        tdev = [d.get("id") for d in (r or {}).get("toggleDevices") or []]
+        check(st == 200 and fan in tdev, "Help asks about the device whose power is a toggle by class", "%s %s" % (st, r))
+        st, r = call("POST", "/api/activity/help/answer", {"device": fan, "on": False}, session)
+        time.sleep(0.6)
+        got = br.since(m14)
+        check(st == 200 and any(x.get("device") == fan and x.get("commandKey") == "t" for x in got)
+              and got and all(x.get("origin") == "repair" for x in got), "Help sends with origin repair",
+              str([(x.get("command"), x.get("origin")) for x in got]))
+
+        # ---- Combined device: an ha command goes through the device it points at
+        st, r = call("POST", "/api/device-save", {"name": "Living combo", "type": "Combined", "transports": ["ir", "ha"]},
+                     session)
+        combo = (r or {}).get("deviceId")
+        st2, r2 = call("POST", "/api/command-save", {"deviceId": combo, "name": "LampOn", "transport": "ha",
+                                                     "ha": {"device": lights, "key": "on"}}, session)
+        time.sleep(0.2)
+        m15 = br.mark()
+        st3, r3 = send(combo, "LampOn", session)
+        f = (br.wait_cmds(m15, 1) or [{}])[0]
+        check(combo and st2 == 200 and st3 == 200 and f.get("device") == lights and f.get("commandKey") == "on"
+              and f.get("command") == "PowerOn", "Combined ha command: the frame names the device it points at",
+              "%s %s %s %s" % (st2, r2, st3, f))
+        m15 = br.mark()
+        st, r = send(combo, "LampOn", session, value=0.5)
+        check(st == 200, "Combined ha command: value ignored for a button", "%s %s" % (st, r))
+
+        # ---- port 8088: a Home Assistant command is refused (403)
+        time.sleep(0.2)
+        m16 = br.mark()
+        rep = legacy_hold(lights, "PowerOn")
+        rep2 = legacy_hold(combo, "LampOn")
+        time.sleep(0.3)
+        check(rep is not None and rep.get("code") == 403 and rep2 is not None and rep2.get("code") == 403
+              and br.since(m16) == [], "port 8088 holdAction: 403, nothing sent", "%s %s %s" % (rep, rep2, br.since(m16)))
+        rep3 = legacy_hold("1", "VolumeUp")
+        check(rep3 is None, "port 8088 holdAction of another device: no reply, as before", str(rep3))
+
+        # ---- not exported: the device leaves the catalog while the activity keeps it: 409
+        call("POST", "/api/poweroff", {}, session)
+        st, r = call("POST", "/api/activity-save", {"id": "31", "name": "Fan action", "deviceIds": [lights],
+                                                    "startSequence": [{"type": "Command", "deviceId": fan, "command": "PowerOn"}],
+                                                    "stopSequence": []}, session)
+        check(st == 200, "an activity naming the fan's action PowerOn", "%s %s" % (st, r))
+        time.sleep(1.0)
+        br.stop()
+        time.sleep(4.5)  # the 5 s rule between catalogs (12.2)
+        ack = br.catalog([LIGHTS, MEDIA])
+        br.start()
+        st, r = send(fan, "PowerOn", session)
+        check(ack and ack.get("ok") is True and st == 409 and (r or {}).get("error") == "not exported by Home Assistant",
+              "a command of a device left out of the catalog: 409", "%s %s %s" % (str(ack)[:120], st, r))
+
+        # ---- the bridge leaves with a command waiting: 503 at once; later sends 503
+        time.sleep(0.2)
+        m17 = br.mark()
+        th, box = in_thread(send, lights, "Slow1", session)
+        br.wait_cmds(m17, 1)
+        t0 = time.time()
+        br.close()
+        th.join(4)
+        el = time.time() - t0
+        st, r = box.get("r", (0, None))
+        check(st == 503 and (r or {}).get("error") == "Home Assistant not connected" and el < TIMEOUT_MS / 1000.0 - 0.2,
+              "bridge closed with a command waiting: 503 before the time limit", "%s %s %.2f" % (st, r, el))
+        time.sleep(0.3)
+        t0 = time.time()
+        st, r = send(lights, "PowerOn", session)
+        check(st == 503 and (r or {}).get("error") == "Home Assistant not connected" and time.time() - t0 < 0.5,
+              "no bridge: 503 at once", "%s %s" % (st, r))
+        a, _ = wsc.ask({"action": "send_command", "deviceId": lights, "command": "PowerOn"})
+        check(a and a.get("code") == 503, "no bridge: WS 503", str(a))
+        st, r = send(lights, "PowerOn", session, action="release")
+        check(st == 200, "a release with no bridge: 200 (nothing to send)", "%s %s" % (st, r))
+        st, r = send(lights, "Brightness", session)
+        check(st == 400, "no bridge: a missing value is still 400", "%s %s" % (st, r))
+
+        # ---- activity without a bridge: dry run notSent, real run 503 in activity_progress
+        st, r = call("POST", "/api/activity", {"activity": "30", "dry_run": True}, session)
+        ns = [s.get("notSent") for s in (r or {}).get("steps") or [] if s.get("deviceId") in (lights, fan)]
+        check(st == 200 and ns and all(x == "Home Assistant not connected" for x in ns),
+              "dry run without a bridge: Home Assistant steps notSent", "%s %s" % (st, ns))
+        wsc.collect(0.2)
+        st, r = call("POST", "/api/activity", {"activity": "30"}, session)
+        prog = wsc.collect(6.0, lambda m: m.get("type") == "activity_progress")
+        errs = [p.get("error") for p in prog if p.get("error")]
+        fails = [p.get("failedSteps") for p in prog if p.get("failedSteps") is not None]
+        check(st == 200 and 503 in errs and fails and max(fails) >= 2,
+              "real run without a bridge: step error 503, counted in failedSteps", "%s %s %s" % (st, errs, fails))
+        call("POST", "/api/poweroff", {}, session)
+        time.sleep(1.0)
+        wsc.close()
+
+        # ---- authentication off: 403 before anything else
+        st, r = call("POST", "/api/system-action", {"action": "auth", "authEnabled": False}, session)
+        st2, r2 = send(lights, "PowerOn", None)
+        check(st == 200 and st2 == 403 and (r2 or {}).get("error") == "Home Assistant devices need authentication",
+              "authentication off: 403", "%s %s %s %s" % (st, r, st2, r2))
+        st3, r3 = send("1", "VolumeUp", None)
+        check(st3 == 200, "authentication off: other devices still send", "%s %s" % (st3, r3))
+
+    broker.close()
+    shutil.rmtree(tmp, ignore_errors=True)
+    print("[%s] ha transport: %d failed" % ("PASS" if not failed else "FAIL", failed))
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
