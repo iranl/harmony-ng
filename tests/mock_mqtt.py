@@ -67,7 +67,11 @@ def _read_packet(sock):
 
 
 class MockBroker:
-    def __init__(self, host="127.0.0.1", port=0):
+    def __init__(self, host="127.0.0.1", port=0, takeover=False):
+        # takeover: a CONNECT closes the connection of a client already connected with the same
+        # client id, as real brokers do (MQTT 3.1.1 3.1.4-2)
+        self.takeover = takeover
+        self.connects = []          # (time, client_id) of every CONNECT
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         self.sock.bind((host, port))
@@ -201,6 +205,16 @@ class _Client:
             wpayload = data[pos + 2:pos + 2 + pl]
             pos += 2 + pl
             self.will = (wtopic, wpayload, bool(flags & 0x20))
+        with self.broker.lock:
+            self.broker.connects.append((time.time(), self.client_id))
+            older = [c for c in self.broker.clients
+                     if self.broker.takeover and c is not self and c.connected and c.client_id == self.client_id]
+        for c in older:
+            try:
+                c.sock.shutdown(socket.SHUT_RDWR)  # close() alone sends no FIN while its reader waits in recv
+            except OSError:
+                pass
+            c.close()
         self.connected = True
         self.send(b"\x20\x02\x00\x00")
 

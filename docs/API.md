@@ -2915,7 +2915,7 @@ account and ACLs that only the Hub and trusted clients have, on a trusted networ
     "username": "homeassistant",
     "password": "password",
     "baseTopic": "harmony/hub",
-    "clientId": "harmony-local-mqtt",
+    "clientId": "harmony_hub_35959123456",
     "discoveryPrefix": "homeassistant",
     "haDiscovery": true
   }
@@ -2925,7 +2925,20 @@ account and ACLs that only the Hub and trusted clients have, on a trusted networ
   - `password`: a typed password replaces the stored one; an absent or empty one keeps it. A
     password is stored only while a user name is set (sent with it or already stored): saving an
     empty `username` also removes the stored password.
-  - `clientId` (default `harmony-local-mqtt`) is also the base of the discovery identifier.
+  - `clientId` is also the base of the discovery identifier. It must differ between Hubs on one
+    broker: the broker drops a connection when another client connects with the same id, so two
+    Hubs that share one take the connection from each other every few seconds (the Hub logs a
+    warning after every third connection in a row that lasted under 30 s, and stops resetting its
+    reconnect backoff). When the save leaves no client id, a first configuration stores
+    `harmony_hub_` and the last 11 letters or digits of `hub_id` (`defaultClientId` of
+    `GET /api/mqtt-status`; 23 characters, the length every MQTT 3.1.1 broker must accept). A first save
+    that sends exactly `harmony_hub`, which older web forms filled in, counts as none. A stored
+    configuration without one keeps `harmony-local-mqtt`, the id it already connects with.
+    A Hub configured through the web UI before this version has `harmony_hub` stored and keeps it
+    (a stored id is never replaced): with two such Hubs on one broker, type another id on one (its
+    Home Assistant entities are created again). A backup restored on another Hub brings the
+    `clientId` of the Hub it was made on with `mqtt.json`: change it on one of them when both
+    use the same broker.
   `haDiscovery` (default true) publishes the Home Assistant discovery entities under
   `discoveryPrefix`; turning it off clears them. The fields of the old layer with no v2 equivalent
   (`name`, `deviceName`, `keepAlive`, `btRemoteEvents`/`Topic`, `remoteEvents`/`Topic`,
@@ -2935,7 +2948,7 @@ account and ACLs that only the Hub and trusted clients have, on a trusted networ
 - **Response `200 OK`**: `{"ok": true, "message": "MQTT settings saved"}`; the client reconnects.
 
 #### `GET /api/mqtt-status`
-`{"ok": true, "connected": true, "broker": "...", "port": 1883, "baseTopic": "harmony/hub", "v2": true, "config": {...}}`. `config` is the stored MQTT settings without the password (`has_password` tells whether one is stored; saving with an empty password keeps it).
+`{"ok": true, "connected": true, "broker": "...", "port": 1883, "baseTopic": "harmony/hub", "v2": true, "defaultClientId": "harmony_hub_35959123456", "config": {...}}`. `config` is the stored MQTT settings without the password (`has_password` tells whether one is stored; saving with an empty password keeps it); its `clientId` is `harmony-local-mqtt` when the file has none. `defaultClientId` is the id a first save stores when it sends none.
 
 #### Topics
 `<base>` is `baseTopic` (default `harmony/hub`). Payloads are JSON objects with `type`. The event

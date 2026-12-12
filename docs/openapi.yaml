@@ -4007,7 +4007,12 @@ paths:
       summary: MQTT connection state and settings
       responses:
         '200':
-          description: Status. config is the stored settings without the password, plus has_password; it is missing until the settings were saved once.
+          description: |
+            Status. config is the stored settings without the password, plus has_password; it is
+            missing until the settings were saved once. Its clientId is harmony-local-mqtt when the
+            stored file has none. defaultClientId is the id a first save stores when it sends none:
+            harmony_hub_ and the last 11 letters or digits of hub_id (harmony_hub alone when the Hub
+            has no id).
           content:
             application/json:
               example:
@@ -4017,7 +4022,8 @@ paths:
                 port: 1883
                 baseTopic: harmony/hub
                 v2: true
-                config: {enabled: true, host: 192.168.1.50, port: 1883, username: homeassistant, baseTopic: harmony/hub, clientId: harmony_hub, discoveryPrefix: homeassistant, haDiscovery: true, has_password: true}
+                defaultClientId: harmony_hub_35959123456
+                config: {enabled: true, host: 192.168.1.50, port: 1883, username: homeassistant, baseTopic: harmony/hub, clientId: harmony_hub_35959123456, discoveryPrefix: homeassistant, haDiscovery: true, has_password: true}
 
   /api/mqtt-save:
     post:
@@ -4043,7 +4049,16 @@ paths:
                 username: {type: string, description: "An empty user name removes the stored password"}
                 password: {type: string, description: "kept when absent or empty; stored only when a user name is stored"}
                 baseTopic: {type: string, default: harmony/hub}
-                clientId: {type: string, default: harmony-local-mqtt}
+                clientId:
+                  type: string
+                  description: |
+                    Must differ between Hubs on one broker (the broker drops a connection when
+                    another client connects with the same id). Also the base of the discovery ids.
+                    Kept when absent or empty. With none stored or sent, a first save stores
+                    harmony_hub_ and the last 11 letters or digits of hub_id (defaultClientId of
+                    GET /api/mqtt-status); a first save sending exactly harmony_hub (filled in by
+                    older forms) counts as none. A stored file without one keeps
+                    harmony-local-mqtt, the id it connects with. docs/API.md 8.1.
                 discoveryPrefix: {type: string, default: homeassistant}
                 haDiscovery: {type: boolean, default: true, description: "publish the Home Assistant discovery entities; off clears them"}
             example:
@@ -4053,7 +4068,7 @@ paths:
               username: homeassistant
               password: secret
               baseTopic: harmony/hub
-              clientId: harmony_hub
+              clientId: harmony_hub_35959123456
               discoveryPrefix: homeassistant
               haDiscovery: true
       responses:

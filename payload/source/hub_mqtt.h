@@ -23,6 +23,15 @@ void hub_mqtt_shutdown(void);
  * every LAN client publish commands (the update_channel action refuses development channels then) */
 int hub_mqtt_broker_has_login(void);
 void daemon_sync_mqtt(void);    /* settings changed: reload and reconnect */
+/* The client id the web forms filled in and saved before every Hub got its own: a first save
+ * that sends exactly this one stores the Hub's own instead (an older cached form still sends it) */
+#define HUB_MQTT_SHARED_CLIENT_ID "harmony_hub"
+/* Client id used while mqtt.json has none (kept for the discovery ids of such Hubs) */
+#define HUB_MQTT_LEGACY_CLIENT_ID "harmony-local-mqtt"
+/* A client id of this Hub's own for a new MQTT configuration: "harmony_hub_" and the last 11
+ * letters or digits of hub_id ("harmony_hub" alone when the Hub has no id). The broker drops a
+ * connection when another client connects with the same id, so Hubs must not share one. */
+void hub_mqtt_default_client_id(char *out, size_t cap);
 void daemon_get_mqtt_info(char *host, size_t hlen, int *port, char *base, size_t blen, int *connected);
 /* Plain publish helper for the system-action "mqtt_publish" (QoS 0, not retained) */
 int hub_mqtt_publish_plain(const char *topic, const char *payload);
