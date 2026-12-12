@@ -1,12 +1,18 @@
 # Activity transitions as a state machine
 
-Design document, version 0.6 (2026-12-12). Status: proposal for roadmap phase 3 (task 3.1),
+Design document, version 0.7 (2026-12-12). Status: agreed (roadmap task 3.1, discussion #452),
 not implemented. Device names used as examples (a TV, a streamer, a soundbar) stand for any
 device of that transport.
 
 Roadmap tasks covered: 3.2 (sections 3, 4), 3.3 (8), 3.4 to 3.6 (5), 3.7 (9), 3.8 and 3.9 (10),
 3.10 and 3.11 (11, 13), 3.12 (11); 4.1 and 4.2 use 5.1 and 9; Home Assistant commands (4.3 to 4.6,
 discussion #351) use the step contract of section 4 and the rules of 7.
+
+Changes in 0.7: the design is agreed in discussion #452. The background tails of today's
+orchestrator stay, as a second track (3). A switch requested during a transition takes over at
+the next step and is built from the devices that are on (3). Devices get a list of their inputs,
+a name and the command that selects it, and an input in a state report must be one of those
+names (5, 5.1, 6). The input in the step example matches the report example.
 
 Changes in 0.6: the format of the command event of section 9 is fixed in `docs/API.md` section 14
 (`device_command`): one event per command when its result is known, never a second one; the
@@ -68,18 +74,32 @@ any Wait* ──timeout──> Repair(i) ──retry──> Starting/Stopping(i)
                                 ──ask────> (Help question, answer resumes or fails)
                                 ──fail───> Failed(i) ──user──> Idle or Running (last verified)
 Starting ──stop requested──> Stopping (devices already powered on are powered off)
+Starting ──switch requested──> Starting(new target) (built from the devices that are on)
 Running ──repair requested──> Repairing(step i) ──> ... ──> Running
 ```
 
-- One step is active at a time. The background queue and the anchored tail steps of the
-  current orchestrator are removed; a step that must run after a point in time becomes a step
-  with a `verified` or `timed` criterion.
+- Two tracks, as in today's orchestrator: the main sequence and the background tails. The
+  steps after the Switched marker of the leaving activity's stop sequence (`Stop tail`) run on
+  their own timeline from that marker, and do not hold up the main steps. The steps after the
+  Switched marker of the entering activity's start sequence (`Start tail`) run once that
+  activity is current, so the remotes and the UIs show it as soon as it is usable. Both tails
+  keep today's anchors and timing and leave out the power steps of devices both activities use.
+- One step is active at a time in each track: a step waits for its own criterion before the
+  next step of its track. Neither track waits for the other. A tail step without a criterion
+  behaves as today.
 - `Starting` and `Stopping` execute the step and move to `WaitAck` when the transport can
   acknowledge, else to `WaitState` when the step has a verification, else to the next step.
 - A stop requested while starting is legal: the machine moves to `Stopping` with the steps
   for the devices the start had already powered on. Today (#105) such a request is queued and
-  runs after the start ends; the machine replaces the queue for stops, and keeps it (latest
-  request wins) for a switch to another activity.
+  runs after the start ends; the machine replaces that wait.
+- A switch to another activity requested during a transition takes over at the next step
+  boundary as well (the latest request wins). Its steps are built from the devices that are on
+  at that moment: the device state where a device has a source, else what the Hub itself sent,
+  including the power-ons of the interrupted start. Devices that are on and belong to the new
+  activity are left alone; devices that are on and do not belong to it are powered off, also
+  those the interrupted start powered on that are not in the activity being left; devices of
+  the new activity that are off are powered on (with a known state, one already on gets no
+  power step, 5.3).
 - The target is written to `/tmp/activity_target` from the first step (`hub_btstack` reads it to
   reconnect the right host); the current activity changes at the Switched point, as today
   (#106), so the remotes follow when the activity is usable. A failed or cancelled start clears
@@ -113,7 +133,7 @@ streamer and an always-on soundbar:
   {"type": "Command", "deviceId": "streamer", "command": "Home",
    "complete": "acked", "on_fail": "retry"},
   {"type": "Command", "deviceId": "tv", "command": "InputHdmi2",
-   "complete": "verified", "verify": {"source": "device", "condition": "input=HDMI2", "timeout_ms": 5000}, "on_fail": "ask"}
+   "complete": "verified", "verify": {"source": "device", "condition": "input=HDMI 2", "timeout_ms": 5000}, "on_fail": "ask"}
 ]
 ```
 
@@ -143,6 +163,20 @@ by another party (a reporter) and follow the rules of 5.1 and 5.2. `assumed` is 
 every other source: when a measured or reported state is `unknown`, the machine behaves as it
 does today.
 
+A device's inputs are a list in its configuration, a name and the command that selects it:
+
+```json
+"inputs": [{"name": "HDMI 2", "command": "InputHdmi2"}, {"name": "TV", "command": "InputTv"}]
+```
+
+Names are 1 to 63 bytes and unique without case; each `command` names a command of the device.
+The stock migration fills the list from the stock configuration (`InputFeature.Inputs[]`, a
+name and its actions per input), and the device editors edit it. For a `HomeAssistant` device
+the list is the `options` of its input `select` (`docs/API.md` 12.2). An input in a state
+report, in a `verified` step (`input=<name>`) and in the skip rule of 5.3 is one of these names.
+A reporter whose own names differ (a Home Assistant source list) maps them to the Hub's names on
+its side.
+
 A verified state can lag the device by one or two seconds; this is fine for power and input,
 not for keystrokes, which stay `sent` or `acked`.
 
@@ -166,7 +200,7 @@ every entry names a Hub device:
 | `device` | Hub device id | all |
 | `available` | bool: the reporter can see the device | machine, UIs |
 | `power` | `on`, `off`, `unknown` | machine, UIs |
-| `input` | the device's input name as configured on the Hub, or null | machine, UIs |
+| `input` | one of the device's input names (5), or null; another name refuses that device's entry | machine, UIs |
 | `volume`, `muted`, `playing`, `app` | 0..1, bool, `playing`/`paused`/`idle`, string; each may be null | UIs only |
 | `level` | 0..1: brightness, position or speed; may be null | UIs only |
 | `session`, `seq` | reporter start id, counter per report | ordering |
@@ -253,7 +287,7 @@ uses these names for these meanings and puts its own vocabulary in the command's
 |---|---|---|---|---|
 | discrete power | `PowerOn`, `PowerOff` | yes | `PowerOn` only (5.3) | fires once |
 | power toggle | `PowerToggle`, `Power` | only with a known state | with a known state (5.3) | fires once |
-| input select | `Input<Name>` (`InputHdmi1`, `InputTv`, ...) | yes | yes | fires once |
+| input select | `Input<Name>` (`InputHdmi1`, `InputTv`, ...), and every command named in the device's `inputs` (5) | yes | yes | fires once |
 | wake | a key a device uses as power on (`Home`, `Wake`) when listed in its power-on sequence | yes | as discrete power on | fires once |
 | toggle | `Mute`, `PlayPause`, `Record` | no | no | fires once |
 | step | `VolumeUp`, `VolumeDown`, `ChannelUp`, `ChannelDown`, `DirectionUp`, `DirectionDown`, `DirectionLeft`, `DirectionRight`, `FastForward`, `Rewind` | no | no | repeats |
@@ -374,7 +408,7 @@ With the step contract and device state it becomes a set of small, named repairs
 | `hw_action.c` | per-transport delivery result instead of 0/-1; command classes; the command event | medium |
 | device state module (new) | sources `bt_link`, `probe`, reported states with the rules of 5.2, the `device_state` event and routes | medium |
 | plugin manager | optional reply and state datagrams (5.4) | small |
-| config schema | step fields `complete`, `verify`, `on_fail`; device fields `stateSource`, per-command `class`; loader maps old steps | medium, with migration |
+| config schema | step fields `complete`, `verify`, `on_fail`; device fields `stateSource`, `inputs`, per-command `class`; loader maps old steps | medium, with migration |
 | config store | grow-only command sets for sourced devices, reference check on removal, no-op on an unchanged set (7) | small |
 | Help | the repair list and single repairs of section 10 | medium |
 | web UIs (legacy and new) | step editor and device editor fields; the preview shows criteria; state strip and repair sheet (`UI_DESIGN.md`) | medium |
@@ -392,8 +426,8 @@ With the step contract and device state it becomes a set of small, named repairs
   An activity always starts.
 - Reported state can be forged by anything allowed to call the API. It is accepted only from an
   authenticated client with the user role or higher, like the commands themselves.
-- This touches the core of the firmware and the configuration format. We agree the design
-  before code (roadmap 3.1), and would land as a series of PRs behind a capability
+- This touches the core of the firmware and the configuration format. The design is agreed
+  (roadmap 3.1, discussion #452), and lands as a series of PRs behind a capability
   flag (`fsm`), with the old behaviour kept until the user opts in per activity.
 
 ## 13. Phasing
