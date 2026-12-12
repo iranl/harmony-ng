@@ -42,7 +42,7 @@ Returns high-level hub status, firmware, identity, active activity, flash space,
     "version": "2.2.0",
     "commit": "abc1234",
     "api_version": 2,
-    "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake", "update_state", "sleep_timer", "device_state", "device_state_reports"],
+    "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake", "update_state", "sleep_timer", "device_state", "device_state_reports", "device_power"],
     "legacy_enabled": false,
     "mdns_enabled": true,
     "boot_time": 1762352379,
@@ -116,7 +116,8 @@ Returns high-level hub status, firmware, identity, active activity, flash space,
     `<base>/sleep_timer`), `device_state` (the device state of section 13: `GET
     /api/device-state`, the `device_state` event, the snapshot's `device_state`, MQTT
     `<base>/device_state`), `device_state_reports` (reports of the `ha` source accepted, 13.4: the
-    `device_state` action, `POST /api/device-state`, MQTT `<base>/device_state/report`).
+    `device_state` action, `POST /api/device-state`, MQTT `<base>/device_state/report`),
+    `device_power` (`POST /api/device-power` 4.4b and the `device_power` action 10.6d).
   - `legacy_enabled`, `mdns_enabled`: mirror the settings of the Logitech protocol shim (default
     off) and the mDNS responder (default on), see 1.9.
   - `ir_capture`: whether the IR capture mode (5.5) is on; `false` at every start, never stored.
@@ -1569,7 +1570,9 @@ Returns active activity and orchestration status.
   ```
   - `state`: `0` = Idle / Stopped, `1` = Starting, `2` = Running, `3` = Stopping.
   - `busy`: an activity change holds the interlock. It ends when the activity counts as switched, which can be before its last commands are sent.
-  - `sending`: commands of the last activity change or Help, including background steps, are still to be sent.
+  - `sending`: commands of the last activity change or Help, including background steps, are still to be sent, or the steps of a device power request (4.4b).
+  - `queued`: the activity start or power off waiting for the running transition, or for the
+    steps of a device power request (then `busy` is `false` and `sending` `true`).
 
 ### 4.3 Start Activity
 #### `POST /api/activity` or `POST /api/activity-start`
@@ -1674,6 +1677,87 @@ its activity, or with another activity queued, powers nothing off.
   while a timer runs.
 - Every change is a `sleep_timer` event (10.13e) and the retained MQTT `<base>/sleep_timer`;
   `<base>/sleep_timer/set` (8.1) starts or cancels it.
+
+### 4.4b Power One Device
+#### `POST /api/device-power`
+Powers one device on or off with the Hub's own steps (roadmap 3.13), as an activity switch would
+for that device, so a client (the Home Assistant power switch, roadmap 4.7) does not need to
+replay them. Capability `device_power` (1.2). Open to the `user` role (11.5).
+- **Request Body**:
+  ```json
+  {"device": "1", "power": "on", "dry_run": false}
+  ```
+  `device` is the device id (a string, or a whole number), never its name. `power` is `"on"` or
+  `"off"`. `dry_run` (optional, as in 4.3) lists the steps and sends nothing.
+- **The steps** are built by the code that builds an activity's power steps (4.3), for this one
+  device:
+  - its `powerOnSequence` or `powerOffSequence` (3.2), each step with its own transport, plugin
+    and hold; without one, its `PowerOn` or `PowerOff` command; without that, its `PowerToggle` or
+    `Power` command, followed by the device's `interDeviceDelay`;
+  - on: the device's warm-up (`powerOnDelay`, 1500 ms when not set) as a last delay, as an
+    activity waits for it before its own steps; only when a power command goes out;
+  - off: the close of the device's Bluetooth link (`disconnect_host`, 6.4) when it has a
+    Bluetooth host, as an activity's power off closes it.
+  The activity rules that only make sense between two activities (devices both use, power steps
+  in the activity's own sequences) do not apply.
+- **Response `200 OK`**:
+  ```json
+  {"ok": true, "device": "1", "name": "TV", "power": "on", "state": "queued", "reason": null,
+   "powerState": null, "durationMs": 1500,
+   "steps": [
+     {"description": "Power on TV", "type": 2, "deviceId": "1", "command": "PowerOn", "delayMs": 300},
+     {"description": "Warmup delay 1200ms", "type": 0, "delayMs": 1200}
+   ]}
+  ```
+  - `state`: `queued` (the steps run now), `nothing_to_send` (no step: `reason` says why) or
+    `dry_run`. `steps` has the fields of a dry-run step (4.3); `durationMs` is the time the steps
+    take together (their delays and holds).
+  - `reason`: `null`, or why steps are left out: `power_always_on` (the device has
+    `isPowerAlwaysOn`: no power command is sent; a power off still closes its Bluetooth link, so
+    `state` can be `queued` with that step only), `no_power_commands` (no power sequence and no
+    power command: nothing is sent, not even the warm-up), `already_on` or `already_off` (a power
+    toggle left out, below).
+  - `powerState`: the device state (13.5) when the request came: `on` or `off` when its source
+    gives a value and can see the device, `unknown` otherwise; `null` for a device without a state
+    source.
+- **Power toggles.** A toggle (`PowerToggle` or `Power`) turns the device the other way, whatever
+  way it is: sent to a device that is already on, `"power": "on"` turns it off. So a toggle is
+  left out when the device state already shows the result: `on` and asked on, `off` and asked
+  off (`reason` `already_on` or `already_off`). With `unknown`, or without a state source, the
+  toggle is sent, as an activity sends it. A probe (13.3) can lag the device by 10 to 20 s: two
+  requests for `on` close together can both find it `off` and toggle twice. Discrete `PowerOn`
+  and `PowerOff` are always sent. The state is read when the request comes; the Hub does not
+  set it (only its sources do, 13).
+- **The activity does not change.** The steps run in the activity the Hub is in (or in
+  PowerOff): `activity` and `state` (4.2) stay as they are, `busy` stays `false`, `sending` is
+  `true` while the steps run, and the `activity_state` event (10.8) says so. No
+  `activity_progress` frame (10.9) is sent for them (they would name an activity that is not
+  switching); the Hub's log has them.
+- **One at a time.** The steps go through the queue of the activity steps, so they never mix
+  with an activity's:
+  - while an activity switch or Help runs, or the commands of one are still being sent
+    (`busy` or `sending` in 4.2), the request is refused with `409`;
+  - while another device's steps run, it is refused with `409` too (the latest request does not
+    replace the job, as it does for activities: a power off left half done would leave a device
+    in no known state);
+  - an activity start or power off (4.3, 4.4) asked while the steps run waits behind them and
+    starts when they are done, as one asked during a transition (`queued` in 4.2 and in the
+    reply); Help (4.11) is refused (`409`); a cancel (4.5) drops the steps not sent yet;
+  - a dry run answers at any time.
+- **Error `400`**: the body is not a JSON object, `device` is missing or not an id, or `power` is
+  not `"on"` or `"off"` (`{"ok": false, "error": "..."}`).
+- **Error `404`**: `{"ok": false, "error": "Device not found"}`.
+- **Error `409`**: `busy` says what runs (`activity_switch` or `device_power`), `busyId` names that
+  activity or device:
+  ```json
+  {"ok": false, "error": "Busy: device 3 is being powered", "busy": "device_power", "busyId": "3"}
+  ```
+- **Error `500`**: `{"ok": false, "error": "Could not build the device's power steps"}`.
+- **Limit: a Bluetooth device while no activity runs.** A device whose power commands are
+  Bluetooth keys (a streamer paired as a Bluetooth host) cannot be powered on from PowerOff:
+  `hub_btstack` does not connect to hosts while no activity runs (13.2), and a key for a
+  host that is not connected is dropped. In an activity it works as the activity's keys do.
+- WebSocket and MQTT: the `device_power` action (10.6d, 8.1).
 
 ### 4.5 Reset Interlock / Cancel Activity
 #### `POST /api/activity-cancel` or `POST /api/interlock-reset` or `POST /api/activity-reset`
@@ -1824,7 +1908,8 @@ Re-sends the running activity's start sequence, as if starting from Power Off, e
   ```
   With `dry_run`, nothing is sent and `preview` holds the steps that would be sent (the plan
   object of 4.3); a dry run does not need the activity to be running.
-- **Error `409 Conflict`**: `Interlock busy`, or `Activity is not running`.
+- **Error `409 Conflict`**: `Interlock busy` (an activity switch runs, or the steps of 4.4b do), or
+  `Activity is not running`.
 - **Error `500`**: `Could not build the activity's commands`.
 - Errors of both Help routes have the form `{"ok": false, "error": "..."}`.
 
@@ -3073,7 +3158,8 @@ same way), `bt_key` (`key`, `keyAction`, `target`), `bt_text`,
 `bt_mouse`, `rf_wake` (`slot`), `rf_sleep` (`slot`), `sync`, `ir_raw` (fields of 5.4),
 `ir_capture` (`enabled`, 5.5; the reply carries `enabled`),
 `update_check`, `update_status`, `update_apply`, `activity_help`, `activity_help_answer` (10.6a, 10.6b),
-`device_state` (the report of 13.4 in the request itself; the reply carries the fields of its answer).
+`device_state` (the report of 13.4 in the request itself; the reply carries the fields of its answer),
+`device_power` (`device`, `power`, `dry_run`; 4.4b, 10.6d).
 
 Reply on `<base>/cmd/response`:
 ```json
@@ -3597,6 +3683,22 @@ then arrive as `ir_received` (10.13b).
 A refused request (`503`, as in 5.5) carries `enabled` too, the state after the request,
 next to `code` and `error`.
 
+#### 10.6d Power One Device
+`device_power` is `POST /api/device-power` (4.4b): `device` (the id), `power` (`"on"` or `"off"`)
+and `dry_run`. Open to a `user` token.
+```json
+{"action": "device_power", "device": "1", "power": "on", "msgId": 71}
+```
+**Response**: an `ack` with the fields of the REST reply; a `409` also carries `busy` and `busyId`:
+```json
+{"type": "ack", "action": "device_power", "ok": true, "msgId": 71, "device": "1", "name": "TV",
+ "power": "on", "state": "queued", "reason": null, "powerState": null, "durationMs": 1500,
+ "steps": [{"description": "Power on TV", "type": 2, "deviceId": "1", "command": "PowerOn", "delayMs": 300},
+           {"description": "Warmup delay 1200ms", "type": 0, "delayMs": 1200}]}
+{"type": "ack", "action": "device_power", "ok": false, "msgId": 72, "code": 409,
+ "error": "Busy: device 1 is being powered", "busy": "device_power", "busyId": "1"}
+```
+
 #### 10.7 Bluetooth HID Key Simulation
 ```json
 {
@@ -3875,7 +3977,7 @@ above 65535 bytes uses the 64-bit length form of RFC 6455).
   "type": "snapshot",
   "msgId": 8,
   "hub": {"hub_name": "Living Room Hub", "hub_id": "20140101120000-000001", "version": "2.2.0",
-          "api_version": 2, "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake", "update_state", "sleep_timer", "device_state", "device_state_reports"],
+          "api_version": 2, "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake", "update_state", "sleep_timer", "device_state", "device_state_reports", "device_power"],
           "legacy_enabled": false, "mdns_enabled": true, "boot_time": 1762352379, "ir_capture": false,
           "updating": false, "update_state": "idle", "auth_enabled": false, "uptime_sec": 34821},
   "activity_state": {"type": "activity_state", "activity": "-1", "state": 0, "stateName": "idle", "busy": false, "sending": false, "queued": null, "seq": 3, "ts": 1762387100},
@@ -4133,7 +4235,7 @@ With authentication on, each request is checked before its route runs:
   | Method | Paths |
   | --- | --- |
   | `GET`, `HEAD` | `/api/status`, `/api/auth/me`, `/api/activities`, `/api/activity`, `/api/current_activity`, `/api/devices`, `/api/inventory`, `/api/ha-bridge`, `/api/device-state` (13.5), `/api/icons`, `/api/icons/...`, `/api/icons/archive`, `/api/custom-icons`, `/api/ui-remote-layout`, `/api/rf/layer` (`GET` only), `/assets/...` |
-  | `POST` | `/api/auth/logout`, `/api/activity`, `/api/activity-start`, `/api/activity-stop`, `/api/poweroff`, `/api/activity-cancel`, `/api/ir-send`, `/ir/send`, `/api/ir-raw`, `/api/button-press`, `/api/mqtt-publish`, `/api/bt-key`, `/api/bt-text`, `/api/bt-mouse`, `/api/v1/bt/mouse`, `/api/rf/layer` |
+  | `POST` | `/api/auth/logout`, `/api/activity`, `/api/activity-start`, `/api/activity-stop`, `/api/poweroff`, `/api/activity-cancel`, `/api/device-power` (4.4b), `/api/ir-send`, `/ir/send`, `/api/ir-raw`, `/api/button-press`, `/api/mqtt-publish`, `/api/bt-key`, `/api/bt-text`, `/api/bt-mouse`, `/api/v1/bt/mouse`, `/api/rf/layer` |
 
   `/api/bt-key` and `/api/bt-text` are not REST routes: the two entries only decide whether a
   `user` may send the WebSocket `bt_key` and `bt_text` actions.
@@ -4142,8 +4244,8 @@ With authentication on, each request is checked before its route runs:
 - **WebSocket**: a `user` token may send `ping`, `get_state`, `get_snapshot`, and the actions whose
   REST twin is in the `POST` row: `send_command`/`ir_send` (`/api/ir-send`), `start_activity`
   (`/api/activity`), `stop_activity`/`power_off` (`/api/poweroff`),
-  `cancel_activity`/`reset_interlock` (`/api/activity-cancel`), `bt_key`, `bt_text`, `bt_mouse`,
-  `ir_raw`. `ir_capture`, `rf_wake`, `rf_sleep`, `sync`, `update_check`, `update_apply`,
+  `cancel_activity`/`reset_interlock` (`/api/activity-cancel`), `device_power`
+  (`/api/device-power`), `bt_key`, `bt_text`, `bt_mouse`, `ir_raw`. `ir_capture`, `rf_wake`, `rf_sleep`, `sync`, `update_check`, `update_apply`,
   `activity_help`, `activity_help_answer` and `device_state` (13.4, twin `POST /api/device-state`,
   which is admin only like every route not in the `POST` row) are admin only, and so is
   `update_status`, whose twin `GET /api/update-status` is not in the `GET` row.
