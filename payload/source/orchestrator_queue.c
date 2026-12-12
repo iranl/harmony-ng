@@ -65,6 +65,81 @@ static void append_bt_disconnect(orch_step_t *steps, size_t *count, size_t max, 
     (*count)++;
 }
 
+/* The commands that switch one device on (on = 1) or off: its power-on or power-off sequence,
+ * else its PowerOn or PowerOff command, else its PowerToggle or Power command. An activity
+ * switch (sections 2 and 3 of orch_build_steps) and a single device (orch_build_device_power,
+ * POST /api/device-power) build them here, so both send the same steps. */
+static void append_device_power(orch_step_t *main_steps, size_t *count, size_t max_main,
+                                const struct ir_device *dev, int on, uint32_t *t_sim) {
+    size_t main_count = *count;
+    const char *pfx = on ? "Power on" : "Power off";
+    int seq_count = on ? dev->power_on_count : dev->power_off_count;
+    const struct activity_step *seq = on ? dev->power_on_steps : dev->power_off_steps;
+    if (seq_count > 0 && seq) {
+        for (int k = 0; k < seq_count && main_count < max_main; k++) {
+            const struct activity_step *st = &seq[k];
+            memset(&main_steps[main_count], 0, sizeof(orch_step_t));
+            if (strcasecmp(st->type, "Delay") == 0) {
+                main_steps[main_count].type = STEP_ACT_DELAY;
+                main_steps[main_count].delay_ms = st->delay_ms ? (uint32_t)st->delay_ms : 50;
+                snprintf(main_steps[main_count].description, sizeof(main_steps[main_count].description),
+                         "%s %s: Delay %dms", pfx, dev->name, st->delay_ms);
+            } else if (strcasecmp(st->type, "BTCommand") == 0) {
+                main_steps[main_count].type = STEP_ACT_BTHID;
+                strncpy(main_steps[main_count].command_name, st->command, sizeof(main_steps[main_count].command_name) - 1);
+                main_steps[main_count].delay_ms = st->delay_ms > 0 ? (uint32_t)st->delay_ms : 250;
+                snprintf(main_steps[main_count].description, sizeof(main_steps[main_count].description),
+                         "%s %s: %s", pfx, dev->name, st->command);
+            } else {
+                main_steps[main_count].type = STEP_ACT_DEVICE_CMD;
+                strncpy(main_steps[main_count].device_id, st->device_id, sizeof(main_steps[main_count].device_id) - 1);
+                strncpy(main_steps[main_count].command_name, st->command, sizeof(main_steps[main_count].command_name) - 1);
+                strncpy(main_steps[main_count].command_id, st->command_id, sizeof(main_steps[main_count].command_id) - 1);
+                strncpy(main_steps[main_count].transport, st->transport, sizeof(main_steps[main_count].transport) - 1);
+                strncpy(main_steps[main_count].plugin, st->plugin, sizeof(main_steps[main_count].plugin) - 1);
+                main_steps[main_count].delay_ms = st->delay_ms > 0 ? (uint32_t)st->delay_ms : 250;
+                main_steps[main_count].hold_ms = step_hold_ms(st);
+                snprintf(main_steps[main_count].description, sizeof(main_steps[main_count].description),
+                         "%s %s: %s", pfx, dev->name, st->command);
+            }
+            *t_sim += main_steps[main_count].delay_ms + main_steps[main_count].hold_ms;
+            main_count++;
+        }
+    } else {
+        const char *cmd_name = NULL;
+        const char *cmd_id = NULL;
+        for (int k = 0; k < dev->command_count; k++) {
+            if (strcasecmp(dev->commands[k].name, on ? "PowerOn" : "PowerOff") == 0) {
+                cmd_name = dev->commands[k].name;
+                cmd_id = dev->commands[k].id;
+                break;
+            }
+        }
+        if (!cmd_name) {
+            for (int k = 0; k < dev->command_count; k++) {
+                if (strcasecmp(dev->commands[k].name, "PowerToggle") == 0 ||
+                    strcasecmp(dev->commands[k].name, "Power") == 0) {
+                    cmd_name = dev->commands[k].name;
+                    cmd_id = dev->commands[k].id;
+                    break;
+                }
+            }
+        }
+        if (cmd_name && main_count < max_main) {
+            memset(&main_steps[main_count], 0, sizeof(orch_step_t));
+            main_steps[main_count].type = STEP_ACT_DEVICE_CMD;
+            strncpy(main_steps[main_count].device_id, dev->id, sizeof(main_steps[main_count].device_id) - 1);
+            strncpy(main_steps[main_count].command_name, cmd_name, sizeof(main_steps[main_count].command_name) - 1);
+            if (cmd_id && cmd_id[0]) strncpy(main_steps[main_count].command_id, cmd_id, sizeof(main_steps[main_count].command_id) - 1);
+            main_steps[main_count].delay_ms = dev->inter_device_delay > 0 ? (uint32_t)dev->inter_device_delay : 250;
+            snprintf(main_steps[main_count].description, sizeof(main_steps[main_count].description), "%s %s", pfx, dev->name);
+            *t_sim += main_steps[main_count].delay_ms + main_steps[main_count].hold_ms;
+            main_count++;
+        }
+    }
+    *count = main_count;
+}
+
 /* A power command in a copied stop (on = 0) or start (on = 1) sequence for a device that both
  * activities use. Sections 2 and 3 below leave such a device alone, but the copied sequences
  * still switched it off and on again on every switch between the two (or toggled it off). */
@@ -238,68 +313,7 @@ int orch_build_steps(const char *current_id, const char *target_id,
                     continue;
                 }
 
-                if (dev->power_off_count > 0 && dev->power_off_steps) {
-                    for (int k = 0; k < dev->power_off_count && main_count < max_main; k++) {
-                        const struct activity_step *st = &dev->power_off_steps[k];
-                        memset(&main_steps[main_count], 0, sizeof(orch_step_t));
-                        if (strcasecmp(st->type, "Delay") == 0) {
-                            main_steps[main_count].type = STEP_ACT_DELAY;
-                            main_steps[main_count].delay_ms = st->delay_ms ? (uint32_t)st->delay_ms : 50;
-                            snprintf(main_steps[main_count].description, sizeof(main_steps[main_count].description),
-                                     "Power off %s: Delay %dms", dev->name, st->delay_ms);
-                        } else if (strcasecmp(st->type, "BTCommand") == 0) {
-                            main_steps[main_count].type = STEP_ACT_BTHID;
-                            strncpy(main_steps[main_count].command_name, st->command, sizeof(main_steps[main_count].command_name) - 1);
-                            main_steps[main_count].delay_ms = st->delay_ms > 0 ? (uint32_t)st->delay_ms : 250;
-                            snprintf(main_steps[main_count].description, sizeof(main_steps[main_count].description),
-                                     "Power off %s: %s", dev->name, st->command);
-                        } else {
-                            main_steps[main_count].type = STEP_ACT_DEVICE_CMD;
-                            strncpy(main_steps[main_count].device_id, st->device_id, sizeof(main_steps[main_count].device_id) - 1);
-                            strncpy(main_steps[main_count].command_name, st->command, sizeof(main_steps[main_count].command_name) - 1);
-                            strncpy(main_steps[main_count].command_id, st->command_id, sizeof(main_steps[main_count].command_id) - 1);
-                            strncpy(main_steps[main_count].transport, st->transport, sizeof(main_steps[main_count].transport) - 1);
-                            strncpy(main_steps[main_count].plugin, st->plugin, sizeof(main_steps[main_count].plugin) - 1);
-                            main_steps[main_count].delay_ms = st->delay_ms > 0 ? (uint32_t)st->delay_ms : 250;
-                            main_steps[main_count].hold_ms = step_hold_ms(st);
-                            snprintf(main_steps[main_count].description, sizeof(main_steps[main_count].description),
-                                     "Power off %s: %s", dev->name, st->command);
-                        }
-                        t_sim += main_steps[main_count].delay_ms + main_steps[main_count].hold_ms;
-                        main_count++;
-                    }
-                } else {
-                    const char *cmd_name = NULL;
-                    const char *cmd_id = NULL;
-                    for (int k = 0; k < dev->command_count; k++) {
-                        if (strcasecmp(dev->commands[k].name, "PowerOff") == 0) {
-                            cmd_name = dev->commands[k].name;
-                            cmd_id = dev->commands[k].id;
-                            break;
-                        }
-                    }
-                    if (!cmd_name) {
-                        for (int k = 0; k < dev->command_count; k++) {
-                            if (strcasecmp(dev->commands[k].name, "PowerToggle") == 0 ||
-                                strcasecmp(dev->commands[k].name, "Power") == 0) {
-                                cmd_name = dev->commands[k].name;
-                                cmd_id = dev->commands[k].id;
-                                break;
-                            }
-                        }
-                    }
-                    if (cmd_name && main_count < max_main) {
-                        memset(&main_steps[main_count], 0, sizeof(orch_step_t));
-                        main_steps[main_count].type = STEP_ACT_DEVICE_CMD;
-                        strncpy(main_steps[main_count].device_id, dev->id, sizeof(main_steps[main_count].device_id) - 1);
-                        strncpy(main_steps[main_count].command_name, cmd_name, sizeof(main_steps[main_count].command_name) - 1);
-                        if (cmd_id && cmd_id[0]) strncpy(main_steps[main_count].command_id, cmd_id, sizeof(main_steps[main_count].command_id) - 1);
-                        main_steps[main_count].delay_ms = dev->inter_device_delay > 0 ? (uint32_t)dev->inter_device_delay : 250;
-                        snprintf(main_steps[main_count].description, sizeof(main_steps[main_count].description), "Power off %s", dev->name);
-                        t_sim += main_steps[main_count].delay_ms + main_steps[main_count].hold_ms;
-                        main_count++;
-                    }
-                }
+                append_device_power(main_steps, &main_count, max_main, dev, 0, &t_sim);
                 if (bt_disconnect) append_bt_disconnect(main_steps, &main_count, max_main, dev, &t_sim);
             }
         }
@@ -338,68 +352,7 @@ int orch_build_steps(const char *current_id, const char *target_id,
                 }
                 if (in_start_seq) continue;
 
-                if (dev->power_on_count > 0 && dev->power_on_steps) {
-                    for (int k = 0; k < dev->power_on_count && main_count < max_main; k++) {
-                        const struct activity_step *st = &dev->power_on_steps[k];
-                        memset(&main_steps[main_count], 0, sizeof(orch_step_t));
-                        if (strcasecmp(st->type, "Delay") == 0) {
-                            main_steps[main_count].type = STEP_ACT_DELAY;
-                            main_steps[main_count].delay_ms = st->delay_ms ? (uint32_t)st->delay_ms : 50;
-                            snprintf(main_steps[main_count].description, sizeof(main_steps[main_count].description),
-                                     "Power on %s: Delay %dms", dev->name, st->delay_ms);
-                        } else if (strcasecmp(st->type, "BTCommand") == 0) {
-                            main_steps[main_count].type = STEP_ACT_BTHID;
-                            strncpy(main_steps[main_count].command_name, st->command, sizeof(main_steps[main_count].command_name) - 1);
-                            main_steps[main_count].delay_ms = st->delay_ms > 0 ? (uint32_t)st->delay_ms : 250;
-                            snprintf(main_steps[main_count].description, sizeof(main_steps[main_count].description),
-                                     "Power on %s: %s", dev->name, st->command);
-                        } else {
-                            main_steps[main_count].type = STEP_ACT_DEVICE_CMD;
-                            strncpy(main_steps[main_count].device_id, st->device_id, sizeof(main_steps[main_count].device_id) - 1);
-                            strncpy(main_steps[main_count].command_name, st->command, sizeof(main_steps[main_count].command_name) - 1);
-                            strncpy(main_steps[main_count].command_id, st->command_id, sizeof(main_steps[main_count].command_id) - 1);
-                            strncpy(main_steps[main_count].transport, st->transport, sizeof(main_steps[main_count].transport) - 1);
-                            strncpy(main_steps[main_count].plugin, st->plugin, sizeof(main_steps[main_count].plugin) - 1);
-                            main_steps[main_count].delay_ms = st->delay_ms > 0 ? (uint32_t)st->delay_ms : 250;
-                            main_steps[main_count].hold_ms = step_hold_ms(st);
-                            snprintf(main_steps[main_count].description, sizeof(main_steps[main_count].description),
-                                     "Power on %s: %s", dev->name, st->command);
-                        }
-                        t_sim += main_steps[main_count].delay_ms + main_steps[main_count].hold_ms;
-                        main_count++;
-                    }
-                } else {
-                    const char *cmd_name = NULL;
-                    const char *cmd_id = NULL;
-                    for (int k = 0; k < dev->command_count; k++) {
-                        if (strcasecmp(dev->commands[k].name, "PowerOn") == 0) {
-                            cmd_name = dev->commands[k].name;
-                            cmd_id = dev->commands[k].id;
-                            break;
-                        }
-                    }
-                    if (!cmd_name) {
-                        for (int k = 0; k < dev->command_count; k++) {
-                            if (strcasecmp(dev->commands[k].name, "PowerToggle") == 0 ||
-                                strcasecmp(dev->commands[k].name, "Power") == 0) {
-                                cmd_name = dev->commands[k].name;
-                                cmd_id = dev->commands[k].id;
-                                break;
-                            }
-                        }
-                    }
-                    if (cmd_name && main_count < max_main) {
-                        memset(&main_steps[main_count], 0, sizeof(orch_step_t));
-                        main_steps[main_count].type = STEP_ACT_DEVICE_CMD;
-                        strncpy(main_steps[main_count].device_id, dev->id, sizeof(main_steps[main_count].device_id) - 1);
-                        strncpy(main_steps[main_count].command_name, cmd_name, sizeof(main_steps[main_count].command_name) - 1);
-                        if (cmd_id && cmd_id[0]) strncpy(main_steps[main_count].command_id, cmd_id, sizeof(main_steps[main_count].command_id) - 1);
-                        main_steps[main_count].delay_ms = dev->inter_device_delay > 0 ? (uint32_t)dev->inter_device_delay : 250;
-                        snprintf(main_steps[main_count].description, sizeof(main_steps[main_count].description), "Power on %s", dev->name);
-                        t_sim += main_steps[main_count].delay_ms + main_steps[main_count].hold_ms;
-                        main_count++;
-                    }
-                }
+                append_device_power(main_steps, &main_count, max_main, dev, 1, &t_sim);
                 if (dev->power_on_delay > max_warmup) {
                     max_warmup = dev->power_on_delay;
                 }
