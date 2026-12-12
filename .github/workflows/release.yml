@@ -226,6 +226,10 @@ jobs:
           curl -fsSL -o ~/kbuild6/linux-6.18.65.tar.xz "https://cdn.kernel.org/pub/linux/kernel/v6.x/linux-6.18.65.tar.xz"
       - name: Build the remote's Linux 6.18 kernel and root file system
         run: |
+          # BusyBox and dropbear of the root file system link the C library it ships (as the
+          # shared-library remote_ui does)
+          LINK=shared ./build/build_busybox.sh arm
+          ./build/build_minimal_dropbear.sh arm
           WORK="$RUNNER_TEMP/kwork" ./build/build_kernel6_remote.sh
           STAGE="$RUNNER_TEMP/rootfs" ./build/build_rootfs6_remote.sh
           # the bundle's kernel6/: what tools/install_remote_kernel6.py takes from it
@@ -298,6 +302,8 @@ jobs:
           cp -f payload/lib/libbearssl.so.0 build/output/hub/
           # the platform of these binaries (build/compile_all.sh): publish_ota.py and deploy_hub.py
           cp -f build/output/platform build/output/hub/platform
+          # the C library they were built with: publish_ota.py compares it with the remote's
+          cp -f build/output/libc build/output/hub/libc
           (cd build/output/hub && gzip -c -9 hub_daemon > hub_daemon.gz)
           ls -lh build/output/hub
           # BTstack dev build (info logs) and the two .debug files: a release asset of their own,
@@ -521,7 +527,9 @@ jobs:
           if [ -d artifacts/remote-binaries ]; then
             mkdir -p staging_remote/bin staging_remote/tools staging_remote/drivers/windows/rndis
             cp -rf artifacts/remote-binaries/* staging_remote/bin/
-            rm -f staging_remote/bin/remote_ui.gz staging_remote/bin/remote_ui.ota.gz 2>/dev/null || true
+            # the RF images and the shared-library builds are for the Hub, not for a USB install
+            rm -rf staging_remote/bin/remote_ui.gz staging_remote/bin/remote_ui.ota.gz staging_remote/bin/remote_ui-shared.ota.gz \
+                   staging_remote/bin/shared 2>/dev/null || true
             cp -f remote/rcS.local remote/init.sh remote/remote_watchdog.sh remote/safe_reboot.sh remote/factory_reset.sh staging_remote/
             cp -f remote/deploy_remote.py staging_remote/
             cp -f tools/harmony_hid.py tools/harmony_firmware.py tools/usb_state.py tools/setup_remote_driver.ps1 tools/factory_reset.py tools/ssh_hostkeys.py remote/setup_remote.py staging_remote/tools/

@@ -258,10 +258,16 @@ The release bundle (`harmony-remote-v*.zip`) has the built system in `kernel6/`:
 Build (WSL or Linux):
 
 ```bash
-bash build/build_busybox.sh arm                  # remote/bin/busybox (static)
+bash build/build_busybox.sh arm                  # remote/bin/busybox (static, the rescue boot's)
+LINK=shared bash build/build_busybox.sh arm      # the root file system's BusyBox (shared C library)
+bash build/build_minimal_dropbear.sh arm         # the root file system's dropbear (shared C library)
 HOST_TOOLS=$HOME/kbuild6/tools bash build/build_kernel6_remote.sh
 HOST_TOOLS=$HOME/kbuild6/tools bash build/build_rootfs6_remote.sh
 ```
+
+The root file system's SSH server (dropbear) takes **Ed25519 keys only** (no RSA or ECDSA). Root's
+`authorized_keys` on the remote (`/home/root/.ssh/authorized_keys`) must hold an Ed25519 key before
+the install: `install_remote_kernel6.py` checks this and stops, with what to do, when there is none.
 
 Install or update, with the remote on USB (192.168.2.1):
 

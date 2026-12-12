@@ -39,7 +39,7 @@ jobs:
           # the Linux 6.18 kernels (Hub and remote) and their out-of-tree drivers; on a push the
           # last commit, on a pull request the whole change (the merge's first parent is main)
           files=$(git diff --name-only HEAD^1 HEAD) || files="build/kernel6/"
-          if printf '%s\n' "$files" | grep -qE '^build/(kernel6|kernel6_remote)/|^build/build_(kernel6|kernel6_remote|rootfs6|rootfs6_remote)\.sh$'; then
+          if printf '%s\n' "$files" | grep -qE '^build/(kernel6|kernel6_remote)/|^build/build_(kernel6|kernel6_remote|rootfs6|rootfs6_remote|busybox|minimal_dropbear)\.sh$'; then
             echo "kernel=true" >> "$GITHUB_OUTPUT"
           else
             echo "kernel=false" >> "$GITHUB_OUTPUT"
@@ -107,7 +107,7 @@ jobs:
       - name: Install kernel build tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y gcc-mips-linux-gnu gcc-arm-linux-gnueabi flex bison bc xz-utils u-boot-tools
+          sudo apt-get install -y gcc-mips-linux-gnu gcc-arm-linux-gnueabi flex bison bc xz-utils u-boot-tools squashfs-tools
       - name: Cache kernel source
         id: cache-kernel-src
         uses: actions/cache@v5
@@ -133,8 +133,27 @@ jobs:
           curl -fsSL -o "$RUNNER_TEMP/toolchain.tar.xz" "https://toolchains.bootlin.com/downloads/releases/toolchains/mips32/tarballs/mips32--uclibc--stable-2026.08-1.tar.xz"
           echo "bc4529aec62251d2dc59215944354b571dd8a66c4cfb17a552663f50a6d9e290  $RUNNER_TEMP/toolchain.tar.xz" | sha256sum -c -
           tar -xJf "$RUNNER_TEMP/toolchain.tar.xz" -C build/toolchains/
+      - name: Cache Bootlin ARM Toolchain
+        id: cache-arm-toolchain-k
+        uses: actions/cache@v5
+        with:
+          path: build/toolchains/armv5-eabi--uclibc--stable-2026.08-1
+          key: bootlin-armv5-uclibc-2026.08-1-2e78440c4b37-dir
+      - name: Install Bootlin ARMv5 uClibc Toolchain (the remote root file system's C library)
+        if: steps.cache-arm-toolchain-k.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p build/toolchains
+          curl -fsSL -o "$RUNNER_TEMP/arm-toolchain.tar.xz" "https://toolchains.bootlin.com/downloads/releases/toolchains/armv5-eabi/tarballs/armv5-eabi--uclibc--stable-2026.08-1.tar.xz"
+          echo "2e78440c4b37a9c84d6165f12fd2525e72bf88c32445e1c3400d1e01384c92ce  $RUNNER_TEMP/arm-toolchain.tar.xz" | sha256sum -c -
+          tar -xJf "$RUNNER_TEMP/arm-toolchain.tar.xz" -C build/toolchains/
       - name: Remote kernel (uImage size checked against the stock volume)
         run: WORK="$RUNNER_TEMP/kwork-remote" bash build/build_kernel6_remote.sh
+      - name: Remote root file system (shared BusyBox and dropbear, the C library and its check), as the release builds it
+        run: |
+          LINK=shared bash build/build_busybox.sh arm
+          bash build/build_minimal_dropbear.sh arm
+          STAGE="$RUNNER_TEMP/rootfs" bash build/build_rootfs6_remote.sh
+          ls -l build/output/kernel6_remote/harmony-remote-rootfs.sqfs
       - name: Hub kernel
         run: WORK="$RUNNER_TEMP/kwork-hub" bash build/build_kernel6.sh
 
@@ -164,8 +183,9 @@ jobs:
         run: |
           chmod +x build/*.sh
           ./build/compile_all.sh remote
-          file remote/bin/remote_ui
-          ls -lh remote/bin/remote_ui remote/bin/remote_sync
+          file remote/bin/remote_ui remote/bin/shared/remote_ui
+          ls -lh remote/bin/remote_ui remote/bin/remote_sync remote/bin/shared/remote_ui remote/bin/shared/remote_sync \
+                 remote/bin/remote_ui.ota.gz remote/bin/remote_ui-shared.ota.gz
       - name: Build host screen renderer and render the empty home screen
         run: |
           tools/remote_render/build.sh

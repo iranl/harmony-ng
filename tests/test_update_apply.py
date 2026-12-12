@@ -289,7 +289,7 @@ class UpdateApply(unittest.TestCase):
         self.serve_bundle()
         # what a reboot cleared: old extracted icons and a kept remote image of the old version
         stale = ["tmp/www/assets/icons/tv.png", "tmp/remote_ui.ota.gz", "tmp/remote_manifest.json",
-                 "tmp/remote_manifest.json.sig"]
+                 "tmp/remote_manifest.json.sig", "tmp/remote_ui-shared.ota.gz", "tmp/remote_ui-shared.ota.channel"]
         for rel in stale + ["tmp/www/index.html"]:
             self.write(self.root / rel, "old\n")
         # the state file each time the flag is removed: running -> restarting, nothing between

@@ -41,6 +41,46 @@ typedef struct {
 } ota_file_t;
 int ota_package_files(const char *pkg_dir, const char *data_dir, const char *initd_dir, ota_file_t *files, int max);
 int ota_stage_files(const ota_file_t *files, int n, uint64_t free_margin);
+/* The ELF interpreter (PT_INTERP) of the program at path: 1 and interp set for a dynamic
+ * program, 0 for a static one, -1 when it is no 32-bit little-endian ELF or its program headers
+ * cannot be read. interp may be NULL. */
+int ota_elf_interp(const char *path, char *interp, size_t interp_sz);
+/* The program at path can start here as far as its loader goes: a static program (no
+ * PT_INTERP), or one whose loader (PT_INTERP, below root: "" on the remote) exists. False for a
+ * 32-bit ELF whose program headers cannot be read. */
+bool ota_elf_loader_present(const char *path, const char *root);
+/* path --check exits 0 within timeout_ms (killed after it): remote_main.c returns at once for
+ * --check, so a shared-library build that gets there has its loader, its libraries and, linked
+ * with -z now, every symbol */
+bool ota_program_check_runs(const char *path, int timeout_ms);
+/* A new remote_ui before it replaces the installed one: OTA_BIN_OK, OTA_BIN_NOT_ELF (a corrupt
+ * transfer), or OTA_BIN_WONT_RUN (a shared-library build whose loader is missing below root or
+ * that does not pass --check: sent to a root file system without its C library, or with another
+ * version of it) */
+#define OTA_BIN_OK 0
+#define OTA_BIN_NOT_ELF 1
+#define OTA_BIN_WONT_RUN 2
+#define OTA_BIN_NOT_STAGED 3 /* ota_prepare_install: no room, or a file could not be written */
+/* well below the hardware watchdog's 10 s heartbeat, which the installing remote_ui feeds; a
+ * start takes well under a second */
+#define OTA_CHECK_TIMEOUT_MS 5000
+int ota_check_new_binary(const char *path, const char *root, int timeout_ms);
+/* Before a shared-library build (new_path) replaces a static one: that static one becomes
+ * static_path (a hard link, or a copy), which later shared-library updates leave alone. While the
+ * backup runs (self_exe) and is a static build, it is the one kept: the installed one does not
+ * start. init.sh and remote_watchdog.sh start static_path when the C library is missing or the
+ * others keep failing. 0: done or not needed, -1: it could not be kept (nothing may be replaced). */
+int ota_keep_static(const char *new_path, const char *path, const char *bak_path, const char *static_path,
+                    const char *self_exe);
+/* Everything of an install before the first file is replaced: the check of bin_path
+ * (ota_check_new_binary below root), <data_dir>/remote_ui.new and the files of pkg_dir staged (pkg_dir
+ * NULL: no package, bin_path is <data_dir>/remote_ui.new), the static fallback kept. OTA_BIN_OK with
+ * files[OTA_MAX_PKG_FILES] and count for ota_commit_files, else another OTA_BIN_* and nothing staged. */
+int ota_prepare_install(const char *bin_path, const char *pkg_dir, const char *data_dir, const char *initd_dir,
+                        const char *root, const char *self_exe, ota_file_t *files, int *count);
+/* ota_install_binary for remote_ui; a static build installed removes static_path */
+int ota_install_remote_ui(const char *new_path, const char *path, const char *bak_path, const char *static_path,
+                          const char *self_exe);
 int ota_commit_files(const ota_file_t *files, int n);
 
 #ifdef __cplusplus

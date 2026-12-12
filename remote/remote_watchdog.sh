@@ -15,24 +15,52 @@ turn_off_lights() {
 
 trap 'killall -9 remote_ui elite_ui 2>/dev/null; turn_off_lights; exit 0' INT TERM
 
+# The program $1 is a shared-library build and this root file system has no loader for it (as
+# init.sh lib_missing)
+lib_missing() {
+    [ -e /lib/ld-uClibc.so.0 ] && return 1
+    dd if="$1" bs=512 count=1 2>/dev/null | grep -q 'ld-uClibc'
+}
+
 COUNT=0
 while true; do
     PROG=""
     # The previous version, kept by an update as /data/remote_ui.bak, is started when no binary
-    # is there or after 3 crashes within CRASH_WINDOW, through a link named remote_ui (killall and
-    # pidof find it under that name). Once the crashes age out, /data/remote_ui is tried again.
-    if [ -x /data/remote_ui.bak ] && { { [ ! -x /data/remote_ui ] && [ ! -x /data/elite_ui ]; } || [ "$COUNT" -ge 3 ]; } &&
-       mkdir -p /tmp/remote_ui_fallback && ln -sf /data/remote_ui.bak /tmp/remote_ui_fallback/remote_ui; then
-        PROG="/tmp/remote_ui_fallback/remote_ui"
-        echo "$(date) [WATCHDOG] /data/remote_ui is missing or crashed $COUNT times in ${CRASH_WINDOW}s: starting the previous version /data/remote_ui.bak" >> /tmp/remote_watchdog.log 2>/dev/null
-    elif [ -x /data/remote_ui ]; then
-        PROG="/data/remote_ui"
+    # is there, it cannot start here (lib_missing) or after 3 crashes within CRASH_WINDOW; the last
+    # static build, /data/remote_ui.static, when that one is missing or cannot start here either,
+    # or after 4. A fallback runs through a link named remote_ui (killall and pidof find it under
+    # that name). Once the crashes age out, /data/remote_ui is tried again.
+    CAND=""
+    LIM=3
+    if [ -x /data/remote_ui ]; then
+        CAND="/data/remote_ui"
     elif [ -x /data/elite_ui ]; then
-        PROG="/data/elite_ui" # not migrated yet: the binary runs init.sh migrate itself
-    else
-        sleep 5
-        continue
+        CAND="/data/elite_ui" # not migrated yet: the binary runs init.sh migrate itself
     fi
+    if [ -x /data/remote_ui.bak ] && { [ -z "$CAND" ] || [ "$COUNT" -ge 3 ] || lib_missing "$CAND"; }; then
+        CAND="/data/remote_ui.bak"
+        LIM=4
+    fi
+    if [ -x /data/remote_ui.static ] && { [ -z "$CAND" ] || [ "$COUNT" -ge "$LIM" ] || lib_missing "$CAND"; }; then
+        CAND="/data/remote_ui.static"
+    fi
+    case "$CAND" in
+        "")
+            sleep 5
+            continue
+            ;;
+        /data/remote_ui.bak|/data/remote_ui.static)
+            if mkdir -p /tmp/remote_ui_fallback && ln -sf "$CAND" /tmp/remote_ui_fallback/remote_ui; then
+                PROG="/tmp/remote_ui_fallback/remote_ui"
+                echo "$(date) [WATCHDOG] /data/remote_ui is missing, cannot start here or crashed $COUNT times in ${CRASH_WINDOW}s: starting $CAND" >> /tmp/remote_watchdog.log 2>/dev/null
+            else
+                PROG="$CAND"
+            fi
+            ;;
+        *)
+            PROG="$CAND"
+            ;;
+    esac
 
     # Launch binary in background and wait for it
     $PROG > /tmp/remote_ui.log 2>&1 &

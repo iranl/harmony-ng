@@ -365,6 +365,10 @@ static void mount_stock_assets_if_needed(void) {
 }
 
 int main(int argc, char **argv) {
+    /* The RF installer's start test (remote_rf_ota.c ota_check_new_binary): getting here means the
+     * loader found every library and, built with -z now, resolved every symbol. Nothing else
+     * runs: no lock, no file, no device. */
+    if (argc == 2 && strcmp(argv[1], "--check") == 0) return 0;
     setvbuf(stdout, NULL, _IOLBF, 0);
     setvbuf(stderr, NULL, _IONBF, 0);
 

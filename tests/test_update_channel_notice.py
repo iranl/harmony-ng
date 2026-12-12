@@ -12,6 +12,7 @@ and promotes a pre-release's staging to the stable channel with the signed manif
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import io
 import json
 import os
@@ -310,6 +311,7 @@ class PublishOta(unittest.TestCase):
         # the build's own platform (build_platform(): build/output/platform), both values
         for pf in ("v4", "v4-time64"):
             with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()), \
+                 unittest.mock.patch.object(publish_ota, "ARM_SEARCH_PATHS", [pathlib.Path(tmp) / "none"]), \
                  unittest.mock.patch.object(publish_ota, "build_platform", return_value=pf):
                 out = pathlib.Path(tmp)
                 publish_ota.package_ota(out, "4.0.1")
@@ -341,6 +343,50 @@ class PublishOta(unittest.TestCase):
             self.assertIn("bin/arm/remote_ui.ota.gz", files)
             self.assertFalse([k for k in files if "elite_ui" in k])
             self.assertFalse((out / "bin" / "arm" / "elite_ui.ota.gz").exists())
+
+    def test_shared_remote_package(self):
+        """The shared-library remote_ui (remote/bin/shared, compile_all.sh) becomes
+        bin/arm/remote_ui-shared.ota.gz, packed like the static image and listed in the manifest;
+        without it only the static image is published"""
+        from unittest import mock
+        for with_shared in (True, False):
+            with self.subTest(with_shared=with_shared), tempfile.TemporaryDirectory() as tmp, \
+                 contextlib.redirect_stdout(io.StringIO()):
+                arm = pathlib.Path(tmp) / "arm"
+                (arm / "shared").mkdir(parents=True)
+                (arm / "remote_ui").write_bytes(b"static remote_ui")
+                if with_shared:
+                    (arm / "shared" / "remote_ui").write_bytes(b"shared remote_ui")
+                    (arm / "shared" / "libc").write_text("1.0.59\n")
+                hub = pathlib.Path(tmp) / "hub"
+                hub.mkdir()
+                (hub / "libc").write_text("1.0.59\n")
+                out = pathlib.Path(tmp) / "out"
+                with mock.patch.object(publish_ota, "ARM_SEARCH_PATHS", [arm]), \
+                     mock.patch.object(publish_ota, "MIPS_SEARCH_PATHS", [hub]), \
+                     mock.patch.object(publish_ota, "build_platform", return_value="v4-time64"):
+                    publish_ota.package_ota(out, "4.0.1")
+                files = json.loads((out / "manifest.json").read_text())["files"]
+                shared = out / "bin" / "arm" / "remote_ui-shared.ota.gz"
+                with tarfile.open(out / "bin" / "arm" / "remote_ui.ota.gz") as tar:
+                    self.assertEqual(tar.extractfile("remote_ui").read(), b"static remote_ui")
+                    static_names = sorted(tar.getnames())
+                self.assertEqual("bin/arm/remote_ui-shared.ota.gz" in files, with_shared)
+                self.assertEqual(shared.exists(), with_shared)
+                if with_shared:
+                    with tarfile.open(shared) as tar:
+                        self.assertEqual(tar.extractfile("remote_ui").read(), b"shared remote_ui")
+                        self.assertEqual(sorted(tar.getnames()), static_names, "the same scripts")
+                    self.assertEqual(files["bin/arm/remote_ui-shared.ota.gz"]["sha256"],
+                                     hashlib.sha256(shared.read_bytes()).hexdigest())
+                    # it links another C library than the Hub binaries: nothing is packaged
+                    (hub / "libc").write_text("1.0.60\n")
+                    with mock.patch.object(publish_ota, "ARM_SEARCH_PATHS", [arm]), \
+                         mock.patch.object(publish_ota, "MIPS_SEARCH_PATHS", [hub]), \
+                         mock.patch.object(publish_ota, "build_platform", return_value="v4-time64"), \
+                         self.assertRaises(SystemExit) as cm:
+                        publish_ota.package_ota(pathlib.Path(tmp) / "out2", "4.0.1")
+                    self.assertIn("links 1.0.59", str(cm.exception.code))
 
     def test_release_info_and_promotion(self):
         with tempfile.TemporaryDirectory() as tmp:

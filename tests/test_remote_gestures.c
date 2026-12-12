@@ -354,6 +354,77 @@ int main(void) {
         CHECK(hi >= 0 && ((hi << 8) & RF_CAP_GESTURES), "the other bits stay");
     }
     s_fake_release = NULL;
+    /* VERSION_REPORT payload[6]: the root file system's shared C library as RF_LIBC_ID (uClibc-ng
+     * 1.0.N is N), from the link libc.so.0 -> libuClibc-<version>.so, with both loader names
+     * present; only on the Linux 6.18 kernel (the stock system's /lib has another C library) */
+    {
+        char libdir[] = "/tmp/test_remote_libc_XXXXXX";
+        CHECK(mkdtemp(libdir) != NULL, "a directory for the fake /lib");
+        g_rf_libc_dir = libdir;
+        char p0[300], p1[300], pc[300];
+        snprintf(p0, sizeof(p0), "%s/ld-uClibc.so.0", libdir);
+        snprintf(p1, sizeof(p1), "%s/ld-uClibc.so.1", libdir);
+        snprintf(pc, sizeof(pc), "%s/libc.so.0", libdir);
+        /* each case: which loaders exist, what libc.so.0 is (a link target, "" for a plain file,
+         * NULL for none), the byte wanted on the 6.18 kernel */
+        static const struct {
+            bool ld0, ld1;
+            const char *libc;
+            int want;
+            const char *what;
+        } cases[] = {
+            { true, true, "libuClibc-1.0.59.so", 59, "uClibc-ng 1.0.59" },
+            { true, true, "libuClibc-1.0.60.so", 60, "another version: another byte" },
+            { true, true, "/lib/libuClibc-1.0.59.so", 59, "an absolute link" },
+            { false, true, "libuClibc-1.0.59.so", 0, "no ld-uClibc.so.0" },
+            { true, false, "libuClibc-1.0.59.so", 0, "no ld-uClibc.so.1" },
+            { true, true, NULL, 0, "no libc.so.0" },
+            { true, true, "", 0, "libc.so.0 a plain file: version unknown" },
+            { true, true, "libuClibc-0.9.30.1.so", 0, "the stock uClibc 0.9.30.1" },
+            { true, true, "libuClibc-1.1.2.so", 0, "uClibc-ng 1.1: no RF_LIBC_ID" },
+            { true, true, "libuClibc-1.0.59.so.bak", 0, "not a .so name" },
+            { true, true, "!libuClibc-1.0.59.so", 0, "a link whose library is missing" },
+        };
+        for (size_t c = 0; c < sizeof(cases) / sizeof(cases[0]); c++) {
+            unlink(p0); unlink(p1); unlink(pc);
+            if (cases[c].ld0) { FILE *lf = fopen(p0, "w"); if (lf) fclose(lf); }
+            if (cases[c].ld1) { FILE *lf = fopen(p1, "w"); if (lf) fclose(lf); }
+            if (cases[c].libc && cases[c].libc[0]) {
+                char tgt[300];
+                const char *t = cases[c].libc;
+                bool dangling = t[0] == '!';
+                if (dangling) t++;
+                if (t[0] == '/') { snprintf(tgt, sizeof(tgt), "%s%s", libdir, t + 4); t = tgt; }
+                /* the link's target exists, as on the remote */
+                char real[400];
+                snprintf(real, sizeof(real), "%s/%s", libdir, strrchr(t, '/') ? strrchr(t, '/') + 1 : t);
+                if (dangling) unlink(real);
+                else { FILE *lf = fopen(real, "w"); if (lf) fclose(lf); }
+                CHECK(symlink(t, pc) == 0, "libc.so.0 link made");
+            } else if (cases[c].libc) {
+                FILE *lf = fopen(pc, "w"); if (lf) fclose(lf);
+            }
+            for (int k = 0; k < 2; k++) {
+                s_fake_release = releases[k];
+                while (read(s_rx_fd, f, sizeof(f)) == (ssize_t)sizeof(f)) {}
+                send_version_report_rf();
+                int lib = -1, hi = -1;
+                while (read(s_rx_fd, f, sizeof(f)) == (ssize_t)sizeof(f))
+                    if (f[5] == RF_MSG_VERSION_REPORT) { lib = f[7 + 6]; hi = f[7 + 5]; }
+                int want = k == 1 ? cases[c].want : 0;
+                char msg[200];
+                snprintf(msg, sizeof(msg), "%s on the %s kernel: libc byte %d (got %d)", cases[c].what,
+                         k ? "Linux 6.18" : "stock", want, lib);
+                CHECK(lib == want, msg);
+                CHECK(hi >= 0 && !(hi & 0x20), "no capability bit 0x2000 for the library");
+            }
+        }
+        char cmd[400];
+        snprintf(cmd, sizeof(cmd), "rm -rf '%s'", libdir);
+        CHECK(system(cmd) == 0, "fake /lib removed");
+        g_rf_libc_dir = "/lib";
+        s_fake_release = NULL;
+    }
     /* the release rule itself, on both sides of it */
     CHECK(!rf_kernel_has_time64("2.6.37"), "stock 2.6.37: no 64-bit time calls");
     CHECK(!rf_kernel_has_time64("4.19.0"), "release 4: none");

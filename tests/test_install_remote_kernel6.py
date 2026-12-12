@@ -83,6 +83,18 @@ class FakeRemote:
         if m := re.fullmatch(r"rm -f '?([^' ]+)'?; (?:true|sync)", cmd):
             self.files.pop(m.group(1), None)
             return ""
+        if m := re.fullmatch(r"rm -f ((?:'[^']+' ?)+); true", cmd):   # several files
+            for f in re.findall(r"'([^']+)'", m.group(1)):
+                self.files.pop(f, None)
+            return ""
+        if cmd == irk.ED25519_USER_KEY_CHECK:
+            keys = self.files.get(irk.AUTHORIZED_KEYS, b"").decode()
+            return "yes\n" if any(line.startswith("ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI")
+                                   for line in keys.splitlines()) else "no\n"
+        if cmd == irk.SHARED_REMOTE_UI_CHECK:
+            return f"{int(b'ld-uClibc' in self.files.get('/data/remote_ui', b'')[:512])}\n"
+        if cmd == "[ -x /data/remote_ui.static ] && echo yes; true":
+            return "yes\n" if "/data/remote_ui.static" in self.executable else ""
         if cmd.startswith("grep -c '^overlay / overlay'"):
             return "1\n"
         for part in cmd.split("; "):   # stage(): "rm -f 'a'; mv -f 'b' 'c'; true"
@@ -497,6 +509,113 @@ class RollbackRemote(FakeRemote):
         return super().run(cmd, check, timeout)
 
 
+class UserKey(Base):
+    """The new image's dropbear takes Ed25519 keys only: no install without one."""
+
+    def test_rsa_only_refused_before_anything_changes(self):
+        r = self.inst.r = FakeRemote({irk.AUTHORIZED_KEYS: b"ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQ me\n"})
+        with self.assertRaises(SystemExit) as e:
+            self.inst.check_user_key()
+        self.assertIn("Ed25519", str(e.exception))
+        self.assertIn("Nothing was changed", str(e.exception))
+        self.assertEqual(r.pushed, [])
+
+    def test_no_file_refused(self):
+        self.inst.r = FakeRemote()
+        with self.assertRaises(SystemExit):
+            self.inst.check_user_key()
+
+    def test_ed25519_key_passes(self):
+        self.inst.r = FakeRemote({irk.AUTHORIZED_KEYS: b"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI" + b"A" * 43 + b" me\n"})
+        self.inst.check_user_key()
+
+    def test_patterns_are_the_hubs(self):
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "build"))
+        import deploy_hub  # noqa: E402
+        self.assertEqual(irk.ED25519_KEY_SKIP, deploy_hub.ED25519_KEY_SKIP)
+        self.assertEqual(irk.ED25519_KEY_LINE, deploy_hub.ED25519_KEY_LINE)
+
+
+class StaticFallback(Base):
+    """A shared-library /data/remote_ui gets a static fallback before another image goes in."""
+
+    def setUp(self):
+        super().setUp()
+        (pathlib.Path(self.tmp.name) / "remote_ui").write_bytes(b"\x7fELF static")
+
+    def test_shared_remote_ui_without_fallback_gets_the_bundles_static_one(self):
+        r = self.inst.r = FakeRemote({"/data/remote_ui": b"\x7fELF..../lib/ld-uClibc.so.0\0"})
+        self.inst.keep_static_fallback()
+        self.assertEqual(r.files["/data/remote_ui.static"], b"\x7fELF static")
+        self.assertIn("/data/remote_ui.static", r.executable)
+
+    def test_existing_fallback_kept(self):
+        r = self.inst.r = FakeRemote({"/data/remote_ui": b"\x7fELF..../lib/ld-uClibc.so.0\0",
+                                      "/data/remote_ui.static": b"older static"})
+        r.executable.add("/data/remote_ui.static")
+        self.inst.keep_static_fallback()
+        self.assertEqual(r.files["/data/remote_ui.static"], b"older static")
+        self.assertEqual(r.pushed, [])
+
+    def test_static_remote_ui_needs_none(self):
+        r = self.inst.r = FakeRemote({"/data/remote_ui": b"\x7fELF static build"})
+        self.inst.keep_static_fallback()
+        self.assertNotIn("/data/remote_ui.static", r.files)
+
+    def test_not_on_the_stock_system(self):
+        self.inst.mode = irk.STOCK
+        r = self.inst.r = FakeRemote({"/data/remote_ui": b"\x7fELF..../lib/ld-uClibc.so.0\0"})
+        self.inst.keep_static_fallback()
+        self.assertNotIn("/data/remote_ui.static", r.files)
+
+
+class ToolMain(Base):
+    """main() itself on a remote that runs the 6.18 system: the key check stops it before any
+    change, and a shared-library remote_ui has its static fallback before the image is staged."""
+
+    ED25519 = b"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI" + b"A" * 43 + b" me\n"
+
+    def run_main(self, keys: bytes) -> FakeRemote:
+        d = pathlib.Path(self.tmp.name)
+        (d / "tools").mkdir()
+        (d / "build").mkdir()
+        (d / "build" / "kernel6_remote").mkdir()
+        (d / "remote" / "bin").mkdir(parents=True)
+        for n in ("init", "usb_gadget.sh"):
+            shutil.copy(d / n, d / "build" / "kernel6_remote" / n)
+        for n in ("busybox", "dropbearmulti_musl"):
+            shutil.copy(d / n, d / "remote" / "bin" / n)
+        shutil.copy(d / "factory_reset.sh", d / "remote" / "factory_reset.sh")
+        (d / "remote" / "bin" / "remote_ui").write_bytes(b"\x7fELF static")
+        r = FakeRemote({irk.AUTHORIZED_KEYS: keys, "/data/init.sh": b"factory_reset_pending",
+                        "/data/remote_ui": b"\x7fELF..../lib/ld-uClibc.so.0\0",
+                        "/sys/class/block/loop*/loop/backing_file": b"/kernel6/rootfs.sqfs\n"}, release="6.18.65-harmony")
+        with mock.patch.object(irk, "HERE", d / "tools"), mock.patch.object(irk, "Remote", lambda *a: r), \
+                mock.patch.object(irk, "find_key", lambda k: None), \
+                mock.patch.object(irk.ssh_hostkeys, "require_known_hosts", lambda: None), \
+                mock.patch.object(irk.Installer, "restart", lambda s: None), \
+                mock.patch.object(irk.Installer, "wait_back", lambda s: None), \
+                mock.patch.object(sys, "argv", ["install_remote_kernel6.py", "--yes", "--files", str(d / "out")]):
+            try:
+                irk.main()
+            finally:
+                self.r = r
+        return r
+
+    def test_rsa_key_only_stops_before_any_change(self):
+        with self.assertRaises(SystemExit) as e:
+            self.run_main(b"ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQ me\n")
+        self.assertIn("no Ed25519 key", str(e.exception))
+        self.assertEqual(self.r.pushed, [])
+
+    def test_static_fallback_before_the_image(self):
+        r = self.run_main(self.ED25519)
+        self.assertEqual(r.files["/data/remote_ui.static"], b"\x7fELF static")
+        fallback = next(i for i, p in enumerate(r.pushed) if "remote_ui.static" in p)
+        image = next(i for i, p in enumerate(r.pushed) if "rootfs.sqfs" in p)
+        self.assertLess(fallback, image)
+
+
 class RollbackRuntime(unittest.TestCase):
     """A remote on v4-time64 programs gets the v4 ones back before its kernel is written."""
 
@@ -509,6 +628,7 @@ class RollbackRuntime(unittest.TestCase):
 
     def rollback(self, platform: bytes | None, *args: str, release: str = "6.18.65-harmony") -> RollbackRemote:
         files = {"/data/remote_ui": b"t64-ui", "/data/remote_ui.bak": b"t64-ui-old", "/data/busybox": b"t64-bb",
+                 "/data/remote_ui.static": b"t64-ui-static",
                  "/dev/ubi0_0": b"\xff" * 200}   # the kernel volume: cut
         if platform is not None:
             files["/data/platform"] = platform
@@ -534,6 +654,7 @@ class RollbackRuntime(unittest.TestCase):
             self.assertNotIn(f"/data/{n}", r.pushed, f"{n} is written only by the rename")
         self.assertEqual(r.files["/data/platform"], b"v4\n")
         self.assertNotIn("/data/remote_ui.bak", r.files, "no time64 fallback left for the stock kernel")
+        self.assertNotIn("/data/remote_ui.static", r.files, "no time64 static fallback left either")
         self.assertNotIn("/data/dropbear", r.files)
         first_write = next(i for i, c in enumerate(self.log) if "ubiupdatevol" in c)
         self.assertGreater(first_write, self.log.index("printf 'v4\\n' > /data/platform"))
