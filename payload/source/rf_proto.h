@@ -210,6 +210,7 @@
 #define RF_CAP_GESTURES            0x0200  /* has the gesture screen: sends the RF_KEY_SWIPE_* / RF_KEY_TAP keys */
 #define RF_CAP_BUTTON_LAYOUT       0x0400  /* supports width/icon-only/confirm in BUTTON_ICON + RF_MSG_CONFIRM_KEY */
 #define RF_CAP_ACT_UI_OPTS         0x0800  /* supports RF_MSG_ACT_FLAGS + RF_CTYPE_FAVORITE + SETTINGS_PUSH payload[24], 32 devices and the ACT_DEVICES append bit */
+#define RF_CAP_BUTTON_LABELS       0x2000  /* NAME_TAIL_CHUNK kind 2: complete UTF-8 button label, offsets from zero */
 #define RF_CAP_TIME64_KERNEL       0x1000  /* the remote's kernel has the 64-bit time system calls (release 5
                                               or newer): it can run a "v4-time64" remote_ui (ota_source.h) */
 

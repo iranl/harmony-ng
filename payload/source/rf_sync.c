@@ -113,13 +113,14 @@ void save_remote_config_backup(uint8_t slot, const uint8_t *p) {
     /* p[18]: 1 on, 2 off, 0 not reported (what remotes send today): then the stored value stays */
     if (p[18] == 1 || p[18] == 2) cJSON_AddBoolToObject(root, "powerDebug", p[18] == 1);
 
-    int lang_id = (p[19] <= 5) ? p[19] : 0;
+    int lang_id = (p[19] <= 6) ? p[19] : 0;
     const char *lang_str = "en";
     if (lang_id == 1) lang_str = "de";
     else if (lang_id == 2) lang_str = "fr";
     else if (lang_id == 3) lang_str = "nl";
     else if (lang_id == 4) lang_str = "es";
     else if (lang_id == 5) lang_str = "it";
+    else if (lang_id == 6) lang_str = "he";
     cJSON_AddStringToObject(root, "language", lang_str);
     if (rf_theme_name(p[20])) cJSON_AddStringToObject(root, "theme", rf_theme_name(p[20]));
     if (rf_layout_name(p[21])) cJSON_AddStringToObject(root, "layout", rf_layout_name(p[21]));
@@ -227,7 +228,7 @@ void rf_build_settings_push_ex(rf_frame_t *f, uint8_t slot, int bright, int time
     payload[17] = (uint8_t)(no_screen ? 1 : 0);
     payload[18] = (uint8_t)(cap_buttons ? 1 : 2);
     payload[19] = (uint8_t)(power_debug ? 1 : 2);
-    payload[20] = (uint8_t)(language >= 0 && language <= 5 ? language : 0);
+    payload[20] = (uint8_t)(language >= 0 && language <= 6 ? language : 0);
     payload[21] = (uint8_t)(rf_theme_name((uint8_t)theme) ? theme : 0);
     payload[22] = (uint8_t)(rf_layout_name((uint8_t)layout) ? layout : 0);
     payload[23] = (uint8_t)(physical_nav ? 1 : 0);

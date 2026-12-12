@@ -9,6 +9,7 @@
 #include "stb_image.h"
 
 #include "remote_fb.h"
+#include "remote_text.inc"
 
 uint16_t g_backbuffer[FB_WIDTH * FB_HEIGHT];
 uint16_t g_bg_wallpaper[FB_WIDTH * FB_HEIGHT];
@@ -168,36 +169,57 @@ void fb_draw_char(int x, int y, char c, uint16_t fg, uint16_t bg, int scale) {
 }
 
 void fb_draw_text(int x, int y, const char *text, uint16_t fg, uint16_t bg, int scale) {
-    int cur_x = x;
-    while (*text) {
-        fb_draw_char(cur_x, y, *text, fg, bg, scale);
-        cur_x += 8 * scale;
-        text++;
+    uint32_t visual[FB_TEXT_MAX];
+    size_t n = fb_text_visual(text, visual, FB_TEXT_MAX);
+    for (size_t i = 0; i < n; i++) {
+        uint32_t cp = visual[i];
+        if (cp >= 32 && cp <= 126) {
+            fb_draw_char(x, y, (char)cp, fg, bg, scale);
+        } else {
+            const font_aa_t *font = &he_font_10;
+            const glyph_aa_t *g = text_glyph(cp, &font);
+            /* Existing bitmap-label positions use an 8px cell. Fit the Hebrew mask
+             * in that cell; the main AA paths use its full proportional metrics. */
+            for (int row=0; row<8; row++) for (int col=0; col<8; col++) {
+                int sx=col*g->w/8, sy=row*g->h/8;
+                if (g->w && g->h && font->alpha_data[g->offset+sy*g->w+sx]>=96)
+                    fb_fill_rect(x+col*scale,y+row*scale,scale,scale,fg);
+                else if (bg) fb_fill_rect(x+col*scale,y+row*scale,scale,scale,bg);
+            }
+        }
+        x += 8 * scale;
     }
 }
 
 int fb_text_width_aa(const char *text, const font_aa_t *font) {
     if (!text || !font) return 0;
-    int w = 0;
+    int w=0;
     while (*text) {
-        uint8_t c = (uint8_t)*text++;
-        if (c < 32 || c > 126) { w += 8; continue; }
-        w += font->glyphs[c - 32].adv;
+        uint32_t cp=text_next(&text);
+        if (text_control(cp)) continue;
+        const font_aa_t *f=font;
+        w += text_glyph(cp,&f)->adv;
     }
     return w;
 }
 
-/* Copies text into out (at least 4 bytes), cut and ended with "..." when wider than max_w */
+/* Fit in pixels, truncating only at UTF-8 scalar boundaries. In an RTL paragraph
+ * the logical trailing ellipsis is correctly placed on the visual left by bidi. */
 const char *fb_fit_text_aa(char *out, size_t size, const char *text, const font_aa_t *font, int max_w) {
-    snprintf(out, size, "%s", text ? text : "");
-    if (fb_text_width_aa(out, font) <= max_w) return out;
-    size_t n = strlen(out);
-    if (n + 4 > size) n = size - 4;
+    if (!size) return out;
+    if (!text) text="";
+    size_t n=text_prefix(text,size-1);
+    bool complete=text[n]==0;
+    memmove(out,text,n); out[n]=0;
+    if (fb_text_width_aa(out,font)<=max_w && complete) return out;
+    if (size<4) { out[0]=0; return out; }
+    n=text_prefix(out,size-4);
     for (;;) {
-        while (n > 0 && out[n - 1] == ' ') n--;
-        strcpy(out + n, "...");
-        if (n == 0 || fb_text_width_aa(out, font) <= max_w) return out;
-        n--;
+        while (n>0 && out[n-1]==' ') n--;
+        strcpy(out+n,"...");
+        if (fb_text_width_aa(out,font)<=max_w) return out;
+        if (!n) { out[0]=0; return out; }
+        n=text_prev(out,n);
     }
 }
 
@@ -205,15 +227,13 @@ void fb_draw_text_aa(int x, int y, const char *text, uint16_t fg_color, const fo
     if (!text || !font) return;
     int pen_x = x;
     int pen_y = y;
-    while (*text) {
-        uint8_t c = (uint8_t)*text++;
-        if (c < 32 || c > 126) {
-            pen_x += 8;
-            continue;
-        }
-        const glyph_aa_t *g = &font->glyphs[c - 32];
+    uint32_t visual[FB_TEXT_MAX];
+    size_t n=fb_text_visual(text,visual,FB_TEXT_MAX);
+    for (size_t i=0;i<n;i++) {
+        const font_aa_t *selected_font=font;
+        const glyph_aa_t *g=text_glyph(visual[i],&selected_font);
         if (g->w > 0 && g->h > 0) {
-            const uint8_t *src = &font->alpha_data[g->offset];
+            const uint8_t *src = &selected_font->alpha_data[g->offset];
             int dst_x = pen_x + g->ox;
             int dst_y = pen_y + g->oy;
             for (int r = 0; r < g->h; r++) {

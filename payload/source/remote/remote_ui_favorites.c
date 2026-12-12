@@ -98,7 +98,7 @@ void render_favorites_screen(void) {
         int y = cy - scroll;
         if (y + ch <= FAV_Y || y >= FAV_Y + FAV_VIEW_H + 6) continue;
 
-        char label[32] = {0}, icon_key[24] = {0};
+        char label[RF_BUTTON_LABEL_SIZE] = {0}, icon_key[24] = {0};
         uint8_t bidx = 0, atype = 1, icon_only = 0, confirm = 0;
         uint16_t icon_id = 0;
         get_active_btn_item(RF_CTYPE_FAVORITE, i, label, sizeof(label), &bidx, &atype,
@@ -131,7 +131,7 @@ void render_favorites_screen(void) {
         }
 
         const font_aa_t *f = &g_font_main;
-        char fit[32];
+        char fit[RF_BUTTON_LABEL_SIZE];
         fb_fit_text_aa(fit, sizeof(fit), disp, f, cw - 6);
         int tw = fb_text_width_aa(fit, f);
 

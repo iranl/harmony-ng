@@ -297,7 +297,7 @@ export class HarmonyAppRemotesRf extends HarmonyAppRemotesScreen {
       if (!cfg || typeof cfg !== 'object') throw new Error(t('no_settings_in_reply'));
       let langCode = cfg.language || 'en';
       if (typeof cfg.language_id !== 'undefined') {
-        const map = ['en', 'de', 'fr', 'nl', 'es', 'it'];
+        const map = ['en', 'de', 'fr', 'nl', 'es', 'it', 'he'];
         if (cfg.language_id >= 0 && cfg.language_id < map.length) langCode = map[cfg.language_id];
       }
       if (document.getElementById('rfCfgLanguage')) {
@@ -400,7 +400,7 @@ export class HarmonyAppRemotesRf extends HarmonyAppRemotesScreen {
     const night_end = parseInt(document.getElementById('rfCfgNightEnd')?.value || '7', 10);
     const power_debug = parseInt(document.getElementById('rfCfgPowerDebug')?.value || '0', 10);
     const language = document.getElementById('rfCfgLanguage')?.value || 'en';
-    const langMap = ['en', 'de', 'fr', 'nl', 'es', 'it'];
+    const langMap = ['en', 'de', 'fr', 'nl', 'es', 'it', 'he'];
     const language_id = langMap.indexOf(language) >= 0 ? langMap.indexOf(language) : 0;
     const fontSize = document.getElementById('rfCfgFontSize')?.value || 'normal';
     const font_size = fontSize === 'large' ? 1 : (fontSize === 'xlarge' ? 2 : 0);

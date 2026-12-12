@@ -12,6 +12,7 @@ typedef enum {
     REMOTE_LANG_NL,
     REMOTE_LANG_ES,
     REMOTE_LANG_IT,
+    REMOTE_LANG_HE,
     REMOTE_LANG_COUNT
 } remote_lang_t;
 
@@ -225,6 +226,7 @@ const char *tr_lang(remote_str_id_t id, remote_lang_t lang);
 const char *remote_lang_code(remote_lang_t lang);
 const char *remote_lang_name(remote_lang_t lang);
 remote_lang_t remote_lang_from_code(const char *code);
+const char *tr_he(const char *en);
 void remote_lang_cycle(void);
 
 #ifdef __cplusplus
