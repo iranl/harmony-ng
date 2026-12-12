@@ -34,6 +34,7 @@ python3 "$SCRIPT_DIR/test_webui_packaging.py"
 webui_node_test test_webui_i18n.mjs
 # The Wi-Fi setup over USB switch keeps the Ethernet settings in both UIs
 webui_node_test test_webui_usb_wifi_toggle.mjs
+webui_node_test test_webui_kernel_packages.mjs
 # Legacy UI follows a Hub update to its real end: failure, restart, version
 webui_node_test test_webui_hub_update_state.mjs
 # The update banner button starts the Hub update

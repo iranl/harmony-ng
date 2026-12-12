@@ -4294,6 +4294,63 @@ paths:
         '500':
           description: The settings could not be saved
 
+  /api/kernel-packages:
+    get:
+      tags:
+        - System & Status
+      summary: Kernel module packages (drivers downloaded on demand)
+      description: |
+        Linux 6.18 system (docs/KERNEL_PACKAGES.md): drivers the root file system leaves out,
+        downloaded from the update source and checked against the signed release manifest:
+        usb-storage (USB sticks, with mke2fs) and usb-wifi (USB Wi-Fi 5 adapters, with firmware).
+        build is the system's kernel build (empty, and no packages, when the root file system
+        has every driver). needed: the Hub uses the package and it is missing, reason usb-data
+        (the data are on a USB stick) or adapter (a USB Wi-Fi adapter at boot, driver its driver);
+        used: the Hub cannot do without it (the data on a stick, the adapter switch on), so it
+        cannot be removed; restart_needed: installed after the boot found the adapter.
+        update_required: the last install found only a newer system on the update source, whose
+        update installs the package.
+        The Hub installs packages itself (adapter switch on, adapter at boot, USB storage scan or
+        setup); an update brings every used package, and the others when there is room.
+      responses:
+        '200':
+          description: Packages and the last install or remove
+          content:
+            application/json:
+              example: {ok: true, build: 5d939b7ffad8d448, packages: [{name: usb-storage, installed: true, needed: false, used: false}, {name: usb-wifi, installed: true, needed: false, used: true, restart_needed: true}], busy: false, message: ""}
+    post:
+      tags:
+        - System & Status
+      summary: Install or remove a kernel module package
+      description: |
+        install downloads the package of the running system (update.sh kpkg-install), checks it
+        against the signed manifest and unpacks it to /cache/kernel6/pkg (refused without room in
+        RAM or on flash; a newer release on the source: update_required). remove is refused for
+        usb-storage while the data are on a stick, usb-wifi while the adapter switch is on, and a
+        package whose driver is loaded.
+        Runs in the background; GET shows busy until it ends.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action, name]
+              properties:
+                action: {type: string, enum: [install, remove]}
+                name: {type: string, pattern: "^[a-z0-9][a-z0-9-]{0,31}$", description: "a package from GET packages"}
+            example: {action: install, name: usb-wifi}
+      responses:
+        '202':
+          description: Action started
+          content:
+            application/json:
+              example: {ok: true, status: running, action: install, name: usb-wifi}
+        '400':
+          description: Unknown action, or a name that is not a package of this system
+        '409':
+          description: An install or remove is running
+
   /api/usb-storage:
     get:
       tags:
@@ -4304,7 +4361,9 @@ paths:
         cache; the flash keeps the boot state and the data as at the set-up. mode is flash, usb
         (device, total_kb and free_kb describe the stick) or usb-missing (set up, stick not there
         at boot: rescue mode, no Harmony-NG). disks lists the USB disks the Hub sees (host mode
-        only, see scan).
+        only, see scan). package: the USB storage drivers installed (kernel module package),
+        missing (scan and setup install it first) or builtin; update_required: a software update
+        installs it.
       responses:
         '200':
           description: USB storage state

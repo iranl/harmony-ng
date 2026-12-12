@@ -247,6 +247,11 @@ no Harmony-NG). While the stick is used the port stays in host mode (no USB devi
   ```
   - `mode`: `flash`, `usb` (`device`, `total_kb`, `free_kb` describe the stick) or `usb-missing`
     (set up, but the stick was not there at boot: rescue mode).
+  - `package`: the USB storage drivers, `installed` (the `usb-storage` kernel module package, see
+    `GET /api/kernel-packages`), `missing` (`scan` and `setup` install it first) or `builtin`
+    (the root file system has them). An older Hub does not report it. `update_required` (only
+    when `true`): the last action could not install it because the update source holds a newer
+    system: a software update installs it.
   - `disks`: the USB disks the Hub sees (`{"device": "/dev/sda", "size_kb": 7800000}`), in USB host
     mode only (`scan`).
   - `busy`: an action is running; `failed` (only when `true`) and `message` (the last output
@@ -265,6 +270,55 @@ no Harmony-NG). While the stick is used the port stays in host mode (no USB devi
 - **Response `202 Accepted`**: `{"ok": true, "status": "running", "action": "setup"}`; follow
   `busy` in `GET /api/usb-storage`. **`400`**: unknown action, or `setup` without a listed disk
   or without `confirm: true`. **`409`**: an action is running.
+
+#### `GET /api/kernel-packages`
+Kernel module packages (Linux 6.18 system, [KERNEL_PACKAGES.md](KERNEL_PACKAGES.md)): drivers the
+root file system leaves out, which the Hub downloads from its update source when they are needed,
+checked against the signed release manifest. `usb-storage` (USB sticks, with `mke2fs`: data and
+cache on a USB stick) and `usb-wifi` (USB Wi-Fi 5 adapters, with their firmware). A package fits
+only the system build it came from: the update source or an official branch must hold the release
+the Hub runs (else update first), and an update replaces the installed packages with its own.
+- **Response `200 OK`**:
+  ```json
+  {"ok": true, "build": "5d939b7ffad8d448",
+   "packages": [{"name": "usb-storage", "installed": true, "needed": false, "used": false},
+                {"name": "usb-wifi", "installed": false, "needed": true, "used": true,
+                 "reason": "adapter", "driver": "rtw88_8822bu"}],
+   "busy": false, "message": ""}
+  ```
+  - `build`: the system's kernel build; empty (and no `packages`) on a system whose root file
+    system has every driver.
+  - `needed`: the Hub uses the package and it is missing; `reason` `usb-data` (the data are on a
+    USB stick: the Hub restarts into rescue mode without it) or `adapter` (a USB Wi-Fi adapter
+    was plugged in at boot, `driver` its driver: the built-in Wi-Fi stays until the package is
+    installed and the Hub restarted).
+  - `used`: the Hub cannot do without it (the data are on a stick, the adapter switch is on): an
+    update always brings it, and `remove` is refused.
+  - `restart_needed` (only when `true`): `usb-wifi` was installed after the boot found the
+    adapter; a restart takes the adapter.
+  - `busy`: an install or remove is running; `failed` (only when `true`) and `message` (the last
+    output line) describe the last one. `update_required` (only when `true`): the install found only a
+    newer system on the update source; the next software update (`POST /api/update-apply`)
+    installs the package with that system.
+  - The Hub installs packages by itself: `usb-wifi` when the adapter switch is turned on
+    (`POST /api/ethernet-save` answers `package_install: true` then) and when the boot finds an
+    adapter without it; `usb-storage` with `POST /api/usb-storage` `scan` or `setup`. An update
+    brings every package that is `used`, or does not update the system; the other installed ones
+    when there is room.
+
+#### `POST /api/kernel-packages`
+- **Body**: `{"action": "install" | "remove", "name": "usb-wifi"}` (`name`: one of `packages`).
+  - `install` downloads the package of the running system from the update source or the official
+    branch that holds its release
+    (`update.sh kpkg-install`), checks it against the signed release manifest and unpacks it to
+    `/cache/kernel6/pkg` on flash (refused when RAM or the flash lacks room; only a newer release
+    on the source: `update_required`). A USB Wi-Fi adapter is taken at the next restart; the USB stick
+    drivers work at once.
+  - `remove`: refused for `usb-storage` while the data are on a stick, for `usb-wifi` while the
+    adapter switch is on, and for a package whose driver is loaded.
+- **Response `202 Accepted`**: `{"ok": true, "status": "running", "action": "install", "name": "usb-wifi"}`;
+  follow `busy` in `GET /api/kernel-packages`. **`400`**: unknown action, or a name that is not a
+  package of this system. **`409`**: an install or remove is running.
 
 ### 1.6 Background Services
 #### `GET /api/services`

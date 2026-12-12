@@ -69,5 +69,11 @@ cp -f build/ota_staging/hub_ota.tar.gz "$DEV_OUT/"
 cp -f build/output/platform "$DEV_OUT/platform"
 cp -f build/ota_staging/bin/arm/remote_ui.ota.gz "$DEV_OUT/bin/arm/"
 cp -f build/ota_staging/kernel6/harmony-hub-flash.uImage build/ota_staging/kernel6/harmony-hub-rootfs.sqfs "$DEV_OUT/kernel6/"
+# the kernel module packages (docs/KERNEL_PACKAGES.md): the names scripts/publish_dev_ota.py allows
+if [ -d build/ota_staging/kernel6/pkg ]; then
+    mkdir -p "$DEV_OUT/kernel6/pkg"
+    cp -f build/ota_staging/kernel6/pkg/*.tar.gz "$DEV_OUT/kernel6/pkg/"
+fi
+cp -f build/ota_staging/kernel6/kbuild-id "$DEV_OUT/kernel6/"
 ls -lR "$DEV_OUT"
 echo "[+] Development build v$DEV_VERSION ready in $DEV_OUT (unsigned)"

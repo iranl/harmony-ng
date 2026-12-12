@@ -14,10 +14,14 @@
 # as on the stock kernel, and Harmony-NG installs and updates there as before. This image holds the
 # system: shared uClibc-ng, BusyBox, dropbear, wpa_supplicant, the BlueZ tools, the kernel modules
 # and the boot scripts. Not in it: the CSR8811 PSKEY files (stock firmware; /lib/firmware points
-# to /kernel6/firmware in the data partition, put there by tools/install_kernel6.py).
+# to /kernel6/firmware in the data partition, put there by tools/install_kernel6.py), and the
+# drivers of build/kernel6/packages.list, which the Hub downloads on demand (kernel module
+# packages, docs/KERNEL_PACKAGES.md): USB storage (with mke2fs) and USB Wi-Fi (with firmware).
 #
 # Output: $OUT/harmony-hub-rootfs.sqfs (fails over 4 MB). Installed by tools/install_kernel6.py
 # --rootfs (the fallback boot writes it: build/kernel6/rc.sh).
+#         $OUT/kpkg/<name>.tar.gz, the kernel module packages of this kernel build (published with
+#         the images: scripts/publish_ota.py kernel6/pkg/<name>.tar.gz).
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -46,7 +50,7 @@ STAGE="${STAGE:-$HOME/kbuild6/rootfs}"
 # build/compile_all.sh HUB_BUILD_DATE_UTC).
 if [ -z "${SOURCE_DATE_EPOCH:-}" ]; then
     SOURCE_DATE_EPOCH="$(git -C "$REPO_ROOT" log -1 --format=%ct -- build/kernel6 build/build_kernel6.sh \
-        build/build_rootfs6.sh 2>/dev/null || true)"
+        build/build_rootfs6.sh payload/scripts/update.sh 2>/dev/null || true)"
     if [ -z "$SOURCE_DATE_EPOCH" ]; then
         SOURCE_DATE_EPOCH="$(date +%s)"
         echo "[!] git gave no commit time: the image time stamps are the build time" >&2
@@ -66,7 +70,12 @@ command -v mksquashfs >/dev/null || { echo "Error: mksquashfs not found (squashf
 for f in "$DYN/busybox" "$DYN/dropbearmulti" "$DYN/wpa_supplicant" "$DYN/wpa_cli" "$DYN/bccmd"          "$DYN/hciattach" "$DYN/hciconfig" "$DYN/mke2fs" "$HNG/hub_util"; do
     [ -f "$f" ] || { echo "Error: $f not built (see the header)" >&2; exit 1; }
 done
-[ -f "$OUT/kernel6-modules.tgz" ] || { echo "Error: $OUT/kernel6-modules.tgz missing (build_kernel6.sh)" >&2; exit 1; }
+for f in kernel6-modules.tgz kbuild-id kpkg/index; do
+    [ -f "$OUT/$f" ] || { echo "Error: $OUT/$f missing (build_kernel6.sh)" >&2; exit 1; }
+done
+KBUILD=$(cat "$OUT/kbuild-id")
+case "$KBUILD" in *[!0-9a-f]*|"") echo "Error: $OUT/kbuild-id is not a build id" >&2; exit 1 ;; esac
+[ ${#KBUILD} = 16 ] || { echo "Error: $OUT/kbuild-id is not a build id" >&2; exit 1; }
 [ -f "$BB_BUILD/.config" ] || { echo "Error: $BB_BUILD missing (build_busybox.sh mips)" >&2; exit 1; }
 
 echo "=== Staging in $STAGE ==="
@@ -102,8 +111,18 @@ for a in dropbear dropbearkey scp; do ln -s dropbearmulti usr/sbin/$a; done
 # tools of the system, under the stock names where the stock scripts call them. An applet link
 # of the same name goes first: writing through it would overwrite bin/busybox.
 rm -f usr/sbin/wpa_supplicant usr/sbin/wpa_cli sbin/wlanconfig sbin/modprobe
-for t in wpa_supplicant wpa_cli bccmd hciattach hciconfig mke2fs; do cp "$DYN/$t" usr/lib/kernel6/bin/; done
-ln -s ../lib/kernel6/bin/mke2fs usr/sbin/mkfs.ext4   # ext4 with a journal (BusyBox: ext2)
+# where a file of a package goes: into the package when build/kernel6/packages.list makes one of
+# that name, else into the image
+KPKG="$STAGE.kpkg"
+rm -rf "$KPKG"
+pkgdir() {  # $1 package, $2 the folder in it, $3 the folder in the image: prints the one to use
+    if grep -q "^$1 " "$OUT/kpkg/index"; then echo "$KPKG/$1/$2"; else echo "$3"; fi
+}
+for t in wpa_supplicant wpa_cli bccmd hciattach hciconfig; do cp "$DYN/$t" usr/lib/kernel6/bin/; done
+# mke2fs (only setting up a USB stick formats one): in the usb-storage package
+d=$(pkgdir usb-storage bin usr/lib/kernel6/bin)
+mkdir -p "$d" && cp "$DYN/mke2fs" "$d/mke2fs"
+[ -f usr/lib/kernel6/bin/mke2fs ] && ln -s ../lib/kernel6/bin/mke2fs usr/sbin/mkfs.ext4   # ext4 with a journal (BusyBox: ext2)
 cp "$HNG/hub_util" usr/lib/kernel6/bin/
 printf '#!/bin/sh\nexec /usr/lib/kernel6/bin/wpa_supplicant -D nl80211 "$@"\n' > usr/sbin/wpa_supplicant
 printf '#!/bin/sh\nexit 0\n' > sbin/wlanconfig
@@ -122,6 +141,10 @@ for f in rc.sh modprobe.sh udhcpc.sh usb_gadget.sh usb_storage.sh; do
     tr -d '\r' < "$SRC/$f" > "usr/lib/kernel6/$f"
     chmod 755 "usr/lib/kernel6/$f"
 done
+# update.sh for the rescue boot (rc.sh: fetches a missing usb-storage package): the one on flash is
+# from the day the data moved to the stick
+tr -d '\r' < "$REPO_ROOT/payload/scripts/update.sh" > usr/lib/kernel6/update.sh
+chmod 755 usr/lib/kernel6/update.sh
 ln -s ../../usr/lib/kernel6/rc.sh etc/init.d/rcS
 cp usr/lib/kernel6/modprobe.sh sbin/modprobe
 ln -sf ../../lib/kernel6/udhcpc.sh usr/share/udhcpc/default.script
@@ -129,6 +152,10 @@ ln -sf ../../lib/kernel6/udhcpc.sh usr/share/udhcpc/default.script
 # kernel modules; PSKEY files from the data partition
 tar -xzf "$OUT/kernel6-modules.tgz" -C lib/modules
 ln -s /kernel6/firmware lib/firmware
+# the kernel build the packages must come from, and which package holds which module (modprobe.sh,
+# rc.sh, usb_storage.sh, update.sh kpkg-install, hub_daemon /api/kernel-packages)
+echo "$KBUILD" > usr/lib/kernel6/kpkg.build
+cp "$OUT/kpkg/index" usr/lib/kernel6/kpkg.index
 
 # the wireless regulatory database (cfg80211; rc.sh adds this directory to the firmware path).
 # Without it cfg80211 stays on the restrictive world domain ("failed to load regulatory.db").
@@ -145,16 +172,18 @@ tar -xJf "$REGDB_TAR" -O "$REGDB/regulatory.db.p7s" > usr/lib/kernel6/firmware/r
 # USB Wi-Fi 5 adapters' firmware (rc.sh), at the names the drivers ask for: MT7610U (mt76x0u)
 # mediatek/mt7610u.bin, MT7612U (mt76x2u) mt7662.bin and mt7662_rom_patch.bin, the Realtek ones
 # (rtw88) rtw88/rtw8821c_fw.bin, rtw8821a_fw.bin, rtw8812a_fw.bin, rtw8822b_fw.bin. From a
-# linux-firmware release tag, each file checked (about 540 KB, 250 KB compressed).
+# linux-firmware release tag, each file checked (about 540 KB, 250 KB compressed). In the usb-wifi
+# package (firmware/; rc.sh links them into the firmware path), else in the image.
 LINUX_FW_TAG=20250311
 FW_DIR="$HOME/kbuild6/linux-firmware-$LINUX_FW_TAG"
-mkdir -p "$FW_DIR" usr/lib/kernel6/firmware/mediatek usr/lib/kernel6/firmware/rtw88
+FW_DST=$(pkgdir usb-wifi firmware usr/lib/kernel6/firmware)
+mkdir -p "$FW_DIR" "$FW_DST/mediatek" "$FW_DST/rtw88"
 while read -r sum src dst; do
     f="$FW_DIR/$(basename "$src")"
     [ -f "$f" ] || curl -fsSL -o "$f" \
         "https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/plain/$src?h=$LINUX_FW_TAG"
     echo "$sum  $f" | sha256sum -c --quiet - || { echo "Error: $f is not the expected file" >&2; exit 1; }
-    cp "$f" "usr/lib/kernel6/firmware/$dst"
+    cp "$f" "$FW_DST/$dst"
 done <<'EOF'
 5a4268e9021bb587426ba624b425f1e660bfc82cd63b36ad3ce6fb9ce6751760 mediatek/mt7610u.bin mediatek/mt7610u.bin
 f7e52492f58088cae50e51a54cca68e4abc5b74f7d0b6b731dbb4c04465a94b6 mediatek/mt7662.bin mt7662.bin
@@ -186,8 +215,26 @@ echo /bin/sh > etc/shells
 printf 'export PATH=/data/harmony/bin:/cache/bin:/usr/sbin:/usr/bin:/sbin:/bin\nexport PS1="\\h:\\w\\$ "\n' > etc/profile
 printf 'ctrl_interface=/var/run/wpa_supplicant\nupdate_config=1\n' > etc/wpa_supplicant.conf
 
+echo "=== Kernel module packages (build $KBUILD) ==="
+# each: PACKAGE (what it is and the kernel build it fits), modules/ (build_kernel6.sh), and its
+# other files. The Hub unpacks it to /cache/kernel6/pkg/<build>/<name>/ (update.sh kpkg-install).
+KREL=$(ls lib/modules | sed -n 1p)
+rm -rf "$OUT/kpkg"/*.tar.gz
+for name in $(cut -d' ' -f1 "$OUT/kpkg/index" | sort -u); do
+    mkdir -p "$KPKG/$name"
+    tar -xzf "$OUT/kpkg/$name-modules.tgz" -C "$KPKG/$name"
+    printf 'name=%s\nbuild=%s\nkernel=%s\nplatform=%s\n' "$name" "$KBUILD" "$KREL" "$(cat etc/harmony/platform)" \
+        > "$KPKG/$name/PACKAGE"
+    # reproducible: sorted names, the source time, no owner, no gzip name or time
+    (cd "$KPKG/$name" && find . -mindepth 1 | LC_ALL=C sort | sed 's|^\./||' |
+        tar --no-recursion --mtime="@$SOURCE_DATE_EPOCH" --owner=0 --group=0 --numeric-owner -cf - -T - |
+        gzip -9n > "$OUT/kpkg/$name.tar.gz")
+    echo "kpkg/$name.tar.gz: $(stat -c %s "$OUT/kpkg/$name.tar.gz") bytes ($(du -sk "$KPKG/$name" | cut -f1) KB unpacked)"
+done
+
 echo "=== Checking the binaries' libraries ==="
-for f in bin/busybox usr/sbin/dropbearmulti usr/lib/kernel6/bin/*; do
+for f in bin/busybox usr/sbin/dropbearmulti usr/lib/kernel6/bin/* "$KPKG"/*/bin/*; do
+    [ -e "$f" ] || continue
     [ "$(head -c 4 "$f" | od -An -c | tr -d ' ')" = '177ELF' ] || { echo "Error: $f is not an ELF binary" >&2; exit 1; }
     for lib in $("${CROSS}readelf" -d "$f" | sed -n 's/.*NEEDED.*\[\(.*\)\]/\1/p'); do
         [ -e "lib/$lib" ] || { echo "Error: $f needs $lib, not in the image" >&2; exit 1; }

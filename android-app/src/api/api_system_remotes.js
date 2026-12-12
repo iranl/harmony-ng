@@ -321,6 +321,15 @@ export class HarmonyClientSystemRemotes extends HarmonyClientActivitiesDevices {
     return this.postJson('/api/usb-storage', { action, ...extra });
   }
 
+  /* Kernel module packages (docs/KERNEL_PACKAGES.md): drivers the Hub downloads on demand */
+  async getKernelPackages() {
+    return this.request('/api/kernel-packages');
+  }
+
+  async kernelPackageAction(action, name) {
+    return this.postJson('/api/kernel-packages', { action, name });
+  }
+
   async scanWifi() {
     return this.request('/api/wifi-scan');
   }

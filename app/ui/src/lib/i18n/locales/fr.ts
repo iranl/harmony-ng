@@ -51,6 +51,23 @@ const fr: Catalog = {
       other: '{count} activités',
     },
   },
+  kpkg: {
+    title: 'Pilotes',
+    usb_storage: 'Stockage USB',
+    usb_wifi: 'Adaptateur Wi-Fi USB',
+    installing: 'Installation depuis la source de mise à jour…',
+    installed: 'Installé',
+    restart: "Installé : redémarrez le Hub pour utiliser l'adaptateur",
+    needed_adapter: "Adaptateur {driver} trouvé : installez ses pilotes pour l'utiliser",
+    needed_usb_data: 'Les données sont sur une clé USB : installez ses pilotes',
+    missing: 'Non installé : le Hub le télécharge au besoin',
+    failed: 'Dernier essai échoué : {message}',
+    update_required:
+      'Vient avec le système plus récent de la source de mise à jour : mettez le Hub à jour',
+    install: 'Installer',
+    remove: 'Supprimer',
+    update: 'Mettre le Hub à jour',
+  },
   errors: {
     generic: 'Une erreur est survenue : {error}',
     hub_unreachable: 'Hub injoignable',

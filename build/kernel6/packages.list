@@ -1,0 +1,18 @@
+# Kernel module packages: drivers the Hub downloads on demand (update.sh kpkg-install, the web
+# UI) instead of carrying them in its root file system (docs/KERNEL_PACKAGES.md).
+#   <package> <module>
+# build_kernel6.sh adds to each package what its modules need that the root file system's modules
+# (modules.list) do not have; a module two packages need stays in the root file system.
+# build_rootfs6.sh adds the package's other files (usb-storage: mke2fs; usb-wifi: firmware).
+#
+# USB storage: data and cache on an ext4 stick (usb_storage.sh; init.c loads it at boot)
+usb-storage kernel/drivers/usb/storage/usb-storage.ko
+usb-storage kernel/drivers/scsi/sd_mod.ko
+usb-storage kernel/fs/ext4/ext4.ko
+# USB Wi-Fi 5 adapters (host mode, rc.sh)
+usb-wifi kernel/drivers/net/wireless/mediatek/mt76/mt76x0/mt76x0u.ko
+usb-wifi kernel/drivers/net/wireless/mediatek/mt76/mt76x2/mt76x2u.ko
+usb-wifi kernel/drivers/net/wireless/realtek/rtw88/rtw88_8821cu.ko
+usb-wifi kernel/drivers/net/wireless/realtek/rtw88/rtw88_8821au.ko
+usb-wifi kernel/drivers/net/wireless/realtek/rtw88/rtw88_8812au.ko
+usb-wifi kernel/drivers/net/wireless/realtek/rtw88/rtw88_8822bu.ko

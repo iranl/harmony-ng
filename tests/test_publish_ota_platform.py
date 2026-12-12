@@ -2,6 +2,9 @@
 build's platform files, and every doubt stops the publish (a v4-time64 build named v4 would
 reach every 32-bit Hub)."""
 
+import contextlib
+import hashlib
+import io
 import json
 import os
 import pathlib
@@ -50,6 +53,69 @@ class BuildPlatform(unittest.TestCase):
             with self.assertRaises(SystemExit) as cm:
                 publish_ota.build_platform()
             self.assertIn(why, str(cm.exception.code))
+
+
+class KernelPackages(unittest.TestCase):
+    """package_ota(): a release with the Linux 6.18 system has its kernel build id and every package
+    of kpkg/index (docs/KERNEL_PACKAGES.md), or is not made: a Hub takes a release without a
+    package as one whose root file system has those drivers."""
+    BUILD = "5d939b7ffad8d448"
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.repo = pathlib.Path(self.tmp.name)
+        self.k6 = self.repo / "build/output/kernel6"
+        (self.k6 / "kpkg").mkdir(parents=True)
+        (self.k6 / "harmony-hub-flash.uImage").write_bytes(b"K")
+        (self.k6 / "harmony-hub-rootfs.sqfs").write_bytes(b"R")
+        (self.k6 / "kbuild-id").write_text(self.BUILD + "\n")
+        (self.k6 / "kpkg/index").write_text("usb-storage kernel/a.ko\nusb-storage kernel/b.ko\nusb-wifi kernel/c.ko\n")
+        for name in ("usb-storage", "usb-wifi"):
+            self.package(name, self.BUILD)
+
+    def package(self, name: str, build: str):
+        with tarfile.open(self.k6 / "kpkg" / f"{name}.tar.gz", "w:gz") as tar:
+            data = f"name={name}\nbuild={build}\n".encode()
+            info = tarfile.TarInfo("PACKAGE")
+            info.size = len(data)
+            tar.addfile(info, io.BytesIO(data))
+
+    def publish(self) -> dict:
+        out = self.repo / "out"
+        with mock.patch.object(publish_ota, "REPO_ROOT", self.repo), contextlib.redirect_stdout(io.StringIO()), \
+             mock.patch.object(publish_ota, "build_platform", return_value="v4-time64"):
+            publish_ota.package_ota(out, "4.1.0")
+        files = json.loads((out / "manifest.json").read_text())["files"]
+        for name, f in files.items():
+            if name.startswith("kernel6/"):
+                self.assertEqual(hashlib.sha256((out / name).read_bytes()).hexdigest(), f["sha256"], name)
+        return files
+
+    def test_packages_and_build_id_are_published(self):
+        files = self.publish()
+        self.assertEqual(sorted(n for n in files if n.startswith("kernel6/")),
+                         ["kernel6/harmony-hub-flash.uImage", "kernel6/harmony-hub-rootfs.sqfs", "kernel6/kbuild-id",
+                          "kernel6/pkg/usb-storage.tar.gz", "kernel6/pkg/usb-wifi.tar.gz"])
+        # what update.sh kpkg_release_has_build writes and compares
+        self.assertEqual(files["kernel6/kbuild-id"]["sha256"], hashlib.sha256((self.BUILD + "\n").encode()).hexdigest())
+
+    def test_a_missing_or_foreign_package_stops_the_publish(self):
+        self.package("usb-wifi", "0123456789abcdef")
+        with self.assertRaises(SystemExit):
+            self.publish()
+        (self.k6 / "kpkg/usb-wifi.tar.gz").unlink()
+        with self.assertRaises(SystemExit) as cm:
+            self.publish()
+        self.assertIn("usb-wifi.tar.gz is missing", str(cm.exception.code))
+        self.package("usb-wifi", self.BUILD)
+        for f in ("kbuild-id", "kpkg/index"):
+            text = (self.k6 / f).read_text()
+            (self.k6 / f).unlink()
+            with self.assertRaises(SystemExit):
+                self.publish()
+            (self.k6 / f).write_text(text)
+        self.publish()
 
 
 class Time64Branches(unittest.TestCase):

@@ -164,6 +164,40 @@ else
     [ -e /lib/modules ] || ln -s $K/modules /lib/modules
     [ -e /lib/firmware ] || ln -s $D/kernel6/firmware /lib/firmware
 fi
+# Kernel module packages (docs/KERNEL_PACKAGES.md): the drivers this root file system leaves out
+# (USB storage, USB Wi-Fi), downloaded on demand into /cache/kernel6/pkg/<kernel build>/<name>.
+# Only those of this root file system's kernel build load (modprobe.sh); the ones of another
+# build (an update put them there for the root file system it staged) go once that one is not
+# pending any more: written, it is this root file system and its packages are $KP.
+KB=""
+KP=""
+if [ $ROOTFS = 1 ]; then
+    KB=$(cat $K/kpkg.build 2>/dev/null)
+    [ -n "$KB" ] && KP=/cache/kernel6/pkg/$KB
+    if [ ! -e /cache/kernel6/rootfs.sqfs ]; then
+        for d in /cache/kernel6/pkg/*; do
+            [ -d "$d" ] && [ "$d" != "$KP" ] && rm -rf "$d" && echo "rc.sh: kernel module packages of build ${d##*/} removed"
+        done
+    fi
+fi
+# 0 when package $1 can load: installed, or its modules are in this root file system
+kpkg_ok() { ! grep -q "^$1 " $K/kpkg.index 2>/dev/null || { [ -n "$KP" ] && [ -f "$KP/$1/PACKAGE" ]; }; }
+# kpkg_bg_install NAME: one background run of update.sh kpkg-install once a default route is up
+# (at most 3 minutes), as the web API's job kernel_pkg (/tmp/kernel_pkg_running, .log, .rc: its
+# state in GET /api/kernel-packages). It ends with the install: nothing stays resident.
+kpkg_bg_install() {
+    U=/data/harmony/update.sh
+    [ -f $U ] && grep -q 'kpkg-install' $U || return 1
+    cut -d. -f1 /proc/uptime > /tmp/kernel_pkg_running
+    rm -f /tmp/kernel_pkg.rc
+    (n=0
+     while [ $n -lt 90 ] && ! ip route 2>/dev/null | grep -q '^default'; do sleep 2; n=$((n + 1)); done
+     sh $U kpkg-install "$1" > /tmp/kernel_pkg.log 2>&1
+     echo $? > /tmp/kernel_pkg.rc
+     rm -f /tmp/kernel_pkg_running) < /dev/null > /dev/null 2>&1 &
+    return 0
+}
+
 ln -sf ttyATH0 /dev/ttyS0      # the stock name of the UART (Bluetooth)
 mount -t devpts devpts /dev/pts 2>/dev/null || { mkdir -p /dev/pts && mount -t devpts devpts /dev/pts; }
 hostname -F /etc/hostname 2>/dev/null || hostname HarmonyHub
@@ -207,10 +241,18 @@ R=/sys/bus/platform/devices/1b000000.usb/ci_hdrc.0/role
 waitfor $R 50
 [ $USBDATA = 1 ] && echo host > /tmp/harmony_usb_port_mode   # init.sh: no USB device side
 # The root file system's firmware first (regulatory.db for cfg80211, which loads it with the
-# Wi-Fi driver; the USB Wi-Fi adapters' firmware); /lib/firmware (the data partition: PSKEY
-# files) stays the fallback
+# Wi-Fi driver) and the installed packages' (the USB Wi-Fi adapters' firmware: one path only, so
+# links to both in RAM); /lib/firmware (the data partition: PSKEY files) stays the fallback
+FW=/usr/lib/kernel6/firmware
+if [ -n "$KP" ] && ls -d $KP/*/firmware > /dev/null 2>&1; then
+    FW=/var/volatile/firmware
+    mkdir -p $FW
+    for e in /usr/lib/kernel6/firmware/* $KP/*/firmware/*; do
+        [ -e "$e" ] && [ ! -e "$FW/${e##*/}" ] && ln -s "$e" "$FW/${e##*/}"
+    done
+fi
 [ -f /usr/lib/kernel6/firmware/regulatory.db ] &&
-    echo /usr/lib/kernel6/firmware > /sys/module/firmware_class/parameters/path
+    echo $FW > /sys/module/firmware_class/parameters/path
 
 # USB Wi-Fi adapter (MediaTek MT7610U, MT7612U: mt76x0u, mt76x2u; Realtek RTL8821CU/8811CU,
 # RTL8821AU/8811AU, RTL8812AU, RTL8812BU/8822BU: rtw88_8821cu, rtw88_8821au, rtw88_8812au,
@@ -219,8 +261,10 @@ waitfor $R 50
 # in at boot is the Hub's Wi-Fi in place of the built-in radio (ath9k not loaded), under the same
 # name ath0. The port stays in host mode for the boot then: no USB device side (Wi-Fi setup and
 # network over USB), USB Ethernet and sticks through a USB hub. /tmp/harmony_wifi_adapter names
-# its driver (network_manager.sh keeps host mode for it). Root file system boot only: the firmware is in the squashfs, and the rescue keeps
-# the built-in radio and the USB device side.
+# its driver (network_manager.sh keeps host mode for it). Root file system boot only, and only
+# with the usb-wifi package installed (drivers and firmware; without it the adapter's driver goes
+# to /tmp/harmony_usb_wifi_pkg_missing for the web UI, and the built-in radio stays); the rescue
+# keeps the built-in radio and the USB device side.
 # The driver for a plugged-in adapter: the interfaces' modaliases against these drivers' aliases.
 # Only the aliases of the same vendor and product id go through the glob match (theirs all name
 # both): all of them took 0.8 s per pass on the Hub, these 0.3 s.
@@ -263,6 +307,13 @@ if [ $ROOTFS = 1 ] && [ $RESCUE = 0 ] &&
             sleep 0.2
         done
         up "USB Wi-Fi adapter search: ${WIFI_DRV:-none} ($(( $(uptime_ds) - t0 ))00 ms, $(usb_interfaces) USB interfaces)"
+    fi
+    rm -f /tmp/harmony_usb_wifi_pkg_missing
+    if [ -n "$WIFI_DRV" ] && ! kpkg_ok usb-wifi; then
+        echo "$WIFI_DRV" > /tmp/harmony_usb_wifi_pkg_missing
+        up "USB Wi-Fi adapter ($WIFI_DRV): the usb-wifi package is not installed: built-in Wi-Fi, installing it (the adapter at the next restart)"
+        kpkg_bg_install usb-wifi
+        WIFI_DRV=""
     fi
     if [ -n "$WIFI_DRV" ] && modprobe "$WIFI_DRV"; then
         waitfor /sys/class/net/wlan0 50   # after its firmware loaded
@@ -437,6 +488,32 @@ else
 fi
 
 [ $RESCUE = 1 ] && echo "rc.sh: the USB stick with the Hub's data is missing: rescue (no Harmony-NG)"
+# The stick could not mount because the usb-storage package of this root file system's kernel
+# build is not on flash (usb_storage.sh boot: usb-pkg-missing; after an update by an update.sh
+# that did not know packages). It is fetched once the Wi-Fi is up, and the Hub restarts onto the
+# stick; when that fails the Hub stays in the rescue. With the root image's own update.sh and
+# hub_util: the flash's Harmony-NG is the copy from the day the data moved to the stick, which may
+# be older than the packages.
+if [ $RESCUE = 1 ] && [ $ROOTFS = 1 ] && [ -n "$KB" ] && [ "$(cat $F/usb-pkg-missing 2>/dev/null)" = "$KB" ]; then
+    echo "rc.sh: the usb-storage package of this system (build $KB) is missing: fetching it"
+    (n=0
+     while [ $n -lt 90 ] && ! ip route 2>/dev/null | grep -q '^default'; do sleep 2; n=$((n + 1)); done
+     HARMONY_HUB_UTIL=$T/hub_util sh $K/update.sh kpkg-install usb-storage > /tmp/kpkg_rescue.log 2>&1
+     rc=$?
+     if [ $rc = 0 ] && [ -f "$KP/usb-storage/PACKAGE" ]; then
+         echo "rc.sh: usb-storage package installed: restarting onto the stick" > /dev/kmsg
+         sync
+         sleep 2
+         echo b > /proc/sysrq-trigger
+     elif [ $rc = 4 ]; then
+         # the update source holds a newer system: the update brings its usb-storage package
+         # (required with the data on a stick) and restarts onto it
+         echo "rc.sh: the usb-storage package comes with a newer system: updating" > /dev/kmsg
+         HARMONY_HUB_UTIL=$T/hub_util sh $K/update.sh apply >> /tmp/kpkg_rescue.log 2>&1
+     else
+         echo "rc.sh: the usb-storage package could not be installed (/tmp/kpkg_rescue.log): tools/install_kernel6.py does it from a PC" > /dev/kmsg
+     fi) &
+fi
 up "USB device side"
 _dropbear_auth_flags() {
     _has_key=0

@@ -11,8 +11,15 @@
 #   harmony-hub-recovery.uImage   same kernel with Dropbear SSH + USB NCM gadget in RAM, for
 #                                 serial recovery (requires BUSYBOX; uses RECOVERY_DROPBEAR).
 #   modules.tar.gz, config, System.map
-#   kernel6-modules.tgz           the modules the Hub gets (build/kernel6/modules.list + needs),
-#                                 for the root file system (build/build_rootfs6.sh)
+#   kernel6-modules.tgz           the modules of the Hub's root file system (build/kernel6/modules.list
+#                                 + needs), with one modules.dep for them and the packages' modules
+#                                 (build/build_rootfs6.sh)
+#   kpkg/<name>-modules.tgz       the modules of each kernel module package (build/kernel6/packages.list
+#                                 + needs the root file system lacks), modules/<path> (build_rootfs6.sh
+#                                 makes the packages; docs/KERNEL_PACKAGES.md)
+#   kpkg/index                    "<package> <module path>" for every packaged module
+#   kbuild-id                     this kernel build (16 hex digits of the SHA-256 of its vmlinux.bin): a
+#                                 package fits only the kernel build it came from
 #
 #   KERNEL_TARBALL  kernel.org linux-$KVER.tar.xz (default ~/kbuild6/linux-$KVER.tar.xz)
 #   INITRAMFS_MODULES=1  put every module in the initramfs image too (about 1 MB more: each
@@ -148,20 +155,72 @@ for f in "$SRC"/drivers/*.c "$SRC"/drivers/Makefile; do tr -d '\r' < "$f" > "har
 /sbin/depmod -b "$WORK/modroot" "$(cat include/config/kernel.release)"
 tar -czf "$OUT_DIR/modules.tar.gz" -C modroot lib
 
-# the Hub's subset (build/kernel6/modules.list and what those need), own modules.dep
+# The Hub's modules: build/kernel6/modules.list (root file system) and build/kernel6/packages.list
+# (kernel module packages), each with what it needs. One modules.dep and modules.alias for all of
+# them in the root file system: modprobe.sh finds a packaged module in its installed package
+# (docs/KERNEL_PACKAGES.md), rc.sh the USB Wi-Fi driver of an adapter by its alias. A module the
+# root file system's modules need stays there; so does one that two packages need.
 KREL_SET="$(cat include/config/kernel.release)"
-rm -rf modset && mkdir -p "modset/$KREL_SET"
-(cd "modroot/lib/modules/$KREL_SET" && \
-    tr -d '\r' < "$SRC/modules.list" | grep -v '^#' | grep . | while read -r m; do
-        [ -f "$m" ] || { echo "Error: $m not built" >&2; exit 1; }
-        echo "$m"
-        grep "^$m:" modules.dep | cut -d: -f2 | tr ' ' '\n' | grep . || true  # none for some
-    done | sort -u | while read -r m; do
-        mkdir -p "$WORK/modset/$KREL_SET/$(dirname "$m")" && cp "$m" "$WORK/modset/$KREL_SET/$m"
-    done)
+# the kernel build a package fits: no MODVERSIONS, and the exported symbols depend on the modules
+# built with it (TRIM_UNUSED_KSYMS): a package only loads into the kernel of its own build
+sha256sum arch/mips/boot/vmlinux.bin | cut -c1-16 > "$OUT_DIR/kbuild-id"
+rm -rf modset modset-root "$OUT_DIR/kpkg" && mkdir -p "modset/$KREL_SET" "$OUT_DIR/kpkg"
+python3 - "$SRC/modules.list" "$SRC/packages.list" "modroot/lib/modules/$KREL_SET/modules.dep" > modset.owners <<'EOF'
+import sys
+def entries(path):
+    with open(path, newline="") as f:
+        for line in f:
+            line = line.split("#", 1)[0].strip()
+            if line:
+                yield line.split()
+dep = {}
+with open(sys.argv[3]) as f:
+    for line in f:
+        mod, _, needs = line.partition(":")
+        dep[mod.strip()] = needs.split()
+def closure(mods):
+    out = set()
+    for m in mods:
+        if m not in dep:
+            sys.exit(f"Error: {m} not built")
+        out.add(m)
+        out.update(dep[m])   # modules.dep lists every need, also the needs' needs
+    return out
+base = closure(e[0] for e in entries(sys.argv[1]))
+pkgs = {}
+for e in entries(sys.argv[2]):
+    if len(e) != 2:
+        sys.exit(f"Error: packages.list: '{' '.join(e)}' is not '<package> <module>'")
+    pkgs.setdefault(e[0], []).append(e[1])
+owner = {m: "-" for m in base}
+for name in sorted(pkgs):
+    for m in sorted(closure(pkgs[name]) - base):
+        if owner.get(m, name) != name:
+            print(f"[!] {m}: needed by packages {owner[m]} and {name}, kept in the root file system", file=sys.stderr)
+            owner[m] = "-"
+        elif m not in owner:
+            owner[m] = name
+for m in sorted(owner):
+    print(owner[m], m)
+EOF
+while read -r owner m; do
+    mkdir -p "modset/$KREL_SET/$(dirname "$m")" && cp "modroot/lib/modules/$KREL_SET/$m" "modset/$KREL_SET/$m"
+done < modset.owners
 cp "modroot/lib/modules/$KREL_SET"/modules.builtin* "modset/$KREL_SET/"
-mkdir -p modset-root/lib/modules && rm -rf modset-root/lib/modules/* && cp -a "modset/$KREL_SET" modset-root/lib/modules/
+mkdir -p modset-root/lib/modules && cp -a "modset/$KREL_SET" modset-root/lib/modules/
 /sbin/depmod -b "$WORK/modset-root" "$KREL_SET"
+# the packaged modules out of the root file system's tree, into their packages
+awk '$1 != "-"' modset.owners > "$OUT_DIR/kpkg/index"
+for name in $(cut -d' ' -f1 "$OUT_DIR/kpkg/index" | sort -u); do
+    rm -rf "kpkg-$name" && mkdir -p "kpkg-$name/modules"
+    awk -v n="$name" '$1 == n { print $2 }' "$OUT_DIR/kpkg/index" | while read -r m; do
+        mkdir -p "kpkg-$name/modules/$(dirname "$m")"
+        mv "modset-root/lib/modules/$KREL_SET/$m" "kpkg-$name/modules/$m"
+    done
+    tar -czf "$OUT_DIR/kpkg/$name-modules.tgz" -C "kpkg-$name" modules
+    echo "kpkg/$name-modules.tgz: $(find "kpkg-$name" -name '*.ko' | wc -l) modules, $(du -sk "kpkg-$name" | cut -f1) KB"
+done
+find modset-root -type d -empty -delete
 tar -czf "$OUT_DIR/kernel6-modules.tgz" -C modset-root/lib/modules "$KREL_SET"
 echo "kernel6-modules.tgz: $(find modset-root -name '*.ko' | wc -l) modules, $(du -sk modset-root | cut -f1) KB"
 

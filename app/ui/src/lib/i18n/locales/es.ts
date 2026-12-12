@@ -51,6 +51,23 @@ const es: Catalog = {
       other: '{count} actividades',
     },
   },
+  kpkg: {
+    title: 'Controladores',
+    usb_storage: 'Almacenamiento USB',
+    usb_wifi: 'Adaptador Wi-Fi USB',
+    installing: 'Instalando desde la fuente de actualización…',
+    installed: 'Instalado',
+    restart: 'Instalado: reinicie el Hub para usar el adaptador',
+    needed_adapter: 'Adaptador {driver} encontrado: instale sus controladores para usarlo',
+    needed_usb_data: 'Los datos están en una memoria USB: instale sus controladores',
+    missing: 'No instalado: el Hub lo descarga cuando hace falta',
+    failed: 'El último intento falló: {message}',
+    update_required:
+      'Viene con el sistema más reciente de la fuente de actualización: actualice el Hub',
+    install: 'Instalar',
+    remove: 'Quitar',
+    update: 'Actualizar el Hub',
+  },
   errors: {
     generic: 'Algo ha ido mal: {error}',
     hub_unreachable: 'Hub inalcanzable',
