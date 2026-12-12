@@ -8,4 +8,7 @@ build_test -Wall -Wextra -O2 -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_h
     "$REPO_ROOT"/payload/source/{ha_bridge,ha_catalog,cJSON}.c -lpthread -lm && "$BUILD_DIR/test_ha_bridge"
 build_test -Wall -Wextra -O2 -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_ha_bridge_wiring" "$SCRIPT_DIR/test_ha_bridge_wiring.c" \
     "$REPO_ROOT"/payload/source/{config_store,ha_bridge_daemon,ha_catalog,cJSON}.c -lpthread -lm && "$BUILD_DIR/test_ha_bridge_wiring"
+# Home Assistant commands (12.4): the frame, the results, the 2 s, the table, held keys, the waiters
+build_test -Wall -Wextra -O2 -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_ha_command" "$SCRIPT_DIR/test_ha_command.c" \
+    "$REPO_ROOT"/payload/source/{ha_command,cJSON}.c -lpthread -lm && "$BUILD_DIR/test_ha_command"
 python3 "$SCRIPT_DIR/test_ha_bridge_api.py"

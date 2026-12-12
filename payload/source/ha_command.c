@@ -1,0 +1,541 @@
+/* Commands of Home Assistant devices (docs/API.md 12.4), see ha_command.h */
+#define _GNU_SOURCE
+#include "ha_command.h"
+#include "hw_action.h"
+
+#include <pthread.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <strings.h>
+#include <time.h>
+#include <unistd.h>
+
+#define TEXT_NO_BRIDGE "Home Assistant not connected"
+#define TEXT_NO_ANSWER "Home Assistant did not answer"
+
+static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
+static ha_command_hooks_t g_h;
+static uint32_t g_timeout_ms = HA_CMD_TIMEOUT_MS;
+
+typedef struct {
+    int used;
+    uint32_t seq;            /* this entry's send (held keys name it) */
+    char id[HA_CMD_ID_LEN + 1];
+    int fd;
+    unsigned int gen;
+    uint64_t sent_ms;
+    uint64_t deadline_ms;
+    int origin;
+    int waiter;              /* REST waiter, -1 */
+    ha_done_fn done;         /* HA_WAIT_CALLBACK, NULL */
+    void *done_arg;
+    int held;                /* held key that sent it, -1 */
+    ha_cmd_t cmd;
+} entry_t;
+static entry_t g_tab[HA_CMD_TABLE_MAX];
+static uint32_t g_seq;
+
+typedef struct {
+    int used;
+    int done;
+    int code;
+    uint64_t deadline_ms;
+    char err[160];
+} waiter_t;
+static waiter_t g_wait[HA_CMD_REST_WAITERS];
+
+typedef struct {
+    int used;
+    char device[32];
+    char key[72];
+    uint64_t last_ms;        /* when its last ha_command went out */
+    uint32_t pending;        /* seq of that ha_command while it waits for its result, 0 */
+} held_t;
+static held_t g_held[HA_CMD_HELD_MAX];
+
+/* Finished commands, for the main loop: the callback of a WebSocket or MQTT reply, the result hook */
+typedef struct done_rec {
+    ha_done_fn done;
+    void *arg;
+    int code;
+    int origin;
+    char err[160];
+    ha_cmd_t cmd;
+    struct done_rec *next;
+} done_rec_t;
+static done_rec_t *g_done_head, *g_done_tail;
+
+/* the requestId: a counter through a bijective mix with a random key, so every id of this run is
+ * different (unique on every connection) and none can be guessed from the last one */
+static uint64_t g_id_key;
+static int g_id_key_set;
+static uint64_t g_id_counter;
+
+/* results ignored (another connection, unknown, late): one log line a second at most */
+static uint64_t g_ignored_log_ms;
+static unsigned g_ignored_quiet;
+
+/* ------------------------------------------------------------------------------------------ */
+
+const char *ha_origin_name(int origin) {
+    switch (origin) {
+    case HA_ORIGIN_REMOTE: return "remote";
+    case HA_ORIGIN_BT_REMOTE: return "bt_remote";
+    case HA_ORIGIN_ACTIVITY: return "activity";
+    case HA_ORIGIN_REPAIR: return "repair";
+    case HA_ORIGIN_MQTT: return "mqtt";
+    case HA_ORIGIN_LEGACY: return "legacy";
+    default: return "api";
+    }
+}
+
+int ha_origin_from_name(const char *name) {
+    if (!name) return HA_ORIGIN_API;
+    if (strcmp(name, "remote") == 0) return HA_ORIGIN_REMOTE;
+    if (strcmp(name, "bt_remote") == 0) return HA_ORIGIN_BT_REMOTE;
+    return HA_ORIGIN_API;
+}
+
+/* ------------------------------------------------------------------------------------------ */
+
+void ha_command_set_hooks(const ha_command_hooks_t *hooks) {
+    pthread_mutex_lock(&g_lock);
+    if (hooks) g_h = *hooks;
+    else memset(&g_h, 0, sizeof(g_h));
+    pthread_mutex_unlock(&g_lock);
+}
+
+void ha_command_set_timeout_ms(uint32_t ms) {
+    pthread_mutex_lock(&g_lock);
+    g_timeout_ms = ms ? ms : HA_CMD_TIMEOUT_MS;
+    pthread_mutex_unlock(&g_lock);
+}
+
+void ha_command_reset(void) {
+    pthread_mutex_lock(&g_lock);
+    memset(g_tab, 0, sizeof(g_tab));
+    memset(g_wait, 0, sizeof(g_wait));
+    memset(g_held, 0, sizeof(g_held));
+    while (g_done_head) {
+        done_rec_t *d = g_done_head;
+        g_done_head = d->next;
+        free(d);
+    }
+    g_done_tail = NULL;
+    g_timeout_ms = HA_CMD_TIMEOUT_MS;
+    g_ignored_log_ms = 0;
+    g_ignored_quiet = 0;
+    pthread_mutex_unlock(&g_lock);
+}
+
+static uint64_t now_ms(void) {
+    if (g_h.now_ms) return g_h.now_ms();
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (uint64_t)ts.tv_sec * 1000ULL + (uint64_t)ts.tv_nsec / 1000000ULL;
+}
+
+static int bridge_now(int *fd, unsigned int *gen) {
+    *fd = -1;
+    *gen = 0;
+    return g_h.bridge ? g_h.bridge(fd, gen) : 0;
+}
+
+int ha_command_bridge_connected(void) {
+    int fd;
+    unsigned int gen;
+    return bridge_now(&fd, &gen);
+}
+
+static uint64_t mix64(uint64_t z) {
+    z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ULL;
+    z = (z ^ (z >> 27)) * 0x94d049bb133111ebULL;
+    return z ^ (z >> 31);
+}
+
+/* call with g_lock held */
+static void new_request_id(char *out) {
+    if (!g_id_key_set) {
+        uint8_t b[8] = {0};
+        if (g_h.random) g_h.random(b, sizeof(b));
+        uint64_t k = 0;
+        for (int i = 0; i < 8; i++) k = (k << 8) | b[i];
+        struct timespec ts;
+        clock_gettime(CLOCK_REALTIME, &ts);
+        k ^= mix64(((uint64_t)ts.tv_sec << 32) ^ (uint64_t)ts.tv_nsec ^ ((uint64_t)getpid() << 16));
+        g_id_key = k;
+        g_id_key_set = 1;
+    }
+    /* mix64 is a bijection of 64-bit values: distinct counters give distinct ids */
+    uint64_t v = mix64(++g_id_counter ^ g_id_key);
+    snprintf(out, HA_CMD_ID_LEN + 1, "%016llx", (unsigned long long)v);
+}
+
+/* call with g_lock held: the command is over with code; the waiter, the held key and the
+ * callback learn it. The entry is free afterwards. */
+static void complete_locked(entry_t *e, int code, const char *err) {
+    if (!e->used) return;
+    if (code != 200) {
+        /* one line per failure: device, command, origin, the integration's error (12.4) */
+        printf("[!] HA command '%s' of '%s' (%s, origin %s): %d %s\n", e->cmd.command,
+               e->cmd.device_name[0] ? e->cmd.device_name : e->cmd.device, e->id,
+               ha_origin_name(e->origin), code, err ? err : "");
+        fflush(stdout);
+    }
+    if (e->waiter >= 0 && e->waiter < HA_CMD_REST_WAITERS && g_wait[e->waiter].used) {
+        waiter_t *w = &g_wait[e->waiter];
+        w->done = 1;
+        w->code = code;
+        snprintf(w->err, sizeof(w->err), "%s", err ? err : "");
+    }
+    if (e->held >= 0 && e->held < HA_CMD_HELD_MAX && g_held[e->held].used && g_held[e->held].pending == e->seq)
+        g_held[e->held].pending = 0;
+    if (e->done || g_h.result) {
+        done_rec_t *d = (done_rec_t *)calloc(1, sizeof(*d));
+        if (d) {
+            d->done = e->done;
+            d->arg = e->done_arg;
+            d->code = code;
+            d->origin = e->origin;
+            snprintf(d->err, sizeof(d->err), "%s", err ? err : "");
+            d->cmd = e->cmd;
+            if (g_done_tail) g_done_tail->next = d;
+            else g_done_head = d;
+            g_done_tail = d;
+        } else if (e->done) {
+            /* no memory for the record: the reply still has to go, or its request leaks */
+            e->done(e->done_arg, code, err);
+        }
+    }
+    memset(e, 0, sizeof(*e));
+    e->waiter = -1;
+    e->held = -1;
+}
+
+/* Runs the callbacks and the result hook of finished commands: main loop only */
+static void drain_done(void) {
+    pthread_mutex_lock(&g_lock);
+    done_rec_t *list = g_done_head;
+    g_done_head = g_done_tail = NULL;
+    void (*hook)(const ha_cmd_t *, int, int, const char *) = g_h.result;
+    pthread_mutex_unlock(&g_lock);
+    while (list) {
+        done_rec_t *d = list;
+        list = d->next;
+        if (hook) hook(&d->cmd, d->origin, d->code, d->err);
+        if (d->done) d->done(d->arg, d->code, d->err);
+        free(d);
+    }
+}
+
+/* call with g_lock held */
+static held_t *held_find(const ha_cmd_t *c, int create, uint64_t now) {
+    held_t *free_slot = NULL, *oldest = NULL;
+    for (int i = 0; i < HA_CMD_HELD_MAX; i++) {
+        held_t *h = &g_held[i];
+        if (!h->used) {
+            if (!free_slot) free_slot = h;
+            continue;
+        }
+        if (strcmp(h->device, c->device) == 0 && strcmp(h->key, c->command_key) == 0) return h;
+        if (!oldest || h->last_ms < oldest->last_ms) oldest = h;
+    }
+    if (!create) return NULL;
+    held_t *h = free_slot ? free_slot : oldest;
+    memset(h, 0, sizeof(*h));
+    h->used = 1;
+    snprintf(h->device, sizeof(h->device), "%s", c->device);
+    snprintf(h->key, sizeof(h->key), "%s", c->command_key);
+    h->last_ms = now;
+    return h;
+}
+
+/* call with g_lock held: 1 while the entry seq still waits for its result */
+static int seq_waiting(uint32_t seq) {
+    if (!seq) return 0;
+    for (int i = 0; i < HA_CMD_TABLE_MAX; i++)
+        if (g_tab[i].used && g_tab[i].seq == seq) return 1;
+    return 0;
+}
+
+static char *frame_text(const entry_t *e, int slot, long ts) {
+    cJSON *o = cJSON_CreateObject();
+    if (!o) return NULL;
+    cJSON_AddStringToObject(o, "type", "ha_command");
+    cJSON_AddStringToObject(o, "requestId", e->id);
+    cJSON_AddNumberToObject(o, "ts", (double)ts);
+    cJSON_AddStringToObject(o, "device", e->cmd.device);
+    cJSON_AddStringToObject(o, "deviceKey", e->cmd.device_key);
+    cJSON_AddStringToObject(o, "command", e->cmd.command);
+    cJSON_AddStringToObject(o, "commandKey", e->cmd.command_key);
+    if (e->cmd.has_value) {
+        if (strcmp(e->cmd.kind, "select") == 0) cJSON_AddStringToObject(o, "value", e->cmd.str);
+        else cJSON_AddNumberToObject(o, "value", e->cmd.num);
+    }
+    cJSON_AddStringToObject(o, "origin", ha_origin_name(e->origin));
+    if (e->origin == HA_ORIGIN_REMOTE && slot > 0) cJSON_AddNumberToObject(o, "slot", slot);
+    char *txt = cJSON_PrintUnformatted(o);
+    cJSON_Delete(o);
+    return txt;
+}
+
+int ha_command_send(const ha_cmd_t *cmd, int action) {
+    if (!cmd) return HA_CMD_NO_BRIDGE;
+    ha_send_ctx_t *ctx = g_ha_ctx;
+    int origin = ctx ? ctx->origin : HA_ORIGIN_API;
+    int slot = ctx ? ctx->slot : 0;
+    if (ctx) {
+        ctx->waiting = 0;
+        ctx->waiter = -1;
+    }
+    int is_step = strcmp(cmd->cls, "step") == 0;
+    uint64_t now = now_ms();
+
+    if (action == HW_BTN_ACTION_RELEASE) {
+        /* a release sends nothing; the held key is over */
+        pthread_mutex_lock(&g_lock);
+        held_t *h = held_find(cmd, 0, now);
+        if (h) memset(h, 0, sizeof(*h));
+        pthread_mutex_unlock(&g_lock);
+        return 0;
+    }
+    if (action == HW_BTN_ACTION_REPEAT) {
+        /* a hold sends again only a step command, one at a time, at most every 300 ms */
+        if (!is_step) return 0;
+        pthread_mutex_lock(&g_lock);
+        held_t *h = held_find(cmd, 0, now);
+        int skip = h && (seq_waiting(h->pending) || now - h->last_ms < HA_CMD_STEP_MS);
+        pthread_mutex_unlock(&g_lock);
+        if (skip) return 0;
+    }
+
+    int fd;
+    unsigned int gen;
+    if (!bridge_now(&fd, &gen)) {
+        printf("[!] HA command '%s' of '%s' (origin %s) not sent: " TEXT_NO_BRIDGE "\n", cmd->command,
+               cmd->device_name[0] ? cmd->device_name : cmd->device, ha_origin_name(origin));
+        fflush(stdout);
+        return HA_CMD_NO_BRIDGE;
+    }
+    if (g_h.simulate && g_h.simulate()) {
+        printf("[DRY-RUN] Home Assistant command simulated: device=%s (%s) command=%s (%s) action=%d origin=%s\n",
+               cmd->device, cmd->device_key, cmd->command, cmd->command_key, action, ha_origin_name(origin));
+        fflush(stdout);
+        return 0;
+    }
+    int wait = (ctx && action == HW_BTN_ACTION_TAP) ? ctx->wait : HA_WAIT_NONE;
+    if (wait == HA_WAIT_CALLBACK && !ctx->done) wait = HA_WAIT_NONE;
+
+    pthread_mutex_lock(&g_lock);
+    int w = -1;
+    if (wait == HA_WAIT_REST) {
+        for (int i = 0; i < HA_CMD_REST_WAITERS && w < 0; i++)
+            if (!g_wait[i].used) w = i;
+        if (w < 0) {
+            pthread_mutex_unlock(&g_lock);
+            printf("[!] HA command '%s' of '%s' not sent: too many waiting Home Assistant commands\n",
+                   cmd->command, cmd->device_name[0] ? cmd->device_name : cmd->device);
+            fflush(stdout);
+            return HA_CMD_TOO_MANY_WAITING;
+        }
+        memset(&g_wait[w], 0, sizeof(g_wait[w]));
+        g_wait[w].used = 1;
+    }
+    entry_t *e = NULL;
+    for (int i = 0; i < HA_CMD_TABLE_MAX && !e; i++)
+        if (!g_tab[i].used) e = &g_tab[i];
+    if (!e) {
+        /* the table is full: the oldest entry is treated as if its 2 s were over (12.4) */
+        e = &g_tab[0];
+        for (int i = 1; i < HA_CMD_TABLE_MAX; i++)
+            if (g_tab[i].sent_ms < e->sent_ms) e = &g_tab[i];
+        complete_locked(e, 504, TEXT_NO_ANSWER);
+    }
+    memset(e, 0, sizeof(*e));
+    e->used = 1;
+    e->seq = ++g_seq ? g_seq : ++g_seq;
+    new_request_id(e->id);
+    e->fd = fd;
+    e->gen = gen;
+    e->sent_ms = now;
+    e->deadline_ms = now + g_timeout_ms;
+    e->origin = origin;
+    e->waiter = w;
+    e->done = wait == HA_WAIT_CALLBACK ? ctx->done : NULL;
+    e->done_arg = wait == HA_WAIT_CALLBACK ? ctx->done_arg : NULL;
+    e->held = -1;
+    e->cmd = *cmd;
+    if (w >= 0) g_wait[w].deadline_ms = e->deadline_ms;
+    if (action == HW_BTN_ACTION_PRESS || action == HW_BTN_ACTION_REPEAT) {
+        held_t *h = held_find(cmd, 1, now);
+        h->last_ms = now;
+        h->pending = e->seq;
+        e->held = (int)(h - g_held);
+    }
+    char id[HA_CMD_ID_LEN + 1];
+    snprintf(id, sizeof(id), "%s", e->id);
+    long ts = g_h.wall ? g_h.wall() : (long)time(NULL);
+    char *txt = frame_text(e, slot, ts);
+    pthread_mutex_unlock(&g_lock);
+
+    int sent = txt && g_h.send && g_h.send(fd, gen, txt) == 0;
+    free(txt);
+    if (!sent) {
+        /* the connection cannot take the frame: it goes (ws_server.c drops a client that cannot
+         * keep up), and the command is answered as without a bridge, nothing waits for it */
+        pthread_mutex_lock(&g_lock);
+        for (int i = 0; i < HA_CMD_TABLE_MAX; i++) {
+            if (g_tab[i].used && strcmp(g_tab[i].id, id) == 0) {
+                if (g_tab[i].held >= 0 && g_held[g_tab[i].held].pending == g_tab[i].seq)
+                    g_held[g_tab[i].held].pending = 0;
+                memset(&g_tab[i], 0, sizeof(g_tab[i]));
+                g_tab[i].waiter = -1;
+                g_tab[i].held = -1;
+            }
+        }
+        if (w >= 0) memset(&g_wait[w], 0, sizeof(g_wait[w]));
+        pthread_mutex_unlock(&g_lock);
+        if (g_h.close) g_h.close(fd, gen);
+        printf("[!] HA command '%s' of '%s' not sent: the bridge's connection did not take it\n", cmd->command,
+               cmd->device_name[0] ? cmd->device_name : cmd->device);
+        fflush(stdout);
+        return HA_CMD_NO_BRIDGE;
+    }
+    if (ctx && wait != HA_WAIT_NONE) {
+        ctx->waiting = 1;
+        ctx->waiter = w;
+    }
+    return 0;
+}
+
+int ha_command_wait(int waiter, char *err, size_t errlen) {
+    if (err && errlen) err[0] = '\0';
+    if (waiter < 0 || waiter >= HA_CMD_REST_WAITERS) return 504;
+    for (;;) {
+        pthread_mutex_lock(&g_lock);
+        waiter_t *w = &g_wait[waiter];
+        if (!w->used) {
+            pthread_mutex_unlock(&g_lock);
+            return 504;
+        }
+        if (!w->done && now_ms() >= w->deadline_ms) {
+            /* its 2 s are over and the tick has not seen it yet */
+            for (int i = 0; i < HA_CMD_TABLE_MAX; i++) {
+                if (g_tab[i].used && g_tab[i].waiter == waiter) {
+                    complete_locked(&g_tab[i], 504, TEXT_NO_ANSWER);
+                    break;
+                }
+            }
+            if (!w->done) {
+                w->done = 1;
+                w->code = 504;
+                snprintf(w->err, sizeof(w->err), "%s", TEXT_NO_ANSWER);
+            }
+        }
+        if (w->done) {
+            int code = w->code;
+            if (err && errlen) snprintf(err, errlen, "%s", w->err);
+            memset(w, 0, sizeof(*w));
+            pthread_mutex_unlock(&g_lock);
+            return code;
+        }
+        pthread_mutex_unlock(&g_lock);
+        usleep(5000);
+    }
+}
+
+static void log_ignored(const char *why, const char *id) {
+    uint64_t now = now_ms();
+    if (g_ignored_log_ms && now - g_ignored_log_ms < 1000) {
+        g_ignored_quiet++;
+        return;
+    }
+    printf("[!] HA command result%s%.24s ignored: %s", id ? " " : "", id ? id : "", why);
+    if (g_ignored_quiet) printf(" (%u more ignored in the last second)", g_ignored_quiet);
+    printf("\n");
+    fflush(stdout);
+    g_ignored_log_ms = now ? now : 1;
+    g_ignored_quiet = 0;
+}
+
+void ha_command_result(const cJSON *req, int fd, unsigned int gen) {
+    const cJSON *jid = cJSON_GetObjectItemCaseSensitive(req, "requestId");
+    const char *id = cJSON_IsString(jid) ? jid->valuestring : NULL;
+    int bfd;
+    unsigned int bgen;
+    if (!bridge_now(&bfd, &bgen) || bfd != fd || bgen != gen) {
+        pthread_mutex_lock(&g_lock);
+        log_ignored("not from the bridge's connection", id);
+        pthread_mutex_unlock(&g_lock);
+        return;
+    }
+    pthread_mutex_lock(&g_lock);
+    entry_t *e = NULL;
+    for (int i = 0; id && i < HA_CMD_TABLE_MAX && !e; i++)
+        if (g_tab[i].used && g_tab[i].fd == fd && g_tab[i].gen == gen && strcmp(g_tab[i].id, id) == 0) e = &g_tab[i];
+    if (!e) {
+        log_ignored("unknown requestId (or answered already, or after the 2 s limit)", id);
+    } else if (now_ms() >= e->deadline_ms) {
+        complete_locked(e, 504, TEXT_NO_ANSWER);
+        log_ignored("after the 2 s limit", id);
+    } else if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(req, "ok"))) {
+        complete_locked(e, 200, NULL);
+    } else {
+        const cJSON *je = cJSON_GetObjectItemCaseSensitive(req, "error");
+        char err[160];
+        snprintf(err, sizeof(err), "%s", cJSON_IsString(je) && je->valuestring[0] ? je->valuestring
+                                                                                  : "Home Assistant reported an error");
+        complete_locked(e, 502, err);
+    }
+    pthread_mutex_unlock(&g_lock);
+    drain_done();
+}
+
+/* call with g_lock held: every command waiting on a connection that is not the bridge's now */
+static void fail_orphans_locked(int connected, int fd, unsigned int gen) {
+    for (int i = 0; i < HA_CMD_TABLE_MAX; i++) {
+        entry_t *e = &g_tab[i];
+        if (e->used && (!connected || e->fd != fd || e->gen != gen)) complete_locked(e, 503, TEXT_NO_BRIDGE);
+    }
+}
+
+void ha_command_bridge_changed(void) {
+    int fd;
+    unsigned int gen;
+    int connected = bridge_now(&fd, &gen);
+    pthread_mutex_lock(&g_lock);
+    fail_orphans_locked(connected, fd, gen);
+    pthread_mutex_unlock(&g_lock);
+}
+
+void ha_command_tick(void) {
+    int fd;
+    unsigned int gen;
+    int connected = bridge_now(&fd, &gen);
+    pthread_mutex_lock(&g_lock);
+    fail_orphans_locked(connected, fd, gen);
+    uint64_t now = now_ms();
+    for (int i = 0; i < HA_CMD_TABLE_MAX; i++) {
+        entry_t *e = &g_tab[i];
+        if (e->used && now >= e->deadline_ms) complete_locked(e, 504, TEXT_NO_ANSWER);
+    }
+    pthread_mutex_unlock(&g_lock);
+    drain_done();
+}
+
+int ha_command_waiting(void) {
+    int n = 0;
+    pthread_mutex_lock(&g_lock);
+    for (int i = 0; i < HA_CMD_TABLE_MAX; i++) n += g_tab[i].used;
+    pthread_mutex_unlock(&g_lock);
+    return n;
+}
+
+int ha_command_rest_waiters(void) {
+    int n = 0;
+    pthread_mutex_lock(&g_lock);
+    for (int i = 0; i < HA_CMD_REST_WAITERS; i++) n += g_wait[i].used;
+    pthread_mutex_unlock(&g_lock);
+    return n;
+}
