@@ -4173,7 +4173,7 @@ With authentication on, each request is checked before its route runs:
 #351. Implemented: the bridge (12.1: who may be the bridge, one catalog at a time, the 5 s rule,
 the frame size, the ping, the gate for the other writers), the catalog (12.2), the exported
 devices with the rules for the other writers and the removals (12.3), the bridge status and
-forget (12.6). `HomeAssistant` devices are kept off port 8088 (1.12) and off every remote (none
+forget (12.6), and the state of the exported devices (12.5, through the reports of section 13). `HomeAssistant` devices are kept off port 8088 (1.12) and off every remote (none
 announces the capability yet), and a change of them alone starts no remote sync. Not yet: the
 commands (12.4; a command of a `HomeAssistant` device, or an `ha` command of a Combined device,
 is not sent: `409` "Home Assistant commands are not sent yet (the bridge's command channel, 12.4,
@@ -4181,7 +4181,7 @@ is not in this firmware)", or `409` "not exported by Home Assistant" when the de
 has `exported: false`), so neither the `403` for sends while authentication is off, nor the port 8088
 `holdAction` `403`, nor the MQTT refusal of 12.1; the remote capability filter (12.3 "Remotes");
 the fixed `value` of 4.6 and
-the key maps; state (12.5). The capability is not announced yet. A Hub that implements all of it announces the
+the key maps. The capability is not announced yet. A Hub that implements all of it announces the
 capability `ha_bridge` (`GET /api/status`, the snapshot's `hub.capabilities`); only firmware 4.x
 (Linux 6.18) will have it. The rules are stated here in full; #351 holds the reasons, and
 `docs/ACTIVITY_FSM_DESIGN.md` the activity engine they plug into (classes 6, device state 5.1
