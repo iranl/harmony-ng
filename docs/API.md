@@ -3434,12 +3434,13 @@ first. A job may last at most 300 s (commands x repeats x (gap + hold)); a longe
 with code 400. Errors: 400 without `deviceId` or `command`, 400 `address Home Assistant devices
 by id` when `device` is the name of a `HomeAssistant` device (12.3), 404 unknown device or
 command, 409 queue full (and `not exported by Home Assistant`), 500 `IR transmit failed` for a
-single command that could not be sent. A single tap to a `HomeAssistant` device (12.4) is acked
-when the integration's result comes, within 2 s, by the main loop: `200`, `502` with its `error`,
+single command that could not be sent. A single tap to a `HomeAssistant` device (12.4) sent at
+once (no job running, or with a `value`) is acked when the integration's result comes, within 2 s, by the main loop: `200`, `502` with its `error`,
 `504` "Home Assistant did not answer", `503` "Home Assistant not connected"; `value` (for a
 `slider` a number from 0 to 1, for a `select` one of its `options`) is checked first (`400`
 "value required", "value out of range"). A list, repeats and holds are acked at once; a list that
-names a `slider` or `select` command is refused (`400` "value required").
+names a `slider` or `select` command is refused (`400` "value required"). A single tap without
+a `value` while a job runs is queued behind it and acked at once (`"state": "queued"`).
 
 #### 10.4 Start Activity
 ```json
@@ -3694,8 +3695,9 @@ or `stopping`) or is dropped.
 #### 10.9 Activity Progress
 One frame per executed step of an activity switch (unchanged shape, now carrying `seq` and `ts`).
 A step whose command could not be sent (unknown device -5, unknown command -6, IR or Bluetooth
-send failed, `503` for a `HomeAssistant` device while no Home Assistant bridge is connected, 12.4)
-carries `"error": <code>`; the `Transition completed` frame carries `failedSteps`,
+send failed; for a `HomeAssistant` command the code its REST send answers, 12.4: `503` while no
+Home Assistant bridge is connected, `409` not exported, `403` authentication off, `400` value
+required) carries `"error": <code>`; the `Transition completed` frame carries `failedSteps`,
 the number of such steps. A new request no longer drops the commands that follow the Switched
 marker of the transition before it: they are sent first, as steps named `Tail of the last switch:`.
 ```json
@@ -4656,12 +4658,23 @@ on the main loop blocks at all:
 - The same order and gaps as any other command: the 90 ms duplicate filter, `interKeyDelay` and
   `interDeviceDelay` for senders that are not live, and one send at a time, so the commands of a
   device reach the bridge in the order they were sent.
-- `hold` of a command whose class is not `step` sends nothing. A held key the bridge never
-  answers sends no tick until its entry's 2 s are over.
+- `hold` of a command whose class is not `step` sends nothing, and so does a `hold` with no held
+  key (no `press` before it, or after the `release`). A held key the bridge never answers sends
+  no tick until its entry's 2 s are over. A tick goes when 250 ms have passed since the last
+  one: the senders beat every 300 ms, and a beat that comes a few ms early must not cost a tick
+  (600 ms).
+- The 90 ms duplicate filter does not apply to a `slider` or `select` command with a value: two
+  values in a row are two requests.
+- An activity step that names a refused `HomeAssistant` command never goes out as an infrared
+  code (the fallback that sends a step's command name as a code when it starts with `F` or
+  `0000`).
 - The table of 32 entries holds every sent command, waited for or not; a full table drops the
   oldest (`504` to its sender if one waits).
 - A dry run of the Hub (`hub_daemon --dry-run`) logs a Home Assistant command and sends nothing,
-  as for every other device.
+  as for every other device; without a bridge it answers `503` as a real send does.
+- An activity's Home Assistant steps go out with origin `activity` whoever started it: port 8088
+  (`runactivity`) and MQTT `<base>/activity/set` without a broker login start activities, as a
+  remote key does (12.1 refuses device commands from them, not activities).
 - A failed command (`502`, `504`, `503` while it waited) is logged in one line: command, device,
   `requestId`, origin, code and the integration's error. Ignored results are logged at most once
   a second, with the number ignored since.
