@@ -391,9 +391,11 @@ jobs:
           mkdir -p build/output/kernel6_asset/static
           cp -f build/output/kernel6/harmony-hub-flash.uImage build/output/kernel6/harmony-hub-recovery.uImage build/output/kernel6/harmony-hub-rootfs.sqfs build/output/kernel6_asset/
           # the kernel module packages of this build (docs/KERNEL_PACKAGES.md): for the OTA manifest
-          # (kernel6/pkg/) and for tools/install_kernel6.py (kpkg/ beside the images)
+          # (kernel6/pkg/) and for tools/install_kernel6.py (kpkg/ beside the images); kpkg/index and
+          # kbuild-id tell both which packages the build has, so that a missing one is noticed
           mkdir -p build/output/kernel6_asset/kpkg
-          cp -f build/output/kernel6/kpkg/*.tar.gz build/output/kernel6_asset/kpkg/
+          cp -f build/output/kernel6/kpkg/*.tar.gz build/output/kernel6/kpkg/index build/output/kernel6_asset/kpkg/
+          cp -f build/output/kernel6/kbuild-id build/output/kernel6_asset/
           cp -f build/output/kernel6/static/hub_util build/output/kernel6_asset/static/
           for s in rc.sh udhcpc.sh modprobe.sh usb_gadget.sh; do tr -d '\r' < build/kernel6/$s > build/output/kernel6_asset/$s; done
           ls -lR build/output/kernel6_asset
@@ -604,7 +606,8 @@ jobs:
           mkdir -p build/output/kernel6
           cp -f artifacts/kernel6-images/harmony-hub-flash.uImage artifacts/kernel6-images/harmony-hub-rootfs.sqfs build/output/kernel6/
           mkdir -p build/output/kernel6/kpkg
-          cp -f artifacts/kernel6-images/kpkg/*.tar.gz build/output/kernel6/kpkg/
+          cp -f artifacts/kernel6-images/kpkg/* build/output/kernel6/kpkg/
+          cp -f artifacts/kernel6-images/kbuild-id build/output/kernel6/
           # v4 (Linux 6.18) releases go to ota4 and point v3 Hubs at them (VERSION_V4 on ota); v4
           # pre-releases and drafts go to ota-beta, without the pointer. A v4-time64 build goes to
           # ota4-time64 or ota-beta-time64 and writes VERSION_TIME64 onto ota4 or ota-beta (v4 Hubs

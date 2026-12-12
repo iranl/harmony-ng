@@ -576,6 +576,8 @@ export interface KernelPackage {
   installed: boolean;
   /** The Hub uses it and it is missing. */
   needed: boolean;
+  /** The Hub cannot do without it (the data on a stick, the adapter switch on): not removable. */
+  used?: boolean;
   reason?: 'usb-data' | 'adapter';
   /** With `reason: 'adapter'`: the adapter's driver. */
   driver?: string;

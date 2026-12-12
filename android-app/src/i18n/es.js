@@ -1996,6 +1996,7 @@ export default {
     "kpkg_update_required": "Los controladores vienen con el sistema más reciente de la fuente de actualización: actualice el Hub, la actualización los instala.",
     "kpkg_update_btn": "Actualizar el Hub",
     "kpkg_install_btn": "Instalar controladores",
+    "kpkg_remove_btn": "Quitar los controladores",
     "hide_in_devices_tab": "Ocultar en la pestaña Dispositivos (solo interfaz web; el mando no cambia)",
     "devices_all_hidden": "Todos los dispositivos están ocultos en esta pestaña. Desmarque \"Ocultar en la pestaña Dispositivos\" en los ajustes del dispositivo para mostrar uno.",
     "slot_n_empty": "Ranura {slot} (vacía)",

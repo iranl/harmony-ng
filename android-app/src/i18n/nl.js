@@ -1996,6 +1996,7 @@ export default {
     "kpkg_update_required": "De stuurprogramma's komen met het nieuwere systeem van de updatebron: werk de Hub bij, de update installeert ze.",
     "kpkg_update_btn": "Hub bijwerken",
     "kpkg_install_btn": "Stuurprogramma's installeren",
+    "kpkg_remove_btn": "Stuurprogramma's verwijderen",
     "hide_in_devices_tab": "Verbergen in tabblad Apparaten (alleen webinterface; de afstandsbediening verandert niet)",
     "devices_all_hidden": "Alle apparaten zijn verborgen in dit tabblad. Zet \"Verbergen in tabblad Apparaten\" uit in de apparaatinstellingen om er een te tonen.",
     "slot_n_empty": "Slot {slot} (leeg)",

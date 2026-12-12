@@ -1996,6 +1996,7 @@ export default {
     "kpkg_update_required": "I driver arrivano con il sistema più recente della sorgente degli aggiornamenti: aggiorna l'Hub, l'aggiornamento li installa.",
     "kpkg_update_btn": "Aggiorna l'Hub",
     "kpkg_install_btn": "Installa i driver",
+    "kpkg_remove_btn": "Rimuovi i driver",
     "hide_in_devices_tab": "Nascondi nella scheda Dispositivi (solo interfaccia web; il telecomando non cambia)",
     "devices_all_hidden": "Tutti i dispositivi sono nascosti in questa scheda. Deseleziona \"Nascondi nella scheda Dispositivi\" nelle impostazioni del dispositivo per mostrarne uno.",
     "slot_n_empty": "Slot {slot} (vuoto)",

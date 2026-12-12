@@ -1996,6 +1996,7 @@ export default {
     "kpkg_update_required": "The drivers come with the newer system on the update source: update the Hub, the update installs them.",
     "kpkg_update_btn": "Update the Hub",
     "kpkg_install_btn": "Install drivers",
+    "kpkg_remove_btn": "Remove drivers",
     "hide_in_devices_tab": "Hide in Devices tab (web UI only; the remote is not changed)",
     "devices_all_hidden": "All devices are hidden from this tab. Clear \"Hide in Devices tab\" in the device settings to show one.",
     "slot_n_empty": "Slot {slot} (empty)",

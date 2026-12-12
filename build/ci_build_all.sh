@@ -74,5 +74,6 @@ if [ -d build/ota_staging/kernel6/pkg ]; then
     mkdir -p "$DEV_OUT/kernel6/pkg"
     cp -f build/ota_staging/kernel6/pkg/*.tar.gz "$DEV_OUT/kernel6/pkg/"
 fi
+cp -f build/ota_staging/kernel6/kbuild-id "$DEV_OUT/kernel6/"
 ls -lR "$DEV_OUT"
 echo "[+] Development build v$DEV_VERSION ready in $DEV_OUT (unsigned)"

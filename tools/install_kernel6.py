@@ -33,7 +33,8 @@ build/deploy_hub.py (Harmony-NG for 6.18) unless --no-deploy. Only this tool swi
 Files, from the build (build/output/kernel6) or a release bundle (kernel6/ next to
 deploy_hub.py): harmony-hub-flash.uImage (build/build_kernel6.sh), harmony-hub-rootfs.sqfs
 (build/build_rootfs6.sh), kpkg/<name>.tar.gz (the kernel module packages of that build, which
-an update puts beside the root file system for the drivers the Hub uses: docs/KERNEL_PACKAGES.md),
+an update puts beside the root file system for the drivers the Hub uses: docs/KERNEL_PACKAGES.md)
+with kpkg/index and kbuild-id (which packages the build has, and the kernel build they fit),
 static/hub_util (LINK=static TOOLCHAIN_VER=2017.05 sh build/compile_all.sh
 util: it runs on the stock kernel too), and the
 rescue boot's scripts (build/kernel6/*.sh). The CSR8811 PSKEY files come from the Hub's own
@@ -47,6 +48,7 @@ import datetime
 import hashlib
 import os
 import pathlib
+import re
 import subprocess
 import sys
 import time
@@ -104,7 +106,7 @@ KPKG_WANTED_CMD = ("b=$(cat /usr/lib/kernel6/kpkg.build 2>/dev/null); "
                    "[ -f \"$f\" ] && sed -n 's/^name=//p' \"$f\"; done; fi; "
                    "cat /cache/kernel6/kpkg-wanted 2>/dev/null; "
                    "[ -s /cache/kernel6/usb-storage ] && echo usb-storage; "
-                   "tr -d '\\r\"' < /data/harmony/ethernet.conf 2>/dev/null | "
+                   "[ -f /data/harmony/ethernet.conf ] && tr -d '\\r\"' < /data/harmony/ethernet.conf | "
                    "grep -qx 'USB_WIFI_ADAPTER=1' && echo usb-wifi; true")
 
 
@@ -118,7 +120,6 @@ def package_info(path: pathlib.Path) -> dict[str, str]:
 
 
 def package_ok(info: dict[str, str], name: str) -> bool:
-    import re
     return info.get("name") == name and re.fullmatch(r"[0-9a-f]{1,64}", info.get("build", "")) is not None
 
 
@@ -444,23 +445,39 @@ class Installer:
 
     def plan_packages(self) -> int:
         """The kernel module packages of this build that the Hub uses (KPKG_WANTED_CMD), to put
-        beside the root file system (push_packages); returns the KB they need on flash. A package
-        the build does not have: its root file system has those drivers. No kpkg/ at all while the
-        Hub runs a system with packages and uses some: nothing is changed (files copied without
-        it), the new system would lose those features."""
+        beside the root file system (push_packages); returns the KB they need on flash. Which
+        packages the build has: kpkg/index beside the images. One it does not have: its root file
+        system has those drivers. Every other one the Hub uses must be there and fit this build,
+        else nothing is changed: the new system would lose those features, with the data on a USB
+        stick the data too. Images without an index: a build from before the packages, or an
+        incomplete copy, which nothing tells apart; refused too (--force goes on without)."""
         local = {p.name[:-len(".tar.gz")]: p for p in sorted(self.kpkg.glob("*.tar.gz"))} if self.kpkg.is_dir() else {}
         self.kpkg_plan = []
-        if not local:
-            if not self.kpkg.is_dir() and self.hub.run(
-                    f"[ -s /usr/lib/kernel6/kpkg.build ] && {{ {KPKG_WANTED_CMD}; }}", check=False).split():
-                raise SystemExit(f"Error: {self.kpkg} is missing (the kernel module packages of this build), and "
-                                 "the Hub uses some. Nothing was changed: copy kpkg/ with the images.")
+        wanted = {n for n in self.hub.run(KPKG_WANTED_CMD, check=False).split() if re.fullmatch(r"[a-z0-9][a-z0-9-]*", n)}
+        if not wanted:
             return 0
-        wanted = set(self.hub.run(KPKG_WANTED_CMD, check=False).split())
-        for name in sorted(wanted & set(local)):
+        index, kbuild = self.kpkg / "index", self.rootfs.parent / "kbuild-id"
+        has = ({line.split()[0] for line in index.read_text().splitlines() if line.strip()}
+               if index.is_file() else None)
+        missing = sorted((wanted if has is None else wanted & has) - set(local))
+        if missing:
+            why = (f"{self.kpkg} lacks {', '.join(n + '.tar.gz' for n in missing)}" if has is not None else
+                   f"{index} is missing, so it is not known whether this build has the drivers of "
+                   f"{', '.join(missing)} in its root file system")
+            if not self.force:
+                raise SystemExit(f"Error: {why}, and the Hub uses {'it' if len(missing) == 1 else 'them'}. Nothing was "
+                                 "changed: copy kpkg/ and kbuild-id of the build with the images (--force goes on "
+                                 "without: a USB stick with the Hub's data or a USB Wi-Fi adapter may then not work).")
+            print(f"[!] {why}: going on without (--force)")
+        build = kbuild.read_text().strip() if kbuild.is_file() else ""
+        for name in sorted((wanted if has is None else wanted & has) & set(local)):
             info = package_info(local[name])
             if not package_ok(info, name):
                 raise SystemExit(f"Error: {local[name]} is not the {name} package. Nothing was changed.")
+            builds = {build or info["build"], info["build"], *(b for _, _, b in self.kpkg_plan)}
+            if len(builds) != 1:
+                raise SystemExit(f"Error: {local[name]} is for another kernel build ({info['build']}) than the images "
+                                 f"or the other packages ({', '.join(sorted(builds - {info['build']}))}). Nothing was changed.")
             self.kpkg_plan.append((name, local[name], info["build"]))
         return sum(p.stat().st_size * 5 // 4 // 1024 + 32 for _, p, _ in self.kpkg_plan)
 

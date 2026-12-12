@@ -947,10 +947,23 @@ export class HarmonyAppSettingsSystem extends HarmonyAppRemotesRf {
     actions.appendChild(btn);
   }
 
+  /* Removes a package and waits for the end: the Hub refuses one whose driver is loaded */
+  async removeKernelPackage(name) {
+    await this.client.kernelPackageAction('remove', name);
+    let st;
+    for (let i = 0; i < 30; i++) {
+      st = await this.client.getKernelPackages();
+      if (!st.busy) break;
+      await new Promise((r) => setTimeout(r, 1000));
+    }
+    if (st.failed) throw new Error(st.message || 'kpkg-remove');
+  }
+
   /* The USB Wi-Fi adapter's drivers: the usb-wifi kernel module package (GET /api/kernel-packages).
    * The Hub installs it by itself (switch turned on, adapter found at boot); shown while it does,
    * when it failed (retry), when the update source holds a newer system (update installs it) and
-   * when a restart takes the adapter. Nothing for a Hub without packages. */
+   * when a restart takes the adapter; with the switch off, installed ones can be removed. Nothing
+   * for a Hub without packages. */
   async refreshUsbWifiPackage() {
     const box = document.getElementById('usbWifiPackage');
     const state = document.getElementById('usbWifiPackageState');
@@ -967,7 +980,8 @@ export class HarmonyAppSettingsSystem extends HarmonyAppRemotesRf {
     const pkg = (st.packages || []).find((p) => p.name === 'usb-wifi');
     const adapterOn = document.getElementById('usbWifiAdapterToggle')?.checked;
     actions.innerHTML = '';
-    if (!pkg || (!adapterOn && !pkg.needed && !st.busy)) {
+    const removable = pkg && pkg.installed && pkg.used === false;
+    if (!pkg || (!adapterOn && !pkg.needed && !st.busy && !removable)) {
       box.style.display = 'none';
       return;
     }
@@ -978,6 +992,7 @@ export class HarmonyAppSettingsSystem extends HarmonyAppRemotesRf {
       this._usbWifiPkgPoll = setTimeout(refresh, 3000);
     } else if (pkg.installed) {
       state.textContent = pkg.restart_needed ? t('kpkg_wifi_restart') : t('kpkg_wifi_installed');
+      if (removable) this.kpkgButton(actions, t('kpkg_remove_btn'), () => this.removeKernelPackage('usb-wifi'), refresh);
     } else if (st.update_required) {
       state.textContent = t('kpkg_update_required');
       this.kpkgButton(actions, t('kpkg_update_btn'), () => this.installSoftwareUpdate(), refresh);
@@ -1051,6 +1066,9 @@ export class HarmonyAppSettingsSystem extends HarmonyAppRemotesRf {
     }
     // its drivers: the usb-storage package, which scan and setup install first
     if (st.mode === 'flash' && st.package === 'missing') text += ' ' + t('kpkg_storage_missing');
+    if (st.mode === 'flash' && st.package === 'installed' && !(st.disks || []).length) {
+      this.kpkgButton(actions, t('kpkg_remove_btn'), () => this.removeKernelPackage('usb-storage'), () => this.refreshUsbStorage());
+    }
     if (st.update_required) {
       text += ' ' + t('kpkg_update_required');
       this.kpkgButton(actions, t('kpkg_update_btn'), () => this.installSoftwareUpdate(), () => this.refreshUsbStorage());

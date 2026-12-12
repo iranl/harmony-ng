@@ -76,6 +76,8 @@ ALLOWED = {
     # optional, a build from before them has none
     "kernel6/pkg/usb-storage.tar.gz": False,
     "kernel6/pkg/usb-wifi.tar.gz": False,
+    # the kernel build they fit (update.sh finds the release of the running system by it)
+    "kernel6/kbuild-id": False,
 }
 MAX_BUILD_BYTES = 32 * 1024 * 1024
 MAX_TOTAL_BYTES = 250 * 1024 * 1024

@@ -64,6 +64,7 @@ const de: Catalog = {
     failed: 'Letzter Versuch fehlgeschlagen: {message}',
     update_required: 'Kommt mit dem neueren System der Update-Quelle: Hub aktualisieren',
     install: 'Installieren',
+    remove: 'Entfernen',
     update: 'Hub aktualisieren',
   },
   errors: {

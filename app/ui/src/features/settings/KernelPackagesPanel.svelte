@@ -71,7 +71,10 @@
       case 'installing':
         return t('kpkg.installing');
       case 'installed':
-        return t('kpkg.installed');
+        // a refused Remove (a driver of it is loaded)
+        return st.failed && st.message.includes(pkg.name)
+          ? t('kpkg.installed') + '. ' + t('kpkg.failed', { message: st.message })
+          : t('kpkg.installed');
       case 'restart':
         return t('kpkg.restart');
       case 'update':
@@ -119,6 +122,15 @@
               onclick={() => act(() => kernelPackageAction(http, 'install', pkg.name))}
             >
               {t('kpkg.install')}
+            </Button>
+          {:else if state === 'installed' && pkg.used === false}
+            <Button
+              size="small"
+              variant="tonal"
+              disabled={acting}
+              onclick={() => act(() => kernelPackageAction(http, 'remove', pkg.name))}
+            >
+              {t('kpkg.remove')}
             </Button>
           {/if}
         {/snippet}

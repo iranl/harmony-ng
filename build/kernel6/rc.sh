@@ -490,30 +490,29 @@ fi
 [ $RESCUE = 1 ] && echo "rc.sh: the USB stick with the Hub's data is missing: rescue (no Harmony-NG)"
 # The stick could not mount because the usb-storage package of this root file system's kernel
 # build is not on flash (usb_storage.sh boot: usb-pkg-missing; after an update by an update.sh
-# that did not know packages). The flash's Harmony-NG update.sh fetches it once the Wi-Fi is up,
-# and the Hub restarts onto the stick; when that fails the Hub stays in the rescue.
+# that did not know packages). It is fetched once the Wi-Fi is up, and the Hub restarts onto the
+# stick; when that fails the Hub stays in the rescue. With the root image's own update.sh and
+# hub_util: the flash's Harmony-NG is the copy from the day the data moved to the stick, which may
+# be older than the packages.
 if [ $RESCUE = 1 ] && [ $ROOTFS = 1 ] && [ -n "$KB" ] && [ "$(cat $F/usb-pkg-missing 2>/dev/null)" = "$KB" ]; then
     echo "rc.sh: the usb-storage package of this system (build $KB) is missing: fetching it"
-    U=/data/harmony/update.sh
-    if [ -x $U ] && grep -q 'kpkg-install' $U; then
-        (n=0
-         while [ $n -lt 90 ] && ! ip route 2>/dev/null | grep -q '^default'; do sleep 2; n=$((n + 1)); done
-         $U kpkg-install usb-storage > /tmp/kpkg_rescue.log 2>&1
-         rc=$?
-         if [ $rc = 0 ] && [ -f "$KP/usb-storage/PACKAGE" ]; then
-             echo "rc.sh: usb-storage package installed: restarting onto the stick" > /dev/kmsg
-             sync
-             sleep 2
-             echo b > /proc/sysrq-trigger
-         elif [ $rc = 4 ]; then
-             # the update source holds a newer system: the update brings its usb-storage package
-             # (required with the data on a stick) and restarts onto it
-             echo "rc.sh: the usb-storage package comes with a newer system: updating" > /dev/kmsg
-             $U apply >> /tmp/kpkg_rescue.log 2>&1
-         fi) &
-    else
-        echo "rc.sh: the flash's update.sh cannot install packages: install it from a PC (tools/install_kernel6.py)"
-    fi
+    (n=0
+     while [ $n -lt 90 ] && ! ip route 2>/dev/null | grep -q '^default'; do sleep 2; n=$((n + 1)); done
+     HARMONY_HUB_UTIL=$T/hub_util sh $K/update.sh kpkg-install usb-storage > /tmp/kpkg_rescue.log 2>&1
+     rc=$?
+     if [ $rc = 0 ] && [ -f "$KP/usb-storage/PACKAGE" ]; then
+         echo "rc.sh: usb-storage package installed: restarting onto the stick" > /dev/kmsg
+         sync
+         sleep 2
+         echo b > /proc/sysrq-trigger
+     elif [ $rc = 4 ]; then
+         # the update source holds a newer system: the update brings its usb-storage package
+         # (required with the data on a stick) and restarts onto it
+         echo "rc.sh: the usb-storage package comes with a newer system: updating" > /dev/kmsg
+         HARMONY_HUB_UTIL=$T/hub_util sh $K/update.sh apply >> /tmp/kpkg_rescue.log 2>&1
+     else
+         echo "rc.sh: the usb-storage package could not be installed (/tmp/kpkg_rescue.log): tools/install_kernel6.py does it from a PC" > /dev/kmsg
+     fi) &
 fi
 up "USB device side"
 _dropbear_auth_flags() {

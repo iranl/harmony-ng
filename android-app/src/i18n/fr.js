@@ -1996,6 +1996,7 @@ export default {
     "kpkg_update_required": "Les pilotes viennent avec le système plus récent de la source de mise à jour : mettez le Hub à jour, la mise à jour les installe.",
     "kpkg_update_btn": "Mettre le Hub à jour",
     "kpkg_install_btn": "Installer les pilotes",
+    "kpkg_remove_btn": "Supprimer les pilotes",
     "hide_in_devices_tab": "Masquer dans l'onglet Appareils (interface web uniquement ; la télécommande ne change pas)",
     "devices_all_hidden": "Tous les appareils sont masqués dans cet onglet. Décochez « Masquer dans l'onglet Appareils » dans les réglages de l'appareil pour en afficher un.",
     "slot_n_empty": "Emplacement {slot} (vide)",

@@ -307,11 +307,13 @@ class Publish(unittest.TestCase):
     def test_kernel_module_packages(self):
         # docs/KERNEL_PACKAGES.md: the two packages of the 6.18 system, in the signed manifest
         art = self.artifact("4.0.0.58", extra={"kernel6/pkg/usb-wifi.tar.gz": b"W" * 500,
-                                               "kernel6/pkg/usb-storage.tar.gz": b"S" * 700})
+                                               "kernel6/pkg/usb-storage.tar.gz": b"S" * 700,
+                                               "kernel6/kbuild-id": b"5d939b7ffad8d448\n"})
         self.publish(art=art)
         m = json.loads((self.d / "out" / "pr" / "317" / "manifest.json").read_text())
         self.assertEqual(m["files"]["kernel6/pkg/usb-wifi.tar.gz"]["size"], 500)
         self.assertEqual(m["files"]["kernel6/pkg/usb-storage.tar.gz"]["size"], 700)
+        self.assertEqual(m["files"]["kernel6/kbuild-id"]["size"], 17)
 
     def test_platform_from_the_build(self):
         # a uClibc-ng 1.0.59 build names v4-time64: every 32-bit time Hub refuses its manifest

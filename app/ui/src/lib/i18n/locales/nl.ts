@@ -64,6 +64,7 @@ const nl: Catalog = {
     failed: 'Laatste poging mislukt: {message}',
     update_required: 'Komt met het nieuwere systeem van de updatebron: werk de Hub bij',
     install: 'Installeren',
+    remove: 'Verwijderen',
     update: 'Hub bijwerken',
   },
   errors: {

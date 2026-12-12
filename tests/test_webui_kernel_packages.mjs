@@ -97,4 +97,25 @@ await check.check('USB storage: its drivers come first; a newer system: the upda
   assert.deepEqual(a.calls, [['update']]);
 });
 
+await check.check('installed drivers nothing uses can be removed; a refusal is shown', async () => {
+  let p = page(true);
+  await app(wifi({ installed: true, used: true })).refreshUsbWifiPackage();
+  assert.equal(buttonByText(p.actions, 'Remove drivers'), null, 'switch on: no Remove');
+  p = page(false);
+  let a = app(wifi({ installed: true, used: false }));
+  await a.refreshUsbWifiPackage();
+  assert.equal(p.box.style.display, '');
+  await buttonByText(p.actions, 'Remove drivers').fire('click');
+  await tick(10);
+  assert.deepEqual(a.calls, [['kpkg', 'remove', 'usb-wifi']]);
+  p = page(false);
+  a = app(wifi({}), { ok: true, mode: 'flash', disks: [], busy: false, package: 'installed' });
+  await a.refreshUsbStorage();
+  await buttonByText(p.usbActions, 'Remove drivers').fire('click');
+  await tick(10);
+  assert.deepEqual(a.calls, [['kpkg', 'remove', 'usb-storage']]);
+  a = app({ ...wifi({}), failed: true, message: '[-] uas is loaded' });
+  await assert.rejects(() => a.removeKernelPackage('usb-storage'), /uas is loaded/);
+});
+
 check.finish();

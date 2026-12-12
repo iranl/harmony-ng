@@ -101,6 +101,33 @@ describe('KernelPackagesPanel', () => {
     expect(posts).toEqual([{ path: '/api/update-apply', body: {} }]);
   });
 
+  it('Remove for an installed package that nothing uses, and why it was refused', async () => {
+    const pkgs = (used: boolean) => [{ name: 'usb-storage', installed: true, needed: false, used }];
+    const { http, posts } = fakeHttp([
+      status({ packages: pkgs(false) }),
+      status({
+        packages: pkgs(false),
+        failed: true,
+        message: '[-] The usb-storage package is in use (uas is loaded)',
+      }),
+    ]);
+    render(KernelPackagesPanel, { names: ['usb-storage'], http });
+    await settle();
+    await fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
+    await settle();
+    expect(posts).toEqual([
+      { path: '/api/kernel-packages', body: { action: 'remove', name: 'usb-storage' } },
+    ]);
+    expect(screen.getByText(/uas is loaded/)).toBeInTheDocument();
+    document.body.innerHTML = '';
+    render(KernelPackagesPanel, {
+      names: ['usb-storage'],
+      http: fakeHttp([status({ packages: pkgs(true) })]).http,
+    });
+    await settle();
+    expect(screen.queryByRole('button', { name: 'Remove' })).toBeNull();
+  });
+
   it('polls while an install runs', async () => {
     vi.useFakeTimers();
     try {

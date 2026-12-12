@@ -37,6 +37,7 @@
     "kpkg.failed",
     "kpkg.update_required",
     "kpkg.install",
+    "kpkg.remove",
     "kpkg.update"
   ],
   "es": [
@@ -76,6 +77,7 @@
     "kpkg.failed",
     "kpkg.update_required",
     "kpkg.install",
+    "kpkg.remove",
     "kpkg.update"
   ],
   "fr": [
@@ -115,6 +117,7 @@
     "kpkg.failed",
     "kpkg.update_required",
     "kpkg.install",
+    "kpkg.remove",
     "kpkg.update"
   ],
   "it": [
@@ -154,6 +157,7 @@
     "kpkg.failed",
     "kpkg.update_required",
     "kpkg.install",
+    "kpkg.remove",
     "kpkg.update"
   ],
   "nl": [
@@ -193,6 +197,7 @@
     "kpkg.failed",
     "kpkg.update_required",
     "kpkg.install",
+    "kpkg.remove",
     "kpkg.update"
   ]
 }

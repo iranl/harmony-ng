@@ -1996,6 +1996,7 @@ export default {
     "kpkg_update_required": "Die Treiber gehören zum neueren System der Update-Quelle: Hub aktualisieren, das Update installiert sie.",
     "kpkg_update_btn": "Hub aktualisieren",
     "kpkg_install_btn": "Treiber installieren",
+    "kpkg_remove_btn": "Treiber entfernen",
     "hide_in_devices_tab": "Im Tab Geräte ausblenden (nur Weboberfläche; die Fernbedienung bleibt unverändert)",
     "devices_all_hidden": "Alle Geräte sind in diesem Tab ausgeblendet. Deaktivieren Sie \"Im Tab Geräte ausblenden\" in den Geräteeinstellungen, um eines anzuzeigen.",
     "slot_n_empty": "Slot {slot} (leer)",

@@ -65,6 +65,7 @@ const es: Catalog = {
     update_required:
       'Viene con el sistema más reciente de la fuente de actualización: actualice el Hub',
     install: 'Instalar',
+    remove: 'Quitar',
     update: 'Actualizar el Hub',
   },
   errors: {

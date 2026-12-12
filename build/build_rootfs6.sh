@@ -50,7 +50,7 @@ STAGE="${STAGE:-$HOME/kbuild6/rootfs}"
 # build/compile_all.sh HUB_BUILD_DATE_UTC).
 if [ -z "${SOURCE_DATE_EPOCH:-}" ]; then
     SOURCE_DATE_EPOCH="$(git -C "$REPO_ROOT" log -1 --format=%ct -- build/kernel6 build/build_kernel6.sh \
-        build/build_rootfs6.sh 2>/dev/null || true)"
+        build/build_rootfs6.sh payload/scripts/update.sh 2>/dev/null || true)"
     if [ -z "$SOURCE_DATE_EPOCH" ]; then
         SOURCE_DATE_EPOCH="$(date +%s)"
         echo "[!] git gave no commit time: the image time stamps are the build time" >&2
@@ -141,6 +141,10 @@ for f in rc.sh modprobe.sh udhcpc.sh usb_gadget.sh usb_storage.sh; do
     tr -d '\r' < "$SRC/$f" > "usr/lib/kernel6/$f"
     chmod 755 "usr/lib/kernel6/$f"
 done
+# update.sh for the rescue boot (rc.sh: fetches a missing usb-storage package): the one on flash is
+# from the day the data moved to the stick
+tr -d '\r' < "$REPO_ROOT/payload/scripts/update.sh" > usr/lib/kernel6/update.sh
+chmod 755 usr/lib/kernel6/update.sh
 ln -s ../../usr/lib/kernel6/rc.sh etc/init.d/rcS
 cp usr/lib/kernel6/modprobe.sh sbin/modprobe
 ln -sf ../../lib/kernel6/udhcpc.sh usr/share/udhcpc/default.script

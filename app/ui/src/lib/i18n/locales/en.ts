@@ -75,6 +75,7 @@ const en = {
     failed: 'Last try failed: {message}',
     update_required: 'Comes with the newer system on the update source: update the Hub',
     install: 'Install',
+    remove: 'Remove',
     update: 'Update the Hub',
   },
   errors: {

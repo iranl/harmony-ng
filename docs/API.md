@@ -276,13 +276,14 @@ Kernel module packages (Linux 6.18 system, [KERNEL_PACKAGES.md](KERNEL_PACKAGES.
 root file system leaves out, which the Hub downloads from its update source when they are needed,
 checked against the signed release manifest. `usb-storage` (USB sticks, with `mke2fs`: data and
 cache on a USB stick) and `usb-wifi` (USB Wi-Fi 5 adapters, with their firmware). A package fits
-only the system build it came from: the update source must hold the release the Hub runs (else
-update first), and an update replaces the installed packages with its own.
+only the system build it came from: the update source or an official branch must hold the release
+the Hub runs (else update first), and an update replaces the installed packages with its own.
 - **Response `200 OK`**:
   ```json
   {"ok": true, "build": "5d939b7ffad8d448",
-   "packages": [{"name": "usb-storage", "installed": true, "needed": false},
-                {"name": "usb-wifi", "installed": false, "needed": true, "reason": "adapter", "driver": "rtw88_8822bu"}],
+   "packages": [{"name": "usb-storage", "installed": true, "needed": false, "used": false},
+                {"name": "usb-wifi", "installed": false, "needed": true, "used": true,
+                 "reason": "adapter", "driver": "rtw88_8822bu"}],
    "busy": false, "message": ""}
   ```
   - `build`: the system's kernel build; empty (and no `packages`) on a system whose root file
@@ -291,23 +292,27 @@ update first), and an update replaces the installed packages with its own.
     USB stick: the Hub restarts into rescue mode without it) or `adapter` (a USB Wi-Fi adapter
     was plugged in at boot, `driver` its driver: the built-in Wi-Fi stays until the package is
     installed and the Hub restarted).
+  - `used`: the Hub cannot do without it (the data are on a stick, the adapter switch is on): an
+    update always brings it, and `remove` is refused.
   - `restart_needed` (only when `true`): `usb-wifi` was installed after the boot found the
     adapter; a restart takes the adapter.
   - `busy`: an install or remove is running; `failed` (only when `true`) and `message` (the last
-    output line) describe the last one. `update_required` (only when `true`): the install found a
-    newer system on the update source; the package stays wanted and the next software update
-    (`POST /api/update-apply`) installs it with that system.
+    output line) describe the last one. `update_required` (only when `true`): the install found only a
+    newer system on the update source; the next software update (`POST /api/update-apply`)
+    installs the package with that system.
   - The Hub installs packages by itself: `usb-wifi` when the adapter switch is turned on
     (`POST /api/ethernet-save` answers `package_install: true` then) and when the boot finds an
     adapter without it; `usb-storage` with `POST /api/usb-storage` `scan` or `setup`. An update
-    brings every package the Hub uses, or does not update the system.
+    brings every package that is `used`, or does not update the system; the other installed ones
+    when there is room.
 
 #### `POST /api/kernel-packages`
 - **Body**: `{"action": "install" | "remove", "name": "usb-wifi"}` (`name`: one of `packages`).
-  - `install` downloads the package of the running system from the update source
+  - `install` downloads the package of the running system from the update source or the official
+    branch that holds its release
     (`update.sh kpkg-install`), checks it against the signed release manifest and unpacks it to
-    `/cache/kernel6/pkg` on flash (refused when RAM or the flash lacks room; a newer release on
-    the source: `update_required`). A USB Wi-Fi adapter is taken at the next restart; the USB stick
+    `/cache/kernel6/pkg` on flash (refused when RAM or the flash lacks room; only a newer release
+    on the source: `update_required`). A USB Wi-Fi adapter is taken at the next restart; the USB stick
     drivers work at once.
   - `remove`: refused for `usb-storage` while the data are on a stick, for `usb-wifi` while the
     adapter switch is on, and for a package whose driver is loaded.

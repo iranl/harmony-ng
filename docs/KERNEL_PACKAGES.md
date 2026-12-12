@@ -48,7 +48,7 @@ whose data are on a USB stick: init binds the flash's `/cache` for `usb_storage.
 
 ## 3. Build id
 
-A package fits only the kernel it was built with: `TRIM_UNUSED_KSYMS` (PR 1) exports only the
+A package fits only the kernel it was built with: `TRIM_UNUSED_KSYMS` (#442) exports only the
 symbols the built modules use, and modules have no symbol versions. `build/build_kernel6.sh` names
 each kernel build by the first 16 hex digits of the SHA-256 of its `vmlinux.bin` (`kbuild-id`).
 The root file system carries it in `/usr/lib/kernel6/kpkg.build`, each package in `PACKAGE`, and
@@ -57,36 +57,48 @@ the Hub keeps packages under that name: the root file system of another build se
 `modules.alias` cover the package modules as well, so `modprobe.sh` and the alias look-up in
 `rc.sh` work unchanged and find a package module where it is installed.
 
-No new manifest field: `kernel6/pkg/*.tar.gz` are ordinary entries of the signed manifest
-(SHA-256 per file), and the build in the verified tarball's `PACKAGE` must equal the Hub's.
+`kernel6/pkg/*.tar.gz` are ordinary entries of the signed manifest (SHA-256 per file), and the build
+in the verified tarball's `PACKAGE` must equal the Hub's. `kernel6/kbuild-id` is one too: the Hub
+compares its SHA-256 with that of its own build id, so it knows from the manifest alone whether a
+release has its kernel build, without a download.
 
 ## 4. Published
 
 `build/build_rootfs6.sh` writes `build/output/kernel6/kpkg/<name>.tar.gz` with the root file system.
-`scripts/publish_ota.py` adds them under `kernel6/pkg/` whenever it ships the root file system
-(stable, beta, the dev builds of `build/ci_build_all.sh`; `scripts/publish_dev_ota.py` allows the
-two names, optional). The release workflow puts them in `kernel6/kpkg/` of the release bundle for
-`tools/install_kernel6.py`.
+`scripts/publish_ota.py` adds them under `kernel6/pkg/`, and `kernel6/kbuild-id`, whenever it ships
+the root file system (stable, beta, the dev builds of `build/ci_build_all.sh`;
+`scripts/publish_dev_ota.py` allows these names, optional). Every package of `kpkg/index` must be
+there and name that build, or nothing is published: a Hub takes a release without a package as one
+whose root file system has the drivers. The release workflow puts the packages, `kpkg/index` and
+`kbuild-id` in `kernel6/` of the release bundle for `tools/install_kernel6.py`.
 
 ## 5. Install
 
 `update.sh kpkg-install <name>` (the web API runs it in the background):
 
 1. one at a time with an update (`/tmp/ota_update.lock`);
-2. the update source's manifest, verified (`hub_util ota-verify`), and its platform;
-3. the package downloaded (`download_retry`), its SHA-256 checked against the manifest;
-4. its `PACKAGE`: platform and build must be the Hub's. Another build: the update source holds a
-   newer system; exit 4 (`update_required`), the package stays wanted and the next update
-   installs it with the new system (the web UI offers that update as one click);
-5. RAM: the download stays in `/tmp` (tmpfs) until it is unpacked, so it must fit there with
-   1 MB to spare (the size from the signed manifest);
-6. room: the tarball's size × 1.25 + 32 KB, plus the 4 erase blocks the data partition keeps free
-   (`install_room_check`);
+2. the release of the running system (`kpkg_find`): the source in use, the one of the last check,
+   and the official branches of both channels and both platforms, in that order. The first whose
+   verified manifest (`hub_util ota-verify`) has the Hub's platform and kernel build (3.) is used.
+   An apply moves between these branches (a full release is only on the stable one), so the
+   configured one alone does not always hold the Hub's release. A token goes only to the source it
+   was given for; nothing stores one, so a private source that needs a token serves packages only
+   with an update;
+3. none has that build: `update_required` (exit 4) when a source this Hub updates from has a newer
+   version (the next update then brings the package; the web UI offers it as one click). Else
+   (a local build, an older release) exit 1 with the reason: an update would change nothing;
+4. room: the tarball's size from the manifest × 1.25 + 32 KB, plus the 4 erase blocks the data
+   partition keeps free (`install_room_check`);
+5. RAM: the download stays in `/tmp` (tmpfs) until it is unpacked, so `/tmp` and `MemAvailable`
+   must have its size and 1 MB more;
+6. the package downloaded (`download_retry`), its SHA-256 checked against the manifest, and its
+   `PACKAGE`: name, platform and build;
 7. unpacked to `.<name>.new`, then renamed over the installed one.
 
-The name goes to `/cache/kernel6/kpkg-wanted`: a package once asked for stays wanted until
+The name goes to `/cache/kernel6/kpkg-wanted`, so that updates bring the package along (8.), until
 `kpkg-remove`. `kpkg-remove <name>` refuses `usb-storage` while the data are on a stick, `usb-wifi`
-while the adapter switch is on, and a package whose module is loaded. `kpkg-status` lists them.
+while the adapter switch is on, and a package whose module is loaded; both web UIs offer it for a
+package nothing uses. `kpkg-status` lists them.
 
 ### 5.1 Automatic installs
 
@@ -100,7 +112,9 @@ The user never has to install a package by hand:
 - **USB storage set-up**: `usb_storage.sh scan` and `setup` install the package first.
 - **Rescue boot of a stick Hub without the package**: `rc.sh` installs it and restarts onto the
   stick; when the update source holds a newer system, it runs the update instead, which brings the
-  package and restarts.
+  package and restarts. It runs the root image's own `update.sh` and `hub_util`
+  (`/usr/lib/kernel6`): in the rescue `/data` is the flash's copy from the day the data moved to the
+  stick, and its `update.sh` may not know packages.
 
 ## 6. Load
 
@@ -125,30 +139,38 @@ The user never has to install a package by hand:
 
 ## 8. Kernel updates
 
-An update replaces the root file system (and the kernel) with another build. `update.sh` fetches the
-new build's packages **before** it writes the kernel (`kernel6_fetch`):
+An update replaces the root file system (and the kernel) with another build. `update.sh` gets the
+new build's packages **before** it writes the kernel:
 
-- which: the packages installed now, those in `kpkg-wanted`, `usb-storage` when the data are on a
-  stick, and `usb-wifi` while the adapter switch is on (also the first update from an image that
-  has every driver);
-- they count in the room check (one partition: the root file system and the packages);
-- stored in `/cache/kernel6/pkg/<new build>/` after the root file system is staged
-  (`apply_kernel6`); `rootfs.sqfs.kpkg` records the staged root file system they belong to;
-- every one is required: one that cannot be fetched or stored, and the system is not updated
-  (no kernel written, the staged root file system removed), with the reason. So no update leaves
-  a Hub without a feature it had. A package the new release does not publish at all is skipped:
-  its root file system has those drivers.
+- **required** (`kpkg_required`): `usb-storage` when the data are on a stick, `usb-wifi` while the
+  adapter switch is on (also in the first update from an image that has every driver). They count in
+  the room check with the root file system and are stored in `/cache/kernel6/pkg/<new build>/`
+  right after it, before anything is installed (`kernel6_fetch`). One that cannot be fetched or
+  stored stops the update with nothing changed;
+- **the others** (installed, or in `kpkg-wanted`, and nothing uses them now): after the install, when
+  there is room and RAM (`kpkg_bring_optional`). One that cannot come is named in the log, and
+  never stops an update. A refusal for lack of room names them with the command to remove them;
+- a package the new release does not publish is skipped: its root file system has those drivers;
+- every package must have the release's platform and kernel build, whatever its file says;
+- `rootfs.sqfs.kpkg` records the staged root file system whose packages are there. After a failed
+  kernel write the packages stay: the retry finds them by their SHA-256 and neither fetches nor
+  counts them again. Another release's update, or the next boot, removes them.
 
 **Transition**: the first update to a release with packages is applied by the installed `update.sh`
 of the older release, which does not know packages. The new `safe_reboot.sh` (taken from the new
-bundle, as the transition hook) runs the new `update.sh kpkg-sync` before the restart: it finds the
-staged root file system, checks it against the manifest and stores the packages. If that still
-fails on a stick Hub, the rescue boot of 7. fetches the package.
+bundle, as the transition hook) runs the new `update.sh kpkg-sync` before the restart. It finds the
+release by the staged root file system, on the same sources as an install (5.): the crossing from
+v4 to v4-time64, or a beta Hub that took a full release, staged one that the Hub's own branch does
+not have. When that fails and the Hub's data are on a stick, or a USB adapter is its Wi-Fi, the Hub
+does **not** restart: the old system runs on, the services start again, and the web UI shows the
+reason as the update's error. The next restart tries again (`safe_reboot.sh --force` restarts
+anyway).
 
-`tools/install_kernel6.py` does the same for an update over SSH: it pushes the wanted packages of the
-bundle's `kernel6/kpkg/` before it writes the kernel. Any failure removes the staged root file
-system and writes nothing; images copied without their `kpkg/` are refused when the Hub uses
-packages.
+`tools/install_kernel6.py` does the same for an update over SSH: it pushes the packages the Hub uses
+from `kernel6/kpkg/` before it writes the kernel. `kpkg/index` tells which packages the build has: one
+that the Hub uses and that is not in the folder, one of another kernel build, or images without an
+index (an incomplete copy, or a build from before the packages) are refused before anything is
+changed. `--force` goes on without them.
 
 ## 9. Flash room
 
@@ -165,16 +187,17 @@ The project rule: no change adds more than 100 KB of RAM per 100 KB of flash it 
 - no daemon: an install is one `update.sh` run (the API's background job, or `rc.sh`'s one-shot
   job that waits at most 3 minutes for a route), which ends with it;
 - the download sits in `/tmp` (tmpfs) only until it is unpacked to flash (at most about 760 KB for
-  `usb-storage`), checked against the free RAM first; during an update the packages join the
-  root file system image in `/tmp` (2.7 MB now, 3.8 MB before the split), so the peak stays below
-  what the image alone took before;
+  `usb-storage`), checked against the free RAM first, one package at a time. In an update the
+  required ones are fetched when the root file system image (2.7 MB) has left `/tmp` and stored
+  before the bundle comes, so they do not raise its peak. The others are fetched after the
+  install, beside the kernel image and the unpacked bundle, and only when the RAM is free;
 - `/var/volatile/firmware` holds only symbolic links (a few KB of tmpfs), and only with the
   `usb-wifi` package;
 - module code in RAM is the same as before: a driver takes RAM only when it is loaded.
 
 ## 11. Web UI and API
 
-- `GET /api/kernel-packages`: `build`, `packages` (`name`, `installed`, `needed`, `reason`,
+- `GET /api/kernel-packages`: `build`, `packages` (`name`, `installed`, `needed`, `used`, `reason`,
   `driver`, `restart_needed`), `busy`, `failed`, `update_required`, `message`.
 - `POST /api/kernel-packages` `{"action": "install"|"remove", "name": ...}`: 202, follow `busy`.
 - `POST /api/ethernet-save`: `package_install` when the adapter switch started the install.
@@ -182,7 +205,7 @@ The project rule: no change adds more than 100 KB of RAM per 100 KB of flash it 
 
 See [API.md](API.md#get-apikernel-packages). Web UIs: the legacy UI (`android-app/`) shows the
 state under the USB Wi-Fi adapter switch (Network) and on the USB storage card (System), with
-Install (a failed automatic install) and Update the Hub (`update_required`). The new UI
+Install (a failed automatic install), Remove (nothing uses it) and Update the Hub (`update_required`). The new UI
 (`app/ui`) has a Drivers list on its Network and System settings pages.
 
 ## 12. Open points

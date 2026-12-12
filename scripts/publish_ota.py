@@ -103,10 +103,31 @@ def get_file_hashes(path: Path):
             h_sha.update(chunk)
     return h_md5.hexdigest().lower(), h_sha.hexdigest().lower()
 
+def kernel6_packages(k6_src: Path) -> list[Path]:
+    """kbuild-id and the kernel module packages of the Linux 6.18 system in k6_src. Every package of
+    kpkg/index must be there and fit that kernel build: a release without one tells the Hubs that
+    its root file system has those drivers (update.sh kpkg_plan), and they would lose them."""
+    kbuild, index = k6_src / "kbuild-id", k6_src / "kpkg" / "index"
+    for f in (kbuild, index):
+        if not f.is_file():
+            raise SystemExit(f"[!] {f} is missing (build/build_kernel6.sh): the kernel module packages are not known")
+    build = kbuild.read_text().strip()
+    files = [kbuild]
+    for name in sorted({line.split()[0] for line in index.read_text().splitlines() if line.strip()}):
+        pkg = k6_src / "kpkg" / f"{name}.tar.gz"
+        if not pkg.is_file():
+            raise SystemExit(f"[!] {pkg} is missing (build/build_rootfs6.sh), and {index} lists it")
+        with tarfile.open(pkg, "r:gz") as tar:
+            info = tar.extractfile("PACKAGE").read().decode("ascii").splitlines()
+        if f"name={name}" not in info or f"build={build}" not in info:
+            raise SystemExit(f"[!] {pkg} is not the {name} package of kernel build {build}")
+        files.append(pkg)
+    return files
+
+
 def package_ota(output_dir: Path, version: str, ota_installable: bool = True, channel: str = "stable"):
     print(f"[*] Packaging OTA release v{version} to {output_dir}...")
     if output_dir.exists():
-        import shutil
         shutil.rmtree(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
 
@@ -140,7 +161,6 @@ def package_ota(output_dir: Path, version: str, ota_installable: bool = True, ch
         src = find_candidate_file(bname, MIPS_SEARCH_PATHS)
         if src and src.exists():
             dst = mips_target / bname
-            import shutil
             shutil.copy2(src, dst)
             md5, sha = get_file_hashes(dst)
             manifest_files[f"bin/mips/{bname}"] = {
@@ -157,7 +177,6 @@ def package_ota(output_dir: Path, version: str, ota_installable: bool = True, ch
     for lname in HUB_LIBRARIES:
         src = find_candidate_file(lname, MIPS_SEARCH_PATHS + [REPO_ROOT / "payload" / "lib"])
         if src and src.exists():
-            import shutil
             lib_target.mkdir(parents=True, exist_ok=True)
             dst = lib_target / lname
             shutil.copy2(src, dst)
@@ -196,7 +215,6 @@ def package_ota(output_dir: Path, version: str, ota_installable: bool = True, ch
         src = find_candidate_file(bname, ARM_SEARCH_PATHS)
         if src and src.exists():
             dst = arm_target / bname
-            import shutil
             shutil.copy2(src, dst)
             md5, sha = get_file_hashes(dst)
             manifest_files[f"bin/arm/{bname}"] = {
@@ -252,13 +270,15 @@ def package_ota(output_dir: Path, version: str, ota_installable: bool = True, ch
     # drivers its root file system leaves out, docs/KERNEL_PACKAGES.md). Only with its root file
     # system: a package fits only the kernel build it came from (its PACKAGE names it). update.sh
     # kpkg-install fetches one on demand, and an update the ones a Hub uses.
+    # kernel6/kbuild-id names that build: update.sh finds the release of the running system by it.
     if "kernel6/harmony-hub-rootfs.sqfs" in manifest_files:
-        for pkg in sorted((k6_src / "kpkg").glob("*.tar.gz")):
-            (k6_target / "pkg").mkdir(parents=True, exist_ok=True)
-            dst = k6_target / "pkg" / pkg.name
-            shutil.copy2(pkg, dst)
+        for src in kernel6_packages(k6_src):
+            name = "pkg/" + src.name if src.parent.name == "kpkg" else src.name
+            dst = k6_target / name
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(src, dst)
             md5, sha = get_file_hashes(dst)
-            manifest_files[f"kernel6/pkg/{pkg.name}"] = {"size": dst.stat().st_size, "md5": md5, "sha256": sha}
+            manifest_files[f"kernel6/{name}"] = {"size": dst.stat().st_size, "md5": md5, "sha256": sha}
 
     # 5. Unified Hub OTA bundle (hub_ota.tar.gz)
     hub_tar = output_dir / "hub_ota.tar.gz"
@@ -395,7 +415,6 @@ def promote_staging(tarball: Path, output_dir: Path) -> str:
     """A pre-release's OTA staging (release asset ota-staging-v<version>.tar.gz, signed) as the
     stable release: unpacked, release.json set to the stable channel. The signed manifest is
     unchanged. Returns the version."""
-    import shutil
     import tarfile
     if output_dir.exists():
         shutil.rmtree(output_dir)
@@ -501,7 +520,6 @@ def carry_branch_files(work: Path, remote_url: str, branch: str, staging_dir: Pa
 def push_to_ota_branch(staging_dir: Path, version: str, remote_url: str = None, branch: str = "ota"):
     print(f"[*] Preparing git commit on single squashed branch '{branch}'...")
     import tempfile
-    import shutil
 
     with tempfile.TemporaryDirectory() as tmp_git:
         tmp_path = Path(tmp_git)
