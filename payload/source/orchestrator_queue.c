@@ -3,6 +3,7 @@
 #include "config_store.h"
 #include "cJSON.h"
 #include "hw_action.h"
+#include "device_state.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -446,5 +447,101 @@ int orch_build_steps(const char *current_id, const char *target_id,
 
     if (main_count_out) *main_count_out = main_count;
     if (bg_count_out) *bg_count_out = bg_count;
+    return 0;
+}
+
+/* The device's power as its state source sees it (docs/API.md 13.5): "on" or "off" when the
+ * source gives a value and can see the device, "unknown" otherwise, "" when the device has no
+ * state source (stateSource assumed) */
+static void device_power_state(const char *device_id, char *out, size_t len) {
+    out[0] = '\0';
+    cJSON *arr = device_state_entries(device_id);
+    const cJSON *e = cJSON_GetArrayItem(arr, 0);
+    if (e) {
+        const cJSON *p = cJSON_GetObjectItemCaseSensitive(e, "power");
+        int avail = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(e, "available"));
+        const char *v = cJSON_IsString(p) ? p->valuestring : NULL;
+        snprintf(out, len, "%s", avail && v && (strcmp(v, "on") == 0 || strcmp(v, "off") == 0) ? v : "unknown");
+    }
+    cJSON_Delete(arr);
+}
+
+static int is_power_toggle_step(const orch_step_t *s) {
+    return s->type == STEP_ACT_DEVICE_CMD &&
+           (strcasecmp(s->command_name, "PowerToggle") == 0 || strcasecmp(s->command_name, "Power") == 0);
+}
+
+int orch_build_device_power(const char *device_id, int on, orch_step_t *steps, size_t max,
+                            size_t *count_out, orch_device_power_info_t *info) {
+    if (count_out) *count_out = 0;
+    if (!device_id || !device_id[0] || !steps || max < 3 || !count_out || !info) return -1;
+    memset(info, 0, sizeof(*info));
+    struct ir_inventory *ir_inv = (struct ir_inventory *)calloc(1, sizeof(*ir_inv));
+    if (!ir_inv) return -1;
+    if (load_ir_inventory(ir_inv) != 0) {
+        free(ir_inv);
+        return -1;
+    }
+    const struct ir_device *dev = NULL;
+    for (int j = 0; j < ir_inv->device_count && !dev; j++) {
+        if (strcmp(ir_inv->devices[j].id, device_id) == 0) dev = &ir_inv->devices[j];
+    }
+    if (!dev) {
+        free_ir_inventory(ir_inv);
+        free(ir_inv);
+        return -5;
+    }
+    snprintf(info->name, sizeof(info->name), "%s", dev->name);
+    device_power_state(dev->id, info->power_state, sizeof(info->power_state));
+
+    size_t count = 0;
+    uint32_t t_sim = 0;
+    /* the last two places are kept for the warm-up and the link close */
+    size_t max_cmds = max - 2;
+    char bt_host[32];
+    int bt_disconnect = hw_device_bt_host(dev->id, bt_host, sizeof(bt_host));
+    if (dev->is_power_always_on) {
+        /* nothing to switch; a power off still closes its Bluetooth link, as an activity does */
+        snprintf(info->reason, sizeof(info->reason), "power_always_on");
+    } else {
+        append_device_power(steps, &count, max_cmds, dev, on, &t_sim);
+        /* A power toggle whose result the device state already shows would switch the device
+         * the wrong way (docs/ACTIVITY_FSM_DESIGN.md 5.3): it is left out. "unknown", or no state
+         * source, sends it, as an activity does. Discrete PowerOn and PowerOff always go out. */
+        int known = strcmp(info->power_state, "on") == 0 || strcmp(info->power_state, "off") == 0;
+        int matches = known && (strcmp(info->power_state, on ? "on" : "off") == 0);
+        size_t w = 0, cmds = 0;
+        for (size_t i = 0; i < count; i++) {
+            if (matches && is_power_toggle_step(&steps[i])) {
+                snprintf(info->reason, sizeof(info->reason), on ? "already_on" : "already_off");
+                continue;
+            }
+            if (steps[i].type != STEP_ACT_DELAY) cmds++;
+            if (w != i) steps[w] = steps[i];
+            w++;
+        }
+        count = w;
+        /* a sequence left with delays only (or none at all) sends nothing */
+        if (cmds == 0) {
+            count = 0;
+            if (!info->reason[0]) snprintf(info->reason, sizeof(info->reason), "no_power_commands");
+        } else if (on && dev->power_on_delay > 0) {
+            /* the device's warm-up, as an activity waits for it before its own steps */
+            memset(&steps[count], 0, sizeof(orch_step_t));
+            steps[count].type = STEP_ACT_DELAY;
+            steps[count].delay_ms = (uint32_t)dev->power_on_delay;
+            snprintf(steps[count].description, sizeof(steps[count].description), "Warmup delay %dms",
+                     dev->power_on_delay);
+            count++;
+        }
+    }
+    /* the link close after the power off, as an activity closes it (orch_build_steps section 2) */
+    if (!on && bt_disconnect) append_bt_disconnect(steps, &count, max, dev, &t_sim);
+    uint32_t total = 0;
+    for (size_t i = 0; i < count; i++) total += steps[i].delay_ms + steps[i].hold_ms;
+    info->duration_ms = total;
+    free_ir_inventory(ir_inv);
+    free(ir_inv);
+    *count_out = count;
     return 0;
 }

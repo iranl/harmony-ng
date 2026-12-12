@@ -64,6 +64,15 @@ static void queue_unlock(void) {
  * One slot, the latest request wins (the user's last word), the running target is never queued. */
 static char g_queued_act[32];
 
+/* A device-power job (POST /api/device-power, orch_power_device): the device whose power steps
+ * the main queue runs, "" when the queue runs an activity's (or nothing). It runs in the activity
+ * the Hub is in and changes neither the activity nor the state: an activity switch asked while
+ * it runs waits behind it (g_queued_act), Help and another device-power job are refused. No
+ * activity_progress frames for its steps (they would name an activity that is not switching).
+ * Written and read under the queue lock. */
+static char g_device_job[32];
+static int g_device_job_on;
+
 static orch_step_t g_queue[ORCH_MAX_STEPS];
 static size_t g_queue_len = 0;
 static size_t g_current_step = 0;
@@ -428,6 +437,7 @@ static void cancel_locked(void) {
     /* empty the queues first, so the state event below says nothing is being sent */
     g_queue_len = 0;
     g_current_step = 0;
+    g_device_job[0] = '\0';
     pthread_mutex_lock(&g_bg_lock);
     g_bg_len = 0;
     memset(g_bg_queue, 0, sizeof(g_bg_queue));
@@ -860,7 +870,7 @@ static int orch_tick_locked(void) {
             delay += hw_hold_clamp_ms((long)step->hold_ms);
         g_next_deadline_ms = get_now_ms() + delay;
 
-        if (g_progress_cb) {
+        if (g_progress_cb && !g_device_job[0]) {
             g_progress_cb(g_target_act, g_state, (int)g_current_step + 1,
                           (int)g_queue_len, step->description, step_rc, -1, g_cb_user_data);
         }
@@ -872,6 +882,25 @@ static int orch_tick_locked(void) {
      * background steps are still to be sent */
     g_queue_len = 0;
     g_current_step = 0;
+    if (g_device_job[0]) {
+        /* a device-power job: no activity changed, so no "Transition completed" frame; the state
+         * event below says nothing is being sent any more */
+        ORCH_LOG("Orch: device %s powered %s, %d step(s) not sent", g_device_job, g_device_job_on ? "on" : "off",
+                 g_failed_steps);
+        if (g_failed_steps > 0) {
+            HUB_LOG_WARN("Orch: %d power step(s) of device %s could not be sent", g_failed_steps, g_device_job);
+        }
+        g_device_job[0] = '\0';
+        pthread_mutex_lock(&g_act_lock);
+        set_state(g_state);
+        pthread_mutex_unlock(&g_act_lock);
+        if (g_recheck_current && g_bg_len == 0) {
+            g_recheck_current = 0;
+            orch_check_current_known();
+        }
+        orch_start_queued();
+        return (g_bg_len > 0 || g_queue_len > 0) ? 1 : 0;
+    }
     pthread_mutex_lock(&g_act_lock);
     if (g_state != ORCH_STATE_RUNNING && g_state != ORCH_STATE_IDLE) {
         strncpy(g_current_act, g_target_act, sizeof(g_current_act) - 1);
@@ -950,6 +979,27 @@ static int step_transport_off(const orch_step_t *step) {
                                                step->plugin[0] ? step->plugin : NULL);
 }
 
+/* One step of a plan as the dry runs list it (4.3, 4.11, 4.4b); switched: name the Switched
+ * markers (main steps only) */
+static cJSON *step_json(const orch_step_t *step, int switched) {
+    cJSON *st = cJSON_CreateObject();
+    if (!st) return NULL;
+    cJSON_AddStringToObject(st, "description", step->description);
+    cJSON_AddNumberToObject(st, "type", (int)step->type);
+    if (switched && (step->type == STEP_ACT_SWITCHED || step->type == STEP_ACT_STOP_SWITCHED)) {
+        cJSON_AddStringToObject(st, "stepType", "Switched");
+    }
+    if (step->device_id[0]) cJSON_AddStringToObject(st, "deviceId", step->device_id);
+    if (step->command_name[0]) cJSON_AddStringToObject(st, "command", step->command_name);
+    /* a combined device's command whose transport is off its list: the run skips it */
+    if (step_transport_off(step))
+        cJSON_AddStringToObject(st, "notSent", "transport off");
+    cJSON_AddNumberToObject(st, "delayMs", step->delay_ms);
+    /* the key held before the delay runs; trueEndMs counts it */
+    if (step->hold_ms > 0) cJSON_AddNumberToObject(st, "holdMs", hw_hold_clamp_ms((long)step->hold_ms));
+    return st;
+}
+
 static void orch_format_preview_json(const char *target_id,
                                      const orch_step_t *steps, size_t count,
                                      const orch_bg_step_t *bg_steps, size_t bg_count,
@@ -963,36 +1013,13 @@ static void orch_format_preview_json(const char *target_id,
 
     cJSON *arr = cJSON_CreateArray();
     for (size_t i = 0; i < count; i++) {
-        cJSON *st = cJSON_CreateObject();
-        cJSON_AddStringToObject(st, "description", steps[i].description);
-        cJSON_AddNumberToObject(st, "type", (int)steps[i].type);
-        if (steps[i].type == STEP_ACT_SWITCHED || steps[i].type == STEP_ACT_STOP_SWITCHED) {
-            cJSON_AddStringToObject(st, "stepType", "Switched");
-        }
-        if (steps[i].device_id[0]) cJSON_AddStringToObject(st, "deviceId", steps[i].device_id);
-        if (steps[i].command_name[0]) cJSON_AddStringToObject(st, "command", steps[i].command_name);
-        /* a combined device's command whose transport is off its list: the run skips it */
-        if (step_transport_off(&steps[i]))
-            cJSON_AddStringToObject(st, "notSent", "transport off");
-        cJSON_AddNumberToObject(st, "delayMs", steps[i].delay_ms);
-        /* the key held before the delay runs; trueEndMs counts it */
-        if (steps[i].hold_ms > 0) cJSON_AddNumberToObject(st, "holdMs", hw_hold_clamp_ms((long)steps[i].hold_ms));
-        cJSON_AddItemToArray(arr, st);
+        cJSON_AddItemToArray(arr, step_json(&steps[i], 1));
     }
     cJSON_AddItemToObject(pj, "steps", arr);
 
     cJSON *bg_arr = cJSON_CreateArray();
     for (size_t i = 0; i < bg_count; i++) {
-        cJSON *st = cJSON_CreateObject();
-        cJSON_AddStringToObject(st, "description", bg_steps[i].step.description);
-        cJSON_AddNumberToObject(st, "type", (int)bg_steps[i].step.type);
-        if (bg_steps[i].step.device_id[0]) cJSON_AddStringToObject(st, "deviceId", bg_steps[i].step.device_id);
-        if (bg_steps[i].step.command_name[0]) cJSON_AddStringToObject(st, "command", bg_steps[i].step.command_name);
-        if (step_transport_off(&bg_steps[i].step))
-            cJSON_AddStringToObject(st, "notSent", "transport off");
-        cJSON_AddNumberToObject(st, "delayMs", bg_steps[i].step.delay_ms);
-        if (bg_steps[i].step.hold_ms > 0)
-            cJSON_AddNumberToObject(st, "holdMs", hw_hold_clamp_ms((long)bg_steps[i].step.hold_ms));
+        cJSON *st = step_json(&bg_steps[i].step, 0);
         cJSON_AddNumberToObject(st, "relativeOffsetMs", bg_steps[i].relative_offset_ms);
         cJSON_AddNumberToObject(st, "anchorStep", bg_steps[i].anchor_step);
         cJSON_AddItemToArray(bg_arr, st);
@@ -1073,6 +1100,24 @@ static int switch_activity_locked(const char *target_activity_id, int dry_run,
             g_progress_cb(target_activity_id, g_state, 0, 0, "Transition completed", 0, 0, g_cb_user_data);
         }
         return 0;
+    }
+    /* A device-power job runs: the switch waits behind it, as behind a transition (the latest
+     * request wins), so the two never send at the same time and the job's steps are not dropped.
+     * A dry run does not touch the queue. */
+    if (!dry_run && g_device_job[0]) {
+        int changed = (strcmp(g_queued_act, target_activity_id) != 0);
+        if (changed) {
+            snprintf(g_queued_act, sizeof(g_queued_act), "%s", target_activity_id);
+            set_state(g_state); /* the event carries the queued id */
+        }
+        char job[sizeof(g_device_job)];
+        snprintf(job, sizeof(job), "%s", g_device_job);
+        pthread_mutex_unlock(&g_act_lock);
+        if (changed) {
+            printf("[*] Orch: %s requested while device %s is being powered, queued\n", target_activity_id, job);
+            fflush(stdout);
+        }
+        return 1;
     }
     pthread_mutex_unlock(&g_act_lock);
 
@@ -1168,6 +1213,54 @@ int orch_power_off_if_in(const char *act_id) {
     return rc;
 }
 
+int orch_power_device(const char *device_id, int on, int dry_run, orch_device_power_info_t *info,
+                      cJSON **steps_out) {
+    if (steps_out) *steps_out = NULL;
+    if (!info) return -1;
+    memset(info, 0, sizeof(*info));
+    if (!device_id || !device_id[0]) return -1;
+    orch_step_t *steps = (orch_step_t *)calloc(ORCH_MAX_STEPS, sizeof(orch_step_t));
+    if (!steps) return -1;
+    queue_lock();
+    size_t n = 0;
+    int rc = orch_build_device_power(device_id, on, steps, ORCH_MAX_STEPS, &n, info);
+    if (rc == 0) info->step_count = n;
+    if (rc == 0 && !dry_run) {
+        /* Refused, not queued, while something else sends: the job would interleave with a
+         * switch's or Help's commands, and a second job would drop the first one's steps */
+        pthread_mutex_lock(&g_act_lock);
+        if (g_device_job[0]) {
+            snprintf(info->busy, sizeof(info->busy), "device_power");
+            snprintf(info->busy_id, sizeof(info->busy_id), "%s", g_device_job);
+            rc = -2;
+        } else if (orch_is_busy() || orch_is_sending()) {
+            snprintf(info->busy, sizeof(info->busy), "activity_switch");
+            snprintf(info->busy_id, sizeof(info->busy_id), "%s", orch_is_busy() ? g_target_act : g_current_act);
+            rc = -2;
+        }
+        pthread_mutex_unlock(&g_act_lock);
+        if (rc == 0 && n > 0) {
+            g_failed_steps = 0;
+            orch_enqueue_steps(steps, n);
+            snprintf(g_device_job, sizeof(g_device_job), "%s", device_id);
+            g_device_job_on = on;
+            ORCH_LOG("Orch: power %s device %s, %zu step(s), %u ms", on ? "on" : "off", device_id, n,
+                     info->duration_ms);
+            pthread_mutex_lock(&g_act_lock);
+            set_state(g_state); /* same activity and state: the event carries sending true */
+            pthread_mutex_unlock(&g_act_lock);
+        }
+    }
+    queue_unlock();
+    if (rc == 0 && steps_out) {
+        cJSON *arr = cJSON_CreateArray();
+        for (size_t i = 0; arr && i < n; i++) cJSON_AddItemToArray(arr, step_json(&steps[i], 1));
+        *steps_out = arr;
+    }
+    free(steps);
+    return rc;
+}
+
 static int is_power_toggle(const orch_step_t *s) {
     return s->type == STEP_ACT_DEVICE_CMD &&
            (strcasecmp(s->command_name, "PowerToggle") == 0 || strcasecmp(s->command_name, "Power") == 0);
@@ -1199,7 +1292,7 @@ static int repair_activity_locked(const char *act_id, int dry_run, orch_toggle_t
     *toggle_count = 0;
     if (!act_id || !act_id[0] || strcmp(act_id, ORCH_POWEROFF_ID) == 0) return -3;
     if (!dry_run) {
-        if (orch_is_busy()) return -2;
+        if (orch_is_busy() || g_device_job[0]) return -2;
         pthread_mutex_lock(&g_act_lock);
         int running = (strcmp(g_current_act, act_id) == 0);
         pthread_mutex_unlock(&g_act_lock);

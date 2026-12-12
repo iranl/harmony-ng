@@ -4,6 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include "hw_action.h"
+#include "cJSON.h"
 
 #define ORCH_MAX_STEPS 128
 #define ORCH_POWEROFF_ID "-1"
@@ -52,6 +53,21 @@ typedef struct {
     char device_id[32];
     char command[64];
 } orch_toggle_t;
+
+/* A request to power one device (orch_power_device, POST /api/device-power, roadmap 3.13) */
+typedef struct {
+    char name[128];
+    /* "" or why steps are left out: power_always_on, no_power_commands, already_on, already_off */
+    char reason[32];
+    /* the device state (docs/API.md 13.5): on, off, unknown; "" without a state source */
+    char power_state[8];
+    uint32_t duration_ms; /* the steps' delays and holds together */
+    size_t step_count;    /* 0: nothing to send */
+    /* when refused as busy: "activity_switch" (an activity switch or Help, or the commands of one
+     * still going out) or "device_power" (another device's job), and that activity or device */
+    char busy[16];
+    char busy_id[32];
+} orch_device_power_info_t;
 
 /* Progress callback for WebSocket broadcasts. step_error: 0, or the negative result of the step
  * the frame reports (its command could not be sent). failed_steps: -1 when the frame does not
@@ -133,6 +149,21 @@ int orch_power_off_if_in(const char *act_id);
  */
 int orch_repair_activity(const char *act_id, int dry_run, orch_toggle_t *toggles, size_t max_toggles,
                          size_t *toggle_count, char *preview_json, size_t preview_len);
+
+/*
+ * Power one device on (on = 1) or off with the steps an activity switch would send for it
+ * (orch_build_device_power: its power sequence or the fallback commands, the warm-up, the close
+ * of a Bluetooth link). The steps run through the main queue in the activity the Hub is in: the
+ * activity and the state do not change, and no activity_progress frames are sent for them. An
+ * activity switch requested meanwhile waits behind the job (queued as during a transition).
+ * With dry_run nothing is sent, at any time. steps_out (may be NULL) receives the steps as the
+ * dry runs list them (the caller deletes it).
+ * Returns 0 (queued, or nothing to send: info->step_count 0, info->reason), -5 unknown device,
+ * -2 refused: an activity switch or Help runs or its commands are still going out, or another
+ * device-power job runs (info->busy, info->busy_id), -1 on error.
+ */
+int orch_power_device(const char *device_id, int on, int dry_run, orch_device_power_info_t *info,
+                      cJSON **steps_out);
 
 /*
  * Directly enqueue a step sequence for execution.
