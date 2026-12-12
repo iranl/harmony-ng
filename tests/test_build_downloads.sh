@@ -147,6 +147,10 @@ for arch in mips arm; do
     [ ! -s "$WORK/log" ] || { echo "FAIL: $arch: another toolchain's compiler ran:"; cat "$WORK/log"; exit 1; }
     [ -f "$WORK/tc/repo/build/tmp/busybox-1.36.1-$arch/busybox.links" ] \
         || { echo "FAIL: $arch: a 2017.05 build replaced the source folder of the 2026.08-1 build"; exit 1; }
+    # busybox_stock keeps its own date: another one changes its MD5, and deploy_remote.py would
+    # rewrite /data/busybox on every stock-kernel remote
+    grep -qF '(2026-11-30 08:00:00 UTC)"' "$WORK/tc/repo/build/tmp/busybox-1.36.1-$arch-2017.05/libbb/messages.c" \
+        || { echo "FAIL: $arch: busybox_stock no longer has the build date of the released one"; exit 1; }
     ! grep -q 'Toolchain:' "$WORK/out" || { echo "FAIL: $arch: the build went on without its toolchain"; cat "$WORK/out"; exit 1; }
 done
 [ ! -e "$WORK/tc/repo/payload/bin/busybox_stock" ] && [ ! -e "$WORK/tc/repo/remote/bin/busybox_stock" ] \
