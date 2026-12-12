@@ -138,7 +138,7 @@ uclibc_version_of() {
 if [ -n "${CC:-}" ]; then
     platform_of "$CC" > "$OUT/platform"
     # the uClibc-ng version, HARMONY_REMOTE_LIBC_ID of these binaries (ota_source.h): the remote's
-    # shared-library image must link the same one (scripts/publish_ota.py shared_libc_differs)
+    # shared-library image must link the same one (scripts/publish_ota.py check_shared_libc)
     uclibc_version_of "$CC" > "$OUT/libc"
     echo "[-] Platform: $(cat "$OUT/platform")"
 fi

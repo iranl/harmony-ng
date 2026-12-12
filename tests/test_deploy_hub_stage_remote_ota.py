@@ -9,6 +9,8 @@ replaced.
 
 from __future__ import annotations
 
+import contextlib
+import io
 import pathlib
 import subprocess
 import sys
@@ -36,7 +38,31 @@ class StageRemoteOta(unittest.TestCase):
         self.d.run_ssh = lambda cmd: (self.ssh.append(cmd), subprocess.CompletedProcess(cmd, 0, "", ""))[1]
         self.d.deploy_file_if_changed = lambda src, dst, perm="755", selftest="": (self.uploads.append((src.name, dst)), True)[1]
 
+    def write_libc(self, hub: str | None, remote: str | None) -> None:
+        for path, value in (("build/output/libc", hub), ("remote/bin/shared/libc", remote)):
+            f = self.d.repo_root / path
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.unlink(missing_ok=True)
+            if value:
+                f.write_text(value + "\n")
+
+    def test_shared_one_of_another_c_library_not_staged(self):
+        for n in ("remote_ui.ota.gz", "remote_ui-shared.ota.gz"):
+            (self.bin / n).write_bytes(n.encode())
+        for hub, remote in (("1.0.59", "1.0.60"), ("1.0.59", None), (None, "1.0.59"), (None, None)):
+            with self.subTest(hub=hub, remote=remote):
+                self.uploads.clear()
+                self.ssh.clear()
+                self.write_libc(hub, remote)
+                err = io.StringIO()
+                with contextlib.redirect_stderr(err):
+                    self.d.stage_remote_ota_images()
+                self.assertEqual(self.uploads, [("remote_ui.ota.gz", "/tmp/remote_ui.ota.gz")])
+                self.assertIn("rm -f /tmp/remote_ui-shared.ota.gz 2>/dev/null || true", self.ssh)
+                self.assertIn("remote_ui-shared.ota.gz not staged", err.getvalue())
+
     def test_both_built_both_staged(self):
+        self.write_libc("1.0.59", "1.0.59")
         for n in ("remote_ui.ota.gz", "remote_ui-shared.ota.gz"):
             (self.bin / n).write_bytes(n.encode())
         self.d.stage_remote_ota_images()

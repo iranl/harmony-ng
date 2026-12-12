@@ -28,6 +28,9 @@ bool rf_ota_verify_manifest_for(const char *name, const uint8_t *digest, char *e
  * manifest in /tmp: 0 when it is there, 3 when the release lists no such image, else another
  * value. update.sh fetch-remote-ota, else hub_fetch; tests replace it. */
 extern int (*g_rf_ota_fetch)(const char *name, const char *path);
+/* One download of it without update.sh: url to path with hub_fetch, 0 when it ended well; tests
+ * replace it */
+extern int (*g_rf_ota_hub_fetch)(const char *url, const char *path, int timeout_s);
 /* The manifest file names bin/arm/<name>. Only whether to ask for it: the check of the signature
  * and the digest is rf_ota_verify_manifest_for */
 bool rf_ota_manifest_lists(const char *manifest, const char *name);

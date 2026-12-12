@@ -419,12 +419,23 @@ class HubDeployer:
             self.purge_obsolete_assets()
         return True
 
+    def local_libc_versions(self) -> tuple[str, str]:
+        """The C library version of the local Hub binaries and of the shared-library remote_ui, as
+        build/compile_all.sh wrote them; "" when there is none."""
+        versions = []
+        for path in (self.repo_root / "build" / "output" / "libc",
+                     self.repo_root / "remote" / "bin" / "shared" / "libc"):
+            versions.append(path.read_text(encoding="utf-8").strip() if path.is_file() else "")
+        return versions[0], versions[1]
+
     def stage_remote_ota_images(self) -> None:
         """Local remote OTA images into the Hub's /tmp (RAM only, no flash wear) with
         --stage-remote-ota: the static one and, when built (build/compile_all.sh
         remote/bin/shared), the shared-library one that hub_rf sends to remotes whose root file
         system has its C library (rf_ota.h). A staged image wins over a download, so a shared one
-        not built here is removed: an older staged one would go to those remotes instead. Both
+        not built here is removed: an older staged one would go to those remotes instead. The same
+        for one that links another C library version than the Hub binaries (publish_ota.py stops a
+        release for that): hub_rf would send it to remotes that report the Hub's version. Both
         together take about 1.5 MB of the Hub's RAM (with themes) until hub_rf ages them out
         (2 hours). Without --stage-remote-ota, staged images are removed."""
         if not self.stage_remote_ota:
@@ -438,6 +449,13 @@ class HubDeployer:
                 self.repo_root / "remote" / image,
             ]
             staged = False
+            if image == "remote_ui-shared.ota.gz" and not self.bundle_layout and any(c.is_file() for c in candidates):
+                hub_libc, image_libc = self.local_libc_versions()
+                if not hub_libc or hub_libc != image_libc:
+                    print(f"[-] Warning: {image} not staged: it links uClibc-ng {image_libc or 'unknown'}, the Hub "
+                          f"binaries were built with {hub_libc or 'unknown'} (build/compile_all.sh, the same "
+                          "toolchain version for both). Remotes get the static image.", file=sys.stderr)
+                    candidates = []
             for cand in candidates:
                 if cand.is_file():
                     print(f"[*] Staging local {cand} to Hub /tmp/{image} (RAM tmpfs)...")

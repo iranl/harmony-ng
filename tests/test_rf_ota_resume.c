@@ -588,8 +588,9 @@ int main(void) {
         assert(ota_install_remote_ui(neu, cur, bak, st, "/proc/self/exe") != 0);
         assert(TAG(st) == 'S');
 
-        /* the backup runs because the installed static build fails: the backup is the one kept */
-        unlink(st);
+        /* the backup runs because the installed static build fails: the backup is the one kept.
+         * Two files: the failed install above left remote_ui.bak a second name of remote_ui */
+        unlink(st); unlink(bak); unlink(cur);
         MKELF(cur, false, 'F'); MKELF(bak, false, 'G'); MKELF(neu, true, '4');
         assert(INSTALL(bak) == 0);
         assert(TAG(cur) == '4' && TAG(bak) == 'G' && TAG(st) == 'G');
@@ -604,8 +605,18 @@ int main(void) {
         MKELF(cur, false, 'F'); unlink(bak); MKELF(bak, true, 'H'); MKELF(neu, true, '6');
         assert(INSTALL(bak) == 0);
         assert(TAG(st) == 'F' && TAG(bak) == 'H');
+        /* remote_ui.static is missing and remote_ui is a shared-library build: a static backup is
+         * kept, with none the shared-library build is refused and nothing changes */
+        unlink(st); unlink(bak); unlink(cur);
+        MKELF(cur, true, 'I'); MKELF(bak, false, 'J'); MKELF(neu, true, 'K');
+        assert(INSTALL("/proc/self/exe") == 0);
+        assert(TAG(cur) == 'K' && TAG(bak) == 'I' && TAG(st) == 'J');
+        unlink(st);
+        MKELF(neu, true, 'L');
+        assert(INSTALL("/proc/self/exe") != 0);
+        assert(TAG(cur) == 'K' && TAG(bak) == 'I' && TAG(neu) == 'L' && access(st, F_OK) != 0);
         /* no hard link: a copy */
-        unlink(st); unlink(bak);
+        unlink(st); unlink(bak); unlink(cur);
         MKELF(cur, false, 'C'); MKELF(neu, true, '7');
         s_link_fails = true;
         assert(ota_keep_static(neu, cur, bak, st, "/proc/self/exe") == 0);

@@ -177,8 +177,12 @@ and from then on 300 s before the next one.
   the packaged themes, then renames each file into place and keeps the previous one as
   `<target>.bak`. It then reboots on the cradle or USB, and restarts `remote_ui` in place on
   battery. When a shared-library `remote_ui` replaces a static one, that static one stays as
-  `/data/remote_ui.static` (a second name of the file, which later shared-library updates leave
-  alone; installing a static build removes it). `/data` outlives the root file system (an older
+  `/data/remote_ui.static` (a second name of the file, or a copy where no link can be made, which
+  later shared-library updates leave alone; installing a static build removes it). When
+  `remote_ui.bak` is what runs, because the installed build keeps failing, the backup is the one
+  kept. When no static build can be kept (no room, or none is there), the remote refuses the
+  shared-library one before it replaces any file, and the Hub sends the static image at the next
+  update (docs/API.md). `/data` outlives the root file system (an older
   image booted as `rootfs.sqfs.old`, or put back by `tools/install_remote_kernel6.py`), and
   without the C library no shared-library build starts: `init.sh` and `remote_watchdog.sh` start
   `remote_ui.bak` when `remote_ui` cannot start here (`/lib/ld-uClibc.so.0` missing) or fails 3

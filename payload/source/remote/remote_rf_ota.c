@@ -532,7 +532,13 @@ int ota_keep_static(const char *new_path, const char *path, const char *bak_path
     const char *src = NULL;
     if (ota_runs_backup(bak_path, self_exe) && ota_elf_interp(bak_path, NULL, 0) == 0) src = bak_path;
     else if (ota_elf_interp(path, NULL, 0) == 0) src = path;
-    if (!src) return 0; /* both are shared-library builds: static_path was made when the first came */
+    else if (ota_elf_interp(static_path, NULL, 0) == 0) return 0; /* made when the first shared-library build came */
+    else if (bak_path && ota_elf_interp(bak_path, NULL, 0) == 0) src = bak_path; /* static_path is missing */
+    if (!src) {
+        /* Refused: the Hub sends the static image next, which the shared-library update after it keeps */
+        printf("[-] OTA install: no static remote_ui to keep as %s: no shared-library build without it\n", static_path);
+        return -1;
+    }
     char tmp[OTA_PATH_MAX + 8];
     snprintf(tmp, sizeof(tmp), "%s.tmp", static_path);
     unlink(tmp);

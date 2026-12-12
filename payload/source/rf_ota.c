@@ -481,6 +481,16 @@ bool rf_ota_manifest_lists(const char *manifest, const char *name) {
     return listed;
 }
 
+static int rf_ota_hub_fetch_real(const char *url, const char *path, int timeout_s) {
+    char cmd[900];
+    snprintf(cmd, sizeof(cmd),
+             "LD_LIBRARY_PATH=/data/harmony/lib /data/harmony/bin/hub_fetch -T %d -o '%s' '%s' 2>/dev/null", timeout_s,
+             path, url);
+    return system(cmd) == 0 ? 0 : -1;
+}
+
+int (*g_rf_ota_hub_fetch)(const char *url, const char *path, int timeout_s) = rf_ota_hub_fetch_real;
+
 /* update.sh fetch-remote-ota, else hub_fetch: the image name of bin/arm/ to path, with the signed
  * manifest. 0: downloaded; 3: the release's manifest lists no such image. */
 static int rf_ota_fetch_real(const char *name, const char *path) {
@@ -495,19 +505,16 @@ static int rf_ota_fetch_real(const char *name, const char *path) {
         if (rc != -1 && WIFEXITED(rc) && WEXITSTATUS(rc) == 3) return 3;
     }
     if (rc != 0 || access(path, R_OK) != 0) {
-        char wget_cmd[1500];
-        snprintf(wget_cmd, sizeof(wget_cmd),
-                 "LD_LIBRARY_PATH=/data/harmony/lib /data/harmony/bin/hub_fetch -T 10 -o /tmp/remote_manifest.json '%s/manifest.json' 2>/dev/null; "
-                 "LD_LIBRARY_PATH=/data/harmony/lib /data/harmony/bin/hub_fetch -T 10 -o /tmp/remote_manifest.json.sig '%s/manifest.json.sig' 2>/dev/null",
-                 repo, repo);
-        if (system(wget_cmd) != 0) { /* the result is the files */ }
+        char url[400];
+        snprintf(url, sizeof(url), "%s/manifest.json", repo);
+        g_rf_ota_hub_fetch(url, "/tmp/remote_manifest.json", 10);
+        snprintf(url, sizeof(url), "%s/manifest.json.sig", repo);
+        g_rf_ota_hub_fetch(url, "/tmp/remote_manifest.json.sig", 10);
         /* the release's own list first, as update.sh does: an image it does not name is not asked for */
         if (access("/tmp/remote_manifest.json", R_OK) == 0 && !rf_ota_manifest_lists("/tmp/remote_manifest.json", name))
             return 3;
-        snprintf(wget_cmd, sizeof(wget_cmd),
-                 "LD_LIBRARY_PATH=/data/harmony/lib /data/harmony/bin/hub_fetch -T 20 -o '%s' '%s/bin/arm/%s' 2>/dev/null || rm -f '%s'",
-                 path, repo, name, path);
-        if (system(wget_cmd) != 0) { /* the result is the file */ }
+        snprintf(url, sizeof(url), "%s/bin/arm/%s", repo, name);
+        if (g_rf_ota_hub_fetch(url, path, 20) != 0) unlink(path);
     }
     return access(path, R_OK) == 0 ? 0 : 1;
 }

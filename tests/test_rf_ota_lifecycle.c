@@ -140,6 +140,22 @@ static int fake_fetch(const char *name, const char *path) {
     return 0;
 }
 
+/* hub_fetch: the manifest with s_fetch_manifest, the image's bytes; the names asked for */
+static int fake_hub_fetch(const char *url, const char *path, int timeout_s) {
+    (void)timeout_s;
+    const char *name = strrchr(url, '/') + 1;
+    strncat(s_fetched, name, sizeof(s_fetched) - strlen(s_fetched) - 2);
+    strcat(s_fetched, " ");
+    if (strcmp(name, "manifest.json") == 0) {
+        if (!s_fetch_manifest) return -1;
+        write_file(path, s_fetch_manifest);
+    } else if (strcmp(name, "manifest.json.sig") != 0) {
+        if (!strstr(url, "/bin/arm/")) return -1;
+        write_file(path, "image-bytes");
+    }
+    return 0;
+}
+
 static void lc_reset(void) {
     s_fetched[0] = '\0';
     s_fetch_manifest = NULL;
@@ -475,6 +491,19 @@ int main(void) {
         CHECK(strstr(g_rf_ota.error_msg, "static") != NULL, "h: the error says what the next update sends");
         CHECK(access(shared, F_OK) != 0 && access(RF_OTA_SHARED_IMAGE_RECORD, F_OK) != 0, "h: the refused image goes");
         CHECK(!rf_remote_takes_shared_image(1), "h: no shared image for this slot now");
+        /* the slot unpaired: the refusal and the library were the old remote's */
+        {
+            paired_remote_t pr0 = g_paired_remotes[0];
+            remote_version_t v0 = g_remote_versions[0];
+            rf_slot_forget(1);
+            CHECK(g_remote_versions[0].libc == RF_LIBC_NONE, "h: an unpaired slot has no library");
+            g_remote_versions[0].caps = v0.caps;
+            g_remote_versions[0].libc = v0.libc;
+            CHECK(rf_remote_takes_shared_image(1), "h: the next remote of the slot is not refused the shared image");
+            g_paired_remotes[0] = pr0;
+            g_remote_versions[0] = v0;
+            CHECK(!rf_remote_takes_shared_image(1), "h: (the refusal back for the next case)");
+        }
         lc_reset();
         s_fetch_manifest = both;
         s_end_status = 0;
@@ -501,6 +530,20 @@ int main(void) {
             CHECK(!rf_ota_manifest_lists(m, RF_OTA_SHARED_IMAGE) && rf_ota_manifest_lists(m, RF_OTA_STATIC_IMAGE), "i: the static one only");
             unlink(m);
             CHECK(!rf_ota_manifest_lists(m, RF_OTA_STATIC_IMAGE), "i: no manifest");
+
+            /* the download itself (no /data/harmony/update.sh here), with a stand-in for hub_fetch */
+            int (*hub_fetch0)(const char *, const char *, int) = g_rf_ota_hub_fetch;
+            g_rf_ota_hub_fetch = fake_hub_fetch;
+            lc_reset();
+            s_fetch_manifest = no_shared;
+            CHECK(fetch0(RF_OTA_SHARED_IMAGE, shared) == 3, "i: hub_fetch: an image the manifest does not list");
+            CHECK(strcmp(s_fetched, "manifest.json manifest.json.sig ") == 0 && access(shared, F_OK) != 0,
+                  "i: hub_fetch: that image is not asked for");
+            lc_reset();
+            s_fetch_manifest = no_shared;
+            CHECK(fetch0(RF_OTA_STATIC_IMAGE, stat_img) == 0 && access(stat_img, F_OK) == 0, "i: hub_fetch: a listed image");
+            CHECK(strcmp(s_fetched, "manifest.json manifest.json.sig remote_ui.ota.gz ") == 0, "i: hub_fetch: the manifest first");
+            g_rf_ota_hub_fetch = hub_fetch0;
         }
 
         lc_reset();
