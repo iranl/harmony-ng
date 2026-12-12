@@ -229,8 +229,28 @@ def check_init_sh_qlen():
           "init.sh raises net.unix.max_dgram_qlen before the daemons start", m.group(0) if m else "none")
 
 
+def check_socket_paths_once():
+    """each socket between hub_daemon and hub_btstack is named in one place (bt_sockets.h)"""
+    import re
+    src = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "payload", "source")
+    found = {"/tmp/hub_btstack.sock": [], "/tmp/hub_daemon_bt.sock": []}
+    for root, _dirs, files in os.walk(src):
+        for name in files:
+            if not name.endswith((".c", ".h")):
+                continue
+            path = os.path.join(root, name)
+            for n, line in enumerate(open(path, errors="replace"), 1):
+                for p in found:
+                    if re.match(r'\s*#\s*define\s+\w+\s+"%s"' % re.escape(p), line):
+                        found[p].append("%s:%d" % (os.path.relpath(path, src), n))
+    for p, where in found.items():
+        check(len(where) == 1 and where[0].startswith("bt_sockets.h:"),
+              "%s is defined once, in bt_sockets.h" % p, str(where))
+
+
 def main():
     check_init_sh_qlen()
+    check_socket_paths_once()
     work = tempfile.mkdtemp(prefix="bt_ack_", dir="/tmp")
     reply_sock = os.path.join(work, "reply.sock")
     cmd_sock = os.path.join(work, "btstack.sock")

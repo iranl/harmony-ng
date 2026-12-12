@@ -31,8 +31,9 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "../bt_sockets.h"
 #ifndef BT_REPLY_SOCK
-#define BT_REPLY_SOCK "/tmp/hub_daemon_bt.sock"
+#define BT_REPLY_SOCK HUB_BT_REPLY_SOCK /* a test build sets its own */
 #endif
 #define BT_REPLY_PROTO 1
 

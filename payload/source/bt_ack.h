@@ -31,7 +31,7 @@
 
 #include <stdint.h>
 
-#define HUB_BT_REPLY_SOCK "/tmp/hub_daemon_bt.sock"
+#include "bt_sockets.h" /* HUB_BT_REPLY_SOCK, HUB_BTSTACK_SOCK */
 /* Longest wait of POST /api/ir-send with "wait": true */
 #define BT_ACK_REST_WAIT_MS 2000
 
@@ -44,7 +44,8 @@ typedef enum {
 
 typedef struct {
     bt_ack_state_t state;
-    char reason[16]; /* NACK: no_host, no_link, link_closed, queue_full, refused, not_sent, timeout */
+    char reason[16]; /* NACK: no_host, no_link, link_closed, queue_full, refused, not_sent, timeout,
+                      * too_many (docs/API.md 6.9) */
     char addr[18];   /* ACK: the host, "-" for a command that sends no report */
 } bt_ack_result_t;
 
@@ -77,7 +78,10 @@ void bt_ack_cancel(uint32_t id);
 /* See the top of this file */
 void bt_ack_track_begin(void);
 uint32_t bt_ack_track_end(void);
+/* Waits up to timeout_ms for the reply (a thread that may block: never the main loop or a key path) */
 bt_ack_state_t bt_ack_wait(uint32_t id, int timeout_ms, bt_ack_result_t *out);
+/* The state now, without waiting (BT_ACK_PENDING while no reply came): for a caller that looks
+ * again later, from any thread */
 bt_ack_state_t bt_ack_peek(uint32_t id, bt_ack_result_t *out);
 void bt_ack_release(uint32_t id);
 /* A NACK reason in words, for logs and answers */

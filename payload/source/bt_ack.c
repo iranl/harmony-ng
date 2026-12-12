@@ -17,9 +17,6 @@
 #include <time.h>
 #include <unistd.h>
 
-#ifndef HUB_BTSTACK_SOCK
-#define HUB_BTSTACK_SOCK "/tmp/hub_btstack.sock"
-#endif
 
 /* Requests kept for a reply: one per Bluetooth line in flight. A remote key's request lives until
  * its reply (milliseconds; a kept wake key a few seconds); the oldest is reused when all are taken. */
