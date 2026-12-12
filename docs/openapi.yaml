@@ -2180,7 +2180,7 @@ paths:
           description: |
             The command of an HTTP or TCP device found their send queue (16 sends) full ("error":"send queue full");
             or, with wait true, hub_btstack answered that the Bluetooth command did not go out (bt.result nacked,
-            bt.reason one of no_host, no_link, link_closed, queue_full, refused, not_sent, timeout, API.md 6.9)
+            bt.reason one of no_host, no_link, link_closed, queue_full, refused, not_sent, timeout, too_many, API.md 6.9)
           content:
             application/json:
               example:

@@ -1957,15 +1957,20 @@ command of an HTTP or TCP device that finds their send queue full `503` `"send q
   queue is full (3.9). Leave it out for automations: their commands wait their turn and go out.
 - **`wait`** (optional, default `false`, Bluetooth commands only): `true` makes the request wait
   up to 2 s for `hub_btstack`'s reply (6.9) and gives it in a `bt` object:
-  - `200` `"bt": {"result": "acked", "host": "<addr>"}`: the key went out to that host
-    (`"host": "-"` for a command that sends no report);
+  - `200` `"bt": {"result": "acked", "host": "<addr>"}`: the key went out to that host (for a
+    tap, its press: 6.9);
   - `503` `"ok": false`, `"bt": {"result": "nacked", "reason": "no_link"}`, `"error": "Bluetooth
     command not sent: host not connected"`: it did not go out (the reasons of 6.9);
   - `202` `"bt": {"result": "pending"}`: no reply within 2 s (a key kept until the host's link
     opens is answered later), or `"result": "unknown"`: `hub_btstack` stopped while it waited;
   - `200` `"bt": {"result": "untracked"}`: no reply comes, so the request did not wait: the
-    running `hub_btstack` is an older one, none runs, or the press was dropped as a duplicate
-    (below).
+    running `hub_btstack` is an older one, the command wrote no key line (a
+    `hold`, which sends nothing for Bluetooth; `Connect` and `Disconnect`, which go to
+    `hub_btstack`'s command socket; a device with no host paired), or the press was dropped as a
+    duplicate (below).
+
+  With no `hub_btstack` running at all the key pipe has no reader and the answer is `500` "IR
+  transmit failed", as without `wait`.
 
   A command of another kind (infrared, plugin, ...) and a `"live": true` press ignore `wait` and
   get no `bt` object. Without `wait` the answer is the same as before: `200` once the line is on
@@ -2421,14 +2426,23 @@ one line per datagram:
 
 | Line | Meaning |
 |---|---|
-| `ACK <id> <addr>` | every report of the command went to the Bluetooth controller on the open HID channel of host `<addr>`. A command that sends no report but did its job (`connect_host`, a text queued behind earlier text) is `ACK <id> -`. |
+| `ACK <id> <addr>` | the command's reports went to the Bluetooth controller on the open HID channel of host `<addr>` (for a tap and a text, see below). A command that sends no report but did its job (`connect_host`, a text queued behind earlier text) is `ACK <id> -`. |
 | `NACK <id> <reason>` | it did not go out (reasons below) |
 
-`ACK` is sent when the stack takes the last report, not when the line is read: a report the stack
-refuses for a moment (its buffers are full) waits in the host's report queue and the reply waits
-with it. A key that waits for a host's link to open (the wake key, 1.5 s after the link opens,
-kept up to 10 s) is answered when it goes out, or `NACK no_link` when it is dropped; such a
-request gets its answer within 30 s at most.
+`ACK` is sent when the stack takes the command's last report, not when the line is read: a report
+the stack refuses for a moment (its buffers are full) waits in the host's report queue and the
+reply waits with it. Two commands send more later, from a timer, and the reply does not wait for
+that: a tap (`KBD`, `CONSUMER`, `KEY`) is answered when its press went out (its release follows
+40 ms later; when that release is lost the link has closed, and the host then releases the key
+itself), and a `TEXT` when its first character went out. A text with no character that has a key
+types nothing and is answered `NACK not_sent`.
+
+A key that waits for a host's link to open (the wake key, sent 1.5 s after the link opens, never
+once it is 10 s old) is answered when it goes out, or `NACK` when it is dropped: `no_link` when a
+key for another host takes its place, or it goes stale, or the reconnect stops; `link_closed` when
+the link closes again in its 1.5 s. Every request gets an answer: `hub_btstack` checks its
+requests ten times a second, and answers one still waiting after 5 s `timeout` and a kept key
+after 30 s `no_link`.
 
 | Reason | When |
 |---|---|
@@ -2437,8 +2451,9 @@ request gets its answer within 30 s at most.
 | `link_closed` | the link closed while the report waited in the queue, or before a kept key went out |
 | `queue_full` | the host's report queue (16 reports) was full and the report was dropped for a newer one |
 | `refused` | the stack refused a report that could not be queued |
-| `not_sent` | the command produced nothing to send (an unknown key name, a `TARGET` line with no command after it) |
+| `not_sent` | the command produced nothing to send (an unknown key name, a text with no character that has a key, a `TARGET` line with no command after it) |
 | `timeout` | reports still waiting 5 s after the command; they may still go out later |
+| `too_many` | 32 requests were waiting for their reports and a new one came: the one waiting longest is given up (its reports may still go out) |
 
 **Link events.** On the same socket `hub_btstack` sends the link of each host when it changes:
 
@@ -2453,12 +2468,16 @@ request gets its answer within 30 s at most.
 `<ms>` is `hub_btstack`'s monotonic clock in milliseconds, as `link_ms`. The events carry what
 the status file carries, at the same moments. `<seq>` grows by one per event: a gap means a lost
 datagram, and `hub_daemon` then asks for the whole state with the command `link_sync` on
-`hub_btstack`'s command socket (`/tmp/hub_btstack.sock`), at most once a second. It also sends
-`link_sync` when it starts, so a `hub_daemon` restarted beside a running `hub_btstack` gets the
-links at once. A `HELLO` with another process id ends every request of the old process (no answer
-comes for them), and `hub_daemon` checks once a second that the process of the last `HELLO`
-still runs: when it is gone, its links are unknown and no ids are added until the next `HELLO`
-(`init.sh` restarts `hub_btstack` within seconds).
+`hub_btstack`'s command socket (`/tmp/hub_btstack.sock`). It sends `link_sync` at most once a
+second (a gap seen sooner is asked for when the second is over), when it starts (a `hub_daemon`
+restarted beside a running `hub_btstack` gets the links at once), every 5 s while no `HELLO`
+came (one sent before `hub_daemon` listened), and every 30 s anyway (a lost last event shows no
+gap). An older `hub_btstack` ignores the word. A `HELLO` with another process id ends every
+request of the old process (no answer comes for them), and `hub_daemon` checks once a second that
+the process of the last `HELLO` still runs: when it is gone, its links are unknown and no ids are
+added until the next `HELLO` (`init.sh` restarts `hub_btstack` within seconds). Request ids start
+from a different number in every `hub_daemon` run, and `hub_btstack` drops a request whose id
+comes again, so a reply meant for the `hub_daemon` before never answers a new request.
 
 Neither program waits for the other: `hub_btstack` sends without blocking and drops a datagram
 that the socket cannot take at once (no `hub_daemon`, or an older one with no socket: keys go out
@@ -2467,8 +2486,9 @@ as before), and `hub_daemon` never waits for a reply on a key path.
 **What uses the replies today:**
 
 - the log: a `press` or `tap` answered `NACK` is logged as `[!] Bluetooth key '<command>'
-  (<device>) not sent: <text> (<reason>)`. A `NACK` of a `release` is not logged (when the link
-  closed, the host released the key itself);
+  (<device>) not sent: <text> (<reason>)`, at most one line every 5 s; the next line after that
+  counts the keys not logged (`(and 3 more Bluetooth keys not sent since the last such line)`). A
+  `NACK` of a `release` is not logged (when the link closed, the host released the key itself);
 - `POST /api/ir-send` with `"wait": true` (5.1);
 - the device state `bt_link` (13.2) follows the link events instead of the status file.
 
