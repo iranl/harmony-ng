@@ -214,7 +214,7 @@ The plugin directory (`/data/harmony/plugins/<id>`) is replaced on every install
 - `HARMONY_PLUGIN_ID`: The unique plugin ID (e.g. `roku-ecp`).
 - `HARMONY_SOCKET`: The absolute path for the UNIX domain datagram socket (`/tmp/plugins/<id>.sock`).
 - `HARMONY_PLUGIN_DATA`: A directory for state that must survive updates (`/data/harmony/plugin-data/<id>`, created before the start). An install keeps a plugin's disabled state.
-- `PATH`: Extended with `/cache/bin:/data/harmony/bin:$PATH` to access modern BusyBox applets.
+- `PATH`: Extended with `/cache/bin:/data/harmony/bin:$PATH` to access modern BusyBox applets. `/cache/bin/busybox --list` prints them. Not every BusyBox applet is there: to save flash the Hub's build leaves out, among others, `rev`, `tsort`, `dos2unix`, `unix2dos`, `base32`, `uuencode`, `uudecode`, `crc32`, `sha3sum`, `xz`, `bzip2`, `diff` and `patch`.
 
 ---
 

@@ -103,5 +103,10 @@ tar -xzf "$OUT/kernel6-remote-modules.tgz" -C lib/modules
 bad=$(find . -type f ! -name '*.ko' ! -perm -u+x -exec sh -c 'head -c 4 "$1" | grep -q "ELF" && echo "$1"' _ {} \;)
 [ -z "$bad" ] || { echo "Error: not executable: $bad" >&2; exit 1; }
 
-mksquashfs "$STAGE" "$OUT/harmony-remote-rootfs.sqfs" -noappend -comp xz -all-root -quiet
+# XZ with the ARM branch filter (-Xbcj arm: the kernel's XZ decoder has it, CONFIG_XZ_DEC_ARM in
+# harmony_remote.config): about 37 KB smaller, no RAM cost. The block size stays 128 KB: 256 KB
+# would save 33 KB more but double squashfs's read caches and the XZ dictionary in RAM.
+# Not for the Hub: the kernel's XZ decoder has no MIPS filter.
+mksquashfs "$STAGE" "$OUT/harmony-remote-rootfs.sqfs" -noappend -comp xz -Xbcj arm \
+    -all-root -no-xattrs -quiet
 echo "harmony-remote-rootfs.sqfs: $(stat -c %s "$OUT/harmony-remote-rootfs.sqfs") bytes"

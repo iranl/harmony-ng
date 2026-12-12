@@ -136,12 +136,17 @@ for t in mips32:mips-buildroot-linux-uclibc-gcc armv5-eabi:arm-buildroot-linux-u
 done
 for arch in mips arm; do
     : > "$WORK/log"
+    # the source folder of an earlier 2026.08-1 build: the rootfs scripts take its busybox.links
+    mkdir -p "$WORK/tc/repo/build/tmp/busybox-1.36.1-$arch"
+    echo /bin/ls > "$WORK/tc/repo/build/tmp/busybox-1.36.1-$arch/busybox.links"
     if PATH="$WORK/tc/bin:$PATH" FAKE_LOG="$WORK/log" TOOLCHAIN_VER=2017.05 LINK=static \
             bash "$WORK/tc/repo/build/build_busybox.sh" "$arch" >"$WORK/out" 2>&1; then
         echo "FAIL: $arch BusyBox with TOOLCHAIN_VER=2017.05 built without the 2017.05 toolchain"; exit 1
     fi
     grep -q 'toolchain for TOOLCHAIN_VER=2017.05' "$WORK/out" || { echo "FAIL: $arch: no word about the missing toolchain"; cat "$WORK/out"; exit 1; }
     [ ! -s "$WORK/log" ] || { echo "FAIL: $arch: another toolchain's compiler ran:"; cat "$WORK/log"; exit 1; }
+    [ -f "$WORK/tc/repo/build/tmp/busybox-1.36.1-$arch/busybox.links" ] \
+        || { echo "FAIL: $arch: a 2017.05 build replaced the source folder of the 2026.08-1 build"; exit 1; }
     ! grep -q 'Toolchain:' "$WORK/out" || { echo "FAIL: $arch: the build went on without its toolchain"; cat "$WORK/out"; exit 1; }
 done
 [ ! -e "$WORK/tc/repo/payload/bin/busybox_stock" ] && [ ! -e "$WORK/tc/repo/remote/bin/busybox_stock" ] \
