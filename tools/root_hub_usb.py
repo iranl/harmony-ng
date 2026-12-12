@@ -22,6 +22,7 @@ from __future__ import annotations
 import argparse
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import hashlib
+import json
 import os
 import pathlib
 import shlex
@@ -31,6 +32,8 @@ import subprocess
 import sys
 import tarfile
 import time
+import urllib.error
+import urllib.request
 
 SCRIPT_DIR = pathlib.Path(__file__).resolve().parent
 REPO_DIR = SCRIPT_DIR.parent
@@ -294,17 +297,85 @@ def scan_subnet_for_port(subnet_prefix: str, port: int = 8088, timeout_s: float 
     return found
 
 
-def find_hub_lan_ip(preferred_ip: str | None = None, port: int = 8088) -> str | None:
-    """Verify preferred_ip or scan local subnets for Hub on port 8088."""
+def usb_wifi_address(wifi_status: dict[str, str], cli_ip: str | None) -> str:
+    """The Hub's LAN address from its /sys/wifi/connect status read over USB.
+
+    A stock Hub can report connect_status "connected" with an empty ip_address (seen on a
+    4.15.600 Hub right after it was plugged in; the address appeared later). The address given
+    with --hub-ip is taken then; the LAN check that follows still has to reach it."""
+    ip = wifi_status.get("ip_address", "").strip()
+    if ip and ip != "0.0.0.0":
+        return ip
+    if wifi_status.get("connect_status", "").strip().lower() == "connected" and cli_ip:
+        return cli_ip.strip()
+    return ip
+
+
+def is_stock_hub_http(ip: str, port: int = 8088, timeout_s: float = 3.0) -> bool:
+    """True when ip:port answers as the stock Hub's local API does: a JSON object with a "code".
+
+    The stock Hub answers every command posted to it this way, also one it refuses
+    ({"code":"417"}). Other servers on port 8088 (the default HTTP port of TP-Link's Omada
+    controller, for one) answer with a web page or a redirect to one."""
+    body = json.dumps({"id": 1, "cmd": "setup.account?getProvisionInfo", "timeout": 10000}).encode("utf-8")
+    req = urllib.request.Request(
+        f"http://{ip}:{port}/",
+        data=body,
+        method="POST",
+        headers={
+            "Origin": "http://sl.dhg.myharmony.com",
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout_s) as resp:
+            text = resp.read(65536).decode("utf-8", "replace")
+    except urllib.error.HTTPError as exc:
+        text = exc.read(65536).decode("utf-8", "replace")
+    except Exception:
+        return False
+    try:
+        data = json.loads(text)
+    except ValueError:
+        return False
+    return isinstance(data, dict) and "code" in data
+
+
+def is_dropbear_ssh(ip: str, port: int = 22, timeout_s: float = 2.0) -> bool:
+    """True when the SSH server at ip:port is Dropbear, the server of a rooted Hub."""
+    try:
+        with socket.create_connection((ip, port), timeout=timeout_s) as s:
+            s.settimeout(timeout_s)
+            banner = s.recv(256)
+    except OSError:
+        return False
+    return banner.startswith(b"SSH-") and b"dropbear" in banner.split(b"\n", 1)[0].lower()
+
+
+def looks_like_hub(ip: str, port: int) -> bool:
+    """Whether a host that has port open is a Harmony Hub: its local API on 8088, Dropbear on 22."""
+    if port == 22:
+        return is_dropbear_ssh(ip, port)
+    return is_stock_hub_http(ip, port)
+
+
+def find_hub_lan_ip(preferred_ip: str | None = None, port: int = 8088,
+                    identify=looks_like_hub) -> str | None:
+    """Verify preferred_ip or scan local subnets for a Hub on port 8088 (or 22).
+
+    A scanned host counts only when identify() says it is a Hub: an open port alone is not
+    enough, other devices (an Omada controller on 8088, any Linux machine on 22) have it too."""
     if preferred_ip and check_tcp_port(preferred_ip, port, timeout_s=1.5):
         return preferred_ip
 
     subnets = get_local_subnets()
     print(f"[*] Scanning local subnet(s) {subnets} for Hub on port {port}...")
     for sub in subnets:
-        found = scan_subnet_for_port(sub, port)
-        if found:
-            return found[0]
+        for ip in sorted(scan_subnet_for_port(sub, port), key=lambda a: tuple(int(x) for x in a.split("."))):
+            if identify(ip, port):
+                return ip
+            print(f"[*] {ip} has port {port} open but does not answer as a Harmony Hub: skipped.")
     return None
 
 
@@ -758,8 +829,10 @@ def main() -> None:
             print("    Use tools/set_wifi_usb.py --ssh-key <pubkey> (if no SSH key is installed) and SSH on 192.168.7.1.")
             sys.exit(1)
         conn_status = wifi_status.get("connect_status", "").lower()
-        hub_ip = wifi_status.get("ip_address", "").strip()
+        hub_ip = usb_wifi_address(wifi_status, args.hub_ip)
         ssid = wifi_status.get("ssid", "").strip()
+        if hub_ip and hub_ip == args.hub_ip and hub_ip != wifi_status.get("ip_address", "").strip():
+            print(f"[*] Hub reports Wi-Fi connected but no address over USB; using --hub-ip {hub_ip}.")
 
         is_connected = conn_status == "connected" and hub_ip and hub_ip != "0.0.0.0"
 
