@@ -250,7 +250,7 @@ static void *config_push_once(void *arg) {
                                 if (strcmp(id_str, "-1") != 0) {
                                     strncpy(acts[act_count].id, id_str, sizeof(acts[0].id) - 1);
                                     acts[act_count].id[sizeof(acts[0].id) - 1] = '\0';
-                                    strncpy(acts[act_count].name, j_name->valuestring, sizeof(acts[0].name) - 1);
+                                    rf_label_copy(acts[act_count].name, sizeof(acts[0].name), j_name->valuestring);
                                     acts[act_count].name[sizeof(acts[0].name) - 1] = '\0';
                                     acts[act_count].icon_type = rf_activity_icon_type(icon_str, j_name->valuestring, type_str);
 
@@ -398,7 +398,7 @@ static void *config_push_once(void *arg) {
                                     strncpy(devs[dev_count].id, id_str, 7);
                                     strncpy(dev_full_ids[dev_count], id_str, sizeof(dev_full_ids[0]) - 1);
                                     devs[dev_count].id[7] = '\0';
-                                    strncpy(devs[dev_count].name, jname->valuestring, sizeof(devs[0].name) - 1);
+                                    rf_label_copy(devs[dev_count].name, sizeof(devs[0].name), jname->valuestring);
                                     devs[dev_count].name[sizeof(devs[0].name) - 1] = '\0';
                                     devs[dev_count].icon_type = rf_activity_icon_type(icon_str, jname->valuestring, type_str);
 

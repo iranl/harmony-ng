@@ -196,6 +196,7 @@ int fb_text_width_aa(const char *text, const font_aa_t *font) {
     int w=0;
     while (*text) {
         uint32_t cp=text_next(&text);
+        if (cp == 0x85 || cp == 0x2028 || cp == 0x2029 || cp == '\n' || cp == '\r') cp = ' ';
         if (text_control(cp)) continue;
         const font_aa_t *f=font;
         w += text_glyph(cp,&f)->adv;
@@ -230,6 +231,7 @@ void fb_draw_text_aa(int x, int y, const char *text, uint16_t fg_color, const fo
     uint32_t visual[FB_TEXT_MAX];
     size_t n=fb_text_visual(text,visual,FB_TEXT_MAX);
     for (size_t i=0;i<n;i++) {
+        if (text_control(visual[i])) continue;
         const font_aa_t *selected_font=font;
         const glyph_aa_t *g=text_glyph(visual[i],&selected_font);
         if (g->w > 0 && g->h > 0) {

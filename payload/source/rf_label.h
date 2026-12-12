@@ -8,8 +8,10 @@ static inline void rf_label_copy(char *dst, size_t size, const char *src) {
     if (!size) return;
     size_t n = strlen(src), take = n < size - 1 ? n : size - 1;
     if (take < n) {
-        while (take && ((unsigned char)src[take] & 0xc0) == 0x80) --take;
+        while (take && ((unsigned char)src[take] & 0xc0) == 0x80)
+            --take;
     }
-    memcpy(dst, src, take); dst[take] = 0;
+    memcpy(dst, src, take);
+    dst[take] = 0;
 }
 #endif

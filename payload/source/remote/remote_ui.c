@@ -173,16 +173,12 @@ void render_header(void) {
 }
 
 int ui_screen_btn_row_h(void) {
-    int fh = fb_list_font()->height;
-    if (fh < g_font_main.height) fh = g_font_main.height;
-    int h = fh + 25;
+    int h = g_font_main.height + 25;
     return h < 40 ? 40 : h;
 }
 
 int ui_list_row_h(void) {
-    int fh = fb_list_font()->height;
-    if (fh < g_font_main.height) fh = g_font_main.height;
-    int h = fh + 19;
+    int h = g_font_main.height + 19;
     return h < LIST_ROW_H ? LIST_ROW_H : h;
 }
 
@@ -432,7 +428,7 @@ void render_frame(void) {
     if (g_notice_until_ms > get_monotonic_ms() && g_notice_msg[0]) {
         bool is_confirm = (g_confirm_pending_rf_code != 0 || g_confirm_pending_btn_idx >= 0 || g_confirm_pending_idx >= 0);
         char fitted_notice[256];
-        const char *notice = fb_fit_text_aa(fitted_notice,sizeof(fitted_notice),g_notice_msg,&g_font_main,FB_WIDTH-26);
+        const char *notice = fb_fit_text_aa(fitted_notice,sizeof(fitted_notice),g_notice_msg,&g_font_main,FB_WIDTH-8);
         int nw = fb_text_width_aa(notice, &g_font_main);
         int box_w = nw + 18;
         if (box_w > FB_WIDTH - 8) box_w = FB_WIDTH - 8;

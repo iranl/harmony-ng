@@ -256,7 +256,7 @@ All application messages are encapsulated in the payload section of Report `0x12
 | `0x29` | `RF_MSG_OTA_REQUEST` | Remote -> Hub | The remote asks the Hub to start an RF OTA (Settings, Firmware Update). The Hub's ACK status: `0x00` started, `0x01` could not start, `0x02` busy (an update is already running or being prepared) |
 | `0x2A` | `RF_MSG_UPDATE_NOTIFY` | Hub -> Remote | A config or firmware update is waiting for the remote: flags (byte 0: bit 0 = the Hub's config version differs from the remote's, bit 1 = the Hub has a newer remote firmware), Hub config version (1), firmware version major, minor, patch (2-4). Sent after a version report and by `/api/rf/push-config`, only when a flag is set; the remote ACKs it |
 | `0x2B` | `RF_MSG_ACT_DEVICES_CHUNK` | Hub -> Remote | Devices one activity uses (ACK'd); sent only to remotes that report `RF_CAP_ACT_DEVICES` |
-| `0x2C` | `RF_MSG_NAME_TAIL_CHUNK` | Hub -> Remote | Rest of an activity or device name (ACK'd); sent only to remotes that report `RF_CAP_LONG_NAMES` |
+| `0x2C` | `RF_MSG_NAME_TAIL_CHUNK` | Hub -> Remote | Rest of an activity/device name or on-screen button label (ACK'd); capability-gated (see below) |
 | `0x2D` | `RF_MSG_HELP_REQUEST` | Remote -> Hub | Help: repair the running activity |
 | `0x2E` | `RF_MSG_HELP_STATUS` | Hub -> Remote | Help progress, or a device to ask about (ACK'd except a repeated "started"); sent only in reply to `RF_MSG_HELP_REQUEST` |
 | `0x2F` | `RF_MSG_HELP_ANSWER` | Remote -> Hub | Help: whether a device is on (ACK'd) |
@@ -299,6 +299,9 @@ The remote sets no ACK request flag on `RF_MSG_BATTERY_STATUS`, `RF_MSG_REMOTE_C
     `RF_MSG_SETTINGS_PUSH` `payload[24]`; keeps up to 32 devices (`RF_MAX_DEVICES`) and reads the
     append bit of `RF_MSG_ACT_DEVICES_CHUNK`. A remote without it gets the first 16 devices
     (`RF_LEGACY_MAX_DEVICES`) and at most 16 indexes per activity, in one frame.
+  - `0x20` (`0x2000`): reserved for Home Assistant bridge keys (roadmap #421).
+  - `0x40` (`RF_CAP_BUTTON_LABELS`, `0x4000`): accepts kind 2 of `RF_MSG_NAME_TAIL_CHUNK`,
+    extending on-screen/favourite labels to 64 UTF-8 bytes plus NUL.
   - `0x10` (`RF_CAP_TIME64_KERNEL`, `0x1000`): the remote's running kernel has the 64-bit time
     system calls (release 5 or newer: the remote's Linux 6.18 system), so it can run a
     `v4-time64` `remote_ui` (docs/API.md 2.5). Taken from `uname` at each report, not from the
@@ -375,10 +378,17 @@ sends the pending key, not `OK`'s own action. Confirm Switch (`payload[8]` of
 
 #### `RF_MSG_NAME_TAIL_CHUNK` (`0x2C`)
 Follows an `RF_MSG_ACTIVITY_LIST_CHUNK` or `RF_MSG_DEVICE_LIST_CHUNK` whose name didn't fit, one frame per 22 bytes of the rest of the name. Names are up to 39 bytes (`RF_NAME_SIZE`); older remotes keep the part in the list chunk.
-- `payload[0]`: `0` activity, `1` device
-- `payload[1]`: Activity or device index
+- `payload[0]`: `0` activity, `1` device, `2` on-screen button/favourite label
+- `payload[1]`: Activity, device or button-list index
 - `payload[2]`: Offset of this part in the name
 - `payload[3..24]`: Name bytes, NUL-padded
+
+Kinds 0/1 require `RF_CAP_LONG_NAMES`. Kind 2 requires `RF_CAP_BUTTON_LABELS`; its
+first offset is zero, replacing the unchanged 12-byte base label, and subsequent offsets
+advance by 22. Hard-key labels and fragments leaving a gap are rejected. Labels are bounded
+to 64 UTF-8 bytes; activity/device names to 39. Final truncation keeps whole code points,
+while fragments can split a code point and are reassembled before display. Older remotes
+receive only the original base label.
 
 #### Help: `RF_MSG_HELP_REQUEST` (`0x2D`), `RF_MSG_HELP_STATUS` (`0x2E`), `RF_MSG_HELP_ANSWER` (`0x2F`)
 Help re-sends the running activity's commands except power toggles, then asks about each device whose only power command is a toggle. The Hub sends `RF_MSG_HELP_STATUS` only to a remote that asked, so no capability bit is needed.
@@ -474,7 +484,7 @@ Hub -> remote, 25 bytes, ACK'd; built by `rf_build_settings_push()` (`rf_sync.c`
 - `payload[17]`: No-Screen Mode (`1` on, `0` off)
 - `payload[18]`: Capacitive Buttons (`1` enabled, `2` disabled)
 - `payload[19]`: Debug Logging (`1` on, `2` off)
-- `payload[20]`: Language (`0` en, `1` de, `2` fr, `3` nl, `4` es, `5` it)
+- `payload[20]`: Language (`0` en, `1` de, `2` fr, `3` nl, `4` es, `5` it, `6` he)
 - `payload[21]`: Theme (`1` classic, `2` dark, `3` light, `4` colourful; `0` keeps the remote's choice)
 - `payload[22]`: Home layout (`1` the theme's, `2` list, `3` grid, `4` carousel; `0` keeps the remote's choice)
 - `payload[23]`: Physical Button Nav (`1` on, `0` off)

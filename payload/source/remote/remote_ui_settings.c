@@ -16,7 +16,6 @@ int get_settings_sub_count(void) {
         case SETTINGS_VIEW_CATEGORIES: return 6;
         case SETTINGS_VIEW_ACTIVITIES: return 5;
         case SETTINGS_VIEW_DISPLAY:    return 9;
-        case SETTINGS_VIEW_TEXT:       return 5;
         case SETTINGS_VIEW_TOUCH:      return 5;
         case SETTINGS_VIEW_POWER:      return 5;
         case SETTINGS_VIEW_SYSTEM:     return 3;
@@ -61,7 +60,6 @@ static int settings_update_h(void) {
 #define SETTINGS_UPDATE_H     settings_update_h()
 
 static void settings_list_rows(int count, int *card_h, int *spacing) {
-    if (g_settings_subview == SETTINGS_VIEW_TEXT) { *card_h=36; *spacing=5; return; }
     int gap = (count >= 6) ? ((count >= 7) ? (count >= 9 ? 2 : 3) : 4) : 5;
     int max_h = (count > 0) ? ((318 - SETTINGS_LIST_Y - (count - 1) * gap) / count) : 36;
     int target_h = g_font_main.height + 14;
@@ -147,10 +145,10 @@ static void render_settings_categories(void) {
         int badge_x;
         if (i == 5 && ota_avail) {
             badge_x = rtl ? 14 : FB_WIDTH - 64;
-            fb_draw_text_aa(badge_x, y + 10, "[UPDATE]", RGB_YELLOW, &g_font_main);
+            fb_draw_text_aa(badge_x, y + 10, tr(STR_DETAIL_FORMAT_UPDATE), RGB_YELLOW, &g_font_main);
         } else if (i == 0 && g_update_config_available) {
             badge_x = rtl ? 14 : FB_WIDTH - 55;
-            fb_draw_text_aa(badge_x, y + 10, "[SYNC]", RGB_TEAL, &g_font_main);
+            fb_draw_text_aa(badge_x, y + 10, tr(STR_DETAIL_FORMAT_SYNC), RGB_TEAL, &g_font_main);
         } else {
             badge_x = rtl ? 14 : FB_WIDTH - 20;
             fb_draw_text_aa(badge_x, y + 9, rtl ? "<" : ">", is_sel ? RGB_TEAL : RGB_TEXT_MUTED, &g_font_title);
@@ -162,7 +160,7 @@ static void render_settings_categories(void) {
         if (title_y + cat_font->height > desc_y) title_y = y + 1;
         char fit[96];
         int right = has_icon ? FB_WIDTH-40 : FB_WIDTH-14;
-        const char *badge = i==5 && ota_avail ? "[UPDATE]" : i==0 && g_update_config_available ? "[SYNC]" : "<";
+        const char *badge = i==5 && ota_avail ? tr(STR_DETAIL_FORMAT_UPDATE) : i==0 && g_update_config_available ? tr(STR_DETAIL_FORMAT_SYNC) : "<";
         int available = rtl ? right-(14+fb_text_width_aa(badge,&g_font_main)+6) : badge_x-4-text_x;
         fb_fit_text_aa(fit,sizeof(fit),cat_names[i],cat_font,available);
         fb_draw_text_aa(rtl ? right-fb_text_width_aa(fit,cat_font) : text_x,title_y,fit,
@@ -230,17 +228,17 @@ static void render_settings_factory_reset(void) {
     int card_h = 130;
 
     if (g_factory_reset_stage == 0) {
-        fb_draw_text_aa(8, card_y + 10, tr_he("REVERT TO STOCK FIRMWARE"), RGB_YELLOW, &g_font_title);
-        fb_draw_text_aa(8, card_y + 36, tr_he("Removes custom software"), RGB_WHITE, &g_font_main);
-        fb_draw_text_aa(8, card_y + 56, tr_he("and restores official Logitech UI."), RGB_WHITE, &g_font_main);
-        fb_draw_text_aa(8, card_y + 82, tr_he("Deletes settings, Hub names,"), RGB_TEAL, &g_font_main);
-        fb_draw_text_aa(8, card_y + 100, tr_he("logs and SSH keys."), RGB_GREEN, &g_font_main);
+        fb_draw_text_aa(8, card_y + 10, tr(STR_DETAIL_REVERT_TO_STOCK_FIRMWARE), RGB_YELLOW, &g_font_title);
+        fb_draw_text_aa(8, card_y + 36, tr(STR_DETAIL_REMOVES_CUSTOM_SOFTWARE), RGB_WHITE, &g_font_main);
+        fb_draw_text_aa(8, card_y + 56, tr(STR_DETAIL_AND_RESTORES_OFFICIAL_LOGITECH_UI), RGB_WHITE, &g_font_main);
+        fb_draw_text_aa(8, card_y + 82, tr(STR_DETAIL_DELETES_SETTINGS_HUB_NAMES), RGB_TEAL, &g_font_main);
+        fb_draw_text_aa(8, card_y + 100, tr(STR_DETAIL_LOGS_AND_SSH_KEYS), RGB_GREEN, &g_font_main);
     } else {
-        fb_draw_text_aa(8, card_y + 10, tr_he("ARE YOU ABSOLUTELY SURE?"), RGB_RED, &g_font_title);
-        fb_draw_text_aa(8, card_y + 36, tr_he("Remote will restore stock startup,"), RGB_WHITE, &g_font_main);
-        fb_draw_text_aa(8, card_y + 56, tr_he("sync flash, and reboot to Logitech."), RGB_WHITE, &g_font_main);
-        fb_draw_text_aa(8, card_y + 82, tr_he("The RF pairing is kept."), RGB_TEAL, &g_font_main);
-        fb_draw_text_aa(8, card_y + 100, tr_he("Device reboots immediately."), RGB_YELLOW, &g_font_main);
+        fb_draw_text_aa(8, card_y + 10, tr(STR_DETAIL_ARE_YOU_ABSOLUTELY_SURE), RGB_RED, &g_font_title);
+        fb_draw_text_aa(8, card_y + 36, tr(STR_DETAIL_REMOTE_WILL_RESTORE_STOCK_STARTUP), RGB_WHITE, &g_font_main);
+        fb_draw_text_aa(8, card_y + 56, tr(STR_DETAIL_SYNC_FLASH_AND_REBOOT_TO_LOGITECH), RGB_WHITE, &g_font_main);
+        fb_draw_text_aa(8, card_y + 82, tr(STR_DETAIL_THE_RF_PAIRING_IS_KEPT), RGB_TEAL, &g_font_main);
+        fb_draw_text_aa(8, card_y + 100, tr(STR_DETAIL_DEVICE_REBOOTS_IMMEDIATELY), RGB_YELLOW, &g_font_main);
     }
 
     (void)card_h;
@@ -277,10 +275,10 @@ static void render_settings_reboot(void) {
     int card_h = 130;
 
     fb_draw_text_aa(8, card_y + 10, tr(STR_REBOOT_REMOTE), RGB_YELLOW, &g_font_title);
-    fb_draw_text_aa(8, card_y + 36, tr_he("Restart remote cleanly."), RGB_WHITE, &g_font_main);
-    fb_draw_text_aa(8, card_y + 56, tr_he("Saved configs and paired Hub"), RGB_WHITE, &g_font_main);
-    fb_draw_text_aa(8, card_y + 76, tr_he("connection will be restored."), RGB_WHITE, &g_font_main);
-    fb_draw_text_aa(8, card_y + 100, tr_he("Device reboots in a few seconds."), RGB_TEAL, &g_font_main);
+    fb_draw_text_aa(8, card_y + 36, tr(STR_DETAIL_RESTART_REMOTE_CLEANLY), RGB_WHITE, &g_font_main);
+    fb_draw_text_aa(8, card_y + 56, tr(STR_DETAIL_SAVED_CONFIGS_AND_PAIRED_HUB), RGB_WHITE, &g_font_main);
+    fb_draw_text_aa(8, card_y + 76, tr(STR_DETAIL_CONNECTION_WILL_BE_RESTORED), RGB_WHITE, &g_font_main);
+    fb_draw_text_aa(8, card_y + 100, tr(STR_DETAIL_DEVICE_REBOOTS_IN_A_FEW_SECONDS), RGB_TEAL, &g_font_main);
 
     (void)card_h;
     int btn_y = SETTINGS_CONFIRM_Y;
@@ -310,9 +308,9 @@ static void render_settings_suspend(void) {
     int card_y = 38;
     int card_h = 130;
 
-    fb_draw_text_aa(8, card_y + 10, tr_he("SUSPEND TO RAM"), RGB_TEAL, &g_font_title);
-    fb_draw_text_aa(8, card_y + 34, tr_he("Suspends Linux kernel to RAM."), RGB_WHITE, &g_font_main);
-    fb_draw_text_aa(8, card_y + 54, tr_he("Wakes on motion or button."), RGB_WHITE, &g_font_main);
+    fb_draw_text_aa(8, card_y + 10, tr(STR_DETAIL_SUSPEND_TO_RAM), RGB_TEAL, &g_font_title);
+    fb_draw_text_aa(8, card_y + 34, tr(STR_DETAIL_SUSPENDS_LINUX_KERNEL_TO_RAM), RGB_WHITE, &g_font_main);
+    fb_draw_text_aa(8, card_y + 54, tr(STR_DETAIL_WAKES_ON_MOTION_OR_BUTTON), RGB_WHITE, &g_font_main);
 
     uint64_t now_ms = get_monotonic_ms();
     uint64_t elapsed_s = (g_suspend_countdown_start_ms > 0 && now_ms >= g_suspend_countdown_start_ms) ?
@@ -323,13 +321,13 @@ static void render_settings_suspend(void) {
     bool on_usb = (strcmp(g_battery_info.powersource, "usb") == 0);
 
     if (on_usb) {
-        fb_draw_text_aa(8, card_y + 78, tr_he("Notice: Unplug USB to suspend!"), RGB_YELLOW, &g_font_main);
-        fb_draw_text_aa(8, card_y + 100, tr_he("(USB charging rejects RAM sleep)"), RGB_TEXT_MUTED, &g_font_main);
+        fb_draw_text_aa(8, card_y + 78, tr(STR_DETAIL_NOTICE_UNPLUG_USB_TO_SUSPEND), RGB_YELLOW, &g_font_main);
+        fb_draw_text_aa(8, card_y + 100, tr(STR_DETAIL_USB_CHARGING_REJECTS_RAM_SLEEP), RGB_TEXT_MUTED, &g_font_main);
     } else {
         char cdown[96];
-        snprintf(cdown, sizeof(cdown), tr_he("Suspending in %d seconds..."), remain_s);
+        snprintf(cdown, sizeof(cdown), tr(STR_DETAIL_SUSPENDING_IN_D_SECONDS), remain_s);
         fb_draw_text_aa(8, card_y + 78, cdown, RGB_GREEN, &g_font_title);
-        fb_draw_text_aa(8, card_y + 104, tr_he("Put remote down on table."), RGB_TEAL, &g_font_main);
+        fb_draw_text_aa(8, card_y + 104, tr(STR_DETAIL_PUT_REMOTE_DOWN_ON_TABLE), RGB_TEAL, &g_font_main);
     }
 
     (void)card_h;
@@ -366,25 +364,25 @@ static void render_settings_update(void) {
     fb_draw_rect(8, start_y, FB_WIDTH - 16, card_h, RGB_CARD_BORDER);
 
     char sw_str[96];
-    snprintf(sw_str, sizeof(sw_str), tr_he("Remote SW: v%s"), HARMONY_REMOTE_VERSION);
+    snprintf(sw_str, sizeof(sw_str), tr(STR_DETAIL_REMOTE_SW_V_S), HARMONY_REMOTE_VERSION);
     fb_draw_text_aa(16, start_y + 10, sw_str, RGB_WHITE, &g_font_title);
 
     char hub_ota_str[96];
     bool ota_avail = g_update_ota_available && harmony_version_compare(g_hub_ota_version, HARMONY_REMOTE_VERSION) > 0;
     if (ota_avail) {
-        snprintf(hub_ota_str, sizeof(hub_ota_str), tr_he("Hub Image: %s [READY]"),
+        snprintf(hub_ota_str, sizeof(hub_ota_str), tr(STR_DETAIL_HUB_IMAGE_S_READY),
                  g_hub_ota_version[0] ? g_hub_ota_version : "Update");
         fb_draw_text_aa(16, start_y + 34, hub_ota_str, RGB_YELLOW, &g_font_main);
     } else {
-        snprintf(hub_ota_str, sizeof(hub_ota_str), tr_he("Hub Image: [UP TO DATE]"));
+        snprintf(hub_ota_str, sizeof(hub_ota_str), tr(STR_DETAIL_HUB_IMAGE_UP_TO_DATE));
         fb_draw_text_aa(16, start_y + 34, hub_ota_str, RGB_GREEN, &g_font_main);
     }
 
     read_remote_battery();
     char batt_str[96];
-    snprintf(batt_str, sizeof(batt_str), tr_he("Battery: %d%% (%s)"),
+    snprintf(batt_str, sizeof(batt_str), tr(STR_DETAIL_BATTERY_D_S),
              g_battery_info.percent,
-             g_battery_info.charging ? tr_he("Charging") : (g_battery_info.percent >= 40 ? tr_he("Ready") : tr_he("Req >=40%")));
+             g_battery_info.charging ? tr(STR_DETAIL_CHARGING) : (g_battery_info.percent >= 40 ? tr(STR_DETAIL_READY) : tr(STR_DETAIL_REQ_40)));
     fb_draw_text_aa(16, start_y + 54, batt_str,
                     (g_battery_info.charging || g_battery_info.percent >= 40) ? RGB_TEXT_MUTED : RGB_RED,
                     &g_font_main);
@@ -437,8 +435,8 @@ void render_settings_screen(void) {
             snprintf(values[0], sizeof(values[0]), "[ %s ]", g_confirm_activity ? tr(STR_CONFIRM_PROMPT) : tr(STR_CONFIRM_INSTANT));
             snprintf(values[1], sizeof(values[1]), "[ %s ]", remote_lang_name(g_language));
             snprintf(values[2], sizeof(values[2]), "v%d %s", g_config_version, g_update_config_available ? "[NEW]" : "[OK]");
-            snprintf(values[3], sizeof(values[3]), "[ %s ]", g_activity_order == ACTIVITY_ORDER_MOST_USED ? "MOST USED" : "YOURS");
-            snprintf(values[4], sizeof(values[4]), "[ %s ]", g_numpad_enabled ? "ON" : "OFF");
+            snprintf(values[3], sizeof(values[3]), "[ %s ]", g_activity_order == ACTIVITY_ORDER_MOST_USED ? tr(STR_DETAIL_MOST_USED) : tr(STR_DETAIL_YOURS));
+            snprintf(values[4], sizeof(values[4]), "[ %s ]", g_numpad_enabled ? tr(STR_DETAIL_ON) : tr(STR_DETAIL_OFF));
             uint16_t cols[5] = {
                 g_confirm_activity ? RGB_GREEN : RGB_TEXT_MUTED,
                 RGB_TEAL,
@@ -456,39 +454,20 @@ void render_settings_screen(void) {
             render_settings_items(tr(STR_CAT_CONFIG), 5, labels, values, cols, icons, g_selected_sub_item);
             break;
         }
-        case SETTINGS_VIEW_TEXT: {
-            bool he = g_language == REMOTE_LANG_HE;
-            const char *labels[] = {he ? "גודל כתב" : "Text size", he ? "צבע כתב" : "Text color",
-                tr(STR_DISPLAY_THEME), he ? "איפוס כתב" : "Reset text", he ? "חזרה" : "Back"};
-            char values[5][32] = {{0}};
-            snprintf(values[0], sizeof(values[0]), "%s", fb_list_size_label());
-            snprintf(values[1], sizeof(values[1]), "%s", fb_list_color_label());
-            snprintf(values[2], sizeof(values[2]), "%s", g_theme.label);
-            render_settings_items(he ? "כתב ועיצוב" : "Text & theme", 5, labels, values, NULL, NULL, g_selected_sub_item);
-            /* Live sample uses the same font, fitting and colour as device/command rows. */
-            int y = SETTINGS_LIST_Y + 5 * 41 + 2;
-            fb_fill_rect(8, y, FB_WIDTH-16, 36, RGB_CARD);
-            fb_draw_rect(8, y, FB_WIDTH-16, 36, RGB_CARD_BORDER);
-            char fit[64]; const font_aa_t *font = fb_list_font();
-            fb_fit_text_aa(fit, sizeof(fit), he ? "מצב סרט Volume 25" : "Movie Volume 25", font, FB_WIDTH-32);
-            int x = he ? FB_WIDTH-16-fb_text_width_aa(fit,font) : 16;
-            fb_draw_text_aa(x,y+(36-font->height)/2,fit,fb_list_color(false),font);
-            break;
-        }
         case SETTINGS_VIEW_DISPLAY: {
-            const char *labels[9] = { tr(STR_DISPLAY_BRIGHTNESS), tr(STR_DISPLAY_TIMEOUT), tr(STR_BTN_BACKLIGHT), tr(STR_NIGHT_START), tr(STR_NIGHT_END), (g_language == REMOTE_LANG_HE ? "כתב ועיצוב" : "Text & theme"), tr(STR_HOME_LAYOUT), tr(STR_CLEAN_WAKE), tr(STR_FONT_SIZE) };
-            static const char *const layouts[HOME_LAYOUT_COUNT] = { "THEME", "LIST", "GRID", "CAROUSEL" };
+            const char *labels[9] = { tr(STR_DISPLAY_BRIGHTNESS), tr(STR_DISPLAY_TIMEOUT), tr(STR_BTN_BACKLIGHT), tr(STR_NIGHT_START), tr(STR_NIGHT_END), tr(STR_DISPLAY_THEME), tr(STR_HOME_LAYOUT), tr(STR_CLEAN_WAKE), tr(STR_FONT_SIZE) };
+            const char *const layouts[HOME_LAYOUT_COUNT] = { tr(STR_DETAIL_THEME), tr(STR_DETAIL_LIST), tr(STR_DETAIL_GRID), tr(STR_DETAIL_CAROUSEL) };
             const char *font_val = (g_font_size == RF_FONT_LARGE) ? tr(STR_FONT_LARGE)
                                  : (g_font_size == RF_FONT_XLARGE ? tr(STR_FONT_XLARGE) : tr(STR_FONT_NORMAL));
             char values[9][32];
-            snprintf(values[0], sizeof(values[0]), "[ LVL %d ]", g_brightness_val);
-            snprintf(values[1], sizeof(values[1]), "[ %ds ]", g_timeout_seconds);
-            snprintf(values[2], sizeof(values[2]), "[ %s ]", g_btn_backlight_mode == 0 ? tr_he("OFF") : (g_btn_backlight_mode == 1 ? tr_he("ON") : tr_he("NIGHT")));
+            snprintf(values[0], sizeof(values[0]), tr(STR_DETAIL_FORMAT_LVL_D), g_brightness_val);
+            snprintf(values[1], sizeof(values[1]), tr(STR_DETAIL_FORMAT_DS), g_timeout_seconds);
+            snprintf(values[2], sizeof(values[2]), "[ %s ]", g_btn_backlight_mode == 0 ? tr(STR_DETAIL_OFF) : (g_btn_backlight_mode == 1 ? tr(STR_DETAIL_ON) : tr(STR_DETAIL_NIGHT)));
             snprintf(values[3], sizeof(values[3]), "[ %02d:00 ]", g_night_start_hour);
             snprintf(values[4], sizeof(values[4]), "[ %02d:00 ]", g_night_end_hour);
-            snprintf(values[5], sizeof(values[5]), "[ ... ]");
-            snprintf(values[6], sizeof(values[6]), "[ %s ]", g_physical_nav_enabled ? tr_he("LIST") : tr_he(layouts[g_home_layout]));
-            snprintf(values[7], sizeof(values[7]), "[ %s ]", g_clean_wake ? tr_he("ON") : tr_he("OFF"));
+            snprintf(values[5], sizeof(values[5]), "[ %s ]", g_theme.label);
+            snprintf(values[6], sizeof(values[6]), "[ %s ]", g_physical_nav_enabled ? tr(STR_DETAIL_LIST) : layouts[g_home_layout]);
+            snprintf(values[7], sizeof(values[7]), "[ %s ]", g_clean_wake ? tr(STR_DETAIL_ON) : tr(STR_DETAIL_OFF));
             snprintf(values[8], sizeof(values[8]), "[ %s ]", font_val);
             uint16_t cols[9] = {
                 RGB_TEAL,
@@ -519,14 +498,14 @@ void render_settings_screen(void) {
             const char *labels[5] = { tr(STR_TOUCHSCREEN), tr(STR_CAP_BUTTONS), tr(STR_TOUCH_SENSITIVITY), tr(STR_PHYSICAL_NAV),
                                       tr(STR_HAPTIC_FEEDBACK) };
             char values[5][32];
-            snprintf(values[0], sizeof(values[0]), "[ %s ]", g_touch_enabled ? tr_he("ON") : tr_he("OFF"));
-            snprintf(values[1], sizeof(values[1]), "[ %s ]", g_cap_buttons_enabled ? tr_he("ON") : tr_he("OFF"));
-            const char *sens_names[] = { "", tr_he("LOW"), tr_he("NORMAL"), tr_he("HIGH") };
+            snprintf(values[0], sizeof(values[0]), "[ %s ]", g_touch_enabled ? tr(STR_DETAIL_ON) : tr(STR_DETAIL_OFF));
+            snprintf(values[1], sizeof(values[1]), "[ %s ]", g_cap_buttons_enabled ? tr(STR_DETAIL_ON) : tr(STR_DETAIL_OFF));
+            const char *sens_names[] = { "", tr(STR_DETAIL_LOW), tr(STR_DETAIL_NORMAL), tr(STR_DETAIL_HIGH) };
             int s_idx = (g_touch_sensitivity >= 1 && g_touch_sensitivity <= 3) ? g_touch_sensitivity : 2;
             snprintf(values[2], sizeof(values[2]), "[ %s ]", sens_names[s_idx]);
-            snprintf(values[3], sizeof(values[3]), "[ %s ]", g_physical_nav_enabled ? tr_he("ON") : tr_he("OFF"));
+            snprintf(values[3], sizeof(values[3]), "[ %s ]", g_physical_nav_enabled ? tr(STR_DETAIL_ON) : tr(STR_DETAIL_OFF));
             if (g_haptic_ms > 0) snprintf(values[4], sizeof(values[4]), "[ %d ms ]", g_haptic_ms);
-            else snprintf(values[4], sizeof(values[4]), tr_he("[ OFF ]"));
+            else snprintf(values[4], sizeof(values[4]), tr(STR_DETAIL_FORMAT_OFF));
             uint16_t cols[5] = {
                 g_touch_enabled ? RGB_GREEN : RGB_RED,
                 g_cap_buttons_enabled ? RGB_GREEN : RGB_RED,
@@ -547,18 +526,18 @@ void render_settings_screen(void) {
         case SETTINGS_VIEW_POWER: {
             const char *labels[5] = { tr(STR_TILT_WAKE), tr(STR_DEEP_STANDBY), tr(STR_BATTERY_LEVEL), tr(STR_DEBUG_LOGGING), tr(STR_SUSPEND_RAM) };
             char values[5][32];
-            snprintf(values[0], sizeof(values[0]), "[ %s ]", g_gyro_enabled ? tr_he("ON") : tr_he("OFF"));
+            snprintf(values[0], sizeof(values[0]), "[ %s ]", g_gyro_enabled ? tr(STR_DETAIL_ON) : tr(STR_DETAIL_OFF));
             if (g_deep_standby_min == 0) {
-                snprintf(values[1], sizeof(values[1]), tr_he("[ NEVER ]"));
+                snprintf(values[1], sizeof(values[1]), tr(STR_DETAIL_FORMAT_NEVER));
             } else if (g_deep_standby_min < 0) {
-                snprintf(values[1], sizeof(values[1]), tr_he("[ AT ONCE ]"));
+                snprintf(values[1], sizeof(values[1]), tr(STR_DETAIL_FORMAT_AT_ONCE));
             } else {
-                snprintf(values[1], sizeof(values[1]), tr_he("[ %dm ]"), g_deep_standby_min);
+                snprintf(values[1], sizeof(values[1]), tr(STR_DETAIL_FORMAT_DM), g_deep_standby_min);
             }
             read_remote_battery();
             snprintf(values[2], sizeof(values[2]), "[ %d%% %dmV ]", g_battery_info.percent, g_battery_info.voltage_mv);
-            snprintf(values[3], sizeof(values[3]), "[ %s ]", g_power_debug ? tr_he("ON") : tr_he("OFF"));
-            snprintf(values[4], sizeof(values[4]), tr_he("[ SLEEP ]"));
+            snprintf(values[3], sizeof(values[3]), "[ %s ]", g_power_debug ? tr(STR_DETAIL_ON) : tr(STR_DETAIL_OFF));
+            snprintf(values[4], sizeof(values[4]), tr(STR_DETAIL_FORMAT_SLEEP));
             uint16_t cols[5] = {
                 g_gyro_enabled ? RGB_GREEN : RGB_RED,
                 (g_deep_standby_min == 0) ? RGB_YELLOW : RGB_TEAL,
@@ -581,11 +560,11 @@ void render_settings_screen(void) {
             char values[3][32];
             uint16_t cols[3];
 
-            snprintf(values[0], sizeof(values[0]), "[ %s ]", g_rf_link_connected ? tr_he("LINKED") : tr_he("OPEN"));
+            snprintf(values[0], sizeof(values[0]), "[ %s ]", g_rf_link_connected ? tr(STR_DETAIL_LINKED) : tr(STR_DETAIL_OPEN));
             cols[0] = g_rf_link_connected ? RGB_GREEN : RGB_YELLOW;
-            snprintf(values[1], sizeof(values[1]), tr_he("[ REBOOT ]"));
+            snprintf(values[1], sizeof(values[1]), tr(STR_DETAIL_FORMAT_REBOOT));
             cols[1] = RGB_YELLOW;
-            snprintf(values[2], sizeof(values[2]), tr_he("[ REVERT ]"));
+            snprintf(values[2], sizeof(values[2]), tr(STR_DETAIL_FORMAT_REVERT));
             cols[2] = RGB_RED;
             const char *icons[3] = {
                 "/opt/luadraws/appscommon/asset/pairing/connectHub.png",

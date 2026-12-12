@@ -332,11 +332,124 @@ static const char * const g_remote_strings[STR_COUNT][REMOTE_LANG_COUNT] = {
     /* STR_SLEEP_OTHER_ACTIVITY */
     { "The activity changed", "Aktivitaet gewechselt", "L'activite a change", "Activiteit gewijzigd", "La actividad cambio", "Attivita cambiata", "הפעילות השתנתה" },
     /* STR_SLEEP_MINUTES */
-    { "%d min", "%d Min.", "%d min", "%d min", "%d min", "%d min", "%d דקות" },
+    { "%d min", "%d Min.", "%d min", "%d min", "%d min", "%d min", "%d דק׳" },
     /* STR_SLEEP_HOURS */
-    { "%d h", "%d Std.", "%d h", "%d u", "%d h", "%d h", "%d שעות" },
+    { "%d h", "%d Std.", "%d h", "%d u", "%d h", "%d h", "%d שע׳" },
     /* STR_SLEEP_HOURS_MINUTES */
-    { "%d h %d", "%d Std. %d", "%d h %d", "%d u %d", "%d h %d", "%d h %d", "%d שעות ו־%d דקות" },
+    { "%d h %d", "%d Std. %d", "%d h %d", "%d u %d", "%d h %d", "%d h %d", "%d:%02d שע׳" },
+    /* STR_DETAIL_BUSY_SUSPEND_AFTER_THE_TRANSFER */
+    { "Busy: suspend after the transfer", "Busy: suspend after the transfer", "Busy: suspend after the transfer", "Busy: suspend after the transfer", "Busy: suspend after the transfer", "Busy: suspend after the transfer", "עסוק: שינה לאחר ההעברה" },
+    /* STR_DETAIL_UNPLUG_USB_FIRST */
+    { "Unplug USB first!", "Unplug USB first!", "Unplug USB first!", "Unplug USB first!", "Unplug USB first!", "Unplug USB first!", "נתק תחילה את כבל USB!" },
+    /* STR_DETAIL_SUSPENDING_SYSTEM */
+    { "Suspending system...", "Suspending system...", "Suspending system...", "Suspending system...", "Suspending system...", "Suspending system...", "נכנס לשינה..." },
+    /* STR_DETAIL_FORMAT_UPDATE */
+    { "[UPDATE]", "[UPDATE]", "[UPDATE]", "[UPDATE]", "[UPDATE]", "[UPDATE]", "[עדכון]" },
+    /* STR_DETAIL_FORMAT_SYNC */
+    { "[SYNC]", "[SYNC]", "[SYNC]", "[SYNC]", "[SYNC]", "[SYNC]", "[סנכרון]" },
+    /* STR_DETAIL_REVERT_TO_STOCK_FIRMWARE */
+    { "REVERT TO STOCK FIRMWARE", "REVERT TO STOCK FIRMWARE", "REVERT TO STOCK FIRMWARE", "REVERT TO STOCK FIRMWARE", "REVERT TO STOCK FIRMWARE", "REVERT TO STOCK FIRMWARE", "שחזור לתוכנת המקור" },
+    /* STR_DETAIL_REMOVES_CUSTOM_SOFTWARE */
+    { "Removes custom software", "Removes custom software", "Removes custom software", "Removes custom software", "Removes custom software", "Removes custom software", "מסיר את התוכנה המותאמת" },
+    /* STR_DETAIL_AND_RESTORES_OFFICIAL_LOGITECH_UI */
+    { "and restores official Logitech UI.", "and restores official Logitech UI.", "and restores official Logitech UI.", "and restores official Logitech UI.", "and restores official Logitech UI.", "and restores official Logitech UI.", "ומחזיר את ממשק Logitech." },
+    /* STR_DETAIL_DELETES_SETTINGS_HUB_NAMES */
+    { "Deletes settings, Hub names,", "Deletes settings, Hub names,", "Deletes settings, Hub names,", "Deletes settings, Hub names,", "Deletes settings, Hub names,", "Deletes settings, Hub names,", "מוחק הגדרות ושמות מהרכזת," },
+    /* STR_DETAIL_LOGS_AND_SSH_KEYS */
+    { "logs and SSH keys.", "logs and SSH keys.", "logs and SSH keys.", "logs and SSH keys.", "logs and SSH keys.", "logs and SSH keys.", "יומנים ומפתחות SSH." },
+    /* STR_DETAIL_ARE_YOU_ABSOLUTELY_SURE */
+    { "ARE YOU ABSOLUTELY SURE?", "ARE YOU ABSOLUTELY SURE?", "ARE YOU ABSOLUTELY SURE?", "ARE YOU ABSOLUTELY SURE?", "ARE YOU ABSOLUTELY SURE?", "ARE YOU ABSOLUTELY SURE?", "האם אתה בטוח?" },
+    /* STR_DETAIL_REMOTE_WILL_RESTORE_STOCK_STARTUP */
+    { "Remote will restore stock startup,", "Remote will restore stock startup,", "Remote will restore stock startup,", "Remote will restore stock startup,", "Remote will restore stock startup,", "Remote will restore stock startup,", "השלט יחזיר את אתחול המקור," },
+    /* STR_DETAIL_SYNC_FLASH_AND_REBOOT_TO_LOGITECH */
+    { "sync flash, and reboot to Logitech.", "sync flash, and reboot to Logitech.", "sync flash, and reboot to Logitech.", "sync flash, and reboot to Logitech.", "sync flash, and reboot to Logitech.", "sync flash, and reboot to Logitech.", "ישמור ויעבור לתוכנת Logitech." },
+    /* STR_DETAIL_THE_RF_PAIRING_IS_KEPT */
+    { "The RF pairing is kept.", "The RF pairing is kept.", "The RF pairing is kept.", "The RF pairing is kept.", "The RF pairing is kept.", "The RF pairing is kept.", "הצימוד האלחוטי נשמר." },
+    /* STR_DETAIL_DEVICE_REBOOTS_IMMEDIATELY */
+    { "Device reboots immediately.", "Device reboots immediately.", "Device reboots immediately.", "Device reboots immediately.", "Device reboots immediately.", "Device reboots immediately.", "השלט יאתחל מייד." },
+    /* STR_DETAIL_RESTART_REMOTE_CLEANLY */
+    { "Restart remote cleanly.", "Restart remote cleanly.", "Restart remote cleanly.", "Restart remote cleanly.", "Restart remote cleanly.", "Restart remote cleanly.", "הפעלה מחדש של השלט." },
+    /* STR_DETAIL_SAVED_CONFIGS_AND_PAIRED_HUB */
+    { "Saved configs and paired Hub", "Saved configs and paired Hub", "Saved configs and paired Hub", "Saved configs and paired Hub", "Saved configs and paired Hub", "Saved configs and paired Hub", "ההגדרות והחיבור לרכזת" },
+    /* STR_DETAIL_CONNECTION_WILL_BE_RESTORED */
+    { "connection will be restored.", "connection will be restored.", "connection will be restored.", "connection will be restored.", "connection will be restored.", "connection will be restored.", "יישמרו לאחר ההפעלה." },
+    /* STR_DETAIL_DEVICE_REBOOTS_IN_A_FEW_SECONDS */
+    { "Device reboots in a few seconds.", "Device reboots in a few seconds.", "Device reboots in a few seconds.", "Device reboots in a few seconds.", "Device reboots in a few seconds.", "Device reboots in a few seconds.", "השלט יאתחל בעוד כמה שניות." },
+    /* STR_DETAIL_SUSPEND_TO_RAM */
+    { "SUSPEND TO RAM", "SUSPEND TO RAM", "SUSPEND TO RAM", "SUSPEND TO RAM", "SUSPEND TO RAM", "SUSPEND TO RAM", "כניסה לשינה" },
+    /* STR_DETAIL_SUSPENDS_LINUX_KERNEL_TO_RAM */
+    { "Suspends Linux kernel to RAM.", "Suspends Linux kernel to RAM.", "Suspends Linux kernel to RAM.", "Suspends Linux kernel to RAM.", "Suspends Linux kernel to RAM.", "Suspends Linux kernel to RAM.", "משהה את המערכת לחיסכון." },
+    /* STR_DETAIL_WAKES_ON_MOTION_OR_BUTTON */
+    { "Wakes on motion or button.", "Wakes on motion or button.", "Wakes on motion or button.", "Wakes on motion or button.", "Wakes on motion or button.", "Wakes on motion or button.", "מתעורר בתנועה או בכפתור." },
+    /* STR_DETAIL_NOTICE_UNPLUG_USB_TO_SUSPEND */
+    { "Notice: Unplug USB to suspend!", "Notice: Unplug USB to suspend!", "Notice: Unplug USB to suspend!", "Notice: Unplug USB to suspend!", "Notice: Unplug USB to suspend!", "Notice: Unplug USB to suspend!", "נתק USB כדי להיכנס לשינה!" },
+    /* STR_DETAIL_USB_CHARGING_REJECTS_RAM_SLEEP */
+    { "(USB charging rejects RAM sleep)", "(USB charging rejects RAM sleep)", "(USB charging rejects RAM sleep)", "(USB charging rejects RAM sleep)", "(USB charging rejects RAM sleep)", "(USB charging rejects RAM sleep)", "אין שינה עמוקה בחיבור USB." },
+    /* STR_DETAIL_SUSPENDING_IN_D_SECONDS */
+    { "Suspending in %d seconds...", "Suspending in %d seconds...", "Suspending in %d seconds...", "Suspending in %d seconds...", "Suspending in %d seconds...", "Suspending in %d seconds...", "שינה בעוד %d שניות..." },
+    /* STR_DETAIL_PUT_REMOTE_DOWN_ON_TABLE */
+    { "Put remote down on table.", "Put remote down on table.", "Put remote down on table.", "Put remote down on table.", "Put remote down on table.", "Put remote down on table.", "הנח את השלט על השולחן." },
+    /* STR_DETAIL_REMOTE_SW_V_S */
+    { "Remote SW: v%s", "Remote SW: v%s", "Remote SW: v%s", "Remote SW: v%s", "Remote SW: v%s", "Remote SW: v%s", "גרסת שלט: %s" },
+    /* STR_DETAIL_HUB_IMAGE_S_READY */
+    { "Hub Image: %s [READY]", "Hub Image: %s [READY]", "Hub Image: %s [READY]", "Hub Image: %s [READY]", "Hub Image: %s [READY]", "Hub Image: %s [READY]", "עדכון: %s [מוכן]" },
+    /* STR_DETAIL_HUB_IMAGE_UP_TO_DATE */
+    { "Hub Image: [UP TO DATE]", "Hub Image: [UP TO DATE]", "Hub Image: [UP TO DATE]", "Hub Image: [UP TO DATE]", "Hub Image: [UP TO DATE]", "Hub Image: [UP TO DATE]", "תוכנה: [מעודכנת]" },
+    /* STR_DETAIL_BATTERY_D_S */
+    { "Battery: %d%% (%s)", "Battery: %d%% (%s)", "Battery: %d%% (%s)", "Battery: %d%% (%s)", "Battery: %d%% (%s)", "Battery: %d%% (%s)", "סוללה: %d%% (%s)" },
+    /* STR_DETAIL_CHARGING */
+    { "Charging", "Charging", "Charging", "Charging", "Charging", "Charging", "בטעינה" },
+    /* STR_DETAIL_READY */
+    { "Ready", "Ready", "Ready", "Ready", "Ready", "Ready", "מוכן" },
+    /* STR_DETAIL_REQ_40 */
+    { "Req >=40%", "Req >=40%", "Req >=40%", "Req >=40%", "Req >=40%", "Req >=40%", "נדרש 40%" },
+    /* STR_DETAIL_MOST_USED */
+    { "MOST USED", "MOST USED", "MOST USED", "MOST USED", "MOST USED", "MOST USED", "נפוצות" },
+    /* STR_DETAIL_YOURS */
+    { "YOURS", "YOURS", "YOURS", "YOURS", "YOURS", "YOURS", "שלך" },
+    /* STR_DETAIL_THEME */
+    { "THEME", "THEME", "THEME", "THEME", "THEME", "THEME", "לפי ערכה" },
+    /* STR_DETAIL_LIST */
+    { "LIST", "LIST", "LIST", "LIST", "LIST", "LIST", "רשימה" },
+    /* STR_DETAIL_GRID */
+    { "GRID", "GRID", "GRID", "GRID", "GRID", "GRID", "רשת" },
+    /* STR_DETAIL_CAROUSEL */
+    { "CAROUSEL", "CAROUSEL", "CAROUSEL", "CAROUSEL", "CAROUSEL", "CAROUSEL", "קרוסלה" },
+    /* STR_DETAIL_FORMAT_LVL_D */
+    { "[ LVL %d ]", "[ LVL %d ]", "[ LVL %d ]", "[ LVL %d ]", "[ LVL %d ]", "[ LVL %d ]", "[ רמה %d ]" },
+    /* STR_DETAIL_FORMAT_DS */
+    { "[ %ds ]", "[ %ds ]", "[ %ds ]", "[ %ds ]", "[ %ds ]", "[ %ds ]", "[ %d שנ׳ ]" },
+    /* STR_DETAIL_OFF */
+    { "OFF", "OFF", "OFF", "OFF", "OFF", "OFF", "כבוי" },
+    /* STR_DETAIL_ON */
+    { "ON", "ON", "ON", "ON", "ON", "ON", "פעיל" },
+    /* STR_DETAIL_NIGHT */
+    { "NIGHT", "NIGHT", "NIGHT", "NIGHT", "NIGHT", "NIGHT", "בלילה" },
+    /* STR_DETAIL_LOW */
+    { "LOW", "LOW", "LOW", "LOW", "LOW", "LOW", "נמוכה" },
+    /* STR_DETAIL_NORMAL */
+    { "NORMAL", "NORMAL", "NORMAL", "NORMAL", "NORMAL", "NORMAL", "רגילה" },
+    /* STR_DETAIL_HIGH */
+    { "HIGH", "HIGH", "HIGH", "HIGH", "HIGH", "HIGH", "גבוהה" },
+    /* STR_DETAIL_FORMAT_OFF */
+    { "[ OFF ]", "[ OFF ]", "[ OFF ]", "[ OFF ]", "[ OFF ]", "[ OFF ]", "[ כבוי ]" },
+    /* STR_DETAIL_FORMAT_NEVER */
+    { "[ NEVER ]", "[ NEVER ]", "[ NEVER ]", "[ NEVER ]", "[ NEVER ]", "[ NEVER ]", "[ לעולם לא ]" },
+    /* STR_DETAIL_FORMAT_AT_ONCE */
+    { "[ AT ONCE ]", "[ AT ONCE ]", "[ AT ONCE ]", "[ AT ONCE ]", "[ AT ONCE ]", "[ AT ONCE ]", "[ מייד ]" },
+    /* STR_DETAIL_FORMAT_DM */
+    { "[ %dm ]", "[ %dm ]", "[ %dm ]", "[ %dm ]", "[ %dm ]", "[ %dm ]", "[ %d דק׳ ]" },
+    /* STR_DETAIL_FORMAT_SLEEP */
+    { "[ SLEEP ]", "[ SLEEP ]", "[ SLEEP ]", "[ SLEEP ]", "[ SLEEP ]", "[ SLEEP ]", "[ שינה ]" },
+    /* STR_DETAIL_LINKED */
+    { "LINKED", "LINKED", "LINKED", "LINKED", "LINKED", "LINKED", "מחובר" },
+    /* STR_DETAIL_OPEN */
+    { "OPEN", "OPEN", "OPEN", "OPEN", "OPEN", "OPEN", "פתוח" },
+    /* STR_DETAIL_FORMAT_REBOOT */
+    { "[ REBOOT ]", "[ REBOOT ]", "[ REBOOT ]", "[ REBOOT ]", "[ REBOOT ]", "[ REBOOT ]", "[ אתחול ]" },
+    /* STR_DETAIL_FORMAT_REVERT */
+    { "[ REVERT ]", "[ REVERT ]", "[ REVERT ]", "[ REVERT ]", "[ REVERT ]", "[ REVERT ]", "[ שחזור ]" },
+
 };
 
 const char *tr_lang(remote_str_id_t id, remote_lang_t lang) {
@@ -390,75 +503,4 @@ remote_lang_t remote_lang_from_code(const char *code) {
 
 void remote_lang_cycle(void) {
     g_language = (remote_lang_t)((g_language + 1) % REMOTE_LANG_COUNT);
-}
-
-/* A remote-only Hebrew preview must survive a settings push from a 3.1.2 Hub,
- * whose language enum ends at Italian. Select another language locally to opt out. */
-
-
-/* Labels not yet in the upstream six-language catalog. */
-const char *tr_he(const char *en) {
-    if (g_language != REMOTE_LANG_HE || !en) return en;
-    static const struct { const char *en, *he; } extra[] = {
-        { "ON", "פעיל" },
-        { "OFF", "כבוי" },
-        { "NIGHT", "בלילה" },
-        { "LOW", "נמוכה" },
-        { "NORMAL", "רגילה" },
-        { "HIGH", "גבוהה" },
-        { "MOST USED", "נפוצות" },
-        { "YOURS", "שלך" },
-        { "THEME", "לפי ערכה" },
-        { "LIST", "רשימה" },
-        { "GRID", "רשת" },
-        { "CAROUSEL", "קרוסלה" },
-        { "[ OFF ]", "[ כבוי ]" },
-        { "[ NEVER ]", "[ לעולם לא ]" },
-        { "[ AT ONCE ]", "[ מייד ]" },
-        { "[ SLEEP ]", "[ שינה ]" },
-        { "[ REBOOT ]", "[ אתחול ]" },
-        { "[ REVERT ]", "[ שחזור ]" },
-        { "LINKED", "מחובר" },
-        { "OPEN", "פתוח" },
-        { "[UPDATE]", "[עדכון]" },
-        { "[SYNC]", "[סנכרון]" },
-        { "[ LVL %d ]", "[ רמה %d ]" },
-        { "[ %ds ]", "[ %d שנ׳ ]" },
-        { "[ %dm ]", "[ %d דק׳ ]" },
-        { "REVERT TO STOCK FIRMWARE", "שחזור לתוכנת המקור" },
-        { "Removes custom software", "מסיר את התוכנה המותאמת" },
-        { "and restores official Logitech UI.", "ומחזיר את ממשק Logitech." },
-        { "Deletes settings, Hub names,", "מוחק הגדרות ושמות מהרכזת," },
-        { "logs and SSH keys.", "יומנים ומפתחות SSH." },
-        { "ARE YOU ABSOLUTELY SURE?", "האם אתה בטוח?" },
-        { "Remote will restore stock startup,", "השלט יחזיר את אתחול המקור," },
-        { "sync flash, and reboot to Logitech.", "ישמור ויעבור לתוכנת Logitech." },
-        { "The RF pairing is kept.", "הצימוד האלחוטי נשמר." },
-        { "Device reboots immediately.", "השלט יאתחל מייד." },
-        { "Restart remote cleanly.", "הפעלה מחדש של השלט." },
-        { "Saved configs and paired Hub", "ההגדרות והחיבור לרכזת" },
-        { "connection will be restored.", "יישמרו לאחר ההפעלה." },
-        { "Device reboots in a few seconds.", "השלט יאתחל בעוד כמה שניות." },
-        { "SUSPEND TO RAM", "כניסה לשינה" },
-        { "Suspends Linux kernel to RAM.", "משהה את המערכת לחיסכון." },
-        { "Wakes on motion or button.", "מתעורר בתנועה או בכפתור." },
-        { "Notice: Unplug USB to suspend!", "נתק USB כדי להיכנס לשינה!" },
-        { "(USB charging rejects RAM sleep)", "אין שינה עמוקה בחיבור USB." },
-        { "Suspending in %d seconds...", "שינה בעוד %d שניות..." },
-        { "Put remote down on table.", "הנח את השלט על השולחן." },
-        { "Remote SW: v%s", "גרסת שלט: %s" },
-        { "Hub Image: %s [READY]", "עדכון: %s [מוכן]" },
-        { "Hub Image: [UP TO DATE]", "תוכנה: [מעודכנת]" },
-        { "Battery: %d%% (%s)", "סוללה: %d%% (%s)" },
-        { "Charging", "בטעינה" },
-        { "Ready", "מוכן" },
-        { "Req >=40%", "נדרש 40%" },
-        { "Unplug USB first!", "נתק תחילה את כבל USB!" },
-        { "Suspending system...", "נכנס לשינה..." },
-        { "Busy: suspend after the transfer", "עסוק: שינה לאחר ההעברה" },
-        { "Busy: wait for the transfer", "עסוק: המתן לסיום ההעברה" },
-    };
-    for (unsigned i=0;i<sizeof(extra)/sizeof(extra[0]);i++)
-        if (strcmp(en,extra[i].en)==0) return extra[i].he;
-    return en;
 }
