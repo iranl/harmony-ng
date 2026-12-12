@@ -129,6 +129,13 @@ static inline int plugin_mgr_is_safe_id(const char *id) {
     return 1;
 }
 
+/* 1 for the plugin id "ha": it is the reporter name of Home Assistant device state reports
+ * (docs/API.md 13.4), so no plugin may have it. It cannot be installed, and one installed by an
+ * older firmware is not started. */
+static inline int plugin_mgr_id_reserved(const char *id) {
+    return id && strcmp(id, "ha") == 0;
+}
+
 /* The plugin a device belongs to: its "plugin" field, or a type "plugin:<id>". Nothing else
    (a device's free-text type is never compared with plugin names). No file access: it runs in
    the key path. Writes the id to out_id; 1 when the device is a plugin device with a safe id. */

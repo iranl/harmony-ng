@@ -2,14 +2,16 @@
 #define HARMONY_DEVICE_STATE_H
 
 /*
- * Device state (docs/API.md section 13, roadmap 3.4; capability "device_state"): for each device
- * whose stateSource is not "assumed", whether it is on and whether its source can see it. Kept in
- * RAM only. This part measures two sources itself:
+ * Device state (docs/API.md section 13, roadmap 3.4 and 3.5; capabilities "device_state" and
+ * "device_state_reports"): for each device whose stateSource is not "assumed", whether it is on
+ * and whether its source can see it. Kept in RAM only. Two sources are measured here:
  *   - bt_link (13.2): from the link events hub_btstack writes in its status file (link_end,
  *     link_ms per host), fed by the state watcher thread (state_watch.c);
  *   - probe (13.3): one worker thread opens a TCP connection, or makes one HTTP GET, to each
  *     probe target every 10 s, all at once with a 2 s limit.
- * "ha" and "plugin" are valid sources but stay unknown until reports exist (13.4, a later part).
+ * The "ha" source takes reports (13.4) from three ways in (WebSocket action device_state,
+ * POST /api/device-state, MQTT <base>/device_state/report), all through device_state_report().
+ * A "plugin" source stays unknown until the plugin protocol has a state datagram (roadmap 1.5).
  * Readers: GET /api/device-state, the device_state event, the snapshot, MQTT <base>/device_state.
  */
 
@@ -42,6 +44,16 @@ cJSON *device_state_entries(const char *device);
 /* Something changed devices.json (a save, an import, a cache reload): the next tick rebuilds the
  * table. Any thread; the config store calls it. */
 void device_state_config_changed(void);
+
+/* Who sent a report: a WebSocket client's socket (0 or more), or one of these */
+#define DEVICE_STATE_SENDER_MQTT (-1) /* the broker, trusted as admin (8.1); = HUB_CMD_ORIGIN_MQTT */
+#define DEVICE_STATE_SENDER_REST (-3) /* POST /api/device-state */
+
+/* A report (docs/API.md 13.4) from any of the three ways in, all checked and applied here. The
+ * caller checked the admin role. Returns the HTTP code (200, 400, 403, 409, 429, 500) and sets
+ * *answer to the answer object (the REST body; the fields of the WebSocket ack). RAM only; the
+ * device_state event goes out from the next tick. Any thread. */
+int device_state_report(const cJSON *obj, int sender, cJSON **answer);
 
 /* POST /api/device-save: dev is the device as it will be saved, devs the whole list it is in.
  * 0 when its stateSource and stateProbe can be used; -1 with the reason, naming the field, in err
