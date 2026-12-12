@@ -10,7 +10,7 @@
 #                                 boot from U-Boot (loady/loadb to 0x81000000, bootm 0x81000000).
 #   harmony-hub-recovery.uImage   same kernel with Dropbear SSH + USB NCM gadget in RAM, for
 #                                 serial recovery (requires BUSYBOX; uses RECOVERY_DROPBEAR).
-#   modules.tar.gz, config, System.map
+#   modules.tar.gz, config, System.map, Module.symvers
 #   kernel6-modules.tgz           the modules the Hub gets (build/kernel6/modules.list + needs),
 #                                 for the root file system (build/build_rootfs6.sh)
 #
@@ -144,6 +144,7 @@ echo "=== Building kernel, modules, DTB ==="
 "${MAKE[@]}" vmlinux.bin modules dtbs > build.log 2>&1 || { grep -n -m 20 -i "error" build.log >&2; exit 1; }
 cp .config "$OUT_DIR/config"
 cp System.map "$OUT_DIR/System.map"
+cp Module.symvers "$OUT_DIR/Module.symvers"  # the exports, for build/check_fallback_modules.py
 rm -rf modroot
 rm -rf harmony_drivers && mkdir harmony_drivers
 for f in "$SRC"/drivers/*.c "$SRC"/drivers/Makefile; do tr -d '\r' < "$f" > "harmony_drivers/${f##*/}"; done

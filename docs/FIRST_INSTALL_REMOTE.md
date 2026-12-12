@@ -263,6 +263,8 @@ HOST_TOOLS=$HOME/kbuild6/tools bash build/build_kernel6_remote.sh
 HOST_TOOLS=$HOME/kbuild6/tools bash build/build_rootfs6_remote.sh
 ```
 
+On a host without kmod, `HOST_DEPMOD=/path/to/depmod` names the `depmod` of the kernel build (default `/sbin/depmod`).
+
 Install or update, with the remote on USB (192.168.2.1):
 
 ```bash

@@ -12,3 +12,5 @@ python3 "$SCRIPT_DIR/test_migrate_stock_config.py"
 python3 "$SCRIPT_DIR/test_migrate_companion_maps.py"
 # Host tools check SSH host keys: accept-new, project known_hosts, --reset-host-key (fake ssh)
 python3 "$SCRIPT_DIR/test_ssh_host_keys.py"
+# build/check_fallback_modules.py: the modules of the previous root file system load in a new kernel
+python3 "$SCRIPT_DIR/test_check_fallback_modules.py"
