@@ -576,7 +576,7 @@ integration is needed.
   | `vnd.logitech.harmony/vnd.logitech.harmony.engine?config` | the stock configuration object built from `devices.json` and `activities.json` on every request: `activity[]` (with the `-1` `PowerOff` entry last), `device[]` with `controlGroup[].function[].action` as a JSON-encoded string, `global.timeStampHash` `<inventory_version>;<activeRemoteId>`. Ids are the daemon's ids when numeric, else a stable CRC32-derived number (mapped back on `runactivity` and `holdAction`) |
   | `...?getCurrentActivity` | `{"result":"<activity id>"}`, `"-1"` when idle |
   | `harmony.activityengine?runactivity` (`activityId`, `"-1"` = power off) | `{}` with `code` 200 at once (`500` "Unknown activity"), then the start sequence below. A request while a transition runs is acknowledged the same way and queued (REST 4.3); its frames follow when it starts |
-  | `...?holdAction` (`status` `press`, `hold` or `release`; `hold` is the held key's heartbeat, as `"action": "hold"` of 5.1; any other value counts as a new press; `action` with `::` for `:`) | no reply on success; `code` 500 reply on error. Same press, hold and release path as `send_command` on 8089 |
+  | `...?holdAction` (`status` `press`, `hold` or `release`; `hold` is the held key's heartbeat, as `"action": "hold"` of 5.1; any other value counts as a new press; `action` with `::` for `:`) | no reply on success; `code` 500 reply on error; `code` 403 for a command of a `HomeAssistant` device or an `ha` command of a Combined device (12.1), nothing sent. Same press, hold and release path as `send_command` on 8089 |
   | `harmony.engine?changeChannel` (`channel` digits) | `{}`; the digits go to the first device of the running activity with digit commands, 200 ms apart; `500` without one |
   | `setup.sync?None` | `{}` |
   | `vnd.logitech.connect/vnd.logitech.statedigest?get` | the digest: `activityId`, `activityStatus` (0 idle, 1 starting, 2 running, 3 stopping), `configVersion` (changes when the inventory changes), `syncStatus` 0, `hubSwVersion`, `runningActivityList`, and the other stock fields |
@@ -1439,7 +1439,8 @@ the inputs the plugin cannot select; a receiver on Telnet and HTTP).
   `{"name": "Lights", "transport": "ha", "ha": {"device": "21", "key": "toggle"}}`. The
   `commands` of `device-save`, `command-save` and `commands-batch` take it; the device must be a
   `HomeAssistant` device with that command (`400`), and a new one must point at an exported
-  command (`400` "not exported by Home Assistant"). It is not sent yet (12.4 is not implemented).
+  command (`400` "not exported by Home Assistant"). It is sent through that `HomeAssistant`
+  device (12.4): the `ha_command` names the device and command it points at.
 - The settings of each listed transport are the usual device fields: `controlPort` (IR),
   `bdaddr` and the `bt*` fields (BT), `mqttTopic` and `mqttPulseMs` (MQTT), `plugin` and `config`
   (single plugin) or `plugins` (object mapping `<plugin_id>` to its config object for multiple
@@ -1803,7 +1804,7 @@ for a push (`sync_pending` in the RF status, 7.1). The push itself is `/api/rf/p
 
 ### 4.11 Help: Repair the Running Activity
 #### `POST /api/activity/help`
-Re-sends the running activity's start sequence, as if starting from Power Off, except power toggles (`PowerToggle`, `Power`), and lists the devices whose power command is a toggle so the caller can ask whether each is on.
+Re-sends the running activity's start sequence, as if starting from Power Off, except power toggles (`PowerToggle`, `Power`; for a `HomeAssistant` device its command of class `power_toggle`, 12.2), and lists the devices whose power command is a toggle so the caller can ask whether each is on. A `HomeAssistant` device's commands go out with `origin` `repair` (12.4).
 - **Request Body** (both fields optional; `activity` defaults to the running activity):
   ```json
   {
@@ -1970,9 +1971,19 @@ command of an HTTP or TCP device that finds their send queue full `503` `"send q
   when the command of an HTTP or TCP device finds their send queue (16 sends) full (3.9).
 
 - **Home Assistant devices (12.3)**: found by `deviceId` only. A `device` name that matches a
-  `HomeAssistant` device answers `400` `"address Home Assistant devices by id"`. Until the bridge
-  sends commands (12.4) a command of a `HomeAssistant` device, or an `ha` command of a Combined
-  device, is not sent: `409`.
+  `HomeAssistant` device answers `400` `"address Home Assistant devices by id"`. A command of a
+  `HomeAssistant` device, or an `ha` command of a Combined device, goes to the Home Assistant
+  bridge (12.4). A tap waits for its result (at most 2 s): `200`; `502` with the integration's
+  `error`; `504` "Home Assistant did not answer"; `503` "Home Assistant not connected" (no bridge,
+  or it left while the command waited) or "too many waiting Home Assistant commands" (4 requests
+  wait already). `press`, `hold`, `release` and `live` taps are answered at once. Refused before
+  anything is sent: `409` "not exported by Home Assistant", `403` "Home Assistant devices need
+  authentication" while authentication is off, `400` "value required" and "value out of range".
+  `value` is not the integer above: a number from 0 to 1 for a `slider` command, one of the
+  `options` for a `select` command, ignored for a `button` or `switch`. `origin` (`remote` with
+  `slot`, or `bt_remote`) names the sender in the `ha_command`; it is taken only from the Hub
+  itself (`hub_rf`, `hub_btstack`), any other client is `api`. A request with an `origin` is a
+  remote's key: it is answered at once, never after the result.
 
 ### 5.2 Raw Pronto Blast
 #### `POST /api/pronto-blast`
@@ -3001,7 +3012,10 @@ They answer nothing on `cmd/response`; use `<base>/cmd` for acknowledged command
 `action` is `press`, `hold` or `release` (a tap otherwise); `hold` without a hold time holds the
 key for 0.5 s. A `HomeAssistant` device (12.3) is found by `deviceId` only: a `device` name that
 matches one is refused, `400` "address Home Assistant devices by id" on `<base>/cmd` (10.3);
-the topics without a reply send nothing. The limits of 10.3 apply (32 commands, 50 repeats, 60 s delay, 10 s hold, 16 jobs,
+the topics without a reply send nothing. A command of a `HomeAssistant` device (12.1) is refused
+unless the Hub logs in to the broker with a user name and a password (`mqtt.json` `username` and
+`password`): `403` on `<base>/cmd`, a log line for the topics without a reply. A single tap on
+`<base>/cmd` is answered when the integration's result comes (12.4, as 10.3). The limits of 10.3 apply (32 commands, 50 repeats, 60 s delay, 10 s hold, 16 jobs,
 300 s per job). `<base>/remote/<n>/sleep` takes slot 1 to 6 only: there is no "all remotes" topic. Home Assistant
 discovery announces the sleep button of every slot.
 
@@ -3419,8 +3433,13 @@ A list, repeats or a hold run as a job of the command sequencer, one job after t
 first. A job may last at most 300 s (commands x repeats x (gap + hold)); a longer one is refused
 with code 400. Errors: 400 without `deviceId` or `command`, 400 `address Home Assistant devices
 by id` when `device` is the name of a `HomeAssistant` device (12.3), 404 unknown device or
-command, 409 queue full (and, until 12.4, a command of a `HomeAssistant` device), 500 `IR
-transmit failed` for a single command that could not be sent.
+command, 409 queue full (and `not exported by Home Assistant`), 500 `IR transmit failed` for a
+single command that could not be sent. A single tap to a `HomeAssistant` device (12.4) is acked
+when the integration's result comes, within 2 s, by the main loop: `200`, `502` with its `error`,
+`504` "Home Assistant did not answer", `503` "Home Assistant not connected"; `value` (for a
+`slider` a number from 0 to 1, for a `select` one of its `options`) is checked first (`400`
+"value required", "value out of range"). A list, repeats and holds are acked at once; a list that
+names a `slider` or `select` command is refused (`400` "value required").
 
 #### 10.4 Start Activity
 ```json
@@ -3675,7 +3694,8 @@ or `stopping`) or is dropped.
 #### 10.9 Activity Progress
 One frame per executed step of an activity switch (unchanged shape, now carrying `seq` and `ts`).
 A step whose command could not be sent (unknown device -5, unknown command -6, IR or Bluetooth
-send failed) carries `"error": <code>`; the `Transition completed` frame carries `failedSteps`,
+send failed, `503` for a `HomeAssistant` device while no Home Assistant bridge is connected, 12.4)
+carries `"error": <code>`; the `Transition completed` frame carries `failedSteps`,
 the number of such steps. A new request no longer drops the commands that follow the Switched
 marker of the transition before it: they are sent first, as steps named `Tail of the last switch:`.
 ```json
@@ -4149,18 +4169,17 @@ With authentication on, each request is checked before its route runs:
 
 **Status: partly implemented.** This section fixes the message formats agreed in discussion
 #351. Implemented: the bridge (12.1: who may be the bridge, one catalog at a time, the 5 s rule,
-the frame size, the ping, the gate for the other writers), the catalog (12.2), the exported
-devices with the rules for the other writers and the removals (12.3), the bridge status and
-forget (12.6). `HomeAssistant` devices are kept off port 8088 (1.12) and off every remote (none
-announces the capability yet), and a change of them alone starts no remote sync. Not yet: the
-commands (12.4; a command of a `HomeAssistant` device, or an `ha` command of a Combined device,
-is not sent: `409` "Home Assistant commands are not sent yet (the bridge's command channel, 12.4,
-is not in this firmware)", or `409` "not exported by Home Assistant" when the device or command
-has `exported: false`), so neither the `403` for sends while authentication is off, nor the port 8088
-`holdAction` `403`, nor the MQTT refusal of 12.1; the remote capability filter (12.3 "Remotes");
-the fixed `value` of 4.6 and
-the key maps; state (12.5). The capability is not announced yet. A Hub that implements all of it announces the
-capability `ha_bridge` (`GET /api/status`, the snapshot's `hub.capabilities`); only firmware 4.x
+the frame size, the ping, the gate for the other writers, and who may send to the devices: the
+`403` while authentication is off, the port 8088 `holdAction` `403`, the MQTT refusal), the
+catalog (12.2), the exported devices with the rules for the other writers and the removals
+(12.3), the commands (12.4: every sender, the results, what each sender gets), the bridge status
+and forget (12.6). `HomeAssistant` devices are kept off port 8088 (1.12) and off every remote
+(none announces the capability yet), and a change of them alone starts no remote sync. Not yet:
+the remote capability filter (12.3 "Remotes"); the fixed `value` of 4.6 and the key maps (12.4
+"Fixed values in bindings": a binding or step that names a `slider` or `select` command sends
+nothing and is logged "value required"); state (12.5). The capability is not announced yet. A
+Hub that implements all of it announces the capability `ha_bridge` (`GET /api/status`, the
+snapshot's `hub.capabilities`); only firmware 4.x
 (Linux 6.18) will have it. The rules are stated here in full; #351 holds the reasons, and
 `docs/ACTIVITY_FSM_DESIGN.md` the activity engine they plug into (classes 6, device state 5.1
 and 5.2, command events 9).
@@ -4607,7 +4626,8 @@ on the main loop blocks at all:
   an input kept as a `select` with class `input` and `stateField` `input` can be an activity's
   input step: the activity engine sends the input command with the activity's chosen option as the
   value. The integration may still export each input as its own `button` with class `input`
-  instead.
+  instead. Not in this firmware yet (status above): such a binding or step sends nothing and is
+  logged "value required".
 - **Held keys.** `press` (or a tap) sends one `ha_command`. `hold` sends another one only for a
   `step` command, at most every 300 ms, and only when the previous `ha_command` of that held key
   has its result (or its 2 s are over; "still running" and "device busy" are results): a hold
@@ -4623,6 +4643,30 @@ on the main loop blocks at all:
   carries `"error": 503` and counts in `failedSteps` (10.9), and a dry run marks it
   `"notSent": "Home Assistant not connected"`. With the activity engine of design section 4 an
   `ha` step can be `acked`: the engine waits for the result (2 s) on its own thread.
+
+**As implemented.** Where the text above leaves a choice open:
+
+- `requestId` is 16 lowercase hexadecimal characters, unique for as long as `hub_daemon` runs.
+- Checks before anything is sent, in this order: a `device` name (`400`), an unknown command
+  (`404`, REST `500` as for any device), `exported: false` (`409`), port 8088 (`403`),
+  authentication off (`403`), MQTT without a broker login (`403`), the value (`400`), no bridge
+  (`503`). A `release` meets only the three `403` checks: with no bridge, or for a slider without
+  a value, it is answered `200` and sends nothing (the key it ends was never sent, or is dropped
+  with the bridge).
+- The same order and gaps as any other command: the 90 ms duplicate filter, `interKeyDelay` and
+  `interDeviceDelay` for senders that are not live, and one send at a time, so the commands of a
+  device reach the bridge in the order they were sent.
+- `hold` of a command whose class is not `step` sends nothing. A held key the bridge never
+  answers sends no tick until its entry's 2 s are over.
+- The table of 32 entries holds every sent command, waited for or not; a full table drops the
+  oldest (`504` to its sender if one waits).
+- A dry run of the Hub (`hub_daemon --dry-run`) logs a Home Assistant command and sends nothing,
+  as for every other device.
+- A failed command (`502`, `504`, `503` while it waited) is logged in one line: command, device,
+  `requestId`, origin, code and the integration's error. Ignored results are logged at most once
+  a second, with the number ignored since.
+- `ha_bridge` is not announced in the capabilities yet (12.5, 12.3 "Remotes" and the bindings
+  are missing).
 
 ### 12.5 State: `device_state`
 
@@ -4687,8 +4731,11 @@ Done with 12.1, 12.2, 12.3 and 12.6: section 10's introduction and 10.7d (frame 
 addressing by id), 1.12 (port 8088), 3.2 (names, ids and the `409` while a catalog is applied),
 3.3, 3.5 to 3.7, 3.10, 5.1 and 9.2 (the rules above), 10.3 (addressing by id).
 
-Still to change with 12.4 and 12.5: 10.14 (the capability), 8.1 (the MQTT refusal), 10.9, 4.6
-and the key map format (the fixed `value` of a step or binding).
+Done with 12.4: 1.12 (`holdAction` `403`), 3.10 (an `ha` command is sent), 4.11 (Help), 5.1
+(the answers and values), 8.1 (the MQTT refusal), 10.3 (the acks), 10.9 (the `503` step).
+
+Still to change with 12.5 and the bindings: 10.14 (the capability), 4.6 and the key map format
+(the fixed `value` of a step or binding).
 
 ## 13. Device state (roadmap 3.4; reports 3.5 proposed)
 
