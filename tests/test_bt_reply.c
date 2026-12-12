@@ -25,6 +25,7 @@
 #include "../payload/source/hub_btstack/bt_hid_queue.c"
 #include "../payload/source/hub_btstack/bt_cmd.c"
 #include "../payload/source/hub_btstack/bt_reply.c"
+#include "../payload/source/hub_btstack/bt_wake_send.c"
 #include "../payload/source/hub_btstack/bt_pairing.c"
 
 static int s_fail;
@@ -85,6 +86,10 @@ static void setup_hosts(void) {
     g_host_connecting = false;
     g_pending_wake_btn[0] = '\0';
     g_pending_wake_req = 0;
+    btstack_run_loop_remove_timer(&s_wake_key_timer);
+    s_wake_key_btn[0] = '\0';
+    s_wake_key_req = 0;
+    s_wake_key_cid = 0;
     for (int i = 0; i < BT_REQ_MAX; i++) {
         if (s_brq_req[i].state != BRQ_REQ_FREE) brq_req_free(&s_brq_req[i]); /* no request of a check before */
     }
@@ -208,14 +213,63 @@ static void test_replies(void) {
     rx_all(got, sizeof(got));
     CHECK(strcmp(got, "NACK 21 no_link\n") == 0, "a second key while the first is kept: no_link (got '%s')", got);
     char btn[64];
-    CHECK(wake_key_take(ADDR_B, btn, sizeof(btn)) && g_wake_key_taken_req == 20, "taken when B opens, with its request");
+    /* bt_main.c's HID open of B: the real sender (bt_wake_send.c) takes the key and sets its timer */
     g_hosts[1].connected = true;
     g_hosts[1].hid_cid = 0x42;
-    bt_req_resume(g_wake_key_taken_req);
-    send_host_keyboard_report(0, 0x52);
-    bt_req_end(true, true);
+    wake_key_schedule(0x42, ADDR_B);
     rx_all(got, sizeof(got));
-    CHECK(s_reports[1] == 1 && strcmp(got, "ACK 20 " B_STR "\n") == 0, "ACK when the kept key went out (got '%s')", got);
+    CHECK(s_wake_key_timer.armed && s_wake_key_timer.timeout == WAKE_KEY_SETTLE_MS && s_wake_key_req == 20 && got[0] == '\0',
+          "B opens: the key waits %d ms with its request, no reply yet (got '%s')", WAKE_KEY_SETTLE_MS, got);
+    s_wake_key_timer.armed = false;
+    s_wake_key_timer.process(&s_wake_key_timer);
+    rx_all(got, sizeof(got));
+    CHECK(s_reports[1] == 1 && strcmp(got, "ACK 20 " B_STR "\n") == 0, "the timer sends it: ACK 20 with host B (got '%s')", got);
+
+    printf("[-] the kept key's channel closes before it went out\n");
+    setup_hosts();
+    g_active_host_idx = 1;
+    fifo_lines("TARGET " B_STR " req=37\nKBD 52\n");
+    g_hosts[1].connected = true;
+    g_hosts[1].hid_cid = 0x42;
+    wake_key_schedule(0x42, ADDR_B);
+    wake_key_link_closed(0x42); /* bt_main.c's HID close of that channel */
+    rx_all(got, sizeof(got));
+    CHECK(strcmp(got, "NACK 37 link_closed\n") == 0 && !s_wake_key_timer.armed && s_wake_key_req == 0,
+          "closed in its 1.5 s: NACK link_closed, the timer stopped (got '%s')", got);
+    setup_hosts();
+    g_active_host_idx = 1;
+    fifo_lines("TARGET " B_STR " req=38\nKBD 52\n");
+    g_hosts[1].connected = true;
+    g_hosts[1].hid_cid = 0x42;
+    wake_key_schedule(0x42, ADDR_B);
+    g_hosts[1].connected = false; /* gone with no close event seen yet */
+    s_wake_key_timer.armed = false;
+    s_wake_key_timer.process(&s_wake_key_timer);
+    rx_all(got, sizeof(got));
+    CHECK(s_reports[1] == 0 && strcmp(got, "NACK 38 link_closed\n") == 0,
+          "the host left before the timer: nothing sent, NACK link_closed (got '%s')", got);
+
+    printf("[-] a second open takes another key while the first waits\n");
+    setup_hosts();
+    g_hosts[0].connected = false;
+    g_hosts[0].hid_cid = 0;
+    g_active_host_idx = 1;
+    fifo_lines("TARGET " B_STR " req=39\nKBD 52\n");
+    g_hosts[1].connected = true;
+    g_hosts[1].hid_cid = 0x42;
+    wake_key_schedule(0x42, ADDR_B); /* B's key waits for its timer */
+    g_active_host_idx = 0;
+    fifo_lines("TARGET " A_STR " req=41\nKBD 51\n"); /* kept for A, whose link is down */
+    g_hosts[0].connected = true;
+    g_hosts[0].hid_cid = 0x41;
+    wake_key_schedule(0x41, ADDR_A);
+    rx_all(got, sizeof(got));
+    CHECK(strcmp(got, "NACK 39 link_closed\n") == 0 && s_wake_key_req == 41,
+          "A's open takes the timer: B's waiting key NACK link_closed, A's request kept (got '%s')", got);
+    s_wake_key_timer.armed = false;
+    s_wake_key_timer.process(&s_wake_key_timer);
+    rx_all(got, sizeof(got));
+    CHECK(s_reports[0] == 1 && strcmp(got, "ACK 41 " A_STR "\n") == 0, "and A's key goes out: ACK 41 (got '%s')", got);
 
     setup_hosts();
     g_active_host_idx = 1;
