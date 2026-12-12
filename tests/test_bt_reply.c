@@ -498,6 +498,9 @@ static void test_no_daemon(void) {
 
     rx_open();
     setup_hosts();
+    /* the log limit starts fresh here: earlier bursts may have filled the socket already */
+    s_brq_full_logged = false;
+    s_brq_full_quiet = 0;
     struct timespec t0, t1;
     clock_gettime(CLOCK_MONOTONIC, &t0);
     lost = bt_reply_lost_count();
