@@ -311,6 +311,7 @@ class PublishOta(unittest.TestCase):
         # the build's own platform (build_platform(): build/output/platform), both values
         for pf in ("v4", "v4-time64"):
             with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()), \
+                 unittest.mock.patch.object(publish_ota, "ARM_SEARCH_PATHS", [pathlib.Path(tmp) / "none"]), \
                  unittest.mock.patch.object(publish_ota, "build_platform", return_value=pf):
                 out = pathlib.Path(tmp)
                 publish_ota.package_ota(out, "4.0.1")
@@ -356,8 +357,13 @@ class PublishOta(unittest.TestCase):
                 (arm / "remote_ui").write_bytes(b"static remote_ui")
                 if with_shared:
                     (arm / "shared" / "remote_ui").write_bytes(b"shared remote_ui")
+                    (arm / "shared" / "libc").write_text("1.0.59\n")
+                hub = pathlib.Path(tmp) / "hub"
+                hub.mkdir()
+                (hub / "libc").write_text("1.0.59\n")
                 out = pathlib.Path(tmp) / "out"
                 with mock.patch.object(publish_ota, "ARM_SEARCH_PATHS", [arm]), \
+                     mock.patch.object(publish_ota, "MIPS_SEARCH_PATHS", [hub]), \
                      mock.patch.object(publish_ota, "build_platform", return_value="v4-time64"):
                     publish_ota.package_ota(out, "4.0.1")
                 files = json.loads((out / "manifest.json").read_text())["files"]
@@ -373,6 +379,14 @@ class PublishOta(unittest.TestCase):
                         self.assertEqual(sorted(tar.getnames()), static_names, "the same scripts")
                     self.assertEqual(files["bin/arm/remote_ui-shared.ota.gz"]["sha256"],
                                      hashlib.sha256(shared.read_bytes()).hexdigest())
+                    # it links another C library than the Hub binaries: nothing is packaged
+                    (hub / "libc").write_text("1.0.60\n")
+                    with mock.patch.object(publish_ota, "ARM_SEARCH_PATHS", [arm]), \
+                         mock.patch.object(publish_ota, "MIPS_SEARCH_PATHS", [hub]), \
+                         mock.patch.object(publish_ota, "build_platform", return_value="v4-time64"), \
+                         self.assertRaises(SystemExit) as cm:
+                        publish_ota.package_ota(pathlib.Path(tmp) / "out2", "4.0.1")
+                    self.assertIn("links 1.0.59", str(cm.exception.code))
 
     def test_release_info_and_promotion(self):
         with tempfile.TemporaryDirectory() as tmp:
