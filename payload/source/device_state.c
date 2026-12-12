@@ -14,6 +14,8 @@
 #include "device_state.h"
 #include "config_sanitize.h"
 #include "config_store.h"
+#include "ha_catalog.h"
+#include "net_device.h"
 #include "hub_events.h"
 #include "net_action.h"
 #include "hub_log.h"
@@ -37,7 +39,8 @@
 #include <netinet/in.h>
 #include <sys/socket.h>
 
-#define DS_MAX MAX_IR_DEVICES          /* entries: devices whose source is not assumed */
+#define DS_MAX MAX_IR_DEVICES                  /* entries: 32 plain + 64 Home Assistant (12.2, 13.1) */
+#define DS_PLAIN_MAX (DS_MAX - HA_MAX_DEVICES) /* non-HA devices; 64 places reserved for HA catalog */
 #define DS_PROBE_INTERVAL_MS 10000     /* a probe round every 10 s (13.3) */
 #define DS_PROBE_TIMEOUT_MS 2000       /* connection, request and status line together */
 #define DS_RESOLVE_MS 300000           /* a probe host name is looked up at most every 5 min */
@@ -214,7 +217,7 @@ static void note_fallback(const char *id, const char *why, char seen[][32], int 
 static void ds_reload_locked(const cJSON *root, long long now) {
     ds_entry_t *next = (ds_entry_t *)calloc(DS_MAX, sizeof(ds_entry_t));
     if (!next) return; /* out of memory: keep the old table, the next change tries again */
-    int n = 0, probes = 0;
+    int n = 0, probes = 0, plain_sources = 0;
     int n_seen = 0;
     const cJSON *dev = NULL;
     const cJSON *list = root ? cJSON_GetObjectItemCaseSensitive(root, "devices") : NULL;
@@ -242,10 +245,15 @@ static void ds_reload_locked(const cJSON *root, long long now) {
         state_probe_t target;
         char why[160];
         int src = device_state_source(dev, &target, why, sizeof(why));
+        int is_ha = device_is_home_assistant(dev);
         if (src == STATE_SRC_PROBE && ++probes > DEVICE_STATE_MAX_PROBES) {
             src = STATE_SRC_ASSUMED;
             snprintf(why, sizeof(why), "at most %d devices can have a probe: this one is past the %dth",
                      DEVICE_STATE_MAX_PROBES, DEVICE_STATE_MAX_PROBES);
+        }
+        if (src != STATE_SRC_ASSUMED && !is_ha && ++plain_sources > DS_PLAIN_MAX) {
+            src = STATE_SRC_ASSUMED;
+            snprintf(why, sizeof(why), "at most %d non-Home Assistant devices can have a state source", DS_PLAIN_MAX);
         }
         if (src != STATE_SRC_ASSUMED && n >= DS_MAX) {
             src = STATE_SRC_ASSUMED;
@@ -604,7 +612,11 @@ int device_state_check_save(const cJSON *dev, const cJSON *devs, char *err, size
         snprintf(err, err_sz, "out of memory");
         return -1;
     }
-    int n_ids = 0, probes = 0, sources = 0;
+    /* Defensive guard: current /api/device-save callers reject Home Assistant devices earlier
+     * and DS_PLAIN_MAX + HA_MAX_DEVICES == DS_MAX, so is_ha and the DS_MAX check below are not
+     * reachable through device-save today; kept in case a future caller checks an HA device. */
+    int is_ha = device_is_home_assistant(dev);
+    int n_ids = 0, probes = 0, plain_sources = 0, total_sources = 0;
     const cJSON *d = NULL;
     cJSON_ArrayForEach(d, devs) {
         char other[32];
@@ -616,15 +628,21 @@ int device_state_check_save(const cJSON *dev, const cJSON *devs, char *err, size
         if (n_ids < n_list) snprintf(ids[n_ids++], sizeof(ids[0]), "%s", other);
         if (d == dev || strcmp(other, id) == 0) continue;
         int s = device_state_source(d, NULL, NULL, 0);
+        int o_ha = device_is_home_assistant(d);
         if (s == STATE_SRC_PROBE && ++probes > DEVICE_STATE_MAX_PROBES) s = STATE_SRC_ASSUMED;
-        if (s != STATE_SRC_ASSUMED) sources++;
+        if (s != STATE_SRC_ASSUMED && !o_ha && ++plain_sources > DS_PLAIN_MAX) s = STATE_SRC_ASSUMED;
+        if (s != STATE_SRC_ASSUMED) total_sources++;
     }
     free(ids);
     if (src == STATE_SRC_PROBE && probes + 1 > DEVICE_STATE_MAX_PROBES) {
         snprintf(err, err_sz, "at most %d devices can have a probe", DEVICE_STATE_MAX_PROBES);
         return -1;
     }
-    if (sources + 1 > DS_MAX) {
+    if (!is_ha && plain_sources + 1 > DS_PLAIN_MAX) {
+        snprintf(err, err_sz, "at most %d devices other than Home Assistant devices can have a state source", DS_PLAIN_MAX);
+        return -1;
+    }
+    if (total_sources + 1 > DS_MAX) {
         snprintf(err, err_sz, "at most %d devices can have a state source", DS_MAX);
         return -1;
     }
@@ -648,9 +666,9 @@ typedef struct {
     char path[STATE_PROBE_PATH_MAX + 1];
 } ds_job_t;
 
-/* The worker's own copies (only that thread uses them) */
-static ds_lookup_t s_lookups[DS_MAX];
-static ds_job_t s_jobs[DS_MAX];
+/* The worker's own copies (only that thread uses them; probes are capped at DEVICE_STATE_MAX_PROBES) */
+static ds_lookup_t s_lookups[DEVICE_STATE_MAX_PROBES];
+static ds_job_t s_jobs[DEVICE_STATE_MAX_PROBES];
 
 static long long env_ms(const char *name, long long dflt) {
 #ifdef TEST_HARNESS
@@ -700,7 +718,7 @@ static void resolve_due(long long resolve_ms) {
     int n = 0;
     long long now = mono_ms();
     pthread_mutex_lock(&g_lock);
-    for (int i = 0; i < g_n && n < DS_MAX; i++) {
+    for (int i = 0; i < g_n && n < DEVICE_STATE_MAX_PROBES; i++) {
         ds_entry_t *e = &g_ent[i];
         if (e->source != STATE_SRC_PROBE || e->resolve_due_ms > now) continue;
         s_lookups[n].gen = e->gen;
@@ -749,7 +767,7 @@ static void probe_done(struct pollfd *pfd, int *phase) {
 static void probe_round(void) {
     int n = 0;
     pthread_mutex_lock(&g_lock);
-    for (int i = 0; i < g_n && n < DS_MAX; i++) {
+    for (int i = 0; i < g_n && n < DEVICE_STATE_MAX_PROBES; i++) {
         const ds_entry_t *e = &g_ent[i];
         if (e->source != STATE_SRC_PROBE || !e->addr_ok) continue;
         ds_job_t *j = &s_jobs[n++];
@@ -763,11 +781,11 @@ static void probe_round(void) {
     pthread_mutex_unlock(&g_lock);
     if (n == 0) return;
 
-    struct pollfd pfd[DS_MAX];
-    int phase[DS_MAX], res[DS_MAX];
-    size_t sent[DS_MAX], rlen[DS_MAX];
-    char rbuf[DS_MAX][16];
-    static char req[DS_MAX][STATE_PROBE_HOST_MAX + STATE_PROBE_PATH_MAX + 96];
+    struct pollfd pfd[DEVICE_STATE_MAX_PROBES];
+    int phase[DEVICE_STATE_MAX_PROBES], res[DEVICE_STATE_MAX_PROBES];
+    size_t sent[DEVICE_STATE_MAX_PROBES], rlen[DEVICE_STATE_MAX_PROBES];
+    char rbuf[DEVICE_STATE_MAX_PROBES][16];
+    static char req[DEVICE_STATE_MAX_PROBES][STATE_PROBE_HOST_MAX + STATE_PROBE_PATH_MAX + 96];
     long long start = mono_ms();
     for (int i = 0; i < n; i++) {
         res[i] = DS_RES_FAIL;

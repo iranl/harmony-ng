@@ -44,6 +44,19 @@ int ws_handle_upgrade(int client_fd, const char *http_req, int role, int legacy)
  * ws_recheck_clients() checks the client again whenever the generation moves. */
 #define WS_CRED_MAX 128
 int ws_handle_upgrade_cred(int client_fd, const char *http_req, int role, const char *cred, unsigned int auth_gen);
+/* The same with WS_FLAG_* bits kept with the client */
+#define WS_FLAG_ADMIN_TOKEN 1 /* upgraded with an admin token (session or access token) while
+                               * authentication was on: may be the Home Assistant bridge and send
+                               * frames of up to 65535 bytes (docs/API.md 12.1) */
+int ws_handle_upgrade_cred_flags(int client_fd, const char *http_req, int role, const char *cred,
+                                 unsigned int auth_gen, int flags);
+/* The WS_FLAG_* bits of the client on client_fd (0 when none or not a client) */
+int ws_client_flags(int client_fd);
+/* A keepalive period of its own for the client of generation gen (only a shorter one than
+ * WS_PING_INTERVAL_S counts; 0: the default) */
+void ws_set_client_ping_interval(int client_fd, unsigned int gen, int secs);
+/* Closes the client of generation gen with a close frame carrying code (as the recheck does) */
+void ws_close_client(int client_fd, unsigned int gen, int code);
 /* Status code of the close frame sent to a client whose credential ended (RFC 6455 1008,
  * policy violation) */
 #define WS_CLOSE_POLICY 1008

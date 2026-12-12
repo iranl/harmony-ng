@@ -5,7 +5,7 @@
  * command channel <base>/cmd mirrors the WebSocket actions through hub_cmd_execute.
  *
  * Topics (<base> = baseTopic, default harmony/hub):
- *   status (LWT online/offline), hub, activity_state, progress, bt, rf, config, device_state,
+ *   status (LWT online/offline), hub, activity_state, progress, bt, rf, config, ha_bridge, device_state,
  *   inventory/index, inventory/<deviceId>, remote/<slot>/button (button, no slot: <base>/button),
  *   cmd (in), cmd/response (out), ir/raw (in), ir/received (out, while the IR capture mode is on).
  *
@@ -30,6 +30,9 @@
 #include "cJSON.h"
 #include "remote_slots.h"
 #include "hub_log.h"
+#include "ha_bridge.h"
+
+static void publish_ha_bridge_state(void);
 
 #define MQTT_SEQ_LOG(fmt, ...) do { \
     if (g_log_level >= LOG_LVL_DEV || g_dry_run) { \
@@ -923,6 +926,7 @@ static void on_alias(const char *topic, const char *payload, size_t len, void *u
         publish_last(HUB_EV_BT_STATUS, "bt");
         publish_last(HUB_EV_RF_STATUS, "rf");
         publish_sleep_timer_state();
+        publish_ha_bridge_state();
         publish_device_state();
         publish_inventory(1);
         publish_discovery();
@@ -1143,6 +1147,15 @@ static void publish_sleep_timer_state(void) {
     cJSON_Delete(st);
 }
 
+/* The Home Assistant bridge's status as it is now, retained on <base>/ha_bridge (API.md 12.6) */
+static void publish_ha_bridge_state(void) {
+    cJSON *st = ha_bridge_status(NULL);
+    if (!st) return;
+    cJSON_AddStringToObject(st, "type", "ha_bridge"); /* as the event carries it */
+    pub_json("ha_bridge", st, 1, 1);
+    cJSON_Delete(st);
+}
+
 /* <base>/device_state (docs/API.md 13.5): the whole list, retained, rebuilt from the table each
  * time (never the last partial event); at most once a second, at every connect and sync */
 static int g_ds_dirty;
@@ -1200,6 +1213,7 @@ static void on_connected(void) {
     publish_last(HUB_EV_BT_STATUS, "bt");
     publish_last(HUB_EV_RF_STATUS, "rf");
     publish_sleep_timer_state();
+    publish_ha_bridge_state();
     publish_device_state();
     publish_inventory(1);
     publish_discovery();
@@ -1215,6 +1229,7 @@ static void mqtt_event_sink(const hub_event_t *ev, void *user) {
         case HUB_EV_BT_STATUS: pub_json("bt", ev->payload, 1, 1); break;
         case HUB_EV_RF_STATUS: pub_json("rf", ev->payload, 1, 1); break;
         case HUB_EV_SLEEP_TIMER: pub_json("sleep_timer", ev->payload, 1, 1); break;
+        case HUB_EV_HA_BRIDGE: pub_json("ha_bridge", ev->payload, 1, 1); break;
         case HUB_EV_DEVICE_STATE: g_ds_dirty = 1; break; /* the list goes out from hub_mqtt_tick */
         case HUB_EV_IR_RECEIVED: pub_json("ir/received", ev->payload, 0, 0); break;
         case HUB_EV_IR_CAPTURE: publish_hub_object(); break;   /* the hub object carries ir_capture */

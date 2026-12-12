@@ -1,6 +1,6 @@
 # Harmony-NG roadmap
 
-Version 0.37 (2026-12-11). Status: proposal for review. It collects the
+Version 0.41 (2026-12-12). Status: proposal for review. It collects the
 work in progress on branches and the open design questions into phases with tasks, priorities
 and a status for each task.
 
@@ -155,18 +155,20 @@ Design: `docs/ACTIVITY_FSM_DESIGN.md` (proposal, open to revision).
 
 | Id | Task | Pri | Size | Status |
 |---|---|---|---|---|
-| 3.1 | Agree the design: step contract, device state model, configuration fields, capability flag (a design proposal can be submitted as a separate PR) | P1 | S | in progress (proposal `docs/ACTIVITY_FSM_DESIGN.md`) |
+| 3.1 | Agree the design: step contract, device state model, configuration fields, capability flag (a design proposal can be submitted as a separate PR) | P1 | S | done (agreed in discussion #452; `docs/ACTIVITY_FSM_DESIGN.md` 0.7 with the agreed changes in #453) |
 | 3.2 | The machine in the orchestrator, one step at a time, old configurations unchanged | P1 | L | open |
 | 3.3 | Bluetooth acknowledgements: request ids, replies and pushed link events from `hub_btstack` | P1 | M | open |
 | 3.4 | Device state module with the sources Bluetooth link and network probe | P1 | M | done (formats in `docs/API.md` section 13, #420; the module with both sources, `GET /api/device-state`, #424); not yet tested on hardware |
 | 3.5 | Reported state: one report format for outside reporters, with its rules (never invented, stale after silence, RAM only, rate limited) | P1 | M | in progress (report format and rules in `docs/API.md` section 13, #420; reports of the `ha` source and the capability `device_state_reports` #436 open; reports of the `plugin` source wait on 1.5) |
 | 3.6 | Verified steps and skipping: wait for a state instead of a delay; leave out a power or input command that is already satisfied | P1 | M | open |
-| 3.7 | `device_command` and `device_state` events on WebSocket and MQTT: `device_command` covers every command the Hub sends, whatever started it (remote key, web UI, `/api/ir-send`, MQTT, activity step), and names that source; the `button` event stays for physical keys | P1 | S | in progress (`device_state` event on WebSocket and MQTT, #424 merged, not yet tested on hardware; `device_command` open) |
+| 3.7 | `device_command` and `device_state` events on WebSocket and MQTT: `device_command` covers every command the Hub sends, whatever started it (remote key, web UI, `/api/ir-send`, MQTT, activity step), and names that source; the `button` event stays for physical keys | P1 | S | in progress (`device_state` event on WebSocket and MQTT, #424 merged, not yet tested on hardware; `device_command` formats proposed in `docs/API.md` section 14, #453 open; its code open) |
 | 3.8 | Repair: list of single fixes for the running activity with state hints, "resend what is needed" | P1 | M | open (today's Help resends the whole start sequence, #30; single fixes with state hints open) |
 | 3.9 | Step state on the remote's start screen and repair list on its Help screen | P2 | M | open |
 | 3.10 | Editors: completion rule and failure rule per step, state source per device, preview with criteria | P1 | M | open |
 | 3.11 | Migration helper: propose verified waits where a device has a state source | P2 | S | open |
 | 3.12 | Co-simulation devices that acknowledge and expose state, so the machine is tested end to end | P1 | M | open |
+| 3.13 | Power one device: a route such as `POST /api/device-power` (`device`, `power` on or off) that runs the Hub's own power steps for one device outside an activity (the power sequence or its fallback, the step's transport or plugin, the Bluetooth disconnect after power off, the waits), so clients such as the integration's power switch (4.7) need not replay them; shares the one-device step builder with 3.8 | P2 | M | open |
+| 3.14 | Device inputs: a list per device of input names and the command that selects each, filled by the stock migration (`InputFeature.Inputs[]`) and edited in the device editors; a reported `input` must be one of the names (another name refuses that device's entry); used by verified input steps, the skip rule and the integration's input select (4.7) (design 5, agreed in #452) | P1 | M | open |
 
 ## Phase 4. Home Assistant, both ways
 
@@ -186,7 +188,7 @@ plan and the split of the work are in discussion #351. Step 1 is 4.4 and 4.5, st
 | 4.1 | The integration reports chosen entities as device state (needs 3.5) | P1 | M | open (step 3 of #351, after 3.5) |
 | 4.2 | The integration exposes `device_command` as events, so any key or step can start an automation (needs 3.7) | P1 | S | open |
 | 4.3 | Design: Home Assistant devices as Hub devices. Commands travel as events on the connection the integration already holds, with a reply; no token on the Hub | P1 | S | done (#380: `API.md` section 12; discussion #351) |
-| 4.4 | Hub device type for Home Assistant devices: commands, power and inputs supplied by the integration, command sets that only grow | P1 | L | in progress (aurelmarius, step 1 of #351: bridge and catalog, Home Assistant devices on the Hub and device limit 32 to 96 #423 open; the `ha` transport and legacy web UI open) |
+| 4.4 | Hub device type for Home Assistant devices: commands, power and inputs supplied by the integration, command sets that only grow | P1 | L | in progress (aurelmarius, step 1 of #351: bridge and catalog, Home Assistant devices on the Hub and device limit 32 to 96 #423 merged, not yet tested on hardware; the `ha` transport and legacy web UI open) |
 | 4.5 | Integration side: pick devices or single entities, command profiles per kind of entity (lights, switches, covers, fans, scenes, scripts, media players), state back | P1 | L | in progress (alexdelprete, in the integration's repository: export options, catalog builder and `ha_command` handler merged, ha-harmony-ng #84; state back open) |
 | 4.6 | Home control keys of the Elite (the four keys and the rocker) mapped to Home Assistant devices, with their state on the remote's screen | P1 | M | in progress (#17); step 2 of #351 (aurelmarius): RF protocol docs first, remote device limit 16 to 32 (#421 merged), a capability bit; the keys mapped to Home Assistant devices with their state on the screen open |
 | 4.7 | Integration: Hub devices mirrored into Home Assistant per device. Child device with a `remote` entity and command buttons, opt-in; power switch and input select per device with state (needs 3.5) | P2 | M | in progress (child device with a `remote` entity, ha-harmony-ng #8; command buttons, disabled by default, ha-harmony-ng #16; power switch and input select open, they need the device state of 3.5) |
@@ -331,3 +333,7 @@ state.
 | 0.35 | 2026-12-11 | Open pull request recorded: 6.15 IPv6 built as a kernel module on Linux 6.18, for a Matter bridge plugin (#438); 6.15 stays in progress |
 | 0.36 | 2026-12-11 | Open pull requests recorded in 6.15: smaller Hub and Elite kernels (#442), smaller root file systems (#443), USB storage and USB Wi-Fi as kernel module packages (#444), the screen remotes' stock root squashfs mounted without a UBIFS attempt (#445); 6.15 stays in progress |
 | 0.37 | 2026-12-11 | Open pull request recorded in 6.15: the shared C library in the screen remotes' Linux 6.18 root file system and a smaller `remote_ui` sent to them over RF (#446); 6.15 stays in progress |
+| 0.38 | 2026-12-11 | #423 merged: 4.4 records the bridge and catalog, Home Assistant devices on the Hub and the device limit 32 to 96, not yet tested on hardware; 4.4 stays in progress (the `ha` transport and legacy web UI open) |
+| 0.39 | 2026-12-12 | Open pull request recorded: 3.7 records the proposed `device_command` event formats (#453, `docs/API.md` section 14) and stays in progress (the `device_command` code open) |
+| 0.40 | 2026-12-12 | New task 3.13: a route that powers one device with the Hub's own steps, asked for by the integration's power switch (4.7) |
+| 0.41 | 2026-12-12 | 3.1 done: the design is agreed in discussion #452 (design 0.7 in #453). New task 3.14: a list of input names per device, which state reports, verified input steps and the integration's input select need |

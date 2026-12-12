@@ -1,6 +1,8 @@
 #define _GNU_SOURCE
 #include <ctype.h>
 #include "net_device.h"
+#include "ha_bridge.h"
+#include "ha_catalog.h"
 #include "http_api_commands.h"
 #include "http_util.h"
 #include "config_store.h"
@@ -143,7 +145,7 @@ static int combined_cmd_transport(const cJSON *dev, const cJSON *req, const cJSO
     return device_command_transport(dev, NULL);
 }
 
-#define BAD_TRANSPORT_MSG "transport must be one the device lists (or the command's own): ir, bt, http, tcp, mqtt or plugin"
+#define BAD_TRANSPORT_MSG "transport must be one the device lists (or the command's own): ir, bt, http, tcp, mqtt, plugin or ha"
 
 #define DUP_NAME_MSG "Another command of the device has that name: a name must be unique on a device"
 
@@ -223,6 +225,7 @@ int http_api_commands_handle(int client_fd, const char *method, const char *clea
         int ambiguous = 0; /* multiple commands match oldName without commandId/transport: 409 */
         int not_found = 0; /* commandId was given but not found: 404 */
         char saved_cmd_id[32] = {0};
+        char ha_err[192] = ""; /* a Home Assistant rule broken (API.md 12.3): 400 */
         if (p) {
             cJSON *j_dev = cJSON_GetObjectItemCaseSensitive(p, "deviceId");
             if (!j_dev) j_dev = cJSON_GetObjectItemCaseSensitive(p, "id");
@@ -254,18 +257,29 @@ int http_api_commands_handle(int client_fd, const char *method, const char *clea
             }
 
             if (dev_id[0] && name[0]) {
-                config_store_lock();
+                if (config_store_lock_for_write() != 0) {
+                    /* a Home Assistant catalog is being applied (API.md 12.1) */
+                    cJSON_Delete(p);
+                    send_json_error(client_fd, 409, CATALOG_APPLYING_MSG);
+                    close(client_fd);
+                    return 1;
+                }
                 cJSON *root = config_store_devices_copy();
                 if (root) {
                     cJSON *devs = cJSON_GetObjectItemCaseSensitive(root, "devices");
                     if (devs && cJSON_IsArray(devs)) {
                         cJSON *dev_item = NULL;
+                        cJSON *ha_old = NULL;
                         cJSON_ArrayForEach(dev_item, devs) {
                             cJSON *jid = cJSON_GetObjectItemCaseSensitive(dev_item, "id");
                             char d_id_str[32] = {0};
                             if (jid && cJSON_IsNumber(jid)) snprintf(d_id_str, sizeof(d_id_str), "%ld", (long)jid->valuedouble);
                             else if (jid && cJSON_IsString(jid)) strncpy(d_id_str, jid->valuestring, sizeof(d_id_str) - 1);
                             if (strcmp(d_id_str, dev_id) == 0) {
+                                if (device_is_home_assistant(dev_item)) {
+                                    snprintf(ha_err, sizeof(ha_err), "the commands of a Home Assistant device come from its catalog");
+                                    break;
+                                }
                                 cJSON *cmds = cJSON_GetObjectItemCaseSensitive(dev_item, "commands");
                                 if (!cmds) {
                                     cmds = cJSON_CreateArray();
@@ -275,6 +289,7 @@ int http_api_commands_handle(int client_fd, const char *method, const char *clea
                                  * ignored, names as stored): "hdmi 2" saved next to "HDMI 2" is
                                  * that command, not a second one only the first of could be sent */
                                 int combined_dev = device_is_combined(dev_item);
+                                if (combined_dev) ha_old = cJSON_Duplicate(dev_item, 1);
                                 cJSON *cmd_match = NULL;
                                 cJSON *ci = NULL;
                                 int cmd_tr = 0;
@@ -453,10 +468,14 @@ int http_api_commands_handle(int client_fd, const char *method, const char *clea
                                     }
                                     cJSON_AddItemToArray(cmds, new_cmd);
                                 }
+                                /* an "ha" command keeps only its pointer (API.md 12.3) */
+                                if (combined_dev && cmd_tr == DEV_TR_HA) ha_command_shape(find_cmd_by_id(cmds, saved_cmd_id), p);
                                 /* a rename onto another command's name in the same (transport, plugin) slot */
                                 char dup_slot_name[128];
                                 if (combined_dev && device_commands_duplicate(dev_item, dup_slot_name, sizeof(dup_slot_name))) {
                                     dup_name = 1;
+                                } else if (combined_dev && ha_combined_check(root, dev_item, ha_old, ha_err, sizeof(ha_err)) != 0) {
+                                    /* refused: ha_err says why */
                                 } else if ((save_failed = config_store_save_devices(root)) == 0) {
                                     root = NULL;
                                     success = 1;
@@ -464,10 +483,14 @@ int http_api_commands_handle(int client_fd, const char *method, const char *clea
                                 break;
                             }
                         }
+                        cJSON_Delete(ha_old);
                     }
                     cJSON_Delete(root); /* NULL once the store took it */
                 }
+                /* a Home Assistant device or command nothing names any more goes with this save (12.3) */
+                if (success) ha_bridge_prune_after_save();
                 config_store_unlock();
+                ha_bridge_drop_pages();
             }
             cJSON_Delete(p);
         }
@@ -475,6 +498,7 @@ int http_api_commands_handle(int client_fd, const char *method, const char *clea
         cJSON_AddBoolToObject(resp, "ok", success);
         if (success && saved_cmd_id[0]) cJSON_AddStringToObject(resp, "commandId", saved_cmd_id);
         if (save_failed) cJSON_AddStringToObject(resp, "error", config_store_save_error(save_failed, "devices"));
+        else if (ha_err[0]) cJSON_AddStringToObject(resp, "error", ha_err);
         else if (bad_transport) cJSON_AddStringToObject(resp, "error", BAD_TRANSPORT_MSG);
         else if (dup_name) cJSON_AddStringToObject(resp, "error", DUP_NAME_MSG);
         else if (ambiguous) cJSON_AddStringToObject(resp, "error", "Multiple commands match that name; specify commandId or transport");
@@ -482,7 +506,7 @@ int http_api_commands_handle(int client_fd, const char *method, const char *clea
         int code = save_failed ? config_store_save_http_code(save_failed)
                  : ambiguous ? 409
                  : not_found ? 404
-                 : (bad_transport || dup_name) ? 400 : 200;
+                 : (bad_transport || dup_name || ha_err[0]) ? 400 : 200;
         send_cjson_resp(client_fd, code, resp);
         cJSON_Delete(resp);
         close(client_fd);
@@ -505,6 +529,7 @@ int http_api_commands_handle(int client_fd, const char *method, const char *clea
         int success = 0;
         int save_failed = 0; /* the device was updated but devices.json could not be written */
         int bad_transport = 0; /* one command names a transport the device does not list: nothing saved */
+        char ha_err[192] = ""; /* a Home Assistant rule broken (API.md 12.3): 400, nothing saved */
         if (p) {
             cJSON *j_dev = cJSON_GetObjectItemCaseSensitive(p, "deviceId");
             if (!j_dev) j_dev = cJSON_GetObjectItemCaseSensitive(p, "id");
@@ -518,7 +543,13 @@ int http_api_commands_handle(int client_fd, const char *method, const char *clea
             }
 
             if (dev_id[0] && j_cmds && cJSON_IsArray(j_cmds)) {
-                config_store_lock();
+                if (config_store_lock_for_write() != 0) {
+                    /* a Home Assistant catalog is being applied (API.md 12.1) */
+                    cJSON_Delete(p);
+                    send_json_error(client_fd, 409, CATALOG_APPLYING_MSG);
+                    close(client_fd);
+                    return 1;
+                }
                 cJSON *root = config_store_devices_copy();
                 if (root) {
                     cJSON *devs = cJSON_GetObjectItemCaseSensitive(root, "devices");
@@ -530,6 +561,11 @@ int http_api_commands_handle(int client_fd, const char *method, const char *clea
                             if (jid && cJSON_IsNumber(jid)) snprintf(d_id_str, sizeof(d_id_str), "%ld", (long)jid->valuedouble);
                             else if (jid && cJSON_IsString(jid)) strncpy(d_id_str, jid->valuestring, sizeof(d_id_str) - 1);
                             if (strcmp(d_id_str, dev_id) == 0) {
+                                if (device_is_home_assistant(dev_item)) {
+                                    snprintf(ha_err, sizeof(ha_err), "the commands of a Home Assistant device come from its catalog");
+                                    break;
+                                }
+                                cJSON *ha_old = device_is_combined(dev_item) ? cJSON_Duplicate(dev_item, 1) : NULL;
                                 cJSON *cmds = cJSON_GetObjectItemCaseSensitive(dev_item, "commands");
                                 if (!cmds) {
                                     cmds = cJSON_CreateArray();
@@ -577,8 +613,8 @@ int http_api_commands_handle(int client_fd, const char *method, const char *clea
                                         }
                                         is_plugin_cmd = cmd_tr != DEV_TR_IR;
                                         if (cmd_tr == DEV_TR_IR) is_ble_cmd = 0;
-                                        /* only an HTTP or TCP command goes without a code */
-                                        if (!raw_data[0] && cmd_tr != DEV_TR_HTTP && cmd_tr != DEV_TR_TCP) continue;
+                                        /* only an HTTP, TCP or Home Assistant command goes without a code */
+                                        if (!raw_data[0] && cmd_tr != DEV_TR_HTTP && cmd_tr != DEV_TR_TCP && cmd_tr != DEV_TR_HA) continue;
                                     } else if (!cmd_match && !(in_cid && in_cid[0])) {
                                         cJSON_ArrayForEach(ci, cmds) {
                                             cJSON *cn = cJSON_GetObjectItemCaseSensitive(ci, "name");
@@ -619,6 +655,7 @@ int http_api_commands_handle(int client_fd, const char *method, const char *clea
                                         cmd_set_transport(cmd_match, cmd_tr);
                                         cmd_set_plugin(cmd_match, cmd_tr, target_pid);
                                         if (cmd_tr == DEV_TR_HTTP || cmd_tr == DEV_TR_TCP) copy_net_cmd_fields(cmd_in, cmd_match);
+                                        if (cmd_tr == DEV_TR_HA) ha_command_shape(cmd_match, cmd_in);
                                     } else {
                                         cJSON *new_cmd = cJSON_CreateObject();
                                         char new_cid[32];
@@ -642,11 +679,15 @@ int http_api_commands_handle(int client_fd, const char *method, const char *clea
                                         if ((dev_is_plugin && cmd_has_ir_alt(new_cmd)) || (!is_ble_cmd && !is_plugin_cmd)) {
                                             cmd_set_ir_fields(new_cmd, jrep, jport, 1);
                                         }
+                                        if (cmd_tr == DEV_TR_HA) ha_command_shape(new_cmd, cmd_in);
                                         cJSON_AddItemToArray(cmds, new_cmd);
                                     }
                                     saved_count++;
                                 }
-                                if (bad_transport) break;
+                                if (!bad_transport && device_is_combined(dev_item))
+                                    ha_combined_check(root, dev_item, ha_old, ha_err, sizeof(ha_err));
+                                cJSON_Delete(ha_old);
+                                if (bad_transport || ha_err[0]) break;
                                 if ((save_failed = config_store_save_devices(root)) == 0) {
                                     root = NULL;
                                     success = 1;
@@ -657,7 +698,10 @@ int http_api_commands_handle(int client_fd, const char *method, const char *clea
                     }
                     cJSON_Delete(root); /* NULL once the store took it */
                 }
+                /* a Home Assistant device or command nothing names any more goes with this save (12.3) */
+                if (success) ha_bridge_prune_after_save();
                 config_store_unlock();
+                ha_bridge_drop_pages();
             }
             cJSON_Delete(p);
         }
@@ -666,8 +710,9 @@ int http_api_commands_handle(int client_fd, const char *method, const char *clea
         /* nothing was stored when the save failed: count only what reached the flash */
         cJSON_AddNumberToObject(resp, "count", success ? saved_count : 0);
         if (save_failed) cJSON_AddStringToObject(resp, "error", config_store_save_error(save_failed, "devices"));
+        else if (ha_err[0]) cJSON_AddStringToObject(resp, "error", ha_err);
         else if (bad_transport) cJSON_AddStringToObject(resp, "error", BAD_TRANSPORT_MSG);
-        send_cjson_resp(client_fd, save_failed ? config_store_save_http_code(save_failed) : bad_transport ? 400 : 200, resp);
+        send_cjson_resp(client_fd, save_failed ? config_store_save_http_code(save_failed) : (bad_transport || ha_err[0]) ? 400 : 200, resp);
         cJSON_Delete(resp);
         close(client_fd);
         return 1;
@@ -680,6 +725,7 @@ int http_api_commands_handle(int client_fd, const char *method, const char *clea
         int success = 0;
         int save_failed = 0; /* the command was removed but devices.json could not be written */
         int ambiguous = 0;
+        int ha_refused = 0; /* a command of a Home Assistant device (API.md 12.3): 400 */
         if (p) {
             cJSON *j_dev = cJSON_GetObjectItemCaseSensitive(p, "deviceId");
             if (!j_dev) j_dev = cJSON_GetObjectItemCaseSensitive(p, "id");
@@ -702,7 +748,13 @@ int http_api_commands_handle(int client_fd, const char *method, const char *clea
             int tr_filter = tr_str[0] ? device_transport_bit(tr_str) : 0;
 
             if (dev_id[0] && (req_cmd_id[0] || cmd_name[0])) {
-                config_store_lock();
+                if (config_store_lock_for_write() != 0) {
+                    /* a Home Assistant catalog is being applied (API.md 12.1) */
+                    cJSON_Delete(p);
+                    send_json_error(client_fd, 409, CATALOG_APPLYING_MSG);
+                    close(client_fd);
+                    return 1;
+                }
                 cJSON *root = config_store_devices_copy();
                 if (root) {
                     cJSON *devs = cJSON_GetObjectItemCaseSensitive(root, "devices");
@@ -714,6 +766,10 @@ int http_api_commands_handle(int client_fd, const char *method, const char *clea
                             if (jid && cJSON_IsNumber(jid)) snprintf(d_id_str, sizeof(d_id_str), "%ld", (long)jid->valuedouble);
                             else if (jid && cJSON_IsString(jid)) strncpy(d_id_str, jid->valuestring, sizeof(d_id_str) - 1);
                             if (strcmp(d_id_str, dev_id) == 0) {
+                                if (device_is_home_assistant(dev_item)) {
+                                    ha_refused = 1;
+                                    break;
+                                }
                                 cJSON *cmds = cJSON_GetObjectItemCaseSensitive(dev_item, "commands");
                                 if (cmds && cJSON_IsArray(cmds)) {
                                     int c_count = cJSON_GetArraySize(cmds);
@@ -761,15 +817,19 @@ int http_api_commands_handle(int client_fd, const char *method, const char *clea
                     }
                     cJSON_Delete(root); /* NULL once the store took it */
                 }
+                /* a Home Assistant device or command nothing names any more goes with this save (12.3) */
+                if (success) ha_bridge_prune_after_save();
                 config_store_unlock();
+                ha_bridge_drop_pages();
             }
             cJSON_Delete(p);
         }
         cJSON *resp = cJSON_CreateObject();
         cJSON_AddBoolToObject(resp, "ok", success);
         if (save_failed) cJSON_AddStringToObject(resp, "error", config_store_save_error(save_failed, "devices"));
+        else if (ha_refused) cJSON_AddStringToObject(resp, "error", "the commands of a Home Assistant device come from its catalog");
         else if (ambiguous) cJSON_AddStringToObject(resp, "error", "Multiple commands match that name; specify commandId or transport");
-        send_cjson_resp(client_fd, save_failed ? config_store_save_http_code(save_failed) : ambiguous ? 409 : 200, resp);
+        send_cjson_resp(client_fd, save_failed ? config_store_save_http_code(save_failed) : ha_refused ? 400 : ambiguous ? 409 : 200, resp);
         cJSON_Delete(resp);
         close(client_fd);
         return 1;

@@ -545,6 +545,9 @@ default. Port 8088 is never authenticated: the stock protocol has no authenticat
 only on a trusted network. The daemon's own API on 8089 (sections 1 to 11) is unchanged; both
 integrations can be used at the same time.
 
+`HomeAssistant` devices (12.3) are not listed in the `config` object, nor among an activity's
+devices or controls, and the channel device is never one of them (12.1).
+
 **Authentication on 8089 does not cover 8088.** With the shim on, any client on the LAN can read the
 inventory, start and stop activities and send any device command through 8088 without credentials,
 even when authentication is enabled for 8089. Leave `legacy_enabled` off unless the core `harmony`
@@ -1053,7 +1056,9 @@ Other aliases of this route: `POST /api/new-device`, `/ir/new-device`, `/ir/devi
 `/ir/device-power`.
 
 Without `deviceId` (also accepted as `id`) the Hub creates a device and gives it the lowest free
-number as id; the answer carries it. A new device without `controlPort` gets `7`, without `type`
+number as id, skipping the ids of removed Home Assistant devices (`haRetiredIds`, 12.2); the
+answer carries it. A `deviceId` given for a new device that is one of `haRetiredIds` is refused
+(`400`): such an id names no other device (12.2). A new device is stored before the `HomeAssistant` devices (12.3). A new device without `controlPort` gets `7`, without `type`
 gets `"Generic"`, and without `name` is named after its id. `powerOnDelay` is 0 to 120000 ms
 (default 1500; a larger value is lowered to 120000).
 
@@ -1124,24 +1129,36 @@ it). The command fields are saved with `POST /api/command-save` (3.5) or a `comm
   Hub then uses 3, as a stock Hub does for an account without the value; left out, the stored
   value is kept. A device without it in `devices.json` gets none when the file is loaded (no
   default is written); a value that is not a count is dropped there.
+- **Home Assistant devices (12.3).** A save with `type` `HomeAssistant`, or with a `name` that
+  equals, without case, the name or id of a `HomeAssistant` device, is refused (`400`). A save of a
+  `HomeAssistant` device takes only `icon`, `hideOnRemote`, `hideInDevicesTab`, `powerOnDelay`,
+  `isPowerAlwaysOn`, `powerOnSequence` and `powerOffSequence` (naming its own commands),
+  `interDeviceDelay` and `interKeyDelay`; a catalog field (`name`, `type`, `source`, `group`,
+  `area`, `stateSource`, `ha`, `commands`) that differs from the stored one is refused (`400`).
+  A Combined device's `ha` commands follow 3.10.
 - `stateSource` (`bt_link`, `probe`, `ha`, `plugin` or `assumed`) and `stateProbe` (an object
   `{"host", "port"}` or `{"url"}`) choose how the Hub knows the device's state (section 13, 13.1
   and 13.3). `null`, `""` or `"assumed"` removes `stateSource`, `null` removes `stateProbe`; left
   out, the stored value is kept. They are checked against the device as it is after the save:
   `bt_link` needs a `bdaddr`, `plugin` a `plugin`, `probe` a target (`stateProbe`, or the
   device's own `netHost` and `netPort`; a host name or an IPv4 address, no `:`, 13.3), at most 32 devices can have a probe and at most 32
-  a source other than `assumed` (counted as the loader counts, 13.1). They are checked when the save names `stateSource` or
+  non-`HomeAssistant` devices a source other than `assumed` (64 places in the 96-entry device state table are reserved for `HomeAssistant` devices, counted as the loader counts, 13.1). They are checked when the save names `stateSource` or
   `stateProbe`, or when the stored settings were usable and the save makes them unusable: a save
   that only removes what the source needs (the `bdaddr` of a `bt_link` device) is refused too, send
   `"stateSource": null` with it. A device whose settings stopped being usable outside a save (a
   `bt-forget-host` removed its `bdaddr`) can still be saved without naming them. A
   `stateProbe` that cannot be used is refused whatever the source. The loader checks them again
   (13.1): a stored value the device cannot have runs as `assumed`, logged.
+- **Response `409`**: `{"ok": false, "error": "catalog being applied"}` while a Home Assistant
+  catalog is applied (12.1); nothing is changed. The same answer comes from every route that
+  writes `devices.json` (the device and command routes, `bt-forget-host`, `bt-link-device`),
+  `activity-save`, `activity-delete`, the key map saves (`remote-mapping-save`,
+  `rf-mapping-save`, `rf-mapping-copy`) and `POST /import`.
 - **Response `200 OK`**: `{"ok": true, "deviceId": "70321456", "id": "70321456"}` (both carry the device's id, the new one for a device the Hub just created)
 - **Response `400`**: `{"ok": false, "error": "stateSource: ..."}` or `"stateProbe: ..."` (the
   error starts with the field's name) when the device cannot have the source or the probe target
   cannot be used; `{"ok": false, "error": "at most 32 devices can have a probe"}` for a 33rd
-  probe, `"at most 32 devices can have a state source"` for a 33rd device with a source (13.1).
+  probe, `"at most 32 devices other than Home Assistant devices can have a state source"` for a 33rd non-`HomeAssistant` device with a source (13.1).
 - **Response `400`**: `{"ok": false}` when a timing field (the three delays, `powerOnDelay`, `btReconnectDurationSec`, `btReconnectDelaySec`) is not a number (or numeric string) or a
   delay is out of range, or `pressMinRepeats` is text that is not a number.
 - **Response `500`**: `{"ok": false, "error": "..."}` when `devices.json` could not be written (flash
@@ -1151,7 +1168,11 @@ it). The command fields are saved with `POST /api/command-save` (3.5) or a `comm
 
 ### 3.3 Delete Device
 #### `POST /api/device-delete` or `POST /ir/delete-device`
-Deletes a device that nothing uses any more. References are not removed: while an activity (its
+Deletes a device that nothing uses any more. A `HomeAssistant` device that is exported is refused
+with `409` ("exported by Home Assistant: remove it from the export there, or forget the instance,
+12.6"); one with `exported: false` follows the rules below, and its id is not given again (12.2).
+A `HomeAssistant` device or command that left the export and that only the deleted device (or its
+map page) named is removed with it (12.3). References are not removed: while an activity (its
 `startSequence`, `stopSequence`, `deviceIds` or any other step), another device's
 `btTriggerDeviceId`, or a key binding of a remote map (`remote_slot1_map.json` to
 `remote_slot6_map.json`, `bt_remote_map.json`) names the device, the delete is refused and nothing
@@ -1264,10 +1285,15 @@ Adds or updates a single command for a device.
     one is kept; a new command without them gets those of the plugin manifest's `default_commands` or `optional_commands`
     entry of the same name. A plugin command with an `irKeyCode` stores `port` and `repeats` like
     an IR command; other plugin commands store neither. 3.6 treats both fields the same way.
+- **Home Assistant devices (12.3).** The commands of a `HomeAssistant` device come from its
+  catalog: a save to one answers `400` "the commands of a Home Assistant device come from its
+  catalog". On a Combined device, `transport` `ha` with `ha` `{"device", "key"}` stores a command
+  of a `HomeAssistant` device (3.10).
 - **Response `200 OK`**: `{"ok": true, "commandId": "c_..."}`; `{"ok": false}` (also `200`) when the device does not
   exist or `deviceId` or `name` is missing.
 - **Response `409 Conflict`**: `{"ok": false, "error": "..."}` when `oldName` matches multiple
-  commands on a Combined device without `commandId` or `transport`.
+  commands on a Combined device without `commandId` or `transport`, and `"catalog being
+  applied"` while a Home Assistant catalog is applied (12.1, as in 3.2).
 - **Response `500`**: `{"ok": false, "error": "..."}` when `devices.json` could not be written (flash
   full); the stored devices are kept.
 - **Response `413`**: `{"ok": false, "error": "..."}` when `devices.json` would grow to
@@ -1287,8 +1313,12 @@ Imports multiple commands into a device in one atomic write.
   }
   ```
 - **Response `200 OK`**: `{"ok": true, "count": 2}` (`count`: the commands stored; an entry
-  without `name` or without `raw` (or `code`) is skipped). `{"ok": false, "count": 0}` (also
+  without `name` or without `raw` (or `code`) is skipped; on a Combined device an entry with
+  `transport` `ha` needs no code, 3.10). `{"ok": false, "count": 0}` (also
   `200`) when the device does not exist or `commands` is not a list.
+- **Response `400`**: `{"ok": false, "count": 0, "error": "the commands of a Home Assistant device
+  come from its catalog"}` for a `HomeAssistant` device (12.3).
+- **Response `409`**: `"catalog being applied"` while a Home Assistant catalog is applied (12.1).
 - **Response `500`**: `{"ok": false, "count": 0, "error": "..."}` when `devices.json` could not be
   written (flash full); nothing was stored.
 - **Response `413`**: `{"ok": false, "count": 0, "error": "..."}` when `devices.json` would grow to
@@ -1318,8 +1348,11 @@ Deletes a command by `commandId` or name from a device.
   `plugin` disambiguate same-named commands on a Combined device.
 - **Response `200 OK`**: `{"ok": true}`; `{"ok": false}` (also `200`) when the device or the
   command does not exist.
+- **Response `400`**: `{"ok": false, "error": "the commands of a Home Assistant device come from
+  its catalog"}` for a `HomeAssistant` device (12.3): its commands leave with the catalog.
 - **Response `409 Conflict`**: `{"ok": false, "error": "..."}` when `command` matches multiple
-  commands on a Combined device without `commandId` or `transport`.
+  commands on a Combined device without `commandId` or `transport`, and `"catalog being
+  applied"` while a Home Assistant catalog is applied (12.1).
 - **Response `500`**: `{"ok": false, "error": "..."}` when `devices.json` could not be written (flash
   full); the stored devices are kept.
 - **Response `413`**: `{"ok": false, "error": "..."}` when `devices.json` would grow to
@@ -1400,7 +1433,13 @@ A device of type `Combined` sends each command over its own transport, so one de
 infrared, Bluetooth, HTTP, TCP, MQTT and plugin commands (a TV driven by its plugin, with IR for
 the inputs the plugin cannot select; a receiver on Telnet and HTTP).
 - `transports`: the ones the device uses, in order, from `ir`, `bt`, `http`, `tcp`, `mqtt`,
-  `plugin`. The first is the transport of a command that names none (or an unknown name).
+  `plugin`, `ha`. The first is the transport of a command that names none (or an unknown name);
+  `ha` may not be first (`400`).
+- An `ha` command points at a command of a `HomeAssistant` device (12.3) and stores nothing else:
+  `{"name": "Lights", "transport": "ha", "ha": {"device": "21", "key": "toggle"}}`. The
+  `commands` of `device-save`, `command-save` and `commands-batch` take it; the device must be a
+  `HomeAssistant` device with that command (`400`), and a new one must point at an exported
+  command (`400` "not exported by Home Assistant"). It is not sent yet (12.4 is not implemented).
 - The settings of each listed transport are the usual device fields: `controlPort` (IR),
   `bdaddr` and the `bt*` fields (BT), `mqttTopic` and `mqttPulseMs` (MQTT), `plugin` and `config`
   (single plugin) or `plugins` (object mapping `<plugin_id>` to its config object for multiple
@@ -1929,6 +1968,11 @@ command of an HTTP or TCP device that finds their send queue full `503` `"send q
   a transmit error (the text is the same for a Bluetooth or MQTT device).
 - **Error `503`**: `{"ok": false, "deviceId": "50", "command": "Power", "error": "send queue full"}`
   when the command of an HTTP or TCP device finds their send queue (16 sends) full (3.9).
+
+- **Home Assistant devices (12.3)**: found by `deviceId` only. A `device` name that matches a
+  `HomeAssistant` device answers `400` `"address Home Assistant devices by id"`. Until the bridge
+  sends commands (12.4) a command of a `HomeAssistant` device, or an `ha` command of a Combined
+  device, is not sent: `409`.
 
 ### 5.2 Raw Pronto Blast
 #### `POST /api/pronto-blast`
@@ -2911,6 +2955,7 @@ and `ts` as on the WebSocket (10.8 to 10.13); `hub` and `config` carry `ts` only
 | `<base>/sleep_timer` | yes | 1 | `sleep_timer` (10.13e): the sleep timer's state (4.4a), `active` false when none runs; published with the current state at every connect and `sync`, so a restart replaces an old `active: true` |
 | `<base>/device_state` | yes | 1 | `{"type":"device_state_list","ts","devices":[...]}`: every device state entry (13.5), rebuilt from the Hub's list each time; published at most once a second after a change, at every connect and `sync`, and once the Hub clock is set or steps (`since` was `null` before) |
 | `<base>/config` | yes | 1 | `{"type":"config","files":{mtimes},"inventory_version":"<8 hex>","ts"}` |
+| `<base>/ha_bridge` | yes | 1 | `ha_bridge` (12.6): the Home Assistant bridge's status; published on connect, on `<base>/sync` and with every `ha_bridge` event |
 | `<base>/inventory/index` | yes | 1 | `{"type":"inventory_index","inventory_version","devices":[{"id","name","deviceType","manufacturer","model"}],"activities":[{"id","name","activityType","order"}]}` |
 | `<base>/inventory/<deviceId>` | yes | 1 | `{"type":"inventory_device","id","name","deviceType","manufacturer","model","controlPort","commands":["PowerToggle", ...]}` (names only); split into `<deviceId>/<n>` with `part`/`parts` when a device does not fit one packet |
 | `<base>/remote/<slot>/button` | no | 1 | `button` (10.13); events without a slot go to `<base>/button` |
@@ -2954,7 +2999,9 @@ They answer nothing on `cmd/response`; use `<base>/cmd` for acknowledged command
 `command`, `num_repeats` or `numRepeats` for `repeats`, `delay_secs` or `delaySecs` for `delay`,
 `delayMs` for `delay_ms`, `hold_secs` or `holdSecs` for `hold`, and `holdMs` for `hold_ms`.
 `action` is `press`, `hold` or `release` (a tap otherwise); `hold` without a hold time holds the
-key for 0.5 s. The limits of 10.3 apply (32 commands, 50 repeats, 60 s delay, 10 s hold, 16 jobs,
+key for 0.5 s. A `HomeAssistant` device (12.3) is found by `deviceId` only: a `device` name that
+matches one is refused, `400` "address Home Assistant devices by id" on `<base>/cmd` (10.3);
+the topics without a reply send nothing. The limits of 10.3 apply (32 commands, 50 repeats, 60 s delay, 10 s hold, 16 jobs,
 300 s per job). `<base>/remote/<n>/sleep` takes slot 1 to 6 only: there is no "all remotes" topic. Home Assistant
 discovery announces the sleep button of every slot.
 
@@ -3199,7 +3246,17 @@ Exports complete hub configuration bundle or individual configuration elements.
 ### 9.2 Import Configuration
 #### `POST /import`
 Imports and atomically applies configuration files or full bundle (`target` `bundle`, or `all`
-as the new web UI calls it). An import of the accounts that turns authentication on also answers
+as the new web UI calls it). The stored `HomeAssistant` devices (12.3) stay, after the imported
+devices; those in the imported file are ignored. On a Hub with no `HomeAssistant` device and no
+stored instance, the file's `HomeAssistant` devices that have `ha.key` are taken instead, with
+their ids and out of the export until the first catalog (12.3 "Import on a Hub without them").
+An imported device whose name equals, without case, the name or id of a stored `HomeAssistant`
+device, whose id is the id of one, or whose id is one of `haRetiredIds` (12.2), refuses the
+import (`400`, nothing changed); the `error` names every such id at once, in up to three groups
+(ids of Home Assistant devices, ids that named one, names of one), and says what to change. The imported device is not given another id: the file's
+activities and key maps, and automations outside the Hub, name it by that id. To restore such a
+file, give the device another id in the file (and in the sections that name it), or remove the
+`HomeAssistant` device from the export in Home Assistant and forget the instance (12.6) first. `409` "catalog being applied" while a Home Assistant catalog is applied. An import of the accounts that turns authentication on also answers
 `auth_enabled` and `to_check`, the accounts and access tokens to check (11.1).
 - **Request Body**:
   ```json
@@ -3253,7 +3310,7 @@ as the new web UI calls it). An import of the accounts that turns authentication
 
 Connect via WebSocket to `ws://<hub_ip>:8089/ws`. In normal operation nothing listens on port 80. The upgrade is recognised by its `Upgrade: websocket` header, on any path. The Hub serves at most 16 WebSocket clients, ports 8089 and 8088 together: a further upgrade is answered `503`.
 
-A client frame may arrive in several pieces; the Hub acts on it once it is complete. A frame longer than 4095 bytes (65535 on port 8088) closes the connection, and only complete frames count as traffic for the keepalive (10.15).
+A client frame may arrive in several pieces; the Hub acts on it once it is complete. A frame longer than 4095 bytes (65535 on port 8088, and for an `ha_catalog` on a connection that upgraded with an admin token while authentication is on, as the Home Assistant bridge does, 12.1) closes the connection, and only complete frames count as traffic for the keepalive (10.15).
 
 **Replies.** A reply carries the request's `msgId` when it is a number other than 0, and the request's `id` when it is a text (cut to 64 characters), so `id` works as a request id as on MQTT (8.1). An `ack` always has `ok`; a failed one also has `code` (the status the REST route would give) and `error`:
 ```json
@@ -3360,8 +3417,10 @@ Multiple commands or repeats can be queued as an array:
 A list, repeats or a hold run as a job of the command sequencer, one job after the other (at most
 16 jobs, the running one included). The ack of a job carries `"state": "started"`, or `"queued"` when another job runs
 first. A job may last at most 300 s (commands x repeats x (gap + hold)); a longer one is refused
-with code 400. Errors: 400 without `deviceId` or `command`, 404 unknown device or command, 409
-queue full, 500 `IR transmit failed` for a single command that could not be sent.
+with code 400. Errors: 400 without `deviceId` or `command`, 400 `address Home Assistant devices
+by id` when `device` is the name of a `HomeAssistant` device (12.3), 404 unknown device or
+command, 409 queue full (and, until 12.4, a command of a `HomeAssistant` device), 500 `IR
+transmit failed` for a single command that could not be sent.
 
 #### 10.4 Start Activity
 ```json
@@ -3580,7 +3639,7 @@ configuration as waiting for a push, as `POST /api/sync` (4.10). The ack carries
 `{"action": "ir_raw", "frequency": 38000, "timings": [9000, -4500, 560, -560], "port": 1, "repeats": 1, "msgId": 84}`
 takes the fields of `POST /api/ir-raw` (5.4). The ack carries `count` and `duration_ms`; an error
 carries the code and `error` of the REST reply (`400` naming the field, `409` busy). A client frame
-can be at most 4095 bytes, so send a long timing list with `POST /api/ir-raw` instead.
+can be at most 4095 bytes (the 65535 of 12.1 are for `ha_catalog` only), so send a long timing list with `POST /api/ir-raw` instead.
 
 ### Server-to-Client Messages (pushed events)
 
@@ -3768,6 +3827,8 @@ update the MQTT page's badge from it.
 The first frame a client receives after the upgrade, and the reply to `get_snapshot` (10.8a).
 `activity_state`, `bt_status`, `rf_status` and `mqtt_status` are the last payloads pushed for those types
 (`null` before the first one; `activity_state` is built from the orchestrator if needed).
+`ha_bridge` is the Home Assistant bridge's status as it is now (12.6: `connected`, `instance`,
+`name`, `since`, `devices`, `notExported`, without `type`, `seq` and `ts`).
 `device_state` holds every device state entry (13.5), read from the Hub's list (`[]` when no
 device has a state source).
 `config.files` holds the mtimes (Unix seconds) the watcher tracks, so a client can tell whether its
@@ -3787,6 +3848,7 @@ above 65535 bytes uses the 64-bit length form of RFC 6455).
   "bt_status": {"type": "bt_status", "seq": 20, "ts": 1762387200, "...": "..."},
   "rf_status": {"type": "rf_status", "seq": 21, "ts": 1762387200, "...": "..."},
   "mqtt_status": {"type": "mqtt_status", "seq": 23, "ts": 1762387200, "enabled": true, "connected": true, "...": "..."},
+  "ha_bridge": {"connected": false, "instance": null, "name": null, "since": null, "devices": 0, "notExported": 0},
   "config": {"files": {"devices": 1762387000, "activities": 1762387000, "settings": 1762380000, "remote_map": 1762387000}},
   "device_state": [{"device": "5", "source": "bt_link", "available": true, "power": "on", "input": null, "since": 1762387000, "age": 200}],
   "seq": 42,
@@ -3795,7 +3857,8 @@ above 65535 bytes uses the 64-bit length form of RFC 6455).
 ```
 
 #### 10.15 Keepalive
-The server sends a WebSocket ping to a client that has sent nothing for 30 s; a client that
+The server sends a WebSocket ping to a client that has sent nothing for 30 s (10 s for the Home
+Assistant bridge, from its first accepted catalog on, 12.1); a client that
 answers nothing (pong or any other frame) within 10 s of the ping is closed. Client pings are
 still answered with pongs. Capability flag: `ws_keepalive`.
 
@@ -4035,7 +4098,7 @@ With authentication on, each request is checked before its route runs:
 
   | Method | Paths |
   | --- | --- |
-  | `GET`, `HEAD` | `/api/status`, `/api/auth/me`, `/api/activities`, `/api/activity`, `/api/current_activity`, `/api/devices`, `/api/inventory`, `/api/device-state` (13.5), `/api/icons`, `/api/icons/...`, `/api/icons/archive`, `/api/custom-icons`, `/api/ui-remote-layout`, `/api/rf/layer` (`GET` only), `/assets/...` |
+  | `GET`, `HEAD` | `/api/status`, `/api/auth/me`, `/api/activities`, `/api/activity`, `/api/current_activity`, `/api/devices`, `/api/inventory`, `/api/ha-bridge`, `/api/device-state` (13.5), `/api/icons`, `/api/icons/...`, `/api/icons/archive`, `/api/custom-icons`, `/api/ui-remote-layout`, `/api/rf/layer` (`GET` only), `/assets/...` |
   | `POST` | `/api/auth/logout`, `/api/activity`, `/api/activity-start`, `/api/activity-stop`, `/api/poweroff`, `/api/activity-cancel`, `/api/ir-send`, `/ir/send`, `/api/ir-raw`, `/api/button-press`, `/api/mqtt-publish`, `/api/bt-key`, `/api/bt-text`, `/api/bt-mouse`, `/api/v1/bt/mouse`, `/api/rf/layer` |
 
   `/api/bt-key` and `/api/bt-text` are not REST routes: the two entries only decide whether a
@@ -4084,8 +4147,19 @@ With authentication on, each request is checked before its route runs:
 
 ## 12. Home Assistant bridge (proposed, roadmap 4.3)
 
-**Status: proposed, not implemented.** This section fixes the message formats agreed in discussion
-#351 before any code is written. Nothing in it exists yet. A Hub that implements it announces the
+**Status: partly implemented.** This section fixes the message formats agreed in discussion
+#351. Implemented: the bridge (12.1: who may be the bridge, one catalog at a time, the 5 s rule,
+the frame size, the ping, the gate for the other writers), the catalog (12.2), the exported
+devices with the rules for the other writers and the removals (12.3), the bridge status and
+forget (12.6). `HomeAssistant` devices are kept off port 8088 (1.12) and off every remote (none
+announces the capability yet), and a change of them alone starts no remote sync. Not yet: the
+commands (12.4; a command of a `HomeAssistant` device, or an `ha` command of a Combined device,
+is not sent: `409` "Home Assistant commands are not sent yet (the bridge's command channel, 12.4,
+is not in this firmware)", or `409` "not exported by Home Assistant" when the device or command
+has `exported: false`), so neither the `403` for sends while authentication is off, nor the port 8088
+`holdAction` `403`, nor the MQTT refusal of 12.1; the remote capability filter (12.3 "Remotes");
+the fixed `value` of 4.6 and
+the key maps; state (12.5). The capability is not announced yet. A Hub that implements all of it announces the
 capability `ha_bridge` (`GET /api/status`, the snapshot's `hub.capabilities`); only firmware 4.x
 (Linux 6.18) will have it. The rules are stated here in full; #351 holds the reasons, and
 `docs/ACTIVITY_FSM_DESIGN.md` the activity engine they plug into (classes 6, device state 5.1
@@ -4123,8 +4197,10 @@ any device.
   closes it (up to 40 s); meanwhile its commands answer `504`. The Hub pings the bridge every
   10 s instead of 30 s to keep that short.
 - **Frame size.** Frames of up to 65535 bytes are taken only from a connection that upgraded with
-  an admin token while authentication is on. Every other client keeps the 4095 bytes of
-  section 10.
+  an admin token while authentication is on, and only for `ha_catalog`: a longer frame with any
+  other action, one that is not JSON, or a frame that is not text closes the connection, as a
+  frame over 4095 bytes does for every other client (section 10). The Hub learns the action only
+  once the frame is read, so the admin token is what decides how much it reads.
 - **Applying a catalog** runs on a thread of its own, one catalog at a time, never on the main
   loop. A second catalog while one is being applied is answered `409` with
   `"reason": "applying"` and the `error` "catalog being applied". The `ack` comes when the
@@ -4137,14 +4213,19 @@ any device.
   less than 5 s after the last one that did is answered `429` with `retry_after` (seconds) and
   is not applied. A forget (12.6) does not reset this count. A catalog that changes nothing is
   answered as usual, whenever it comes.
-- **Other writers while a catalog is applied.** The catalog thread holds the config store's
-  device lock from reading `devices.json` to writing it. A route that would write `devices.json`
-  meanwhile does not wait for it: it answers `409` "catalog being applied" and changes nothing.
-  That covers `device-save`, `command-save`, `commands-batch`, `command-delete`, `device-delete`,
-  `POST /api/ha-bridge/forget`, the activity editor's device saves, an import or restore (9.2),
-  and every save that removes an unreferenced device or command (12.3), `activity-save` and
-  `activity-delete` included. A write that holds the lock first makes the catalog thread wait;
-  the main loop never waits for a catalog.
+- **Other writers while a catalog is applied.** A catalog raises a write gate before its
+  thread starts and lowers it once the catalog is written or refused. The thread takes the
+  config store's lock only to copy `devices.json` and again to publish the new one; it works on
+  its copy without the lock, so the main loop's readers never wait for a catalog. Every writer
+  asks for the lock through the gate: while the gate is up it answers `409` "catalog being
+  applied" at once and changes nothing, and a writer that got the lock just before the gate went
+  up finishes its save first (the catalog thread waits for it, then copies). The same as 3.2
+  lists: `device-save`, `command-save`, `commands-batch`, `command-delete`, `device-delete`,
+  `bt-forget-host`, `bt-link-device`, the key map saves (`remote-mapping-save`,
+  `rf-mapping-save`, `rf-mapping-copy`), `activity-save`, `activity-delete`,
+  `POST /api/ha-bridge/forget` and an import or restore (9.2); and every save that removes an
+  unreferenced device or command (12.3). An import parses and checks its file first and takes
+  the lock only for the check of the Home Assistant devices, the write and the reload.
 
 **Who may send to these devices.** The bridge being admin-only is not enough: once the devices
 exist, every path that sends device commands could reach Home Assistant. So:
@@ -4193,7 +4274,8 @@ always the whole catalog: what it does not list is no longer exported.
 }
 ```
 
-- `instance`: the Home Assistant instance id (32 hex digits). `name`: the instance's location
+- `instance`: the Home Assistant instance id (32 hex digits, either case; the Hub stores and
+  compares it in lower case). `name`: the instance's location
   name, shown by the web UI (1 to 63 bytes).
 - `devices`: 0 to 64 entries. An empty list takes every entry out of the export. One entry is one
   Hub device. The integration decides what a device is: one per entity, and for entities with a
@@ -4210,7 +4292,9 @@ always the whole catalog: what it does not list is no longer exported.
   never show two devices with one name. A catalog that breaks this rule is answered `400` with
   every clash at once in `clashes`, so one round of renames fixes them all:
   `"clashes": [{"key": "<entry key>", "name": "TV", "device": "4"}]` (`device`: the device it
-  clashes with). The other way round is blocked too: `device-save` and an import (9.2) refuse a
+  clashes with. For another entry of the same catalog whose name or new id it has, it is that
+  entry's device id when that entry already has a device, and `null` when that entry is new:
+  the ids the new entries will get count as theirs). The other way round is blocked too: `device-save` and an import (9.2) refuse a
   name that equals, without case, the name or id of a `HomeAssistant` device (`400`). Plain
   devices left with such a name by a downgrade and upgrade (12.3) show up in `clashes` at the
   first catalog. Because the name can change at any time, it is
@@ -4319,7 +4403,10 @@ always the whole catalog: what it does not list is no longer exported.
     clashes are all listed in `clashes`);
   - `413`: `devices.json` would reach 1,000,000 bytes or more (3.6);
   - `429`: too soon after the last changed catalog (`retry_after`);
-  - `500`: `devices.json` could not be written (flash full); the stored devices are kept.
+  - `500`: `ha_bridge.json` or `devices.json` could not be written (flash full); the stored
+    devices and ids are kept. The Hub writes `ha_bridge.json` (the instance, `haNextId`,
+    `haRetiredIds`) before `devices.json`, so `devices.json` never holds an id the state file
+    does not know.
 
 ```json
 {"type": "ack", "action": "ha_catalog", "msgId": 6, "ok": false, "code": 409,
@@ -4356,9 +4443,12 @@ it. Only its name still matters to a catalog, through `clashes` (12.2). In
   therefore reaches the real devices first. The Hub keeps at most 64 `HomeAssistant` devices,
   exported or not. A catalog whose new entries would bring that count above 64, because devices
   with `exported: false` are still referenced, is refused with `400` "at most 64 Home Assistant
-  devices", listing those devices; nothing is stored. The activity engine handles at most 96
-  devices (`MAX_IR_DEVICES`, raised from 32 in the same change, after a memory measurement on a
-  32 MB Hub).
+  devices", listing those devices; nothing is stored. The activity engine and the device state table
+  handle at most 96 devices (`MAX_IR_DEVICES`, raised from 32 in the same change), with 64 state
+  table places reserved for `HomeAssistant` devices (non-`HomeAssistant` devices take at most 32,
+  13.1), so every exported device with `"state": true` always fits. Only the static sizes of that
+  change were taken (the tables it enlarges); no measurement on a 32 MB Hub exists yet, and the
+  figure stands until one does.
 - **What may change them.** Only the catalog creates them and changes their catalog fields
   (`name`, `type`, `source`, `group`, `area`, `stateSource`, `ha`, `commands`). `device-save` on
   one also takes `icon`, `hideOnRemote`, `hideInDevicesTab`, `powerOnDelay`, `isPowerAlwaysOn`,
@@ -4376,11 +4466,19 @@ it. Only its name still matters to a catalog, through `clashes` (12.2). In
 - **Import on a Hub without them** (no `HomeAssistant` device and no stored instance, as on a
   replaced or reset Hub): the import takes the file's devices of type `HomeAssistant` that have
   `ha.key` as `HomeAssistant` devices, with their ids, every device and command with
-  `"exported": false`, stored after every other device. The rules of 12.2 apply to them as to a
-  catalog (at most 64, names and ids distinct from the other devices: a file that breaks one is
-  refused with `400` and nothing is changed), and `haNextId` is raised above their ids. Until a
-  catalog comes, sending one of their commands answers `409` "not exported by Home Assistant".
-  The first catalog finds them by `key`: an entry whose key matches one gets that device back,
+  `"exported": false`, stored after every other device; their commands without `ha.key` are
+  dropped (no catalog could find them). The rules of 12.2 apply to them as to a catalog (at most
+  64, required `group`, valid `source`, `area` and `stateSource`, names and ids distinct from the
+  other devices, `powerOnSequence` and `powerOffSequence` naming only the device's own keyed
+  commands, and each keyed command with distinct valid `ha.key`, distinct valid `name`, required
+  `label` and `kind`, valid `transport`, `options`, `class` and `stateField`, without the 1–24
+  command cap: a file that breaks one is refused with `400`, naming the device or the count for
+  the limit of 64, and nothing is changed); `type`, `source`, `transport` and `ha` are normalised
+  (`"HomeAssistant"`, `"ha"`, `"ha"`, `{"key", "exported": false}`), `area` defaults to `null`,
+  `options: null` is dropped, and `haNextId` is raised above their ids. Until a
+  catalog comes, sending one of their commands answers `409` "not exported by Home Assistant",
+  and no save removes them, referred to or not (`ha_bridge.json` keeps `"haImportPending": true`
+  until that catalog or a forget). The first catalog finds them by `key`: an entry whose key matches one gets that device back,
   with its id, so the key bindings, screen buttons and steps that name it keep working. Those the
   catalog does not list follow "Leaving the export" (below): kept while something refers to them,
   removed by that catalog otherwise. A file's devices of type `HomeAssistant` without `ha.key`
@@ -4549,7 +4647,8 @@ in short: one report for all devices, changes coalesced over 2 s, a heartbeat at
 
 `GET /api/ha-bridge` (every role: it is added to the `user` role's `GET` row of 11.5), the event
 `ha_bridge` on the bus (sent when the bridge connects or leaves, when a catalog changes
-something, and after a forget), the same object as `ha_bridge` in the snapshot (10.14), and on
+something, after a forget, and when `devices` or `notExported` change otherwise: a removal by a
+save (12.3), a `device-delete` of a `HomeAssistant` device, an import), the same object as `ha_bridge` in the snapshot (10.14), and on
 MQTT the retained topic `<base>/ha_bridge`:
 
 ```json
@@ -4583,12 +4682,13 @@ catalog may still be answered `429`, and is sent again after `retry_after`.
 
 ### 12.7 Sections to change when this is implemented
 
-This section adds nothing to the others yet. The code that implements it also changes: section
-10's introduction and 10.7d (frame size), 10.14 (the snapshot field and the capability), 10.15
-(the bridge's ping), 11.5 (the new routes), 8.1 (the topic, the MQTT refusal, addressing by id),
-1.12 (port 8088), 3.2 (names, ids and the `409` while a catalog is applied), 3.3, 3.5 to 3.7,
-3.10, 5.1, 9.2 and 10.9 (the rules above), 10.3 (addressing by id), 4.6 and the key map format
-(the fixed `value` of a step or binding, the removals of 12.3 on save).
+Done with 12.1, 12.2, 12.3 and 12.6: section 10's introduction and 10.7d (frame size), 10.14
+(the snapshot field), 10.15 (the bridge's ping), 11.5 (the new routes), 8.1 (the topic,
+addressing by id), 1.12 (port 8088), 3.2 (names, ids and the `409` while a catalog is applied),
+3.3, 3.5 to 3.7, 3.10, 5.1 and 9.2 (the rules above), 10.3 (addressing by id).
+
+Still to change with 12.4 and 12.5: 10.14 (the capability), 8.1 (the MQTT refusal), 10.9, 4.6
+and the key map format (the fixed `value` of a step or binding).
 
 ## 13. Device state (roadmap 3.4; reports 3.5 proposed)
 
@@ -4626,13 +4726,15 @@ loader does: a device whose source it cannot have, or a `probe` without a target
 `assumed` and is logged, and so does every `probe` device past the 32nd (in the order of
 `devices.json`): its probe is not started.
 
-At most 32 devices can have a state source other than `assumed`, all sources together (`bt_link`,
-`probe`, `ha` and `plugin`; it is the Hub's device state table). A save that would make a 33rd is
-refused (`400`, `"error": "at most 32 devices can have a state source"`). Both limits are counted
+The Hub's device state table holds at most 96 devices (`MAX_IR_DEVICES`): 64 places are reserved
+for `HomeAssistant` devices (12.2, at most 64) and at most 32 non-`HomeAssistant` devices can have
+a state source other than `assumed`, all sources together (`bt_link`, `probe`, `ha` and `plugin`).
+A save that would make a 33rd non-`HomeAssistant` device with a source is refused (`400`, `"error":
+"at most 32 devices other than Home Assistant devices can have a state source"`). Both limits are counted
 as the loader counts: in the order of `devices.json`, the first device of each id only (the Hub
 sends to the first device of an id, so a later one with the same id gets no state), a device whose
 source the loader runs as `assumed` not counted. Past the limit (an import) the loader runs every
-further device with a source as `assumed`, logged. Changing a device's source drops its state: the
+further plain device with a source as `assumed`, logged. Changing a device's source drops its state: the
 device is `unknown` until the new source gives a value.
 
 ### 13.2 Bluetooth link (`bt_link`)
@@ -4705,8 +4807,8 @@ role (`GET /api/inventory`, exports) like `netHost`: a URL is no place for a key
   thread for all probes; the key path and the steps never wait for it. The next round starts
   10 s after this one started, so a round made late by lookups is not followed by another at once.
 - At most 32 devices can have a probe. A save that would make a 33rd is refused (`400`, `"error":
-  "at most 32 devices can have a probe"`); the 32 devices with a source of any kind (13.1) count
-  too.
+  "at most 32 devices can have a probe"`); the 32 non-`HomeAssistant` devices with a source of any
+  kind (13.1) count too.
 - A round in which `poll` itself fails ends at once: its probes still open got no answer, so they
   count as probes the Hub could not run (above), not as failures.
 - The target is checked at save as `netHost` is (3.9): an address on the Hub itself is refused.
