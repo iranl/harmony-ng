@@ -26,6 +26,7 @@ int hw_device_command_ha_class_ref(const char *target, int match_mode, const cha
     return 0;
 }
 int ha_command_bridge_connected(void) { return 0; }
+int hw_send_result_http(int rc, const char **text) { if (text) *text = NULL; return rc == 0 ? 200 : 0; }
 const cJSON *config_store_activities_acquire(cfg_snap_t **snap) { *snap = NULL; return NULL; }
 void config_store_release(cfg_snap_t **snap) { *snap = NULL; }
 void hub_events_emit(hub_event_type_t type, cJSON *payload) { (void)type; cJSON_Delete(payload); }

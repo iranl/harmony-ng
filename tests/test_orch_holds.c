@@ -51,6 +51,7 @@ int hw_device_command_ha_class_ref(const char *target, int match_mode, const cha
     return 0;
 }
 int ha_command_bridge_connected(void) { return 0; }
+int hw_send_result_http(int rc, const char **text) { if (text) *text = NULL; return rc == 0 ? 200 : 0; }
 /* records what the holds send: "<device>/<command> <action>" */
 static char s_sent[64][96];
 static int s_count = 0;
