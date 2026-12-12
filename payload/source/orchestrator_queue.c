@@ -506,9 +506,11 @@ int orch_build_device_power(const char *device_id, int on, orch_step_t *steps, s
         int known = strcmp(info->power_state, "on") == 0 || strcmp(info->power_state, "off") == 0;
         int matches = known && (strcmp(info->power_state, on ? "on" : "off") == 0);
         size_t w = 0, cmds = 0;
+        int skipped = 0;
         for (size_t i = 0; i < count; i++) {
             if (matches && orch_step_is_power_toggle(&steps[i])) {
                 snprintf(info->reason, sizeof(info->reason), on ? "already_on" : "already_off");
+                skipped = 1;
                 continue;
             }
             if (steps[i].type != STEP_ACT_DELAY) cmds++;
@@ -520,8 +522,9 @@ int orch_build_device_power(const char *device_id, int on, orch_step_t *steps, s
         if (cmds == 0) {
             count = 0;
             if (!info->reason[0]) snprintf(info->reason, sizeof(info->reason), "no_power_commands");
-        } else if (on && dev->power_on_delay > 0) {
-            /* the device's warm-up, as an activity waits for it before its own steps */
+        } else if (on && dev->power_on_delay > 0 && !skipped) {
+            /* the device's warm-up, as an activity waits for it before its own steps; not when
+             * the state shows the device on already (its toggle was left out) */
             memset(&steps[count], 0, sizeof(orch_step_t));
             steps[count].type = STEP_ACT_DELAY;
             steps[count].delay_ms = (uint32_t)dev->power_on_delay;

@@ -96,6 +96,12 @@ def devices(probe_port):
         {"id": "5", "name": "Lamp", "type": "Switch", "commands": [{"name": "Toggle", "raw": PRONTO, "port": 7}]},
         {"id": "6", "name": "Projector", "type": "Projector", "powerOnDelay": 0, "stateSource": "ha",
          "commands": [{"name": "Power", "raw": PRONTO, "port": 7}]},
+        # a sequence with a toggle and an input: on while on keeps the input, without a warm-up
+        {"id": "10", "name": "Amp", "type": "AudioReceiver", "powerOnDelay": 800, "stateSource": "probe",
+         "stateProbe": {"host": "127.0.0.1", "port": probe_port},
+         "commands": [{"name": "PowerToggle", "raw": PRONTO, "port": 7}, {"name": "InputCd", "raw": PRONTO, "port": 7}],
+         "powerOnSequence": [{"type": "Command", "deviceId": "10", "command": "PowerToggle"},
+                             {"type": "Command", "deviceId": "10", "command": "InputCd"}]},
         {"id": "7", "name": "Fan", "type": "Switch", "powerOnDelay": 0,
          "commands": [{"name": "PowerToggle", "raw": PRONTO, "port": 7}]},
         # two plugins with a PowerOn each: the power sequence's step names kodi
@@ -304,6 +310,10 @@ def main_checks():
                   r.get("powerState") == "unknown", "state unknown: the toggle (Power) is sent", r)
             wait_quiet(hub)
             check(wait_power(hub, "2", "on"), "the player's probe says on")
+            check(wait_power(hub, "10", "on"), "the amp's probe says on")
+            st, r = power(hub, "10", "on", dry=True)
+            check(st == 200 and descs(r) == ["Power on Amp: InputCd"] and r.get("reason") == "already_on",
+                  "on and asked on: the toggle is left out, the input stays, no warm-up", r)
             mark = log_len(log_path)
             st, r = power(hub, "2", "on")
             check(st == 200 and r.get("state") == "nothing_to_send" and r.get("reason") == "already_on" and
