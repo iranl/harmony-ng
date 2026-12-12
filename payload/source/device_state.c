@@ -502,38 +502,7 @@ static int json_unit(const cJSON *j, double *out) {
  * each new WebSocket client, the retained MQTT list): it must be valid UTF-8 (a browser closes a
  * WebSocket on a text frame that is not) and hold no control character (13.4) */
 static int ds_text_ok(const char *t) {
-    const unsigned char *p = (const unsigned char *)t;
-    while (*p) {
-        unsigned c = *p;
-        if (c < 0x20 || c == 0x7f) return 0;
-        if (c < 0x80) {
-            p++;
-            continue;
-        }
-        int n;
-        unsigned cp;
-        if (c >= 0xc2 && c <= 0xdf) {
-            n = 1;
-            cp = c & 0x1f;
-        } else if (c >= 0xe0 && c <= 0xef) {
-            n = 2;
-            cp = c & 0x0f;
-        } else if (c >= 0xf0 && c <= 0xf4) {
-            n = 3;
-            cp = c & 0x07;
-        } else {
-            return 0; /* a continuation byte first, an overlong start or past U+10FFFF */
-        }
-        for (int i = 1; i <= n; i++) {
-            if ((p[i] & 0xc0) != 0x80) return 0; /* cut, or the end of the text */
-            cp = (cp << 6) | (p[i] & 0x3f);
-        }
-        if ((n == 2 && cp < 0x800) || (n == 3 && (cp < 0x10000 || cp > 0x10ffff)) ||
-            (cp >= 0xd800 && cp <= 0xdfff) || cp < 0xa0)
-            return 0; /* overlong, past U+10FFFF, a surrogate, a C1 control character */
-        p += n + 1;
-    }
-    return 1;
+    return utf8_text_ok(t); /* the rule of an input name too (config_sanitize.h) */
 }
 
 /* The values of one entry (13.4 table); the first one out of range rejects the entry */

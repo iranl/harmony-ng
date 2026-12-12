@@ -78,6 +78,44 @@ int device_state_source(const cJSON *dev, state_probe_t *target, char *why, size
 int device_command_name_count(const cJSON *dev, const char *name);
 int device_commands_duplicate(const cJSON *dev, char *dup, size_t dup_sz);
 
+/* Text a client gets back unchanged in JSON: valid UTF-8 without control characters (U+0000 to
+ * U+001F, U+007F to U+009F). The rule of a reported input (docs/API.md 13.4) and of an input name. */
+int utf8_text_ok(const char *t);
+
+/* Device inputs (docs/API.md 3.2, design section 5): "inputs" is a list of {"name", "command"},
+ * a name and the device's command that selects it. Names are 1 to DEVICE_INPUT_NAME_MAX bytes of
+ * utf8_text_ok() text, unique without case (ASCII letters, as command names); "command" names a
+ * command of the device as the sender matches it (command_names_same) and is stored as that
+ * command's name. At most DEVICE_INPUTS_MAX entries. The list lives only in the configuration
+ * tree; a HomeAssistant device stores none: its list is the options of its input select (12.2). */
+#define DEVICE_INPUTS_MAX 32
+#define DEVICE_INPUT_NAME_MAX 63
+/* A list as a save or an import sends it, checked against the device as it will be saved: 0 with
+ * the list as it is stored in *canon (the caller owns it; an empty array for [], NULL for null),
+ * or -1 with the reason, naming the entry ("inputs[2] \"HDMI 9\": ..."), in err. */
+int device_inputs_check(const cJSON *inputs, const cJSON *dev, cJSON **canon, char *err, size_t err_sz);
+/* Every plain device of a tree whose "inputs" is checked (an import): each list is replaced by its
+ * stored form (removed when empty), or -1 with the reason, naming the device and the entry. */
+int config_devices_check_inputs(cJSON *root, char *err, size_t err_sz);
+/* The device's input list as clients see it (a new array the caller frees), NULL when it has none:
+ * the stored list of a plain device; for a HomeAssistant device the options of its exported
+ * select command of class "input" (or, without a class, with stateField "input"), each as
+ * {"name": option, "command": that command's name}. */
+cJSON *device_inputs_view(const cJSON *dev);
+/* The input of the device called name (case ignored for ASCII letters), as the device stores it,
+ * or NULL. A HomeAssistant device's names are its input select's options. The check of a reported
+ * "input" (13.4) uses it. */
+const char *device_inputs_find(const cJSON *dev, const char *name);
+int device_inputs_has_name(const cJSON *dev, const char *name);
+/* A command renamed by a save keeps its inputs: an entry whose command the device no longer has
+ * follows that command's id in cmds_before (the commands before the save, only "id" and "name"
+ * are read) to its new name. Returns how many entries changed. */
+int device_inputs_follow_renames(cJSON *dev, const cJSON *cmds_before);
+/* Read views (GET /api/inventory, GET /api/devices): 1 when a HomeAssistant device of the tree has
+ * an input list, which config_devices_add_input_views() then adds to it (on the caller's copy). */
+int config_devices_have_input_views(const cJSON *root);
+int config_devices_add_input_views(cJSON *root);
+
 #ifdef __cplusplus
 }
 #endif
