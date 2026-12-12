@@ -1069,6 +1069,10 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
     if (!target_dev) {
         return -5;
     }
+    /* port 8088 never reaches a Home Assistant device, whatever else is wrong with the request
+     * (12.1: holdAction answers 403) */
+    if (device_is_home_assistant(target_dev) && g_ha_ctx && g_ha_ctx->origin == HA_ORIGIN_LEGACY)
+        return HW_ERR_HA_LEGACY;
     if (device_is_home_assistant(target_dev) && strcmp(target_id_str, target) != 0) {
         printf("[!] Device '%s' not found by id: Home Assistant devices are addressed by id\n", target);
         return HW_ERR_HA_BY_NAME;
@@ -1096,7 +1100,7 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
 
     /* config/devices.json is the only device-to-host mapping; without an address there the
      * device goes to the default host, the one hub_btstack pinned at the last pairing */
-    if (!bdaddr[0]) {
+    if (!bdaddr[0] && !device_is_home_assistant(target_dev)) {
         FILE *tf = fopen("/data/harmony/bthid_host_target", "r");
         if (tf) {
             char line[128];
@@ -1157,7 +1161,8 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
     int is_ha = routes_to_ha(target_dev, target_cmd);
     ha_cmd_t ha_cmd;
     if (is_ha) {
-        int hrc = ha_resolve(devs, target_dev, target_cmd, &ha_cmd);
+        int hrc = (g_ha_ctx && g_ha_ctx->origin == HA_ORIGIN_LEGACY) ? HW_ERR_HA_LEGACY
+                                                                     : ha_resolve(devs, target_dev, target_cmd, &ha_cmd);
         if (hrc == 0) hrc = ha_gates(devs, target_dev, target_cmd, &ha_cmd, action);
         if (hrc != 0) {
             printf("[!] Command '%s' of device '%s' not sent: %s\n", command, dev_name[0] ? dev_name : target,
@@ -1311,7 +1316,10 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
     /* 90ms debounce rejection: drop rapid duplicate press/tap pulses on the same button. The
      * window runs from the arrival of the previous accepted press or tap: it used to run from
      * the end of the last send or release, which dropped a real quick second press. */
-    if (action == HW_BTN_ACTION_TAP || action == HW_BTN_ACTION_PRESS) {
+    /* A Home Assistant slider or select value is a new request, not a second press: a slider
+     * dragged sends its values in a burst, and the last one counts (12.4) */
+    int ha_valued = is_ha && ha_cmd.has_value;
+    if ((action == HW_BTN_ACTION_TAP || action == HW_BTN_ACTION_PRESS) && !ha_valued) {
         if (s_last_press_ms > 0 &&
             strcmp(s_last_press_dev, actual_dev_id) == 0 &&
             strcmp(s_last_press_cmd, debounce_cmd) == 0) {
@@ -1678,10 +1686,12 @@ int hw_device_command_ha_class_ref(const char *target, int match_mode,
     if (c && routes_to_ha(dev, c)) {
         is_ha = 1;
         ha_cmd_t hc;
-        if (ha_resolve(devs, dev, c, &hc) == 0) {
+        if (device_is_home_assistant(dev) && ha_resolve(devs, dev, c, &hc) == 0) {
             if (cls && cls_len) snprintf(cls, cls_len, "%s", hc.cls);
         } else {
-            /* exported false or gone: its own class still tells a power command from the rest */
+            /* exported false or gone: its own class still tells a power command from the rest. A
+             * Combined device's "ha" command has no class: its name, as the activity queue reads
+             * the device's power commands (config_store.c, orchestrator_queue.c) */
             const cJSON *jc = cJSON_GetObjectItemCaseSensitive(c, "class");
             const cJSON *jn = cJSON_GetObjectItemCaseSensitive(c, "name");
             if (cls && cls_len)

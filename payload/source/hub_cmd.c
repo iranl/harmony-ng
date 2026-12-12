@@ -544,7 +544,10 @@ cJSON *hub_cmd_execute_from(const cJSON *req, int role, int origin) {
              * loop as update_check's reply is; a press, a live tap or a caller that waits inline
              * (HUB_CMD_ORIGIN_NONE) is answered when the command is handed over */
             deferred_t *d = NULL;
-            if (!is_live && (origin >= 0 || origin == HUB_CMD_ORIGIN_MQTT)) {
+            if (!is_live && (origin >= 0 || origin == HUB_CMD_ORIGIN_MQTT) &&
+                hw_device_command_ha_class_ref(dev_buf, 0, req_cmd_id, cmd_list[0][0] ? cmd_list[0] : NULL, req_tr,
+                                               req_plug, NULL, 0)) {
+                /* only a Home Assistant command answers later: the reply's copy is for it */
                 d = (deferred_t *)calloc(1, sizeof(*d));
                 if (d) {
                     d->origin = origin;

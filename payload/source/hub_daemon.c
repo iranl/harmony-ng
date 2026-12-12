@@ -179,6 +179,27 @@ static void sntp_tick_async(const char *host) {
     pthread_mutex_unlock(&g_sntp_lock);
 }
 
+/* The authentication switch for the Home Assistant gate (12.1), read from users.json only when
+ * the account generation moved (http_auth.c moves it for every change, also one made outside the
+ * daemon): the gate runs for every key press, hold beat and step, on the key thread and the main
+ * loop, which must not read and parse the account file each time */
+static int ha_auth_enabled_cached(void) {
+    static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+    static int have;
+    static unsigned int seen_gen;
+    static int enabled;
+    unsigned int gen = http_auth_generation();
+    pthread_mutex_lock(&lock);
+    if (!have || gen != seen_gen) {
+        enabled = http_auth_is_enabled();
+        seen_gen = gen;
+        have = 1;
+    }
+    int r = enabled;
+    pthread_mutex_unlock(&lock);
+    return r;
+}
+
 int main(int argc, char **argv) {
     /* hub_fetch (run for every TLS download and HTTPS device command) and the plugins load
      * libbearssl.so.0 from here: the stock ld-uClibc ignores rpath. Set before any thread. */
@@ -245,7 +266,7 @@ int main(int argc, char **argv) {
         memset(&hh, 0, sizeof(hh));
         hh.send = ha_command_send;
         hh.connected = ha_command_bridge_connected;
-        hh.auth_enabled = http_auth_is_enabled;
+        hh.auth_enabled = ha_auth_enabled_cached;
         hw_set_ha_hooks(&hh);
     }
     ota_update_state_init();
