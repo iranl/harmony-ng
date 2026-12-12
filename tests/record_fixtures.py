@@ -12,16 +12,18 @@ host build with the sample configuration, so they can be refreshed after a chang
   (topic and payload per message during a dry-run activity start and power off), mqtt_cmd_response.json;
   update state: ws_update_state.ndjson (running, failed, restarting, idle from the files update.sh
   writes), update_status_response.json (the update_status action on the WebSocket while failed, and
-  on MQTT);
-  Home Assistant commands (API.md 12.4): ha_command_exchange.ndjson (the ha_command frames a bridge
-  got and the ha_command_result it sent back, in order), ha_send_answers.json (what POST
-  /api/ir-send answered: ok, the integration's error, no answer within 2 s, no bridge). Their
-  names keep them out of the app's ws_*.ndjson replay: the bridge's frames are not bus events.
+  on MQTT)
 
 Usage: python3 tests/record_fixtures.py [--out DIR] [--ha-commands-only]
 No private data: the daemon runs on a temporary mock root with tests/fixtures/ha/sample_config
 and a synthetic mfg blob (unit id 20140101120000-000001); volatile values (ts, uptime, seq,
 mtimes, ip) are kept as recorded.
+
+Home Assistant commands (API.md 12.4): ha_command_exchange.ndjson (the ha_command frames a bridge
+got and the ha_command_result it sent back, in order), ha_send_answers.json (what POST
+/api/ir-send answered: ok, the integration's error, no answer within 2 s, no bridge). Their names
+keep them out of the app's ws_*.ndjson replay: the bridge's frames are not bus events.
+--ha-commands-only records just these two.
 """
 
 import argparse
