@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """build/kernel6/modprobe.sh: the Linux 6.18 Hub system's modprobe (and the kernel's on-demand
 loader). A name resolves through modules.dep (dashes and underscores alike) or modules.alias, the
-needs load first, and a name that is not there fails without loading anything."""
+needs load first, and a name that is not there fails without loading anything. IPv6 loads only with
+its opt-in marker, and then with addresses that do not carry the MAC."""
 
 from __future__ import annotations
 
@@ -23,9 +24,15 @@ kernel/net/bluetooth/bluetooth.ko:
 kernel/drivers/net/wireless/rtw88/rtw88_8822bu.ko: kernel/drivers/net/wireless/rtw88/rtw88_usb.ko kernel/drivers/net/wireless/rtw88/rtw88_core.ko kernel/net/mac80211/mac80211.ko
 kernel/drivers/net/wireless/rtw88/rtw88_usb.ko: kernel/drivers/net/wireless/rtw88/rtw88_core.ko
 kernel/drivers/net/wireless/rtw88/rtw88_core.ko: kernel/net/mac80211/mac80211.ko
+kernel/net/ipv6/ipv6.ko: kernel/lib/crypto/libsha1.ko
+kernel/lib/crypto/libsha1.ko:
+kernel/net/bridge/bridge.ko: kernel/net/802/stp.ko kernel/net/llc/llc.ko kernel/net/ipv6/ipv6.ko kernel/lib/crypto/libsha1.ko
+kernel/net/802/stp.ko: kernel/net/llc/llc.ko
+kernel/net/llc/llc.ko:
 """
 ALIAS = """alias tty-ldisc-15 hci_uart
 alias net-pf-31 bluetooth
+alias net-pf-10 ipv6
 alias usb:v0B95p772Bd*dc*dsc*dp*ic*isc*ip*in* asix
 """
 
@@ -41,15 +48,28 @@ class ModprobeScript(unittest.TestCase):
         stub = r / "stub"
         stub.mkdir()
         self.log = r / "calls"
-        (stub / "insmod").write_text(f"#!/bin/sh\necho insmod \"${{1##*/}}\" >> '{self.log}'\n")
+        # the file's name, then its parameters if any
+        (stub / "insmod").write_text(f"#!/bin/sh\nf=${{1##*/}}; shift\necho \"insmod $f${{*:+ $*}}\" >> '{self.log}'\n")
         (stub / "insmod").chmod(0o755)
         (stub / "rmmod").write_text(f"#!/bin/sh\necho rmmod \"$1\" >> '{self.log}'\n")
         (stub / "rmmod").chmod(0o755)
         # nothing loaded yet: an empty list in place of the host's /proc/modules
         self.loaded = loaded = r / "loaded"
         loaded.write_text("")
+        # IPv6: the marker (not there until a test writes it), /sys/module and the sysctls with
+        # the interfaces a Hub has when Wi-Fi is up
+        self.flag = r / "ipv6-flag"
+        self.sys = r / "sys-module"
+        self.sys.mkdir()
+        self.sysctl = r / "sysctl"
+        for c in ("all", "default", "lo", "ath0"):
+            d = self.sysctl / "conf" / c
+            d.mkdir(parents=True)
+            (d / "addr_gen_mode").write_text("0\n")
+            (d / "disable_ipv6").write_text("1\n")
         self.env = dict(os.environ, PATH=f"{stub}:/usr/bin:/bin", MODPROBE_DIR=str(self.mods),
-                        MODPROBE_LOADED=str(loaded))
+                        MODPROBE_LOADED=str(loaded), MODPROBE_IPV6_FLAG=str(self.flag),
+                        MODPROBE_SYS=str(self.sys), MODPROBE_SYSCTL=str(self.sysctl))
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -83,11 +103,81 @@ class ModprobeScript(unittest.TestCase):
 
     def test_missing_fails_fast(self):
         start = time.monotonic()
-        res = self.run_mp("-q", "net-pf-10")
+        res = self.run_mp("-q", "net-pf-99")
         self.assertEqual(res.returncode, 1)
         self.assertEqual(self.calls(), [])
         self.assertEqual(res.stderr, "")
         self.assertLess(time.monotonic() - start, 5)
+
+    def sysctls(self, name):
+        return {c: (self.sysctl / "conf" / c / name).read_text().strip()
+                for c in ("all", "default", "lo", "ath0")}
+
+    def test_ipv6_off_without_the_marker(self):
+        # the kernel's request at each socket(AF_INET6), and a modprobe by name: nothing loads,
+        # and it is refused before modules.dep is read (one that is not there does not matter)
+        (self.mods / "modules.dep").rename(self.mods / "modules.dep.away")
+        for name in ("net-pf-10", "net-pf-10-proto-0-type-1", "ipv6"):
+            res = self.run_mp("-q", name)
+            self.assertEqual(res.returncode, 1, name)
+            self.assertEqual(res.stderr, "", name)
+        self.assertEqual(self.calls(), [])
+        (self.mods / "modules.dep.away").rename(self.mods / "modules.dep")
+        res = self.run_mp("ipv6")
+        self.assertEqual(res.returncode, 1)
+        self.assertIn("ipv6 is off", res.stderr)
+
+    def test_ipv6_with_the_marker_never_has_the_macs_address(self):
+        self.flag.write_text("")
+        self.assertEqual(self.run_mp("-q", "net-pf-10").returncode, 0)
+        self.assertEqual(self.calls(), ["insmod libsha1.ko", "insmod ipv6.ko disable_ipv6=1"])
+        self.assertEqual(set(self.sysctls("addr_gen_mode").values()), {"3"})
+        self.assertEqual(set(self.sysctls("disable_ipv6").values()), {"0"})
+
+    def test_ipv6_addresses_mode_set_before_ipv6_goes_on(self):
+        # The final values alone do not show the order: with IPv6 turned on before addr_gen_mode
+        # is 3, the interfaces get the MAC's address first and the end state is the same. The
+        # trace (sh -x) shows the order of the writes: every addr_gen_mode before any
+        # disable_ipv6, and both after the module is in with IPv6 off.
+        self.flag.write_text("")
+        res = subprocess.run(["sh", "-x", str(SCRIPT), "-q", "net-pf-10"], env=self.env, capture_output=True,
+                             text=True, timeout=30)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        trace = res.stderr.splitlines()
+        load = [i for i, ln in enumerate(trace) if ln.startswith("+ insmod") and ln.endswith("ipv6.ko disable_ipv6=1")]
+        self.assertEqual(len(load), 1, res.stderr)
+        mode = [i for i, ln in enumerate(trace) if ln.startswith("+ echo 3")]
+        on = [i for i, ln in enumerate(trace) if ln.startswith("+ echo 0")]
+        # default, each interface (all, default, lo, ath0 under conf/), then all
+        self.assertEqual((len(mode), len(on)), (6, 6), res.stderr)
+        self.assertLess(load[0], min(mode))
+        self.assertLess(max(mode), min(on))
+        # the same order by the files the loop looked at
+        mode_f = [i for i, ln in enumerate(trace) if ln.startswith("+ [ -f ") and ln.endswith("/addr_gen_mode ]")]
+        on_f = [i for i, ln in enumerate(trace) if ln.startswith("+ [ -f ") and ln.endswith("/disable_ipv6 ]")]
+        self.assertTrue(mode_f and on_f, res.stderr)
+        self.assertLess(max(mode_f), min(on_f))
+
+    def test_ipv6_loaded_already(self):
+        # loaded (on a Pro 2400 possibly with disable=1 by bridge): nothing more to do
+        self.flag.write_text("")
+        (self.sys / "ipv6").mkdir()
+        self.assertEqual(self.run_mp("-q", "net-pf-10").returncode, 0)
+        self.assertEqual(self.calls(), [])
+
+    def test_bridge_gets_ipv6_disabled_without_the_marker(self):
+        # Hub Pro 2400: bridge.ko imports ipv6 symbols (CONFIG_BRIDGE_IGMP_SNOOPING)
+        self.assertEqual(self.run_mp("bridge").returncode, 0)
+        self.assertEqual(self.calls(), ["insmod libsha1.ko", "insmod ipv6.ko disable=1", "insmod llc.ko",
+                                        "insmod stp.ko", "insmod bridge.ko"])
+        self.assertEqual(set(self.sysctls("disable_ipv6").values()), {"1"})
+
+    def test_bridge_brings_ipv6_up_with_the_marker(self):
+        self.flag.write_text("")
+        self.assertEqual(self.run_mp("bridge").returncode, 0)
+        self.assertIn("insmod ipv6.ko disable_ipv6=1", self.calls())
+        self.assertEqual(self.calls()[-1], "insmod bridge.ko")
+        self.assertEqual(set(self.sysctls("addr_gen_mode").values()), {"3"})
 
 
 if __name__ == "__main__":

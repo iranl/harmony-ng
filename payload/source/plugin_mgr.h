@@ -18,6 +18,19 @@
 /* Per-plugin state kept across updates (passed as HARMONY_PLUGIN_DATA) */
 #define HARMONY_PLUGINS_DATA_DIR    HARMONY_PLUGIN_ROOT "/plugin-data"
 #define HARMONY_REPOSITORIES_FILE   HARMONY_PLUGIN_ROOT "/config/repositories.json"
+/* IPv6 is off until a plugin's manifest "needs" it: this marker lets build/kernel6/modprobe.sh load it */
+#define HARMONY_IPV6_MARKER         HARMONY_PLUGIN_ROOT "/ipv6"
+/* the modprobe that loads it; a host test sets a stub (-DHARMONY_MODPROBE) */
+#ifndef HARMONY_MODPROBE
+#define HARMONY_MODPROBE            "/sbin/modprobe"
+#endif
+/* Whether this Hub can load IPv6 at all (a manifest that "needs" it is refused at install
+ * otherwise): IPv6 already in the kernel, or ipv6.ko in modules.dep (the Linux 6.18 system).
+ * A host test names its own files (-DHARMONY_IPV6_PROC, -DHARMONY_MODULES_DEP); without
+ * HARMONY_MODULES_DEP it is /lib/modules/<uname -r>/modules.dep, where modprobe.sh reads it. */
+#ifndef HARMONY_IPV6_PROC
+#define HARMONY_IPV6_PROC           "/proc/net/if_inet6"
+#endif
 /* Shared libraries for plugins (libbearssl.so.0), passed as LD_LIBRARY_PATH (no rpath on uClibc 0.9.30) */
 #define HARMONY_PLUGIN_LIB_DIR      HARMONY_PLUGIN_ROOT "/lib"
 #define HARMONY_DEFAULT_REPO_URL    "https://raw.githubusercontent.com/iranl/harmony-ng-plugins/main/repository.json"

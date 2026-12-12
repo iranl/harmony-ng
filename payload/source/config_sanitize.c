@@ -530,7 +530,7 @@ int state_probe_parse(const cJSON *probe, state_probe_t *out, char *err, size_t 
         const cJSON *jp = cJSON_GetObjectItemCaseSensitive(probe, "port");
         if (!cJSON_IsString(jh) || !jh->valuestring || !jh->valuestring[0])
             return probe_set_err(err, err_sz, "stateProbe: host is missing (or give url)");
-        /* no ':': the probe resolves IPv4 only (no IPv6 in the Hub kernel), and a port goes in port */
+        /* no ':': the probe resolves IPv4 only (IPv6 is off unless a plugin needs it), and a port goes in port */
         if (strchr(jh->valuestring, ':') || !net_host_valid(jh->valuestring) || strlen(jh->valuestring) > STATE_PROBE_HOST_MAX)
             return probe_set_err(err, err_sz, "stateProbe: host cannot be used (the Hub itself, an IPv6 address, a port in the host, or a character a host name cannot have)");
         if (!cJSON_IsNumber(jp) || !probe_port_ok(jp->valuedouble))

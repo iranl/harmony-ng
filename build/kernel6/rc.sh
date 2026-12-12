@@ -327,7 +327,9 @@ fi
 
 # Hub Pro 2400 (skin 115) Ethernet: the AR9331 MACs and the internal switch (DSA). The stock
 # kernel showed the jack as eth1; here eth1 is a bridge of the switch ports and eth0, so it has
-# a link whichever port the jack is on, and network_manager.sh keeps using eth1.
+# a link whichever port the jack is on, and network_manager.sh keeps using eth1. bridge (and the
+# switch drivers) need ipv6's symbols: modprobe.sh loads it with disable=1 unless a plugin needs
+# IPv6 (/data/harmony/ipv6), so a Pro 2400 gets IPv6 for a plugin only from the next boot.
 if [ "$skin" = 115 ]; then
     if modprobe ag71xx && modprobe tag_ar9331 && modprobe ar9331 && modprobe bridge; then
         waitfor /sys/class/net/lan0 50
@@ -464,7 +466,9 @@ if [ -f /etc/init.d/rcS.local ] && [ $RESCUE = 0 ]; then
     load_modules() { :; }   # the stock rcS function: the drivers are loaded above
     ( . /etc/init.d/rcS.local )
     _ssh_flags=$(_dropbear_auth_flags)
-    [ -x /usr/sbin/dropbear ] && /usr/sbin/dropbear $_ssh_flags -K 300 -R
+    # 0.0.0.0:22: Dropbear's default listens on [::] too once IPv6 is loaded (a plugin needs it),
+    # and the password login of a Hub without a key would then be on its global address
+    [ -x /usr/sbin/dropbear ] && /usr/sbin/dropbear -p 0.0.0.0:22 $_ssh_flags -K 300 -R
 else
     # no Harmony-NG: Wi-Fi with the stock configuration, USB Wi-Fi/SSH setup, and SSH
     if [ $ROOTFS = 1 ] && [ $USBDATA = 0 ] && [ -z "$WIFI_DRV" ] && [ "$skin" != 115 ] && [ -x "$T/hub_util" ]; then
@@ -475,7 +479,7 @@ else
     udhcpc -b -i ath0 -p /var/run/udhcpc.ath0.pid -x hostname:HarmonyHub
     _ssh_flags=$(_dropbear_auth_flags)
     for d in /usr/sbin/dropbearmulti /data/harmony/bin/dropbearmulti; do
-        [ -x $d ] && { $d dropbear $_ssh_flags -K 300 -R; break; }
+        [ -x $d ] && { $d dropbear -p 0.0.0.0:22 $_ssh_flags -K 300 -R; break; }
     done
 fi
 

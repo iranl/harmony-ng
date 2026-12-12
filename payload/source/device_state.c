@@ -692,7 +692,7 @@ static int lookup(const char *host, int port, uint32_t *addr) {
 #endif
     struct addrinfo hints, *res = NULL;
     memset(&hints, 0, sizeof(hints));
-    hints.ai_family = AF_INET; /* no IPv6 in the Hub kernel */
+    hints.ai_family = AF_INET; /* IPv4 only: IPv6 is off unless a plugin needs it */
     hints.ai_socktype = SOCK_STREAM;
     if (getaddrinfo(host, NULL, &hints, &res) != 0 || !res) return -1;
     int rc = -1;
