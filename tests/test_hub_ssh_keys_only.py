@@ -437,6 +437,44 @@ class RootToolBootScript(unittest.TestCase):
         self.assertEqual(self.s.started(), [f"{self.s.root}/data/dropbearmulti dropbear -s -g"])
 
 
+class EveryStartSiteIsIPv4Only(unittest.TestCase):
+    """Dropbear's default listen address takes every getaddrinfo() result, [::] included, so once
+    IPv6 is loaded (a plugin "needs" it) a start without -p would put SSH, and the password login
+    of a Hub without a key, on the Hub's global IPv6 address. Every line of the boot scripts that
+    starts the server names -p 0.0.0.0:22; the sites the tests above run (hub_sshd, the
+    rcS.local wrapper, init.sh) are also checked by what they start. This catches the ones no
+    other test runs: rc.sh's two starts, rcS.local's two fallbacks and the recovery image."""
+
+    # a server start: "dropbear" as the command or the multi-call name, or the hub_sshd wrapper,
+    # followed by its flags (not "[ -x /usr/sbin/dropbear ]", a path in mkdir/cp/mv,
+    # hub_sshd --binary, or a comment)
+    START = re.compile(r"\b(?:dropbear|hub_sshd)[ \t]+-(?!-)")
+    SITES = {
+        REPO_DIR / "build" / "kernel6" / "rc.sh": 2,
+        SCRIPTS / "rcS.local": 3,
+        SCRIPTS / "init.sh": 2,
+        REPO_DIR / "build" / "kernel6" / "recovery_init": 1,
+    }
+
+    def starts(self, path: pathlib.Path) -> list[tuple[int, str]]:
+        out = []
+        for n, line in enumerate(path.read_text().splitlines(), 1):
+            s = line.strip()
+            # the rcS.local wrapper writes its starts with printf (run by the tests above)
+            if s.startswith("#") or s.startswith("printf") or not self.START.search(s):
+                continue
+            out.append((n, s))
+        return out
+
+    def test_every_start_names_the_ipv4_address(self):
+        for path, count in self.SITES.items():
+            found = self.starts(path)
+            # the count keeps the pattern honest: a start it stopped seeing would pass unchecked
+            self.assertEqual(len(found), count, f"{path.name}: {found}")
+            for n, s in found:
+                self.assertIn("-p 0.0.0.0:22", s, f"{path.name}:{n} starts Dropbear without -p 0.0.0.0:22")
+
+
 class DropbearkeyWrapper(unittest.TestCase):
     def setUp(self):
         self.s = Sandbox()
