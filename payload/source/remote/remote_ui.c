@@ -226,7 +226,7 @@ int ui_top_nav_pages(ui_view_t *out, int max, int *cur_idx) {
 
 int activity_pages(int *current) {
     /* Help and the Sleep Timer cover the page under them, where top-bar switching does not run */
-    if (ui_help_active() || ui_sleep_active() || ui_btpair_active()) return 0;
+    if (ui_help_active() || ui_sleep_active()) return 0;
     return ui_top_nav_pages(NULL, 0, current);
 }
 
@@ -419,7 +419,6 @@ void render_frame(void) {
 
         if (ui_help_active()) render_help();
         if (ui_sleep_active()) render_sleep();
-        if (ui_btpair_active()) render_btpair();
         if (g_menu_open) render_menu();
         else if (g_key_hint_pending && is_remote_paired()) render_key_hint();
         else if (g_link_panel_open) render_link_panel();
@@ -454,7 +453,6 @@ static const char *screen_name(void) {
     if (g_menu_open) return "menu";
     if (ui_help_active()) return "help";
     if (ui_sleep_active()) return "sleep";
-    if (ui_btpair_active()) return "btpair";
     if (g_current_view == VIEW_SETTINGS) {
         snprintf(name, sizeof(name), "settings/%d", (int)g_settings_subview);
         return name;

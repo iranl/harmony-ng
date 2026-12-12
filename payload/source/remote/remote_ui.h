@@ -235,20 +235,6 @@ bool ui_sleep_timer_running(void);
 /* The renderer: the screen in a given state, without the Hub */
 void ui_sleep_preview(bool active, int minutes_left, int sel);
 
-/* Bluetooth Pairing (remote_ui_btpair.c): opened from Settings > System. The Hub pairs as a
- * keyboard or as a PS3 BD Remote for one of its devices; the screen follows the pairing and takes
- * a code the host asks for on the number keys. */
-void ui_btpair_open(void);
-void ui_btpair_open_for(int dev);
-bool ui_btpair_device_is_bt(int dev);
-void ui_btpair_close(void);
-bool ui_btpair_active(void);
-void ui_btpair_on_status(const rf_frame_t *f);
-void ui_btpair_tick(uint64_t now);
-void render_btpair(void);
-bool ui_btpair_handle_key(int code);
-void ui_btpair_handle_tap(int x, int y);
-
 #ifdef __cplusplus
 }
 #endif

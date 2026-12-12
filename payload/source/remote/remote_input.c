@@ -358,14 +358,6 @@ void handle_screen_touch_tap(int x, int y) {
         if (is_tap) ui_help_handle_tap(x, y);
         return;
     }
-    if (ui_btpair_active()) {
-        if (is_tap) ui_btpair_handle_tap(x, y);
-        else if (dx >= h_thresh && dx >= (abs(dy) * 3 / 2)) { /* left to right goes back, as elsewhere */
-            ui_btpair_close();
-            render_screen();
-        }
-        return;
-    }
     if (ui_sleep_active()) {
         if (is_tap) ui_sleep_handle_tap(x, y);
         else if (dx >= h_thresh && dx >= (abs(dy) * 3 / 2)) { /* left to right goes back, as elsewhere */
@@ -494,7 +486,7 @@ void handle_screen_touch_tap(int x, int y) {
         }
     } else if (g_current_view == VIEW_DEVICE_BROWSER) {
         int row = list_row_at(y);
-        if (row >= 0 || (g_browse_dev >= 0 && browser_item_count() <= 0)) {
+        if (row >= 0) {
             device_browser_activate(row);
             render_screen();
         }
@@ -568,7 +560,6 @@ void handle_navigation_key(int code, int value) {
     if (value == 1) { /* the Activities and Devices keys leave Help and the Sleep Timer */
         ui_help_close();
         ui_sleep_close();
-        ui_btpair_close();
     }
     if (code == 364 && value == 0) {
         bool short_press = g_act_key_down_ms > 0 && !g_act_key_long_fired;

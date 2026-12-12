@@ -6,7 +6,6 @@
 #include "rf_sync.h"
 #include "rf_pairing.h"
 #include "rf_config_push.h"
-#include "rf_btpair.h"
 #include "atomic_file.h"
 #include "hub_log.h"
 
@@ -147,8 +146,7 @@ static bool route_takes_all_slots(const char *buf) {
     return route_is(buf, "GET /api/rf/pair") || route_is(buf, "POST /api/rf/pair") ||
            route_is(buf, "GET /api/rf/unpair") || route_is(buf, "POST /api/rf/unpair") ||
            route_is(buf, "GET /api/rf/sleep") || route_is(buf, "POST /api/rf/sleep") ||
-           route_is(buf, "GET /api/rf/push-icon") || route_is(buf, "POST /api/rf/push-icon") ||
-           route_is(buf, "POST /api/rf/bt-pair-prompt");
+           route_is(buf, "GET /api/rf/push-icon") || route_is(buf, "POST /api/rf/push-icon");
 }
 
 /* An icon transfer takes from a second (a remote asleep) to half a minute (a 16 KB icon): it runs
@@ -946,21 +944,6 @@ void *api_server_worker(void *arg) {
                     "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: %d\r\nConnection: close\r\n\r\n", (int)strlen(res_body));
                 write(cli, header, hlen);
                 write(cli, res_body, strlen(res_body));
-            } else if (route_is(buf, "POST /api/rf/bt-pair-prompt")) {
-                /* hub_daemon: a device the Hub reaches only over Bluetooth was controlled with no host
-                 * paired for it. {"deviceId","name","profile":"ps3"|"keyboard","slot"?} */
-                char dev[16] = "", name[64] = "", profile[16] = "";
-                req_param(buf, "deviceId", dev, sizeof(dev));
-                req_param(buf, "name", name, sizeof(name));
-                req_param(buf, "profile", profile, sizeof(profile));
-                int sent = is_ota_busy() ? -1
-                         : rf_btpair_prompt(qslot > 0 ? qslot : 0, dev, name,
-                                            strcmp(profile, "keyboard") == 0 ? RF_BTP_PROFILE_KEYBOARD : RF_BTP_PROFILE_PS3);
-                char res[200];
-                int rlen = snprintf(res, sizeof(res),
-                    "HTTP/1.1 %s\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{\"ok\":%s,\"slot\":%d}",
-                    sent > 0 ? "202 Accepted" : "409 Conflict", sent > 0 ? "true" : "false", sent > 0 ? sent : 0);
-                write(cli, res, rlen);
             } else if (route_is(buf, "POST /api/rf/wake")) {
                 /* Turn a remote's screen on; tries for about 10 s in the background */
                 int slot = qslot > 0 ? qslot : 1;

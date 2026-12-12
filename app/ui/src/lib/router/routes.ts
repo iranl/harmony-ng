@@ -114,16 +114,6 @@ const subPageRoutes: readonly AppRoute[] = [
     load: () => import('../../features/settings/SettingsSectionScreen.svelte'),
   },
   {
-    // Before `remote-settings`, whose `:slot` would match `add`.
-    name: 'add-remote',
-    pattern: '/settings/remotes/add',
-    tab: 'settings',
-    titleKey: 'screen.add_remote',
-    subPage: true,
-    parent: '/settings',
-    load: () => import('../../features/settings/AddRemoteScreen.svelte'),
-  },
-  {
     name: 'remote-settings',
     pattern: '/settings/remotes/:slot',
     tab: 'settings',

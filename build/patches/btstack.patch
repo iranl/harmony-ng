@@ -1,5 +1,5 @@
 diff --git a/src/btstack_run_loop.c b/src/btstack_run_loop.c
-index 83a713b7c..342370d12 100644
+index 83a713b..342370d 100644
 --- a/src/btstack_run_loop.c
 +++ b/src/btstack_run_loop.c
 @@ -91,6 +91,7 @@ bool btstack_run_loop_base_remove_timer(btstack_timer_source_t * timer){
@@ -11,7 +11,7 @@ index 83a713b7c..342370d12 100644
      for (it = (btstack_linked_item_t *) &btstack_run_loop_base_timers; it->next ; it = it->next){
          btstack_timer_source_t * next = (btstack_timer_source_t *) it->next;
 diff --git a/src/classic/hid_device.c b/src/classic/hid_device.c
-index aa0052f4b..04f03d7fe 100644
+index aa0052f..0d3106c 100644
 --- a/src/classic/hid_device.c
 +++ b/src/classic/hid_device.c
 @@ -91,7 +91,10 @@ static int  (*hci_device_get_report)   (uint16_t hid_cid, hid_report_type_t repo
@@ -109,30 +109,7 @@ index aa0052f4b..04f03d7fe 100644
  static void hid_device_trigger_user_request_if_pending(const hid_device_t *hid_device) {// request user can send now if pending
      if (hid_device->user_request_can_send_now){
          l2cap_request_can_send_now_event((hid_device->control_cid));
-@@ -438,6 +473,12 @@ static hid_handshake_param_type_t hid_device_set_report_cmd_is_valid(uint16_t ci
-     return HID_HANDSHAKE_PARAM_TYPE_SUCCESSFUL;
- }
- 
-+/* Harmony-NG: DATA packets as received, before the descriptor check; true when taken */
-+static bool (*hid_raw_data_callback)(uint16_t hid_cid, const uint8_t *packet, uint16_t size);
-+void hid_device_register_raw_data_callback(bool (*callback)(uint16_t hid_cid, const uint8_t *packet, uint16_t size)){
-+    hid_raw_data_callback = callback;
-+}
-+
- static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t * packet, uint16_t packet_size){
-     UNUSED(channel);
-     UNUSED(packet_size);
-@@ -618,6 +659,9 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t * pack
-                     break;
- 
-                 case HID_MESSAGE_TYPE_DATA:
-+                    if (hid_raw_data_callback && (*hid_raw_data_callback)(device->cid, packet, packet_size)){
-+                        break;
-+                    }
-                     if (packet_size < 2) {
-                         break;
-                     }
-@@ -696,6 +740,11 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t * pack
+@@ -696,6 +731,11 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t * pack
                              // report error for outgoing connection
                              hid_device_emit_connected_event(device, status);
                          }
@@ -144,7 +121,7 @@ index aa0052f4b..04f03d7fe 100644
                          return;
                      }
  
-@@ -720,6 +769,15 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t * pack
+@@ -720,6 +760,15 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t * pack
                      // connect HID Interrupt for outgoing
                      if ((device->incoming == 0) && (psm == PSM_HID_CONTROL)){
                          status = l2cap_create_channel(packet_handler, device->bd_addr, PSM_HID_INTERRUPT, l2cap_max_mtu(), &device->interrupt_cid);
@@ -160,7 +137,7 @@ index aa0052f4b..04f03d7fe 100644
                          break;
                      }
  
-@@ -743,10 +801,15 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t * pack
+@@ -743,10 +792,15 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t * pack
                          device->control_cid = 0;
                      }
                      if (!device->interrupt_cid && !device->control_cid){
@@ -177,7 +154,7 @@ index aa0052f4b..04f03d7fe 100644
                      }
                      break;
  
-@@ -864,7 +927,7 @@ void hid_device_deinit(void){
+@@ -864,7 +918,7 @@ void hid_device_deinit(void){
      hci_device_set_report = NULL;
      hci_device_report_data = NULL;
  
@@ -186,7 +163,7 @@ index aa0052f4b..04f03d7fe 100644
  
      hid_device_boot_protocol_mode_supported = false;
      hid_device_descriptor = NULL;
-@@ -922,13 +985,16 @@ void hid_device_request_can_send_now_event(uint16_t hid_cid){
+@@ -922,13 +976,16 @@ void hid_device_request_can_send_now_event(uint16_t hid_cid){
   * @brief Send HID message on interrupt channel
   * @param hid_cid
   */
@@ -206,7 +183,7 @@ index aa0052f4b..04f03d7fe 100644
  }
  
  /**
-@@ -949,19 +1015,32 @@ void hid_device_send_control_message(uint16_t hid_cid, const uint8_t * message,
+@@ -949,19 +1006,32 @@ void hid_device_send_control_message(uint16_t hid_cid, const uint8_t * message,
   * @result status
   */
  uint8_t hid_device_connect(bd_addr_t addr, uint16_t * hid_cid){
@@ -242,7 +219,7 @@ index aa0052f4b..04f03d7fe 100644
  }
  
 diff --git a/src/classic/hid_device.h b/src/classic/hid_device.h
-index f0048191b..e6ce20d7a 100644
+index f004819..e6ce20d 100644
 --- a/src/classic/hid_device.h
 +++ b/src/classic/hid_device.h
 @@ -140,7 +140,7 @@ void hid_device_request_can_send_now_event(uint16_t hid_cid);
@@ -255,7 +232,7 @@ index f0048191b..e6ce20d7a 100644
  /**
   * @brief Send HID message on control channel
 diff --git a/src/hci.c b/src/hci.c
-index 33e32147b..ebf47ea1b 100644
+index 33e3214..ebf47ea 100644
 --- a/src/hci.c
 +++ b/src/hci.c
 @@ -59,6 +59,7 @@
@@ -294,7 +271,7 @@ index 33e32147b..ebf47ea1b 100644
              connection->bonding_flags |= BONDING_EMIT_COMPLETE_ON_DISCONNECT;
              connection->state = SENT_DISCONNECT;
 diff --git a/src/l2cap.c b/src/l2cap.c
-index 3f9b6a1c7..02256104c 100644
+index 3f9b6a1..daac792 100644
 --- a/src/l2cap.c
 +++ b/src/l2cap.c
 @@ -58,6 +58,7 @@
@@ -320,64 +297,11 @@ index 3f9b6a1c7..02256104c 100644
              hci_disconnect_security_block(channel->con_handle);
              return;
          }
-@@ -2690,6 +2694,12 @@ static void l2cap_free_channel_entry(l2cap_channel_t * channel){
-  * @param local_cid
-  */
- 
-+/* Harmony-NG: peers the application lets open a service without authentication (a PS3 BD Remote) */
-+static bool (*l2cap_security_exempt_handler)(const uint8_t *addr, uint16_t psm);
-+void l2cap_set_security_exempt_handler(bool (*handler)(const uint8_t *addr, uint16_t psm)){
-+    l2cap_security_exempt_handler = handler;
-+}
-+
- uint8_t l2cap_create_channel(btstack_packet_handler_t channel_packet_handler, bd_addr_t address, uint16_t psm, uint16_t mtu, uint16_t * out_local_cid){
-     if (channel_packet_handler == NULL){
-         return ERROR_CODE_INVALID_HCI_COMMAND_PARAMETERS;
-@@ -2699,7 +2709,11 @@ uint8_t l2cap_create_channel(btstack_packet_handler_t channel_packet_handler, bd
-     uint16_t local_mtu = btstack_min(mtu, l2cap_max_mtu());
- 
- 	// determine security level based on psm
--	const gap_security_level_t security_level = l2cap_security_level_0_allowed_for_PSM(psm) ? LEVEL_0 : gap_get_security_level();
-+	gap_security_level_t security_level = l2cap_security_level_0_allowed_for_PSM(psm) ? LEVEL_0 : gap_get_security_level();
-+    /* Harmony-NG: outgoing channels to an exempt peer (both HID channels) need no authentication either */
-+    if (l2cap_security_exempt_handler && (*l2cap_security_exempt_handler)(address, psm)){
-+        security_level = LEVEL_0;
-+    }
- 	log_info("create channel addr %s psm 0x%x mtu %u -> local mtu %u, sec level %u", bd_addr_to_str(address), psm, mtu, local_mtu, (int) security_level);
- 
-     l2cap_channel_t * channel = l2cap_create_channel_entry(channel_packet_handler, L2CAP_CHANNEL_TYPE_CLASSIC, address, BD_ADDR_TYPE_ACL, psm, local_mtu, security_level);
-@@ -3047,6 +3061,7 @@ static void l2cap_check_classic_timeout(hci_con_handle_t handle){
+@@ -3047,6 +3051,7 @@ static void l2cap_check_classic_timeout(hci_con_handle_t handle){
      if (!hci_can_send_command_packet_now()) {
          return;
      }
 +    printf("[BTstack L2CAP] Disconnect triggered: l2cap_check_classic_timeout (handle=0x%04x)\n", handle);
      hci_send_cmd(&hci_disconnect, handle, 0x13); // remote closed connection
  }
- 
-@@ -3381,6 +3396,9 @@ static void l2cap_handle_connection_request(hci_con_handle_t handle, uint8_t sig
- 
-     // if SC only mode is active and service requires encryption, reject connection if SC not active or use security level
-     gap_security_level_t required_level = service->required_security_level;
-+    if (l2cap_security_exempt_handler && (*l2cap_security_exempt_handler)(hci_connection->address, psm)){
-+        required_level = LEVEL_0;
-+    }
-     if (gap_get_secure_connections_only_mode() && (required_level != LEVEL_0)){
-         if (gap_secure_connection(handle)){
-             required_level = LEVEL_4;
-@@ -5383,6 +5401,16 @@ uint8_t l2cap_unregister_service(uint16_t psm){
- 
-     return ERROR_CODE_SUCCESS;
- }
-+
-+/* Harmony-NG: change the security level a registered service requires (a PS3 BD Remote
-+ * registers without authentication: hub_btstack opens the HID channels for it while pairing) */
-+uint8_t l2cap_set_service_security_level(uint16_t psm, gap_security_level_t security_level){
-+    l2cap_service_t *service = l2cap_get_service(psm);
-+    if (!service) return L2CAP_SERVICE_DOES_NOT_EXIST;
-+    service->required_security_level = security_level;
-+    l2cap_update_minimal_security_level();
-+    return ERROR_CODE_SUCCESS;
-+}
- #endif
- 
  

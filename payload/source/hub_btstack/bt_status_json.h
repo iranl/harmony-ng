@@ -74,10 +74,6 @@ typedef struct {
     const char *pin_reason; /* NULL: null */
     int nhosts;
     bt_status_host_t hosts[BT_STATUS_MAX_HOSTS];
-    /* BD Remote bridge (bt_bdr.c): written only when a remote is registered or being registered */
-    char bdr_addr[BT_STATUS_ADDR_LEN];
-    bool bdr_connected;
-    bool bdr_pairing;
 } bt_status_view_t;
 
 /* Writes the status object (strings JSON-escaped); same layout as before the split */

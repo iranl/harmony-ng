@@ -123,39 +123,6 @@ export interface BtRemote {
   addr?: string;
 }
 
-/**
- * The PlayStation 3 BD Remote bridge (docs/API.md 6.1, `POST /api/bt-bd-remote`): a Sony BD
- * Remote registered to the Hub, whose keys the Hub sends on to the PS3 host. Present only when a
- * remote is registered or a registration runs.
- */
-export interface BdRemote {
-  /** The registered remote, `""` while the first registration runs. */
-  addr: string;
-  connected: boolean;
-  /** A registration (a 10 s search for a remote held in pairing mode) is running. */
-  pairing: boolean;
-}
-
-/** A BLE remote a scan found (`GET /api/remote-status`, docs/API.md 6.6). */
-export interface BleRemoteFound {
-  addr: string;
-  bdaddr?: string;
-  name?: string;
-  rssi?: number;
-  pairing?: boolean;
-}
-
-/** `GET /api/remote-status` (docs/API.md 6.6): the BLE remote and, around a scan, what it found. */
-export interface BleRemoteStatus {
-  ok?: boolean;
-  running?: boolean;
-  state?: string;
-  bdaddr?: string;
-  scanning?: boolean;
-  devices?: BleRemoteFound[];
-  remote?: BtRemote | null;
-}
-
 export interface BtPin {
   state: 'none' | 'required' | 'waiting';
   addr: string;
@@ -179,7 +146,6 @@ export interface BtStatus {
   host?: BtHost | null;
   pin?: BtPin;
   hosts: BtHost[];
-  bd_remote?: BdRemote;
 }
 
 export interface BtStatusEvent extends BtStatus, HubEventEnvelope {

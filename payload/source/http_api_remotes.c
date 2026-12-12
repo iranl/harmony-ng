@@ -1081,45 +1081,6 @@ int http_api_remotes_handle(int client_fd, const char *method, const char *clean
         return 1;
     }
 
-    /* Route: POST /api/bt-bd-remote {"action": "pair"} or {"action": "forget"}: the BD Remote
-     * bridge (hub_btstack bt_bdr.c). "pair" looks for a Sony BD Remote Control held in pairing
-     * mode (START + ENTER) for about 10 s and registers it to the Hub; its keys then go to the
-     * PlayStation 3 host through the Hub, which stays the PS3's one registered BD Remote.
-     * GET /api/bt-status shows it as "bd_remote". Admin only, like /api/bt-pairing. */
-    if (strcmp(clean_path, "/api/bt-bd-remote") == 0 && strcmp(method, "POST") == 0) {
-        cJSON *params = parse_request_params(body);
-        cJSON *ja = params ? cJSON_GetObjectItem(params, "action") : NULL;
-        const char *cmd = NULL;
-        if (cJSON_IsString(ja) && strcmp(ja->valuestring, "pair") == 0) cmd = "bdr_pair\n";
-        else if (cJSON_IsString(ja) && strcmp(ja->valuestring, "forget") == 0) cmd = "bdr_forget\n";
-        int forget = cmd && strcmp(cmd, "bdr_forget\n") == 0;
-        cJSON_Delete(params);
-        if (!cmd) {
-            send_json_error(client_fd, 400, "action must be \"pair\" or \"forget\"");
-            close(client_fd);
-            return 1;
-        }
-        if (!is_proc_running("hub_btstack")) {
-            send_json_error(client_fd, 503, "Bluetooth is off");
-            close(client_fd);
-            return 1;
-        }
-        if (hub_send_btstack_cmd_live(cmd) != 0) {
-            send_json_error(client_fd, 500, "Could not reach hub_btstack");
-            close(client_fd);
-            return 1;
-        }
-        cJSON *st = cJSON_CreateObject();
-        cJSON_AddBoolToObject(st, "ok", 1);
-        cJSON_AddStringToObject(st, "action", forget ? "forget" : "pair");
-        cJSON_AddStringToObject(st, "message", forget ? "BD Remote forgotten"
-                                : "Looking for a BD Remote in pairing mode (hold START + ENTER) for about 10 s");
-        send_cjson_resp(client_fd, 200, st);
-        cJSON_Delete(st);
-        close(client_fd);
-        return 1;
-    }
-
     /* Route: POST /api/bt-pairing-pin {"pin": "842631"} or {"cancel": true}: the code a host shows
      * while it pairs the Hub (legacy PIN pairing, e.g. a PlayStation 3 registering a keyboard).
      * hub_btstack answers a host's first PIN request with 0000; a host that refuses it is asked

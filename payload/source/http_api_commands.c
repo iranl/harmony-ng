@@ -107,12 +107,11 @@ static int code_is_ir(const char *raw) {
 }
 
 /* The DEV_TR_* a code plainly belongs to (0: cannot tell): a PLUGIN:, G:MQTT, Bluetooth (HID:,
- * G:HID, BT:SCRIPT:, PS3:), HTTP: or TCP: keyCode, or an infrared code */
+ * G:HID, BT:SCRIPT:), HTTP: or TCP: keyCode, or an infrared code */
 static int code_transport(const char *raw) {
     if (strncasecmp(raw, "PLUGIN:", 7) == 0) return DEV_TR_PLUGIN;
     if (strncmp(raw, "G:MQTT", 6) == 0) return DEV_TR_MQTT;
-    if (strncasecmp(raw, "HID:", 4) == 0 || strncasecmp(raw, "G:HID", 5) == 0 || strncmp(raw, "BT:SCRIPT:", 10) == 0 ||
-        strncasecmp(raw, "PS3:", 4) == 0)
+    if (strncasecmp(raw, "HID:", 4) == 0 || strncasecmp(raw, "G:HID", 5) == 0 || strncmp(raw, "BT:SCRIPT:", 10) == 0)
         return DEV_TR_BT;
     if (strncmp(raw, "HTTP:", 5) == 0) return DEV_TR_HTTP;
     if (strncmp(raw, "TCP:", 4) == 0) return DEV_TR_TCP;
