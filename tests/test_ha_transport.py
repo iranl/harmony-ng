@@ -734,6 +734,17 @@ def main():
         key(1, "release", lights, "PowerOn")
         time.sleep(0.3)
         check(len(br.since(m12)) == 1, "a held key that is not a step command sends no tick", str(len(br.since(m12))))
+        # a held key the checks refuse (a slider without a value) is logged once, not per beat
+        lt0 = len(log_text(log))
+        key(1, "press", lights, "Brightness")
+        for _ in range(4):
+            time.sleep(0.3)
+            key(1, "hold", lights, "Brightness")
+        key(1, "release", lights, "Brightness")
+        time.sleep(0.4)
+        delta = log_text(log)[lt0:]
+        check(delta.count("Command 'Brightness' of device 'Living lights' not sent") == 1,
+              "a refused held key: one log line for the press, none per beat", delta[-400:])
 
         # ---- activity: power by class, a held step, dry run and real
         act = {"id": "30", "name": "Fan time", "deviceIds": [fan, lights],
