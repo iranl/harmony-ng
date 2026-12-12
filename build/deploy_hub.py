@@ -419,6 +419,27 @@ class HubDeployer:
             self.purge_obsolete_assets()
         return True
 
+    def push_migrated_config(self, out_dir: pathlib.Path, scp_push: list[str]) -> bool:
+        """Upload the stock configuration that migrate_hub_configs.py wrote to out_dir: config/*.json
+        to /data/harmony/config/ and the remote maps (*.json) to /data/harmony/. Each copy is given
+        its full name on the Hub: scp into a folder names the copy after the local path, and the
+        Windows scp sends the whole path (C:\\...\\out\\config\\devices.json), so the Hub found no
+        devices.json. config/devices.json goes last and the first failed copy ends the upload: a
+        Hub without it imports again on the next deploy. False when a copy failed."""
+        uploads = [(f, f"/data/harmony/config/{f.name}") for f in sorted((out_dir / "config").glob("*.json"))]
+        uploads += [(f, f"/data/harmony/{f.name}") for f in sorted(out_dir.glob("*.json"))]
+        uploads.sort(key=lambda u: u[1] == "/data/harmony/config/devices.json")
+        for src, dst in uploads:
+            res = subprocess.run(scp_push + [str(src), f"{self.hub_user}@{self.hub_host}:{dst}"],
+                                 capture_output=True, text=True)
+            if res.returncode != 0:
+                print(f"[-] Stock configuration not imported: uploading {dst} failed "
+                      f"({res.stderr.strip() or f'scp exit {res.returncode}'}). The next deploy imports it again.",
+                      file=sys.stderr)
+                self.deploy_failures.append(f"{dst} (upload failed)")
+                return False
+        return True
+
     def deploy_file_if_changed(self, src: pathlib.Path, dst: str, perm: str = "755", selftest: str = "") -> bool:
         """Upload src to dst when the MD5 differs. selftest: shell run on the uploaded copy ($s) before
         it replaces dst; it ends the install with "selftest-failed"."""
@@ -938,12 +959,8 @@ class HubDeployer:
                             scp_push = ["scp", "-O", "-q", "-o", "BatchMode=yes", *ssh_hostkeys.ssh_options(self.hub_host)]
                             if self.ssh_key and os.path.isfile(self.ssh_key):
                                 scp_push.extend(["-i", self.ssh_key])
-                            # Push config/*.json
-                            for c_file in (out_dir / "config").glob("*.json"):
-                                subprocess.run(scp_push + [str(c_file), f"{self.hub_user}@{self.hub_host}:/data/harmony/config/"])
-                            for m_file in out_dir.glob("*.json"):
-                                subprocess.run(scp_push + [str(m_file), f"{self.hub_user}@{self.hub_host}:/data/harmony/"])
-                            print("[+] Stock configurations converted and uploaded successfully.")
+                            if self.push_migrated_config(out_dir, scp_push):
+                                print("[+] Stock configurations converted and uploaded successfully.")
                         else:
                             print(f"[!] Stock configuration conversion failed: {mig_res.stderr.strip() or 'devices.json missing'}")
             elif self.dry_run:
