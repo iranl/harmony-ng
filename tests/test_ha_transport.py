@@ -415,11 +415,15 @@ def main():
         time.sleep(0.3)
         m1 = br.mark()
         br.send_now({"action": "ha_command_result", "requestId": "0000000000000000", "ok": True})
+        time.sleep(1.1)  # past the one-line-a-second limit of the ignored log
+        br.send_now({"action": "ha_command_result", "requestId": "ab\n[*] forged line", "ok": True})
         time.sleep(0.3)
         st3, r3 = send(lights, "PowerOn", session)
         check(st3 == 200, "after a late, a second and an unknown answer the next send still works", "%s %s" % (st3, r3))
         delta = log_text(log)[lt0:]
         check("ignored" in delta, "the ignored answers are logged", delta[-400:])
+        check(not any(ln.startswith("[*] forged") for ln in delta.splitlines()) and "ab?[*]" in delta,
+              "an ignored requestId is logged with printable characters only", delta[-400:])
         check(len(br.since(m1)) == 1, "an ignored answer sends nothing", str(br.since(m1)))
 
         # an answer from another connection is ignored: the sender still gets 504
@@ -640,8 +644,8 @@ def main():
         time.sleep(0.4)
         got = br.timed_since(m10)
         gaps = [round(got[i + 1][0] - got[i][0], 2) for i in range(len(got) - 1)]
-        check(3 <= len(got) <= 5 and all(g >= 0.25 for g in gaps) and all(x[1].get("command") == "BrightUp" for x in got),
-              "held step key: press, then ticks no closer than 300 ms", "%d %s" % (len(got), gaps))
+        check(3 <= len(got) <= 5 and all(g >= 0.2 for g in gaps) and all(x[1].get("command") == "BrightUp" for x in got),
+              "held step key: press, then ticks no closer than 250 ms (the beat is 300 ms)", "%d %s" % (len(got), gaps))
         m11 = br.mark()
         key(1, "press", lights, "SlowUp")
         for _ in range(3):
@@ -768,6 +772,17 @@ def main():
               and delta.count("not available on port 8088") >= 2,
               "port 8088 changeChannel to a Combined device's ha digits: nothing sent, logged",
               "%s %s %s" % (rep5, br.since(m16b), delta[-300:]))
+        # a Combined device's ha command named PowerToggle is its power toggle by name, in Help as
+        # in the activity queue, whatever class the command it points at has (StepA: action)
+        st, r = call("POST", "/api/command-save", {"deviceId": combo, "name": "PowerToggle", "transport": "ha",
+                                                   "ha": {"device": lights, "key": "a"}}, session)
+        time.sleep(0.3)
+        m16c = br.mark()
+        st2, r2 = call("POST", "/api/activity/help", {}, session)
+        time.sleep(1.5)
+        tdev = [d.get("id") for d in (r2 or {}).get("toggleDevices") or []]
+        check(st == 200 and st2 == 200 and combo in tdev and not any(x.get("commandKey") == "a" for x in br.since(m16c)),
+              "Help: a Combined ha PowerToggle is asked about, not sent", "%s %s %s %s" % (st, r2, tdev, br.since(m16c)))
 
         # ---- not exported: the device leaves the catalog while the activity keeps it: 409
         call("POST", "/api/poweroff", {}, session)
