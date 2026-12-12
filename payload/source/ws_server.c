@@ -394,7 +394,9 @@ static int txq_flush(int fd, struct ws_txq *q) {
 
 /* Queues one whole frame (header and payload) for the client on fd and sends what it can.
  * -1 when fd is not a client, or the client cannot keep up (the caller drops it). */
-static int ws_queue_frame(int fd, const uint8_t *hdr, size_t hlen, const void *payload, size_t plen) {
+/* want_gen 0: whichever client holds fd; else only that client (the fd may have been taken again) */
+static int ws_queue_frame_gen(int fd, unsigned int want_gen, const uint8_t *hdr, size_t hlen, const void *payload,
+                              size_t plen) {
     int slot = -1;
     unsigned int gen = 0;
     pthread_mutex_lock(&g_clients_lock);
@@ -406,7 +408,7 @@ static int ws_queue_frame(int fd, const uint8_t *hdr, size_t hlen, const void *p
         }
     }
     pthread_mutex_unlock(&g_clients_lock);
-    if (slot < 0) return -1;
+    if (slot < 0 || (want_gen && gen != want_gen)) return -1;
 
     struct ws_txq *q = &g_txq[slot];
     int rc = 0;
@@ -446,7 +448,11 @@ static int ws_queue_frame(int fd, const uint8_t *hdr, size_t hlen, const void *p
     return rc;
 }
 
-int ws_send_text(int client_fd, const char *text) {
+static int ws_queue_frame(int fd, const uint8_t *hdr, size_t hlen, const void *payload, size_t plen) {
+    return ws_queue_frame_gen(fd, 0, hdr, hlen, payload, plen);
+}
+
+static int ws_send_text_to(int client_fd, unsigned int gen, const char *text) {
     if (client_fd < 0 || !text) return -1;
 
     size_t payload_len = strlen(text);
@@ -469,7 +475,16 @@ int ws_send_text(int client_fd, const char *text) {
         hlen = 10;
     }
 
-    return ws_queue_frame(client_fd, header, hlen, text, payload_len);
+    return ws_queue_frame_gen(client_fd, gen, header, hlen, text, payload_len);
+}
+
+int ws_send_text(int client_fd, const char *text) {
+    return ws_send_text_to(client_fd, 0, text);
+}
+
+int ws_send_text_gen(int client_fd, unsigned int gen, const char *text) {
+    if (!gen) return -1;
+    return ws_send_text_to(client_fd, gen, text);
 }
 
 void ws_broadcast_text(const char *text) {

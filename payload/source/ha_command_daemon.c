@@ -18,10 +18,10 @@ static int hac_bridge(int *fd, unsigned int *gen) {
 }
 
 static int hac_send(int fd, unsigned int gen, const char *text) {
-    if (gen == 0 || ws_client_gen(fd) != gen) return -1;
-    return ws_send_text(fd, text);
+    return ws_send_text_gen(fd, gen, text);
 }
 
+/* called by ha_command_tick on the main loop, as every other close of a WebSocket client */
 static void hac_close(int fd, unsigned int gen) {
     ws_close_client(fd, gen, 1011);
 }

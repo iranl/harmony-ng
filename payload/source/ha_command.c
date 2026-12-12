@@ -75,6 +75,9 @@ static uint64_t g_id_counter;
 /* results ignored (another connection, unknown, late): one log line a second at most */
 static uint64_t g_ignored_log_ms;
 static unsigned g_ignored_quiet;
+/* a bridge connection that refused a frame, closed by the next tick (main loop); -1: none */
+static int g_close_fd = -1;
+static unsigned int g_close_gen;
 
 /* ------------------------------------------------------------------------------------------ */
 
@@ -126,6 +129,8 @@ void ha_command_reset(void) {
     g_timeout_ms = HA_CMD_TIMEOUT_MS;
     g_ignored_log_ms = 0;
     g_ignored_quiet = 0;
+    g_close_fd = -1;
+    g_close_gen = 0;
     pthread_mutex_unlock(&g_lock);
 }
 
@@ -301,11 +306,13 @@ int ha_command_send(const ha_cmd_t *cmd, int action) {
         return 0;
     }
     if (action == HW_BTN_ACTION_REPEAT) {
-        /* a hold sends again only a step command, one at a time, at most every 300 ms */
+        /* a hold sends again only a step command of a held key, one at a time, at most about
+         * every 300 ms (HA_CMD_STEP_MS) */
         if (!is_step) return 0;
         pthread_mutex_lock(&g_lock);
         held_t *h = held_find(cmd, 0, now);
-        int skip = h && (seq_waiting(h->pending) || now - h->last_ms < HA_CMD_STEP_MS);
+        /* no held key (no press before it, or the release came first): nothing to step */
+        int skip = !h || seq_waiting(h->pending) || now - h->last_ms < HA_CMD_STEP_MS;
         pthread_mutex_unlock(&g_lock);
         if (skip) return 0;
     }
@@ -385,8 +392,10 @@ int ha_command_send(const ha_cmd_t *cmd, int action) {
         /* the connection cannot take the frame: it goes (ws_server.c drops a client that cannot
          * keep up), and the command is answered as without a bridge, nothing waits for it */
         pthread_mutex_lock(&g_lock);
+        int found = 0;
         for (int i = 0; i < HA_CMD_TABLE_MAX; i++) {
             if (g_tab[i].used && strcmp(g_tab[i].id, id) == 0) {
+                found = 1;
                 if (g_tab[i].held >= 0 && g_held[g_tab[i].held].pending == g_tab[i].seq)
                     g_held[g_tab[i].held].pending = 0;
                 memset(&g_tab[i], 0, sizeof(g_tab[i]));
@@ -394,12 +403,22 @@ int ha_command_send(const ha_cmd_t *cmd, int action) {
                 g_tab[i].held = -1;
             }
         }
-        if (w >= 0) memset(&g_wait[w], 0, sizeof(g_wait[w]));
+        if (found && w >= 0) memset(&g_wait[w], 0, sizeof(g_wait[w]));
+        /* the close is the main loop's (ha_command_tick), as every other close of a client */
+        g_close_fd = fd;
+        g_close_gen = gen;
         pthread_mutex_unlock(&g_lock);
-        if (g_h.close) g_h.close(fd, gen);
         printf("[!] HA command '%s' of '%s' not sent: the bridge's connection did not take it\n", cmd->command,
                cmd->device_name[0] ? cmd->device_name : cmd->device);
         fflush(stdout);
+        if (!found && ctx && wait != HA_WAIT_NONE) {
+            /* another thread ended the command meanwhile (the bridge left): its answer is already
+             * with the waiter or queued for the callback, so the caller must wait for it and must
+             * not answer itself (it would answer twice and free what the callback uses) */
+            ctx->waiting = 1;
+            ctx->waiter = w;
+            return 0;
+        }
         return HA_CMD_NO_BRIDGE;
     }
     if (ctx && wait != HA_WAIT_NONE) {
@@ -451,12 +470,34 @@ static void log_ignored(const char *why, const char *id) {
         g_ignored_quiet++;
         return;
     }
-    printf("[!] HA command result%s%.24s ignored: %s", id ? " " : "", id ? id : "", why);
+    /* the id as the client sent it, printable characters only: a line break in it would write a
+     * line of the sender's choice into the log */
+    char safe[25];
+    size_t n = 0;
+    for (const char *c = id; c && *c && n < sizeof(safe) - 1; c++)
+        safe[n++] = (*c >= 0x21 && *c <= 0x7e) ? *c : '?';
+    safe[n] = '\0';
+    printf("[!] HA command result%s%s ignored: %s", id ? " " : "", safe, why);
     if (g_ignored_quiet) printf(" (%u more ignored in the last second)", g_ignored_quiet);
     printf("\n");
     fflush(stdout);
     g_ignored_log_ms = now ? now : 1;
     g_ignored_quiet = 0;
+}
+
+/* Cuts a text that was cut at its buffer's end back to its last whole UTF-8 character, and
+ * turns control characters into spaces: it goes into replies and log lines */
+static void utf8_whole(char *s) {
+    size_t n = strlen(s);
+    size_t i = n;
+    while (i > 0 && ((unsigned char)s[i - 1] & 0xC0) == 0x80) i--; /* continuation bytes */
+    if (i > 0 && ((unsigned char)s[i - 1] & 0x80)) {
+        unsigned char lead = (unsigned char)s[i - 1];
+        size_t need = (lead & 0xE0) == 0xC0 ? 2 : (lead & 0xF0) == 0xE0 ? 3 : (lead & 0xF8) == 0xF0 ? 4 : 1;
+        if (n - (i - 1) < need) s[i - 1] = '\0';
+    }
+    for (char *c = s; *c; c++)
+        if ((unsigned char)*c < 0x20 || *c == 0x7f) *c = ' ';
 }
 
 void ha_command_result(const cJSON *req, int fd, unsigned int gen) {
@@ -486,6 +527,7 @@ void ha_command_result(const cJSON *req, int fd, unsigned int gen) {
         char err[160];
         snprintf(err, sizeof(err), "%s", cJSON_IsString(je) && je->valuestring[0] ? je->valuestring
                                                                                   : "Home Assistant reported an error");
+        utf8_whole(err);
         complete_locked(e, 502, err);
     }
     pthread_mutex_unlock(&g_lock);
@@ -512,6 +554,13 @@ void ha_command_bridge_changed(void) {
 void ha_command_tick(void) {
     int fd;
     unsigned int gen;
+    pthread_mutex_lock(&g_lock);
+    int cfd = g_close_fd;
+    unsigned int cgen = g_close_gen;
+    g_close_fd = -1;
+    g_close_gen = 0;
+    pthread_mutex_unlock(&g_lock);
+    if (cfd >= 0 && g_h.close) g_h.close(cfd, cgen);
     int connected = bridge_now(&fd, &gen);
     pthread_mutex_lock(&g_lock);
     fail_orphans_locked(connected, fd, gen);

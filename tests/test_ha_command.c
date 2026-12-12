@@ -39,7 +39,13 @@ static int f_bridge(int *fd, unsigned int *gen) {
     *gen = g_bridge_gen;
     return 1;
 }
+static int g_leave_in_send; /* the bridge leaves on another thread between the table and the send */
 static int f_send(int fd, unsigned int gen, const char *text) {
+    if (g_leave_in_send) {
+        g_connected = 0;
+        ha_command_bridge_changed();
+        return -1;
+    }
     if (g_send_fails || fd != g_bridge_fd || gen != g_bridge_gen) return -1;
     g_frames++;
     snprintf(g_last, sizeof(g_last), "%s", text);
@@ -99,6 +105,7 @@ static void setup(void) {
     ha_command_set_hooks(&h);
     g_connected = 1;
     g_send_fails = 0;
+    g_leave_in_send = 0;
     g_simulate = 0;
     g_closed = 0;
     g_frames = 0;
@@ -454,8 +461,9 @@ static void test_held_keys(void) {
     answer_last(1, NULL, g_bridge_fd, g_bridge_gen);
     advance(100);
     CHECK(send_with(&up, HW_BTN_ACTION_REPEAT, &ctx) == 0 && g_frames == f0 + 2);
-    advance(200);
+    advance(197); /* a beat 3 ms early (300 ms beats with jitter) still sends */
     CHECK(send_with(&up, HW_BTN_ACTION_REPEAT, &ctx) == 0 && g_frames == f0 + 3);
+    advance(3);
     /* "device busy" is a result too: the next tick may go */
     answer_last(0, "device busy", g_bridge_fd, g_bridge_gen);
     advance(300);
@@ -467,6 +475,12 @@ static void test_held_keys(void) {
     /* the release sends nothing, and the key is over */
     answer_last(1, NULL, g_bridge_fd, g_bridge_gen);
     CHECK(send_with(&up, HW_BTN_ACTION_RELEASE, &ctx) == 0 && g_frames == f0 + 5);
+    /* a hold after the release, or with no press, has no held key: nothing */
+    advance(600);
+    CHECK(send_with(&up, HW_BTN_ACTION_REPEAT, &ctx) == 0 && g_frames == f0 + 5);
+    ha_cmd_t other = up;
+    snprintf(other.command_key, sizeof(other.command_key), "no_press");
+    CHECK(send_with(&other, HW_BTN_ACTION_REPEAT, &ctx) == 0 && g_frames == f0 + 5);
 
     /* a hold of a command that is not a step sends nothing */
     ha_cmd_t sw = mk("switch", "power_toggle");
@@ -495,7 +509,11 @@ static void test_send_fails_and_dry_run(void) {
     ctx.wait = HA_WAIT_REST;
     g_send_fails = 1;
     CHECK(send_with(&c, HW_BTN_ACTION_TAP, &ctx) == HA_CMD_NO_BRIDGE);
-    CHECK(g_closed == 1 && ha_command_waiting() == 0 && ha_command_rest_waiters() == 0 && ctx.waiting == 0);
+    CHECK(ha_command_waiting() == 0 && ha_command_rest_waiters() == 0 && ctx.waiting == 0);
+    /* the connection is closed by the main loop's tick, not by the sending thread */
+    CHECK(g_closed == 0);
+    ha_command_tick();
+    CHECK(g_closed == 1);
     g_send_fails = 0;
     g_simulate = 1;
     int frames = g_frames;
@@ -503,6 +521,67 @@ static void test_send_fails_and_dry_run(void) {
     /* simulated, still refused without a bridge */
     g_connected = 0;
     CHECK(send_with(&c, HW_BTN_ACTION_TAP, &ctx) == HA_CMD_NO_BRIDGE);
+}
+
+/* review of the branch, finding 1: the bridge leaves on another thread after the command is in
+ * the table and before its frame is refused. The command is already answered (503): the caller
+ * waits for that answer and does not answer (and free) itself. */
+static void test_left_during_send(void) {
+    setup();
+    ha_cmd_t c = mk("button", "action");
+    reply_t r = {0, 0, ""};
+    ha_send_ctx_t ctx;
+    ha_ctx_init(&ctx, HA_ORIGIN_API);
+    ctx.wait = HA_WAIT_CALLBACK;
+    ctx.done = f_done;
+    ctx.done_arg = &r;
+    g_leave_in_send = 1;
+    CHECK(send_with(&c, HW_BTN_ACTION_TAP, &ctx) == 0 && ctx.waiting == 1);
+    g_leave_in_send = 0;
+    ha_command_tick();
+    CHECK(r.calls == 1 && r.code == 503);
+    /* the same for a REST waiter: its answer is 503, the slot is freed by the wait */
+    g_connected = 1;
+    ha_send_ctx_t rc;
+    ha_ctx_init(&rc, HA_ORIGIN_API);
+    rc.wait = HA_WAIT_REST;
+    g_leave_in_send = 1;
+    CHECK(send_with(&c, HW_BTN_ACTION_TAP, &rc) == 0 && rc.waiting == 1);
+    g_leave_in_send = 0;
+    char err[64];
+    CHECK(ha_command_wait(rc.waiter, err, sizeof(err)) == 503 && ha_command_rest_waiters() == 0);
+    /* nothing waits: refused as without a bridge */
+    g_connected = 1;
+    ha_send_ctx_t nc;
+    ha_ctx_init(&nc, HA_ORIGIN_REMOTE);
+    g_leave_in_send = 1;
+    CHECK(send_with(&c, HW_BTN_ACTION_TAP, &nc) == HA_CMD_NO_BRIDGE);
+    g_leave_in_send = 0;
+}
+
+/* the integration's error goes into replies cut to whole UTF-8 characters, without control
+ * characters */
+static void test_error_text(void) {
+    setup();
+    ha_cmd_t c = mk("button", "action");
+    reply_t r = {0, 0, ""};
+    ha_send_ctx_t ctx;
+    ha_ctx_init(&ctx, HA_ORIGIN_API);
+    ctx.wait = HA_WAIT_CALLBACK;
+    ctx.done = f_done;
+    ctx.done_arg = &r;
+    CHECK(send_with(&c, HW_BTN_ACTION_TAP, &ctx) == 0);
+    char long_err[400] = "";
+    for (int i = 0; i < 120; i++) strcat(long_err, "\xc3\xa9"); /* e acute, 2 bytes each */
+    answer_last(0, long_err, g_bridge_fd, g_bridge_gen);
+    ha_command_tick();
+    size_t n = strlen(r.err);
+    CHECK(r.calls == 1 && r.code == 502 && n > 0 && n % 2 == 0 && (unsigned char)r.err[n - 2] == 0xc3);
+    r.calls = 0;
+    CHECK(send_with(&c, HW_BTN_ACTION_TAP, &ctx) == 0);
+    answer_last(0, "line one\nline two", g_bridge_fd, g_bridge_gen);
+    ha_command_tick();
+    CHECK(r.calls == 1 && strcmp(r.err, "line one line two") == 0);
 }
 
 static void test_classes(void) {
@@ -539,6 +618,8 @@ int main(void) {
     test_rest_wait();
     test_held_keys();
     test_send_fails_and_dry_run();
+    test_left_during_send();
+    test_error_text();
     test_classes();
     printf(g_fail ? "test_ha_command: FAILED\n" : "test_ha_command: all checks passed\n");
     return g_fail;

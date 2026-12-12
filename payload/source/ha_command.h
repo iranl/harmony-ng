@@ -35,7 +35,10 @@ extern "C" {
 /* at most 4 REST requests wait for a result at once; a fifth is answered 503 at once */
 #define HA_CMD_REST_WAITERS 4
 /* a held step command is sent again at most every 300 ms */
-#define HA_CMD_STEP_MS 300
+/* a held step key's ticks: the senders beat every 300 ms, so a beat that comes a little early
+ * (radio, key channel, main loop) must still send; 250 ms keeps the "at most every 300 ms" of
+ * 12.4 within the jitter of the beat */
+#define HA_CMD_STEP_MS 250
 /* held keys tracked at once (two remotes, a timed hold, a web remote): the oldest is dropped */
 #define HA_CMD_HELD_MAX 8
 /* requestId: 16 hex characters (12.4: 8 to 16, unique on the connection) */
