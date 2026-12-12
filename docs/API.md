@@ -1695,27 +1695,29 @@ replay them. Capability `device_power` (1.2). Open to the `user` role (11.5).
     and hold; without one, its `PowerOn` or `PowerOff` command; without that, its `PowerToggle` or
     `Power` command, followed by the device's `interDeviceDelay`;
   - on: the device's warm-up (`powerOnDelay`, 1500 ms when not set) as a last delay, as an
-    activity waits for it before its own steps; only when a power command goes out;
+    activity waits for it before its own steps; only when a command goes out, and not when a
+    power toggle was left out because the device is already on (below);
   - off: the close of the device's Bluetooth link (`disconnect_host`, 6.4) when it has a
-    Bluetooth host, as an activity's power off closes it.
+    Bluetooth host, as an activity's power off closes it; also for a device without power
+    commands or with `isPowerAlwaysOn`, so such a power off can still have one step.
   The activity rules that only make sense between two activities (devices both use, power steps
   in the activity's own sequences) do not apply.
 - **Response `200 OK`**:
   ```json
-  {"ok": true, "device": "1", "name": "TV", "power": "on", "state": "queued", "reason": null,
+  {"ok": true, "device": "1", "name": "TV", "power": "on", "state": "started", "reason": null,
    "powerState": null, "durationMs": 1500,
    "steps": [
      {"description": "Power on TV", "type": 2, "deviceId": "1", "command": "PowerOn", "delayMs": 300},
      {"description": "Warmup delay 1200ms", "type": 0, "delayMs": 1200}
    ]}
   ```
-  - `state`: `queued` (the steps run now), `nothing_to_send` (no step: `reason` says why) or
+  - `state`: `started` (the steps run now), `nothing_to_send` (no step: `reason` says why) or
     `dry_run`. `steps` has the fields of a dry-run step (4.3); `durationMs` is the time the steps
     take together (their delays and holds).
   - `reason`: `null`, or why steps are left out: `power_always_on` (the device has
     `isPowerAlwaysOn`: no power command is sent; a power off still closes its Bluetooth link, so
-    `state` can be `queued` with that step only), `no_power_commands` (no power sequence and no
-    power command: nothing is sent, not even the warm-up), `already_on` or `already_off` (a power
+    `state` can be `started` with that step only), `no_power_commands` (no power sequence and no
+    power command: no power step and no warm-up; a power off still closes a Bluetooth link), `already_on` or `already_off` (a power
     toggle left out, below).
   - `powerState`: the device state (13.5) when the request came: `on` or `off` when its source
     gives a value and can see the device, `unknown` otherwise; `null` for a device without a state
@@ -1726,8 +1728,12 @@ replay them. Capability `device_power` (1.2). Open to the `user` role (11.5).
   off (`reason` `already_on` or `already_off`). With `unknown`, or without a state source, the
   toggle is sent, as an activity sends it. A probe (13.3) can lag the device by 10 to 20 s: two
   requests for `on` close together can both find it `off` and toggle twice. Discrete `PowerOn`
-  and `PowerOff` are always sent. The state is read when the request comes; the Hub does not
-  set it (only its sources do, 13).
+  and `PowerOff` are always sent, also when the state shows the result: they cannot turn the
+  device the wrong way, and a state that lags would otherwise keep a needed command back (the
+  skip rule of `docs/ACTIVITY_FSM_DESIGN.md` 5.3 also leaves those out; this route does not, on
+  purpose). The state is read when the request comes; the Hub does not set it (only its sources
+  do, 13). The activity keeps its own picture of which devices are on: an activity switch after
+  this request still powers a device on or off by its own lists (4.3), whatever this request did.
 - **The activity does not change.** The steps run in the activity the Hub is in (or in
   PowerOff): `activity` and `state` (4.2) stay as they are, `busy` stays `false`, `sending` is
   `true` while the steps run, and the `activity_state` event (10.8) says so. No
@@ -1737,13 +1743,22 @@ replay them. Capability `device_power` (1.2). Open to the `user` role (11.5).
   with an activity's:
   - while an activity switch or Help runs, or the commands of one are still being sent
     (`busy` or `sending` in 4.2), the request is refused with `409`;
-  - while another device's steps run, it is refused with `409` too (the latest request does not
-    replace the job, as it does for activities: a power off left half done would leave a device
-    in no known state);
+  - while another device's commands go out, it is refused with `409` too (the latest request does
+    not replace the job, as it does for activities: a power off left half done would leave a
+    device in no known state). Once that job has only its warm-up left, a request for another
+    device is taken: its commands go out at once and its warm-up lasts at least until the first
+    device's would have ended (the response's last `Warmup delay` step and `durationMs` include
+    it), as an activity sends every device's power commands and then waits for the longest
+    warm-up. The Hub's log ends the first job there;
   - an activity start or power off (4.3, 4.4) asked while the steps run waits behind them and
-    starts when they are done, as one asked during a transition (`queued` in 4.2 and in the
-    reply); Help (4.11) is refused (`409`); a cancel (4.5) drops the steps not sent yet;
-  - a dry run answers at any time.
+    starts when they are done, as one asked during a transition (`queued` in 4.2, in the reply
+    and in the `activity_state` event); asking for the activity the Hub is already in drops that
+    queued request (the latest request wins, 4.3); Help (4.11) and an update (`/api/update-apply`)
+    are refused (`409`); a cancel (4.5) drops the steps not sent yet and sends its
+    `Sequence cancelled` frame (10.9) as for an activity;
+  - a remote key or another command (5.1) is not part of the queue: it can go out between two
+    steps of the job, as it can between two steps of an activity switch;
+  - a dry run, and a request that sends nothing (`nothing_to_send`), answer at any time.
 - **Error `400`**: the body is not a JSON object, `device` is missing or not an id, or `power` is
   not `"on"` or `"off"` (`{"ok": false, "error": "..."}`).
 - **Error `404`**: `{"ok": false, "error": "Device not found"}`.
@@ -1754,9 +1769,11 @@ replay them. Capability `device_power` (1.2). Open to the `user` role (11.5).
   ```
 - **Error `500`**: `{"ok": false, "error": "Could not build the device's power steps"}`.
 - **Limit: a Bluetooth device while no activity runs.** A device whose power commands are
-  Bluetooth keys (a streamer paired as a Bluetooth host) cannot be powered on from PowerOff:
-  `hub_btstack` does not connect to hosts while no activity runs (13.2), and a key for a
-  host that is not connected is dropped. In an activity it works as the activity's keys do.
+  Bluetooth keys (a streamer paired as a Bluetooth host) cannot be powered on or off from
+  PowerOff: `hub_btstack` does not connect to hosts while no activity runs (13.2), and a key for
+  a host that is not connected is dropped. The answer is still `200` with `state` `started`:
+  the Hub does not learn that the key was dropped (Bluetooth key acknowledgements are roadmap
+  3.3). In an activity it works as the activity's keys do.
 - WebSocket and MQTT: the `device_power` action (10.6d, 8.1).
 
 ### 4.5 Reset Interlock / Cancel Activity
@@ -3692,7 +3709,7 @@ and `dry_run`. Open to a `user` token.
 **Response**: an `ack` with the fields of the REST reply; a `409` also carries `busy` and `busyId`:
 ```json
 {"type": "ack", "action": "device_power", "ok": true, "msgId": 71, "device": "1", "name": "TV",
- "power": "on", "state": "queued", "reason": null, "powerState": null, "durationMs": 1500,
+ "power": "on", "state": "started", "reason": null, "powerState": null, "durationMs": 1500,
  "steps": [{"description": "Power on TV", "type": 2, "deviceId": "1", "command": "PowerOn", "delayMs": 300},
            {"description": "Warmup delay 1200ms", "type": 0, "delayMs": 1200}]}
 {"type": "ack", "action": "device_power", "ok": false, "msgId": 72, "code": 409,

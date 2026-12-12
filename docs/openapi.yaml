@@ -1911,6 +1911,7 @@ paths:
           content:
             application/json:
               example: {ok: false, error: too many reports, retry_after: 1}
+
   /api/device-power:
     post:
       tags:
@@ -1921,8 +1922,10 @@ paths:
         sequence, else PowerOn / PowerOff, else PowerToggle / Power; on: its warm-up (powerOnDelay);
         off: the close of its Bluetooth link. A power toggle is left out when the device state already
         shows the result. The activity does not change; no activity_progress frames. Refused (409) while
-        an activity switch, Help or another device's steps run or are still being sent; an activity start
-        asked while the steps run waits behind them. With dry_run nothing is sent, at any time.
+        an activity switch or Help runs or its steps are still being sent, and while another device's
+        commands go out; once that device has only its warm-up left, the new device's commands go out
+        at once and its warm-up lasts until the first one's ends. An activity start asked while the
+        steps run waits behind them. A dry run, and a request with nothing to send, answer at any time.
         Capability device_power. Open to the user role.
       requestBody:
         required: true
@@ -1948,7 +1951,7 @@ paths:
       responses:
         '200':
           description: |
-            The steps are queued (state queued), there is nothing to send (state nothing_to_send, reason
+            The steps run now (state started), there is nothing to send (state nothing_to_send, reason
             power_always_on, no_power_commands, already_on or already_off), or the plan of a dry run
             (state dry_run). powerState is the device state when the request came (null without a state
             source); durationMs the time the steps take.
@@ -1959,7 +1962,7 @@ paths:
                 device: "1"
                 name: "TV"
                 power: "on"
-                state: "queued"
+                state: "started"
                 reason: null
                 powerState: null
                 durationMs: 1500
@@ -1973,7 +1976,7 @@ paths:
                     type: 0
                     delayMs: 1200
         '400':
-          description: The body is not a JSON object, device is missing, or power is not "on" or "off"
+          description: The body is not a JSON object, device is missing or not a device id, or power is not "on" or "off"
         '404':
           description: No device with that id
           content:
@@ -1982,7 +1985,7 @@ paths:
                 ok: false
                 error: "Device not found"
         '409':
-          description: An activity switch or Help runs or its commands are still being sent (busy activity_switch), or another device's steps run (busy device_power); busyId names it
+          description: An activity switch or Help runs or its commands are still being sent (busy activity_switch), or another device's commands go out (busy device_power); busyId names it
           content:
             application/json:
               example:
