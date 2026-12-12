@@ -82,6 +82,7 @@ LIGHTS = {"key": "3f2a9c41d0b84e6f8a1b2c3d4e5f6071", "name": "Living lights", "g
               cmd("slow4", "Slow4"), cmd("slow5", "Slow5"),
               cmd("late", "Late"),
               cmd("twice", "Twice"),
+              cmd("busy", "AfterAWhile"),
               cmd("a", "StepA"), cmd("b", "StepB"), cmd("c", "StepC"),
               cmd("ff", "FastForward", cls="step"), cmd("fav", "Favourite scene"),
               cmd("d1", "Digit one"), cmd("d2", "Digit two")]}
@@ -91,11 +92,16 @@ MEDIA = {"key": "media_player.living_tv", "name": "Living TV", "group": "media_p
 SWITCH = {"key": "switch.fan", "name": "Fan", "group": "switch", "state": False, "commands": [
     cmd("x", "PowerOn"), cmd("t", "Flip", "switch", "power_toggle")]}
 
+# a discrete power on and a toggle; the second catalog leaves the discrete one out
+HEATER = {"key": "switch.heater", "name": "Heater", "group": "switch", "state": False, "commands": [
+    cmd("on", "HeatOn", cls="power_on"), cmd("tog", "HeatTog", "switch", "power_toggle")]}
+HEATER_NO_ON = dict(HEATER, commands=[cmd("tog", "HeatTog", "switch", "power_toggle")])
+
 
 class FakeBridge:
     """The integration's side: one WebSocket with an admin token; a catalog, then a reader thread
     that answers each ha_command by its commandKey: "fail" ok false, slow* and "slowup" never,
-    "late" after the time limit, "twice" twice, anything else ok true at once."""
+    "late" after the time limit, "busy" after 0.3 s, "twice" twice, anything else ok true at once."""
 
     def __init__(self, tok):
         self.ws = WsClient(HOST, PORT, "/ws?token=%s" % tok, timeout=5.0)
@@ -153,6 +159,8 @@ class FakeBridge:
                           "error": "Entity light.living is unavailable"})
         elif key == "late":
             self.later.append((time.monotonic() + TIMEOUT_MS / 1000.0 + 0.4, res))
+        elif key == "busy":
+            self.later.append((time.monotonic() + 0.3, res))
         elif key == "twice":
             self.out.put(res)
             self.out.put(dict(res, ok=False, error="second"))
@@ -366,11 +374,17 @@ def main():
         st, r = send("1", "VolumeUp", session, value=1.5)
         check(st == 400 and (r or {}).get("error") == "value must be an integer",
               "a non-integer value to another device: 400 as before", "%s %s" % (st, r))
+        st, r = send("nope", "VolumeUp", session, value=1.5)
+        st2, r2 = send("1", "Nope", session, value=1.5)
+        check(st == 400 and (r or {}).get("error") == "value must be an integer" and st2 == 400
+              and (r2 or {}).get("error") == "value must be an integer",
+              "a non-integer value to an unknown device or command: 400 as before", "%s %s %s %s" % (st, r, st2, r2))
 
         br = FakeBridge(admin_tok)
-        ack = br.catalog([LIGHTS, MEDIA, SWITCH])
+        ack = br.catalog([LIGHTS, MEDIA, SWITCH, HEATER])
         ids = {d["key"]: d["deviceId"] for d in (ack or {}).get("devices") or []}
         lights, media, fan = ids.get(LIGHTS["key"]), ids.get(MEDIA["key"]), ids.get(SWITCH["key"])
+        heater = ids.get(HEATER["key"])
         check(ack and ack.get("ok") is True and lights and media and fan, "catalog accepted", str(ack)[:300])
         br.start()
 
@@ -560,6 +574,47 @@ def main():
         check(a and a.get("code") == 400 and a.get("error") == "value required", "WS list naming a slider: 400", str(a))
         a, el = wsc.ask({"action": "send_command", "deviceId": lights, "command": ["StepA", "Nope"]})
         check(a and a.get("code") == 404, "WS list with an unknown command: 404", str(a))
+        # a release of a slider while a job runs (so it is queued): no value needed, as at once
+        a, el = wsc.ask({"action": "send_command", "deviceId": lights, "command": ["StepA", "StepB"], "delay_secs": 0.6})
+        b, el = wsc.ask({"action": "send_command", "deviceId": lights, "command": "Brightness", "cmdAction": "release"})
+        check(a and a.get("ok") is True and b and b.get("ok") is True,
+              "WS release of a slider behind a running job: 200, no value needed", "%s %s" % (a, b))
+        time.sleep(1.0)
+
+        # ---- the main loop busy past the time limit (an activity step's 2 s device gap): the
+        # answer came after 0.3 s and waited in the socket, so it counts (200), not 504
+        st, r = call("GET", "/api/devices", None, session)
+        devs = (r or {}).get("devices") if isinstance(r, dict) else r
+        d1 = next((d for d in devs or [] if str(d.get("id")) == "1"), None)
+        old_gap = (d1 or {}).get("interDeviceDelay")
+        d1 = dict(d1 or {}, interDeviceDelay=2000)
+        st, r = call("POST", "/api/device-save", d1, session)
+        st2, r2 = call("POST", "/api/activity-save", {"id": "42", "name": "Slow gap", "deviceIds": [],
+                                                      "startSequence": [{"type": "Command", "deviceId": "1",
+                                                                         "command": "VolumeUp"}],
+                                                      "stopSequence": []}, session)
+        check(st == 200 and st2 == 200, "device 1 with a 2 s gap, an activity sending to it", "%s %s %s %s" % (st, r, st2, r2))
+        time.sleep(1.2)
+        lt0 = len(log_text(log))
+        t0 = time.time()
+        th, box = in_thread(send, lights, "AfterAWhile", session)
+        time.sleep(0.05)
+        st2, r2 = call("POST", "/api/activity", {"activity": "42"}, session)
+        th.join(8)
+        el = time.time() - t0
+        st, r = box.get("r", (0, None))
+        busy = "Orch" in log_text(log)[lt0:]
+        check(st == 200 and (r or {}).get("ok") is True and el > TIMEOUT_MS / 1000.0 and busy,
+              "an answer in time read after a busy main loop: 200", "%s %s %.2f %s" % (st, r, el, st2))
+        call("POST", "/api/poweroff", {}, session)
+        time.sleep(2.5)
+        d1 = dict(d1)
+        if old_gap is None:
+            d1.pop("interDeviceDelay", None)
+        else:
+            d1["interDeviceDelay"] = old_gap
+        call("POST", "/api/device-save", d1, session)
+        call("POST", "/api/activity-delete", {"id": "42"}, session)
 
         # ---- MQTT: refused without a broker login, then sent with one
         cmdc = MockClient("127.0.0.1", broker.port, "commander")
@@ -610,6 +665,22 @@ def main():
         got = br.wait_cmds(m8b, 3, 3.0)
         check([(x.get("command"), x.get("origin")) for x in got] == [("StepA", "mqtt"), ("StepB", "mqtt"), ("StepC", "mqtt")],
               "MQTT queued job and topic with a broker login: sent, origin mqtt", str([(x.get("command"), x.get("origin")) for x in got]))
+        # the broker login is checked again when each step of a queued job runs: removed while
+        # the job waits, the steps after it are refused
+        time.sleep(0.6)
+        m8c = br.mark()
+        cmdc.publish(BASE + "/cmd", json.dumps({"action": "send_command", "deviceId": lights,
+                                                "command": ["StepA", "StepB", "StepC"], "delay_secs": 1.5,
+                                                "id": "m4"}), qos=1)
+        first = br.wait_cmds(m8c, 1, 3.0)
+        st, r = call("POST", "/api/mqtt-save", dict(mqtt_cfg, username="", password=""), session)
+        time.sleep(3.6)
+        got = br.since(m8c)
+        check(st == 200 and [x.get("command") for x in first[:1]] == ["StepA"] and [x.get("command") for x in got] == ["StepA"],
+              "a queued MQTT job whose broker login went: the later steps are refused",
+              "%s %s" % (st, [x.get("command") for x in got]))
+        st, r = call("POST", "/api/mqtt-save", dict(mqtt_cfg, username="hub", password="pw"), session)
+        time.sleep(1.5)
         cmdc.close()
 
         # ---- remote keys: origin remote + slot, never block the key channel, order per device
@@ -717,6 +788,88 @@ def main():
               and got and all(x.get("origin") == "repair" for x in got), "Help sends with origin repair",
               str([(x.get("command"), x.get("origin")) for x in got]))
 
+        # ---- Help over MQTT without a broker login (12.1): Help's own steps run as the activity's,
+        # but the answer is one device command chosen by the caller: refused (403), nothing sent,
+        # and the question stays open for an answer by another way
+        st, r = call("POST", "/api/mqtt-save", dict(mqtt_cfg, username="", password=""), session)
+        check(st == 200, "MQTT login removed", "%s %s" % (st, r))
+        time.sleep(1.5)
+        hc = MockClient("127.0.0.1", broker.port, "helper")
+        hc.subscribe(BASE + "/cmd/response")
+        time.sleep(0.3)
+        hc.publish(BASE + "/cmd", json.dumps({"action": "activity_help", "id": "h1"}), qos=1)
+        mm = hc.wait_for(BASE + "/cmd/response", 5, lambda p: b'"h1"' in p)
+        hresp = json.loads(mm[1]) if mm else {}
+        hdev = [d.get("id") for d in hresp.get("toggleDevices") or []]
+        time.sleep(2.5)  # Help's own steps (origin repair, the activity's rule)
+        m14b = br.mark()
+        hc.publish(BASE + "/cmd", json.dumps({"action": "activity_help_answer", "device": fan, "on": False,
+                                              "id": "h2"}), qos=1)
+        mm = hc.wait_for(BASE + "/cmd/response", 5, lambda p: b'"h2"' in p)
+        aresp = json.loads(mm[1]) if mm else {}
+        time.sleep(0.5)
+        check(hresp.get("ok") is True and fan in hdev and aresp.get("ok") is False and aresp.get("code") == 403
+              and "user name and a password" in aresp.get("error", "") and br.since(m14b) == [],
+              "Help's answer over MQTT without a broker login: 403, nothing sent",
+              "%s %s %s" % (hdev, aresp, br.since(m14b)))
+        st, r = call("POST", "/api/activity/help/answer", {"device": fan, "on": False}, session)
+        got = br.wait_cmds(m14b, 1)
+        check(st == 200 and got and got[0].get("device") == fan and got[0].get("commandKey") == "t"
+              and got[0].get("origin") == "repair", "the refused answer stays open: answered over REST, sent (repair)",
+              "%s %s %s" % (st, r, got))
+        hc.close()
+
+        # ---- a power step in an activity's own sequence, for a device both activities use, is
+        # left out by its class on a HomeAssistant device, not by its name: Flip (power_toggle)
+        # goes, the action named PowerOn stays
+        st, r = call("POST", "/api/activity-save", {"id": "33", "name": "Fan only", "deviceIds": [fan],
+                                                    "startSequence": [{"type": "Command", "deviceId": fan, "command": "Flip"},
+                                                                      {"type": "Command", "deviceId": fan, "command": "PowerOn"}],
+                                                    "stopSequence": []}, session)
+        st2, r2 = call("POST", "/api/activity", {"activity": "33", "dry_run": True}, session)
+        sent = [(x.get("deviceId"), x.get("command")) for x in (r2 or {}).get("steps") or []]
+        check(st == 200 and st2 == 200 and (fan, "PowerOn") in sent and (fan, "Flip") not in sent,
+              "shared device: a power step by class left out, an action named PowerOn kept", "%s %s" % (st2, sent))
+        call("POST", "/api/activity-delete", {"id": "33"}, session)
+
+        # ---- a Bluetooth device's reconnect trigger on a Home Assistant command fires (12.3
+        # counts btTriggerDeviceId as a reference), as on an infrared one
+        st, r = call("POST", "/api/device-save", {"name": "BT box", "type": "BT", "bdaddr": "00:11:22:33:44:5A",
+                                                  "btAutoReconnect": 1, "btTriggerDeviceId": lights,
+                                                  "btTriggerCommandName": "StepA", "btReconnectDelaySec": 2}, session)
+        btbox = (r or {}).get("deviceId")
+        time.sleep(0.7)
+        lt0 = len(log_text(log))
+        m16t = br.mark()
+        st2, r2 = send(lights, "StepA", session)
+        time.sleep(0.5)
+        delta = log_text(log)[lt0:]
+        check(st == 200 and btbox and st2 == 200 and br.since(m16t)
+              and "BT reconnect simulated: 00:11:22:33:44:5A" in delta,
+              "a BT reconnect trigger on a Home Assistant command fires", "%s %s %s %s" % (st, r, st2, delta[-300:]))
+        call("POST", "/api/device-delete", {"id": btbox}, session)
+        # ---- an activity step naming a code for a HomeAssistant device that has no such command:
+        # never sent as infrared (12.4)
+        code = "0000 006D 0000 0002 0010 0010 0010 0030"
+        st, r = call("POST", "/api/activity-save", {"id": "35", "name": "Code step", "deviceIds": [],
+                                                    "startSequence": [{"type": "Command", "deviceId": heater, "command": code},
+                                                                      {"type": "Command", "deviceId": "1", "command": code}],
+                                                    "stopSequence": []}, session)
+        lt0 = len(log_text(log))
+        st2, r2 = call("POST", "/api/activity", {"activity": "35"}, session)
+        deadline = time.time() + 10
+        while time.time() < deadline:
+            st3, r3 = call("GET", "/api/activity", None, session)
+            if (r3 or {}).get("activity") == "35" and not (r3 or {}).get("busy"):
+                break
+            time.sleep(0.2)
+        time.sleep(0.3)
+        delta = log_text(log)[lt0:]
+        check(st == 200 and st2 == 200 and delta.count("IR Keycode simulated: 0000 006D") == 1,
+              "a step naming a code: infrared for device 1, never for a HomeAssistant device without that command",
+              "%s %s %s" % (st2, r2, delta[-400:]))
+        call("POST", "/api/activity-delete", {"id": "35"}, session)
+
         # ---- Combined device: an ha command goes through the device it points at
         st, r = call("POST", "/api/device-save", {"name": "Living combo", "type": "Combined", "transports": ["ir", "ha"]},
                      session)
@@ -787,14 +940,31 @@ def main():
         # ---- not exported: the device leaves the catalog while the activity keeps it: 409
         call("POST", "/api/poweroff", {}, session)
         st, r = call("POST", "/api/activity-save", {"id": "31", "name": "Fan action", "deviceIds": [lights],
-                                                    "startSequence": [{"type": "Command", "deviceId": fan, "command": "PowerOn"}],
+                                                    "startSequence": [{"type": "Command", "deviceId": fan, "command": "PowerOn"},
+                                                                      {"type": "Command", "deviceId": heater, "command": "HeatOn"}],
                                                     "stopSequence": []}, session)
         check(st == 200, "an activity naming the fan's action PowerOn", "%s %s" % (st, r))
+        st, r = call("POST", "/api/activity-save", {"id": "34", "name": "Heat", "deviceIds": [heater],
+                                                    "startSequence": [], "stopSequence": []}, session)
+        deadline = time.time() + 8
+        while time.time() < deadline:
+            st2, r2 = call("GET", "/api/activity", None, session)
+            if not (r2 or {}).get("busy") and not (r2 or {}).get("sending"):
+                break
+            time.sleep(0.2)
+        st2, r2 = call("POST", "/api/activity", {"activity": "34", "dry_run": True}, session)
+        sent = [(x.get("deviceId"), x.get("command")) for x in (r2 or {}).get("steps") or []]
+        check(st == 200 and (heater, "HeatOn") in sent and (heater, "HeatTog") not in sent,
+              "power on by class: the discrete power_on command", "%s %s" % (st2, sent))
         time.sleep(1.0)
         br.stop()
         time.sleep(4.5)  # the 5 s rule between catalogs (12.2)
-        ack = br.catalog([LIGHTS, MEDIA])
+        ack = br.catalog([LIGHTS, MEDIA, HEATER_NO_ON])
         br.start()
+        st2, r2 = call("POST", "/api/activity", {"activity": "34", "dry_run": True}, session)
+        sent = [(x.get("deviceId"), x.get("command")) for x in (r2 or {}).get("steps") or []]
+        check((heater, "HeatTog") in sent and (heater, "HeatOn") not in sent,
+              "power on by class: the toggle while the discrete command is not exported", "%s %s" % (st2, sent))
         st, r = send(fan, "PowerOn", session)
         check(ack and ack.get("ok") is True and st == 409 and (r or {}).get("error") == "not exported by Home Assistant",
               "a command of a device left out of the catalog: 409", "%s %s %s" % (str(ack)[:120], st, r))
@@ -806,6 +976,10 @@ def main():
         rep7 = legacy_hold(combo, "FanAct")
         check(rep7 is not None and rep7.get("code") == 403,
               "port 8088 holdAction of a Combined ha command pointing at a command not exported: 403", str(rep7))
+        # the WebSocket client stayed idle for longer than the Hub's ping and pong time (40 s):
+        # a fresh one for the rest
+        wsc.close()
+        wsc = WsCaller(admin_tok)
         wsc.collect(0.2)
         call("POST", "/api/activity", {"activity": "31"}, session)
         prog = wsc.collect(4.0, lambda m: m.get("type") == "activity_progress")
