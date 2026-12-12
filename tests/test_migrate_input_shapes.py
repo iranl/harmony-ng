@@ -54,6 +54,21 @@ class MigrateInputShapes(unittest.TestCase):
         names = [c["name"] for c in out["devices"][0]["commands"]]
         self.assertEqual(names, ["PowerOn", "Mute"])
 
+    def test_device_inputs_kept_by_the_rules_of_the_hub(self):
+        """A harmony-ng config migrated again keeps its input lists (docs/API.md 3.2): the entries
+        the Hub would store, the command in its stored case; the others are left out"""
+        dev = {"id": "1", "name": "TV", "commands": [{"name": "InputHdmi1"}, {"name": "InputTv"}],
+               "inputs": [{"name": "HDMI 1", "command": "inputhdmi1"}, {"name": "hdmi 1", "command": "InputTv"},
+                          {"name": "X", "command": "Nope"}, {"name": "y" * 64, "command": "InputTv"},
+                          {"name": "Bad\u0085", "command": "InputTv"}, "junk", {"name": "TV", "command": "InputTv"}]}
+        out = mig.sanitize_devices_json({"devices": [dev, {"id": "2", "name": "Box", "commands": []}]})
+        self.assertEqual(out["devices"][0]["inputs"], [{"name": "HDMI 1", "command": "InputHdmi1"},
+                                                       {"name": "TV", "command": "InputTv"}])
+        self.assertNotIn("inputs", out["devices"][1])
+        many = {"id": "3", "name": "Amp", "commands": [{"name": "Src"}],
+                "inputs": [{"name": "In %d" % i, "command": "Src"} for i in range(40)]}
+        self.assertEqual(len(mig.sanitize_devices_json({"devices": [many]})["devices"][0]["inputs"]), 32)
+
     def test_short_text_activity_id_and_non_object_entry(self):
         acts, id_map = mig.sanitize_activities_json({"activities": ["junk", {"id": "tv", "name": "TV"},
                                                                     {"id": "2", "name": "Movie", "order": "first"}]})

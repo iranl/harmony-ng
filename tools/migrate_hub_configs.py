@@ -47,6 +47,12 @@ RF_DEVICE_ID_MAX = 4
 # Delay for migrated input steps when the stock InputFeature has none (ms)
 DEFAULT_INPUT_STEP_DELAY_MS = 300
 
+# A device's input list (docs/API.md 3.2, config_sanitize.h DEVICE_INPUTS_MAX and
+# DEVICE_INPUT_NAME_MAX): at most 32 entries, names of 1 to 63 bytes of UTF-8 text without
+# control characters, unique without case; each names a command of the device
+DEVICE_INPUTS_MAX = 32
+DEVICE_INPUT_NAME_MAX = 63
+
 # Button names hub_rf's map_button_code() produces (rf_keymap.c); map keys must use these names.
 # Its gesture keys (STOCK_GESTURE_KEYS) are not hard keys: they come from gesture entries only.
 HUB_BUTTON_NAMES = (
@@ -231,6 +237,107 @@ def _stock_action_steps(actions: Any) -> List[Dict[str, Any]]:
     return steps
 
 
+def input_name_ok(name: Any) -> bool:
+    """A device input name the Hub stores: 1 to 63 bytes of UTF-8, no control character
+    (U+0000 to U+001F, U+007F to U+009F), as config_sanitize.c utf8_text_ok()."""
+    if not isinstance(name, str) or not name:
+        return False
+    if len(name.encode("utf-8", "surrogatepass")) > DEVICE_INPUT_NAME_MAX:
+        return False
+    try:
+        name.encode("utf-8")
+    except UnicodeEncodeError:
+        return False  # a lone surrogate
+    return not any(ord(ch) < 0x20 or 0x7F <= ord(ch) <= 0x9F for ch in name)
+
+
+def _fold(text: str) -> str:
+    """Case folded as the Hub compares names (strcasecmp: ASCII letters only)."""
+    return text.translate(_ASCII_LOWER)
+
+
+_ASCII_LOWER = {c: c + 32 for c in range(ord("A"), ord("Z") + 1)}
+
+
+def _command_named(commands: List[Dict[str, Any]], name: str) -> Optional[str]:
+    """The stored name of the device's command the Hub would match by this name (case ignored)."""
+    want = _fold(str(name))
+    for c in commands:
+        cname = c.get("name") if isinstance(c, dict) else None
+        if isinstance(cname, str) and _fold(cname) == want:
+            return cname
+    return None
+
+
+def clean_device_inputs(inputs: Any, commands: List[Dict[str, Any]]) -> List[Dict[str, str]]:
+    """A device's "inputs" kept by the rules the Hub checks (entries it would drop are left out)."""
+    out: List[Dict[str, str]] = []
+    seen = set()
+    for e in inputs if isinstance(inputs, list) else []:
+        if len(out) >= DEVICE_INPUTS_MAX or not isinstance(e, dict):
+            continue
+        name, cmd = e.get("name"), e.get("command")
+        if not input_name_ok(name) or _fold(name) in seen or not isinstance(cmd, str):
+            continue
+        stored = _command_named(commands, cmd)
+        if stored is None:
+            continue
+        seen.add(_fold(name))
+        out.append({"name": name, "command": stored})
+    return out
+
+
+def stock_device_inputs(item: Dict[str, Any], commands: List[Dict[str, Any]], dev_name: str,
+                        warnings: List[str]) -> List[Dict[str, str]]:
+    """The device's input list from its stock InputFeature (Inputs[], a name and its actions).
+
+    An input becomes an entry when its actions are one command of the device (sent once or
+    repeated, as "HDMI 2" = InputHdmi2, InputHdmi2). An input of several commands (Exit, InputTv),
+    one without actions, one whose command was not migrated, and every input of a device that
+    cycles through a Source key (InputType 4) are left out with a warning: their steps still come
+    from the activities (stock_input_steps)."""
+    feat = _stock_feature(item, "InputFeature")
+    raw = [x for x in feat.get("Inputs") or [] if isinstance(x, dict)]
+    if not raw:
+        return []
+    if feat.get("InputType") == 4:
+        warnings.append(f"device '{dev_name}': {len(raw)} inputs not migrated as its input list "
+                        f"(stock InputType 4 cycles through one key)")
+        return []
+    out: List[Dict[str, str]] = []
+    seen: Dict[str, str] = {}
+    for inp in raw:
+        iname = str(inp.get("InputName") or "").strip()
+        if not iname:
+            continue
+        names = [st["command"] for st in _stock_action_steps(inp.get("Actions"))]
+        distinct = {_fold(n) for n in names}
+        if _fold(iname) in seen:
+            if len(distinct) == 1 and _fold(seen[_fold(iname)]) in distinct:
+                continue  # the same input listed twice
+            warnings.append(f"device '{dev_name}': input '{iname}' listed twice, the second left out")
+            continue
+        if not input_name_ok(iname):
+            warnings.append(f"device '{dev_name}': input '{iname[:70]}' left out (a name is 1 to 63 bytes "
+                            f"without control characters)")
+            continue
+        if len(distinct) != 1:
+            why = "no command" if not distinct else f"several commands: {', '.join(names)}"
+            warnings.append(f"device '{dev_name}': input '{iname}' not in its input list ({why})")
+            continue
+        stored = _command_named(commands, names[0])
+        if stored is None:
+            warnings.append(f"device '{dev_name}': input '{iname}' not in its input list "
+                            f"(command '{names[0]}' not migrated)")
+            continue
+        if len(out) >= DEVICE_INPUTS_MAX:
+            warnings.append(f"device '{dev_name}': input '{iname}' left out (at most {DEVICE_INPUTS_MAX} inputs)")
+            continue
+        seen[_fold(iname)] = stored
+        out.append({"name": iname, "command": stored})
+    return out
+
+
 def migrate_stock_devices(device_list_path: str, function_list_path: Optional[str] = None,
                           warnings: Optional[List[str]] = None) -> Dict[str, Any]:
     """Convert stock Logitech DeviceList.json to canonical devices.json."""
@@ -387,6 +494,10 @@ def migrate_stock_devices(device_list_path: str, function_list_path: Optional[st
             dev_obj["mqttEnabled"] = True
             dev_obj["mqttTopic"] = "{base_topic}/button/{device}/{command}"
             dev_obj["mqttPulseMs"] = 1000
+
+        inputs = stock_device_inputs(item, clean_cmds, name, warnings)
+        if inputs:
+            dev_obj["inputs"] = inputs
 
         clean_devices.append(dev_obj)
 
@@ -1125,6 +1236,9 @@ def sanitize_devices_json(devices_obj: Dict[str, Any]) -> Dict[str, Any]:
             clean_dev["mqttEnabled"] = True
             clean_dev["mqttTopic"] = d.get("mqttTopic") or "{base_topic}/button/{device}/{command}"
             clean_dev["mqttPulseMs"] = _int(d.get("mqttPulseMs"), 1000)
+        inputs = clean_device_inputs(d.get("inputs"), clean_dev["commands"])
+        if inputs:
+            clean_dev["inputs"] = inputs
 
         clean_devs.append(clean_dev)
 

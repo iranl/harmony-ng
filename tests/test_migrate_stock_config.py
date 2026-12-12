@@ -39,7 +39,11 @@ DEVICE_LIST = {"DevicesWithFeatures": [
      "DeviceFeatures": [
          {"__type": "InputFeature", "InputType": 1, "InputDelay": 0,
           "Inputs": [{"InputName": "TV", "Actions": press("Exit", "InputTv")},
-                     {"InputName": "HDMI 2", "Actions": press("InputHdmi2", "InputHdmi2")}]},
+                     {"InputName": "HDMI 2", "Actions": press("InputHdmi2", "InputHdmi2")},
+                     {"InputName": "hdmi 2", "Actions": press("InputHdmi2")},
+                     {"InputName": "Keyboard", "Actions": press("HIDDirectionUp")},
+                     {"InputName": "Tuner", "Actions": None},
+                     {"InputName": "Hub", "Actions": press("smarthub")}]},
          {"__type": "PowerFeature", "PowerTypeId": 1, "PowerOnDelay": 5000, "IsPowerAlwaysOn": False,
           "PowerOnActions": press("PowerOn"), "PowerOffActions": press("PowerOff"), "PowerToggleActions": None}]},
     {"Device": {"Id-": SOUNDBAR, "Name": "Soundbar", "Transport": 1, "ControlPort": 7, "PressMinRepeats": 0},
@@ -209,6 +213,21 @@ class StockMigrationTest(unittest.TestCase):
         self.assertEqual([(s["deviceId"], s["command"]) for s in player["startSequence"]],
                          [("1", "InputHdmi2"), ("1", "InputHdmi2"), ("3", "Home")])
         self.assertEqual([s["order"] for s in player["startSequence"]], [0, 1, 2])
+
+    def test_device_inputs(self):
+        """InputFeature.Inputs[] becomes the device's input list (docs/API.md 3.2): an input of one
+        command (sent once or repeated) is an entry, named as in stock, with the command's migrated
+        name; one of several commands, without actions, of a command not migrated, a name listed
+        twice and every input of a device that cycles (InputType 4) are left out, with a warning"""
+        self.assertEqual(self.devices["TV"].get("inputs"), [{"name": "HDMI 2", "command": "InputHdmi2"},
+                                                          {"name": "Hub", "command": "SmartHub"}])
+        self.assertTrue(self.warned("input 'TV' not in its input list (several commands: Exit, InputTv)"))
+        self.assertTrue(self.warned("input 'Keyboard' not in its input list (command 'HIDDirectionUp' not migrated)"))
+        self.assertTrue(self.warned("input 'Tuner' not in its input list (no command)"))
+        self.assertFalse(self.warned("input 'hdmi 2' listed twice"))  # the same input again: silent
+        self.assertNotIn("inputs", self.devices["Soundbar"])
+        self.assertTrue(self.warned("device 'Soundbar': 1 inputs not migrated as its input list (stock InputType 4"))
+        self.assertNotIn("inputs", self.devices["Player"])
 
     def test_stock_activity_map(self):
         watch_id = self.activities["Watch TV"]["id"]
