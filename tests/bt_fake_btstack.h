@@ -55,6 +55,8 @@
 #define HOST_TARGET_FILE TEST_DIR "/bthid_host_target"
 #define DEVICES_FILE TEST_DIR "/devices.json"
 #define BT_PROFILES_FILE TEST_DIR "/bt_host_profiles"
+/* hub_daemon's reply socket (bt_reply.h): a test binds it to read the replies */
+#define BT_REPLY_SOCK TEST_DIR "/hub_daemon_bt.sock"
 #define LOG_MAX_BYTES 65536
 #define TLV_TAG_HOGD 0x484F4744u
 #define TLV_TAG_HIDR 0x48494452u
@@ -205,7 +207,14 @@ void btstack_run_loop_enable_data_source_callbacks(btstack_data_source_t *ds, ui
 void btstack_run_loop_disable_data_source_callbacks(btstack_data_source_t *ds, uint16_t types) { ds->flags &= (uint16_t)~types; }
 
 static int host_of_cid(uint16_t cid) { return cid >= 0x41 && cid <= 0x44 ? cid - 0x41 : -1; }
+/* A test may make the stack refuse every report (BTSTACK_ACL_BUFFERS_FULL, the controller's
+ * buffers full): the report queue then keeps them */
+static bool s_fake_refuse_reports;
 uint8_t hid_device_send_interrupt_message(uint16_t cid, const uint8_t *msg, uint16_t len) {
+    if (s_fake_refuse_reports) {
+        record("refused %04x", cid);
+        return 0x57;
+    }
     int h = host_of_cid(cid);
     record("send %04x %02x %02x", cid, len > 1 ? msg[1] : 0, len > 4 ? msg[4] : 0);
     if (h >= 0) {

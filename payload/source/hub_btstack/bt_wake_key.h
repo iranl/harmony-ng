@@ -6,15 +6,20 @@
  * followed by " @<address>" of the host it was meant for. Without the address the key went to
  * whichever host opened first and then to whatever host was the target 1.5 s later.
  *
- * Header only, on purpose: it uses nothing but the shared state declared in bt_state.h (no
- * function of another file), so every hub_btstack file and the host tests that build one of them
- * with stubs can use it. */
+ * Header only, on purpose: it uses nothing but the shared state declared in bt_state.h and the
+ * request replies of bt_reply.c, so every hub_btstack file and the host tests that build one of
+ * them with stubs can use it.
+ *
+ * A key kept here carries the request id of its command (g_pending_wake_req, bt_reply.h): the
+ * reply waits until the key goes out (ACK) or until it is dropped here (NACK no_link). */
 
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
+
+#include "bt_reply.h"
 
 /* g_active_host_idx when a TARGET line named a host that cannot be used (an address that does not
  * parse, or a full host table): its keys are dropped. -1 still means "no target chosen", where
@@ -67,6 +72,9 @@ static inline void wake_key_keep(const char *key) {
         bool has = wake_key_owner(cur);
         if (owner ? (has && memcmp(cur, owner, 6) == 0) : !has) return;
     }
+    /* the key kept before (a stale one, or one for another host) is replaced: it never goes out */
+    if (g_pending_wake_req && g_pending_wake_req != g_bt_req_cur) bt_req_nack(g_pending_wake_req, "no_link");
+    g_pending_wake_req = g_bt_req_cur;
     if (owner) {
         snprintf(g_pending_wake_btn, sizeof(g_pending_wake_btn), "%s @%02X:%02X:%02X:%02X:%02X:%02X", key,
                  owner[0], owner[1], owner[2], owner[3], owner[4], owner[5]);
@@ -82,10 +90,14 @@ static inline bool wake_key_take(const bd_addr_t opened, char *out, size_t out_l
     if (!g_pending_wake_btn[0]) return false;
     if (!wake_key_fresh(time(NULL))) {
         g_pending_wake_btn[0] = '\0';
+        if (g_pending_wake_req) bt_req_nack(g_pending_wake_req, "no_link");
+        g_pending_wake_req = 0;
         return false;
     }
     bd_addr_t owner;
     if (wake_key_owner(owner) && memcmp(owner, opened, 6) != 0) return false;
+    g_wake_key_taken_req = g_pending_wake_req;
+    g_pending_wake_req = 0;
     snprintf(out, out_len, "%s", g_pending_wake_btn);
     char *at = strchr(out, '@');
     if (at) {
@@ -103,6 +115,8 @@ static inline void wake_key_drop(const uint8_t *addr) {
     bd_addr_t owner;
     if (addr && wake_key_owner(owner) && memcmp(owner, addr, 6) != 0) return;
     g_pending_wake_btn[0] = '\0';
+    if (g_pending_wake_req) bt_req_nack(g_pending_wake_req, "no_link");
+    g_pending_wake_req = 0;
 }
 
 #endif /* HARMONY_BT_WAKE_KEY_H */

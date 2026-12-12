@@ -11,6 +11,13 @@ build_test -Wall -Wextra -Wno-format-truncation -O1 -g -fsanitize=address,undefi
     "$REPO_ROOT/payload/source/hub_btstack/bt_reconnect_queue.c" "$REPO_ROOT/payload/source/hub_btstack/bt_status_json.c" \
     "$REPO_ROOT/payload/source/hub_btstack/bt_le_pair_window.c" "$REPO_ROOT/payload/source/cJSON.c" -lm \
     && "$BUILD_DIR/test_bt_ps3_pin"
+# roadmap 3.3: hub_btstack answers hub_daemon (ACK / NACK of a request, after the real send) and
+# pushes its link events (LINK_UP / LINK_DOWN / LINK_GONE, HELLO); no hub_daemon socket blocks nothing
+build_test -Wall -Wextra -Wno-format-truncation -O1 -g -fsanitize=address,undefined -I"$REPO_ROOT/payload/source" -I"$REPO_ROOT/payload/source/hub_btstack" \
+    -o "$BUILD_DIR/test_bt_reply" "$SCRIPT_DIR/test_bt_reply.c" \
+    "$REPO_ROOT/payload/source/hub_btstack/bt_reconnect_queue.c" "$REPO_ROOT/payload/source/hub_btstack/bt_status_json.c" \
+    "$REPO_ROOT/payload/source/hub_btstack/bt_le_pair_window.c" "$REPO_ROOT/payload/source/cJSON.c" -lm \
+    && "$BUILD_DIR/test_bt_reply"
 # HID pages per keyboard host: names, descriptor parts, class of device, key translation
 build_test -Wall -Wextra -O1 -g -fsanitize=address,undefined -I"$REPO_ROOT/payload/source/hub_btstack" \
     -o "$BUILD_DIR/test_bt_pages" "$SCRIPT_DIR/test_bt_pages.c" && "$BUILD_DIR/test_bt_pages"

@@ -24,6 +24,7 @@
 #include "bt_hid.h"
 #include "bt_pin.h"
 #include "bt_ps3.h"
+#include "bt_reply.h"
 
 /* A key for a host whose link is down is kept (g_pending_wake_btn) and used to be sent the instant
  * the HID channel opened. An Android TV box is not ready for input at that instant and drops it, so
@@ -33,6 +34,8 @@
 static btstack_timer_source_t s_wake_key_timer;
 static char s_wake_key_btn[64];
 static uint16_t s_wake_key_cid;
+/* the request of the key's command (bt_reply.h): answered when the key goes out or is dropped */
+static uint32_t s_wake_key_req;
 
 static bool host_cid_connected(uint16_t cid) {
     for (int i = 0; i < MAX_HOST_CONNS; i++) {
@@ -47,11 +50,16 @@ static void wake_key_timer_handler(btstack_timer_source_t *ts) {
     strncpy(pbtn, s_wake_key_btn, sizeof(pbtn) - 1);
     pbtn[sizeof(pbtn) - 1] = 0;
     s_wake_key_btn[0] = 0;
+    uint32_t req = s_wake_key_req;
+    s_wake_key_req = 0;
     if (!pbtn[0]) return;
     if (!host_cid_connected(s_wake_key_cid)) {
         log_msg("Buffered wake report dropped: the host disconnected before it settled");
+        bt_req_nack(req, "link_closed");
         return;
     }
+    /* its reports count for the request of the command that kept it */
+    bt_req_resume(req);
     /* Sent to the host that opened (the one it was kept for), not to whatever host is the
      * target by now: a key for another host may have come in the meantime */
     int saved_idx = g_active_host_idx;
@@ -72,6 +80,7 @@ static void wake_key_timer_handler(btstack_timer_source_t *ts) {
             log_msg("Dispatched buffered wake consumer report to host");
         }
     }
+    bt_req_end(true, true);
     g_active_host_idx = saved_idx;
 }
 
@@ -79,6 +88,10 @@ static void wake_key_timer_handler(btstack_timer_source_t *ts) {
  * after WAKE_KEY_SETTLE_MS; a key kept for another host stays for that host's own open */
 static void wake_key_schedule(uint16_t cid, const bd_addr_t addr) {
     if (wake_key_take(addr, s_wake_key_btn, sizeof(s_wake_key_btn))) {
+        /* a key still waiting for an earlier channel is replaced: never sent */
+        if (s_wake_key_req && s_wake_key_req != g_wake_key_taken_req) bt_req_nack(s_wake_key_req, "link_closed");
+        s_wake_key_req = g_wake_key_taken_req;
+        g_wake_key_taken_req = 0;
         s_wake_key_cid = cid;
         btstack_run_loop_remove_timer(&s_wake_key_timer);
         btstack_run_loop_set_timer_handler(&s_wake_key_timer, wake_key_timer_handler);
@@ -716,6 +729,8 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
                         /* the buffered wake key was meant for this channel: never send it on a later one */
                         btstack_run_loop_remove_timer(&s_wake_key_timer);
                         s_wake_key_btn[0] = '\0';
+                        bt_req_nack(s_wake_key_req, "link_closed");
+                        s_wake_key_req = 0;
                     }
                     char msg[64];
                     snprintf(msg, sizeof(msg), "Classic HID Host DISCONNECTED (cid=0x%04x)", cid);
@@ -1043,7 +1058,10 @@ int main(int argc, const char *argv[]) {
     sm_event_callback_registration.callback = &sm_packet_handler;
     sm_add_event_handler(&sm_event_callback_registration);
 
-    // 11. Command & FIFO polling timer (100ms) and IPC socket
+    // 11. Command & FIFO polling timer (100ms) and IPC socket. First the HELLO to hub_daemon
+    // (bt_reply.h): it forgets the links of the hub_btstack before, and from now on asks for
+    // replies; the first status below sends every known host's link.
+    bt_reply_init();
     poll_bthid_fifo();
     update_status("initializing");
     update_bthid_status();
